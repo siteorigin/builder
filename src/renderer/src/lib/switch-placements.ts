@@ -21,7 +21,9 @@ export function placementRef(v: unknown): PlacementRef | undefined {
   const { owner, nodeId } = v as { owner?: unknown; nodeId?: unknown };
   if (!owner || typeof owner !== 'object' || typeof nodeId !== 'string' || !nodeId) return undefined;
   const { kind, id } = owner as { kind?: unknown; id?: unknown };
-  return typeof kind === 'string' && OWNER_KINDS.has(kind) && typeof id === 'string' && id ? { owner: { kind, id } as OwnerRef, nodeId } : undefined;
+  return typeof kind === 'string' && OWNER_KINDS.has(kind) && typeof id === 'string' && id
+    ? { owner: { kind, id } as OwnerRef, nodeId }
+    : undefined;
 }
 
 /** The designs of the author's own the placements of a theme component `def` can switch to: none for one of their own. */
@@ -34,7 +36,15 @@ export function switchVersions(state: ProjectState, def: Pick<ComponentDefinitio
  * when not named), with `start` chosen when it is still one of its placements.
  */
 export function openSwitch(from: string, to?: string, start?: PlacementRef): void {
-  setState({ modal: { kind: 'switch-placements', from, workspaceKey: getState().snapshot?.workspaceKey, ...(to ? { to } : {}), ...(start ? { start } : {}) } });
+  setState({
+    modal: {
+      kind: 'switch-placements',
+      from,
+      workspaceKey: getState().snapshot?.workspaceKey,
+      ...(to ? { to } : {}),
+      ...(start ? { start } : {})
+    }
+  });
 }
 
 /** How far switching `rows` reaches: "2 placements on 2 pages", "1 placement shown on every page". */

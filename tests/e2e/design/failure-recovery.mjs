@@ -59,7 +59,15 @@ window.failScreen = (error, closable) => {
 const out = await build({
   configFile: false,
   logLevel: 'silent',
-  plugins: [react(), { name: 'failure-recovery', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+  plugins: [
+    react(),
+    {
+      name: 'failure-recovery',
+      enforce: 'pre',
+      resolveId: (id) => (id === '\0entry' ? id : null),
+      load: (id) => (id === '\0entry' ? ENTRY : null)
+    }
+  ],
   resolve: {
     alias: {
       '@shared': resolve('src/shared'),
@@ -72,11 +80,19 @@ const out = await build({
     }
   },
   define: { 'process.env.NODE_ENV': '"development"' },
-  build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  build: {
+    write: false,
+    minify: false,
+    cssCodeSplit: false,
+    rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+  }
 });
 const outputs = (Array.isArray(out) ? out[0] : out).output;
 const script = outputs.find((o) => o.type === 'chunk')?.code;
-const css = outputs.filter((o) => o.type === 'asset' && o.fileName.endsWith('.css')).map((o) => String(o.source)).join('\n');
+const css = outputs
+  .filter((o) => o.type === 'asset' && o.fileName.endsWith('.css'))
+  .map((o) => String(o.source))
+  .join('\n');
 if (!script || !css) throw new Error('The screens did not bundle');
 
 // A macOS alert sheet, drawn over the window it belongs to: the app icon, the message in bold, the detail, then the
@@ -113,7 +129,9 @@ page.on('pageerror', (e) => {
   if (!/Cannot read properties of undefined|nodes|A test/.test(String(e))) errors.push(String(e));
 });
 await page.route(`${SITE}/**`, (route) =>
-  route.request().url().endsWith('/app.js') ? route.fulfill({ contentType: 'text/javascript', body: script }) : route.fulfill({ contentType: 'text/html', body: PAGE.replace('</body>', '<script src="/app.js"></script></body>') })
+  route.request().url().endsWith('/app.js')
+    ? route.fulfill({ contentType: 'text/javascript', body: script })
+    : route.fulfill({ contentType: 'text/html', body: PAGE.replace('</body>', '<script src="/app.js"></script></body>') })
 );
 await page.goto(`${SITE}/`);
 await page.waitForFunction(() => !!window.__mods);
@@ -126,7 +144,11 @@ async function shot(state, check, themes, setup) {
     }, theme);
     await page.evaluate(setup.fn, setup.arg);
     await page.waitForTimeout(120);
-    const ok = await page.locator(check).first().isVisible().catch(() => false);
+    const ok = await page
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!ok) throw new Error(`"${state}" (${theme}) did not render ${check}; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await page.screenshot({ path });
@@ -155,9 +177,20 @@ const LONG = [
 ].join('\n');
 const USER_DIR = '/Users/marama/Library/Application Support/SiteOrigin Builder/packs';
 const REFUSED = [
-  { dir: '/Applications/SiteOrigin Builder.app/Contents/Resources/resources/packs', reason: 'Missing from this installation of SiteOrigin Builder.' },
-  { dir: '/Users/marama/Library/Application Support/SiteOrigin Builder/packs/harbour-editorial', packId: 'harbour-editorial', reason: 'pack.json is not valid JSON: Unexpected token } in JSON at position 412.' },
-  { dir: '/Users/marama/Library/Application Support/SiteOrigin Builder/packs/kowhai-studio-landscaping-co-operative-2024', packId: 'kowhai-studio', reason: 'It needs SiteOrigin Builder 0.3 or later; this is 0.1.0.' }
+  {
+    dir: '/Applications/SiteOrigin Builder.app/Contents/Resources/resources/packs',
+    reason: 'Missing from this installation of SiteOrigin Builder.'
+  },
+  {
+    dir: '/Users/marama/Library/Application Support/SiteOrigin Builder/packs/harbour-editorial',
+    packId: 'harbour-editorial',
+    reason: 'pack.json is not valid JSON: Unexpected token } in JSON at position 412.'
+  },
+  {
+    dir: '/Users/marama/Library/Application Support/SiteOrigin Builder/packs/kowhai-studio-landscaping-co-operative-2024',
+    packId: 'kowhai-studio',
+    reason: 'It needs SiteOrigin Builder 0.3 or later; this is 0.1.0.'
+  }
 ];
 
 const failScreen = { fn: ([m, c]) => window.failScreen(new Error(m), c) };
@@ -173,12 +206,21 @@ await shot('editor-failed-long-error', '.failure-detail >> text=flushSyncCallbac
   },
   arg: [LONG]
 });
-await shot('startup-no-themes', '.failure-themes', BOTH, { fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })), arg: [REFUSED, USER_DIR] });
+await shot('startup-no-themes', '.failure-themes', BOTH, {
+  fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })),
+  arg: [REFUSED, USER_DIR]
+});
 // Only the built-in theme missing (no theme of the person's own): Quit is the one way on, so it is the filled button.
-await shot('startup-no-themes-builtin-only', '.failure-themes', ['light'], { fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })), arg: [REFUSED.slice(0, 1), USER_DIR] });
+await shot('startup-no-themes-builtin-only', '.failure-themes', ['light'], {
+  fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })),
+  arg: [REFUSED.slice(0, 1), USER_DIR]
+});
 // The tallest screen in a short window: it scrolls inside the window, and the way back stays reachable.
 await page.setViewportSize({ width: 1024, height: 600 });
-await shot('startup-no-themes-short-window', '.failure-themes', ['light'], { fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })), arg: [REFUSED, USER_DIR] });
+await shot('startup-no-themes-short-window', '.failure-themes', ['light'], {
+  fn: ([r, u]) => window.renderNode(window.h(window.__mods.startup.NoThemes, { refused: r, userDir: u })),
+  arg: [REFUSED, USER_DIR]
+});
 await page.setViewportSize({ width: 1280, height: 800 });
 await shot('startup-catalogue-failed', '.failure h1', BOTH, {
   fn: (m) => window.renderNode(window.h(window.__mods.startup.CatalogueFailed, { message: m })),
@@ -197,7 +239,10 @@ const alertSetup = (kind) => ({
     else if (k === 'crash-welcome') spec = recovery.crashQuestion(false);
     else if (k === 'main-error') {
       // As Node reports a full disk: the message, and its code.
-      const full = Object.assign(new Error("ENOSPC: no space left on device, write '/Users/marama/Sites/harbour-bakery/siteorigin/pages/home.json'"), { code: 'ENOSPC' });
+      const full = Object.assign(
+        new Error("ENOSPC: no space left on device, write '/Users/marama/Sites/harbour-bakery/siteorigin/pages/home.json'"),
+        { code: 'ENOSPC' }
+      );
       spec = mainErrors.mainErrorReport(full);
       blank = false;
     } else {
@@ -207,16 +252,34 @@ const alertSetup = (kind) => ({
     }
     const icon = h(window.__mods.AppMark, { size: 64, className: 'mac-icon' });
     window.renderNode(
-      h('div', null,
+      h(
+        'div',
+        null,
         float ? null : h('div', { className: 'mac-titlebar' }),
-        float ? null : h('div', { className: 'mac-window', 'data-blank': blank ? '' : undefined }, blank ? null : h('div', { style: { padding: 24, color: 'var(--text-2)' } }, '(the editor, still running underneath)')),
-        h('div', { className: 'mac-sheet', role: 'alertdialog', 'data-float': float ? '' : undefined },
+        float
+          ? null
+          : h(
+              'div',
+              { className: 'mac-window', 'data-blank': blank ? '' : undefined },
+              blank ? null : h('div', { style: { padding: 24, color: 'var(--text-2)' } }, '(the editor, still running underneath)')
+            ),
+        h(
+          'div',
+          { className: 'mac-sheet', role: 'alertdialog', 'data-float': float ? '' : undefined },
           icon,
           h('p', { className: 'mac-message' }, spec.message),
           spec.detail ? h('p', { className: 'mac-detail' }, spec.detail) : null,
-          h('div', { className: 'mac-buttons' }, spec.buttons.map((b, i) => h('button', { key: b, 'data-default': i === spec.defaultId ? '' : undefined }, b)))
+          h(
+            'div',
+            { className: 'mac-buttons' },
+            spec.buttons.map((b, i) => h('button', { key: b, 'data-default': i === spec.defaultId ? '' : undefined }, b))
+          )
         ),
-        h('div', { className: 'mac-label' }, 'Native dialog, drawn as a macOS alert from the app’s own wording and button order (approximate pixels).')
+        h(
+          'div',
+          { className: 'mac-label' },
+          'Native dialog, drawn as a macOS alert from the app’s own wording and button order (approximate pixels).'
+        )
       )
     );
   },

@@ -26,7 +26,9 @@ function valueProblem(properties: Record<string, PropSchema>, marked: { prop: st
 }
 
 /** Every problem with a definition's `shownWhen`, as written, before anything reads it. */
-export function shownWhenProblems(def: Pick<ComponentDefinition, 'kind' | 'properties' | 'parts' | 'variantAxes'> & { shownWhen?: unknown }): string[] {
+export function shownWhenProblems(
+  def: Pick<ComponentDefinition, 'kind' | 'properties' | 'parts' | 'variantAxes'> & { shownWhen?: unknown }
+): string[] {
   const declared = def.shownWhen;
   if (declared === undefined) return [];
   if (def.kind !== 'code') return ['only a code component declares shownWhen; a managed design’s own conditions say when its text shows.'];
@@ -36,11 +38,14 @@ export function shownWhenProblems(def: Pick<ComponentDefinition, 'kind' | 'prope
     const marked = parseCodeTextPath(path);
     const text = marked ? codeTextField(def.properties, marked) : null;
     if (!marked || !text || 'problem' in text) {
-      out.push(`shownWhen: “${path.slice(0, 80)}” names no text the component’s markup can mark${text && 'problem' in text ? `: ${text.problem}` : '.'}`);
+      out.push(
+        `shownWhen: “${path.slice(0, 80)}” names no text the component’s markup can mark${text && 'problem' in text ? `: ${text.problem}` : '.'}`
+      );
       continue;
     }
     const alternatives = Array.isArray(value) ? value : [value];
-    if (!alternatives.length || alternatives.length > 10) out.push(`shownWhen: “${path}” gives ${alternatives.length ? 'more than 10' : 'no'} sets of conditions.`);
+    if (!alternatives.length || alternatives.length > 10)
+      out.push(`shownWhen: “${path}” gives ${alternatives.length ? 'more than 10' : 'no'} sets of conditions.`);
     for (const w of alternatives) {
       if (!isRecord(w) || !Object.keys(w).length || Object.keys(w).some((k) => !CONDITIONS.has(k))) {
         out.push(`shownWhen: “${path}” has a set of conditions that is not variant, has, lacks and parts.`);
@@ -52,20 +57,26 @@ export function shownWhenProblems(def: Pick<ComponentDefinition, 'kind' | 'prope
           for (const [axis, options] of Object.entries(w.variant)) {
             const a = own(def.variantAxes, axis);
             if (!a) out.push(`shownWhen: “${path}” names the variant “${axis.slice(0, 60)}”, which the component does not have.`);
-            else if (!strings(options) || options.some((o) => !Object.hasOwn(a.options, o))) out.push(`shownWhen: “${path}” names options the ${axis} variant does not have.`);
+            else if (!strings(options) || options.some((o) => !Object.hasOwn(a.options, o)))
+              out.push(`shownWhen: “${path}” names options the ${axis} variant does not have.`);
           }
       }
       for (const key of ['has', 'lacks'] as const) {
         if (w[key] === undefined) continue;
         if (!strings(w[key])) out.push(`shownWhen: “${path}” ${key} must be a list of property paths.`);
-        else for (const p of w[key]) {
-          const problem = valueProblem(def.properties, marked, p);
-          if (problem) out.push(`shownWhen: “${path}” ${key}: ${problem}`);
-        }
+        else
+          for (const p of w[key]) {
+            const problem = valueProblem(def.properties, marked, p);
+            if (problem) out.push(`shownWhen: “${path}” ${key}: ${problem}`);
+          }
       }
       if (w.parts !== undefined) {
-        if (!Array.isArray(w.parts) || !w.parts.length || !w.parts.every(strings)) out.push(`shownWhen: “${path}” parts must be a list of part paths.`);
-        else for (const part of (w.parts as string[][]).flat()) if (!own(def.parts, part)) out.push(`shownWhen: “${path}” names the part “${part.slice(0, 60)}”, which the component does not have.`);
+        if (!Array.isArray(w.parts) || !w.parts.length || !w.parts.every(strings))
+          out.push(`shownWhen: “${path}” parts must be a list of part paths.`);
+        else
+          for (const part of (w.parts as string[][]).flat())
+            if (!own(def.parts, part))
+              out.push(`shownWhen: “${path}” names the part “${part.slice(0, 60)}”, which the component does not have.`);
       }
     }
   }

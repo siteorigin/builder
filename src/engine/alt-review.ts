@@ -6,7 +6,8 @@ import { libraryAlt } from '@shared/asset-alt';
 export function valueAt(root: unknown, path: ReadonlyArray<string | number>): unknown {
   let v = root;
   for (const step of path) {
-    if (Array.isArray(v)) v = typeof step === 'number' ? v[step] : v.find((x) => !!x && typeof x === 'object' && (x as { id?: unknown }).id === step);
+    if (Array.isArray(v))
+      v = typeof step === 'number' ? v[step] : v.find((x) => !!x && typeof x === 'object' && (x as { id?: unknown }).id === step);
     else if (v && typeof v === 'object' && typeof step === 'string' && Object.hasOwn(v, step)) v = (v as Record<string, unknown>)[step];
     else return undefined;
   }
@@ -19,7 +20,8 @@ export function placeRoot(state: ProjectState, place: ValuePlace | EntryPlace): 
     const c = Object.hasOwn(state.collections ?? {}, place.collectionId) ? state.collections[place.collectionId] : undefined;
     return c?.entries && Object.hasOwn(c.entries, place.entryId) ? c.entries[place.entryId] : undefined;
   }
-  if ('definitionId' in place) return Object.hasOwn(state.components, place.definitionId) ? state.components[place.definitionId].properties : undefined;
+  if ('definitionId' in place)
+    return Object.hasOwn(state.components, place.definitionId) ? state.components[place.definitionId].properties : undefined;
   const t = allTrees(state).find((x) => x.owner.kind === place.owner.kind && x.owner.id === place.owner.id);
   return t && Object.hasOwn(t.tree.nodes, place.nodeId) ? t.tree.nodes[place.nodeId] : undefined;
 }
@@ -32,7 +34,9 @@ function pictureAt(state: ProjectState, place: ValuePlace | EntryPlace): unknown
   const root = placeRoot(state, place);
   if (!('collectionId' in place) || place.path.length !== 1 || place.path[0] !== 'featuredImage') return valueAt(root, place.path);
   const e = root as { featuredImage?: unknown; featuredImageAlt?: unknown; featuredImageDecorative?: unknown } | undefined;
-  return e && typeof e === 'object' ? { assetId: e.featuredImage, alt: e.featuredImageAlt, decorative: e.featuredImageDecorative === true } : undefined;
+  return e && typeof e === 'object'
+    ? { assetId: e.featuredImage, alt: e.featuredImageAlt, decorative: e.featuredImageDecorative === true }
+    : undefined;
 }
 
 /**
@@ -45,7 +49,8 @@ export function altStillToCheck(state: ProjectState, withId: string, review: rea
   const suggests = !!libraryAlt(Object.hasOwn(state.assets.assets, withId) ? state.assets.assets[withId] : undefined);
   return review.filter((r) => {
     const v = pictureAt(state, r) as { assetId?: unknown; alt?: unknown; decorative?: unknown } | undefined;
-    if (!v || typeof v !== 'object' || v.assetId !== withId || v.decorative || (typeof v.alt === 'string' ? v.alt : '') !== r.alt) return false;
+    if (!v || typeof v !== 'object' || v.assetId !== withId || v.decorative || (typeof v.alt === 'string' ? v.alt : '') !== r.alt)
+      return false;
     return !(r.reason === 'missing' && suggests && 'collectionId' in r && r.path[0] !== 'body');
   });
 }

@@ -29,7 +29,19 @@ export function Loading({ load }: { load: DeferredLoad }) {
  * with an assistant's draft keeps it. Loading a chunk from the app's own files takes a moment; one that failed (a
  * damaged install) can be closed.
  */
-export function DialogSkeleton({ title, icon, wide, load, onClose }: { title: ReactNode; icon?: ReactNode; wide?: boolean; load: DeferredLoad; onClose: () => void }) {
+export function DialogSkeleton({
+  title,
+  icon,
+  wide,
+  load,
+  onClose
+}: {
+  title: ReactNode;
+  icon?: ReactNode;
+  wide?: boolean;
+  load: DeferredLoad;
+  onClose: () => void;
+}) {
   return (
     <Modal title={title} icon={icon} wide={wide} onClose={onClose} busy={!load.failed} dismissOnBackdrop={false}>
       <Loading load={load} />

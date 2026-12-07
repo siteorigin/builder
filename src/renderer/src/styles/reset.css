@@ -1,18 +1,32 @@
 @layer reset {
-  * { box-sizing: border-box; }
-  html, body, #root { height: 100%; margin: 0; }
+  * {
+    box-sizing: border-box;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
   /* The editor is exactly its window and never scrolls (#897). Whatever a panel holds, however it is positioned,
      stays inside #root: anything reaching past the window's edge would make the document taller than its window,
      and a scrollIntoView (a selection in the preview, a field in the Inspector) would then slide the whole editor
      up. `clip`, unlike `hidden`, makes #root no scroller of its own for a scrollIntoView to move. Its own
      formatting context keeps a child's top margin from collapsing through it and pushing it
      down. A portal mounted on body must stay fixed or top-layer for the same reason. */
-  #root { position: relative; overflow: clip; display: flow-root; }
+  #root {
+    position: relative;
+    overflow: clip;
+    display: flow-root;
+  }
   /* A failure screen (FailureScreen.tsx) is the one view taller than its window can be (a long list of themes that
      failed, a short window): it scrolls inside #root, so every reason stays reachable and the document never grows.
      #root scrolls by whole pixels while lines of text are fractions of one tall (13px at 1.45), so a reason scrolled
      into view could stop a fraction of a pixel past the window's edge: a pixel of scroll padding keeps it inside. */
-  #root:has(> .fatal) { overflow: auto; scroll-padding-block-end: 1px; }
+  #root:has(> .fatal) {
+    overflow: auto;
+    scroll-padding-block-end: 1px;
+  }
   body {
     font-family: var(--font);
     font-size: 13px;
@@ -28,42 +42,122 @@
      never taller than the window and scrollIntoView or focus cannot shift the editor under its toolbar. Clip, not
      hidden: #root is no scroll container, so sticky headers inside still stick to their own scrollers, and overlays
      fixed to the window are not clipped (the window is their containing block). */
-  #root { overflow: clip; }
-  input, textarea, select, button { font: inherit; color: inherit; }
-  button { cursor: default; background: none; }
+  #root {
+    overflow: clip;
+  }
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    cursor: default;
+    background: none;
+  }
   /* A solid 2px outline (3:1 or better in both themes), 2px out, is the one focus indicator; it survives
      clipping containers and elements that set their own box-shadow. Text fields show the same outline whenever
      they hold the caret (pointer or keyboard), and keep their own edge, so a red invalid edge stays visible. */
-  :focus-visible, :is(.input, .select, .textarea):focus { outline: 2px solid var(--focus); outline-offset: 2px; }
-  ::selection { background: var(--selection); }
-  h1, h2, h3 { text-wrap: balance; }
-  p { text-wrap: pretty; }
+  :focus-visible,
+  :is(.input, .select, .textarea):focus {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--selection);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
   /* Every frame in the editor shows the website. Chromium gives a frame's page the color scheme of its <iframe>
      element, which would otherwise inherit the editor's Appearance: this one lets the page follow this computer's
      setting, as a visitor's browser does. */
-  iframe { color-scheme: light dark; }
+  iframe {
+    color-scheme: light dark;
+  }
   /* Tabs renders every panel; an inactive one stays hidden whatever its class sets display to. */
-  [role="tabpanel"][hidden] { display: none; }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+  [role='tabpanel'][hidden] {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
 }
 
 @layer base {
-  .scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-  .muted { color: var(--text-2); }
-  .faint { color: var(--text-3); }
-  .mono { font-family: var(--mono); font-size: 12px; }
-  .row { display: flex; align-items: center; gap: 8px; }
-  .row.wrap { flex-wrap: wrap; }
-  .col { display: flex; flex-direction: column; gap: 8px; }
-  .grow { flex: 1; min-width: 0; }
-  .spacer { flex: 1; }
-  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .drag { -webkit-app-region: drag; }
-  .no-drag { -webkit-app-region: no-drag; }
+  .scroll {
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .muted {
+    color: var(--text-2);
+  }
+  .faint {
+    color: var(--text-3);
+  }
+  .mono {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .row.wrap {
+    flex-wrap: wrap;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .drag {
+    -webkit-app-region: drag;
+  }
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
   /* Pinned to its containing block's corner: at its static position, an sr-only element inside an unpositioned
      scroller (a panel body) escapes the scroller's clip and stretches the document, which then scrolls the whole
      editor when a row is scrolled into view. */
-  .sr-only { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sr-only {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
   /* Shown instead of the editor when no theme pack could be loaded. */
 }

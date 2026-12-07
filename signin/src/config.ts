@@ -47,7 +47,8 @@ export function signInOrigin(env: Env): string | null | false {
   try {
     const url = new URL(raw);
     const local = url.protocol === 'http:' && isLoopbackName(url.hostname);
-    if ((url.protocol !== 'https:' && !local) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
+    if ((url.protocol !== 'https:' && !local) || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
+      return false;
     return url.origin;
   } catch {
     return false;

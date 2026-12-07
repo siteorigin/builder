@@ -11,7 +11,12 @@ import { createProject, eventually, launch, scratch, step, showRightPanel } from
 
 const { WORK, SHOTS, cleanup } = scratch('text-limits');
 const { app, win, errors } = await launch(WORK);
-const frame = await createProject(win, { name: 'Linen Row Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Linen Row Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 const dir = join(WORK, 'sites', 'linen-row-studio');
 
 const readJson = (rel) => JSON.parse(readFileSync(join(dir, rel), 'utf8'));
@@ -20,7 +25,8 @@ const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const inspector = () => win.locator('#dock-panel-inspect');
 const status = () => win.locator('.toolbar .save-state');
 /** The count a limited field shows inside itself, or the refusal under it. */
-const countOf = (field) => field.locator('xpath=ancestor::span[contains(concat(" ", normalize-space(@class), " "), " field-counted ")][1]').locator('.field-count');
+const countOf = (field) =>
+  field.locator('xpath=ancestor::span[contains(concat(" ", normalize-space(@class), " "), " field-counted ")][1]').locator('.field-count');
 /** Text of exactly `n` characters, ending a sentence, like copy pasted from elsewhere. */
 const sentence = (n) => 'Calm, practical rooms with oak, linen and clay, planned around how you live. '.repeat(10).slice(0, n - 1) + '.';
 /** Replace a field's text the way a paste does: one insertion, whatever its length. */
@@ -30,13 +36,19 @@ const paste = async (field, text) => {
   await win.keyboard.insertText(text);
 };
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const openPage = async (title, route) => {
   await openRail('Pages');
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
-  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`));
-  await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`), 30000);
+  await eventually(async () =>
+    assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`)
+  );
+  await eventually(
+    async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`),
+    30000
+  );
   await showRightPanel(win, 'inspect');
 };
 const description = () => inspector().getByRole('textbox', { name: 'Description', exact: true });
@@ -48,7 +60,9 @@ const selectHero = async () => {
 };
 const heroAlt = (pageId) => {
   const page = pageDoc(pageId);
-  return page.rootIds.map((id) => page.nodes[id]).find((n) => n.kind === 'instance' && n.props && 'image' in n.props && 'heading' in n.props).props.image.alt;
+  return page.rootIds
+    .map((id) => page.nodes[id])
+    .find((n) => n.kind === 'instance' && n.props && 'image' in n.props && 'heading' in n.props).props.image.alt;
 };
 
 const s0 = await snapshot();
@@ -69,9 +83,15 @@ assert.equal(await countOf(description()).innerText(), `${savedAbout.length} / 3
 
 step('a pasted 342-character description stays whole, refused beside the field, and nothing is saved');
 await paste(description(), long);
-assert.match(await countOf(description()).innerText(), /^342 \/ 320\. Shorten it by 22 characters to save it\.$/, 'the count turns into what to do while typing');
+assert.match(
+  await countOf(description()).innerText(),
+  /^342 \/ 320\. Shorten it by 22 characters to save it\.$/,
+  'the count turns into what to do while typing'
+);
 await win.keyboard.press('Tab');
-await eventually(async () => assert.equal(await countOf(description()).innerText(), 'Not saved: 342 / 320 characters. Shorten it by 22 characters to save it.'));
+await eventually(async () =>
+  assert.equal(await countOf(description()).innerText(), 'Not saved: 342 / 320 characters. Shorten it by 22 characters to save it.')
+);
 // Long after the saved text would have been put back, the pasted text is still there, whole.
 await win.waitForTimeout(1200);
 assert.equal(await description().inputValue(), long, 'the field keeps all 342 characters');
@@ -97,7 +117,15 @@ await win.keyboard.press('Tab');
 await eventually(() => assert.equal(pageDoc(aboutId).seo.description, short, 'the shortened description is on disk'));
 await eventually(async () => assert.equal(await status().innerText(), 'Saved'));
 assert.equal(await countOf(description()).innerText(), '320 / 320');
-await eventually(async () => assert.equal(await frame.locator('head meta[name="description"]').getAttribute('content'), short, 'the canvas renders the saved description'), 30000);
+await eventually(
+  async () =>
+    assert.equal(
+      await frame.locator('head meta[name="description"]').getAttribute('content'),
+      short,
+      'the canvas renders the saved description'
+    ),
+  30000
+);
 assert.equal(await frame.locator('head meta[property="og:description"]').getAttribute('content'), short);
 
 step('a pasted 328-character image description in the Home hero stays whole and refused');
@@ -106,7 +134,9 @@ await selectHero();
 assert.equal(await countOf(imageDescription()).innerText(), `${savedAlt.length} / 300`, 'the image description shows its limit');
 await paste(imageDescription(), longAlt);
 await win.keyboard.press('Tab');
-await eventually(async () => assert.equal(await countOf(imageDescription()).innerText(), 'Not saved: 328 / 300 characters. Shorten it by 28 characters to save it.'));
+await eventually(async () =>
+  assert.equal(await countOf(imageDescription()).innerText(), 'Not saved: 328 / 300 characters. Shorten it by 28 characters to save it.')
+);
 await win.waitForTimeout(1200);
 assert.equal(await imageDescription().inputValue(), longAlt, 'no sentence is lost');
 assert.equal(heroAlt(homeId), savedAlt, 'the saved image description is unchanged, not its first 300 characters');
@@ -124,7 +154,10 @@ const shortAlt = longAlt.slice(0, 299) + '.';
 await paste(imageDescription(), shortAlt);
 await win.keyboard.press('Tab');
 await eventually(() => assert.equal(heroAlt(homeId), shortAlt, 'the shortened image description is on disk'));
-await eventually(async () => assert.equal(await frame.locator('main img').first().getAttribute('alt'), shortAlt, 'the canvas image has the whole alt'), 30000);
+await eventually(
+  async () => assert.equal(await frame.locator('main img').first().getAttribute('alt'), shortAlt, 'the canvas image has the whole alt'),
+  30000
+);
 await eventually(async () => assert.equal(await status().innerText(), 'Saved'));
 
 step('Escape puts the saved text back');
@@ -147,7 +180,10 @@ await openPage('Contact', '/contact/');
 const dialog = win.getByRole('dialog', { name: 'Leave without your last change?' });
 const closing = win.evaluate(() => window.builder.projects.close());
 await dialog.waitFor();
-assert.match(await dialog.innerText(), /What you typed in Description is 342 characters, longer than the 320 allowed, so it has not been saved\./);
+assert.match(
+  await dialog.innerText(),
+  /What you typed in Description is 342 characters, longer than the 320 allowed, so it has not been saved\./
+);
 await dialog.getByRole('button', { name: 'Leave without it' }).click();
 await closing;
 await win.waitForSelector('.welcome');
@@ -160,13 +196,26 @@ await eventually(async () => assert.equal(await description().inputValue(), shor
 assert.equal(await countOf(description()).innerText(), '320 / 320');
 assert.equal(await status().innerText(), 'Saved');
 const reopenedFrame = win.frameLocator('.frame-box iframe');
-await eventually(async () => assert.equal(await reopenedFrame.locator('head meta[name="description"]').getAttribute('content'), short, 'the reopened canvas renders the saved description'), 60000);
+await eventually(
+  async () =>
+    assert.equal(
+      await reopenedFrame.locator('head meta[name="description"]').getAttribute('content'),
+      short,
+      'the reopened canvas renders the saved description'
+    ),
+  60000
+);
 await openPage('Home', '/');
 await selectHero();
 assert.equal(await imageDescription().inputValue(), shortAlt);
 
 step('refused text for a page that is then removed goes, offered to copy');
-const added = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Studio notes', route: '/studio-notes/', layoutId: 'intro' }] }, { label: 'Add page' }));
+const added = await win.evaluate(() =>
+  window.builder.project.apply(
+    { operations: [{ type: 'page.create', title: 'Studio notes', route: '/studio-notes/', layoutId: 'intro' }] },
+    { label: 'Add page' }
+  )
+);
 assert.ok(added.ok, JSON.stringify(added));
 const notesId = added.results[0].pageId;
 await openPage('Studio notes', '/studio-notes/');
@@ -174,9 +223,14 @@ await paste(description(), long);
 await win.keyboard.press('Tab');
 await eventually(async () => assert.equal(await status().innerText(), 'Not saved'));
 await openPage('Home', '/');
-const removed = await win.evaluate((id) => window.builder.project.apply({ operations: [{ type: 'page.remove', pageId: id }] }, { label: 'Remove page' }), notesId);
+const removed = await win.evaluate(
+  (id) => window.builder.project.apply({ operations: [{ type: 'page.remove', pageId: id }] }, { label: 'Remove page' }),
+  notesId
+);
 assert.ok(removed.ok, JSON.stringify(removed));
-const goneToast = win.locator('.toast', { hasText: 'What you typed in Description was not saved, and what it belonged to has been removed.' });
+const goneToast = win.locator('.toast', {
+  hasText: 'What you typed in Description was not saved, and what it belonged to has been removed.'
+});
 await goneToast.waitFor();
 assert.equal(await goneToast.getByRole('button', { name: 'Copy text' }).count(), 1, 'the text is offered to copy');
 await eventually(async () => assert.equal(await status().innerText(), 'Saved', 'nothing is left open for a page that has gone'));

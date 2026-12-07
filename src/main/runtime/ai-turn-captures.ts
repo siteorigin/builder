@@ -45,7 +45,12 @@ export function changedComponents(before: ProjectState, after: ProjectState, cha
     .filter((id) => {
       const was = own(before.components, id);
       const now = after.components[id];
-      return !!was && (paths.has(componentDocPath(id)) || (!!was.sourcePath && paths.has(was.sourcePath)) || (!!now.sourcePath && paths.has(now.sourcePath)));
+      return (
+        !!was &&
+        (paths.has(componentDocPath(id)) ||
+          (!!was.sourcePath && paths.has(was.sourcePath)) ||
+          (!!now.sourcePath && paths.has(now.sourcePath)))
+      );
     })
     .sort();
 }
@@ -60,7 +65,11 @@ const FONT_TYPES: Record<string, string> = { woff2: 'font/woff2', woff: 'font/wo
  * from the project carried inside them, as read from the theme's pack (`read`): a font a turn stopped using is gone
  * from the project by the time its picture is taken. An error when one of them cannot be read.
  */
-export async function inlinePackFonts(files: FileMap, state: ProjectState, read: (pack: string, file: string) => Promise<Buffer>): Promise<{ files: FileMap } | { error: string }> {
+export async function inlinePackFonts(
+  files: FileMap,
+  state: ProjectState,
+  read: (pack: string, file: string) => Promise<Buffer>
+): Promise<{ files: FileMap } | { error: string }> {
   const copies = new Map(packFileCopies(state).map((c) => [c.path, c]));
   if (!copies.size) return { files };
   const out: FileMap = new Map(files);
@@ -77,7 +86,10 @@ export async function inlinePackFonts(files: FileMap, state: ProjectState, read:
       } catch (e) {
         return { error: `A font of the site could not be read: ${(e as Error).message}` };
       }
-      inline.set(rel, `data:${FONT_TYPES[rel.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'};base64,${bytes.toString('base64')}`);
+      inline.set(
+        rel,
+        `data:${FONT_TYPES[rel.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'};base64,${bytes.toString('base64')}`
+      );
     }
     out.set(
       path,
@@ -99,7 +111,9 @@ export type TurnCaptureRecord = TurnCaptureId & { name: string } & ({ before: st
 
 /** The key a pair is kept under: the same only for the same step, run and component. */
 export function turnCaptureKey(id: TurnCaptureId): string {
-  return createHash('sha256').update(JSON.stringify([id.entryId, id.runId, id.definitionId])).digest('hex');
+  return createHash('sha256')
+    .update(JSON.stringify([id.entryId, id.runId, id.definitionId]))
+    .digest('hex');
 }
 
 /**
@@ -120,7 +134,8 @@ async function capturesFolder(root: string): Promise<string | null> {
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** A picture as a pair's file keeps it: a PNG's bytes in base64 (its first 12 characters are its first 9 bytes). */
-const isPngBase64 = (v: unknown): v is string => typeof v === 'string' && v.length > 12 && BASE64.test(v) && Buffer.from(v.slice(0, 12), 'base64').subarray(0, 8).equals(PNG_SIGNATURE);
+const isPngBase64 = (v: unknown): v is string =>
+  typeof v === 'string' && v.length > 12 && BASE64.test(v) && Buffer.from(v.slice(0, 12), 'base64').subarray(0, 8).equals(PNG_SIGNATURE);
 
 /** A pair's file as read, kept only when it is one the editor wrote of exactly this pair. */
 function parseRecord(v: unknown, id: TurnCaptureId): TurnCaptureRecord | null {
@@ -163,7 +178,9 @@ export async function writeTurnCapture(root: string, record: TurnCaptureRecord, 
  */
 async function pruneTurnCaptures(dir: string, kept: number, written: string): Promise<void> {
   const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => RECORD_FILE.test(n));
-  const dated = (await Promise.all(names.map(async (n) => ({ n, st: await fs.lstat(join(dir, n)).catch(() => null) })))).filter((d) => d.st?.isFile());
+  const dated = (await Promise.all(names.map(async (n) => ({ n, st: await fs.lstat(join(dir, n)).catch(() => null) })))).filter((d) =>
+    d.st?.isFile()
+  );
   const others = dated.filter((d) => d.n !== written);
   const own = dated.find((d) => d.n === written);
   const newest = Math.max(-Infinity, ...others.map((d) => d.st!.mtimeMs));
@@ -229,9 +246,20 @@ export class TurnCaptures {
    * Take the pictures of a turn kept in `opening`: each of `components`, as `before` and as `after`. At most `kept`
    * pairs wait: the oldest beyond that are let go (they would be pruned once taken), and read as gone.
    */
-  add(opening: string, turn: { entryId: string; runId: string; components: Array<{ id: string; name: string }>; before: ProjectState; after: ProjectState }): void {
+  add(
+    opening: string,
+    turn: { entryId: string; runId: string; components: Array<{ id: string; name: string }>; before: ProjectState; after: ProjectState }
+  ): void {
     for (const c of turn.components) {
-      const job: TurnJob = { opening, entryId: turn.entryId, runId: turn.runId, definitionId: c.id, name: c.name, before: turn.before, after: turn.after };
+      const job: TurnJob = {
+        opening,
+        entryId: turn.entryId,
+        runId: turn.runId,
+        definitionId: c.id,
+        name: c.name,
+        before: turn.before,
+        after: turn.after
+      };
       if (this.waiting.has(jobKey(opening, job))) continue;
       this.queue.push(job);
       this.waiting.add(jobKey(opening, job));
@@ -256,7 +284,11 @@ export class TurnCaptures {
   }
 
   /** The pictures of each of a turn's `components` in `opening`, as kept in the project at `root`. */
-  async read(root: string, opening: string, turn: { entryId: string; runId: string; components: Array<{ id: string; name: string }> }): Promise<AiTurnCapture[]> {
+  async read(
+    root: string,
+    opening: string,
+    turn: { entryId: string; runId: string; components: Array<{ id: string; name: string }> }
+  ): Promise<AiTurnCapture[]> {
     return Promise.all(
       turn.components.map(async (c): Promise<AiTurnCapture> => {
         const id = { entryId: turn.entryId, runId: turn.runId, definitionId: c.id };
@@ -266,7 +298,9 @@ export class TurnCaptures {
         // Taken meanwhile: kept now, or let go.
         if (!r && this.pending(opening, id)) return { ...named, state: 'pending' };
         if (!r) return { ...named, state: 'gone' };
-        return 'failed' in r ? { ...named, state: 'failed', message: r.failed } : { ...named, state: 'ready', before: dataUrl(r.before), after: dataUrl(r.after) };
+        return 'failed' in r
+          ? { ...named, state: 'failed', message: r.failed }
+          : { ...named, state: 'ready', before: dataUrl(r.before), after: dataUrl(r.after) };
       })
     );
   }
@@ -310,7 +344,13 @@ export class TurnCaptures {
     const keep = async (outcome: { before: string; after: string } | { failed: string }) => {
       const root = this.host.current()?.cacheRoot;
       if (!this.still(job, epoch) || !root) return;
-      const record: TurnCaptureRecord = { entryId: job.entryId, runId: job.runId, definitionId: job.definitionId, name: job.name, ...outcome };
+      const record: TurnCaptureRecord = {
+        entryId: job.entryId,
+        runId: job.runId,
+        definitionId: job.definitionId,
+        name: job.name,
+        ...outcome
+      };
       await this.host.persist(root, record);
     };
     const specs = comparisonSpecs(job.before, job.after, job.definitionId);

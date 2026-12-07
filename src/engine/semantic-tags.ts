@@ -41,7 +41,13 @@ const LANDMARK_ENDS = ['header', 'footer'];
 const CARD_BREAKS = ['ul', 'ol', 'li', 'dl', 'dt', 'dd', 'figcaption', 'details', 'summary'];
 
 /** What renders around a tree's roots: a page's sections sit in the layout's `<main>`, the header and footer in `<body>`. */
-const ROOT_PARENT: Record<OwnerRef['kind'], string | null> = { page: 'main', shell: 'body', component: null, template: 'main', archive: 'main' };
+const ROOT_PARENT: Record<OwnerRef['kind'], string | null> = {
+  page: 'main',
+  shell: 'body',
+  component: null,
+  template: 'main',
+  archive: 'main'
+};
 
 const ownerKey = (o: OwnerRef) => `${o.kind}:${o.id}`;
 const sameOwner = (a: OwnerRef, b: OwnerRef) => a.kind === b.kind && a.id === b.id;
@@ -87,9 +93,11 @@ class Structure {
       for (const n of Object.values(tree.nodes)) {
         if (n.kind === 'element' || n.kind === 'repeat') for (const ch of n.children ?? []) parentOf.set(ch, n.id);
         else if (n.kind === 'slot') for (const ch of slotFallback(n)) parentOf.set(ch, n.id);
-        else if (n.kind === 'instance') for (const slot of Object.keys(n.slots ?? {})) for (const ch of slotChildren(n, slot)) parentOf.set(ch, n.id);
+        else if (n.kind === 'instance')
+          for (const slot of Object.keys(n.slots ?? {})) for (const ch of slotChildren(n, slot)) parentOf.set(ch, n.id);
       }
-      const def = owner.kind === 'component' && Object.hasOwn(this.state.components, owner.id) ? this.state.components[owner.id] : undefined;
+      const def =
+        owner.kind === 'component' && Object.hasOwn(this.state.components, owner.id) ? this.state.components[owner.id] : undefined;
       c = { owner, tree, def, parentOf };
       this.ctxs.set(key, c);
     }
@@ -113,7 +121,9 @@ class Structure {
     if (!this.placed) {
       this.placed = new Map();
       for (const t of allTrees(this.state))
-        for (const n of Object.values(t.tree.nodes)) if (n.kind === 'instance') this.placed.set(n.definitionId, [...(this.placed.get(n.definitionId) ?? []), { owner: t.owner, tree: t.tree, id: n.id }]);
+        for (const n of Object.values(t.tree.nodes))
+          if (n.kind === 'instance')
+            this.placed.set(n.definitionId, [...(this.placed.get(n.definitionId) ?? []), { owner: t.owner, tree: t.tree, id: n.id }]);
     }
     const ups = (this.placed.get(ctx.owner.id) ?? []).map((p) => this.up(this.ctx(p.owner, p.tree), p.id));
     return ups.length ? { parents: ups.flatMap((u) => u.parents), open: ups.some((u) => u.open) } : OPEN;
@@ -292,7 +302,13 @@ function subject(n: GraphNode): string {
   if (n.name) return `“${n.name}”`;
   switch (n.kind) {
     case 'text':
-      return n.rich ? 'Rich text' : typeof n.tag === 'string' && /^h[1-6]$/.test(n.tag) ? 'A heading' : n.tag === 'p' ? 'A paragraph' : 'Text';
+      return n.rich
+        ? 'Rich text'
+        : typeof n.tag === 'string' && /^h[1-6]$/.test(n.tag)
+          ? 'A heading'
+          : n.tag === 'p'
+            ? 'A paragraph'
+            : 'Text';
     case 'element':
       return 'A container';
     case 'link':
@@ -356,7 +372,11 @@ function treeProblems(reader: Reader, owner: OwnerRef, tree: NodeTree): NestingP
     const plainText = r?.kind === 'text' && !r.rich;
     if (some(tags, ['main'])) say('error', 'main', 'can’t be a main area: every page already has one, around its sections.');
     if (linkCard(n) && some(reader.tags(ctx, n), CARD_BREAKS))
-      say('error', 'card', 'is one link, which renders in place of its tag, so it can’t be a list, list item, term, caption or disclosure. Link a container inside it instead.');
+      say(
+        'error',
+        'card',
+        'is one link, which renders in place of its tag, so it can’t be a list, list item, term, caption or disclosure. Link a container inside it instead.'
+      );
 
     const structure = reader.structure;
     const above = structure.ancestors(ctx, id).map((a) => reader.around(a));
@@ -365,41 +385,62 @@ function treeProblems(reader: Reader, owner: OwnerRef, tree: NodeTree): NestingP
     const inParagraph = above.some((a) => some(a.tags, ['p']));
     const inSpan = above.some((a) => some(a.tags, ['span']));
     if ((inParagraph || inSpan) && (!inline(r) || !(r?.via ?? []).every((d) => reader.designInline(d)))) {
-      if (inParagraph) say('error', 'in-paragraph', 'can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.');
+      if (inParagraph)
+        say('error', 'in-paragraph', 'can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.');
       if (inSpan) say('error', 'in-span', 'can’t go inside a span container, which holds only inline text, buttons, links and icons.');
     }
-    if (some(tags, LANDMARK_ENDS) && above.some((a) => some(a.tags, LANDMARK_ENDS))) say('error', 'landmark', 'can’t be a header or footer inside another header or footer.');
+    if (some(tags, LANDMARK_ENDS) && above.some((a) => some(a.tags, LANDMARK_ENDS)))
+      say('error', 'landmark', 'can’t be a header or footer inside another header or footer.');
     for (const at of structure.up(ctx, id).parents) {
       const p = reader.around(at);
       // A term and its description may be grouped in one plain container inside the list: the container's own parents.
       const nearUp = !('outer' in at) && p.node?.kind === 'element' && every(p.tags, ['div']) ? structure.up(at.ctx, at.id) : null;
       // A group at the edge of a design is in a list when every placement of the design is.
-      const groupUp = nearUp?.open && !nearUp.parents.length && !('outer' in at) && at.ctx.tree.rootIds.includes(at.id) ? structure.placements(at.ctx) : nearUp;
+      const groupUp =
+        nearUp?.open && !nearUp.parents.length && !('outer' in at) && at.ctx.tree.rootIds.includes(at.id)
+          ? structure.placements(at.ctx)
+          : nearUp;
       const group = groupUp ? groupUp.parents.map((g) => reader.around(g)) : null;
-      if (some(tags, ['li']) && !every(p.tags, ['ul', 'ol'])) say('error', 'li', 'is a list item, so it goes directly inside a list (ul or ol).');
+      if (some(tags, ['li']) && !every(p.tags, ['ul', 'ol']))
+        say('error', 'li', 'is a list item, so it goes directly inside a list (ul or ol).');
       // A term opened inside another term or description closes it, even through a plain container, so a group whose
       // list is decided elsewhere (the edge of a component's design) is not trusted to be in one.
       const groupInList = !!groupUp && !groupUp.open && group!.length > 0 && group!.every((g) => every(g.tags, ['dl']));
       if (some(tags, ['dt', 'dd']) && !every(p.tags, ['dl']) && !groupInList)
         say('error', 'dl-item', 'is a term or description, so it goes inside a description list (dl).');
-      if (some(tags, ['figcaption']) && !every(p.tags, ['figure'])) say('error', 'figcaption', 'is a caption, so it goes directly inside a figure.');
-      if (some(tags, ['summary']) && !every(p.tags, ['details'])) say('error', 'summary', 'is a summary, so it goes directly inside a details element.');
+      if (some(tags, ['figcaption']) && !every(p.tags, ['figure']))
+        say('error', 'figcaption', 'is a caption, so it goes directly inside a figure.');
+      if (some(tags, ['summary']) && !every(p.tags, ['details']))
+        say('error', 'summary', 'is a summary, so it goes directly inside a details element.');
       if (!r) continue;
       // A linked card renders as its link, which no list or description list can hold directly.
       if (some(p.tags, ['ul', 'ol', 'dl']) && linkCard(r.node)) {
-        say('error', 'card', 'is one link, which renders in place of its tag, so it can’t go directly inside a list or description list. Link a container inside it instead.');
+        say(
+          'error',
+          'card',
+          'is one link, which renders in place of its tag, so it can’t go directly inside a list or description list. Link a container inside it instead.'
+        );
         continue;
       }
       if (some(p.tags, ['ul', 'ol'])) {
-        if (element && every(tags, ['li', 'div']) && !every(tags, ['li'])) say('warning', 'list-item', 'sits directly in a list: make it a list item (li).');
-        else if (!(element && every(tags, ['li']))) say('error', 'list-child', 'can’t go directly inside a list: only list items (li) and containers can.');
+        if (element && every(tags, ['li', 'div']) && !every(tags, ['li']))
+          say('warning', 'list-item', 'sits directly in a list: make it a list item (li).');
+        else if (!(element && every(tags, ['li'])))
+          say('error', 'list-child', 'can’t go directly inside a list: only list items (li) and containers can.');
       } else if (some(p.tags, ['dl'])) {
         const fits = (element && every(tags, ['dt', 'dd', 'div'])) || (plainText && every(tags, ['dt', 'dd']));
-        if (!fits && plainText && every(tags, ['dt', 'dd', 'p'])) say('warning', 'dl-term', 'sits directly in a description list: make it a term (dt) or description (dd).');
-        else if (!fits) say('error', 'dl-child', 'can’t go directly inside a description list: only terms (dt), descriptions (dd) and containers grouping them can.');
+        if (!fits && plainText && every(tags, ['dt', 'dd', 'p']))
+          say('warning', 'dl-term', 'sits directly in a description list: make it a term (dt) or description (dd).');
+        else if (!fits)
+          say(
+            'error',
+            'dl-child',
+            'can’t go directly inside a description list: only terms (dt), descriptions (dd) and containers grouping them can.'
+          );
       } else if (group?.some((g) => some(g.tags, ['dl']))) {
         // In a group, anything else is only waiting to become a term or description, or to move out.
-        if (!((element || plainText) && every(tags, ['dt', 'dd']))) say('warning', 'dl-group', 'sits in a description list’s group: make it a term (dt) or description (dd).');
+        if (!((element || plainText) && every(tags, ['dt', 'dd'])))
+          say('warning', 'dl-group', 'sits in a description list’s group: make it a term (dt) or description (dd).');
       }
     }
   }
@@ -422,7 +463,10 @@ export function nestingChecker(state: ProjectState): (owner: OwnerRef, tree: Nod
  * a design is in a list when every placement of the design is), which a change to any other document can move, and of
  * the checks so far whether any met a document holding itself, after which each depends on the order they ran in.
  */
-export function trackedNestingChecker(state: ProjectState): { check: (owner: OwnerRef, tree: NodeTree) => { problems: NestingProblem[]; readPlacements: boolean }; cycles: () => boolean } {
+export function trackedNestingChecker(state: ProjectState): {
+  check: (owner: OwnerRef, tree: NodeTree) => { problems: NestingProblem[]; readPlacements: boolean };
+  cycles: () => boolean;
+} {
   const structure = new Structure(state);
   const reader = new Reader(structure);
   return {
@@ -446,21 +490,33 @@ function reach(state: ProjectState, owners: readonly OwnerRef[]): Doc[] {
   const trees = allTrees(state);
   const reached = new Set(owners.map(ownerKey));
   const defs = new Set(owners.filter((o) => o.kind === 'component').map((o) => o.id));
-  for (let grew = defs.size > 0; grew; ) {
+  for (let grew = defs.size > 0; grew;) {
     grew = false;
     for (const t of trees) {
-      if (reached.has(ownerKey(t.owner)) || !Object.values(t.tree.nodes).some((n) => n.kind === 'instance' && defs.has(n.definitionId))) continue;
+      if (reached.has(ownerKey(t.owner)) || !Object.values(t.tree.nodes).some((n) => n.kind === 'instance' && defs.has(n.definitionId)))
+        continue;
       reached.add(ownerKey(t.owner));
       if (t.owner.kind === 'component') defs.add(t.owner.id);
       grew = true;
     }
   }
-  return trees.filter((t) => reached.has(ownerKey(t.owner)) && (t.owner.kind !== 'component' || state.components[t.owner.id]?.owner !== 'theme'));
+  return trees.filter(
+    (t) => reached.has(ownerKey(t.owner)) && (t.owner.kind !== 'component' || state.components[t.owner.id]?.owner !== 'theme')
+  );
 }
 
 /** The sites of the errors each document `docs` lists has, by document. */
 function errorSites(reader: Reader, docs: readonly Doc[]): Map<string, Set<string>> {
-  return new Map(docs.map((t) => [ownerKey(t.owner), new Set(treeProblems(reader, t.owner, t.tree).filter((p) => p.severity === 'error').map((p) => p.site))]));
+  return new Map(
+    docs.map((t) => [
+      ownerKey(t.owner),
+      new Set(
+        treeProblems(reader, t.owner, t.tree)
+          .filter((p) => p.severity === 'error')
+          .map((p) => p.site)
+      )
+    ])
+  );
 }
 
 /** An error an edit brings in: its message (named by its document when that is another one), and where it is. */
@@ -471,11 +527,21 @@ export interface IntroducedProblem {
 }
 
 /** The first error `reader` finds in `docs` that `before` lacks. */
-function firstIntroduced(before: Map<string, Set<string>>, reader: Reader, docs: readonly Doc[], owners: readonly OwnerRef[]): IntroducedProblem | null {
+function firstIntroduced(
+  before: Map<string, Set<string>>,
+  reader: Reader,
+  docs: readonly Doc[],
+  owners: readonly OwnerRef[]
+): IntroducedProblem | null {
   for (const t of docs) {
     const sites = before.get(ownerKey(t.owner));
     const found = treeProblems(reader, t.owner, t.tree).find((p) => p.severity === 'error' && !sites?.has(p.site));
-    if (found) return { message: owners.some((o) => sameOwner(o, t.owner)) ? found.message : `${t.label}: ${found.message}`, owner: t.owner, nodeId: found.nodeId };
+    if (found)
+      return {
+        message: owners.some((o) => sameOwner(o, t.owner)) ? found.message : `${t.label}: ${found.message}`,
+        owner: t.owner,
+        nodeId: found.nodeId
+      };
   }
   return null;
 }
@@ -509,14 +575,18 @@ function inCard(structure: Structure, ctx: TreeCtx, id: string, seen: Set<string
   if (structure.ancestors(ctx, id).some((a) => !('outer' in a) && isCardLink(a.ctx.tree.nodes[a.id]))) return true;
   if (ctx.owner.kind !== 'component' || seen.has(ctx.owner.id)) return false;
   seen.add(ctx.owner.id);
-  return instancesOf(structure.state, ctx.owner.id).some((p) => inCard(structure, structure.ctx(p.owner, getTree(structure.state, p.owner)), p.node.id, seen));
+  return instancesOf(structure.state, ctx.owner.id).some((p) =>
+    inCard(structure, structure.ctx(p.owner, getTree(structure.state, p.owner)), p.node.id, seen)
+  );
 }
 
 /** Disclosures are controls: a linked card around one would put a control inside a link. */
 function cardProblem(structure: Structure, owner: OwnerRef, nodeId: string, tag: string): string | null {
   if (tag !== 'details' && tag !== 'summary') return null;
   const ctx = structure.ctx(owner, getTree(structure.state, owner));
-  return inCard(structure, ctx, nodeId, new Set()) ? 'A disclosure can’t go inside a linked card, which can hold nothing interactive.' : null;
+  return inCard(structure, ctx, nodeId, new Set())
+    ? 'A disclosure can’t go inside a linked card, which can hold nothing interactive.'
+    : null;
 }
 
 /**
@@ -534,7 +604,8 @@ export function insertsInline(state: ProjectState, owner: OwnerRef, parentId: st
   else if (node.kind === 'repeat' || node.kind === 'slot') around = structure.ancestors(ctx, parentId);
   else if (node.kind === 'instance' && slot !== undefined) {
     const inner = structure.defCtx(node.definitionId);
-    for (const outlet of Object.values(inner?.tree.nodes ?? {})) if (inner && outlet.kind === 'slot' && outlet.slot === slot) around.push(...structure.ancestors(inner, outlet.id));
+    for (const outlet of Object.values(inner?.tree.nodes ?? {}))
+      if (inner && outlet.kind === 'slot' && outlet.slot === slot) around.push(...structure.ancestors(inner, outlet.id));
   }
   return around.some((a) => some(reader.around(a).tags, ['p', 'span']));
 }
@@ -568,7 +639,11 @@ export function tagProblem(state: ProjectState, owner: OwnerRef, nodeId: string,
  * Each tag of a node's kind, with why it can't take it where it sits (null when it can, and for the tag it has), and
  * whether that problem is the node's own placement rather than something the tag would strand around it.
  */
-export function tagOptions(state: ProjectState, owner: OwnerRef, nodeId: string): Array<{ tag: string; problem: string | null; self: boolean }> {
+export function tagOptions(
+  state: ProjectState,
+  owner: OwnerRef,
+  nodeId: string
+): Array<{ tag: string; problem: string | null; self: boolean }> {
   const node = getNode(getTree(state, owner), nodeId);
   if (node.kind !== 'element' && node.kind !== 'text') return [];
   const tags: readonly string[] = node.kind === 'text' ? TEXT_TAGS : ELEMENT_TAGS;

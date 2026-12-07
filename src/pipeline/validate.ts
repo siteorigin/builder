@@ -12,17 +12,71 @@ import { isVideoValue } from '@shared/video';
 import { VIDEO_LARGE_BYTES, largeVideoMessage } from '@shared/video-files';
 import { bytesText } from '@shared/performance';
 import { audioValuesIn } from '@shared/audio';
-import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleTokenRef, StyleValue } from '@shared/types';
-import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, linkShapeError, stateStyleError, styleBindingProblem, validateStyleValue } from '@shared/styles';
+import type {
+  BackgroundImageValue,
+  ComponentDefinition,
+  GraphNode,
+  ImageValue,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  PageDoc,
+  ProjectState,
+  PropSchema,
+  ResponsiveStyles,
+  ScalarPropSchema,
+  StyleTokenRef,
+  StyleValue
+} from '@shared/types';
+import {
+  STYLE_PROP_MAP,
+  containerStyleError,
+  isStateStyleProp,
+  isStylePropRef,
+  linkShapeError,
+  stateStyleError,
+  styleBindingProblem,
+  validateStyleValue
+} from '@shared/styles';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { effectiveItem, followsPage } from '@shared/page-teasers';
-import { ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, isRowLoop, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef, parseStyleScopeKey, type Collection } from '@shared/types';
+import {
+  ELEMENT_TAGS,
+  LIST_FEEDS,
+  TEXT_TAGS,
+  isRowLoop,
+  conditionRef,
+  isBinding,
+  isBindingRef,
+  isComparison,
+  isContainerScope,
+  isEntryBinding,
+  isStateRef,
+  parseStyleScopeKey,
+  type Collection
+} from '@shared/types';
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { entryListField, isListMap, listBindingProblem, mappedListProp, storedListMap } from '@shared/entry-list-binding';
 import { validateRoute } from '@shared/routes';
-import { libraryFileAt, loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
-import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClashMessage, translationClashes, translationMembers } from '@shared/languages';
+import {
+  libraryFileAt,
+  loopText,
+  redirectRecord,
+  redirectSourceProblem,
+  redirectTargetProblem,
+  resolveRedirects,
+  type RedirectProblem
+} from '@shared/redirects';
+import {
+  isLanguageCode,
+  languageKey,
+  pageLanguage,
+  shownValue,
+  translationClashMessage,
+  translationClashes,
+  translationMembers
+} from '@shared/languages';
 import { TRANSLATION_REVIEW_CODE, translationsToReview } from '@shared/translation-review';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { EngineError, allTrees, childLists, displayName, subtreeIds, templateTrees } from '@engine/tree';
@@ -34,14 +88,52 @@ import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from '@engine/slots'
 import { trackedNestingChecker, type NestingProblem } from '@engine/semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from '@engine/required';
 import { fieldsOf } from '@shared/required';
-import { MAX_UI_STATES, acceptedTypes, bindingProblem, bindingSlots, boundSchema, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from '@engine/schema';
+import {
+  MAX_UI_STATES,
+  acceptedTypes,
+  bindingProblem,
+  bindingSlots,
+  boundSchema,
+  dividerProblem,
+  overlayProblem,
+  repeatFilterProblem,
+  stateActionProblem,
+  stateRefProblem,
+  uiStateProblem
+} from '@engine/schema';
 import { isCarouselTrack } from '@engine/card-links';
-import { apacheRuleMessage, EXCESS_RULES_MESSAGE, excessHostRules, overlongHostRules, overlongRuleMessage, unwrittenApacheRules } from '@generator/host-redirects';
+import {
+  apacheRuleMessage,
+  EXCESS_RULES_MESSAGE,
+  excessHostRules,
+  overlongHostRules,
+  overlongRuleMessage,
+  unwrittenApacheRules
+} from '@generator/host-redirects';
 import { showsSiteSearch } from '@generator/webmcp';
 import { checkSearchEndpoint, SEARCH_SERVICE_NAME, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from '@engine/tokens';
 import { darkValue } from '@shared/color-scheme';
-import { blankPages, describeDraftLink, emptySectionMessage, emptySections, layoutPinProblems, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
+import {
+  blankPages,
+  describeDraftLink,
+  emptySectionMessage,
+  emptySections,
+  layoutPinProblems,
+  missingSectionLinks,
+  netlifyFormClashes,
+  layoutOutline,
+  pageHeadings,
+  publicationPlan,
+  shownArchiveLayouts,
+  unfilledImages,
+  unlinkedButtons,
+  unlinkedMenuLinks,
+  type HeadingReview,
+  type OutlineHeading,
+  type DraftLink,
+  type FormNameClash
+} from '@generator/checks';
 import { type CheckParts } from '@engine/validation-cache';
 import { collectionIndexRoutes, archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
@@ -66,17 +158,46 @@ import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } 
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { STOREFRONT_PAGES } from '@shared/storefront/routes';
 import { isShopifyConnection, shopifyBindingProblem, shopifyConnectionProblem, type ShopifyBinding } from '@shared/shopify/connection';
-import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from '@engine/shopify-bindings';
+import {
+  definitionShopifyBindings,
+  placeKey,
+  treeShopifyBindings,
+  unresolvedBindingMessage,
+  unresolvedShopifyBindings
+} from '@engine/shopify-bindings';
 import { verificationProblems } from '@shared/site-verification';
-import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, turnstileProblem, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
+import {
+  formConnectionProblem,
+  formNoun,
+  isFormDefinition,
+  readsFormServices,
+  turnstileProblem,
+  formFieldTitles,
+  formFieldsAsSent,
+  formKeyClashes,
+  formRefusesClashes,
+  formRefusesUnchoosable,
+  formUnchoosable,
+  namesFormFields,
+  offersFormChoices
+} from '@shared/form-contract';
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
 import type { Diagnostic, SampleNaming } from '@engine/diagnostics';
 export type { Diagnostic, SampleNaming };
 
 /** A diagnostic's `at`, when there is one to give. */
-const withField = (at: ContentField | undefined): { at?: ContentField } => (at ? { at: at.itemId !== undefined ? { prop: at.prop, itemId: at.itemId, field: at.field } : at.field !== undefined ? { prop: at.prop, field: at.field } : { prop: at.prop } } : {});
-
+const withField = (at: ContentField | undefined): { at?: ContentField } =>
+  at
+    ? {
+        at:
+          at.itemId !== undefined
+            ? { prop: at.prop, itemId: at.itemId, field: at.field }
+            : at.field !== undefined
+              ? { prop: at.prop, field: at.field }
+              : { prop: at.prop }
+      }
+    : {};
 
 /**
  * What tells two diagnostics apart, as `introducedDiagnostics` with `byNode` does: one that names its place (`site`) by
@@ -112,7 +233,8 @@ export const blocksSaving = (d: Diagnostic) => d.severity === 'error' && !CONTEN
  */
 export function introducedDiagnostics(before: readonly Diagnostic[], after: readonly Diagnostic[], { byNode = false } = {}): Diagnostic[] {
   const placed = (d: Diagnostic) => `${d.code}|${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}|${d.site}`;
-  const said = (d: Diagnostic) => (byNode ? `${d.code}|${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}|${d.nodeId ?? ''}|${d.message}` : d.message);
+  const said = (d: Diagnostic) =>
+    byNode ? `${d.code}|${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}|${d.nodeId ?? ''}|${d.message}` : d.message;
   const messages = new Set(before.filter((d) => d.site === undefined).map(said));
   const left = new Map<string, number>();
   for (const d of before) if (d.site !== undefined) left.set(placed(d), (left.get(placed(d)) ?? 0) + 1);
@@ -125,11 +247,16 @@ export function introducedDiagnostics(before: readonly Diagnostic[], after: read
 }
 
 /** "Home", "Home and About", "Home, About and Contact". */
-const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? ''));
+const listed = (names: string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
 
 /** JSON with object keys in order, so two values that differ only in key order compare equal. */
 const sortedJson = (v: unknown): string =>
-  JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+  JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x
+  );
 
 /** Where a finding about an old address is fixed: that address's row in Site settings, under Redirects. */
 export const redirectPlace = (from: string) => `redirect:${from}`;
@@ -139,7 +266,12 @@ export function redirectDiagnostic(p: Exclude<RedirectProblem, { kind: 'invalid'
   const site = redirectPlace(p.from);
   switch (p.kind) {
     case 'self':
-      return { severity: 'error', code: 'REDIRECT_SELF', message: `The old address ${p.from} sends visitors to itself, so the website leaves it out. Send it somewhere else, or remove it, in Site settings under Redirects.`, site };
+      return {
+        severity: 'error',
+        code: 'REDIRECT_SELF',
+        message: `The old address ${p.from} sends visitors to itself, so the website leaves it out. Send it somewhere else, or remove it, in Site settings under Redirects.`,
+        site
+      };
     case 'loop': {
       const round = loopText(p.cycle, p.from);
       const inLoop = p.cycle.some((f) => f.toLowerCase() === p.from.toLowerCase());
@@ -151,7 +283,12 @@ export function redirectDiagnostic(p: Exclude<RedirectProblem, { kind: 'invalid'
       };
     }
     case 'missing':
-      return { severity: 'warning', code: 'REDIRECT_PATH_MISSING', message: `The old address ${p.from} sends visitors to ${p.to}, which the site does not have, so the website leaves it out until something is there.`, site };
+      return {
+        severity: 'warning',
+        code: 'REDIRECT_PATH_MISSING',
+        message: `The old address ${p.from} sends visitors to ${p.to}, which the site does not have, so the website leaves it out until something is there.`,
+        site
+      };
     case 'chain':
       return {
         severity: 'warning',
@@ -196,8 +333,15 @@ export type AdviceValidation = readonly [links: Diagnostic[], rest: Diagnostic[]
  */
 export function coreValidation(state: ProjectState, cache?: ValidationCache): CoreValidation {
   const keep = cache ? cache.keeper(state) : freshKeeper(state);
-  const out: Diagnostic[] = [...keep.shared('site', () => siteDiagnostics(state)), ...keep.shared('definitions', () => definitionDiagnostics(state))];
-  for (const t of allTrees(state)) append(out, keep.tree(t, 'core', () => treeDiagnostics(state, t)));
+  const out: Diagnostic[] = [
+    ...keep.shared('site', () => siteDiagnostics(state)),
+    ...keep.shared('definitions', () => definitionDiagnostics(state))
+  ];
+  for (const t of allTrees(state))
+    append(
+      out,
+      keep.tree(t, 'core', () => treeDiagnostics(state, t))
+    );
   for (const p of keep.cards)
     out.push({
       severity: 'error',
@@ -212,28 +356,51 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
     });
   // The products and collections components show that the site's Shopify connection cannot resolve (#3218): each tree's
   // bindings are kept with the tree, and which are unresolved is asked of the connection the site has now.
-  const bindings = [...allTrees(state).flatMap((t) => keep.tree(t, 'shopifyBindings', () => treeShopifyBindings(t))), ...keep.shared('shopifyBindingDefaults', () => definitionShopifyBindings(state))];
+  const bindings = [
+    ...allTrees(state).flatMap((t) => keep.tree(t, 'shopifyBindings', () => treeShopifyBindings(t))),
+    ...keep.shared('shopifyBindingDefaults', () => definitionShopifyBindings(state))
+  ];
   for (const use of unresolvedShopifyBindings(state, bindings))
     out.push({
       severity: 'warning',
       code: 'SHOPIFY_BINDING_UNRESOLVED',
       message: unresolvedBindingMessage(state, use),
-      ...('definitionId' in use.place ? { owner: { kind: 'component', id: use.place.definitionId } } : { owner: use.place.owner, nodeId: use.place.nodeId }),
+      ...('definitionId' in use.place
+        ? { owner: { kind: 'component', id: use.place.definitionId } }
+        : { owner: use.place.owner, nodeId: use.place.nodeId }),
       site: placeKey(use.place)
     });
   // The links to sections that do not exist go here (adviceValidation).
   const linksAt = out.length;
-  append(out, keep.shared('defaults', () => defaultDiagnostics(state)));
+  append(
+    out,
+    keep.shared('defaults', () => defaultDiagnostics(state))
+  );
   // The page outlines, form names, run-time fonts, layout guardrails and reusability go here (adviceValidation).
   const adviceAt = out.length;
   append(out, structureDiagnostics(state, keep));
   // A required value left empty (a hand edit, or a swap, theme change or import that carried one over). A binding that
   // could pass an empty value is reported with the other binding problems.
-  const required = (p: RequiredProblem): Diagnostic => ({ severity: 'error', code: 'PROP_REQUIRED_EMPTY', message: p.message, owner: p.owner, ...(p.nodeId ? { nodeId: p.nodeId } : {}), site: p.key });
+  const required = (p: RequiredProblem): Diagnostic => ({
+    severity: 'error',
+    code: 'PROP_REQUIRED_EMPTY',
+    message: p.message,
+    owner: p.owner,
+    ...(p.nodeId ? { nodeId: p.nodeId } : {}),
+    site: p.key
+  });
   const defaults = keep.shared('requiredDefaults', () => requiredDefaults(state));
   append(out, defaults.problems.map(required));
-  if (defaults.definitions.size) for (const t of allTrees(state)) append(out, keep.tree(t, 'required', () => requiredPlacementProblems(state, t, defaults.definitions, false).map(required)));
-  append(out, keep.shared('assets', () => assetSizeDiagnostics(state)));
+  if (defaults.definitions.size)
+    for (const t of allTrees(state))
+      append(
+        out,
+        keep.tree(t, 'required', () => requiredPlacementProblems(state, t, defaults.definitions, false).map(required))
+      );
+  append(
+    out,
+    keep.shared('assets', () => assetSizeDiagnostics(state))
+  );
   return { core: out, at: [linksAt, adviceAt] };
 }
 
@@ -244,7 +411,8 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
   // The addresses only a draft page holds: the first old address kept at one shares it, sending visitors on until the
   // draft is published and takes it over (#1363).
   const draftOnly = new Set<string>();
-  if (!Object.hasOwn(state.pages, state.site.homePageId)) out.push({ severity: 'error', code: 'HOME_MISSING', message: 'The site has no Home page.' });
+  if (!Object.hasOwn(state.pages, state.site.homePageId))
+    out.push({ severity: 'error', code: 'HOME_MISSING', message: 'The site has no Home page.' });
   for (const id of state.site.pageOrder) {
     const p = state.pages[id];
     if (!p) {
@@ -254,17 +422,40 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
     const err = validateRoute(p.route);
     if (err) out.push({ severity: 'error', code: 'ROUTE_INVALID', message: `${p.title}: ${err}`, owner: { kind: 'page', id } });
     const key = p.route.toLowerCase();
-    if (routes.has(key)) out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${p.title} and ${routes.get(key)} share ${p.route}.`, owner: { kind: 'page', id } });
+    if (routes.has(key))
+      out.push({
+        severity: 'error',
+        code: 'ROUTE_DUPLICATE',
+        message: `${p.title} and ${routes.get(key)} share ${p.route}.`,
+        owner: { kind: 'page', id }
+      });
     if (!routes.has(key) && isDraftPage(state, p)) draftOnly.add(key);
     else draftOnly.delete(key);
     routes.set(key, p.title);
     if (p.language !== undefined && !isLanguageCode(p.language))
-      out.push({ severity: 'warning', code: 'LANGUAGE_INVALID', message: `${p.title}: “${shownValue(p.language)}” is not a language code, so the page uses the site language.`, owner: { kind: 'page', id } });
+      out.push({
+        severity: 'warning',
+        code: 'LANGUAGE_INVALID',
+        message: `${p.title}: “${shownValue(p.language)}” is not a language code, so the page uses the site language.`,
+        owner: { kind: 'page', id }
+      });
     if (p.updatedAt !== undefined && !isCalendarDate(p.updatedAt))
-      out.push({ severity: 'warning', code: 'PAGE_DATE_INVALID', message: `${p.title}: its revision date is not a calendar date written YYYY-MM-DD, so the sitemap gives none.`, owner: { kind: 'page', id }, site: 'updatedAt' });
+      out.push({
+        severity: 'warning',
+        code: 'PAGE_DATE_INVALID',
+        message: `${p.title}: its revision date is not a calendar date written YYYY-MM-DD, so the sitemap gives none.`,
+        owner: { kind: 'page', id },
+        site: 'updatedAt'
+      });
     const canonical = p.seo && typeof p.seo === 'object' ? p.seo.canonical : undefined;
     if (canonical !== undefined && !storedCanonical(canonical))
-      out.push({ severity: 'warning', code: 'CANONICAL_INVALID', message: `${p.title}: its canonical URL is not a full http(s) address, so its own public URL is used.`, owner: { kind: 'page', id }, site: 'canonical' });
+      out.push({
+        severity: 'warning',
+        code: 'CANONICAL_INVALID',
+        message: `${p.title}: its canonical URL is not a full http(s) address, so its own public URL is used.`,
+        owner: { kind: 'page', id },
+        site: 'canonical'
+      });
   }
   // Translations in the same language cannot tell visitors apart. Published ones then list none of their versions;
   // a draft only matters once it is published.
@@ -273,13 +464,21 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
       .filter((p) => !isDraftPage(state, p))
       .map((p) => languageKey(pageLanguage(state.site, p)));
     const live = new Set(published).size < published.length;
-    const effect = live ? 'Until then, the website lists none of their translations.' : 'Publishing the draft as it is would stop the website listing their translations.';
-    out.push({ severity: 'warning', code: 'TRANSLATION_LANGUAGE', message: `${translationClashMessage(clash)} ${effect}`, owner: { kind: 'page', id: clash.b.id } });
+    const effect = live
+      ? 'Until then, the website lists none of their translations.'
+      : 'Publishing the draft as it is would stop the website listing their translations.';
+    out.push({
+      severity: 'warning',
+      code: 'TRANSLATION_LANGUAGE',
+      message: `${translationClashMessage(clash)} ${effect}`,
+      owner: { kind: 'page', id: clash.b.id }
+    });
   }
   // Old addresses kept working: each is a route of its own, so nothing else may use it, and it names exactly one page,
   // collection entry or other address of the site.
   const redirects: unknown = state.site.redirects;
-  if (redirects !== undefined && !Array.isArray(redirects)) out.push({ severity: 'error', code: 'REDIRECT_INVALID', message: 'The list of old page addresses is damaged.' });
+  if (redirects !== undefined && !Array.isArray(redirects))
+    out.push({ severity: 'error', code: 'REDIRECT_INVALID', message: 'The list of old page addresses is damaged.' });
   for (const r of Array.isArray(redirects) ? (redirects as unknown[]) : []) {
     const record = redirectRecord(r);
     if (!record) {
@@ -290,32 +489,63 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
     const err = redirectSourceProblem(from);
     if (err) out.push({ severity: 'error', code: 'ROUTE_INVALID', message: `Old address ${from}: ${err}` });
     const asset = libraryFileAt(state, from);
-    if (asset) out.push({ severity: 'warning', code: 'REDIRECT_SHADOWED', message: `The old address ${from} is the address of “${asset.name}” in Assets, so visitors get that file and the redirect is left out. Remove the redirect in Site settings, under Redirects, or the file.`, site: redirectPlace(from) });
-    if (typeof pageId === 'string' && !Object.hasOwn(state.pages, pageId)) out.push({ severity: 'error', code: 'REDIRECT_TARGET', message: `The old address ${from} goes to a page that no longer exists.` });
-    if (typeof entryId === 'string' && !findEntry(state, entryId)) out.push({ severity: 'error', code: 'REDIRECT_TARGET', message: `The old address ${from} goes to a collection entry that no longer exists.` });
+    if (asset)
+      out.push({
+        severity: 'warning',
+        code: 'REDIRECT_SHADOWED',
+        message: `The old address ${from} is the address of “${asset.name}” in Assets, so visitors get that file and the redirect is left out. Remove the redirect in Site settings, under Redirects, or the file.`,
+        site: redirectPlace(from)
+      });
+    if (typeof pageId === 'string' && !Object.hasOwn(state.pages, pageId))
+      out.push({ severity: 'error', code: 'REDIRECT_TARGET', message: `The old address ${from} goes to a page that no longer exists.` });
+    if (typeof entryId === 'string' && !findEntry(state, entryId))
+      out.push({
+        severity: 'error',
+        code: 'REDIRECT_TARGET',
+        message: `The old address ${from} goes to a collection entry that no longer exists.`
+      });
     const toErr = to === undefined ? null : redirectTargetProblem(to);
-    if (toErr) out.push({ severity: 'error', code: 'REDIRECT_PATH_INVALID', message: `The old address ${from} sends visitors to ${to}, which is not an address of the site: ${toErr} The website leaves it out until it is corrected in Site settings, under Redirects.`, site: redirectPlace(from) });
+    if (toErr)
+      out.push({
+        severity: 'error',
+        code: 'REDIRECT_PATH_INVALID',
+        message: `The old address ${from} sends visitors to ${to}, which is not an address of the site: ${toErr} The website leaves it out until it is corrected in Site settings, under Redirects.`,
+        site: redirectPlace(from)
+      });
     const key = from.toLowerCase();
-    if (routes.has(key) && !draftOnly.delete(key)) out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${routes.get(key)} and the old address ${from} share ${from}.` });
+    if (routes.has(key) && !draftOnly.delete(key))
+      out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${routes.get(key)} and the old address ${from} share ${from}.` });
     routes.set(key, `The old address ${from}`);
   }
   // Where each leads as the website has it, followed through other old addresses (one kept at a draft's address too):
   // one that never arrives is left out of the website. One that is not an address of the site is named above.
   // One waiting for a term's archive to have a published post is no fault, as one leading to a draft is not (#2784).
-  for (const p of resolveRedirects(state, 'website').problems) if (p.kind !== 'invalid' && p.kind !== 'pending') out.push(redirectDiagnostic(p));
+  for (const p of resolveRedirects(state, 'website').problems)
+    if (p.kind !== 'invalid' && p.kind !== 'pending') out.push(redirectDiagnostic(p));
   const published = publishedState(state);
-  for (const from of overlongHostRules(published)) out.push({ severity: 'warning', code: 'REDIRECT_TOO_LONG', message: overlongRuleMessage(from), site: redirectPlace(from) });
+  for (const from of overlongHostRules(published))
+    out.push({ severity: 'warning', code: 'REDIRECT_TOO_LONG', message: overlongRuleMessage(from), site: redirectPlace(from) });
   // More rules than Cloudflare Pages reads (#3101): one finding for the whole list, fixed under Redirects.
-  if (excessHostRules(published) !== null) out.push({ severity: 'warning', code: 'REDIRECT_TOO_MANY_RULES', message: EXCESS_RULES_MESSAGE, site: 'redirect:' });
-  for (const from of unwrittenApacheRules(published)) out.push({ severity: 'warning', code: 'REDIRECT_UNWRITTEN', message: apacheRuleMessage(from), site: redirectPlace(from) });
+  if (excessHostRules(published) !== null)
+    out.push({ severity: 'warning', code: 'REDIRECT_TOO_MANY_RULES', message: EXCESS_RULES_MESSAGE, site: 'redirect:' });
+  for (const from of unwrittenApacheRules(published))
+    out.push({ severity: 'warning', code: 'REDIRECT_UNWRITTEN', message: apacheRuleMessage(from), site: redirectPlace(from) });
   // Collections and their entries hold addresses of their own, in the same namespace.
   out.push(...collectionDiagnostics(state, routes));
   out.push(...sourceDiagnostics(state));
-  for (const id of Object.keys(state.pages)) if (!state.site.pageOrder.includes(id)) out.push({ severity: 'error', code: 'PAGE_ORPHAN', message: `Page ${state.pages[id].title} is not in the page order.` });
-  if (new Set(state.site.pageOrder).size !== state.site.pageOrder.length) out.push({ severity: 'error', code: 'PAGE_MISSING', message: 'The page order lists a page twice.' });
+  for (const id of Object.keys(state.pages))
+    if (!state.site.pageOrder.includes(id))
+      out.push({ severity: 'error', code: 'PAGE_ORPHAN', message: `Page ${state.pages[id].title} is not in the page order.` });
+  if (new Set(state.site.pageOrder).size !== state.site.pageOrder.length)
+    out.push({ severity: 'error', code: 'PAGE_MISSING', message: 'The page order lists a page twice.' });
   for (const p of Object.values(state.pages)) {
     if ((p.route === '/') !== (p.id === state.site.homePageId))
-      out.push({ severity: 'error', code: 'HOME_ROUTE', message: p.route === '/' ? `${p.title} uses "/" but is not the Home page.` : `The Home page (${p.title}) must use "/".`, owner: { kind: 'page', id: p.id } });
+      out.push({
+        severity: 'error',
+        code: 'HOME_ROUTE',
+        message: p.route === '/' ? `${p.title} uses "/" but is not the Home page.` : `The Home page (${p.title}) must use "/".`,
+        owner: { kind: 'page', id: p.id }
+      });
   }
   out.push(...siteCodeDiagnostics(state.site));
   out.push(...storefrontDiagnostics(state));
@@ -329,16 +559,26 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
 function storefrontDiagnostics(state: ProjectState): Diagnostic[] {
   if (!isShopifyConnection(state.site.shopify)) return [];
   const out: Diagnostic[] = [];
-  const at = (route: string) => Object.entries(STOREFRONT_PAGES).find(([, path]) => path === `${route.toLowerCase().replace(/\/+$/, '')}/`)?.[0];
+  const at = (route: string) =>
+    Object.entries(STOREFRONT_PAGES).find(([, path]) => path === `${route.toLowerCase().replace(/\/+$/, '')}/`)?.[0];
   const add = (what: string, route: string, rest: Partial<Diagnostic>) => {
     const name = at(route);
-    if (name) out.push({ severity: 'warning', code: 'STOREFRONT_PAGE_REPLACED', message: `${what} is at ${STOREFRONT_PAGES[name as keyof typeof STOREFRONT_PAGES]}, so the website has it in place of the store’s own ${name} page, and links to that page go there. Give it another address to bring the store’s page back.`, ...rest });
+    if (name)
+      out.push({
+        severity: 'warning',
+        code: 'STOREFRONT_PAGE_REPLACED',
+        message: `${what} is at ${STOREFRONT_PAGES[name as keyof typeof STOREFRONT_PAGES]}, so the website has it in place of the store’s own ${name} page, and links to that page go there. Give it another address to bring the store’s page back.`,
+        ...rest
+      });
   };
-  for (const p of Object.values(state.pages)) if (!isDraftPage(state, p)) add(`The page “${p.title}”`, p.route, { owner: { kind: 'page', id: p.id } });
+  for (const p of Object.values(state.pages))
+    if (!isDraftPage(state, p)) add(`The page “${p.title}”`, p.route, { owner: { kind: 'page', id: p.id } });
   for (const e of siteEntries(state)) if (!isDraftEntry(e.entry)) add(`“${e.entry.title}”`, e.route, { entryId: e.entry.id });
-  for (const [id, route] of Object.entries(collectionIndexRoutes(state))) add(`The index of “${state.collections[id]?.settings.name ?? id}”`, route, { owner: { kind: 'collection', id } });
+  for (const [id, route] of Object.entries(collectionIndexRoutes(state)))
+    add(`The index of “${state.collections[id]?.settings.name ?? id}”`, route, { owner: { kind: 'collection', id } });
   // As the website has them: one a hand edit broke, or that leads nowhere, is none.
-  for (const r of Array.isArray(state.site.redirects) ? liveRedirects(publishedState(state)) : []) add('A redirect', r.from, { site: 'redirects' });
+  for (const r of Array.isArray(state.site.redirects) ? liveRedirects(publishedState(state)) : [])
+    add('A redirect', r.from, { site: 'redirects' });
   return out;
 }
 
@@ -353,29 +593,64 @@ function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
     const v: unknown = site[key];
     if (v === undefined) return;
     const found = typeof v === 'string' ? problem(v) : { message: 'It is not text.', line: 1, column: 1 };
-    if (found) out.push({ severity: 'warning', code: 'SITE_CODE_INVALID', message: `${codeProblemText(what, found)} The website is built without it until it is corrected in Site settings.`, site: key });
+    if (found)
+      out.push({
+        severity: 'warning',
+        code: 'SITE_CODE_INVALID',
+        message: `${codeProblemText(what, found)} The website is built without it until it is corrected in Site settings.`,
+        site: key
+      });
   };
   code('headCode', 'Head code', headCodeProblem);
   code('globalCss', 'Custom CSS', globalCssProblem);
   const integrations: unknown = site.integrations;
   if (integrations !== undefined && (!integrations || typeof integrations !== 'object' || Array.isArray(integrations)))
-    out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s integrations are not a set of settings, so the website is built without them.', site: 'integrations' });
+    out.push({
+      severity: 'warning',
+      code: 'INTEGRATION_INVALID',
+      message: 'The site’s integrations are not a set of settings, so the website is built without them.',
+      site: 'integrations'
+    });
   else if (integrations) {
     for (const key of unknownIntegrations(site))
-      out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: `“${key}” is not an integration Builder has (${INTEGRATIONS.map((i) => i.id).join(', ')}), so the website is built without it. Remove it, or add the integration in Site settings.`, site: `integrations.${key}` });
+      out.push({
+        severity: 'warning',
+        code: 'INTEGRATION_INVALID',
+        message: `“${key}” is not an integration Builder has (${INTEGRATIONS.map((i) => i.id).join(', ')}), so the website is built without it. Remove it, or add the integration in Site settings.`,
+        site: `integrations.${key}`
+      });
     for (const { id, name } of INTEGRATIONS) {
       const problem = integrationProblem(site, id);
-      if (problem) out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: `${name} has settings it cannot use, so the website is built without it. ${problem} Correct it in Site settings.`, site: `integrations.${id}` });
+      if (problem)
+        out.push({
+          severity: 'warning',
+          code: 'INTEGRATION_INVALID',
+          message: `${name} has settings it cannot use, so the website is built without it. ${problem} Correct it in Site settings.`,
+          site: `integrations.${id}`
+        });
     }
   }
   // A consent setting a hand edit left as something other than on or off still asks: a typo never loads trackers unasked.
   if (site.privacyConsent !== undefined && typeof site.privacyConsent !== 'boolean')
-    out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s consent setting is not on or off, so the website asks visitors for consent until it is set again in Site settings.', site: 'privacyConsent' });
-  for (const { field, message } of verificationProblems(site)) out.push({ severity: 'warning', code: 'VERIFICATION_INVALID', message, site: field });
+    out.push({
+      severity: 'warning',
+      code: 'INTEGRATION_INVALID',
+      message:
+        'The site’s consent setting is not on or off, so the website asks visitors for consent until it is set again in Site settings.',
+      site: 'privacyConsent'
+    });
+  for (const { field, message } of verificationProblems(site))
+    out.push({ severity: 'warning', code: 'VERIFICATION_INVALID', message, site: field });
   // A Shopify connection a hand edit broke sends nothing anywhere: the website is built without its Shopify library.
   if (site.shopify !== undefined) {
     const problem = shopifyConnectionProblem(site.shopify);
-    if (problem) out.push({ severity: 'warning', code: 'SHOPIFY_CONNECTION_INVALID', message: `The site’s Shopify connection cannot be used: ${problem} The website is built without its Shopify library until the connection is corrected.`, site: 'shopify' });
+    if (problem)
+      out.push({
+        severity: 'warning',
+        code: 'SHOPIFY_CONNECTION_INVALID',
+        message: `The site’s Shopify connection cannot be used: ${problem} The website is built without its Shopify library until the connection is corrected.`,
+        site: 'shopify'
+      });
   }
   return out;
 }
@@ -388,7 +663,12 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
     for (const [k, p] of Object.entries(def.properties ?? {})) {
       if (p?.type !== 'list' || p.feed === undefined) continue;
       if (!(LIST_FEEDS as readonly unknown[]).includes(p.feed) || (p.max !== undefined && !(Number.isInteger(p.max) && p.max >= 0)))
-        out.push({ severity: 'error', code: 'FEED_INVALID', message: `${def.name}: "${p.label ?? k}" is filled from a collection's entries in a way this version cannot read. Its feed must be "entries", and its limit a whole number.`, owner: { kind: 'component', id: def.id } });
+        out.push({
+          severity: 'error',
+          code: 'FEED_INVALID',
+          message: `${def.name}: "${p.label ?? k}" is filled from a collection's entries in a way this version cannot read. Its feed must be "entries", and its limit a whole number.`,
+          owner: { kind: 'component', id: def.id }
+        });
     }
   }
   // Component definitions: one root to carry the component, bindings that resolve in scope, and declared parts.
@@ -398,13 +678,27 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
     if (declared !== undefined) {
       // UI state is read and changed by a managed design; a code component keeps its own in its source.
       if (def.kind !== 'managed' || !declared || typeof declared !== 'object' || Array.isArray(declared))
-        out.push({ severity: 'error', code: 'STATE_INVALID', message: `${def.name}: ${def.kind !== 'managed' ? 'a code component declares UI state, which only a managed design can read and change' : 'its UI state is not in the expected form'}.`, owner, site: 'state' });
+        out.push({
+          severity: 'error',
+          code: 'STATE_INVALID',
+          message: `${def.name}: ${def.kind !== 'managed' ? 'a code component declares UI state, which only a managed design can read and change' : 'its UI state is not in the expected form'}.`,
+          owner,
+          site: 'state'
+        });
       else {
         const names = Object.keys(declared);
-        if (names.length > MAX_UI_STATES) out.push({ severity: 'error', code: 'STATE_INVALID', message: `${def.name}: it declares ${names.length} UI state variables; a component can have at most ${MAX_UI_STATES}.`, owner, site: 'state-limit' });
+        if (names.length > MAX_UI_STATES)
+          out.push({
+            severity: 'error',
+            code: 'STATE_INVALID',
+            message: `${def.name}: it declares ${names.length} UI state variables; a component can have at most ${MAX_UI_STATES}.`,
+            owner,
+            site: 'state-limit'
+          });
         for (const name of names) {
           const problem = uiStateProblem(def, name, (declared as Record<string, unknown>)[name]);
-          if (problem) out.push({ severity: 'error', code: 'STATE_INVALID', message: `${def.name}: ${problem}`, owner, site: `state:${name}` });
+          if (problem)
+            out.push({ severity: 'error', code: 'STATE_INVALID', message: `${def.name}: ${problem}`, owner, site: `state:${name}` });
         }
       }
     }
@@ -421,16 +715,29 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
             : typeof list !== 'string'
               ? 'the list it repeats over is not named by a property name'
               : !schema
-              ? `it repeats over "${list}", which is not one of its properties`
-              : schema.type !== 'list' || schema.feed
-                ? `it repeats over "${list}", which is not a list that keeps its own items`
-                : null;
+                ? `it repeats over "${list}", which is not one of its properties`
+                : schema.type !== 'list' || schema.feed
+                  ? `it repeats over "${list}", which is not a list that keeps its own items`
+                  : null;
       // Harmless while it stands (the part is styled for every item together), so it never blocks an edit.
-      if (problem) out.push({ severity: 'warning', code: 'PART_LIST', message: `${def.name}: part "${pid}": ${problem}.`, owner, site: `part-list:${pid}` });
+      if (problem)
+        out.push({
+          severity: 'warning',
+          code: 'PART_LIST',
+          message: `${def.name}: part "${pid}": ${problem}.`,
+          owner,
+          site: `part-list:${pid}`
+        });
     }
     if (def.kind !== 'managed') continue;
     if (!def.tree) {
-      out.push({ severity: 'error', code: 'COMPONENT_ROOT', message: `${def.name}: the component has no design to show.`, owner, site: 'root:unrendered' });
+      out.push({
+        severity: 'error',
+        code: 'COMPONENT_ROOT',
+        message: `${def.name}: the component has no design to show.`,
+        owner,
+        site: 'root:unrendered'
+      });
       continue;
     }
     const tree = def.tree;
@@ -438,9 +745,23 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
     // Extra top-level elements beside one that renders are one problem however many there are, so putting them right
     // step by step is never a new one; a design left with nothing to carry the component (no root, or a repeat or slot
     // first) is another.
-    if (rootProblem) out.push({ severity: 'error', code: 'COMPONENT_ROOT', message: `${def.name}: ${rootProblem.message}`, owner, nodeId: tree.rootIds[1] ?? tree.rootIds[0], site: rootProblem.renders ? 'root' : 'root:unrendered' });
+    if (rootProblem)
+      out.push({
+        severity: 'error',
+        code: 'COMPONENT_ROOT',
+        message: `${def.name}: ${rootProblem.message}`,
+        owner,
+        nodeId: tree.rootIds[1] ?? tree.rootIds[0],
+        site: rootProblem.renders ? 'root' : 'root:unrendered'
+      });
     for (const [pid, part] of Object.entries(def.parts)) {
-      if (!tree.nodes[part.nodeId]) out.push({ severity: 'error', code: 'PART_MISSING', message: `${def.name}: part "${pid}" refers to an element that no longer exists.`, owner });
+      if (!tree.nodes[part.nodeId])
+        out.push({
+          severity: 'error',
+          code: 'PART_MISSING',
+          message: `${def.name}: part "${pid}" refers to an element that no longer exists.`,
+          owner
+        });
     }
     const visited = new Set<string>();
     // What the elements of a collection loop read of its entries is checked with the loop (see ./collection-sources).
@@ -455,51 +776,138 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
         if (inLoop.has(id) && readsRowField(slot)) continue;
         const condition = slot.field === 'when' || slot.field === 'unless';
         if (condition && slot.value !== undefined && !conditionShapeValid(slot.value)) {
-          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: ${nodeLabel(n)} has a ${slot.field} condition that is neither a property, a list item field, UI state, nor a comparison of one with a value.`, owner, nodeId: id });
+          out.push({
+            severity: 'error',
+            code: 'BINDING_INVALID',
+            message: `${def.name}: ${nodeLabel(n)} has a ${slot.field} condition that is neither a property, a list item field, UI state, nor a comparison of one with a value.`,
+            owner,
+            nodeId: id
+          });
           continue;
         }
         // A read of state that also names a property or an item field would be read as one by some and the other by others.
-        if (!condition && slot.value && typeof slot.value === 'object' && Object.hasOwn(slot.value, '$state') && !plainBinding(slot.value)) {
-          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: ${nodeLabel(n)} reads UI state and something else at once as its ${slot.field}; read one of them.`, owner, nodeId: id, site: `${id}|${slot.field}|${slot.prop ?? ''}` });
+        if (
+          !condition &&
+          slot.value &&
+          typeof slot.value === 'object' &&
+          Object.hasOwn(slot.value, '$state') &&
+          !plainBinding(slot.value)
+        ) {
+          out.push({
+            severity: 'error',
+            code: 'BINDING_INVALID',
+            message: `${def.name}: ${nodeLabel(n)} reads UI state and something else at once as its ${slot.field}; read one of them.`,
+            owner,
+            nodeId: id,
+            site: `${id}|${slot.field}|${slot.prop ?? ''}`
+          });
           continue;
         }
         const b = condition ? conditionRef(slot.value) : isBindingRef(slot.value) ? slot.value : undefined;
         if (!b) continue;
         if (isEntryBinding(b)) {
-          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: ${nodeLabel(n)} shows the entry field "${b.$entry}", which only a collection's layout can.`, owner, nodeId: id, site: `${id}|${slot.field}|${slot.prop ?? ''}` });
+          out.push({
+            severity: 'error',
+            code: 'BINDING_INVALID',
+            message: `${def.name}: ${nodeLabel(n)} shows the entry field "${b.$entry}", which only a collection's layout can.`,
+            owner,
+            nodeId: id,
+            site: `${id}|${slot.field}|${slot.prop ?? ''}`
+          });
           continue;
         }
         if (isStateRef(b)) {
           const comparison = condition && isComparison(slot.value) ? slot.value : undefined;
-          const problem = typeof b.$state === 'string' ? stateRefProblem(state, def, { node: n, field: slot.field, prop: slot.prop, comparison }, b) : 'reads UI state without naming it.';
-          if (problem) out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: ${nodeLabel(n)} ${problem}`, owner, nodeId: id, site: `${id}|${slot.field}|${slot.prop ?? ''}` });
+          const problem =
+            typeof b.$state === 'string'
+              ? stateRefProblem(state, def, { node: n, field: slot.field, prop: slot.prop, comparison }, b)
+              : 'reads UI state without naming it.';
+          if (problem)
+            out.push({
+              severity: 'error',
+              code: 'BINDING_INVALID',
+              message: `${def.name}: ${nodeLabel(n)} ${problem}`,
+              owner,
+              nodeId: id,
+              site: `${id}|${slot.field}|${slot.prop ?? ''}`
+            });
           continue;
         }
         if ('$prop' in b && !(b.$prop in def.properties))
-          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: an element uses the property "${b.$prop}", which the component does not have.`, owner, nodeId: id });
+          out.push({
+            severity: 'error',
+            code: 'BINDING_INVALID',
+            message: `${def.name}: an element uses the property "${b.$prop}", which the component does not have.`,
+            owner,
+            nodeId: id
+          });
         else if ('$prop' in b && b.field !== undefined && !boundSchema(def, id, b))
-          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: an element uses the field "${b.field}" of "${b.$prop}", which is not a field of that property.`, owner, nodeId: id });
+          out.push({
+            severity: 'error',
+            code: 'BINDING_INVALID',
+            message: `${def.name}: an element uses the field "${b.field}" of "${b.$prop}", which is not a field of that property.`,
+            owner,
+            nodeId: id
+          });
         if ('$item' in b && !inRepeat)
-          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: an element shows a list item field outside its list.`, owner, nodeId: id });
+          out.push({
+            severity: 'error',
+            code: 'BINDING_INVALID',
+            message: `${def.name}: an element shows a list item field outside its list.`,
+            owner,
+            nodeId: id
+          });
         else if ('$item' in b && !boundSchema(def, id, b))
-          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: an element shows the item field "${b.$item}", which its list does not have.`, owner, nodeId: id });
+          out.push({
+            severity: 'error',
+            code: 'BINDING_INVALID',
+            message: `${def.name}: an element shows the item field "${b.$item}", which its list does not have.`,
+            owner,
+            nodeId: id
+          });
         const schema = ('$prop' in b || inRepeat) && boundSchema(def, id, b);
         const comparison = condition && isComparison(slot.value) ? slot.value : undefined;
         const problem = schema ? bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, schema) : null;
-        if (problem) out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: ${nodeLabel(n)} ${problem}`, owner, nodeId: id });
+        if (problem)
+          out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${def.name}: ${nodeLabel(n)} ${problem}`, owner, nodeId: id });
       }
       if (Object.hasOwn(n, 'stateAction')) {
         const action = (n as { stateAction?: unknown }).stateAction;
         const problem = n.kind !== 'link' ? 'changes UI state, which only a button can.' : stateActionProblem(def, action, id);
-        if (problem) out.push({ severity: 'error', code: 'STATE_ACTION_INVALID', message: `${def.name}: ${nodeLabel(n)} ${problem}`, owner, nodeId: id, site: `${id}|stateAction` });
+        if (problem)
+          out.push({
+            severity: 'error',
+            code: 'STATE_ACTION_INVALID',
+            message: `${def.name}: ${nodeLabel(n)} ${problem}`,
+            owner,
+            nodeId: id,
+            site: `${id}|stateAction`
+          });
       }
       // A dialog or drawer that cannot work would show as an ordinary container in its place, so it is refused.
       const overlay = overlayProblem(def, n);
-      if (overlay) out.push({ severity: 'error', code: 'OVERLAY_INVALID', message: `${def.name}: ${nodeLabel(n)} ${overlay}`, owner, nodeId: id, site: `${id}|overlay` });
+      if (overlay)
+        out.push({
+          severity: 'error',
+          code: 'OVERLAY_INVALID',
+          message: `${def.name}: ${nodeLabel(n)} ${overlay}`,
+          owner,
+          nodeId: id,
+          site: `${id}|overlay`
+        });
       // A filter that does not work leaves the items as a plain list, every one showing. Reported, never blocking: a
       // design keeps its filter while it is off, and an edit to it (a card made a component of its own) still saves.
-      const filter = Object.hasOwn(n, 'filter') && n.kind !== 'repeat' ? 'has a category filter, which only a repeat can.' : repeatFilterProblem(def, n);
-      if (filter) out.push({ severity: 'warning', code: 'FILTER_INVALID', message: `${def.name}: ${nodeLabel(n)} ${filter} Its items all show, without category buttons.`, owner, nodeId: id, site: `${id}|filter` });
+      const filter =
+        Object.hasOwn(n, 'filter') && n.kind !== 'repeat' ? 'has a category filter, which only a repeat can.' : repeatFilterProblem(def, n);
+      if (filter)
+        out.push({
+          severity: 'warning',
+          code: 'FILTER_INVALID',
+          message: `${def.name}: ${nodeLabel(n)} ${filter} Its items all show, without category buttons.`,
+          owner,
+          nodeId: id,
+          site: `${id}|filter`
+        });
       for (const cl of childLists(n)) cl.ids.forEach((c) => check(c, inRepeat || n.kind === 'repeat'));
     };
     tree.rootIds.forEach((r) => check(r, false));
@@ -512,7 +920,12 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
     // what a link property or rich text holds is a link.
     const defaults = Object.entries(def.properties ?? {}).flatMap(([name, schema]) => [
       { label: schema?.label || name, links: linksOf(schema, schema?.default) },
-      ...(schema?.type === 'list' ? Object.entries(schema.fields ?? {}).map(([f, field]) => ({ label: `${schema.label || name} › ${field?.label || f}`, links: linksOf(field, field?.default) })) : [])
+      ...(schema?.type === 'list'
+        ? Object.entries(schema.fields ?? {}).map(([f, field]) => ({
+            label: `${schema.label || name} › ${field?.label || f}`,
+            links: linksOf(field, field?.default)
+          }))
+        : [])
     ]);
     for (const { label, links } of defaults) {
       const broken = new Set<'page' | 'document' | 'entry' | 'collection'>();
@@ -520,13 +933,35 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
         if (l.type === 'entry' && !findEntry(state, l.target)) broken.add('entry');
         if (l.type === 'collection' && !Object.hasOwn(state.collections ?? {}, l.target)) broken.add('collection');
         if (l.type === 'page' && !Object.hasOwn(state.pages, l.target)) broken.add('page');
-        if (l.type === 'document' && !isLinkedFileKind((Object.hasOwn(state.assets.assets, l.target) ? state.assets.assets[l.target] : undefined)?.kind)) broken.add('document');
+        if (
+          l.type === 'document' &&
+          !isLinkedFileKind((Object.hasOwn(state.assets.assets, l.target) ? state.assets.assets[l.target] : undefined)?.kind)
+        )
+          broken.add('document');
       }
       const what = `${def.name}: the default “${label}” links to`;
       if (broken.has('page')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a page that no longer exists.`, owner });
-      if (broken.has('document')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a document that is no longer in Assets. Choose another destination for it.`, owner });
-      if (broken.has('entry')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a collection entry that no longer exists. Choose another destination for it.`, owner });
-      if (broken.has('collection')) out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${what} a collection that no longer exists. Choose another destination for it.`, owner });
+      if (broken.has('document'))
+        out.push({
+          severity: 'error',
+          code: 'LINK_BROKEN',
+          message: `${what} a document that is no longer in Assets. Choose another destination for it.`,
+          owner
+        });
+      if (broken.has('entry'))
+        out.push({
+          severity: 'error',
+          code: 'LINK_BROKEN',
+          message: `${what} a collection entry that no longer exists. Choose another destination for it.`,
+          owner
+        });
+      if (broken.has('collection'))
+        out.push({
+          severity: 'error',
+          code: 'LINK_BROKEN',
+          message: `${what} a collection that no longer exists. Choose another destination for it.`,
+          owner
+        });
     }
   }
   return out;
@@ -559,51 +994,108 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   for (const n of Object.values(tree.nodes)) {
     // Every tree, a theme's copy too: the site shows a plain line, or the default icon, for what cannot be drawn.
     const divider = dividerProblem(n, state.assets.assets);
-    if (divider) out.push({ severity: 'error', code: 'DIVIDER_INVALID', message: `${label}: ${nodeLabel(n)} ${divider}`, owner, nodeId: n.id, site: `${n.id}|shape` });
+    if (divider)
+      out.push({
+        severity: 'error',
+        code: 'DIVIDER_INVALID',
+        message: `${label}: ${nodeLabel(n)} ${divider}`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|shape`
+      });
     // A language's own header or footer (src/shared/shell-languages.ts) is marked on that part's top-level nodes alone.
     if (Object.hasOwn(n, 'language')) {
       if (owner.kind !== 'shell' || !tree.rootIds.includes(n.id))
-        out.push({ severity: 'error', code: 'SHELL_LANGUAGE_MISPLACED', message: `${label}: ${displayName(state, n)} is marked as shown in one language, which only a top-level part of the shared header or footer can be.`, owner, nodeId: n.id });
+        out.push({
+          severity: 'error',
+          code: 'SHELL_LANGUAGE_MISPLACED',
+          message: `${label}: ${displayName(state, n)} is marked as shown in one language, which only a top-level part of the shared header or footer can be.`,
+          owner,
+          nodeId: n.id
+        });
       else if (!isShellLanguageMark(n.language))
-        out.push({ severity: 'error', code: 'SHELL_LANGUAGE_INVALID', message: `${label}: ${displayName(state, n)} is marked with the language “${shownValue(n.language)}”, which is not a language code in lower case, such as “es”.`, owner, nodeId: n.id });
+        out.push({
+          severity: 'error',
+          code: 'SHELL_LANGUAGE_INVALID',
+          message: `${label}: ${displayName(state, n)} is marked with the language “${shownValue(n.language)}”, which is not a language code in lower case, such as “es”.`,
+          owner,
+          nodeId: n.id
+        });
     }
     // A lock (#2404) is `true` or absent, and only on the content of a page or the shared header or footer.
     if (Object.hasOwn(n, 'locked') && (n.locked !== true || (owner.kind !== 'page' && owner.kind !== 'shell')))
-      out.push({ severity: 'error', code: 'NODE_LOCK_INVALID', message: `${label}: ${displayName(state, n)} is marked locked${n.locked === true ? ', which only a section or element of a page or the shared header or footer can be' : ` with “${shownValue(n.locked)}”, where a lock is true or left out`}.`, owner, nodeId: n.id });
+      out.push({
+        severity: 'error',
+        code: 'NODE_LOCK_INVALID',
+        message: `${label}: ${displayName(state, n)} is marked locked${n.locked === true ? ', which only a section or element of a page or the shared header or footer can be' : ` with “${shownValue(n.locked)}”, where a lock is true or left out`}.`,
+        owner,
+        nodeId: n.id
+      });
     if (n.kind === 'instance') {
       const def = state.components[n.definitionId];
-      if (!def) out.push({ severity: 'error', code: 'DEF_MISSING', message: `${label}: ${n.definitionId} is not installed.`, owner, nodeId: n.id });
+      if (!def)
+        out.push({ severity: 'error', code: 'DEF_MISSING', message: `${label}: ${n.definitionId} is not installed.`, owner, nodeId: n.id });
       // A table changed by hand into a shape it cannot have shows only the rows it can, so it is reported.
       else
         for (const [k, schema] of Object.entries(def.properties)) {
           // A computed list shows what a collection's entries give it, whatever is stored.
           if (schema.type === 'list' && !schema.feed && Object.hasOwn(n.props, k))
             for (const id of duplicateItemIds(n.props[k]))
-              out.push({ severity: 'error', code: 'LIST_ITEM_DUPLICATE', message: `${label}: ${duplicateItemMessage(displayName(state, n), schema, id)}`, owner, nodeId: n.id, site: `${n.id}|${k}|${id}` });
+              out.push({
+                severity: 'error',
+                code: 'LIST_ITEM_DUPLICATE',
+                message: `${label}: ${duplicateItemMessage(displayName(state, n), schema, id)}`,
+                owner,
+                nodeId: n.id,
+                site: `${n.id}|${k}|${id}`
+              });
           if (schema.type === 'object' && Object.hasOwn(n.props, k) && !isBinding(n.props[k])) {
             // An object edited by hand: a field it does not have, or one missing, is reported; the site shows the rest.
             let problem: string | null = null;
             try {
-              if (sortedJson(normalizeObject(schema, n.props[k], state, schema.label, n.props[k])) !== sortedJson(n.props[k])) problem = 'it is not saved in the form the editor shows';
+              if (sortedJson(normalizeObject(schema, n.props[k], state, schema.label, n.props[k])) !== sortedJson(n.props[k]))
+                problem = 'it is not saved in the form the editor shows';
             } catch (e) {
               problem = e instanceof EngineError ? e.message : 'it is not an object of its fields';
             }
-            if (problem) out.push({ severity: 'warning', code: 'OBJECT_DAMAGED', message: `${label}: “${schema.label}” in ${displayName(state, n)} cannot be read as saved (${problem}). Set it again in the Inspector.`, owner, nodeId: n.id });
+            if (problem)
+              out.push({
+                severity: 'warning',
+                code: 'OBJECT_DAMAGED',
+                message: `${label}: “${schema.label}” in ${displayName(state, n)} cannot be read as saved (${problem}). Set it again in the Inspector.`,
+                owner,
+                nodeId: n.id
+              });
             continue;
           }
           if (schema.type !== 'table' || !Object.hasOwn(n.props, k) || isBinding(n.props[k])) continue;
           // A pure check of a saved value: whatever it throws, the project still opens and says what is wrong.
           let problem: string | null = null;
           try {
-            if (sortedJson(normalizeTable(n.props[k], schema.label, tableCell(state))) !== sortedJson(n.props[k])) problem = 'it is not saved in the form the editor shows';
+            if (sortedJson(normalizeTable(n.props[k], schema.label, tableCell(state))) !== sortedJson(n.props[k]))
+              problem = 'it is not saved in the form the editor shows';
           } catch (e) {
             problem = e instanceof EngineError ? e.message : 'it has a value that is not a table';
           }
-          if (problem) out.push({ severity: 'warning', code: 'TABLE_DAMAGED', message: `${label}: part of a table in ${displayName(state, n)} cannot be read (${problem}). Editing the table keeps the rows and columns that can.`, owner, nodeId: n.id });
+          if (problem)
+            out.push({
+              severity: 'warning',
+              code: 'TABLE_DAMAGED',
+              message: `${label}: part of a table in ${displayName(state, n)} cannot be read (${problem}). Editing the table keeps the rows and columns that can.`,
+              owner,
+              nodeId: n.id
+            });
         }
     }
     if (n.kind === 'instance') append(out, shopifyBindingDiagnostics(state, n, owner, label));
-    if (!seen.has(n.id)) out.push({ severity: 'warning', code: 'NODE_DETACHED', message: `${label}: ${displayName(state, n)} is not attached to the tree.`, owner, nodeId: n.id });
+    if (!seen.has(n.id))
+      out.push({
+        severity: 'warning',
+        code: 'NODE_DETACHED',
+        message: `${label}: ${displayName(state, n)} is not attached to the tree.`,
+        owner,
+        nodeId: n.id
+      });
   }
   // References inside literal values
   // A computed list's stored items are never shown (a collection's entries fill it), so what they hold is not a picture.
@@ -619,48 +1111,144 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     if (recordings.has(v)) {
       const id = typeof o.assetId === 'string' ? o.assetId : undefined;
       const a = id !== undefined && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
-      if (id !== undefined && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: an audio player plays a recording that is no longer in Assets. Choose another recording for it.`, owner, nodeId });
+      if (id !== undefined && !a)
+        out.push({
+          severity: 'error',
+          code: 'ASSET_MISSING',
+          message: `${label}: an audio player plays a recording that is no longer in Assets. Choose another recording for it.`,
+          owner,
+          nodeId
+        });
       else if (a && a.kind !== 'audio' && shown)
-        out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${label}: an audio player plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`, owner, nodeId, site: `${nodeId}|${a.id}` });
+        out.push({
+          severity: 'error',
+          code: 'ASSET_NOT_AUDIO',
+          message: `${label}: an audio player plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`,
+          owner,
+          nodeId,
+          site: `${nodeId}|${a.id}`
+        });
       return;
     }
     if (o.type === 'page' && typeof o.target === 'string' && !state.pages[o.target])
-      out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link points to a page that no longer exists.`, owner, nodeId });
+      out.push({
+        severity: 'error',
+        code: 'LINK_BROKEN',
+        message: `${label}: a link points to a page that no longer exists.`,
+        owner,
+        nodeId
+      });
     if (o.type === 'collection' && typeof o.target === 'string' && !Object.hasOwn(state.collections ?? {}, o.target))
-      out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to the list of a collection that no longer exists. Choose another destination for it.`, owner, nodeId });
+      out.push({
+        severity: 'error',
+        code: 'LINK_BROKEN',
+        message: `${label}: a link goes to the list of a collection that no longer exists. Choose another destination for it.`,
+        owner,
+        nodeId
+      });
     if (o.type === 'entry' && typeof o.target === 'string' && !findEntry(state, o.target))
-      out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to a collection entry that no longer exists. Choose another destination for it.`, owner, nodeId });
-    const asset = typeof o.assetId === 'string' && Object.hasOwn(state.assets.assets, o.assetId) ? state.assets.assets[o.assetId] : undefined;
+      out.push({
+        severity: 'error',
+        code: 'LINK_BROKEN',
+        message: `${label}: a link goes to a collection entry that no longer exists. Choose another destination for it.`,
+        owner,
+        nodeId
+      });
+    const asset =
+      typeof o.assetId === 'string' && Object.hasOwn(state.assets.assets, o.assetId) ? state.assets.assets[o.assetId] : undefined;
     // A video property's library video (#1899) is a video, not a picture: it needs no description of its own. The
     // library says which a lone { assetId } is, since a background picture has that shape too.
     const video = isVideoValue(v) && asset?.kind === 'video';
-    if (typeof o.assetId === 'string' && !asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: ${isVideoValue(v) ? 'a video plays' : 'an image references'} a missing asset.`, owner, nodeId });
+    if (typeof o.assetId === 'string' && !asset)
+      out.push({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        message: `${label}: ${isVideoValue(v) ? 'a video plays' : 'an image references'} a missing asset.`,
+        owner,
+        nodeId
+      });
     else if (asset && !video && asset.kind !== 'image' && shown)
-      out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${label}: an image shows “${asset.name}”, which is a ${asset.kind}, not a picture. Choose an image instead.`, owner, nodeId, site: `${nodeId}|${asset.id}` });
-    if (o.type === 'document' && typeof o.target === 'string' && !isLinkedFileKind((Object.hasOwn(state.assets.assets, o.target) ? state.assets.assets[o.target] : undefined)?.kind))
-      out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to a document that is no longer in Assets. Choose another destination for it.`, owner, nodeId });
+      out.push({
+        severity: 'error',
+        code: 'ASSET_NOT_IMAGE',
+        message: `${label}: an image shows “${asset.name}”, which is a ${asset.kind}, not a picture. Choose an image instead.`,
+        owner,
+        nodeId,
+        site: `${nodeId}|${asset.id}`
+      });
+    if (
+      o.type === 'document' &&
+      typeof o.target === 'string' &&
+      !isLinkedFileKind((Object.hasOwn(state.assets.assets, o.target) ? state.assets.assets[o.target] : undefined)?.kind)
+    )
+      out.push({
+        severity: 'error',
+        code: 'LINK_BROKEN',
+        message: `${label}: a link goes to a document that is no longer in Assets. Choose another destination for it.`,
+        owner,
+        nodeId
+      });
     // A section heading or a picture between paragraphs belongs to a post's text (an import or a hand edit can put one
     // in a page's): it shows, but the text's own editors cannot keep it.
     if ((o.type === 'h2' && Array.isArray(o.spans)) || (o.type === 'image' && typeof o.assetId === 'string' && !('label' in o)))
-      out.push({ severity: 'warning', code: 'ARTICLE_BLOCK', message: `${label}: text holds a ${o.type === 'h2' ? 'section heading' : 'picture'} that only a post's text can hold. Editing that text drops it; change it in the inspector.`, owner, nodeId, site: `${nodeId}|article` });
+      out.push({
+        severity: 'warning',
+        code: 'ARTICLE_BLOCK',
+        message: `${label}: text holds a ${o.type === 'h2' ? 'section heading' : 'picture'} that only a post's text can hold. Editing that text drops it; change it in the inspector.`,
+        owner,
+        nodeId,
+        site: `${nodeId}|article`
+      });
     // A lone { assetId } is a picture missing its description when the library holds a picture by that ID (#1899).
-    if ('assetId' in o && o.assetId && !(isVideoValue(v) && asset?.kind !== 'image') && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
-      out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: an image has no alternative text.`, owner, nodeId, ...withField(contentFieldHolding(state, shownNodes.get(nodeId) ?? tree.nodes[nodeId], (x) => x === v)) });
+    if (
+      'assetId' in o &&
+      o.assetId &&
+      !(isVideoValue(v) && asset?.kind !== 'image') &&
+      !o.decorative &&
+      typeof o.alt !== 'object' &&
+      !String(o.alt ?? '').trim() &&
+      owner.kind !== 'component'
+    )
+      out.push({
+        severity: 'warning',
+        code: 'ALT_MISSING',
+        message: `${label}: an image has no alternative text.`,
+        owner,
+        nodeId,
+        ...withField(contentFieldHolding(state, shownNodes.get(nodeId) ?? tree.nodes[nodeId], (x) => x === v))
+      });
     Object.values(o).forEach((x) => walk(x, nodeId, shown));
   };
   for (const n of Object.values(tree.nodes)) {
     const props = n.kind === 'instance' ? state.components[n.definitionId]?.properties : undefined;
-    ignored = new Set(Object.entries(props ?? {}).flatMap(([k, sch]) => (sch.type === 'list' && sch.feed && n.kind === 'instance' && Array.isArray(n.props[k]) ? [n.props[k]] : [])));
+    ignored = new Set(
+      Object.entries(props ?? {}).flatMap(([k, sch]) =>
+        sch.type === 'list' && sch.feed && n.kind === 'instance' && Array.isArray(n.props[k]) ? [n.props[k]] : []
+      )
+    );
     // A project component's placement shows the defaults it has no value of its own for (#2831): they are checked as
     // its content, as a theme placement's copies are.
     const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
-    const inherited = n.kind === 'instance' && def?.owner === 'project' ? Object.entries(def.properties).filter(([k, sch]) => !Object.hasOwn(n.props, k) && !(sch.type === 'list' && sch.feed)) : [];
-    const shownProps = n.kind === 'instance' && inherited.length ? { ...Object.fromEntries(inherited.map(([k, sch]) => [k, sch.default])), ...n.props } : undefined;
+    const inherited =
+      n.kind === 'instance' && def?.owner === 'project'
+        ? Object.entries(def.properties).filter(([k, sch]) => !Object.hasOwn(n.props, k) && !(sch.type === 'list' && sch.feed))
+        : [];
+    const shownProps =
+      n.kind === 'instance' && inherited.length
+        ? { ...Object.fromEntries(inherited.map(([k, sch]) => [k, sch.default])), ...n.props }
+        : undefined;
     if (shownProps && n.kind === 'instance') shownNodes.set(n.id, { ...n, props: shownProps });
     recordings = new Set();
-    if (n.kind === 'instance') for (const [k, sch] of Object.entries(props ?? {})) if (Object.hasOwn(shownProps ?? n.props, k)) audioValuesIn(sch, (shownProps ?? n.props)[k], recordings);
+    if (n.kind === 'instance')
+      for (const [k, sch] of Object.entries(props ?? {}))
+        if (Object.hasOwn(shownProps ?? n.props, k)) audioValuesIn(sch, (shownProps ?? n.props)[k], recordings);
     // Style rules hold no content: a background image in one is checked with the other styles, and describes nothing.
-    const { styles: _styles, overrides: _overrides, itemOverrides: _items, ...content } = n as GraphNode & { overrides?: unknown; itemOverrides?: unknown };
+    const {
+      styles: _styles,
+      overrides: _overrides,
+      itemOverrides: _items,
+      ...content
+    } = n as GraphNode & { overrides?: unknown; itemOverrides?: unknown };
     if (shownProps) (content as { props?: unknown }).props = shownProps;
     walk(content, n.id);
   }
@@ -679,21 +1267,51 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
           const image = shown === item ? undefined : (shown[field] as ImageValue | undefined);
           if (!image?.assetId || String(image.alt ?? '').trim()) continue;
           const title = String(shown[schema.pageTeaser!.title] ?? '').trim() || schema.itemLabel;
-          out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: the “${title}” card shows its page’s sharing image, which has no description. Add one to the image in the library, or choose an image for the card.`, owner, nodeId: n.id });
+          out.push({
+            severity: 'warning',
+            code: 'ALT_MISSING',
+            message: `${label}: the “${title}” card shows its page’s sharing image, which has no description. Add one to the image in the library, or choose an image for the card.`,
+            owner,
+            nodeId: n.id
+          });
         }
       }
     }
   if (owner.kind !== 'component') {
     for (const b of unlinkedButtons(state, tree))
-      out.push({ severity: 'warning', code: 'BUTTON_UNLINKED', message: `${label}: the “${b.label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`, owner, nodeId: b.nodeId, ...withField(b.link ?? (tree.nodes[b.nodeId]?.kind === 'link' ? { prop: 'link' } : undefined)) });
+      out.push({
+        severity: 'warning',
+        code: 'BUTTON_UNLINKED',
+        message: `${label}: the “${b.label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`,
+        owner,
+        nodeId: b.nodeId,
+        ...withField(b.link ?? (tree.nodes[b.nodeId]?.kind === 'link' ? { prop: 'link' } : undefined))
+      });
     for (const m of unlinkedMenuLinks(state, tree))
-      out.push({ severity: 'warning', code: 'MENU_LINK_UNLINKED', message: `${label}: the “${m.label}” menu link has no destination, so it goes nowhere. Choose where it goes, or remove it from the menu.`, owner, nodeId: m.nodeId });
+      out.push({
+        severity: 'warning',
+        code: 'MENU_LINK_UNLINKED',
+        message: `${label}: the “${m.label}” menu link has no destination, so it goes nowhere. Choose where it goes, or remove it from the menu.`,
+        owner,
+        nodeId: m.nodeId
+      });
     // Pages and the shared header and footer, as the export notes name them: a collection's layout is read without the
     // values of the entries it shows.
     for (const e of owner.kind === 'page' || owner.kind === 'shell' ? emptySections(state, tree) : [])
-      out.push({ severity: 'warning', code: 'SECTION_EMPTY', message: `${label}: ${emptySectionMessage(e)}`, owner, nodeId: e.nodeId, ...(e.placementId !== e.nodeId ? { site: `${e.nodeId}|${e.placementId}` } : {}) });
+      out.push({
+        severity: 'warning',
+        code: 'SECTION_EMPTY',
+        message: `${label}: ${emptySectionMessage(e)}`,
+        owner,
+        nodeId: e.nodeId,
+        ...(e.placementId !== e.nodeId ? { site: `${e.nodeId}|${e.placementId}` } : {})
+      });
     // A collection's layout, read without its entries' values, is still empty on every page while a feed's pin cannot show.
-    for (const e of owner.kind === 'template' ? layoutPinProblems(state, tree, { collectionId: owner.id, entryId: '' }) : owner.kind === 'archive' ? layoutPinProblems(state, tree) : [])
+    for (const e of owner.kind === 'template'
+      ? layoutPinProblems(state, tree, { collectionId: owner.id, entryId: '' })
+      : owner.kind === 'archive'
+        ? layoutPinProblems(state, tree)
+        : [])
       out.push({ severity: 'warning', code: 'SECTION_EMPTY', message: `${label}: ${emptySectionMessage(e)}`, owner, nodeId: e.nodeId });
   }
   // Theme definitions are fixed theme data; a project component's own forms are checked like a page's.
@@ -711,19 +1329,46 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       // A question connected to a collection offers what its query finds now.
       const fields = formFieldsAsSent(def, withChoiceSources(state, def, n, FORM_FIELDS_PROP, props.fields));
       // Which field a finding is about, by its row (the one to change), so each finding leads to its own row.
-      const row = (i: number | undefined) => (i !== undefined && typeof fields[i]?.id === 'string' ? { site: `${n.id}|fields|${fields[i].id}` } : {});
+      const row = (i: number | undefined) =>
+        i !== undefined && typeof fields[i]?.id === 'string' ? { site: `${n.id}|fields|${fields[i].id}` } : {};
       for (const clash of formKeyClashes(fields)) {
-        const what = formFieldTitles(fields, clash.indexes, fields.map((_, i) => i));
-        const outcome = formRefusesClashes(def) ? 'so visitors cannot send the form' : 'so the form service cannot tell those answers apart';
+        const what = formFieldTitles(
+          fields,
+          clash.indexes,
+          fields.map((_, i) => i)
+        );
+        const outcome = formRefusesClashes(def)
+          ? 'so visitors cannot send the form'
+          : 'so the form service cannot tell those answers apart';
         const all = clash.indexes.length === 2 ? 'both' : 'all';
-        out.push({ severity: 'warning', code: 'FORM_FIELD_KEYS', message: `${label}: the ${formNoun(def)}'s ${what} fields are ${all} sent as “${clash.key}”, ${outcome}. Give each field its own field name.`, owner, nodeId: n.id, ...row(clash.indexes[1]) });
+        out.push({
+          severity: 'warning',
+          code: 'FORM_FIELD_KEYS',
+          message: `${label}: the ${formNoun(def)}'s ${what} fields are ${all} sent as “${clash.key}”, ${outcome}. Give each field its own field name.`,
+          owner,
+          nodeId: n.id,
+          ...row(clash.indexes[1])
+        });
       }
       for (const i of offersFormChoices(def) ? formUnchoosable(fields) : []) {
-        const what = formFieldTitles(fields, [i], fields.map((_, j) => j));
+        const what = formFieldTitles(
+          fields,
+          [i],
+          fields.map((_, j) => j)
+        );
         const outcome = formRefusesUnchoosable(def) ? 'so visitors cannot send the form' : 'so visitors cannot answer it';
         const connected = typeof fields[i]?.id === 'string' && Object.hasOwn(n.choiceSources ?? {}, fields[i].id as string);
-        const fix = connected ? "Change which entries it lists, add an extra choice, or add entries to its collection." : 'Add its choices, or change its type.';
-        out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, ${outcome}. ${fix}`, owner, nodeId: n.id, ...row(i) });
+        const fix = connected
+          ? 'Change which entries it lists, add an extra choice, or add entries to its collection.'
+          : 'Add its choices, or change its type.';
+        out.push({
+          severity: 'warning',
+          code: 'FORM_NO_CHOICES',
+          message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, ${outcome}. ${fix}`,
+          owner,
+          nodeId: n.id,
+          ...row(i)
+        });
       }
     }
     // A form the checks above do not read choices of (a copy made unique, or one whose questions offer no single choice)
@@ -734,8 +1379,19 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       for (const i of formUnchoosable(fields)) {
         const id = fields[i]?.id;
         if (typeof id !== 'string' || !Object.hasOwn(n.choiceSources, id)) continue;
-        const what = formFieldTitles(fields, [i], fields.map((_, j) => j));
-        out.push({ severity: 'warning', code: 'FORM_NO_CHOICES', message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, so visitors may not be able to send the form. Change which entries it lists, add an extra choice, or add entries to its collection.`, owner, nodeId: n.id, site: `${n.id}|fields|${id}` });
+        const what = formFieldTitles(
+          fields,
+          [i],
+          fields.map((_, j) => j)
+        );
+        out.push({
+          severity: 'warning',
+          code: 'FORM_NO_CHOICES',
+          message: `${label}: the ${formNoun(def)}'s ${what} field has no choices to pick from, so visitors may not be able to send the form. Change which entries it lists, add an extra choice, or add entries to its collection.`,
+          owner,
+          nodeId: n.id,
+          site: `${n.id}|fields|${id}`
+        });
       }
     }
   }
@@ -753,16 +1409,28 @@ function shopifyBindingDiagnostics(state: ProjectState, n: InstanceNode, owner: 
     if (schema.type !== 'shopify' || v === null || v === undefined || isBinding(v)) return;
     const named = `“${schema.label}” in ${displayName(state, n)}`;
     const again = `Choose the ${schema.bindingKind} again in the Inspector.`;
-    const problem = shopifyBindingProblem(v) ?? ((v as ShopifyBinding).kind === schema.bindingKind ? null : `it is a ${(v as ShopifyBinding).kind}, not a ${schema.bindingKind}.`);
-    if (problem) out.push({ severity: 'warning', code: 'SHOPIFY_BINDING_INVALID', message: `${label}: ${named} cannot be used, so it shows nothing: ${problem} ${again}`, owner, nodeId: n.id, site });
+    const problem =
+      shopifyBindingProblem(v) ??
+      ((v as ShopifyBinding).kind === schema.bindingKind ? null : `it is a ${(v as ShopifyBinding).kind}, not a ${schema.bindingKind}.`);
+    if (problem)
+      out.push({
+        severity: 'warning',
+        code: 'SHOPIFY_BINDING_INVALID',
+        message: `${label}: ${named} cannot be used, so it shows nothing: ${problem} ${again}`,
+        owner,
+        nodeId: n.id,
+        site
+      });
   };
   for (const [k, schema] of Object.entries(state.components[n.definitionId]?.properties ?? {})) {
     // What the placement shows: its own value, or the default it follows.
     const v = Object.hasOwn(n.props, k) ? n.props[k] : schema.default;
     check(schema, v, `${n.id}|${k}`);
     if (schema.type === 'list' && !schema.feed && Array.isArray(v))
-      for (const item of v as Array<Record<string, unknown> | null>) for (const [f, field] of fieldsOf(schema)) check(field, item?.[f], `${n.id}|${k}|${String(item?.id)}|${f}`);
-    else if (schema.type === 'object' && v && typeof v === 'object' && !isBinding(v)) for (const [f, field] of fieldsOf(schema)) check(field, (v as Record<string, unknown>)[f], `${n.id}|${k}|${f}`);
+      for (const item of v as Array<Record<string, unknown> | null>)
+        for (const [f, field] of fieldsOf(schema)) check(field, item?.[f], `${n.id}|${k}|${String(item?.id)}|${f}`);
+    else if (schema.type === 'object' && v && typeof v === 'object' && !isBinding(v))
+      for (const [f, field] of fieldsOf(schema)) check(field, (v as Record<string, unknown>)[f], `${n.id}|${k}|${f}`);
   }
   return out;
 }
@@ -777,29 +1445,68 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
     for (const [k, schema] of Object.entries(def.properties)) {
       if (schema.type === 'list' && !schema.feed)
         for (const id of duplicateItemIds(schema.default))
-          out.push({ severity: 'error', code: 'LIST_ITEM_DUPLICATE', message: `${def.name}: ${duplicateItemMessage('its default content', schema, id)}`, owner, site: `default|${k}|${id}` });
+          out.push({
+            severity: 'error',
+            code: 'LIST_ITEM_DUPLICATE',
+            message: `${def.name}: ${duplicateItemMessage('its default content', schema, id)}`,
+            owner,
+            site: `default|${k}|${id}`
+          });
       if (def.owner === 'theme') continue;
       // A recording a default plays is checked as one; it is no picture.
       const recordings = audioValuesIn(schema, schema.default);
       for (const r of recordings) {
         const id = (r as { assetId?: unknown }).assetId;
         const a = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
-        if (typeof id === 'string' && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${def.name}: the default of “${schema.label}” plays a recording that is no longer in Assets. Choose another recording for it.`, owner, site: `default|${k}|${id}` });
-        else if (a && a.kind !== 'audio') out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${def.name}: the default of “${schema.label}” plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`, owner, site: `default|${k}|${a.id}` });
+        if (typeof id === 'string' && !a)
+          out.push({
+            severity: 'error',
+            code: 'ASSET_MISSING',
+            message: `${def.name}: the default of “${schema.label}” plays a recording that is no longer in Assets. Choose another recording for it.`,
+            owner,
+            site: `default|${k}|${id}`
+          });
+        else if (a && a.kind !== 'audio')
+          out.push({
+            severity: 'error',
+            code: 'ASSET_NOT_AUDIO',
+            message: `${def.name}: the default of “${schema.label}” plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`,
+            owner,
+            site: `default|${k}|${a.id}`
+          });
       }
-      for (const a of nonImageAssets(state, schema.type === 'image' || (schema.type === 'list' && !schema.feed) ? schema.default : undefined, [], recordings))
-        out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${def.name}: the default of “${schema.label}” shows “${a.name}”, which is a ${a.kind}, not a picture. Choose an image instead.`, owner, site: `default|${k}|${a.id}` });
+      for (const a of nonImageAssets(
+        state,
+        schema.type === 'image' || (schema.type === 'list' && !schema.feed) ? schema.default : undefined,
+        [],
+        recordings
+      ))
+        out.push({
+          severity: 'error',
+          code: 'ASSET_NOT_IMAGE',
+          message: `${def.name}: the default of “${schema.label}” shows “${a.name}”, which is a ${a.kind}, not a picture. Choose an image instead.`,
+          owner,
+          site: `default|${k}|${a.id}`
+        });
     }
   }
   // The site's icon and sharing images are pictures too.
   const picture = (id: unknown, what: string, site: string, owner?: Diagnostic['owner']) => {
     const a = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
-    if (a && a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what} is “${a.name}”, which is a ${a.kind}, not a picture. Choose an image instead.`, owner, site });
+    if (a && a.kind !== 'image')
+      out.push({
+        severity: 'error',
+        code: 'ASSET_NOT_IMAGE',
+        message: `${what} is “${a.name}”, which is a ${a.kind}, not a picture. Choose an image instead.`,
+        owner,
+        site
+      });
   };
   picture(state.site.favicon, 'The site icon', 'favicon');
   picture(state.site.socialImage, 'The site’s sharing image', 'socialImage');
   picture(state.site.identity?.logo, 'The site’s logo', 'logo');
-  for (const p of Object.values(state.pages)) picture(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
+  for (const p of Object.values(state.pages))
+    picture(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
   return out;
 }
 
@@ -816,11 +1523,14 @@ function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const a of Object.values(state.assets.assets)) {
     // A picture too large to make copies of is sent whole to every visitor, however small its file (#1444).
-    if (a.kind === 'image' && overPixelLimit(a.mime, a.width, a.height)) out.push({ severity: 'warning', code: 'ASSET_PIXEL_LIMIT', message: pixelLimitMessage(a), owner: { kind: 'asset', id: a.id } });
+    if (a.kind === 'image' && overPixelLimit(a.mime, a.width, a.height))
+      out.push({ severity: 'warning', code: 'ASSET_PIXEL_LIMIT', message: pixelLimitMessage(a), owner: { kind: 'asset', id: a.id } });
     // A video loads only as far as a visitor plays it, but a long or full-quality clip still costs every visitor who does.
-    else if (a.kind === 'video' && a.bytes > VIDEO_LARGE_BYTES) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeVideoMessage(a), owner: { kind: 'asset', id: a.id } });
+    else if (a.kind === 'video' && a.bytes > VIDEO_LARGE_BYTES)
+      out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeVideoMessage(a), owner: { kind: 'asset', id: a.id } });
     // A download is the size it is; only what pages load and show is worth making smaller.
-    else if (a.kind !== 'document' && a.kind !== 'video' && a.kind !== 'audio' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeFileMessage(a), owner: { kind: 'asset', id: a.id } });
+    else if (a.kind !== 'document' && a.kind !== 'video' && a.kind !== 'audio' && a.bytes > 1_500_000)
+      out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeFileMessage(a), owner: { kind: 'asset', id: a.id } });
   }
   return out;
 }
@@ -848,7 +1558,9 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
             ? `${entry.entry.title} (${entry.collection.settings.name})`
             : (state.pages[i.owner.id]?.title ?? 'A page');
     const what = i.label ? `the “${i.label}” link${i.inText ? ' in the text' : ''}` : `a link${i.inText ? ' in the text' : ''}`;
-    const fix = i.inText ? 'Change the link in the text to a section the page has.' : 'Choose one of the page’s sections in the link’s Section list.';
+    const fix = i.inText
+      ? 'Change the link in the text to a section the page has.'
+      : 'Choose one of the page’s sections in the link’s Section list.';
     // Collection entries are named by how many there are: a blog can have hundreds. Their pages have no sections, so
     // the link has to name the page that has the section.
     const entries = i.entries ?? [];
@@ -859,10 +1571,21 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
         ? ['its page']
         : [
             ...(i.pages ?? []).map((id) => state.pages[id].title),
-            ...(entries.length === 1 ? [`the entry “${findEntry(state, entries[0])?.entry.title ?? entries[0]}”`] : entries.length ? [`${entries.length} collection entries`] : []),
-            ...(archives.length === 1 ? [`the collection index at ${archives[0]}`] : archives.length ? [`${archives.length} collection index and archive pages`] : [])
+            ...(entries.length === 1
+              ? [`the entry “${findEntry(state, entries[0])?.entry.title ?? entries[0]}”`]
+              : entries.length
+                ? [`${entries.length} collection entries`]
+                : []),
+            ...(archives.length === 1
+              ? [`the collection index at ${archives[0]}`]
+              : archives.length
+                ? [`${archives.length} collection index and archive pages`]
+                : [])
           ];
-    const onEntries = entries.length || archives.length ? ` ${entries.length ? 'Entries' : 'Collection index pages'} have none of a page’s sections: point the link at the page that has the section.` : '';
+    const onEntries =
+      entries.length || archives.length
+        ? ` ${entries.length ? 'Entries' : 'Collection index pages'} have none of a page’s sections: point the link at the page that has the section.`
+        : '';
     const message = i.pageId
       ? `${where}: ${what} goes to #${i.fragment} on ${state.pages[i.pageId].title}, but that page has no section with that ID. ${fix}`
       : `${where}: ${what} goes to #${i.fragment}, but ${listed(lacking)} ${lacking.length > 1 || entries.length > 1 || archives.length > 1 ? 'have' : 'has'} no section with that ID. ${fix}${onEntries}`;
@@ -870,15 +1593,36 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
     // Which link it is, and where it goes: a link in text by its text, since another link added before it renumbers it. The
     // pages missing the section are left out, so fixing one of them never makes the link look newly broken.
     const which = i.inText ? [i.key.replace(/:\d+$/, ''), i.label] : [i.key];
-    links.push({ severity: 'error', code: 'LINK_SECTION_MISSING', message, owner: i.owner, nodeId: i.nodeId || undefined, site: JSON.stringify([i.nodeId ?? null, ...which, i.pageId ?? null, i.fragment]) });
+    links.push({
+      severity: 'error',
+      code: 'LINK_SECTION_MISSING',
+      message,
+      owner: i.owner,
+      nodeId: i.nodeId || undefined,
+      site: JSON.stringify([i.nodeId ?? null, ...which, i.pageId ?? null, i.fragment])
+    });
   }
   append(links, draftLinkDiagnostics(state, keep));
-  const rest: Diagnostic[] = [...blankPageDiagnostics(state), ...translationReviewDiagnostics(state), ...headingDiagnostics(state, keep), ...unfilledImageDiagnostics(state, keep), ...formNameDiagnostics(state, keep), ...runtimeFontDiagnostics(state), ...missingFontDiagnostics(state)];
-  append(rest, keep.shared('paletteContrast', () => paletteContrastDiagnostics(state)));
+  const rest: Diagnostic[] = [
+    ...blankPageDiagnostics(state),
+    ...translationReviewDiagnostics(state),
+    ...headingDiagnostics(state, keep),
+    ...unfilledImageDiagnostics(state, keep),
+    ...formNameDiagnostics(state, keep),
+    ...runtimeFontDiagnostics(state),
+    ...missingFontDiagnostics(state)
+  ];
+  append(
+    rest,
+    keep.shared('paletteContrast', () => paletteContrastDiagnostics(state))
+  );
   append(rest, pageAccessibilityDiagnostics(state, keep));
   for (const d of layoutGuardrailDiagnostics(state, undefined, keep)) rest.push(d);
   for (const d of elementContrastDiagnostics(state, keep)) rest.push(d);
-  append(rest, keep.shared('reusability', () => reusabilityDiagnostics(state)));
+  append(
+    rest,
+    keep.shared('reusability', () => reusabilityDiagnostics(state))
+  );
   // Sample content the website still shows, last: it is worth checking, and never wrong.
   const live = publishedState(state);
   append(rest, sampleContentDiagnostics(state, live, websiteTrees(live), keep));
@@ -890,7 +1634,14 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
  * Where a link to a draft is, told apart from the others as long as it stays where it is: the node holding it, which of
  * its links it is (one in text by its words, since a link added before it renumbers it) and where it goes.
  */
-export const draftLinkSite = (l: DraftLink) => JSON.stringify([l.nodeId || null, ...(l.inText ? [l.key.replace(/:\d+$/, ''), l.label] : [l.key]), l.pageId ?? null, l.entryId ?? null, l.anchor ?? null]);
+export const draftLinkSite = (l: DraftLink) =>
+  JSON.stringify([
+    l.nodeId || null,
+    ...(l.inText ? [l.key.replace(/:\d+$/, ''), l.label] : [l.key]),
+    l.pageId ?? null,
+    l.entryId ?? null,
+    l.anchor ?? null
+  ]);
 
 /**
  * Links the published website shows that go to a draft page or entry (publicationPlan), which the website leaves out:
@@ -921,8 +1672,20 @@ function unfilledImageDiagnostics(state: ProjectState, keep: Keeper): Diagnostic
     keep.tree(t, 'unfilledImages', () =>
       unfilledImages(live, t.tree).map((img): Diagnostic => {
         const node = t.tree.nodes[img.nodeId];
-        const what = node?.kind === 'instance' ? `${displayName(live, node)} shows ${img.name === 'Image' ? 'an image' : `“${img.name}”`}${img.item ? ` for “${img.item}”` : ''}` : img.name === 'Image' ? 'an image' : `the image “${img.name}”`;
-        return { severity: 'warning', code: 'IMAGE_UNFILLED', message: `${t.label}: ${what} with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.`, owner: t.owner, nodeId: img.nodeId, site: img.site };
+        const what =
+          node?.kind === 'instance'
+            ? `${displayName(live, node)} shows ${img.name === 'Image' ? 'an image' : `“${img.name}”`}${img.item ? ` for “${img.item}”` : ''}`
+            : img.name === 'Image'
+              ? 'an image'
+              : `the image “${img.name}”`;
+        return {
+          severity: 'warning',
+          code: 'IMAGE_UNFILLED',
+          message: `${t.label}: ${what} with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.`,
+          owner: t.owner,
+          nodeId: img.nodeId,
+          site: img.site
+        };
       })
     )
   );
@@ -987,8 +1750,13 @@ export function joinValidation(core: CoreValidation, advice: AdviceValidation): 
  * published page shows, those their designs place, and the code components their code imports.
  */
 function renderedDefinitions(state: ProjectState): Set<string> {
-  const pages = state.site.pageOrder.flatMap((id) => (Object.hasOwn(state.pages, id) && !isDraftPage(state, state.pages[id]) ? [state.pages[id]] : []));
-  return definitionsRenderedBy(state, [...pages, ...(['header', 'footer'] as const).filter((part) => pages.some((p) => showsPart(p, part))).map((part) => state.site.shell[part])]);
+  const pages = state.site.pageOrder.flatMap((id) =>
+    Object.hasOwn(state.pages, id) && !isDraftPage(state, state.pages[id]) ? [state.pages[id]] : []
+  );
+  return definitionsRenderedBy(state, [
+    ...pages,
+    ...(['header', 'footer'] as const).filter((part) => pages.some((p) => showsPart(p, part))).map((part) => state.site.shell[part])
+  ]);
 }
 
 /** The definitions `trees` render: those placed in them, those their designs place, and the code components their code imports. */
@@ -1014,12 +1782,19 @@ export function definitionsRenderedBy(state: ProjectState, trees: readonly NodeT
  */
 export function runtimeFontDiagnostics(state: ProjectState): Diagnostic[] {
   const families = installedFonts(state).map((f) => f.family);
-  const candidates = Object.values(state.components).filter((d) => d.kind === 'code' && d.owner === 'project' && choosesFontAtRunTime(d.source ?? '') && !declaresFonts(d.source ?? '', families));
+  const candidates = Object.values(state.components).filter(
+    (d) => d.kind === 'code' && d.owner === 'project' && choosesFontAtRunTime(d.source ?? '') && !declaresFonts(d.source ?? '', families)
+  );
   if (!candidates.length) return [];
   const rendered = renderedDefinitions(state);
   const code = candidates.filter((d) => rendered.has(d.id));
   if (!code.length) return [];
-  const used = new Set(usedPackFonts(state, effectiveTokens(state).map((t) => t.value)).map((f) => f.family));
+  const used = new Set(
+    usedPackFonts(
+      state,
+      effectiveTokens(state).map((t) => t.value)
+    ).map((f) => f.family)
+  );
   const left = installedFonts(state).filter((f) => !used.has(f.family));
   if (!left.length) return [];
   return code
@@ -1054,11 +1829,23 @@ export function missingFontDiagnostics(state: ProjectState): Diagnostic[] {
     return first;
   };
   const out: Diagnostic[] = [];
-  const message = (who: string, family: string) => `${who} uses the font “${family}”, which this project doesn’t have, so visitors see a fallback font instead. Add the font file in Assets → Fonts, or choose another font.`;
+  const message = (who: string, family: string) =>
+    `${who} uses the font “${family}”, which this project doesn’t have, so visitors see a fallback font instead. Add the font file in Assets → Fonts, or choose another font.`;
   for (const t of effectiveTokens(state)) {
-    const stack = t.group === 'font' ? t.value : t.group === 'text' && t.value && typeof t.value === 'object' ? (t.value as { family?: unknown }).family : undefined;
+    const stack =
+      t.group === 'font'
+        ? t.value
+        : t.group === 'text' && t.value && typeof t.value === 'object'
+          ? (t.value as { family?: unknown }).family
+          : undefined;
     const family = typeof stack === 'string' ? lacking(stack) : undefined;
-    if (family) out.push({ severity: 'warning', code: 'FONT_FAMILY_MISSING', message: message(`The site style “${t.label}”`, family), site: `token:${t.id}:${key(family)}` });
+    if (family)
+      out.push({
+        severity: 'warning',
+        code: 'FONT_FAMILY_MISSING',
+        message: message(`The site style “${t.label}”`, family),
+        site: `token:${t.id}:${key(family)}`
+      });
   }
   const report = (owner: OwnerRef, label: string, stacks: readonly string[]) => {
     const seen = new Set<string>();
@@ -1071,14 +1858,19 @@ export function missingFontDiagnostics(state: ProjectState): Diagnostic[] {
   };
   const roots = allTrees(state).filter((t) => t.owner.kind !== 'component');
   for (const t of roots) report(t.owner, t.label, fontStacksIn([t.tree]));
-  const placed = definitionsRenderedBy(state, roots.map((t) => t.tree));
+  const placed = definitionsRenderedBy(
+    state,
+    roots.map((t) => t.tree)
+  );
   for (const def of Object.values(state.components))
-    if (def.owner === 'project' && def.kind === 'managed' && placed.has(def.id)) report({ kind: 'component', id: def.id }, def.name, fontStacksIn([def.tree, def.variantAxes, def.parts]));
+    if (def.owner === 'project' && def.kind === 'managed' && placed.has(def.id))
+      report({ kind: 'component', id: def.id }, def.name, fontStacksIn([def.tree, def.variantAxes, def.parts]));
   return out;
 }
 
 /** A collection's layout as Project health names it (templateTrees): "Posts layout", "Posts archive layout". */
-const layoutName = (state: ProjectState, owner: OwnerRef) => `${state.collections[owner.id]?.settings.name ?? owner.id} ${owner.kind === 'archive' ? 'archive layout' : 'layout'}`;
+const layoutName = (state: ProjectState, owner: OwnerRef) =>
+  `${state.collections[owner.id]?.settings.name ?? owner.id} ${owner.kind === 'archive' ? 'archive layout' : 'layout'}`;
 
 /** Where a form is, for a message: its page's title, the shared header or footer, or a collection's layout. */
 const formPlace = (state: ProjectState, f: FormNameClash['forms'][number]) =>
@@ -1096,10 +1888,12 @@ export function formNameClashMessage(state: ProjectState, clash: FormNameClash):
   for (const f of clash.forms) counts.set(formPlace(state, f), (counts.get(formPlace(state, f)) ?? 0) + 1);
   const places = listed([...counts].map(([place, n]) => (n > 1 ? `${n} on ${place}` : place)));
   // Contact forms, signup forms, or forms of both kinds.
-  const nouns = new Set(clash.forms.map((f) => {
-    const n = allTrees(state).find((t) => t.owner.kind === f.owner.kind && t.owner.id === f.owner.id)?.tree.nodes[f.nodeId];
-    return formNoun(n?.kind === 'instance' ? state.components[n.definitionId] : undefined);
-  }));
+  const nouns = new Set(
+    clash.forms.map((f) => {
+      const n = allTrees(state).find((t) => t.owner.kind === f.owner.kind && t.owner.id === f.owner.id)?.tree.nodes[f.nodeId];
+      return formNoun(n?.kind === 'instance' ? state.components[n.definitionId] : undefined);
+    })
+  );
   const kind = nouns.size === 1 ? `${[...nouns][0]}s` : 'forms';
   return `${clash.forms.length} ${kind} send to the Netlify form “${clash.name}” (${places}), so Netlify files their messages together. Give each form its own Netlify form name.`;
 }
@@ -1112,10 +1906,24 @@ export function formNameDiagnostics(state: ProjectState, parts?: CheckParts): Di
   return netlifyFormClashes(state, parts).flatMap((clash) => {
     const message = formNameClashMessage(state, clash);
     const label = (f: FormNameClash['forms'][number]) =>
-      f.owner.kind === 'shell' ? (f.owner.id === 'header' ? 'Header' : 'Footer') : f.owner.kind === 'template' || f.owner.kind === 'archive' ? layoutName(state, f.owner) : formPlace(state, f);
+      f.owner.kind === 'shell'
+        ? f.owner.id === 'header'
+          ? 'Header'
+          : 'Footer'
+        : f.owner.kind === 'template' || f.owner.kind === 'archive'
+          ? layoutName(state, f.owner)
+          : formPlace(state, f);
     // A form shown more than once (through a slot inside a list) is flagged once where it is.
-    const forms = clash.forms.filter((f, i) => clash.forms.findIndex((g) => g.owner.kind === f.owner.kind && g.owner.id === f.owner.id && g.nodeId === f.nodeId) === i);
-    return forms.map((f) => ({ severity: 'warning' as const, code: 'FORM_NAME_DUPLICATE', message: `${label(f)}: ${message}`, owner: f.owner, nodeId: f.nodeId }));
+    const forms = clash.forms.filter(
+      (f, i) => clash.forms.findIndex((g) => g.owner.kind === f.owner.kind && g.owner.id === f.owner.id && g.nodeId === f.nodeId) === i
+    );
+    return forms.map((f) => ({
+      severity: 'warning' as const,
+      code: 'FORM_NAME_DUPLICATE',
+      message: `${label(f)}: ${message}`,
+      owner: f.owner,
+      nodeId: f.nodeId
+    }));
   });
 }
 
@@ -1131,7 +1939,15 @@ export function formConnectionDiagnostic(state: ProjectState, owner: OwnerRef, l
   if (!def || !readsFormServices(def)) return undefined;
   const what = formNoun(def);
   const found = (problem: string | undefined): Diagnostic | undefined =>
-    problem ? { severity: 'warning', code: 'FORM_UNCONNECTED', message: `${label}: the ${what} is not connected to a form service, so visitors cannot send it. ${problem}`, owner, nodeId: node.id } : undefined;
+    problem
+      ? {
+          severity: 'warning',
+          code: 'FORM_UNCONNECTED',
+          message: `${label}: the ${what} is not connected to a form service, so visitors cannot send it. ${problem}`,
+          owner,
+          nodeId: node.id
+        }
+      : undefined;
   // A setting written by hand that cannot be read as text is not this check's to report, and must not stop the others.
   const problemOf = (props: () => Record<string, unknown>) => {
     try {
@@ -1159,7 +1975,11 @@ export function websiteTrees(live: ProjectState): Array<{ owner: OwnerRef; tree:
   const pages = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => live.pages[id]);
   return [
     ...pages.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p, label: p.title })),
-    ...SHELL_PARTS.filter((part) => entries.length > 0 || archived || pages.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: live.site.shell[part], label: part === 'header' ? 'Header' : 'Footer' })),
+    ...SHELL_PARTS.filter((part) => entries.length > 0 || archived || pages.some((p) => showsPart(p, part))).map((part) => ({
+      owner: { kind: 'shell' as const, id: part },
+      tree: live.site.shell[part],
+      label: part === 'header' ? 'Header' : 'Footer'
+    })),
     ...templateTrees(live).filter((t) => (t.owner.kind === 'archive' ? archives : collections).has(t.owner.id))
   ];
 }
@@ -1171,7 +1991,9 @@ export function websiteTrees(live: ProjectState): Array<{ owner: OwnerRef; tree:
 export function websiteFormProblems(state: ProjectState): Diagnostic[] {
   const live = publishedState(state);
   return websiteTrees(live).flatMap(({ owner, tree, label }) =>
-    Object.values(tree?.nodes ?? {}).flatMap((n) => [formConnectionDiagnostic(live, owner, label, n), turnstileKeyDiagnostic(live, owner, label, n)].filter((d) => !!d))
+    Object.values(tree?.nodes ?? {}).flatMap((n) =>
+      [formConnectionDiagnostic(live, owner, label, n), turnstileKeyDiagnostic(live, owner, label, n)].filter((d) => !!d)
+    )
   );
 }
 
@@ -1180,7 +2002,15 @@ export function turnstileKeyDiagnostic(state: ProjectState, owner: OwnerRef, lab
   const def = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
   if (!def || node.kind !== 'instance') return undefined;
   const problem = turnstileProblem(def, node.props);
-  return problem ? { severity: 'warning', code: 'FORM_TURNSTILE_KEY', message: `${label}: the ${formNoun(def)}'s Cloudflare Turnstile site key is not one, so visitors cannot send the form. ${problem}`, owner, nodeId: node.id } : undefined;
+  return problem
+    ? {
+        severity: 'warning',
+        code: 'FORM_TURNSTILE_KEY',
+        message: `${label}: the ${formNoun(def)}'s Cloudflare Turnstile site key is not one, so visitors cannot send the form. ${problem}`,
+        owner,
+        nodeId: node.id
+      }
+    : undefined;
 }
 
 /** A code component's text or web address property the published website uses that points at this computer (#3042). */
@@ -1199,7 +2029,10 @@ export function localUrlDiagnostics(state: ProjectState): Diagnostic[] {
   const trees = websiteTrees(live);
   let rendered: Set<string>;
   try {
-    rendered = definitionsRenderedBy(live, trees.map((t) => t.tree));
+    rendered = definitionsRenderedBy(
+      live,
+      trees.map((t) => t.tree)
+    );
   } catch {
     // A tree damaged by hand into a shape the walk cannot read: the structural checks say what is wrong with it.
     rendered = new Set();
@@ -1274,7 +2107,21 @@ function localLinkHost(value: unknown): string | null {
 
 /** The website's forms visitors cannot send (websiteFormProblems) as export notes, each leading to its form's settings. */
 export function websiteFormNotes(state: ProjectState): ExportNote[] {
-  return websiteFormProblems(state).flatMap((d): ExportNote[] => (d.owner && d.nodeId ? [{ message: d.message, destination: { kind: 'form', owner: d.owner as OwnerRef, nodeId: d.nodeId, setting: d.code === 'FORM_TURNSTILE_KEY' ? 'turnstile' : 'connection' } }] : []));
+  return websiteFormProblems(state).flatMap((d): ExportNote[] =>
+    d.owner && d.nodeId
+      ? [
+          {
+            message: d.message,
+            destination: {
+              kind: 'form',
+              owner: d.owner as OwnerRef,
+              nodeId: d.nodeId,
+              setting: d.code === 'FORM_TURNSTILE_KEY' ? 'turnstile' : 'connection'
+            }
+          }
+        ]
+      : []
+  );
 }
 
 /**
@@ -1290,7 +2137,10 @@ export function formNameNotes(state: ProjectState): ExportNote[] {
       // A form nested in another component is reported at the placement around it, which has no form-name setting.
       return !!def && isFormDefinition(def) && !!def.properties.formName;
     });
-    return { message: formNameClashMessage(state, clash), ...(at ? { destination: { kind: 'form' as const, owner: at.owner, nodeId: at.nodeId, setting: 'formName' as const } } : {}) };
+    return {
+      message: formNameClashMessage(state, clash),
+      ...(at ? { destination: { kind: 'form' as const, owner: at.owner, nodeId: at.nodeId, setting: 'formName' as const } } : {})
+    };
   });
 }
 
@@ -1314,7 +2164,8 @@ export function searchSocketNote(state: ProjectState): ExportNote | null {
 }
 
 /** A heading's words, quoted, for a message. */
-export const headingQuote = (text: string) => (text ? `“${text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text}”` : 'an empty heading');
+export const headingQuote = (text: string) =>
+  text ? `“${text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text}”` : 'an empty heading';
 
 /**
  * Each page's heading outline, as warnings to review: they never block a save or an export, since a second Heading 1
@@ -1324,13 +2175,20 @@ export function headingDiagnostics(state: ProjectState, keep: Keeper = freshKeep
   const out: Diagnostic[] = [];
   for (const id of state.site.pageOrder) {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
-    if (page) append(out, keep.tree({ owner: { kind: 'page', id }, tree: page, label: page.title }, 'headings', () => pageHeadingDiagnostics(state, id, page)));
+    if (page)
+      append(
+        out,
+        keep.tree({ owner: { kind: 'page', id }, tree: page, label: page.title }, 'headings', () => pageHeadingDiagnostics(state, id, page))
+      );
   }
   // The collection entry and index layouts the website shows: every entry's or index page's outline starts from them.
   for (const t of websiteTrees(publishedState(state))) {
     if (t.owner.kind !== 'template' && t.owner.kind !== 'archive') continue;
     const owner = t.owner;
-    append(out, keep.tree(t, 'headings', () => outlineDiagnostics(owner, t.label, layoutOutline(state, owner))));
+    append(
+      out,
+      keep.tree(t, 'headings', () => outlineDiagnostics(owner, t.label, layoutOutline(state, owner)))
+    );
   }
   return out;
 }
@@ -1339,14 +2197,21 @@ export function headingDiagnostics(state: ProjectState, keep: Keeper = freshKeep
 function pageHeadingDiagnostics(state: ProjectState, id: string, page: PageDoc): Diagnostic[] {
   // The shared header and footer never count toward a page's review: they are left out of the walk.
   const found = pageHeadings(state, id, { shell: false });
-  return [...outlineDiagnostics({ kind: 'page', id }, page.title, found), ...emptyHeadingDiagnostics(state, found.outline, page.title, page)];
+  return [
+    ...outlineDiagnostics({ kind: 'page', id }, page.title, found),
+    ...emptyHeadingDiagnostics(state, found.outline, page.title, page)
+  ];
 }
 
 /** How a heading is named in a warning: its words, or in a collection's layout, the entry's field it shows. */
 const headingName = (h: OutlineHeading) => (!h.text && h.field ? `the entry’s ${h.field.toLowerCase()}` : headingQuote(h.text));
 
 /** A page's or a collection layout's heading review, as warnings naming the heading to change and where it is. */
-function outlineDiagnostics(owner: OwnerRef, label: string, { outline, review }: { outline: OutlineHeading[]; review: HeadingReview }): Diagnostic[] {
+function outlineDiagnostics(
+  owner: OwnerRef,
+  label: string,
+  { outline, review }: { outline: OutlineHeading[]; review: HeadingReview }
+): Diagnostic[] {
   const out: Diagnostic[] = [];
   const page = owner.kind === 'page';
   if (review.missingTitle) {
@@ -1375,7 +2240,8 @@ function outlineDiagnostics(owner: OwnerRef, label: string, { outline, review }:
         nodeId: titles[0].nodeId
       });
     } else {
-      const lead = titles.length === 1 ? `the Heading 1 ${names} is shown more than once` : `${titles.length} headings are Heading 1s (${names})`;
+      const lead =
+        titles.length === 1 ? `the Heading 1 ${names} is shown more than once` : `${titles.length} headings are Heading 1s (${names})`;
       const second = titles[1] ?? titles[0];
       out.push({
         severity: 'warning',
@@ -1419,7 +2285,8 @@ const readsRowField = (slot: { field: string; value: unknown }) => {
 };
 
 /** Whether a binding place of a node in a tree owned by `kind` reads a collection entry, as only a layout's may. */
-const readsEntry = (kind: string, slot: { field: string; value: unknown }) => kind === 'template' && isEntryBinding(conditionRef(slot.value) ?? slot.value);
+const readsEntry = (kind: string, slot: { field: string; value: unknown }) =>
+  kind === 'template' && isEntryBinding(conditionRef(slot.value) ?? slot.value);
 
 /**
  * What is wrong with the entry fields one element of a collection's layout reads: each a message that follows the
@@ -1438,12 +2305,16 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
     const rows = slot.field === 'prop' && n.kind === 'instance' ? entryListField(collection, b.$entry) : undefined;
     const mapped = !condition && Object.hasOwn(b, 'fields');
     if (mapped && !rows) {
-      out.push(`names the cells that fill its ${slot.field === 'prop' ? `"${slot.prop}"` : slot.field} from "${String(b.$entry).slice(0, 60)}", which is no list field: only a list showing a list field's rows names them.`);
+      out.push(
+        `names the cells that fill its ${slot.field === 'prop' ? `"${slot.prop}"` : slot.field} from "${String(b.$entry).slice(0, 60)}", which is no list field: only a list showing a list field's rows names them.`
+      );
       continue;
     }
     // `{ $entry, fields }` and nothing else, its map judged with the rest of the binding below.
     if (condition ? !conditionShapeValid(slot.value) : mapped ? Object.keys(b).length !== 2 : !plainBinding(b)) {
-      out.push(`reads the entry field "${String(b.$entry).slice(0, 60)}" together with something else as its ${slot.field}; read one of them.`);
+      out.push(
+        `reads the entry field "${String(b.$entry).slice(0, 60)}" together with something else as its ${slot.field}; read one of them.`
+      );
       continue;
     }
     const schema = entryFieldSchema(collection, b.$entry);
@@ -1454,7 +2325,9 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
     // A choice field without its options is reported with the collection's settings; nothing more is read from it.
     if (schema.type === 'enum' && !Array.isArray((schema as { options?: unknown }).options)) continue;
     if (!ENTRY_CONTENT_FIELDS.has(slot.field)) {
-      out.push(`takes its ${slot.field === 'variant' ? 'variant' : slot.field} from "${schema.label}"; that is the layout's own, the same for every entry. Only content can show an entry's field.`);
+      out.push(
+        `takes its ${slot.field === 'variant' ? 'variant' : slot.field} from "${schema.label}"; that is the layout's own, the same for every entry. Only content can show an entry's field.`
+      );
       continue;
     }
     if (slot.field === 'datetime' && !isEntryDateField(collection, b.$entry)) {
@@ -1468,7 +2341,9 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
     }
     const ok = acceptedTypes(n, slot.field, nested?.[slot.prop!]);
     if (ok && !ok.includes(schema.type)) {
-      out.push(`shows "${schema.label}" (${schema.type === 'string' ? 'text' : schema.type}) as its ${slot.field === 'prop' ? `"${slot.prop}"` : slot.field}, which needs ${ok.map((t) => (t === 'string' ? 'text' : t)).join(' or ')}.`);
+      out.push(
+        `shows "${schema.label}" (${schema.type === 'string' ? 'text' : schema.type}) as its ${slot.field === 'prop' ? `"${slot.prop}"` : slot.field}, which needs ${ok.map((t) => (t === 'string' ? 'text' : t)).join(' or ')}.`
+      );
       continue;
     }
     const choice = slot.field === 'prop' ? entryChoiceProblem(schema, nested?.[slot.prop!]) : null;
@@ -1479,12 +2354,23 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
     // A list field's rows fill a list through its map, and a gallery's photos a list of pictures (see
     // shared/entry-list-binding.ts and shared/gallery-field.ts), not one a collection fills.
     const map = rows ? storedListMap(rows, nested?.[slot.prop!], b) : undefined;
-    const fit = slot.field === 'prop' && schema.type === 'list' ? (rows ? listBindingProblem(rows, nested?.[slot.prop!], map) : galleryFitProblem(schema, nested?.[slot.prop!])) : null;
+    const fit =
+      slot.field === 'prop' && schema.type === 'list'
+        ? rows
+          ? listBindingProblem(rows, nested?.[slot.prop!], map)
+          : galleryFitProblem(schema, nested?.[slot.prop!])
+        : null;
     if (fit) {
       out.push(`shows "${schema.label}" in "${slot.prop}", but ${fit}`);
       continue;
     }
-    if (slot.field === 'prop' && schema.type === 'list' && n.kind === 'instance' && n.listSources && Object.hasOwn(n.listSources, slot.prop!)) {
+    if (
+      slot.field === 'prop' &&
+      schema.type === 'list' &&
+      n.kind === 'instance' &&
+      n.listSources &&
+      Object.hasOwn(n.listSources, slot.prop!)
+    ) {
       out.push(`shows "${schema.label}" in "${slot.prop}", which also shows entries of a collection.`);
       continue;
     }
@@ -1494,7 +2380,11 @@ function entryBindingProblems(state: ProjectState, collection: Collection, n: Gr
       out.push(`compares ${compared}`);
       continue;
     }
-    const problem = bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, rows && isListMap(map) ? mappedListProp(rows, nested?.[slot.prop!], map) : schema);
+    const problem = bindingProblem(
+      state,
+      { node: n, field: slot.field, prop: slot.prop, comparison },
+      rows && isListMap(map) ? mappedListProp(rows, nested?.[slot.prop!], map) : schema
+    );
     if (problem) out.push(problem);
   }
   return out;
@@ -1506,7 +2396,9 @@ function conditionShapeValid(v: unknown): boolean {
   if (!isComparison(v) || !plainBinding(v.ref)) return false;
   const keys = Object.keys(v);
   const value = 'eq' in v ? v.eq : v.ne;
-  return keys.length === 2 && (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)));
+  return (
+    keys.length === 2 && (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)))
+  );
 }
 
 /**
@@ -1518,13 +2410,25 @@ function componentRootProblem(tree: NodeTree): { message: string; renders: boole
   const root = Object.hasOwn(tree.nodes, tree.rootIds[0]) ? tree.nodes[tree.rootIds[0]] : undefined;
   const renders = !!root && root.kind !== 'repeat' && root.kind !== 'slot';
   if (tree.rootIds.length > 1)
-    return { message: `its design has ${tree.rootIds.length} top-level elements, but only the first carries the component's styles, variants and anchor. Move the others inside it, or remove them.`, renders };
-  if (!renders && root) return { message: `its top-level element is a ${root.kind}, which shows no element of its own to carry the component's styles. Put it inside a container.`, renders };
+    return {
+      message: `its design has ${tree.rootIds.length} top-level elements, but only the first carries the component's styles, variants and anchor. Move the others inside it, or remove them.`,
+      renders
+    };
+  if (!renders && root)
+    return {
+      message: `its top-level element is a ${root.kind}, which shows no element of its own to carry the component's styles. Put it inside a container.`,
+      renders
+    };
   return null;
 }
 
 /** Library records other than images that a value shows as pictures (`{ assetId }`, at any depth). */
-function nonImageAssets(state: ProjectState, v: unknown, out: ProjectState['assets']['assets'][string][] = [], recordings: Set<unknown> = new Set()) {
+function nonImageAssets(
+  state: ProjectState,
+  v: unknown,
+  out: ProjectState['assets']['assets'][string][] = [],
+  recordings: Set<unknown> = new Set()
+) {
   if (Array.isArray(v)) v.forEach((x) => nonImageAssets(state, x, out, recordings));
   else if (v && typeof v === 'object' && !isBinding(v) && !recordings.has(v)) {
     const id = (v as { assetId?: unknown }).assetId;
@@ -1553,7 +2457,8 @@ function duplicateItemIds(list: unknown): string[] {
 const duplicateItemMessage = (where: string, schema: { label: string; itemLabel?: string }, id: string) =>
   `in ${where}, more than one ${(schema.itemLabel ?? 'item').toLowerCase()} in “${schema.label}” has the ID "${id}", so the list cannot be shown. Give each one an ID of its own.`;
 
-const nodeLabel = (n: GraphNode) => (n.name ? `“${n.name}”` : n.kind === 'link' ? 'a button' : n.kind === 'instance' ? 'a nested component' : `a ${n.kind} element`);
+const nodeLabel = (n: GraphNode) =>
+  n.name ? `“${n.name}”` : n.kind === 'link' ? 'a button' : n.kind === 'instance' ? 'a nested component' : `a ${n.kind} element`;
 
 /**
  * Why an element that is a query container (`containerType: inline-size`) at some size may get no width, or null. A
@@ -1564,7 +2469,8 @@ const nodeLabel = (n: GraphNode) => (n.name ? `“${n.name}”` : n.kind === 'li
  * the parent is the one around it. Read across every size the rules name: a warning, not a proof.
  */
 function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Map<string, GraphNode>): string | null {
-  const resting = (styles: ResponsiveStyles | undefined) => Object.entries(styles ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state || !v || typeof v !== 'object' ? [] : [v]));
+  const resting = (styles: ResponsiveStyles | undefined) =>
+    Object.entries(styles ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state || !v || typeof v !== 'object' ? [] : [v]));
   const own = resting(n.styles);
   if (!own.some((r) => r.containerType === 'inline-size')) return null;
   if (own.some((r) => r.width === 'fit')) return 'that fits its content';
@@ -1572,12 +2478,28 @@ function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Ma
   for (let hops = 0; parent?.kind === 'repeat' && hops < 50; hops++) parent = parentOf.get(parent.id);
   if (parent?.kind !== 'element') return null;
   const around = resting(parent.styles);
-  const width = own.some((r) => (r.width !== undefined && r.width !== 'auto' && r.width !== 'fit') || (r.minWidth !== undefined && r.minWidth !== 'auto' && String(r.minWidth).trim() !== '0' && String(r.minWidth).trim() !== '0px'));
-  if (around.some((r) => r.layout === 'row') && !width && !own.some((r) => Number(r.flexGrow) > 0)) return 'in a horizontal stack that sizes it to its content';
-  if (around.some((r) => r.layout === 'stack') && around.some((r) => typeof r.align === 'string' && r.align !== 'stretch') && !width && !own.some((r) => r.alignSelf === 'stretch'))
+  const width = own.some(
+    (r) =>
+      (r.width !== undefined && r.width !== 'auto' && r.width !== 'fit') ||
+      (r.minWidth !== undefined && r.minWidth !== 'auto' && String(r.minWidth).trim() !== '0' && String(r.minWidth).trim() !== '0px')
+  );
+  if (around.some((r) => r.layout === 'row') && !width && !own.some((r) => Number(r.flexGrow) > 0))
+    return 'in a horizontal stack that sizes it to its content';
+  if (
+    around.some((r) => r.layout === 'stack') &&
+    around.some((r) => typeof r.align === 'string' && r.align !== 'stretch') &&
+    !width &&
+    !own.some((r) => r.alignSelf === 'stretch')
+  )
     return 'in a vertical stack that aligns its items instead of stretching them';
   // A column sized by its content, not an as-many-as-fit preset (auto-fit, auto-fill), whose columns share the room.
-  if (around.some((r) => r.layout === 'grid') && around.some((r) => typeof r.gridTemplate === 'string' && /(^|[\s(,])(auto|min-content|max-content|fit-content)(?![\w-])/.test(r.gridTemplate)) && !width)
+  if (
+    around.some((r) => r.layout === 'grid') &&
+    around.some(
+      (r) => typeof r.gridTemplate === 'string' && /(^|[\s(,])(auto|min-content|max-content|fit-content)(?![\w-])/.test(r.gridTemplate)
+    ) &&
+    !width
+  )
     return 'in a grid with a column sized by its content, where it may sit';
   return null;
 }
@@ -1588,7 +2510,11 @@ function queryContainerCollapse(n: GraphNode & { kind: 'element' }, parentOf: Ma
  */
 function structureDiagnostics(state: ProjectState, keep: Keeper): Diagnostic[] {
   const out: Diagnostic[] = [];
-  const styles: StyleContext = { state, tokenIds: new Set(declaredTokens(state).map((t) => t.id)), groupOf: new Map(declaredTokens(state).map((t) => [t.id, t.group])) };
+  const styles: StyleContext = {
+    state,
+    tokenIds: new Set(declaredTokens(state).map((t) => t.id)),
+    groupOf: new Map(declaredTokens(state).map((t) => [t.id, t.group]))
+  };
   const { tokenIds, groupOf } = styles;
   const lookups = new Map<string, (nodeId: string) => string | null>();
   // Theme definitions are fixed theme data, checked when the theme is built.
@@ -1598,33 +2524,89 @@ function structureDiagnostics(state: ProjectState, keep: Keeper): Diagnostic[] {
     const def = t.owner.kind === 'component' ? state.components[t.owner.id] : undefined;
     let groups: ((nodeId: string) => string | null) | undefined;
     const group = (nodeId: string) => (groups ??= groupLookup(t.tree))(nodeId);
-    append(out, keep.tree(t, 'structure', () => nodeStructure(styles, lookups, t, def, group)));
+    append(
+      out,
+      keep.tree(t, 'structure', () => nodeStructure(styles, lookups, t, def, group))
+    );
     // HTML the browser would rebuild (a block in a paragraph), or a list item, term or caption outside its list or figure.
     // A container directly in a list is a warning: lists are built that way, one edit at a time.
-    for (const p of nesting[i]) out.push({ severity: p.severity, code: 'TAG_NESTING', message: `${t.label}: ${p.message}`, owner: t.owner, nodeId: p.nodeId, site: p.site });
-    if (def) append(out, keep.tree(t, 'design', () => designStructure(styles, t, def, group)));
+    for (const p of nesting[i])
+      out.push({
+        severity: p.severity,
+        code: 'TAG_NESTING',
+        message: `${t.label}: ${p.message}`,
+        owner: t.owner,
+        nodeId: p.nodeId,
+        site: p.site
+      });
+    if (def)
+      append(
+        out,
+        keep.tree(t, 'design', () => designStructure(styles, t, def, group))
+      );
   }
   // Lists connected to a collection, collection loops and what their elements read of each entry.
   const destination = formDestinationLookup(state);
   for (const t of allTrees(state))
-    append(out, keep.tree(t, 'collectionSources', () => collectionSourceProblems(state, [t], destination).map((p): Diagnostic => ({ severity: 'error', code: 'COLLECTION_SOURCE', message: `${p.label}: ${nodeLabel(p.node)} ${p.message}`, owner: p.owner, nodeId: p.nodeId, site: p.key }))));
+    append(
+      out,
+      keep.tree(t, 'collectionSources', () =>
+        collectionSourceProblems(state, [t], destination).map((p): Diagnostic => ({
+          severity: 'error',
+          code: 'COLLECTION_SOURCE',
+          message: `${p.label}: ${nodeLabel(p.node)} ${p.message}`,
+          owner: p.owner,
+          nodeId: p.nodeId,
+          site: p.key
+        }))
+      )
+    );
   // Slot declarations of the project's own components, code components included (theme ones are checked by the loader).
-  append(out, keep.shared('slots', () => slotDeclarationDiagnostics(state)));
+  append(
+    out,
+    keep.shared('slots', () => slotDeclarationDiagnostics(state))
+  );
   // A token property names a token of its own group. One that is gone (a hand edit, a theme without it) shows nothing.
   // Each tree's placements in turn, then the project's own definitions' defaults.
   const tokenProps = (opts: { trees: CheckedTree[]; defaults: boolean }) => {
     const found: Diagnostic[] = [];
-    forEachTokenPropRef(state, (id, site) => {
-      const where = { owner: site.owner, ...(site.nodeId ? { nodeId: site.nodeId } : {}) };
-      if (!tokenIds.has(id)) found.push({ severity: 'error', code: 'TOKEN_MISSING', message: `${site.label}: a component property uses the site style "${id}", which does not exist.`, ...where });
-      else if (groupOf.get(id) !== site.tokenGroup) found.push({ severity: 'error', code: 'TOKEN_MISSING', message: `${site.label}: a component property uses the site style "${id}", which is not a ${site.tokenGroup} style.`, ...where });
-    }, { themeDesigns: true, ...opts });
+    forEachTokenPropRef(
+      state,
+      (id, site) => {
+        const where = { owner: site.owner, ...(site.nodeId ? { nodeId: site.nodeId } : {}) };
+        if (!tokenIds.has(id))
+          found.push({
+            severity: 'error',
+            code: 'TOKEN_MISSING',
+            message: `${site.label}: a component property uses the site style "${id}", which does not exist.`,
+            ...where
+          });
+        else if (groupOf.get(id) !== site.tokenGroup)
+          found.push({
+            severity: 'error',
+            code: 'TOKEN_MISSING',
+            message: `${site.label}: a component property uses the site style "${id}", which is not a ${site.tokenGroup} style.`,
+            ...where
+          });
+      },
+      { themeDesigns: true, ...opts }
+    );
     return found;
   };
-  for (const t of allTrees(state)) append(out, keep.tree(t, 'tokenProps', () => tokenProps({ trees: [t], defaults: false })));
-  append(out, keep.shared('tokenPropDefaults', () => tokenProps({ trees: [], defaults: true })));
+  for (const t of allTrees(state))
+    append(
+      out,
+      keep.tree(t, 'tokenProps', () => tokenProps({ trees: [t], defaults: false }))
+    );
+  append(
+    out,
+    keep.shared('tokenPropDefaults', () => tokenProps({ trees: [], defaults: true }))
+  );
   // The site styles themselves, and definitions that place themselves.
-  append(out, keep.shared('tokens', () => tokenDiagnostics(state, styles)));
+  append(
+    out,
+    keep.shared('tokens', () => tokenDiagnostics(state, styles))
+  );
   return out;
 }
 
@@ -1636,7 +2618,15 @@ function structureDiagnostics(state: ProjectState, keep: Keeper): Diagnostic[] {
  */
 function treeNesting(state: ProjectState, keep: Keeper, trees: CheckedTree[]): NestingProblem[][] {
   const nesting = trackedNestingChecker(state);
-  const found = trees.map((t) => keep.tree(t, 'nesting', () => nesting.check(t.owner, t.tree), (r) => !r.readPlacements && !nesting.cycles()).problems);
+  const found = trees.map(
+    (t) =>
+      keep.tree(
+        t,
+        'nesting',
+        () => nesting.check(t.owner, t.tree),
+        (r) => !r.readPlacements && !nesting.cycles()
+      ).problems
+  );
   if (!nesting.cycles()) return found;
   const again = trackedNestingChecker(state);
   return trees.map((t) => again.check(t.owner, t.tree).problems);
@@ -1654,7 +2644,16 @@ interface StyleContext {
  * to, whose site style properties they may follow (see styleBindingProblem); without it no rule may follow one.
  */
 function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnostic[]) {
-  return (rs: ResponsiveStyles | undefined, label: string, owner: Diagnostic['owner'], nodeId?: string, layer = 'own', grouped = true, what = 'it', design?: { def: ComponentDefinition; node: GraphNode | undefined }) => {
+  return (
+    rs: ResponsiveStyles | undefined,
+    label: string,
+    owner: Diagnostic['owner'],
+    nodeId?: string,
+    layer = 'own',
+    grouped = true,
+    what = 'it',
+    design?: { def: ComponentDefinition; node: GraphNode | undefined }
+  ) => {
     // Group states with no group around the element: kept, so turning a group back on restores them, but never shown.
     if (!grouped && hasGroupStyles(rs))
       out.push({
@@ -1668,26 +2667,85 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
     for (const [scopeId, scope] of Object.entries(rs ?? {})) {
       const at = parseStyleScopeKey(scopeId);
       // Rules under a key that names no size or state reach no stylesheet; the site styles they name are still checked.
-      if (!at) out.push({ severity: 'error', code: 'STYLE_SCOPE_INVALID', message: `${label}: some styles are kept under "${scopeId}", which is neither a screen size, a container width nor a hover, selected, focus or pressed state.`, owner, nodeId, site: `${nodeId ?? ''}|${layer}|${scopeId}` });
+      if (!at)
+        out.push({
+          severity: 'error',
+          code: 'STYLE_SCOPE_INVALID',
+          message: `${label}: some styles are kept under "${scopeId}", which is neither a screen size, a container width nor a hover, selected, focus or pressed state.`,
+          owner,
+          nodeId,
+          site: `${nodeId ?? ''}|${layer}|${scopeId}`
+        });
       for (const [prop, v] of Object.entries(scope ?? {})) {
         if (at?.state && !isStateStyleProp(prop, at.state))
-          out.push({ severity: 'error', code: 'STYLE_STATE_PROPERTY', message: `${label}: ${stateStyleError(prop, at.state)}`, owner, nodeId, site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}` });
+          out.push({
+            severity: 'error',
+            code: 'STYLE_STATE_PROPERTY',
+            message: `${label}: ${stateStyleError(prop, at.state)}`,
+            owner,
+            nodeId,
+            site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+          });
         // Written nowhere: the stylesheet folds visibility for screen sizes only.
         const inContainer = at && isContainerScope(at.scope) ? containerStyleError(prop) : null;
-        if (inContainer) out.push({ severity: 'error', code: 'STYLE_CONTAINER_PROPERTY', message: `${label}: ${inContainer}`, owner, nodeId, site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}` });
+        if (inContainer)
+          out.push({
+            severity: 'error',
+            code: 'STYLE_CONTAINER_PROPERTY',
+            message: `${label}: ${inContainer}`,
+            owner,
+            nodeId,
+            site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+          });
         // A background image names a library image, and is written only while it does.
         if (Object.hasOwn(STYLE_PROP_MAP, prop) && STYLE_PROP_MAP[prop].kind === 'media') {
           const site = `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`;
           const shape = validateStyleValue(prop, v as StyleValue);
-          const asset = shape ? undefined : Object.hasOwn(state.assets.assets, (v as BackgroundImageValue).assetId) ? state.assets.assets[(v as BackgroundImageValue).assetId] : undefined;
-          if (shape) out.push({ severity: 'error', code: 'STYLE_VALUE_INVALID', message: `${label}: ${shape} Nothing is written for it until it is fixed.`, owner, nodeId, site });
-          else if (!asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: a background image references a missing asset. Nothing is written for it until another picture is chosen.`, owner, nodeId, site });
-          else if (!isPictureAsset(asset)) out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${label}: a background image shows “${asset.name}”, which is ${asset.kind === 'image' ? 'not a picture file' : `a ${asset.kind}, not a picture`}. Choose an image instead.`, owner, nodeId, site });
+          const asset = shape
+            ? undefined
+            : Object.hasOwn(state.assets.assets, (v as BackgroundImageValue).assetId)
+              ? state.assets.assets[(v as BackgroundImageValue).assetId]
+              : undefined;
+          if (shape)
+            out.push({
+              severity: 'error',
+              code: 'STYLE_VALUE_INVALID',
+              message: `${label}: ${shape} Nothing is written for it until it is fixed.`,
+              owner,
+              nodeId,
+              site
+            });
+          else if (!asset)
+            out.push({
+              severity: 'error',
+              code: 'ASSET_MISSING',
+              message: `${label}: a background image references a missing asset. Nothing is written for it until another picture is chosen.`,
+              owner,
+              nodeId,
+              site
+            });
+          else if (!isPictureAsset(asset))
+            out.push({
+              severity: 'error',
+              code: 'ASSET_NOT_IMAGE',
+              message: `${label}: a background image shows “${asset.name}”, which is ${asset.kind === 'image' ? 'not a picture file' : `a ${asset.kind}, not a picture`}. Choose an image instead.`,
+              owner,
+              nodeId,
+              site
+            });
           else {
             // An overlay naming a colour the site doesn't have paints nothing: the picture shows bare.
             const scrim = (v as BackgroundImageValue).scrim;
             const missing = typeof scrim === 'string' ? missingScrimColor(state, scrim) : undefined;
-            if (missing) out.push({ severity: 'warning', code: 'STYLE_VALUE_INVALID', message: `${label}: a background image's overlay names ${missing}, which is not one of the site's colors, so the picture shows without its overlay until it is changed.`, owner, nodeId, site });
+            if (missing)
+              out.push({
+                severity: 'warning',
+                code: 'STYLE_VALUE_INVALID',
+                message: `${label}: a background image's overlay names ${missing}, which is not one of the site's colors, so the picture shows without its overlay until it is changed.`,
+                owner,
+                nodeId,
+                site
+              });
           }
           continue;
         }
@@ -1695,37 +2753,74 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
           const site = `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`;
           // Only a design's own element has a component's properties to follow; the stylesheet writes nothing for it anywhere else.
           if (!design)
-            out.push({ severity: 'error', code: 'BINDING_SCOPE', message: `${label}: ${what} has a style that follows the component property "${v.$prop}", which only an element in a component's own design can. Nothing is written for it until it is set again.`, owner, nodeId, site });
+            out.push({
+              severity: 'error',
+              code: 'BINDING_SCOPE',
+              message: `${label}: ${what} has a style that follows the component property "${v.$prop}", which only an element in a component's own design can. Nothing is written for it until it is set again.`,
+              owner,
+              nodeId,
+              site
+            });
           else {
             const problem = styleBindingProblem(design.def, design.node, prop, v);
-            if (problem) out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${label}: ${what} has a style that follows "${v.$prop}": ${problem} Nothing is written for it until it is fixed.`, owner, nodeId, site });
+            if (problem)
+              out.push({
+                severity: 'error',
+                code: 'BINDING_INVALID',
+                message: `${label}: ${what} has a style that follows "${v.$prop}": ${problem} Nothing is written for it until it is fixed.`,
+                owner,
+                nodeId,
+                site
+              });
           }
           continue;
         }
-        const token = v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string }).token : undefined;
+        const token =
+          v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string }).token : undefined;
         // What the stylesheet writes nothing for, from a document edited or imported outside the editor: a link holding
         // more than its token that the property cannot take, or a backdrop blur or grid packing or row size outside its grammar.
         const unwritten =
           v && typeof v === 'object' && token === undefined
             ? 'A token reference must name its site style in "token".'
             : token !== undefined && Object.keys(v as object).length > 1 && Object.hasOwn(STYLE_PROP_MAP, prop)
-            ? linkShapeError(prop, v as StyleTokenRef)
-            : (prop === 'backdropBlur' || prop === 'gridAutoFlow' || prop === 'gridAutoRows') && token === undefined
-              ? validateStyleValue(prop, v as StyleValue)
-              : null;
-        if (unwritten) out.push({ severity: 'error', code: 'STYLE_VALUE_INVALID', message: `${label}: ${unwritten} Nothing is written for it until it is fixed.`, owner, nodeId, site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}` });
+              ? linkShapeError(prop, v as StyleTokenRef)
+              : (prop === 'backdropBlur' || prop === 'gridAutoFlow' || prop === 'gridAutoRows') && token === undefined
+                ? validateStyleValue(prop, v as StyleValue)
+                : null;
+        if (unwritten)
+          out.push({
+            severity: 'error',
+            code: 'STYLE_VALUE_INVALID',
+            message: `${label}: ${unwritten} Nothing is written for it until it is fixed.`,
+            owner,
+            nodeId,
+            site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+          });
         if (token === undefined) continue;
         if (!tokenIds.has(token)) {
-          out.push({ severity: 'error', code: 'TOKEN_MISSING', message: `${label}: a style uses the site style "${token}", which does not exist.`, owner, nodeId });
+          out.push({
+            severity: 'error',
+            code: 'TOKEN_MISSING',
+            message: `${label}: a style uses the site style "${token}", which does not exist.`,
+            owner,
+            nodeId
+          });
           continue;
         }
         // A site style of another kind writes a value the property cannot take (a color as a text style).
         const style = Object.hasOwn(STYLE_PROP_MAP, prop) ? STYLE_PROP_MAP[prop] : undefined;
         if (!style) continue;
-        const groups: readonly string[] = style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
+        const groups: readonly string[] =
+          style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
         const group = groupOf.get(token);
         if (group === 'container' && style.containerTokens && !style.containerTokens.includes(token))
-          out.push({ severity: 'error', code: 'TOKEN_GROUP', message: `${label}: ${style.label} uses the page width "${token}", which would push the page sideways; use the page gutter, or Max width for a page width.`, owner, nodeId });
+          out.push({
+            severity: 'error',
+            code: 'TOKEN_GROUP',
+            message: `${label}: ${style.label} uses the page width "${token}", which would push the page sideways; use the page gutter, or Max width for a page width.`,
+            owner,
+            nodeId
+          });
         else if (group !== undefined && !groups.includes(group))
           out.push({
             severity: 'error',
@@ -1743,7 +2838,13 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
 }
 
 /** One tree's nodes as structureDiagnostics checks them: tags, scope, slots, placed variants and styles. */
-function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: string) => string | null>, { owner, tree, label }: CheckedTree, def: ComponentDefinition | undefined, group: (nodeId: string) => string | null): Diagnostic[] {
+function nodeStructure(
+  styles: StyleContext,
+  lookups: Map<string, (nodeId: string) => string | null>,
+  { owner, tree, label }: CheckedTree,
+  def: ComponentDefinition | undefined,
+  group: (nodeId: string) => string | null
+): Diagnostic[] {
   const { state } = styles;
   const out: Diagnostic[] = [];
   const checkStyles = styleChecker(styles, out);
@@ -1751,20 +2852,74 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
   const inLoop = loopMembers(tree);
   for (const n of Object.values(tree.nodes)) {
     const collapse = n.kind === 'element' ? queryContainerCollapse(n, parentOf) : null;
-    if (collapse) out.push({ severity: 'warning', code: 'CONTAINER_COLLAPSE', message: `${label}: ${nodeLabel(n)} is a query container ${collapse}, so it can shrink to nothing: a query container's width never comes from what is inside it. Give it a width (or Grow in a horizontal stack), or set Query container to None.`, owner, nodeId: n.id, site: `${n.id}|containerType` });
+    if (collapse)
+      out.push({
+        severity: 'warning',
+        code: 'CONTAINER_COLLAPSE',
+        message: `${label}: ${nodeLabel(n)} is a query container ${collapse}, so it can shrink to nothing: a query container's width never comes from what is inside it. Give it a width (or Grow in a horizontal stack), or set Query container to None.`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|containerType`
+      });
     // Only a container can be an interaction group, and it is one by `true`.
     if (Object.hasOwn(n, 'interactionGroup') && (n.kind !== 'element' || (n as { interactionGroup?: unknown }).interactionGroup !== true))
-      out.push({ severity: 'error', code: 'GROUP_INVALID', message: `${label}: ${nodeLabel(n)} is marked as an interaction group, which only a container can be, by true.`, owner, nodeId: n.id, site: `${n.id}|interactionGroup` });
-    if (n.kind === 'element' && !isBinding(n.tag) && !ELEMENT_TAG_SET.has(n.tag)) out.push({ severity: 'error', code: 'TAG_INVALID', message: `${label}: "${String(n.tag)}" is not a supported element tag.`, owner, nodeId: n.id });
-    if (n.kind === 'text' && !isBinding(n.tag) && !TEXT_TAG_SET.has(n.tag)) out.push({ severity: 'error', code: 'TAG_INVALID', message: `${label}: "${String(n.tag)}" is not a supported text tag.`, owner, nodeId: n.id });
+      out.push({
+        severity: 'error',
+        code: 'GROUP_INVALID',
+        message: `${label}: ${nodeLabel(n)} is marked as an interaction group, which only a container can be, by true.`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|interactionGroup`
+      });
+    if (n.kind === 'element' && !isBinding(n.tag) && !ELEMENT_TAG_SET.has(n.tag))
+      out.push({
+        severity: 'error',
+        code: 'TAG_INVALID',
+        message: `${label}: "${String(n.tag)}" is not a supported element tag.`,
+        owner,
+        nodeId: n.id
+      });
+    if (n.kind === 'text' && !isBinding(n.tag) && !TEXT_TAG_SET.has(n.tag))
+      out.push({
+        severity: 'error',
+        code: 'TAG_INVALID',
+        message: `${label}: "${String(n.tag)}" is not a supported text tag.`,
+        owner,
+        nodeId: n.id
+      });
     // A carousel's buttons go beside its list, which only a plain list can have.
     if ((n as { carousel?: unknown }).carousel !== undefined && !isCarouselTrack(n))
-      out.push({ severity: 'error', code: 'CAROUSEL_INVALID', message: `${label}: ${nodeLabel(n)} is marked as a carousel, which only a bulleted list (ul) that is not itself a link can be.`, owner, nodeId: n.id, site: `${n.id}|carousel` });
-    if (n.kind === 'text' && n.datetime !== undefined && (n.rich || (!isBinding(n.datetime) && (typeof n.datetime !== 'string' || (n.datetime.trim() !== '' && !isCalendarDate(n.datetime.trim()))))))
-      out.push({ severity: 'error', code: 'DATETIME_INVALID', message: `${label}: ${nodeLabel(n)} ${n.rich ? 'is rich text, which cannot state a date' : 'states a date that is not written YYYY-MM-DD'}.`, owner, nodeId: n.id });
+      out.push({
+        severity: 'error',
+        code: 'CAROUSEL_INVALID',
+        message: `${label}: ${nodeLabel(n)} is marked as a carousel, which only a bulleted list (ul) that is not itself a link can be.`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|carousel`
+      });
+    if (
+      n.kind === 'text' &&
+      n.datetime !== undefined &&
+      (n.rich ||
+        (!isBinding(n.datetime) && (typeof n.datetime !== 'string' || (n.datetime.trim() !== '' && !isCalendarDate(n.datetime.trim())))))
+    )
+      out.push({
+        severity: 'error',
+        code: 'DATETIME_INVALID',
+        message: `${label}: ${nodeLabel(n)} ${n.rich ? 'is rich text, which cannot state a date' : 'states a date that is not written YYYY-MM-DD'}.`,
+        owner,
+        nodeId: n.id
+      });
     // A page or the shared header and footer has no UI state to open a dialog with (a design's are checked with its state).
     if (!def && (n as { overlay?: unknown }).overlay !== undefined)
-      out.push({ severity: 'error', code: 'OVERLAY_INVALID', message: `${label}: ${nodeLabel(n)} shows over the page as a dialog or drawer, which only a container in a component’s design can.`, owner, nodeId: n.id, site: `${n.id}|overlay` });
+      out.push({
+        severity: 'error',
+        code: 'OVERLAY_INVALID',
+        message: `${label}: ${nodeLabel(n)} shows over the page as a dialog or drawer, which only a container in a component’s design can.`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|overlay`
+      });
     // A list or a slot renders what it holds and no element of its own, so styles on one would show nowhere (#3091).
     if ((n.kind === 'repeat' || n.kind === 'slot') && n.styles != null)
       out.push({
@@ -1775,11 +2930,34 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
         nodeId: n.id,
         site: `${n.id}|styles`
       });
-    if (n.kind === 'slot' && !def) out.push({ severity: 'error', code: 'SLOT_INVALID', message: `${label}: slots can only be placed inside a component definition.`, owner, nodeId: n.id });
+    if (n.kind === 'slot' && !def)
+      out.push({
+        severity: 'error',
+        code: 'SLOT_INVALID',
+        message: `${label}: slots can only be placed inside a component definition.`,
+        owner,
+        nodeId: n.id
+      });
     // Properties and list items belong to a component: a page or the shared header and footer has none to show. A
     // collection loop shows entries anywhere, and what its elements read of them is checked with it (below).
-    else if (n.kind === 'repeat' && !def && !isRowLoop(n)) out.push({ severity: 'error', code: 'BINDING_SCOPE', message: `${label}: a repeat shows a component's list, so it can only be placed inside a component definition.`, owner, nodeId: n.id, site: n.id });
-    else if (!def && bindingSlots(n).some((sl) => !readsEntry(owner.kind, sl) && !(inLoop.has(n.id) && readsRowField(sl)) && (sl.field === 'when' || sl.field === 'unless' ? conditionRef(sl.value) : isBindingRef(sl.value))))
+    else if (n.kind === 'repeat' && !def && !isRowLoop(n))
+      out.push({
+        severity: 'error',
+        code: 'BINDING_SCOPE',
+        message: `${label}: a repeat shows a component's list, so it can only be placed inside a component definition.`,
+        owner,
+        nodeId: n.id,
+        site: n.id
+      });
+    else if (
+      !def &&
+      bindingSlots(n).some(
+        (sl) =>
+          !readsEntry(owner.kind, sl) &&
+          !(inLoop.has(n.id) && readsRowField(sl)) &&
+          (sl.field === 'when' || sl.field === 'unless' ? conditionRef(sl.value) : isBindingRef(sl.value))
+      )
+    )
       out.push({
         severity: 'error',
         code: 'BINDING_SCOPE',
@@ -1791,25 +2969,65 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
         site: n.id
       });
     else if (owner.kind === 'template' && Object.hasOwn(state.collections, owner.id))
-      for (const problem of entryBindingProblems(state, state.collections[owner.id], n)) out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${label}: ${nodeLabel(n)} ${problem}`, owner, nodeId: n.id, site: n.id });
+      for (const problem of entryBindingProblems(state, state.collections[owner.id], n))
+        out.push({
+          severity: 'error',
+          code: 'BINDING_INVALID',
+          message: `${label}: ${nodeLabel(n)} ${problem}`,
+          owner,
+          nodeId: n.id,
+          site: n.id
+        });
     else if (n.kind === 'slot' && def && !Object.hasOwn(def.slots ?? {}, n.slot))
-      out.push({ severity: 'error', code: 'SLOT_INVALID', message: `${label}: the slot "${n.slot}" is not declared by the component.`, owner, nodeId: n.id });
+      out.push({
+        severity: 'error',
+        code: 'SLOT_INVALID',
+        message: `${label}: the slot "${n.slot}" is not declared by the component.`,
+        owner,
+        nodeId: n.id
+      });
     // A fallback damaged by hand shows nothing until it is fixed.
     if (n.kind === 'slot' && n.children !== undefined && (!Array.isArray(n.children) || n.children.some((c) => typeof c !== 'string')))
-      out.push({ severity: 'error', code: 'SLOT_INVALID', message: `${label}: the fallback content of the slot "${n.slot}" is not a list of elements.`, owner, nodeId: n.id, site: `${n.id}|fallback` });
+      out.push({
+        severity: 'error',
+        code: 'SLOT_INVALID',
+        message: `${label}: the fallback content of the slot "${n.slot}" is not a list of elements.`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|fallback`
+      });
     // Checked on its own, so a read reported on the same button never hides an action added to it.
     if (!def && Object.hasOwn(n, 'stateAction'))
-      out.push({ severity: 'error', code: 'BINDING_SCOPE', message: `${label}: ${nodeLabel(n)} changes UI state, which only a button inside a component definition can.`, owner, nodeId: n.id, site: `${n.id}|stateAction` });
+      out.push({
+        severity: 'error',
+        code: 'BINDING_SCOPE',
+        message: `${label}: ${nodeLabel(n)} changes UI state, which only a button inside a component definition can.`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|stateAction`
+      });
     if (n.kind === 'instance') {
       const target = state.components[n.definitionId];
       for (const s of Object.keys(n.slots ?? {})) {
         const placed = n.slots![s];
         if (!Array.isArray(placed)) {
-          out.push({ severity: 'error', code: 'SLOT_INVALID', message: `${label}: the content placed in "${s}" of ${displayName(state, n)} is damaged and cannot be shown.`, owner, nodeId: n.id });
+          out.push({
+            severity: 'error',
+            code: 'SLOT_INVALID',
+            message: `${label}: the content placed in "${s}" of ${displayName(state, n)} is damaged and cannot be shown.`,
+            owner,
+            nodeId: n.id
+          });
           continue;
         }
         if (target && !Object.hasOwn(target.slots ?? {}, s)) {
-          out.push({ severity: 'error', code: 'SLOT_INVALID', message: `${label}: content is placed in "${s}", which ${target.name} does not have.`, owner, nodeId: n.id });
+          out.push({
+            severity: 'error',
+            code: 'SLOT_INVALID',
+            message: `${label}: content is placed in "${s}", which ${target.name} does not have.`,
+            owner,
+            nodeId: n.id
+          });
           continue;
         }
         // What the slot holds must be what it takes, and no more than it holds (a hand edit, or a contract tightened since).
@@ -1817,33 +3035,99 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
         if (!decl || slotDeclProblem(decl)) continue;
         const fill = slotFill(state, tree, placed, decl, def);
         const where = `${label}: the “${decl.label}” slot of ${displayName(state, n)}`;
-        for (const r of fill.refusedAll) out.push({ severity: 'error', code: 'SLOT_REFUSED', message: `${where} takes ${slotAccepts(decl, state)}, but holds ${r.what}.`, owner, nodeId: r.nodeId });
+        for (const r of fill.refusedAll)
+          out.push({
+            severity: 'error',
+            code: 'SLOT_REFUSED',
+            message: `${where} takes ${slotAccepts(decl, state)}, but holds ${r.what}.`,
+            owner,
+            nodeId: r.nodeId
+          });
         // The message leaves the count out, so taking content out of a slot that is still over its limit is no new problem.
-        if (decl.max !== undefined && fill.count > decl.max) out.push({ severity: 'error', code: 'SLOT_FULL', message: `${where} holds at most ${decl.max}, but shows more.`, owner, nodeId: n.id });
+        if (decl.max !== undefined && fill.count > decl.max)
+          out.push({
+            severity: 'error',
+            code: 'SLOT_FULL',
+            message: `${where} holds at most ${decl.max}, but shows more.`,
+            owner,
+            nodeId: n.id
+          });
       }
       for (const [axis, v] of Object.entries(n.variants ?? {})) {
         if (!target || isBindingRef(v)) continue;
         const a = target.variantAxes && Object.hasOwn(target.variantAxes, axis) ? target.variantAxes[axis] : undefined;
-        if (!a || !Object.hasOwn(a.options, v)) out.push({ severity: 'warning', code: 'VARIANT_UNKNOWN', message: `${label}: ${target.name} has no ${axis} "${String(v)}", so it shows its default.`, owner, nodeId: n.id });
+        if (!a || !Object.hasOwn(a.options, v))
+          out.push({
+            severity: 'warning',
+            code: 'VARIANT_UNKNOWN',
+            message: `${label}: ${target.name} has no ${axis} "${String(v)}", so it shows its default.`,
+            owner,
+            nodeId: n.id
+          });
       }
       const placed = group(n.id) !== null;
-      const partWords = (partId: string) => (partId === 'root' ? displayName(state, n) : `the “${partId}” part of ${displayName(state, n)}`);
-      for (const [partId, o] of Object.entries(n.overrides ?? {})) checkStyles(o, label, owner, n.id, `part:${partId}`, partInInteractionGroup(target, partId, placed, lookups), partWords(partId));
+      const partWords = (partId: string) =>
+        partId === 'root' ? displayName(state, n) : `the “${partId}” part of ${displayName(state, n)}`;
+      for (const [partId, o] of Object.entries(n.overrides ?? {}))
+        checkStyles(o, label, owner, n.id, `part:${partId}`, partInInteractionGroup(target, partId, placed, lookups), partWords(partId));
       for (const [partId, entry] of Object.entries(n.itemOverrides ?? {})) {
-        const valid = !!entry && typeof entry === 'object' && typeof entry.list === 'string' && !!entry.items && typeof entry.items === 'object' && !Array.isArray(entry.items);
-        if (!valid) out.push({ severity: 'error', code: 'ITEM_STYLES_INVALID', message: `${label}: the styles set on single items of "${partId}" are not in the expected form.`, owner, nodeId: n.id });
+        const valid =
+          !!entry &&
+          typeof entry === 'object' &&
+          typeof entry.list === 'string' &&
+          !!entry.items &&
+          typeof entry.items === 'object' &&
+          !Array.isArray(entry.items);
+        if (!valid)
+          out.push({
+            severity: 'error',
+            code: 'ITEM_STYLES_INVALID',
+            message: `${label}: the styles set on single items of "${partId}" are not in the expected form.`,
+            owner,
+            nodeId: n.id
+          });
         else if (Object.values(entry.items).some((rs) => !rs || typeof rs !== 'object' || Array.isArray(rs)))
-          out.push({ severity: 'error', code: 'ITEM_STYLES_INVALID', message: `${label}: the styles set on a single item of "${partId}" are not in the expected form.`, owner, nodeId: n.id });
-        else for (const [itemId, rs] of Object.entries(entry.items)) checkStyles(rs, label, owner, n.id, `item:${partId}:${itemId}`, partInInteractionGroup(target, partId, placed, lookups), `one item of ${partWords(partId)}`);
+          out.push({
+            severity: 'error',
+            code: 'ITEM_STYLES_INVALID',
+            message: `${label}: the styles set on a single item of "${partId}" are not in the expected form.`,
+            owner,
+            nodeId: n.id
+          });
+        else
+          for (const [itemId, rs] of Object.entries(entry.items))
+            checkStyles(
+              rs,
+              label,
+              owner,
+              n.id,
+              `item:${partId}:${itemId}`,
+              partInInteractionGroup(target, partId, placed, lookups),
+              `one item of ${partWords(partId)}`
+            );
       }
     }
-    checkStyles(n.styles, label, owner, n.id, 'own', group(n.id) !== null, nodeLabel(n), def?.kind === 'managed' && owner.kind === 'component' ? { def, node: n } : undefined);
+    checkStyles(
+      n.styles,
+      label,
+      owner,
+      n.id,
+      'own',
+      group(n.id) !== null,
+      nodeLabel(n),
+      def?.kind === 'managed' && owner.kind === 'component' ? { def, node: n } : undefined
+    );
   }
   return out;
 }
 
 /** A design's own variants and slots, as structureDiagnostics checks them after its nodes. */
-function designStructure(styles: StyleContext, { owner, tree, label }: CheckedTree, def: ComponentDefinition, group: (nodeId: string) => string | null): Diagnostic[] {
+function designStructure(
+  styles: StyleContext,
+  { owner, tree, label }: CheckedTree,
+  def: ComponentDefinition,
+  group: (nodeId: string) => string | null
+): Diagnostic[] {
   const out: Diagnostic[] = [];
   const checkStyles = styleChecker(styles, out);
   for (const { axis, id, option: v } of variantOptions(def))
@@ -1859,16 +3143,42 @@ function designStructure(styles: StyleContext, { owner, tree, label }: CheckedTr
           nodeId: nid,
           site: `${nid}|variant:${axis}:${id}`
         });
-      checkStyles(st, label, owner, nid, `variant:${axis}:${id}`, group(nid) !== null, styled ? `${nodeLabel(styled)} in its ${id} look` : 'a node', def.kind === 'managed' ? { def, node: styled } : undefined);
+      checkStyles(
+        st,
+        label,
+        owner,
+        nid,
+        `variant:${axis}:${id}`,
+        group(nid) !== null,
+        styled ? `${nodeLabel(styled)} in its ${id} look` : 'a node',
+        def.kind === 'managed' ? { def, node: styled } : undefined
+      );
     }
-  if (!variantIdsValid(def)) out.push({ severity: 'warning', code: 'VARIANT_ID_INVALID', message: `${label}: a variant name uses characters that cannot be generated, so that variant is ignored.`, owner });
+  if (!variantIdsValid(def))
+    out.push({
+      severity: 'warning',
+      code: 'VARIANT_ID_INVALID',
+      message: `${label}: a variant name uses characters that cannot be generated, so that variant is ignored.`,
+      owner
+    });
   for (const [axis, a] of Object.entries(def.variantAxes ?? {}))
-    if (!Object.hasOwn(a.options ?? {}, a.default)) out.push({ severity: 'error', code: 'VARIANT_INVALID', message: `${label}: the default of the "${a.label ?? axis}" variant axis ("${a.default}") is not one of its options.`, owner });
+    if (!Object.hasOwn(a.options ?? {}, a.default))
+      out.push({
+        severity: 'error',
+        code: 'VARIANT_INVALID',
+        message: `${label}: the default of the "${a.label ?? axis}" variant axis ("${a.default}") is not one of its options.`,
+        owner
+      });
   const reachable = new Set(tree.rootIds.flatMap((r) => subtreeIds(tree, r)));
   if (def.kind === 'managed')
     for (const s of Object.keys(def.slots ?? {}))
       if (!Object.values(tree.nodes).some((n) => n.kind === 'slot' && n.slot === s && reachable.has(n.id)))
-        out.push({ severity: 'warning', code: 'SLOT_UNPLACED', message: `${label}: the "${def.slots![s].label}" slot is declared but not placed, so content put there will not show.`, owner });
+        out.push({
+          severity: 'warning',
+          code: 'SLOT_UNPLACED',
+          message: `${label}: the "${def.slots![s].label}" slot is declared but not placed, so content put there will not show.`,
+          owner
+        });
   return out;
 }
 
@@ -1879,10 +3189,22 @@ function slotDeclarationDiagnostics(state: ProjectState): Diagnostic[] {
     if (def.owner === 'theme') continue;
     for (const [k, d] of Object.entries(def.slots ?? {})) {
       const problem = slotDeclProblem(d);
-      if (problem) out.push({ severity: 'error', code: 'SLOT_INVALID', message: `${def.name}: the slot "${k}" ${problem}.`, owner: { kind: 'component', id: def.id } });
+      if (problem)
+        out.push({
+          severity: 'error',
+          code: 'SLOT_INVALID',
+          message: `${def.name}: the slot "${k}" ${problem}.`,
+          owner: { kind: 'component', id: def.id }
+        });
     }
     // Each axis of code arrives in the property its manifest names, which must be one the code can take.
-    for (const p of codeAxisProblems(def)) out.push({ severity: 'error', code: 'VARIANT_INVALID', message: `${def.name}: ${p.message}`, owner: { kind: 'component', id: def.id } });
+    for (const p of codeAxisProblems(def))
+      out.push({
+        severity: 'error',
+        code: 'VARIANT_INVALID',
+        message: `${def.name}: ${p.message}`,
+        owner: { kind: 'component', id: def.id }
+      });
   }
   return out;
 }
@@ -1893,32 +3215,68 @@ function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleConte
   for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((t) => [t.id, t.value] as const)]) {
     // Editing refuses these; one written by hand or by an older version still exports, metric by metric.
     if (groupOf.get(id) === 'text' && v && typeof v === 'object' && 'token' in v)
-      out.push({ severity: 'warning', code: 'TOKEN_TEXT_LINK', message: `The site style "${id}" follows another text style, which text styles cannot do. Give it its own font, size and spacing in Site styles.` });
+      out.push({
+        severity: 'warning',
+        code: 'TOKEN_TEXT_LINK',
+        message: `The site style "${id}" follows another text style, which text styles cannot do. Give it its own font, size and spacing in Site styles.`
+      });
     const isFamily = !!v && typeof v === 'object' && 'family' in v;
     const r = (isFamily ? (v as { family: unknown }).family : v) as unknown;
     if (!r || typeof r !== 'object' || !('token' in (r as object))) continue;
     const ref = (r as { token: unknown }).token;
     const want = isFamily ? 'font' : groupOf.get(id);
-    if (typeof ref !== 'string') out.push({ severity: 'error', code: 'TOKEN_MISSING', message: `The site style "${id}" has a malformed reference.` });
-    else if (!tokenIds.has(ref)) out.push({ severity: 'error', code: 'TOKEN_MISSING', message: `The site style "${id}" refers to "${ref}", which does not exist.` });
-    else if (want && groupOf.get(ref) !== want) out.push({ severity: 'error', code: 'TOKEN_MISSING', message: `The site style "${id}" refers to "${ref}", which is not a ${want} style.` });
+    if (typeof ref !== 'string')
+      out.push({ severity: 'error', code: 'TOKEN_MISSING', message: `The site style "${id}" has a malformed reference.` });
+    else if (!tokenIds.has(ref))
+      out.push({ severity: 'error', code: 'TOKEN_MISSING', message: `The site style "${id}" refers to "${ref}", which does not exist.` });
+    else if (want && groupOf.get(ref) !== want)
+      out.push({
+        severity: 'error',
+        code: 'TOKEN_MISSING',
+        message: `The site style "${id}" refers to "${ref}", which is not a ${want} style.`
+      });
   }
   // The dark palette's colours: the generated stylesheet leaves out one it cannot use, so each is said here.
   const dark = state.tokens.darkOverrides;
-  if (dark !== undefined && (!dark || typeof dark !== 'object' || Array.isArray(dark))) out.push({ severity: 'warning', code: 'TOKEN_MISSING', message: 'The dark palette in tokens.json is not a list of colors, so the site shows its light colors in the dark palette too.' });
+  if (dark !== undefined && (!dark || typeof dark !== 'object' || Array.isArray(dark)))
+    out.push({
+      severity: 'warning',
+      code: 'TOKEN_MISSING',
+      message: 'The dark palette in tokens.json is not a list of colors, so the site shows its light colors in the dark palette too.'
+    });
   else if (dark)
     for (const [id, v] of Object.entries(dark)) {
       const ref = darkValue(v);
-      if (groupOf.get(id) !== 'color') out.push({ severity: 'warning', code: 'TOKEN_MISSING', message: `The dark palette has a color for "${id}", which is not a color of this site, so it is left out.` });
+      if (groupOf.get(id) !== 'color')
+        out.push({
+          severity: 'warning',
+          code: 'TOKEN_MISSING',
+          message: `The dark palette has a color for "${id}", which is not a color of this site, so it is left out.`
+        });
       else if (ref === null || (typeof ref === 'string' && validateStyleValue('color', ref)))
-        out.push({ severity: 'warning', code: 'TOKEN_MISSING', message: `The dark palette's color for "${id}" is not a color, so it shows its light color.` });
+        out.push({
+          severity: 'warning',
+          code: 'TOKEN_MISSING',
+          message: `The dark palette's color for "${id}" is not a color, so it shows its light color.`
+        });
       // A link that leads nowhere is an error, as one in the light palette is: an edit (a theme without the color it
       // follows) cannot bring one in.
-      else if (typeof ref === 'object' && !tokenIds.has(ref.token)) out.push({ severity: 'error', code: 'TOKEN_MISSING', message: `The dark palette's "${id}" follows "${ref.token}", which does not exist.` });
-      else if (typeof ref === 'object' && groupOf.get(ref.token) !== 'color') out.push({ severity: 'error', code: 'TOKEN_MISSING', message: `The dark palette's "${id}" follows "${ref.token}", which is not a color style.` });
+      else if (typeof ref === 'object' && !tokenIds.has(ref.token))
+        out.push({
+          severity: 'error',
+          code: 'TOKEN_MISSING',
+          message: `The dark palette's "${id}" follows "${ref.token}", which does not exist.`
+        });
+      else if (typeof ref === 'object' && groupOf.get(ref.token) !== 'color')
+        out.push({
+          severity: 'error',
+          code: 'TOKEN_MISSING',
+          message: `The dark palette's "${id}" follows "${ref.token}", which is not a color style.`
+        });
     }
   const cycle = findTokenCycle(state);
-  if (cycle) out.push({ severity: 'error', code: 'TOKEN_CYCLE', message: `The site style "${cycle}" refers back to itself through other styles.` });
+  if (cycle)
+    out.push({ severity: 'error', code: 'TOKEN_CYCLE', message: `The site style "${cycle}" refers back to itself through other styles.` });
   // Definitions that place themselves, directly or through others, can never render.
   const deps = (id: string): string[] => {
     const d = state.components[id];
@@ -1943,7 +3301,12 @@ function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleConte
   for (const id of Object.keys(state.components).sort()) {
     const c = visit(id, []);
     if (c) {
-      out.push({ severity: 'error', code: 'DEF_CYCLE', message: `${c.map((x) => state.components[x]?.name ?? x).join(' → ')}: a component cannot contain itself.`, owner: { kind: 'component', id: c[0] } });
+      out.push({
+        severity: 'error',
+        code: 'DEF_CYCLE',
+        message: `${c.map((x) => state.components[x]?.name ?? x).join(' → ')}: a component cannot contain itself.`,
+        owner: { kind: 'component', id: c[0] }
+      });
       break;
     }
   }
@@ -1953,7 +3316,8 @@ function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleConte
 /** The links a property value holds, read as its schema stores them: a link, rich text's spans, and list item and object fields. */
 function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unknown; target: string }> {
   if (!schema || !v || typeof v !== 'object' || isBinding(v)) return [];
-  const link = (l: unknown) => (l && typeof l === 'object' && typeof (l as { target?: unknown }).target === 'string' ? [l as { type: unknown; target: string }] : []);
+  const link = (l: unknown) =>
+    l && typeof l === 'object' && typeof (l as { target?: unknown }).target === 'string' ? [l as { type: unknown; target: string }] : [];
   switch (schema.type) {
     case 'link':
       return link(v);
@@ -1962,19 +3326,30 @@ function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unkn
         const block = (b && typeof b === 'object' ? b : {}) as { spans?: unknown; items?: unknown; rows?: unknown };
         // A table's cells are runs as a list's items are.
         const cells = Array.isArray(block.rows) ? block.rows.flatMap((r) => (Array.isArray(r) ? r : [])) : [];
-        const spans = [...(Array.isArray(block.spans) ? block.spans : []), ...[...(Array.isArray(block.items) ? block.items : []), ...cells].flatMap((it) => (Array.isArray(it) ? it : []))];
+        const spans = [
+          ...(Array.isArray(block.spans) ? block.spans : []),
+          ...[...(Array.isArray(block.items) ? block.items : []), ...cells].flatMap((it) => (Array.isArray(it) ? it : []))
+        ];
         return spans.flatMap((sp) => link((sp as { link?: unknown } | null)?.link));
       });
     case 'list':
-      return (Array.isArray(v) ? v : []).flatMap((it) => (it && typeof it === 'object' ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => linksOf(fs, (it as Record<string, unknown>)[f])) : []));
+      return (Array.isArray(v) ? v : []).flatMap((it) =>
+        it && typeof it === 'object'
+          ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => linksOf(fs, (it as Record<string, unknown>)[f]))
+          : []
+      );
     case 'object':
-      return Array.isArray(v) ? [] : Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => linksOf(fs, (v as Record<string, unknown>)[f]));
+      return Array.isArray(v)
+        ? []
+        : Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => linksOf(fs, (v as Record<string, unknown>)[f]));
     case 'table': {
       // Each row's cells, spans keyed by column: shown in full or not, a cell's link is moved and counted like any other.
       const rows = (v as { rows?: unknown }).rows;
       return (Array.isArray(rows) ? rows : []).flatMap((r) => {
         const cells = r && typeof r === 'object' ? (r as { cells?: unknown }).cells : undefined;
-        return cells && typeof cells === 'object' ? Object.values(cells).flatMap((c) => (Array.isArray(c) ? c : []).flatMap((sp) => link((sp as { link?: unknown } | null)?.link))) : [];
+        return cells && typeof cells === 'object'
+          ? Object.values(cells).flatMap((c) => (Array.isArray(c) ? c : []).flatMap((sp) => link((sp as { link?: unknown } | null)?.link)))
+          : [];
       });
     }
     default:

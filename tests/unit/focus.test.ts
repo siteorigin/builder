@@ -6,7 +6,18 @@ import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/ty
 import { itemOverrideClass } from '@shared/item-styles';
 import { codeContractNames, packManifestProblems } from '../../src/main/codecheck';
 import type { EditOperation } from '@shared/ops';
-import { FocusCommits, cascadedStyle, coverCrop, cropAxis, describeFocus, focusFromPoint, formatFocus, parseFocus, parseRatio, type FocusState } from '@shared/focus';
+import {
+  FocusCommits,
+  cascadedStyle,
+  coverCrop,
+  cropAxis,
+  describeFocus,
+  focusFromPoint,
+  formatFocus,
+  parseFocus,
+  parseRatio,
+  type FocusState
+} from '@shared/focus';
 import { MEDIA_QUERIES, partStyleControls, placementStyleControls, styleToCss, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -29,11 +40,19 @@ const instanceOf = (s: ProjectState, title: string, componentId: string) => {
   return page.rootIds.map((id) => page.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
 };
 const ownerOf = (s: ProjectState, title: string) => ({ kind: 'page' as const, id: pageOf(s, title).id });
-const setStyle = (s: ProjectState, title: string, inst: InstanceNode, partId: string, scope: string, property: string, value: unknown): EditOperation =>
-  ({ type: 'node.setStyle', owner: ownerOf(s, title), nodeId: inst.id, partId, scope, property, value }) as EditOperation;
+const setStyle = (
+  s: ProjectState,
+  title: string,
+  inst: InstanceNode,
+  partId: string,
+  scope: string,
+  property: string,
+  value: unknown
+): EditOperation => ({ type: 'node.setStyle', owner: ownerOf(s, title), nodeId: inst.id, partId, scope, property, value }) as EditOperation;
 
 /** The rules outside any media query (null), or inside one media query, of a stylesheet. */
-const blockOf = (css: string, media: string | null) => (media === null ? css.split('@media')[0] : (css.split(`@media ${media}`)[1] ?? '').split('@media')[0]);
+const blockOf = (css: string, media: string | null) =>
+  media === null ? css.split('@media')[0] : (css.split(`@media ${media}`)[1] ?? '').split('@media')[0];
 
 /** The declarations of the rule whose whole selector is `selector`, inside one media query (or none). */
 function ruleIn(css: string, media: string | null, selector: string): string {
@@ -58,7 +77,20 @@ describe('focal point values', () => {
   });
 
   it('refuses anything else', () => {
-    for (const bad of ['150% 20%', '50% 150%', '50% 100.1%', '50%', '50% 20% 10%', '-10% 20%', '30px 20px', '12.55% 20%', 'left top', 'url(x) 1%', '', 'calc(50%) 20%'])
+    for (const bad of [
+      '150% 20%',
+      '50% 150%',
+      '50% 100.1%',
+      '50%',
+      '50% 20% 10%',
+      '-10% 20%',
+      '30px 20px',
+      '12.55% 20%',
+      'left top',
+      'url(x) 1%',
+      '',
+      'calc(50%) 20%'
+    ])
       expect(parseFocus(bad), bad).toBeNull();
     // Names an object inherits are not keywords, and a no-break space is not CSS whitespace.
     for (const bad of ['constructor', 'toString', '__proto__', 'hasOwnProperty', '50%\u00A020%']) expect(parseFocus(bad), bad).toBeNull();
@@ -136,7 +168,15 @@ describe('the crop a focal point gives', () => {
 
   it('keeps a picked point inside the crop', () => {
     // To within the tenth of a percent a point is stored to.
-    for (const [px, py] of [[0, 0], [0.1, 0.9], [0.5, 0.5], [1, 1], [0.73, 0.21], [0.12345, 0.98765], [0.00051, 0.99949]]) {
+    for (const [px, py] of [
+      [0, 0],
+      [0.1, 0.9],
+      [0.5, 0.5],
+      [1, 1],
+      [0.73, 0.21],
+      [0.12345, 0.98765],
+      [0.00051, 0.99949]
+    ]) {
       const crop = coverCrop(4 / 5, 16 / 9, focusFromPoint(px, py));
       expect(py).toBeGreaterThanOrEqual(crop.y - 1e-3);
       expect(py).toBeLessThanOrEqual(crop.y + crop.h + 1e-3);
@@ -203,7 +243,10 @@ describe('sending focal point changes one after another', () => {
     await commits.send((b) => formatFocus({ ...b, x: 20 }), apply(4), 'base');
     // The snapshot is still at 3: Down builds on the accepted Across, at the revision Across made.
     await commits.send((b) => formatFocus({ ...b, y: 75 }), apply(5), 'base');
-    expect(sent).toEqual([['20% 50%', 3], ['20% 75%', 4]]);
+    expect(sent).toEqual([
+      ['20% 50%', 3],
+      ['20% 75%', 4]
+    ]);
     // An unrelated change landing first doesn't end it; the snapshot reaching it does.
     project.revision = 4;
     expect(commits.base()).toEqual({ point: { x: 20, y: 75 }, revision: 5 });
@@ -212,16 +255,26 @@ describe('sending focal point changes one after another', () => {
     // A drag goes at its own revision, and Center as it is.
     await commits.send(() => '10% 10%', apply(6), 5);
     await commits.send(() => formatFocus({ x: 50, y: 50 }), apply(7));
-    expect(sent.slice(2)).toEqual([['10% 10%', 5], ['50% 50%', undefined]]);
+    expect(sent.slice(2)).toEqual([
+      ['10% 10%', 5],
+      ['50% 50%', undefined]
+    ]);
   });
 
   it('sends at once when nothing is on its way, so a typed edit keeps the context it was made in', () => {
     const commits = new FocusCommits(() => ({ point: { x: 50, y: 50 }, revision: 2 }));
     const sent: string[] = [];
-    void commits.send((b) => formatFocus({ ...b, x: 10 }), (text) => (sent.push(text), new Promise(() => undefined)), 'base');
+    void commits.send(
+      (b) => formatFocus({ ...b, x: 10 }),
+      (text) => (sent.push(text), new Promise(() => undefined)),
+      'base'
+    );
     expect(sent).toEqual(['10% 50%']);
     // The next waits for that one's answer.
-    void commits.send(() => '20% 20%', (text) => sent.push(text));
+    void commits.send(
+      () => '20% 20%',
+      (text) => sent.push(text)
+    );
     expect(sent).toEqual(['10% 50%']);
   });
 
@@ -230,8 +283,15 @@ describe('sending focal point changes one after another', () => {
     const commits = new FocusCommits(() => (here ? { point: { x: 50, y: 50 }, revision: 1 } : null));
     const sent: string[] = [];
     let answer!: (r: unknown) => void;
-    void commits.send(() => '10% 10%', (text) => (sent.push(text), new Promise((r) => (answer = r))));
-    const queued = commits.send((b) => formatFocus({ ...b, y: 90 }), (text) => sent.push(text), 'base');
+    void commits.send(
+      () => '10% 10%',
+      (text) => (sent.push(text), new Promise((r) => (answer = r)))
+    );
+    const queued = commits.send(
+      (b) => formatFocus({ ...b, y: 90 }),
+      (text) => sent.push(text),
+      'base'
+    );
     here = false;
     answer({ revision: 2 });
     expect(await queued).toEqual({ text: '', made: undefined });
@@ -241,9 +301,19 @@ describe('sending focal point changes one after another', () => {
   it('treats a failed send as refused, and carries on with the next', async () => {
     const project: FocusState = { point: { x: 50, y: 50 }, revision: 1 };
     const commits = new FocusCommits(() => project);
-    expect(await commits.send(() => '1% 1%', () => Promise.reject(new Error('closed')))).toEqual({ text: '1% 1%', made: undefined });
+    expect(
+      await commits.send(
+        () => '1% 1%',
+        () => Promise.reject(new Error('closed'))
+      )
+    ).toEqual({ text: '1% 1%', made: undefined });
     expect(commits.base()).toEqual(project);
-    expect(await commits.send(() => '30% 30%', () => ({ revision: 2 }))).toEqual({ text: '30% 30%', made: 2 });
+    expect(
+      await commits.send(
+        () => '30% 30%',
+        () => ({ revision: 2 })
+      )
+    ).toEqual({ text: '30% 30%', made: 2 });
     expect(commits.base()?.point).toEqual({ x: 30, y: 30 });
   });
 });
@@ -264,13 +334,21 @@ describe('where Image focus is offered', () => {
     expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', 'shadow']);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
     // The repeated pictures are image parts inside a list, and offer focus as a single picture does.
-    for (const [componentId, part] of [['media.gallery', 'image'], ['team.grid', 'portrait']]) {
+    for (const [componentId, part] of [
+      ['media.gallery', 'image'],
+      ['team.grid', 'portrait']
+    ]) {
       const d = def(componentId);
       const node = d.tree!.nodes[d.parts[part].nodeId];
       expect(node.kind, componentId).toBe('image');
       const repeated = Object.values(d.tree!.nodes).filter((n) => n.kind === 'repeat');
-      const under = (id: string, seen = new Set<string>()): boolean => !seen.has(id) && (seen.add(id), ((d.tree!.nodes[id] as { children?: string[] }).children ?? []).some((c) => c === node.id || under(c, seen)));
-      expect(repeated.some((r) => under(r.id)), `${componentId}: ${part} inside its list`).toBe(true);
+      const under = (id: string, seen = new Set<string>()): boolean =>
+        !seen.has(id) &&
+        (seen.add(id), ((d.tree!.nodes[id] as { children?: string[] }).children ?? []).some((c) => c === node.id || under(c, seen)));
+      expect(
+        repeated.some((r) => under(r.id)),
+        `${componentId}: ${part} inside its list`
+      ).toBe(true);
       expect(partStyleControls(d, part), componentId).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius']);
     }
   });
@@ -280,19 +358,54 @@ describe('where Image focus is offered', () => {
     const s = fresh();
     const def = (componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!;
     expect(def('hero.split').kind).toBe('code');
-    expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'parallax', 'radius', 'shadow']);
+    expect(partStyleControls(def('hero.split'), 'media')).toEqual([
+      'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'parallax',
+      'radius',
+      'shadow'
+    ]);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
-    expect(partStyleControls(def('media.gallery'), 'image')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
-    expect(partStyleControls(def('team.grid'), 'portrait')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
+    expect(partStyleControls(def('media.gallery'), 'image')).toEqual([
+      'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'radius',
+      'scale',
+      'transition',
+      'transitionDuration',
+      'transitionEasing'
+    ]);
+    expect(partStyleControls(def('team.grid'), 'portrait')).toEqual([
+      'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'radius',
+      'scale',
+      'transition',
+      'transitionDuration',
+      'transitionEasing'
+    ]);
     // The inspector offers what the part does.
-    expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'parallax', 'radius', 'shadow', 'hidden']);
+    expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual([
+      'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'parallax',
+      'radius',
+      'shadow',
+      'hidden'
+    ]);
   });
 
   it('trusts only the release: every release part with an aspect ratio is a picture', () => {
     // The derivation above assumes the release crops nothing but pictures to an aspect ratio. Each such part must
     // pass its override class to an SoImage, which the release always covers with object-fit, so focus moves it.
     for (const file of ['resources/packs/foundation/pack.json', 'resources/packs-dev/foundation-alt/pack.json']) {
-      const pack = JSON.parse(readFileSync(file, 'utf8')) as { components: Array<{ id: string; source?: string; parts?: Record<string, { styleControls?: string[] }> }> };
+      const pack = JSON.parse(readFileSync(file, 'utf8')) as {
+        components: Array<{ id: string; source?: string; parts?: Record<string, { styleControls?: string[] }> }>;
+      };
       let seen = 0;
       for (const c of pack.components) {
         for (const [part, p] of Object.entries(c.parts ?? {})) {
@@ -344,7 +457,9 @@ describe('where Image focus is offered', () => {
     expect(partStyleControls(copy, 'heading')).toEqual(s.components[hero.definitionId].parts.heading.styleControls);
     const placed = instanceOf(made.state, 'Home', copy.componentId);
     const out = applyOperations(made.state, [setStyle(made.state, 'Home', placed, 'media', 'base', 'objectPosition', '20% 30%')]);
-    expect((out.state.pages[pageOf(out.state, 'Home').id].nodes[placed.id] as InstanceNode).overrides?.media?.base?.objectPosition).toBe('20% 30%');
+    expect((out.state.pages[pageOf(out.state, 'Home').id].nodes[placed.id] as InstanceNode).overrides?.media?.base?.objectPosition).toBe(
+      '20% 30%'
+    );
   });
 
   it('leaves other parts as they are', () => {
@@ -356,10 +471,18 @@ describe('where Image focus is offered', () => {
     const media = { ...hero.parts.media, styleControls: ['radius'] };
     expect(partStyleControls({ ...hero, parts: { ...hero.parts, media } }, 'media')).toEqual(['radius']);
     const offered = { ...hero.parts.media, styleControls: ['objectPosition', 'aspectRatio', 'objectFit'] };
-    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: offered } }, 'media')).toEqual(['objectPosition', 'aspectRatio', 'objectFit']);
+    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: offered } }, 'media')).toEqual([
+      'objectPosition',
+      'aspectRatio',
+      'objectFit'
+    ]);
     // One that offers focus but not fit (the Screenshot hero's) gains fit after its aspect ratio, and keeps focus where it was.
     const focusOnly = { ...hero.parts.media, styleControls: ['objectPosition', 'aspectRatio'] };
-    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: focusOnly } }, 'media')).toEqual(['objectPosition', 'aspectRatio', 'objectFit']);
+    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: focusOnly } }, 'media')).toEqual([
+      'objectPosition',
+      'aspectRatio',
+      'objectFit'
+    ]);
   });
 
   it('tells the AI about the control and the grammar', async () => {
@@ -372,21 +495,32 @@ describe('where Image focus is offered', () => {
     const focus = listed.find((p) => p.startsWith('objectPosition'));
     expect(focus).toContain('"X% Y%"');
     // Transforms and transitions say their range and unit (#351).
-    expect(listed).toEqual(expect.arrayContaining(['rotate (-360 to 360 deg)', 'scale (0 to 3)', 'transitionDuration (whole number 0 to 3000 ms)']));
+    expect(listed).toEqual(
+      expect.arrayContaining(['rotate (-360 to 360 deg)', 'scale (0 to 3)', 'transitionDuration (whole number 0 to 3000 ms)'])
+    );
     expect(listed.find((p) => p.startsWith('translateY '))).toContain('500px, 32rem or em, or 100%');
     expect(listed.find((p) => p.startsWith('transition '))).toContain('[none|colors|shadow|transform|opacity|common]');
     expect(listed.find((p) => p.startsWith('opacity'))).toBe('opacity');
     // Frosted glass: a blur and its limit, and a color token at part strength (#353).
-    expect(listed.find((p) => p.startsWith('backdropBlur '))).toBe('backdropBlur [0|4px|12px|24px] or one length in px, rem or em up to 64px or 4rem, 0 for none: blurs what shows through a background at less than full strength, for frosted glass');
-    for (const id of ['background ', 'color ']) expect(listed.find((p) => p.startsWith(id)), id).toContain('{"token": "color.surface", "alpha": 0.7}');
+    expect(listed.find((p) => p.startsWith('backdropBlur '))).toBe(
+      'backdropBlur [0|4px|12px|24px] or one length in px, rem or em up to 64px or 4rem, 0 for none: blurs what shows through a background at less than full strength, for frosted glass'
+    );
+    for (const id of ['background ', 'color '])
+      expect(
+        listed.find((p) => p.startsWith(id)),
+        id
+      ).toContain('{"token": "color.surface", "alpha": 0.7}');
     const inst = instanceOf(s, 'Home', 'hero.split');
-    const tools = selectionTools(s, selectionTarget({ owner: ownerOf(s, 'Home'), instancePath: [inst.id], nodeId: 'media', partId: 'media' }));
+    const tools = selectionTools(
+      s,
+      selectionTarget({ owner: ownerOf(s, 'Home'), instancePath: [inst.id], nodeId: 'media', partId: 'media' })
+    );
     const style = tools?.find((t) => t.name === 'style_selected_element');
     expect(style?.description).toContain('"X% Y%"');
     expect(JSON.stringify(style?.parameters)).toContain('"objectPosition"');
   });
 
-  it('lists the control among the image part\'s controls the AI reads for the release hero', () => {
+  it("lists the control among the image part's controls the AI reads for the release hero", () => {
     const hero = Object.values(fresh().components).find((d) => d.componentId === 'hero.split')!;
     expect(componentDetail(hero).parts.media.styleControls).toContain('objectPosition');
   });
@@ -394,20 +528,34 @@ describe('where Image focus is offered', () => {
   it('tells the AI about custom column sizes, card widths and row spans (#352)', async () => {
     const s = fresh();
     const host = { state: () => s, revision: () => 1 } as unknown as ToolHost;
-    const listed = ((await executeTool('read_project', '{}', host, 'c1')).content as unknown as { styleProperties: string[] }).styleProperties;
+    const listed = ((await executeTool('read_project', '{}', host, 'c1')).content as unknown as { styleProperties: string[] })
+      .styleProperties;
     const template = listed.find((p) => p.startsWith('gridTemplate '))!;
     // The presets are still listed, then the grammar beyond them.
     expect(template).toContain('[1fr 1fr|1fr 2fr|');
-    for (const part of ['up to 12 column sizes', '"16rem 1fr 14rem"', '"repeat(auto-fit, minmax(18rem, 1fr))"', 'auto-fill', 'scope phone']) expect(template).toContain(part);
-    expect(listed.find((p) => p.startsWith('rowSpan '))).toBe('rowSpan [1|2|3|4|5|6] (a grid child; above 1 for all sizes it applies from tablet up, set it at scope phone to span there)');
+    for (const part of ['up to 12 column sizes', '"16rem 1fr 14rem"', '"repeat(auto-fit, minmax(18rem, 1fr))"', 'auto-fill', 'scope phone'])
+      expect(template).toContain(part);
+    expect(listed.find((p) => p.startsWith('rowSpan '))).toBe(
+      'rowSpan [1|2|3|4|5|6] (a grid child; above 1 for all sizes it applies from tablet up, set it at scope phone to span there)'
+    );
     expect(listed.find((p) => p.startsWith('columnSpan '))).toContain('scope phone');
     // Packing and row heights (#666): what each takes.
     expect(listed.find((p) => p.startsWith('gridAutoFlow '))).toContain('[row|dense]');
     expect(listed.find((p) => p.startsWith('gridAutoRows '))).toContain('"minmax(12rem, auto)"');
     const inst = instanceOf(s, 'Home', 'hero.split');
-    const tools = selectionTools(s, selectionTarget({ owner: ownerOf(s, 'Home'), instancePath: [inst.id], nodeId: 'media', partId: 'media' }));
+    const tools = selectionTools(
+      s,
+      selectionTarget({ owner: ownerOf(s, 'Home'), instancePath: [inst.id], nodeId: 'media', partId: 'media' })
+    );
     const style = tools?.find((t) => t.name === 'style_selected_element');
-    for (const part of ['gridAutoFlow "dense"', 'gridAutoRows takes one row height', 'repeat(auto-fit, minmax(18rem, 1fr))', 'rowSpan (1 to 6)', 'apply from tablet up, so phones keep their own columns unless scope "phone" sets them']) expect(style?.description).toContain(part);
+    for (const part of [
+      'gridAutoFlow "dense"',
+      'gridAutoRows takes one row height',
+      'repeat(auto-fit, minmax(18rem, 1fr))',
+      'rowSpan (1 to 6)',
+      'apply from tablet up, so phones keep their own columns unless scope "phone" sets them'
+    ])
+      expect(style?.description).toContain(part);
     expect(JSON.stringify(style?.parameters)).toContain('"rowSpan"');
   });
 });
@@ -416,7 +564,7 @@ describe('where Image focus is offered', () => {
 // picture part at all, so one portrait or room could not be framed on its own.
 // Issue #2225: a release section's picture parts showed no picture to frame in the inspector, and the photography
 // sections offered no way to show a whole picture instead of the crop their code gives it.
-describe('the picture a release section\'s part shows', () => {
+describe("the picture a release section's part shows", () => {
   // The section as a project has it once placed: a starter carries only the sections it uses.
   const defOf = (s: ProjectState, componentId: string) => {
     const has = (st: ProjectState) => Object.values(st.components).find((d) => d.componentId === componentId);
@@ -441,7 +589,7 @@ describe('the picture a release section\'s part shows', () => {
     expect(codePartImage(def, part)).toEqual(binding);
   });
 
-  it('names no picture it can\'t tell from the part alone', () => {
+  it("names no picture it can't tell from the part alone", () => {
     const s = fresh();
     // Repeated pictures with no item to tell them apart (no PartDef.list), rows of a feed, and parts that are no picture.
     expect(codePartImage(defOf(s, 'content.steps-media'), 'picture')).toBeNull();
@@ -458,8 +606,15 @@ describe('the picture a release section\'s part shows', () => {
     // A part whose name only starts the hook's (so_o?.mediaFrame) is not that part.
     expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace('so_o?.media', 'so_o?.mediaFrame')) }, 'media')).toBeNull();
     // Plain text naming the hook places no class; a picture that is the property only one way it goes could be another.
-    expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace(/class=\{[^}]*\}/, 'class="so_o?.media"')) }, 'media')).toBeNull();
-    expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace(/(\{image\}|image=\{image\})/, 'image={so_eager ? image : other}')) }, 'media')).toBeNull();
+    expect(
+      codePartImage({ ...hero, source: source.replace(tag, tag.replace(/class=\{[^}]*\}/, 'class="so_o?.media"')) }, 'media')
+    ).toBeNull();
+    expect(
+      codePartImage(
+        { ...hero, source: source.replace(tag, tag.replace(/(\{image\}|image=\{image\})/, 'image={so_eager ? image : other}')) },
+        'media'
+      )
+    ).toBeNull();
     // A managed design reads its pictures from its tree instead.
     expect(codePartImage({ ...hero, kind: 'managed' }, 'media')).toBeNull();
   });
@@ -478,7 +633,13 @@ describe('the picture a release section\'s part shows', () => {
 
   it('offers Image fit beside the focus on the cropped photography parts', () => {
     const s = fresh();
-    for (const [componentId, part] of [['media.gallery', 'image'], ['media.carousel', 'image'], ['hero.split', 'media'], ['team.grid', 'portrait'], ['hero.screenshot', 'media']]) {
+    for (const [componentId, part] of [
+      ['media.gallery', 'image'],
+      ['media.carousel', 'image'],
+      ['hero.split', 'media'],
+      ['team.grid', 'portrait'],
+      ['hero.screenshot', 'media']
+    ]) {
       const offered = placementStyleControls(defOf(s, componentId), part, true)!;
       expect(offered, componentId).toContain('objectFit');
       expect(offered.indexOf('objectFit'), componentId).toBe(offered.indexOf('aspectRatio') + 1);
@@ -493,7 +654,9 @@ describe('the picture a release section\'s part shows', () => {
 
   it('shows a whole gallery photo where the code crops it', () => {
     const s = fresh();
-    const gallery = applyOperations(s, [{ type: 'node.insert', owner: ownerOf(s, 'Home'), parentId: null, componentId: 'media.gallery' }]).state;
+    const gallery = applyOperations(s, [
+      { type: 'node.insert', owner: ownerOf(s, 'Home'), parentId: null, componentId: 'media.gallery' }
+    ]).state;
     const placed = instanceOf(gallery, 'Home', 'media.gallery');
     const r = applyOperations(gallery, [setStyle(gallery, 'Home', placed, 'image', 'base', 'objectFit', 'contain')]);
     expect(instanceOf(r.state, 'Home', 'media.gallery').overrides?.image).toEqual({ base: { objectFit: 'contain' } });
@@ -521,10 +684,15 @@ describe('a focal point on one photo of a list', () => {
     const SEEDED: Record<string, Array<Record<string, unknown>>> = {
       'media.gallery': [{ caption: 'Lounge' }, { caption: 'Suite' }],
       'media.carousel': [{ caption: 'Lounge' }, { caption: 'Suite' }],
-      'content.pages': [{ pageLink: page, title: 'Lounge' }, { pageLink: page, title: 'Suite' }]
+      'content.pages': [
+        { pageLink: page, title: 'Lounge' },
+        { pageLink: page, title: 'Suite' }
+      ]
     };
     const seeded = SEEDED[componentId]?.map((item, i) => ({ id: `i_photo${i}`, image: { assetId: null, alt: '' }, ...item }));
-    s = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId, ...(seeded ? { props: { [list]: seeded } } : {}) }]).state;
+    s = applyOperations(s, [
+      { type: 'node.insert', owner: home, parentId: null, componentId, ...(seeded ? { props: { [list]: seeded } } : {}) }
+    ]).state;
     // The section just inserted, the last on the page: the starter may already show one.
     const placedOf = (state: ProjectState) => {
       const p = pageOf(state, 'Home');
@@ -539,18 +707,24 @@ describe('a focal point on one photo of a list', () => {
     const listed = (Array.isArray(placed.props[list]) ? placed.props[list] : def.properties[list].default) as Array<{ id: string }>;
     expect(listed.length, componentId).toBeGreaterThan(1);
     const [one, other] = listed.map((i) => i.id);
-    const out = applyOperations(s, [{ ...setStyle(s, 'Home', placed, part, 'base', 'objectPosition', '80% 20%'), itemId: one } as EditOperation]).state;
+    const out = applyOperations(s, [
+      { ...setStyle(s, 'Home', placed, part, 'base', 'objectPosition', '80% 20%'), itemId: one } as EditOperation
+    ]).state;
     const after = placedOf(out);
     expect(after.itemOverrides?.[part]?.list).toBe(list);
     expect(Object.keys(after.itemOverrides?.[part]?.items ?? {}), componentId).toHaveLength(1);
     expect(after.overrides?.[part]?.base?.objectPosition).toBeUndefined();
     // The theme's code hands the photo the class the page gives that one item, beside the class every photo shares.
-    expect(def.source, componentId).toMatch(new RegExp(`<SoImage\\b[^>]*\\bclass=\\{\\['[\\w-]+', so_o\\?\\.${part}, so_oi\\?\\.\\[\\w+\\.id\\]\\?\\.${part}\\]\\}`, 's'));
+    expect(def.source, componentId).toMatch(
+      new RegExp(`<SoImage\\b[^>]*\\bclass=\\{\\['[\\w-]+', so_o\\?\\.${part}, so_oi\\?\\.\\[\\w+\\.id\\]\\?\\.${part}\\]\\}`, 's')
+    );
     const css = generateSiteCss(out);
     const styled = Object.keys(after.itemOverrides![part]!.items)[0];
     // The item styled is the one asked for (a default's copy keeps the default's ID), and the page hands its class over.
     expect(styled).toBe(one);
-    expect(generateProject(out).get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ [one]: { [part]: itemOverrideClass(placed.id, part, one) } })}}`);
+    expect(generateProject(out).get('src/routes/+page.svelte')).toContain(
+      `so_oi={${JSON.stringify({ [one]: { [part]: itemOverrideClass(placed.id, part, one) } })}}`
+    );
     expect(css, componentId).toMatch(new RegExp(`\\.${itemOverrideClass(placed.id, part, styled)}[^{]*\\{[^}]*object-position: 80% 20%`));
     expect(css).not.toContain(itemOverrideClass(placed.id, part, other));
   });
@@ -572,7 +746,13 @@ describe('the rules a crop is worked out from', () => {
   const placement = { phone: { objectPosition: '50% 10%' } };
   it('takes a stronger tier over a weaker one, whatever its screen size', () => {
     // A selected variant's all-sizes rule beats the design's phone rule: its selector is more specific.
-    expect(cascadedStyle([[undefined], [{ base: { aspectRatio: '16/9' } }], [{ phone: { aspectRatio: '1/1' }, base: { aspectRatio: '4/5' } }]], 'phone', 'aspectRatio')).toBe('16/9');
+    expect(
+      cascadedStyle(
+        [[undefined], [{ base: { aspectRatio: '16/9' } }], [{ phone: { aspectRatio: '1/1' }, base: { aspectRatio: '4/5' } }]],
+        'phone',
+        'aspectRatio'
+      )
+    ).toBe('16/9');
     // The placement's own all-sizes value beats a variant's phone value.
     expect(cascadedStyle([[{ base: { aspectRatio: '3/2' } }], [{ phone: { aspectRatio: '16/9' } }]], 'phone', 'aspectRatio')).toBe('3/2');
   });
@@ -603,13 +783,20 @@ describe('a focal point on one placement', () => {
   it('exports a portrait-to-landscape crop for phones on that hero only', () => {
     // A second split hero on About: another placement of the same component.
     const start = fresh();
-    const s = applyOperations(start, [{ type: 'node.insert', owner: ownerOf(start, 'About'), parentId: null, componentId: 'hero.split' }]).state;
+    const s = applyOperations(start, [
+      { type: 'node.insert', owner: ownerOf(start, 'About'), parentId: null, componentId: 'hero.split' }
+    ]).state;
     const hero = instanceOf(s, 'Home', 'hero.split');
     const otherHero = instanceOf(s, 'About', 'hero.split');
     const team = instanceOf(s, 'About', 'team.grid');
     expect(otherHero.definitionId).toBe(hero.definitionId);
-    const r = applyOperations(s, [setStyle(s, 'Home', hero, 'media', 'phone', 'aspectRatio', '16/9'), setStyle(s, 'Home', hero, 'media', 'phone', 'objectPosition', '50% 20%')]);
-    expect(instanceOf(r.state, 'Home', 'hero.split').overrides?.media).toEqual({ phone: { aspectRatio: '16/9', objectPosition: '50% 20%' } });
+    const r = applyOperations(s, [
+      setStyle(s, 'Home', hero, 'media', 'phone', 'aspectRatio', '16/9'),
+      setStyle(s, 'Home', hero, 'media', 'phone', 'objectPosition', '50% 20%')
+    ]);
+    expect(instanceOf(r.state, 'Home', 'hero.split').overrides?.media).toEqual({
+      phone: { aspectRatio: '16/9', objectPosition: '50% 20%' }
+    });
     const css = generateSiteCss(r.state);
     const cls = overrideClass(hero.id, 'media');
     // Foundation's hero is code: a placement's rule for its part is written a class stronger, to beat the code's own CSS.
@@ -628,7 +815,10 @@ describe('a focal point on one placement', () => {
   it('exports a landscape-to-square crop for tablets', () => {
     const s = fresh();
     const media = instanceOf(s, 'Home', 'content.media');
-    const r = applyOperations(s, [setStyle(s, 'Home', media, 'media', 'tablet', 'aspectRatio', '1/1'), setStyle(s, 'Home', media, 'media', 'tablet', 'objectPosition', '20% 50%')]);
+    const r = applyOperations(s, [
+      setStyle(s, 'Home', media, 'media', 'tablet', 'aspectRatio', '1/1'),
+      setStyle(s, 'Home', media, 'media', 'tablet', 'objectPosition', '20% 50%')
+    ]);
     const cls = overrideClass(media.id, 'media');
     const css = generateSiteCss(r.state);
     const tablet = ruleIn(css, MEDIA_QUERIES.tablet, `.${cls}.${cls}.${cls}`);
@@ -658,10 +848,19 @@ describe('undoing a focal point', () => {
     const hero = instanceOf(session.state, 'Home', 'hero.split');
     const siteCss = () => readFileSync(join(dir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
     const media = () => instanceOf(session.state, 'Home', 'hero.split').overrides?.media;
-    await session.apply({ operations: [setStyle(session.state, 'Home', hero, 'media', 'phone', 'aspectRatio', '16/9')] }, { label: 'Style Image' });
+    await session.apply(
+      { operations: [setStyle(session.state, 'Home', hero, 'media', 'phone', 'aspectRatio', '16/9')] },
+      { label: 'Style Image' }
+    );
     // Two drags in quick succession, each committed on release with no history key (as the inspector sends them).
     for (const y of [30, 20]) {
-      const r = await session.apply({ operations: [setStyle(session.state, 'Home', hero, 'media', 'phone', 'objectPosition', `50% ${y}%`)], expectedRevision: session.revision }, { label: 'Style Image' });
+      const r = await session.apply(
+        {
+          operations: [setStyle(session.state, 'Home', hero, 'media', 'phone', 'objectPosition', `50% ${y}%`)],
+          expectedRevision: session.revision
+        },
+        { label: 'Style Image' }
+      );
       expect(r.ok).toBe(true);
     }
     expect(siteCss()).toContain('object-position: 50% 20%');
@@ -673,7 +872,13 @@ describe('undoing a focal point', () => {
     expect(siteCss()).not.toContain('object-position');
     expect(siteCss()).toContain('aspect-ratio: 16/9');
     // A drag started before an Undo is refused when it lands: it was planned against a project that moved on.
-    const stale = await session.apply({ operations: [setStyle(session.state, 'Home', hero, 'media', 'phone', 'objectPosition', '50% 90%')], expectedRevision: session.revision - 1 }, { label: 'Style Image' });
+    const stale = await session.apply(
+      {
+        operations: [setStyle(session.state, 'Home', hero, 'media', 'phone', 'objectPosition', '50% 90%')],
+        expectedRevision: session.revision - 1
+      },
+      { label: 'Style Image' }
+    );
     expect(stale.ok).toBe(false);
     expect(media()).toEqual({ phone: { aspectRatio: '16/9' } });
     await session.redo();

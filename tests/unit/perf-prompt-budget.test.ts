@@ -22,9 +22,28 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const tool = (name: string, description = 'Does a thing.') => ({ name, description, parameters: { type: 'object', properties: { pageId: { type: 'string', description: 'The page.' } }, required: ['pageId'] } });
-const request = (over: Partial<CanonicalModelRequest> = {}): CanonicalModelRequest => ({ model: 'm', system: 'You edit websites.', items: [{ kind: 'user', text: 'Change the heading.' }], tools: [tool('read_page'), tool('apply_operations')], maxOutputTokens: 1024, ...over });
-const caps = (over: Partial<ModelCapabilities> = {}): ModelCapabilities => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 1024, ...over });
+const tool = (name: string, description = 'Does a thing.') => ({
+  name,
+  description,
+  parameters: { type: 'object', properties: { pageId: { type: 'string', description: 'The page.' } }, required: ['pageId'] }
+});
+const request = (over: Partial<CanonicalModelRequest> = {}): CanonicalModelRequest => ({
+  model: 'm',
+  system: 'You edit websites.',
+  items: [{ kind: 'user', text: 'Change the heading.' }],
+  tools: [tool('read_page'), tool('apply_operations')],
+  maxOutputTokens: 1024,
+  ...over
+});
+const caps = (over: Partial<ModelCapabilities> = {}): ModelCapabilities => ({
+  toolCalling: 'native',
+  streaming: true,
+  strictSchemas: false,
+  parallelToolCalls: true,
+  contextWindowTokens: 12_288,
+  maxOutputTokens: 1024,
+  ...over
+});
 const values = (m: ReturnType<typeof firstTurnBudget>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.value]));
 
 describe('first-turn budget', () => {
@@ -47,7 +66,12 @@ describe('first-turn budget', () => {
   it('reads a constrained model its tools as signatures, and puts the grammar in the wire size only', () => {
     const req = request();
     const native = firstTurnBudget({ request: req, capabilities: caps(), body: '{}' });
-    const constrained = (grammar: unknown) => firstTurnBudget({ request: req, capabilities: caps({ toolCalling: 'constrained-json' }), body: JSON.stringify({ messages: [], response_format: grammar }) });
+    const constrained = (grammar: unknown) =>
+      firstTurnBudget({
+        request: req,
+        capabilities: caps({ toolCalling: 'constrained-json' }),
+        body: JSON.stringify({ messages: [], response_format: grammar })
+      });
     const small = constrained({ type: 'json_schema', json_schema: { schema: { type: 'object' } } });
     const large = constrained({ type: 'json_schema', json_schema: { schema: { type: 'object', description: 'x'.repeat(4000) } } });
     expect(small.toolTokens.value).toBe(estimateRequestTokens('', req.tools, [], true));
@@ -55,12 +79,20 @@ describe('first-turn budget', () => {
     expect(small.firstTurnTokens.value).toBe(estimateRequestTokens(req.system, req.tools, req.items, true));
     // A larger grammar moves what goes over the wire, never what the model reads.
     expect(large.firstTurnTokens.value).toBe(small.firstTurnTokens.value);
-    expect(large.firstTurnWireBytes.value - small.firstTurnWireBytes.value).toBe(large.responseFormatBytes.value - small.responseFormatBytes.value);
+    expect(large.firstTurnWireBytes.value - small.firstTurnWireBytes.value).toBe(
+      large.responseFormatBytes.value - small.responseFormatBytes.value
+    );
     expect(large.responseFormatBytes.value).toBeGreaterThan(4000);
   });
 
   it('counts a cloud model its tools as the adapter shares their schemas', () => {
-    const repeated = { type: 'object', properties: { a: { type: 'object', properties: { x: { type: 'string', description: 'y'.repeat(400) } } }, b: { type: 'object', properties: { x: { type: 'string', description: 'y'.repeat(400) } } } } };
+    const repeated = {
+      type: 'object',
+      properties: {
+        a: { type: 'object', properties: { x: { type: 'string', description: 'y'.repeat(400) } } },
+        b: { type: 'object', properties: { x: { type: 'string', description: 'y'.repeat(400) } } }
+      }
+    };
     const req = request({ tools: [{ name: 't', description: 'd', parameters: repeated }] });
     const plain = firstTurnBudget({ request: req, capabilities: caps(), body: '{}' });
     const shared = firstTurnBudget({ request: req, capabilities: caps({ sharedSchemas: true }), body: '{}' });
@@ -100,7 +132,12 @@ describe('first-turn budget', () => {
 
 describe('first-turn budget through the local adapter', () => {
   /** A run's first turn on the business starter's Home, on this endpoint and prompt profile, ended by the scripted reply. */
-  async function firstTurn(toolMode: 'native' | 'constrained-json', prompt: 'full' | 'minimal', scope: ChatContext['scope'], contextWindow = 12_288): Promise<{ turn: FirstTurn; posts: number }> {
+  async function firstTurn(
+    toolMode: 'native' | 'constrained-json',
+    prompt: 'full' | 'minimal',
+    scope: ChatContext['scope'],
+    contextWindow = 12_288
+  ): Promise<{ turn: FirstTurn; posts: number }> {
     const dir = mkdtempSync(join(tmpdir(), 'so-perf-budget-'));
     dirs.push(dir);
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
@@ -109,7 +146,10 @@ describe('first-turn budget through the local adapter', () => {
       bodies.push(String(init?.body));
       return finalChatReply('It reads well.', toolMode === 'constrained-json');
     }) as typeof globalThis.fetch;
-    const local = new LocalAdapter({ baseURL: 'http://127.0.0.1:8080/v1', model: 'bench', toolMode, contextWindow }, { fetch, profile: { ...DEFAULT_LOCAL_PROFILE, prompt } });
+    const local = new LocalAdapter(
+      { baseURL: 'http://127.0.0.1:8080/v1', model: 'bench', toolMode, contextWindow },
+      { fetch, profile: { ...DEFAULT_LOCAL_PROFILE, prompt } }
+    );
     let first: Omit<FirstTurn, 'body'> | null = null;
     const adapter = capturingFirstTurn(local, (request, capabilities) => (first = { request, capabilities }));
     let busy = false;
@@ -126,7 +166,14 @@ describe('first-turn budget through the local adapter', () => {
       codeEnabled: async () => false
     });
     const home = session.state.site.homePageId;
-    const r = await orch.send('What would you change on this page?', { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, ...(scope ? { scope } : {}) });
+    const r = await orch.send('What would you change on this page?', {
+      pageId: home,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280,
+      ...(scope ? { scope } : {})
+    });
     expect(r.ok).toBe(true);
     await expect.poll(() => orch.busy || busy, { timeout: 15_000, interval: 5 }).toBe(false);
     await session.close();

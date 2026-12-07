@@ -39,11 +39,14 @@ await createProject(win, { name: 'Motion Preview', parentDir: join(WORK, 'sites'
 const dir = (await win.evaluate(() => window.builder.projects.recents())).find((r) => r.name === 'Motion Preview').dir;
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r;
+    },
+    [operations, label]
+  );
 async function frame() {
   const content = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
   if (!content) throw new Error('the preview frame has no page');
@@ -52,9 +55,13 @@ async function frame() {
 /** What the probe's stylesheet and script say now, read in the canvas's page. */
 const probe = () =>
   eventually(async () => {
-    const r = await (await frame()).evaluate(() => {
+    const r = await (
+      await frame()
+    ).evaluate(() => {
       const el = document.querySelector('.motion-probe');
-      return el && el.dataset.first !== 'unread' ? { css: getComputedStyle(el).getPropertyValue('--motion').trim(), first: el.dataset.first, now: el.dataset.now } : null;
+      return el && el.dataset.first !== 'unread'
+        ? { css: getComputedStyle(el).getPropertyValue('--motion').trim(), first: el.dataset.first, now: el.dataset.now }
+        : null;
     });
     assert.ok(r, 'the probe is on the page and its script has run');
     return r;
@@ -72,10 +79,16 @@ async function toggleReducedMotion() {
 const s0 = await win.evaluate(() => window.builder.project.snapshot());
 const home = s0.state.pages[s0.state.site.homePageId];
 const made = await apply([{ type: 'component.createCode', name: 'Motion probe', source: PROBE }], 'Create Motion probe');
-await apply([{ type: 'node.insert', owner: { kind: 'page', id: home.id }, parentId: null, index: 1, definitionId: made.results[0].definitionId }], 'Insert Motion probe');
+await apply(
+  [{ type: 'node.insert', owner: { kind: 'page', id: home.id }, parentId: null, index: 1, definitionId: made.results[0].definitionId }],
+  'Insert Motion probe'
+);
 
 step('off, the canvas follows this computer’s setting');
-await shows({ css: 'moving', first: 'no-preference', now: 'no-preference' }, 'the probe moves, as for a visitor who has not asked for less motion');
+await shows(
+  { css: 'moving', first: 'no-preference', now: 'no-preference' },
+  'the probe moves, as for a visitor who has not asked for less motion'
+);
 assert.doesNotMatch(await zoom.getAttribute('aria-label'), /reduced motion/);
 
 step('Reduced motion turns the page’s media query and its matchMedia listener to reduce at once, and only the page');
@@ -84,7 +97,10 @@ const row = win.getByRole('menuitemcheckbox', { name: /Reduced motion/ });
 assert.equal(await row.getAttribute('aria-checked'), 'false', 'Zoom’s menu offers it, off');
 await row.click();
 await win.getByRole('menu').waitFor({ state: 'detached' });
-await shows({ css: 'still', first: 'no-preference', now: 'reduce' }, 'the stylesheet and the listener both answer reduce, on the page already open');
+await shows(
+  { css: 'still', first: 'no-preference', now: 'reduce' },
+  'the stylesheet and the listener both answer reduce, on the page already open'
+);
 assert.match(await zoom.getAttribute('aria-label'), /; reduced motion$/, 'Zoom says the canvas shows reduced motion');
 assert.equal(await editorReduced(), false, 'the editor itself keeps this computer’s setting');
 await zoom.click();
@@ -94,7 +110,10 @@ await win.keyboard.press('Escape');
 step('a preview loaded afresh reads reduce from its first script');
 const sessionBefore = await (await frame()).evaluate(() => window.name);
 await win.evaluate(() => window.builder.project.retryPreview());
-await eventually(async () => assert.notEqual(await (await frame()).evaluate(() => window.name), sessionBefore, 'the preview loads again'), 60000);
+await eventually(
+  async () => assert.notEqual(await (await frame()).evaluate(() => window.name), sessionBefore, 'the preview loads again'),
+  60000
+);
 await shows({ css: 'still', first: 'reduce', now: 'reduce' }, 'a new page starts as for a visitor who asks for less motion');
 
 step('off again, the page goes back to this computer’s setting');

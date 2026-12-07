@@ -59,7 +59,9 @@ async function bundle(): Promise<{ script: string; styles: string }> {
     configFile: false,
     logLevel: 'silent',
     resolve: {
-      alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
     },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
@@ -215,17 +217,23 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
         const heading = firstStepsStart(business, colorIds(business)).heading!;
         // The Inspector takes the request and puts the caret in the heading's own text.
-        await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect') && document.activeElement.value`)).toBe(heading.value);
+        await expect
+          .poll(() => page.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect') && document.activeElement.value`))
+          .toBe(heading.value);
         expect(await page.evaluate(`window.store.getState().selection?.nodeId`)).toBe(heading.nodeId);
         expect(await page.evaluate(`window.store.getState().rightTab`)).toBe('inspect');
         // Never closed or turned, even for a moment.
         expect(await page.evaluate(`window.sidebars`)).toEqual([]);
         expect(await page.locator('.get-started').isVisible()).toBe(true);
         // The next ordinary selection still gives a small window's canvas the list's width.
-        await page.evaluate(`(() => { const ref = window.store.getState().selection; window.store.setState({ selection: null }); window.store.setState({ selection: ref }); })()`);
+        await page.evaluate(
+          `(() => { const ref = window.store.getState().selection; window.store.setState({ selection: null }); window.store.setState({ selection: ref }); })()`
+        );
         expect(await page.evaluate(`window.store.getState().leftTab`)).toBe(wide < 1360 ? null : 'pages');
         // Any other way to the same field still shows its row in Layers.
-        await page.evaluate(`window.openDestination({ kind: 'prop', owner: { kind: 'page', id: ${json(business.site.homePageId)} }, nodeId: ${json(heading.nodeId)}, prop: ${json(heading.prop)} })`);
+        await page.evaluate(
+          `window.openDestination({ kind: 'prop', owner: { kind: 'page', id: ${json(business.site.homePageId)} }, nodeId: ${json(heading.nodeId)}, prop: ${json(heading.prop)} })`
+        );
         expect(await page.evaluate(`window.store.getState().leftTab`)).toBe('layers');
       } finally {
         await page.context().close();
@@ -240,9 +248,13 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const home = business.site.homePageId;
       const nodeId = firstStepsStart(business, colorIds(business)).heading!.nodeId;
       const ref = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
-      await page.evaluate(`window.store.setState({ mode: 'preview', previewReturn: { pageId: ${json(home)}, ref: ${json(ref)}, revision: 1, definitionId: null } })`);
+      await page.evaluate(
+        `window.store.setState({ mode: 'preview', previewReturn: { pageId: ${json(home)}, ref: ${json(ref)}, revision: 1, definitionId: null } })`
+      );
       await page.getByRole('button', { name: 'Add a page' }).click();
-      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.mode, s.selection?.nodeId, s.leftTab]; })()`)).toEqual(['edit', nodeId, 'pages']);
+      expect(
+        await page.evaluate(`(() => { const s = window.store.getState(); return [s.mode, s.selection?.nodeId, s.leftTab]; })()`)
+      ).toEqual(['edit', nodeId, 'pages']);
     } finally {
       await page.context().close();
     }
@@ -256,7 +268,9 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       // The step is one button: no second link in its row, and no pointer to another place in its hint.
       expect(await page.locator('.get-started-list li').filter({ hasText: 'Choose your brand color' }).getByRole('button').count()).toBe(1);
       await page.getByRole('button', { name: 'Choose your brand color' }).click();
-      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.rightTab, s.dockOpen]; })()`)).toEqual([null, 'styles', true]);
+      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.workspace, s.rightTab, s.dockOpen]; })()`)).toEqual(
+        [null, 'styles', true]
+      );
     } finally {
       await page.context().close();
     }
@@ -304,17 +318,24 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       // At the default font the count shortens to "0/5" and stays on the heading's line wherever it fits beside it
       // (macOS's font, with room to spare). Linux's fallback sans (DejaVu) is about 12px too wide for both, so there the
       // count steps aside, as it does for Verdana below: whether it fits is measured from the natural widths.
-      const count = () => page.evaluate<{ shown: boolean; slash: boolean; fits: boolean }>(
-        `(() => { const l = document.querySelector('.get-started-label'); const t = l.getBoundingClientRect(); const c = document.querySelector('.get-started-count').getBoundingClientRect(); const h = document.querySelector('.get-started-title').getBoundingClientRect(); return { shown: c.top >= t.top - 0.5 && c.bottom <= t.bottom + 0.5 && c.right <= t.right + 0.5, slash: getComputedStyle(document.querySelector('.gs-count-slash')).display !== 'none', fits: h.width + parseFloat(getComputedStyle(l).columnGap) + c.width <= t.width + 0.5 }; })()`
-      );
+      const count = () =>
+        page.evaluate<{ shown: boolean; slash: boolean; fits: boolean }>(
+          `(() => { const l = document.querySelector('.get-started-label'); const t = l.getBoundingClientRect(); const c = document.querySelector('.get-started-count').getBoundingClientRect(); const h = document.querySelector('.get-started-title').getBoundingClientRect(); return { shown: c.top >= t.top - 0.5 && c.bottom <= t.bottom + 0.5 && c.right <= t.right + 0.5, slash: getComputedStyle(document.querySelector('.gs-count-slash')).display !== 'none', fits: h.width + parseFloat(getComputedStyle(l).columnGap) + c.width <= t.width + 0.5 }; })()`
+        );
       const { fits: room, ...shown } = await count();
       expect(shown).toEqual({ shown: room, slash: true });
       // A wider font (Linux's fallback sans, here Verdana) has no room for both: the count steps aside, the heading
       // stays whole and in the button.
       await page.addStyleTag({ content: '.get-started { font-family: Verdana, "DejaVu Sans", sans-serif !important }' });
-      expect(await page.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-toggle'); return t.scrollWidth > t.clientWidth + 0.5; })()`)).toBe(false);
       expect(
-        await page.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-title'); const b = document.querySelector('.get-started-toggle').getBoundingClientRect(); const r = t.getBoundingClientRect(); return t.scrollWidth <= t.clientWidth && r.right <= b.right + 0.5; })()`)
+        await page.evaluate<boolean>(
+          `(() => { const t = document.querySelector('.get-started-toggle'); return t.scrollWidth > t.clientWidth + 0.5; })()`
+        )
+      ).toBe(false);
+      expect(
+        await page.evaluate<boolean>(
+          `(() => { const t = document.querySelector('.get-started-title'); const b = document.querySelector('.get-started-toggle').getBoundingClientRect(); const r = t.getBoundingClientRect(); return t.scrollWidth <= t.clientWidth && r.right <= b.right + 0.5; })()`
+        )
       ).toBe(true);
       expect(await count()).toMatchObject({ shown: false, fits: false });
     } finally {

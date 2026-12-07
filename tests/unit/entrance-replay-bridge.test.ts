@@ -17,7 +17,8 @@ const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';
 const SITE = 'http://bridge.test';
-const item = (list: string, id: string) => `<li data-so-ctx="component:card" data-so-node="item" data-so-items="${list}-${id}" data-appear="fade" data-appear-stagger="${list} ${id}">${id}</li>`;
+const item = (list: string, id: string) =>
+  `<li data-so-ctx="component:card" data-so-node="item" data-so-items="${list}-${id}" data-appear="fade" data-appear-stagger="${list} ${id}">${id}</li>`;
 const IDS = ['a', 'b', 'c', 'd', 'e', 'f'];
 const FRAME = `<!doctype html><html><head><style>${appearCss()} body { margin: 0 } section { height: 120px } li { height: 16px } .tall { height: 1600px }</style></head><body>
 <script>
@@ -66,14 +67,21 @@ const select = (d: object | null) => post('track', { selected: d });
 const replay = (d: object, preset?: string) => post('replayEntrance', preset ? { desc: d, preset } : { desc: d });
 /** Every element the replay marks: its id (or item), its preset and its step. */
 const replaying = () =>
-  frame.evaluate<string[]>(`[...document.querySelectorAll('[data-so-replay]')].map((el) => (el.id || el.getAttribute('data-so-items')) + '=' + el.getAttribute('data-so-replay') + (el.hasAttribute('data-so-replay-step') ? '@' + el.getAttribute('data-so-replay-step') : ''))`);
+  frame.evaluate<string[]>(
+    `[...document.querySelectorAll('[data-so-replay]')].map((el) => (el.id || el.getAttribute('data-so-items')) + '=' + el.getAttribute('data-so-replay') + (el.hasAttribute('data-so-replay-step') ? '@' + el.getAttribute('data-so-replay-step') : ''))`
+  );
 /** The animations an element runs, by name, with the delay each starts after. */
 const animations = (sel: string) =>
-  frame.evaluate<string[]>(`document.querySelector(${JSON.stringify(sel)}).getAnimations().map((a) => a.animationName + '+' + a.effect.getTiming().delay)`);
+  frame.evaluate<string[]>(
+    `document.querySelector(${JSON.stringify(sel)}).getAnimations().map((a) => a.animationName + '+' + a.effect.getTiming().delay)`
+  );
 /** What the replay has marked since the test started. */
 const played = () => frame.evaluate<string[]>(`window.played`);
 /** What the editor heard the page say, by type. */
-const said = (type: string) => page.evaluate(`window.seen.filter((m) => m.type === ${JSON.stringify(type)}).map((m) => m.payload)`) as Promise<Array<Record<string, unknown>>>;
+const said = (type: string) =>
+  page.evaluate(`window.seen.filter((m) => m.type === ${JSON.stringify(type)}).map((m) => m.payload)`) as Promise<
+    Array<Record<string, unknown>>
+  >;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe.skipIf(!browserInstalled)('replaying the selected element’s entrance in the canvas (#3500)', () => {
@@ -83,7 +91,8 @@ describe.skipIf(!browserInstalled)('replaying the selected element’s entrance 
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
-      if (url.origin === SITE && url.pathname === '/appear.js') return route.fulfill({ contentType: 'text/javascript', body: appearJs(true) });
+      if (url.origin === SITE && url.pathname === '/appear.js')
+        return route.fulfill({ contentType: 'text/javascript', body: appearJs(true) });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
       if (url.origin === HOST)
         return route.fulfill({
@@ -138,15 +147,21 @@ describe.skipIf(!browserInstalled)('replaying the selected element’s entrance 
     expect((await animations('#drop')).sort()).toEqual(['so-replay-drop+180', 'so-replay-fade+180']);
     await expect.poll(replaying, { timeout: 3000 }).toEqual([]);
     // A brisker site: its step and its duration.
-    await frame.evaluate(`document.documentElement.style.setProperty('--so-appear-step', '60ms'); document.documentElement.style.setProperty('--so-appear-duration', '400ms')`);
+    await frame.evaluate(
+      `document.documentElement.style.setProperty('--so-appear-step', '60ms'); document.documentElement.style.setProperty('--so-appear-duration', '400ms')`
+    );
     try {
       await replay(desc('drop'));
       await expect.poll(replaying).toEqual(['drop=lift@2']);
       expect((await animations('#drop')).sort()).toEqual(['so-replay-drop+120', 'so-replay-fade+120']);
-      expect(await frame.evaluate(`document.getElementById('drop').getAnimations().map((a) => a.effect.getTiming().duration)`)).toEqual([400, 400]);
+      expect(await frame.evaluate(`document.getElementById('drop').getAnimations().map((a) => a.effect.getTiming().duration)`)).toEqual([
+        400, 400
+      ]);
       await expect.poll(replaying, { timeout: 3000 }).toEqual([]);
     } finally {
-      await frame.evaluate(`document.documentElement.style.removeProperty('--so-appear-step'); document.documentElement.style.removeProperty('--so-appear-duration')`);
+      await frame.evaluate(
+        `document.documentElement.style.removeProperty('--so-appear-step'); document.documentElement.style.removeProperty('--so-appear-duration')`
+      );
     }
   });
 
@@ -264,7 +279,9 @@ describe.skipIf(!browserInstalled)('replaying the selected element’s entrance 
     await select(desc('hero'));
     await replay(desc('hero'));
     await expect.poll(replaying).toEqual(['hero=lift']);
-    await frame.evaluate(`window.taken = document.getElementById('hero'); window.taken.replaceWith(window.taken.cloneNode(true)); document.getElementById('hero').removeAttribute('data-so-replay'); window.applyRevision(9)`);
+    await frame.evaluate(
+      `window.taken = document.getElementById('hero'); window.taken.replaceWith(window.taken.cloneNode(true)); document.getElementById('hero').removeAttribute('data-so-replay'); window.applyRevision(9)`
+    );
     await expect.poll(() => frame.evaluate(`window.taken.hasAttribute('data-so-replay')`)).toBe(false);
   });
 
@@ -300,7 +317,9 @@ describe.skipIf(!browserInstalled)('replaying the selected element’s entrance 
   it('in Preview, keeps the site from arming an element that arrived just before the replay', async () => {
     await post('mode', { mode: 'preview' });
     // A section the page adds below the fold: the site measures it once the page has been still for a moment.
-    await frame.evaluate(`(() => { const s = document.createElement('section'); s.id = 'late'; s.setAttribute('data-so-ctx', 'page:p'); s.setAttribute('data-so-node', 'late'); s.setAttribute('data-appear', 'fade'); s.textContent = 'Late'; document.getElementById('below').before(s); })()`);
+    await frame.evaluate(
+      `(() => { const s = document.createElement('section'); s.id = 'late'; s.setAttribute('data-so-ctx', 'page:p'); s.setAttribute('data-so-node', 'late'); s.setAttribute('data-appear', 'fade'); s.textContent = 'Late'; document.getElementById('below').before(s); })()`
+    );
     await select(desc('late'));
     await replay(desc('late'));
     await expect.poll(replaying).toEqual(['late=fade']);

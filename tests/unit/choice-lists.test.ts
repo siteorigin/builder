@@ -33,15 +33,26 @@ describe('field problems that name the same choices (#2072)', () => {
       { field: 'sections[0].props.titel', message: `Hero has no field "titel". Fields: ${fields}` },
       { field: 'sections[1].props.titel', message: `Hero has no field "titel". Fields: ${fields}` }
     ];
-    const error = fieldError(issues, 'Nothing was applied.').content as { error: { message: string; details: { fields: Array<{ field: string; message: string }> } } };
-    expect(error.error.details.fields).toEqual([issues[0], { field: 'sections[1].props.titel', message: 'Hero has no field "titel". Fields: the choices listed for sections[0].props.titel' }]);
+    const error = fieldError(issues, 'Nothing was applied.').content as {
+      error: { message: string; details: { fields: Array<{ field: string; message: string }> } };
+    };
+    expect(error.error.details.fields).toEqual([
+      issues[0],
+      { field: 'sections[1].props.titel', message: 'Hero has no field "titel". Fields: the choices listed for sections[0].props.titel' }
+    ]);
     expect(error.error.message.endsWith('Nothing was applied.')).toBe(true);
   });
 
   it('never shares two lists that only begin alike, whatever full stops their choices have', () => {
     const issues = [
-      { field: 'a', message: 'Plan: must be one of Standard configuration with extra support, Professional configuration. Training included, Gold.' },
-      { field: 'b', message: 'Plan: must be one of Standard configuration with extra support, Professional configuration. Training included, Platinum.' }
+      {
+        field: 'a',
+        message: 'Plan: must be one of Standard configuration with extra support, Professional configuration. Training included, Gold.'
+      },
+      {
+        field: 'b',
+        message: 'Plan: must be one of Standard configuration with extra support, Professional configuration. Training included, Platinum.'
+      }
     ];
     expect(shareChoiceLists(issues)).toEqual(issues);
   });

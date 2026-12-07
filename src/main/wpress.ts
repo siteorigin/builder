@@ -50,19 +50,24 @@ export type WpressCompression = 'gzip' | 'bzip2';
 /** The members the plugin never compresses (`ai1wm_config_filters`), by their whole path in the archive. */
 const NEVER_COMPRESSED = new Set(['package.json', 'multisite.json']);
 /** How `member` of a backup compressed with `compression` is stored: its own way, or not at all. */
-const storedAs = (member: WpressMember, compression: WpressCompression | null | undefined) => (compression && !NEVER_COMPRESSED.has(member.name) ? compression : null);
+const storedAs = (member: WpressMember, compression: WpressCompression | null | undefined) =>
+  compression && !NEVER_COMPRESSED.has(member.name) ? compression : null;
 
 /** A compressed chunk's bytes, or a throw when it is not one whole stream of at most MAX_CHUNK bytes. */
 function decompress(packed: Buffer, compression: WpressCompression): Buffer {
   if (compression === 'bzip2') return bunzip2(packed, MAX_CHUNK);
   // `info` gives the engine, which says how much of the chunk the stream took: anything after it is not the plugin's.
-  const { buffer, engine } = inflateSync(packed, { maxOutputLength: MAX_CHUNK, info: true }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+  const { buffer, engine } = inflateSync(packed, { maxOutputLength: MAX_CHUNK, info: true }) as unknown as {
+    buffer: Buffer;
+    engine: { bytesWritten: number };
+  };
   if (engine.bytesWritten !== packed.length) throw new WpressError('more follows a chunk');
   return buffer;
 }
 
 /** The plugin's `AI1WM_SIGN_TEXT`: what an encrypted backup's `EncryptedSignature` is, encrypted with its password. */
-const SIGN_TEXT = '"How long do you want these messages to remain secret? I want them to remain secret for as long as men are capable of evil." - Neal Stephenson';
+const SIGN_TEXT =
+  '"How long do you want these messages to remain secret? I want them to remain secret for as long as men are capable of evil." - Neal Stephenson';
 /** AES's block, and the IV ahead of every encrypted chunk. */
 const BLOCK = 16;
 /** What an encrypted chunk of the plugin's 512000 bytes takes, with no compression: its IV, then those bytes padded by a whole block. */
@@ -99,7 +104,8 @@ export class WpressKey {
 }
 
 const DAMAGED = 'it is damaged or incomplete. Download or copy it again, then try again.';
-const damagedMember = (name: string) => new WpressError(`${JSON.stringify(name.slice(0, 120))} in it is damaged. Download or copy the backup again, then try again.`);
+const damagedMember = (name: string) =>
+  new WpressError(`${JSON.stringify(name.slice(0, 120))} in it is damaged. Download or copy the backup again, then try again.`);
 
 /** One member of a backup, as its header describes it. */
 export interface WpressMember {
@@ -121,10 +127,13 @@ export interface WpressSource {
 }
 
 /** A source reading the file open as `handle`, of `size` bytes. The caller closes the handle. */
-export const fileSource = (handle: FileHandle, size: number): WpressSource => ({ size, read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead });
+export const fileSource = (handle: FileHandle, size: number): WpressSource => ({
+  size,
+  read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead
+});
 
 async function readFully(source: WpressSource, buf: Buffer, position: number): Promise<void> {
-  for (let done = 0; done < buf.length; ) {
+  for (let done = 0; done < buf.length;) {
     const n = await source.read(buf.subarray(done), position + done);
     if (!n) throw new WpressError(DAMAGED);
     done += n;
@@ -197,7 +206,8 @@ export async function wpressMemberAt(source: WpressSource, offset: number): Prom
   const buf = Buffer.alloc(WPRESS_HEADER);
   await readFully(source, buf, offset);
   const block = parseBlock(buf, offset);
-  if (!block || !('member' in block) || offset + WPRESS_HEADER + block.member.size + WPRESS_HEADER > source.size) throw new WpressError(DAMAGED);
+  if (!block || !('member' in block) || offset + WPRESS_HEADER + block.member.size + WPRESS_HEADER > source.size)
+    throw new WpressError(DAMAGED);
   return block.member;
 }
 
@@ -207,7 +217,10 @@ export async function wpressMemberAt(source: WpressSource, offset: number): Prom
  * short, and the signal's reason once it is aborted. `onProgress` is told how many of the archive's bytes have been
  * walked past.
  */
-export async function* scanWpress(source: WpressSource, { signal, onProgress }: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}): AsyncGenerator<WpressMember> {
+export async function* scanWpress(
+  source: WpressSource,
+  { signal, onProgress }: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}
+): AsyncGenerator<WpressMember> {
   const buf = Buffer.alloc(WPRESS_HEADER);
   let at = 0;
   for (;;) {
@@ -250,7 +263,7 @@ async function* chunksOf(source: WpressSource, member: WpressMember, signal?: Ab
   const start = member.offset + WPRESS_HEADER;
   const end = start + member.size;
   const head = Buffer.alloc(4);
-  for (let at = start; at < end; ) {
+  for (let at = start; at < end;) {
     signal?.throwIfAborted();
     if (end - at < 4) throw damagedMember(member.name);
     await readFully(source, head, at).catch(() => {
@@ -269,7 +282,11 @@ async function* chunksOf(source: WpressSource, member: WpressMember, signal?: Ab
  * ending in a WpressError when they are not the CRC-32 its header gives (read only once every piece has been). Stops
  * with the signal's reason once it is aborted.
  */
-export async function* wpressMemberBytes(source: WpressSource, member: WpressMember, { compression, key, signal, onRead }: MemberRead = {}): AsyncGenerator<Buffer> {
+export async function* wpressMemberBytes(
+  source: WpressSource,
+  member: WpressMember,
+  { compression, key, signal, onRead }: MemberRead = {}
+): AsyncGenerator<Buffer> {
   const start = member.offset + WPRESS_HEADER;
   const end = start + member.size;
   const codec = storedAs(member, compression);
@@ -304,7 +321,7 @@ export async function* wpressMemberBytes(source: WpressSource, member: WpressMem
   } else {
     // Encrypted, each chunk is read whole, as the plugin wrote it: every one but the last takes SEALED_CHUNK.
     const step = sealed ? SEALED_CHUNK : CHUNK;
-    for (let at = start; at < end; ) {
+    for (let at = start; at < end;) {
       signal?.throwIfAborted();
       const buf = Buffer.allocUnsafe(Math.min(step, end - at));
       await readFully(source, buf, at).catch(() => {
@@ -326,7 +343,11 @@ const tooLarge = (member: WpressMember) => new WpressTooLarge(`${JSON.stringify(
  * A member's whole bytes, checked against its CRC-32; refused when they are more than `maxBytes`: before any is read
  * when it is stored as it is, as they are decompressed when it is compressed.
  */
-export async function readWpressMember(source: WpressSource, member: WpressMember, { maxBytes, ...read }: { maxBytes: number } & MemberRead): Promise<Buffer> {
+export async function readWpressMember(
+  source: WpressSource,
+  member: WpressMember,
+  { maxBytes, ...read }: { maxBytes: number } & MemberRead
+): Promise<Buffer> {
   if (!storedAs(member, read.compression) && openedSize(member, read.key) > maxBytes) throw tooLarge(member);
   const chunks: Buffer[] = [];
   let total = 0;
@@ -360,7 +381,12 @@ const PLUGIN_CHUNK = 512000;
  * at least the plugin's chunk times how many there are. Rejects, as reading it would, for a member whose chunks are
  * damaged.
  */
-export async function wpressMemberSize(source: WpressSource, member: WpressMember, maxBytes: number, { compression, key, signal }: Pick<MemberRead, 'compression' | 'key' | 'signal'> = {}): Promise<number> {
+export async function wpressMemberSize(
+  source: WpressSource,
+  member: WpressMember,
+  maxBytes: number,
+  { compression, key, signal }: Pick<MemberRead, 'compression' | 'key' | 'signal'> = {}
+): Promise<number> {
   if (!storedAs(member, compression)) {
     const least = openedSize(member, key);
     const sealed = sealedBy(member, key);
@@ -387,6 +413,7 @@ export async function wpressMemberSize(source: WpressSource, member: WpressMembe
   // Too few chunks to give more than it may: it fits, and its every chunk but the last holds the plugin's chunk.
   if (chunks * MAX_CHUNK <= maxBytes) return Math.min(chunks * PLUGIN_CHUNK, maxBytes);
   let total = 0;
-  for await (const chunk of wpressMemberBytes(source, member, { compression, key, signal })) if ((total += chunk.length) > maxBytes) return Math.max(total, chunks * PLUGIN_CHUNK);
+  for await (const chunk of wpressMemberBytes(source, member, { compression, key, signal }))
+    if ((total += chunk.length) > maxBytes) return Math.max(total, chunks * PLUGIN_CHUNK);
   return total;
 }

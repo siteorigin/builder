@@ -51,13 +51,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'guest-selection-controls',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -71,7 +76,21 @@ async function bundle(): Promise<string> {
 type Role = 'collaborator' | 'viewer' | 'copy-editor' | null;
 
 /** What a guest's role may not be offered on the selection (#2778). */
-const STRUCTURAL = ['Move up', 'Move down', 'Move into…', 'Move to page…', 'Duplicate', 'Delete', 'Copy style', 'Paste style…', 'Rename', 'Copy', 'Paste', 'Wrap in Stack', 'Create component…'];
+const STRUCTURAL = [
+  'Move up',
+  'Move down',
+  'Move into…',
+  'Move to page…',
+  'Duplicate',
+  'Delete',
+  'Copy style',
+  'Paste style…',
+  'Rename',
+  'Copy',
+  'Paste',
+  'Wrap in Stack',
+  'Create component…'
+];
 
 describe.skipIf(!browserInstalled)('the selection’s controls for a live session’s guest (#2778)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -100,7 +119,10 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__guest = ${guest};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__guest = ${guest};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('.layers-tree [role="treeitem"][data-owner^="page:"]').first().waitFor();
@@ -122,7 +144,9 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
   /** The open menu's commands, by their words, without their shortcuts. */
   const menuItems = async () => {
     await page.locator('[role="menu"] [role="menuitem"]').first().waitFor();
-    return page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => (r.querySelector('.grow > span, .grow')?.textContent ?? '').replace(/\\s+/g, ' ').trim())`);
+    return page.evaluate<string[]>(
+      `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => (r.querySelector('.grow > span, .grow')?.textContent ?? '').replace(/\\s+/g, ' ').trim())`
+    );
   };
   const rowMenu = async (n: number) => {
     await sections().nth(n).locator('.layer-name').dispatchEvent('contextmenu');
@@ -136,10 +160,13 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
   it('offers every command on this computer’s own project', async () => {
     await open(null);
     const c = await chip();
-    expect(c.controls).toEqual(expect.arrayContaining(['Edit with AI…', 'Edit text', 'Inspect', 'Move up', 'Move down', 'Duplicate', 'More actions']));
+    expect(c.controls).toEqual(
+      expect.arrayContaining(['Edit with AI…', 'Edit text', 'Inspect', 'Move up', 'Move down', 'Duplicate', 'More actions'])
+    );
     expect(c.grip).toBe(true);
     const items = await rowMenu(1);
-    for (const label of ['Inspect', 'Edit with AI…', 'Move up', 'Duplicate', 'Delete', 'Rename']) expect(has(items, label), label).toBe(true);
+    for (const label of ['Inspect', 'Edit with AI…', 'Move up', 'Duplicate', 'Delete', 'Rename'])
+      expect(has(items, label), label).toBe(true);
     expect(await sections().nth(1).getAttribute('draggable')).toBe('true');
     // Each row has its eye, and F2 renames the row picked.
     expect(await page.locator('.layers-tree .layer-eye:not(.layer-hider)').count()).toBeGreaterThan(0);
@@ -164,35 +191,45 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
     await expect.poll(async () => (await chip()).controls).toContain('Edit with AI…');
     await page.locator('#chip button[aria-label="Edit with AI…"]').click();
     await expect.poll(async () => (await chip()).controls).not.toContain('Edit with AI…');
-    expect(await page.evaluate(`(() => { const s = window.store.getState(); return { aiOpen: s.aiOpen, mode: s.chatMode, scope: s.chatContextEnabled.scope }; })()`)).toEqual({ aiOpen: true, mode: 'edit', scope: 'selection' });
+    expect(
+      await page.evaluate(
+        `(() => { const s = window.store.getState(); return { aiOpen: s.aiOpen, mode: s.chatMode, scope: s.chatContextEnabled.scope }; })()`
+      )
+    ).toEqual({ aiOpen: true, mode: 'edit', scope: 'selection' });
     // With the AI hidden, the button is back.
     await ai(`{ aiOpen: false, dockOpen: true }`);
     await expect.poll(async () => (await chip()).controls).toContain('Edit with AI…');
   });
 
-  it.each<Role>(['copy-editor', 'viewer'])('offers a %s Edit text and Inspect alone, with no AI, drag, move, copy, style or delete', async (role) => {
-    await open(role);
-    const c = await chip();
-    expect(c.controls).toEqual(['Edit text', 'Inspect', 'More actions']);
-    expect(c.grip).toBe(false);
-    expect(c.doubled).toBe(false);
-    const items = await rowMenu(1);
-    expect(items).toEqual(['Inspect']);
-    expect(items).not.toContain('Edit with AI…');
-    for (const label of STRUCTURAL) expect(items, label).not.toContain(label);
-    expect(items.some((i) => /^(Hide|Show|Also hide)\b/.test(i))).toBe(false);
-    // Nothing in Layers is dragged, hidden or renamed.
-    expect(await sections().nth(1).getAttribute('draggable')).not.toBe('true');
-    expect(await page.locator('.layers-tree .layer-eye:not(.layer-hider)').count()).toBe(0);
-    await sections().nth(1).locator('.layer-name').click();
-    await page.keyboard.press('F2');
-    expect(await page.locator('.layers-tree input').count()).toBe(0);
-  });
+  it.each<Role>(['copy-editor', 'viewer'])(
+    'offers a %s Edit text and Inspect alone, with no AI, drag, move, copy, style or delete',
+    async (role) => {
+      await open(role);
+      const c = await chip();
+      expect(c.controls).toEqual(['Edit text', 'Inspect', 'More actions']);
+      expect(c.grip).toBe(false);
+      expect(c.doubled).toBe(false);
+      const items = await rowMenu(1);
+      expect(items).toEqual(['Inspect']);
+      expect(items).not.toContain('Edit with AI…');
+      for (const label of STRUCTURAL) expect(items, label).not.toContain(label);
+      expect(items.some((i) => /^(Hide|Show|Also hide)\b/.test(i))).toBe(false);
+      // Nothing in Layers is dragged, hidden or renamed.
+      expect(await sections().nth(1).getAttribute('draggable')).not.toBe('true');
+      expect(await page.locator('.layers-tree .layer-eye:not(.layer-hider)').count()).toBe(0);
+      await sections().nth(1).locator('.layer-name').click();
+      await page.keyboard.press('F2');
+      expect(await page.locator('.layers-tree input').count()).toBe(0);
+    }
+  );
 
   it('gives a copy editor no group commands for layers selected together, and a member’s own menu', async () => {
     await open('copy-editor');
     await sections().nth(0).locator('.layer-name').click();
-    await sections().nth(1).locator('.layer-name').click({ modifiers: ['Shift'] });
+    await sections()
+      .nth(1)
+      .locator('.layer-name')
+      .click({ modifiers: ['Shift'] });
     await page.locator('.layers-picked').waitFor();
     expect(await page.locator('.layers-picked-actions').count()).toBe(0);
     expect(await rowMenu(1)).toEqual(['Inspect']);
@@ -217,7 +254,9 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
     await open('collaborator', true);
     await sections().nth(1).locator('.layer-name').dispatchEvent('contextmenu');
     expect(await menuItems()).toContain('Duplicate');
-    await page.evaluate(`window.store.setState((s) => ({ remote: { ...s.remote, role: 'copy-editor' }, snapshot: { ...s.snapshot, readOnly: { reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } } } }))`);
+    await page.evaluate(
+      `window.store.setState((s) => ({ remote: { ...s.remote, role: 'copy-editor' }, snapshot: { ...s.snapshot, readOnly: { reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } } } }))`
+    );
     await page.locator('[role="menu"]').waitFor({ state: 'detached' });
   });
 

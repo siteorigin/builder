@@ -39,12 +39,12 @@ const ENTRY = [
   'window.engineApply = async (batch) => {',
   '  const { operations } = batch;',
   '  window.lastBatch = batch;',
-  "  const r = applyOperations(useStore.getState().snapshot.state, operations);",
-  "  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };",
+  '  const r = applyOperations(useStore.getState().snapshot.state, operations);',
+  '  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };',
   "  if (window.delivery === 'reply-first') setTimeout(publish, 50);",
-  "  else publish();",
+  '  else publish();',
   "  if (window.delivery === 'held') await new Promise((done) => { window.answer = done; });",
-  "  return { ok: true, revision: 2, results: r.results };",
+  '  return { ok: true, revision: 2, results: r.results };',
   '};',
   'window.select = (selection) => flushSync(() => useStore.setState({ selection }));',
   'window.pickSlot = (slotTarget) => flushSync(() => useStore.setState({ slotTarget }));',
@@ -53,7 +53,7 @@ const ENTRY = [
   'window.change = (operations) => { const s = useStore.getState(); const r = applyOperations(s.snapshot.state, operations); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 3, state: r.state }, ...keepViewValid(r.state, s) })); };',
   'window.selection = () => useStore.getState().selection;',
   'window.useStoreState = () => useStore.getState().snapshot.state;',
-  "window.readOnly = () => flushSync(() => useStore.setState((st) => ({ snapshot: { ...st.snapshot, readOnly: true } })));",
+  'window.readOnly = () => flushSync(() => useStore.setState((st) => ({ snapshot: { ...st.snapshot, readOnly: true } })));',
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
@@ -73,13 +73,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-nested-design',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -129,7 +134,10 @@ describe.skipIf(!browserInstalled)('the design choices of a section made into a 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -141,10 +149,24 @@ describe.skipIf(!browserInstalled)('the design choices of a section made into a 
 
   type Editor = { show: (s: unknown, p: unknown) => void; readOnly: () => void };
   const show = (st: ProjectState) =>
-    page.evaluate(([state, p]) => (globalThis as unknown as Editor).show(state, p), [st, { leftTab: null, pageId: home, definitionMode: { definitionId, returnPageId: home }, selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root } }] as const);
+    page.evaluate(([state, p]) => (globalThis as unknown as Editor).show(state, p), [
+      st,
+      {
+        leftTab: null,
+        pageId: home,
+        definitionMode: { definitionId, returnPageId: home },
+        selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root }
+      }
+    ] as const);
   const design = () => page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Design/ }) });
   const tone = () => design().locator('select').first();
-  const toneNow = (): Promise<unknown> => page.evaluate(([id, node]) => (globalThis as unknown as { useStoreState: () => ProjectState }).useStoreState().components[id].tree!.nodes[node], [definitionId, root] as const).then((n) => (n as { variants?: Record<string, unknown> }).variants?.tone);
+  const toneNow = (): Promise<unknown> =>
+    page
+      .evaluate(
+        ([id, node]) => (globalThis as unknown as { useStoreState: () => ProjectState }).useStoreState().components[id].tree!.nodes[node],
+        [definitionId, root] as const
+      )
+      .then((n) => (n as { variants?: Record<string, unknown> }).variants?.tone);
 
   it('shows the tone it was placed with and changes it for every placement', async () => {
     await show(s);
@@ -153,7 +175,9 @@ describe.skipIf(!browserInstalled)('the design choices of a section made into a 
     await tone().selectOption('muted');
     await expect.poll(toneNow).toBe('muted');
     // Made only to the project the choice was read from (revision 1 here), so a later change to it is never replaced.
-    expect(await page.evaluate(() => (globalThis as unknown as { lastBatch: { expectedRevision?: number } }).lastBatch.expectedRevision)).toBe(1);
+    expect(
+      await page.evaluate(() => (globalThis as unknown as { lastBatch: { expectedRevision?: number } }).lastBatch.expectedRevision)
+    ).toBe(1);
   });
 
   it('shows a tone that follows the component’s UI state, and never replaces it', async () => {
@@ -186,7 +210,9 @@ describe.skipIf(!browserInstalled)('the design choices of a section made into a 
 function formProject() {
   const s: ProjectState = createStarterState('blank', 'Expo', false);
   const home = { kind: 'page' as const, id: s.site.homePageId };
-  let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'contact.form', props: { provider: 'netlify', formName: 'enquiries' } }]);
+  let r = applyOperations(s, [
+    { type: 'node.insert', owner: home, parentId: null, componentId: 'contact.form', props: { provider: 'netlify', formName: 'enquiries' } }
+  ]);
   const nodeId = r.results[0].nodeId as string;
   r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId, name: 'Enquiry card' }]);
   const definitionId = r.results[0].definitionId as string;
@@ -194,55 +220,79 @@ function formProject() {
   return { s: r.state, definitionId, root, home: home.id };
 }
 
-describe.skipIf(!browserInstalled)('a form in a component’s design set to Netlify Forms on another host (#2989)', { timeout: 30_000 }, () => {
-  let browser: Browser;
-  let script: string;
-  let page: Page;
-  let errors: string[];
-  const { s, definitionId, root, home } = formProject();
+describe.skipIf(!browserInstalled)(
+  'a form in a component’s design set to Netlify Forms on another host (#2989)',
+  { timeout: 30_000 },
+  () => {
+    let browser: Browser;
+    let script: string;
+    let page: Page;
+    let errors: string[];
+    const { s, definitionId, root, home } = formProject();
 
-  beforeAll(async () => {
-    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
-  }, 120_000);
-  afterAll(async () => {
-    await browser?.close();
-  }, 60_000);
+    beforeAll(async () => {
+      [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+    }, 120_000);
+    afterAll(async () => {
+      await browser?.close();
+    }, 60_000);
 
-  it('warns under its Form service menu, as on a page, and not on Netlify', async () => {
-    const context = await browser.newContext({ viewport: { width: 800, height: 900 } });
-    context.setDefaultTimeout(5_000);
-    page = await context.newPage();
-    errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route(`${SITE}/**`, (route) =>
-      new URL(route.request().url()).pathname === '/app.js'
-        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
-    );
-    await page.goto(`${SITE}/`);
-    await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
-    const show = (provider: string) =>
-      page.evaluate(
-        ([state, p]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, p),
-        [
+    it('warns under its Form service menu, as on a page, and not on Netlify', async () => {
+      const context = await browser.newContext({ viewport: { width: 800, height: 900 } });
+      context.setDefaultTimeout(5_000);
+      page = await context.newPage();
+      errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.route(`${SITE}/**`, (route) =>
+        new URL(route.request().url()).pathname === '/app.js'
+          ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+          : route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+            })
+      );
+      await page.goto(`${SITE}/`);
+      await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
+      const show = (provider: string) =>
+        page.evaluate(([state, p]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, p), [
           s,
           {
             leftTab: null,
             pageId: home,
             definitionMode: { definitionId, returnPageId: home },
             selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root },
-            snapshot: { workspaceKey: 'w', revision: 1, state: s, publishStatus: { state: 'never', by: 'host', host: provider, site: 'expo', address: 'expo', hostTarget: { bindingId: 'b1', host: provider, site: 'expo', provider, state: 'never' } } }
+            snapshot: {
+              workspaceKey: 'w',
+              revision: 1,
+              state: s,
+              publishStatus: {
+                state: 'never',
+                by: 'host',
+                host: provider,
+                site: 'expo',
+                address: 'expo',
+                hostTarget: { bindingId: 'b1', host: provider, site: 'expo', provider, state: 'never' }
+              }
+            }
           }
-        ] as const
-      );
-    const menu = () => page.getByLabel('Form service', { exact: true });
-    await show('cloudflare');
-    await menu().waitFor();
-    const said = async () => (await Promise.all(((await menu().getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean).map((id) => page.locator(`[id="${id}"]`).innerText()))).join(' ');
-    await expect.poll(said).toContain('This site publishes to Cloudflare. Netlify Forms can’t receive messages here');
-    await show('netlify');
-    await expect.poll(said).not.toContain('This site publishes to');
-    await context.close();
-    expect(errors).toEqual([]);
-  });
-});
+        ] as const);
+      const menu = () => page.getByLabel('Form service', { exact: true });
+      await show('cloudflare');
+      await menu().waitFor();
+      const said = async () =>
+        (
+          await Promise.all(
+            ((await menu().getAttribute('aria-describedby')) ?? '')
+              .split(' ')
+              .filter(Boolean)
+              .map((id) => page.locator(`[id="${id}"]`).innerText())
+          )
+        ).join(' ');
+      await expect.poll(said).toContain('This site publishes to Cloudflare. Netlify Forms can’t receive messages here');
+      await show('netlify');
+      await expect.poll(said).not.toContain('This site publishes to');
+      await context.close();
+      expect(errors).toEqual([]);
+    });
+  }
+);

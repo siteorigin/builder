@@ -48,7 +48,11 @@ export function keepsMainCode(env: NodeJS.ProcessEnv): boolean {
 export async function pruneMainCodeCache(userData: string, keep: string): Promise<void> {
   const root = join(userData, MAIN_CODE_CACHE);
   const names = await readdir(root).catch(() => [] as string[]);
-  await Promise.all(names.filter((name) => join(root, name) !== keep).map((name) => rm(join(root, name), { recursive: true, force: true }).catch(() => undefined)));
+  await Promise.all(
+    names
+      .filter((name) => join(root, name) !== keep)
+      .map((name) => rm(join(root, name), { recursive: true, force: true }).catch(() => undefined))
+  );
 }
 
 /** `userData` is asked for when it is first needed: the app's profile folder can be set after this is made. */

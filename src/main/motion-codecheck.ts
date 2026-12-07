@@ -54,13 +54,16 @@ const INTERACTION = /:(?:hover|focus|focus-within|focus-visible|active|checked|t
 /** The properties whose transition moves something; a colour fading on hover moves nothing. */
 const MOVES = /\b(?:transform|translate|rotate|scale)\b/;
 
-const nameOf = (n: unknown): string | null => (n && typeof n === 'object' && (n as Node).type === 'Identifier' ? String((n as Node).name) : null);
+const nameOf = (n: unknown): string | null =>
+  n && typeof n === 'object' && (n as Node).type === 'Identifier' ? String((n as Node).name) : null;
 
 /** Whether a directive's options say it takes no time: `{ duration: 0 }`. */
 function instant(expression: unknown): boolean {
   const e = expression as Node | null;
   if (!e || e.type !== 'ObjectExpression') return false;
-  return (e.properties as Node[]).some((p) => p.type === 'Property' && nameOf(p.key) === 'duration' && (p.value as Node).type === 'Literal' && (p.value as Node).value === 0);
+  return (e.properties as Node[]).some(
+    (p) => p.type === 'Property' && nameOf(p.key) === 'duration' && (p.value as Node).type === 'Literal' && (p.value as Node).value === 0
+  );
 }
 
 /** A stylesheet's rules, each with the media queries around it. */
@@ -83,9 +86,20 @@ function cssRules(css: Node | null | undefined, source: string): CssRule[] {
         const prelude = c.prelude as Node;
         const selector = source.slice(prelude.start ?? 0, prelude.end ?? 0).trim();
         const block = c.block as Node;
-        const decls = ((block.children as Node[]) ?? []).filter((d) => d.type === 'Declaration').map((d) => ({ property: String(d.property).toLowerCase(), value: String(d.value).trim().toLowerCase(), start: d.start }));
-        out.push({ selector, selectors: selector.split(',').map((s) => s.replace(/\s+/g, ' ').trim()), declarations: decls, media, start: c.start });
-        visit((block.children as Node[]).filter((d) => d.type !== 'Declaration'), media);
+        const decls = ((block.children as Node[]) ?? [])
+          .filter((d) => d.type === 'Declaration')
+          .map((d) => ({ property: String(d.property).toLowerCase(), value: String(d.value).trim().toLowerCase(), start: d.start }));
+        out.push({
+          selector,
+          selectors: selector.split(',').map((s) => s.replace(/\s+/g, ' ').trim()),
+          declarations: decls,
+          media,
+          start: c.start
+        });
+        visit(
+          (block.children as Node[]).filter((d) => d.type !== 'Declaration'),
+          media
+        );
       }
     }
   };
@@ -93,21 +107,32 @@ function cssRules(css: Node | null | undefined, source: string): CssRule[] {
   return out;
 }
 
-const hides = (d: { property: string; value: string }) => (d.property === 'opacity' && /^0*(?:\.0+)?%?(?:\s*!important)?$/.test(d.value)) || (d.property === 'visibility' && /^hidden\b/.test(d.value));
-const shows = (d: { property: string; value: string }) => (d.property === 'opacity' && !hides(d)) || (d.property === 'visibility' && /^visible\b/.test(d.value));
+const hides = (d: { property: string; value: string }) =>
+  (d.property === 'opacity' && /^0*(?:\.0+)?%?(?:\s*!important)?$/.test(d.value)) ||
+  (d.property === 'visibility' && /^hidden\b/.test(d.value));
+const shows = (d: { property: string; value: string }) =>
+  (d.property === 'opacity' && !hides(d)) || (d.property === 'visibility' && /^visible\b/.test(d.value));
 
 /** The class names and attributes a selector names (`.in`, `[data-shown]`), to tie a shown rule to a script. */
 const marks = (selector: string): string[] => [...selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)|\[\s*([\w-]+)/g)].map((m) => m[1] ?? m[2]);
 const NOT = /:not\([^)]*\)/g;
 /** The element a selector styles, without what it must not be or its states: `.card` of `.list > .card:not(.in)`. */
-const subject = (selector: string) => (selector.replace(NOT, '').split(/[\s>+~]+/).filter(Boolean).at(-1) ?? '').replace(/::?[\w-]+(?:\([^)]*\))?/g, '');
+const subject = (selector: string) =>
+  (
+    selector
+      .replace(NOT, '')
+      .split(/[\s>+~]+/)
+      .filter(Boolean)
+      .at(-1) ?? ''
+  ).replace(/::?[\w-]+(?:\([^)]*\))?/g, '');
 /** Declarations that stop an animation (turned off, cut short or paused), or a transition (off, or nothing left to move). */
 const STOPS_ANIMATION = /^animation(?:-name|-duration|-play-state)?$/;
 const STOPS_TRANSITION = /^(?:transition(?:-property|-duration)?|transform|translate|rotate|scale)$/;
 /** A value that stops it: none, paused, or no time at all (0s, 0.01ms). */
 const STOP_VALUE = /\b(?:none|paused)\b|(?:^|[\s,])0*\.?0+\d*m?s\b|^0$/;
 const LATE = ['onMount', '$effect', '$effect.pre', 'IntersectionObserver', 'requestAnimationFrame', 'setTimeout'];
-const calleeName = (callee: Node) => nameOf(callee) ?? (callee.type === 'MemberExpression' ? `${nameOf(callee.object)}.${nameOf(callee.property)}` : '');
+const calleeName = (callee: Node) =>
+  nameOf(callee) ?? (callee.type === 'MemberExpression' ? `${nameOf(callee.object)}.${nameOf(callee.property)}` : '');
 
 export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   const scripts = [ast.instance, ast.module].filter(Boolean) as Node[];
@@ -118,7 +143,9 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   for (const s of scripts)
     walk(s, (n) => {
       if (n.type !== 'ImportDeclaration' || (n.source as Node).value !== 'svelte/motion') return;
-      for (const sp of n.specifiers as Node[]) if (sp.type === 'ImportSpecifier') motionImports.set(String((sp.local as Node).name), String(nameOf(sp.imported) ?? (sp.imported as Node).value));
+      for (const sp of n.specifiers as Node[])
+        if (sp.type === 'ImportSpecifier')
+          motionImports.set(String((sp.local as Node).name), String(nameOf(sp.imported) ?? (sp.imported as Node).value));
     });
 
   // A reduced-motion path in the script: svelte/motion's prefersReducedMotion read, or a reduced-motion media query asked.
@@ -131,7 +158,8 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   const lateNames = new Set<string>();
   for (const s of scripts)
     walk(s, (n) => {
-      if ((n.type === 'CallExpression' || n.type === 'NewExpression') && LATE.includes(calleeName(n.callee as Node))) for (const a of n.arguments as Node[]) if (nameOf(a)) lateNames.add(nameOf(a)!);
+      if ((n.type === 'CallExpression' || n.type === 'NewExpression') && LATE.includes(calleeName(n.callee as Node)))
+        for (const a of n.arguments as Node[]) if (nameOf(a)) lateNames.add(nameOf(a)!);
     });
   const observers: Node[] = [];
   // The $state(false) flags a mount, an effect or an observer's callback sets: shown only once a script has run.
@@ -145,10 +173,12 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
       if (a.type !== 'ArrowFunctionExpression' && a.type !== 'FunctionExpression') return false;
       const call = ancestors[i - 1];
       if (call?.type === 'VariableDeclarator') return lateNames.has(nameOf(call.id) ?? '');
-      if (!call || (call.type !== 'CallExpression' && call.type !== 'NewExpression') || !(call.arguments as Node[]).includes(a)) return false;
+      if (!call || (call.type !== 'CallExpression' && call.type !== 'NewExpression') || !(call.arguments as Node[]).includes(a))
+        return false;
       return LATE.includes(calleeName(call.callee as Node));
     });
-  const readsReduced = (n: Node, ancestors: Node[]) => n.type === 'Identifier' && motionImports.get(String(n.name)) === 'prefersReducedMotion' && ancestors.at(-1)?.type !== 'ImportSpecifier';
+  const readsReduced = (n: Node, ancestors: Node[]) =>
+    n.type === 'Identifier' && motionImports.get(String(n.name)) === 'prefersReducedMotion' && ancestors.at(-1)?.type !== 'ImportSpecifier';
   for (const s of scripts)
     walk(s, (n, ancestors) => {
       if (!readsReduced(n, ancestors) && !(n.type === 'Literal' && REDUCED.test(String(n.value)))) return;
@@ -157,11 +187,18 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
     });
   /** Whether a read in the markup decides a class, a style or a block. */
   const switches = (n: Node, ancestors: Node[]) =>
-    ancestors.some((a, i) => a.type === 'ClassDirective' || a.type === 'StyleDirective' || (a.type === 'Attribute' && ['class', 'style'].includes(String(a.name))) || ((a.type === 'IfBlock' || a.type === 'KeyBlock') && (ancestors[i + 1] ?? n) === (a.test ?? a.expression)));
+    ancestors.some(
+      (a, i) =>
+        a.type === 'ClassDirective' ||
+        a.type === 'StyleDirective' ||
+        (a.type === 'Attribute' && ['class', 'style'].includes(String(a.name))) ||
+        ((a.type === 'IfBlock' || a.type === 'KeyBlock') && (ancestors[i + 1] ?? n) === (a.test ?? a.expression))
+    );
   walk(ast.fragment, (n, ancestors) => {
     const read = readsReduced(n, ancestors) || (n.type === 'Identifier' && reducedVars.has(String(n.name)));
     if (read) scriptGuard = true;
-    if ((read && switches(n, ancestors)) || (n.type === 'ClassDirective' && n.expression === null && reducedVars.has(String(n.name)))) markupGuard = true;
+    if ((read && switches(n, ancestors)) || (n.type === 'ClassDirective' && n.expression === null && reducedVars.has(String(n.name))))
+      markupGuard = true;
   });
   for (const s of scripts)
     walk(s, (n, ancestors) => {
@@ -172,7 +209,8 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
       if (n.type === 'VariableDeclarator' && nameOf(n.id) && (n.init as Node | null)?.type === 'CallExpression') {
         const init = n.init as Node;
         const arg = (init.arguments as Node[])[0];
-        if (nameOf(init.callee) === '$state' && (!arg || (arg.type === 'Literal' && (arg.value === false || arg.value === null)))) declared.add(nameOf(n.id)!);
+        if (nameOf(init.callee) === '$state' && (!arg || (arg.type === 'Literal' && (arg.value === false || arg.value === null))))
+          declared.add(nameOf(n.id)!);
       }
       // Set to show (true, or what an observer reports), never to hide again.
       const set = n.right as Node | undefined;
@@ -181,7 +219,8 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
       // Motion the script starts: an element's own animation, or a tween or spring.
       if ((n.type === 'CallExpression' || n.type === 'NewExpression') && (n.arguments as Node[]).length) {
         const callee = n.callee as Node;
-        if (n.type === 'CallExpression' && callee.type === 'MemberExpression' && nameOf(callee.property) === 'animate' && !callee.computed) scriptMotion.push(n);
+        if (n.type === 'CallExpression' && callee.type === 'MemberExpression' && nameOf(callee.property) === 'animate' && !callee.computed)
+          scriptMotion.push(n);
         const local = nameOf(callee) ?? (callee.type === 'MemberExpression' ? nameOf(callee.object) : null);
         const imported = local ? motionImports.get(local) : undefined;
         if (imported && ['Tween', 'Spring', 'tweened', 'spring'].includes(imported)) scriptMotion.push(n);
@@ -221,20 +260,34 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   const reduceRules = rules.filter((r) => r.media.some((m) => REDUCE.test(m) && !/\bprint\b/.test(m)));
   const covered = (r: CssRule, property: string) => {
     const stop = /^animation/.test(property) ? STOPS_ANIMATION : STOPS_TRANSITION;
-    return r.media.some(onlyNoPreference) || reduceRules.some((g) => g !== r && g.declarations.some((d) => stop.test(d.property) && d.value.split(',').every((v) => STOP_VALUE.test(v.trim()))) && g.selectors.some((s) => s.includes('*') || r.selectors.includes(s)));
+    return (
+      r.media.some(onlyNoPreference) ||
+      reduceRules.some(
+        (g) =>
+          g !== r &&
+          g.declarations.some((d) => stop.test(d.property) && d.value.split(',').every((v) => STOP_VALUE.test(v.trim()))) &&
+          g.selectors.some((s) => s.includes('*') || r.selectors.includes(s))
+      )
+    );
   };
   // `transition: all` moves something only where a rule moves it.
   const moved = rules.some((r) => r.declarations.some((d) => ['transform', 'translate', 'rotate', 'scale'].includes(d.property)));
   const transitions = (v: string) => MOVES.test(v) || (moved && /\ball\b/.test(v));
   const cssMotion = rules.flatMap((r) =>
     r.declarations
-      .filter((d) => ((d.property === 'animation' || d.property === 'animation-name') && !/^none\b/.test(d.value)) || ((d.property === 'transition' || d.property === 'transition-property') && transitions(d.value)))
+      .filter(
+        (d) =>
+          ((d.property === 'animation' || d.property === 'animation-name') && !/^none\b/.test(d.value)) ||
+          ((d.property === 'transition' || d.property === 'transition-property') && transitions(d.value))
+      )
       .map((d) => ({ rule: r, decl: d }))
   );
   // The script's own guard covers the script's motion; the stylesheet's needs its own, or markup that follows the guard.
   const unguardedCss = markupGuard ? undefined : cssMotion.find((m) => !covered(m.rule, m.decl.property));
   const unguardedScript = scriptGuard ? undefined : [...directives, ...scriptMotion].sort((a, b) => (a.start ?? 0) - (b.start ?? 0))[0];
-  const first = [unguardedScript?.start, unguardedCss?.decl.start].filter((s): s is number => typeof s === 'number').sort((a, b) => a - b)[0];
+  const first = [unguardedScript?.start, unguardedCss?.decl.start]
+    .filter((s): s is number => typeof s === 'number')
+    .sort((a, b) => a - b)[0];
   if (unguardedScript || unguardedCss) out.push({ code: 'MOTION_UNGUARDED', message: UNGUARDED_MESSAGE, start: first });
 
   // Hidden until a script runs: a mount-gated block with an entrance, or a hidden rule a script's class undoes.
@@ -263,11 +316,17 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
         const a = parts(h);
         return show.selectors.some((sel) => {
           const b = parts(sel);
-          return (!!a.tag && a.tag === b.tag) || a.marks.some((m) => b.marks.includes(m)) || (!b.tag && b.marks.length > 0 && b.marks.every((m) => toggled.has(m)));
+          return (
+            (!!a.tag && a.tag === b.tag) ||
+            a.marks.some((m) => b.marks.includes(m)) ||
+            (!b.tag && b.marks.length > 0 && b.marks.every((m) => toggled.has(m)))
+          );
         });
       });
     // Shown again by a rule for the same element that a script's class holds, or hidden only while it lacks one.
-    const undone = (r: CssRule) => shownRules.some((s) => s !== r && same(r, s) && marks(s.selector).some((m) => toggled.has(m))) || r.selectors.some((sel) => (sel.match(NOT) ?? []).some((n) => marks(n).some((m) => toggled.has(m))));
+    const undone = (r: CssRule) =>
+      shownRules.some((s) => s !== r && same(r, s) && marks(s.selector).some((m) => toggled.has(m))) ||
+      r.selectors.some((sel) => (sel.match(NOT) ?? []).some((n) => marks(n).some((m) => toggled.has(m))));
     // Hidden only once a script has added its class (`.js .card`): without JavaScript it shows.
     const afterScript = (r: CssRule) => r.selectors.every((sel) => marks(sel.replace(NOT, '')).some((m) => toggled.has(m)));
     const rule = toggled.size ? hiddenRules.find((r) => undone(r) && !afterScript(r)) : undefined;

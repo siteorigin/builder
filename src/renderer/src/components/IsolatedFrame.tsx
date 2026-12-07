@@ -31,7 +31,23 @@ const FIT_WAIT = 240;
 /** How often a fitted frame is measured again while the author tries the component in it. */
 const TRY_MEASURE_MS = 1200;
 
-export function IsolatedFrame({ spec, title, what, url, revision, viewport, scale, height, scheme, prefix, onClick, forms = false, interactive = false, fit = false, onMeasured }: {
+export function IsolatedFrame({
+  spec,
+  title,
+  what,
+  url,
+  revision,
+  viewport,
+  scale,
+  height,
+  scheme,
+  prefix,
+  onClick,
+  forms = false,
+  interactive = false,
+  fit = false,
+  onMeasured
+}: {
   spec: ComponentPreviewSpec;
   /** The frame's title, for what it shows. */
   title: string;
@@ -165,7 +181,8 @@ export function IsolatedFrame({ spec, title, what, url, revision, viewport, scal
         remeasure.current = ask;
       }
       const p = m.payload as { preview?: { mounted?: unknown; error?: unknown } };
-      if (p.preview && p.preview.mounted === false) setProblem(typeof p.preview.error === 'string' ? `${what} could not be shown: ${p.preview.error}` : `${what} could not be shown.`);
+      if (p.preview && p.preview.mounted === false)
+        setProblem(typeof p.preview.error === 'string' ? `${what} could not be shown: ${p.preview.error}` : `${what} could not be shown.`);
       clearTimeout(deadline);
       setReady(true);
     };
@@ -190,14 +207,23 @@ export function IsolatedFrame({ spec, title, what, url, revision, viewport, scal
 
   // Fitted: the component's own height, never under a floor that keeps the frame's state readable, never over the room.
   const whole = height * scale;
-  const shownHeight = fit ? (content && ready && !problem ? Math.min(whole, Math.max(FIT_FLOOR, Math.ceil(content * scale))) : Math.min(whole, FIT_WAIT)) : whole;
+  const shownHeight = fit
+    ? content && ready && !problem
+      ? Math.min(whole, Math.max(FIT_FLOOR, Math.ceil(content * scale)))
+      : Math.min(whole, FIT_WAIT)
+    : whole;
   return (
     <div
       className={`${prefix}-frame`}
       style={{ height: shownHeight }}
       data-fit={fit ? (content && ready ? 'fitted' : 'measuring') : undefined}
       onClick={onClick}
-      {...(fit && { onMouseEnter: () => setTrying(true), onMouseLeave: () => setTrying(false), onFocus: () => setTrying(true), onBlur: () => setTrying(false) })}
+      {...(fit && {
+        onMouseEnter: () => setTrying(true),
+        onMouseLeave: () => setTrying(false),
+        onFocus: () => setTrying(true),
+        onBlur: () => setTrying(false)
+      })}
     >
       {shown && (
         <iframe

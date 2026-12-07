@@ -35,7 +35,9 @@ export interface AgentDiscovery {
 export const oneLine = (v: unknown) => (typeof v === 'string' ? v.normalize('NFC').replace(/\s+/g, ' ').trim() : '');
 
 /** The settings as the website reads them: a value of another kind (a hand edit) is no choice, and the default stands. */
-export function agentDiscovery(site: Pick<SiteDoc, 'llmsTxt' | 'llmsFull' | 'markdownMirrors' | 'llmsSummary' | 'description' | 'crawlerPolicy'>): AgentDiscovery {
+export function agentDiscovery(
+  site: Pick<SiteDoc, 'llmsTxt' | 'llmsFull' | 'markdownMirrors' | 'llmsSummary' | 'description' | 'crawlerPolicy'>
+): AgentDiscovery {
   return {
     llmsTxt: typeof site.llmsTxt === 'boolean' ? site.llmsTxt : !blocksAiReaders(crawlerRules(site)),
     llmsFull: site.llmsFull === true,
@@ -46,7 +48,9 @@ export function agentDiscovery(site: Pick<SiteDoc, 'llmsTxt' | 'llmsFull' | 'mar
 
 /** Whether a project file is one the generator writes for agents: llms.txt, llms-full.txt or a Markdown copy of a page. */
 export const isDiscoveryPath = (path: string) =>
-  path === `static/${LLMS_TXT_FILE}` || path === `static/${LLMS_FULL_FILE}` || (path.startsWith('static/') && path.endsWith(`/${MARKDOWN_MIRROR_FILE}`));
+  path === `static/${LLMS_TXT_FILE}` ||
+  path === `static/${LLMS_FULL_FILE}` ||
+  (path.startsWith('static/') && path.endsWith(`/${MARKDOWN_MIRROR_FILE}`));
 
 /** The address of a page's Markdown copy: "/about/" gives "/about/index.html.md". */
 export const markdownMirrorRoute = (route: string) => `${route.endsWith('/') ? route : `${route}/`}${MARKDOWN_MIRROR_FILE}`;

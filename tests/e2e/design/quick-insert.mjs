@@ -29,7 +29,14 @@ const H = 900;
 
 const app = await electron.launch({
   args: ['.'],
-  env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), SITEORIGIN_HOME: join(WORK, 'home'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
+  env: {
+    ...process.env,
+    SITEORIGIN_USER_DATA: join(WORK, 'userdata'),
+    SITEORIGIN_DOCUMENTS: join(WORK, 'documents'),
+    SITEORIGIN_HOME: join(WORK, 'home'),
+    OPENAI_API_KEY: '',
+    ANTHROPIC_API_KEY: ''
+  }
 });
 const win = await app.firstWindow();
 const errors = [];
@@ -67,7 +74,11 @@ async function shot(state, check, { themes = LIGHT, around = null, pad = 40, par
     await pause(250);
     if (park) await win.mouse.move(W - 4, H - 4);
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const boxes = [await list.boundingBox()];
     if (around) {
@@ -80,7 +91,10 @@ async function shot(state, check, { themes = LIGHT, around = null, pad = 40, par
     const y1 = Math.min(H, Math.max(...boxes.map((b) => b.y + b.height)) + pad);
     const path = join(OUT, `${state}--${theme}.png`);
     // Through the DevTools protocol: Playwright's own screenshot of an Electron window is taken at one pixel per CSS pixel.
-    const png = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0, scale: 1 } });
+    const png = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(png.data, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -100,14 +114,23 @@ const openFrom = async (button) => {
   for (let tries = 0; ; tries++) {
     await button.waitFor({ timeout: 10000 });
     await button.click();
-    if (await list.waitFor({ timeout: 3000 }).then(() => true, () => false)) return;
+    if (
+      await list.waitFor({ timeout: 3000 }).then(
+        () => true,
+        () => false
+      )
+    )
+      return;
     if (tries === 4) throw new Error('the + never opened its list');
   }
 };
 
 // ---- A small site: two sections, a Row of words in the first, a Proof section that takes one piece of social proof ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'blank', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('body *').first().waitFor({ timeout: 90000 });
 await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
@@ -116,7 +139,10 @@ const owner = { kind: 'page', id: pageId };
 const home = async () => (await snapshot()).pages[pageId];
 
 // The Proof section first: copying the Section's design moves every Section on the page onto the copy.
-const [{ nodeId: scratchSection }] = await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }], 'Insert section');
+const [{ nodeId: scratchSection }] = await apply(
+  [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }],
+  'Insert section'
+);
 const sectionDef = (await home()).nodes[scratchSection].definitionId;
 const [{ definitionId: proofDef }] = await apply([{ type: 'component.fork', definitionId: sectionDef }], 'Copy Section');
 await apply(
@@ -135,7 +161,10 @@ const [{ definitionId: cardDef }] = await apply(
       name: 'Offer card',
       insertAs: 'element',
       properties: {},
-      slots: { media: { label: 'Media', primitives: ['image'], max: 1 }, actions: { label: 'Actions', primitives: ['link', 'text'], max: 2 } },
+      slots: {
+        media: { label: 'Media', primitives: ['image'], max: 1 },
+        actions: { label: 'Actions', primitives: ['link', 'text'], max: 2 }
+      },
       nodes: [
         { kind: 'element', id: 'root', tag: 'article', children: ['media', 'actions'] },
         { kind: 'slot', id: 'media', slot: 'media' },
@@ -157,7 +186,13 @@ const [{ nodeId: row }] = await apply([{ type: 'node.insert', owner, parentId: f
 await apply(
   [
     { type: 'node.insert', owner, parentId: row, primitive: 'heading', text: 'Harbour Lane Studio' },
-    { type: 'node.insert', owner, parentId: row, primitive: 'paragraph', text: 'Small-batch ceramics, thrown and glazed by hand on the waterfront.' },
+    {
+      type: 'node.insert',
+      owner,
+      parentId: row,
+      primitive: 'paragraph',
+      text: 'Small-batch ceramics, thrown and glazed by hand on the waterfront.'
+    },
     { type: 'node.insert', owner, parentId: second, slot: 'content', primitive: 'heading', text: 'Visit the workshop' },
     { type: 'node.insert', owner, parentId: second, slot: 'content', definitionId: cardDef },
     { type: 'node.insert', owner, parentId: proof, slot: 'content', componentId: 'block.stat' },
@@ -170,7 +205,8 @@ await frame.locator('p', { hasText: 'Small-batch ceramics' }).first().waitFor({ 
 
 // Layers selects exactly what the capture needs, without depending on where the page puts it.
 const openLayers = async () => {
-  if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+  if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail [aria-label="Layers"]').click();
 };
 const layer = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${nodeId}"]`);
 /** A point of an element in the page, in the window: the frame's box on screen plus the element's place, scaled. */
@@ -220,7 +256,10 @@ await openFrom(addButton('inside', row));
 await shot('elements', '.qi-item', { themes: BOTH, around: '[data-testid="canvas-add"][aria-expanded="true"]' });
 for (let i = 0; i < 11; i++) await search.press('ArrowDown');
 await pause(300);
-await shot('elements-keyboard', '.qi-item[aria-selected="true"]', { themes: LIGHT, around: '[data-testid="canvas-add"][aria-expanded="true"]' });
+await shot('elements-keyboard', '.qi-item[aria-selected="true"]', {
+  themes: LIGHT,
+  around: '[data-testid="canvas-add"][aria-expanded="true"]'
+});
 await closeList();
 
 // ---- Nothing fits: the Proof section's one place is taken, so its + offers nothing ----

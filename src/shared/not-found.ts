@@ -1,6 +1,13 @@
 import type { NotFoundLink, SiteDoc } from './types';
 import { languageDirection, siteDirection, siteLanguage, type TextDirection } from './languages';
-import { builtInVisitorText, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, type NotFoundTextKey } from './visitor-text';
+import {
+  builtInVisitorText,
+  clipText,
+  ownVisitorTextFor,
+  resolveVisitorText,
+  visitorTextLanguage,
+  type NotFoundTextKey
+} from './visitor-text';
 
 /**
  * The page visitors see at an address the site does not have. It is built as `404.html` at the root of the
@@ -22,7 +29,11 @@ export interface NotFoundCopy {
 }
 
 /** Which visitor-text piece each part of the page reads. */
-export const NOT_FOUND_PIECES: Record<keyof NotFoundCopy, NotFoundTextKey> = { heading: 'notFoundHeading', message: 'notFoundMessage', linkLabel: 'notFoundLinkLabel' };
+export const NOT_FOUND_PIECES: Record<keyof NotFoundCopy, NotFoundTextKey> = {
+  heading: 'notFoundHeading',
+  message: 'notFoundMessage',
+  linkLabel: 'notFoundLinkLabel'
+};
 
 /** The page's built-in wording in a language: its own when there is some, English otherwise. */
 export function notFoundDefaults(language: string): NotFoundCopy {
@@ -61,14 +72,19 @@ export const NOT_FOUND_ENGLISH = { lang: 'en', dir: 'ltr' } as const;
  */
 export function notFoundEnglish(site: Wording, language?: string, direction?: TextDirection): Record<keyof NotFoundCopy, boolean> {
   const code = language ?? siteLanguage({ language: site.language ?? '' });
-  const runs = direction ?? (language === undefined ? siteDirection({ language: code, direction: site.direction }) : languageDirection(code));
+  const runs =
+    direction ?? (language === undefined ? siteDirection({ language: code, direction: site.direction }) : languageDirection(code));
   const { english } = resolveVisitorText(site, code);
   const primary = visitorTextLanguage(code).split('-')[0];
   const own = { ...ownVisitorTextFor(site, primary), ...ownVisitorTextFor(site, code) };
   // A language without built-in wording falls back to English (resolveVisitorText lists those pieces); English itself
   // needs marking only where it runs right to left.
   const marked = (key: NotFoundTextKey) => english.includes(key) || (primary === 'en' && runs === 'rtl' && !own[key]);
-  return { heading: marked(NOT_FOUND_PIECES.heading), message: marked(NOT_FOUND_PIECES.message), linkLabel: marked(NOT_FOUND_PIECES.linkLabel) };
+  return {
+    heading: marked(NOT_FOUND_PIECES.heading),
+    message: marked(NOT_FOUND_PIECES.message),
+    linkLabel: marked(NOT_FOUND_PIECES.linkLabel)
+  };
 }
 
 /** Where a host's error-document setting must point for a site published under `base` ("" or "/my-site"). */
@@ -97,7 +113,15 @@ export function notFoundLinks(site: Pick<SiteDoc, 'notFoundLinks'>): NotFoundLin
     if (!row || typeof row !== 'object') continue;
     const { label, link } = row as { label?: unknown; link?: { type?: unknown; target?: unknown } };
     const text = notFoundLinkLabel(label);
-    if (!text || !link || typeof link !== 'object' || (link.type !== 'page' && link.type !== 'collection') || typeof link.target !== 'string' || !link.target) continue;
+    if (
+      !text ||
+      !link ||
+      typeof link !== 'object' ||
+      (link.type !== 'page' && link.type !== 'collection') ||
+      typeof link.target !== 'string' ||
+      !link.target
+    )
+      continue;
     out.push({ label: text, link: { type: link.type, target: link.target } });
     if (out.length === NOT_FOUND_LINKS_MAX) break;
   }

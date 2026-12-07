@@ -55,12 +55,18 @@ function current(defId: string): { snap: ProjectSnapshot; def: ComponentDefiniti
  * Plan a change on the project as it is now and send it against that revision: refused if the project moves on
  * before it lands, never applied to another project opened meanwhile. Null when there is nothing to change.
  */
-function run(defId: string, plan: (def: ComponentDefinition) => EditOperation | null, label: string | ((def: ComponentDefinition) => string)) {
+function run(
+  defId: string,
+  plan: (def: ComponentDefinition) => EditOperation | null,
+  label: string | ((def: ComponentDefinition) => string)
+) {
   const now = current(defId);
   const op = now && plan(now.def);
   if (!now || !op) return null;
   const words = typeof label === 'string' ? label : label(now.def);
-  return getState().snapshot?.workspaceKey === now.snap.workspaceKey ? applyOps([op], words, undefined, now.snap.revision) : Promise.resolve(null);
+  return getState().snapshot?.workspaceKey === now.snap.workspaceKey
+    ? applyOps([op], words, undefined, now.snap.revision)
+    : Promise.resolve(null);
 }
 
 const KIND_WORDS: Record<UiStateSchema['type'], string> = { boolean: 'Yes or no', enum: 'Options', item: 'Active item' };
@@ -75,9 +81,18 @@ const tally = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function UiStateSection({ def, level }: { def: ComponentDefinition; level: number }) {
   const names = Object.keys(def.state ?? {});
   return (
-    <Section title="UI state" id="def-state" level={level} keepMounted scope={names.length ? tally(names.length, 'state', 'states') : undefined}>
+    <Section
+      title="UI state"
+      id="def-state"
+      level={level}
+      keepMounted
+      scope={names.length ? tally(names.length, 'state', 'states') : undefined}
+    >
       {names.length === 0 && (
-        <p className="insp-note muted">Values visitors change with the component’s buttons, such as which tab shows or whether a panel is open. Choose what a button does under When clicked.</p>
+        <p className="insp-note muted">
+          Values visitors change with the component’s buttons, such as which tab shows or whether a panel is open. Choose what a button does
+          under When clicked.
+        </p>
       )}
       {names.map((name) => (
         <StateGroup key={name} def={def} name={name} />
@@ -123,7 +138,11 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
             />
             {uses.length > 2 ? (
               // Led by what it discloses, so it is not read as opening the options below.
-              <Disclosure className="contract-uses" summaryId={`${id}-uses`} summary={`Used by ${uses.length} elements · ${KIND_WORDS[s.type]}`}>
+              <Disclosure
+                className="contract-uses"
+                summaryId={`${id}-uses`}
+                summary={`Used by ${uses.length} elements · ${KIND_WORDS[s.type]}`}
+              >
                 <ul className="contract-meta">
                   {uses.map((u) => (
                     <li key={u}>{u}</li>
@@ -159,7 +178,17 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
           label="Each placement starts on"
           hint={`This ${(def.properties[s.list] as { itemLabel?: string } | undefined)?.itemLabel?.toLowerCase() || 'item'} of ${def.properties[s.list]?.label || s.list} (the last one when a placement has fewer). Buttons in a repeat of the list make their item the active one; content there shows for it under Conditions.`}
         >
-          <select className="select sm" value={String(s.initial)} onChange={(e) => void run(def.id, (d) => initialStateOp(d, name, Number(e.target.value)), `Start ${title} at item ${Number(e.target.value) + 1}`)}>
+          <select
+            className="select sm"
+            value={String(s.initial)}
+            onChange={(e) =>
+              void run(
+                def.id,
+                (d) => initialStateOp(d, name, Number(e.target.value)),
+                `Start ${title} at item ${Number(e.target.value) + 1}`
+              )
+            }
+          >
             {itemStatePositions(def, s).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -169,7 +198,11 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
         </Field>
       ) : s.type === 'boolean' ? (
         <Field label="Each placement starts">
-          <select className="select sm" value={s.initial ? 'on' : 'off'} onChange={(e) => void run(def.id, (d) => initialStateOp(d, name, e.target.value === 'on'), `Start ${title} ${e.target.value}`)}>
+          <select
+            className="select sm"
+            value={s.initial ? 'on' : 'off'}
+            onChange={(e) => void run(def.id, (d) => initialStateOp(d, name, e.target.value === 'on'), `Start ${title} ${e.target.value}`)}
+          >
             <option value="off">Off</option>
             <option value="on">On</option>
           </select>
@@ -213,7 +246,18 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
           )}
           <AddOption def={def} name={name} label={title} />
           <Field label="Each placement starts on" controlId={`${id}-start`}>
-            <select id={`${id}-start`} className="select sm" value={s.initial} onChange={(e) => void run(def.id, (d) => initialStateOp(d, name, e.target.value), `Start ${title} at ${s.options.find((o) => o.value === e.target.value)?.label ?? e.target.value}`)}>
+            <select
+              id={`${id}-start`}
+              className="select sm"
+              value={s.initial}
+              onChange={(e) =>
+                void run(
+                  def.id,
+                  (d) => initialStateOp(d, name, e.target.value),
+                  `Start ${title} at ${s.options.find((o) => o.value === e.target.value)?.label ?? e.target.value}`
+                )
+              }
+            >
               {s.options.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
@@ -291,7 +335,11 @@ function NewState({ def }: { def: ComponentDefinition }) {
     if (problem) return setTried(true);
     setTried(false);
     const [sentLabel, sentOptions] = [label, options];
-    const done = await run(def.id, (d) => (newStateProblem(d, label, type, listed, list) ? null : addStateOp(d, label, type, listed, list)), `Add ${label.trim()} state`);
+    const done = await run(
+      def.id,
+      (d) => (newStateProblem(d, label, type, listed, list) ? null : addStateOp(d, label, type, listed, list)),
+      `Add ${label.trim()} state`
+    );
     // Only what was sent is cleared: text typed while it was being saved stays.
     if (done !== null) {
       setLabel((t) => (t === sentLabel ? '' : t));
@@ -300,7 +348,12 @@ function NewState({ def }: { def: ComponentDefinition }) {
   };
   const any = Object.keys(def.state ?? {}).length > 0;
   const button = (
-    <button className="btn btn-sm contract-add-end" disabled={!!problem} aria-describedby={shown ? `${id}-problem` : `${id}-start`} onClick={() => void add()}>
+    <button
+      className="btn btn-sm contract-add-end"
+      disabled={!!problem}
+      aria-describedby={shown ? `${id}-problem` : `${id}-start`}
+      onClick={() => void add()}
+    >
       <Plus aria-hidden="true" /> Add state
     </button>
   );
@@ -310,8 +363,23 @@ function NewState({ def }: { def: ComponentDefinition }) {
         {any ? 'Another state' : 'New state'}
       </div>
       <div className="contract-add">
-        <input className="input sm" value={label} placeholder={type === 'enum' ? 'Name, e.g. Billing' : 'Name, e.g. Menu open'} aria-label="Name of the state" aria-describedby={shown ? `${id}-problem` : undefined} aria-invalid={badName || undefined} maxLength={LABEL_MAX} onChange={(e) => setLabel(e.target.value)} onKeyDown={onEnter(() => void add())} />
-        <select className="select sm contract-kind" aria-label="Kind of state" value={type} onChange={(e) => setType(e.target.value as UiStateSchema['type'])}>
+        <input
+          className="input sm"
+          value={label}
+          placeholder={type === 'enum' ? 'Name, e.g. Billing' : 'Name, e.g. Menu open'}
+          aria-label="Name of the state"
+          aria-describedby={shown ? `${id}-problem` : undefined}
+          aria-invalid={badName || undefined}
+          maxLength={LABEL_MAX}
+          onChange={(e) => setLabel(e.target.value)}
+          onKeyDown={onEnter(() => void add())}
+        />
+        <select
+          className="select sm contract-kind"
+          aria-label="Kind of state"
+          value={type}
+          onChange={(e) => setType(e.target.value as UiStateSchema['type'])}
+        >
           <option value="enum">Options</option>
           <option value="boolean">Yes or no</option>
           {(lists.length > 0 || type === 'item') && <option value="item">Active item of a list</option>}
@@ -319,7 +387,12 @@ function NewState({ def }: { def: ComponentDefinition }) {
       </div>
       <div className="contract-add">
         {type === 'item' && (
-          <select className="select sm" aria-label="The list whose active item it holds" value={list ?? ''} onChange={(e) => setList(e.target.value)}>
+          <select
+            className="select sm"
+            aria-label="The list whose active item it holds"
+            value={list ?? ''}
+            onChange={(e) => setList(e.target.value)}
+          >
             {lists.map((l) => (
               <option key={l.name} value={l.name}>
                 {l.label}
@@ -327,7 +400,18 @@ function NewState({ def }: { def: ComponentDefinition }) {
             ))}
           </select>
         )}
-        {type === 'enum' && <input className="input sm" value={options} placeholder="Options, e.g. Monthly, Annual" aria-label="Its options, separated by commas" aria-describedby={shown ? `${id}-problem` : undefined} aria-invalid={badOptions || undefined} onChange={(e) => setOptions(e.target.value)} onKeyDown={onEnter(() => void add())} />}
+        {type === 'enum' && (
+          <input
+            className="input sm"
+            value={options}
+            placeholder="Options, e.g. Monthly, Annual"
+            aria-label="Its options, separated by commas"
+            aria-describedby={shown ? `${id}-problem` : undefined}
+            aria-invalid={badOptions || undefined}
+            onChange={(e) => setOptions(e.target.value)}
+            onKeyDown={onEnter(() => void add())}
+          />
+        )}
         {button}
       </div>
       {shown ? (
@@ -336,7 +420,11 @@ function NewState({ def }: { def: ComponentDefinition }) {
         </p>
       ) : (
         <p className="insp-note muted" id={`${id}-start`}>
-          {type === 'enum' ? 'Each placement starts on the first option.' : type === 'item' ? 'Each placement starts on the first item.' : 'Each placement starts off.'}
+          {type === 'enum'
+            ? 'Each placement starts on the first option.'
+            : type === 'item'
+              ? 'Each placement starts on the first item.'
+              : 'Each placement starts off.'}
         </p>
       )}
     </div>
@@ -365,7 +453,11 @@ export function ClickActionSection({ def, node, level }: { def: ComponentDefinit
             label="Also changes"
             controlId={id}
             hint="The button keeps its link. With no link it only does this, and every placement shows it."
-            error={!known && action ? `This changes “${action.state}” in a way the component’s UI state no longer allows. Choose another, or clear it.` : undefined}
+            error={
+              !known && action
+                ? `This changes “${action.state}” in a way the component’s UI state no longer allows. Choose another, or clear it.`
+                : undefined
+            }
           >
             <select
               id={id}
@@ -373,7 +465,12 @@ export function ClickActionSection({ def, node, level }: { def: ComponentDefinit
               value={known ? key : `missing:${key}`}
               onChange={(e) => {
                 const choice = choices.find((c) => c.key === e.target.value);
-                if (choice) void run(def.id, (d) => clickActionOp(d, node, choice), choice.action ? `${choice.label} when ${name} is clicked` : `Clear what ${name} changes`);
+                if (choice)
+                  void run(
+                    def.id,
+                    (d) => clickActionOp(d, node, choice),
+                    choice.action ? `${choice.label} when ${name} is clicked` : `Clear what ${name} changes`
+                  );
               }}
             >
               {choices.map((c) => (
@@ -391,13 +488,20 @@ export function ClickActionSection({ def, node, level }: { def: ComponentDefinit
               hint="After the last option it goes back to the first (and before the first, to the last)."
               onChange={(v) => {
                 const choice = choices.find((c) => c.key === key);
-                if (choice) void run(def.id, (d) => (still(d) ? clickActionOp(d, still(d)!, choice, v) : null), v ? `Go round when ${name} is clicked` : `Stop at the end when ${name} is clicked`);
+                if (choice)
+                  void run(
+                    def.id,
+                    (d) => (still(d) ? clickActionOp(d, still(d)!, choice, v) : null),
+                    v ? `Go round when ${name} is clicked` : `Stop at the end when ${name} is clicked`
+                  );
               }}
             />
           )}
         </>
       ) : (
-        <p className="insp-note muted">Add UI state to the component (UI state, on the whole component) to make this button switch a tab or open a panel.</p>
+        <p className="insp-note muted">
+          Add UI state to the component (UI state, on the whole component) to make this button switch a tab or open a panel.
+        </p>
       )}
     </Section>
   );
@@ -420,7 +524,13 @@ export function OverlaySection({ def, node, level }: { def: ComponentDefinition;
   const known = !mode || (OVERLAY_MODES as readonly string[]).includes(mode);
   const opens = overlayOpensWhen(def, node);
   return (
-    <Section title="Dialog or drawer" id="def-overlay" level={level} defaultOpen={!!mode} scope={mode ? (known ? OVERLAY_LABEL[mode] : String(mode)) : undefined}>
+    <Section
+      title="Dialog or drawer"
+      id="def-overlay"
+      level={level}
+      defaultOpen={!!mode}
+      scope={mode ? (known ? OVERLAY_LABEL[mode] : String(mode)) : undefined}
+    >
       <Field
         label="Show it"
         controlId={id}
@@ -429,8 +539,8 @@ export function OverlaySection({ def, node, level }: { def: ComponentDefinition;
           !mode && refusal
             ? `This container ${refusal}`
             : mode && !refusal && opens
-            ? `Over the page while ${opens}: its buttons open and close it, and Escape closes it. Preview it open in Component Studio to edit what is inside.`
-            : undefined
+              ? `Over the page while ${opens}: its buttons open and close it, and Escape closes it. Preview it open in Component Studio to edit what is inside.`
+              : undefined
         }
       >
         <select
@@ -439,7 +549,13 @@ export function OverlaySection({ def, node, level }: { def: ComponentDefinition;
           value={mode ?? ''}
           onChange={(e) => {
             const next = (e.target.value || null) as OverlayMode | null;
-            void run(def.id, (d) => overlayOp(d, node, next), next ? `Show ${node.name?.trim() || 'container'} as a ${next === 'dialog' ? 'dialog' : 'drawer'}` : `Show ${node.name?.trim() || 'container'} in its place`);
+            void run(
+              def.id,
+              (d) => overlayOp(d, node, next),
+              next
+                ? `Show ${node.name?.trim() || 'container'} as a ${next === 'dialog' ? 'dialog' : 'drawer'}`
+                : `Show ${node.name?.trim() || 'container'} in its place`
+            );
           }}
         >
           <option value="">In its place</option>

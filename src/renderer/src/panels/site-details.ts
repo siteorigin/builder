@@ -1,6 +1,14 @@
 import type { PageDoc, SiteDoc } from '@shared/types';
 import { checkSiteUrl } from '@shared/public-url';
-import { isLanguageCode, languageDirection, pageDirection, pageLanguage, sameLanguage, siteLanguage, type TextDirection } from '@shared/languages';
+import {
+  isLanguageCode,
+  languageDirection,
+  pageDirection,
+  pageLanguage,
+  sameLanguage,
+  siteLanguage,
+  type TextDirection
+} from '@shared/languages';
 import { showsNothing } from '@shared/not-found';
 import { NOT_FOUND_TEXT_KEYS, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
@@ -50,10 +58,117 @@ export function notFoundScope(site: Pick<SiteDoc, 'visitorText'>): string | unde
  * is, so "French" is fr and "French (Canada)" is fr-CA. Codes outside the list are still typed as codes.
  */
 const NAMED_LANGUAGES = [
-  'en', 'en-GB', 'en-US', 'en-AU', 'en-CA', 'en-NZ', 'en-IE', 'en-ZA', 'en-IN', 'fr', 'fr-CA', 'fr-BE', 'fr-CH', 'de', 'de-AT', 'de-CH', 'es', 'es-MX', 'es-419', 'it', 'pt', 'pt-BR', 'pt-PT',
-  'nl', 'nl-BE', 'sv', 'da', 'nb', 'nn', 'no', 'fi', 'is', 'pl', 'cs', 'sk', 'sl', 'hr', 'sr', 'bs', 'hu', 'ro', 'bg', 'el', 'ru', 'uk', 'be', 'lt', 'lv', 'et', 'ga', 'cy', 'mt', 'sq', 'mk',
-  'tr', 'ka', 'hy', 'az', 'kk', 'he', 'ar', 'fa', 'ur', 'ps', 'ku', 'hi', 'bn', 'pa', 'gu', 'mr', 'ta', 'te', 'kn', 'ml', 'si', 'ne', 'ja', 'ko', 'zh', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'id',
-  'ms', 'tl', 'fil', 'km', 'lo', 'my', 'mn', 'af', 'zu', 'xh', 'st', 'tn', 'sw', 'am', 'yo', 'ig', 'ha', 'so', 'mi', 'sm', 'to', 'haw', 'eu', 'ca', 'gl', 'eo', 'la'
+  'en',
+  'en-GB',
+  'en-US',
+  'en-AU',
+  'en-CA',
+  'en-NZ',
+  'en-IE',
+  'en-ZA',
+  'en-IN',
+  'fr',
+  'fr-CA',
+  'fr-BE',
+  'fr-CH',
+  'de',
+  'de-AT',
+  'de-CH',
+  'es',
+  'es-MX',
+  'es-419',
+  'it',
+  'pt',
+  'pt-BR',
+  'pt-PT',
+  'nl',
+  'nl-BE',
+  'sv',
+  'da',
+  'nb',
+  'nn',
+  'no',
+  'fi',
+  'is',
+  'pl',
+  'cs',
+  'sk',
+  'sl',
+  'hr',
+  'sr',
+  'bs',
+  'hu',
+  'ro',
+  'bg',
+  'el',
+  'ru',
+  'uk',
+  'be',
+  'lt',
+  'lv',
+  'et',
+  'ga',
+  'cy',
+  'mt',
+  'sq',
+  'mk',
+  'tr',
+  'ka',
+  'hy',
+  'az',
+  'kk',
+  'he',
+  'ar',
+  'fa',
+  'ur',
+  'ps',
+  'ku',
+  'hi',
+  'bn',
+  'pa',
+  'gu',
+  'mr',
+  'ta',
+  'te',
+  'kn',
+  'ml',
+  'si',
+  'ne',
+  'ja',
+  'ko',
+  'zh',
+  'zh-Hans',
+  'zh-Hant',
+  'th',
+  'vi',
+  'id',
+  'ms',
+  'tl',
+  'fil',
+  'km',
+  'lo',
+  'my',
+  'mn',
+  'af',
+  'zu',
+  'xh',
+  'st',
+  'tn',
+  'sw',
+  'am',
+  'yo',
+  'ig',
+  'ha',
+  'so',
+  'mi',
+  'sm',
+  'to',
+  'haw',
+  'eu',
+  'ca',
+  'gl',
+  'eo',
+  'la'
 ];
 const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -86,7 +201,11 @@ export function directionHint(site: Pick<SiteDoc, 'language' | 'direction'>, sho
   const explicit = site.direction === 'ltr' || site.direction === 'rtl';
   // One line, and only the direction worth knowing: left to right goes without saying for a left-to-right site. The
   // page open in another language comes first, since it is the one the author is looking at.
-  const own = explicit ? 'Other-language pages keep their direction' : languageDirection(language) === 'rtl' ? `${namedLanguage(language) ?? language} · right to left` : '';
+  const own = explicit
+    ? 'Other-language pages keep their direction'
+    : languageDirection(language) === 'rtl'
+      ? `${namedLanguage(language) ?? language} · right to left`
+      : '';
   if (!shown) return own;
   const page = pageLanguage(site, shown);
   if (sameLanguage(page, language)) return own;

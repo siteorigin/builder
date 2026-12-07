@@ -42,10 +42,26 @@ export function readLineage(v: unknown): ComponentLineage | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const l = v as Record<string, unknown>;
   const c = l.copyOf as Record<string, unknown> | undefined;
-  if (c !== undefined && (!c || typeof c !== 'object' || !text(c.id, 200) || (c.name !== undefined && !text(c.name, 200)) || (c.owner !== undefined && c.owner !== 'theme' && c.owner !== 'project'))) return null;
+  if (
+    c !== undefined &&
+    (!c ||
+      typeof c !== 'object' ||
+      !text(c.id, 200) ||
+      (c.name !== undefined && !text(c.name, 200)) ||
+      (c.owner !== undefined && c.owner !== 'theme' && c.owner !== 'project'))
+  )
+    return null;
   if ((l.importedFrom !== undefined && !text(l.importedFrom, 200)) || (l.ai !== undefined && l.ai !== true)) return null;
   return {
-    ...(c ? { copyOf: { id: c.id as string, ...(c.name ? { name: c.name as string } : {}), ...(c.owner ? { owner: c.owner as ComponentDefinition['owner'] } : {}) } } : {}),
+    ...(c
+      ? {
+          copyOf: {
+            id: c.id as string,
+            ...(c.name ? { name: c.name as string } : {}),
+            ...(c.owner ? { owner: c.owner as ComponentDefinition['owner'] } : {})
+          }
+        }
+      : {}),
     ...(l.importedFrom ? { importedFrom: l.importedFrom as string } : {}),
     ...(l.ai ? { ai: true as const } : {})
   };
@@ -57,9 +73,13 @@ export function readLineage(v: unknown): ComponentLineage | null {
  * component is the theme's in every project. Undefined for a project's own component from a package that doesn't say
  * which project (one made by hand): it shares an origin with nothing.
  */
-export function originFields(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): { importedFrom: string; importedFromProject?: string } | undefined {
+export function originFields(
+  def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>,
+  projectId: string | undefined
+): { importedFrom: string; importedFromProject?: string } | undefined {
   const p = def.provenance;
-  if (p?.importedFrom) return { importedFrom: p.importedFrom, ...(p.importedFromProject ? { importedFromProject: p.importedFromProject } : {}) };
+  if (p?.importedFrom)
+    return { importedFrom: p.importedFrom, ...(p.importedFromProject ? { importedFromProject: p.importedFromProject } : {}) };
   if (def.owner !== 'project') return { importedFrom: def.id };
   return projectId ? { importedFrom: def.id, importedFromProject: projectId } : undefined;
 }
@@ -80,7 +100,9 @@ type ThemeCopy = { definitionId: string; label: string; theme?: { packId: string
 export function themeCopyHere(state: ProjectState, copy: ThemeCopy): ComponentDefinition | undefined {
   const theme = copy.theme;
   const def = theme && Object.hasOwn(state.components, copy.definitionId) ? state.components[copy.definitionId] : undefined;
-  return def && theme && def.componentId === theme.componentId && (def.provenance?.pack ?? state.site.themeId) === theme.packId ? def : undefined;
+  return def && theme && def.componentId === theme.componentId && (def.provenance?.pack ?? state.site.themeId) === theme.packId
+    ? def
+    : undefined;
 }
 
 /**
@@ -91,7 +113,6 @@ export function themeCopyRefusal(state: ProjectState, copy: ThemeCopy): string |
   if (!copy.theme || state.site.themeId === copy.theme.packId || themeCopyHere(state, copy)) return null;
   return `Nothing was pasted. ${copy.label} comes with the ${copy.theme.packName} theme, which this project doesn’t use.`;
 }
-
 
 /**
  * Whether `def` is a version of the component `originalId` of the author's own (#3473): a copy of it, or a copy of a
@@ -128,4 +149,5 @@ export function versionIndex(components: ProjectState['components']): Map<string
 }
 
 /** The author's own versions of the component `originalId` (see isVersionOf), by name. */
-export const versionsOf = (components: ProjectState['components'], originalId: string): ComponentDefinition[] => versionIndex(components).get(originalId) ?? [];
+export const versionsOf = (components: ProjectState['components'], originalId: string): ComponentDefinition[] =>
+  versionIndex(components).get(originalId) ?? [];

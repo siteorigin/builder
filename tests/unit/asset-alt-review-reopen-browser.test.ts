@@ -73,13 +73,25 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: { ...Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])), '@renderer': resolve('src/renderer/src') } },
+    resolve: {
+      alias: {
+        ...Object.fromEntries(
+          ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+        ),
+        '@renderer': resolve('src/renderer/src')
+      }
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'asset-alt-reopen',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : /\.(css|svg|png|woff2?)(\?.*)?$/.test(id) && importer && existsSync(resolve(dirname(importer), id.replace(/\?.*$/, ''))) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry'
+            ? id
+            : /\.(css|svg|png|woff2?)(\?.*)?$/.test(id) && importer && existsSync(resolve(dirname(importer), id.replace(/\?.*$/, '')))
+              ? '\0empty'
+              : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? 'export default ""' : null)
       }
     ],
@@ -90,7 +102,19 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-const image = (id: string, name: string, altSuggestion: string): AssetRecord => ({ id, name, file: `static/assets/${id}.jpg`, mime: 'image/jpeg', bytes: 2000, width: 1600, height: 900, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z', altSuggestion });
+const image = (id: string, name: string, altSuggestion: string): AssetRecord => ({
+  id,
+  name,
+  file: `static/assets/${id}.jpg`,
+  mime: 'image/jpeg',
+  bytes: 2000,
+  width: 1600,
+  height: 900,
+  hash: id,
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  altSuggestion
+});
 
 /** A blank site with the tide photo on Home, described in words of its own, and a photo of mussels in the library. */
 function site(): { state: ProjectState; owner: OwnerRef; nodeId: string } {
@@ -101,9 +125,16 @@ function site(): { state: ProjectState; owner: OwnerRef; nodeId: string } {
     { type: 'asset.add', asset: image('a_mussels', 'Mussels', 'Mussels packed on a dark rock') },
     { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }
   ]);
-  r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: r.results.at(-1)!.nodeId as string, slot: 'content', primitive: 'image' }]);
+  r = applyOperations(r.state, [
+    { type: 'node.insert', owner, parentId: r.results.at(-1)!.nodeId as string, slot: 'content', primitive: 'image' }
+  ]);
   const nodeId = r.results[0].nodeId as string;
-  return { state: applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId: 'a_tide', alt: OWN } }]).state, owner, nodeId };
+  return {
+    state: applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId: 'a_tide', alt: OWN } }])
+      .state,
+    owner,
+    nodeId
+  };
 }
 
 describe.skipIf(!browserInstalled)('an unfinished alt text check, after the project reopens (#1864)', { timeout: 60_000 }, () => {
@@ -129,7 +160,10 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><aside class="side-panel" style="width: 320px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><aside class="side-panel" style="width: 320px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -139,10 +173,18 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
   });
 
   type Snap = { workspaceKey?: string; revision: number; assetUsage?: Record<string, number>; history?: unknown; localState?: unknown };
-  const call = (fn: 'mount' | 'reopen' | 'receive', s: ProjectState, more: Snap) => page.evaluate(([f, x, m]) => (globalThis as unknown as { so: Record<string, (s: unknown, m: unknown) => void> }).so[f as string](x, m), [fn, s, more] as unknown[]);
+  const call = (fn: 'mount' | 'reopen' | 'receive', s: ProjectState, more: Snap) =>
+    page.evaluate(
+      ([f, x, m]) => (globalThis as unknown as { so: Record<string, (s: unknown, m: unknown) => void> }).so[f as string](x, m),
+      [fn, s, more] as unknown[]
+    );
   const show = (id: string) => page.evaluate((x) => (globalThis as unknown as { so: { show(id: string): void } }).so.show(x), id);
   const saved = (key: string) => page.evaluate((k) => (globalThis as unknown as { saved: Record<string, unknown> }).saved[k] ?? {}, key);
-  const history = (applied: boolean) => ({ canUndo: applied, canRedo: !applied, entries: [{ id: 'e_replace', label: 'Replace Tide pools', source: 'user', time: '2026-11-29T00:00:00.000Z', revision: 2, applied }] });
+  const history = (applied: boolean) => ({
+    canUndo: applied,
+    canRedo: !applied,
+    entries: [{ id: 'e_replace', label: 'Replace Tide pools', source: 'user', time: '2026-11-29T00:00:00.000Z', revision: 2, applied }]
+  });
   const note = () => page.getByTestId('asset-alt-review');
   /** The details of the image named `name`, once they show. */
   const details = (name: string) => page.locator('.asset-detail .asset-ident h4', { hasText: name }).waitFor();
@@ -153,10 +195,18 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
     const { state, owner, nodeId } = site();
     const replaced = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_tide', withAssetId: 'a_mussels' }]);
     expect(replaced.results[0].altReview).toHaveLength(1);
-    await page.evaluate((r) => ((globalThis as unknown as { applied: unknown }).applied = r), { ok: true, revision: 2, entryId: 'e_replace', results: replaced.results });
+    await page.evaluate((r) => ((globalThis as unknown as { applied: unknown }).applied = r), {
+      ok: true,
+      revision: 2,
+      entryId: 'e_replace',
+      results: replaced.results
+    });
     await call('mount', state, { revision: 1, assetUsage: { a_tide: 1 } });
     await show('a_tide');
-    await page.getByRole('button', { name: /Replace everywhere/ }).first().click();
+    await page
+      .getByRole('button', { name: /Replace everywhere/ })
+      .first()
+      .click();
     await page.locator('.asset-replace [data-asset="a_mussels"]').click();
     await call('receive', replaced.state, { revision: 2, assetUsage: { a_mussels: 1 }, history: history(true) });
     await note().waitFor();
@@ -164,25 +214,37 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
     // What the project's workspace file holds when it closes.
     const local = await saved('w');
     // Only what outlives the opening: which snapshot the check waited for is not saved.
-    expect(local).toEqual({ altReviews: [{ entryId: 'e_replace', assetId: 'a_tide', withId: 'a_mussels', review: replaced.results[0].altReview }] });
+    expect(local).toEqual({
+      altReviews: [{ entryId: 'e_replace', assetId: 'a_tide', withId: 'a_mussels', review: replaced.results[0].altReview }]
+    });
     return { before: state, after: replaced.state, local, owner, nodeId };
   }
 
   it('offers the check again with both images, goes to the element, and is gone for good once Done', async () => {
     const { after, local, owner, nodeId } = await replaceAndClose();
     // Opened again: a new opening, whose revisions start afresh, with History read back from the project.
-    await call('reopen', after, { workspaceKey: 'w2', revision: 1, assetUsage: { a_mussels: 1 }, history: history(true), localState: local });
+    await call('reopen', after, {
+      workspaceKey: 'w2',
+      revision: 1,
+      assetUsage: { a_mussels: 1 },
+      history: history(true),
+      localState: local
+    });
     await show('a_tide');
     await note().waitFor();
     // Nothing was let go as it opened, so nothing was written.
     expect(await saved('w2')).toEqual({});
     expect(await note().locator('[id^="asset-alt-review-title"]').textContent()).toBe('Check the alt text in one place.');
-    expect(await words()).toBe('Check the alt text in one place. It now shows Mussels, but its alt text was written for this image, or is empty.');
+    expect(await words()).toBe(
+      'Check the alt text in one place. It now shows Mussels, but its alt text was written for this image, or is empty.'
+    );
     expect(await note().locator('.asset-alt-text').allTextContents()).toEqual([`Kept its own: “${OWN}”`]);
     // The replacement offers the same check, naming the picture its words were written for.
     await show('a_mussels');
     await note().waitFor();
-    expect(await words()).toBe('Check the alt text in one place. It now shows this image, but its alt text was written for Tide pools, or is empty.');
+    expect(await words()).toBe(
+      'Check the alt text in one place. It now shows this image, but its alt text was written for Tide pools, or is empty.'
+    );
     // Its row goes to the element on Home.
     await note().getByRole('button', { name: /Home/ }).click();
     await expect.poll(() => page.evaluate('so.selection()')).toMatchObject({ owner, nodeId });
@@ -194,7 +256,13 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
     expect(await note().count()).toBe(0);
     const done = await saved('w2');
     expect(done).toHaveProperty('altReviews', []);
-    await call('reopen', after, { workspaceKey: 'w3', revision: 1, assetUsage: { a_mussels: 1 }, history: history(true), localState: done });
+    await call('reopen', after, {
+      workspaceKey: 'w3',
+      revision: 1,
+      assetUsage: { a_mussels: 1 },
+      history: history(true),
+      localState: done
+    });
     await show('a_mussels');
     await details('Mussels');
     expect(await note().count()).toBe(0);
@@ -202,7 +270,13 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
 
   it('hides the check while the replacement is undone, and offers it again once redone', async () => {
     const { before, after, local } = await replaceAndClose();
-    await call('reopen', before, { workspaceKey: 'w2', revision: 1, assetUsage: { a_tide: 1 }, history: history(false), localState: local });
+    await call('reopen', before, {
+      workspaceKey: 'w2',
+      revision: 1,
+      assetUsage: { a_tide: 1 },
+      history: history(false),
+      localState: local
+    });
     await show('a_tide');
     await details('Tide pools');
     expect(await note().count()).toBe(0);
@@ -217,15 +291,31 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
     const { after, local, owner, nodeId } = await replaceAndClose();
     // The original, no longer used, removed: the replacement still offers the check.
     const removed = applyOperations(after, [{ type: 'asset.remove', assetId: 'a_tide' }]).state;
-    await call('reopen', removed, { workspaceKey: 'w2', revision: 1, assetUsage: { a_mussels: 1 }, history: history(true), localState: local });
+    await call('reopen', removed, {
+      workspaceKey: 'w2',
+      revision: 1,
+      assetUsage: { a_mussels: 1 },
+      history: history(true),
+      localState: local
+    });
     await show('a_mussels');
     await note().waitFor();
-    expect(await words()).toBe('Check the alt text in one place. It now shows this image, but its alt text was written for the image this one replaced, or is empty.');
+    expect(await words()).toBe(
+      'Check the alt text in one place. It now shows this image, but its alt text was written for the image this one replaced, or is empty.'
+    );
     // Given new words, there is nothing left to check: not now, nor once the project opens again.
-    const described = applyOperations(removed, [{ type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId: 'a_mussels', alt: 'Mussels on the shelf' } }]).state;
+    const described = applyOperations(removed, [
+      { type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId: 'a_mussels', alt: 'Mussels on the shelf' } }
+    ]).state;
     await call('receive', described, { revision: 2, assetUsage: { a_mussels: 1 }, history: history(true) });
     await expect.poll(() => note().count()).toBe(0);
-    await call('reopen', described, { workspaceKey: 'w3', revision: 1, assetUsage: { a_mussels: 1 }, history: history(true), localState: local });
+    await call('reopen', described, {
+      workspaceKey: 'w3',
+      revision: 1,
+      assetUsage: { a_mussels: 1 },
+      history: history(true),
+      localState: local
+    });
     await show('a_mussels');
     await details('Mussels');
     expect(await note().count()).toBe(0);
@@ -236,10 +326,18 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
   it('keeps the check of a replacement that lands after another image was opened', async () => {
     const { state } = site();
     const replaced = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_tide', withAssetId: 'a_mussels' }]);
-    await page.evaluate((r) => Object.assign(globalThis, { applied: r, hold: true }), { ok: true, revision: 2, entryId: 'e_replace', results: replaced.results });
+    await page.evaluate((r) => Object.assign(globalThis, { applied: r, hold: true }), {
+      ok: true,
+      revision: 2,
+      entryId: 'e_replace',
+      results: replaced.results
+    });
     await call('mount', state, { revision: 1, assetUsage: { a_tide: 1 } });
     await show('a_tide');
-    await page.getByRole('button', { name: /Replace everywhere/ }).first().click();
+    await page
+      .getByRole('button', { name: /Replace everywhere/ })
+      .first()
+      .click();
     await page.locator('.asset-replace [data-asset="a_mussels"]').click();
     // While it is being saved, the author opens the other image; then the save answers.
     await show('a_mussels');
@@ -247,8 +345,16 @@ describe.skipIf(!browserInstalled)('an unfinished alt text check, after the proj
     await page.evaluate('release()');
     await call('receive', replaced.state, { revision: 2, assetUsage: { a_mussels: 1 }, history: history(true) });
     await note().waitFor();
-    await expect.poll(() => saved('w')).toEqual({ altReviews: [{ entryId: 'e_replace', assetId: 'a_tide', withId: 'a_mussels', review: replaced.results[0].altReview }] });
-    await call('reopen', replaced.state, { workspaceKey: 'w2', revision: 1, assetUsage: { a_mussels: 1 }, history: history(true), localState: await saved('w') });
+    await expect
+      .poll(() => saved('w'))
+      .toEqual({ altReviews: [{ entryId: 'e_replace', assetId: 'a_tide', withId: 'a_mussels', review: replaced.results[0].altReview }] });
+    await call('reopen', replaced.state, {
+      workspaceKey: 'w2',
+      revision: 1,
+      assetUsage: { a_mussels: 1 },
+      history: history(true),
+      localState: await saved('w')
+    });
     await show('a_tide');
     await note().waitFor();
     expect(await note().locator('.asset-alt-text').allTextContents()).toEqual([`Kept its own: “${OWN}”`]);

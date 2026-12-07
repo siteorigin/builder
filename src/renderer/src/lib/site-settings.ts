@@ -98,14 +98,21 @@ export function siteSectionShown(section: SiteSettingsSection, s: Pick<State, 'r
   if (section !== 'site-deployment' && section !== 'site-endpoints') return true;
   if (s.remote.phase === 'admitted') return false;
   if (s.settings?.developerMode) return true;
-  return section === 'site-deployment' && !!s.snapshot && (runsOnNode(s.snapshot.state.site) || choosesDeployTarget(s.snapshot.state.site, false));
+  return (
+    section === 'site-deployment' &&
+    !!s.snapshot &&
+    (runsOnNode(s.snapshot.state.site) || choosesDeployTarget(s.snapshot.state.site, false))
+  );
 }
 
 /**
  * A group as the editor names it now: Deployment alone while its API endpoints wait for Developer mode, so its row and
  * heading never promise a section that is not there.
  */
-export function namedSiteSettingsGroup<G extends { id: SiteSettingsGroup; label: string; description: string }>(g: G, endpoints: boolean): G {
+export function namedSiteSettingsGroup<G extends { id: SiteSettingsGroup; label: string; description: string }>(
+  g: G,
+  endpoints: boolean
+): G {
   return g.id === 'deployment' && !endpoints ? { ...g, ...SITE_DEPLOYMENT_ALONE } : g;
 }
 
@@ -119,20 +126,27 @@ export function siteSettingsGroups(s: Pick<State, 'snapshot' | 'remote' | 'setti
   if (!snap) return [];
   const site = siteGroupsOffered(s);
   const project = !isRemoteShell(s) && canSetContentMode(snap);
-  return SITE_SETTINGS_GROUPS.filter((g) => (g.id === 'project' ? project : site && (g.id === 'details' || g.sections.some((x) => siteSectionShown(x, s))))).map((g) => g.id);
+  return SITE_SETTINGS_GROUPS.filter((g) =>
+    g.id === 'project' ? project : site && (g.id === 'details' || g.sections.some((x) => siteSectionShown(x, s)))
+  ).map((g) => g.id);
 }
 
 /** Whether the editor offers Site settings now: any of its groups (see siteSettingsGroups). */
-export const siteSettingsOffered = (s: Pick<State, 'snapshot' | 'remote' | 'settings'> = getState()): boolean => siteSettingsGroups(s).length > 0;
+export const siteSettingsOffered = (s: Pick<State, 'snapshot' | 'remote' | 'settings'> = getState()): boolean =>
+  siteSettingsGroups(s).length > 0;
 
 /** Whether Site settings lists `group` now (see siteSettingsGroups). */
-export const siteSettingsGroupShown = (group: SiteSettingsGroup, s: Pick<State, 'remote' | 'settings' | 'snapshot'> = getState()): boolean => siteSettingsGroups(s).includes(group);
+export const siteSettingsGroupShown = (
+  group: SiteSettingsGroup,
+  s: Pick<State, 'remote' | 'settings' | 'snapshot'> = getState()
+): boolean => siteSettingsGroups(s).includes(group);
 
 /** Why `section` is not shown now, as the author is told when something asks for it. */
 export function sectionRefusal(section: SiteSettingsSection, s: Pick<State, 'remote'>): string {
   const name = SITE_SETTINGS_SECTION_NAMES[section];
   if (s.remote.phase === 'admitted') return `${name} is set on the project’s own computer.`;
-  if (section === 'site-deployment') return 'Where the website is deployed is set in Site settings with Developer mode on, in App settings > General.';
+  if (section === 'site-deployment')
+    return 'Where the website is deployed is set in Site settings with Developer mode on, in App settings > General.';
   return `${name} shows in Site settings with Developer mode on, in App settings > General.`;
 }
 
@@ -171,7 +185,10 @@ export function openApiEndpoints(): boolean {
   return openSiteSettings(null, { section: 'site-endpoints', control: '#ep-env-label' });
 }
 
-export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[] } = {}): boolean {
+export function openSiteSettings(
+  field?: SiteDetailsField | null,
+  opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[] } = {}
+): boolean {
   const s = getState();
   if (!s.snapshot) return false;
   const { section } = opts;
@@ -194,11 +211,21 @@ export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?
   const step = () => {
     const now = getState();
     // Left, another project open, a newer request, or the group or section gone (access lost): this one is let go.
-    if (asked !== request || now.workspace !== 'site' || now.snapshot?.workspaceKey !== opening || (group && !siteSettingsGroups(now).includes(group)) || (section && !siteSectionShown(section, now))) return;
+    if (
+      asked !== request ||
+      now.workspace !== 'site' ||
+      now.snapshot?.workspaceKey !== opening ||
+      (group && !siteSettingsGroups(now).includes(group)) ||
+      (section && !siteSectionShown(section, now))
+    )
+      return;
     const view = document.querySelector<HTMLElement>('.site-settings-view');
     const box = section ? view?.querySelector<HTMLElement>(`[data-section="${section}"]`) : view;
     // The first of the controls asked for that shows.
-    const find = (within: HTMLElement) => (typeof control === 'string' ? [control] : (control ?? [])).map((c) => within.querySelector<HTMLElement>(c)).find((e) => e && e.getClientRects().length) ?? null;
+    const find = (within: HTMLElement) =>
+      (typeof control === 'string' ? [control] : (control ?? []))
+        .map((c) => within.querySelector<HTMLElement>(c))
+        .find((e) => e && e.getClientRects().length) ?? null;
     let el: HTMLElement | null = null;
     if (section && box && box.getClientRects().length) {
       // Its body opens once it is built (a group is built the first time it shows): asked again until the control is there.
@@ -211,7 +238,14 @@ export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?
       // A section whose body is still loading its code (API endpoints, the first time; panels/Deferred.tsx) is waited
       // for, the control asked for coming with it.
       const loading = !!box.querySelector('.dialog-loading[role="status"]');
-      if ((!el || !el.getClientRects().length) && control && frames >= CONTROL_FRAMES && !loading && (!fold || fold.getAttribute('aria-expanded') === 'true')) el = head;
+      if (
+        (!el || !el.getClientRects().length) &&
+        control &&
+        frames >= CONTROL_FRAMES &&
+        !loading &&
+        (!fold || fold.getAttribute('aria-expanded') === 'true')
+      )
+        el = head;
     } else if (!section && box && control) el = find(box);
     if (el && el.getClientRects().length) {
       el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -243,4 +277,5 @@ export function revealSiteSection(section: SiteSettingsSection): void {
 }
 
 /** Open Site settings' Project group (#2897) at `field`, or at its heading with none. */
-export const openProjectSettings = (field?: ProjectSettingsField | null): boolean => openSiteSettings(null, { group: 'project', control: field ? PROJECT_SETTINGS_CONTROLS[field] : '#site-settings-project' });
+export const openProjectSettings = (field?: ProjectSettingsField | null): boolean =>
+  openSiteSettings(null, { group: 'project', control: field ? PROJECT_SETTINGS_CONTROLS[field] : '#site-settings-project' });

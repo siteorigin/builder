@@ -10,7 +10,14 @@ export { pickImagesField } from '@shared/image-lists';
  * The six invented rows a Gallery started with before it started empty. A project made then still has them, in its
  * galleries and in its own copy of the component, so they are still recognised as samples there.
  */
-const EARLIER_SAMPLES: ListItem[] = ['Garden room, Ashford', 'Kitchen, Millbrook', 'Studio, Harbour Lane', 'Living room, Westfield', 'Library, Old Mill', 'Courtyard, Elm Street'].map((caption, i) => ({
+const EARLIER_SAMPLES: ListItem[] = [
+  'Garden room, Ashford',
+  'Kitchen, Millbrook',
+  'Studio, Harbour Lane',
+  'Living room, Westfield',
+  'Library, Old Mill',
+  'Courtyard, Elm Street'
+].map((caption, i) => ({
   id: `item-${i + 1}`,
   image: { assetId: null, alt: '' },
   caption
@@ -19,7 +26,12 @@ const EARLIER_SAMPLES: ListItem[] = ['Garden room, Ashford', 'Kitchen, Millbrook
 /** A value written the same way whatever order its keys were stored in. */
 function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
-  if (v && typeof v === 'object') return `{${Object.keys(v).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}`;
+  if (v && typeof v === 'object')
+    return `{${Object.keys(v)
+      .sort()
+      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
   return JSON.stringify(v ?? null);
 }
 
@@ -37,7 +49,8 @@ function sameRow(schema: Pick<ListProp, 'fields'>, a: ListItem, b: ListItem): bo
   });
 }
 
-const noImage = (schema: Pick<ListProp, 'fields'>, it: ListItem) => Object.entries(schema.fields).every(([k, f]) => f.type !== 'image' || !(it[k] as Partial<ImageValue> | undefined)?.assetId);
+const noImage = (schema: Pick<ListProp, 'fields'>, it: ListItem) =>
+  Object.entries(schema.fields).every(([k, f]) => f.type !== 'image' || !(it[k] as Partial<ImageValue> | undefined)?.assetId);
 
 /**
  * The rows of a list that are still untouched samples: no image chosen, and every field as one of the component's
@@ -46,7 +59,8 @@ const noImage = (schema: Pick<ListProp, 'fields'>, it: ListItem) => Object.entri
  */
 export function sampleRows(schema: Pick<ListProp, 'fields' | 'default'>, items: ListItem[]): string[] {
   const pool: ListItem[] = [];
-  for (const row of [...(schema.default ?? []), ...EARLIER_SAMPLES]) if (noImage(schema, row) && !pool.some((p) => sameRow(schema, p, row))) pool.push(row);
+  for (const row of [...(schema.default ?? []), ...EARLIER_SAMPLES])
+    if (noImage(schema, row) && !pool.some((p) => sameRow(schema, p, row))) pool.push(row);
   const out: string[] = [];
   for (const it of items) {
     if (!noImage(schema, it)) continue;
@@ -65,7 +79,9 @@ export function sampleRows(schema: Pick<ListProp, 'fields' | 'default'>, items: 
  */
 export function startingSamples(schema: Pick<ListProp, 'fields' | 'default'>, items: ListItem[]): boolean {
   if (!items.length || !items.every((it) => noImage(schema, it))) return false;
-  return [schema.default ?? [], EARLIER_SAMPLES].some((rows) => rows.length === items.length && rows.every((row, i) => sameRow(schema, items[i], row)));
+  return [schema.default ?? [], EARLIER_SAMPLES].some(
+    (rows) => rows.length === items.length && rows.every((row, i) => sameRow(schema, items[i], row))
+  );
 }
 
 /** What an empty list that takes several images says, in its own words: a Gallery's "No images yet", a Carousel's "No slides yet". */
@@ -120,7 +136,9 @@ const images = (n: number) => `${n} ${n === 1 ? 'image' : 'images'}`;
 /** What the choice says while it is too big for the list, or null while it fits. */
 export function overNote(count: number, room: number): string | null {
   if (count <= room) return null;
-  return room === 0 ? `This gallery is full. Leave out ${images(count)}, or remove rows from the gallery first.` : `This gallery has room for ${room} more ${room === 1 ? 'image' : 'images'}. Leave out ${images(count - room)}.`;
+  return room === 0
+    ? `This gallery is full. Leave out ${images(count)}, or remove rows from the gallery first.`
+    : `This gallery has room for ${room} more ${room === 1 ? 'image' : 'images'}. Leave out ${images(count - room)}.`;
 }
 
 /** The change's name in the history: one undo step for the whole choice. */
@@ -141,7 +159,13 @@ export type PickStep = { kind: 'remove'; itemId: string } | { kind: 'insert'; it
  * image is added, so a list full of samples can be swapped for a full list of images without passing its maximum.
  * Rows the choice doesn't replace keep their place and their IDs.
  */
-export function planPicks(schema: Pick<ListProp, 'min' | 'max' | 'itemLabel'>, items: ListItem[], field: string, chosen: ImageValue[], replace: readonly string[]): { steps: PickStep[] } | { error: string } {
+export function planPicks(
+  schema: Pick<ListProp, 'min' | 'max' | 'itemLabel'>,
+  items: ListItem[],
+  field: string,
+  chosen: ImageValue[],
+  replace: readonly string[]
+): { steps: PickStep[] } | { error: string } {
   if (!chosen.length) return { error: 'Choose at least one image to add.' };
   const removes = items.filter((it) => replace.includes(it.id)).map((it) => it.id);
   const room = pickRoom(schema, items.length, removes.length);
@@ -160,7 +184,9 @@ export function planPicks(schema: Pick<ListProp, 'min' | 'max' | 'itemLabel'>, i
       steps.push({ kind: 'insert', item: { [field]: queue.shift()! } });
       count++;
     } else {
-      return { error: `This list needs at least ${min} ${min === 1 ? schema.itemLabel.toLowerCase() : 'items'}, so those rows can’t all be replaced.` };
+      return {
+        error: `This list needs at least ${min} ${min === 1 ? schema.itemLabel.toLowerCase() : 'items'}, so those rows can’t all be replaced.`
+      };
     }
   }
   return { steps };
@@ -181,14 +207,27 @@ export function planChoice(
   assets: Record<string, Pick<AssetRecord, 'id' | 'kind' | 'altSuggestion'>>
 ): { steps: PickStep[]; label: string } | { error: string } {
   const gone = assetIds.filter((id) => !Object.hasOwn(assets, id) || assets[id].kind !== 'image');
-  if (gone.length) return { error: `${gone.length === 1 ? 'An image you chose was' : `${gone.length} images you chose were`} removed from Assets. Check your choice, then add again.` };
+  if (gone.length)
+    return {
+      error: `${gone.length === 1 ? 'An image you chose was' : `${gone.length} images you chose were`} removed from Assets. Check your choice, then add again.`
+    };
   const still = new Set(sampleRows(schema, items));
-  const plan = planPicks(schema, items, field, assetIds.map((id) => pickedImage(assets[id])), replace.filter((id) => still.has(id)));
+  const plan = planPicks(
+    schema,
+    items,
+    field,
+    assetIds.map((id) => pickedImage(assets[id])),
+    replace.filter((id) => still.has(id))
+  );
   if ('error' in plan) return plan;
   return { steps: plan.steps, label: pickLabel(assetIds.length, plan.steps.filter((st) => st.kind === 'remove').length) };
 }
 
 /** The planned steps as list edits on one placement, to be applied as one batch. */
 export function pickOperations(owner: OwnerRef, nodeId: string, prop: string, steps: readonly PickStep[]): EditOperation[] {
-  return steps.map((st) => (st.kind === 'remove' ? { type: 'instance.listRemove', owner, nodeId, prop, itemId: st.itemId } : { type: 'instance.listInsert', owner, nodeId, prop, item: st.item }));
+  return steps.map((st) =>
+    st.kind === 'remove'
+      ? { type: 'instance.listRemove', owner, nodeId, prop, itemId: st.itemId }
+      : { type: 'instance.listInsert', owner, nodeId, prop, item: st.item }
+  );
 }

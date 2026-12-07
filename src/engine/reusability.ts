@@ -1,4 +1,13 @@
-import type { ComponentDefinition, GraphNode, ResponsiveStyles, StyleScope, StyleValue, TokenDef, TokenGroup, TokenValue } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  ResponsiveStyles,
+  StyleScope,
+  StyleValue,
+  TokenDef,
+  TokenGroup,
+  TokenValue
+} from '@shared/types';
 import { isBinding, parseStyleScopeKey } from '@shared/types';
 import { STATE_WORDS, STYLE_PROP_MAP, followToken, isStylePropRef } from '@shared/styles';
 import { parseColor } from '@shared/color';
@@ -26,8 +35,24 @@ const HEADING_TEXT_STYLE = /^text\.(display|h[1-6])$/;
 const CONTENT_KINDS = new Set(['text', 'image', 'link', 'icon']);
 const SUBSTANTIVE_KINDS = new Set(['text', 'image', 'link']);
 /** Styles that draw a box of its own around an element: what makes a container a card, or a text a chip. */
-const SURFACE_PROPS = ['background', 'border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd', 'shadow', 'radius'];
-const PADDING_PROPS = new Set(['paddingBlock', 'paddingInline', 'paddingBlockStart', 'paddingBlockEnd', 'paddingInlineStart', 'paddingInlineEnd']);
+const SURFACE_PROPS = [
+  'background',
+  'border',
+  'borderBlockStart',
+  'borderBlockEnd',
+  'borderInlineStart',
+  'borderInlineEnd',
+  'shadow',
+  'radius'
+];
+const PADDING_PROPS = new Set([
+  'paddingBlock',
+  'paddingInline',
+  'paddingBlockStart',
+  'paddingBlockEnd',
+  'paddingInlineStart',
+  'paddingInlineEnd'
+]);
 const BOX_PROPS = [...SURFACE_PROPS, ...PADDING_PROPS];
 /** Values that set a style back to nothing. */
 const RESET_VALUES = new Set(['', '0', '0px', '0rem', 'none', 'transparent', 'inherit', 'initial', 'unset']);
@@ -43,8 +68,25 @@ const CARD_NAME = /\b(card|panel|tile)s?\s*$/i;
 const MIN_SPACE_PX = 4;
 /** A literal color: hex, rgb() or hsl(), or a color name (red). Keywords, variables, mixes and gradients are left alone. */
 const LITERAL_COLOR_RE = /^(#[0-9a-f]{3,8}|(rgba?|hsla?)\(.*\))$/i;
-const SCOPE_WORDS: Record<StyleScope, string> = { base: '', phone: ' on phones', tablet: ' on tablets', desktop: ' on desktops', 'cq-narrow': ' in a narrow container', 'cq-medium': ' in a medium container', 'cq-wide': ' in a wide container' };
-const KIND_WORDS: Partial<Record<GraphNode['kind'], string>> = { element: 'a container', text: 'a text layer', link: 'a button', image: 'an image', icon: 'an icon', divider: 'a divider', repeat: 'a list', instance: 'a nested component' };
+const SCOPE_WORDS: Record<StyleScope, string> = {
+  base: '',
+  phone: ' on phones',
+  tablet: ' on tablets',
+  desktop: ' on desktops',
+  'cq-narrow': ' in a narrow container',
+  'cq-medium': ' in a medium container',
+  'cq-wide': ' in a wide container'
+};
+const KIND_WORDS: Partial<Record<GraphNode['kind'], string>> = {
+  element: 'a container',
+  text: 'a text layer',
+  link: 'a button',
+  image: 'an image',
+  icon: 'an icon',
+  divider: 'a divider',
+  repeat: 'a list',
+  instance: 'a nested component'
+};
 
 /**
  * A short fixed label is part of a design (an eyebrow, "Read more", "/ month"), not sample content: plain text of a
@@ -68,18 +110,26 @@ function lengthPx(v: unknown): number | null {
   return Number.isFinite(px) ? px : null;
 }
 
-const sameLength = (a: string, b: unknown) => typeof b === 'string' && (a.trim().toLowerCase() === b.trim().toLowerCase() || (lengthPx(a) !== null && lengthPx(a) === lengthPx(b)));
+const sameLength = (a: string, b: unknown) =>
+  typeof b === 'string' && (a.trim().toLowerCase() === b.trim().toLowerCase() || (lengthPx(a) !== null && lengthPx(a) === lengthPx(b)));
 
 /**
  * Whether a style value draws something: a literal other than a reset, a site style, or a site style property each
  * placement chooses (see isStylePropRef). A content binding is not a style.
  */
 const sets = (v: unknown) =>
-  typeof v === 'string' ? !RESET_VALUES.has(v.trim().toLowerCase()) : typeof v === 'number' ? v !== 0 : isStylePropRef(v) || (!!v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string');
+  typeof v === 'string'
+    ? !RESET_VALUES.has(v.trim().toLowerCase())
+    : typeof v === 'number'
+      ? v !== 0
+      : isStylePropRef(v) || (!!v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string');
 
 const quoted = (text: string) => `“${text.length > 50 ? `${text.slice(0, 47).trimEnd()}…` : text}”`;
 const layer = (n: GraphNode, fallback: string) => (typeof n.name === 'string' && n.name ? `“${n.name}”` : fallback);
-const scopesOf = (rs: unknown) => (rs && typeof rs === 'object' && !Array.isArray(rs) ? (Object.entries(rs) as Array<[string, unknown]>) : []).filter((e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object' && !Array.isArray(e[1]));
+const scopesOf = (rs: unknown) =>
+  (rs && typeof rs === 'object' && !Array.isArray(rs) ? (Object.entries(rs) as Array<[string, unknown]>) : []).filter(
+    (e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object' && !Array.isArray(e[1])
+  );
 
 /** Site styles as they resolve, worked out once for every definition one validation checks. */
 const resolvedCache = new WeakMap<readonly TokenDef[], Array<{ t: TokenDef; value: TokenValue | undefined }>>();
@@ -98,10 +148,12 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
   if (def.kind !== 'managed' || !tree || !tree.nodes || typeof tree.nodes !== 'object') return out;
   const owner = { kind: 'component', id: def.id };
   const nodes = tree.nodes;
-  const node = (id: unknown) => (typeof id === 'string' && Object.hasOwn(nodes, id) && nodes[id] && typeof nodes[id] === 'object' ? nodes[id] : undefined);
+  const node = (id: unknown) =>
+    typeof id === 'string' && Object.hasOwn(nodes, id) && nodes[id] && typeof nodes[id] === 'object' ? nodes[id] : undefined;
   const partList = Object.values(def.parts ?? {}).filter((p) => !!p && typeof p === 'object');
   const parts = new Set(partList.map((p) => p.nodeId));
-  const push = (code: string, n: GraphNode, site: unknown[], message: string) => out.push({ severity: 'warning', code, message: `${def.name}: ${message}`, owner, nodeId: n.id, site: JSON.stringify([n.id, ...site]) });
+  const push = (code: string, n: GraphNode, site: unknown[], message: string) =>
+    out.push({ severity: 'warning', code, message: `${def.name}: ${message}`, owner, nodeId: n.id, site: JSON.stringify([n.id, ...site]) });
 
   const resolved = resolveTokens(tokens);
   const ofGroups = (groups: readonly TokenGroup[]) => resolved.filter(({ t }) => groups.includes(t.group));
@@ -120,7 +172,8 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
       if (!n || seen.has(id)) return 0;
       seen.add(id);
       if (memo.has(id)) return memo.get(id)!;
-      const total = (kinds.has(n.kind) ? 1 : 0) + childLists(n).reduce((sum, cl) => sum + cl.ids.reduce((s, c) => s + count(c, seen), 0), 0);
+      const total =
+        (kinds.has(n.kind) ? 1 : 0) + childLists(n).reduce((sum, cl) => sum + cl.ids.reduce((s, c) => s + count(c, seen), 0), 0);
       memo.set(id, total);
       return total;
     };
@@ -141,7 +194,12 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
 
   /** Whether a text or button is a heading: by its tag, the tags its bound tag can be, or a heading's text style. */
   const isHeading = (n: GraphNode) => {
-    const styleId = (v: unknown) => (typeof v === 'string' ? v : v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string }).token : '');
+    const styleId = (v: unknown) =>
+      typeof v === 'string'
+        ? v
+        : v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string'
+          ? (v as { token: string }).token
+          : '';
     if (allScopes(n).some((scope) => HEADING_TEXT_STYLE.test(styleId(scope.textStyle)))) return true;
     if (n.kind !== 'text') return false;
     if (!isBinding(n.tag)) return typeof n.tag === 'string' && HEADING_TAGS.has(n.tag);
@@ -164,16 +222,31 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
       const text = (typeof n.text === 'string' && !n.rich ? n.text : richTextToPlain(toRichText(n.text))).trim();
       const heading = isHeading(n);
       if (text && (n.rich || !isMicroLabel(text, heading)))
-        push('COMPONENT_UNBOUND_CONTENT', n, ['content', 'text'], `the ${heading ? 'heading' : 'text'} ${quoted(text)} is written into the design, so ${every} shows the same words. Bind its text to ${where(n.rich ? 'rich text' : 'text')}, with these words as the default, ${optOut}`);
+        push(
+          'COMPONENT_UNBOUND_CONTENT',
+          n,
+          ['content', 'text'],
+          `the ${heading ? 'heading' : 'text'} ${quoted(text)} is written into the design, so ${every} shows the same words. Bind its text to ${where(n.rich ? 'rich text' : 'text')}, with these words as the default, ${optOut}`
+        );
     }
     if (n.kind === 'image' && !isBinding(n.image))
-      push('COMPONENT_UNBOUND_CONTENT', n, ['content', 'image'], `${`the image ${layer(n, '')}`.trimEnd()} is chosen in the design, so ${every} shows the same picture. Bind it to ${where('image')}, ${optOut}`);
+      push(
+        'COMPONENT_UNBOUND_CONTENT',
+        n,
+        ['content', 'image'],
+        `${`the image ${layer(n, '')}`.trimEnd()} is chosen in the design, so ${every} shows the same picture. Bind it to ${where('image')}, ${optOut}`
+      );
     if (n.kind === 'link') {
       const label = typeof n.label === 'string' ? n.label.trim() : '';
       const heading = isHeading(n);
       const button = label ? `the ${quoted(label)} ${heading ? 'link' : 'button'}` : `${`the button ${layer(n, '')}`.trimEnd()}`;
       if (label && !isMicroLabel(label, heading))
-        push('COMPONENT_UNBOUND_CONTENT', n, ['content', 'label'], `the ${heading ? 'link text' : 'button label'} ${quoted(label)} is written into the design, so ${every} shows it. Bind it to ${where('text')}, ${optOut}`);
+        push(
+          'COMPONENT_UNBOUND_CONTENT',
+          n,
+          ['content', 'label'],
+          `the ${heading ? 'link text' : 'button label'} ${quoted(label)} is written into the design, so ${every} shows it. Bind it to ${where('text')}, ${optOut}`
+        );
       // A button that changes the component's UI state and goes nowhere (a tab, a toggle) is a control every placement
       // shares, not a destination a placement chooses.
       const control = goesNowhere(n.link) && stateActionRuns(def, n.stateAction, n.id);
@@ -188,19 +261,32 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
         );
     }
     // A container's link is used unless a fixed action other than following it says otherwise.
-    if (n.kind === 'element' && !isBinding(n.link) && !goesNowhere(n.link) && (n.action === undefined || isBinding(n.action) || n.action === 'link'))
-      push('COMPONENT_UNBOUND_CONTENT', n, ['content', 'link'], `where ${layer(n, 'a linked container')} goes is set in the design, so ${every} links to the same place. Bind its link to ${where('link')}, ${optOut}`);
+    if (
+      n.kind === 'element' &&
+      !isBinding(n.link) &&
+      !goesNowhere(n.link) &&
+      (n.action === undefined || isBinding(n.action) || n.action === 'link')
+    )
+      push(
+        'COMPONENT_UNBOUND_CONTENT',
+        n,
+        ['content', 'link'],
+        `where ${layer(n, 'a linked container')} goes is set in the design, so ${every} links to the same place. Bind its link to ${where('link')}, ${optOut}`
+      );
   };
 
   // 2. Colors and spacing written as values where a site style of the right kind exists.
   /** A text or button that draws its own box (a badge, a pill, a button): its padding is its shape, not the layout's. */
-  const isChip = (n: GraphNode) => (n.kind === 'text' || n.kind === 'link') && (draws(n, SURFACE_PROPS) || (n.kind === 'link' && (typeof n.appearance !== 'string' || !PLAIN_LINKS.has(n.appearance))));
+  const isChip = (n: GraphNode) =>
+    (n.kind === 'text' || n.kind === 'link') &&
+    (draws(n, SURFACE_PROPS) || (n.kind === 'link' && (typeof n.appearance !== 'string' || !PLAIN_LINKS.has(n.appearance))));
   const styles = (n: GraphNode, rs: unknown, layerKey: string, variantWords: string) => {
     for (const [scope, props] of scopesOf(rs)) {
       for (const [prop, v] of Object.entries(props)) {
         const style = Object.hasOwn(STYLE_PROP_MAP, prop) ? STYLE_PROP_MAP[prop] : undefined;
         if (!style || typeof v !== 'string') continue;
-        const groups: readonly TokenGroup[] = style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
+        const groups: readonly TokenGroup[] =
+          style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
         const value = v.trim();
         let kind: 'color' | 'spacing' | null = null;
         let matches: typeof resolved = [];
@@ -212,42 +298,77 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
             const c = typeof tv === 'string' ? parseColor(tv) : null;
             return !!c && c.r === rgba.r && c.g === rgba.g && c.b === rgba.b && Math.abs(c.a - rgba.a) < 1 / 255;
           });
-        } else if (style.kind === 'length' && (groups.includes('space') || groups.includes('container')) && !RESET_VALUES.has(value.toLowerCase())) {
+        } else if (
+          style.kind === 'length' &&
+          (groups.includes('space') || groups.includes('container')) &&
+          !RESET_VALUES.has(value.toLowerCase())
+        ) {
           const px = lengthPx(value);
           // A hairline adjustment is meant as it is, whatever the spacing scale holds; so is a chip's own padding.
           if ((px !== null && Math.abs(px) < MIN_SPACE_PX) || (PADDING_PROPS.has(prop) && isChip(n))) continue;
-          matches = ofGroups(groups).filter(({ t, value: tv }) => (t.group !== 'container' || !style.containerTokens || style.containerTokens.includes(t.id)) && sameLength(value, tv));
+          matches = ofGroups(groups).filter(
+            ({ t, value: tv }) =>
+              (t.group !== 'container' || !style.containerTokens || style.containerTokens.includes(t.id)) && sameLength(value, tv)
+          );
           // A length a site style has exactly is always worth linking. Any other is judged as spacing: a size such as a
           // maximum width, or a negative pull, is often meant as it is.
-          if (!matches.length && (prop === 'maxWidth' || !groups.includes('space') || px === null || px < MIN_SPACE_PX || !ofGroups(['space']).length)) continue;
+          if (
+            !matches.length &&
+            (prop === 'maxWidth' || !groups.includes('space') || px === null || px < MIN_SPACE_PX || !ofGroups(['space']).length)
+          )
+            continue;
           kind = 'spacing';
         }
         if (!kind) continue;
         const at = parseStyleScopeKey(scope);
         const where = at ? `${SCOPE_WORDS[at.scope]}${at.state ? ` ${STATE_WORDS[at.state]}` : ''}` : ` at ${scope}`;
         const what = `${style.label.toLowerCase()}${where}${variantWords}`;
-        const suggestion = matches.length === 1 ? `the site style “${matches[0].t.label}” (${matches[0].t.id})` : kind === 'color' ? 'one of the site colors' : 'one of the spacing styles';
+        const suggestion =
+          matches.length === 1
+            ? `the site style “${matches[0].t.label}” (${matches[0].t.id})`
+            : kind === 'color'
+              ? 'one of the site colors'
+              : 'one of the spacing styles';
         const follows = kind === 'color' ? 'so it follows Site styles' : 'so it follows the site’s spacing';
-        push('COMPONENT_LITERAL_STYLE', n, ['style', layerKey, scope, prop], `${layer(n, KIND_WORDS[n.kind] ?? 'an element')} uses ${value} for its ${what}. Link it to ${suggestion}, ${follows}.`);
+        push(
+          'COMPONENT_LITERAL_STYLE',
+          n,
+          ['style', layerKey, scope, prop],
+          `${layer(n, KIND_WORDS[n.kind] ?? 'an element')} uses ${value} for its ${what}. Link it to ${suggestion}, ${follows}.`
+        );
       }
     }
   };
 
   // 3. The cards and pictures a list repeats, which a placement can only restyle when they are parts.
-  const isCard = (n: GraphNode) => draws(n, BOX_PROPS) || (n.kind === 'element' && n.tag === 'article') || (typeof n.name === 'string' && CARD_NAME.test(n.name));
+  const isCard = (n: GraphNode) =>
+    draws(n, BOX_PROPS) || (n.kind === 'element' && n.tag === 'article') || (typeof n.name === 'string' && CARD_NAME.test(n.name));
   const repeatedCards = (repeat: GraphNode) => {
     for (const cl of childLists(repeat))
       for (const itemId of cl.ids) {
         let card = node(itemId);
         const seen = new Set<string>();
         // Wrappers that only hold the card (a list item around it) lead to it.
-        while (card?.kind === 'element' && !seen.has(card.id) && !parts.has(card.id) && !isCard(card) && Array.isArray(card.children) && card.children.length === 1 && node(card.children[0])?.kind === 'element') {
+        while (
+          card?.kind === 'element' &&
+          !seen.has(card.id) &&
+          !parts.has(card.id) &&
+          !isCard(card) &&
+          Array.isArray(card.children) &&
+          card.children.length === 1 &&
+          node(card.children[0])?.kind === 'element'
+        ) {
           seen.add(card.id);
           card = node(card.children[0]);
         }
         if (!card || card.kind !== 'element' || parts.has(card.id)) continue;
         if (isCard(card) || (countSubstance(itemId) >= 2 && !exposesPart(itemId)))
-          push('COMPONENT_PART_MISSING', card, ['part', 'card'], `${layer(card, 'the container')} is repeated for each list item, but it is not one of the component’s parts, so placements cannot restyle it. Add it to the parts.`);
+          push(
+            'COMPONENT_PART_MISSING',
+            card,
+            ['part', 'card'],
+            `${layer(card, 'the container')} is repeated for each list item, but it is not one of the component’s parts, so placements cannot restyle it. Add it to the parts.`
+          );
       }
   };
   /**
@@ -265,15 +386,28 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
         const px = lengthPx(props[p]);
         return px !== null && px > 0 && px <= ACCESSORY_IMAGE_PX;
       });
-    return [['width', 'maxWidth'], ['height', 'maxHeight']].some((axis) => applied.every((props) => capped(props, axis)));
+    return [
+      ['width', 'maxWidth'],
+      ['height', 'maxHeight']
+    ].some((axis) => applied.every((props) => capped(props, axis)));
   };
   /** A part whose controls (all of them, when it lists none) can change its picture's crop or corners. */
-  const cropFrame = (id: string) => partList.some((p) => p.nodeId === id && (!Array.isArray(p.styleControls) || !p.styleControls.length || p.styleControls.some((c) => CROP_CONTROLS.includes(c))));
+  const cropFrame = (id: string) =>
+    partList.some(
+      (p) =>
+        p.nodeId === id &&
+        (!Array.isArray(p.styleControls) || !p.styleControls.length || p.styleControls.some((c) => CROP_CONTROLS.includes(c)))
+    );
   const repeatedImage = (n: GraphNode, frames: string[]) => {
     if (parts.has(n.id) || isAccessory(n)) return;
     // A frame that holds only this picture can be the part instead, when it offers the controls that crop it.
     if (frames.some((f) => countContent(f) === 1 && cropFrame(f))) return;
-    push('COMPONENT_PART_MISSING', n, ['part', 'media'], `${`the image ${layer(n, '')}`.trimEnd()} is repeated for each list item, but it is not one of the component’s parts, so placements cannot change its crop or corners. Add it to the parts.`);
+    push(
+      'COMPONENT_PART_MISSING',
+      n,
+      ['part', 'media'],
+      `${`the image ${layer(n, '')}`.trimEnd()} is repeated for each list item, but it is not one of the component’s parts, so placements cannot change its crop or corners. Add it to the parts.`
+    );
   };
 
   const visited = new Set<string>();

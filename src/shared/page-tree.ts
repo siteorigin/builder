@@ -33,7 +33,8 @@ export function pageParents(pages: Iterable<PageLike>): Map<string, string | nul
   const out = new Map<string, string | null>();
   for (const p of list) {
     let parent: string | null = null;
-    for (let folder = routeFolder(p.route); folder && !parent; folder = routeFolder(folder)) parent = byRoute.get(folder.toLowerCase()) ?? null;
+    for (let folder = routeFolder(p.route); folder && !parent; folder = routeFolder(folder))
+      parent = byRoute.get(folder.toLowerCase()) ?? null;
     out.set(p.id, parent === p.id ? null : parent);
   }
   return out;
@@ -145,18 +146,26 @@ const quoteTitle = (p: { title: string }) => `“${p.title}”`;
  * along with it never takes one silently, though a draft may land on one, which it leaves working (#1363). Nothing
  * changes when the address is the one the page already has.
  */
-export function planRouteMove(state: MoveSite, pageId: string, to: string, validate: (route: string) => string | null): { moves: RouteMove[] } | { error: string } {
+export function planRouteMove(
+  state: MoveSite,
+  pageId: string,
+  to: string,
+  validate: (route: string) => string | null
+): { moves: RouteMove[] } | { error: string } {
   const page = state.pages[pageId];
   if (!page || page.route === to) return { moves: [] };
   if (page.route === '/') return { moves: [{ pageId, from: page.route, to }] };
-  if (routeWithin(to, page.route)) return { error: `${quoteTitle(page)} cannot move inside itself. Choose an address outside ${page.route}.` };
+  if (routeWithin(to, page.route))
+    return { error: `${quoteTitle(page)} cannot move inside itself. Choose an address outside ${page.route}.` };
   const branch = [page, ...pagesWithin(state.pages, pageId).map((id) => state.pages[id])];
   const inBranch = new Set(branch.map((p) => p.id));
   // Where each page of the branch is now: a bookmark to one of those addresses must keep reaching that page.
   const was = new Map(branch.map((p) => [p.route.toLowerCase(), p]));
   // With the addresses exports delivered for pages that have left them, which the site keeps working too (#1382), and
   // for posts, once there are collections to find them in (#1888).
-  const left = (state as { collections?: unknown }).collections ? keptPublishedAddresses(state as unknown as ProjectState) : addressesLeft(state);
+  const left = (state as { collections?: unknown }).collections
+    ? keptPublishedAddresses(state as unknown as ProjectState)
+    : addressesLeft(state);
   const kept: unknown[] = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...left];
   const moves: RouteMove[] = [];
   for (const p of branch) {
@@ -166,14 +175,28 @@ export function planRouteMove(state: MoveSite, pageId: string, to: string, valid
       if (err) return { error: `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, which is not possible: ${err}` };
     }
     const other = Object.values(state.pages).find((q) => !inBranch.has(q.id) && q.route.toLowerCase() === next.toLowerCase());
-    if (other) return { error: p.id === pageId ? `Another page already uses ${next}.` : `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, which ${quoteTitle(other)} already uses.` };
+    if (other)
+      return {
+        error:
+          p.id === pageId
+            ? `Another page already uses ${next}.`
+            : `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, which ${quoteTitle(other)} already uses.`
+      };
     const before = was.get(next.toLowerCase());
-    if (before && before.id !== p.id) return { error: `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, the address ${quoteTitle(before)} has now, so links to ${quoteTitle(before)} would open ${quoteTitle(p)}.` };
+    if (before && before.id !== p.id)
+      return {
+        error: `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, the address ${quoteTitle(before)} has now, so links to ${quoteTitle(before)} would open ${quoteTitle(p)}.`
+      };
     if (p.id !== pageId) {
-      const old = kept.find((r): r is { from: string; pageId?: unknown; entryId?: unknown; to?: unknown } => typeof (r as { from?: unknown })?.from === 'string' && (r as { from: string }).from.toLowerCase() === next.toLowerCase());
+      const old = kept.find(
+        (r): r is { from: string; pageId?: unknown; entryId?: unknown; to?: unknown } =>
+          typeof (r as { from?: unknown })?.from === 'string' && (r as { from: string }).from.toLowerCase() === next.toLowerCase()
+      );
       if (old && old.pageId !== p.id && !(p.draft === true && p.id !== state.site.homePageId)) {
         const owner = typeof old.pageId === 'string' && Object.hasOwn(state.pages, old.pageId) ? state.pages[old.pageId] : undefined;
-        return { error: `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, an old address kept working for ${owner ? quoteTitle(owner) : typeof old.entryId === 'string' ? 'a collection entry' : typeof old.to === 'string' ? `visitors going to ${old.to}` : 'another page'}.` };
+        return {
+          error: `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, an old address kept working for ${owner ? quoteTitle(owner) : typeof old.entryId === 'string' ? 'a collection entry' : typeof old.to === 'string' ? `visitors going to ${old.to}` : 'another page'}.`
+        };
       }
     }
     if (next !== p.route) moves.push({ pageId: p.id, from: p.route, to: next });

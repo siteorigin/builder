@@ -15,7 +15,12 @@ const OWN = new Set(['src', 'static']);
  * shape), one a snapshot holds nothing of (private, a cache), and those `prune` names. A link is no file of it, and a
  * name that is not valid text is left out. Throws when a folder can't be read, as when it is gone since it was listed.
  */
-export async function projectFilesIn(root: string, top: ReadonlySet<string>, wanted: (path: string) => boolean, prune: (dir: string) => boolean = () => false): Promise<{ paths: string[]; seen: number }> {
+export async function projectFilesIn(
+  root: string,
+  top: ReadonlySet<string>,
+  wanted: (path: string) => boolean,
+  prune: (dir: string) => boolean = () => false
+): Promise<{ paths: string[]; seen: number }> {
   const paths: string[] = [];
   let seen = 0;
   const file = (rel: string) => {

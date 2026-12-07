@@ -25,9 +25,21 @@ const page = (body: string, row: false | 'item' | 'nested' = false) =>
 
 const STEPS = [
   ['Step', 'What to do', 'Why it matters'],
-  ['1. Inspect', 'Walk the whole site on a phone and note every page that reads poorly or loads slowly', 'Visitors judge a business by its slowest, hardest page'],
-  ['2. Sharpen', 'Rewrite the headings and opening lines so each page says what it offers straight away', 'Clear openings keep people reading past the first screen'],
-  ['3. Publish', 'Ship the changes and watch the enquiries that come in over the next month', 'Measured results show which changes are worth keeping']
+  [
+    '1. Inspect',
+    'Walk the whole site on a phone and note every page that reads poorly or loads slowly',
+    'Visitors judge a business by its slowest, hardest page'
+  ],
+  [
+    '2. Sharpen',
+    'Rewrite the headings and opening lines so each page says what it offers straight away',
+    'Clear openings keep people reading past the first screen'
+  ],
+  [
+    '3. Publish',
+    'Ship the changes and watch the enquiries that come in over the next month',
+    'Measured results show which changes are worth keeping'
+  ]
 ];
 
 /** Five columns whose whole words alone are wider than a phone's column. */
@@ -118,7 +130,11 @@ describe.skipIf(!existsSync(chromium.executablePath()))('a Markdown table in an 
   }
 
   it('keeps a table readable when the entry sizes to its content', async () => {
-    const narrow = table([['Plan', 'Price'], ['Starter', '£20'], ['Studio', '£60']]).replace('<div class="so-rich__table">', '<div class="so-rich__table" style="margin:0">');
+    const narrow = table([
+      ['Plan', 'Price'],
+      ['Starter', '£20'],
+      ['Studio', '£60']
+    ]).replace('<div class="so-rich__table">', '<div class="so-rich__table" style="margin:0">');
     const p = await open(
       `<!doctype html><html><head><meta charset="utf-8"><style>${getTheme('foundation').baseCss}\n${rules}\nbody{margin:0;font:16px/1.5 Arial,sans-serif}</style></head><body><div style="display:flex;align-items:flex-start"><div class="so-rich so-article-body" style="flex:none">${narrow}</div><p style="flex:1">Beside</p></div></body></html>`
     );
@@ -130,7 +146,15 @@ describe.skipIf(!existsSync(chromium.executablePath()))('a Markdown table in an 
   });
 
   it('lets a narrow table fill the column without scrolling', async () => {
-    const p = await open(page(table([['Plan', 'Price'], ['Starter', '£20'], ['Studio', '£60']])));
+    const p = await open(
+      page(
+        table([
+          ['Plan', 'Price'],
+          ['Starter', '£20'],
+          ['Studio', '£60']
+        ])
+      )
+    );
     expect(await splitWords(p)).toEqual([]);
     const s = await sizes(p);
     expect(s.content).toBe(s.box);

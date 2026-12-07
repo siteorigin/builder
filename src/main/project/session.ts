@@ -11,7 +11,20 @@ import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/colle
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '../sources/grant';
 import { type ApplyResult, type EditBatch, type EditOperation, type ToolError, validateOperation } from '@shared/ops';
-import type { AiTurnReview, CloudCopy, ConflictChoice, FileText, MissingAssetFiles, RestoreVersionResult, RetrySaveResult, SavedCopy, SaveFailure, StorageInfo, VersionReview, VersionsInfo } from '@shared/api';
+import type {
+  AiTurnReview,
+  CloudCopy,
+  ConflictChoice,
+  FileText,
+  MissingAssetFiles,
+  RestoreVersionResult,
+  RetrySaveResult,
+  SavedCopy,
+  SaveFailure,
+  StorageInfo,
+  VersionReview,
+  VersionsInfo
+} from '@shared/api';
 import { axesOf, choicesLost } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, type Clipboard, walkOperations } from '@pipeline/apply';
@@ -40,10 +53,29 @@ import { GenerationCache } from '@generator/cache';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { ValidationCache } from '@engine/validation-cache';
 import { type IconInput, SiteIconMaker } from './site-icons';
-import { checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, projectTokenVars } from '../codecheck';
+import {
+  checkSvelteSource,
+  codeAxisPropProblems,
+  codeContractNames,
+  codeManifestProblems,
+  codePartTexts,
+  componentSources,
+  projectTokenVars
+} from '../codecheck';
 import type { DocVersions } from './turn-review';
 import { ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
-import { ASSETS_DOC, DOC_DIR, type DocReader, foreignDocument, MANIFEST_FILE, ProjectFormatError, readProject, shareUnchanged, stateToAuthoredSources, stateToDocs } from './documents';
+import {
+  ASSETS_DOC,
+  DOC_DIR,
+  type DocReader,
+  foreignDocument,
+  MANIFEST_FILE,
+  ProjectFormatError,
+  readProject,
+  shareUnchanged,
+  stateToAuthoredSources,
+  stateToDocs
+} from './documents';
 import { perf, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '@shared/held';
@@ -54,15 +86,63 @@ import type { VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
 import { isRunFile } from './run-files';
 import { projectFilesIn } from './authored-files';
-import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, DroppedRun, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { assertKnownRollback, browserGlobalDiagnostics, BUILD_FILES, DiskConflictError, FATAL_CODES, foreignJournal, GuardRefusal, historyRevision, LOCAL_DIR, LOCK_UNCHECKED, missingCodeMessage, readPresent, sameContent, textOf, UNSETTLED, writtenByHand } from './session-shared';
+import type {
+  ActiveRunInfo,
+  Attempt,
+  CommitOptions,
+  Conflict,
+  DroppedRun,
+  GeneratedManifest,
+  HistoryEntry,
+  HistoryFile,
+  Journal,
+  PendingNotes,
+  PersistOptions,
+  ReadOnlyInfo,
+  RunMarker,
+  SessionEvent
+} from './session-types';
+import {
+  assertKnownRollback,
+  browserGlobalDiagnostics,
+  BUILD_FILES,
+  DiskConflictError,
+  FATAL_CODES,
+  foreignJournal,
+  GuardRefusal,
+  historyRevision,
+  LOCAL_DIR,
+  LOCK_UNCHECKED,
+  missingCodeMessage,
+  readPresent,
+  sameContent,
+  textOf,
+  UNSETTLED,
+  writtenByHand
+} from './session-shared';
 import * as savedVersions from './session-saved-versions';
-import { BEFORE_THEME, type CaptureOptions, type ExportedVersion, ORIGINAL_HANDOVER, type SavedVersionsHost, STARTING_VERSION } from './session-saved-versions';
+import {
+  BEFORE_THEME,
+  type CaptureOptions,
+  type ExportedVersion,
+  ORIGINAL_HANDOVER,
+  type SavedVersionsHost,
+  STARTING_VERSION
+} from './session-saved-versions';
 import * as aiRuns from './session-ai-runs';
 import { type AiRunsHost, type AiTurnCommitted, SOURCE_DRAFTS } from './session-ai-runs';
 import * as externalChanges from './session-external-changes';
 import type { EditedSource, ExternalChangesHost, RefusedSource } from './session-external-changes';
-import { judgeLock, LOCK_HEARTBEAT_MS, LOCK_STALE_MS, type LockOwner, NO_LOCK, ProjectLockedError, readLock, ThemeUnavailableError } from './project-lock';
+import {
+  judgeLock,
+  LOCK_HEARTBEAT_MS,
+  LOCK_STALE_MS,
+  type LockOwner,
+  NO_LOCK,
+  ProjectLockedError,
+  readLock,
+  ThemeUnavailableError
+} from './project-lock';
 import * as projectLocking from './session-lock';
 import * as canonicalConflicts from './session-conflicts';
 import type { ConvertOptions } from './session-conflicts';
@@ -80,8 +160,35 @@ import type { Keeper } from '@engine/validation-cache';
 
 export { statTrusted };
 
-export { BEFORE_THEME, browserGlobalDiagnostics, CLEAN_HASHES, DiskConflictError, LOCAL_DIR, LOCK_HEARTBEAT_MS, LOCK_STALE_MS, missingCodeMessage, NO_LOCK, ORIGINAL_HANDOVER, ProjectLockedError, sameContent, SOURCE_DRAFTS, STARTING_VERSION, ThemeUnavailableError };
-export type { AiTurnCommitted, CommitOptions, Conflict, ConvertOptions, ExportedVersion, HistoryEntry, LockOwner, PendingNotes, ReadOnlyInfo, SessionEvent };
+export {
+  BEFORE_THEME,
+  browserGlobalDiagnostics,
+  CLEAN_HASHES,
+  DiskConflictError,
+  LOCAL_DIR,
+  LOCK_HEARTBEAT_MS,
+  LOCK_STALE_MS,
+  missingCodeMessage,
+  NO_LOCK,
+  ORIGINAL_HANDOVER,
+  ProjectLockedError,
+  sameContent,
+  SOURCE_DRAFTS,
+  STARTING_VERSION,
+  ThemeUnavailableError
+};
+export type {
+  AiTurnCommitted,
+  CommitOptions,
+  Conflict,
+  ConvertOptions,
+  ExportedVersion,
+  HistoryEntry,
+  LockOwner,
+  PendingNotes,
+  ReadOnlyInfo,
+  SessionEvent
+};
 
 /** How a project is opened for editing (ProjectSession.open). */
 export interface OpenOptions {
@@ -110,14 +217,24 @@ export interface OpenOptions {
   lease?: ProjectSession;
 }
 /** Which property each variant axis of a definition arrives in, comparable between two versions of it. */
-const axisPropsKey = (def: ComponentDefinition) => JSON.stringify(axesOf(def).map(([axis, a]) => [axis, a.prop]).sort(([a], [b]) => String(a).localeCompare(String(b))));
+const axisPropsKey = (def: ComponentDefinition) =>
+  JSON.stringify(
+    axesOf(def)
+      .map(([axis, a]) => [axis, a.prop])
+      .sort(([a], [b]) => String(a).localeCompare(String(b)))
+  );
 /** What a code component's code is held to of its manifest (see codeManifestProblems): its axes' props and its properties. */
 const manifestKey = (def: ComponentDefinition) => `${axisPropsKey(def)}|${JSON.stringify(def.properties ?? {})}`;
 
 /** Whether an operation changes a collection or one of its entries. */
 /** Whether a value names a collection's layout template (or archive layout) as an owner, at most a few levels in (`target.owner`). */
 const namesTemplate = (v: unknown, depth = 0): boolean =>
-  !!v && typeof v === 'object' && depth < 4 && ((v as { kind?: unknown }).kind === 'template' || (v as { kind?: unknown }).kind === 'archive' || Object.values(v as Record<string, unknown>).some((x) => namesTemplate(x, depth + 1)));
+  !!v &&
+  typeof v === 'object' &&
+  depth < 4 &&
+  ((v as { kind?: unknown }).kind === 'template' ||
+    (v as { kind?: unknown }).kind === 'archive' ||
+    Object.values(v as Record<string, unknown>).some((x) => namesTemplate(x, depth + 1)));
 /** Why an edit saved while the AI waits (#1281) waits for the request to end after all, said first. */
 const EARLY_SAVE_WAITS = 'Your edit can be saved once the AI request ends.';
 
@@ -130,11 +247,30 @@ function heldRefusal(state: ProjectState, start: ProjectState, ops: EditOperatio
   if (!Array.isArray(base) || base.length !== ops.length || !readFields(state, ops))
     return { code: 'INVALID_ARGUMENT', message: 'Only a typed edit can be saved while the AI waits for your answer.', recoverable: false };
   const now = checkHeld(state, ops, base);
-  if (now.kind === 'gone') return { code: 'CONFLICT', message: `The ${now.what} this edit was for no longer exists.`, recoverable: true, details: { held: 'gone' } };
-  if (now.kind === 'changed') return { code: 'CONFLICT', message: 'This changed while you were typing.', recoverable: true, details: { held: 'changed' } };
+  if (now.kind === 'gone')
+    return {
+      code: 'CONFLICT',
+      message: `The ${now.what} this edit was for no longer exists.`,
+      recoverable: true,
+      details: { held: 'gone' }
+    };
+  if (now.kind === 'changed')
+    return { code: 'CONFLICT', message: 'This changed while you were typing.', recoverable: true, details: { held: 'changed' } };
   const there = checkHeld(start, ops, base);
-  if (there.kind === 'gone') return { code: 'CONFLICT', message: `${EARLY_SAVE_WAITS} The AI made the ${there.what} it is for in this request.`, recoverable: true, details: { held: 'differs' } };
-  if (there.kind === 'changed') return { code: 'CONFLICT', message: `${EARLY_SAVE_WAITS} The AI changed this in this request.`, recoverable: true, details: { held: 'differs' } };
+  if (there.kind === 'gone')
+    return {
+      code: 'CONFLICT',
+      message: `${EARLY_SAVE_WAITS} The AI made the ${there.what} it is for in this request.`,
+      recoverable: true,
+      details: { held: 'differs' }
+    };
+  if (there.kind === 'changed')
+    return {
+      code: 'CONFLICT',
+      message: `${EARLY_SAVE_WAITS} The AI changed this in this request.`,
+      recoverable: true,
+      details: { held: 'differs' }
+    };
   return null;
 }
 
@@ -143,8 +279,13 @@ function heldRefusal(state: ProjectState, start: ProjectState, ops: EditOperatio
  * they can: only new library images, in neither the project nor the run's checkpoint.
  */
 function answerImportRefusal(state: ProjectState, start: ProjectState, ops: EditOperation[]): ToolError | null {
-  const fresh = (o: EditOperation) => o.type === 'asset.add' && o.asset.kind === 'image' && !Object.hasOwn(state.assets.assets, o.asset.id) && !Object.hasOwn(start.assets.assets, o.asset.id);
-  if (!ops.length || !ops.every(fresh)) return { code: 'INVALID_ARGUMENT', message: 'Only a new image can be added while the AI waits for your answer.', recoverable: false };
+  const fresh = (o: EditOperation) =>
+    o.type === 'asset.add' &&
+    o.asset.kind === 'image' &&
+    !Object.hasOwn(state.assets.assets, o.asset.id) &&
+    !Object.hasOwn(start.assets.assets, o.asset.id);
+  if (!ops.length || !ops.every(fresh))
+    return { code: 'INVALID_ARGUMENT', message: 'Only a new image can be added while the AI waits for your answer.', recoverable: false };
   return null;
 }
 
@@ -191,7 +332,8 @@ function stateDelta(a: unknown, b: unknown, at = '', out = new Map<string, [unkn
   if ((plainObject(a) || a === undefined) && (plainObject(b) || b === undefined) && (plainObject(a) || plainObject(b))) {
     const x: Record<string, unknown> = plainObject(a) ? a : {};
     const y: Record<string, unknown> = plainObject(b) ? b : {};
-    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) stateDelta(Object.hasOwn(x, k) ? x[k] : undefined, Object.hasOwn(y, k) ? y[k] : undefined, `${at}\u0000${k}`, out);
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)]))
+      stateDelta(Object.hasOwn(x, k) ? x[k] : undefined, Object.hasOwn(y, k) ? y[k] : undefined, `${at}\u0000${k}`, out);
     return out;
   }
   if (!sameValue(a, b)) out.set(at, [a, b]);
@@ -252,7 +394,9 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     // So is turning pages on (their addresses), entry text off (every entry's text), a field that names entries of
     // another collection, or a grouping removed with the terms lists anywhere choose.
     case 'collection.update':
-      return o.route !== undefined || o.pages !== undefined || o.hasBody !== undefined || o.fields !== undefined || o.taxonomies !== undefined;
+      return (
+        o.route !== undefined || o.pages !== undefined || o.hasBody !== undefined || o.fields !== undefined || o.taxonomies !== undefined
+      );
     // A rebuild is checked against every placement of the component, in files it may leave as they are.
     case 'component.upsert':
       return o.definitionId !== undefined;
@@ -275,7 +419,11 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
       return true;
     // A reference names entries of another collection, in their own files.
     case 'entry.update':
-      return o.slug !== undefined || (o.values !== undefined && Object.keys(o.values).some((k) => state.collections[o.collectionId]?.settings.fields?.[k]?.type === 'reference'));
+      return (
+        o.slug !== undefined ||
+        (o.values !== undefined &&
+          Object.keys(o.values).some((k) => state.collections[o.collectionId]?.settings.fields?.[k]?.type === 'reference'))
+      );
     default:
       return false;
   }
@@ -383,7 +531,17 @@ export class ProjectSession extends EventEmitter {
    */
   settleMs = 3000;
   /** Checks worked out from a state, kept for as long as it is the session's: the state is replaced, never changed. */
-  private derived = new WeakMap<ProjectState, { packs: number; core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>();
+  private derived = new WeakMap<
+    ProjectState,
+    {
+      packs: number;
+      core?: CoreValidation;
+      diagnostics?: Diagnostic[];
+      saving?: Diagnostic[];
+      usages?: Record<string, number>;
+      updates?: ThemeUpdates;
+    }
+  >();
   /** The parts of validation one state can share with the next: each document checked again only when it changes. */
   private validation = new ValidationCache();
   conflicts: Conflict[] = [];
@@ -559,7 +717,11 @@ export class ProjectSession extends EventEmitter {
    * fails after that waits for `preview.stop` before it lets the lock go.
    */
   static open(dir: string, instanceId: string, opts: OpenOptions = {}): Promise<ProjectSession> {
-    return timed('session.open', () => ProjectSession.openTimed(dir, instanceId, opts), (s) => ({ ok: !!s }))();
+    return timed(
+      'session.open',
+      () => ProjectSession.openTimed(dir, instanceId, opts),
+      (s) => ({ ok: !!s })
+    )();
   }
 
   private static async openTimed(dir: string, instanceId: string, opts: OpenOptions): Promise<ProjectSession> {
@@ -592,7 +754,10 @@ export class ProjectSession extends EventEmitter {
       await s.serialize(async () => {
         if (!(await s.stillOwner())) {
           const now = await readLock(s.local('lock.json')).catch(() => null);
-          throw new ProjectLockedError('The project was taken over while it was opening. Try again.', now ? judgeLock(s.local('lock.json'), now, instanceId, false).owner : { host: 'another computer', token: NO_LOCK });
+          throw new ProjectLockedError(
+            'The project was taken over while it was opening. Try again.',
+            now ? judgeLock(s.local('lock.json'), now, instanceId, false).owner : { host: 'another computer', token: NO_LOCK }
+          );
         }
         await s.ensureLocalDirs();
         preparing();
@@ -625,7 +790,11 @@ export class ProjectSession extends EventEmitter {
    * version), as one command under the lock's claim, then let the lock go. A lock another live app holds is never
    * taken: its error comes back instead and `fn` never runs.
    */
-  static async whileLocked<T>(dir: string, instanceId: string, fn: () => Promise<T>): Promise<{ locked: ProjectLockedError } | { done: T }> {
+  static async whileLocked<T>(
+    dir: string,
+    instanceId: string,
+    fn: () => Promise<T>
+  ): Promise<{ locked: ProjectLockedError } | { done: T }> {
     const s = new ProjectSession(dir);
     const locked = await s.acquireLock(instanceId, false, true);
     if (locked) return { locked };
@@ -633,7 +802,11 @@ export class ProjectSession extends EventEmitter {
       return {
         done: await s.serialize(async () => {
           // Taken over between acquiring it and the claim: nothing is written.
-          if (!(await s.stillOwner())) throw new ProjectLockedError('Another app took this project over, so nothing was changed.', { host: 'another app', token: NO_LOCK });
+          if (!(await s.stillOwner()))
+            throw new ProjectLockedError('Another app took this project over, so nothing was changed.', {
+              host: 'another app',
+              token: NO_LOCK
+            });
           return fn();
         })
       };
@@ -657,23 +830,40 @@ export class ProjectSession extends EventEmitter {
    * cannot use). Only reads.
    */
   static async previewBeforeOpen(dir: string): Promise<string | null> {
-    const there = (path: string) => fs.lstat(path).then(() => true, () => false);
+    const there = (path: string) =>
+      fs.lstat(path).then(
+        () => true,
+        () => false
+      );
     if (await there(join(dir, LOCAL_DIR, 'journal.json'))) return 'an interrupted save is to be finished';
     if (await there(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'))) return 'an interrupted assistant run is to be finished';
     if (await there(join(dir, DRAFT_ASSETS_DIR))) return 'library files kept aside for drafts are to be put back';
     // Only a document that is a file of its own: never read through a link (a pipe at its end would hold this forever).
     const doc = async (rel: string): Promise<unknown> => {
       const path = join(dir, rel);
-      if (!(await fs.lstat(path).then((st) => st.isFile(), () => false))) return undefined;
-      return fs.readFile(path, 'utf8').then((t) => JSON.parse(t) as unknown, () => undefined);
+      if (
+        !(await fs.lstat(path).then(
+          (st) => st.isFile(),
+          () => false
+        ))
+      )
+        return undefined;
+      return fs.readFile(path, 'utf8').then(
+        (t) => JSON.parse(t) as unknown,
+        () => undefined
+      );
     };
-    const [manifest, site, tokens, assets] = await Promise.all([MANIFEST_FILE, `${DOC_DIR}/site.json`, `${DOC_DIR}/tokens.json`, `${DOC_DIR}/assets.json`].map(doc));
+    const [manifest, site, tokens, assets] = await Promise.all(
+      [MANIFEST_FILE, `${DOC_DIR}/site.json`, `${DOC_DIR}/tokens.json`, `${DOC_DIR}/assets.json`].map(doc)
+    );
     const themeId = (site as { themeId?: unknown } | undefined)?.themeId;
-    if (![manifest, site, tokens, assets].every((d) => d && typeof d === 'object') || typeof themeId !== 'string') return 'a document its open needs cannot be read';
+    if (![manifest, site, tokens, assets].every((d) => d && typeof d === 'object') || typeof themeId !== 'string')
+      return 'a document its open needs cannot be read';
     // As the read takes it: a theme lock that is not there is the theme's own release, one that cannot be read fails.
     const lock = (await there(join(dir, DOC_DIR, 'theme-lock.json'))) ? await doc(`${DOC_DIR}/theme-lock.json`) : null;
     if (lock === undefined) return 'a document its open needs cannot be read';
-    if (themePinProblem({ site: { themeId }, themeLock: (lock ?? undefined) as Parameters<typeof themePinProblem>[0]['themeLock'] })) return 'its theme is not available here';
+    if (themePinProblem({ site: { themeId }, themeLock: (lock ?? undefined) as Parameters<typeof themePinProblem>[0]['themeLock'] }))
+      return 'its theme is not available here';
     try {
       await assertKnownFormat(dir);
     } catch (e) {
@@ -698,7 +888,9 @@ export class ProjectSession extends EventEmitter {
     if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
-    const historyFile = await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null)).catch(() => null);
+    const historyFile = await readIfExists(s.local('history', 'history.json'))
+      .then((t) => (t ? (JSON.parse(t) as HistoryFile) : null))
+      .catch(() => null);
     s.history = usableHistory(historyFile);
     await s.versions.load().catch(() => undefined);
     await s.loadSavedCopies();
@@ -750,7 +942,8 @@ export class ProjectSession extends EventEmitter {
     const manifest = await readTextAt(join(dir, 'siteorigin', 'generated-manifest.json'));
     if (manifest) perf.count('files.read');
     s.generated = (manifest?.text ? JSON.parse(manifest.text) : null) ?? s.generated;
-    if (manifest?.st && statTrusted(manifest.st, manifestAt, s.settleMs)) s.manifestRead = { text: manifest.text, stamp: stampOf(manifest.st) };
+    if (manifest?.st && statTrusted(manifest.st, manifestAt, s.settleMs))
+      s.manifestRead = { text: manifest.text, stamp: stampOf(manifest.st) };
     const local = await readIfExists(s.local('state.json'));
     // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
     s.revision = Math.max(local ? (JSON.parse(local).revision ?? 0) : s.revision, historyRevision(historyFile));
@@ -761,7 +954,13 @@ export class ProjectSession extends EventEmitter {
     // The checks the editor's first snapshot shows (diagnostics), worked out once for this state.
     const fatal = s.diagnostics().filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
     validating();
-    if (fatal.length) throw new ProjectFormatError(`This project's documents are inconsistent, so it was not opened to protect your site: ${fatal.slice(0, 4).map((d) => d.message).join(' ')}`);
+    if (fatal.length)
+      throw new ProjectFormatError(
+        `This project's documents are inconsistent, so it was not opened to protect your site: ${fatal
+          .slice(0, 4)
+          .map((d) => d.message)
+          .join(' ')}`
+      );
     // A hold for a code component's file that a removal finished (a crash before the hold was let go) is let go now,
     // and one whose file went while the project was closed says so: only once the project read is sound.
     if (await s.reconcileHolds(s.state)) await s.saveConflicts();
@@ -789,10 +988,15 @@ export class ProjectSession extends EventEmitter {
     // The version of a restore the app stopped recording is finished first (#1155): listed, or told of.
     const recorded = await this.versions.recordPending().catch((): PendingOutcome => ({ state: 'unreadable' }));
     if (recorded.state === 'pending')
-      this.recoveryNotes.push(`Restoring “${recorded.version}” finished, but the site as it left it is not in Saved versions yet. ${recorded.reason} It is added the next time the project opens or a version is saved. Your work from before is saved as “${recorded.backup}”.`);
+      this.recoveryNotes.push(
+        `Restoring “${recorded.version}” finished, but the site as it left it is not in Saved versions yet. ${recorded.reason} It is added the next time the project opens or a version is saved. Your work from before is saved as “${recorded.backup}”.`
+      );
     else if (recorded.state === 'moved')
-      this.recoveryNotes.push(`Restoring “${recorded.version}” finished, but the project’s version history was changed by something else before the site as it left it was added, so both were left as they are. Your work from before is saved as “${recorded.backup}”.`);
-    else if (recorded.state === 'unreadable') this.recoveryNotes.push('The version of a restore that was still being saved could not be read, so it was left as it is.');
+      this.recoveryNotes.push(
+        `Restoring “${recorded.version}” finished, but the project’s version history was changed by something else before the site as it left it was added, so both were left as they are. Your work from before is saved as “${recorded.backup}”.`
+      );
+    else if (recorded.state === 'unreadable')
+      this.recoveryNotes.push('The version of a restore that was still being saved could not be read, so it was left as it is.');
     const interrupted = await this.versions.takeRestoring().catch(() => null);
     // A restore whose version was noted is told of by what became of that version, above.
     const owed = recorded.state === 'unreadable' ? undefined : recorded.op;
@@ -800,9 +1004,13 @@ export class ProjectSession extends EventEmitter {
     if (!interrupted || (interrupted.op && (interrupted.op === owed || this.versions.versions.some((v) => v.id === interrupted.op)))) {
       // Told of above, or nothing to tell.
     } else if (interrupted.settled)
-      this.recoveryNotes.push(`Restoring “${interrupted.version}” finished, but the site as it left it could not be saved as a version of its own. Your work from before is saved as “${interrupted.backup}” in History, under Saved versions.`);
+      this.recoveryNotes.push(
+        `Restoring “${interrupted.version}” finished, but the site as it left it could not be saved as a version of its own. Your work from before is saved as “${interrupted.backup}” in History, under Saved versions.`
+      );
     else
-      this.recoveryNotes.push(`Restoring “${interrupted.version}” was interrupted, so some of it may be missing. Your work from before is saved as “${interrupted.backup}” in History, under Saved versions.`);
+      this.recoveryNotes.push(
+        `Restoring “${interrupted.version}” was interrupted, so some of it may be missing. Your work from before is saved as “${interrupted.backup}” in History, under Saved versions.`
+      );
   }
 
   /**
@@ -904,7 +1112,13 @@ export class ProjectSession extends EventEmitter {
   // Canonical conflicts: session-conflicts.ts
   // -------------------------------------------------------------------------
 
-  private holdConflict(path: string, builder: string | null, reason: string, run?: { attempted: Attempt | undefined }, deletedCode?: { definitionId: string }): void {
+  private holdConflict(
+    path: string,
+    builder: string | null,
+    reason: string,
+    run?: { attempted: Attempt | undefined },
+    deletedCode?: { definitionId: string }
+  ): void {
     return canonicalConflicts.holdConflict(this.host, path, builder, reason, run, deletedCode);
   }
   private releaseConflict(path: string): void {
@@ -917,7 +1131,11 @@ export class ProjectSession extends EventEmitter {
   private loadConflicts(read?: string | null, strict = false): Promise<void> {
     return canonicalConflicts.loadConflicts(this.host, read, strict);
   }
-  resolveConflict(path: string, choice: ConflictChoice, opts: ConvertOptions = {}): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
+  resolveConflict(
+    path: string,
+    choice: ConflictChoice,
+    opts: ConvertOptions = {}
+  ): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
     return canonicalConflicts.resolveConflict(this.host, path, choice, opts);
   }
   private convertEditedLocked(conflict: Conflict, opts: ConvertOptions): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
@@ -968,12 +1186,18 @@ export class ProjectSession extends EventEmitter {
     const original = this.originalText(copy);
     // One gone since the copy was made is shown as missing, never as an empty file.
     // `token` names the two as compared, shown or not (too large to show, say): a choice made against it refuses either changed.
-    return { ok: true, original: original === null ? { state: 'missing' } : textOf(original), copy: textOf(read.text), token: comparedDigest(original, read.text) };
+    return {
+      ok: true,
+      original: original === null ? { state: 'missing' } : textOf(original),
+      copy: textOf(read.text),
+      token: comparedDigest(original, read.text)
+    };
   }
 
   /** The documents the project holds where `copy` stands, by path: its original's one, or each in the original folder. */
   private originalOf(copy: CloudCopy): Map<string, string> {
-    if (copy.kind === 'page' || copy.kind === 'entry') return new Map(this.docs.has(copy.original) ? [[copy.original, this.docs.get(copy.original)!]] : []);
+    if (copy.kind === 'page' || copy.kind === 'entry')
+      return new Map(this.docs.has(copy.original) ? [[copy.original, this.docs.get(copy.original)!]] : []);
     return new Map([...this.docs].filter(([p]) => p.startsWith(`${copy.original}/`)));
   }
 
@@ -1004,79 +1228,125 @@ export class ProjectSession extends EventEmitter {
    * made outside the app meanwhile makes it wait. Either way the copy then goes, whole, to the project's recovery folder
    * (`movedTo`). `expect`: the `token` of the comparison the author chose against; either side changed since is refused.
    */
-  resolveCloudCopy(path: string, choice: 'original' | 'copy', expect?: string): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
-    return this.serialize(() => this.publishing(async () => {
-      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
-      if (this.activeRun) return { ok: false, message: 'Stop the AI before settling a cloud copy.' };
-      if (this.unsettled) return { ok: false, message: UNSETTLED };
-      // Looked at again first: a copy listed may have been settled, replaced, or become a document of its own since.
-      const unread = await this.relistCloudCopies();
-      if (unread !== null) return { ok: false, message: `The project’s files could not be read to check the copy, so nothing was changed: ${unread}` };
-      const copy = this.cloudCopies.find((c) => c.path === path);
-      if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
-      const read = await this.readCloudCopy(copy);
-      if (!read) return { ok: false, message: `${path} could not be read whole, so nothing was changed. Check that it is still there, then try again.` };
-      const compared = comparedDigest(this.originalText(copy), read.text);
-      if (expect !== undefined && compared !== expect) return { ok: false, message: `The copy or its original changed since you compared them, so nothing was changed. Compare again, then choose.` };
-      let saved = 0;
-      if (choice === 'copy') {
-        if (contentModeOn(this.state) && copy.kind === 'component') return { ok: false, message: `Keeping a copy of a component changes the site’s design. ${CONTENT_MODE_UNLOCK}` };
-        const original = this.originalOf(copy);
-        const only = new Map([...this.docs, ...stateToAuthoredSources(this.state)]);
-        for (const p of original.keys()) if (!read.docs.has(p)) only.delete(p);
-        for (const [p, text] of read.docs) only.set(p, text);
-        // A page put back whose original was removed goes back where a new page goes: at the end of the page order.
-        const pageId = copy.kind === 'page' && copy.originalMissing ? copy.original.slice(`${DOC_DIR}/pages/`.length, -'.json'.length) : null;
-        if (pageId !== null && !this.state.site.pageOrder.includes(pageId)) only.set(`${DOC_DIR}/site.json`, toJson({ ...this.state.site, pageOrder: [...this.state.site.pageOrder, pageId] }));
-        let next: ProjectState;
+  resolveCloudCopy(
+    path: string,
+    choice: 'original' | 'copy',
+    expect?: string
+  ): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
+    return this.serialize(() =>
+      this.publishing(async () => {
+        if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
+        if (this.activeRun) return { ok: false, message: 'Stop the AI before settling a cloud copy.' };
+        if (this.unsettled) return { ok: false, message: UNSETTLED };
+        // Looked at again first: a copy listed may have been settled, replaced, or become a document of its own since.
+        const unread = await this.relistCloudCopies();
+        if (unread !== null)
+          return { ok: false, message: `The project’s files could not be read to check the copy, so nothing was changed: ${unread}` };
+        const copy = this.cloudCopies.find((c) => c.path === path);
+        if (!copy) return { ok: false, message: 'That copy is no longer listed.' };
+        const read = await this.readCloudCopy(copy);
+        if (!read)
+          return {
+            ok: false,
+            message: `${path} could not be read whole, so nothing was changed. Check that it is still there, then try again.`
+          };
+        const compared = comparedDigest(this.originalText(copy), read.text);
+        if (expect !== undefined && compared !== expect)
+          return {
+            ok: false,
+            message: `The copy or its original changed since you compared them, so nothing was changed. Compare again, then choose.`
+          };
+        let saved = 0;
+        if (choice === 'copy') {
+          if (contentModeOn(this.state) && copy.kind === 'component')
+            return { ok: false, message: `Keeping a copy of a component changes the site’s design. ${CONTENT_MODE_UNLOCK}` };
+          const original = this.originalOf(copy);
+          const only = new Map([...this.docs, ...stateToAuthoredSources(this.state)]);
+          for (const p of original.keys()) if (!read.docs.has(p)) only.delete(p);
+          for (const [p, text] of read.docs) only.set(p, text);
+          // A page put back whose original was removed goes back where a new page goes: at the end of the page order.
+          const pageId =
+            copy.kind === 'page' && copy.originalMissing ? copy.original.slice(`${DOC_DIR}/pages/`.length, -'.json'.length) : null;
+          if (pageId !== null && !this.state.site.pageOrder.includes(pageId))
+            only.set(`${DOC_DIR}/site.json`, toJson({ ...this.state.site, pageOrder: [...this.state.site.pageOrder, pageId] }));
+          let next: ProjectState;
+          try {
+            next = (await readProject(this.dir, { only })).state;
+          } catch (e) {
+            return { ok: false, message: `The copy could not be used, so nothing was changed: ${(e as Error).message}` };
+          }
+          const errors = this.introducedProblems(next);
+          if (errors.length)
+            return {
+              ok: false,
+              message: `Keeping the copy would leave the site inconsistent, so nothing was changed: ${errors
+                .slice(0, 3)
+                .map((d) => d.message)
+                .join(' ')}`
+            };
+          const pin = themePinProblem(next);
+          if (pin) return { ok: false, message: `The copy was not kept: ${pin}` };
+          // An older copy of a component can lack an option placements chose since: they would quietly show its default.
+          const lost = choicesLost(this.state, next);
+          if (lost.length)
+            return {
+              ok: false,
+              message: `The copy was not kept: ${lost[0]} Choose another option on those placements first, or keep the original.`
+            };
+          // Code a copy brings is checked as edited code read from disk is: with problems, it is not loaded.
+          const code = (await this.editedSources(next)).find((e) => e.problem);
+          if (code) return { ok: false, message: `The copy was not kept: ${code.message}` };
+          for (const [p, text] of original) {
+            if (read.docs.get(p) === text) continue;
+            await this.saveCopy(p, 'canonical', 'builder', text);
+            saved++;
+          }
+          const before = this.state;
+          try {
+            await this.persist(next, { label: 'Keep cloud copy', source: 'user', wholeProject: true });
+          } catch (e) {
+            const why = (e as Error).message;
+            if (this.state !== before || this.unsettled)
+              return { ok: false, message: `The copy could not be kept: ${why} Close and reopen the project to finish it.` };
+            return {
+              ok: false,
+              message:
+                e instanceof DiskConflictError
+                  ? `${why} Nothing was changed.`
+                  : `The copy could not be saved, so nothing was changed: ${why}`
+            };
+          }
+        }
+        // The copy moved is the one chosen: one replaced meanwhile stays where it is.
+        const still = await this.readCloudCopy(copy);
+        if (!still || still.text !== read.text) {
+          if (choice === 'copy')
+            return {
+              ok: true,
+              saved,
+              message: `The copy was kept${saved ? ', and the version it replaced is under Saved copies' : ''}, but ${path} changed meanwhile, so it was left where it is.`
+            };
+          return { ok: false, message: `${path} changed meanwhile, so nothing was changed. Compare again, then choose.` };
+        }
+        let movedTo: string;
         try {
-          next = (await readProject(this.dir, { only })).state;
+          movedTo = await archiveCloudCopy(this.dir, copy);
         } catch (e) {
-          return { ok: false, message: `The copy could not be used, so nothing was changed: ${(e as Error).message}` };
+          if (choice === 'copy')
+            return {
+              ok: true,
+              saved,
+              message: `The copy was kept${saved ? ', and the version it replaced is under Saved copies' : ''}, but ${path} could not be moved out of the project: ${(e as Error).message} Move it yourself.`
+            };
+          return { ok: false, message: `${path} could not be moved out of the project, so it is still there: ${(e as Error).message}` };
         }
-        const errors = this.introducedProblems(next);
-        if (errors.length) return { ok: false, message: `Keeping the copy would leave the site inconsistent, so nothing was changed: ${errors.slice(0, 3).map((d) => d.message).join(' ')}` };
-        const pin = themePinProblem(next);
-        if (pin) return { ok: false, message: `The copy was not kept: ${pin}` };
-        // An older copy of a component can lack an option placements chose since: they would quietly show its default.
-        const lost = choicesLost(this.state, next);
-        if (lost.length) return { ok: false, message: `The copy was not kept: ${lost[0]} Choose another option on those placements first, or keep the original.` };
-        // Code a copy brings is checked as edited code read from disk is: with problems, it is not loaded.
-        const code = (await this.editedSources(next)).find((e) => e.problem);
-        if (code) return { ok: false, message: `The copy was not kept: ${code.message}` };
-        for (const [p, text] of original) {
-          if (read.docs.get(p) === text) continue;
-          await this.saveCopy(p, 'canonical', 'builder', text);
-          saved++;
-        }
-        const before = this.state;
-        try {
-          await this.persist(next, { label: 'Keep cloud copy', source: 'user', wholeProject: true });
-        } catch (e) {
-          const why = (e as Error).message;
-          if (this.state !== before || this.unsettled) return { ok: false, message: `The copy could not be kept: ${why} Close and reopen the project to finish it.` };
-          return { ok: false, message: e instanceof DiskConflictError ? `${why} Nothing was changed.` : `The copy could not be saved, so nothing was changed: ${why}` };
-        }
-      }
-      // The copy moved is the one chosen: one replaced meanwhile stays where it is.
-      const still = await this.readCloudCopy(copy);
-      if (!still || still.text !== read.text) {
-        if (choice === 'copy') return { ok: true, saved, message: `The copy was kept${saved ? ', and the version it replaced is under Saved copies' : ''}, but ${path} changed meanwhile, so it was left where it is.` };
-        return { ok: false, message: `${path} changed meanwhile, so nothing was changed. Compare again, then choose.` };
-      }
-      let movedTo: string;
-      try {
-        movedTo = await archiveCloudCopy(this.dir, copy);
-      } catch (e) {
-        if (choice === 'copy') return { ok: true, saved, message: `The copy was kept${saved ? ', and the version it replaced is under Saved copies' : ''}, but ${path} could not be moved out of the project: ${(e as Error).message} Move it yourself.` };
-        return { ok: false, message: `${path} could not be moved out of the project, so it is still there: ${(e as Error).message}` };
-      }
-      // Listed again from the folder: another copy of the same original may have one now, or none.
-      this.cloudCopies = this.cloudCopies.filter((c) => c !== copy);
-      await this.relistCloudCopies();
-      this.emit('history');
-      return { ok: true, movedTo, saved };
-    }));
+        // Listed again from the folder: another copy of the same original may have one now, or none.
+        this.cloudCopies = this.cloudCopies.filter((c) => c !== copy);
+        await this.relistCloudCopies();
+        this.emit('history');
+        return { ok: true, movedTo, saved };
+      })
+    );
   }
 
   readSavedCopy(id: string): Promise<{ ok: boolean; content?: FileText; message?: string }> {
@@ -1220,7 +1490,10 @@ export class ProjectSession extends EventEmitter {
   private recallSiteIcons(): Promise<IconInput | undefined> {
     return canonicalWrites.recallSiteIcons(this.host);
   }
-  private recordSiteIcons(icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean }, hashes: Map<string, { hash: string }>): Promise<void> {
+  private recordSiteIcons(
+    icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean },
+    hashes: Map<string, { hash: string }>
+  ): Promise<void> {
     return canonicalWrites.recordSiteIcons(this.host, icons, hashes);
   }
   private writeManifest(files: Record<string, string>, pending?: Record<string, string>): Promise<void> {
@@ -1275,13 +1548,18 @@ export class ProjectSession extends EventEmitter {
     return sessionCommands.journalOf(this.host, revision);
   }
 
-
   /**
    * A save that failed, for the editor's save indicator: an unfinished one until Retry or a reopen finishes it (saying
    * why the last Retry failed, if one did), a failed one until a later save succeeds.
    */
   get saveFailure(): SaveFailure | null {
-    if (this.unsettled) return { kind: 'unfinished', ...(this.failedSave ? { label: this.failedSave.label } : {}), message: UNSETTLED, ...(this.retryFailed ? { retryError: this.retryFailed } : {}) };
+    if (this.unsettled)
+      return {
+        kind: 'unfinished',
+        ...(this.failedSave ? { label: this.failedSave.label } : {}),
+        message: UNSETTLED,
+        ...(this.retryFailed ? { retryError: this.retryFailed } : {})
+      };
     return this.failedSave ? { kind: 'failed', ...this.failedSave } : null;
   }
 
@@ -1304,7 +1582,10 @@ export class ProjectSession extends EventEmitter {
    */
   retrySave(): Promise<RetrySaveResult> {
     // Even when the project's claim cannot be taken to start it: said in the same words.
-    return this.serialize((): Promise<RetrySaveResult> => this.retrySaveLocked()).catch((e: unknown) => ({ ok: false, message: retryFailureMessage(e, this.dir) }));
+    return this.serialize((): Promise<RetrySaveResult> => this.retrySaveLocked()).catch((e: unknown) => ({
+      ok: false,
+      message: retryFailureMessage(e, this.dir)
+    }));
   }
 
   private async retrySaveLocked(): Promise<RetrySaveResult> {
@@ -1335,16 +1616,27 @@ export class ProjectSession extends EventEmitter {
         // that cannot be read now is never taken for none.
         const read = await readProject(this.dir, { overlay: this.pending });
         const fatal = this.documentDiagnostics(read.state).filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
-        if (fatal.length) throw new Error(`The project’s documents are inconsistent: ${fatal.slice(0, 4).map((d) => d.message).join(' ')}`);
+        if (fatal.length)
+          throw new Error(
+            `The project’s documents are inconsistent: ${fatal
+              .slice(0, 4)
+              .map((d) => d.message)
+              .join(' ')}`
+          );
         const pin = themePinProblem(read.state);
         if (pin) throw new Error(pin);
-        const historyFile = await readPresent(this.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null));
+        const historyFile = await readPresent(this.local('history', 'history.json')).then((t) =>
+          t ? (JSON.parse(t) as HistoryFile) : null
+        );
         const history = usableHistory(historyFile);
         const local = await readPresent(this.local('state.json'));
         const recorded: unknown = local ? JSON.parse(local).revision : 0;
         // The later of the two records, as opening takes it: a save that records History records its revision there
         // instead (HistoryFile.revision).
-        const onDisk = Math.max(Number.isSafeInteger(recorded) && (recorded as number) >= 0 ? (recorded as number) : 0, historyRevision(historyFile));
+        const onDisk = Math.max(
+          Number.isSafeInteger(recorded) && (recorded as number) >= 0 ? (recorded as number) : 0,
+          historyRevision(historyFile)
+        );
         const manifest = await readPresent(join(this.dir, 'siteorigin', 'generated-manifest.json'));
         const nextDocs = stateToDocs(frozen(read.state));
         for (const p of new Set([...this.docs.keys(), ...nextDocs.keys()])) if (this.docs.get(p) !== nextDocs.get(p)) changed.docs.add(p);
@@ -1358,7 +1650,10 @@ export class ProjectSession extends EventEmitter {
         this.revision = revision;
         // What the files the website's are generated into say is this app's, as a reopen reads it: a claim made only
         // in memory by the save that stopped is not one.
-        this.generated = (manifest ? (JSON.parse(manifest) as GeneratedManifest | null) : null) ?? { generator: GENERATOR_VERSION, files: {} };
+        this.generated = (manifest ? (JSON.parse(manifest) as GeneratedManifest | null) : null) ?? {
+          generator: GENERATOR_VERSION,
+          files: {}
+        };
         this.manifestRead = null;
         this.noteAbsentSources(read.state, read.raw);
         for (const p of changed.docs) this.landing?.add(p);
@@ -1389,7 +1684,13 @@ export class ProjectSession extends EventEmitter {
     this.journalInPlace = false;
     this.unsettled = false;
     const changedDocs = [...changed.docs];
-    this.emit('changed', { revision: this.revision, changedDocs, changedFiles: [...new Set([...changedDocs, ...changed.files])], label: 'Finish interrupted save', source: 'system' } satisfies SessionEvent);
+    this.emit('changed', {
+      revision: this.revision,
+      changedDocs,
+      changedFiles: [...new Set([...changedDocs, ...changed.files])],
+      label: 'Finish interrupted save',
+      source: 'system'
+    } satisfies SessionEvent);
     // History notes a finished step moves (#2000) follow it, and the preview's server starts again for the variables
     // a finished Undo of an AI step put back, as both do once a reopen finishes it.
     if (this.notesPending().length) this.emit('notes');
@@ -1448,7 +1749,13 @@ export class ProjectSession extends EventEmitter {
     return this.serialize(async () => {
       if (await this.writeBlocked()) return false;
       const changedFiles = await this.publishGenerated(false);
-      this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles, label: 'Reload themes', source: 'system' } satisfies SessionEvent);
+      this.emit('changed', {
+        revision: this.revision,
+        changedDocs: [],
+        changedFiles,
+        label: 'Reload themes',
+        source: 'system'
+      } satisfies SessionEvent);
       return true;
     });
   }
@@ -1480,7 +1787,11 @@ export class ProjectSession extends EventEmitter {
     this.writing = p.catch(() => undefined);
     return p;
   }
-  copy(pageId: string, nodeId: string | readonly string[], expectedRevision: number): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
+  copy(
+    pageId: string,
+    nodeId: string | readonly string[],
+    expectedRevision: number
+  ): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
     return sessionCommands.copy(this.host, pageId, nodeId, expectedRevision);
   }
 
@@ -1535,430 +1846,839 @@ export class ProjectSession extends EventEmitter {
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
     const routingGrant = opts.formRouting ? this.routingGrants.take(opts.formRouting) : null;
     // An edit's own work, once it is its turn (src/shared/perf.ts): the wait for that is the rest of controller.apply.
-    return this.serialize(timed('session.apply', async (): Promise<ApplyResult> => {
-      const refused = opts.guard?.(null);
-      if (refused) return { ok: false, revision: this.revision, error: refused };
-      // Operations that cannot be written as JSON (a cycle, a BigInt) could never be saved: refused before anything reads them.
-      let fingerprint: string;
-      try {
-        fingerprint = sha(JSON.stringify(batch.operations));
-      } catch {
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false } };
-      }
-      if (opts.idempotencyKey && this.idempotency.has(opts.idempotencyKey)) {
-        const prior = this.idempotency.get(opts.idempotencyKey)!;
-        if (prior.fingerprint === fingerprint) return prior.result;
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'That tool call ID was already used for a different request.', recoverable: true } };
-      }
-      if (opts.runId && this.activeRun?.id !== opts.runId)
-        return { ok: false, revision: this.revision, error: { code: 'CANCELLED', message: 'That AI request is no longer running.', recoverable: false } };
-      const asking = opts.asking && !opts.runId && opts.source !== 'ai' ? opts.asking : null;
-      if (opts.asking && (!asking || this.activeRun?.id !== asking.runId))
-        return { ok: false, revision: this.revision, error: { code: 'CANCELLED', message: 'The AI request is no longer waiting for your answer.', recoverable: true } };
-      if (this.activeRun && opts.runId !== this.activeRun.id && !asking)
-        return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'The AI is making changes. Stop it before editing.', recoverable: true } };
-      if (batch.expectedRevision !== undefined && batch.expectedRevision !== this.revision)
-        return { ok: false, revision: this.revision, error: { code: 'STALE_REVISION', message: `Expected revision ${batch.expectedRevision} but the project is at ${this.revision}. Read the latest state and try again.`, recoverable: true } };
-      const blocked = await this.writeBlocked();
-      if (blocked) return blocked;
-      const ops = [];
-      const decoding = perf.span('session.validateOperations', { operations: batch.operations.length });
-      for (const raw of batch.operations) {
-        const v = validateOperation(raw);
-        // A source's settings may hold the very credential they should only name: the problem is said in fixed words.
-        const settings = (raw as { type?: unknown })?.type === 'source.upsert';
-        if (!v.ok)
-          return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: settings ? 'A source’s settings are not valid: name each credential it signs in with as { "$secret": "<name>" }, never its value.' : v.message, recoverable: true } };
-        ops.push(v.op);
-      }
-      decoding();
-      // Content mode (#2403) lets through only the site's content, from every way into the project. A sync writes its
-      // collection's entries alone (sourceSyncRefusal), which is content.
-      const protectedDesign = opts.sourceSync ? null : contentModeRefusal(this.state, ops);
-      if (protectedDesign) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: protectedDesign.message, recoverable: true } };
-      // A batch saved as steps is the editor's own, with a key for each of its operations, made at the revision it was
-      // checked at. Only entries' fields are saved so: each step must be one the project would take alone, and a step of
-      // other code could be one no check sees (code put back by the step after it is never compiled).
-      const steps = opts.steps;
-      if (steps && (!Array.isArray(steps) || !steps.length || steps.length !== ops.length || !Array.from(steps, (k) => typeof k === 'string' && k.length > 0).every(Boolean) || ops.some((o) => o.type !== 'entry.update') || batch.expectedRevision === undefined || opts.runId || opts.asking || opts.source === 'ai' || opts.history === false))
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be saved as separate steps.', recoverable: false } };
-      // Saved while the AI waits: only a typed edit of fields that hold, in the project and in the run's checkpoint, what
-      // the author saw. One the run changed, or on something the run made, waits for the request to end.
-      if (asking) {
-        const refusal = 'imports' in asking ? answerImportRefusal(this.state, this.activeRun!.beforeState, ops) : heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
-        if (refusal) return { ok: false, revision: this.revision, error: refusal };
-      }
-      // Checked here, in turn with every other edit and with the editor's clipboard, so what it copies is what lands.
-      const importing = ops.some((o) => o.type === 'component.import');
-      // A package is read and checked in the main process (the editor's import, or a saved component an AI run inserts,
-      // #1970), which is the only way one reaches a project: a batch of the model's own never carries the checked package.
-      if (importing && (opts.source === 'ai' || opts.runId) && !opts.componentImport)
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can import a component package. Ask the user to import it from the component library.', recoverable: true } };
-      // An import is a change of its own (its images and the package), checked against the project as it stands.
-      if (importing && (ops.filter((o) => o.type === 'component.import').length !== 1 || ops.some((o) => o.type !== 'asset.add' && o.type !== 'component.import')))
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'A component package is imported as a change of its own, with only its images.', recoverable: true } };
-      // The parts and slots each code source in the batch shows, read from its syntax tree before the batch is applied,
-      // so its own later operations can fill a slot or style a part the code just gained.
-      const names = new Map<string, { parts: string[]; slots: string[]; shown: string[] } | null>();
-      for (const op of ops) if ((op.type === 'component.createCode' || op.type === 'component.updateSource') && typeof op.source === 'string' && !names.has(op.source)) names.set(op.source, await codeContractNames(op.source));
-      // A theme switch asks which slots each code component of both themes shows, so content a placement holds in a
-      // slot the new code never renders is reported before it is lost. The current theme's own versions are read too:
-      // an earlier operation of the batch may install or refresh one.
-      if (ops.some((o) => o.type === 'theme.apply')) {
-        const targets = new Set([this.state.site.themeId, ...ops.flatMap((o) => (o.type === 'theme.apply' ? [o.themeId] : []))]);
-        const switching = [...Object.values(this.state.components).filter((d) => d.owner === 'theme'), ...listThemes().filter((t) => targets.has(t.id)).flatMap((t) => t.components)];
-        for (const d of switching) if (d.kind === 'code' && Object.keys(d.slots ?? {}).length && typeof d.source === 'string' && !names.has(d.source)) names.set(d.source, await codeContractNames(d.source));
-      }
-      // A sync of an external source writes its collection's entries, and nothing else: only the main process's sync
-      // gives the grant, never an AI run's own batch. The main process syncs for a run (#1964) as the system, under its ID.
-      if (opts.sourceSync && opts.source === 'ai')
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only a sync can write a synced collection.', recoverable: false } };
-      const syncRefusal = opts.sourceSync ? sourceSyncRefusal(ops, opts.sourceSync) : null;
-      // A sync its project stopped wanting while this waited its turn (it is closing) lands nothing.
-      if (opts.sourceSync && opts.stillWanted && !opts.stillWanted()) return { ok: false, revision: this.revision, error: { code: 'CANCELLED', message: 'The sync was stopped.', recoverable: false } };
-      if (syncRefusal) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: syncRefusal, recoverable: false } };
-      const context = {
-        clipboards: this.clipboards,
-        codeNames: (source: string) => names.get(source),
-        ...(opts.componentImport ? { componentImport: opts.componentImport } : {}),
-        ...(opts.sourceSync ? { sourceSync: opts.sourceSync } : {}),
-        ...(perf.on ? { span: (name: string) => perf.span(name) } : {}),
-        // Who made it, from how it reached the session: the components it creates record it (#3461).
-        author: opts.source === 'ai' || opts.runId ? ('ai' as const) : ('user' as const)
-      };
-      const code = opts.codeAllowed === false ? developerModeRefusal(this.state, ops, context) : null;
-      if (code) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `${code} Turn on Developer mode in Settings to work with code.`, recoverable: true } };
-      // Paste places what the editor copied; an AI run never sends it.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.paste'))
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'node.paste is only for the editor. Use node.copy.', recoverable: true } };
-      // A lock is the author's (#2404): only the editor locks or unlocks a section, never an AI run.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.setLocked'))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the author can lock or unlock a section, in the editor.', recoverable: true } };
-      // The project brief is the author's own (#518): the assistant reads it as background (#519), and changes it only
-      // as its brief tool composed, when the author asked (#1407).
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'brief.update')) {
-        const refused = opts.briefWrite ? briefWriteRefusal(ops, opts.briefWrite, this.state.brief) : 'The project brief can only be changed in the editor, or with update_project_brief when the author asks for it.';
-        if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
-      }
-      // The handover note is the author's word to whoever the project goes to (#2406): written in the editor alone.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'handover.update'))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'The handover note can only be changed in the editor.', recoverable: true } };
-      // The project's to-do list is the author's (#1927): the assistant changes it only as its task tool composed, when
-      // the author asked (#1928).
-      if ((opts.source === 'ai' || opts.runId) && ops.some(isTaskOp)) {
-        const refused = opts.taskWrite ? taskWriteRefusal(ops, opts.taskWrite) : 'The project’s to-do list can only be changed in the editor, or with update_project_tasks when the author asks for it.';
-        if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
-      }
-      // So are external sources' settings (#676), which name the secrets the user signs in with, apart from the one
-      // mapping or converter the assistant's source tool tested (#680), as it tested it.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'source.upsert' || o.type === 'source.remove')) {
-        const refused = opts.sourceConnect
-          ? sourceConnectRefusal(ops, opts.sourceConnect, this.state.sources)
-          : opts.sourceRemove
-            ? sourceRemoveRefusal(ops, opts.sourceRemove, this.state.sources)
-            : opts.sourceWrite
-              ? sourceWriteRefusal(ops, opts.sourceWrite, this.state.sources)
-              : 'External sources can only be changed in the editor.';
-        if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
-      }
-      // So is the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store, apart
-      // from the one change an assistant's Shopify tool composed once it tested the demo store or read the product (#3222).
-      if ((opts.source === 'ai' || opts.runId) && (ops.some(isShopifyOp) || opts.shopifyWrite)) {
-        const refused = opts.shopifyWrite ? shopifyGrantRefusal(this.state, ops, opts.shopifyWrite) : 'The site’s Shopify connection can only be changed in Site settings > Shopify.';
-        if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
-      }
-      // A product or collection an assistant's batch names is one its bind tool read from the store, or one the project
-      // has already (#3222): never one the model made up.
-      if (opts.source === 'ai' || opts.runId) {
-        const made = unverifiedShopifyBindings(this.state, ops, opts.shopifyWrite?.kind === 'bind' ? opts.shopifyWrite.binding : undefined);
-        if (made.length)
-          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `The ${made[0].kind} “${made[0].handle.slice(0, 80)}” was not read from the connected Shopify store. Choose it with bind_shopify_${made[0].kind === 'product' ? 'product' : 'collection'}, which looks it up first, or copy one a placement on this site already shows.`, recoverable: true } };
-      }
-      // The assistant reaches a collection only through its collection and entry tools, and a layout only from a request
-      // sent while it is open or through a whole-site run's layout tool: each grants exactly that batch (see
-      // shared/collection-grant). Any other collection change
-      // is the editor's.
-      const ai = opts.source === 'ai' || !!opts.runId;
-      const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, this.state.collections) : null;
-      if (granted) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
-      if (ai && !opts.collectionWrite && !opts.sourceSync && ops.some(isCollectionOperation))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection, upsert_collection_entry, reorder_collection_entries, update_collection_term, update_archive_seo and edit_collection_layout write and a layout edited from a request sent while it is open.', recoverable: true } };
-      // A fork of every placement moves a collection layout's too, which is the editor's in the same way: the placements
-      // the request covers are listed instead. So does new code's whole property schema, which renames or drops the values
-      // a layout's placement holds: the code alone may change. Each is checked against the project as the batch leaves it
-      // then (a theme switch before it rebinds a layout's placements to the new theme's component).
-      const reachesLayouts = (o: EditOperation): o is Extract<EditOperation, { type: 'component.fork' | 'component.updateSource' }> => (o.type === 'component.fork' && !o.placements) || (o.type === 'component.updateSource' && o.properties !== undefined);
-      const inLayouts =
-        ai && !opts.collectionWrite && ops.some(reachesLayouts)
-          ? walkOperations(this.state, ops, (draft, o) => {
-              if (!reachesLayouts(o) || !instancesOf(draft, o.definitionId).some((u) => u.owner.kind === 'template' || u.owner.kind === 'archive')) return null;
-              const name = `“${draft.components[o.definitionId]?.name ?? o.definitionId}”`;
-              return o.type === 'component.fork'
-                ? `${name} is also placed in a collection layout, which only the editor changes. List the placements the copy is for in placements.`
-                : `${name} is placed in a collection layout, whose values only the editor changes: change its code alone, or ask the user to change its properties in the editor.`;
-            }, context)
-          : null;
-      if (inLayouts) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: inLayouts, recoverable: true } };
-      // A library image's file is only ever one the importer checked and wrote.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.relink'))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can give an image a new file. Ask the user to locate it in Assets.', recoverable: true } };
-      // So is the picture a crop or turn makes (#1932), and the one it goes back to.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.edit'))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can crop or turn an image. Ask the user to do it in Assets, with Crop and rotate.', recoverable: true } };
-      // Removing a file of a font the site uses changes how its text is drawn: the author decides, having seen what changes.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.remove' && o.fontUses !== undefined))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can remove a file of a font the site uses. Change the styles that use the font first, or ask the user to remove the file in Assets, where they see what changes.', recoverable: true } };
-      // A font's licence and origin are the font library's record of where its file came from, never the assistant's word.
-      if ((opts.source === 'ai' || opts.runId) && !opts.fontLibrary && ops.some((o) => (o.type === 'asset.update' && o.fontSource !== undefined) || (o.type === 'asset.add' && o.asset.fontSource !== undefined)))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the font library can record where a font file came from. Ask the user to add the font from the font library.', recoverable: true } };
-      let next: ProjectState;
-      let results;
-      const applying = perf.span('session.applyOperations');
-      // A batch the user allowed lands as it was when they were shown it (#1129): made again, it would have new IDs, and
-      // an item's ID is something a form's code may send by.
-      const run = this.activeRun?.id ?? null;
-      const allowed = ai ? reviewed(routingGrant, this.state, this.revision, run, fingerprint) : null;
-      // Saved as steps: each operation is made on the project as the one before it left it, and that is its step.
-      let stepStates: ProjectState[] | undefined;
-      try {
-        if (steps && steps.length > 1) {
-          const made: ProjectState[] = [];
-          const each: Array<Record<string, unknown>> = [];
-          for (const op of ops) {
-            const r = applyOperations(made.at(-1) ?? this.state, [op], context);
-            made.push(r.state);
-            each.push(...r.results);
+    return this.serialize(
+      timed(
+        'session.apply',
+        async (): Promise<ApplyResult> => {
+          const refused = opts.guard?.(null);
+          if (refused) return { ok: false, revision: this.revision, error: refused };
+          // Operations that cannot be written as JSON (a cycle, a BigInt) could never be saved: refused before anything reads them.
+          let fingerprint: string;
+          try {
+            fingerprint = sha(JSON.stringify(batch.operations));
+          } catch {
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false }
+            };
           }
-          stepStates = made;
-          ({ state: next, results } = { state: made.at(-1)!, results: each });
-        } else ({ state: next, results } = allowed ? { state: allowed.state, results: allowed.results } : applyOperations(this.state, ops, context));
-      } catch (e) {
-        applying({ ok: false });
-        if (e instanceof EngineError) return { ok: false, revision: this.revision, error: { code: e.code, message: e.message, recoverable: true, details: e.details } };
-        return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: (e as Error).message, recoverable: true } };
-      }
-      applying({ ok: true });
-      if (perf.on) perf.count('apply.docsCopied', docsCopied(this.state, next));
-      const pin = themePinProblem(next);
-      if (pin) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: pin, recoverable: false } };
-      // Any authored code that is new or changed must pass the safety checks before it can be saved. Imports
-      // are followed into the components as they will be once this batch is saved, whichever order it made them in.
-      const resolve = componentSources(next.components);
-      // A package's code was written by someone else, for another project. Brought in by the editor with Developer mode on,
-      // once the author has said to let its code in (#2233), it is held to the rules a developer's own code is; any other
-      // way (an AI run's insert) to the assistant's policy. Either way it may import only what the package brought (its
-      // components as saved, or as the app generates them here, and its helper files) and the runtime the site has.
-      const brought = importing ? this.importedComponents(next, ops, results) : null;
-      const strictCode = opts.source === 'ai' || (importing && (opts.codeAllowed !== true || !!opts.runId));
-      const helpers = new Set(importing ? (opts.componentImport?.pkg.files ?? []).map((f) => f.path) : []);
-      // Helper files are a developer's own code, which the assistant's policy never reads: only the editor brings them.
-      if (strictCode && helpers.size)
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'This component package brings code files of the project’s own, which only the author can bring in from the editor with Developer mode on.', recoverable: true } };
-      // What the assistant's code was warned of about its motion (#3512): told with its result, never refused.
-      const codeWarnings: NonNullable<ApplyResult['codeWarnings']> = [];
-      let built: Map<string, string> | null = null;
-      if (brought) {
-        try {
-          built = generateProject(next, { instrument: false });
-        } catch (e) {
-          return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The package's components are damaged: ${(e as Error).message}`, recoverable: true } };
-        }
-      }
-      // A form decides in its code where visitors' messages go, so a package's code may never place one.
-      const guarded = new Set(results.flatMap((r) => (Array.isArray(r?.guarded) ? (r.guarded as string[]) : [])));
-      const files = brought ? new Set(brought.filter((d) => !sendsFormMessages(d) && !guarded.has(d.id)).map(defFile)) : null;
-      let modules: ((path: string) => boolean) | undefined;
-      // The npm packages the project declares, read once for the batch and only when some code is checked.
-      let packages: Promise<Set<string>> | undefined;
-      const declared = () => (packages ??= this.declaredPackages());
-      for (const def of Object.values(next.components)) {
-        if (def.kind !== 'code' || def.source === undefined) continue;
-        const was = this.state.components[def.id];
-        // What its code is held to of its manifest (a design's edited file takes what the design's file took: see
-        // the generator's designCalled), checked alone against code that passed its other checks: unchanged code (a
-        // theme refresh among them), or code the app ships.
-        const manifest = designCalled(next, def) ? { ...def, designFile: true } : def;
-        const axesOnly = async () => {
-          const errors = [...((await codeAxisPropProblems(def.source!, def.variantAxes)) ?? []), ...((await codeManifestProblems(def.source!, manifest, strictCode)) ?? [])].filter((p) => p.severity === 'error');
-          return errors.length ? ({ ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The code for "${def.name}" has problems: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`, recoverable: true, details: errors } } as const) : null;
-        };
-        if (was?.source === def.source) {
-          // The assistant's change to the properties of a project's own code is held to the contract of the unchanged
-          // code too: renaming or removing one can leave text the code marks for typing over naming a property or field it
-          // no longer has. Only what the new properties bring counts (the code passed its checks when it was saved): it is
-          // checked against the contract as it lands with the old properties and with the new, so an error that is there
-          // either way refuses nothing. What the code takes from $props() is held to the new ones by the manifest check.
-          if (ai && def.owner === 'project' && JSON.stringify(was.properties) !== JSON.stringify(def.properties)) {
-            const source = def.source;
-            const contracted = async (properties: ComponentDefinition['properties']) =>
-              (await checkSvelteSource(source, { filename: def.sourcePath, resolve, packages: await declared(), contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties } })).filter((p) => p.severity === 'error');
-            const had = new Set((await contracted(was.properties)).map((p) => p.message));
-            const fresh = (await contracted(def.properties)).filter((p) => !had.has(p.message));
-            if (fresh.length)
-              return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The code for "${def.name}" does not fit its new properties: ${fresh.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`, recoverable: true, details: fresh } };
+          if (opts.idempotencyKey && this.idempotency.has(opts.idempotencyKey)) {
+            const prior = this.idempotency.get(opts.idempotencyKey)!;
+            if (prior.fingerprint === fingerprint) return prior.result;
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'INVALID_ARGUMENT', message: 'That tool call ID was already used for a different request.', recoverable: true }
+            };
           }
-          // Unchanged code passed its checks when it was saved: only a change of what it is held to of its manifest is.
-          if (manifestKey(was) === manifestKey(def)) continue;
-          const refused = await axesOnly();
-          if (refused) return refused;
-          continue;
-        }
-        // Placing a theme's own component (the contact form, say) authors no code when it is code the app ships,
-        // whichever pack reuses it; nor does a package bringing that code to a site whose theme lacks it, unchanged
-        // with the settings it takes (a form's destinations are emptied as it lands). Under a mapping of its axes other
-        // than the one it ships with, those are checked.
-        const shipped = (c: ComponentDefinition) => c.kind === 'code' && c.source === def.source && (def.owner === 'theme' || (importing && JSON.stringify(c.properties) === JSON.stringify(def.properties)));
-        // A development release's code (#3781) is the theme author's, trusted for this launch as the app's own when a
-        // theme places it, never as what a package brings.
-        const shippedAs = (def.owner === 'theme' || importing) && listThemes().flatMap((t) => (t.source !== 'user' && (t.source !== 'dev' || def.owner === 'theme') ? t.components.filter(shipped) : []));
-        if (shippedAs && shippedAs.length) {
-          if (shippedAs.some((c) => manifestKey(c) === manifestKey(def))) continue;
-          const refused = await axesOnly();
-          if (refused) return refused;
-          continue;
-        }
-        // Code the AI writes is held to a stricter policy than code a developer writes, and so is an installed pack's
-        // own code, which nobody here wrote or reviewed, and a package's brought in any other way than the editor's (above).
-        const installed = def.owner === 'theme' && listThemes().some((t) => t.source === 'user' && t.components.some((c) => c.id === def.id));
-        const problems = await checkSvelteSource(def.source, {
-          strict: strictCode || installed,
-          // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
-          siteApi: opts.source === 'ai' && !installed && !(files && built),
-          filename: def.sourcePath,
-          tokens: projectTokenVars(next),
-          // A theme's component may sit on a site of any theme, so it reads what lies outside the core with a fallback.
-          portable: def.owner === 'theme',
-          packages: await declared(),
-          // A project's own code is held to its contract: the slots it declares must render safely when left empty.
-          ...(def.owner === 'project' ? { contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties: def.properties } } : {}),
-          // Its code takes what its properties hold, and nothing they do not.
-          manifest,
-          resolve: files ? (p: string) => (files.has(p) ? resolve(p) : undefined) : resolve,
-          // Every file it imports is there once the change lands: compiling it alone never notices one missing.
-          ...(files && built
-            ? { author: 'Code in a component package', generated: (p: string) => files.has(p), modules: (p: string) => files.has(p) || helpers.has(p) || (p.startsWith('src/lib/siteorigin/runtime/') && built!.has(p)) }
-            : { modules: (modules ??= this.projectModules(next)) })
-        });
-        const errors = problems.filter((p) => p.severity === 'error');
-        if (opts.source === 'ai' && !installed) for (const p of problems) if (p.code) codeWarnings.push({ definitionId: def.id, code: p.code, message: p.message, ...(p.line ? { line: p.line } : {}) });
-        // A theme's or a package's code is held to its axes' props alone (its slots and parts are the theme's to check).
-        if (!errors.length && def.owner !== 'project') errors.push(...((await codeAxisPropProblems(def.source, def.variantAxes)) ?? []).filter((p) => p.severity === 'error'));
-        if (errors.length)
-          return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The code for "${def.name}" has problems: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`, recoverable: true, details: errors } };
-      }
-      // A package's designs are generated here for the first time: each must compile, for the server and the browser.
-      if (brought && built) {
-        const problem = await compileDesigns(brought.filter((d) => d.kind === 'managed' && d.owner === 'project' && (!Object.hasOwn(this.state.components, d.id) || d.id === opts.componentImport?.replace)), built);
-        if (problem) return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
-      }
-      // A design built whole is generated here before it is saved: it must compile, for the server and the browser.
-      const upserted = [...new Set(ops.flatMap((o, i) => (o.type === 'component.upsert' && typeof results[i]?.definitionId === 'string' ? [results[i].definitionId as string] : [])))];
-      if (upserted.length) {
-        const defs = upserted.flatMap((id) => (Object.hasOwn(next.components, id) ? [next.components[id]] : []));
-        let problem: string | null;
-        try {
-          problem = await compileDesigns(defs, new Map(defs.map((d) => [defFile(d), generateManagedComponent(next, d, { instrument: false })])), "can't be saved");
-        } catch (e) {
-          problem = `The design can't be generated: ${(e as Error).message}`;
-        }
-        if (problem) return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
-      }
-      // An import is checked place by place: a problem in what it brings is new even if another component has the same.
-      let introduced: Diagnostic[];
-      const validating = perf.span('session.validateState');
-      try {
-        introduced = importing ? this.introducedProblems(next) : introducedDiagnostics(this.savingProblems(this.state), this.savingProblems(next));
-        // A property made required reports each placement already missing it, rather than refusing the change.
-        const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
-        introduced = introduced.filter((d) => !madeRequiredBy(this.state, next, asked, d));
-        // Each step is one Undo can go back to: none may leave a problem the step before it did not have.
-        for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++) introduced = introducedDiagnostics(this.savingProblems(i ? stepStates[i - 1] : this.state), this.savingProblems(stepStates[i]));
-      } catch (e) {
-        if (!importing) throw e;
-        return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The package's components are damaged: ${(e as Error).message}`, recoverable: true } };
-      }
-      validating({ introduced: introduced.length });
-      if (introduced.length)
-        return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: introduced.map((d) => d.message).join(' '), recoverable: true, details: introduced } };
-      // Where a contact form sends visitors' messages is the user's to change (#1128), however a batch of the assistant's
-      // gets there: it lands only with the user's say for exactly the changes it makes, given when the app asked them
-      // (agent/orchestrator.ts), at the revision it was asked at (#1129). Asked last, so the user is never asked about a
-      // batch that could not land anyway. So is the site's head code, which runs in every visitor's browser (#2048),
-      // where Site search sends visitors' searches (#2269), and the site no longer asking visitors for consent while
-      // something would still have waited for it (#3615): the same review asks about all four, so one answer allows the
-      // whole batch.
-      if (ai) {
-        const routing = formRoutingChanges(this.state, next);
-        const site = { headCode: headCodeChange(this.state, next), search: searchServiceChange(this.state, next), consent: consentChange(this.state, next) };
-        if (!admits(routingGrant, this.revision, run, fingerprint, routing, site)) {
-          const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, site, { base: this.state, state: next, results });
-          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: formRoutingRefusal(routing, site), recoverable: true, details: { formRouting: review } } };
-        }
-      }
-      // A theme switch restyles the whole site: the site as it is first goes to Saved versions (#1156), or one there
-      // already holding exactly that stands for it. If it can't be saved, the theme stays as it is. An AI request's own
-      // switch is not saved so: its documents are provisional, and stopping it, or Undo, takes the whole request back.
-      if (next.site.themeId !== this.state.site.themeId && !opts.runId) {
-        try {
-          const blocked = this.versions.problem;
-          if (blocked) throw new Error(blocked);
-          await this.listAuto(await this.captureAuto(BEFORE_THEME));
-        } catch (e) {
-          return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The site could not be saved first, so the theme was not changed. ${(e as Error).message}`, recoverable: true } };
-        }
-      }
-      // The same edit made to the run's checkpoint, which stopping the run or a crash restores: it must land there as it
-      // lands in the project, and leave the checkpoint as valid as it was.
-      let rebaseRun: ProjectState | undefined;
-      if (asking) {
-        const start = this.activeRun!.beforeState;
-        let made: ProjectState;
-        try {
-          made = applyOperations(start, ops, context).state;
-        } catch (e) {
-          return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `${EARLY_SAVE_WAITS} ${(e as Error).message}`, recoverable: true, details: { held: 'differs' } } };
-        }
-        // Everything the edit changes, as it lands in either: the fields it names and what the engine changes with them (a
-        // header that follows the site's name, the pages inside a moved one). Each must end up the same in both, or the
-        // request touched something the edit changes, and stopping it would take part of the edit back.
-        const touched = new Set([...stateDelta(this.state, next).keys(), ...stateDelta(start, made).keys()]);
-        const differs = [...touched].some((at) => !sameValue(valueAt(next, at), valueAt(made, at)));
-        const problem = themePinProblem(made) ?? (differs ? 'The AI changed something this edit changes too, in this request.' : null);
-        const introducedThere = problem ? [] : introducedDiagnostics(this.savingProblems(start), this.savingProblems(made));
-        if (problem || introducedThere.length)
-          return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `${EARLY_SAVE_WAITS} ${problem ?? introducedThere.map((d) => d.message).join(' ')}`, recoverable: true, details: { held: 'differs' } } };
-        rebaseRun = made;
-      }
-      let ev: SessionEvent;
-      const persisting = perf.span('session.persist');
-      try {
-        // A sync is planned from the whole collection, its source's settings and every link to its entries. An edit saved
-        // while the AI waits is a step of its own, never joined to one before the request.
-        ev = await this.persist(next, {
-          ...opts,
-          ...(rebaseRun ? { rebaseRun, coalesceKey: undefined } : {}),
-          // One step is saved as any edit is; several each get theirs (CommitOptions.steps).
-          ...(stepStates ? { stepStates, coalesceKey: undefined } : steps ? { steps: undefined, coalesceKey: steps[0] } : {}),
-          // An import that updates a component in place is checked against every placement of it, as a rebuild is (#2204).
-          wholeProject: !!opts.sourceSync || !!opts.componentImport?.replace || ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
-          // Checked above, or a sync's entries alone.
-          contentMode: contentModeOn(this.state)
-        });
-      } catch (e) {
-        if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
-        if (e instanceof GuardRefusal) return { ok: false, revision: this.revision, error: e.refusal };
-        throw e;
-      } finally {
-        persisting();
-      }
-      // Nothing filed before this save can be granted or used now.
-      this.routingGrants.forget(this.revision);
-      // A sync the main process made for the run: its step may rewrite that collection's entries (HistoryEntry.synced).
-      if (opts.sourceSync && opts.runId && this.activeRun?.id === opts.runId) (this.activeRun.synced ??= new Set()).add(opts.sourceSync.collectionId);
-      const result: ApplyResult = { ok: true, revision: this.revision, results, changed: ev.changedDocs, entryId: ev.entryId, ...(codeWarnings.length ? { codeWarnings } : {}) };
-      if (opts.idempotencyKey) this.idempotency.set(opts.idempotencyKey, { fingerprint, result });
-      return result;
-    }, (r) => ({ ok: r?.ok ?? false, revision: this.revision })));
+          if (opts.runId && this.activeRun?.id !== opts.runId)
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'CANCELLED', message: 'That AI request is no longer running.', recoverable: false }
+            };
+          const asking = opts.asking && !opts.runId && opts.source !== 'ai' ? opts.asking : null;
+          if (opts.asking && (!asking || this.activeRun?.id !== asking.runId))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'CANCELLED', message: 'The AI request is no longer waiting for your answer.', recoverable: true }
+            };
+          if (this.activeRun && opts.runId !== this.activeRun.id && !asking)
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'BUSY', message: 'The AI is making changes. Stop it before editing.', recoverable: true }
+            };
+          if (batch.expectedRevision !== undefined && batch.expectedRevision !== this.revision)
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'STALE_REVISION',
+                message: `Expected revision ${batch.expectedRevision} but the project is at ${this.revision}. Read the latest state and try again.`,
+                recoverable: true
+              }
+            };
+          const blocked = await this.writeBlocked();
+          if (blocked) return blocked;
+          const ops = [];
+          const decoding = perf.span('session.validateOperations', { operations: batch.operations.length });
+          for (const raw of batch.operations) {
+            const v = validateOperation(raw);
+            // A source's settings may hold the very credential they should only name: the problem is said in fixed words.
+            const settings = (raw as { type?: unknown })?.type === 'source.upsert';
+            if (!v.ok)
+              return {
+                ok: false,
+                revision: this.revision,
+                error: {
+                  code: 'INVALID_ARGUMENT',
+                  message: settings
+                    ? 'A source’s settings are not valid: name each credential it signs in with as { "$secret": "<name>" }, never its value.'
+                    : v.message,
+                  recoverable: true
+                }
+              };
+            ops.push(v.op);
+          }
+          decoding();
+          // Content mode (#2403) lets through only the site's content, from every way into the project. A sync writes its
+          // collection's entries alone (sourceSyncRefusal), which is content.
+          const protectedDesign = opts.sourceSync ? null : contentModeRefusal(this.state, ops);
+          if (protectedDesign)
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: protectedDesign.message, recoverable: true }
+            };
+          // A batch saved as steps is the editor's own, with a key for each of its operations, made at the revision it was
+          // checked at. Only entries' fields are saved so: each step must be one the project would take alone, and a step of
+          // other code could be one no check sees (code put back by the step after it is never compiled).
+          const steps = opts.steps;
+          if (
+            steps &&
+            (!Array.isArray(steps) ||
+              !steps.length ||
+              steps.length !== ops.length ||
+              !Array.from(steps, (k) => typeof k === 'string' && k.length > 0).every(Boolean) ||
+              ops.some((o) => o.type !== 'entry.update') ||
+              batch.expectedRevision === undefined ||
+              opts.runId ||
+              opts.asking ||
+              opts.source === 'ai' ||
+              opts.history === false)
+          )
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'INVALID_ARGUMENT', message: 'That change could not be saved as separate steps.', recoverable: false }
+            };
+          // Saved while the AI waits: only a typed edit of fields that hold, in the project and in the run's checkpoint, what
+          // the author saw. One the run changed, or on something the run made, waits for the request to end.
+          if (asking) {
+            const refusal =
+              'imports' in asking
+                ? answerImportRefusal(this.state, this.activeRun!.beforeState, ops)
+                : heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
+            if (refusal) return { ok: false, revision: this.revision, error: refusal };
+          }
+          // Checked here, in turn with every other edit and with the editor's clipboard, so what it copies is what lands.
+          const importing = ops.some((o) => o.type === 'component.import');
+          // A package is read and checked in the main process (the editor's import, or a saved component an AI run inserts,
+          // #1970), which is the only way one reaches a project: a batch of the model's own never carries the checked package.
+          if (importing && (opts.source === 'ai' || opts.runId) && !opts.componentImport)
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message: 'Only the editor can import a component package. Ask the user to import it from the component library.',
+                recoverable: true
+              }
+            };
+          // An import is a change of its own (its images and the package), checked against the project as it stands.
+          if (
+            importing &&
+            (ops.filter((o) => o.type === 'component.import').length !== 1 ||
+              ops.some((o) => o.type !== 'asset.add' && o.type !== 'component.import'))
+          )
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'INVALID_ARGUMENT',
+                message: 'A component package is imported as a change of its own, with only its images.',
+                recoverable: true
+              }
+            };
+          // The parts and slots each code source in the batch shows, read from its syntax tree before the batch is applied,
+          // so its own later operations can fill a slot or style a part the code just gained.
+          const names = new Map<string, { parts: string[]; slots: string[]; shown: string[] } | null>();
+          for (const op of ops)
+            if (
+              (op.type === 'component.createCode' || op.type === 'component.updateSource') &&
+              typeof op.source === 'string' &&
+              !names.has(op.source)
+            )
+              names.set(op.source, await codeContractNames(op.source));
+          // A theme switch asks which slots each code component of both themes shows, so content a placement holds in a
+          // slot the new code never renders is reported before it is lost. The current theme's own versions are read too:
+          // an earlier operation of the batch may install or refresh one.
+          if (ops.some((o) => o.type === 'theme.apply')) {
+            const targets = new Set([this.state.site.themeId, ...ops.flatMap((o) => (o.type === 'theme.apply' ? [o.themeId] : []))]);
+            const switching = [
+              ...Object.values(this.state.components).filter((d) => d.owner === 'theme'),
+              ...listThemes()
+                .filter((t) => targets.has(t.id))
+                .flatMap((t) => t.components)
+            ];
+            for (const d of switching)
+              if (d.kind === 'code' && Object.keys(d.slots ?? {}).length && typeof d.source === 'string' && !names.has(d.source))
+                names.set(d.source, await codeContractNames(d.source));
+          }
+          // A sync of an external source writes its collection's entries, and nothing else: only the main process's sync
+          // gives the grant, never an AI run's own batch. The main process syncs for a run (#1964) as the system, under its ID.
+          if (opts.sourceSync && opts.source === 'ai')
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'Only a sync can write a synced collection.', recoverable: false }
+            };
+          const syncRefusal = opts.sourceSync ? sourceSyncRefusal(ops, opts.sourceSync) : null;
+          // A sync its project stopped wanting while this waited its turn (it is closing) lands nothing.
+          if (opts.sourceSync && opts.stillWanted && !opts.stillWanted())
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'CANCELLED', message: 'The sync was stopped.', recoverable: false }
+            };
+          if (syncRefusal)
+            return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: syncRefusal, recoverable: false } };
+          const context = {
+            clipboards: this.clipboards,
+            codeNames: (source: string) => names.get(source),
+            ...(opts.componentImport ? { componentImport: opts.componentImport } : {}),
+            ...(opts.sourceSync ? { sourceSync: opts.sourceSync } : {}),
+            ...(perf.on ? { span: (name: string) => perf.span(name) } : {}),
+            // Who made it, from how it reached the session: the components it creates record it (#3461).
+            author: opts.source === 'ai' || opts.runId ? ('ai' as const) : ('user' as const)
+          };
+          const code = opts.codeAllowed === false ? developerModeRefusal(this.state, ops, context) : null;
+          if (code)
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: `${code} Turn on Developer mode in Settings to work with code.`, recoverable: true }
+            };
+          // Paste places what the editor copied; an AI run never sends it.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.paste'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'INVALID_ARGUMENT', message: 'node.paste is only for the editor. Use node.copy.', recoverable: true }
+            };
+          // A lock is the author's (#2404): only the editor locks or unlocks a section, never an AI run.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.setLocked'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'Only the author can lock or unlock a section, in the editor.', recoverable: true }
+            };
+          // The project brief is the author's own (#518): the assistant reads it as background (#519), and changes it only
+          // as its brief tool composed, when the author asked (#1407).
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'brief.update')) {
+            const refused = opts.briefWrite
+              ? briefWriteRefusal(ops, opts.briefWrite, this.state.brief)
+              : 'The project brief can only be changed in the editor, or with update_project_brief when the author asks for it.';
+            if (refused)
+              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+          }
+          // The handover note is the author's word to whoever the project goes to (#2406): written in the editor alone.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'handover.update'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'The handover note can only be changed in the editor.', recoverable: true }
+            };
+          // The project's to-do list is the author's (#1927): the assistant changes it only as its task tool composed, when
+          // the author asked (#1928).
+          if ((opts.source === 'ai' || opts.runId) && ops.some(isTaskOp)) {
+            const refused = opts.taskWrite
+              ? taskWriteRefusal(ops, opts.taskWrite)
+              : 'The project’s to-do list can only be changed in the editor, or with update_project_tasks when the author asks for it.';
+            if (refused)
+              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+          }
+          // So are external sources' settings (#676), which name the secrets the user signs in with, apart from the one
+          // mapping or converter the assistant's source tool tested (#680), as it tested it.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'source.upsert' || o.type === 'source.remove')) {
+            const refused = opts.sourceConnect
+              ? sourceConnectRefusal(ops, opts.sourceConnect, this.state.sources)
+              : opts.sourceRemove
+                ? sourceRemoveRefusal(ops, opts.sourceRemove, this.state.sources)
+                : opts.sourceWrite
+                  ? sourceWriteRefusal(ops, opts.sourceWrite, this.state.sources)
+                  : 'External sources can only be changed in the editor.';
+            if (refused)
+              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+          }
+          // So is the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store, apart
+          // from the one change an assistant's Shopify tool composed once it tested the demo store or read the product (#3222).
+          if ((opts.source === 'ai' || opts.runId) && (ops.some(isShopifyOp) || opts.shopifyWrite)) {
+            const refused = opts.shopifyWrite
+              ? shopifyGrantRefusal(this.state, ops, opts.shopifyWrite)
+              : 'The site’s Shopify connection can only be changed in Site settings > Shopify.';
+            if (refused)
+              return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+          }
+          // A product or collection an assistant's batch names is one its bind tool read from the store, or one the project
+          // has already (#3222): never one the model made up.
+          if (opts.source === 'ai' || opts.runId) {
+            const made = unverifiedShopifyBindings(
+              this.state,
+              ops,
+              opts.shopifyWrite?.kind === 'bind' ? opts.shopifyWrite.binding : undefined
+            );
+            if (made.length)
+              return {
+                ok: false,
+                revision: this.revision,
+                error: {
+                  code: 'SCOPE_MISMATCH',
+                  message: `The ${made[0].kind} “${made[0].handle.slice(0, 80)}” was not read from the connected Shopify store. Choose it with bind_shopify_${made[0].kind === 'product' ? 'product' : 'collection'}, which looks it up first, or copy one a placement on this site already shows.`,
+                  recoverable: true
+                }
+              };
+          }
+          // The assistant reaches a collection only through its collection and entry tools, and a layout only from a request
+          // sent while it is open or through a whole-site run's layout tool: each grants exactly that batch (see
+          // shared/collection-grant). Any other collection change
+          // is the editor's.
+          const ai = opts.source === 'ai' || !!opts.runId;
+          const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, this.state.collections) : null;
+          if (granted)
+            return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
+          if (ai && !opts.collectionWrite && !opts.sourceSync && ops.some(isCollectionOperation))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message:
+                  'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection, upsert_collection_entry, reorder_collection_entries, update_collection_term, update_archive_seo and edit_collection_layout write and a layout edited from a request sent while it is open.',
+                recoverable: true
+              }
+            };
+          // A fork of every placement moves a collection layout's too, which is the editor's in the same way: the placements
+          // the request covers are listed instead. So does new code's whole property schema, which renames or drops the values
+          // a layout's placement holds: the code alone may change. Each is checked against the project as the batch leaves it
+          // then (a theme switch before it rebinds a layout's placements to the new theme's component).
+          const reachesLayouts = (o: EditOperation): o is Extract<EditOperation, { type: 'component.fork' | 'component.updateSource' }> =>
+            (o.type === 'component.fork' && !o.placements) || (o.type === 'component.updateSource' && o.properties !== undefined);
+          const inLayouts =
+            ai && !opts.collectionWrite && ops.some(reachesLayouts)
+              ? walkOperations(
+                  this.state,
+                  ops,
+                  (draft, o) => {
+                    if (
+                      !reachesLayouts(o) ||
+                      !instancesOf(draft, o.definitionId).some((u) => u.owner.kind === 'template' || u.owner.kind === 'archive')
+                    )
+                      return null;
+                    const name = `“${draft.components[o.definitionId]?.name ?? o.definitionId}”`;
+                    return o.type === 'component.fork'
+                      ? `${name} is also placed in a collection layout, which only the editor changes. List the placements the copy is for in placements.`
+                      : `${name} is placed in a collection layout, whose values only the editor changes: change its code alone, or ask the user to change its properties in the editor.`;
+                  },
+                  context
+                )
+              : null;
+          if (inLayouts)
+            return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: inLayouts, recoverable: true } };
+          // A library image's file is only ever one the importer checked and wrote.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.relink'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message: 'Only the editor can give an image a new file. Ask the user to locate it in Assets.',
+                recoverable: true
+              }
+            };
+          // So is the picture a crop or turn makes (#1932), and the one it goes back to.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.edit'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message: 'Only the editor can crop or turn an image. Ask the user to do it in Assets, with Crop and rotate.',
+                recoverable: true
+              }
+            };
+          // Removing a file of a font the site uses changes how its text is drawn: the author decides, having seen what changes.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.remove' && o.fontUses !== undefined))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message:
+                  'Only the editor can remove a file of a font the site uses. Change the styles that use the font first, or ask the user to remove the file in Assets, where they see what changes.',
+                recoverable: true
+              }
+            };
+          // A font's licence and origin are the font library's record of where its file came from, never the assistant's word.
+          if (
+            (opts.source === 'ai' || opts.runId) &&
+            !opts.fontLibrary &&
+            ops.some(
+              (o) =>
+                (o.type === 'asset.update' && o.fontSource !== undefined) || (o.type === 'asset.add' && o.asset.fontSource !== undefined)
+            )
+          )
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message:
+                  'Only the font library can record where a font file came from. Ask the user to add the font from the font library.',
+                recoverable: true
+              }
+            };
+          let next: ProjectState;
+          let results;
+          const applying = perf.span('session.applyOperations');
+          // A batch the user allowed lands as it was when they were shown it (#1129): made again, it would have new IDs, and
+          // an item's ID is something a form's code may send by.
+          const run = this.activeRun?.id ?? null;
+          const allowed = ai ? reviewed(routingGrant, this.state, this.revision, run, fingerprint) : null;
+          // Saved as steps: each operation is made on the project as the one before it left it, and that is its step.
+          let stepStates: ProjectState[] | undefined;
+          try {
+            if (steps && steps.length > 1) {
+              const made: ProjectState[] = [];
+              const each: Array<Record<string, unknown>> = [];
+              for (const op of ops) {
+                const r = applyOperations(made.at(-1) ?? this.state, [op], context);
+                made.push(r.state);
+                each.push(...r.results);
+              }
+              stepStates = made;
+              ({ state: next, results } = { state: made.at(-1)!, results: each });
+            } else
+              ({ state: next, results } = allowed
+                ? { state: allowed.state, results: allowed.results }
+                : applyOperations(this.state, ops, context));
+          } catch (e) {
+            applying({ ok: false });
+            if (e instanceof EngineError)
+              return {
+                ok: false,
+                revision: this.revision,
+                error: { code: e.code, message: e.message, recoverable: true, details: e.details }
+              };
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'VALIDATION_FAILED', message: (e as Error).message, recoverable: true }
+            };
+          }
+          applying({ ok: true });
+          if (perf.on) perf.count('apply.docsCopied', docsCopied(this.state, next));
+          const pin = themePinProblem(next);
+          if (pin) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: pin, recoverable: false } };
+          // Any authored code that is new or changed must pass the safety checks before it can be saved. Imports
+          // are followed into the components as they will be once this batch is saved, whichever order it made them in.
+          const resolve = componentSources(next.components);
+          // A package's code was written by someone else, for another project. Brought in by the editor with Developer mode on,
+          // once the author has said to let its code in (#2233), it is held to the rules a developer's own code is; any other
+          // way (an AI run's insert) to the assistant's policy. Either way it may import only what the package brought (its
+          // components as saved, or as the app generates them here, and its helper files) and the runtime the site has.
+          const brought = importing ? this.importedComponents(next, ops, results) : null;
+          const strictCode = opts.source === 'ai' || (importing && (opts.codeAllowed !== true || !!opts.runId));
+          const helpers = new Set(importing ? (opts.componentImport?.pkg.files ?? []).map((f) => f.path) : []);
+          // Helper files are a developer's own code, which the assistant's policy never reads: only the editor brings them.
+          if (strictCode && helpers.size)
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message:
+                  'This component package brings code files of the project’s own, which only the author can bring in from the editor with Developer mode on.',
+                recoverable: true
+              }
+            };
+          // What the assistant's code was warned of about its motion (#3512): told with its result, never refused.
+          const codeWarnings: NonNullable<ApplyResult['codeWarnings']> = [];
+          let built: Map<string, string> | null = null;
+          if (brought) {
+            try {
+              built = generateProject(next, { instrument: false });
+            } catch (e) {
+              return {
+                ok: false,
+                revision: this.revision,
+                error: {
+                  code: 'VALIDATION_FAILED',
+                  message: `The package's components are damaged: ${(e as Error).message}`,
+                  recoverable: true
+                }
+              };
+            }
+          }
+          // A form decides in its code where visitors' messages go, so a package's code may never place one.
+          const guarded = new Set(results.flatMap((r) => (Array.isArray(r?.guarded) ? (r.guarded as string[]) : [])));
+          const files = brought ? new Set(brought.filter((d) => !sendsFormMessages(d) && !guarded.has(d.id)).map(defFile)) : null;
+          let modules: ((path: string) => boolean) | undefined;
+          // The npm packages the project declares, read once for the batch and only when some code is checked.
+          let packages: Promise<Set<string>> | undefined;
+          const declared = () => (packages ??= this.declaredPackages());
+          for (const def of Object.values(next.components)) {
+            if (def.kind !== 'code' || def.source === undefined) continue;
+            const was = this.state.components[def.id];
+            // What its code is held to of its manifest (a design's edited file takes what the design's file took: see
+            // the generator's designCalled), checked alone against code that passed its other checks: unchanged code (a
+            // theme refresh among them), or code the app ships.
+            const manifest = designCalled(next, def) ? { ...def, designFile: true } : def;
+            const axesOnly = async () => {
+              const errors = [
+                ...((await codeAxisPropProblems(def.source!, def.variantAxes)) ?? []),
+                ...((await codeManifestProblems(def.source!, manifest, strictCode)) ?? [])
+              ].filter((p) => p.severity === 'error');
+              return errors.length
+                ? ({
+                    ok: false,
+                    revision: this.revision,
+                    error: {
+                      code: 'VALIDATION_FAILED',
+                      message: `The code for "${def.name}" has problems: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`,
+                      recoverable: true,
+                      details: errors
+                    }
+                  } as const)
+                : null;
+            };
+            if (was?.source === def.source) {
+              // The assistant's change to the properties of a project's own code is held to the contract of the unchanged
+              // code too: renaming or removing one can leave text the code marks for typing over naming a property or field it
+              // no longer has. Only what the new properties bring counts (the code passed its checks when it was saved): it is
+              // checked against the contract as it lands with the old properties and with the new, so an error that is there
+              // either way refuses nothing. What the code takes from $props() is held to the new ones by the manifest check.
+              if (ai && def.owner === 'project' && JSON.stringify(was.properties) !== JSON.stringify(def.properties)) {
+                const source = def.source;
+                const contracted = async (properties: ComponentDefinition['properties']) =>
+                  (
+                    await checkSvelteSource(source, {
+                      filename: def.sourcePath,
+                      resolve,
+                      packages: await declared(),
+                      contract: {
+                        slots: def.slots,
+                        parts: def.parts,
+                        filled: filledSlots(next, def),
+                        variantAxes: def.variantAxes,
+                        properties
+                      }
+                    })
+                  ).filter((p) => p.severity === 'error');
+                const had = new Set((await contracted(was.properties)).map((p) => p.message));
+                const fresh = (await contracted(def.properties)).filter((p) => !had.has(p.message));
+                if (fresh.length)
+                  return {
+                    ok: false,
+                    revision: this.revision,
+                    error: {
+                      code: 'VALIDATION_FAILED',
+                      message: `The code for "${def.name}" does not fit its new properties: ${fresh.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`,
+                      recoverable: true,
+                      details: fresh
+                    }
+                  };
+              }
+              // Unchanged code passed its checks when it was saved: only a change of what it is held to of its manifest is.
+              if (manifestKey(was) === manifestKey(def)) continue;
+              const refused = await axesOnly();
+              if (refused) return refused;
+              continue;
+            }
+            // Placing a theme's own component (the contact form, say) authors no code when it is code the app ships,
+            // whichever pack reuses it; nor does a package bringing that code to a site whose theme lacks it, unchanged
+            // with the settings it takes (a form's destinations are emptied as it lands). Under a mapping of its axes other
+            // than the one it ships with, those are checked.
+            const shipped = (c: ComponentDefinition) =>
+              c.kind === 'code' &&
+              c.source === def.source &&
+              (def.owner === 'theme' || (importing && JSON.stringify(c.properties) === JSON.stringify(def.properties)));
+            // A development release's code (#3781) is the theme author's, trusted for this launch as the app's own when a
+            // theme places it, never as what a package brings.
+            const shippedAs =
+              (def.owner === 'theme' || importing) &&
+              listThemes().flatMap((t) =>
+                t.source !== 'user' && (t.source !== 'dev' || def.owner === 'theme') ? t.components.filter(shipped) : []
+              );
+            if (shippedAs && shippedAs.length) {
+              if (shippedAs.some((c) => manifestKey(c) === manifestKey(def))) continue;
+              const refused = await axesOnly();
+              if (refused) return refused;
+              continue;
+            }
+            // Code the AI writes is held to a stricter policy than code a developer writes, and so is an installed pack's
+            // own code, which nobody here wrote or reviewed, and a package's brought in any other way than the editor's (above).
+            const installed =
+              def.owner === 'theme' && listThemes().some((t) => t.source === 'user' && t.components.some((c) => c.id === def.id));
+            const problems = await checkSvelteSource(def.source, {
+              strict: strictCode || installed,
+              // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
+              siteApi: opts.source === 'ai' && !installed && !(files && built),
+              filename: def.sourcePath,
+              tokens: projectTokenVars(next),
+              // A theme's component may sit on a site of any theme, so it reads what lies outside the core with a fallback.
+              portable: def.owner === 'theme',
+              packages: await declared(),
+              // A project's own code is held to its contract: the slots it declares must render safely when left empty.
+              ...(def.owner === 'project'
+                ? {
+                    contract: {
+                      slots: def.slots,
+                      parts: def.parts,
+                      filled: filledSlots(next, def),
+                      variantAxes: def.variantAxes,
+                      properties: def.properties
+                    }
+                  }
+                : {}),
+              // Its code takes what its properties hold, and nothing they do not.
+              manifest,
+              resolve: files ? (p: string) => (files.has(p) ? resolve(p) : undefined) : resolve,
+              // Every file it imports is there once the change lands: compiling it alone never notices one missing.
+              ...(files && built
+                ? {
+                    author: 'Code in a component package',
+                    generated: (p: string) => files.has(p),
+                    modules: (p: string) => files.has(p) || helpers.has(p) || (p.startsWith('src/lib/siteorigin/runtime/') && built!.has(p))
+                  }
+                : { modules: (modules ??= this.projectModules(next)) })
+            });
+            const errors = problems.filter((p) => p.severity === 'error');
+            if (opts.source === 'ai' && !installed)
+              for (const p of problems)
+                if (p.code)
+                  codeWarnings.push({ definitionId: def.id, code: p.code, message: p.message, ...(p.line ? { line: p.line } : {}) });
+            // A theme's or a package's code is held to its axes' props alone (its slots and parts are the theme's to check).
+            if (!errors.length && def.owner !== 'project')
+              errors.push(...((await codeAxisPropProblems(def.source, def.variantAxes)) ?? []).filter((p) => p.severity === 'error'));
+            if (errors.length)
+              return {
+                ok: false,
+                revision: this.revision,
+                error: {
+                  code: 'VALIDATION_FAILED',
+                  message: `The code for "${def.name}" has problems: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`,
+                  recoverable: true,
+                  details: errors
+                }
+              };
+          }
+          // A package's designs are generated here for the first time: each must compile, for the server and the browser.
+          if (brought && built) {
+            const problem = await compileDesigns(
+              brought.filter(
+                (d) =>
+                  d.kind === 'managed' &&
+                  d.owner === 'project' &&
+                  (!Object.hasOwn(this.state.components, d.id) || d.id === opts.componentImport?.replace)
+              ),
+              built
+            );
+            if (problem)
+              return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
+          }
+          // A design built whole is generated here before it is saved: it must compile, for the server and the browser.
+          const upserted = [
+            ...new Set(
+              ops.flatMap((o, i) =>
+                o.type === 'component.upsert' && typeof results[i]?.definitionId === 'string' ? [results[i].definitionId as string] : []
+              )
+            )
+          ];
+          if (upserted.length) {
+            const defs = upserted.flatMap((id) => (Object.hasOwn(next.components, id) ? [next.components[id]] : []));
+            let problem: string | null;
+            try {
+              problem = await compileDesigns(
+                defs,
+                new Map(defs.map((d) => [defFile(d), generateManagedComponent(next, d, { instrument: false })])),
+                "can't be saved"
+              );
+            } catch (e) {
+              problem = `The design can't be generated: ${(e as Error).message}`;
+            }
+            if (problem)
+              return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
+          }
+          // An import is checked place by place: a problem in what it brings is new even if another component has the same.
+          let introduced: Diagnostic[];
+          const validating = perf.span('session.validateState');
+          try {
+            introduced = importing
+              ? this.introducedProblems(next)
+              : introducedDiagnostics(this.savingProblems(this.state), this.savingProblems(next));
+            // A property made required reports each placement already missing it, rather than refusing the change.
+            const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
+            introduced = introduced.filter((d) => !madeRequiredBy(this.state, next, asked, d));
+            // Each step is one Undo can go back to: none may leave a problem the step before it did not have.
+            for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++)
+              introduced = introducedDiagnostics(
+                this.savingProblems(i ? stepStates[i - 1] : this.state),
+                this.savingProblems(stepStates[i])
+              );
+          } catch (e) {
+            if (!importing) throw e;
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'VALIDATION_FAILED',
+                message: `The package's components are damaged: ${(e as Error).message}`,
+                recoverable: true
+              }
+            };
+          }
+          validating({ introduced: introduced.length });
+          if (introduced.length)
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'VALIDATION_FAILED',
+                message: introduced.map((d) => d.message).join(' '),
+                recoverable: true,
+                details: introduced
+              }
+            };
+          // Where a contact form sends visitors' messages is the user's to change (#1128), however a batch of the assistant's
+          // gets there: it lands only with the user's say for exactly the changes it makes, given when the app asked them
+          // (agent/orchestrator.ts), at the revision it was asked at (#1129). Asked last, so the user is never asked about a
+          // batch that could not land anyway. So is the site's head code, which runs in every visitor's browser (#2048),
+          // where Site search sends visitors' searches (#2269), and the site no longer asking visitors for consent while
+          // something would still have waited for it (#3615): the same review asks about all four, so one answer allows the
+          // whole batch.
+          if (ai) {
+            const routing = formRoutingChanges(this.state, next);
+            const site = {
+              headCode: headCodeChange(this.state, next),
+              search: searchServiceChange(this.state, next),
+              consent: consentChange(this.state, next)
+            };
+            if (!admits(routingGrant, this.revision, run, fingerprint, routing, site)) {
+              const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, site, {
+                base: this.state,
+                state: next,
+                results
+              });
+              return {
+                ok: false,
+                revision: this.revision,
+                error: {
+                  code: 'SCOPE_MISMATCH',
+                  message: formRoutingRefusal(routing, site),
+                  recoverable: true,
+                  details: { formRouting: review }
+                }
+              };
+            }
+          }
+          // A theme switch restyles the whole site: the site as it is first goes to Saved versions (#1156), or one there
+          // already holding exactly that stands for it. If it can't be saved, the theme stays as it is. An AI request's own
+          // switch is not saved so: its documents are provisional, and stopping it, or Undo, takes the whole request back.
+          if (next.site.themeId !== this.state.site.themeId && !opts.runId) {
+            try {
+              const blocked = this.versions.problem;
+              if (blocked) throw new Error(blocked);
+              await this.listAuto(await this.captureAuto(BEFORE_THEME));
+            } catch (e) {
+              return {
+                ok: false,
+                revision: this.revision,
+                error: {
+                  code: 'VALIDATION_FAILED',
+                  message: `The site could not be saved first, so the theme was not changed. ${(e as Error).message}`,
+                  recoverable: true
+                }
+              };
+            }
+          }
+          // The same edit made to the run's checkpoint, which stopping the run or a crash restores: it must land there as it
+          // lands in the project, and leave the checkpoint as valid as it was.
+          let rebaseRun: ProjectState | undefined;
+          if (asking) {
+            const start = this.activeRun!.beforeState;
+            let made: ProjectState;
+            try {
+              made = applyOperations(start, ops, context).state;
+            } catch (e) {
+              return {
+                ok: false,
+                revision: this.revision,
+                error: {
+                  code: 'CONFLICT',
+                  message: `${EARLY_SAVE_WAITS} ${(e as Error).message}`,
+                  recoverable: true,
+                  details: { held: 'differs' }
+                }
+              };
+            }
+            // Everything the edit changes, as it lands in either: the fields it names and what the engine changes with them (a
+            // header that follows the site's name, the pages inside a moved one). Each must end up the same in both, or the
+            // request touched something the edit changes, and stopping it would take part of the edit back.
+            const touched = new Set([...stateDelta(this.state, next).keys(), ...stateDelta(start, made).keys()]);
+            const differs = [...touched].some((at) => !sameValue(valueAt(next, at), valueAt(made, at)));
+            const problem = themePinProblem(made) ?? (differs ? 'The AI changed something this edit changes too, in this request.' : null);
+            const introducedThere = problem ? [] : introducedDiagnostics(this.savingProblems(start), this.savingProblems(made));
+            if (problem || introducedThere.length)
+              return {
+                ok: false,
+                revision: this.revision,
+                error: {
+                  code: 'CONFLICT',
+                  message: `${EARLY_SAVE_WAITS} ${problem ?? introducedThere.map((d) => d.message).join(' ')}`,
+                  recoverable: true,
+                  details: { held: 'differs' }
+                }
+              };
+            rebaseRun = made;
+          }
+          let ev: SessionEvent;
+          const persisting = perf.span('session.persist');
+          try {
+            // A sync is planned from the whole collection, its source's settings and every link to its entries. An edit saved
+            // while the AI waits is a step of its own, never joined to one before the request.
+            ev = await this.persist(next, {
+              ...opts,
+              ...(rebaseRun ? { rebaseRun, coalesceKey: undefined } : {}),
+              // One step is saved as any edit is; several each get theirs (CommitOptions.steps).
+              ...(stepStates ? { stepStates, coalesceKey: undefined } : steps ? { steps: undefined, coalesceKey: steps[0] } : {}),
+              // An import that updates a component in place is checked against every placement of it, as a rebuild is (#2204).
+              wholeProject:
+                !!opts.sourceSync ||
+                !!opts.componentImport?.replace ||
+                ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
+              // Checked above, or a sync's entries alone.
+              contentMode: contentModeOn(this.state)
+            });
+          } catch (e) {
+            if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
+            if (e instanceof GuardRefusal) return { ok: false, revision: this.revision, error: e.refusal };
+            throw e;
+          } finally {
+            persisting();
+          }
+          // Nothing filed before this save can be granted or used now.
+          this.routingGrants.forget(this.revision);
+          // A sync the main process made for the run: its step may rewrite that collection's entries (HistoryEntry.synced).
+          if (opts.sourceSync && opts.runId && this.activeRun?.id === opts.runId)
+            (this.activeRun.synced ??= new Set()).add(opts.sourceSync.collectionId);
+          const result: ApplyResult = {
+            ok: true,
+            revision: this.revision,
+            results,
+            changed: ev.changedDocs,
+            entryId: ev.entryId,
+            ...(codeWarnings.length ? { codeWarnings } : {})
+          };
+          if (opts.idempotencyKey) this.idempotency.set(opts.idempotencyKey, { fingerprint, result });
+          return result;
+        },
+        (r) => ({ ok: r?.ok ?? false, revision: this.revision })
+      )
+    );
   }
   grantFormRouting(reviewId: string): FormRoutingGrant | null {
     return sessionCommands.grantFormRouting(this.host, reviewId);
@@ -2021,7 +2741,11 @@ export class ProjectSession extends EventEmitter {
    * A check of `state`, worked out once. Only states the session holds or is about to hold come here, and those are
    * never changed after they are made; a check that throws is not kept.
    */
-  private memo<K extends 'diagnostics' | 'saving' | 'usages' | 'updates'>(state: ProjectState, key: K, compute: (state: ProjectState) => NonNullable<ReturnType<ProjectSession['checksOf']>[K]>) {
+  private memo<K extends 'diagnostics' | 'saving' | 'usages' | 'updates'>(
+    state: ProjectState,
+    key: K,
+    compute: (state: ProjectState) => NonNullable<ReturnType<ProjectSession['checksOf']>[K]>
+  ) {
     const checks = this.checksOf(state);
     if (checks[key] !== undefined) return checks[key];
     // Timed only when it is worked out (scripts/perf: the edit scenario's checks).
@@ -2033,7 +2757,13 @@ export class ProjectSession extends EventEmitter {
   private carryChecks(from: ProjectState, to: ProjectState, changed: readonly string[]): void {
     return sessionCommands.carryChecks(this.host, from, to, changed);
   }
-  private checksOf(state: ProjectState): { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates } {
+  private checksOf(state: ProjectState): {
+    core?: CoreValidation;
+    diagnostics?: Diagnostic[];
+    saving?: Diagnostic[];
+    usages?: Record<string, number>;
+    updates?: ThemeUpdates;
+  } {
     return sessionCommands.checksOf(this.host, state);
   }
 
@@ -2041,10 +2771,36 @@ export class ProjectSession extends EventEmitter {
   // History: session-history.ts
   // -------------------------------------------------------------------------
 
-  private planHistory(docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[]; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
+  private planHistory(
+    docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>,
+    opts: CommitOptions & {
+      runId?: string;
+      restore?: boolean;
+      synced?: string[];
+      notes?: NoteChange[];
+      notesBack?: true;
+      notesPending?: PendingNotes[];
+      components?: HistoryEntry['components'];
+    },
+    revision: number,
+    files?: HistoryEntry['files']
+  ): { history: HistoryFile; pruned: boolean; entryId: string } {
     return undoHistory.planHistory(this.host, docs, opts, revision, files);
   }
-  private recordStep(h: HistoryFile, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']): string {
+  private recordStep(
+    h: HistoryFile,
+    docs: HistoryEntry['docs'],
+    opts: CommitOptions & {
+      runId?: string;
+      restore?: boolean;
+      synced?: string[];
+      notes?: NoteChange[];
+      notesBack?: true;
+      components?: HistoryEntry['components'];
+    },
+    revision: number,
+    files?: HistoryEntry['files']
+  ): string {
     return undoHistory.recordStep(this.host, h, docs, opts, revision, files);
   }
   private installHistory(history: HistoryFile): Promise<void> {
@@ -2064,7 +2820,9 @@ export class ProjectSession extends EventEmitter {
   private gateAssets<T>(fn: () => Promise<T>): Promise<T | null> {
     return undoHistory.gateAssets(this.host, fn);
   }
-  fillCopies(fills: ReadonlyArray<{ assetId: string; file: string; hash: string; variants: ReadonlyArray<{ width: number; file: string }> }>): Promise<{ ok: boolean; filled: string[]; busy?: boolean }> {
+  fillCopies(
+    fills: ReadonlyArray<{ assetId: string; file: string; hash: string; variants: ReadonlyArray<{ width: number; file: string }> }>
+  ): Promise<{ ok: boolean; filled: string[]; busy?: boolean }> {
     return undoHistory.fillCopies(this.host, fills);
   }
   collectGarbage(): Promise<void> {
@@ -2128,7 +2886,10 @@ export class ProjectSession extends EventEmitter {
   private reclaimBlocked(): string | undefined {
     return undoHistory.reclaimBlocked(this.host);
   }
-  private storagePlan(h: HistoryFile): Promise<{ info: StorageInfo; drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null }> {
+  private storagePlan(h: HistoryFile): Promise<{
+    info: StorageInfo;
+    drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null;
+  }> {
     return undoHistory.storagePlan(this.host, h);
   }
   storageInfo(): Promise<StorageInfo> {
@@ -2137,7 +2898,25 @@ export class ProjectSession extends EventEmitter {
   reclaimStorage(key: string): Promise<{ ok: boolean; message?: string; freed?: number }> {
     return undoHistory.reclaimStorage(this.host, key);
   }
-  historyInfo(): { droppedRuns?: { [x: string]: DroppedRun } | undefined; canUndo: boolean; canRedo: boolean; undoLabel: string; redoLabel: string; entries: { components?: number | undefined; guestName?: string | undefined; revertsRunId?: string | undefined; id: string; label: string; source: 'system' | 'user' | 'ai'; time: string; revision: number; applied: boolean; runId: string | undefined }[] } {
+  historyInfo(): {
+    droppedRuns?: { [x: string]: DroppedRun } | undefined;
+    canUndo: boolean;
+    canRedo: boolean;
+    undoLabel: string;
+    redoLabel: string;
+    entries: {
+      components?: number | undefined;
+      guestName?: string | undefined;
+      revertsRunId?: string | undefined;
+      id: string;
+      label: string;
+      source: 'system' | 'user' | 'ai';
+      time: string;
+      revision: number;
+      applied: boolean;
+      runId: string | undefined;
+    }[];
+  } {
     return undoHistory.historyInfo(this.host);
   }
 
@@ -2146,7 +2925,13 @@ export class ProjectSession extends EventEmitter {
   // -------------------------------------------------------------------------
 
   /** What `versionsInfo` last said, and the list, problem and sizes it said it of. */
-  private versionsShown: { store: VersionStore; versions: readonly SavedVersion[]; problem: string | null; sizes: number; info: VersionsInfo } | null = null;
+  private versionsShown: {
+    store: VersionStore;
+    versions: readonly SavedVersion[];
+    problem: string | null;
+    sizes: number;
+    info: VersionsInfo;
+  } | null = null;
 
   versionsInfo(): VersionsInfo {
     return savedVersions.versionsInfo(this.host);
@@ -2166,10 +2951,18 @@ export class ProjectSession extends EventEmitter {
   saveVersion(name: string): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
     return savedVersions.saveVersion(this.host, name);
   }
-  saveVersionForRun(runId: string, name: string, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
+  saveVersionForRun(
+    runId: string,
+    name: string,
+    stopped?: () => boolean
+  ): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
     return savedVersions.saveVersionForRun(this.host, runId, name, stopped);
   }
-  private storeVersion(name: string, why: string | null, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
+  private storeVersion(
+    name: string,
+    why: string | null,
+    stopped?: () => boolean
+  ): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
     return savedVersions.storeVersion(this.host, name, why, stopped);
   }
   private captureAuto(name: string, opts: Omit<CaptureOptions, 'auto' | 'plain'> = {}): Promise<SavedVersion> {
@@ -2205,7 +2998,12 @@ export class ProjectSession extends EventEmitter {
       const library = new Set(libraryFiles(this.docs.get(ASSETS_DOC)));
       const parts: string[] = [];
       // Only where a file can be written by hand, and only those that are looked at below: the rest are not looked at.
-      const listed = await projectFilesIn(this.dir, BUILD_FILES, (path) => !generated.has(path) && !library.has(path) && writtenByHand(path), (dir) => dir === CUSTOM_DIR);
+      const listed = await projectFilesIn(
+        this.dir,
+        BUILD_FILES,
+        (path) => !generated.has(path) && !library.has(path) && writtenByHand(path),
+        (dir) => dir === CUSTOM_DIR
+      );
       // Every file the listing came across, and of those the ones written by hand, looked at below.
       perf.count('publishing.filesListed', listed.seen);
       for (const path of listed.paths) {
@@ -2241,7 +3039,17 @@ export class ProjectSession extends EventEmitter {
   listExported(v: SavedVersion): Promise<SavedVersion> {
     return savedVersions.listExported(this.host, v);
   }
-  private restorePlan(v: SavedVersion): Promise<{ ok: false; message: string } | { ok: true; state: ProjectState; docs: Map<string, string>; files: Array<{ path: string; hash: string; replaces: boolean }>; left: string[]; others: string[] }> {
+  private restorePlan(v: SavedVersion): Promise<
+    | { ok: false; message: string }
+    | {
+        ok: true;
+        state: ProjectState;
+        docs: Map<string, string>;
+        files: Array<{ path: string; hash: string; replaces: boolean }>;
+        left: string[];
+        others: string[];
+      }
+  > {
     return savedVersions.restorePlan(this.host, v);
   }
   private otherFiles(v: SavedVersion, docs: Map<string, string>, retires: boolean): Promise<string[]> {
@@ -2250,13 +3058,29 @@ export class ProjectSession extends EventEmitter {
   reviewVersion(id: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }> {
     return savedVersions.reviewVersion(this.host, id);
   }
-  restoreVersion(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }): Promise<RestoreVersionResult> {
+  restoreVersion(
+    id: string,
+    expectedRevision: number,
+    reviewed?: { files: string[]; replaced: string[]; others?: string[] }
+  ): Promise<RestoreVersionResult> {
     return savedVersions.restoreVersion(this.host, id, expectedRevision, reviewed);
   }
-  restoreVersionForRun(runId: string, id: string, expectedRevision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult> {
+  restoreVersionForRun(
+    runId: string,
+    id: string,
+    expectedRevision: number,
+    reviewed: { files: string[]; replaced: string[]; others?: string[] },
+    stopped?: () => boolean
+  ): Promise<RestoreVersionResult> {
     return savedVersions.restoreVersionForRun(this.host, runId, id, expectedRevision, reviewed, stopped);
   }
-  private restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean, forRun = false): Promise<RestoreVersionResult> {
+  private restoreNow(
+    id: string,
+    expectedRevision: number,
+    reviewed?: { files: string[]; replaced: string[]; others?: string[] },
+    stopped?: () => boolean,
+    forRun = false
+  ): Promise<RestoreVersionResult> {
     return savedVersions.restoreNow(this.host, id, expectedRevision, reviewed, stopped, forRun);
   }
   private putFilesBack(written: Array<{ path: string; hash: string; prior: string | null }>, aside: string): Promise<boolean> {
@@ -2292,7 +3116,10 @@ export class ProjectSession extends EventEmitter {
   private travel(to: number, checkpointRun?: string): Promise<ApplyResult> {
     return savedVersions.travel(this.host, to, checkpointRun);
   }
-  undo(confirmedGuest?: { entryId: string; revision: number }, undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void): Promise<ApplyResult> {
+  undo(
+    confirmedGuest?: { entryId: string; revision: number },
+    undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void
+  ): Promise<ApplyResult> {
     return savedVersions.undo(this.host, confirmedGuest, undone);
   }
   redo(): Promise<ApplyResult> {
@@ -2328,7 +3155,9 @@ export class ProjectSession extends EventEmitter {
   private docName(path: string): string {
     return savedVersions.docName(this.host, path);
   }
-  private aiTurnReview(entryId: string): Promise<{ error: string } | { review: AiTurnReview; next?: ProjectState; entry: HistoryEntry & { runId: string } }> {
+  private aiTurnReview(
+    entryId: string
+  ): Promise<{ error: string } | { review: AiTurnReview; next?: ProjectState; entry: HistoryEntry & { runId: string } }> {
     return savedVersions.aiTurnReview(this.host, entryId);
   }
 
@@ -2345,7 +3174,10 @@ export class ProjectSession extends EventEmitter {
   private writeRunMarker(docs: Map<string, string> = this.docs) {
     return aiRuns.writeRunMarker(this.host, docs);
   }
-  private runMarker(before: Map<string, string>, docs: Map<string, string>): Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }> {
+  private runMarker(
+    before: Map<string, string>,
+    docs: Map<string, string>
+  ): Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }> {
     return aiRuns.runMarker(this.host, before, docs);
   }
   private docHash(path: string, text: string): string {
@@ -2375,16 +3207,37 @@ export class ProjectSession extends EventEmitter {
   runChanged(): boolean {
     return aiRuns.runChanged(this.host);
   }
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed: () => boolean = () => true, refused?: () => Promise<string | null>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
+  writeRunFiles(
+    runId: string,
+    changes: Array<{ path: string; expected: string | null; next: string | null }>,
+    allowed: () => boolean = () => true,
+    refused?: () => Promise<string | null>
+  ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
     return aiRuns.writeRunFiles(this.host, runId, changes, allowed, refused);
   }
-  completeRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
+  completeRun(
+    label: string,
+    guest?: { name: string; grant: string },
+    stillWanted?: () => boolean,
+    notes: NoteChange[] = []
+  ): Promise<boolean> {
     return aiRuns.completeRun(this.host, label, guest, stillWanted, notes);
   }
-  completeRunWithVersions(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes: NoteChange[] = []): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
+  completeRunWithVersions(
+    label: string,
+    names: string[],
+    stillWanted?: () => boolean,
+    stopped?: () => boolean,
+    notes: NoteChange[] = []
+  ): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
     return aiRuns.completeRunWithVersions(this.host, label, names, stillWanted, stopped, notes);
   }
-  private commitRun(label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
+  private commitRun(
+    label: string,
+    guest?: { name: string; grant: string },
+    stillWanted?: () => boolean,
+    notes: NoteChange[] = []
+  ): Promise<boolean> {
     return aiRuns.commitRun(this.host, label, guest, stillWanted, notes);
   }
   abortRun(restart?: string): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }> {
@@ -2472,7 +3325,14 @@ export class ProjectSession extends EventEmitter {
 }
 
 /** What the modules ProjectSession delegates to need of it (ProjectSession.host). */
-type SessionHost = SavedVersionsHost & AiRunsHost & ExternalChangesHost & LockHost & ConflictsHost & WritesHost & CommandsHost & HistoryHost;
+type SessionHost = SavedVersionsHost &
+  AiRunsHost &
+  ExternalChangesHost &
+  LockHost &
+  ConflictsHost &
+  WritesHost &
+  CommandsHost &
+  HistoryHost;
 /**
  * The members of ProjectSession those modules use, each by its literal name, which is how TypeScript reads a private
  * member's type: SessionHostCheck fails to compile unless the session has every member their host interfaces name, with

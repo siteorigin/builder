@@ -77,7 +77,8 @@ function eachRunNow(node: ts.Node, visit: (n: ts.Node) => void): void {
   const walk = (n: ts.Node): void => {
     if (ts.isFunctionLike(n) && n !== node) {
       const outer = unwrap(n);
-      const called = ts.isCallExpression(outer.parent) && (outer.parent.expression === outer || outer.parent.arguments.includes(outer as ts.Expression));
+      const called =
+        ts.isCallExpression(outer.parent) && (outer.parent.expression === outer || outer.parent.arguments.includes(outer as ts.Expression));
       if (!called) return;
     }
     if (ts.isClassLike(n)) {
@@ -96,22 +97,61 @@ function eachRunNow(node: ts.Node, visit: (n: ts.Node) => void): void {
 }
 
 /** Calls, assignments and objects that change the page or start something when they run. */
-const EFFECT_CALLS = new Set(['addEventListener', 'removeEventListener', 'observe', 'disconnect', 'setAttribute', 'removeAttribute', 'toggleAttribute', 'appendChild', 'append', 'prepend', 'insertBefore', 'replaceChildren', 'remove', 'postMessage', 'dispatchEvent', 'define', 'setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask', 'fetch']);
-const EFFECT_OBJECTS = new Set(['MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'PerformanceObserver', 'Worker', 'WebSocket', 'EventSource', 'BroadcastChannel']);
+const EFFECT_CALLS = new Set([
+  'addEventListener',
+  'removeEventListener',
+  'observe',
+  'disconnect',
+  'setAttribute',
+  'removeAttribute',
+  'toggleAttribute',
+  'appendChild',
+  'append',
+  'prepend',
+  'insertBefore',
+  'replaceChildren',
+  'remove',
+  'postMessage',
+  'dispatchEvent',
+  'define',
+  'setTimeout',
+  'setInterval',
+  'requestAnimationFrame',
+  'queueMicrotask',
+  'fetch'
+]);
+const EFFECT_OBJECTS = new Set([
+  'MutationObserver',
+  'ResizeObserver',
+  'IntersectionObserver',
+  'PerformanceObserver',
+  'Worker',
+  'WebSocket',
+  'EventSource',
+  'BroadcastChannel'
+]);
 function effect(n: ts.Node): string | null {
   if (ts.isCallExpression(n)) {
     const callee = n.expression;
     const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : null;
     if (name && EFFECT_CALLS.has(name)) return `calls ${name}`;
   }
-  if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && EFFECT_OBJECTS.has(n.expression.text)) return `makes a ${n.expression.text}`;
-  if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment && (ts.isPropertyAccessExpression(n.left) || ts.isElementAccessExpression(n.left))) return `sets ${n.left.getText()}`;
+  if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && EFFECT_OBJECTS.has(n.expression.text))
+    return `makes a ${n.expression.text}`;
+  if (
+    ts.isBinaryExpression(n) &&
+    n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    n.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+    (ts.isPropertyAccessExpression(n.left) || ts.isElementAccessExpression(n.left))
+  )
+    return `sets ${n.left.getText()}`;
   if (ts.isDeleteExpression(n)) return `deletes ${n.expression.getText()}`;
   return null;
 }
 
 /** A name read where it is written, not a property's name or a key. */
-const isRead = (n: ts.Identifier) => !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !(ts.isPropertyAssignment(n.parent) && n.parent.name === n);
+const isRead = (n: ts.Identifier) =>
+  !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && !(ts.isPropertyAssignment(n.parent) && n.parent.name === n);
 
 describe('the preview bridge modules', () => {
   it('only declare when they load', () => {
@@ -119,7 +159,11 @@ describe('the preview bridge modules', () => {
     for (const [name, source] of sources) {
       for (const st of source.statements) {
         if (ts.isImportDeclaration(st) || ts.isFunctionDeclaration(st) || ts.isVariableStatement(st) || ts.isClassDeclaration(st)) {
-          if (!ts.isFunctionDeclaration(st)) eachRunNow(st, (n) => { const what = effect(n); if (what) run.push(`${name}: ${what}`); });
+          if (!ts.isFunctionDeclaration(st))
+            eachRunNow(st, (n) => {
+              const what = effect(n);
+              if (what) run.push(`${name}: ${what}`);
+            });
           continue;
         }
         run.push(`${name}: ${st.getText().slice(0, 80)}`);
@@ -141,16 +185,29 @@ describe('the preview bridge modules', () => {
     }
     expect(early).toEqual([]);
     // What every module may read while it loads: state.js loads first because it imports nothing.
-    expect(sources.get('state.js')!.statements.filter(ts.isImportDeclaration).map((s) => s.getText())).toEqual([]);
+    expect(
+      sources
+        .get('state.js')!
+        .statements.filter(ts.isImportDeclaration)
+        .map((s) => s.getText())
+    ).toEqual([]);
   });
 
   it('are each installed once, by the entry, in the bridge’s startup order, before it does anything else', () => {
     const exported = [...sources].flatMap(([name, source]) =>
-      source.statements.filter((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && !!s.name && /^install[A-Z]/.test(s.name.text)).map((s) => `${name}: ${s.name!.text}`)
+      source.statements
+        .filter((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && !!s.name && /^install[A-Z]/.test(s.name.text))
+        .map((s) => `${name}: ${s.name!.text}`)
     );
     expect(exported.map((e) => e.split(': ')[1]).sort()).toEqual([...STARTUP].sort());
     const body = entry.statements.filter((s) => !ts.isImportDeclaration(s));
-    const leading = body.slice(0, STARTUP.length).map((s) => (ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.arguments.length === 0 ? s.expression.expression.getText() : s.getText()));
+    const leading = body
+      .slice(0, STARTUP.length)
+      .map((s) =>
+        ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.arguments.length === 0
+          ? s.expression.expression.getText()
+          : s.getText()
+      );
     expect(leading).toEqual(STARTUP);
     // Nothing else names an install: no alias, and no call from anywhere else, later or under a condition.
     const allowed = new Set([...body.slice(0, STARTUP.length).map((s) => (s as ts.ExpressionStatement).expression)]);

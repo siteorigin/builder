@@ -12,12 +12,22 @@ import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true, trashed: [] as string[] }));
 // The project's setup trusted and its website tools set up, unless a test says otherwise: what a test run waits on.
-vi.mock('../../src/main/settings', async (original) => ({ ...(await original<typeof import('../../src/main/settings')>()), isTrusted: async () => env.trusted }));
-vi.mock('../../src/main/runtime/manager', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/manager')>()), dependenciesReady: async () => env.toolsReady }));
+vi.mock('../../src/main/settings', async (original) => ({
+  ...(await original<typeof import('../../src/main/settings')>()),
+  isTrusted: async () => env.trusted
+}));
+vi.mock('../../src/main/runtime/manager', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/manager')>()),
+  dependenciesReady: async () => env.toolsReady
+}));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
-  shell: { showItemInFolder: () => undefined, openPath: async () => '', trashItem: async (p: string) => (env.trashed.push(p), (await import('node:fs')).rmSync(p)) },
+  shell: {
+    showItemInFolder: () => undefined,
+    openPath: async () => '',
+    trashItem: async (p: string) => (env.trashed.push(p), (await import('node:fs')).rmSync(p))
+  },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {},
   utilityProcess: {}
@@ -57,7 +67,9 @@ type Attaching = { attach(s: unknown, workspace: object, runtime: object): Promi
 /** A project with a code component and files of its own, open in a controller (no preview), Developer mode on. */
 async function opened(files: Record<string, string> = {}) {
   const dir = join(temp('project'), 'site');
-  const { state } = applyOperations(createStarterState('blank', 'Code', false), [{ type: 'component.createCode', name: 'Greeting', source: '<p>Hello</p>\n' }]);
+  const { state } = applyOperations(createStarterState('blank', 'Code', false), [
+    { type: 'component.createCode', name: 'Greeting', source: '<p>Hello</p>\n' }
+  ]);
   await (await ProjectSession.create(dir, state)).close();
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
@@ -77,7 +89,8 @@ async function opened(files: Record<string, string> = {}) {
 /** The check's run once it has ended, as the last update sent for it says. */
 async function ended(sent: Array<[string, unknown]>, runId: string): Promise<ProjectCheckRun> {
   for (let i = 0; i < 400; i++) {
-    const last = sent.filter(([ch, p]) => ch === 'project-check:update' && (p as ProjectCheckRun).runId === runId).at(-1)?.[1] as ProjectCheckRun | undefined;
+    const last = sent.filter(([ch, p]) => ch === 'project-check:update' && (p as ProjectCheckRun).runId === runId).at(-1)?.[1] as
+      ProjectCheckRun | undefined;
     if (last && last.status !== 'running') return last;
     await new Promise((r) => setTimeout(r, 25));
   }
@@ -134,9 +147,15 @@ describe('the code workspace in the controller', () => {
     expect(sent.some(([ch]) => ch === 'project:changed')).toBe(false);
     // Renamed away, the generated hook comes back; renamed back, it goes again.
     const hook = sha(readFileSync(join(dir, 'src/hooks.server.ts')));
-    expect(await c.renameCodeFile(opening, 'src/hooks.server.ts', 'src/lib/hook-draft.ts', hook)).toEqual({ ok: true, path: 'src/lib/hook-draft.ts' });
+    expect(await c.renameCodeFile(opening, 'src/hooks.server.ts', 'src/lib/hook-draft.ts', hook)).toEqual({
+      ok: true,
+      path: 'src/lib/hook-draft.ts'
+    });
     expect(existsSync(generatedHook)).toBe(true);
-    expect(await c.renameCodeFile(opening, 'src/lib/hook-draft.ts', 'src/hooks.server.ts', hook)).toEqual({ ok: true, path: 'src/hooks.server.ts' });
+    expect(await c.renameCodeFile(opening, 'src/lib/hook-draft.ts', 'src/hooks.server.ts', hook)).toEqual({
+      ok: true,
+      path: 'src/hooks.server.ts'
+    });
     expect(existsSync(generatedHook)).toBe(false);
     // Deleted (to the Trash), the generated hook is back.
     expect(await c.deleteCodeFile(opening, 'src/hooks.server.ts', 'not-what-was-read')).toMatchObject({ ok: false, reason: 'changed' });
@@ -165,7 +184,11 @@ describe('the code workspace in the controller', () => {
     // A script, by this computer's own rules: Windows would run it, so there it is shown in File Explorer.
     writeFileSync(join(dir, 'src/lib/run.js'), 'x\n');
     const scripts = { opened: [] as string[], revealed: [] as string[] };
-    setEditorHandOff({ openPath: async (p) => (scripts.opened.push(p), ''), reveal: (p) => void scripts.revealed.push(p), launch: async () => undefined });
+    setEditorHandOff({
+      openPath: async (p) => (scripts.opened.push(p), ''),
+      reveal: (p) => void scripts.revealed.push(p),
+      launch: async () => undefined
+    });
     const script = await c.openInEditor(opening, { kind: 'file', path: 'src/lib/run.js' });
     const run = [join(dir, 'src/lib/run.js')];
     if (process.platform === 'win32') {
@@ -177,7 +200,13 @@ describe('the code workspace in the controller', () => {
       expect(scripts).toEqual({ opened: run, revealed: [] });
     }
     setEditorHandOff({ openPath: async (p) => (handed.push(p), ''), reveal: () => undefined, launch: async () => undefined });
-    for (const target of [{ kind: 'file', path: '../outside.js' }, { kind: 'file', path: 'src/routes/+page.svelte' }, { kind: 'component', definitionId: 'nope' }, { kind: 'shell', command: 'rm' }, null])
+    for (const target of [
+      { kind: 'file', path: '../outside.js' },
+      { kind: 'file', path: 'src/routes/+page.svelte' },
+      { kind: 'component', definitionId: 'nope' },
+      { kind: 'shell', command: 'rm' },
+      null
+    ])
       expect(await c.openInEditor(opening, target), JSON.stringify(target)).toMatchObject({ ok: false });
     expect(await c.openInEditor('another-opening', { kind: 'project' })).toMatchObject({ ok: false });
     expect(handed).toHaveLength(3);
@@ -200,14 +229,21 @@ describe('the code workspace in the controller', () => {
     let seen: string[] = [];
     c.compileSvelte = async (files) => {
       seen = files.map(([p]) => p);
-      return { outcomes: files.map(([p]) => (p === 'src/routes/+page.svelte' ? { message: 'Unexpected token\nmore', start: { line: 2 } } : null)), runs: files.length };
+      return {
+        outcomes: files.map(([p]) => (p === 'src/routes/+page.svelte' ? { message: 'Unexpected token\nmore', start: { line: 2 } } : null)),
+        runs: files.length
+      };
     };
     const started = await c.runProjectCheck(opening, 'svelte');
     const run = await ended(sent, started.ok ? started.run.runId : '');
     expect(seen).toContain('src/routes/+page.svelte');
     expect(seen).toContain('src/lib/Card.svelte');
     expect(seen.every((p) => p.endsWith('.svelte'))).toBe(true);
-    expect(run).toMatchObject({ status: 'failed', files: seen.length, problems: [{ file: 'src/routes/+page.svelte', line: 2, message: 'Unexpected token' }] });
+    expect(run).toMatchObject({
+      status: 'failed',
+      files: seen.length,
+      problems: [{ file: 'src/routes/+page.svelte', line: 2, message: 'Unexpected token' }]
+    });
   });
 
   it('runs a declared test once, gives back the run already going, and stops it, waiting, when the project closes', async () => {
@@ -257,7 +293,9 @@ describe('the code workspace in the controller', () => {
     for (let i = 0; i < 200 && !listening; i++) await new Promise((r) => setTimeout(r, 10));
     expect(listening).toBe(true);
     const stopping = c.stopProjectChecks();
-    const last = sent.filter(([ch, p]) => ch === 'project-check:update' && (p as ProjectCheckRun).runId === runId).at(-1)?.[1] as ProjectCheckRun;
+    const last = sent
+      .filter(([ch, p]) => ch === 'project-check:update' && (p as ProjectCheckRun).runId === runId)
+      .at(-1)?.[1] as ProjectCheckRun;
     expect(last).toMatchObject({ status: 'cancelled', summary: 'Stopped.' });
     const told = sent.length;
     (release as unknown as () => void)();
@@ -271,11 +309,17 @@ describe('the code workspace in the controller', () => {
     c.projectTestRunner = async () => (runs++, { status: 'passed', exitCode: 0, summary: 'The tests passed.' });
     env.trusted = false;
     const untrusted = await c.runProjectCheck(opening, 'test');
-    expect(await ended(sent, untrusted.ok ? untrusted.run.runId : '')).toMatchObject({ status: 'not-started', summary: expect.stringContaining('trust') });
+    expect(await ended(sent, untrusted.ok ? untrusted.run.runId : '')).toMatchObject({
+      status: 'not-started',
+      summary: expect.stringContaining('trust')
+    });
     env.trusted = true;
     env.toolsReady = false;
     const unready = await c.runProjectCheck(opening, 'test');
-    expect(await ended(sent, unready.ok ? unready.run.runId : '')).toMatchObject({ status: 'not-started', summary: expect.stringContaining('website tools') });
+    expect(await ended(sent, unready.ok ? unready.run.runId : '')).toMatchObject({
+      status: 'not-started',
+      summary: expect.stringContaining('website tools')
+    });
     expect(runs).toBe(0);
     env.toolsReady = true;
     const ready = await c.runProjectCheck(opening, 'test');
@@ -286,7 +330,11 @@ describe('the code workspace in the controller', () => {
   it('hands nothing over and runs nothing with Developer mode off', async () => {
     const { c, opening } = await opened({ 'package.json': JSON.stringify({ name: 'site', scripts: { test: 'vitest run' } }) });
     const handed: string[] = [];
-    setEditorHandOff({ openPath: async (p) => (handed.push(p), ''), reveal: (p) => void handed.push(p), launch: async (_e, t) => void handed.push(t) });
+    setEditorHandOff({
+      openPath: async (p) => (handed.push(p), ''),
+      reveal: (p) => void handed.push(p),
+      launch: async (_e, t) => void handed.push(t)
+    });
     let runs = 0;
     c.projectTestRunner = async () => (runs++, { status: 'passed', exitCode: 0, summary: '' });
     await updateSettings({ developerMode: false });
@@ -315,7 +363,12 @@ describe('the code workspace in the controller', () => {
   });
 
   it('runs no tests the project does not declare, and has none of', async () => {
-    const { c, opening, sent } = await opened({ 'package.json': JSON.stringify({ name: 'site', scripts: { dev: 'vite dev' } }), 'node_modules/x/a.test.js': '', 'build/b.test.js': '', '.svelte-kit/c.test.js': '' });
+    const { c, opening, sent } = await opened({
+      'package.json': JSON.stringify({ name: 'site', scripts: { dev: 'vite dev' } }),
+      'node_modules/x/a.test.js': '',
+      'build/b.test.js': '',
+      '.svelte-kit/c.test.js': ''
+    });
     const started = await c.runProjectCheck(opening, 'test');
     const run = await ended(sent, started.ok ? started.run.runId : '');
     expect(run).toMatchObject({ status: 'not-started', summary: NO_TEST_FILES });
@@ -336,6 +389,6 @@ describe('the code workspace’s IPC for new, renamed and deleted files (#1873)'
     const at = main.indexOf(`handle('project:${method}'`);
     expect(at).toBeGreaterThan(-1);
     expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
-    expect(main.slice(at, main.indexOf('\n', at))).toContain(call);
+    expect(main.slice(at).match(/^handle\([\s\S]*?\);/)?.[0]).toContain(call);
   });
 });

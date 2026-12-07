@@ -41,7 +41,13 @@ const realTimers: Timers = {
  * way and `blocked` (a save's files being published) says nothing else is. A quiet server that did nothing since the
  * last collection is left alone.
  */
-export function createIdleCollector(opts: { quietMs: number; collect: () => Promise<void> | void; blocked?: () => boolean; worth?: () => boolean; timers?: Timers }): IdleCollector {
+export function createIdleCollector(opts: {
+  quietMs: number;
+  collect: () => Promise<void> | void;
+  blocked?: () => boolean;
+  worth?: () => boolean;
+  timers?: Timers;
+}): IdleCollector {
   const timers = opts.timers ?? realTimers;
   let timer: unknown = null;
   let busy = 0;

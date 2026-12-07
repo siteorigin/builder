@@ -12,7 +12,14 @@ import { pageSections, planSectionPick } from '@generator/checks';
 import { columnLayoutPart } from '@shared/styles';
 import { P, item, prop } from '@catalogue/dsl';
 import { foundationDesign, projectDesign } from './fixtures/packs';
-import { contentSection, installThemeDesigns, placeOnHome, servicesGrid, splitHero, statsRow } from './fixtures/inspector-workflows-designs';
+import {
+  contentSection,
+  installThemeDesigns,
+  placeOnHome,
+  servicesGrid,
+  splitHero,
+  statsRow
+} from './fixtures/inspector-workflows-designs';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 /**
@@ -74,7 +81,10 @@ describe('section anchors', () => {
     const hero = firstInstance(s, 'test.hero');
     const grid = firstInstance(s, 'test.grid');
     s = applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'top' }]).state;
-    rejects(() => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: grid.id, field: 'anchor', value: 'top' }]), /already uses/);
+    rejects(
+      () => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: grid.id, field: 'anchor', value: 'top' }]),
+      /already uses/
+    );
     const r = applyOperations(s, [{ type: 'node.duplicate', owner: owner(s), nodeId: hero.id }]);
     expect(home(r.state).nodes[r.results[0].nodeId as string].anchor).toBeUndefined();
   });
@@ -82,11 +92,23 @@ describe('section anchors', () => {
   it('keeps anchors unique across a page, its shared header and footer, and the layout', () => {
     let { s, footer } = withFooterSection();
     const hero = firstInstance(s, 'test.hero');
-    s = applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'shell', id: 'footer' }, nodeId: footer, field: 'anchor', value: 'contact' }]).state;
-    rejects(() => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'contact' }]), /already uses/);
-    rejects(() => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'main' }]), /used by the site/);
+    s = applyOperations(s, [
+      { type: 'node.setContent', owner: { kind: 'shell', id: 'footer' }, nodeId: footer, field: 'anchor', value: 'contact' }
+    ]).state;
+    rejects(
+      () => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'contact' }]),
+      /already uses/
+    );
+    rejects(
+      () => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'main' }]),
+      /used by the site/
+    );
     // Setting an element's own anchor again is not a clash with itself.
-    expect(() => applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'shell', id: 'footer' }, nodeId: footer, field: 'anchor', value: 'contact' }])).not.toThrow();
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.setContent', owner: { kind: 'shell', id: 'footer' }, nodeId: footer, field: 'anchor', value: 'contact' }
+      ])
+    ).not.toThrow();
   });
 
   it('puts a section anchor on a section of the shipped theme, which renders it as its id', () => {
@@ -101,7 +123,11 @@ describe('section anchors', () => {
   it('puts a section anchor on the shipped theme’s footer', () => {
     const s = fresh();
     const footer = s.site.shell.footer.rootIds[0];
-    expect(applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'shell', id: 'footer' }, nodeId: footer, field: 'anchor', value: 'contact' }]).state.site.shell.footer.nodes[footer].anchor).toBe('contact');
+    expect(
+      applyOperations(s, [
+        { type: 'node.setContent', owner: { kind: 'shell', id: 'footer' }, nodeId: footer, field: 'anchor', value: 'contact' }
+      ]).state.site.shell.footer.nodes[footer].anchor
+    ).toBe('contact');
   });
 
   it('puts an anchor on code that places id={so_id}, and refuses it on code that places none', () => {
@@ -111,10 +137,17 @@ describe('section anchors', () => {
     // A design converted to code places the placement's id on its root, as the theme's sections do.
     const def = s.components[(home(s).nodes[hero.id] as InstanceNode).definitionId];
     expect(def.source).toMatch(/id=\{so_id/);
-    expect(applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'x' }]).state.pages[s.site.homePageId].nodes[hero.id].anchor).toBe('x');
+    expect(
+      applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'x' }]).state.pages[
+        s.site.homePageId
+      ].nodes[hero.id].anchor
+    ).toBe('x');
     def.source = def.source!.replace(/\s+id=\{\s*so_id[^}]*\}/g, '');
     expect(def.source).not.toMatch(/id=\{\s*so_id/);
-    rejects(() => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'x' }]), /code components/);
+    rejects(
+      () => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'x' }]),
+      /code components/
+    );
   });
 });
 
@@ -156,9 +189,15 @@ describe('which components take an anchor', () => {
     expect(entranceCapable(s, as('<Inner so_appear={so_appear} />'))).toBe(false);
     expect(entranceCapable(s, as('<section id={so_id}></section>'))).toBe(false);
     // An entrance of its own, which none could not turn off.
-    expect(entranceCapable(s, as("<script>let { so_appear = 'fade' } = $props();</script><section data-appear={so_appear}></section>"))).toBe(false);
-    expect(entranceCapable(s, as('<script>let { so_appear = undefined ?? x } = $props();</script><section data-appear={so_appear}></section>'))).toBe(false);
-    expect(entranceCapable(s, as('<script>let { so_appear = undefined } = $props();</script><section data-appear={so_appear}></section>'))).toBe(true);
+    expect(
+      entranceCapable(s, as("<script>let { so_appear = 'fade' } = $props();</script><section data-appear={so_appear}></section>"))
+    ).toBe(false);
+    expect(
+      entranceCapable(s, as('<script>let { so_appear = undefined ?? x } = $props();</script><section data-appear={so_appear}></section>'))
+    ).toBe(false);
+    expect(
+      entranceCapable(s, as('<script>let { so_appear = undefined } = $props();</script><section data-appear={so_appear}></section>'))
+    ).toBe(true);
     // Comparing it is reading it, not giving it a value.
     expect(entranceCapable(s, as("<section data-appear={so_appear} class:lifted={so_appear === 'lift'}></section>"))).toBe(true);
     expect(entranceCapable(s, as('<section data-appear={so_appear}><Inner so_appear={undefined} /></section>'))).toBe(true);
@@ -178,7 +217,10 @@ describe('which components take an anchor', () => {
     const def = s.components[(home(s).nodes[hero.id] as InstanceNode).definitionId];
     expect(def).toMatchObject({ kind: 'code', owner: 'project' });
     def.source = def.source!.replace(/\s+id=\{\s*so_id[^}]*\}/g, '');
-    rejects(() => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'other' }]), /code components/);
+    rejects(
+      () => applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: 'other' }]),
+      /code components/
+    );
     s = applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: hero.id, field: 'anchor', value: '' }]).state;
     expect(Object.hasOwn(home(s).nodes[hero.id], 'anchor')).toBe(false);
   });
@@ -209,11 +251,17 @@ describe('which components take an anchor', () => {
       properties: {},
       slots: { content: { label: 'Content' } },
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      build: (b) => b.el('root', 'div', {}, [b.slot('content-slot', 'content'), b.el('inner', 'section', {}, [b.text('heading', 'h2', 'Inner heading')])])
+      build: (b) =>
+        b.el('root', 'div', {}, [
+          b.slot('content-slot', 'content'),
+          b.el('inner', 'section', {}, [b.text('heading', 'h2', 'Inner heading')])
+        ])
     });
     const r = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: null, index: 0, definitionId: wrap.id }]);
     const wrapper = r.results[0].nodeId as string;
-    s = applyOperations(r.state, [{ type: 'node.insert', owner: page, parentId: wrapper, slot: 'content', index: 0, componentId: 'block.callout' }]).state;
+    s = applyOperations(r.state, [
+      { type: 'node.insert', owner: page, parentId: wrapper, slot: 'content', index: 0, componentId: 'block.callout' }
+    ]).state;
     expect(pageSections(s, page.id).find((x) => x.nodeId === wrapper)).toBeUndefined();
   });
 });
@@ -223,13 +271,29 @@ describe('code component overrides', () => {
     let s = fresh();
     const h = headerInst(s);
     const shell = { kind: 'shell' as const, id: 'header' };
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: shell, nodeId: h.id, partId: 'root', scope: 'base', property: 'background', value: { token: 'color.surface-alt' } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner: shell,
+        nodeId: h.id,
+        partId: 'root',
+        scope: 'base',
+        property: 'background',
+        value: { token: 'color.surface-alt' }
+      }
+    ]).state;
     const files = generateProject(s);
     const cls = overrideClass(h.id, 'root');
     expect(files.get('src/routes/+layout.svelte')).toContain(`class={"${cls}"}`);
     expect(files.get('src/routes/+layout.svelte')).toContain(`so_o={{"root":"${cls}"}}`);
     expect(files.get('src/lib/siteorigin/styles/site.css')).toContain(`.${cls}.${cls}.${cls}`);
-    rejects(() => applyOperations(s, [{ type: 'node.setStyle', owner: shell, nodeId: h.id, partId: 'logo', scope: 'base', property: 'background', value: '#ff0000' }]), /has no part/);
+    rejects(
+      () =>
+        applyOperations(s, [
+          { type: 'node.setStyle', owner: shell, nodeId: h.id, partId: 'logo', scope: 'base', property: 'background', value: '#ff0000' }
+        ]),
+      /has no part/
+    );
     s = applyOperations(s, [{ type: 'node.resetStyles', owner: shell, nodeId: h.id, partId: 'root', scope: 'base' }]).state;
     expect(headerInst(s).overrides).toBeUndefined();
     // The header places the class it is given on its root element, which is what makes the override land.
@@ -238,15 +302,21 @@ describe('code component overrides', () => {
 
   it('never gives a code component a second class attribute', () => {
     let s = fresh();
-    const source = '<script>\n\tlet { class: cls = \'\' } = $props();\n</script>\n<span class={cls}>Hi</span>\n';
+    const source = "<script>\n\tlet { class: cls = '' } = $props();\n</script>\n<span class={cls}>Hi</span>\n";
     // "class" can never be a declared property, so it cannot be emitted twice that way either.
-    expect(() => applyOperations(s, [{ type: 'component.createCode', name: 'Badge', source, properties: { class: { type: 'string', label: 'Class', default: '' } } }])).toThrow(/reserved/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'component.createCode', name: 'Badge', source, properties: { class: { type: 'string', label: 'Class', default: '' } } }
+      ])
+    ).toThrow(/reserved/);
     s = applyOperations(s, [{ type: 'component.createCode', name: 'Badge', source }]).state;
     const defId = Object.values(s.components).find((d) => d.name === 'Badge')!.id;
     const ins = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, definitionId: defId }]);
     s = ins.state;
     const id = ins.results[0].nodeId as string;
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: id, partId: 'root', scope: 'base', property: 'opacity', value: 0.5 }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: id, partId: 'root', scope: 'base', property: 'opacity', value: 0.5 }
+    ]).state;
     const page = generateProject(s).get('src/routes/+page.svelte')!;
     const at = page.indexOf(overrideClass(id, 'root'));
     const tag = page.slice(page.lastIndexOf('<C_', at), page.indexOf('/>', at));
@@ -261,7 +331,9 @@ describe('code component overrides', () => {
     const def = s.components[hero.definitionId];
     expect(def.kind).toBe('code');
     expect(def.parts.heading).toMatchObject({ nodeId: 'heading' });
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: hero.id, partId: 'heading', scope: 'phone', property: 'hidden', value: true }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, partId: 'heading', scope: 'phone', property: 'hidden', value: true }
+    ]).state;
     const page = generateProject(s).get('src/routes/+page.svelte')!;
     expect(page).toContain(`so_o={{"heading":"${overrideClass(hero.id, 'heading')}"}}`);
   });
@@ -274,7 +346,9 @@ describe('copy and paste', () => {
     s = applyOperations(s, [{ type: 'node.setContent', owner: owner(s), nodeId: grid.id, field: 'anchor', value: 'services' }]).state;
     const to = otherPage(s);
     const before = s.pages[to].rootIds.length;
-    const r = applyOperations(s, [{ type: 'node.copy', owner: owner(s), nodeId: grid.id, toOwner: { kind: 'page', id: to }, parentId: null, index: 0 }]);
+    const r = applyOperations(s, [
+      { type: 'node.copy', owner: owner(s), nodeId: grid.id, toOwner: { kind: 'page', id: to }, parentId: null, index: 0 }
+    ]);
     const id = r.results[0].nodeId as string;
     const copy = r.state.pages[to].nodes[id] as InstanceNode;
     expect(r.state.pages[to].rootIds).toHaveLength(before + 1);
@@ -295,7 +369,10 @@ describe('copy and paste', () => {
   it('refuses to copy the shared header or content out of a definition', () => {
     const s = fresh();
     const h = headerInst(s);
-    rejects(() => applyOperations(s, [{ type: 'node.copy', owner: { kind: 'shell', id: 'header' }, nodeId: h.id, toOwner: owner(s) }]), /Only content on a page/);
+    rejects(
+      () => applyOperations(s, [{ type: 'node.copy', owner: { kind: 'shell', id: 'header' }, nodeId: h.id, toOwner: owner(s) }]),
+      /Only content on a page/
+    );
   });
 
   it('refuses a copy that would make a component contain itself, even through code converted from it', () => {
@@ -305,7 +382,13 @@ describe('copy and paste', () => {
     s = fork.state;
     const defId = fork.results[0].definitionId as string;
     const inner = s.components[defId].tree!.rootIds[0];
-    rejects(() => applyOperations(s, [{ type: 'node.copy', owner: owner(s), nodeId: grid.id, toOwner: { kind: 'component', id: defId }, parentId: inner }]), /contain itself/);
+    rejects(
+      () =>
+        applyOperations(s, [
+          { type: 'node.copy', owner: owner(s), nodeId: grid.id, toOwner: { kind: 'component', id: defId }, parentId: inner }
+        ]),
+      /contain itself/
+    );
     // The same section converted to code still renders the design it came from.
     const hero = firstInstance(s, 'test.hero');
     const wrap = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: hero.id, name: 'Wrapper' }]);
@@ -318,31 +401,55 @@ describe('copy and paste', () => {
     const heroOwn = heroFork.results[0].definitionId as string;
     // Point the wrapper's design at the project copy of the hero, as a fork does for its uses.
     for (const n of Object.values(s.components[wrapId].tree!.nodes)) if (n.kind === 'instance') n.definitionId = heroOwn;
-    const codeInst = Object.values(home(s).nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.provenance?.forkedFrom === wrapId)!;
+    const codeInst = Object.values(home(s).nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.provenance?.forkedFrom === wrapId
+    )!;
     const heroRoot = s.components[heroOwn].tree!.rootIds[0];
-    rejects(() => applyOperations(s, [{ type: 'node.copy', owner: owner(s), nodeId: codeInst.id, toOwner: { kind: 'component', id: heroOwn }, parentId: heroRoot }]), /contain itself/);
-    rejects(() => applyOperations(s, [{ type: 'node.copy', owner: owner(s), nodeId: grid.id, toOwner: { kind: 'component', id: heroOwn } }]), /inside the component/);
+    rejects(
+      () =>
+        applyOperations(s, [
+          { type: 'node.copy', owner: owner(s), nodeId: codeInst.id, toOwner: { kind: 'component', id: heroOwn }, parentId: heroRoot }
+        ]),
+      /contain itself/
+    );
+    rejects(
+      () => applyOperations(s, [{ type: 'node.copy', owner: owner(s), nodeId: grid.id, toOwner: { kind: 'component', id: heroOwn } }]),
+      /inside the component/
+    );
   });
 });
 
 describe('paste what was copied (#62)', () => {
   const to = (s: ProjectState) => ({ kind: 'page' as const, id: otherPage(s) });
   const items = (n: InstanceNode) => n.props.items as Array<{ id: string; title: string }>;
-  const paste = (s: ProjectState, clip: ReturnType<typeof captureClipboard>, toOwner: OwnerRef = to(s), extra: { parentId?: string | null; index?: number } = {}) =>
-    applyOperations(s, [{ type: 'node.paste', clipboardId: clip.id, toOwner, ...extra }], { clipboards: [clip] });
-  const pasted = (r: ReturnType<typeof paste>, pageId: string, definitionId?: string) => (definitionId ? r.state.components[definitionId].tree!.nodes : r.state.pages[pageId].nodes)[r.results[0].nodeId as string] as InstanceNode;
+  const paste = (
+    s: ProjectState,
+    clip: ReturnType<typeof captureClipboard>,
+    toOwner: OwnerRef = to(s),
+    extra: { parentId?: string | null; index?: number } = {}
+  ) => applyOperations(s, [{ type: 'node.paste', clipboardId: clip.id, toOwner, ...extra }], { clipboards: [clip] });
+  const pasted = (r: ReturnType<typeof paste>, pageId: string, definitionId?: string) =>
+    (definitionId ? r.state.components[definitionId].tree!.nodes : r.state.pages[pageId].nodes)[
+      r.results[0].nodeId as string
+    ] as InstanceNode;
   /** A section holding a button and an image, to copy. */
   const sectionWith = (s: ProjectState, content: { link?: unknown; image?: unknown }) => {
     const r = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, componentId: 'layout.section' }]);
     const section = r.results[0].nodeId as string;
     let next = r.state;
     if (content.link) {
-      const b = applyOperations(next, [{ type: 'node.insert', owner: owner(s), parentId: section, slot: 'content', primitive: 'button', text: 'Go' }]);
-      next = applyOperations(b.state, [{ type: 'node.setContent', owner: owner(s), nodeId: b.results[0].nodeId as string, field: 'link', value: content.link }]).state;
+      const b = applyOperations(next, [
+        { type: 'node.insert', owner: owner(s), parentId: section, slot: 'content', primitive: 'button', text: 'Go' }
+      ]);
+      next = applyOperations(b.state, [
+        { type: 'node.setContent', owner: owner(s), nodeId: b.results[0].nodeId as string, field: 'link', value: content.link }
+      ]).state;
     }
     if (content.image) {
       const i = applyOperations(next, [{ type: 'node.insert', owner: owner(s), parentId: section, slot: 'content', primitive: 'image' }]);
-      next = applyOperations(i.state, [{ type: 'node.setContent', owner: owner(s), nodeId: i.results[0].nodeId as string, field: 'image', value: content.image }]).state;
+      next = applyOperations(i.state, [
+        { type: 'node.setContent', owner: owner(s), nodeId: i.results[0].nodeId as string, field: 'image', value: content.image }
+      ]).state;
     }
     return { s: next, section };
   };
@@ -415,7 +522,14 @@ describe('paste what was copied (#62)', () => {
     const root = s.components[defId].tree!.rootIds[0];
     s = applyOperations(s, [
       { type: 'node.remove', owner: owner(s), nodeId: grid.id },
-      { type: 'node.setStyle', owner: { kind: 'component', id: defId }, nodeId: root, scope: 'base', property: 'paddingBlock', value: { token: 'space.lg' } },
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'component', id: defId },
+        nodeId: root,
+        scope: 'base',
+        property: 'paddingBlock',
+        value: { token: 'space.lg' }
+      },
       { type: 'component.rename', definitionId: defId, name: 'Our services' }
     ]).state;
     expect(s.components[defId].tree!.nodes[root].styles?.base?.paddingBlock).toEqual({ token: 'space.lg' });
@@ -423,9 +537,30 @@ describe('paste what was copied (#62)', () => {
     const changed = /content "Services grid" takes has changed since it was copied/;
     const heading = s.components[defId].properties.heading;
     expect(heading.type).toBe('string');
-    rejects(() => paste(applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'heading', schema: { ...heading, maxLength: 999 } }]).state, clip), changed);
-    rejects(() => paste(applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'note', schema: { type: 'string', label: 'Note' } }]).state, clip), changed);
-    rejects(() => paste(applyOperations(s, [{ type: 'component.setSlot', definitionId: defId, slot: 'extra', label: 'Extra' }]).state, clip), changed);
+    rejects(
+      () =>
+        paste(
+          applyOperations(s, [
+            { type: 'component.setPropSchema', definitionId: defId, prop: 'heading', schema: { ...heading, maxLength: 999 } }
+          ]).state,
+          clip
+        ),
+      changed
+    );
+    rejects(
+      () =>
+        paste(
+          applyOperations(s, [
+            { type: 'component.setPropSchema', definitionId: defId, prop: 'note', schema: { type: 'string', label: 'Note' } }
+          ]).state,
+          clip
+        ),
+      changed
+    );
+    rejects(
+      () => paste(applyOperations(s, [{ type: 'component.setSlot', definitionId: defId, slot: 'extra', label: 'Extra' }]).state, clip),
+      changed
+    );
   });
 
   it('drops variant options and parts removed since copying, as from every live placement', () => {
@@ -440,8 +575,23 @@ describe('paste what was copied (#62)', () => {
     const tokenId = teal.results[0].tokenId as string;
     let s = applyOperations(teal.state, [
       { type: 'instance.setVariant', owner: owner(f.state), nodeId: grid.id, variant: option, axis },
-      { type: 'node.setStyle', owner: owner(f.state), nodeId: grid.id, partId: part, scope: 'base', property: 'color', value: { token: tokenId } },
-      { type: 'node.setStyle', owner: owner(f.state), nodeId: grid.id, scope: 'base', property: 'paddingBlock', value: { token: 'space.lg' } }
+      {
+        type: 'node.setStyle',
+        owner: owner(f.state),
+        nodeId: grid.id,
+        partId: part,
+        scope: 'base',
+        property: 'color',
+        value: { token: tokenId }
+      },
+      {
+        type: 'node.setStyle',
+        owner: owner(f.state),
+        nodeId: grid.id,
+        scope: 'base',
+        property: 'paddingBlock',
+        value: { token: 'space.lg' }
+      }
     ]).state;
     const clip = captureClipboard(s, s.site.homePageId, grid.id);
     // Unchanged, the choices come along.
@@ -485,7 +635,11 @@ describe('paste what was copied (#62)', () => {
     // The paste adds no problem: the only one is the fixture's own, the starter's hero and the placed one both Heading 1s,
     // beside the starter's sections still waiting for their pictures. The starter's own sample text (#1640) is named too,
     // and the paste changes none of it (below).
-    expect(validateState(s).filter((d) => d.code !== 'IMAGE_UNFILLED' && !isSampleFinding(d)).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
+    expect(
+      validateState(s)
+        .filter((d) => d.code !== 'IMAGE_UNFILLED' && !isSampleFinding(d))
+        .map((d) => d.code)
+    ).toEqual(['HEADING_MULTIPLE_H1']);
     expect(validateState(r.state)).toEqual(validateState(s));
     // Beside the root, where the component's one designated root would be joined by another, it is refused.
     rejects(() => paste(s, clip, inComponent), /inside the component, not beside its root/);
@@ -493,7 +647,10 @@ describe('paste what was copied (#62)', () => {
     rejects(() => paste(s, clip, { kind: 'shell', id: 'header' } as never), /shared header and footer take no pasted content/);
     // The footer too, and a theme's own component, which is forked before it is edited.
     rejects(() => paste(s, clip, { kind: 'shell', id: 'footer' } as never), /shared header and footer take no pasted content/);
-    rejects(() => paste(s, clip, { kind: 'shell', id: 'header' } as never, { parentId: s.site.shell.header.rootIds[0] }), /shared header and footer take no pasted content/);
+    rejects(
+      () => paste(s, clip, { kind: 'shell', id: 'header' } as never, { parentId: s.site.shell.header.rootIds[0] }),
+      /shared header and footer take no pasted content/
+    );
     const theme = Object.values(s.components).find((d) => d.owner === 'theme' && d.tree)!;
     rejects(() => paste(s, clip, { kind: 'component', id: theme.id }, { parentId: theme.tree!.rootIds[0] }), /theme component/);
     expect(JSON.stringify(s)).toBe(before);
@@ -509,7 +666,10 @@ describe('paste what was copied (#62)', () => {
     const inStats = { kind: 'component' as const, id: forked.results[0].definitionId as string };
     const root = s.components[inStats.id].tree!.rootIds[0];
     const pair = captureClipboard(s, s.site.homePageId, [firstInstance(s, 'test.grid').id, firstInstance(s, 'test.stats').id]);
-    expect(pair.tree.rootIds.map((id) => (s.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId)).toEqual([firstInstance(s, 'test.grid').definitionId, firstInstance(s, 'test.stats').definitionId]);
+    expect(pair.tree.rootIds.map((id) => (s.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId)).toEqual([
+      firstInstance(s, 'test.grid').definitionId,
+      firstInstance(s, 'test.stats').definitionId
+    ]);
     const before = JSON.stringify(s);
     rejects(() => paste(s, pair, inStats, { parentId: root }), /contain itself/);
     expect(JSON.stringify(s)).toBe(before);
@@ -517,15 +677,36 @@ describe('paste what was copied (#62)', () => {
     const hero = applyOperations(s, [{ type: 'component.fork', definitionId: firstInstance(s, 'test.hero').definitionId }]);
     const inHero = { kind: 'component' as const, id: hero.results[0].definitionId as string };
     const heroRoot = hero.state.components[inHero.id].tree!.rootIds[0];
-    const ok = paste(hero.state, captureClipboard(hero.state, hero.state.site.homePageId, [firstInstance(hero.state, 'test.grid').id, firstInstance(hero.state, 'test.stats').id]), inHero, { parentId: heroRoot });
+    const ok = paste(
+      hero.state,
+      captureClipboard(hero.state, hero.state.site.homePageId, [
+        firstInstance(hero.state, 'test.grid').id,
+        firstInstance(hero.state, 'test.stats').id
+      ]),
+      inHero,
+      { parentId: heroRoot }
+    );
     const ids = ok.results[0].nodeIds as string[];
     expect(ids).toHaveLength(2);
     const kids = (ok.state.components[inHero.id].tree!.nodes[heroRoot] as { children: string[] }).children;
     expect(kids.slice(-2)).toEqual(ids);
-    expect(ids.map((id) => (ok.state.components[inHero.id].tree!.nodes[id] as InstanceNode).definitionId)).toEqual([firstInstance(hero.state, 'test.grid').definitionId, firstInstance(hero.state, 'test.stats').definitionId]);
+    expect(ids.map((id) => (ok.state.components[inHero.id].tree!.nodes[id] as InstanceNode).definitionId)).toEqual([
+      firstInstance(hero.state, 'test.grid').definitionId,
+      firstInstance(hero.state, 'test.stats').definitionId
+    ]);
     // From a position, they go in one after the other from there, not all at it.
-    const at = paste(hero.state, captureClipboard(hero.state, hero.state.site.homePageId, [firstInstance(hero.state, 'test.grid').id, firstInstance(hero.state, 'test.stats').id]), inHero, { parentId: heroRoot, index: 0 });
-    expect((at.state.components[inHero.id].tree!.nodes[heroRoot] as { children: string[] }).children.slice(0, 2)).toEqual(at.results[0].nodeIds);
+    const at = paste(
+      hero.state,
+      captureClipboard(hero.state, hero.state.site.homePageId, [
+        firstInstance(hero.state, 'test.grid').id,
+        firstInstance(hero.state, 'test.stats').id
+      ]),
+      inHero,
+      { parentId: heroRoot, index: 0 }
+    );
+    expect((at.state.components[inHero.id].tree!.nodes[heroRoot] as { children: string[] }).children.slice(0, 2)).toEqual(
+      at.results[0].nodeIds
+    );
   });
 
   it('keeps no page anchor inside a component, where every placement would repeat it (#200)', () => {
@@ -533,7 +714,15 @@ describe('paste what was copied (#62)', () => {
     // A section with an anchor of its own, and a heading in it with another.
     const made = applyOperations(s, [
       { type: 'node.insert', newNodeId: 'n_anchored', owner: owner(s), parentId: null, index: 0, definitionId: SECTION },
-      { type: 'node.insert', newNodeId: 'n_title', owner: owner(s), parentId: 'n_anchored', slot: 'content', primitive: 'heading', text: 'Numbers' },
+      {
+        type: 'node.insert',
+        newNodeId: 'n_title',
+        owner: owner(s),
+        parentId: 'n_anchored',
+        slot: 'content',
+        primitive: 'heading',
+        text: 'Numbers'
+      },
       { type: 'node.setContent', owner: owner(s), nodeId: 'n_anchored', field: 'anchor', value: 'figures' },
       { type: 'node.setContent', owner: owner(s), nodeId: 'n_title', field: 'anchor', value: 'numbers-title' }
     ]);
@@ -555,7 +744,9 @@ describe('paste what was copied (#62)', () => {
     expect(section.slots!.content).toHaveLength(1);
     expect(tree.nodes[section.slots!.content[0]].anchor).toBeUndefined();
     // The AI's node.copy into a component is as it was: a unique anchor stays with its copy.
-    const aiCopy = applyOperations(f.state, [{ type: 'node.copy', owner: owner(s), nodeId: 'n_anchored', toOwner: inHero, parentId: heroRoot }]);
+    const aiCopy = applyOperations(f.state, [
+      { type: 'node.copy', owner: owner(s), nodeId: 'n_anchored', toOwner: inHero, parentId: heroRoot }
+    ]);
     expect((aiCopy.state.components[inHero.id].tree!.nodes[aiCopy.results[0].nodeId as string] as InstanceNode).anchor).toBe('figures');
   });
 
@@ -568,7 +759,9 @@ describe('paste what was copied (#62)', () => {
     const file = defFile(s.components[heroDef]).split('/').pop()!;
     const place = (name: string, source: string) => {
       const made = applyOperations(s, [{ type: 'component.createCode', name, source, properties: {} }]);
-      const placed = applyOperations(made.state, [{ type: 'node.insert', owner: owner(made.state), parentId: null, definitionId: made.results[0].definitionId as string }]);
+      const placed = applyOperations(made.state, [
+        { type: 'node.insert', owner: owner(made.state), parentId: null, definitionId: made.results[0].definitionId as string }
+      ]);
       s = placed.state;
       return captureClipboard(s, s.site.homePageId, placed.results[0].nodeId as string);
     };
@@ -600,7 +793,10 @@ describe('paste what was copied (#62)', () => {
     const ok = paste(linked.s, linkClip);
     const okSection = pasted(ok, otherPage(linked.s));
     const button = ok.state.pages[otherPage(linked.s)].nodes[okSection.slots!.content[0]];
-    const source = linked.s.pages[linked.s.site.homePageId].nodes[(linked.s.pages[linked.s.site.homePageId].nodes[linked.section] as InstanceNode).slots!.content[0]];
+    const source =
+      linked.s.pages[linked.s.site.homePageId].nodes[
+        (linked.s.pages[linked.s.site.homePageId].nodes[linked.section] as InstanceNode).slots!.content[0]
+      ];
     expect(button.id).not.toBe(source.id);
     expect(button).toMatchObject({ kind: 'link', link: { type: 'page', target: about } });
     s = applyOperations(linked.s, [
@@ -609,8 +805,19 @@ describe('paste what was copied (#62)', () => {
     ]).state;
     rejects(() => paste(s, linkClip, owner(s)), /links to the "About" page, which has been removed/);
 
-    const pic = { id: 'a_pic', name: 'Pic', file: 'static/assets/pic.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image' as const, createdAt: 'now' };
-    const withAsset = sectionWith(applyOperations(fresh(), [{ type: 'asset.add', asset: pic }]).state, { image: { assetId: 'a_pic', alt: 'A room' } });
+    const pic = {
+      id: 'a_pic',
+      name: 'Pic',
+      file: 'static/assets/pic.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'h',
+      kind: 'image' as const,
+      createdAt: 'now'
+    };
+    const withAsset = sectionWith(applyOperations(fresh(), [{ type: 'asset.add', asset: pic }]).state, {
+      image: { assetId: 'a_pic', alt: 'A room' }
+    });
     const picClip = captureClipboard(withAsset.s, withAsset.s.site.homePageId, withAsset.section);
     s = applyOperations(withAsset.s, [
       { type: 'node.remove', owner: owner(withAsset.s), nodeId: withAsset.section },
@@ -622,7 +829,9 @@ describe('paste what was copied (#62)', () => {
     s = styled.state;
     const tokenId = styled.results[0].tokenId as string;
     const g = firstInstance(s, 'features.grid');
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: g.id, scope: 'base', property: 'background', value: { token: tokenId } }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: g.id, scope: 'base', property: 'background', value: { token: tokenId } }
+    ]).state;
     const tokenClip = captureClipboard(s, s.site.homePageId, g.id);
     s = applyOperations(s, [
       { type: 'node.remove', owner: owner(s), nodeId: g.id },
@@ -636,7 +845,10 @@ describe('paste what was copied (#62)', () => {
     const grid = firstInstance(s, 'features.grid');
     const clip = captureClipboard(s, s.site.homePageId, grid.id);
     rejects(() => applyOperations(s, [{ type: 'node.paste', clipboardId: clip.id, toOwner: to(s) }]), /Copy it again/);
-    rejects(() => applyOperations(s, [{ type: 'node.paste', clipboardId: 'clip_other', toOwner: to(s) }], { clipboards: [clip] }), /Copy it again/);
+    rejects(
+      () => applyOperations(s, [{ type: 'node.paste', clipboardId: 'clip_other', toOwner: to(s) }], { clipboards: [clip] }),
+      /Copy it again/
+    );
   });
 
   it('copies only attached page content, never the shared header', () => {
@@ -678,10 +890,17 @@ describe('adding pages to the menu', () => {
 });
 
 describe('which code components take style changes', () => {
-  const code = (source: string, owner: 'project' | 'theme' = 'project') => ({ kind: 'code', owner, parts: { root: { nodeId: 'root', label: 'Root' } }, source }) as unknown as Parameters<typeof codeTakesOverrides>[0];
+  const code = (source: string, owner: 'project' | 'theme' = 'project') =>
+    ({ kind: 'code', owner, parts: { root: { nodeId: 'root', label: 'Root' } }, source }) as unknown as Parameters<
+      typeof codeTakesOverrides
+    >[0];
   it('reads the props a project component takes, not class: directives in its markup', () => {
-    expect(codeTakesOverrides(code("<script>\n\tlet { heading, class: cls = '' } = $props();\n</script>\n<section class={cls}>{heading}</section>"))).toBe(true);
-    expect(codeTakesOverrides(code("<script>\n\tlet { on } = $props();\n</script>\n<section class:active={on}>Hi</section>"))).toBe(false);
+    expect(
+      codeTakesOverrides(
+        code("<script>\n\tlet { heading, class: cls = '' } = $props();\n</script>\n<section class={cls}>{heading}</section>")
+      )
+    ).toBe(true);
+    expect(codeTakesOverrides(code('<script>\n\tlet { on } = $props();\n</script>\n<section class:active={on}>Hi</section>'))).toBe(false);
     expect(codeTakesOverrides(code('<script>\n\tlet { so_o } = $props();\n</script>\n<p class={so_o?.root}>x</p>'))).toBe(true);
   });
   it('trusts a theme component only when its root declares style controls', () => {
@@ -698,12 +917,20 @@ describe('multi-list definitions', () => {
     const footer = foundationDesign({
       componentId: 'test.footer',
       name: 'Footer',
-      properties: { contact: P.list('Contact', 'Contact link', link, [{ label: 'Email us' }]), links: P.list('Explore', 'Link', link, [{ label: 'About' }]), copyright: P.str('Copyright', '© Studio') },
+      properties: {
+        contact: P.list('Contact', 'Contact link', link, [{ label: 'Email us' }]),
+        links: P.list('Explore', 'Link', link, [{ label: 'About' }]),
+        copyright: P.str('Copyright', '© Studio')
+      },
       parts: { root: { nodeId: 'root', label: 'Footer' } },
       build: (b) =>
         b.el('root', 'footer', { name: 'Footer' }, [
-          b.el('contact', 'ul', { name: 'Contact' }, [b.repeat('contact-items', 'contact', [b.link('contact-link', item('link'), item('label'), 'text', { name: 'Contact link' })])]),
-          b.el('explore', 'ul', { name: 'Explore' }, [b.repeat('explore-items', 'links', [b.link('explore-link', item('link'), item('label'), 'text', { name: 'Link' })])]),
+          b.el('contact', 'ul', { name: 'Contact' }, [
+            b.repeat('contact-items', 'contact', [b.link('contact-link', item('link'), item('label'), 'text', { name: 'Contact link' })])
+          ]),
+          b.el('explore', 'ul', { name: 'Explore' }, [
+            b.repeat('explore-items', 'links', [b.link('explore-link', item('link'), item('label'), 'text', { name: 'Link' })])
+          ]),
           b.text('copyright', 'p', prop('copyright'), { name: 'Copyright' })
         ])
     });
@@ -732,11 +959,16 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
     const r = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, definitionId: def.id }]);
     return { s: r.state, def: r.state.components[def.id], id: r.results[0].nodeId as string };
   };
-  const COLUMNS = { partId: 'container', controls: ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'gap', 'rowGap', 'columnGap', 'align', 'justify'] };
+  const COLUMNS = {
+    partId: 'container',
+    controls: ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'gap', 'rowGap', 'columnGap', 'align', 'justify']
+  };
 
   it('offers Column sizes and separate row and column gaps on its Container, beside its layout and columns', () => {
     // The release's Section declares them on its Container.
-    expect(withSection().def.parts.container.styleControls).toEqual(expect.arrayContaining(['layout', 'columns', 'gridTemplate', 'rowGap', 'columnGap']));
+    expect(withSection().def.parts.container.styleControls).toEqual(
+      expect.arrayContaining(['layout', 'columns', 'gridTemplate', 'rowGap', 'columnGap'])
+    );
     const { def } = withManagedSection();
     expect(def.parts.container.styleControls).toEqual(expect.arrayContaining(['layout', 'columns', 'gridTemplate', 'rowGap', 'columnGap']));
     // The placement's inspector reaches them without Parts: the one part that holds the section's slot.
@@ -750,7 +982,10 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
   it('offers the same column controls on a code Section with a Content slot', () => {
     const { def } = withSection();
     const code = { ...def, kind: 'code' as const, tree: undefined, slots: { content: { label: 'Content' } } };
-    expect(columnLayoutPart(code)).toEqual({ partId: 'container', controls: ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'gap', 'rowGap', 'columnGap', 'align', 'justify'] });
+    expect(columnLayoutPart(code)).toEqual({
+      partId: 'container',
+      controls: ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'gap', 'rowGap', 'columnGap', 'align', 'justify']
+    });
   });
 
   it('offers what an older installed Section has, and the same on a copy made unique', () => {
@@ -775,7 +1010,9 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
     const installed = foundationDesign(contentSection('layout.section'));
     expect(columnLayoutPart(installed)).toMatchObject({ partId: 'container' });
     // A section of the theme with no slot (a split hero).
-    const hero = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, componentId: 'hero.split' }]).state.components['foundation.hero.split'];
+    const hero = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, componentId: 'hero.split' }]).state.components[
+      'foundation.hero.split'
+    ];
     expect(columnLayoutPart(hero)).toBeNull();
     // Another design with a part holding a slot (a footnote holding a pricing table's notes): its columns are not that.
     const other = { ...structuredClone(installed), componentId: 'project.pricing', provenance: { createdBy: 'ai' as const } };
@@ -799,14 +1036,35 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
     const r = applyOperations(one, [{ type: 'node.insert', owner: at, parentId: null, componentId: 'layout.section' }]);
     const plain = r.results[0].nodeId as string;
     const design = structuredClone(r.state.components['foundation.layout.section']);
-    const set = (property: string, value: unknown) => ({ type: 'node.setStyle' as const, owner: at, nodeId: split, partId: 'container', scope: 'base' as const, property, value: value as never });
-    const s = applyOperations(r.state, [set('layout', 'grid'), set('gridTemplate', '1fr 2fr'), set('rowGap', '32px'), set('columnGap', { token: 'space.xl' })]).state;
-    expect((home(s).nodes[split] as InstanceNode).overrides?.container?.base).toEqual({ layout: 'grid', gridTemplate: '1fr 2fr', rowGap: '32px', columnGap: { token: 'space.xl' } });
+    const set = (property: string, value: unknown) => ({
+      type: 'node.setStyle' as const,
+      owner: at,
+      nodeId: split,
+      partId: 'container',
+      scope: 'base' as const,
+      property,
+      value: value as never
+    });
+    const s = applyOperations(r.state, [
+      set('layout', 'grid'),
+      set('gridTemplate', '1fr 2fr'),
+      set('rowGap', '32px'),
+      set('columnGap', { token: 'space.xl' })
+    ]).state;
+    expect((home(s).nodes[split] as InstanceNode).overrides?.container?.base).toEqual({
+      layout: 'grid',
+      gridTemplate: '1fr 2fr',
+      rowGap: '32px',
+      columnGap: { token: 'space.xl' }
+    });
     expect((home(s).nodes[plain] as InstanceNode).overrides).toBeUndefined();
     expect(s.components['foundation.layout.section']).toEqual(design);
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const css = generateProject(s).get('src/lib/siteorigin/styles/site.css')!;
-    const rules = css.split('}').filter((rule) => rule.includes(`.${overrideClass(split, 'container')}`)).join('}');
+    const rules = css
+      .split('}')
+      .filter((rule) => rule.includes(`.${overrideClass(split, 'container')}`))
+      .join('}');
     expect(rules).toContain('grid-template-columns: minmax(0, 1fr) minmax(0, 2fr)');
     expect(rules).toContain('row-gap: 32px');
     expect(rules).toContain('column-gap: var(--so-space-xl)');

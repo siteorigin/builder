@@ -12,17 +12,26 @@ const READING = sampleAsset('reading');
 
 const { WORK, SHOTS, cleanup } = scratch('asset-drag');
 const { app, win, errors } = await launch(WORK);
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 /** The newest change History holds. */
-const newest = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1) ?? null);
+const newest = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1) ?? null);
 const dropLabel = win.locator('[data-testid="image-drop-label"]');
 const dropTarget = win.locator('[data-testid="image-drop-target"]');
 const dropLine = win.locator('[data-testid="insert-drop-line"]');
@@ -30,7 +39,9 @@ const dropLine = win.locator('[data-testid="insert-drop-line"]');
 const start = await snapshot();
 const home = start.site.homePageId;
 const owner = { kind: 'page', id: home };
-const placed = (componentId) => Object.values(start.pages[home].nodes).find((n) => n.kind === 'instance' && start.components[n.definitionId]?.componentId === componentId).id;
+const placed = (componentId) =>
+  Object.values(start.pages[home].nodes).find((n) => n.kind === 'instance' && start.components[n.definitionId]?.componentId === componentId)
+    .id;
 const hero = placed('hero.split');
 const stats = placed('stats.row');
 const heroImage = async () => (await snapshot()).pages[home].nodes[hero].props.image;
@@ -56,7 +67,14 @@ const pointIn = async (locator, fx, fy) => {
       return { x: b.x, y: b.y, width: b.width, height: b.height, vw: window.innerWidth };
     });
     const k = f.width / r.vw;
-    return { x: f.x + (r.x + r.width * fx) * k, y: f.y + (r.y + r.height * fy) * k, width: r.width * k, height: r.height * k, left: f.x + r.x * k, top: f.y + r.y * k };
+    return {
+      x: f.x + (r.x + r.width * fx) * k,
+      y: f.y + (r.y + r.height * fy) * k,
+      width: r.width * k,
+      height: r.height * k,
+      left: f.x + r.x * k,
+      top: f.y + r.y * k
+    };
   };
   let at = await place();
   if (at.y < view.y + 20 || at.y > view.y + view.height - 20) {
@@ -86,7 +104,9 @@ step('the Split hero’s image is emptied: it shows the neutral placeholder');
 await apply([{ type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: { assetId: null, alt: '' } }], 'Empty the hero image');
 const heroOnPage = frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${hero}"]`);
 const placeholder = heroOnPage.locator('.hero__media');
-await eventually(async () => assert.equal(await placeholder.evaluate((el) => el.classList.contains('so-img--placeholder')), true, 'the hero shows the placeholder'));
+await eventually(async () =>
+  assert.equal(await placeholder.evaluate((el) => el.classList.contains('so-img--placeholder')), true, 'the hero shows the placeholder')
+);
 const heading = heroOnPage.locator('h1').first();
 await win.locator('.rail [aria-label="Assets"]').click();
 const tile = win.locator(`[data-asset="${READING}"]`);
@@ -94,25 +114,45 @@ await tile.waitFor();
 
 step('held over the placeholder, the placeholder is outlined; released, it takes the picture as one change');
 await dragTo(tile, placeholder);
-await eventually(async () => assert.match(await dropLabel.innerText(), /^Place .+ as Image in /, 'the strip says the image fills the hero’s image'));
+await eventually(async () =>
+  assert.match(await dropLabel.innerText(), /^Place .+ as Image in /, 'the strip says the image fills the hero’s image')
+);
 assert.equal(await dropLine.count(), 0, 'no insertion line while an image takes it');
 await eventually(async () => {
   const box = await dropTarget.boundingBox();
   assert.ok(box, 'the component that owns the image is outlined');
   const root = await pointIn(heroOnPage.locator('section').first(), 0.5, 0.5);
-  for (const [k, want] of [['x', root.left], ['y', root.top], ['width', root.width], ['height', root.height]]) assert.ok(Math.abs(box[k] - want) < 3, `the outline is the code component’s box (${k}: ${box[k]} vs ${want})`);
+  for (const [k, want] of [
+    ['x', root.left],
+    ['y', root.top],
+    ['width', root.width],
+    ['height', root.height]
+  ])
+    assert.ok(Math.abs(box[k] - want) < 3, `the outline is the code component’s box (${k}: ${box[k]} vs ${want})`);
 });
 await win.screenshot({ path: join(SHOTS, 'asset-drag-over-placeholder.png') });
 const before = await newest();
 await win.mouse.up();
-await eventually(async () => assert.deepEqual(await heroImage(), { assetId: READING, alt: reading.altSuggestion }, 'the hero shows the reading nook, with its suggested alt text'));
+await eventually(async () =>
+  assert.deepEqual(
+    await heroImage(),
+    { assetId: READING, alt: reading.altSuggestion },
+    'the hero shows the reading nook, with its suggested alt text'
+  )
+);
 const change = await newest();
 assert.notEqual(change.id, before?.id);
 assert.match(change.label, /^Place /, 'one change');
 assert.equal(await dropLabel.count(), 0, 'the drop indicator goes away');
 await eventually(async () => assert.ok(await win.locator('#dock-panel-inspect').isVisible(), 'the inspector is open'));
 // The hero's image field, opened and focused.
-await eventually(async () => assert.equal(await win.evaluate(() => !!document.activeElement?.closest('#dock-panel-inspect [data-field="image"]')), true, 'focus is in the hero’s image field'));
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => !!document.activeElement?.closest('#dock-panel-inspect [data-field="image"]')),
+    true,
+    'focus is in the hero’s image field'
+  )
+);
 await win.screenshot({ path: join(SHOTS, 'asset-drag-dropped.png') });
 await win.locator('[aria-label^="Undo"]').first().click();
 await eventually(async () => assert.deepEqual(await heroImage(), { assetId: null, alt: '' }, 'one Undo empties the image again'));
@@ -122,17 +162,27 @@ const outlines = async (locator, what) => {
   const want = await pointIn(locator, 0.5, 0.5);
   const box = await dropTarget.boundingBox();
   assert.ok(box, `${what} is outlined`);
-  for (const [k, w] of [['x', want.left], ['y', want.top], ['width', want.width], ['height', want.height]]) assert.ok(Math.abs(box[k] - w) < 3, `the outline is ${what}’s box (${k}: ${box[k]} vs ${w})`);
+  for (const [k, w] of [
+    ['x', want.left],
+    ['y', want.top],
+    ['width', want.width],
+    ['height', want.height]
+  ])
+    assert.ok(Math.abs(box[k] - w) < 3, `the outline is ${what}’s box (${k}: ${box[k]} vs ${w})`);
 };
 const other = Object.keys(start.assets.assets).find((id) => id !== READING && start.assets.assets[id].kind === 'image');
 
 step('anywhere else on the hero, the drop goes to its one empty image, outlined as itself');
 await dragTo(tile, heading);
-await eventually(async () => assert.match(await dropLabel.innerText(), /^Place .+ as Image in /, 'over the heading, the hero’s empty image would take it'));
+await eventually(async () =>
+  assert.match(await dropLabel.innerText(), /^Place .+ as Image in /, 'over the heading, the hero’s empty image would take it')
+);
 await eventually(() => outlines(heroOnPage.locator('section').first(), 'the code component that owns the hero’s empty image'));
 assert.equal(await dropLine.count(), 0, 'no insertion line over a component whose empty image takes it');
 await win.mouse.up();
-await eventually(async () => assert.deepEqual(await heroImage(), { assetId: READING, alt: reading.altSuggestion }, 'the hero’s image takes it'));
+await eventually(async () =>
+  assert.deepEqual(await heroImage(), { assetId: READING, alt: reading.altSuggestion }, 'the hero’s image takes it')
+);
 assert.match((await newest()).label, /^Place /);
 await win.locator('[aria-label^="Undo"]').first().click();
 await eventually(async () => assert.deepEqual(await heroImage(), { assetId: null, alt: '' }, 'one Undo empties it again'));
@@ -152,7 +202,13 @@ await eventually(async () => assert.ok(await dropTarget.isVisible(), 'the image 
 await apply([{ type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: other }], 'Choose another image');
 await win.waitForTimeout(400);
 await win.mouse.up();
-await eventually(async () => assert.match(await win.locator('.toast').last().innerText(), /The project changed while you were choosing/, 'the drop says why it was not made'));
+await eventually(async () =>
+  assert.match(
+    await win.locator('.toast').last().innerText(),
+    /The project changed while you were choosing/,
+    'the drop says why it was not made'
+  )
+);
 assert.equal((await heroImage()).assetId, other, 'the image chosen meanwhile stays');
 await apply([{ type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: { assetId: null, alt: '' } }], 'Empty the hero image');
 
@@ -160,18 +216,35 @@ step('the header’s logo, drawn by the header’s own code, takes a drop: empty
 const logo = async () => (await snapshot()).site.shell.header.nodes[start.site.shell.header.rootIds[0]].props.logo ?? null;
 const logoBefore = await logo();
 if (logoBefore?.assetId) {
-  await apply([{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: start.site.shell.header.rootIds[0], prop: 'logo', value: { assetId: null, alt: '' } }], 'Empty the logo');
+  await apply(
+    [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: start.site.shell.header.rootIds[0],
+        prop: 'logo',
+        value: { assetId: null, alt: '' }
+      }
+    ],
+    'Empty the logo'
+  );
 }
 const brand = frame.locator('.so-header__brand');
 await dragTo(tile, brand);
-await eventually(async () => assert.match(await dropLabel.innerText(), /^Place .+ as Logo in Header/, 'the header’s empty logo would take it'));
+await eventually(async () =>
+  assert.match(await dropLabel.innerText(), /^Place .+ as Logo in Header/, 'the header’s empty logo would take it')
+);
 assert.ok(await dropTarget.isVisible(), 'the header is outlined');
 await win.mouse.up();
-await eventually(async () => assert.deepEqual(await logo(), { assetId: READING, alt: reading.altSuggestion }, 'the logo is the reading nook'));
+await eventually(async () =>
+  assert.deepEqual(await logo(), { assetId: READING, alt: reading.altSuggestion }, 'the logo is the reading nook')
+);
 const shownLogo = frame.locator('.so-header__logo');
 await eventually(async () => assert.equal(await shownLogo.count(), 1, 'the header shows it'));
 await dragTo(win.locator(`[data-asset="${other}"]`), shownLogo);
-await eventually(async () => assert.match(await dropLabel.innerText(), /^Replace Logo in Header with /, 'over the logo, the logo would be replaced'));
+await eventually(async () =>
+  assert.match(await dropLabel.innerText(), /^Replace Logo in Header with /, 'over the logo, the logo would be replaced')
+);
 await eventually(() => outlines(shownLogo, 'the logo'));
 await win.screenshot({ path: join(SHOTS, 'asset-drag-logo.png') });
 await win.mouse.up();
@@ -187,13 +260,22 @@ assert.ok(after >= 0 && after < rootsBefore.length - 1, 'a section follows the s
 const plain = frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${stats}"] section`).first();
 // Just inside the stats row's bottom edge: between it and the section after it.
 await dragTo(tile, plain, 0.5, 1, -3);
-await eventually(async () => assert.match(await dropLabel.innerText(), /^Place .+ in a new section after /, 'the strip says the image goes in a new section after the stats row'));
+await eventually(async () =>
+  assert.match(
+    await dropLabel.innerText(),
+    /^Place .+ in a new section after /,
+    'the strip says the image goes in a new section after the stats row'
+  )
+);
 await eventually(async () => assert.ok(await dropLine.isVisible(), 'the insertion line shows'));
 const lineBox = await dropLine.boundingBox();
 const frameBox = await win.locator('.frame-box iframe').boundingBox();
 const statsEdge = await plain.evaluate((el) => ({ bottom: el.getBoundingClientRect().bottom, width: window.innerWidth }));
 const edgeY = frameBox.y + statsEdge.bottom * (frameBox.width / statsEdge.width);
-assert.ok(Math.abs(lineBox.y + lineBox.height / 2 - edgeY) < 4, `the line is at the stats row’s current bottom edge (${lineBox.y} vs ${edgeY})`);
+assert.ok(
+  Math.abs(lineBox.y + lineBox.height / 2 - edgeY) < 4,
+  `the line is at the stats row’s current bottom edge (${lineBox.y} vs ${edgeY})`
+);
 assert.equal(await dropTarget.count(), 0, 'no image is outlined');
 await win.screenshot({ path: join(SHOTS, 'asset-drag-between-sections.png') });
 const still = await newest();
@@ -204,19 +286,29 @@ await eventually(async () => assert.equal((await roots()).length, rootsBefore.le
 assert.equal(await applied(), changesBefore + 1, 'as one change');
 const placedAt = await snapshot();
 const nowRoots = placedAt.pages[home].rootIds;
-assert.deepEqual([...nowRoots.slice(0, after + 1), ...nowRoots.slice(after + 2)], rootsBefore, 'it goes right after the stats row, before the section that followed it');
+assert.deepEqual(
+  [...nowRoots.slice(0, after + 1), ...nowRoots.slice(after + 2)],
+  rootsBefore,
+  'it goes right after the stats row, before the section that followed it'
+);
 const made = placedAt.pages[home].nodes[nowRoots[after + 1]];
 assert.equal(placedAt.components[made.definitionId]?.componentId, 'layout.section', 'in a Section of its own');
 assert.equal(made.slots.content.length, 1);
 const newImage = placedAt.pages[home].nodes[made.slots.content[0]];
 assert.equal(newImage.kind, 'image');
-assert.deepEqual(newImage.image, { assetId: READING, alt: reading.altSuggestion }, 'the new Image holds the reading nook, with its suggested alt text');
+assert.deepEqual(
+  newImage.image,
+  { assetId: READING, alt: reading.altSuggestion },
+  'the new Image holds the reading nook, with its suggested alt text'
+);
 const placedChange = await newest();
 assert.notEqual(placedChange.id, still.id);
 assert.match(placedChange.label, /^Place /, 'one change');
 assert.equal(await dropLine.count(), 0, 'the insertion line goes away');
 await eventually(async () => assert.ok(await win.locator('#dock-panel-inspect').isVisible(), 'the inspector is open'));
-await eventually(async () => assert.equal(await win.locator('#dock-panel-inspect [role="group"][aria-label="Image"]').count(), 1, 'it shows the new image’s field'));
+await eventually(async () =>
+  assert.equal(await win.locator('#dock-panel-inspect [role="group"][aria-label="Image"]').count(), 1, 'it shows the new image’s field')
+);
 const placedNote = win.locator('.toast').filter({ hasText: /^Placed “.+” in a new section after / });
 await eventually(async () => assert.equal(await placedNote.count(), 1, 'it says where it went'));
 await win.screenshot({ path: join(SHOTS, 'asset-drag-between-placed.png') });

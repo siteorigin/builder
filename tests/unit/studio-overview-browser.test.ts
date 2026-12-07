@@ -37,17 +37,17 @@ const ENTRY = [
   // As the editor does before it first renders.
   'window.packs = (list) => registerPacks(list);',
   "const root = createRoot(document.getElementById('root'));",
-  "window.view = () => { const s = useStore.getState(); return { definitionMode: s.definitionMode, selection: s.selection, pageId: s.pageId, aiOpen: s.aiOpen, chatMode: s.chatMode, chatTargetSite: s.chatTargetSite, previewReturn: s.previewReturn }; };",
+  'window.view = () => { const s = useStore.getState(); return { definitionMode: s.definitionMode, selection: s.selection, pageId: s.pageId, aiOpen: s.aiOpen, chatMode: s.chatMode, chatTargetSite: s.chatTargetSite, previewReturn: s.previewReturn }; };',
   // An edit as the editor sees it: the project that changed arrives first, with the view kept to what it still has
   // (App.tsx, project:changed), and then the answer.
   // `window.delivery` turns the two around, or holds the answer back until `window.answer()`.
   'window.engineApply = async ({ operations }) => {',
-  "  const r = applyOperations(useStore.getState().snapshot.state, operations);",
-  "  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };",
+  '  const r = applyOperations(useStore.getState().snapshot.state, operations);',
+  '  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };',
   "  if (window.delivery === 'reply-first') setTimeout(publish, 50);",
-  "  else publish();",
+  '  else publish();',
   "  if (window.delivery === 'held') await new Promise((done) => { window.answer = done; });",
-  "  return { ok: true, revision: 2, results: r.results };",
+  '  return { ok: true, revision: 2, results: r.results };',
   '};',
   'window.select = (selection) => flushSync(() => useStore.setState({ selection }));',
   'window.pickSlot = (slotTarget) => flushSync(() => useStore.setState({ slotTarget }));',
@@ -55,7 +55,7 @@ const ENTRY = [
   // A later change arriving before the answer does, as an Undo can.
   'window.change = (operations) => { const s = useStore.getState(); const r = applyOperations(s.snapshot.state, operations); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 3, state: r.state }, ...keepViewValid(r.state, s) })); };',
   'window.selection = () => useStore.getState().selection;',
-  "window.readOnly = () => flushSync(() => useStore.setState((st) => ({ snapshot: { ...st.snapshot, readOnly: true } })));",
+  'window.readOnly = () => flushSync(() => useStore.setState((st) => ({ snapshot: { ...st.snapshot, readOnly: true } })));',
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', null, h('div', { id: 'dock-panel-inspect' }, h(Inspector)))));",
@@ -75,13 +75,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'studio-overview',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -143,7 +148,10 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -153,17 +161,38 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
     expect(errors).toEqual([]);
   });
 
-  type View = { definitionMode: { definitionId: string; returnPageId: string; studio?: { variants: Record<string, string> } } | null; selection: { owner: OwnerRef; instancePath: string[]; nodeId: string } | null; pageId: string | null; aiOpen: boolean; chatMode: string; chatTargetSite: string | null; previewReturn: unknown };
+  type View = {
+    definitionMode: { definitionId: string; returnPageId: string; studio?: { variants: Record<string, string> } } | null;
+    selection: { owner: OwnerRef; instancePath: string[]; nodeId: string } | null;
+    pageId: string | null;
+    aiOpen: boolean;
+    chatMode: string;
+    chatTargetSite: string | null;
+    previewReturn: unknown;
+  };
   const view = () => page.evaluate(() => (globalThis as unknown as { view: () => View }).view());
   const studio = (patch: Record<string, unknown> = {}, state: ProjectState = s) =>
-    page.evaluate(([state, p]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, p), [state, { leftTab: null, pageId: home.id, definitionMode: { definitionId, returnPageId: home.id, studio: { variants: {}, sample: 'defaults' } }, selection: null, ...patch }] as const);
+    page.evaluate(([state, p]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, p), [
+      state,
+      {
+        leftTab: null,
+        pageId: home.id,
+        definitionMode: { definitionId, returnPageId: home.id, studio: { variants: {}, sample: 'defaults' } },
+        selection: null,
+        ...patch
+      }
+    ] as const);
   const overview = () => page.locator('#dock-panel-inspect [data-studio-overview]');
   const places = () => overview().locator('[data-studio-overview-places] button').allTextContents();
 
   it('lists each place the component is used, with nothing inside it selected', async () => {
     await studio();
     await expect.poll(places).toEqual(['Shared footer', 'Home', 'About']);
-    expect(await overview().locator('[data-studio-overview-places] button').evaluateAll((bs) => bs.map((b) => (b as unknown as { dataset: Record<string, string | undefined> }).dataset.place))).toEqual([`shell:footer:${inFooter}`, `page:${home.id}:${onHome}`, `page:${about.id}:${onAbout}`]);
+    expect(
+      await overview()
+        .locator('[data-studio-overview-places] button')
+        .evaluateAll((bs) => bs.map((b) => (b as unknown as { dataset: Record<string, string | undefined> }).dataset.place))
+    ).toEqual([`shell:footer:${inFooter}`, `page:${home.id}:${onHome}`, `page:${about.id}:${onAbout}`]);
   });
 
   it('shows nothing of it while something is selected, even outside the component', async () => {
@@ -171,7 +200,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
     await studio({ selection: { owner: home, instancePath: [], nodeId: onHome } });
     await expect.poll(() => page.locator('#dock-panel-inspect .insp-part-list').count()).toBeGreaterThan(0);
     expect(await overview().count()).toBe(0);
-    await studio({ selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: s.components[definitionId].tree!.rootIds[0] } });
+    await studio({
+      selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: s.components[definitionId].tree!.rootIds[0] }
+    });
     await expect.poll(() => page.locator('#dock-panel-inspect .insp-head').count()).toBeGreaterThan(0);
     expect(await overview().count()).toBe(0);
   });
@@ -190,13 +221,20 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
   it('goes to a placement, out of the studio, with it selected', async () => {
     await studio();
     await overview().getByRole('button', { name: 'About' }).click();
-    await expect.poll(view).toMatchObject({ definitionMode: null, pageId: about.id, selection: { owner: about, instancePath: [], nodeId: onAbout } });
+    await expect
+      .poll(view)
+      .toMatchObject({ definitionMode: null, pageId: about.id, selection: { owner: about, instancePath: [], nodeId: onAbout } });
   });
 
   it('goes to the shared footer on the page the studio returns to', async () => {
-    await studio({ pageId: about.id, definitionMode: { definitionId, returnPageId: home.id, studio: { variants: {}, sample: 'defaults' } } });
+    await studio({
+      pageId: about.id,
+      definitionMode: { definitionId, returnPageId: home.id, studio: { variants: {}, sample: 'defaults' } }
+    });
     await overview().getByRole('button', { name: 'Shared footer' }).click();
-    await expect.poll(view).toMatchObject({ definitionMode: null, pageId: home.id, selection: { owner: footer, instancePath: [], nodeId: inFooter } });
+    await expect
+      .poll(view)
+      .toMatchObject({ definitionMode: null, pageId: home.id, selection: { owner: footer, instancePath: [], nodeId: inFooter } });
   });
 
   it('switches the studio’s preview to the variant chosen, saving nothing', async () => {
@@ -212,7 +250,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
   it('opens the chat in Edit about the whole component, never site-wide', async () => {
     await studio({ chatMode: 'ask', chatTargetSite: `component:${definitionId}`, chatContextEnabled: { page: true, scope: 'page' } });
     await overview().getByRole('button', { name: 'Edit Offer card with AI…' }).click();
-    await expect.poll(view).toMatchObject({ aiOpen: true, chatMode: 'edit', chatTargetSite: null, selection: null, definitionMode: { definitionId } });
+    await expect
+      .poll(view)
+      .toMatchObject({ aiOpen: true, chatMode: 'edit', chatTargetSite: null, selection: null, definitionMode: { definitionId } });
   });
 
   it('asked from the studio’s Preview, lets go of the part Edit would select again', async () => {
@@ -225,6 +265,10 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
   it('offers no Edit with AI with AI features off', async () => {
     await studio({ settings: { ai: { enabled: false } } });
     await expect.poll(places).toEqual(['Shared footer', 'Home', 'About']);
-    expect(await overview().getByRole('button', { name: /with AI/ }).count()).toBe(0);
+    expect(
+      await overview()
+        .getByRole('button', { name: /with AI/ })
+        .count()
+    ).toBe(0);
   });
 });

@@ -23,7 +23,9 @@ export function propBindingSchema(properties: Record<string, PropSchema>, b: Pro
 /** The value a property binding shows, given its property's value. */
 export function propBindingValue(value: unknown, b: { field?: string }): unknown {
   if (b.field === undefined) return value;
-  return value && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, b.field) ? (value as Record<string, unknown>)[b.field] : undefined;
+  return value && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, b.field)
+    ? (value as Record<string, unknown>)[b.field]
+    : undefined;
 }
 
 /** A binding to the same property, keeping the field it reads (property renames and extraction rebuild bindings). */

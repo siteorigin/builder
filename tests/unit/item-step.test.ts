@@ -136,22 +136,40 @@ describe('stepping the selection between repeated items (#552)', () => {
       componentId: 'project.tagged-cards',
       name: 'Tagged cards',
       properties: {
-        items: P.list('Cards', 'Card', { title: P.str('Title', 'Card') }, [{ title: 'Planning' }, { title: 'Design' }, { title: 'Delivery' }]),
+        items: P.list('Cards', 'Card', { title: P.str('Title', 'Card') }, [
+          { title: 'Planning' },
+          { title: 'Design' },
+          { title: 'Delivery' }
+        ]),
         tags: P.list('Tags', 'Tag', { title: P.str('Title', 'Tag') }, [])
       },
       parts: { root: { nodeId: 'root', label: 'Cards' } },
       build: (b) =>
         b.el('root', 'ul', { name: 'Cards' }, [
-          b.repeat('cards', 'items', [b.el('card', 'li', { name: 'Card' }, [b.text('card-title', 'h3', { $item: 'title' }, { name: 'Title' }), b.repeat('tags', 'tags', [b.text('tag-text', 'span', { $item: 'title' }, { name: 'Tag' })])])])
+          b.repeat('cards', 'items', [
+            b.el('card', 'li', { name: 'Card' }, [
+              b.text('card-title', 'h3', { $item: 'title' }, { name: 'Title' }),
+              b.repeat('tags', 'tags', [b.text('tag-text', 'span', { $item: 'title' }, { name: 'Tag' })])
+            ])
+          ])
         ])
     });
     const g = makeInstance(def, {});
     // The tags as the placement holds them, under the IDs the steps below name.
-    g.props.tags = [{ id: 't1', title: 'Fast' }, { id: 't2', title: 'Tidy' }, { id: 't3', title: 'Fair' }];
+    g.props.tags = [
+      { id: 't1', title: 'Fast' },
+      { id: 't2', title: 'Tidy' },
+      { id: 't3', title: 'Fair' }
+    ];
     s.pages[s.site.homePageId].nodes[g.id] = g;
     s.pages[s.site.homePageId].rootIds.push(g.id);
     const ids = (g.props.items as ListItem[]).map((c) => c.id as string);
-    const tag = (item: string, t: string): ElementRef => ({ owner: owner(s), instancePath: [g.id], nodeId: 'tag-text', itemPath: [item, t] });
+    const tag = (item: string, t: string): ElementRef => ({
+      owner: owner(s),
+      instancePath: [g.id],
+      nodeId: 'tag-text',
+      itemPath: [item, t]
+    });
     const at = itemStep(s, tag(ids[1], 't2'))!;
     expect(at).toMatchObject({ n: 2, count: 3 });
     expect(stepItem(at.parts, at.n, 1)).toEqual(tag(ids[1], 't3'));
@@ -166,7 +184,13 @@ describe('stepping the selection between repeated items (#552)', () => {
     const ids = cards(s).map((c) => c.id as string);
     // A wrapper whose design places the grid: once with its own cards, once with the wrapper's cards passed down.
     const wrap = structuredClone(gridDef);
-    Object.assign(wrap, { id: 'wrap', componentId: 'test.wrap', name: 'Wrapper', parts: {}, properties: { cards: gridDef.properties.items } });
+    Object.assign(wrap, {
+      id: 'wrap',
+      componentId: 'test.wrap',
+      name: 'Wrapper',
+      parts: {},
+      properties: { cards: gridDef.properties.items }
+    });
     wrap.tree = {
       rootIds: ['w-root'],
       nodes: {
@@ -177,9 +201,20 @@ describe('stepping the selection between repeated items (#552)', () => {
     } as unknown as typeof wrap.tree;
     s.components.wrap = wrap;
     const page = s.pages[s.site.homePageId];
-    page.nodes['wrap-1'] = { id: 'wrap-1', kind: 'instance', definitionId: 'wrap', props: { cards: cards(s).map((c) => ({ ...c })) } } as InstanceNode;
+    page.nodes['wrap-1'] = {
+      id: 'wrap-1',
+      kind: 'instance',
+      definitionId: 'wrap',
+      props: { cards: cards(s).map((c) => ({ ...c })) }
+    } as InstanceNode;
     page.rootIds.push('wrap-1');
-    const title = (inner: string, item: string): ElementRef => ({ owner: owner(s), instancePath: ['wrap-1', inner], nodeId: gridDef.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: [item] });
+    const title = (inner: string, item: string): ElementRef => ({
+      owner: owner(s),
+      instancePath: ['wrap-1', inner],
+      nodeId: gridDef.parts.cardTitle.nodeId,
+      partId: 'cardTitle',
+      itemPath: [item]
+    });
     const own = itemStep(s, title('w-own', ids[0]))!;
     expect(own).toMatchObject({ n: 1, count: 2 });
     expect(stepItem(own.parts, own.n, 1)).toEqual(title('w-own', ids[1]));

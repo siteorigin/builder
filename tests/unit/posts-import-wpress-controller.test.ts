@@ -10,7 +10,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContentImportResult, PostImportPreview } from '@shared/api';
 
-const env = vi.hoisted(() => ({ userData: '', formats: [] as Array<string | undefined>, reads: 0, signals: [] as Array<AbortSignal | undefined> }));
+const env = vi.hoisted(() => ({
+  userData: '',
+  formats: [] as Array<string | undefined>,
+  reads: 0,
+  signals: [] as Array<AbortSignal | undefined>
+}));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -25,11 +30,35 @@ vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
   const { readWpressBackup } = await import('../../src/main/posts-import/wpress-backup');
   type Options = import('../../src/main/posts-import/client').ReadOptions;
-  const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
+  const read = async (
+    _kind: string,
+    file: string,
+    pages: never,
+    known: never,
+    withPages?: boolean,
+    postTypes?: string[],
+    opts: Options = {}
+  ) => {
     env.formats.push(opts.backup?.format);
     env.signals.push(opts.signal);
     env.reads++;
-    const got = opts.backup?.format === 'wpress' ? await readWpressBackup(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping, opts.backup.stamp, opts.signal, opts.backup.site, opts.password) : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping);
+    const got =
+      opts.backup?.format === 'wpress'
+        ? await readWpressBackup(
+            file,
+            pages,
+            undefined,
+            known,
+            withPages,
+            postTypes,
+            opts.onProgress,
+            opts.keeping,
+            opts.backup.stamp,
+            opts.signal,
+            opts.backup.site,
+            opts.password
+          )
+        : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping);
     return structuredClone(got);
   };
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
@@ -81,11 +110,19 @@ const red = async (c: InstanceType<typeof Controller>, asset: { file: string }) 
 };
 
 /** Each picture a real JPEG of its own colour. */
-const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+const jpeg = (r: number) =>
+  sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } })
+    .jpeg()
+    .toBuffer();
 const pictures = async () => ({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) });
 
 /** A backup of the fixture site, saved under a name that says nothing of what it is. */
-async function backup(shape: SiteShape = {}, name = 'riverside-20240101-120000-abc123.wpress', over: Record<string, unknown> = {}, archive: WpressShape = {}): Promise<string> {
+async function backup(
+  shape: SiteShape = {},
+  name = 'riverside-20240101-120000-abc123.wpress',
+  over: Record<string, unknown> = {},
+  archive: WpressShape = {}
+): Promise<string> {
   const file = join(temp('backup'), name);
   writeFileSync(file, wpress(siteFiles(await pictures(), shape, over), archive));
   return file;
@@ -132,19 +169,41 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
     expect(JSON.stringify(about)).toContain('Baking since 1990.');
     expect(JSON.stringify(about)).not.toContain('Copy the builder keeps of its text.');
     // The posts' old addresses lead to them.
-    expect(c.snapshot()!.state.site.redirects?.map((x) => x.from)).toEqual(expect.arrayContaining(['/2019/03/winter-workshop/', '/2019/04/spring-menu/']));
+    expect(c.snapshot()!.state.site.redirects?.map((x) => x.from)).toEqual(
+      expect.arrayContaining(['/2019/03/winter-workshop/', '/2019/04/spring-menu/'])
+    );
 
     // The same site backed up again later: what came in is updated in place, never doubled.
     const pageIds = Object.keys(c.snapshot()!.state.pages).sort();
-    const entryIds = entries(c).map((e) => e.id).sort();
+    const entryIds = entries(c)
+      .map((e) => e.id)
+      .sort();
     const team = Object.values(c.snapshot()!.state.pages).find((x) => x.route === '/about/team/')!;
     expect(JSON.stringify(team)).toContain('Sam and Alex.');
-    const later = await backup({ winterTitle: 'Winter workshop, revised', teamText: 'Sam, Alex and Jo.' }, 'riverside-20240201-120000-def456.wpress');
+    const later = await backup(
+      { winterTitle: 'Winter workshop, revised', teamText: 'Sam, Alex and Jo.' },
+      'riverside-20240201-120000-def456.wpress'
+    );
     const again = await reviewed(c, later);
     expect(again).toMatchObject({ existing: 2, pictures: 0, update: { posts: 2, pages: 2 } });
-    expect(await c.commitPostImport(again.id, key(c), false, 'update')).toMatchObject({ ok: true, imported: 0, updated: 2, importedPages: 0, updatedPages: 2 });
-    expect(entries(c).map((e) => e.title).sort()).toEqual(['Spring menu', 'Winter workshop, revised']);
-    expect([Object.keys(c.snapshot()!.state.pages).sort(), entries(c).map((e) => e.id).sort()]).toEqual([pageIds, entryIds]);
+    expect(await c.commitPostImport(again.id, key(c), false, 'update')).toMatchObject({
+      ok: true,
+      imported: 0,
+      updated: 2,
+      importedPages: 0,
+      updatedPages: 2
+    });
+    expect(
+      entries(c)
+        .map((e) => e.title)
+        .sort()
+    ).toEqual(['Spring menu', 'Winter workshop, revised']);
+    expect([
+      Object.keys(c.snapshot()!.state.pages).sort(),
+      entries(c)
+        .map((e) => e.id)
+        .sort()
+    ]).toEqual([pageIds, entryIds]);
     const teamAfter = c.snapshot()!.state.pages[team.id];
     expect(JSON.stringify(teamAfter)).toContain('Sam, Alex and Jo.');
     expect(JSON.stringify(teamAfter)).not.toContain('Sam and Alex.');
@@ -168,7 +227,10 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
     expect(env.formats).toEqual(['wpress', 'wpress']);
     expect([again.preview.pictures, again.preview.missing]).toEqual([2, []]);
     // Another backup saved over it since: its pictures are not the ones reviewed.
-    writeFileSync(file, wpress(siteFiles({ '2019/03/loaf.jpg': await jpeg(1), '2019/03/snow.jpg': await jpeg(2) }, { uploadPath: 'files' })));
+    writeFileSync(
+      file,
+      wpress(siteFiles({ '2019/03/loaf.jpg': await jpeg(1), '2019/03/snow.jpg': await jpeg(2) }, { uploadPath: 'files' }))
+    );
     const changed = await c.refreshPostImport(again.preview.id, key(c), ['post']);
     expect(changed).toMatchObject({ ok: false, message: expect.stringContaining('changed after it was read') });
     const r = await c.commitPostImport(again.preview.id, key(c), false);
@@ -178,9 +240,21 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
   });
 
   it.each<[string, Record<string, unknown>, string]>([
-    ['said to be encrypted, with no signature to tell its password by', { Encrypted: true }, 'site.wpress isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.'],
-    ['compressed in a way the plugin doesn’t write', { Compression: { Enabled: true, Type: 'lzma' } }, 'site.wpress is compressed in a way Import can’t open'],
-    ['of a site on SQLite', { Plugins: ['sqlite-database-integration/load.php'] }, 'site.wpress is a backup of a WordPress site that keeps its content in SQLite']
+    [
+      'said to be encrypted, with no signature to tell its password by',
+      { Encrypted: true },
+      'site.wpress isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.'
+    ],
+    [
+      'compressed in a way the plugin doesn’t write',
+      { Compression: { Enabled: true, Type: 'lzma' } },
+      'site.wpress is compressed in a way Import can’t open'
+    ],
+    [
+      'of a site on SQLite',
+      { Plugins: ['sqlite-database-integration/load.php'] },
+      'site.wpress is a backup of a WordPress site that keeps its content in SQLite'
+    ]
   ])('refuses a backup that is %s, saying why, and reviews nothing', async (_, over, why) => {
     const c = await open();
     const revision = c.snapshot()!.revision;
@@ -193,20 +267,28 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
     await vi.waitFor(() => expect(existsSync(reviews) ? readdirSync(reviews) : []).toEqual([]));
   });
 
-  it.each(['gzip', 'bzip2'] as const)('reviews and imports a %s-compressed backup as it does one uncompressed, its pictures decompressed from inside it (#3708)', async (compression) => {
-    const c = await open();
-    const file = await backup({}, 'riverside.wpress', { Compression: { Enabled: true, Type: compression } }, { compression, chunk: 4096 });
-    const p = await reviewed(c, file);
-    expect(p.posts.map((x) => x.title)).toEqual(['Winter workshop', 'Spring menu']);
-    expect([p.pictures, p.missing]).toEqual([2, []]);
-    const r = await c.commitPostImport(p.id, key(c), false);
-    expect(r).toMatchObject({ ok: true, imported: 2, importedPages: 2 });
-    expect(r.notes).toBeUndefined();
-    const assets = Object.values(c.snapshot()!.state.assets.assets);
-    const loaf = assets.find((a) => a.originalName === 'loaf.jpg')!;
-    const snow = assets.find((a) => a.originalName === 'snow.jpg')!;
-    expect([Math.abs((await red(c, loaf)) - 120) < 8, Math.abs((await red(c, snow)) - 40) < 8]).toEqual([true, true]);
-  });
+  it.each(['gzip', 'bzip2'] as const)(
+    'reviews and imports a %s-compressed backup as it does one uncompressed, its pictures decompressed from inside it (#3708)',
+    async (compression) => {
+      const c = await open();
+      const file = await backup(
+        {},
+        'riverside.wpress',
+        { Compression: { Enabled: true, Type: compression } },
+        { compression, chunk: 4096 }
+      );
+      const p = await reviewed(c, file);
+      expect(p.posts.map((x) => x.title)).toEqual(['Winter workshop', 'Spring menu']);
+      expect([p.pictures, p.missing]).toEqual([2, []]);
+      const r = await c.commitPostImport(p.id, key(c), false);
+      expect(r).toMatchObject({ ok: true, imported: 2, importedPages: 2 });
+      expect(r.notes).toBeUndefined();
+      const assets = Object.values(c.snapshot()!.state.assets.assets);
+      const loaf = assets.find((a) => a.originalName === 'loaf.jpg')!;
+      const snow = assets.find((a) => a.originalName === 'snow.jpg')!;
+      expect([Math.abs((await red(c, loaf)) - 120) < 8, Math.abs((await red(c, snow)) - 40) < 8]).toEqual([true, true]);
+    }
+  );
 
   it('calls a backup a backup in its review, where an export is called an export', async () => {
     const c = await open();
@@ -220,18 +302,30 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
 describe('importing an encrypted All-in-One WP Migration backup (#3709)', { timeout: 60_000 }, () => {
   const PASSWORD = 'PW-sentinel-Rye✓';
   const WRONG = 'WRONG-sentinel-pw';
-  const locked = (name = 'locked.wpress') => backup({}, name, { ...encryptedPackage(PASSWORD), Compression: { Enabled: true, Type: 'gzip' } }, { password: PASSWORD, compression: 'gzip', chunk: 4096 });
+  const locked = (name = 'locked.wpress') =>
+    backup(
+      {},
+      name,
+      { ...encryptedPackage(PASSWORD), Compression: { Enabled: true, Type: 'gzip' } },
+      { password: PASSWORD, compression: 'gzip', chunk: 4096 }
+    );
   /** Every file under `dir`, and what it holds. */
   const filesIn = (dir: string): Array<[string, Buffer]> =>
-    !existsSync(dir) ? [] : readdirSync(dir, { recursive: true, encoding: 'utf8' }).flatMap((f) => (statSync(join(dir, f)).isFile() ? [[f, readFileSync(join(dir, f))] as [string, Buffer]] : []));
-  const holds = (bytes: Buffer, secret: string) => bytes.includes(Buffer.from(secret, 'utf8')) || bytes.includes(Buffer.from(secret, 'utf16le'));
+    !existsSync(dir)
+      ? []
+      : readdirSync(dir, { recursive: true, encoding: 'utf8' }).flatMap((f) =>
+          statSync(join(dir, f)).isFile() ? [[f, readFileSync(join(dir, f))] as [string, Buffer]] : []
+        );
+  const holds = (bytes: Buffer, secret: string) =>
+    bytes.includes(Buffer.from(secret, 'utf8')) || bytes.includes(Buffer.from(secret, 'utf16le'));
 
   it('asks for its password, asks again after a wrong one, then reviews and imports it with its pictures, keeping the password nowhere', async () => {
     const c = await open();
     const logs = join(env.userData, 'logs');
     startTrace(logs);
     const said: unknown[] = [];
-    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => void said.push(a));
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const)
+      vi.spyOn(console, level).mockImplementation((...a: unknown[]) => void said.push(a));
     try {
       const file = await locked();
       const revision = c.snapshot()!.revision;
@@ -242,7 +336,10 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
       // A wrong one asks again, for the same backup; one for another backup's ID is no one's.
       const wrong = await c.unlockBackup(key(c), id, WRONG);
       expect(wrong).toEqual({ ok: false, password: { id, name: 'locked.wpress', wrong: true } });
-      expect(await c.unlockBackup(key(c), 'not-its-id', PASSWORD)).toEqual({ ok: false, message: 'That backup is no longer open. Choose Import… again.' });
+      expect(await c.unlockBackup(key(c), 'not-its-id', PASSWORD)).toEqual({
+        ok: false,
+        message: 'That backup is no longer open. Choose Import… again.'
+      });
       expect(c.snapshot()!.revision).toBe(revision);
       // Its own: the review, as an unencrypted backup's.
       const right = await c.unlockBackup(key(c), id, PASSWORD);
@@ -259,19 +356,26 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
       const again = await c.refreshPostImport(p.id, key(c), ['post']);
       if (!again.ok) throw new Error(again.message);
       expect([again.preview.pictures, again.preview.missing]).toEqual([2, []]);
-      for (const [name, bytes] of [...stored, ...filesIn(join(env.userData, 'post-reviews'))]) for (const secret of [PASSWORD, WRONG]) expect(holds(bytes, secret), `${name} holds ${secret}`).toBe(false);
+      for (const [name, bytes] of [...stored, ...filesIn(join(env.userData, 'post-reviews'))])
+        for (const secret of [PASSWORD, WRONG]) expect(holds(bytes, secret), `${name} holds ${secret}`).toBe(false);
       const r = await c.commitPostImport(again.preview.id, key(c), false);
       expect(r).toMatchObject({ ok: true, imported: 2, importedPages: 2 });
       expect(r.notes).toBeUndefined();
       const assets = Object.values(c.snapshot()!.state.assets.assets);
       expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
-      expect(await red(c, assets.find((a) => a.originalName === 'loaf.jpg')!)).toBeGreaterThan(100);
+      expect(
+        await red(
+          c,
+          assets.find((a) => a.originalName === 'loaf.jpg')!
+        )
+      ).toBeGreaterThan(100);
       // Nothing it answered, logged or traced holds either password, and nothing in the app's data or the project does.
       const answered = JSON.stringify([asked, wrong, right, again, r, c.snapshot()]);
       for (const secret of [PASSWORD, WRONG]) {
         expect(answered).not.toContain(secret);
         expect(JSON.stringify(said)).not.toContain(secret);
-        for (const [name, bytes] of [...filesIn(env.userData), ...filesIn(c.snapshot()!.dir)]) expect(holds(bytes, secret), `${name} holds ${secret}`).toBe(false);
+        for (const [name, bytes] of [...filesIn(env.userData), ...filesIn(c.snapshot()!.dir)])
+          expect(holds(bytes, secret), `${name} holds ${secret}`).toBe(false);
       }
       expect(filesIn(logs).length).toBeGreaterThan(0);
     } finally {
@@ -304,12 +408,18 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
     const right = await c.unlockBackup(key(c), asked.password.id, PASSWORD);
     if (!right.ok || right.kind !== 'posts') throw new Error('not reviewed');
     c.dropBackupPasswords();
-    expect(await c.commitPostImport(right.preview.id, key(c), false)).toMatchObject({ ok: false, message: expect.stringContaining('already finished or canceled') });
+    expect(await c.commitPostImport(right.preview.id, key(c), false)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('already finished or canceled')
+    });
     // Asked again, then gone: the ask goes too.
     const again = await c.reviewContentImport(key(c), { collectionId: null }, { path: await locked() });
     if (again.ok || !again.password) throw new Error('no password asked');
     c.dropBackupPasswords();
-    expect(await c.unlockBackup(key(c), again.password.id, PASSWORD)).toEqual({ ok: false, message: 'That backup is no longer open. Choose Import… again.' });
+    expect(await c.unlockBackup(key(c), again.password.id, PASSWORD)).toEqual({
+      ok: false,
+      message: 'That backup is no longer open. Choose Import… again.'
+    });
   });
 
   it('forgets the backup when Import lets it go, another Import begins, or the review it made closes', async () => {
@@ -333,13 +443,24 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
     const right = await c.unlockBackup(key(c), third, PASSWORD);
     if (!right.ok || right.kind !== 'posts') throw new Error('not reviewed');
     c.cancelPostImport(right.preview.id);
-    expect(await c.commitPostImport(right.preview.id, key(c), false)).toMatchObject({ ok: false, message: expect.stringContaining('already finished or canceled') });
-    expect(await c.refreshPostImport(right.preview.id, key(c), ['post'])).toMatchObject({ ok: false, message: expect.stringContaining('already finished or canceled') });
+    expect(await c.commitPostImport(right.preview.id, key(c), false)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('already finished or canceled')
+    });
+    expect(await c.refreshPostImport(right.preview.id, key(c), ['post'])).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('already finished or canceled')
+    });
   });
 
   it('opens a backup of a WordPress network with its password, then reads the site chosen with it', async () => {
     const c = await open();
-    const files = networkFiles({ '2019/03/loaf.jpg': await jpeg(120) }, { '2019/03/loaf.jpg': await jpeg(200), '2019/03/snow.jpg': await jpeg(60) }).map((f) => (f.name === 'package.json' ? { ...f, bytes: JSON.stringify({ ...JSON.parse(String(f.bytes)), ...encryptedPackage(PASSWORD) }) } : f));
+    const files = networkFiles(
+      { '2019/03/loaf.jpg': await jpeg(120) },
+      { '2019/03/loaf.jpg': await jpeg(200), '2019/03/snow.jpg': await jpeg(60) }
+    ).map((f) =>
+      f.name === 'package.json' ? { ...f, bytes: JSON.stringify({ ...JSON.parse(String(f.bytes)), ...encryptedPackage(PASSWORD) }) } : f
+    );
     const file = join(temp('network'), 'network.wpress');
     writeFileSync(file, wpress(files, { password: PASSWORD }));
     const asked = await c.reviewContentImport(key(c), { collectionId: null }, { path: file });
@@ -359,7 +480,12 @@ describe('importing an encrypted All-in-One WP Migration backup (#3709)', { time
     const assets = Object.values(c.snapshot()!.state.assets.assets);
     expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
     // The site's own pictures: its loaf, not the main site's.
-    expect(await red(c, assets.find((a) => a.originalName === 'loaf.jpg')!)).toBeGreaterThan(160);
+    expect(
+      await red(
+        c,
+        assets.find((a) => a.originalName === 'loaf.jpg')!
+      )
+    ).toBeGreaterThan(160);
     expect(JSON.stringify([asked, offered, chosen, r])).not.toContain(PASSWORD);
   });
 

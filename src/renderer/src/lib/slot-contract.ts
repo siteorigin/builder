@@ -21,7 +21,14 @@ export const SLOT_MAX_LIMIT = 1000;
 export const SLOT_NO_PLACE = 'Select a container in the design that holds other elements, to put the slot in.';
 
 /** Element kinds a slot can take, in words for a checkbox. */
-export const SLOT_PRIMITIVE_LABELS: Record<SlotPrimitive, string> = { element: 'Containers', text: 'Text', image: 'Images', link: 'Buttons', icon: 'Icons', divider: 'Dividers' };
+export const SLOT_PRIMITIVE_LABELS: Record<SlotPrimitive, string> = {
+  element: 'Containers',
+  text: 'Text',
+  image: 'Images',
+  link: 'Buttons',
+  icon: 'Icons',
+  divider: 'Dividers'
+};
 
 /** Component categories a slot can take, in words. The shared header and footer go in no slot, so they are not offered. */
 export const SLOT_CATEGORY_LABELS: Partial<Record<ComponentCategory, string>> = {
@@ -53,7 +60,8 @@ export function takenSlotNames(state: ProjectState, def: ComponentDefinition): S
 }
 
 /** The name a new slot labelled `label` is stored under: "Side panel" becomes sidePanel, or sidePanel2 when taken. */
-export const newSlotName = (state: ProjectState, def: ComponentDefinition, label: string): string => freeName(toCodeName(label) ?? 'content', takenSlotNames(state, def), validPropName);
+export const newSlotName = (state: ProjectState, def: ComponentDefinition, label: string): string =>
+  freeName(toCodeName(label) ?? 'content', takenSlotNames(state, def), validPropName);
 
 /** Where each slot shows in the design: its placeholder's node, by slot name, as the engine counts one placed. */
 export function placedSlots(def: ComponentDefinition): Map<string, string> {
@@ -78,17 +86,29 @@ export const slotFilledIn = (state: ProjectState, def: ComponentDefinition, slot
     .map((u) => u.label);
 
 /** Whether a placement holds content in a slot, counted as the engine counts it before removing the slot. */
-export const fillsSlot = (node: InstanceNode, slot: string): boolean => !!(own(node.slots, slot) as { length?: unknown } | undefined)?.length;
+export const fillsSlot = (node: InstanceNode, slot: string): boolean =>
+  !!(own(node.slots, slot) as { length?: unknown } | undefined)?.length;
 
 /**
  * A new slot, taking anything, with its placeholder at `at` in the design: declared and placed in one change (one
  * Undo). Null without a label.
  */
-export function createSlotOps(state: ProjectState, def: ComponentDefinition, label: string, at: InsertAt): { slot: string; operations: EditOperation[] } | null {
+export function createSlotOps(
+  state: ProjectState,
+  def: ComponentDefinition,
+  label: string,
+  at: InsertAt
+): { slot: string; operations: EditOperation[] } | null {
   const text = label.trim().slice(0, SLOT_LABEL_MAX).trim();
   if (!text) return null;
   const slot = newSlotName(state, def, text);
-  return { slot, operations: [{ type: 'component.setSlot', definitionId: def.id, slot, label: text }, ...insertOps(at, { primitive: 'slot', bind: slot }, 'element')] };
+  return {
+    slot,
+    operations: [
+      { type: 'component.setSlot', definitionId: def.id, slot, label: text },
+      ...insertOps(at, { primitive: 'slot', bind: slot }, 'element')
+    ]
+  };
 }
 
 /** A slot's contract as its form edits it: what it takes is either anything or the kinds checked. */
@@ -106,14 +126,23 @@ export interface SlotDraft {
 }
 
 export function slotDraft(d: SlotDef): SlotDraft {
-  return { label: d.label, description: d.description ?? '', restricted: restrictsKinds(d), categories: [...(d.categories ?? [])], primitives: [...(d.primitives ?? [])], componentIds: [...(d.componentIds ?? [])], max: d.max === undefined ? '' : String(d.max) };
+  return {
+    label: d.label,
+    description: d.description ?? '',
+    restricted: restrictsKinds(d),
+    categories: [...(d.categories ?? [])],
+    primitives: [...(d.primitives ?? [])],
+    componentIds: [...(d.componentIds ?? [])],
+    max: d.max === undefined ? '' : String(d.max)
+  };
 }
 
 /** Why a draft can't be saved, in words, or null when it can. */
 export function slotDraftProblem(draft: SlotDraft): string | null {
   if (!draft.label.trim()) return 'Give the slot a name.';
   const max = draft.max.trim();
-  if (max && (!/^\d+$/.test(max) || Number(max) > SLOT_MAX_LIMIT)) return `The most it holds is a whole number from 0 to ${SLOT_MAX_LIMIT}, or blank for no limit.`;
+  if (max && (!/^\d+$/.test(max) || Number(max) > SLOT_MAX_LIMIT))
+    return `The most it holds is a whole number from 0 to ${SLOT_MAX_LIMIT}, or blank for no limit.`;
   return null;
 }
 
@@ -131,7 +160,8 @@ const DRAFT_PARTS: Array<{ keys: Array<keyof SlotDraft>; same: (a: SlotDraft, b:
   { keys: ['description'], same: (a, b) => a.description.trim() === b.description.trim() },
   {
     keys: ['restricted', 'categories', 'primitives'],
-    same: (a, b) => a.restricted === b.restricted && (!a.restricted || (sameSet(a.categories, b.categories) && sameSet(a.primitives, b.primitives)))
+    same: (a, b) =>
+      a.restricted === b.restricted && (!a.restricted || (sameSet(a.categories, b.categories) && sameSet(a.primitives, b.primitives)))
   },
   { keys: ['max'], same: (a, b) => limitOf(a.max) === limitOf(b.max) }
 ];
@@ -165,7 +195,12 @@ export function rebaseSlotDraft(draft: SlotDraft, from: SlotDef, now: SlotDef): 
 export function editSlotOp(def: ComponentDefinition, slot: string, draft: SlotDraft): EditOperation | null {
   const d = declaredSlot(def, slot);
   if (!d || slotDraftProblem(draft)) return null;
-  const op: Op<'component.setSlot'> = { type: 'component.setSlot', definitionId: def.id, slot, label: draft.label.trim().slice(0, SLOT_LABEL_MAX).trim() };
+  const op: Op<'component.setSlot'> = {
+    type: 'component.setSlot',
+    definitionId: def.id,
+    slot,
+    label: draft.label.trim().slice(0, SLOT_LABEL_MAX).trim()
+  };
   let changed = op.label !== d.label;
   const description = draft.description.trim().slice(0, SLOT_DESCRIPTION_MAX);
   // Compared as the form would save it, so a description written elsewhere (padded, or longer than the form takes)
@@ -203,7 +238,12 @@ export function editSlotOp(def: ComponentDefinition, slot: string, draft: SlotDr
 }
 
 /** Remove a slot and its placeholder; the engine refuses while any placement holds content in it, and names where. */
-export const removeSlotOp = (def: ComponentDefinition, slot: string): EditOperation => ({ type: 'component.removeSlot', definitionId: def.id, slot });
+export const removeSlotOp = (def: ComponentDefinition, slot: string): EditOperation => ({
+  type: 'component.removeSlot',
+  definitionId: def.id,
+  slot
+});
 
 /** How many children a slot holds, in words: "No limit", "Takes nothing", "At most 1". */
-export const slotLimitWords = (d: SlotDef): string => (d.max === undefined ? 'No limit' : d.max === 0 ? 'Takes nothing' : `At most ${d.max}`);
+export const slotLimitWords = (d: SlotDef): string =>
+  d.max === undefined ? 'No limit' : d.max === 0 ? 'Takes nothing' : `At most ${d.max}`;

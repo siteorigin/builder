@@ -30,14 +30,35 @@ function tours(): ProjectState {
       fields: {
         notes: { type: 'string', label: 'Notes', default: '', multiline: true },
         guide: { type: 'reference', label: 'Guide', collection: 'guides', default: '' },
-        locale: { type: 'enum', label: 'Language', default: 'en', options: [{ value: 'en', label: 'English' }, { value: 'fr', label: 'French' }] },
+        locale: {
+          type: 'enum',
+          label: 'Language',
+          default: 'en',
+          options: [
+            { value: 'en', label: 'English' },
+            { value: 'fr', label: 'French' }
+          ]
+        },
         pairKey: { type: 'string', label: 'Pair', default: '' },
         durationMinutes: { type: 'number', label: 'Duration', default: 0 },
         meet: { type: 'string', label: 'Meeting point', default: '' }
       }
     } as EditOperation,
-    { type: 'entry.create', collectionId: 'tours', entryId: 'en_en', title: 'Old town walk', draft: false, values: { notes: 'Meet at the gate', guide: 'en_anaruiz', locale: 'en', pairKey: 'old-town', durationMinutes: 90, meet: 'The gate' } } as EditOperation,
-    { type: 'entry.create', collectionId: 'tours', entryId: 'en_fr', title: 'Old town walk', values: { guide: 'en_anaruiz', locale: 'fr', pairKey: 'old-town', durationMinutes: 90 } } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'tours',
+      entryId: 'en_en',
+      title: 'Old town walk',
+      draft: false,
+      values: { notes: 'Meet at the gate', guide: 'en_anaruiz', locale: 'en', pairKey: 'old-town', durationMinutes: 90, meet: 'The gate' }
+    } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'tours',
+      entryId: 'en_fr',
+      title: 'Old town walk',
+      values: { guide: 'en_anaruiz', locale: 'fr', pairKey: 'old-town', durationMinutes: 90 }
+    } as EditOperation,
     { type: 'entry.create', collectionId: 'tours', entryId: 'en_bare', title: 'Bare' } as EditOperation
   );
 }
@@ -73,7 +94,12 @@ describe('a record’s summary line in the Content list (#2869)', () => {
   it('shows none when the collection chose no facts for its cards, and shows a zero the record gives', () => {
     let s = run(tours(), { type: 'collection.update', collectionId: 'tours', cardFields: [] } as EditOperation);
     expect(postSummaries(s, s.collections.tours, ['en_en', 'en_fr', 'en_bare']).size).toBe(0);
-    s = run(tours(), { type: 'entry.update', collectionId: 'tours', entryId: 'en_fr', values: { locale: 'fr', pairKey: '', durationMinutes: 0, meet: 'The gate' } } as EditOperation);
+    s = run(tours(), {
+      type: 'entry.update',
+      collectionId: 'tours',
+      entryId: 'en_fr',
+      values: { locale: 'fr', pairKey: '', durationMinutes: 0, meet: 'The gate' }
+    } as EditOperation);
     expect(summary(s, 'en_fr')?.text).toBe('French · 0 · The gate');
   });
 

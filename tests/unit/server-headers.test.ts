@@ -32,10 +32,19 @@ type Handle = (input: { event: unknown; resolve: (event: unknown, opts?: unknown
 
 /** The site's server hook, run as SvelteKit runs it: `answer` is what the rest of SvelteKit answers with. */
 function handleOf(s: ProjectState, env: { building?: boolean; dev?: boolean } = {}) {
-  const code = generateSiteHandle(s).replace(/^import .*$/gm, '').replace('export function siteoriginHandle', 'function siteoriginHandle');
-  const handle = new Function('building', 'dev', 'publishNotFound', `${code}\nreturn siteoriginHandle;`)(!!env.building, !!env.dev, (html: string) => html) as Handle;
+  const code = generateSiteHandle(s)
+    .replace(/^import .*$/gm, '')
+    .replace('export function siteoriginHandle', 'function siteoriginHandle');
+  const handle = new Function('building', 'dev', 'publishNotFound', `${code}\nreturn siteoriginHandle;`)(
+    !!env.building,
+    !!env.dev,
+    (html: string) => html
+  ) as Handle;
   return async (answer: () => Response | Promise<Response>, path = '/', routeId: string | null = '/') =>
-    handle({ event: { url: new URL(path, 'https://example.com'), request: { method: 'GET', headers: new Headers() }, route: { id: routeId } }, resolve: async () => answer() });
+    handle({
+      event: { url: new URL(path, 'https://example.com'), request: { method: 'GET', headers: new Headers() }, route: { id: routeId } },
+      resolve: async () => answer()
+    });
 }
 
 const page = () => new Response('<!doctype html><p>Hello</p>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
@@ -67,7 +76,8 @@ describe('the server hook of a site with a server', () => {
   });
 
   it('keeps a header a page or endpoint sets itself, whatever the case of its name', async () => {
-    const own = () => new Response('{}', { headers: { 'x-frame-options': 'DENY', 'REFERRER-POLICY': 'no-referrer', 'x-robots-tag': 'all' } });
+    const own = () =>
+      new Response('{}', { headers: { 'x-frame-options': 'DENY', 'REFERRER-POLICY': 'no-referrer', 'x-robots-tag': 'all' } });
     const res = await handleOf(hide(site()))(own);
     expect(res.headers.get('X-Frame-Options')).toBe('DENY');
     expect(res.headers.get('Referrer-Policy')).toBe('no-referrer');
@@ -87,9 +97,13 @@ describe('the server hook of a site with a server', () => {
 
   it('adds them to a file’s old address it sends on itself', async () => {
     const s = run(site(), { type: 'redirect.add', from: '/brochure.pdf', to: '/contact/' });
-    const res = await handleOf(s)(() => {
-      throw new Error('The redirect is answered before SvelteKit.');
-    }, '/brochure.pdf', null);
+    const res = await handleOf(s)(
+      () => {
+        throw new Error('The redirect is answered before SvelteKit.');
+      },
+      '/brochure.pdf',
+      null
+    );
     expect([res.status, res.headers.get('location')]).toEqual([301, '/contact/']);
     expect(baseline(res)).toEqual(EXPECTED);
   });
@@ -97,7 +111,10 @@ describe('the server hook of a site with a server', () => {
   it('adds nothing while the site is built or on the development server', async () => {
     for (const env of [{ building: true }, { dev: true }]) {
       const res = await handleOf(hide(site()), env)(page);
-      expect(baseline(res).every(([, value]) => value === null), JSON.stringify(env)).toBe(true);
+      expect(
+        baseline(res).every(([, value]) => value === null),
+        JSON.stringify(env)
+      ).toBe(true);
       expect(res.headers.get('x-robots-tag')).toBeNull();
     }
   });
@@ -125,7 +142,11 @@ describe('the _headers of a site with a server', () => {
     const s = run(withServer(site()), { type: 'site.update', baseUrl: 'https://example.com/studio' });
     const text = generateProject(hide(s), { instrument: false }).get(SERVER_HEADERS_FILE)!;
     // One rule, for every file under the sub-path, noindex among its headers.
-    expect(text.split('\n').filter((line) => line && !line.startsWith('#'))).toEqual(['/studio/*', ...BASELINE_SECURITY_HEADERS.map(([name, value]) => `  ${name}: ${value}`), '  X-Robots-Tag: noindex']);
+    expect(text.split('\n').filter((line) => line && !line.startsWith('#'))).toEqual([
+      '/studio/*',
+      ...BASELINE_SECURITY_HEADERS.map(([name, value]) => `  ${name}: ${value}`),
+      '  X-Robots-Tag: noindex'
+    ]);
     expect(generateProject(s, { instrument: false }).get(SERVER_HEADERS_FILE)).not.toContain('X-Robots-Tag');
   });
 

@@ -14,7 +14,8 @@ let frame = await createProject(win, { name: 'Resume Studio', parentDir: join(WO
 const dir = join(WORK, 'sites', 'resume-studio');
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 
 const s0 = (await snapshot()).state;
 const home = s0.site.homePageId;
@@ -46,7 +47,13 @@ async function settledScroll() {
 async function ctaSelected(where) {
   await eventually(async () => assert.match(await crumbs.innerText(), /Call to action/, `${where}: the crumbs name the call to action`));
   await showTab('Layers');
-  await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${cta}"]`).getAttribute('aria-selected'), 'true', `${where}: Layers selects it`));
+  await eventually(async () =>
+    assert.equal(
+      await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${cta}"]`).getAttribute('aria-selected'),
+      'true',
+      `${where}: Layers selects it`
+    )
+  );
 }
 async function nothingSelected(where) {
   await eventually(async () => assert.equal(await crumbs.count(), 0, `${where}: nothing is selected`));
@@ -66,7 +73,14 @@ async function showTab(name) {
 const toolbarMode = (name) => win.locator(`.toolbar button[aria-label="${name}"]`);
 const backToEditing = () => win.getByRole('group', { name: 'Preview', exact: true }).getByRole('button', { name: 'Back to editing' });
 /** The page is loaded and in Preview, so a link is followed rather than picked. */
-const previewing = () => eventually(async () => assert.equal(await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')), true, 'the page is ready for a visitor'));
+const previewing = () =>
+  eventually(async () =>
+    assert.equal(
+      await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')),
+      true,
+      'the page is ready for a visitor'
+    )
+  );
 const before = await snapshot();
 const applied = (snap) => snap.history.entries.filter((e) => e.applied).length;
 
@@ -102,14 +116,23 @@ step('a visitor section jump on the page leaves Edit with nothing selected');
 await toolbarMode('Preview').click();
 await previewing();
 await frame.locator('html').evaluate(() => (location.hash = '#a-section-further-down'));
-await eventually(async () => assert.match(await win.getByRole('group', { name: 'Preview', exact: true }).locator('output').innerText(), /#a-section-further-down/, 'the pill shows the jump'));
+await eventually(async () =>
+  assert.match(
+    await win.getByRole('group', { name: 'Preview', exact: true }).locator('output').innerText(),
+    /#a-section-further-down/,
+    'the pill shows the jump'
+  )
+);
 await toolbarMode('Edit').click();
 await nothingSelected('Home after the jump');
 
 step('a visitor link to About opens About in Edit with nothing selected');
 await toolbarMode('Preview').click();
 await previewing();
-await frame.locator('header nav a', { hasText: 'About' }).first().evaluate((a) => a.click());
+await frame
+  .locator('header nav a', { hasText: 'About' })
+  .first()
+  .evaluate((a) => a.click());
 await eventually(async () => assert.match(await pageShown.innerText(), /About/, 'the editor follows the visitor'), 15000);
 await toolbarMode('Edit').click();
 await nothingSelected('About after the visitor link');
@@ -139,7 +162,8 @@ await win.waitForSelector('.welcome');
 const workspace = JSON.parse(readFileSync(join(dir, '.siteorigin', 'workspace.json'), 'utf8'));
 assert.equal(workspace.pagePlaces?.[home]?.nodeId, cta, 'the place is kept in the local workspace file');
 const documents = readdirSync(join(dir, 'siteorigin'), { recursive: true }).filter((f) => String(f).endsWith('.json'));
-for (const f of documents) assert.ok(!readFileSync(join(dir, 'siteorigin', String(f)), 'utf8').includes('pagePlaces'), `${f} carries no editor place`);
+for (const f of documents)
+  assert.ok(!readFileSync(join(dir, 'siteorigin', String(f)), 'utf8').includes('pagePlaces'), `${f} carries no editor place`);
 const opened = await win.evaluate((d) => window.builder.projects.open(d), dir);
 assert.ok(opened.ok, `the project opens: ${JSON.stringify(opened)}`);
 await win.waitForSelector('.editor');
@@ -155,12 +179,20 @@ await openPage('About');
 const section = (await snapshot()).state.pages[about].rootIds[0];
 await showTab('Layers');
 await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${section}"]`).click();
-await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${section}"]`).getAttribute('aria-selected'), 'true'));
+await eventually(async () =>
+  assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${section}"]`).getAttribute('aria-selected'), 'true')
+);
 await openPage('Home');
 await ctaSelected('Home, before the removal');
 await openPage('About');
 await showTab('Layers');
-await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${section}"]`).getAttribute('aria-selected'), 'true', 'About resumes at its section'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${section}"]`).getAttribute('aria-selected'),
+    'true',
+    'About resumes at its section'
+  )
+);
 await openPage('Home');
 await ctaSelected('Home again, before the removal');
 const removed = await apply([{ type: 'node.remove', owner: { kind: 'page', id: about }, nodeId: section }], 'Remove');

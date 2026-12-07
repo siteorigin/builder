@@ -3,7 +3,17 @@
  * saying where it goes, and a drop on the canvas all read it from here, so they agree on the place.
  */
 import type { EditOperation } from '@shared/ops';
-import type { ComponentDefinition, ElementNode, ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState, SlotPrimitive, StyleValue } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementNode,
+  ElementRef,
+  GraphNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  SlotPrimitive,
+  StyleValue
+} from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { newId } from '@shared/ids';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
@@ -56,7 +66,8 @@ export function slotRefusal(state: ProjectState, at: InsertAt | null, spec: Inse
   const where = `The “${decl.label}” slot of “${own(state.components, parent.definitionId)?.name ?? 'this component'}”`;
   if (decl.max !== undefined) {
     const design = at!.owner.kind === 'component' ? own(state.components, at!.owner.id) : undefined;
-    if (slotFill(state, tree, slotChildren(parent, slot!), decl, design).count >= decl.max) return decl.max === 0 ? `${where} takes no content.` : `${where} holds at most ${decl.max === 1 ? 'one item' : `${decl.max} items`}.`;
+    if (slotFill(state, tree, slotChildren(parent, slot!), decl, design).count >= decl.max)
+      return decl.max === 0 ? `${where} takes no content.` : `${where} holds at most ${decl.max === 1 ? 'one item' : `${decl.max} items`}.`;
   }
   if (!restrictsKinds(decl)) return null;
   const takes = `${where} takes ${slotAccepts(decl, state)}.`;
@@ -64,7 +75,11 @@ export function slotRefusal(state: ProjectState, at: InsertAt | null, spec: Inse
   if (spec.primitive) return (decl.primitives ?? []).includes(PRIMITIVE_KINDS[spec.primitive]) ? null : takes;
   // A theme component goes in as the site's theme has it (installing it, or using the copy installed from it).
   const themed = !spec.definitionId && spec.componentId ? themeCatalogueComponent(state, spec.componentId, spec.packId) : undefined;
-  const def: ComponentDefinition | undefined = spec.definitionId ? own(state.components, spec.definitionId) : themed ? (own(state.components, themed.id) ?? themed) : undefined;
+  const def: ComponentDefinition | undefined = spec.definitionId
+    ? own(state.components, spec.definitionId)
+    : themed
+      ? (own(state.components, themed.id) ?? themed)
+      : undefined;
   return def && !takesComponent(decl, def) ? takes : null;
 }
 
@@ -96,7 +111,8 @@ export function insertRole(state: ProjectState, spec: InsertSpec): InsertRole {
  * placement, so what is inserted goes into its slot or beside it, as with the placement itself selected: a card
  * inserted with a Section's Container picked in Layers goes into that Section, not the page's last one.
  */
-export const placementOf = (ref: ElementRef | null): ElementRef | null => (ref?.instancePath.length ? { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] } : ref);
+export const placementOf = (ref: ElementRef | null): ElementRef | null =>
+  ref?.instancePath.length ? { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] } : ref;
 
 /**
  * The slot of a placement that a part picked inside it holds (a Section's Container holds its Content), so what is
@@ -157,7 +173,14 @@ function captionSafe(tree: NodeTree, parentId: string | null | undefined, index:
  * the selected placement that the selection picked (see heldSlot), in place of its first. A slot picked on the canvas
  * (ElementRef.slot) takes an element itself, whatever it is; one its placement no longer declares takes nothing.
  */
-export function placeFor(state: ProjectState, owner: OwnerRef, role: InsertRole, sel: ElementRef | null, definitionId?: string, held?: string): InsertAt | null {
+export function placeFor(
+  state: ProjectState,
+  owner: OwnerRef,
+  role: InsertRole,
+  sel: ElementRef | null,
+  definitionId?: string,
+  held?: string
+): InsertAt | null {
   const tree = treeFor(state, owner);
   if (!tree) return null;
   // A slot picked in the shared header or footer is not on the page Insert adds to: what is added goes nowhere, rather
@@ -197,7 +220,10 @@ export function placeFor(state: ProjectState, owner: OwnerRef, role: InsertRole,
   }
   if (role === 'element' && owner.kind === 'page') {
     // Loose elements go inside the last section that holds content, when there is one.
-    const last = [...tree.rootIds].reverse().map((id) => own(tree.nodes, id)).find((n) => n?.kind === 'instance' && slotFor(state, n.definitionId));
+    const last = [...tree.rootIds]
+      .reverse()
+      .map((id) => own(tree.nodes, id))
+      .find((n) => n?.kind === 'instance' && slotFor(state, n.definitionId));
     if (last?.kind === 'instance') return { owner, parentId: last.id, slot: slotFor(state, last.definitionId) };
   }
   return { owner, parentId: null };
@@ -246,17 +272,25 @@ export function slotInsertAt(state: ProjectState, definitionId: string, sel: Ele
   const owner: OwnerRef = { kind: 'component', id: def.id };
   const holder = (node: GraphNode | undefined): InsertAt | null => {
     if (!node || !shownOnceIn(state, tree, node.id)) return null;
-    if (node.kind === 'element') return insertsInline(state, owner, node.id) ? null : { owner, parentId: node.id, ...beforeCaption(tree, node) };
+    if (node.kind === 'element')
+      return insertsInline(state, owner, node.id) ? null : { owner, parentId: node.id, ...beforeCaption(tree, node) };
     if (node.kind !== 'instance') return null;
     // A new slot takes anything, any number: only a slot of the placed component that does too can pass it on.
     const inner = own(state.components, node.definitionId)?.slots ?? {};
     const slot = shownOnceSlots(state, node.definitionId).find((name) => {
       const d = own(inner, name);
-      return !!d && d.categories === undefined && d.primitives === undefined && d.max === undefined && !insertsInline(state, owner, node.id, name);
+      return (
+        !!d &&
+        d.categories === undefined &&
+        d.primitives === undefined &&
+        d.max === undefined &&
+        !insertsInline(state, owner, node.id, name)
+      );
     });
     return slot ? { owner, parentId: node.id, slot } : null;
   };
-  const picked = sel && sel.owner.kind === 'component' && sel.owner.id === def.id && !sel.instancePath.length ? own(tree.nodes, sel.nodeId) : undefined;
+  const picked =
+    sel && sel.owner.kind === 'component' && sel.owner.id === def.id && !sel.instancePath.length ? own(tree.nodes, sel.nodeId) : undefined;
   return holder(picked) ?? (tree.rootIds.length === 1 ? holder(own(tree.nodes, tree.rootIds[0])) : null);
 }
 
@@ -267,8 +301,17 @@ export function slotInsertAt(state: ProjectState, definitionId: string, sel: Ele
  * contract says what it takes. One that has gone, or is in another tree, is nowhere: what was clicked for it never goes
  * somewhere else.
  */
-export const insertAt = (state: ProjectState, owner: OwnerRef, role: InsertRole, from: ElementRef | null, definitionId?: string, target?: SlotTarget | null): InsertAt | null =>
-  target ? slotPlace(state, owner, target) : insideComponent(state, placeFor(state, owner, role, placementOf(from), definitionId, heldSlot(state, from)));
+export const insertAt = (
+  state: ProjectState,
+  owner: OwnerRef,
+  role: InsertRole,
+  from: ElementRef | null,
+  definitionId?: string,
+  target?: SlotTarget | null
+): InsertAt | null =>
+  target
+    ? slotPlace(state, owner, target)
+    : insideComponent(state, placeFor(state, owner, role, placementOf(from), definitionId, heldSlot(state, from)));
 
 /** The end of the slot `target` picks, when it is one of `owner`'s that its placement still shows. */
 export function slotPlace(state: ProjectState, owner: OwnerRef, target: SlotTarget): InsertAt | null {
@@ -369,7 +412,12 @@ export const LAYOUT_STARTERS: Record<LayoutStarter, Layout> = {
   bento: {
     name: 'Bento grid',
     styles: { desktop: { columns: 3 } },
-    cells: [{ name: 'Featured tile', styles: { desktop: { columnSpan: '2' } } }, { name: 'Tall tile', styles: { desktop: { rowSpan: '2' } } }, { name: 'Tile 3' }, { name: 'Tile 4' }]
+    cells: [
+      { name: 'Featured tile', styles: { desktop: { columnSpan: '2' } } },
+      { name: 'Tall tile', styles: { desktop: { rowSpan: '2' } } },
+      { name: 'Tile 3' },
+      { name: 'Tile 4' }
+    ]
   },
   // The sidebar stays pinned below the site header while the main column scrolls past, released at the grid's end.
   sidebar: {
@@ -377,7 +425,11 @@ export const LAYOUT_STARTERS: Record<LayoutStarter, Layout> = {
     styles: { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2 } },
     cells: [{ name: 'Main' }, { name: 'Sidebar', styles: { tablet: { ...STICKY_BELOW_HEADER }, desktop: { ...STICKY_BELOW_HEADER } } }]
   },
-  split: { name: 'Asymmetric split', styles: { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2 } }, cells: [{ name: 'Wide column' }, { name: 'Narrow column' }] }
+  split: {
+    name: 'Asymmetric split',
+    styles: { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2 } },
+    cells: [{ name: 'Wide column' }, { name: 'Narrow column' }]
+  }
 };
 
 /**
@@ -387,7 +439,11 @@ export const LAYOUT_STARTERS: Record<LayoutStarter, Layout> = {
 function starterLayout(columns: number | undefined, starter: LayoutStarter | undefined): Layout | null {
   if (starter !== undefined) return Object.hasOwn(LAYOUT_STARTERS, starter) ? LAYOUT_STARTERS[starter] : null;
   if (columns === undefined || !Number.isInteger(columns) || columns < 2 || columns > 4) return null;
-  return { name: 'Columns', styles: { desktop: { columns } }, cells: Array.from({ length: columns }, (_, i) => ({ name: `Column ${i + 1}` })) };
+  return {
+    name: 'Columns',
+    styles: { desktop: { columns } },
+    cells: Array.from({ length: columns }, (_, i) => ({ name: `Column ${i + 1}` }))
+  };
 }
 
 type SetStyle = Extract<EditOperation, { type: 'node.setStyle' }>;
@@ -395,7 +451,14 @@ type SetStyle = Extract<EditOperation, { type: 'node.setStyle' }>;
 /** The style a node gets, one property at a time, as Inspector would set it. */
 function styleOps(owner: OwnerRef, nodeId: string, styles: StarterStyles | undefined): EditOperation[] {
   return Object.entries(styles ?? {}).flatMap(([scope, props]) =>
-    Object.entries(props ?? {}).map(([property, value]): EditOperation => ({ type: 'node.setStyle', owner, nodeId, scope: scope as SetStyle['scope'], property, value }))
+    Object.entries(props ?? {}).map(([property, value]): EditOperation => ({
+      type: 'node.setStyle',
+      owner,
+      nodeId,
+      scope: scope as SetStyle['scope'],
+      property,
+      value
+    }))
   );
 }
 
@@ -405,10 +468,17 @@ function styleOps(owner: OwnerRef, nodeId: string, styles: StarterStyles | undef
  * for Insert to fill.
  */
 function layoutOps(owner: OwnerRef, gridId: string, layout: Layout): EditOperation[] {
-  const ops: EditOperation[] = [{ type: 'node.rename', owner, nodeId: gridId, name: layout.name }, ...styleOps(owner, gridId, layout.styles)];
+  const ops: EditOperation[] = [
+    { type: 'node.rename', owner, nodeId: gridId, name: layout.name },
+    ...styleOps(owner, gridId, layout.styles)
+  ];
   for (const cell of layout.cells) {
     const id = newId('n');
-    ops.push({ type: 'node.insert', newNodeId: id, owner, parentId: gridId, primitive: 'stack' }, { type: 'node.rename', owner, nodeId: id, name: cell.name }, ...styleOps(owner, id, cell.styles));
+    ops.push(
+      { type: 'node.insert', newNodeId: id, owner, parentId: gridId, primitive: 'stack' },
+      { type: 'node.rename', owner, nodeId: id, name: cell.name },
+      ...styleOps(owner, id, cell.styles)
+    );
   }
   return ops;
 }
@@ -418,7 +488,13 @@ function layoutOps(owner: OwnerRef, gridId: string, layout: Layout): EditOperati
 export type Where = { lead: string; target: string; node?: boolean; within?: string } | null;
 
 /** The node just before an insertion index, in the list that index counts in. */
-export function nodeBefore(st: ProjectState, owner: OwnerRef, parentId: string | null, slot: string | undefined, index: number | undefined): string | null {
+export function nodeBefore(
+  st: ProjectState,
+  owner: OwnerRef,
+  parentId: string | null,
+  slot: string | undefined,
+  index: number | undefined
+): string | null {
   if (!index) return null;
   const tree = treeFor(st, owner);
   if (!tree) return null;
@@ -436,8 +512,16 @@ export function elementWhere(st: ProjectState, at: InsertAt | null): Where {
   if (!at) return null;
   const before = nodeBefore(st, at.owner, at.parentId, at.slot, at.index);
   if (at.owner.kind === 'page' && !at.parentId)
-    return before ? { lead: 'in a new section after', target: nodeLabel(st, at.owner, before), node: true } : { lead: at.index === 0 ? 'in a new section at the top of' : 'in a new section at the end of', target: ownerLabel(st, at.owner) };
-  if (before) return { lead: 'after', target: nodeLabel(st, at.owner, before), node: true, ...(at.parentId ? { within: nodeLabel(st, at.owner, at.parentId) } : {}) };
+    return before
+      ? { lead: 'in a new section after', target: nodeLabel(st, at.owner, before), node: true }
+      : { lead: at.index === 0 ? 'in a new section at the top of' : 'in a new section at the end of', target: ownerLabel(st, at.owner) };
+  if (before)
+    return {
+      lead: 'after',
+      target: nodeLabel(st, at.owner, before),
+      node: true,
+      ...(at.parentId ? { within: nodeLabel(st, at.owner, at.parentId) } : {})
+    };
   // One of several slots is named by its label, in its component: "inside Sidebar in Split".
   const slot = at.parentId && at.slot ? namedSlot(st, at.owner, at.parentId, at.slot) : undefined;
   if (slot) return { lead: 'inside', target: slot, node: true, within: nodeLabel(st, at.owner, at.parentId!) };
@@ -458,7 +542,12 @@ function namedSlot(st: ProjectState, owner: OwnerRef, parentId: string, slot: st
 export function sectionWhere(st: ProjectState, at: InsertAt | null): Where {
   if (!at) return null;
   const before = nodeBefore(st, at.owner, at.parentId, at.slot, at.index);
-  if (before) return { lead: 'after', target: nodeLabel(st, at.owner, before), ...(at.parentId ? { within: nodeLabel(st, at.owner, at.parentId) } : {}) };
+  if (before)
+    return {
+      lead: 'after',
+      target: nodeLabel(st, at.owner, before),
+      ...(at.parentId ? { within: nodeLabel(st, at.owner, at.parentId) } : {})
+    };
   if (at.parentId) return { lead: 'inside', target: nodeLabel(st, at.owner, at.parentId) };
   return { lead: at.index === 0 ? 'at the top of' : 'at the end of', target: ownerLabel(st, at.owner) };
 }
@@ -467,4 +556,5 @@ export function sectionWhere(st: ProjectState, at: InsertAt | null): Where {
 export const whereText = (w: NonNullable<Where>): string => `${w.lead} ${w.within ? `${w.target} in ${w.within}` : w.target}`;
 
 /** Where something placed as `role` at `at` goes, in words. */
-export const whereFor = (st: ProjectState, at: InsertAt | null, role: InsertRole): Where => (role === 'element' ? elementWhere(st, at) : sectionWhere(st, at));
+export const whereFor = (st: ProjectState, at: InsertAt | null, role: InsertRole): Where =>
+  role === 'element' ? elementWhere(st, at) : sectionWhere(st, at);

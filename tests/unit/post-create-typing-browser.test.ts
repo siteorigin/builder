@@ -100,13 +100,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'post-create-typing',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -122,8 +127,22 @@ function site(): ProjectState {
   return run(
     createStarterState('business', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_zero', title: 'Post 0', publishedAt: '2027-01-02', body: [{ type: 'p', spans: [{ text: 'The oldest post.' }] }] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'Post 1', publishedAt: '2027-03-02', body: [{ type: 'p', spans: [{ text: 'The first post.' }] }] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_zero',
+      title: 'Post 0',
+      publishedAt: '2027-01-02',
+      body: [{ type: 'p', spans: [{ text: 'The oldest post.' }] }]
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      title: 'Post 1',
+      publishedAt: '2027-03-02',
+      body: [{ type: 'p', spans: [{ text: 'The first post.' }] }]
+    }
   );
 }
 
@@ -134,7 +153,17 @@ const MORE = { 'Post A': 'An extra post.', 'Post B': 'An extra post.', 'Post C':
 function longSite(): ProjectState {
   return run(
     site(),
-    ...Object.entries(MORE).map(([title, text], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_more${i}`, title, publishedAt: `2026-0${i + 1}-02`, body: [{ type: 'p', spans: [{ text }] }] }) as EditOperation)
+    ...Object.entries(MORE).map(
+      ([title, text], i) =>
+        ({
+          type: 'entry.create',
+          collectionId: 'posts',
+          entryId: `en_more${i}`,
+          title,
+          publishedAt: `2026-0${i + 1}-02`,
+          body: [{ type: 'p', spans: [{ text }] }]
+        }) as EditOperation
+    )
   );
 }
 
@@ -146,7 +175,11 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
   let errors: string[];
   const start = site();
 
-  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> => page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [name, arg] as const) as Promise<R>;
+  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> =>
+    page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [
+      name,
+      arg
+    ] as const) as Promise<R>;
   const bodies = () => so<Record<string, string>>('bodies');
   const open = () => so<string | null>('open');
   const toasts = () => so<string[]>('toasts');
@@ -156,10 +189,14 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await expect.poll(() => so<boolean>('waiting')).toBe(true);
     await so('release');
   }
-  const set = (key: string, value: unknown) => page.evaluate(([key, value]) => ((globalThis as unknown as Record<string, unknown>)[key] = value), [key, value] as const);
+  const set = (key: string, value: unknown) =>
+    page.evaluate(([key, value]) => ((globalThis as unknown as Record<string, unknown>)[key] = value), [key, value] as const);
   /** The New post form (or New `noun`), opened from the panel's head (an empty collection's own button), with `title` typed in it. */
   async function typeTitle(title: string, noun = 'post') {
-    await page.locator('#panel').getByRole('button', { name: new RegExp(`^(New|Add the first|Write the first) ${noun}$`) }).click();
+    await page
+      .locator('#panel')
+      .getByRole('button', { name: new RegExp(`^(New|Add the first|Write the first) ${noun}$`) })
+      .click();
     const field = page.getByLabel(`New ${noun} title`);
     // Focused by the form once it is drawn: typed into only then, so that focus never comes after the Enter that follows.
     await expect.poll(focused).toBe(`New ${noun} title`);
@@ -173,7 +210,11 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     expect(await page.locator('#writer .post-body').textContent()).toBe('The first post.');
   }
   async function mount(state: ProjectState, post: string | null, collection: string | null) {
-    await page.evaluate(([state, post, usage, collection]) => (globalThis as unknown as { mount(s: unknown, p: unknown, u: unknown, c: unknown): void }).mount(state, post, usage, collection), [state as unknown, post, assetUsages(state), collection] as const);
+    await page.evaluate(
+      ([state, post, usage, collection]) =>
+        (globalThis as unknown as { mount(s: unknown, p: unknown, u: unknown, c: unknown): void }).mount(state, post, usage, collection),
+      [state as unknown, post, assetUsages(state), collection] as const
+    );
   }
   const mountBlog = async () => {
     await mount(start, 'en_one', 'posts');
@@ -196,7 +237,10 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -364,7 +408,10 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     page.evaluate(() => {
       const w = globalThis as unknown as { copied: string | null };
       w.copied = null;
-      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void (w.copied = text) } });
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text: string) => void (w.copied = text) }
+      });
     });
   const copied = () => page.evaluate(() => (globalThis as unknown as { copied: string | null }).copied);
 
@@ -399,7 +446,9 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.keyboard.type(' UNSAVED', { delay: 10 });
     await page.locator('#panel [data-post="en_one"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click();
-    await expect.poll(toasts).toContain('This entry has a change that could not be saved, so it was not copied. Save it, then copy it again.');
+    await expect
+      .poll(toasts)
+      .toContain('This entry has a change that could not be saved, so it was not copied. Save it, then copy it again.');
     expect(await copied()).toBeNull();
   });
 
@@ -410,7 +459,9 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click();
     await expect.poll(copied).toContain('title: "Post 0"');
     expect(await copied()).toContain('\nThe oldest post.\n');
-    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } }));
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } })
+    );
     await page.locator('#panel [data-post="en_zero"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click();
     await expect.poll(toasts).toContain('The Markdown could not be copied. Try again.');
@@ -444,26 +495,52 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     expect(await focused()).toBe('Role');
     // Saved as the field's value once it is left, as typing there is.
     await role.blur();
-    await expect.poll(async () => (await so<Record<string, Record<string, unknown>>>('values', team.collectionId))['Ada Potter']?.role).toBe('Head potter');
+    await expect
+      .poll(async () => (await so<Record<string, Record<string, unknown>>>('values', team.collectionId))['Ada Potter']?.role)
+      .toBe('Head potter');
   });
 
   it('offers first-collection starters once in the centre for the host, without repeating the instruction in the sidebar', async () => {
     const empty = createStarterState('business', 'Riverside Studio', false);
     await mount(empty, null, null);
     // Full starter set and collection explanation live in the centre alone.
-    for (const id of ['posts', 'team', 'projects', 'testimonials']) expect(await page.locator(`#writer [data-starter="${id}"]`).count(), id).toBe(1);
-    expect(await page.locator('#writer').getByRole('button', { name: /Custom collection/ }).count()).toBe(1);
+    for (const id of ['posts', 'team', 'projects', 'testimonials'])
+      expect(await page.locator(`#writer [data-starter="${id}"]`).count(), id).toBe(1);
+    expect(
+      await page
+        .locator('#writer')
+        .getByRole('button', { name: /Custom collection/ })
+        .count()
+    ).toBe(1);
     expect(await page.locator('#panel [data-starter]').count()).toBe(0);
-    expect(await page.locator('#panel').getByRole('button', { name: /Custom collection/ }).count()).toBe(0);
+    expect(
+      await page
+        .locator('#panel')
+        .getByRole('button', { name: /Custom collection/ })
+        .count()
+    ).toBe(0);
     expect(await page.locator('[role="group"][aria-label="Add a collection"]').count()).toBe(1);
-    expect(await page.locator('#writer').getByText(/A collection is a list of entries your site shows/).count()).toBe(1);
-    expect(await page.locator('#panel').getByText(/A collection is a list of entries your site shows/).count()).toBe(0);
+    expect(
+      await page
+        .locator('#writer')
+        .getByText(/A collection is a list of entries your site shows/)
+        .count()
+    ).toBe(1);
+    expect(
+      await page
+        .locator('#panel')
+        .getByText(/A collection is a list of entries your site shows/)
+        .count()
+    ).toBe(0);
     expect(await page.getByText(/Add a collection in the Content list/).count()).toBe(0);
     // The sidebar keeps its header, neutral empty status and host-only Import action.
     expect(await page.locator('#panel [data-testid="posts-import"]').count()).toBe(1);
     expect(await page.locator('#panel').textContent()).toContain('No collections yet.');
     // Returning from Custom collection restores focus to the Custom collection button itself.
-    await page.locator('#writer').getByRole('button', { name: /Custom collection/ }).click();
+    await page
+      .locator('#writer')
+      .getByRole('button', { name: /Custom collection/ })
+      .click();
     await page.locator('#writer form[aria-label="New collection"]').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#writer [data-starter="posts"]').waitFor();
@@ -476,7 +553,10 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await expect.poll(() => so<string | null>('focusedButton')).toBe('Write the first post');
     // Custom collection creation from an empty project saves and selects the new collection.
     await mount(empty, null, null);
-    await page.locator('#writer').getByRole('button', { name: /Custom collection/ }).click();
+    await page
+      .locator('#writer')
+      .getByRole('button', { name: /Custom collection/ })
+      .click();
     await page.locator('#writer').getByLabel('Name').fill('Workshops');
     await page.locator('#writer').getByRole('button', { name: 'Create collection' }).click();
     await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toEqual(['workshops']);
@@ -492,7 +572,9 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
         snapshot: { ...snap, workspaceKey: 'remote:join-1' },
         remote: { phase: 'admitted', joinId: 'join-1', role, projectName: 'Riverside Studio', participants: [] }
       });
-      expect(await page.locator('#writer').textContent()).toContain('The host’s project has no collections yet. Only the host can add one.');
+      expect(await page.locator('#writer').textContent()).toContain(
+        'The host’s project has no collections yet. Only the host can add one.'
+      );
       expect(await page.getByText('The host’s project has no collections yet. Only the host can add one.').count()).toBe(1);
       expect(await page.locator('[data-starter]').count()).toBe(0);
       expect(await page.getByRole('button', { name: /Custom collection/ }).count()).toBe(0);
@@ -519,7 +601,16 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     // Switch to another project opening before the commit answers.
     const other = createStarterState('business', 'Other Studio', false);
     await so('set', {
-      snapshot: { workspaceKey: 'other', dir: '/other', state: other, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null },
+      snapshot: {
+        workspaceKey: 'other',
+        dir: '/other',
+        state: other,
+        assetUsage: {},
+        missingAssets: [],
+        revision: 1,
+        history: { canUndo: false, canRedo: false, entries: [] },
+        readOnly: null
+      },
       contentCollection: null,
       post: null
     });

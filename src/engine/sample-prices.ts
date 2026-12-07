@@ -12,12 +12,18 @@ import { fail } from './tree';
  * still holds the text it was written with, and with `paths`, gains those the write names in the values as written.
  * A named place that holds no price as written (a field a merge left to inherit) is passed over, never a refusal.
  */
-export function writeSamplePrices(node: InstanceNode, def: ComponentDefinition, props: ReadonlySet<string> | null, paths: readonly string[] | undefined): void {
+export function writeSamplePrices(
+  node: InstanceNode,
+  def: ComponentDefinition,
+  props: ReadonlySet<string> | null,
+  paths: readonly string[] | undefined
+): void {
   const had = samplePricesOf(node);
   const marks = had.filter((m) => (props && !props.has(m.prop)) || priceText(node, def, m) === m.value);
   for (const path of paths ?? []) {
     const at = parsePricePath(path) ?? fail(`samplePrices: "${path}" is not a place, such as "plans[0].price".`);
-    if (props && !props.has(at.prop)) fail(`samplePrices: "${path}" is not in ${[...props].join(', ')}, the propert${props.size === 1 ? 'y' : 'ies'} written.`);
+    if (props && !props.has(at.prop))
+      fail(`samplePrices: "${path}" is not in ${[...props].join(', ')}, the propert${props.size === 1 ? 'y' : 'ies'} written.`);
     const mark = samplePriceAt(node, def, at);
     if (typeof mark !== 'string' && !marks.some((m) => samePlace(m, mark))) marks.push(mark);
   }
@@ -43,7 +49,14 @@ export function carrySamplePrices(node: InstanceNode, def: ComponentDefinition):
     // A field of another name holding the same text may be the author's own price: the mark goes rather than guess.
     let carried: SamplePrice | undefined;
     for (const [prop, schema] of Object.entries(def.properties)) {
-      if (carried || schema.type !== 'list' || !Array.isArray(node.props[prop]) || m.field === undefined || schema.fields[m.field]?.type !== 'string') continue;
+      if (
+        carried ||
+        schema.type !== 'list' ||
+        !Array.isArray(node.props[prop]) ||
+        m.field === undefined ||
+        schema.fields[m.field]?.type !== 'string'
+      )
+        continue;
       const item = (node.props[prop] as ListItem[]).find((it) => it?.id === m.itemId);
       if (item && item[m.field] === m.value) carried = { prop, itemId: m.itemId, field: m.field, value: m.value };
     }

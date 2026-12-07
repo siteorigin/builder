@@ -1,6 +1,29 @@
-import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles, StyleProps, StyleValue, TokenDef } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  ResponsiveStyles,
+  StyleProps,
+  StyleValue,
+  TokenDef
+} from '@shared/types';
 import { TEXT_TAGS, conditionRef, isBinding, isStateRef, parseStyleScopeKey, repeatProp, slotChildren, slotFallback } from '@shared/types';
-import { cascadeStyles, followedText, isGradient, isScrim, isStylePropRef, linkOf, parseCustomCss, styleBindingProblem, textMetrics, tokenVar, type StyleLayer } from '@shared/styles';
+import {
+  cascadeStyles,
+  followedText,
+  isGradient,
+  isScrim,
+  isStylePropRef,
+  linkOf,
+  parseCustomCss,
+  styleBindingProblem,
+  textMetrics,
+  tokenVar,
+  type StyleLayer
+} from '@shared/styles';
 import { axesOf, designLayers, selectedVariants } from '@shared/variants';
 import { itemOverrideClass, liveItemStyles } from '@shared/item-styles';
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
@@ -106,7 +129,25 @@ type Key = `${Size}|${PaletteScheme}`;
 type Paints = Map<Key, Paint>;
 
 /** Style properties that decide what this reads: set in a container width range, they leave it unknown. */
-const READ_PROPS = new Set(['color', 'background', 'backgroundImage', 'opacity', 'hidden', 'customCss', 'textStyle', 'fontSize', 'fontWeight', 'backdropBlur', 'shadow', 'position', 'inset', 'translateX', 'translateY', 'rotate', 'scale']);
+const READ_PROPS = new Set([
+  'color',
+  'background',
+  'backgroundImage',
+  'opacity',
+  'hidden',
+  'customCss',
+  'textStyle',
+  'fontSize',
+  'fontWeight',
+  'backdropBlur',
+  'shadow',
+  'position',
+  'inset',
+  'translateX',
+  'translateY',
+  'rotate',
+  'scale'
+]);
 /** Custom CSS that may paint text, or what is behind it, or change its size. */
 const PAINT_CSS =
   /^(color|-webkit-text-fill-color|background(-[a-z-]+)?|opacity|filter|backdrop-filter|-webkit-backdrop-filter|mix-blend-mode|box-shadow|font(-size|-weight)?|display|visibility|content-visibility|position|inset|top|bottom|left|right|transform|translate|rotate|scale|margin(-[a-z-]+)?)$/;
@@ -134,7 +175,7 @@ function colorReader(tokens: TokenDef[]) {
     if (memo.has(id)) return memo.get(id)!;
     let out: Rgba | null = null;
     const seen = new Set<string>();
-    for (let cur: string | null = id; cur && !seen.has(cur); ) {
+    for (let cur: string | null = id; cur && !seen.has(cur);) {
       seen.add(cur);
       const t = byId.get(cur);
       if (!t || t.group !== 'color') break;
@@ -155,7 +196,9 @@ function colorReader(tokens: TokenDef[]) {
     const c = token(ref.token);
     if (!c) return null;
     // As generated CSS mixes it with transparent: the channels stay, the alpha scales (see colorAtStrength).
-    return typeof ref.alpha === 'number' && ref.alpha < 1 ? { ...c, a: c.a * (Math.round(Math.min(1, Math.max(0, ref.alpha)) * 10000) / 10000) } : c;
+    return typeof ref.alpha === 'number' && ref.alpha < 1
+      ? { ...c, a: c.a * (Math.round(Math.min(1, Math.max(0, ref.alpha)) * 10000) / 10000) }
+      : c;
   };
 }
 
@@ -205,7 +248,14 @@ export function scrimColor(scrim: string, tokens: TokenDef[]): Rgba | null {
     const w = written(x.text) ?? '(';
     if (/^(#[0-9a-f]+|[a-z]+)$/i.test(w)) return true;
     const m = /^rgba?\(([^()]*)\)$/i.exec(w);
-    return !!m && m[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).every((c) => (c.endsWith('%') ? Number(c.slice(0, -1)) <= 100 : Number(c) <= 255) && !c.startsWith('-'));
+    return (
+      !!m &&
+      m[1]
+        .split(/[\s,/]+/)
+        .filter(Boolean)
+        .slice(0, 3)
+        .every((c) => (c.endsWith('%') ? Number(c.slice(0, -1)) <= 100 : Number(c) <= 255) && !c.startsWith('-'))
+    );
   };
   if (mix[1].toLowerCase() !== 'srgb' || !narrow(a) || !narrow(b)) return null;
   const [ca, cb] = [color(a.text), color(b.text)];
@@ -261,7 +311,12 @@ function lowest(fg: Rgba, ground: Ground): { ratio: number; at: Worst } {
   let worst = hi < lo ? { ratio: hi, at: 'light' as Worst } : { ratio: lo, at: 'dark' as Worst };
   for (let i = 1; i < 32; i++) {
     const t = i / 32;
-    const g: Rgba = { r: ground.lo.r + (ground.hi.r - ground.lo.r) * t, g: ground.lo.g + (ground.hi.g - ground.lo.g) * t, b: ground.lo.b + (ground.hi.b - ground.lo.b) * t, a: 1 };
+    const g: Rgba = {
+      r: ground.lo.r + (ground.hi.r - ground.lo.r) * t,
+      g: ground.lo.g + (ground.hi.g - ground.lo.g) * t,
+      b: ground.lo.b + (ground.hi.b - ground.lo.b) * t,
+      a: 1
+    };
     const ratio = contrastBetween(compositeOver(fg, g), g);
     if (ratio < worst.ratio) worst = { ratio, at: 'close' };
   }
@@ -367,7 +422,9 @@ function whereText(keys: Key[], schemes: PaletteScheme[]): string {
   const sizesIn = (scheme: PaletteScheme) => SIZES.filter((s) => keys.includes(`${s}|${scheme}`));
   const per = schemes.map((scheme) => ({ scheme, sizes: sizesIn(scheme) })).filter((x) => x.sizes.length);
   const same = per.length === schemes.length && per.every((x) => x.sizes.join() === per[0].sizes.join());
-  const parts = same ? [sizesText(per[0].sizes)] : per.map((x) => [sizesText(x.sizes), `in the ${x.scheme} palette`].filter(Boolean).join(' '));
+  const parts = same
+    ? [sizesText(per[0].sizes)]
+    : per.map((x) => [sizesText(x.sizes), `in the ${x.scheme} palette`].filter(Boolean).join(' '));
   const text = parts.filter(Boolean).join(', and ');
   return text ? `${text[0].toUpperCase()}${text.slice(1)}, ` : '';
 }
@@ -557,7 +614,10 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
       fonts = { theme: themeFontRules(css), site: themeFontRules(site) };
     } catch {
       theme = sitePaint = { page: true, reaches: () => true };
-      fonts = { theme: { size: theme, weight: theme, anySize: theme, anyWeight: theme }, site: { size: theme, weight: theme, anySize: theme, anyWeight: theme } };
+      fonts = {
+        theme: { size: theme, weight: theme, anySize: theme, anyWeight: theme },
+        site: { size: theme, weight: theme, anySize: theme, anyWeight: theme }
+      };
     }
     const schemes: PaletteScheme[] = hasDarkPalette(state.tokens) ? ['light', 'dark'] : ['light'];
     const palettes = schemes.map((scheme) => {
@@ -569,7 +629,11 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
     // content, the main landmark around it) too; and at the theme's own size, unless it sizes them.
     const { doc, main } = pageRules(plain);
     const themed = bodyPaints(css);
-    const either = (a: PageRules, b: PageRules): PageRules => ({ paints: a.paints || b.paints, sizes: a.sizes || b.sizes, weighs: a.weighs || b.weighs });
+    const either = (a: PageRules, b: PageRules): PageRules => ({
+      paints: a.paints || b.paints,
+      sizes: a.sizes || b.sizes,
+      weighs: a.weighs || b.weighs
+    });
     const starts = (rules: PageRules) => ({ body: themed && !rules.paints, sizes: rules.sizes, weighs: rules.weighs });
     return { theme, sitePaint, fonts, schemes, palettes, page: starts(either(doc, main)), shell: starts(doc) };
   };
@@ -583,7 +647,8 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
     const trees: Array<{ owner: OwnerRef; tree: NodeTree; label: string }> = [];
     if (shown('header')) trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, label: 'Header' });
     if (shown('footer')) trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, label: 'Footer' });
-    for (const id of state.site.pageOrder) if (Object.hasOwn(state.pages, id)) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], label: state.pages[id].title });
+    for (const id of state.site.pageOrder)
+      if (Object.hasOwn(state.pages, id)) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], label: state.pages[id].title });
     for (const t of trees) {
       const run = () => {
         try {
@@ -612,7 +677,8 @@ function treeContrast(
   const found = new Map<string, Finding>();
   const record = (f: Omit<Finding, 'keys' | 'worst' | 'best'>, key: Key, worst?: Finding['worst'], p?: Paint) => {
     const id = `${f.code}|${f.site}`;
-    const kept = found.get(id) ?? found.set(id, { ...f, ...(f.placement ? { placement: { ...f.placement, props: [] } } : {}), keys: [] }).get(id)!;
+    const kept =
+      found.get(id) ?? found.set(id, { ...f, ...(f.placement ? { placement: { ...f.placement, props: [] } } : {}), keys: [] }).get(id)!;
     kept.keys.push(key);
     kept.placement?.props.push({ fg: p?.fgProp, bg: p?.bgProp });
     if (worst && (!kept.worst || worst.ratio < kept.worst.ratio)) kept.worst = { ...worst, min: Math.max(worst.min, kept.worst?.min ?? 0) };
@@ -630,7 +696,15 @@ function treeContrast(
     const fg = body ? read({ token: 'color.text' }) : null;
     const page = body ? read({ token: 'color.background' }) : null;
     for (const size of SIZES)
-      start.set(`${size}|${scheme}`, { off: false, fg, ground: page && page.a >= 1 ? over(page, null) : null, picture: null, chosen: false, px: sizes ? null : undefined, weight: weighs ? null : undefined });
+      start.set(`${size}|${scheme}`, {
+        off: false,
+        fg,
+        ground: page && page.a >= 1 ? over(page, null) : null,
+        picture: null,
+        chosen: false,
+        px: sizes ? null : undefined,
+        weight: weighs ? null : undefined
+      });
   }
   /**
    * Inside a placed component: nothing is known of what paints it but where it is hidden. Text placed in it keeps the
@@ -640,7 +714,15 @@ function treeContrast(
   let work = 0;
   /** How many placements deep the walk is, counting those placed in a placement's slots. */
   let depth = 0;
-  const unknown = (p: Paint): Paint => ({ ...p, fg: null, ground: null, picture: null, chosen: false, fgProp: undefined, bgProp: undefined });
+  const unknown = (p: Paint): Paint => ({
+    ...p,
+    fg: null,
+    ground: null,
+    picture: null,
+    chosen: false,
+    fgProp: undefined,
+    bgProp: undefined
+  });
 
   /**
    * The paints inside an element, from the ones around it; null when nothing inside can be read. A page's element is
@@ -683,7 +765,10 @@ function treeContrast(
         // A container's width this can't know decides it.
         if (!resting && Object.keys(props).some((p) => READ_PROPS.has(p))) return null;
         const css = (props as StyleProps).customCss;
-        if (typeof css === 'string' && parseCustomCss(css).decls.some((d) => PAINT_CSS.test(d.slice(0, d.indexOf(':')).trim().toLowerCase())))
+        if (
+          typeof css === 'string' &&
+          parseCustomCss(css).decls.some((d) => PAINT_CSS.test(d.slice(0, d.indexOf(':')).trim().toLowerCase()))
+        )
           for (const size of parsed.scope === 'base' || !resting ? SIZES : [parsed.scope as Size]) custom.add(size);
       }
     }
@@ -720,7 +805,13 @@ function treeContrast(
         // Placed or moved away from where it sits, it may be over anything.
         const position = at.position;
         const offset = at.inset !== undefined && position !== undefined && position !== 'static';
-        if (position === 'absolute' || position === 'fixed' || offset || ['translateX', 'translateY', 'rotate', 'scale'].some((t) => at[t] !== undefined)) [next.ground, next.picture] = [null, null];
+        if (
+          position === 'absolute' ||
+          position === 'fixed' ||
+          offset ||
+          ['translateX', 'translateY', 'rotate', 'scale'].some((t) => at[t] !== undefined)
+        )
+          [next.ground, next.picture] = [null, null];
         /** A shipped section's own rule paints an opaque background here, covering what the author chose around it. */
         let coveredOwn = false;
         if (at.background !== undefined) {
@@ -739,7 +830,10 @@ function treeContrast(
         if (image !== undefined && !paintsPicture(image, state.assets.assets)) [next.ground, next.picture] = [null, null];
         else if (image !== undefined) {
           if (picked(size, 'backgroundImage')) next.chosen = true;
-          const scrim = typeof image === 'object' && typeof (image as { scrim?: unknown }).scrim === 'string' ? (image as { scrim: string }).scrim.trim() : '';
+          const scrim =
+            typeof image === 'object' && typeof (image as { scrim?: unknown }).scrim === 'string'
+              ? (image as { scrim: string }).scrim.trim()
+              : '';
           const solid = scrim && !isGradient(scrim) ? scrimColor(scrim, tokens) : null;
           if (!scrim) [next.ground, next.picture] = [null, 'bare'];
           else if (!solid) [next.ground, next.picture] = [null, 'gradient'];
@@ -752,8 +846,10 @@ function treeContrast(
         }
         // An inset shadow paints over the background, beneath the text.
         const shadow = at.shadow;
-        const shadowCss = typeof shadow === 'string' ? shadow : linkOf(shadow, 'shadow') ? followedText(tokens, linkOf(shadow, 'shadow')!) : '';
-        if (/\binset\b/i.test(shadowCss) || (shadow !== undefined && typeof shadow !== 'string' && !shadowCss)) [next.ground, next.picture] = [null, null];
+        const shadowCss =
+          typeof shadow === 'string' ? shadow : linkOf(shadow, 'shadow') ? followedText(tokens, linkOf(shadow, 'shadow')!) : '';
+        if (/\binset\b/i.test(shadowCss) || (shadow !== undefined && typeof shadow !== 'string' && !shadowCss))
+          [next.ground, next.picture] = [null, null];
         if (at.color !== undefined) {
           if (picked(size, 'color')) next.chosen = true;
           next.fg = read(at.color);
@@ -765,7 +861,8 @@ function treeContrast(
           next.weight = null;
         } else if (at.textStyle !== undefined) {
           const raw = at.textStyle;
-          const id = linkOf(raw, 'text') ?? (typeof raw === 'string' && tokens.some((t) => t.id === raw && t.group === 'text') ? raw : null);
+          const id =
+            linkOf(raw, 'text') ?? (typeof raw === 'string' && tokens.some((t) => t.id === raw && t.group === 'text') ? raw : null);
           const m = id ? textMetrics(tokens, id) : null;
           next.px = m ? maxPx(m.size) : null;
           next.weight = m ? m.weight : undefined;
@@ -790,7 +887,12 @@ function treeContrast(
    * Measure a text where it renders. `at` is where it is reported: the text itself, or the page's placement whose design
    * shows it, with that design's node and the list items it is shown for.
    */
-  const check = (n: GraphNode & { kind: 'text' }, view: TextView, paints: Paints, at?: { inst: InstanceNode; def: ComponentDefinition; label: string; items: string[] }) => {
+  const check = (
+    n: GraphNode & { kind: 'text' },
+    view: TextView,
+    paints: Paints,
+    at?: { inst: InstanceNode; def: ComponentDefinition; label: string; items: string[] }
+  ) => {
     if (!showsText(view)) return;
     const kindName = () => displayName(state, n);
     const placed = at ? { label: at.label, def: at.def, props: [] } : undefined;
@@ -836,14 +938,25 @@ function treeContrast(
    * for the options chosen, then the placement's change to its part and to the part's item, as strong as the generated
    * stylesheet makes them. False, for the opaque reading, when an option is bound.
    */
-  const walkShipped = (inst: InstanceNode, def: ComponentDefinition, model: PaintNode, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
+  const walkShipped = (
+    inst: InstanceNode,
+    def: ComponentDefinition,
+    model: PaintNode,
+    outside: Paints,
+    pagePath: ReadonlySet<string>
+  ): boolean => {
     const chosen = selectedVariants(def, inst.variants);
     if (Object.values(chosen).some((v) => typeof v !== 'string')) return false;
     const option = (axis: string) => (Object.hasOwn(chosen, axis) ? (chosen[axis] as string) : '');
     const around: Paints = new Map([...outside].map(([key, p]) => [key, { ...p, fgProp: undefined, bgProp: undefined }]));
     const slotPath = new Set(pagePath).add(inst.id);
     const label = inst.name ?? def.name;
-    const value = (prop: string) => (Object.hasOwn(inst.props ?? {}, prop) ? inst.props[prop] : Object.hasOwn(def.properties, prop) ? def.properties[prop].default : undefined);
+    const value = (prop: string) =>
+      Object.hasOwn(inst.props ?? {}, prop)
+        ? inst.props[prop]
+        : Object.hasOwn(def.properties, prop)
+          ? def.properties[prop].default
+          : undefined;
     type Item = { list: string; id: string; row: Record<string, unknown> };
     /** The root's option classes, which the stylesheets' rules name around its elements (`.hero--tone-inverse .hero__lead`). */
     const optionClasses = axesOf(def).map(([axis]) => `${model.classes[0]}--${axis}-${option(axis)}`);
@@ -861,7 +974,8 @@ function treeContrast(
         const rows = value(list);
         for (const row of Array.isArray(rows) ? rows : []) {
           if (work > MAX_WORK) return;
-          if (row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string') walk(node, paints, root, above, { list, id: (row as { id: string }).id, row: row as Record<string, unknown> });
+          if (row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string')
+            walk(node, paints, root, above, { list, id: (row as { id: string }).id, row: row as Record<string, unknown> });
         }
         return;
       }
@@ -879,19 +993,41 @@ function treeContrast(
       const mine = entry && entry.list === item!.list && Object.hasOwn(entry.items, item!.id) ? entry.items[item!.id] : undefined;
       if (mine && typeof mine === 'object') {
         classes.push(itemOverrideClass(inst.id, pid!, item!.id));
-        layers.push({ styles: keepWeakerHides(def, inst, pid!, mine), strength: 4, wideColumns: true, unhides: [own, inst.overrides?.[pid!]] });
+        layers.push({
+          styles: keepWeakerHides(def, inst, pid!, mine),
+          strength: 4,
+          wideColumns: true,
+          unhides: [own, inst.overrides?.[pid!]]
+        });
       }
       if (root) classes.push(...detachedClasses(inst));
-      const reach = [...classes, ...above.filter((c) => !classes.includes(c)), ...(root ? [] : optionClasses.filter((c) => !above.includes(c)))];
-      const picked = node.text?.tagProp ? value(node.text.tagProp) : node.text?.itemHeading ? itemHeadingFor(value('headingLevel')) : node.tag;
+      const reach = [
+        ...classes,
+        ...above.filter((c) => !classes.includes(c)),
+        ...(root ? [] : optionClasses.filter((c) => !above.includes(c)))
+      ];
+      const picked = node.text?.tagProp
+        ? value(node.text.tagProp)
+        : node.text?.itemHeading
+          ? itemHeadingFor(value('headingLevel'))
+          : node.tag;
       const tag = typeof picked === 'string' && (!node.text || TEXT_TAG_SET.has(picked)) ? picked : undefined;
       const rich = !!node.text?.rich;
-      const el = (node.text ? { id: node.classes[0], kind: 'text', tag: tag ?? node.tag, text: '', rich } : { id: node.classes[0], kind: 'element', tag: node.tag, children: [] }) as GraphNode & { kind: 'element' | 'text' };
+      const el = (
+        node.text
+          ? { id: node.classes[0], kind: 'text', tag: tag ?? node.tag, text: '', rich }
+          : { id: node.classes[0], kind: 'element', tag: node.tag, children: [] }
+      ) as GraphNode & { kind: 'element' | 'text' };
       const paints2 = inside(el, paints, { classes: reach, tag, layers, follow: () => undefined, authored: 1 });
       if (!paints2 || [...paints2.values()].every((p) => p.off)) return;
       if (node.text) {
         const words = node.text.field ? item?.row[node.text.field] : node.text.prop ? value(node.text.prop) : undefined;
-        return check(el as GraphNode & { kind: 'text' }, { text: words, rich, tag }, paints2, { inst, def, label, items: item ? [item.id] : [] });
+        return check(el as GraphNode & { kind: 'text' }, { text: words, rich, tag }, paints2, {
+          inst,
+          def,
+          label,
+          items: item ? [item.id] : []
+        });
       }
       if (node.slot) return slotChildren(inst, node.slot).forEach((c) => visit(c, paints2, slotPath));
       node.children?.forEach((c) => walk(c, paints2, false, reach, item));
@@ -899,7 +1035,13 @@ function treeContrast(
     walk(model, around, true, []);
     return true;
   };
-  const walkPlacement = (inst: InstanceNode, def: ComponentDefinition, design: NodeTree, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
+  const walkPlacement = (
+    inst: InstanceNode,
+    def: ComponentDefinition,
+    design: NodeTree,
+    outside: Paints,
+    pagePath: ReadonlySet<string>
+  ): boolean => {
     // A property around it (the placement whose slot this is) is another placement's to change.
     const around: Paints = new Map([...outside].map(([key, p]) => [key, { ...p, fgProp: undefined, bgProp: undefined }]));
     const slotPath = new Set(pagePath).add(inst.id);
@@ -926,7 +1068,11 @@ function treeContrast(
       const out: Record<string, unknown> = {};
       for (const [key, rules] of Object.entries(rs)) {
         if (!rules || typeof rules !== 'object') continue;
-        out[key] = Object.fromEntries(Object.entries(rules as StyleProps).filter(([prop, v]) => !isStylePropRef(v) || (designed && !styleBindingProblem(def, node, prop, v))));
+        out[key] = Object.fromEntries(
+          Object.entries(rules as StyleProps).filter(
+            ([prop, v]) => !isStylePropRef(v) || (designed && !styleBindingProblem(def, node, prop, v))
+          )
+        );
       }
       return out as ResponsiveStyles;
     };
@@ -939,24 +1085,32 @@ function treeContrast(
       // how the class list starts: the node's, its group's, each part's change and its item's, the options', and at the
       // root what the page gives the placement.
       const classes = [nodeClass(def, n.id), ...(isInteractionGroup(n) ? [INTERACTION_GROUP_CLASS] : []), ...detachedClasses(n)];
-      const option = (axis: string) => (typeof chosen[axis] === 'string' ? (chosen[axis] as string) : (def.variantAxes?.[axis]?.default ?? ''));
+      const option = (axis: string) =>
+        typeof chosen[axis] === 'string' ? (chosen[axis] as string) : (def.variantAxes?.[axis]?.default ?? '');
       for (const pid of Object.keys(def.parts ?? {})) {
         if (partNode(pid) !== n.id) continue;
         if (Object.hasOwn(inst.overrides ?? {}, pid)) classes.push(overrideClass(inst.id, pid));
         const item = path.at(-1);
-        if (item !== undefined && Object.hasOwn(liveItemStyles(def, inst, pid)?.items ?? {}, item)) classes.push(itemOverrideClass(inst.id, pid, item));
+        if (item !== undefined && Object.hasOwn(liveItemStyles(def, inst, pid)?.items ?? {}, item))
+          classes.push(itemOverrideClass(inst.id, pid, item));
       }
       for (const axis of root ? axesOf(def).map(([a]) => a) : nodeAxes(def, n.id)) classes.push(variantClass(def, axis, option(axis)));
       if (root) classes.push(...detachedClasses(inst));
       for (const pid of overrides)
-        if (partNode(pid) === n.id) layers.push({ styles: followable(n, inst.overrides![pid], false), strength: 3, wideColumns: true, unhides: designed });
+        if (partNode(pid) === n.id)
+          layers.push({ styles: followable(n, inst.overrides![pid], false), strength: 3, wideColumns: true, unhides: designed });
       for (const pid of itemParts) {
         if (partNode(pid) !== n.id) continue;
         const entry = liveItemStyles(def, inst, pid);
         const item = entry ? items[entry.list] : undefined;
         const mine = entry && item !== undefined && Object.hasOwn(entry.items, item) ? entry.items[item] : undefined;
         if (!mine || typeof mine !== 'object') continue;
-        layers.push({ styles: followable(n, keepWeakerHides(def, inst, pid, mine), false), strength: 4, wideColumns: true, unhides: [...designed, inst.overrides?.[pid]] });
+        layers.push({
+          styles: followable(n, keepWeakerHides(def, inst, pid, mine), false),
+          strength: 4,
+          wideColumns: true,
+          unhides: [...designed, inst.overrides?.[pid]]
+        });
       }
       // A tag a property chooses, as it chooses it here: one that is not a text's tag is not known.
       const tag = isBinding(n.tag) ? evaluate(n.tag, scope) : n.tag;
@@ -967,7 +1121,8 @@ function treeContrast(
     const walk = (id: string, paints: Paints, scope: Scope, items: Record<string, string>, path: string[], ancestors: Set<string>) => {
       const n = Object.hasOwn(design.nodes, id) ? design.nodes[id] : undefined;
       if (!n || ancestors.has(id) || ++work > MAX_WORK) return;
-      if (stateful((n as { when?: unknown }).when) || stateful((n as { unless?: unknown }).unless) || !rendersIn(state, design, scope, n)) return;
+      if (stateful((n as { when?: unknown }).when) || stateful((n as { unless?: unknown }).unless) || !rendersIn(state, design, scope, n))
+        return;
       const inner = new Set(ancestors).add(id);
       switch (n.kind) {
         case 'element':
@@ -1037,11 +1192,14 @@ function treeContrast(
     // A placed code component's markup and stylesheet are its own: what is placed in its slots starts from nothing
     // known, though it stays hidden wherever the placement is. A part of it hidden at some size may hold the slot:
     // nothing placed in it is read then.
-    const hides = (rs: unknown) => !!rs && typeof rs === 'object' && Object.values(rs).some((props) => !!props && typeof props === 'object' && 'hidden' in props);
+    const hides = (rs: unknown) =>
+      !!rs && typeof rs === 'object' && Object.values(rs).some((props) => !!props && typeof props === 'object' && 'hidden' in props);
     if (Object.entries(n.overrides ?? {}).some(([part, rs]) => part !== 'root' && hides(rs))) return;
     if (Object.values(n.itemOverrides ?? {}).some((io) => Object.values(io?.items ?? {}).some(hides))) return;
     const root = cascadeStyles([{ styles: n.overrides?.root, strength: 1 }]);
-    const fresh: Paints = new Map([...around].map(([key, p]) => [key, unknown({ ...p, off: p.off || root[key.split('|')[0] as Size]?.hidden === true })]));
+    const fresh: Paints = new Map(
+      [...around].map(([key, p]) => [key, unknown({ ...p, off: p.off || root[key.split('|')[0] as Size]?.hidden === true })])
+    );
     for (const ids of Object.values(n.slots ?? {})) if (Array.isArray(ids)) ids.forEach((c) => visit(c, fresh, inner));
   };
   tree.rootIds.forEach((id) => visit(id, start));
@@ -1068,8 +1226,17 @@ function treeContrast(
       message = `${label}: ${where}${subject} sits on a background picture that shows through the color over it, so where the picture is ${w!.at === 'close' ? 'close to the text’s color' : w!.at} it has as little as ${keyRatios}:1 contrast, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. Make the overlay stronger, or check that the text reads well across the picture.`;
     else if (f.kind === 'gradient')
       message = `${label}: ${where}${subject} sits on a background picture with a gradient overlay, so its contrast can’t be measured. Check that the text reads well across the picture, or choose a solid overlay.`;
-    else message = `${label}: ${where}${subject} sits on a background picture with no overlay, so its contrast can’t be measured, and text is hard to read wherever the picture is close to its color. Add an overlay to the picture (Darken, say), or check that the text reads well across it.`;
-    out.push({ severity: 'warning', code: f.code, message, owner, nodeId: f.nodeId, site: f.site, ...(control ? { prop: control.prop } : {}) });
+    else
+      message = `${label}: ${where}${subject} sits on a background picture with no overlay, so its contrast can’t be measured, and text is hard to read wherever the picture is close to its color. Add an overlay to the picture (Darken, say), or check that the text reads well across it.`;
+    out.push({
+      severity: 'warning',
+      code: f.code,
+      message,
+      owner,
+      nodeId: f.nodeId,
+      site: f.site,
+      ...(control ? { prop: control.prop } : {})
+    });
   }
   return out;
 }

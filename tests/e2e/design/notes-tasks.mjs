@@ -74,7 +74,11 @@ async function shot(state, check, { themes = BOTH, area = 'popover', rest = fals
       for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
     });
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: region(area) });
@@ -122,7 +126,10 @@ const offRows = async () => {
 };
 
 // ---- A project from the business starter, as most authors begin ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(2500);
@@ -189,7 +196,10 @@ for (const t of ['Write the About page team bios', 'Replace the placeholder priv
   const row = taskRow(t);
   await row.hover();
   await row.getByRole('button', { name: /^Line up for AI/ }).click();
-  await popover.locator('.task.queued').filter({ has: win.locator(`.task-check[aria-label$=": ${t}"]`) }).waitFor();
+  await popover
+    .locator('.task.queued')
+    .filter({ has: win.locator(`.task-check[aria-label$=": ${t}"]`) })
+    .waitFor();
   await pause(250);
 }
 // Done starts folded; opened, as an author looking back would.
@@ -202,7 +212,10 @@ await shot('pop-full', '.notes-popover .task.done');
 {
   const row = taskRow('Get final logo files from the client');
   const box = await row.boundingBox();
-  await shot('pop-task-hover', '.notes-popover .task:hover .task-queue', { themes: LIGHT, pointer: { x: box.x + box.width / 2, y: box.y + 10 } });
+  await shot('pop-task-hover', '.notes-popover .task:hover .task-queue', {
+    themes: LIGHT,
+    pointer: { x: box.x + box.width / 2, y: box.y + 10 }
+  });
   await row.getByRole('button', { name: /^Task actions/ }).click();
   await win.getByRole('menuitem').first().waitFor();
   await shot('pop-task-menu', '[role="menu"]', { themes: LIGHT, area: 'window', pointer: { x: box.x + box.width - 14, y: box.y + 14 } });
@@ -265,7 +278,10 @@ await popover.getByRole('textbox', { name: 'New task' }).fill('');
   await win.keyboard.type(' (SVG + PNG)');
   await pause(200);
   const box = await title.boundingBox();
-  await shot('pop-task-edit', '.notes-popover .task-title:focus', { themes: BOTH, pointer: { x: box.x + box.width / 2, y: box.y + box.height / 2 } });
+  await shot('pop-task-edit', '.notes-popover .task-title:focus', {
+    themes: BOTH,
+    pointer: { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  });
   await title.press('Escape');
   await pause(200);
 }
@@ -290,7 +306,11 @@ await popover.getByRole('textbox', { name: 'New task' }).fill('');
 
 // ---- Resolved notes, shown ----
 await view('Notes');
-await popover.locator('.notes-row').filter({ hasText: 'Footer phone number' }).getByRole('button', { name: /^Resolve:/ }).click();
+await popover
+  .locator('.notes-row')
+  .filter({ hasText: 'Footer phone number' })
+  .getByRole('button', { name: /^Resolve:/ })
+  .click();
 await popover.locator('.notes-fold summary').waitFor();
 await pause(300);
 await popover.locator('.notes-fold summary').click();
@@ -299,7 +319,8 @@ await shot('pop-resolved', '.notes-popover .notes-fold[open] .notes-row.resolved
 
 // ---- The 280-character limit: exactly at it, and past it ----
 {
-  const at = 'Hero: the photo of the kitchen island needs swapping for the new one Amelia sent on Friday, cropped tighter so the pendant lights sit in the top third, and the caption should name the timber (spotted gum) rather than just saying wood. Also check the alt text matches once it is in.';
+  const at =
+    'Hero: the photo of the kitchen island needs swapping for the new one Amelia sent on Friday, cropped tighter so the pendant lights sit in the top third, and the caption should name the timber (spotted gum) rather than just saying wood. Also check the alt text matches once it is in.';
   const text280 = (at + ' '.repeat(280)).slice(0, 280).trimEnd().padEnd(280, '.');
   const field = popover.getByRole('textbox', { name: 'New note' });
   await field.fill(text280);

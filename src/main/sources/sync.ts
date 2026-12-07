@@ -28,7 +28,10 @@ import { pngTextValues } from '../project/photo-metadata';
 export interface SyncSession {
   readonly state: ProjectState;
   readonly revision: number;
-  apply(batch: { operations: EditOperation[]; expectedRevision?: number }, opts: { label: string; source: 'system'; history: false; sourceSync: SourceSyncGrant; stillWanted: () => boolean; runId?: string }): Promise<ApplyResult>;
+  apply(
+    batch: { operations: EditOperation[]; expectedRevision?: number },
+    opts: { label: string; source: 'system'; history: false; sourceSync: SourceSyncGrant; stillWanted: () => boolean; runId?: string }
+  ): Promise<ApplyResult>;
   /** Run `fn` while the session holds off sweeping files no record names (pictures written before their records). */
   withImport<T>(fn: () => Promise<T>): Promise<T>;
 }
@@ -40,7 +43,11 @@ export interface SyncDeps {
   /** The settings the user approved (by saving them here) to sign in with their secrets. */
   approvals: Pick<ApprovalStore, 'approved'>;
   /** Bring a fetched picture into the library: its record, and whether the library had it already (the same bytes). */
-  importImage(image: { name: string; mime: string; ext: string; bytes: Buffer }, known: AssetRecord[], createdAt: string): Promise<{ record: AssetRecord; existing: boolean }>;
+  importImage(
+    image: { name: string; mime: string; ext: string; bytes: Buffer },
+    known: AssetRecord[],
+    createdAt: string
+  ): Promise<{ record: AssetRecord; existing: boolean }>;
   /** Where a sync's pictures wait, each in a file, between the worker fetching them and the library taking them (spool.ts). */
   spoolRoot: string;
   /** Whether the project the sync began in is still the one open, and wanted. */
@@ -60,10 +67,17 @@ export type { SourceSampleResult, SourceSyncResult } from '@shared/api';
  * The links a read's records kept only the words of, by the titles of the first few records that have one: none of
  * them when, put in words together, they would spell one of the user's secrets.
  */
-export function droppedLinksOf(result: Pick<SyncResult, 'records' | 'droppedLinks'>, values: readonly string[]): { droppedLinks?: SourceDroppedLinks } {
+export function droppedLinksOf(
+  result: Pick<SyncResult, 'records' | 'droppedLinks'>,
+  values: readonly string[]
+): { droppedLinks?: SourceDroppedLinks } {
   const d = result.droppedLinks;
   if (!d) return {};
-  const named: SourceDroppedLinks = { count: d.count, records: d.records, titles: d.first.map((i) => result.records[i]?.title ?? '').filter(Boolean) };
+  const named: SourceDroppedLinks = {
+    count: d.count,
+    records: d.records,
+    titles: d.first.map((i) => result.records[i]?.title ?? '').filter(Boolean)
+  };
   return { droppedLinks: holdsSecret(droppedLinksText(named), values) ? { ...named, titles: [] } : named };
 }
 
@@ -131,7 +145,11 @@ function redactedReply(reply: SourceReply, values: readonly string[]): { reply?:
 }
 
 /** Text as an address or a file name made from it reads: accents taken off, lowercased, and words joined by hyphens. */
-const folded = (t: string) => t.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase();
+const folded = (t: string) =>
+  t
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase();
 const slugged = (t: string) => folded(t).replace(/[^\p{L}\p{N}]+/gu, '-');
 
 /**
@@ -140,7 +158,14 @@ const slugged = (t: string) => folded(t).replace(/[^\p{L}\p{N}]+/gu, '-');
  */
 export function holdsSecret(text: string, values: readonly string[]): boolean {
   const long = values.filter((v) => v.length >= MIN_SECRET_LENGTH);
-  return holdsSecretValue(text, long) || holdsSecretValue(folded(text), long.map(folded)) || holdsSecretValue(slugged(text), long.map(slugged).filter((v) => v.replace(/-/g, '').length >= MIN_SECRET_LENGTH));
+  return (
+    holdsSecretValue(text, long) ||
+    holdsSecretValue(folded(text), long.map(folded)) ||
+    holdsSecretValue(
+      slugged(text),
+      long.map(slugged).filter((v) => v.replace(/-/g, '').length >= MIN_SECRET_LENGTH)
+    )
+  );
 }
 
 /**
@@ -171,7 +196,13 @@ export function fieldKinds(state: ProjectState, collectionId: string): FieldKind
   return Object.fromEntries(
     Object.entries(c?.settings.fields ?? {}).map(([k, f]): [string, FieldKinds[string]] => [
       k,
-      f.type === 'list' ? { type: 'list', cells: Object.fromEntries(Object.entries(f.fields ?? {}).map(([cell, cf]) => [cell, cf.type])), max: Math.min(f.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) } : f.type
+      f.type === 'list'
+        ? {
+            type: 'list',
+            cells: Object.fromEntries(Object.entries(f.fields ?? {}).map(([cell, cf]) => [cell, cf.type])),
+            max: Math.min(f.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS)
+          }
+        : f.type
     ])
   );
 }
@@ -179,7 +210,12 @@ export function fieldKinds(state: ProjectState, collectionId: string): FieldKind
 /** The names of the collection's groupings' terms, by term ID, by grouping ID: what a mapping matches a record's terms to. */
 export function termNames(state: ProjectState, collectionId: string): TermNames {
   const c = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
-  return Object.fromEntries(Object.entries(c?.settings.taxonomies ?? {}).map(([tax, t]) => [tax, Object.fromEntries(Object.entries(t.terms ?? {}).map(([id, term]) => [id, term.label]))]));
+  return Object.fromEntries(
+    Object.entries(c?.settings.taxonomies ?? {}).map(([tax, t]) => [
+      tax,
+      Object.fromEntries(Object.entries(t.terms ?? {}).map(([id, term]) => [id, term.label]))
+    ])
+  );
 }
 
 /** What the worker is asked for a source: its kind, settings, how its records are put in shape, and its collection's fields and groupings. */
@@ -199,7 +235,13 @@ export function sourceRequest(state: ProjectState, source: SourceDoc) {
  * library image for every picture they show, and applied to a copy of the project with the sync's own grant, then
  * checked as a saved change is. Nothing is fetched or written: what a picture is never stops a sync here.
  */
-export function syncPreflight(state: ProjectState, source: SourceDoc, records: readonly NormalizedRecord[], syncedAt: string, values: readonly string[] = []): string | null {
+export function syncPreflight(
+  state: ProjectState,
+  source: SourceDoc,
+  records: readonly NormalizedRecord[],
+  syncedAt: string,
+  values: readonly string[] = []
+): string | null {
   let plan: SyncPlan;
   try {
     plan = planSourceSync(state, source, records, syncedAt);
@@ -214,7 +256,18 @@ export function syncPreflight(state: ProjectState, source: SourceDoc, records: r
   let n = 0;
   for (const key of plan.images.keys()) {
     const id = `preflight_${tag}_${++n}`;
-    copy.assets.assets[id] = { id, name: 'Picture', file: `static/assets/${id}.png`, mime: 'image/png', bytes: 1, width: 1, height: 1, hash: id, kind: 'image', createdAt: syncedAt };
+    copy.assets.assets[id] = {
+      id,
+      name: 'Picture',
+      file: `static/assets/${id}.png`,
+      mime: 'image/png',
+      bytes: 1,
+      width: 1,
+      height: 1,
+      hash: id,
+      kind: 'image',
+      createdAt: syncedAt
+    };
     assetIds.set(key, id);
   }
   let next: ProjectState;
@@ -225,7 +278,9 @@ export function syncPreflight(state: ProjectState, source: SourceDoc, records: r
       const checked = validateOperation(op);
       if (!checked.ok) return `a record cannot be written as an entry: ${checked.message}`;
     }
-    next = applyOperations(copy, ops, { sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance } }).state;
+    next = applyOperations(copy, ops, {
+      sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance }
+    }).state;
   } catch (e) {
     if (e instanceof SyncPlanError || e instanceof EngineError) return (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '');
     throw e;
@@ -244,9 +299,10 @@ export const SECRET_IN_RECORDS = 'what it sent holds one of your secrets, which 
 
 /** Why a source whose settings name a converter cannot be read without it, or null. */
 function converterMissing(source: SourceDoc): string | null {
-  return source.converter && typeof source.converter.code !== 'string' ? `“${source.name}” is read by its ${source.converter.file}, which is missing. Put it back, or choose where its details are read from instead.` : null;
+  return source.converter && typeof source.converter.code !== 'string'
+    ? `“${source.name}” is read by its ${source.converter.file}, which is missing. Put it back, or choose where its details are read from instead.`
+    : null;
 }
-
 
 /**
  * Test source settings `source` (as they would be saved, in the project `state` with them in it) against what the
@@ -254,7 +310,12 @@ function converterMissing(source: SourceDoc): string | null {
  * its collection. Nothing is written and no picture fetched. The records are shown only once nothing in them is one of
  * the user's secrets.
  */
-export async function sampleSource(deps: Pick<SyncDeps, 'runner' | 'secrets' | 'signal' | 'now'>, state: ProjectState, source: SourceDoc, opts: { offline?: boolean } = {}): Promise<SourceSampleResult> {
+export async function sampleSource(
+  deps: Pick<SyncDeps, 'runner' | 'secrets' | 'signal' | 'now'>,
+  state: ProjectState,
+  source: SourceDoc,
+  opts: { offline?: boolean } = {}
+): Promise<SourceSampleResult> {
   const missing = converterMissing(source);
   if (missing) return { ok: false, code: 'converter', message: missing };
   const projectId = state.manifest.projectId;
@@ -264,11 +325,22 @@ export async function sampleSource(deps: Pick<SyncDeps, 'runner' | 'secrets' | '
     secrets = await deps.secrets.resolve(projectId, sourceSecretNames(source));
     values = [...new Set([...Object.values(secrets), ...(await deps.secrets.values(projectId))])];
   } catch (e) {
-    return { ok: false, code: 'secrets', message: syncFailureMessage(source.name, 'failed', (e as Error).message.replace(/\.$/, '')).replace('was not synced', 'could not be tested') };
+    return {
+      ok: false,
+      code: 'secrets',
+      message: syncFailureMessage(source.name, 'failed', (e as Error).message.replace(/\.$/, '')).replace(
+        'was not synced',
+        'could not be tested'
+      )
+    };
   }
   let result;
   try {
-    result = await deps.runner.run(source.name, { ...sourceRequest(state, source), mode: 'sample', secrets, known: {}, ...(opts.offline ? { offline: true } : {}) }, { signal: deps.signal, timeoutMs: SAMPLE_TIMEOUT_MS });
+    result = await deps.runner.run(
+      source.name,
+      { ...sourceRequest(state, source), mode: 'sample', secrets, known: {}, ...(opts.offline ? { offline: true } : {}) },
+      { signal: deps.signal, timeoutMs: SAMPLE_TIMEOUT_MS }
+    );
   } catch (e) {
     const message = e instanceof SyncError ? redactSecrets(e.message, values) : syncFailureMessage(source.name, 'failed');
     // What the source sent before its records were refused is shown, to write the mapping or converter against, unless
@@ -285,17 +357,46 @@ export async function sampleSource(deps: Pick<SyncDeps, 'runner' | 'secrets' | '
     } catch {
       // A reply that cannot be looked through is not shown either.
     }
-    return { ok: false, ...(e instanceof SyncError ? { code: e.code } : {}), message: message.replace('was not synced', 'could not be tested'), ...raw, ...reply };
+    return {
+      ok: false,
+      ...(e instanceof SyncError ? { code: e.code } : {}),
+      message: message.replace('was not synced', 'could not be tested'),
+      ...raw,
+      ...reply
+    };
   }
   if (holdsSecret(textOf(result.records), values) || holdsSecret(textOf(result.raw ?? []), values))
-    return { ok: false, code: 'secret', message: `“${source.name}” could not be tested: what it sent holds one of your secrets, which is never shown or written into the project.` };
+    return {
+      ok: false,
+      code: 'secret',
+      message: `“${source.name}” could not be tested: what it sent holds one of your secrets, which is never shown or written into the project.`
+    };
   const now = (deps.now ?? (() => new Date()))().toISOString();
   const problem = syncPreflight(state, source, result.records, now, values);
-  if (problem === SECRET_IN_RECORDS) return { ok: false, code: 'secret', message: `“${source.name}” could not be tested: ${SECRET_IN_RECORDS}.` };
-  if (problem) return { ok: false, code: 'invalid', message: `“${source.name}” could not be synced as it is: ${redactSecrets(problem, values)}`, ...(result.raw ? { raw: result.raw } : {}) };
+  if (problem === SECRET_IN_RECORDS)
+    return { ok: false, code: 'secret', message: `“${source.name}” could not be tested: ${SECRET_IN_RECORDS}.` };
+  if (problem)
+    return {
+      ok: false,
+      code: 'invalid',
+      message: `“${source.name}” could not be synced as it is: ${redactSecrets(problem, values)}`,
+      ...(result.raw ? { raw: result.raw } : {})
+    };
   const plan = planSourceSync(state, source, result.records, now);
   const c = counts(plan, 0, 0) as Extract<SourceSyncResult, { ok: true }>;
-  return { ok: true, raw: result.raw ?? [], records: result.records.slice(0, SAMPLE_SIZE), total: result.records.length, created: c.created, updated: c.updated, unchanged: c.unchanged, unpublished: c.unpublished, removed: c.removed, kept: c.kept, ...droppedLinksOf(result, values) };
+  return {
+    ok: true,
+    raw: result.raw ?? [],
+    records: result.records.slice(0, SAMPLE_SIZE),
+    total: result.records.length,
+    created: c.created,
+    updated: c.updated,
+    unchanged: c.unchanged,
+    unpublished: c.unpublished,
+    removed: c.removed,
+    kept: c.kept,
+    ...droppedLinksOf(result, values)
+  };
 }
 
 /**
@@ -324,26 +425,55 @@ export type SourceInspection = { ok: true; raw: unknown[]; total: number } | { o
  * converter, which are not run. Its saved settings are read as they are, signed in only when the user approved them.
  * Nothing is written and no picture fetched, and nothing comes back that holds one of the user's secrets.
  */
-export async function inspectSource(deps: Pick<SyncDeps, 'runner' | 'secrets' | 'approvals' | 'signal'>, state: ProjectState, source: SourceDoc): Promise<SourceInspection> {
+export async function inspectSource(
+  deps: Pick<SyncDeps, 'runner' | 'secrets' | 'approvals' | 'signal'>,
+  state: ProjectState,
+  source: SourceDoc
+): Promise<SourceInspection> {
   const projectId = state.manifest.projectId;
   const refused = (message: string) => message.replace('was not synced', 'could not be read');
-  if (!(await signInApproved(deps.approvals, projectId, source))) return { ok: false, code: 'unapproved', message: unapprovedMessage(source) };
+  if (!(await signInApproved(deps.approvals, projectId, source)))
+    return { ok: false, code: 'unapproved', message: unapprovedMessage(source) };
   let secrets: Record<string, string>;
   let values: string[];
   try {
     secrets = await deps.secrets.resolve(projectId, sourceSecretNames(source));
     values = [...new Set([...Object.values(secrets), ...(await deps.secrets.values(projectId))])];
   } catch (e) {
-    return { ok: false, code: 'secrets', message: refused(syncFailureMessage(source.name, 'failed', (e as Error).message.replace(/\.$/, ''))) };
+    return {
+      ok: false,
+      code: 'secrets',
+      message: refused(syncFailureMessage(source.name, 'failed', (e as Error).message.replace(/\.$/, '')))
+    };
   }
   let result;
   try {
-    result = await deps.runner.run(source.name, { adapter: source.adapter, config: source.config, fields: fieldKinds(state, source.collectionId), mode: 'inspect', secrets, known: {} }, { signal: deps.signal, timeoutMs: SAMPLE_TIMEOUT_MS });
+    result = await deps.runner.run(
+      source.name,
+      {
+        adapter: source.adapter,
+        config: source.config,
+        fields: fieldKinds(state, source.collectionId),
+        mode: 'inspect',
+        secrets,
+        known: {}
+      },
+      { signal: deps.signal, timeoutMs: SAMPLE_TIMEOUT_MS }
+    );
   } catch (e) {
-    return { ok: false, ...(e instanceof SyncError ? { code: e.code } : {}), message: refused(e instanceof SyncError ? redactSecrets(e.message, values) : syncFailureMessage(source.name, 'failed')) };
+    return {
+      ok: false,
+      ...(e instanceof SyncError ? { code: e.code } : {}),
+      message: refused(e instanceof SyncError ? redactSecrets(e.message, values) : syncFailureMessage(source.name, 'failed'))
+    };
   }
   // Only what is shown goes anywhere, and none of it may hold a secret (a server echoing its token).
-  if (holdsSecret(textOf(result.raw ?? []), values)) return { ok: false, code: 'secret', message: `“${source.name}” could not be read: what it sent holds one of your secrets, which is never shown.` };
+  if (holdsSecret(textOf(result.raw ?? []), values))
+    return {
+      ok: false,
+      code: 'secret',
+      message: `“${source.name}” could not be read: what it sent holds one of your secrets, which is never shown.`
+    };
   return { ok: true, raw: result.raw ?? [], total: result.total ?? 0 };
 }
 
@@ -352,7 +482,11 @@ export async function inspectSource(deps: Pick<SyncDeps, 'runner' | 'secrets' | 
  * the engine's own reasons, a converter that may not run (each problem by its line), or one of the user's saved
  * secrets written into them.
  */
-export async function sourceDraftState(state: ProjectState, draft: SourceSettingsDraft, secrets: Pick<SecretStore, 'values'>): Promise<{ state: ProjectState; source: SourceDoc } | { message: string }> {
+export async function sourceDraftState(
+  state: ProjectState,
+  draft: SourceSettingsDraft,
+  secrets: Pick<SecretStore, 'values'>
+): Promise<{ state: ProjectState; source: SourceDoc } | { message: string }> {
   const op = { ...draft, type: 'source.upsert' } as EditOperation;
   const checked = validateOperation(op);
   if (!checked.ok) return { message: `The source cannot be saved: ${checked.message}` };
@@ -363,7 +497,8 @@ export async function sourceDraftState(state: ProjectState, draft: SourceSetting
     return { message: `${(e as Error).message} The source’s settings cannot be checked for them.` };
   }
   // A source's settings never hold one of the user's saved secrets themselves (a token pasted into its name).
-  if (holdsSecretValue(JSON.stringify(draft), values)) return { message: 'A source’s settings may not hold one of your secrets. Name it with ${secret:NAME} or a credential instead.' };
+  if (holdsSecretValue(JSON.stringify(draft), values))
+    return { message: 'A source’s settings may not hold one of your secrets. Name it with ${secret:NAME} or a credential instead.' };
   if (typeof draft.converter === 'string') {
     const problems = converterProblems(draft.converter);
     if (problems.length) return { message: `Its converter cannot be run:\n${converterProblemText(problems)}` };
@@ -387,7 +522,11 @@ export async function syncSource(deps: SyncDeps, sourceId: string): Promise<Sour
   const revision = session.revision;
   const source = Object.hasOwn(state.sources ?? {}, sourceId) ? state.sources![sourceId] : undefined;
   if (!source) return { ok: false, message: 'That source is no longer in the project.' };
-  const stale: SourceSyncResult = { ok: false, code: 'stale', message: `The project changed while “${source.name}” was being synced, so nothing was changed. Sync it again.` };
+  const stale: SourceSyncResult = {
+    ok: false,
+    code: 'stale',
+    message: `The project changed while “${source.name}” was being synced, so nothing was changed. Sync it again.`
+  };
   // Checked before anything is read, so a sync that could never land never signs in anywhere.
   try {
     planSourceSync(state, source, [], new Date(0).toISOString());
@@ -428,7 +567,15 @@ export async function syncSource(deps: SyncDeps, sourceId: string): Promise<Sour
 /** syncSource's work once its secrets are known, its pictures fetched into `spool`. */
 async function syncWithSpool(
   deps: SyncDeps,
-  sync: { source: SourceDoc; state: ProjectState; revision: number; secrets: Record<string, string>; values: string[]; closed: SourceSyncResult; stale: SourceSyncResult },
+  sync: {
+    source: SourceDoc;
+    state: ProjectState;
+    revision: number;
+    secrets: Record<string, string>;
+    values: string[];
+    closed: SourceSyncResult;
+    stale: SourceSyncResult;
+  },
   spool: Spool
 ): Promise<SourceSyncResult> {
   const { session } = deps;
@@ -437,7 +584,11 @@ async function syncWithSpool(
   try {
     // An AI run's sync (#1964) fetches only pictures the records name, never an address a converter made up.
     const own = deps.runId && source.converter ? { imagesFromRecords: true } : {};
-    result = await deps.runner.run(source.name, { ...sourceRequest(state, source), ...own, secrets, known: knownHashes(state, source), spool: spool.dir }, { signal: deps.signal });
+    result = await deps.runner.run(
+      source.name,
+      { ...sourceRequest(state, source), ...own, secrets, known: knownHashes(state, source), spool: spool.dir },
+      { signal: deps.signal }
+    );
   } catch (e) {
     if (e instanceof SyncError) return { ok: false, code: e.code, message: redactSecrets(e.message, values) };
     return { ok: false, message: syncFailureMessage(source.name, 'failed') };
@@ -446,7 +597,11 @@ async function syncWithSpool(
   if (session.revision !== revision) return stale;
   // A source that sends back one of the user's secrets (a server echoing its token into a record) never has it written
   // into the project.
-  const leaked: SourceSyncResult = { ok: false, code: 'secret', message: `“${source.name}” was not synced: what it sent holds one of your secrets, which is never written into the project.` };
+  const leaked: SourceSyncResult = {
+    ok: false,
+    code: 'secret',
+    message: `“${source.name}” was not synced: what it sent holds one of your secrets, which is never written into the project.`
+  };
   if (holdsSecret(textOf(result.records), values)) return leaked;
   // Put in words before anything is written, so a sync that lands always says it.
   const links = droppedLinksOf(result, values);
@@ -473,7 +628,8 @@ async function syncWithSpool(
   // file is missing or not the size it was fetched at, stops the sync with nothing imported.
   for (const key of plan.images.keys()) {
     const at = fetched.get(key);
-    if (!at || !(await spool.holds(at.index, at.img.size))) return { ok: false, code: 'image', message: syncFailureMessage(source.name, 'image') };
+    if (!at || !(await spool.holds(at.index, at.img.size)))
+      return { ok: false, code: 'image', message: syncFailureMessage(source.name, 'image') };
   }
   return session.withImport(async (): Promise<SourceSyncResult> => {
     const known = Object.values(session.state.assets.assets);
@@ -508,7 +664,11 @@ async function syncWithSpool(
         }
         assetIds.set(key, record.id);
       } catch (e) {
-        return { ok: false, code: 'image', message: syncFailureMessage(source.name, 'image', redactSecrets((e as Error).message, values).replace(/\.$/, '')) };
+        return {
+          ok: false,
+          code: 'image',
+          message: syncFailureMessage(source.name, 'image', redactSecrets((e as Error).message, values).replace(/\.$/, ''))
+        };
       }
     }
     if (!deps.current()) return closed;
@@ -519,10 +679,24 @@ async function syncWithSpool(
       if (e instanceof SyncPlanError) return { ok: false, message: e.message };
       throw e;
     }
-    const r = await session.apply({ operations, expectedRevision: revision }, { label, source: 'system', history: false, sourceSync: grant, stillWanted: deps.current, ...(deps.runId ? { runId: deps.runId } : {}) });
+    const r = await session.apply(
+      { operations, expectedRevision: revision },
+      {
+        label,
+        source: 'system',
+        history: false,
+        sourceSync: grant,
+        stillWanted: deps.current,
+        ...(deps.runId ? { runId: deps.runId } : {})
+      }
+    );
     if (!r.ok) {
       if (r.error?.code === 'STALE_REVISION') return stale;
-      return { ok: false, code: r.error?.code, message: `“${source.name}” was not synced: ${redactSecrets((r.error?.message ?? 'its records could not be written.').replace(/^Operation \d+ \([\w.]+\): /, ''), values)}` };
+      return {
+        ok: false,
+        code: r.error?.code,
+        message: `“${source.name}” was not synced: ${redactSecrets((r.error?.message ?? 'its records could not be written.').replace(/^Operation \d+ \([\w.]+\): /, ''), values)}`
+      };
     }
     return counts(plan, r.revision, added.length, links);
   });

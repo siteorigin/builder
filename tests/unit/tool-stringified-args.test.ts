@@ -28,7 +28,10 @@ describe('JSON-encoded array and object arguments', () => {
     expect(pageCreatesIn(decodedArguments(encoded))).toEqual([{ title: 'Offers' }]);
     // A parameter that takes text keeps the text, even text that reads as JSON.
     const text = JSON.stringify({ question: '["a"]', choices: '["a","b"]' });
-    expect(JSON.parse(decodedArguments({ name: 'request_clarification', arguments: text }))).toEqual({ question: '["a"]', choices: ['a', 'b'] });
+    expect(JSON.parse(decodedArguments({ name: 'request_clarification', arguments: text }))).toEqual({
+      question: '["a"]',
+      choices: ['a', 'b']
+    });
     // Nothing encoded: the very text the model sent. A null is never dropped as if it were left out.
     for (const raw of ['{ "pageId": "[1]" }', '{"scope":"null","operations":"[1"}', 'not JSON'])
       expect(decodedArguments({ name: raw.includes('scope') ? 'apply_operations' : 'read_page', arguments: raw })).toBe(raw);
@@ -36,8 +39,14 @@ describe('JSON-encoded array and object arguments', () => {
 
   it('reads a record and a one-of-several object, and keeps text beside them', () => {
     const read = (name: string, args: unknown) => JSON.parse(decodedArguments({ name, arguments: JSON.stringify(args) }));
-    expect(read('apply_source_patch', { properties: '{"title":{}}', source: '{"a":1}' })).toEqual({ properties: { title: {} }, source: '{"a":1}' });
-    expect(read('bind_definition_field', { binding: '{"$prop":"title"}', eq: '{"a":1}' })).toEqual({ binding: { $prop: 'title' }, eq: '{"a":1}' });
+    expect(read('apply_source_patch', { properties: '{"title":{}}', source: '{"a":1}' })).toEqual({
+      properties: { title: {} },
+      source: '{"a":1}'
+    });
+    expect(read('bind_definition_field', { binding: '{"$prop":"title"}', eq: '{"a":1}' })).toEqual({
+      binding: { $prop: 'title' },
+      eq: '{"a":1}'
+    });
     // One level only: a list encoded twice is left for the schema to refuse.
     const twice = JSON.stringify(JSON.stringify([1]));
     expect(read('apply_operations', { operations: twice }).operations).toBe(twice);
@@ -51,7 +60,11 @@ describe('JSON-encoded array and object arguments', () => {
   it('applies operations and scope sent as JSON strings', async () => {
     const { state, applied, run } = recording();
     const pageId = state.site.homePageId;
-    const r = await run('apply_operations', { expectedRevision: 0, scope: JSON.stringify({ kind: 'site' }), operations: JSON.stringify([rename(pageId)]) });
+    const r = await run('apply_operations', {
+      expectedRevision: 0,
+      scope: JSON.stringify({ kind: 'site' }),
+      operations: JSON.stringify([rename(pageId)])
+    });
     expect(r.ok).toBe(true);
     expect(applied).toHaveLength(1);
     expect(applied[0][0]).toMatchObject(rename(pageId));

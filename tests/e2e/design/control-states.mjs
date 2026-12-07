@@ -52,13 +52,20 @@ const setTheme = async (theme) => {
 
 /** The union of the boxes of `sels`, padded, kept inside the window. */
 async function clipOf(sels, pad) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
   for (const sel of [sels].flat()) {
     const b = await win.locator(sel).first().boundingBox();
     if (!b) throw new Error(`${sel} has no box`);
-    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
+    x0 = Math.min(x0, b.x);
+    y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.width);
+    y1 = Math.max(y1, b.y + b.height);
   }
-  const x = Math.max(0, Math.floor(x0 - pad)), y = Math.max(0, Math.floor(y0 - pad));
+  const x = Math.max(0, Math.floor(x0 - pad)),
+    y = Math.max(0, Math.floor(y0 - pad));
   return { x, y, width: Math.min(W, Math.ceil(x1 + pad)) - x, height: Math.min(H, Math.ceil(y1 + pad)) - y, scale: 1 };
 }
 
@@ -67,9 +74,16 @@ async function shot(state, check, { area = check, pad = 16, themes = BOTH, keepP
   for (const theme of themes) {
     await setTheme(theme);
     if (!keepPointer) await win.mouse.move(W - 4, H - 4);
-    if (!keepFocus) await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.matches('button') && document.activeElement.blur());
+    if (!keepFocus)
+      await win.evaluate(
+        () => document.activeElement instanceof HTMLElement && document.activeElement.matches('button') && document.activeElement.blur()
+      );
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     // Through CDP so the 2x device scale holds (Playwright's own screenshot renders at 1x here).
@@ -86,7 +100,10 @@ const escape = async () => {
 };
 
 // ---- New project: its switch rows ----
-await win.getByRole('button', { name: /New project/ }).first().click();
+await win
+  .getByRole('button', { name: /New project/ })
+  .first()
+  .click();
 await win.waitForSelector('.modal .new-project-form');
 await win.fill('#new-project-name', 'Harbour Lane Studio');
 await pause(300);
@@ -113,7 +130,10 @@ await escape();
 await win.locator('.modal').waitFor({ state: 'detached' });
 
 // ---- A populated business site in the editor ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -130,7 +150,11 @@ await shot('toolbar-rest', '.toolbar-center .segmented', { area: TB, pad: 8 });
 await win.locator('.toolbar [aria-label="Tablet"]').click();
 await win.locator('.toolbar [aria-label="Preview"]').click();
 await pause(400);
-await shot('toolbar-tablet-preview', '.toolbar [aria-label="Tablet"][aria-pressed="true"], .toolbar [aria-label="Tablet"][aria-checked="true"]', { area: TB, pad: 8 });
+await shot(
+  'toolbar-tablet-preview',
+  '.toolbar [aria-label="Tablet"][aria-pressed="true"], .toolbar [aria-label="Tablet"][aria-checked="true"]',
+  { area: TB, pad: 8 }
+);
 await win.locator('.toolbar [aria-label="Desktop"]').click();
 await win.locator('.toolbar [aria-label="Edit"]').click();
 await pause(400);
@@ -146,7 +170,8 @@ await win.evaluate(() => document.activeElement?.blur());
 await win.locator('.rail [data-rail="seo"]').click();
 await win.locator('.seo-view').waitFor();
 await pause(600);
-if ((await win.locator('.toolbar [role="radiogroup"][aria-label="Mode"], .toolbar .zoom-btn, .toolbar .width-input').count()) !== 0) throw new Error('the canvas’s controls should leave the toolbar while the SEO view covers it');
+if ((await win.locator('.toolbar [role="radiogroup"][aria-label="Mode"], .toolbar .zoom-btn, .toolbar .width-input').count()) !== 0)
+  throw new Error('the canvas’s controls should leave the toolbar while the SEO view covers it');
 await shot('toolbar-covered', '.toolbar', { area: TB, pad: 8 });
 await escape();
 await pause(400);
@@ -167,7 +192,11 @@ const variants = win.locator('.side-panel-view:not([hidden]) .insert-variants');
 await variants.waitFor();
 if ((await variants.getAttribute('aria-pressed')) !== 'true') await variants.click();
 await pause(400);
-await shot('insert-variants-pressed', '.insert-variants[aria-pressed="true"]', { area: '.side-panel-view:not([hidden]) .panel-head', pad: 8, themes: ['light'] });
+await shot('insert-variants-pressed', '.insert-variants[aria-pressed="true"]', {
+  area: '.side-panel-view:not([hidden]) .panel-head',
+  pad: 8,
+  themes: ['light']
+});
 await variants.click();
 await pause(300);
 
@@ -184,7 +213,14 @@ await pause(300);
 // ---- Visitor text: All | Changed, with wording of the author's own ----
 await showRightPanel(win, 'styles');
 await pause(600);
-const r = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', visitorText: { language: 'en', text: { menu: 'Browse', skipLink: 'Jump to the main content' } } }] }, { label: 'Design capture: own visitor text' }));
+const r = await win.evaluate(() =>
+  window.builder.project.apply(
+    {
+      operations: [{ type: 'site.update', visitorText: { language: 'en', text: { menu: 'Browse', skipLink: 'Jump to the main content' } } }]
+    },
+    { label: 'Design capture: own visitor text' }
+  )
+);
 if (!r?.ok) throw new Error(`could not apply visitor text: ${JSON.stringify(r?.error)}`);
 await pause(900);
 const vtHead = win.locator('#dock-panel-styles .section-head', { hasText: /^Visitor text/ }).first();

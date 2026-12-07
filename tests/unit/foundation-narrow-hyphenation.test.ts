@@ -27,7 +27,9 @@ describe.each(RELEASES)('%s', (file) => {
   it('turns it off again in WebKit, after the rule that asks for it (issue #1844)', () => {
     const css = baseCss(file);
     const rule = css.search(/(^|\n)nav, th, td \{[^}]*hyphens: auto;/);
-    const webkitOnly = css.search(/@supports \(-webkit-hyphenate-limit-before: 5\) \{[^@]*\n {2}nav, th, td \{ -webkit-hyphens: manual; hyphens: manual; \}\s*\}/);
+    const webkitOnly = css.search(
+      /@supports \(-webkit-hyphenate-limit-before: 5\) \{[^@]*\n {2}nav, th, td \{ -webkit-hyphens: manual; hyphens: manual; \}\s*\}/
+    );
     expect(rule).toBeGreaterThanOrEqual(0);
     expect(webkitOnly).toBeGreaterThan(rule);
   });
@@ -62,7 +64,7 @@ describe.skipIf(!browserInstalled)('a long German word in a submenu link and a t
       </style></head><body>
         <header><nav><ul class="so-header__sub"><li><a class="so-header__link" href="#">${word}</a></li></ul></nav></header>
         <table><tbody><tr><td>${word}</td></tr></tbody></table>
-      </body></html>`,
+      </body></html>`
     );
     // A script string: the test files are type-checked without the DOM library.
     return page.evaluate<{ link: Layout; cell: Layout }>(`((word) => {

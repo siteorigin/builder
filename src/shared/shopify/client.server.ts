@@ -25,5 +25,8 @@ export interface ServerStorefrontClientOptions extends StorefrontClientOptions {
  */
 export function createServerStorefrontClient(connection: ShopifyConnection, options: ServerStorefrontClientOptions): StorefrontClient {
   const { privateToken, buyerIp, ...rest } = options;
-  return storefrontClient(storefrontTransport(connection, { kind: 'private', token: privateToken, buyerIp }, rest), rest.market ?? connection.market);
+  return storefrontClient(
+    storefrontTransport(connection, { kind: 'private', token: privateToken, buyerIp }, rest),
+    rest.market ?? connection.market
+  );
 }

@@ -17,7 +17,12 @@ export type TextBlock =
   | { kind: 'table'; head: string[]; rows: string[][] }
   | { kind: 'hr' };
 
-export type TextSpan = string | { kind: 'br' } | { kind: 'code'; text: string } | { kind: 'strong' | 'em' | 'del'; spans: TextSpan[] } | { kind: 'link'; href: string; spans: TextSpan[] };
+export type TextSpan =
+  | string
+  | { kind: 'br' }
+  | { kind: 'code'; text: string }
+  | { kind: 'strong' | 'em' | 'del'; spans: TextSpan[] }
+  | { kind: 'link'; href: string; spans: TextSpan[] };
 
 /** A line of a bulleted or numbered list, as models write them: "- ", "* ", "• ", "1. " or "1) ". */
 const LIST_ITEM = /^([ \t]*)([-*+•]|\d{1,2}[.)])\s+(?=\S)/;
@@ -43,7 +48,8 @@ function dedent(line: string, by: number): string {
 }
 
 /** The indent to take off the lines under a list item: its marker's width, or less where a line has less. */
-const bodyIndent = (lines: string[], marker: number) => lines.reduce((least, line) => (line.trim() ? Math.min(least, indentOf(line)) : least), marker);
+const bodyIndent = (lines: string[], marker: number) =>
+  lines.reduce((least, line) => (line.trim() ? Math.min(least, indentOf(line)) : least), marker);
 
 type Fence = { mark: string; indent: number };
 
@@ -179,7 +185,8 @@ function parse(lines: string[], depth: number): TextBlock[] {
     if (startsTable(line, lines[i + 1])) {
       const head = cells(line);
       const rows: string[][] = [];
-      for (i += 2; i < lines.length && isRow(lines[i]) && ![FENCE, LIST_ITEM, QUOTE, HEADING].some((other) => other.test(lines[i])); i++) rows.push(cells(lines[i]));
+      for (i += 2; i < lines.length && isRow(lines[i]) && ![FENCE, LIST_ITEM, QUOTE, HEADING].some((other) => other.test(lines[i])); i++)
+        rows.push(cells(lines[i]));
       i--;
       // Rows keep the cells they have: none loses words, and one long row costs only itself.
       blocks.push({ kind: 'table', head, rows });
@@ -244,14 +251,16 @@ const ESCAPABLE = /[\\`*_~[\](){}#+\-.!|>]/;
 /** A line-break tag (`<br>`, `<br/>`, `<br />`), the one HTML tag models write inside table cells. */
 const LINE_BREAK = /<br[ \t]*\/?>/iy;
 /** An HTML tag carrying attributes, kept literal so `<br>` inside a quoted attribute never becomes a break. */
-const HTML_ATTR_TAG = /<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*[ \t]*=[ \t]*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}'|[^\s"'=<>`]{1,200}))+[ \t]*\/?>/y;
+const HTML_ATTR_TAG =
+  /<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*[ \t]*=[ \t]*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}'|[^\s"'=<>`]{1,200}))+[ \t]*\/?>/y;
 const SPACE = /^\s?$/;
 const PUNCTUATION = /^[\p{P}\p{S}]$/u;
 const WORD = /^[\p{L}\p{N}]$/u;
 /** A file pattern's star, as in *.png. */
 const EXTENSION = /^\.[A-Za-z0-9]/;
 /** The names code writes between double underscores. Any other word between them is bold. */
-const DUNDER = /__(?:init|main|name|file|dirname|filename|proto|all|doc|dict|str|repr|call|len|iter|next|enter|exit|new|eq|hash|getitem|setitem|getattr|setattr|post_init|slots|class|module|version)__(?![A-Za-z0-9_])/y;
+const DUNDER =
+  /__(?:init|main|name|file|dirname|filename|proto|all|doc|dict|str|repr|call|len|iter|next|enter|exit|new|eq|hash|getitem|setitem|getattr|setattr|post_init|slots|class|module|version)__(?![A-Za-z0-9_])/y;
 
 type Opener = { at: number; length: number };
 
@@ -400,7 +409,11 @@ export function textSpans(text: string, links = true): TextSpan[] {
         continue;
       }
     }
-    if (links && (c === 'h' || c === 'H') && !URL_AFTER.test(String.fromCodePoint(text.codePointAt(i - (/[\udc00-\udfff]/.test(text[i - 1] ?? '') ? 2 : 1)) ?? 32))) {
+    if (
+      links &&
+      (c === 'h' || c === 'H') &&
+      !URL_AFTER.test(String.fromCodePoint(text.codePointAt(i - (/[\udc00-\udfff]/.test(text[i - 1] ?? '') ? 2 : 1)) ?? 32))
+    ) {
       const url = urlAt(text, i, (mark) => openers[mark].length > 0);
       const href = url && webHref(url);
       if (url && href) {

@@ -201,7 +201,12 @@ async function pass(page: CdpPage, url: string, reduce: boolean, opts: MotionChe
   ended.catch(() => undefined);
   const race = <T>(p: Promise<T>): Promise<T> => Promise.race([p, ended]);
   try {
-    await race(page.send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }] }));
+    await race(
+      page.send('Emulation.setEmulatedMedia', {
+        media: 'screen',
+        features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }]
+      })
+    );
     const nav = (await race(page.send('Page.navigate', { url }))) as { errorText?: string };
     if (nav.errorText) throw new Stop(`The page could not be opened (${nav.errorText}).`);
     await race(
@@ -212,7 +217,9 @@ async function pass(page: CdpPage, url: string, reduce: boolean, opts: MotionChe
     );
     const expression = `(${PROBE})(${JSON.stringify(opts.targets)}, ${reduce}, ${BRIDGE_PROTOCOL})`;
     const r = (await race(page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))) as {
-      result?: { value?: { found: boolean; failed?: boolean; unstarted?: boolean; unsettled?: boolean; reduced: boolean; items?: MotionItem[] } };
+      result?: {
+        value?: { found: boolean; failed?: boolean; unstarted?: boolean; unsettled?: boolean; reduced: boolean; items?: MotionItem[] };
+      };
       exceptionDetails?: { text?: string };
     };
     if (r.exceptionDetails) throw new Stop(`The page could not be measured: ${r.exceptionDetails.text ?? 'it threw an error'}.`);
@@ -252,10 +259,18 @@ export function compareMotion(moving: MotionItem[], reduced: MotionItem[]): Moti
   // other draws one of its own in its place (a still one for reduced motion).
   const onlyIn = (a: MotionItem[], other: Map<string, MotionItem>) => a.filter((i) => i.shown && !other.has(i.key));
   const standsIn = (a: MotionItem[], b: MotionItem[]) => onlyIn(a, new Map(b.map((i) => [i.key, i]))).filter((i) => i.picture).length;
-  const missing = (a: MotionItem[], other: Map<string, MotionItem>, spare: number) => onlyIn(a, other).filter((i) => !(i.picture && spare-- > 0));
-  const hiddenMoving = [...judged.filter((i) => !i.shown && (!showsMoving || inReduced.get(i.key)?.shown)), ...missing(reduced, inMoving, standsIn(judged, reduced))];
-  const hiddenReduced = [...reduced.filter((i) => !i.shown && (!showsReduced || inMoving.get(i.key)?.shown)), ...missing(judged, inReduced, standsIn(reduced, moving))];
-  if (moving.length && !judged.length && !hiddenReduced.length) return { status: 'unchecked', why: 'The check did not reach its content with motion allowed.' };
+  const missing = (a: MotionItem[], other: Map<string, MotionItem>, spare: number) =>
+    onlyIn(a, other).filter((i) => !(i.picture && spare-- > 0));
+  const hiddenMoving = [
+    ...judged.filter((i) => !i.shown && (!showsMoving || inReduced.get(i.key)?.shown)),
+    ...missing(reduced, inMoving, standsIn(judged, reduced))
+  ];
+  const hiddenReduced = [
+    ...reduced.filter((i) => !i.shown && (!showsReduced || inMoving.get(i.key)?.shown)),
+    ...missing(judged, inReduced, standsIn(reduced, moving))
+  ];
+  if (moving.length && !judged.length && !hiddenReduced.length)
+    return { status: 'unchecked', why: 'The check did not reach its content with motion allowed.' };
   if (hiddenMoving.length || hiddenReduced.length) return { status: 'hidden', moving: named(hiddenMoving), reduced: named(hiddenReduced) };
   return { status: 'shown', count: Math.max(judged.filter((i) => i.shown).length, reduced.filter((i) => i.shown).length) };
 }

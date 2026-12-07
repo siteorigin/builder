@@ -35,7 +35,8 @@ const HELPERS: Readonly<Record<string, string>> = {
 };
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */
-const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const scriptString = (s: string) =>
+  JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** Each added service's call that records an event, in the order Site settings lists them. */
 export function eventCalls(site: Pick<SiteDoc, 'integrations'>): string[] {
@@ -56,7 +57,9 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
     .filter(([name]) => calls.some((c) => c.includes(`${name}(`)))
     .map(([, source]) => `\n\t${source}`)
     .join('');
-  const consent = asksConsent(site) ? `\n\t\t// Only while the visitor accepts: the consent script keeps their choice on <html>.\n\t\tif (d.documentElement.getAttribute(${scriptString(CONSENT_CHOICE_ATTR)}) !== 'accept') return;` : '';
+  const consent = asksConsent(site)
+    ? `\n\t\t// Only while the visitor accepts: the consent script keeps their choice on <html>.\n\t\tif (d.documentElement.getAttribute(${scriptString(CONSENT_CHOICE_ATTR)}) !== 'accept') return;`
+    : '';
   return `<script>(() => {
 	const d = document, mark = Symbol.for('so-link-events');
 	if (d[mark]) return;

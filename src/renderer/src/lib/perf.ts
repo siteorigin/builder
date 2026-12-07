@@ -234,7 +234,10 @@ interface DevtoolsHook {
   checkDCE(...args: unknown[]): unknown;
 }
 
-const host = (typeof window === 'undefined' ? {} : window) as unknown as { __REACT_DEVTOOLS_GLOBAL_HOOK__?: DevtoolsHook; __siteoriginPerf?: { mark: typeof perfMark; trackHeld(): void; handed(): number; held(attrs?: PerfAttrs): void } };
+const host = (typeof window === 'undefined' ? {} : window) as unknown as {
+  __REACT_DEVTOOLS_GLOBAL_HOOK__?: DevtoolsHook;
+  __siteoriginPerf?: { mark: typeof perfMark; trackHeld(): void; handed(): number; held(attrs?: PerfAttrs): void };
+};
 if (bridge) {
   const existing = host.__REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (existing) {
@@ -267,7 +270,13 @@ if (bridge) {
     mark: perfMark,
     trackHeld: () => void (held ??= { snapshots: [], states: [], seen: new WeakSet(), handed: 0 }),
     handed: () => held?.handed ?? -1,
-    held: (attrs) => perfMark('editor.held', held ? { ...attrs, handed: held.handed, snapshots: reachable(held.snapshots), states: reachable(held.states) } : { ...attrs, untracked: true })
+    held: (attrs) =>
+      perfMark(
+        'editor.held',
+        held
+          ? { ...attrs, handed: held.handed, snapshots: reachable(held.snapshots), states: reachable(held.states) }
+          : { ...attrs, untracked: true }
+      )
   };
 }
 

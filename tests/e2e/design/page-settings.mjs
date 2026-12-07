@@ -53,12 +53,19 @@ async function shot(state, check, { themes = ['light'], before, keepMouse, clip 
     if (before) await before();
     if (!keepMouse) await win.mouse.move(2, 450);
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     // Through CDP so the 2x device scale holds (Playwright's own screenshot renders at 1x here).
     const b = await region(clip);
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -68,26 +75,34 @@ async function shot(state, check, { themes = ['light'], before, keepMouse, clip 
 
 /** The dock's box, widened to take in an open menu (portalled outside it) when there is one. */
 async function region(clip) {
-  const d = await win.locator(clip ?? '.dock').first().boundingBox();
+  const d = await win
+    .locator(clip ?? '.dock')
+    .first()
+    .boundingBox();
   const m = (await win.locator('[role="menu"]').count()) ? await win.locator('[role="menu"]').first().boundingBox() : null;
   if (!m) return d;
-  const x = Math.min(d.x, m.x - 8), y = Math.min(d.y, m.y - 8);
+  const x = Math.min(d.x, m.x - 8),
+    y = Math.min(d.y, m.y - 8);
   return { x, y, width: Math.max(d.x + d.width, m.x + m.width + 8) - x, height: Math.max(d.y + d.height, m.y + m.height + 8) - y };
 }
 
 const scrollTo = (top) => win.evaluate(([sel, t]) => (document.querySelector(sel).scrollTop = t), [SCROLLER, top]);
 /** Scroll the panel so `sel` sits `offset` pixels below its top edge. */
 const scrollToEl = async (sel, offset = 8) => {
-  const top = await win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, SCROLLER, offset]);
+  const top = await win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, SCROLLER, offset]
+  );
   await scrollTo(top);
   await pause(150);
 };
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
@@ -122,7 +137,10 @@ async function pageSettings(title) {
 }
 
 // ---- A populated business site, open in the editor ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -147,7 +165,14 @@ await mustApply([{ type: 'page.update', pageId: de, linkTranslationTo: about }],
 await mustApply([{ type: 'page.duplicate', pageId: about, title: 'About the founders' }], 'Clash');
 state = (await snapshot()).state;
 // A page in the site language with no translations, for when the starter has no Contact page.
-const plain = Object.values(state.pages).find((p) => p.id !== about && p.id !== state.site.homePageId && !p.route.startsWith('/about/') && !p.route.startsWith('/fr/') && !p.route.startsWith('/de/'));
+const plain = Object.values(state.pages).find(
+  (p) =>
+    p.id !== about &&
+    p.id !== state.site.homePageId &&
+    !p.route.startsWith('/about/') &&
+    !p.route.startsWith('/fr/') &&
+    !p.route.startsWith('/de/')
+);
 if (!plain) throw new Error('no page in the site language');
 
 // Developer mode, through Settings as an author turns it on, so Advanced shows.
@@ -171,7 +196,10 @@ await shot('closed-sections', `${PANEL} .section-head`, { before: () => scrollTo
 
 // ---- About: Language open, with two translations (one a draft) ----
 await only('Language');
-await shot('language-translations', `${PANEL} [aria-label="Translations of this page"]`, { themes: ['light', 'dark'], before: () => scrollToEl(`${PANEL} [aria-label="Translations of this page"]`, 140) });
+await shot('language-translations', `${PANEL} [aria-label="Translations of this page"]`, {
+  themes: ['light', 'dark'],
+  before: () => scrollToEl(`${PANEL} [aria-label="Translations of this page"]`, 140)
+});
 
 // ---- The link-a-translation control open, where it is a menu ----
 const linker = win.locator(`${PANEL} [data-link-translation], ${PANEL} [aria-label="Link a translation"]`).first();
@@ -188,7 +216,9 @@ if ((await linker.count()) && (await linker.evaluate((el) => el.tagName)) !== 'S
 // ---- Language for a page in the site language, with no translations ----
 await pageSettings('Contact').catch(async () => pageSettings(plain.title));
 await only('Language');
-await shot('language-empty', `${PANEL} [aria-label="Page language"]`, { before: () => scrollToEl(`${PANEL} [aria-label="Page language"]`, 140) });
+await shot('language-empty', `${PANEL} [aria-label="Page language"]`, {
+  before: () => scrollToEl(`${PANEL} [aria-label="Page language"]`, 140)
+});
 // Its link menu: pages in its language, and pages linked to one in its language.
 const linker2 = win.locator(`${PANEL} [data-link-translation]`).first();
 if (await linker2.count()) {
@@ -204,7 +234,12 @@ await pageSettings('Our team');
 await only('Page');
 const insideSel = `${PANEL} [aria-label^="Inside page"]`;
 await shot('page-inside-child', insideSel, { before: () => scrollTo(0) });
-if ((await win.locator(insideSel).first().evaluate((el) => el.tagName)) !== 'SELECT') {
+if (
+  (await win
+    .locator(insideSel)
+    .first()
+    .evaluate((el) => el.tagName)) !== 'SELECT'
+) {
   await win.locator(insideSel).first().click();
   await pause(400);
   await shot('inside-menu', '[role="menu"]', { keepMouse: true, themes: ['light', 'dark'] });

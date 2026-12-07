@@ -14,7 +14,11 @@ function readerEnv(): Record<string, string> {
 
 /** With marks on, each read the reader answers is marked with what it cost there (scripts/perf/README.md, `postsImport`). */
 export const postReader = createSourceReader(
-  () => utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'posts-import-worker.js'), [], { serviceName: 'SiteOrigin import reader', env: readerEnv() }),
+  () =>
+    utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'posts-import-worker.js'), [], {
+      serviceName: 'SiteOrigin import reader',
+      env: readerEnv()
+    }),
   perf.on ? { onStats: (s) => perf.mark('posts.reader', { ms: s.ms, peakRss: s.peakRss }) } : {}
 );
 

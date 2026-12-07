@@ -19,7 +19,13 @@ import { ProjectSession } from '../../src/main/project/session';
 import { createWebPageHost } from '../../src/main/web-page/host';
 import { envelopeReply, MockOpenAIServer, renderStrictTemplate, textReply, toolCallReply } from './mock-openai-server';
 
-const TOOLS: ToolDefinition[] = [{ name: 'read_page', description: 'Read a page', parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] } }];
+const TOOLS: ToolDefinition[] = [
+  {
+    name: 'read_page',
+    description: 'Read a page',
+    parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] }
+  }
+];
 const IMAGE: ToolImage = { mediaType: 'image/jpeg', data: '/9j/AAEC', width: 768, height: 1558, bytes: 6 };
 const DATA_URI = 'data:image/jpeg;base64,/9j/AAEC';
 
@@ -34,7 +40,8 @@ afterEach(async () => {
 });
 
 const chats = () => server.requests.filter((r) => r.method === 'POST' && r.url.endsWith('/chat/completions'));
-const adapter = (endpoint: Partial<LocalEndpoint> = {}, opts: LocalAdapterOptions = {}) => new LocalAdapter({ baseURL: server.baseURL, model: 'test-model', ...endpoint }, opts);
+const adapter = (endpoint: Partial<LocalEndpoint> = {}, opts: LocalAdapterOptions = {}) =>
+  new LocalAdapter({ baseURL: server.baseURL, model: 'test-model', ...endpoint }, opts);
 async function send(a: LocalAdapter, items: CanonicalItem[]) {
   const req: CanonicalModelRequest = { model: 'test-model', system: 'You edit websites.', items, tools: TOOLS, maxOutputTokens: 4000 };
   const out: ModelEvent[] = [];
@@ -42,7 +49,10 @@ async function send(a: LocalAdapter, items: CanonicalItem[]) {
   return out;
 }
 /** Every image part anywhere in a chat request's messages. */
-const imageParts = (body: Record<string, any>): unknown[] => (body.messages as Array<{ content: unknown }>).flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p: { type: string }) => p.type === 'image_url') : []));
+const imageParts = (body: Record<string, any>): unknown[] =>
+  (body.messages as Array<{ content: unknown }>).flatMap((m) =>
+    Array.isArray(m.content) ? m.content.filter((p: { type: string }) => p.type === 'image_url') : []
+  );
 
 describe('whether a local model takes pictures', () => {
   it('follows the profile when the server says nothing, and what the server says when it does', () => {
@@ -57,20 +67,36 @@ describe('whether a local model takes pictures', () => {
 
   it("reads llama.cpp's /props for its one model, and a listed model's input modalities", async () => {
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 4096 }, modalities: { vision: true, audio: false } } };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 4096, server: 'llama.cpp', vision: true });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      windowTokens: 4096,
+      server: 'llama.cpp',
+      vision: true
+    });
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 4096 }, modalities: { vision: false } } };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 4096, server: 'llama.cpp', vision: false });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      windowTokens: 4096,
+      server: 'llama.cpp',
+      vision: false
+    });
     // /props describes another model when the server lists several.
     server.models = { data: [{ id: 'test-model' }, { id: 'other' }] };
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({});
-    server.models = { data: [{ id: 'test-model', architecture: { input_modalities: ['text', 'image'] } }, { id: 'other', architecture: { input_modalities: ['text'] } }] };
+    server.models = {
+      data: [
+        { id: 'test-model', architecture: { input_modalities: ['text', 'image'] } },
+        { id: 'other', architecture: { input_modalities: ['text'] } }
+      ]
+    };
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ vision: true });
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'other' })).toEqual({ vision: false });
   });
 
   it('takes no word from a malformed report, so the profile still decides', async () => {
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 4096 }, modalities: { vision: 'false' } } };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 4096, server: 'llama.cpp' });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      windowTokens: 4096,
+      server: 'llama.cpp'
+    });
     server.routes = { '/api/ps': { body: { models: [] } }, '/api/show': { body: { capabilities: [null] } } };
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({});
     server.routes = {};
@@ -80,7 +106,7 @@ describe('whether a local model takes pictures', () => {
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({});
   });
 
-  it("opens a profiled model text-only when the server says it takes no pictures", async () => {
+  it('opens a profiled model text-only when the server says it takes no pictures', async () => {
     server.models = { data: [{ id: 'qwen3.5:4b' }] };
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 32768 }, modalities: { vision: false } } };
     const opened = await openLocalAdapter({ baseURL: server.baseURL, model: 'qwen3.5:4b' });
@@ -97,19 +123,35 @@ describe('whether a local model takes pictures', () => {
   it("reads LM Studio's model type", async () => {
     server.models = { data: [{ id: 'org/model' }] };
     server.routes['/api/v0/models/org%2Fmodel'] = { body: { id: 'org/model', type: 'vlm', loaded_context_length: 8192 } };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'org/model' })).toEqual({ windowTokens: 8192, server: 'lm-studio', vision: true });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'org/model' })).toEqual({
+      windowTokens: 8192,
+      server: 'lm-studio',
+      vision: true
+    });
     server.routes['/api/v0/models/org%2Fmodel'] = { body: { id: 'org/model', type: 'llm', loaded_context_length: 8192 } };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'org/model' })).toEqual({ windowTokens: 8192, server: 'lm-studio', vision: false });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'org/model' })).toEqual({
+      windowTokens: 8192,
+      server: 'lm-studio',
+      vision: false
+    });
   });
 
   it("asks Ollama for the chosen model's capabilities, by name, and never sends that as a chat", async () => {
     server.routes['/api/ps'] = { body: { models: [{ name: 'test-model', model: 'test-model', context_length: 4096 }] } };
     server.routes['/api/show'] = { body: { capabilities: ['completion', 'vision', 'tools'] } };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 4096, server: 'ollama', vision: true });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      windowTokens: 4096,
+      server: 'ollama',
+      vision: true
+    });
     const shown = server.requests.find((r) => r.url === '/api/show')!;
     expect(shown).toMatchObject({ method: 'POST', body: { model: 'test-model' } });
     server.routes['/api/show'] = { body: { capabilities: ['completion', 'tools'] } };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 4096, server: 'ollama', vision: false });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      windowTokens: 4096,
+      server: 'ollama',
+      vision: false
+    });
     // A model Ollama has not loaded yet still says what it takes.
     server.routes['/api/ps'] = { body: { models: [] } };
     server.routes['/api/show'] = { body: { capabilities: ['completion', 'vision'] } };
@@ -147,7 +189,13 @@ describe('a picture on the wire', () => {
       { role: 'tool', tool_call_id: 'aaaaaaaa1', name: 'read_page', content: '{"page":"one"}' },
       { role: 'tool', tool_call_id: 'aaaaaaaa2', name: 'read_page', content: '{"page":"two"}' }
     ]);
-    expect(messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'text', text: 'The picture that result describes:' }, { type: 'image_url', image_url: { url: DATA_URI } }] });
+    expect(messages.at(-1)).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'The picture that result describes:' },
+        { type: 'image_url', image_url: { url: DATA_URI } }
+      ]
+    });
     // A strict template takes it: no result is left without its call, and the roles alternate.
     expect(() => renderStrictTemplate(messages)).not.toThrow();
   });
@@ -156,7 +204,14 @@ describe('a picture on the wire', () => {
     server.script(textReply('Seen.'));
     await send(adapter({ toolMode: 'native' }, { context: { vision: true } }), batch('Go on with the hero.'));
     const last = chats()[0].body.messages.at(-1);
-    expect(last).toEqual({ role: 'user', content: [{ type: 'text', text: 'The picture that result describes:' }, { type: 'image_url', image_url: { url: DATA_URI } }, { type: 'text', text: 'Go on with the hero.' }] });
+    expect(last).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'The picture that result describes:' },
+        { type: 'image_url', image_url: { url: DATA_URI } },
+        { type: 'text', text: 'Go on with the hero.' }
+      ]
+    });
   });
 
   it('goes inside a constrained-JSON result, with the grammar still in place', async () => {
@@ -168,7 +223,13 @@ describe('a picture on the wire', () => {
     ]);
     const body = chats()[0].body;
     expect(body.response_format).toMatchObject({ type: 'json_schema' });
-    expect(body.messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'text', text: 'Result of read_page:\n{"page":"one"}' }, { type: 'image_url', image_url: { url: DATA_URI } }] });
+    expect(body.messages.at(-1)).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Result of read_page:\n{"page":"one"}' },
+        { type: 'image_url', image_url: { url: DATA_URI } }
+      ]
+    });
   });
 
   it('is never sent to a model that takes none, in either mode', async () => {
@@ -193,7 +254,10 @@ describe('a picture the server will not take', () => {
     { kind: 'assistant', text: 'Inspecting', toolCalls: [{ id: 'aaaaaaaa1', name: 'read_page', arguments: '{"pageId":"one"}' }] },
     { kind: 'tool_result', callId: 'aaaaaaaa1', name: 'read_page', content: '{"page":"one"}', image: IMAGE }
   ];
-  const refusal = (status: number, message: string, param?: string) => ({ status, body: JSON.stringify({ error: { code: status, message, ...(param ? { param } : {}) } }) });
+  const refusal = (status: number, message: string, param?: string) => ({
+    status,
+    body: JSON.stringify({ error: { code: status, message, ...(param ? { param } : {}) } })
+  });
   const errorOf = (events: ModelEvent[]) => events.find((e): e is Extract<ModelEvent, { type: 'error' }> => e.type === 'error');
 
   it.each([
@@ -208,7 +272,10 @@ describe('a picture the server will not take', () => {
   });
 
   it('still drops an option the server names, keeping the picture', async () => {
-    server.script(refusal(400, 'Vision backend does not support stream_options', 'stream_options'), envelopeReply('finish', { message: 'Seen.' }));
+    server.script(
+      refusal(400, 'Vision backend does not support stream_options', 'stream_options'),
+      envelopeReply('finish', { message: 'Seen.' })
+    );
     const events = await send(adapter({}, { context: { vision: true } }), pictured);
     expect(errorOf(events)).toBeUndefined();
     expect(chats()).toHaveLength(2);
@@ -252,7 +319,14 @@ describe('inspect_website on a local model', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
     const local = adapter(endpoint, opts);
-    const inspectWebsite = vi.fn(async (url: string, o: { signal?: AbortSignal; picture: boolean }): Promise<WebsitePageResult> => ({ ok: true, url, status: 200, design: DESIGN, picture: o.picture ? PICTURE : null, notes: [] }));
+    const inspectWebsite = vi.fn(async (url: string, o: { signal?: AbortSignal; picture: boolean }): Promise<WebsitePageResult> => ({
+      ok: true,
+      url,
+      status: 200,
+      design: DESIGN,
+      picture: o.picture ? PICTURE : null,
+      notes: []
+    }));
     const events: AiEvent[] = [];
     let busy = false;
     const orch = new Orchestrator({
@@ -265,7 +339,13 @@ describe('inspect_website on a local model', () => {
       webPages: (signal) => createWebPageHost(signal),
       inspectWebsite
     });
-    const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    const ctx: ChatContext = {
+      pageId: session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280
+    };
     const run = async (text: string) => {
       const r = await orch.send(text, ctx);
       expect(r.ok, r.message).toBe(true);
@@ -277,14 +357,23 @@ describe('inspect_website on a local model', () => {
   /** The inspection's result as the model read it: its text, and whether the request carried the picture. */
   const inspected = () => {
     const body = chats()[1].body;
-    const text = body.messages.flatMap((m: { content: unknown }) => (typeof m.content === 'string' ? [m.content] : (m.content as Array<{ type: string; text?: string }>).flatMap((p) => (p.type === 'text' ? [p.text!] : [])))).find((t: string) => t.includes('"untrusted"'))!;
+    const text = body.messages
+      .flatMap((m: { content: unknown }) =>
+        typeof m.content === 'string'
+          ? [m.content]
+          : (m.content as Array<{ type: string; text?: string }>).flatMap((p) => (p.type === 'text' ? [p.text!] : []))
+      )
+      .find((t: string) => t.includes('"untrusted"'))!;
     return { result: JSON.parse(text.slice(text.indexOf('{'))), images: imageParts(body) };
   };
 
   it("sends a model that sees the page's picture, at its profile's small window", async () => {
     // Qwen3.5-4B's profile: 65,536 tokens, a window the design is given in brief for.
     const env = await setup({ model: 'qwen3.5:4b' }, {});
-    server.script(envelopeReply('inspect_website', { url: 'https://kloof.example.com' }, 'Inspecting'), envelopeReply('finish', { message: 'Seen.' }));
+    server.script(
+      envelopeReply('inspect_website', { url: 'https://kloof.example.com' }, 'Inspecting'),
+      envelopeReply('finish', { message: 'Seen.' })
+    );
     await env.run('Match https://kloof.example.com');
     expect(env.inspectWebsite).toHaveBeenCalledTimes(1);
     expect(env.inspectWebsite.mock.calls[0][1]).toMatchObject({ picture: true });
@@ -302,12 +391,18 @@ describe('inspect_website on a local model', () => {
     const tool = messages.findIndex((m) => m.role === 'tool' && String(m.content).includes('"untrusted"'));
     expect(JSON.parse(messages[tool].content as string).picture).toMatchObject({ attached: true });
     expect(messages.slice(tool + 1).map((m) => m.role)).toEqual(['assistant', 'user']);
-    expect(messages.at(-1)!.content).toEqual([{ type: 'text', text: 'The picture that result describes:' }, { type: 'image_url', image_url: { url: DATA_URI } }]);
+    expect(messages.at(-1)!.content).toEqual([
+      { type: 'text', text: 'The picture that result describes:' },
+      { type: 'image_url', image_url: { url: DATA_URI } }
+    ]);
   });
 
   it('asks for no picture for a model with no vision in its profile, and sends text alone', async () => {
     const env = await setup({ model: 'some-model-q4.gguf' }, {});
-    server.script(envelopeReply('inspect_website', { url: 'https://kloof.example.com' }, 'Inspecting'), envelopeReply('finish', { message: 'Read.' }));
+    server.script(
+      envelopeReply('inspect_website', { url: 'https://kloof.example.com' }, 'Inspecting'),
+      envelopeReply('finish', { message: 'Read.' })
+    );
     await env.run('Match https://kloof.example.com');
     expect(env.inspectWebsite.mock.calls[0][1]).toMatchObject({ picture: false });
     const { result, images } = inspected();
@@ -317,7 +412,10 @@ describe('inspect_website on a local model', () => {
 
   it('asks for no picture for a model the server says takes none, and sends text alone', async () => {
     const env = await setup({ model: 'qwen3.5:4b' }, { context: { vision: false } });
-    server.script(envelopeReply('inspect_website', { url: 'https://kloof.example.com' }, 'Inspecting'), envelopeReply('finish', { message: 'Read.' }));
+    server.script(
+      envelopeReply('inspect_website', { url: 'https://kloof.example.com' }, 'Inspecting'),
+      envelopeReply('finish', { message: 'Read.' })
+    );
     await env.run('Match https://kloof.example.com');
     expect(env.inspectWebsite.mock.calls[0][1]).toMatchObject({ picture: false });
     const { result, images } = inspected();
@@ -330,7 +428,16 @@ describe('inspect_website on a local model', () => {
     const env = await setup({ model: 'qwen3.5:4b' }, {});
     server.script(
       envelopeReply('inspect_website', { url: 'https://kloof.example.com' }, 'Inspecting'),
-      { status: 400, body: JSON.stringify({ error: { code: 400, message: 'image input is not supported - hint: if this is unexpected, you may need to provide the mmproj', type: 'invalid_request_error' } }) },
+      {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: 400,
+            message: 'image input is not supported - hint: if this is unexpected, you may need to provide the mmproj',
+            type: 'invalid_request_error'
+          }
+        })
+      },
       envelopeReply('finish', { message: 'Read.' })
     );
     await env.run('Match https://kloof.example.com');
@@ -340,7 +447,12 @@ describe('inspect_website on a local model', () => {
     // Asked again once, without the picture, and with the grammar it had: the refusal was about the picture alone.
     expect(imageParts(chats()[2].body)).toEqual([]);
     expect(chats()[2].body.response_format).toEqual(chats()[1].body.response_format);
-    const retried = chats()[2].body.messages.map((m: { content: unknown }) => m.content).find((c: unknown) => typeof c === 'string' && c.includes('"untrusted"')) as string;
-    expect(JSON.parse(retried.slice(retried.indexOf('{'))).picture).toMatchObject({ attached: false, why: expect.stringMatching(/would not take the picture/) });
+    const retried = chats()[2]
+      .body.messages.map((m: { content: unknown }) => m.content)
+      .find((c: unknown) => typeof c === 'string' && c.includes('"untrusted"')) as string;
+    expect(JSON.parse(retried.slice(retried.indexOf('{'))).picture).toMatchObject({
+      attached: false,
+      why: expect.stringMatching(/would not take the picture/)
+    });
   });
 });

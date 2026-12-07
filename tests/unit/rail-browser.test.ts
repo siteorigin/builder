@@ -50,7 +50,9 @@ async function bundle(): Promise<{ script: string; styles: string }> {
     configFile: false,
     logLevel: 'silent',
     resolve: {
-      alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
     },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
@@ -107,7 +109,10 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     page = await browser.newPage({ viewport: { width: 1600, height: 700 } });
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
-      route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><style>${styles}</style></head><body><div id="root"></div></body></html>` })
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html><head><style>${styles}</style></head><body><div id="root"></div></body></html>`
+      })
     );
     await page.goto(SITE);
     await page.addScriptTag({ content: BRIDGE });
@@ -122,8 +127,10 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     expect(errors).toEqual([]);
   });
 
-  const offer = (role: string | null = null, contentOn = false) => page.evaluate(([r, c]) => (globalThis as never as { offer: (r: unknown, c: unknown) => void }).offer(r, c), [role, contentOn] as const);
-  const show = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as never as { show: (p: unknown) => void }).show(p), patch);
+  const offer = (role: string | null = null, contentOn = false) =>
+    page.evaluate(([r, c]) => (globalThis as never as { offer: (r: unknown, c: unknown) => void }).offer(r, c), [role, contentOn] as const);
+  const show = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as never as { show: (p: unknown) => void }).show(p), patch);
   const read = () => page.evaluate(() => (globalThis as never as { read: () => Shown }).read());
   const item = (name: string) => page.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name, exact: true });
   const group = (name: string) => page.getByRole('group', { name, exact: true });
@@ -143,7 +150,11 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     expect(await page.locator('.rail button').count()).toBe(TOOLS.length + WORKSPACES.length);
     expect(await item('Site styles').count()).toBe(0);
     // Drawn one under another, the rule between the groups.
-    const [tools, rule, spaces] = await Promise.all([group('Page tools').boundingBox(), page.getByRole('separator').boundingBox(), group('Workspaces').boundingBox()]);
+    const [tools, rule, spaces] = await Promise.all([
+      group('Page tools').boundingBox(),
+      page.getByRole('separator').boundingBox(),
+      group('Workspaces').boundingBox()
+    ]);
     expect(rule!.y).toBeGreaterThanOrEqual(tools!.y + tools!.height);
     expect(spaces!.y).toBeGreaterThanOrEqual(rule!.y + rule!.height);
   });
@@ -199,7 +210,14 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
       await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' });
       await show(from);
       await item(tool).click();
-      expect(await read()).toMatchObject({ leftTab: tool.toLowerCase(), workspace: null, postView: 'write', centre: null, dockOpen: true, rightTab: 'inspect' });
+      expect(await read()).toMatchObject({
+        leftTab: tool.toLowerCase(),
+        workspace: null,
+        postView: 'write',
+        centre: null,
+        dockOpen: true,
+        rightTab: 'inspect'
+      });
       expect(await pressed()).toEqual([tool]);
     }
   });
@@ -207,7 +225,14 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   it('ends a post’s preview when Content is left by its own button', async () => {
     await show({ leftTab: 'posts', post: spring, postView: 'preview', mode: 'preview' });
     await item('Content').click();
-    expect(await read()).toMatchObject({ leftTab: null, workspace: null, postView: 'write', centre: null, dockOpen: true, rightTab: 'inspect' });
+    expect(await read()).toMatchObject({
+      leftTab: null,
+      workspace: null,
+      postView: 'write',
+      centre: null,
+      dockOpen: true,
+      rightTab: 'inspect'
+    });
     expect(await pressed()).toEqual([]);
   });
 
@@ -254,7 +279,11 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   });
 
   it.each(TOOLS)('brings the page canvas back from either workspace when %s is chosen, its list hidden or not', async (tool) => {
-    for (const [from, post] of [['posts', null], ['posts', spring], ['seo', null]] as const) {
+    for (const [from, post] of [
+      ['posts', null],
+      ['posts', spring],
+      ['seo', null]
+    ] as const) {
       for (const hidden of [false, true]) {
         await show({ leftTab: from, post });
         if (hidden) await show({ leftTab: null });
@@ -275,7 +304,10 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
           for (let press = 0; press < 2; press++) {
             await item(name).click();
             const aside = WORKSPACES.includes(name) && press === 0;
-            expect(await read(), `${name} press ${press + 1} with the panel ${dockOpen ? 'open' : 'closed'} on ${rightTab}`).toMatchObject({ dockOpen: dockOpen && !aside, rightTab });
+            expect(await read(), `${name} press ${press + 1} with the panel ${dockOpen ? 'open' : 'closed'} on ${rightTab}`).toMatchObject({
+              dockOpen: dockOpen && !aside,
+              rightTab
+            });
           }
         }
       }

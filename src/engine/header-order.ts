@@ -44,7 +44,14 @@ export interface HeaderOrder {
 /** The page a row links straight to, while it is a page of the site. */
 function targetOf(item: MenuItem | null | undefined, rank: ReadonlyMap<string, number>): string | null {
   const link = item?.link as LinkValue | undefined;
-  return link && typeof link === 'object' && link.type === 'page' && !link.anchor && typeof link.target === 'string' && rank.has(link.target) ? link.target : null;
+  return link &&
+    typeof link === 'object' &&
+    link.type === 'page' &&
+    !link.anchor &&
+    typeof link.target === 'string' &&
+    rank.has(link.target)
+    ? link.target
+    : null;
 }
 
 /** The rows that sort: links straight to a page that appears once in the menu. */
@@ -89,7 +96,11 @@ export function headerOrder(state: ProjectState, menu: Menu | null = headerMenu(
     return out;
   };
   // A first link marked to go under the one above shows at the top level only while it is first: it stays there.
-  const wanted = follow(groups, (g) => g[0], (g) => movable(g[0]) && !isSubItem(g[0])).map((g) => [g[0], ...follow(g.slice(1), (it) => it, movable)]);
+  const wanted = follow(
+    groups,
+    (g) => g[0],
+    (g) => movable(g[0]) && !isSubItem(g[0])
+  ).map((g) => [g[0], ...follow(g.slice(1), (it) => it, movable)]);
   const desired = wanted.flat();
   return { node: menu.node, items, groups, wanted, desired, changed: desired.some((it, i) => it !== items[i]) };
 }
@@ -135,7 +146,11 @@ function oneMenuBefore(state: ProjectState, menu: Menu): MenuBefore | null {
     if (id) head.set(id, under[i] ? top : null);
   });
   const order = headerOrder(state, menu);
-  return { sorted: new Set(items.filter((it) => movable(it) && typeof it?.id === 'string').map((it) => it.id as string)), head, ...(order?.changed ? { wanted: rowOrder(order.desired) } : {}) };
+  return {
+    sorted: new Set(items.filter((it) => movable(it) && typeof it?.id === 'string').map((it) => it.id as string)),
+    head,
+    ...(order?.changed ? { wanted: rowOrder(order.desired) } : {})
+  };
 }
 
 /**
@@ -235,7 +250,14 @@ function keepMenuOrder(state: ProjectState, menu: Menu, before: MenuBefore | nul
  * before the first one whose page comes later in Pages, else after the last one. The level never changes. `movable`
  * says which rows sort when that was counted on the whole menu, before a row was lifted out of it.
  */
-export function followingSlot(state: ProjectState, items: ReadonlyArray<MenuItem>, pageId: string, slot: { index: number; sub: boolean }, movable?: (it: MenuItem) => boolean, menu: Menu | null = headerMenu(state)): number {
+export function followingSlot(
+  state: ProjectState,
+  items: ReadonlyArray<MenuItem>,
+  pageId: string,
+  slot: { index: number; sub: boolean },
+  movable?: (it: MenuItem) => boolean,
+  menu: Menu | null = headerMenu(state)
+): number {
   const rank = new Map(state.site.pageOrder.map((id, i) => [id, i]));
   const mine = rank.get(pageId);
   if (!menu || mine === undefined || items.some((it) => targetOf(it, rank) === pageId)) return slot.index;
@@ -321,7 +343,8 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
   // A header whose top level is full keeps the later ones under the first, as a deletion may not grow the top level.
   const most = menu.schema.maxTopLevel;
   if (most !== undefined && topLevelCount(menu.schema, out) > Math.max(most, topLevelCount(menu.schema, items))) {
-    for (let n = promoted.length - 1; n > 0 && topLevelCount(menu.schema, out) > Math.max(most, topLevelCount(menu.schema, items)); n--) promoted[n].sub = true;
+    for (let n = promoted.length - 1; n > 0 && topLevelCount(menu.schema, out) > Math.max(most, topLevelCount(menu.schema, items)); n--)
+      promoted[n].sub = true;
   }
   menu.node.props.links = out;
   const label = (it: MenuItem) => (typeof it?.label === 'string' && it.label.trim() ? it.label.trim() : 'Link');
@@ -339,7 +362,10 @@ const linksPlainlyTo = (it: MenuItem, pageId: string): boolean => {
  * the menu has a plain link to it, and, when a link cannot be added, why. Only that menu is read: the footer's links
  * and other languages' menus are not the page's.
  */
-export function pageHeaderMenu(state: ProjectState, page: PageDoc): { linked: boolean; blocked: string | null; removeBlocked: string | null } {
+export function pageHeaderMenu(
+  state: ProjectState,
+  page: PageDoc
+): { linked: boolean; blocked: string | null; removeBlocked: string | null } {
   const language = pageLanguage(state.site, page);
   const menu = shellMenu(state, 'header', language);
   // A list filled from somewhere else shows no links of its own: the ones stored in it are not the menu.
@@ -349,14 +375,26 @@ export function pageHeaderMenu(state: ProjectState, page: PageDoc): { linked: bo
   const linked = mine > 0;
   const locked = !!menu && !!lockedAt(state.site.shell.header, menu.node.id);
   const min = menu?.schema.min;
-  const removeBlocked = !linked ? null : locked ? 'The header menu is locked.' : min !== undefined && items!.length - mine < min ? `The header menu needs at least ${min} links.` : null;
+  const removeBlocked = !linked
+    ? null
+    : locked
+      ? 'The header menu is locked.'
+      : min !== undefined && items!.length - mine < min
+        ? `The header menu needs at least ${min} links.`
+        : null;
   const none = { linked, removeBlocked };
-  if (isDraftPage(state, page)) return { ...none, blocked: 'A draft page is not on the website, so it cannot join the menu. Publish it first.' };
-  if (!menu || !room) return { ...none, blocked: 'The header has no menu of links here that pages can be added to (it is missing, or its links come from somewhere else).' };
+  if (isDraftPage(state, page))
+    return { ...none, blocked: 'A draft page is not on the website, so it cannot join the menu. Publish it first.' };
+  if (!menu || !room)
+    return {
+      ...none,
+      blocked: 'The header has no menu of links here that pages can be added to (it is missing, or its links come from somewhere else).'
+    };
   if (locked) return { ...none, blocked: 'The header menu is locked.' };
   if (!(room.top || room.sub)) return { ...none, blocked: 'The header menu is full.' };
   const slot = headerMenuSlot(state, room.links, page.id, menu);
-  if (!(slot.sub ? room.sub : room.top)) return { ...none, blocked: slot.sub ? "The page's submenu in the header menu is full." : 'The top level of the header menu is full.' };
+  if (!(slot.sub ? room.sub : room.top))
+    return { ...none, blocked: slot.sub ? "The page's submenu in the header menu is full." : 'The top level of the header menu is full.' };
   return { ...none, blocked: null };
 }
 

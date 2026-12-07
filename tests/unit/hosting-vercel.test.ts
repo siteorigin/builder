@@ -14,8 +14,24 @@ import { chmodSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createVercelAdapter, deployedPath, PREVIEW_FIRST, productionUrl, VERCEL_API, type VercelAdapterOptions } from '../../src/main/hosting/vercel';
-import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest, type StagedServerBuild } from '../../src/main/hosting/provider';
+import {
+  createVercelAdapter,
+  deployedPath,
+  PREVIEW_FIRST,
+  productionUrl,
+  VERCEL_API,
+  type VercelAdapterOptions
+} from '../../src/main/hosting/vercel';
+import {
+  HostingError,
+  HostingUnreachable,
+  type DeployFile,
+  type DeployRequest,
+  type EnvTarget,
+  type ServerBuildArtifact,
+  type ServerDeployRequest,
+  type StagedServerBuild
+} from '../../src/main/hosting/provider';
 import { deployBuilt } from '../../src/main/hosting/publish';
 
 const TOKEN = 'vcp_SecretVercelToken0123456789abcdef';
@@ -58,7 +74,13 @@ interface FakeDeployment {
  */
 function fakeVercel() {
   const requests: Req[] = [];
-  const user: Record<string, unknown> = { id: 'user_sam', username: 'sam', name: 'Sam Example', email: 'sam@example.com', defaultTeamId: 'team_sam' };
+  const user: Record<string, unknown> = {
+    id: 'user_sam',
+    username: 'sam',
+    name: 'Sam Example',
+    email: 'sam@example.com',
+    defaultTeamId: 'team_sam'
+  };
   const teams = [
     { id: 'team_books', slug: 'bookshop', name: 'Bookshop team' },
     { id: 'team_sam', slug: 'sam-projects', name: 'Sam’s projects' },
@@ -67,7 +89,11 @@ function fakeVercel() {
   /** Projects by team ID ('' for the user's own scope). */
   const projects: Record<string, Record<string, unknown>[]> = {
     team_books: [
-      { id: 'prj_books', name: 'bookshop', targets: { production: { alias: ['bookshop-team.vercel.app', 'bookshop.vercel.app', 'books.example'] } } },
+      {
+        id: 'prj_books',
+        name: 'bookshop',
+        targets: { production: { alias: ['bookshop-team.vercel.app', 'bookshop.vercel.app', 'books.example'] } }
+      },
       { id: 'prj_draft', name: 'draft-site' }
     ],
     team_sam: [{ id: 'prj_folio', name: 'folio', alias: [{ domain: 'folio.vercel.app', target: 'PRODUCTION' }] }],
@@ -123,7 +149,8 @@ function fakeVercel() {
       const reply = custom && custom !== 'lost' && custom !== 'cut-off' ? custom : handle(req);
       if (custom === 'lost') throw new TypeError('fetch failed');
       // Taken, and its answer's headers arrived, but its body was cut off on the way.
-      if (custom === 'cut-off') return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), { status: reply.status });
+      if (custom === 'cut-off')
+        return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), { status: reply.status });
       return new Response(reply.json === undefined ? null : JSON.stringify(reply.json), { status: reply.status, headers: reply.headers });
     }
   };
@@ -142,8 +169,16 @@ function fakeVercel() {
     // A preview (#3882) is made for no target.
     target: (d.body.target as string | undefined) ?? null,
     aliasAssigned: d.aliasAssigned,
-    alias: d.aliases ?? (d.aliasAssigned ? (projects[d.teamId ?? '']!.find((p) => p.id === d.projectId)?.targets as { production?: { alias?: string[] } } | undefined)?.production?.alias ?? [`${d.name}.vercel.app`] : []),
-    aliasError: net.finish === 'ALIAS_ERROR' && d.readyState === 'READY' ? { code: 'domain_not_verified', message: 'The domain books.example is not verified' } : null,
+    alias:
+      d.aliases ??
+      (d.aliasAssigned
+        ? ((projects[d.teamId ?? '']!.find((p) => p.id === d.projectId)?.targets as { production?: { alias?: string[] } } | undefined)
+            ?.production?.alias ?? [`${d.name}.vercel.app`])
+        : []),
+    aliasError:
+      net.finish === 'ALIAS_ERROR' && d.readyState === 'READY'
+        ? { code: 'domain_not_verified', message: 'The domain books.example is not verified' }
+        : null,
     errorMessage: d.readyState === 'ERROR' ? 'The deployment could not be prepared' : null
   });
   const advance = (d: FakeDeployment) => {
@@ -151,13 +186,22 @@ function fakeVercel() {
       d.readyState = net.finish === 'ERROR' ? 'ERROR' : 'READY';
       d.polls = 0;
       // Only a deployment made for production (#3882) is given the project's domains.
-    } else if (d.readyState === 'READY' && !d.aliasAssigned && d.body.target === 'production' && net.finish === 'READY' && ++d.polls > net.aliasPolls) d.aliasAssigned = true;
+    } else if (
+      d.readyState === 'READY' &&
+      !d.aliasAssigned &&
+      d.body.target === 'production' &&
+      net.finish === 'READY' &&
+      ++d.polls > net.aliasPolls
+    )
+      d.aliasAssigned = true;
   };
   function handle(req: Req): { status: number; json?: unknown; headers?: Record<string, string> } {
-    if (req.auth !== `Bearer ${TOKEN}`) return { status: 403, json: { error: { code: 'forbidden', message: 'Not authorized', invalidToken: true } } };
+    if (req.auth !== `Bearer ${TOKEN}`)
+      return { status: 403, json: { error: { code: 'forbidden', message: 'Not authorized', invalidToken: true } } };
     const teamId = req.query.get('teamId');
     const scope = teamId ?? (user.defaultTeamId as string | null) ?? '';
-    if (teamId && !teams.some((t) => t.id === teamId)) return { status: 403, json: { error: { code: 'forbidden', message: 'You don’t have permission to access this team' } } };
+    if (teamId && !teams.some((t) => t.id === teamId))
+      return { status: 403, json: { error: { code: 'forbidden', message: 'You don’t have permission to access this team' } } };
     const p = req.path;
     if (req.method === 'GET' && p === '/v2/user') return { status: 200, json: { user } };
     if (req.method === 'GET' && p === '/v2/teams') {
@@ -171,7 +215,8 @@ function fakeVercel() {
     if (req.method === 'POST' && p === '/v11/projects') {
       const name = (req.json as { name: string }).name;
       const list = projects[scope]!;
-      if (list.some((x) => x.name === name)) return { status: 409, json: { error: { code: 'conflict', message: `Project "${name}" already exists, please use a new name.` } } };
+      if (list.some((x) => x.name === name))
+        return { status: 409, json: { error: { code: 'conflict', message: `Project "${name}" already exists, please use a new name.` } } };
       const made = { id: `prj_${list.length + 10}`, name, framework: null };
       list.push(made);
       return { status: 200, json: made };
@@ -180,7 +225,9 @@ function fakeVercel() {
     if (req.method === 'GET' && project) {
       const key = decodeURIComponent(project[1]!);
       const found = (projects[scope] ?? []).find((x) => x.id === key || x.name === key);
-      return found ? { status: 200, json: { accountId: scope || user.id, ...found } } : { status: 404, json: { error: { code: 'not_found', message: 'Project not found' } } };
+      return found
+        ? { status: 200, json: { accountId: scope || user.id, ...found } }
+        : { status: 404, json: { error: { code: 'not_found', message: 'Project not found' } } };
     }
     if (req.method === 'POST' && p === '/v2/files') {
       const bytes = req.bytes!;
@@ -191,10 +238,20 @@ function fakeVercel() {
     }
     if (req.method === 'POST' && p === '/v13/deployments') {
       const body = req.json as { name: string; project: string; files: { file: string; sha: string; size: number }[] };
-      if (!(projects[scope] ?? []).some((x) => x.id === body.project)) return { status: 404, json: { error: { code: 'not_found', message: 'Project not found' } } };
+      if (!(projects[scope] ?? []).some((x) => x.id === body.project))
+        return { status: 404, json: { error: { code: 'not_found', message: 'Project not found' } } };
       const missing = [...new Set(body.files.map((f) => f.sha).filter((s) => !has.has(s)))];
       if (missing.length) return { status: 400, json: { error: { code: 'missing_files', message: 'Missing files', missing } } };
-      const d: FakeDeployment = { id: `dpl_${deployments.size + 1}`, name: body.name, projectId: body.project, teamId: scope || null, body: req.json as Record<string, unknown>, readyState: 'QUEUED', polls: 0, aliasAssigned: false };
+      const d: FakeDeployment = {
+        id: `dpl_${deployments.size + 1}`,
+        name: body.name,
+        projectId: body.project,
+        teamId: scope || null,
+        body: req.json as Record<string, unknown>,
+        readyState: 'QUEUED',
+        polls: 0,
+        aliasAssigned: false
+      };
       deployments.set(d.id, d);
       return { status: 200, json: { ...deploymentJson(d), status: 'QUEUED' } };
     }
@@ -202,7 +259,8 @@ function fakeVercel() {
     if (req.method === 'GET' && one) {
       const d = deployments.get(decodeURIComponent(one[1]!));
       // A deployment is found only in its own scope.
-      if (!d || d.deleted || (scope || null) !== d.teamId) return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
+      if (!d || d.deleted || (scope || null) !== d.teamId)
+        return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
       advance(d);
       return { status: 200, json: deploymentJson(d) };
     }
@@ -210,7 +268,8 @@ function fakeVercel() {
     const aliasesOf = /^\/v2\/deployments\/([^/]+)\/aliases$/.exec(p);
     if (req.method === 'GET' && aliasesOf) {
       const d = deployments.get(decodeURIComponent(aliasesOf[1]!));
-      if (!d || d.deleted || (scope || null) !== d.teamId) return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
+      if (!d || d.deleted || (scope || null) !== d.teamId)
+        return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
       const json = deploymentJson(d);
       const names = [json.url, ...(Array.isArray(json.alias) ? json.alias : []), ...(d.assigned ?? [])];
       return { status: 200, json: { aliases: names.map((alias, i) => ({ uid: `al_${i}`, alias })) } };
@@ -218,9 +277,11 @@ function fakeVercel() {
     // A deployment removed (#3882): never the one a project's live site serves, which Vercel refuses.
     if (req.method === 'DELETE' && one) {
       const d = deployments.get(decodeURIComponent(one[1]!));
-      if (!d || d.deleted || (scope || null) !== d.teamId) return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
+      if (!d || d.deleted || (scope || null) !== d.teamId)
+        return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
       const live = (projects[scope] ?? []).find((x) => x.id === d.projectId) as { targets?: { production?: { id?: string } } } | undefined;
-      if (live?.targets?.production?.id === d.id) return { status: 400, json: { error: { code: 'bad_request', message: 'Cannot delete the current production deployment' } } };
+      if (live?.targets?.production?.id === d.id)
+        return { status: 400, json: { error: { code: 'bad_request', message: 'Cannot delete the current production deployment' } } };
       // Kept as removed, so the next deployment never takes its ID.
       d.deleted = true;
       return { status: 200, json: { uid: d.id, state: 'DELETED' } };
@@ -229,7 +290,8 @@ function fakeVercel() {
     if (req.method === 'PATCH' && cancel) {
       const d = deployments.get(decodeURIComponent(cancel[1]!));
       if (!d || (scope || null) !== d.teamId) return { status: 404 };
-      if (!BUILD.has(d.readyState)) return { status: 400, json: { error: { code: 'bad_request', message: 'Cannot cancel a deployment that is not building' } } };
+      if (!BUILD.has(d.readyState))
+        return { status: 400, json: { error: { code: 'bad_request', message: 'Cannot cancel a deployment that is not building' } } };
       d.readyState = 'CANCELED';
       return { status: 200, json: deploymentJson(d) };
     }
@@ -238,16 +300,29 @@ function fakeVercel() {
     const envProject = env ?? envOne;
     if (envProject) {
       const id = decodeURIComponent(envProject[1]!);
-      if (!(projects[scope] ?? []).some((x) => x.id === id)) return { status: 404, json: { error: { code: 'not_found', message: 'Project not found' } } };
+      if (!(projects[scope] ?? []).some((x) => x.id === id))
+        return { status: 404, json: { error: { code: 'not_found', message: 'Project not found' } } };
       const list = (envs[id] ??= []);
       if (env && req.method === 'GET') {
         // Values are never sent decrypted here, as decrypt=false asks; `until` is the index the next page starts at.
         const { items, pagination } = page(list, net.envPerPage, req.query);
-        return { status: 200, json: { envs: items.map((e) => ({ ...e, value: req.query.get('decrypt') === 'false' ? `enc:${e.id}` : e.value })), pagination } };
+        return {
+          status: 200,
+          json: { envs: items.map((e) => ({ ...e, value: req.query.get('decrypt') === 'false' ? `enc:${e.id}` : e.value })), pagination }
+        };
       }
       if (env && req.method === 'POST') {
         const b = req.json as { key: string; value: string; type: string; target: string[] };
-        if (list.some((e) => e.key === b.key && !e.gitBranch && e.target.some((t) => b.target.includes(t)))) return { status: 400, json: { error: { code: 'ENV_CONFLICT', message: `A variable with the name ${b.key} already exists for the target production (value ${b.value})` } } };
+        if (list.some((e) => e.key === b.key && !e.gitBranch && e.target.some((t) => b.target.includes(t))))
+          return {
+            status: 400,
+            json: {
+              error: {
+                code: 'ENV_CONFLICT',
+                message: `A variable with the name ${b.key} already exists for the target production (value ${b.value})`
+              }
+            }
+          };
         const made: FakeEnv = { id: `env_${list.length + 1}`, key: b.key, value: b.value, type: b.type, target: b.target };
         list.push(made);
         return { status: 201, json: { created: { ...made, value: '' }, failed: [] } };
@@ -321,7 +396,15 @@ const SITE = {
 
 function request(files: DeployFile[], over: Partial<DeployRequest> = {}): DeployRequest & { progress: Array<[number, number]> } {
   const progress: Array<[number, number]> = [];
-  return { accountId: 'team_books', siteId: 'prj_books', files, signal: new AbortController().signal, onProgress: (d, t) => progress.push([d, t]), progress, ...over };
+  return {
+    accountId: 'team_books',
+    siteId: 'prj_books',
+    files,
+    signal: new AbortController().signal,
+    onProgress: (d, t) => progress.push([d, t]),
+    progress,
+    ...over
+  };
 }
 
 async function rejection(p: Promise<unknown>): Promise<HostingError> {
@@ -360,7 +443,13 @@ describe('Vercel: connecting', () => {
       { id: 'team_books', name: 'Bookshop team' },
       { id: 'team_empty', name: 'No projects yet' }
     ]);
-    expect(listed.sites).toContainEqual({ id: 'prj_own', name: 'own-site', accountId: 'user_sam', kind: 'site', url: 'https://own-site.vercel.app/' });
+    expect(listed.sites).toContainEqual({
+      id: 'prj_own',
+      name: 'own-site',
+      accountId: 'user_sam',
+      kind: 'site',
+      url: 'https://own-site.vercel.app/'
+    });
     const own = net.requests.filter((r) => r.path === '/v10/projects' && !r.query.has('teamId'));
     expect(own).toHaveLength(1);
   });
@@ -372,14 +461,18 @@ describe('Vercel: connecting', () => {
     expect(refused.code).toBe('auth-rejected');
     expect(refused.message).not.toContain(wrong);
 
-    net.intercept = (r) => (r.path === '/v2/user' ? { status: 401, json: { error: { code: 'unauthorized', message: `Token ${TOKEN} has expired` } } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/v2/user' ? { status: 401, json: { error: { code: 'unauthorized', message: `Token ${TOKEN} has expired` } } } : undefined;
     const expired = await rejection(adapterFor(net).verifyToken(TOKEN));
     expect(expired).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('expired or been revoked') });
     expect(JSON.stringify({ ...expired, message: expired.message })).not.toContain(TOKEN);
 
     const down = fakeVercel();
     down.intercept = () => 'lost';
-    expect(await rejection(adapterFor(down).verifyToken(TOKEN))).toMatchObject({ code: 'failed', message: expect.stringContaining('could not be reached') });
+    expect(await rejection(adapterFor(down).verifyToken(TOKEN))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('could not be reached')
+    });
     // A lost answer is asked again, three times in all.
     expect(down.requests.map((r) => r.path)).toEqual(['/v2/user', '/v2/user', '/v2/user']);
   });
@@ -421,25 +514,39 @@ describe('Vercel: projects', () => {
     ]);
     // Every page read: nothing past them (#3073).
     expect(listed.partial).toBeUndefined();
-    const pages = net.requests.filter((r) => r.path === '/v10/projects' && r.query.get('teamId') === 'team_books').map((r) => r.query.get('until'));
+    const pages = net.requests
+      .filter((r) => r.path === '/v10/projects' && r.query.get('teamId') === 'team_books')
+      .map((r) => r.query.get('until'));
     expect(pages).toEqual([null, '1']);
   });
 
   it('leaves out a team the token cannot list projects in, and lists the rest', async () => {
     const net = fakeVercel();
-    net.intercept = (r) => (r.path === '/v10/projects' && r.query.get('teamId') === 'team_books' ? { status: 403, json: { error: { code: 'forbidden', message: 'SSO required' } } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/v10/projects' && r.query.get('teamId') === 'team_books'
+        ? { status: 403, json: { error: { code: 'forbidden', message: 'SSO required' } } }
+        : undefined;
     const listed = await adapterFor(net).listSites(TOKEN);
     expect(listed.accounts.map((a) => a.id)).toEqual(['team_sam', 'team_empty']);
     expect(listed.sites.map((s) => s.id)).toEqual(['prj_folio']);
     // A team gone since it was listed is left out the same way.
-    net.intercept = (r) => (r.path === '/v10/projects' && r.query.get('teamId') === 'team_empty' ? { status: 404, json: { error: { code: 'not_found' } } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/v10/projects' && r.query.get('teamId') === 'team_empty'
+        ? { status: 404, json: { error: { code: 'not_found' } } }
+        : undefined;
     expect((await adapterFor(net).listSites(TOKEN)).accounts.map((a) => a.id)).toEqual(['team_sam', 'team_books']);
     // Every team refused: said as the refusal, never as a token that reaches nothing.
     net.intercept = (r) => (r.path === '/v10/projects' ? { status: 403, json: { error: { code: 'forbidden' } } } : undefined);
     expect(await rejection(adapterFor(net).listSites(TOKEN))).toMatchObject({ code: 'auth-rejected' });
     // A token refused while projects are listed is still said as one, not left out.
-    net.intercept = (r) => (r.path === '/v10/projects' && r.query.get('teamId') === 'team_books' ? { status: 401, json: { error: { code: 'unauthorized' } } } : undefined);
-    expect(await rejection(adapterFor(net).listSites(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('expired or been revoked') });
+    net.intercept = (r) =>
+      r.path === '/v10/projects' && r.query.get('teamId') === 'team_books'
+        ? { status: 401, json: { error: { code: 'unauthorized' } } }
+        : undefined;
+    expect(await rejection(adapterFor(net).listSites(TOKEN))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('expired or been revoked')
+    });
   });
 
   it('picks the production address to show: a custom domain, then the project’s own .vercel.app, then the shortest', () => {
@@ -471,7 +578,10 @@ describe('Vercel: projects', () => {
   it('refuses a name that is no project name, a name taken, and a team out of reach, saying what to do', async () => {
     const net = fakeVercel();
     const adapter = adapterFor(net);
-    for (const name of ['', 'two words', 'a---b', 'x'.repeat(101), 'café']) expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name, kind: 'site' }))).toMatchObject({ code: 'invalid' });
+    for (const name of ['', 'two words', 'a---b', 'x'.repeat(101), 'café'])
+      expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name, kind: 'site' }))).toMatchObject({
+        code: 'invalid'
+      });
     expect(net.requests).toEqual([]);
     // The token pasted as a name is never sent, nor said back.
     const pasted = await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: TOKEN, kind: 'site' }));
@@ -484,7 +594,10 @@ describe('Vercel: projects', () => {
     expect(away).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('scope') });
     // A made project is never asked for twice: a lost answer may mean it was made.
     net.intercept = (r) => (r.path === '/v11/projects' ? 'lost' : undefined);
-    expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: 'lost-one', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringContaining('Look for lost-one') });
+    expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: 'lost-one', kind: 'site' }))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('Look for lost-one')
+    });
     expect(net.requests.filter((r) => r.path === '/v11/projects' && (r.json as { name: string }).name === 'lost-one')).toHaveLength(1);
   });
 });
@@ -535,7 +648,9 @@ describe('Vercel: checking the target before a publish builds (#2652)', () => {
     off.abort();
     expect(await rejection(check)).toMatchObject({ code: 'cancelled' });
     const moved = fakeVercel();
-    expect(await rejection(adapterFor(moved).checkTarget!(TOKEN, { ...target, accountId: 'user_sam', siteId: 'prj_folio' }, signal()))).toMatchObject({ code: 'not-found', message: expect.stringContaining('team') });
+    expect(
+      await rejection(adapterFor(moved).checkTarget!(TOKEN, { ...target, accountId: 'user_sam', siteId: 'prj_folio' }, signal()))
+    ).toMatchObject({ code: 'not-found', message: expect.stringContaining('team') });
     expect(moved.requests.map((r) => r.path)).toEqual(['/v2/user']);
   });
 
@@ -545,10 +660,16 @@ describe('Vercel: checking the target before a publish builds (#2652)', () => {
     const refused = await rejection(a.checkTarget!('vcp_revoked', target, signal()));
     expect(refused.code).toBe('auth-rejected');
     net.intercept = (r) => (r.path === '/v9/projects/prj_books' ? { status: 401, json: { error: { code: 'unauthorized' } } } : undefined);
-    expect(await rejection(a.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Connect Vercel again') });
+    expect(await rejection(a.checkTarget!(TOKEN, target, signal()))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Connect Vercel again')
+    });
     net.intercept = null;
     expect(await rejection(a.checkTarget!(TOKEN, { ...target, siteId: 'prj_gone' }, signal()))).toMatchObject({ code: 'not-found' });
-    net.intercept = (r) => (r.path === '/v9/projects/prj_books' ? { status: 200, json: { id: 'prj_books', name: 'bookshop', accountId: 'team_other' } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/v9/projects/prj_books'
+        ? { status: 200, json: { id: 'prj_books', name: 'bookshop', accountId: 'team_other' } }
+        : undefined;
     expect(await rejection(a.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'not-found' });
     net.intercept = () => ({ status: 502 });
     const before = net.requests.length;
@@ -577,11 +698,26 @@ describe('Vercel: deploying', () => {
       project: 'prj_books',
       target: 'production',
       files: files.map((f) => ({ file: f.path === 'vercel.json' ? 'vercel.json' : `site/${f.path}`, sha: f.sha1, size: f.size })),
-      projectSettings: { framework: null, installCommand: '', buildCommand: '', devCommand: null, outputDirectory: 'site', rootDirectory: null }
+      projectSettings: {
+        framework: null,
+        installCommand: '',
+        buildCommand: '',
+        devCommand: null,
+        outputDirectory: 'site',
+        rootDirectory: null
+      }
     });
     // vercel.json stays at the deployment's root, for Vercel to read its redirects and headers; the rest is served from site/.
-    expect((asks[1]!.json as { files: { file: string }[] }).files.map((f) => f.file)).toEqual(['site/index.html', 'site/about/index.html', 'vercel.json', 'site/_app/immutable/app.js', 'site/copy/index.html']);
-    expect(net.uploads.map((u) => u.sha).sort()).toEqual([sha1(SITE['index.html']), sha1(SITE['about/index.html']), sha1(SITE['vercel.json'])].sort());
+    expect((asks[1]!.json as { files: { file: string }[] }).files.map((f) => f.file)).toEqual([
+      'site/index.html',
+      'site/about/index.html',
+      'vercel.json',
+      'site/_app/immutable/app.js',
+      'site/copy/index.html'
+    ]);
+    expect(net.uploads.map((u) => u.sha).sort()).toEqual(
+      [sha1(SITE['index.html']), sha1(SITE['about/index.html']), sha1(SITE['vercel.json'])].sort()
+    );
     expect(net.uploads.every((u) => u.teamId === 'team_books' && sha1(u.bytes) === u.sha)).toBe(true);
     // Progress counts the website's files Vercel has: the app.js it had, then each upload (index.html twice over).
     expect(req.progress[0]).toEqual([1, 5]);
@@ -607,7 +743,10 @@ describe('Vercel: deploying', () => {
     net.user.defaultTeamId = null;
     net.projects[''] = [{ id: 'prj_own', name: 'own-site' }];
     const { files } = filesOf({ 'index.html': 'hello' });
-    expect(await adapterFor(net).deployFiles(TOKEN, request(files, { accountId: 'user_sam', siteId: 'prj_own' }))).toEqual({ deployId: 'dpl_1', url: 'https://own-site.vercel.app/' });
+    expect(await adapterFor(net).deployFiles(TOKEN, request(files, { accountId: 'user_sam', siteId: 'prj_own' }))).toEqual({
+      deployId: 'dpl_1',
+      url: 'https://own-site.vercel.app/'
+    });
     expect(net.requests.filter((r) => r.path !== '/v2/user').every((r) => !r.query.has('teamId'))).toBe(true);
   });
 
@@ -615,10 +754,16 @@ describe('Vercel: deploying', () => {
     const net = fakeVercel();
     net.finish = 'ERROR';
     const { files } = filesOf({ 'index.html': 'hello' });
-    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('could not be prepared') });
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('could not be prepared')
+    });
     const again = fakeVercel();
     again.finish = 'ALIAS_ERROR';
-    expect(await rejection(adapterFor(again).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('not verified') });
+    expect(await rejection(adapterFor(again).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'outcome-unknown',
+      message: expect.stringContaining('not verified')
+    });
     // Nothing to call off: it is ready.
     expect(again.requests.filter((r) => r.path.endsWith('/cancel'))).toEqual([]);
   });
@@ -635,9 +780,16 @@ describe('Vercel: deploying', () => {
         const d = net.deployments.get('dpl_1')!;
         d.readyState = 'READY';
         d.aliasAssigned = true;
-        return { status: 200, json: { id: 'dpl_1', name: 'bookshop', url: 'bookshop-abc123.vercel.app', readyState: 'READY', aliasAssigned: true, alias: [] } };
+        return {
+          status: 200,
+          json: { id: 'dpl_1', name: 'bookshop', url: 'bookshop-abc123.vercel.app', readyState: 'READY', aliasAssigned: true, alias: [] }
+        };
       }
-      if (r.method === 'GET' && r.path === '/v9/projects/bookshop') return { status: 200, json: { id: 'prj_books', name: 'bookshop', targets: { production: { id: served, alias: ['books.example'] } } } };
+      if (r.method === 'GET' && r.path === '/v9/projects/bookshop')
+        return {
+          status: 200,
+          json: { id: 'prj_books', name: 'bookshop', targets: { production: { id: served, alias: ['books.example'] } } }
+        };
       return undefined;
     };
     let served = 'dpl_1';
@@ -646,14 +798,22 @@ describe('Vercel: deploying', () => {
     net.deployments.clear();
     served = 'dpl_older';
     // It names the deployment it made, which Check what's live looks for (#2656).
-    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'outcome-unknown', deployId: expect.stringMatching(/^dpl_/) });
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'outcome-unknown',
+      deployId: expect.stringMatching(/^dpl_/)
+    });
   });
 
   it('refuses a binding to the user’s own scope once the account has a default team, and a project in another account', async () => {
     const net = fakeVercel();
     const { files } = filesOf({ 'index.html': 'hello' });
-    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files, { accountId: 'user_sam', siteId: 'prj_folio' })))).toMatchObject({ code: 'not-found', message: expect.stringContaining('team') });
-    net.intercept = (r) => (r.path === '/v9/projects/prj_books' ? { status: 200, json: { id: 'prj_books', name: 'bookshop', accountId: 'team_other' } } : undefined);
+    expect(
+      await rejection(adapterFor(net).deployFiles(TOKEN, request(files, { accountId: 'user_sam', siteId: 'prj_folio' })))
+    ).toMatchObject({ code: 'not-found', message: expect.stringContaining('team') });
+    net.intercept = (r) =>
+      r.path === '/v9/projects/prj_books'
+        ? { status: 200, json: { id: 'prj_books', name: 'bookshop', accountId: 'team_other' } }
+        : undefined;
     expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'not-found' });
     expect(net.requests.filter((r) => r.path === '/v13/deployments' || r.path === '/v2/files')).toEqual([]);
   });
@@ -661,7 +821,9 @@ describe('Vercel: deploying', () => {
   it('refuses outright, before anything is sent, a project gone and a revoked token, without the token', async () => {
     const net = fakeVercel();
     const { files } = filesOf({ 'index.html': 'hello' });
-    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files, { siteId: 'prj_gone' })))).toMatchObject({ code: 'not-found' });
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files, { siteId: 'prj_gone' })))).toMatchObject({
+      code: 'not-found'
+    });
     const wrong = `${TOKEN}x`;
     const revoked = await rejection(adapterFor(net).deployFiles(wrong, request(files)));
     expect(revoked.code).toBe('auth-rejected');
@@ -671,20 +833,37 @@ describe('Vercel: deploying', () => {
 
   it('says a refused deployment as Vercel said it, with the token taken out, and a plan limit as one', async () => {
     const net = fakeVercel();
-    net.intercept = (r) => (r.path === '/v13/deployments' && r.method === 'POST' ? { status: 400, json: { error: { code: 'too_many_files', message: 'Too many files: 20000 is more than 15000' } } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/v13/deployments' && r.method === 'POST'
+        ? { status: 400, json: { error: { code: 'too_many_files', message: 'Too many files: 20000 is more than 15000' } } }
+        : undefined;
     const { files } = filesOf({ 'index.html': 'hello' });
     const refused = await rejection(adapterFor(net).deployFiles(TOKEN, request(files)));
     expect(refused).toMatchObject({ code: 'failed', message: expect.stringContaining('Too many files') });
     expect(refused.message).not.toContain(TOKEN);
     // The token escaped, or a part of it, is no safer: Vercel's words are left out.
-    for (const echo of [TOKEN, `%${TOKEN.charCodeAt(0).toString(16)}${TOKEN.slice(1)}`, `\\u00${TOKEN.charCodeAt(0).toString(16)}${TOKEN.slice(1)}`, TOKEN.slice(5, 25)]) {
-      net.intercept = (r) => (r.path === '/v13/deployments' && r.method === 'POST' ? { status: 400, json: { error: { code: 'bad_request', message: `Bad token ${echo}` } } } : undefined);
+    for (const echo of [
+      TOKEN,
+      `%${TOKEN.charCodeAt(0).toString(16)}${TOKEN.slice(1)}`,
+      `\\u00${TOKEN.charCodeAt(0).toString(16)}${TOKEN.slice(1)}`,
+      TOKEN.slice(5, 25)
+    ]) {
+      net.intercept = (r) =>
+        r.path === '/v13/deployments' && r.method === 'POST'
+          ? { status: 400, json: { error: { code: 'bad_request', message: `Bad token ${echo}` } } }
+          : undefined;
       const hidden = await rejection(adapterFor(net).deployFiles(TOKEN, request(files)));
       expect(hidden.message).not.toContain('Bad token');
       expect(hidden.message).not.toContain(TOKEN.slice(5, 25));
     }
-    net.intercept = (r) => (r.path === '/v13/deployments' && r.method === 'POST' ? { status: 402, json: { error: { code: 'payment_required', message: 'Upgrade to Pro' } } } : undefined);
-    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('plan') });
+    net.intercept = (r) =>
+      r.path === '/v13/deployments' && r.method === 'POST'
+        ? { status: 402, json: { error: { code: 'payment_required', message: 'Upgrade to Pro' } } }
+        : undefined;
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('plan')
+    });
   });
 
   it('never asks again for a deployment whose answer was lost: it may be live', async () => {
@@ -705,13 +884,18 @@ describe('Vercel: deploying', () => {
     const net = fakeVercel();
     const { files } = filesOf({ 'index.html': 'hello' });
     net.has.add(files[0]!.sha1);
-    net.intercept = (r) => (r.path === '/v13/deployments' && r.method === 'POST' ? { status: 429, json: { error: { code: 'rate_limit_exceeded' } }, headers: { 'retry-after': '5' } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/v13/deployments' && r.method === 'POST'
+        ? { status: 429, json: { error: { code: 'rate_limit_exceeded' } }, headers: { 'retry-after': '5' } }
+        : undefined;
     const ac = new AbortController();
     const waiting: VercelAdapterOptions['sleep'] = (_ms, signal) => {
       ac.abort();
       return Promise.reject(signal.reason);
     };
-    expect(await rejection(adapterFor(net, { sleep: waiting }).deployFiles(TOKEN, request(files, { signal: ac.signal })))).toMatchObject({ code: 'cancelled' });
+    expect(await rejection(adapterFor(net, { sleep: waiting }).deployFiles(TOKEN, request(files, { signal: ac.signal })))).toMatchObject({
+      code: 'cancelled'
+    });
     expect(net.requests.filter((r) => r.path === '/v13/deployments')).toHaveLength(1);
   });
 
@@ -719,7 +903,10 @@ describe('Vercel: deploying', () => {
     const net = fakeVercel();
     const { files } = filesOf({ 'index.html': 'hello' });
     net.has.add(files[0]!.sha1);
-    net.intercept = (r) => (r.path === '/v13/deployments' && r.method === 'POST' ? { status: 429, json: { error: { code: 'rate_limit_exceeded' } }, headers: { 'retry-after': '1' } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/v13/deployments' && r.method === 'POST'
+        ? { status: 429, json: { error: { code: 'rate_limit_exceeded' } }, headers: { 'retry-after': '1' } }
+        : undefined;
     const stop = new HostingError('failed', 'Password protected is on.');
     const beforeRetry = () => {
       throw stop;
@@ -735,7 +922,8 @@ describe('Vercel: deploying', () => {
     net.intercept = (r) => {
       if (r.path !== '/v2/files') return undefined;
       if (r.digest === sha1(SITE['index.html']) && lost++ === 0) return 'lost';
-      if (r.digest === sha1(SITE['vercel.json']) && limited++ === 0) return { status: 429, json: { error: { code: 'rate_limit_exceeded' } }, headers: { 'retry-after': '1' } };
+      if (r.digest === sha1(SITE['vercel.json']) && limited++ === 0)
+        return { status: 429, json: { error: { code: 'rate_limit_exceeded' } }, headers: { 'retry-after': '1' } };
       return undefined;
     };
     const { files } = filesOf(SITE);
@@ -744,22 +932,42 @@ describe('Vercel: deploying', () => {
     expect(limited).toBe(2);
 
     const refused = fakeVercel();
-    refused.intercept = (r) => (r.path === '/v2/files' ? { status: 400, json: { error: { code: 'file_too_large', message: 'File too large' } } } : undefined);
-    expect(await rejection(adapterFor(refused).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('File too large') });
+    refused.intercept = (r) =>
+      r.path === '/v2/files' ? { status: 400, json: { error: { code: 'file_too_large', message: 'File too large' } } } : undefined;
+    expect(await rejection(adapterFor(refused).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('File too large')
+    });
     // Nothing was asked for after the refusal: no deployment was made.
     expect(refused.deployments.size).toBe(0);
 
     // A file Vercel can't find names no project: never said as the project being gone (#3073).
     const lostFile = fakeVercel();
     lostFile.intercept = (r) => (r.path === '/v2/files' ? { status: 404, json: { error: { code: 'not_found' } } } : undefined);
-    expect(await rejection(adapterFor(lostFile).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('error 404') });
+    expect(await rejection(adapterFor(lostFile).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('error 404')
+    });
   });
 
   it('says a file changed after it was checked, and uploads none of it', async () => {
     const net = fakeVercel();
     const { files } = filesOf({ 'index.html': 'hello' });
-    const changed = [{ ...files[0]!, read: async () => Promise.reject(new (await import('../../src/main/hosting/publish')).DeployListError('index.html changed after the website was checked, so it was not uploaded.')) }];
-    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(changed)))).toMatchObject({ code: 'failed', message: 'index.html changed after the website was checked, so it was not uploaded.' });
+    const changed = [
+      {
+        ...files[0]!,
+        read: async () =>
+          Promise.reject(
+            new (await import('../../src/main/hosting/publish')).DeployListError(
+              'index.html changed after the website was checked, so it was not uploaded.'
+            )
+          )
+      }
+    ];
+    expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(changed)))).toMatchObject({
+      code: 'failed',
+      message: 'index.html changed after the website was checked, so it was not uploaded.'
+    });
     expect(net.uploads).toEqual([]);
     expect(net.deployments.size).toBe(0);
   });
@@ -820,7 +1028,9 @@ describe('Vercel: deploying', () => {
       if (r.path.endsWith('/cancel')) return 'lost';
       return undefined;
     };
-    expect(await rejection(adapterFor(lost).deployFiles(TOKEN, request(files, { signal: ac2.signal })))).toMatchObject({ code: 'outcome-unknown' });
+    expect(await rejection(adapterFor(lost).deployFiles(TOKEN, request(files, { signal: ac2.signal })))).toMatchObject({
+      code: 'outcome-unknown'
+    });
 
     // Too late to call off: it is ready and live, so it is returned.
     const live = fakeVercel();
@@ -837,7 +1047,9 @@ describe('Vercel: deploying', () => {
       if (polls++ === 1) ac3.abort();
       return signal.aborted ? Promise.reject(signal.reason) : Promise.resolve();
     };
-    expect(await adapterFor(live, { sleep: slowFirst }).deployFiles(TOKEN, request(files, { siteId: 'prj_books', signal: ac3.signal }))).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+    expect(
+      await adapterFor(live, { sleep: slowFirst }).deployFiles(TOKEN, request(files, { siteId: 'prj_books', signal: ac3.signal }))
+    ).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
   });
 
   it('calls off a deployment that takes too long, and says so', async () => {
@@ -845,8 +1057,17 @@ describe('Vercel: deploying', () => {
     const { files } = filesOf({ 'index.html': 'hello' });
     net.has.add(files[0]!.sha1);
     net.buildPolls = Infinity;
-    const adapter = adapterFor(net, { deployMs: 30, sleep: (ms, signal) => new Promise((res, rej) => (signal.aborted ? rej(signal.reason) : signal.addEventListener('abort', () => rej(signal.reason), { once: true }))) });
-    expect(await rejection(adapter.deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('took too long') });
+    const adapter = adapterFor(net, {
+      deployMs: 30,
+      sleep: (ms, signal) =>
+        new Promise((res, rej) =>
+          signal.aborted ? rej(signal.reason) : signal.addEventListener('abort', () => rej(signal.reason), { once: true })
+        )
+    });
+    expect(await rejection(adapter.deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('took too long')
+    });
     expect(net.deployments.get('dpl_1')!.readyState).toBe('CANCELED');
   });
 });
@@ -854,25 +1075,54 @@ describe('Vercel: deploying', () => {
 describe('Vercel: what a project serves (#2656)', () => {
   const target = { accountId: 'team_books', kind: 'site' as const, siteId: 'prj_books' };
   /** A project whose production domains point at `aliases` (by domain), each deployment made at `made`. */
-  const serving = (net: ReturnType<typeof fakeVercel>, aliases: Record<string, string | null>, extra: Array<Record<string, unknown>> = []) => {
+  const serving = (
+    net: ReturnType<typeof fakeVercel>,
+    aliases: Record<string, string | null>,
+    extra: Array<Record<string, unknown>> = []
+  ) => {
     net.intercept = (r) => {
       if (r.method === 'GET' && r.path === '/v9/projects/prj_books/domains')
-        return { status: 200, json: { domains: [...Object.keys(aliases).map((name) => ({ name, verified: true, redirect: null, gitBranch: null })), ...extra], pagination: { next: null } } };
+        return {
+          status: 200,
+          json: {
+            domains: [...Object.keys(aliases).map((name) => ({ name, verified: true, redirect: null, gitBranch: null })), ...extra],
+            pagination: { next: null }
+          }
+        };
       const alias = /^\/v4\/aliases\/(.+)$/.exec(r.path);
       if (r.method === 'GET' && alias) {
         const to = aliases[decodeURIComponent(alias[1])];
-        return to ? { status: 200, json: { alias: alias[1], deploymentId: to, projectId: 'prj_books' } } : { status: 404, json: { error: { code: 'not_found' } } };
+        return to
+          ? { status: 200, json: { alias: alias[1], deploymentId: to, projectId: 'prj_books' } }
+          : { status: 404, json: { error: { code: 'not_found' } } };
       }
       const d = /^\/v13\/deployments\/(dpl_[a-z0-9]+)$/.exec(r.path);
-      if (r.method === 'GET' && d) return { status: 200, json: { id: d[1], name: 'bookshop', readyState: 'READY', createdAt: Date.UTC(2026, 10, 20, 9, 30), ready: Date.UTC(2026, 10, 20, 9, 31) } };
+      if (r.method === 'GET' && d)
+        return {
+          status: 200,
+          json: {
+            id: d[1],
+            name: 'bookshop',
+            readyState: 'READY',
+            createdAt: Date.UTC(2026, 10, 20, 9, 30),
+            ready: Date.UTC(2026, 10, 20, 9, 31)
+          }
+        };
       return undefined;
     };
   };
 
   it('names the deployment its production domains point at, followed through a rollback, with its address', async () => {
     const net = fakeVercel();
-    serving(net, { 'books.example': 'dpl_rolled', 'bookshop.vercel.app': 'dpl_rolled' }, [{ name: 'old.books.example', redirect: 'books.example' }, { name: 'preview.books.example', gitBranch: 'dev' }]);
-    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_rolled', deployedAt: '2026-11-20T09:31:00.000Z', url: 'https://books.example/' });
+    serving(net, { 'books.example': 'dpl_rolled', 'bookshop.vercel.app': 'dpl_rolled' }, [
+      { name: 'old.books.example', redirect: 'books.example' },
+      { name: 'preview.books.example', gitBranch: 'dev' }
+    ]);
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({
+      deployId: 'dpl_rolled',
+      deployedAt: '2026-11-20T09:31:00.000Z',
+      url: 'https://books.example/'
+    });
     // Only production domains of the project, in its team, and no redirect or branch domain is asked about.
     const asked = net.requests.filter((r) => r.path.startsWith('/v4/aliases/')).map((r) => r.path);
     expect(asked).toEqual(['/v4/aliases/books.example', '/v4/aliases/bookshop.vercel.app']);
@@ -882,12 +1132,22 @@ describe('Vercel: what a project serves (#2656)', () => {
   it('names the project’s production deployment when no domain can be asked about, as a wildcard domain alone', async () => {
     const net = fakeVercel();
     net.intercept = (r) => {
-      if (r.method === 'GET' && r.path === '/v9/projects/prj_books/domains') return { status: 200, json: { domains: [{ name: '*.books.example', verified: true }], pagination: { next: null } } };
-      if (r.method === 'GET' && r.path === '/v9/projects/prj_books') return { status: 200, json: { id: 'prj_books', name: 'bookshop', targets: { production: { id: 'dpl_wild', alias: ['bookshop.vercel.app'] } } } };
-      if (r.method === 'GET' && r.path === '/v13/deployments/dpl_wild') return { status: 200, json: { id: 'dpl_wild', readyState: 'READY', createdAt: Date.UTC(2026, 10, 20, 9, 30) } };
+      if (r.method === 'GET' && r.path === '/v9/projects/prj_books/domains')
+        return { status: 200, json: { domains: [{ name: '*.books.example', verified: true }], pagination: { next: null } } };
+      if (r.method === 'GET' && r.path === '/v9/projects/prj_books')
+        return {
+          status: 200,
+          json: { id: 'prj_books', name: 'bookshop', targets: { production: { id: 'dpl_wild', alias: ['bookshop.vercel.app'] } } }
+        };
+      if (r.method === 'GET' && r.path === '/v13/deployments/dpl_wild')
+        return { status: 200, json: { id: 'dpl_wild', readyState: 'READY', createdAt: Date.UTC(2026, 10, 20, 9, 30) } };
       return undefined;
     };
-    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_wild', deployedAt: '2026-11-20T09:30:00.000Z', url: 'https://bookshop.vercel.app/' });
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({
+      deployId: 'dpl_wild',
+      deployedAt: '2026-11-20T09:30:00.000Z',
+      url: 'https://bookshop.vercel.app/'
+    });
   });
 
   it('says nothing is live when no domain points anywhere, and refuses domains that disagree', async () => {
@@ -895,8 +1155,12 @@ describe('Vercel: what a project serves (#2656)', () => {
     serving(net, { 'bookshop.vercel.app': null });
     expect(await adapterFor(net).liveDeployment(TOKEN, target)).toBeNull();
     serving(net, { 'books.example': 'dpl_a', 'bookshop.vercel.app': 'dpl_b' });
-    expect(await rejection(adapterFor(net).liveDeployment(TOKEN, target))).toMatchObject({ code: 'failed', message: expect.stringContaining('point at different deployments') });
-    net.intercept = (r) => (r.path === '/v9/projects/prj_books/domains' ? { status: 404, json: { error: { code: 'not_found' } } } : undefined);
+    expect(await rejection(adapterFor(net).liveDeployment(TOKEN, target))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('point at different deployments')
+    });
+    net.intercept = (r) =>
+      r.path === '/v9/projects/prj_books/domains' ? { status: 404, json: { error: { code: 'not_found' } } } : undefined;
     expect(await rejection(adapterFor(net).liveDeployment(TOKEN, target))).toMatchObject({ code: 'not-found' });
   });
 
@@ -913,11 +1177,26 @@ describe('Vercel: what a project serves (#2656)', () => {
     serving(net, { 'books.example': 'dpl_live' });
     const serve = net.intercept!;
     let paused = false;
-    net.intercept = (r) => (r.method === 'GET' && r.path === '/v9/projects/prj_books' ? { status: 200, json: { id: 'prj_books', name: 'bookshop', paused, targets: { production: { id: 'dpl_live', alias: ['books.example'] } } } } : serve(r));
-    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_live', deployedAt: '2026-11-20T09:31:00.000Z', url: 'https://books.example/' });
+    net.intercept = (r) =>
+      r.method === 'GET' && r.path === '/v9/projects/prj_books'
+        ? {
+            status: 200,
+            json: { id: 'prj_books', name: 'bookshop', paused, targets: { production: { id: 'dpl_live', alias: ['books.example'] } } }
+          }
+        : serve(r);
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({
+      deployId: 'dpl_live',
+      deployedAt: '2026-11-20T09:31:00.000Z',
+      url: 'https://books.example/'
+    });
     // Paused: visitors get Vercel's error, whatever deployment its domains point at.
     paused = true;
-    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_live', deployedAt: '2026-11-20T09:31:00.000Z', url: 'https://books.example/', whole: false });
+    expect(await adapterFor(net).liveDeployment(TOKEN, target)).toEqual({
+      deployId: 'dpl_live',
+      deployedAt: '2026-11-20T09:31:00.000Z',
+      url: 'https://books.example/',
+      whole: false
+    });
   });
 
   it('asks for a new deployment, never one Vercel has of the same files, only when published anyway (#2651)', async () => {
@@ -943,12 +1222,19 @@ describe('Vercel: what is refused before anything is sent, and answers read leni
     ]) {
       const net = fakeVercel();
       const { files } = filesOf({ 'index.html': 'hello', 'vercel.json': config! });
-      expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining(said!) });
+      expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining(said!)
+      });
       expect(net.requests).toEqual([]);
     }
     // Routing alone is what it is for; a vercel.json further down is a file of the site.
     const net = fakeVercel();
-    const { files } = filesOf({ 'index.html': 'hello', 'vercel.json': '{"cleanUrls":true,"headers":[],"rewrites":[]}', 'docs/vercel.json': '{"outputDirectory":"x"}' });
+    const { files } = filesOf({
+      'index.html': 'hello',
+      'vercel.json': '{"cleanUrls":true,"headers":[],"rewrites":[]}',
+      'docs/vercel.json': '{"outputDirectory":"x"}'
+    });
     expect(await adapterFor(net).deployFiles(TOKEN, request(files))).toMatchObject({ deployId: 'dpl_1' });
   });
 
@@ -959,15 +1245,24 @@ describe('Vercel: what is refused before anything is sent, and answers read leni
     const { files } = filesOf({ 'index.html': 'hello' });
     for (const missing of [['f'.repeat(40)], ['not-a-sha'], []]) {
       const odd = fakeVercel();
-      odd.intercept = (r) => (r.path === '/v13/deployments' && r.method === 'POST' ? { status: 400, json: { error: { code: 'missing_files', missing } } } : undefined);
+      odd.intercept = (r) =>
+        r.path === '/v13/deployments' && r.method === 'POST'
+          ? { status: 400, json: { error: { code: 'missing_files', missing } } }
+          : undefined;
       expect(await rejection(adapterFor(odd).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed' });
       expect(odd.requests.filter((r) => r.path === '/v2/files')).toEqual([]);
       expect(odd.requests.filter((r) => r.path === '/v13/deployments')).toHaveLength(1);
     }
     // Still missing once uploaded: asked twice in all, uploaded once.
     const stuck = fakeVercel();
-    stuck.intercept = (r) => (r.path === '/v13/deployments' && r.method === 'POST' ? { status: 400, json: { error: { code: 'missing_files', missing: [files[0]!.sha1] } } } : undefined);
-    expect(await rejection(adapterFor(stuck).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('still said files were missing') });
+    stuck.intercept = (r) =>
+      r.path === '/v13/deployments' && r.method === 'POST'
+        ? { status: 400, json: { error: { code: 'missing_files', missing: [files[0]!.sha1] } } }
+        : undefined;
+    expect(await rejection(adapterFor(stuck).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('still said files were missing')
+    });
     expect(stuck.requests.filter((r) => r.path === '/v13/deployments')).toHaveLength(2);
     expect(stuck.uploads).toHaveLength(1);
   });
@@ -976,8 +1271,15 @@ describe('Vercel: what is refused before anything is sent, and answers read leni
     const net = fakeVercel();
     const { files } = filesOf({ 'index.html': 'hello' });
     net.has.add(files[0]!.sha1);
-    const replies = [{ state: 'BUILDING' }, { readyState: 'SOMETHING_NEW' }, { state: 'READY', aliasAssigned: 1764500000000, alias: ['bookshop.vercel.app'] }];
-    net.intercept = (r) => (r.method === 'GET' && r.path === '/v13/deployments/dpl_1' ? { status: 200, json: { id: 'dpl_1', name: 'bookshop', ...replies.shift() } } : undefined);
+    const replies = [
+      { state: 'BUILDING' },
+      { readyState: 'SOMETHING_NEW' },
+      { state: 'READY', aliasAssigned: 1764500000000, alias: ['bookshop.vercel.app'] }
+    ];
+    net.intercept = (r) =>
+      r.method === 'GET' && r.path === '/v13/deployments/dpl_1'
+        ? { status: 200, json: { id: 'dpl_1', name: 'bookshop', ...replies.shift() } }
+        : undefined;
     expect(await adapterFor(net).deployFiles(TOKEN, request(files))).toEqual({ deployId: 'dpl_1', url: 'https://bookshop.vercel.app/' });
     expect(net.requests.filter((r) => r.path.endsWith('/cancel'))).toEqual([]);
   });
@@ -986,8 +1288,14 @@ describe('Vercel: what is refused before anything is sent, and answers read leni
     const net = fakeVercel();
     const { files } = filesOf({ 'index.html': 'hello' });
     net.has.add(files[0]!.sha1);
-    net.intercept = (r) => (r.method === 'GET' && r.path === '/v13/deployments/dpl_1' ? { status: 200, json: { id: 'dpl_1', readyState: 'BUILD_ERROR', errorMessage: 'Output folder missing' } } : undefined);
-    expect(await rejection(adapterFor(net, { deployMs: 60_000 }).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringContaining('Output folder missing') });
+    net.intercept = (r) =>
+      r.method === 'GET' && r.path === '/v13/deployments/dpl_1'
+        ? { status: 200, json: { id: 'dpl_1', readyState: 'BUILD_ERROR', errorMessage: 'Output folder missing' } }
+        : undefined;
+    expect(await rejection(adapterFor(net, { deployMs: 60_000 }).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('Output folder missing')
+    });
   });
 
   it('takes the address from the project only from its production target, never a domain it merely has', async () => {
@@ -995,8 +1303,18 @@ describe('Vercel: what is refused before anything is sent, and answers read leni
     const { files } = filesOf({ 'index.html': 'hello' });
     net.has.add(files[0]!.sha1);
     net.intercept = (r) => {
-      if (r.method === 'GET' && r.path === '/v13/deployments/dpl_1') return { status: 200, json: { id: 'dpl_1', name: 'bookshop', readyState: 'READY', aliasAssigned: true, alias: [] } };
-      if (r.method === 'GET' && r.path === '/v9/projects/bookshop') return { status: 200, json: { id: 'prj_books', name: 'bookshop', targets: { production: { id: 'dpl_1', alias: [] } }, alias: [{ domain: 'old.example', target: 'PRODUCTION' }] } };
+      if (r.method === 'GET' && r.path === '/v13/deployments/dpl_1')
+        return { status: 200, json: { id: 'dpl_1', name: 'bookshop', readyState: 'READY', aliasAssigned: true, alias: [] } };
+      if (r.method === 'GET' && r.path === '/v9/projects/bookshop')
+        return {
+          status: 200,
+          json: {
+            id: 'prj_books',
+            name: 'bookshop',
+            targets: { production: { id: 'dpl_1', alias: [] } },
+            alias: [{ domain: 'old.example', target: 'PRODUCTION' }]
+          }
+        };
       return undefined;
     };
     expect(await rejection(adapterFor(net).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'outcome-unknown' });
@@ -1016,9 +1334,16 @@ describe('Vercel: what is refused before anything is sent, and answers read leni
   it('stops every upload under way at the first refusal, and settles without waiting for them to time out', async () => {
     const net = fakeVercel();
     const { files } = filesOf({ 'a.html': 'a', 'b.html': 'b' });
-    net.intercept = (r) => (r.path !== '/v2/files' ? undefined : r.digest === files[0]!.sha1 ? { status: 413, json: { error: { code: 'file_too_large' } } } : 'hang');
+    net.intercept = (r) =>
+      r.path !== '/v2/files'
+        ? undefined
+        : r.digest === files[0]!.sha1
+          ? { status: 413, json: { error: { code: 'file_too_large' } } }
+          : 'hang';
     const started = Date.now();
-    expect(await rejection(adapterFor(net, { concurrency: 2, uploadMs: 60_000 }).deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed' });
+    expect(await rejection(adapterFor(net, { concurrency: 2, uploadMs: 60_000 }).deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed'
+    });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(net.requests.filter((r) => r.path === '/v13/deployments')).toHaveLength(1);
   });
@@ -1041,10 +1366,33 @@ describe('Vercel: a built website published end to end', () => {
     put('package.json', '{"scripts":{"build":"rm -rf /"}}');
     const net = fakeVercel();
     const stages: Array<[string, number?, number?]> = [];
-    const out = await deployBuilt({ root, adapter: adapterFor(net), token: TOKEN, accountId: 'team_books', siteId: 'prj_books', secrets: [], signal: new AbortController().signal, stage: (s, d, t) => stages.push([s, d, t]) });
-    expect(out).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 8, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const out = await deployBuilt({
+      root,
+      adapter: adapterFor(net),
+      token: TOKEN,
+      accountId: 'team_books',
+      siteId: 'prj_books',
+      secrets: [],
+      signal: new AbortController().signal,
+      stage: (s, d, t) => stages.push([s, d, t])
+    });
+    expect(out).toEqual({
+      ok: true,
+      outcome: { deployId: 'dpl_1', url: 'https://books.example/' },
+      files: 8,
+      digest: expect.stringMatching(/^[0-9a-f]{64}$/)
+    });
     const sent = net.deployments.get('dpl_1')!.body as { files: { file: string }[]; projectSettings: { outputDirectory: string } };
-    expect(sent.files.map((f) => f.file)).toEqual(['site/_app/immutable/app.js', 'site/about/index.html', 'site/api/data.js', 'site/copy/index.html', 'site/index.html', 'site/package.json', 'site/public/notes.txt', 'vercel.json']);
+    expect(sent.files.map((f) => f.file)).toEqual([
+      'site/_app/immutable/app.js',
+      'site/about/index.html',
+      'site/api/data.js',
+      'site/copy/index.html',
+      'site/index.html',
+      'site/package.json',
+      'site/public/notes.txt',
+      'vercel.json'
+    ]);
     // Served from site/, so public/, api/ and package.json are files of the site rather than Vercel's conventions.
     expect(sent.projectSettings.outputDirectory).toBe('site');
     expect(deployedPath('vercel.json')).toBe('vercel.json');
@@ -1072,20 +1420,45 @@ function vercelArtifact(over: Record<string, string | null> = {}): ServerBuildAr
   };
   const part = (dir: string) => {
     const at = dir ? `${dir}/` : '';
-    return filesOf(Object.fromEntries(Object.entries(output).filter(([k, v]) => v !== null && (dir ? k.startsWith(at) : !k.includes('/'))).map(([k, v]) => [k.slice(at.length), v!]))).files;
+    return filesOf(
+      Object.fromEntries(
+        Object.entries(output)
+          .filter(([k, v]) => v !== null && (dir ? k.startsWith(at) : !k.includes('/')))
+          .map(([k, v]) => [k.slice(at.length), v!])
+      )
+    ).files;
   };
   const links = filesOf({ 'api/hello.func': '../fn.func' }).files.map((f) => ({ ...f, link: true as const }));
-  return { provider: 'vercel', assets: { dir: 'static', files: part('static') }, server: { dir: 'functions', entries: ['fn.func/index.js'], files: part('functions'), links }, config: { dir: '', files: part('') } };
+  return {
+    provider: 'vercel',
+    assets: { dir: 'static', files: part('static') },
+    server: { dir: 'functions', entries: ['fn.func/index.js'], files: part('functions'), links },
+    config: { dir: '', files: part('') }
+  };
 }
 
-function serverRequest(artifact: ServerBuildArtifact, over: Partial<ServerDeployRequest> = {}): ServerDeployRequest & { progress: Array<[number, number]> } {
+function serverRequest(
+  artifact: ServerBuildArtifact,
+  over: Partial<ServerDeployRequest> = {}
+): ServerDeployRequest & { progress: Array<[number, number]> } {
   const progress: Array<[number, number]> = [];
-  return { accountId: 'team_books', siteId: 'prj_books', kind: 'site', artifact, signal: new AbortController().signal, onProgress: (d, t) => progress.push([d, t]), progress, ...over };
+  return {
+    accountId: 'team_books',
+    siteId: 'prj_books',
+    kind: 'site',
+    artifact,
+    signal: new AbortController().signal,
+    onProgress: (d, t) => progress.push([d, t]),
+    progress,
+    ...over
+  };
 }
 
 describe('Vercel: a full site', () => {
   it('declares full sites and their variables for a project', () => {
-    expect(adapterFor(fakeVercel()).capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, previews: true } } });
+    expect(adapterFor(fakeVercel()).capabilities).toEqual({
+      targets: { site: { modes: ['static', 'full'], env: true, domains: true, previews: true } }
+    });
   });
 
   it('deploys the build as a prebuilt Build Output API folder, uploads what is missing, follows it to READY and returns the live address', async () => {
@@ -1097,11 +1470,22 @@ describe('Vercel: a full site', () => {
     const creates = net.requests.filter((r) => r.method === 'POST' && r.path === '/v13/deployments');
     expect(creates).toHaveLength(2);
     for (const c of creates) {
-      expect(Object.fromEntries(c.query)).toEqual({ skipAutoDetectionConfirmation: '1', prebuilt: '1', forceNew: '1', teamId: 'team_books' });
+      expect(Object.fromEntries(c.query)).toEqual({
+        skipAutoDetectionConfirmation: '1',
+        prebuilt: '1',
+        forceNew: '1',
+        teamId: 'team_books'
+      });
       expect((c.json as { projectSettings?: unknown }).projectSettings).toBeUndefined();
       expect((c.json as { files: { mode?: number }[] }).files.filter((f) => f.mode !== undefined)).toHaveLength(1);
     }
-    const body = net.deployments.get('dpl_1')!.body as { name: string; project: string; target: string; files: { file: string; sha: string; size: number; mode?: number }[]; projectSettings?: unknown };
+    const body = net.deployments.get('dpl_1')!.body as {
+      name: string;
+      project: string;
+      target: string;
+      files: { file: string; sha: string; size: number; mode?: number }[];
+      projectSettings?: unknown;
+    };
     expect(body).toMatchObject({ name: 'bookshop', project: 'prj_books', target: 'production' });
     // Built already: the project's build settings are left as they are.
     expect(body.projectSettings).toBeUndefined();
@@ -1133,25 +1517,95 @@ describe('Vercel: a full site', () => {
       ['no config.json', vercelArtifact({ 'config.json': null }), 'has no config.json'],
       ['another version', vercelArtifact({ 'config.json': '{"version":2}' }), 'config.json’s version is not 3'],
       ['config.json that is no JSON', vercelArtifact({ 'config.json': '{' }), 'config.json that is not valid JSON'],
-      ['a function without its settings', vercelArtifact({ 'functions/fn.func/.vc-config.json': null }), 'functions/fn.func without its .vc-config.json'],
-      ['a handler that is not there', vercelArtifact({ 'functions/fn.func/index.js': null }), 'whose handler index.js is not among its files'],
-      ['settings naming no runtime', vercelArtifact({ 'functions/fn.func/.vc-config.json': '{"handler":"index.js"}' }), 'names no runtime or handler'],
-      ['settings naming no handler', vercelArtifact({ 'functions/fn.func/.vc-config.json': '{"runtime":"nodejs22.x"}' }), 'names no runtime or handler'],
+      [
+        'a function without its settings',
+        vercelArtifact({ 'functions/fn.func/.vc-config.json': null }),
+        'functions/fn.func without its .vc-config.json'
+      ],
+      [
+        'a handler that is not there',
+        vercelArtifact({ 'functions/fn.func/index.js': null }),
+        'whose handler index.js is not among its files'
+      ],
+      [
+        'settings naming no runtime',
+        vercelArtifact({ 'functions/fn.func/.vc-config.json': '{"handler":"index.js"}' }),
+        'names no runtime or handler'
+      ],
+      [
+        'settings naming no handler',
+        vercelArtifact({ 'functions/fn.func/.vc-config.json': '{"runtime":"nodejs22.x"}' }),
+        'names no runtime or handler'
+      ],
       ['config.json that is no object', vercelArtifact({ 'config.json': '[3]' }), 'config.json that is not a JSON object'],
       ['links and no function', { ...vercelArtifact(), server: { ...vercelArtifact().server, files: [] } }, 'has no functions'],
       // Server code where Vercel would serve it to anyone, said as a server file of a part with no folder.
-      ['server code among the served files', { ...vercelArtifact(), server: { ...vercelArtifact().server, dir: '', files: [...vercelArtifact().server.files.map((f) => ({ ...f, path: `functions/${f.path}` })), ...filesOf({ 'static/server.mjs': 'export const db = 1;' }).files], links: [] } }, 'has static/server.mjs where Vercel would not read it'],
-      ['the host’s settings among the served files', { ...vercelArtifact(), config: { dir: '', files: [...vercelArtifact().config.files, ...filesOf({ 'static/settings.json': '{}' }).files] } }, 'has static/settings.json where'],
-      ['a server link among the served files', { ...vercelArtifact(), server: { ...vercelArtifact().server, dir: '', files: vercelArtifact().server.files.map((f) => ({ ...f, path: `functions/${f.path}` })), links: filesOf({ 'static/fn.func': '../functions/fn.func' }).files.map((f) => ({ ...f, link: true as const })) } }, 'has static/fn.func where'],
-      ['a served file among the functions', { ...vercelArtifact(), assets: { dir: '', files: filesOf({ 'functions/page.html': 'x' }).files } }, 'has functions/page.html where'],
+      [
+        'server code among the served files',
+        {
+          ...vercelArtifact(),
+          server: {
+            ...vercelArtifact().server,
+            dir: '',
+            files: [
+              ...vercelArtifact().server.files.map((f) => ({ ...f, path: `functions/${f.path}` })),
+              ...filesOf({ 'static/server.mjs': 'export const db = 1;' }).files
+            ],
+            links: []
+          }
+        },
+        'has static/server.mjs where Vercel would not read it'
+      ],
+      [
+        'the host’s settings among the served files',
+        {
+          ...vercelArtifact(),
+          config: { dir: '', files: [...vercelArtifact().config.files, ...filesOf({ 'static/settings.json': '{}' }).files] }
+        },
+        'has static/settings.json where'
+      ],
+      [
+        'a server link among the served files',
+        {
+          ...vercelArtifact(),
+          server: {
+            ...vercelArtifact().server,
+            dir: '',
+            files: vercelArtifact().server.files.map((f) => ({ ...f, path: `functions/${f.path}` })),
+            links: filesOf({ 'static/fn.func': '../functions/fn.func' }).files.map((f) => ({ ...f, link: true as const }))
+          }
+        },
+        'has static/fn.func where'
+      ],
+      [
+        'a served file among the functions',
+        { ...vercelArtifact(), assets: { dir: '', files: filesOf({ 'functions/page.html': 'x' }).files } },
+        'has functions/page.html where'
+      ],
       [
         'a link to a folder with no function',
-        { ...vercelArtifact({ 'functions/shared/readme.txt': 'notes' }), server: { ...vercelArtifact({ 'functions/shared/readme.txt': 'notes' }).server, links: filesOf({ 'api/hello.func': '../shared' }).files.map((f) => ({ ...f, link: true as const })) } },
+        {
+          ...vercelArtifact({ 'functions/shared/readme.txt': 'notes' }),
+          server: {
+            ...vercelArtifact({ 'functions/shared/readme.txt': 'notes' }).server,
+            links: filesOf({ 'api/hello.func': '../shared' }).files.map((f) => ({ ...f, link: true as const }))
+          }
+        },
         'a link that does not lead to one of its functions'
       ],
       ['no functions', { ...vercelArtifact(), server: { dir: 'functions', entries: [], files: [], links: [] } }, 'has no functions'],
       ['a file outside the output', vercelArtifact({ 'builds.json': '{}' }), 'has builds.json, which is no part'],
-      ['a link that is no function', { ...vercelArtifact(), server: { ...vercelArtifact().server, links: filesOf({ 'api/hello.func/x': '../fn.func' }).files.map((f) => ({ ...f, link: true as const })) } }, 'a link that is not a function']
+      [
+        'a link that is no function',
+        {
+          ...vercelArtifact(),
+          server: {
+            ...vercelArtifact().server,
+            links: filesOf({ 'api/hello.func/x': '../fn.func' }).files.map((f) => ({ ...f, link: true as const }))
+          }
+        },
+        'a link that is not a function'
+      ]
     ];
     for (const [what, artifact, message] of cases) {
       const net = fakeVercel();
@@ -1160,22 +1614,35 @@ describe('Vercel: a full site', () => {
       expect(net.requests, what).toEqual([]);
     }
     const net = fakeVercel();
-    expect(await rejection(adapterFor(net).deployServer!(TOKEN, serverRequest({ ...vercelArtifact(), provider: 'netlify' })))).toMatchObject({ code: 'failed', message: expect.stringContaining('not built for Vercel') });
-    expect(await rejection(adapterFor(net).deployServer!(TOKEN, serverRequest(vercelArtifact(), { kind: 'worker' })))).toMatchObject({ code: 'unsupported-target' });
+    expect(
+      await rejection(adapterFor(net).deployServer!(TOKEN, serverRequest({ ...vercelArtifact(), provider: 'netlify' })))
+    ).toMatchObject({ code: 'failed', message: expect.stringContaining('not built for Vercel') });
+    expect(await rejection(adapterFor(net).deployServer!(TOKEN, serverRequest(vercelArtifact(), { kind: 'worker' })))).toMatchObject({
+      code: 'unsupported-target'
+    });
     expect(net.requests).toEqual([]);
   });
 
   it('says a team out of the token’s scope, a build Vercel refused, functions it could not set up, and a plan limit, without the token', async () => {
     const scoped = fakeVercel();
-    scoped.intercept = (r) => (r.path === '/v9/projects/prj_books' ? { status: 403, json: { error: { code: 'forbidden', message: `Not authorized: ${TOKEN}` } } } : undefined);
+    scoped.intercept = (r) =>
+      r.path === '/v9/projects/prj_books'
+        ? { status: 403, json: { error: { code: 'forbidden', message: `Not authorized: ${TOKEN}` } } }
+        : undefined;
     const scope = await rejection(adapterFor(scoped).deployServer!(TOKEN, serverRequest(vercelArtifact())));
     expect(scope).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('scope may not include this team') });
     expect(scope.message).not.toContain(TOKEN);
     expect(scoped.requests.some((r) => r.path === '/v13/deployments')).toBe(false);
 
     const refused = fakeVercel();
-    refused.intercept = (r) => (r.method === 'POST' && r.path === '/v13/deployments' ? { status: 400, json: { error: { code: 'bad_request', message: 'Invalid runtime "nodejs9.x" in functions/fn.func' } } } : undefined);
-    expect(await rejection(adapterFor(refused).deployServer!(TOKEN, serverRequest(vercelArtifact())))).toMatchObject({ code: 'failed', message: expect.stringMatching(/did not accept the website’s server build.*Invalid runtime/) });
+    refused.intercept = (r) =>
+      r.method === 'POST' && r.path === '/v13/deployments'
+        ? { status: 400, json: { error: { code: 'bad_request', message: 'Invalid runtime "nodejs9.x" in functions/fn.func' } } }
+        : undefined;
+    expect(await rejection(adapterFor(refused).deployServer!(TOKEN, serverRequest(vercelArtifact())))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/did not accept the website’s server build.*Invalid runtime/)
+    });
 
     const broken = fakeVercel();
     broken.finish = 'ERROR';
@@ -1184,21 +1651,32 @@ describe('Vercel: a full site', () => {
     expect(failed.message).toContain('The deployment could not be prepared');
     // What Vercel said is left out when it holds any of the token.
     const echoing = fakeVercel();
-    echoing.intercept = (r) => (r.method === 'POST' && r.path === '/v13/deployments' ? { status: 400, json: { error: { code: 'bad_request', message: `Bad function for ${TOKEN}` } } } : undefined);
+    echoing.intercept = (r) =>
+      r.method === 'POST' && r.path === '/v13/deployments'
+        ? { status: 400, json: { error: { code: 'bad_request', message: `Bad function for ${TOKEN}` } } }
+        : undefined;
     const echoed = await rejection(adapterFor(echoing).deployServer!(TOKEN, serverRequest(vercelArtifact())));
     expect(echoed.message).toContain('did not accept');
     expect(echoed.message).not.toContain(TOKEN.slice(4, 20));
 
     const plan = fakeVercel();
-    plan.intercept = (r) => (r.method === 'POST' && r.path === '/v13/deployments' ? { status: 402, json: { error: { code: 'payment_required', message: 'Functions need a paid plan' } } } : undefined);
-    expect(await rejection(adapterFor(plan).deployServer!(TOKEN, serverRequest(vercelArtifact())))).toMatchObject({ code: 'failed', message: expect.stringContaining('team’s plan or its limits') });
+    plan.intercept = (r) =>
+      r.method === 'POST' && r.path === '/v13/deployments'
+        ? { status: 402, json: { error: { code: 'payment_required', message: 'Functions need a paid plan' } } }
+        : undefined;
+    expect(await rejection(adapterFor(plan).deployServer!(TOKEN, serverRequest(vercelArtifact())))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('team’s plan or its limits')
+    });
   });
 
   it('calls off before anything is sent', async () => {
     const net = fakeVercel();
     const ctl = new AbortController();
     ctl.abort();
-    expect(await rejection(adapterFor(net).deployServer!(TOKEN, serverRequest(vercelArtifact(), { signal: ctl.signal })))).toMatchObject({ code: 'cancelled' });
+    expect(await rejection(adapterFor(net).deployServer!(TOKEN, serverRequest(vercelArtifact(), { signal: ctl.signal })))).toMatchObject({
+      code: 'cancelled'
+    });
     expect(net.requests).toEqual([]);
   });
 });
@@ -1226,16 +1704,35 @@ describe('Vercel: production environment variables', () => {
   it('names which of the asked names production has, across pages, never asking for a value', async () => {
     const net = withEnvs();
     net.envPerPage = 2;
-    const names = await adapterFor(net).listEnv!(TOKEN, TARGET, ['SHARED', 'API_KEY', 'PREVIEW_ONLY', 'BRANCH_ONLY', 'MISSING', 'AS_STRING', 'CUSTOM_ONLY', 'WITH_CUSTOM', 'VERCEL_URL']);
+    const names = await adapterFor(net).listEnv!(TOKEN, TARGET, [
+      'SHARED',
+      'API_KEY',
+      'PREVIEW_ONLY',
+      'BRANCH_ONLY',
+      'MISSING',
+      'AS_STRING',
+      'CUSTOM_ONLY',
+      'WITH_CUSTOM',
+      'VERCEL_URL'
+    ]);
     expect(names).toEqual(['SHARED', 'API_KEY', 'AS_STRING', 'WITH_CUSTOM', 'VERCEL_URL']);
     const reads = net.requests.filter((r) => r.path === '/v10/projects/prj_books/env');
-    expect(reads.map((r) => `${r.query}`)).toEqual(['decrypt=false&teamId=team_books', 'decrypt=false&until=2&teamId=team_books', 'decrypt=false&until=4&teamId=team_books', 'decrypt=false&until=6&teamId=team_books', 'decrypt=false&until=8&teamId=team_books']);
+    expect(reads.map((r) => `${r.query}`)).toEqual([
+      'decrypt=false&teamId=team_books',
+      'decrypt=false&until=2&teamId=team_books',
+      'decrypt=false&until=4&teamId=team_books',
+      'decrypt=false&until=6&teamId=team_books',
+      'decrypt=false&until=8&teamId=team_books'
+    ]);
     expect(mutations(net)).toEqual([]);
   });
 
   it('refuses a list whose pages do not move on, rather than reading it as cut short', async () => {
     const net = withEnvs();
-    net.intercept = (r) => (r.path === '/v10/projects/prj_books/env' ? { status: 200, json: { envs: [{ id: 'env_a', key: 'API_KEY', target: ['production'] }], pagination: { next: 7 } } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/v10/projects/prj_books/env'
+        ? { status: 200, json: { envs: [{ id: 'env_a', key: 'API_KEY', target: ['production'] }], pagination: { next: 7 } } }
+        : undefined;
     expect(await rejection(adapterFor(net).listEnv!(TOKEN, TARGET, ['API_KEY']))).toMatchObject({ code: 'failed' });
     // Refused at the first page that does not move on, not at the page limit.
     expect(net.requests.filter((r) => r.path === '/v10/projects/prj_books/env')).toHaveLength(2);
@@ -1250,7 +1747,11 @@ describe('Vercel: production environment variables', () => {
     await adapterFor(net).setEnv!(TOKEN, TARGET, 'DATABASE_URL', VALUE);
     const writes = mutations(net);
     expect(writes).toHaveLength(1);
-    expect(writes[0]).toMatchObject({ method: 'POST', path: '/v10/projects/prj_books/env', json: { key: 'DATABASE_URL', value: VALUE, type: 'sensitive', target: ['production'] } });
+    expect(writes[0]).toMatchObject({
+      method: 'POST',
+      path: '/v10/projects/prj_books/env',
+      json: { key: 'DATABASE_URL', value: VALUE, type: 'sensitive', target: ['production'] }
+    });
     expect(writes[0]!.query.get('upsert')).toBeNull();
     expect(net.envs.prj_books!.find((e) => e.key === 'DATABASE_URL')).toMatchObject({ value: VALUE, target: ['production'] });
   });
@@ -1258,12 +1759,16 @@ describe('Vercel: production environment variables', () => {
   it('replaces production’s own variable in place, keeping its type', async () => {
     const net = withEnvs();
     await adapterFor(net).setEnv!(TOKEN, TARGET, 'API_KEY', VALUE);
-    expect(mutations(net)).toEqual([expect.objectContaining({ method: 'PATCH', path: '/v9/projects/prj_books/env/env_a', json: { value: VALUE, target: ['production'] } })]);
+    expect(mutations(net)).toEqual([
+      expect.objectContaining({ method: 'PATCH', path: '/v9/projects/prj_books/env/env_a', json: { value: VALUE, target: ['production'] } })
+    ]);
     expect(net.envs.prj_books!.find((e) => e.id === 'env_a')).toMatchObject({ value: VALUE, type: 'encrypted', target: ['production'] });
     // A Git branch's record of the same name is not production's own.
     net.requests.length = 0;
     await adapterFor(net).setEnv!(TOKEN, TARGET, 'BRANCH_ONLY', VALUE);
-    expect(mutations(net)).toEqual([expect.objectContaining({ method: 'POST', json: { key: 'BRANCH_ONLY', value: VALUE, type: 'sensitive', target: ['production'] } })]);
+    expect(mutations(net)).toEqual([
+      expect.objectContaining({ method: 'POST', json: { key: 'BRANCH_ONLY', value: VALUE, type: 'sensitive', target: ['production'] } })
+    ]);
   });
 
   it('writes nothing to a variable production shares with other environments, one Vercel provides, or one it cannot read', async () => {
@@ -1279,7 +1784,10 @@ describe('Vercel: production environment variables', () => {
     twice.envs.prj_books!.push({ id: 'env_z', key: 'API_KEY', value: 'other', type: 'encrypted', target: ['production'] });
     expect(await rejection(adapterFor(twice).setEnv!(TOKEN, TARGET, 'API_KEY', VALUE))).toMatchObject({ code: 'unsupported-target' });
     const system = withEnvs();
-    expect(await rejection(adapterFor(system).setEnv!(TOKEN, TARGET, 'VERCEL_URL', VALUE))).toMatchObject({ code: 'failed', message: expect.stringContaining('provides this variable itself') });
+    expect(await rejection(adapterFor(system).setEnv!(TOKEN, TARGET, 'VERCEL_URL', VALUE))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('provides this variable itself')
+    });
     const odd = withEnvs();
     odd.envs.prj_books!.push({ id: 'env_y', key: 'ODD', value: 'o', type: 'encrypted', target: [7] as unknown as string[] });
     expect(await rejection(adapterFor(odd).setEnv!(TOKEN, TARGET, 'ODD', VALUE))).toMatchObject({ code: 'failed' });
@@ -1291,15 +1799,66 @@ describe('Vercel: production environment variables', () => {
 
   it('settles a write Vercel may have taken as unknown, and one it changed meanwhile as nothing set', async () => {
     const cases: Array<[string, string, (r: Req) => Reply | undefined, string, string?]> = [
-      ['an error once it was sent', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 503, json: { error: { code: 'internal', message: VALUE } } } : undefined), 'outcome-unknown'],
-      ['an answer that confirms nothing', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 201, json: { created: [], failed: [] } } : undefined), 'outcome-unknown'],
-      ['an answer that says both', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 201, json: { created: [{ key: 'DATABASE_URL' }], failed: [{ error: { code: 'x' } }] } } : undefined), 'outcome-unknown'],
-      ['a replacement answered for another record', 'API_KEY', (r) => (r.method === 'PATCH' ? { status: 200, json: { id: 'env_other', key: 'API_KEY' } } : undefined), 'outcome-unknown'],
-      ['a replacement answered for another name', 'API_KEY', (r) => (r.method === 'PATCH' ? { status: 200, json: { id: 'env_a', key: 'OTHER_KEY' } } : undefined), 'outcome-unknown'],
-      ['a replacement Vercel limited: not tried again', 'API_KEY', (r) => (r.method === 'PATCH' ? { status: 429, headers: { 'retry-after': '0' } } : undefined), 'failed'],
-      ['an answer whose refusals cannot be read', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 201, json: { created: [{ key: 'DATABASE_URL' }], failed: { error: 'x' } } } : undefined), 'outcome-unknown'],
-      ['a record deleted since it was read', 'API_KEY', (r) => (r.method === 'PATCH' ? { status: 404, json: { error: { code: 'not_found', message: 'gone' } } } : undefined), 'failed', 'changed at Vercel'],
-      ['a variable made since they were read, refused as Vercel refuses one', 'DATABASE_URL', (r) => (r.method === 'POST' ? { status: 403, json: { error: { code: 'ENV_ALREADY_EXISTS', message: `exists: ${VALUE}` } } } : undefined), 'failed', 'changed at Vercel']
+      [
+        'an error once it was sent',
+        'DATABASE_URL',
+        (r) => (r.method === 'POST' ? { status: 503, json: { error: { code: 'internal', message: VALUE } } } : undefined),
+        'outcome-unknown'
+      ],
+      [
+        'an answer that confirms nothing',
+        'DATABASE_URL',
+        (r) => (r.method === 'POST' ? { status: 201, json: { created: [], failed: [] } } : undefined),
+        'outcome-unknown'
+      ],
+      [
+        'an answer that says both',
+        'DATABASE_URL',
+        (r) =>
+          r.method === 'POST'
+            ? { status: 201, json: { created: [{ key: 'DATABASE_URL' }], failed: [{ error: { code: 'x' } }] } }
+            : undefined,
+        'outcome-unknown'
+      ],
+      [
+        'a replacement answered for another record',
+        'API_KEY',
+        (r) => (r.method === 'PATCH' ? { status: 200, json: { id: 'env_other', key: 'API_KEY' } } : undefined),
+        'outcome-unknown'
+      ],
+      [
+        'a replacement answered for another name',
+        'API_KEY',
+        (r) => (r.method === 'PATCH' ? { status: 200, json: { id: 'env_a', key: 'OTHER_KEY' } } : undefined),
+        'outcome-unknown'
+      ],
+      [
+        'a replacement Vercel limited: not tried again',
+        'API_KEY',
+        (r) => (r.method === 'PATCH' ? { status: 429, headers: { 'retry-after': '0' } } : undefined),
+        'failed'
+      ],
+      [
+        'an answer whose refusals cannot be read',
+        'DATABASE_URL',
+        (r) => (r.method === 'POST' ? { status: 201, json: { created: [{ key: 'DATABASE_URL' }], failed: { error: 'x' } } } : undefined),
+        'outcome-unknown'
+      ],
+      [
+        'a record deleted since it was read',
+        'API_KEY',
+        (r) => (r.method === 'PATCH' ? { status: 404, json: { error: { code: 'not_found', message: 'gone' } } } : undefined),
+        'failed',
+        'changed at Vercel'
+      ],
+      [
+        'a variable made since they were read, refused as Vercel refuses one',
+        'DATABASE_URL',
+        (r) =>
+          r.method === 'POST' ? { status: 403, json: { error: { code: 'ENV_ALREADY_EXISTS', message: `exists: ${VALUE}` } } } : undefined,
+        'failed',
+        'changed at Vercel'
+      ]
     ];
     for (const [what, name, intercept, code, message] of cases) {
       const net = withEnvs();
@@ -1317,24 +1876,39 @@ describe('Vercel: production environment variables', () => {
       queueMicrotask(() => ctl.abort());
       return 'hang';
     };
-    expect(await rejection(adapterFor(hung).setEnv!(TOKEN, TARGET, 'DATABASE_URL', VALUE, ctl.signal))).toMatchObject({ code: 'outcome-unknown' });
+    expect(await rejection(adapterFor(hung).setEnv!(TOKEN, TARGET, 'DATABASE_URL', VALUE, ctl.signal))).toMatchObject({
+      code: 'outcome-unknown'
+    });
   });
 
   it('says a refusal, a write the token may not make, a lost answer and a call-off, never with the value or the token', async () => {
     const errors: HostingError[] = [];
     // Refused in a 201's answer.
     const batch = withEnvs();
-    batch.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/env') ? { status: 201, json: { created: [], failed: [{ error: { code: `bad_value_${VALUE}`, message: `Value ${VALUE} is too long`, key: 'DATABASE_URL' } }] } } : undefined);
+    batch.intercept = (r) =>
+      r.method === 'POST' && r.path.endsWith('/env')
+        ? {
+            status: 201,
+            json: {
+              created: [],
+              failed: [{ error: { code: `bad_value_${VALUE}`, message: `Value ${VALUE} is too long`, key: 'DATABASE_URL' } }]
+            }
+          }
+        : undefined;
     errors.push(await rejection(adapterFor(batch).setEnv!(TOKEN, TARGET, 'DATABASE_URL', VALUE)));
     expect(errors.at(-1)).toMatchObject({ code: 'failed', message: expect.stringContaining('did not set the variable') });
     // Refused outright, quoting the value.
     const conflict = withEnvs();
-    conflict.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/env') ? { status: 400, json: { error: { code: 'ENV_CONFLICT', message: `value ${VALUE} exists` } } } : undefined);
+    conflict.intercept = (r) =>
+      r.method === 'POST' && r.path.endsWith('/env')
+        ? { status: 400, json: { error: { code: 'ENV_CONFLICT', message: `value ${VALUE} exists` } } }
+        : undefined;
     errors.push(await rejection(adapterFor(conflict).setEnv!(TOKEN, TARGET, 'DATABASE_URL', VALUE)));
     expect(errors.at(-1)).toMatchObject({ code: 'failed' });
     // A role or token scope that may read but not write.
     const role = withEnvs();
-    role.intercept = (r) => (r.method === 'PATCH' ? { status: 403, json: { error: { code: 'forbidden', message: `You cannot set ${VALUE}` } } } : undefined);
+    role.intercept = (r) =>
+      r.method === 'PATCH' ? { status: 403, json: { error: { code: 'forbidden', message: `You cannot set ${VALUE}` } } } : undefined;
     errors.push(await rejection(adapterFor(role).setEnv!(TOKEN, TARGET, 'API_KEY', VALUE)));
     expect(errors.at(-1)).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('environment variables') });
     // The write took effect but its answer was lost: asked once, and said as unknown.
@@ -1365,7 +1939,10 @@ describe('Vercel: production environment variables', () => {
 
   it('removes production’s own variable by its record, leaving a preview’s or a branch’s record of the name', async () => {
     const net = withEnvs();
-    net.envs.prj_books!.push({ id: 'env_p', key: 'API_KEY', value: 'preview-key', type: 'encrypted', target: ['preview'] }, { id: 'env_q', key: 'API_KEY', value: 'branch-key', type: 'encrypted', target: ['production'], gitBranch: 'staging' });
+    net.envs.prj_books!.push(
+      { id: 'env_p', key: 'API_KEY', value: 'preview-key', type: 'encrypted', target: ['preview'] },
+      { id: 'env_q', key: 'API_KEY', value: 'branch-key', type: 'encrypted', target: ['production'], gitBranch: 'staging' }
+    );
     net.envPerPage = 2;
     expect(await adapterFor(net).removeEnv!(TOKEN, TARGET, 'API_KEY')).toBeUndefined();
     expect(mutations(net)).toEqual([expect.objectContaining({ method: 'DELETE', path: '/v9/projects/prj_books/env/env_a' })]);
@@ -1386,14 +1963,21 @@ describe('Vercel: production environment variables', () => {
     for (const name of ['SHARED', 'WITH_CUSTOM']) {
       const net = withEnvs();
       const e = await rejection(adapterFor(net).removeEnv!(TOKEN, TARGET, name));
-      expect(e, name).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('removing it would take it from them too') });
+      expect(e, name).toMatchObject({
+        code: 'unsupported-target',
+        message: expect.stringContaining('removing it would take it from them too')
+      });
       expect(mutations(net), name).toEqual([]);
     }
     const twice = withEnvs();
     twice.envs.prj_books!.push({ id: 'env_z', key: 'API_KEY', value: 'other', type: 'encrypted', target: ['production'] });
     expect(await rejection(adapterFor(twice).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({ code: 'unsupported-target' });
     const system = withEnvs();
-    expect(await rejection(adapterFor(system).removeEnv!(TOKEN, TARGET, 'VERCEL_URL'))).toMatchObject({ code: 'failed', remedy: true, message: expect.stringContaining('provides this variable itself, so it cannot be removed') });
+    expect(await rejection(adapterFor(system).removeEnv!(TOKEN, TARGET, 'VERCEL_URL'))).toMatchObject({
+      code: 'failed',
+      remedy: true,
+      message: expect.stringContaining('provides this variable itself, so it cannot be removed')
+    });
     const odd = withEnvs();
     odd.envs.prj_books!.push({ id: 'env_y', key: 'ODD', value: 'o', type: 'encrypted', target: [7] as unknown as string[] });
     expect(await rejection(adapterFor(odd).removeEnv!(TOKEN, TARGET, 'ODD'))).toMatchObject({ code: 'failed' });
@@ -1416,16 +2000,25 @@ describe('Vercel: production environment variables', () => {
     const replaced = withEnvs();
     replaced.intercept = (r) => {
       if (r.method !== 'DELETE') return undefined;
-      replaced.envs.prj_books = [...replaced.envs.prj_books!.filter((e) => e.id !== 'env_a'), { id: 'env_new', key: 'API_KEY', value: 'new', type: 'encrypted', target: ['production'] }];
+      replaced.envs.prj_books = [
+        ...replaced.envs.prj_books!.filter((e) => e.id !== 'env_a'),
+        { id: 'env_new', key: 'API_KEY', value: 'new', type: 'encrypted', target: ['production'] }
+      ];
       return undefined;
     };
-    expect(await rejection(adapterFor(replaced).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({ code: 'failed', message: expect.stringContaining('changed at Vercel while it was being removed') });
+    expect(await rejection(adapterFor(replaced).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('changed at Vercel while it was being removed')
+    });
     expect(replaced.envs.prj_books!.some((e) => e.id === 'env_new')).toBe(true);
     // An answer lost or a server error once it was sent: asked once, and said as unknown.
     for (const reply of ['lost', { status: 503, json: { error: { code: 'internal' } } }] as const) {
       const net = withEnvs();
       net.intercept = (r) => (r.method === 'DELETE' ? reply : undefined);
-      expect(await rejection(adapterFor(net).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('may or may not still have it') });
+      expect(await rejection(adapterFor(net).removeEnv!(TOKEN, TARGET, 'API_KEY'))).toMatchObject({
+        code: 'outcome-unknown',
+        message: expect.stringContaining('may or may not still have it')
+      });
       expect(mutations(net)).toHaveLength(1);
     }
     // A token that may read but not remove.
@@ -1442,12 +2035,24 @@ describe('Vercel: production environment variables', () => {
 
   it('reads and sets a project’s variables only', async () => {
     const net = withEnvs();
-    expect(await rejection(adapterFor(net).listEnv!(TOKEN, { ...TARGET, kind: 'worker' }, ['API_KEY']))).toMatchObject({ code: 'unsupported-target' });
-    expect(await rejection(adapterFor(net).listEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, ['API_KEY']))).toMatchObject({ code: 'not-found' });
-    expect(await rejection(adapterFor(net).setEnv!(TOKEN, { ...TARGET, kind: 'worker' }, 'API_KEY', VALUE))).toMatchObject({ code: 'unsupported-target' });
-    expect(await rejection(adapterFor(net).setEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, 'API_KEY', VALUE))).toMatchObject({ code: 'not-found' });
-    expect(await rejection(adapterFor(net).removeEnv!(TOKEN, { ...TARGET, kind: 'worker' }, 'API_KEY'))).toMatchObject({ code: 'unsupported-target' });
-    expect(await rejection(adapterFor(net).removeEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, 'API_KEY'))).toMatchObject({ code: 'not-found' });
+    expect(await rejection(adapterFor(net).listEnv!(TOKEN, { ...TARGET, kind: 'worker' }, ['API_KEY']))).toMatchObject({
+      code: 'unsupported-target'
+    });
+    expect(await rejection(adapterFor(net).listEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, ['API_KEY']))).toMatchObject({
+      code: 'not-found'
+    });
+    expect(await rejection(adapterFor(net).setEnv!(TOKEN, { ...TARGET, kind: 'worker' }, 'API_KEY', VALUE))).toMatchObject({
+      code: 'unsupported-target'
+    });
+    expect(await rejection(adapterFor(net).setEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, 'API_KEY', VALUE))).toMatchObject({
+      code: 'not-found'
+    });
+    expect(await rejection(adapterFor(net).removeEnv!(TOKEN, { ...TARGET, kind: 'worker' }, 'API_KEY'))).toMatchObject({
+      code: 'unsupported-target'
+    });
+    expect(await rejection(adapterFor(net).removeEnv!(TOKEN, { ...TARGET, siteId: 'prj_gone' }, 'API_KEY'))).toMatchObject({
+      code: 'not-found'
+    });
     net.requests.length = 0;
     expect(await adapterFor(net).listEnv!(TOKEN, TARGET, [])).toEqual([]);
     expect(net.requests).toEqual([]);
@@ -1477,13 +2082,28 @@ describe('Vercel: a full site’s build published end to end', () => {
       provider: 'vercel',
       root,
       assets: { dir: 'static', files: ['index.html'] },
-      server: { dir: 'functions', entries: ['fn.func/index.js'], files: ['fn.func/.vc-config.json', 'fn.func/index.js'], links: ['api/hello.func'] },
+      server: {
+        dir: 'functions',
+        entries: ['fn.func/index.js'],
+        files: ['fn.func/.vc-config.json', 'fn.func/index.js'],
+        links: ['api/hello.func']
+      },
       config: { dir: '', files: ['config.json'] }
     };
     return { within, root, build };
   }
   const publish = (net: ReturnType<typeof fakeVercel>, s: ReturnType<typeof staged>, secrets: string[] = []) =>
-    deployBuilt({ root: s.root, server: { build: s.build, within: s.within, kind: 'site' }, adapter: adapterFor(net), token: TOKEN, accountId: 'team_books', siteId: 'prj_books', secrets, signal: new AbortController().signal, stage: () => undefined });
+    deployBuilt({
+      root: s.root,
+      server: { build: s.build, within: s.within, kind: 'site' },
+      adapter: adapterFor(net),
+      token: TOKEN,
+      accountId: 'team_books',
+      siteId: 'prj_books',
+      secrets,
+      signal: new AbortController().signal,
+      stage: () => undefined
+    });
 
   it('lists the function’s link as a link, and deploys it with its files, a program it runs still one to run', async () => {
     const net = fakeVercel();
@@ -1491,11 +2111,17 @@ describe('Vercel: a full site’s build published end to end', () => {
     writeFileSync(join(s.root, 'functions/fn.func/tool'), '#!/bin/sh\necho hi\n');
     chmodSync(join(s.root, 'functions/fn.func/tool'), 0o755);
     s.build.server.files = [...s.build.server.files, 'fn.func/tool'];
-    expect(await publish(net, s)).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 6, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(await publish(net, s)).toEqual({
+      ok: true,
+      outcome: { deployId: 'dpl_1', url: 'https://books.example/' },
+      files: 6,
+      digest: expect.stringMatching(/^[0-9a-f]{64}$/)
+    });
     const body = net.deployments.get('dpl_1')!.body as { files: { file: string; mode?: number }[] };
     expect(body.files.find((f) => f.file === '.vercel/output/functions/api/hello.func')).toMatchObject({ mode: 0o120777 });
     // Windows keeps no bit to run a file by.
-    if (process.platform !== 'win32') expect(body.files.find((f) => f.file === '.vercel/output/functions/fn.func/tool')).toMatchObject({ mode: 0o100755 });
+    if (process.platform !== 'win32')
+      expect(body.files.find((f) => f.file === '.vercel/output/functions/fn.func/tool')).toMatchObject({ mode: 0o100755 });
     expect(body.files.find((f) => f.file === '.vercel/output/functions/fn.func/index.js')!.mode).toBeUndefined();
     expect(net.uploads.some((u) => u.bytes.toString('utf8') === '../fn.func')).toBe(true);
   });
@@ -1503,10 +2129,22 @@ describe('Vercel: a full site’s build published end to end', () => {
   it('refuses, before anything is sent, a link out of the server’s folder, to a folder none of its files are in, or to itself', async () => {
     // `../../fn.func` and `/../fn.func` lead to the function only if a step out of the folder, or a path from the root,
     // were read as staying in it.
-    for (const link of ['../../fn.func', '/../fn.func', '../../static', '../nothing.func', '/tmp', '../missing/../fn.func', './../fn.func']) {
+    for (const link of [
+      '../../fn.func',
+      '/../fn.func',
+      '../../static',
+      '../nothing.func',
+      '/tmp',
+      '../missing/../fn.func',
+      './../fn.func'
+    ]) {
       const net = fakeVercel();
       const out = await publish(net, staged(link));
-      expect(out, link).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('a link that does not lead to a folder of its own server code') });
+      expect(out, link).toMatchObject({
+        ok: false,
+        code: 'failed',
+        message: expect.stringContaining('a link that does not lead to a folder of its own server code')
+      });
       expect(net.requests, link).toEqual([]);
     }
   });
@@ -1515,7 +2153,10 @@ describe('Vercel: a full site’s build published end to end', () => {
     const s = staged();
     // fn.func/alias.func → ../fn.func is the function folder it is in, which holds listed files: only that refuses it.
     symlinkSync('../fn.func', join(s.root, 'functions/fn.func/alias.func'));
-    const looped = await publish(fakeVercel(), { ...s, build: { ...s.build, server: { ...s.build.server, links: ['fn.func/alias.func'] } } });
+    const looped = await publish(fakeVercel(), {
+      ...s,
+      build: { ...s.build, server: { ...s.build.server, links: ['fn.func/alias.func'] } }
+    });
     expect(looped).toMatchObject({ ok: false, message: expect.stringContaining('fn.func/alias.func, a link that does not lead') });
 
     const moved = staged();
@@ -1529,7 +2170,10 @@ describe('Vercel: a full site’s build published end to end', () => {
       }
       return undefined;
     };
-    expect(await publish(net, moved)).toMatchObject({ ok: false, message: expect.stringContaining('changed after the website was checked') });
+    expect(await publish(net, moved)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('changed after the website was checked')
+    });
     expect(net.deployments.size).toBe(0);
   });
 
@@ -1541,7 +2185,11 @@ describe('Vercel: a full site’s build published end to end', () => {
     expect(await publish(net, s)).toMatchObject({ ok: false, message: expect.stringContaining('which is not a link') });
     const secret = 'a-saved-secret-0123456789';
     const leaky = staged(`../fn.func/${secret}`);
-    expect(await publish(fakeVercel(), leaky, [secret])).toMatchObject({ ok: false, code: 'secret', message: expect.not.stringContaining(secret) });
+    expect(await publish(fakeVercel(), leaky, [secret])).toMatchObject({
+      ok: false,
+      code: 'secret',
+      message: expect.not.stringContaining(secret)
+    });
   });
 });
 
@@ -1597,7 +2245,9 @@ describe('Vercel: previews (#3882)', () => {
     const target = { accountId: 'team_books', kind: 'site' as const, siteId: 'prj_books' };
     await a.discardPreview!(TOKEN, target, 'dpl_1');
     expect(net.deployments.get('dpl_1')!.deleted).toBe(true);
-    expect(net.requests.filter((r) => r.method === 'DELETE').map((r) => `${r.path}?${r.query}`)).toEqual(['/v13/deployments/dpl_1?teamId=team_books']);
+    expect(net.requests.filter((r) => r.method === 'DELETE').map((r) => `${r.path}?${r.query}`)).toEqual([
+      '/v13/deployments/dpl_1?teamId=team_books'
+    ]);
     // Gone already: done.
     await a.discardPreview!(TOKEN, target, 'dpl_1');
     expect(net.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);

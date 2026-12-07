@@ -19,7 +19,14 @@ export function routeDebugOutput(stream: { write: Write }, send: (record: string
   stream.write = function (chunk: unknown, ...rest: unknown[]) {
     // Only text as the debug package writes it: a string or bytes, with no encoding but UTF-8 named.
     const encoding = typeof rest[0] === 'string' ? rest[0].toLowerCase() : 'utf8';
-    const text = encoding !== 'utf8' && encoding !== 'utf-8' ? null : typeof chunk === 'string' ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : null;
+    const text =
+      encoding !== 'utf8' && encoding !== 'utf-8'
+        ? null
+        : typeof chunk === 'string'
+          ? chunk
+          : chunk instanceof Uint8Array
+            ? Buffer.from(chunk).toString('utf8')
+            : null;
     if (text === null || !RECORD.test(text)) return write.call(stream, chunk, ...rest);
     try {
       send(text.trimEnd());

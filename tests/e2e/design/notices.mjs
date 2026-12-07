@@ -96,7 +96,13 @@ const alias = {
   '@generator': resolve('src/generator'),
   '@pipeline': resolve('src/pipeline')
 };
-const server = await createServer({ configFile: false, logLevel: 'silent', resolve: { alias }, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+const server = await createServer({
+  configFile: false,
+  logLevel: 'silent',
+  resolve: { alias },
+  server: { middlewareMode: true, hmr: false },
+  appType: 'custom'
+});
 const { loadBundledPacks } = await server.ssrLoadModule(resolve('src/main/packs/installed.ts'));
 const { createStarterState } = await server.ssrLoadModule(resolve('src/catalogue/starters.ts'));
 const { applyOperations } = await server.ssrLoadModule(resolve('src/pipeline/apply.ts'));
@@ -119,14 +125,25 @@ await server.close();
 const out = await build({
   configFile: false,
   logLevel: 'silent',
-  plugins: [react(), { name: 'notices', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+  plugins: [
+    react(),
+    { name: 'notices', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }
+  ],
   resolve: { alias },
   define: { 'process.env.NODE_ENV': '"development"' },
-  build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  build: {
+    write: false,
+    minify: false,
+    cssCodeSplit: false,
+    rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+  }
 });
 const outputs = (Array.isArray(out) ? out[0] : out).output;
 const script = outputs.find((o) => o.type === 'chunk')?.code;
-const css = outputs.filter((o) => o.type === 'asset' && o.fileName.endsWith('.css')).map((o) => String(o.source)).join('\n');
+const css = outputs
+  .filter((o) => o.type === 'asset' && o.fileName.endsWith('.css'))
+  .map((o) => String(o.source))
+  .join('\n');
 if (!script || !css) throw new Error('The notices did not bundle');
 
 // The stand-in editor: a toolbar, the side panel, the canvas with a website in it, and the inspector, in the app's own
@@ -157,7 +174,9 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, dev
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 await page.route(`${SITE}/**`, (route) =>
-  route.request().url().endsWith('/app.js') ? route.fulfill({ contentType: 'text/javascript', body: script }) : route.fulfill({ contentType: 'text/html', body: PAGE.replace('</body>', '<script src="/app.js"></script></body>') })
+  route.request().url().endsWith('/app.js')
+    ? route.fulfill({ contentType: 'text/javascript', body: script })
+    : route.fulfill({ contentType: 'text/html', body: PAGE.replace('</body>', '<script src="/app.js"></script></body>') })
 );
 await page.goto(`${SITE}/`);
 await page.waitForFunction(() => !!window.scene);
@@ -180,8 +199,12 @@ async function shot(state, check, scene, { themes = BOTH, area = 'band', size = 
     await page.evaluate((s) => window.scene(s), scene);
     await page.mouse.move(4, 4);
     await page.waitForTimeout(260);
-    if (after) await after(), await page.waitForTimeout(300);
-    const ok = await page.locator(check).first().isVisible().catch(() => false);
+    if (after) (await after(), await page.waitForTimeout(300));
+    const ok = await page
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!ok) throw new Error(`"${state}" (${theme}) did not render ${check}; refusing to write`);
     if (count !== undefined) {
       const n = await page.locator('.toasts .toast').count();
@@ -196,14 +219,34 @@ async function shot(state, check, scene, { themes = BOTH, area = 'band', size = 
 
 const deleted = { text: 'Deleted “Services grid” from Home.', kind: 'info', undo: 'Undo' };
 const saved = { text: 'Saved a version: “Before the spring refresh”.', kind: 'success' };
-const failed = { text: 'Could not export the site: the folder “/Users/sam/Sites/harbour-lane” is not writable. Choose another folder, or check its permissions in Finder.', kind: 'error' };
+const failed = {
+  text: 'Could not export the site: the folder “/Users/sam/Sites/harbour-lane” is not writable. Choose another folder, or check its permissions in Finder.',
+  kind: 'error'
+};
 const longError = {
   text: 'The preview stopped: vite exited with code 1. src/routes/about/+page.svelte:14:3 Unexpected token. The generated page could not be compiled, so the canvas shows the last working version. Undo the last change, or open the code view to see the line. If it keeps happening, restart the preview from the canvas menu, which rebuilds every page from the project documents and clears the cache in .siteorigin/cache/dev.',
   kind: 'error'
 };
-const working = { label: 'Heading', place: 'Home · Hero', text: 'Spaces made for the way you live, and the way you will', phase: 'waiting' };
-const notes = { label: 'Working notes', place: 'About · Our story', text: 'Started in 2009 with one van and a borrowed table saw.\nNow a team of twelve: designers, joiners, tilers and two electricians.\nEvery job has one project lead from first visit to handover.\nWe still answer the phone ourselves.\nMost of our work comes from neighbours of past clients.', phase: 'waiting' };
-const elsewhere = { label: 'Button label', place: 'Contact · Form', text: 'Send my enquiry', phase: 'changed', cause: 'elsewhere', currentText: 'Send message' };
+const working = {
+  label: 'Heading',
+  place: 'Home · Hero',
+  text: 'Spaces made for the way you live, and the way you will',
+  phase: 'waiting'
+};
+const notes = {
+  label: 'Working notes',
+  place: 'About · Our story',
+  text: 'Started in 2009 with one van and a borrowed table saw.\nNow a team of twelve: designers, joiners, tilers and two electricians.\nEvery job has one project lead from first visit to handover.\nWe still answer the phone ourselves.\nMost of our work comes from neighbours of past clients.',
+  phase: 'waiting'
+};
+const elsewhere = {
+  label: 'Button label',
+  place: 'Contact · Form',
+  text: 'Send my enquiry',
+  phase: 'changed',
+  cause: 'elsewhere',
+  currentText: 'Send message'
+};
 
 await shot('info-undo', '.toast.info', { toasts: [deleted] }, { count: 1 });
 await shot('kinds', '.toast.error', { toasts: [saved, deleted, failed] }, { count: 3 });
@@ -212,19 +255,61 @@ await shot('held-working', '.toast.held', { held: [working, notes], aiBusy: true
 await shot('held-elsewhere', '.toast.held', { held: [elsewhere] }, { count: 1 });
 await shot('rename-offer', '.toast.rename-offer', { rename: true }, { count: 1 });
 await shot('rename-offer-many', '.toast.rename-offer', { rename: true, many: true }, { count: 1, area: 'window' });
-await shot('full-stack', '.toast.rename-offer', { rename: true, held: [working], aiBusy: true, toasts: [deleted, failed] }, { area: 'window', count: 4 });
-await shot('dialog-open', '.modal', { rename: true, held: [working], aiBusy: true, toasts: [deleted, failed], dialog: true }, { area: 'window' });
+await shot(
+  'full-stack',
+  '.toast.rename-offer',
+  { rename: true, held: [working], aiBusy: true, toasts: [deleted, failed] },
+  { area: 'window', count: 4 }
+);
+await shot(
+  'dialog-open',
+  '.modal',
+  { rename: true, held: [working], aiBusy: true, toasts: [deleted, failed], dialog: true },
+  { area: 'window' }
+);
 await shot('preview-pill', '.preview-pill', { toasts: [deleted], preview: true });
 // Nothing ticked: Update is unavailable. Then keyboard focus on a held row's expected answer, and a notice over a dark website.
-await shot('rename-none-ticked', '.rename-offer .btn-primary:disabled', { rename: true }, { count: 1, after: async () => { for (const box of await page.locator('.rename-offer input[type=checkbox]').all()) await box.uncheck(); } });
-await shot('focus-answer', '.toast.held .btn-primary:focus-visible', { held: [elsewhere], toasts: [deleted] }, { count: 2, after: async () => { await page.locator('.toast.held').focus(); await page.keyboard.press('Tab'); await page.waitForTimeout(120); } });
+await shot(
+  'rename-none-ticked',
+  '.rename-offer .btn-primary:disabled',
+  { rename: true },
+  {
+    count: 1,
+    after: async () => {
+      for (const box of await page.locator('.rename-offer input[type=checkbox]').all()) await box.uncheck();
+    }
+  }
+);
+await shot(
+  'focus-answer',
+  '.toast.held .btn-primary:focus-visible',
+  { held: [elsewhere], toasts: [deleted] },
+  {
+    count: 2,
+    after: async () => {
+      await page.locator('.toast.held').focus();
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(120);
+    }
+  }
+);
 await shot('over-dark-site', '.toast.info', { toasts: [deleted, failed], darkSite: true }, { count: 2 });
-await shot('narrow', '.toast.rename-offer', { rename: true, held: [working], aiBusy: true, toasts: [deleted, failed], preview: true }, { area: 'window', size: { width: 1100, height: 700 }, count: 4 });
+await shot(
+  'narrow',
+  '.toast.rename-offer',
+  { rename: true, held: [working], aiBusy: true, toasts: [deleted, failed], preview: true },
+  { area: 'window', size: { width: 1100, height: 700 }, count: 4 }
+);
 
 // More than fits: four kept edits, the offer and two notices in the smallest window. The stack stops short of the
 // toolbar and scrolls.
 const more = [working, notes, elsewhere, { ...working, label: 'Button label', place: 'Home · Hero', text: 'Book a visit' }];
-await shot('crowded', '.toasts[data-crowded]', { rename: true, held: more, aiBusy: true, toasts: [deleted, failed], preview: true }, { area: 'window', size: { width: 1100, height: 700 } });
+await shot(
+  'crowded',
+  '.toasts[data-crowded]',
+  { rename: true, held: more, aiBusy: true, toasts: [deleted, failed], preview: true },
+  { area: 'window', size: { width: 1100, height: 700 } }
+);
 
 // At its top the crowded stack has nothing above it: no bar, and nothing flickering in and out.
 {
@@ -236,13 +321,17 @@ await shot('crowded', '.toasts[data-crowded]', { rename: true, held: more, aiBus
     stack.scrollTop = 0;
     await new Promise((r) => setTimeout(r, 200));
     let n = 0;
-    const watch = new MutationObserver((records) => (n += records.filter((r) => [...r.addedNodes, ...r.removedNodes].some((x) => x.classList?.contains('notices-above'))).length));
+    const watch = new MutationObserver(
+      (records) =>
+        (n += records.filter((r) => [...r.addedNodes, ...r.removedNodes].some((x) => x.classList?.contains('notices-above'))).length)
+    );
     watch.observe(stack, { childList: true });
     await new Promise((r) => setTimeout(r, 600));
     watch.disconnect();
     return { n, shown: !!stack.querySelector('.notices-above') };
   });
-  if (flips.n || flips.shown) throw new Error(`crowded stack at its top: the "more above" bar ${flips.shown ? 'shows' : 'flickers'} (${flips.n} changes)`);
+  if (flips.n || flips.shown)
+    throw new Error(`crowded stack at its top: the "more above" bar ${flips.shown ? 'shows' : 'flickers'} (${flips.n} changes)`);
 }
 
 await browser.close();

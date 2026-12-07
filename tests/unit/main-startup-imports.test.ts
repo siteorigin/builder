@@ -20,7 +20,8 @@ function ownModule(from: string, spec: string): string | null {
   const alias = Object.keys(ALIASES).find((a) => spec === a || spec.startsWith(`${a}/`));
   const base = alias ? resolve(ALIASES[alias] + spec.slice(alias.length)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
   // An alias of the build's this walk does not know would pass as a package, and its modules would go unread.
-  if (!base && spec.startsWith('@') && existsSync(resolve('src', spec.slice(1).split('/')[0]))) throw new Error(`${spec} (imported by ${from}) uses an alias this test does not list`);
+  if (!base && spec.startsWith('@') && existsSync(resolve('src', spec.slice(1).split('/')[0])))
+    throw new Error(`${spec} (imported by ${from}) uses an alias this test does not list`);
   if (!base) return null;
   // A JSON module is data: it loads nothing.
   if (base.endsWith('.json') && existsSync(base)) return base;
@@ -31,15 +32,29 @@ function ownModule(from: string, spec: string): string | null {
 /** The specifiers a module loads before its own first line runs: its value imports and re-exports, never `import()`. */
 function staticImports(file: string): string[] {
   if (file.endsWith('.json')) return [];
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, 'utf8'),
+    ts.ScriptTarget.Latest,
+    false,
+    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
   const specs: string[] = [];
   for (const node of source.statements) {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const clause = node.importClause;
       // Only types: erased when compiled, so nothing is loaded.
-      const typesOnly = !!clause && (clause.isTypeOnly || (!clause.name && !!clause.namedBindings && ts.isNamedImports(clause.namedBindings) && clause.namedBindings.elements.length > 0 && clause.namedBindings.elements.every((e) => e.isTypeOnly)));
+      const typesOnly =
+        !!clause &&
+        (clause.isTypeOnly ||
+          (!clause.name &&
+            !!clause.namedBindings &&
+            ts.isNamedImports(clause.namedBindings) &&
+            clause.namedBindings.elements.length > 0 &&
+            clause.namedBindings.elements.every((e) => e.isTypeOnly)));
       if (!typesOnly) specs.push(node.moduleSpecifier.text);
-    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && !node.isTypeOnly) specs.push(node.moduleSpecifier.text);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && !node.isTypeOnly)
+      specs.push(node.moduleSpecifier.text);
   }
   return specs;
 }
@@ -56,7 +71,8 @@ function packagesAtLaunch(entry: string): Set<string> {
     for (const spec of staticImports(file)) {
       const own = ownModule(file, spec);
       if (own) queue.push(own);
-      else if (!spec.startsWith('node:') && spec !== 'electron') packages.add(spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]);
+      else if (!spec.startsWith('node:') && spec !== 'electron')
+        packages.add(spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]);
     }
   }
   return packages;

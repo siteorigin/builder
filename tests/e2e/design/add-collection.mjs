@@ -75,10 +75,14 @@ async function shot(state, verify, themes = BOTH, { clip = 'writer', pointer = {
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const chooser = win.locator('.post-writer .content-start');
 const starter = (id) => win.locator(`.post-writer [data-starter="${id}"]`);
-const chooserShows = async () => (await chooser.isVisible()) && (await starter('posts').isVisible()) && (await starter('testimonials').isVisible());
+const chooserShows = async () =>
+  (await chooser.isVisible()) && (await starter('posts').isVisible()) && (await starter('testimonials').isVisible());
 
 // ---- A business site with no collections, in the Content workspace ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -91,7 +95,9 @@ await shot('start-window', chooserShows, LIGHT, { clip: 'window' });
 
 // Under the pointer: the second starter, so the hover reads against its neighbours.
 const team = await starter('team').boundingBox();
-await shot('start-hover', async () => (await chooserShows()) && (await starter('team').evaluate((el) => el.matches(':hover'))), LIGHT, { pointer: { x: team.x + team.width / 2, y: team.y + team.height / 2 } });
+await shot('start-hover', async () => (await chooserShows()) && (await starter('team').evaluate((el) => el.matches(':hover'))), LIGHT, {
+  pointer: { x: team.x + team.width / 2, y: team.y + team.height / 2 }
+});
 
 // Keyboard focus on the blog: Tab from the field before it, so the focus is drawn as a keyboard user sees it.
 await win.mouse.move(4, 4);
@@ -130,7 +136,12 @@ await win.locator('.posts-panel .posts-head-options').click();
 await win.getByRole('menuitem', { name: /Add a collection/ }).click();
 const sidebarAdd = win.locator('.posts-panel .posts-add-collection');
 await until(() => sidebarAdd.isVisible(), 'the sidebar chooser');
-await shot('sidebar', async () => (await sidebarAdd.isVisible()) && (await sidebarAdd.locator('[data-starter="team"]').isVisible()), LIGHT, { clip: 'sidebar' });
+await shot(
+  'sidebar',
+  async () => (await sidebarAdd.isVisible()) && (await sidebarAdd.locator('[data-starter="team"]').isVisible()),
+  LIGHT,
+  { clip: 'sidebar' }
+);
 
 if (errors.length) console.log('page errors:', errors.join('\n'));
 await app.close();

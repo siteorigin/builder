@@ -15,13 +15,55 @@ const fontsource = (slug: string, { italic, subsets }: { italic: boolean; subset
 });
 
 export const BUILTIN_FONTS: PackFontSource[] = [
-  { family: 'Inter Variable', name: 'Inter', category: 'sans-serif', stack: "'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif", ...fontsource('inter', { italic: true }) },
-  { family: 'Fraunces Variable', name: 'Fraunces', category: 'serif', stack: "'Fraunces Variable', 'Fraunces', Georgia, 'Times New Roman', serif", ...fontsource('fraunces', { italic: true }) },
-  { family: 'Plus Jakarta Sans Variable', name: 'Plus Jakarta Sans', category: 'sans-serif', stack: "'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif", ...fontsource('plus-jakarta-sans', { italic: true }) },
-  { family: 'DM Sans Variable', name: 'DM Sans', category: 'sans-serif', stack: "'DM Sans Variable', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif", ...fontsource('dm-sans', { italic: true }) },
-  { family: 'Space Grotesk Variable', name: 'Space Grotesk', category: 'sans-serif', stack: "'Space Grotesk Variable', 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif", ...fontsource('space-grotesk', { italic: false }) },
-  { family: 'Playfair Display Variable', name: 'Playfair Display', category: 'serif', stack: "'Playfair Display Variable', 'Playfair Display', Georgia, 'Times New Roman', serif", ...fontsource('playfair-display', { italic: true }) },
-  { family: 'Lora Variable', name: 'Lora', category: 'serif', stack: "'Lora Variable', 'Lora', Georgia, 'Times New Roman', serif", ...fontsource('lora', { italic: true }) }
+  {
+    family: 'Inter Variable',
+    name: 'Inter',
+    category: 'sans-serif',
+    stack: "'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif",
+    ...fontsource('inter', { italic: true })
+  },
+  {
+    family: 'Fraunces Variable',
+    name: 'Fraunces',
+    category: 'serif',
+    stack: "'Fraunces Variable', 'Fraunces', Georgia, 'Times New Roman', serif",
+    ...fontsource('fraunces', { italic: true })
+  },
+  {
+    family: 'Plus Jakarta Sans Variable',
+    name: 'Plus Jakarta Sans',
+    category: 'sans-serif',
+    stack: "'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif",
+    ...fontsource('plus-jakarta-sans', { italic: true })
+  },
+  {
+    family: 'DM Sans Variable',
+    name: 'DM Sans',
+    category: 'sans-serif',
+    stack: "'DM Sans Variable', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif",
+    ...fontsource('dm-sans', { italic: true })
+  },
+  {
+    family: 'Space Grotesk Variable',
+    name: 'Space Grotesk',
+    category: 'sans-serif',
+    stack: "'Space Grotesk Variable', 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif",
+    ...fontsource('space-grotesk', { italic: false })
+  },
+  {
+    family: 'Playfair Display Variable',
+    name: 'Playfair Display',
+    category: 'serif',
+    stack: "'Playfair Display Variable', 'Playfair Display', Georgia, 'Times New Roman', serif",
+    ...fontsource('playfair-display', { italic: true })
+  },
+  {
+    family: 'Lora Variable',
+    name: 'Lora',
+    category: 'serif',
+    stack: "'Lora Variable', 'Lora', Georgia, 'Times New Roman', serif",
+    ...fontsource('lora', { italic: true })
+  }
 ];
 
 /** One of these fonts, by its name. */

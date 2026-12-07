@@ -54,7 +54,12 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
     return (
       <>
         <Section title="Site visibility" id="site-visibility" {...section} scope={siteVisibilityScope(site) ?? 'Public'}>
-          <SiteVisibilityFields site={site} opening={opening} readOnly={!!snap.readOnly} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
+          <SiteVisibilityFields
+            site={site}
+            opening={opening}
+            readOnly={!!snap.readOnly}
+            onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)}
+          />
         </Section>
 
         <Section title="Crawlers" id="site-crawlers" {...section} keepMounted scope={crawlersScope(st)}>
@@ -67,9 +72,19 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
           <AgentDiscoveryFields key={`agents-${opening}`} state={st} onChange={updSite} />
         </Section>
 
-        <Section title="Search engine verification" id="site-verification" {...closed} keepMounted scope={verificationScope(site) ?? 'None'}>
+        <Section
+          title="Search engine verification"
+          id="site-verification"
+          {...closed}
+          keepMounted
+          scope={verificationScope(site) ?? 'None'}
+        >
           {/* Keyed by the project's opening: a code typed in one project is never offered in the next. */}
-          <VerificationFields key={`verification-${opening}`} site={site} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
+          <VerificationFields
+            key={`verification-${opening}`}
+            site={site}
+            onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)}
+          />
         </Section>
       </>
     );
@@ -94,13 +109,30 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   if (group === 'code')
     return (
       <>
-        <Section title="Integrations" id="site-integrations" {...section} keepMounted scope={integrationsScope(site, turnstile) ?? 'None added'}>
+        <Section
+          title="Integrations"
+          id="site-integrations"
+          {...section}
+          keepMounted
+          scope={integrationsScope(site, turnstile) ?? 'None added'}
+        >
           {/* Keyed by the project's opening: a site ID typed in one project is never offered in the next. */}
           {/* Its saves report back, so an ID refused while the AI changes the site stays in its form. */}
-          <IntegrationFields key={`integrations-${opening}`} site={site} turnstile={turnstile} onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')} />
+          <IntegrationFields
+            key={`integrations-${opening}`}
+            site={site}
+            turnstile={turnstile}
+            onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')}
+          />
         </Section>
 
-        <Section title="Custom code" id="site-code" {...closed} keepMounted scope={siteCodeScope(site) ?? (developer ? 'None' : 'Needs Developer mode')}>
+        <Section
+          title="Custom code"
+          id="site-code"
+          {...closed}
+          keepMounted
+          scope={siteCodeScope(site) ?? (developer ? 'None' : 'Needs Developer mode')}
+        >
           <SiteCodeFields key={`code-${opening}`} site={site} developer={developer} onChange={updSite} />
         </Section>
       </>
@@ -148,16 +180,30 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
       <>
         <Section title="Visitor text" id="site-visitor-text" {...closed} scope={visitorTextScope(site) ?? 'Built-in wording'}>
           {/* Its saves report back, so a wording put back is said only once it has saved. */}
-          <VisitorTextFields state={st} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
+          <VisitorTextFields
+            state={st}
+            onCommit={(language, key, value) =>
+              applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')
+            }
+          />
         </Section>
 
         <Section title="Not-found page" id="site-not-found" {...section} keepMounted scope={notFoundScope(site) ?? 'Built-in wording'}>
           {/* Its saves report back, so a wording put back is said only once it has saved. */}
-          <NotFoundFields key={`not-found-${opening}`} state={st} say={say} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
+          <NotFoundFields
+            key={`not-found-${opening}`}
+            state={st}
+            say={say}
+            onCommit={(language, key, value) =>
+              applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')
+            }
+          />
           <NotFoundRecoveryFields
             state={st}
             onCommit={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update the not-found page')}
-            onCommitAt={(patch, revision, replan) => commitOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision, { replanStale: replan })}
+            onCommitAt={(patch, revision, replan) =>
+              commitOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision, { replanStale: replan })
+            }
           />
         </Section>
       </>

@@ -22,7 +22,16 @@ import { checkHeld, fieldKey, placeOf, readFields, shownField } from '@shared/he
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const route = (f: string) => `src/routes/${f.replace(/^\/|\/$/g, '')}/+page.svelte`;
 const post = (entryId: string, title: string, publishedAt: string, categories: string[]): EditOperation =>
-  ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt, draft: false, body: [`${title}.`], terms: { categories } }) as EditOperation;
+  ({
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId,
+    title,
+    publishedAt,
+    draft: false,
+    body: [`${title}.`],
+    terms: { categories }
+  }) as EditOperation;
 
 function blog(baseUrl = 'https://example.com'): ProjectState {
   const start = createStarterState('business', 'Riverside Studio', false);
@@ -50,10 +59,14 @@ function exported(s: ProjectState): ProjectState {
 }
 /** The structured data a generated file carries, parsed. */
 const graph = (source: string) => {
-  const scripts = [...source.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)].map((m) => JSON.parse(m[1]) as string).filter((html) => html.startsWith('<script type="application/ld+json">'));
+  const scripts = [...source.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)]
+    .map((m) => JSON.parse(m[1]) as string)
+    .filter((html) => html.startsWith('<script type="application/ld+json">'));
   if (!scripts.length) return null;
   expect(scripts).toHaveLength(1);
-  return JSON.parse(scripts[0].replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as { '@graph': Array<Record<string, unknown>> };
+  return JSON.parse(scripts[0].replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as {
+    '@graph': Array<Record<string, unknown>>;
+  };
 };
 
 describe('a collection’s archive pages when found or shared', () => {
@@ -80,7 +93,11 @@ describe('a collection’s archive pages when found or shared', () => {
     const s = run(
       blog(),
       { type: 'collection.update', collectionId: 'posts', description: 'Notes from the studio floor.' },
-      { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'What is new at the studio.' } }
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        termSearch: { taxonomyId: 'categories', termId: 'news', description: 'What is new at the studio.' }
+      }
     );
     const out = files(s);
     for (const [r, text] of [
@@ -88,11 +105,14 @@ describe('a collection’s archive pages when found or shared', () => {
       ['/blog/category/news/', 'What is new at the studio.']
     ]) {
       const source = out.get(route(r))!;
-      for (const tag of ['name="description"', 'property="og:description"', 'name="twitter:description"']) expect(source).toContain(`<meta ${tag} content={${JSON.stringify(text)}} />`);
+      for (const tag of ['name="description"', 'property="og:description"', 'name="twitter:description"'])
+        expect(source).toContain(`<meta ${tag} content={${JSON.stringify(text)}} />`);
       expect(graph(source)!['@graph'].find((n) => n['@id'] === `https://example.com${r}#webpage`)!.description).toBe(text);
     }
     // The category's own words are not the index's, nor the other category's.
-    expect(out.get(route('/blog/category/craft/'))).toContain('<meta name="description" content={"Posts filed under Craft, from Riverside Studio."} />');
+    expect(out.get(route('/blog/category/craft/'))).toContain(
+      '<meta name="description" content={"Posts filed under Craft, from Riverside Studio."} />'
+    );
     // Cleared, the index goes back to the site's description, then to a sentence naming the collection.
     const cleared = run(s, { type: 'collection.update', collectionId: 'posts', description: '' });
     expect(cleared.collections.posts.settings).not.toHaveProperty('description');
@@ -108,7 +128,8 @@ describe('a collection’s archive pages when found or shared', () => {
     const out = files(s);
     const news2 = out.get(route('/blog/category/news/page/2/'))!;
     const description = 'Posts filed under News, from Riverside Studio.';
-    for (const tag of ['name="description"', 'property="og:description"', 'name="twitter:description"']) expect(news2).toContain(`<meta ${tag} content={${JSON.stringify(description)}} />`);
+    for (const tag of ['name="description"', 'property="og:description"', 'name="twitter:description"'])
+      expect(news2).toContain(`<meta ${tag} content={${JSON.stringify(description)}} />`);
     expect(news2).toContain('<title>{"News – Page 2 of 2 · Riverside Studio"}</title>');
     expect(news2).toContain('<meta property="og:locale" content="en_GB" />');
     expect(news2).toContain('<link rel="canonical" href={"https://example.com/blog/category/news/page/2/"} />');
@@ -126,7 +147,11 @@ describe('a collection’s archive pages when found or shared', () => {
     const index = graph(out.get(route('/blog/'))!)!['@graph'];
     expect(index.find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement).toHaveLength(2);
     const index2 = graph(out.get(route('/blog/page/2/'))!)!['@graph'];
-    expect((index2.find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement as Array<{ name: string }>).map((t) => t.name)).toEqual(['Home', 'Posts', 'Posts – Page 2 of 3']);
+    expect((index2.find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement as Array<{ name: string }>).map((t) => t.name)).toEqual([
+      'Home',
+      'Posts',
+      'Posts – Page 2 of 3'
+    ]);
   });
 
   it('trail through the index of a collection whose address theirs is inside', () => {
@@ -134,10 +159,24 @@ describe('a collection’s archive pages when found or shared', () => {
       blog(),
       { type: 'collection.update', collectionId: 'posts', route: '/news/blog/' },
       { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' } as EditOperation,
-      { type: 'entry.create', collectionId: 'news', entryId: 'en_note', title: 'A note', publishedAt: '2026-01-01', draft: false, body: ['Hi.'] } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'news',
+        entryId: 'en_note',
+        title: 'A note',
+        publishedAt: '2026-01-01',
+        draft: false,
+        body: ['Hi.']
+      } as EditOperation
     );
-    const trail = graph(files(s).get(route('/news/blog/category/news/'))!)!['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement as Array<{ name: string; item: string }>;
-    expect(trail.map((t) => t.item)).toEqual(['https://example.com/', 'https://example.com/news/', 'https://example.com/news/blog/', 'https://example.com/news/blog/category/news/']);
+    const trail = graph(files(s).get(route('/news/blog/category/news/'))!)!['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!
+      .itemListElement as Array<{ name: string; item: string }>;
+    expect(trail.map((t) => t.item)).toEqual([
+      'https://example.com/',
+      'https://example.com/news/',
+      'https://example.com/news/blog/',
+      'https://example.com/news/blog/category/news/'
+    ]);
   });
 
   it('keep their description and sharing tags without a public URL, leaving out what needs one', () => {
@@ -157,35 +196,78 @@ describe('a collection’s archive pages when found or shared', () => {
     const s = run(
       blog(),
       { type: 'collection.update', collectionId: 'posts', name: 'Notes {site} $&' },
-      { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'News {collection}', newTermId: 'news' }
+      {
+        type: 'collection.renameTerm',
+        collectionId: 'posts',
+        taxonomyId: 'categories',
+        termId: 'news',
+        label: 'News {collection}',
+        newTermId: 'news'
+      }
     );
     const out = files(s);
-    expect(out.get(route('/blog/category/news/'))).toContain(`<meta name="description" content={${JSON.stringify('Notes {site} $& filed under News {collection}, from Riverside Studio.')}} />`);
+    expect(out.get(route('/blog/category/news/'))).toContain(
+      `<meta name="description" content={${JSON.stringify('Notes {site} $& filed under News {collection}, from Riverside Studio.')}} />`
+    );
   });
 
   it('keep a category’s description through a rename and a change to the groupings, and clear it when emptied', () => {
-    let s = run(blog(), { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: '  What is new.  ' } });
+    let s = run(blog(), {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'news', description: '  What is new.  ' }
+    });
     expect(s.collections.posts.settings.taxonomies.categories.terms.news).toEqual({ label: 'News', description: 'What is new.' });
     s = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' });
-    expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news', description: 'What is new.' });
+    expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({
+      label: 'Studio news',
+      description: 'What is new.'
+    });
     const taxonomies = Object.fromEntries(
-      Object.entries(s.collections.posts.settings.taxonomies).map(([id, t]) => [id, { label: t.label, terms: Object.fromEntries(Object.entries(t.terms).map(([tid, x]) => [tid, { label: x.label }])) }])
+      Object.entries(s.collections.posts.settings.taxonomies).map(([id, t]) => [
+        id,
+        { label: t.label, terms: Object.fromEntries(Object.entries(t.terms).map(([tid, x]) => [tid, { label: x.label }])) }
+      ])
     );
     s = run(s, { type: 'collection.update', collectionId: 'posts', taxonomies });
     expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news'].description).toBe('What is new.');
-    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'studio-news', description: ' ' }, description: '' });
+    s = run(s, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'studio-news', description: ' ' },
+      description: ''
+    });
     expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news' });
     expect(s.collections.posts.settings).not.toHaveProperty('description');
-    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'nope', description: 'x' } })).toThrow(/no category "nope"/);
+    expect(() =>
+      run(s, {
+        type: 'collection.update',
+        collectionId: 'posts',
+        termSearch: { taxonomyId: 'categories', termId: 'nope', description: 'x' }
+      })
+    ).toThrow(/no category "nope"/);
   });
 
   it('give a tag archive its own description and a choice to leave search engines, the sitemap and the graph', () => {
-    let s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', terms: { tags: ['kilns'] } } as EditOperation);
+    let s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_kiln',
+      terms: { tags: ['kilns'] }
+    } as EditOperation);
     const tag = '/blog/tag/kilns/';
     expect(files(s).get(route(tag))).not.toContain('name="robots"');
     expect(files(s).get('static/sitemap.xml')).toContain(`https://example.com${tag}`);
-    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: ' All about kilns. ', noindex: true } });
-    expect(s.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', description: 'All about kilns.', noindex: true });
+    s = run(s, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'tags', termId: 'kilns', description: ' All about kilns. ', noindex: true }
+    });
+    expect(s.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({
+      label: 'Kilns',
+      description: 'All about kilns.',
+      noindex: true
+    });
     const out = files(s);
     const source = out.get(route(tag))!;
     expect(source).toContain('<meta name="description" content={"All about kilns."} />');
@@ -195,13 +277,24 @@ describe('a collection’s archive pages when found or shared', () => {
     expect(out.get('static/sitemap.xml')).toContain('https://example.com/blog/category/news/');
     expect(out.get(route(tag))).toBeDefined();
     // Renamed and re-saved with the groupings, it stays hidden; allowing it again lists it.
-    s = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'kilns', label: 'Kilns', newTermId: 'kilns' });
+    s = run(s, {
+      type: 'collection.renameTerm',
+      collectionId: 'posts',
+      taxonomyId: 'tags',
+      termId: 'kilns',
+      label: 'Kilns',
+      newTermId: 'kilns'
+    });
     expect(s.collections.posts.settings.taxonomies.tags.terms.kilns.noindex).toBe(true);
     s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', noindex: false } });
     expect(s.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', description: 'All about kilns.' });
     expect(files(s).get('static/sitemap.xml')).toContain(tag);
-    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'nope', noindex: true } })).toThrow(/no tag "nope"/);
-    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns' } })).toThrow(/Say what to change/);
+    expect(() =>
+      run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'nope', noindex: true } })
+    ).toThrow(/no tag "nope"/);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns' } })).toThrow(
+      /Say what to change/
+    );
   });
 
   it('let a category archive leave search engines, the sitemap and the graph', () => {
@@ -209,7 +302,11 @@ describe('a collection’s archive pages when found or shared', () => {
     const other = '/blog/category/craft/';
     let s = blog();
     expect(files(s).get('static/sitemap.xml')).toContain(`https://example.com${category}`);
-    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: true } });
+    s = run(s, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'news', noindex: true }
+    });
     const out = files(s);
     expect(out.get(route(category))).toContain('<meta name="robots" content="noindex" />');
     expect(graph(out.get(route(category))!)).toBeNull();
@@ -217,28 +314,64 @@ describe('a collection’s archive pages when found or shared', () => {
     // Only the one asked for.
     expect(out.get(route(other))).not.toContain('name="robots"');
     expect(out.get('static/sitemap.xml')).toContain(`https://example.com${other}`);
-    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: false } });
+    s = run(s, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'news', noindex: false }
+    });
     expect(s.collections.posts.settings.taxonomies.categories.terms.news.noindex).toBeUndefined();
     expect(files(s).get('static/sitemap.xml')).toContain(category);
   });
 
   it('hold a tag description typed while the AI ran, and take noindex in the groupings of a new collection', () => {
-    const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: 'Old.' } });
-    const typed: EditOperation = { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: 'New.' } };
+    const s = run(
+      blog(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' },
+      { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: 'Old.' } }
+    );
+    const typed: EditOperation = {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'tags', termId: 'kilns', description: 'New.' }
+    };
     expect(readFields(s, [typed])).toEqual([{ found: true, value: { termSearch: 'Old.', term: 'Kilns' } }]);
     expect(shownField(typed, { termSearch: 'Old.', term: 'Kilns' })).toBe('Old.');
-    expect(fieldKey([typed])).not.toBe(fieldKey([{ type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'other', description: 'x' } }]));
+    expect(fieldKey([typed])).not.toBe(
+      fieldKey([
+        { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'other', description: 'x' } }
+      ])
+    );
     // The switch is a gesture, never held.
-    expect(readFields(s, [{ type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', noindex: true } }])).toBeNull();
-    const made = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts', taxonomies: { tags: { label: 'Tags', terms: { kilns: { label: 'Kilns', noindex: true }, glaze: { label: 'Glaze' } } } } } as EditOperation);
+    expect(
+      readFields(s, [
+        { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', noindex: true } }
+      ])
+    ).toBeNull();
+    const made = run(createStarterState('business', 'Riverside Studio', false), {
+      type: 'collection.create',
+      collectionId: 'posts',
+      taxonomies: { tags: { label: 'Tags', terms: { kilns: { label: 'Kilns', noindex: true }, glaze: { label: 'Glaze' } } } }
+    } as EditOperation);
     expect(made.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', noindex: true });
     expect(made.collections.posts.settings.taxonomies.tags.terms.glaze).toEqual({ label: 'Glaze' });
   });
 
   it('hold a description typed while the AI ran as a field of its own, one per category', () => {
-    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Old.' } });
-    const news: EditOperation = { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'New.' } };
-    const craft: EditOperation = { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'craft', description: 'Craft.' } };
+    const s = run(blog(), {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Old.' }
+    });
+    const news: EditOperation = {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'news', description: 'New.' }
+    };
+    const craft: EditOperation = {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'craft', description: 'Craft.' }
+    };
     const index: EditOperation = { type: 'collection.update', collectionId: 'posts', description: 'Index.' };
     expect(readFields(s, [news])).toEqual([{ found: true, value: { termSearch: 'Old.', term: 'News' } }]);
     expect(shownField(news, readFields(s, [news])![0].found ? (readFields(s, [news])![0] as { value: unknown }).value : null)).toBe('Old.');
@@ -247,9 +380,17 @@ describe('a collection’s archive pages when found or shared', () => {
     expect(fieldKey([news])).not.toBe(fieldKey([craft]));
     // Changed meanwhile, it is a conflict, not overwritten; another category's change is not.
     const base = readFields(s, [news])!.map((r) => (r.found ? r.value : undefined));
-    const elsewhere = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'craft', description: 'Theirs.' } });
+    const elsewhere = run(s, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'craft', description: 'Theirs.' }
+    });
     expect(checkHeld(elsewhere, [news], base).kind).toBe('apply');
-    const changed = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Theirs.' } });
+    const changed = run(s, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Theirs.' }
+    });
     expect(checkHeld(changed, [news], base).kind).toBe('changed');
     // Another category given its ID meanwhile is not the one it was typed for.
     const swapped = run(
@@ -285,7 +426,9 @@ describe('a collection that moves (#1548)', () => {
     expect(out.get(route('/blog/category/news/'))).toContain('/journal/repair-notes/category/news/');
     // A category's later page is deeper than a page can be, and is kept all the same, with its HTTP 301 rule.
     expect(out.get(route('/blog/category/news/page/2/'))).toContain('/journal/repair-notes/category/news/page/2/');
-    expect(generateHostRedirects(publishedState(moved))).toContain('/blog/category/news/page/2/ /journal/repair-notes/category/news/page/2/ 301');
+    expect(generateHostRedirects(publishedState(moved))).toContain(
+      '/blog/category/news/page/2/ /journal/repair-notes/category/news/page/2/ 301'
+    );
     expect(validateState(moved).filter((d) => d.code.startsWith('REDIRECT') || d.code.startsWith('ROUTE'))).toEqual([]);
     // An author can keep one that deep working too.
     const own = run(moved, { type: 'redirect.add', from: '/journal/old/category/news/page/2/', to: '/journal/repair-notes/' });
@@ -302,7 +445,14 @@ describe('a collection that moves (#1548)', () => {
     // Exported, then given a category with a post and a later page of its index: only what the export delivered is kept.
     const grown = run(
       exported(blog()),
-      { type: 'collection.update', collectionId: 'posts', pageSize: 2, taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' }, kilns: { label: 'Kilns' } } } } } as EditOperation,
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        pageSize: 2,
+        taxonomies: {
+          categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' }, kilns: { label: 'Kilns' } } }
+        }
+      } as EditOperation,
       post('en_fire', 'Firing day', '2026-01-05', ['kilns'])
     );
     expect(archived(run(grown, move))).toEqual(['/blog/', '/blog/category/news/', '/blog/category/craft/']);
@@ -326,7 +476,13 @@ describe('a collection that moves (#1548)', () => {
   });
 
   it('keeps only the archive pages visitors had as the batch began, and leaves them with the collection', () => {
-    const s = exported(run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, { type: 'collection.update', collectionId: 'posts', route: '/notes/' }));
+    const s = exported(
+      run(
+        exported(blog()),
+        { type: 'collection.update', collectionId: 'posts', route: '/journal/' },
+        { type: 'collection.update', collectionId: 'posts', route: '/notes/' }
+      )
+    );
     const archived = (t: ProjectState) => (t.site.redirects ?? []).filter((r) => r.archiveOf === 'posts').map((r) => [r.from, r.to]);
     expect(archived(s)).toEqual([
       ['/blog/', '/notes/'],
@@ -343,7 +499,15 @@ describe('a collection that moves (#1548)', () => {
     const gone = run(s, { type: 'collection.remove', collectionId: 'posts' });
     expect(archived(gone)).toEqual([]);
     // Passing back through an old address in a batch keeps it, sent on to where the batch leaves the collection.
-    expect(archived(run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' }, { type: 'collection.update', collectionId: 'posts', route: '/later/' })).sort()).toEqual([
+    expect(
+      archived(
+        run(
+          s,
+          { type: 'collection.update', collectionId: 'posts', route: '/blog/' },
+          { type: 'collection.update', collectionId: 'posts', route: '/later/' }
+        )
+      ).sort()
+    ).toEqual([
       ['/blog/', '/later/'],
       ['/blog/category/craft/', '/later/category/craft/'],
       ['/blog/category/news/', '/later/category/news/'],
@@ -361,7 +525,11 @@ describe('a collection that moves (#1548)', () => {
     expect(s.site.redirects).toContainEqual({ from: '/blog/page/2/', to: '/notes/page/2/', archiveOf: 'posts' });
     // Gone for now: nothing is there to send visitors to, and Project health says so.
     expect(liveRedirects(s).map((r) => r.from)).not.toContain('/blog/page/2/');
-    expect(validateState(s).filter((d) => d.code === 'REDIRECT_PATH_MISSING').map((d) => d.message)).toEqual([expect.stringContaining('/blog/page/2/ sends visitors to /notes/page/2/')]);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'REDIRECT_PATH_MISSING')
+        .map((d) => d.message)
+    ).toEqual([expect.stringContaining('/blog/page/2/ sends visitors to /notes/page/2/')]);
     s = run(s, { type: 'collection.update', collectionId: 'posts', pageSize: 2 });
     expect(Object.fromEntries(liveRedirects(s).map((r) => [r.from, r.to]))['/blog/page/2/']).toBe('/notes/page/2/');
   });
@@ -378,12 +546,19 @@ describe('a collection that moves (#1548)', () => {
     expect(back.collections.posts.settings.route).toBe('/blog/');
     expect((back.site.redirects ?? []).map((r) => r.from)).not.toContain('/blog/');
     // Sent somewhere else, it is the author's.
-    expect(run(s, { type: 'redirect.update', from: '/blog/', to: '/about/' }).site.redirects).toContainEqual({ from: '/blog/', to: '/about/' });
+    expect(run(s, { type: 'redirect.update', from: '/blog/', to: '/about/' }).site.redirects).toContainEqual({
+      from: '/blog/',
+      to: '/about/'
+    });
   });
 
   it('leaves an old address as it is when its archive is off and sending it on would loop or leave it nowhere', () => {
     const off = { detail: true, archive: false };
-    let s = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, { type: 'redirect.add', from: '/notes/', to: '/blog/' });
+    let s = run(
+      exported(blog()),
+      { type: 'collection.update', collectionId: 'posts', route: '/journal/' },
+      { type: 'redirect.add', from: '/notes/', to: '/blog/' }
+    );
     // /notes/ already sends visitors to /blog/: /blog/ sent on to /notes/ would go round.
     const looped = run(s, { type: 'collection.update', collectionId: 'posts', route: '/notes/', pages: off });
     expect(looped.site.redirects).toContainEqual({ from: '/blog/', to: '/journal/', archiveOf: 'posts' });
@@ -407,10 +582,18 @@ describe('a collection that moves (#1548)', () => {
   });
 
   it('keeps the collection’s mark on its old addresses in the website a draft is left out of, and refuses one too deep', () => {
-    const s = run(exported(blog()), { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Draft', body: ['Soon.'] } as EditOperation, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    const s = run(
+      exported(blog()),
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Draft', body: ['Soon.'] } as EditOperation,
+      { type: 'collection.update', collectionId: 'posts', route: '/journal/' }
+    );
     expect(publishedState(s).site.redirects).toContainEqual({ from: '/blog/', to: '/journal/', archiveOf: 'posts' });
     expect(() => run(s, { type: 'redirect.add', from: '/a/b/c/d/e/f/g/h/', to: '/journal/' })).toThrow(/at most 7 levels/);
-    expect(run(s, { type: 'redirect.add', from: '/a/b/c/d/e/f/g/', to: '/journal/' }).site.redirects).toContainEqual({ from: '/a/b/c/d/e/f/g/', custom: true, to: '/journal/' });
+    expect(run(s, { type: 'redirect.add', from: '/a/b/c/d/e/f/g/', to: '/journal/' }).site.redirects).toContainEqual({
+      from: '/a/b/c/d/e/f/g/',
+      custom: true,
+      to: '/journal/'
+    });
     expect(redirectSourceProblem(`/${Array.from({ length: 7 }, () => 'é'.repeat(50)).join('/')}/`)).toMatch(/too long/);
     expect(redirectSourceProblem(`/${Array.from({ length: 7 }, () => 'a'.repeat(60)).join('/')}/`)).toBeNull();
   });

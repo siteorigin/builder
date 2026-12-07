@@ -14,13 +14,20 @@ import { dirname, join } from 'node:path';
 import { exportBaseName } from '@shared/project-name';
 import { escapeHtml } from '@shared/status-page';
 import { renameReplacing, syncDir } from './project/fsutil';
-import { REVIEW_REASON_WORDS, type ReviewCapture, type ReviewCopy, type ReviewEditionManifest, type ReviewWidth } from '@shared/review-edition';
+import {
+  REVIEW_REASON_WORDS,
+  type ReviewCapture,
+  type ReviewCopy,
+  type ReviewEditionManifest,
+  type ReviewWidth
+} from '@shared/review-edition';
 
 /** A captured picture of the edition. */
 type Captured = Extract<ReviewCapture, { status: 'captured' }>;
 
 /** What the sheet says about pictures and live pages, at its top. */
-export const REVIEW_SHEET_NOTE = 'These are pictures of each page. Links, menus, forms and anything else that moves or responds only work in a live preview of the website.';
+export const REVIEW_SHEET_NOTE =
+  'These are pictures of each page. Links, menus, forms and anything else that moves or responds only work in a live preview of the website.';
 
 /** What the sheet says beside a draft page (#1848): the page was a draft when it was captured. */
 export const REVIEW_DRAFT_WORDS = 'Draft';
@@ -110,7 +117,13 @@ const sheetLevel = (level: number) => Math.min(6, level + 2);
  * another width, so the width is named), since that is the picture it stands beside first. Each width's text is read
  * (`readCopy`) only when it is needed.
  */
-async function pageCopy(i: number, title: string, captures: ReviewCapture[], widths: ReviewWidth[], readCopy: (c: Captured) => Promise<ReviewCopy | null>): Promise<string> {
+async function pageCopy(
+  i: number,
+  title: string,
+  captures: ReviewCapture[],
+  widths: ReviewWidth[],
+  readCopy: (c: Captured) => Promise<ReviewCopy | null>
+): Promise<string> {
   const open = `<div class="copy" role="region" aria-labelledby="copy-${i}">`;
   const label = `<strong id="copy-${i}">Text of ${escapeHtml(title)}</strong>`;
   // Each width's text is read only until one has any; the first width pictured stands in when none has.
@@ -125,7 +138,8 @@ async function pageCopy(i: number, title: string, captures: ReviewCapture[], wid
   const { copy } = chosen;
   const width = `${escapeHtml(widths[chosen.at].label)} · ${widths[chosen.at].width} px`;
   if (!copy) return `${open}<p class="copy-from">${label}: its text could not be read at ${width}. The picture shows it.</p></div>`;
-  if (!copy.blocks.length && copy.complete) return `${open}<p class="copy-from">${label}: no text was found in the page’s main content at ${width}.</p></div>`;
+  if (!copy.blocks.length && copy.complete)
+    return `${open}<p class="copy-from">${label}: no text was found in the page’s main content at ${width}.</p></div>`;
   let out = `${open}<p class="copy-from">${label}, as shown at ${width}:</p>`;
   /** The list open, by its count on the page and its tag. */
   let list: { at: number; tag: 'ol' | 'ul' } | null = null;
@@ -151,10 +165,17 @@ async function pageCopy(i: number, title: string, captures: ReviewCapture[], wid
  * each captured picture, and its text, is read (`picture`, `readCopy`) only when its place comes, so no more than one
  * picture is held at a time.
  */
-export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captured) => Promise<Buffer>, readCopy: (c: Captured) => Promise<ReviewCopy | null>): AsyncGenerator<string> {
+export async function* reviewSheet(
+  m: ReviewEditionManifest,
+  picture: (c: Captured) => Promise<Buffer>,
+  readCopy: (c: Captured) => Promise<ReviewCopy | null>
+): AsyncGenerator<string> {
   const name = m.siteName.trim() || 'Website';
   const shots = m.captures.filter((c) => c.status === 'captured').length;
-  const toc = m.routes.length > 1 ? `<nav aria-label="Pages"><ol>${m.routes.map((p, i) => `<li><a href="#page-${i + 1}">${escapeHtml(p.title || p.route)}</a>${p.draft ? '<span class="draft">Draft</span>' : ''}</li>`).join('')}</ol></nav>` : '';
+  const toc =
+    m.routes.length > 1
+      ? `<nav aria-label="Pages"><ol>${m.routes.map((p, i) => `<li><a href="#page-${i + 1}">${escapeHtml(p.title || p.route)}</a>${p.draft ? '<span class="draft">Draft</span>' : ''}</li>`).join('')}</ol></nav>`
+      : '';
   yield [
     '<!doctype html>',
     '<html lang="en">',
@@ -171,7 +192,11 @@ export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captur
     `<h1>${escapeHtml(name)}</h1>`,
     ...(m.round ? [`<p class="round" dir="auto">${escapeHtml(m.round)}</p>`] : []),
     `<p class="meta">Review edition <code>${escapeHtml(m.editionId)}</code> · made ${escapeHtml(madeAt(m.createdAt))} · ${m.routes.length} ${m.routes.length === 1 ? 'page' : 'pages'}, ${shots} ${shots === 1 ? 'picture' : 'pictures'}</p>`,
-    ...(m.note ? [`<div class="reviewer-note" role="note" aria-label="Note for reviewers"><strong>Note for reviewers</strong><p dir="auto">${escapeHtml(m.note)}</p></div>`] : []),
+    ...(m.note
+      ? [
+          `<div class="reviewer-note" role="note" aria-label="Note for reviewers"><strong>Note for reviewers</strong><p dir="auto">${escapeHtml(m.note)}</p></div>`
+        ]
+      : []),
     `<div class="note" role="note"><strong>Pictures, not the live website</strong>${escapeHtml(REVIEW_SHEET_NOTE)}</div>`,
     toc
   ].join('\n');
@@ -198,7 +223,11 @@ export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captur
  * then ('taken' otherwise, with nothing replaced). Nothing is put in place once `stillOpen` says no ('closed'); a
  * picture that fails its check stops the write with nothing put in place.
  */
-export async function writeReviewSheet(file: string, chunks: AsyncIterable<string>, opts: { fresh: boolean; stillOpen: () => boolean }): Promise<'written' | 'taken' | 'closed'> {
+export async function writeReviewSheet(
+  file: string,
+  chunks: AsyncIterable<string>,
+  opts: { fresh: boolean; stillOpen: () => boolean }
+): Promise<'written' | 'taken' | 'closed'> {
   const dir = dirname(file);
   const tmp = join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
   // Removed at the end only once it is this write's own (a name taken by something else is left alone).
@@ -221,7 +250,13 @@ export async function writeReviewSheet(file: string, chunks: AsyncIterable<strin
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'taken';
         // A drive with no second names for a file (FAT, exFAT, some shares): the name is looked at once more, then taken.
-        if (await fs.lstat(file).then(() => true, () => false)) return 'taken';
+        if (
+          await fs.lstat(file).then(
+            () => true,
+            () => false
+          )
+        )
+          return 'taken';
         if (!opts.stillOpen()) return 'closed';
         await fs.rename(tmp, file);
       }

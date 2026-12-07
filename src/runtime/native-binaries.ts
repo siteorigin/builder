@@ -18,7 +18,7 @@ export interface Machine {
 
 /** `name`'s folder as Node resolves a package from `from`: the nearest node_modules above holding it, or null. */
 function packageDir(name: string, from: string): string | null {
-  for (let dir = from; ; ) {
+  for (let dir = from; ;) {
     const candidate = join(dir, 'node_modules', name);
     if (existsSync(join(candidate, 'package.json'))) {
       try {
@@ -34,11 +34,21 @@ function packageDir(name: string, from: string): string | null {
   }
 }
 
-type Manifest = { main?: unknown; dependencies?: unknown; optionalDependencies?: Record<string, string>; peerDependencies?: unknown; os?: unknown; cpu?: unknown; libc?: unknown };
+type Manifest = {
+  main?: unknown;
+  dependencies?: unknown;
+  optionalDependencies?: Record<string, string>;
+  peerDependencies?: unknown;
+  os?: unknown;
+  cpu?: unknown;
+  libc?: unknown;
+};
 
 /** Whether `m` names `name` among what it depends on. */
 function dependsOn(m: Manifest | null, name: string): boolean {
-  return [m?.dependencies, m?.optionalDependencies, m?.peerDependencies].some((deps) => !!deps && typeof deps === 'object' && Object.hasOwn(deps, name));
+  return [m?.dependencies, m?.optionalDependencies, m?.peerDependencies].some(
+    (deps) => !!deps && typeof deps === 'object' && Object.hasOwn(deps, name)
+  );
 }
 
 function manifest(dir: string): Manifest | null {

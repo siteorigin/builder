@@ -59,13 +59,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'field-count',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -113,7 +118,10 @@ describe.skipIf(!browserInstalled)('a field counts inside itself', { timeout: 30
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -127,9 +135,12 @@ describe.skipIf(!browserInstalled)('a field counts inside itself', { timeout: 30
   /** Run `fn`, the source of a function of the element, on the element. */
   const on = <R>(l: Locator, fn: string): Promise<R> => l.evaluate(new Function('el', `return (${fn})(el);`) as (el: unknown) => R);
   const countOf = async (control: Locator) =>
-    page.locator(`[id="${await on<string>(control, "(el) => el.getAttribute('aria-describedby').split(' ').find((id) => document.getElementById(id)?.classList.contains('field-count'))")}"]`);
+    page.locator(
+      `[id="${await on<string>(control, "(el) => el.getAttribute('aria-describedby').split(' ').find((id) => document.getElementById(id)?.classList.contains('field-count'))")}"]`
+    );
   const hintOf = (control: Locator) => control.locator('xpath=ancestor::div[contains(@class, "field")][1]').locator('.field-hint');
-  const rect = (l: Locator) => on<Box>(l, '(el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }');
+  const rect = (l: Locator) =>
+    on<Box>(l, '(el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }');
   const focused = (l: Locator) => on<boolean>(l, '(el) => el === document.activeElement');
   // A box's border is its frame's; its text may be drawn anywhere in the textarea's scroll viewport (scrolled lines
   // pass through its padding). A single line's text stays inside its padding.
@@ -155,7 +166,8 @@ describe.skipIf(!browserInstalled)('a field counts inside itself', { timeout: 30
     );
   // Rectangles that share an edge, up to rounding (an element's client size is whole pixels), do not overlap.
   const overlaps = (a: Box, b: Box) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  const inside = (inner: Box, outer: Box) => inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
+  const inside = (inner: Box, outer: Box) =>
+    inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
 
   it('puts a box’s count in its bottom-right corner, with the hint directly under the box', async () => {
     const box = field('Default description');
@@ -174,7 +186,9 @@ describe.skipIf(!browserInstalled)('a field counts inside itself', { timeout: 30
     expect(hint.top - g.box.bottom).toBeGreaterThanOrEqual(0);
     expect(hint.top - g.box.bottom).toBeLessThanOrEqual(6);
     expect(await on(box, "(el) => el.closest('.field-counted').nextElementSibling.classList.contains('field-hint')")).toBe(true);
-    expect(await on(count, "(el) => el.parentElement.classList.contains('field-frame') && getComputedStyle(el).visibility === 'visible'")).toBe(true);
+    expect(
+      await on(count, "(el) => el.parentElement.classList.contains('field-frame') && getComputedStyle(el).visibility === 'visible'")
+    ).toBe(true);
     expect(await on(count, '(el) => getComputedStyle(el).pointerEvents')).toBe('none');
     // The border is the frame's; the text inside it has none of its own.
     expect(await on(box, '(el) => getComputedStyle(el).borderTopWidth')).toBe('0px');
@@ -198,7 +212,11 @@ describe.skipIf(!browserInstalled)('a field counts inside itself', { timeout: 30
   });
 
   it('opens a box four lines tall from a limit of 300, and three below it, before any typing', async () => {
-    for (const [name, lines] of [['Default description', 4], ['Image description', 4], ['Excerpt', 3]] as const) {
+    for (const [name, lines] of [
+      ['Default description', 4],
+      ['Image description', 4],
+      ['Excerpt', 3]
+    ] as const) {
       const g = await geometry(field(name));
       expect(g.lines, name).toBeGreaterThanOrEqual(lines - 0.05);
       expect(g.lines, name).toBeLessThan(lines + 0.5);
@@ -300,7 +318,9 @@ describe.skipIf(!browserInstalled)('a field counts inside itself', { timeout: 30
     const count = await countOf(box);
     await expect.poll(() => count.getAttribute('class')).toContain('field-error');
     expect(await count.textContent()).toBe('310 / 299. Shorten it by 11 characters to save it.');
-    expect(await on(count, "(el) => el.previousElementSibling.classList.contains('field-frame') && el.nextElementSibling === null")).toBe(true);
+    expect(await on(count, "(el) => el.previousElementSibling.classList.contains('field-frame') && el.nextElementSibling === null")).toBe(
+      true
+    );
     expect(await focused(box)).toBe(true);
     const g = await geometry(box);
     const c = await rect(count);

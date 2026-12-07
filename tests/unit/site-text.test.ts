@@ -33,13 +33,27 @@ function bilingual(): { s: ProjectState; about: PageDoc; home: PageDoc } {
     { type: 'site.update', description: 'A community centre for everyone.', baseUrl: 'https://example.com' },
     { type: 'page.update', pageId: aboutId, language: 'ar', description: '' },
     { type: 'collection.create', collectionId: 'akhbar', name: 'الأخبار', route: '/ar/news/', language: 'ar' } as EditOperation,
-    { type: 'entry.create', collectionId: 'akhbar', entryId: 'en_khabar', title: 'استوديو مفتوح', slug: 'open-studio', publishedAt: '2026-11-29', draft: false, body: ['تعال.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'akhbar',
+      entryId: 'en_khabar',
+      title: 'استوديو مفتوح',
+      slug: 'open-studio',
+      publishedAt: '2026-11-29',
+      draft: false,
+      body: ['تعال.']
+    }
   );
   return { s, about: s.pages[aboutId], home: s.pages[s.site.homePageId] };
 }
 
 describe('siteNameIn and siteDescriptionIn', () => {
-  const site = { name: 'Common Ground Centre', description: 'For everyone.', language: 'en', siteText: { ar: { name: AR_NAME, description: AR_DESCRIPTION }, 'fr-ca': { name: 'Terrain commun' } } };
+  const site = {
+    name: 'Common Ground Centre',
+    description: 'For everyone.',
+    language: 'en',
+    siteText: { ar: { name: AR_NAME, description: AR_DESCRIPTION }, 'fr-ca': { name: 'Terrain commun' } }
+  };
 
   it('read a language’s own name and description, then its primary language’s, then the site’s', () => {
     expect(siteNameIn(site, 'ar')).toBe(AR_NAME);
@@ -90,7 +104,11 @@ describe('site.update siteText', () => {
     s = run(s, { type: 'site.update', siteText: { language: 'ar', name: '' } });
     expect(s.site.siteText).toEqual({ ar: { description: AR_DESCRIPTION } });
     // Another language's are kept through edits of this one's.
-    s = run(s, { type: 'site.update', siteText: { language: 'he', name: 'מרכז' } }, { type: 'site.update', siteText: { language: 'ar', description: ' ' } });
+    s = run(
+      s,
+      { type: 'site.update', siteText: { language: 'he', name: 'מרכז' } },
+      { type: 'site.update', siteText: { language: 'ar', description: ' ' } }
+    );
     expect(s.site.siteText).toEqual({ he: { name: 'מרכז' } });
     s = run(s, { type: 'site.update', siteText: { language: 'he', name: '' } });
     expect(s.site.siteText).toBeUndefined();
@@ -100,7 +118,9 @@ describe('site.update siteText', () => {
     const s = bilingual().s;
     s.site.siteText = { 'Ar-Eg': { name: 'قديم', description: 'وصف' } };
     expect(ownSiteTextFor(s.site, 'ar-eg')).toEqual({ name: 'قديم', description: 'وصف' });
-    expect(run(s, { type: 'site.update', siteText: { language: 'ar-EG', name: AR_NAME } }).site.siteText).toEqual({ 'ar-eg': { name: AR_NAME, description: 'وصف' } });
+    expect(run(s, { type: 'site.update', siteText: { language: 'ar-EG', name: AR_NAME } }).site.siteText).toEqual({
+      'ar-eg': { name: AR_NAME, description: 'وصف' }
+    });
   });
 
   it('turns down the site’s own language, a code that is no language, and text over the limit', () => {
@@ -108,9 +128,13 @@ describe('site.update siteText', () => {
     expect(() => run(s, { type: 'site.update', siteText: { language: 'EN', name: 'Other' } })).toThrow(/site's own language/);
     expect(() => run(s, { type: 'site.update', siteText: { language: '__proto__', name: 'x' } })).toThrow(/Language must be a code/);
     expect(() => run(s, { type: 'site.update', siteText: { language: 'ar', name: 'x'.repeat(81) } })).toThrow(/longer than the 80 allowed/);
-    expect(() => run(s, { type: 'site.update', siteText: { language: 'ar', description: 'x'.repeat(321) } })).toThrow(/longer than the 320 allowed/);
+    expect(() => run(s, { type: 'site.update', siteText: { language: 'ar', description: 'x'.repeat(321) } })).toThrow(
+      /longer than the 320 allowed/
+    );
     // The operation's own schema holds the same limits, and takes text right at them.
-    expect(validateOperation({ type: 'site.update', siteText: { language: 'ar', name: 'x'.repeat(80), description: 'x'.repeat(320) } }).ok).toBe(true);
+    expect(
+      validateOperation({ type: 'site.update', siteText: { language: 'ar', name: 'x'.repeat(80), description: 'x'.repeat(320) } }).ok
+    ).toBe(true);
     expect(validateOperation({ type: 'site.update', siteText: { language: 'ar', name: 'x'.repeat(81) } }).ok).toBe(false);
     expect(validateOperation({ type: 'site.update', siteText: { language: 'ar', description: 'x'.repeat(321) } }).ok).toBe(false);
     expect(validateOperation({ type: 'site.update', siteText: { language: 'ar', tagline: 'x' } }).ok).toBe(false);
@@ -130,11 +154,22 @@ describe('a page, entry and archive in another language', () => {
     // The English Home keeps the site's own.
     expect(pageSharing(s, home)).toMatchObject({ title: 'Common Ground Centre', description: 'A community centre for everyone.' });
     const resolver = createSeoResolver(s);
-    expect(resolver.resolve({ kind: 'page', pageId: about.id })).toMatchObject({ title: `About · ${AR_NAME}`, description: AR_DESCRIPTION, language: 'ar' });
+    expect(resolver.resolve({ kind: 'page', pageId: about.id })).toMatchObject({
+      title: `About · ${AR_NAME}`,
+      description: AR_DESCRIPTION,
+      language: 'ar'
+    });
     // The entry has no excerpt or description of its own: it falls back to the Arabic description too.
     const entry = run(s, { type: 'entry.update', collectionId: 'akhbar', entryId: 'en_khabar', excerpt: '' } as EditOperation);
-    expect(createSeoResolver(entry).resolve({ kind: 'entry', collectionId: 'akhbar', entryId: 'en_khabar' })).toMatchObject({ title: `استوديو مفتوح · ${AR_NAME}`, description: AR_DESCRIPTION, language: 'ar' });
-    expect(archiveWords(s, { collectionId: 'akhbar', page: 1, pages: 1 })).toMatchObject({ title: `الأخبار · ${AR_NAME}`, description: AR_DESCRIPTION });
+    expect(createSeoResolver(entry).resolve({ kind: 'entry', collectionId: 'akhbar', entryId: 'en_khabar' })).toMatchObject({
+      title: `استوديو مفتوح · ${AR_NAME}`,
+      description: AR_DESCRIPTION,
+      language: 'ar'
+    });
+    expect(archiveWords(s, { collectionId: 'akhbar', page: 1, pages: 1 })).toMatchObject({
+      title: `الأخبار · ${AR_NAME}`,
+      description: AR_DESCRIPTION
+    });
     // A page's own title and description still win.
     const own = run(s, { type: 'page.update', pageId: about.id, seoTitle: 'من نحن', description: 'قصتنا' });
     expect(pageSharing(own, own.pages[about.id])).toMatchObject({ title: 'من نحن', description: 'قصتنا' });
@@ -153,10 +188,16 @@ describe('a page, entry and archive in another language', () => {
 
   it('use the site’s own name and description while their language has none', () => {
     const { s, about } = bilingual();
-    expect(pageSharing(s, s.pages[about.id])).toMatchObject({ title: 'About · Common Ground Centre', description: 'A community centre for everyone.' });
+    expect(pageSharing(s, s.pages[about.id])).toMatchObject({
+      title: 'About · Common Ground Centre',
+      description: 'A community centre for everyone.'
+    });
     expect(previewDocument(s, { kind: 'page', pageId: about.id })!.siteName).toBe('Common Ground Centre');
     const named = run(s, { type: 'site.update', siteText: { language: 'ar', name: AR_NAME } });
-    expect(pageSharing(named, named.pages[about.id])).toMatchObject({ title: `About · ${AR_NAME}`, description: 'A community centre for everyone.' });
+    expect(pageSharing(named, named.pages[about.id])).toMatchObject({
+      title: `About · ${AR_NAME}`,
+      description: 'A community centre for everyone.'
+    });
   });
 });
 
@@ -188,12 +229,18 @@ describe('layout, not-found page, feeds and overview', () => {
     expect(layout).toContain(`const SITE_NAMES = {"ar":${JSON.stringify(AR_NAME)}};`);
     // A page in another language with no translated Home names it too.
     const { s } = bilingual();
-    const he = run(s, { type: 'page.update', pageId: s.site.pageOrder.find((id) => s.pages[id].title === 'Contact')!, language: 'he' }, { type: 'site.update', siteText: { language: 'he', name: 'מרכז' } });
+    const he = run(
+      s,
+      { type: 'page.update', pageId: s.site.pageOrder.find((id) => s.pages[id].title === 'Contact')!, language: 'he' },
+      { type: 'site.update', siteText: { language: 'he', name: 'מרכז' } }
+    );
     expect(generateProject(he).get('src/routes/+layout.svelte')).toContain('const SITE_NAMES = {"he":"מרכז"};');
     // And so does the not-found page shown for it, by the lower-case code.
     const notFound = [...generateProject(he)].find(([path, src]) => path.endsWith('.svelte') && src.includes('notFoundHeading + '))![1];
     expect(notFound).toContain('const SITE_NAMES = {"he":"מרכז"};');
-    expect(layout).toContain('<meta property="og:site_name" content={Object.hasOwn(SITE_NAMES, language) ? SITE_NAMES[language] : "Common Ground Centre"} />');
+    expect(layout).toContain(
+      '<meta property="og:site_name" content={Object.hasOwn(SITE_NAMES, language) ? SITE_NAMES[language] : "Common Ground Centre"} />'
+    );
     // Without a name of another language's, the tag is the site's own, as it always was.
     const plain = generateProject(bilingual().s).get('src/routes/+layout.svelte')!;
     expect(plain).toContain('<meta property="og:site_name" content={"Common Ground Centre"} />');
@@ -204,7 +251,7 @@ describe('layout, not-found page, feeds and overview', () => {
     const files = generateProject(sectioned());
     const notFound = [...files].find(([path, src]) => path.endsWith('.svelte') && src.includes('notFoundHeading + '))![1];
     expect(notFound).toContain(`const SITE_NAMES = {"ar":${JSON.stringify(AR_NAME)}};`);
-    expect(notFound).toContain("(Object.hasOwn(SITE_NAMES, language()) ? SITE_NAMES[language()] : SITE_NAME)");
+    expect(notFound).toContain('(Object.hasOwn(SITE_NAMES, language()) ? SITE_NAMES[language()] : SITE_NAME)');
   });
 
   it('titles and describes a collection’s own feed in its language', () => {

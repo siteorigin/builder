@@ -45,7 +45,9 @@ const on = (s: ProjectState) => run(s, { type: 'site.update', webmcp: true });
 /** The placements of the contact form on a page or in the shell, in the order the tree shows them. */
 function forms(s: ProjectState, owner: OwnerRef): InstanceNode[] {
   const tree = owner.kind === 'page' ? s.pages[owner.id] : s.site.shell[owner.id as 'header' | 'footer'];
-  return tree.rootIds.map((id) => tree.nodes[id]).filter((n): n is InstanceNode => n?.kind === 'instance' && s.components[n.definitionId]?.componentId === 'contact.form');
+  return tree.rootIds
+    .map((id) => tree.nodes[id])
+    .filter((n): n is InstanceNode => n?.kind === 'instance' && s.components[n.definitionId]?.componentId === 'contact.form');
 }
 
 /** `n` contact forms added to the end of a page or shell part (the Home page when none is named). */
@@ -55,9 +57,11 @@ function withForms(s: ProjectState, n: number, owner: OwnerRef = home(s)): Proje
 
 const withSearch = (s: ProjectState) => run(s, { type: 'node.insert', owner: home(s), componentId: 'site.search' });
 const formDef = (s: ProjectState) => Object.values(s.components).find((d) => d.componentId === 'contact.form')!;
-const setTool = (s: ProjectState, owner: OwnerRef, nodeId: string, field: 'webmcpToolName' | 'webmcpToolDescription', value: unknown) => run(s, { type: 'node.setContent', owner, nodeId, field, value });
+const setTool = (s: ProjectState, owner: OwnerRef, nodeId: string, field: 'webmcpToolName' | 'webmcpToolDescription', value: unknown) =>
+  run(s, { type: 'node.setContent', owner, nodeId, field, value });
 /** The tools a generated page's or layout's markup hands its contact forms, in order. */
-const toolsIn = (source: string): Array<{ name: string; description: string; unique?: true }> => [...source.matchAll(/so_webmcp=\{(\{.*?\})\}\n/g)].map((m) => JSON.parse(m[1]));
+const toolsIn = (source: string): Array<{ name: string; description: string; unique?: true }> =>
+  [...source.matchAll(/so_webmcp=\{(\{.*?\})\}\n/g)].map((m) => JSON.parse(m[1]));
 const FORM_ENDPOINT = 'https://forms.test/f/abc';
 /** Every contact and signup form the state places connected to a form service, so it can send and declares its tool. */
 function connected(s: ProjectState): ProjectState {
@@ -65,11 +69,17 @@ function connected(s: ProjectState): ProjectState {
     ...Object.keys(s.pages).map((id): [OwnerRef, NodeTree] => [{ kind: 'page', id }, s.pages[id]]),
     ...(['header', 'footer'] as const).map((id): [OwnerRef, NodeTree] => [{ kind: 'shell', id }, s.site.shell[id]]),
     ...Object.keys(s.components).map((id): [OwnerRef, NodeTree | undefined] => [{ kind: 'component', id }, s.components[id].tree]),
-    ...Object.keys(s.collections).map((id): [OwnerRef, NodeTree | undefined] => [{ kind: 'archive', id }, typeof s.collections[id].settings.archiveTemplate === 'object' ? s.collections[id].settings.archiveTemplate : undefined])
+    ...Object.keys(s.collections).map((id): [OwnerRef, NodeTree | undefined] => [
+      { kind: 'archive', id },
+      typeof s.collections[id].settings.archiveTemplate === 'object' ? s.collections[id].settings.archiveTemplate : undefined
+    ])
   ];
   const ops = trees.flatMap(([owner, tree]) =>
     Object.values(tree?.nodes ?? {})
-      .filter((n): n is InstanceNode => n.kind === 'instance' && ['contact.form', 'block.signup'].includes(s.components[n.definitionId]?.componentId ?? ''))
+      .filter(
+        (n): n is InstanceNode =>
+          n.kind === 'instance' && ['contact.form', 'block.signup'].includes(s.components[n.definitionId]?.componentId ?? '')
+      )
       .map((n): EditOperation => ({ type: 'instance.setProp', owner, nodeId: n.id, prop: 'endpoint', value: FORM_ENDPOINT }))
   );
   return ops.length ? run(s, ...ops) : s;
@@ -89,7 +99,12 @@ describe('tool names and descriptions', () => {
   });
 
   it('gives each name its own number after the first, whatever its case, and never search_site', () => {
-    expect(uniqueToolNames(['contact', 'contact', 'Contact', 'search_site'])).toEqual(['contact', 'contact_2', 'Contact_3', 'search_site_2']);
+    expect(uniqueToolNames(['contact', 'contact', 'Contact', 'search_site'])).toEqual([
+      'contact',
+      'contact_2',
+      'Contact_3',
+      'search_site_2'
+    ]);
     expect(uniqueToolNames(['contact', 'contact_2', 'contact'])).toEqual(['contact', 'contact_2', 'contact_3']);
     expect(uniqueToolNames(['contact', 'search_site'], ['Contact'])).toEqual(['contact_2', 'search_site']);
     const long = 'x'.repeat(WEBMCP_NAME_MAX);
@@ -121,12 +136,20 @@ describe('the contact form’s code', () => {
     // each from its label. The answers inside the group: a radio button by its question, a box in a group of checkboxes
     // by its own choice (issue #2321). A hidden field gets none, so agents are never asked to fill it in (issue #1337).
     expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(6);
-    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(\(field\.type === 'checkboxes' \? choice\.label : field\.label\)/g)).toHaveLength(1);
-    expect(adapted).toMatch(/\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/);
+    expect(
+      adapted.match(/toolparamdescription=\{so_webmcp \? String\(\(field\.type === 'checkboxes' \? choice\.label : field\.label\)/g)
+    ).toHaveLength(1);
+    expect(adapted).toMatch(
+      /\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/
+    );
     expect(adapted).toMatch(/<fieldset class="so-form__field so-form__choices" toolparamdescription=\{so_webmcp \? String\(field\.label/);
     // The spam trap tells agents to leave it empty. The service's hidden fields get no description, which keeps them out
     // of what agents may fill in (an access key decides whose inbox a message reaches).
-    expect(adapted.match(/name=\{honeypot\} toolparamdescription=\{so_webmcp \? 'A spam trap: always leave it empty\. Filling it in discards the message\.' : undefined\}/g)).toHaveLength(FORM_SOURCE_FOR_TESTS.match(/name=\{honeypot\}/g)!.length);
+    expect(
+      adapted.match(
+        /name=\{honeypot\} toolparamdescription=\{so_webmcp \? 'A spam trap: always leave it empty\. Filling it in discards the message\.' : undefined\}/g
+      )
+    ).toHaveLength(FORM_SOURCE_FOR_TESTS.match(/name=\{honeypot\}/g)!.length);
     expect(adapted).toMatch(/name="form-name" value/);
     expect(adapted).toMatch(/name="access_key" value/);
     // A field the browser sees change would change the tool under it: they stay as they are while an agent waits.
@@ -136,7 +159,9 @@ describe('the contact form’s code', () => {
     // Sending tells the agent how it went, and empties the form only after that.
     expect(adapted).toContain('\tfunction submit(event) {');
     expect(adapted).toContain('\tasync function so_send(event) {\n\t\tevent.preventDefault();');
-    expect(adapted.match(/so_reset\(form\);/g)!.length).toBe(FORM_SOURCE_FOR_TESTS.match(/HTMLFormElement\.prototype\.reset\.call\(form\);/g)!.length);
+    expect(adapted.match(/so_reset\(form\);/g)!.length).toBe(
+      FORM_SOURCE_FOR_TESTS.match(/HTMLFormElement\.prototype\.reset\.call\(form\);/g)!.length
+    );
     // Whether the form still holds what was sent reads only what was filled in: a hidden field follows the page, and a
     // visitor who moved to another page while it sent still has the sent answers emptied (issue #1337).
     expect(adapted).toContain("so_controls(form).filter((el) => el.type !== 'hidden')");
@@ -149,10 +174,16 @@ describe('the contact form’s code', () => {
     expect(adapted).not.toBeNull();
     expect(adapted).toContain('toolname={ready ? so_webmcpName : undefined}');
     expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(6);
-    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(\(field\.type === 'checkboxes' \? choice\.label : field\.label\) \?\? ''\)\.trim\(\)/g)).toHaveLength(1);
+    expect(
+      adapted.match(
+        /toolparamdescription=\{so_webmcp \? String\(\(field\.type === 'checkboxes' \? choice\.label : field\.label\) \?\? ''\)\.trim\(\)/g
+      )
+    ).toHaveLength(1);
     expect(adapted.match(/(?:readonly|disabled)=\{status === 'sending' && !so_answering\}/g)).toHaveLength(6);
     // Its hidden field, as the contact form's, takes no description.
-    expect(adapted).toMatch(/\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/);
+    expect(adapted).toMatch(
+      /\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/
+    );
     // The snippet is written once, wherever the one-row layout places it.
     expect(adapted.match(/\{#snippet control\(field, i\)\}/g)).toHaveLength(1);
   });
@@ -161,13 +192,17 @@ describe('the contact form’s code', () => {
     for (const source of [FORM_SOURCE_FOR_TESTS, SIGNUP_SOURCE]) {
       const adapted = adaptFormSource(source)!;
       expect(adapted).toMatch(/type="file"\n\t+name=\{names\[i\]\}\n\t+toolparamdescription=\{so_webmcp \? String\(field\.label/);
-      expect(adapted).toMatch(/disabled=\{status === 'sending' && !so_answering\}\n\t+aria-invalid=\{problems\[i\] \? 'true' : undefined\}\n\t+aria-describedby=\{describedBy\(field, i\)\}/);
+      expect(adapted).toMatch(
+        /disabled=\{status === 'sending' && !so_answering\}\n\t+aria-invalid=\{problems\[i\] \? 'true' : undefined\}\n\t+aria-describedby=\{describedBy\(field, i\)\}/
+      );
       expect(adapted).toContain('<input type="hidden" name="redirect" value={nativeRedirect} />');
       // The page after sending waits for the emptying, which waits for the agent's answer, and follows only a real one.
       expect(source).toContain('\n\t\tleave(form, from);');
       expect(adapted).toContain('\n\t\tso_after(() => leave(form, from));');
       expect(adapted).not.toMatch(/\n\t\tleave\(form, from\);/);
-      expect(adapted).toContain("HTMLFormElement.prototype.reset.call(form);\n\t\t\t\t// Not while a newer message is on its way: the visitor stays to see how that one goes.\n\t\t\t\tif (status !== 'sending') held.next?.();");
+      expect(adapted).toContain(
+        "HTMLFormElement.prototype.reset.call(form);\n\t\t\t\t// Not while a newer message is on its way: the visitor stays to see how that one goes.\n\t\t\t\tif (status !== 'sending') held.next?.();"
+      );
     }
   });
 
@@ -177,7 +212,9 @@ describe('the contact form’s code', () => {
     // Nor does a form whose Turnstile check the visitor has not passed send anything, and the agent hears why.
     expect(adapted).toMatch(/check\?\.focus\(\);\n\t+return 'unchecked';/);
     expect(adapted).toContain('The visitor has to pass the security check in the form first.');
-    expect(adapted).toMatch(/if \(data\.get\(honeypot\)\) \{\n\t+so_reset\(form\);\n\t+status = 'sent';\n\t+check\?\.renew\(\);\n\t+return 'trapped';/);
+    expect(adapted).toMatch(
+      /if \(data\.get\(honeypot\)\) \{\n\t+so_reset\(form\);\n\t+status = 'sent';\n\t+check\?\.renew\(\);\n\t+return 'trapped';/
+    );
     // A form that cannot send, or a send that throws, answers for itself, never with an earlier send's status.
     expect(adapted).toContain("if (!ready || status === 'sending' || leaving) return 'unready';");
     expect(adapted).toContain("so_send(event).then(done, () => done('failed'));");
@@ -202,17 +239,33 @@ describe('the contact form’s code', () => {
     expect(changed('const ready = $derived(', 'const canSend = $derived(')).toBeNull();
     expect(changed('{#each choicesOf(field) as choice, j (choice.key)}', '{#each choicesOf(field) as option, j (option.key)}')).toBeNull();
     // A loop renamed, its old opener only quoted in a comment, would leave `choice` naming nothing.
-    const renamed = FORM_SOURCE_FOR_TESTS.replace(/\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/, (_m, body: string) => `<!-- {#each choicesOf(field) as choice, j (choice.key)} -->{#each choicesOf(field) as option, j (option.key)}${body.replaceAll('choice.', 'option.')}{/each}`);
+    const renamed = FORM_SOURCE_FOR_TESTS.replace(
+      /\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/,
+      (_m, body: string) =>
+        `<!-- {#each choicesOf(field) as choice, j (choice.key)} -->{#each choicesOf(field) as option, j (option.key)}${body.replaceAll('choice.', 'option.')}{/each}`
+    );
     expect(renamed).not.toBe(FORM_SOURCE_FOR_TESTS);
     expect(adaptFormSource(renamed)).toBeNull();
     // Nor quoted in an expression, with the answer outside any loop; a block only quoted beside a real loop is harmless.
-    const quoted = FORM_SOURCE_FOR_TESTS.replace(/\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/, (_m, body: string) => `{#if field}{@const option = { key: 'a', value: 'a', label: 'A', id: '' }}<span data-x={"{#each choicesOf(field) as choice, j (choice.key)}"}></span>${body.replaceAll('choice.', 'option.')}{/if}`);
+    const quoted = FORM_SOURCE_FOR_TESTS.replace(
+      /\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/,
+      (_m, body: string) =>
+        `{#if field}{@const option = { key: 'a', value: 'a', label: 'A', id: '' }}<span data-x={"{#each choicesOf(field) as choice, j (choice.key)}"}></span>${body.replaceAll('choice.', 'option.')}{/if}`
+    );
     expect(quoted).not.toBe(FORM_SOURCE_FOR_TESTS);
     expect(adaptFormSource(quoted)).toBeNull();
-    expect(adaptFormSource(FORM_SOURCE_FOR_TESTS.replace('<label class="so-form__option">', '<label class="so-form__option" data-example={"{#if example}"}>'))).not.toBeNull();
+    expect(
+      adaptFormSource(
+        FORM_SOURCE_FOR_TESTS.replace('<label class="so-form__option">', '<label class="so-form__option" data-example={"{#if example}"}>')
+      )
+    ).not.toBeNull();
     // A file beside it, however it is imported, would not be beside the copy.
-    expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from './visitor-text.js';")).toBeNull();
-    expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from'./visitor-text.js';")).toBeNull();
+    expect(
+      changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from './visitor-text.js';")
+    ).toBeNull();
+    expect(
+      changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from'./visitor-text.js';")
+    ).toBeNull();
     expect(changed('const uid = $props.id();', "const uid = $props.id();\n\tconst extra = import('./Note.svelte');")).toBeNull();
     // A tool attribute of its own (an autosubmit would send without the visitor) leaves the form as the author made it.
     expect(changed('\t\t\tclass="so-form__form"', '\t\t\tclass="so-form__form"\n\t\t\ttoolautosubmit')).toBeNull();
@@ -222,17 +275,32 @@ describe('the contact form’s code', () => {
     // Attributes spread from elsewhere might carry an autosubmit of their own.
     expect(changed('\t\t\tclass="so-form__form"', '\t\t\tclass="so-form__form"\n\t\t\t{...formAttributes}')).toBeNull();
     // A sibling named in any but the plainest way.
-    expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from '../runtime/visitor-text.js';\n\timport Helper from '\\x2e/Helper.svelte';")).toBeNull();
+    expect(
+      changed(
+        "import { visitorText } from '../runtime/visitor-text.js';",
+        "import { visitorText } from '../runtime/visitor-text.js';\n\timport Helper from '\\x2e/Helper.svelte';"
+      )
+    ).toBeNull();
     // A field named some other way would go undescribed.
     expect(changed(/name=\{names\[i\]\}/, "name={names[i] ?? 'message'}")).toBeNull();
     // The sending state the agent's answer reads, under another name.
     expect(changed(/\bstatus\b/g, 'sendStatus')).toBeNull();
-    expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from '../runtime/visitor-text.js';\n\timport /* helper */ '\\x2e/Helper.svelte';")).toBeNull();
+    expect(
+      changed(
+        "import { visitorText } from '../runtime/visitor-text.js';",
+        "import { visitorText } from '../runtime/visitor-text.js';\n\timport /* helper */ '\\x2e/Helper.svelte';"
+      )
+    ).toBeNull();
     // A field that locks itself some other way while sending would change under an agent.
     expect(changed("readonly={status === 'sending'}", 'readonly={busy}')).toBeNull();
     // A field named another way in the snippet, or a checkbox added to the loop, would go undescribed.
     expect(changed(/(\{#snippet control\(field, i\)\}[\s\S]*?)name=\{names\[i\]\}/, '$1name={field.name}')).toBeNull();
-    expect(changed('\t\t\t\t\t{:else if field.type === \'checkbox\'}', "\t\t\t\t\t{:else if field.type === 'consent'}\n\t\t\t\t\t\t<input type=\"checkbox\" name=\"consent\" />\n\t\t\t\t\t{:else if field.type === 'checkbox'}")).toBeNull();
+    expect(
+      changed(
+        "\t\t\t\t\t{:else if field.type === 'checkbox'}",
+        '\t\t\t\t\t{:else if field.type === \'consent\'}\n\t\t\t\t\t\t<input type="checkbox" name="consent" />\n\t\t\t\t\t{:else if field.type === \'checkbox\'}'
+      )
+    ).toBeNull();
     // Only the theme's own hidden field goes undescribed, and only once: a visible control written on its line, or a
     // second hidden field beside it, would be left out of what agents fill in (issue #1337).
     const HIDDEN = `<input type="hidden" name={names[i]} value={String(field.value ?? '').trim() || page.url.pathname} />`;
@@ -247,13 +315,15 @@ describe('the contact form’s code', () => {
     expect(changed('class="so-form__field so-form__choices"', 'class="so-form__field so-form__group"')).toBeNull();
     expect(changed(/name=\{honeypot\}/g, 'name={trap}')).toBeNull();
     expect(changed('controlOf(form, first)?.focus();', 'controlOf(form, first)?.focus({ preventScroll: true });')).toBeNull();
-    expect(changed("status = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn;", "status = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn false;")).toBeNull();
+    expect(
+      changed("status = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn;", "status = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn false;")
+    ).toBeNull();
     // A check for a token that turned a send away some other way would tell the agent the form cannot be sent yet.
     expect(changed('check?.focus();\n\t\t\treturn;', 'check?.focus();\n\t\t\treturn false;')).toBeNull();
-    expect(changed("if (!ready || status === 'sending' || leaving) return;", "if (!ready) return;")).toBeNull();
+    expect(changed("if (!ready || status === 'sending' || leaving) return;", 'if (!ready) return;')).toBeNull();
     // A field outside both, which would go undescribed or change under an agent.
     expect(changed('\t\t\t</form>', '\t\t\t\t<input name="company" />\n\t\t\t</form>')).toBeNull();
-    expect(changed('\t\t\t</form>', "\t\t\t\t<input class=\"x\" disabled={status === 'sending'} />\n\t\t\t</form>")).toBeNull();
+    expect(changed('\t\t\t</form>', '\t\t\t\t<input class="x" disabled={status === \'sending\'} />\n\t\t\t</form>')).toBeNull();
     // However it is spaced or written, and under a name the service's own fields use.
     expect(changed('\t\t\t</form>', '\t\t\t\t<input name = "company" />\n\t\t\t</form>')).toBeNull();
     expect(changed('\t\t\t</form>', '\t\t\t\t<input name="access_key" />\n\t\t\t</form>')).toBeNull();
@@ -267,7 +337,10 @@ describe('the contact form’s code', () => {
   it('changes only the form’s markup and code, whatever else the code says, and either quote', () => {
     const quoted = FORM_SOURCE_FOR_TESTS.replace("readonly={status === 'sending'}", 'readonly={status === "sending"}');
     expect(adaptFormSource(quoted)).toContain('readonly={status === "sending" && !so_answering}');
-    const said = FORM_SOURCE_FOR_TESTS.replace('\tconst uid = $props.id();', "\tconst uid = $props.id();\n\tconst note = 'name={honeypot}';");
+    const said = FORM_SOURCE_FOR_TESTS.replace(
+      '\tconst uid = $props.id();',
+      "\tconst uid = $props.id();\n\tconst note = 'name={honeypot}';"
+    );
     const adapted = adaptFormSource(said)!;
     expect(adapted).toContain("\tconst note = 'name={honeypot}';");
   });
@@ -287,7 +360,13 @@ describe('the exported website with WebMCP off', () => {
   it('is exactly what it was, whatever forms and searches it has and whatever names its forms were given', () => {
     const plain = withSearch(withForms(withForms(fresh(), 2), 1, header));
     const node = forms(plain, home(plain))[0];
-    const named = setTool(setTool(plain, home(plain), node.id, 'webmcpToolName', 'Book a call'), home(plain), node.id, 'webmcpToolDescription', 'Book.');
+    const named = setTool(
+      setTool(plain, home(plain), node.id, 'webmcpToolName', 'Book a call'),
+      home(plain),
+      node.id,
+      'webmcpToolDescription',
+      'Book.'
+    );
     const off = run(on(named), { type: 'site.update', webmcp: false });
     expect(Object.hasOwn(off.site, 'webmcp')).toBe(false);
     // The names typed stay for when it is turned on again.
@@ -320,7 +399,12 @@ describe('the exported website with WebMCP on', () => {
 
   it('declares a signup form by its own name and words, numbered apart from the contact forms', async () => {
     let s = fresh();
-    s = run(s, { type: 'node.insert', owner: home(s), componentId: 'block.signup' }, { type: 'node.insert', owner: home(s), componentId: 'contact.form' }, { type: 'node.insert', owner: home(s), componentId: 'block.signup' });
+    s = run(
+      s,
+      { type: 'node.insert', owner: home(s), componentId: 'block.signup' },
+      { type: 'node.insert', owner: home(s), componentId: 'contact.form' },
+      { type: 'node.insert', owner: home(s), componentId: 'block.signup' }
+    );
     s = connected(on(s));
     const signup = Object.values(s.components).find((d) => d.componentId === 'block.signup')!;
     const files = generateProject(s);
@@ -328,7 +412,10 @@ describe('the exported website with WebMCP on', () => {
     const page = files.get('src/routes/+page.svelte')!;
     expect(page).toContain(`/${webMcpFormFile(signup).split('/').pop()}"`);
     expect(toolsIn(page)).toEqual([
-      { name: 'signup', description: 'Get our newsletter. Sign up with Test Studio: fills in this form, which the visitor checks and sends.' },
+      {
+        name: 'signup',
+        description: 'Get our newsletter. Sign up with Test Studio: fills in this form, which the visitor checks and sends.'
+      },
       expect.objectContaining({ name: 'contact' }),
       expect.objectContaining({ name: 'signup_2' })
     ]);
@@ -340,8 +427,21 @@ describe('the exported website with WebMCP on', () => {
 
   it('has a signup form in a section’s content area name itself from its own ID', async () => {
     let s = fresh();
-    s = run(s, { type: 'node.insert', newNodeId: 'n_section', owner: home(s), parentId: null, index: 0, componentId: 'layout.section' } as EditOperation);
-    s = run(s, { type: 'node.insert', owner: home(s), parentId: 'n_section', slot: 'content', componentId: 'block.signup' } as EditOperation);
+    s = run(s, {
+      type: 'node.insert',
+      newNodeId: 'n_section',
+      owner: home(s),
+      parentId: null,
+      index: 0,
+      componentId: 'layout.section'
+    } as EditOperation);
+    s = run(s, {
+      type: 'node.insert',
+      owner: home(s),
+      parentId: 'n_section',
+      slot: 'content',
+      componentId: 'block.signup'
+    } as EditOperation);
     s = connected(on(s));
     const files = generateProject(s);
     expect(toolsIn(files.get('src/routes/+page.svelte')!)).toEqual([expect.objectContaining({ name: 'signup', unique: true })]);
@@ -357,7 +457,11 @@ describe('the exported website with WebMCP on', () => {
     const owner: OwnerRef = { kind: 'page', id: Object.values(s.pages).find((p) => p.title === 'Contact')!.id };
     s = on(withForms(s, 1, owner));
     const form = forms(s, owner)[0];
-    s = run(s, { type: 'instance.setProp', owner, nodeId: form.id, prop: 'provider', value: 'netlify' }, { type: 'instance.setProp', owner, nodeId: form.id, prop: 'formName', value: 'enquiries' });
+    s = run(
+      s,
+      { type: 'instance.setProp', owner, nodeId: form.id, prop: 'provider', value: 'netlify' },
+      { type: 'instance.setProp', owner, nodeId: form.id, prop: 'formName', value: 'enquiries' }
+    );
     const files = generateProject(s);
     const page = files.get('src/routes/contact/+page.svelte')!;
     expect(page).toContain('FAQPage');
@@ -372,7 +476,24 @@ describe('the exported website with WebMCP on', () => {
     let s = connected(on(withForms(fresh(), 1)));
     const node = forms(s, home(s))[0];
     s = setTool(s, home(s), node.id, 'webmcpToolDescription', 'Quotes " & <b>braces</b> {x} </script> 🙂');
-    s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Your "name" {here}', name: 'name', type: 'text', required: true, placeholder: '' }, { id: 'f2', label: 'Topic', name: 'topic', type: 'choice', options: [{ label: 'Sales' }, { label: 'Support' }], required: false, placeholder: '' }] });
+    s = run(s, {
+      type: 'instance.setProp',
+      owner: home(s),
+      nodeId: node.id,
+      prop: 'fields',
+      value: [
+        { id: 'f1', label: 'Your "name" {here}', name: 'name', type: 'text', required: true, placeholder: '' },
+        {
+          id: 'f2',
+          label: 'Topic',
+          name: 'topic',
+          type: 'choice',
+          options: [{ label: 'Sales' }, { label: 'Support' }],
+          required: false,
+          placeholder: ''
+        }
+      ]
+    });
     const html = await serverHtml(generateProject(s), 'webmcp-');
     // The form's opening tag, whose quoted values may hold ">".
     const form = /<form(?:[^>"]|"[^"]*")*>/.exec(html)![0];
@@ -395,10 +516,25 @@ describe('the exported website with WebMCP on', () => {
     expect(unconnected).not.toContain('toolname');
     expect(unconnected).not.toContain('tooldescription');
     // Connected, but two fields sent under one name: still nothing it can send.
-    const clashing = run(connected(s), { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }, { id: 'f2', label: 'Email again', name: 'email', type: 'email', required: false, placeholder: '' }] });
+    const clashing = run(connected(s), {
+      type: 'instance.setProp',
+      owner: home(s),
+      nodeId: node.id,
+      prop: 'fields',
+      value: [
+        { id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' },
+        { id: 'f2', label: 'Email again', name: 'email', type: 'email', required: false, placeholder: '' }
+      ]
+    });
     expect(form(await serverHtml(generateProject(clashing), 'webmcp-clashing-'))).not.toMatch(/toolname|tooldescription/);
     // Nor with a question that offers no choices.
-    const unchoosable = run(connected(s), { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Topic', name: 'topic', type: 'choice', options: [], required: false, placeholder: '' }] });
+    const unchoosable = run(connected(s), {
+      type: 'instance.setProp',
+      owner: home(s),
+      nodeId: node.id,
+      prop: 'fields',
+      value: [{ id: 'f1', label: 'Topic', name: 'topic', type: 'choice', options: [], required: false, placeholder: '' }]
+    });
     expect(form(await serverHtml(generateProject(unchoosable), 'webmcp-unchoosable-'))).not.toMatch(/toolname|tooldescription/);
     expect(form(await serverHtml(generateProject(connected(s)), 'webmcp-connected-'))).toContain('toolname="contact"');
   });
@@ -406,9 +542,27 @@ describe('the exported website with WebMCP on', () => {
   it('describes each box of a group of checkboxes by its own choice (issue #2321)', async () => {
     let s = connected(on(withForms(fresh(), 1)));
     const node = forms(s, home(s))[0];
-    s = run(s, { type: 'instance.setProp', owner: home(s), nodeId: node.id, prop: 'fields', value: [{ id: 'f1', label: 'Interests', name: 'interests', type: 'checkboxes', options: [{ label: 'Pottery' }, { label: 'Glazing' }], required: false, placeholder: '' }] });
+    s = run(s, {
+      type: 'instance.setProp',
+      owner: home(s),
+      nodeId: node.id,
+      prop: 'fields',
+      value: [
+        {
+          id: 'f1',
+          label: 'Interests',
+          name: 'interests',
+          type: 'checkboxes',
+          options: [{ label: 'Pottery' }, { label: 'Glazing' }],
+          required: false,
+          placeholder: ''
+        }
+      ]
+    });
     const html = await serverHtml(generateProject(s), 'webmcp-checkboxes-');
-    const boxes = [...html.matchAll(/<input[^>]*type="checkbox"[^>]*name="interests"[^>]*>/g)].map((m) => /toolparamdescription="([^"]*)"/.exec(m[0])?.[1]);
+    const boxes = [...html.matchAll(/<input[^>]*type="checkbox"[^>]*name="interests"[^>]*>/g)].map(
+      (m) => /toolparamdescription="([^"]*)"/.exec(m[0])?.[1]
+    );
     expect(boxes).toEqual(['Pottery', 'Glazing']);
     // The group says what the question is.
     expect(html).toMatch(/<fieldset class="so-form__field so-form__choices[^"]*"[^>]*toolparamdescription="Interests"/);
@@ -426,7 +580,10 @@ describe('the exported website with WebMCP on', () => {
       { type: 'node.insert', newNodeId: 'n_f2', owner: archive, parentId: null, componentId: 'contact.form' }
     );
     const files = generateProject(on(s));
-    const index = [...files].find(([p, text]) => p.startsWith('src/routes/') && p.endsWith('+page.svelte') && text.includes('so_webmcp=') && p !== 'src/routes/+page.svelte');
+    const index = [...files].find(
+      ([p, text]) =>
+        p.startsWith('src/routes/') && p.endsWith('+page.svelte') && text.includes('so_webmcp=') && p !== 'src/routes/+page.svelte'
+    );
     expect(index).toBeDefined();
     expect(toolsIn(index![1]).map((t) => [t.name, t.unique])).toEqual([
       ['contact_2', undefined],
@@ -473,8 +630,17 @@ describe('the exported website with WebMCP on', () => {
     let s = fresh();
     s = run(s, { type: 'component.create', definitionId: 'proj.enquiry-a1b2c', name: 'Enquiry' });
     const root = s.components['proj.enquiry-a1b2c'].tree!.rootIds[0];
-    s = run(s, { type: 'node.insert', owner: { kind: 'component', id: 'proj.enquiry-a1b2c' }, parentId: root, componentId: 'contact.form' } as EditOperation);
-    s = run(s, { type: 'node.insert', owner: home(s), definitionId: 'proj.enquiry-a1b2c' } as EditOperation, { type: 'node.insert', owner: home(s), definitionId: 'proj.enquiry-a1b2c' } as EditOperation);
+    s = run(s, {
+      type: 'node.insert',
+      owner: { kind: 'component', id: 'proj.enquiry-a1b2c' },
+      parentId: root,
+      componentId: 'contact.form'
+    } as EditOperation);
+    s = run(
+      s,
+      { type: 'node.insert', owner: home(s), definitionId: 'proj.enquiry-a1b2c' } as EditOperation,
+      { type: 'node.insert', owner: home(s), definitionId: 'proj.enquiry-a1b2c' } as EditOperation
+    );
     s = connected(s);
     const files = generateProject(on(s));
     const design = [...files].find(([p]) => p.endsWith('proj-enquiry_a1b2c.svelte'))![1];
@@ -491,7 +657,8 @@ describe('the exported website with WebMCP on', () => {
     const cache = new GenerationCache();
     let s = withSearch(withForms(fresh(), 2));
     const same = (state: ProjectState) => {
-      for (const opts of [{}, { instrument: true }]) expect([...generateProject(state, opts, cache)]).toEqual([...generateProject(state, opts)]);
+      for (const opts of [{}, { instrument: true }])
+        expect([...generateProject(state, opts, cache)]).toEqual([...generateProject(state, opts)]);
     };
     same(s);
     s = on(s);
@@ -523,7 +690,11 @@ describe('the exported website with WebMCP on', () => {
     expect(files(searching).has(`${RUNTIME_DIR}/${WEBMCP_SEARCH_FILE}`)).toBe(true);
     expect(await compileProject(searching)).toEqual([]);
     // Not while the search box is only on a draft.
-    let draft = run(on(fresh()), { type: 'page.create', pageId: 'pg_find', title: 'Find', route: '/find/' }, { type: 'page.update', pageId: 'pg_find', draft: true });
+    let draft = run(
+      on(fresh()),
+      { type: 'page.create', pageId: 'pg_find', title: 'Find', route: '/find/' },
+      { type: 'page.update', pageId: 'pg_find', draft: true }
+    );
     draft = run(draft, { type: 'node.insert', owner: { kind: 'page', id: 'pg_find' }, componentId: 'site.search' });
     expect(files(draft).get('src/routes/+layout.svelte')).not.toContain('offerSearch');
     // The file is there whenever the search code is, so leaving drafts out of an export never leaves the layout naming
@@ -548,7 +719,10 @@ describe('the exported website with WebMCP on', () => {
 
 describe('the search_site tool in the visitor’s browser', () => {
   const dirs: string[] = [];
-  const saved = { document: (globalThis as { document?: unknown }).document, navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator') };
+  const saved = {
+    document: (globalThis as { document?: unknown }).document,
+    navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  };
   afterEach(() => {
     (globalThis as { document?: unknown }).document = saved.document;
     if (saved.navigator) Object.defineProperty(globalThis, 'navigator', saved.navigator);
@@ -556,17 +730,27 @@ describe('the search_site tool in the visitor’s browser', () => {
   afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
   /** The generated registration with the search code beside it, and an index whose loads are counted. */
-  async function tool(index = '[{"route":"/about/","title":"About the studio","text":"We make oak furniture."},{"route":"/","title":"Home","text":"Welcome"}]') {
+  async function tool(
+    index = '[{"route":"/about/","title":"About the studio","text":"We make oak furniture."},{"route":"/","title":"Home","text":"Welcome"}]'
+  ) {
     const files = generateProject(on(withSearch(fresh())));
     const dir = mkdtempSync(join(tmpdir(), 'so-webmcp-'));
     dirs.push(dir);
     writeFileSync(join(dir, SEARCH_HELPER_FILE), files.get(`${RUNTIME_DIR}/${SEARCH_HELPER_FILE}`)!);
-    writeFileSync(join(dir, SEARCH_INDEX_FILE), `globalThis.__soIndexLoads = (globalThis.__soIndexLoads ?? 0) + 1;\nexport default ${index};\n`);
+    writeFileSync(
+      join(dir, SEARCH_INDEX_FILE),
+      `globalThis.__soIndexLoads = (globalThis.__soIndexLoads ?? 0) + 1;\nexport default ${index};\n`
+    );
     writeFileSync(join(dir, WEBMCP_SEARCH_FILE), files.get(`${RUNTIME_DIR}/${WEBMCP_SEARCH_FILE}`)!);
-    return (await import(/* @vite-ignore */ pathToFileURL(join(dir, WEBMCP_SEARCH_FILE)).href)) as { offerSearch: (resolve: (route: string) => string) => () => void };
+    return (await import(/* @vite-ignore */ pathToFileURL(join(dir, WEBMCP_SEARCH_FILE)).href)) as {
+      offerSearch: (resolve: (route: string) => string) => () => void;
+    };
   }
 
-  type Registered = { tool: { name: string; inputSchema: unknown; annotations: { readOnlyHint: boolean }; execute: (input: unknown) => Promise<unknown> }; signal: AbortSignal };
+  type Registered = {
+    tool: { name: string; inputSchema: unknown; annotations: { readOnlyHint: boolean }; execute: (input: unknown) => Promise<unknown> };
+    signal: AbortSignal;
+  };
   const context = (registered: Registered[], fail?: unknown) => ({
     registerTool(t: Registered['tool'], opts: { signal: AbortSignal }) {
       if (fail) throw fail;
@@ -585,9 +769,15 @@ describe('the search_site tool in the visitor’s browser', () => {
     expect(t.annotations.readOnlyHint).toBe(true);
     expect(t.inputSchema).toMatchObject({ required: ['query'] });
     const loads = (globalThis as { __soIndexLoads?: number }).__soIndexLoads ?? 0;
-    expect(await t.execute({ query: 'oak' })).toEqual({ total: 1, results: [{ title: 'About the studio', excerpt: 'We make oak furniture.', url: 'https://example.com/studio/about/' }] });
+    expect(await t.execute({ query: 'oak' })).toEqual({
+      total: 1,
+      results: [{ title: 'About the studio', excerpt: 'We make oak furniture.', url: 'https://example.com/studio/about/' }]
+    });
     expect((globalThis as { __soIndexLoads?: number }).__soIndexLoads).toBe(loads + 1);
-    expect(await t.execute({ query: 'welcome' })).toEqual({ total: 1, results: [{ title: 'Home', excerpt: 'Welcome', url: 'https://example.com/studio/' }] });
+    expect(await t.execute({ query: 'welcome' })).toEqual({
+      total: 1,
+      results: [{ title: 'Home', excerpt: 'Welcome', url: 'https://example.com/studio/' }]
+    });
     expect(await t.execute({ query: ' ' })).toEqual({ error: expect.any(String) });
     expect(await t.execute(null)).toEqual({ error: expect.any(String) });
     expect(signal.aborted).toBe(false);
@@ -615,7 +805,13 @@ describe('the search_site tool in the visitor’s browser', () => {
   it('stops the tool by its name where the browser takes no signal', async () => {
     const { offerSearch } = await tool();
     const calls: string[] = [];
-    (globalThis as { document?: unknown }).document = { modelContext: { registerTool: (t: { name: string }) => calls.push(`register ${t.name}`), unregisterTool: (name: string) => calls.push(`unregister ${name}`) }, baseURI: 'https://example.com/' };
+    (globalThis as { document?: unknown }).document = {
+      modelContext: {
+        registerTool: (t: { name: string }) => calls.push(`register ${t.name}`),
+        unregisterTool: (name: string) => calls.push(`unregister ${name}`)
+      },
+      baseURI: 'https://example.com/'
+    };
     offerSearch((r) => r)();
     expect(calls).toEqual(['register search_site', 'unregister search_site']);
     // A name another script offered first is never stopped here.
@@ -638,7 +834,10 @@ describe('the search_site tool in the visitor’s browser', () => {
     const refusal = Object.assign(new Error('Duplicate'), { name: 'InvalidStateError' });
     (globalThis as { document?: unknown }).document = { modelContext: context([], refusal), baseURI: 'https://example.com/' };
     expect(() => offerSearch((r) => r)()).not.toThrow();
-    (globalThis as { document?: unknown }).document = { modelContext: { registerTool: () => Promise.reject(refusal) }, baseURI: 'https://example.com/' };
+    (globalThis as { document?: unknown }).document = {
+      modelContext: { registerTool: () => Promise.reject(refusal) },
+      baseURI: 'https://example.com/'
+    };
     expect(() => offerSearch((r) => r)()).not.toThrow();
     await new Promise((r) => setTimeout(r, 0));
   });
@@ -663,7 +862,9 @@ describe('editing a form’s tool', () => {
     expect(node().webmcp).toEqual({ toolDescription: 'Book a free call.' });
     s = setTool(s, home(s), node().id, 'webmcpToolDescription', null);
     expect(Object.hasOwn(node(), 'webmcp')).toBe(false);
-    expect(formToolDescription(s, node())).toBe('Send us a message. Contact Test Studio: fills in this form with a message, which the visitor checks and sends.');
+    expect(formToolDescription(s, node())).toBe(
+      'Send us a message. Contact Test Studio: fills in this form with a message, which the visitor checks and sends.'
+    );
   });
 
   it('refuses a name with nothing usable in it, text too long, and anything but a contact form', () => {
@@ -674,11 +875,33 @@ describe('editing a form’s tool', () => {
     fails({ type: 'node.setContent', owner: home(s), nodeId: id, field: 'webmcpToolName', value: 'a'.repeat(129) });
     fails({ type: 'node.setContent', owner: home(s), nodeId: id, field: 'webmcpToolDescription', value: 'a'.repeat(501) });
     fails({ type: 'node.setContent', owner: home(s), nodeId: id, field: 'webmcpToolName', value: 7 });
-    fails({ type: 'node.setContent', owner: home(s), nodeId: s.pages[s.site.homePageId].rootIds[0], field: 'webmcpToolName', value: 'hero' });
+    fails({
+      type: 'node.setContent',
+      owner: home(s),
+      nodeId: s.pages[s.site.homePageId].rootIds[0],
+      field: 'webmcpToolName',
+      value: 'hero'
+    });
     // Site search is code too, and no form.
     const searching = withSearch(s);
-    fails({ type: 'node.setContent', owner: home(s), nodeId: searching.pages[s.site.homePageId].rootIds.at(-1)!, field: 'webmcpToolName', value: 'find' } as EditOperation);
-    expect(() => applyOperations(searching, [{ type: 'node.setContent', owner: home(s), nodeId: searching.pages[s.site.homePageId].rootIds.at(-1)!, field: 'webmcpToolName', value: 'find' }])).toThrow(/contact or signup form/);
+    fails({
+      type: 'node.setContent',
+      owner: home(s),
+      nodeId: searching.pages[s.site.homePageId].rootIds.at(-1)!,
+      field: 'webmcpToolName',
+      value: 'find'
+    } as EditOperation);
+    expect(() =>
+      applyOperations(searching, [
+        {
+          type: 'node.setContent',
+          owner: home(s),
+          nodeId: searching.pages[s.site.homePageId].rootIds.at(-1)!,
+          field: 'webmcpToolName',
+          value: 'find'
+        }
+      ])
+    ).toThrow(/contact or signup form/);
     // At the limits, accepted.
     const at = setTool(setTool(s, home(s), id, 'webmcpToolName', 'a'.repeat(128)), home(s), id, 'webmcpToolDescription', 'b'.repeat(500));
     expect(forms(at, home(at))[0].webmcp).toEqual({ toolName: 'a'.repeat(128), toolDescription: 'b'.repeat(500) });
@@ -688,7 +911,9 @@ describe('editing a form’s tool', () => {
     let s = withForms(fresh(), 1);
     const id = forms(s, home(s))[0].id;
     s = setTool(s, home(s), id, 'webmcpToolDescription', 'Book.');
-    expect(() => applyOperations(s, [{ type: 'instance.swapComponent', owner: home(s), nodeId: id, componentId: 'content.text' }])).toThrow(/Agent tool name and description/);
+    expect(() => applyOperations(s, [{ type: 'instance.swapComponent', owner: home(s), nodeId: id, componentId: 'content.text' }])).toThrow(
+      /Agent tool name and description/
+    );
     s = run(s, { type: 'instance.swapComponent', owner: home(s), nodeId: id, componentId: 'content.text', allowDrops: true });
     expect(Object.hasOwn(s.pages[s.site.homePageId].nodes[id], 'webmcp')).toBe(false);
   });
@@ -704,13 +929,21 @@ describe('editing a form’s tool', () => {
     expect(compactNode(named, named.pages[named.site.homePageId], node.id)).not.toHaveProperty('webmcp');
     const labels = (ops: EditOperation[], before: ProjectState) => {
       const r = applyOperations(before, ops);
-      return describeOps(ops, before, r.state, r.results).map((c) => c.label).join(' ');
+      return describeOps(ops, before, r.state, r.results)
+        .map((c) => c.label)
+        .join(' ');
     };
-    expect(labels([{ type: 'node.setContent', owner: home(named), nodeId: node.id, field: 'webmcpToolName', value: 'Book' }], named)).toContain('agent tool name');
+    expect(
+      labels([{ type: 'node.setContent', owner: home(named), nodeId: node.id, field: 'webmcpToolName', value: 'Book' }], named)
+    ).toContain('agent tool name');
     expect(projectSummary(fresh(), 1).site).not.toHaveProperty('agentDiscovery');
     const ops: EditOperation[] = [{ type: 'site.update', webmcp: true }];
     const r = applyOperations(fresh(), ops);
-    expect(describeOps(ops, fresh(), r.state, r.results).map((c) => c.label).join(' ')).toContain('WebMCP');
+    expect(
+      describeOps(ops, fresh(), r.state, r.results)
+        .map((c) => c.label)
+        .join(' ')
+    ).toContain('WebMCP');
   });
 });
 
@@ -724,8 +957,26 @@ describe('why a form offers agents no tool yet', () => {
     expect(formUnsendable(def, ok, s.site)).toBeUndefined();
     expect(formUnsendable(def, { ...ok, provider: 'netlify', formName: 'enquiries' }, s.site)).toBeUndefined();
     const email = { label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' };
-    expect(formUnsendable(def, { ...ok, fields: [{ id: 'f1', ...email }, { id: 'f2', ...email }] }, s.site)).toBe('two of its fields are sent under the same name');
-    expect(formUnsendable(def, { ...ok, fields: [{ id: 'f1', label: 'Topic', name: 'topic', type: 'choice', options: [], required: false, placeholder: '' }] }, s.site)).toBe('a question has no choices to pick');
+    expect(
+      formUnsendable(
+        def,
+        {
+          ...ok,
+          fields: [
+            { id: 'f1', ...email },
+            { id: 'f2', ...email }
+          ]
+        },
+        s.site
+      )
+    ).toBe('two of its fields are sent under the same name');
+    expect(
+      formUnsendable(
+        def,
+        { ...ok, fields: [{ id: 'f1', label: 'Topic', name: 'topic', type: 'choice', options: [], required: false, placeholder: '' }] },
+        s.site
+      )
+    ).toBe('a question has no choices to pick');
   });
 });
 
@@ -754,7 +1005,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('a contact form an agent
     await page.route(`${ORIGIN}/**`, (route) =>
       new URL(route.request().url()).pathname === '/site.js'
         ? route.fulfill({ contentType: 'text/javascript', body: script })
-        : route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="app">${html}</div><script type="module" src="/site.js"></script></body></html>` })
+        : route.fulfill({
+            contentType: 'text/html',
+            body: `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="app">${html}</div><script type="module" src="/site.js"></script></body></html>`
+          })
     );
     await page.route(`${ENDPOINT}**`, (route) => void posts.push(route));
     await page.goto(`${ORIGIN}/`);
@@ -791,7 +1045,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('a contact form an agent
     form.dispatchEvent(event);
     return event.defaultPrevented;
   })()`;
-  const told = "window.told !== undefined";
+  const told = 'window.told !== undefined';
 
   it('tells the agent the message was sent, and empties the form only after that', async () => {
     const { browser, page, posts } = await open();
@@ -830,7 +1084,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('a contact form an agent
     try {
       await page.evaluate(agentSubmit(true));
       await expect.poll(() => posts.length).toBe(1);
-      expect(await page.evaluate("document.querySelector('input[name=\"name\"]').readOnly")).toBe(false);
+      expect(await page.evaluate('document.querySelector(\'input[name="name"]\').readOnly')).toBe(false);
       // Another agent request while the message is on its way is told so, and leaves the first one's answer alone.
       await page.evaluate(agentSubmit(true));
       await page.waitForFunction(told);

@@ -2,12 +2,32 @@
  * Value, link and media resolution: a property's stored value (a link, an image, a video, audio, rich text, a list, a
  * table, an object, a token or a Shopify binding) as the value the generated code holds.
  */
-import type { AssetRecord, ComponentDefinition, ImageValue, InstanceNode, LinkValue, ListProp, ProjectState, PropSchema, ResolvedLink, ResolvedTableValue } from '@shared/types';
+import type {
+  AssetRecord,
+  ComponentDefinition,
+  ImageValue,
+  InstanceNode,
+  LinkValue,
+  ListProp,
+  ProjectState,
+  PropSchema,
+  ResolvedLink,
+  ResolvedTableValue
+} from '@shared/types';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
 import { tokenVar } from '@shared/styles';
 import { dialString } from '@shared/contact-links';
-import { linkQuery, isImageBlock, isTelephone, mapRuns, richTextToParagraphs, toRichText, type RichListType, type RichSpan } from '@shared/richtext';
+import {
+  linkQuery,
+  isImageBlock,
+  isTelephone,
+  mapRuns,
+  richTextToParagraphs,
+  toRichText,
+  type RichListType,
+  type RichSpan
+} from '@shared/richtext';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { linkRels, relAttribute } from '@shared/link-rel';
 import { linkCount } from '@shared/link-count';
@@ -54,7 +74,11 @@ export interface ResolveContext {
  * chose. In a cached run the rows are worked out once per state, so a page depends on the rows it lists and not on
  * every entry of the project.
  */
-export function placedRows(ctx: ResolveContext, schema: Pick<ListProp, 'feed' | 'max'>, query?: EntryQuery): Array<Record<string, unknown>> {
+export function placedRows(
+  ctx: ResolveContext,
+  schema: Pick<ListProp, 'feed' | 'max'>,
+  query?: EntryQuery
+): Array<Record<string, unknown>> {
   if (schema.feed !== 'entries') return [];
   const q = query ?? NO_QUERY;
   const limit = feedLimit(schema);
@@ -62,7 +86,9 @@ export function placedRows(ctx: ResolveContext, schema: Pick<ListProp, 'feed' | 
   const entry = ctx.entry;
   const key = `entryRows:${entryQueryKey(q, max)}:${entry ? `${entry.collectionId}/${entry.entryId}` : ''}`;
   // One for each entry's page a layout's feed is on, each reading its whole collection: worked out for every state.
-  return derived(ctx.state, key, (s) => feedRows(s, { feed: 'entries', ...(max !== undefined ? { max } : {}) }, { entry, query: q }), { opaque: true });
+  return derived(ctx.state, key, (s) => feedRows(s, { feed: 'entries', ...(max !== undefined ? { max } : {}) }, { entry, query: q }), {
+    opaque: true
+  });
 }
 
 /**
@@ -74,7 +100,10 @@ export function encodeMailto(target: string): string {
   const address = (q < 0 ? target : target.slice(0, q)).trim();
   const encoded = encodeURIComponent(address).replace(/%40/g, '@').replace(/%2B/g, '+').replace(/%2C/g, ',');
   if (q < 0) return encoded;
-  const query = target.slice(q + 1).replace(/%(?![0-9a-f]{2})/gi, '%25').replace(/[\s"<>#]/g, (c) => encodeURIComponent(c));
+  const query = target
+    .slice(q + 1)
+    .replace(/%(?![0-9a-f]{2})/gi, '%25')
+    .replace(/[\s"<>#]/g, (c) => encodeURIComponent(c));
   return `${encoded}?${query}`;
 }
 
@@ -127,7 +156,9 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       // An entry's page, at its current address: a link to an entry the site does not publish shows its words alone.
       const found = findEntry(ctx.state, link.target);
       if (!found || !isEntryPath(found.collection, found.entry)) return null;
-      href = entryRoute(found.collection, found.entry)! + (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '');
+      href =
+        entryRoute(found.collection, found.entry)! +
+        (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '');
       break;
     }
     case 'collection': {
@@ -198,7 +229,13 @@ export function resolveAudio(value: unknown, ctx: Pick<ResolveContext, 'state'>)
  */
 export function downloadName(doc: AssetRecord): string {
   const ext = /\.[a-z0-9]+$/i.exec(doc.file)?.[0] ?? '';
-  const clean = (s: unknown) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
+  const clean = (s: unknown) =>
+    typeof s === 'string'
+      ? s
+          .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      : '';
   const noun = doc.kind === 'audio' ? 'recording' : 'document';
   // Cut to length first, so the end of a cut name is checked as the rest is.
   let base = (clean(doc.originalName).replace(/\.[a-z0-9]+$/i, '') || clean(doc.name) || noun).slice(0, 120);
@@ -228,7 +265,8 @@ export interface ImageSource {
 export function pictureSets(asset: AssetRecord): { srcset?: string; sources: ImageSource[] } {
   const own = asset.mime;
   const full = asset.width;
-  if (typeof full !== 'number' || !Number.isInteger(full) || full <= 0 || !Array.isArray(asset.variants) || !asset.variants.length) return { sources: [] };
+  if (typeof full !== 'number' || !Number.isInteger(full) || full <= 0 || !Array.isArray(asset.variants) || !asset.variants.length)
+    return { sources: [] };
   const url = (file: string) => `/${file.replace(/^static\//, '')}`;
   const sets = new Map<string, Map<number, string>>();
   const add = (mime: string, width: number, file: string) => {
@@ -279,7 +317,8 @@ export function resolveImage(img: ImageValue | null | undefined, ctx: ResolveCon
  */
 export function resolveVideo(value: unknown, ctx: Pick<ResolveContext, 'state'>): string {
   if (!isVideoValue(value)) return '';
-  if ('assetId' in value) return videoAssetPath(Object.hasOwn(ctx.state.assets.assets, value.assetId) ? ctx.state.assets.assets[value.assetId] : undefined) ?? '';
+  if ('assetId' in value)
+    return videoAssetPath(Object.hasOwn(ctx.state.assets.assets, value.assetId) ? ctx.state.assets.assets[value.assetId] : undefined) ?? '';
   const url = value.url.trim();
   return parseVideoUrl(url) || !url.startsWith('/') ? url : '';
 }
@@ -297,7 +336,10 @@ export function resolveRichText(value: unknown, ctx: ResolveContext, plainAs?: R
   return toRichText(value, plainAs).map((b) => {
     if (isImageBlock(b)) {
       const asset = Object.hasOwn(ctx.state.assets.assets, b.assetId) ? ctx.state.assets.assets[b.assetId] : undefined;
-      const image = resolveImage({ assetId: asset?.kind === 'image' ? b.assetId : null, alt: b.alt, ...(b.decorative ? { decorative: true } : {}) }, ctx);
+      const image = resolveImage(
+        { assetId: asset?.kind === 'image' ? b.assetId : null, alt: b.alt, ...(b.decorative ? { decorative: true } : {}) },
+        ctx
+      );
       return { type: b.type, image, ...(b.caption ? { caption: b.caption } : {}) };
     }
     // Each run's links resolved to where they go now, the block's shape (a table's cells, a list's depth) kept.
@@ -317,9 +359,9 @@ export function resolveTable(value: unknown, ctx: ResolveContext): ResolvedTable
   const columns = (Array.isArray(t.columns) ? t.columns : [])
     .filter((c): c is Record<string, unknown> & { id: string } => entry(c) && typeof c.id === 'string')
     .map((c) => {
-    const align = columnAlign(c);
-    return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
-  });
+      const align = columnAlign(c);
+      return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
+    });
   const rows = (Array.isArray(t.rows) ? t.rows : []).filter(entry).map((r) => ({
     id: typeof r.id === 'string' ? r.id : '',
     cells: Object.fromEntries(
@@ -335,9 +377,13 @@ export function resolveTable(value: unknown, ctx: ResolveContext): ResolvedTable
   return { columns, rows };
 }
 
-
 /** The rich text fields of a list a code component takes as paragraph strings. */
-export const paragraphFields = (schema: PropSchema): string[] => (schema.type === 'list' || schema.type === 'object' ? Object.entries(schema.fields).filter(([, f]) => f.type === 'richtext' && !codeTakesBlocks(f)).map(([k]) => k) : []);
+export const paragraphFields = (schema: PropSchema): string[] =>
+  schema.type === 'list' || schema.type === 'object'
+    ? Object.entries(schema.fields)
+        .filter(([, f]) => f.type === 'richtext' && !codeTakesBlocks(f))
+        .map(([k]) => k)
+    : [];
 
 export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx: ResolveContext, query?: EntryQuery): unknown {
   if (!schema) return value;
@@ -380,18 +426,24 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
       // Each field as a property of its type shows it: a page link as its address, rich text as its blocks.
       const v = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : schema.default;
       const out: Record<string, unknown> = {};
-      for (const [k, f] of Object.entries(schema.fields)) out[k] = resolveValue(f, Object.hasOwn(v, k) ? v[k] : Object.hasOwn(schema.default, k) ? schema.default[k] : f.default, ctx);
+      for (const [k, f] of Object.entries(schema.fields))
+        out[k] = resolveValue(f, Object.hasOwn(v, k) ? v[k] : Object.hasOwn(schema.default, k) ? schema.default[k] : f.default, ctx);
       return out;
     }
     case 'token': {
       // A token choice is the token's CSS variable, so a placement follows later edits to the token itself.
-      const ref = value && typeof value === 'object' && typeof (value as { token?: unknown }).token === 'string' ? (value as { token: string }).token : schema.default.token;
+      const ref =
+        value && typeof value === 'object' && typeof (value as { token?: unknown }).token === 'string'
+          ? (value as { token: string }).token
+          : schema.default.token;
       return `var(${tokenVar(ref)})`;
     }
     case 'shopify': {
       // Only what a binding holds, and only one of the property's kind: a hand edit's anything else is nothing chosen.
       const b = value as ShopifyBinding | null | undefined;
-      return b && shopifyBindingProblem(b) === null && b.kind === schema.bindingKind ? { kind: b.kind, connectionId: b.connectionId, id: b.id, handle: b.handle } : null;
+      return b && shopifyBindingProblem(b) === null && b.kind === schema.bindingKind
+        ? { kind: b.kind, connectionId: b.connectionId, id: b.id, handle: b.handle }
+        : null;
     }
     default:
       return value ?? schema.default;
@@ -399,7 +451,8 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
 }
 
 /** A list as one holding the items it is given: a connected list that would fill itself shows the collection's entries. */
-export const ownItems = (schema: PropSchema): PropSchema => (schema.type === 'list' && schema.feed ? { ...schema, feed: undefined } : schema);
+export const ownItems = (schema: PropSchema): PropSchema =>
+  schema.type === 'list' && schema.feed ? { ...schema, feed: undefined } : schema;
 
 export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNode, ctx: ResolveContext): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -409,7 +462,8 @@ export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNod
     // A list connected to a collection shows the entries it finds (see ./collection-loops), not its own items.
     const connected = connectedListItems(ctx.state, def, node, name, ctx);
     // A form's questions connected to a collection offer its entries (see shared/form-choice-sources.ts).
-    const raw = connected ?? withChoiceSources(ctx.state, def, node, name, Object.hasOwn(node.props, name) ? node.props[name] : schema.default);
+    const raw =
+      connected ?? withChoiceSources(ctx.state, def, node, name, Object.hasOwn(node.props, name) ? node.props[name] : schema.default);
     out[name] = resolveValue(connected ? ownItems(schema) : schema, raw, rctx, query);
   }
   return out;

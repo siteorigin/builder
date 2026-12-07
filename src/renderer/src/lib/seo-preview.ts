@@ -10,12 +10,29 @@
  */
 import type { AssetRecord, Collection, EntrySeo, PageSeo, ProjectState } from '@shared/types';
 import { seoText, siteNoindex, type SeoFinding, type SeoSubject } from '@shared/seo';
-import { lengthStatus, rangeFor, serpAddress, serpLength, serpSnippet, type SerpAddress, type SerpDevice, type SerpResult } from '@shared/serp';
+import {
+  lengthStatus,
+  rangeFor,
+  serpAddress,
+  serpLength,
+  serpSnippet,
+  type SerpAddress,
+  type SerpDevice,
+  type SerpResult
+} from '@shared/serp';
 import { publicUrl } from '@shared/public-url';
 import { agentDiscovery, LLMS_TXT_FILE } from '@shared/llms';
 import { isCalendarDate } from '@shared/dates';
 import { entryStructuredDataFinding, pageStructuredDataFinding, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
-import { archiveMetadata, createSeoResolver, entryMetadata, pageMetadata, routeClosed, sameAddress, type SeoMetadata } from '@generator/seo-metadata';
+import {
+  archiveMetadata,
+  createSeoResolver,
+  entryMetadata,
+  pageMetadata,
+  routeClosed,
+  sameAddress,
+  type SeoMetadata
+} from '@generator/seo-metadata';
 import type { ArchivePage } from '@shared/archives';
 import { documentGraph } from '@generator/structured-data';
 import { graphScriptText } from '@generator/seo-graph';
@@ -36,7 +53,8 @@ export interface TypedSeo {
   canonical?: string;
 }
 
-const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && typeof record === 'object' && Object.hasOwn(record, key) ? record[key] : undefined);
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
+  record && typeof record === 'object' && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /** Sets or clears one of a document's search settings, as saving it would. */
 function put<T extends PageSeo | EntrySeo>(seo: T, key: 'title' | 'description' | 'canonical', value: string | undefined): void {
@@ -74,7 +92,10 @@ export function withTypedSeo(state: ProjectState, subject: SeoSubject, typed: Ty
 
 /** Which of a document's search settings are its own rather than the fallbacks, as saved. */
 export function ownSettings(state: ProjectState, subject: SeoSubject): { title: boolean; description: boolean } {
-  const seo = subject.kind === 'page' ? own(state.pages, subject.pageId)?.seo : own(own(state.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
+  const seo =
+    subject.kind === 'page'
+      ? own(state.pages, subject.pageId)?.seo
+      : own(own(state.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
   const s: PageSeo | EntrySeo = seo && typeof seo === 'object' ? seo : {};
   // A page's title of spaces is its own (it is saved and written as it is); a post's is trimmed away when saved.
   const has = (v: unknown) => typeof v === 'string' && (subject.kind === 'page' ? v !== '' : v.trim() !== '');
@@ -130,7 +151,11 @@ export interface DocumentPreview {
 
 /** What a search result calls the document ("Your page", "Your post", "Your class"): an entry by its collection's own name for one entry. */
 export function resultNoun(state: ProjectState, subject: { kind: string; collectionId?: string }): string {
-  return subject.kind === 'entry' ? entryNounLower(subject.collectionId && Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined) : 'page';
+  return subject.kind === 'entry'
+    ? entryNounLower(
+        subject.collectionId && Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined
+      )
+    : 'page';
 }
 
 /**
@@ -139,7 +164,8 @@ export function resultNoun(state: ProjectState, subject: { kind: string; collect
  * document the project does not have.
  */
 export function previewDocument(state: ProjectState, subject: SeoSubject, route?: string): DocumentPreview | null {
-  const meta = subject.kind === 'page' ? pageMetadata(state, subject.pageId) : entryMetadata(state, subject.collectionId, subject.entryId, route);
+  const meta =
+    subject.kind === 'page' ? pageMetadata(state, subject.pageId) : entryMetadata(state, subject.collectionId, subject.entryId, route);
   if (!meta) return null;
   return previewOf(state, meta, resultNoun(state, subject), ownSettings(state, subject));
 }
@@ -222,7 +248,14 @@ export function lengthMeter(kind: 'title' | 'description', preview: DocumentPrev
   const from = own ? '' : 'Default · ';
   const desktop = preview.serp.desktop[kind];
   const fill = desktop.max > 0 ? Math.min(1, desktop.width / desktop.max) : 1;
-  if (!chars) return { chars, fill: 0, tone: 'none', label: kind === 'title' ? 'No title · results show the address' : 'No description · search engines pick words', cutOn: [] };
+  if (!chars)
+    return {
+      chars,
+      fill: 0,
+      tone: 'none',
+      label: kind === 'title' ? 'No title · results show the address' : 'No description · search engines pick words',
+      cutOn: []
+    };
   const cutOn = (['desktop', 'mobile'] as const).filter((d) => preview.serp[d][kind].cut);
   const count = `${chars} character${chars === 1 ? '' : 's'}`;
   if (cutOn.length) {
@@ -250,7 +283,8 @@ export interface StatusLine {
  * The structured data a document's page carries, in words and as the exported page writes it (`json`, the text of its
  * script), or why it carries none.
  */
-export type GraphView = { kind: 'graph'; json: string; sections: GraphSection[] } | { kind: 'none'; reason: string } | { kind: 'error'; message: string };
+export type GraphView =
+  { kind: 'graph'; json: string; sections: GraphSection[] } | { kind: 'none'; reason: string } | { kind: 'error'; message: string };
 
 export interface StructuredPreview {
   status: StatusLine[];
@@ -280,7 +314,8 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
   const siteWide = 'No: Site visibility hides the whole site from search engines';
   const offSite = meta.draft ? 'Not while it is a draft' : 'Not on the website';
   /** Why it is not in an output that lists what search engines may list; `last` when nothing else stands in the way. */
-  const why = (last: string) => (!v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : !meta.url ? 'No: the site has no public URL' : last);
+  const why = (last: string) =>
+    !v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : !meta.url ? 'No: the site has no public URL' : last;
   const status: StatusLine[] = [
     {
       id: 'canonical',
@@ -288,13 +323,41 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
       value: meta.canonical ? (elsewhere ? `${meta.canonical} (another address)` : meta.canonical) : 'None: the site has no public URL',
       on: !!meta.canonical && !elsewhere
     },
-    { id: 'search', label: 'Search engines', value: !v.website ? (meta.draft ? 'Not while it is a draft: the export leaves drafts out' : offSite) : meta.noindex ? 'Asked not to list it' : hidden ? 'Asked not to list it: Site visibility hides the whole site' : 'May list it', on: v.indexable && !hidden },
-    { id: 'sitemap', label: 'Sitemap', value: v.sitemap && hidden ? siteWide : v.sitemap ? 'Listed' : why(unlisted), on: v.sitemap && !hidden },
+    {
+      id: 'search',
+      label: 'Search engines',
+      value: !v.website
+        ? meta.draft
+          ? 'Not while it is a draft: the export leaves drafts out'
+          : offSite
+        : meta.noindex
+          ? 'Asked not to list it'
+          : hidden
+            ? 'Asked not to list it: Site visibility hides the whole site'
+            : 'May list it',
+      on: v.indexable && !hidden
+    },
+    {
+      id: 'sitemap',
+      label: 'Sitemap',
+      value: v.sitemap && hidden ? siteWide : v.sitemap ? 'Listed' : why(unlisted),
+      on: v.sitemap && !hidden
+    },
     { id: 'structured', label: 'Structured data', value: v.jsonLd ? 'Written into its page' : why('No'), on: v.jsonLd },
     {
       id: 'llms',
       label: `AI agents (${LLMS_TXT_FILE})`,
-      value: !llms ? `The site writes no ${LLMS_TXT_FILE}` : v.llms && hidden ? siteWide : v.llms ? 'Listed' : !v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : unlisted,
+      value: !llms
+        ? `The site writes no ${LLMS_TXT_FILE}`
+        : v.llms && hidden
+          ? siteWide
+          : v.llms
+            ? 'Listed'
+            : !v.website
+              ? offSite
+              : meta.noindex
+                ? 'No: it is hidden from search engines'
+                : unlisted,
       on: llms && v.llms && !hidden
     },
     {

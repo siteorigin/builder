@@ -14,11 +14,35 @@
  * or hidden, by its own settings. Old addresses kept for renamed pages and posts
  * only send visitors on, so they are never results; a page found always links to where it is now.
  */
-import type { Collection, ComponentDefinition, EntryDoc, GraphNode, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
+import type {
+  Collection,
+  ComponentDefinition,
+  EntryDoc,
+  GraphNode,
+  InstanceNode,
+  LinkValue,
+  NodeTree,
+  PageDoc,
+  ProjectState,
+  ResponsiveStyles,
+  TableValue
+} from '@shared/types';
 import { isBinding, isEntryBinding, slotChildren } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
-import { archiveLayout, codePartsHidden, entryArticle, evaluate, fromRow, placementField, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent } from './checks';
+import {
+  archiveLayout,
+  codePartsHidden,
+  entryArticle,
+  evaluate,
+  fromRow,
+  placementField,
+  hiddenInDesignEverywhere,
+  renderedContent,
+  shippedCode,
+  walkRendered,
+  type RenderedContent
+} from './checks';
 import { showsBody } from './entry-template';
 import { isMenuSection, menuSection } from './menu-section';
 import { siteEntries } from '@shared/collections';
@@ -68,7 +92,8 @@ export function searchHidden(page: PageDoc): boolean {
 const SIZES = ['phone', 'tablet', 'desktop'] as const;
 
 /** Whether a size's own rule says anything about how the layer displays: a hide or show, an arrangement, or custom CSS. */
-const touchesDisplay = (props: ResponsiveStyles['base']) => !!props && (props.hidden !== undefined || props.layout !== undefined || props.customCss !== undefined);
+const touchesDisplay = (props: ResponsiveStyles['base']) =>
+  !!props && (props.hidden !== undefined || props.layout !== undefined || props.customCss !== undefined);
 
 /**
  * Whether a layer's own styles certainly hide it at every size, in the two ways the generated CSS leaves no doubt:
@@ -80,7 +105,11 @@ export function hiddenEverywhere(styles: ResponsiveStyles | undefined): boolean 
   if (!styles) return false;
   if (SIZES.every((size) => styles[size]?.hidden === true)) return true;
   const baseCss = styles.base?.customCss;
-  return styles.base?.hidden === true && !(typeof baseCss === 'string' && /display/i.test(baseCss)) && SIZES.every((size) => !touchesDisplay(styles[size]));
+  return (
+    styles.base?.hidden === true &&
+    !(typeof baseCss === 'string' && /display/i.test(baseCss)) &&
+    SIZES.every((size) => !touchesDisplay(styles[size]))
+  );
 }
 
 /**
@@ -89,7 +118,9 @@ export function hiddenEverywhere(styles: ResponsiveStyles | undefined): boolean 
  */
 export function shippedCodeHidden(state: ProjectState, n: GraphNode): boolean {
   const def = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-  return n.kind === 'instance' && def?.kind === 'code' && def.owner === 'theme' && rendersAsShipped(def) && codePartsHidden(def, n, ['root']);
+  return (
+    n.kind === 'instance' && def?.kind === 'code' && def.owner === 'theme' && rendersAsShipped(def) && codePartsHidden(def, n, ['root'])
+  );
 }
 
 /**
@@ -102,10 +133,12 @@ export function hiddenLayers(tree: NodeTree): Set<string> {
     if (out.has(id)) return;
     out.add(id);
     const n = tree.nodes[id];
-    const inside = n?.kind === 'element' ? n.children : n?.kind === 'instance' ? Object.keys(n.slots ?? {}).flatMap((k) => slotChildren(n, k)) : [];
+    const inside =
+      n?.kind === 'element' ? n.children : n?.kind === 'instance' ? Object.keys(n.slots ?? {}).flatMap((k) => slotChildren(n, k)) : [];
     for (const c of inside) hide(c);
   };
-  for (const n of Object.values(tree.nodes)) if (n && typeof n === 'object' && hiddenEverywhere(n.kind === 'instance' ? n.overrides?.root : n.styles)) hide(n.id);
+  for (const n of Object.values(tree.nodes))
+    if (n && typeof n === 'object' && hiddenEverywhere(n.kind === 'instance' ? n.overrides?.root : n.styles)) hide(n.id);
   return out;
 }
 
@@ -135,7 +168,15 @@ function treeLines(state: ProjectState, tree: NodeTree, leave: Leave = {}): Set<
   for (const c of renderedContent(state, tree)) {
     // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown. A
     // table's words come from shownWords, which leaves out a table a design hides.
-    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || tableWord(c) || (leave.rows && c.computed) || foundOtherwise(readsEntry(leave.template, c))) continue;
+    if (
+      c.kind !== 'text' ||
+      c.custom ||
+      hidden.has(c.nodeId) ||
+      tableWord(c) ||
+      (leave.rows && c.computed) ||
+      foundOtherwise(readsEntry(leave.template, c))
+    )
+      continue;
     const line = oneLine(textOf(c.value, c.rich));
     if (line) content.push({ layer: c.nodeId, line });
   }
@@ -190,7 +231,12 @@ function textOf(value: unknown, rich: boolean | undefined): string {
  * reach, and leaves out what is hidden at every size: the page's own layers (`hidden`), and a section's parts its
  * placement hides.
  */
-function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, leave: Leave): { order: string[]; outline: (layer: string) => string[]; extra: (layer: string) => string[] } {
+function shownWords(
+  state: ProjectState,
+  tree: NodeTree,
+  hidden: Set<string>,
+  leave: Leave
+): { order: string[]; outline: (layer: string) => string[]; extra: (layer: string) => string[] } {
   const order: string[] = [];
   const outlined = new Map<string, string[]>();
   const extras = new Map<string, string[]>();
@@ -217,15 +263,20 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
       if (o) outlines.add(o);
       return o;
     },
-    prune: (n, scope, reportId, def) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) || shippedCodeHidden(state, n),
+    prune: (n, scope, reportId, def) =>
+      hidden.has(reportId) ||
+      (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) ||
+      shippedCodeHidden(state, n),
     text: (n, scope, reportId, _inDef, def) => {
-      if (def && outlines.has(def) && !left(n.text, scope, reportId, placementField(n.text, scope)?.prop)) add(outlined, reportId, [textOf(evaluate(n.text, scope), n.rich)]);
+      if (def && outlines.has(def) && !left(n.text, scope, reportId, placementField(n.text, scope)?.prop))
+        add(outlined, reportId, [textOf(evaluate(n.text, scope), n.rich)]);
     },
     link: (n, scope, reportId, _inDef, _ownId, def) => {
       if (!def || !outlines.has(def) || left(n.label, scope, reportId, placementField(n.label, scope)?.prop)) return;
       // A button with nowhere to go is left out of the site; a plain link still shows its words.
       const appearance = String(evaluate(n.appearance, scope) ?? '');
-      if (appearance === 'plain' || appearance === 'link' || resolveLink(evaluate(n.link, scope) as LinkValue | undefined, { state })) add(outlined, reportId, [evaluate(n.label, scope)]);
+      if (appearance === 'plain' || appearance === 'link' || resolveLink(evaluate(n.link, scope) as LinkValue | undefined, { state }))
+        add(outlined, reportId, [evaluate(n.label, scope)]);
     },
     code: (def, values, reportId, _placement, n, scope, inDef) => {
       if (codePartsHidden(def, n, ['root'])) return;
@@ -236,7 +287,8 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
         for (const key of Object.keys(def.properties)) {
           if (!publishesTable(def, key)) continue;
           const binding = Object.hasOwn(n.props, key) ? n.props[key] : undefined;
-          if (!left(binding, scope, reportId, inDef ? placementField(binding, scope)?.prop : key)) add(extras, reportId, tableWords(values[key]));
+          if (!left(binding, scope, reportId, inDef ? placementField(binding, scope)?.prop : key))
+            add(extras, reportId, tableWords(values[key]));
         }
       }
       // The theme's own table and comparison, as the app ships them: any other code's markup decides what it shows.
@@ -253,7 +305,13 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
       else if (isMenuSection(def)) {
         const { heading, groups } = menuSection(def, props, n);
         // Before the words its canvas marks, which come in the items' own order: the page shows them by category.
-        add(outlined, reportId, [props.eyebrow, heading, props.lead, ...groups.flatMap((g) => [g.label, ...g.items.flatMap((it) => [it.name, it.price, it.description, ...it.badges])]), props.note]);
+        add(outlined, reportId, [
+          props.eyebrow,
+          heading,
+          props.lead,
+          ...groups.flatMap((g) => [g.label, ...g.items.flatMap((it) => [it.name, it.price, it.description, ...it.badges])]),
+          props.note
+        ]);
       } else if (dataTable) add(extras, reportId, tableWords(props.table));
     }
   });
@@ -264,7 +322,9 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
 function tableWords(value: unknown): unknown[] {
   const table = value as Partial<TableValue> | null;
   const columns = Array.isArray(table?.columns) ? table.columns.filter((c) => c && typeof c === 'object' && typeof c.id === 'string') : [];
-  const rows = (Array.isArray(table?.rows) ? table.rows : []).filter((r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object');
+  const rows = (Array.isArray(table?.rows) ? table.rows : []).filter(
+    (r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object'
+  );
   const out: unknown[] = columns.map((c) => c.label);
   // A cell's words, as visitors read them: never its marks or where its links go.
   for (const r of rows) for (const c of columns) out.push(cellWords(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []));
@@ -279,7 +339,14 @@ function tableWords(value: unknown): unknown[] {
  */
 function comparisonWords(state: ProjectState, def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode): unknown[] {
   const hiddenPart = (part: string, itemId?: string) => codePartsHidden(def, n, [part], itemId);
-  type Plan = { key: 'one' | 'two' | 'three'; name?: unknown; price?: unknown; period?: unknown; actionLabel?: unknown; actionLink?: unknown };
+  type Plan = {
+    key: 'one' | 'two' | 'three';
+    name?: unknown;
+    price?: unknown;
+    period?: unknown;
+    actionLabel?: unknown;
+    actionLink?: unknown;
+  };
   const plans: Plan[] = (['one', 'two', 'three'] as const)
     .map((key) => {
       const v = props[`plan${key[0].toUpperCase()}${key.slice(1)}`];
@@ -291,8 +358,11 @@ function comparisonWords(state: ProjectState, def: ComponentDefinition, props: R
   // A row's value the placement never set is its field's default, as the site fills it in; a list handed in by the
   // design around it arrives as that design gives it.
   const filled = !isBinding(n.props.features);
-  const field = (r: Record<string, unknown>, k: string) => (Object.hasOwn(r, k) || !filled ? r[k] : Object.hasOwn(fields, k) ? (fields[k] as { default?: unknown }).default : undefined);
-  const features = Array.isArray(props.features) ? (props.features as Array<Record<string, unknown>>).filter((r) => r && typeof r === 'object') : [];
+  const field = (r: Record<string, unknown>, k: string) =>
+    Object.hasOwn(r, k) || !filled ? r[k] : Object.hasOwn(fields, k) ? (fields[k] as { default?: unknown }).default : undefined;
+  const features = Array.isArray(props.features)
+    ? (props.features as Array<Record<string, unknown>>).filter((r) => r && typeof r === 'object')
+    : [];
   const shown = !hiddenPart('plans');
   const out: unknown[] = plans.flatMap((p) => [p.name, ...(shown ? [hiddenPart('price') ? '' : p.price, p.period] : [])]);
   for (const r of features) {
@@ -326,10 +396,22 @@ export function entrySearchHidden(entry: EntryDoc): boolean {
  * The entry fields a record's layout shows that search does not read from its page: the title, excerpt and text, found
  * as the entry's own, and the links to the entries before and after it, which name other records.
  */
-const FOUND_OTHERWISE: ReadonlySet<string> = new Set(['title', 'excerpt', 'body', 'prevEntry', 'prevEntry.title', 'prevEntry.label', 'nextEntry', 'nextEntry.title', 'nextEntry.label', 'entryNavLabel']);
+const FOUND_OTHERWISE: ReadonlySet<string> = new Set([
+  'title',
+  'excerpt',
+  'body',
+  'prevEntry',
+  'prevEntry.title',
+  'prevEntry.label',
+  'nextEntry',
+  'nextEntry.title',
+  'nextEntry.label',
+  'entryNavLabel'
+]);
 
 /** Whether an entry field is the names of the entry's terms, which search reads from the entry, not its page. */
-const readsTerms = (field: string | undefined): boolean => field !== undefined && (field.startsWith('terms.') || field === 'categories' || field === 'categories.links' || field === 'tags.links');
+const readsTerms = (field: string | undefined): boolean =>
+  field !== undefined && (field.startsWith('terms.') || field === 'categories' || field === 'categories.links' || field === 'tags.links');
 
 /** Whether an entry field a layout shows is one search reads from the entry, or leaves to another record. */
 const foundOtherwise = (field: string | undefined): boolean => field !== undefined && (FOUND_OTHERWISE.has(field) || readsTerms(field));
@@ -344,10 +426,18 @@ function entryProp(template: NodeTree | undefined, layer: string, prop: string):
 
 /** The entry field a piece of an entry's page reads, by the layout's own binding at the node that shows it. */
 function readsEntry(template: NodeTree | undefined, c: RenderedContent): string | undefined {
-  const node = template?.nodes && Object.hasOwn(template.nodes, c.nodeId) ? (template.nodes[c.nodeId] as unknown as Record<string, unknown>) : undefined;
+  const node =
+    template?.nodes && Object.hasOwn(template.nodes, c.nodeId)
+      ? (template.nodes[c.nodeId] as unknown as Record<string, unknown>)
+      : undefined;
   if (!node || !c.source) return undefined;
   const props = node.props as Record<string, unknown> | undefined;
-  const binding = c.source.kind === 'node' ? node[c.source.field] : !('itemId' in c.source && c.source.itemId) && props && Object.hasOwn(props, c.source.prop) ? props[c.source.prop] : undefined;
+  const binding =
+    c.source.kind === 'node'
+      ? node[c.source.field]
+      : !('itemId' in c.source && c.source.itemId) && props && Object.hasOwn(props, c.source.prop)
+        ? props[c.source.prop]
+        : undefined;
   return isEntryBinding(binding) ? binding.$entry : undefined;
 }
 
@@ -367,7 +457,8 @@ export function entryText(state: ProjectState, collection: Collection, entry: En
   for (const line of treeLines(state, article, { template: collection.settings.template })) lines.push(line);
   // The names of its terms, in every grouping, whether or not its page shows them: visitors look for an entry by the
   // category, tag or region it is filed under.
-  for (const taxonomy of Object.keys(collection.settings.taxonomies ?? {})) lines.push(oneLine(entryTermLabels(collection, entry, taxonomy).join(', ')));
+  for (const taxonomy of Object.keys(collection.settings.taxonomies ?? {}))
+    lines.push(oneLine(entryTermLabels(collection, entry, taxonomy).join(', ')));
   return lines.filter(Boolean).join('\n');
 }
 
@@ -385,7 +476,13 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
     const alias = oneLine(page.seo?.title);
     // A result is a link named by its title: a page with none is named by its browser title, else its address.
     const title = oneLine(page.title) || alias || page.route;
-    const entry: SearchEntry = { route: page.route, title, language: pageLanguage(state.site, page), dir: pageDirection(state.site, page), text: pageText(state, page) };
+    const entry: SearchEntry = {
+      route: page.route,
+      title,
+      language: pageLanguage(state.site, page),
+      dir: pageDirection(state.site, page),
+      text: pageText(state, page)
+    };
     if (alias && alias !== title) entry.alias = alias;
     const description = oneLine(page.seo?.description);
     if (description) entry.description = description;
@@ -394,14 +491,22 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
   // Drafts leave before addresses are shared out, so a post whose address a draft held first is found where it is.
   const live = publishedState(state);
   // Collections, and their entries, are written in each collection's language.
-  const locale = (settings: Collection['settings'] | undefined) => ({ language: collectionLanguage(live, settings), dir: collectionDirection(live, settings) });
+  const locale = (settings: Collection['settings'] | undefined) => ({
+    language: collectionLanguage(live, settings),
+    dir: collectionDirection(live, settings)
+  });
   for (const [collectionId, route] of Object.entries(collectionIndexRoutes(live))) {
     // Named by the heading it shows. Its description is the author's own only: the one written for search engines in
     // its absence is the site's, which would find every collection by the same words.
     const title = oneLine(archiveWords(live, { collectionId, page: 1, pages: 1 }).heading) || route;
     // And by the words of its own layout, never by what it lists.
     const layout = archiveLayout(live, collectionId);
-    const found: SearchEntry = { route, title, ...locale(live.collections[collectionId].settings), text: layout ? [...treeLines(live, layout, { rows: true })].join('\n') : '' };
+    const found: SearchEntry = {
+      route,
+      title,
+      ...locale(live.collections[collectionId].settings),
+      text: layout ? [...treeLines(live, layout, { rows: true })].join('\n') : ''
+    };
     const description = oneLine(live.collections[collectionId].settings.description);
     if (description) found.description = description;
     out.push(found);
@@ -427,7 +532,9 @@ const NAMES_HELPER = /['"`][^'"`\n]*site-search(?:\.js)?['"`]/;
  * Naming it without importing it only writes two files the build leaves alone.
  */
 export function usesSiteSearch(state: ProjectState): boolean {
-  return Object.values(state.components).some((def) => def.kind === 'code' && typeof def.source === 'string' && NAMES_HELPER.test(def.source));
+  return Object.values(state.components).some(
+    (def) => def.kind === 'code' && typeof def.source === 'string' && NAMES_HELPER.test(def.source)
+  );
 }
 
 /** Whether a code component searches the site: its code names the search code, as usesSiteSearch reads it. */
@@ -447,7 +554,14 @@ const READS_Q = /\.get\(\s*['"`]q['"`]\s*\)/;
  * does for a link to a search: its code names the search code and reads the `q` parameter of its page's address.
  */
 export function searchesFromAddress(def: ComponentDefinition | undefined): boolean {
-  return !!def && def.kind === 'code' && typeof def.source === 'string' && NAMES_HELPER.test(def.source) && READS_ADDRESS.test(def.source) && READS_Q.test(def.source);
+  return (
+    !!def &&
+    def.kind === 'code' &&
+    typeof def.source === 'string' &&
+    NAMES_HELPER.test(def.source) &&
+    READS_ADDRESS.test(def.source) &&
+    READS_Q.test(def.source)
+  );
 }
 
 /** The index as a module: the same pages always give the same bytes. */
@@ -950,7 +1064,13 @@ export function searchJs(state: ProjectState): string {
   const service = searchService(state.site);
   if (!service) return SEARCH_JS;
   const url = publicUrl(state.site);
-  const value = { endpoint: service.endpoint ?? '', pathPrefix: service.pathPrefix, scrollToText: service.scrollToText, base: siteMount(state.site), origin: url ? new URL(url).origin : null };
+  const value = {
+    endpoint: service.endpoint ?? '',
+    pathPrefix: service.pathPrefix,
+    scrollToText: service.scrollToText,
+    base: siteMount(state.site),
+    origin: url ? new URL(url).origin : null
+  };
   const bound = SERVICE_LINE.replace('const SERVICE = null;', () => `const SERVICE = ${JSON.stringify(value).replace(/</g, '\\u003c')};`);
   return SEARCH_JS.replace(SERVICE_LINE, () => bound);
 }

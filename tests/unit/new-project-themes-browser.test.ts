@@ -40,7 +40,12 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-const css = [...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/styles/${n}.css`), 'src/renderer/src/components/ProjectDialogs.css'].map((p) => readFileSync(resolve(p), 'utf8')).join('\n');
+const css = [
+  ...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/components/ProjectDialogs.css'
+]
+  .map((p) => readFileSync(resolve(p), 'utf8'))
+  .join('\n');
 
 /**
  * Foundation first (the default), then five more: one with a long name, one site kit, no style variations and colours
@@ -49,7 +54,14 @@ const css = [...['tokens', 'reset', 'primitives'].map((n) => `src/renderer/src/s
 function packs(): ThemePack[] {
   const foundation = getTheme('foundation');
   const slim = { ...foundation, components: [], baseCss: '' };
-  const own: Record<string, string> = { 'color.background': '#102030', 'color.text': '#f0e0d0', 'color.brand': '#aa0000', 'color.accent': '#00aa00', 'color.inverse': '#0000aa', 'font.display': 'monospace' };
+  const own: Record<string, string> = {
+    'color.background': '#102030',
+    'color.text': '#f0e0d0',
+    'color.brand': '#aa0000',
+    'color.accent': '#00aa00',
+    'color.inverse': '#0000aa',
+    'font.display': 'monospace'
+  };
   const harbor = {
     ...slim,
     id: 'harbor',
@@ -66,7 +78,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -81,7 +97,14 @@ async function bundle(): Promise<string> {
               : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id))
                 ? '\0empty'
                 : null,
-        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : id === '\0editor' ? 'export const loadEditor = () => new Promise(() => {}); export const editorModule = () => null;' : null)
+        load: (id) =>
+          id === '\0entry'
+            ? ENTRY
+            : id === '\0empty'
+              ? ''
+              : id === '\0editor'
+                ? 'export const loadEditor = () => new Promise(() => {}); export const editorModule = () => null;'
+                : null
       }
     ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
@@ -116,12 +139,17 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__packs = ${themes};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__packs = ${themes};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('.starter-grid').waitFor();
     // The rest of the dialog, the switcher included, is measured once it is laid out; nothing is judged before that.
-    await expect.poll(() => page.evaluate<string>(`document.querySelector('.new-project-form').style.getPropertyValue('--np-rest')`)).toMatch(/^[1-9]\d*px$/);
+    await expect
+      .poll(() => page.evaluate<string>(`document.querySelector('.new-project-form').style.getPropertyValue('--np-rest')`))
+      .toMatch(/^[1-9]\d*px$/);
   }
   beforeEach(() => {
     errors = [];
@@ -167,8 +195,18 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     expect(await meta('harbor')).toBe('1 site kit · No style variations');
     expect(await meta('foundation')).toMatch(/^\d+ site kits · \d+ styles$/);
     // A sample in each theme's own colours and display face.
-    expect(await sample('foundation')).toEqual({ bg: 'rgb(251, 250, 247)', color: 'rgb(25, 26, 24)', font: expect.stringContaining('Fraunces'), swatches: ['rgb(31, 90, 76)', 'rgb(217, 143, 72)', 'rgb(20, 33, 29)'] });
-    expect(await sample('harbor')).toEqual({ bg: 'rgb(16, 32, 48)', color: 'rgb(240, 224, 208)', font: 'monospace', swatches: ['rgb(170, 0, 0)', 'rgb(0, 170, 0)', 'rgb(0, 0, 170)'] });
+    expect(await sample('foundation')).toEqual({
+      bg: 'rgb(251, 250, 247)',
+      color: 'rgb(25, 26, 24)',
+      font: expect.stringContaining('Fraunces'),
+      swatches: ['rgb(31, 90, 76)', 'rgb(217, 143, 72)', 'rgb(20, 33, 29)']
+    });
+    expect(await sample('harbor')).toEqual({
+      bg: 'rgb(16, 32, 48)',
+      color: 'rgb(240, 224, 208)',
+      font: 'monospace',
+      swatches: ['rgb(170, 0, 0)', 'rgb(0, 170, 0)', 'rgb(0, 0, 170)']
+    });
   });
 
   it('speaks of style variations only for a theme that has some, and offers a Style only then', async () => {
@@ -187,7 +225,8 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
   it('is one stop for Tab, moved through by the arrow keys, keeping the chosen theme in view', async () => {
     await open();
     /** The one card Tab reaches, and every other card's tab index. */
-    const stops = () => page.evaluate<string[]>(`[...document.querySelectorAll('.theme-card')].filter((c) => c.tabIndex === 0).map((c) => c.dataset.theme)`);
+    const stops = () =>
+      page.evaluate<string[]>(`[...document.querySelectorAll('.theme-card')].filter((c) => c.tabIndex === 0).map((c) => c.dataset.theme)`);
     expect(await stops()).toEqual(['foundation']);
     // Tab from the folder's Choose… lands on the chosen theme, and leaves the row in one press.
     await page.getByRole('button', { name: 'Choose…' }).focus();

@@ -152,7 +152,8 @@ const BANG = 0x21;
 
 const isSpace = (b: number) => b === 0x20 || (b >= 0x09 && b <= 0x0d);
 /** A byte of an unquoted word: letters, digits, `_`, `$`, and every byte of a non-ASCII character. */
-const isWord = (b: number) => (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a) || b === 0x5f || b === 0x24 || b >= 0x80;
+const isWord = (b: number) =>
+  (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a) || b === 0x5f || b === 0x24 || b >= 0x80;
 /** A byte of an unquoted value: a number (`-1.5e+3`), NULL, a `0x…` or `0b…` literal, or a `_charset` introducer. */
 const isValueByte = (b: number) => isWord(b) || b === 0x2e || b === 0x2b || b === DASH;
 
@@ -416,7 +417,10 @@ export class DumpReader {
     if (!this.site && this.asked.size) {
       const numbered = [...this.numbered];
       if (numbered.length) {
-        throw new DumpPrefixError(`its WordPress tables have a prefix shaped like a network site's (${numbered.map((site) => quoteName(siteName(site))).join(', ')}), so which to read must be given.`, numbered.map((site) => ({ ...site })));
+        throw new DumpPrefixError(
+          `its WordPress tables have a prefix shaped like a network site's (${numbered.map((site) => quoteName(siteName(site))).join(', ')}), so which to read must be given.`,
+          numbered.map((site) => ({ ...site }))
+        );
       }
       throw new DumpPrefixError('it holds no WordPress tables.', []);
     }
@@ -430,7 +434,8 @@ export class DumpReader {
   }
 
   private usable() {
-    if (this.broken) throw new Error('This DumpReader failed a read, so what it read is not the whole dump: read the dump again with a new one.');
+    if (this.broken)
+      throw new Error('This DumpReader failed a read, so what it read is not the whole dump: read the dump again with a new one.');
   }
 
   private startStream() {
@@ -513,10 +518,17 @@ export class DumpReader {
     for (const [lower, a] of this.asked) wanted.set((this.named.get(lower) ?? prefix + lower).toLowerCase(), a);
     this.wanted = wanted;
     const site = [{ prefix, schema: schema ?? null }];
-    if (this.passedLost) throw new DumpPrefixError("rows of more tables than the reader keeps track of come before the dump shows its tables' prefix, so the prefix must be given.", site);
+    if (this.passedLost)
+      throw new DumpPrefixError(
+        "rows of more tables than the reader keeps track of come before the dump shows its tables' prefix, so the prefix must be given.",
+        site
+      );
     for (const lower of wanted.keys()) {
       if (this.passed.has(identity(schema ?? null, lower))) {
-        throw new DumpPrefixError(`rows of ${quoteName(prefix + this.wanted.get(lower)!.name)} come before the dump shows its tables' prefix, so the prefix must be given.`, site);
+        throw new DumpPrefixError(
+          `rows of ${quoteName(prefix + this.wanted.get(lower)!.name)} come before the dump shows its tables' prefix, so the prefix must be given.`,
+          site
+        );
       }
     }
     this.passed.clear();
@@ -553,7 +565,10 @@ export class DumpReader {
       this.site.schemaKnown = true;
     } else if (this.site.schema !== schema) {
       const both = [this.site, { prefix: this.site.prefix, schema }];
-      throw new DumpPrefixError(`it holds the WordPress tables of more than one database (${both.map((site) => quoteName(siteName(site))).join(' and ')}), so which to read must be given.`, both.map(({ prefix, schema }) => ({ prefix, schema })));
+      throw new DumpPrefixError(
+        `it holds the WordPress tables of more than one database (${both.map((site) => quoteName(siteName(site))).join(' and ')}), so which to read must be given.`,
+        both.map(({ prefix, schema }) => ({ prefix, schema }))
+      );
     }
     const first = this.wantedAs.get(lower);
     if (first === undefined) this.wantedAs.set(lower, ref.name);
@@ -562,7 +577,9 @@ export class DumpReader {
   }
 
   private twoSpellings(first: string, second: string): never {
-    throw new DumpError(`it holds tables named alike but for case (${quoteName(first)} and ${quoteName(second)}), and which is the site's cannot be told.`);
+    throw new DumpError(
+      `it holds tables named alike but for case (${quoteName(first)} and ${quoteName(second)}), and which is the site's cannot be told.`
+    );
   }
 
   /** How the dump spells a table: its name, after its database when it has one. */
@@ -613,7 +630,8 @@ export class DumpReader {
    */
   private maySiteTable(name: string, wordpress: boolean): boolean {
     const lower = name.toLowerCase();
-    const ends = (t: string) => lower.length > t.length && lower.endsWith(t) && !NUMBERED_PREFIX.test(lower.slice(0, lower.length - t.length));
+    const ends = (t: string) =>
+      lower.length > t.length && lower.endsWith(t) && !NUMBERED_PREFIX.test(lower.slice(0, lower.length - t.length));
     for (const t of this.asked.keys()) if (ends(t)) return true;
     if (wordpress) for (const t of Object.keys(WORDPRESS_TABLES)) if (ends(t)) return true;
     return false;
@@ -659,7 +677,8 @@ export class DumpReader {
         if (!this.inNetwork({ prefix, schema })) this.moreThanOne({ prefix, schema });
         return;
       }
-      if (this.numbered.length < 100 && !this.numbered.some((n) => n.prefix === prefix && n.schema === schema)) this.numbered.push({ prefix, schema });
+      if (this.numbered.length < 100 && !this.numbered.some((n) => n.prefix === prefix && n.schema === schema))
+        this.numbered.push({ prefix, schema });
       return;
     }
     if (!this.site) {
@@ -685,7 +704,10 @@ export class DumpReader {
   /** The dump holds the found site and `other`, a site of its own: which to read must be given. */
   private moreThanOne(other: DumpSite): never {
     const both = [{ prefix: this.site!.prefix, schema: this.site!.schema }, other];
-    throw new DumpPrefixError(`it holds more than one WordPress site (${both.map((site) => quoteName(siteName(site))).join(' and ')}), so which to read must be given.`, both);
+    throw new DumpPrefixError(
+      `it holds more than one WordPress site (${both.map((site) => quoteName(siteName(site))).join(' and ')}), so which to read must be given.`,
+      both
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -698,7 +720,7 @@ export class DumpReader {
    * keeps it, so setting it back restores it; a GLOBAL or PERSIST setting leaves the session as it is.
    */
   private applySet(toks: Token[]) {
-    for (let k = 1; k < toks.length; ) {
+    for (let k = 1; k < toks.length;) {
       const end = commaAt(toks, k);
       this.assign(toks.slice(k, end));
       k = end + 1;
@@ -750,7 +772,8 @@ export class DumpReader {
    */
   private modeText(value: Token[], depth = 0): string | null {
     const v = unwrap(value);
-    if (v.length === 1 && v[0].t === 'text') return v[0].v.length > MODE_TEXT_MAX ? null : this.backslash ? v[0].v.replace(/\\([^%_])/g, '$1') : v[0].v;
+    if (v.length === 1 && v[0].t === 'text')
+      return v[0].v.length > MODE_TEXT_MAX ? null : this.backslash ? v[0].v.replace(/\\([^%_])/g, '$1') : v[0].v;
     if (v.length === 1 && isWordToken(v[0], 'DEFAULT')) return '';
     const scope = modeVariable(v);
     // The server's own mode: MySQL's default, as far as escapes and quotes go.
@@ -765,7 +788,7 @@ export class DumpReader {
     const fn = v[0].v.toUpperCase();
     const inner = v.slice(2, -1);
     const args: string[] = [];
-    for (let k = 0; k <= inner.length; ) {
+    for (let k = 0; k <= inner.length;) {
       const end = commaAt(inner, k);
       const arg = this.modeText(inner.slice(k, end), depth + 1);
       if (arg === null) return null;
@@ -968,7 +991,11 @@ export class DumpReader {
   /** A version comment among an INSERT's rows may hold rows or not, by the server's version: which cannot be told. */
   private noteRowsComment(buf: Uint8Array, from: number, to: number) {
     if (this.comment !== 2 || this.commentKind !== 0) return;
-    if (this.tellComment(buf, from, to) === 1) this.fail(`the rows of the INSERT into ${quoteName(this.stmtTable)} on line ${this.stmtLine} hold a version comment, which only some servers read`, this.commentLine);
+    if (this.tellComment(buf, from, to) === 1)
+      this.fail(
+        `the rows of the INSERT into ${quoteName(this.stmtTable)} on line ${this.stmtLine} hold a version comment, which only some servers read`,
+        this.commentLine
+      );
   }
 
   /** Read a block comment's first bytes into `commentBuf`, to tell a version comment from another; returns `commentKind`. */
@@ -1010,7 +1037,7 @@ export class DumpReader {
       this.endComment(false);
       return nl + 1;
     }
-    for (let j = i; ; ) {
+    for (let j = i; ;) {
       const star = buf.indexOf(STAR, j);
       if (star < 0) {
         this.noteComment(buf, i, len);
@@ -1246,7 +1273,10 @@ export class DumpReader {
         if (this.wantedFor(ref)) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
         this.passOver(ref);
       }
-    } else if (this.kind === Kind.Create && /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?TABLE\b/i.test(latin(this.head, 0, Math.min(this.headLen, 64)))) {
+    } else if (
+      this.kind === Kind.Create &&
+      /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?TABLE\b/i.test(latin(this.head, 0, Math.min(this.headLen, 64)))
+    ) {
       this.fail(`${this.statementName()} is longer than a table's definition can be`, this.stmtLine);
     } else if (this.kind === Kind.Setting) {
       this.fail(`${this.statementName()} is longer than a setting can be`, this.stmtLine);
@@ -1291,7 +1321,8 @@ export class DumpReader {
       }
       this.notice(ref, columns, true);
       if (!this.mayMatter(ref.name)) return;
-      if (this.columnsOf.size >= (this.site ? 2 : 1) * MAX_TRACKED) this.fail("it creates more tables that may be the site's than the reader keeps track of", this.stmtLine);
+      if (this.columnsOf.size >= (this.site ? 2 : 1) * MAX_TRACKED)
+        this.fail("it creates more tables that may be the site's than the reader keeps track of", this.stmtLine);
       this.columnsOf.set(id, columns);
       this.spellings.set(id, this.spellingOf(ref));
     } else if (this.kind === Kind.Insert) {
@@ -1330,7 +1361,8 @@ export class DumpReader {
     if (verb === 'DROP' && isWordToken(toks[k], 'TEMPORARY')) return;
     const table = isWordToken(toks[k], 'TABLE') || (verb !== 'ALTER' && isWordToken(toks[k], 'TABLES'));
     // What a statement cut off changes cannot be told, unless it plainly changes something other than a table.
-    if (uncertain && (table || !isWordToken(toks[k], ...OTHER_OBJECTS))) this.fail(`${this.statementName()} is too long to tell which tables it changes`, this.stmtLine);
+    if (uncertain && (table || !isWordToken(toks[k], ...OTHER_OBJECTS)))
+      this.fail(`${this.statementName()} is too long to tell which tables it changes`, this.stmtLine);
     if (!table) return;
     k++;
     // DROP TABLE IF EXISTS, and MariaDB's ALTER TABLE IF EXISTS and RENAME TABLE IF EXISTS.
@@ -1376,7 +1408,8 @@ export class DumpReader {
 
   /** Note a table whose columns are not known. One that is gone is gone in every spelling: made again, it may be spelled anew. */
   private mark(ref: TableRef, id: string, change: Change) {
-    if (!this.changed.has(id) && this.changed.size >= (this.site ? 2 : 1) * MAX_TRACKED) this.fail("it changes more tables that may be the site's than the reader keeps track of", this.stmtLine);
+    if (!this.changed.has(id) && this.changed.size >= (this.site ? 2 : 1) * MAX_TRACKED)
+      this.fail("it changes more tables that may be the site's than the reader keeps track of", this.stmtLine);
     this.changed.set(id, change);
     if (change === 'gone') this.spellings.delete(id);
     else this.spellings.set(id, this.spellingOf(ref));
@@ -1435,7 +1468,8 @@ export class DumpReader {
     this.notice(ref, known, !listed);
     const target = this.wantedFor(ref);
     // A version comment in the opening may name the columns or not, by the server's version: which cannot be told.
-    if (target && this.headGated) this.fail(`${this.statementName()} has a version comment in its opening, which only some servers read`, this.lineOf(buf, i));
+    if (target && this.headGated)
+      this.fail(`${this.statementName()} has a version comment in its opening, which only some servers read`, this.lineOf(buf, i));
     this.held();
     this.headLen = 0;
     if (!target) {
@@ -1580,7 +1614,8 @@ export class DumpReader {
 
   private grow(n: number) {
     if (this.outLen + n <= this.out.length) return;
-    if (this.rowBytes + this.outLen + n > this.limits.maxRowBytes) this.fail(`${this.statementName()} holds more than the reader takes in one row`, this.stmtLine);
+    if (this.rowBytes + this.outLen + n > this.limits.maxRowBytes)
+      this.fail(`${this.statementName()} holds more than the reader takes in one row`, this.stmtLine);
     const grown = Buffer.allocUnsafe(Math.max(this.out.length * 2, this.outLen + n));
     this.out.copy(grown, 0, 0, this.outLen);
     this.out = grown;
@@ -1715,7 +1750,8 @@ export class DumpReader {
     let value: string;
     if (this.literal === Literal.Hex) {
       const hex = latin(this.out, 0, this.outLen);
-      if (!/^(?:[0-9a-f]{2})*$/i.test(hex)) this.fail(`${this.statementName()} has a hex value that is not well formed`, this.lineOf(buf, at));
+      if (!/^(?:[0-9a-f]{2})*$/i.test(hex))
+        this.fail(`${this.statementName()} has a hex value that is not well formed`, this.lineOf(buf, at));
       value = Buffer.from(hex, 'hex').toString('utf8');
     } else if (this.literal === Literal.Bits) {
       const bits = latin(this.out, 0, this.outLen);
@@ -1752,7 +1788,8 @@ export class DumpReader {
     if (key !== null) {
       this.values[key] = value;
       if (value !== null) this.rowBytes += bytes;
-      if (this.rowBytes > this.limits.maxRowBytes) this.fail(`${this.statementName()} holds more than the reader takes in one row`, this.stmtLine);
+      if (this.rowBytes > this.limits.maxRowBytes)
+        this.fail(`${this.statementName()} holds more than the reader takes in one row`, this.stmtLine);
       this.held();
     }
     this.valueNo++;
@@ -1761,7 +1798,8 @@ export class DumpReader {
   }
 
   private endRow(buf: Uint8Array, i: number) {
-    if (this.valueNo !== this.keys.length) this.fail(`${this.statementName()} has ${this.valueNo} values for ${this.keys.length} columns`, this.lineOf(buf, i));
+    if (this.valueNo !== this.keys.length)
+      this.fail(`${this.statementName()} has ${this.valueNo} values for ${this.keys.length} columns`, this.lineOf(buf, i));
     const target = this.target!;
     this.rows[target.name]++;
     const values = this.values;
@@ -1915,7 +1953,8 @@ function parseInsertHead(toks: Token[], cut = false): { table: TableRef; columns
     while (k < toks.length && !isPunct(toks[k], ')')) k++;
     k++;
   }
-  const valuesAt = (at: number) => isWordToken(toks[at], 'VALUES', 'VALUE') && (at + 1 === toks.length || (isWordToken(toks[at + 1], 'ROW') && at + 2 === toks.length));
+  const valuesAt = (at: number) =>
+    isWordToken(toks[at], 'VALUES', 'VALUE') && (at + 1 === toks.length || (isWordToken(toks[at + 1], 'ROW') && at + 2 === toks.length));
   if (!isPunct(toks[k], '(')) return { table: t.ref, columns: null, rows: valuesAt(k) };
   const columns: string[] = [];
   k++;
@@ -2086,9 +2125,29 @@ function modeFlags(mode: string): number {
 
 /** What else ALTER, DROP and RENAME change: none of it a table's columns. */
 const OTHER_OBJECTS = [
-  'ALGORITHM', 'DATABASE', 'DEFINER', 'EVENT', 'FUNCTION', 'INDEX', 'INSTANCE', 'LOGFILE', 'PACKAGE', 'PREPARE',
-  'PROCEDURE', 'RESOURCE', 'ROLE', 'SCHEMA', 'SEQUENCE', 'SERVER', 'SPATIAL', 'SQL', 'TABLESPACE', 'TRIGGER', 'UNDO',
-  'USER', 'VIEW'
+  'ALGORITHM',
+  'DATABASE',
+  'DEFINER',
+  'EVENT',
+  'FUNCTION',
+  'INDEX',
+  'INSTANCE',
+  'LOGFILE',
+  'PACKAGE',
+  'PREPARE',
+  'PROCEDURE',
+  'RESOURCE',
+  'ROLE',
+  'SCHEMA',
+  'SEQUENCE',
+  'SERVER',
+  'SPATIAL',
+  'SQL',
+  'TABLESPACE',
+  'TRIGGER',
+  'UNDO',
+  'USER',
+  'VIEW'
 ];
 
 /** `@@sql_mode`, `@@SESSION.sql_mode` or `@@GLOBAL.sql_mode` alone: its scope, or null for anything else. */
@@ -2107,11 +2166,48 @@ function modeVariable(toks: Token[]): 'session' | 'global' | null {
 /** ALTER TABLE changes that leave every column where it was, named as it was. */
 const KEY_CHANGES = new Set(['PRIMARY', 'UNIQUE', 'INDEX', 'KEY', 'FULLTEXT', 'SPATIAL', 'CONSTRAINT', 'FOREIGN', 'CHECK', 'PARTITION']);
 const TABLE_OPTIONS = new Set([
-  'ALGORITHM', 'ANALYZE', 'AUTO_INCREMENT', 'AVG_ROW_LENGTH', 'CHARACTER', 'CHARSET', 'CHECKSUM', 'COALESCE', 'COLLATE',
-  'COMMENT', 'COMPRESSION', 'CONVERT', 'DEFAULT', 'DELAY_KEY_WRITE', 'DISABLE', 'DISCARD', 'ENABLE', 'ENCRYPTION', 'ENGINE',
-  'EXCHANGE', 'FORCE', 'IMPORT', 'KEY_BLOCK_SIZE', 'LOCK', 'MAX_ROWS', 'MIN_ROWS', 'OPTIMIZE', 'ORDER', 'PACK_KEYS',
-  'PARTITION', 'REBUILD', 'REMOVE', 'REORGANIZE', 'REPAIR', 'ROW_FORMAT', 'STATS_AUTO_RECALC', 'STATS_PERSISTENT',
-  'STATS_SAMPLE_PAGES', 'TABLESPACE', 'TRUNCATE', 'WITH', 'WITHOUT'
+  'ALGORITHM',
+  'ANALYZE',
+  'AUTO_INCREMENT',
+  'AVG_ROW_LENGTH',
+  'CHARACTER',
+  'CHARSET',
+  'CHECKSUM',
+  'COALESCE',
+  'COLLATE',
+  'COMMENT',
+  'COMPRESSION',
+  'CONVERT',
+  'DEFAULT',
+  'DELAY_KEY_WRITE',
+  'DISABLE',
+  'DISCARD',
+  'ENABLE',
+  'ENCRYPTION',
+  'ENGINE',
+  'EXCHANGE',
+  'FORCE',
+  'IMPORT',
+  'KEY_BLOCK_SIZE',
+  'LOCK',
+  'MAX_ROWS',
+  'MIN_ROWS',
+  'OPTIMIZE',
+  'ORDER',
+  'PACK_KEYS',
+  'PARTITION',
+  'REBUILD',
+  'REMOVE',
+  'REORGANIZE',
+  'REPAIR',
+  'ROW_FORMAT',
+  'STATS_AUTO_RECALC',
+  'STATS_PERSISTENT',
+  'STATS_SAMPLE_PAGES',
+  'TABLESPACE',
+  'TRUNCATE',
+  'WITH',
+  'WITHOUT'
 ]);
 
 /** Whether every change of an ALTER TABLE from `k` keeps the table's columns: keys, indexes, and the table's options. */
@@ -2196,7 +2292,8 @@ async function* decompressed(source: AsyncIterable<Uint8Array>, signal?: AbortSi
       }
     } catch (e) {
       const code = (e as { code?: unknown }).code;
-      if (e !== sourceError && e !== signal?.reason && typeof code === 'string' && code.startsWith('Z_')) throw new DumpError(`its compressed data is cut off or damaged, after ${out.toLocaleString('en-US')} bytes of the dump.`);
+      if (e !== sourceError && e !== signal?.reason && typeof code === 'string' && code.startsWith('Z_'))
+        throw new DumpError(`its compressed data is cut off or damaged, after ${out.toLocaleString('en-US')} bytes of the dump.`);
       throw e;
     } finally {
       gunzip.destroy();

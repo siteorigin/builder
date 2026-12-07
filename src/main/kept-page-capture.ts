@@ -45,7 +45,11 @@ export function createKeptPageCamera(): KeptPageCamera {
       let ok = false;
       try {
         const u = new URL(details.url);
-        ok = u.protocol === 'data:' || u.protocol === 'blob:' || u.href === 'about:blank' || (allowed !== null && (u.protocol === 'http:' || u.protocol === 'ws:') && u.host === allowed);
+        ok =
+          u.protocol === 'data:' ||
+          u.protocol === 'blob:' ||
+          u.href === 'about:blank' ||
+          (allowed !== null && (u.protocol === 'http:' || u.protocol === 'ws:') && u.host === allowed);
       } catch {
         ok = false;
       }
@@ -54,12 +58,20 @@ export function createKeptPageCamera(): KeptPageCamera {
     });
     // Asked as a live session guest asks (runtime/policy): the project's own proxy rules send none of the page's
     // requests on to another server, so the picture is made of the project's files alone.
-    ses.webRequest.onBeforeSendHeaders((details, done) => done({ requestHeaders: { ...details.requestHeaders, ...extra, [LIVE_GUEST_HEADER]: '1' } }));
+    ses.webRequest.onBeforeSendHeaders((details, done) =>
+      done({ requestHeaders: { ...details.requestHeaders, ...extra, [LIVE_GUEST_HEADER]: '1' } })
+    );
     return ses;
   };
   let busy: Promise<unknown> = Promise.resolve();
 
-  const shoot = (server: string, route: string, frame: KeptFrame, signal?: AbortSignal, headers: Record<string, string> = {}): Promise<KeptShot> => {
+  const shoot = (
+    server: string,
+    route: string,
+    frame: KeptFrame,
+    signal?: AbortSignal,
+    headers: Record<string, string> = {}
+  ): Promise<KeptShot> => {
     // One picture at a time: each has the preview it may reach to itself.
     const run = busy.then(async (): Promise<KeptShot> => {
       if (signal?.aborted) return { ok: false, why: 'The picture was called off.' };
@@ -80,7 +92,9 @@ export function createKeptPageCamera(): KeptPageCamera {
       try {
         // Each picture starts as a first visit, as the canvas's page did: nothing an earlier one stored.
         await ses.clearStorageData().catch(() => undefined);
-        const done = await inHiddenPage({ session: ses, width: frame.width, height: frame.height, signal, open }, async (page, gone) => {
+        const done = await inHiddenPage(
+          { session: ses, width: frame.width, height: frame.height, signal, open },
+          async (page, gone) => {
             const shot = await shootKeptPage(page, url, frame, { name: NAME, signal: gone });
             shotBlocked = blocked;
             return shot;
@@ -94,7 +108,14 @@ export function createKeptPageCamera(): KeptPageCamera {
             reuse: (shot) => shot.ok && !blocked
           }
         );
-        if (!done.ok) return { ok: false, why: done.why === 'not-opened' ? 'The picture’s window did not open.' : `The page could not be pictured: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
+        if (!done.ok)
+          return {
+            ok: false,
+            why:
+              done.why === 'not-opened'
+                ? 'The picture’s window did not open.'
+                : `The page could not be pictured: ${done.error instanceof Error ? done.error.message : String(done.error)}`
+          };
         if (done.value.ok && shotBlocked) return { ok: false, why: 'The page asks for something from elsewhere than the preview.' };
         if (done.value.ok && done.lost) return { ok: false, why: 'The page stopped responding.' };
         return done.value;

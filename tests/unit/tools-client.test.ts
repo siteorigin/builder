@@ -5,7 +5,12 @@
  */
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createToolsChecker, type ToolsCheckReply, type ToolsCheckRequest, type ToolsWorkerHandle } from '../../src/main/runtime/tools-client';
+import {
+  createToolsChecker,
+  type ToolsCheckReply,
+  type ToolsCheckRequest,
+  type ToolsWorkerHandle
+} from '../../src/main/runtime/tools-client';
 
 /** A check's process: answers each request as `answer` says, or not at all. */
 class FakeWorker extends EventEmitter implements ToolsWorkerHandle {
@@ -27,7 +32,14 @@ class FakeWorker extends EventEmitter implements ToolsWorkerHandle {
 }
 
 const req = { npmDir: '/npm', dir: '/starter', cache: '/cache', caches: ['/cache'] };
-const ok = (m: ToolsCheckRequest): ToolsCheckReply => ({ id: m.id, ok: true, packages: [{ location: `node_modules/${m.dir.slice(1)}` }], offline: true, missing: 0, needed: 1 });
+const ok = (m: ToolsCheckRequest): ToolsCheckReply => ({
+  id: m.id,
+  ok: true,
+  packages: [{ location: `node_modules/${m.dir.slice(1)}` }],
+  offline: true,
+  missing: 0,
+  needed: 1
+});
 
 afterEach(() => vi.useRealTimers());
 
@@ -108,7 +120,9 @@ describe('the website tools check’s process', () => {
   it('gives a check called off its answer at once, whether under way or waiting, and goes on with the next', async () => {
     const made: FakeWorker[] = [];
     let answer = false;
-    const checker = createToolsChecker(() => (made.push(new FakeWorker((m) => (answer ? ok(m) : null))), made.at(-1)!), { timeoutMs: 10_000 });
+    const checker = createToolsChecker(() => (made.push(new FakeWorker((m) => (answer ? ok(m) : null))), made.at(-1)!), {
+      timeoutMs: 10_000
+    });
     const running = new AbortController();
     const waiting = new AbortController();
     const first = checker.check(req, running.signal);
@@ -129,7 +143,10 @@ describe('the website tools check’s process', () => {
   it('ends a process that does not answer, and an answer to an earlier check is no answer to this one', async () => {
     const made: FakeWorker[] = [];
     let silent = true;
-    const checker = createToolsChecker(() => (made.push(new FakeWorker((m) => (silent ? null : { ...ok(m), id: m.id + 100 }))), made.at(-1)!), { timeoutMs: 40 });
+    const checker = createToolsChecker(
+      () => (made.push(new FakeWorker((m) => (silent ? null : { ...ok(m), id: m.id + 100 }))), made.at(-1)!),
+      { timeoutMs: 40 }
+    );
     // Ended, and asked once more of a new process, which does not answer either.
     await expect(checker.check(req)).rejects.toThrow('stopped');
     expect(made).toHaveLength(2);

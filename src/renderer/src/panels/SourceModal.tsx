@@ -1,5 +1,16 @@
 import './SourceModal.css';
-import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type MutableRefObject, type ReactElement, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type ReactElement,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, Sparkles } from 'lucide-react';
 import { applyOps, api, markDraft, setState, toast, useStore, confirmDialog, warningsToast, clearWarningsToast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
@@ -8,12 +19,30 @@ import { Tooltip } from '../components/Tooltip';
 import { insert } from '../lib/actions';
 import { prepareCodeForSave } from '../lib/code';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
-import { PropSchemaEditor, hiddenEdits, propertiesFromRows, renamesFromRows, rowsFromProperties, schemaProblems, type SchemaRow } from './PropSchemaEditor';
+import {
+  PropSchemaEditor,
+  hiddenEdits,
+  propertiesFromRows,
+  renamesFromRows,
+  rowsFromProperties,
+  schemaProblems,
+  type SchemaRow
+} from './PropSchemaEditor';
 import { propertiesHash } from '@shared/ops';
 import { CODE_STARTER, CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { pageFile } from '@generator/index';
 import { EXTERNAL_SOURCE_REFUSED, type CodePropsTaken, type SourceManifest } from '@shared/api';
-import { MAX_PROPERTIES, codePropsSync, declareFromCode, defaultsForCode, removeProperties, sourceDefaults, starterUntouched, unsavedDefaults, writeDefaultsToCode } from '../lib/prop-schema';
+import {
+  MAX_PROPERTIES,
+  codePropsSync,
+  declareFromCode,
+  defaultsForCode,
+  removeProperties,
+  sourceDefaults,
+  starterUntouched,
+  unsavedDefaults,
+  writeDefaultsToCode
+} from '../lib/prop-schema';
 import { CodeWorkspace } from './CodeWorkspace';
 import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 
@@ -31,7 +60,10 @@ function useAlive(): () => boolean {
 }
 
 /** Problems that say what to do next rather than what is wrong in the code. */
-const isAdvice = (p: string) => /^(Connect an AI provider|The automatic fix did not work|Your code could not be checked|The save did not finish|Creating the component did not finish)/.test(p);
+const isAdvice = (p: string) =>
+  /^(Connect an AI provider|The automatic fix did not work|Your code could not be checked|The save did not finish|Creating the component did not finish)/.test(
+    p
+  );
 /** Advice about the AI repair, marked with the AI's icon. */
 const isAiAdvice = (p: string) => /^(Connect an AI provider|The automatic fix did not work)/.test(p);
 const CHECK_FAILED = 'Your code could not be checked, so it was not saved. Try again.';
@@ -39,7 +71,8 @@ const WRITE_FAILED = 'The save did not finish. Your edits are still here, so you
 const CREATE_CHECK_FAILED = 'Your code could not be checked, so the component was not created. Try again.';
 const CREATE_FAILED = 'Creating the component did not finish. Your work is still here, so you can try again.';
 /** Said when the project changed under unsaved edits to the properties: saving those would undo that change. */
-const STALE_PROPERTIES = 'The project changed while you were editing these properties (an undo or the AI). Saving them would undo that: Revert to start again from the saved ones.';
+const STALE_PROPERTIES =
+  'The project changed while you were editing these properties (an undo or the AI). Saving them would undo that: Revert to start again from the saved ones.';
 
 /** Properties fields commit on blur: commit one still being typed in, and return it so it can have focus back. */
 const commitField = () => {
@@ -57,7 +90,12 @@ const firstLine = (problems: string[]) => {
 };
 
 /** Runs the real check and shows what it finds. It never writes, whatever the live check last said. */
-async function reviewCode(code: string, alive: () => boolean, manifest: SourceManifest, ui: { setBusy: (b: boolean) => void; setStatus: (s: string | null) => void; setErrors: (p: string[]) => void; clearLive: () => void }) {
+async function reviewCode(
+  code: string,
+  alive: () => boolean,
+  manifest: SourceManifest,
+  ui: { setBusy: (b: boolean) => void; setStatus: (s: string | null) => void; setErrors: (p: string[]) => void; clearLive: () => void }
+) {
   ui.setBusy(true);
   try {
     const r = await prepareCodeForSave(code, ui.setStatus, alive, manifest);
@@ -82,7 +120,11 @@ function TabDot({ on }: { on: boolean }) {
 /** The dialog's badge: a component definition in its own hue (edits reach every page that uses it), a page or a
  *  project file in neutral. */
 export function CodeBadge({ kind }: { kind: 'component' | 'page' | 'file' }) {
-  return <span className={`code-badge ${kind}`}>{kind === 'page' ? <FileCode2 aria-hidden="true" /> : kind === 'file' ? <FileText aria-hidden="true" /> : <Code aria-hidden="true" />}</span>;
+  return (
+    <span className={`code-badge ${kind}`}>
+      {kind === 'page' ? <FileCode2 aria-hidden="true" /> : kind === 'file' ? <FileText aria-hidden="true" /> : <Code aria-hidden="true" />}
+    </span>
+  );
 }
 
 export function SourceLoading({ failed, what, onRetry }: { failed: boolean; what: string; onRetry: () => void }) {
@@ -128,7 +170,17 @@ export function CodeTitle({ name, file, state }: { name: string; file?: string; 
 
 /** Why a save did not happen, in one place. The head line is announced; each located problem is a button that
  *  goes to its line. Focus comes here when the save was asked for from outside the code. */
-function SaveProblems({ problems, onGoTo, focusRef, heading = 'Not saved' }: { problems: string[]; onGoTo: (line: number) => void; focusRef: RefObject<HTMLElement | null>; heading?: string }) {
+function SaveProblems({
+  problems,
+  onGoTo,
+  focusRef,
+  heading = 'Not saved'
+}: {
+  problems: string[];
+  onGoTo: (line: number) => void;
+  focusRef: RefObject<HTMLElement | null>;
+  heading?: string;
+}) {
   const headId = useId();
   if (!problems.length) return null;
   const faults = problems.filter((p) => !isAdvice(p));
@@ -140,7 +192,9 @@ function SaveProblems({ problems, onGoTo, focusRef, heading = 'Not saved' }: { p
       <p className="code-problems-head" id={headId}>
         <CircleAlert aria-hidden="true" />
         <strong>{heading}</strong>
-        {faults.length > 0 && <span className="code-problems-count">{`${faults.length} ${noun}${faults.length === 1 ? '' : 's'} to fix`}</span>}
+        {faults.length > 0 && (
+          <span className="code-problems-count">{`${faults.length} ${noun}${faults.length === 1 ? '' : 's'} to fix`}</span>
+        )}
       </p>
       {faults.length > 0 && (
         <ul className="code-problems-list">
@@ -179,7 +233,8 @@ function SaveProblems({ problems, onGoTo, focusRef, heading = 'Not saved' }: { p
 const keepDialogOnFieldEscape = (e: KeyboardEvent<HTMLDivElement>) => {
   if (e.key === 'Escape' && (e.target as HTMLElement).matches('input, textarea')) e.stopPropagation();
 };
-const isSaveKey = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'key'>) => (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's';
+const isSaveKey = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'key'>) =>
+  (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's';
 const busyLabel = (status: string | null, writing = 'Saving…') => (status?.includes('Fixing') ? 'Fixing…' : status ? 'Checking…' : writing);
 /** Progress said with a real ellipsis, whatever the checker wrote. */
 const tidy = (status: string | null) => status?.replace(/\.{3}$/, '…') ?? null;
@@ -218,7 +273,12 @@ export function useSaveKey(inside: RefObject<HTMLElement | null>, run: () => voi
  * blocked, a conflict note's choice, Revert once nothing is left to revert. Focus goes to the first listed problem
  * when there is one, else to the code, else to the open tab. Focus that is still on something usable is left alone.
  */
-export function useFocusKeeper(inside: RefObject<HTMLElement | null>, alive: () => boolean, list: RefObject<HTMLElement | null>, fallback: () => void) {
+export function useFocusKeeper(
+  inside: RefObject<HTMLElement | null>,
+  alive: () => boolean,
+  list: RefObject<HTMLElement | null>,
+  fallback: () => void
+) {
   const last = useRef<HTMLElement | null>(null);
   const restore = useRef(fallback);
   restore.current = fallback;
@@ -249,7 +309,8 @@ function showPropertyProblems(setTab: (t: 'source' | 'manifest') => void) {
   setTab('manifest');
   setTimeout(() => document.querySelector<HTMLElement>('.code-dialog .schema-problems')?.focus());
 }
-const propertyNote = (n: number, onTab: boolean, verb: string) => `Fix ${n === 1 ? 'the property problem' : `the ${n} property problems`}${onTab ? ' in the table' : ' on the Properties tab'} to ${verb}.`;
+const propertyNote = (n: number, onTab: boolean, verb: string) =>
+  `Fix ${n === 1 ? 'the property problem' : `the ${n} property problems`}${onTab ? ' in the table' : ' on the Properties tab'} to ${verb}.`;
 
 /** The verdict of a refused save, said once and politely; the list itself is not a live region. */
 function refusal(problems: string[], heading = 'Not saved'): string {
@@ -286,7 +347,15 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
  * The editor of one code component's Svelte source and properties, framed by the code workspace (`frame`). A
  * component made from its settings shows its generated source, read only.
  */
-export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onDraftDefaults, onCodeDirty, reveal }: {
+export function ComponentSourceEditor({
+  definitionId,
+  frame,
+  leave,
+  onSaved,
+  onDraftDefaults,
+  onCodeDirty,
+  reveal
+}: {
   definitionId: string;
   frame: (f: EditorFrame) => ReactElement;
   leave: LeaveGuard;
@@ -301,7 +370,9 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
 }) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
   // Fixed by the AI only while AI features are on (#3385) and its provider is set up.
-  const canFix = useStore((s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured);
+  const canFix = useStore(
+    (s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured
+  );
   const [src, setSrc] = useState<{ source: string; hash: string; path: string; editable: boolean } | null>(null);
   // The file was edited outside the app into code with errors, so it was not loaded: what shows is the version that
   // last loaded, and saving waits for the file to be put right rather than write over the edit (#1533).
@@ -341,7 +412,9 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   useSaveKey(body, () => latest.current.request());
   // Closing the editor cancels an automatic fix that is still running, and a save in progress.
   const alive = useAlive();
-  useFocusKeeper(body, alive, problemsList, () => (tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('source-tab-manifest')?.focus()));
+  useFocusKeeper(body, alive, problemsList, () =>
+    tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('source-tab-manifest')?.focus()
+  );
   const [rows, setRows] = useState<SchemaRow[]>(() => rowsFromProperties(def?.properties ?? {}));
   // The stored properties the rows were made from: what their edits are measured, and saved, against.
   const [savedProps, setSavedProps] = useState(() => JSON.stringify(def?.properties ?? {}));
@@ -412,7 +485,9 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   // The defaults edited in Properties and not saved yet, of the properties saved under the same name and type: what
   // the preview shows in place of the saved ones until the save.
   // None while the saved properties changed under the edits: those are measured against a schema no longer saved.
-  const draftDefaults = JSON.stringify(src?.editable && propsKey === savedProps ? unsavedDefaults(rows, JSON.parse(savedProps) as Record<string, unknown>) : {});
+  const draftDefaults = JSON.stringify(
+    src?.editable && propsKey === savedProps ? unsavedDefaults(rows, JSON.parse(savedProps) as Record<string, unknown>) : {}
+  );
   const toldDefaults = useRef(onDraftDefaults);
   toldDefaults.current = onDraftDefaults;
   useEffect(() => toldDefaults.current?.(JSON.parse(draftDefaults) as Record<string, unknown>), [draftDefaults]);
@@ -465,7 +540,9 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
         ? then()
         : void confirmDialog({
             title: 'Discard the changes you were making?',
-            body: codeDirty ? 'Its component is no longer in the project, so your changes can’t be saved. Copy the code first to keep it.' : 'Its component is no longer in the project, so your changes to its properties can’t be saved.',
+            body: codeDirty
+              ? 'Its component is no longer in the project, so your changes can’t be saved. Copy the code first to keep it.'
+              : 'Its component is no longer in the project, so your changes to its properties can’t be saved.',
             details: [{ kind: 'final', text: 'The changes can’t be brought back.' }],
             confirmLabel: 'Discard changes',
             cancelLabel: 'Keep it open',
@@ -484,7 +561,13 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
       footer: (
         <>
           <span className="code-foot-note grow">
-            <span>{codeDirty ? 'This component was removed. Copy your code to keep it.' : dirty ? 'This component was removed, so your changes to its properties can’t be saved.' : 'This component is no longer in the project.'}</span>
+            <span>
+              {codeDirty
+                ? 'This component was removed. Copy your code to keep it.'
+                : dirty
+                  ? 'This component was removed, so your changes to its properties can’t be saved.'
+                  : 'This component is no longer in the project.'}
+            </span>
           </span>
           <button className="btn" onClick={closeGone}>
             Close
@@ -493,7 +576,11 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
       ),
       body: (
         <div className="code-dialog" ref={body}>
-          {src ? <CodeEditor value={code} readOnly label="The removed component’s code, read only" height="100%" /> : <div className="code-loading">This component is no longer in the project.</div>}
+          {src ? (
+            <CodeEditor value={code} readOnly label="The removed component’s code, read only" height="100%" />
+          ) : (
+            <div className="code-loading">This component is no longer in the project.</div>
+          )}
         </div>
       )
     });
@@ -525,7 +612,8 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   };
   const close = () => leaveNow(() => setState({ modal: null }), true);
   // A property field still being typed in commits first, so its text counts as an edit.
-  const requestLeave = (then: () => void, closing = false) => (commitField() ? void setTimeout(() => latest.current.leave(then, closing)) : leaveNow(then, closing));
+  const requestLeave = (then: () => void, closing = false) =>
+    commitField() ? void setTimeout(() => latest.current.leave(then, closing)) : leaveNow(then, closing);
   const requestClose = () => requestLeave(() => setState({ modal: null }), true);
   leave.current = (then) => requestLeave(then);
   const goToLine = (line: number) => {
@@ -602,7 +690,8 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
       // A default the code writes, changed in the code alone, moves the property's default with it, so placements that
       // follow the default show the new one (#2831). What the stored code wrote is read the same way the saved code was,
       // before the checks below that must come after the last wait.
-      const codeBefore = codeDirty && r.props ? (await api.project.validateSource(src.source, manifest).catch(() => null))?.props : undefined;
+      const codeBefore =
+        codeDirty && r.props ? (await api.project.validateSource(src.source, manifest).catch(() => null))?.props : undefined;
       while (discarding.current) if ((await discarding.current) === true) return;
       if (!alive()) return;
       // The file was edited outside the app while the code was checked: the banner says so, and nothing is written.
@@ -614,13 +703,23 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
       // Edits to properties that changed since the rows were made would undo that change, whatever it was.
       const snap = useStore.getState().snapshot;
       const storedKey = JSON.stringify(snap?.state.components[definitionId]?.properties ?? {});
-      if (properties && (storedKey !== savedProps || (renames.length && snap?.revision !== cleanAt.current))) return (setErrors([STALE_PROPERTIES]), setTab('manifest'));
+      if (properties && (storedKey !== savedProps || (renames.length && snap?.revision !== cleanAt.current)))
+        return (setErrors([STALE_PROPERTIES]), setTab('manifest'));
       wrote = true;
       setWriting(true);
       // The schema the rows were edited from: the engine refuses the save if the stored one changed meanwhile.
-      const schema = properties ? { properties, expectedPropertiesHash: propertiesHash(JSON.parse(savedProps)), ...(renames.length ? { renames } : {}) } : {};
+      const schema = properties
+        ? { properties, expectedPropertiesHash: propertiesHash(JSON.parse(savedProps)), ...(renames.length ? { renames } : {}) }
+        : {};
       // Saved onto the version the edits were made from: the engine refuses it if the stored code moved meanwhile.
-      if (!(await applyOps([{ type: 'component.updateSource', definitionId, source: r.source, expectedHash: baseHash ?? src.hash, ...schema }], `Edit ${def.name} source`, undefined, properties ? snap?.revision : undefined)))
+      if (
+        !(await applyOps(
+          [{ type: 'component.updateSource', definitionId, source: r.source, expectedHash: baseHash ?? src.hash, ...schema }],
+          `Edit ${def.name} source`,
+          undefined,
+          properties ? snap?.revision : undefined
+        ))
+      )
         return setErrors([WRITE_FAILED]);
       // A repaired save shows the code that was stored; undo in the editor still reaches what was typed.
       if (r.source !== code) setEdit(r.source);
@@ -674,7 +773,12 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
     if (saving) return;
     const line = firstLine(errors);
     if (line) return goToLine(line);
-    void reviewCode(code, alive, manifest, { setBusy: setSaving, setStatus, setErrors, clearLive: () => (setLiveErrors(0), setCheckedOk(true)) });
+    void reviewCode(code, alive, manifest, {
+      setBusy: setSaving,
+      setStatus,
+      setErrors,
+      clearLive: () => (setLiveErrors(0), setCheckedOk(true))
+    });
   };
   // Cmd/Ctrl+S from a Properties field saves what is typed in it. An edit the live check has not reported on yet
   // goes to the real check, which decides on the code as it is now. While Save is disabled, so is the shortcut.
@@ -702,7 +806,10 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   const footNote = () => {
     if (status) return tidy(status);
     if (writing) return 'Saving…';
-    if (refused) return refused.severity === 'error' ? 'Showing the last version that loaded. Saving waits until the file on disk is fixed.' : 'Showing the last version that loaded. Saving waits until the file on disk loads.';
+    if (refused)
+      return refused.severity === 'error'
+        ? 'Showing the last version that loaded. Saving waits until the file on disk is fixed.'
+        : 'Showing the last version that loaded. Saving waits until the file on disk loads.';
     if (behind) return 'Loading the latest code…';
     if (justSaved) return 'Saved. Every page using this component is updated.';
     if (!dirty) return 'No unsaved changes';
@@ -711,7 +818,10 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
     if (propsStale) return 'Reload the current properties before saving.';
     if (propIssues) return propertyNote(propIssues, tab === 'manifest', 'save');
     if (blocked) return `Fix ${count(settledErrors, 'error')} listed above, then save.`;
-    if (listed) return action === 'Fix and save' ? 'Fix what is listed above, or try Fix and save again.' : 'Fix what is listed above, then save again.';
+    if (listed)
+      return action === 'Fix and save'
+        ? 'Fix what is listed above, or try Fix and save again.'
+        : 'Fix what is listed above, then save again.';
     if (errors.length) return 'Try saving again.';
     if (checkedOk) return 'Your code passed the check. Save to update every page using this component.';
     if (reviewing) return `Fix ${count(settledErrors, 'error')}${liveLine && settledErrors === 1 ? ` on line ${liveLine}` : ''} to save.`;
@@ -719,43 +829,51 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
     return 'Save checks your code, then updates every page using this component.';
   };
   const note = footNote();
-  const saveHint = !dirty || blocked || propsStale ? null : reviewing ? 'reviews errors' : action === 'Fix and save' ? 'fixes and saves' : 'saves';
+  const saveHint =
+    !dirty || blocked || propsStale ? null : reviewing ? 'reviews errors' : action === 'Fix and save' ? 'fixes and saves' : 'saves';
   return frame({
     busy: writing,
     title: <CodeTitle name={def.name} file={src?.path} state={!src ? null : !src.editable ? 'readonly' : dirty ? 'unsaved' : null} />,
     icon: <CodeBadge kind="component" />,
     onClose: requestClose,
     footer: src?.editable ? (
-          <>
-            <span className={`code-foot-note grow${justSaved ? ' saved' : ''}`} role="status">
-              {busy ? <Spinner decorative /> : justSaved ? <CircleCheck aria-hidden="true" /> : null}
-              <span>{note}</span>
-            </span>
-            {dirty && (
-              <button className="btn" disabled={saving} onClick={() => void revert()}>
-                Revert
-              </button>
-            )}
-            <button className="btn" disabled={writing} onClick={requestClose}>
-              Close
-            </button>
-            {/* While a save runs the button keeps focus (aria-disabled), so the keyboard is never dropped mid-save. */}
-            <Tooltip shortcut="save" side="top">
-              <SaveButton className="btn btn-primary code-save" disabled={!dirty || blocked} aria-disabled={saving || undefined} onClick={requestSave}>
-                {saving ? busyLabel(status) : blocked ? 'Save' : action}
-              </SaveButton>
-            </Tooltip>
-          </>
-        ) : (
-          <>
-            <span className="code-foot-note grow">
-              <span>{src ? 'Generated from this component’s settings. To edit a copy of it, choose Convert to code in the Inspector.' : ''}</span>
-            </span>
-            <button className="btn" onClick={close}>
-              Close
-            </button>
-          </>
-        ),
+      <>
+        <span className={`code-foot-note grow${justSaved ? ' saved' : ''}`} role="status">
+          {busy ? <Spinner decorative /> : justSaved ? <CircleCheck aria-hidden="true" /> : null}
+          <span>{note}</span>
+        </span>
+        {dirty && (
+          <button className="btn" disabled={saving} onClick={() => void revert()}>
+            Revert
+          </button>
+        )}
+        <button className="btn" disabled={writing} onClick={requestClose}>
+          Close
+        </button>
+        {/* While a save runs the button keeps focus (aria-disabled), so the keyboard is never dropped mid-save. */}
+        <Tooltip shortcut="save" side="top">
+          <SaveButton
+            className="btn btn-primary code-save"
+            disabled={!dirty || blocked}
+            aria-disabled={saving || undefined}
+            onClick={requestSave}
+          >
+            {saving ? busyLabel(status) : blocked ? 'Save' : action}
+          </SaveButton>
+        </Tooltip>
+      </>
+    ) : (
+      <>
+        <span className="code-foot-note grow">
+          <span>
+            {src ? 'Generated from this component’s settings. To edit a copy of it, choose Convert to code in the Inspector.' : ''}
+          </span>
+        </span>
+        <button className="btn" onClick={close}>
+          Close
+        </button>
+      </>
+    ),
     body: (
       <div className="code-dialog" ref={body}>
         <Tabs
@@ -803,7 +921,19 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
                     <PropSchemaEditor rows={rows} onChange={changeRows} readOnly={saving} onTyping={setTyping} />
                   </div>
                 ) : (
-                  <pre className="code-view" tabIndex={0}>{JSON.stringify({ properties: def.properties, parts: def.parts, variants: Object.fromEntries(Object.entries(def.variantAxes ?? {}).map(([axis, a]) => [axis, Object.keys(a.options)])) }, null, 2)}</pre>
+                  <pre className="code-view" tabIndex={0}>
+                    {JSON.stringify(
+                      {
+                        properties: def.properties,
+                        parts: def.parts,
+                        variants: Object.fromEntries(
+                          Object.entries(def.variantAxes ?? {}).map(([axis, a]) => [axis, Object.keys(a.options)])
+                        )
+                      },
+                      null,
+                      2
+                    )}
+                  </pre>
                 )
             }
           ]}
@@ -812,7 +942,8 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
           <div className="scope-note danger source-stale" role="alert">
             <CircleAlert aria-hidden="true" />
             <span className="grow">
-              <strong>Couldn’t load the latest code.</strong> What you see may be out of date, so saving waits until it loads.{dirty ? ' Your edits stay.' : ''}
+              <strong>Couldn’t load the latest code.</strong> What you see may be out of date, so saving waits until it loads.
+              {dirty ? ' Your edits stay.' : ''}
             </span>
             <button className="btn btn-sm" disabled={loading} onClick={() => setReload((n) => n + 1)}>
               {loading ? 'Loading…' : 'Try again'}
@@ -823,7 +954,12 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
           <div className="scope-note danger source-stale" role="alert">
             <CircleAlert aria-hidden="true" />
             <span className="grow">
-              <strong>{refused.severity === 'error' ? 'The file on disk has an edit that was not loaded.' : 'The file on disk has an edit that is waiting to load.'}</strong> This is the last version that loaded{dirty ? ', and your edits are based on it' : ''}. {refused.message}
+              <strong>
+                {refused.severity === 'error'
+                  ? 'The file on disk has an edit that was not loaded.'
+                  : 'The file on disk has an edit that is waiting to load.'}
+              </strong>{' '}
+              This is the last version that loaded{dirty ? ', and your edits are based on it' : ''}. {refused.message}
             </span>
             {projectDir && refused.site && (
               <button className="btn btn-sm" onClick={() => void api.projects.reveal(`${projectDir}/${refused.site}`)}>
@@ -837,7 +973,8 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
           <div className="scope-note danger source-stale" role="alert">
             <CircleAlert aria-hidden="true" />
             <span className="grow">
-              <strong>This code changed since you started editing it.</strong> The editor still shows your edits, and saving them would replace the newer version. If you use the newer code, Undo brings your edits back.
+              <strong>This code changed since you started editing it.</strong> The editor still shows your edits, and saving them would
+              replace the newer version. If you use the newer code, Undo brings your edits back.
             </span>
             <button className="btn btn-sm" disabled={saving} onClick={takeNewerCode}>
               Use the newer code
@@ -890,7 +1027,8 @@ const joined = (names: string[]) => {
 const sameCode = (a: string, b: string) => a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
 
 /** A default as the note quotes it. */
-const quoted = (v: unknown) => (typeof v === 'string' ? `“${v.length > 40 ? `${v.slice(0, 39)}…` : v}”` : typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v));
+const quoted = (v: unknown) =>
+  typeof v === 'string' ? `“${v.length > 40 ? `${v.slice(0, 39)}…` : v}”` : typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v);
 
 /**
  * Where the properties and the props the code takes disagree, with one action that declares the props the code takes
@@ -902,7 +1040,16 @@ const quoted = (v: unknown) => (typeof v === 'string' ? `“${v.length > 40 ? `$
  * into the code (#3152), shown in the Source tab, where Undo takes it back. `taken` is what the check found in the
  * code as it stands, or null while it has yet to say.
  */
-function CodePropsNote({ rows, taken, disabled, onRows, onCode, onReview, untouched, stored }: {
+function CodePropsNote({
+  rows,
+  taken,
+  disabled,
+  onRows,
+  onCode,
+  onReview,
+  untouched,
+  stored
+}: {
   rows: SchemaRow[];
   /** What the check found in the code, and the code it read (which the defaults' places in it are offsets into). */
   taken: { source: string; props: CodePropsTaken } | null;
@@ -933,15 +1080,31 @@ function CodePropsNote({ rows, taken, disabled, onRows, onCode, onReview, untouc
   if (sync.ambiguous || (!declares && toCode === null && !sync.manual.length && !sync.invalid.length && !unread.length)) return null;
   const labelOf = (name: string) => `“${String(rows.find((x) => x.name.trim() === name)?.schema.label || name)}”`;
   const said: string[] = [];
-  if (sync.add.length) said.push(`The code takes ${joined(sync.add.map((a) => a.name))}, which ${sync.add.length === 1 ? 'is not a property' : 'are not properties'}.`);
-  const differ = [...sync.defaults, ...(toCode === null ? [] : writes.filter((w) => !sync.defaults.some((d) => d.name === w.name)).map((w) => ({ name: w.name, was: w.value, value: w.code })))];
-  if (differ.length === 1) said.push(`It writes ${quoted(differ[0].value)} as the default for ${labelOf(differ[0].name)}, which has ${differ[0].was === undefined ? 'none' : quoted(differ[0].was)}.`);
+  if (sync.add.length)
+    said.push(
+      `The code takes ${joined(sync.add.map((a) => a.name))}, which ${sync.add.length === 1 ? 'is not a property' : 'are not properties'}.`
+    );
+  const differ = [
+    ...sync.defaults,
+    ...(toCode === null
+      ? []
+      : writes.filter((w) => !sync.defaults.some((d) => d.name === w.name)).map((w) => ({ name: w.name, was: w.value, value: w.code })))
+  ];
+  if (differ.length === 1)
+    said.push(
+      `It writes ${quoted(differ[0].value)} as the default for ${labelOf(differ[0].name)}, which has ${differ[0].was === undefined ? 'none' : quoted(differ[0].was)}.`
+    );
   else if (differ.length) said.push(`It writes other defaults for ${joined(differ.map((d) => labelOf(d.name)))}.`);
   if (drop.length) said.push(`Declaring removes ${joined(drop.map((x) => labelOf(x.name.trim())))}, which it never reads.`);
-  if (declares && !fits) said.push(`That would make more than ${MAX_PROPERTIES} properties, the most a component can have: take fewer props in the code first.`);
-  if (sync.manual.length) said.push(`Declare ${joined(sync.manual)} by hand: no property declared from ${sync.manual.length === 1 ? 'its default' : 'their defaults'} would hand the code ${sync.manual.length === 1 ? 'it' : 'them'} as written.`);
+  if (declares && !fits)
+    said.push(`That would make more than ${MAX_PROPERTIES} properties, the most a component can have: take fewer props in the code first.`);
+  if (sync.manual.length)
+    said.push(
+      `Declare ${joined(sync.manual)} by hand: no property declared from ${sync.manual.length === 1 ? 'its default' : 'their defaults'} would hand the code ${sync.manual.length === 1 ? 'it' : 'them'} as written.`
+    );
   if (sync.invalid.length) said.push(`Rename ${joined(sync.invalid)} in the code: a property can’t have that code name.`);
-  if (unread.length) said.push(`It never reads ${joined(unread.map(labelOf))}${stored ? ': removing a property clears what placements set in it' : ''}.`);
+  if (unread.length)
+    said.push(`It never reads ${joined(unread.map(labelOf))}${stored ? ': removing a property clears what placements set in it' : ''}.`);
   return (
     <div className="scope-note code-props-sync" role="status">
       <ListPlus aria-hidden="true" />
@@ -955,7 +1118,13 @@ function CodePropsNote({ rows, taken, disabled, onRows, onCode, onReview, untouc
           onClick={() =>
             onRows((r) => {
               const now = plan(r);
-              return now.sync.ambiguous || !now.fits ? r : declareFromCode(r, now.sync, now.drop.map((x) => x.key));
+              return now.sync.ambiguous || !now.fits
+                ? r
+                : declareFromCode(
+                    r,
+                    now.sync,
+                    now.drop.map((x) => x.key)
+                  );
             })
           }
         >
@@ -1070,7 +1239,9 @@ export function NewCodeComponentModal() {
   const latest = useRef({ close: () => {}, create: () => {}, request: () => {} });
   useSaveKey(body, () => latest.current.request());
   // Fixed by the AI only while AI features are on (#3385) and its provider is set up.
-  const canFix = useStore((s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured);
+  const canFix = useStore(
+    (s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured
+  );
   const [liveErrors, setLiveErrors] = useState(0);
   const [liveLine, setLiveLine] = useState<number | undefined>();
   const [liveChecking, setLiveChecking] = useState(true);
@@ -1079,7 +1250,9 @@ export function NewCodeComponentModal() {
   const alive = useAlive();
   const tabNow = useRef(tab);
   tabNow.current = tab;
-  useFocusKeeper(body, alive, problemsList, () => (tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('new-code-tab-manifest')?.focus()));
+  useFocusKeeper(body, alive, problemsList, () =>
+    tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('new-code-tab-manifest')?.focus()
+  );
   const sourceChanged = source !== CODE_STARTER;
   // The code being written kept for a crash (#3838), and taken back as this form opens again after one; never created.
   const kept = useCodeCopy({
@@ -1145,7 +1318,10 @@ export function NewCodeComponentModal() {
       if (!alive()) return;
       wrote = true;
       setWriting(true);
-      const r = await applyOps([{ type: 'component.createCode', name: title, source: checked.source, properties: propertiesFromRows(rows) }], `Create ${title}`);
+      const r = await applyOps(
+        [{ type: 'component.createCode', name: title, source: checked.source, properties: propertiesFromRows(rows) }],
+        `Create ${title}`
+      );
       const id = r?.[0]?.definitionId as string | undefined;
       if (!id) return setErrors([CREATE_FAILED]);
       if (checked.fixed) toast(`Fixed and created: ${checked.fixed}`);
@@ -1170,7 +1346,12 @@ export function NewCodeComponentModal() {
     if (saving) return;
     const line = firstLine(errors);
     if (line) return goToLine(line);
-    void reviewCode(source, alive, manifest, { setBusy: setSaving, setStatus, setErrors, clearLive: () => (setLiveErrors(0), setCheckedOk(true)) });
+    void reviewCode(source, alive, manifest, {
+      setBusy: setSaving,
+      setStatus,
+      setErrors,
+      clearLive: () => (setLiveErrors(0), setCheckedOk(true))
+    });
   };
   const requestCreate = () => {
     if (blocked) return;
@@ -1192,13 +1373,15 @@ export function NewCodeComponentModal() {
     if (blocked) return `Fix ${count(settledErrors, 'error')} listed above, then create it.`;
     if (listed) return 'Fix what is listed above, then try again.';
     if (checkedOk) return 'Your code passed the check. Create it to add it to the page.';
-    if (reviewing) return `Fix ${count(settledErrors, 'error')}${liveLine && settledErrors === 1 ? ` on line ${liveLine}` : ''} to create it.`;
+    if (reviewing)
+      return `Fix ${count(settledErrors, 'error')}${liveLine && settledErrors === 1 ? ` on line ${liveLine}` : ''} to create it.`;
     if (settledErrors && canFix) return 'Errors are repaired automatically before this is added to the page.';
     return 'Your code is checked before it is added to the page.';
   };
   const note = footNote();
   const action = reviewing ? 'Review errors' : 'Create and insert';
-  const saveHint = !name.trim() || blocked ? null : reviewing ? 'reviews errors' : settledErrors && canFix ? 'fixes errors and creates it' : 'creates it';
+  const saveHint =
+    !name.trim() || blocked ? null : reviewing ? 'reviews errors' : settledErrors && canFix ? 'fixes errors and creates it' : 'creates it';
   return (
     <Modal
       wide
@@ -1216,7 +1399,12 @@ export function NewCodeComponentModal() {
             Cancel
           </button>
           <Tooltip shortcut="save" side="top">
-            <SaveButton className="btn btn-primary code-save" disabled={!name.trim() || blocked} aria-disabled={saving || undefined} onClick={requestCreate}>
+            <SaveButton
+              className="btn btn-primary code-save"
+              disabled={!name.trim() || blocked}
+              aria-disabled={saving || undefined}
+              onClick={requestCreate}
+            >
               {saving ? busyLabel(status, 'Creating…') : blocked ? 'Create and insert' : action}
             </SaveButton>
           </Tooltip>
@@ -1226,7 +1414,16 @@ export function NewCodeComponentModal() {
       <div className="code-dialog" ref={body}>
         <div className="code-name">
           <Field label="Name">
-            <input ref={nameInput} className="input" autoFocus aria-required="true" value={name} readOnly={saving} onChange={(e) => setName(e.target.value)} placeholder="Booking widget" />
+            <input
+              ref={nameInput}
+              className="input"
+              autoFocus
+              aria-required="true"
+              value={name}
+              readOnly={saving}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Booking widget"
+            />
           </Field>
         </div>
         {kept.offer && <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving} />}
@@ -1285,23 +1482,23 @@ export function NewCodeComponentModal() {
           ]}
         />
         <CodePropsNote
-            rows={rows}
-            taken={taken?.props && sameCode(taken.source, source) ? { source: taken.source, props: taken.props } : null}
-            disabled={saving}
-            onCode={(next) => {
-              setSource(next);
-              setCheckedOk(false);
-              setErrors((e) => (e.length ? [] : e));
-              setTab('source');
-            }}
-            untouched={starterUntouched}
-            onReview={() => setTab('manifest')}
-            onRows={(edit) => {
-              setRows(edit);
-              setErrors((e) => (e.length ? [] : e));
-              setTab('manifest');
-            }}
-          />
+          rows={rows}
+          taken={taken?.props && sameCode(taken.source, source) ? { source: taken.source, props: taken.props } : null}
+          disabled={saving}
+          onCode={(next) => {
+            setSource(next);
+            setCheckedOk(false);
+            setErrors((e) => (e.length ? [] : e));
+            setTab('source');
+          }}
+          untouched={starterUntouched}
+          onReview={() => setTab('manifest')}
+          onRows={(edit) => {
+            setRows(edit);
+            setErrors((e) => (e.length ? [] : e));
+            setTab('manifest');
+          }}
+        />
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} heading="Not created" />
         <span className="sr-only" role="status">
           {refusal(errors, 'Not created')}

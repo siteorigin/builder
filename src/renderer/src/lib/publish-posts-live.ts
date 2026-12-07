@@ -15,23 +15,28 @@ import { isRemoteShell } from './remote-session';
 type Snap = Pick<ProjectSnapshot, 'state' | 'workspaceKey'> | null | undefined;
 
 /** Whether the project shown is this computer's own, with the setting on. */
-export const publishPostsLive = (snap: Snap): boolean => !!snap && !isRemoteOpening(snap.workspaceKey) && snap.state.manifest.publishPostsLive === true;
+export const publishPostsLive = (snap: Snap): boolean =>
+  !!snap && !isRemoteOpening(snap.workspaceKey) && snap.state.manifest.publishPostsLive === true;
 
 /** Whether the setting can be changed here: this computer's own project (a live session's guest never publishes). */
 export const canSetPublishPostsLive = (snap: Snap): boolean => !!snap && !!snap.workspaceKey && !isRemoteOpening(snap.workspaceKey);
 
 /** What the setting does, in a line, wherever it can be turned on. */
-export const PUBLISH_POSTS_LIVE_HINT = 'When the site is connected to a host, the writer’s Add to next publish becomes Publish post and site, and Move to drafts publishes the site too. Publishing the site sends every saved change, not just the post.';
+export const PUBLISH_POSTS_LIVE_HINT =
+  'When the site is connected to a host, the writer’s Add to next publish becomes Publish post and site, and Move to drafts publishes the site too. Publishing the site sends every saved change, not just the post.';
 
 /** How to turn the setting on, said in the writer's Publish tooltip while it is off and a host is bound. */
-export const PUBLISH_POSTS_LIVE_CUE = 'To publish the site in the same click, turn on Publish the site with each post in Site settings › Project.';
+export const PUBLISH_POSTS_LIVE_CUE =
+  'To publish the site in the same click, turn on Publish the site with each post in Site settings › Project.';
 
 /**
  * The bound site the writer's Publish and Move to drafts go on to update, by its binding: the setting on, for this
  * computer's own project opened to edit, bound to a host it publishes to in one click. Null otherwise.
  */
 export const liveBinding = (s: Pick<State, 'snapshot' | 'remote'>): string | null =>
-  s.snapshot && publishPostsLive(s.snapshot) && publishesInOneClick(s) && !s.snapshot.readOnly && !isRemoteShell(s) ? (s.snapshot.publishStatus?.hostTarget?.bindingId ?? null) : null;
+  s.snapshot && publishPostsLive(s.snapshot) && publishesInOneClick(s) && !s.snapshot.readOnly && !isRemoteShell(s)
+    ? (s.snapshot.publishStatus?.hostTarget?.bindingId ?? null)
+    : null;
 
 /**
  * After an entry of `opening` was published or moved to drafts at `revision`, with `bindingId` the site the writer said
@@ -41,7 +46,11 @@ export const liveBinding = (s: Pick<State, 'snapshot' | 'remote'>): string | nul
  * it now, and the Publish dialog is open at it; `busy`: this project's publish already under way, which is never
  * interrupted or queued behind; `skipped`: the project, its target or the setting changed meanwhile, or a dialog is open.
  */
-export async function updateLiveAfterPublish(opening: string, bindingId: string, revision: number): Promise<'started' | 'review' | 'busy' | 'skipped'> {
+export async function updateLiveAfterPublish(
+  opening: string,
+  bindingId: string,
+  revision: number
+): Promise<'started' | 'review' | 'busy' | 'skipped'> {
   if (!(await shownAt(revision, opening))) return 'skipped';
   const s = getState();
   if (s.snapshot?.workspaceKey !== opening || liveBinding(s) !== bindingId || s.modal) return 'skipped';

@@ -61,11 +61,22 @@ function brief(raw: unknown, max: number): string {
   const chars = Array.from(line);
   if (chars.length <= max) return line;
   const tail = Math.floor(max / 3);
-  return `${chars.slice(0, max - tail - 3).join('').trimEnd()} … ${chars.slice(-tail).join('').trimStart()}`;
+  return `${chars
+    .slice(0, max - tail - 3)
+    .join('')
+    .trimEnd()} … ${chars.slice(-tail).join('').trimStart()}`;
 }
 
 function attachedNames(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((i) => !!i && typeof i.name === 'string' && i.name.trim()).map((i) => (i.kind === 'font' && typeof i.format === 'string' && i.format.trim() ? `${brief(i.name, 60)} (font family ${brief(i.format, 60)}, assetId: ${brief(i.assetId, 40)})` : brief(i.name, 60))) : [];
+  return Array.isArray(raw)
+    ? raw
+        .filter((i) => !!i && typeof i.name === 'string' && i.name.trim())
+        .map((i) =>
+          i.kind === 'font' && typeof i.format === 'string' && i.format.trim()
+            ? `${brief(i.name, 60)} (font family ${brief(i.format, 60)}, assetId: ${brief(i.assetId, 40)})`
+            : brief(i.name, 60)
+        )
+    : [];
 }
 
 /**
@@ -73,7 +84,11 @@ function attachedNames(raw: unknown): string[] {
  * exchange, by that ID.
  */
 function attachedFiles(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((f) => !!f && typeof f.id === 'string' && typeof f.name === 'string' && f.name.trim()).map((f) => `text file "${brief(f.name, 60)}" (fileId: ${brief(f.id, 40)})`) : [];
+  return Array.isArray(raw)
+    ? raw
+        .filter((f) => !!f && typeof f.id === 'string' && typeof f.name === 'string' && f.name.trim())
+        .map((f) => `text file "${brief(f.name, 60)}" (fileId: ${brief(f.id, 40)})`)
+    : [];
 }
 
 /** The author's part of an exchange. */
@@ -110,7 +125,8 @@ function takeReply(turn: SummaryTurn, m: ChatMessage) {
     const said = brief(typeof result.summary === 'string' ? withoutKeptClaims(result.summary) : '', SAID_CHARS);
     if (said) turn.said = said;
     const changes = (Array.isArray(result.changes) ? result.changes : []).map((c) => brief(c?.label, CHANGE_CHARS)).filter(Boolean);
-    if (changes.length) turn.changes = changes.length > CHANGES ? [...changes.slice(0, CHANGES), `${changes.length - CHANGES} more`] : changes;
+    if (changes.length)
+      turn.changes = changes.length > CHANGES ? [...changes.slice(0, CHANGES), `${changes.length - CHANGES} more`] : changes;
     if (result.canUndo === true) turn.changed = true;
     if (result.incomplete) turn.unfinished = true;
     if (undoneOnce) turn.undoneOnce = true;
@@ -152,7 +168,14 @@ function readSummary(raw: unknown, messages: readonly ChatMessage[]): EarlierSum
   const s = raw as Partial<EarlierSummary>;
   if (typeof s.covered !== 'number' || !Number.isInteger(s.covered) || s.covered < 1 || s.covered > messages.length) return null;
   if (typeof s.throughId !== 'string' || !s.throughId || messages[s.covered - 1]?.id !== s.throughId) return null;
-  if (!Array.isArray(s.turns) || s.turns.length > SUMMARY_TURNS || typeof s.omitted !== 'number' || !Number.isInteger(s.omitted) || s.omitted < 0) return null;
+  if (
+    !Array.isArray(s.turns) ||
+    s.turns.length > SUMMARY_TURNS ||
+    typeof s.omitted !== 'number' ||
+    !Number.isInteger(s.omitted) ||
+    s.omitted < 0
+  )
+    return null;
   if (!s.turns.every((t) => isTurn(t, s.covered!))) return null;
   return { covered: s.covered, throughId: s.throughId, turns: s.turns, omitted: s.omitted };
 }
@@ -231,7 +254,14 @@ export function sentMessages(messages: readonly ChatMessage[], replay: Replay = 
 function standingText(t: SummaryTurn, history: TurnHistory | null | undefined): string {
   // A file changed outside the app while it ran: some of its changes may have been rolled back, others left to review.
   if (t.ended === 'conflicted') return 'It ran into a file changed outside the app, so which of its changes remain is not known.';
-  const how = t.ended === 'failed' ? 'It failed' : t.ended === 'cancelled' ? 'It was stopped' : t.unfinished ? 'It stopped before it was finished' : '';
+  const how =
+    t.ended === 'failed'
+      ? 'It failed'
+      : t.ended === 'cancelled'
+        ? 'It was stopped'
+        : t.unfinished
+          ? 'It stopped before it was finished'
+          : '';
   if (!t.changed) return how ? `${how}, and changed nothing.` : t.said || t.changes ? 'It changed nothing.' : '';
   const standing = runStanding(t.runId, history);
   const where =
@@ -254,11 +284,13 @@ export const SUMMARY_LABEL = 'Summary of the earlier conversation';
  */
 export function summaryText(summary: EarlierSummary, history?: TurnHistory | null): string {
   const lines = [`[${SUMMARY_LABEL}: its older messages, shortened. The recent messages follow in full.]`];
-  if (summary.omitted) lines.push(`(${summary.omitted} earlier ${summary.omitted === 1 ? 'exchange is' : 'exchanges are'} no longer summarized.)`);
+  if (summary.omitted)
+    lines.push(`(${summary.omitted} earlier ${summary.omitted === 1 ? 'exchange is' : 'exchanges are'} no longer summarized.)`);
   summary.turns.forEach((t, i) => {
     const parts: string[] = [];
     if (t.asked) parts.push(`The author asked: "${t.asked}"`);
-    for (const a of t.answers ?? []) parts.push(a.a !== undefined ? `Asked "${a.q}"; the author answered "${a.a}".` : `Asked "${a.q}"; it was never answered.`);
+    for (const a of t.answers ?? [])
+      parts.push(a.a !== undefined ? `Asked "${a.q}"; the author answered "${a.a}".` : `Asked "${a.q}"; it was never answered.`);
     if (t.said) parts.push(`Reply: ${t.said}`);
     if (t.changes?.length) parts.push(`Changes: ${t.changes.join('; ')}.`);
     const standing = standingText(t, history);

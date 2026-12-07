@@ -63,7 +63,11 @@ export function oklabToLinearRgb(L: number, a: number, b: number): [number, numb
   const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
   const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
   const s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
-  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+  ];
 }
 
 /** OKLab to sRGB channels (0-255), each clipped to the sRGB gamut. */
@@ -83,7 +87,11 @@ export function rgbToOklab(c: Pick<Rgba, 'r' | 'g' | 'b'>): [L: number, a: numbe
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+  ];
 }
 
 /** CIE Lab (D50, as CSS defines it) to sRGB. */
@@ -96,7 +104,11 @@ function labToRgb(L: number, a: number, b: number): [number, number, number] {
   const x = (fx ** 3 > eps ? fx ** 3 : (116 * fx - 16) / kappa) * 0.96422;
   const y = L > kappa * eps ? fy ** 3 : L / kappa;
   const z = (fz ** 3 > eps ? fz ** 3 : (116 * fz - 16) / kappa) * 0.82521;
-  return [toSrgb(3.1338561 * x - 1.6168667 * y - 0.4906146 * z), toSrgb(-0.9787684 * x + 1.9161415 * y + 0.033454 * z), toSrgb(0.0719453 * x - 0.2289914 * y + 1.4052427 * z)];
+  return [
+    toSrgb(3.1338561 * x - 1.6168667 * y - 0.4906146 * z),
+    toSrgb(-0.9787684 * x + 1.9161415 * y + 0.033454 * z),
+    toSrgb(0.0719453 * x - 0.2289914 * y + 1.4052427 * z)
+  ];
 }
 
 /** HSL to sRGB. The legacy comma syntax clamps saturation and lightness to 100%; the modern one lets them run past it and clips the channels. */
@@ -131,7 +143,8 @@ function args(inner: string): { parts: string[]; alpha: string | undefined; lega
 }
 
 /** The colour, unless a part was unreadable or the maths overflowed (a huge hue or chroma): nothing the picker can start from. */
-const done = (rgb: [number, number, number], a: number | null): Rgba | null => (a === null || !rgb.every(Number.isFinite) ? null : { r: rgb[0], g: rgb[1], b: rgb[2], a });
+const done = (rgb: [number, number, number], a: number | null): Rgba | null =>
+  a === null || !rgb.every(Number.isFinite) ? null : { r: rgb[0], g: rgb[1], b: rgb[2], a };
 
 /** A CSS colour as sRGB, or null when it is not one the parser can resolve on its own. */
 export function parseColor(value: string): Rgba | null {
@@ -152,7 +165,8 @@ export function parseColor(value: string): Rgba | null {
   const [p0, p1, p2] = parsed.parts;
   const legacy = parsed.legacy;
   // The comma syntax exists only for rgb() and hsl(), takes no `none`, and has its own channel rules.
-  if (legacy && (!/^(rgba?|hsla?)$/.test(m[1]) || [...parsed.parts, parsed.alpha ?? ''].some((x) => x.toLowerCase() === 'none'))) return null;
+  if (legacy && (!/^(rgba?|hsla?)$/.test(m[1]) || [...parsed.parts, parsed.alpha ?? ''].some((x) => x.toLowerCase() === 'none')))
+    return null;
   const a = alphaOf(parsed.alpha);
   switch (m[1]) {
     case 'rgb':
@@ -194,7 +208,10 @@ export function parseColor(value: string): Rgba | null {
   }
 }
 
-const hex2 = (n: number) => Math.round(clamp(n, 0, 255)).toString(16).padStart(2, '0');
+const hex2 = (n: number) =>
+  Math.round(clamp(n, 0, 255))
+    .toString(16)
+    .padStart(2, '0');
 
 /** The colour's #rrggbb, ignoring opacity: what a native colour input holds. */
 export function toHex6(c: Rgba): string {
@@ -236,7 +253,8 @@ export function colorFromPicker(current: string, picked: string, resolved?: Rgba
   if (a >= 1) return hex;
   // Hex keeps an opacity the pick did not set, and one a byte holds exactly; 55.5% is no byte, so it is written out.
   const byte = Math.round(a * 255);
-  if (text.startsWith('#') && was && was.a < 1 && (alpha === undefined || Math.abs(byte / 255 - a) < 0.0005)) return `${hex}${byte.toString(16).padStart(2, '0')}`;
+  if (text.startsWith('#') && was && was.a < 1 && (alpha === undefined || Math.abs(byte / 255 - a) < 0.0005))
+    return `${hex}${byte.toString(16).padStart(2, '0')}`;
   const [r, g, b] = [Math.round(next.r), Math.round(next.g), Math.round(next.b)];
   if (text.startsWith('rgba(') && text.includes(',')) return `rgba(${r}, ${g}, ${b}, ${alphaText(a)})`;
   return `rgb(${r} ${g} ${b} / ${alphaText(a)})`;

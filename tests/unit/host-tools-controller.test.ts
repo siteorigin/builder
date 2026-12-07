@@ -33,7 +33,13 @@ vi.mock('../../src/main/settings', () => ({
 
 type Files = { 'package.json': string; 'package-lock.json': string };
 const npm = vi.hoisted(() => ({
-  runs: [] as Array<{ command: string; options: string[]; spec: string | readonly string[]; files: Record<string, unknown>; publicRegistry?: boolean }>,
+  runs: [] as Array<{
+    command: string;
+    options: string[];
+    spec: string | readonly string[];
+    files: Record<string, unknown>;
+    publicRegistry?: boolean;
+  }>,
   answer: null as null | ((files: Files, spec: string | readonly string[]) => Files),
   fail: null as null | (Error & { code?: string }),
   /** The next installs fail with this, one each. */
@@ -54,10 +60,14 @@ vi.mock('../../src/main/runtime/manager', async () => {
   const { createHash } = await import('node:crypto');
   const marker = (dir: string) => join(dir, '.siteorigin', 'cache', 'deps.json');
   const read = (dir: string, f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
-  const lockHash = (dir: string) => createHash('sha256').update(read(dir, 'package-lock.json') + read(dir, 'package.json')).digest('hex');
+  const lockHash = (dir: string) =>
+    createHash('sha256')
+      .update(read(dir, 'package-lock.json') + read(dir, 'package.json'))
+      .digest('hex');
   return {
     nativeCheckStuck: () => false,
-    dependenciesReady: async (dir: string) => existsSync(marker(dir)) && JSON.parse(readFileSync(marker(dir), 'utf8')).lockHash === lockHash(dir),
+    dependenciesReady: async (dir: string) =>
+      existsSync(marker(dir)) && JSON.parse(readFileSync(marker(dir), 'utf8')).lockHash === lockHash(dir),
     // Installs every package package.json declares into node_modules, as far as a package.json each.
     prepareDependencies: async (dir: string) => {
       npm.installs++;
@@ -73,7 +83,14 @@ vi.mock('../../src/main/runtime/manager', async () => {
       mkdirSync(join(dir, '.siteorigin', 'cache'), { recursive: true });
       writeFileSync(marker(dir), JSON.stringify({ lockHash: lockHash(dir) }));
     },
-    resolvePackageFiles: async (files: Files & Record<string, unknown>, command: string, options: string[], spec: string | readonly string[], signal?: AbortSignal, opts?: { publicRegistry?: boolean }) => {
+    resolvePackageFiles: async (
+      files: Files & Record<string, unknown>,
+      command: string,
+      options: string[],
+      spec: string | readonly string[],
+      signal?: AbortSignal,
+      opts?: { publicRegistry?: boolean }
+    ) => {
       npm.runs.push({ command, options, spec, files, publicRegistry: opts?.publicRegistry });
       if (npm.hold) await Promise.race([npm.hold, new Promise((stop) => signal?.addEventListener('abort', stop))]);
       if (signal?.aborted) throw new Error('Canceled');
@@ -134,7 +151,17 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   settings.trusted.clear();
   settings.trusts = 0;
-  Object.assign(npm, { runs: [], answer: null, fail: null, installFails: [], hold: null, installs: 0, partial: false, onStop: null, registry: 'https://registry.npmjs.org/' });
+  Object.assign(npm, {
+    runs: [],
+    answer: null,
+    fail: null,
+    installFails: [],
+    hold: null,
+    installs: 0,
+    partial: false,
+    onStop: null,
+    registry: 'https://registry.npmjs.org/'
+  });
 });
 
 const until = async (what: () => boolean) => {
@@ -153,7 +180,12 @@ const addAll = (files: Files, specs: string | readonly string[]): Files => {
     const [name, version] = [spec.slice(0, at), spec.slice(at + 1)];
     pkg.devDependencies = { ...pkg.devDependencies, [name]: version };
     lock.packages[''].devDependencies = { ...lock.packages[''].devDependencies, [name]: version };
-    lock.packages[`node_modules/${name}`] = { version, resolved: `${npm.registry}${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: `sha512-${name}`, dev: true };
+    lock.packages[`node_modules/${name}`] = {
+      version,
+      resolved: `${npm.registry}${name}/-/${name.split('/').pop()}-${version}.tgz`,
+      integrity: `sha512-${name}`,
+      dev: true
+    };
   }
   return { 'package.json': `${JSON.stringify(pkg, null, '\t')}\n`, 'package-lock.json': `${JSON.stringify(lock, null, '\t')}\n` };
 };
@@ -169,7 +201,13 @@ async function opened({ equipped = false } = {}) {
   await s.close();
   for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(starter, f), join(dir, f));
   if (equipped) {
-    const files = addAll({ 'package.json': readFileSync(join(dir, 'package.json'), 'utf8'), 'package-lock.json': readFileSync(join(dir, 'package-lock.json'), 'utf8') }, Object.entries(HOST_TOOL_PINS).map(([name, version]) => `${name}@${version}`));
+    const files = addAll(
+      {
+        'package.json': readFileSync(join(dir, 'package.json'), 'utf8'),
+        'package-lock.json': readFileSync(join(dir, 'package-lock.json'), 'utf8')
+      },
+      Object.entries(HOST_TOOL_PINS).map(([name, version]) => `${name}@${version}`)
+    );
     for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
   }
   const c = new Controller(() => editor as never);
@@ -186,7 +224,8 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     const installs = npm.installs;
     const trusts = settings.trusts;
     let setups = 0;
-    for (const host of ['vercel', 'netlify', 'cloudflare', 'web-server'] as const) expect(await c.ensureHostTools(s, host, { onSetup: () => setups++ })).toBeNull();
+    for (const host of ['vercel', 'netlify', 'cloudflare', 'web-server'] as const)
+      expect(await c.ensureHostTools(s, host, { onSetup: () => setups++ })).toBeNull();
     expect(setups).toBe(0);
     expect(npm.runs).toEqual([]);
     expect(npm.installs).toBe(installs);
@@ -209,8 +248,16 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     // npm starts from the project's lock seeded with the reference's packages, so the tools come with the ones tested with them (#3823).
     const seeded = seededHostToolsLock(before.lock, reference);
     expect(seeded).not.toBe(before.lock);
-    expect(JSON.parse(seeded).packages['node_modules/@cloudflare/vite-plugin']).toEqual(JSON.parse(reference).packages['node_modules/@cloudflare/vite-plugin']);
-    expect(npm.runs[0]).toEqual({ command: 'install', options: ['--save-dev', '--save-exact'], spec: [`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`], files: { 'package.json': before.pkg, 'package-lock.json': seeded, '.npmrc': null }, publicRegistry: true });
+    expect(JSON.parse(seeded).packages['node_modules/@cloudflare/vite-plugin']).toEqual(
+      JSON.parse(reference).packages['node_modules/@cloudflare/vite-plugin']
+    );
+    expect(npm.runs[0]).toEqual({
+      command: 'install',
+      options: ['--save-dev', '--save-exact'],
+      spec: [`@sveltejs/adapter-cloudflare@${pinned['@sveltejs/adapter-cloudflare']}`, `wrangler@${pinned.wrangler}`],
+      files: { 'package.json': before.pkg, 'package-lock.json': seeded, '.npmrc': null },
+      publicRegistry: true
+    });
     const expected = addAll({ 'package.json': before.pkg, 'package-lock.json': seeded }, npm.runs[0].spec);
     expect(read('package.json')).toBe(expected['package.json']);
     expect(read('package-lock.json')).toBe(expected['package-lock.json']);
@@ -231,7 +278,9 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
     const installs = npm.installs;
     npm.fail = Object.assign(new Error('Installing dependencies failed (exit 1). npm error code ENOTFOUND'), { code: 'ENOTFOUND' });
-    expect(await c.ensureHostTools(s, 'netlify')).toBe('The build tools for Netlify couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.');
+    expect(await c.ensureHostTools(s, 'netlify')).toBe(
+      'The build tools for Netlify couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.'
+    );
     expect(read('package.json')).toBe(before.pkg);
     expect(read('package-lock.json')).toBe(before.lock);
     expect(npm.installs).toBe(installs);
@@ -246,7 +295,9 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     const { c, dir, s, read } = await opened();
     npm.answer = addAll;
     npm.installFails = [Object.assign(new Error('Installing dependencies failed (exit 1). npm error network'), { code: 'EAI_AGAIN' })];
-    expect(await c.ensureHostTools(s, 'vercel')).toBe('The build tools for Vercel couldn’t be downloaded (EAI_AGAIN). Check the internet connection, then publish again.');
+    expect(await c.ensureHostTools(s, 'vercel')).toBe(
+      'The build tools for Vercel couldn’t be downloaded (EAI_AGAIN). Check the internet connection, then publish again.'
+    );
     // The package files say they are added; the tools for them are not set up.
     expect(JSON.parse(read('package.json')).devDependencies['@sveltejs/adapter-vercel']).toBe(pinned['@sveltejs/adapter-vercel']);
     expect(existsSync(join(dir, 'node_modules', '@sveltejs', 'adapter-vercel'))).toBe(false);

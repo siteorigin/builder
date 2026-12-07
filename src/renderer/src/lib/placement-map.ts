@@ -5,18 +5,15 @@ export type PlacementNeighbours = {
   before: string | null;
   after: string | null;
 };
-export type PlacementRow = { kind: "context" | "new"; label: string };
+export type PlacementRow = { kind: 'context' | 'new'; label: string };
 
-export function placementMap(
-  map: PlacementNeighbours,
-  newName: string,
-): { caption: string; rows: PlacementRow[] } {
+export function placementMap(map: PlacementNeighbours, newName: string): { caption: string; rows: PlacementRow[] } {
   return {
     caption: `Where it goes on ${map.owner}`,
     rows: [
-      { kind: "context", label: map.before ?? `Top of ${map.owner}` },
-      { kind: "new", label: newName },
-      { kind: "context", label: map.after ?? `End of ${map.owner}` },
-    ],
+      { kind: 'context', label: map.before ?? `Top of ${map.owner}` },
+      { kind: 'new', label: newName },
+      { kind: 'context', label: map.after ?? `End of ${map.owner}` }
+    ]
   };
 }

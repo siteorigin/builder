@@ -37,7 +37,27 @@ export interface OptionSelectOption<T extends string> {
   disabled?: boolean;
 }
 
-export function OptionSelect<T extends string>({ value, options, onChange, labelledBy, describedBy, disabled, className, testId, onOpenChange }: { value: T; options: Array<OptionSelectOption<T>>; onChange: (v: T) => void; /** The visible label's ID: the select is named by it. */ labelledBy: string; describedBy?: string; disabled?: boolean; className?: string; testId?: string; /** The list opened or closed. */ onOpenChange?: (open: boolean) => void }) {
+export function OptionSelect<T extends string>({
+  value,
+  options,
+  onChange,
+  labelledBy,
+  describedBy,
+  disabled,
+  className,
+  testId,
+  onOpenChange
+}: {
+  value: T;
+  options: Array<OptionSelectOption<T>>;
+  onChange: (v: T) => void;
+  /** The visible label's ID: the select is named by it. */ labelledBy: string;
+  describedBy?: string;
+  disabled?: boolean;
+  className?: string;
+  testId?: string;
+  /** The list opened or closed. */ onOpenChange?: (open: boolean) => void;
+}) {
   const id = useId();
   const listId = `${id}-list`;
   const optionId = (i: number) => `${id}-o${i}`;
@@ -48,7 +68,10 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
   const typed = useRef({ text: '', at: 0 });
   // The highlighted option was reached by the keys, not the pointer passing over it: only then does Tab choose it.
   const keyed = useRef(false);
-  const chosen = Math.max(0, options.findIndex((o) => o.value === value));
+  const chosen = Math.max(
+    0,
+    options.findIndex((o) => o.value === value)
+  );
   const current = options[chosen];
 
   const setOpen = (o: boolean) => {
@@ -266,7 +289,16 @@ export function OptionSelect<T extends string>({ value, options, onChange, label
       {/* Always mounted, so the button always controls a list; shown while open, in the body (above). */}
       {/* Never focused: a press anywhere in it (a group's name, its padding) leaves focus on the button, whose keys work it. */}
       {createPortal(
-        <div ref={list} className="option-select-list" role="listbox" id={listId} aria-labelledby={labelledBy} data-testid={testId ? `${testId}-list` : undefined} hidden={!open} onMouseDown={(e) => e.preventDefault()}>
+        <div
+          ref={list}
+          className="option-select-list"
+          role="listbox"
+          id={listId}
+          aria-labelledby={labelledBy}
+          data-testid={testId ? `${testId}-list` : undefined}
+          hidden={!open}
+          onMouseDown={(e) => e.preventDefault()}
+        >
           {groups.length > 1
             ? groups.map((g, gi) => (
                 <div key={g} role="group" aria-labelledby={`${id}-g${gi}`} className="option-select-group">

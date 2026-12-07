@@ -30,7 +30,9 @@ const page = (head: string, body: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}${head}</style></head><body>${body}<script type="module" src="/bridge.js"></script></body></html>`;
 
 async function png(width: number, height: number, color: { r: number; g: number; b: number }) {
-  return sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
+  return sharp({ create: { width, height, channels: 3, background: color } })
+    .png()
+    .toBuffer();
 }
 
 beforeAll(async () => {
@@ -46,12 +48,27 @@ beforeAll(async () => {
   // White, or black in the dark scheme.
   put('scheme/index.html', page('@media (prefers-color-scheme: dark){html,body{background:#000}}', '<p>Scheme</p>'));
   // Green only as a measuring frame's page in Edit: the bridge marks <html> with the mode the editor gave it.
-  put('measured/index.html', page('.flag{height:50px;background:#f00}html[data-so-bridge="edit"].measured .flag{background:#0f0}', '<script>if (window.name.startsWith("so-measure-")) document.documentElement.classList.add("measured")</script><div class="flag"></div>'));
+  put(
+    'measured/index.html',
+    page(
+      '.flag{height:50px;background:#f00}html[data-so-bridge="edit"].measured .flag{background:#0f0}',
+      '<script>if (window.name.startsWith("so-measure-")) document.documentElement.classList.add("measured")</script><div class="flag"></div>'
+    )
+  );
   put('broken/index.html', page('', '<img src="/missing.png" width="40" height="40">'));
   // Content the page fetches itself, from somewhere the preview does not have (a proxy that sends nothing on).
-  put('fetched/index.html', page('', '<p id="x">Loading</p><script>fetch("/api/missing.json").then((r) => r.text()).then((t) => (document.getElementById("x").textContent = t))</script>'));
+  put(
+    'fetched/index.html',
+    page(
+      '',
+      '<p id="x">Loading</p><script>fetch("/api/missing.json").then((r) => r.text()).then((t) => (document.getElementById("x").textContent = t))</script>'
+    )
+  );
   // Green on a screen of two pixels per CSS pixel or more, red on any other.
-  put('resolution/index.html', page('.band{height:100px;background:#f00}@media (min-resolution: 2dppx){.band{background:#0f0}}', '<div class="band"></div>'));
+  put(
+    'resolution/index.html',
+    page('.band{height:100px;background:#f00}@media (min-resolution: 2dppx){.band{background:#0f0}}', '<div class="band"></div>')
+  );
   put('slow/index.html', page('', '<img src="/slow/blue.png" width="40" height="40" style="display:block">'));
   server = await previews.serve(root);
   if (browserInstalled) browser = await chromium.launch();
@@ -70,11 +87,25 @@ async function shoot(route: string, frame: Partial<KeptFrame> = {}, setup?: (p: 
   await setup?.(p);
   const s: CDPSession = await context.newCDPSession(p);
   const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
-  for (const name of ['Network.requestWillBeSent', 'Network.responseReceived', 'Network.loadingFinished', 'Network.loadingFailed', 'Page.loadEventFired'] as const)
+  for (const name of [
+    'Network.requestWillBeSent',
+    'Network.responseReceived',
+    'Network.loadingFinished',
+    'Network.loadingFailed',
+    'Page.loadEventFired'
+  ] as const)
     s.on(name, (params: unknown) => listeners.forEach((l) => l(name, params as Record<string, unknown>)));
-  const cdp: CdpPage = { send: (method, params) => s.send(method as 'Page.enable', params as never), listen: (l) => (listeners.add(l), () => void listeners.delete(l)) };
+  const cdp: CdpPage = {
+    send: (method, params) => s.send(method as 'Page.enable', params as never),
+    listen: (l) => (listeners.add(l), () => void listeners.delete(l))
+  };
   try {
-    return await shootKeptPage(cdp, new URL(route, server).href, { pageId: 'p', route, width: 400, height: 300, scale: 2, dpr: 2, scheme: 'light', ...frame }, { name: 'so-measure-kept-page' });
+    return await shootKeptPage(
+      cdp,
+      new URL(route, server).href,
+      { pageId: 'p', route, width: 400, height: 300, scale: 2, dpr: 2, scheme: 'light', ...frame },
+      { name: 'so-measure-kept-page' }
+    );
   } finally {
     await context.close();
   }
@@ -161,7 +192,10 @@ describe.skipIf(!browserInstalled)('the page taking the place of the picture kep
       if (url.origin === SITE && url.pathname === '/frame')
         return route.fulfill({
           contentType: 'text/html',
-          body: page('', '<img id="hero" src="/hero.png" width="200" height="100" style="display:block"><img id="below" src="/below.png" width="20" height="20" style="display:block;margin-top:3000px">')
+          body: page(
+            '',
+            '<img id="hero" src="/hero.png" width="200" height="100" style="display:block"><img id="below" src="/below.png" width="20" height="20" style="display:block;margin-top:3000px">'
+          )
         });
       // The image in view arrives when the test says; the one below the screen never does.
       if (url.origin === SITE && url.pathname === '/hero.png') return void (held = route);
@@ -181,7 +215,10 @@ describe.skipIf(!browserInstalled)('the page taking the place of the picture kep
     await host.waitForFunction(`window.got.includes('ready')`);
   }, 30000);
 
-  const ask = () => host.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'firstScreen', payload: {} }, '*')`);
+  const ask = () =>
+    host.evaluate(
+      `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'firstScreen', payload: {} }, '*')`
+    );
   const answered = () => host.evaluate<number>(`window.got.filter((t) => t === 'firstScreen').length`);
 
   it('says its first screen is drawn only once the image in view has arrived, never waiting on one below it', async () => {
@@ -206,17 +243,25 @@ describe.skipIf(!browserInstalled)('the page taking the place of the picture kep
       scrollTo(0, 1000);
     })()`);
     const place = (key: string, node: string) =>
-      host.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'placeAtTop', payload: { key: ${JSON.stringify(key)}, desc: { ctx: 'page:p', node: ${JSON.stringify(node)}, items: '' } } }, '*')`);
-    await host.evaluate(`window.places = []; addEventListener('message', (e) => e.data.type === 'placeAtTop' && window.places.push(e.data.payload))`);
+      host.evaluate(
+        `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'placeAtTop', payload: { key: ${JSON.stringify(key)}, desc: { ctx: 'page:p', node: ${JSON.stringify(node)}, items: '' } } }, '*')`
+      );
+    await host.evaluate(
+      `window.places = []; addEventListener('message', (e) => e.data.type === 'placeAtTop' && window.places.push(e.data.payload))`
+    );
     await place('top', 'top');
     await place('low', 'low');
     await place('gone', 'nowhere');
-    await expect.poll(() => host.evaluate<unknown[]>('window.places')).toEqual([
-      { key: 'top', fits: true },
-      { key: 'low', fits: false },
-      { key: 'gone', fits: false }
-    ]);
-    await frame.evaluate(`(() => { for (const n of document.querySelectorAll('[data-so-node="top"], [data-so-node="low"]')) n.remove(); scrollTo(0, 0); })()`);
+    await expect
+      .poll(() => host.evaluate<unknown[]>('window.places'))
+      .toEqual([
+        { key: 'top', fits: true },
+        { key: 'low', fits: false },
+        { key: 'gone', fits: false }
+      ]);
+    await frame.evaluate(
+      `(() => { for (const n of document.querySelectorAll('[data-so-node="top"], [data-so-node="low"]')) n.remove(); scrollTo(0, 0); })()`
+    );
   });
 
   it('says so after a moment whatever is still on its way', async () => {

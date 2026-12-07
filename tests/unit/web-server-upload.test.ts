@@ -10,7 +10,25 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Client } from 'basic-ftp';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { appFolderMissingMessage, ConnectionLost, ExistingSiteError, FolderRefused, inParallel, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, restartWebServerApp, testWebServer, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import {
+  appFolderMissingMessage,
+  ConnectionLost,
+  ExistingSiteError,
+  FolderRefused,
+  inParallel,
+  inspectWebServer,
+  PUBLISH_RECORD,
+  PUBLISH_RECORD_ASIDE,
+  restartWebServerApp,
+  testWebServer,
+  uploadToWebServer,
+  WebServerError,
+  type RemoteEntry,
+  type RemoteFolder,
+  type WebServerProgress,
+  type WebServerTarget,
+  type WebServerUploadRequest
+} from '../../src/main/hosting/web-server';
 import { NODE_APP_RELEASE_FILE, NODE_APP_RESTART_FILE } from '@shared/web-server-app';
 import { newRelease, readReleaseFile } from '../../src/main/hosting/web-server-release';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
@@ -26,7 +44,13 @@ function build(site: Record<string, string | Buffer>): DeployFile[] {
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([path, text]) => {
       const bytes = Buffer.from(text);
-      return { path, size: bytes.length, sha1: createHash('sha1').update(bytes).digest('hex'), sha256: sha256(bytes), read: async () => bytes };
+      return {
+        path,
+        size: bytes.length,
+        sha1: createHash('sha1').update(bytes).digest('hex'),
+        sha256: sha256(bytes),
+        read: async () => bytes
+      };
     });
 }
 
@@ -34,7 +58,10 @@ type Host = (SftpHost | FtpsHost) & { protocol: 'sftp' | 'ftps' };
 
 /** Each file the server was sent (as a temporary file, by the path it was for), its record left out. */
 function sent(host: Host): string[] {
-  const lines = host.protocol === 'sftp' ? (host as SftpHost).requests.filter((r) => r.startsWith('OPEN w ')) : (host as FtpsHost).commands.filter((c) => c.startsWith('STOR '));
+  const lines =
+    host.protocol === 'sftp'
+      ? (host as SftpHost).requests.filter((r) => r.startsWith('OPEN w '))
+      : (host as FtpsHost).commands.filter((c) => c.startsWith('STOR '));
   return lines
     .map((l) => l.replace(/^(OPEN w|STOR) \/?(public_html|site)\//, ''))
     .filter((p) => p !== `${PUBLISH_RECORD}.part`)
@@ -50,7 +77,13 @@ function bytesFor(host: Host, name: string): number {
 }
 
 /** A site of `pages` pages, each in a folder of its own (as a blog's posts are), with a stylesheet. */
-const blog = (pages: number, text = 'post') => build(Object.fromEntries([['assets/site.css', `body{} /* ${text} */`], ...Array.from({ length: pages }, (_, i) => [`blog/post-${i}/index.html`, `<h1>${text} ${i}</h1>`])]));
+const blog = (pages: number, text = 'post') =>
+  build(
+    Object.fromEntries([
+      ['assets/site.css', `body{} /* ${text} */`],
+      ...Array.from({ length: pages }, (_, i) => [`blog/post-${i}/index.html`, `<h1>${text} ${i}</h1>`])
+    ])
+  );
 
 /** Every file below `dir`, by relative path. */
 function tree(dir: string, rel = ''): string[] {
@@ -67,10 +100,22 @@ const protocols = [
   { server: 'SFTP', protocol: 'sftp' as const, start: async () => Object.assign(await startSftpHost(), { protocol: 'sftp' as const }) },
   ...(FTPS_HOST_AVAILABLE
     ? [
-        { server: 'FTPS', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const }) },
+        {
+          server: 'FTPS',
+          protocol: 'ftps' as const,
+          start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const })
+        },
         // As cPanel's FTP server answers (#3293): a folder that isn't there is listed as an empty one.
-        { server: 'FTPS on Pure-FTPd', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true }) },
-        { server: 'FTPS with only LIST', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true, noMlsd: true }) }
+        {
+          server: 'FTPS on Pure-FTPd',
+          protocol: 'ftps' as const,
+          start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true })
+        },
+        {
+          server: 'FTPS with only LIST',
+          protocol: 'ftps' as const,
+          start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true, noMlsd: true })
+        }
       ]
     : [])
 ];
@@ -97,8 +142,11 @@ describe.each(protocols)('uploading a site over $server', ({ protocol, start }) 
     trustedFingerprint: host.fingerprint,
     ...extra
   });
-  const upload = (host: Host, files: DeployFile[], extra: Omit<Partial<WebServerUploadRequest>, 'target'> & { target?: Partial<WebServerTarget> } = {}) =>
-    uploadToWebServer({ files, signal: new AbortController().signal, ...extra, target: targetOf(host, extra.target) }, connectWebServer);
+  const upload = (
+    host: Host,
+    files: DeployFile[],
+    extra: Omit<Partial<WebServerUploadRequest>, 'target'> & { target?: Partial<WebServerTarget> } = {}
+  ) => uploadToWebServer({ files, signal: new AbortController().signal, ...extra, target: targetOf(host, extra.target) }, connectWebServer);
   const failure = async (p: Promise<unknown>) => {
     const e = await p.then(
       () => null,
@@ -108,7 +156,11 @@ describe.each(protocols)('uploading a site over $server', ({ protocol, start }) 
     return e as WebServerError;
   };
   const served = (host: Host) => join(host.root, 'public_html');
-  const record = (host: Host) => JSON.parse(readFileSync(join(served(host), PUBLISH_RECORD), 'utf8')) as { files: Record<string, { sha256: string }>; pending?: unknown };
+  const record = (host: Host) =>
+    JSON.parse(readFileSync(join(served(host), PUBLISH_RECORD), 'utf8')) as {
+      files: Record<string, { sha256: string }>;
+      pending?: unknown;
+    };
   const v1 = { 'index.html': '<h1>Home</h1>', 'about/index.html': '<h1>About</h1>', 'assets/site.css': 'body{color:red}' };
 
   it('uploads a first site into a new folder, with its record, and leaves no temporary file', async () => {
@@ -134,7 +186,12 @@ describe.each(protocols)('uploading a site over $server', ({ protocol, start }) 
     expect(readFileSync(join(served(host), 'index.html'), 'utf8')).toBe('<h1>Home, again</h1>');
 
     const after = sent(host).length;
-    expect(await upload(host, build({ ...v1, 'index.html': '<h1>Home, again</h1>' }))).toEqual({ uploaded: 0, unchanged: 3, deleted: 0, kept: [] });
+    expect(await upload(host, build({ ...v1, 'index.html': '<h1>Home, again</h1>' }))).toEqual({
+      uploaded: 0,
+      unchanged: 3,
+      deleted: 0,
+      kept: []
+    });
     expect(sent(host).length).toBe(after);
   });
 
@@ -142,7 +199,11 @@ describe.each(protocols)('uploading a site over $server', ({ protocol, start }) 
     const host = await open();
     await upload(host, build(v1));
     const seen: string[] = [];
-    const files = build({ 'index.html': '<h1>Home v2</h1>', 'about/index.html': '<h1>About v2</h1>', 'assets/site.css': 'body{color:blue}' }).map((f) => ({
+    const files = build({
+      'index.html': '<h1>Home v2</h1>',
+      'about/index.html': '<h1>About v2</h1>',
+      'assets/site.css': 'body{color:blue}'
+    }).map((f) => ({
       ...f,
       read: async () => {
         seen.push(readFileSync(join(served(host), 'index.html'), 'utf8'));
@@ -358,8 +419,19 @@ describe.runIf(FTPS_HOST_AVAILABLE)('a first publish into folders that aren’t 
     const host = await startFtpsHost();
     hosts.push(Object.assign(host, { protocol: 'ftps' as const, listsMissingAsEmpty: true, unlistable: ['/account'] }));
     mkdirSync(join(host.root, 'account'));
-    const target: WebServerTarget = { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: '/account/clients/site', trustedFingerprint: host.fingerprint };
-    const result = await uploadToWebServer({ target, files: build({ 'index.html': '<h1>Home</h1>' }), signal: new AbortController().signal }, connectWebServer);
+    const target: WebServerTarget = {
+      protocol: 'ftps',
+      host: '127.0.0.1',
+      port: host.port,
+      username: host.username,
+      password: host.password,
+      folder: '/account/clients/site',
+      trustedFingerprint: host.fingerprint
+    };
+    const result = await uploadToWebServer(
+      { target, files: build({ 'index.html': '<h1>Home</h1>' }), signal: new AbortController().signal },
+      connectWebServer
+    );
     expect(result.uploaded).toBe(1);
     expect(readFileSync(join(host.root, 'account/clients/site/index.html'), 'utf8')).toBe('<h1>Home</h1>');
   });
@@ -369,8 +441,25 @@ describe.runIf(FTPS_HOST_AVAILABLE)('a first publish into folders that aren’t 
     hosts.push(Object.assign(host, { protocol: 'ftps' as const, listsMissingAsEmpty: true, noMlsd: true, unlistable: ['/public_html'] }));
     mkdirSync(join(host.root, 'public_html'));
     writeFileSync(join(host.root, 'public_html/index.html'), 'old');
-    const target: WebServerTarget = { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'public_html', trustedFingerprint: host.fingerprint };
-    const publish = () => uploadToWebServer({ target, files: build({ 'index.html': '<h1>Home</h1>' }), signal: new AbortController().signal, existingSite: { replace: false, backup: async () => {} } }, connectWebServer);
+    const target: WebServerTarget = {
+      protocol: 'ftps',
+      host: '127.0.0.1',
+      port: host.port,
+      username: host.username,
+      password: host.password,
+      folder: 'public_html',
+      trustedFingerprint: host.fingerprint
+    };
+    const publish = () =>
+      uploadToWebServer(
+        {
+          target,
+          files: build({ 'index.html': '<h1>Home</h1>' }),
+          signal: new AbortController().signal,
+          existingSite: { replace: false, backup: async () => {} }
+        },
+        connectWebServer
+      );
     await expect(publish()).rejects.toThrow('takes files, but the server doesn’t list them');
     expect(readdirSync(join(host.root, 'public_html'))).toEqual(['index.html']);
     expect(readFileSync(join(host.root, 'public_html/index.html'), 'utf8')).toBe('old');
@@ -384,7 +473,11 @@ describe.runIf(FTPS_HOST_AVAILABLE)('a first publish into folders that aren’t 
     // One with other bytes is not Builder's, whatever its name.
     writeFileSync(join(host.root, 'public_html/siteorigin-write-test-fedcba9876543210'), 'mine');
     await publish();
-    expect(readdirSync(join(host.root, 'public_html')).sort()).toEqual([PUBLISH_RECORD, 'index.html', 'siteorigin-write-test-fedcba9876543210']);
+    expect(readdirSync(join(host.root, 'public_html')).sort()).toEqual([
+      PUBLISH_RECORD,
+      'index.html',
+      'siteorigin-write-test-fedcba9876543210'
+    ]);
   });
 });
 
@@ -392,8 +485,17 @@ describe('the server identity', () => {
   it('asks the author to accept an SFTP host key on first use, then refuses a changed one', async () => {
     const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
     hosts.push(host);
-    const target = (trustedFingerprint?: string): WebServerTarget => ({ protocol: 'sftp', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'site', trustedFingerprint });
-    const run = (t: WebServerTarget) => uploadToWebServer({ target: t, files: build({ 'index.html': 'hi' }), signal: new AbortController().signal }, connectWebServer);
+    const target = (trustedFingerprint?: string): WebServerTarget => ({
+      protocol: 'sftp',
+      host: '127.0.0.1',
+      port: host.port,
+      username: host.username,
+      password: host.password,
+      folder: 'site',
+      trustedFingerprint
+    });
+    const run = (t: WebServerTarget) =>
+      uploadToWebServer({ target: t, files: build({ 'index.html': 'hi' }), signal: new AbortController().signal }, connectWebServer);
 
     const first = (await run(target()).catch((e: unknown) => e)) as WebServerError;
     expect(first.code).toBe('untrusted-server');
@@ -416,38 +518,54 @@ describe('the server identity', () => {
     expect(host.signIns.length).toBe(signIns);
   });
 
-  it.skipIf(!FTPS_HOST_AVAILABLE)('asks the author to accept an FTPS certificate that does not verify, then refuses another one', async () => {
-    const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
-    hosts.push(host);
-    const target = (trustedFingerprint?: string): WebServerTarget => ({ protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'site', trustedFingerprint });
-    const run = (t: WebServerTarget) => uploadToWebServer({ target: t, files: build({ 'index.html': 'hi' }), signal: new AbortController().signal }, connectWebServer);
-    const signedIn = () => host.commands.filter((c) => c.startsWith('USER') || c.startsWith('PASS'));
+  it.skipIf(!FTPS_HOST_AVAILABLE)(
+    'asks the author to accept an FTPS certificate that does not verify, then refuses another one',
+    async () => {
+      const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
+      hosts.push(host);
+      const target = (trustedFingerprint?: string): WebServerTarget => ({
+        protocol: 'ftps',
+        host: '127.0.0.1',
+        port: host.port,
+        username: host.username,
+        password: host.password,
+        folder: 'site',
+        trustedFingerprint
+      });
+      const run = (t: WebServerTarget) =>
+        uploadToWebServer({ target: t, files: build({ 'index.html': 'hi' }), signal: new AbortController().signal }, connectWebServer);
+      const signedIn = () => host.commands.filter((c) => c.startsWith('USER') || c.startsWith('PASS'));
 
-    const first = (await run(target()).catch((e: unknown) => e)) as WebServerError;
-    expect(first.code).toBe('untrusted-server');
-    expect(first.step).toBe('connect');
-    expect(first.identity).toMatchObject({ kind: 'certificate', fingerprint: host.fingerprint, changed: false });
-    expect(first.identity!.reason).toMatch(/SELF_SIGNED/);
-    expect(signedIn()).toEqual([]);
+      const first = (await run(target()).catch((e: unknown) => e)) as WebServerError;
+      expect(first.code).toBe('untrusted-server');
+      expect(first.step).toBe('connect');
+      expect(first.identity).toMatchObject({ kind: 'certificate', fingerprint: host.fingerprint, changed: false });
+      expect(first.identity!.reason).toMatch(/SELF_SIGNED/);
+      expect(signedIn()).toEqual([]);
 
-    await run(target(first.identity!.fingerprint));
-    expect(readFileSync(join(host.root, 'site/index.html'), 'utf8')).toBe('hi');
+      await run(target(first.identity!.fingerprint));
+      expect(readFileSync(join(host.root, 'site/index.html'), 'utf8')).toBe('hi');
 
-    const accepted = host.fingerprint;
-    const now = host.changeCertificate();
-    const before = signedIn().length;
-    const changed = (await run(target(accepted)).catch((e: unknown) => e)) as WebServerError;
-    expect(changed.code).toBe('untrusted-server');
-    expect(changed.identity).toMatchObject({ kind: 'certificate', fingerprint: now, changed: true });
-    expect(signedIn().length).toBe(before);
-  });
+      const accepted = host.fingerprint;
+      const now = host.changeCertificate();
+      const before = signedIn().length;
+      const changed = (await run(target(accepted)).catch((e: unknown) => e)) as WebServerError;
+      expect(changed.code).toBe('untrusted-server');
+      expect(changed.identity).toMatchObject({ kind: 'certificate', fingerprint: now, changed: true });
+      expect(signedIn().length).toBe(before);
+    }
+  );
 
   it.skipIf(!FTPS_HOST_AVAILABLE)('refuses a plain FTP server without sending the username or password', async () => {
     const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
     hosts.push(host);
     host.plainOnly = true;
     const e = (await uploadToWebServer(
-      { target: { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'site' }, files: build({ 'index.html': 'hi' }), signal: new AbortController().signal },
+      {
+        target: { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'site' },
+        files: build({ 'index.html': 'hi' }),
+        signal: new AbortController().signal
+      },
       connectWebServer
     ).catch((x: unknown) => x)) as WebServerError;
     expect(e).toBeInstanceOf(WebServerError);
@@ -461,7 +579,19 @@ describe('the server identity', () => {
     hosts.push(host);
     host.refuseProtP = true;
     const e = (await uploadToWebServer(
-      { target: { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'site', trustedFingerprint: host.fingerprint }, files: build({ 'index.html': 'hi' }), signal: new AbortController().signal },
+      {
+        target: {
+          protocol: 'ftps',
+          host: '127.0.0.1',
+          port: host.port,
+          username: host.username,
+          password: host.password,
+          folder: 'site',
+          trustedFingerprint: host.fingerprint
+        },
+        files: build({ 'index.html': 'hi' }),
+        signal: new AbortController().signal
+      },
       connectWebServer
     ).catch((x: unknown) => x)) as WebServerError;
     expect(e.code).toBe('unsupported-target');
@@ -475,7 +605,17 @@ describe('the server identity', () => {
  * `peak` has the most under way at once, of each kind and in all. `far.parallel` is how many the folder says it takes.
  * `requests` has each request, as `kind path`.
  */
-function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; unlistable?: Set<string>; links?: Set<string>; noOverwrite?: boolean; noRenameInto?: Set<string>; far?: { parallel?: number } } = {}) {
+function memoryFolder(
+  opts: {
+    ignoreCase?: boolean;
+    unreadable?: Set<string>;
+    unlistable?: Set<string>;
+    links?: Set<string>;
+    noOverwrite?: boolean;
+    noRenameInto?: Set<string>;
+    far?: { parallel?: number };
+  } = {}
+) {
   const key = (p: string) => (opts.ignoreCase ? p.toLowerCase() : p);
   const files = new Map<string, { path: string; bytes: Buffer }>();
   const dirs = new Map<string, string>([['.', '.']]);
@@ -510,8 +650,11 @@ function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; un
     async list(dir) {
       if (!dirs.has(key(dir)) || opts.unlistable?.has(dir)) return null;
       const out = new Map<string, RemoteEntry>();
-      for (const f of files.values()) if (key(parentOf(f.path)) === key(dir)) out.set(f.path.split('/').pop()!, { type: 'file', size: f.bytes.length });
-      for (const d of dirs.values()) if (d !== '.' && key(parentOf(d)) === key(dir)) out.set(d.split('/').pop()!, { type: opts.links?.has(d) ? 'other' : 'dir', size: 0 });
+      for (const f of files.values())
+        if (key(parentOf(f.path)) === key(dir)) out.set(f.path.split('/').pop()!, { type: 'file', size: f.bytes.length });
+      for (const d of dirs.values())
+        if (d !== '.' && key(parentOf(d)) === key(dir))
+          out.set(d.split('/').pop()!, { type: opts.links?.has(d) ? 'other' : 'dir', size: 0 });
       return out;
     },
     async read(path) {
@@ -542,12 +685,21 @@ function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; un
     },
     close() {}
   });
-  return { remote, files, dirs, removed, peak, requests, seed: (path: string, text: string) => files.set(key(path), { path, bytes: Buffer.from(text) }) };
+  return {
+    remote,
+    files,
+    dirs,
+    removed,
+    peak,
+    requests,
+    seed: (path: string, text: string) => files.set(key(path), { path, bytes: Buffer.from(text) })
+  };
 }
 
 describe('the upload against a folder in memory', () => {
   const target: WebServerTarget = { protocol: 'sftp', host: 'example.test', username: 'u', password: 'p', folder: '.' };
-  const run = (remote: RemoteFolder, files: DeployFile[]) => uploadToWebServer({ target, files, signal: new AbortController().signal }, async () => remote);
+  const run = (remote: RemoteFolder, files: DeployFile[]) =>
+    uploadToWebServer({ target, files, signal: new AbortController().signal }, async () => remote);
 
   it('changes nothing when the record is listed but the server will not hand it over', async () => {
     const m = memoryFolder({ unreadable: new Set([PUBLISH_RECORD]) });
@@ -658,7 +810,17 @@ describe('the upload against a folder in memory', () => {
 
   it('uploads a file named __proto__ like any other', async () => {
     const m = memoryFolder();
-    expect(await run(m.remote, build(Object.fromEntries([['__proto__', 'odd but fine'], ['index.html', 'home']])))).toMatchObject({ uploaded: 2 });
+    expect(
+      await run(
+        m.remote,
+        build(
+          Object.fromEntries([
+            ['__proto__', 'odd but fine'],
+            ['index.html', 'home']
+          ])
+        )
+      )
+    ).toMatchObject({ uploaded: 2 });
     expect(m.files.get('__proto__')?.bytes.toString()).toBe('odd but fine');
   });
 
@@ -667,7 +829,10 @@ describe('the upload against a folder in memory', () => {
     await run(m.remote, build({ 'a.html': 'aaaa', 'b.html': 'bbbb' }));
     // An earlier attempt said a.html was going into place, but its temporary file was swept away before it moved.
     const record = JSON.parse(m.files.get(PUBLISH_RECORD)!.bytes.toString());
-    record.pending = { phase: 'applying', puts: { 'a.html': { sha256: sha256(Buffer.from('AAAA')), size: 4, temp: '.a.html.0123456789abcdef.so-part' } } };
+    record.pending = {
+      phase: 'applying',
+      puts: { 'a.html': { sha256: sha256(Buffer.from('AAAA')), size: 4, temp: '.a.html.0123456789abcdef.so-part' } }
+    };
     m.seed(PUBLISH_RECORD, JSON.stringify(record));
     const result = await run(m.remote, build({ 'b.html': 'bbbb' }));
     expect(result.deleted).toBe(1);
@@ -690,7 +855,8 @@ describe('the upload against a folder in memory', () => {
     expect(m.requests.filter((r) => r.startsWith('list '))).toEqual(['list .']);
     const made = m.requests.filter((r) => r.startsWith('mkdir ')).map((r) => r.slice(6));
     expect(made.sort()).toEqual(['assets', 'blog', ...Array.from({ length: 30 }, (_, i) => `blog/post-${i}`)].sort());
-    for (const dir of made) expect(m.requests.indexOf(`mkdir ${dir}`)).toBeLessThan(m.requests.findIndex((r) => r.startsWith(`write ${dir}/`)));
+    for (const dir of made)
+      expect(m.requests.indexOf(`mkdir ${dir}`)).toBeLessThan(m.requests.findIndex((r) => r.startsWith(`write ${dir}/`)));
   });
 
   it('reads the folders of an earlier publish several at a time, and changes them so (#3290)', async () => {
@@ -710,7 +876,10 @@ describe('the upload against a folder in memory', () => {
       ...f,
       read: async () => {
         // On a server that ignores case the two temporary files are one: the first is whole before the second is read.
-        if (f.path === 'about.html') written = [...m.files.values()].filter((v) => /^\.About\.html\.[0-9a-f]{16}\.so-part$/.test(v.path)).map((v) => v.bytes.toString());
+        if (f.path === 'about.html')
+          written = [...m.files.values()]
+            .filter((v) => /^\.About\.html\.[0-9a-f]{16}\.so-part$/.test(v.path))
+            .map((v) => v.bytes.toString());
         return f.read();
       }
     }));
@@ -803,7 +972,9 @@ describe('the upload against a folder in memory', () => {
       },
       close: () => void closed++
     };
-    const e = (await uploadToWebServer({ target, files: blog(12, 'edited'), signal: controller.signal }, async () => canceling).catch((x: unknown) => x)) as WebServerError;
+    const e = (await uploadToWebServer({ target, files: blog(12, 'edited'), signal: controller.signal }, async () => canceling).catch(
+      (x: unknown) => x
+    )) as WebServerError;
     expect(e.code).toBe('outcome-unknown');
     // The connection is closed at once, and nothing more is put in place after it.
     expect(closedOnAbort).toBeGreaterThan(0);
@@ -829,8 +1000,17 @@ describe('the upload against a folder in memory', () => {
 });
 
 describe('sending several files at a time (#3290)', () => {
-  const targetOf = (host: SftpHost | FtpsHost, protocol: 'sftp' | 'ftps'): WebServerTarget => ({ protocol, host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'site', trustedFingerprint: host.fingerprint });
-  const publish = (host: SftpHost | FtpsHost, protocol: 'sftp' | 'ftps', files: DeployFile[]) => uploadToWebServer({ target: targetOf(host, protocol), files, signal: new AbortController().signal }, connectWebServer);
+  const targetOf = (host: SftpHost | FtpsHost, protocol: 'sftp' | 'ftps'): WebServerTarget => ({
+    protocol,
+    host: '127.0.0.1',
+    port: host.port,
+    username: host.username,
+    password: host.password,
+    folder: 'site',
+    trustedFingerprint: host.fingerprint
+  });
+  const publish = (host: SftpHost | FtpsHost, protocol: 'sftp' | 'ftps', files: DeployFile[]) =>
+    uploadToWebServer({ target: targetOf(host, protocol), files, signal: new AbortController().signal }, connectWebServer);
   const intact = async (host: SftpHost | FtpsHost, files: DeployFile[]) => {
     for (const f of files) expect(readFileSync(join(host.root, 'site', f.path)).equals(await f.read()), f.path).toBe(true);
     expect(tree(join(host.root, 'site')).filter((p) => p.includes('.so-'))).toEqual([]);
@@ -860,7 +1040,11 @@ describe('sending several files at a time (#3290)', () => {
     const bytes = clip();
     const files = build({ 'media/clip.mp4': bytes });
     const media = join(host.root, 'site', 'media');
-    const part = () => join(media, readdirSync(media).find((n) => n.endsWith('.so-part'))!);
+    const part = () =>
+      join(
+        media,
+        readdirSync(media).find((n) => n.endsWith('.so-part'))!
+      );
     const piece = 31 * 1024;
     // The fourth piece is refused while the pieces after it, already sent, are written.
     host.failWriteAt = { name: 'clip.mp4', offset: 3 * piece };
@@ -874,7 +1058,9 @@ describe('sending several files at a time (#3290)', () => {
     // file is sent whole.
     host.failWriteAt = { name: 'clip.mp4', offset: 5 * piece };
     await publish(host, 'sftp', files);
-    const writes = host.requests.filter((r) => /^(OPEN|TRUNCATE) /.test(r) && r.includes('/.clip.mp4.')).map((r) => r.split(' ').slice(0, 2).join(' '));
+    const writes = host.requests
+      .filter((r) => /^(OPEN|TRUNCATE) /.test(r) && r.includes('/.clip.mp4.'))
+      .map((r) => r.split(' ').slice(0, 2).join(' '));
     expect(writes).toEqual(['OPEN w', `TRUNCATE ${3 * piece}`, 'OPEN r', 'OPEN r+', `TRUNCATE ${5 * piece}`, 'OPEN w']);
     await intact(host, files);
   });
@@ -986,22 +1172,25 @@ describe('sending several files at a time (#3290)', () => {
     expect(host.turnedAway).toBe(1);
   });
 
-  it.skipIf(!FTPS_HOST_AVAILABLE)('finishes the files under way on its other FTPS connections when one drops, and picks the cut one up where it stopped', async () => {
-    const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
-    hosts.push(host);
-    // One connection drops part way through a clip while another is receiving one too.
-    host.dropOneConnection = true;
-    host.dropAfterBytes = 200 * 1024;
-    const clips = Object.fromEntries(['a', 'b', 'c', 'd'].map((n, i) => [`media/${n}.mp4`, clip().map((b) => b ^ i)]));
-    const files = build({ ...clips, 'index.html': 'home' });
-    expect(await publish(host, 'ftps', files)).toMatchObject({ uploaded: 5 });
-    await intact(host, files);
-    // Only the clip the drop cut is picked up where it stopped: every other went on to the end on its own connection.
-    expect(host.commands.filter((c) => c.startsWith('APPE '))).toHaveLength(1);
-    const sends = sent(host);
-    expect(new Set(sends).size).toBe(sends.length);
-    for (const n of ['a', 'b', 'c', 'd']) expect(bytesFor(host, `${n}.mp4`), n).toBe(600 * 1024);
-  });
+  it.skipIf(!FTPS_HOST_AVAILABLE)(
+    'finishes the files under way on its other FTPS connections when one drops, and picks the cut one up where it stopped',
+    async () => {
+      const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
+      hosts.push(host);
+      // One connection drops part way through a clip while another is receiving one too.
+      host.dropOneConnection = true;
+      host.dropAfterBytes = 200 * 1024;
+      const clips = Object.fromEntries(['a', 'b', 'c', 'd'].map((n, i) => [`media/${n}.mp4`, clip().map((b) => b ^ i)]));
+      const files = build({ ...clips, 'index.html': 'home' });
+      expect(await publish(host, 'ftps', files)).toMatchObject({ uploaded: 5 });
+      await intact(host, files);
+      // Only the clip the drop cut is picked up where it stopped: every other went on to the end on its own connection.
+      expect(host.commands.filter((c) => c.startsWith('APPE '))).toHaveLength(1);
+      const sends = sent(host);
+      expect(new Set(sends).size).toBe(sends.length);
+      for (const n of ['a', 'b', 'c', 'd']) expect(bytesFor(host, `${n}.mp4`), n).toBe(600 * 1024);
+    }
+  );
 });
 
 describe('inParallel (#3290)', () => {
@@ -1129,7 +1318,14 @@ describe('a Node.js app’s folder', () => {
   const target: WebServerTarget = { protocol: 'sftp', host: 'example.test', username: 'books', password: 'p', folder: APP };
   /** adapter-node's build as an app's folder (node-server-layout.ts), with the page's text. */
   const appBuild = (home = 'Home') =>
-    build({ 'app.cjs': "import('./index.js');\n", 'package.json': '{"type":"module"}\n', 'index.js': 'export {};\n', 'server/index.js': 'export {};\n', 'client/_app/app.js': 'start();\n', 'prerendered/index.html': `<h1>${home}</h1>` });
+    build({
+      'app.cjs': "import('./index.js');\n",
+      'package.json': '{"type":"module"}\n',
+      'index.js': 'export {};\n',
+      'server/index.js': 'export {};\n',
+      'client/_app/app.js': 'start();\n',
+      'prerendered/index.html': `<h1>${home}</h1>`
+    });
   /** A folder in memory with the app's folder made, as cPanel makes it with the app. */
   const appFolder = () => {
     const m = memoryFolder();
@@ -1139,7 +1335,17 @@ describe('a Node.js app’s folder', () => {
   };
   const backups: Array<Array<{ path: string; bytes: Buffer }>> = [];
   const send = (remote: RemoteFolder | (() => RemoteFolder), files: DeployFile[], extra: Partial<WebServerUploadRequest> = {}) =>
-    uploadToWebServer({ target, files, signal: new AbortController().signal, app: true, existingSite: { owner: 'project-1', replace: false, backup: async (kept) => void backups.push(kept) }, ...extra }, async () => (typeof remote === 'function' ? remote() : remote));
+    uploadToWebServer(
+      {
+        target,
+        files,
+        signal: new AbortController().signal,
+        app: true,
+        existingSite: { owner: 'project-1', replace: false, backup: async (kept) => void backups.push(kept) },
+        ...extra
+      },
+      async () => (typeof remote === 'function' ? remote() : remote)
+    );
   const at = (path: string) => `${APP}/${path}`;
   const restartFile = at(NODE_APP_RESTART_FILE);
   afterEach(() => void backups.splice(0));
@@ -1148,10 +1354,33 @@ describe('a Node.js app’s folder', () => {
     const m = appFolder();
     // Builder's record as it is when the restart file is written: every file of the build, and no upload under way.
     let recordAtRestart: { files: Record<string, unknown>; pending?: unknown } | null = null;
-    await send({ ...m.remote, write: async (path, bytes) => ((path === restartFile && (recordAtRestart = JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()))), m.remote.write(path, bytes)) }, appBuild());
-    expect(Object.keys(recordAtRestart!.files).sort()).toEqual(appBuild().map((f) => f.path).sort());
+    await send(
+      {
+        ...m.remote,
+        write: async (path, bytes) => (
+          path === restartFile && (recordAtRestart = JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString())),
+          m.remote.write(path, bytes)
+        )
+      },
+      appBuild()
+    );
+    expect(Object.keys(recordAtRestart!.files).sort()).toEqual(
+      appBuild()
+        .map((f) => f.path)
+        .sort()
+    );
     expect(recordAtRestart!.pending).toBeUndefined();
-    expect([...m.files.keys()].filter((k) => k.startsWith(`${APP}/`) && !k.includes(PUBLISH_RECORD)).sort()).toEqual([at('app.cjs'), at('client/_app/app.js'), at('index.js'), at('package.json'), at('prerendered/index.html'), at('server/index.js'), restartFile].sort());
+    expect([...m.files.keys()].filter((k) => k.startsWith(`${APP}/`) && !k.includes(PUBLISH_RECORD)).sort()).toEqual(
+      [
+        at('app.cjs'),
+        at('client/_app/app.js'),
+        at('index.js'),
+        at('package.json'),
+        at('prerendered/index.html'),
+        at('server/index.js'),
+        restartFile
+      ].sort()
+    );
     // tmp/ is made for it, and the restart file written last of all: after every file is in place and the record says so.
     const restart = m.requests.indexOf(`write ${restartFile}`);
     expect(m.requests.indexOf(`mkdir ${at('tmp')}`)).toBeGreaterThan(-1);
@@ -1236,8 +1465,15 @@ describe('a Node.js app’s folder', () => {
   it('never writes the release through a link, and asks no restart then', async () => {
     const link = memoryFolder({ links: new Set([at(NODE_APP_RELEASE_FILE)]) });
     for (const dir of ['apps', APP, at('tmp'), at(NODE_APP_RELEASE_FILE)]) link.dirs.set(dir, dir);
-    const e = (await send(link.remote, appBuild(), { release: { release: newRelease(), deployId: 'ws_00000000000000b1' } }).catch((x: unknown) => x)) as WebServerError;
-    expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true, message: expect.stringContaining(`(${NODE_APP_RELEASE_FILE} in the app’s folder is not a plain file)`) });
+    const e = (await send(link.remote, appBuild(), { release: { release: newRelease(), deployId: 'ws_00000000000000b1' } }).catch(
+      (x: unknown) => x
+    )) as WebServerError;
+    expect(e).toMatchObject({
+      code: 'failed',
+      step: 'restart',
+      live: true,
+      message: expect.stringContaining(`(${NODE_APP_RELEASE_FILE} in the app’s folder is not a plain file)`)
+    });
     expect(link.requests.filter((r) => r.startsWith(`write ${at('tmp/')}`))).toEqual([]);
   });
 
@@ -1245,7 +1481,8 @@ describe('a Node.js app’s folder', () => {
     const m = appFolder();
     const published = { release: newRelease(), deployId: 'ws_00000000000000c1' };
     const done = await send(m.remote, appBuild(), { release: published });
-    const restartAgain = (deployId: string, remote: RemoteFolder = m.remote) => restartWebServerApp({ target, deployId, signal: new AbortController().signal }, async () => remote);
+    const restartAgain = (deployId: string, remote: RemoteFolder = m.remote) =>
+      restartWebServerApp({ target, deployId, signal: new AbortController().signal }, async () => remote);
     m.requests.splice(0);
     await new Promise((resolve) => setTimeout(resolve, 5));
     const before = m.files.get(restartFile)!.bytes.toString();
@@ -1256,35 +1493,74 @@ describe('a Node.js app’s folder', () => {
     // Not for another publish's, nor once another has named its release or begun its upload there since.
     const refusals: Array<[string, () => void]> = [
       ['another publish', () => undefined],
-      ['another release', () => m.seed(at(NODE_APP_RELEASE_FILE), m.files.get(at(NODE_APP_RELEASE_FILE))!.bytes.toString().replace(published.deployId, 'ws_00000000000000c2'))],
+      [
+        'another release',
+        () =>
+          m.seed(
+            at(NODE_APP_RELEASE_FILE),
+            m.files.get(at(NODE_APP_RELEASE_FILE))!.bytes.toString().replace(published.deployId, 'ws_00000000000000c2')
+          )
+      ],
       ['no release', () => m.files.delete(at(NODE_APP_RELEASE_FILE))],
-      ['an upload under way', () => m.seed(at(PUBLISH_RECORD), JSON.stringify({ ...JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()), pending: { phase: 'staging', puts: {} } }))],
+      [
+        'an upload under way',
+        () =>
+          m.seed(
+            at(PUBLISH_RECORD),
+            JSON.stringify({ ...JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()), pending: { phase: 'staging', puts: {} } })
+          )
+      ],
       // The record of the files another publish's, though the release file still names this one.
-      ['another record', () => m.seed(at(PUBLISH_RECORD), JSON.stringify({ ...JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()), deployId: 'ws_00000000000000c3' }))],
+      [
+        'another record',
+        () =>
+          m.seed(
+            at(PUBLISH_RECORD),
+            JSON.stringify({ ...JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()), deployId: 'ws_00000000000000c3' })
+          )
+      ],
       // A second release file the server would take for the same one, in another case.
-      ['a second release file', () => m.seed(at(NODE_APP_RELEASE_FILE.toUpperCase().replace('TMP/', 'tmp/')), m.files.get(at(NODE_APP_RELEASE_FILE))!.bytes.toString())]
+      [
+        'a second release file',
+        () =>
+          m.seed(at(NODE_APP_RELEASE_FILE.toUpperCase().replace('TMP/', 'tmp/')), m.files.get(at(NODE_APP_RELEASE_FILE))!.bytes.toString())
+      ]
     ];
     const kept = new Map([...m.files].map(([k, v]) => [k, v.bytes]));
     for (const [what, change] of refusals) {
       for (const [k, bytes] of kept) m.seed(k, bytes.toString());
       change();
       m.requests.splice(0);
-      const e = (await restartAgain(what === 'another publish' ? 'ws_00000000000000c9' : published.deployId).catch((x: unknown) => x)) as WebServerError;
-      expect(e, what).toMatchObject({ code: 'failed', step: 'folder', message: `The app’s folder ${APP} no longer holds just what this publish put there, so the app wasn’t asked to restart. Publish again to put the website there and restart it.` });
-      expect(m.requests.filter((r) => /^(write|append|mkdir|rename|remove) /.test(r)), what).toEqual([]);
+      const e = (await restartAgain(what === 'another publish' ? 'ws_00000000000000c9' : published.deployId).catch(
+        (x: unknown) => x
+      )) as WebServerError;
+      expect(e, what).toMatchObject({
+        code: 'failed',
+        step: 'folder',
+        message: `The app’s folder ${APP} no longer holds just what this publish put there, so the app wasn’t asked to restart. Publish again to put the website there and restart it.`
+      });
+      expect(
+        m.requests.filter((r) => /^(write|append|mkdir|rename|remove) /.test(r)),
+        what
+      ).toEqual([]);
     }
     // Nor through a link where the release file is: it names whatever it points at.
     const link = memoryFolder({ links: new Set([at(NODE_APP_RELEASE_FILE)]) });
     for (const [k, bytes] of kept) link.seed(k, bytes.toString());
     // Listed as a link, while what it points at reads as this very publish's release.
     for (const dir of ['apps', APP, at('tmp'), at(NODE_APP_RELEASE_FILE)]) link.dirs.set(dir, dir);
-    expect(readReleaseFile(Buffer.from(await link.remote.read(at(NODE_APP_RELEASE_FILE)) ?? ''))).toMatchObject({ deployId: published.deployId });
+    expect(readReleaseFile(Buffer.from((await link.remote.read(at(NODE_APP_RELEASE_FILE))) ?? ''))).toMatchObject({
+      deployId: published.deployId
+    });
     expect(await restartAgain(published.deployId, link.remote).catch((x: unknown) => x)).toMatchObject({ code: 'failed', step: 'folder' });
     expect(link.requests.filter((r) => /^(write|append|mkdir|rename|remove) /.test(r))).toEqual([]);
     // Nor an app folder gone since.
     const gone = memoryFolder();
     gone.dirs.set('apps', 'apps');
-    expect(await restartAgain(published.deployId, gone.remote).catch((x: unknown) => x)).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
+    expect(await restartAgain(published.deployId, gone.remote).catch((x: unknown) => x)).toMatchObject({
+      code: 'not-found',
+      message: appFolderMissingMessage(APP)
+    });
   });
 
   it('asks again on the connection made again when it drops as the app is asked to restart, sending no file twice', async () => {
@@ -1329,7 +1605,13 @@ describe('a Node.js app’s folder', () => {
     // Canceled before any file was in place: nothing changed, and nothing is said of a restart.
     const early = appFolder();
     const before = new AbortController();
-    const first: RemoteFolder = { ...early.remote, write: async (path, bytes) => (path.includes('.so-part') ? (before.abort(), Promise.reject(new ConnectionLost('the connection was closed'))) : early.remote.write(path, bytes)) };
+    const first: RemoteFolder = {
+      ...early.remote,
+      write: async (path, bytes) =>
+        path.includes('.so-part')
+          ? (before.abort(), Promise.reject(new ConnectionLost('the connection was closed')))
+          : early.remote.write(path, bytes)
+    };
     expect(await send(first, appBuild(), { signal: before.signal }).catch((x: unknown) => x)).toMatchObject({ code: 'cancelled' });
   });
 
@@ -1341,7 +1623,8 @@ describe('a Node.js app’s folder', () => {
       return {
         ...m.remote,
         list: async (dir) => (second && dir === APP ? Promise.reject(new Error('Failure')) : m.remote.list(dir)),
-        write: async (path, bytes) => (path === restartFile && !second ? Promise.reject(new ConnectionLost('the connection was closed')) : m.remote.write(path, bytes))
+        write: async (path, bytes) =>
+          path === restartFile && !second ? Promise.reject(new ConnectionLost('the connection was closed')) : m.remote.write(path, bytes)
       };
     };
     const e = (await send(failing, appBuild()).catch((x: unknown) => x)) as WebServerError;
@@ -1356,7 +1639,9 @@ describe('a Node.js app’s folder', () => {
     const e = (await send(m.remote, appBuild()).catch((x: unknown) => x)) as WebServerError;
     expect(e).toBeInstanceOf(WebServerError);
     expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true });
-    expect(e.message).toMatch(/^The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart \(tmp in the app’s folder is not a plain folder\).*restart the app in cPanel’s Setup Node\.js App\.$/);
+    expect(e.message).toMatch(
+      /^The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart \(tmp in the app’s folder is not a plain folder\).*restart the app in cPanel’s Setup Node\.js App\.$/
+    );
     expect(m.files.get(at('prerendered/index.html'))?.bytes.toString()).toBe('<h1>Home</h1>');
 
     // A restart file that is a link is never written through.
@@ -1369,10 +1654,18 @@ describe('a Node.js app’s folder', () => {
     // In another case, as a server that ignores case would follow it; and in a tmp folder that won't list what is in it.
     const cased = memoryFolder({ links: new Set([at('tmp/Restart.txt')]) });
     for (const dir of ['apps', APP, at('tmp'), at('tmp/Restart.txt')]) cased.dirs.set(dir, dir);
-    expect(await send(cased.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({ code: 'failed', step: 'restart', message: expect.stringContaining('is not a plain file') });
+    expect(await send(cased.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({
+      code: 'failed',
+      step: 'restart',
+      message: expect.stringContaining('is not a plain file')
+    });
     const hidden = memoryFolder({ unlistable: new Set([at('tmp')]) });
     for (const dir of ['apps', APP, at('tmp')]) hidden.dirs.set(dir, dir);
-    expect(await send(hidden.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({ code: 'failed', step: 'restart', message: expect.stringContaining('(tmp in the app’s folder can’t be listed)') });
+    expect(await send(hidden.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({
+      code: 'failed',
+      step: 'restart',
+      message: expect.stringContaining('(tmp in the app’s folder can’t be listed)')
+    });
     expect([...cased.requests, ...hidden.requests].filter((r) => r.startsWith(`write ${at('tmp/')}`))).toEqual([]);
   });
 
@@ -1385,23 +1678,36 @@ describe('a Node.js app’s folder', () => {
     expect(e.message).toContain('FTP account limited to one folder');
     expect(m.requests.filter((r) => /^(write|mkdir|rename|remove) /.test(r))).toEqual([]);
     // Test and connect, and the look before a publish is built, say the same, and make nothing either.
-    const test = (await testWebServer(target, async () => m.remote, new AbortController().signal, { app: true, makeFolder: true }).catch((x: unknown) => x)) as WebServerError;
+    const test = (await testWebServer(target, async () => m.remote, new AbortController().signal, { app: true, makeFolder: true }).catch(
+      (x: unknown) => x
+    )) as WebServerError;
     expect(test).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
     expect(test.constructor).toBe(WebServerError);
-    const looked = (await inspectWebServer(target, async () => m.remote, new AbortController().signal, 'project-1', undefined, true).catch((x: unknown) => x)) as WebServerError;
+    const looked = (await inspectWebServer(target, async () => m.remote, new AbortController().signal, 'project-1', undefined, true).catch(
+      (x: unknown) => x
+    )) as WebServerError;
     expect(looked).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
     expect(m.requests.filter((r) => /^(write|mkdir|rename|remove) /.test(r))).toEqual([]);
-    expect(looked.message).toBe('SiteOrigin Builder can’t open the app’s folder apps/books with this connection. Check it is the Application root cPanel’s Setup Node.js App shows for the app. An FTP account limited to one folder can’t reach an app outside that folder: sign in with your cPanel account’s own user name instead.');
+    expect(looked.message).toBe(
+      'SiteOrigin Builder can’t open the app’s folder apps/books with this connection. Check it is the Application root cPanel’s Setup Node.js App shows for the app. An FTP account limited to one folder can’t reach an app outside that folder: sign in with your cPanel account’s own user name instead.'
+    );
 
     // Not made either below a folder that is there, where a static site's folder would be.
     const parent = memoryFolder();
     parent.dirs.set('apps', 'apps');
-    expect(await send(parent.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
+    expect(await send(parent.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({
+      code: 'not-found',
+      message: appFolderMissingMessage(APP)
+    });
     expect(parent.requests.filter((r) => /^(write|mkdir|rename|remove) /.test(r))).toEqual([]);
 
     // A folder the server refuses this account (SFTP's permission denied) is said the same way, not as the server's reply.
     const refusing = appFolder();
-    const refused: RemoteFolder = { ...refusing.remote, list: async (dir) => (dir === APP ? Promise.reject(Object.assign(new FolderRefused('Permission denied'), { code: 3 })) : refusing.remote.list(dir)) };
+    const refused: RemoteFolder = {
+      ...refusing.remote,
+      list: async (dir) =>
+        dir === APP ? Promise.reject(Object.assign(new FolderRefused('Permission denied'), { code: 3 })) : refusing.remote.list(dir)
+    };
     for (const attempt of [
       send(refused, appBuild()),
       testWebServer(target, async () => refused, new AbortController().signal, { app: true }),
@@ -1416,7 +1722,15 @@ describe('a Node.js app’s folder', () => {
   it('leaves alone what cPanel keeps there, even what an earlier static publish to the folder put there', async () => {
     const m = appFolder();
     // A static site published there first, by the same project: its public/health.txt is Passenger's to serve now.
-    await uploadToWebServer({ target, files: build({ 'index.html': 'old', 'public/health.txt': 'ok\n' }), signal: new AbortController().signal, existingSite: { owner: 'project-1', replace: false, backup: async () => undefined } }, async () => m.remote);
+    await uploadToWebServer(
+      {
+        target,
+        files: build({ 'index.html': 'old', 'public/health.txt': 'ok\n' }),
+        signal: new AbortController().signal,
+        existingSite: { owner: 'project-1', replace: false, backup: async () => undefined }
+      },
+      async () => m.remote
+    );
     m.dirs.set(at('node_modules'), at('node_modules'));
     m.seed(at('stderr.log'), 'App started');
     m.seed(at('.htaccess'), 'PassengerAppRoot /home/books/apps/books\n');
@@ -1425,7 +1739,9 @@ describe('a Node.js app’s folder', () => {
     expect(m.files.get(at('stderr.log'))?.bytes.toString()).toBe('App started');
     expect(m.files.get(at('.htaccess'))?.bytes.toString()).toContain('PassengerAppRoot');
     expect(m.files.has(at('index.html'))).toBe(false);
-    expect(m.removed.filter((p) => !p.includes('.so-') && !p.includes(PUBLISH_RECORD) && !p.includes('siteorigin-write-test-'))).toEqual([at('index.html')]);
+    expect(m.removed.filter((p) => !p.includes('.so-') && !p.includes(PUBLISH_RECORD) && !p.includes('siteorigin-write-test-'))).toEqual([
+      at('index.html')
+    ]);
     // Let go of: the next build without it never deletes it either.
     expect(Object.keys(JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()).files)).not.toContain('public/health.txt');
     expect(backups.flat().map((f) => f.path)).toEqual([]);
@@ -1434,7 +1750,15 @@ describe('a Node.js app’s folder', () => {
 
   it('puts back a file of the host’s that an interrupted static publish moved aside, then lets go of it', async () => {
     const m = appFolder();
-    await uploadToWebServer({ target, files: build({ 'index.html': 'old', 'public/health.txt': 'ok\n' }), signal: new AbortController().signal, existingSite: { owner: 'project-1', replace: false, backup: async () => undefined } }, async () => m.remote);
+    await uploadToWebServer(
+      {
+        target,
+        files: build({ 'index.html': 'old', 'public/health.txt': 'ok\n' }),
+        signal: new AbortController().signal,
+        existingSite: { owner: 'project-1', replace: false, backup: async () => undefined }
+      },
+      async () => m.remote
+    );
     // Dropped while public/health.txt was being replaced, on a server that won't rename over a file: the old one moved
     // aside, the new one whole beside it, and nothing in its place.
     const temp = 'public/.health.txt.0123456789abcdef.so-part';
@@ -1454,10 +1778,21 @@ describe('a Node.js app’s folder', () => {
 
   it('never deletes a file of the host’s that an interrupted static publish had already put in place', async () => {
     const m = appFolder();
-    await uploadToWebServer({ target, files: build({ 'index.html': 'old', 'public/health.txt': 'ok\n' }), signal: new AbortController().signal, existingSite: { owner: 'project-1', replace: false, backup: async () => undefined } }, async () => m.remote);
+    await uploadToWebServer(
+      {
+        target,
+        files: build({ 'index.html': 'old', 'public/health.txt': 'ok\n' }),
+        signal: new AbortController().signal,
+        existingSite: { owner: 'project-1', replace: false, backup: async () => undefined }
+      },
+      async () => m.remote
+    );
     // Dropped once the new public/health.txt was renamed into place, before the record said so.
     const record = JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString());
-    record.pending = { phase: 'applying', puts: { 'public/health.txt': { sha256: sha256(Buffer.from('new\n')), size: 4, temp: 'public/.health.txt.0123456789abcdef.so-part' } } };
+    record.pending = {
+      phase: 'applying',
+      puts: { 'public/health.txt': { sha256: sha256(Buffer.from('new\n')), size: 4, temp: 'public/.health.txt.0123456789abcdef.so-part' } }
+    };
     m.seed(at(PUBLISH_RECORD), JSON.stringify(record));
     m.seed(at('public/health.txt'), 'new\n');
     await send(m.remote, appBuild());
@@ -1478,10 +1813,14 @@ describe('a Node.js app’s folder', () => {
     const e = (await send(own.remote, appBuild()).catch((x: unknown) => x)) as ExistingSiteError;
     expect(e).toBeInstanceOf(ExistingSiteError);
     expect(e.found).toEqual(['package.json']);
-    expect(e.message).toBe('The app’s folder apps/books on the server already holds an app of its own (package.json), so nothing was uploaded. Replace it to publish there: Builder backs up the files it replaces first, and leaves the rest of the folder as it is.');
+    expect(e.message).toBe(
+      'The app’s folder apps/books on the server already holds an app of its own (package.json), so nothing was uploaded. Replace it to publish there: Builder backs up the files it replaces first, and leaves the rest of the folder as it is.'
+    );
     expect(own.files.has(restartFile)).toBe(false);
     // At the author's word: its package.json backed up and replaced, its own files left as they are.
-    await send(own.remote, appBuild(), { existingSite: { owner: 'project-1', replace: true, backup: async (kept) => void backups.push(kept) } });
+    await send(own.remote, appBuild(), {
+      existingSite: { owner: 'project-1', replace: true, backup: async (kept) => void backups.push(kept) }
+    });
     expect(own.files.get(at('server.js'))?.bytes.toString()).toBe('listen();');
     expect(backups.flat().map((f) => f.path)).toContain('package.json');
     expect(own.files.has(restartFile)).toBe(true);
@@ -1494,14 +1833,26 @@ describe('a Node.js app’s folder', () => {
     expect(e).toBeInstanceOf(ExistingSiteError);
     expect(e.found).toEqual(['app.cjs']);
     expect(own.requests.filter((r) => /^(write|append|mkdir|rename|remove) /.test(r) && !r.includes('siteorigin-write-test-'))).toEqual([]);
-    expect((await inspectWebServer(target, async () => own.remote, new AbortController().signal, 'project-1', undefined, true)).found).toEqual(['app.cjs']);
+    expect(
+      (await inspectWebServer(target, async () => own.remote, new AbortController().signal, 'project-1', undefined, true)).found
+    ).toEqual(['app.cjs']);
   });
 
   it('asks about an app set up where this project published a static site before', async () => {
     const m = appFolder();
-    await uploadToWebServer({ target, files: build({ 'index.html': 'old' }), signal: new AbortController().signal, existingSite: { owner: 'project-1', replace: false, backup: async () => undefined } }, async () => m.remote);
+    await uploadToWebServer(
+      {
+        target,
+        files: build({ 'index.html': 'old' }),
+        signal: new AbortController().signal,
+        existingSite: { owner: 'project-1', replace: false, backup: async () => undefined }
+      },
+      async () => m.remote
+    );
     m.seed(at('package.json'), '{"name":"my-api"}');
-    expect((await inspectWebServer(target, async () => m.remote, new AbortController().signal, 'project-1', undefined, true)).found).toEqual(['package.json']);
+    expect(
+      (await inspectWebServer(target, async () => m.remote, new AbortController().signal, 'project-1', undefined, true)).found
+    ).toEqual(['package.json']);
     const e = (await send(m.remote, appBuild()).catch((x: unknown) => x)) as ExistingSiteError;
     expect(e).toBeInstanceOf(ExistingSiteError);
     expect(e.found).toEqual(['package.json']);

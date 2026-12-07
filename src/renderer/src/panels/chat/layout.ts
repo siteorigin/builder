@@ -1,5 +1,3 @@
-
-
 /** Pins a question card's question at its top while the card scrolls, as long as it is short enough to leave the answers
  * most of the card (a long one scrolls away with them), and keeps `--question-head` at its height, so a focused answer
  * comes into view below it. A ref for the question's element. */
@@ -16,7 +14,8 @@ export function measureQuestion(el: HTMLElement | null) {
 }
 
 /** Marks a question card scrolled, so its pinned question shows the edge of what passes under it. */
-export const markScrolled = (e: { currentTarget: HTMLElement }) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0);
+export const markScrolled = (e: { currentTarget: HTMLElement }) =>
+  e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0);
 
 /** How close to the end of the log counts as being at the end. */
 export const FOLLOW_PX = 48;

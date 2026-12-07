@@ -9,15 +9,21 @@ const { app, win, errors } = await launch(WORK);
 await win.screenshot({ path: join(OUT, '01-welcome.png') });
 
 step('an automated launch stores API keys in a user-only local file, never the OS keychain');
-const saved = await win.evaluate(async () => (await window.builder.ai.setKey('anthropic', 'sk-ant-test')).find((p) => p.id === 'anthropic'));
+const saved = await win.evaluate(async () =>
+  (await window.builder.ai.setKey('anthropic', 'sk-ant-test')).find((p) => p.id === 'anthropic')
+);
 assert.equal(saved.configured, true, 'the saved key is reported as configured');
 const keyFile = join(WORK, 'userdata', 'api-keys.json');
 assert.equal(JSON.parse(readFileSync(keyFile, 'utf8')).anthropic, 'sk-ant-test', 'the key is stored in api-keys.json');
-if (process.platform !== 'win32') assert.equal((statSync(keyFile).mode & 0o777).toString(8), '600', 'api-keys.json is readable only by the user');
+if (process.platform !== 'win32')
+  assert.equal((statSync(keyFile).mode & 0o777).toString(8), '600', 'api-keys.json is readable only by the user');
 step('an automated launch never encrypts them, nor can it be made to');
 {
   const before = readFileSync(keyFile, 'utf8');
-  const asked = await win.evaluate(async () => [await window.builder.app.credentialProtection(), await window.builder.app.setCredentialProtection(true)]);
+  const asked = await win.evaluate(async () => [
+    await window.builder.app.credentialProtection(),
+    await window.builder.app.setCredentialProtection(true)
+  ]);
   assert.deepEqual(asked[0], { on: false, available: false, problem: null }, 'protection is off, and not this launch’s to change');
   assert.equal(asked[1].on, false, 'protection stays off');
   assert.match(asked[1].failed, /automated launch never uses/, 'turning it on says why it did not');
@@ -29,13 +35,21 @@ assert.equal(cleared.configured, false, 'the key is reported as removed');
 assert.equal(JSON.parse(readFileSync(keyFile, 'utf8')).anthropic, undefined, 'the key is removed from api-keys.json');
 
 step('create a project');
-await win.getByRole('button', { name: /New project/ }).first().click();
+await win
+  .getByRole('button', { name: /New project/ })
+  .first()
+  .click();
 await win.waitForSelector('.modal');
 await win.fill('input[placeholder^="For example"]', 'Harbour Lane Studio');
 await win.screenshot({ path: join(OUT, '02-new-project.png') });
 // The folder picker is a native dialog; create through the same IPC call the dialog uses.
 const t0 = Date.now();
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 console.log('created and previewed in', Date.now() - t0, 'ms');
 await win.screenshot({ path: join(OUT, '03-editor.png') });
 
@@ -57,15 +71,26 @@ step('the hidden window keeps drawing: the editor and its preview each get anima
 }
 const samples = Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets);
 assert.ok(samples.length, 'the sample images are in the library');
-assert.deepEqual(samples.filter((a) => 'originalName' in a).map((a) => a.id), [], 'a bundled sample is no file of the author’s, so none has an original name');
+assert.deepEqual(
+  samples.filter((a) => 'originalName' in a).map((a) => a.id),
+  [],
+  'a bundled sample is no file of the author’s, so none has an original name'
+);
 
-step('the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own, at its setup with no provider connected (#696, #2895, #2964, #2965)');
+step(
+  'the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own, at its setup with no provider connected (#696, #2895, #2964, #2965)'
+);
 // The right rail holds AI, then the right panel's views, and the right panel has no tabs of its own.
 const rightRail = win.getByRole('toolbar', { name: 'Right panels' });
-assert.deepEqual(await rightRail.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label'))), ['AI', 'Inspector', 'Site styles']);
+assert.deepEqual(await rightRail.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label'))), [
+  'AI',
+  'Inspector',
+  'Site styles'
+]);
 assert.equal(await win.locator('#editor-dock [role="tab"]').count(), 0);
 /** The right panel's view the right rail presses: what the window shows. */
-const selectedTab = () => win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]').getAttribute('data-rail');
+const selectedTab = () =>
+  win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]').getAttribute('data-rail');
 // The harness's 1440px window is narrower than the one the app opens at: a new project shows the sidebar alone, the
 // right panel waiting for the first pick on the page (#3765). Asked for, it opens on the Inspector.
 const aiToggle = win.locator('.rail-right [data-rail="ai"]');
@@ -105,7 +130,10 @@ for (const theme of ['light', 'dark']) {
   assert.equal(c.ai.colour, c.want, `the AI icon is in the accent colour (${theme})`);
   for (const view of ['styles']) assert.notEqual(c[view].colour, c.want, `the ${view} icon stays plain (${theme})`);
 }
-await win.evaluate((a) => (a === null ? delete document.documentElement.dataset.appearance : (document.documentElement.dataset.appearance = a)), appearance);
+await win.evaluate(
+  (a) => (a === null ? delete document.documentElement.dataset.appearance : (document.documentElement.dataset.appearance = a)),
+  appearance
+);
 
 step('the arrow keys move through the right rail in that order, and Enter shows the focused view');
 await rightRail.getByRole('button', { name: 'Inspector', exact: true }).focus();
@@ -154,7 +182,13 @@ step('a view chosen in the project is the one it reopens on, and so is the AI co
 const projectDir = (await win.evaluate(() => window.builder.project.snapshot())).dir;
 await rightRail.getByRole('button', { name: 'Site styles', exact: true }).click();
 await eventually(async () => assert.equal(await selectedTab(), 'styles'));
-await eventually(() => assert.deepEqual((({ rightTab, aiOpen }) => ({ rightTab, aiOpen }))(JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'workspace.json'), 'utf8'))), { rightTab: 'styles', aiOpen: false }, 'the view and the hidden AI are saved with the project'));
+await eventually(() =>
+  assert.deepEqual(
+    (({ rightTab, aiOpen }) => ({ rightTab, aiOpen }))(JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'workspace.json'), 'utf8'))),
+    { rightTab: 'styles', aiOpen: false },
+    'the view and the hidden AI are saved with the project'
+  )
+);
 assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the project closes');
 await win.waitForSelector('.welcome');
 assert.ok((await win.evaluate((d) => window.builder.projects.open(d), projectDir)).ok, 'the project reopens');
@@ -164,9 +198,16 @@ await eventually(async () => assert.equal(await selectedTab(), 'styles', 'the sa
 await win.locator('#dock-panel-styles').waitFor();
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'and the AI stays hidden');
 
-step('the view is read from the project on opening: a saved view is kept, an unknown one (the old AI and Project tabs too) opens the Inspector');
+step(
+  'the view is read from the project on opening: a saved view is kept, an unknown one (the old AI and Project tabs too) opens the Inspector'
+);
 const workspaceFile = join(projectDir, '.siteorigin', 'workspace.json');
-for (const [saved, opens] of [['styles', 'styles'], ['project', 'inspect'], ['outline', 'inspect'], ['chat', 'inspect']]) {
+for (const [saved, opens] of [
+  ['styles', 'styles'],
+  ['project', 'inspect'],
+  ['outline', 'inspect'],
+  ['chat', 'inspect']
+]) {
   assert.ok((await win.evaluate(() => window.builder.projects.close())).ok, 'the project closes');
   await win.waitForSelector('.welcome');
   writeFileSync(workspaceFile, JSON.stringify({ ...JSON.parse(readFileSync(workspaceFile, 'utf8')), rightTab: saved }));
@@ -201,7 +242,11 @@ step('a build run from the source keeps a trace of this launch in its own file, 
   assert.ok(traced.includes(`open: asked to open ${projectDir}`), 'the open is traced');
   assert.match(traced, /open: attached as .*, starting the preview/, 'so is the editor being given the project');
   assert.match(traced, /preview: server in .*: ready at http:\/\/127\.0\.0\.1:\d+/, 'and its preview server becoming ready');
-  assert.match(traced, /editor canvas: outlined=false .*pending=false runtime=ready .* ready=true/, 'and the first page being ready to edit');
+  assert.match(
+    traced,
+    /editor canvas: outlined=false .*pending=false runtime=ready .* ready=true/,
+    'and the first page being ready to edit'
+  );
 }
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

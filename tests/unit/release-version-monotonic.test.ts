@@ -237,7 +237,10 @@ describe('fetchLiveVersion', () => {
 
   it("reads the version from the platform's metadata on the feed, asking the CDN not to serve a cached copy", async () => {
     const fetch = fakeFetch({ 'https://x.example/r/rc.yml': { version: '1.2.0-rc.1' } });
-    expect(await fetchLiveVersion('rc', 'win', { baseUrl: base, fetch })).toEqual({ url: 'https://x.example/r/rc.yml', version: '1.2.0-rc.1' });
+    expect(await fetchLiveVersion('rc', 'win', { baseUrl: base, fetch })).toEqual({
+      url: 'https://x.example/r/rc.yml',
+      version: '1.2.0-rc.1'
+    });
     expect(fetch).toHaveBeenCalledWith(
       expect.stringMatching(/^https:\/\/x\.example\/r\/rc\.yml\?t=\d+$/),
       expect.objectContaining({ signal: expect.any(AbortSignal), headers: { 'cache-control': 'no-cache' } })
@@ -246,32 +249,46 @@ describe('fetchLiveVersion', () => {
 
   it('reads from the downloads domain by default', async () => {
     const fetch = fakeFetch({ 'https://downloads.siteorigin.com/releases/latest-mac.yml': { version: '1.0.0' } });
-    expect(await fetchLiveVersion('latest', 'mac', { fetch })).toEqual({ url: 'https://downloads.siteorigin.com/releases/latest-mac.yml', version: '1.0.0' });
+    expect(await fetchLiveVersion('latest', 'mac', { fetch })).toEqual({
+      url: 'https://downloads.siteorigin.com/releases/latest-mac.yml',
+      version: '1.0.0'
+    });
   });
 
   it('returns no version for a 404, a channel with no release yet', async () => {
     const fetch = fakeFetch({ 'https://x.example/r/beta-linux.yml': { status: 404 } });
-    expect(await fetchLiveVersion('beta', 'linux', { baseUrl: base, fetch })).toEqual({ url: 'https://x.example/r/beta-linux.yml', version: null });
+    expect(await fetchLiveVersion('beta', 'linux', { baseUrl: base, fetch })).toEqual({
+      url: 'https://x.example/r/beta-linux.yml',
+      version: null
+    });
   });
 
   it('throws on any other HTTP error', async () => {
     const fetch = fakeFetch({ 'https://x.example/r/latest-mac.yml': { status: 503 } });
-    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch })).rejects.toThrow('unexpected HTTP 503 from https://x.example/r/latest-mac.yml');
+    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch })).rejects.toThrow(
+      'unexpected HTTP 503 from https://x.example/r/latest-mac.yml'
+    );
   });
 
   it('throws on a network error, naming the URL', async () => {
     const fetch = fakeFetch({ 'https://x.example/r/latest-mac.yml': new Error('ECONNRESET') });
-    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch })).rejects.toThrow('failed to fetch https://x.example/r/latest-mac.yml: ECONNRESET');
+    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch })).rejects.toThrow(
+      'failed to fetch https://x.example/r/latest-mac.yml: ECONNRESET'
+    );
   });
 
   it('throws on a body that is not YAML', async () => {
     const fetch = fakeFetch({ 'https://x.example/r/latest-mac.yml': { body: '\tbad: tab indentation is illegal' } });
-    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch })).rejects.toThrow('failed to parse YAML from https://x.example/r/latest-mac.yml');
+    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch })).rejects.toThrow(
+      'failed to parse YAML from https://x.example/r/latest-mac.yml'
+    );
   });
 
   it('throws on metadata with no version', async () => {
     const fetch = fakeFetch({ 'https://x.example/r/latest-mac.yml': { body: 'files: []\n' } });
-    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch })).rejects.toThrow("live latest-mac.yml: missing 'version' field");
+    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch })).rejects.toThrow(
+      "live latest-mac.yml: missing 'version' field"
+    );
   });
 
   it('aborts a request that outlasts the timeout', async () => {
@@ -279,25 +296,39 @@ describe('fetchLiveVersion', () => {
       (_input: string | URL | Request, init?: RequestInit) =>
         new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
     );
-    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch, timeoutMs: 5 })).rejects.toThrow('failed to fetch https://x.example/r/latest-mac.yml: aborted');
+    await expect(fetchLiveVersion('latest', 'mac', { baseUrl: base, fetch, timeoutMs: 5 })).rejects.toThrow(
+      'failed to fetch https://x.example/r/latest-mac.yml: aborted'
+    );
   });
 });
 
 describe('runGate', () => {
   const baseUrl = 'https://x.example/r/';
-  const FEEDS = { mac: 'https://x.example/r/latest-mac.yml', linux: 'https://x.example/r/latest-linux.yml', win: 'https://x.example/r/latest.yml' };
+  const FEEDS = {
+    mac: 'https://x.example/r/latest-mac.yml',
+    linux: 'https://x.example/r/latest-linux.yml',
+    win: 'https://x.example/r/latest.yml'
+  };
 
   /** A release folder with `latest` metadata at `version` for each platform named. */
   function releaseDir(versions: Partial<Record<'mac' | 'linux' | 'win', string>>): string {
     const dir = tempDir();
     const names = { mac: 'latest-mac.yml', linux: 'latest-linux.yml', win: 'latest.yml' };
-    for (const [platform, version] of Object.entries(versions)) writeFileSync(join(dir, names[platform as keyof typeof names]), `version: ${version}\nfiles: []\n`);
+    for (const [platform, version] of Object.entries(versions))
+      writeFileSync(join(dir, names[platform as keyof typeof names]), `version: ${version}\nfiles: []\n`);
     return dir;
   }
 
   function gate(options: { dir: string; fetch: ReturnType<typeof fakeFetch>; platforms?: string; prefix?: string }) {
     const log = vi.fn();
-    const result = runGate({ prefix: options.prefix ?? 'latest', platforms: options.platforms, releaseDir: options.dir, baseUrl, fetch: options.fetch, log });
+    const result = runGate({
+      prefix: options.prefix ?? 'latest',
+      platforms: options.platforms,
+      releaseDir: options.dir,
+      baseUrl,
+      fetch: options.fetch,
+      log
+    });
     return { result, log };
   }
 
@@ -333,7 +364,10 @@ describe('runGate', () => {
   it('fails a version lower than the live one, naming the platform and the feed', async () => {
     const fetch = fakeFetch({ [FEEDS.linux]: { version: '1.3.0' } });
     const { result } = gate({ dir: releaseDir({ linux: '1.2.0' }), fetch, platforms: 'linux' });
-    expect(await result).toEqual({ failures: [`linux: new version 1.2.0 is not strictly greater than live 1.3.0 (feed: ${FEEDS.linux})`], skipUpload: false });
+    expect(await result).toEqual({
+      failures: [`linux: new version 1.2.0 is not strictly greater than live 1.3.0 (feed: ${FEEDS.linux})`],
+      skipUpload: false
+    });
   });
 
   it('fails on a network error rather than passing it as a first release', async () => {
@@ -352,7 +386,7 @@ describe('runGate', () => {
     expect(skipUpload).toBe(false);
   });
 
-  it('fails before fetching when the release folder\'s metadata files disagree on the version', async () => {
+  it("fails before fetching when the release folder's metadata files disagree on the version", async () => {
     const fetch = fakeFetch({});
     const dir = releaseDir({ mac: '1.2.0', linux: '1.2.1' });
     const { result } = gate({ dir, fetch, platforms: 'mac,linux' });

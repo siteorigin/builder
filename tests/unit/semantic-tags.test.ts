@@ -16,7 +16,13 @@ import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/va
 import { nestingProblems, tagOptions, tagProblem } from '@engine/semantic-tags';
 import { generateProject } from '@generator/index';
 import { defFile } from '@shared/component-paths';
-import { ELEMENT_TAG_GROUPS, TEXT_TAG_GROUPS, standingReason, tagSelectOptions, unavailableReasons } from '../../src/renderer/src/lib/tag-options';
+import {
+  ELEMENT_TAG_GROUPS,
+  TEXT_TAG_GROUPS,
+  standingReason,
+  tagSelectOptions,
+  unavailableReasons
+} from '../../src/renderer/src/lib/tag-options';
 
 const managed = (spec: ComponentSpec) => FOUNDATION_AUTHOR.managed(spec);
 const blank = () => createStarterState('blank', 'Blank', false);
@@ -28,12 +34,26 @@ const nesting = (s: ProjectState) => validateState(s).filter((d) => d.code === '
 const homeSvelte = (s: ProjectState) => generateProject(s).get('src/routes/+page.svelte')!;
 const componentSvelte = (s: ProjectState, def: ComponentDefinition) => generateProject(s).get(defFile(def))!;
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
-const setTag = (owner: { kind: 'page' | 'component' | 'shell'; id: string }, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner, nodeId, field: 'tag', value });
+const setTag = (owner: { kind: 'page' | 'component' | 'shell'; id: string }, nodeId: string, value: unknown): EditOperation => ({
+  type: 'node.setContent',
+  owner,
+  nodeId,
+  field: 'tag',
+  value
+});
 /** What the session refuses: blocking problems the change brings in. */
-const introduced = (before: ProjectState, after: ProjectState) => introducedDiagnostics(validateState(before, { sectionLinks: false }).filter(blocksSaving), validateState(after, { sectionLinks: false }).filter(blocksSaving));
+const introduced = (before: ProjectState, after: ProjectState) =>
+  introducedDiagnostics(
+    validateState(before, { sectionLinks: false }).filter(blocksSaving),
+    validateState(after, { sectionLinks: false }).filter(blocksSaving)
+  );
 
 /** A project component built with the catalogue helpers, installed into the project, and placed at the end of Home unless `placed` is false. */
-function addDef(s: ProjectState, spec: Omit<ComponentSpec, 'category' | 'tags' | 'icon' | 'description'>, placed = true): ComponentDefinition {
+function addDef(
+  s: ProjectState,
+  spec: Omit<ComponentSpec, 'category' | 'tags' | 'icon' | 'description'>,
+  placed = true
+): ComponentDefinition {
   const def = { ...managed({ category: 'content', tags: [], icon: 'sparkles', description: '', ...spec }), owner: 'project' as const };
   s.components[def.id] = def;
   if (placed) {
@@ -98,7 +118,9 @@ describe('element tags (#189)', () => {
     for (const tag of ['section', 'article', 'aside', 'nav', 'header', 'footer', 'figure', 'blockquote', 'address', 'details'] as const) {
       const r = apply(s, [setTag(o, 'n_stack01', tag)]);
       expect(home(r).nodes.n_stack01).toMatchObject({ tag });
-      expect(homeSvelte(r)).toMatch(new RegExp(`<${tag} class=[^>]*>\\s*<h2 class=[^>]*>\\{"Our work"\\}</h2>\\s*<p class=[^>]*>\\{"Some words\\."\\}</p>\\s*</${tag}>`));
+      expect(homeSvelte(r)).toMatch(
+        new RegExp(`<${tag} class=[^>]*>\\s*<h2 class=[^>]*>\\{"Our work"\\}</h2>\\s*<p class=[^>]*>\\{"Some words\\."\\}</p>\\s*</${tag}>`)
+      );
       expect(errors(r)).toEqual([]);
       // And back to a plain container.
       const back = apply(r, [setTag(o, 'n_stack01', 'div')]);
@@ -112,7 +134,9 @@ describe('element tags (#189)', () => {
     const before = structuredClone(s);
     for (const bad of ['h2', 'video', 'script', '', null, ['section']])
       expect(() => apply(s, [setTag(o, 'n_stack01', bad)]), JSON.stringify(bad)).toThrow(/A container’s tag must be one of/);
-    expect(() => apply(s, [setTag(o, 'n_title01', 'h3'), setTag(o, 'n_stack01', 'main')])).toThrow(/^Operation 2 \(node\.setContent\): A container can’t be a main area/);
+    expect(() => apply(s, [setTag(o, 'n_title01', 'h3'), setTag(o, 'n_stack01', 'main')])).toThrow(
+      /^Operation 2 \(node\.setContent\): A container can’t be a main area/
+    );
     expect(s).toEqual(before);
   });
 
@@ -125,10 +149,17 @@ describe('element tags (#189)', () => {
       parts: {},
       build: (b) => b.el('root', 'div', {}, [b.el('box', 'div', {}, [b.text('title', 'h2', 'Tag test'), b.text('by', 'p', 'Ada')])])
     });
-    const r = apply(s, [setTag(defOwner(def), 'box', 'article'), setTag(defOwner(def), 'title', 'h6'), setTag(defOwner(def), 'by', 'cite'), setTag(defOwner(def), 'root', 'section')]);
+    const r = apply(s, [
+      setTag(defOwner(def), 'box', 'article'),
+      setTag(defOwner(def), 'title', 'h6'),
+      setTag(defOwner(def), 'by', 'cite'),
+      setTag(defOwner(def), 'root', 'section')
+    ]);
     const tree = r.components[def.id].tree!;
     expect(tree.nodes).toMatchObject({ root: { tag: 'section' }, box: { tag: 'article' }, title: { tag: 'h6' }, by: { tag: 'cite' } });
-    expect(componentSvelte(r, def)).toMatch(/<section class=[^>]*>\s*<article class=[^>]*>\s*<h6 class=[^>]*>\{"Tag test"\}<\/h6>\s*<cite class=[^>]*>\{"Ada"\}<\/cite>\s*<\/article>\s*<\/section>/);
+    expect(componentSvelte(r, def)).toMatch(
+      /<section class=[^>]*>\s*<article class=[^>]*>\s*<h6 class=[^>]*>\{"Tag test"\}<\/h6>\s*<cite class=[^>]*>\{"Ada"\}<\/cite>\s*<\/article>\s*<\/section>/
+    );
     expect(errors(r)).toEqual([]);
     expect((home(r).nodes[home(r).rootIds.at(-1)!] as InstanceNode).definitionId).toBe(def.id);
   });
@@ -147,7 +178,9 @@ describe('lists (#189)', () => {
     ]);
     const done = apply(list, [setTag(o, 'n_row0001', 'li'), setTag(o, 'n_row0002', 'li')]);
     expect(nesting(done)).toEqual([]);
-    expect(homeSvelte(done)).toMatch(/<ul class=[^>]*>\s*<li class=[^>]*>\s*<p class=[^>]*>\{"Price"\}<\/p>\s*<\/li>\s*<li class=[^>]*>\s*<p class=[^>]*>\{"\$10"\}<\/p>\s*<\/li>\s*<\/ul>/);
+    expect(homeSvelte(done)).toMatch(
+      /<ul class=[^>]*>\s*<li class=[^>]*>\s*<p class=[^>]*>\{"Price"\}<\/p>\s*<\/li>\s*<li class=[^>]*>\s*<p class=[^>]*>\{"\$10"\}<\/p>\s*<\/li>\s*<\/ul>/
+    );
     // An ordered list keeps its items.
     expect(home(apply(done, [setTag(o, 'n_stack01', 'ol')])).nodes.n_stack01).toMatchObject({ tag: 'ol' });
     // The list can't stop being one while it has items, nor an item hold an item directly.
@@ -201,7 +234,9 @@ describe('lists (#189)', () => {
     ]);
     const done = apply(dl, [setTag(o, 'n_term001', 'dt'), setTag(o, 'n_desc001', 'dd'), setTag(o, 'n_term002', 'dt')]);
     expect(nesting(done)).toEqual([]);
-    expect(homeSvelte(done)).toMatch(/<dl class=[^>]*>\s*<div class=[^>]*>\s*<dt class=[^>]*>\{"Price"\}<\/dt>\s*<dd class=[^>]*>\{"\$10"\}<\/dd>\s*<\/div>\s*<dt class=[^>]*>\{"Size"\}<\/dt>\s*<\/dl>/);
+    expect(homeSvelte(done)).toMatch(
+      /<dl class=[^>]*>\s*<div class=[^>]*>\s*<dt class=[^>]*>\{"Price"\}<\/dt>\s*<dd class=[^>]*>\{"\$10"\}<\/dd>\s*<\/div>\s*<dt class=[^>]*>\{"Size"\}<\/dt>\s*<\/dl>/
+    );
     // A heading directly in the list is refused; in a group it is only unfinished.
     expect(() => apply(done, [setTag(o, 'n_term002', 'h3')])).toThrow(/A heading can’t go directly inside a description list/);
     expect(nesting(apply(done, [setTag(o, 'n_term001', 'h3')])).map((d) => [d.severity, d.nodeId])).toEqual([['warning', 'n_term001']]);
@@ -218,7 +253,9 @@ describe('lists (#189)', () => {
     ]);
     const figure = apply(s, [setTag(o, 'n_row0001', 'figure'), setTag(o, 'n_text0001', 'figcaption')]);
     const linkedFigure = apply(figure, [{ type: 'node.setContent', owner: o, nodeId: 'n_row0001', field: 'link', value: link }]);
-    expect(introduced(figure, linkedFigure).map((d) => [d.nodeId, d.message])).toEqual([['n_text0001', expect.stringMatching(/is a caption/)]]);
+    expect(introduced(figure, linkedFigure).map((d) => [d.nodeId, d.message])).toEqual([
+      ['n_text0001', expect.stringMatching(/is a caption/)]
+    ]);
   });
 
   it('builds a description list around an image, one edit at a time', () => {
@@ -245,17 +282,31 @@ describe('figures, disclosures and landmarks (#189)', () => {
 
     expect(() => apply(s, [setTag(o, 'n_row0002', 'summary')])).toThrow(/is a summary, so it goes directly inside a details element/);
     const details = apply(s, [setTag(o, 'n_stack01', 'details'), setTag(o, 'n_row0002', 'summary')]);
-    expect(homeSvelte(details)).toMatch(/<details class=[^>]*>(?:(?!<\/details>)[\s\S])*<summary class=[^>]*>\s*<p class=[^>]*>\{"\$10"\}<\/p>\s*<\/summary>\s*<\/details>/);
+    expect(homeSvelte(details)).toMatch(
+      /<details class=[^>]*>(?:(?!<\/details>)[\s\S])*<summary class=[^>]*>\s*<p class=[^>]*>\{"\$10"\}<\/p>\s*<\/summary>\s*<\/details>/
+    );
     expect(errors(details)).toEqual([]);
   });
 
   it('keeps disclosures out of a linked card, which holds nothing interactive', () => {
     const { s, o } = pageWithRows();
-    const card = apply(s, [{ type: 'node.setContent', owner: o, nodeId: 'n_stack01', field: 'link', value: { type: 'url', target: 'https://example.com' } }]);
+    const card = apply(s, [
+      { type: 'node.setContent', owner: o, nodeId: 'n_stack01', field: 'link', value: { type: 'url', target: 'https://example.com' } }
+    ]);
     expect(tagOptions(card, o, 'n_row0001').find((x) => x.tag === 'details')?.problem).toMatch(/can’t go inside a linked card/);
     expect(tagOptions(s, o, 'n_row0001').find((x) => x.tag === 'details')?.problem).toBeNull();
     // Inside a design placed in a linked card on a page.
-    const nested = addDef(card, { componentId: 'test.in-card', name: 'In card', properties: {}, parts: {}, build: (b) => b.el('root', 'div', {}, [b.el('box', 'div', {}, [])]) }, false);
+    const nested = addDef(
+      card,
+      {
+        componentId: 'test.in-card',
+        name: 'In card',
+        properties: {},
+        parts: {},
+        build: (b) => b.el('root', 'div', {}, [b.el('box', 'div', {}, [])])
+      },
+      false
+    );
     const placed = apply(card, [{ type: 'node.insert', newNodeId: 'n_nested1', owner: o, parentId: 'n_row0001', definitionId: nested.id }]);
     expect(tagOptions(placed, defOwner(nested), 'box').find((x) => x.tag === 'details')?.problem).toMatch(/can’t go inside a linked card/);
   });
@@ -269,7 +320,9 @@ describe('figures, disclosures and landmarks (#189)', () => {
     expect(introduced(list, linked).map((d) => [d.code, d.nodeId])).toEqual([['TAG_NESTING', 'n_row0001']]);
     // And a linked container can't become a list item, or a list around items.
     const card = apply(s, [{ type: 'node.setContent', owner: o, nodeId: 'n_row0001', field: 'link', value: link }]);
-    expect(() => apply(card, [setTag(o, 'n_stack01', 'ul'), setTag(o, 'n_row0001', 'li')])).toThrow(/^Operation 2 \(node\.setContent\): A container is one link/);
+    expect(() => apply(card, [setTag(o, 'n_stack01', 'ul'), setTag(o, 'n_row0001', 'li')])).toThrow(
+      /^Operation 2 \(node\.setContent\): A container is one link/
+    );
     expect(tagProblem(card, o, 'n_row0001', 'ul')).toMatch(/is one link/);
     expect(tagProblem(card, o, 'n_row0001', 'section')).toBeNull();
   });
@@ -297,17 +350,23 @@ describe('paragraph and span containers (#189)', () => {
     expect(() => apply(s, [setTag(o, 'n_stack01', 'p')])).toThrow(/A heading can’t go inside a paragraph container/);
     expect(() => apply(s, [setTag(o, 'n_stack01', 'span')])).toThrow(/A heading can’t go inside a span container/);
     const inline = apply(s, [setTag(o, 'n_title01', 'strong'), setTag(o, 'n_body01', 'span'), setTag(o, 'n_stack01', 'p')]);
-    expect(homeSvelte(inline)).toMatch(/<p class=[^>]*>\s*<strong class=[^>]*>\{"Our work"\}<\/strong>\s*<span class=[^>]*>\{"Some words\."\}<\/span>\s*<\/p>/);
+    expect(homeSvelte(inline)).toMatch(
+      /<p class=[^>]*>\s*<strong class=[^>]*>\{"Our work"\}<\/strong>\s*<span class=[^>]*>\{"Some words\."\}<\/span>\s*<\/p>/
+    );
     expect(errors(inline)).toEqual([]);
     // Text inside it can't become a block either.
-    expect(() => apply(inline, [setTag(o, 'n_body01', 'div')])).toThrow(/A paragraph can’t go inside a paragraph container|Text can’t go inside a paragraph container/);
+    expect(() => apply(inline, [setTag(o, 'n_body01', 'div')])).toThrow(
+      /A paragraph can’t go inside a paragraph container|Text can’t go inside a paragraph container/
+    );
     // An image (whose placeholder is a block) or a heading moved into it is a new problem, which the session refuses.
     const withImage = apply(inline, [{ type: 'node.insert', newNodeId: 'n_image01', owner: o, parentId: 'n_stack01', primitive: 'image' }]);
     expect(introduced(inline, withImage).map((d) => [d.code, d.nodeId])).toEqual([['TAG_NESTING', 'n_image01']]);
     const moved = apply(inline, [{ type: 'node.insert', newNodeId: 'n_head02', owner: o, parentId: null, primitive: 'heading' }]);
-    expect(introduced(moved, apply(moved, [{ type: 'node.move', owner: o, nodeId: 'n_head02', parentId: 'n_stack01', index: 0 }])).map((d) => d.message)).toEqual([
-      expect.stringMatching(/A heading can’t go inside a paragraph container/)
-    ]);
+    expect(
+      introduced(moved, apply(moved, [{ type: 'node.move', owner: o, nodeId: 'n_head02', parentId: 'n_stack01', index: 0 }])).map(
+        (d) => d.message
+      )
+    ).toEqual([expect.stringMatching(/A heading can’t go inside a paragraph container/)]);
     // Text inserted into it from Insert is inline text.
     const added = apply(inline, [
       { type: 'node.insert', newNodeId: 'n_head03', owner: o, parentId: 'n_stack01', primitive: 'heading', text: 'More' },
@@ -354,7 +413,11 @@ describe('paragraph and span containers (#189)', () => {
       properties: {},
       parts: {},
       slots: { extra: { label: 'Extra' }, more: { label: 'More' } },
-      build: (b) => b.el('root', 'div', {}, [b.el('line', 'div', {}, [b.slot('more-slot', 'more')]), b.el('wrap', 'div', {}, [b.el('inner', 'span', {}, [b.slot('extra-slot', 'extra')])])])
+      build: (b) =>
+        b.el('root', 'div', {}, [
+          b.el('line', 'div', {}, [b.slot('more-slot', 'more')]),
+          b.el('wrap', 'div', {}, [b.el('inner', 'span', {}, [b.slot('extra-slot', 'extra')])])
+        ])
     });
     expect(() => apply(s, [setTag(defOwner(def), 'line', 'p')])).toThrow(/A slot can’t go inside a paragraph container/);
     // However deep inside it.
@@ -363,22 +426,54 @@ describe('paragraph and span containers (#189)', () => {
 
   it('takes a component whose design is inline, even through another component', () => {
     const s = blank();
-    const label = addDef(s, { componentId: 'test.label', name: 'Label', properties: {}, parts: {}, build: (b) => b.el('root', 'span', {}, [b.text('t', 'strong', 'New')]) }, false);
-    const wrapped = addDef(s, { componentId: 'test.wrapped', name: 'Wrapped', properties: {}, parts: {}, build: (b) => b.el('root', 'div', {}, []) }, false);
+    const label = addDef(
+      s,
+      {
+        componentId: 'test.label',
+        name: 'Label',
+        properties: {},
+        parts: {},
+        build: (b) => b.el('root', 'span', {}, [b.text('t', 'strong', 'New')])
+      },
+      false
+    );
+    const wrapped = addDef(
+      s,
+      { componentId: 'test.wrapped', name: 'Wrapped', properties: {}, parts: {}, build: (b) => b.el('root', 'div', {}, []) },
+      false
+    );
     // A design whose root is the inline component placed again.
     const inner = makeInstance(label, {});
     wrapped.tree = { rootIds: [inner.id], nodes: { [inner.id]: inner } };
     const { s: page, o } = pageWithStack();
     page.components[label.id] = label;
     page.components[wrapped.id] = wrapped;
-    const placed = apply(page, [setTag(o, 'n_title01', 'span'), setTag(o, 'n_body01', 'span'), { type: 'node.insert', newNodeId: 'n_badge01', owner: o, parentId: 'n_stack01', definitionId: wrapped.id }]);
+    const placed = apply(page, [
+      setTag(o, 'n_title01', 'span'),
+      setTag(o, 'n_body01', 'span'),
+      { type: 'node.insert', newNodeId: 'n_badge01', owner: o, parentId: 'n_stack01', definitionId: wrapped.id }
+    ]);
     expect(home(apply(placed, [setTag(o, 'n_stack01', 'p')])).nodes.n_stack01).toMatchObject({ tag: 'p' });
   });
 
   it('refuses a component whose design holds a block inside its inline root', () => {
     const { s, o } = pageWithStack();
-    const badge = addDef(s, { componentId: 'test.badge', name: 'Badge', properties: {}, parts: {}, build: (b) => b.el('root', 'span', {}, [b.text('t', 'h2', 'New')]) }, false);
-    const placed = apply(s, [setTag(o, 'n_title01', 'span'), setTag(o, 'n_body01', 'span'), { type: 'node.insert', newNodeId: 'n_badge01', owner: o, parentId: 'n_stack01', definitionId: badge.id }]);
+    const badge = addDef(
+      s,
+      {
+        componentId: 'test.badge',
+        name: 'Badge',
+        properties: {},
+        parts: {},
+        build: (b) => b.el('root', 'span', {}, [b.text('t', 'h2', 'New')])
+      },
+      false
+    );
+    const placed = apply(s, [
+      setTag(o, 'n_title01', 'span'),
+      setTag(o, 'n_body01', 'span'),
+      { type: 'node.insert', newNodeId: 'n_badge01', owner: o, parentId: 'n_stack01', definitionId: badge.id }
+    ]);
     expect(() => apply(placed, [setTag(o, 'n_stack01', 'p')])).toThrow(/A component can’t go inside a paragraph container/);
   });
 
@@ -387,10 +482,21 @@ describe('paragraph and span containers (#189)', () => {
     const def = addDef(s, {
       componentId: 'test.inline-insert',
       name: 'Inline insert',
-      properties: { wrap: P.choice('Wrap', 'span', [['span', 'Inline'], ['p', 'Paragraph']]), items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: {}, default: [] } as never },
+      properties: {
+        wrap: P.choice('Wrap', 'span', [
+          ['span', 'Inline'],
+          ['p', 'Paragraph']
+        ]),
+        items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: {}, default: [] } as never
+      },
       parts: {},
       slots: { extra: { label: 'Extra' } },
-      build: (b) => b.el('root', 'div', {}, [b.el('box', prop('wrap'), {}, []), b.el('line', 'p', {}, [b.repeat('each', 'items', [])]), b.el('plain', 'div', {}, [b.slot('extra-slot', 'extra')])])
+      build: (b) =>
+        b.el('root', 'div', {}, [
+          b.el('box', prop('wrap'), {}, []),
+          b.el('line', 'p', {}, [b.repeat('each', 'items', [])]),
+          b.el('plain', 'div', {}, [b.slot('extra-slot', 'extra')])
+        ])
     });
     const d = defOwner(def);
     const r = apply(s, [
@@ -402,10 +508,19 @@ describe('paragraph and span containers (#189)', () => {
     expect([nodes.n_head01, nodes.n_head02, nodes.n_head03].map((n) => (n as { tag: string }).tag)).toEqual(['span', 'span', 'h2']);
     // And into a slot the design renders inside a span.
     const outlet = blank();
-    const label = addDef(outlet, { componentId: 'test.outlet-span', name: 'Outlet span', properties: {}, parts: {}, slots: { extra: { label: 'Extra' } }, build: (b) => b.el('root', 'div', {}, [b.el('line', 'span', {}, [b.slot('extra-slot', 'extra')])]) });
+    const label = addDef(outlet, {
+      componentId: 'test.outlet-span',
+      name: 'Outlet span',
+      properties: {},
+      parts: {},
+      slots: { extra: { label: 'Extra' } },
+      build: (b) => b.el('root', 'div', {}, [b.el('line', 'span', {}, [b.slot('extra-slot', 'extra')])])
+    });
     const oo = pageOwner(outlet);
     const inst = home(outlet).rootIds.at(-1)!;
-    const filled = apply(outlet, [{ type: 'node.insert', newNodeId: 'n_text0001', owner: oo, parentId: inst, slot: 'extra', primitive: 'paragraph' }]);
+    const filled = apply(outlet, [
+      { type: 'node.insert', newNodeId: 'n_text0001', owner: oo, parentId: inst, slot: 'extra', primitive: 'paragraph' }
+    ]);
     expect(home(filled).nodes.n_text0001).toMatchObject({ tag: 'span' });
     expect(label.tree!.nodes.line).toMatchObject({ tag: 'span' });
   });
@@ -444,15 +559,26 @@ describe('across documents (#189)', () => {
 
   it('follows a slot a design forwards into another component, and every place it renders a slot', () => {
     const s = blank();
-    const inner = addDef(s, {
-      componentId: 'test.inner-list',
-      name: 'Inner list',
+    const inner = addDef(
+      s,
+      {
+        componentId: 'test.inner-list',
+        name: 'Inner list',
+        properties: {},
+        parts: {},
+        slots: { body: { label: 'Body' } },
+        build: (b) => b.el('root', 'ul', {}, [b.el('item', 'li', {}, [b.slot('body-slot', 'body')])])
+      },
+      false
+    );
+    const outer = addDef(s, {
+      componentId: 'test.outer',
+      name: 'Outer',
       properties: {},
       parts: {},
       slots: { body: { label: 'Body' } },
-      build: (b) => b.el('root', 'ul', {}, [b.el('item', 'li', {}, [b.slot('body-slot', 'body')])])
-    }, false);
-    const outer = addDef(s, { componentId: 'test.outer', name: 'Outer', properties: {}, parts: {}, slots: { body: { label: 'Body' } }, build: (b) => b.el('root', 'div', {}, []) });
+      build: (b) => b.el('root', 'div', {}, [])
+    });
     // Outer's design places Inner, and renders its own slot inside Inner's.
     const placedInner = makeInstance(inner, {});
     const tree = outer.tree!;
@@ -483,7 +609,9 @@ describe('across documents (#189)', () => {
       });
       const to = pageOwner(twice);
       const tinst = home(twice).rootIds.at(-1)!;
-      const both = apply(twice, [{ type: 'node.insert', newNodeId: 'n_inner01', owner: to, parentId: tinst, slot: 'body', primitive: 'stack' }]);
+      const both = apply(twice, [
+        { type: 'node.insert', newNodeId: 'n_inner01', owner: to, parentId: tinst, slot: 'body', primitive: 'stack' }
+      ]);
       expect(() => apply(both, [setTag(to, 'n_inner01', 'li')]), String(listFirst)).toThrow(/is a list item/);
       expect(def.tree!.nodes.item).toMatchObject({ tag: 'li' });
     }
@@ -510,7 +638,11 @@ describe('across documents (#189)', () => {
     expect(() => apply(placed, [setTag(defOwner(def), 'root', 'div')])).toThrow(/Home: A container is a list item/);
     expect(tagProblem(placed, defOwner(def), 'root', 'section')).toMatch(/Home: A container is a list item/);
     expect(tagProblem(placed, defOwner(def), 'root', 'ol')).toBeNull();
-    expect(tagOptions(placed, defOwner(def), 'root').filter((x) => x.problem).map((x) => x.tag)).toContain('div');
+    expect(
+      tagOptions(placed, defOwner(def), 'root')
+        .filter((x) => x.problem)
+        .map((x) => x.tag)
+    ).toContain('div');
     // The item it strands is in another document: not the root's own placement, so the Inspector keeps the words.
     expect(tagOptions(placed, defOwner(def), 'root').find((x) => x.tag === 'section')?.self).toBe(false);
   });
@@ -518,24 +650,53 @@ describe('across documents (#189)', () => {
   it('leaves older problems alone in a document a batch first places an edited design in', () => {
     const s = blank();
     const o = pageOwner(s);
-    const def = addDef(s, { componentId: 'test.unused', name: 'Unused', properties: {}, parts: {}, build: (b) => b.el('root', 'div', {}, [b.text('t', 'p', 'Hi')]) }, false);
+    const def = addDef(
+      s,
+      {
+        componentId: 'test.unused',
+        name: 'Unused',
+        properties: {},
+        parts: {},
+        build: (b) => b.el('root', 'div', {}, [b.text('t', 'p', 'Hi')])
+      },
+      false
+    );
     const legacy = apply(s, [{ type: 'node.insert', newNodeId: 'n_item0001', owner: o, parentId: null, primitive: 'stack' }]);
     // Written by hand: a list item among the page's sections.
     (home(legacy).nodes.n_item0001 as { tag: string }).tag = 'li';
-    const r = apply(legacy, [{ type: 'node.insert', newNodeId: 'n_place01', owner: o, parentId: null, definitionId: def.id }, setTag(defOwner(def), 'root', 'section')]);
+    const r = apply(legacy, [
+      { type: 'node.insert', newNodeId: 'n_place01', owner: o, parentId: null, definitionId: def.id },
+      setTag(defOwner(def), 'root', 'section')
+    ]);
     expect(r.components[def.id].tree!.nodes.root).toMatchObject({ tag: 'section' });
   });
 
   it('checks a design’s root where each placement puts it', () => {
     const s = blank();
-    const def = addDef(s, { componentId: 'test.root', name: 'Root', properties: {}, parts: {}, build: (b) => b.el('root', 'div', {}, [b.text('t', 'p', 'Hi')]) });
+    const def = addDef(s, {
+      componentId: 'test.root',
+      name: 'Root',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'div', {}, [b.text('t', 'p', 'Hi')])
+    });
     // Its own design can't know where it goes, but Home places it among the page's sections.
     expect(nestingProblems(s, defOwner(def), s.components[def.id].tree!, { owner: defOwner(def), nodeId: 'root', tag: 'li' })).toEqual([]);
     expect(() => apply(s, [setTag(defOwner(def), 'root', 'li')])).toThrow(/Home: .*is a list item/);
     expect(tagProblem(s, defOwner(def), 'root', 'li')).toMatch(/Home: .*is a list item/);
     // Unplaced, it may be anything a list could hold.
     const unplaced = blank();
-    const free = addDef(unplaced, { componentId: 'test.free', name: 'Free', properties: {}, parts: {}, build: (b) => b.el('root', 'div', {}, [b.text('t', 'p', 'Hi')]) }, false);
+    const free = addDef(
+      unplaced,
+      {
+        componentId: 'test.free',
+        name: 'Free',
+        properties: {},
+        parts: {},
+        build: (b) => b.el('root', 'div', {}, [b.text('t', 'p', 'Hi')])
+      },
+      false
+    );
     expect(home(unplaced).rootIds.some((r) => (home(unplaced).nodes[r] as InstanceNode).definitionId === free.id)).toBe(false);
     expect(apply(unplaced, [setTag(defOwner(free), 'root', 'li')]).components[free.id].tree!.nodes.root).toMatchObject({ tag: 'li' });
   });
@@ -545,12 +706,20 @@ describe('across documents (#189)', () => {
     const def = addDef(s, {
       componentId: 'test.bound',
       name: 'Bound',
-      properties: { wrap: P.choice('Wrap', 'div', [['div', 'Div'], ['p', 'Paragraph'], ['section', 'Section']]) },
+      properties: {
+        wrap: P.choice('Wrap', 'div', [
+          ['div', 'Div'],
+          ['p', 'Paragraph'],
+          ['section', 'Section']
+        ])
+      },
       parts: {},
       build: (b) => b.el('root', 'div', {}, [b.el('box', prop('wrap'), {}, [b.text('t', 'h2', 'Title')])])
     });
     // The paragraph is neither its default nor its last option.
-    expect(nesting(s).map((d) => [d.message, d.nodeId])).toEqual([[expect.stringMatching(/^Bound: A heading can’t go inside a paragraph container/), 't']]);
+    expect(nesting(s).map((d) => [d.message, d.nodeId])).toEqual([
+      [expect.stringMatching(/^Bound: A heading can’t go inside a paragraph container/), 't']
+    ]);
     // Its default is still a choice among its options, and it stays bound.
     const r = apply(s, [setTag(defOwner(def), 'box', 'section')]);
     expect(r.components[def.id].properties.wrap.default).toBe('section');
@@ -563,16 +732,31 @@ describe('across documents (#189)', () => {
 describe('edges the final review found (#189)', () => {
   it('survives a hand-edited inline design that holds itself, inside a paragraph', () => {
     const { s, o } = pageWithStack();
-    const loop = addDef(s, { componentId: 'test.loop', name: 'Loop', properties: {}, parts: {}, build: (b) => b.el('root', 'span', {}, []) }, false);
+    const loop = addDef(
+      s,
+      { componentId: 'test.loop', name: 'Loop', properties: {}, parts: {}, build: (b) => b.el('root', 'span', {}, []) },
+      false
+    );
     (loop.tree!.nodes.root as { children: string[] }).children.push('root');
-    const placed = apply(s, [setTag(o, 'n_title01', 'span'), setTag(o, 'n_body01', 'span'), { type: 'node.insert', newNodeId: 'n_loop0001', owner: o, parentId: 'n_stack01', definitionId: loop.id }]);
+    const placed = apply(s, [
+      setTag(o, 'n_title01', 'span'),
+      setTag(o, 'n_body01', 'span'),
+      { type: 'node.insert', newNodeId: 'n_loop0001', owner: o, parentId: 'n_stack01', definitionId: loop.id }
+    ]);
     (home(placed).nodes.n_stack01 as { tag: string }).tag = 'p';
     expect(() => validateState(placed)).not.toThrow();
   });
 
   it('keeps a term out of a group whose list is decided outside the design', () => {
     const s = blank();
-    const def = addDef(s, { componentId: 'test.term-group', name: 'Term group', properties: {}, parts: {}, build: (b) => b.el('root', 'div', {}, [b.text('t', 'p', 'Price'), b.el('inner', 'dl', {}, [b.el('g', 'div', {}, [b.text('u', 'p', 'Size')])])]) });
+    const def = addDef(s, {
+      componentId: 'test.term-group',
+      name: 'Term group',
+      properties: {},
+      parts: {},
+      build: (b) =>
+        b.el('root', 'div', {}, [b.text('t', 'p', 'Price'), b.el('inner', 'dl', {}, [b.el('g', 'div', {}, [b.text('u', 'p', 'Size')])])])
+    });
     // Placed in a description, a term at the design's edge would close it.
     expect(tagProblem(s, defOwner(def), 't', 'dt')).toMatch(/is a term or description/);
     // A group whose list is in the design is fine.
@@ -595,7 +779,18 @@ describe('edges the final review found (#189)', () => {
 
   it('lets a paragraph hold an inline component whatever sits in a slot it never renders', () => {
     const { s, o } = pageWithStack();
-    const badge = addDef(s, { componentId: 'test.badge-slot', name: 'Badge slot', properties: {}, parts: {}, slots: { unused: { label: 'Unused' } }, build: (b) => b.el('root', 'span', {}, [b.text('t', 'strong', 'New')]) }, false);
+    const badge = addDef(
+      s,
+      {
+        componentId: 'test.badge-slot',
+        name: 'Badge slot',
+        properties: {},
+        parts: {},
+        slots: { unused: { label: 'Unused' } },
+        build: (b) => b.el('root', 'span', {}, [b.text('t', 'strong', 'New')])
+      },
+      false
+    );
     const placed = apply(s, [
       setTag(o, 'n_title01', 'span'),
       setTag(o, 'n_body01', 'span'),
@@ -619,7 +814,14 @@ describe('edges the final review found (#189)', () => {
 
   it('inserts inline text into a component’s first slot when no slot is named', () => {
     const s = blank();
-    addDef(s, { componentId: 'test.first-slot', name: 'First slot', properties: {}, parts: {}, slots: { extra: { label: 'Extra' } }, build: (b) => b.el('root', 'div', {}, [b.el('line', 'span', {}, [b.slot('extra-slot', 'extra')])]) });
+    addDef(s, {
+      componentId: 'test.first-slot',
+      name: 'First slot',
+      properties: {},
+      parts: {},
+      slots: { extra: { label: 'Extra' } },
+      build: (b) => b.el('root', 'div', {}, [b.el('line', 'span', {}, [b.slot('extra-slot', 'extra')])])
+    });
     const o = pageOwner(s);
     const inst = home(s).rootIds.at(-1)!;
     const r = apply(s, [{ type: 'node.insert', newNodeId: 'n_text0001', owner: o, parentId: inst, primitive: 'heading' }]);
@@ -652,13 +854,25 @@ describe('the tag select (#189)', () => {
 
   it('shows a tag this version doesn’t offer as the one the node has, and marks tags that don’t fit', () => {
     expect(tagSelectOptions('text', 'marquee', new Map())).toMatchObject({ value: 'marquee', unknown: 'marquee' });
-    const { groups } = tagSelectOptions('element', 'div', new Map([['li', 'A container is a list item, so it goes directly inside a list (ul or ol).']]));
+    const { groups } = tagSelectOptions(
+      'element',
+      'div',
+      new Map([['li', 'A container is a list item, so it goes directly inside a list (ul or ol).']])
+    );
     const options = groups.flatMap((g) => g.options);
     expect(options.find((o) => o.tag === 'li')).toEqual({ tag: 'li', name: 'List item', problem: expect.stringMatching(/list item/) });
     expect(options.find((o) => o.tag === 'section')?.problem).toBeNull();
     // Spelled out beside the select, one line per reason with the tags it rules out.
     const dl = 'Only goes inside a description list.';
-    const several = tagSelectOptions('element', 'div', new Map([['main', 'Every page already has one.'], ['dt', dl], ['dd', dl]]));
+    const several = tagSelectOptions(
+      'element',
+      'div',
+      new Map([
+        ['main', 'Every page already has one.'],
+        ['dt', dl],
+        ['dd', dl]
+      ])
+    );
     expect(unavailableReasons(several.groups)).toEqual([
       { reason: 'Every page already has one.', names: ['Main area (main)'] },
       { reason: dl, names: ['Term (dt)', 'Description (dd)'] }
@@ -672,16 +886,36 @@ describe('the tag select (#189)', () => {
   it('says a tag’s own placement rule as where the tag goes, and keeps what it would strand as the check words it', () => {
     const li = 'A container is a list item, so it goes directly inside a list (ul or ol).';
     expect(standingReason('li', li, true)).toBe('Only goes directly inside a bulleted or numbered list.');
-    expect(standingReason('dd', 'A heading is a term or description, so it goes inside a description list (dl).', true)).toBe('Only goes inside a description list.');
-    expect(standingReason('figcaption', 'A heading is a caption, so it goes directly inside a figure.', true)).toBe('Only goes directly inside a figure.');
-    expect(standingReason('summary', 'A container is a summary, so it goes directly inside a details element.', true)).toBe('Only goes directly inside an expandable section.');
-    expect(standingReason('main', 'A container can’t be a main area: every page already has one, around its sections.', true)).toBe('Every page already has one, around its sections.');
-    expect(standingReason('h2', 'A heading can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.', true)).toBe('Text inside a paragraph container has to be inline text.');
+    expect(standingReason('dd', 'A heading is a term or description, so it goes inside a description list (dl).', true)).toBe(
+      'Only goes inside a description list.'
+    );
+    expect(standingReason('figcaption', 'A heading is a caption, so it goes directly inside a figure.', true)).toBe(
+      'Only goes directly inside a figure.'
+    );
+    expect(standingReason('summary', 'A container is a summary, so it goes directly inside a details element.', true)).toBe(
+      'Only goes directly inside an expandable section.'
+    );
+    expect(standingReason('main', 'A container can’t be a main area: every page already has one, around its sections.', true)).toBe(
+      'Every page already has one, around its sections.'
+    );
+    expect(
+      standingReason('h2', 'A heading can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.', true)
+    ).toBe('Text inside a paragraph container has to be inline text.');
     const inP = 'A container can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.';
-    expect(standingReason('section', inP, true, 'element')).toBe('Can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.');
+    expect(standingReason('section', inP, true, 'element')).toBe(
+      'Can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.'
+    );
     // Out of the paragraph, a caption still needs its figure: its own rule says what would make it available.
-    expect(standingReason('figcaption', 'Text can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.', true)).toBe('Only goes directly inside a figure.');
-    expect(standingReason('details', 'A disclosure can’t go inside a linked card, which can hold nothing interactive.', true, 'element')).toBe('Can’t go inside a linked card, which can hold nothing interactive.');
+    expect(
+      standingReason(
+        'figcaption',
+        'Text can’t go inside a paragraph container, which holds only inline text, buttons, links and icons.',
+        true
+      )
+    ).toBe('Only goes directly inside a figure.');
+    expect(
+      standingReason('details', 'A disclosure can’t go inside a linked card, which can hold nothing interactive.', true, 'element')
+    ).toBe('Can’t go inside a linked card, which can hold nothing interactive.');
     // Another tag's rule (a list item the change strands) is not this tag's placement, nor is a problem elsewhere.
     expect(standingReason('figcaption', li, true)).toBe(li);
     expect(standingReason('li', li, false)).toBe(li);

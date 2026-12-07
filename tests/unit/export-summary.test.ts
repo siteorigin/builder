@@ -14,13 +14,48 @@ import { explainBuildFailure } from '../../src/main/export';
 import { applyOperations } from '@pipeline/apply';
 import { publicationPlan } from '@generator/checks';
 import { publishedState } from '@engine/published-state';
-import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, siteOwnRoutes, storePagesOf, builtStore, uncheckedAddresses } from '@shared/export-summary';
+import {
+  browserCheckByHand,
+  browserCheckHeadline,
+  dialogFixes,
+  dialogFixLines,
+  draftEntriesSentence,
+  editableExtrasText,
+  entryCounts,
+  exportedCounts,
+  failedExportLayout,
+  failedExportPage,
+  healthNotes,
+  healthNotesText,
+  nothingToFix,
+  pagesSummaryText,
+  publishedEntriesSentence,
+  sampleContactsLine,
+  sampleItemsText,
+  siteOwnRoutes,
+  storePagesOf,
+  builtStore,
+  uncheckedAddresses
+} from '@shared/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
-const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });
+const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({
+  type: 'entry.create',
+  collectionId,
+  entryId: id,
+  title: `Entry ${id}`,
+  publishedAt: '2026-01-12',
+  draft
+});
 const site = (...ops: EditOperation[]) => run(createStarterState('business', 'Riverside Studio', false), ...ops);
 /** Posts: two published and one draft. */
-const blog = () => site({ type: 'collection.create', collectionId: 'posts' }, entry('posts', 'en_aaaa1', false), entry('posts', 'en_aaaa2', false), entry('posts', 'en_aaaa3', true));
+const blog = () =>
+  site(
+    { type: 'collection.create', collectionId: 'posts' },
+    entry('posts', 'en_aaaa1', false),
+    entry('posts', 'en_aaaa2', false),
+    entry('posts', 'en_aaaa3', true)
+  );
 const entriesOf = (s: ProjectState, drafts: boolean): SiteEntry[] => siteEntries(s).filter((e) => (e.entry.draft !== false) === drafts);
 const page = (title: string, route = `/${title.toLowerCase()}/`) => ({ id: `pg_${title}${route}`, title, route }) as PageDoc;
 const pages = (...titles: string[]) => titles.map((t) => page(t));
@@ -44,7 +79,12 @@ describe('entries in the export summary', () => {
   });
 
   it('uses the singular for one entry, and “are” for several drafts', () => {
-    const s = site({ type: 'collection.create', collectionId: 'posts' }, entry('posts', 'en_aaaa1', false), entry('posts', 'en_aaaa2', true), entry('posts', 'en_aaaa3', true));
+    const s = site(
+      { type: 'collection.create', collectionId: 'posts' },
+      entry('posts', 'en_aaaa1', false),
+      entry('posts', 'en_aaaa2', true),
+      entry('posts', 'en_aaaa3', true)
+    );
     const plan = publicationPlan(s);
     expect(publishedEntriesSentence(plan.publishedEntries)).toBe('It also publishes 1 entry from Posts.');
     expect(draftEntriesSentence(plan.draftEntries, false)).toBe('2 draft entries from Posts are left out.');
@@ -65,12 +105,28 @@ describe('entries in the export summary', () => {
 
   it('names up to three collections, and totals the entries of more of them', () => {
     const ids = ['one', 'two', 'three', 'four'];
-    const collections = (n: number): EditOperation[] => ids.slice(0, n).flatMap((id): EditOperation[] => [{ type: 'collection.create', collectionId: id, name: id, route: `/${id}/` }, entry(id, `en_${id}1`, false), entry(id, `en_${id}2`, false)]);
+    const collections = (n: number): EditOperation[] =>
+      ids
+        .slice(0, n)
+        .flatMap((id): EditOperation[] => [
+          { type: 'collection.create', collectionId: id, name: id, route: `/${id}/` },
+          entry(id, `en_${id}1`, false),
+          entry(id, `en_${id}2`, false)
+        ]);
     // Two entries in each collection: the total of collections is not the total of entries (an uneven one follows).
-    expect(entryCounts(entriesOf(site(...collections(3)), false), 'entry')).toBe('2 entries from one, 2 entries from three and 2 entries from two');
+    expect(entryCounts(entriesOf(site(...collections(3)), false), 'entry')).toBe(
+      '2 entries from one, 2 entries from three and 2 entries from two'
+    );
     expect(publishedEntriesSentence(entriesOf(site(...collections(4)), false))).toBe('It also publishes 8 entries from 4 collections.');
-    expect(publishedEntriesSentence(entriesOf(site(...collections(4), entry('one', 'en_one3', false)), false))).toBe('It also publishes 9 entries from 4 collections.');
-    const drafts = run(site(...collections(4)), ...ids.flatMap((id): EditOperation[] => [1, 2].map((n): EditOperation => ({ type: 'entry.update', collectionId: id, entryId: `en_${id}${n}`, draft: true }))));
+    expect(publishedEntriesSentence(entriesOf(site(...collections(4), entry('one', 'en_one3', false)), false))).toBe(
+      'It also publishes 9 entries from 4 collections.'
+    );
+    const drafts = run(
+      site(...collections(4)),
+      ...ids.flatMap((id): EditOperation[] =>
+        [1, 2].map((n): EditOperation => ({ type: 'entry.update', collectionId: id, entryId: `en_${id}${n}`, draft: true }))
+      )
+    );
     expect(draftEntriesSentence(entriesOf(drafts, true), false)).toBe('8 draft entries from 4 collections are left out.');
   });
 
@@ -105,22 +161,37 @@ describe('the words of the summary', () => {
       published: { lead: 'The website publishes 1 page:', rest: ' Home.' },
       drafts: { lead: '1 draft is left out:', rest: ` Winter. ${NOTE}` }
     });
-    expect(pagesSummaryText({ published: pages('Home', 'About'), drafts: pages('Winter', 'Spring'), ...none }).drafts).toEqual({ lead: '2 drafts are left out:', rest: ` Winter and Spring. ${NOTE}` });
+    expect(pagesSummaryText({ published: pages('Home', 'About'), drafts: pages('Winter', 'Spring'), ...none }).drafts).toEqual({
+      lead: '2 drafts are left out:',
+      rest: ` Winter and Spring. ${NOTE}`
+    });
     // Pages that share a title are told apart by their address, as before.
-    expect(pagesSummaryText({ published: [page('Shop', '/shop/'), page('Home')], drafts: [page('Shop', '/shop-two/')], ...none }).published.rest).toBe(' Shop (/shop/) and Home.');
+    expect(
+      pagesSummaryText({ published: [page('Shop', '/shop/'), page('Home')], drafts: [page('Shop', '/shop-two/')], ...none }).published.rest
+    ).toBe(' Shop (/shop/) and Home.');
   });
 
   it('counts a few pages whose names run long once alike titles are told apart by address (#1288)', () => {
     // Short titles, but the summary would add each long address: it is counted, and the lists are one click away.
     const alike = Array.from({ length: 6 }, (_, i) => page('Shop', `/shop-for-handmade-ceramics-and-kitchenware-${i}/`));
-    expect(pagesSummaryText({ published: alike, drafts: [], ...none })).toEqual({ long: true, published: { lead: 'The website publishes 6 pages.', rest: '' }, drafts: null });
+    expect(pagesSummaryText({ published: alike, drafts: [], ...none })).toEqual({
+      long: true,
+      published: { lead: 'The website publishes 6 pages.', rest: '' },
+      drafts: null
+    });
   });
 
   it('counts many pages, and says the same of the entries', () => {
     const many = pages('Home', 'About', 'Contact', 'Services', 'Projects', 'Team', 'News');
-    expect(pagesSummaryText({ published: many, drafts: [], ...none })).toEqual({ long: true, published: { lead: 'The website publishes 7 pages.', rest: '' }, drafts: null });
+    expect(pagesSummaryText({ published: many, drafts: [], ...none })).toEqual({
+      long: true,
+      published: { lead: 'The website publishes 7 pages.', rest: '' },
+      drafts: null
+    });
     const s = blog();
-    expect(pagesSummaryText({ published: many, drafts: [], publishedEntries: entriesOf(s, false), draftEntries: entriesOf(s, true) })).toEqual({
+    expect(
+      pagesSummaryText({ published: many, drafts: [], publishedEntries: entriesOf(s, false), draftEntries: entriesOf(s, true) })
+    ).toEqual({
       long: true,
       published: { lead: 'The website publishes 7 pages.', rest: ' It also publishes 2 entries from Posts.' },
       drafts: { lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' }
@@ -129,75 +200,145 @@ describe('the words of the summary', () => {
 
   it('adds the published entries to the pages that are named', () => {
     const s = blog();
-    const text = pagesSummaryText({ published: pages('Home', 'About'), drafts: [], publishedEntries: entriesOf(s, false), draftEntries: [] });
+    const text = pagesSummaryText({
+      published: pages('Home', 'About'),
+      drafts: [],
+      publishedEntries: entriesOf(s, false),
+      draftEntries: []
+    });
     expect(text.long).toBe(false);
-    expect(text.published).toEqual({ lead: 'The website publishes 2 pages:', rest: ' Home and About. It also publishes 2 entries from Posts.' });
+    expect(text.published).toEqual({
+      lead: 'The website publishes 2 pages:',
+      rest: ' Home and About. It also publishes 2 entries from Posts.'
+    });
     expect(text.drafts).toBeNull();
   });
 
   it('puts draft pages and draft entries in one line, with the note about search engines', () => {
     const s = blog();
-    const mixed = pagesSummaryText({ published: pages('Home'), drafts: pages('Winter'), publishedEntries: entriesOf(s, false), draftEntries: entriesOf(s, true) });
+    const mixed = pagesSummaryText({
+      published: pages('Home'),
+      drafts: pages('Winter'),
+      publishedEntries: entriesOf(s, false),
+      draftEntries: entriesOf(s, true)
+    });
     expect(mixed.published).toEqual({ lead: 'The website publishes 1 page:', rest: ' Home. It also publishes 2 entries from Posts.' });
     expect(mixed.drafts).toEqual({
       lead: '1 draft is left out:',
       rest: ` Winter. 1 draft entry from Posts is also left out. ${NOTE}`
     });
     // Only entries are left out: the note about hiding a page from search engines has nothing to say.
-    expect(pagesSummaryText({ published: pages('Home'), drafts: [], publishedEntries: [], draftEntries: entriesOf(s, true) }).drafts).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' });
+    expect(
+      pagesSummaryText({ published: pages('Home'), drafts: [], publishedEntries: [], draftEntries: entriesOf(s, true) }).drafts
+    ).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' });
   });
 });
 
 describe('a connected store’s pages in the summary (#3605)', () => {
-  const STORE: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
-  const shopSite = (more: Partial<SiteDoc> = {}) => ({ ...createStarterState('business', 'Riverside Studio', false).site, shopify: STORE, ...more }) as SiteDoc;
+  const STORE: ShopifyConnection = {
+    connectionId: 'demo',
+    provider: 'shopify',
+    mode: 'mock',
+    shopDomain: 'candles.mock.shop',
+    apiVersion: '2026-10'
+  };
+  const shopSite = (more: Partial<SiteDoc> = {}) =>
+    ({ ...createStarterState('business', 'Riverside Studio', false).site, shopify: STORE, ...more }) as SiteDoc;
   const three = pages('Home', 'About', 'Contact');
   const none = { publishedEntries: [] as SiteEntry[], draftEntries: [] as SiteEntry[] };
-  const counted = (products: number, collections: number, more: { products?: boolean; collections?: boolean } = {}) => ({ products: { count: products, more: !!more.products }, collections: { count: collections, more: !!more.collections } });
-  const summary = (site: SiteDoc, counts: ReturnType<typeof counted> | null, published = three, entries: SiteEntry[] = [], routes = published.map((p) => p.route)) => pagesSummaryText({ published, drafts: [], ...none, publishedEntries: entries }, storePagesOf(site, routes, counts)).published;
+  const counted = (products: number, collections: number, more: { products?: boolean; collections?: boolean } = {}) => ({
+    products: { count: products, more: !!more.products },
+    collections: { count: collections, more: !!more.collections }
+  });
+  const summary = (
+    site: SiteDoc,
+    counts: ReturnType<typeof counted> | null,
+    published = three,
+    entries: SiteEntry[] = [],
+    routes = published.map((p) => p.route)
+  ) => pagesSummaryText({ published, drafts: [], ...none, publishedEntries: entries }, storePagesOf(site, routes, counts)).published;
 
   it('counts the products and collections a static website’s build makes pages of', () => {
-    expect(summary(shopSite(), counted(48, 7))).toEqual({ lead: 'The website publishes 3 pages:', rest: ' Home, About and Contact. It also publishes the shop, with pages for 48 products and 7 collections.' });
-    expect(summary(shopSite({ storefront: {} }), counted(1, 0)).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for 1 product.');
+    expect(summary(shopSite(), counted(48, 7))).toEqual({
+      lead: 'The website publishes 3 pages:',
+      rest: ' Home, About and Contact. It also publishes the shop, with pages for 48 products and 7 collections.'
+    });
+    expect(summary(shopSite({ storefront: {} }), counted(1, 0)).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop, with pages for 1 product.'
+    );
     expect(summary(shopSite(), counted(0, 0)).rest).toBe(' Home, About and Contact. It also publishes the shop.');
-    expect(summary(shopSite(), counted(0, 1)).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for 1 collection.');
+    expect(summary(shopSite(), counted(0, 1)).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop, with pages for 1 collection.'
+    );
     // After the entries, as one list.
-    expect(summary(shopSite(), counted(48, 7), three, entriesOf(blog(), false)).rest).toBe(' Home, About and Contact. It also publishes 2 entries from Posts and the shop, with pages for 48 products and 7 collections.');
+    expect(summary(shopSite(), counted(48, 7), three, entriesOf(blog(), false)).rest).toBe(
+      ' Home, About and Contact. It also publishes 2 entries from Posts and the shop, with pages for 48 products and 7 collections.'
+    );
   });
 
   it('says the rest load in visitors’ browsers past the 500 the build makes', () => {
-    expect(summary(shopSite(), counted(500, 7, { products: true })).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for the first 500 products and 7 collections. The store’s other products load in visitors’ browsers.');
-    expect(summary(shopSite(), counted(12, 500, { collections: true })).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for 12 products and the first 500 collections. The store’s other collections load in visitors’ browsers.');
-    expect(summary(shopSite(), counted(500, 500, { products: true, collections: true })).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for the first 500 products and the first 500 collections. The store’s other products and collections load in visitors’ browsers.');
+    expect(summary(shopSite(), counted(500, 7, { products: true })).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop, with pages for the first 500 products and 7 collections. The store’s other products load in visitors’ browsers.'
+    );
+    expect(summary(shopSite(), counted(12, 500, { collections: true })).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop, with pages for 12 products and the first 500 collections. The store’s other collections load in visitors’ browsers.'
+    );
+    expect(summary(shopSite(), counted(500, 500, { products: true, collections: true })).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop, with pages for the first 500 products and the first 500 collections. The store’s other products and collections load in visitors’ browsers.'
+    );
   });
 
   it('names the store’s pages while it is not counted, or didn’t answer', () => {
-    expect(summary(shopSite(), null).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for the store’s products and collections, up to 500 of each.');
+    expect(summary(shopSite(), null).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop, with pages for the store’s products and collections, up to 500 of each.'
+    );
   });
 
   it('says the pages load in visitors’ browsers when the build doesn’t make them', () => {
-    expect(summary(shopSite({ storefront: { prerender: false } }), counted(48, 7)).rest).toBe(' Home, About and Contact. It also publishes the shop. The store’s product and collection pages load in visitors’ browsers.');
+    expect(summary(shopSite({ storefront: { prerender: false } }), counted(48, 7)).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop. The store’s product and collection pages load in visitors’ browsers.'
+    );
   });
 
   it('says a Node.js server makes the pages as visitors open them', () => {
-    expect(summary(shopSite({ deployTarget: 'node' }), counted(48, 7)).rest).toBe(' Home, About and Contact. It also publishes the shop. The Node.js server makes the store’s product and collection pages as visitors open them.');
+    expect(summary(shopSite({ deployTarget: 'node' }), counted(48, 7)).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop. The Node.js server makes the store’s product and collection pages as visitors open them.'
+    );
     // Whatever the static build's option says.
-    expect(summary(shopSite({ deployTarget: 'node', storefront: { prerender: false } }), null).rest).toBe(' Home, About and Contact. It also publishes the shop. The Node.js server makes the store’s product and collection pages as visitors open them.');
-    expect(summary(shopSite({ deployTarget: 'node' }), null, [page('Home'), page('Our goods', '/shop/')]).rest).toBe(' Home and Our goods. The Node.js server makes the store’s product and collection pages as visitors open them.');
+    expect(summary(shopSite({ deployTarget: 'node', storefront: { prerender: false } }), null).rest).toBe(
+      ' Home, About and Contact. It also publishes the shop. The Node.js server makes the store’s product and collection pages as visitors open them.'
+    );
+    expect(summary(shopSite({ deployTarget: 'node' }), null, [page('Home'), page('Our goods', '/shop/')]).rest).toBe(
+      ' Home and Our goods. The Node.js server makes the store’s product and collection pages as visitors open them.'
+    );
   });
 
   it('keeps the site’s own page at the shop’s address among its pages', () => {
     const own = [page('Home'), page('Our goods', '/shop/')];
-    expect(summary(shopSite(), counted(48, 7), own).rest).toBe(' Home and Our goods. It also publishes pages for 48 products and 7 collections from the store.');
-    expect(summary(shopSite(), null, own).rest).toBe(' Home and Our goods. It also publishes pages for the store’s products and collections, up to 500 of each.');
-    expect(summary(shopSite({ storefront: { prerender: false } }), null, own).rest).toBe(' Home and Our goods. The store’s product and collection pages load in visitors’ browsers.');
+    expect(summary(shopSite(), counted(48, 7), own).rest).toBe(
+      ' Home and Our goods. It also publishes pages for 48 products and 7 collections from the store.'
+    );
+    expect(summary(shopSite(), null, own).rest).toBe(
+      ' Home and Our goods. It also publishes pages for the store’s products and collections, up to 500 of each.'
+    );
+    expect(summary(shopSite({ storefront: { prerender: false } }), null, own).rest).toBe(
+      ' Home and Our goods. The store’s product and collection pages load in visitors’ browsers.'
+    );
     // A collection's index or an old address there takes its place too; a draft at /shop/ is not published, and doesn't.
-    expect(summary(shopSite(), counted(48, 7), three, [], ['/', '/about/', '/contact/', '/shop/']).rest).toBe(' Home, About and Contact. It also publishes pages for 48 products and 7 collections from the store.');
-    const drafted = run(createStarterState('business', 'Riverside Studio', false), { type: 'page.create', pageId: 'pg_goods01', title: 'Our goods', route: '/shop/' }, { type: 'page.update', pageId: 'pg_goods01', draft: true });
+    expect(summary(shopSite(), counted(48, 7), three, [], ['/', '/about/', '/contact/', '/shop/']).rest).toBe(
+      ' Home, About and Contact. It also publishes pages for 48 products and 7 collections from the store.'
+    );
+    const drafted = run(
+      createStarterState('business', 'Riverside Studio', false),
+      { type: 'page.create', pageId: 'pg_goods01', title: 'Our goods', route: '/shop/' },
+      { type: 'page.update', pageId: 'pg_goods01', draft: true }
+    );
     const plan = publicationPlan(drafted);
     const routes = siteOwnRoutes(publishedState(drafted));
     expect(routes).not.toContain('/shop/');
-    expect(pagesSummaryText(plan, storePagesOf({ ...drafted.site, shopify: STORE }, routes, counted(48, 7))).published.rest).toContain('It also publishes the shop, with pages for 48 products and 7 collections.');
+    expect(pagesSummaryText(plan, storePagesOf({ ...drafted.site, shopify: STORE }, routes, counted(48, 7))).published.rest).toContain(
+      'It also publishes the shop, with pages for 48 products and 7 collections.'
+    );
   });
 
   it('leaves the shop’s address to the store when an old address there leads nowhere', () => {
@@ -210,8 +351,13 @@ describe('a connected store’s pages in the summary (#3605)', () => {
   });
 
   it('puts the shop after entries whose names have an “and” of their own', () => {
-    const news = site({ type: 'collection.create', collectionId: 'news', name: 'News And Events' } as EditOperation, entry('news', 'en_news1', false));
-    expect(summary(shopSite(), counted(48, 7), three, entriesOf(news, false)).rest).toBe(' Home, About and Contact. It also publishes 1 entry from News And Events, and the shop, with pages for 48 products and 7 collections.');
+    const news = site(
+      { type: 'collection.create', collectionId: 'news', name: 'News And Events' } as EditOperation,
+      entry('news', 'en_news1', false)
+    );
+    expect(summary(shopSite(), counted(48, 7), three, entriesOf(news, false)).rest).toBe(
+      ' Home, About and Contact. It also publishes 1 entry from News And Events, and the shop, with pages for 48 products and 7 collections.'
+    );
   });
 
   it('says nothing of a store the site isn’t connected to', () => {
@@ -221,7 +367,19 @@ describe('a connected store’s pages in the summary (#3605)', () => {
   });
 
   it('reads the store’s pages a build made from its built pages', () => {
-    const built = ['index.html', 'about/index.html', 'shop/index.html', 'search/index.html', 'products/linen-throw/index.html', 'products/oak-board/index.html', 'products/index.html', 'products/a/b/index.html', 'collections/summer/index.html', 'collections/summer/page.html', '404.html'];
+    const built = [
+      'index.html',
+      'about/index.html',
+      'shop/index.html',
+      'search/index.html',
+      'products/linen-throw/index.html',
+      'products/oak-board/index.html',
+      'products/index.html',
+      'products/a/b/index.html',
+      'collections/summer/index.html',
+      'collections/summer/page.html',
+      '404.html'
+    ];
     expect(builtStore(shopSite(), ['/', '/about/'], built)).toEqual({ shop: true, products: 2, collections: 1 });
     // An address the site's own content holds (a page, an entry, a collection's index, an old address) is the site's.
     expect(builtStore(shopSite(), ['/', '/shop/', '/products/oak-board/'], built)).toEqual({ shop: false, products: 1, collections: 1 });
@@ -232,13 +390,21 @@ describe('a connected store’s pages in the summary (#3605)', () => {
   });
 
   it('counts in an export’s result the store’s pages the build made', () => {
-    expect(exportedCounts(3, [], { shop: true, products: 48, collections: 7 })).toBe('3 pages and the shop, with pages for 48 products and 7 collections');
-    expect(exportedCounts(3, entriesOf(blog(), false), { shop: true, products: 2, collections: 0 })).toBe('3 pages and 2 entries from Posts, and the shop, with pages for 2 products');
+    expect(exportedCounts(3, [], { shop: true, products: 48, collections: 7 })).toBe(
+      '3 pages and the shop, with pages for 48 products and 7 collections'
+    );
+    expect(exportedCounts(3, entriesOf(blog(), false), { shop: true, products: 2, collections: 0 })).toBe(
+      '3 pages and 2 entries from Posts, and the shop, with pages for 2 products'
+    );
     // A Node.js server, or a build that makes none.
     expect(exportedCounts(3, [], { shop: true, products: 0, collections: 0 })).toBe('3 pages and the shop');
-    expect(exportedCounts(2, [], { shop: false, products: 48, collections: 7 })).toBe('2 pages and pages for 48 products and 7 collections from the store');
+    expect(exportedCounts(2, [], { shop: false, products: 48, collections: 7 })).toBe(
+      '2 pages and pages for 48 products and 7 collections from the store'
+    );
     expect(exportedCounts(2, [], { shop: false, products: 0, collections: 0 })).toBe('2 pages');
-    expect(exportedCounts(2, entriesOf(blog(), false), { shop: false, products: 3, collections: 0 })).toBe('2 pages and 2 entries from Posts, and pages for 3 products from the store');
+    expect(exportedCounts(2, entriesOf(blog(), false), { shop: false, products: 3, collections: 0 })).toBe(
+      '2 pages and 2 entries from Posts, and pages for 3 products from the store'
+    );
   });
 });
 
@@ -252,11 +418,20 @@ describe('the export result in the dialog’s words (#884)', () => {
 
   it('lists what the dialog still had to fix, in its own words', () => {
     expect(dialogFixes({ samples: [], seo: 0 })).toEqual([]);
-    expect(dialogFixes({ samples: ['hello@example.com', '+1 555 0134'], seo: 2 })).toEqual(['hello@example.com and +1 555 0134 are sample details from the starter.', '2 search and sharing suggestions are in Project health.']);
-    expect(dialogFixes({ samples: ['hello@example.com'], seo: 1 })).toEqual(['hello@example.com is a sample detail from the starter.', '1 search and sharing suggestion is in Project health.']);
+    expect(dialogFixes({ samples: ['hello@example.com', '+1 555 0134'], seo: 2 })).toEqual([
+      'hello@example.com and +1 555 0134 are sample details from the starter.',
+      '2 search and sharing suggestions are in Project health.'
+    ]);
+    expect(dialogFixes({ samples: ['hello@example.com'], seo: 1 })).toEqual([
+      'hello@example.com is a sample detail from the starter.',
+      '1 search and sharing suggestion is in Project health.'
+    ]);
     // The project's own problems and warnings the line counted are said too; its suggestions are not.
     expect(dialogFixes({ samples: [], seo: 0, other: 1 })).toEqual(['1 note to check is in Project health.']);
-    expect(dialogFixes({ samples: [], seo: 2, other: 3 })).toEqual(['2 search and sharing suggestions are in Project health.', '3 notes to check are in Project health.']);
+    expect(dialogFixes({ samples: [], seo: 2, other: 3 })).toEqual([
+      '2 search and sharing suggestions are in Project health.',
+      '3 notes to check are in Project health.'
+    ]);
     expect(nothingToFix({ ok: true, warnings: [], fixesListed: dialogFixes({ samples: [], seo: 0, other: 1 }) })).toBe(false);
   });
 
@@ -274,24 +449,48 @@ describe('the export result in the dialog’s words (#884)', () => {
 describe('what keeps visitors from reaching the author (#1288)', () => {
   it('names the sample contact details on one line while they are few and short, and counts them otherwise', () => {
     expect(sampleContactsLine(['hello@example.com'])).toBe('hello@example.com is a sample detail from the starter.');
-    expect(sampleContactsLine(['hello@example.com', '+1 555 0134'])).toBe('hello@example.com and +1 555 0134 are sample details from the starter.');
-    expect(sampleContactsLine(['hello@example.com', '+1 555 0134', '12 Harbor Lane, Millbrook'])).toBe('hello@example.com, +1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter.');
+    expect(sampleContactsLine(['hello@example.com', '+1 555 0134'])).toBe(
+      'hello@example.com and +1 555 0134 are sample details from the starter.'
+    );
+    expect(sampleContactsLine(['hello@example.com', '+1 555 0134', '12 Harbor Lane, Millbrook'])).toBe(
+      'hello@example.com, +1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter.'
+    );
     expect(sampleContactsLine(['a', 'b', 'c', 'd'])).toBe('4 sample contact details from the starter are on the website.');
     expect(sampleContactsLine(['x'.repeat(40), 'y'.repeat(40)])).toBe('2 sample contact details from the starter are on the website.');
     // Named up to 72 characters in all, counted past it.
-    expect(sampleContactsLine(['x'.repeat(36), 'y'.repeat(36)])).toBe(`${'x'.repeat(36)} and ${'y'.repeat(36)} are sample details from the starter.`);
+    expect(sampleContactsLine(['x'.repeat(36), 'y'.repeat(36)])).toBe(
+      `${'x'.repeat(36)} and ${'y'.repeat(36)} are sample details from the starter.`
+    );
     expect(sampleContactsLine(['x'.repeat(36), 'y'.repeat(37)])).toBe('2 sample contact details from the starter are on the website.');
     expect(sampleContactsLine(['a', 'b', 'c', 'd', 'e'])).toBe('5 sample contact details from the starter are on the website.');
   });
 });
 
 describe('the rest of Project health, as one counted line (#1288)', () => {
-  const finding = (code: string, severity: SeoFinding['severity'], extra: Partial<SeoFinding> = {}): SeoFinding => ({ code, severity, message: `${code}.`, pillar: 'technical', explanation: '', aiFixable: false, ...extra });
-  const diag = (code: string, severity: Diagnostic['severity'], extra: Partial<Diagnostic> = {}): Diagnostic => ({ code, severity, message: `${code}.`, ...extra });
-  const form = (id: string, message = `${id}: the contact form is not connected.`) => diag('FORM_UNCONNECTED', 'warning', { owner: { kind: 'page', id }, nodeId: 'n1', message });
+  const finding = (code: string, severity: SeoFinding['severity'], extra: Partial<SeoFinding> = {}): SeoFinding => ({
+    code,
+    severity,
+    message: `${code}.`,
+    pillar: 'technical',
+    explanation: '',
+    aiFixable: false,
+    ...extra
+  });
+  const diag = (code: string, severity: Diagnostic['severity'], extra: Partial<Diagnostic> = {}): Diagnostic => ({
+    code,
+    severity,
+    message: `${code}.`,
+    ...extra
+  });
+  const form = (id: string, message = `${id}: the contact form is not connected.`) =>
+    diag('FORM_UNCONNECTED', 'warning', { owner: { kind: 'page', id }, nodeId: 'n1', message });
 
   it('counts the search and sharing findings to fix apart from the suggestions and the project’s other notes', () => {
-    const notes = healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning'), finding('SEO_PUBLISHER', 'error'), finding('SEO_TIP', 'info')], diagnostics: [diag('HEADINGS', 'warning'), diag('IMAGE_ALT', 'info')], shown: [] });
+    const notes = healthNotes({
+      seo: [finding('SEO_BASE_URL_MISSING', 'warning'), finding('SEO_PUBLISHER', 'error'), finding('SEO_TIP', 'info')],
+      diagnostics: [diag('HEADINGS', 'warning'), diag('IMAGE_ALT', 'info')],
+      shown: []
+    });
     // A warning of the project's own is in the summary above Search & AI readiness: Project health opens there.
     expect(notes).toEqual({ seo: 2, other: 3, otherDue: 1, samples: 0, atSeo: false });
     expect(healthNotesText(notes)).toBe('2 search and sharing suggestions and 3 more notes.');
@@ -300,39 +499,92 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
   it('counts each finding once: a diagnostic the audit also lists, a form the dialog names, and never a conflict', () => {
     const shared = finding('ENTRY_IMAGE_ALT', 'warning', { owner: { kind: 'entry', id: 'en_1' } });
     // The same form, named as the published site names its page: still the one the dialog shows.
-    const notes = healthNotes({ seo: [shared], diagnostics: [{ ...shared }, form('pg_a', 'Lookbook: the contact form is not connected.'), diag('CONFLICT', 'error')], shown: [form('pg_a', 'Lookbook (published): the contact form is not connected.')] });
+    const notes = healthNotes({
+      seo: [shared],
+      diagnostics: [{ ...shared }, form('pg_a', 'Lookbook: the contact form is not connected.'), diag('CONFLICT', 'error')],
+      shown: [form('pg_a', 'Lookbook (published): the contact form is not connected.')]
+    });
     expect(notes).toEqual({ seo: 1, other: 0, otherDue: 0, samples: 0, atSeo: true });
     // A form the dialog doesn't name (on a draft page, say), or another warning about a named form, still counts.
-    expect(healthNotes({ seo: [], diagnostics: [form('pg_draft'), diag('FORM_FIELD_KEYS', 'warning', { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n1' })], shown: [form('pg_a')] })).toEqual({ seo: 0, other: 2, otherDue: 2, samples: 0, atSeo: false });
+    expect(
+      healthNotes({
+        seo: [],
+        diagnostics: [form('pg_draft'), diag('FORM_FIELD_KEYS', 'warning', { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n1' })],
+        shown: [form('pg_a')]
+      })
+    ).toEqual({ seo: 0, other: 2, otherDue: 2, samples: 0, atSeo: false });
     // Two forms on one page, one of them named: the other still counts.
     expect(healthNotes({ seo: [], diagnostics: [form('pg_a'), { ...form('pg_a'), nodeId: 'n2' }], shown: [form('pg_a')] }).other).toBe(1);
     // A project error that is not a conflict counts, and so does each finding that shares a code.
-    expect(healthNotes({ seo: [finding('SEO_DESC', 'warning', { owner: { kind: 'page', id: 'a' } }), finding('SEO_DESC', 'warning', { owner: { kind: 'page', id: 'b' } }), finding('SEO_TIP', 'info'), finding('SEO_TIP', 'info', { site: 'favicon' })], diagnostics: [diag('ASSET_MISSING', 'error')], shown: [] })).toEqual({ seo: 2, other: 3, otherDue: 1, samples: 0, atSeo: false });
+    expect(
+      healthNotes({
+        seo: [
+          finding('SEO_DESC', 'warning', { owner: { kind: 'page', id: 'a' } }),
+          finding('SEO_DESC', 'warning', { owner: { kind: 'page', id: 'b' } }),
+          finding('SEO_TIP', 'info'),
+          finding('SEO_TIP', 'info', { site: 'favicon' })
+        ],
+        diagnostics: [diag('ASSET_MISSING', 'error')],
+        shown: []
+      })
+    ).toEqual({ seo: 2, other: 3, otherDue: 1, samples: 0, atSeo: false });
   });
 
   it('opens Project health at Search & AI readiness when the line leads with it, or it is all there is', () => {
-    expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [], shown: [] })).toEqual({ seo: 0, other: 1, otherDue: 0, samples: 0, atSeo: true });
-    expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [diag('HEADINGS', 'warning')], shown: [] })).toEqual({ seo: 0, other: 2, otherDue: 1, samples: 0, atSeo: false });
-    expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('HEADINGS', 'info')], shown: [] }).atSeo).toBe(true);
+    expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [], shown: [] })).toEqual({
+      seo: 0,
+      other: 1,
+      otherDue: 0,
+      samples: 0,
+      atSeo: true
+    });
+    expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [diag('HEADINGS', 'warning')], shown: [] })).toEqual({
+      seo: 0,
+      other: 2,
+      otherDue: 1,
+      samples: 0,
+      atSeo: false
+    });
+    expect(
+      healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('HEADINGS', 'info')], shown: [] }).atSeo
+    ).toBe(true);
     // A problem of the project's own (a missing file the website uses) is above it, in the summary: Project health opens there.
-    expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('ASSET_MISSING', 'error')], shown: [] }).atSeo).toBe(false);
+    expect(
+      healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('ASSET_MISSING', 'error')], shown: [] }).atSeo
+    ).toBe(false);
     // So is a warning of its own, though the line leads with search and sharing.
-    expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('HEADINGS', 'warning')], shown: [] }).atSeo).toBe(false);
+    expect(
+      healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('HEADINGS', 'warning')], shown: [] }).atSeo
+    ).toBe(false);
   });
 
   it('counts the sample content the website still shows apart from the notes, and never as one to fix (#1782)', () => {
-    const samples = [diag('SAMPLE_DEFAULT', 'warning'), diag('SAMPLE_STARTER_COPY', 'warning'), diag('SAMPLE_STARTER_PHOTO', 'warning'), diag('SAMPLE_ELEMENT_STUB', 'warning')];
+    const samples = [
+      diag('SAMPLE_DEFAULT', 'warning'),
+      diag('SAMPLE_STARTER_COPY', 'warning'),
+      diag('SAMPLE_STARTER_PHOTO', 'warning'),
+      diag('SAMPLE_ELEMENT_STUB', 'warning')
+    ];
     expect(healthNotes({ seo: [], diagnostics: samples, shown: [] })).toEqual({ seo: 0, other: 0, otherDue: 0, samples: 4, atSeo: true });
     // Beside a real warning, which still counts and still opens Project health at the summary.
-    expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [...samples, diag('HEADINGS', 'warning')], shown: [] })).toEqual({ seo: 1, other: 1, otherDue: 1, samples: 4, atSeo: false });
+    expect(
+      healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [...samples, diag('HEADINGS', 'warning')], shown: [] })
+    ).toEqual({ seo: 1, other: 1, otherDue: 1, samples: 4, atSeo: false });
     // Sample content alone leaves Project health opening at search and sharing when that leads.
     expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: samples, shown: [] }).atSeo).toBe(true);
     expect(sampleItemsText(0)).toBe('');
     expect(sampleItemsText(1)).toBe('1 sample item to replace or keep.');
     expect(sampleItemsText(105)).toBe('105 sample items to replace or keep.');
     // An export's result lists it last, in the same words.
-    expect(dialogFixes({ samples: ['hello@example.com'], seo: 1, other: 2, content: 105 })).toEqual(['hello@example.com is a sample detail from the starter.', '1 search and sharing suggestion is in Project health.', '2 notes to check are in Project health.', '105 sample items to replace or keep are in Project health.']);
-    expect(dialogFixLines({ samples: [], seo: 0, content: 1 })).toEqual([{ kind: 'samples', text: '1 sample item to replace or keep is in Project health.' }]);
+    expect(dialogFixes({ samples: ['hello@example.com'], seo: 1, other: 2, content: 105 })).toEqual([
+      'hello@example.com is a sample detail from the starter.',
+      '1 search and sharing suggestion is in Project health.',
+      '2 notes to check are in Project health.',
+      '105 sample items to replace or keep are in Project health.'
+    ]);
+    expect(dialogFixLines({ samples: [], seo: 0, content: 1 })).toEqual([
+      { kind: 'samples', text: '1 sample item to replace or keep is in Project health.' }
+    ]);
   });
 
   it('says whichever counts there are, and nothing on a clean site', () => {
@@ -363,7 +615,9 @@ describe('the page a failed website export offers to open (#1851)', () => {
   it('falls back to the one page a message names only when the result names none, and offers none for a page since deleted', () => {
     const s = createStarterState('business', 'Open Doors', false);
     const contact = contactOf(s);
-    expect(failedExportPage({ ok: false, message: '“Contact” (/contact/) shows “Error” in place of its content.' }, s.pages)?.id).toBe(contact.id);
+    expect(failedExportPage({ ok: false, message: '“Contact” (/contact/) shows “Error” in place of its content.' }, s.pages)?.id).toBe(
+      contact.id
+    );
     // Two pages at the address a message names leave no way to tell which it means.
     const twin = { ...s.pages, pg_twin: { ...contact, id: 'pg_twin', title: 'Contact copy' } };
     expect(failedExportPage({ ok: false, message: '“Contact” (/contact/) shows “Error” in place of its content.' }, twin)).toBeNull();
@@ -371,7 +625,12 @@ describe('the page a failed website export offers to open (#1851)', () => {
     // Another page now at the address the message names is not the page the build was working on.
     const other = Object.values(rest)[0];
     const moved = { ...rest, [other.id]: { ...other, route: '/visit/contact/' } };
-    expect(failedExportPage({ ok: false, message: 'The production build failed while building the Contact page (/visit/contact/).', pageId: contact.id }, moved)).toBeNull();
+    expect(
+      failedExportPage(
+        { ok: false, message: 'The production build failed while building the Contact page (/visit/contact/).', pageId: contact.id },
+        moved
+      )
+    ).toBeNull();
     expect(failedExportPage({ ok: true, message: 'Exported (/contact/).', pageId: contact.id }, s.pages)).toBeNull();
   });
 
@@ -381,13 +640,25 @@ describe('the page a failed website export offers to open (#1851)', () => {
     const r = explainBuildFailure(s, { ...failure, logs: ['Error: boom', `Failed to prerender \`${post.route}\``] });
     expect(r.layout).toEqual({ collectionId: 'posts', entryId: 'en_aaaa2' });
     expect(failedExportLayout({ ok: false, ...r }, s)).toEqual({ collectionId: 'posts', entryId: 'en_aaaa2', label: 'Posts layout' });
-    expect(failedExportLayout({ ok: false, ...r }, run(s, { type: 'collection.update', collectionId: 'posts', name: 'Journal' } as EditOperation))?.label).toBe('Journal layout');
+    expect(
+      failedExportLayout(
+        { ok: false, ...r },
+        run(s, { type: 'collection.update', collectionId: 'posts', name: 'Journal' } as EditOperation)
+      )?.label
+    ).toBe('Journal layout');
     // Entries without pages of their own have no layout to show them on, though the entry is still there.
-    expect(failedExportLayout({ ok: false, ...r }, run(s, { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } } as EditOperation))).toBeNull();
+    expect(
+      failedExportLayout(
+        { ok: false, ...r },
+        run(s, { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } } as EditOperation)
+      )
+    ).toBeNull();
     // The layout's failure is no page's, whatever page now has the address.
     expect(failedExportPage({ ok: false, ...r, message: `x (${post.route})` }, { ...s.pages, pg_x: page('X', post.route) })).toBeNull();
     // A post since removed is not shown by another, and a removed collection leads nowhere.
-    expect(failedExportLayout({ ok: false, ...r }, run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_aaaa2' } as EditOperation))).toBeNull();
+    expect(
+      failedExportLayout({ ok: false, ...r }, run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_aaaa2' } as EditOperation))
+    ).toBeNull();
     expect(failedExportLayout({ ok: false, layout: { collectionId: 'gone', entryId: 'en_aaaa2' } }, s)).toBeNull();
     expect(failedExportLayout({ ok: true, ...r }, s)).toBeNull();
   });
@@ -398,9 +669,17 @@ describe('the page a failed website export offers to open (#1851)', () => {
     expect(failedExportLayout(target, s)).toBeNull();
     const designed = run(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
     expect(failedExportLayout(target, designed)).toEqual({ collectionId: 'posts', archive: true, label: 'Posts index layout' });
-    expect(failedExportLayout(target, run(designed, { type: 'collection.update', collectionId: 'posts', name: 'Journal' } as EditOperation))?.label).toBe('Journal index layout');
+    expect(
+      failedExportLayout(target, run(designed, { type: 'collection.update', collectionId: 'posts', name: 'Journal' } as EditOperation))
+        ?.label
+    ).toBe('Journal index layout');
     // An index turned off keeps its layout, with nowhere to show it.
-    expect(failedExportLayout(target, run(designed, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as EditOperation))).toBeNull();
+    expect(
+      failedExportLayout(
+        target,
+        run(designed, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as EditOperation)
+      )
+    ).toBeNull();
   });
 });
 
@@ -416,9 +695,15 @@ describe('what an export says of its browser check (#1890)', () => {
   });
 
   it('says how many pages went unchecked apart from what was delivered, and never "Nothing to fix" over them', () => {
-    expect(browserCheckHeadline(check(271))).toBe('Browser check incomplete: 271 of 600 pages weren’t confirmed to show their content in a browser. The files were delivered.');
-    expect(browserCheckHeadline(check(1))).toBe('Browser check incomplete: 1 of 600 pages wasn’t confirmed to show its content in a browser. The files were delivered.');
-    expect(browserCheckHeadline(check(1, 0, { total: 1 }))).toBe('Browser check incomplete: the page wasn’t confirmed to show its content in a browser. The files were delivered.');
+    expect(browserCheckHeadline(check(271))).toBe(
+      'Browser check incomplete: 271 of 600 pages weren’t confirmed to show their content in a browser. The files were delivered.'
+    );
+    expect(browserCheckHeadline(check(1))).toBe(
+      'Browser check incomplete: 1 of 600 pages wasn’t confirmed to show its content in a browser. The files were delivered.'
+    );
+    expect(browserCheckHeadline(check(1, 0, { total: 1 }))).toBe(
+      'Browser check incomplete: the page wasn’t confirmed to show its content in a browser. The files were delivered.'
+    );
     expect(nothingToFix({ ok: true, warnings: [], browserCheck: check(1) })).toBe(false);
     expect(nothingToFix({ ok: true, warnings: [], browserCheck: check(0, 1) })).toBe(false);
     expect(nothingToFix({ ok: true, warnings: [], browserCheck: check(0, 2) })).toBe(false);
@@ -426,11 +711,17 @@ describe('what an export says of its browser check (#1890)', () => {
   });
 
   it('puts pages found showing an error page first, and says when every page is checked', () => {
-    expect(browserCheckHeadline(check(0, 1))).toBe('1 page shows an error page in a browser, so visitors would see it. Fix it, then export again.');
-    expect(browserCheckHeadline(check(3, 2))).toBe('2 pages show an error page in a browser, so visitors would see it. Fix them, then export again. 3 pages still haven’t been checked.');
+    expect(browserCheckHeadline(check(0, 1))).toBe(
+      '1 page shows an error page in a browser, so visitors would see it. Fix it, then export again.'
+    );
+    expect(browserCheckHeadline(check(3, 2))).toBe(
+      '2 pages show an error page in a browser, so visitors would see it. Fix them, then export again. 3 pages still haven’t been checked.'
+    );
     expect(browserCheckHeadline(check(0))).toBe('All 600 pages have now been checked in a browser.');
     expect(browserCheckHeadline(check(0, 0, { total: 1 }))).toBe('The page has now been checked in a browser.');
-    expect(browserCheckHeadline(check(1, 2))).toBe('2 pages show an error page in a browser, so visitors would see it. Fix them, then export again. 1 page still hasn’t been checked.');
+    expect(browserCheckHeadline(check(1, 2))).toBe(
+      '2 pages show an error page in a browser, so visitors would see it. Fix them, then export again. 1 page still hasn’t been checked.'
+    );
   });
 
   it('copies each unchecked page’s address under the base path, one a line', () => {
@@ -439,15 +730,33 @@ describe('what an export says of its browser check (#1890)', () => {
   });
 
   it('says how to check them by hand where there is no preview', () => {
-    expect(browserCheckByHand(check(1), 'folder')).toBe('Serve the folder from a web server, then open the page’s path after the server’s address in a browser to check that it shows its content.');
-    expect(browserCheckByHand(check(2, 0, { basePath: '/studio' }), 'zip')).toBe('Unzip the file, serve the unzipped folder from a web server at /studio/, then open each page’s path after the server’s address in a browser to check that it shows its content.');
-    expect(browserCheckByHand(check(2, 0, { nodeServer: true }), 'zip')).toBe('Unzip the file, start the server as its README.md says, then open each page’s path after the server’s address in a browser to check that it shows its content.');
-    expect(browserCheckByHand(check(2, 0, { nodeServer: true, basePath: '/studio' }), 'folder')).toBe('Start the server as its README.md says, then open each page’s path after the server’s address in a browser to check that it shows its content.');
+    expect(browserCheckByHand(check(1), 'folder')).toBe(
+      'Serve the folder from a web server, then open the page’s path after the server’s address in a browser to check that it shows its content.'
+    );
+    expect(browserCheckByHand(check(2, 0, { basePath: '/studio' }), 'zip')).toBe(
+      'Unzip the file, serve the unzipped folder from a web server at /studio/, then open each page’s path after the server’s address in a browser to check that it shows its content.'
+    );
+    expect(browserCheckByHand(check(2, 0, { nodeServer: true }), 'zip')).toBe(
+      'Unzip the file, start the server as its README.md says, then open each page’s path after the server’s address in a browser to check that it shows its content.'
+    );
+    expect(browserCheckByHand(check(2, 0, { nodeServer: true, basePath: '/studio' }), 'folder')).toBe(
+      'Start the server as its README.md says, then open each page’s path after the server’s address in a browser to check that it shows its content.'
+    );
   });
 });
 
 describe('what the complete editable project carries beyond the website (#2140)', () => {
-  const record = (id: string, extra: object = {}) => ({ id, name: id, file: `static/assets/${id}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 1, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z', ...extra });
+  const record = (id: string, extra: object = {}) => ({
+    id,
+    name: id,
+    file: `static/assets/${id}-1a2b3c4d.jpg`,
+    mime: 'image/jpeg',
+    bytes: 1,
+    hash: 'h',
+    kind: 'image' as const,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...extra
+  });
   const project = () => {
     const start = createStarterState('blank', 'Studio', false);
     const { state } = applyOperations(start, [
@@ -460,7 +769,12 @@ describe('what the complete editable project carries beyond the website (#2140)'
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Soon', publishedAt: '2026-01-02', draft: true }
     ]);
     state.assets.assets = {
-      a_used: record('a_used', { edit: { rotate: 90, source: { file: 'static/assets/used-0a0b0c0d.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', width: 1, height: 1 } } }),
+      a_used: record('a_used', {
+        edit: {
+          rotate: 90,
+          source: { file: 'static/assets/used-0a0b0c0d.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', width: 1, height: 1 }
+        }
+      }),
       a_spare: record('a_spare'),
       a_font: record('a_font', { kind: 'font', mime: 'font/woff2' })
     } as ProjectState['assets']['assets'];
@@ -468,9 +782,13 @@ describe('what the complete editable project carries beyond the website (#2140)'
   };
 
   it('counts drafts, unused library files and kept originals, and says nothing when there are none', () => {
-    expect(editableExtrasText(project(), { a_used: 2 })).toBe('Also includes 2 draft pages, 1 draft entry, 1 unused library file and the original of 1 cropped or rotated image.');
+    expect(editableExtrasText(project(), { a_used: 2 })).toBe(
+      'Also includes 2 draft pages, 1 draft entry, 1 unused library file and the original of 1 cropped or rotated image.'
+    );
     // Uses not counted yet say nothing of unused files; a font is never counted as unused.
-    expect(editableExtrasText(project(), undefined)).toBe('Also includes 2 draft pages, 1 draft entry and the original of 1 cropped or rotated image.');
+    expect(editableExtrasText(project(), undefined)).toBe(
+      'Also includes 2 draft pages, 1 draft entry and the original of 1 cropped or rotated image.'
+    );
     expect(editableExtrasText(createStarterState('blank', 'Studio', false), {})).toBeNull();
   });
 });

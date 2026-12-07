@@ -104,7 +104,11 @@ export function recordShortcut(k: ShortcutChord, mac: boolean): { binding: strin
   const key = chordKey(k);
   if (key) return { binding: write({ shift: k.shift, key }) };
   // With Shift held, macOS reports the backslash key as "|".
-  const named = OTHER_KEYS[`${k.shift ? '⇧' : ''}${k.key === '|' ? '\\' : k.key}`] ?? (mac && !k.shift && (k.key === '[' || k.key === ']') ? `It’s already the shortcut for ${k.key === '[' ? 'Back' : 'Forward'} in Preview.` : undefined);
+  const named =
+    OTHER_KEYS[`${k.shift ? '⇧' : ''}${k.key === '|' ? '\\' : k.key}`] ??
+    (mac && !k.shift && (k.key === '[' || k.key === ']')
+      ? `It’s already the shortcut for ${k.key === '[' ? 'Back' : 'Forward'} in Preview.`
+      : undefined);
   return { problem: named ? `${named} ${usage}` : usage };
 }
 
@@ -158,14 +162,26 @@ const EDITOR: Record<string, string> = {
 
 /** What the app's own menus (Electron's standard roles) keep, by platform as Node names it. */
 function menuKeys(platform: string): Record<string, string> {
-  const everywhere: Record<string, string> = { 'Mod+W': 'Close Window', 'Mod+M': 'Minimize', 'Mod+R': 'Reload', 'Mod+Shift+R': 'Force Reload', 'Mod+0': 'Reset App Zoom' };
+  const everywhere: Record<string, string> = {
+    'Mod+W': 'Close Window',
+    'Mod+M': 'Minimize',
+    'Mod+R': 'Reload',
+    'Mod+Shift+R': 'Force Reload',
+    'Mod+0': 'Reset App Zoom'
+  };
   if (platform === 'darwin') return { ...everywhere, 'Mod+Q': 'Quit', 'Mod+H': 'Hide SiteOrigin Builder' };
   // Windows has no key for Quit; Linux keeps Ctrl+Q for it.
   return { ...everywhere, 'Mod+Shift+I': 'Developer Tools', ...(platform === 'win32' ? {} : { 'Mod+Q': 'Quit' }) };
 }
 
 /** What macOS itself takes before an app sees the keys. */
-const MAC_SYSTEM: Record<string, string> = { 'Mod+Shift+Q': 'Log Out', 'Mod+Shift+3': 'screenshots', 'Mod+Shift+4': 'screenshots', 'Mod+Shift+5': 'screenshots', 'Mod+Shift+6': 'screenshots' };
+const MAC_SYSTEM: Record<string, string> = {
+  'Mod+Shift+Q': 'Log Out',
+  'Mod+Shift+3': 'screenshots',
+  'Mod+Shift+4': 'screenshots',
+  'Mod+Shift+5': 'screenshots',
+  'Mod+Shift+6': 'screenshots'
+};
 
 /** What Chromium's text editing takes for itself off macOS: Ctrl+Shift+V pastes plain text into any field. */
 const TEXT_KEYS: Record<string, string> = { 'Mod+Shift+V': 'Paste as Plain Text' };

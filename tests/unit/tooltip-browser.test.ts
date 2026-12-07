@@ -133,11 +133,25 @@ async function bundle(): Promise<{ script: string; styles: string }> {
     configFile: false,
     logLevel: 'silent',
     resolve: {
-      alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
     },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'tooltip', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'tooltip',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -174,7 +188,10 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
-      route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><style>${styles}</style></head><body><div id="root"></div></body></html>` })
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html><head><style>${styles}</style></head><body><div id="root"></div></body></html>`
+      })
     );
     await page.clock.install();
     await page.goto(SITE);
@@ -668,7 +685,11 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
 
   it('shows nothing when focus comes another way than the keyboard', async () => {
     await page.locator('#plain').click();
-    await page.evaluate(() => (globalThis as never as { document: { getElementById: (id: string) => { focus: () => void } } }).document.getElementById('beta').focus());
+    await page.evaluate(() =>
+      (globalThis as never as { document: { getElementById: (id: string) => { focus: () => void } } }).document
+        .getElementById('beta')
+        .focus()
+    );
     expect(await page.evaluate(() => (globalThis as never as Win).active())).toEqual({ id: 'beta', visible: false });
     await wait(times.delay * 3);
     expect(await tip().count()).toBe(0);

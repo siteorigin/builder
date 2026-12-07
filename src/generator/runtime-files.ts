@@ -124,28 +124,28 @@ export function imageSvelte(entrances = false, parallax = false): string {
 	 */
 	import { asset } from '$app/paths';
 	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${parallax ? 'frame = false, ' : ''}${entrances ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, 'data-appear-delay': delay = undefined, " : ''}...rest } = $props();${
-     framing
-       ? `${
-           entrances
-             ? `
+    framing
+      ? `${
+          entrances
+            ? `
 	const entering = $derived(${JSON.stringify(IMAGE_APPEAR_PRESETS).replace(/"/g, "'").replace(/,/g, ', ')}.includes(appear));`
-             : ''
-         }
+            : ''
+        }
 	const framed = $derived(${entrances && parallax ? '(entering || frame)' : entrances ? 'entering' : 'frame'} && !!image?.src);${
-     entrances
-       ? `
+    entrances
+      ? `
 	// The placeholder has nothing to settle or uncover: it shows at once. Any other entrance is the image's own, as ever.
 	const entrance = $derived(entering && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger, 'data-appear-delay': delay });`
-       : ''
-   }
+      : ''
+  }
 	// In a frame, what only an <img> understands (how it loads, its load and error handlers, its words) stays on it;
 	// the frame takes the rest (classes, styles, IDs, focus, roles and other handlers, which the picture's events
 	// bubble to).
 	const imageOnly = (key) => /^(onload|onerror|alt|crossorigin|usemap|ismap|loading|decoding|fetchpriority|referrerpolicy|elementtiming)$/i.test(key);
 	const imageAttrs = $derived(Object.fromEntries(Object.entries(rest).filter(([key]) => imageOnly(key))));
 	const frameAttrs = $derived(Object.fromEntries(Object.entries(rest).filter(([key]) => !imageOnly(key))));`
-       : ''
-   }
+      : ''
+  }
 	const fallback = $derived(String(fallbackAlt ?? '').trim());
 	const label = $derived(image?.decorative ? '' : String(image?.alt ?? '').trim() || fallback);
 	const url = (path) => (path.startsWith('/') && !path.startsWith('//') ? asset(path.slice(1)) : path);
@@ -750,7 +750,8 @@ export function usedAssetIcons(state: ProjectState): string[] {
     visit(c?.entries);
   }
   for (const def of Object.values(state.components)) {
-    if (def.kind === 'code') for (const m of (def.source ?? '').matchAll(/['"`](asset:[A-Za-z0-9][A-Za-z0-9_-]{0,60})['"`]/g)) found.add(m[1]);
+    if (def.kind === 'code')
+      for (const m of (def.source ?? '').matchAll(/['"`](asset:[A-Za-z0-9][A-Za-z0-9_-]{0,60})['"`]/g)) found.add(m[1]);
     visit(def.properties);
     visit(def.tree);
   }

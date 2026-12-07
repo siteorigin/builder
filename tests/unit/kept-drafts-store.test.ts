@@ -13,7 +13,8 @@ import { KeptDraftStore, keptDraftsKey, readDraft, type KeptProject } from '../.
 let root: string;
 const project: KeptProject = { dir: '/projects/acme', projectId: 'p_1' };
 const draft = (id: string, seq: number, text = `words ${seq}`, at = Date.now()) => ({ id, kind: 'canvas-text', seq, at, data: { text } });
-const texts = async (store: KeptDraftStore, p = project) => (await store.list(p)).map((d) => `${d.id}:${(d.data as { text: string }).text}`);
+const texts = async (store: KeptDraftStore, p = project) =>
+  (await store.list(p)).map((d) => `${d.id}:${(d.data as { text: string }).text}`);
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'kept-drafts-'));
@@ -137,7 +138,10 @@ describe('kept drafts on this computer', () => {
   it('counts a file that is not one of its own as nothing kept', async () => {
     writeFileSync(join(root, `${keptDraftsKey(project)}.json`), '{"dir": "/projects/acme", "projectId": "p_1", "drafts": [{"id": "x"');
     expect(await texts(new KeptDraftStore(root))).toEqual([]);
-    writeFileSync(join(root, `${keptDraftsKey(project)}.json`), JSON.stringify({ dir: '/elsewhere', projectId: 'p_1', drafts: [draft('e1', 1)] }));
+    writeFileSync(
+      join(root, `${keptDraftsKey(project)}.json`),
+      JSON.stringify({ dir: '/elsewhere', projectId: 'p_1', drafts: [draft('e1', 1)] })
+    );
     expect(await texts(new KeptDraftStore(root))).toEqual([]);
     expect(existsSync(root)).toBe(true);
   });
@@ -145,7 +149,10 @@ describe('kept drafts on this computer', () => {
   it('reads no file larger than every draft a project keeps', async () => {
     const limits = { drafts: 1, bytes: 100 };
     const file = join(root, `${keptDraftsKey(project)}.json`);
-    writeFileSync(file, JSON.stringify({ dir: project.dir, projectId: project.projectId, drafts: [draft('e1', 1, 'kept')], pad: 'x'.repeat(70 * 1024) }));
+    writeFileSync(
+      file,
+      JSON.stringify({ dir: project.dir, projectId: project.projectId, drafts: [draft('e1', 1, 'kept')], pad: 'x'.repeat(70 * 1024) })
+    );
     expect(await texts(new KeptDraftStore(root, limits))).toEqual([]);
     writeFileSync(file, JSON.stringify({ dir: project.dir, projectId: project.projectId, drafts: [draft('e1', 1, 'kept')] }));
     expect(await texts(new KeptDraftStore(root, limits))).toEqual(['e1:kept']);

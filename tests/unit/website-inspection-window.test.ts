@@ -11,7 +11,13 @@ import { forgetOwnIntegrations } from '@shared/integrations';
 type Filter = (details: { url: string; resourceType: string; method: string }, done: (r: { cancel: boolean }) => void) => void;
 
 const env = vi.hoisted(() => ({
-  windows: [] as Array<{ options: Record<string, unknown>; destroyed: boolean; steps: string[]; policy?: string; certificates?: (event: { preventDefault(): void }, url: string, list: unknown[], callback: (c?: unknown) => void) => void }>,
+  windows: [] as Array<{
+    options: Record<string, unknown>;
+    destroyed: boolean;
+    steps: string[];
+    policy?: string;
+    certificates?: (event: { preventDefault(): void }, url: string, list: unknown[], callback: (c?: unknown) => void) => void;
+  }>,
   steps: [] as string[],
   filters: new Map<string, Filter>(),
   proxies: [] as Array<{ partition: string; rules: string; bypass: string }>,
@@ -38,7 +44,14 @@ function jpeg(width: number, height: number): string {
 const DESIGN = {
   title: 'Kloof',
   page: { width: 1280, height: 900, revealed: 0 },
-  colors: { background: '#ffffff', text: '#222222', primary: '#e4572e', accent: null, links: null, palette: [{ color: '#ffffff', roles: ['page background'] }] },
+  colors: {
+    background: '#ffffff',
+    text: '#222222',
+    primary: '#e4572e',
+    accent: null,
+    links: null,
+    palette: [{ color: '#ffffff', roles: ['page background'] }]
+  },
   fonts: { loaded: ['Inter'], body: 'Inter', headings: 'Inter' },
   type: { body: null, headings: {} },
   surfaces: [],
@@ -80,7 +93,10 @@ vi.mock('electron', () => {
           this.steps.push(method);
           env.steps.push(method);
           const emit = (m: string, p: Record<string, unknown>) => setTimeout(() => this.messages.forEach((l) => l({}, m, p)), 1);
-          const ask = (url: string) => new Promise<boolean>((resolve) => env.filters.get(this.partition)!({ url, resourceType: 'mainFrame', method: 'GET' }, (r) => resolve(r.cancel)));
+          const ask = (url: string) =>
+            new Promise<boolean>((resolve) =>
+              env.filters.get(this.partition)!({ url, resourceType: 'mainFrame', method: 'GET' }, (r) => resolve(r.cancel))
+            );
           switch (method) {
             case 'Page.getFrameTree':
               return { frameTree: { frame: { id: 'main' } } };
@@ -90,7 +106,12 @@ vi.mock('electron', () => {
               if (env.redirect && (await ask(env.redirect))) return { errorText: 'net::ERR_BLOCKED_BY_CLIENT' };
               if (env.navigateError) return { errorText: env.navigateError };
               emit('Network.requestWillBeSent', { requestId: 'doc', type: 'Document', frameId: 'main', request: { url: params.url } });
-              emit('Network.responseReceived', { requestId: 'doc', type: 'Document', frameId: 'main', response: { status: 200, url: params.url, mimeType: 'text/html' } });
+              emit('Network.responseReceived', {
+                requestId: 'doc',
+                type: 'Document',
+                frameId: 'main',
+                response: { status: 200, url: params.url, mimeType: 'text/html' }
+              });
               emit('Network.loadingFinished', { requestId: 'doc' });
               emit('Page.domContentEventFired', {});
               emit('Page.loadEventFired', {});
@@ -134,7 +155,9 @@ vi.mock('electron', () => {
         },
         clearData: async () => {
           // Nothing may go out while the lane is emptied.
-          env.steps.push(`clear data ${name}${env.filters.has(name) ? ` (${(await new Promise<boolean>((r) => env.filters.get(name)!({ url: 'https://kloof.example.org/', resourceType: 'mainFrame', method: 'GET' }, (v) => r(v.cancel)))) ? 'quiet' : 'open'})` : ''}`);
+          env.steps.push(
+            `clear data ${name}${env.filters.has(name) ? ` (${(await new Promise<boolean>((r) => env.filters.get(name)!({ url: 'https://kloof.example.org/', resourceType: 'mainFrame', method: 'GET' }, (v) => r(v.cancel)))) ? 'quiet' : 'open'})` : ''}`
+          );
         },
         setProxy: async (c: { proxyRules: string; proxyBypassRules: string }) => {
           env.steps.push('setProxy');
@@ -171,7 +194,12 @@ describe('the website inspection windows', () => {
   it('opens the page in a hidden window of its own, emptied first and routed through the public proxy, and destroys it after', async () => {
     const inspector = createWebsiteInspector();
     const result = await inspector.inspect('https://kloof.example.org/');
-    expect(result).toMatchObject({ ok: true, status: 200, design: { title: 'Kloof', page: { revealed: 900 } }, picture: { mediaType: 'image/jpeg', width: 760, height: 534 } });
+    expect(result).toMatchObject({
+      ok: true,
+      status: 200,
+      design: { title: 'Kloof', page: { revealed: 900 } },
+      picture: { mediaType: 'image/jpeg', width: 760, height: 534 }
+    });
     expect(env.windows).toHaveLength(1);
     const [w] = env.windows;
     expect(w.options).toMatchObject({ show: false, focusable: false, skipTaskbar: true });
@@ -207,7 +235,9 @@ describe('the website inspection windows', () => {
       expect(requestRefusal(script, 0).cancel).toBe(true);
       expect(requestRefusal(config, 0).cancel).toBe(true);
       // The rest of that host still loads.
-      expect(requestRefusal({ ...script, url: 'https://rybbit.inspect-test.example/logo.png', resourceType: 'image' }, 0).cancel).toBe(false);
+      expect(requestRefusal({ ...script, url: 'https://rybbit.inspect-test.example/logo.png', resourceType: 'image' }, 0).cancel).toBe(
+        false
+      );
     } finally {
       forgetOwnIntegrations();
     }
@@ -230,14 +260,22 @@ describe('the website inspection windows', () => {
   it('says why when the page redirects to a private address', async () => {
     env.redirect = 'http://169.254.169.254/latest/meta-data/';
     const result = await createWebsiteInspector().inspect('https://kloof.example.org/');
-    expect(result).toMatchObject({ ok: false, reason: 'blocked', message: expect.stringContaining('169.254.169.254 is on this computer or a private network') });
+    expect(result).toMatchObject({
+      ok: false,
+      reason: 'blocked',
+      message: expect.stringContaining('169.254.169.254 is on this computer or a private network')
+    });
   });
 
   it('gives each inspection under way a session of its own, and an emptied one to the next', async () => {
     const inspector = createWebsiteInspector();
     await Promise.all([inspector.inspect('https://a.example.org/'), inspector.inspect('https://b.example.org/')]);
     await inspector.inspect('https://c.example.org/');
-    expect(env.proxies.map((p) => p.partition)).toEqual(['siteorigin-website-inspection-0', 'siteorigin-website-inspection-1', expect.stringMatching(/^siteorigin-website-inspection-[01]$/)]);
+    expect(env.proxies.map((p) => p.partition)).toEqual([
+      'siteorigin-website-inspection-0',
+      'siteorigin-website-inspection-1',
+      expect.stringMatching(/^siteorigin-website-inspection-[01]$/)
+    ]);
     // Two at once, each through a proxy of its own.
     expect(env.proxies[0].rules).not.toBe(env.proxies[1].rules);
     expect(env.steps.filter((s) => s.startsWith('clear data'))).toHaveLength(3);
@@ -250,7 +288,11 @@ describe('the website inspection windows', () => {
     env.drainFails = false;
     await inspector.inspect('https://b.example.org/');
     await inspector.inspect('https://c.example.org/');
-    expect(env.proxies.map((p) => p.partition)).toEqual(['siteorigin-website-inspection-0', 'siteorigin-website-inspection-1', 'siteorigin-website-inspection-1']);
+    expect(env.proxies.map((p) => p.partition)).toEqual([
+      'siteorigin-website-inspection-0',
+      'siteorigin-website-inspection-1',
+      'siteorigin-website-inspection-1'
+    ]);
   });
 
   it('gives a site that asks for a client certificate none', async () => {
@@ -275,7 +317,11 @@ describe('the website inspection windows', () => {
 
   it('calls a site the proxy refused nothing of unreachable, never refused', async () => {
     env.navigateError = 'net::ERR_SOCKS_CONNECTION_FAILED';
-    expect(await createWebsiteInspector().inspect('https://down.example.org/')).toMatchObject({ ok: false, reason: 'unreachable', message: 'The site at down.example.org could not be reached.' });
+    expect(await createWebsiteInspector().inspect('https://down.example.org/')).toMatchObject({
+      ok: false,
+      reason: 'unreachable',
+      message: 'The site at down.example.org could not be reached.'
+    });
     // The browser's own refusal stays one, whatever the address says.
     env.navigateError = 'net::ERR_BLOCKED_BY_CLIENT';
     expect(await createWebsiteInspector().inspect('https://example.org/ERR_PROXY')).toMatchObject({ ok: false, reason: 'blocked' });

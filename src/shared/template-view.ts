@@ -22,7 +22,11 @@ export const templateOwner = (mode: TemplateMode): OwnerRef => ({ kind: mode.arc
 
 /** The entries a layout can be shown on, in the collection's order: those the editor's preview has a page for. */
 export function sampleEntries(state: ProjectState, collectionId: string): EntryDoc[] {
-  const listed = new Set(siteEntries(state).filter((e) => e.collection.settings.id === collectionId).map((e) => e.entry.id));
+  const listed = new Set(
+    siteEntries(state)
+      .filter((e) => e.collection.settings.id === collectionId)
+      .map((e) => e.entry.id)
+  );
   const c = own(state.collections, collectionId);
   return c ? orderedEntries(c).filter((e) => listed.has(e.id)) : [];
 }
@@ -34,7 +38,11 @@ export function sampleEntries(state: ProjectState, collectionId: string): EntryD
 export function keepTemplateValid(state: ProjectState, mode: TemplateMode | null): TemplateMode | null {
   if (!mode) return null;
   // An archive layout is shown on the index while the collection has one, and has an index to show it on.
-  if (mode.archive) return own(state.collections, mode.collectionId)?.settings?.archiveTemplate && hasArchivePages(state.collections[mode.collectionId].settings) ? mode : null;
+  if (mode.archive)
+    return own(state.collections, mode.collectionId)?.settings?.archiveTemplate &&
+      hasArchivePages(state.collections[mode.collectionId].settings)
+      ? mode
+      : null;
   if (!own(state.collections, mode.collectionId)?.settings?.template) return null;
   const samples = sampleEntries(state, mode.collectionId);
   if (mode.entryId && samples.some((e) => e.id === mode.entryId)) return mode;
@@ -56,25 +64,43 @@ export function shownView(state: ProjectState, pageId: string | null, mode: Temp
   if (mode) {
     const c = own(state.collections, mode.collectionId);
     if (!c) return null;
-    if (mode.archive) return { key: `archive:${mode.collectionId}`, route: hasArchivePages(c.settings) ? (c.settings.route ?? null) : null, title: `${c.settings.name} index layout`, template: mode };
+    if (mode.archive)
+      return {
+        key: `archive:${mode.collectionId}`,
+        route: hasArchivePages(c.settings) ? (c.settings.route ?? null) : null,
+        title: `${c.settings.name} index layout`,
+        template: mode
+      };
     const entry = mode.entryId ? own(c.entries, mode.entryId) : undefined;
     const routable = !!entry && sampleEntries(state, mode.collectionId).some((e) => e.id === entry.id);
-    return { key: `template:${mode.collectionId}:${mode.entryId ?? ''}`, route: routable ? (entryRoute(c, entry) ?? null) : null, title: `${c.settings.name} layout`, template: mode };
+    return {
+      key: `template:${mode.collectionId}:${mode.entryId ?? ''}`,
+      route: routable ? (entryRoute(c, entry) ?? null) : null,
+      title: `${c.settings.name} layout`,
+      template: mode
+    };
   }
   const page = pageId ? own(state.pages, pageId) : undefined;
   return page ? { key: page.id, route: page.route, title: page.title } : null;
 }
 
 /** The view shown, as the frame's navigation names it (see lib/frame-nav). */
-export const viewKey = (s: { snapshot: { state: ProjectState } | null; pageId: string | null; templateMode: TemplateMode | null }): string | null =>
-  s.snapshot ? (shownView(s.snapshot.state, s.pageId, s.templateMode)?.key ?? null) : s.pageId;
+export const viewKey = (s: {
+  snapshot: { state: ProjectState } | null;
+  pageId: string | null;
+  templateMode: TemplateMode | null;
+}): string | null => (s.snapshot ? (shownView(s.snapshot.state, s.pageId, s.templateMode)?.key ?? null) : s.pageId);
 
 /**
  * Where an address the frame reports leads the editor: a collection entry's page is its collection's layout shown on
  * that entry (whichever collection it is in), an ordinary page is that page, and anywhere else (an old address, the
  * not-found page) leaves the editor where it is. Null too for the view already shown.
  */
-export function viewAt(state: ProjectState, mode: TemplateMode | null, path: string): { templateMode: TemplateMode } | { pageId: string } | null {
+export function viewAt(
+  state: ProjectState,
+  mode: TemplateMode | null,
+  path: string
+): { templateMode: TemplateMode } | { pageId: string } | null {
   const same = (route: string) => route === path || route === path + '/';
   for (const e of siteEntries(state)) {
     if (!same(e.route)) continue;

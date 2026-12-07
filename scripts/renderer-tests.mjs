@@ -18,7 +18,16 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const rel = (p) => relative(root, p).split('\\').join('/');
-const ALIASES = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@pipeline': 'src/pipeline', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime', '@renderer': 'src/renderer/src' };
+const ALIASES = {
+  '@shared': 'src/shared',
+  '@engine': 'src/engine',
+  '@generator': 'src/generator',
+  '@pipeline': 'src/pipeline',
+  '@catalogue': 'src/catalogue',
+  '@agent': 'src/agent',
+  '@runtime': 'src/runtime',
+  '@renderer': 'src/renderer/src'
+};
 const EXTENSIONS = ['', '.ts', '.tsx', '.js', '.mjs', '.css', '/index.ts', '/index.tsx', '/index.js'];
 const RENDERER = 'src/renderer/';
 
@@ -62,7 +71,8 @@ function resolveSpecifier(from, spec) {
 }
 
 // Static and dynamic imports, re-exports, an asset's `new URL(path, import.meta.url)`, and CSS `@import`, quoted or not.
-const IMPORT = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|@import\s+(?:url\()?\s*['"]([^'"]+)['"]|new URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url|@import\s+url\(\s*([^'")\s]+)\s*\)/g;
+const IMPORT =
+  /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|@import\s+(?:url\()?\s*['"]([^'"]+)['"]|new URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url|@import\s+url\(\s*([^'")\s]+)\s*\)/g;
 const specOf = (m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6];
 
 const graph = new Map();
@@ -100,7 +110,11 @@ function testSources(file, seen = new Set()) {
   if (seen.has(file)) return [];
   seen.add(file);
   const text = readFileSync(join(root, file), 'utf8');
-  const helpers = [...text.matchAll(IMPORT)].map(specOf).filter((s) => s.startsWith('.')).map((s) => resolveSpecifier(file, s)).filter((p) => p && p.startsWith('tests/'));
+  const helpers = [...text.matchAll(IMPORT)]
+    .map(specOf)
+    .filter((s) => s.startsWith('.'))
+    .map((s) => resolveSpecifier(file, s))
+    .filter((p) => p && p.startsWith('tests/'));
   return [text, ...helpers.flatMap((h) => testSources(h, seen))];
 }
 
@@ -152,9 +166,14 @@ let scanned;
 function rendererTestScan() {
   if (scanned) return scanned;
   scanned = [];
-  for (const test of walk('tests/unit').filter((f) => f.endsWith('.test.ts')).sort()) {
+  for (const test of walk('tests/unit')
+    .filter((f) => f.endsWith('.test.ts'))
+    .sort()) {
     const sources = testSources(test);
-    if (!sources.some((s) => s.includes('src/renderer') || s.includes('renderer/src') || s.includes("renderer('") || s.includes('@renderer/'))) continue;
+    if (
+      !sources.some((s) => s.includes('src/renderer') || s.includes('renderer/src') || s.includes("renderer('") || s.includes('@renderer/'))
+    )
+      continue;
     const { files, dynamic } = namedRendererFiles(sources);
     scanned.push({ test, reaches: closure(files), runTime: dynamic || files.size === 0 });
   }
@@ -181,6 +200,12 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.
     process.exit(2);
   }
   // A rename as the deletion of the old path and the addition of the new one, so both are seen.
-  const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
-  process.stdout.write(rendererTests(changed).map((t) => `${t}\n`).join(''));
+  const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+  process.stdout.write(
+    rendererTests(changed)
+      .map((t) => `${t}\n`)
+      .join('')
+  );
 }

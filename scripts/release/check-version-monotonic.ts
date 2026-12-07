@@ -41,14 +41,21 @@ export function resolvePlatforms(raw: string | undefined): { ok: true; platforms
   if (!requested.length) return { ok: true, platforms: [...PLATFORMS] };
   const unknown = requested.filter((p) => !(PLATFORMS as readonly string[]).includes(p));
   if (unknown.length) {
-    return { ok: false, error: `RELEASE_PLATFORMS contains unknown platform(s): ${unknown.join(', ')}. Expected a subset of: ${PLATFORMS.join(', ')}.` };
+    return {
+      ok: false,
+      error: `RELEASE_PLATFORMS contains unknown platform(s): ${unknown.join(', ')}. Expected a subset of: ${PLATFORMS.join(', ')}.`
+    };
   }
   return { ok: true, platforms: PLATFORMS.filter((p) => requested.includes(p)) };
 }
 
 /** A channel is required and must be a known one: a typo would 404 on every feed and pass as a first release. */
 export function validatePrefix(prefix: string | undefined): { ok: true } | { ok: false; error: string } {
-  if (!prefix) return { ok: false, error: `UPDATE_METADATA_PREFIX is not set; refusing to guess the channel. Set it to one of: ${CHANNELS.join(', ')}.` };
+  if (!prefix)
+    return {
+      ok: false,
+      error: `UPDATE_METADATA_PREFIX is not set; refusing to guess the channel. Set it to one of: ${CHANNELS.join(', ')}.`
+    };
   if (!(CHANNELS as readonly string[]).includes(prefix)) {
     return { ok: false, error: `UPDATE_METADATA_PREFIX='${prefix}' is not a known channel. Expected one of: ${CHANNELS.join(', ')}.` };
   }
@@ -64,7 +71,8 @@ export function checkVersionMonotonic(liveVersion: string, newVersion: string): 
   if (!semver.valid(liveVersion)) return { ok: false, error: `live version '${liveVersion}' is not valid semver` };
   if (!semver.valid(newVersion)) return { ok: false, error: `new version '${newVersion}' is not valid semver` };
   if (newVersion === liveVersion) return { ok: true, skip: true };
-  if (!semver.gt(newVersion, liveVersion)) return { ok: false, error: `new version ${newVersion} is not strictly greater than live ${liveVersion}` };
+  if (!semver.gt(newVersion, liveVersion))
+    return { ok: false, error: `new version ${newVersion} is not strictly greater than live ${liveVersion}` };
   return { ok: true };
 }
 
@@ -201,5 +209,7 @@ if (isMain(import.meta.url)) {
     process.exit(1);
   }
   writeSkipUploadOutput(skipUpload);
-  console.log(skipUpload ? '[monotonic] already live on every checked platform: skipping the upload.' : '[monotonic] gate passed: uploading.');
+  console.log(
+    skipUpload ? '[monotonic] already live on every checked platform: skipping the upload.' : '[monotonic] gate passed: uploading.'
+  );
 }

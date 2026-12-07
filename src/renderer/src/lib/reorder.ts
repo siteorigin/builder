@@ -53,7 +53,9 @@ function lineFor(boxes: Box[], row: number[], to: number): Box {
     // Within a row: a vertical bar before the item it lands in front of, or after the row's last item.
     const before = row.includes(to) ? boxes[to] : null;
     const last = boxes[row[row.length - 1]];
-    return before ? { x: before.x - 2, y: before.y, width: 3, height: before.height } : { x: last.x + last.width - 1, y: last.y, width: 3, height: last.height };
+    return before
+      ? { x: before.x - 2, y: before.y, width: 3, height: before.height }
+      : { x: last.x + last.width - 1, y: last.y, width: 3, height: last.height };
   }
   // A column: a horizontal bar on the top edge of the item it lands in front of, or under the last one.
   const at = boxes[Math.min(to, boxes.length - 1)];

@@ -13,17 +13,44 @@
  * page's are (shared/page-structured-data.ts). The entity is written only once the facts it needs are there; the SEO
  * audit and the editor say which are missing.
  */
-import type { CollectionDoc, CollectionFieldSchema, CollectionStructuredData, EntryDoc, EntryStructuredFact, EntryStructuredType, ProjectState } from './types';
+import type {
+  CollectionDoc,
+  CollectionFieldSchema,
+  CollectionStructuredData,
+  EntryDoc,
+  EntryStructuredFact,
+  EntryStructuredType,
+  ProjectState
+} from './types';
 import { POSTS_COLLECTION_ID, collectionKind, entryRoute, findEntry, isDraftEntry, isEntryPath } from './collections';
 import { publicUrl } from './public-url';
 import { routeUrl } from './routes';
 import { isShopifyConnection } from './shopify/connection';
 import { storefrontPath } from './storefront/routes';
 import { linkQuery } from './richtext';
-import { checkAvailability, checkCurrency, checkEventDate, checkPrice, endsBeforeStart, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
+import {
+  checkAvailability,
+  checkCurrency,
+  checkEventDate,
+  checkPrice,
+  endsBeforeStart,
+  PRODUCT_AVAILABILITY,
+  STRUCTURED_LIMITS
+} from './page-structured-data';
 import { checkProfileUrl, checkTelephone, type Checked } from './site-identity';
 
-export const ENTRY_STRUCTURED_TYPES = ['Article', 'BlogPosting', 'Product', 'Service', 'Event', 'Person', 'Course', 'LocalBusiness', 'CreativeWork', 'WebPage'] as const satisfies readonly EntryStructuredType[];
+export const ENTRY_STRUCTURED_TYPES = [
+  'Article',
+  'BlogPosting',
+  'Product',
+  'Service',
+  'Event',
+  'Person',
+  'Course',
+  'LocalBusiness',
+  'CreativeWork',
+  'WebPage'
+] as const satisfies readonly EntryStructuredType[];
 export const ENTRY_STRUCTURED_TYPE_LABELS: Record<EntryStructuredType, string> = {
   Article: 'Article',
   BlogPosting: 'Blog post',
@@ -36,10 +63,25 @@ export const ENTRY_STRUCTURED_TYPE_LABELS: Record<EntryStructuredType, string> =
   CreativeWork: 'Creative work / Project',
   WebPage: 'Web page'
 };
-export const isEntryStructuredType = (v: unknown): v is EntryStructuredType => typeof v === 'string' && (ENTRY_STRUCTURED_TYPES as readonly string[]).includes(v);
+export const isEntryStructuredType = (v: unknown): v is EntryStructuredType =>
+  typeof v === 'string' && (ENTRY_STRUCTURED_TYPES as readonly string[]).includes(v);
 
-export const ENTRY_STRUCTURED_FACTS = ['price', 'availability', 'offerUrl', 'serviceType', 'areaServed', 'startDate', 'endDate', 'venue', 'address', 'telephone', 'jobTitle', 'courseCode'] as const satisfies readonly EntryStructuredFact[];
-export const isEntryStructuredFact = (v: unknown): v is EntryStructuredFact => typeof v === 'string' && (ENTRY_STRUCTURED_FACTS as readonly string[]).includes(v);
+export const ENTRY_STRUCTURED_FACTS = [
+  'price',
+  'availability',
+  'offerUrl',
+  'serviceType',
+  'areaServed',
+  'startDate',
+  'endDate',
+  'venue',
+  'address',
+  'telephone',
+  'jobTitle',
+  'courseCode'
+] as const satisfies readonly EntryStructuredFact[];
+export const isEntryStructuredFact = (v: unknown): v is EntryStructuredFact =>
+  typeof v === 'string' && (ENTRY_STRUCTURED_FACTS as readonly string[]).includes(v);
 
 /** The facts each type states, in the order the editor shows them. A fact names the same thing whichever type reads it. */
 export const ENTRY_TYPE_FACTS: Record<EntryStructuredType, readonly EntryStructuredFact[]> = {
@@ -112,9 +154,11 @@ export const typePhrase = (type: EntryStructuredType): string => {
 };
 
 /** Whether a custom field can state a fact. */
-export const fieldStatesFact = (field: CollectionFieldSchema | undefined, fact: EntryStructuredFact): boolean => !!field && typeof field === 'object' && ENTRY_FACT_FIELD_TYPES[fact].includes(field.type);
+export const fieldStatesFact = (field: CollectionFieldSchema | undefined, fact: EntryStructuredFact): boolean =>
+  !!field && typeof field === 'object' && ENTRY_FACT_FIELD_TYPES[fact].includes(field.type);
 
-const own = <T>(o: Record<string, T> | undefined | null, k: string): T | undefined => (o && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined);
+const own = <T>(o: Record<string, T> | undefined | null, k: string): T | undefined =>
+  o && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined;
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const ok = <T>(value: T): Checked<T> => ({ ok: true, value });
 const no = <T>(message: string): Checked<T> => ({ ok: false, message });
@@ -132,7 +176,10 @@ export function collectionEntryType(settings: Pick<CollectionDoc, 'id' | 'kind' 
 }
 
 /** What one entry's page is about: its own type, else its collection's. */
-export function entryType(settings: Pick<CollectionDoc, 'id' | 'kind' | 'structuredData'>, entry: Pick<EntryDoc, 'seo'> | undefined): EntryStructuredType {
+export function entryType(
+  settings: Pick<CollectionDoc, 'id' | 'kind' | 'structuredData'>,
+  entry: Pick<EntryDoc, 'seo'> | undefined
+): EntryStructuredType {
   const own = isRecord(entry?.seo) ? entry.seo.structuredType : undefined;
   return isEntryStructuredType(own) ? own : collectionEntryType(settings);
 }
@@ -141,14 +188,19 @@ export function entryType(settings: Pick<CollectionDoc, 'id' | 'kind' | 'structu
  * A collection's structured-data setting checked against the fields it has: a known type, a currency code, and each
  * fact read from a field of a kind that can state it. Empty, it is no setting at all (undefined).
  */
-export function checkCollectionStructuredData(input: unknown, fields: Record<string, CollectionFieldSchema>): Checked<CollectionStructuredData | undefined> {
+export function checkCollectionStructuredData(
+  input: unknown,
+  fields: Record<string, CollectionFieldSchema>
+): Checked<CollectionStructuredData | undefined> {
   if (input === undefined || input === null) return ok(undefined);
   if (!isRecord(input)) return no('The structured data setting is an object: { type?, currency?, byPublisher?, fields? }.');
   const unknownKey = Object.keys(input).find((k) => k !== 'type' && k !== 'currency' && k !== 'byPublisher' && k !== 'fields');
-  if (unknownKey) return no(`“${unknownKey.slice(0, 40)}” is not part of the structured data setting: give type, currency, byPublisher or fields.`);
+  if (unknownKey)
+    return no(`“${unknownKey.slice(0, 40)}” is not part of the structured data setting: give type, currency, byPublisher or fields.`);
   const out: CollectionStructuredData = {};
   if (input.type !== undefined) {
-    if (!isEntryStructuredType(input.type)) return no(`“${String(input.type).slice(0, 40)}” is not an entry type: choose one of ${ENTRY_STRUCTURED_TYPES.join(', ')}.`);
+    if (!isEntryStructuredType(input.type))
+      return no(`“${String(input.type).slice(0, 40)}” is not an entry type: choose one of ${ENTRY_STRUCTURED_TYPES.join(', ')}.`);
     out.type = input.type;
   }
   if (input.currency !== undefined) {
@@ -162,20 +214,32 @@ export function checkCollectionStructuredData(input: unknown, fields: Record<str
     if (input.byPublisher) out.byPublisher = true;
   }
   if (input.fields !== undefined) {
-    if (!isRecord(input.fields)) return no('The fields are an object of types, each naming the custom field each of its facts is read from: { "Product": { "price": "retailPrice" } }.');
+    if (!isRecord(input.fields))
+      return no(
+        'The fields are an object of types, each naming the custom field each of its facts is read from: { "Product": { "price": "retailPrice" } }.'
+      );
     const mapped: NonNullable<CollectionStructuredData['fields']> = {};
     for (const [type, facts] of Object.entries(input.fields)) {
-      if (!isEntryStructuredType(type) || !ENTRY_TYPE_FACTS[type].length) return no(`“${type.slice(0, 40)}” is not a type whose facts are read from fields: use one of ${MAPPED_TYPES.join(', ')}.`);
+      if (!isEntryStructuredType(type) || !ENTRY_TYPE_FACTS[type].length)
+        return no(`“${type.slice(0, 40)}” is not a type whose facts are read from fields: use one of ${MAPPED_TYPES.join(', ')}.`);
       if (facts === null) continue;
-      if (!isRecord(facts)) return no(`The ${ENTRY_STRUCTURED_TYPE_LABELS[type].toLowerCase()} fields are an object of facts, each naming a custom field: { "${ENTRY_TYPE_FACTS[type][0]}": "fieldName" }.`);
+      if (!isRecord(facts))
+        return no(
+          `The ${ENTRY_STRUCTURED_TYPE_LABELS[type].toLowerCase()} fields are an object of facts, each naming a custom field: { "${ENTRY_TYPE_FACTS[type][0]}": "fieldName" }.`
+        );
       const own_: Partial<Record<EntryStructuredFact, string>> = {};
       for (const [fact, name] of Object.entries(facts)) {
-        if (!isEntryStructuredFact(fact) || !ENTRY_TYPE_FACTS[type].includes(fact)) return no(`“${fact.slice(0, 40)}” is not a fact of ${typePhrase(type)}: use ${ENTRY_TYPE_FACTS[type].join(', ')}.`);
+        if (!isEntryStructuredFact(fact) || !ENTRY_TYPE_FACTS[type].includes(fact))
+          return no(`“${fact.slice(0, 40)}” is not a fact of ${typePhrase(type)}: use ${ENTRY_TYPE_FACTS[type].join(', ')}.`);
         if (name === '' || name === null) continue;
         if (typeof name !== 'string') return no(`${ENTRY_FACT_LABELS[fact]} names a custom field by its name.`);
         const field = own(fields, name);
-        if (!field) return no(`${ENTRY_FACT_LABELS[fact]} is read from “${name.slice(0, 60)}”, which is not one of the collection’s fields.`);
-        if (!fieldStatesFact(field, fact)) return no(`${ENTRY_FACT_LABELS[fact]} can’t be read from ${field.label || name}, a ${field.type} field: use a ${ENTRY_FACT_FIELD_TYPES[fact].join(' or ')} field.`);
+        if (!field)
+          return no(`${ENTRY_FACT_LABELS[fact]} is read from “${name.slice(0, 60)}”, which is not one of the collection’s fields.`);
+        if (!fieldStatesFact(field, fact))
+          return no(
+            `${ENTRY_FACT_LABELS[fact]} can’t be read from ${field.label || name}, a ${field.type} field: use a ${ENTRY_FACT_FIELD_TYPES[fact].join(' or ')} field.`
+          );
         own_[fact] = name;
       }
       if (Object.keys(own_).length) mapped[type as MappedType] = own_;
@@ -189,14 +253,21 @@ export function checkCollectionStructuredData(input: unknown, fields: Record<str
  * The setting as it stands once a collection's fields change: a fact read from a field that has gone, or that is now
  * of a kind that can't state it, is read from nothing. The type and currency stay.
  */
-export function prunedStructuredData(sd: CollectionStructuredData | undefined, fields: Record<string, CollectionFieldSchema>): CollectionStructuredData | undefined {
+export function prunedStructuredData(
+  sd: CollectionStructuredData | undefined,
+  fields: Record<string, CollectionFieldSchema>
+): CollectionStructuredData | undefined {
   if (!isRecord(sd)) return undefined;
   const out: CollectionStructuredData = { ...sd };
   if (isRecord(sd.fields)) {
     const kept: NonNullable<CollectionStructuredData['fields']> = {};
     for (const [type, facts] of Object.entries(sd.fields)) {
       if (!isRecord(facts)) continue;
-      const left = Object.fromEntries(Object.entries(facts).filter(([fact, name]) => isEntryStructuredFact(fact) && typeof name === 'string' && fieldStatesFact(own(fields, name), fact)));
+      const left = Object.fromEntries(
+        Object.entries(facts).filter(
+          ([fact, name]) => isEntryStructuredFact(fact) && typeof name === 'string' && fieldStatesFact(own(fields, name), fact)
+        )
+      );
       if (Object.keys(left).length) kept[type as MappedType] = left;
     }
     if (Object.keys(kept).length) out.fields = kept;
@@ -265,8 +336,13 @@ function siteLinkUrl(site: EntrySite, link: Record<string, unknown>): string | n
     }
   }
   const found = findEntry(site as ProjectState, target);
-  if (!found || !found.entry || typeof found.entry !== 'object' || isDraftEntry(found.entry) || !isEntryPath(found.collection, found.entry)) return null;
-  return base + routeUrl(entryRoute(found.collection, found.entry)!) + (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '');
+  if (!found || !found.entry || typeof found.entry !== 'object' || isDraftEntry(found.entry) || !isEntryPath(found.collection, found.entry))
+    return null;
+  return (
+    base +
+    routeUrl(entryRoute(found.collection, found.entry)!) +
+    (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '')
+  );
 }
 
 /** A fact as an entry's field holds it, checked: "" when it holds nothing. */
@@ -274,7 +350,10 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown, site: EntrySi
   if (value === undefined || value === null || value === '') return ok('');
   // A number as it is written, checked as a typed price is: one too small or too large to write without an exponent
   // (1e-7) is refused rather than rounded, and -0 is 0.
-  if (fact === 'price' && typeof value === 'number') return Number.isFinite(value) && value >= 0 ? checkPrice(String(value === 0 ? 0 : value)) : no(`“${value}” is not a price: a price is zero or more.`);
+  if (fact === 'price' && typeof value === 'number')
+    return Number.isFinite(value) && value >= 0
+      ? checkPrice(String(value === 0 ? 0 : value))
+      : no(`“${value}” is not a price: a price is zero or more.`);
   if (fact === 'offerUrl' && isRecord(value)) {
     // A link field: only an address on the web is an offer's address. One that goes nowhere says nothing.
     if (typeof value.target !== 'string' || !value.target.trim()) return ok('');
@@ -290,9 +369,16 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown, site: EntrySi
       // A page of the connected store's storefront (#3219).
       const base = publicUrl(site.site);
       const path = isShopifyConnection(site.site.shopify) ? storefrontPath(value.target) : null;
-      return base === null ? ok('') : path ? ok(base + path) : no('The offer address links to a store page the site doesn’t have: connect the site to its store, or link to a published page instead.');
+      return base === null
+        ? ok('')
+        : path
+          ? ok(base + path)
+          : no(
+              'The offer address links to a store page the site doesn’t have: connect the site to its store, or link to a published page instead.'
+            );
     }
-    if (value.type !== 'url') return no('The offer address is a web page: link to a page or entry of this site, or to a full web address (https://…).');
+    if (value.type !== 'url')
+      return no('The offer address is a web page: link to a page or entry of this site, or to a full web address (https://…).');
     return checkProfileUrl(value.target, 'The offer address');
   }
   if (typeof value !== 'string') return no(`${ENTRY_FACT_LABELS[fact]} is text.`);
@@ -301,7 +387,16 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown, site: EntrySi
       return checkPrice(value);
     case 'availability':
       // A choice saves its option as a slug of its label ("in-stock" of In stock), which names the same availability.
-      return checkAvailability(PRODUCT_AVAILABILITY.find((a) => a.toLowerCase() === value.trim().replace(/[\s_-]+/g, '').toLowerCase()) ?? value);
+      return checkAvailability(
+        PRODUCT_AVAILABILITY.find(
+          (a) =>
+            a.toLowerCase() ===
+            value
+              .trim()
+              .replace(/[\s_-]+/g, '')
+              .toLowerCase()
+        ) ?? value
+      );
     case 'telephone':
       return checkTelephone(value);
     case 'offerUrl':
@@ -350,16 +445,21 @@ export function inspectEntryStructuredData(site: EntrySite, settings: Collection
   if (type === 'Product' || ((type === 'Course' || type === 'Event') && facts.price)) {
     const c = checkCurrency(typeof sd?.currency === 'string' ? sd.currency : '');
     if (c.ok && c.value) facts.currency = c.value;
-    else issues.push({ fact: 'currency', message: 'Choose the currency its prices are in.', blocking: type === 'Product', collection: true });
+    else
+      issues.push({ fact: 'currency', message: 'Choose the currency its prices are in.', blocking: type === 'Product', collection: true });
   }
   if ((type === 'Course' || type === 'Event') && !facts.currency) delete facts.price;
   for (const need of NEEDED[type] ?? []) {
     if (need.facts.some((f) => facts[f])) continue;
     const fromNothing = need.facts.every((f) => unmapped.has(f));
-    const message = fromNothing ? `${need.message.replace(/\.$/, '')}: choose the field ${need.facts.length > 1 ? 'they are' : 'it is'} read from.` : need.message;
+    const message = fromNothing
+      ? `${need.message.replace(/\.$/, '')}: choose the field ${need.facts.length > 1 ? 'they are' : 'it is'} read from.`
+      : need.message;
     issues.push({ fact: need.facts[0], message, blocking: true, collection: fromNothing });
   }
-  if (type === 'Event' && facts.startDate && facts.endDate && endsBeforeStart(facts.startDate, facts.endDate)) issues.push({ fact: 'endDate', message: 'It ends before it starts: correct the start or the end.', blocking: true, collection: false });
-  if (type !== 'WebPage' && typeof entry.title === 'string' && !entry.title.trim()) issues.push({ fact: 'title', message: 'Give it a title: the entity is named by it.', blocking: true, collection: false });
+  if (type === 'Event' && facts.startDate && facts.endDate && endsBeforeStart(facts.startDate, facts.endDate))
+    issues.push({ fact: 'endDate', message: 'It ends before it starts: correct the start or the end.', blocking: true, collection: false });
+  if (type !== 'WebPage' && typeof entry.title === 'string' && !entry.title.trim())
+    issues.push({ fact: 'title', message: 'Give it a title: the entity is named by it.', blocking: true, collection: false });
   return { type, facts, issues, ready: !issues.some((i) => i.blocking) };
 }

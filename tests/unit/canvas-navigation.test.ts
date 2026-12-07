@@ -38,10 +38,12 @@ describe('Component Studio’s frame (#2206)', () => {
   const editor: FrameView = { url: 'file:///editor.html', parent: null };
   const framed = (url: string, parent: FrameView = editor): FrameView => ({ url, parent });
   const studio = framed(AT);
-  const leaves = (to: string, frame = studio, initiator: FrameView | null = frame, dev: string | null = DEV) => leavesComponentPreview(to, frame, initiator, editor, dev);
+  const leaves = (to: string, frame = studio, initiator: FrameView | null = frame, dev: string | null = DEV) =>
+    leavesComponentPreview(to, frame, initiator, editor, dev);
 
   it('never lets its document be replaced, by whatever code asks', () => {
-    for (const to of [`${DEV}/`, `${DEV}/api/send`, `${DEV}/robots.txt`, `${AT}?q=1`, 'about:blank', 'https://example.com/']) expect(leaves(to), to).toBe(true);
+    for (const to of [`${DEV}/`, `${DEV}/api/send`, `${DEV}/robots.txt`, `${AT}?q=1`, 'about:blank', 'https://example.com/'])
+      expect(leaves(to), to).toBe(true);
     // A frame the component holds sending it elsewhere, and a navigation no frame owns up to.
     expect(leaves(`${DEV}/`, studio, framed(`${DEV}/inner`, studio))).toBe(true);
     expect(leaves(`${DEV}/`, studio, null)).toBe(true);

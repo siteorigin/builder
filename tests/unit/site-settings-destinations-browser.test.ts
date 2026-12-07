@@ -45,8 +45,8 @@ const ENTRY = [
   'window.go = (dest) => openEditorDestination(dest);',
   "window.view = (v) => openChangeView(v, 'w1');",
   'window.open = (field) => openSiteSettings(field);',
-  "window.runToast = (label) => getState().toasts.find((t) => t.action?.label === label)?.action.run();",
-  "window.mode = () => getState().mode;",
+  'window.runToast = (label) => getState().toasts.find((t) => t.action?.label === label)?.action.run();',
+  'window.mode = () => getState().mode;',
   'window.toasts = () => getState().toasts.map((t) => t.text);',
   'window.set = (patch) => setState(patch);',
   'window.dev = (on) => setState({ settings: { developerMode: on } });',
@@ -93,10 +93,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'site-settings', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'site-settings',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -143,7 +159,10 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
     await page.evaluate(`window.mount(${JSON.stringify(blank())})`);
@@ -213,7 +232,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Plants for small spaces.');
     await page.keyboard.press('Tab');
-    await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'site.update', description: 'Plants for small spaces.' }]);
+    await expect
+      .poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)'))
+      .toEqual([{ type: 'site.update', description: 'Plants for small spaces.' }]);
   });
 
   it('names the Publisher picture for search results, apart from the header’s logo (#3777)', async () => {
@@ -221,20 +242,30 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-identity-logo');
     const field = page.locator('#site-identity-logo');
     await expect.poll(() => field.getByRole('group', { name: 'Publisher logo' }).count()).toBe(1);
-    expect(await page.locator('#site-identity-logo-hint').textContent()).toMatch(/search engines who publishes the site, and shows on its holding pages\. Not the header’s logo\./);
+    expect(await page.locator('#site-identity-logo-hint').textContent()).toMatch(
+      /search engines who publishes the site, and shows on its holding pages\. Not the header’s logo\./
+    );
     // A person's is a photo, as their publisher.
-    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: { kind: 'Person' } } } } }))");
+    await page.evaluate(
+      "window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: { kind: 'Person' } } } } }))"
+    );
     await expect.poll(() => field.getByRole('group', { name: 'Publisher photo' }).count()).toBe(1);
   });
 
   it('links Site details to the header logo, on the canvas with its Logo field asked for (#3777)', async () => {
     await page.evaluate("window.open('favicon')");
     await landed('site-favicon');
-    const header = (await page.evaluate("(() => { const s = window.__store.getState().snapshot.state; const h = s.site.shell.header; return Object.values(h.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.properties.logo?.type === 'image')?.id; })()")) as string;
+    const header = (await page.evaluate(
+      "(() => { const s = window.__store.getState().snapshot.state; const h = s.site.shell.header; return Object.values(h.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.properties.logo?.type === 'image')?.id; })()"
+    )) as string;
     expect(header).toBeTruthy();
     await page.locator('#site-edit-header-logo').click();
     await expect.poll(now).toMatchObject({ workspace: null, rightTab: 'inspect' });
-    expect(await page.evaluate("(() => { const s = window.__store.getState(); return { selection: s.selection, focus: s.inspectorFocus && { owner: s.inspectorFocus.owner, nodeId: s.inspectorFocus.nodeId, prop: s.inspectorFocus.prop }, dock: s.dockOpen, page: !!s.pageId }; })()")).toEqual({
+    expect(
+      await page.evaluate(
+        '(() => { const s = window.__store.getState(); return { selection: s.selection, focus: s.inspectorFocus && { owner: s.inspectorFocus.owner, nodeId: s.inspectorFocus.nodeId, prop: s.inspectorFocus.prop }, dock: s.dockOpen, page: !!s.pageId }; })()'
+      )
+    ).toEqual({
       selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: header },
       focus: { owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'logo' },
       dock: true,
@@ -255,11 +286,15 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-favicon');
     expect(await page.locator('#site-edit-header-logo, #site-open-styles').count()).toBe(2);
     // Open read-only: Site styles can still be looked at, the header can't be changed.
-    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    await page.evaluate(
+      "window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))"
+    );
     await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(0);
     expect(await page.locator('#site-open-styles').count()).toBe(1);
     // A header with no Logo picture has nothing to link to.
-    await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const d of Object.values(state.components)) delete d.properties.logo; return { snapshot: { ...s.snapshot, readOnly: undefined, state } }; })");
+    await page.evaluate(
+      'window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const d of Object.values(state.components)) delete d.properties.logo; return { snapshot: { ...s.snapshot, readOnly: undefined, state } }; })'
+    );
     await expect.poll(() => page.locator('#site-open-styles').count()).toBe(1);
     expect(await page.locator('#site-edit-header-logo').count()).toBe(0);
   });
@@ -268,9 +303,13 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.evaluate("window.open('favicon')");
     await landed('site-favicon');
     await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(1);
-    await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const p of Object.values(state.pages)) p.showHeader = false; return { snapshot: { ...s.snapshot, state } }; })");
+    await page.evaluate(
+      'window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const p of Object.values(state.pages)) p.showHeader = false; return { snapshot: { ...s.snapshot, state } }; })'
+    );
     await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(0);
-    await page.evaluate("window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const p of Object.values(state.pages)) delete p.showHeader; return { snapshot: { ...s.snapshot, state } }; })");
+    await page.evaluate(
+      'window.__store.setState((s) => { const state = structuredClone(s.snapshot.state); for (const p of Object.values(state.pages)) delete p.showHeader; return { snapshot: { ...s.snapshot, state } }; })'
+    );
     await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(1);
     await page.evaluate("window.guest('collaborator')");
     await expect.poll(() => page.locator('#site-edit-header-logo').count()).toBe(0);
@@ -291,19 +330,32 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await page.evaluate(`window.project(${JSON.stringify(field)})`);
       await landed(focused);
       expect(await now()).toMatchObject({ group: 'project' });
-      expect(await page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'project', 'code', 'commerce']);
+      expect(await page.evaluate('window.offered()')).toEqual([
+        'details',
+        'visibility',
+        'search',
+        'redirects',
+        'text',
+        'project',
+        'code',
+        'commerce'
+      ]);
     });
   }
 
   it('lands the way to updating the live site on its row while the project can’t save it (#3069)', async () => {
-    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    await page.evaluate(
+      "window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))"
+    );
     await page.evaluate("window.project('publishPostsLive')");
     await landed('project-publish-posts-live-row');
     expect(await page.locator('#project-publish-posts-live').isDisabled()).toBe(true);
   });
 
   it('lands the way to the design lock on its row, which says why, while the project can’t save it (#2897)', async () => {
-    await page.evaluate("window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    await page.evaluate(
+      "window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))"
+    );
     await page.evaluate("window.project('contentMode')");
     await landed('project-content-mode-row');
     expect(await page.locator('#project-content-mode').isDisabled()).toBe(true);
@@ -335,7 +387,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     expect(await group.getByText('Publishing the site sends every saved change, not just the post.', { exact: false }).count()).toBe(1);
     await page.keyboard.type('A pottery studio in Hobart.');
     await page.keyboard.press('Tab');
-    await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'brief.update', description: 'A pottery studio in Hobart.' }]);
+    await expect
+      .poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)'))
+      .toEqual([{ type: 'brief.update', description: 'A pottery studio in Hobart.' }]);
   });
 
   it('keeps only the Project group in Content mode, open when the lock turns on, with Site details back once it is off (#2897)', async () => {
@@ -362,7 +416,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       ['w1', false]
     ]);
     await page.evaluate('window.content(false)');
-    await expect.poll(() => page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'project', 'code', 'commerce']);
+    await expect
+      .poll(() => page.evaluate('window.offered()'))
+      .toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'project', 'code', 'commerce']);
   });
 
   for (const role of ['viewer', 'collaborator']) {
@@ -371,7 +427,11 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await page.evaluate("window.open('name')");
       await landed('site-name');
       expect(await page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'code']);
-      expect(await page.locator('#project-summary, #project-notes, #project-handover, #project-content-mode, #project-publish-posts-live').count()).toBe(0);
+      expect(
+        await page
+          .locator('#project-summary, #project-notes, #project-handover, #project-content-mode, #project-publish-posts-live')
+          .count()
+      ).toBe(0);
       expect(await page.evaluate("window.project('notes')")).toBe(false);
       expect(await page.evaluate("window.project('publishPostsLive')")).toBe(false);
     });
@@ -404,7 +464,15 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await expect.poll(now).toMatchObject(section === 'site-endpoints' || section === 'site-search' ? { section } : { focused });
       // Its section open: Site search and Redirects show their one section whole, as a card with no fold.
       const whole = section === 'site-search' || section === 'site-redirects';
-      expect(await page.locator(whole ? `.site-settings-view .ssv-card[data-section="${section}"]` : `.site-settings-view [data-section="${section}"] .section-head[aria-expanded="true"]`).count()).toBe(1);
+      expect(
+        await page
+          .locator(
+            whole
+              ? `.site-settings-view .ssv-card[data-section="${section}"]`
+              : `.site-settings-view [data-section="${section}"] .section-head[aria-expanded="true"]`
+          )
+          .count()
+      ).toBe(1);
       // Only the shown group is on screen.
       expect(await page.locator('.ssv-group:not([hidden])').count()).toBe(1);
     });
@@ -446,7 +514,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     expect(await page.evaluate('window.mode()')).toBe('preview');
     await expect.poll(() => page.evaluate('window.toasts()')).toContain('Showing the not-found page. Its wording is in Site settings.');
     await page.evaluate("window.runToast('Back to Not-found page')");
-    await expect.poll(now).toMatchObject({ workspace: 'site', group: 'text', section: 'site-not-found', focused: 'site-not-found-preview' });
+    await expect
+      .poll(now)
+      .toMatchObject({ workspace: 'site', group: 'text', section: 'site-not-found', focused: 'site-not-found-preview' });
     expect(await page.evaluate('window.mode()')).toBe('edit');
   });
 
@@ -462,9 +532,30 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
 
   it('lists only the groups with something to show: Deployment and API endpoints come with Developer mode', async () => {
     const listed = () => page.evaluate('window.groups()');
-    expect(await listed()).toEqual(['Site details', 'Visibility', 'Site search', 'Redirects', 'Visitor text and not-found page', 'Project', 'Integrations and code', 'Shopify store']);
+    expect(await listed()).toEqual([
+      'Site details',
+      'Visibility',
+      'Site search',
+      'Redirects',
+      'Visitor text and not-found page',
+      'Project',
+      'Integrations and code',
+      'Shopify store'
+    ]);
     await page.evaluate('window.dev(true)');
-    await expect.poll(listed).toEqual(['Site details', 'Visibility', 'Site search', 'Redirects', 'Visitor text and not-found page', 'Project', 'Integrations and code', 'Shopify store', 'Deployment and API endpoints']);
+    await expect
+      .poll(listed)
+      .toEqual([
+        'Site details',
+        'Visibility',
+        'Site search',
+        'Redirects',
+        'Visitor text and not-found page',
+        'Project',
+        'Integrations and code',
+        'Shopify store',
+        'Deployment and API endpoints'
+      ]);
     // A group chosen from the list shows at its heading; Developer mode turned off while it shows puts Site details back.
     await page.getByRole('button', { name: /^Deployment and API endpoints/ }).click();
     await landed('site-settings-deployment');
@@ -480,13 +571,17 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await expect.poll(() => page.evaluate('window.groups()')).toContain('Deployment');
     expect(await page.evaluate('window.groups()')).not.toContain('Deployment and API endpoints');
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'siteSection', section: 'site-deployment' })})`);
-    await expect.poll(now).toMatchObject({ workspace: 'site', group: 'deployment', section: 'site-deployment', focused: 'site-deployment-type' });
+    await expect
+      .poll(now)
+      .toMatchObject({ workspace: 'site', group: 'deployment', section: 'site-deployment', focused: 'site-deployment-type' });
     expect(await page.locator('.site-settings-view [data-section="site-endpoints"]').count()).toBe(0);
   });
 
   it('says why a gated section is not opened, and moves nothing', async () => {
     await page.evaluate(`window.view(${JSON.stringify({ kind: 'siteSettings', group: 'deployment', section: 'site-deployment' })})`);
-    await expect.poll(() => page.evaluate('window.toasts()')).toContain('Where the website is deployed is set in Site settings with Developer mode on, in App settings > General.');
+    await expect
+      .poll(() => page.evaluate('window.toasts()'))
+      .toContain('Where the website is deployed is set in Site settings with Developer mode on, in App settings > General.');
     expect(await now()).toMatchObject({ workspace: null });
   });
 

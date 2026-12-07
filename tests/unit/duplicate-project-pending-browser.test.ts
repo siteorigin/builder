@@ -74,14 +74,19 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'duplicate-pending',
         enforce: 'pre',
         // Stylesheets are left out (the page loads the shared ones); a module merely named *.css.ts is code.
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -116,7 +121,10 @@ describe.skipIf(!browserInstalled)('Duplicate project settles what is being type
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -158,7 +166,9 @@ describe.skipIf(!browserInstalled)('Duplicate project settles what is being type
     expect(await copies()).toEqual([]);
     expect(await dialog().getByRole('heading', { name: 'Copy created' }).count()).toBe(0);
     // Duplicate takes focus and reads the problem out, and can be tried again once the change is saved or discarded.
-    await expect.poll(() => page.evaluate<string | null>('document.activeElement?.textContent ?? null'), { timeout: 5_000 }).toBe('Duplicate');
+    await expect
+      .poll(() => page.evaluate<string | null>('document.activeElement?.textContent ?? null'), { timeout: 5_000 })
+      .toBe('Duplicate');
     expect(await duplicateButton().getAttribute('aria-describedby')).toBe('duplicate-error');
     expect(await duplicateButton().isEnabled()).toBe(true);
     // The address stays unsaved, as typed, for the author to correct once the dialog is closed.

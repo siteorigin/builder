@@ -29,7 +29,11 @@ const CARDS: DesignSpec = {
   properties: {
     heading: P.str('Heading', 'Services'),
     lead: P.text('Supporting text', 'What the studio does.'),
-    items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [{ title: 'Design' }, { title: 'Planning' }, { title: 'Building' }])
+    items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [
+      { title: 'Design' },
+      { title: 'Planning' },
+      { title: 'Building' }
+    ])
   },
   parts: {
     root: { nodeId: 'root', label: 'Section' },
@@ -40,7 +44,9 @@ const CARDS: DesignSpec = {
     b.el('root', 'section', { name: 'Section' }, [
       b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
       b.text('lead', 'p', prop('lead'), { name: 'Supporting text' }),
-      b.el('grid', 'ul', { name: 'Card grid' }, [b.repeat('cards', 'items', [b.el('card', 'li', { name: 'Card' }, [b.text('card-title', 'h3', item('title'), { name: 'Title' })])])])
+      b.el('grid', 'ul', { name: 'Card grid' }, [
+        b.repeat('cards', 'items', [b.el('card', 'li', { name: 'Card' }, [b.text('card-title', 'h3', item('title'), { name: 'Title' })])])
+      ])
     ])
 };
 
@@ -49,7 +55,12 @@ const NEWS: DesignSpec = {
   componentId: 'test.news',
   name: 'News list',
   properties: {
-    items: P.list('Posts', 'Post', { pageLink: P.link('Post'), title: P.str('Title', ''), excerpt: P.text('Excerpt', '') }, [], { titleField: 'title', min: 0, max: 12, feed: 'entries' })
+    items: P.list('Posts', 'Post', { pageLink: P.link('Post'), title: P.str('Title', ''), excerpt: P.text('Excerpt', '') }, [], {
+      titleField: 'title',
+      min: 0,
+      max: 12,
+      feed: 'entries'
+    })
   },
   parts: {
     root: { nodeId: 'root', label: 'Section' },
@@ -83,16 +94,25 @@ function install(s: ProjectState, spec: DesignSpec): string {
 function business() {
   const s0: ProjectState = createStarterState('business', 'Studio', false);
   const cards = install(s0, CARDS);
-  const s = applyOperations(s0, [{ type: 'node.insert', owner: page(s0.site.homePageId), parentId: null, index: 0, definitionId: cards } as EditOperation]).state;
+  const s = applyOperations(s0, [
+    { type: 'node.insert', owner: page(s0.site.homePageId), parentId: null, index: 0, definitionId: cards } as EditOperation
+  ]).state;
   const home = s.site.homePageId;
   const about = s.site.pageOrder.find((id) => s.pages[id].title === 'About')!;
-  const placed = (componentId: string, st: ProjectState = s) => st.pages[home].rootIds.find((id) => st.components[(st.pages[home].nodes[id] as InstanceNode).definitionId]?.componentId === componentId)!;
+  const placed = (componentId: string, st: ProjectState = s) =>
+    st.pages[home].rootIds.find(
+      (id) => st.components[(st.pages[home].nodes[id] as InstanceNode).definitionId]?.componentId === componentId
+    )!;
   const apply = (st: ProjectState, ops: EditOperation[]) => applyOperations(st, ops);
   return { s, home, about, owner: page(home), placed, apply };
 }
 
 /** What `project:changed` keeps of the editor's view for a snapshot. */
-const view = (selection: ElementRef | null, pageId: string, definitionMode: { definitionId: string; returnPageId: string } | null = null) => ({ pageId, selection, definitionMode });
+const view = (
+  selection: ElementRef | null,
+  pageId: string,
+  definitionMode: { definitionId: string; returnPageId: string } | null = null
+) => ({ pageId, selection, definitionMode });
 
 describe('a selection the project no longer has is let go when the project changes (#196)', () => {
   it('Undo of a section just inserted (and selected) clears it: the Inspector shows the page, the AI is not limited to it', () => {
@@ -110,7 +130,12 @@ describe('a selection the project no longer has is let go when the project chang
     const scope = composerScope(t.s, view(sel, t.home));
     expect(scope).toMatchObject({ selection: null, selectionLabel: null });
     // An edit about it goes to its page instead, never the whole site.
-    expect(chatContextFor(t.s, scope, { enabled, viewport: 1280 })).toMatchObject({ pageId: t.home, selection: null, selectionLabel: null, scope: 'page' });
+    expect(chatContextFor(t.s, scope, { enabled, viewport: 1280 })).toMatchObject({
+      pageId: t.home,
+      selection: null,
+      selectionLabel: null,
+      scope: 'page'
+    });
     expect(composerScope(inserted.state, view(sel, t.home))).toMatchObject({ selection: sel, selectionLabel: 'Section' });
     // A placement whose component has gone (a hand-edited document) is no target either.
     const broken = structuredClone(inserted.state);
@@ -121,8 +146,12 @@ describe('a selection the project no longer has is let go when the project chang
 
   it('Undo of an element just inserted into a section clears it, and the section around it stays selectable', () => {
     const t = business();
-    const holder = t.apply(t.s, [{ type: 'node.insert', newNodeId: 'n_holder', owner: t.owner, parentId: null, index: 0, componentId: 'layout.section' }]).state;
-    const withHeading = t.apply(holder, [{ type: 'node.insert', owner: t.owner, parentId: 'n_holder', slot: 'content', primitive: 'heading', text: 'Opening hours' }]);
+    const holder = t.apply(t.s, [
+      { type: 'node.insert', newNodeId: 'n_holder', owner: t.owner, parentId: null, index: 0, componentId: 'layout.section' }
+    ]).state;
+    const withHeading = t.apply(holder, [
+      { type: 'node.insert', owner: t.owner, parentId: 'n_holder', slot: 'content', primitive: 'heading', text: 'Opening hours' }
+    ]);
     const heading = at(t.owner, withHeading.results[0].nodeId as string);
     expect(keepViewValid(withHeading.state, view(heading, t.home))).not.toHaveProperty('selection');
     expect(keepViewValid(holder, view(heading, t.home))).toMatchObject({ selection: null });
@@ -133,9 +162,17 @@ describe('a selection the project no longer has is let go when the project chang
     const t = business();
     const features = t.placed('features.grid');
     const def = t.s.components[(t.s.pages[t.home].nodes[features] as InstanceNode).definitionId];
-    const added = t.apply(t.s, [{ type: 'instance.listInsert', owner: t.owner, nodeId: features, prop: 'items', item: { title: 'Late openings' } }]);
+    const added = t.apply(t.s, [
+      { type: 'instance.listInsert', owner: t.owner, nodeId: features, prop: 'items', item: { title: 'Late openings' } }
+    ]);
     const itemId = added.results[0].itemId as string;
-    const card = (items: string[]): ElementRef => ({ owner: t.owner, instancePath: [features], nodeId: def.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: items });
+    const card = (items: string[]): ElementRef => ({
+      owner: t.owner,
+      instancePath: [features],
+      nodeId: def.parts.cardTitle.nodeId,
+      partId: 'cardTitle',
+      itemPath: items
+    });
     expect(keepViewValid(added.state, view(card([itemId]), t.home))).not.toHaveProperty('selection');
     // Undone: the card's title still resolves (the part is the design's), but its item has gone.
     expect(refExists(t.s, { ...card([itemId]), itemPath: undefined })).toBe(true);
@@ -147,7 +184,9 @@ describe('a selection the project no longer has is let go when the project chang
     expect(keepViewValid(t.s, view(card([first[0].id]), t.home))).not.toHaveProperty('selection');
     expect(keepViewValid(t.s, view(card([]), t.home))).not.toHaveProperty('selection');
     // Removed by the AI (or another Undo) after it was there: the same.
-    const removed = t.apply(added.state, [{ type: 'instance.listRemove', owner: t.owner, nodeId: features, prop: 'items', itemId: first[1].id }]).state;
+    const removed = t.apply(added.state, [
+      { type: 'instance.listRemove', owner: t.owner, nodeId: features, prop: 'items', itemId: first[1].id }
+    ]).state;
     expect(refExists(removed, card([first[1].id]))).toBe(false);
     expect(refExists(removed, card([itemId]))).toBe(true);
   });
@@ -160,7 +199,13 @@ describe('a selection the project no longer has is let go when the project chang
     const def = st.components[inst.definitionId];
     delete inst.props.items;
     const defaults = (def.properties.items as { default: Array<{ id: string }> }).default;
-    const card = (id: string): ElementRef => ({ owner: t.owner, instancePath: [features], nodeId: def.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: [id] });
+    const card = (id: string): ElementRef => ({
+      owner: t.owner,
+      instancePath: [features],
+      nodeId: def.parts.cardTitle.nodeId,
+      partId: 'cardTitle',
+      itemPath: [id]
+    });
     expect(defaults.length).toBeGreaterThan(0);
     expect(refExists(st, card(defaults[0].id))).toBe(true);
     expect(refExists(st, card('i_not_a_default'))).toBe(false);
@@ -183,13 +228,25 @@ describe('a selection the project no longer has is let go when the project chang
     const defId = forked.results[0].definitionId as string;
     const features = t.placed('test.cards', forked.state);
     const def = forked.state.components[defId];
-    const added = t.apply(forked.state, [{ type: 'instance.listInsert', owner: t.owner, nodeId: features, prop: 'items', item: { title: 'Late openings' } }]);
+    const added = t.apply(forked.state, [
+      { type: 'instance.listInsert', owner: t.owner, nodeId: features, prop: 'items', item: { title: 'Late openings' } }
+    ]);
     const itemId = added.results[0].itemId as string;
     // Picked on the canvas through the placement, the design's own title is named by the placement's item.
-    const title = (items: string[]): ElementRef => ({ owner: { kind: 'component', id: defId }, instancePath: [], nodeId: def.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: items });
+    const title = (items: string[]): ElementRef => ({
+      owner: { kind: 'component', id: defId },
+      instancePath: [],
+      nodeId: def.parts.cardTitle.nodeId,
+      partId: 'cardTitle',
+      itemPath: items
+    });
     const dm = { definitionId: defId, returnPageId: t.home };
     expect(keepViewValid(added.state, view(title([itemId]), t.home, dm))).toStrictEqual({ pageId: t.home, definitionMode: dm });
-    expect(keepViewValid(forked.state, view(title([itemId]), t.home, dm))).toStrictEqual({ pageId: t.home, definitionMode: dm, selection: null });
+    expect(keepViewValid(forked.state, view(title([itemId]), t.home, dm))).toStrictEqual({
+      pageId: t.home,
+      definitionMode: dm,
+      selection: null
+    });
     // The placement's items that were there all along, and the design's own defaults, stay.
     const placed = (forked.state.pages[t.home].nodes[features] as InstanceNode).props.items as Array<{ id: string }>;
     const defaults = (def.properties.items as { default: Array<{ id: string }> }).default;
@@ -215,7 +272,13 @@ describe('a selection the project no longer has is let go when the project chang
     const def = r.state.components[(r.state.pages[home].nodes[news] as InstanceNode).definitionId];
     // Each card's title, inside the list's repeat.
     expect(listPropFor(def, def.parts.cardTitle.nodeId)).toBe('items');
-    const card: ElementRef = { owner: page(home), instancePath: [news], nodeId: def.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: ['en_spring'] };
+    const card: ElementRef = {
+      owner: page(home),
+      instancePath: [news],
+      nodeId: def.parts.cardTitle.nodeId,
+      partId: 'cardTitle',
+      itemPath: ['en_spring']
+    };
     expect(refExists(r.state, card)).toBe(true);
     expect(refExists(r.state, { ...card, itemPath: ['en_winter'] })).toBe(true);
     // Its excerpt, the other text of each card, the same.
@@ -230,17 +293,23 @@ describe('a selection the project no longer has is let go when the project chang
     expect(refExists(one, { ...card, itemPath: ['en_winter'] })).toBe(false);
     // In the shared footer, the list shows the same posts on every page.
     const footer: OwnerRef = { kind: 'shell', id: 'footer' };
-    const inFooter = applyOperations(r.state, [{ type: 'node.insert', owner: footer, parentId: null, definitionId: newsId } as EditOperation]);
+    const inFooter = applyOperations(r.state, [
+      { type: 'node.insert', owner: footer, parentId: null, definitionId: newsId } as EditOperation
+    ]);
     const footerCard: ElementRef = { ...card, owner: footer, instancePath: [inFooter.results[0].nodeId as string] };
     expect(refExists(inFooter.state, footerCard)).toBe(true);
-    const hiddenThere = applyOperations(inFooter.state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }]).state;
+    const hiddenThere = applyOperations(inFooter.state, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }
+    ]).state;
     expect(refExists(hiddenThere, footerCard)).toBe(false);
     expect(refExists(hiddenThere, { ...footerCard, itemPath: ['en_winter'] })).toBe(true);
   });
 
   it('a part the component no longer declares goes; a code component’s declared parts stay', () => {
     const t = business();
-    const forked = t.apply(t.s, [{ type: 'component.fork', definitionId: (t.s.pages[t.home].nodes[t.placed('test.cards')] as InstanceNode).definitionId }]);
+    const forked = t.apply(t.s, [
+      { type: 'component.fork', definitionId: (t.s.pages[t.home].nodes[t.placed('test.cards')] as InstanceNode).definitionId }
+    ]);
     const defId = forked.results[0].definitionId as string;
     const features = t.placed('test.cards', forked.state);
     const node = forked.state.components[defId].parts.heading.nodeId;
@@ -253,8 +322,12 @@ describe('a selection the project no longer has is let go when the project chang
     expect(refExists(forked.state, own)).toBe(true);
     expect(refExists(unpart, own)).toBe(false);
     // The part moved to another node (an Undo of that change, or its Redo): it no longer names this one.
-    const lead = Object.keys(forked.state.components[defId].tree!.nodes).find((id) => id !== node && forked.state.components[defId].tree!.nodes[id].kind === 'text')!;
-    const moved = t.apply(forked.state, [{ type: 'component.setPart', definitionId: defId, partId: 'heading', nodeId: lead, label: 'Heading' }]).state;
+    const lead = Object.keys(forked.state.components[defId].tree!.nodes).find(
+      (id) => id !== node && forked.state.components[defId].tree!.nodes[id].kind === 'text'
+    )!;
+    const moved = t.apply(forked.state, [
+      { type: 'component.setPart', definitionId: defId, partId: 'heading', nodeId: lead, label: 'Heading' }
+    ]).state;
     expect(refExists(moved, heading)).toBe(false);
     expect(refExists(moved, own)).toBe(false);
     expect(refExists(moved, { ...heading, nodeId: lead })).toBe(true);
@@ -271,16 +344,31 @@ describe('a selection the project no longer has is let go when the project chang
     expect(refExists(coded, codeHeading)).toBe(true);
     expect(refExists(coded, { ...codeHeading, nodeId: 'gone' })).toBe(false);
     expect(refExists(coded, { ...codeHeading, partId: undefined })).toBe(false);
-    const cardOf = (st: ProjectState): ElementRef => ({ owner: t.owner, instancePath: [features2], nodeId: themeDef.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: [((st.pages[t.home].nodes[features2] as InstanceNode).props.items as Array<{ id: string }>)[0].id] });
+    const cardOf = (st: ProjectState): ElementRef => ({
+      owner: t.owner,
+      instancePath: [features2],
+      nodeId: themeDef.parts.cardTitle.nodeId,
+      partId: 'cardTitle',
+      itemPath: [((st.pages[t.home].nodes[features2] as InstanceNode).props.items as Array<{ id: string }>)[0].id]
+    });
     expect(refExists(t.s, cardOf(t.s))).toBe(true);
     // One card picked before the conversion, then the conversion redone: a code component has no card of its own.
     expect(refExists(coded, cardOf(t.s))).toBe(false);
 
     // A code component has no tree to find its parts in: they are what it declares.
     const source = `<script>\n\tlet { title = 'Hello', so_o, class: className = '' } = $props();\n</script>\n\n<p class="sample {className}">{title}</p>\n`;
-    const made = t.apply(t.s, [{ type: 'component.createCode', name: 'Sample note', source, properties: { title: { type: 'string', label: 'Title', default: 'Hello' } } }]);
+    const made = t.apply(t.s, [
+      {
+        type: 'component.createCode',
+        name: 'Sample note',
+        source,
+        properties: { title: { type: 'string', label: 'Title', default: 'Hello' } }
+      }
+    ]);
     const codeId = made.results[0].definitionId as string;
-    const placedCode = t.apply(made.state, [{ type: 'node.insert', owner: t.owner, parentId: null, index: 0, definitionId: codeId } as EditOperation]);
+    const placedCode = t.apply(made.state, [
+      { type: 'node.insert', owner: t.owner, parentId: null, index: 0, definitionId: codeId } as EditOperation
+    ]);
     const st = structuredClone(placedCode.state);
     st.components[codeId].parts.title = { nodeId: 'title', label: 'Title' };
     const codeNode = placedCode.results[0].nodeId as string;
@@ -300,7 +388,10 @@ describe('a selection the project no longer has is let go when the project chang
     const own = at({ kind: 'component', id: defId }, root);
     expect(keepViewValid(forked.state, view(own, t.home, dm))).toStrictEqual({ pageId: t.home, definitionMode: dm });
     // While the copy is there, a page it returns to that has gone becomes Home and the mode stays.
-    expect(keepViewValid(forked.state, view(own, t.home, { ...dm, returnPageId: 'pg_gone' }))).toStrictEqual({ pageId: t.home, definitionMode: { ...dm, returnPageId: t.home } });
+    expect(keepViewValid(forked.state, view(own, t.home, { ...dm, returnPageId: 'pg_gone' }))).toStrictEqual({
+      pageId: t.home,
+      definitionMode: { ...dm, returnPageId: t.home }
+    });
     // Undone: the copy has gone. The mode ends in the same update, on the page it returns to.
     expect(keepViewValid(t.s, view(own, t.home, dm))).toStrictEqual({ pageId: t.about, definitionMode: null, selection: null });
     // The selection Edit everywhere starts with (through the placement, before the canvas makes it the design's own)
@@ -309,18 +400,28 @@ describe('a selection the project no longer has is let go when the project chang
     expect(refExists(t.s, through)).toBe(true);
     expect(keepViewValid(t.s, view(through, t.home, dm))).toStrictEqual({ pageId: t.about, definitionMode: null, selection: null });
     // Entered from Home itself (as the dialog does), it stays on Home.
-    expect(keepViewValid(t.s, view(through, t.home, { ...dm, returnPageId: t.home }))).toStrictEqual({ pageId: t.home, definitionMode: null, selection: null });
+    expect(keepViewValid(t.s, view(through, t.home, { ...dm, returnPageId: t.home }))).toStrictEqual({
+      pageId: t.home,
+      definitionMode: null,
+      selection: null
+    });
     // Nothing selected: nothing to let go.
     expect(keepViewValid(t.s, view(null, t.home, dm))).toStrictEqual({ pageId: t.about, definitionMode: null });
     // The page it returns to has gone too: Home.
-    expect(keepViewValid(t.s, view(own, t.about, { ...dm, returnPageId: 'pg_gone' }))).toStrictEqual({ pageId: t.home, definitionMode: null, selection: null });
+    expect(keepViewValid(t.s, view(own, t.about, { ...dm, returnPageId: 'pg_gone' }))).toStrictEqual({
+      pageId: t.home,
+      definitionMode: null,
+      selection: null
+    });
     // Redo brings the copy back; the mode stays closed.
     expect(keepViewValid(forked.state, view(null, t.about, null))).toStrictEqual({ pageId: t.about, definitionMode: null });
   });
 
   it('a node of the design edited everywhere that an Undo took away goes, and the mode stays', () => {
     const t = business();
-    const forked = t.apply(t.s, [{ type: 'component.fork', definitionId: (t.s.pages[t.home].nodes[t.placed('test.cards')] as InstanceNode).definitionId }]);
+    const forked = t.apply(t.s, [
+      { type: 'component.fork', definitionId: (t.s.pages[t.home].nodes[t.placed('test.cards')] as InstanceNode).definitionId }
+    ]);
     const defId = forked.results[0].definitionId as string;
     const owner: OwnerRef = { kind: 'component', id: defId };
     const parent = forked.state.components[defId].tree!.rootIds[0];
@@ -348,17 +449,37 @@ describe('a selection the project no longer has is let go when the project chang
     const t = business();
     const features = t.placed('features.grid');
     const def = t.s.components[(t.s.pages[t.home].nodes[features] as InstanceNode).definitionId];
-    const added = t.apply(t.s, [{ type: 'instance.listInsert', owner: t.owner, nodeId: features, prop: 'items', item: { title: 'Late openings' } }]);
-    const card: ElementRef = { owner: t.owner, instancePath: [features], nodeId: def.parts.cardTitle.nodeId, partId: 'cardTitle', itemPath: [added.results[0].itemId as string] };
+    const added = t.apply(t.s, [
+      { type: 'instance.listInsert', owner: t.owner, nodeId: features, prop: 'items', item: { title: 'Late openings' } }
+    ]);
+    const card: ElementRef = {
+      owner: t.owner,
+      instancePath: [features],
+      nodeId: def.parts.cardTitle.nodeId,
+      partId: 'cardTitle',
+      itemPath: [added.results[0].itemId as string]
+    };
     const ctx: ChatContext = { pageId: t.home, pageTitle: 'Home', selection: card, selectionLabel: 'Card title', viewport: 1280 };
     const user = { id: 'u', role: 'user' as const, text: 'Continue', time: '', context: ctx };
     expect(continueContext(user, added.state, 1280)).toEqual({ ctx });
-    expect(continueContext(user, t.s, 1280)).toEqual({ error: 'Card title is no longer in the site. Choose what to change, then send "Continue".' });
-    expect(retryView(t.s, ctx, { pageId: t.home, definitionMode: null })).toMatchObject({ pageId: t.home, selection: null, missing: 'Card title' });
+    expect(continueContext(user, t.s, 1280)).toEqual({
+      error: 'Card title is no longer in the site. Choose what to change, then send "Continue".'
+    });
+    expect(retryView(t.s, ctx, { pageId: t.home, definitionMode: null })).toMatchObject({
+      pageId: t.home,
+      selection: null,
+      missing: 'Card title'
+    });
     // A selection saved damaged (no instance path) is no target: named as missing, never thrown on.
     const damaged = { ...ctx, selection: { owner: t.owner, nodeId: 'n_x' } as unknown as ElementRef, selectionLabel: 'Section' };
-    expect(retryView(t.s, damaged, { pageId: t.home, definitionMode: null })).toMatchObject({ pageId: t.home, definitionMode: null, selection: null, missing: 'Section' });
-    expect(continueContext({ ...user, context: damaged }, t.s, 1280)).toEqual({ error: 'Section is no longer in the site. Choose what to change, then send "Continue".' });
+    expect(retryView(t.s, damaged, { pageId: t.home, definitionMode: null })).toMatchObject({
+      pageId: t.home,
+      definitionMode: null,
+      selection: null,
+      missing: 'Section'
+    });
+    expect(continueContext({ ...user, context: damaged }, t.s, 1280)).toEqual({
+      error: 'Section is no longer in the site. Choose what to change, then send "Continue".'
+    });
   });
 });
-

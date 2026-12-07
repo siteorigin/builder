@@ -86,7 +86,12 @@ export const slotKey = (owner: OwnerRef, id: string, slot: string) => `${layerKe
  * The layer rows holding the selection (or the slot picked for Insert), open whatever was opened by hand: a part's
  * placement, and every container around the layer selected.
  */
-export function holdingKeys(state: ProjectState, owners: ReadonlyArray<{ owner: OwnerRef; tree: NodeTree }>, sel: ElementRef | null, slotTarget: { owner: OwnerRef; parentId: string } | null): string[] {
+export function holdingKeys(
+  state: ProjectState,
+  owners: ReadonlyArray<{ owner: OwnerRef; tree: NodeTree }>,
+  sel: ElementRef | null,
+  slotTarget: { owner: OwnerRef; parentId: string } | null
+): string[] {
   const out: string[] = [];
   for (const { owner, tree } of owners) {
     const anchor = sel && sel.owner.kind === owner.kind && sel.owner.id === owner.id ? (sel.instancePath[0] ?? sel.nodeId) : null;
@@ -135,7 +140,15 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
   const anc0: string[] = [];
 
   /** The rows of one layer, and of its branch while open, at the end of `into`. */
-  const layer = (id: string, depth: number, at: string[], anc: readonly string[], into: LayerRowItem[], parentId?: string, inSlot?: string): LayerItem | null => {
+  const layer = (
+    id: string,
+    depth: number,
+    at: string[],
+    anc: readonly string[],
+    into: LayerRowItem[],
+    parentId?: string,
+    inSlot?: string
+  ): LayerItem | null => {
     const n = tree.nodes[id];
     if (!n) return null;
     const key = layerKey(owner, id);
@@ -143,12 +156,29 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
     const parts = def ? Object.entries(def.parts).filter(([pid, p]) => pid !== 'root' && !!p) : [];
     // Slot content, per slot in the definition's order, each slot the component shows listed even while empty (an
     // element has one unnamed list).
-    const slotLists: Array<{ slot?: string; label?: string; ids: string[]; shown?: boolean }> = n.kind === 'instance' ? layerSlots(state, n) : childLists(n);
+    const slotLists: Array<{ slot?: string; label?: string; ids: string[]; shown?: boolean }> =
+      n.kind === 'instance' ? layerSlots(state, n) : childLists(n);
     const childCount = slotLists.reduce((c, l) => c + l.ids.length, 0);
     // An empty slot is a row of its own, except in a shared header or footer, where it opens nothing.
     const expandable = parts.length > 0 || childCount > 0 || (owner.kind !== 'shell' && slotLists.some((l) => l.shown));
     const open = expandable && isOpen(key);
-    const row: LayerItem = { kind: 'layer', key, depth, anc, ends: 0, owner, tree, setsize: 0, posinset: 0, id, path: at, parentId, inSlot, expandable, open };
+    const row: LayerItem = {
+      kind: 'layer',
+      key,
+      depth,
+      anc,
+      ends: 0,
+      owner,
+      tree,
+      setsize: 0,
+      posinset: 0,
+      id,
+      path: at,
+      parentId,
+      inSlot,
+      expandable,
+      open
+    };
     into.push(row);
     if (open) branch(n, row, into);
     return row;
@@ -165,21 +195,49 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
     const hidden = vis.hiddenHere;
     const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
     const parts = def ? Object.entries(def.parts).filter(([pid, p]) => pid !== 'root' && !!p) : [];
-    const slotLists: Array<{ slot?: string; label?: string; ids: string[]; shown?: boolean }> = n.kind === 'instance' ? layerSlots(state, n) : childLists(n);
+    const slotLists: Array<{ slot?: string; label?: string; ids: string[]; shown?: boolean }> =
+      n.kind === 'instance' ? layerSlots(state, n) : childLists(n);
     // The branch's own items (not what their branches hold): they are one set, numbered in order.
     const items: ItemRow[] = [];
     // The kind of the last row put straight into this branch, for the space a slot row keeps above it.
     let last: 'label' | 'row' | null = null;
     // Keyed by what it heads, not its text: two slots can each say "Hidden by Wrapper".
     const label = (what: string, text: string, hiddenTip?: string) => {
-      into.push({ kind: 'label', key: `${row.key}:label:${what}`, depth: d, anc, ends: 0, label: text, ...(hiddenTip ? { hiddenTip } : {}) });
+      into.push({
+        kind: 'label',
+        key: `${row.key}:label:${what}`,
+        depth: d,
+        anc,
+        ends: 0,
+        label: text,
+        ...(hiddenTip ? { hiddenTip } : {})
+      });
       last = 'label';
     };
     // Everything in this branch is hidden here because this layer is: said once, at its top.
-    if (hidden && !vis.hiddenBy) label('hidden', `Hidden by ${name}`, vis.own.hiddenAt.length === 3 ? `Hidden at every size by ${name}` : `Hidden on ${size} by ${name}`);
+    if (hidden && !vis.hiddenBy)
+      label(
+        'hidden',
+        `Hidden by ${name}`,
+        vis.own.hiddenAt.length === 3 ? `Hidden at every size by ${name}` : `Hidden on ${size} by ${name}`
+      );
     if (parts.length) label('parts', 'Parts');
     for (const [pid] of parts) {
-      const item: PartItem = { kind: 'part', key: partKey(row.owner, id, pid), depth: d, anc, ends: 0, owner: row.owner, tree, setsize: 0, posinset: 0, id, pid, name, path: childPath };
+      const item: PartItem = {
+        kind: 'part',
+        key: partKey(row.owner, id, pid),
+        depth: d,
+        anc,
+        ends: 0,
+        owner: row.owner,
+        tree,
+        setsize: 0,
+        posinset: 0,
+        id,
+        pid,
+        name,
+        path: childPath
+      };
       into.push(item);
       items.push(item);
       last = 'row';
@@ -191,7 +249,25 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
       // what it holds, which is never seen.
       if (n.kind === 'instance' && l.slot && l.label) {
         if (l.shown && row.owner.kind !== 'shell') {
-          const item: SlotItem = { kind: 'slot', key: slotKey(row.owner, id, l.slot), depth: d, anc, ends: 0, owner: row.owner, tree, setsize: 0, posinset: 0, id, name, slot: l.slot, label: l.label, ids: l.ids, dimmed: hidden || !!vis.hiddenBy, spaced: last === 'row', size: last === 'row' ? 'slot-spaced' : 'slot' };
+          const item: SlotItem = {
+            kind: 'slot',
+            key: slotKey(row.owner, id, l.slot),
+            depth: d,
+            anc,
+            ends: 0,
+            owner: row.owner,
+            tree,
+            setsize: 0,
+            posinset: 0,
+            id,
+            name,
+            slot: l.slot,
+            label: l.label,
+            ids: l.ids,
+            dimmed: hidden || !!vis.hiddenBy,
+            spaced: last === 'row',
+            size: last === 'row' ? 'slot-spaced' : 'slot'
+          };
           into.push(item);
           items.push(item);
           last = 'row';

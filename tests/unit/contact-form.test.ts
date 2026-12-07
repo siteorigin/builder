@@ -33,7 +33,18 @@ const FIELDS = [
   { id: 'f3', label: 'Message', name: 'message', type: 'textarea', required: true, placeholder: '' }
 ];
 /** A required single-choice question, for the rings of an unanswered one. */
-const CHOICE = { id: 'f4', label: 'Service', name: 'service', type: 'choice', required: true, placeholder: '', options: [{ id: 'o1', label: 'Kitchen' }, { id: 'o2', label: 'Lighting' }] };
+const CHOICE = {
+  id: 'f4',
+  label: 'Service',
+  name: 'service',
+  type: 'choice',
+  required: true,
+  placeholder: '',
+  options: [
+    { id: 'o1', label: 'Kitchen' },
+    { id: 'o2', label: 'Lighting' }
+  ]
+};
 const SENT = 'Thank you. Your message has been sent.';
 const FAILED = 'Sorry, your message could not be sent. Please try again or contact us directly.';
 const UNCONFIRMED = 'Your message may not have been sent. What you entered is still here, so you can send it again.';
@@ -112,10 +123,12 @@ const PATHS_STUB = `export const resolve = (route) => (window.siteBase ?? '') + 
  */
 async function bundleForm(componentId?: string): Promise<string> {
   const { files, formFile } = exportedSite(componentId);
-  const compiled = (source: string, filename: string) => compile(source, { filename, generate: 'client', css: 'injected', runes: true }).js.code;
+  const compiled = (source: string, filename: string) =>
+    compile(source, { filename, generate: 'client', css: 'injected', runes: true }).js.code;
   const layout = files.get('src/routes/+layout.svelte') ?? '';
   // The keeper exactly as the export ships it, and only if the exported layout really runs it.
-  if (!layout.includes("import { keepDrafts } from '../lib/siteorigin/runtime/drafts.js';") || !/^\tkeepDrafts\(text\);$/m.test(layout)) throw new Error('The exported layout does not keep drafts');
+  if (!layout.includes("import { keepDrafts } from '../lib/siteorigin/runtime/drafts.js';") || !/^\tkeepDrafts\(text\);$/m.test(layout))
+    throw new Error('The exported layout does not keep drafts');
   const modules: Record<string, string> = {
     '\0entry': `import { flushSync, mount, unmount } from 'svelte'; import Form from '\0form'; import Layout from '\0layout';
 mount(Layout, { target: document.body.appendChild(document.createElement('div')) });
@@ -133,7 +146,10 @@ window.unmountForms = () => {
 };`,
     '\0form': compiled(files.get(formFile)!, 'ContactForm.svelte'),
     // With the site's wording, as the exported layout passes it.
-    '\0layout': compiled(`<script>\n\timport { keepDrafts } from '\\0drafts';\n\timport { visitorText } from '../runtime/visitor-text.js';\n\tkeepDrafts(visitorText());\n</script>\n`, 'Layout.svelte'),
+    '\0layout': compiled(
+      `<script>\n\timport { keepDrafts } from '\\0drafts';\n\timport { visitorText } from '../runtime/visitor-text.js';\n\tkeepDrafts(visitorText());\n</script>\n`,
+      'Layout.svelte'
+    ),
     '\0drafts': files.get(`${RUNTIME_DIR}/drafts.js`)!,
     '../runtime/visitor-text.js': files.get(`${RUNTIME_DIR}/visitor-text.js`)!,
     '../runtime/util.js': files.get(`${RUNTIME_DIR}/util.js`)!,
@@ -176,7 +192,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
 
   beforeAll(async () => {
     // Settled separately, so a browser that launched is still closed when the bundle fails.
-    const [bundled, launched] = await Promise.allSettled([bundleForm(), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    const [bundled, launched] = await Promise.allSettled([
+      bundleForm(),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (bundled.status === 'rejected') throw bundled.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -188,7 +207,11 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
   });
 
   /** Runs `body` against a fresh page with the form mounted; every POST waits until the test answers it. */
-  async function withForm(props: Record<string, unknown>, body: (form: Awaited<ReturnType<typeof openForm>>) => Promise<void>, formScript = script) {
+  async function withForm(
+    props: Record<string, unknown>,
+    body: (form: Awaited<ReturnType<typeof openForm>>) => Promise<void>,
+    formScript = script
+  ) {
     const context = await browser.newContext();
     const held: Route[] = [];
     try {
@@ -215,7 +238,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       held.push(route);
       let entries: Array<[string, string]>;
       try {
-        const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
+        const data = await new Response(request.postDataBuffer(), {
+          headers: { 'content-type': request.headers()['content-type'] ?? '' }
+        }).formData();
         // A file by its name and size, as the service would list it.
         entries = [...data].map(([k, v]) => [k, typeof v === 'string' ? v : `[file ${v.name} ${v.size}]`]);
       } catch {
@@ -259,7 +284,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         new Promise<Post>((resolve, reject) => {
           if (waiting.length) return resolve(waiting.shift()!);
           const take = (p: Post) => (clearTimeout(timer), resolve(p));
-          const timer = setTimeout(() => (listeners.splice(listeners.indexOf(take), 1), reject(new Error('No POST reached the form service within 5s'))), 5000);
+          const timer = setTimeout(
+            () => (listeners.splice(listeners.indexOf(take), 1), reject(new Error('No POST reached the form service within 5s'))),
+            5000
+          );
           listeners.push(take);
         }),
       editable: async () => Promise.all(['Name', 'Email', 'Message'].map((l) => field(l).isEditable())),
@@ -297,34 +325,37 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
   }
 
   it('sends what the visitor saw, keeps the fields read-only until the reply, then resets', async () => {
-    await withForm({ provider: 'netlify', formName: 'contact', fields: FIELDS }, async ({ page, field, posts, button, status, nextPost, fetches, editable, values, typeInto }) => {
-      await field('Name').fill('Ada');
-      await field('Message').fill('First request');
-      await field('Email').fill('ada@example.com');
-      await field('Email').press('Enter');
-      const post = await nextPost();
-      expect(post.path).toBe('/contact/');
-      expect(post.body).toMatchObject({ 'form-name': 'contact', name: 'Ada', email: 'ada@example.com', message: 'First request' });
+    await withForm(
+      { provider: 'netlify', formName: 'contact', fields: FIELDS },
+      async ({ page, field, posts, button, status, nextPost, fetches, editable, values, typeInto }) => {
+        await field('Name').fill('Ada');
+        await field('Message').fill('First request');
+        await field('Email').fill('ada@example.com');
+        await field('Email').press('Enter');
+        const post = await nextPost();
+        expect(post.path).toBe('/contact/');
+        expect(post.body).toMatchObject({ 'form-name': 'contact', name: 'Ada', email: 'ada@example.com', message: 'First request' });
 
-      // While the reply is held back the draft cannot change, so the reset after success has nothing newer to discard.
-      await expect.poll(() => button.innerText()).toBe('Sending…');
-      expect(await status()).toBe('Sending your message…');
-      expect(await editable()).toEqual([false, false, false]);
-      await typeInto('Message', ', corrected date');
-      await typeInto('Name', ' Lovelace');
-      expect(await values()).toEqual(['Ada', 'ada@example.com', 'First request']);
-      // Neither Enter nor a scripted submit starts a second send while the first is in flight.
-      await field('Email').press('Enter');
-      await page.evaluate(`document.querySelector('form').requestSubmit()`);
-      expect(await fetches()).toBe(1);
+        // While the reply is held back the draft cannot change, so the reset after success has nothing newer to discard.
+        await expect.poll(() => button.innerText()).toBe('Sending…');
+        expect(await status()).toBe('Sending your message…');
+        expect(await editable()).toEqual([false, false, false]);
+        await typeInto('Message', ', corrected date');
+        await typeInto('Name', ' Lovelace');
+        expect(await values()).toEqual(['Ada', 'ada@example.com', 'First request']);
+        // Neither Enter nor a scripted submit starts a second send while the first is in flight.
+        await field('Email').press('Enter');
+        await page.evaluate(`document.querySelector('form').requestSubmit()`);
+        expect(await fetches()).toBe(1);
 
-      await post.respond(200);
-      await expect.poll(status).toBe(SENT);
-      expect(await values()).toEqual(['', '', '']);
-      expect(await editable()).toEqual([true, true, true]);
-      expect(posts).toHaveLength(1);
-      expect(await fetches()).toBe(1);
-    });
+        await post.respond(200);
+        await expect.poll(status).toBe(SENT);
+        expect(await values()).toEqual(['', '', '']);
+        expect(await editable()).toEqual([true, true, true]);
+        expect(posts).toHaveLength(1);
+        expect(await fetches()).toBe(1);
+      }
+    );
   }, 20_000);
 
   it('sends to one of the site’s own API endpoints, below the path the site is published under (#1879)', async () => {
@@ -377,79 +408,95 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
   }, 30_000);
 
   it('shows the sent message on the emptied form, and clears it as soon as the visitor starts the next enquiry', async () => {
-    await withForm({ provider: 'netlify', formName: 'contact', fields: FIELDS }, async ({ field, button, status, nextPost, values, typeInto }) => {
-      await field('Name').fill('Ada');
-      await field('Email').fill('ada@example.com');
-      await field('Message').fill('First request');
-      await button.click();
-      await (await nextPost()).respond(200);
-      await expect.poll(status).toBe(SENT);
-      expect(await values()).toEqual(['', '', '']);
+    await withForm(
+      { provider: 'netlify', formName: 'contact', fields: FIELDS },
+      async ({ field, button, status, nextPost, values, typeInto }) => {
+        await field('Name').fill('Ada');
+        await field('Email').fill('ada@example.com');
+        await field('Message').fill('First request');
+        await button.click();
+        await (await nextPost()).respond(200);
+        await expect.poll(status).toBe(SENT);
+        expect(await values()).toEqual(['', '', '']);
 
-      // A text input this time; the failure case below edits the textarea.
-      await typeInto('Name', 'Grace');
-      expect(await status()).toBe('');
-      expect(await field('Name').inputValue()).toBe('Grace');
-    });
+        // A text input this time; the failure case below edits the textarea.
+        await typeInto('Name', 'Grace');
+        expect(await status()).toBe('');
+        expect(await field('Name').inputValue()).toBe('Grace');
+      }
+    );
   }, 20_000);
 
   // Release gap: the release's form announces its sent message from a live region under the button, but its submit never moves the focus there, so the confirmation is not where a visitor far from the button is taken.
-  it.fails('takes the focus to the sent message', async () => {
-    await withForm({ provider: 'netlify', formName: 'contact', fields: FIELDS }, async ({ page, field, button, status, nextPost }) => {
-      await field('Name').fill('Ada');
-      await field('Email').fill('ada@example.com');
-      await field('Message').fill('First request');
-      await button.click();
-      await (await nextPost()).respond(200);
-      await expect.poll(status).toBe(SENT);
-      // Out of sight of the button at the form's end, the confirmation takes the focus.
-      await expect.poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('role') ?? null`)).toBe('status');
-    });
-  }, 20_000);
+  it.fails(
+    'takes the focus to the sent message',
+    async () => {
+      await withForm({ provider: 'netlify', formName: 'contact', fields: FIELDS }, async ({ page, field, button, status, nextPost }) => {
+        await field('Name').fill('Ada');
+        await field('Email').fill('ada@example.com');
+        await field('Message').fill('First request');
+        await button.click();
+        await (await nextPost()).respond(200);
+        await expect.poll(status).toBe(SENT);
+        // Out of sight of the button at the form's end, the confirmation takes the focus.
+        await expect.poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('role') ?? null`)).toBe('status');
+      });
+    },
+    20_000
+  );
 
   it('keeps the draft after a failure, clears the error once it is corrected, and sends the correction on retry', async () => {
-    await withForm({ provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: FIELDS }, async ({ field, button, status, alert, nextPost, editable, values, typeInto }) => {
-      await field('Name').fill('Ada');
-      await field('Email').fill('ada@example.com');
-      await field('Message').fill('First request');
-      await button.click();
-      const first = await nextPost();
-      expect(first.path).toBe('/f/abc');
-      expect(first.body).toMatchObject({ name: 'Ada', message: 'First request' });
-      expect(first.entries.map(([k]) => k)).toEqual(['name', 'email', 'message', '_gotcha']);
-      expect(await editable()).toEqual([false, false, false]);
+    await withForm(
+      { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: FIELDS },
+      async ({ field, button, status, alert, nextPost, editable, values, typeInto }) => {
+        await field('Name').fill('Ada');
+        await field('Email').fill('ada@example.com');
+        await field('Message').fill('First request');
+        await button.click();
+        const first = await nextPost();
+        expect(first.path).toBe('/f/abc');
+        expect(first.body).toMatchObject({ name: 'Ada', message: 'First request' });
+        expect(first.entries.map(([k]) => k)).toEqual(['name', 'email', 'message', '_gotcha']);
+        expect(await editable()).toEqual([false, false, false]);
 
-      await first.respond(500);
-      await expect.poll(alert).toBe(FAILED);
-      expect(await values()).toEqual(['Ada', 'ada@example.com', 'First request']);
-      expect(await editable()).toEqual([true, true, true]);
-      expect(await button.innerText()).toBe('Send message');
+        await first.respond(500);
+        await expect.poll(alert).toBe(FAILED);
+        expect(await values()).toEqual(['Ada', 'ada@example.com', 'First request']);
+        expect(await editable()).toEqual([true, true, true]);
+        expect(await button.innerText()).toBe('Send message');
 
-      // The failure was about the last attempt; once the draft changes it no longer describes it.
-      await typeInto('Message', ', corrected date');
-      expect(await alert()).toBe('');
+        // The failure was about the last attempt; once the draft changes it no longer describes it.
+        await typeInto('Message', ', corrected date');
+        expect(await alert()).toBe('');
 
-      await button.click();
-      const retry = await nextPost();
-      expect(retry.body).toMatchObject({ name: 'Ada', message: 'First request, corrected date' });
-      expect(await editable()).toEqual([false, false, false]);
-      await retry.respond(200);
-      await expect.poll(status).toBe(SENT);
-      expect(await alert()).toBe('');
-      expect(await values()).toEqual(['', '', '']);
-    });
+        await button.click();
+        const retry = await nextPost();
+        expect(retry.body).toMatchObject({ name: 'Ada', message: 'First request, corrected date' });
+        expect(await editable()).toEqual([false, false, false]);
+        await retry.respond(200);
+        await expect.poll(status).toBe(SENT);
+        expect(await alert()).toBe('');
+        expect(await values()).toEqual(['', '', '']);
+      }
+    );
   }, 20_000);
 
   /** The computed values of `props` on the first element `selector` finds. */
   const drawn = (page: Page, selector: string, props: string[]) =>
-    page.evaluate<string[]>(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return ${JSON.stringify(props)}.map((p) => s.getPropertyValue(p)); })()`);
+    page.evaluate<string[]>(
+      `(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return ${JSON.stringify(props)}.map((p) => s.getPropertyValue(p)); })()`
+    );
   /** The tone the form is drawn in, as its placement hands it the variant. */
   const TONES = ['default', 'inverse'] as const;
   /** The site's colours as the theme's stylesheet sets them, each one distinct so the test can tell which is drawn. */
   const COLORS = `:root { --so-color-text: rgb(17, 17, 17); --so-color-on-inverse: rgb(240, 240, 240); --so-color-surface: rgb(255, 255, 255);
       --so-color-inverse: rgb(20, 33, 29); --so-color-error: rgb(160, 20, 60); --so-color-error-on-inverse: rgb(255, 160, 150); }`;
   /** The error colour each tone draws in, from `COLORS`. */
-  const ERROR_BY_TONE = [['default', 'rgb(160, 20, 60)'], ['muted', 'rgb(160, 20, 60)'], ['inverse', 'rgb(255, 160, 150)']] as const;
+  const ERROR_BY_TONE = [
+    ['default', 'rgb(160, 20, 60)'],
+    ['muted', 'rgb(160, 20, 60)'],
+    ['inverse', 'rgb(255, 160, 150)']
+  ] as const;
   /** Sent from a script, which has the browser refuse every unanswered field in one attempt; resolves once they show. */
   const refuseAll = async (page: Page) => {
     await page.evaluate(`document.querySelector('form').requestSubmit()`);
@@ -507,52 +554,64 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
 
   it('draws what is wrong in one colour on either ground, with a heavier edge kept under the pointer, and a failed send says so in it', async () => {
     for (const tone of TONES)
-      await withForm({ provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [...FIELDS, CHOICE], variant_tone: tone }, async ({ page, field, button, nextPost, alert }) => {
-        await page.addStyleTag({ content: COLORS });
-        await refuseAll(page);
-        const wrong = page.locator('.so-form__control[aria-invalid="true"]').first();
-        const [colour] = await drawn(page, '.so-form__error', ['color']);
-        // On the light ground and on the dark one, what is wrong never reads in the ground's own colour.
-        expect(colour, tone).not.toBe((await drawn(page, '.so-form', ['background-color']))[0]);
-        // The field's edge in that colour, a second pixel inset so nothing moves. Polled: the edge eases in.
-        await expect.poll(() => drawn(page, '.so-form__control[aria-invalid="true"]', ['border-top-color']), { message: tone }).toEqual([colour]);
-        expect((await drawn(page, '.so-form__control[aria-invalid="true"]', ['box-shadow']))[0], tone).toMatch(/^rgb\(.+\) 0px 0px 0px 1px inset$/);
-        // The unanswered choices' rings too.
-        await expect.poll(() => drawn(page, RING, ['border-top-color']), { message: `${tone} choices` }).toEqual([colour]);
-        expect((await drawn(page, RING, ['box-shadow']))[0], `${tone} choices`).toMatch(/^rgb\(.+\) 0px 0px 0px 1px inset$/);
-        // A field to put right keeps its edge under the pointer once it no longer has focus.
-        await page.evaluate(`document.activeElement.blur()`);
-        await wrong.hover();
-        await expect.poll(() => page.evaluate(`document.querySelector('.so-form__control[aria-invalid="true"]').matches(':hover:not(:focus)')`)).toBe(true);
-        await settle(page);
-        expect(await drawn(page, '.so-form__control[aria-invalid="true"]', ['border-top-color']), `${tone} on hover`).toEqual([colour]);
-        // A failed send says so in the same colour.
-        await field('Name').fill('Ada');
-        await field('Email').fill('ada@example.com');
-        await field('Message').fill('Hello');
-        await page.getByRole('radio', { name: 'Kitchen' }).check();
-        await button.click();
-        await (await nextPost()).respond(500);
-        await expect.poll(alert).toBe(FAILED);
-        expect(await drawn(page, '.so-form__status[role="alert"]', ['color']), tone).toEqual([colour]);
-      });
+      await withForm(
+        { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [...FIELDS, CHOICE], variant_tone: tone },
+        async ({ page, field, button, nextPost, alert }) => {
+          await page.addStyleTag({ content: COLORS });
+          await refuseAll(page);
+          const wrong = page.locator('.so-form__control[aria-invalid="true"]').first();
+          const [colour] = await drawn(page, '.so-form__error', ['color']);
+          // On the light ground and on the dark one, what is wrong never reads in the ground's own colour.
+          expect(colour, tone).not.toBe((await drawn(page, '.so-form', ['background-color']))[0]);
+          // The field's edge in that colour, a second pixel inset so nothing moves. Polled: the edge eases in.
+          await expect
+            .poll(() => drawn(page, '.so-form__control[aria-invalid="true"]', ['border-top-color']), { message: tone })
+            .toEqual([colour]);
+          expect((await drawn(page, '.so-form__control[aria-invalid="true"]', ['box-shadow']))[0], tone).toMatch(
+            /^rgb\(.+\) 0px 0px 0px 1px inset$/
+          );
+          // The unanswered choices' rings too.
+          await expect.poll(() => drawn(page, RING, ['border-top-color']), { message: `${tone} choices` }).toEqual([colour]);
+          expect((await drawn(page, RING, ['box-shadow']))[0], `${tone} choices`).toMatch(/^rgb\(.+\) 0px 0px 0px 1px inset$/);
+          // A field to put right keeps its edge under the pointer once it no longer has focus.
+          await page.evaluate(`document.activeElement.blur()`);
+          await wrong.hover();
+          await expect
+            .poll(() => page.evaluate(`document.querySelector('.so-form__control[aria-invalid="true"]').matches(':hover:not(:focus)')`))
+            .toBe(true);
+          await settle(page);
+          expect(await drawn(page, '.so-form__control[aria-invalid="true"]', ['border-top-color']), `${tone} on hover`).toEqual([colour]);
+          // A failed send says so in the same colour.
+          await field('Name').fill('Ada');
+          await field('Email').fill('ada@example.com');
+          await field('Message').fill('Hello');
+          await page.getByRole('radio', { name: 'Kitchen' }).check();
+          await button.click();
+          await (await nextPost()).respond(500);
+          await expect.poll(alert).toBe(FAILED);
+          expect(await drawn(page, '.so-form__status[role="alert"]', ['color']), tone).toEqual([colour]);
+        }
+      );
   }, 30_000);
 
   it('keeps an unanswered question’s rings in the colour of what is wrong under the pointer', async () => {
     for (const tone of TONES)
-      await withForm({ provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [...FIELDS, CHOICE], variant_tone: tone }, async ({ page }) => {
-        await page.addStyleTag({ content: COLORS });
-        await refuseAll(page);
-        const [colour] = await drawn(page, '.so-form__error', ['color']);
-        await page.locator('.so-form__choices[aria-invalid="true"] .so-form__option').first().hover();
-        await settle(page);
-        expect(await drawn(page, RING, ['border-top-color']), `${tone} choice on hover`).toEqual([colour]);
-        // Held down, before the choice is made, it keeps it too.
-        await page.mouse.down();
-        await settle(page);
-        expect(await page.locator('.so-form__choices[aria-invalid="true"]').count(), tone).toBe(1);
-        expect(await drawn(page, RING, ['border-top-color']), `${tone} choice pressed`).toEqual([colour]);
-      });
+      await withForm(
+        { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [...FIELDS, CHOICE], variant_tone: tone },
+        async ({ page }) => {
+          await page.addStyleTag({ content: COLORS });
+          await refuseAll(page);
+          const [colour] = await drawn(page, '.so-form__error', ['color']);
+          await page.locator('.so-form__choices[aria-invalid="true"] .so-form__option').first().hover();
+          await settle(page);
+          expect(await drawn(page, RING, ['border-top-color']), `${tone} choice on hover`).toEqual([colour]);
+          // Held down, before the choice is made, it keeps it too.
+          await page.mouse.down();
+          await settle(page);
+          expect(await page.locator('.so-form__choices[aria-invalid="true"]').count(), tone).toBe(1);
+          expect(await drawn(page, RING, ['border-top-color']), `${tone} choice pressed`).toEqual([colour]);
+        }
+      );
   }, 30_000);
 
   it('draws what is wrong in the error colour of the form’s ground: the light grounds’, or dark sections’ (#1016)', async () => {
@@ -561,7 +620,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await page.addStyleTag({ content: COLORS });
         await refuseAll(page);
         expect(await drawn(page, '.so-form__error', ['color']), tone).toEqual([ground]);
-        await expect.poll(() => drawn(page, '.so-form__control[aria-invalid="true"]', ['border-top-color']), { message: tone }).toEqual([ground]);
+        await expect
+          .poll(() => drawn(page, '.so-form__control[aria-invalid="true"]', ['border-top-color']), { message: tone })
+          .toEqual([ground]);
       });
   }, 30_000);
 
@@ -583,7 +644,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           await expect.poll(() => drawn(page, '.so-form__row', edge), { message: tone }).toEqual(wrong(colour));
           // Narrow, the field and its button stack, and the field carries it.
           await page.setViewportSize({ width: 360, height: 700 });
-          await expect.poll(() => drawn(page, '.so-form__control[aria-invalid="true"]', edge), { message: `${tone} stacked` }).toEqual(wrong(colour));
+          await expect
+            .poll(() => drawn(page, '.so-form__control[aria-invalid="true"]', edge), { message: `${tone} stacked` })
+            .toEqual(wrong(colour));
           expect(await drawn(page, '.so-form__row', ['flex-direction']), tone).toEqual(['column']);
           await field('Email').fill('ada@example.com');
           // The signup's button sits with its field rather than in a row of actions.
@@ -596,44 +659,59 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       );
   }, 60_000);
 
-  it.each(['contact.form', 'block.signup'])('keeps the empty boxes of %s’s unanswered questions in the error colour, hovered and held down (#1310)', async (componentId) => {
-    const formScript = await bundleForm(componentId);
-    const agree = { id: 'f5', label: 'I agree to the terms', name: 'agree', type: 'checkbox', required: true, placeholder: '' };
-    for (const [tone, colour] of ERROR_BY_TONE)
-      await withForm(
-        { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [FIELDS[1], CHOICE, agree], variant_tone: tone },
-        async ({ page }) => {
-          await page.addStyleTag({ content: COLORS });
-          const radio = '.so-form__box--radio';
-          const check = '.so-form__box:not(.so-form__box--radio)';
-          for (const box of [radio, check]) expect((await drawn(page, box, ['border-top-color']))[0], `${tone} ${box} before`).not.toBe(colour);
-          // A box with nothing wrong still answers the pointer.
-          const resting = await drawn(page, radio, ['border-top-color', 'background-color']);
-          await page.locator('.so-form__option').filter({ has: page.locator(radio) }).first().hover();
-          await expect.poll(() => drawn(page, radio, ['border-top-color', 'background-color']), { message: `${tone} valid hover` }).not.toEqual(resting);
-          await page.mouse.move(0, 0);
-          await page.evaluate(`document.querySelector('form').requestSubmit()`);
-          for (const box of [radio, check]) {
-            const edge = ['border-top-color', 'box-shadow'];
-            const wrong = [colour, `${colour} 0px 0px 0px 1px inset`];
+  it.each(['contact.form', 'block.signup'])(
+    'keeps the empty boxes of %s’s unanswered questions in the error colour, hovered and held down (#1310)',
+    async (componentId) => {
+      const formScript = await bundleForm(componentId);
+      const agree = { id: 'f5', label: 'I agree to the terms', name: 'agree', type: 'checkbox', required: true, placeholder: '' };
+      for (const [tone, colour] of ERROR_BY_TONE)
+        await withForm(
+          { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [FIELDS[1], CHOICE, agree], variant_tone: tone },
+          async ({ page }) => {
+            await page.addStyleTag({ content: COLORS });
+            const radio = '.so-form__box--radio';
+            const check = '.so-form__box:not(.so-form__box--radio)';
+            for (const box of [radio, check])
+              expect((await drawn(page, box, ['border-top-color']))[0], `${tone} ${box} before`).not.toBe(colour);
+            // A box with nothing wrong still answers the pointer.
+            const resting = await drawn(page, radio, ['border-top-color', 'background-color']);
+            await page
+              .locator('.so-form__option')
+              .filter({ has: page.locator(radio) })
+              .first()
+              .hover();
+            await expect
+              .poll(() => drawn(page, radio, ['border-top-color', 'background-color']), { message: `${tone} valid hover` })
+              .not.toEqual(resting);
             await page.mouse.move(0, 0);
-            await expect.poll(() => drawn(page, box, edge), { message: `${tone} ${box}` }).toEqual(wrong);
-            const fill = await drawn(page, box, ['background-color']);
-            await page.locator('.so-form__option').filter({ has: page.locator(box) }).first().hover();
-            await settle(page);
-            expect(await drawn(page, box, edge), `${tone} ${box} hovered`).toEqual(wrong);
-            expect(await drawn(page, box, ['background-color']), `${tone} ${box} hovered fill`).toEqual(fill);
-            await page.mouse.down();
-            await settle(page);
-            expect(await drawn(page, box, edge), `${tone} ${box} held down`).toEqual(wrong);
-            // Let go away from the box, so nothing is chosen.
-            await page.mouse.move(0, 0);
-            await page.mouse.up();
-          }
-        },
-        formScript
-      );
-  }, 90_000);
+            await page.evaluate(`document.querySelector('form').requestSubmit()`);
+            for (const box of [radio, check]) {
+              const edge = ['border-top-color', 'box-shadow'];
+              const wrong = [colour, `${colour} 0px 0px 0px 1px inset`];
+              await page.mouse.move(0, 0);
+              await expect.poll(() => drawn(page, box, edge), { message: `${tone} ${box}` }).toEqual(wrong);
+              const fill = await drawn(page, box, ['background-color']);
+              await page
+                .locator('.so-form__option')
+                .filter({ has: page.locator(box) })
+                .first()
+                .hover();
+              await settle(page);
+              expect(await drawn(page, box, edge), `${tone} ${box} hovered`).toEqual(wrong);
+              expect(await drawn(page, box, ['background-color']), `${tone} ${box} hovered fill`).toEqual(fill);
+              await page.mouse.down();
+              await settle(page);
+              expect(await drawn(page, box, edge), `${tone} ${box} held down`).toEqual(wrong);
+              // Let go away from the box, so nothing is chosen.
+              await page.mouse.move(0, 0);
+              await page.mouse.up();
+            }
+          },
+          formScript
+        );
+    },
+    90_000
+  );
 
   it('refuses to send two answers under one key, and says why (issue #198)', async () => {
     // The stock form with "EMAIL" typed into Phone's field name, as in the issue.
@@ -676,12 +754,19 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       const fieldsIn = (s: ProjectState) => (s.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.fields as ListItem[];
       const idOf = (label: string) => fieldsIn(session.state).find((f) => f.label === label)!.id;
       const edit = async (op: Record<string, unknown>) => {
-        const r = await session.apply({ operations: [{ owner: { kind: 'page', id: start.site.homePageId }, nodeId: node.id, prop: 'fields', ...op } as EditOperation] }, { label: 'Edit fields' });
+        const r = await session.apply(
+          { operations: [{ owner: { kind: 'page', id: start.site.homePageId }, nodeId: node.id, prop: 'fields', ...op } as EditOperation] },
+          { label: 'Edit fields' }
+        );
         expect(r.ok).toBe(true);
       };
       await edit({ type: 'instance.listInsert', item: { label: 'Company' } });
       await edit({ type: 'instance.setProp', itemId: idOf('Phone'), field: 'name', value: 'EMAIL' });
-      expect(validateState(session.state).filter((d) => d.code === 'FORM_FIELD_KEYS').map((d) => d.message)).toEqual([expect.stringContaining('“Email” and “Phone” fields are both sent as “email”')]);
+      expect(
+        validateState(session.state)
+          .filter((d) => d.code === 'FORM_FIELD_KEYS')
+          .map((d) => d.message)
+      ).toEqual([expect.stringContaining('“Email” and “Phone” fields are both sent as “email”')]);
       await edit({ type: 'instance.setProp', itemId: idOf('Phone'), field: 'name', value: '' });
       await edit({ type: 'instance.setProp', itemId: idOf('Email'), field: 'label', value: 'Courriel' });
       await edit({ type: 'instance.listMove', itemId: idOf('Company'), index: 0 });
@@ -745,13 +830,22 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       // Beside the runtime it imports, as in the exported site.
       mkdirSync(join(dir, 'components'));
       mkdirSync(join(dir, 'runtime'));
-      for (const file of ['visitor-text.js', 'util.js']) writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
+      for (const file of ['visitor-text.js', 'util.js'])
+        writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
       // The page the server renders, which a test can name for another page of the site.
-      writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n");
+      writeFileSync(
+        join(dir, 'app-state.js'),
+        "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n"
+      );
       const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
       writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => (globalThis.soTestBase ?? '') + route; ${ASSET_STUB}\n`);
       const richText = writeServerRichRuntime(dir, exportedSite().files, join(dir, 'app-paths.js'));
-      writeFileSync(join(dir, 'components', 'form.js'), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
+      writeFileSync(
+        join(dir, 'components', 'form.js'),
+        richText(code)
+          .replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js')))
+          .replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js')))
+      );
       serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -761,7 +855,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'netlify', formName: 'contact', fields } }).body)).toBe(true);
       expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'endpoint', endpoint: ENDPOINT, fields } }).body)).toBe(false);
       // A form name the server writes before the attribute, with a ">" in it, is still inside the form's tag.
-      expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'netlify', formName: 'Sales > Enterprise', fields } }).body)).toBe(true);
+      expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'netlify', formName: 'Sales > Enterprise', fields } }).body)).toBe(
+        true
+      );
       // Markup written another way: single quotes, an attribute without a value, and the word only as some other value.
       expect(netlifyFormMarkup(`<form novalidate class='a > b' data-netlify='true'>`)).toBe(true);
       expect(netlifyFormMarkup(`<form title="data-netlify=true" data-netlify="false"><p data-netlify="true">`)).toBe(false);
@@ -778,14 +874,22 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       const home = s.pages[s.site.homePageId];
       home.nodes[node.id] = node;
       home.rootIds.push(node.id);
-      const at = (op: Record<string, unknown>) => ({ owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id, prop: 'fields', ...op }) as EditOperation;
+      const at = (op: Record<string, unknown>) =>
+        ({ owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id, prop: 'fields', ...op }) as EditOperation;
       let state = applyOperations(s, [
-        at({ type: 'instance.listInsert', item: { label: SERVICE, type: 'choice', required: true, options: ['Kitchen', 'Lighting', 'Other'] } }),
+        at({
+          type: 'instance.listInsert',
+          item: { label: SERVICE, type: 'choice', required: true, options: ['Kitchen', 'Lighting', 'Other'] }
+        }),
         at({ type: 'instance.listInsert', item: { label: 'Send me a copy', type: 'checkbox' } }),
         at({ type: 'instance.listInsert', item: { label: 'I agree to be contacted', type: 'checkbox', required: true } })
       ]).state;
-      const service = ((state.pages[state.site.homePageId].nodes[node.id] as InstanceNode).props.fields as ListItem[]).find((f) => f.label === SERVICE)!;
-      const renamed = (service.options as Array<Record<string, string>>).map((o) => (o.label === 'Lighting' ? { ...o, label: 'Éclairage' } : o));
+      const service = ((state.pages[state.site.homePageId].nodes[node.id] as InstanceNode).props.fields as ListItem[]).find(
+        (f) => f.label === SERVICE
+      )!;
+      const renamed = (service.options as Array<Record<string, string>>).map((o) =>
+        o.label === 'Lighting' ? { ...o, label: 'Éclairage' } : o
+      );
       state = applyOperations(state, [at({ type: 'instance.setProp', itemId: service.id, field: 'options', value: renamed })]).state;
       const files = generateProject(state);
       expect(files.get(defFile(state.components[defId]))).toBe(exportedFormSource());
@@ -830,37 +934,49 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
 
     it('asks with labelled native controls, sends nothing until required answers are given, then sends the visitor’s choice', async () => {
       const fields = authoredFields({ provider: 'netlify', formName: 'contact' });
-      await withForm({ provider: 'netlify', formName: 'contact', fields }, async ({ page, button, status, alert, nextPost, fetches, posts }) => {
-        await answerAll(page, () => button.click(), fetches);
-        await button.click();
-        const failed = await nextPost();
-        expect(failed.entries).toEqual([['form-name', 'contact'], ...ANSWERS, ['bot-field', '']]);
-        // While the reply is held back the answers cannot change, as the text fields cannot.
-        const kitchen = page.getByRole('radio', { name: 'Kitchen' });
-        const agree = page.getByRole('checkbox', { name: 'I agree to be contacted' });
-        await expect.poll(() => kitchen.isDisabled()).toBe(true);
-        expect(await agree.isDisabled()).toBe(true);
-        expect(await page.getByRole('checkbox', { name: 'Send me a copy' }).isDisabled()).toBe(true);
-        await failed.respond(500);
-        await expect.poll(alert).toBe(FAILED);
-        // A failure keeps every answer, and lets the visitor change them again.
-        expect(await page.getByRole('radio', { name: 'Éclairage' }).isChecked()).toBe(true);
-        expect(await agree.isChecked()).toBe(true);
-        expect(await kitchen.isEnabled()).toBe(true);
-        await page.getByRole('checkbox', { name: 'Send me a copy' }).check();
-        await button.click();
-        const sent = await nextPost();
-        expect(sent.entries).toEqual([['form-name', 'contact'], ...ANSWERS.slice(0, 5), ['send-me-a-copy', 'yes'], ANSWERS[5], ['bot-field', '']]);
-        await sent.respond(200);
-        await expect.poll(status).toBe(SENT);
-        expect(await page.locator('input:checked').count()).toBe(0);
-        expect(await kitchen.isEnabled()).toBe(true);
-        expect(posts).toHaveLength(2);
-      });
+      await withForm(
+        { provider: 'netlify', formName: 'contact', fields },
+        async ({ page, button, status, alert, nextPost, fetches, posts }) => {
+          await answerAll(page, () => button.click(), fetches);
+          await button.click();
+          const failed = await nextPost();
+          expect(failed.entries).toEqual([['form-name', 'contact'], ...ANSWERS, ['bot-field', '']]);
+          // While the reply is held back the answers cannot change, as the text fields cannot.
+          const kitchen = page.getByRole('radio', { name: 'Kitchen' });
+          const agree = page.getByRole('checkbox', { name: 'I agree to be contacted' });
+          await expect.poll(() => kitchen.isDisabled()).toBe(true);
+          expect(await agree.isDisabled()).toBe(true);
+          expect(await page.getByRole('checkbox', { name: 'Send me a copy' }).isDisabled()).toBe(true);
+          await failed.respond(500);
+          await expect.poll(alert).toBe(FAILED);
+          // A failure keeps every answer, and lets the visitor change them again.
+          expect(await page.getByRole('radio', { name: 'Éclairage' }).isChecked()).toBe(true);
+          expect(await agree.isChecked()).toBe(true);
+          expect(await kitchen.isEnabled()).toBe(true);
+          await page.getByRole('checkbox', { name: 'Send me a copy' }).check();
+          await button.click();
+          const sent = await nextPost();
+          expect(sent.entries).toEqual([
+            ['form-name', 'contact'],
+            ...ANSWERS.slice(0, 5),
+            ['send-me-a-copy', 'yes'],
+            ANSWERS[5],
+            ['bot-field', '']
+          ]);
+          await sent.respond(200);
+          await expect.poll(status).toBe(SENT);
+          expect(await page.locator('input:checked').count()).toBe(0);
+          expect(await kitchen.isEnabled()).toBe(true);
+          expect(posts).toHaveLength(2);
+        }
+      );
     }, 20_000);
 
     it('refuses to send while a question has nothing to choose from, and says why', async () => {
-      const fields = [...FIELDS, { id: 'f4', label: SERVICE, name: 'service', type: 'choice', required: true, placeholder: '', options: [] }];
+      const fields = [
+        ...FIELDS,
+        { id: 'f4', label: SERVICE, name: 'service', type: 'choice', required: true, placeholder: '', options: [] }
+      ];
       await withForm({ provider: 'netlify', formName: 'contact', fields }, async ({ page, button, notice, fetches }) => {
         expect(await page.getByRole('radiogroup', { name: SERVICE }).getByRole('radio').count()).toBe(0);
         expect(await button.isDisabled()).toBe(true);
@@ -881,7 +997,11 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         const posts: Array<{ url: string; type: string; entries: Array<[string, string]> }> = [];
         await page.route(`${ORIGIN}/**`, async (route) => {
           const request = route.request();
-          if (request.method() === 'GET') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${html}</main></body></html>` });
+          if (request.method() === 'GET')
+            return route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${html}</main></body></html>`
+            });
           const type = request.headers()['content-type'] ?? '';
           const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': type } }).formData();
           posts.push({ url: request.url(), type, entries: [...data].map(([k, v]) => [k, String(v)]) });
@@ -889,7 +1009,11 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         });
         await page.goto(`${ORIGIN}/contact/`);
         const button = page.getByRole('button', { name: 'Send message' });
-        await answerAll(page, () => button.click(), () => posts.length);
+        await answerAll(
+          page,
+          () => button.click(),
+          () => posts.length
+        );
         await Promise.all([page.waitForURL(ENDPOINT), button.click()]);
         // An ordinary form post, straight to the service.
         expect(posts).toEqual([{ url: ENDPOINT, type: 'application/x-www-form-urlencoded', entries: [...ANSWERS, ['_gotcha', '']] }]);
@@ -912,7 +1036,11 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         const posts: string[] = [];
         await page.route(`${ORIGIN}/**`, async (route) => {
           const request = route.request();
-          if (request.method() === 'GET') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${html}</main></body></html>` });
+          if (request.method() === 'GET')
+            return route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${html}</main></body></html>`
+            });
           posts.push(request.url());
           return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Received</p>' });
         });
@@ -941,7 +1069,15 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     const STAY = [
       { id: 'f1', label: 'Name', name: 'name', type: 'text', required: true, placeholder: '' },
       { id: 'f2', label: 'Suite', name: 'suite', type: 'select', required: true, placeholder: '', options: SUITES },
-      { id: 'f3', label: 'Budget', name: 'budget', type: 'select', required: false, placeholder: 'No preference', options: [{ id: 'b1', label: 'Under 500', value: 'Under 500' }] },
+      {
+        id: 'f3',
+        label: 'Budget',
+        name: 'budget',
+        type: 'select',
+        required: false,
+        placeholder: 'No preference',
+        options: [{ id: 'b1', label: 'Under 500', value: 'Under 500' }]
+      },
       { id: 'f4', label: 'Arrival', name: 'arrival', type: 'date', required: true, placeholder: '' },
       { id: 'f5', label: 'Check-in time', name: 'check-in', type: 'time', required: false, placeholder: '' },
       { id: 'f6', label: 'Listing', name: 'listing', type: 'hidden', required: false, placeholder: '', value: '' },
@@ -949,7 +1085,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       // Only spaces is no value of its own: it sends the page too.
       { id: 'f8', label: 'Page', name: 'page', type: 'hidden', required: false, placeholder: '', value: '   ' }
     ];
-    const hidden = (page: Page) => page.evaluate<Array<[string, string]>>(`[...document.querySelectorAll('main form input[type="hidden"]')].map((i) => [i.name, i.value])`);
+    const hidden = (page: Page) =>
+      page.evaluate<Array<[string, string]>>(
+        `[...document.querySelectorAll('main form input[type="hidden"]')].map((i) => [i.name, i.value])`
+      );
     const optionsOf = (page: Page, label: string) => page.locator('form').getByLabel(label).locator('option').allInnerTexts();
     let serverForm: Component<Record<string, unknown>>;
     let dir: string;
@@ -960,12 +1099,21 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       dir = mkdtempSync(join(resolve('.tmp'), 'contact-form-fields-ssr-'));
       mkdirSync(join(dir, 'components'));
       mkdirSync(join(dir, 'runtime'));
-      for (const file of ['visitor-text.js', 'util.js']) writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
-      writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n");
+      for (const file of ['visitor-text.js', 'util.js'])
+        writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
+      writeFileSync(
+        join(dir, 'app-state.js'),
+        "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n"
+      );
       const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
       writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => (globalThis.soTestBase ?? '') + route; ${ASSET_STUB}\n`);
       const richText = writeServerRichRuntime(dir, exportedSite().files, join(dir, 'app-paths.js'));
-      writeFileSync(join(dir, 'components', 'form.js'), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
+      writeFileSync(
+        join(dir, 'components', 'form.js'),
+        richText(code)
+          .replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js')))
+          .replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js')))
+      );
       serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -973,7 +1121,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     it('asks with a labelled dropdown, date and time, holds back what is missing, and sends the answers with the hidden fields', async () => {
       const props = { provider: 'netlify', formName: 'contact', fields: STAY };
       await withForm(props, async ({ page, field, button, status, nextPost, fetches, leave, arrive, onPage }) => {
-        expect(await page.evaluate<string[]>(`[...document.querySelectorAll('main form select')].map((el) => el.id)`)).toEqual([await field('Suite').getAttribute('id'), await field('Budget').getAttribute('id')]);
+        expect(await page.evaluate<string[]>(`[...document.querySelectorAll('main form select')].map((el) => el.id)`)).toEqual([
+          await field('Suite').getAttribute('id'),
+          await field('Budget').getAttribute('id')
+        ]);
         // Until an answer is picked the dropdown says so in the site's words, or in its own placeholder.
         expect(await optionsOf(page, 'Suite')).toEqual(['Choose an answer', 'Garden suite', 'Harbour suite']);
         expect(await optionsOf(page, 'Budget')).toEqual(['No preference', 'Under 500']);
@@ -1042,7 +1193,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     }, 20_000);
 
     it('refuses to send while a dropdown has nothing to choose from, and says why', async () => {
-      const fields = [...FIELDS, { id: 'f4', label: 'Suite', name: 'suite', type: 'select', required: false, placeholder: '', options: [{ id: 'o1', label: '  ' }] }];
+      const fields = [
+        ...FIELDS,
+        { id: 'f4', label: 'Suite', name: 'suite', type: 'select', required: false, placeholder: '', options: [{ id: 'o1', label: '  ' }] }
+      ];
       await withForm({ provider: 'netlify', formName: 'contact', fields }, async ({ page, button, notice, fetches }) => {
         expect(await optionsOf(page, 'Suite')).toEqual(['Choose an answer']);
         expect(await button.isDisabled()).toBe(true);
@@ -1069,8 +1223,14 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         const posts: Array<Array<[string, string]>> = [];
         await page.route(`${ORIGIN}/**`, async (route) => {
           const request = route.request();
-          if (request.method() === 'GET') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${html}</main></body></html>` });
-          const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
+          if (request.method() === 'GET')
+            return route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${html}</main></body></html>`
+            });
+          const data = await new Response(request.postDataBuffer(), {
+            headers: { 'content-type': request.headers()['content-type'] ?? '' }
+          }).formData();
           posts.push([...data].map(([k, v]) => [k, String(v)]));
           return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Received</p>' });
         });
@@ -1107,7 +1267,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     it('keeps the signup to one row when its one field has a hidden field beside it', async () => {
       const signup = await bundleForm('block.signup');
       // Before the field, so the one row is the one visible field, not the first.
-      const fields = [{ id: 'f6', label: 'Listing', name: 'listing', type: 'hidden', required: false, placeholder: '', value: '' }, FIELDS[1]];
+      const fields = [
+        { id: 'f6', label: 'Listing', name: 'listing', type: 'hidden', required: false, placeholder: '', value: '' },
+        FIELDS[1]
+      ];
       await withForm(
         { provider: 'endpoint', endpoint: ENDPOINT, fields },
         async ({ page, field, nextPost }) => {
@@ -1141,9 +1304,27 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       { id: 'f2', label: 'Budget', name: 'budget', type: 'number', required: false, placeholder: '' },
       { id: 'f3', label: 'Website', name: 'website', type: 'url', required: false, placeholder: '' },
       { id: 'f4', label: 'Rooms', name: 'rooms', type: 'checkboxes', required: true, placeholder: '', options: ROOMS },
-      { id: 'f5', label: 'Floor plan', name: 'plan', type: 'file', required: false, placeholder: '', accept: ' .pdf,image/* ', hint: 'PDF or a photo, up to 5 MB' }
+      {
+        id: 'f5',
+        label: 'Floor plan',
+        name: 'plan',
+        type: 'file',
+        required: false,
+        placeholder: '',
+        accept: ' .pdf,image/* ',
+        hint: 'PDF or a photo, up to 5 MB'
+      }
     ];
-    const NOTICE = [{ type: 'p', spans: [{ text: 'We only use your answers to reply. Read our ' }, { text: 'privacy policy', link: { href: '/privacy/' } }, { text: '.' }] }];
+    const NOTICE = [
+      {
+        type: 'p',
+        spans: [
+          { text: 'We only use your answers to reply. Read our ' },
+          { text: 'privacy policy', link: { href: '/privacy/' } },
+          { text: '.' }
+        ]
+      }
+    ];
     const PLAN = { name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') };
     const box = (page: Page, label: string) => page.locator('form').getByRole('checkbox', { name: label });
     let serverForm: Component<Record<string, unknown>>;
@@ -1155,12 +1336,21 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       dir = mkdtempSync(join(resolve('.tmp'), 'contact-form-1914-ssr-'));
       mkdirSync(join(dir, 'components'));
       mkdirSync(join(dir, 'runtime'));
-      for (const file of ['visitor-text.js', 'util.js']) writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
-      writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n");
+      for (const file of ['visitor-text.js', 'util.js'])
+        writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
+      writeFileSync(
+        join(dir, 'app-state.js'),
+        "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n"
+      );
       const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
       writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => (globalThis.soTestBase ?? '') + route; ${ASSET_STUB}\n`);
       const richText = writeServerRichRuntime(dir, exportedSite().files, join(dir, 'app-paths.js'));
-      writeFileSync(join(dir, 'components', 'form.js'), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
+      writeFileSync(
+        join(dir, 'components', 'form.js'),
+        richText(code)
+          .replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js')))
+          .replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js')))
+      );
       serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -1176,64 +1366,67 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     };
 
     it('asks for a number, a web address, any of a group’s answers and a file, and sends them all as parts', async () => {
-      await withForm({ provider: 'endpoint', endpoint: ENDPOINT, fields: BRIEF }, async ({ page, field, button, status, nextPost, fetches }) => {
-        expect(await field('Budget').getAttribute('type')).toBe('number');
-        // Any amount, pennies included, typed on a keypad that has a decimal point.
-        expect(await field('Budget').getAttribute('step')).toBe('any');
-        expect(await field('Budget').getAttribute('inputmode')).toBe('decimal');
-        expect(await field('Website').getAttribute('type')).toBe('url');
-        expect(await field('Website').getAttribute('autocomplete')).toBe('url');
-        expect(await field('Floor plan').getAttribute('type')).toBe('file');
-        expect(await field('Floor plan').getAttribute('accept')).toBe('.pdf,image/*');
-        // The hint is read with the chooser.
-        const hintId = await field('Floor plan').getAttribute('aria-describedby');
-        expect(await page.locator(`[id="${hintId}"]`).innerText()).toBe('PDF or a photo, up to 5 MB');
-        // A group by its legend, not a radio group, and no box is required by itself.
-        const group = page.locator('fieldset.so-form__choices');
-        expect(await group.getAttribute('role')).toBeNull();
-        expect(await page.locator('form').getByRole('group', { name: 'Rooms' }).count()).toBe(1);
-        expect(await page.locator('fieldset.so-form__choices input[required]').count()).toBe(0);
+      await withForm(
+        { provider: 'endpoint', endpoint: ENDPOINT, fields: BRIEF },
+        async ({ page, field, button, status, nextPost, fetches }) => {
+          expect(await field('Budget').getAttribute('type')).toBe('number');
+          // Any amount, pennies included, typed on a keypad that has a decimal point.
+          expect(await field('Budget').getAttribute('step')).toBe('any');
+          expect(await field('Budget').getAttribute('inputmode')).toBe('decimal');
+          expect(await field('Website').getAttribute('type')).toBe('url');
+          expect(await field('Website').getAttribute('autocomplete')).toBe('url');
+          expect(await field('Floor plan').getAttribute('type')).toBe('file');
+          expect(await field('Floor plan').getAttribute('accept')).toBe('.pdf,image/*');
+          // The hint is read with the chooser.
+          const hintId = await field('Floor plan').getAttribute('aria-describedby');
+          expect(await page.locator(`[id="${hintId}"]`).innerText()).toBe('PDF or a photo, up to 5 MB');
+          // A group by its legend, not a radio group, and no box is required by itself.
+          const group = page.locator('fieldset.so-form__choices');
+          expect(await group.getAttribute('role')).toBeNull();
+          expect(await page.locator('form').getByRole('group', { name: 'Rooms' }).count()).toBe(1);
+          expect(await page.locator('fieldset.so-form__choices input[required]').count()).toBe(0);
 
-        // Nothing ticked: the form says so in the page's words, under the group, and moves to its first box.
-        await field('Name').fill('Ada');
-        await button.click();
-        await page.waitForTimeout(250);
-        expect(await fetches()).toBe(0);
-        expect(await group.getAttribute('aria-invalid')).toBe('true');
-        expect(await group.locator('.so-form__error').innerText()).toBe('Choose at least one answer.');
-        expect(await group.locator('.so-form__error bdi').count()).toBe(0);
-        expect(await page.evaluate<string | null>(`document.activeElement?.value ?? null`)).toBe('Kitchen');
-        await box(page, 'Kitchen').check();
-        expect(await group.getAttribute('aria-invalid')).toBeNull();
-        await box(page, 'Garden room').check();
-        await field('Budget').fill('2500.50');
-        // A web address loses the spaces pasted around it.
-        await field('Website').fill('  https://ada.example/  ');
-        await field('Website').blur();
-        expect(await field('Website').inputValue()).toBe('https://ada.example/');
-        await field('Floor plan').setInputFiles(PLAN);
-        await button.click();
-        const post = await nextPost();
-        expect(post.contentType).toMatch(/^multipart\/form-data; boundary=/);
-        // Each ticked answer under the question's name, in order, and the file with its name.
-        expect(post.entries).toEqual([
-          ['name', 'Ada'],
-          ['budget', '2500.50'],
-          ['website', 'https://ada.example/'],
-          ['rooms', 'Kitchen'],
-          ['rooms', 'Garden'],
-          ['plan', '[file plan.pdf 5]'],
-          ['_gotcha', '']
-        ]);
-        // The chooser is locked while its file sends, as the group is.
-        await expect.poll(() => field('Floor plan').isDisabled()).toBe(true);
-        expect(await box(page, 'Bathroom').isDisabled()).toBe(true);
-        await post.respond(200);
-        await expect.poll(status).toBe(SENT);
-        expect(await page.locator('fieldset.so-form__choices input:checked').count()).toBe(0);
-        // The labelled chooser holds no file (its value names the file it holds).
-        expect(await field('Floor plan').inputValue()).toBe('');
-      });
+          // Nothing ticked: the form says so in the page's words, under the group, and moves to its first box.
+          await field('Name').fill('Ada');
+          await button.click();
+          await page.waitForTimeout(250);
+          expect(await fetches()).toBe(0);
+          expect(await group.getAttribute('aria-invalid')).toBe('true');
+          expect(await group.locator('.so-form__error').innerText()).toBe('Choose at least one answer.');
+          expect(await group.locator('.so-form__error bdi').count()).toBe(0);
+          expect(await page.evaluate<string | null>(`document.activeElement?.value ?? null`)).toBe('Kitchen');
+          await box(page, 'Kitchen').check();
+          expect(await group.getAttribute('aria-invalid')).toBeNull();
+          await box(page, 'Garden room').check();
+          await field('Budget').fill('2500.50');
+          // A web address loses the spaces pasted around it.
+          await field('Website').fill('  https://ada.example/  ');
+          await field('Website').blur();
+          expect(await field('Website').inputValue()).toBe('https://ada.example/');
+          await field('Floor plan').setInputFiles(PLAN);
+          await button.click();
+          const post = await nextPost();
+          expect(post.contentType).toMatch(/^multipart\/form-data; boundary=/);
+          // Each ticked answer under the question's name, in order, and the file with its name.
+          expect(post.entries).toEqual([
+            ['name', 'Ada'],
+            ['budget', '2500.50'],
+            ['website', 'https://ada.example/'],
+            ['rooms', 'Kitchen'],
+            ['rooms', 'Garden'],
+            ['plan', '[file plan.pdf 5]'],
+            ['_gotcha', '']
+          ]);
+          // The chooser is locked while its file sends, as the group is.
+          await expect.poll(() => field('Floor plan').isDisabled()).toBe(true);
+          expect(await box(page, 'Bathroom').isDisabled()).toBe(true);
+          await post.respond(200);
+          await expect.poll(status).toBe(SENT);
+          expect(await page.locator('fieldset.so-form__choices input:checked').count()).toBe(0);
+          // The labelled chooser holds no file (its value names the file it holds).
+          expect(await field('Floor plan').inputValue()).toBe('');
+        }
+      );
     }, 20_000);
 
     it('sends a Netlify group under a list name, and a file as parts, to the page itself', async () => {
@@ -1293,13 +1486,23 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       // An HTTPS endpoint (and Web3Forms, which sends the same way) still gets parts, without the empty one.
       const endpoint = await sent({ provider: 'endpoint', endpoint: ENDPOINT, fields: PLANNED });
       expect(endpoint.contentType).toMatch(/^multipart\/form-data; boundary=/);
-      expect(endpoint.entries).toEqual([['email', 'ada@example.com'], ['_gotcha', '']]);
+      expect(endpoint.entries).toEqual([
+        ['email', 'ada@example.com'],
+        ['_gotcha', '']
+      ]);
       // Netlify gets the form encoding it reads when no file is attached.
       const netlify = await sent({ provider: 'netlify', formName: 'brief', fields: PLANNED });
       expect(netlify.contentType).toBe('application/x-www-form-urlencoded');
-      expect(netlify.entries).toEqual([['form-name', 'brief'], ['email', 'ada@example.com'], ['bot-field', '']]);
+      expect(netlify.entries).toEqual([
+        ['form-name', 'brief'],
+        ['email', 'ada@example.com'],
+        ['bot-field', '']
+      ]);
       // A file the visitor chose goes, even an empty one, and so as parts.
-      const empty = await sent({ provider: 'netlify', formName: 'brief', fields: PLANNED }, { name: 'blank.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0) });
+      const empty = await sent(
+        { provider: 'netlify', formName: 'brief', fields: PLANNED },
+        { name: 'blank.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0) }
+      );
       expect(empty.contentType).toMatch(/^multipart\/form-data; boundary=/);
       expect(empty.entries).toContainEqual(['plan', '[file blank.pdf 0]']);
       // The signup form sends the same way.
@@ -1386,18 +1589,29 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     }, 30_000);
 
     it('sends Web3Forms a group on one line, never its no-script redirect, then goes to the web address', async () => {
-      const props = { provider: 'web3forms', accessKey: 'key-123', fields: BRIEF.slice(0, 4), redirect: { href: 'https://studio.example/thanks/' } };
+      const props = {
+        provider: 'web3forms',
+        accessKey: 'key-123',
+        fields: BRIEF.slice(0, 4),
+        redirect: { href: 'https://studio.example/thanks/' }
+      };
       await withForm(props, async ({ page, field, button }) => {
         const sent: Array<Array<[string, string]>> = [];
         await page.route('https://api.web3forms.com/**', async (route) => {
           const request = route.request();
-          const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
+          const data = await new Response(request.postDataBuffer(), {
+            headers: { 'content-type': request.headers()['content-type'] ?? '' }
+          }).formData();
           sent.push([...data].map(([k, v]) => [k, String(v)]));
           await route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' });
         });
-        await page.route('https://studio.example/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Thanks</p>' }));
+        await page.route('https://studio.example/**', (route) =>
+          route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Thanks</p>' })
+        );
         // Without JavaScript Web3Forms would send the visitor there itself.
-        expect(await page.locator('form input[type="hidden"][name="redirect"]').getAttribute('value')).toBe('https://studio.example/thanks/');
+        expect(await page.locator('form input[type="hidden"][name="redirect"]').getAttribute('value')).toBe(
+          'https://studio.example/thanks/'
+        );
         await field('Name').fill('Ada');
         await box(page, 'Kitchen').check();
         await box(page, 'Garden room').check();
@@ -1426,7 +1640,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         expect(JSON.stringify(kept)).not.toContain('plan.pdf');
         await arrive([props], kept);
         expect(await field('Name').inputValue()).toBe('Ada');
-        expect(await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)).toEqual(['Kitchen', 'Garden']);
+        expect(
+          await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)
+        ).toEqual(['Kitchen', 'Garden']);
         // The labelled chooser holds no file (its value names the file it holds).
         expect(await field('Floor plan').inputValue()).toBe('');
         // A group the visitor has already answered on the page keeps their answer over the kept one.
@@ -1434,13 +1650,18 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await arrive([props]);
         await box(page, 'Bathroom').check();
         await restore(kept);
-        expect(await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)).toEqual(['Bathroom']);
+        expect(
+          await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)
+        ).toEqual(['Bathroom']);
       });
     }, 20_000);
 
     it('renders the privacy notice above the button, and the post’s page, encoding and redirect for a visitor without JavaScript', async () => {
       // Without the markers Svelte leaves for hydration.
-      const html = rendered({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, privacyNotice: NOTICE }, '/studio').replace(/<!--[\s\S]*?-->/g, '');
+      const html = rendered({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, privacyNotice: NOTICE }, '/studio').replace(
+        /<!--[\s\S]*?-->/g,
+        ''
+      );
       // Its link below the site's path, before the button.
       const notice = /<div class="[^"]*so-form__privacy[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(html);
       expect(notice?.[1]).toMatch(/<a href="\/studio\/privacy\/"[^>]*>privacy policy<\/a>/);
@@ -1451,12 +1672,20 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       expect(rendered({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS })).not.toContain('enctype');
       // Netlify shows the page of the site its action names; an address elsewhere is never posted to.
       const form = (props: Record<string, unknown>) => /<form\b[^>]*>/.exec(rendered(props))![0];
-      expect(form({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: '/thanks/' } })).toContain('action="/thanks/"');
-      expect(form({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: 'https://studio.example/thanks/' } })).not.toContain('action=');
-      expect(form({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, redirect: { href: '/thanks/' } })).toContain(`action="${ENDPOINT}"`);
+      expect(form({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: '/thanks/' } })).toContain(
+        'action="/thanks/"'
+      );
+      expect(
+        form({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: 'https://studio.example/thanks/' } })
+      ).not.toContain('action=');
+      expect(form({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, redirect: { href: '/thanks/' } })).toContain(
+        `action="${ENDPOINT}"`
+      );
       // Web3Forms is given a full HTTPS address only.
       const web3 = (href: string) => rendered({ provider: 'web3forms', accessKey: 'k', fields: FIELDS, redirect: { href } });
-      expect(web3('https://studio.example/thanks/')).toContain('<input type="hidden" name="redirect" value="https://studio.example/thanks/"');
+      expect(web3('https://studio.example/thanks/')).toContain(
+        '<input type="hidden" name="redirect" value="https://studio.example/thanks/"'
+      );
       expect(web3('/thanks/')).not.toContain('name="redirect"');
       expect(web3('http://studio.example/thanks/')).not.toContain('name="redirect"');
 
@@ -1468,8 +1697,14 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         const body = rendered({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: '/thanks/' } });
         await page.route(`${ORIGIN}/**`, async (route) => {
           const request = route.request();
-          if (request.method() === 'GET') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${body}</main></body></html>` });
-          const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
+          if (request.method() === 'GET')
+            return route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${body}</main></body></html>`
+            });
+          const data = await new Response(request.postDataBuffer(), {
+            headers: { 'content-type': request.headers()['content-type'] ?? '' }
+          }).formData();
           posts.push({ path: new URL(request.url()).pathname, entries: [...data].map(([k, v]) => [k, String(v)]) });
           return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Thanks</p>' });
         });
@@ -1479,7 +1714,18 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await field('Email').fill('ada@example.com');
         await field('Message').fill('Hello');
         await Promise.all([page.waitForURL(`${ORIGIN}/thanks/`), page.getByRole('button', { name: 'Send message' }).click()]);
-        expect(posts).toEqual([{ path: '/thanks/', entries: [['form-name', 'contact'], ['name', 'Ada'], ['email', 'ada@example.com'], ['message', 'Hello'], ['bot-field', '']] }]);
+        expect(posts).toEqual([
+          {
+            path: '/thanks/',
+            entries: [
+              ['form-name', 'contact'],
+              ['name', 'Ada'],
+              ['email', 'ada@example.com'],
+              ['message', 'Hello'],
+              ['bot-field', '']
+            ]
+          }
+        ]);
       } finally {
         await context.close();
       }
@@ -1506,7 +1752,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     it('keeps a file’s hint in its chooser’s row, and stacks the signup’s field and button under a privacy notice', async () => {
       await withForm({ provider: 'endpoint', endpoint: ENDPOINT, fields: BRIEF }, async ({ page }) => {
         // Label, control, error: the field's three rows, the hint inside the control's.
-        expect(await page.evaluate<number>(`document.querySelector('main form input[type="file"]').closest('.so-form__field').children.length`)).toBe(2);
+        expect(
+          await page.evaluate<number>(`document.querySelector('main form input[type="file"]').closest('.so-form__field').children.length`)
+        ).toBe(2);
         expect(await page.locator('.so-form__upload .so-form__hint').count()).toBe(1);
       });
       const signup = await bundleForm('block.signup');
@@ -1515,11 +1763,19 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         async ({ page }) => {
           expect(await page.locator('.so-form__row').count()).toBe(0);
           // The notice, then the button it speaks of, in reading order.
-          expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.so-form__privacy, .so-form__send')].map((el) => el.className.includes('so-form__send') ? 'send' : 'notice')`)).toEqual(['notice', 'send']);
+          expect(
+            await page.evaluate<string[]>(
+              `[...document.querySelectorAll('.so-form__privacy, .so-form__send')].map((el) => el.className.includes('so-form__send') ? 'send' : 'notice')`
+            )
+          ).toEqual(['notice', 'send']);
         },
         signup
       );
-      await withForm({ provider: 'endpoint', endpoint: ENDPOINT, fields: [FIELDS[1]] }, async ({ page }) => expect(await page.locator('.so-form__row .so-form__send').count()).toBe(1), signup);
+      await withForm(
+        { provider: 'endpoint', endpoint: ENDPOINT, fields: [FIELDS[1]] },
+        async ({ page }) => expect(await page.locator('.so-form__row .so-form__send').count()).toBe(1),
+        signup
+      );
     }, 40_000);
 
     it('posts a Netlify form without JavaScript to the page after sending below the site’s path, as a path from the site’s root', async () => {
@@ -1543,7 +1799,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     type Kept = Record<string, string>;
     /** What the layout's registration kept for an entry: the page, and a draft per form that had one. */
     const kept = (snapshot: Kept) =>
-      JSON.parse(snapshot['siteorigin-drafts'] ?? 'null') as { path: string; drafts: Array<{ key: string; n: number; message: string; values: string[][]; sending?: true; receipt?: true }> } | null;
+      JSON.parse(snapshot['siteorigin-drafts'] ?? 'null') as {
+        path: string;
+        drafts: Array<{ key: string; n: number; message: string; values: string[][]; sending?: true; receipt?: true }>;
+      } | null;
     /** Everything the page keeps in storage, as text, to search for answers. */
     const stored = (page: Page) => page.evaluate<string>('JSON.stringify({ session: { ...sessionStorage }, local: { ...localStorage } })');
     const fillEnquiry = async (field: (label: string) => ReturnType<Page['getByLabel']>) => {
@@ -1557,13 +1816,26 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         // One registration for the whole site, held by the layout, and no reset: a new entry never clears a form.
         expect(await registrations()).toEqual([{ id: 'siteorigin-drafts', reset: false }]);
         // A form that has not opted in is never kept, whatever its controls are marked with.
-        await page.evaluate(`document.getElementById('app').insertAdjacentHTML('beforeend', '<form><input data-draft-field="f1" value="Not kept"></form>')`);
+        await page.evaluate(
+          `document.getElementById('app').insertAdjacentHTML('beforeend', '<form><input data-draft-field="f1" value="Not kept"></form>')`
+        );
         await fillEnquiry(field);
         const typedIn = await leave();
         // The page, then the answers by field id: never the provider's hidden fields or the spam trap.
         expect(kept(typedIn)).toEqual({
           path: '/contact',
-          drafts: [{ key: 'page f1 f2 f3', n: 0, message: expect.any(String), values: [['f1', 'Ada'], ['f2', 'ada@example.com'], ['f3', 'A question about materials']] }]
+          drafts: [
+            {
+              key: 'page f1 f2 f3',
+              n: 0,
+              message: expect.any(String),
+              values: [
+                ['f1', 'Ada'],
+                ['f2', 'ada@example.com'],
+                ['f3', 'A question about materials']
+              ]
+            }
+          ]
         });
         // Following a link back to the page is a new visit, which starts empty.
         await arrive([PROPS]);
@@ -1614,7 +1886,16 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         const post = await nextPost();
         // A message on its way stays with its entry until the form says it went.
         const onItsWay = await capture();
-        expect(kept(onItsWay)?.drafts).toEqual([expect.objectContaining({ sending: true, values: [['f1', 'Ada'], ['f2', 'ada@example.com'], ['f3', 'A question about materials']] })]);
+        expect(kept(onItsWay)?.drafts).toEqual([
+          expect.objectContaining({
+            sending: true,
+            values: [
+              ['f1', 'Ada'],
+              ['f2', 'ada@example.com'],
+              ['f3', 'A question about materials']
+            ]
+          })
+        ]);
         await post.respond(200);
         await expect.poll(status).toBe(SENT);
 
@@ -1643,7 +1924,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         // Kept with its entry in case it does not go, under the id every copy of it carries.
         const leftWhileSending = await leave();
         const { message } = kept(leftWhileSending)!.drafts[0];
-        expect(kept(leftWhileSending)?.drafts).toEqual([expect.objectContaining({ sending: true, message: kept(beforeSending)!.drafts[0].message })]);
+        expect(kept(leftWhileSending)?.drafts).toEqual([
+          expect.objectContaining({ sending: true, message: kept(beforeSending)!.drafts[0].message })
+        ]);
         // The form resets once it is sent, though it has left the page, and that retires the message.
         await post.respond(200);
         await expect.poll(() => stored(page)).toContain(message);
@@ -1666,7 +1949,14 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     }, 20_000);
 
     it('gives a message back when its send fails after the visitor has left, says it did not go, and retires it once sent again (issue #1415)', async () => {
-      const CHOICES = { ...PROPS, fields: [...FIELDS, { ...CHOICE, required: false }, { id: 'f5', label: 'Send me a copy', name: 'copy', type: 'checkbox', required: false, placeholder: '' }] };
+      const CHOICES = {
+        ...PROPS,
+        fields: [
+          ...FIELDS,
+          { ...CHOICE, required: false },
+          { id: 'f5', label: 'Send me a copy', name: 'copy', type: 'checkbox', required: false, placeholder: '' }
+        ]
+      };
       await withForm(CHOICES, async ({ page, field, button, status, values, leave, arrive, nextPost }) => {
         const note = () => page.locator('.so-draft-note').innerText();
         const ticked = () => page.evaluate<string[]>(`[...document.querySelectorAll('main input:checked')].map((i) => i.value)`);
@@ -1692,7 +1982,13 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await button.click();
         expect(await page.locator('.so-draft-note').count()).toBe(0);
         const retried = await nextPost();
-        expect(retried.body).toMatchObject({ name: 'Ada', email: 'ada@example.com', message: 'A question about materials', service: 'Lighting', copy: 'yes' });
+        expect(retried.body).toMatchObject({
+          name: 'Ada',
+          email: 'ada@example.com',
+          message: 'A question about materials',
+          service: 'Lighting',
+          copy: 'yes'
+        });
         await retried.respond(200);
         await expect.poll(status).toBe(SENT);
         await leave();
@@ -1767,7 +2063,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           expect(await editable()).toEqual([false, false, false]);
           expect(await page.locator('.so-draft-note').count()).toBe(0);
           // Refused before the form hears it, so even a form that ignored draftsendstate could not send it again.
-          await page.evaluate(`window.formHeard = 0; document.querySelector('main form').addEventListener('submit', () => window.formHeard++)`);
+          await page.evaluate(
+            `window.formHeard = 0; document.querySelector('main form').addEventListener('submit', () => window.formHeard++)`
+          );
           await tryToSend(page, field, 'Name');
           expect(await page.evaluate('window.formHeard')).toBe(0);
           expect(await fetches()).toBe(1);
@@ -1818,39 +2116,44 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       }, 20_000);
 
       it('locks a copy from an older entry that held the same message before it was sent, but not other answers', async () => {
-        await withForm(PROPS, async ({ page, field, button, status, values, editable, capture, leave, arrive, restore, nextPost, fetches }) => {
-          await fillEnquiry(field);
-          // The entry as SvelteKit kept it when the tab was hidden, just before the visitor sent the message.
-          const beforeSending = await capture();
-          expect(kept(beforeSending)?.drafts[0].sending).toBeUndefined();
-          await button.click();
-          const first = await nextPost();
-          await leave();
-          await arrive([PROPS], beforeSending);
-          await expect.poll(status).toBe(SENDING);
-          await tryToSend(page, field, 'Name');
-          expect(await fetches()).toBe(1);
-          await leave();
-          // The same entry with an answer the browser kept over the message's: a message of its own, free to send.
-          await arrive([PROPS]);
-          await page.evaluate(`document.querySelector('main input').value = 'Ada Lovelace'`);
-          await restore(beforeSending);
-          expect(await values()).toEqual(['Ada Lovelace', ...ENQUIRY.slice(1)]);
-          expect(await editable()).toEqual([true, true, true]);
-          const firstMessage = kept(beforeSending)!.drafts[0].message;
-          expect(kept(await capture())!.drafts[0].message).not.toBe(firstMessage);
-          await button.click();
-          const own = await nextPost();
-          expect(own.body).toMatchObject({ name: 'Ada Lovelace' });
-          await first.respond(200);
-          await expect.poll(() => page.evaluate<string>('sessionStorage.getItem("siteorigin-drafts-sent") ?? ""')).toContain(firstMessage);
-          await own.respond(200);
-          await expect.poll(status).toBe(SENT);
-          await leave();
-          // Once sent, the older entry's copy of the first message never comes back.
-          await arrive([PROPS], beforeSending);
-          expect(await values()).toEqual(EMPTY);
-        });
+        await withForm(
+          PROPS,
+          async ({ page, field, button, status, values, editable, capture, leave, arrive, restore, nextPost, fetches }) => {
+            await fillEnquiry(field);
+            // The entry as SvelteKit kept it when the tab was hidden, just before the visitor sent the message.
+            const beforeSending = await capture();
+            expect(kept(beforeSending)?.drafts[0].sending).toBeUndefined();
+            await button.click();
+            const first = await nextPost();
+            await leave();
+            await arrive([PROPS], beforeSending);
+            await expect.poll(status).toBe(SENDING);
+            await tryToSend(page, field, 'Name');
+            expect(await fetches()).toBe(1);
+            await leave();
+            // The same entry with an answer the browser kept over the message's: a message of its own, free to send.
+            await arrive([PROPS]);
+            await page.evaluate(`document.querySelector('main input').value = 'Ada Lovelace'`);
+            await restore(beforeSending);
+            expect(await values()).toEqual(['Ada Lovelace', ...ENQUIRY.slice(1)]);
+            expect(await editable()).toEqual([true, true, true]);
+            const firstMessage = kept(beforeSending)!.drafts[0].message;
+            expect(kept(await capture())!.drafts[0].message).not.toBe(firstMessage);
+            await button.click();
+            const own = await nextPost();
+            expect(own.body).toMatchObject({ name: 'Ada Lovelace' });
+            await first.respond(200);
+            await expect
+              .poll(() => page.evaluate<string>('sessionStorage.getItem("siteorigin-drafts-sent") ?? ""'))
+              .toContain(firstMessage);
+            await own.respond(200);
+            await expect.poll(status).toBe(SENT);
+            await leave();
+            // Once sent, the older entry's copy of the first message never comes back.
+            await arrive([PROPS], beforeSending);
+            expect(await values()).toEqual(EMPTY);
+          }
+        );
       }, 20_000);
 
       it('never takes answers changed on the sending form, and refused, for the message on its way', async () => {
@@ -2066,13 +2369,17 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           await form.getByRole('button').click();
           posts.push(await nextPost());
         }
-        await page.evaluate(`window.failedHeard = 0; for (const f of document.querySelectorAll('main form')) f.addEventListener('draftsendfailed', () => window.failedHeard++)`);
+        await page.evaluate(
+          `window.failedHeard = 0; for (const f of document.querySelectorAll('main form')) f.addEventListener('draftsendfailed', () => window.failedHeard++)`
+        );
         const left = await leave();
         for (const post of posts) await post.respond(503);
         await expect.poll(() => page.evaluate('window.failedHeard')).toBe(2);
         await arrive([ENQUIRY_FORM, CALLBACK_FORM], left);
         await expect.poll(() => page.locator('.so-draft-note').allInnerTexts()).toEqual([FAILED, FAILED]);
-        await expect.poll(() => page.locator('.so-draft-announce').textContent()).toBe(`Ask about a project: ${FAILED} Book a callback: ${FAILED}`);
+        await expect
+          .poll(() => page.locator('.so-draft-announce').textContent())
+          .toBe(`Ask about a project: ${FAILED} Book a callback: ${FAILED}`);
         // One ends when the visitor types in its form; the other's stands, and nothing is read out again.
         await page.locator('main form').nth(0).getByLabel('Name').fill('Ada Lovelace');
         expect(await page.locator('.so-draft-note').allInnerTexts()).toEqual([FAILED]);
@@ -2203,7 +2510,18 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         // Each answer once, by field id: the id of the ticked choice, and the checkbox's value.
         expect(kept(answered)).toEqual({
           path: '/contact',
-          drafts: [{ key: 'page f1 f4:radio f5:checkbox', n: 0, message: expect.any(String), values: [['f1', ''], ['f4', 'c2'], ['f5', 'yes']] }]
+          drafts: [
+            {
+              key: 'page f1 f4:radio f5:checkbox',
+              n: 0,
+              message: expect.any(String),
+              values: [
+                ['f1', ''],
+                ['f4', 'c2'],
+                ['f5', 'yes']
+              ]
+            }
+          ]
         });
         await arrive([CHOICES]);
         expect(await ticked()).toEqual([]);
@@ -2218,7 +2536,12 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         expect(await ticked()).toEqual(['Kitchen', 'yes']);
         await leave();
         // The choice was removed and another made with its value: the visitor never picked that one.
-        const REPLACED = { ...CHOICES, fields: CHOICES.fields.map((f) => (f.id === 'f4' ? { ...f, options: [f.options![0], { id: 'c3', label: 'Call me', value: 'Lighting' }] } : f)) };
+        const REPLACED = {
+          ...CHOICES,
+          fields: CHOICES.fields.map((f) =>
+            f.id === 'f4' ? { ...f, options: [f.options![0], { id: 'c3', label: 'Call me', value: 'Lighting' }] } : f
+          )
+        };
         await arrive([REPLACED], answered);
         expect(await ticked()).toEqual(['yes']);
       });
@@ -2252,7 +2575,20 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await arrive([PICK]);
         await field('Suite').selectOption({ label: 'Harbour suite' });
         const answered = await leave();
-        expect(kept(answered)).toEqual({ path: '/contact', drafts: [{ key: 'page f1 f2:select', n: 0, message: expect.any(String), values: [['f1', ''], ['f2', 'c2']] }] });
+        expect(kept(answered)).toEqual({
+          path: '/contact',
+          drafts: [
+            {
+              key: 'page f1 f2:select',
+              n: 0,
+              message: expect.any(String),
+              values: [
+                ['f1', ''],
+                ['f2', 'c2']
+              ]
+            }
+          ]
+        });
         await arrive([PICK], answered);
         expect(await picked()).toBe('Harbour');
         await leave();
@@ -2263,7 +2599,12 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         expect(await picked()).toBe('Garden');
         await leave();
         // The choice was removed and another made with its value: the visitor never picked that one.
-        const REPLACED = { ...PICK, fields: PICK.fields.map((f) => (f.id === 'f2' ? { ...f, options: [f.options![0], { id: 'c3', label: 'Call me', value: 'Harbour' }] } : f)) };
+        const REPLACED = {
+          ...PICK,
+          fields: PICK.fields.map((f) =>
+            f.id === 'f2' ? { ...f, options: [f.options![0], { id: 'c3', label: 'Call me', value: 'Harbour' }] } : f
+          )
+        };
         await arrive([REPLACED], answered);
         expect(await picked()).toBe('');
         await leave();
@@ -2273,7 +2614,13 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         // Typed as the id of a choice, so only the kind of control keeps it from picking that choice.
         await field('Suite').fill('c2');
         const typed = await leave();
-        expect(kept(typed)?.drafts[0]).toMatchObject({ key: 'page f1 f2', values: [['f1', ''], ['f2', 'c2']] });
+        expect(kept(typed)?.drafts[0]).toMatchObject({
+          key: 'page f1 f2',
+          values: [
+            ['f1', ''],
+            ['f2', 'c2']
+          ]
+        });
         await arrive([PICK], typed);
         expect(await picked()).toBe('');
       });
@@ -2288,34 +2635,41 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     };
 
     it('tells them once per message the service took, by the form’s name, and never of a failed, refused or dropped one', async () => {
-      await withForm({ ...PROPS, provider: 'netlify', formName: ' Enquiries ' }, async ({ page, field, button, status, alert, counted, nextPost }) => {
-        // Refused before it sends: nothing to count.
-        await button.click();
-        expect(await counted()).toEqual([]);
-        await fill(field);
-        await button.click();
-        await (await nextPost()).respond(500);
-        await expect.poll(alert).toBe(FAILED);
-        expect(await counted()).toEqual([]);
-        // A send that never reaches the service.
-        await page.route(`${ORIGIN}/contact/`, (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()), { times: 1 });
-        await button.click();
-        await expect.poll(alert).toBe(FAILED);
-        expect(await counted()).toEqual([]);
-        await button.click();
-        await (await nextPost()).respond(200);
-        await expect.poll(status).toBe(SENT);
-        expect(await counted()).toEqual(['Enquiries']);
-        await fill(field);
-        await button.click();
-        await (await nextPost()).respond(201);
-        await expect.poll(status).toBe(SENT);
-        expect(await counted()).toEqual(['Enquiries', 'Enquiries']);
-      });
+      await withForm(
+        { ...PROPS, provider: 'netlify', formName: ' Enquiries ' },
+        async ({ page, field, button, status, alert, counted, nextPost }) => {
+          // Refused before it sends: nothing to count.
+          await button.click();
+          expect(await counted()).toEqual([]);
+          await fill(field);
+          await button.click();
+          await (await nextPost()).respond(500);
+          await expect.poll(alert).toBe(FAILED);
+          expect(await counted()).toEqual([]);
+          // A send that never reaches the service.
+          await page.route(`${ORIGIN}/contact/`, (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()), {
+            times: 1
+          });
+          await button.click();
+          await expect.poll(alert).toBe(FAILED);
+          expect(await counted()).toEqual([]);
+          await button.click();
+          await (await nextPost()).respond(200);
+          await expect.poll(status).toBe(SENT);
+          expect(await counted()).toEqual(['Enquiries']);
+          await fill(field);
+          await button.click();
+          await (await nextPost()).respond(201);
+          await expect.poll(status).toBe(SENT);
+          expect(await counted()).toEqual(['Enquiries', 'Enquiries']);
+        }
+      );
       // A bot's message, dropped quietly without a send, looks sent and is never counted.
       await withForm(PROPS, async ({ page, field, button, status, counted, fetches }) => {
         await fill(field);
-        await page.evaluate(`for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = true) : (bait.value = 'bot')`);
+        await page.evaluate(
+          `for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = true) : (bait.value = 'bot')`
+        );
         await button.click();
         await expect.poll(status).toBe(SENT);
         await page.waitForTimeout(100);
@@ -2325,7 +2679,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     }, 30_000);
 
     it('names a form by its name whatever sends it, by its default without one, and counts the signup form too', async () => {
-      for (const [formName, named] of [[' Sales ', 'Sales'], ['', 'contact']]) {
+      for (const [formName, named] of [
+        [' Sales ', 'Sales'],
+        ['', 'contact']
+      ]) {
         await withForm({ ...PROPS, formName }, async ({ field, button, status, counted, nextPost }) => {
           await fill(field);
           await button.click();
@@ -2336,7 +2693,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       }
       const signup = await bundleForm('block.signup');
       const email = [{ id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }];
-      for (const [formName, named] of [['Updates', 'Updates'], [undefined, 'newsletter']]) {
+      for (const [formName, named] of [
+        ['Updates', 'Updates'],
+        [undefined, 'newsletter']
+      ]) {
         await withForm(
           { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: email, ...(formName === undefined ? {} : { formName }) },
           async ({ field, page, nextPost, counted }) => {
@@ -2347,11 +2707,15 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
             await (await nextPost()).respond(500);
             await page.waitForTimeout(100);
             expect(await counted()).toEqual([]);
-            await page.evaluate(`for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = true) : (bait.value = 'bot')`);
+            await page.evaluate(
+              `for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = true) : (bait.value = 'bot')`
+            );
             await send.click();
             await page.waitForTimeout(100);
             expect(await counted()).toEqual([]);
-            await page.evaluate(`for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = false) : (bait.value = '')`);
+            await page.evaluate(
+              `for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = false) : (bait.value = '')`
+            );
             await field('Email').fill('ada@example.com');
             await send.click();
             await (await nextPost()).respond(200);
@@ -2468,21 +2832,35 @@ describe('the page after sending for a Web3Forms visitor without JavaScript (#36
     const forms: Array<Component<Record<string, unknown>>> = [];
     for (const [i, def] of defs.entries()) {
       const code = compile(files.get(defFile(def))!, { filename: `Form${i}.svelte`, generate: 'server', runes: true }).js.code;
-      writeFileSync(join(at, 'components', `form${i}.js`), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(at, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(at, 'app-paths.js'))));
+      writeFileSync(
+        join(at, 'components', `form${i}.js`),
+        richText(code)
+          .replace(/(["'])\$app\/state\1/g, JSON.stringify(join(at, 'app-state.js')))
+          .replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(at, 'app-paths.js')))
+      );
       forms.push((await import(/* @vite-ignore */ join(at, 'components', `form${i}.js`))).default);
     }
     /** The redirect each form gives Web3Forms for this link, or null when it gives none. */
     const redirects = (href: string, base = '', service: Record<string, unknown> = { provider: 'web3forms', accessKey: 'k' }) => {
       (globalThis as { soTestBase?: string }).soTestBase = base;
       try {
-        return forms.map((form) => /<input type="hidden" name="redirect" value="([^"]*)"/.exec(render(form, { props: { ...service, fields: FIELDS, redirect: { href } } }).body)?.[1] ?? null);
+        return forms.map(
+          (form) =>
+            /<input type="hidden" name="redirect" value="([^"]*)"/.exec(
+              render(form, { props: { ...service, fields: FIELDS, redirect: { href } } }).body
+            )?.[1] ?? null
+        );
       } finally {
         delete (globalThis as { soTestBase?: string }).soTestBase;
       }
     };
     /** The link the placed form is given on Home, as the generated page passes it. */
     const placedLink = /\bredirect=\{(\{[^}]*\})\}/.exec(files.get('src/routes/+page.svelte')!)?.[1];
-    return { module: files.get(`${RUNTIME_DIR}/site-address.js`), redirects, placedLink: placedLink ? (JSON.parse(placedLink) as { href: string }) : undefined };
+    return {
+      module: files.get(`${RUNTIME_DIR}/site-address.js`),
+      redirects,
+      placedLink: placedLink ? (JSON.parse(placedLink) as { href: string }) : undefined
+    };
   }
 
   it('gives Web3Forms a page of the site at the site’s full address, under its sub-path once, in the preview and once published', async () => {
@@ -2495,7 +2873,9 @@ describe('the page after sending for a Web3Forms visitor without JavaScript (#36
     expect(site.redirects('/about/#team')).toEqual([page, page]);
     expect(site.redirects('/about/#team', '/handbook')).toEqual([page, page]);
     // An entry's address keeps what follows it.
-    expect(site.redirects('/journal/first-post/?mode=briefing')).toEqual(Array(2).fill('https://example.com/handbook/journal/first-post/?mode=briefing'));
+    expect(site.redirects('/journal/first-post/?mode=briefing')).toEqual(
+      Array(2).fill('https://example.com/handbook/journal/first-post/?mode=briefing')
+    );
     // A web address goes as it is, and Web3Forms is never given an http:// one.
     expect(site.redirects('https://studio.example/thanks/')).toEqual(Array(2).fill('https://studio.example/thanks/'));
     expect(site.redirects('https://other.example/merci')).toEqual(Array(2).fill('https://other.example/merci'));
@@ -2509,7 +2889,9 @@ describe('the page after sending for a Web3Forms visitor without JavaScript (#36
   it('gives none for a page of a site without a full https:// address: none set, a folder alone, or an http:// one on a private network', async () => {
     for (const baseUrl of [undefined, '/handbook', 'http://intranet.local/handbook']) {
       const site = await exported(baseUrl);
-      expect(site.module, String(baseUrl)).toContain(baseUrl?.startsWith('http:') ? 'export const siteAddress = "http://intranet.local/handbook";' : 'export const siteAddress = "";');
+      expect(site.module, String(baseUrl)).toContain(
+        baseUrl?.startsWith('http:') ? 'export const siteAddress = "http://intranet.local/handbook";' : 'export const siteAddress = "";'
+      );
       expect(site.redirects('/about/'), String(baseUrl)).toEqual([null, null]);
       // A web address is still given.
       expect(site.redirects('https://studio.example/thanks/'), String(baseUrl)).toEqual(Array(2).fill('https://studio.example/thanks/'));

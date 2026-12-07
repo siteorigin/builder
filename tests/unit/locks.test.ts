@@ -50,9 +50,21 @@ describe('locking a section or element (#2404)', () => {
   it('locks only what a page or the shared header or footer holds', () => {
     const s = built();
     const defId = Object.values(s.components).find((d) => d.kind === 'managed' && d.tree)?.id;
-    if (defId) expect(() => run(s, { type: 'node.setLocked', owner: { kind: 'component', id: defId }, nodeId: s.components[defId].tree!.rootIds[0], locked: true })).toThrow(/page or the shared header or footer/);
+    if (defId)
+      expect(() =>
+        run(s, {
+          type: 'node.setLocked',
+          owner: { kind: 'component', id: defId },
+          nodeId: s.components[defId].tree!.rootIds[0],
+          locked: true
+        })
+      ).toThrow(/page or the shared header or footer/);
     const header = s.site.shell.header.rootIds[0];
-    expect(run(s, { type: 'node.setLocked', owner: { kind: 'shell', id: 'header' }, nodeId: header, locked: true }).site.shell.header.nodes[header].locked).toBe(true);
+    expect(
+      run(s, { type: 'node.setLocked', owner: { kind: 'shell', id: 'header' }, nodeId: header, locked: true }).site.shell.header.nodes[
+        header
+      ].locked
+    ).toBe(true);
   });
 
   it('refuses every change to a locked node, and to anything inside it, naming the lock', () => {
@@ -82,7 +94,9 @@ describe('locking a section or element (#2404)', () => {
   it('refuses taking apart what holds a locked node, but not changes beside it', () => {
     const s = lock(built(), 'n_para');
     const o = owner(s);
-    expect(() => run(s, { type: 'node.remove', owner: o, nodeId: 'n_section' })).toThrow('“Section” holds “Text”, which is locked. Unlock “Text” first.');
+    expect(() => run(s, { type: 'node.remove', owner: o, nodeId: 'n_section' })).toThrow(
+      '“Section” holds “Text”, which is locked. Unlock “Text” first.'
+    );
     expect(() => run(s, { type: 'node.move', owner: o, nodeId: 'n_section', parentId: null, index: 1 })).toThrow(/holds “Text”/);
     expect(() => run(s, { type: 'page.remove', pageId: o.id })).toThrow(/locked. Unlock it before deleting the page/);
     // The node it sits in is not locked: its own values, and what goes beside the locked node, still change.
@@ -113,7 +127,11 @@ describe('locking a section or element (#2404)', () => {
     const s = lock(built(), 'n_stack');
     const o = owner(s);
     expect(() =>
-      run(s, { type: 'node.setContent', owner: o, nodeId: 'n_head', field: 'text', value: 'First' }, { type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Second' })
+      run(
+        s,
+        { type: 'node.setContent', owner: o, nodeId: 'n_head', field: 'text', value: 'First' },
+        { type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Second' }
+      )
     ).toThrow(/^Operation 2 \(node.setContent\): .*locked/);
     expect(home(s).nodes.n_head).toMatchObject({ text: 'Beside it' });
   });
@@ -126,17 +144,32 @@ describe('locking a section or element (#2404)', () => {
     const unlocked = run(s, { type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: false }, edit);
     expect(home(unlocked).nodes.n_para).toMatchObject({ text: 'Reworded' });
     expect(home(run(lock(s, 'n_stack', false), edit)).nodes.n_para).toMatchObject({ text: 'Reworded' });
-    expect(() => run(open, { type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }, edit)).toThrow(/inside “Stack”, which is locked/);
+    expect(() => run(open, { type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }, edit)).toThrow(
+      /inside “Stack”, which is locked/
+    );
   });
 
   it('refuses edits of a locked placement, its lists included', () => {
     const s = createStarterState('business', 'Locks', false);
     const o = owner(s);
-    const hero = home(s).rootIds.map((id) => home(s).nodes[id]).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
+    const hero = home(s)
+      .rootIds.map((id) => home(s).nodes[id])
+      .find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
     const locked = lock(s, hero.id);
     expect(() => run(locked, { type: 'instance.setProp', owner: o, nodeId: hero.id, prop: 'heading', value: 'New' })).toThrow(/is locked/);
-    const list = Object.entries(hero.props).find(([, v]) => Array.isArray(v) && v.length && typeof (v[0] as { id?: unknown }).id === 'string');
-    if (list) expect(() => run(locked, { type: 'instance.listRemove', owner: o, nodeId: hero.id, prop: list[0], itemId: (list[1] as Array<{ id: string }>)[0].id })).toThrow(/is locked/);
+    const list = Object.entries(hero.props).find(
+      ([, v]) => Array.isArray(v) && v.length && typeof (v[0] as { id?: unknown }).id === 'string'
+    );
+    if (list)
+      expect(() =>
+        run(locked, {
+          type: 'instance.listRemove',
+          owner: o,
+          nodeId: hero.id,
+          prop: list[0],
+          itemId: (list[1] as Array<{ id: string }>)[0].id
+        })
+      ).toThrow(/is locked/);
     expect(() => run(locked, { type: 'component.detachInstance', owner: o, nodeId: hero.id })).toThrow(/is locked/);
   });
 
@@ -187,12 +220,17 @@ describe('what a lock keeps from changes made elsewhere (#2404)', () => {
     const follows = run(locked, { type: 'site.update', headerMenuOrder: 'follow' });
     const order = [...follows.site.pageOrder].reverse();
     expect(() => run(follows, { type: 'page.reorder', pageIds: order })).toThrow(/would change “.*”, which is locked. Unlock it first./);
-    expect(() => run(lock(follows, follows.site.shell.header.rootIds[0], false, header), { type: 'page.reorder', pageIds: order })).not.toThrow();
+    expect(() =>
+      run(lock(follows, follows.site.shell.header.rootIds[0], false, header), { type: 'page.reorder', pageIds: order })
+    ).not.toThrow();
     // Site styles are the whole site's: they still change.
     expect(() => run(locked, { type: 'token.set', tokenId: 'color.brand', value: '#123456' })).not.toThrow();
     // So is a component's own design, edited everywhere, though a locked placement shows it.
     const def = Object.values(s.components).find((d) => d.owner === 'project' && d.kind === 'managed' && d.tree?.rootIds.length);
-    if (def) expect(() => run(locked, { type: 'node.rename', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], name: 'Renamed' })).not.toThrow();
+    if (def)
+      expect(() =>
+        run(locked, { type: 'node.rename', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], name: 'Renamed' })
+      ).not.toThrow();
   });
 
   it('leaves a locked menu that was already out of Pages order as it is, and takes the page edit (#2615)', () => {
@@ -201,7 +239,8 @@ describe('what a lock keeps from changes made elsewhere (#2404)', () => {
     const headerId = made.site.shell.header.rootIds[0];
     const s = lock(made, headerId, true, header);
     // A hand edit of the stored document: the first two page links trade places.
-    const links = (st: ProjectState) => (st.site.shell.header.nodes[headerId] as InstanceNode).props.links as Array<{ link: { type: string; target?: string } }>;
+    const links = (st: ProjectState) =>
+      (st.site.shell.header.nodes[headerId] as InstanceNode).props.links as Array<{ link: { type: string; target?: string } }>;
     const at = links(s).flatMap((l, i) => (l.link.type === 'page' ? [i] : []));
     [links(s)[at[0]], links(s)[at[1]]] = [links(s)[at[1]], links(s)[at[0]]];
     const stored = structuredClone(s.site.shell.header);
@@ -214,16 +253,23 @@ describe('what a lock keeps from changes made elsewhere (#2404)', () => {
     // A Pages order that asks something else of the menu is still a change of what the lock protects.
     expect(() => run(s, { type: 'page.reorder', pageIds: [...s.site.pageOrder].reverse() })).toThrow(/which is locked/);
     // A language's own copy of it shows what it was copied from.
-    const localized = run(s, { type: 'page.update', pageId: s.site.homePageId, language: 'fr' }, { type: 'shell.localize', part: 'header', language: 'fr' });
+    const localized = run(
+      s,
+      { type: 'page.update', pageId: s.site.homePageId, language: 'fr' },
+      { type: 'shell.localize', part: 'header', language: 'fr' }
+    );
     const copy = localized.site.shell.header.rootIds.find((id) => id !== headerId)!;
-    const targetsOf = (st: ProjectState, id: string) => ((st.site.shell.header.nodes[id] as InstanceNode).props.links as ReturnType<typeof links>).map((l) => l.link.target);
+    const targetsOf = (st: ProjectState, id: string) =>
+      ((st.site.shell.header.nodes[id] as InstanceNode).props.links as ReturnType<typeof links>).map((l) => l.link.target);
     expect(targetsOf(localized, copy)).toEqual(targetsOf(s, headerId));
     // A list still its definition's stays so, out of order as it is.
     const inherited = structuredClone(s);
     const node = inherited.site.shell.header.nodes[headerId] as InstanceNode;
     (inherited.components[node.definitionId].properties.links as { default: unknown }).default = node.props.links;
     delete node.props.links;
-    expect(run(inherited, { type: 'page.update', pageId: s.site.homePageId, title: 'Start' }).site.shell.header).toEqual(inherited.site.shell.header);
+    expect(run(inherited, { type: 'page.update', pageId: s.site.homePageId, title: 'Start' }).site.shell.header).toEqual(
+      inherited.site.shell.header
+    );
     // Unlocked, it is put back in Pages order, as before.
     expect(links(lock(s, headerId, false, header))).not.toEqual(links(s));
   });
@@ -259,14 +305,21 @@ describe('what the assistant reads of a lock (#2404)', () => {
     expect(glance.sections[1].holdsLocked).toBeUndefined();
     const inside = lock(s, 'n_para', false);
     const stack = lock(inside, 'n_stack');
-    expect(describeSelection(stack, { owner: owner(s), instancePath: [], nodeId: 'n_para' })).toMatchObject({ insideLocked: { nodeId: 'n_stack', name: 'Stack' } });
+    expect(describeSelection(stack, { owner: owner(s), instancePath: [], nodeId: 'n_para' })).toMatchObject({
+      insideLocked: { nodeId: 'n_stack', name: 'Stack' }
+    });
     expect(describeSelection(stack, { owner: owner(s), instancePath: [], nodeId: 'n_stack' })?.insideLocked).toBeUndefined();
     expect(describeSelection(stack, { owner: owner(s), instancePath: [], nodeId: 'n_stack' })).toMatchObject({ node: { locked: true } });
   });
 
   it('never offers the assistant the lock itself', () => {
     const state = lock(built(), 'n_stack');
-    const base = { state, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 200_000 }, codeEnabled: true, definitionOps: true };
+    const base = {
+      state,
+      capabilities: { toolCalling: 'native' as const, contextWindowTokens: 200_000 },
+      codeEnabled: true,
+      definitionOps: true
+    };
     for (const selection of [null, { owner: owner(state), nodeId: 'n_stack' } as never]) {
       const run = toolsForRun({ ...base, selection });
       expect(run.tools.length).toBeGreaterThan(0);
@@ -288,10 +341,26 @@ describe('a lock in the project session (#2404)', () => {
   it('is the author’s alone to set: a run is refused', async () => {
     const s = await session(built());
     const o = owner(s.state);
-    const byRun = await s.apply({ operations: [{ type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }] }, { label: 'Lock', source: 'ai' });
-    expect(byRun).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: 'Only the author can lock or unlock a section, in the editor.' } });
-    expect((await s.apply({ operations: [{ type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }] }, { label: 'Lock', source: 'user' })).ok).toBe(true);
-    const edit = await s.apply({ operations: [{ type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'AI words' }] }, { label: 'Edit', source: 'ai' });
+    const byRun = await s.apply(
+      { operations: [{ type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }] },
+      { label: 'Lock', source: 'ai' }
+    );
+    expect(byRun).toMatchObject({
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH', message: 'Only the author can lock or unlock a section, in the editor.' }
+    });
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }] },
+          { label: 'Lock', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
+    const edit = await s.apply(
+      { operations: [{ type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'AI words' }] },
+      { label: 'Edit', source: 'ai' }
+    );
     expect(edit.ok).toBe(false);
     expect(edit.error?.message).toMatch(/inside “Stack”, which is locked/);
     expect(home(s.state).nodes.n_para).toMatchObject({ text: 'Legal words' });
@@ -301,11 +370,27 @@ describe('a lock in the project session (#2404)', () => {
     const s = await session(built());
     const o = owner(s.state);
     expect(await s.saveVersion('Draft')).toMatchObject({ ok: true });
-    expect((await s.apply({ operations: [{ type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Final words' }, { type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }] }, { label: 'Finish', source: 'user' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          {
+            operations: [
+              { type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Final words' },
+              { type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }
+            ]
+          },
+          { label: 'Finish', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     const id = s.versionsInfo().list.find((v) => v.name === 'Draft')!.id;
     const review = (await s.reviewVersion(id)).review!;
     await s.beginRun('run_restore');
-    const r = await s.restoreVersionForRun('run_restore', id, review.revision, { files: review.files, replaced: review.replaced, others: review.others });
+    const r = await s.restoreVersionForRun('run_restore', id, review.revision, {
+      files: review.files,
+      replaced: review.replaced,
+      others: review.others
+    });
     expect(r).toMatchObject({ ok: false, message: expect.stringContaining('would change “Stack”, which the author locked') });
     expect(home(s.state).nodes.n_para).toMatchObject({ text: 'Final words' });
     await s.abortRun();
@@ -314,11 +399,28 @@ describe('a lock in the project session (#2404)', () => {
   it('refuses a run’s Undo that would change locked content, and leaves the author’s own', async () => {
     const s = await session(built());
     const o = owner(s.state);
-    expect((await s.apply({ operations: [{ type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Final words' }] }, { label: 'Edit', source: 'user' })).ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }] }, { label: 'Lock', source: 'user' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Final words' }] },
+          { label: 'Edit', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.setLocked', owner: o, nodeId: 'n_stack', locked: true }] },
+          { label: 'Lock', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     expect(await s.beginRun('run_undo')).toBeNull();
     const r = await s.stepHistoryForRun('run_undo', 'undo', 1);
-    expect(r).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('would change “Stack”, which the author locked') } });
+    expect(r).toMatchObject({
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('would change “Stack”, which the author locked') }
+    });
     expect(home(s.state).nodes.n_stack.locked).toBe(true);
     await s.abortRun();
     expect((await s.undo()).ok).toBe(true);
@@ -331,7 +433,14 @@ class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   constructor(private turns: Turn[]) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -343,8 +452,16 @@ class FakeAdapter implements AgentModelAdapter {
     for (const ev of turn(req)) yield ev;
   }
 }
-const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
 
 async function assistant(start: ProjectState, turns: Turn[]) {
@@ -375,7 +492,12 @@ describe('the assistant and a lock (#2404)', () => {
     const o = owner(start);
     let refusal: { ok?: boolean; error?: { message?: string } } = {};
     const env = await assistant(start, [
-      () => [call('c1', 'apply_operations', { expectedRevision: env.s.revision, operations: [{ type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Rewritten' }] })],
+      () => [
+        call('c1', 'apply_operations', {
+          expectedRevision: env.s.revision,
+          operations: [{ type: 'node.setContent', owner: o, nodeId: 'n_para', field: 'text', value: 'Rewritten' }]
+        })
+      ],
       (req) => {
         refusal = lastResult(req);
         return finish('That text is locked: unlock it in the editor and ask again.');
@@ -401,7 +523,14 @@ describe('the assistant and a lock (#2404)', () => {
     const locked = lock(s, s.site.shell.header.rootIds[0], true, { kind: 'shell', id: 'header' });
     let result: Record<string, unknown> = {};
     const env = await assistant(locked, [
-      () => [call('c1', 'upsert_page_with_sections', { slug: '/prices/', title: 'Prices', addToHeaderNav: true, sections: [{ componentId: 'layout.section' }] })],
+      () => [
+        call('c1', 'upsert_page_with_sections', {
+          slug: '/prices/',
+          title: 'Prices',
+          addToHeaderNav: true,
+          sections: [{ componentId: 'layout.section' }]
+        })
+      ],
       (req) => {
         result = lastResult(req);
         return finish('Built Prices; the header is locked, so it has no link yet.');
@@ -420,11 +549,26 @@ describe('the assistant and a lock (#2404)', () => {
     // As many links as the menu takes: another page's link would not fit even unlocked.
     const schema = s.components[node.definitionId].properties.links as { max?: number; maxTopLevel?: number };
     const room = schema.maxTopLevel ?? schema.max!;
-    node.props.links = Array.from({ length: room }, (_, i) => ({ id: `i_full${i}`, label: `Link ${i}`, link: { type: 'url', target: 'https://example.com' } })) as never;
-    const locked = lock(lock(s, headerId, true, { kind: 'shell', id: 'header' }), s.site.shell.footer.rootIds[0], true, { kind: 'shell', id: 'footer' });
+    node.props.links = Array.from({ length: room }, (_, i) => ({
+      id: `i_full${i}`,
+      label: `Link ${i}`,
+      link: { type: 'url', target: 'https://example.com' }
+    })) as never;
+    const locked = lock(lock(s, headerId, true, { kind: 'shell', id: 'header' }), s.site.shell.footer.rootIds[0], true, {
+      kind: 'shell',
+      id: 'footer'
+    });
     let result: Record<string, unknown> = {};
     const env = await assistant(locked, [
-      () => [call('c1', 'upsert_page_with_sections', { slug: '/prices/', title: 'Prices', addToHeaderNav: true, addToFooterNav: true, sections: [{ componentId: 'layout.section' }] })],
+      () => [
+        call('c1', 'upsert_page_with_sections', {
+          slug: '/prices/',
+          title: 'Prices',
+          addToHeaderNav: true,
+          addToFooterNav: true,
+          sections: [{ componentId: 'layout.section' }]
+        })
+      ],
       (req) => {
         result = lastResult(req);
         return finish('Built Prices; the header is locked.');
@@ -439,12 +583,20 @@ describe('the assistant and a lock (#2404)', () => {
   it('builds a page around its locked sections, keeping and naming them', async () => {
     const s = createStarterState('business', 'Locks', false);
     const p = home(s);
-    const hero = p.rootIds.map((id) => p.nodes[id]).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
+    const hero = p.rootIds
+      .map((id) => p.nodes[id])
+      .find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
     const heroComponent = s.components[hero.definitionId].componentId!;
     const locked = lock(s, hero.id);
     let result: Record<string, unknown> = {};
     const env = await assistant(locked, [
-      () => [call('c1', 'upsert_page_with_sections', { slug: '/', removeOtherSections: true, sections: [{ componentId: heroComponent, props: { heading: 'A new heading' } }, { componentId: 'layout.section' }] })],
+      () => [
+        call('c1', 'upsert_page_with_sections', {
+          slug: '/',
+          removeOtherSections: true,
+          sections: [{ componentId: heroComponent, props: { heading: 'A new heading' } }, { componentId: 'layout.section' }]
+        })
+      ],
       (req) => {
         result = lastResult(req);
         return finish('Rebuilt the page; the hero is locked, so it stays as it was.');

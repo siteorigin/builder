@@ -21,7 +21,31 @@ import { twinDetails } from './asset-labels';
  * the search, else the chosen or first picture, else Import, with the chosen picture in view; Escape, a press
  * elsewhere, or tabbing past either end puts it away. A picture whose file is gone says so and can't be chosen.
  */
-export function ImageBrowser({ id, box, anchor, trigger, label, state, value, importing, onImport, onPick, onClose }: { id: string; box: React.RefObject<HTMLDivElement | null>; anchor: React.RefObject<HTMLDivElement | null>; trigger: React.RefObject<HTMLButtonElement | null>; label: string; state: ProjectState; value: string | null; importing: boolean; /** Absent where nothing may be added to the library (a copy editor's field). */ onImport?: () => void; onPick: (a: AssetRecord) => void; onClose: (focus?: boolean) => void }) {
+export function ImageBrowser({
+  id,
+  box,
+  anchor,
+  trigger,
+  label,
+  state,
+  value,
+  importing,
+  onImport,
+  onPick,
+  onClose
+}: {
+  id: string;
+  box: React.RefObject<HTMLDivElement | null>;
+  anchor: React.RefObject<HTMLDivElement | null>;
+  trigger: React.RefObject<HTMLButtonElement | null>;
+  label: string;
+  state: ProjectState;
+  value: string | null;
+  importing: boolean;
+  /** Absent where nothing may be added to the library (a copy editor's field). */ onImport?: () => void;
+  onPick: (a: AssetRecord) => void;
+  onClose: (focus?: boolean) => void;
+}) {
   const runtime = useStore((s) => s.runtime);
   const snapshot = useStore((s) => s.snapshot);
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
@@ -31,13 +55,24 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
   // In the order Assets lists them, and changing the order here changes it there.
   const assetSort = useStore((s) => s.assetSort);
   const all = state.assets.assets;
-  const images = useMemo(() => sortAssets(Object.values(all).filter((a) => a.kind === 'image'), assetSort), [all, assetSort]);
+  const images = useMemo(
+    () =>
+      sortAssets(
+        Object.values(all).filter((a) => a.kind === 'image'),
+        assetSort
+      ),
+    [all, assetSort]
+  );
   const names = useMemo(() => assetLabels(images), [images]);
   const twins = useMemo(() => twinDetails(images), [images]);
   const series = useAssetSeries(images, snapshot?.workspaceKey);
   const needle = q.trim().toLowerCase();
   // What tells two same-named pictures apart is searched too, as it is shown.
-  const shown = images.filter((a) => (!series.key || inSeries(a, series.key)) && (!needle || `${a.name} ${twins.get(a.id) ?? ''} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle)));
+  const shown = images.filter(
+    (a) =>
+      (!series.key || inSeries(a, series.key)) &&
+      (!needle || `${a.name} ${twins.get(a.id) ?? ''} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
+  );
   const searchable = images.length > 6 || !!q;
   // The grid's one tab stop: the tile last moved to while it is still shown, else the image chosen, else the first.
   const [rover, setRover] = useState<string | null>(null);
@@ -66,7 +101,13 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
   useEffect(() => {
     const away = (e: PointerEvent) => {
       const t = e.target instanceof Node ? e.target : null;
-      if (t && !box.current?.contains(t) && !trigger.current?.contains(t) && !(t instanceof Element && t.closest('.insp-image-thumb') && anchor.current?.contains(t))) onClose(false);
+      if (
+        t &&
+        !box.current?.contains(t) &&
+        !trigger.current?.contains(t) &&
+        !(t instanceof Element && t.closest('.insp-image-thumb') && anchor.current?.contains(t))
+      )
+        onClose(false);
     };
     const intoFrame = () => setTimeout(() => document.activeElement instanceof HTMLIFrameElement && onClose(false));
     document.addEventListener('pointerdown', away, true);
@@ -101,7 +142,11 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
       const minHeight = under ? undefined : (maxHeight ?? tall);
       const top = under ? row.bottom + 6 : row.top - 6 - (maxHeight ?? tall);
       const left = Math.max(8, Math.min(c.left, window.innerWidth - width - 8));
-      setPos((p) => (p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight && p.minHeight === minHeight ? p : { left, top, width, maxHeight, minHeight }));
+      setPos((p) =>
+        p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight && p.minHeight === minHeight
+          ? p
+          : { left, top, width, maxHeight, minHeight }
+      );
     };
     const resized = () => {
       side.current = null;
@@ -140,7 +185,11 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
       g.scrollTop = Math.max(0, top - 2);
     }
     measure();
-    (search.current ?? g?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ?? box.current?.querySelector<HTMLElement>('.insp-image-import'))?.focus({ preventScroll: true });
+    (
+      search.current ??
+      g?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ??
+      box.current?.querySelector<HTMLElement>('.insp-image-import')
+    )?.focus({ preventScroll: true });
   }, [pos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Clears the words only: a series chosen stays chosen, and says so in the result line.
@@ -167,7 +216,11 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
         // Tab past either end goes on from the trigger, so focus continues through the form rather than from the end
         // of the document, where the popover is drawn.
         if (e.key === 'Tab') {
-          const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('input, select, button:not([tabindex="-1"]):not(:disabled), [role="option"][tabindex="0"]')];
+          const stops = [
+            ...e.currentTarget.querySelectorAll<HTMLElement>(
+              'input, select, button:not([tabindex="-1"]):not(:disabled), [role="option"][tabindex="0"]'
+            )
+          ];
           const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
           if (document.activeElement !== edge && document.activeElement !== e.currentTarget) return;
           if (e.shiftKey) e.preventDefault();
@@ -202,7 +255,12 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
             />
           )}
           {onImport && (
-            <button type="button" className="btn btn-sm insp-image-import" onClick={() => !importing && onImport()} aria-disabled={importing || undefined}>
+            <button
+              type="button"
+              className="btn btn-sm insp-image-import"
+              onClick={() => !importing && onImport()}
+              aria-disabled={importing || undefined}
+            >
               <Plus /> {importing ? 'Adding…' : 'Import…'}
             </button>
           )}
@@ -234,7 +292,11 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
             const shownName = twin ? `${ownName} (${twin})` : ownName;
             // The tile wraps a long name to two lines (the CSS clamps it) and shortens its twin's file: the tooltip has the whole of it.
             const nameCut = ownName.length > 22 || (!!twin && shortName(twin, 30) !== twin);
-            const why = hurt ? (hurt.original ? 'its file is missing, so fix it in Assets first' : `some of its smaller copies are ${copiesWrong(hurt)}`) : '';
+            const why = hurt
+              ? hurt.original
+                ? 'its file is missing, so fix it in Assets first'
+                : `some of its smaller copies are ${copiesWrong(hurt)}`
+              : '';
             return (
               <Tooltip key={a.id} label={nameCut ? shownName : undefined} state={why || undefined} silent={!why && !nameCut}>
                 <button
@@ -255,7 +317,15 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
                       <ImageOff />
                     </span>
                   ) : (
-                    <AssetImage key={missingKey(snapshot, a.id)} asset={a} devUrl={devUrl} cover={!fitFor(a).contain} className={fitFor(a).contain ? 'contain' : undefined} alt="" loading="lazy" />
+                    <AssetImage
+                      key={missingKey(snapshot, a.id)}
+                      asset={a}
+                      devUrl={devUrl}
+                      cover={!fitFor(a).contain}
+                      className={fitFor(a).contain ? 'contain' : undefined}
+                      alt=""
+                      loading="lazy"
+                    />
                   )}
                   <span className="insp-pick-name" aria-hidden="true">
                     {shortName(ownName, 44)}
@@ -291,7 +361,11 @@ export function ImageBrowser({ id, box, anchor, trigger, label, state, value, im
       )}
       {/* Mounted with the browser, so each search's result is announced as it changes. */}
       <p className={(needle || series.key) && shown.length ? 'faint insp-note insp-pick-result' : 'sr-only'} role="status">
-        {needle || series.key ? (shown.length ? `${shown.length} of ${images.length} ${images.length === 1 ? 'image' : 'images'}${series.key ? ` · ${series.label}` : ''}` : noMatch) : ''}
+        {needle || series.key
+          ? shown.length
+            ? `${shown.length} of ${images.length} ${images.length === 1 ? 'image' : 'images'}${series.key ? ` · ${series.label}` : ''}`
+            : noMatch
+          : ''}
       </p>
       <p className="insp-image-pop-foot">
         <Upload aria-hidden="true" /> Or drop an image file here to use it.

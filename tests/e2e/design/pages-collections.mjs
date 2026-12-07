@@ -64,7 +64,11 @@ async function shot(state, check, themes = BOTH, { clip = 'panel', keepPointer =
     if (hover) await hover.hover();
     else if (!keepPointer) await win.mouse.move(900, 880);
     await pause(150);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(clip === 'full' ? {} : { clip: clip === 'block' ? await blockClip() : await panelClip() }) });
@@ -79,7 +83,8 @@ const apply = async (operations, label) => {
   return r;
 };
 const showPages = async () => {
-  if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
+  if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail [aria-label="Pages"]').click();
   await pause(300);
   await block.waitFor();
   await block.scrollIntoViewIfNeeded();
@@ -88,7 +93,10 @@ const showPages = async () => {
 
 // ---- Project: the business starter, with three collections ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -115,15 +123,59 @@ await apply(
       collectionId: 'posts',
       pageSize: 12,
       description: 'Notes from the studio on projects, materials and the small decisions that make a room work.',
-      taxonomies: { categories: { label: 'Categories', terms: { projects: { label: 'Projects' }, materials: { label: 'Materials' }, ideas: { label: 'Ideas' } } } }
+      taxonomies: {
+        categories: {
+          label: 'Categories',
+          terms: { projects: { label: 'Projects' }, materials: { label: 'Materials' }, ideas: { label: 'Ideas' } }
+        }
+      }
     },
-    ...posts.map(([title, publishedAt, cat], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post0${i}`, title, publishedAt, draft: false, body: ['A short note.'], terms: { categories: [cat] } })),
-    { type: 'collection.create', collectionId: 'events', name: 'Workshops & open studio evenings', route: '/workshops-and-open-evenings/', pageSize: 9, termArchives: false, archiveTemplate: 'start' },
+    ...posts.map(([title, publishedAt, cat], i) => ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: `en_post0${i}`,
+      title,
+      publishedAt,
+      draft: false,
+      body: ['A short note.'],
+      terms: { categories: [cat] }
+    })),
+    {
+      type: 'collection.create',
+      collectionId: 'events',
+      name: 'Workshops & open studio evenings',
+      route: '/workshops-and-open-evenings/',
+      pageSize: 9,
+      termArchives: false,
+      archiveTemplate: 'start'
+    },
     // Sorted by a field, so its index settings show the sort's direction too.
     { type: 'collection.update', collectionId: 'events', archiveSort: { field: 'publishedAt', direction: 'asc' } },
-    ...events.map(([title, publishedAt], i) => ({ type: 'entry.create', collectionId: 'events', entryId: `en_event0${i}`, title, publishedAt, draft: false, body: ['Come along.'] })),
-    { type: 'collection.create', collectionId: 'projects', name: 'Case studies', route: '/case-studies/', pages: { detail: true, archive: false } },
-    { type: 'entry.create', collectionId: 'projects', entryId: 'en_proj01', title: 'Kōwhai Street apartment', publishedAt: '2026-06-01', draft: false, body: ['A calm flat.'] },
+    ...events.map(([title, publishedAt], i) => ({
+      type: 'entry.create',
+      collectionId: 'events',
+      entryId: `en_event0${i}`,
+      title,
+      publishedAt,
+      draft: false,
+      body: ['Come along.']
+    })),
+    {
+      type: 'collection.create',
+      collectionId: 'projects',
+      name: 'Case studies',
+      route: '/case-studies/',
+      pages: { detail: true, archive: false }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'projects',
+      entryId: 'en_proj01',
+      title: 'Kōwhai Street apartment',
+      publishedAt: '2026-06-01',
+      draft: false,
+      body: ['A calm flat.']
+    },
     { type: 'collection.create', collectionId: 'team', name: 'Team', pages: { detail: false, archive: false }, hasBody: false },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_team01', title: 'Hannah Wells', draft: false },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_team02', title: 'Marcus Lee', draft: false }
@@ -146,20 +198,28 @@ await shot('block-settings', '.pages-collections', BOTH, { clip: 'block' });
 // Each open index's whole settings at once, in a window tall enough to hold them: the form's rhythm, top to bottom.
 await win.setViewportSize({ width: 1440, height: 2400 });
 await pause(400);
-for (const [state, id] of [['form-journal', 'posts'], ['form-events', 'events']]) {
+for (const [state, id] of [
+  ['form-journal', 'posts'],
+  ['form-events', 'events']
+]) {
   const row = win.locator('.pages-collection', { has: win.locator(`#pages-collection-index-${id}`) });
   await row.scrollIntoViewIfNeeded();
   for (const theme of BOTH) {
     await setTheme(theme);
     await win.mouse.move(900, 2300);
     await pause(150);
-    if (!(await win.locator(`#pages-collection-index-${id}`).isVisible())) throw new Error(`state "${state}" (${theme}) has no open index settings; refusing to write`);
+    if (!(await win.locator(`#pages-collection-index-${id}`).isVisible()))
+      throw new Error(`state "${state}" (${theme}) has no open index settings; refusing to write`);
     const side = await win.locator('.side-panel').boundingBox();
     const box = await row.boundingBox();
     const port = await win.locator('.side-panel-view:not([hidden]) .panel-body').boundingBox();
-    if (box.y < port.y - 1 || box.y + box.height > port.y + port.height + 1) throw new Error(`state "${state}" (${theme}) is not wholly in view; refusing to write`);
+    if (box.y < port.y - 1 || box.y + box.height > port.y + port.height + 1)
+      throw new Error(`state "${state}" (${theme}) is not wholly in view; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
-    await win.screenshot({ path, clip: { x: Math.floor(side.x), y: Math.floor(box.y - 10), width: Math.ceil(side.width), height: Math.ceil(box.height + 20) } });
+    await win.screenshot({
+      path,
+      clip: { x: Math.floor(side.x), y: Math.floor(box.y - 10), width: Math.ceil(side.width), height: Math.ceil(box.height + 20) }
+    });
     written.push(path);
     console.log('wrote', path);
   }
@@ -236,8 +296,13 @@ await pause(300);
 await shot('block-designed', '.pages-collections', BOTH, { clip: 'block' });
 await eventsLayout.selectOption('grid');
 await pause(500);
-const asked = await win.locator('.modal').isVisible().catch(() => false);
-await shot(asked ? 'ready-made-ask' : 'ready-made-click', asked ? '.modal' : '.pages-collections', LIGHT, { clip: asked ? 'full' : 'block' });
+const asked = await win
+  .locator('.modal')
+  .isVisible()
+  .catch(() => false);
+await shot(asked ? 'ready-made-ask' : 'ready-made-click', asked ? '.modal' : '.pages-collections', LIGHT, {
+  clip: asked ? 'full' : 'block'
+});
 if (asked) await win.keyboard.press('Escape');
 await pause(300);
 
@@ -250,7 +315,8 @@ if (await settingsButton.count()) {
   await shot('lists-only-settings', '.modal', LIGHT, { clip: 'full' });
   await win.keyboard.press('Escape');
   await pause(300);
-  if (!(await settingsButton.evaluate((el) => el === document.activeElement))) throw new Error('closing the settings did not return focus to the Team row');
+  if (!(await settingsButton.evaluate((el) => el === document.activeElement)))
+    throw new Error('closing the settings did not return focus to the Team row');
 }
 
 await app.close();

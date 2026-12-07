@@ -1,55 +1,236 @@
 @layer components {
   /* ---------- Canvas ---------- */
-  .canvas { flex: 1; min-width: 0; position: relative; overflow: hidden; background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px); background-size: 16px 16px; }
+  .canvas {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+    background-color: var(--canvas);
+    background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
   /* The canvas takes focus when the chip control that had it goes away; a keyboard user sees where it went. */
-  .canvas:focus { outline: none; }
-  .canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
-  .canvas-scroll { position: absolute; inset: 0; overflow: auto; display: flex; justify-content: safe center; padding: 28px 28px 28px; scrollbar-width: thin; }
-  .frame-wrap { position: relative; flex: none; }
-  .frame-box { position: absolute; top: 0; left: 0; transform-origin: 0 0; border-radius: 6px; overflow: hidden; background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), var(--shadow-md); }
+  .canvas:focus {
+    outline: none;
+  }
+  .canvas:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--focus);
+  }
+  .canvas-scroll {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    display: flex;
+    justify-content: safe center;
+    padding: 28px 28px 28px;
+    scrollbar-width: thin;
+  }
+  .frame-wrap {
+    position: relative;
+    flex: none;
+  }
+  .frame-box {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    border-radius: 6px;
+    overflow: hidden;
+    background: white;
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.06),
+      var(--shadow-md);
+  }
   /* On the dark pasteboard a dark page section would lose the page's edge: a faint light ring keeps it. */
-  :where(:root[data-appearance='dark']) { .frame-box { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), var(--shadow-md); } }
-  .frame-box iframe { display: block; border: 0; width: 100%; height: 100%; background: white; }
+  :where(:root[data-appearance='dark']) {
+    .frame-box {
+      box-shadow:
+        0 0 0 1px rgb(255 255 255 / 0.14),
+        var(--shadow-md);
+    }
+  }
+  .frame-box iframe {
+    display: block;
+    border: 0;
+    width: 100%;
+    height: 100%;
+    background: white;
+  }
   /* The page as it last rendered (#1766), in the frame box's place and shape, over it, until the page takes its place.
      The frame box under it draws the edge and shadow, so nothing about the page's edge changes as it does. */
-  .kept-page { position: absolute; top: 0; left: 0; transform-origin: 0 0; border-radius: 6px; overflow: hidden; background: white; cursor: progress; }
-  .kept-page canvas { display: block; }
+  .kept-page {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    border-radius: 6px;
+    overflow: hidden;
+    background: white;
+    cursor: progress;
+  }
+  .kept-page canvas {
+    display: block;
+  }
   /* A 24px-wide target (WCAG 2.5.8) around a grip of two short ridges, centred in the gutter beside the page: a
      splitter's grip, not the single long pill of the page's scrollbar thumb beside it. Pointed at or focused it takes
      the accent and grows; held, it grows further, so a drag is drawn apart from a hover. Focus rings the grip itself,
      so the ring stays in the gutter, clear of the page's edge and the selection on it. */
-  .frame-handle { position: absolute; top: 50%; width: 24px; height: 54px; margin-top: -27px; border-radius: var(--r-sm); cursor: ew-resize; display: grid; place-items: center; z-index: 4; color: var(--text-3); outline: none; }
-  .frame-handle::after { content: ''; width: 6px; height: 24px; border-radius: 1px; background: linear-gradient(to right, currentColor 0 2px, transparent 2px 4px, currentColor 4px); transition: height 100ms ease-out; }
-  .frame-handle:hover, .frame-handle.dragging, .frame-handle:focus-visible { color: var(--accent); }
-  .frame-handle:hover::after, .frame-handle:focus-visible::after { height: 30px; }
-  .frame-handle.dragging::after { height: 40px; }
-  .frame-handle:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
-  @media (prefers-reduced-motion: reduce) { .frame-handle::after { transition: none; } }
-  .frame-handle.right { right: -25px; }
-  .frame-handle.left { left: -25px; }
+  .frame-handle {
+    position: absolute;
+    top: 50%;
+    width: 24px;
+    height: 54px;
+    margin-top: -27px;
+    border-radius: var(--r-sm);
+    cursor: ew-resize;
+    display: grid;
+    place-items: center;
+    z-index: 4;
+    color: var(--text-3);
+    outline: none;
+  }
+  .frame-handle::after {
+    content: '';
+    width: 6px;
+    height: 24px;
+    border-radius: 1px;
+    background: linear-gradient(to right, currentColor 0 2px, transparent 2px 4px, currentColor 4px);
+    transition: height 100ms ease-out;
+  }
+  .frame-handle:hover,
+  .frame-handle.dragging,
+  .frame-handle:focus-visible {
+    color: var(--accent);
+  }
+  .frame-handle:hover::after,
+  .frame-handle:focus-visible::after {
+    height: 30px;
+  }
+  .frame-handle.dragging::after {
+    height: 40px;
+  }
+  .frame-handle:focus-visible::after {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .frame-handle::after {
+      transition: none;
+    }
+  }
+  .frame-handle.right {
+    right: -25px;
+  }
+  .frame-handle.left {
+    left: -25px;
+  }
   /* The strip above the page: the same 28px row a parked chip uses, so the two sit on one line. The width label is
      on the right (size, screen size, zoom); the page's own status, while another page opens, on the left. */
-  .frame-width-label { position: absolute; top: -34px; right: 0; height: 28px; display: flex; align-items: center; justify-content: flex-end; font-size: 12px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .frame-width-label b { color: var(--text); font-weight: 600; }
-  .frame-width-label .sep { margin: 0 5px; color: var(--text-3); }
+  .frame-width-label {
+    position: absolute;
+    top: -34px;
+    right: 0;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .frame-width-label b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .frame-width-label .sep {
+    margin: 0 5px;
+    color: var(--text-3);
+  }
   /* While the frame is resized, the readout is the feedback (at Fit the page edge may not move): it takes the accent. */
-  .frame-width-label.live, .frame-width-label.live b { color: var(--accent-text); }
-  .frame-width-label.measure { visibility: hidden; pointer-events: none; }
-  .frame-width-label.measure > span { position: absolute; right: 0; display: inline-flex; align-items: center; }
-  .frame-status { position: absolute; top: -34px; left: 0; height: 28px; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
-  .frame-status { overflow: hidden; }
-  .frame-status .spinner { width: 13px; height: 13px; }
-  .frame-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .frame-status.empty { gap: 10px; color: var(--text); }
+  .frame-width-label.live,
+  .frame-width-label.live b {
+    color: var(--accent-text);
+  }
+  .frame-width-label.measure {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .frame-width-label.measure > span {
+    position: absolute;
+    right: 0;
+    display: inline-flex;
+    align-items: center;
+  }
+  .frame-status {
+    position: absolute;
+    top: -34px;
+    left: 0;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .frame-status {
+    overflow: hidden;
+  }
+  .frame-status .spinner {
+    width: 13px;
+    height: 13px;
+  }
+  .frame-status > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .frame-status.empty {
+    gap: 10px;
+    color: var(--text);
+  }
   /* The words go first, then the actions shrink, clipped with an ellipsis: an action is never cut off unseen. */
-  .frame-status.empty > span { flex-shrink: 1000; }
-  .frame-status.empty .link-btn { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 4px; min-height: 24px; }
-  .frame-status.empty .link-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .frame-status.empty .link-btn svg { flex: none; width: 13px; height: 13px; }
-  .overlay-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+  .frame-status.empty > span {
+    flex-shrink: 1000;
+  }
+  .frame-status.empty .link-btn {
+    display: inline-flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+  }
+  .frame-status.empty .link-btn span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .frame-status.empty .link-btn svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+  .overlay-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 3;
+  }
   /* Outlines are clipped to the page so they never spill onto the pasteboard. */
-  .overlay-clip { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; }
-  .ov-box { position: absolute; pointer-events: none; border-radius: 2px; }
+  .overlay-clip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 6px;
+  }
+  .ov-box {
+    position: absolute;
+    pointer-events: none;
+    border-radius: 2px;
+  }
   /* One selection colour (--select), drawn between opaque keylines (ink outside, white inside) so the outline
      holds at 3:1 on any page, including one that uses the same blue. All of it is drawn inside the box, so a
      full-width section keeps its ink edge where the page clips it. Hover is thinner than selection; related
@@ -57,99 +238,400 @@
   /* Hover is a 2px hairline pair: white outside, a deep shade of the hover colour inside (3:1 on a mid-grey #8d8d8d,
      the white on anything darker). On any page colour one of the two holds 3:1, it stays lighter than the 4px
      selection, and the white outer edge keeps it a separate ring where it meets a selection (whose ink is outside). */
-  .ov-hover { --hover-c: #1766c0; --hover-edge: color-mix(in srgb, var(--hover-c) 45%, #101828); box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 2px var(--hover-edge); }
-  .editor.defining .ov-hover { --hover-c: var(--select); }
-  .ov-selected { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 3px var(--select), inset 0 0 0 4px #fff; }
-  .ov-selected.dim { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 1.5px dashed var(--select); outline-offset: -2.5px; }
+  .ov-hover {
+    --hover-c: #1766c0;
+    --hover-edge: color-mix(in srgb, var(--hover-c) 45%, #101828);
+    box-shadow:
+      inset 0 0 0 1px #fff,
+      inset 0 0 0 2px var(--hover-edge);
+  }
+  .editor.defining .ov-hover {
+    --hover-c: var(--select);
+  }
+  .ov-selected {
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 3px var(--select),
+      inset 0 0 0 4px #fff;
+  }
+  .ov-selected.dim {
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 4px #fff;
+    outline: 1.5px dashed var(--select);
+    outline-offset: -2.5px;
+  }
   /* Text being edited on the page: a heavier band of the selection colour, so "typing here" reads apart from
      "selected" on any page. Drawn inside the box, like the selection, in a box exactly as wide as the ring around the
      words being typed (Canvas.tsx): it covers neither them nor the caret, and reaches no further onto the text beside,
      such as an eyebrow right above a heading (#3768). */
-  .ov-selected.editing { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px var(--select), inset 0 0 0 5px #fff; }
+  .ov-selected.editing {
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 4px var(--select),
+      inset 0 0 0 5px #fff;
+  }
   /* An element just inserted (issue #509): its outline arrives with a wash and a thicker ring that settle into the
      ordinary one, so the insertion is seen to land wherever it went on the page. Without motion, the same, held still. */
-  .ov-selected.arriving { animation: ov-arrive 1.2s ease-out 1; }
+  .ov-selected.arriving {
+    animation: ov-arrive 1.2s ease-out 1;
+  }
   @keyframes ov-arrive {
-    0%, 30% { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 6px var(--select), inset 0 0 0 7px #fff; background: color-mix(in srgb, var(--select) 16%, transparent); }
-    100% { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 3px var(--select), inset 0 0 0 4px #fff; background: transparent; }
+    0%,
+    30% {
+      box-shadow:
+        inset 0 0 0 1px #101828,
+        inset 0 0 0 6px var(--select),
+        inset 0 0 0 7px #fff;
+      background: color-mix(in srgb, var(--select) 16%, transparent);
+    }
+    100% {
+      box-shadow:
+        inset 0 0 0 1px #101828,
+        inset 0 0 0 3px var(--select),
+        inset 0 0 0 4px #fff;
+      background: transparent;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
-    .ov-selected.arriving { animation: none; box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 6px var(--select), inset 0 0 0 7px #fff; background: color-mix(in srgb, var(--select) 12%, transparent); }
+    .ov-selected.arriving {
+      animation: none;
+      box-shadow:
+        inset 0 0 0 1px #101828,
+        inset 0 0 0 6px var(--select),
+        inset 0 0 0 7px #fff;
+      background: color-mix(in srgb, var(--select) 12%, transparent);
+    }
   }
   /* What a drag is moving stays marked in place: dashed, on a faint tint of the selection colour. */
   /* While the page draws the selection's outline as it scrolls (#1307), the editor's own, and its controls on it that
      would trail the page's, keep out of sight (and out of the pointer's way) until it stops; a control in use stays. */
-  .ov-selected.paged { box-shadow: none; }
-  .overlay-layer.paged .ov-add-at:not(:focus-within) > *, .overlay-layer.paged .ov-space-group:not(:focus-within), .overlay-layer.paged:not(:has(.ov-space-group:focus-within)) .ov-space-band { opacity: 0; }
-  .overlay-layer.paged .ov-add-at:not(:focus-within) > *, .overlay-layer.paged .ov-space-group:not(:focus-within) * { pointer-events: none; }
-  .ov-selected.moving { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 2px dashed var(--select); outline-offset: -3px; background: color-mix(in srgb, var(--select) 8%, transparent); }
+  .ov-selected.paged {
+    box-shadow: none;
+  }
+  .overlay-layer.paged .ov-add-at:not(:focus-within) > *,
+  .overlay-layer.paged .ov-space-group:not(:focus-within),
+  .overlay-layer.paged:not(:has(.ov-space-group:focus-within)) .ov-space-band {
+    opacity: 0;
+  }
+  .overlay-layer.paged .ov-add-at:not(:focus-within) > *,
+  .overlay-layer.paged .ov-space-group:not(:focus-within) * {
+    pointer-events: none;
+  }
+  .ov-selected.moving {
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 4px #fff;
+    outline: 2px dashed var(--select);
+    outline-offset: -3px;
+    background: color-mix(in srgb, var(--select) 8%, transparent);
+  }
   /* Forced colours remove box-shadows, so the marks are drawn as outlines in system colours: the selection a solid
      SelectedItem ring (double while text is edited, dashed while dimmed or moved, as above; kept while the page scrolls,
      as the page's own ring is a shadow too), hover a thin CanvasText one, its label a CanvasText-edged tab. */
   @media (forced-colors: active) {
-    .ov-hover { outline: 2px solid CanvasText; outline-offset: -2px; }
-    .ov-selected { outline: 3px solid SelectedItem; outline-offset: -3px; }
-    .ov-selected.editing { outline-style: double; outline-width: 4px; outline-offset: -4px; }
-    .ov-selected.dim, .ov-selected.moving { outline-style: dashed; outline-color: SelectedItem; }
+    .ov-hover {
+      outline: 2px solid CanvasText;
+      outline-offset: -2px;
+    }
+    .ov-selected {
+      outline: 3px solid SelectedItem;
+      outline-offset: -3px;
+    }
+    .ov-selected.editing {
+      outline-style: double;
+      outline-width: 4px;
+      outline-offset: -4px;
+    }
+    .ov-selected.dim,
+    .ov-selected.moving {
+      outline-style: dashed;
+      outline-color: SelectedItem;
+    }
     /* The preview's resize grips, in the gutter: system colours, the accent's place taken by Highlight. */
-    .frame-handle { color: CanvasText; }
-    .frame-handle:is(:hover, .dragging, :focus-visible) { color: Highlight; }
+    .frame-handle {
+      color: CanvasText;
+    }
+    .frame-handle:is(:hover, .dragging, :focus-visible) {
+      color: Highlight;
+    }
   }
   /* Spacing handles. One colour, the selection's (green on a shared header or footer), with the kind told by shape:
      padding a solid bar inside the box, margin a hollow bar outside it, a gap two parallel lines, a column divider an
      ink grip with two dots, a max width an I-beam on the box's edge. Each sits between white and ink keylines so it
      holds on any page, in a 24px square target (WCAG 2.5.8). The band being pointed at, focused or dragged is lit,
      edged the same way; the readout beside the handle names the value. */
-  .ov-space-group { position: absolute; inset: 0; pointer-events: none; }
-  .ov-space-handle { --focus: var(--select); --kl: 0 0 0 1px #fff, 0 0 0 2px #101828; position: absolute; display: grid; place-items: center; width: 24px; height: 24px; transform: translate(-50%, -50%); border-radius: var(--r-sm); pointer-events: auto; cursor: ns-resize; z-index: 1; touch-action: none; outline: none; }
-  .ov-space-handle.x { cursor: ew-resize; }
+  .ov-space-group {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .ov-space-handle {
+    --focus: var(--select);
+    --kl: 0 0 0 1px #fff, 0 0 0 2px #101828;
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    transform: translate(-50%, -50%);
+    border-radius: var(--r-sm);
+    pointer-events: auto;
+    cursor: ns-resize;
+    z-index: 1;
+    touch-action: none;
+    outline: none;
+  }
+  .ov-space-handle.x {
+    cursor: ew-resize;
+  }
   /* A bar is a grab bar, long for its weight (6:1), so beside the round + it never reads as a minus sign; its target
      runs its length. */
-  .ov-space-handle.y:not(.split, .width) { width: 32px; }
-  .ov-space-handle.x:not(.split, .width) { height: 32px; }
-  .ov-space-handle::before { content: ''; box-sizing: border-box; width: 24px; height: 4px; border-radius: 2px; background: var(--select); box-shadow: var(--kl); transition: width 80ms ease-out, height 80ms ease-out; }
-  .ov-space-handle.x::before { width: 4px; height: 24px; }
-  .ov-space-handle:hover::before, .ov-space-handle.active::before, .ov-space-handle:focus-visible::before { width: 30px; height: 6px; border-radius: 3px; }
-  .ov-space-handle.x:hover::before, .ov-space-handle.x.active::before, .ov-space-handle.x:focus-visible::before { width: 6px; height: 30px; }
-  .ov-space-handle.margin::before { height: 7px; border-radius: 3.5px; background: #fff; box-shadow: inset 0 0 0 2px var(--select), 0 0 0 1px #101828; }
-  .ov-space-handle.margin:hover::before, .ov-space-handle.margin.active::before, .ov-space-handle.margin:focus-visible::before { height: 8px; }
-  .ov-space-handle.gap::before { height: 6px; border-radius: 1px; background: linear-gradient(var(--select) 0 2px, #fff 2px 4px, var(--select) 4px); }
-  .ov-space-handle.gap.x::before { width: 6px; height: 24px; background: linear-gradient(to right, var(--select) 0 2px, #fff 2px 4px, var(--select) 4px); }
-  .ov-space-handle.gap:hover::before, .ov-space-handle.gap.active::before, .ov-space-handle.gap:focus-visible::before { height: 7px; }
-  .ov-space-handle.gap.x:hover::before, .ov-space-handle.gap.x.active::before, .ov-space-handle.gap.x:focus-visible::before { width: 7px; height: 30px; }
-  .ov-space-handle.split::before { width: 8px; height: 20px; border-radius: 3px; background: radial-gradient(circle at 50% 36%, #fff 1.3px, transparent 1.8px), radial-gradient(circle at 50% 64%, #fff 1.3px, transparent 1.8px), #101828; box-shadow: 0 0 0 1px #fff, 0 0 0 2px #101828; }
-  .ov-space-handle.split:hover::before, .ov-space-handle.split.active::before, .ov-space-handle.split:focus-visible::before { width: 9px; height: 22px; }
+  .ov-space-handle.y:not(.split, .width) {
+    width: 32px;
+  }
+  .ov-space-handle.x:not(.split, .width) {
+    height: 32px;
+  }
+  .ov-space-handle::before {
+    content: '';
+    box-sizing: border-box;
+    width: 24px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--select);
+    box-shadow: var(--kl);
+    transition:
+      width 80ms ease-out,
+      height 80ms ease-out;
+  }
+  .ov-space-handle.x::before {
+    width: 4px;
+    height: 24px;
+  }
+  .ov-space-handle:hover::before,
+  .ov-space-handle.active::before,
+  .ov-space-handle:focus-visible::before {
+    width: 30px;
+    height: 6px;
+    border-radius: 3px;
+  }
+  .ov-space-handle.x:hover::before,
+  .ov-space-handle.x.active::before,
+  .ov-space-handle.x:focus-visible::before {
+    width: 6px;
+    height: 30px;
+  }
+  .ov-space-handle.margin::before {
+    height: 7px;
+    border-radius: 3.5px;
+    background: #fff;
+    box-shadow:
+      inset 0 0 0 2px var(--select),
+      0 0 0 1px #101828;
+  }
+  .ov-space-handle.margin:hover::before,
+  .ov-space-handle.margin.active::before,
+  .ov-space-handle.margin:focus-visible::before {
+    height: 8px;
+  }
+  .ov-space-handle.gap::before {
+    height: 6px;
+    border-radius: 1px;
+    background: linear-gradient(var(--select) 0 2px, #fff 2px 4px, var(--select) 4px);
+  }
+  .ov-space-handle.gap.x::before {
+    width: 6px;
+    height: 24px;
+    background: linear-gradient(to right, var(--select) 0 2px, #fff 2px 4px, var(--select) 4px);
+  }
+  .ov-space-handle.gap:hover::before,
+  .ov-space-handle.gap.active::before,
+  .ov-space-handle.gap:focus-visible::before {
+    height: 7px;
+  }
+  .ov-space-handle.gap.x:hover::before,
+  .ov-space-handle.gap.x.active::before,
+  .ov-space-handle.gap.x:focus-visible::before {
+    width: 7px;
+    height: 30px;
+  }
+  .ov-space-handle.split::before {
+    width: 8px;
+    height: 20px;
+    border-radius: 3px;
+    background:
+      radial-gradient(circle at 50% 36%, #fff 1.3px, transparent 1.8px), radial-gradient(circle at 50% 64%, #fff 1.3px, transparent 1.8px),
+      #101828;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+  }
+  .ov-space-handle.split:hover::before,
+  .ov-space-handle.split.active::before,
+  .ov-space-handle.split:focus-visible::before {
+    width: 9px;
+    height: 22px;
+  }
   /* The I-beam's keylines follow its shape: a drop shadow each way, white then ink. */
-  .ov-space-handle.width::before { width: 10px; height: 18px; border-radius: 0; background: linear-gradient(var(--select), var(--select)) center / 4px 100% no-repeat, linear-gradient(var(--select), var(--select)) top / 100% 3px no-repeat, linear-gradient(var(--select), var(--select)) bottom / 100% 3px no-repeat; box-shadow: none; filter: drop-shadow(1px 0 #fff) drop-shadow(-1px 0 #fff) drop-shadow(0 1px #fff) drop-shadow(0 -1px #fff) drop-shadow(1px 0 #101828) drop-shadow(-1px 0 #101828) drop-shadow(0 1px #101828) drop-shadow(0 -1px #101828); }
-  .ov-space-handle.width:hover::before, .ov-space-handle.width.active::before, .ov-space-handle.width:focus-visible::before { width: 12px; height: 22px; }
+  .ov-space-handle.width::before {
+    width: 10px;
+    height: 18px;
+    border-radius: 0;
+    background:
+      linear-gradient(var(--select), var(--select)) center / 4px 100% no-repeat,
+      linear-gradient(var(--select), var(--select)) top / 100% 3px no-repeat,
+      linear-gradient(var(--select), var(--select)) bottom / 100% 3px no-repeat;
+    box-shadow: none;
+    filter: drop-shadow(1px 0 #fff) drop-shadow(-1px 0 #fff) drop-shadow(0 1px #fff) drop-shadow(0 -1px #fff) drop-shadow(1px 0 #101828)
+      drop-shadow(-1px 0 #101828) drop-shadow(0 1px #101828) drop-shadow(0 -1px #101828);
+  }
+  .ov-space-handle.width:hover::before,
+  .ov-space-handle.width.active::before,
+  .ov-space-handle.width:focus-visible::before {
+    width: 12px;
+    height: 22px;
+  }
   /* Focus: the house 2px --focus ring, 2px out, with white inside it and ink outside so it holds on the page. */
-  .ov-space-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 2px #fff, 0 0 0 5px #101828; }
-  @media (prefers-reduced-motion: reduce) { .ov-space-handle::before { transition: none; } }
+  .ov-space-handle:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 5px #101828;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ov-space-handle::before {
+      transition: none;
+    }
+  }
   /* Bands: a tint of the selection colour edged with the overlay's keylines, ink outside and white inside, so the
      edge holds 3:1 on any page; margin hatched and a gap dotted, as their handles differ. A side with no space, or a
      moving max-width edge, is a 2px selection-colour line between the same keylines. */
-  .ov-space-band { position: absolute; pointer-events: none; background: color-mix(in srgb, var(--select) 18%, transparent); box-shadow: inset 0 0 0 1px #101828; outline: 1px solid #fff; outline-offset: -2px; }
-  .ov-space-band.margin { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--select) 55%, transparent) 0 1.5px, color-mix(in srgb, var(--select) 12%, transparent) 1.5px 6px); }
-  .ov-space-band.gap { background: radial-gradient(color-mix(in srgb, var(--select) 70%, transparent) 1px, transparent 1.5px) 0 0 / 5px 5px, color-mix(in srgb, var(--select) 14%, transparent); }
+  .ov-space-band {
+    position: absolute;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--select) 18%, transparent);
+    box-shadow: inset 0 0 0 1px #101828;
+    outline: 1px solid #fff;
+    outline-offset: -2px;
+  }
+  .ov-space-band.margin {
+    background: repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--select) 55%, transparent) 0 1.5px,
+      color-mix(in srgb, var(--select) 12%, transparent) 1.5px 6px
+    );
+  }
+  .ov-space-band.gap {
+    background:
+      radial-gradient(color-mix(in srgb, var(--select) 70%, transparent) 1px, transparent 1.5px) 0 0 / 5px 5px,
+      color-mix(in srgb, var(--select) 14%, transparent);
+  }
   /* The two columns a divider trades between: edged like the other bands, with no tint over their content. */
-  .ov-space-band.split { background: none; }
-  .ov-space-band.edge { background: var(--select); box-shadow: 0 0 0 1px #fff, 0 0 0 2px #101828; outline: none; }
-  .ov-space-hud { position: absolute; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 24px; box-sizing: border-box; padding: 2px 8px; border-radius: var(--r-sm); background: #101828; color: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; z-index: 2; box-shadow: 0 0 0 1px #fff, 0 4px 12px -4px rgb(16 24 40 / 0.45); }
-  .ov-space-hud .what, .ov-space-hud .was, .ov-space-hud .hint { font-weight: 400; color: rgb(255 255 255 / 0.72); }
-  .ov-space-hud > span { line-height: 20px; }
-  .ov-space-hud .main { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+  .ov-space-band.split {
+    background: none;
+  }
+  .ov-space-band.edge {
+    background: var(--select);
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+    outline: none;
+  }
+  .ov-space-hud {
+    position: absolute;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+    min-height: 24px;
+    box-sizing: border-box;
+    padding: 2px 8px;
+    border-radius: var(--r-sm);
+    background: #101828;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 2;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 4px 12px -4px rgb(16 24 40 / 0.45);
+  }
+  .ov-space-hud .what,
+  .ov-space-hud .was,
+  .ov-space-hud .hint {
+    font-weight: 400;
+    color: rgb(255 255 255 / 0.72);
+  }
+  .ov-space-hud > span {
+    line-height: 20px;
+  }
+  .ov-space-hud .main {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+  }
   /* Stacked: the hint on a line of its own under the value, where only a narrower readout fits. */
-  .ov-space-hud.stacked { flex-direction: column; align-items: flex-start; padding: 3px 8px; }
-  .ov-space-hud.stacked .hint { margin-left: 0; padding-left: 0; border-left: 0; }
-  .ov-space-hud .hint { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; padding-left: 8px; border-left: 1px solid rgb(255 255 255 / 0.24); }
-  .ov-space-hud .hint.on { color: #fff; font-weight: 600; }
-  .ov-space-hud kbd { font: inherit; font-size: 11px; line-height: 16px; padding: 0 4px; border-radius: var(--r-xs); color: #fff; background: rgb(255 255 255 / 0.14); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.32); }
+  .ov-space-hud.stacked {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 3px 8px;
+  }
+  .ov-space-hud.stacked .hint {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+  .ov-space-hud .hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 2px;
+    padding-left: 8px;
+    border-left: 1px solid rgb(255 255 255 / 0.24);
+  }
+  .ov-space-hud .hint.on {
+    color: #fff;
+    font-weight: 600;
+  }
+  .ov-space-hud kbd {
+    font: inherit;
+    font-size: 11px;
+    line-height: 16px;
+    padding: 0 4px;
+    border-radius: var(--r-xs);
+    color: #fff;
+    background: rgb(255 255 255 / 0.14);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.32);
+  }
   /* Pointed at, the name waits a moment, so sweeping the pointer across the page stays quiet; focused, it is at once. */
-  .ov-space-hud.hover { animation: ov-hud-wait 1ms linear 350ms both; pointer-events: auto; }
-  @keyframes ov-hud-wait { from { visibility: hidden; } to { visibility: visible; } }
+  .ov-space-hud.hover {
+    animation: ov-hud-wait 1ms linear 350ms both;
+    pointer-events: auto;
+  }
+  @keyframes ov-hud-wait {
+    from {
+      visibility: hidden;
+    }
+    to {
+      visibility: visible;
+    }
+  }
   /* The list item open in the inspector: a dashed outline on a faint tint, so it reads as "being edited" inside the
      selected section without competing with the selection itself. */
-  .ov-revealed { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 2px dashed var(--select); outline-offset: -3px; background: color-mix(in srgb, var(--select) 7%, transparent); }
+  .ov-revealed {
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 4px #fff;
+    outline: 2px dashed var(--select);
+    outline-offset: -3px;
+    background: color-mix(in srgb, var(--select) 7%, transparent);
+  }
   /* The hover label names what a click would select: the kind glyph Layers and the chip use, then the name. It is a
      tab on the hover outline, not a badge beside it: its 1px edge lies on the outline's inner keyline and continues it,
      the corners where it meets the outline are square and the one free corner is --r-xs, and it casts no shadow.
@@ -159,22 +641,77 @@
      because a solid fill is the selection's. The deep edge holds 3:1 on a pale or mid-grey page, the pale face on a
      dark one. It is never wider than the room its side of the frame (or, inside, its box) leaves (Canvas.tsx), and a
      name too long for it ends in an ellipsis. */
-  .ov-label { position: absolute; display: inline-flex; align-items: center; gap: 4px; max-width: 220px; height: 20px; padding: 0 6px 0 5px; border: 1px solid var(--hover-edge); border-radius: 0 0 var(--r-xs) 0; font-size: 12px; font-weight: 600; line-height: 1; color: var(--hover-edge); background: color-mix(in srgb, var(--hover-c) 8%, #fff); white-space: nowrap; pointer-events: none; }
-  .ov-label > svg { width: 12px; height: 12px; flex: none; stroke-width: 2; }
+  .ov-label {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 220px;
+    height: 20px;
+    padding: 0 6px 0 5px;
+    border: 1px solid var(--hover-edge);
+    border-radius: 0 0 var(--r-xs) 0;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--hover-edge);
+    background: color-mix(in srgb, var(--hover-c) 8%, #fff);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .ov-label > svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    stroke-width: 2;
+  }
   /* A line tall enough for descenders, which the ellipsis's clip would otherwise shave. */
-  .ov-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 16px; }
-  .ov-label.right { border-radius: 0 0 0 var(--r-xs); }
-  .ov-label.pinned { border-radius: 0 var(--r-xs) var(--r-xs) 0; }
-  .ov-label.pinned.right { border-radius: var(--r-xs) 0 0 var(--r-xs); }
+  .ov-label-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 16px;
+  }
+  .ov-label.right {
+    border-radius: 0 0 0 var(--r-xs);
+  }
+  .ov-label.pinned {
+    border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  }
+  .ov-label.pinned.right {
+    border-radius: var(--r-xs) 0 0 var(--r-xs);
+  }
   /* Outside its element it is hoverable (WCAG 1.4.13). */
-  .ov-label.outside { border-radius: var(--r-xs) var(--r-xs) 0 0; pointer-events: auto; cursor: default; }
-  .ov-label.outside.below { border-radius: 0 0 var(--r-xs) var(--r-xs); }
+  .ov-label.outside {
+    border-radius: var(--r-xs) var(--r-xs) 0 0;
+    pointer-events: auto;
+    cursor: default;
+  }
+  .ov-label.outside.below {
+    border-radius: 0 0 var(--r-xs) var(--r-xs);
+  }
   /* A bridge from the tab into its element, across the room a part's outline keeps round it, so the pointer reaches
      the name without crossing other parts of the page. */
-  .ov-label.outside::after { content: ''; position: absolute; left: -1px; right: -1px; top: 100%; height: 8px; }
-  .ov-label.outside.below::after { top: auto; bottom: 100%; }
+  .ov-label.outside::after {
+    content: '';
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    top: 100%;
+    height: 8px;
+  }
+  .ov-label.outside.below::after {
+    top: auto;
+    bottom: 100%;
+  }
   /* Forced colours drop the tint: a CanvasText-edged tab, after the rules above so it wins. */
-  @media (forced-colors: active) { .ov-label { border-color: CanvasText; color: CanvasText; background: Canvas; } }
+  @media (forced-colors: active) {
+    .ov-label {
+      border-color: CanvasText;
+      color: CanvasText;
+      background: Canvas;
+    }
+  }
   /* The canvas's Add buttons (#387): a small + on a section's top or bottom edge, or inset in a container's lower
      trailing corner (outside it, off that corner, where the box is too small to hold one without hiding it), opening
      a short list of what fits there. The kind is told by shape before it is pressed: an edge + is a round dot on the
@@ -184,74 +721,328 @@
      overlay marks do; pointed at or open it lifts. Open, it takes the raised face (white, its glyph
      turned to a close mark); keyboard focus is the house 2px ring, 2px clear of the rim, wrapped white then ink.
      Keep the Add target above a spacing handle when their hit areas overlap on a small page. */
-  .ov-add-at { display: contents; }
-  .ov-add { --focus: var(--select); --add-rim: 0 0 0 1px #fff, 0 0 0 2px #101828; --add-lift: 0 2px 6px rgb(16 24 40 / 0.3); position: absolute; z-index: 2; display: grid; place-items: center; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border: 0; border-radius: 50%; background: var(--select); color: #fff; box-shadow: var(--add-rim); pointer-events: auto; cursor: pointer; outline: none; transition: background-color 90ms ease-out, box-shadow 90ms ease-out, color 90ms ease-out; }
-  .ov-add.inside { border-radius: var(--r-sm); }
+  .ov-add-at {
+    display: contents;
+  }
+  .ov-add {
+    --focus: var(--select);
+    --add-rim: 0 0 0 1px #fff, 0 0 0 2px #101828;
+    --add-lift: 0 2px 6px rgb(16 24 40 / 0.3);
+    position: absolute;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--select);
+    color: #fff;
+    box-shadow: var(--add-rim);
+    pointer-events: auto;
+    cursor: pointer;
+    outline: none;
+    transition:
+      background-color 90ms ease-out,
+      box-shadow 90ms ease-out,
+      color 90ms ease-out;
+  }
+  .ov-add.inside {
+    border-radius: var(--r-sm);
+  }
   /* A 32px target round a 22px face (WCAG 2.5.8), square so it holds a full 24px square. */
-  .ov-add::after { content: ''; position: absolute; inset: -5px; border-radius: var(--r-sm); }
-  .ov-add svg { width: 14px; height: 14px; stroke-width: 2.6; transition: rotate 120ms ease-out; }
-  .ov-add:hover { background: color-mix(in srgb, var(--select) 78%, #101828); box-shadow: var(--add-rim), var(--add-lift); }
-  .ov-add:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; box-shadow: var(--add-rim), 0 0 0 4px #fff, 0 0 0 7px #101828; }
-  .ov-add[aria-expanded='true'] { background: #fff; color: var(--select); transform: none; box-shadow: 0 0 0 2px var(--select), 0 0 0 3px #fff, 0 0 0 4px #101828, var(--add-lift); }
-  .ov-add[aria-expanded='true'] svg { rotate: 45deg; }
+  .ov-add::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: var(--r-sm);
+  }
+  .ov-add svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2.6;
+    transition: rotate 120ms ease-out;
+  }
+  .ov-add:hover {
+    background: color-mix(in srgb, var(--select) 78%, #101828);
+    box-shadow: var(--add-rim), var(--add-lift);
+  }
+  .ov-add:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 4px;
+    box-shadow:
+      var(--add-rim),
+      0 0 0 4px #fff,
+      0 0 0 7px #101828;
+  }
+  .ov-add[aria-expanded='true'] {
+    background: #fff;
+    color: var(--select);
+    transform: none;
+    box-shadow:
+      0 0 0 2px var(--select),
+      0 0 0 3px #fff,
+      0 0 0 4px #101828,
+      var(--add-lift);
+  }
+  .ov-add[aria-expanded='true'] svg {
+    rotate: 45deg;
+  }
   /* Where it lands. An edge's line is twice the selection's blue and keylined, so it reads apart from the outline it
      lies on; an inside +'s box takes a band's tint, edged as the spacing bands are. */
-  .ov-add-mark { position: absolute; pointer-events: none; opacity: 0; transition: opacity 90ms ease-out; }
-  .ov-add-mark.line { height: 4px; margin-top: -2px; background: var(--select); box-shadow: 0 0 0 1px #fff, 0 0 0 2px #101828; }
-  .ov-add-mark.zone { background: color-mix(in srgb, var(--select) 14%, transparent); box-shadow: inset 0 0 0 1px #101828; outline: 1px solid #fff; outline-offset: -2px; }
-  .ov-add:is(:hover, :focus-visible, [aria-expanded='true']) + .ov-add-mark { opacity: 1; }
-  @media (prefers-reduced-motion: reduce) { .ov-add, .ov-add svg, .ov-add-mark { transition: none; } }
+  .ov-add-mark {
+    position: absolute;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 90ms ease-out;
+  }
+  .ov-add-mark.line {
+    height: 4px;
+    margin-top: -2px;
+    background: var(--select);
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+  }
+  .ov-add-mark.zone {
+    background: color-mix(in srgb, var(--select) 14%, transparent);
+    box-shadow: inset 0 0 0 1px #101828;
+    outline: 1px solid #fff;
+    outline-offset: -2px;
+  }
+  .ov-add:is(:hover, :focus-visible, [aria-expanded='true']) + .ov-add-mark {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ov-add,
+    .ov-add svg,
+    .ov-add-mark {
+      transition: none;
+    }
+  }
   /* The quick insert list an Add button opens (the canvas's, or a slot's in the Inspector). A popover at the menus'
      level (z-index as .menu), built from the house pieces: the .input field, .menu-item rows with the command menu's
      highlight (the accent tint and the 2px inset focus outline on the row Enter adds), .menu-label headings that stay
      at the top as their group scrolls under them, and Insert's own section sketches. The 8px gutter keeps the field's
      focus ring inside the popover. */
-  .quick-insert-veil { position: fixed; inset: 0; z-index: calc(var(--z-popover) - 1); }
-  .quick-insert { position: fixed; z-index: var(--z-popover); display: flex; flex-direction: column; width: 304px; max-width: calc(100vw - 16px); padding: 8px; border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); animation: pop-in 120ms ease-out; }
-  .quick-insert .qi-title { padding: 0 2px 8px; overflow: hidden; font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; text-overflow: ellipsis; }
-  .quick-insert .qi-search { position: relative; }
-  .quick-insert .qi-search > svg { position: absolute; left: 9px; top: 50%; translate: 0 -50%; width: 15px; height: 15px; color: var(--text-3); pointer-events: none; }
-  .quick-insert .qi-search .input { padding-left: 31px; }
-  .quick-insert .qi-search:has(.qi-clear) .input { padding-right: 32px; }
-  .quick-insert .qi-clear { position: absolute; right: 4px; top: 50%; translate: 0 -50%; width: 24px; height: 24px; color: var(--text-3); }
-  .quick-insert .qi-clear svg { width: 14px; height: 14px; }
-  .quick-insert .qi-clear:hover { color: var(--text); }
-  .quick-insert .qi-list { max-height: var(--qi-list-max, 345px); margin: 8px -4px 0 0; padding: 0 3px 0 0; overflow: hidden auto; scrollbar-gutter: stable; scroll-padding: 0 0 2px; }
+  .quick-insert-veil {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-popover) - 1);
+  }
+  .quick-insert {
+    position: fixed;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    width: 304px;
+    max-width: calc(100vw - 16px);
+    padding: 8px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    animation: pop-in 120ms ease-out;
+  }
+  .quick-insert .qi-title {
+    padding: 0 2px 8px;
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .quick-insert .qi-search {
+    position: relative;
+  }
+  .quick-insert .qi-search > svg {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    translate: 0 -50%;
+    width: 15px;
+    height: 15px;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .quick-insert .qi-search .input {
+    padding-left: 31px;
+  }
+  .quick-insert .qi-search:has(.qi-clear) .input {
+    padding-right: 32px;
+  }
+  .quick-insert .qi-clear {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    translate: 0 -50%;
+    width: 24px;
+    height: 24px;
+    color: var(--text-3);
+  }
+  .quick-insert .qi-clear svg {
+    width: 14px;
+    height: 14px;
+  }
+  .quick-insert .qi-clear:hover {
+    color: var(--text);
+  }
+  .quick-insert .qi-list {
+    max-height: var(--qi-list-max, 345px);
+    margin: 8px -4px 0 0;
+    padding: 0 3px 0 0;
+    overflow: hidden auto;
+    scrollbar-gutter: stable;
+    scroll-padding: 0 0 2px;
+  }
   /* Keyboard scrolling keeps the row Enter adds clear of a stuck heading and its fade. */
-  .quick-insert.headed .qi-list { scroll-padding-top: 38px; }
-  .quick-insert .qi-list:empty { display: none; }
-  .quick-insert .qi-list::-webkit-scrollbar { width: 7px; }
-  .quick-insert .qi-list::-webkit-scrollbar-thumb { border: 1px solid transparent; border-radius: 99px; background: var(--border-control) content-box; }
+  .quick-insert.headed .qi-list {
+    scroll-padding-top: 38px;
+  }
+  .quick-insert .qi-list:empty {
+    display: none;
+  }
+  .quick-insert .qi-list::-webkit-scrollbar {
+    width: 7px;
+  }
+  .quick-insert .qi-list::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 99px;
+    background: var(--border-control) content-box;
+  }
   /* A heading stuck over its group's scrolled rows (marked by the list as it scrolls) draws a hairline and lets the row
      passing under it fade out, as in the command menu, so no sliver of a half-hidden row reads as broken text. */
-  .quick-insert .qi-head { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0; overflow: visible; }
-  .quick-insert .qi-head > span { position: relative; display: block; height: 100%; padding: 8px 8px 4px; overflow: hidden; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; background: var(--raised); }
-  .quick-insert .qi-head::after { content: ''; position: absolute; inset: 100% 0 auto; height: 10px; border-top: 1px solid var(--border); background: linear-gradient(var(--raised), transparent); opacity: 0; pointer-events: none; }
-  .quick-insert .qi-head[data-stuck]::after { opacity: 1; }
-  .quick-insert .qi-group:first-child > .qi-head { height: 22px; }
-  .quick-insert .qi-group:first-child > .qi-head > span { padding-top: 2px; }
-  .quick-insert .qi-group + .qi-group { margin-top: 4px; }
+  .quick-insert .qi-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 28px;
+    padding: 0;
+    overflow: visible;
+  }
+  .quick-insert .qi-head > span {
+    position: relative;
+    display: block;
+    height: 100%;
+    padding: 8px 8px 4px;
+    overflow: hidden;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--raised);
+  }
+  .quick-insert .qi-head::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 10px;
+    border-top: 1px solid var(--border);
+    background: linear-gradient(var(--raised), transparent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .quick-insert .qi-head[data-stuck]::after {
+    opacity: 1;
+  }
+  .quick-insert .qi-group:first-child > .qi-head {
+    height: 22px;
+  }
+  .quick-insert .qi-group:first-child > .qi-head > span {
+    padding-top: 2px;
+  }
+  .quick-insert .qi-group + .qi-group {
+    margin-top: 4px;
+  }
   /* One highlight only: the row Enter adds. A pointer resting on another row does not paint a second one. */
-  .quick-insert .qi-item.focused { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .quick-insert .qi-item:hover:not(.focused) { background: transparent; }
-  .quick-insert .qi-item:hover:not(.focused) svg { color: var(--text-2); }
-  .quick-insert .qi-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .quick-insert .qi-item.focused {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .quick-insert .qi-item:hover:not(.focused) {
+    background: transparent;
+  }
+  .quick-insert .qi-item:hover:not(.focused) svg {
+    color: var(--text-2);
+  }
+  .quick-insert .qi-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
   /* A section's row carries a sketch of its layout, Insert's own, at a size that keeps every bar a whole pixel. */
-  .quick-insert .qi-item.pictured { height: 40px; padding-left: 5px; gap: 10px; }
-  .quick-insert .qi-thumb { width: 44px; height: 30px; background: var(--panel-2); }
-  .quick-insert .qi-thumb .sketch { padding: 4px; gap: 2px; }
-  .quick-insert .qi-thumb .sketch i:not(.hi, .cta, .img, .nest, .slot, .quote) { background: var(--text-3); }
+  .quick-insert .qi-item.pictured {
+    height: 40px;
+    padding-left: 5px;
+    gap: 10px;
+  }
+  .quick-insert .qi-thumb {
+    width: 44px;
+    height: 30px;
+    background: var(--panel-2);
+  }
+  .quick-insert .qi-thumb .sketch {
+    padding: 4px;
+    gap: 2px;
+  }
+  .quick-insert .qi-thumb .sketch i:not(.hi, .cta, .img, .nest, .slot, .quote) {
+    background: var(--text-3);
+  }
   /* A choice its place refused: drawn unavailable, with the reason on its own row, where the choice was made. */
-  .quick-insert .qi-item[aria-disabled='true'], .quick-insert .qi-item[aria-disabled='true'] svg { color: var(--disabled-ink); }
-  .quick-insert .qi-item[aria-disabled='true'] .menu-desc { color: var(--red-ink); }
-  .quick-insert .qi-item.focused[aria-disabled='true'] { background: var(--disabled-fill); outline: 1px solid var(--border-control); outline-offset: -1px; }
-  .quick-insert .qi-item.pictured.described { height: auto; min-height: 40px; padding-block: 5px; align-items: center; }
+  .quick-insert .qi-item[aria-disabled='true'],
+  .quick-insert .qi-item[aria-disabled='true'] svg {
+    color: var(--disabled-ink);
+  }
+  .quick-insert .qi-item[aria-disabled='true'] .menu-desc {
+    color: var(--red-ink);
+  }
+  .quick-insert .qi-item.focused[aria-disabled='true'] {
+    background: var(--disabled-fill);
+    outline: 1px solid var(--border-control);
+    outline-offset: -1px;
+  }
+  .quick-insert .qi-item.pictured.described {
+    height: auto;
+    min-height: 40px;
+    padding-block: 5px;
+    align-items: center;
+  }
   /* Nothing to list: why, and the way on. */
-  .quick-insert .qi-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 2px 2px; font-size: 12px; line-height: 17px; color: var(--text-2); }
-  .quick-insert .qi-title + .qi-empty { padding-top: 2px; }
-  .quick-insert .qi-empty strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text); }
-  .quick-insert .qi-empty .qi-actions { display: flex; gap: 16px; margin-top: 6px; }
-  .quick-insert .qi-empty .btn { margin-top: 8px; }
+  .quick-insert .qi-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 10px 2px 2px;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-2);
+  }
+  .quick-insert .qi-title + .qi-empty {
+    padding-top: 2px;
+  }
+  .quick-insert .qi-empty strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .quick-insert .qi-empty .qi-actions {
+    display: flex;
+    gap: 16px;
+    margin-top: 6px;
+  }
+  .quick-insert .qi-empty .btn {
+    margin-top: 8px;
+  }
   /* The selection chip: name, then grouped actions, as one toolbar, parked in the strip above the page. It is app
      chrome beside the user's page, so it takes the selection colour (--select: blue, green on a shared header or
      footer, plum while defining) and the fixed inks named once on it here, never a chrome token that changes with
@@ -262,81 +1053,372 @@
      with --r-xs corners, concentric with the chip's --r-sm. Its rim and shade are the drag strip's (--drag-rim and
      --drag-shade, below), since the two share the strip above the page. */
   .ov-chip {
-    --chip-ink: #fff; --chip-rule: color-mix(in srgb, #fff 45%, var(--select)); --chip-hover: color-mix(in srgb, #fff 10%, var(--select));
+    --chip-ink: #fff;
+    --chip-rule: color-mix(in srgb, #fff 45%, var(--select));
+    --chip-hover: color-mix(in srgb, #fff 10%, var(--select));
     --chip-off-ink: color-mix(in srgb, #fff 55%, var(--select));
-    position: absolute; display: flex; align-items: center; gap: 1px; height: 28px; padding: 2px; border-radius: var(--r-sm); background: var(--select); color: var(--chip-ink); box-shadow: 0 0 0 1px var(--drag-rim), 0 2px 6px -2px var(--drag-shade); pointer-events: auto; white-space: nowrap; z-index: 1;
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    height: 28px;
+    padding: 2px;
+    border-radius: var(--r-sm);
+    background: var(--select);
+    color: var(--chip-ink);
+    box-shadow:
+      0 0 0 1px var(--drag-rim),
+      0 2px 6px -2px var(--drag-shade);
+    pointer-events: auto;
+    white-space: nowrap;
+    z-index: 1;
   }
-  .ov-chip .name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; height: 24px; padding: 0 6px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.005em; }
-  .ov-chip .grip + .name { padding-left: 0; }
-  .ov-chip .name > svg { width: 14px; height: 14px; flex: none; }
-  .ov-chip .name .label { max-width: 220px; min-width: 24px; overflow: hidden; text-overflow: ellipsis; }
-  .ov-chip .name .ellipsis { overflow: hidden; text-overflow: ellipsis; }
+  .ov-chip .name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+    height: 24px;
+    padding: 0 6px 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+  }
+  .ov-chip .grip + .name {
+    padding-left: 0;
+  }
+  .ov-chip .name > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .ov-chip .name .label {
+    max-width: 220px;
+    min-width: 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ov-chip .name .ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* Context beside the name ("all 3 cards", "Esc to cancel", "2 of 3"): the same white, lighter, and it never shrinks. */
-  .ov-chip .name .of, .ov-chip .name .dot { flex: none; font-weight: 400; }
-  .ov-chip .name .dot { margin: 0 -1px; }
+  .ov-chip .name .of,
+  .ov-chip .name .dot {
+    flex: none;
+    font-weight: 400;
+  }
+  .ov-chip .name .dot {
+    margin: 0 -1px;
+  }
   /* The parent link keeps a 24px target at narrow widths: the part's name gives way first. */
-  .ov-chip .name .of.link { flex: 0 1 auto; display: inline-flex; align-items: center; min-width: 24px; max-width: 160px; height: 24px; overflow: hidden; margin-left: -2px; padding: 0 4px; border: 0; border-radius: var(--r-xs); background: none; color: inherit; font: inherit; font-weight: 400; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-  .ov-chip .chip-sep { width: 1px; height: 14px; margin: 0 3px; flex: none; background: var(--chip-rule); }
-  .ov-chip .icon-btn { width: 24px; height: 24px; flex: none; border-radius: var(--r-xs); background: none; color: var(--chip-ink); }
-  .ov-chip .icon-btn svg { width: 15px; height: 15px; }
-  .ov-chip :is(.icon-btn, .chip-text, .of.link):hover:not([aria-disabled='true'], [aria-expanded='true'], .raised) { background: var(--chip-hover); color: var(--chip-ink); }
+  .ov-chip .name .of.link {
+    flex: 0 1 auto;
+    display: inline-flex;
+    align-items: center;
+    min-width: 24px;
+    max-width: 160px;
+    height: 24px;
+    overflow: hidden;
+    margin-left: -2px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 400;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .ov-chip .chip-sep {
+    width: 1px;
+    height: 14px;
+    margin: 0 3px;
+    flex: none;
+    background: var(--chip-rule);
+  }
+  .ov-chip .icon-btn {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border-radius: var(--r-xs);
+    background: none;
+    color: var(--chip-ink);
+  }
+  .ov-chip .icon-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+  .ov-chip :is(.icon-btn, .chip-text, .of.link):hover:not([aria-disabled='true'], [aria-expanded='true'], .raised) {
+    background: var(--chip-hover);
+    color: var(--chip-ink);
+  }
   /* Unavailable (a move with nowhere to go): it stays in place and focusable, and says why in its tooltip and
      description. No tile: a filled square reads as a pressed key or a hole in the bar. The glyph steps back into the
      scope colour instead, a solid ink (never opacity) that follows blue, green and plum. */
-  .ov-chip .icon-btn[aria-disabled='true'] { background: none; color: var(--chip-off-ink); cursor: default; }
-  .ov-chip .icon-btn.grip { cursor: grab; }
-  .ov-chip .icon-btn.grip:active { cursor: grabbing; }
+  .ov-chip .icon-btn[aria-disabled='true'] {
+    background: none;
+    color: var(--chip-off-ink);
+    cursor: default;
+  }
+  .ov-chip .icon-btn.grip {
+    cursor: grab;
+  }
+  .ov-chip .icon-btn.grip:active {
+    cursor: grabbing;
+  }
   /* Labelled actions (Show, Inspect) are ghost buttons like the icons beside them; Done, the editing chip's one
      answer, and More actions while its menu is open take the pale raised face. */
-  .ov-chip .chip-text { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 24px; padding: 0 8px 0 6px; border: 0; border-radius: var(--r-xs); background: none; color: var(--chip-ink); font: inherit; font-size: 12px; font-weight: 600; }
-  .ov-chip .chip-text svg { width: 14px; height: 14px; flex: none; }
-  .ov-chip .chip-text.icon-only { width: 24px; padding: 0; justify-content: center; }
-  .ov-chip .chip-text kbd { margin-left: 2px; font: inherit; font-weight: 400; }
-  .ov-chip .icon-btn[aria-expanded='true'], .ov-chip .chip-text.raised { background: var(--chip-ink); color: var(--select); box-shadow: none; }
-  .ov-chip .chip-text.raised:hover { background: color-mix(in srgb, var(--select) 10%, var(--chip-ink)); }
-  .ov-chip button:focus-visible { outline: 2px solid var(--chip-ink); outline-offset: -2px; }
-  .ov-chip :is(.icon-btn[aria-expanded='true'], .chip-text.raised):focus-visible { outline-color: var(--select); outline-offset: -3px; }
+  .ov-chip .chip-text {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 8px 0 6px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    color: var(--chip-ink);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .ov-chip .chip-text svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .ov-chip .chip-text.icon-only {
+    width: 24px;
+    padding: 0;
+    justify-content: center;
+  }
+  .ov-chip .chip-text kbd {
+    margin-left: 2px;
+    font: inherit;
+    font-weight: 400;
+  }
+  .ov-chip .icon-btn[aria-expanded='true'],
+  .ov-chip .chip-text.raised {
+    background: var(--chip-ink);
+    color: var(--select);
+    box-shadow: none;
+  }
+  .ov-chip .chip-text.raised:hover {
+    background: color-mix(in srgb, var(--select) 10%, var(--chip-ink));
+  }
+  .ov-chip button:focus-visible {
+    outline: 2px solid var(--chip-ink);
+    outline-offset: -2px;
+  }
+  .ov-chip :is(.icon-btn[aria-expanded='true'], .chip-text.raised):focus-visible {
+    outline-color: var(--select);
+    outline-offset: -3px;
+  }
   /* Editing text: the chip names the edit and its way out, and keeps its colour and place. */
-  .ov-chip.editing .chip-text { margin-left: 4px; }
+  .ov-chip.editing .chip-text {
+    margin-left: 4px;
+  }
   /* Previous and Next item around "2 of 3", read as one control. It never shrinks: the name beside it gives way first. */
-  .ov-chip .chip-step { display: inline-flex; flex: none; align-items: center; height: 24px; font-size: 12px; font-weight: 400; }
-  .ov-chip .chip-step .of { padding: 0 2px; font-variant-numeric: tabular-nums; }
-  .ov-chip .chip-step .icon-btn.step svg { width: 14px; height: 14px; }
+  .ov-chip .chip-step {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 24px;
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .ov-chip .chip-step .of {
+    padding: 0 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ov-chip .chip-step .icon-btn.step svg {
+    width: 14px;
+    height: 14px;
+  }
   /* What a drag shows (#52, #652): the strip above the page, the marks on it and what the pointer carries. Its colours
      are fixed, like everything drawn on the user's page, and named here once: the refusal's red (white lettering holds
      6.4:1 on it), the quiet slate of a picture with nowhere to go, the strip's white rim, and the shade that lifts the
      strip and the ghost; the rim and the shade step back on the dark pasteboard. */
-  .canvas, .insert-ghost { --refuse: #b02e28; --refuse-soft: rgb(176 46 40 / 0.1); --drop-idle: #4a5670; --drag-rim: rgb(255 255 255 / 0.65); --drag-shade: rgb(16 24 40 / 0.35); }
-  :where(:root[data-appearance='dark']) { .canvas, .insert-ghost { --drag-rim: rgb(255 255 255 / 0.45); --drag-shade: rgb(0 0 0 / 0.5); } }
+  .canvas,
+  .insert-ghost {
+    --refuse: #b02e28;
+    --refuse-soft: rgb(176 46 40 / 0.1);
+    --drop-idle: #4a5670;
+    --drag-rim: rgb(255 255 255 / 0.65);
+    --drag-shade: rgb(16 24 40 / 0.35);
+  }
+  :where(:root[data-appearance='dark']) {
+    .canvas,
+    .insert-ghost {
+      --drag-rim: rgb(255 255 255 / 0.45);
+      --drag-shade: rgb(0 0 0 / 0.5);
+    }
+  }
   /* While something is dragged, the strip above the page names what is moving, where it would go, and how to back out.
      Drawn, never faded: the hint is told apart by weight. */
-  .ov-moving { position: absolute; top: -34px; left: 0; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 6px; border-radius: var(--r-sm); background: var(--select); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 0 0 1px var(--drag-rim), 0 2px 6px -2px var(--drag-shade); pointer-events: none; z-index: 1; }
-  .ov-moving svg { flex: none; width: 14px; height: 14px; }
-  .ov-moving .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .ov-moving .hint, .ov-moving .sep { flex: none; font-weight: 400; }
-  .ov-moving .sep { margin: 0 -1px; }
+  .ov-moving {
+    position: absolute;
+    top: -34px;
+    left: 0;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px 0 6px;
+    border-radius: var(--r-sm);
+    background: var(--select);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow:
+      0 0 0 1px var(--drag-rim),
+      0 2px 6px -2px var(--drag-shade);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .ov-moving svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .ov-moving .what {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ov-moving .hint,
+  .ov-moving .sep {
+    flex: none;
+    font-weight: 400;
+  }
+  .ov-moving .sep {
+    margin: 0 -1px;
+  }
   /* While dragging a section or a frame edge, the pointer keeps the gesture's cursor wherever it goes. */
-  .canvas.reordering, .canvas.reordering * { cursor: grabbing !important; }
+  .canvas.reordering,
+  .canvas.reordering * {
+    cursor: grabbing !important;
+  }
   /* A drag takes focus so Escape reaches it; its ring would be one more blue mark over the marks the drag draws. */
-  .canvas:is(.reordering, .placing):focus-visible { box-shadow: none; }
-  .canvas.resizing, .canvas.resizing * { cursor: ew-resize !important; }
+  .canvas:is(.reordering, .placing):focus-visible {
+    box-shadow: none;
+  }
+  .canvas.resizing,
+  .canvas.resizing * {
+    cursor: ew-resize !important;
+  }
   /* A page the editor has not confirmed (one leaving, or one that never arrived) takes no picks and, if the wait is
      noticeable, steps back; the wait cursor shows only while something is actually on its way. */
-  .frame-wrap.waiting { cursor: progress; }
-  .frame-wrap.stale .frame-box { opacity: 0.7; transition: opacity 160ms ease 300ms; }
+  .frame-wrap.waiting {
+    cursor: progress;
+  }
+  .frame-wrap.stale .frame-box {
+    opacity: 0.7;
+    transition: opacity 160ms ease 300ms;
+  }
   /* A page with nothing on it: the first step, in the open space under the shared header and footer. App chrome
      on the page, so it is clickable while the page around it stays the user's. */
-  .canvas-empty { position: absolute; left: 0; right: 0; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; }
-  .canvas-empty .empty-card { pointer-events: auto; max-width: 340px; padding: 22px 24px; gap: 8px; border-color: var(--border-strong); }
-  :where(:root[data-appearance='dark']) { .canvas-empty .empty-card { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), var(--shadow-md); } }
-  .canvas-empty .empty-card .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
-  .canvas-card { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 420px; padding: 28px; text-align: center; border-radius: var(--r-md); background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-md); }
-  .canvas-card h3 { margin: 0; font-size: 15px; font-weight: 600; }
-  .canvas-card p { margin: 0; color: var(--text-2); text-wrap: balance; }
-  .preview-pill { width: max-content; max-width: 100%; white-space: nowrap; display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 5px 0 14px; border-radius: var(--r-md); background: var(--ink); color: var(--on-ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-ink) 18%, transparent), var(--shadow-lg); font-size: 13px; font-weight: 500; }
-  .preview-pill svg { width: 15px; height: 15px; }
-  .preview-pill button { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: var(--sky-2); color: var(--ink); font-size: 12px; font-weight: 600; }
-  .preview-pill button:hover { background: var(--sky-1); }
+  .canvas-empty {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    padding: 0 16px;
+    pointer-events: none;
+  }
+  .canvas-empty .empty-card {
+    pointer-events: auto;
+    max-width: 340px;
+    padding: 22px 24px;
+    gap: 8px;
+    border-color: var(--border-strong);
+  }
+  :where(:root[data-appearance='dark']) {
+    .canvas-empty .empty-card {
+      box-shadow:
+        0 0 0 1px rgb(255 255 255 / 0.1),
+        var(--shadow-md);
+    }
+  }
+  .canvas-empty .empty-card .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .canvas-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    max-width: 420px;
+    padding: 28px;
+    text-align: center;
+    border-radius: var(--r-md);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-md);
+  }
+  .canvas-card h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .canvas-card p {
+    margin: 0;
+    color: var(--text-2);
+    text-wrap: balance;
+  }
+  .preview-pill {
+    width: max-content;
+    max-width: 100%;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    padding: 0 5px 0 14px;
+    border-radius: var(--r-md);
+    background: var(--ink);
+    color: var(--on-ink);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--on-ink) 18%, transparent),
+      var(--shadow-lg);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .preview-pill svg {
+    width: 15px;
+    height: 15px;
+  }
+  .preview-pill button {
+    flex: none;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--sky-2);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .preview-pill button:hover {
+    background: var(--sky-1);
+  }
   /* The canvas's foot: everything that stands over the foot of the canvas, in one column, bottom-up from 18px above
      its floor: the Previewing bar, the AI's notice, a page problem, Form practice (the most lasting at the floor, and
      the panel beside the page it describes). Each bar takes its own height and a bar that wraps lifts the ones above
@@ -344,94 +1426,372 @@
      (Canvas.tsx, foot): the page ends 8px above it in Edit and in Preview, the state card keeps clear of it, and the
      window's notices stand above it (lib/canvas-foot.ts). The column takes the pointer only on its bars. In the DOM the
      bars keep their tab order (Previewing bar, problem, practice, AI); `order` stacks them. */
-  .canvas-foot { position: absolute; left: 12px; right: 12px; bottom: 18px; z-index: var(--z-canvas-bar); display: flex; flex-direction: column-reverse; align-items: center; gap: 10px; pointer-events: none; container: canvas-foot / inline-size; }
-  .canvas-foot > * { pointer-events: auto; }
-  .canvas-foot > .preview-pill { order: 0; }
-  .canvas-foot > .pill-address-full { order: 1; }
-  .canvas-foot > .ai-run { order: 2; }
-  .canvas-foot > .issue { order: 3; }
-  .canvas-foot > .form-practice { order: 4; }
+  .canvas-foot {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 18px;
+    z-index: var(--z-canvas-bar);
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 10px;
+    pointer-events: none;
+    container: canvas-foot / inline-size;
+  }
+  .canvas-foot > * {
+    pointer-events: auto;
+  }
+  .canvas-foot > .preview-pill {
+    order: 0;
+  }
+  .canvas-foot > .pill-address-full {
+    order: 1;
+  }
+  .canvas-foot > .ai-run {
+    order: 2;
+  }
+  .canvas-foot > .issue {
+    order: 3;
+  }
+  .canvas-foot > .form-practice {
+    order: 4;
+  }
   /* Forms in Preview: what a send does, the practice reply, and a confirmed real test. At the top of the canvas's foot,
      on the notices' surface (below). Folds to its title line so the page gets its room back. */
-  .form-practice { width: min(560px, 100%); display: flex; flex-direction: column; gap: 8px; padding: 8px 6px 12px 14px; font-size: 12px; color: var(--text-2); container-type: inline-size; }
+  .form-practice {
+    width: min(560px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 6px 12px 14px;
+    font-size: 12px;
+    color: var(--text-2);
+    container-type: inline-size;
+  }
   /* On a short canvas the panel scrolls inside itself rather than running off the top. */
-  .form-practice { overflow-y: auto; }
-  .form-practice[data-folded] { padding-bottom: 8px; }
-  .form-practice p { margin: 0; }
-  .form-practice-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
-  .form-practice-head > svg { flex: none; width: 15px; height: 15px; color: var(--text-2); }
-  .form-practice-title { flex: 1; min-width: 0; color: var(--text); font-size: 13px; text-wrap: balance; }
-  .form-practice-title strong { font-weight: 600; }
-  .form-practice-head .form-practice-lead { flex: none; max-width: 45%; margin-right: 2px; padding: 2px 6px; border-radius: var(--r-xs); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .form-practice-fold { flex: none; width: 28px; height: 28px; }
-  .form-practice-body { display: flex; flex-direction: column; gap: 8px; padding-right: 8px; }
-  .form-practice-body[hidden] { display: none; }
-  .form-practice-where { overflow-wrap: anywhere; }
-  .form-practice-dest { display: inline; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-  .form-practice-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-  .form-practice-choice { display: flex; align-items: center; gap: 8px; }
-  .form-practice-label { color: var(--text); font-weight: 500; }
-  .form-practice-live { margin-left: auto; }
-  .form-practice-live[aria-disabled='true'] { cursor: not-allowed; }
+  .form-practice {
+    overflow-y: auto;
+  }
+  .form-practice[data-folded] {
+    padding-bottom: 8px;
+  }
+  .form-practice p {
+    margin: 0;
+  }
+  .form-practice-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+  }
+  .form-practice-head > svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--text-2);
+  }
+  .form-practice-title {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    font-size: 13px;
+    text-wrap: balance;
+  }
+  .form-practice-title strong {
+    font-weight: 600;
+  }
+  .form-practice-head .form-practice-lead {
+    flex: none;
+    max-width: 45%;
+    margin-right: 2px;
+    padding: 2px 6px;
+    border-radius: var(--r-xs);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .form-practice-fold {
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+  .form-practice-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-right: 8px;
+  }
+  .form-practice-body[hidden] {
+    display: none;
+  }
+  .form-practice-where {
+    overflow-wrap: anywhere;
+  }
+  .form-practice-dest {
+    display: inline;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .form-practice-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .form-practice-choice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .form-practice-label {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .form-practice-live {
+    margin-left: auto;
+  }
+  .form-practice-live[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
   /* The forms list: the house fold (ui.tsx Disclosure), its list set in under the label's words. */
-  .form-practice-forms ul { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0 0 0 20px; overflow-wrap: anywhere; }
+  .form-practice-forms ul {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0;
+    padding: 0 0 0 20px;
+    overflow-wrap: anywhere;
+  }
   /* A real send is the one consequential act here, so its confirmation is amber rather than the calm accent. */
-  .form-practice-confirm { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--amber) 8%, var(--raised)); border: 1px solid color-mix(in srgb, var(--amber) 50%, var(--border)); color: var(--text); overflow-wrap: anywhere; }
-  .form-practice-ask { display: flex; align-items: flex-start; gap: 7px; }
-  .form-practice-ask > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--amber); }
-  .form-practice-pick { display: flex; align-items: center; gap: 8px; }
-  .form-practice-pick > .select { flex: 1 1 0; width: auto; min-width: 0; }
-  .form-practice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .form-practice-confirm .btn[aria-disabled='true'] { cursor: not-allowed; }
+  .form-practice-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--amber) 8%, var(--raised));
+    border: 1px solid color-mix(in srgb, var(--amber) 50%, var(--border));
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .form-practice-ask {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+  }
+  .form-practice-ask > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--amber);
+  }
+  .form-practice-pick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .form-practice-pick > .select {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+  .form-practice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .form-practice-confirm .btn[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
   /* The last send. A practice send is neutral and marked with the reply glyph; a real test sits in a box toned by its
      outcome, so the two never read alike. */
-  .form-practice-outcome { display: flex; flex-direction: column; gap: 2px; margin: 0 8px 0 -9px; padding: 5px 9px; border-radius: var(--r-sm); }
+  .form-practice-outcome {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 8px 0 -9px;
+    padding: 5px 9px;
+    border-radius: var(--r-sm);
+  }
   /* Mounted from the start so the first send is announced; with nothing to say it takes no room. */
-  .form-practice-outcome:empty { margin-top: -8px; padding: 0; }
-  .form-practice-lead { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--text); }
-  .form-practice-lead svg { width: 13px; height: 13px; flex: none; color: var(--text-2); }
-  .form-practice-lead .spinner { width: 12px; height: 12px; }
-  .form-practice-result { color: var(--text-2); overflow-wrap: anywhere; }
+  .form-practice-outcome:empty {
+    margin-top: -8px;
+    padding: 0;
+  }
+  .form-practice-lead {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .form-practice-lead svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--text-2);
+  }
+  .form-practice-lead .spinner {
+    width: 12px;
+    height: 12px;
+  }
+  .form-practice-result {
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   /* A practice result is one line where it fits, so a practice send moves the page as little as it can. */
-  .form-practice-outcome[data-kind='practice'] { display: block; padding-block: 0; }
-  .form-practice-outcome[data-kind='practice'] .form-practice-lead { margin-right: 6px; vertical-align: top; }
-  .form-practice-outcome[data-kind='practice'] .form-practice-result { display: inline; }
-  .form-practice-outcome[data-kind='live'] { --tone: var(--accent); margin-left: 0; border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--border)); background: color-mix(in srgb, var(--tone) 7%, var(--raised)); }
-  .form-practice-outcome[data-kind='live'] .form-practice-result { color: var(--text); }
-  .form-practice-outcome[data-kind='live'][data-tone='ok'] { --tone: var(--green); }
-  .form-practice-outcome[data-kind='live'][data-tone='warn'] { --tone: var(--amber); }
-  .form-practice-outcome[data-kind='live'][data-tone='bad'] { --tone: var(--red); }
-  :is(.form-practice-outcome[data-kind='live'] .form-practice-lead, .form-practice-lead[data-kind='live']) svg { color: inherit; }
-  .form-practice-outcome[data-kind='live'][data-tone='busy'] .form-practice-lead, .form-practice-lead[data-kind='live'][data-tone='busy'] { color: var(--accent-text); }
-  :is(.form-practice-outcome[data-tone='ok'] .form-practice-lead, .form-practice-lead[data-tone='ok']) { color: var(--green); }
-  :is(.form-practice-outcome[data-tone='warn'] .form-practice-lead, .form-practice-lead[data-tone='warn']) { color: var(--amber); }
-  :is(.form-practice-outcome[data-tone='bad'] .form-practice-lead, .form-practice-lead[data-tone='bad']) { color: var(--red); }
+  .form-practice-outcome[data-kind='practice'] {
+    display: block;
+    padding-block: 0;
+  }
+  .form-practice-outcome[data-kind='practice'] .form-practice-lead {
+    margin-right: 6px;
+    vertical-align: top;
+  }
+  .form-practice-outcome[data-kind='practice'] .form-practice-result {
+    display: inline;
+  }
+  .form-practice-outcome[data-kind='live'] {
+    --tone: var(--accent);
+    margin-left: 0;
+    border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--border));
+    background: color-mix(in srgb, var(--tone) 7%, var(--raised));
+  }
+  .form-practice-outcome[data-kind='live'] .form-practice-result {
+    color: var(--text);
+  }
+  .form-practice-outcome[data-kind='live'][data-tone='ok'] {
+    --tone: var(--green);
+  }
+  .form-practice-outcome[data-kind='live'][data-tone='warn'] {
+    --tone: var(--amber);
+  }
+  .form-practice-outcome[data-kind='live'][data-tone='bad'] {
+    --tone: var(--red);
+  }
+  :is(.form-practice-outcome[data-kind='live'] .form-practice-lead, .form-practice-lead[data-kind='live']) svg {
+    color: inherit;
+  }
+  .form-practice-outcome[data-kind='live'][data-tone='busy'] .form-practice-lead,
+  .form-practice-lead[data-kind='live'][data-tone='busy'] {
+    color: var(--accent-text);
+  }
+  :is(.form-practice-outcome[data-tone='ok'] .form-practice-lead, .form-practice-lead[data-tone='ok']) {
+    color: var(--green);
+  }
+  :is(.form-practice-outcome[data-tone='warn'] .form-practice-lead, .form-practice-lead[data-tone='warn']) {
+    color: var(--amber);
+  }
+  :is(.form-practice-outcome[data-tone='bad'] .form-practice-lead, .form-practice-lead[data-tone='bad']) {
+    color: var(--red);
+  }
   /* Narrow: the reply choice keeps its row, and the real test takes the next one whole rather than trailing alone. */
   @container (max-width: 440px) {
-    .form-practice-row { flex-direction: column; align-items: stretch; }
-    .form-practice-choice { justify-content: space-between; }
-    .form-practice-live { margin-left: 0; }
+    .form-practice-row {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .form-practice-choice {
+      justify-content: space-between;
+    }
+    .form-practice-live {
+      margin-left: 0;
+    }
     /* Folded, the last result takes a line of its own under the title rather than being cut short. */
-    .form-practice-head { flex-wrap: wrap; row-gap: 2px; }
-    .form-practice-head .form-practice-lead { order: 3; flex-basis: 100%; max-width: none; margin-left: 17px; padding-left: 6px; white-space: normal; }
+    .form-practice-head {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+    .form-practice-head .form-practice-lead {
+      order: 3;
+      flex-basis: 100%;
+      max-width: none;
+      margin-left: 17px;
+      padding-left: 6px;
+      white-space: normal;
+    }
   }
   /* Back, Forward and the address of the visitor's journey: quiet controls on the pill itself. */
-  .preview-pill .pill-note { flex: none; display: inline-flex; align-items: center; gap: 6px; }
-  .preview-pill .pill-step { width: 26px; padding: 0; justify-content: center; background: transparent; color: var(--on-ink); }
-  .preview-pill .pill-step + .pill-step { margin-left: -8px; }
-  .preview-pill .pill-step:hover:not([aria-disabled='true']) { background: color-mix(in srgb, var(--on-ink) 16%, transparent); }
-  .preview-pill .pill-step[aria-disabled='true'] { color: color-mix(in srgb, var(--on-ink) 38%, transparent); background: transparent; cursor: default; }
+  .preview-pill .pill-note {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .preview-pill .pill-step {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+    background: transparent;
+    color: var(--on-ink);
+  }
+  .preview-pill .pill-step + .pill-step {
+    margin-left: -8px;
+  }
+  .preview-pill .pill-step:hover:not([aria-disabled='true']) {
+    background: color-mix(in srgb, var(--on-ink) 16%, transparent);
+  }
+  .preview-pill .pill-step[aria-disabled='true'] {
+    color: color-mix(in srgb, var(--on-ink) 38%, transparent);
+    background: transparent;
+    cursor: default;
+  }
   /* The address has a slot of its own, so Back to editing stays put from page to page. */
-  .preview-pill .pill-address { flex: 0 1 236px; width: 236px; min-width: 56px; padding: 3px 9px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--on-ink) 10%, transparent); overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; color: var(--sky-1); user-select: text; }
-  .preview-pill .pill-name { flex: 0 1 auto; min-width: 56px; overflow: hidden; text-overflow: ellipsis; color: var(--sky-1); }
-  .preview-pill .pill-address:empty { background: transparent; }
+  .preview-pill .pill-address {
+    flex: 0 1 236px;
+    width: 236px;
+    min-width: 56px;
+    padding: 3px 9px;
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--on-ink) 10%, transparent);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--sky-1);
+    user-select: text;
+  }
+  .preview-pill .pill-name {
+    flex: 0 1 auto;
+    min-width: 56px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--sky-1);
+  }
+  .preview-pill .pill-address:empty {
+    background: transparent;
+  }
   /* The whole address, while a keyboard user is on an address too long for its slot: a row of the foot just above the
      bar, on the bar's own ink, so it lifts what stands on the bar instead of covering it. Words only; it takes no
      pointer. */
-  .pill-address-full { width: max-content; max-width: min(560px, 100%); padding: 6px 10px; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-ink) 18%, transparent), var(--shadow-md); font-family: var(--mono); font-size: 12px; line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
-  .canvas-foot > .pill-address-full { pointer-events: none; }
+  .pill-address-full {
+    width: max-content;
+    max-width: min(560px, 100%);
+    padding: 6px 10px;
+    border-radius: var(--r-sm);
+    background: var(--ink);
+    color: var(--on-ink);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--on-ink) 18%, transparent),
+      var(--shadow-md);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .canvas-foot > .pill-address-full {
+    pointer-events: none;
+  }
   /* On a narrow canvas the bar keeps its eye and drops the word, so the address keeps its room. */
-  @container canvas-foot (width < 600px) { .preview-pill .pill-word { display: none; } }
+  @container canvas-foot (width < 600px) {
+    .preview-pill .pill-word {
+      display: none;
+    }
+  }
   /* Canvas notices: the cards that float at the foot of the canvas, over the page (the AI at work, a page problem; the
      Form practice panel takes the same surface and edge). One surface in the app's own theme, a --r-md card with a
      complete --border-strong edge and a lift, so it keeps its edge over a website of any colour and over the dark
@@ -441,55 +1801,158 @@
      first line. A tone colours the edge and face: neutral for status, the accent where it waits on you, red for a
      problem. At most one action is filled, and only the one answer it expects; the rest are quiet (ghost). They stand
      in the canvas's foot (above). */
-  :is(.canvas-notice, .form-practice) { border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); }
-  .canvas-notice { width: max-content; max-width: min(560px, 100%); display: flex; align-items: flex-start; gap: 8px; min-height: 36px; padding: 4px 4px 4px 10px; font-size: 13px; line-height: 20px; color: var(--text); }
-  .canvas-notice:not(:has(.canvas-notice-actions)) { padding-right: 12px; }
-  .canvas-notice-icon { flex: none; display: grid; place-items: center; width: 16px; height: 26px; color: var(--accent-text); }
-  .canvas-notice-icon svg { width: 16px; height: 16px; }
-  .canvas-notice-text { flex: 1 1 auto; min-width: 0; padding-block: 3px; text-wrap: pretty; }
-  .canvas-notice-text strong { font-weight: 600; }
+  :is(.canvas-notice, .form-practice) {
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+  }
+  .canvas-notice {
+    width: max-content;
+    max-width: min(560px, 100%);
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 4px 4px 10px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .canvas-notice:not(:has(.canvas-notice-actions)) {
+    padding-right: 12px;
+  }
+  .canvas-notice-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 26px;
+    color: var(--accent-text);
+  }
+  .canvas-notice-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .canvas-notice-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-block: 3px;
+    text-wrap: pretty;
+  }
+  .canvas-notice-text strong {
+    font-weight: 600;
+  }
   /* What the lead leaves you free to do: quieter, and whole, so a wrap breaks between the two. */
-  .canvas-notice-more { color: var(--text-2); white-space: nowrap; }
-  .canvas-notice-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
-  .canvas-notice-actions .btn { flex: none; }
-  .canvas-notice-actions .btn svg { width: 15px; height: 15px; }
+  .canvas-notice-more {
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .canvas-notice-actions {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-left: auto;
+  }
+  .canvas-notice-actions .btn {
+    flex: none;
+  }
+  .canvas-notice-actions .btn svg {
+    width: 15px;
+    height: 15px;
+  }
   /* Stop's square, at the size the chat's run strip draws it. */
-  .canvas-notice.ai-run .btn svg { width: 10px; height: 10px; }
+  .canvas-notice.ai-run .btn svg {
+    width: 10px;
+    height: 10px;
+  }
   /* Waiting on you: the accent's edge and a breath of its face, the problem's recipe in blue. */
-  .canvas-notice.attention { background: color-mix(in srgb, var(--accent) 6%, var(--raised)); border-color: color-mix(in srgb, var(--accent) 75%, var(--border-control)); }
+  .canvas-notice.attention {
+    background: color-mix(in srgb, var(--accent) 6%, var(--raised));
+    border-color: color-mix(in srgb, var(--accent) 75%, var(--border-control));
+  }
   /* Its filled answer stands 2px clear of the accent edge all round, so the focus ring reads as a ring and not as a
      thicker edge. The card is 40px then; its height is measured, so the bars above it move with it. */
-  .canvas-notice.attention { padding: 6px 6px 6px 10px; }
+  .canvas-notice.attention {
+    padding: 6px 6px 6px 10px;
+  }
   /* Once Stop has been pressed there is nothing left to stop the motion with, so the spinner settles after about five
      seconds (7 turns of 700ms; WCAG 2.2.2) and the words say it is still stopping. */
-  .canvas-notice.stopping .spinner { animation-iteration-count: 7; }
+  .canvas-notice.stopping .spinner {
+    animation-iteration-count: 7;
+  }
 
   /* A page problem: the red tone, in a wider column (it can carry four actions), the words first and the actions after
      them as one group. Where both fit they share a row; on a narrow canvas the actions wrap below the words as a row of
      their own, trailing, so the words never shrink to a column. It takes its own height in the canvas's foot, so
      whatever stands on it moves. */
-  .canvas-notice.issue { width: min(760px, 100%); max-width: none; flex-wrap: wrap; row-gap: 4px; background: color-mix(in srgb, var(--red) 6%, var(--raised)); border-color: color-mix(in srgb, var(--red) 75%, var(--border-control)); }
-  .canvas-notice.issue > .issue-text { flex: 1 1 210px; text-wrap: balance; }
+  .canvas-notice.issue {
+    width: min(760px, 100%);
+    max-width: none;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    background: color-mix(in srgb, var(--red) 6%, var(--raised));
+    border-color: color-mix(in srgb, var(--red) 75%, var(--border-control));
+  }
+  .canvas-notice.issue > .issue-text {
+    flex: 1 1 210px;
+    text-wrap: balance;
+  }
   /* The sentence stays whole: where the words take two lines, they break between it and the reassurance. */
-  .canvas-notice.issue .issue-text strong { display: inline-block; }
-  .canvas-notice.issue .issue-safe { white-space: nowrap; }
+  .canvas-notice.issue .issue-text strong {
+    display: inline-block;
+  }
+  .canvas-notice.issue .issue-safe {
+    white-space: nowrap;
+  }
   /* What went wrong, on a line of its own under the words: two lines at most, the whole of it on hover. */
-  .canvas-notice.issue .issue-detail { display: block; max-height: 7.5em; overflow-y: auto; overflow-wrap: anywhere; margin-top: 2px; color: var(--text-2); font-size: 12px; text-wrap: pretty; }
-  .canvas-notice.issue .canvas-notice-icon { color: var(--red); }
+  .canvas-notice.issue .issue-detail {
+    display: block;
+    max-height: 7.5em;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    margin-top: 2px;
+    color: var(--text-2);
+    font-size: 12px;
+    text-wrap: pretty;
+  }
+  .canvas-notice.issue .canvas-notice-icon {
+    color: var(--red);
+  }
   /* Reloading is progress, not a fresh failure. */
-  .canvas-notice.issue.retrying { background: var(--raised); border-color: var(--border-strong); }
-  .canvas-notice.issue.retrying .canvas-notice-icon { color: var(--accent-text); }
-  .canvas-notice.issue .btn[aria-disabled='true'] { cursor: not-allowed; }
+  .canvas-notice.issue.retrying {
+    background: var(--raised);
+    border-color: var(--border-strong);
+  }
+  .canvas-notice.issue.retrying .canvas-notice-icon {
+    color: var(--accent-text);
+  }
+  .canvas-notice.issue .btn[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
   /* Shared header and footer: the canvas selection and selected layer turn green, matching the shared scope note. */
-  .canvas.sel-shared, .insert-ghost.sel-shared { --select: #0b6b45; }
+  .canvas.sel-shared,
+  .insert-ghost.sel-shared {
+    --select: #0b6b45;
+  }
   /* The Previewing bar is an inverse surface, so it redefines --focus as the toasts do: the sky of the mark holds 3:1
      on the ink. One 2px ring, 2px out, on every control on it. */
-  .preview-pill { --focus: var(--sky-2); }
-  .preview-pill :is(button, .pill-address):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .preview-pill {
+    --focus: var(--sky-2);
+  }
+  .preview-pill :is(button, .pill-address):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
   /* Back and Forward stand 2px apart, so their ring is drawn 2px in, clear of each other. */
-  .preview-pill .pill-step:focus-visible { outline-offset: -2px; }
-  .frame-width-label.gone { visibility: hidden; }
-
+  .preview-pill .pill-step:focus-visible {
+    outline-offset: -2px;
+  }
+  .frame-width-label.gone {
+    visibility: hidden;
+  }
 
   /* The marks on the page while something is dragged onto it. One grammar, the selection's: --select between an ink
      keyline outside and a white one inside, all of it inside the box, so each holds 3:1 on any page (one in the
@@ -498,116 +1961,544 @@
   /* Where it lands, inside something: the container or empty slot it goes into, one step heavier than the selection
      and on a tint, so "in here" reads apart from "selected". The image a picture would fill takes the same, on a deeper
      tint, since it replaces what is there. */
-  .ov-drop-target, .ov-image-drop { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px var(--select), inset 0 0 0 5px #fff; background: color-mix(in srgb, var(--select) 8%, transparent); }
-  .ov-image-drop { background: color-mix(in srgb, var(--select) 18%, transparent); }
+  .ov-drop-target,
+  .ov-image-drop {
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 4px var(--select),
+      inset 0 0 0 5px #fff;
+    background: color-mix(in srgb, var(--select) 8%, transparent);
+  }
+  .ov-image-drop {
+    background: color-mix(in srgb, var(--select) 18%, transparent);
+  }
   /* Each empty slot it could go into, while the drag runs (#652): drawn over the page at the size a drop finds it, so a
      collapsed or narrow column is still a place to drop, with its name on the on-page label's face (white, outlined).
      The one under the pointer gets the solid mark above and its name filled. */
-  .ov-slot-surface { display: flex; align-items: flex-start; justify-content: center; padding-top: 8px; box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 2px dashed var(--select); outline-offset: -3px; background: color-mix(in srgb, var(--select) 4%, transparent); }
-  .ov-slot-surface span { max-width: calc(100% - 16px); height: 20px; padding: 0 7px; border-radius: var(--r-xs); overflow: hidden; background: #fff; color: var(--select); box-shadow: inset 0 0 0 1px var(--select), 0 1px 3px rgb(16 24 40 / 0.18); font-size: 12px; font-weight: 600; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
-  .ov-slot-surface.aimed span { background: var(--select); color: #fff; box-shadow: 0 0 0 1px #fff, 0 1px 3px rgb(16 24 40 / 0.25); }
+  .ov-slot-surface {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 8px;
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 4px #fff;
+    outline: 2px dashed var(--select);
+    outline-offset: -3px;
+    background: color-mix(in srgb, var(--select) 4%, transparent);
+  }
+  .ov-slot-surface span {
+    max-width: calc(100% - 16px);
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--r-xs);
+    overflow: hidden;
+    background: #fff;
+    color: var(--select);
+    box-shadow:
+      inset 0 0 0 1px var(--select),
+      0 1px 3px rgb(16 24 40 / 0.18);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ov-slot-surface.aimed span {
+    background: var(--select);
+    color: #fff;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 1px 3px rgb(16 24 40 / 0.25);
+  }
   /* A place that refuses it: dashed in the refusal red, since nothing will land there, with the reason hung from it. */
-  .ov-drop-target.refused { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 2px dashed var(--refuse); outline-offset: -3px; background: var(--refuse-soft); }
+  .ov-drop-target.refused {
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 4px #fff;
+    outline: 2px dashed var(--refuse);
+    outline-offset: -3px;
+    background: var(--refuse-soft);
+  }
   /* Why it refuses (#652), led by the refusal's mark, on a tag from the place's edge (placed and sized by reasonAt):
      above it, so what the pointer carries never covers it, else below it, else just inside its top; it wraps rather
      than leave the page. */
-  .ov-drop-reason { position: absolute; z-index: 1; display: flex; align-items: flex-start; gap: 5px; width: max-content; padding: 3px 8px 3px 6px; border-radius: var(--r-xs); background: var(--refuse); color: #fff; font-size: 12px; font-weight: 600; line-height: 16px; box-shadow: 0 0 0 1px #fff, 0 1px 3px rgb(16 24 40 / 0.25); pointer-events: none; }
-  .ov-drop-reason.above { transform: translateY(calc(-100% - 5px)); }
-  .ov-drop-reason svg { flex: none; width: 13px; height: 13px; margin-top: 1.5px; }
-  .ov-drop-reason span { min-width: 0; overflow-wrap: anywhere; }
+  .ov-drop-reason {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    width: max-content;
+    padding: 3px 8px 3px 6px;
+    border-radius: var(--r-xs);
+    background: var(--refuse);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 1px 3px rgb(16 24 40 / 0.25);
+    pointer-events: none;
+  }
+  .ov-drop-reason.above {
+    transform: translateY(calc(-100% - 5px));
+  }
+  .ov-drop-reason svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 1.5px;
+  }
+  .ov-drop-reason span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* Refused, the strip and the ghost turn the refusal's red, and their glyph becomes the refusal's mark. */
-  .ov-moving.refused, .insert-ghost.refused { background: var(--refuse); }
+  .ov-moving.refused,
+  .insert-ghost.refused {
+    background: var(--refuse);
+  }
   /* Over the page with nothing there to take the picture: the strip says so, on a quiet slate. */
-  .ov-moving.ov-placing.idle { background: var(--drop-idle); }
+  .ov-moving.ov-placing.idle {
+    background: var(--drop-idle);
+  }
   /* What a drag carries, beside the pointer anywhere in the window: above every panel, menu and notice (nothing opens
      mid-drag), keylined white then ink like the marks on the page so it holds on any page or panel, and lifted. */
-  .insert-ghost { position: fixed; z-index: var(--z-drag); display: inline-flex; align-items: center; gap: 6px; max-width: 240px; height: 26px; padding: 0 10px 0 6px; border-radius: var(--r-sm); background: var(--select); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 0 0 1px #fff, 0 0 0 2px #101828, 0 4px 10px -2px var(--drag-shade); }
-  .insert-ghost span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .insert-ghost svg { flex: none; width: 14px; height: 14px; }
+  .insert-ghost {
+    position: fixed;
+    z-index: var(--z-drag);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 240px;
+    height: 26px;
+    padding: 0 10px 0 6px;
+    border-radius: var(--r-sm);
+    background: var(--select);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828,
+      0 4px 10px -2px var(--drag-shade);
+  }
+  .insert-ghost span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .insert-ghost svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
   /* The pointer keeps the gesture's closed hand wherever it goes, and over a place that refuses the drop says so. */
-  html.insert-dragging, html.insert-dragging * { cursor: grabbing !important; user-select: none; }
-  html.insert-dragging.drop-refused, html.insert-dragging.drop-refused * { cursor: no-drop !important; }
-  html.insert-dragging .frame-box iframe { pointer-events: none; }
+  html.insert-dragging,
+  html.insert-dragging * {
+    cursor: grabbing !important;
+    user-select: none;
+  }
+  html.insert-dragging.drop-refused,
+  html.insert-dragging.drop-refused * {
+    cursor: no-drop !important;
+  }
+  html.insert-dragging .frame-box iframe {
+    pointer-events: none;
+  }
   /* A collection's layout being edited: a band over the pasteboard (TemplateStrip), which starts below it, so the band
      never scrolls away and the strip above the page stays the selection chip's and the width's. A neutral raised bar,
      since layouts have no hue: the words say it is shared, and Done is a bordered button. It is a container, and gives
      way as it narrows: the words around the controls go, then the picker narrows to its floor (its list has every
      title in full), then the collection's name is cut, and only then the end of who an edit reaches. Done never is. */
-  .template-strip { position: absolute; top: 8px; z-index: var(--z-canvas-bar); height: 42px; container-type: inline-size; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-sm); }
-  /* The words keep their whole width before the picker's column has any room past its floor. */
-  .template-strip-row { display: grid; grid-template-columns: auto minmax(120px, max-content) minmax(min-content, 1fr) auto; align-items: center; column-gap: 10px; height: 100%; padding: 0 7px 0 12px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
-  .template-strip-mark { width: 16px; height: 16px; color: var(--text); }
-  /* Whose layout, over who an edit to it reaches. */
-  .template-strip-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-  .template-strip-title { display: flex; min-width: 0; overflow: hidden; gap: 0.3em; font-size: 13px; line-height: 16px; font-weight: 600; color: var(--text); }
-  .template-strip-title > span { flex: none; }
-  .template-strip-title > .template-strip-name { flex: 0 1 auto; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; }
-  .template-strip-scope { min-width: 0; line-height: 15px; overflow: hidden; text-overflow: ellipsis; }
-  .template-strip-end { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-  .template-strip-sample { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-  /* It fills its column up to 360px and down to 88px: a zero width, so its floor (not its longest title) is its minimum. */
-  .template-strip-sample .select { flex: 1 1 360px; width: 0; min-width: 88px; max-width: 360px; }
-  .template-strip-busy { display: inline-grid; flex: none; place-items: center; width: 14px; }
-  .template-strip-busy .spinner { width: 14px; height: 14px; }
-  .template-strip-done { gap: 4px; padding: 0 10px 0 8px; }
-  .template-strip-done svg { width: 14px; height: 14px; }
-  .template-strip-scope-short { display: none; }
-  @container (max-width: 600px) {
-    .template-strip-verb, .template-strip-label, .template-strip-done-more { display: none; }
-    /* Narrow, the spinner takes no room (so nothing shifts as entries open): it is drawn over the mode glyph instead. */
-    .template-strip-busy { position: absolute; top: 50%; left: 12px; width: 16px; margin-top: -8px; }
-    .template-strip-busy:not(:empty) { height: 16px; background: var(--raised); }
-    .template-strip-scope:has(.template-strip-scope-short) .template-strip-scope-full { display: none; }
-    .template-strip-scope-short { display: inline; }
+  .template-strip {
+    position: absolute;
+    top: 8px;
+    z-index: var(--z-canvas-bar);
+    height: 42px;
+    container-type: inline-size;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
   }
-  .template-no-entries { position: absolute; inset: 0; z-index: 4; display: flex; align-items: flex-start; justify-content: center; padding-top: 80px; background: var(--canvas); }
-  .template-no-entries .status-card-icon { width: 22px; height: 22px; color: var(--accent-text); }
+  /* The words keep their whole width before the picker's column has any room past its floor. */
+  .template-strip-row {
+    display: grid;
+    grid-template-columns: auto minmax(120px, max-content) minmax(min-content, 1fr) auto;
+    align-items: center;
+    column-gap: 10px;
+    height: 100%;
+    padding: 0 7px 0 12px;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .template-strip-mark {
+    width: 16px;
+    height: 16px;
+    color: var(--text);
+  }
+  /* Whose layout, over who an edit to it reaches. */
+  .template-strip-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+  }
+  .template-strip-title {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+    gap: 0.3em;
+    font-size: 13px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .template-strip-title > span {
+    flex: none;
+  }
+  .template-strip-title > .template-strip-name {
+    flex: 0 1 auto;
+    min-width: 2.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .template-strip-scope {
+    min-width: 0;
+    line-height: 15px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .template-strip-end {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+  .template-strip-sample {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+  /* It fills its column up to 360px and down to 88px: a zero width, so its floor (not its longest title) is its minimum. */
+  .template-strip-sample .select {
+    flex: 1 1 360px;
+    width: 0;
+    min-width: 88px;
+    max-width: 360px;
+  }
+  .template-strip-busy {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 14px;
+  }
+  .template-strip-busy .spinner {
+    width: 14px;
+    height: 14px;
+  }
+  .template-strip-done {
+    gap: 4px;
+    padding: 0 10px 0 8px;
+  }
+  .template-strip-done svg {
+    width: 14px;
+    height: 14px;
+  }
+  .template-strip-scope-short {
+    display: none;
+  }
+  @container (max-width: 600px) {
+    .template-strip-verb,
+    .template-strip-label,
+    .template-strip-done-more {
+      display: none;
+    }
+    /* Narrow, the spinner takes no room (so nothing shifts as entries open): it is drawn over the mode glyph instead. */
+    .template-strip-busy {
+      position: absolute;
+      top: 50%;
+      left: 12px;
+      width: 16px;
+      margin-top: -8px;
+    }
+    .template-strip-busy:not(:empty) {
+      height: 16px;
+      background: var(--raised);
+    }
+    .template-strip-scope:has(.template-strip-scope-short) .template-strip-scope-full {
+      display: none;
+    }
+    .template-strip-scope-short {
+      display: inline;
+    }
+  }
+  .template-no-entries {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 80px;
+    background: var(--canvas);
+  }
+  .template-no-entries .status-card-icon {
+    width: 22px;
+    height: 22px;
+    color: var(--accent-text);
+  }
   /* The drop line: 2px of the selection colour between opaque keylines (white, then ink), so it holds at 3:1 on any
      page, with a ring at its start (inside the page, so the page edge never clips it). */
-  .ov-drop { position: absolute; background: var(--select); border-radius: 1px; box-shadow: 0 0 0 1px #fff, 0 0 0 2px #101828; pointer-events: none; }
-  .ov-drop::before { content: ''; position: absolute; top: 50%; left: -5px; width: 6px; height: 6px; margin-top: -5px; border: 2px solid var(--select); border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #fff, 0 0 0 2px #101828; }
-  .ov-drop.vertical::before { top: -5px; left: 50%; margin: 0 0 0 -5px; }
+  .ov-drop {
+    position: absolute;
+    background: var(--select);
+    border-radius: 1px;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+    pointer-events: none;
+  }
+  .ov-drop::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -5px;
+    width: 6px;
+    height: 6px;
+    margin-top: -5px;
+    border: 2px solid var(--select);
+    border-radius: 50%;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+  }
+  .ov-drop.vertical::before {
+    top: -5px;
+    left: 50%;
+    margin: 0 0 0 -5px;
+  }
   /* The others in a live session (#768): each collaborator's selection keylined outside its box in their color, white
      either side so it holds on any page and never covers the editor's own outline inside the box; their names in tags
      of that color above it. An edit just made pulses once. A guest's spotlight rings its element, or a point, and
      fades back to a steady ring while it lasts. None takes a click. */
-  .ov-peers { position: absolute; inset: 0; pointer-events: none; }
-  .ov-peer { position: absolute; box-shadow: 0 0 0 1px #fff, 0 0 0 3px var(--peer), 0 0 0 4px #fff; border-radius: 2px; }
-  .ov-peer.edit, .ov-peer.editing { animation: ov-peer-edit 1.2s ease-out 1; }
+  .ov-peers {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .ov-peer {
+    position: absolute;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 3px var(--peer),
+      0 0 0 4px #fff;
+    border-radius: 2px;
+  }
+  .ov-peer.edit,
+  .ov-peer.editing {
+    animation: ov-peer-edit 1.2s ease-out 1;
+  }
   @keyframes ov-peer-edit {
-    0% { box-shadow: 0 0 0 1px #fff, 0 0 0 6px var(--peer), 0 0 0 7px #fff; background: color-mix(in srgb, var(--peer) 14%, transparent); }
-    100% { box-shadow: 0 0 0 1px #fff, 0 0 0 3px var(--peer), 0 0 0 4px #fff; background: transparent; }
+    0% {
+      box-shadow:
+        0 0 0 1px #fff,
+        0 0 0 6px var(--peer),
+        0 0 0 7px #fff;
+      background: color-mix(in srgb, var(--peer) 14%, transparent);
+    }
+    100% {
+      box-shadow:
+        0 0 0 1px #fff,
+        0 0 0 3px var(--peer),
+        0 0 0 4px #fff;
+      background: transparent;
+    }
   }
-  .ov-peer.spotlight { animation: ov-spot-box 2.4s ease-out 1 both; }
+  .ov-peer.spotlight {
+    animation: ov-spot-box 2.4s ease-out 1 both;
+  }
   @keyframes ov-spot-box {
-    0%, 20%, 40% { box-shadow: 0 0 0 1px #fff, 0 0 0 5px var(--peer), 0 0 0 14px color-mix(in srgb, var(--peer) 28%, transparent); }
-    10%, 30% { box-shadow: 0 0 0 1px #fff, 0 0 0 5px var(--peer), 0 0 0 4px transparent; }
-    100% { box-shadow: 0 0 0 1px #fff, 0 0 0 3px var(--peer), 0 0 0 4px #fff; }
+    0%,
+    20%,
+    40% {
+      box-shadow:
+        0 0 0 1px #fff,
+        0 0 0 5px var(--peer),
+        0 0 0 14px color-mix(in srgb, var(--peer) 28%, transparent);
+    }
+    10%,
+    30% {
+      box-shadow:
+        0 0 0 1px #fff,
+        0 0 0 5px var(--peer),
+        0 0 0 4px transparent;
+    }
+    100% {
+      box-shadow:
+        0 0 0 1px #fff,
+        0 0 0 3px var(--peer),
+        0 0 0 4px #fff;
+    }
   }
-  .ov-spot-dot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 4px var(--peer), inset 0 0 0 5px #fff, 0 0 0 1px #101828; animation: ov-spot-dot 2.4s ease-out 1 both; }
-  .ov-spot-dot::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: var(--peer); box-shadow: 0 0 0 1px #fff; }
+  .ov-spot-dot {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    border-radius: 50%;
+    box-shadow:
+      inset 0 0 0 1px #fff,
+      inset 0 0 0 4px var(--peer),
+      inset 0 0 0 5px #fff,
+      0 0 0 1px #101828;
+    animation: ov-spot-dot 2.4s ease-out 1 both;
+  }
+  .ov-spot-dot::after {
+    content: '';
+    position: absolute;
+    inset: 9px;
+    border-radius: 50%;
+    background: var(--peer);
+    box-shadow: 0 0 0 1px #fff;
+  }
   @keyframes ov-spot-dot {
-    0%, 33%, 66% { box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 4px var(--peer), inset 0 0 0 5px #fff, 0 0 0 1px #101828, 0 0 0 4px color-mix(in srgb, var(--peer) 45%, transparent); }
-    16%, 50%, 83% { box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 4px var(--peer), inset 0 0 0 5px #fff, 0 0 0 1px #101828, 0 0 0 22px transparent; }
-    100% { box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 4px var(--peer), inset 0 0 0 5px #fff, 0 0 0 1px #101828; }
+    0%,
+    33%,
+    66% {
+      box-shadow:
+        inset 0 0 0 1px #fff,
+        inset 0 0 0 4px var(--peer),
+        inset 0 0 0 5px #fff,
+        0 0 0 1px #101828,
+        0 0 0 4px color-mix(in srgb, var(--peer) 45%, transparent);
+    }
+    16%,
+    50%,
+    83% {
+      box-shadow:
+        inset 0 0 0 1px #fff,
+        inset 0 0 0 4px var(--peer),
+        inset 0 0 0 5px #fff,
+        0 0 0 1px #101828,
+        0 0 0 22px transparent;
+    }
+    100% {
+      box-shadow:
+        inset 0 0 0 1px #fff,
+        inset 0 0 0 4px var(--peer),
+        inset 0 0 0 5px #fff,
+        0 0 0 1px #101828;
+    }
   }
-  .ov-peer-tags { position: absolute; display: flex; flex-wrap: nowrap; gap: 3px; pointer-events: none; }
-  .ov-peer-tags.edge.top, .ov-peer-tags.edge.bottom { left: 50%; transform: translateX(-50%); }
-  .ov-peer-tags.edge { flex-wrap: wrap; max-width: calc(100% - 8px); }
-  .ov-peer-tags.edge.left, .ov-peer-tags.edge.right { flex-direction: column; flex-wrap: nowrap; }
-  .ov-peer-tags.edge.right { align-items: flex-end; }
-  .ov-peer-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-xs); background: var(--peer); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 0 0 1px #fff, 0 1px 3px rgb(16 24 40 / 0.25); }
+  .ov-peer-tags {
+    position: absolute;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 3px;
+    pointer-events: none;
+  }
+  .ov-peer-tags.edge.top,
+  .ov-peer-tags.edge.bottom {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .ov-peer-tags.edge {
+    flex-wrap: wrap;
+    max-width: calc(100% - 8px);
+  }
+  .ov-peer-tags.edge.left,
+  .ov-peer-tags.edge.right {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+  .ov-peer-tags.edge.right {
+    align-items: flex-end;
+  }
+  .ov-peer-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--r-xs);
+    background: var(--peer);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 1px 3px rgb(16 24 40 / 0.25);
+  }
   @media (prefers-reduced-motion: reduce) {
-    .ov-peer.edit, .ov-peer.editing, .ov-peer.spotlight, .ov-spot-dot { animation: none; }
+    .ov-peer.edit,
+    .ov-peer.editing,
+    .ov-peer.spotlight,
+    .ov-spot-dot {
+      animation: none;
+    }
   }
   /* A guest pointed at another page (#768): a notice over the top of the page, with a way there. */
-  .peer-away { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; gap: 6px; max-width: min(480px, calc(100% - 16px)); }
+  .peer-away {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: min(480px, calc(100% - 16px));
+  }
   /* Over a workspace that covers the canvas, the prompt shows under the toolbar, in the window. */
-  .peer-away.floating { position: fixed; top: calc(var(--toolbar-bottom, 52px) + 12px); z-index: 60; max-height: calc(100vh - var(--toolbar-bottom, 52px) - 24px); overflow-y: auto; }
-  .peer-away-row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 6px 4px 10px; border-radius: var(--r-md); background: var(--raised); color: var(--text, var(--ink)); box-shadow: inset 3px 0 0 var(--peer), 0 0 0 1px var(--border), var(--shadow-md); font-size: 13px; }
-  .peer-away-row > svg { flex: none; width: 16px; height: 16px; color: var(--peer); }
-  .peer-away-row .ellipsis { flex: 1; min-width: 0; }
-  .peer-away-row .btn { flex: none; }
+  .peer-away.floating {
+    position: fixed;
+    top: calc(var(--toolbar-bottom, 52px) + 12px);
+    z-index: 60;
+    max-height: calc(100vh - var(--toolbar-bottom, 52px) - 24px);
+    overflow-y: auto;
+  }
+  .peer-away-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 6px 4px 10px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    color: var(--text, var(--ink));
+    box-shadow:
+      inset 3px 0 0 var(--peer),
+      0 0 0 1px var(--border),
+      var(--shadow-md);
+    font-size: 13px;
+  }
+  .peer-away-row > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--peer);
+  }
+  .peer-away-row .ellipsis {
+    flex: 1;
+    min-width: 0;
+  }
+  .peer-away-row .btn {
+    flex: none;
+  }
   /* Locked (#2404): its Unlock beside the name. */
-  .ov-chip .chip-text.locked svg { color: var(--accent-text); }
+  .ov-chip .chip-text.locked svg {
+    color: var(--accent-text);
+  }
 }

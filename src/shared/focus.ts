@@ -179,13 +179,20 @@ export class FocusCommits {
    * sent and the revision it made (undefined when refused). Sent at once when nothing is on its way, so the save
    * keeps the context it was made in (a typed edit's check against an AI run).
    */
-  send(make: (base: FocalPoint) => string, apply: (text: string, expectedRevision?: number) => unknown, guard?: 'base' | number): Promise<{ text: string; made?: number }> {
+  send(
+    make: (base: FocalPoint) => string,
+    apply: (text: string, expectedRevision?: number) => unknown,
+    guard?: 'base' | number
+  ): Promise<{ text: string; made?: number }> {
     const go = async () => {
       const b = this.base();
       if (!b) return { text: '', made: undefined };
       const text = make(b.point);
       const result = await Promise.resolve(apply(text, guard === 'base' ? b.revision : guard)).catch(() => null);
-      const made = result && typeof result === 'object' && typeof (result as { revision?: unknown }).revision === 'number' ? (result as { revision: number }).revision : undefined;
+      const made =
+        result && typeof result === 'object' && typeof (result as { revision?: unknown }).revision === 'number'
+          ? (result as { revision: number }).revision
+          : undefined;
       if (made !== undefined) this.accepted = { text, until: made };
       return { text, made };
     };

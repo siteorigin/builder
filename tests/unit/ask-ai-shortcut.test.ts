@@ -1,9 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SHORTCUTS, matchesShortcut, normalShortcut, recordShortcut, shortcutAccelerator, shortcutAria, shortcutConflict, shortcutHint, type ShortcutChord } from '../../src/shared/shortcuts';
+import {
+  DEFAULT_SHORTCUTS,
+  matchesShortcut,
+  normalShortcut,
+  recordShortcut,
+  shortcutAccelerator,
+  shortcutAria,
+  shortcutConflict,
+  shortcutHint,
+  type ShortcutChord
+} from '../../src/shared/shortcuts';
 import { recordedPress, shortcutLabel } from '../../src/renderer/src/lib/shortcut-keys';
 import { forwardsKey } from '../../src/main/history-keys';
 
-const press = (key: string, held: Partial<ShortcutChord> = {}): ShortcutChord => ({ key, meta: false, ctrl: false, shift: false, alt: false, ...held });
+const press = (key: string, held: Partial<ShortcutChord> = {}): ShortcutChord => ({
+  key,
+  meta: false,
+  ctrl: false,
+  shift: false,
+  alt: false,
+  ...held
+});
 const PLATFORMS = [
   { platform: 'darwin', mac: true, mod: { meta: true } },
   { platform: 'win32', mac: false, mod: { ctrl: true } },
@@ -49,7 +66,9 @@ describe('Ask AI shortcut binding (#750)', () => {
     // Punctuation a layout puts on the number row unshifted (Programmer Dvorak's [ on 2) is not that digit: Cmd+[ is
     // Back in Preview.
     expect(matchesShortcut(press('[', { meta: true, code: 'Digit2' }), 'Mod+2', true)).toBe(false);
-    expect(recordShortcut(press('[', { meta: true, code: 'Digit2' }), true)).toEqual({ problem: expect.stringContaining('Back in Preview') });
+    expect(recordShortcut(press('[', { meta: true, code: 'Digit2' }), true)).toEqual({
+      problem: expect.stringContaining('Back in Preview')
+    });
     // AZERTY types é on the 2 key without Shift: a letter, so the key's place names it.
     expect(recordShortcut(press('é', { ctrl: true, code: 'Digit2' }), false)).toEqual({ binding: 'Mod+2' });
     expect(matchesShortcut(press('é', { ctrl: true, code: 'Digit2' }), 'Mod+2', false)).toBe(true);
@@ -63,7 +82,12 @@ describe('Ask AI shortcut binding (#750)', () => {
 
   it('records what it then matches, on every platform', () => {
     for (const { mac, mod } of PLATFORMS) {
-      for (const k of [press('l', mod), press('L', { ...mod, shift: true }), press('7', mod), press('&', { ...mod, shift: true, code: 'Digit7' })]) {
+      for (const k of [
+        press('l', mod),
+        press('L', { ...mod, shift: true }),
+        press('7', mod),
+        press('&', { ...mod, shift: true, code: 'Digit7' })
+      ]) {
         const r = recordShortcut(k, mac);
         expect(r && 'binding' in r).toBe(true);
         expect(matchesShortcut(k, (r as { binding: string }).binding, mac)).toBe(true);
@@ -76,7 +100,13 @@ describe('Ask AI shortcut binding (#750)', () => {
     expect(recordShortcut(press('Meta', { meta: true }), true)).toBeNull();
     expect(recordShortcut(press('Shift', { shift: true }), false)).toBeNull();
     expect(recordShortcut(press('Control', { ctrl: true }), false)).toBeNull();
-    for (const k of [press('l'), press('l', { ctrl: true }), press('l', { meta: true, ctrl: true }), press('l', { meta: true, alt: true }), press('F5', { meta: true })]) {
+    for (const k of [
+      press('l'),
+      press('l', { ctrl: true }),
+      press('l', { meta: true, ctrl: true }),
+      press('l', { meta: true, alt: true }),
+      press('F5', { meta: true })
+    ]) {
       expect(recordShortcut(k, true)).toEqual({ problem: expect.stringContaining('Command') });
     }
     expect(recordShortcut(press('l', { meta: true }), false)).toEqual({ problem: expect.stringContaining('Ctrl') });
@@ -88,7 +118,9 @@ describe('Ask AI shortcut binding (#750)', () => {
     expect(recordShortcut(press('|', { meta: true, shift: true }), true)).toEqual({ problem: expect.stringContaining('right panel') });
     expect(recordShortcut(press('-', { meta: true }), true)).toEqual({ problem: expect.stringContaining('Decrease App Zoom') });
     expect(recordShortcut(press('=', { meta: true }), true)).toEqual({ problem: expect.stringContaining('Increase App Zoom') });
-    expect(recordShortcut(press('+', { meta: true, shift: true }), true)).toEqual({ problem: expect.stringContaining('Increase App Zoom') });
+    expect(recordShortcut(press('+', { meta: true, shift: true }), true)).toEqual({
+      problem: expect.stringContaining('Increase App Zoom')
+    });
     expect(recordShortcut(press(',', { ctrl: true }), false)).toEqual({ problem: expect.stringContaining('Settings') });
     expect(recordShortcut(press(',', { meta: true }), true)).toEqual({ problem: expect.stringContaining('Settings') });
     expect(recordShortcut(press('Enter', { ctrl: true, shift: true }), false)).toEqual({ problem: expect.stringContaining('Done') });
@@ -133,13 +165,15 @@ describe('Ask AI shortcut binding (#750)', () => {
   });
 
   it('leaves a free binding free, including the default', () => {
-    for (const platform of ['darwin', 'win32', 'linux']) for (const b of ['Mod+J', 'Mod+L', 'Mod+Shift+J', 'Mod+1', 'Mod+2', 'Mod+Shift+A']) expect(shortcutConflict(b, platform)).toBeNull();
+    for (const platform of ['darwin', 'win32', 'linux'])
+      for (const b of ['Mod+J', 'Mod+L', 'Mod+Shift+J', 'Mod+1', 'Mod+2', 'Mod+Shift+A']) expect(shortcutConflict(b, platform)).toBeNull();
     expect(shortcutConflict('Alt+J', 'darwin')).toMatch(/not a shortcut/);
   });
 
   it('keeps only bindings it can use, written one way', () => {
     expect(normalShortcut('Mod+Shift+L')).toBe('Mod+Shift+L');
-    for (const bad of ['Mod+Ctrl+L', 'Mod+Alt+L', 'Shift+L', 'Mod+l', 'Mod+Shift+Shift+L', 'Mod+F1', '', 42, null]) expect(normalShortcut(bad)).toBeNull();
+    for (const bad of ['Mod+Ctrl+L', 'Mod+Alt+L', 'Shift+L', 'Mod+l', 'Mod+Shift+Shift+L', 'Mod+F1', '', 42, null])
+      expect(normalShortcut(bad)).toBeNull();
   });
 
   it('shows the binding in every hint, as each platform writes it', () => {
@@ -160,9 +194,18 @@ describe('Ask AI shortcut binding (#750)', () => {
 describe('recording Ask AI’s key in Settings (#750)', () => {
   it('records a free key press, and refuses a taken one naming what has it', () => {
     expect(recordedPress(press('l', { meta: true }), 'darwin')).toEqual({ kind: 'record', binding: 'Mod+L' });
-    expect(recordedPress(press('k', { meta: true }), 'darwin')).toEqual({ kind: 'refuse', problem: '⌘K can’t be used. It’s already the shortcut for the command menu.' });
-    expect(recordedPress(press('w', { ctrl: true }), 'win32')).toEqual({ kind: 'refuse', problem: expect.stringContaining('Close Window') });
-    expect(recordedPress(press('V', { ctrl: true, shift: true }), 'win32')).toEqual({ kind: 'refuse', problem: 'Ctrl+Shift+V can’t be used. It’s already the shortcut for Paste as Plain Text.' });
+    expect(recordedPress(press('k', { meta: true }), 'darwin')).toEqual({
+      kind: 'refuse',
+      problem: '⌘K can’t be used. It’s already the shortcut for the command menu.'
+    });
+    expect(recordedPress(press('w', { ctrl: true }), 'win32')).toEqual({
+      kind: 'refuse',
+      problem: expect.stringContaining('Close Window')
+    });
+    expect(recordedPress(press('V', { ctrl: true, shift: true }), 'win32')).toEqual({
+      kind: 'refuse',
+      problem: 'Ctrl+Shift+V can’t be used. It’s already the shortcut for Paste as Plain Text.'
+    });
     // A press that is no shortcut at all is refused with how to make one, not waited through.
     expect(recordedPress(press('l'), 'darwin')).toEqual({ kind: 'refuse', problem: expect.stringContaining('Command') });
   });

@@ -69,7 +69,8 @@ export function tierSummary(report: EvalReport, opts: { tier: Tier; label?: stri
   const latencies = report.cases.map((c) => c.latencyMs).sort((a, b) => a - b);
   const caps = report.adapter.capabilities;
   /** What every case ran with, as its result records it (a window a server reported mid-run included), or the adapter's when there are none. */
-  const one = <T>(values: T[], fallback: T, mixed: T): T => (!values.length ? fallback : values.every((v) => v === values[0]) ? values[0] : mixed);
+  const one = <T>(values: T[], fallback: T, mixed: T): T =>
+    !values.length ? fallback : values.every((v) => v === values[0]) ? values[0] : mixed;
   return {
     schemaVersion: SUMMARY_SCHEMA_VERSION,
     suiteVersion: opts.suiteVersion,
@@ -78,9 +79,17 @@ export function tierSummary(report: EvalReport, opts: { tier: Tier; label?: stri
     label: opts.label || opts.tier,
     adapter: report.adapter.name,
     model: report.adapter.model,
-    toolCalling: one<string>(report.cases.map((c) => c.toolCalling), caps.toolCalling, 'mixed'),
+    toolCalling: one<string>(
+      report.cases.map((c) => c.toolCalling),
+      caps.toolCalling,
+      'mixed'
+    ),
     prompt: caps.prompt === 'minimal' ? 'minimal' : 'full',
-    contextWindowTokens: one<number | null>(report.cases.map((c) => c.contextWindowTokens), caps.contextWindowTokens, null),
+    contextWindowTokens: one<number | null>(
+      report.cases.map((c) => c.contextWindowTokens),
+      caps.contextWindowTokens,
+      null
+    ),
     cases: s.cases,
     passed: s.passed,
     passRate: s.passRate,
@@ -114,10 +123,23 @@ export function readSummary(json: unknown, file = 'input'): TierSummary {
     (o.contextWindowTokens === null || num(o.contextWindowTokens)) &&
     Array.isArray(o.caseSet) &&
     Array.isArray(o.failed) &&
-    ['suiteVersion', 'cases', 'passed', 'passRate', 'meanScore', 'invalidOps', 'scopeViolations', 'inputTokens', 'outputTokens'].every((k) => num(o[k])) &&
+    ['suiteVersion', 'cases', 'passed', 'passRate', 'meanScore', 'invalidOps', 'scopeViolations', 'inputTokens', 'outputTokens'].every(
+      (k) => num(o[k])
+    ) &&
     ['total', 'median', 'p95', 'max'].every((k) => num(o.latencyMs?.[k]));
   if (isSummary) return o as TierSummary;
-  const isReport = o.schemaVersion === REPORT_SCHEMA_VERSION && tier(o.tier) && typeof o.label === 'string' && num(o.suiteVersion) && typeof o.adapter?.model === 'string' && o.adapter?.capabilities && ['cases', 'passed', 'passRate', 'meanScore', 'invalidOps', 'scopeViolations', 'inputTokens', 'outputTokens', 'latencyMs'].every((k) => num(o.summary?.[k])) && Array.isArray(o.cases) && o.cases.every((c: any) => typeof c?.id === 'string' && num(c.version) && num(c.latencyMs));
+  const isReport =
+    o.schemaVersion === REPORT_SCHEMA_VERSION &&
+    tier(o.tier) &&
+    typeof o.label === 'string' &&
+    num(o.suiteVersion) &&
+    typeof o.adapter?.model === 'string' &&
+    o.adapter?.capabilities &&
+    ['cases', 'passed', 'passRate', 'meanScore', 'invalidOps', 'scopeViolations', 'inputTokens', 'outputTokens', 'latencyMs'].every((k) =>
+      num(o.summary?.[k])
+    ) &&
+    Array.isArray(o.cases) &&
+    o.cases.every((c: any) => typeof c?.id === 'string' && num(c.version) && num(c.latencyMs));
   if (isReport) {
     const report = o as SavedReport;
     return tierSummary(report, { tier: report.tier, label: report.label, suiteVersion: report.suiteVersion });
@@ -133,10 +155,44 @@ const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
  * the table says so rather than set their pass rates against each other silently.
  */
 export function formatComparison(rows: TierSummary[]): string {
-  const head = ['label', 'tier', 'model', 'prompt', 'tools', 'window', 'pass', 'rate', 'invalid ops', 'scope', 'median', 'p95', 'total', 'tokens in/out'];
-  const body = rows.map((r) => [r.label, r.tier, r.model, r.prompt, r.toolCalling, r.contextWindowTokens === null ? 'mixed' : String(r.contextWindowTokens), `${r.passed}/${r.cases}`, pct(r.passRate), String(r.invalidOps), String(r.scopeViolations), secs(r.latencyMs.median), secs(r.latencyMs.p95), secs(r.latencyMs.total), `${r.inputTokens}/${r.outputTokens}${r.tokensEstimated ? ' (est.)' : ''}`]);
+  const head = [
+    'label',
+    'tier',
+    'model',
+    'prompt',
+    'tools',
+    'window',
+    'pass',
+    'rate',
+    'invalid ops',
+    'scope',
+    'median',
+    'p95',
+    'total',
+    'tokens in/out'
+  ];
+  const body = rows.map((r) => [
+    r.label,
+    r.tier,
+    r.model,
+    r.prompt,
+    r.toolCalling,
+    r.contextWindowTokens === null ? 'mixed' : String(r.contextWindowTokens),
+    `${r.passed}/${r.cases}`,
+    pct(r.passRate),
+    String(r.invalidOps),
+    String(r.scopeViolations),
+    secs(r.latencyMs.median),
+    secs(r.latencyMs.p95),
+    secs(r.latencyMs.total),
+    `${r.inputTokens}/${r.outputTokens}${r.tokensEstimated ? ' (est.)' : ''}`
+  ]);
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)));
-  const line = (cells: string[]) => cells.map((c, i) => c.padEnd(widths[i])).join('  ').trimEnd();
+  const line = (cells: string[]) =>
+    cells
+      .map((c, i) => c.padEnd(widths[i]))
+      .join('  ')
+      .trimEnd();
   const out = [line(head), line(widths.map((w) => '-'.repeat(w))), ...body.map(line)];
   const sets = [...new Set(rows.map((r) => r.caseSet.join(',')))];
   if (sets.length > 1) {

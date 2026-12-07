@@ -23,7 +23,14 @@ import { deliveredEntries, routeOwners } from '@shared/collections';
 import { publicationState } from '../../src/main/publication';
 import { planPageRemoval } from '../../src/renderer/src/lib/page-removal';
 import { bulkDeletePlan, deleteHolds } from '../../src/renderer/src/lib/posts';
-import { PUBLISHED_FILE, publishedArchiveAt, publishedDocProblem, publishedPageAt, wasPublishedFor, withPublished } from '@shared/published';
+import {
+  PUBLISHED_FILE,
+  publishedArchiveAt,
+  publishedDocProblem,
+  publishedPageAt,
+  wasPublishedFor,
+  withPublished
+} from '@shared/published';
 import { validateRoute } from '@shared/routes';
 import { isCanonicalPath, stateToDocs } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
@@ -33,7 +40,10 @@ const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find(
 /** Each operation as its own batch, as the Inspector sends each edit of the Address field. */
 const oneByOne = (s: ProjectState, ops: EditOperation[]) => ops.reduce((st, op) => applyOperations(st, [op]).state, s);
 /** The project once an export has delivered it as it is now. */
-const exported = (s: ProjectState): ProjectState => ({ ...s, published: withPublished(s.published, s, deliveredEntries(s)) ?? s.published });
+const exported = (s: ProjectState): ProjectState => ({
+  ...s,
+  published: withPublished(s.published, s, deliveredEntries(s)) ?? s.published
+});
 const redirects = (s: ProjectState) => s.site.redirects ?? [];
 
 function withPage(): ProjectState {
@@ -44,7 +54,9 @@ describe('old addresses of pages never exported', () => {
   it('keeps none when a new page’s address is corrected five times', () => {
     const s = oneByOne(
       withPage(),
-      ['/servces/', '/service/', '/our-services/', '/what-we-do/', '/services-and-pricing/'].map((route) => ({ type: 'page.update', pageId: 'pg_services', route }) as EditOperation)
+      ['/servces/', '/service/', '/our-services/', '/what-we-do/', '/services-and-pricing/'].map(
+        (route) => ({ type: 'page.update', pageId: 'pg_services', route }) as EditOperation
+      )
     );
     expect(s.pages.pg_services.route).toBe('/services-and-pricing/');
     expect(redirects(s)).toEqual([]);
@@ -81,7 +93,10 @@ describe('old addresses of pages never exported', () => {
   });
 
   it('keeps the exported addresses of pages moved along with a parent, and no others', () => {
-    let s = applyOperations(fresh(), [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook' }, { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/lookbook/kitchens/' }]).state;
+    let s = applyOperations(fresh(), [
+      { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook' },
+      { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/lookbook/kitchens/' }
+    ]).state;
     s = exported(s);
     // Added after the export: its address was never published.
     s = applyOperations(s, [{ type: 'page.create', pageId: 'pg_baths', title: 'Baths', route: '/lookbook/baths/' }]).state;
@@ -123,7 +138,9 @@ describe('addresses exported for a page that has left them some other way (#1382
     expect(kept(s)).toEqual([['/what-we-do/', 'pg_services']]);
     expect(liveRedirects(s).map((r) => [r.from, r.to])).toEqual([['/what-we-do/', '/services/']]);
     // A new page is never given it without asking, and a collection cannot take it.
-    expect(applyOperations(s, [{ type: 'page.create', pageId: 'pg_wwd', title: 'What we do' }]).state.pages.pg_wwd.route).not.toBe('/what-we-do/');
+    expect(applyOperations(s, [{ type: 'page.create', pageId: 'pg_wwd', title: 'What we do' }]).state.pages.pg_wwd.route).not.toBe(
+      '/what-we-do/'
+    );
     expect(routeOwners(s).some((o) => o.kind === 'redirect' && o.route === '/what-we-do/' && o.pageId === 'pg_services')).toBe(true);
   });
 
@@ -163,7 +180,9 @@ describe('addresses exported for a page that has left them some other way (#1382
     const sent = applyOperations(s, [{ type: 'redirect.update', from: '/what-we-do/', to: '/about/' }]).state;
     expect(redirects(sent)).toEqual([{ from: '/what-we-do/', to: '/about/' }]);
     expect(kept(sent)).toEqual([['/what-we-do/', '/about/']]);
-    expect(() => applyOperations(s, [{ type: 'redirect.add', from: '/what-we-do/', pageId: 'pg_services' }])).toThrow(/already sends visitors on/);
+    expect(() => applyOperations(s, [{ type: 'redirect.add', from: '/what-we-do/', pageId: 'pg_services' }])).toThrow(
+      /already sends visitors on/
+    );
   });
 
   it('gives way to a page that takes the address, and to one an export delivered there since', () => {
@@ -175,7 +194,9 @@ describe('addresses exported for a page that has left them some other way (#1382
     const left = applyOperations(movedOn, [{ type: 'page.update', pageId: 'pg_wwd', route: '/our-work/' }]).state;
     expect(kept(left)).toEqual([['/what-we-do/', 'pg_wwd']]);
     // A draft there leaves it working until it is published.
-    const draft = applyOperations(s, [{ type: 'page.create', pageId: 'pg_wwd', title: 'What we do', route: '/what-we-do/', draft: true }]).state;
+    const draft = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_wwd', title: 'What we do', route: '/what-we-do/', draft: true }
+    ]).state;
     expect(kept(draft)).toEqual([['/what-we-do/', 'pg_services']]);
     expect(liveRedirects(publishedState(draft)).map((r) => [r.from, r.to])).toEqual([['/what-we-do/', '/services/']]);
     // Published, it takes the address over.
@@ -187,7 +208,9 @@ describe('addresses exported for a page that has left them some other way (#1382
     // Removed with a replacement, it leads there, as the redirects kept for the page do.
     const undone = undoneMove();
     const home = undone.site.homePageId;
-    expect(kept(applyOperations(undone, [{ type: 'page.remove', pageId: 'pg_services', replacementPageId: home }]).state)).toEqual([['/what-we-do/', home]]);
+    expect(kept(applyOperations(undone, [{ type: 'page.remove', pageId: 'pg_services', replacementPageId: home }]).state)).toEqual([
+      ['/what-we-do/', home]
+    ]);
     // The page replacing a removed Home leaves its own address behind: it is not moved, Home is removed.
     const s = exported(withPage());
     const replaced = applyOperations(s, [{ type: 'page.remove', pageId: s.site.homePageId, replacementPageId: 'pg_services' }]).state;
@@ -201,11 +224,22 @@ describe('addresses exported for a page that has left them some other way (#1382
   it('keeps an address under a collection’s that no entry or archive page of it holds', () => {
     let s = applyOperations(withPage(), [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter workshop', publishedAt: '2026-01-12', draft: false, body: ['Bring an apron.'] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_winter',
+        title: 'Winter workshop',
+        publishedAt: '2026-01-12',
+        draft: false,
+        body: ['Bring an apron.']
+      }
     ]).state;
     const entry = siteEntries(s).find((e) => e.entry.id === 'en_winter')!.route;
     const prefix = s.collections.posts.settings.route;
-    s = { ...s, published: { pages: { [`${prefix}team/`]: 'pg_services', [entry]: 'pg_services', [`${prefix}page/2/`]: 'pg_services' }, entries: {} } };
+    s = {
+      ...s,
+      published: { pages: { [`${prefix}team/`]: 'pg_services', [entry]: 'pg_services', [`${prefix}page/2/`]: 'pg_services' }, entries: {} }
+    };
     expect(kept(s)).toEqual([[`${prefix}team/`, 'pg_services']]);
   });
 
@@ -215,13 +249,17 @@ describe('addresses exported for a page that has left them some other way (#1382
       { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/lookbook/kitchens/' }
     ]).state;
     s = { ...s, published: { pages: { '/gallery/kitchens/': 'pg_services' }, entries: {} } };
-    expect(planPageAddress(s, 'pg_lookbook', '/gallery/')).toEqual({ error: expect.stringContaining('an old address kept working for “Services”') });
+    expect(planPageAddress(s, 'pg_lookbook', '/gallery/')).toEqual({
+      error: expect.stringContaining('an old address kept working for “Services”')
+    });
   });
 
   it('follows a removed page to the replacement the delete dialog offers, though nothing links to it', () => {
     const s = undoneMove();
     const home = s.site.homePageId;
-    expect(planPageRemoval(s, 'pg_services', home, new Map()).operations).toEqual([{ type: 'page.remove', pageId: 'pg_services', replacementPageId: home }]);
+    expect(planPageRemoval(s, 'pg_services', home, new Map()).operations).toEqual([
+      { type: 'page.remove', pageId: 'pg_services', replacementPageId: home }
+    ]);
   });
 
   it('is left out once the author sends it to a draft, by the website and by the publication', () => {
@@ -258,17 +296,37 @@ describe('addresses exported for a post that has left them some other way (#1888
   function restoredMove(): { s: ProjectState; was: string; newer: string } {
     let base = applyOperations(withPage(), [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_pier', title: 'Pier maintenance bulletin', slug: 'pier-service', publishedAt: '2026-01-12', draft: false, body: ['Closed Tuesday.'] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_pier',
+        title: 'Pier maintenance bulletin',
+        slug: 'pier-service',
+        publishedAt: '2026-01-12',
+        draft: false,
+        body: ['Closed Tuesday.']
+      }
     ]).state;
     base = exported(base);
-    const moved = exported(applyOperations(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-service-hours' }]).state);
+    const moved = exported(
+      applyOperations(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-service-hours' }]).state
+    );
     // The move itself keeps the exported address as a redirect of the site's own, as it always has.
     expect(redirects(moved)).toEqual([{ from: postRoute(base), entryId: 'en_pier' }]);
     return { s: { ...base, published: moved.published }, was: postRoute(base), newer: postRoute(moved) };
   }
   const postRoute = (st: ProjectState) => siteEntries(st).find((e) => e.entry.id === 'en_pier')!.route;
   const kept = (s: ProjectState) => redirectRecords(s).map((r) => [r.from, r.entryId ?? r.pageId ?? r.to]);
-  const hours = (draft = false): EditOperation => ({ type: 'entry.create', collectionId: 'posts', entryId: 'en_hours', title: 'Hours', slug: 'pier-service-hours', publishedAt: '2026-02-01', draft, body: ['Open.'] });
+  const hours = (draft = false): EditOperation => ({
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_hours',
+    title: 'Hours',
+    slug: 'pier-service-hours',
+    publishedAt: '2026-02-01',
+    draft,
+    body: ['Open.']
+  });
 
   it('keeps the newer address leading to the restored one, by the website and the host rules', () => {
     const { s, was, newer } = restoredMove();
@@ -289,8 +347,14 @@ describe('addresses exported for a post that has left them some other way (#1888
 
   it('keeps nothing for a post that never left an address an export delivered, or that has no page now', () => {
     const { s } = restoredMove();
-    const back = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-service-hours' }]).state;
-    expect(kept(back).filter(([, to]) => to === 'en_pier').map(([from]) => from)).toEqual([postRoute(s)]);
+    const back = applyOperations(s, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-service-hours' }
+    ]).state;
+    expect(
+      kept(back)
+        .filter(([, to]) => to === 'en_pier')
+        .map(([from]) => from)
+    ).toEqual([postRoute(s)]);
     expect(kept(applyOperations(s, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_pier' }]).state)).toEqual([]);
     // A draft keeps it, as it keeps its own address, and the website leaves it out until the post is published.
     const draft = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', draft: true }]).state;
@@ -315,9 +379,13 @@ describe('addresses exported for a post that has left them some other way (#1888
     // A version where another post holds the address: that post answers there.
     const other = applyOperations({ ...s, published: undefined }, [hours()]).state;
     expect(kept({ ...other, published: s.published })).toEqual([]);
-    const page = applyOperations({ ...s, published: undefined }, [{ type: 'page.create', pageId: 'pg_hours', title: 'Hours', route: newer }]).state;
+    const page = applyOperations({ ...s, published: undefined }, [
+      { type: 'page.create', pageId: 'pg_hours', title: 'Hours', route: newer }
+    ]).state;
     expect(kept({ ...page, published: s.published })).toEqual([]);
-    const draft = applyOperations({ ...s, published: undefined }, [{ type: 'page.create', pageId: 'pg_hours', title: 'Hours', route: newer, draft: true }]).state;
+    const draft = applyOperations({ ...s, published: undefined }, [
+      { type: 'page.create', pageId: 'pg_hours', title: 'Hours', route: newer, draft: true }
+    ]).state;
     expect(kept({ ...draft, published: s.published })).toEqual([[newer, 'en_pier']]);
   });
 
@@ -330,7 +398,17 @@ describe('addresses exported for a post that has left them some other way (#1888
     expect(same.site.droppedAddresses).toBeUndefined();
     expect(kept(same)).toEqual([[newer, 'en_pier']]);
     // Sent to another post, it is dropped for this one; the stored redirect follows a later update.
-    const other = applyOperations(s, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_tide', title: 'Tides', publishedAt: '2026-02-01', draft: false, body: ['Low.'] }]).state;
+    const other = applyOperations(s, [
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_tide',
+        title: 'Tides',
+        publishedAt: '2026-02-01',
+        draft: false,
+        body: ['Low.']
+      }
+    ]).state;
     const toOther = applyOperations(other, [{ type: 'redirect.update', from: newer, entryId: 'en_tide' }]).state;
     expect(toOther.site.droppedAddresses).toEqual([{ from: newer, entryId: 'en_pier' }]);
     expect(kept(toOther)).toEqual([[newer, 'en_tide']]);
@@ -376,7 +454,18 @@ describe('addresses exported for a post that has left them some other way (#1888
   it('is never inherited by an entry made again under a removed one’s ID', () => {
     const { s, newer } = restoredMove();
     const removed = applyOperations(s, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_pier' }]).state;
-    const again = applyOperations(removed, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_pier', title: 'Catering', slug: 'catering', publishedAt: '2026-03-01', draft: false, body: ['Menu.'] }]).state;
+    const again = applyOperations(removed, [
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_pier',
+        title: 'Catering',
+        slug: 'catering',
+        publishedAt: '2026-03-01',
+        draft: false,
+        body: ['Menu.']
+      }
+    ]).state;
     expect(kept(again)).toEqual([]);
     // Undo puts the removed post back with them.
     expect(kept({ ...removed, site: s.site, collections: s.collections })).toEqual([[newer, 'en_pier']]);
@@ -385,7 +474,16 @@ describe('addresses exported for a post that has left them some other way (#1888
   it('keeps an exported address after a collection moved and a version puts it back', () => {
     let base = applyOperations(withPage(), [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_pier', title: 'Pier maintenance bulletin', slug: 'pier-service', publishedAt: '2026-01-12', draft: false, body: ['Closed Tuesday.'] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_pier',
+        title: 'Pier maintenance bulletin',
+        slug: 'pier-service',
+        publishedAt: '2026-01-12',
+        draft: false,
+        body: ['Closed Tuesday.']
+      }
     ]).state;
     base = exported(base);
     const moved = exported(applyOperations(base, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state);
@@ -400,7 +498,9 @@ describe('addresses exported for a post that has left them some other way (#1888
       { type: 'page.create', pageId: 'pg_hours', title: 'Hours', route: '/lookbook/pier-service-hours/' }
     ]).state;
     expect(newer).toBe('/blog/pier-service-hours/');
-    expect(planPageAddress(pages, 'pg_lookbook', '/blog/')).toEqual({ error: expect.stringContaining('an old address kept working for a collection entry') });
+    expect(planPageAddress(pages, 'pg_lookbook', '/blog/')).toEqual({
+      error: expect.stringContaining('an old address kept working for a collection entry')
+    });
   });
 
   it('follows a removed post to its replacement, which the delete dialog asks for', () => {
@@ -408,7 +508,9 @@ describe('addresses exported for a post that has left them some other way (#1888
     const home = s.site.homePageId;
     expect(deleteHolds(s, { collectionId: 'posts', entryId: 'en_pier' }).kept).toBe(1);
     expect(bulkDeletePlan(s, 'posts', ['en_pier']).held.map((e) => e.id)).toEqual(['en_pier']);
-    const removed = applyOperations(s, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_pier', replacementPageId: home }]).state;
+    const removed = applyOperations(s, [
+      { type: 'entry.remove', collectionId: 'posts', entryId: 'en_pier', replacementPageId: home }
+    ]).state;
     expect(kept(removed)).toEqual([[newer, home]]);
   });
 
@@ -416,7 +518,10 @@ describe('addresses exported for a post that has left them some other way (#1888
     const { s, was } = restoredMove();
     expect(s.published!.entries[was]).toBe('en_pier');
     // A page exported there later owns the address from then on, and leaves no post's record beside it.
-    const page = applyOperations(applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-notice' }]).state, [{ type: 'redirect.remove', from: was }]).state;
+    const page = applyOperations(
+      applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-notice' }]).state,
+      [{ type: 'redirect.remove', from: was }]
+    ).state;
     const taken = applyOperations(page, [{ type: 'page.create', pageId: 'pg_pier', title: 'Pier', route: was }]).state;
     const record = withPublished(taken.published, taken, deliveredEntries(taken))!;
     expect(record.pages[was]).toBe('pg_pier');
@@ -424,10 +529,14 @@ describe('addresses exported for a post that has left them some other way (#1888
     expect(publishedDocProblem(record)).toBeNull();
     expect(withPublished(record, taken, deliveredEntries(taken))).toBeUndefined();
     // And a post exported at an address a page had takes it from the page's record.
-    const toPost = withPublished({ pages: { '/blog/pier-notice/': 'pg_services' }, entries: {} }, { pages: {} }, [{ id: 'en_pier', route: '/blog/pier-notice/' }])!;
+    const toPost = withPublished({ pages: { '/blog/pier-notice/': 'pg_services' }, entries: {} }, { pages: {} }, [
+      { id: 'en_pier', route: '/blog/pier-notice/' }
+    ])!;
     expect(toPost).toEqual({ pages: {}, entries: { '/blog/pier-notice/': 'en_pier' } });
     // Drafts are never delivered.
-    expect(deliveredEntries(applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', draft: true }]).state)).toEqual([]);
+    expect(
+      deliveredEntries(applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', draft: true }]).state)
+    ).toEqual([]);
   });
 });
 
@@ -438,7 +547,9 @@ describe('the record of exported addresses', () => {
     expect(publishedPageAt({ published: first }, '/services/')).toBe('pg_services');
     expect(publishedPageAt({ published: first }, '/SERVICES/')).toBe('pg_services');
     expect(withPublished(first, s)).toBeUndefined();
-    const moved = applyOperations({ ...s, published: first }, [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }]).state;
+    const moved = applyOperations({ ...s, published: first }, [
+      { type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }
+    ]).state;
     const second = withPublished(first, moved)!;
     expect(wasPublishedFor({ published: second }, '/services/', 'pg_services')).toBe(true);
     expect(wasPublishedFor({ published: second }, '/what-we-do/', 'pg_services')).toBe(true);
@@ -449,10 +560,15 @@ describe('the record of exported addresses', () => {
   });
 
   it('records each archive page an export delivered with its collection, one owner to an address (#3093)', () => {
-    const record = withPublished(undefined, { pages: {} }, [], [
-      { collectionId: 'posts', route: '/blog/' },
-      { collectionId: 'posts', route: '/Blog/Category/News/' }
-    ])!;
+    const record = withPublished(
+      undefined,
+      { pages: {} },
+      [],
+      [
+        { collectionId: 'posts', route: '/blog/' },
+        { collectionId: 'posts', route: '/Blog/Category/News/' }
+      ]
+    )!;
     expect(record.archives).toEqual({ '/blog/': 'posts', '/blog/category/news/': 'posts' });
     expect(publishedArchiveAt({ published: record }, '/BLOG/')).toBe('posts');
     expect(publishedDocProblem(record)).toBeNull();
@@ -470,7 +586,11 @@ describe('the record of exported addresses', () => {
     expect(publishedDocProblem({ pages: {}, entries: {}, archives: { blog: 'posts' } })).toMatch(/not an address/);
     expect(publishedDocProblem({ pages: {}, entries: {}, archives: { '/blog/': 7 } })).toMatch(/not an address/);
     // An archive added to a record with nothing else new is a change of its own.
-    expect(withPublished({ pages: {}, entries: {} }, { pages: {} }, [], [{ collectionId: 'posts', route: '/blog/' }])).toEqual({ pages: {}, entries: {}, archives: { '/blog/': 'posts' } });
+    expect(withPublished({ pages: {}, entries: {} }, { pages: {} }, [], [{ collectionId: 'posts', route: '/blog/' }])).toEqual({
+      pages: {},
+      entries: {},
+      archives: { '/blog/': 'posts' }
+    });
   });
 
   it('is a canonical document of its own, written once there is a record', () => {
@@ -498,7 +618,9 @@ describe('address problems in the Address field’s words', () => {
       const plan = planPageAddress(s, 'pg_services', input);
       return 'error' in plan ? plan.error : null;
     };
-    expect(problem('/bad!/')).toBe('"bad!" can’t be part of an address: start it with a letter or number, and use only letters, numbers and hyphens.');
+    expect(problem('/bad!/')).toBe(
+      '"bad!" can’t be part of an address: start it with a letter or number, and use only letters, numbers and hyphens.'
+    );
     expect(problem('/a/b/c/d/e/')).toBe('An address can be at most four levels deep.');
     expect(problem('/')).toBe('Only the Home page can be at "/".');
     expect(problem('/assets/')).toMatch(/^The address "\/assets\/" is kept for the website’s own files/);
@@ -508,12 +630,17 @@ describe('address problems in the Address field’s words', () => {
     expect(problem('/about/')).toBe('Another page already uses /about/.');
     expect(problem(`/${'a'.repeat(61)}/`)).toBe('Each part of an address can be at most 60 characters.');
     // Capitals, accents and spaces are spelled as addresses spell them, never refused.
-    expect(planPageAddress(s, 'pg_services', 'Café Menu')).toEqual({ route: '/cafe-menu/', moves: [{ pageId: 'pg_services', from: '/services/', to: '/cafe-menu/' }] });
+    expect(planPageAddress(s, 'pg_services', 'Café Menu')).toEqual({
+      route: '/cafe-menu/',
+      moves: [{ pageId: 'pg_services', from: '/services/', to: '/cafe-menu/' }]
+    });
     for (const m of [validateRoute('/a//b/'), validateRoute('/../'), validateRoute('a/')]) expect(m).toMatch(/^An address /);
   });
 
   it('refuses in the engine with the reason the field shows', () => {
-    expect(() => applyOperations(withPage(), [{ type: 'page.update', pageId: 'pg_services', route: '/bad!/' }])).toThrow('"bad!" can’t be part of an address');
+    expect(() => applyOperations(withPage(), [{ type: 'page.update', pageId: 'pg_services', route: '/bad!/' }])).toThrow(
+      '"bad!" can’t be part of an address'
+    );
   });
 });
 
@@ -525,7 +652,8 @@ describe('recording an export in the project', () => {
     dirs.push(dir);
     return { dir, s: await ProjectSession.create(dir, withPage()) };
   }
-  const onDisk = (dir: string) => (existsSync(join(dir, PUBLISHED_FILE)) ? JSON.parse(readFileSync(join(dir, PUBLISHED_FILE), 'utf8')) : null);
+  const onDisk = (dir: string) =>
+    existsSync(join(dir, PUBLISHED_FILE)) ? JSON.parse(readFileSync(join(dir, PUBLISHED_FILE), 'utf8')) : null;
 
   it('keeps the record through undo, reopening and restoring a version, and keeps the exported address on the next move', async () => {
     const { dir, s } = await session();
@@ -544,7 +672,14 @@ describe('recording an export in the project', () => {
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
     expect(wasPublishedFor(again.state, '/services/', 'pg_services')).toBe(true);
-    expect((await again.apply({ operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] }, { label: 'Change page address' })).ok).toBe(true);
+    expect(
+      (
+        await again.apply(
+          { operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] },
+          { label: 'Change page address' }
+        )
+      ).ok
+    ).toBe(true);
     expect(again.state.site.redirects).toEqual([{ from: '/services/', pageId: 'pg_services' }]);
     await again.close();
   });
@@ -552,7 +687,14 @@ describe('recording an export in the project', () => {
   it('records the addresses the export delivered, not where pages have moved since, and writes nothing else', async () => {
     const { s } = await session();
     const delivered = s.state;
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] }, { label: 'Change page address' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] },
+          { label: 'Change page address' }
+        )
+      ).ok
+    ).toBe(true);
     const site = JSON.stringify(s.state.site);
     expect(await s.recordPublished(delivered)).toBeNull();
     expect(wasPublishedFor(s.state, '/services/', 'pg_services')).toBe(true);
@@ -568,7 +710,14 @@ describe('recording an export in the project', () => {
     for (const end of ['complete', 'abort'] as const) {
       const { s } = await session();
       expect(await s.beginRun(`run_${end}`)).toBeNull();
-      expect((await s.apply({ operations: [{ type: 'site.update', name: 'Renamed by AI' }] }, { label: 'AI', source: 'ai', runId: `run_${end}`, history: false })).ok).toBe(true);
+      expect(
+        (
+          await s.apply(
+            { operations: [{ type: 'site.update', name: 'Renamed by AI' }] },
+            { label: 'AI', source: 'ai', runId: `run_${end}`, history: false }
+          )
+        ).ok
+      ).toBe(true);
       expect(await s.recordPublished(s.state)).toBeNull();
       if (end === 'complete') {
         expect(await s.completeRun('AI: Rename the site')).toBe(true);
@@ -585,7 +734,10 @@ describe('recording an export in the project', () => {
     const { dir, s } = await session();
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site' })).ok).toBe(true);
     // Pulled from another copy of the project: an older export had About at /about-us/.
-    writeFileSync(join(dir, PUBLISHED_FILE), JSON.stringify({ pages: { '/about-us/': byTitle(s.state, 'About').id }, entries: {} }, null, 2) + '\n');
+    writeFileSync(
+      join(dir, PUBLISHED_FILE),
+      JSON.stringify({ pages: { '/about-us/': byTitle(s.state, 'About').id }, entries: {} }, null, 2) + '\n'
+    );
     expect((await s.reloadFromDisk()).ok).toBe(true);
     expect(wasPublishedFor(s.state, '/about-us/', byTitle(s.state, 'About').id)).toBe(true);
     expect(s.historyInfo().entries.map((e) => e.label)).not.toContain('External change');
@@ -600,7 +752,14 @@ describe('recording an export in the project', () => {
   it('keeps a page’s exported newer address working when Undo takes it back off it (#1382)', async () => {
     const { s } = await session();
     expect(await s.recordPublished(s.state)).toBeNull();
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] }, { label: 'Change page address' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] },
+          { label: 'Change page address' }
+        )
+      ).ok
+    ).toBe(true);
     expect(await s.recordPublished(s.state)).toBeNull();
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.pages.pg_services.route).toBe('/services/');
@@ -621,10 +780,19 @@ describe('recording an export in the project', () => {
   it('keeps a kept address the author removed gone, until the removal is undone', async () => {
     const { s } = await session();
     expect(await s.recordPublished(s.state)).toBeNull();
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] }, { label: 'Change page address' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] },
+          { label: 'Change page address' }
+        )
+      ).ok
+    ).toBe(true);
     expect(await s.recordPublished(s.state)).toBeNull();
     expect((await s.undo()).ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'redirect.remove', from: '/what-we-do/' }] }, { label: 'Remove redirect' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'redirect.remove', from: '/what-we-do/' }] }, { label: 'Remove redirect' })).ok).toBe(
+      true
+    );
     expect(generateProject(publishedState(s.state)).has(redirectFile('/what-we-do/'))).toBe(false);
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site' })).ok).toBe(true);
     // Undoing what came after leaves it removed; undoing the removal brings it back, and Redo takes it away again.
@@ -639,7 +807,10 @@ describe('recording an export in the project', () => {
 
   it('keeps every exported address leading straight back when History steps back over several moves, and on redo', async () => {
     const { s } = await session();
-    const move = async (route: string) => expect((await s.apply({ operations: [{ type: 'page.update', pageId: 'pg_services', route }] }, { label: 'Change page address' })).ok).toBe(true);
+    const move = async (route: string) =>
+      expect(
+        (await s.apply({ operations: [{ type: 'page.update', pageId: 'pg_services', route }] }, { label: 'Change page address' })).ok
+      ).toBe(true);
     const saved = await s.saveVersion('Before any move');
     expect(saved.ok).toBe(true);
     expect(await s.recordPublished(s.state)).toBeNull();
@@ -695,7 +866,16 @@ describe('recording an export in the project', () => {
           {
             operations: [
               { type: 'collection.create', collectionId: 'posts' },
-              { type: 'entry.create', collectionId: 'posts', entryId: 'en_pier', title: 'Pier maintenance bulletin', slug: 'pier-service', publishedAt: '2026-01-12', draft: false, body: ['Closed Tuesday.'] }
+              {
+                type: 'entry.create',
+                collectionId: 'posts',
+                entryId: 'en_pier',
+                title: 'Pier maintenance bulletin',
+                slug: 'pier-service',
+                publishedAt: '2026-01-12',
+                draft: false,
+                body: ['Closed Tuesday.']
+              }
             ]
           },
           { label: 'Add post' }
@@ -722,7 +902,14 @@ describe('recording an export in the project', () => {
   it('keeps nothing when Undo takes a page off an address no export delivered', async () => {
     const { s } = await session();
     expect(await s.recordPublished(s.state)).toBeNull();
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] }, { label: 'Change page address' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: 'pg_services', route: '/what-we-do/' }] },
+          { label: 'Change page address' }
+        )
+      ).ok
+    ).toBe(true);
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.pages.pg_services.route).toBe('/services/');
     expect(liveRedirects(publishedState(s.state))).toEqual([]);
@@ -735,7 +922,9 @@ describe('recording an export in the project', () => {
     expect(await s.recordPublished(s.state)).toBeNull();
     const saved = await s.saveVersion('After the first export');
     expect(saved.ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'page.create', pageId: 'pg_team0001', title: 'Team' }] }, { label: 'Add page' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'page.create', pageId: 'pg_team0001', title: 'Team' }] }, { label: 'Add page' })).ok).toBe(
+      true
+    );
     expect(await s.recordPublished(s.state)).toBeNull();
     expect((await s.restoreVersion(saved.id!, s.revision)).ok).toBe(true);
     expect(Object.hasOwn(s.state.pages, 'pg_team0001')).toBe(false);
@@ -750,11 +939,23 @@ describe('a full header menu', () => {
     const menu = headerMenu(s)!;
     const links = (menu.node.props.links ?? menu.schema.default) as Array<Record<string, unknown>>;
     expect(menu.schema.max).toBeGreaterThan(links.length);
-    expect(headerMenuRoom(s)).toEqual({ links, count: links.length, max: menu.schema.max, topLevel: links.length, maxTopLevel: menu.schema.maxTopLevel, top: true, sub: true });
+    expect(headerMenuRoom(s)).toEqual({
+      links,
+      count: links.length,
+      max: menu.schema.max,
+      topLevel: links.length,
+      maxTopLevel: menu.schema.maxTopLevel,
+      top: true,
+      sub: true
+    });
     // Filled to the cap, a submenu link counted like any other.
     const filled = structuredClone(s);
     const node = headerMenu(filled)!.node;
-    node.props.links = Array.from({ length: menu.schema.max! }, (_, i) => ({ ...links[0], id: `it_${i}`, ...(i % 4 ? { sub: true } : {}) }));
+    node.props.links = Array.from({ length: menu.schema.max! }, (_, i) => ({
+      ...links[0],
+      id: `it_${i}`,
+      ...(i % 4 ? { sub: true } : {})
+    }));
     expect(headerMenuRoom(filled)).toMatchObject({ top: false, sub: false });
     const r = applyOperations(filled, [{ type: 'page.create', title: 'Extra', addToNavigation: true }]);
     expect(r.results[0].addedToNavigation).toBe(false);

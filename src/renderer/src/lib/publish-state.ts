@@ -13,7 +13,11 @@ const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2
 export function publishedWhen(iso: string, now = new Date()): string {
   const d = new Date(iso);
   if (d.toDateString() === now.toDateString()) return time(d);
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return d.toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+  });
 }
 
 /**
@@ -33,9 +37,16 @@ export function publishStateWords(status: { state: PublishStatus['state']; check
  * then what the check found, the host and the address, and when it was last published.
  */
 export function publishStateDetail(status: PublishStatus, now = new Date(), short = false): string {
-  const where = status.by === 'git' ? `Git repository ${status.address}, branch ${status.branch}, which your host builds from` : `${status.host}: ${status.address}`;
+  const where =
+    status.by === 'git'
+      ? `Git repository ${status.address}, branch ${status.branch}, which your host builds from`
+      : `${status.host}: ${status.address}`;
   const d = status.publishedAt ? new Date(status.publishedAt) : null;
-  const day = d && (d.toDateString() === now.toDateString() ? 'today' : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })}`);
+  const day =
+    d &&
+    (d.toDateString() === now.toDateString()
+      ? 'today'
+      : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })}`);
   // Live, check failed says it in its words; with edits waiting, the check still stands and is said.
   const check = status.checkFailed && status.state === 'changes' ? ' The check after the last publish found a problem.' : '';
   return `${publishStateWords(status, short)}.${check} ${where}.${d ? ` Last published ${day} at ${time(d)}.` : ''}`;
@@ -52,7 +63,10 @@ export type PublishButtonLabel = 'Publish' | 'Publishing…' | 'Publish changes'
  * opens the dialog); with one, Publish before the first publish there and Publish changes once the site there is behind,
  * both publishing at once; none while it is up to date.
  */
-export function publishButtonLabel(status: Pick<PublishStatus, 'hostTarget'> | null | undefined, running: boolean): PublishButtonLabel | null {
+export function publishButtonLabel(
+  status: Pick<PublishStatus, 'hostTarget'> | null | undefined,
+  running: boolean
+): PublishButtonLabel | null {
   if (running) return 'Publishing…';
   if (!status?.hostTarget) return 'Publish';
   // The host's own state: a Git repository published to since says nothing of the host's site.
@@ -78,5 +92,7 @@ export function publishedAgo(iso: string, now = new Date()): string | null {
   if (Number.isNaN(d.getTime())) return null;
   const ago = now.getTime() - d.getTime();
   if (ago >= -60_000 && ago < 60_000) return 'a moment ago';
-  return d.toDateString() === now.toDateString() ? `today at ${time(d)}` : `on ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time(d)}`;
+  return d.toDateString() === now.toDateString()
+    ? `today at ${time(d)}`
+    : `on ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time(d)}`;
 }

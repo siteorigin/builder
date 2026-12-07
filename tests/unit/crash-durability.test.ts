@@ -40,7 +40,21 @@ async function reopen(dir: string) {
 const slash = (p: unknown) => String(p).replaceAll('\\', '/');
 
 /** Every file system call that changes something on disk. */
-const MUTATING = ['writeFile', 'appendFile', 'rename', 'rm', 'unlink', 'link', 'rmdir', 'mkdir', 'utimes', 'chmod', 'copyFile', 'open', 'truncate'] as const;
+const MUTATING = [
+  'writeFile',
+  'appendFile',
+  'rename',
+  'rm',
+  'unlink',
+  'link',
+  'rmdir',
+  'mkdir',
+  'utimes',
+  'chmod',
+  'copyFile',
+  'open',
+  'truncate'
+] as const;
 const WRITE_FLAGS = constants.O_WRONLY | constants.O_RDWR | constants.O_CREAT | constants.O_TRUNC | constants.O_APPEND;
 let disarm: (() => void) | null = null;
 
@@ -58,7 +72,8 @@ function crashBefore(step: number | ((method: string, args: unknown[]) => boolea
     fs[m] = function (this: unknown, ...args: unknown[]) {
       // Opening for reading changes nothing, whether the flags are spelled as a string or as numbers (a theme's font
       // file is opened read-only and without following links).
-      if (m === 'open' && (args[1] === undefined || args[1] === 'r' || (typeof args[1] === 'number' && (args[1] & WRITE_FLAGS) === 0))) return real.apply(this, args);
+      if (m === 'open' && (args[1] === undefined || args[1] === 'r' || (typeof args[1] === 'number' && (args[1] & WRITE_FLAGS) === 0)))
+        return real.apply(this, args);
       if (dead || (typeof step === 'number' ? ++count >= step : step(m, args))) {
         dead = true;
         return Promise.reject(Object.assign(new Error('injected crash'), { code: 'EIO' }));
@@ -110,11 +125,13 @@ async function eachCrashPoint(
 const pageTitles = (s: ProjectSession) => Object.values(s.state.pages).map((p) => p.title);
 function filesContaining(dir: string, text: string): string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, withFileTypes: true })
-    // A write's own temporary file (hidden, never served) can be left by a crash; it is not a published file.
-    .filter((e) => e.isFile() && !/^\.[0-9a-f]{12}\.tmp$/.test(e.name))
-    .map((e) => join(e.parentPath, e.name))
-    .filter((f) => readFileSync(f, 'utf8').includes(text));
+  return (
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      // A write's own temporary file (hidden, never served) can be left by a crash; it is not a published file.
+      .filter((e) => e.isFile() && !/^\.[0-9a-f]{12}\.tmp$/.test(e.name))
+      .map((e) => join(e.parentPath, e.name))
+      .filter((f) => readFileSync(f, 'utf8').includes(text))
+  );
 }
 
 describe('crash durability', { timeout: 300_000 }, () => {
@@ -125,32 +142,44 @@ describe('crash durability', { timeout: 300_000 }, () => {
       },
       start: async (s: ProjectSession) => {
         expect(await s.beginRun('run_c')).toBeNull();
-        const r = await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }, { type: 'page.create', title: 'AI page' }] }, { label: 'AI', source: 'ai', runId: 'run_c', history: false });
+        const r = await s.apply(
+          {
+            operations: [
+              { type: 'site.update', name: 'AI name' },
+              { type: 'page.create', title: 'AI page' }
+            ]
+          },
+          { label: 'AI', source: 'ai', runId: 'run_c', history: false }
+        );
         expect(r.ok).toBe(true);
       }
     };
     const outcomes = new Set<string>();
-    const points = await eachCrashPoint(setup, (s) => s.completeRun('AI: test'), async (s) => {
-      expect(s.conflicts).toEqual([]);
-      const group = s.historyInfo().entries.find((e) => e.runId === 'run_c');
-      if (s.state.site.name === 'AI name') {
-        outcomes.add('complete');
-        // The complete run: its work, and one undoable group that takes the project back to the checkpoint.
-        expect(pageTitles(s)).toContain('AI page');
-        expect(group?.applied).toBe(true);
-        expect((await s.undo()).ok).toBe(true);
-        expect(s.state.site.name).toBe('Before run');
-        expect(pageTitles(s)).not.toContain('AI page');
-      } else {
-        outcomes.add('checkpoint');
-        expect(s.state.site.name).toBe('Before run');
-        expect(pageTitles(s)).not.toContain('AI page');
-        expect(group).toBeUndefined();
-        // The edit before the run is still the one to undo.
-        expect((await s.undo()).ok).toBe(true);
-        expect(s.state.site.name).toBe('Persist');
+    const points = await eachCrashPoint(
+      setup,
+      (s) => s.completeRun('AI: test'),
+      async (s) => {
+        expect(s.conflicts).toEqual([]);
+        const group = s.historyInfo().entries.find((e) => e.runId === 'run_c');
+        if (s.state.site.name === 'AI name') {
+          outcomes.add('complete');
+          // The complete run: its work, and one undoable group that takes the project back to the checkpoint.
+          expect(pageTitles(s)).toContain('AI page');
+          expect(group?.applied).toBe(true);
+          expect((await s.undo()).ok).toBe(true);
+          expect(s.state.site.name).toBe('Before run');
+          expect(pageTitles(s)).not.toContain('AI page');
+        } else {
+          outcomes.add('checkpoint');
+          expect(s.state.site.name).toBe('Before run');
+          expect(pageTitles(s)).not.toContain('AI page');
+          expect(group).toBeUndefined();
+          // The edit before the run is still the one to undo.
+          expect((await s.undo()).ok).toBe(true);
+          expect(s.state.site.name).toBe('Persist');
+        }
       }
-    });
+    );
     expect(points).toBeGreaterThan(0);
     expect(outcomes).toEqual(new Set(['complete', 'checkpoint']));
   });
@@ -176,7 +205,15 @@ describe('crash durability', { timeout: 300_000 }, () => {
         base = readFields(s.state, ops)!.map((r) => (r.found ? r.value : undefined));
         before = { baseUrl: s.state.site.baseUrl, title: s.state.pages[home].title };
         expect(await s.beginRun('run_s')).toBeNull();
-        const r = await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }, { type: 'page.create', title: 'AI page' }] }, { label: 'AI', source: 'ai', runId: 'run_s', history: false });
+        const r = await s.apply(
+          {
+            operations: [
+              { type: 'site.update', name: 'AI name' },
+              { type: 'page.create', title: 'AI page' }
+            ]
+          },
+          { label: 'AI', source: 'ai', runId: 'run_s', history: false }
+        );
         expect(r.ok).toBe(true);
         marker = readFileSync(join(s.dir, '.siteorigin/sessions/active-run.json'), 'utf8');
         revision = s.revision;
@@ -184,7 +221,8 @@ describe('crash durability', { timeout: 300_000 }, () => {
       // Until the save's journal is on disk, the run's marker is just as it was: a crash restores the checkpoint without the edit.
       afterCrash: (dir: string) => {
         const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as { baseUrl?: string };
-        if (!existsSync(join(dir, '.siteorigin/journal.json')) && site.baseUrl !== URL) expect(readFileSync(join(dir, '.siteorigin/sessions/active-run.json'), 'utf8')).toBe(marker);
+        if (!existsSync(join(dir, '.siteorigin/journal.json')) && site.baseUrl !== URL)
+          expect(readFileSync(join(dir, '.siteorigin/sessions/active-run.json'), 'utf8')).toBe(marker);
       }
     };
     const outcomes = new Set<string>();
@@ -236,7 +274,16 @@ describe('crash durability', { timeout: 300_000 }, () => {
     };
     await eachCrashPoint(
       setup,
-      (s) => s.apply({ operations: [{ type: 'site.update', name: 'AI name' }, { type: 'page.create', title: 'Interrupted page' }] }, { label: 'AI', source: 'ai', runId: 'run_b', history: false }),
+      (s) =>
+        s.apply(
+          {
+            operations: [
+              { type: 'site.update', name: 'AI name' },
+              { type: 'page.create', title: 'Interrupted page' }
+            ]
+          },
+          { label: 'AI', source: 'ai', runId: 'run_b', history: false }
+        ),
       async (s) => {
         expect(s.conflicts).toEqual([]);
         expect(s.state.site.name).toBe('Before run');
@@ -256,22 +303,26 @@ describe('crash durability', { timeout: 300_000 }, () => {
         expect((await s.apply({ operations: [{ type: 'site.update', name: 'Two' }] }, { label: 'Two' })).ok).toBe(true);
       }
     };
-    await eachCrashPoint(setup, (s) => s.undo(), async (s) => {
-      expect(s.conflicts).toEqual([]);
-      if (s.state.site.name === 'Two') {
-        expect(s.historyInfo().canRedo).toBe(false);
+    await eachCrashPoint(
+      setup,
+      (s) => s.undo(),
+      async (s) => {
+        expect(s.conflicts).toEqual([]);
+        if (s.state.site.name === 'Two') {
+          expect(s.historyInfo().canRedo).toBe(false);
+          expect((await s.undo()).ok).toBe(true);
+          expect(s.state.site.name).toBe('One');
+        } else {
+          expect(s.state.site.name).toBe('One');
+          expect(s.historyInfo().redoLabel).toBe('Two');
+          expect((await s.redo()).ok).toBe(true);
+          expect(s.state.site.name).toBe('Two');
+          expect((await s.undo()).ok).toBe(true);
+        }
         expect((await s.undo()).ok).toBe(true);
-        expect(s.state.site.name).toBe('One');
-      } else {
-        expect(s.state.site.name).toBe('One');
-        expect(s.historyInfo().redoLabel).toBe('Two');
-        expect((await s.redo()).ok).toBe(true);
-        expect(s.state.site.name).toBe('Two');
-        expect((await s.undo()).ok).toBe(true);
+        expect(s.state.site.name).toBe('Persist');
       }
-      expect((await s.undo()).ok).toBe(true);
-      expect(s.state.site.name).toBe('Persist');
-    });
+    );
   });
 
   it('keeps the undo position across a crash at any point of a redo', async () => {
@@ -281,20 +332,24 @@ describe('crash durability', { timeout: 300_000 }, () => {
         expect((await s.undo()).ok).toBe(true);
       }
     };
-    await eachCrashPoint(setup, (s) => s.redo(), async (s) => {
-      expect(s.conflicts).toEqual([]);
-      if (s.state.site.name === 'One') {
-        expect(s.historyInfo().canRedo).toBe(false);
-        expect((await s.undo()).ok).toBe(true);
-      } else {
+    await eachCrashPoint(
+      setup,
+      (s) => s.redo(),
+      async (s) => {
+        expect(s.conflicts).toEqual([]);
+        if (s.state.site.name === 'One') {
+          expect(s.historyInfo().canRedo).toBe(false);
+          expect((await s.undo()).ok).toBe(true);
+        } else {
+          expect(s.state.site.name).toBe('Persist');
+          expect((await s.redo()).ok).toBe(true);
+          expect(s.state.site.name).toBe('One');
+          expect((await s.undo()).ok).toBe(true);
+        }
         expect(s.state.site.name).toBe('Persist');
-        expect((await s.redo()).ok).toBe(true);
-        expect(s.state.site.name).toBe('One');
-        expect((await s.undo()).ok).toBe(true);
+        expect(s.historyInfo().canUndo).toBe(false);
       }
-      expect(s.state.site.name).toBe('Persist');
-      expect(s.historyInfo().canUndo).toBe(false);
-    });
+    );
   });
 
   it('deletes a whole collection or none of it, whatever point a crash interrupts it (#392)', async () => {
@@ -319,32 +374,56 @@ describe('crash durability', { timeout: 300_000 }, () => {
     const posts = (dir: string) => join(dir, 'siteorigin/collections/posts');
     // Before recovery, an entry is never on disk without its collection's settings: entries go first.
     const left = (dir: string) => (existsSync(join(posts(dir), 'entries')) ? readdirSync(join(posts(dir), 'entries')) : []);
-    Object.assign(setup, { afterCrash: (dir: string) => expect(left(dir).length === 0 || existsSync(join(posts(dir), 'collection.json'))).toBe(true) });
-    await eachCrashPoint(setup, (s) => s.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] }, { label: 'Delete Posts' }), async (s) => {
-      expect(s.conflicts).toEqual([]);
-      const posts = join(s.dir, 'siteorigin/collections/posts');
-      if (s.state.collections.posts) {
-        outcomes.add('kept');
-        expect(entriesOf(s)).toEqual(['en_first', 'en_second']);
-        expect(readdirSync(join(posts, 'entries')).sort()).toEqual(['en_first.json', 'en_second.json']);
-        expect(s.historyInfo().undoLabel).toBe('Blog');
-      } else {
-        outcomes.add('deleted');
-        expect(existsSync(join(posts, 'collection.json'))).toBe(false);
-        expect(existsSync(join(posts, 'entries'))).toBe(false);
-        expect(s.historyInfo().undoLabel).toBe('Delete Posts');
-        expect((await s.undo()).ok).toBe(true);
-        expect(entriesOf(s)).toEqual(['en_first', 'en_second']);
-      }
+    Object.assign(setup, {
+      afterCrash: (dir: string) => expect(left(dir).length === 0 || existsSync(join(posts(dir), 'collection.json'))).toBe(true)
     });
+    await eachCrashPoint(
+      setup,
+      (s) => s.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] }, { label: 'Delete Posts' }),
+      async (s) => {
+        expect(s.conflicts).toEqual([]);
+        const posts = join(s.dir, 'siteorigin/collections/posts');
+        if (s.state.collections.posts) {
+          outcomes.add('kept');
+          expect(entriesOf(s)).toEqual(['en_first', 'en_second']);
+          expect(readdirSync(join(posts, 'entries')).sort()).toEqual(['en_first.json', 'en_second.json']);
+          expect(s.historyInfo().undoLabel).toBe('Blog');
+        } else {
+          outcomes.add('deleted');
+          expect(existsSync(join(posts, 'collection.json'))).toBe(false);
+          expect(existsSync(join(posts, 'entries'))).toBe(false);
+          expect(s.historyInfo().undoLabel).toBe('Delete Posts');
+          expect((await s.undo()).ok).toBe(true);
+          expect(entriesOf(s)).toEqual(['en_first', 'en_second']);
+        }
+      }
+    );
     expect(outcomes).toEqual(new Set(['kept', 'deleted']));
   });
 
   it('keeps a collection whose deletion was interrupted while an entry was added to it outside the app (#392)', async () => {
-    const late = { schemaVersion: SCHEMA_VERSION, id: 'en_late', slug: 'late', title: 'Late', publishedAt: '2026-01-01', draft: true, terms: {}, values: {}, body: [] };
+    const late = {
+      schemaVersion: SCHEMA_VERSION,
+      id: 'en_late',
+      slug: 'late',
+      title: 'Late',
+      publishedAt: '2026-01-01',
+      draft: true,
+      terms: {},
+      values: {},
+      body: []
+    };
     const setup = {
       build: async (s: ProjectSession) => {
-        const r = await s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_first', title: 'One' }] }, { label: 'Blog' });
+        const r = await s.apply(
+          {
+            operations: [
+              { type: 'collection.create', collectionId: 'posts' },
+              { type: 'entry.create', collectionId: 'posts', entryId: 'en_first', title: 'One' }
+            ]
+          },
+          { label: 'Blog' }
+        );
         expect(r.ok).toBe(true);
       },
       afterCrash: (dir: string) => {
@@ -356,14 +435,18 @@ describe('crash durability', { timeout: 300_000 }, () => {
       }
     };
     let added = 0;
-    await eachCrashPoint(setup, (s) => s.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] }, { label: 'Delete Posts' }), async (s) => {
-      // The project opens; the late entry keeps its collection whenever it was added.
-      if (existsSync(join(s.dir, 'siteorigin/collections/posts/entries/en_late.json'))) {
-        added++;
-        expect(s.state.collections.posts?.entries.en_late).toEqual(late);
-        rmSync(join(s.dir, 'siteorigin/collections/posts/entries/en_late.json'));
+    await eachCrashPoint(
+      setup,
+      (s) => s.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] }, { label: 'Delete Posts' }),
+      async (s) => {
+        // The project opens; the late entry keeps its collection whenever it was added.
+        if (existsSync(join(s.dir, 'siteorigin/collections/posts/entries/en_late.json'))) {
+          added++;
+          expect(s.state.collections.posts?.entries.en_late).toEqual(late);
+          rmSync(join(s.dir, 'siteorigin/collections/posts/entries/en_late.json'));
+        }
       }
-    });
+    );
     expect(added).toBeGreaterThan(0);
   });
 
@@ -375,21 +458,25 @@ describe('crash durability', { timeout: 300_000 }, () => {
         expect((await s.undo()).ok).toBe(true);
       }
     };
-    await eachCrashPoint(setup, (s) => s.apply({ operations: [{ type: 'site.update', name: 'Two' }] }, { label: 'Two' }), async (s) => {
-      expect(s.conflicts).toEqual([]);
-      if (s.state.site.name === 'Two') {
-        // The edit replaced the redo tail.
-        expect(s.historyInfo().undoLabel).toBe('Two');
-        expect(s.historyInfo().canRedo).toBe(false);
+    await eachCrashPoint(
+      setup,
+      (s) => s.apply({ operations: [{ type: 'site.update', name: 'Two' }] }, { label: 'Two' }),
+      async (s) => {
+        expect(s.conflicts).toEqual([]);
+        if (s.state.site.name === 'Two') {
+          // The edit replaced the redo tail.
+          expect(s.historyInfo().undoLabel).toBe('Two');
+          expect(s.historyInfo().canRedo).toBe(false);
+          expect((await s.undo()).ok).toBe(true);
+        } else {
+          expect(s.historyInfo().redoLabel).toBe('Tail');
+        }
+        expect(s.state.site.name).toBe('One');
+        expect(s.historyInfo().undoLabel).toBe('One');
         expect((await s.undo()).ok).toBe(true);
-      } else {
-        expect(s.historyInfo().redoLabel).toBe('Tail');
+        expect(s.state.site.name).toBe('Persist');
       }
-      expect(s.state.site.name).toBe('One');
-      expect(s.historyInfo().undoLabel).toBe('One');
-      expect((await s.undo()).ok).toBe(true);
-      expect(s.state.site.name).toBe('Persist');
-    });
+    );
   });
 
   it('keeps an undone AI step redoable, or notes it undone, whatever point a crash interrupts the edit that replaces it (issue 276)', async () => {
@@ -397,29 +484,40 @@ describe('crash durability', { timeout: 300_000 }, () => {
       build: async (s: ProjectSession) => {
         expect((await s.apply({ operations: [{ type: 'site.update', name: 'One' }] }, { label: 'One' })).ok).toBe(true);
         expect(await s.beginRun('run_tail')).toBeNull();
-        expect((await s.apply({ operations: [{ type: 'site.update', name: 'Tail' }] }, { label: 'AI', source: 'ai', runId: 'run_tail', history: false })).ok).toBe(true);
+        expect(
+          (
+            await s.apply(
+              { operations: [{ type: 'site.update', name: 'Tail' }] },
+              { label: 'AI', source: 'ai', runId: 'run_tail', history: false }
+            )
+          ).ok
+        ).toBe(true);
         expect(await s.completeRun('AI: Tail')).toBe(true);
         expect((await s.undoGroup('run_tail')).ok).toBe(true);
       }
     };
-    await eachCrashPoint(setup, (s) => s.apply({ operations: [{ type: 'site.update', name: 'Two' }] }, { label: 'Two' }), async (s) => {
-      expect(s.conflicts).toEqual([]);
-      const info = s.historyInfo();
-      if (s.state.site.name === 'Two') {
-        // The edit replaced the redo tail, and History noted the AI step it let go as undone.
-        expect(info.entries.some((e) => e.runId === 'run_tail')).toBe(false);
-        expect(info.droppedRuns).toEqual({ run_tail: 'undone' });
-        expect(info.undoLabel).toBe('Two');
-        expect((await s.undo()).ok).toBe(true);
-        expect(s.state.site.name).toBe('One');
-      } else {
-        expect(s.state.site.name).toBe('One');
-        expect(info.entries.find((e) => e.runId === 'run_tail')).toMatchObject({ applied: false });
-        expect(info.droppedRuns).toBeUndefined();
-        expect((await s.redo()).ok).toBe(true);
-        expect(s.state.site.name).toBe('Tail');
+    await eachCrashPoint(
+      setup,
+      (s) => s.apply({ operations: [{ type: 'site.update', name: 'Two' }] }, { label: 'Two' }),
+      async (s) => {
+        expect(s.conflicts).toEqual([]);
+        const info = s.historyInfo();
+        if (s.state.site.name === 'Two') {
+          // The edit replaced the redo tail, and History noted the AI step it let go as undone.
+          expect(info.entries.some((e) => e.runId === 'run_tail')).toBe(false);
+          expect(info.droppedRuns).toEqual({ run_tail: 'undone' });
+          expect(info.undoLabel).toBe('Two');
+          expect((await s.undo()).ok).toBe(true);
+          expect(s.state.site.name).toBe('One');
+        } else {
+          expect(s.state.site.name).toBe('One');
+          expect(info.entries.find((e) => e.runId === 'run_tail')).toMatchObject({ applied: false });
+          expect(info.droppedRuns).toBeUndefined();
+          expect((await s.redo()).ok).toBe(true);
+          expect(s.state.site.name).toBe('Tail');
+        }
       }
-    });
+    );
   });
 
   describe('a save that fails part way', () => {
@@ -440,7 +538,9 @@ describe('crash durability', { timeout: 300_000 }, () => {
     it('blocks further edits until the project is reopened, which finishes the save', async () => {
       const { dir, s } = await make();
       failRenameTo('siteorigin/site.json');
-      await expect(s.apply({ operations: [{ type: 'site.update', name: 'Half saved' }] }, { label: 'x' })).rejects.toThrow('injected failure');
+      await expect(s.apply({ operations: [{ type: 'site.update', name: 'Half saved' }] }, { label: 'x' })).rejects.toThrow(
+        'injected failure'
+      );
       disarm?.();
       const next = await s.apply({ operations: [{ type: 'page.create', title: 'Later' }] }, { label: 'y' });
       expect(next.ok).toBe(false);
@@ -454,7 +554,17 @@ describe('crash durability', { timeout: 300_000 }, () => {
       const { dir, s } = await make();
       expect(await s.beginRun('run_f')).toBeNull();
       failRenameTo('siteorigin/site.json');
-      await expect(s.apply({ operations: [{ type: 'site.update', name: 'AI name' }, { type: 'page.create', title: 'AI page' }] }, { label: 'AI', source: 'ai', runId: 'run_f', history: false })).rejects.toThrow();
+      await expect(
+        s.apply(
+          {
+            operations: [
+              { type: 'site.update', name: 'AI name' },
+              { type: 'page.create', title: 'AI page' }
+            ]
+          },
+          { label: 'AI', source: 'ai', runId: 'run_f', history: false }
+        )
+      ).rejects.toThrow();
       disarm?.();
       // The orchestrator's error path.
       expect(await s.abortRun()).toEqual({ restored: false });
@@ -468,7 +578,14 @@ describe('crash durability', { timeout: 300_000 }, () => {
     it('reports a run as finished once its completion is decided, even if recording it then fails', async () => {
       const { dir, s } = await make();
       expect(await s.beginRun('run_d')).toBeNull();
-      expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_d', history: false })).ok).toBe(true);
+      expect(
+        (
+          await s.apply(
+            { operations: [{ type: 'site.update', name: 'AI name' }] },
+            { label: 'AI', source: 'ai', runId: 'run_d', history: false }
+          )
+        ).ok
+      ).toBe(true);
       failRenameTo('history/history.json');
       expect(await s.completeRun('AI: decided')).toBe(true);
       disarm?.();
@@ -482,19 +599,30 @@ describe('crash durability', { timeout: 300_000 }, () => {
       const { dir, s } = await make();
       expect(await s.beginRun('run_n')).toBeNull();
       const c = crashBefore((m, args) => m === 'rename' && slash(args[1]).endsWith('history/history.json'));
-      await s.completeRun('AI: resolve a note', undefined, undefined, [{ kind: 'resolve', id: 'n-crash001', resolved: true }]).catch(() => undefined);
+      await s
+        .completeRun('AI: resolve a note', undefined, undefined, [{ kind: 'resolve', id: 'n-crash001', resolved: true }])
+        .catch(() => undefined);
       expect(c.crashed()).toBe(true);
       disarm?.();
       const again = await reopen(dir);
       expect(again.historyInfo().entries.find((e) => e.runId === 'run_n')?.applied).toBe(true);
-      expect(again.notesPending()).toEqual([expect.objectContaining({ direction: 'forward', changes: [{ kind: 'resolve', id: 'n-crash001', resolved: true }] })]);
+      expect(again.notesPending()).toEqual([
+        expect.objectContaining({ direction: 'forward', changes: [{ kind: 'resolve', id: 'n-crash001', resolved: true }] })
+      ]);
       expect(again.recoveryNotes.join(' ')).not.toMatch(/could not be finished/);
     });
 
     it('undoes a run instead of finishing it from a damaged completion', async () => {
       const { dir, s } = await make();
       expect(await s.beginRun('run_x')).toBeNull();
-      expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_x', history: false })).ok).toBe(true);
+      expect(
+        (
+          await s.apply(
+            { operations: [{ type: 'site.update', name: 'AI name' }] },
+            { label: 'AI', source: 'ai', runId: 'run_x', history: false }
+          )
+        ).ok
+      ).toBe(true);
       const c = crashBefore((m, args) => m === 'rename' && slash(args[1]).endsWith('history/history.json'));
       await s.completeRun('AI: test').catch(() => undefined);
       expect(c.crashed()).toBe(true);
@@ -513,7 +641,14 @@ describe('crash durability', { timeout: 300_000 }, () => {
     it('never finishes a run from a completion whose History is of another format, and installs none of it', async () => {
       const { dir, s } = await make();
       expect(await s.beginRun('run_v')).toBeNull();
-      expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_v', history: false })).ok).toBe(true);
+      expect(
+        (
+          await s.apply(
+            { operations: [{ type: 'site.update', name: 'AI name' }] },
+            { label: 'AI', source: 'ai', runId: 'run_v', history: false }
+          )
+        ).ok
+      ).toBe(true);
       crashBefore((m, args) => m === 'rename' && slash(args[1]).endsWith('history/history.json'));
       await s.completeRun('AI: test').catch(() => undefined);
       disarm?.();
@@ -531,7 +666,19 @@ describe('crash durability', { timeout: 300_000 }, () => {
     it('never finishes a run from a completion whose step leaves out a file the run changed', async () => {
       const { dir, s } = await make();
       expect(await s.beginRun('run_p')).toBeNull();
-      expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }, { type: 'page.create', title: 'AI page' }] }, { label: 'AI', source: 'ai', runId: 'run_p', history: false })).ok).toBe(true);
+      expect(
+        (
+          await s.apply(
+            {
+              operations: [
+                { type: 'site.update', name: 'AI name' },
+                { type: 'page.create', title: 'AI page' }
+              ]
+            },
+            { label: 'AI', source: 'ai', runId: 'run_p', history: false }
+          )
+        ).ok
+      ).toBe(true);
       crashBefore((m, args) => m === 'rename' && slash(args[1]).endsWith('history/history.json'));
       await s.completeRun('AI: test').catch(() => undefined);
       disarm?.();
@@ -557,7 +704,14 @@ describe('crash durability', { timeout: 300_000 }, () => {
       for (const harm of damage) {
         const { dir, s } = await make();
         expect(await s.beginRun('run_x')).toBeNull();
-        expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_x', history: false })).ok).toBe(true);
+        expect(
+          (
+            await s.apply(
+              { operations: [{ type: 'site.update', name: 'AI name' }] },
+              { label: 'AI', source: 'ai', runId: 'run_x', history: false }
+            )
+          ).ok
+        ).toBe(true);
         crashBefore((m, args) => m === 'rename' && slash(args[1]).endsWith('history/history.json'));
         await s.completeRun('AI: test').catch(() => undefined);
         disarm?.();
@@ -576,14 +730,26 @@ describe('crash durability', { timeout: 300_000 }, () => {
     /** An unplaced code component, and an AI run that removes it and is interrupted at `crash`. */
     async function interruptedRemoval(crash: (method: string, args: unknown[]) => boolean) {
       const { dir, s } = await make();
-      expect((await s.apply({ operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>Widget</p>' }] }, { label: 'Add widget' })).ok).toBe(true);
+      expect(
+        (
+          await s.apply(
+            { operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>Widget</p>' }] },
+            { label: 'Add widget' }
+          )
+        ).ok
+      ).toBe(true);
       const def = Object.values(s.state.components).find((d) => d.name === 'Widget')!;
       const meta = `siteorigin/components/${def.id}/component.json`;
       const source = def.sourcePath!;
       const sourceText = readFileSync(join(dir, source), 'utf8');
       expect(await s.beginRun('run_m')).toBeNull();
       const c = crashBefore(crash);
-      await s.apply({ operations: [{ type: 'component.remove', definitionId: def.id }] }, { label: 'AI', source: 'ai', runId: 'run_m', history: false }).catch(() => undefined);
+      await s
+        .apply(
+          { operations: [{ type: 'component.remove', definitionId: def.id }] },
+          { label: 'AI', source: 'ai', runId: 'run_m', history: false }
+        )
+        .catch(() => undefined);
       expect(c.crashed()).toBe(true);
       disarm?.();
       // While the app is down, someone deletes only the definition.
@@ -707,7 +873,11 @@ describe('flush order', () => {
       expect(flushed).toBeLessThan(rename);
       return at((e) => e.op === 'sync' && e.path === dirname(path), rename);
     };
-    const durableRemove = (path: string, from: number) => at((e) => e.op === 'sync' && e.path === dirname(path), at((e) => e.op === 'rm' && e.path === path, from));
+    const durableRemove = (path: string, from: number) =>
+      at(
+        (e) => e.op === 'sync' && e.path === dirname(path),
+        at((e) => e.op === 'rm' && e.path === path, from)
+      );
     return { log, violations, at, durableWrite, durableRemove };
   }
 
@@ -724,7 +894,10 @@ describe('flush order', () => {
       journals.push(j);
       return placeJournal(j, ...rest);
     };
-    expect((await s.apply({ operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>Widget</p>' }] }, { label: 'Add widget' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>Widget</p>' }] }, { label: 'Add widget' }))
+        .ok
+    ).toBe(true);
     const def = Object.values(s.state.components).find((d) => d.name === 'Widget')!;
     expect((await s.apply({ operations: [{ type: 'component.remove', definitionId: def.id }] }, { label: 'Remove widget' })).ok).toBe(true);
     disarm?.();
@@ -782,7 +955,9 @@ describe('flush order', () => {
     const home = s.state.site.homePageId;
     const { log, violations, at } = await trace();
     // The project's first edit: neither version of the home page's document is stored yet.
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Together' }] }, { label: 'Together' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Together' }] }, { label: 'Together' })).ok
+    ).toBe(true);
     disarm?.();
     expect(violations).toEqual([]);
     const local = join(dir, '.siteorigin');
@@ -850,7 +1025,9 @@ describe('flush order', () => {
     const reformatted = JSON.stringify(JSON.parse(readFileSync(file, 'utf8')));
     writeFileSync(file, reformatted);
     const c = crashBefore((m, args) => m === 'rm' && slash(args[0]).endsWith('.siteorigin/journal.json'));
-    await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Kept' }] }, { label: 'Describe' }).catch(() => undefined);
+    await s
+      .apply({ operations: [{ type: 'page.update', pageId: home, description: 'Kept' }] }, { label: 'Describe' })
+      .catch(() => undefined);
     expect(c.crashed()).toBe(true);
     disarm?.();
     // The replacement never reached the disk: the page is the other editor's file again.
@@ -864,25 +1041,37 @@ describe('flush order', () => {
   it('flushes the folders a stopped save created before recovery retires its journal', async () => {
     const { dir, s } = await make();
     const c = crashBefore((m, args) => m === 'rename' && slash(args[1]).endsWith('component.json'));
-    await s.apply({ operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>Widget</p>' }] }, { label: 'Add widget' }).catch(() => undefined);
+    await s
+      .apply({ operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>Widget</p>' }] }, { label: 'Add widget' })
+      .catch(() => undefined);
     expect(c.crashed()).toBe(true);
     disarm?.();
     const journal = join(dir, '.siteorigin/journal.json');
-    const created = JSON.parse(readFileSync(journal, 'utf8')).writes.map((w: { path: string }) => w.path).find((p: string) => p.endsWith('component.json'))!;
+    const created = JSON.parse(readFileSync(journal, 'utf8'))
+      .writes.map((w: { path: string }) => w.path)
+      .find((p: string) => p.endsWith('component.json'))!;
     const { violations, at } = await trace();
     const again = await ProjectSession.open(dir, 'after', { force: true });
     disarm?.();
     expect(Object.values(again.state.components).some((d) => d.name === 'Widget')).toBe(true);
     expect(violations).toEqual([]);
     const retired = at((e) => e.op === 'rm' && e.path === journal);
-    for (const folder of [dirname(join(dir, created)), join(dir, 'siteorigin/components'), join(dir, 'siteorigin')]) expect(at((e) => e.op === 'sync' && e.path === folder)).toBeLessThan(retired);
+    for (const folder of [dirname(join(dir, created)), join(dir, 'siteorigin/components'), join(dir, 'siteorigin')])
+      expect(at((e) => e.op === 'sync' && e.path === folder)).toBeLessThan(retired);
     await again.close();
   });
 
   it('records a finished AI run before clearing its marker, and clears the marker before the journal', async () => {
     const { dir, s } = await make();
     expect(await s.beginRun('run_f')).toBeNull();
-    expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_f', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'AI name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_f', history: false }
+        )
+      ).ok
+    ).toBe(true);
     const { violations, at, durableWrite, durableRemove } = await trace();
     expect(await s.completeRun('AI: test')).toBe(true);
     disarm?.();
@@ -938,20 +1127,27 @@ describe('the revision (#3841)', () => {
     const home = s.state.site.homePageId;
     const state = join(dir, '.siteorigin', 'state.json');
     const before = readFileSync(state, 'utf8');
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Recorded' }] }, { label: 'Recorded' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Recorded' }] }, { label: 'Recorded' })).ok
+    ).toBe(true);
     expect(readFileSync(state, 'utf8')).toBe(before);
     expect(persisted(dir).history).toBe(s.revision);
     // The name it already has: no document changes and no History step, only the revision moves.
     expect((await s.apply({ operations: [{ type: 'site.update', name: s.state.site.name }] }, { label: 'Same name' })).ok).toBe(true);
     expect(persisted(dir)).toEqual({ state: s.revision, history: s.revision - 1 });
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Again' }] }, { label: 'Again' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Again' }] }, { label: 'Again' })).ok).toBe(
+      true
+    );
     expect(persisted(dir)).toEqual({ state: s.revision - 1, history: s.revision });
   });
 
   it('is not recorded early by History kept for a change from outside the app, when a crash stops its revision', async () => {
     const { dir, s } = await make();
     // A change that records its revision with History first, so the one on disk is History's own.
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: s.state.site.homePageId, description: 'First' }] }, { label: 'First' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: s.state.site.homePageId, description: 'First' }] }, { label: 'First' }))
+        .ok
+    ).toBe(true);
     const revision = s.revision;
     expect(revision).toBeGreaterThan(0);
     const site = join(dir, 'siteorigin', 'site.json');
@@ -961,7 +1157,9 @@ describe('the revision (#3841)', () => {
     expect(c.crashed()).toBe(true);
     disarm?.();
     // The change's History step reached the disk; the revision it is part of did not.
-    expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')).entries.at(-1)?.label).toBe('External change');
+    expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')).entries.at(-1)?.label).toBe(
+      'External change'
+    );
     const again = await reopen(dir);
     expect(again.state.site.name).toBe('From outside');
     expect(again.revision).toBe(revision);
@@ -970,7 +1168,8 @@ describe('the revision (#3841)', () => {
   it('reopens at the revision the last save left, whichever file recorded it', async () => {
     const { dir, s } = await make();
     const home = s.state.site.homePageId;
-    const sameName = (x: ProjectSession) => x.apply({ operations: [{ type: 'site.update', name: x.state.site.name }] }, { label: 'Same name' });
+    const sameName = (x: ProjectSession) =>
+      x.apply({ operations: [{ type: 'site.update', name: x.state.site.name }] }, { label: 'Same name' });
     const steps: Array<(x: ProjectSession) => Promise<unknown>> = [
       (x) => x.apply({ operations: [{ type: 'page.update', pageId: home, description: 'One' }] }, { label: 'One' }),
       sameName,

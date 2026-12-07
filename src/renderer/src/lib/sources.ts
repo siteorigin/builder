@@ -3,11 +3,28 @@
  * `source.upsert` as the main process tests and saves it; what a sync changed, in words; and detaching a collection
  * from its source, which turns its entries into local ones.
  */
-import type { CollectionDoc, ProjectState, SourceAdapterId, SourceDoc, SourceListMapping, SourceMapping, SourcePagination, SourceRemoval } from '@shared/types';
+import type {
+  CollectionDoc,
+  ProjectState,
+  SourceAdapterId,
+  SourceDoc,
+  SourceListMapping,
+  SourceMapping,
+  SourcePagination,
+  SourceRemoval
+} from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@shared/api';
 import { collectionHasBody } from '@shared/collections';
-import { CONVERTER_FORBIDDEN_NAMES, droppedLinksText, freeSourceId, isListMapping, SOURCE_ADAPTERS, sourceOfCollection, sourceSecretNames } from '@shared/sources';
+import {
+  CONVERTER_FORBIDDEN_NAMES,
+  droppedLinksText,
+  freeSourceId,
+  isListMapping,
+  SOURCE_ADAPTERS,
+  sourceOfCollection,
+  sourceSecretNames
+} from '@shared/sources';
 
 export const ADAPTER_IDS = Object.keys(SOURCE_ADAPTERS) as SourceAdapterId[];
 
@@ -21,7 +38,11 @@ export interface PairRow {
  * Where a detail of an entry is read from, as the dialog lists them: entry details, then its search settings (`seo`),
  * then the collection's own fields and groupings.
  */
-export const MAPPED_DETAILS: ReadonlyArray<{ key: Exclude<keyof SourceMapping, 'values' | 'terms' | 'bodyFormat'>; label: string; seo?: true }> = [
+export const MAPPED_DETAILS: ReadonlyArray<{
+  key: Exclude<keyof SourceMapping, 'values' | 'terms' | 'bodyFormat'>;
+  label: string;
+  seo?: true;
+}> = [
   { key: 'externalId', label: 'ID' },
   { key: 'title', label: 'Title' },
   { key: 'slug', label: 'Address (slug)' },
@@ -94,10 +115,16 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
  * name as a property (`process`, `constructor`) is given as data, which the converter's check allows.
  */
 const prop = (key: string, expr: string) =>
-  CONVERTER_FORBIDDEN_NAMES.has(key) ? `...Object.fromEntries([[${JSON.stringify(key)}, ${expr}]])` : `${IDENTIFIER.test(key) ? key : JSON.stringify(key)}: ${expr}`;
+  CONVERTER_FORBIDDEN_NAMES.has(key)
+    ? `...Object.fromEntries([[${JSON.stringify(key)}, ${expr}]])`
+    : `${IDENTIFIER.test(key) ? key : JSON.stringify(key)}: ${expr}`;
 /** Reading `key` from `of`: `of.key`, `of["key"]` for a key that is no identifier, and through helpers.get for one a converter may not name. */
 const read = (of: string, key: string) =>
-  CONVERTER_FORBIDDEN_NAMES.has(key) ? `helpers.get(${of}, ${JSON.stringify(key)})` : IDENTIFIER.test(key) ? `${of}.${key}` : `${of}[${JSON.stringify(key)}]`;
+  CONVERTER_FORBIDDEN_NAMES.has(key)
+    ? `helpers.get(${of}, ${JSON.stringify(key)})`
+    : IDENTIFIER.test(key)
+      ? `${of}.${key}`
+      : `${of}[${JSON.stringify(key)}]`;
 /** One line of comment text: no line break can end the comment early. */
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -159,18 +186,32 @@ export function converterFields(collection: CollectionDoc): ConverterField[] {
     type: f.type,
     ...(Object.hasOwn(UNSYNCED_FIELDS, f.type) ? { unsynced: UNSYNCED_FIELDS[f.type] } : {}),
     ...(f.type === 'enum' ? { options: f.options.map((o) => o.value) } : {}),
-    ...(f.type === 'list' ? { cells: Object.entries(f.fields ?? {}).map(([cell, c]) => ({ key: cell, label: c.label || cell, type: c.type })) } : {})
+    ...(f.type === 'list'
+      ? { cells: Object.entries(f.fields ?? {}).map(([cell, c]) => ({ key: cell, label: c.label || cell, type: c.type })) }
+      : {})
   }));
 }
 
 /** The collection's groupings as a converter's `terms` names them, each with its terms' IDs. */
 export function converterGroupings(collection: CollectionDoc): Array<{ key: string; label: string; termIds: string[] }> {
-  return Object.entries(collection.taxonomies ?? {}).map(([key, t]) => ({ key, label: t.label || key, termIds: Object.keys(t.terms ?? {}) }));
+  return Object.entries(collection.taxonomies ?? {}).map(([key, t]) => ({
+    key,
+    label: t.label || key,
+    termIds: Object.keys(t.terms ?? {})
+  }));
 }
 
 /** A choice's options as a starter's comment says them: each as the exact text to give, the first few only, so a long list never fills the script. */
 const STARTER_OPTIONS = 8;
-const optionsText = (options: string[]) => options.slice(0, STARTER_OPTIONS).map((o) => JSON.stringify(o).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')).join(', ') + (options.length > STARTER_OPTIONS ? `, and ${options.length - STARTER_OPTIONS} more` : '');
+const optionsText = (options: string[]) =>
+  options
+    .slice(0, STARTER_OPTIONS)
+    .map((o) =>
+      JSON.stringify(o)
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029')
+    )
+    .join(', ') + (options.length > STARTER_OPTIONS ? `, and ${options.length - STARTER_OPTIONS} more` : '');
 
 /** The `values` lines of a starter converter, commented out: one per custom field a sync fills in. */
 function valuesLines(fields: ConverterField[]): string[] {
@@ -182,7 +223,10 @@ function valuesLines(fields: ConverterField[]): string[] {
     const about = `${oneLine(f.label)} (${FIELD_KIND_WORDS[f.type] ?? f.type}${f.options?.length ? `: ${optionsText(f.options)}` : ''})`;
     if (f.cells) {
       lines.push(`    //   ${prop(f.key, `(Array.isArray(${at}) ? ${at} : []).map((row) => ({ // ${about}`)}`);
-      for (const c of f.cells) lines.push(`    //     ${prop(c.key, valueExpression(c.type, read('row', c.key)))}, // ${oneLine(c.label)} (${FIELD_KIND_WORDS[c.type] ?? c.type})`);
+      for (const c of f.cells)
+        lines.push(
+          `    //     ${prop(c.key, valueExpression(c.type, read('row', c.key)))}, // ${oneLine(c.label)} (${FIELD_KIND_WORDS[c.type] ?? c.type})`
+        );
       lines.push(`    //   }))${CONVERTER_FORBIDDEN_NAMES.has(f.key) ? ']])' : ''},`);
     } else lines.push(`    //   ${prop(f.key, valueExpression(f.type, at))}, // ${about}`);
   }
@@ -206,7 +250,7 @@ export function converterTemplate(collection: CollectionDoc): string {
     '// To read the records yourself (several addresses joined, or pages the source settings',
     '// cannot follow), also export async function fetchAll(helpers): it returns the records',
     '// convert gets, and its helpers add fetchJson(url, { method, headers, query, body }),',
-    '// which asks the source\'s own server.',
+    "// which asks the source's own server.",
     'export function convert(items, helpers) {',
     '  return items.map((item) => ({',
     '    // The key that names each record for good: its ID, uuid or slug, whatever the source calls it.',
@@ -217,7 +261,11 @@ export function converterTemplate(collection: CollectionDoc): string {
     '    // featuredImage: helpers.image(item.image?.url, { alt: item.image?.alt }),',
     ...valuesLines(converterFields(collection)),
     ...(groupings.length
-      ? ['    // terms: {', ...groupings.map((g) => `    //   ${prop(g.key, read('item', g.key))}, // ${oneLine(g.label)}: a list of term IDs`), '    // },']
+      ? [
+          '    // terms: {',
+          ...groupings.map((g) => `    //   ${prop(g.key, read('item', g.key))}, // ${oneLine(g.label)}: a list of term IDs`),
+          '    // },'
+        ]
       : []),
     ...(collectionHasBody(collection) ? ['    // body: helpers.richText.fromHtml(item.content),'] : []),
     '  }));',
@@ -292,7 +340,9 @@ const some = <T extends object>(o: T) => (Object.keys(o).length ? o : undefined)
  * REST query parameter is no GraphQL variable), so it starts again from all at once.
  */
 export function kindChange(f: SourceForm, adapter: SourceAdapterId): Partial<SourceForm> {
-  return adapter === f.adapter ? {} : { adapter, paging: 'none', pageParam: '', pageSizeParam: '', pageSize: '', pageStart: '', cursorPath: '', nextPath: '' };
+  return adapter === f.adapter
+    ? {}
+    : { adapter, paging: 'none', pageParam: '', pageSizeParam: '', pageSize: '', pageStart: '', cursorPath: '', nextPath: '' };
 }
 
 /** The pagination the form says, or why it cannot be one. */
@@ -306,9 +356,16 @@ function pagination(f: SourceForm): SourcePagination | string {
     case 'offset':
       if (!param) return `Say which query parameter asks for a ${f.paging === 'page' ? 'page' : 'starting point'}.`;
       if (!Number.isInteger(size) || size < 1 || size > 1000) return 'Say how many records a page holds, from 1 to 1000.';
-      if (f.paging === 'page' && f.pageStart.trim() && !/^\d{1,7}$/.test(f.pageStart.trim())) return 'The first page’s number is a whole number, such as 0 or 1.';
+      if (f.paging === 'page' && f.pageStart.trim() && !/^\d{1,7}$/.test(f.pageStart.trim()))
+        return 'The first page’s number is a whole number, such as 0 or 1.';
       return f.paging === 'page'
-        ? { type: 'page', param, size, ...(f.pageSizeParam.trim() ? { sizeParam: f.pageSizeParam.trim() } : {}), ...(f.pageStart.trim() ? { start: Number(f.pageStart.trim()) } : {}) }
+        ? {
+            type: 'page',
+            param,
+            size,
+            ...(f.pageSizeParam.trim() ? { sizeParam: f.pageSizeParam.trim() } : {}),
+            ...(f.pageStart.trim() ? { start: Number(f.pageStart.trim()) } : {})
+          }
         : { type: 'offset', param, limit: size, ...(f.pageSizeParam.trim() ? { limitParam: f.pageSizeParam.trim() } : {}) };
     case 'cursor':
       if (!param || !f.cursorPath.trim()) return 'Say which query parameter takes the cursor, and where each reply gives the next one.';
@@ -382,8 +439,16 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       set('resource', f.resource);
       break;
   }
-  if (Object.hasOwn(SOURCE_ADAPTERS[f.adapter].credentials, 'token') && f.token.trim()) config.credentials = { token: { $secret: f.token.trim() } };
-  const draft: SourceSettingsDraft = { sourceId: f.sourceId, name: f.name.trim(), adapter: f.adapter, collectionId, config, ...(f.removal !== 'unpublish' ? { removal: f.removal } : {}) };
+  if (Object.hasOwn(SOURCE_ADAPTERS[f.adapter].credentials, 'token') && f.token.trim())
+    config.credentials = { token: { $secret: f.token.trim() } };
+  const draft: SourceSettingsDraft = {
+    sourceId: f.sourceId,
+    name: f.name.trim(),
+    adapter: f.adapter,
+    collectionId,
+    config,
+    ...(f.removal !== 'unpublish' ? { removal: f.removal } : {})
+  };
   if (f.shape === 'converter') return { ...draft, converter: f.converter };
   const mapping: Record<string, unknown> = {};
   const values: Record<string, string | SourceListMapping> = {};
@@ -444,7 +509,8 @@ export const possessive = (name: string): string => (/s$/i.test(name.trim()) ? `
 function syncChanges(name: string, r: Extract<SourceSyncResult, { ok: true }>): string {
   const parts = syncChangeParts(r);
   // Only the order changed: the records came in another order, and the collection lists them as they came (#2245).
-  if (!parts.length && r.reordered) return `Synced “${name}”: its entries now follow the source’s order${r.unchanged ? `; ${r.unchanged} unchanged` : ''}.`;
+  if (!parts.length && r.reordered)
+    return `Synced “${name}”: its entries now follow the source’s order${r.unchanged ? `; ${r.unchanged} unchanged` : ''}.`;
   if (!parts.length) return `“${name}” is up to date: ${r.unchanged} ${r.unchanged === 1 ? 'entry' : 'entries'} unchanged.`;
   return `Synced “${name}”: ${parts.join(', ')}${r.unchanged ? `; ${r.unchanged} unchanged` : ''}.`;
 }
@@ -463,4 +529,5 @@ export function detachOps(state: ProjectState, collectionId: string): EditOperat
 }
 
 /** Why the kind is fixed once connected. Detaching keeps the entries, and a collection with entries cannot connect again, so detaching is no way to switch kinds. */
-export const SOURCE_KIND_LOCKED_HINT = 'A connected source keeps its kind. Another kind needs an empty collection, and detaching keeps its entries.';
+export const SOURCE_KIND_LOCKED_HINT =
+  'A connected source keeps its kind. Another kind needs an empty collection, and detaching keeps its entries.';

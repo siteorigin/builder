@@ -22,7 +22,12 @@ const item = (ctx: string, id: string, question: string, answer: string, open = 
 const CAROUSEL =
   `<style>.track{display:flex;gap:20px;margin:0;padding:0;list-style:none;overflow-x:auto;scroll-snap-type:x mandatory}.track>li{flex:none;width:250px;height:120px;scroll-snap-align:start}</style>` +
   `<section data-so-ctx="page:p" data-so-node="car"><ul class="track" data-so-ctx="page:p|car" data-so-node="track">` +
-  [1, 2, 3, 4, 5].map((i) => `<li data-so-ctx="page:p|car" data-so-node="slide" data-so-items="s${i}"><p data-so-ctx="page:p|car" data-so-node="caption" data-so-items="s${i}">Slide ${i}</p></li>`).join('') +
+  [1, 2, 3, 4, 5]
+    .map(
+      (i) =>
+        `<li data-so-ctx="page:p|car" data-so-node="slide" data-so-items="s${i}"><p data-so-ctx="page:p|car" data-so-node="caption" data-so-items="s${i}">Slide ${i}</p></li>`
+    )
+    .join('') +
   `</ul></section><div style="height:600px"></div>`;
 
 // faq: two questions share a label, the third is already open (as a visitor would find it). faq2: a second placement
@@ -89,11 +94,25 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     await page.evaluate(`window.post(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
     await settle();
   };
-  const settle = () => page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
+  const settle = () =>
+    page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
   const inFrame = <T>(code: string) => page.evaluate<T>(`(() => { const doc = frames[0].document; ${code} })()`);
   /** Reveal an item, as the editor asks for it: what the FAQ's repeat renders for each item, and where the repeat sits. */
   const FAQ_NODES = ['item', 'summary', 'question', 'answer', 'item-divider'];
-  const reveal = (items: string | null, ctx = 'page:p|faq', opts: { list?: string; text?: string; textNodes?: string[]; nodes?: string[]; within?: string[]; depth?: number; also?: Record<string, number>; restore?: string[] } = {}) =>
+  const reveal = (
+    items: string | null,
+    ctx = 'page:p|faq',
+    opts: {
+      list?: string;
+      text?: string;
+      textNodes?: string[];
+      nodes?: string[];
+      within?: string[];
+      depth?: number;
+      also?: Record<string, number>;
+      restore?: string[];
+    } = {}
+  ) =>
     send('reveal', {
       target:
         items === null
@@ -127,7 +146,9 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
   const answer = (id: string) => `doc.querySelector('p[data-so-ctx="page:p|faq"][data-so-items="${id}"]')`;
   /** Re-render a question as a fresh, closed element, as a hot update re-mounting the section does. */
   const rerender = async (id: string) => {
-    await inFrame(`const old = ${details('page:p|faq', id)}; const fresh = old.cloneNode(true); fresh.open = false; old.replaceWith(fresh);`);
+    await inFrame(
+      `const old = ${details('page:p|faq', id)}; const fresh = old.cloneNode(true); fresh.open = false; old.replaceWith(fresh);`
+    );
     await settle();
   };
 
@@ -144,7 +165,11 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
       return [rects[rects.length - 1].payload.revealed[0], { x: r.left, y: r.top, width: r.width, height: r.height }];
     `);
     expect(outline).toEqual(box);
-    expect(await inFrame(`const r = ${details('page:p|faq', 'b')}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= frames[0].innerHeight;`)).toBe(true);
+    expect(
+      await inFrame(
+        `const r = ${details('page:p|faq', 'b')}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= frames[0].innerHeight;`
+      )
+    ).toBe(true);
     expect(s.focused).toBe('field');
   });
 
@@ -159,7 +184,11 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     await settle();
     await settle();
     expect((await state()).scrollY).toBeGreaterThan(0);
-    expect(await inFrame(`const r = ${details('page:p|faq', 'b')}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= frames[0].innerHeight;`)).toBe(true);
+    expect(
+      await inFrame(
+        `const r = ${details('page:p|faq', 'b')}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= frames[0].innerHeight;`
+      )
+    ).toBe(true);
     await page.evaluate(`Object.assign(document.querySelector('iframe').style, { width: '600px', height: '400px' })`);
     await settle();
   });
@@ -184,7 +213,12 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     // The design also lists another list inside each row (at the same depth as the row) and this list once more
     // inside another list's rows: neither makes another list's element the item's.
     await reveal('e', 'page:p|faq4', { also: { 'inner-item': 0, 'nested-item': 1 } });
-    expect((await state()).other).toMatchObject({ 'faq4:e': true, 'faq4:x,e': false, 'faq4:links-item:e': false, 'faq4:inner-item:x,e': false });
+    expect((await state()).other).toMatchObject({
+      'faq4:e': true,
+      'faq4:x,e': false,
+      'faq4:links-item:e': false,
+      'faq4:inner-item:x,e': false
+    });
     await reveal('x,e', 'page:p|faq4');
     expect((await state()).other).toMatchObject({ 'faq4:e': false, 'faq4:x,e': true });
     await reveal(null);
@@ -328,8 +362,13 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
 
   it('shows typed text in an element that holds framework comment anchors beside its text', async () => {
     // As Svelte 5 renders `<svelte:element>{heading}</svelte:element>`: the text, then a comment anchor.
-    await inFrame(`const el = ${answer('a')}; window.own = el.firstChild; window.anchor = doc.createComment('anchor'); el.appendChild(window.anchor);`);
-    const nodes = () => inFrame<boolean[]>(`const el = ${answer('a')}; return [el.childNodes.length === 2, el.firstChild === window.own, el.lastChild === window.anchor];`);
+    await inFrame(
+      `const el = ${answer('a')}; window.own = el.firstChild; window.anchor = doc.createComment('anchor'); el.appendChild(window.anchor);`
+    );
+    const nodes = () =>
+      inFrame<boolean[]>(
+        `const el = ${answer('a')}; return [el.childNodes.length === 2, el.firstChild === window.own, el.lastChild === window.anchor];`
+      );
     await reveal('a', 'page:p|faq', { text: 'Typed beside an anchor' });
     expect(await answerText()).toBe('Typed beside an anchor');
     expect(await nodes()).toEqual([true, false, true]);
@@ -361,7 +400,10 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
       code.querySelector('h3').append('Saved heading', '');
       doc.body.appendChild(code);`);
     const texts = () => inFrame<string[]>(`return [...doc.querySelectorAll('#code > *')].map((el) => el.textContent);`);
-    const typedText = (value: string | null, restore = false) => send('typedText', { target: value === null && !restore ? null : { ctx: 'page:p', node: 'hero', items: '', bind: 'heading', value, restore } });
+    const typedText = (value: string | null, restore = false) =>
+      send('typedText', {
+        target: value === null && !restore ? null : { ctx: 'page:p', node: 'hero', items: '', bind: 'heading', value, restore }
+      });
     await typedText('Typed heading');
     expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
     // A list item revealed meanwhile, or no longer, leaves it alone.
@@ -370,12 +412,16 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     await reveal(null, 'page:p|faq');
     expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
     // The browser renders the heading afresh, as a change of its level does: what is typed shows in the new element.
-    await inFrame(`const h = doc.createElement('h4'); h.setAttribute('data-so-text', 'heading'); h.append('Saved heading', ''); doc.querySelector('#code h3').replaceWith(h);`);
+    await inFrame(
+      `const h = doc.createElement('h4'); h.setAttribute('data-so-text', 'heading'); h.append('Saved heading', ''); doc.querySelector('#code h3').replaceWith(h);`
+    );
     await settle();
     expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
     await typedText(null, true);
     expect(await texts()).toEqual(['Saved heading', 'Saved heading', 'Saved lead']);
-    expect(await inFrame(`return [...doc.querySelectorAll('#code [data-so-text="heading"]')].map((el) => el.childNodes.length);`)).toEqual([2, 2]);
+    expect(await inFrame(`return [...doc.querySelectorAll('#code [data-so-text="heading"]')].map((el) => el.childNodes.length);`)).toEqual([
+      2, 2
+    ]);
     await typedText(null);
     await inFrame(`doc.querySelector('#code').remove();`);
   });
@@ -389,12 +435,18 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
       code.setAttribute('data-so-code', 'true');
       code.innerHTML = '<p data-so-text="text">Saved hours<!----></p>';
       doc.body.appendChild(code);`);
-    const shown = () => inFrame<{ text: string; html: string }>(`const p = doc.querySelector('#fresh p'); return { text: p.textContent, html: p.innerHTML };`);
-    const typedText = (value: string | null) => send('typedText', { target: value === null ? null : { ctx: 'page:p', node: 'hours', items: '', bind: 'text', value } });
+    const shown = () =>
+      inFrame<{ text: string; html: string }>(
+        `const p = doc.querySelector('#fresh p'); return { text: p.textContent, html: p.innerHTML };`
+      );
+    const typedText = (value: string | null) =>
+      send('typedText', { target: value === null ? null : { ctx: 'page:p', node: 'hours', items: '', bind: 'text', value } });
     await typedText('Open 16:30–17:30');
     expect((await shown()).text).toBe('Open 16:30–17:30');
     // The save arrives and the code now sets the range apart: its old text node goes, new content takes its place.
-    await inFrame(`const p = doc.querySelector('#fresh p'); const b = doc.createElement('bdo'); b.dir = 'ltr'; b.textContent = '16:30–17:30'; p.insertBefore(doc.createTextNode('Open '), p.lastChild); p.insertBefore(b, p.lastChild);`);
+    await inFrame(
+      `const p = doc.querySelector('#fresh p'); const b = doc.createElement('bdo'); b.dir = 'ltr'; b.textContent = '16:30–17:30'; p.insertBefore(doc.createTextNode('Open '), p.lastChild); p.insertBefore(b, p.lastChild);`
+    );
     await typedText(null);
     await page.waitForTimeout(400);
     expect(await shown()).toEqual({ text: 'Open 16:30–17:30', html: 'Open <bdo dir="ltr">16:30–17:30</bdo><!---->' });
@@ -406,7 +458,9 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     // one the page writes to.
     await inFrame(`const p = doc.querySelector('#fresh p'); p.innerHTML = 'Saved hours<!---->'; window.ownHours = p.firstChild;`);
     await typedText('Typed hours');
-    await inFrame(`const p = doc.querySelector('#fresh p'); p.insertBefore(doc.createTextNode(' '), p.lastChild); window.ownHours.nodeValue = 'Typed hours';`);
+    await inFrame(
+      `const p = doc.querySelector('#fresh p'); p.insertBefore(doc.createTextNode(' '), p.lastChild); window.ownHours.nodeValue = 'Typed hours';`
+    );
     await typedText(null);
     await page.waitForTimeout(400);
     expect(await inFrame<boolean>(`return window.ownHours.parentNode === doc.querySelector('#fresh p');`)).toBe(true);
@@ -440,10 +494,21 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     const slide = (id: string) => `doc.querySelector('li[data-so-ctx="page:p|car"][data-so-items="${id}"]')`;
     const track = `doc.querySelector('ul.track')`;
     const revealSlide = (id: string | null, text?: string) =>
-      reveal(id, 'page:p|car', { list: 'slides', nodes: ['slide'], within: ['slide', 'caption'], ...(text === undefined ? {} : { text, textNodes: ['caption'] }) });
+      reveal(id, 'page:p|car', {
+        list: 'slides',
+        nodes: ['slide'],
+        within: ['slide', 'caption'],
+        ...(text === undefined ? {} : { text, textNodes: ['caption'] })
+      });
     /** Where the list is scrolled to, whether the slide shows whole inside it and in the frame, and the last outlines. */
     const where = (id: string) =>
-      inFrame<{ scrollLeft: number; inList: boolean; inFrame: boolean; outlines: unknown[]; box: { x: number; y: number; width: number; height: number } }>(`
+      inFrame<{
+        scrollLeft: number;
+        inList: boolean;
+        inFrame: boolean;
+        outlines: unknown[];
+        box: { x: number; y: number; width: number; height: number };
+      }>(`
         const r = ${slide(id)}.getBoundingClientRect();
         const t = ${track}.getBoundingClientRect();
         const rects = window.replies.filter((m) => m.type === 'rects');

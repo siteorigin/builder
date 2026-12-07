@@ -20,7 +20,18 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://endpoint-tester.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 /** The app's own stylesheets, in its cascade order. */
-const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SiteStyles.css', 'panels/SourceModal.css', 'panels/EndpointsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
+const CSS = [
+  '@layer tokens, reset, base, primitives, layout, components;',
+  ...[
+    'styles/tokens.css',
+    'styles/reset.css',
+    'styles/primitives.css',
+    'styles/layout.css',
+    'panels/SiteStyles.css',
+    'panels/SourceModal.css',
+    'panels/EndpointsPanel.css'
+  ].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+].join('\n');
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -109,7 +120,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -155,7 +170,10 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${CSS}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${CSS}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('.ep-list').waitFor();
@@ -178,7 +196,9 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await method().selectOption('POST');
     await body().waitFor();
     for (const field of ['.ep-headers-text', '.ep-body-text']) {
-      const style = (await page.evaluate(`(() => { const el = document.querySelector('${field}'); return { height: el.getBoundingClientRect().height, paddingTop: parseFloat(getComputedStyle(el).paddingTop) }; })()`)) as { height: number; paddingTop: number };
+      const style = (await page.evaluate(
+        `(() => { const el = document.querySelector('${field}'); return { height: el.getBoundingClientRect().height, paddingTop: parseFloat(getComputedStyle(el).paddingTop) }; })()`
+      )) as { height: number; paddingTop: number };
       // A single-line input is 30px with no padding above the text; a multi-line field is taller and padded.
       expect(style.height).toBeGreaterThanOrEqual(64);
       expect(style.paddingTop).toBeGreaterThan(0);
@@ -220,9 +240,19 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     expect(await headers().inputValue()).toBe('content-type: application/json\nx-guest: ada');
     expect(await body().inputValue()).toBe('{ "guests": 2 }');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect.poll(() => page.evaluate('window.__sent')).toEqual([
-      { method: 'PATCH', path: '/api/book?when=today', headers: [['content-type', 'application/json'], ['x-guest', 'ada']], body: '{ "guests": 2 }' }
-    ]);
+    await expect
+      .poll(() => page.evaluate('window.__sent'))
+      .toEqual([
+        {
+          method: 'PATCH',
+          path: '/api/book?when=today',
+          headers: [
+            ['content-type', 'application/json'],
+            ['x-guest', 'ada']
+          ],
+          body: '{ "guests": 2 }'
+        }
+      ]);
   });
 
   it("keeps each endpoint's method, address, headers and body when switching between them", async () => {
@@ -267,7 +297,9 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
 
   it('goes back to the endpoint open, not one still loading, when a later choice cannot be read', async () => {
     await openPanel();
-    await page.evaluate("window.__endpoints = [...window.__endpoints, { file: 'src/routes/api/stock/+server.ts', route: '/api/stock', methods: ['GET'], language: 'ts' }]");
+    await page.evaluate(
+      "window.__endpoints = [...window.__endpoints, { file: 'src/routes/api/stock/+server.ts', route: '/api/stock', methods: ['GET'], language: 'ts' }]"
+    );
     await page.getByRole('button', { name: 'Refresh list' }).click();
     await choose('/api/pricing-quote');
     await page.evaluate("window.__unreadable = 'src/routes/api/stock/+server.ts'; window.__hold('read')");
@@ -301,7 +333,9 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     const bookHandlers = () => endpoint('/api/book').locator('.ep-methods').innerText();
     /** The endpoints' handlers changed on disk (as by a save), then the list read again. */
     const handlersNow = async (book: string[], quote: string[]) => {
-      await page.evaluate(`window.__endpoints = window.__endpoints.map((e) => ({ ...e, methods: e.route === '/api/book' ? ${JSON.stringify(book)} : ${JSON.stringify(quote)} }))`);
+      await page.evaluate(
+        `window.__endpoints = window.__endpoints.map((e) => ({ ...e, methods: e.route === '/api/book' ? ${JSON.stringify(book)} : ${JSON.stringify(quote)} }))`
+      );
       await page.getByRole('button', { name: 'Refresh list' }).click();
       // Pricing quote's row changes each time, so its text shows the list was read again.
       await expect.poll(() => endpoint('/api/pricing-quote').locator('.ep-methods').innerText()).toBe(quote.join(' '));
@@ -479,7 +513,9 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     expect(await page.getByTestId('ep-vars-private').count()).toBe(0);
     expect(await page.getByTestId('ep-vars-public').count()).toBe(0);
     expect(await page.getByTestId('ep-vars-own').innerText()).toContain('your project’s declarations say which are public');
-    expect(await page.locator('.ep-env .ep-note[role="note"]').first().innerText()).toContain('has the values of those named PUBLIC_… built in');
+    expect(await page.locator('.ep-env .ep-note[role="note"]').first().innerText()).toContain(
+      'has the values of those named PUBLIC_… built in'
+    );
     await page.getByRole('textbox', { name: 'Variable name' }).fill('PUBLIC_FEED_URL');
     await page.waitForTimeout(100);
     expect(await page.getByTestId('ep-var-public-note').count()).toBe(0);
@@ -519,7 +555,7 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
   });
 
   it('keeps a variable declared while the first read of the environment is still under way (#3050)', async () => {
-    await openPanel("window.__holdEnv = true");
+    await openPanel('window.__holdEnv = true');
     await choose('/api/pricing-quote');
     const marks = page.locator('.ep-editor .cm-lintRange-error');
     await page.locator('.ep-editor .cm-content').click();
@@ -539,7 +575,9 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await openPanel();
     await page.locator('.ep-env').waitFor();
     // Declared from the code workspace's copy, which tells the others.
-    await page.evaluate(`window.__declared = [...window.__declared, 'FROM_WORKSPACE']; window.dispatchEvent(new CustomEvent('siteorigin:endpoint-env-changed', { detail: 'another-copy' }))`);
+    await page.evaluate(
+      `window.__declared = [...window.__declared, 'FROM_WORKSPACE']; window.dispatchEvent(new CustomEvent('siteorigin:endpoint-env-changed', { detail: 'another-copy' }))`
+    );
     await page.locator('.ep-var-name', { hasText: 'FROM_WORKSPACE' }).waitFor();
   });
 });

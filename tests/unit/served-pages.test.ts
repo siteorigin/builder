@@ -44,7 +44,13 @@ describe('the status page', () => {
   });
 
   it('draws the brand as the mark and the name alone when no label is given, on a sign-in page and the relay home page', () => {
-    const html = statusPage({ title: 'Cloudflare sign-in received', heading: 'Cloudflare sign-in received', text: 'Go back to SiteOrigin Builder.', icon: 'done', brand: { mark: 'inline' } });
+    const html = statusPage({
+      title: 'Cloudflare sign-in received',
+      heading: 'Cloudflare sign-in received',
+      text: 'Go back to SiteOrigin Builder.',
+      icon: 'done',
+      brand: { mark: 'inline' }
+    });
     expect(html).toContain('<span>SiteOrigin Builder</span>');
     expect(html).not.toContain('class="brand-sep"');
     expect(html).not.toContain('class="brand-label"');
@@ -57,7 +63,15 @@ describe('the status page', () => {
   });
 
   it('in a frame is the viewer’s notice, with no brand line, and only the head it is given', () => {
-    const html = statusPage({ title: 'Preview unavailable', heading: 'Gone', text: 'Gone.', icon: 'lock', framed: true, brand: { label: 'x' }, head: '<script src="https://p.test/b.js" data-refused></script>\n' });
+    const html = statusPage({
+      title: 'Preview unavailable',
+      heading: 'Gone',
+      text: 'Gone.',
+      icon: 'lock',
+      framed: true,
+      brand: { label: 'x' },
+      head: '<script src="https://p.test/b.js" data-refused></script>\n'
+    });
     expect(html).toContain('<main class="veil"><div class="notice">');
     expect(html).toContain('<h2>Gone</h2>');
     expect(html).not.toContain('class="brand"');
@@ -86,7 +100,8 @@ describe('the relay’s refusals', () => {
     expect(await isPage({ accept: '*/*' })).toBe(false);
     expect(await isPage({})).toBe(false);
     // Any other destination keeps the text, even asking for HTML; the viewer's frame gets the framed notice.
-    for (const dest of ['empty', 'script', 'image']) expect(await isPage({ 'sec-fetch-dest': dest, accept: 'text/html' }), dest).toBe(false);
+    for (const dest of ['empty', 'script', 'image'])
+      expect(await isPage({ 'sec-fetch-dest': dest, accept: 'text/html' }), dest).toBe(false);
     expect(await isPage({ ...DOCUMENT, upgrade: 'websocket' })).toBe(false);
     expect(await isPage(DOCUMENT, 'POST')).toBe(false);
   });
@@ -95,7 +110,9 @@ describe('the relay’s refusals', () => {
     const home = await relay.http('/', { headers: DOCUMENT });
     expect(home.status).toBe(200);
     expect(home.headers.get('content-type')).toBe('text/html; charset=utf-8');
-    expect(home.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(home.headers.get('content-security-policy')).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
     expect(home.headers.get('x-content-type-options')).toBe('nosniff');
     const html = await home.text();
     expect(html).toContain('<h1>relay.test</h1>');
@@ -130,9 +147,16 @@ describe('the relay’s refusals', () => {
     const asking = relay.http(`${room.previewOrigin}/menu`, { headers: { cookie: ann.cookie } });
     const request = await room.host.next('preview:request');
     expect(request.target).toBe('/menu');
-    answerPreview(room.host, request.requestId, { headers: [['content-type', 'text/html; charset=utf-8']], body: new TextEncoder().encode(page) });
+    answerPreview(room.host, request.requestId, {
+      headers: [['content-type', 'text/html; charset=utf-8']],
+      body: new TextEncoder().encode(page)
+    });
     const html = await asking;
-    expect([html.status, html.headers.get('cache-control'), await html.text()]).toEqual([200, `${PREVIEW_CACHE_CONTROL}, no-transform`, page]);
+    expect([html.status, html.headers.get('cache-control'), await html.text()]).toEqual([
+      200,
+      `${PREVIEW_CACHE_CONTROL}, no-transform`,
+      page
+    ]);
 
     const styles = relay.http(`${room.previewOrigin}/site.css`, { headers: { cookie: ann.cookie } });
     const css = await room.host.next('preview:request');
@@ -141,13 +165,19 @@ describe('the relay’s refusals', () => {
     const sheet = await styles;
     expect([sheet.headers.get('cache-control'), await sheet.text()]).toEqual([PREVIEW_CACHE_CONTROL, 'h1{color:red}']);
     // The type is read as a browser reads it: any case, with or without parameters, XHTML too, and nothing that merely starts alike.
-    for (const [type, transformable] of [['Text/HTML', true], ['application/xhtml+xml; charset=utf-8', true], ['text/html-extra', false]] as const) {
+    for (const [type, transformable] of [
+      ['Text/HTML', true],
+      ['application/xhtml+xml; charset=utf-8', true],
+      ['text/html-extra', false]
+    ] as const) {
       const pending = relay.http(`${room.previewOrigin}/typed`, { headers: { cookie: ann.cookie } });
       const typed = await room.host.next('preview:request');
       answerPreview(room.host, typed.requestId, { headers: [['content-type', type]], body: new TextEncoder().encode('<p>x</p>') });
       const response = await pending;
       await response.arrayBuffer();
-      expect(response.headers.get('cache-control'), type).toBe(transformable ? `${PREVIEW_CACHE_CONTROL}, no-transform` : PREVIEW_CACHE_CONTROL);
+      expect(response.headers.get('cache-control'), type).toBe(
+        transformable ? `${PREVIEW_CACHE_CONTROL}, no-transform` : PREVIEW_CACHE_CONTROL
+      );
     }
     room.host.close();
   });
@@ -193,7 +223,11 @@ describe('the relay’s refusals', () => {
       expect(html).not.toContain('RELAY_ORIGIN');
       // Its mark would be refused the same way, so the brand line is the name alone.
       expect(html).not.toContain('<img');
-      const framed = await (await broken.http(`/s/${ROOM}`, { headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-site' } })).text();
+      const framed = await (
+        await broken.http(`/s/${ROOM}`, {
+          headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-site' }
+        })
+      ).text();
       expect(framed).toContain('<h2>Live sessions aren’t available here</h2>');
       expect(framed).not.toContain('RELAY_ORIGIN');
       expect(await (await broken.http(`/s/${ROOM}`)).text()).toContain('RELAY_ORIGIN');
@@ -214,7 +248,9 @@ describe('the relay’s refusals', () => {
     // A preview's page names the relay's own host for the mark: the preview origin serves none of the viewer's files.
     expect(html).toContain('src="http://relay.test/_viewer/mark.svg"');
 
-    const framed = await relay.http(at, { headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-site' } });
+    const framed = await relay.http(at, {
+      headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-site' }
+    });
     expect(framed.status).toBe(401);
     expect(framed.headers.get('cache-control')).toBe('no-store, no-transform');
     const notice = await framed.text();
@@ -225,18 +261,34 @@ describe('the relay’s refusals', () => {
     room.host.close();
     await wait(200);
     const away = await relay.http(at, { headers: { ...DOCUMENT, cookie: ann.cookie } });
-    expect([away.status, away.headers.get('retry-after'), away.headers.get('x-relay-page'), away.headers.get('x-relay-refused')]).toEqual([503, '5', null, null]);
+    expect([away.status, away.headers.get('retry-after'), away.headers.get('x-relay-page'), away.headers.get('x-relay-refused')]).toEqual([
+      503,
+      '5',
+      null,
+      null
+    ]);
     const awayHtml = await away.text();
     expect(awayHtml).toContain('<h1>The host isn’t connected</h1>');
     expect(awayHtml).toContain('<a class="btn" href="">Try again</a>');
     // In the frame it is the notice, without the refusal signal: the viewer handles the host's absence itself.
-    const awayFramed = await relay.http(at, { headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-site', cookie: ann.cookie } });
-    expect([awayFramed.status, awayFramed.headers.get('retry-after'), awayFramed.headers.get('vary'), awayFramed.headers.get('x-relay-page')]).toEqual([503, '5', 'Sec-Fetch-Dest, Accept', null]);
+    const awayFramed = await relay.http(at, {
+      headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-site', cookie: ann.cookie }
+    });
+    expect([
+      awayFramed.status,
+      awayFramed.headers.get('retry-after'),
+      awayFramed.headers.get('vary'),
+      awayFramed.headers.get('x-relay-page')
+    ]).toEqual([503, '5', 'Sec-Fetch-Dest, Accept', null]);
     const awayNotice = await awayFramed.text();
     expect(awayNotice).toContain('<h2>The host isn’t connected</h2>');
     expect(awayNotice).not.toContain('data-refused');
     const plain = await relay.http(at, { headers: { cookie: ann.cookie } });
-    expect([plain.status, plain.headers.get('content-type'), plain.headers.get('x-relay-page')]).toEqual([503, 'text/plain; charset=utf-8', null]);
+    expect([plain.status, plain.headers.get('content-type'), plain.headers.get('x-relay-page')]).toEqual([
+      503,
+      'text/plain; charset=utf-8',
+      null
+    ]);
     expect(await plain.text()).toBe('The host is not connected right now.\n');
   });
 
@@ -253,7 +305,6 @@ describe('the relay’s refusals', () => {
     room.host.close();
   });
 });
-
 
 describe('a relay on HTTPS', () => {
   let relay: Relay;
@@ -276,14 +327,26 @@ describe('a relay on HTTPS', () => {
     const preview = (await roomPreviewOrigin('https://relay.test', ROOM)).replace('https:', 'http:');
     const previewMoved = await relay.http(`${preview}/about`);
     expect([previewMoved.status, previewMoved.headers.get('location')]).toEqual([301, `${preview.replace('http:', 'https:')}/about`]);
-    for (const other of ['http://www.relay.test/', `http://x.${new URL(preview).hostname}/`, 'http://relay.test.example/', 'http://notrelay.test/']) {
+    for (const other of [
+      'http://www.relay.test/',
+      `http://x.${new URL(preview).hostname}/`,
+      'http://relay.test.example/',
+      'http://notrelay.test/'
+    ]) {
       const stays = await relay.http(other);
       expect([stays.status, stays.headers.get('location')], other).toEqual([404, null]);
     }
     // A form and a socket are not pages to move: they are refused over plain HTTP as before.
     const post = await relay.http('/', { method: 'POST' });
     expect([post.status, post.headers.get('location')]).toEqual([404, null]);
-    const socket = await relay.http('/ws/host', { headers: { upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' } });
+    const socket = await relay.http('/ws/host', {
+      headers: {
+        upgrade: 'websocket',
+        connection: 'Upgrade',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ=='
+      }
+    });
     expect([socket.status, socket.headers.get('location')]).toEqual([404, null]);
     // Cloudflare says how the visitor came in X-Forwarded-Proto. MF-Original-URL keeps the simulator from reading it
     // into the URL, so the Worker sees an http: URL and only the header says otherwise.

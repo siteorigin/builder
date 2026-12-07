@@ -21,14 +21,25 @@ const bridge = {
     apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string; opening?: string } = {}) =>
       track(
         (opts.opening !== undefined && opts.opening !== opening
-          ? Promise.resolve({ ok: false, revision: session.revision, error: { code: 'CONFLICT' as const, message: 'The project was closed before this change could be saved.', recoverable: false } })
+          ? Promise.resolve({
+              ok: false,
+              revision: session.revision,
+              error: { code: 'CONFLICT' as const, message: 'The project was closed before this change could be saved.', recoverable: false }
+            })
           : session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' })
         ).then(refresh)
       ),
     undo: () => track(session.undo().then(refresh)),
     undoEntry: (entryId: string, workspaceKey: string) =>
       track(
-        (workspaceKey === opening ? session.undoEntry(entryId) : Promise.resolve({ ok: false, revision: session.revision, error: { code: 'CONFLICT' as const, message: 'That project is no longer open.', recoverable: false } })).then(refresh)
+        (workspaceKey === opening
+          ? session.undoEntry(entryId)
+          : Promise.resolve({
+              ok: false,
+              revision: session.revision,
+              error: { code: 'CONFLICT' as const, message: 'That project is no longer open.', recoverable: false }
+            })
+        ).then(refresh)
       )
   },
   ai: { stop: async () => {} }
@@ -65,7 +76,17 @@ const { getState, setState, undoAvailable } = (await load('../../src/renderer/sr
 
 /** What the main process sends after every change (`project:changed`). */
 function refresh<T>(r: T): T {
-  setState({ snapshot: closed ? null : ({ state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false } as unknown as ProjectSnapshot) });
+  setState({
+    snapshot: closed
+      ? null
+      : ({
+          state: session.state,
+          revision: session.revision,
+          history: session.historyInfo(),
+          workspaceKey: opening,
+          aiBusy: false
+        } as unknown as ProjectSnapshot)
+  });
   return r;
 }
 
@@ -94,7 +115,9 @@ async function deleteSection(nodeId: string) {
   setState({ selection: { owner: { kind: 'page', id: homeId() }, instancePath: [], nodeId } });
   const before = getState().toasts.length;
   await deleteSelection();
-  const t = getState().toasts.slice(before).find((x) => x.text.startsWith('Deleted '));
+  const t = getState()
+    .toasts.slice(before)
+    .find((x) => x.text.startsWith('Deleted '));
   expect(t?.action?.label).toBe('Undo');
   return t!;
 }
@@ -105,10 +128,16 @@ async function click(t: { action?: { run: () => void } }) {
   t.action!.run();
   await pending;
 }
-const setBrowserTitle = (seoTitle: string) => bridge.project.apply({ operations: [{ type: 'page.update', pageId: homeId(), seoTitle }] }, { label: 'Edit browser title' });
-const rename = (nodeId: string, name: string) => bridge.project.apply({ operations: [{ type: 'node.rename', owner: { kind: 'page', id: homeId() }, nodeId, name }] }, { label: 'Rename' });
-const lastError = () => getState().toasts.filter((t) => t.kind === 'error').at(-1);
-const available = (t: { action?: { undoes?: Parameters<typeof undoAvailable>[0] } }) => undoAvailable(t.action!.undoes!, getState().snapshot);
+const setBrowserTitle = (seoTitle: string) =>
+  bridge.project.apply({ operations: [{ type: 'page.update', pageId: homeId(), seoTitle }] }, { label: 'Edit browser title' });
+const rename = (nodeId: string, name: string) =>
+  bridge.project.apply({ operations: [{ type: 'node.rename', owner: { kind: 'page', id: homeId() }, nodeId, name }] }, { label: 'Rename' });
+const lastError = () =>
+  getState()
+    .toasts.filter((t) => t.kind === 'error')
+    .at(-1);
+const available = (t: { action?: { undoes?: Parameters<typeof undoAvailable>[0] } }) =>
+  undoAvailable(t.action!.undoes!, getState().snapshot);
 
 describe('a deletion notification’s Undo', () => {
   it('restores only the deleted section and keeps a later browser title', async () => {
@@ -193,14 +222,19 @@ describe('a deletion notification’s Undo', () => {
     const [p, a, n] = order.slice(1, 4);
     const t = await deleteSection(a);
     // The neighbours swap across the gap the section left.
-    await bridge.project.apply({ operations: [{ type: 'node.move', owner: { kind: 'page', id: homeId() }, nodeId: n, parentId: null, index: order.indexOf(p) }] }, { label: 'Move up' });
+    await bridge.project.apply(
+      { operations: [{ type: 'node.move', owner: { kind: 'page', id: homeId() }, nodeId: n, parentId: null, index: order.indexOf(p) }] },
+      { label: 'Move up' }
+    );
     const before = { revision: session.revision, history: session.historyInfo(), page: structuredClone(home()) };
     await click(t);
     expect(session.revision).toBe(before.revision);
     expect(session.historyInfo()).toEqual(before.history);
     expect(home()).toEqual(before.page);
     const e = lastError()!;
-    expect(e.text).toMatch(/^Other changes came after “Delete .+”, so it can’t be undone on its own\. The sections around where it was have changed\. Open History to undo it\.$/);
+    expect(e.text).toMatch(
+      /^Other changes came after “Delete .+”, so it can’t be undone on its own\. The sections around where it was have changed\. Open History to undo it\.$/
+    );
     expect(e.action?.label).toBe('History');
     e.action!.run();
     const entryId = t.action!.undoes!.entryId;
@@ -214,7 +248,7 @@ describe('a deletion notification’s Undo', () => {
     await bridge.project.undo();
     expect(available(t)).toBe(false);
     // Redo puts back that very deletion, so the Undo describes it again.
-    await (session.redo().then(refresh));
+    await session.redo().then(refresh);
     expect(available(t)).toBe(true);
     // Another opening (even of the same folder) never acts on it.
     opening = 'opening#reopened';
@@ -256,7 +290,10 @@ describe('a deletion notification’s Undo', () => {
     const order = [...home().rootIds];
     const [p, a, n] = order.slice(1, 4);
     const t = await deleteSection(a);
-    await bridge.project.apply({ operations: [{ type: 'node.move', owner: { kind: 'page', id: homeId() }, nodeId: n, parentId: null, index: order.indexOf(p) }] }, { label: 'Move up' });
+    await bridge.project.apply(
+      { operations: [{ type: 'node.move', owner: { kind: 'page', id: homeId() }, nodeId: n, parentId: null, index: order.indexOf(p) }] },
+      { label: 'Move up' }
+    );
     await click(t);
     const e = lastError()!;
     closed = true;

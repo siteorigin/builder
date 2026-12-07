@@ -54,7 +54,11 @@ try {
   if (!pack.signed) throw new Error('The release did not load as signed.');
   const id = basename(dir);
   // Exactly the files the signed manifest lists, each a plain file: nothing else in the folder goes out.
-  const listed = [PACK_MANIFEST, PACK_SIGNATURE, ...Object.keys((JSON.parse(manifest.toString('utf8')) as { files: Record<string, unknown> }).files).sort()];
+  const listed = [
+    PACK_MANIFEST,
+    PACK_SIGNATURE,
+    ...Object.keys((JSON.parse(manifest.toString('utf8')) as { files: Record<string, unknown> }).files).sort()
+  ];
   const entries = listed.map((r) => {
     if (!lstatSync(join(dir, r)).isFile()) throw new Error(`${r} is not a plain file.`);
     return { name: `${id}/${r}`, data: readFileSync(join(dir, r)) };

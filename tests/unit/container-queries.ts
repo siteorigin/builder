@@ -31,10 +31,28 @@ export function mediaCard(): ComponentDefinition {
       properties: { title: P.str('Title', 'Night walks') },
       parts: { root: { nodeId: 'card', label: 'Card', styleControls: ['layout', 'gap', 'background'] } },
       build: (b) =>
-        b.el('card', 'div', { name: 'Card', styles: { base: { layout: 'row', gap: '0px' }, desktop: { layout: 'row' }, 'cq-narrow': { layout: 'stack' }, 'cq-wide': { gap: '24px' } } }, [
-          b.el('media', 'div', { name: 'Media', styles: { width: '160px', minHeight: '90px', flexShrink: 0 } }, []),
-          b.text('title', 'h3', { $prop: 'title' }, { name: 'Title', styles: { flexGrow: 1, marginBlockStart: '0px', marginBlockEnd: '0px' } })
-        ])
+        b.el(
+          'card',
+          'div',
+          {
+            name: 'Card',
+            styles: {
+              base: { layout: 'row', gap: '0px' },
+              desktop: { layout: 'row' },
+              'cq-narrow': { layout: 'stack' },
+              'cq-wide': { gap: '24px' }
+            }
+          },
+          [
+            b.el('media', 'div', { name: 'Media', styles: { width: '160px', minHeight: '90px', flexShrink: 0 } }, []),
+            b.text(
+              'title',
+              'h3',
+              { $prop: 'title' },
+              { name: 'Title', styles: { flexGrow: 1, marginBlockStart: '0px', marginBlockEnd: '0px' } }
+            )
+          ]
+        )
     }),
     'project.media-card',
     'element'
@@ -55,10 +73,22 @@ export function splitLayout(): ComponentDefinition {
       slots: { main: { label: 'Main' }, side: { label: 'Sidebar' } },
       parts: { root: { nodeId: 'split', label: 'Split', styleControls: ['gridTemplate'] } },
       build: (b) =>
-        b.el('split', 'section', { name: 'Split', styles: { layout: 'grid', gridTemplate: '2fr 1fr', gap: '0px', width: '1200px', paddingInline: '0px', paddingBlock: '0px' } }, [
-          b.el('main', 'div', { name: 'Main', styles: { layout: 'stack', containerType: 'inline-size' } }, [b.slot('main-slot', 'main', { name: 'Main' })]),
-          b.el('side', 'div', { name: 'Sidebar', styles: { layout: 'stack', containerType: 'inline-size' } }, [b.slot('side-slot', 'side', { name: 'Sidebar' })])
-        ])
+        b.el(
+          'split',
+          'section',
+          {
+            name: 'Split',
+            styles: { layout: 'grid', gridTemplate: '2fr 1fr', gap: '0px', width: '1200px', paddingInline: '0px', paddingBlock: '0px' }
+          },
+          [
+            b.el('main', 'div', { name: 'Main', styles: { layout: 'stack', containerType: 'inline-size' } }, [
+              b.slot('main-slot', 'main', { name: 'Main' })
+            ]),
+            b.el('side', 'div', { name: 'Sidebar', styles: { layout: 'stack', containerType: 'inline-size' } }, [
+              b.slot('side-slot', 'side', { name: 'Sidebar' })
+            ])
+          ]
+        )
     }),
     'project.split',
     'section'
@@ -94,13 +124,40 @@ export function containerSite(): ContainerSite {
   };
   const mainCard = place(makeInstance(card, { title: 'Main column' })) as InstanceNode;
   const sideCard = place(makeInstance(card, { title: 'Sidebar column' })) as InstanceNode;
-  const main = place({ id: 'n_main', kind: 'element', tag: 'div', children: [mainCard.id], styles: { base: { layout: 'stack', containerType: 'inline-size' } } }) as ElementNode;
-  const side = place({ id: 'n_side', kind: 'element', tag: 'div', children: [sideCard.id], styles: { base: { layout: 'stack', containerType: 'inline-size' } } }) as ElementNode;
-  const grid = place({ id: 'n_grid', kind: 'element', tag: 'div', children: [main.id, side.id], styles: { base: { layout: 'grid', gridTemplate: '2fr 1fr', gap: '0px', width: '1200px' } } }, true) as ElementNode;
+  const main = place({
+    id: 'n_main',
+    kind: 'element',
+    tag: 'div',
+    children: [mainCard.id],
+    styles: { base: { layout: 'stack', containerType: 'inline-size' } }
+  }) as ElementNode;
+  const side = place({
+    id: 'n_side',
+    kind: 'element',
+    tag: 'div',
+    children: [sideCard.id],
+    styles: { base: { layout: 'stack', containerType: 'inline-size' } }
+  }) as ElementNode;
+  const grid = place(
+    {
+      id: 'n_grid',
+      kind: 'element',
+      tag: 'div',
+      children: [main.id, side.id],
+      styles: { base: { layout: 'grid', gridTemplate: '2fr 1fr', gap: '0px', width: '1200px' } }
+    },
+    true
+  ) as ElementNode;
   const slotMain = place(makeInstance(card, { title: 'Main slot' })) as InstanceNode;
   const slotSide = place(makeInstance(card, { title: 'Sidebar slot' })) as InstanceNode;
   const placed = makeInstance(split, {});
   placed.slots = { main: [slotMain.id], side: [slotSide.id] };
   place(placed, true);
-  return { s, card, split, columns: { grid, main, side, mainCard, sideCard }, slotted: { split: placed, mainCard: slotMain, sideCard: slotSide } };
+  return {
+    s,
+    card,
+    split,
+    columns: { grid, main, side, mainCard, sideCard },
+    slotted: { split: placed, mainCard: slotMain, sideCard: slotSide }
+  };
 }

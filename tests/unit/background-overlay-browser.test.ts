@@ -19,7 +19,18 @@ const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', pa
 
 function studio(): ProjectState {
   const s = createStarterState('blank', 'Overlays', false);
-  const asset: AssetRecord = { id: 'a_hero', name: 'hero', file: 'static/assets/hero.png', mime: 'image/png', bytes: 200, width: 8, height: 8, hash: 'a_hero', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
+  const asset: AssetRecord = {
+    id: 'a_hero',
+    name: 'hero',
+    file: 'static/assets/hero.png',
+    mime: 'image/png',
+    bytes: 200,
+    width: 8,
+    height: 8,
+    hash: 'a_hero',
+    kind: 'image',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  };
   s.assets.assets = { a_hero: asset };
   // A background colour no default has, so the panel's paint of it is told from any other.
   s.tokens.overrides['color.background'] = '#336699';
@@ -62,10 +73,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'overlay-panel', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'overlay-panel',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -123,7 +150,10 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
   it('keeps the swatch clear of the picker’s text, for a preset and a custom overlay, and shows none without one', async () => {
     for (const scrim of ['rgba(0, 0, 0, 0.45)', 'linear-gradient(105deg, rgba(16, 15, 19, 0.92) 0%, rgba(16, 15, 19, 0.52) 100%)']) {
       const { page, errors } = await open({ assetId: 'a_hero', scrim });
-      expect(await page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text"), scrim).toBe(scrim.startsWith('rgba') ? 'Darken' : 'Custom');
+      expect(
+        await page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text"),
+        scrim
+      ).toBe(scrim.startsWith('rgba') ? 'Darken' : 'Custom');
       expect(await clearance(page), scrim).toBeGreaterThanOrEqual(4);
       expect(errors).toEqual([]);
       await page.context().close();
@@ -139,8 +169,12 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
     expect(await last(page)).toEqual({ assetId: 'a_hero', scrim: 'color-mix(in srgb, var(--so-color-background) 75%, transparent)' });
     // The editor has no site variables: the swatch and the thumbnail paint the site's background colour written out.
     const fade = 'linear-gradient(color(srgb 0.2 0.4 0.6 / 0.75), color(srgb 0.2 0.4 0.6 / 0.75))';
-    expect(await page.evaluate<string>("getComputedStyle(document.querySelector('.style-overlay-swatch')).backgroundImage")).toBe(`${fade}, linear-gradient(rgb(128, 128, 128), rgb(128, 128, 128))`);
-    expect(await page.evaluate<string>("getComputedStyle(document.querySelector('.style-media .insp-image-thumb'), '::after').backgroundImage")).toBe(fade);
+    expect(await page.evaluate<string>("getComputedStyle(document.querySelector('.style-overlay-swatch')).backgroundImage")).toBe(
+      `${fade}, linear-gradient(rgb(128, 128, 128), rgb(128, 128, 128))`
+    );
+    expect(
+      await page.evaluate<string>("getComputedStyle(document.querySelector('.style-media .insp-image-thumb'), '::after').backgroundImage")
+    ).toBe(fade);
     expect(await clearance(page)).toBeGreaterThanOrEqual(4);
     expect(errors).toEqual([]);
     await page.context().close();
@@ -155,7 +189,11 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
     const picker = page.getByRole('dialog');
     await picker.waitFor();
     // A site colour copied into the overlay: the very one clicked.
-    const background = picker.getByRole('toolbar', { name: 'Copy a site color' }).getByRole('button').filter({ hasText: /background/i }).first();
+    const background = picker
+      .getByRole('toolbar', { name: 'Copy a site color' })
+      .getByRole('button')
+      .filter({ hasText: /background/i })
+      .first();
     // Named by its words and its value, hidden text for a screen reader and the app's tooltip, never a native title.
     expect(await background.getAttribute('title')).toBeNull();
     const copied = (await background.textContent())!.replace(/^[^,]*, /, '');
@@ -197,11 +235,18 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
     await page.getByRole('button', { name: /^Background image overlay, / }).click();
     const picker = page.getByRole('dialog');
     await picker.waitFor();
-    await picker.getByRole('toolbar', { name: 'Copy a site color' }).getByRole('button').filter({ hasText: /background/i }).first().click();
+    await picker
+      .getByRole('toolbar', { name: 'Copy a site color' })
+      .getByRole('button')
+      .filter({ hasText: /background/i })
+      .first()
+      .click();
     // The save is on its way and the Darken preset still stands: the picker stays, so a drag would carry on.
     expect((await saved(page)).at(-1)?.scrim).toBe('#336699');
     expect(await picker.isVisible()).toBe(true);
-    await expect.poll(() => page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text")).toBe('Custom');
+    await expect
+      .poll(() => page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text"))
+      .toBe('Custom');
     expect(await picker.isVisible()).toBe(true);
     // A colour a preset also has (Darken strongly) still lands as Custom while the picker is open.
     const field = picker.getByRole('textbox', { name: 'Background image overlay value' });
@@ -210,7 +255,9 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
     await expect.poll(async () => (await last(page))?.scrim).toBe('rgba(0, 0, 0, 0.65)');
     await page.waitForTimeout(600);
     expect(await picker.isVisible()).toBe(true);
-    expect(await page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text")).toBe('Custom');
+    expect(
+      await page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text")
+    ).toBe('Custom');
     // Choosing in the picker ends it: a preset is named again.
     await page.keyboard.press('Escape');
     await overlay(page).selectOption({ label: 'Darken' });

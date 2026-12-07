@@ -44,7 +44,10 @@ export function csvSeparator(text: string): string {
  * that many rows (the rest are not read). Throws on a quote left open at the end of the text, which would otherwise read
  * the rest of the file as one field, and on text after a field's closing quote, whose meaning can't be told.
  */
-export function parseCsv(text: string, { separator = csvSeparator(text), max = Infinity, at }: { separator?: string; max?: number; at?: number[] } = {}): string[][] {
+export function parseCsv(
+  text: string,
+  { separator = csvSeparator(text), max = Infinity, at }: { separator?: string; max?: number; at?: number[] } = {}
+): string[][] {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   const rows: string[][] = [];
   let row: string[] = [];

@@ -10,7 +10,13 @@ import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
-vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } }, platform: 'darwin', addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => true });
+vi.stubGlobal('window', {
+  builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } },
+  platform: 'darwin',
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  dispatchEvent: () => true
+});
 vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 
 interface EditorState {
@@ -26,7 +32,10 @@ interface EditorState {
   toasts: Array<{ text: string }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState> & Record<string, unknown>) => void };
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
+};
 interface Place {
   owner: OwnerRef;
   nodeId: string;
@@ -41,7 +50,9 @@ const overview = (await load('../../src/renderer/src/lib/component-overview')) a
   componentLineage: (state: ProjectState, def: ComponentDefinition) => string[];
   showOverviewPlace: (definitionId: string, place: { owner: OwnerRef; nodeId: string }, sidebar?: string) => boolean;
 };
-const actions = (await load('../../src/renderer/src/lib/actions')) as { showStudioVariant: (definitionId: string, axis: string, option: string) => void };
+const actions = (await load('../../src/renderer/src/lib/actions')) as {
+  showStudioVariant: (definitionId: string, axis: string, option: string) => void;
+};
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
 const FOOTER: OwnerRef = { kind: 'shell', id: 'footer' };
@@ -62,16 +73,38 @@ function site() {
   const id = made.results[0].definitionId as string;
   const about: OwnerRef = { kind: 'page', id: made.results[1].pageId as string };
   const home: OwnerRef = { kind: 'page', id: start.site.homePageId };
-  const placed = run(made.state, { type: 'node.insert', owner: home, parentId: null, definitionId: id }, { type: 'node.insert', owner: about, parentId: null, definitionId: id }, { type: 'node.insert', owner: FOOTER, parentId: null, definitionId: id });
+  const placed = run(
+    made.state,
+    { type: 'node.insert', owner: home, parentId: null, definitionId: id },
+    { type: 'node.insert', owner: about, parentId: null, definitionId: id },
+    { type: 'node.insert', owner: FOOTER, parentId: null, definitionId: id }
+  );
   const [onHome, onAbout, inFooter] = placed.results.map((r) => r.nodeId as string);
   return { s: placed.state, id, home, about, onHome, onAbout, inFooter };
 }
 
 const open = (state: ProjectState, definitionId: string, returnPageId: string) =>
-  store.setState({ snapshot: { state, revision: 1, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot, pageId: returnPageId, definitionMode: { definitionId, returnPageId, studio: { variants: {}, sample: 'defaults' } }, selection: null, mode: 'edit' });
+  store.setState({
+    snapshot: { state, revision: 1, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot,
+    pageId: returnPageId,
+    definitionMode: { definitionId, returnPageId, studio: { variants: {}, sample: 'defaults' } },
+    selection: null,
+    mode: 'edit'
+  });
 
 describe('where a component is used, in Component Studio’s overview', () => {
-  beforeEach(() => store.setState({ snapshot: null, selection: null, templateMode: null, definitionMode: null, variantStyle: null, mode: 'edit', toasts: [], modal: null }));
+  beforeEach(() =>
+    store.setState({
+      snapshot: null,
+      selection: null,
+      templateMode: null,
+      definitionMode: null,
+      variantStyle: null,
+      mode: 'edit',
+      toasts: [],
+      modal: null
+    })
+  );
 
   it('lists a component used on two pages and in the shared footer, one row each, in site order', () => {
     const c = site();
@@ -90,7 +123,11 @@ describe('where a component is used, in Component Studio’s overview', () => {
     const c = site();
     const wrap = run(c.s, { ...CARD, name: 'Offer wrap', variantAxes: undefined } as EditOperation);
     const wrapId = wrap.results[0].definitionId as string;
-    const more = run(wrap.state, { type: 'node.insert', owner: { kind: 'component', id: wrapId }, parentId: 'root', definitionId: c.id }, { type: 'node.insert', owner: c.about, parentId: null, index: 0, definitionId: c.id });
+    const more = run(
+      wrap.state,
+      { type: 'node.insert', owner: { kind: 'component', id: wrapId }, parentId: 'root', definitionId: c.id },
+      { type: 'node.insert', owner: c.about, parentId: null, index: 0, definitionId: c.id }
+    );
     const [inWrap, first] = more.results.map((r) => r.nodeId as string);
     expect(overview.overviewPlaces(more.state, { id: c.id }).map((p) => [p.owner, p.nodeId, p.label, p.count])).toEqual([
       [FOOTER, c.inFooter, 'Shared footer', 1],
@@ -105,20 +142,35 @@ describe('where a component is used, in Component Studio’s overview', () => {
 
   it('lists the code components whose source places it apart, since they have no node for it', () => {
     const c = site();
-    const coder = { ...c.s.components[c.id], id: 'c_coder', name: 'Coder', kind: 'code' as const, owner: 'project' as const, tree: undefined, dependencies: [c.id] };
+    const coder = {
+      ...c.s.components[c.id],
+      id: 'c_coder',
+      name: 'Coder',
+      kind: 'code' as const,
+      owner: 'project' as const,
+      tree: undefined,
+      dependencies: [c.id]
+    };
     const s = { ...c.s, components: { ...c.s.components, [coder.id]: coder } };
     expect(overview.codeParents(s, { id: c.id }).map((d) => d.id)).toEqual(['c_coder']);
     expect(overview.codeParents(c.s, { id: c.id })).toEqual([]);
     // Code converted from its own generated file only takes its styles: no placement.
     const converted = { ...coder, id: 'c_converted', generatedFrom: c.id };
-    expect(overview.codeParents({ ...s, components: { ...s.components, [converted.id]: converted } }, { id: c.id }).map((d) => d.id)).toEqual(['c_coder']);
+    expect(
+      overview.codeParents({ ...s, components: { ...s.components, [converted.id]: converted } }, { id: c.id }).map((d) => d.id)
+    ).toEqual(['c_coder']);
   });
 
   it('keeps a row for each placement in the shared footer, which may be in another language’s version', () => {
     const c = site();
     const more = run(c.s, { type: 'node.insert', owner: FOOTER, parentId: null, definitionId: c.id });
     const second = more.results[0].nodeId as string;
-    expect(overview.overviewPlaces(more.state, { id: c.id }).filter((p) => p.owner.kind === 'shell').map((p) => [p.nodeId, p.label, p.count])).toEqual([
+    expect(
+      overview
+        .overviewPlaces(more.state, { id: c.id })
+        .filter((p) => p.owner.kind === 'shell')
+        .map((p) => [p.nodeId, p.label, p.count])
+    ).toEqual([
       [c.inFooter, 'Shared footer · after Footer · 1 of 2', 1],
       [second, `Shared footer · after Offer card · 2 of 2`, 1]
     ]);
@@ -126,7 +178,18 @@ describe('where a component is used, in Component Studio’s overview', () => {
 
   it('marks a placement in an archive layout no page shows as one it can’t go to', () => {
     const c = site();
-    let s = run(c.s, { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } }, { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }).state;
+    let s = run(
+      c.s,
+      {
+        type: 'collection.create',
+        collectionId: 'notes',
+        name: 'Notes',
+        kind: 'editorial',
+        route: '/notes/',
+        pages: { detail: true, archive: true }
+      },
+      { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }
+    ).state;
     s = run(s, { type: 'node.insert', owner: { kind: 'archive', id: 'notes' }, parentId: null, definitionId: c.id }).state;
     expect(overview.overviewPlaces(s, { id: c.id }).at(-1)).toMatchObject({ label: 'Notes archive layout' });
     expect(overview.overviewPlaces(s, { id: c.id }).at(-1)?.unavailable).toBeUndefined();
@@ -164,7 +227,11 @@ describe('where a component is used, in Component Studio’s overview', () => {
     const nodeId = inside.results[0].nodeId as string;
     open(inside.state, c.id, c.about.id);
     expect(overview.showOverviewPlace(c.id, { owner: { kind: 'component', id: wrapId }, nodeId })).toBe(true);
-    expect(store.getState().definitionMode).toMatchObject({ definitionId: wrapId, returnPageId: c.about.id, studio: { variants: {}, sample: 'defaults' } });
+    expect(store.getState().definitionMode).toMatchObject({
+      definitionId: wrapId,
+      returnPageId: c.about.id,
+      studio: { variants: {}, sample: 'defaults' }
+    });
     expect(store.getState().selection).toEqual({ owner: { kind: 'component', id: wrapId }, instancePath: [], nodeId });
   });
 
@@ -191,11 +258,33 @@ describe('where a component is used, in Component Studio’s overview', () => {
 });
 
 describe('where a component is used, for a live session’s guest in the Components tab (#3472)', () => {
-  beforeEach(() => store.setState({ snapshot: null, selection: null, templateMode: null, definitionMode: null, variantStyle: null, mode: 'edit', toasts: [], modal: null, leftTab: 'components', rightTab: 'inspect' }));
+  beforeEach(() =>
+    store.setState({
+      snapshot: null,
+      selection: null,
+      templateMode: null,
+      definitionMode: null,
+      variantStyle: null,
+      mode: 'edit',
+      toasts: [],
+      modal: null,
+      leftTab: 'components',
+      rightTab: 'inspect'
+    })
+  );
 
   /** The host's project as a guest is shown it, on `pageId`, with the Components tab open. */
   const asGuest = (state: ProjectState, pageId: string, patch: Record<string, unknown> = {}) =>
-    store.setState({ snapshot: { state, revision: 1, workspaceKey: 'remote:join-1' } as unknown as ProjectSnapshot, pageId, definitionMode: null, templateMode: null, selection: null, mode: 'edit', leftTab: 'components', ...patch });
+    store.setState({
+      snapshot: { state, revision: 1, workspaceKey: 'remote:join-1' } as unknown as ProjectSnapshot,
+      pageId,
+      definitionMode: null,
+      templateMode: null,
+      selection: null,
+      mode: 'edit',
+      leftTab: 'components',
+      ...patch
+    });
 
   /** The overview's site, with the Offer card also inside an Offer wrap design and in the Notes archive layout. */
   function everywhere() {
@@ -203,7 +292,18 @@ describe('where a component is used, for a live session’s guest in the Compone
     const wrap = run(c.s, { ...CARD, name: 'Offer wrap', variantAxes: undefined } as EditOperation);
     const wrapId = wrap.results[0].definitionId as string;
     let s = run(wrap.state, { type: 'node.insert', owner: { kind: 'component', id: wrapId }, parentId: 'root', definitionId: c.id }).state;
-    s = run(s, { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } }, { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }).state;
+    s = run(
+      s,
+      {
+        type: 'collection.create',
+        collectionId: 'notes',
+        name: 'Notes',
+        kind: 'editorial',
+        route: '/notes/',
+        pages: { detail: true, archive: true }
+      },
+      { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }
+    ).state;
     const archived = run(s, { type: 'node.insert', owner: { kind: 'archive', id: 'notes' }, parentId: null, definitionId: c.id });
     return { ...c, s: archived.state, wrapId, inArchive: archived.results[0].nodeId as string };
   }
@@ -255,7 +355,10 @@ describe('where a component is used, for a live session’s guest in the Compone
     // With About's French footer on, the guest goes to it on About.
     asGuest(fr, c.home.id);
     expect(overview.showOverviewPlace(c.id, { owner: FOOTER, nodeId: c.inFooter }, 'components')).toBe(true);
-    expect([store.getState().pageId, store.getState().selection]).toEqual([c.about.id, { owner: FOOTER, instancePath: [], nodeId: c.inFooter }]);
+    expect([store.getState().pageId, store.getState().selection]).toEqual([
+      c.about.id,
+      { owner: FOOTER, instancePath: [], nodeId: c.inFooter }
+    ]);
   });
 
   it('takes a guest to a placement on a page, out of Preview, with the Components tab left open', () => {
@@ -275,7 +378,14 @@ describe('where a component is used, for a live session’s guest in the Compone
     const c = everywhere();
     const stays = () => {
       const now = store.getState();
-      expect([now.pageId, now.selection, now.mode, now.leftTab, now.definitionMode, now.templateMode]).toEqual([c.home.id, null, 'preview', 'components', null, null]);
+      expect([now.pageId, now.selection, now.mode, now.leftTab, now.definitionMode, now.templateMode]).toEqual([
+        c.home.id,
+        null,
+        'preview',
+        'components',
+        null,
+        null
+      ]);
     };
     asGuest(c.s, c.home.id, { mode: 'preview' });
     expect(overview.showOverviewPlace(c.id, { owner: { kind: 'archive', id: 'notes' }, nodeId: c.inArchive }, 'components')).toBe(false);
@@ -303,7 +413,9 @@ describe('a variant chosen in the overview', () => {
   it('switches what the studio previews, and lets go of a look being styled on that axis only', () => {
     const c = site();
     open(c.s, c.id, c.home.id);
-    store.setState({ definitionMode: { ...store.getState().definitionMode!, studio: { variants: { size: 'large' }, sample: 'defaults' } } });
+    store.setState({
+      definitionMode: { ...store.getState().definitionMode!, studio: { variants: { size: 'large' }, sample: 'defaults' } }
+    });
     const styling = { definitionId: c.id, axis: 'tone', variant: 'plain' };
     store.setState({ variantStyle: styling });
     // The look being styled chosen again, or another axis changed, keeps it.
@@ -324,8 +436,17 @@ describe('a variant chosen in the overview', () => {
 describe('where a component came from', () => {
   const s = createStarterState('business', 'Lineage', false);
   const theme = Object.values(s.components).find((d) => d.owner === 'theme')!;
-  const def = (provenance: ComponentDefinition['provenance']): ComponentDefinition => ({ ...theme, id: 'mine', owner: 'project', name: 'Mine', provenance });
-  const withMine = (d: ComponentDefinition, extra: ComponentDefinition[] = []): ProjectState => ({ ...s, components: { ...s.components, [d.id]: d, ...Object.fromEntries(extra.map((e) => [e.id, e])) } });
+  const def = (provenance: ComponentDefinition['provenance']): ComponentDefinition => ({
+    ...theme,
+    id: 'mine',
+    owner: 'project',
+    name: 'Mine',
+    provenance
+  });
+  const withMine = (d: ComponentDefinition, extra: ComponentDefinition[] = []): ProjectState => ({
+    ...s,
+    components: { ...s.components, [d.id]: d, ...Object.fromEntries(extra.map((e) => [e.id, e])) }
+  });
 
   it('names a copy of a theme component, of the project’s own, and of one gone since', () => {
     const copy = def({ forkedFrom: theme.id, createdBy: 'user' });
@@ -339,10 +460,15 @@ describe('where a component came from', () => {
 
   it('says an import, and that the AI made it, and nothing for one simply made here', () => {
     const imported = def({ importedFrom: 'c_elsewhere', createdBy: 'ai' });
-    expect(overview.componentLineage(withMine(imported), imported)).toEqual(['Imported from another project, a component file or your personal library', 'Made with AI']);
+    expect(overview.componentLineage(withMine(imported), imported)).toEqual([
+      'Imported from another project, a component file or your personal library',
+      'Made with AI'
+    ]);
     // Each is said on its own.
     const userImport = def({ importedFrom: 'c_elsewhere', createdBy: 'user' });
-    expect(overview.componentLineage(withMine(userImport), userImport)).toEqual(['Imported from another project, a component file or your personal library']);
+    expect(overview.componentLineage(withMine(userImport), userImport)).toEqual([
+      'Imported from another project, a component file or your personal library'
+    ]);
     const aiMade = def({ createdBy: 'ai' });
     expect(overview.componentLineage(withMine(aiMade), aiMade)).toEqual(['Made with AI']);
     const aiCopy = def({ forkedFrom: theme.id, importedFrom: 'ignored', createdBy: 'ai' });

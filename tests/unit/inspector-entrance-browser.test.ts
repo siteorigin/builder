@@ -54,13 +54,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-entrance',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -98,7 +103,8 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
   let errors: string[];
   const { s, home, owner, def, box, hero } = project();
   const lift = apply(s, { type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } });
-  const choose = (st: ProjectState, nodeId: string, value: string | null) => apply(st, { type: 'node.setContent', owner, nodeId, field: 'appear', value });
+  const choose = (st: ProjectState, nodeId: string, value: string | null) =>
+    apply(st, { type: 'node.setContent', owner, nodeId, field: 'appear', value });
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -115,7 +121,10 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate(() => localStorage.setItem('section:advanced', '1'));
@@ -128,14 +137,22 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
   });
 
   const show = (state: ProjectState, nodeId: string) =>
-    page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel }), [state, { owner: { kind: 'page', id: home }, instancePath: [], nodeId }] as const);
+    page.evaluate(
+      ([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel }),
+      [state, { owner: { kind: 'page', id: home }, instancePath: [], nodeId }] as const
+    );
   const select = () => page.getByRole('combobox', { name: 'Entrance', exact: true });
   /** What the field shows: the entrance in effect, the choice, and each option. */
   const field = async (state: ProjectState, nodeId: string) => {
     await show(state, nodeId);
     return (await select().elementHandle())!.evaluate((el) => {
       // Run in the page: the DOM's types are not this program's.
-      const box = el as unknown as { value: string; options: ArrayLike<{ textContent: string }>; getAttribute(n: string): string; ownerDocument: { getElementById(id: string): { firstChild: { textContent: string } } } };
+      const box = el as unknown as {
+        value: string;
+        options: ArrayLike<{ textContent: string }>;
+        getAttribute(n: string): string;
+        ownerDocument: { getElementById(id: string): { firstChild: { textContent: string } } };
+      };
       return {
         effective: box.ownerDocument.getElementById(box.getAttribute('aria-describedby').split(' ')[0]).firstChild.textContent,
         chosen: box.value,
@@ -150,20 +167,54 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
   it('names each source on a section and a container, with what following gives', async () => {
     for (const id of [box, hero]) {
       expect(await field(s, id)).toEqual({ effective: 'None', chosen: '', options: options('no entrance') });
-      expect(await field(lift, id)).toEqual({ effective: 'Lift · from Site styles', chosen: '', options: options('Lift · from Site styles') });
-      expect(await field(choose(lift, id, 'fade'), id)).toEqual({ effective: 'Fade · set here', chosen: 'fade', options: options('Lift · from Site styles') });
-      expect(await field(choose(lift, id, 'none'), id)).toEqual({ effective: 'None · turned off here', chosen: 'none', options: options('Lift · from Site styles') });
+      expect(await field(lift, id)).toEqual({
+        effective: 'Lift · from Site styles',
+        chosen: '',
+        options: options('Lift · from Site styles')
+      });
+      expect(await field(choose(lift, id, 'fade'), id)).toEqual({
+        effective: 'Fade · set here',
+        chosen: 'fade',
+        options: options('Lift · from Site styles')
+      });
+      expect(await field(choose(lift, id, 'none'), id)).toEqual({
+        effective: 'None · turned off here',
+        chosen: 'none',
+        options: options('Lift · from Site styles')
+      });
     }
-    const designed = apply(lift, { type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], field: 'appear', value: 'fade' });
-    expect(await field(designed, hero)).toEqual({ effective: 'Fade · from the design', chosen: '', options: options('Fade · from the design') });
-    expect(await field(choose(designed, hero, 'none'), hero)).toEqual({ effective: 'None · turned off here', chosen: 'none', options: options('Fade · from the design') });
-    expect(await field(choose(designed, hero, 'lift'), hero)).toEqual({ effective: 'Lift · set here', chosen: 'lift', options: options('Fade · from the design') });
+    const designed = apply(lift, {
+      type: 'node.setContent',
+      owner: { kind: 'component', id: def.id },
+      nodeId: def.tree!.rootIds[0],
+      field: 'appear',
+      value: 'fade'
+    });
+    expect(await field(designed, hero)).toEqual({
+      effective: 'Fade · from the design',
+      chosen: '',
+      options: options('Fade · from the design')
+    });
+    expect(await field(choose(designed, hero, 'none'), hero)).toEqual({
+      effective: 'None · turned off here',
+      chosen: 'none',
+      options: options('Fade · from the design')
+    });
+    expect(await field(choose(designed, hero, 'lift'), hero)).toEqual({
+      effective: 'Lift · set here',
+      chosen: 'lift',
+      options: options('Fade · from the design')
+    });
     await show(designed, hero);
     expect(await summary()).toContain('Fade · from the design');
     await show(choose(designed, hero, 'lift'), hero);
     expect(await summary()).toContain('Lift · set here');
     const still = apply(s, { type: 'token.setMotion', motion: { entrance: 'none', speed: 'standard' } });
-    expect(await field(still, hero)).toEqual({ effective: 'None · from Site styles', chosen: '', options: options('None · from Site styles') });
+    expect(await field(still, hero)).toEqual({
+      effective: 'None · from Site styles',
+      chosen: '',
+      options: options('None · from Site styles')
+    });
   });
 
   it('says the entrance and its source in the section’s summary line', async () => {
@@ -212,7 +263,10 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
       const fold = page.getByTestId('entrance-options');
       if (!(await fold.evaluate((el) => (el as unknown as { open: boolean }).open))) await fold.locator('summary').click();
     };
-    const options = (label: 'Direction' | 'Delay') => pick(label).evaluate((el) => Array.from((el as unknown as { options: ArrayLike<{ textContent: string }> }).options, (o) => o.textContent));
+    const options = (label: 'Direction' | 'Delay') =>
+      pick(label).evaluate((el) =>
+        Array.from((el as unknown as { options: ArrayLike<{ textContent: string }> }).options, (o) => o.textContent)
+      );
     // No entrance: nothing to change.
     await show(s, box);
     expect(await page.getByTestId('entrance-options').count()).toBe(0);
@@ -221,27 +275,43 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     await unfold();
     expect(await pick('Direction').count()).toBe(0);
     expect(await options('Delay')).toEqual(['No delay', '1 step', '2 steps', '3 steps']);
-    expect(await sent('Delay', '2')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearDelay', value: 2 }]));
+    expect(await sent('Delay', '2')).toBe(
+      JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearDelay', value: 2 }])
+    );
     // A lift chooses its direction too; a container starts from below.
     await show(choose(s, box, 'lift'), box);
     await unfold();
     expect(await options('Direction')).toEqual(['From below', 'From above']);
-    expect(await sent('Direction', 'above')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearFrom', value: 'above' }]));
+    expect(await sent('Direction', 'above')).toBe(
+      JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearFrom', value: 'above' }])
+    );
     // A section following the site's motion style has nothing to time until the site style plays on sections (#3497).
     await show(lift, hero);
     expect(await page.getByTestId('entrance-options').count()).toBe(0);
     // A placement follows its design's choices until it makes its own, below and none included.
-    const root = (field: 'appear' | 'appearFrom' | 'appearDelay', value: unknown) => ({ type: 'node.setContent' as const, owner: { kind: 'component' as const, id: def.id }, nodeId: def.tree!.rootIds[0], field, value });
+    const root = (field: 'appear' | 'appearFrom' | 'appearDelay', value: unknown) => ({
+      type: 'node.setContent' as const,
+      owner: { kind: 'component' as const, id: def.id },
+      nodeId: def.tree!.rootIds[0],
+      field,
+      value
+    });
     const designed = apply(s, root('appear', 'lift'), root('appearFrom', 'above'), root('appearDelay', 1));
     await show(designed, hero);
     await unfold();
     expect(await options('Direction')).toEqual(['Follow (From above)', 'From below', 'From above']);
     expect(await options('Delay')).toEqual(['Follow (1 step)', 'No delay', '1 step', '2 steps', '3 steps']);
     expect(await page.getByTestId('entrance-options').locator('summary').innerText()).toMatch(/From above · waits 1 step/);
-    expect(await sent('Direction', 'below')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearFrom', value: 'below' }]));
-    expect(await sent('Delay', '0')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: 0 }]));
+    expect(await sent('Direction', 'below')).toBe(
+      JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearFrom', value: 'below' }])
+    );
+    expect(await sent('Delay', '0')).toBe(
+      JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: 0 }])
+    );
     await show(apply(designed, { type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: 3 }), hero);
     await unfold();
-    expect(await sent('Delay', '')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: null }]));
+    expect(await sent('Delay', '')).toBe(
+      JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: null }])
+    );
   });
 });

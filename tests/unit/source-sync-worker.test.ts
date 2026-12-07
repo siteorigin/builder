@@ -11,10 +11,23 @@ import { createSyncRunner, SyncError, type SyncHandle } from '../../src/main/sou
 import { runSync, type ImageFetcher } from '../../src/main/sources/run';
 import { AdapterError, type SourceAdapter } from '../../src/main/sources/registry';
 import { recordHash } from '../../src/main/sources/hash';
-import { MAX_IMAGE_BYTES, MAX_IMAGES_BYTES, spoolFile, type NormalizedRecord, type SyncImage, type SyncReply, type SyncRequest } from '../../src/main/sources/protocol';
+import {
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES_BYTES,
+  spoolFile,
+  type NormalizedRecord,
+  type SyncImage,
+  type SyncReply,
+  type SyncRequest
+} from '../../src/main/sources/protocol';
 
 const SECRET = 'tok-9f8e7d6c5b4a';
-const request: Omit<SyncRequest, 'id'> = { adapter: 'fixture', config: { credentials: { token: { $secret: 'team' } } }, secrets: { team: SECRET }, known: {} };
+const request: Omit<SyncRequest, 'id'> = {
+  adapter: 'fixture',
+  config: { credentials: { token: { $secret: 'team' } } },
+  secrets: { team: SECRET },
+  known: {}
+};
 
 function fakeWorker(answer: (m: SyncRequest, w: { reply: (r: SyncReply) => void; exit: () => void }) => void) {
   const spawned: Array<{ killed: boolean; sent: SyncRequest[] }> = [];
@@ -35,7 +48,11 @@ function fakeWorker(answer: (m: SyncRequest, w: { reply: (r: SyncReply) => void;
   return { spawn, spawned };
 }
 
-const record = (id: string, extra: Partial<NormalizedRecord> = {}): NormalizedRecord => ({ externalId: id, title: `Record ${id}`, ...extra });
+const record = (id: string, extra: Partial<NormalizedRecord> = {}): NormalizedRecord => ({
+  externalId: id,
+  title: `Record ${id}`,
+  ...extra
+});
 
 describe('the sync worker client', () => {
   it('answers with the records the worker read, sends it only the secrets the source names, and ends it', async () => {
@@ -49,7 +66,9 @@ describe('the sync worker client', () => {
   it('passes on the records a failed sample read, and only a sample’s, never more than a sample holds (#2247)', async () => {
     const sent = [{ vendor_uuid: 'v-1' }, { vendor_uuid: 'v-2' }];
     const refused = (raw: unknown, req: Partial<SyncRequest> = { mode: 'sample' }) =>
-      createSyncRunner(fakeWorker((m, w) => w.reply({ id: m.id, ok: false, code: 'invalid', detail: 'a record has no ID', raw } as SyncReply)).spawn)
+      createSyncRunner(
+        fakeWorker((m, w) => w.reply({ id: m.id, ok: false, code: 'invalid', detail: 'a record has no ID', raw } as SyncReply)).spawn
+      )
         .run('Team', { ...request, ...req })
         .then(
           () => expect.unreachable('the sample was refused'),
@@ -67,13 +86,22 @@ describe('the sync worker client', () => {
   });
 
   it('sends a failed sample’s records as the source sent them, only once it answered (#2247)', async () => {
-    const adapter = (items: () => Promise<unknown[]>): SourceAdapter => ({ origin: () => 'https://example.test', items } as unknown as SourceAdapter);
+    const adapter = (items: () => Promise<unknown[]>): SourceAdapter =>
+      ({ origin: () => 'https://example.test', items }) as unknown as SourceAdapter;
     const sent = [{ vendor_uuid: 'v-1' }, { vendor_uuid: 'v-2' }, { vendor_uuid: 'v-3' }, { vendor_uuid: 'v-4' }];
-    const sample = (items: () => Promise<unknown[]>, mode: SyncRequest['mode'] = 'sample') => runSync({ id: 1, adapter: 'fixture', config: {}, secrets: {}, known: {}, mode }, { adapters: { fixture: adapter(items) }, fetchImage: async () => expect.unreachable('a sample fetches no picture') });
+    const sample = (items: () => Promise<unknown[]>, mode: SyncRequest['mode'] = 'sample') =>
+      runSync(
+        { id: 1, adapter: 'fixture', config: {}, secrets: {}, known: {}, mode },
+        { adapters: { fixture: adapter(items) }, fetchImage: async () => expect.unreachable('a sample fetches no picture') }
+      );
     expect(await sample(async () => sent)).toMatchObject({ ok: false, code: 'invalid', raw: sent.slice(0, 3) });
     expect(await sample(async () => sent, 'sync')).not.toHaveProperty('raw');
     expect(await sample(async () => [])).toMatchObject({ ok: true, raw: [] });
-    expect(await sample(async () => { throw new AdapterError('network'); })).not.toHaveProperty('raw');
+    expect(
+      await sample(async () => {
+        throw new AdapterError('network');
+      })
+    ).not.toHaveProperty('raw');
     // A record nested deeper than the editor's bridge carries is said, never sent, and never costs the reply its reason.
     const nest = (depth: number) => {
       const top: Record<string, unknown> = {};
@@ -104,13 +132,25 @@ describe('the sync worker client', () => {
   it('passes on the links whose words alone were kept, and refuses a report of them that is not one (#1426)', async () => {
     const records = [record('1'), record('2'), record('3'), record('4'), record('5')];
     const reply = (droppedLinks: unknown, req: Partial<SyncRequest> = {}) =>
-      createSyncRunner(fakeWorker((m, w) => w.reply({ id: m.id, ok: true, records, images: [], ...(m.mode === 'sample' ? { raw: [] } : {}), droppedLinks } as SyncReply)).spawn).run('Team', { ...request, ...req });
-    await expect(reply({ count: 9, records: 4, first: [0, 1, 3] })).resolves.toMatchObject({ droppedLinks: { count: 9, records: 4, first: [0, 1, 3] } });
-    await expect(reply({ count: 5, records: 5, first: [0, 1, 2] })).resolves.toMatchObject({ droppedLinks: { count: 5, records: 5, first: [0, 1, 2] } });
-    await expect(reply({ count: 2, records: 1, first: [4] }, { mode: 'sample' })).resolves.toMatchObject({ droppedLinks: { count: 2, records: 1, first: [4] } });
+      createSyncRunner(
+        fakeWorker((m, w) =>
+          w.reply({ id: m.id, ok: true, records, images: [], ...(m.mode === 'sample' ? { raw: [] } : {}), droppedLinks } as SyncReply)
+        ).spawn
+      ).run('Team', { ...request, ...req });
+    await expect(reply({ count: 9, records: 4, first: [0, 1, 3] })).resolves.toMatchObject({
+      droppedLinks: { count: 9, records: 4, first: [0, 1, 3] }
+    });
+    await expect(reply({ count: 5, records: 5, first: [0, 1, 2] })).resolves.toMatchObject({
+      droppedLinks: { count: 5, records: 5, first: [0, 1, 2] }
+    });
+    await expect(reply({ count: 2, records: 1, first: [4] }, { mode: 'sample' })).resolves.toMatchObject({
+      droppedLinks: { count: 2, records: 1, first: [4] }
+    });
     // A converter's are counted only.
     const converter = 'export function convert(items) { return []; }';
-    await expect(reply({ count: 2, records: 0, first: [] }, { converter })).resolves.toMatchObject({ droppedLinks: { count: 2, records: 0, first: [] } });
+    await expect(reply({ count: 2, records: 0, first: [] }, { converter })).resolves.toMatchObject({
+      droppedLinks: { count: 2, records: 0, first: [] }
+    });
     await expect(reply(undefined)).resolves.not.toHaveProperty('droppedLinks');
     const sparse: number[] = [];
     sparse.length = 1;
@@ -138,7 +178,19 @@ describe('the sync worker client', () => {
       await expect(reply(bad, req), JSON.stringify(bad)).rejects.toMatchObject({ code: 'invalid' });
     // An inspection reads no record into an entry, so drops none of its links.
     await expect(
-      createSyncRunner(fakeWorker((m, w) => w.reply({ id: m.id, ok: true, records: [], images: [], raw: [], total: 0, droppedLinks: { count: 1, records: 0, first: [] } } as SyncReply)).spawn).run('Team', { ...request, mode: 'inspect' })
+      createSyncRunner(
+        fakeWorker((m, w) =>
+          w.reply({
+            id: m.id,
+            ok: true,
+            records: [],
+            images: [],
+            raw: [],
+            total: 0,
+            droppedLinks: { count: 1, records: 0, first: [] }
+          } as SyncReply)
+        ).spawn
+      ).run('Team', { ...request, mode: 'inspect' })
     ).rejects.toMatchObject({ code: 'invalid' });
   });
 
@@ -150,13 +202,17 @@ describe('the sync worker client', () => {
     const crashing = fakeWorker((_m, w) => w.exit());
     await expect(createSyncRunner(crashing.spawn).run('Team', request)).rejects.toMatchObject({ code: 'crashed' });
     // A server that echoes the token back: the detail keeps none of it, however it was written.
-    const echoing = fakeWorker((m, w) => w.reply({ id: m.id, ok: false, code: 'auth', detail: `401 for Bearer ${SECRET} (${encodeURIComponent(SECRET)})` }));
+    const echoing = fakeWorker((m, w) =>
+      w.reply({ id: m.id, ok: false, code: 'auth', detail: `401 for Bearer ${SECRET} (${encodeURIComponent(SECRET)})` })
+    );
     const refused = await createSyncRunner(echoing.spawn)
       .run('Team', request)
       .catch((e: SyncError) => e);
     expect(refused).toBeInstanceOf(SyncError);
     expect((refused as SyncError).code).toBe('auth');
-    expect((refused as SyncError).message).toBe('“Team” was not synced: the source refused its credentials. Check the secrets it names (401 for Bearer [secret] ([secret])).');
+    expect((refused as SyncError).message).toBe(
+      '“Team” was not synced: the source refused its credentials. Check the secrets it names (401 for Bearer [secret] ([secret])).'
+    );
     // A reason the app does not know, or a reply that is no reply, is a failure in the app's words.
     const odd = fakeWorker((m, w) => w.reply({ id: m.id, ok: false, code: `nope ${SECRET}` } as unknown as SyncReply));
     await expect(createSyncRunner(odd.spawn).run('Team', request)).rejects.toThrow('“Team” was not synced: the source could not be read.');
@@ -211,7 +267,13 @@ describe('the sync worker client', () => {
       }).run('Team', request)
     ).rejects.toMatchObject({ code: 'not-started' });
     let kills = 0;
-    const deaf = { postMessage: () => { throw new Error('closed'); }, on: () => undefined, kill: () => (++kills, true) } as unknown as SyncHandle;
+    const deaf = {
+      postMessage: () => {
+        throw new Error('closed');
+      },
+      on: () => undefined,
+      kill: () => (++kills, true)
+    } as unknown as SyncHandle;
     await expect(createSyncRunner(() => deaf).run('Team', request)).rejects.toMatchObject({ code: 'not-started' });
     expect(kills).toBe(1);
   });
@@ -228,7 +290,9 @@ describe('the sync worker client', () => {
     await expect(createSyncRunner(spawnErr, { timeoutMs: 5000 }).run('Team', request)).rejects.toMatchObject({ code: 'crashed' });
     // A lone surrogate cannot be written as an address: the detail is left out, and the sync still settles.
     const garbled = fakeWorker((m, w) => w.reply({ id: m.id, ok: false, code: 'auth', detail: 'bad \ud800 token' }));
-    await expect(createSyncRunner(garbled.spawn, { timeoutMs: 5000 }).run('Team', { ...request, secrets: { team: 'x\ud800yz' } })).rejects.toMatchObject({ code: 'auth' });
+    await expect(
+      createSyncRunner(garbled.spawn, { timeoutMs: 5000 }).run('Team', { ...request, secrets: { team: 'x\ud800yz' } })
+    ).rejects.toMatchObject({ code: 'auth' });
     const empty = fakeWorker((m, w) => w.reply({ id: m.id, ok: true, records: [null as unknown as NormalizedRecord], images: [] }));
     await expect(createSyncRunner(empty.spawn).run('Team', request)).rejects.toMatchObject({ code: 'invalid' });
   });
@@ -259,9 +323,16 @@ describe('a sync as the worker runs it', () => {
   it('reads every record, and fetches only the pictures of records that changed, each once', async () => {
     const pic = { $image: { url: 'https://cdn.example/a.png' } };
     const unchanged = record('1', { featuredImage: { $image: { url: 'https://cdn.example/old.png' } } });
-    const records = [unchanged, record('2', { featuredImage: pic, values: { photo: pic } }), record('3', { featuredImage: { $image: { url: 'https://cdn.example/x.png?sig=1', id: 'asset-7' } } })];
+    const records = [
+      unchanged,
+      record('2', { featuredImage: pic, values: { photo: pic } }),
+      record('3', { featuredImage: { $image: { url: 'https://cdn.example/x.png?sig=1', id: 'asset-7' } } })
+    ];
     const { asked, fetchImage } = fetcher();
-    const reply = await runSync({ ...request, id: 4, known: { '1': recordHash(unchanged) } }, { adapters: adapter(async () => records), fetchImage });
+    const reply = await runSync(
+      { ...request, id: 4, known: { '1': recordHash(unchanged) } },
+      { adapters: adapter(async () => records), fetchImage }
+    );
     expect(reply).toEqual({
       id: 4,
       ok: true,
@@ -276,14 +347,34 @@ describe('a sync as the worker runs it', () => {
 
   it('never asks an address that carries a secret or leads to this computer, redirects included', async () => {
     const { asked, fetchImage } = fetcher();
-    const one = (url: string) => runSync({ ...request, id: 2 }, { adapters: adapter(async () => [record('1', { values: { photo: { $image: { url } } } })]), fetchImage });
-    expect(await one(`https://cdn.example/a.png?token=${SECRET}`)).toMatchObject({ ok: false, code: 'image', detail: 'a picture’s address holds a secret' });
+    const one = (url: string) =>
+      runSync(
+        { ...request, id: 2 },
+        { adapters: adapter(async () => [record('1', { values: { photo: { $image: { url } } } })]), fetchImage }
+      );
+    expect(await one(`https://cdn.example/a.png?token=${SECRET}`)).toMatchObject({
+      ok: false,
+      code: 'image',
+      detail: 'a picture’s address holds a secret'
+    });
     // However the address spells it: a letter escaped, an escape in capitals, a form's spelling.
-    expect(await one(`https://cdn.example/a.png?token=%74${SECRET.slice(1)}`)).toMatchObject({ ok: false, code: 'image', detail: 'a picture’s address holds a secret' });
-    expect(await one(`https://cdn.example/${encodeURIComponent(SECRET).replace(/-/g, '%2D')}.png`)).toMatchObject({ ok: false, code: 'image', detail: 'a picture’s address holds a secret' });
+    expect(await one(`https://cdn.example/a.png?token=%74${SECRET.slice(1)}`)).toMatchObject({
+      ok: false,
+      code: 'image',
+      detail: 'a picture’s address holds a secret'
+    });
+    expect(await one(`https://cdn.example/${encodeURIComponent(SECRET).replace(/-/g, '%2D')}.png`)).toMatchObject({
+      ok: false,
+      code: 'image',
+      detail: 'a picture’s address holds a secret'
+    });
     expect(await one('http://localhost./a.png')).toMatchObject({ ok: false, code: 'image' });
     // A byte that is no text in one part of the path never hides an escaped letter in another.
-    expect(await one(`https://cdn.example/%FF/%74${SECRET.slice(1)}.png`)).toMatchObject({ ok: false, code: 'image', detail: 'a picture’s address holds a secret' });
+    expect(await one(`https://cdn.example/%FF/%74${SECRET.slice(1)}.png`)).toMatchObject({
+      ok: false,
+      code: 'image',
+      detail: 'a picture’s address holds a secret'
+    });
     expect(await one('http://192.168.1.1/a.png')).toMatchObject({ ok: false, code: 'image' });
     expect(await one('http://localhost:8080/a.png')).toMatchObject({ ok: false, code: 'image' });
     expect(await one('https://user:pw@cdn.example/a.png')).toMatchObject({ ok: false, code: 'image' });
@@ -301,7 +392,9 @@ describe('a sync as the worker runs it', () => {
     const original = globalThis.fetch;
     globalThis.fetch = fetchStub as typeof fetch;
     try {
-      await expect(real('https://cdn.example/a.png', 1000, new AbortController().signal, (u) => (u.includes('127.0.0.1') ? 'local' : null))).rejects.toMatchObject({ code: 'image', detail: 'local' });
+      await expect(
+        real('https://cdn.example/a.png', 1000, new AbortController().signal, (u) => (u.includes('127.0.0.1') ? 'local' : null))
+      ).rejects.toMatchObject({ code: 'image', detail: 'local' });
     } finally {
       globalThis.fetch = original;
     }
@@ -311,8 +404,14 @@ describe('a sync as the worker runs it', () => {
     globalThis.fetch = fetchStub as typeof fetch;
     try {
       const signal = new AbortController().signal;
-      await expect(createFetchImage(async () => [{ address: '10.0.0.5' }])('https://cdn.example/b.png', 1000, signal, () => null)).rejects.toMatchObject({ code: 'image' });
-      await expect(createFetchImage(async () => { throw new Error('ENOTFOUND'); })('https://cdn.example/c.png', 1000, signal, () => null)).rejects.toMatchObject({ code: 'network' });
+      await expect(
+        createFetchImage(async () => [{ address: '10.0.0.5' }])('https://cdn.example/b.png', 1000, signal, () => null)
+      ).rejects.toMatchObject({ code: 'image' });
+      await expect(
+        createFetchImage(async () => {
+          throw new Error('ENOTFOUND');
+        })('https://cdn.example/c.png', 1000, signal, () => null)
+      ).rejects.toMatchObject({ code: 'network' });
     } finally {
       globalThis.fetch = original;
     }
@@ -321,7 +420,8 @@ describe('a sync as the worker runs it', () => {
 
   it('fails the whole sync, in fixed words, on a reader that fails part way, a bad record or a picture that will not load', async () => {
     const { fetchImage } = fetcher();
-    const run = (read: SourceAdapter['read'], f: ImageFetcher = fetchImage) => runSync({ ...request, id: 1 }, { adapters: adapter(read), fetchImage: f });
+    const run = (read: SourceAdapter['read'], f: ImageFetcher = fetchImage) =>
+      runSync({ ...request, id: 1 }, { adapters: adapter(read), fetchImage: f });
     // A thrown error never goes back as it was: it may hold what the server echoed.
     expect(
       await run(async () => {
@@ -333,9 +433,17 @@ describe('a sync as the worker runs it', () => {
         throw new AdapterError('auth', `token ${SECRET} refused`);
       })
     ).toEqual({ id: 1, ok: false, code: 'auth', detail: 'token [secret] refused' });
-    expect(await run(async () => [record('1'), record('1')])).toMatchObject({ ok: false, code: 'invalid', detail: 'two records have the same ID' });
+    expect(await run(async () => [record('1'), record('1')])).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'two records have the same ID'
+    });
     expect(await run(async () => [{ externalId: '1', title: '' } as NormalizedRecord])).toMatchObject({ ok: false, code: 'invalid' });
-    expect(await run(async () => [{ ...record('1'), password: SECRET } as NormalizedRecord])).toMatchObject({ ok: false, code: 'invalid', detail: 'a record has a detail no entry has' });
+    expect(await run(async () => [{ ...record('1'), password: SECRET } as NormalizedRecord])).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'a record has a detail no entry has'
+    });
     const withPicture = async () => [record('1', { featuredImage: { $image: { url: 'https://cdn.example/a.png' } } })];
     expect(
       await run(withPicture, async () => {
@@ -344,14 +452,25 @@ describe('a sync as the worker runs it', () => {
     ).toMatchObject({ ok: false, code: 'image' });
     expect(await run(withPicture, async () => ({ bytes: png, mime: 'image/svg+xml' }))).toMatchObject({ ok: false, code: 'image' });
     // The second of two pictures failing fails it all: no reply carries some of its pictures.
-    const two = async () => [record('1', { featuredImage: { $image: { url: 'https://cdn.example/a.png' } } }), record('2', { featuredImage: { $image: { url: 'https://cdn.example/b.png' } } })];
+    const two = async () => [
+      record('1', { featuredImage: { $image: { url: 'https://cdn.example/a.png' } } }),
+      record('2', { featuredImage: { $image: { url: 'https://cdn.example/b.png' } } })
+    ];
     const second: ImageFetcher = async (url) => {
       if (url.endsWith('b.png')) throw new Error('gone');
       return { bytes: png, mime: 'image/png' };
     };
     expect(await run(two, second)).toEqual({ id: 1, ok: false, code: 'image' });
-    expect(await runSync({ ...request, adapter: 'contentful', id: 1 }, { adapters: adapter(withPicture), fetchImage })).toEqual({ id: 1, ok: false, code: 'adapter-unavailable' });
-    expect(await runSync({ ...request, adapter: 'constructor', id: 1 }, { adapters: adapter(withPicture), fetchImage })).toEqual({ id: 1, ok: false, code: 'adapter-unavailable' });
+    expect(await runSync({ ...request, adapter: 'contentful', id: 1 }, { adapters: adapter(withPicture), fetchImage })).toEqual({
+      id: 1,
+      ok: false,
+      code: 'adapter-unavailable'
+    });
+    expect(await runSync({ ...request, adapter: 'constructor', id: 1 }, { adapters: adapter(withPicture), fetchImage })).toEqual({
+      id: 1,
+      ok: false,
+      code: 'adapter-unavailable'
+    });
   });
 });
 
@@ -365,8 +484,14 @@ describe('a sync with a spool (#1045)', () => {
     dirs.push(d);
     return d;
   };
-  const pictures: Record<string, Uint8Array> = { 'https://cdn.example/a.png': new Uint8Array([137, 80, 78, 71, 1, 2, 3]), 'https://cdn.example/b.png': new Uint8Array([137, 80, 78, 71, 9]) };
-  const records = [record('2', { featuredImage: { $image: { url: 'https://cdn.example/b.png' } } }), record('1', { featuredImage: { $image: { url: 'https://cdn.example/a.png' } } })];
+  const pictures: Record<string, Uint8Array> = {
+    'https://cdn.example/a.png': new Uint8Array([137, 80, 78, 71, 1, 2, 3]),
+    'https://cdn.example/b.png': new Uint8Array([137, 80, 78, 71, 9])
+  };
+  const records = [
+    record('2', { featuredImage: { $image: { url: 'https://cdn.example/b.png' } } }),
+    record('1', { featuredImage: { $image: { url: 'https://cdn.example/a.png' } } })
+  ];
   const adapters: Record<string, SourceAdapter> = { fixture: { read: async () => records } };
 
   it('writes each picture to its file as it arrives, in pieces, and sends only its size', async () => {
@@ -381,15 +506,29 @@ describe('a sync with a spool (#1045)', () => {
     };
     const reply = await runSync({ ...request, id: 1, spool }, { adapters, fetchImage });
     // In the order the source listed them, each the file of its place in the list.
-    expect(reply).toEqual({ id: 1, ok: true, records, images: [{ key: 'url:https://cdn.example/b.png', mime: 'image/png', ext: '.png', size: 5 }, { key: 'url:https://cdn.example/a.png', mime: 'image/png', ext: '.png', size: 7 }] });
+    expect(reply).toEqual({
+      id: 1,
+      ok: true,
+      records,
+      images: [
+        { key: 'url:https://cdn.example/b.png', mime: 'image/png', ext: '.png', size: 5 },
+        { key: 'url:https://cdn.example/a.png', mime: 'image/png', ext: '.png', size: 7 }
+      ]
+    });
     expect(sinks).toEqual([true, true]);
     expect(readdirSync(spool).sort()).toEqual([spoolFile(0), spoolFile(1)]);
     expect(new Uint8Array(readFileSync(join(spool, spoolFile(0))))).toEqual(pictures['https://cdn.example/b.png']);
     expect(new Uint8Array(readFileSync(join(spool, spoolFile(1))))).toEqual(pictures['https://cdn.example/a.png']);
     // A fetcher that answers with the bytes at once has them written too.
     const whole = spoolDir();
-    const atOnce = await runSync({ ...request, id: 2, spool: whole }, { adapters, fetchImage: async (url) => ({ bytes: pictures[url], mime: 'image/png' }) });
-    expect(atOnce.ok && atOnce.images.map((i) => [i.size, i.bytes])).toEqual([[5, undefined], [7, undefined]]);
+    const atOnce = await runSync(
+      { ...request, id: 2, spool: whole },
+      { adapters, fetchImage: async (url) => ({ bytes: pictures[url], mime: 'image/png' }) }
+    );
+    expect(atOnce.ok && atOnce.images.map((i) => [i.size, i.bytes])).toEqual([
+      [5, undefined],
+      [7, undefined]
+    ]);
     expect(new Uint8Array(readFileSync(join(whole, spoolFile(1))))).toEqual(pictures['https://cdn.example/a.png']);
   });
 
@@ -402,12 +541,20 @@ describe('a sync with a spool (#1045)', () => {
       return { size: max + 1, mime: 'image/png' };
     };
     const flooded = spoolDir();
-    expect(await runSync({ ...request, id: 3, spool: flooded }, { adapters, fetchImage: flood })).toMatchObject({ ok: false, code: 'too-large' });
+    expect(await runSync({ ...request, id: 3, spool: flooded }, { adapters, fetchImage: flood })).toMatchObject({
+      ok: false,
+      code: 'too-large'
+    });
     expect(limits).toEqual([MAX_IMAGE_BYTES]);
     // Refused before any of it is written, as is a picture a fetcher hands over whole.
     expect(readFileSync(join(flooded, spoolFile(0))).length).toBe(0);
     const whole = spoolDir();
-    expect(await runSync({ ...request, id: 7, spool: whole }, { adapters, fetchImage: async () => ({ bytes: new Uint8Array(MAX_IMAGE_BYTES + 1), mime: 'image/png' }) })).toMatchObject({ ok: false, code: 'too-large' });
+    expect(
+      await runSync(
+        { ...request, id: 7, spool: whole },
+        { adapters, fetchImage: async () => ({ bytes: new Uint8Array(MAX_IMAGE_BYTES + 1), mime: 'image/png' }) }
+      )
+    ).toMatchObject({ ok: false, code: 'too-large' });
     expect(readFileSync(join(whole, spoolFile(0))).length).toBe(0);
     // The second picture may bring only what the first left of the sync's limit.
     const block = new Uint8Array(MAX_IMAGE_BYTES);
@@ -417,20 +564,39 @@ describe('a sync with a spool (#1045)', () => {
       return { size: block.length, mime: 'image/png' };
     };
     limits.length = 0;
-    const many = Array.from({ length: 6 }, (_, i) => record(String(i), { featuredImage: { $image: { url: `https://cdn.example/${i}/b.png` } } }));
-    expect(await runSync({ ...request, id: 4, spool: spoolDir() }, { adapters: { fixture: { read: async () => many } }, fetchImage: big })).toMatchObject({ ok: false, code: 'too-large' });
-    expect(limits).toEqual([MAX_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_IMAGES_BYTES - 5 * MAX_IMAGE_BYTES]);
+    const many = Array.from({ length: 6 }, (_, i) =>
+      record(String(i), { featuredImage: { $image: { url: `https://cdn.example/${i}/b.png` } } })
+    );
+    expect(
+      await runSync({ ...request, id: 4, spool: spoolDir() }, { adapters: { fixture: { read: async () => many } }, fetchImage: big })
+    ).toMatchObject({ ok: false, code: 'too-large' });
+    expect(limits).toEqual([
+      MAX_IMAGE_BYTES,
+      MAX_IMAGE_BYTES,
+      MAX_IMAGE_BYTES,
+      MAX_IMAGE_BYTES,
+      MAX_IMAGE_BYTES,
+      MAX_IMAGES_BYTES - 5 * MAX_IMAGE_BYTES
+    ]);
     // A link where a picture's file would go is never written through.
     const spool = spoolDir();
     const outside = join(spoolDir(), 'elsewhere');
     writeFileSync(outside, 'theirs');
     symlinkSync(outside, join(spool, spoolFile(0)));
-    const linked = await runSync({ ...request, id: 5, spool }, { adapters, fetchImage: async (url) => ({ bytes: pictures[url], mime: 'image/png' }) });
+    const linked = await runSync(
+      { ...request, id: 5, spool },
+      { adapters, fetchImage: async (url) => ({ bytes: pictures[url], mime: 'image/png' }) }
+    );
     expect(linked).toMatchObject({ ok: false, code: 'failed', detail: 'a picture could not be kept while it was fetched' });
     expect(readFileSync(outside, 'utf8')).toBe('theirs');
     // Nor into a spool that is not there.
     const gone = join(spoolDir(), 'missing');
-    expect(await runSync({ ...request, id: 6, spool: gone }, { adapters, fetchImage: async (url) => ({ bytes: pictures[url], mime: 'image/png' }) })).toMatchObject({ ok: false, code: 'failed' });
+    expect(
+      await runSync(
+        { ...request, id: 6, spool: gone },
+        { adapters, fetchImage: async (url) => ({ bytes: pictures[url], mime: 'image/png' }) }
+      )
+    ).toMatchObject({ ok: false, code: 'failed' });
     expect(existsSync(gone)).toBe(false);
   });
 
@@ -452,11 +618,17 @@ describe('a sync with a spool (#1045)', () => {
         { headers: { 'content-type': 'image/png' } }
       )) as unknown as typeof fetch;
     const real = createFetchImage(async () => [{ address: '93.184.215.14' }], platform);
-    const got = await real('https://cdn.example/a.png', 100, new AbortController().signal, () => null, async (chunk) => {
-      seen.push(chunk.byteLength);
-      // The first piece is handed over before the second has even arrived.
-      if (seen.length === 1) second();
-    });
+    const got = await real(
+      'https://cdn.example/a.png',
+      100,
+      new AbortController().signal,
+      () => null,
+      async (chunk) => {
+        seen.push(chunk.byteLength);
+        // The first piece is handed over before the second has even arrived.
+        if (seen.length === 1) second();
+      }
+    );
     expect([seen, got]).toEqual([[3, 2], { size: 5, mime: 'image/png' }]);
     // A file the system refuses to close (a write it reports late) is no picture kept.
     const spool = spoolDir();
@@ -473,28 +645,52 @@ describe('a sync with a spool (#1045)', () => {
       });
     });
     try {
-      expect(await runSync({ ...request, id: 8, spool }, { adapters, fetchImage: async (url) => ({ bytes: pictures[url], mime: 'image/png' }) })).toMatchObject({ ok: false, code: 'failed', detail: 'a picture could not be kept while it was fetched' });
+      expect(
+        await runSync({ ...request, id: 8, spool }, { adapters, fetchImage: async (url) => ({ bytes: pictures[url], mime: 'image/png' }) })
+      ).toMatchObject({ ok: false, code: 'failed', detail: 'a picture could not be kept while it was fetched' });
     } finally {
       spy.mockRestore();
     }
   });
 
   it('is answered, by the client, only with pictures as a spooled sync gives them', async () => {
-    const image = (extra: Partial<SyncImage> = {}): SyncImage => ({ key: 'url:https://cdn.example/a.png', mime: 'image/png', ext: '.png', size: 3, ...extra });
+    const image = (extra: Partial<SyncImage> = {}): SyncImage => ({
+      key: 'url:https://cdn.example/a.png',
+      mime: 'image/png',
+      ext: '.png',
+      size: 3,
+      ...extra
+    });
     const answer = (images: SyncImage[]) => fakeWorker((m, w) => w.reply({ id: m.id, ok: true, records: [record('1')], images })).spawn;
     const spooled = { ...request, spool: '/spool' };
     await expect(createSyncRunner(answer([image()])).run('Team', spooled)).resolves.toEqual({ records: [record('1')], images: [image()] });
     // Bytes in the reply of a sync that named a spool, none in one that did not, a size the bytes are not, or past a limit.
-    await expect(createSyncRunner(answer([image({ bytes: new Uint8Array(3) })])).run('Team', spooled)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(createSyncRunner(answer([image({ bytes: new Uint8Array(3) })])).run('Team', spooled)).rejects.toMatchObject({
+      code: 'invalid'
+    });
     await expect(createSyncRunner(answer([image()])).run('Team', request)).rejects.toMatchObject({ code: 'invalid' });
-    await expect(createSyncRunner(answer([image({ bytes: new Uint8Array(4) })])).run('Team', request)).rejects.toMatchObject({ code: 'invalid' });
-    await expect(createSyncRunner(answer([image({ bytes: new Uint8Array(3) })])).run('Team', request)).resolves.toMatchObject({ images: [{ size: 3 }] });
-    await expect(createSyncRunner(answer([image({ size: MAX_IMAGE_BYTES + 1 })])).run('Team', spooled)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(createSyncRunner(answer([image({ bytes: new Uint8Array(4) })])).run('Team', request)).rejects.toMatchObject({
+      code: 'invalid'
+    });
+    await expect(createSyncRunner(answer([image({ bytes: new Uint8Array(3) })])).run('Team', request)).resolves.toMatchObject({
+      images: [{ size: 3 }]
+    });
+    await expect(createSyncRunner(answer([image({ size: MAX_IMAGE_BYTES + 1 })])).run('Team', spooled)).rejects.toMatchObject({
+      code: 'invalid'
+    });
     await expect(createSyncRunner(answer([image({ size: -1 })])).run('Team', spooled)).rejects.toMatchObject({ code: 'invalid' });
     // Up to the sync's limit in all, each within a picture's: one byte more is refused.
-    const full = [...Array.from({ length: 5 }, (_, i) => image({ key: `k${i}`, size: MAX_IMAGE_BYTES })), image({ key: 'k5', size: MAX_IMAGES_BYTES - 5 * MAX_IMAGE_BYTES })];
+    const full = [
+      ...Array.from({ length: 5 }, (_, i) => image({ key: `k${i}`, size: MAX_IMAGE_BYTES })),
+      image({ key: 'k5', size: MAX_IMAGES_BYTES - 5 * MAX_IMAGE_BYTES })
+    ];
     await expect(createSyncRunner(answer(full)).run('Team', spooled)).resolves.toMatchObject({ images: full });
-    await expect(createSyncRunner(answer([...full.slice(0, 5), image({ key: 'k5', size: MAX_IMAGES_BYTES - 5 * MAX_IMAGE_BYTES + 1 })])).run('Team', spooled)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(
+      createSyncRunner(answer([...full.slice(0, 5), image({ key: 'k5', size: MAX_IMAGES_BYTES - 5 * MAX_IMAGE_BYTES + 1 })])).run(
+        'Team',
+        spooled
+      )
+    ).rejects.toMatchObject({ code: 'invalid' });
     // The same picture twice would name two files for one identity; a hole in the list names none.
     await expect(createSyncRunner(answer([image(), image()])).run('Team', spooled)).rejects.toMatchObject({ code: 'invalid' });
     const holed = [image()] as SyncImage[];

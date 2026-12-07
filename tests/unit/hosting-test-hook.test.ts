@@ -50,7 +50,9 @@ describe('the hosting test hook', () => {
     hook.use('netlify', fake);
     expect(providers.netlify).not.toBe(own.netlify);
     expect(providers.netlify!.id).toBe('netlify');
-    expect(await providers.netlify!.deployFiles('t', { accountId: 'a', siteId: 's', files: [], signal: new AbortController().signal })).toEqual({ deployId: 'fake', url: 'https://fake.example' });
+    expect(
+      await providers.netlify!.deployFiles('t', { accountId: 'a', siteId: 's', files: [], signal: new AbortController().signal })
+    ).toEqual({ deployId: 'fake', url: 'https://fake.example' });
     expect(providers.vercel).toBe(own.vercel);
     expect(providers.cloudflare).toBe(own.cloudflare);
     hook.use('netlify', null);
@@ -70,11 +72,21 @@ describe('the hosting test hook', () => {
   it('keeps a class adapter whole, its methods on the prototype', async () => {
     class Fake {
       capabilities = { targets: { site: { modes: ['static' as const], env: false, domains: false } } };
-      async verifyToken() { return { accounts: [{ id: 'a', name: 'A' }] }; }
-      async listSites() { return { accounts: [], sites: [] }; }
-      async createSite() { return { id: 's', name: 's', accountId: 'a', kind: 'site' as const, url: null }; }
-      async liveDeployment() { return null; }
-      async deployFiles() { return { deployId: 'd', url: 'https://s.example' }; }
+      async verifyToken() {
+        return { accounts: [{ id: 'a', name: 'A' }] };
+      }
+      async listSites() {
+        return { accounts: [], sites: [] };
+      }
+      async createSite() {
+        return { id: 's', name: 's', accountId: 'a', kind: 'site' as const, url: null };
+      }
+      async liveDeployment() {
+        return null;
+      }
+      async deployFiles() {
+        return { deployId: 'd', url: 'https://s.example' };
+      }
     }
     const providers: HostingProviders = { vercel: adapter('vercel') };
     installHostingTestHook({}, providers).use('vercel', new Fake());

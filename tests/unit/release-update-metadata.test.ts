@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { load } from 'js-yaml';
-import { embeddedBlockMapSize, generateUpdateMetadata, selectArtifacts, type MetadataPlatform } from '../../scripts/release/generate-update-metadata';
+import {
+  embeddedBlockMapSize,
+  generateUpdateMetadata,
+  selectArtifacts,
+  type MetadataPlatform
+} from '../../scripts/release/generate-update-metadata';
 import { metadataProblems } from '../../scripts/release/validate-update-metadata';
 
 const tempDirs: string[] = [];
@@ -24,7 +29,10 @@ async function tempDir(): Promise<string> {
 }
 
 /** A release folder holding `artifacts` (name to contents), and a package.json at `version` beside it. */
-async function releaseFolder(artifacts: Record<string, string | Buffer>, version = '1.2.3'): Promise<{ releaseDir: string; packagePath: string }> {
+async function releaseFolder(
+  artifacts: Record<string, string | Buffer>,
+  version = '1.2.3'
+): Promise<{ releaseDir: string; packagePath: string }> {
   const dir = await tempDir();
   const releaseDir = join(dir, 'release');
   await mkdir(releaseDir);
@@ -36,8 +44,18 @@ async function releaseFolder(artifacts: Record<string, string | Buffer>, version
 
 const METADATA_NAME: Record<MetadataPlatform, string> = { mac: 'latest-mac.yml', linux: 'latest-linux.yml', windows: 'latest.yml' };
 
-function generate(platform: MetadataPlatform, folder: { releaseDir: string; packagePath: string }, releaseDate = '2026-01-02T03:04:05.000Z') {
-  return generateUpdateMetadata({ platform, releaseDir: folder.releaseDir, metadataPath: join(folder.releaseDir, METADATA_NAME[platform]), packagePath: folder.packagePath, releaseDate });
+function generate(
+  platform: MetadataPlatform,
+  folder: { releaseDir: string; packagePath: string },
+  releaseDate = '2026-01-02T03:04:05.000Z'
+) {
+  return generateUpdateMetadata({
+    platform,
+    releaseDir: folder.releaseDir,
+    metadataPath: join(folder.releaseDir, METADATA_NAME[platform]),
+    packagePath: folder.packagePath,
+    releaseDate
+  });
 }
 
 describe('generateUpdateMetadata on Linux', () => {
@@ -49,7 +67,11 @@ describe('generateUpdateMetadata on Linux', () => {
 
     const fromFile = load(await readFile(join(folder.releaseDir, 'latest-linux.yml'), 'utf8'));
     expect(fromFile).toEqual(metadata);
-    expect(metadata).toMatchObject({ version: '2.0.0', path: 'siteorigin-builder-2.0.0-linux-x86_64.AppImage', releaseDate: '2026-01-02T03:04:05.000Z' });
+    expect(metadata).toMatchObject({
+      version: '2.0.0',
+      path: 'siteorigin-builder-2.0.0-linux-x86_64.AppImage',
+      releaseDate: '2026-01-02T03:04:05.000Z'
+    });
     expect(metadata.files).toEqual([
       { url: 'siteorigin-builder-2.0.0-linux-x86_64.AppImage', size: 8, sha512: createHash('sha512').update('appimage').digest('base64') }
     ]);
@@ -57,7 +79,10 @@ describe('generateUpdateMetadata on Linux', () => {
   });
 
   it('leaves a .deb in the release folder out of the feed', async () => {
-    const folder = await releaseFolder({ 'siteorigin-builder-2.0.0-linux-x86_64.AppImage': 'appimage', 'siteorigin-builder_2.0.0_amd64.deb': 'deb' }, '2.0.0');
+    const folder = await releaseFolder(
+      { 'siteorigin-builder-2.0.0-linux-x86_64.AppImage': 'appimage', 'siteorigin-builder_2.0.0_amd64.deb': 'deb' },
+      '2.0.0'
+    );
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const metadata = await generate('linux', folder);
@@ -71,7 +96,10 @@ describe('generateUpdateMetadata on Linux', () => {
   });
 
   it('fails when the release folder has more than one AppImage', async () => {
-    const folder = await releaseFolder({ 'siteorigin-builder-1.2.3-linux-x86_64.AppImage': 'a', 'siteorigin-builder-1.2.2-linux-x86_64.AppImage': 'b' });
+    const folder = await releaseFolder({
+      'siteorigin-builder-1.2.3-linux-x86_64.AppImage': 'a',
+      'siteorigin-builder-1.2.2-linux-x86_64.AppImage': 'b'
+    });
     await expect(generate('linux', folder)).rejects.toThrow('Expected exactly 1 Linux AppImage, found 2');
   });
 
@@ -101,7 +129,10 @@ describe('generateUpdateMetadata on Linux', () => {
     // Trailing bytes that read as a plausible length but aren't a blockmap.
     const tail = Buffer.alloc(4);
     tail.writeUInt32BE(16, 0);
-    const folder = await releaseFolder({ 'siteorigin-builder-2.0.0-linux-x86_64.AppImage': Buffer.concat([randomBytes(64), tail]) }, '2.0.0');
+    const folder = await releaseFolder(
+      { 'siteorigin-builder-2.0.0-linux-x86_64.AppImage': Buffer.concat([randomBytes(64), tail]) },
+      '2.0.0'
+    );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const metadata = await generate('linux', folder);
@@ -113,11 +144,18 @@ describe('generateUpdateMetadata on Linux', () => {
   it('lists no blockMapSize when the trailing stream inflates past the cap', async () => {
     // A well-formed blockmap padded to 80 MB deflates to ~80 KB: small on disk, and only the inflate cap keeps it
     // from being accepted.
-    const padded = JSON.stringify({ version: '2', files: [{ name: 'file', offset: 0, checksums: [], sizes: [] }], pad: 'a'.repeat(80 * 1024 * 1024) });
+    const padded = JSON.stringify({
+      version: '2',
+      files: [{ name: 'file', offset: 0, checksums: [], sizes: [] }],
+      pad: 'a'.repeat(80 * 1024 * 1024)
+    });
     const bomb = deflateRawSync(Buffer.from(padded));
     const tail = Buffer.alloc(4);
     tail.writeUInt32BE(bomb.length, 0);
-    const folder = await releaseFolder({ 'siteorigin-builder-2.0.0-linux-x86_64.AppImage': Buffer.concat([randomBytes(64), bomb, tail]) }, '2.0.0');
+    const folder = await releaseFolder(
+      { 'siteorigin-builder-2.0.0-linux-x86_64.AppImage': Buffer.concat([randomBytes(64), bomb, tail]) },
+      '2.0.0'
+    );
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const metadata = await generate('linux', folder);
@@ -126,7 +164,13 @@ describe('generateUpdateMetadata on Linux', () => {
   });
 
   it('prefers a sidecar .blockmap over reading the AppImage', async () => {
-    const folder = await releaseFolder({ 'siteorigin-builder-2.0.0-linux-x86_64.AppImage': 'appimage', 'siteorigin-builder-2.0.0-linux-x86_64.AppImage.blockmap': 'sidecar' }, '2.0.0');
+    const folder = await releaseFolder(
+      {
+        'siteorigin-builder-2.0.0-linux-x86_64.AppImage': 'appimage',
+        'siteorigin-builder-2.0.0-linux-x86_64.AppImage.blockmap': 'sidecar'
+      },
+      '2.0.0'
+    );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const metadata = await generate('linux', folder);
@@ -156,7 +200,9 @@ describe('embeddedBlockMapSize', () => {
 
   it('is the compressed length of a blockmap with sizes and checksums', async () => {
     const dir = await tempDir();
-    const compressed = deflateRawSync(Buffer.from(JSON.stringify({ version: '2', files: [{ name: 'file', offset: 0, checksums: ['a'], sizes: [32] }] })));
+    const compressed = deflateRawSync(
+      Buffer.from(JSON.stringify({ version: '2', files: [{ name: 'file', offset: 0, checksums: ['a'], sizes: [32] }] }))
+    );
     const tail = Buffer.alloc(4);
     tail.writeUInt32BE(compressed.length, 0);
     await writeFile(join(dir, 'image'), Buffer.concat([randomBytes(32), compressed, tail]));
@@ -197,12 +243,18 @@ describe('generateUpdateMetadata on macOS', () => {
   });
 
   it('ranks arm64 before universal when no x64 zip is present', async () => {
-    const folder = await releaseFolder({ 'siteorigin-builder-1.2.3-mac-universal.zip': 'universal', 'siteorigin-builder-1.2.3-mac-arm64.zip': 'arm64' });
+    const folder = await releaseFolder({
+      'siteorigin-builder-1.2.3-mac-universal.zip': 'universal',
+      'siteorigin-builder-1.2.3-mac-arm64.zip': 'arm64'
+    });
 
     const metadata = await generate('mac', folder);
 
     expect(metadata.path).toBe('siteorigin-builder-1.2.3-mac-arm64.zip');
-    expect(metadata.files.map((file) => file.url)).toEqual(['siteorigin-builder-1.2.3-mac-arm64.zip', 'siteorigin-builder-1.2.3-mac-universal.zip']);
+    expect(metadata.files.map((file) => file.url)).toEqual([
+      'siteorigin-builder-1.2.3-mac-arm64.zip',
+      'siteorigin-builder-1.2.3-mac-universal.zip'
+    ]);
   });
 
   it('lists the sidecar blockmap size for each zip', async () => {
@@ -222,7 +274,10 @@ describe('generateUpdateMetadata on macOS', () => {
   });
 
   it('writes metadata the validator accepts', async () => {
-    const folder = await releaseFolder({ 'siteorigin-builder-1.2.3-mac-arm64.zip': 'arm64', 'siteorigin-builder-1.2.3-mac-x64.zip': 'x64' });
+    const folder = await releaseFolder({
+      'siteorigin-builder-1.2.3-mac-arm64.zip': 'arm64',
+      'siteorigin-builder-1.2.3-mac-x64.zip': 'x64'
+    });
 
     await generate('mac', folder);
 
@@ -236,14 +291,21 @@ describe('generateUpdateMetadata on macOS', () => {
   });
 
   it('fails on a zip whose name does not end in -mac-<arch>.zip', async () => {
-    for (const name of ['siteorigin-builder-1.2.3-mac.zip', 'siteorigin-builder-1.2.3-arm64-mac.zip', 'siteorigin-builder-1.2.3-mac-ia32.zip']) {
+    for (const name of [
+      'siteorigin-builder-1.2.3-mac.zip',
+      'siteorigin-builder-1.2.3-arm64-mac.zip',
+      'siteorigin-builder-1.2.3-mac-ia32.zip'
+    ]) {
       const folder = await releaseFolder({ 'siteorigin-builder-1.2.3-mac-x64.zip': 'x64', [name]: 'stray' });
       await expect(generate('mac', folder)).rejects.toThrow(`macOS installer name must end in -mac-<x64|arm64|universal>.zip: ${name}`);
     }
   });
 
   it('fails when two zips are for the same architecture', async () => {
-    const folder = await releaseFolder({ 'siteorigin-builder-1.2.3-mac-arm64.zip': 'new', 'siteorigin-builder-1.2.2-mac-arm64.zip': 'stale' });
+    const folder = await releaseFolder({
+      'siteorigin-builder-1.2.3-mac-arm64.zip': 'new',
+      'siteorigin-builder-1.2.2-mac-arm64.zip': 'stale'
+    });
     await expect(generate('mac', folder)).rejects.toThrow('More than one arm64 macOS installer in the release folder');
   });
 });
@@ -293,12 +355,17 @@ describe('generateUpdateMetadata on Windows', () => {
   it('fails on an installer whose name does not end in -win-<arch>.exe', async () => {
     for (const name of ['siteorigin-builder-1.2.3-setup.exe', 'siteorigin-builder-1.2.3-x64-setup.exe']) {
       const folder = await releaseFolder({ [name]: 'no-arch' });
-      await expect(generate('windows', folder)).rejects.toThrow(`Windows installer name must end in -win-<x64|arm64|universal>.exe: ${name}`);
+      await expect(generate('windows', folder)).rejects.toThrow(
+        `Windows installer name must end in -win-<x64|arm64|universal>.exe: ${name}`
+      );
     }
   });
 
   it('fails when two installers are for the same architecture', async () => {
-    const folder = await releaseFolder({ 'siteorigin-builder-1.2.3-win-x64.exe': 'x64-a', 'siteorigin-builder-0.0.0-win-x64.exe': 'x64-b' });
+    const folder = await releaseFolder({
+      'siteorigin-builder-1.2.3-win-x64.exe': 'x64-a',
+      'siteorigin-builder-0.0.0-win-x64.exe': 'x64-b'
+    });
     await expect(generate('windows', folder)).rejects.toThrow('More than one x64 Windows installer in the release folder');
   });
 });
@@ -349,8 +416,12 @@ describe('metadataProblems', () => {
   });
 
   it('reports missing or empty files', () => {
-    expect(metadataProblems({ ...good, files: [] }, 'latest-mac.yml', '1.2.3')).toEqual(['files[] is missing or empty, so the updater has nothing to download']);
-    expect(metadataProblems({ ...good, files: undefined }, 'latest-mac.yml', '1.2.3')).toEqual(['files[] is missing or empty, so the updater has nothing to download']);
+    expect(metadataProblems({ ...good, files: [] }, 'latest-mac.yml', '1.2.3')).toEqual([
+      'files[] is missing or empty, so the updater has nothing to download'
+    ]);
+    expect(metadataProblems({ ...good, files: undefined }, 'latest-mac.yml', '1.2.3')).toEqual([
+      'files[] is missing or empty, so the updater has nothing to download'
+    ]);
   });
 
   it('reports a file entry without a url, a sha512 or a positive size', () => {
@@ -411,7 +482,9 @@ describe('the validate-update-metadata command', () => {
   }
 
   it("exits 0 for a file at package.json's version and 1 for a macOS feed pointing at a DMG", async () => {
-    const { version } = JSON.parse(await readFile(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')) as { version: string };
+    const { version } = JSON.parse(await readFile(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')) as {
+      version: string;
+    };
     const body = (path: string) =>
       `version: ${version}\nfiles:\n  - url: ${path}\n    sha512: aaa\n    size: 100\npath: ${path}\nsha512: aaa\nreleaseDate: '2026-01-02T03:04:05.000Z'\n`;
 
@@ -421,7 +494,7 @@ describe('the validate-update-metadata command', () => {
 
     const bad = await run(body('siteorigin-builder-mac-x64.dmg'));
     expect(bad.status).toBe(1);
-    expect(bad.stderr).toContain("::error file=");
+    expect(bad.stderr).toContain('::error file=');
     expect(bad.stderr).toContain("a macOS feed's path must be a zip");
   });
 });

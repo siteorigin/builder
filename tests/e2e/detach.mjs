@@ -13,18 +13,24 @@ const frame = await createProject(win, { name: 'Detach Studio', parentDir: join(
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const menu = win.getByRole('menu');
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const width = async (name, px) => {
   await win.locator('.toolbar').getByRole('radio', { name, exact: true }).click();
-  await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => window.innerWidth), px, `the preview is ${px}px wide`));
+  await eventually(async () =>
+    assert.equal(await frame.locator('body').evaluate(() => window.innerWidth), px, `the preview is ${px}px wide`)
+  );
 };
 
 /**
@@ -33,12 +39,46 @@ const width = async (name, px) => {
  */
 const probe = (anchor) =>
   frame.locator(`#${anchor}`).evaluate((root) => {
-    const PROPS = ['display', 'color', 'background-color', 'background-image', 'grid-template-columns', 'flex-direction', 'gap', 'padding-top', 'padding-left', 'margin-top', 'font-size', 'font-weight', 'line-height', 'text-align', 'border-top-width', 'border-top-color', 'border-top-left-radius', 'opacity', 'outline-color', '--so-surface-ink', '--so-btn-bg', '--so-btn-fg'];
+    const PROPS = [
+      'display',
+      'color',
+      'background-color',
+      'background-image',
+      'grid-template-columns',
+      'flex-direction',
+      'gap',
+      'padding-top',
+      'padding-left',
+      'margin-top',
+      'font-size',
+      'font-weight',
+      'line-height',
+      'text-align',
+      'border-top-width',
+      'border-top-color',
+      'border-top-left-radius',
+      'opacity',
+      'outline-color',
+      '--so-surface-ink',
+      '--so-btn-bg',
+      '--so-btn-fg'
+    ];
     return [root, ...root.querySelectorAll('*')].map((el) => {
       const cs = getComputedStyle(el);
       const box = el.getBoundingClientRect();
-      const words = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).filter(Boolean).join(' ');
-      return [el.tagName, words, el.getAttribute('href') ?? '', Math.round(box.width), Math.round(box.height), ...PROPS.map((p) => cs.getPropertyValue(p).trim())].join(' | ');
+      const words = [...el.childNodes]
+        .filter((n) => n.nodeType === 3)
+        .map((n) => n.textContent.trim())
+        .filter(Boolean)
+        .join(' ');
+      return [
+        el.tagName,
+        words,
+        el.getAttribute('href') ?? '',
+        Math.round(box.width),
+        Math.round(box.height),
+        ...PROPS.map((p) => cs.getPropertyValue(p).trim())
+      ].join(' | ');
     });
   });
 const SIZES = [
@@ -50,7 +90,8 @@ const SIZES = [
 const rendersAs = async (expected, what) => {
   for (const [name, px] of SIZES) {
     await width(name, px);
-    for (const key of Object.keys(expected).filter((k) => k.endsWith(`@${name}`))) await eventually(async () => assert.deepEqual(await probe(key.split('@')[0]), expected[key], `${key} ${what}`), 20000);
+    for (const key of Object.keys(expected).filter((k) => k.endsWith(`@${name}`)))
+      await eventually(async () => assert.deepEqual(await probe(key.split('@')[0]), expected[key], `${key} ${what}`), 20000);
   }
 };
 const probeAll = async (anchors) => {
@@ -65,37 +106,101 @@ const probeAll = async (anchors) => {
 step('a section holding Pricing, and a dark call to action, styled per placement');
 const pageId = (await snapshot()).site.homePageId;
 const owner = { kind: 'page', id: pageId };
-const [{ definitionId: sectionDef }, { definitionId: pricingDef }, { definitionId: ctaDef }] = await apply([
-  { type: 'component.upsert', name: 'Section', properties: {}, slots: { content: { label: 'Content' } },
-    nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['content'] }, { kind: 'slot', id: 'content', slot: 'content' }] },
-  { type: 'component.upsert', name: 'Pricing', properties: { plans: { type: 'list', label: 'Plans', itemLabel: 'Plan', fields: {
-    name: { type: 'string', label: 'Name', default: 'Plan' }, price: { type: 'string', label: 'Price', default: '$100' }
-  }, default: [{ id: 'basic', name: 'Basic', price: '$100' }, { id: 'plus', name: 'Plus', price: '$200' }, { id: 'premium', name: 'Premium', price: '$300' }] } },
-    parts: { heading: { nodeId: 'heading', label: 'Heading', styleControls: ['color'] },
-      grid: { nodeId: 'grid', label: 'Grid', styleControls: ['columns'] },
-      plan: { nodeId: 'plan', label: 'Plan', styleControls: ['background', 'hidden'] } },
-    variantAxes: { tone: { label: 'Tone', default: 'default', options: {
-      default: { label: 'Default' }, inverse: { label: 'Dark', styles: { root: { base: { background: { token: 'color.inverse' }, color: { token: 'color.on-inverse' } } } } }
-    } } },
-    nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['heading', 'grid'] },
-      { kind: 'text', id: 'heading', tag: 'h2', text: 'Pricing' },
-      { kind: 'element', id: 'grid', tag: 'div', styles: { base: { layout: 'grid', columns: 3 } }, children: ['plans'] },
-      { kind: 'repeat', id: 'plans', list: 'plans', children: ['plan'] },
-      { kind: 'element', id: 'plan', tag: 'article', children: ['plan-name', 'plan-price'] },
-      { kind: 'text', id: 'plan-name', tag: 'h3', text: { $item: 'name' } },
-      { kind: 'text', id: 'plan-price', tag: 'p', text: { $item: 'price' } }] },
-  { type: 'component.upsert', name: 'Call to action', properties: { secondaryLabel: { type: 'string', label: 'Secondary label', default: '' } },
-    variantAxes: { tone: { label: 'Tone', default: 'default', options: {
-      default: { label: 'Default' }, inverse: { label: 'Dark', styles: { panel: { base: { background: { token: 'color.inverse' }, color: { token: 'color.on-inverse' } } } } }
-    } } },
-    nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['panel'] },
-      { kind: 'element', id: 'panel', tag: 'div', children: ['heading', 'secondary'] },
-      { kind: 'text', id: 'heading', tag: 'h2', text: 'Ready to start?' },
-      { kind: 'text', id: 'secondary', tag: 'p', text: { $prop: 'secondaryLabel' } }] }
-], 'Make detachable fixtures');
+const [{ definitionId: sectionDef }, { definitionId: pricingDef }, { definitionId: ctaDef }] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Section',
+      properties: {},
+      slots: { content: { label: 'Content' } },
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['content'] },
+        { kind: 'slot', id: 'content', slot: 'content' }
+      ]
+    },
+    {
+      type: 'component.upsert',
+      name: 'Pricing',
+      properties: {
+        plans: {
+          type: 'list',
+          label: 'Plans',
+          itemLabel: 'Plan',
+          fields: {
+            name: { type: 'string', label: 'Name', default: 'Plan' },
+            price: { type: 'string', label: 'Price', default: '$100' }
+          },
+          default: [
+            { id: 'basic', name: 'Basic', price: '$100' },
+            { id: 'plus', name: 'Plus', price: '$200' },
+            { id: 'premium', name: 'Premium', price: '$300' }
+          ]
+        }
+      },
+      parts: {
+        heading: { nodeId: 'heading', label: 'Heading', styleControls: ['color'] },
+        grid: { nodeId: 'grid', label: 'Grid', styleControls: ['columns'] },
+        plan: { nodeId: 'plan', label: 'Plan', styleControls: ['background', 'hidden'] }
+      },
+      variantAxes: {
+        tone: {
+          label: 'Tone',
+          default: 'default',
+          options: {
+            default: { label: 'Default' },
+            inverse: {
+              label: 'Dark',
+              styles: { root: { base: { background: { token: 'color.inverse' }, color: { token: 'color.on-inverse' } } } }
+            }
+          }
+        }
+      },
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['heading', 'grid'] },
+        { kind: 'text', id: 'heading', tag: 'h2', text: 'Pricing' },
+        { kind: 'element', id: 'grid', tag: 'div', styles: { base: { layout: 'grid', columns: 3 } }, children: ['plans'] },
+        { kind: 'repeat', id: 'plans', list: 'plans', children: ['plan'] },
+        { kind: 'element', id: 'plan', tag: 'article', children: ['plan-name', 'plan-price'] },
+        { kind: 'text', id: 'plan-name', tag: 'h3', text: { $item: 'name' } },
+        { kind: 'text', id: 'plan-price', tag: 'p', text: { $item: 'price' } }
+      ]
+    },
+    {
+      type: 'component.upsert',
+      name: 'Call to action',
+      properties: { secondaryLabel: { type: 'string', label: 'Secondary label', default: '' } },
+      variantAxes: {
+        tone: {
+          label: 'Tone',
+          default: 'default',
+          options: {
+            default: { label: 'Default' },
+            inverse: {
+              label: 'Dark',
+              styles: { panel: { base: { background: { token: 'color.inverse' }, color: { token: 'color.on-inverse' } } } }
+            }
+          }
+        }
+      },
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['panel'] },
+        { kind: 'element', id: 'panel', tag: 'div', children: ['heading', 'secondary'] },
+        { kind: 'text', id: 'heading', tag: 'h2', text: 'Ready to start?' },
+        { kind: 'text', id: 'secondary', tag: 'p', text: { $prop: 'secondaryLabel' } }
+      ]
+    }
+  ],
+  'Make detachable fixtures'
+);
 const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner, parentId: null, definitionId: sectionDef }], 'Insert section');
-const [{ nodeId: pricing }] = await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId: pricingDef, variants: { tone: 'inverse' } }], 'Insert pricing');
-const [{ nodeId: cta }] = await apply([{ type: 'node.insert', owner, parentId: null, definitionId: ctaDef, variants: { tone: 'inverse' } }], 'Insert call to action');
+const [{ nodeId: pricing }] = await apply(
+  [{ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId: pricingDef, variants: { tone: 'inverse' } }],
+  'Insert pricing'
+);
+const [{ nodeId: cta }] = await apply(
+  [{ type: 'node.insert', owner, parentId: null, definitionId: ctaDef, variants: { tone: 'inverse' } }],
+  'Insert call to action'
+);
 // A new placement's items get IDs of their own.
 const plans = (await snapshot()).pages[pageId].nodes[pricing].props.plans;
 await apply(
@@ -106,17 +211,33 @@ await apply(
     { type: 'instance.setProp', owner, nodeId: cta, prop: 'secondaryLabel', value: 'Our process' },
     { type: 'node.setStyle', owner, nodeId: pricing, partId: 'heading', scope: 'base', property: 'color', value: '#ffcc00' },
     { type: 'node.setStyle', owner, nodeId: pricing, partId: 'grid', scope: 'tablet', property: 'columns', value: 2 },
-    { type: 'node.setStyle', owner, nodeId: pricing, partId: 'plan', itemId: plans[1].id, scope: 'base', property: 'background', value: '#e8f0ff' },
+    {
+      type: 'node.setStyle',
+      owner,
+      nodeId: pricing,
+      partId: 'plan',
+      itemId: plans[1].id,
+      scope: 'base',
+      property: 'background',
+      value: '#e8f0ff'
+    },
     { type: 'node.setStyle', owner, nodeId: pricing, partId: 'plan', itemId: plans[2].id, scope: 'phone', property: 'hidden', value: true }
   ],
   'Style the placements'
 );
 /** The colour the theme gives buttons drawn on the dark call to action's panel, through its class hooks. */
-const panelInk = () => frame.locator('#cta div').first().evaluate((el) => getComputedStyle(el).color);
+const panelInk = () =>
+  frame
+    .locator('#cta div')
+    .first()
+    .evaluate((el) => getComputedStyle(el).color);
 const before = await probeAll(['area', 'plans', 'cta']);
 const inkBefore = await panelInk();
 assert.notEqual(inkBefore, '', 'the dark panel sets the colour drawn on it');
-assert.ok(before['plans@Phone'].length >= 12 && before['plans@Phone'].some((line) => line.includes('Premium')), 'the probe reads all three pricing plans');
+assert.ok(
+  before['plans@Phone'].length >= 12 && before['plans@Phone'].some((line) => line.includes('Premium')),
+  'the probe reads all three pricing plans'
+);
 const libraryBefore = Object.keys((await snapshot()).components).sort();
 
 step('Detach component is offered in the Inspector, Canvas and Layers menus for the placement');
@@ -130,7 +251,10 @@ await expand('Section');
 await row('Pricing').click();
 await openInspector(win);
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Pricing' }).waitFor();
-await win.locator('#dock-panel-inspect').getByRole('button', { name: /^More actions for / }).click();
+await win
+  .locator('#dock-panel-inspect')
+  .getByRole('button', { name: /^More actions for / })
+  .click();
 await menu.getByRole('menuitem', { name: /Detach component/ }).waitFor();
 await win.keyboard.press('Escape');
 await win.locator('.ov-chip').getByRole('button', { name: 'More actions' }).click();
@@ -151,7 +275,13 @@ await eventually(async () => {
   assert.equal(st.pages[pageId].nodes[slotted[0]].kind, 'element');
 });
 const detachedRoot = (await snapshot()).pages[pageId].nodes[section].slots.content[0];
-await eventually(async () => assert.equal(await win.evaluate(() => document.querySelector('#dock-panel-inspect .insp-name h3')?.textContent), 'Pricing', 'what replaced it is selected'));
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => document.querySelector('#dock-panel-inspect .insp-name h3')?.textContent),
+    'Pricing',
+    'what replaced it is selected'
+  )
+);
 assert.deepEqual(Object.keys((await snapshot()).components).sort(), libraryBefore, 'no component was added or removed');
 
 step('the Canvas menu detaches the call to action, and the section (with its slot content) from the Inspector');
@@ -160,12 +290,18 @@ await win.locator('.ov-chip').getByRole('button', { name: 'More actions' }).clic
 await menu.getByRole('menuitem', { name: /Detach component/ }).click();
 await eventually(async () => assert.equal((await snapshot()).pages[pageId].nodes[cta], undefined, 'the call to action is detached'));
 await row('Section').click();
-await win.locator('#dock-panel-inspect').getByRole('button', { name: /^More actions for / }).click();
+await win
+  .locator('#dock-panel-inspect')
+  .getByRole('button', { name: /^More actions for / })
+  .click();
 await menu.getByRole('menuitem', { name: /Detach component/ }).click();
 await eventually(async () => {
   const st = await snapshot();
   assert.equal(st.pages[pageId].nodes[section], undefined, 'the section is detached');
-  assert.ok(Object.values(st.pages[pageId].nodes).every((n) => n.kind !== 'instance'), 'the page holds no placements now');
+  assert.ok(
+    Object.values(st.pages[pageId].nodes).every((n) => n.kind !== 'instance'),
+    'the page holds no placements now'
+  );
   assert.ok(st.pages[pageId].nodes[detachedRoot], 'the detached pricing moved with the slot, under its own ID');
 });
 await win.screenshot({ path: join(SHOTS, 'detach-after.png') });

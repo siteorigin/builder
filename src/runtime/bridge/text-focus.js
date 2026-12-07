@@ -8,8 +8,24 @@ import { send } from './dom.js';
 // editable region reached with Tab while editing. The editor uses this only to leave Undo, Delete and paste to
 // it; it never runs a command because of it. Sent once the bridge is ready (a field can have focus already),
 // then on every change.
-const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'datetime-local', 'month', 'time', 'week']);
-const takesTyping = (el) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(el.type)) || (el instanceof HTMLElement && el.isContentEditable);
+const TEXT_INPUT_TYPES = new Set([
+  'text',
+  'search',
+  'email',
+  'url',
+  'tel',
+  'password',
+  'number',
+  'date',
+  'datetime-local',
+  'month',
+  'time',
+  'week'
+]);
+const takesTyping = (el) =>
+  el instanceof HTMLTextAreaElement ||
+  (el instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(el.type)) ||
+  (el instanceof HTMLElement && el.isContentEditable);
 let textFocused = null;
 export function reportTextFocus() {
   const on = takesTyping(document.activeElement);

@@ -6,7 +6,11 @@
 import { cacheCoverage, lockedPackages } from './availability';
 import type { ToolsCheckReply, ToolsCheckRequest } from './tools-client';
 
-const port = (process as unknown as { parentPort: { on: (e: 'message', cb: (ev: { data: ToolsCheckRequest }) => void) => void; postMessage: (m: ToolsCheckReply) => void } }).parentPort;
+const port = (
+  process as unknown as {
+    parentPort: { on: (e: 'message', cb: (ev: { data: ToolsCheckRequest }) => void) => void; postMessage: (m: ToolsCheckReply) => void };
+  }
+).parentPort;
 
 port.on('message', async ({ data: m }) => {
   try {

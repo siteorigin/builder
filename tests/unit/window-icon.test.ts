@@ -19,7 +19,8 @@ describe('the window icon', () => {
   });
 
   it('leaves macOS and a packaged Windows app to the icon their bundle or executable carries', () => {
-    for (const packaged of [true, false]) expect(windowIcon({ platform: 'darwin', packaged, here, resourcesPath, exists: all })).toBeUndefined();
+    for (const packaged of [true, false])
+      expect(windowIcon({ platform: 'darwin', packaged, here, resourcesPath, exists: all })).toBeUndefined();
     expect(windowIcon({ platform: 'win32', packaged: true, here, resourcesPath, exists: all })).toBeUndefined();
   });
 
@@ -28,7 +29,9 @@ describe('the window icon', () => {
   });
 
   it('finds the icon in this checkout for a development run', () => {
-    expect(windowIcon({ platform: 'linux', packaged: false, here: join(process.cwd(), 'out', 'main'), resourcesPath })).toBe(join(process.cwd(), 'build', 'icon-flat.png'));
+    expect(windowIcon({ platform: 'linux', packaged: false, here: join(process.cwd(), 'out', 'main'), resourcesPath })).toBe(
+      join(process.cwd(), 'build', 'icon-flat.png')
+    );
   });
 });
 
@@ -44,7 +47,8 @@ describe('the icon Help › About shows', () => {
   });
 
   it('names nothing on macOS, whose About panel shows the bundle’s icon, or when the icon file is missing', () => {
-    for (const packaged of [true, false]) expect(aboutIcon({ platform: 'darwin', packaged, here, resourcesPath, exists: all })).toBeUndefined();
+    for (const packaged of [true, false])
+      expect(aboutIcon({ platform: 'darwin', packaged, here, resourcesPath, exists: all })).toBeUndefined();
     expect(aboutIcon({ platform: 'win32', packaged: true, here, resourcesPath, exists: () => false })).toBeUndefined();
   });
 });

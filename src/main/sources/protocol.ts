@@ -170,7 +170,13 @@ export type SyncReply =
 export function isDroppedLinks(v: unknown, total: number, converted: boolean): v is DroppedLinks {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const { count, records, first } = v as Partial<DroppedLinks>;
-  if (!Number.isSafeInteger(count) || (count as number) < 1 || !Number.isSafeInteger(records) || (records as number) > Math.min(count as number, total)) return false;
+  if (
+    !Number.isSafeInteger(count) ||
+    (count as number) < 1 ||
+    !Number.isSafeInteger(records) ||
+    (records as number) > Math.min(count as number, total)
+  )
+    return false;
   if (converted ? records !== 0 : (records as number) < 1) return false;
   if (!Array.isArray(first) || first.length !== Math.min(records as number, DROPPED_LINK_RECORDS)) return false;
   for (let n = 0; n < first.length; n++) {
@@ -207,7 +213,8 @@ export function loopbackOrigin(origin: string): string | null {
 }
 
 /** `own` when it is a source's origin on this computer (loopbackOrigin), or undefined: what any other value allows is nothing. */
-export const ownLoopbackOrigin = (own: string | null | undefined): string | undefined => (own && loopbackOrigin(own) === own ? own : undefined);
+export const ownLoopbackOrigin = (own: string | null | undefined): string | undefined =>
+  own && loopbackOrigin(own) === own ? own : undefined;
 
 /** A host written as an IPv4 address, as URL writes every spelling of one. */
 const IPV4_HOST = /^\d+\.\d+\.\d+\.\d+$/;
@@ -231,13 +238,16 @@ export function imageAddressProblem(url: string, own?: string | null): string | 
   const allowed = ownLoopbackOrigin(own);
   if (allowed !== undefined && u.origin === allowed) return null;
   // Without the root's dot: "localhost." is localhost.
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const host = u.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
   const isLocal =
     host === 'localhost' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
     host.endsWith('.internal') ||
-    !host.includes('.') && !host.includes(':') ||
+    (!host.includes('.') && !host.includes(':')) ||
     ((IPV4_HOST.test(host) || host.includes(':')) && isLocalAddress(host));
   return isLocal ? local : null;
 }
@@ -260,10 +270,28 @@ export function isLocalAddress(ip: string): boolean {
   const a = ip.toLowerCase();
   const v4 = /^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(a)?.slice(1).map(Number);
   // From 224 up are the groups a network's own devices listen on, and broadcast.
-  if (v4) return v4[0] === 0 || v4[0] === 10 || v4[0] === 127 || v4[0] >= 224 || (v4[0] === 169 && v4[1] === 254) || (v4[0] === 172 && v4[1] >= 16 && v4[1] <= 31) || (v4[0] === 192 && v4[1] === 168) || (v4[0] === 100 && v4[1] >= 64 && v4[1] <= 127);
+  if (v4)
+    return (
+      v4[0] === 0 ||
+      v4[0] === 10 ||
+      v4[0] === 127 ||
+      v4[0] >= 224 ||
+      (v4[0] === 169 && v4[1] === 254) ||
+      (v4[0] === 172 && v4[1] >= 16 && v4[1] <= 31) ||
+      (v4[0] === 192 && v4[1] === 168) ||
+      (v4[0] === 100 && v4[1] >= 64 && v4[1] <= 127)
+    );
   const carried = carriedV4(a);
   if (carried) return isLocalAddress(carried);
-  return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89a-f]/.test(a) || /^ff/.test(a) || a.startsWith('::ffff:') || a.startsWith('64:ff9b:1:');
+  return (
+    a === '::' ||
+    a === '::1' ||
+    /^f[cd]/.test(a) ||
+    /^fe[89a-f]/.test(a) ||
+    /^ff/.test(a) ||
+    a.startsWith('::ffff:') ||
+    a.startsWith('64:ff9b:1:')
+  );
 }
 
 /** Whether an IP address (as a name resolves to it) is this computer's own loopback: 127.0.0.0/8 or ::1. */
@@ -313,7 +341,8 @@ export function textImages(blocks: unknown): SourceImage[] {
 export function rowImages(rows: unknown): SourceImage[] {
   if (!Array.isArray(rows)) return [];
   const out: SourceImage[] = [];
-  for (const row of rows) if (row && typeof row === 'object' && !Array.isArray(row)) for (const v of Object.values(row)) if (isImageRef(v)) out.push(v.$image);
+  for (const row of rows)
+    if (row && typeof row === 'object' && !Array.isArray(row)) for (const v of Object.values(row)) if (isImageRef(v)) out.push(v.$image);
   return out;
 }
 
@@ -345,34 +374,72 @@ export function recordProblem(r: unknown, fields: FieldKinds = {}): string | nul
   if (typeof o.externalId !== 'string' || !o.externalId.trim() || o.externalId.length > 512) return 'a record has no ID';
   if (typeof o.title !== 'string' || !o.title.trim() || o.title.length > 200) return 'a record has no title, or one too long';
   if (!text(o.slug, 400) || !text(o.author, 80) || !text(o.excerpt, 320)) return 'a record has a detail too long';
-  for (const k of ['publishedAt', 'updatedAt'] as const) if (o[k] !== undefined && (typeof o[k] !== 'string' || !DAY.test(o[k] as string))) return 'a record has a date not written YYYY-MM-DD';
+  for (const k of ['publishedAt', 'updatedAt'] as const)
+    if (o[k] !== undefined && (typeof o[k] !== 'string' || !DAY.test(o[k] as string))) return 'a record has a date not written YYYY-MM-DD';
   if (o.draft !== undefined && typeof o.draft !== 'boolean') return 'a record says it is published in a way that is not true or false';
   if (o.featuredImage !== undefined && !isImageRef(o.featuredImage)) return 'a record has a featured image that is not a web address';
-  if (o.terms !== undefined && (!o.terms || typeof o.terms !== 'object' || Array.isArray(o.terms) || !Object.values(o.terms).every((t) => Array.isArray(t) && t.every((x) => typeof x === 'string'))))
+  if (
+    o.terms !== undefined &&
+    (!o.terms ||
+      typeof o.terms !== 'object' ||
+      Array.isArray(o.terms) ||
+      !Object.values(o.terms).every((t) => Array.isArray(t) && t.every((x) => typeof x === 'string')))
+  )
     return 'a record has terms that are not lists of term IDs';
   if (o.seo !== undefined) {
     const seo = seoProblem(o.seo);
     if (seo) return seo;
   }
-  if (o.values !== undefined && (!o.values || typeof o.values !== 'object' || Array.isArray(o.values))) return 'a record has field values that are damaged';
+  if (o.values !== undefined && (!o.values || typeof o.values !== 'object' || Array.isArray(o.values)))
+    return 'a record has field values that are damaged';
   if (o.body !== undefined && !Array.isArray(o.body)) return 'a record has text that is damaged';
   // A picture in a record's text is one the source has, at its address: never the project's own library image.
-  const ownPicture = (blocks: unknown) => Array.isArray(blocks) && blocks.some((b) => !!b && typeof b === 'object' && (b as { type?: unknown }).type === 'image' && !String((b as { assetId?: unknown }).assetId ?? '').startsWith(TEXT_IMAGE));
+  const ownPicture = (blocks: unknown) =>
+    Array.isArray(blocks) &&
+    blocks.some(
+      (b) =>
+        !!b &&
+        typeof b === 'object' &&
+        (b as { type?: unknown }).type === 'image' &&
+        !String((b as { assetId?: unknown }).assetId ?? '').startsWith(TEXT_IMAGE)
+    );
   // A list's rows are no blocks of text, whatever their cells are called.
-  if (ownPicture(o.body) || (o.values && typeof o.values === 'object' && Object.entries(o.values).some(([k, v]) => !isListField(fields, k) && ownPicture(v)))) return 'a record’s text shows a picture by a library ID: give its web address with helpers.image or $image:';
+  if (
+    ownPicture(o.body) ||
+    (o.values && typeof o.values === 'object' && Object.entries(o.values).some(([k, v]) => !isListField(fields, k) && ownPicture(v)))
+  )
+    return 'a record’s text shows a picture by a library ID: give its web address with helpers.image or $image:';
   for (const k of Object.keys(o)) if (!RECORD_KEYS.has(k)) return 'a record has a detail no entry has';
   return null;
 }
 
-const RECORD_KEYS = new Set(['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'terms', 'seo', 'values', 'body']);
+const RECORD_KEYS = new Set([
+  'externalId',
+  'title',
+  'slug',
+  'publishedAt',
+  'updatedAt',
+  'draft',
+  'author',
+  'excerpt',
+  'featuredImage',
+  'terms',
+  'seo',
+  'values',
+  'body'
+]);
 
 /** What is wrong with a record's search settings, or null. Never quotes what they hold. */
 function seoProblem(seo: unknown): string | null {
   if (!seo || typeof seo !== 'object' || Array.isArray(seo)) return 'a record has search settings that are damaged';
   const o = seo as Record<string, unknown>;
-  for (const k of Object.keys(o)) if (!['title', 'description', 'canonical', 'noindex'].includes(k)) return 'a record has a search setting no entry has';
-  if (!text(o.title, TEXT_LIMITS.seoTitle) || !text(o.description, TEXT_LIMITS.pageDescription)) return 'a record has a search title or description too long';
-  if (o.canonical !== undefined && (typeof o.canonical !== 'string' || !checkCanonicalUrl(o.canonical).ok)) return 'a record has a canonical address that is not a whole web address';
-  if (o.noindex !== undefined && typeof o.noindex !== 'boolean') return 'a record says whether search engines may list it in a way that is not true or false';
+  for (const k of Object.keys(o))
+    if (!['title', 'description', 'canonical', 'noindex'].includes(k)) return 'a record has a search setting no entry has';
+  if (!text(o.title, TEXT_LIMITS.seoTitle) || !text(o.description, TEXT_LIMITS.pageDescription))
+    return 'a record has a search title or description too long';
+  if (o.canonical !== undefined && (typeof o.canonical !== 'string' || !checkCanonicalUrl(o.canonical).ok))
+    return 'a record has a canonical address that is not a whole web address';
+  if (o.noindex !== undefined && typeof o.noindex !== 'boolean')
+    return 'a record says whether search engines may list it in a way that is not true or false';
   return null;
 }

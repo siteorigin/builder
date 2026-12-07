@@ -45,7 +45,11 @@ async function setTheme(theme) {
 }
 
 /** The Tag select in the dock: the select its "Tag" label names. */
-const tagSelect = () => win.locator('.dock .section-body select').filter({ has: win.locator('optgroup') }).first();
+const tagSelect = () =>
+  win
+    .locator('.dock .section-body select')
+    .filter({ has: win.locator('optgroup') })
+    .first();
 
 /** The Content section holding the Tag field, as a clip rectangle with a margin of the dock around it. */
 async function contentClip() {
@@ -68,7 +72,10 @@ async function optionsText() {
     for (const child of sel.children) {
       if (child.tagName === 'OPTGROUP') {
         lines.push(`[${child.label}]`);
-        for (const o of child.children) lines.push(`  ${o.disabled ? '(disabled) ' : ''}${o.textContent}${o.title ? `   title="${o.title}"` : ''}${o.selected ? '   <selected>' : ''}`);
+        for (const o of child.children)
+          lines.push(
+            `  ${o.disabled ? '(disabled) ' : ''}${o.textContent}${o.title ? `   title="${o.title}"` : ''}${o.selected ? '   <selected>' : ''}`
+          );
       } else lines.push(`${child.disabled ? '(disabled) ' : ''}${child.textContent}${child.selected ? '   <selected>' : ''}`);
     }
     return lines.join('\n');
@@ -84,7 +91,15 @@ async function shot(state, check, { themes = BOTH, prepare } = {}) {
     await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
     if (prepare) await prepare();
     await pause(250);
-    if (!(await win.locator('.dock').locator(check).first().isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    if (
+      !(await win
+        .locator('.dock')
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await contentClip() });
     written.push(path);
@@ -128,7 +143,10 @@ const choose = async (tag) => {
 
 // ---- Project: the business starter ----
 const sites = join(WORK, 'sites');
-const created = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+const created = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 if (!created?.ok) throw new Error(`project creation failed: ${created?.message}`);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 240000 });

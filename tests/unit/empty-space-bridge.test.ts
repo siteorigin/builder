@@ -26,7 +26,10 @@ let browser: Browser;
 let page: Page;
 let frame: Frame;
 
-const post = (type: string, payload: object) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+const post = (type: string, payload: object) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 /** The empty page's room as last reported. */
 const reported = async () => emptyAreaOf(await page.evaluate(`window.seen.filter((m) => m.type === 'rects').at(-1)?.payload.empty`));
 const footerTop = () => frame.evaluate<number>(`document.querySelector('footer').getBoundingClientRect().top`);
@@ -40,10 +43,16 @@ describe.skipIf(!browserInstalled)('the room an empty page keeps for its first s
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname !== '/bridge.js') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
@@ -54,7 +63,9 @@ describe.skipIf(!browserInstalled)('the room an empty page keeps for its first s
   // Each case starts in Edit, at the top of the page, with the room asked for.
   beforeEach(async () => {
     await post('mode', { mode: 'edit' });
-    await frame.evaluate(`history.replaceState(null, '', '/frame'); document.querySelector('header').style.height = '80px'; window.scrollTo(0, 0)`);
+    await frame.evaluate(
+      `history.replaceState(null, '', '/frame'); document.querySelector('header').style.height = '80px'; window.scrollTo(0, 0)`
+    );
     await post('emptySpace', { space: null });
     await expect.poll(footerTop).toBe(80);
     await post('emptySpace', { space });
@@ -87,7 +98,9 @@ describe.skipIf(!browserInstalled)('the room an empty page keeps for its first s
   });
 
   it('gives the room up as soon as the first section is on the page, and again when it goes', async () => {
-    await frame.evaluate(`document.getElementById('main').insertAdjacentHTML('beforeend', '<section style="height:100px">First</section>')`);
+    await frame.evaluate(
+      `document.getElementById('main').insertAdjacentHTML('beforeend', '<section style="height:100px">First</section>')`
+    );
     await expect.poll(footerTop).toBe(180);
     await expect.poll(reported).toBeNull();
     await frame.evaluate(`document.querySelector('main section').remove()`);
@@ -116,6 +129,15 @@ describe('the report of an empty page’s room', () => {
   const area = { key: 'home', top: -20, height: 360, headerBottom: 80 };
   it('takes a whole report, and nothing malformed', () => {
     expect(emptyAreaOf({ ...area, extra: 1 })).toEqual(area);
-    for (const bad of [null, 'home', {}, { ...area, key: 1 }, { ...area, top: Number.NaN }, { ...area, height: -1 }, { ...area, headerBottom: undefined }]) expect(emptyAreaOf(bad)).toBeNull();
+    for (const bad of [
+      null,
+      'home',
+      {},
+      { ...area, key: 1 },
+      { ...area, top: Number.NaN },
+      { ...area, height: -1 },
+      { ...area, headerBottom: undefined }
+    ])
+      expect(emptyAreaOf(bad)).toBeNull();
   });
 });

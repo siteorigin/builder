@@ -9,11 +9,34 @@ import { ChevronRight, Globe } from 'lucide-react';
  * was, set in the stronger weight, so the safe answer leads and the one that widens (with the site-wide globe) never
  * outweighs it; `scopeId` names the note every other answer is described by (a page alone is allowed by it too).
  */
-export function QuestionChoice({ label, description, widens, keeps, scopeId, disabled, onChoose }: { label: string; description?: string | null; widens?: boolean; keeps?: boolean; scopeId?: string; disabled?: boolean; onChoose: () => void }) {
+export function QuestionChoice({
+  label,
+  description,
+  widens,
+  keeps,
+  scopeId,
+  disabled,
+  onChoose
+}: {
+  label: string;
+  description?: string | null;
+  widens?: boolean;
+  keeps?: boolean;
+  scopeId?: string;
+  disabled?: boolean;
+  onChoose: () => void;
+}) {
   const id = useId();
   const describedBy = [scopeId, description ? `${id}-description` : undefined].filter(Boolean).join(' ') || undefined;
   return (
-    <button type="button" className={`choice${widens ? ' widens' : ''}${keeps ? ' keeps' : ''}${description ? ' described' : ''}`} aria-labelledby={description ? `${id}-label` : undefined} aria-describedby={describedBy} disabled={disabled} onClick={onChoose}>
+    <button
+      type="button"
+      className={`choice${widens ? ' widens' : ''}${keeps ? ' keeps' : ''}${description ? ' described' : ''}`}
+      aria-labelledby={description ? `${id}-label` : undefined}
+      aria-describedby={describedBy}
+      disabled={disabled}
+      onClick={onChoose}
+    >
       {widens && <Globe className="choice-reach" aria-hidden="true" />}
       {description ? (
         <span className="choice-text">

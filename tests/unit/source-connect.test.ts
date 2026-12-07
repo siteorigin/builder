@@ -19,7 +19,9 @@ const env = vi.hoisted(() => ({ userData: '' }));
 /** The media worker, run in this process by the code the real worker runs. */
 class InlineMediaWorker extends EventEmitter {
   postMessage(m: VariantRequest) {
-    void import('../../src/main/project/image-variants').then(({ handleVariantRequest }) => handleVariantRequest(m)).then((r) => this.emit('message', r));
+    void import('../../src/main/project/image-variants')
+      .then(({ handleVariantRequest }) => handleVariantRequest(m))
+      .then((r) => this.emit('message', r));
   }
   kill() {
     return true;
@@ -102,7 +104,15 @@ async function setup(endpoints: { contentful?: string } = {}) {
   const made = await s.apply(
     {
       operations: [
-        { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: true }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } }
+        {
+          type: 'collection.create',
+          collectionId: 'team',
+          name: 'Team',
+          kind: 'structured',
+          pages: { detail: true, archive: true },
+          route: '/team/',
+          fields: { role: { type: 'string', label: 'Role', default: '' } }
+        }
       ] as EditOperation[]
     },
     { label: 'Add the team' }
@@ -118,7 +128,11 @@ async function setup(endpoints: { contentful?: string } = {}) {
     const e = new EventEmitter();
     return {
       postMessage: (m: SyncRequest) =>
-        void runSync(m, { adapters: ADAPTERS, env: { endpoints }, fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array(picture), mime: 'image/png' }) }).then((reply: SyncReply) => e.emit('message', reply)),
+        void runSync(m, {
+          adapters: ADAPTERS,
+          env: { endpoints },
+          fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array(picture), mime: 'image/png' })
+        }).then((reply: SyncReply) => e.emit('message', reply)),
       on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
       kill: () => true
     } as unknown as SyncHandle;
@@ -131,7 +145,11 @@ async function setup(endpoints: { contentful?: string } = {}) {
     approvals,
     current: () => true,
     spoolRoot: join(env.userData, 'source-sync'),
-    importImage: async (img: { name: string; mime: string; ext: string; bytes: Uint8Array }, known: Parameters<typeof importPackageImage>[2], createdAt: string) =>
+    importImage: async (
+      img: { name: string; mime: string; ext: string; bytes: Uint8Array },
+      known: Parameters<typeof importPackageImage>[2],
+      createdAt: string
+    ) =>
       importPackageImage(dir, { name: img.name, mime: img.mime, ext: img.ext, bytes: Buffer.from(img.bytes) }, known, undefined, createdAt)
   };
   /** Test a source's settings as the Connect dialog does: in the project with them saved, writing nothing. */
@@ -155,9 +173,21 @@ const cda = {
   items: [
     {
       sys: { id: 'ana', createdAt: '2026-03-04T10:00:00Z' },
-      fields: { title: 'Ana Ruiz', slug: 'ana-ruiz', role: 'Architect', photo: { sys: { type: 'Link', linkType: 'Asset', id: 'p1' } }, body: { nodeType: 'document', content: [{ nodeType: 'paragraph', content: [{ nodeType: 'text', value: 'Designs libraries.', marks: [] }] }] } }
+      fields: {
+        title: 'Ana Ruiz',
+        slug: 'ana-ruiz',
+        role: 'Architect',
+        photo: { sys: { type: 'Link', linkType: 'Asset', id: 'p1' } },
+        body: {
+          nodeType: 'document',
+          content: [{ nodeType: 'paragraph', content: [{ nodeType: 'text', value: 'Designs libraries.', marks: [] }] }]
+        }
+      }
     },
-    { sys: { id: 'ben', createdAt: '2026-03-01T10:00:00Z' }, fields: { title: 'Ben Okafor', slug: 'ben-okafor', role: 'Engineer', photo: { sys: { type: 'Link', linkType: 'Asset', id: 'p1' } } } }
+    {
+      sys: { id: 'ben', createdAt: '2026-03-01T10:00:00Z' },
+      fields: { title: 'Ben Okafor', slug: 'ben-okafor', role: 'Engineer', photo: { sys: { type: 'Link', linkType: 'Asset', id: 'p1' } } }
+    }
   ],
   includes: { Asset: [{ sys: { id: 'p1' }, fields: { title: 'The studio', file: { url: '//images.ctfassets.net/s/p1/team.png' } } }] }
 };
@@ -168,7 +198,11 @@ const contentful = (): SourceSettingsDraft => ({
   adapter: 'contentful',
   collectionId: 'team',
   config: { spaceId: 'space1', contentType: 'teamMember', credentials: { token: { $secret: 'cda' } } },
-  mapping: { featuredImageUrl: 'fields.photo.fields.file.url', featuredImageAlt: 'fields.photo.fields.title', values: { role: 'fields.role' } }
+  mapping: {
+    featuredImageUrl: 'fields.photo.fields.file.url',
+    featuredImageAlt: 'fields.photo.fields.title',
+    values: { role: 'fields.role' }
+  }
 });
 
 describe('connecting a collection to an external source', () => {
@@ -180,7 +214,12 @@ describe('connecting a collection to an external source', () => {
     expect(sample).toMatchObject({ ok: true, total: 2, created: 2, updated: 0 });
     if (!sample.ok) return;
     expect(sample.raw).toHaveLength(2);
-    expect(sample.records[0]).toMatchObject({ externalId: 'ana', title: 'Ana Ruiz', values: { role: 'Architect' }, featuredImage: { $image: { url: 'https://images.ctfassets.net/s/p1/team.png', alt: 'The studio' } } });
+    expect(sample.records[0]).toMatchObject({
+      externalId: 'ana',
+      title: 'Ana Ruiz',
+      values: { role: 'Architect' },
+      featuredImage: { $image: { url: 'https://images.ctfassets.net/s/p1/team.png', alt: 'The studio' } }
+    });
     // A Test writes nothing and fetches no picture.
     expect(fileTimes(dir)).toEqual(before);
     expect(fetched).toEqual([]);
@@ -195,20 +234,36 @@ describe('connecting a collection to an external source', () => {
     const entries = Object.values(team.entries);
     const ana = entries.find((e) => e.title === 'Ana Ruiz')!;
     // The description the sample shows for its picture is the entry's own (#1419), saved with it.
-    expect(ana).toMatchObject({ slug: 'ana-ruiz', publishedAt: '2026-03-04', featuredImageAlt: 'The studio', values: { role: 'Architect' }, source: { sourceId: 'team-cms', externalId: 'ana' } });
+    expect(ana).toMatchObject({
+      slug: 'ana-ruiz',
+      publishedAt: '2026-03-04',
+      featuredImageAlt: 'The studio',
+      values: { role: 'Architect' },
+      source: { sourceId: 'team-cms', externalId: 'ana' }
+    });
     const asset = s.state.assets.assets[ana.featuredImage!];
     expect(asset).toMatchObject({ kind: 'image', mime: 'image/png' });
     expect(existsSync(join(dir, asset.file))).toBe(true);
-    expect(JSON.parse(readFileSync(join(dir, `siteorigin/collections/team/entries/${ana.id}.json`), 'utf8'))).toMatchObject({ featuredImageAlt: 'The studio', source: { externalId: 'ana' } });
+    expect(JSON.parse(readFileSync(join(dir, `siteorigin/collections/team/entries/${ana.id}.json`), 'utf8'))).toMatchObject({
+      featuredImageAlt: 'The studio',
+      source: { externalId: 'ana' }
+    });
     // Read-only here: changed in the source.
-    const edit = await s.apply({ operations: [{ type: 'entry.update', collectionId: 'team', entryId: ana.id, title: 'Ana R.' }] }, { label: 'Edit' });
+    const edit = await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'team', entryId: ana.id, title: 'Ana R.' }] },
+      { label: 'Edit' }
+    );
     expect(edit.ok).toBe(false);
     // Shown on its own page, in the collection's archive, and to any query of the collection.
     expect(generateEntry(s.state, 'team', ana.id)).toContain('Ana Ruiz');
     const archive = generateArchive(s.state, 'team', '/team/');
     expect(archive).toContain('Ana Ruiz');
     expect(archive).toContain('Ben Okafor');
-    expect(queriedEntries(s.state, { collectionId: 'team' }).map((e) => e.title).sort()).toEqual(['Ana Ruiz', 'Ben Okafor']);
+    expect(
+      queriedEntries(s.state, { collectionId: 'team' })
+        .map((e) => e.title)
+        .sort()
+    ).toEqual(['Ana Ruiz', 'Ben Okafor']);
     // Synced again with nothing changed in the source: nothing is rewritten, and no picture fetched.
     const again = await syncSource(deps, 'team-cms');
     expect(again).toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 2 });
@@ -231,7 +286,14 @@ describe('connecting a collection to an external source', () => {
   }));
 }
 `;
-    const draft: SourceSettingsDraft = { sourceId: 'crew', name: 'Crew API', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'people' }, converter };
+    const draft: SourceSettingsDraft = {
+      sourceId: 'crew',
+      name: 'Crew API',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: `${api.origin}/v1/people`, itemsPath: 'people' },
+      converter
+    };
     expect(await test(draft)).toMatchObject({ ok: true, total: 2, created: 2 });
     expect((await save(draft)).error?.message).toBeUndefined();
     // The settings name the converter; its text is a file of its own, read back as it was written.
@@ -242,7 +304,11 @@ describe('connecting a collection to an external source', () => {
     const synced = await syncSource(deps, 'crew');
     // Both addresses serve the very same picture here, so the library keeps it once.
     expect(synced).toMatchObject({ ok: true, created: 2, images: 1 });
-    expect(Object.values(s.state.collections.team.entries).map((e) => [e.title, e.values.role]).sort()).toEqual([
+    expect(
+      Object.values(s.state.collections.team.entries)
+        .map((e) => [e.title, e.values.role])
+        .sort()
+    ).toEqual([
       ['Cara Lee', 'Gardener'],
       ['Dev Patel', 'Joiner']
     ]);
@@ -251,13 +317,30 @@ describe('connecting a collection to an external source', () => {
     const copy = temp('so-connect-copy-');
     await writeExportedSources(copy, s.state, { keep: true });
     expect(readFileSync(join(copy, 'siteorigin/sources/crew/converter.mjs'), 'utf8')).toBe(converter);
-    expect(JSON.parse(readFileSync(join(copy, 'siteorigin/sources/crew/source.json'), 'utf8')).converter).toEqual({ file: 'converter.mjs' });
+    expect(JSON.parse(readFileSync(join(copy, 'siteorigin/sources/crew/source.json'), 'utf8')).converter).toEqual({
+      file: 'converter.mjs'
+    });
     expect(await exportedSourcesProblem(dir, s.state, [])).toBeNull();
     writeFileSync(join(dir, 'siteorigin/sources/crew/converter.mjs'), `${converter}// edited elsewhere\n`);
     expect(await exportedSourcesProblem(dir, s.state, [])).toMatch(/converter\.mjs was changed outside/);
     writeFileSync(join(dir, 'siteorigin/sources/crew/converter.mjs'), converter);
     // Changing to a mapping takes the converter away with the settings it replaces.
-    const mapped = await s.apply({ operations: [{ type: 'source.upsert', sourceId: 'crew', name: 'Crew API', adapter: 'rest', collectionId: 'team', config: draft.config, mapping: { externalId: 'uid', title: 'profile.name' } }] }, { label: 'Map' });
+    const mapped = await s.apply(
+      {
+        operations: [
+          {
+            type: 'source.upsert',
+            sourceId: 'crew',
+            name: 'Crew API',
+            adapter: 'rest',
+            collectionId: 'team',
+            config: draft.config,
+            mapping: { externalId: 'uid', title: 'profile.name' }
+          }
+        ]
+      },
+      { label: 'Map' }
+    );
     expect(mapped.error?.message).toBeUndefined();
     expect(existsSync(join(dir, 'siteorigin/sources/crew/converter.mjs'))).toBe(false);
     await s.undo();
@@ -269,7 +352,14 @@ describe('connecting a collection to an external source', () => {
     const api = await server((_url, auth) => (auth === `Bearer ${SECRET}` ? { json: cda } : { status: 401, json: {} }));
     const elsewhere = await server(() => ({ json: { total: 0, skip: 0, items: [] } }));
     const { dir, s, deps, save } = await setup({ contentful: api.origin });
-    const draft: SourceSettingsDraft = { sourceId: 'team-api', name: 'Team API', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/team`, headers: { Authorization: 'Bearer ${secret:cda}' }, itemsPath: 'items' }, mapping: { externalId: 'sys.id', title: 'fields.title' } };
+    const draft: SourceSettingsDraft = {
+      sourceId: 'team-api',
+      name: 'Team API',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: `${api.origin}/team`, headers: { Authorization: 'Bearer ${secret:cda}' }, itemsPath: 'items' },
+      mapping: { externalId: 'sys.id', title: 'fields.title' }
+    };
     // The REST reader reads this list of entries at its own address.
     expect((await save(draft)).error?.message).toBeUndefined();
     // A collaborator's commit points it somewhere else, keeping the secret it names.
@@ -297,7 +387,19 @@ describe('connecting a collection to an external source', () => {
     const api = await server(() => ({ json: people.map((p) => ({ ...p, id: `other-${p.uid}`, title: 'Someone else' })) }));
     const { dir, s, deps, save } = await setup();
     const converter = 'export function convert(items) { return items.map((p) => ({ externalId: p.uid, title: p.profile.name })); }\n';
-    expect((await save({ sourceId: 'crew', name: 'Crew API', adapter: 'rest', collectionId: 'team', config: { url: api.origin }, converter, removal: 'remove' })).error?.message).toBeUndefined();
+    expect(
+      (
+        await save({
+          sourceId: 'crew',
+          name: 'Crew API',
+          adapter: 'rest',
+          collectionId: 'team',
+          config: { url: api.origin },
+          converter,
+          removal: 'remove'
+        })
+      ).error?.message
+    ).toBeUndefined();
     expect(await syncSource(deps, 'crew')).toMatchObject({ ok: true, created: 1 });
     const before = structuredClone(s.state.collections.team.entries);
     // The module deleted outside the app, and the project opened again.
@@ -307,7 +409,11 @@ describe('connecting a collection to an external source', () => {
     open.push(again);
     expect(again.state.sources?.crew.converter).toEqual({ file: 'converter.mjs' });
     const r = await syncSource({ ...deps, session: again }, 'crew');
-    expect(r).toMatchObject({ ok: false, code: 'converter', message: '“Crew API” is read by its converter.mjs, which is missing. Put it back, or choose where its details are read from instead.' });
+    expect(r).toMatchObject({
+      ok: false,
+      code: 'converter',
+      message: '“Crew API” is read by its converter.mjs, which is missing. Put it back, or choose where its details are read from instead.'
+    });
     expect(api.seen).toHaveLength(1);
     expect(again.state.collections.team.entries).toEqual(before);
   });
@@ -325,20 +431,40 @@ describe('connecting a collection to an external source', () => {
               nodeType: 'document',
               content: [
                 { nodeType: 'paragraph', content: [{ nodeType: 'text', value: 'Before.', marks: [] }] },
-                { nodeType: 'embedded-asset-block', data: { target: { sys: { type: 'Link', linkType: 'Asset', id: 'pic' } } }, content: [] },
+                {
+                  nodeType: 'embedded-asset-block',
+                  data: { target: { sys: { type: 'Link', linkType: 'Asset', id: 'pic' } } },
+                  content: []
+                },
                 { nodeType: 'paragraph', content: [{ nodeType: 'text', value: 'After.', marks: [] }] }
               ]
             }
           }
         }
       ],
-      includes: { Asset: [{ sys: { id: 'pic' }, fields: { title: 'The ribbon', file: { url: '//images.ctfassets.net/s/pic/ribbon.png', contentType: 'image/png' } } }] }
+      includes: {
+        Asset: [
+          {
+            sys: { id: 'pic' },
+            fields: { title: 'The ribbon', file: { url: '//images.ctfassets.net/s/pic/ribbon.png', contentType: 'image/png' } }
+          }
+        ]
+      }
     };
     const api = await server(() => ({ json: article }));
     const { s, deps, fetched, save } = await setup({ contentful: api.origin });
-    const made = await s.apply({ operations: [{ type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' }] as EditOperation[] }, { label: 'News' });
+    const made = await s.apply(
+      { operations: [{ type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' }] as EditOperation[] },
+      { label: 'News' }
+    );
     expect(made.error?.message).toBeUndefined();
-    const draft: SourceSettingsDraft = { sourceId: 'news-cms', name: 'News CMS', adapter: 'contentful', collectionId: 'news', config: { spaceId: 'space1', contentType: 'post', credentials: { token: { $secret: 'cda' } } } };
+    const draft: SourceSettingsDraft = {
+      sourceId: 'news-cms',
+      name: 'News CMS',
+      adapter: 'contentful',
+      collectionId: 'news',
+      config: { spaceId: 'space1', contentType: 'post', credentials: { token: { $secret: 'cda' } } }
+    };
     expect((await save(draft)).error?.message).toBeUndefined();
     expect(await syncSource(deps, 'news-cms')).toMatchObject({ ok: true, created: 1, images: 1 });
     expect(fetched).toEqual(['https://images.ctfassets.net/s/pic/ribbon.png']);
@@ -351,9 +477,19 @@ describe('connecting a collection to an external source', () => {
     // A converter that splits a saved secret over text runs the entry would join: refused, nothing written.
     const people = await server(() => ({ json: [{ id: 1 }] }));
     const halves = [SECRET.slice(0, 8), SECRET.slice(8)];
-    const crew = await s.apply({ operations: [{ type: 'collection.create', collectionId: 'crew', name: 'Crew', route: '/crew/' }] as EditOperation[] }, { label: 'Crew' });
+    const crew = await s.apply(
+      { operations: [{ type: 'collection.create', collectionId: 'crew', name: 'Crew', route: '/crew/' }] as EditOperation[] },
+      { label: 'Crew' }
+    );
     expect(crew.error?.message).toBeUndefined();
-    const split = { sourceId: 'crew', name: 'Crew API', adapter: 'rest', collectionId: 'crew', config: { url: people.origin }, converter: `export function convert(items) { return items.map((i) => ({ externalId: String(i.id), title: 'Hi', body: [{ type: 'p', spans: [{ text: ${JSON.stringify(halves[0])} }, { text: ${JSON.stringify(halves[1])} }] }] })); }` } as SourceSettingsDraft;
+    const split = {
+      sourceId: 'crew',
+      name: 'Crew API',
+      adapter: 'rest',
+      collectionId: 'crew',
+      config: { url: people.origin },
+      converter: `export function convert(items) { return items.map((i) => ({ externalId: String(i.id), title: 'Hi', body: [{ type: 'p', spans: [{ text: ${JSON.stringify(halves[0])} }, { text: ${JSON.stringify(halves[1])} }] }] })); }`
+    } as SourceSettingsDraft;
     expect((await save(split)).error?.message).toBeUndefined();
     const leaked = await syncSource(deps, 'crew');
     expect(leaked).toMatchObject({ ok: false, code: 'secret' });
@@ -361,14 +497,35 @@ describe('connecting a collection to an external source', () => {
   });
 
   it('keeps a WordPress post’s relative links going where they went, and says each sync which links kept only their words (#1426)', async () => {
-    const post = (id: number, title: string, html: string) => ({ id, slug: `post-${id}`, status: 'publish', date_gmt: '2026-05-01T09:00:00', title: { rendered: title }, link: `https://old.example/news/post-${id}/`, content: { rendered: html } });
-    const visiting = '<p><a href="/visit/access/?from=notice">Access</a>, <a href="../calendar/">the calendar</a>, <a href="#quiet-hours">quiet hours</a> and <a href="https://example.org/map">the map</a>.</p>';
+    const post = (id: number, title: string, html: string) => ({
+      id,
+      slug: `post-${id}`,
+      status: 'publish',
+      date_gmt: '2026-05-01T09:00:00',
+      title: { rendered: title },
+      link: `https://old.example/news/post-${id}/`,
+      content: { rendered: html }
+    });
+    const visiting =
+      '<p><a href="/visit/access/?from=notice">Access</a>, <a href="../calendar/">the calendar</a>, <a href="#quiet-hours">quiet hours</a> and <a href="https://example.org/map">the map</a>.</p>';
     let broken = '<p>Book <a href="javascript:book()">here</a>.</p>';
-    const api = await server(() => ({ json: [post(1, 'Visiting', visiting), post(2, 'Two', '<p>Two.</p>'), post(3, 'Three', '<p>Three.</p>'), post(4, 'Tickets', broken)], headers: { 'x-wp-totalpages': '1' } }));
+    const api = await server(() => ({
+      json: [post(1, 'Visiting', visiting), post(2, 'Two', '<p>Two.</p>'), post(3, 'Three', '<p>Three.</p>'), post(4, 'Tickets', broken)],
+      headers: { 'x-wp-totalpages': '1' }
+    }));
     const { s, deps, test, save } = await setup();
-    const made = await s.apply({ operations: [{ type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' }] as EditOperation[] }, { label: 'News' });
+    const made = await s.apply(
+      { operations: [{ type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' }] as EditOperation[] },
+      { label: 'News' }
+    );
     expect(made.error?.message).toBeUndefined();
-    const draft: SourceSettingsDraft = { sourceId: 'blog', name: 'Old blog', adapter: 'wordpress', collectionId: 'news', config: { url: api.origin } };
+    const draft: SourceSettingsDraft = {
+      sourceId: 'blog',
+      name: 'Old blog',
+      adapter: 'wordpress',
+      collectionId: 'news',
+      config: { url: api.origin }
+    };
     // The Test names the post past the three it shows.
     const sample = await test(draft);
     expect(sample).toMatchObject({ ok: true, total: 4, created: 4, droppedLinks: { count: 1, records: 1, titles: ['Tickets'] } });
@@ -376,10 +533,16 @@ describe('connecting a collection to an external source', () => {
     expect(sample.records).toHaveLength(3);
 
     expect((await save(draft)).error?.message).toBeUndefined();
-    expect(await syncSource(deps, 'blog')).toMatchObject({ ok: true, created: 4, droppedLinks: { count: 1, records: 1, titles: ['Tickets'] } });
+    expect(await syncSource(deps, 'blog')).toMatchObject({
+      ok: true,
+      created: 4,
+      droppedLinks: { count: 1, records: 1, titles: ['Tickets'] }
+    });
     const entries = Object.values(s.state.collections.news.entries);
     const linksOf = (body: unknown) =>
-      (body as Array<{ spans?: Array<{ text: string; link?: { type: string; target: string } }> }>).flatMap((b) => (b.spans ?? []).map((x) => [x.text, x.link ? `${x.link.type} ${x.link.target}` : null]));
+      (body as Array<{ spans?: Array<{ text: string; link?: { type: string; target: string } }> }>).flatMap((b) =>
+        (b.spans ?? []).map((x) => [x.text, x.link ? `${x.link.type} ${x.link.target}` : null])
+      );
     const visited = entries.find((e) => e.title === 'Visiting')!;
     expect(linksOf(visited.body).filter(([, l]) => l)).toEqual([
       ['Access', 'url https://old.example/visit/access/?from=notice'],
@@ -388,10 +551,22 @@ describe('connecting a collection to an external source', () => {
       ['the map', 'url https://example.org/map']
     ]);
     const page = generateEntry(s.state, 'news', visited.id);
-    for (const href of ['https://old.example/visit/access/?from=notice', 'https://old.example/news/calendar/', 'https://old.example/news/post-1/#quiet-hours', 'https://example.org/map']) expect(page).toContain(href);
+    for (const href of [
+      'https://old.example/visit/access/?from=notice',
+      'https://old.example/news/calendar/',
+      'https://old.example/news/post-1/#quiet-hours',
+      'https://example.org/map'
+    ])
+      expect(page).toContain(href);
     // Said again on a sync that changes nothing, until it is put right at the source.
     const revision = s.revision;
-    expect(await syncSource(deps, 'blog')).toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 4, droppedLinks: { count: 1, records: 1, titles: ['Tickets'] } });
+    expect(await syncSource(deps, 'blog')).toMatchObject({
+      ok: true,
+      created: 0,
+      updated: 0,
+      unchanged: 4,
+      droppedLinks: { count: 1, records: 1, titles: ['Tickets'] }
+    });
     expect(s.revision).toBe(revision);
     const tickets = entries.find((e) => e.title === 'Tickets')!.id;
     expect(linksOf(s.state.collections.news.entries[tickets].body)).toEqual([['Book here.', null]]);
@@ -409,7 +584,13 @@ describe('connecting a collection to an external source', () => {
   });
 
   it('never names the records whose dropped links, put in words together, spell a secret (#1426)', () => {
-    const result = { records: [{ externalId: '1', title: 'cedar-tree' }, { externalId: '2', title: 'orchid-bloom' }], droppedLinks: { count: 2, records: 2, first: [0, 1] } };
+    const result = {
+      records: [
+        { externalId: '1', title: 'cedar-tree' },
+        { externalId: '2', title: 'orchid-bloom' }
+      ],
+      droppedLinks: { count: 2, records: 2, first: [0, 1] }
+    };
     expect(droppedLinksOf(result, [])).toEqual({ droppedLinks: { count: 2, records: 2, titles: ['cedar-tree', 'orchid-bloom'] } });
     expect(droppedLinksOf(result, ['cedar-tree” and “orchid-bloom'])).toEqual({ droppedLinks: { count: 2, records: 2, titles: [] } });
     expect(droppedLinksOf({ records: result.records }, [])).toEqual({});
@@ -419,13 +600,26 @@ describe('connecting a collection to an external source', () => {
     const api = await server(() => ({ json: [{ id: 1, name: 'Eve' }] }));
     const { dir, test } = await setup();
     const before = fileTimes(dir);
-    const base: SourceSettingsDraft = { sourceId: 'crew', name: 'Crew API', adapter: 'rest', collectionId: 'team', config: { url: api.origin } };
-    const unsafe = await test({ ...base, converter: 'import { readFileSync } from "node:fs";\nexport function convert(items) { return items; }' });
+    const base: SourceSettingsDraft = {
+      sourceId: 'crew',
+      name: 'Crew API',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: api.origin }
+    };
+    const unsafe = await test({
+      ...base,
+      converter: 'import { readFileSync } from "node:fs";\nexport function convert(items) { return items; }'
+    });
     expect(unsafe).toMatchObject({ ok: false, code: 'converter' });
     expect(unsafe.ok === false && unsafe.message).toMatch(/Line 1: It imports a module/);
     // Refused before the source is asked anything.
     expect(api.seen).toEqual([]);
-    const wrong = await test({ ...base, converter: 'export function convert(items) { return items.map((i) => ({ externalId: String(i.id), title: i.name, values: { salary: 100 } })); }' });
+    const wrong = await test({
+      ...base,
+      converter:
+        'export function convert(items) { return items.map((i) => ({ externalId: String(i.id), title: i.name, values: { salary: 100 } })); }'
+    });
     expect(wrong).toMatchObject({ ok: false, code: 'invalid' });
     expect(wrong.ok === false && wrong.message).toMatch(/“Crew API” could not be synced as it is: .*no field "salary"/);
     const untitled = await test({ ...base, mapping: { title: 'fullName' } });
@@ -447,7 +641,13 @@ describe('connecting a collection to an external source', () => {
     ];
     const api = await server(() => ({ json: vendors }));
     const { s, test } = await setup();
-    const base: SourceSettingsDraft = { sourceId: 'vendors', name: 'Vendors', adapter: 'rest', collectionId: 'team', config: { url: api.origin } };
+    const base: SourceSettingsDraft = {
+      sourceId: 'vendors',
+      name: 'Vendors',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: api.origin }
+    };
     const first = vendors.slice(0, 3);
     // Detail by detail, read with the defaults: no record has an id.
     const mapped = await test(base);
@@ -461,7 +661,11 @@ describe('connecting a collection to an external source', () => {
     const thrown = await test({ ...base, converter: 'export function convert(items) { return items.map((i) => i.missing.key); }' });
     expect(thrown).toMatchObject({ ok: false, code: 'converter', raw: first });
     // The same keys read where they are pass.
-    expect(await test({ ...base, mapping: { externalId: 'vendor_uuid', title: 'company_title' } })).toMatchObject({ ok: true, total: 4, raw: first });
+    expect(await test({ ...base, mapping: { externalId: 'vendor_uuid', title: 'company_title' } })).toMatchObject({
+      ok: true,
+      total: 4,
+      raw: first
+    });
   });
 
   it('names the terms the records name that a grouping lacks, never one of the user’s secrets (#3038)', async () => {
@@ -476,20 +680,45 @@ describe('connecting a collection to an external source', () => {
     ];
     const api = await server(() => ({ json: dishes }));
     const { s, test } = await setup();
-    const made = await s.apply({ operations: [{ type: 'collection.createTerm', collectionId: 'team', taxonomyId: 'categories', label: 'Starters' }] as EditOperation[] }, { label: 'Add a course' });
+    const made = await s.apply(
+      {
+        operations: [
+          { type: 'collection.createTerm', collectionId: 'team', taxonomyId: 'categories', label: 'Starters' }
+        ] as EditOperation[]
+      },
+      { label: 'Add a course' }
+    );
     expect(made.error?.message).toBeUndefined();
-    const failed = await test({ sourceId: 'menu', name: 'Menu', adapter: 'rest', collectionId: 'team', config: { url: api.origin }, mapping: { externalId: 'id', title: 'name', terms: { categories: 'course' } } });
+    const failed = await test({
+      sourceId: 'menu',
+      name: 'Menu',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: api.origin },
+      mapping: { externalId: 'id', title: 'name', terms: { categories: 'course' } }
+    });
     expect(failed).toMatchObject({ ok: false, code: 'invalid', raw: dishes.slice(0, 3) });
     const message = failed.ok === false ? failed.message : '';
-    expect(message).toBe('“Menu” could not be tested: the source sent records that cannot be entries (the categories grouping is missing “Mains”, “[secret]”, “Sides” and 1 more, named at course from record 2: add them in Content, then sync again).');
+    expect(message).toBe(
+      '“Menu” could not be tested: the source sent records that cannot be entries (the categories grouping is missing “Mains”, “[secret]”, “Sides” and 1 more, named at course from record 2: add them in Content, then sync again).'
+    );
     expect(message).not.toContain(SECRET.slice(0, 8));
   });
 
   it('never shows the records a failed Test read when they hold one of the user’s secrets (#2247)', async () => {
-    for (const echoed of [{ vendor_uuid: 'v-1', [SECRET]: 'echoed as a key' }, { vendor_uuid: 'v-1', note: `echoed ${SECRET} as a value` }]) {
+    for (const echoed of [
+      { vendor_uuid: 'v-1', [SECRET]: 'echoed as a key' },
+      { vendor_uuid: 'v-1', note: `echoed ${SECRET} as a value` }
+    ]) {
       const api = await server(() => ({ json: [echoed] }));
       const { test } = await setup();
-      const failed = await test({ sourceId: 'vendors', name: 'Vendors', adapter: 'rest', collectionId: 'team', config: { url: api.origin } });
+      const failed = await test({
+        sourceId: 'vendors',
+        name: 'Vendors',
+        adapter: 'rest',
+        collectionId: 'team',
+        config: { url: api.origin }
+      });
       expect(failed).toMatchObject({ ok: false });
       expect(failed).not.toHaveProperty('raw');
       expect(JSON.stringify(failed)).not.toContain(SECRET);
@@ -498,11 +727,26 @@ describe('connecting a collection to an external source', () => {
 
   it('shows the reply a Test found no list of records in, with every secret taken out (#3048)', async () => {
     const departments = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, name: `Department ${i + 1}` }));
-    const api = await server(() => ({ json: { clinic: { name: 'North', note: `echoed ${SECRET} as a value`, [SECRET]: 'echoed as a key', tokens: { [SECRET]: [{ id: 1 }] } }, departments } }));
+    const api = await server(() => ({
+      json: {
+        clinic: { name: 'North', note: `echoed ${SECRET} as a value`, [SECRET]: 'echoed as a key', tokens: { [SECRET]: [{ id: 1 }] } },
+        departments
+      }
+    }));
     const { s, test } = await setup();
-    const base: SourceSettingsDraft = { sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: api.origin } };
+    const base: SourceSettingsDraft = {
+      sourceId: 'depts',
+      name: 'Departments',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: api.origin }
+    };
     // Detail by detail, with no path or a wrong one, and by a script: the reply never reaches the script.
-    for (const draft of [base, { ...base, config: { ...base.config, itemsPath: 'clinic.departments' } }, { ...base, converter: converterTemplate(s.state.collections.team.settings) }]) {
+    for (const draft of [
+      base,
+      { ...base, config: { ...base.config, itemsPath: 'clinic.departments' } },
+      { ...base, converter: converterTemplate(s.state.collections.team.settings) }
+    ]) {
       const failed = await test(draft);
       expect(failed).toMatchObject({ ok: false, code: 'invalid' });
       if (failed.ok) throw new Error('The Test passed');
@@ -510,11 +754,17 @@ describe('connecting a collection to an external source', () => {
       expect(failed).not.toHaveProperty('raw');
       expect(failed.reply?.paths).toEqual(['departments']);
       expect(failed.reply?.clipped).toBe(true);
-      expect(failed.reply?.value).toEqual({ clinic: { name: 'North', note: 'echoed [secret] as a value', tokens: {} }, departments: [...departments.slice(0, 3), '(37 more not shown here.)'] });
+      expect(failed.reply?.value).toEqual({
+        clinic: { name: 'North', note: 'echoed [secret] as a value', tokens: {} },
+        departments: [...departments.slice(0, 3), '(37 more not shown here.)']
+      });
       expect(JSON.stringify(failed)).not.toContain(SECRET);
     }
     // Read where the reply says, its records pass.
-    expect(await test({ ...base, config: { ...base.config, itemsPath: 'departments' }, mapping: { title: 'name' } })).toMatchObject({ ok: true, total: 40 });
+    expect(await test({ ...base, config: { ...base.config, itemsPath: 'departments' }, mapping: { title: 'name' } })).toMatchObject({
+      ok: true,
+      total: 40
+    });
   });
 
   it('never shows a reply that still holds a secret once its text is taken out (#3048)', async () => {
@@ -524,16 +774,30 @@ describe('connecting a collection to an external source', () => {
     for (const json of [{ clinic: { note: SECRET.toUpperCase() } }, { clinic: { [halves[0]]: halves[1] } }]) {
       const api = await server(() => ({ json }));
       const { test } = await setup();
-      const failed = await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: api.origin } });
+      const failed = await test({
+        sourceId: 'depts',
+        name: 'Departments',
+        adapter: 'rest',
+        collectionId: 'team',
+        config: { url: api.origin }
+      });
       expect(failed).toMatchObject({ ok: false, code: 'invalid' });
       expect(failed).not.toHaveProperty('reply');
     }
     // A safe reply beside it is shown, with its list.
     const safe = await server(() => ({ json: { clinic: { note: 'open' }, staff: [{ id: 1 }] } }));
     const { test } = await setup();
-    expect(await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: safe.origin } })).toMatchObject({ ok: false, reply: { paths: ['staff'] } });
+    expect(
+      await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: safe.origin } })
+    ).toMatchObject({ ok: false, reply: { paths: ['staff'] } });
     const spelled = await server(() => ({ json: { [halves[0]]: { [halves[1]]: [{ id: 1 }] }, staff: [{ id: 2 }] } }));
-    const split = await test({ sourceId: 'depts', name: 'Departments', adapter: 'rest', collectionId: 'team', config: { url: spelled.origin } });
+    const split = await test({
+      sourceId: 'depts',
+      name: 'Departments',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: spelled.origin }
+    });
     expect(JSON.stringify(split)).not.toContain(halves[1]);
   });
 
@@ -552,7 +816,10 @@ describe('connecting a collection to an external source', () => {
       expect(s.state.collections.team.entries[id]).not.toHaveProperty('source');
       expect(JSON.parse(readFileSync(join(dir, `siteorigin/collections/team/entries/${id}.json`), 'utf8'))).not.toHaveProperty('source');
     }
-    const edit = await s.apply({ operations: [{ type: 'entry.update', collectionId: 'team', entryId: ids[0], title: 'Edited here' }] }, { label: 'Edit' });
+    const edit = await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'team', entryId: ids[0], title: 'Edited here' }] },
+      { label: 'Edit' }
+    );
     expect(edit.error?.message).toBeUndefined();
     // Undone (the edit, then the detach), the collection is synced from its source again, each entry saying so.
     await s.undo();

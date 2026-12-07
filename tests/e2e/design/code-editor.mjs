@@ -95,7 +95,8 @@ const written = [];
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
 
 /** The live check has reported on the code on screen, so both themes show the same result. */
-const settled = () => win.waitForFunction(() => !document.querySelector('.modal .code-status')?.textContent?.includes('Checking'), null, { timeout: 30000 });
+const settled = () =>
+  win.waitForFunction(() => !document.querySelector('.modal .code-status')?.textContent?.includes('Checking'), null, { timeout: 30000 });
 
 /** Capture the dialog (or the whole window) in each theme; every `checks` selector must be visible then. */
 async function shot(state, checks, { themes = THEMES, full = false, hover = false } = {}) {
@@ -105,7 +106,11 @@ async function shot(state, checks, { themes = THEMES, full = false, hover = fals
     if (!hover) await win.mouse.move(2, 2);
     await pause(350);
     for (const check of [].concat(checks)) {
-      const visible = await win.locator(check).first().isVisible().catch(() => false);
+      const visible = await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -150,7 +155,10 @@ const closeDialog = async () => {
 };
 
 // ---- A populated project, in Developer mode ----
-const created = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+const created = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 if (!created.ok) throw new Error(`project creation failed: ${created.message}`);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
@@ -183,14 +191,18 @@ await pause(800);
 
 // ---- The editable component ----
 await win.locator('.rail [aria-label="Layers"]').click();
-await win.getByRole('treeitem', { name: new RegExp(NAME) }).first().click();
+await win
+  .getByRole('treeitem', { name: new RegExp(NAME) })
+  .first()
+  .click();
 await win.evaluate(() => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: 'component' })));
 await win.locator('#dock-panel-inspect').getByRole('button', { name: 'Edit code' }).first().click();
 await win.locator('.modal .cm-content').waitFor();
 await pause(500);
 // The stored code must be on screen with nothing to save: a blank editor here would save over the component.
 await win.locator('.modal .cm-content').getByText('Request booking').first().waitFor({ timeout: 15000 });
-if (await win.getByRole('button', { name: 'Save', exact: true }).isEnabled()) throw new Error('Save is enabled with no edits; refusing to write');
+if (await win.getByRole('button', { name: 'Save', exact: true }).isEnabled())
+  throw new Error('Save is enabled with no edits; refusing to write');
 await shot('source-rest', ['.modal .cm-content', '.modal .cm-lineNumbers']);
 
 await setDoc(SOURCE.replace('Request booking', 'Request a table'));
@@ -225,7 +237,8 @@ await releaseValidation();
 // Save refused: no AI provider is connected, so the compiler's problems are listed and focus goes to the list.
 await win.locator('.modal').getByText('Connect an AI provider').first().waitFor({ timeout: 30000 });
 await pause(300);
-if (!(await win.evaluate(() => !!document.activeElement?.closest('.code-problems')))) throw new Error('focus did not move to the problems list; refusing to write');
+if (!(await win.evaluate(() => !!document.activeElement?.closest('.code-problems'))))
+  throw new Error('focus did not move to the problems list; refusing to write');
 await shot('source-save-error', ['.modal .cm-content', '.modal >> text=Connect an AI provider']);
 
 // The compact window keeps the code, the problems and the actions on screen.
@@ -257,9 +270,16 @@ await win.locator('.modal .cm-content').waitFor();
 
 // A newer version arrives underneath unsaved edits (the AI, an undo): the dialog says so rather than save over it.
 await setDoc(SOURCE.replace('Request booking', 'Ask for a table'));
-const defId = await win.evaluate(async (name) => Object.entries((await window.builder.project.snapshot()).state.components).find(([, d]) => d.name === name)?.[0], NAME);
+const defId = await win.evaluate(
+  async (name) => Object.entries((await window.builder.project.snapshot()).state.components).find(([, d]) => d.name === name)?.[0],
+  NAME
+);
 if (!defId) throw new Error('the component definition was not found');
-await win.evaluate(([id, source]) => window.builder.project.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source }] }, { label: 'Outside edit' }), [defId, SOURCE.replace('Request booking', 'Book now')]);
+await win.evaluate(
+  ([id, source]) =>
+    window.builder.project.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source }] }, { label: 'Outside edit' }),
+  [defId, SOURCE.replace('Request booking', 'Book now')]
+);
 await win.locator('.modal .source-stale', { hasText: 'This code changed' }).waitFor({ timeout: 15000 });
 await shot('source-conflict', ['.modal .source-stale', '.modal >> text=Use the newer code']);
 await win.getByRole('button', { name: 'Use the newer code' }).click();

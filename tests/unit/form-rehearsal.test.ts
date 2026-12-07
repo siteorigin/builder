@@ -75,7 +75,10 @@ window.mountForm = (props) => {
 
 /** The submission hold exactly as the instrumented layout installs it, before the page's own code runs. */
 function holdFrom(layout: string): string {
-  const hold = /\tconst standalone = [^\n]*\n\tif \(typeof window !== 'undefined' && !standalone && !window\.__siteoriginLiveViewer && !window\.__siteoriginBridge[\s\S]*?\n\t\}/.exec(layout)?.[0];
+  const hold =
+    /\tconst standalone = [^\n]*\n\tif \(typeof window !== 'undefined' && !standalone && !window\.__siteoriginLiveViewer && !window\.__siteoriginBridge[\s\S]*?\n\t\}/.exec(
+      layout
+    )?.[0];
   if (!hold) throw new Error('The instrumented layout holds no submissions');
   return hold;
 }
@@ -84,7 +87,10 @@ function holdFrom(layout: string): string {
  * The site's page in the editor's frame: the layout's hold, the form, then the bridge, in the order the preview
  * loads them (the bridge is imported once the page has mounted). `/held/` is the same page before its bridge loads.
  */
-const framePage = (hold: string, withBridge: boolean) => `<!doctype html><html><head><meta charset="utf-8"><script>${hold}</script></head><body><main id="app"></main>
+const framePage = (
+  hold: string,
+  withBridge: boolean
+) => `<!doctype html><html><head><meta charset="utf-8"><script>${hold}</script></head><body><main id="app"></main>
 <script src="/form.js"></script>${withBridge ? '<script type="module" src="/bridge.js"></script>' : ''}</body></html>`;
 
 /** The editor: it frames the page under the session's name and keeps every bridge message it receives. */
@@ -126,7 +132,10 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     // The preview's own Turnstile check, which loads nothing from Cloudflare.
     const check = `${RUNTIME_DIR}/Turnstile.svelte`;
     const previewed = new Map(files).set(check, dev.get(check)!);
-    const [bundled, launched] = await Promise.allSettled([bundleForm(files.get(formFile)!, previewed), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    const [bundled, launched] = await Promise.allSettled([
+      bundleForm(files.get(formFile)!, previewed),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (bundled.status === 'rejected') throw bundled.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -138,7 +147,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   });
 
   /** A fresh editor with a contact form placed. The service answers every request it gets with `service.status`. */
-  async function withPreview(body: (t: Awaited<ReturnType<typeof open>>) => Promise<void>, props: Record<string, unknown> = {}, path = '/contact/') {
+  async function withPreview(
+    body: (t: Awaited<ReturnType<typeof open>>) => Promise<void>,
+    props: Record<string, unknown> = {},
+    path = '/contact/'
+  ) {
     const context = await browser.newContext();
     try {
       await body(await open(await context.newPage(), props, path));
@@ -153,7 +166,12 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     const capture = (r: Request) => service.requests.push({ method: r.method(), url: r.url(), body: r.postData() ?? '' });
     await page.route(`${SERVICE}/**`, async (route) => {
       capture(route.request());
-      await route.fulfill({ status: service.status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: service.status < 400 }) });
+      await route.fulfill({
+        status: service.status,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ ok: service.status < 400 })
+      });
     });
     await page.route(`${SITE}/**`, (route) => {
       const request = route.request();
@@ -168,14 +186,18 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       const at = new URL(request.url()).pathname;
       if (at === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (at === '/form.js') return route.fulfill({ contentType: 'text/javascript', body: script });
-      if (at === '/contact/' || at === '/held/') return route.fulfill({ contentType: 'text/html', body: framePage(hold, at === '/contact/') });
+      if (at === '/contact/' || at === '/held/')
+        return route.fulfill({ contentType: 'text/html', body: framePage(hold, at === '/contact/') });
       return route.fulfill({ contentType: 'text/html', body: hostPage(path) });
     });
     // The host's load waits for its frame's.
     await page.goto(`${SITE}/`);
     const frame = page.frame({ name: SESSION });
     if (!frame) throw new Error('The editor has no preview frame');
-    const mount = (p: Record<string, unknown>) => frame.evaluate(`window.mountForm(${JSON.stringify({ heading: 'Send us a message', provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, ...p })})`);
+    const mount = (p: Record<string, unknown>) =>
+      frame.evaluate(
+        `window.mountForm(${JSON.stringify({ heading: 'Send us a message', provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, ...p })})`
+      );
     await mount(props);
     const received = () => page.evaluate<Array<{ type: string; payload: Record<string, unknown> }>>('window.received');
     /** Payloads of one type the bridge has sent the editor, in order. */
@@ -190,7 +212,8 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       field,
       sent,
       mount,
-      toFrame: (type: string, payload: Record<string, unknown> = {}) => page.evaluate(`window.toFrame(${JSON.stringify(type)}, ${JSON.stringify(payload)})`),
+      toFrame: (type: string, payload: Record<string, unknown> = {}) =>
+        page.evaluate(`window.toFrame(${JSON.stringify(type)}, ${JSON.stringify(payload)})`),
       button: contact.locator('.so-form__actions button'),
       status: () => frame.locator('.so-form__status[role="status"]').first().innerText(),
       alert: () => frame.locator('.so-form__status[role="alert"]').first().innerText(),
@@ -243,30 +266,45 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   }
 
   it('sends nothing in Edit, however the form is submitted', async () => {
-    await withPreview(async ({ frame, fill, field, service, status, values, results, valid, addCustomForm, submitCustom, customResult }) => {
-      await fill();
-      // The answers would pass the browser's checks: only Edit stops them.
-      expect(await valid()).toBe(true);
-      await field('Email').press('Enter');
-      await frame.evaluate(`document.querySelector('form').requestSubmit()`);
-      // A form of the page's own code too.
-      await addCustomForm('own', `${SERVICE}/f/own`, `return (await fetch('${SERVICE}/f/own', { method: 'POST', body: new FormData(form) })).status;`);
-      await submitCustom('own');
-      await frame.waitForTimeout(400);
-      expect(await customResult('own')).toBeUndefined();
-      expect(service.requests).toHaveLength(0);
-      expect(await status()).toBe('');
-      expect(await values()).toEqual(['Ada', 'ada@example.com', 'A rehearsal enquiry']);
-      expect(await results()).toEqual([]);
-    });
+    await withPreview(
+      async ({ frame, fill, field, service, status, values, results, valid, addCustomForm, submitCustom, customResult }) => {
+        await fill();
+        // The answers would pass the browser's checks: only Edit stops them.
+        expect(await valid()).toBe(true);
+        await field('Email').press('Enter');
+        await frame.evaluate(`document.querySelector('form').requestSubmit()`);
+        // A form of the page's own code too.
+        await addCustomForm(
+          'own',
+          `${SERVICE}/f/own`,
+          `return (await fetch('${SERVICE}/f/own', { method: 'POST', body: new FormData(form) })).status;`
+        );
+        await submitCustom('own');
+        await frame.waitForTimeout(400);
+        expect(await customResult('own')).toBeUndefined();
+        expect(service.requests).toHaveLength(0);
+        expect(await status()).toBe('');
+        expect(await values()).toEqual(['Ada', 'ada@example.com', 'A rehearsal enquiry']);
+        expect(await results()).toEqual([]);
+      }
+    );
   }, 30_000);
 
   it('lists each form with where it sends when published, and where it is', async () => {
     await withPreview(async ({ frame, forms }) => {
-      await frame.evaluate(`document.body.insertAdjacentHTML('beforeend', '<footer data-so-ctx="shell:footer"><form method="post" action="${SERVICE}/f/news?list=monthly#top" aria-label="Newsletter"></form></footer>')`);
+      await frame.evaluate(
+        `document.body.insertAdjacentHTML('beforeend', '<footer data-so-ctx="shell:footer"><form method="post" action="${SERVICE}/f/news?list=monthly#top" aria-label="Newsletter"></form></footer>')`
+      );
       await expect.poll(forms).toEqual([
         { id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: ENDPOINT, live: true },
-        { id: expect.any(String), label: 'Newsletter', place: 'footer', service: 'endpoint', destination: `${SERVICE}/f/news?list=monthly`, live: true }
+        {
+          id: expect.any(String),
+          label: 'Newsletter',
+          place: 'footer',
+          service: 'endpoint',
+          destination: `${SERVICE}/f/news?list=monthly`,
+          live: true
+        }
       ]);
     });
   }, 30_000);
@@ -372,7 +410,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     await withPreview(
       async ({ fill, field, service, status, results, forms, preview, frame }) => {
         await preview();
-        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: ENDPOINT, live: false }]);
+        await expect
+          .poll(forms)
+          .toEqual([
+            { id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: ENDPOINT, live: false }
+          ]);
         expect(await frame.locator('[data-so-check]').innerText()).toContain('shows here on the published site');
         await fill();
         await field('Email').press('Enter');
@@ -402,7 +444,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     await withPreview(
       async ({ fill, field, service, status, results, toFrame, formId, forms, preview }) => {
         await preview();
-        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: own, live: true }]);
+        await expect
+          .poll(forms)
+          .toEqual([
+            { id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: own, live: true }
+          ]);
         await fill();
         await field('Email').press('Enter');
         await expect.poll(results, { timeout: 5000 }).toEqual([
@@ -433,7 +479,14 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       const reply = `const r = await REQUEST; return r.status + ' ' + (await r.text());`;
       const json = `JSON.stringify({ email: new FormData(form).get('q'), topic: 'Builder demo' })`;
       // By fetch, from a form that posts to the endpoint and from one with no method or action, as a code component's is.
-      await addCustomForm('own', '/api/interest', reply.replace('REQUEST', `fetch('/api/interest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${json} })`));
+      await addCustomForm(
+        'own',
+        '/api/interest',
+        reply.replace(
+          'REQUEST',
+          `fetch('/api/interest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${json} })`
+        )
+      );
       await submitCustom('own');
       await expect.poll(() => customResult('own'), { timeout: 5000 }).toBe('400 {"ok":false}');
       await frame.evaluate(`document.getElementById('own').remove()`);
@@ -469,7 +522,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       expect(service.requests[1].body).toContain('ada@example.com');
       // A form sending the same answers to a third-party service is practised: nothing leaves the page.
       // A third-party address under /api/ too: only the site's own origin is its server.
-      await addCustomForm('third', `${SERVICE}/api/interest`, `const r = await fetch('${SERVICE}/api/interest', { method: 'POST', body: new FormData(form) }); return r.status + ' ' + (await r.text());`);
+      await addCustomForm(
+        'third',
+        `${SERVICE}/api/interest`,
+        `const r = await fetch('${SERVICE}/api/interest', { method: 'POST', body: new FormData(form) }); return r.status + ' ' + (await r.text());`
+      );
       await submitCustom('third');
       await expect.poll(() => customResult('third'), { timeout: 5000 }).toBe('200 {"ok":true}');
       expect(service.requests).toHaveLength(3);
@@ -483,9 +540,15 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('still practises a theme form’s send to the site’s own API made with no submission just before it, and drops a form’s beacon there (#2828)', async () => {
     await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();
-      await frame.evaluate(`document.getElementById('app').insertAdjacentHTML('beforeend', '<form method="post" action="/api/contact" aria-label="Theme" data-project-endpoint></form>')`);
+      await frame.evaluate(
+        `document.getElementById('app').insertAdjacentHTML('beforeend', '<form method="post" action="/api/contact" aria-label="Theme" data-project-endpoint></form>')`
+      );
       // A theme form's code that waited past the submission still sends no real message.
-      expect(await frame.evaluate(`fetch('/api/contact', { method: 'POST', body: 'name=Ada' }).then(async (r) => r.status + ' ' + (await r.text()))`)).toBe('200 {"ok":true}');
+      expect(
+        await frame.evaluate(
+          `fetch('/api/contact', { method: 'POST', body: 'name=Ada' }).then(async (r) => r.status + ' ' + (await r.text()))`
+        )
+      ).toBe('200 {"ok":true}');
       await addCustomForm('beacon', '/api/interest', `return navigator.sendBeacon('/api/interest', new FormData(form));`);
       await submitCustom('beacon');
       await expect.poll(() => customResult('beacon'), { timeout: 5000 }).toBe(true);
@@ -502,9 +565,18 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       await toFrame('mode', { mode: 'preview', canvas: true });
       // A theme form that says it sends to the site's own endpoint still practises there, with no submission just
       // before its send and as it is submitted.
-      await addCustomForm('theme', '/api/contact', `const r = await fetch('/api/contact', { method: 'POST', body: new FormData(form) }); return r.status + ' ' + (await r.text());`, '<input name="q" value="ada@example.com">');
+      await addCustomForm(
+        'theme',
+        '/api/contact',
+        `const r = await fetch('/api/contact', { method: 'POST', body: new FormData(form) }); return r.status + ' ' + (await r.text());`,
+        '<input name="q" value="ada@example.com">'
+      );
       await frame.evaluate(`document.getElementById('theme').setAttribute('data-project-endpoint', '')`);
-      expect(await frame.evaluate(`fetch('/api/contact', { method: 'POST', body: 'name=Ada' }).then(async (r) => r.status + ' ' + (await r.text()))`)).toBe('200 {"ok":true}');
+      expect(
+        await frame.evaluate(
+          `fetch('/api/contact', { method: 'POST', body: 'name=Ada' }).then(async (r) => r.status + ' ' + (await r.text()))`
+        )
+      ).toBe('200 {"ok":true}');
       await submitCustom('theme');
       await expect.poll(() => customResult('theme'), { timeout: 5000 }).toBe('200 {"ok":true}');
       expect(service.requests).toHaveLength(0);
@@ -578,7 +650,9 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       })`);
       const measured = page.frame({ name })!;
       await measured.evaluate(`window.__siteoriginPreview = { key: 'abcdefabcdefabcdef', mounted: true }`);
-      await page.evaluate(`document.querySelector('iframe[name="${name}"]').contentWindow.postMessage({ protocolVersion: 1, sessionId: '${name}', type: 'mode', payload: { mode: 'preview' } }, '*')`);
+      await page.evaluate(
+        `document.querySelector('iframe[name="${name}"]').contentWindow.postMessage({ protocolVersion: 1, sessionId: '${name}', type: 'mode', payload: { mode: 'preview' } }, '*')`
+      );
       await expect.poll(() => measured.evaluate(`document.documentElement.hasAttribute('data-so-editing')`)).toBe(false);
       expect(await send(measured)).toBe('200 {"ok":true}');
       expect(service.requests).toHaveLength(0);
@@ -590,8 +664,14 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       await frame.evaluate(
         `document.getElementById('app').insertAdjacentHTML('beforeend', '<form method="post" action="/contact/" aria-label="Own page" data-project-endpoint></form><form method="post" action="/api/contact" aria-label="Own code"></form>')`
       );
-      await expect.poll(async () => (await forms()).find((f) => f.label === 'Own page')).toMatchObject({ service: 'endpoint', destination: `${SITE}/contact/`, live: false });
-      expect((await forms()).find((f) => f.label === 'Own code')).toMatchObject({ service: 'endpoint', destination: `${SITE}/api/contact`, live: false });
+      await expect
+        .poll(async () => (await forms()).find((f) => f.label === 'Own page'))
+        .toMatchObject({ service: 'endpoint', destination: `${SITE}/contact/`, live: false });
+      expect((await forms()).find((f) => f.label === 'Own code')).toMatchObject({
+        service: 'endpoint',
+        destination: `${SITE}/api/contact`,
+        live: false
+      });
     });
   }, 30_000);
 
@@ -602,7 +682,9 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       service.status = 422;
       await toFrame('formLiveTest', { id: await formId(), target: ENDPOINT, requestId: 'live-1' });
       await expect.poll(alert).toBe(FAILED);
-      await expect.poll(async () => (await results()).at(-1)).toEqual({ requestId: 'live-1', kind: 'live', result: 'refused', status: 422, destination: ENDPOINT });
+      await expect
+        .poll(async () => (await results()).at(-1))
+        .toEqual({ requestId: 'live-1', kind: 'live', result: 'refused', status: 422, destination: ENDPOINT });
       expect(service.requests).toHaveLength(1);
     });
   }, 30_000);
@@ -619,7 +701,9 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       await expect.poll(alert, { timeout: 5000 }).toBe(FAILED);
       await field('Message').fill('A different enquiry');
       await field('Email').press('Enter');
-      await expect.poll(async () => (await results()).filter((r) => r.kind === 'live')).toEqual([{ requestId: 'live-1', kind: 'live', result: 'not-sent' }]);
+      await expect
+        .poll(async () => (await results()).filter((r) => r.kind === 'live'))
+        .toEqual([{ requestId: 'live-1', kind: 'live', result: 'not-sent' }]);
       await expect.poll(async () => (await results()).at(-1), { timeout: 5000 }).toEqual({ kind: 'practice', result: 'error' });
       expect(service.requests).toHaveLength(0);
     });
@@ -655,7 +739,9 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
 
       // Or its service's key changed, where it posts staying the same.
       const keyed = (await forms())[0].id;
-      await frame.evaluate(`document.querySelector('form').insertAdjacentHTML('afterbegin', '<input type="hidden" name="access_key" value="another-inbox">')`);
+      await frame.evaluate(
+        `document.querySelector('form').insertAdjacentHTML('afterbegin', '<input type="hidden" name="access_key" value="another-inbox">')`
+      );
       await expect.poll(async () => (await forms())[0].id).not.toBe(keyed);
       await toFrame('formLiveTest', { id: keyed, target: `${SERVICE}/f/other`, requestId: 'rekeyed' });
       await expect.poll(results).toHaveLength(5);
@@ -666,16 +752,20 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   }, 30_000);
 
   // Release gap: the release's form sets novalidate and checks its answers in its own submit handler, so the browser submits a live test with bad answers and liveTestForm (src/runtime/bridge/forms.js) reports it as a send that did not happen ('not-sent') rather than one the form cannot pass ('invalid'). Nothing is sent.
-  it.fails('tells the editor a live test the form cannot pass is invalid', async () => {
-    await withPreview(async ({ fill, service, results, toFrame, formId, preview }) => {
-      await preview();
-      await fill('not an email');
-      await toFrame('formLiveTest', { id: await formId(), target: ENDPOINT, requestId: 'invalid' });
-      await expect.poll(results).toHaveLength(1);
-      expect(service.requests).toHaveLength(0);
-      expect((await results())[0]).toEqual({ requestId: 'invalid', kind: 'live', result: 'invalid' });
-    });
-  }, 30_000);
+  it.fails(
+    'tells the editor a live test the form cannot pass is invalid',
+    async () => {
+      await withPreview(async ({ fill, service, results, toFrame, formId, preview }) => {
+        await preview();
+        await fill('not an email');
+        await toFrame('formLiveTest', { id: await formId(), target: ENDPOINT, requestId: 'invalid' });
+        await expect.poll(results).toHaveLength(1);
+        expect(service.requests).toHaveLength(0);
+        expect((await results())[0]).toEqual({ requestId: 'invalid', kind: 'live', result: 'invalid' });
+      });
+    },
+    30_000
+  );
 
   it('tests the form the author confirmed when two forms send to the same service (review)', async () => {
     await withPreview(async ({ frame, service, results, resultIds, toFrame, formId, mount, preview }) => {
@@ -697,7 +787,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('practises a Netlify form, which posts to its own page, and offers no live test', async () => {
     await withPreview(
       async ({ fill, field, service, status, forms, preview }) => {
-        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'netlify', destination: '', live: false }]);
+        await expect
+          .poll(forms)
+          .toEqual([
+            { id: expect.any(String), label: 'Send us a message', place: 'page', service: 'netlify', destination: '', live: false }
+          ]);
         await preview();
         await fill();
         await field('Email').press('Enter');
@@ -713,7 +807,15 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     // and nothing in what it sends is text the practice could recognise it by.
     const fields = [
       { id: 'f1', label: 'Floor plan', name: 'plan', type: 'file', required: true, placeholder: '' },
-      { id: 'f2', label: 'Rooms', name: 'rooms', type: 'checkboxes', required: true, placeholder: '', options: [{ id: 'r1', label: 'Kitchen', value: 'Kitchen' }] }
+      {
+        id: 'f2',
+        label: 'Rooms',
+        name: 'rooms',
+        type: 'checkboxes',
+        required: true,
+        placeholder: '',
+        options: [{ id: 'r1', label: 'Kitchen', value: 'Kitchen' }]
+      }
     ];
     await withPreview(
       async ({ frame, field, service, results, preview, button }) => {
@@ -745,9 +847,18 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('practises a Netlify form of the page’s own code that sends only a file to its action (issue #1914)', async () => {
     await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();
-      await addCustomForm('upload', `${SITE}/uploads/`, `return (await fetch('${SITE}/uploads/', { method: 'POST', body: new FormData(form) })).status;`, '<input type="file" name="plan">');
-      await frame.evaluate(`(() => { const form = document.getElementById('upload'); form.setAttribute('data-netlify', 'true'); form.setAttribute('name', 'upload'); })()`);
-      await frame.locator('#upload input[type="file"]').setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+      await addCustomForm(
+        'upload',
+        `${SITE}/uploads/`,
+        `return (await fetch('${SITE}/uploads/', { method: 'POST', body: new FormData(form) })).status;`,
+        '<input type="file" name="plan">'
+      );
+      await frame.evaluate(
+        `(() => { const form = document.getElementById('upload'); form.setAttribute('data-netlify', 'true'); form.setAttribute('name', 'upload'); })()`
+      );
+      await frame
+        .locator('#upload input[type="file"]')
+        .setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
       await submitCustom('upload');
       await expect.poll(() => customResult('upload'), { timeout: 5000 }).toBe(200);
       expect(service.requests).toHaveLength(0);
@@ -757,7 +868,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('practises a form whose own code waits, then sends somewhere other than its action', async () => {
     await withPreview(async ({ service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();
-      await addCustomForm('custom', `${SERVICE}/f/custom`, `await new Promise((r) => setTimeout(r, 300)); return (await fetch('${SERVICE}/relay', { method: 'POST', body: new FormData(form) })).status;`);
+      await addCustomForm(
+        'custom',
+        `${SERVICE}/f/custom`,
+        `await new Promise((r) => setTimeout(r, 300)); return (await fetch('${SERVICE}/relay', { method: 'POST', body: new FormData(form) })).status;`
+      );
       await submitCustom('custom');
       await expect.poll(() => customResult('custom'), { timeout: 5000 }).toBe(200);
       expect(service.requests).toHaveLength(0);
@@ -767,7 +882,12 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('practises a form whose only answers are a date and a time, sent somewhere other than its action (issue #1337)', async () => {
     await withPreview(async ({ service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();
-      await addCustomForm('dated', `${SERVICE}/f/dated`, `return (await fetch('${SERVICE}/relay', { method: 'POST', body: new FormData(form) })).status;`, '<input type="date" name="day" value="2026-03-14"><input type="time" name="at" value="09:30">');
+      await addCustomForm(
+        'dated',
+        `${SERVICE}/f/dated`,
+        `return (await fetch('${SERVICE}/relay', { method: 'POST', body: new FormData(form) })).status;`,
+        '<input type="date" name="day" value="2026-03-14"><input type="time" name="at" value="09:30">'
+      );
       await submitCustom('dated');
       await expect.poll(() => customResult('dated'), { timeout: 5000 }).toBe(200);
       expect(service.requests).toHaveLength(0);
@@ -800,16 +920,22 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('lets only a send made within the confirmed submission be live: a form that waits first practises', async () => {
     await withPreview(async ({ service, results, preview, toFrame, addCustomForm, customResult, forms }) => {
       await preview();
-      await addCustomForm('slow', `${SERVICE}/f/slow`, `await new Promise((r) => setTimeout(r, 300)); return (await fetch('${SERVICE}/f/slow', { method: 'POST', body: new FormData(form) })).status;`);
+      await addCustomForm(
+        'slow',
+        `${SERVICE}/f/slow`,
+        `await new Promise((r) => setTimeout(r, 300)); return (await fetch('${SERVICE}/f/slow', { method: 'POST', body: new FormData(form) })).status;`
+      );
       await expect.poll(async () => (await forms()).length).toBe(2);
       const id = (await forms()).find((f) => f.destination === `${SERVICE}/f/slow`)!.id;
       await toFrame('formLiveTest', { id, target: `${SERVICE}/f/slow`, requestId: 'live-1' });
       await expect.poll(results).toEqual([{ requestId: 'live-1', kind: 'live', result: 'not-sent' }]);
       await expect.poll(() => customResult('slow'), { timeout: 5000 }).toBe(200);
-      await expect.poll(async () => (await results()).slice(1)).toEqual([
-        { kind: 'practice', result: 'sending' },
-        { kind: 'practice', result: 'success' }
-      ]);
+      await expect
+        .poll(async () => (await results()).slice(1))
+        .toEqual([
+          { kind: 'practice', result: 'sending' },
+          { kind: 'practice', result: 'success' }
+        ]);
       expect(service.requests).toHaveLength(0);
     });
   }, 30_000);
@@ -818,9 +944,15 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     await withPreview(async ({ frame, fill, field, service, results, preview, setMode, addCustomForm, submitCustom, customResult }) => {
       await preview();
       // A form that waits, then sends to an address of its own; the visitor moves on, and the form leaves the page.
-      await addCustomForm('relay', `${SERVICE}/f/relay`, `await new Promise((r) => setTimeout(r, 400)); return (await fetch('${SERVICE}/relay', { method: 'POST', body: new FormData(form) })).status;`);
+      await addCustomForm(
+        'relay',
+        `${SERVICE}/f/relay`,
+        `await new Promise((r) => setTimeout(r, 400)); return (await fetch('${SERVICE}/relay', { method: 'POST', body: new FormData(form) })).status;`
+      );
       await submitCustom('relay');
-      await frame.evaluate(`(() => { window.dispatchEvent(new Event('siteorigin:navigated')); document.getElementById('relay').remove(); })()`);
+      await frame.evaluate(
+        `(() => { window.dispatchEvent(new Event('siteorigin:navigated')); document.getElementById('relay').remove(); })()`
+      );
       await expect.poll(() => customResult('relay'), { timeout: 5000 }).toBe(200);
       expect(service.requests).toHaveLength(0);
       const before = (await results()).length;
@@ -882,7 +1014,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('never answers a practice XMLHttpRequest the page gave up, and lets the page hear its abort', async () => {
     await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();
-      await addCustomForm('gaveup', `${SERVICE}/f/xhr`, `return await new Promise((resolve) => { const x = new XMLHttpRequest(); window.xhrLoads = 0; x.open('POST', '${SERVICE}/f/xhr'); x.onload = () => window.xhrLoads++; x.onabort = () => resolve('aborted'); x.send(new FormData(form)); setTimeout(() => x.abort(), 100); });`);
+      await addCustomForm(
+        'gaveup',
+        `${SERVICE}/f/xhr`,
+        `return await new Promise((resolve) => { const x = new XMLHttpRequest(); window.xhrLoads = 0; x.open('POST', '${SERVICE}/f/xhr'); x.onload = () => window.xhrLoads++; x.onabort = () => resolve('aborted'); x.send(new FormData(form)); setTimeout(() => x.abort(), 100); });`
+      );
       await submitCustom('gaveup');
       await expect.poll(() => customResult('gaveup')).toBe('aborted');
       await frame.waitForTimeout(1300);
@@ -913,7 +1049,9 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       await toFrame('formLiveTest', { id, target: `${SERVICE}/f/a`, requestId: 'live-1' });
       await expect.poll(() => customResult('b'), { timeout: 5000 }).toBe(200);
       await expect.poll(() => customResult('a'), { timeout: 5000 }).toBe(200);
-      await expect.poll(async () => (await results()).filter((r) => r.kind === 'live')).toEqual([{ requestId: 'live-1', kind: 'live', result: 'not-sent' }]);
+      await expect
+        .poll(async () => (await results()).filter((r) => r.kind === 'live'))
+        .toEqual([{ requestId: 'live-1', kind: 'live', result: 'not-sent' }]);
       expect(service.requests).toHaveLength(0);
     });
   }, 30_000);
@@ -931,7 +1069,9 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       const id = (await forms()).find((f) => f.destination === `${SERVICE}/f/b`)!.id;
       await toFrame('formLiveTest', { id, target: `${SERVICE}/f/b`, requestId: 'live-1' });
       await expect.poll(() => customResult('reopen'), { timeout: 5000 }).toBe(200);
-      await expect.poll(async () => (await results()).filter((r) => r.kind === 'live')).toEqual([{ requestId: 'live-1', kind: 'live', result: 'not-sent' }]);
+      await expect
+        .poll(async () => (await results()).filter((r) => r.kind === 'live'))
+        .toEqual([{ requestId: 'live-1', kind: 'live', result: 'not-sent' }]);
       expect(service.requests).toHaveLength(0);
     });
   }, 30_000);
@@ -946,7 +1086,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       );
       await submitCustom('onopen');
       await expect.poll(() => customResult('onopen'), { timeout: 5000 }).toBe(200);
-      await addCustomForm('request', `${SERVICE}/f/request`, `return (await fetch(new Request('${SERVICE}/relay', { method: 'POST', body: new FormData(form) }), { body: null })).status;`);
+      await addCustomForm(
+        'request',
+        `${SERVICE}/f/request`,
+        `return (await fetch(new Request('${SERVICE}/relay', { method: 'POST', body: new FormData(form) }), { body: null })).status;`
+      );
       await submitCustom('request');
       await expect.poll(() => customResult('request'), { timeout: 5000 }).toBe(200);
       expect(service.requests).toHaveLength(0);
@@ -956,13 +1100,21 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('practises a request that carries the answers in its query, and leaves writes that carry none alone (review)', async () => {
     await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();
-      await addCustomForm('subscribe', `${SERVICE}/f/news`, `return (await fetch('${SERVICE}/subscribe?email=' + encodeURIComponent(new FormData(form).get('q')))).status;`);
+      await addCustomForm(
+        'subscribe',
+        `${SERVICE}/f/news`,
+        `return (await fetch('${SERVICE}/subscribe?email=' + encodeURIComponent(new FormData(form).get('q')))).status;`
+      );
       await frame.evaluate(`document.querySelector('#subscribe input').value = 'ada@example.com'`);
       await submitCustom('subscribe');
       await expect.poll(() => customResult('subscribe'), { timeout: 5000 }).toBe(200);
       expect(service.requests).toHaveLength(0);
       // Soon after, a write of the page's own that carries nothing the visitor typed goes out as usual, and so does a read.
-      expect(await frame.evaluate(`fetch('${SERVICE}/api/preferences', { method: 'POST', body: JSON.stringify({ theme: 'dark' }) }).then((r) => r.status)`)).toBe(200);
+      expect(
+        await frame.evaluate(
+          `fetch('${SERVICE}/api/preferences', { method: 'POST', body: JSON.stringify({ theme: 'dark' }) }).then((r) => r.status)`
+        )
+      ).toBe(200);
       expect(await frame.evaluate(`fetch('${SERVICE}/api/news').then((r) => r.status)`)).toBe(200);
       // An answer counts only as a whole value: one of "form" does not claim ?format=json.
       await frame.evaluate(`document.querySelector('#subscribe input').value = 'form'`);
@@ -980,7 +1132,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   it('gives up a practice send its page cancels', async () => {
     await withPreview(async ({ service, results, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();
-      await addCustomForm('cancel', `${SERVICE}/f/cancel`, `const c = new AbortController(); setTimeout(() => c.abort(), 100); return (await fetch('${SERVICE}/f/cancel', { method: 'POST', body: new FormData(form), signal: c.signal })).status;`);
+      await addCustomForm(
+        'cancel',
+        `${SERVICE}/f/cancel`,
+        `const c = new AbortController(); setTimeout(() => c.abort(), 100); return (await fetch('${SERVICE}/f/cancel', { method: 'POST', body: new FormData(form), signal: c.signal })).status;`
+      );
       await submitCustom('cancel');
       await expect.poll(() => customResult('cancel'), { timeout: 5000 }).toBe('AbortError');
       await new Promise((r) => setTimeout(r, 1000));
@@ -1005,7 +1161,11 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
         await field('Email').press('Enter');
         await frame.evaluate(`document.querySelector('form').requestSubmit()`);
         // A form of the page's own code is held too.
-        await addCustomForm('own', `${SERVICE}/f/own`, `return (await fetch('${SERVICE}/f/own', { method: 'POST', body: new FormData(form) })).status;`);
+        await addCustomForm(
+          'own',
+          `${SERVICE}/f/own`,
+          `return (await fetch('${SERVICE}/f/own', { method: 'POST', body: new FormData(form) })).status;`
+        );
         await submitCustom('own');
         await frame.waitForTimeout(600);
         expect(await status()).toBe('');

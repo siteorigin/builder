@@ -17,7 +17,17 @@ import type { FileHandle } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { RichPages } from '@shared/richtext';
 import { openRegularFile } from '../regular-file';
-import { WpressError, WpressKey, fileSource, readWpressMember, scanWpress, wpressMemberBytes, type WpressCompression, type WpressMember, type WpressSource } from '../wpress';
+import {
+  WpressError,
+  WpressKey,
+  fileSource,
+  readWpressMember,
+  scanWpress,
+  wpressMemberBytes,
+  type WpressCompression,
+  type WpressMember,
+  type WpressSource
+} from '../wpress';
 import { archiveStamp } from './files';
 import { keepSite, keptSite } from './kept-site';
 import { blogId, blogPrefix, offeredSite, siteAddress } from './network';
@@ -26,7 +36,15 @@ import { DumpError, SERVMASK_PREFIX } from './sql-dump';
 import { readDumpSite, readNetworkNames } from './wordpress-dump';
 import type { WordPressSite } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
-import { BackupLocked, MAX_NETWORK_SITES, type KnownPosts, type NetworkRead, type PictureOrigin, type ReportProgress, type SourcePost } from './source';
+import {
+  BackupLocked,
+  MAX_NETWORK_SITES,
+  type KnownPosts,
+  type NetworkRead,
+  type PictureOrigin,
+  type ReportProgress,
+  type SourcePost
+} from './source';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
 /** The most a backup's `package.json` may hold: the plugin writes a few kilobytes. */
@@ -44,7 +62,8 @@ const SQLITE_PLUGIN = 'sqlite-database-integration/load.php';
 /** WordPress Playground's must-use plugins that load SQLite, as a backup of a Playground site holds them. */
 const isSqliteMember = (name: string) => name === 'mu-plugins/0-sqlite.php' || name.startsWith('mu-plugins/sqlite-database-integration/');
 /** A `db.php` drop-in that makes WordPress keep its content in SQLite: SQLite Database Integration's, or wp-sqlite-db's. */
-const SQLITE_DROPIN = /define\(\s*['"](?:DB_ENGINE|DATABASE_TYPE)['"]\s*,\s*['"]sqlite['"]|SQLite integration \(Drop-in\)|\bWP_SQLite_DB\b/i;
+const SQLITE_DROPIN =
+  /define\(\s*['"](?:DB_ENGINE|DATABASE_TYPE)['"]\s*,\s*['"]sqlite['"]|SQLite integration \(Drop-in\)|\bWP_SQLite_DB\b/i;
 
 /** Why a backup can't be imported: said as it is, never as a fault in the file. */
 export class WpressRefusal extends Error {}
@@ -73,7 +92,8 @@ function readPackage(bytes: Buffer, label: string): Package {
   } catch {
     json = null;
   }
-  if (!json || typeof json !== 'object' || Array.isArray(json)) throw new WpressRefusal(`${label} isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.`);
+  if (!json || typeof json !== 'object' || Array.isArray(json))
+    throw new WpressRefusal(`${label} isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.`);
   const p = json as Record<string, unknown>;
   const compression = p.Compression && typeof p.Compression === 'object' ? (p.Compression as Record<string, unknown>) : {};
   // As the plugin reads it: compressed only when it is on and names a type (neither is empty(), as PHP says).
@@ -93,13 +113,19 @@ function readPackage(bytes: Buffer, label: string): Package {
 
 /** Each reason a backup is refused, in words, naming the file (`label`). */
 const refusals = {
-  compression: (label: string) => `${label} is compressed in a way Import can’t open. In All-in-One WP Migration, export the site again with gzip or bzip2 compression, or none, then import that file.`,
-  multisite: (label: string) => `${label} is a backup of a WordPress network (multisite) whose list of sites is damaged, so none of them can be read. In All-in-One WP Migration, export the network again, or export the one site, then import that file.`,
-  manySites: (label: string) => `${label} is a backup of a WordPress network of more than ${MAX_NETWORK_SITES.toLocaleString('en')} sites, more than Import can offer to choose from. In All-in-One WP Migration, export the one site, then import that file.`,
-  noSites: (label: string) => `${label} is a backup of a WordPress network, but it holds none of its sites’ databases. In All-in-One WP Migration, export the network again with its database, then import that file.`,
+  compression: (label: string) =>
+    `${label} is compressed in a way Import can’t open. In All-in-One WP Migration, export the site again with gzip or bzip2 compression, or none, then import that file.`,
+  multisite: (label: string) =>
+    `${label} is a backup of a WordPress network (multisite) whose list of sites is damaged, so none of them can be read. In All-in-One WP Migration, export the network again, or export the one site, then import that file.`,
+  manySites: (label: string) =>
+    `${label} is a backup of a WordPress network of more than ${MAX_NETWORK_SITES.toLocaleString('en')} sites, more than Import can offer to choose from. In All-in-One WP Migration, export the one site, then import that file.`,
+  noSites: (label: string) =>
+    `${label} is a backup of a WordPress network, but it holds none of its sites’ databases. In All-in-One WP Migration, export the network again with its database, then import that file.`,
   siteGone: (label: string) => `${label} no longer holds the site chosen. Choose Import… again.`,
-  sqlite: (label: string) => `${label} is a backup of a WordPress site that keeps its content in SQLite (as WordPress Playground does), which Import can’t read. In WordPress, choose Tools → Export, then import the file it saves.`,
-  noDatabase: (label: string) => `${label} holds no database, so it has none of the site’s posts or pages. In All-in-One WP Migration, export the site again with its database, then import that file.`,
+  sqlite: (label: string) =>
+    `${label} is a backup of a WordPress site that keeps its content in SQLite (as WordPress Playground does), which Import can’t read. In WordPress, choose Tools → Export, then import the file it saves.`,
+  noDatabase: (label: string) =>
+    `${label} holds no database, so it has none of the site’s posts or pages. In All-in-One WP Migration, export the site again with its database, then import that file.`,
   notBackup: (label: string) => `${label} isn’t an All-in-One WP Migration backup that can be read: it holds no package.json.`
 };
 
@@ -118,7 +144,8 @@ interface Walked {
  */
 function unlock(pkg: Package, password: string | undefined, label: string): WpressKey | undefined {
   if (!pkg.encrypted) return undefined;
-  if (typeof pkg.signature !== 'string' || !pkg.signature) throw new WpressRefusal(`${label} isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.`);
+  if (typeof pkg.signature !== 'string' || !pkg.signature)
+    throw new WpressRefusal(`${label} isn’t an All-in-One WP Migration backup that can be read: its package.json is damaged.`);
   if (password === undefined) throw new BackupLocked(false);
   const key = new WpressKey(password);
   if (!key.signs(pkg.signature)) throw new BackupLocked(true);
@@ -165,7 +192,11 @@ function readMultisite(bytes: Buffer, label: string): { network: boolean; sites:
  * Walk the backup's headers, refusing it the moment it shows it is one this import doesn't cover. With `check` false
  * (a review read again, from a backup already checked), only its pictures are indexed.
  */
-async function walk(source: WpressSource, label: string, { check, signal, progress, password }: { check: boolean; signal?: AbortSignal; progress?: ReportProgress; password?: string }): Promise<Walked> {
+async function walk(
+  source: WpressSource,
+  label: string,
+  { check, signal, progress, password }: { check: boolean; signal?: AbortSignal; progress?: ReportProgress; password?: string }
+): Promise<Walked> {
   const out: Walked = { pictures: new Map() };
   let nameBytes = 0;
   let dropin: WpressMember | undefined;
@@ -179,7 +210,8 @@ async function walk(source: WpressSource, label: string, { check, signal, progre
     if (isWpressPicturePath(m.name)) {
       if (!out.pictures.has(m.name)) {
         nameBytes += m.name.length;
-        if (out.pictures.size >= MAX_UPLOADS || nameBytes > MAX_UPLOAD_NAME_BYTES) throw new WpressRefusal(`${label} holds more files in its uploads folder than Import can look through.`);
+        if (out.pictures.size >= MAX_UPLOADS || nameBytes > MAX_UPLOAD_NAME_BYTES)
+          throw new WpressRefusal(`${label} holds more files in its uploads folder than Import can look through.`);
       }
       // A file written twice is the later one, as the plugin restores it.
       out.pictures.set(m.name, m);
@@ -206,20 +238,32 @@ async function walk(source: WpressSource, label: string, { check, signal, progre
   if (!check) return out;
   if (sqlite) throw new WpressRefusal(refusals.sqlite(label));
   // Its start read only as text, to tell whose it is: never run, never kept.
-  if (dropin && SQLITE_DROPIN.test((await memberStart(source, dropin, MAX_DROPIN_BYTES, compressionOf(out.pkg), out.key, signal)).toString('latin1'))) throw new WpressRefusal(refusals.sqlite(label));
+  if (
+    dropin &&
+    SQLITE_DROPIN.test((await memberStart(source, dropin, MAX_DROPIN_BYTES, compressionOf(out.pkg), out.key, signal)).toString('latin1'))
+  )
+    throw new WpressRefusal(refusals.sqlite(label));
   if (out.pkg.noDatabase || !out.database) throw new WpressRefusal(refusals.noDatabase(label));
   return out;
 }
 
 /** How a backup's members are stored, as its package.json (when it has been read) says. */
-const compressionOf = (pkg: Package | undefined): WpressCompression | null => (pkg?.compression === 'gzip' || pkg?.compression === 'bzip2' ? pkg.compression : null);
+const compressionOf = (pkg: Package | undefined): WpressCompression | null =>
+  pkg?.compression === 'gzip' || pkg?.compression === 'bzip2' ? pkg.compression : null;
 
 /**
  * The first `max` bytes of `member` (all of it when it is shorter), decompressed as `compression` says: to tell what it
  * is, never to keep. A member that can't be read (damaged, as a whole one whose CRC-32 is wrong) refuses the backup as
  * damaged: what it would have said is not known.
  */
-async function memberStart(source: WpressSource, member: WpressMember, max: number, compression: WpressCompression | null, key: WpressKey | undefined, signal?: AbortSignal): Promise<Buffer> {
+async function memberStart(
+  source: WpressSource,
+  member: WpressMember,
+  max: number,
+  compression: WpressCompression | null,
+  key: WpressKey | undefined,
+  signal?: AbortSignal
+): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let read = 0;
   for await (const chunk of wpressMemberBytes(source, member, { compression, key, signal })) {
@@ -289,14 +333,30 @@ export async function readWpressBackup(
         let total = 0;
         const bytes = async function* () {
           const before = done;
-          for await (const chunk of wpressMemberBytes(source, database, { compression, key: walked.key, signal, onRead: (n) => (done = before + n) })) {
+          for await (const chunk of wpressMemberBytes(source, database, {
+            compression,
+            key: walked.key,
+            signal,
+            onRead: (n) => (done = before + n)
+          })) {
             progress?.({ phase: 'database', done, total });
             yield chunk;
           }
         };
         // A network's (#3710): the site chosen, or the one site of it the backup holds; with neither, its sites.
-        const network = walked.multisite ? readMultisite(await readWpressMember(source, walked.multisite, { maxBytes: MAX_MULTISITE_BYTES, compression, key: walked.key, signal }), label) : null;
-        const chosen = !network ? undefined : site !== undefined ? network.sites.find((s) => s.id === site) : !network.network && network.sites.length === 1 ? network.sites[0] : undefined;
+        const network = walked.multisite
+          ? readMultisite(
+              await readWpressMember(source, walked.multisite, { maxBytes: MAX_MULTISITE_BYTES, compression, key: walked.key, signal }),
+              label
+            )
+          : null;
+        const chosen = !network
+          ? undefined
+          : site !== undefined
+            ? network.sites.find((s) => s.id === site)
+            : !network.network && network.sites.length === 1
+              ? network.sites[0]
+              : undefined;
         if (network && site !== undefined && !chosen) throw new WpressRefusal(refusals.siteGone(label));
         if (network && !chosen) {
           // Read once, for each site's name and addresses.
@@ -305,10 +365,12 @@ export async function readWpressBackup(
           const prefixes = network.sites.map((s) => ({ id: s.id, prefix: blogPrefix(SERVMASK_PREFIX, s.id) }));
           const names = await readNetworkNames(bytes, prefixes, signal);
           // A site whose options the database doesn't hold has no tables in it to read.
-          const sites = network.sites.filter((s) => names.has(s.id)).map((s) => {
-            const own = names.get(s.id)!;
-            return offeredSite(s.id, own.blogname, [own.home, s.home, own.siteurl, s.siteurl], s.id === '1');
-          });
+          const sites = network.sites
+            .filter((s) => names.has(s.id))
+            .map((s) => {
+              const own = names.get(s.id)!;
+              return offeredSite(s.id, own.blogname, [own.home, s.home, own.siteurl, s.siteurl], s.id === '1');
+            });
           if (!sites.length) throw new WpressRefusal(refusals.noSites(label));
           read = { sites };
         } else {
@@ -317,7 +379,11 @@ export async function readWpressBackup(
           progress?.({ phase: 'database', done, total });
           // A network's site has its own tables and addresses, and shares the network's users (#3710).
           const at = chosen
-            ? { prefix: blogPrefix(SERVMASK_PREFIX, chosen.id), addresses: { home: chosen.home, siteurl: chosen.siteurl }, network: { id: chosen.id, main: chosen.id === '1', base: SERVMASK_PREFIX } }
+            ? {
+                prefix: blogPrefix(SERVMASK_PREFIX, chosen.id),
+                addresses: { home: chosen.home, siteurl: chosen.siteurl },
+                network: { id: chosen.id, main: chosen.id === '1', base: SERVMASK_PREFIX }
+              }
             : { prefix: SERVMASK_PREFIX, addresses: { home: walked.pkg?.home, siteurl: walked.pkg?.siteurl } };
           read = await readDumpSite(bytes, { ...at, ...(signal ? { signal } : {}) });
         }
@@ -330,22 +396,43 @@ export async function readWpressBackup(
       if (signal?.aborted) throw signal.reason;
       if (e instanceof WpressRefusal || e instanceof BackupLocked) throw e;
       // The backup's and the dump's own errors say where it went wrong and never what it held; anything else is never quoted.
-      throw new Error(`${label} can’t be read: ${e instanceof WpressError ? e.message : e instanceof DumpError ? `its database can’t be read, because ${e.message}` : 'it is damaged.'}`);
+      throw new Error(
+        `${label} can’t be read: ${e instanceof WpressError ? e.message : e instanceof DumpError ? `its database can’t be read, because ${e.message}` : 'it is damaged.'}`
+      );
     }
     if ('sites' in read) return read;
     let kept: WordPressRead['kept'];
     if (keeping && 'keep' in keeping) {
       // Kept before it is converted, which lets go of its items.
       kept = await keepSite(read, keeping.keep, progress).catch(() => {
-        throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
+        throw new Error(
+          `${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`
+        );
       });
     }
     signal?.throwIfAborted();
-    const origin: PictureOrigin = { kind: 'wpress', place: BACKUP_WORDING.place, file, stamp, compression: compressionOf(walked.pkg), encrypted: !!walked.key };
+    const origin: PictureOrigin = {
+      kind: 'wpress',
+      place: BACKUP_WORDING.place,
+      file,
+      stamp,
+      compression: compressionOf(walked.pkg),
+      encrypted: !!walked.key
+    };
     // A network's site takes only its own pictures (#3710): the backup's members are what its `wp-content` holds.
     const lookup = wpressLookup(walked.pictures, origin, source, walked.key);
     const place = read.uploads?.network;
-    const converted = await wordpressSource(read, { label, pictures: place ? networkScoped(lookup, place, []) : lookup, pages, emit, known, withPages, postTypes, consume: true, progress });
+    const converted = await wordpressSource(read, {
+      label,
+      pictures: place ? networkScoped(lookup, place, []) : lookup,
+      pages,
+      emit,
+      known,
+      withPages,
+      postTypes,
+      consume: true,
+      progress
+    });
     signal?.throwIfAborted();
     return kept ? { ...converted, kept } : converted;
   } finally {

@@ -71,7 +71,17 @@ describe('LineTail', () => {
     const t = new LineTail(5, 2000, (l) => /^Error/.test(l), 20, 2);
     t.write('Error: the cause\n    at one (src/a.svelte:3:1)\n    at two (src/b.svelte:4:1)\n    at three (src/c.svelte:5:1)\n');
     for (let i = 0; i < 50; i++) t.write(`progress ${i}\n`);
-    expect(t.read()).toEqual(['Error: the cause', '    at one (src/a.svelte:3:1)', '    at two (src/b.svelte:4:1)', '… 46 lines omitted', 'progress 45', 'progress 46', 'progress 47', 'progress 48', 'progress 49']);
+    expect(t.read()).toEqual([
+      'Error: the cause',
+      '    at one (src/a.svelte:3:1)',
+      '    at two (src/b.svelte:4:1)',
+      '… 46 lines omitted',
+      'progress 45',
+      'progress 46',
+      'progress 47',
+      'progress 48',
+      'progress 49'
+    ]);
   });
 
   it('gives a line the same ending whether the blank after its limit arrives with it or later', () => {

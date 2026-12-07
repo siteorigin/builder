@@ -96,7 +96,9 @@ function current(defId: string, nodeId?: string): { snap: ProjectSnapshot; def: 
  * opened meanwhile (a confirmation left open while the project switched), which could share its IDs and revision.
  */
 const apply = (operations: EditOperation[], label: string, planned: ProjectSnapshot) =>
-  getState().snapshot?.workspaceKey === planned.workspaceKey ? applyOps(operations, label, undefined, planned.revision) : Promise.resolve(null);
+  getState().snapshot?.workspaceKey === planned.workspaceKey
+    ? applyOps(operations, label, undefined, planned.revision)
+    : Promise.resolve(null);
 
 /** Enter (not one that ends an input method's composition) and Escape, for a field that is not a DraftInput. */
 const keys = (on: { enter?: () => void; escape?: () => void }) => (e: KeyboardEvent<HTMLInputElement>) => {
@@ -108,7 +110,8 @@ const keys = (on: { enter?: () => void; escape?: () => void }) => (e: KeyboardEv
 const choiceKey = (c: BindChoice) => `${c.binding.$prop}:${c.binding.field ?? ''}`;
 
 /** One field's content as the project holds it now: where it comes from, or null when the node or field is gone. */
-const contentNow = (def: ComponentDefinition, node: GraphNode | undefined, field: DesignContent['field']) => (node ? (designContent(def, node).find((f) => f.field === field) ?? null) : null);
+const contentNow = (def: ComponentDefinition, node: GraphNode | undefined, field: DesignContent['field']) =>
+  node ? (designContent(def, node).find((f) => f.field === field) ?? null) : null;
 
 /**
  * Under one content field of a design's node: make a field fixed in the design one each placement fills in (a new
@@ -143,11 +146,22 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
     // The property chosen, as the project has it now: one removed or retyped since the menu was drawn is not offered.
     const choice = bindChoices(now.snap.state, now.def, now.node, field).find((c) => choiceKey(c) === key);
     if (!choice) return;
-    if (await apply([bindExistingOp(now.def, node.id, field, choice.binding)], `Show ${choice.label} in ${what.toLowerCase()}`, now.snap)) setOpen(false);
+    if (await apply([bindExistingOp(now.def, node.id, field, choice.binding)], `Show ${choice.label} in ${what.toLowerCase()}`, now.snap))
+      setOpen(false);
   };
   const chooser = choices.length > 0 && (
-    <Field label={content.source === 'design' ? 'Or show a property it has' : 'Show another property'} controlId={`${id}-use`} hint="Each placement then shows its own value of that property.">
-      <select id={`${id}-use`} className="select" aria-describedby={`${id}-use-note`} value="" onChange={(e) => e.target.value && void use(e.target.value)}>
+    <Field
+      label={content.source === 'design' ? 'Or show a property it has' : 'Show another property'}
+      controlId={`${id}-use`}
+      hint="Each placement then shows its own value of that property."
+    >
+      <select
+        id={`${id}-use`}
+        className="select"
+        aria-describedby={`${id}-use-note`}
+        value=""
+        onChange={(e) => e.target.value && void use(e.target.value)}
+      >
         <option value="">Choose a property…</option>
         {choices.map((c) => (
           <option key={choiceKey(c)} value={choiceKey(c)}>
@@ -160,7 +174,8 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
   if (content.source === 'default') {
     const unbind = () => {
       const now = current(def.id, node.id);
-      if (now && unchanged(now)) void apply([unbindOp(now.def, node.id, field)], `Make ${what.toLowerCase()} the same in every placement`, now.snap);
+      if (now && unchanged(now))
+        void apply([unbindOp(now.def, node.id, field)], `Make ${what.toLowerCase()} the same in every placement`, now.snap);
     };
     return (
       <div className="contract-bind" data-contract={field}>
@@ -198,7 +213,8 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
   return (
     <div className="contract-box" role="group" aria-labelledby={`${id}-title`} data-contract={field}>
       <p className="insp-note" id={`${id}-title`}>
-        <strong>Fill in {what.toLowerCase()} on each placement.</strong> Every placement starts with what it shows now, and can then change it in its Content.
+        <strong>Fill in {what.toLowerCase()} on each placement.</strong> Every placement starts with what it shows now, and can then change
+        it in its Content.
       </p>
       {full ? (
         <p className="insp-note muted">
@@ -206,7 +222,14 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
         </p>
       ) : (
         <Field label="Property name">
-          <input className="input" value={label} maxLength={PROPERTY_MAX} onChange={(e) => setLabel(e.target.value)} onKeyDown={keys({ enter: () => void create(), escape: () => setOpen(false) })} autoFocus />
+          <input
+            className="input"
+            value={label}
+            maxLength={PROPERTY_MAX}
+            onChange={(e) => setLabel(e.target.value)}
+            onKeyDown={keys({ enter: () => void create(), escape: () => setOpen(false) })}
+            autoFocus
+          />
         </Field>
       )}
       <div className="contract-actions">
@@ -264,7 +287,8 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
   return (
     <div className="contract-box" role="group" aria-labelledby={`${id}-title`} data-contract="table" data-expose-table={prop}>
       <p className="insp-note" id={`${id}-title`}>
-        <strong>Fill in {what} on each placement.</strong> Every placement starts with the table shown now, and can then change it in its Content.
+        <strong>Fill in {what} on each placement.</strong> Every placement starts with the table shown now, and can then change it in its
+        Content.
       </p>
       {full ? (
         <p className="insp-note muted">
@@ -272,7 +296,14 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
         </p>
       ) : (
         <Field label="Property name">
-          <input className="input" value={label} maxLength={PROPERTY_MAX} onChange={(e) => setLabel(e.target.value)} onKeyDown={keys({ enter: () => void create(), escape: () => setOpen(false) })} autoFocus />
+          <input
+            className="input"
+            value={label}
+            maxLength={PROPERTY_MAX}
+            onChange={(e) => setLabel(e.target.value)}
+            onKeyDown={keys({ enter: () => void create(), escape: () => setOpen(false) })}
+            autoFocus
+          />
         </Field>
       )}
       <div className="contract-actions">
@@ -293,12 +324,24 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
  * Under a tag each placement chooses (a choice property, or one field of an object property): make it the design's
  * own again, the one it shows now.
  */
-export function TagBindingControl({ def, node, binding }: { def: ComponentDefinition; node: GraphNode; binding: { $prop: string; field?: string } }) {
+export function TagBindingControl({
+  def,
+  node,
+  binding
+}: {
+  def: ComponentDefinition;
+  node: GraphNode;
+  binding: { $prop: string; field?: string };
+}) {
   const same = (b: unknown) => isBinding(b) && '$prop' in b && b.$prop === binding.$prop && b.field === binding.field;
   const unbind = () => {
     const now = current(def.id, node.id);
     if (now && same((now.node as { tag?: unknown } | undefined)?.tag))
-      void apply([{ type: 'node.setBinding', owner: { kind: 'component', id: def.id }, nodeId: node.id, field: 'tag', binding: null }], `Make ${nodeName(node).toLowerCase()} tag the same in every placement`, now.snap);
+      void apply(
+        [{ type: 'node.setBinding', owner: { kind: 'component', id: def.id }, nodeId: node.id, field: 'tag', binding: null }],
+        `Make ${nodeName(node).toLowerCase()} tag the same in every placement`,
+        now.snap
+      );
   };
   const label = propBindingSchema(def.properties, binding)?.label ?? binding.field ?? binding.$prop;
   return (
@@ -343,7 +386,21 @@ const requiredKey = (at: RequiredAt) => `${at.prop}:${at.field ?? ''}`;
  * value and for a computed list's fields, unless already on (a hand edit), so it can be turned off. Read-only, it only
  * says so.
  */
-function RequiredSwitch({ schema, at, name, readOnly, describedBy, onChange }: { schema: PropSchema; at: RequiredAt; name: string; readOnly: boolean; describedBy?: string; onChange: (on: boolean) => void }) {
+function RequiredSwitch({
+  schema,
+  at,
+  name,
+  readOnly,
+  describedBy,
+  onChange
+}: {
+  schema: PropSchema;
+  at: RequiredAt;
+  name: string;
+  readOnly: boolean;
+  describedBy?: string;
+  onChange: (on: boolean) => void;
+}) {
   const id = useId();
   const on = isRequired(schema, at.field);
   if (!on && !canRequire(schema, at.field)) return null;
@@ -373,7 +430,8 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
     setSaid(null);
     const key = requiredKey(at);
     const schema = now.def.properties[at.prop];
-    const label = at.field !== undefined && (schema.type === 'list' || schema.type === 'object') ? schema.fields[at.field].label : schema.label;
+    const label =
+      at.field !== undefined && (schema.type === 'list' || schema.type === 'object') ? schema.fields[at.field].label : schema.label;
     // Counted on the project the change is planned on, which it applies to or is refused for.
     const count = on ? placementsMissing(now.snap.state, now.def, at.prop, at.field) : 0;
     // Refused because the default itself is empty, say: said here, by the switch, rather than in a toast.
@@ -389,7 +447,8 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
   };
   // The note a Required switch's last use left, while it shows: the switch is described by it.
   const saidId = (at: RequiredAt) => `${id}-said-${requiredKey(at)}`;
-  const saidFor = (at: RequiredAt, schema: PropSchema) => (said?.key === requiredKey(at) && (said.refused || isRequired(schema, at.field)) ? saidId(at) : undefined);
+  const saidFor = (at: RequiredAt, schema: PropSchema) =>
+    said?.key === requiredKey(at) && (said.refused || isRequired(schema, at.field)) ? saidId(at) : undefined;
   const missingNote = (at: RequiredAt, schema: PropSchema) => {
     if (said?.key !== requiredKey(at)) return null;
     if (said.refused)
@@ -434,11 +493,21 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
   const shownNote = `${id}-shown`;
   const levelNote = `${id}-levels`;
   // A move the heading-level rule blocks (not the first row's up or the last row's down) says why, under the list.
-  const levelBlocked = entries.some(([prop], i) => (i > 0 && !movePropOp(def, prop, -1)) || (i < entries.length - 1 && !movePropOp(def, prop, 1)));
+  const levelBlocked = entries.some(
+    ([prop], i) => (i > 0 && !movePropOp(def, prop, -1)) || (i < entries.length - 1 && !movePropOp(def, prop, 1))
+  );
   return (
-    <Section title="Properties" id="def-properties" level={level} scope={entries.length ? tally(entries.length, 'property', 'properties') : undefined}>
+    <Section
+      title="Properties"
+      id="def-properties"
+      level={level}
+      scope={entries.length ? tally(entries.length, 'property', 'properties') : undefined}
+    >
       {entries.length === 0 ? (
-        <p className="insp-note muted">Every placement shows the same content. To let each placement fill something in, select a heading, text, image, button or icon and choose Fill in on each placement.</p>
+        <p className="insp-note muted">
+          Every placement shows the same content. To let each placement fill something in, select a heading, text, image, button or icon and
+          choose Fill in on each placement.
+        </p>
       ) : (
         <ul className="contract-list" aria-label={`Properties of ${def.name}`}>
           {entries.map(([prop, schema], i) => {
@@ -464,46 +533,54 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                     />
                   </div>
                   <RowActions label={`Actions for ${schema.label}`}>
-                  <Tooltip label="Move up">
-                    <button
-                      className="icon-btn md"
-                      aria-disabled={!up || undefined}
-                      aria-describedby={i > 0 && !up ? levelNote : undefined}
-                      aria-label={`Move ${schema.label} up`}
-                      onClick={() => up && move(prop, -1)}
-                    >
-                      <ArrowUp />
-                    </button>
-                  </Tooltip>
-                  <Tooltip label="Move down">
-                    <button
-                      className="icon-btn md"
-                      aria-disabled={!down || undefined}
-                      aria-describedby={i < entries.length - 1 && !down ? levelNote : undefined}
-                      aria-label={`Move ${schema.label} down`}
-                      onClick={() => down && move(prop, 1)}
-                    >
-                      <ArrowDown />
-                    </button>
-                  </Tooltip>
-                  <Tooltip label="Remove">
-                    <button
-                      className="icon-btn md"
-                      aria-disabled={uses.length > 0}
-                      aria-describedby={uses.length ? shownNote : undefined}
-                      aria-label={`Remove ${schema.label}`}
-                      onClick={() => uses.length === 0 && void remove(prop)}
-                    >
-                      <Trash2 />
-                    </button>
-                  </Tooltip>
+                    <Tooltip label="Move up">
+                      <button
+                        className="icon-btn md"
+                        aria-disabled={!up || undefined}
+                        aria-describedby={i > 0 && !up ? levelNote : undefined}
+                        aria-label={`Move ${schema.label} up`}
+                        onClick={() => up && move(prop, -1)}
+                      >
+                        <ArrowUp />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label="Move down">
+                      <button
+                        className="icon-btn md"
+                        aria-disabled={!down || undefined}
+                        aria-describedby={i < entries.length - 1 && !down ? levelNote : undefined}
+                        aria-label={`Move ${schema.label} down`}
+                        onClick={() => down && move(prop, 1)}
+                      >
+                        <ArrowDown />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label="Remove">
+                      <button
+                        className="icon-btn md"
+                        aria-disabled={uses.length > 0}
+                        aria-describedby={uses.length ? shownNote : undefined}
+                        aria-label={`Remove ${schema.label}`}
+                        onClick={() => uses.length === 0 && void remove(prop)}
+                      >
+                        <Trash2 />
+                      </button>
+                    </Tooltip>
                   </RowActions>
                 </div>
                 <div className="contract-row-line">
                   <span className="contract-meta">
-                    {TYPE_WORDS[schema.type] ?? schema.type} · {uses.length ? `shown by ${uses.join(', ')}` : <span className="contract-flag">not shown in the design</span>}
+                    {TYPE_WORDS[schema.type] ?? schema.type} ·{' '}
+                    {uses.length ? `shown by ${uses.join(', ')}` : <span className="contract-flag">not shown in the design</span>}
                   </span>
-                  <RequiredSwitch schema={schema} at={{ prop }} name={schema.label} readOnly={readOnly} describedBy={saidFor({ prop }, schema)} onChange={(on) => void require({ prop }, on)} />
+                  <RequiredSwitch
+                    schema={schema}
+                    at={{ prop }}
+                    name={schema.label}
+                    readOnly={readOnly}
+                    describedBy={saidFor({ prop }, schema)}
+                    onChange={(on) => void require({ prop }, on)}
+                  />
                 </div>
                 {missingNote({ prop }, schema)}
                 {schema.type === 'table' && state && (
@@ -512,20 +589,30 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                   </Disclosure>
                 )}
                 {requirableFields(schema).length > 0 && (
-                  <Disclosure className="contract-fields" summary={`${schema.type === 'list' ? `${schema.itemLabel} fields` : 'Fields'} (${requirableFields(schema).length})`}>
+                  <Disclosure
+                    className="contract-fields"
+                    summary={`${schema.type === 'list' ? `${schema.itemLabel} fields` : 'Fields'} (${requirableFields(schema).length})`}
+                  >
                     <ul className="contract-list" aria-label={`Fields of ${schema.label}`}>
                       {requirableFields(schema).map(([field, fs]) => (
                         <li key={field} className="contract-field" data-field={field}>
                           <span className="contract-field-name">
                             {fs.label} <span className="faint">· {TYPE_WORDS[fs.type] ?? fs.type}</span>
                           </span>
-                          <RequiredSwitch schema={schema} at={{ prop, field }} name={`${schema.label} → ${fs.label}`} readOnly={readOnly} describedBy={saidFor({ prop, field }, schema)} onChange={(on) => void require({ prop, field }, on)} />
+                          <RequiredSwitch
+                            schema={schema}
+                            at={{ prop, field }}
+                            name={`${schema.label} → ${fs.label}`}
+                            readOnly={readOnly}
+                            describedBy={saidFor({ prop, field }, schema)}
+                            onChange={(on) => void require({ prop, field }, on)}
+                          />
                           {missingNote({ prop, field }, schema)}
                         </li>
-                        ))}
-                      </ul>
-                    </Disclosure>
-                  )}
+                      ))}
+                    </ul>
+                  </Disclosure>
+                )}
               </li>
             );
           })}
@@ -541,7 +628,9 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
           Heading levels stay after the content they set on every placement, so some properties can’t move past them.
         </p>
       )}
-      {entries.length > 0 && <p className="insp-note muted">To add one, select a heading, text, image, button or icon and choose Fill in on each placement.</p>}
+      {entries.length > 0 && (
+        <p className="insp-note muted">To add one, select a heading, text, image, button or icon and choose Fill in on each placement.</p>
+      )}
     </Section>
   );
 }
@@ -554,13 +643,18 @@ export function PartSection({ def, node, level }: { def: ComponentDefinition; no
   if (isRoot || (!found && !canExposePart(def, node))) return null;
   const expose = () => {
     const now = current(def.id, node.id);
-    if (now?.node && canExposePart(now.def, now.node)) void apply([exposePartOp(now.snap.state, now.def, now.node, nodeName(now.node))], `Let placements style ${nodeName(node)}`, now.snap);
+    if (now?.node && canExposePart(now.def, now.node))
+      void apply([exposePartOp(now.snap.state, now.def, now.node, nodeName(now.node))], `Let placements style ${nodeName(node)}`, now.snap);
   };
   const remove = async () => {
     const now = current(def.id);
     const part = now && found && partOf(now.def, node.id);
     if (!now || !part) return;
-    const styled = instancesOf(now.snap.state, def.id).filter((p) => (p.node.overrides && Object.hasOwn(p.node.overrides, part.id)) || (p.node.itemOverrides && Object.hasOwn(p.node.itemOverrides, part.id))).length;
+    const styled = instancesOf(now.snap.state, def.id).filter(
+      (p) =>
+        (p.node.overrides && Object.hasOwn(p.node.overrides, part.id)) ||
+        (p.node.itemOverrides && Object.hasOwn(p.node.itemOverrides, part.id))
+    ).length;
     if (styled) {
       const ok = await confirmDialog({
         title: `Stop styling “${part.part.label}” on placements?`,
@@ -570,13 +664,26 @@ export function PartSection({ def, node, level }: { def: ComponentDefinition; no
       });
       if (!ok) return;
     }
-    void apply([{ type: 'component.removePart', definitionId: def.id, partId: part.id }], `Stop styling ${part.part.label} on placements`, now.snap);
+    void apply(
+      [{ type: 'component.removePart', definitionId: def.id, partId: part.id }],
+      `Stop styling ${part.part.label} on placements`,
+      now.snap
+    );
   };
   return (
-    <Section title="On each placement" id="def-part" level={level} scope={found ? `Styled as “${found.part.label}”` : 'Same in every placement'}>
+    <Section
+      title="On each placement"
+      id="def-part"
+      level={level}
+      scope={found ? `Styled as “${found.part.label}”` : 'Same in every placement'}
+    >
       {found ? (
         <>
-          <Field label="Part name" controlId={`${id}-part`} hint="Each placement can style this on its own, under this name in its Style section.">
+          <Field
+            label="Part name"
+            controlId={`${id}-part`}
+            hint="Each placement can style this on its own, under this name in its Style section."
+          >
             <DraftInput
               id={`${id}-part`}
               aria-describedby={`${id}-part-note`}
@@ -597,7 +704,9 @@ export function PartSection({ def, node, level }: { def: ComponentDefinition; no
         </>
       ) : (
         <>
-          <p className="insp-note muted">Its style is the same in every placement. Let each placement restyle it on its own, as a named part.</p>
+          <p className="insp-note muted">
+            Its style is the same in every placement. Let each placement restyle it on its own, as a named part.
+          </p>
           <button className="btn btn-sm" onClick={expose}>
             <Paintbrush aria-hidden="true" /> Let each placement style this
           </button>
@@ -616,7 +725,8 @@ export function useVariantStyle(def: ComponentDefinition): StyleTarget {
   return liveStyleTarget(def, stored ? { axis: stored.axis, variant: stored.variant } : null);
 }
 
-export const styleVariant = (def: ComponentDefinition, target: StyleTarget) => setState({ variantStyle: target ? { definitionId: def.id, ...target } : null });
+export const styleVariant = (def: ComponentDefinition, target: StyleTarget) =>
+  setState({ variantStyle: target ? { definitionId: def.id, ...target } : null });
 
 /**
  * A row's action buttons as one Tab stop: the arrow keys (and Home, End) move between them, unavailable ones included
@@ -632,7 +742,16 @@ function RowActions({ label, children }: { label: string; children: ReactNode })
     const buttons = [...(ref.current?.querySelectorAll('button') ?? [])];
     const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (from < 0) return;
-    const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? from + 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? from - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : null;
+    const to =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? from + 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? from - 1
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? buttons.length - 1
+              : null;
     if (to === null) return;
     e.preventDefault();
     const next = (to + buttons.length) % buttons.length;
@@ -640,14 +759,33 @@ function RowActions({ label, children }: { label: string; children: ReactNode })
     buttons[next]?.focus();
   };
   return (
-    <div ref={ref} className="contract-row-actions" role="toolbar" aria-label={label} onKeyDown={onKeyDown} onFocus={(e) => setAt(Math.max(0, [...(ref.current?.querySelectorAll('button') ?? [])].indexOf(e.target as Element as HTMLButtonElement)))}>
+    <div
+      ref={ref}
+      className="contract-row-actions"
+      role="toolbar"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      onFocus={(e) =>
+        setAt(Math.max(0, [...(ref.current?.querySelectorAll('button') ?? [])].indexOf(e.target as Element as HTMLButtonElement)))
+      }
+    >
       {children}
     </div>
   );
 }
 
 /** A one-line add: a name and an "Add …" button that names what it adds; Enter adds too. */
-function AddRow({ label, placeholder, button, onAdd }: { label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown> | null }) {
+function AddRow({
+  label,
+  placeholder,
+  button,
+  onAdd
+}: {
+  label: string;
+  placeholder: string;
+  button: string;
+  onAdd: (text: string) => Promise<unknown> | null;
+}) {
   const [text, setText] = useState('');
   const add = async () => {
     const sent = text;
@@ -657,7 +795,15 @@ function AddRow({ label, placeholder, button, onAdd }: { label: string; placehol
   };
   return (
     <div className="contract-add">
-      <input className="input sm" value={text} placeholder={placeholder} aria-label={label} maxLength={NAME_MAX} onChange={(e) => setText(e.target.value)} onKeyDown={keys({ enter: () => void add() })} />
+      <input
+        className="input sm"
+        value={text}
+        placeholder={placeholder}
+        aria-label={label}
+        maxLength={NAME_MAX}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={keys({ enter: () => void add() })}
+      />
       <button className="btn btn-sm" disabled={!text.trim()} onClick={() => void add()}>
         <Plus aria-hidden="true" /> {button}
       </button>
@@ -669,7 +815,15 @@ function AddRow({ label, placeholder, button, onAdd }: { label: string; placehol
  * The component's choices (Tone, Width) and the options of each (Light, Dark) that placements pick between: add,
  * rename, choose where placements start, remove, and pick an option to style.
  */
-export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinition; level: number; onStyle: (target: StyleTarget) => void }) {
+export function VariantsSection({
+  def,
+  level,
+  onStyle
+}: {
+  def: ComponentDefinition;
+  level: number;
+  onStyle: (target: StyleTarget) => void;
+}) {
   const id = useId();
   const [group, setGroup] = useState('');
   const [first, setFirst] = useState('');
@@ -694,7 +848,9 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
     const a = now && axesOf(now.def).find(([x]) => x === axis)?.[1];
     if (!now || !a) return;
     // Every placement shows one of its options, chosen or the default: each loses it, styles and all.
-    const showing = instancesOf(now.snap.state, def.id).filter((p) => selectedVariants(now.def, p.node.variants)[axis] !== undefined).length;
+    const showing = instancesOf(now.snap.state, def.id).filter(
+      (p) => selectedVariants(now.def, p.node.variants)[axis] !== undefined
+    ).length;
     if (showing) {
       const ok = await confirmDialog({
         title: `Remove “${label}”?`,
@@ -718,7 +874,9 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
     const showing = instancesOf(now.snap.state, def.id).filter((p) => selectedVariants(now.def, p.node.variants)[axis] === option).length;
     const rest = Object.keys(a.options).filter((o) => o !== option);
     if (showing) {
-      const after = rest.length ? `the ${a.label.toLowerCase()} default, ${a.options[a.default === option ? rest[0] : a.default].label}, instead` : `no ${a.label.toLowerCase()} at all, since it is the last option`;
+      const after = rest.length
+        ? `the ${a.label.toLowerCase()} default, ${a.options[a.default === option ? rest[0] : a.default].label}, instead`
+        : `no ${a.label.toLowerCase()} at all, since it is the last option`;
       const ok = await confirmDialog({
         title: `Remove “${label}”?`,
         body: `${showing === 1 ? 'One placement shows' : `${showing} placements show`} it, and will show ${after}. Undo brings it back.`,
@@ -730,8 +888,19 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
     void apply([removeVariantOp(now.def, axis, option)], `Remove ${label} option`, now.snap);
   };
   return (
-    <Section title="Variants" id="def-variants" level={level} keepMounted scope={axes.length ? tally(axes.length, 'choice', 'choices') : undefined}>
-      {axes.length === 0 && <p className="insp-note muted">Choices each placement makes about how it looks, such as a Tone of Light or Dark. Style an option with its paintbrush, or under Style.</p>}
+    <Section
+      title="Variants"
+      id="def-variants"
+      level={level}
+      keepMounted
+      scope={axes.length ? tally(axes.length, 'choice', 'choices') : undefined}
+    >
+      {axes.length === 0 && (
+        <p className="insp-note muted">
+          Choices each placement makes about how it looks, such as a Tone of Light or Dark. Style an option with its paintbrush, or under
+          Style.
+        </p>
+      )}
       {axes.map(([axis, a]) => (
         <div key={axis} className="contract-group" role="group" aria-label={`${a.label} choice`} data-axis={axis}>
           <div className="field">
@@ -777,7 +946,12 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
                     {styled && <span className="contract-meta">Has its own styles</span>}
                   </div>
                   <Tooltip label={styling ? 'Styling this option' : 'Style this option'}>
-                    <button className="icon-btn md" aria-pressed={styling} aria-label={`Style ${o.label}`} onClick={() => onStyle(styling ? null : { axis, variant: option })}>
+                    <button
+                      className="icon-btn md"
+                      aria-pressed={styling}
+                      aria-label={`Style ${o.label}`}
+                      onClick={() => onStyle(styling ? null : { axis, variant: option })}
+                    >
                       <Paintbrush />
                     </button>
                   </Tooltip>
@@ -790,7 +964,12 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
               );
             })}
           </ul>
-          <AddRow label={`New ${a.label.toLowerCase()} option`} placeholder="New option" button="Add option" onAdd={(text) => run((d, snap) => addVariantOp(snap.state, d, axis, text), `Add ${text.trim()} option`)} />
+          <AddRow
+            label={`New ${a.label.toLowerCase()} option`}
+            placeholder="New option"
+            button="Add option"
+            onAdd={(text) => run((d, snap) => addVariantOp(snap.state, d, axis, text), `Add ${text.trim()} option`)}
+          />
           {Object.keys(a.options).length > 1 && (
             <Field label="Each placement starts on" controlId={`${id}-${axis}-default`}>
               <select
@@ -817,9 +996,25 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
         <div className="field-label" id={`${id}-new`}>
           {axes.length ? 'Another choice' : 'New choice'}
         </div>
-        <input className="input sm" value={group} placeholder="Choice, e.g. Tone" aria-label="Name of the choice" maxLength={CHOICE_MAX} onChange={(e) => setGroup(e.target.value)} onKeyDown={keys({ enter: () => void addGroup() })} />
+        <input
+          className="input sm"
+          value={group}
+          placeholder="Choice, e.g. Tone"
+          aria-label="Name of the choice"
+          maxLength={CHOICE_MAX}
+          onChange={(e) => setGroup(e.target.value)}
+          onKeyDown={keys({ enter: () => void addGroup() })}
+        />
         <div className="contract-add">
-          <input className="input sm" value={first} placeholder="First option, e.g. Light" aria-label="Its first option" maxLength={NAME_MAX} onChange={(e) => setFirst(e.target.value)} onKeyDown={keys({ enter: () => void addGroup() })} />
+          <input
+            className="input sm"
+            value={first}
+            placeholder="First option, e.g. Light"
+            aria-label="Its first option"
+            maxLength={NAME_MAX}
+            onChange={(e) => setFirst(e.target.value)}
+            onKeyDown={keys({ enter: () => void addGroup() })}
+          />
           <button className="btn btn-sm" disabled={!group.trim() || !first.trim()} onClick={() => void addGroup()}>
             <Plus aria-hidden="true" /> Add choice
           </button>
@@ -830,7 +1025,8 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
 }
 
 /** A design node as a selection of the component's own design, for where a new slot goes. */
-const designRef = (def: ComponentDefinition, node: GraphNode | undefined) => (node ? { owner: { kind: 'component' as const, id: def.id }, instancePath: [], nodeId: node.id } : null);
+const designRef = (def: ComponentDefinition, node: GraphNode | undefined) =>
+  node ? { owner: { kind: 'component' as const, id: def.id }, instancePath: [], nodeId: node.id } : null;
 
 /**
  * The places where each placement puts content of its own: declare one (with its placeholder inside the selected
@@ -850,7 +1046,8 @@ export function SlotsSection({ def, node, level }: { def: ComponentDefinition; n
     if (!at) return undefined;
     const owner = { kind: 'component' as const, id: def.id };
     for (const n of Object.values(def.tree!.nodes)) {
-      if ('children' in n && Array.isArray(n.children) && n.children.includes(at)) return slotPlaceWords(state, { owner, parentId: n.id } as InsertAt);
+      if ('children' in n && Array.isArray(n.children) && n.children.includes(at))
+        return slotPlaceWords(state, { owner, parentId: n.id } as InsertAt);
       // Passed on into a slot of a component placed in the design: "Section’s Content", as the add hint says it.
       const inner = n.kind === 'instance' ? Object.entries(n.slots ?? {}).find(([, ids]) => ids.includes(at))?.[0] : undefined;
       if (inner) return slotPlaceWords(state, { owner, parentId: n.id, slot: inner } as InsertAt);
@@ -860,17 +1057,47 @@ export function SlotsSection({ def, node, level }: { def: ComponentDefinition; n
   // Shown on every element of the design, the slots are still the whole component's, not the selected element's.
   const inner = !!node && def.tree.rootIds[0] !== node.id;
   return (
-    <Section title="Slots" id="def-slots" level={level} keepMounted scope={names.length ? `${tally(names.length, 'slot', 'slots')}${inner ? ' in the component' : ''}` : undefined}>
-      {names.length === 0 && <p className="insp-note muted">Places where each placement puts content of its own, such as a card’s body or a hero’s buttons. Choose what each takes and how many.</p>}
+    <Section
+      title="Slots"
+      id="def-slots"
+      level={level}
+      keepMounted
+      scope={names.length ? `${tally(names.length, 'slot', 'slots')}${inner ? ' in the component' : ''}` : undefined}
+    >
+      {names.length === 0 && (
+        <p className="insp-note muted">
+          Places where each placement puts content of its own, such as a card’s body or a hero’s buttons. Choose what each takes and how
+          many.
+        </p>
+      )}
       {names.map((name) => (
-        <SlotGroup key={name} def={def} name={name} decl={def.slots![name]} placedIn={placedIn(name)} filledIn={slotFilledIn(state, def, name)} />
+        <SlotGroup
+          key={name}
+          def={def}
+          name={name}
+          decl={def.slots![name]}
+          placedIn={placedIn(name)}
+          filledIn={slotFilledIn(state, def, name)}
+        />
       ))}
       <NewSlot def={def} node={node} />
     </Section>
   );
 }
 
-function SlotGroup({ def, name, decl, placedIn, filledIn }: { def: ComponentDefinition; name: string; decl: SlotDef; placedIn?: string; filledIn: string[] }) {
+function SlotGroup({
+  def,
+  name,
+  decl,
+  placedIn,
+  filledIn
+}: {
+  def: ComponentDefinition;
+  name: string;
+  decl: SlotDef;
+  placedIn?: string;
+  filledIn: string[];
+}) {
   const state = useStore((s) => s.snapshot?.state);
   const [editing, setEditing] = useState(false);
   const pencil = useRef<HTMLButtonElement>(null);
@@ -892,8 +1119,13 @@ function SlotGroup({ def, name, decl, placedIn, filledIn }: { def: ComponentDefi
     // with a way to it, and can remove the slot together with that content. It also says why a removal that would hide
     // content of another slot can't be made yet.
     const plan = planSlotRemoval(now.snap.state, def.id, name);
-    if (plan && (plan.rows.length || plan.problem)) return void setState({ modal: { kind: 'removal-review', opening: now.snap.workspaceKey, definitionId: def.id, slot: name } });
-    void apply([removeSlotOp(now.def, name)], `Remove ${typeof decl.label === 'string' && decl.label.trim() ? decl.label : name} slot`, now.snap);
+    if (plan && (plan.rows.length || plan.problem))
+      return void setState({ modal: { kind: 'removal-review', opening: now.snap.workspaceKey, definitionId: def.id, slot: name } });
+    void apply(
+      [removeSlotOp(now.def, name)],
+      `Remove ${typeof decl.label === 'string' && decl.label.trim() ? decl.label : name} slot`,
+      now.snap
+    );
   };
   if (damaged)
     return (
@@ -920,7 +1152,13 @@ function SlotGroup({ def, name, decl, placedIn, filledIn }: { def: ComponentDefi
           </span>
         </div>
         <Tooltip label="Edit slot" state="Rename it, or change what it takes">
-          <button ref={pencil} className="icon-btn sm" aria-expanded={editing} aria-label={`Edit ${decl.label}`} onClick={() => setEditing((o) => !o)}>
+          <button
+            ref={pencil}
+            className="icon-btn sm"
+            aria-expanded={editing}
+            aria-label={`Edit ${decl.label}`}
+            onClick={() => setEditing((o) => !o)}
+          >
             <Pencil />
           </button>
         </Tooltip>
@@ -950,21 +1188,28 @@ function SlotForm({ def, name, decl, onDone }: { def: ComponentDefinition; name:
   const [saving, setSaving] = useState(false);
   const problem = slotDraftProblem(draft);
   const set = (patch: Partial<SlotDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const toggle = <T extends string>(list: T[], value: T, on: boolean) => (on ? [...list.filter((x) => x !== value), value] : list.filter((x) => x !== value));
+  const toggle = <T extends string>(list: T[], value: T, on: boolean) =>
+    on ? [...list.filter((x) => x !== value), value] : list.filter((x) => x !== value);
   const form = useRef<HTMLDivElement>(null);
   const save = async () => {
     setTried(true);
     // Refused here: the author is taken to the field that says why, which may be far above Save.
     if (problem) {
-      const field = form.current?.querySelector<HTMLInputElement>(draft.label.trim() ? `#${CSS.escape(`${id}-max`)}` : `#${CSS.escape(`${id}-name`)}`);
+      const field = form.current?.querySelector<HTMLInputElement>(
+        draft.label.trim() ? `#${CSS.escape(`${id}-max`)}` : `#${CSS.escape(`${id}-name`)}`
+      );
       field?.focus();
-      field?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      field?.scrollIntoView({
+        block: 'center',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+      });
       return;
     }
     if (saving) return;
     const now = current(def.id);
     const d = now && declaredSlot(now.def, name);
-    if (!now || !d) return void toast(`The “${base.label}” slot has been removed, so there is nothing to save. Undo brings it back.`, 'error');
+    if (!now || !d)
+      return void toast(`The “${base.label}” slot has been removed, so there is nothing to save. Undo brings it back.`, 'error');
     // Changed elsewhere since the form opened: what the author left alone follows it, and a part both changed is shown
     // to the author before anything is saved.
     const moved = rebaseSlotDraft(draft, base, d);
@@ -978,12 +1223,22 @@ function SlotForm({ def, name, decl, onDone }: { def: ComponentDefinition; name:
     setSaving(false);
     if (done) onDone();
   };
-  const kindBox = <T extends string>(legend: string, all: readonly T[], words: Partial<Record<T, string>>, chosen: T[], key: 'categories' | 'primitives') => (
+  const kindBox = <T extends string>(
+    legend: string,
+    all: readonly T[],
+    words: Partial<Record<T, string>>,
+    chosen: T[],
+    key: 'categories' | 'primitives'
+  ) => (
     <fieldset className="slot-kinds">
       <legend className="field-label">{legend}</legend>
       {all.map((k) => (
         <label key={k}>
-          <input type="checkbox" checked={chosen.includes(k)} onChange={(e) => set({ [key]: toggle(chosen, k, e.target.checked) } as Partial<SlotDraft>)} />
+          <input
+            type="checkbox"
+            checked={chosen.includes(k)}
+            onChange={(e) => set({ [key]: toggle(chosen, k, e.target.checked) } as Partial<SlotDraft>)}
+          />
           <span>{words[k] ?? k}</span>
         </label>
       ))}
@@ -995,13 +1250,37 @@ function SlotForm({ def, name, decl, onDone }: { def: ComponentDefinition; name:
         <strong>Edit “{base.label}”</strong>
       </p>
       <Field label="Name" error={tried && problem && !draft.label.trim() ? problem : undefined}>
-        <input id={`${id}-name`} className="input" value={draft.label} maxLength={SLOT_LABEL_MAX} onChange={(e) => set({ label: e.target.value })} onKeyDown={keys({ enter: () => void save(), escape: onDone })} autoFocus />
+        <input
+          id={`${id}-name`}
+          className="input"
+          value={draft.label}
+          maxLength={SLOT_LABEL_MAX}
+          onChange={(e) => set({ label: e.target.value })}
+          onKeyDown={keys({ enter: () => void save(), escape: onDone })}
+          autoFocus
+        />
       </Field>
       <Field label="What belongs there" controlId={`${id}-desc`} hint="For you and the AI, when filling it in.">
         {/* Counted inside its box, as DraftInput counts (#1186), so the hint stays under it. */}
-        <span className="field-counted box" style={{ '--count-ch': `${SLOT_DESCRIPTION_MAX} / ${SLOT_DESCRIPTION_MAX}`.length, '--field-rows': SLOT_DESCRIPTION_MAX >= 300 ? 4 : 3 } as CSSProperties}>
+        <span
+          className="field-counted box"
+          style={
+            {
+              '--count-ch': `${SLOT_DESCRIPTION_MAX} / ${SLOT_DESCRIPTION_MAX}`.length,
+              '--field-rows': SLOT_DESCRIPTION_MAX >= 300 ? 4 : 3
+            } as CSSProperties
+          }
+        >
           <span className="field-frame">
-            <textarea id={`${id}-desc`} className="textarea" rows={2} value={draft.description} maxLength={SLOT_DESCRIPTION_MAX} aria-describedby={`${id}-desc-count ${id}-desc-note`} onChange={(e) => set({ description: e.target.value })} />
+            <textarea
+              id={`${id}-desc`}
+              className="textarea"
+              rows={2}
+              value={draft.description}
+              maxLength={SLOT_DESCRIPTION_MAX}
+              aria-describedby={`${id}-desc-count ${id}-desc-note`}
+              onChange={(e) => set({ description: e.target.value })}
+            />
             <div className="field-count" id={`${id}-desc-count`}>
               {draft.description.length} / {SLOT_DESCRIPTION_MAX}
             </div>
@@ -1024,11 +1303,26 @@ function SlotForm({ def, name, decl, onDone }: { def: ComponentDefinition; name:
         <>
           {kindBox<ComponentCategory>('Components', SLOT_CATEGORIES, SLOT_CATEGORY_LABELS, draft.categories, 'categories')}
           {kindBox<SlotPrimitive>('Elements', SLOT_PRIMITIVES, SLOT_PRIMITIVE_LABELS, draft.primitives, 'primitives')}
-          {!draft.categories.length && !draft.primitives.length && !draft.componentIds.length && <p className="insp-note muted">Nothing checked: the slot takes nothing.</p>}
+          {!draft.categories.length && !draft.primitives.length && !draft.componentIds.length && (
+            <p className="insp-note muted">Nothing checked: the slot takes nothing.</p>
+          )}
         </>
       )}
-      <Field label="Holds at most" hint="Blank for no limit. 0 keeps it empty." error={tried && problem && draft.label.trim() ? problem : undefined}>
-        <input id={`${id}-max`} className="input" inputMode="numeric" placeholder="No limit" value={draft.max} maxLength={4} onChange={(e) => set({ max: e.target.value })} onKeyDown={keys({ enter: () => void save(), escape: onDone })} />
+      <Field
+        label="Holds at most"
+        hint="Blank for no limit. 0 keeps it empty."
+        error={tried && problem && draft.label.trim() ? problem : undefined}
+      >
+        <input
+          id={`${id}-max`}
+          className="input"
+          inputMode="numeric"
+          placeholder="No limit"
+          value={draft.max}
+          maxLength={4}
+          onChange={(e) => set({ max: e.target.value })}
+          onKeyDown={keys({ enter: () => void save(), escape: onDone })}
+        />
       </Field>
       {tried && problem && (
         <p className="sr-only" role="alert">
@@ -1078,8 +1372,23 @@ function NewSlot({ def, node }: { def: ComponentDefinition; node?: GraphNode }) 
         {Object.keys(def.slots ?? {}).length ? 'Another slot' : 'New slot'}
       </div>
       <div className="contract-add">
-        <input className="input sm" value={label} placeholder="Slot, e.g. Buttons" aria-label="Name of the new slot" aria-describedby={`${id}-where`} maxLength={SLOT_LABEL_MAX} disabled={!at} onChange={(e) => setLabel(e.target.value)} onKeyDown={keys({ enter: () => void add() })} />
-        <button className="btn btn-sm" disabled={!at || !label.trim()} aria-describedby={at ? undefined : `${id}-where`} onClick={() => void add()}>
+        <input
+          className="input sm"
+          value={label}
+          placeholder="Slot, e.g. Buttons"
+          aria-label="Name of the new slot"
+          aria-describedby={`${id}-where`}
+          maxLength={SLOT_LABEL_MAX}
+          disabled={!at}
+          onChange={(e) => setLabel(e.target.value)}
+          onKeyDown={keys({ enter: () => void add() })}
+        />
+        <button
+          className="btn btn-sm"
+          disabled={!at || !label.trim()}
+          aria-describedby={at ? undefined : `${id}-where`}
+          onClick={() => void add()}
+        >
           <Plus aria-hidden="true" /> Add slot
         </button>
       </div>
@@ -1094,7 +1403,15 @@ function NewSlot({ def, node }: { def: ComponentDefinition; node?: GraphNode }) 
  * Which look the Style section styles: the base design, or one option of a choice. Disabled, with the reason, for a
  * node no look can style (a repeat or a slot), whatever look is chosen.
  */
-export function StyleTargetField({ def, target, disabledReason }: { def: ComponentDefinition; target: StyleTarget; disabledReason?: string }) {
+export function StyleTargetField({
+  def,
+  target,
+  disabledReason
+}: {
+  def: ComponentDefinition;
+  target: StyleTarget;
+  disabledReason?: string;
+}) {
   const id = useId();
   const axes = axesOf(def);
   if (!axes.length) return null;

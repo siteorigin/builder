@@ -43,7 +43,14 @@ function draw(i: number, width: number, height: number): Buffer {
   const r = () => next() / 0xffffffff;
   const top = [80 + r() * 140, 90 + r() * 130, 120 + r() * 120];
   const bottom = [30 + r() * 120, 40 + r() * 110, 20 + r() * 90];
-  const waves = Array.from({ length: 6 }, () => ({ fx: 0.002 + r() * 0.03, fy: 0.002 + r() * 0.03, px: r() * 6.28, py: r() * 6.28, a: 6 + r() * 18, c: Math.floor(r() * 3) }));
+  const waves = Array.from({ length: 6 }, () => ({
+    fx: 0.002 + r() * 0.03,
+    fy: 0.002 + r() * 0.03,
+    px: r() * 6.28,
+    py: r() * 6.28,
+    a: 6 + r() * 18,
+    c: Math.floor(r() * 3)
+  }));
   const fine = Array.from({ length: 3 }, () => ({ f: 0.15 + r() * 0.6, p: r() * 6.28, a: 2 + r() * 5 }));
   const colX = waves.map((w) => Float32Array.from({ length: width }, (_, x) => Math.sin(x * w.fx + w.px)));
   const colY = waves.map((w) => Float32Array.from({ length: height }, (_, y) => Math.sin(y * w.fy + w.py)));
@@ -79,7 +86,10 @@ function draw(i: number, width: number, height: number): Buffer {
  */
 export async function scenarioPhotos(): Promise<{ dir: string; files: string[]; hash: string }> {
   const sharp = (await import('sharp')).default;
-  const key = createHash('sha256').update(`${RECIPE}:${PHOTO_COUNT}:${PHOTO_WIDTH}x${PHOTO_HEIGHT}:${sharp.versions.vips}:${sharp.versions.sharp ?? ''}`).digest('hex').slice(0, 12);
+  const key = createHash('sha256')
+    .update(`${RECIPE}:${PHOTO_COUNT}:${PHOTO_WIDTH}x${PHOTO_HEIGHT}:${sharp.versions.vips}:${sharp.versions.sharp ?? ''}`)
+    .digest('hex')
+    .slice(0, 12);
   const dir = join(ROOT, '.tmp', 'perf', 'photos', key);
   const names = Array.from({ length: PHOTO_COUNT }, (_, n) => photoSpec(n + 1).name);
   if (!existsSync(dir)) {
@@ -90,7 +100,9 @@ export async function scenarioPhotos(): Promise<{ dir: string; files: string[]; 
       const spec = photoSpec(i);
       // A portrait shot is stored as the sensor saw it, on its side, and shown upright by its orientation (6).
       const img = sharp(draw(i, PHOTO_WIDTH, PHOTO_HEIGHT), { raw: { width: PHOTO_WIDTH, height: PHOTO_HEIGHT, channels: 3 } });
-      const exif = { IFD0: { Make: 'Benchmark', Model: 'Photo 12MP', ...(spec.credited ? { Artist: 'Ana Field', Copyright: '© 2026 Ana Field' } : {}) } };
+      const exif = {
+        IFD0: { Make: 'Benchmark', Model: 'Photo 12MP', ...(spec.credited ? { Artist: 'Ana Field', Copyright: '© 2026 Ana Field' } : {}) }
+      };
       const bytes = await img
         .withIccProfile('p3')
         .withExif(exif)
@@ -103,9 +115,15 @@ export async function scenarioPhotos(): Promise<{ dir: string; files: string[]; 
     renameSync(part, dir);
   }
   const listed = readdirSync(dir).filter((f) => names.includes(f));
-  if (listed.length !== PHOTO_COUNT) throw new Error(`The scenario's photos in ${dir} are incomplete: remove the folder to draw them again.`);
+  if (listed.length !== PHOTO_COUNT)
+    throw new Error(`The scenario's photos in ${dir} are incomplete: remove the folder to draw them again.`);
   const hash = createHash('sha256');
-  for (const name of names) hash.update(name).update('\0').update(readFileSync(join(dir, name))).update('\0');
+  for (const name of names)
+    hash
+      .update(name)
+      .update('\0')
+      .update(readFileSync(join(dir, name)))
+      .update('\0');
   return { dir, files: names.map((n) => join(dir, n)), hash: hash.digest('hex').slice(0, 16) };
 }
 
@@ -119,7 +137,8 @@ const SIPS = '/usr/bin/sips';
  * the app converts HEIC with.
  */
 export async function scenarioHeicPhotos(): Promise<{ dir: string; files: string[]; hash: string }> {
-  if (process.platform !== 'darwin' || !existsSync(SIPS)) throw new Error('The HEIC photos are made with macOS’s sips, and only macOS can import them: run importHeic on a Mac.');
+  if (process.platform !== 'darwin' || !existsSync(SIPS))
+    throw new Error('The HEIC photos are made with macOS’s sips, and only macOS can import them: run importHeic on a Mac.');
   const jpegs = await scenarioPhotos();
   const version = execFileSync(SIPS, ['--version'], { encoding: 'utf8' }).trim();
   const key = createHash('sha256').update(`heic:${jpegs.hash}:${version}`).digest('hex').slice(0, 12);
@@ -129,14 +148,21 @@ export async function scenarioHeicPhotos(): Promise<{ dir: string; files: string
     const part = `${dir}.part-${process.pid}`;
     rmSync(part, { recursive: true, force: true });
     mkdirSync(part, { recursive: true });
-    for (const [n, jpeg] of jpegs.files.entries()) execFileSync(SIPS, ['-s', 'format', 'heic', jpeg, '--out', join(part, names[n])], { stdio: 'ignore' });
+    for (const [n, jpeg] of jpegs.files.entries())
+      execFileSync(SIPS, ['-s', 'format', 'heic', jpeg, '--out', join(part, names[n])], { stdio: 'ignore' });
     rmSync(dir, { recursive: true, force: true });
     renameSync(part, dir);
   }
   const listed = readdirSync(dir).filter((f) => names.includes(f));
-  if (listed.length !== PHOTO_COUNT) throw new Error(`The scenario's HEIC photos in ${dir} are incomplete: remove the folder to make them again.`);
+  if (listed.length !== PHOTO_COUNT)
+    throw new Error(`The scenario's HEIC photos in ${dir} are incomplete: remove the folder to make them again.`);
   const hash = createHash('sha256');
-  for (const name of names) hash.update(name).update('\0').update(readFileSync(join(dir, name))).update('\0');
+  for (const name of names)
+    hash
+      .update(name)
+      .update('\0')
+      .update(readFileSync(join(dir, name)))
+      .update('\0');
   return { dir, files: names.map((n) => join(dir, n)), hash: hash.digest('hex').slice(0, 16) };
 }
 
@@ -167,7 +193,12 @@ export async function galleryPhotos(): Promise<{ dir: string; photos: GalleryPho
   const sharp = (await import('sharp')).default;
   const { renderVariants, VARIANT_WIDTHS } = await import('../../src/main/project/image-variants');
   const { COPY_EXTENSIONS } = await import('../../src/shared/picture-formats');
-  const key = createHash('sha256').update(`gallery:${GALLERY_RECIPE}:${GALLERY_COUNT}:${GALLERY_WIDTH}x${GALLERY_HEIGHT}:${VARIANT_WIDTHS.join(',')}:${sharp.versions.vips}:${sharp.versions.sharp ?? ''}`).digest('hex').slice(0, 12);
+  const key = createHash('sha256')
+    .update(
+      `gallery:${GALLERY_RECIPE}:${GALLERY_COUNT}:${GALLERY_WIDTH}x${GALLERY_HEIGHT}:${VARIANT_WIDTHS.join(',')}:${sharp.versions.vips}:${sharp.versions.sharp ?? ''}`
+    )
+    .digest('hex')
+    .slice(0, 12);
   const dir = join(ROOT, '.tmp', 'perf', 'photos', `${key}-gallery`);
   const manifest = join(dir, 'gallery.json');
   if (!existsSync(manifest)) {
@@ -176,7 +207,9 @@ export async function galleryPhotos(): Promise<{ dir: string; photos: GalleryPho
     mkdirSync(part, { recursive: true });
     const photos: GalleryPhoto[] = [];
     for (let i = 1; i <= GALLERY_COUNT; i++) {
-      const data = await sharp(draw(100 + i, GALLERY_WIDTH, GALLERY_HEIGHT), { raw: { width: GALLERY_WIDTH, height: GALLERY_HEIGHT, channels: 3 } })
+      const data = await sharp(draw(100 + i, GALLERY_WIDTH, GALLERY_HEIGHT), {
+        raw: { width: GALLERY_WIDTH, height: GALLERY_HEIGHT, channels: 3 }
+      })
         .jpeg({ quality: 82 })
         .toBuffer();
       // As planStore names a stored picture and its copies (src/main/project/assets.ts).
@@ -188,7 +221,13 @@ export async function galleryPhotos(): Promise<{ dir: string; photos: GalleryPho
         writeFileSync(join(part, name), v.data);
         variants.push({ width: v.width, file: `static/assets/${name}` });
       }
-      photos.push({ name: `Gallery photo ${String(i).padStart(2, '0')}`, file: `static/assets/${stem}.jpg`, width: GALLERY_WIDTH, height: GALLERY_HEIGHT, variants });
+      photos.push({
+        name: `Gallery photo ${String(i).padStart(2, '0')}`,
+        file: `static/assets/${stem}.jpg`,
+        width: GALLERY_WIDTH,
+        height: GALLERY_HEIGHT,
+        variants
+      });
     }
     writeFileSync(join(part, 'gallery.json'), JSON.stringify(photos, null, 2) + '\n');
     rmSync(dir, { recursive: true, force: true });
@@ -196,7 +235,13 @@ export async function galleryPhotos(): Promise<{ dir: string; photos: GalleryPho
   }
   const photos = JSON.parse(readFileSync(manifest, 'utf8')) as GalleryPhoto[];
   const hash = createHash('sha256');
-  for (const p of photos) for (const f of [p.file, ...p.variants.map((v) => v.file)]) hash.update(f).update('\0').update(readFileSync(join(dir, f.replace(/^static\/assets\//, '')))).update('\0');
+  for (const p of photos)
+    for (const f of [p.file, ...p.variants.map((v) => v.file)])
+      hash
+        .update(f)
+        .update('\0')
+        .update(readFileSync(join(dir, f.replace(/^static\/assets\//, ''))))
+        .update('\0');
   return { dir, photos, hash: hash.digest('hex').slice(0, 16) };
 }
 
@@ -214,7 +259,10 @@ export const syncPhotoName = (i: number) => `sync-photo-${String(i).padStart(2, 
 
 export async function syncPhotos(): Promise<{ dir: string; files: string[]; hash: string }> {
   const sharp = (await import('sharp')).default;
-  const key = createHash('sha256').update(`sync:${SYNC_RECIPE}:${SYNC_PHOTO_COUNT}:${PHOTO_WIDTH}x${PHOTO_HEIGHT}:${sharp.versions.vips}:${sharp.versions.sharp ?? ''}`).digest('hex').slice(0, 12);
+  const key = createHash('sha256')
+    .update(`sync:${SYNC_RECIPE}:${SYNC_PHOTO_COUNT}:${PHOTO_WIDTH}x${PHOTO_HEIGHT}:${sharp.versions.vips}:${sharp.versions.sharp ?? ''}`)
+    .digest('hex')
+    .slice(0, 12);
   const dir = join(ROOT, '.tmp', 'perf', 'photos', `${key}-sync`);
   const names = Array.from({ length: SYNC_PHOTO_COUNT }, (_, n) => syncPhotoName(n + 1));
   if (!existsSync(dir)) {
@@ -222,7 +270,9 @@ export async function syncPhotos(): Promise<{ dir: string; files: string[]; hash
     rmSync(part, { recursive: true, force: true });
     mkdirSync(part, { recursive: true });
     for (let i = 1; i <= SYNC_PHOTO_COUNT; i++) {
-      const bytes = await sharp(draw(200 + i, PHOTO_WIDTH, PHOTO_HEIGHT), { raw: { width: PHOTO_WIDTH, height: PHOTO_HEIGHT, channels: 3 } })
+      const bytes = await sharp(draw(200 + i, PHOTO_WIDTH, PHOTO_HEIGHT), {
+        raw: { width: PHOTO_WIDTH, height: PHOTO_HEIGHT, channels: 3 }
+      })
         .jpeg({ quality: 90 })
         .toBuffer();
       writeFileSync(join(part, syncPhotoName(i)), bytes);
@@ -231,9 +281,15 @@ export async function syncPhotos(): Promise<{ dir: string; files: string[]; hash
     renameSync(part, dir);
   }
   const listed = readdirSync(dir).filter((f) => names.includes(f));
-  if (listed.length !== SYNC_PHOTO_COUNT) throw new Error(`The scenario's sync photos in ${dir} are incomplete: remove the folder to draw them again.`);
+  if (listed.length !== SYNC_PHOTO_COUNT)
+    throw new Error(`The scenario's sync photos in ${dir} are incomplete: remove the folder to draw them again.`);
   const hash = createHash('sha256');
-  for (const name of names) hash.update(name).update('\0').update(readFileSync(join(dir, name))).update('\0');
+  for (const name of names)
+    hash
+      .update(name)
+      .update('\0')
+      .update(readFileSync(join(dir, name)))
+      .update('\0');
   return { dir, files: names.map((n) => join(dir, n)), hash: hash.digest('hex').slice(0, 16) };
 }
 
@@ -279,7 +335,13 @@ export async function libraryPhotos(): Promise<{ photos: LibraryPhoto[]; favicon
   const photos = jpegs.files.map((f, n): LibraryPhoto => {
     const i = n + 1;
     const located = i % 2 === 1;
-    return { name: `Library photo ${two(i)}`, file: `static/assets/library-photo-${two(i)}.jpg`, bytes: withXmpSegment(readFileSync(f), xmpPacket(i, located ? 'Cape Town' : null)), located, turned: photoSpec(i).turned };
+    return {
+      name: `Library photo ${two(i)}`,
+      file: `static/assets/library-photo-${two(i)}.jpg`,
+      bytes: withXmpSegment(readFileSync(f), xmpPacket(i, located ? 'Cape Town' : null)),
+      located,
+      turned: photoSpec(i).turned
+    };
   });
   const favicon = { file: 'static/assets/perf-large-favicon.jpg', bytes: withXmpSegment(readFileSync(jpegs.files[1]), xmpPacket(0, null)) };
   const hash = createHash('sha256');

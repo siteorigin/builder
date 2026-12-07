@@ -29,7 +29,13 @@ function site(files: Record<string, string | Buffer>): string {
   return root;
 }
 
-const WEBSITE = { 'index.html': '<h1>Harbour Lane</h1>', 'about/index.html': '<p>About &amp; us</p>', '_app/app.js': 'console.log(1)', '_app/app.js.gz': gzipSync('console.log(1)'), 'img/logo.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]) };
+const WEBSITE = {
+  'index.html': '<h1>Harbour Lane</h1>',
+  'about/index.html': '<p>About &amp; us</p>',
+  '_app/app.js': 'console.log(1)',
+  '_app/app.js.gz': gzipSync('console.log(1)'),
+  'img/logo.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3])
+};
 
 /** A host that takes every file it is given, reading each as an upload does. */
 function host() {
@@ -53,7 +59,17 @@ function host() {
 
 const publish = (root: string, memo: DeployMemo, secrets: string[] = [SECRET]) => {
   const { adapter, got } = host();
-  return deployBuilt({ root, adapter, token: TOKEN, accountId: 'acc', siteId: 'site', secrets, signal: new AbortController().signal, stage: () => undefined, memo }).then((r) => ({ r, got }));
+  return deployBuilt({
+    root,
+    adapter,
+    token: TOKEN,
+    accountId: 'acc',
+    siteId: 'site',
+    secrets,
+    signal: new AbortController().signal,
+    stage: () => undefined,
+    memo
+  }).then((r) => ({ r, got }));
 };
 
 const sha = (algo: 'sha1' | 'sha256', b: string | Buffer) => createHash(algo).update(b).digest('hex');
@@ -98,15 +114,25 @@ describe('what a publish learnt of the website it listed (DeployMemo)', () => {
     const holding = { ...WEBSITE, 'about/index.html': `<p>${SECRET}</p>` };
     for (let i = 0; i < 2; i++) {
       const { r, got } = await publish(site(holding), memo);
-      expect(r).toMatchObject({ ok: false, code: 'secret', message: 'about/index.html holds one of your secrets. Take it out, then publish again.' });
+      expect(r).toMatchObject({
+        ok: false,
+        code: 'secret',
+        message: 'about/index.html holds one of your secrets. Take it out, then publish again.'
+      });
       expect(got.files).toEqual([]);
     }
     // Found clean, then the same path holds the secret: other bytes, searched again and refused.
     expect((await publish(site(WEBSITE), memo)).r).toMatchObject({ ok: true });
-    expect((await publish(site({ ...WEBSITE, '_app/app.js.gz': gzipSync(`const k = "${SECRET}"`) }), memo)).r).toMatchObject({ ok: false, code: 'secret', message: '_app/app.js.gz holds one of your secrets. Take it out, then publish again.' });
+    expect((await publish(site({ ...WEBSITE, '_app/app.js.gz': gzipSync(`const k = "${SECRET}"`) }), memo)).r).toMatchObject({
+      ok: false,
+      code: 'secret',
+      message: '_app/app.js.gz holds one of your secrets. Take it out, then publish again.'
+    });
     // And a file clean of the old set is searched for a new secret it holds.
     expect((await publish(site({ ...WEBSITE, 'index.html': '<h1>new-secret-777777</h1>' }), memo, [SECRET])).r).toMatchObject({ ok: true });
-    expect((await publish(site({ ...WEBSITE, 'index.html': '<h1>new-secret-777777</h1>' }), memo, [SECRET, 'new-secret-777777'])).r).toMatchObject({ ok: false, code: 'secret' });
+    expect(
+      (await publish(site({ ...WEBSITE, 'index.html': '<h1>new-secret-777777</h1>' }), memo, [SECRET, 'new-secret-777777'])).r
+    ).toMatchObject({ ok: false, code: 'secret' });
   });
 
   it('still says an upload that finds a file changed since it was listed', async () => {
@@ -114,20 +140,37 @@ describe('what a publish learnt of the website it listed (DeployMemo)', () => {
     const root = site(WEBSITE);
     const files = await deployManifest(root, { memo, inspect: memo.inspector([SECRET]) });
     writeFileSync(join(root, 'index.html'), '<h1>Changed</h1>');
-    await expect(files.find((f) => f.path === 'index.html')!.read()).rejects.toThrow('index.html changed after the website was checked, so it was not uploaded.');
+    await expect(files.find((f) => f.path === 'index.html')!.read()).rejects.toThrow(
+      'index.html changed after the website was checked, so it was not uploaded.'
+    );
     expect(await files.find((f) => f.path === '_app/app.js')!.read()).toEqual(Buffer.from('console.log(1)'));
   });
 });
 
 describe('the pages of a website opened only once it is to be sent (checkPages)', () => {
   /** A deployBuilt of WEBSITE whose last publish built `last` (a digest) and whose host serves dep-1: what it asked, in order. */
-  const run = async (opts: { last?: 'same' | 'other'; force?: boolean; renewed?: string[]; check?: () => Promise<{ ok: false; code: 'build-failed'; message: string } | { ok: true; secrets: readonly string[] }> }) => {
+  const run = async (opts: {
+    last?: 'same' | 'other';
+    force?: boolean;
+    renewed?: string[];
+    check?: () => Promise<{ ok: false; code: 'build-failed'; message: string } | { ok: true; secrets: readonly string[] }>;
+  }) => {
     const asked: string[] = [];
     const { adapter, got } = host();
     (adapter as { liveDeployment?: unknown }).liveDeployment = async () => ({ deployId: 'dep-1', whole: true });
     const root = site(WEBSITE);
     const memo = new DeployMemo();
-    const probe = await deployBuilt({ root, adapter, token: TOKEN, accountId: 'acc', siteId: 'site', secrets: [SECRET], signal: new AbortController().signal, stage: () => undefined, memo });
+    const probe = await deployBuilt({
+      root,
+      adapter,
+      token: TOKEN,
+      accountId: 'acc',
+      siteId: 'site',
+      secrets: [SECRET],
+      signal: new AbortController().signal,
+      stage: () => undefined,
+      memo
+    });
     const digest = probe.ok ? probe.digest : '';
     got.files = [];
     const r = await deployBuilt({
@@ -162,17 +205,32 @@ describe('the pages of a website opened only once it is to be sent (checkPages)'
   });
 
   it('sends nothing when the pages stop it, and searches every file for a secret saved meanwhile', async () => {
-    const stopped = await run({ last: 'other', check: async () => ({ ok: false, code: 'build-failed', message: `About shows an error page ${TOKEN}` }) });
+    const stopped = await run({
+      last: 'other',
+      check: async () => ({ ok: false, code: 'build-failed', message: `About shows an error page ${TOKEN}` })
+    });
     expect(stopped.r).toEqual({ ok: false, code: 'build-failed', message: 'About shows an error page [secret]' });
     expect(stopped.asked).toEqual(['token', 'pages']);
     expect(stopped.got.files).toEqual([]);
     // Saved while the pages were opened, and in a file of the website: refused.
     const saved = await run({ last: 'other', check: async () => ({ ok: true, secrets: [SECRET, 'Harbour Lane'] }) });
-    expect(saved.r).toMatchObject({ ok: false, code: 'secret', message: 'index.html holds one of your secrets. Take it out, then publish again.' });
+    expect(saved.r).toMatchObject({
+      ok: false,
+      code: 'secret',
+      message: 'index.html holds one of your secrets. Take it out, then publish again.'
+    });
     expect(saved.got.files).toEqual([]);
     // Known since the listing (said by the renewal, to keep out of what is said) is not searched for: searched now.
-    const known = await run({ last: 'other', renewed: ['Harbour Lane'], check: async () => ({ ok: true, secrets: [SECRET, 'Harbour Lane'] }) });
-    expect(known.r).toMatchObject({ ok: false, code: 'secret', message: 'index.html holds one of your secrets. Take it out, then publish again.' });
+    const known = await run({
+      last: 'other',
+      renewed: ['Harbour Lane'],
+      check: async () => ({ ok: true, secrets: [SECRET, 'Harbour Lane'] })
+    });
+    expect(known.r).toMatchObject({
+      ok: false,
+      code: 'secret',
+      message: 'index.html holds one of your secrets. Take it out, then publish again.'
+    });
     expect(known.got.files).toEqual([]);
   });
 });

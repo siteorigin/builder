@@ -9,7 +9,15 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import type { ComponentDefinition, ElementNode, LinkNode, ProjectState } from '@shared/types';
 import { STYLE_STATES, parseStyleScopeKey } from '@shared/types';
-import { MEDIA_QUERIES, STATE_WORDS, flattenStates, isStateStyleProp, stateStyleError, stateStyleProps, STATE_STYLE_PROPS } from '@shared/styles';
+import {
+  MEDIA_QUERIES,
+  STATE_WORDS,
+  flattenStates,
+  isStateStyleProp,
+  stateStyleError,
+  stateStyleProps,
+  STATE_STYLE_PROPS
+} from '@shared/styles';
 import { stateUnder } from '../../src/renderer/src/lib/style-source';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -39,12 +47,20 @@ function withBoxes(): ProjectState {
   const s = fresh();
   const page = home(s);
   page.nodes.n_box = { id: 'n_box', kind: 'element', tag: 'div', children: [] } as ElementNode;
-  page.nodes.n_link = { id: 'n_link', kind: 'link', link: { type: 'url', target: 'https://example.com/' }, label: 'Talk to us', appearance: 'secondary' } as LinkNode;
+  page.nodes.n_link = {
+    id: 'n_link',
+    kind: 'link',
+    link: { type: 'url', target: 'https://example.com/' },
+    label: 'Talk to us',
+    appearance: 'secondary'
+  } as LinkNode;
   page.rootIds.push('n_box', 'n_link');
   return s;
 }
 const set = (s: ProjectState, scope: string, state: string | undefined, property: string, value: unknown, nodeId: string) =>
-  apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: s.site.homePageId }, nodeId, scope, ...(state ? { state } : {}), property, value }]);
+  apply(s, [
+    { type: 'node.setStyle', owner: { kind: 'page', id: s.site.homePageId }, nodeId, scope, ...(state ? { state } : {}), property, value }
+  ]);
 
 describe('the selected state in the style map', () => {
   it('is an element’s own state, written after hover, focus and pressing', () => {
@@ -63,7 +79,18 @@ describe('the selected state in the style map', () => {
     expect(isStateStyleProp('background', 'selected')).toBe(true);
     for (const prop of ['translateY', 'scale', 'paddingBlock', 'layout', 'hidden', 'transition']) {
       expect(isStateStyleProp(prop, 'selected'), prop).toBe(false);
-      expect(() => set(s, 'base', 'selected', prop, prop === 'hidden' ? true : prop === 'layout' ? 'row' : prop === 'transition' ? 'colors' : prop === 'scale' ? 1.1 : '4px', 'n_link'), prop).toThrow(EngineError);
+      expect(
+        () =>
+          set(
+            s,
+            'base',
+            'selected',
+            prop,
+            prop === 'hidden' ? true : prop === 'layout' ? 'row' : prop === 'transition' ? 'colors' : prop === 'scale' ? 1.1 : '4px',
+            'n_link'
+          ),
+        prop
+      ).toThrow(EngineError);
     }
     expect(stateStyleError('translateY', 'selected')).toMatch(/cannot change while selected: a press or selection changes only/);
   });
@@ -103,7 +130,14 @@ describe('the stylesheet', () => {
     const open = css.indexOf(`${cls('n_link')}:where(${SELECTORS})${WEIGHT} {`);
     expect(open).toBeGreaterThan(0);
     const rule = css.slice(open, css.indexOf('}', open));
-    for (const d of ['--so-btn-bg: #123456;', '--so-btn-bg-hover: #123456;', 'background: var(--so-btn-bg);', 'color: #ffffff;', '--so-btn-fg: #ffffff;']) expect(rule).toContain(d);
+    for (const d of [
+      '--so-btn-bg: #123456;',
+      '--so-btn-bg-hover: #123456;',
+      'background: var(--so-btn-bg);',
+      'color: #ffffff;',
+      '--so-btn-fg: #ffffff;'
+    ])
+      expect(rule).toContain(d);
     // Never the colour itself, which would beat a stronger layer's resting colour.
     expect(rule).not.toContain('background: #123456');
   });
@@ -115,23 +149,48 @@ describe('a selected rule beats every layer’s resting rules, as the stylesheet
 
   it('is kept when layers are folded into one, where a stronger layer sets the resting value', () => {
     // A wrapper's selected colour, under a placement's resting one: the selected button stays red when they fold.
-    expect(flattenStates([{ styles: design, strength: 1 }, { styles: placement, strength: 3 }])).toEqual({ 'base:selected': { color: '#ff0000' } });
+    expect(
+      flattenStates([
+        { styles: design, strength: 1 },
+        { styles: placement, strength: 3 }
+      ])
+    ).toEqual({ 'base:selected': { color: '#ff0000' } });
     // A hover, which a stronger layer's resting value does beat, is not.
-    expect(flattenStates([{ styles: { 'base:hover': { color: '#ff0000' } }, strength: 1 }, { styles: placement, strength: 3 }])).toEqual({});
+    expect(
+      flattenStates([
+        { styles: { 'base:hover': { color: '#ff0000' } }, strength: 1 },
+        { styles: placement, strength: 3 }
+      ])
+    ).toEqual({});
   });
 
   it('shows through in the Inspector over this element’s own resting value, and a stronger layer’s selected value over a weaker one’s', () => {
     const input = { prop: 'color', scope: 'base' as const, state: 'selected' as const, preview: 'desktop' as const };
     expect(stateUnder({ ...input, styles: placement, inherited: design })).toEqual({ value: '#ff0000', from: 'design' });
-    const layers = [{ styles: design, strength: 1 }, { styles: { 'base:selected': { color: '#00ff00' } }, strength: 3 }, { styles: placement, strength: 4 }];
+    const layers = [
+      { styles: design, strength: 1 },
+      { styles: { 'base:selected': { color: '#00ff00' } }, strength: 3 },
+      { styles: placement, strength: 4 }
+    ];
     expect(stateUnder({ ...input, styles: undefined, inherited: undefined, layers })).toEqual({ value: '#00ff00', from: 'design' });
     // The element's own resting value still shows through in states that a resting rule beats.
-    expect(stateUnder({ ...input, state: 'hover', styles: placement, inherited: { 'base:hover': { color: '#ff0000' } } })).toEqual({ value: '#0000ff', from: 'default' });
+    expect(stateUnder({ ...input, state: 'hover', styles: placement, inherited: { 'base:hover': { color: '#ff0000' } } })).toEqual({
+      value: '#0000ff',
+      from: 'default'
+    });
   });
 });
 
 describe('inspect_component measures the choices a page does not start on', () => {
-  const link = (id: string, action: unknown, styles?: unknown) => ({ id, kind: 'link', link: { type: 'none', target: '' }, label: id, appearance: 'secondary', stateAction: action, ...(styles ? { styles } : {}) });
+  const link = (id: string, action: unknown, styles?: unknown) => ({
+    id,
+    kind: 'link',
+    link: { type: 'none', target: '' },
+    label: id,
+    appearance: 'secondary',
+    stateAction: action,
+    ...(styles ? { styles } : {})
+  });
   const design = (tabStyles?: unknown, variantStyles?: unknown): ComponentDefinition =>
     ({
       schemaVersion: 1,
@@ -146,8 +205,30 @@ describe('inspect_component measures the choices a page does not start on', () =
       tags: [],
       properties: {},
       parts: { root: { nodeId: 'r', label: 'Tabs' } },
-      state: { plan: { type: 'enum', label: 'Plan', options: [{ value: 'a', label: 'Solar' }, { value: 'b', label: 'Battery' }, { value: 'c', label: 'Backup' }], initial: 'a' }, open: { type: 'boolean', label: 'Open', initial: false } },
-      ...(variantStyles ? { variantAxes: { tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark', styles: { ta: variantStyles } } } } } } : {}),
+      state: {
+        plan: {
+          type: 'enum',
+          label: 'Plan',
+          options: [
+            { value: 'a', label: 'Solar' },
+            { value: 'b', label: 'Battery' },
+            { value: 'c', label: 'Backup' }
+          ],
+          initial: 'a'
+        },
+        open: { type: 'boolean', label: 'Open', initial: false }
+      },
+      ...(variantStyles
+        ? {
+            variantAxes: {
+              tone: {
+                label: 'Tone',
+                default: 'light',
+                options: { light: { label: 'Light' }, dark: { label: 'Dark', styles: { ta: variantStyles } } }
+              }
+            }
+          }
+        : {}),
       tree: {
         rootIds: ['r'],
         nodes: {
@@ -164,7 +245,13 @@ describe('inspect_component measures the choices a page does not start on', () =
         }
       }
     }) as unknown as ComponentDefinition;
-  const targetOf = (def: ComponentDefinition): InspectTarget => ({ def, select: { definitionId: def.id }, values: {}, variants: {}, notes: [] });
+  const targetOf = (def: ComponentDefinition): InspectTarget => ({
+    def,
+    select: { definitionId: def.id },
+    values: {},
+    variants: {},
+    notes: []
+  });
   const SELECTED = { 'base:selected': { background: '#ff0000' } };
 
   it('adds one case for each other value of each UI state when the design styles the selected state', () => {
@@ -176,8 +263,18 @@ describe('inspect_component measures the choices a page does not start on', () =
       ['state open=on', { open: true }]
     ]);
     // Each starts the preview there, at both widths.
-    const steps = inspectionSteps(targetOf(design(SELECTED)), cases.filter((c) => c.states));
-    expect(steps.map((s) => s.spec.states)).toEqual([{ plan: 'b' }, { plan: 'b' }, { plan: 'c' }, { plan: 'c' }, { open: true }, { open: true }]);
+    const steps = inspectionSteps(
+      targetOf(design(SELECTED)),
+      cases.filter((c) => c.states)
+    );
+    expect(steps.map((s) => s.spec.states)).toEqual([
+      { plan: 'b' },
+      { plan: 'b' },
+      { plan: 'c' },
+      { plan: 'c' },
+      { open: true },
+      { open: true }
+    ]);
   });
 
   it('measures a variant option’s own selected style in that option, and tells the cases from a variant’s own by their label', () => {
@@ -202,7 +299,19 @@ describe('inspect_component measures the choices a page does not start on', () =
   it('measures each other item of an item state, within a few', () => {
     const def = design(SELECTED);
     def.state = { step: { type: 'item', label: 'Step', list: 'steps', initial: 1 } };
-    def.properties = { steps: { type: 'list', label: 'Steps', itemLabel: 'Step', fields: { title: { type: 'string', label: 'Title', default: 'x' } }, default: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C' }] } } as ComponentDefinition['properties'];
+    def.properties = {
+      steps: {
+        type: 'list',
+        label: 'Steps',
+        itemLabel: 'Step',
+        fields: { title: { type: 'string', label: 'Title', default: 'x' } },
+        default: [
+          { id: 'a', title: 'A' },
+          { id: 'b', title: 'B' },
+          { id: 'c', title: 'C' }
+        ]
+      }
+    } as ComponentDefinition['properties'];
     const target = targetOf(def);
     target.values = { steps: def.properties.steps.default };
     expect(planComponentInspection(target).flatMap((c) => (c.states ? [c.states.step] : []))).toEqual([0, 2]);
@@ -212,13 +321,28 @@ describe('inspect_component measures the choices a page does not start on', () =
     const def = design(SELECTED);
     def.state = { step: { type: 'item', label: 'Step', list: 'steps', initial: 0 } };
     const items = Array.from({ length: 8 }, (_, i) => ({ id: `s${i}`, title: `S${i}` }));
-    def.properties = { steps: { type: 'list', label: 'Steps', itemLabel: 'Step', fields: { title: { type: 'string', label: 'Title', default: 'x' } }, default: items } } as ComponentDefinition['properties'];
+    def.properties = {
+      steps: {
+        type: 'list',
+        label: 'Steps',
+        itemLabel: 'Step',
+        fields: { title: { type: 'string', label: 'Title', default: 'x' } },
+        default: items
+      }
+    } as ComponentDefinition['properties'];
     const target = targetOf(def);
     target.values = { steps: items };
     expect(planComponentInspection(target).flatMap((c) => (c.states ? [c.states.step] : []))).toEqual([1, 2, 3, 4]);
     // Many choices, each in every variant that styles the state, stop at a fixed number.
     const many = design(undefined, SELECTED);
-    many.state = { plan: { type: 'enum', label: 'Plan', options: Array.from({ length: 12 }, (_, i) => ({ value: `v${i}`, label: `V${i}` })), initial: 'v0' } };
+    many.state = {
+      plan: {
+        type: 'enum',
+        label: 'Plan',
+        options: Array.from({ length: 12 }, (_, i) => ({ value: `v${i}`, label: `V${i}` })),
+        initial: 'v0'
+      }
+    };
     expect(planComponentInspection(targetOf(many)).filter((c) => c.states)).toHaveLength(16);
   });
 

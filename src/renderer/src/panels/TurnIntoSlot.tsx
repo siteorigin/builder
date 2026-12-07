@@ -7,7 +7,14 @@ import { Field, Modal } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, readOnlyBlock, type Blocked } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
 import { SLOT_LABEL_MAX } from '../lib/slot-contract';
-import { defaultSlotLabel, turnIntoSlotOp, turnIntoSlotPreflight, turnIntoSlotScope, turnIntoSlotTarget, type SlotKeep } from '../lib/turn-into-slot';
+import {
+  defaultSlotLabel,
+  turnIntoSlotOp,
+  turnIntoSlotPreflight,
+  turnIntoSlotScope,
+  turnIntoSlotTarget,
+  type SlotKeep
+} from '../lib/turn-into-slot';
 import { Badge, Count, Details, FormStatus, GONE_ID, GoneClose, GoneNotice, Subject, limitSaid, useSelectedOnOpen } from './Dialogs';
 
 const placementsWord = (n: number) => (n === 1 ? '1 placement' : `${n} placements`);
@@ -48,7 +55,10 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   const [choiceFor, setChoiceFor] = useState<string | null>(null);
   // Said when a confirmation met a project that had changed since the dialog showed it, so nothing was sent.
   const [notice, setNotice] = useState<string | null>(null);
-  const scope = useMemo(() => (st && def ? turnIntoSlotScope(st, def, target.nodeId) : { children: 0, placements: 0, code: [] }), [st, def, target.nodeId]);
+  const scope = useMemo(
+    () => (st && def ? turnIntoSlotScope(st, def, target.nodeId) : { children: 0, placements: 0, code: [] }),
+    [st, def, target.nodeId]
+  );
   // Whatever the container holds is a choice, placed or not: an empty container simply becomes an empty slot.
   const asking = scope.children > 0;
   // Moving needs somewhere to move to: a placement, or code that shows the component (which refuses it, saying why).
@@ -60,11 +70,19 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
       const op = turnIntoSlotOp(st, def, target.nodeId, defaultSlotLabel(def, target.nodeId), keep);
       return op ? turnIntoSlotPreflight(st, op) : null;
     };
-    return { placements: asking && placed ? attempt('placements') : null, fallback: asking ? attempt('fallback') : null, none: attempt('none') };
+    return {
+      placements: asking && placed ? attempt('placements') : null,
+      fallback: asking ? attempt('fallback') : null,
+      none: attempt('none')
+    };
   }, [st, def, target.nodeId, asking, placed]);
   // Why each way can't be taken now, or null where it can.
   const refusals: Record<SlotKeep, string | null> = {
-    placements: !asking ? null : !placed ? `${def ? `“${def.name}”` : 'The component'} isn’t placed anywhere yet, so there is nowhere to move what it holds.` : (tried?.placements ?? null),
+    placements: !asking
+      ? null
+      : !placed
+        ? `${def ? `“${def.name}”` : 'The component'} isn’t placed anywhere yet, so there is nowhere to move what it holds.`
+        : (tried?.placements ?? null),
     fallback: asking ? (tried?.fallback ?? null) : null,
     none: tried?.none ?? null
   };
@@ -114,9 +132,24 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   // are open, each checked the same way, so the dialog never points the author at a way that would be refused too.
   const stuck = shown.asking && !shown.keep;
   const open = WAYS.filter((w) => !shown.refusals[w.keep]);
-  const nextStep = !stuck ? null : open.length ? `Choose ${open.length > 2 ? `${open.slice(0, -1).map((w) => w.text).join(', ')}, or ${open[open.length - 1].text}` : open.map((w) => w.text).join(' or ')} to continue.` : 'None of these can be taken now: cancel, and change the design first.';
+  const nextStep = !stuck
+    ? null
+    : open.length
+      ? `Choose ${
+          open.length > 2
+            ? `${open
+                .slice(0, -1)
+                .map((w) => w.text)
+                .join(', ')}, or ${open[open.length - 1].text}`
+            : open.map((w) => w.text).join(' or ')
+        } to continue.`
+      : 'None of these can be taken now: cancel, and change the design first.';
   // The note that says the next step: on the way chosen that was let go, else the first that can't be taken.
-  const nextAt = !stuck ? undefined : shown.choice && shown.refusals[shown.choice] ? shown.choice : WAYS.find((w) => shown.refusals[w.keep])?.keep;
+  const nextAt = !stuck
+    ? undefined
+    : shown.choice && shown.refusals[shown.choice]
+      ? shown.choice
+      : WAYS.find((w) => shown.refusals[w.keep])?.keep;
   // With no way refused (a choice let go when the items changed), the next step is said under the ways instead.
   const nextNote = nextAt ? `turn-into-slot-${nextAt}-note` : nextStep ? 'turn-into-slot-next' : undefined;
   const turn = async () => {
@@ -126,7 +159,8 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
     const now = getState().snapshot;
     if (!now || now.workspaceKey !== workspace || now.readOnly) return;
     // Only the change the dialog showed: a project that changed since is shown again, for the author to confirm.
-    if (now.revision !== snap?.revision) return setNotice('The project changed while this was open. Check what this will do, then choose Turn into slot again.');
+    if (now.revision !== snap?.revision)
+      return setNotice('The project changed while this was open. Check what this will do, then choose Turn into slot again.');
     const at = turnIntoSlotTarget(now, target);
     if (!at || at.problem) return setRefused({ state: now.state, why: at?.problem ?? `${name} was removed, so nothing changed.` });
     const op = turnIntoSlotOp(now.state, now.state.components[target.owner.id], target.nodeId, label, keep);
@@ -186,7 +220,11 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
       icon={<Badge icon={<SquareDashed />} tone={gone ? 'caution' : problem ? 'neutral' : 'definition'} />}
       onClose={close}
       busy={busy}
-      describedBy={gone || problem || hold ? GONE_ID : `turn-into-slot-desc turn-into-slot-subject turn-into-slot-details${wait ? ' turn-into-slot-wait' : ''}`}
+      describedBy={
+        gone || problem || hold
+          ? GONE_ID
+          : `turn-into-slot-desc turn-into-slot-subject turn-into-slot-details${wait ? ' turn-into-slot-wait' : ''}`
+      }
       footer={
         gone || problem || hold ? (
           <GoneClose onClose={close} />
@@ -195,7 +233,12 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className={`btn ${removes ? 'btn-danger' : 'btn-primary'}`} disabled={!keep || !!labelError || !!why || !!wait || busy} aria-describedby={wait ? 'turn-into-slot-wait' : nextNote} onClick={() => void turn()}>
+            <button
+              className={`btn ${removes ? 'btn-danger' : 'btn-primary'}`}
+              disabled={!keep || !!labelError || !!why || !!wait || busy}
+              aria-describedby={wait ? 'turn-into-slot-wait' : nextNote}
+              onClick={() => void turn()}
+            >
               {busy ? 'Turning into a slot…' : removes ? 'Turn into slot and remove content' : 'Turn into slot'}
             </button>
           </>
@@ -204,14 +247,26 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
     >
       <BlockedStatus block={hold ?? wait} lifted="You can turn it into a slot now." />
       {gone ? (
-        <GoneNotice>{sameOpening ? <>{name} was removed, so nothing changed.</> : 'The project was closed or opened again, so nothing changed.'}</GoneNotice>
+        <GoneNotice>
+          {sameOpening ? <>{name} was removed, so nothing changed.</> : 'The project was closed or opened again, so nothing changed.'}
+        </GoneNotice>
       ) : hold ? (
         <BlockedNote block={hold} id={GONE_ID} live={false} />
       ) : problem ? (
         <GoneNotice refused>{problem}</GoneNotice>
       ) : (
         <div className="authoring-form" data-testid="turn-into-slot-dialog">
-          <FormStatus text={busy ? 'Turning into a slot' : (labelError ?? notice ?? (nextStep ? `${nextAt ? shown.refusals[nextAt] : ''} ${nextStep}`.trim() : limitSaid(label.length, SLOT_LABEL_MAX, 'Names')))} />
+          <FormStatus
+            text={
+              busy
+                ? 'Turning into a slot'
+                : (labelError ??
+                  notice ??
+                  (nextStep
+                    ? `${nextAt ? shown.refusals[nextAt] : ''} ${nextStep}`.trim()
+                    : limitSaid(label.length, SLOT_LABEL_MAX, 'Names')))
+            }
+          />
           <p id="turn-into-slot-desc" className="confirm-lead">
             This container becomes a slot: the place where each placement of the component puts content of its own.
           </p>
@@ -219,18 +274,45 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
             id="turn-into-slot-subject"
             icon={<Box />}
             name={st && def && node ? displayName(st, node, def) : name}
-            note={shown.component ? `${shown.component} · ${placedWord(shown.scope.placements)}${shown.scope.code.length ? ` · in the code of ${shown.scope.code.join(', ')}` : ''}` : undefined}
+            note={
+              shown.component
+                ? `${shown.component} · ${placedWord(shown.scope.placements)}${shown.scope.code.length ? ` · in the code of ${shown.scope.code.join(', ')}` : ''}`
+                : undefined
+            }
             tone="definition"
           />
           <Details
             id="turn-into-slot-details"
             items={[
               { kind: 'keep', icon: <ShieldCheck />, text: 'It keeps its place, its layout and its styles.' },
-              ...(!shown.scope.children ? [{ kind: 'change' as const, icon: <SquareDashed />, text: 'It holds nothing yet, so every placement starts with the slot empty.' }] : []),
-              { kind: 'keep', icon: <ShieldCheck />, text: shown.scope.children ? 'Undo turns it back into a container, with what it holds.' : 'Undo turns it back into a container.' }
+              ...(!shown.scope.children
+                ? [
+                    {
+                      kind: 'change' as const,
+                      icon: <SquareDashed />,
+                      text: 'It holds nothing yet, so every placement starts with the slot empty.'
+                    }
+                  ]
+                : []),
+              {
+                kind: 'keep',
+                icon: <ShieldCheck />,
+                text: shown.scope.children
+                  ? 'Undo turns it back into a container, with what it holds.'
+                  : 'Undo turns it back into a container.'
+              }
             ]}
           />
-          <Field label="Slot name" hint={label.length >= SLOT_LABEL_MAX ? `Names can be up to ${SLOT_LABEL_MAX} characters.` : 'What Insert and each placement call the slot.'} error={labelError} extra={<Count length={label.length} max={SLOT_LABEL_MAX} />}>
+          <Field
+            label="Slot name"
+            hint={
+              label.length >= SLOT_LABEL_MAX
+                ? `Names can be up to ${SLOT_LABEL_MAX} characters.`
+                : 'What Insert and each placement call the slot.'
+            }
+            error={labelError}
+            extra={<Count length={label.length} max={SLOT_LABEL_MAX} />}
+          >
             <input
               ref={input}
               className="input"
@@ -249,9 +331,24 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
           {shown.asking && (
             <fieldset className="slot-keep">
               <legend>What it holds now</legend>
-              {option('placements', WAYS[0].text, `${shown.scope.placements === 1 ? 'The one placement keeps' : `Each of the ${placementsWord(shown.scope.placements)} keeps`} its own copy of ${shown.scope.children === 1 ? 'this item' : `these ${itemsWord(shown.scope.children)}`}. New placements start with the slot empty.`, shown.refusals.placements)}
-              {option('fallback', WAYS[1].text, `${shown.scope.children === 1 ? 'This item stays' : `These ${itemsWord(shown.scope.children)} stay`} in the component, and ${shown.scope.children === 1 ? 'shows' : 'show'} wherever a placement leaves the slot empty.`, shown.refusals.fallback)}
-              {option('none', WAYS[2].text, `${shown.scope.children === 1 ? 'Its 1 item is' : `Its ${itemsWord(shown.scope.children)} are`} removed from the design, and every placement starts with the slot empty.`, shown.refusals.none)}
+              {option(
+                'placements',
+                WAYS[0].text,
+                `${shown.scope.placements === 1 ? 'The one placement keeps' : `Each of the ${placementsWord(shown.scope.placements)} keeps`} its own copy of ${shown.scope.children === 1 ? 'this item' : `these ${itemsWord(shown.scope.children)}`}. New placements start with the slot empty.`,
+                shown.refusals.placements
+              )}
+              {option(
+                'fallback',
+                WAYS[1].text,
+                `${shown.scope.children === 1 ? 'This item stays' : `These ${itemsWord(shown.scope.children)} stay`} in the component, and ${shown.scope.children === 1 ? 'shows' : 'show'} wherever a placement leaves the slot empty.`,
+                shown.refusals.fallback
+              )}
+              {option(
+                'none',
+                WAYS[2].text,
+                `${shown.scope.children === 1 ? 'Its 1 item is' : `Its ${itemsWord(shown.scope.children)} are`} removed from the design, and every placement starts with the slot empty.`,
+                shown.refusals.none
+              )}
             </fieldset>
           )}
           {nextStep && !nextAt && (
@@ -265,11 +362,7 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
               {why}
             </p>
           )}
-          {notice && !why && (
-            <p className="field-hint">
-              {notice}
-            </p>
-          )}
+          {notice && !why && <p className="field-hint">{notice}</p>}
           {wait && <BlockedNote block={wait} id="turn-into-slot-wait" live={false} />}
         </div>
       )}

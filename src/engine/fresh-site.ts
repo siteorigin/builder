@@ -74,10 +74,12 @@ export function formDestinationTargets(defs: ComponentDefinition[]): Map<string,
   // Only a form's own settings, and what is handed on to them: a property that only shares a name (another code
   // component's API address) is someone else's. A form is the theme's, a copy of it (by where it came from, whatever
   // its code now looks like), or code that reads the settings as the theme's does.
-  const isForm = (d: ComponentDefinition) => isFormContract(d.componentId) || isFormContract(d.provenance?.componentId) || sendsFormMessages(d);
-  for (const d of defs) if (isForm(d)) for (const k of [...FORM_DESTINATIONS, TURNSTILE_PROP]) if (Object.hasOwn(d.properties, k)) add(d.id, { prop: k });
+  const isForm = (d: ComponentDefinition) =>
+    isFormContract(d.componentId) || isFormContract(d.provenance?.componentId) || sendsFormMessages(d);
+  for (const d of defs)
+    if (isForm(d)) for (const k of [...FORM_DESTINATIONS, TURNSTILE_PROP]) if (Object.hasOwn(d.properties, k)) add(d.id, { prop: k });
   // A design that hands one of its own values on to a destination: that value is one too.
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const d of defs) {
       for (const n of Object.values(d.tree?.nodes ?? {})) {
@@ -157,10 +159,18 @@ function cleared(value: unknown, t: Target, isDefault: boolean): unknown {
     return { ...value, [t.field]: '' };
   }
   if (!Array.isArray(value)) return value;
-  return value.map((item) => (isRecord(item) && Object.hasOwn(item, t.item!) && !isBinding(item[t.item!]) ? { ...item, [t.item!]: '' } : item));
+  return value.map((item) =>
+    isRecord(item) && Object.hasOwn(item, t.item!) && !isBinding(item[t.item!]) ? { ...item, [t.item!]: '' } : item
+  );
 }
 
 /** Every tree that places a design: each page (in the menu or not), the shared header and footer, the collections' layouts and the designs' own. */
 function treesOf(state: ProjectState): NodeTree[] {
-  return [state.site.shell.header, state.site.shell.footer, ...Object.values(state.pages), ...templateTrees(state).map((t) => t.tree), ...Object.values(state.components).flatMap((d: ComponentDefinition) => (d.tree ? [d.tree] : []))];
+  return [
+    state.site.shell.header,
+    state.site.shell.footer,
+    ...Object.values(state.pages),
+    ...templateTrees(state).map((t) => t.tree),
+    ...Object.values(state.components).flatMap((d: ComponentDefinition) => (d.tree ? [d.tree] : []))
+  ];
 }

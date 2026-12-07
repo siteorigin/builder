@@ -25,7 +25,8 @@ function ownModule(from: string, spec: string): string | null | 'asset' {
   const base = alias ? resolve(ALIASES[alias] + spec.slice(alias.length)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
   if (!base) return null;
   if (/\.(css|svg|png|jpe?g|webp|woff2?|json)(\?.*)?$/.test(base)) return 'asset';
-  for (const file of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')]) if (/\.tsx?$/.test(file) && existsSync(file)) return file;
+  for (const file of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')])
+    if (/\.tsx?$/.test(file) && existsSync(file)) return file;
   throw new Error(`${spec} (imported by ${from}) is not in the source`);
 }
 
@@ -37,19 +38,27 @@ interface Load {
 
 /** What a module loads before its own first line runs: its value imports and re-exports, never `import()`. */
 function staticImports(file: string): Load[] {
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, 'utf8'),
+    ts.ScriptTarget.Latest,
+    false,
+    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
   const loads: Load[] = [];
   for (const node of source.statements) {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const clause = node.importClause;
       const named = clause?.namedBindings && ts.isNamedImports(clause.namedBindings) ? clause.namedBindings.elements : undefined;
       // Only types: erased when compiled, so nothing is loaded.
-      const typesOnly = !!clause && (clause.isTypeOnly || (!clause.name && !!named && named.length > 0 && named.every((e) => e.isTypeOnly)));
+      const typesOnly =
+        !!clause && (clause.isTypeOnly || (!clause.name && !!named && named.length > 0 && named.every((e) => e.isTypeOnly)));
       const names = named ? named.filter((e) => !e.isTypeOnly).map((e) => (e.propertyName ?? e.name).text) : [];
       if (clause?.name) names.push('default');
       if (clause?.namedBindings && ts.isNamespaceImport(clause.namedBindings)) names.push('*');
       if (!typesOnly) loads.push({ spec: node.moduleSpecifier.text, names });
-    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && !node.isTypeOnly) loads.push({ spec: node.moduleSpecifier.text, names: node.exportClause ? [] : ['*'] });
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && !node.isTypeOnly)
+      loads.push({ spec: node.moduleSpecifier.text, names: node.exportClause ? [] : ['*'] });
   }
   return loads;
 }

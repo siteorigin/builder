@@ -37,7 +37,9 @@ interface Report {
 }
 const reports = () => page.evaluate<Report[]>(`window.reports`);
 const command = (type: string, payload: unknown, navigationId = '') =>
-  page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: 'so-test', navigationId, revision: 0, type, payload })}, '*')`);
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: 'so-test', navigationId, revision: 0, type, payload })}, '*')`
+  );
 /** The document part of a navigation ID. */
 const doc2 = (navigationId: string) => navigationId.slice(0, navigationId.lastIndexOf('.'));
 /** The navigation each `ready` and `navigated` came from, in order. */
@@ -59,9 +61,14 @@ describe.skipIf(!browserInstalled)('the preview frame answering the editor’s p
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
-      if (url.origin === SITE && url.pathname === '/navigation.js') return route.fulfill({ contentType: 'text/javascript', body: NAVIGATION });
+      if (url.origin === SITE && url.pathname === '/navigation.js')
+        return route.fulfill({ contentType: 'text/javascript', body: NAVIGATION });
       if (url.origin === SITE) return route.fulfill({ contentType: 'text/html', body: PAGE });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/" style="border:0;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/" style="border:0;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
     await page.addInitScript(`if (location.origin === '${HOST}') { window.reports = []; window.navigations = []; window.flushed = false; window.addEventListener('message', (e) => {
@@ -146,7 +153,11 @@ describe.skipIf(!browserInstalled)('the preview frame answering the editor’s p
     await expect.poll(async () => (await reports()).length).toBe(4);
     await frame.evaluate(`history.back()`);
     await expect.poll(async () => (await reports()).length).toBe(5);
-    expect((await navigations()).slice(4).map((n) => n.navigationId)).toEqual([`${doc2(reloaded)}.2`, `${doc2(reloaded)}.2`, `${doc2(reloaded)}.3`]);
+    expect((await navigations()).slice(4).map((n) => n.navigationId)).toEqual([
+      `${doc2(reloaded)}.2`,
+      `${doc2(reloaded)}.2`,
+      `${doc2(reloaded)}.3`
+    ]);
     expect(await frame.evaluate(`document.documentElement.getAttribute('data-so-navigation')`)).toBe(`${doc2(reloaded)}.3`);
     // A jump to a section of the page, and Back from it, is still the same page.
     await frame.evaluate(`location.hash = 'team'`);
@@ -167,10 +178,12 @@ describe.skipIf(!browserInstalled)('the preview frame answering the editor’s p
     expect(await page.evaluate(`window.measured`)).toEqual({ requestId: 'old', unmeasured: true });
     await command('pointAt', { requestId: 'old-point', x: 10, y: 10 }, loaded.navigationId);
     await command('measureSpace', { requestId: 'old-space', vars: ['--x'], desc: descs[0] }, loaded.navigationId);
-    await expect.poll(() => page.evaluate(`[window.pointed, window.spaceMeasured]`)).toEqual([
-      { requestId: 'old-point', unmeasured: true },
-      { requestId: 'old-space', unmeasured: true }
-    ]);
+    await expect
+      .poll(() => page.evaluate(`[window.pointed, window.spaceMeasured]`))
+      .toEqual([
+        { requestId: 'old-point', unmeasured: true },
+        { requestId: 'old-space', unmeasured: true }
+      ]);
     const now = (await navigations()).at(-1)!.navigationId;
     await command('measure', { requestId: 'now', descs }, now);
     await expect.poll(() => page.evaluate(`window.measured && window.measured.requestId`)).toBe('now');
@@ -181,7 +194,9 @@ describe.skipIf(!browserInstalled)('the preview frame answering the editor’s p
   });
 
   it('ignores a scroll asked of a page it has since left', async () => {
-    await frame.evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', '<div style="height: 3000px"></div><p data-so-ctx="page:p" data-so-node="far">Far</p>')`);
+    await frame.evaluate(
+      `document.querySelector('main').insertAdjacentHTML('beforeend', '<div style="height: 3000px"></div><p data-so-ctx="page:p" data-so-node="far">Far</p>')`
+    );
     const [loaded] = await navigations();
     await command('navigate', { path: '/about/', navId: 1 });
     await expect.poll(gotoCalls).toBe(1);
@@ -226,6 +241,13 @@ describe.skipIf(!browserInstalled)('the preview frame answering the editor’s p
     await expect.poll(gotoCalls).toBe(1);
     await frame.evaluate(`window.failing.push(1)`);
     await release(1);
-    await expect.poll(() => page.frames().find((f) => f.name() === 'so-test')!.url()).toBe(`${SITE}/about/`);
+    await expect
+      .poll(() =>
+        page
+          .frames()
+          .find((f) => f.name() === 'so-test')!
+          .url()
+      )
+      .toBe(`${SITE}/about/`);
   });
 });

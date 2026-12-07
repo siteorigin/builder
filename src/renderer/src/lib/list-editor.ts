@@ -37,24 +37,31 @@ export function topLevelFullNote(topLevel: number, maxTopLevel: number | undefin
   if (maxTopLevel === undefined || topLevel < maxTopLevel) return null;
   const what = itemLabel.toLowerCase();
   const most = `${maxTopLevel} ${maxTopLevel === 1 ? what : 'items'}`;
-  return underRoom ? `The top level holds at most ${most}. Add a ${what} under one of them with its + button, or remove one from the top level.` : `Limit reached: the top level holds at most ${most}. Remove one to add another.`;
+  return underRoom
+    ? `The top level holds at most ${most}. Add a ${what} under one of them with its + button, or remove one from the top level.`
+    : `Limit reached: the top level holds at most ${most}. Remove one to add another.`;
 }
 
 const items = (n: number, itemLabel: string) => `${n} ${n === 1 ? itemLabel.toLowerCase() : 'items'}`;
 
-const fixedSize = (count: number, itemLabel: string, min?: number, max?: number) => min !== undefined && max !== undefined && min === max && count === min;
+const fixedSize = (count: number, itemLabel: string, min?: number, max?: number) =>
+  min !== undefined && max !== undefined && min === max && count === min;
 
 /** Why Add does nothing, or null while the list has room (or no maximum). */
 export function addLimitNote(count: number, itemLabel: string, max?: number, min?: number): string | null {
   if (fixedSize(count, itemLabel, min, max)) return `This list is fixed at ${items(count, itemLabel)}, so items can't be added or removed.`;
-  return max !== undefined && count >= max ? `Limit reached: this list holds at most ${items(max, itemLabel)}. Remove one to add another.` : null;
+  return max !== undefined && count >= max
+    ? `Limit reached: this list holds at most ${items(max, itemLabel)}. Remove one to add another.`
+    : null;
 }
 
 /** Why Remove does nothing, or null while the list is above its minimum (or has none). */
 export function removeLimitNote(count: number, itemLabel: string, min?: number, max?: number): string | null {
   if (fixedSize(count, itemLabel, min, max)) return addLimitNote(count, itemLabel, max, min);
   // A minimum of none (0) is no limit: an empty list has nothing to remove, and nothing to explain.
-  return min !== undefined && min > 0 && count <= min ? `This list needs at least ${items(min, itemLabel)}, so nothing can be removed. Add one first.` : null;
+  return min !== undefined && min > 0 && count <= min
+    ? `This list needs at least ${items(min, itemLabel)}, so nothing can be removed. Add one first.`
+    : null;
 }
 
 export type MoveDirection = 'up' | 'down';
@@ -101,7 +108,15 @@ function quoted(text: string): string {
  * where the list is, the section and the page it is on. `everywhere` is the edit made on a design for every
  * placement, which names the design it was made in, not a page. Falls back to `fallback` when the row or list can't be found.
  */
-export function listEditLabel(state: ProjectState, owner: OwnerRef, nodeId: string, prop: string, op: ListEdit, fallback: string, everywhere = false): string {
+export function listEditLabel(
+  state: ProjectState,
+  owner: OwnerRef,
+  nodeId: string,
+  prop: string,
+  op: ListEdit,
+  fallback: string,
+  everywhere = false
+): string {
   const node = treeFor(state, owner)?.nodes[nodeId];
   if (node?.kind !== 'instance') return fallback;
   const def = state.components[node.definitionId];
@@ -141,7 +156,12 @@ export function listEditLabel(state: ProjectState, owner: OwnerRef, nodeId: stri
   // Made on a design for every placement: the design it was made in (the one being edited, or the placed one's own).
   if (everywhere) return `${what} in the ${(owner.kind === 'component' ? state.components[owner.id]?.name : undefined) ?? def.name} design`;
   const section = def.name;
-  const page = owner.kind === 'page' && Object.hasOwn(state.pages, owner.id) ? state.pages[owner.id].title : owner.kind === 'shell' ? `the ${owner.id}` : '';
+  const page =
+    owner.kind === 'page' && Object.hasOwn(state.pages, owner.id)
+      ? state.pages[owner.id].title
+      : owner.kind === 'shell'
+        ? `the ${owner.id}`
+        : '';
   const where = [section, page && `on ${page}`].filter(Boolean).join(' ');
   return where && where !== list ? `${what} (${where})` : what;
 }

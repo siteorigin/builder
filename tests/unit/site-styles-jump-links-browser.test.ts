@@ -48,10 +48,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'site-styles-jumps', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'site-styles-jumps',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -85,7 +101,10 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script></body>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script></body>`
+      });
     });
     await page.goto(`${SITE}/`);
   });
@@ -101,12 +120,30 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
     const names = await links.allTextContents();
     expect(await links.first().isVisible()).toBe(true);
     expect(names).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
-    const tops = await links.evaluateAll((els) => (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top)));
+    const tops = await links.evaluateAll((els) =>
+      (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top))
+    );
     expect(new Set(tops).size, `the links sit on ${new Set(tops).size} rows: ${tops.join(', ')}`).toBe(1);
     // Only the design sections are in the panel: none of the site's own settings.
     const sections = await page.locator('.dock .section > .row .section-head').allTextContents();
-    for (const gone of ['Site visibility', 'Site search', 'AI agents', 'Crawlers', 'Search engine verification', 'Integrations', 'Custom code', 'Deployment', 'API endpoints', 'Redirects', 'Visitor text', 'Not-found page']) {
-      expect(sections.some((s) => s.startsWith(gone)), gone).toBe(false);
+    for (const gone of [
+      'Site visibility',
+      'Site search',
+      'AI agents',
+      'Crawlers',
+      'Search engine verification',
+      'Integrations',
+      'Custom code',
+      'Deployment',
+      'API endpoints',
+      'Redirects',
+      'Visitor text',
+      'Not-found page'
+    ]) {
+      expect(
+        sections.some((s) => s.startsWith(gone)),
+        gone
+      ).toBe(false);
     }
   });
 
@@ -114,7 +151,9 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
     await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_LIMITS.right.min})`);
     const links = page.locator('.ss-head .insp-jump button');
     await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
-    const tops = await links.evaluateAll((els) => (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top)));
+    const tops = await links.evaluateAll((els) =>
+      (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top))
+    );
     expect(new Set(tops).size, `the links sit on rows at ${tops.join(', ')}`).toBe(1);
   });
 });

@@ -55,17 +55,29 @@ function pageListDesign(s: ProjectState): ComponentDefinition {
   return projectDesign(s, {
     componentId: 'project.page-list',
     name: 'Page list',
-    properties: { items: P.list('Pages', 'Page', { pageLink: P.link('Page'), title: P.str('Title', ''), group: P.str('Category', '') }, [], { titleField: 'title', min: 0 }) },
+    properties: {
+      items: P.list('Pages', 'Page', { pageLink: P.link('Page'), title: P.str('Title', ''), group: P.str('Category', '') }, [], {
+        titleField: 'title',
+        min: 0
+      })
+    },
     parts: {},
     build: (b) =>
       b.el('root', 'section', {}, [
         b.el('inner', 'div', {}, [
           b.el('grid', 'ul', { collapseEmpty: true }, [
-            b.repeat('cards', 'items', [
-              b.el('card-item', 'li', { when: { $item: 'pageLink' }, collapseEmpty: true }, [
-                b.el('card', 'div', { when: { $item: 'title' } }, [b.link('card-title', { $item: 'pageLink' }, { $item: 'title' }, 'plain')])
-              ])
-            ], { filter: { field: 'group' } })
+            b.repeat(
+              'cards',
+              'items',
+              [
+                b.el('card-item', 'li', { when: { $item: 'pageLink' }, collapseEmpty: true }, [
+                  b.el('card', 'div', { when: { $item: 'title' } }, [
+                    b.link('card-title', { $item: 'pageLink' }, { $item: 'title' }, 'plain')
+                  ])
+                ])
+              ],
+              { filter: { field: 'group' } }
+            )
           ])
         ])
       ])
@@ -75,7 +87,12 @@ function pageListDesign(s: ProjectState): ComponentDefinition {
 /** A Page list on Home, Foundation's unless another is given: a card per category, linking in turn to the starter's other pages. */
 function portfolio(s: ProjectState, categories: string[], props: Record<string, unknown> = {}, list = foundation(s, 'content.pages')) {
   const pages = Object.keys(s.pages).filter((id) => id !== s.site.homePageId);
-  const items = categories.map((group, i) => ({ id: `p${i + 1}`, pageLink: { type: 'page', target: pages[i % pages.length] }, title: `Project ${i + 1}`, group }));
+  const items = categories.map((group, i) => ({
+    id: `p${i + 1}`,
+    pageLink: { type: 'page', target: pages[i % pages.length] },
+    title: `Project ${i + 1}`,
+    group
+  }));
   return { list, node: place(s, list, { items, ...props }) };
 }
 /** Foundation's Page list cards on a page. */
@@ -91,7 +108,8 @@ function addDef(s: ProjectState, spec: Omit<ComponentSpec, 'category' | 'tags' |
 }
 
 /** Items with these categories (and titles naming their place). */
-const items = (...categories: string[]): ListItem[] => categories.map((category, i) => ({ id: `i${i + 1}`, title: `Card ${i + 1}`, category }));
+const items = (...categories: string[]): ListItem[] =>
+  categories.map((category, i) => ({ id: `i${i + 1}`, title: `Card ${i + 1}`, category }));
 
 const TYPES = ['Residential', 'Commercial', 'Restoration'] as const;
 
@@ -105,7 +123,17 @@ function gridDef(s: ProjectState, field: 'text' | 'choice' = 'text') {
       items: P.list(
         'Projects',
         'Project',
-        { title: P.str('Title', 'Project'), category: field === 'text' ? P.str('Category', '') : P.choice('Category', 'residential', TYPES.map((t) => [t.toLowerCase(), t])) },
+        {
+          title: P.str('Title', 'Project'),
+          category:
+            field === 'text'
+              ? P.str('Category', '')
+              : P.choice(
+                  'Category',
+                  'residential',
+                  TYPES.map((t) => [t.toLowerCase(), t])
+                )
+        },
         [],
         { titleField: 'title' }
       )
@@ -114,7 +142,11 @@ function gridDef(s: ProjectState, field: 'text' | 'choice' = 'text') {
     build: (b) =>
       b.el('root', 'section', {}, [
         b.el('wrap', 'div', {}, [
-          b.el('grid', 'ul', {}, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('title', 'h3', { $item: 'title' })])], { filter: { field: 'category', when: { $prop: 'filterable' } } })])
+          b.el('grid', 'ul', {}, [
+            b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('title', 'h3', { $item: 'title' })])], {
+              filter: { field: 'category', when: { $prop: 'filterable' } }
+            })
+          ])
         ])
       ])
   });
@@ -154,7 +186,11 @@ function bars(html: string) {
   // A theme's own class on the row may sit beside the filter's (Svelte's scoping class is left out, as it changes with the CSS).
   return [...html.matchAll(/<div class="so-filter(?: [^"]*)?"[^>]*>([\s\S]*?)<\/div>/g)].map((m) => ({
     open: /<div class="so-filter(?: [^"]*)?"[^>]*>/.exec(m[0])![0].replace(/ svelte-[a-z0-9]+/g, ''),
-    pills: [...m[1].matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map((b) => [b[2], /aria-pressed="true"/.test(b[1]), /\bdisabled\b/.test(b[1])]),
+    pills: [...m[1].matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map((b) => [
+      b[2],
+      /aria-pressed="true"/.test(b[1]),
+      /\bdisabled\b/.test(b[1])
+    ]),
     status: /role="status"[^>]*>([^<]*)</.exec(m[1])?.[1]
   }));
 }
@@ -164,7 +200,12 @@ function compiled(s: ProjectState, def: ComponentDefinition): string[] {
   const out: string[] = [];
   for (const instrument of [false, true]) {
     const source = generateProject(s, { instrument }).get(defFile(def))!;
-    for (const generate of ['server', 'client'] as const) out.push(...compile(source, { filename: defFile(def), generate, runes: true }).warnings.map((w) => `${instrument ? 'editor' : 'site'} ${generate}: ${w.code}`));
+    for (const generate of ['server', 'client'] as const)
+      out.push(
+        ...compile(source, { filename: defFile(def), generate, runes: true }).warnings.map(
+          (w) => `${instrument ? 'editor' : 'site'} ${generate}: ${w.code}`
+        )
+      );
   }
   return out;
 }
@@ -181,7 +222,11 @@ describe('generated category filters', () => {
     expect(bars(html)).toEqual([
       {
         open: '<div class="so-filter page-list__filter" role="group" aria-label="Filter by category">',
-        pills: [['All', true, true], ['Homes', false, true], ['Offices', false, true]],
+        pills: [
+          ['All', true, true],
+          ['Homes', false, true],
+          ['Offices', false, true]
+        ],
         status: '3 items showing'
       }
     ]);
@@ -246,10 +291,14 @@ describe('generated category filters', () => {
     const def = gridDef(s, 'choice');
     place(s, def);
     const source = generateProject(s).get(defFile(def))!;
-    expect(source).toContain(`so_filter_0_active !== null && filterKey(item.category, [{"value":"residential","label":"Residential"},{"value":"commercial","label":"Commercial"},{"value":"restoration","label":"Restoration"}]) !== so_filter_0_active && "${FILTER_OFF_CLASS}"`);
+    expect(source).toContain(
+      `so_filter_0_active !== null && filterKey(item.category, [{"value":"residential","label":"Residential"},{"value":"commercial","label":"Commercial"},{"value":"restoration","label":"Restoration"}]) !== so_filter_0_active && "${FILTER_OFF_CLASS}"`
+    );
     // The editor's copy takes the bridge's request to show every item again; the site's never does.
     expect(source).not.toContain('sofilterreset');
-    expect(generateProject(s, { instrument: true }).get(defFile(def))).toContain('data-so-filter onsofilterreset={() => (so_filter_0 = null)}');
+    expect(generateProject(s, { instrument: true }).get(defFile(def))).toContain(
+      'data-so-filter onsofilterreset={() => (so_filter_0 = null)}'
+    );
   });
 
   it('hides filtered items on screen only and leaves the pills out of print, for designs that filter', () => {
@@ -276,7 +325,8 @@ describe('generated category filters', () => {
     // The rules reach a card a helper renders, outside the copy's own markup.
     expect(code).toContain(`:global(.${FILTER_OFF_CLASS}:not(#so-print))`);
     expect(code).toContain(`:global(.so-filter:not(#so-print))`);
-    for (const generate of ['server', 'client'] as const) expect(compile(code, { filename: 'Copy.svelte', generate, runes: true }).warnings.map((w) => w.code)).toEqual([]);
+    for (const generate of ['server', 'client'] as const)
+      expect(compile(code, { filename: 'Copy.svelte', generate, runes: true }).warnings.map((w) => w.code)).toEqual([]);
   });
 
   it('keeps filtering by an item field a code copy has to rename', () => {
@@ -284,9 +334,25 @@ describe('generated category filters', () => {
     const def = addDef(s, {
       componentId: 'test.classy',
       name: 'Classy',
-      properties: { filterable: P.bool('Filter', true), items: P.list('Items', 'Item', { title: P.str('Title', ''), class: P.str('Class', '') }, items('A', 'B').map(({ id, title, category }) => ({ id, title, class: category })), {}) },
+      properties: {
+        filterable: P.bool('Filter', true),
+        items: P.list(
+          'Items',
+          'Item',
+          { title: P.str('Title', ''), class: P.str('Class', '') },
+          items('A', 'B').map(({ id, title, category }) => ({ id, title, class: category })),
+          {}
+        )
+      },
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.el('grid', 'ul', {}, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('title', 'h3', { $item: 'title' })])], { filter: { field: 'class', when: { $prop: 'filterable' } } })])])
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.el('grid', 'ul', {}, [
+            b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('title', 'h3', { $item: 'title' })])], {
+              filter: { field: 'class', when: { $prop: 'filterable' } }
+            })
+          ])
+        ])
     });
     const node = place(s, def);
     const r = applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }]);
@@ -305,13 +371,31 @@ describe('generated category filters', () => {
       filterKey: (v: unknown, o?: Options) => string;
       filterCategories: (rows: unknown[], field: string, o?: Options) => Array<{ key: string; label: string }>;
     };
-    expect([filterKey(' Commercial '), filterKey(''), filterKey(undefined), filterKey(3), filterKey({})]).toEqual(['commercial', '', '', '', '']);
-    const options = [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }];
+    expect([filterKey(' Commercial '), filterKey(''), filterKey(undefined), filterKey(3), filterKey({})]).toEqual([
+      'commercial',
+      '',
+      '',
+      '',
+      ''
+    ]);
+    const options = [
+      { value: 'a', label: 'Alpha' },
+      { value: 'b', label: 'Beta' }
+    ];
     expect([filterKey('a', options), filterKey('A', options), filterKey('c', options)]).toEqual(['a', '', '']);
-    expect(filterCategories([{ c: 'x' }, null, { c: ' X ' }, { c: 'y' }, {}], 'c')).toEqual([{ key: 'x', label: 'x' }, { key: 'y', label: 'y' }]);
-    expect(filterCategories([{ c: 'b' }, { c: 'a' }, { c: 'z' }], 'c', options)).toEqual([{ key: 'a', label: 'Alpha' }, { key: 'b', label: 'Beta' }]);
+    expect(filterCategories([{ c: 'x' }, null, { c: ' X ' }, { c: 'y' }, {}], 'c')).toEqual([
+      { key: 'x', label: 'x' },
+      { key: 'y', label: 'y' }
+    ]);
+    expect(filterCategories([{ c: 'b' }, { c: 'a' }, { c: 'z' }], 'c', options)).toEqual([
+      { key: 'a', label: 'Alpha' },
+      { key: 'b', label: 'Beta' }
+    ]);
     // Two options sharing a value (a hand edit) make one pill, so no two pills share a key.
-    expect(filterCategories([{ c: 'a' }, { c: 'b' }], 'c', [...options, { value: 'a', label: 'Again' }])).toEqual([{ key: 'a', label: 'Alpha' }, { key: 'b', label: 'Beta' }]);
+    expect(filterCategories([{ c: 'a' }, { c: 'b' }], 'c', [...options, { value: 'a', label: 'Again' }])).toEqual([
+      { key: 'a', label: 'Alpha' },
+      { key: 'b', label: 'Beta' }
+    ]);
   });
 
   it('says what it says in every language with built-in wording, and in Site styles', () => {
@@ -320,9 +404,13 @@ describe('generated category filters', () => {
       for (const key of ['filterLabel', 'filterAll', 'filterOne', 'filterMany'] as const) expect(t[key], `${code} ${key}`).toBeTruthy();
       expect(t.filterMany).toContain('{count}');
       // Every language but English says its own words, never the English ones.
-      if (code !== 'en') for (const key of ['filterLabel', 'filterAll', 'filterOne', 'filterMany'] as const) expect(t[key], `${code} ${key}`).not.toBe(visitorTextFor(fresh().site, 'en')[key]);
+      if (code !== 'en')
+        for (const key of ['filterLabel', 'filterAll', 'filterOne', 'filterMany'] as const)
+          expect(t[key], `${code} ${key}`).not.toBe(visitorTextFor(fresh().site, 'en')[key]);
     }
-    expect(VISITOR_TEXT_GROUPS.flatMap((g) => g.fields.map((f) => f.key))).toEqual(expect.arrayContaining(['filterLabel', 'filterAll', 'filterOne', 'filterMany']));
+    expect(VISITOR_TEXT_GROUPS.flatMap((g) => g.fields.map((f) => f.key))).toEqual(
+      expect.arrayContaining(['filterLabel', 'filterAll', 'filterOne', 'filterMany'])
+    );
   });
 });
 
@@ -342,34 +430,110 @@ describe('filters that cannot work', () => {
   const repeat = (nodes: Record<string, ElementNode | RepeatNode>) => nodes.cards as RepeatNode;
 
   it.each([
-    ['a field the items lack', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => (repeat(n).filter = { field: 'kind' }), /filters by "kind", which items of "Projects" do not have/],
-    ['a field that is not text or a choice', (d: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => {
-      (d.properties.items as { fields: Record<string, unknown> }).fields.featured = { type: 'boolean', label: 'Featured', default: false };
-      repeat(n).filter = { field: 'featured' };
-    }, /a boolean field; a category is a text or choice field/],
-    ['a switch that is not a yes/no property', (d: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => {
-      d.properties.mode = P.str('Mode', '');
-      repeat(n).filter = { field: 'category', when: { $prop: 'mode' } };
-    }, /turned on by "Mode", which is not a yes\/no property/],
-    ['a switch the component lacks', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => (repeat(n).filter = { field: 'category', when: { $prop: 'missing' } }), /turned on by "missing", which the component does not have/],
-    ['other settings', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => ((repeat(n) as unknown as { filter: unknown }).filter = { field: 'category', order: ['a'] }), /also says "order"/],
-    ['a holder shared with other content', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => {
-      n.note = { id: 'note', kind: 'element', tag: 'li', children: [] };
-      (n.grid as ElementNode).children.push('note');
-    }, /shares the element holding it with other content/],
-    ['the design’s top element as the holder', (d: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => {
-      d.tree!.rootIds = ['grid'];
-      delete n.root;
-      delete n.wrap;
-    }, /needs an element of its own, inside the design’s top element/],
-    ['a holder inside a list', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => ((n.wrap as ElementNode).tag = 'ul'), /held by an element inside a list, a paragraph or a summary/],
-    ['a carousel', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => ((n.grid as ElementNode).carousel = true), /is a carousel’s slides/],
-    ['a card that links somewhere around it', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => ((n.wrap as ElementNode).link = { type: 'url', target: 'https://example.com' }), /inside a card that links somewhere/],
-    ['items that are not one element each', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => (repeat(n).children = ['title']), /shows items that are not one element each/],
-    ['items that are carousels', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => Object.assign(n.card as ElementNode, { tag: 'ul', carousel: true }), /shows items that are not one element each/],
-    ['items that open something', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => Object.assign(n.card as ElementNode, { tag: 'div', action: 'image' }), /shows items that are not one element each/],
-    ['a holder that opens something', (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => Object.assign(n.grid as ElementNode, { tag: 'div', action: 'link', link: { type: 'url', target: 'https://example.com' } }), /held by an element that links somewhere or opens something/],
-    ['a choice whose options cannot be read', (d: ComponentDefinition) => ((d.properties.items as { fields: Record<string, unknown> }).fields.category = { type: 'enum', label: 'Kind', default: 'a', options: [null] }), /a choice whose options cannot be read/]
+    [
+      'a field the items lack',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => (repeat(n).filter = { field: 'kind' }),
+      /filters by "kind", which items of "Projects" do not have/
+    ],
+    [
+      'a field that is not text or a choice',
+      (d: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => {
+        (d.properties.items as { fields: Record<string, unknown> }).fields.featured = {
+          type: 'boolean',
+          label: 'Featured',
+          default: false
+        };
+        repeat(n).filter = { field: 'featured' };
+      },
+      /a boolean field; a category is a text or choice field/
+    ],
+    [
+      'a switch that is not a yes/no property',
+      (d: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => {
+        d.properties.mode = P.str('Mode', '');
+        repeat(n).filter = { field: 'category', when: { $prop: 'mode' } };
+      },
+      /turned on by "Mode", which is not a yes\/no property/
+    ],
+    [
+      'a switch the component lacks',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) =>
+        (repeat(n).filter = { field: 'category', when: { $prop: 'missing' } }),
+      /turned on by "missing", which the component does not have/
+    ],
+    [
+      'other settings',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) =>
+        ((repeat(n) as unknown as { filter: unknown }).filter = { field: 'category', order: ['a'] }),
+      /also says "order"/
+    ],
+    [
+      'a holder shared with other content',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => {
+        n.note = { id: 'note', kind: 'element', tag: 'li', children: [] };
+        (n.grid as ElementNode).children.push('note');
+      },
+      /shares the element holding it with other content/
+    ],
+    [
+      'the design’s top element as the holder',
+      (d: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => {
+        d.tree!.rootIds = ['grid'];
+        delete n.root;
+        delete n.wrap;
+      },
+      /needs an element of its own, inside the design’s top element/
+    ],
+    [
+      'a holder inside a list',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => ((n.wrap as ElementNode).tag = 'ul'),
+      /held by an element inside a list, a paragraph or a summary/
+    ],
+    [
+      'a carousel',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => ((n.grid as ElementNode).carousel = true),
+      /is a carousel’s slides/
+    ],
+    [
+      'a card that links somewhere around it',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) =>
+        ((n.wrap as ElementNode).link = { type: 'url', target: 'https://example.com' }),
+      /inside a card that links somewhere/
+    ],
+    [
+      'items that are not one element each',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) => (repeat(n).children = ['title']),
+      /shows items that are not one element each/
+    ],
+    [
+      'items that are carousels',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) =>
+        Object.assign(n.card as ElementNode, { tag: 'ul', carousel: true }),
+      /shows items that are not one element each/
+    ],
+    [
+      'items that open something',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) =>
+        Object.assign(n.card as ElementNode, { tag: 'div', action: 'image' }),
+      /shows items that are not one element each/
+    ],
+    [
+      'a holder that opens something',
+      (_: ComponentDefinition, n: Record<string, ElementNode | RepeatNode>) =>
+        Object.assign(n.grid as ElementNode, { tag: 'div', action: 'link', link: { type: 'url', target: 'https://example.com' } }),
+      /held by an element that links somewhere or opens something/
+    ],
+    [
+      'a choice whose options cannot be read',
+      (d: ComponentDefinition) =>
+        ((d.properties.items as { fields: Record<string, unknown> }).fields.category = {
+          type: 'enum',
+          label: 'Kind',
+          default: 'a',
+          options: [null]
+        }),
+      /a choice whose options cannot be read/
+    ]
   ])('reports %s and renders a plain list', (_label, change, message) => {
     expect(broken(change)).toEqual([expect.stringMatching(message)]);
   });
@@ -388,13 +552,23 @@ describe('filters that cannot work', () => {
 
   it('reports a filtered list in content handed to a nested component’s slot', () => {
     const s = fresh();
-    const box = addDef(s, { componentId: 'test.box', name: 'Box', properties: {}, parts: {}, slots: { content: { label: 'Content' } }, build: (b) => b.el('root', 'p', {}, [b.slot('content', 'content')]) });
+    const box = addDef(s, {
+      componentId: 'test.box',
+      name: 'Box',
+      properties: {},
+      parts: {},
+      slots: { content: { label: 'Content' } },
+      build: (b) => b.el('root', 'p', {}, [b.slot('content', 'content')])
+    });
     const def = addDef(s, {
       componentId: 'test.slotted',
       name: 'Slotted',
       properties: { items: P.list('Items', 'Item', { title: P.str('Title', ''), category: P.str('Category', '') }, [], {}) },
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.el('grid', 'span', {}, [b.repeat('cards', 'items', [b.el('card', 'span', {}, [])], { filter: { field: 'category' } })])])
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.el('grid', 'span', {}, [b.repeat('cards', 'items', [b.el('card', 'span', {}, [])], { filter: { field: 'category' } })])
+        ])
     });
     const inst = makeInstance(box, {});
     inst.slots = { content: ['grid'] };
@@ -416,7 +590,11 @@ describe('filters that cannot work', () => {
       build: (b) =>
         b.el('root', 'section', {}, [
           b.el('groups', 'div', {}, [
-            b.repeat('group', 'groups', [b.el('group-box', 'div', {}, [b.el('list', 'ul', {}, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [])], { filter: { field: 'category' } })])])])
+            b.repeat('group', 'groups', [
+              b.el('group-box', 'div', {}, [
+                b.el('list', 'ul', {}, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [])], { filter: { field: 'category' } })])
+              ])
+            ])
           ])
         ])
     });
@@ -436,21 +614,38 @@ describe('editing designs that filter', () => {
     const s = fresh();
     const def = gridDef(s);
     place(s, def);
-    expect(() => apply(s, [{ type: 'component.removePropSchema', definitionId: def.id, prop: 'filterable' }])).toThrow(/"filterable" turns on the category filter of .*\. Change the design without that filter first\./);
-    expect(() => apply(s, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'filterable', schema: { type: 'string', label: 'Filter', default: '' } } as EditOperation])).toThrow(/needs a boolean/);
+    expect(() => apply(s, [{ type: 'component.removePropSchema', definitionId: def.id, prop: 'filterable' }])).toThrow(
+      /"filterable" turns on the category filter of .*\. Change the design without that filter first\./
+    );
+    expect(() =>
+      apply(s, [
+        {
+          type: 'component.setPropSchema',
+          definitionId: def.id,
+          prop: 'filterable',
+          schema: { type: 'string', label: 'Filter', default: '' }
+        } as EditOperation
+      ])
+    ).toThrow(/needs a boolean/);
   });
 
   it('reports a change that breaks a filter without refusing it, as Create component from a card is', () => {
     // The card becomes a component of its own: the list's item is no longer one element the filter can hide.
-    const makeCard = (s: ProjectState, def: ComponentDefinition) => applyOperations(s, [{ type: 'component.createFromNode', owner: { kind: 'component', id: def.id }, nodeId: 'card', name: 'Project card' }]).state;
-    const introduced = (before: ProjectState, after: ProjectState) => introducedDiagnostics(validateState(before).filter(blocksSaving), validateState(after).filter(blocksSaving)).map((d) => d.code);
+    const makeCard = (s: ProjectState, def: ComponentDefinition) =>
+      applyOperations(s, [
+        { type: 'component.createFromNode', owner: { kind: 'component', id: def.id }, nodeId: 'card', name: 'Project card' }
+      ]).state;
+    const introduced = (before: ProjectState, after: ProjectState) =>
+      introducedDiagnostics(validateState(before).filter(blocksSaving), validateState(after).filter(blocksSaving)).map((d) => d.code);
     for (const filterable of [true, false]) {
       const s = fresh();
       const def = gridDef(s);
       place(s, def, { filterable, items: items('A', 'B') });
       const next = makeCard(s, def);
       expect(introduced(s, next)).toEqual([]);
-      expect(filterProblems(next).map((d) => [d.severity, d.message])).toEqual([['warning', expect.stringMatching(/shows items that are not one element each.*Its items all show, without category buttons\./)]]);
+      expect(filterProblems(next).map((d) => [d.severity, d.message])).toEqual([
+        ['warning', expect.stringMatching(/shows items that are not one element each.*Its items all show, without category buttons\./)]
+      ]);
       expect(generateProject(next).get(defFile(next.components[def.id]))).not.toContain('so_filter_0');
     }
   });
@@ -463,7 +658,13 @@ describe('editing designs that filter', () => {
         name: 'Directory',
         properties: {
           filterable: { type: 'boolean', label: 'Filter by category', default: true },
-          people: { type: 'list', label: 'People', itemLabel: 'Person', fields: { name: { type: 'string', label: 'Name', default: '' }, team: { type: 'string', label: 'Team', default: '' } }, default: [] }
+          people: {
+            type: 'list',
+            label: 'People',
+            itemLabel: 'Person',
+            fields: { name: { type: 'string', label: 'Name', default: '' }, team: { type: 'string', label: 'Team', default: '' } },
+            default: []
+          }
         },
         nodes: [
           ...(top === 'section' ? [{ kind: 'element', id: 'root', tag: 'section', children: ['list'] }] : []),
@@ -493,7 +694,9 @@ describe('editing designs that filter', () => {
     const s = fresh();
     const def = gridDef(s);
     place(s, def);
-    const r = applyOperations(s, [{ type: 'component.createFromNode', owner: { kind: 'component', id: def.id }, nodeId: 'wrap', name: 'Project cards' }]);
+    const r = applyOperations(s, [
+      { type: 'component.createFromNode', owner: { kind: 'component', id: def.id }, nodeId: 'wrap', name: 'Project cards' }
+    ]);
     const made = Object.values(r.state.components).find((d) => d.name === 'Project cards')!;
     const filtered = Object.values(made.tree!.nodes).find((n): n is RepeatNode => n.kind === 'repeat')!;
     const on = filtered.filter!.when!.$prop;
@@ -509,20 +712,26 @@ describe('editing designs that filter', () => {
     const off = portfolio(s, ['Homes', 'homes '], {}, list).node;
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     expect(() => apply(s, [{ type: 'component.detachInstance', owner, nodeId: on.id }])).toThrow(/filters its items by category here/);
-    expect(() => apply(s, [{ type: 'component.detachInstance', owner, nodeId: on.id }])).toThrow(/Give its items one category between them, or none, first/);
+    expect(() => apply(s, [{ type: 'component.detachInstance', owner, nodeId: on.id }])).toThrow(
+      /Give its items one category between them, or none, first/
+    );
     expect(() => apply(s, [{ type: 'component.detachInstance', owner, nodeId: off.id }])).not.toThrow();
     // Only cards that render count: the second category is on a card whose page link goes nowhere.
     const t = fresh();
     const { node } = portfolio(t, ['Homes', 'Offices'], {}, pageListDesign(t));
     ((node.props.items as ListItem[])[1] as Record<string, unknown>).pageLink = { type: 'none', target: '' };
-    expect(() => apply(t, [{ type: 'component.detachInstance', owner: { kind: 'page', id: t.site.homePageId }, nodeId: node.id }])).not.toThrow();
+    expect(() =>
+      apply(t, [{ type: 'component.detachInstance', owner: { kind: 'page', id: t.site.homePageId }, nodeId: node.id }])
+    ).not.toThrow();
   });
 
   it('refuses to detach a placement whose switch the site reads as its default, on', () => {
     const s = fresh();
     const def = gridDef(s);
     const node = place(s, def, { filterable: null, items: items('A', 'B') });
-    expect(() => apply(s, [{ type: 'component.detachInstance', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])).toThrow(/filters its items by category here/);
+    expect(() => apply(s, [{ type: 'component.detachInstance', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])).toThrow(
+      /filters its items by category here/
+    );
   });
 
   it('counts the filter’s field as used above the list, so a part inside one item never holds it alone', () => {
@@ -533,5 +742,4 @@ describe('editing designs that filter', () => {
     // A part holding the whole list, pills and all, holds the field.
     expect(partReach(def, 'wrap').itemFields.get('items')?.has('category')).toBe(true);
   });
-
 });

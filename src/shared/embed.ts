@@ -27,7 +27,28 @@ const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/i;
 /** One opening tag's attributes, quoted values kept whole so a `>` inside one does not end the tag. */
 const IFRAME_OPEN = /^<iframe(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/i;
 const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
-const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', sol: '/', colon: ':', quest: '?', equals: '=', num: '#', percnt: '%', plus: '+', comma: ',', period: '.', semi: ';', excl: '!', lpar: '(', rpar: ')', lowbar: '_' };
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  quot: '"',
+  apos: "'",
+  lt: '<',
+  gt: '>',
+  nbsp: ' ',
+  sol: '/',
+  colon: ':',
+  quest: '?',
+  equals: '=',
+  num: '#',
+  percnt: '%',
+  plus: '+',
+  comma: ',',
+  period: '.',
+  semi: ';',
+  excl: '!',
+  lpar: '(',
+  rpar: ')',
+  lowbar: '_'
+};
 
 /** The frame shapes an author can choose, as CSS aspect ratios; `fixed` is a height of its own. */
 export const EMBED_SIZES: Record<string, string | null> = { '16:9': '16 / 9', '4:3': '4 / 3', '1:1': '1 / 1', fixed: null };
@@ -69,7 +90,8 @@ function pastedAddress(raw: string): { url: string } | { error: string } {
   let src: string | undefined;
   for (const m of open[1].matchAll(ATTRIBUTE)) {
     const name = m[1].toLowerCase();
-    if (name === 'srcdoc') return { error: 'This embed code writes its content into the page itself. Paste the address of the content instead.' };
+    if (name === 'srcdoc')
+      return { error: 'This embed code writes its content into the page itself. Paste the address of the content instead.' };
     if (name !== 'src') continue;
     if (src !== undefined) return { error: 'This embed code names more than one address.' };
     src = decode(m[2] ?? m[3] ?? m[4] ?? '');
@@ -86,7 +108,11 @@ export function checkEmbedUrl(raw: unknown): EmbedCheck {
   let s = pasted.url;
   if (s.length > MAX_URL || CONTROL.test(s) || /[\s\\]/.test(s)) return { status: 'unsupported', message: 'This isn’t a web address.' };
   // A path on whatever site the code came from names no site of its own.
-  if (/^[/.]/.test(s) && !s.startsWith('//')) return { status: 'unsupported', message: 'This is a path on another site, not a full web address. Paste the address that starts with https://.' };
+  if (/^[/.]/.test(s) && !s.startsWith('//'))
+    return {
+      status: 'unsupported',
+      message: 'This is a path on another site, not a full web address. Paste the address that starts with https://.'
+    };
   // Addresses are often pasted without their scheme: "cal.com/…".
   if (s.startsWith('//')) s = 'https:' + s;
   else if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
@@ -96,7 +122,8 @@ export function checkEmbedUrl(raw: unknown): EmbedCheck {
   } catch {
     return { status: 'unsupported', message: 'This isn’t a web address.' };
   }
-  if (u.protocol !== 'https:') return { status: 'unsupported', message: 'Embedded content must load over a secure connection: its address starts with https://.' };
+  if (u.protocol !== 'https:')
+    return { status: 'unsupported', message: 'Embedded content must load over a secure connection: its address starts with https://.' };
   if (u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname))
     return { status: 'unsupported', message: 'This isn’t the address of a website.' };
   return { status: 'ok', source: { src: u.href, host: u.hostname.replace(/^www\./, '') } };
@@ -126,9 +153,15 @@ export function embedFieldNotes(props: Record<string, unknown>): EmbedFieldNotes
   if (check.status === 'unsupported') return { url: { error: `${check.message} Visitors see nothing here until then.` } };
   const host = check.source.host;
   const when = props.clickToLoad === false ? 'as the page opens' : 'only when they press Show';
-  const notes: EmbedFieldNotes = { url: { hint: `Content from ${host}. Visitors’ browsers load it from ${host} ${when}. The editor never loads it: see it on your published site.` } };
+  const notes: EmbedFieldNotes = {
+    url: {
+      hint: `Content from ${host}. Visitors’ browsers load it from ${host} ${when}. The editor never loads it: see it on your published site.`
+    }
+  };
   if (typeof props.title !== 'string' || !props.title.replace(BLANK_TITLE, ''))
-    notes.title = { error: `Add a title that says what this is, such as “Book a consultation”. Without one, screen readers announce only “Content from ${host}”.` };
+    notes.title = {
+      error: `Add a title that says what this is, such as “Book a consultation”. Without one, screen readers announce only “Content from ${host}”.`
+    };
   return notes;
 }
 
@@ -153,7 +186,14 @@ export function passesProps(source: string | undefined, tag: string, props: stri
 export function embedHiddenProps(def: ComponentDefinition | undefined, props: Record<string, unknown>): string[] {
   // The theme's embed, or a copy of it made unique (its provenance names the embed), with the shape and height it
   // passes to the frame.
-  if (!def || !(isEmbedContract(def.componentId) || (isEmbedContract(def.provenance?.componentId) && passesProps(def.source, 'EmbedFrame', ['size', 'height'])))) return [];
+  if (
+    !def ||
+    !(
+      isEmbedContract(def.componentId) ||
+      (isEmbedContract(def.provenance?.componentId) && passesProps(def.source, 'EmbedFrame', ['size', 'height']))
+    )
+  )
+    return [];
   if (def.properties.size?.type !== 'enum' || def.properties.height?.type !== 'number') return [];
   const size = props.size ?? def.properties.size.default;
   if (isBinding(size)) return [];

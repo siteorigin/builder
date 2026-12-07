@@ -73,7 +73,12 @@ const invalid = (message: string): ToolOutcome => toolError('INVALID_ARGUMENT', 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** A diagnostic as the model reads it: what, and where to act on it. */
-const shown = (d: Diagnostic) => ({ code: d.code, message: d.message.length > 400 ? `${d.message.slice(0, 399)}…` : d.message, ...(d.owner ? { owner: { kind: d.owner.kind, id: d.owner.id } } : {}), ...(d.nodeId ? { nodeId: d.nodeId } : {}) });
+const shown = (d: Diagnostic) => ({
+  code: d.code,
+  message: d.message.length > 400 ? `${d.message.slice(0, 399)}…` : d.message,
+  ...(d.owner ? { owner: { kind: d.owner.kind, id: d.owner.id } } : {}),
+  ...(d.nodeId ? { nodeId: d.nodeId } : {})
+});
 
 /** The narrowing the arguments ask for, resolved against the project. */
 interface Narrowing {
@@ -103,7 +108,9 @@ function resolveNarrowing(state: ProjectState, a: ValidateArgs): Narrowing | { e
     }
   }
   const componentIds = [...new Set(a.componentIds ?? [])];
-  for (const id of componentIds) if (!Object.hasOwn(state.components, id)) return { error: `No component in the project has the definitionId "${id}". Use the definitionIds read_project lists.` };
+  for (const id of componentIds)
+    if (!Object.hasOwn(state.components, id))
+      return { error: `No component in the project has the definitionId "${id}". Use the definitionIds read_project lists.` };
   return { pageIds, nodeIds, componentIds, nodes };
 }
 
@@ -137,15 +144,37 @@ function routeInventory(state: ProjectState) {
     else if (r.kind === 'redirect') {
       // A redirect to an address names the page there, when one has it.
       const to = r.pageId === undefined && r.entryId === undefined ? pageIdFor(state, splitRedirectTarget(r.to!).path) : null;
-      out.push({ route: r.route, kind: 'redirect', ...(r.pageId !== undefined ? { pageId: r.pageId } : r.entryId !== undefined ? { entryId: r.entryId } : { to: r.to, ...(to ? { pageId: to } : {}) }) });
+      out.push({
+        route: r.route,
+        kind: 'redirect',
+        ...(r.pageId !== undefined
+          ? { pageId: r.pageId }
+          : r.entryId !== undefined
+            ? { entryId: r.entryId }
+            : { to: r.to, ...(to ? { pageId: to } : {}) })
+      });
     } else if (r.kind === 'collection') out.push({ route: r.route, kind: 'collection', collectionId: r.collectionId });
     else {
       const e = entries.get(r.entryId);
-      out.push({ route: r.route, kind: 'entry', collectionId: r.collectionId, entryId: r.entryId, ...(!e || isDraftEntry(e) ? { draft: true } : {}) });
+      out.push({
+        route: r.route,
+        kind: 'entry',
+        collectionId: r.collectionId,
+        entryId: r.entryId,
+        ...(!e || isDraftEntry(e) ? { draft: true } : {})
+      });
     }
   }
   // A collection's own address is already listed: its archive adds the later pages of its index and its categories and tags.
-  for (const p of archivePages(state)) if (p.term !== undefined || p.page > 1) out.push({ route: p.route, kind: 'archive', collectionId: p.collectionId, ...(p.term !== undefined ? { term: p.term } : {}), page: p.page });
+  for (const p of archivePages(state))
+    if (p.term !== undefined || p.page > 1)
+      out.push({
+        route: p.route,
+        kind: 'archive',
+        collectionId: p.collectionId,
+        ...(p.term !== undefined ? { term: p.term } : {}),
+        page: p.page
+      });
   return out;
 }
 
@@ -165,20 +194,28 @@ function previewPages(state: ProjectState, n: Narrowing, host: ValidationHost): 
       }
     }
     for (const id of pagesShowingDesigns(state, designs)) pages.add(id);
-    if (!pages.size) return { error: 'None of the named elements or components shows on a page, so there is no page to measure. Name the pages with pageIds.' };
+    if (!pages.size)
+      return {
+        error: 'None of the named elements or components shows on a page, so there is no page to measure. Name the pages with pageIds.'
+      };
     return [...state.site.pageOrder.filter((id) => pages.has(id)), ...[...pages].filter((id) => !state.site.pageOrder.includes(id))];
   }
   // A published collection entry's page (by its address) stands for its changed entry layout (#2738), and a
   // collection's index (by its address) for its changed index layout (#2850).
-  const pages = (host.changedPageIds?.() ?? []).filter((id) => Object.hasOwn(state.pages, id) || !!publishedEntryAt(state, id) || !!collectionIndexAt(state, id));
-  if (!pages.length) return { error: 'This request has not changed any page yet, so there is nothing to measure by default. Name the pages to measure with pageIds.' };
+  const pages = (host.changedPageIds?.() ?? []).filter(
+    (id) => Object.hasOwn(state.pages, id) || !!publishedEntryAt(state, id) || !!collectionIndexAt(state, id)
+  );
+  if (!pages.length)
+    return {
+      error: 'This request has not changed any page yet, so there is nothing to measure by default. Name the pages to measure with pageIds.'
+    };
   return pages;
 }
 
 /** These components and every design that places one of them, however deep. */
 function holdingDesigns(state: ProjectState, designs: Iterable<string>): Set<string> {
   const wanted = new Set(designs);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const def of Object.values(state.components)) {
       if (wanted.has(def.id) || !def.tree) continue;
@@ -198,7 +235,8 @@ function holdingDesigns(state: ProjectState, designs: Iterable<string>): Set<str
 function pagesShowingDesigns(state: ProjectState, designs: Set<string>): string[] {
   if (!designs.size) return [];
   const wanted = holdingDesigns(state, designs);
-  const places = (tree: { nodes: Record<string, { kind: string; definitionId?: string }> }) => Object.values(tree.nodes).some((x) => x.kind === 'instance' && wanted.has(x.definitionId!));
+  const places = (tree: { nodes: Record<string, { kind: string; definitionId?: string }> }) =>
+    Object.values(tree.nodes).some((x) => x.kind === 'instance' && wanted.has(x.definitionId!));
   const out = new Set(state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id) && places(state.pages[id])));
   for (const part of ['header', 'footer'] as const) {
     if (!places(state.site.shell[part])) continue;
@@ -223,7 +261,11 @@ const holding = new WeakMap<Narrowing, Set<string>>();
 /** The designs a finding on whose placement may be about the narrowing: named components, designs of named elements, and those holding them. */
 function holders(state: ProjectState, n: Narrowing): Set<string> {
   let out = holding.get(n);
-  if (!out) holding.set(n, (out = holdingDesigns(state, [...n.componentIds, ...n.nodes.filter((x) => x.owner.kind === 'component').map((x) => x.owner.id)])));
+  if (!out)
+    holding.set(
+      n,
+      (out = holdingDesigns(state, [...n.componentIds, ...n.nodes.filter((x) => x.owner.kind === 'component').map((x) => x.owner.id)]))
+    );
   return out;
 }
 
@@ -248,7 +290,8 @@ function refInNarrowing(state: ProjectState, n: Narrowing, ref: Ref): boolean {
   return false;
 }
 
-const findingInNarrowing = (state: ProjectState, n: Narrowing, i: Record<string, unknown>) => refInNarrowing(state, n, i.ref as Ref) || refInNarrowing(state, n, (i.with as { ref?: Ref } | undefined)?.ref);
+const findingInNarrowing = (state: ProjectState, n: Narrowing, i: Record<string, unknown>) =>
+  refInNarrowing(state, n, i.ref as Ref) || refInNarrowing(state, n, (i.with as { ref?: Ref } | undefined)?.ref);
 
 /** `work`, or a rejection as soon as the run is stopped: Stop never waits for a slow check. */
 export async function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
@@ -296,7 +339,9 @@ async function measurePage(state: ProjectState, host: ValidationHost, pageId: st
   const expected = host.revision();
   let report: Record<string, unknown> | null;
   try {
-    const measuring = focus ? host.inspectLayout(pageId, PREVIEW_WIDTH, { focus: focusIds(state, focus) }) : host.inspectLayout(pageId, PREVIEW_WIDTH);
+    const measuring = focus
+      ? host.inspectLayout(pageId, PREVIEW_WIDTH, { focus: focusIds(state, focus) })
+      : host.inspectLayout(pageId, PREVIEW_WIDTH);
     report = (await untilStopped(measuring, host.signal)) as Record<string, unknown> | null;
   } catch (e) {
     if (host.signal?.aborted) throw e;
@@ -307,7 +352,8 @@ async function measurePage(state: ProjectState, host: ValidationHost, pageId: st
   if (host.revision() !== expected) return failed('The project changed while the page was measured. Validate it again.');
   const shows = report.previewRevision;
   if (typeof shows !== 'number') return failed('The preview did not say which revision it serves, so the measurement cannot be trusted.');
-  if (shows !== expected) return failed(`The preview serves revision ${shows}, not the current ${expected}. Validate again once it has caught up.`);
+  if (shows !== expected)
+    return failed(`The preview serves revision ${shows}, not the current ${expected}. Validate again once it has caught up.`);
   const listed = Array.isArray(report.issues) ? (report.issues as Array<Record<string, unknown>>) : [];
   const geometry = listed.filter((i) => GEOMETRY_KINDS.has(String(i?.kind)));
   const kept = focus ? geometry.filter((i) => findingInNarrowing(state, focus, i)) : geometry;
@@ -334,7 +380,7 @@ function acrossKinds(issues: Array<Record<string, unknown>>, max: number): Array
   for (const i of issues) byKind.set(String(i.kind), [...(byKind.get(String(i.kind)) ?? []), i]);
   const lists = [...byKind.values()];
   const taken = lists.map(() => 0);
-  for (let left = max, more = true; left > 0 && more; ) {
+  for (let left = max, more = true; left > 0 && more;) {
     more = false;
     for (let k = 0; k < lists.length && left > 0; k++) {
       if (taken[k] >= lists[k].length) continue;
@@ -353,14 +399,29 @@ function shownPage(p: Measured, findings: number, errors: number, chars: number,
   const cut = (v: string) => (v.length > chars ? `${v.slice(0, chars - 1)}…` : v);
   const issues = acrossKinds(p.issues, findings).map((i) => {
     const withRef = i.with && typeof i.with === 'object' ? (i.with as { ref?: unknown }).ref : undefined;
-    return { kind: i.kind, ...(i.message ? { message: cut(String(i.message)) } : {}), ...(i.ref ? { ref: i.ref } : {}), ...(typeof i.count === 'number' ? { count: i.count } : {}), ...(withRef ? { with: { ref: withRef } } : {}) };
+    return {
+      kind: i.kind,
+      ...(i.message ? { message: cut(String(i.message)) } : {}),
+      ...(i.ref ? { ref: i.ref } : {}),
+      ...(typeof i.count === 'number' ? { count: i.count } : {}),
+      ...(withRef ? { with: { ref: withRef } } : {})
+    };
   });
   const runtimeErrors = p.errors.slice(-errors).map(cut);
   const unlisted = p.found - p.listed;
   const more: string[] = [];
-  if (p.issues.length > issues.length) more.push(`${plural(p.issues.length - issues.length, 'more finding')} on this page are not listed: ${focused ? 'narrow to fewer elements, or ' : 'narrow with nodeIds, or '}fix these and validate again.`);
-  if (unlisted) more.push(`The measurement found ${p.found} findings${focused ? ' on the named elements and components' : ''} and lists ${p.listed}; ${unlisted} were left out: ${focused ? 'narrow to fewer elements' : 'narrow with nodeIds'}, or fix these and validate again.`);
-  if (p.errorCount > runtimeErrors.length) more.push(`${plural(p.errorCount - runtimeErrors.length, 'earlier runtime error')} not listed: the latest are; fix them and validate again.`);
+  if (p.issues.length > issues.length)
+    more.push(
+      `${plural(p.issues.length - issues.length, 'more finding')} on this page are not listed: ${focused ? 'narrow to fewer elements, or ' : 'narrow with nodeIds, or '}fix these and validate again.`
+    );
+  if (unlisted)
+    more.push(
+      `The measurement found ${p.found} findings${focused ? ' on the named elements and components' : ''} and lists ${p.listed}; ${unlisted} were left out: ${focused ? 'narrow to fewer elements' : 'narrow with nodeIds'}, or fix these and validate again.`
+    );
+  if (p.errorCount > runtimeErrors.length)
+    more.push(
+      `${plural(p.errorCount - runtimeErrors.length, 'earlier runtime error')} not listed: the latest are; fix them and validate again.`
+    );
   return {
     pageId: p.pageId,
     ok: true as const,
@@ -404,7 +465,10 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
     if (!isNarrowed(n)) scope = { ...n, pageIds: pages };
   }
   const pageWindow = windowOf(pages, 'pages', a, LIST_LIMITS.pages);
-  if (profile === 'preview' && !pageWindow.shown.length) return invalid(`offset ${pageWindow.offset} is past the last of the ${plural(pages.length, 'page')} to measure: start again from offset 0.`);
+  if (profile === 'preview' && !pageWindow.shown.length)
+    return invalid(
+      `offset ${pageWindow.offset} is past the last of the ${plural(pages.length, 'page')} to measure: start again from offset 0.`
+    );
   // A named page is measured whole; one measured for a named element or component reports only their findings.
   const focus = (id: string) => (n.pageIds.includes(id) || (!n.nodeIds.length && !n.componentIds.length) ? null : n);
   const measured: Measured[] = [];
@@ -438,7 +502,8 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
   const warningList = [...warned.filter((d) => !isSampleFinding(d)), ...warned.filter(isSampleFinding)];
   const reusableList = kept.filter((d) => isReusabilityWarning(d) && d.owner?.kind === 'component');
   const routesAll = profile === 'project' ? routeInventory(state) : null;
-  const routesKept = routesAll && narrowed ? routesAll.filter((r) => r.pageId !== undefined && scope.pageIds.includes(r.pageId)) : routesAll;
+  const routesKept =
+    routesAll && narrowed ? routesAll.filter((r) => r.pageId !== undefined && scope.pageIds.includes(r.pageId)) : routesAll;
   const outsideErrors = all.filter((d) => d.severity === 'error').length - errorList.length;
   const outsideWarnings = all.length - kept.length - outsideErrors;
 
@@ -449,15 +514,27 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
     const warnings = windowOf(warningList, 'warnings', a, limit('warnings'));
     const reusable = windowOf(reusableList, 'componentWarnings', a, limit('componentWarnings'));
     const routes = routesKept ? windowOf(routesKept, 'routes', a, limit('routes')) : null;
-    const pagesShown = measured.map((p) => shownPage(p, Math.max(1, Math.floor(PAGE_FINDING_LIMIT * scale)), Math.max(1, Math.floor(5 * scale)), Math.max(60, Math.floor(300 * scale)), !!focus(p.pageId)));
+    const pagesShown = measured.map((p) =>
+      shownPage(
+        p,
+        Math.max(1, Math.floor(PAGE_FINDING_LIMIT * scale)),
+        Math.max(1, Math.floor(5 * scale)),
+        Math.max(60, Math.floor(300 * scale)),
+        !!focus(p.pageId)
+      )
+    );
     // Each capped list says what it left out and how to see it.
     const nexts: Array<{ list: ListName; offset: number }> = [];
     const more: string[] = [];
     const note = (list: ListName, w: Window, word: string, narrow: string) => {
       if (!w.omitted) return;
       if (w.next !== undefined) nexts.push({ list, offset: w.next });
-      const at = w.shown.length ? `these are ${w.offset + 1}–${w.offset + w.shown.length} of ${w.total}` : `offset ${w.offset} is past the last of ${w.total}`;
-      more.push(`${plural(w.omitted, word)} not listed (${at}): ${w.next !== undefined ? `call again with list "${list}" and offset ${w.next}, or ` : ''}${narrow}.`);
+      const at = w.shown.length
+        ? `these are ${w.offset + 1}–${w.offset + w.shown.length} of ${w.total}`
+        : `offset ${w.offset} is past the last of ${w.total}`;
+      more.push(
+        `${plural(w.omitted, word)} not listed (${at}): ${w.next !== undefined ? `call again with list "${list}" and offset ${w.next}, or ` : ''}${narrow}.`
+      );
     };
     note('errors', errors, 'error', 'narrow with pageIds, nodeIds or componentIds');
     note('warnings', warnings, 'warning', 'narrow with pageIds, nodeIds or componentIds');
@@ -468,16 +545,50 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
     return {
       revision: host.revision(),
       profile,
-      ...(narrowed ? { narrowedTo: { ...(scope.pageIds.length ? { pageIds: scope.pageIds } : {}), ...(scope.nodeIds.length ? { nodeIds: scope.nodeIds } : {}), ...(scope.componentIds.length ? { componentIds: scope.componentIds } : {}) } } : {}),
-      ...(narrowed ? { outsideNarrowing: { errors: outsideErrors, warnings: outsideWarnings, note: outsideErrors + outsideWarnings ? 'Problems elsewhere in the project, left out by the narrowing: the project as a whole is not clean.' : 'Nothing elsewhere in the project either.' } } : {}),
+      ...(narrowed
+        ? {
+            narrowedTo: {
+              ...(scope.pageIds.length ? { pageIds: scope.pageIds } : {}),
+              ...(scope.nodeIds.length ? { nodeIds: scope.nodeIds } : {}),
+              ...(scope.componentIds.length ? { componentIds: scope.componentIds } : {})
+            }
+          }
+        : {}),
+      ...(narrowed
+        ? {
+            outsideNarrowing: {
+              errors: outsideErrors,
+              warnings: outsideWarnings,
+              note:
+                outsideErrors + outsideWarnings
+                  ? 'Problems elsewhere in the project, left out by the narrowing: the project as a whole is not clean.'
+                  : 'Nothing elsewhere in the project either.'
+            }
+          }
+        : {}),
       errors: errors.shown.map(shown),
       ...(errors.omitted ? { omittedErrors: errors.omitted } : {}),
       warnings: warnings.shown.map(shown),
       ...(warnings.omitted ? { omittedWarnings: warnings.omitted } : {}),
       ...(reusable.shown.length ? componentWarnings(reusable.shown, reusable.shown.length) : {}),
       ...(reusable.omitted ? { omittedComponentWarnings: reusable.omitted } : {}),
-      ...(routes ? { routes: routes.shown, ...(routes.omitted ? { omittedRoutes: routes.omitted } : {}), ...(narrowed ? { routesOutsideNarrowing: routesAll!.length - routesKept!.length } : {}) } : {}),
-      ...(profile === 'preview' ? { preview: { viewport: 'phone', width: PREVIEW_WIDTH, pages: pagesShown, ...(pageWindow.omitted ? { unmeasuredPages: pageWindow.omitted } : {}) } } : {}),
+      ...(routes
+        ? {
+            routes: routes.shown,
+            ...(routes.omitted ? { omittedRoutes: routes.omitted } : {}),
+            ...(narrowed ? { routesOutsideNarrowing: routesAll!.length - routesKept!.length } : {})
+          }
+        : {}),
+      ...(profile === 'preview'
+        ? {
+            preview: {
+              viewport: 'phone',
+              width: PREVIEW_WIDTH,
+              pages: pagesShown,
+              ...(pageWindow.omitted ? { unmeasuredPages: pageWindow.omitted } : {})
+            }
+          }
+        : {}),
       ...(nexts.length ? { nextOffset: nexts } : {}),
       ...(more.length ? { more: more.join(' ') } : {})
     };
@@ -487,7 +598,11 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
   if (previewFailed) {
     // What was found is still given, as the failure's details: each page's own error says why it could not be measured.
     const { revision, ...found } = content;
-    return toolError('VALIDATION_FAILED', 'The preview check could not run on every page: a preview that is not running or not up to date is a failed check, never a clean one.', { details: found, revision });
+    return toolError(
+      'VALIDATION_FAILED',
+      'The preview check could not run on every page: a preview that is not running or not up to date is a failed check, never a clean one.',
+      { details: found, revision }
+    );
   }
   return { ok: true, content };
 }
@@ -500,11 +615,18 @@ function danglingAssetReferences(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
   const check = (id: unknown, what: string, site: string, owner?: Diagnostic['owner']) => {
     if (typeof id === 'string' && id && !Object.hasOwn(state.assets.assets, id))
-      out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what} names an image that is not in the library ("${id}"). Choose another image.`, ...(owner ? { owner } : {}), site });
+      out.push({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        message: `${what} names an image that is not in the library ("${id}"). Choose another image.`,
+        ...(owner ? { owner } : {}),
+        site
+      });
   };
   check(state.site.favicon, 'The site icon', 'favicon');
   check(state.site.socialImage, 'The site’s sharing image', 'socialImage');
   check(state.site.identity?.logo, 'The site’s logo', 'logo');
-  for (const p of Object.values(state.pages)) check(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
+  for (const p of Object.values(state.pages))
+    check(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
   return out;
 }

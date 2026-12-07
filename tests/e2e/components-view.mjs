@@ -16,47 +16,76 @@ await createProject(win, { name: 'Harbour Works', parentDir: join(WORK, 'sites')
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const rail = (name) => win.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name, exact: true });
 const panel = win.locator('.side-panel-view:not([hidden]) .components-panel');
 // A group's list, or its lists: the theme group lists what the site has and each catalogue category apart ("Theme components: On this site").
-const group = (name) => panel.locator('.cmp-group').filter({ has: win.locator('.cmp-group-label', { hasText: new RegExp(`^${name}$`) }) }).getByRole('list');
+const group = (name) =>
+  panel
+    .locator('.cmp-group')
+    .filter({ has: win.locator('.cmp-group-label', { hasText: new RegExp(`^${name}$`) }) })
+    .getByRole('list');
 const card = (list, name) => group(list).locator('.cmp-card', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
 const search = panel.getByRole('searchbox', { name: 'Search components' });
 
 step('the Components tab sits beside Insert and Assets, and lists the theme’s components the site uses');
-const tools = await win.getByRole('group', { name: 'Page tools', exact: true }).getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+const tools = await win
+  .getByRole('group', { name: 'Page tools', exact: true })
+  .getByRole('button')
+  .evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
 assert.deepEqual(tools, ['Pages', 'Layers', 'Insert', 'Components', 'Assets'], 'the rail’s page tools');
 await rail('Components').click();
 await panel.waitFor();
 const st = await snapshot();
 const homeId = st.site.homePageId;
 // A theme component placed on Home, as the starter placed it.
-const placed = new Set(Object.values(st.pages[homeId].nodes).filter((n) => n.kind === 'instance').map((n) => n.definitionId));
+const placed = new Set(
+  Object.values(st.pages[homeId].nodes)
+    .filter((n) => n.kind === 'instance')
+    .map((n) => n.definitionId)
+);
 const themeDef = Object.values(st.components).find((d) => d.owner === 'theme' && d.category !== 'shell' && placed.has(d.id));
 assert.ok(themeDef, 'the starter places a theme component on Home');
 await search.fill(themeDef.name);
 await card('Theme components', themeDef.name).waitFor();
-assert.match(await card('Theme components', themeDef.name).locator('.cmp-reach').textContent(), /^(On \d+ pages?|On every page|\d+ placements,? on (\d+ pages?|every page))$/, 'its reach line');
+assert.match(
+  await card('Theme components', themeDef.name).locator('.cmp-reach').textContent(),
+  /^(On \d+ pages?|On every page|\d+ placements,? on (\d+ pages?|every page))$/,
+  'its reach line'
+);
 // The rest of the theme's catalogue is listed after it, a category at a time, each closed until opened.
 await search.fill('');
 const categories = panel.locator('.cmp-group[data-group="theme"] .cmp-section-toggle');
 assert.ok((await categories.count()) > 0, 'the theme’s catalogue is listed by category');
 assert.equal(await group('Theme components').locator('.cmp-card[data-source="catalog"]').count(), 0, 'its categories start closed');
 await categories.first().click();
-await eventually(async () => assert.ok((await group('Theme components').locator('.cmp-card[data-source="catalog"]').count()) > 0, 'a category opened lists its components'));
+await eventually(async () =>
+  assert.ok(
+    (await group('Theme components').locator('.cmp-card[data-source="catalog"]').count()) > 0,
+    'a category opened lists its components'
+  )
+);
 await categories.first().click();
 assert.ok((await group('Header and footer').locator('.cmp-card').count()) > 0, 'the header and footer are listed');
 
 step('a component of the author’s own is listed under Your components, and opens in Component Studio beside the list');
 // None of the author's own yet: the tab offers to make one.
-await panel.locator('.cmp-group[data-group="own"] .cmp-empty').getByRole('button', { name: /^(Start blank|New component)$/ }).waitFor();
+await panel
+  .locator('.cmp-group[data-group="own"] .cmp-empty')
+  .getByRole('button', { name: /^(Start blank|New component)$/ })
+  .waitFor();
 const section = Object.values(st.pages[homeId].nodes).find((n) => n.kind === 'instance' && st.pages[homeId].rootIds.includes(n.id));
-const [made] = await apply([{ type: 'component.createFromNode', owner: { kind: 'page', id: homeId }, nodeId: section.id, name: 'Harbour band' }], 'Create component Harbour band');
+const [made] = await apply(
+  [{ type: 'component.createFromNode', owner: { kind: 'page', id: homeId }, nodeId: section.id, name: 'Harbour band' }],
+  'Create component Harbour band'
+);
 assert.ok(made.definitionId, 'the component is made');
 await search.fill('harbour band');
 const mine = card('Your components', 'Harbour band');
@@ -67,10 +96,22 @@ const done = win.locator('.mode-band-done');
 await done.waitFor();
 await eventually(async () => assert.equal(await mine.getAttribute('aria-pressed'), 'true', 'its card stays chosen beside the studio'));
 assert.equal(await rail('Components').getAttribute('aria-pressed'), 'true', 'the Components tab stays open');
-await eventually(async () => assert.match((await win.locator('.frame-wrap iframe').first().getAttribute('src')) ?? '', /\/__siteorigin\/component\//, 'the canvas shows the component on its own'));
+await eventually(async () =>
+  assert.match(
+    (await win.locator('.frame-wrap iframe').first().getAttribute('src')) ?? '',
+    /\/__siteorigin\/component\//,
+    'the canvas shows the component on its own'
+  )
+);
 await done.click();
 await eventually(async () => assert.equal(await win.locator('.mode-band-done').count(), 0, 'the studio is left'));
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.closest('.cmp-card')?.querySelector('strong')?.textContent ?? null), 'Harbour band', 'focus is back on its card'));
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => document.activeElement?.closest('.cmp-card')?.querySelector('strong')?.textContent ?? null),
+    'Harbour band',
+    'focus is back on its card'
+  )
+);
 
 step('a theme component the site hasn’t placed opens on its own, read-only, and Insert here puts it on the page');
 await search.fill('');
@@ -86,7 +127,11 @@ assert.equal(await preview.getByRole('heading', { level: 2 }).textContent(), cat
 assert.equal(await preview.locator('.cmp-preview-kind').textContent(), 'Theme component preview · read-only');
 assert.equal(await preview.locator('.cmp-preview-where').textContent(), 'Not on this site yet');
 // Live: its isolated preview loads at the editor's width, and the page under it is out of reach.
-await eventually(async () => assert.match((await preview.locator('iframe').getAttribute('src')) ?? '', /\/__siteorigin\/component\//, 'its live preview loads'), 30000);
+await eventually(
+  async () =>
+    assert.match((await preview.locator('iframe').getAttribute('src')) ?? '', /\/__siteorigin\/component\//, 'its live preview loads'),
+  30000
+);
 await eventually(async () => assert.equal(await preview.locator('.cmp-preview-state').count(), 0, 'and shows'), 30000);
 assert.equal(await win.locator('.canvas-scroll').getAttribute('inert'), '', 'the canvas under it is out of reach');
 const homeNodes = async () => {
@@ -96,24 +141,44 @@ const homeNodes = async () => {
 const placedBefore = (await homeNodes()).filter((n) => n.kind === 'instance' && n.definitionId === catalogueId).length;
 await preview.locator('[data-preview-insert]').click();
 await eventually(async () => assert.equal(await preview.count(), 0, 'the preview goes once it lands'));
-await eventually(async () => assert.equal((await homeNodes()).filter((n) => n.kind === 'instance' && n.definitionId === catalogueId).length, placedBefore + 1, 'it is placed on Home'));
+await eventually(async () =>
+  assert.equal(
+    (await homeNodes()).filter((n) => n.kind === 'instance' && n.definitionId === catalogueId).length,
+    placedBefore + 1,
+    'it is placed on Home'
+  )
+);
 const installed = await snapshot();
 assert.equal(installed.components[catalogueId]?.owner, 'theme', 'the theme component is installed, read-only');
 // Its card now reads as the theme component the site uses, and is still the one chosen.
-await eventually(async () => assert.equal(await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).getAttribute('aria-pressed'), 'true', 'its card stays chosen'));
+await eventually(async () =>
+  assert.equal(
+    await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).getAttribute('aria-pressed'),
+    'true',
+    'its card stays chosen'
+  )
+);
 
 step('opening another card lets the preview go, and so does closing the tab');
 await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).click();
 await preview.waitFor();
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await preview.count(), 0, 'Escape closes it'));
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('data-key') ?? null), `def:${catalogueId}`, 'focus is back on its card'));
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => document.activeElement?.getAttribute('data-key') ?? null),
+    `def:${catalogueId}`,
+    'focus is back on its card'
+  )
+);
 // From inside the live frame too: the key is forwarded by the main process.
 await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).click();
 await preview.waitFor();
 await eventually(async () => assert.equal(await preview.locator('.cmp-preview-state').count(), 0, 'its live preview shows'), 30000);
 await preview.locator('iframe').click({ position: { x: 20, y: 20 } });
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'focus is in the live frame'));
+await eventually(async () =>
+  assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'focus is in the live frame')
+);
 // Pressed at the main process, as a real key press reaches the forwarder (injected page input never does), in the
 // editor's own window (a thumbnail being photographed has a window of its own).
 await app.evaluate(({ BrowserWindow }, url) => {
@@ -144,7 +209,9 @@ const band = win.getByRole('region', { name: 'Harbour band in Component Studio' 
 await band.waitFor();
 await composer.waitFor();
 await eventually(async () => assert.equal(await composer.evaluate((el) => el === document.activeElement), true, 'the composer has focus'));
-await eventually(async () => assert.match(await chip.getAttribute('aria-label'), /: Harbour band · 1 placement on 1 page$/, 'the chip says how far a change reaches'));
+await eventually(async () =>
+  assert.match(await chip.getAttribute('aria-label'), /: Harbour band · 1 placement on 1 page$/, 'the chip says how far a change reaches')
+);
 const mode = win.locator('.composer .composer-mode');
 assert.equal(await mode.getAttribute('aria-label'), 'What your next message does: Edit', 'the chat is in Edit');
 

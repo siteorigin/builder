@@ -23,7 +23,8 @@ describe('model text blocks', () => {
   });
 
   it('splits paragraphs at blank lines and reads bulleted and numbered lists as lists', () => {
-    const advice = 'It’s in good shape.\n\nTwo things I’d consider:\n\n- Add your **service area**.\n- Swap `team-2.jpg`.\n\n1. First\n2) Second\n\nThat’s all.';
+    const advice =
+      'It’s in good shape.\n\nTwo things I’d consider:\n\n- Add your **service area**.\n- Swap `team-2.jpg`.\n\n1. First\n2) Second\n\nThat’s all.';
     expect(textBlocks(advice)).toEqual([
       p('It’s in good shape.'),
       p('Two things I’d consider:'),
@@ -47,7 +48,8 @@ describe('model text blocks', () => {
   });
 
   it('reads a fenced block as code, without its backticks or language tag, exactly as indented', () => {
-    const answer = 'The card:\n```svelte\n<script>\n  let { title } = $props();\n</script>\n\n# not a heading\n| not | a table |\n- not a list\n```\nThat’s it.';
+    const answer =
+      'The card:\n```svelte\n<script>\n  let { title } = $props();\n</script>\n\n# not a heading\n| not | a table |\n- not a list\n```\nThat’s it.';
     expect(textBlocks(answer)).toEqual([
       p('The card:'),
       code('<script>', '  let { title } = $props();', '</script>', '', '# not a heading', '| not | a table |', '- not a list'),
@@ -81,7 +83,7 @@ describe('model text blocks', () => {
 
   it('keeps nested items, and what else is indented under an item, with their parent', () => {
     expect(textBlocks('1. Header\n  - logo\n  - menu\n2. Footer\n   - links\n      1. deeper')).toEqual([
-      ol(item('Header', ul(item('logo'), item('menu'))), item('Footer', ul(item('links', ol(item('deeper')))))),
+      ol(item('Header', ul(item('logo'), item('menu'))), item('Footer', ul(item('links', ol(item('deeper'))))))
     ]);
     expect(textBlocks('- One\n\n    - Under one\n\n- Two\n  carried on\n\n  A second paragraph.')).toEqual([
       ul(item('One', ul(item('Under one'))), { lines: ['Two', 'carried on'], blocks: [p('A second paragraph.')] })
@@ -103,13 +105,20 @@ describe('model text blocks', () => {
       ul(item('Parent', ul({ lines: [], blocks: [code('x()')] })), item('Next')),
       p('Done.')
     ]);
-    expect(textBlocks('- > Approved\n  > by the owner')).toEqual([ul({ lines: [], blocks: [{ kind: 'quote', blocks: [p('Approved', 'by the owner')] }] })]);
+    expect(textBlocks('- > Approved\n  > by the owner')).toEqual([
+      ul({ lines: [], blocks: [{ kind: 'quote', blocks: [p('Approved', 'by the owner')] }] })
+    ]);
     expect(textBlocks('- | A |\n  | - |')).toEqual([ul({ lines: [], blocks: [{ kind: 'table', head: ['A'], rows: [] }] })]);
     expect(textBlocks('- > 100 visitors')).toEqual([ul(item('> 100 visitors'))]);
     for (const amount of ['>= 100 visitors', '>100 visitors']) expect(textBlocks(`- ${amount}`)).toEqual([ul(item(amount))]);
     // The closing line is found at the same place however far the code under the marker stands out, tabs included.
-    expect(textBlocks('1. ```js\nx()\n    ```\n   Continue.\n2. Next')).toEqual([ol({ lines: [], blocks: [code('x()'), p('Continue.')] }, item('Next'))]);
-    expect(textBlocks('-\t```js\n\tx()\n       ```\n- Next\nDone.')).toEqual([ul({ lines: [], blocks: [code('x()')] }, item('Next')), p('Done.')]);
+    expect(textBlocks('1. ```js\nx()\n    ```\n   Continue.\n2. Next')).toEqual([
+      ol({ lines: [], blocks: [code('x()'), p('Continue.')] }, item('Next'))
+    ]);
+    expect(textBlocks('-\t```js\n\tx()\n       ```\n- Next\nDone.')).toEqual([
+      ul({ lines: [], blocks: [code('x()')] }, item('Next')),
+      p('Done.')
+    ]);
     // Only a fence the list reader would open is held.
     expect(textBlocks('- Parent\n  - - ```js\n- Next\nDone.')).toEqual([ul(item('Parent', ul(item('- ```js'))), item('Next')), p('Done.')]);
   });
@@ -140,14 +149,20 @@ describe('model text blocks', () => {
       { kind: 'table', head: ['Page', 'Sections'], rows: [['Home', '4', 'extra'], ['About']] }
     ]);
     // A pipe that is escaped or in code divides nothing, so it makes no table and no further row.
-    expect(textBlocks('| Mode |\n| --- |\n| Auto |\nUse `on | off`.')).toEqual([{ kind: 'table', head: ['Mode'], rows: [['Auto']] }, p('Use `on | off`.')]);
+    expect(textBlocks('| Mode |\n| --- |\n| Auto |\nUse `on | off`.')).toEqual([
+      { kind: 'table', head: ['Mode'], rows: [['Auto']] },
+      p('Use `on | off`.')
+    ]);
     expect(textBlocks('A \\| B\n| --- |')).toEqual([p('A \\| B', '| --- |')]);
     expect(textBlocks('| Type | Meaning |\n| --- | --- |\n| ``a | b`` | union |')).toEqual([
       { kind: 'table', head: ['Type', 'Meaning'], rows: [['``a | b``', 'union']] }
     ]);
     expect(textBlocks('a | b\nc | d')).toEqual([p('a | b', 'c | d')]);
     expect(textBlocks('a | b\n| --- |')).toEqual([p('a | b', '| --- |')]);
-    expect(textBlocks('| A |\n| - |\n> a | b')).toEqual([{ kind: 'table', head: ['A'], rows: [] }, { kind: 'quote', blocks: [p('a | b')] }]);
+    expect(textBlocks('| A |\n| - |\n> a | b')).toEqual([
+      { kind: 'table', head: ['A'], rows: [] },
+      { kind: 'quote', blocks: [p('a | b')] }
+    ]);
     expect(textBlocks('| Type |\n| --- |\n| `string | null` |\n- a | b')).toEqual([
       { kind: 'table', head: ['Type'], rows: [['`string | null`']] },
       ul(item('a | b'))
@@ -165,7 +180,8 @@ describe('model text blocks', () => {
   });
 
   it('reads a line of three or more dashes, stars or underscores as a rule', () => {
-    for (const rule of ['---', '***', '___', '- - -', '* * *']) expect(textBlocks(`A\n\n${rule}\n\nB`)).toEqual([p('A'), { kind: 'hr' }, p('B')]);
+    for (const rule of ['---', '***', '___', '- - -', '* * *'])
+      expect(textBlocks(`A\n\n${rule}\n\nB`)).toEqual([p('A'), { kind: 'hr' }, p('B')]);
   });
 
   it('stops nesting, however deeply a reply nests', () => {
@@ -197,7 +213,11 @@ describe('model text spans', () => {
   });
 
   it('keeps a link to a web page as a link, its words and its address both (issue #889)', () => {
-    expect(textSpans('See [the **docs**](https://example.com/a_(b)) and ![a photo](x.jpg).')).toEqual(['See ', link('https://example.com/a_(b)', 'the ', strong('docs')), ' and a photo.']);
+    expect(textSpans('See [the **docs**](https://example.com/a_(b)) and ![a photo](x.jpg).')).toEqual([
+      'See ',
+      link('https://example.com/a_(b)', 'the ', strong('docs')),
+      ' and a photo.'
+    ]);
     expect(textSpans('[Docs](https://example.com/docs "The docs")')).toEqual([link('https://example.com/docs', 'Docs')]);
     expect(textSpans('**[Docs](HTTP://Example.com)**')).toEqual([strong(link('http://example.com/', 'Docs'))]);
     expect(textSpans('[](https://example.com/a)')).toEqual([link('https://example.com/a', 'https://example.com/a')]);
@@ -208,17 +228,39 @@ describe('model text spans', () => {
   it('shows a link to anything but a web page, and an image, as its words', () => {
     expect(textSpans('[`a[0]`](u) [slug]')).toEqual([mono('a[0]'), ' [slug]']);
     expect(textSpans('[A](u) and [B](v); ![](hero.jpg)')).toEqual(['A and B; hero.jpg']);
-    expect(textSpans('[run](javascript:alert(1)) [file](file:///etc/passwd) [mail](mailto:a@b.example) [me](https://user:pw@example.com)')).toEqual(['run file mail me']);
+    expect(
+      textSpans('[run](javascript:alert(1)) [file](file:///etc/passwd) [mail](mailto:a@b.example) [me](https://user:pw@example.com)')
+    ).toEqual(['run file mail me']);
     expect(textSpans('![logo](https://example.com/logo.png)')).toEqual(['logo']);
   });
 
   it('makes an address written out a link, leaving the punctuation after it to the sentence (issue #889)', () => {
-    expect(textSpans('Go to https://example.com/pricing.')).toEqual(['Go to ', link('https://example.com/pricing', 'https://example.com/pricing'), '.']);
-    expect(textSpans('(see https://en.wikipedia.org/wiki/Foo_(bar)), then')).toEqual(['(see ', link('https://en.wikipedia.org/wiki/Foo_(bar)', 'https://en.wikipedia.org/wiki/Foo_(bar)'), '), then']);
-    expect(textSpans('**https://example.com/a_b_c**!')).toEqual([strong(link('https://example.com/a_b_c', 'https://example.com/a_b_c')), '!']);
-    expect(textSpans('Try http://localhost:5173/?q=a*b, or not')).toEqual(['Try ', link('http://localhost:5173/?q=a*b', 'http://localhost:5173/?q=a*b'), ', or not']);
+    expect(textSpans('Go to https://example.com/pricing.')).toEqual([
+      'Go to ',
+      link('https://example.com/pricing', 'https://example.com/pricing'),
+      '.'
+    ]);
+    expect(textSpans('(see https://en.wikipedia.org/wiki/Foo_(bar)), then')).toEqual([
+      '(see ',
+      link('https://en.wikipedia.org/wiki/Foo_(bar)', 'https://en.wikipedia.org/wiki/Foo_(bar)'),
+      '), then'
+    ]);
+    expect(textSpans('**https://example.com/a_b_c**!')).toEqual([
+      strong(link('https://example.com/a_b_c', 'https://example.com/a_b_c')),
+      '!'
+    ]);
+    expect(textSpans('Try http://localhost:5173/?q=a*b, or not')).toEqual([
+      'Try ',
+      link('http://localhost:5173/?q=a*b', 'http://localhost:5173/?q=a*b'),
+      ', or not'
+    ]);
     expect(textSpans('"https://example.com"')).toEqual(['"', link('https://example.com/', 'https://example.com'), '"']);
-    expect(textSpans('“https://example.com/a”, and Source:https://example.com/b')).toEqual(['“', link('https://example.com/a', 'https://example.com/a'), '”, and Source:', link('https://example.com/b', 'https://example.com/b')]);
+    expect(textSpans('“https://example.com/a”, and Source:https://example.com/b')).toEqual([
+      '“',
+      link('https://example.com/a', 'https://example.com/a'),
+      '”, and Source:',
+      link('https://example.com/b', 'https://example.com/b')
+    ]);
     expect(textSpans("See https://example.com/O'Reilly and 'https://example.com/a’s', ‘https://example.com/b’.")).toEqual([
       'See ',
       link("https://example.com/O'Reilly", "https://example.com/O'Reilly"),
@@ -236,12 +278,19 @@ describe('model text spans', () => {
       ' or ',
       em(link('https://example.com/x', 'https://example.com/x'))
     ]);
-    expect(textSpans('https://example.com/a\\`b` and [x](https://example.com/a)]')).toEqual([link('https://example.com/a', 'https://example.com/a'), '`b` and ', link('https://example.com/a', 'x'), ']']);
+    expect(textSpans('https://example.com/a\\`b` and [x](https://example.com/a)]')).toEqual([
+      link('https://example.com/a', 'https://example.com/a'),
+      '`b` and ',
+      link('https://example.com/a', 'x'),
+      ']'
+    ]);
   });
 
   it('leaves an address in code, in a word or without a host as typed', () => {
     expect(textSpans('Run `curl https://example.com` first')).toEqual(['Run ', mono('curl https://example.com'), ' first']);
-    expect(textSpans('xhttps://example.com and https:// and https://user:pw@example.com and git+https://example.com')).toEqual(['xhttps://example.com and https:// and https://user:pw@example.com and git+https://example.com']);
+    expect(textSpans('xhttps://example.com and https:// and https://user:pw@example.com and git+https://example.com')).toEqual([
+      'xhttps://example.com and https:// and https://user:pw@example.com and git+https://example.com'
+    ]);
     expect(textSpans('𝒳https://example.com')).toEqual(['𝒳https://example.com']);
     // Too long to open once the browser writes it out in full, so not a link at all.
     expect(textSpans(`[long](https://example.com/${'é'.repeat(350)})`)).toEqual(['long']);
@@ -339,13 +388,30 @@ describe('model text spans', () => {
   });
 
   it('bounds how deeply emphasis nests', () => {
-    const depth = (spans: TextSpan[]): number => Math.max(0, ...spans.map((s) => (typeof s === 'string' || s.kind === 'code' || s.kind === 'br' ? 0 : 1 + depth(s.spans))));
+    const depth = (spans: TextSpan[]): number =>
+      Math.max(0, ...spans.map((s) => (typeof s === 'string' || s.kind === 'code' || s.kind === 'br' ? 0 : 1 + depth(s.spans))));
     expect(depth(textSpans(`${'_a '.repeat(5_000)}${'a_ '.repeat(5_000)}`))).toBeLessThanOrEqual(8);
   });
 
   it('reads a long run of unpartnered marks quickly', () => {
     const started = performance.now();
-    for (const text of ['*a '.repeat(20_000), ' a_'.repeat(20_000), '['.repeat(20_000), '`a``b'.repeat(10_000), '[a]('.repeat(5_000), `https://example.com/${')'.repeat(2_000)} `.repeat(30), `https://a.example/${'.)'.repeat(2_000)}`, `\` ${'a '.repeat(50_000)}b\``, `a${'__b'.repeat(30_000)}`, `<br${' '.repeat(50_000)}x`, '<br>'.repeat(20_000), '<x'.repeat(20_000), '<!--'.repeat(10_000), `<a${' b="c"'.repeat(10_000)}`]) textSpans(text);
+    for (const text of [
+      '*a '.repeat(20_000),
+      ' a_'.repeat(20_000),
+      '['.repeat(20_000),
+      '`a``b'.repeat(10_000),
+      '[a]('.repeat(5_000),
+      `https://example.com/${')'.repeat(2_000)} `.repeat(30),
+      `https://a.example/${'.)'.repeat(2_000)}`,
+      `\` ${'a '.repeat(50_000)}b\``,
+      `a${'__b'.repeat(30_000)}`,
+      `<br${' '.repeat(50_000)}x`,
+      '<br>'.repeat(20_000),
+      '<x'.repeat(20_000),
+      '<!--'.repeat(10_000),
+      `<a${' b="c"'.repeat(10_000)}`
+    ])
+      textSpans(text);
     textBlocks(`| ${' '.repeat(50_000)}x\n|${' '.repeat(50_000)}x`);
     expect(performance.now() - started).toBeLessThan(15_000);
   }, 30_000);

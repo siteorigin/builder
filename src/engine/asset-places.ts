@@ -32,7 +32,14 @@ export function assetPlaces(state: ProjectState, assetId: string): AssetPlace[] 
     if (c) out.push({ key, where, ...(what ? { what } : {}), count: c });
   };
   for (const t of allTrees(state)) {
-    const where = t.owner.kind === 'page' ? `the "${t.label}" page (${state.pages[t.owner.id].route})` : t.owner.kind === 'shell' ? `the shared ${t.label.toLowerCase()}` : t.owner.kind === 'component' ? `the "${t.label}" component's design` : `the ${t.label}`;
+    const where =
+      t.owner.kind === 'page'
+        ? `the "${t.label}" page (${state.pages[t.owner.id].route})`
+        : t.owner.kind === 'shell'
+          ? `the shared ${t.label.toLowerCase()}`
+          : t.owner.kind === 'component'
+            ? `the "${t.label}" component's design`
+            : `the ${t.label}`;
     for (const n of Object.values(t.tree.nodes)) {
       let c = count(n);
       iconTokenPlaces(n, (id) => void (id === assetId && c++), state);
@@ -46,7 +53,8 @@ export function assetPlaces(state: ProjectState, assetId: string): AssetPlace[] 
   }
   for (const id of state.site.pageOrder) {
     const p = state.pages[id];
-    if (p) add(`seo/${p.id}`, `the "${p.title}" page (${p.route})`, 'its sharing image', count(p.seo) + (p.seo.socialImage === assetId ? 1 : 0));
+    if (p)
+      add(`seo/${p.id}`, `the "${p.title}" page (${p.route})`, 'its sharing image', count(p.seo) + (p.seo.socialImage === assetId ? 1 : 0));
   }
   for (const collectionId of Object.keys(state.collections ?? {}).sort()) {
     const collection = state.collections[collectionId];
@@ -57,8 +65,20 @@ export function assetPlaces(state: ProjectState, assetId: string): AssetPlace[] 
       add(`sharing/${collectionId}/${e.id}`, where, 'its sharing image', e.seo?.socialImage === assetId ? 1 : 0);
     }
     for (const v of collectionAssetValues(collection, entries)) {
-      if (!v.entry) add(`field/${collectionId}/${v.name}`, `the ${collection.settings.name} collection`, `the starting value of ${v.field.label}`, count(v.value));
-      else add(`entry/${collectionId}/${v.entry.id}/${v.name ?? ''}`, `"${v.entry.title || v.entry.id}" in ${collection.settings.name}`, v.field?.label ?? 'its text', count(v.value));
+      if (!v.entry)
+        add(
+          `field/${collectionId}/${v.name}`,
+          `the ${collection.settings.name} collection`,
+          `the starting value of ${v.field.label}`,
+          count(v.value)
+        );
+      else
+        add(
+          `entry/${collectionId}/${v.entry.id}/${v.name ?? ''}`,
+          `"${v.entry.title || v.entry.id}" in ${collection.settings.name}`,
+          v.field?.label ?? 'its text',
+          count(v.value)
+        );
     }
   }
   add('favicon', 'the site', 'its browser tab icon', state.site.favicon === assetId ? 1 : 0);

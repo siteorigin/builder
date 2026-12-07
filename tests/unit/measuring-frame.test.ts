@@ -13,25 +13,41 @@ import { bridge } from './bridge-script';
 const browserInstalled = existsSync(chromium.executablePath());
 
 /** Where the frames used to be: outside the window and hidden. */
-const OUTSIDE = { position: 'fixed', left: '-10000px', top: '0', width: '1280px', height: '900px', border: '0', visibility: 'hidden', pointerEvents: 'none' };
+const OUTSIDE = {
+  position: 'fixed',
+  left: '-10000px',
+  top: '0',
+  width: '1280px',
+  height: '900px',
+  border: '0',
+  visibility: 'hidden',
+  pointerEvents: 'none'
+};
 
 describe('the frame a page is measured in', () => {
-  it.skipIf(!browserInstalled)('is rendered, so the page settles in a few frames rather than at its deadline', async () => {
-    const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-    try {
-      const page = await browser.newPage();
-      // The editor and the preview are of different origins (and sites), as app:// and the preview server are.
-      await page.route('http://editor.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title><body></body>' }));
-      await page.route('http://preview.test/**', (route) => {
-        const path = new URL(route.request().url()).pathname;
-        if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
-        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body style="margin:0"><main data-so-node="n" data-so-ctx="page:p"><h1>Measured</h1></main><script type="module" src="/bridge.js"></script></body></html>' });
-      });
-      await page.goto('http://editor.test/');
-      /** How long the page waited for its frames before it was measured, with the frame styled `style`. */
-      const frameWait = (style: Record<string, string>, name: string) =>
-        // Runs in the browser, so it is passed as text (the Node project has no DOM types).
-        page.evaluate<number>(`new Promise((done, fail) => {
+  it.skipIf(!browserInstalled)(
+    'is rendered, so the page settles in a few frames rather than at its deadline',
+    async () => {
+      const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+      try {
+        const page = await browser.newPage();
+        // The editor and the preview are of different origins (and sites), as app:// and the preview server are.
+        await page.route('http://editor.test/**', (route) =>
+          route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title><body></body>' })
+        );
+        await page.route('http://preview.test/**', (route) => {
+          const path = new URL(route.request().url()).pathname;
+          if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+          return route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><html><body style="margin:0"><main data-so-node="n" data-so-ctx="page:p"><h1>Measured</h1></main><script type="module" src="/bridge.js"></script></body></html>'
+          });
+        });
+        await page.goto('http://editor.test/');
+        /** How long the page waited for its frames before it was measured, with the frame styled `style`. */
+        const frameWait = (style: Record<string, string>, name: string) =>
+          // Runs in the browser, so it is passed as text (the Node project has no DOM types).
+          page.evaluate<number>(`new Promise((done, fail) => {
           const frame = document.createElement('iframe');
           frame.name = ${JSON.stringify(name)};
           Object.assign(frame.style, ${JSON.stringify(style)});
@@ -43,13 +59,15 @@ describe('the frame a page is measured in', () => {
           setTimeout(() => fail(new Error('No inspection result.')), 12000);
           document.body.appendChild(frame);
         })`);
-      expect(await frameWait(measuringFrameStyle(1280), 'so-here')).toBeLessThan(1000);
-      // Outside the window, the same page never gets its frames: it waits until its 4 s are up.
-      expect(await frameWait(OUTSIDE, 'so-outside')).toBeGreaterThanOrEqual(3900);
-    } finally {
-      await browser.close();
-    }
-  }, 30000);
+        expect(await frameWait(measuringFrameStyle(1280), 'so-here')).toBeLessThan(1000);
+        // Outside the window, the same page never gets its frames: it waits until its 4 s are up.
+        expect(await frameWait(OUTSIDE, 'so-outside')).toBeGreaterThanOrEqual(3900);
+      } finally {
+        await browser.close();
+      }
+    },
+    30000
+  );
 
   /** A page of the preview's origin with the bridge and `body`, its hot updates sent through a stand-in the test drives. */
   async function previewPage(body: string) {
@@ -57,25 +75,33 @@ describe('the frame a page is measured in', () => {
     const page = await browser.newPage();
     const hot = bridge.replaceAll('import.meta.hot', 'window.__hot');
     // The editor's window keeps painting (as the editor does), so the browser keeps making frames for it and its frames.
-    const busy = '<style>@keyframes busy { to { transform: rotate(1turn); } }</style><div style="width:20px;height:20px;background:#ccc;animation:busy 1s linear infinite"></div>';
-    await page.route('http://editor.test/**', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>editor</title><body>${busy}</body>` }));
+    const busy =
+      '<style>@keyframes busy { to { transform: rotate(1turn); } }</style><div style="width:20px;height:20px;background:#ccc;animation:busy 1s linear infinite"></div>';
+    await page.route('http://editor.test/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>editor</title><body>${busy}</body>` })
+    );
     await page.route('http://preview.test/**', (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: hot });
       // The stand-in tells the editor's page what the bridge sends the preview server, and plays its revision events.
       const stub = `<script>const on = {}; window.__hot = { on: (n, f) => (on[n] = f), send: (n) => parent.postMessage({ hotSent: n }, '*') }; addEventListener('message', (e) => { if (e.data && e.data.playRevision) on['siteorigin:revision']({ revision: 1, batch: 1 }); });</script>`;
-      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body style="margin:0">${stub}${body}<script type="module" src="/bridge.js"></script></body></html>` });
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html><body style="margin:0">${stub}${body}<script type="module" src="/bridge.js"></script></body></html>`
+      });
     });
     await page.goto('http://editor.test/');
     return { browser, page };
   }
 
-  it.skipIf(!browserInstalled)('never acknowledges an update for the canvas: the preview server waits for the canvas’s own', async () => {
-    const { browser, page } = await previewPage('<main data-so-node="n" data-so-ctx="page:p"><h1>Measured</h1></main>');
-    try {
-      /** What the bridge sent the preview server once it took a revision, in a frame named `name`, its page loaded `loads` times. */
-      const sent = (name: string, loads = 1) =>
-        page.evaluate<string[]>(`new Promise((done) => {
+  it.skipIf(!browserInstalled)(
+    'never acknowledges an update for the canvas: the preview server waits for the canvas’s own',
+    async () => {
+      const { browser, page } = await previewPage('<main data-so-node="n" data-so-ctx="page:p"><h1>Measured</h1></main>');
+      try {
+        /** What the bridge sent the preview server once it took a revision, in a frame named `name`, its page loaded `loads` times. */
+        const sent = (name: string, loads = 1) =>
+          page.evaluate<string[]>(`new Promise((done) => {
           const frame = document.createElement('iframe');
           frame.name = ${JSON.stringify(name)};
           Object.assign(frame.style, ${JSON.stringify(measuringFrameStyle(1280))});
@@ -94,13 +120,15 @@ describe('the frame a page is measured in', () => {
           };
           document.body.appendChild(frame);
         })`);
-      expect(await sent('so-canvas')).toContain('siteorigin:applied');
-      expect(await sent(`${MEASURING_SESSION_PREFIX}one`)).not.toContain('siteorigin:applied');
-      expect(await sent(`${MEASURING_SESSION_PREFIX}two`, 2)).not.toContain('siteorigin:applied');
-    } finally {
-      await browser.close();
-    }
-  }, 30000);
+        expect(await sent('so-canvas')).toContain('siteorigin:applied');
+        expect(await sent(`${MEASURING_SESSION_PREFIX}one`)).not.toContain('siteorigin:applied');
+        expect(await sent(`${MEASURING_SESSION_PREFIX}two`, 2)).not.toContain('siteorigin:applied');
+      } finally {
+        await browser.close();
+      }
+    },
+    30000
+  );
 
   /**
    * A page whose entrance starts when the test says (so it is under way when the check begins), in one step or two, the
@@ -131,7 +159,11 @@ describe('the frame a page is measured in', () => {
   async function checkWhileEntering(body: string, askToLetEnd: boolean, style: Record<string, string>) {
     const { browser, page } = await previewPage(body);
     try {
-      return await page.evaluate<{ ended: string[]; report: { error?: string; documentWidth: number; viewportWidth: number }; probe: Probe }>(`new Promise((done, fail) => {
+      return await page.evaluate<{
+        ended: string[];
+        report: { error?: string; documentWidth: number; viewportWidth: number };
+        probe: Probe;
+      }>(`new Promise((done, fail) => {
         const frame = document.createElement('iframe');
         frame.name = 'so-entrance';
         Object.assign(frame.style, ${JSON.stringify(style)});
@@ -159,31 +191,43 @@ describe('the frame a page is measured in', () => {
     }
   }
 
-  it.skipIf(!browserInstalled)('waits, when asked, for an entrance under way and the step it sets off to end, before measuring', async () => {
-    const { ended, report, probe } = await checkWhileEntering(entrancePage(2), true, SHOWN);
-    expect(report.error).toBeUndefined();
-    // It waited on each step in turn, and both had ended when it answered, so the box was measured where it comes to
-    // rest, not 3,000 px to its right.
-    expect(probe.waitedOn).toEqual(['in', 'again']);
-    expect(ended).toEqual(['in', 'again']);
-    expect(report.documentWidth).toBeLessThanOrEqual(report.viewportWidth);
-  }, 30000);
+  it.skipIf(!browserInstalled)(
+    'waits, when asked, for an entrance under way and the step it sets off to end, before measuring',
+    async () => {
+      const { ended, report, probe } = await checkWhileEntering(entrancePage(2), true, SHOWN);
+      expect(report.error).toBeUndefined();
+      // It waited on each step in turn, and both had ended when it answered, so the box was measured where it comes to
+      // rest, not 3,000 px to its right.
+      expect(probe.waitedOn).toEqual(['in', 'again']);
+      expect(ended).toEqual(['in', 'again']);
+      expect(report.documentWidth).toBeLessThanOrEqual(report.viewportWidth);
+    },
+    30000
+  );
 
-  it.skipIf(!browserInstalled)('never waits for an animation that never ends, even when asked', async () => {
-    const { report, probe } = await checkWhileEntering(entrancePage(0), true, measuringFrameStyle(1280));
-    expect(report.error).toBeUndefined();
-    // It looked at the page's animations well inside its 4 s, saw the spinner running, and did not wait on it.
-    expect(probe.looks.some((l) => l.after < 3500 && l.running.includes('spin'))).toBe(true);
-    expect(probe.waitedOn).toEqual([]);
-  }, 30000);
+  it.skipIf(!browserInstalled)(
+    'never waits for an animation that never ends, even when asked',
+    async () => {
+      const { report, probe } = await checkWhileEntering(entrancePage(0), true, measuringFrameStyle(1280));
+      expect(report.error).toBeUndefined();
+      // It looked at the page's animations well inside its 4 s, saw the spinner running, and did not wait on it.
+      expect(probe.looks.some((l) => l.after < 3500 && l.running.includes('spin'))).toBe(true);
+      expect(probe.waitedOn).toEqual([]);
+    },
+    30000
+  );
 
-  it.skipIf(!browserInstalled)('does not hold up a preview being sized, which asks again every 600 ms and keeps only the latest answer', async () => {
-    const { report, probe } = await checkWhileEntering(entrancePage(1), false, measuringFrameStyle(1280));
-    expect(report.error).toBeUndefined();
-    expect(report.viewportWidth).toBe(1280);
-    // Asked with no `animations`, as Insert and the Inspector ask: the page's animations were not even looked at.
-    expect(probe).toEqual({ looks: [], waitedOn: [] });
-  }, 30000);
+  it.skipIf(!browserInstalled)(
+    'does not hold up a preview being sized, which asks again every 600 ms and keeps only the latest answer',
+    async () => {
+      const { report, probe } = await checkWhileEntering(entrancePage(1), false, measuringFrameStyle(1280));
+      expect(report.error).toBeUndefined();
+      expect(report.viewportWidth).toBe(1280);
+      // Asked with no `animations`, as Insert and the Inspector ask: the page's animations were not even looked at.
+      expect(probe).toEqual({ looks: [], waitedOn: [] });
+    },
+    30000
+  );
 });
 
 /**
@@ -198,11 +242,16 @@ describe('the palette a page is measured in', () => {
     try {
       // No emulated device setting, which would reach into every frame: the frame's own color scheme decides, as in the editor.
       const page = await browser.newPage({ colorScheme: null });
-      await page.route('http://editor.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title><body></body>' }));
+      await page.route('http://editor.test/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title><body></body>' })
+      );
       await page.route('http://preview.test/**', (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
-        return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html>${body}<script type="module" src="/bridge.js"></script></html>` });
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><html>${body}<script type="module" src="/bridge.js"></script></html>`
+        });
       });
       await page.goto('http://editor.test/');
       return await page.evaluate<{ colorScheme?: string; error?: string; issues?: Array<{ kind: string }> }>(`new Promise((done, fail) => {
@@ -231,25 +280,33 @@ describe('the palette a page is measured in', () => {
     body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 sans-serif; }
   </style></head><body><main data-so-node="s" data-so-ctx="page:p"><section data-so-node="c" style="background:#FAF8F3;padding:24px"><h2 data-so-node="h">Solar Savings Estimator</h2><p data-so-node="t">See what panels could save you each year.</p></section></main></body>`;
 
-  it.skipIf(!browserInstalled)('reads the dark palette when asked for it, and finds the text it leaves unreadable', async () => {
-    const dark = await measured(card, measuringFrameStyle(1280, 'dark'));
-    expect(dark.error).toBeUndefined();
-    expect(dark.colorScheme).toBe('dark');
-    expect(lowContrast(dark)).toBeGreaterThan(0);
-    const light = await measured(card, measuringFrameStyle(1280, 'light'));
-    expect(light.colorScheme).toBe('light');
-    expect(lowContrast(light)).toBe(0);
-  }, 30000);
+  it.skipIf(!browserInstalled)(
+    'reads the dark palette when asked for it, and finds the text it leaves unreadable',
+    async () => {
+      const dark = await measured(card, measuringFrameStyle(1280, 'dark'));
+      expect(dark.error).toBeUndefined();
+      expect(dark.colorScheme).toBe('dark');
+      expect(lowContrast(dark)).toBeGreaterThan(0);
+      const light = await measured(card, measuringFrameStyle(1280, 'light'));
+      expect(light.colorScheme).toBe('light');
+      expect(lowContrast(light)).toBe(0);
+    },
+    30000
+  );
 
-  it.skipIf(!browserInstalled)('reads text on a see-through ground in the dark palette against the dark canvas behind it', async () => {
-    // A dark palette whose page ground is transparent: visitors see the browser's dark canvas behind black text.
-    const clear = `<head><style>
+  it.skipIf(!browserInstalled)(
+    'reads text on a see-through ground in the dark palette against the dark canvas behind it',
+    async () => {
+      // A dark palette whose page ground is transparent: visitors see the browser's dark canvas behind black text.
+      const clear = `<head><style>
       :root { color-scheme: light dark; }
       body { margin: 0; background: transparent; color: #000000; font: 16px/1.5 sans-serif; }
     </style></head><body><main data-so-node="s" data-so-ctx="page:p"><p data-so-node="t">Black text on whatever is behind the page.</p></main></body>`;
-    const dark = await measured(clear, measuringFrameStyle(1280, 'dark'));
-    expect(dark.colorScheme).toBe('dark');
-    expect(lowContrast(dark)).toBeGreaterThan(0);
-    expect(lowContrast(await measured(clear, measuringFrameStyle(1280, 'light')))).toBe(0);
-  }, 30000);
+      const dark = await measured(clear, measuringFrameStyle(1280, 'dark'));
+      expect(dark.colorScheme).toBe('dark');
+      expect(lowContrast(dark)).toBeGreaterThan(0);
+      expect(lowContrast(await measured(clear, measuringFrameStyle(1280, 'light')))).toBe(0);
+    },
+    30000
+  );
 });

@@ -65,11 +65,19 @@ async function shot(state, check, { themes = ['light'], before, mouse } = {}) {
     if (mouse) await win.mouse.move(mouse.x, mouse.y);
     else await win.mouse.move(700, 5);
     await pause(300);
-    const visible = await win.locator('.dock').locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator('.dock')
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const b = await win.locator('.dock').boundingBox();
     const path = join(OUT, `${state}--${theme}.png`);
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -79,7 +87,8 @@ async function shot(state, check, { themes = ['light'], before, mouse } = {}) {
   await setTheme('light');
 }
 
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
@@ -133,7 +142,10 @@ async function expandAll(scope) {
 }
 
 // ---- A populated business site, open in the editor ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -165,7 +177,16 @@ await only('Article', 'Language', 'Header & footer', 'Structured data');
 await shot('page-settings-more', `${PANEL} .section-head[aria-expanded="true"]`);
 
 // ---- A draft page with pages inside it: the notes that change with its state ----
-await mustApply([{ type: 'page.update', pageId: Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.pages).find((p) => p.title === 'About').id, draft: true }], 'Draft About');
+await mustApply(
+  [
+    {
+      type: 'page.update',
+      pageId: Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.pages).find((p) => p.title === 'About').id,
+      draft: true
+    }
+  ],
+  'Draft About'
+);
 await only('Page', 'Search & sharing');
 await shot('page-settings-draft', `${PANEL} input[aria-label="Page address"]`);
 await win.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');

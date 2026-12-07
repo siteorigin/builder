@@ -5,7 +5,18 @@
 import { turnQuestions, type AppSettings, type ChatContext, type ChatMessage, type ProviderId, type ProviderStatus } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { filesBytes, MAX_TEXT_FILES, MAX_TEXT_MESSAGE_BYTES } from '@shared/chat-text-files';
-import { draftFor, imagesFor, MAX_CHAT_IMAGES, textFilesFor, withDraft, withImages, withTextFiles, type ChatDrafts, type ChatImages, type ChatTextFiles } from './chatDrafts';
+import {
+  draftFor,
+  imagesFor,
+  MAX_CHAT_IMAGES,
+  textFilesFor,
+  withDraft,
+  withImages,
+  withTextFiles,
+  type ChatDrafts,
+  type ChatImages,
+  type ChatTextFiles
+} from './chatDrafts';
 import { checksOf, continueContext } from './result';
 
 export interface QueuedMessage {
@@ -67,7 +78,8 @@ export function updateQueued(queue: ChatQueue, conversationId: string, id: strin
 export function holdQueuedAfter(queue: ChatQueue, runId: string, reason: string): ChatQueue {
   let next = queue;
   // One being edited is held all the same: if it stays queued, it stays held.
-  for (const [id, q] of Object.entries(queue)) if (q.afterRunId === runId && !q.held && !q.sending) next = { ...next, [id]: { ...q, held: reason } };
+  for (const [id, q] of Object.entries(queue))
+    if (q.afterRunId === runId && !q.held && !q.sending) next = { ...next, [id]: { ...q, held: reason } };
   return next;
 }
 
@@ -98,7 +110,11 @@ export function heldReason(turn: Pick<ChatMessage, 'questions' | 'question' | 'r
  * the author, or send it. `turn` is the turn of the request it waits for, as the conversation shows it; `idle` is that
  * nothing runs or is being sent, and the project is no longer held by a request.
  */
-export function queuedStep(q: QueuedMessage, turn: Pick<ChatMessage, 'questions' | 'question' | 'result'> | undefined, idle: boolean): { kind: 'wait' } | { kind: 'send' } | { kind: 'hold'; reason: string } {
+export function queuedStep(
+  q: QueuedMessage,
+  turn: Pick<ChatMessage, 'questions' | 'question' | 'result'> | undefined,
+  idle: boolean
+): { kind: 'wait' } | { kind: 'send' } | { kind: 'hold'; reason: string } {
   if (q.held || q.sending || q.editing) return { kind: 'wait' };
   const reason = heldReason(turn, q.asked);
   if (reason) return { kind: 'hold', reason };
@@ -133,7 +149,10 @@ export function queuedTarget(ctx: ChatContext): string {
  * The paid model automatic routing could send a message to now (#3866): the frontier provider Settings choose for it,
  * once that provider has a key, and its model. Null when there is none.
  */
-export function routingFrontier(ai: Pick<AppSettings['ai'], 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>>, providers: readonly Pick<ProviderStatus, 'id' | 'configured'>[]): string | null {
+export function routingFrontier(
+  ai: Pick<AppSettings['ai'], 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>>,
+  providers: readonly Pick<ProviderStatus, 'id' | 'configured'>[]
+): string | null {
   const p = ai.frontier ? providers.find((x) => x.id === ai.frontier && x.configured) : undefined;
   const model: unknown = p ? ai.models[p.id] : undefined;
   return p ? `${p.id}:${typeof model === 'string' ? model.trim() : ''}` : null;
@@ -142,19 +161,34 @@ export function routingFrontier(ai: Pick<AppSettings['ai'], 'models'> & Partial<
 /** Whether the next message would go where the queued one was meant to: the same provider, model and local server. */
 export function sameDestination(q: Pick<QueuedMessage, 'recipient'>, now: QueuedMessage['recipient']): boolean {
   const a = q.recipient;
-  return !!a && !!now && !!a.routed === !!now.routed && (a.frontier ?? null) === (now.frontier ?? null) && a.provider === now.provider && a.id === now.id && a.localServer === now.localServer;
+  return (
+    !!a &&
+    !!now &&
+    !!a.routed === !!now.routed &&
+    (a.frontier ?? null) === (now.frontier ?? null) &&
+    a.provider === now.provider &&
+    a.id === now.id &&
+    a.localServer === now.localServer
+  );
 }
 
 /**
  * The queued message's context checked against the project as it is now that the request before it has run: its
  * page, element, component, post or layout, and its images, may have gone. An error names what has gone.
  */
-export function queuedContext(q: Pick<QueuedMessage, 'id' | 'text' | 'context'>, state: ProjectState, viewport: number): { ctx: ChatContext } | { error: string } {
+export function queuedContext(
+  q: Pick<QueuedMessage, 'id' | 'text' | 'context'>,
+  state: ProjectState,
+  viewport: number
+): { ctx: ChatContext } | { error: string } {
   return continueContext({ id: q.id, role: 'user', text: q.text, time: '', context: q.context }, state, viewport, 'edit it and send it');
 }
 
 /** The keyed lists each queued message adds to the draft that is saved, by the queue they were worked out for. */
-const keptMemo = new WeakMap<ChatQueue, { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles; out: { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles } }>();
+const keptMemo = new WeakMap<
+  ChatQueue,
+  { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles; out: { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles } }
+>();
 
 /**
  * The unsent messages as they are saved with the opening: each conversation's draft with its queued message (this
@@ -163,7 +197,13 @@ const keptMemo = new WeakMap<ChatQueue, { drafts: ChatDrafts; images: ChatImages
  * the draft keeps its own and only the queued words come back. It comes back as a draft, with the composer's own mode
  * and target. Unchanged lists are the same objects.
  */
-export function keptWithQueue(drafts: ChatDrafts, images: ChatImages, files: ChatTextFiles, queue: ChatQueue, workspaceKey: string | null | undefined): { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles } {
+export function keptWithQueue(
+  drafts: ChatDrafts,
+  images: ChatImages,
+  files: ChatTextFiles,
+  queue: ChatQueue,
+  workspaceKey: string | null | undefined
+): { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles } {
   const kept = Object.values(queue).filter((q) => q.workspaceKey === workspaceKey);
   if (!kept.length) return { drafts, images, files };
   const memo = keptMemo.get(queue);

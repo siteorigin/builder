@@ -145,7 +145,10 @@ describe('Vite’s own debug output, opted into (#3416)', () => {
     void dev.start();
     const w = workers[0];
     expect(forked[0].env).toMatchObject({ DEBUG: 'vite:*,-vite:env,-vite:config', DEBUG_COLORS: '0' });
-    w.emit('message', { type: 'vite-debug', message: '2026-12-05T10:00:00.000Z vite:config {\n  define: { KEY: "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789" }\n}' });
+    w.emit('message', {
+      type: 'vite-debug',
+      message: '2026-12-05T10:00:00.000Z vite:config {\n  define: { KEY: "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789" }\n}'
+    });
     const records = traced.filter((l) => l.startsWith('vite debug:'));
     expect(records).toHaveLength(1);
     expect(records[0]).toContain('vite:config {\n  define');

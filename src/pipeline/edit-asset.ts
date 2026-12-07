@@ -17,19 +17,29 @@ export function editAsset(state: ProjectState, op: Op<'asset.edit'>): Record<str
   const name = a.name.trim() || 'This image';
   if (a.kind !== 'image') fail(`"${name}" is not an image.`);
   const source = editSourceOf(a);
-  if (!isCopyMime(source.mime) || !(source.width > 0) || !(source.height > 0)) fail(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture of a known size can.`);
+  if (!isCopyMime(source.mime) || !(source.width > 0) || !(source.height > 0))
+    fail(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture of a known size can.`);
   // The edited picture is written in its source's format, under a name that says so.
-  if (op.mime !== source.mime || copyMime(op.file) !== source.mime) fail(`The edited picture of ${name} must keep the format of the one it was made from.`);
+  if (op.mime !== source.mime || copyMime(op.file) !== source.mime)
+    fail(`The edited picture of ${name} must keep the format of the one it was made from.`);
   let edit: AssetEdit | undefined;
   if (op.edit === null) {
     if (!a.edit) fail(`${name} has not been cropped or turned.`);
-    if (op.file !== source.file || op.hash !== source.hash || op.bytes !== source.bytes || op.width !== source.width || op.height !== source.height) fail(`${name} can only go back to the picture it was made from.`);
+    if (
+      op.file !== source.file ||
+      op.hash !== source.hash ||
+      op.bytes !== source.bytes ||
+      op.width !== source.width ||
+      op.height !== source.height
+    )
+      fail(`${name} can only go back to the picture it was made from.`);
   } else {
     const problem = editProblem(op.edit, source);
     if (problem) fail(problem);
     const settled = settleEdit(op.edit, source) ?? fail(`That leaves ${name} as it was: show it as it was instead.`);
     const shown = settled.crop ?? turnedSize(source, settled.rotate);
-    if (op.width !== shown.width || op.height !== shown.height) fail(`The edited picture of ${name} is not the size its crop and turn make.`);
+    if (op.width !== shown.width || op.height !== shown.height)
+      fail(`The edited picture of ${name} is not the size its crop and turn make.`);
     edit = { ...settled, source: { ...source } };
   }
   // Each focal point set for the picture follows the part of it it was on (#2171).

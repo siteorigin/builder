@@ -57,7 +57,9 @@ async function setTheme(theme) {
 async function region(name) {
   if (name === 'window') return undefined;
   if (name === 'notices') {
-    const boxes = await win.locator('.toasts .toast').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, r: r.right, b: r.bottom })));
+    const boxes = await win
+      .locator('.toasts .toast')
+      .evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, r: r.right, b: r.bottom })));
     if (!boxes.length) throw new Error('no notices to crop');
     const pad = 32;
     const x = Math.max(0, Math.min(...boxes.map((b) => b.x)) - pad);
@@ -75,7 +77,11 @@ async function shot(state, check, { themes = BOTH, area = 'window', keepPointer 
     await setTheme(theme);
     if (!keepPointer) await win.mouse.move(W / 2, 120);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) await win.screenshot({ path: join(OUT, `${state}--${theme}.failed.jpg`), type: 'jpeg' });
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
@@ -101,10 +107,19 @@ await app.evaluate(({ ipcMain, BrowserWindow }) => {
   globalThis.__joinState = { phase: 'idle', ended: null };
   globalThis.__joinHost = null;
   globalThis.__joinSend = send;
-  for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply']) ipcMain.removeHandler(ch);
+  for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply'])
+    ipcMain.removeHandler(ch);
   ipcMain.handle('remote:state', () => globalThis.__joinState);
   ipcMain.handle('remote:join', (_e, opts) => {
-    globalThis.__joinState = { phase: 'joining', joinId: `join-${Date.now()}`, relayUrl: 'https://siteorigin.link', roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe', displayName: opts.displayName, hostConnected: false, reconnecting: false };
+    globalThis.__joinState = {
+      phase: 'joining',
+      joinId: `join-${Date.now()}`,
+      relayUrl: 'https://siteorigin.link',
+      roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe',
+      displayName: opts.displayName,
+      hostConnected: false,
+      reconnecting: false
+    };
     send('remote:state', globalThis.__joinState);
     return { ok: true, state: globalThis.__joinState };
   });
@@ -120,7 +135,11 @@ await app.evaluate(({ ipcMain, BrowserWindow }) => {
   ipcMain.handle('remote:apply', () => {
     const refused = { ok: false, error: { code: 'CANCELLED', message: 'Not in a capture.', recoverable: false } };
     if (!globalThis.__applyHold) return refused;
-    return new Promise((resolve) => globalThis.__applyWaiting.push(() => resolve({ ok: false, error: { code: 'CANCELLED', message: 'The live session ended.', recoverable: false } })));
+    return new Promise((resolve) =>
+      globalThis.__applyWaiting.push(() =>
+        resolve({ ok: false, error: { code: 'CANCELLED', message: 'The live session ended.', recoverable: false } })
+      )
+    );
   });
 });
 
@@ -136,17 +155,21 @@ async function remote(patch) {
 
 /** The session ends the way `reason` says, as the main process tells the editor. */
 async function endAs(reason) {
-  await app.evaluate((_m, ended) => {
-    globalThis.__joinState = { phase: 'idle', ended };
-    globalThis.__joinSend('remote:state', globalThis.__joinState);
-    // What was waiting for the host is answered as the main process answers it once the join has ended.
-    globalThis.__applyHold = false;
-    for (const answer of globalThis.__applyWaiting.splice(0)) answer();
-  }, { reason, message: ENDINGS[reason] });
+  await app.evaluate(
+    (_m, ended) => {
+      globalThis.__joinState = { phase: 'idle', ended };
+      globalThis.__joinSend('remote:state', globalThis.__joinState);
+      // What was waiting for the host is answered as the main process answers it once the join has ended.
+      globalThis.__applyHold = false;
+      for (const answer of globalThis.__applyWaiting.splice(0)) answer();
+    },
+    { reason, message: ENDINGS[reason] }
+  );
   await win.locator('.welcome').waitFor();
   await pause(400);
   const state = await win.evaluate(() => window.builder.remote.state());
-  if (state.phase !== 'idle' || state.ended?.reason !== reason) throw new Error(`the session did not end as ${reason}: ${JSON.stringify(state)}`);
+  if (state.phase !== 'idle' || state.ended?.reason !== reason)
+    throw new Error(`the session did not end as ${reason}: ${JSON.stringify(state)}`);
 }
 
 const MIN = 60_000;
@@ -173,13 +196,18 @@ const admitted = () => ({
 
 // ---- A project of this computer's: its documents stand in for the host's, and it shows in Welcome's recents ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await pause(2500);
 const hostState = await win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const homeId = hostState.site.homePageId;
 const homePage = hostState.pages[homeId];
-const heroId = homePage.rootIds.find((id) => homePage.nodes[id].kind === 'instance' && hostState.components[homePage.nodes[id].definitionId]?.name === 'Split hero');
+const heroId = homePage.rootIds.find(
+  (id) => homePage.nodes[id].kind === 'instance' && hostState.components[homePage.nodes[id].definitionId]?.name === 'Split hero'
+);
 if (!heroId) throw new Error('the Business Home page has no Split hero');
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
@@ -220,15 +248,30 @@ async function heroFields(panel) {
   const heading = panel.getByRole('textbox', { name: 'Heading', exact: true });
   await heading.waitFor();
   const others = await panel.locator('input[type="text"], input:not([type]), textarea').evaluateAll((els) =>
-    els.map((el, i) => ({ i, tag: el.tagName, label: (el.labels?.[0]?.textContent ?? el.getAttribute('aria-label') ?? '').trim(), visible: !!el.offsetParent }))
+    els.map((el, i) => ({
+      i,
+      tag: el.tagName,
+      label: (el.labels?.[0]?.textContent ?? el.getAttribute('aria-label') ?? '').trim(),
+      visible: !!el.offsetParent
+    }))
   );
   const line = others.find((o) => o.visible && o.tag === 'INPUT' && o.label && !/^Heading$/.test(o.label));
   const area = others.find((o) => o.visible && o.tag === 'TEXTAREA' && o.label);
   const all = panel.locator('input[type="text"], input:not([type]), textarea');
-  return { heading, line: line ? all.nth(line.i) : null, lineLabel: line?.label ?? null, area: area ? all.nth(area.i) : null, areaLabel: area?.label ?? null };
+  return {
+    heading,
+    line: line ? all.nth(line.i) : null,
+    lineLabel: line?.label ?? null,
+    area: area ? all.nth(area.i) : null,
+    areaLabel: area?.label ?? null
+  };
 }
 
-const recovered = () => win.locator('.toasts').innerText().catch(() => '');
+const recovered = () =>
+  win
+    .locator('.toasts')
+    .innerText()
+    .catch(() => '');
 
 // ---- 1. The host ends the session: a held edit, and a field still being typed in ----
 {
@@ -237,10 +280,13 @@ const recovered = () => win.locator('.toasts').innerText().catch(() => '');
   // The guest types a new heading; the host's heading changes meanwhile; leaving the field holds both versions.
   await f.heading.click();
   await f.heading.fill('Copy desk suggestion: bring your spare radio valves.');
-  await app.evaluate((_m, { host, joinId }) => {
-    globalThis.__joinHost = host;
-    globalThis.__joinSend('remote:changed', { joinId, snapshot: host });
-  }, { host: hostAt(2, 'Good things are worth fixing.'), joinId: (await win.evaluate(() => window.builder.remote.state())).joinId });
+  await app.evaluate(
+    (_m, { host, joinId }) => {
+      globalThis.__joinHost = host;
+      globalThis.__joinSend('remote:changed', { joinId, snapshot: host });
+    },
+    { host: hostAt(2, 'Good things are worth fixing.'), joinId: (await win.evaluate(() => window.builder.remote.state())).joinId }
+  );
   await pause(600);
   await f.heading.press('Tab');
   await win.locator('.toasts .toast.held').waitFor({ timeout: 10000 });
@@ -253,7 +299,8 @@ const recovered = () => win.locator('.toasts').innerText().catch(() => '');
   await shot('guest-before-end', '.toasts .toast.held', { themes: ['light'], keepPointer: true });
   await endAs('ended');
   await shot('ended-host', '.welcome', { keepPointer: true });
-  if ((await win.locator('.toasts .toast').count()) > 0) await shot('ended-host-notices', '.toasts .toast', { keepPointer: true, area: 'notices' });
+  if ((await win.locator('.toasts .toast').count()) > 0)
+    await shot('ended-host-notices', '.toasts .toast', { keepPointer: true, area: 'notices' });
   console.log('notices after the host ended it:', JSON.stringify(await recovered()));
   // A moment later: what is still on offer once a status notice would have gone.
   await pause(5500);
@@ -305,7 +352,8 @@ const recovered = () => win.locator('.toasts').innerText().catch(() => '');
   await pause(400);
   await endAs('kicked');
   await shot('ended-removed-long', '.welcome', { keepPointer: true });
-  if ((await win.locator('.toasts .toast').count()) > 0) await shot('ended-removed-long-notices', '.toasts .toast', { themes: ['light'], keepPointer: true, area: 'notices' });
+  if ((await win.locator('.toasts .toast').count()) > 0)
+    await shot('ended-removed-long-notices', '.toasts .toast', { themes: ['light'], keepPointer: true, area: 'notices' });
   // Discard from the keyboard on the only card: where focus goes once nothing is left to copy.
   const discard = win.locator('.toasts .toast.held button', { hasText: 'Discard' }).first();
   if (await discard.isVisible().catch(() => false)) {
@@ -335,7 +383,8 @@ const recovered = () => win.locator('.toasts').innerText().catch(() => '');
   await pause(500);
   await endAs('expired-guest');
   await shot('ended-in-flight', '.welcome', { themes: ['light'], keepPointer: true });
-  if ((await win.locator('.toasts .toast').count()) > 0) await shot('ended-in-flight-notices', '.toasts .toast', { themes: ['light'], keepPointer: true, area: 'notices' });
+  if ((await win.locator('.toasts .toast').count()) > 0)
+    await shot('ended-in-flight-notices', '.toasts .toast', { themes: ['light'], keepPointer: true, area: 'notices' });
   console.log('notices for an edit on its way:', JSON.stringify(await recovered()));
   await clearNotices();
 }
@@ -360,10 +409,16 @@ const recovered = () => win.locator('.toasts').innerText().catch(() => '');
   const gone = structuredClone(hostState);
   gone.pages[homeId].rootIds = gone.pages[homeId].rootIds.filter((id) => id !== heroId);
   delete gone.pages[homeId].nodes[heroId];
-  await app.evaluate((_m, { host, joinId }) => {
-    globalThis.__joinHost = host;
-    globalThis.__joinSend('remote:changed', { joinId, snapshot: host });
-  }, { host: { revision: 3, state: gone, readOnly: false, aiBusy: false, runtime: { state: 'starting' } }, joinId: (await win.evaluate(() => window.builder.remote.state())).joinId });
+  await app.evaluate(
+    (_m, { host, joinId }) => {
+      globalThis.__joinHost = host;
+      globalThis.__joinSend('remote:changed', { joinId, snapshot: host });
+    },
+    {
+      host: { revision: 3, state: gone, readOnly: false, aiBusy: false, runtime: { state: 'starting' } },
+      joinId: (await win.evaluate(() => window.builder.remote.state())).joinId
+    }
+  );
   await win.locator('.toasts .toast.error').first().waitFor({ timeout: 10000 });
   await pause(300);
   await shot('field-gone-offer', '.toasts .toast.error', { themes: ['light'], keepPointer: true, area: 'notices' });

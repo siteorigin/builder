@@ -5,7 +5,18 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,7 +34,9 @@ class InlineMediaWorker extends EventEmitter {
       queueMicrotask(() => this.emit('message', { id: m.id, ok: false, error: 'the worker failed' }));
       return;
     }
-    void import('../../src/main/project/image-variants').then(({ handleVariantRequest }) => handleVariantRequest(m)).then((r) => this.emit('message', r));
+    void import('../../src/main/project/image-variants')
+      .then(({ handleVariantRequest }) => handleVariantRequest(m))
+      .then((r) => this.emit('message', r));
   }
   kill() {
     return true;
@@ -187,7 +200,9 @@ describe('a theme’s sample pictures', () => {
     const swapped = Buffer.from(body);
     const f = other.samples[0].files[0];
     swapped[f.offset + 100] ^= 0xff;
-    f.sha256 = createHash('sha256').update(swapped.subarray(f.offset, f.offset + f.length)).digest('hex');
+    f.sha256 = createHash('sha256')
+      .update(swapped.subarray(f.offset, f.offset + f.length))
+      .digest('hex');
     other.samples[0].record.hash = f.sha256;
     writeEntry(at, other, swapped);
     expect((await encodedFor()).encoded).toBe(true);

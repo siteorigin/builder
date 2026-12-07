@@ -28,11 +28,20 @@ const site = () => createStarterState('business', 'Riverside Studio', false);
 const blog = () => run(site(), { type: 'collection.create', collectionId: 'posts' });
 const INDEX: LinkValue = { type: 'collection', target: 'posts' };
 const menuId = (s: ProjectState) => headerMenu(s)!.node.id;
-const menuLinks = (s: ProjectState) => (headerMenu(s)!.node.props.links ?? headerMenu(s)!.schema.default) as Array<{ label: string; link: LinkValue }>;
+const menuLinks = (s: ProjectState) =>
+  (headerMenu(s)!.node.props.links ?? headerMenu(s)!.schema.default) as Array<{ label: string; link: LinkValue }>;
 /** Point the header's first menu link at a destination. */
 const linkFirst = (s: ProjectState, link: unknown) => {
   const first = (menuLinks(s)[0] as unknown as { id: string }).id;
-  return run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId(s), prop: 'links', itemId: first, field: 'link', value: link as LinkValue });
+  return run(s, {
+    type: 'instance.setProp',
+    owner: { kind: 'shell', id: 'header' },
+    nodeId: menuId(s),
+    prop: 'links',
+    itemId: first,
+    field: 'link',
+    value: link as LinkValue
+  });
 };
 
 describe('links to a collection index', () => {
@@ -46,7 +55,9 @@ describe('links to a collection index', () => {
     expect(() => normalizeLink({ type: 'collection', target: 'events' }, s, 'Link')).toThrow(/collection "events" does not exist/);
     // A page at an address wins over nothing: before the blog exists /blog/ is no destination.
     expect(() => normalizeLink('/blog/', site(), 'Link')).toThrow(/is not a page ID/);
-    expect(validateOperation({ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: 'n', prop: 'links', value: INDEX }).ok).toBe(true);
+    expect(
+      validateOperation({ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: 'n', prop: 'links', value: INDEX }).ok
+    ).toBe(true);
   });
 
   it('goes to the index at its current address, and shows its words alone without one', () => {
@@ -94,7 +105,13 @@ describe('links to a collection index', () => {
   });
 
   it('keeps an index link in a post the writer reads back', () => {
-    const s = run(blog(), { type: 'entry.create', collectionId: 'posts', entryId: 'en_one1', title: 'One', body: ['See [all posts](collection:posts).'] });
+    const s = run(blog(), {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_one1',
+      title: 'One',
+      body: ['See [all posts](collection:posts).']
+    });
     const body = s.collections.posts.entries.en_one1.body;
     expect(body).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'all posts', link: INDEX }, { text: '.' }] }]);
     expect(articleLinks(s).link('collection:posts', false, [])).toEqual(INDEX);
@@ -102,36 +119,69 @@ describe('links to a collection index', () => {
     expect(articleLinks(s).link('collection:events', false, [])).toBeNull();
     expect(describeLink(s, INDEX)).toBe('Posts index (/blog/)');
     // A term's archive is named by the term, at its address while the website has it (#3140).
-    const filed = run(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Tools' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_tools', title: 'Tools', publishedAt: '2026-01-02', draft: false }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_tools', terms: { tags: ['tools'] } });
+    const filed = run(
+      s,
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Tools' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_tools', title: 'Tools', publishedAt: '2026-01-02', draft: false },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_tools', terms: { tags: ['tools'] } }
+    );
     expect(describeLink(filed, { ...INDEX, term: { taxonomy: 'tags', id: 'tools' } })).toBe('Tools archive of Posts (/blog/tag/tools/)');
   });
 
   it('refuses to remove a collection while a link outside it goes to its index', () => {
     const s = linkFirst(blog(), INDEX);
     expect(collectionLinkUses(s, 'posts')).toHaveLength(1);
-    expect(() => applyOperations(s, [{ type: 'collection.remove', collectionId: 'posts' }])).toThrow(/1 link outside the Posts collection point to its list or its entries \(in Header\)/);
+    expect(() => applyOperations(s, [{ type: 'collection.remove', collectionId: 'posts' }])).toThrow(
+      /1 link outside the Posts collection point to its list or its entries \(in Header\)/
+    );
     // Its own posts' links to it go with it.
-    const own = run(blog(), { type: 'entry.create', collectionId: 'posts', entryId: 'en_one1', title: 'One', body: ['See [all posts](collection:posts).'] });
+    const own = run(blog(), {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_one1',
+      title: 'One',
+      body: ['See [all posts](collection:posts).']
+    });
     expect(run(own, { type: 'collection.remove', collectionId: 'posts' }).collections).not.toHaveProperty('posts');
   });
 
   it('refuses a link to a collection with no index, and turning an index off while a page links to it', () => {
     const team = run(blog(), { type: 'collection.create', collectionId: 'team', name: 'Team', pages: { detail: false, archive: false } });
-    expect(() => normalizeLink({ type: 'collection', target: 'team' }, team, 'Link')).toThrow(/Team collection has no index on the website/);
+    expect(() => normalizeLink({ type: 'collection', target: 'team' }, team, 'Link')).toThrow(
+      /Team collection has no index on the website/
+    );
     const linked = linkFirst(blog(), INDEX);
-    expect(() => applyOperations(linked, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])).toThrow(/1 link goes to the Posts index \(in Header\)/);
+    expect(() =>
+      applyOperations(linked, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])
+    ).toThrow(/1 link goes to the Posts index \(in Header\)/);
     // A post's text holding one holds it on too: the post could not be saved with a link to no index.
-    const own = run(blog(), { type: 'entry.create', collectionId: 'posts', entryId: 'en_one1', title: 'One', body: ['See [all posts](collection:posts).'] });
-    expect(() => applyOperations(own, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])).toThrow(/1 link goes to the Posts index \(in One \(Posts\)\)/);
+    const own = run(blog(), {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_one1',
+      title: 'One',
+      body: ['See [all posts](collection:posts).']
+    });
+    expect(() =>
+      applyOperations(own, [{ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }])
+    ).toThrow(/1 link goes to the Posts index \(in One \(Posts\)\)/);
     // Moving it keeps its index, so nothing holds that back.
-    expect(run(linked, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }).collections.posts.settings.route).toBe('/journal/');
+    expect(run(linked, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }).collections.posts.settings.route).toBe(
+      '/journal/'
+    );
   });
 
   it('refuses pasting a copied link to a collection that has gone since', () => {
     const s = blog();
     const home = s.pages[s.site.homePageId];
     const hero = Object.values(home.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.properties.primaryLink)!;
-    const op: EditOperation = { type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: hero.id, prop: 'primaryLink', value: INDEX };
+    const op: EditOperation = {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: home.id },
+      nodeId: hero.id,
+      prop: 'primaryLink',
+      value: INDEX
+    };
     const linked = run(s, op);
     expect((linked.pages[home.id].nodes[hero.id] as { props: Record<string, unknown> }).props.primaryLink).toEqual(INDEX);
     const clip = captureClipboard(linked, home.id, hero.id);
@@ -151,7 +201,11 @@ describe('links to a collection index', () => {
     const broken = structuredClone(s);
     delete broken.collections.posts;
     expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
-    expect(validateState(broken).filter((d) => d.code === 'LINK_BROKEN').map((d) => d.message)).toEqual([expect.stringMatching(/a collection that no longer exists/)]);
+    expect(
+      validateState(broken)
+        .filter((d) => d.code === 'LINK_BROKEN')
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/a collection that no longer exists/)]);
   });
 
   it('adds a Blog link to the header menu when the blog is started with one', () => {
@@ -174,7 +228,9 @@ describe('links to a collection index', () => {
 
   it('names the link after a renamed blog instead of "Blog" (#1311)', () => {
     const start = site();
-    const r = applyOperations(start, [{ type: 'collection.create', collectionId: 'posts', name: 'Journal', route: '/journal/', addToNavigation: true }]);
+    const r = applyOperations(start, [
+      { type: 'collection.create', collectionId: 'posts', name: 'Journal', route: '/journal/', addToNavigation: true }
+    ]);
     expect(r.results[0]).toMatchObject({ addedToNavigation: true });
     const last = menuLinks(r.state).at(-1)!;
     expect(last).toMatchObject({ label: 'Journal', link: INDEX });
@@ -183,7 +239,9 @@ describe('links to a collection index', () => {
     const blank = applyOperations(start, [{ type: 'collection.create', collectionId: 'posts', name: '   ', addToNavigation: true }]);
     expect(menuLinks(blank.state).at(-1)).toMatchObject({ label: 'Blog', link: INDEX });
     // Only the blog becomes "Blog": another collection called Posts keeps its name.
-    const other = applyOperations(start, [{ type: 'collection.create', collectionId: 'case-studies', name: 'Posts', addToNavigation: true }]);
+    const other = applyOperations(start, [
+      { type: 'collection.create', collectionId: 'case-studies', name: 'Posts', addToNavigation: true }
+    ]);
     expect(menuLinks(other.state).at(-1)).toMatchObject({ label: 'Posts', link: { type: 'collection', target: 'case-studies' } });
   });
 
@@ -196,35 +254,78 @@ describe('links to a collection index', () => {
     const again = run(renamed, { type: 'collection.update', collectionId: 'posts', name: 'Logbook' });
     expect(menuLinks(again).at(-1)).toMatchObject({ label: 'Logbook', link: INDEX });
     // Back to the ready-made name, the blog's link is "Blog" again.
-    expect(menuLinks(run(again, { type: 'collection.update', collectionId: 'posts', name: 'Posts' })).at(-1)).toMatchObject({ label: 'Blog', link: INDEX });
+    expect(menuLinks(run(again, { type: 'collection.update', collectionId: 'posts', name: 'Posts' })).at(-1)).toMatchObject({
+      label: 'Blog',
+      link: INDEX
+    });
     // Every other link stays as it was.
     expect(menuLinks(renamed).slice(0, -1)).toEqual(menuLinks(s).slice(0, -1));
     // A link the author named themselves keeps its words.
     const own = (menuLinks(s).at(-1) as unknown as { id: string }).id;
-    const named = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId(s), prop: 'links', itemId: own, field: 'label', value: 'Stories' });
-    expect(menuLinks(run(named, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' })).at(-1)).toMatchObject({ label: 'Stories', link: INDEX });
+    const named = run(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: menuId(s),
+      prop: 'links',
+      itemId: own,
+      field: 'label',
+      value: 'Stories'
+    });
+    expect(menuLinks(run(named, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' })).at(-1)).toMatchObject({
+      label: 'Stories',
+      link: INDEX
+    });
     // Another collection's link follows its own name.
     const cases = run(site(), { type: 'collection.create', collectionId: 'case-studies', name: 'Case studies', addToNavigation: true });
-    expect(menuLinks(run(cases, { type: 'collection.update', collectionId: 'case-studies', name: 'Projects' })).at(-1)).toMatchObject({ label: 'Projects', link: { type: 'collection', target: 'case-studies' } });
+    expect(menuLinks(run(cases, { type: 'collection.update', collectionId: 'case-studies', name: 'Projects' })).at(-1)).toMatchObject({
+      label: 'Projects',
+      link: { type: 'collection', target: 'case-studies' }
+    });
     // A link with the same words to somewhere else keeps them.
-    const both = run(cases, { type: 'collection.create', collectionId: 'posts', name: 'Case studies', route: '/journal/', addToNavigation: true });
+    const both = run(cases, {
+      type: 'collection.create',
+      collectionId: 'posts',
+      name: 'Case studies',
+      route: '/journal/',
+      addToNavigation: true
+    });
     expect(menuLinks(run(both, { type: 'collection.update', collectionId: 'posts', name: 'Journal' })).slice(-2)).toMatchObject([
       { label: 'Case studies', link: { type: 'collection', target: 'case-studies' } },
       { label: 'Journal', link: INDEX }
     ]);
     // A link to one of its terms' archives that reads as the name is the term's, not the index's: it keeps its words (#3140).
     const soil = run(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' });
-    const archived = run(soil, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId(s), prop: 'links', itemId: own, field: 'link', value: 'collection:posts/categories/soil' });
-    expect(menuLinks(run(archived, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' })).at(-1)).toMatchObject({ label: 'Blog', link: { ...INDEX, term: { taxonomy: 'categories', id: 'soil' } } });
+    const archived = run(soil, {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: menuId(s),
+      prop: 'links',
+      itemId: own,
+      field: 'link',
+      value: 'collection:posts/categories/soil'
+    });
+    expect(menuLinks(run(archived, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' })).at(-1)).toMatchObject({
+      label: 'Blog',
+      link: { ...INDEX, term: { taxonomy: 'categories', id: 'soil' } }
+    });
     // A name with a line break, which the menu shows as a space, still follows the next rename.
     const broken = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Field\nNotes' });
-    expect(menuLinks(run(broken, { type: 'collection.update', collectionId: 'posts', name: 'Logbook' })).at(-1)).toMatchObject({ label: 'Logbook', link: INDEX });
+    expect(menuLinks(run(broken, { type: 'collection.update', collectionId: 'posts', name: 'Logbook' })).at(-1)).toMatchObject({
+      label: 'Logbook',
+      link: INDEX
+    });
   });
 
   it('renames the footer’s copy of the link too, and keeps a link whose menu can’t hold the new name (#1792)', () => {
     let s = run(site(), { type: 'collection.create', collectionId: 'posts', addToNavigation: true });
     const footer = shellMenu(s, 'footer')!;
-    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.node.id, prop: 'links', value: [{ label: 'Blog', link: INDEX }] });
+    s = run(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'footer' },
+      nodeId: footer.node.id,
+      prop: 'links',
+      value: [{ label: 'Blog', link: INDEX }]
+    });
     const footerLinks = (x: ProjectState) => shellMenu(x, 'footer')!.node.props.links as Array<{ label: string; link: LinkValue }>;
     const renamed = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' });
     expect(footerLinks(renamed)).toMatchObject([{ label: 'Voyage Dispatches', link: INDEX }]);
@@ -238,12 +339,21 @@ describe('links to a collection index', () => {
 
   it('counts a rename as reaching the shared parts while their menus link to its index (#1792)', () => {
     const rename: EditOperation = { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' };
-    expect(visibleReach([rename], run(site(), { type: 'collection.create', collectionId: 'posts', addToNavigation: true })).shared).toBe(true);
+    expect(visibleReach([rename], run(site(), { type: 'collection.create', collectionId: 'posts', addToNavigation: true })).shared).toBe(
+      true
+    );
     expect(visibleReach([rename], blog()).shared).toBe(false);
     // A footer-only link counts too.
     const plain = blog();
     const footerId = shellMenu(plain, 'footer')!.node.id;
-    const setFooter = (x: ProjectState, label: string) => run(x, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footerId, prop: 'links', value: [{ label, link: INDEX }] });
+    const setFooter = (x: ProjectState, label: string) =>
+      run(x, {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'footer' },
+        nodeId: footerId,
+        prop: 'links',
+        value: [{ label, link: INDEX }]
+      });
     const onlyFooter = setFooter(plain, 'Blog');
     expect(visibleReach([rename], onlyFooter).shared).toBe(true);
     // With the state it led to, only a rename that relabelled a link counts.
@@ -268,7 +378,13 @@ describe('links to a collection index', () => {
     expect(menuLinks(r.state)).toEqual(menuLinks(s));
     expect(r.state.collections).toHaveProperty('posts');
     // With room for exactly one more, the blog takes it.
-    const room = run(start, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id, prop: 'links', value: full.slice(1) });
+    const room = run(start, {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: menu.node.id,
+      prop: 'links',
+      value: full.slice(1)
+    });
     const fits = applyOperations(room, [{ type: 'collection.create', collectionId: 'posts', addToNavigation: true }]);
     expect(fits.results[0]).toMatchObject({ addedToNavigation: true });
     expect(menuLinks(fits.state)).toHaveLength(max);

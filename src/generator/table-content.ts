@@ -25,13 +25,33 @@
  * rows), and the generated Shopify pages, whose templates are filled from the store as they open. A site in Coming
  * soon or Maintenance is read as its pages, as Project health reads it; its holding website is holdingState's.
  */
-import type { ComponentDefinition, ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState, RichSpan, TableColumn, TableRow, TableValue } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementRef,
+  GraphNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  RichSpan,
+  TableColumn,
+  TableRow,
+  TableValue
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import { cellSpans, publishesTable } from '@shared/table-cells';
 import { SHELL_PARTS } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
 import { shellVersions, websiteShellMarks } from '@engine/tree';
-import { archiveLayout, codePartsHidden, entryArticle, hiddenInDesignEverywhere, hiddenInTree, treeParents, walkRendered, type Scope } from './checks';
+import {
+  archiveLayout,
+  codePartsHidden,
+  entryArticle,
+  hiddenInDesignEverywhere,
+  hiddenInTree,
+  treeParents,
+  walkRendered,
+  type Scope
+} from './checks';
 import { prepareLoops, type LoopPlace } from './collection-loops';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { publishedState } from '@engine/published-state';
@@ -67,7 +87,6 @@ export { publishesTable };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-
 /**
  * A table value as visitors read it: each column with an ID once (its name, '' for none, and its alignment), each row
  * with an ID once, and each of its cells under a column, as spans. Nothing is renamed or given an ID: a damaged
@@ -80,7 +99,11 @@ export function shownTable(v: unknown): TableValue | null {
   for (const c of Array.isArray(v.columns) ? v.columns : []) {
     if (!isRecord(c) || typeof c.id !== 'string' || seen.has(c.id)) continue;
     seen.add(c.id);
-    columns.push({ id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(c.align === 'center' || c.align === 'end' ? { align: c.align } : {}) });
+    columns.push({
+      id: c.id,
+      label: typeof c.label === 'string' ? c.label : '',
+      ...(c.align === 'center' || c.align === 'end' ? { align: c.align } : {})
+    });
   }
   if (!columns.length) return null;
   const rows: TableRow[] = [];
@@ -102,20 +125,33 @@ export function shownTable(v: unknown): TableValue | null {
  * the placement of that design that holds it, and so on up. Undefined for a value no table property holds: an item's
  * or an object's field, or UI state.
  */
-function editAddress(state: ProjectState, owner: OwnerRef, tree: NodeTree, n: GraphNode & { kind: 'instance' }, key: string, scope: Scope, inDef: boolean): Pick<TableOccurrence, 'owner' | 'nodeId' | 'prop'> | undefined {
+function editAddress(
+  state: ProjectState,
+  owner: OwnerRef,
+  tree: NodeTree,
+  n: GraphNode & { kind: 'instance' },
+  key: string,
+  scope: Scope,
+  inDef: boolean
+): Pick<TableOccurrence, 'owner' | 'nodeId' | 'prop'> | undefined {
   if (!inDef) return { owner, nodeId: n.id, prop: key };
   // Each placement entered from the tree down, with the design it places: the node is in the last one's design.
   const chain: Array<{ inst: GraphNode & { kind: 'instance' }; def: ComponentDefinition }> = [];
   let within = tree;
   for (const id of scope.instances ?? []) {
     const inst = Object.hasOwn(within.nodes, id) ? within.nodes[id] : undefined;
-    const def = inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+    const def =
+      inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
     if (inst?.kind !== 'instance' || !def?.tree) return undefined;
     chain.push({ inst, def });
     within = def.tree;
   }
   if (!chain.length || within.nodes[n.id] !== n) return undefined;
-  let at: Pick<TableOccurrence, 'owner' | 'nodeId' | 'prop'> = { owner: { kind: 'component', id: chain[chain.length - 1].def.id }, nodeId: n.id, prop: key };
+  let at: Pick<TableOccurrence, 'owner' | 'nodeId' | 'prop'> = {
+    owner: { kind: 'component', id: chain[chain.length - 1].def.id },
+    nodeId: n.id,
+    prop: key
+  };
   let v = Object.hasOwn(n.props, key) ? n.props[key] : undefined;
   for (let i = chain.length - 1; isBinding(v); i--) {
     // A whole property of the design around it, which the placement of that design gives (or takes the default of).
@@ -128,13 +164,20 @@ function editAddress(state: ProjectState, owner: OwnerRef, tree: NodeTree, n: Gr
 }
 
 const addressKey = (a: Pick<TableOccurrence, 'owner' | 'nodeId' | 'prop'>) => JSON.stringify([a.owner.kind, a.owner.id, a.nodeId, a.prop]);
-const siteKey = (s: TableRenderSite) => JSON.stringify([s.at.owner.kind, s.at.owner.id, s.at.instancePath, s.at.nodeId, s.definitionId, s.prop]);
+const siteKey = (s: TableRenderSite) =>
+  JSON.stringify([s.at.owner.kind, s.at.owner.id, s.at.instancePath, s.at.nodeId, s.definitionId, s.prop]);
 
 /**
  * Adds one tree's tables to `into` (by addressKey), in the order the tree shows them. `place` is the entry whose page
  * or the archive page whose listed entries the tree is, for its lists of entries (prepareLoops) and its feeds.
  */
-function collect(state: ProjectState, owner: OwnerRef, stored: NodeTree, place: LoopPlace, into: Map<string, TableOccurrence>): { loops: number } {
+function collect(
+  state: ProjectState,
+  owner: OwnerRef,
+  stored: NodeTree,
+  place: LoopPlace,
+  into: Map<string, TableOccurrence>
+): { loops: number } {
   // A copy keeping every node ID, its lists of entries' rows worked out, when it has any.
   const { tree, loops } = prepareLoops(state, stored, { state, ...place });
   const parents = treeParents(tree);
@@ -148,7 +191,8 @@ function collect(state: ProjectState, owner: OwnerRef, stored: NodeTree, place: 
       // component's placement, by its styles for its root (and so is what its slots show).
       if (hiddenInTree(tree, reportId, parents)) return true;
       if (def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) return true;
-      const placed = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+      const placed =
+        n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
       return n.kind === 'instance' && placed?.kind === 'code' && codePartsHidden(placed, n, ['root']);
     },
     code: (def, props, _reportId, _placement, n, scope, inDef) => {
@@ -157,7 +201,11 @@ function collect(state: ProjectState, owner: OwnerRef, stored: NodeTree, place: 
         const value = shownTable(props[key]);
         const address = value && editAddress(state, owner, tree, n, key, scope, inDef);
         if (!value || !address) continue;
-        const site: TableRenderSite = { at: { owner, instancePath: inDef ? [...(scope.instances ?? [])] : [], nodeId: n.id }, definitionId: def.id, prop: key };
+        const site: TableRenderSite = {
+          at: { owner, instancePath: inDef ? [...(scope.instances ?? [])] : [], nodeId: n.id },
+          definitionId: def.id,
+          prop: key
+        };
         const k = addressKey(address);
         const had = into.get(k);
         if (!had) into.set(k, { ...address, value, rendersAt: [site] });
@@ -194,19 +242,35 @@ export function tableOccurrences(state: ProjectState): TableOccurrence[] {
   const elsewhere = entries.length > 0 || archives.length > 0;
   for (const part of SHELL_PARTS) {
     const shown = websiteShellMarks(live, part, pages, elsewhere);
-    for (const version of shellVersions(live, part, pages)) if (shown.has(version.mark)) collect(live, { kind: 'shell', id: part }, version.tree, {}, out);
+    for (const version of shellVersions(live, part, pages))
+      if (shown.has(version.mark)) collect(live, { kind: 'shell', id: part }, version.tree, {}, out);
   }
   for (const { collection, entry } of entries) {
     const collectionId = collection.settings.id;
     // With the entry's text, which a design placed there may be handed and shows its table by.
-    collect(live, { kind: 'template', id: collectionId }, entryArticle(live, collection, entry, { body: true }), { entry: { collectionId, entryId: entry.id } }, out);
+    collect(
+      live,
+      { kind: 'template', id: collectionId },
+      entryArticle(live, collection, entry, { body: true }),
+      { entry: { collectionId, entryId: entry.id } },
+      out
+    );
   }
   // A layout with no list of the page's entries shows the same on every archive page: it is read once.
   const same = new Set<string>();
   for (const page of archives) {
     const layout = archiveLayout(live, page.collectionId);
     if (!layout || same.has(page.collectionId)) continue;
-    if (!collect(live, { kind: 'archive', id: page.collectionId }, layout, { archive: { collectionId: page.collectionId, entryIds: page.entryIds } }, out).loops) same.add(page.collectionId);
+    if (
+      !collect(
+        live,
+        { kind: 'archive', id: page.collectionId },
+        layout,
+        { archive: { collectionId: page.collectionId, entryIds: page.entryIds } },
+        out
+      ).loops
+    )
+      same.add(page.collectionId);
   }
   return [...out.values()];
 }

@@ -8,7 +8,21 @@ import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/s
 import type { FrameOf, Participant, Presence } from '../../src/shared/live/messages';
 import type { LiveApplyResult, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { resolveRelayUrl, type ResolvedRelayUrl } from '../../src/shared/live/relay-url';
-import { editTarget, GRANT_CLOCK_MARGIN_MS, GUEST_SNAPSHOT_BURST, LIVE_HOST_TIMINGS, LiveHostManager, MAX_GUEST_EDITS_IN_FLIGHT, MAX_GUEST_NOTE_CALLS, MAX_SOCKET_BACKLOG_BYTES, type LiveGuestEdit, type LiveHostContext, type LiveHostNotes, type LiveHostTimings, type LiveNotesAnswer } from '../../src/main/live/host';
+import {
+  editTarget,
+  GRANT_CLOCK_MARGIN_MS,
+  GUEST_SNAPSHOT_BURST,
+  LIVE_HOST_TIMINGS,
+  LiveHostManager,
+  MAX_GUEST_EDITS_IN_FLIGHT,
+  MAX_GUEST_NOTE_CALLS,
+  MAX_SOCKET_BACKLOG_BYTES,
+  type LiveGuestEdit,
+  type LiveHostContext,
+  type LiveHostNotes,
+  type LiveHostTimings,
+  type LiveNotesAnswer
+} from '../../src/main/live/host';
 import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, NOTE_KEPT, NOTES_CHANGED, type LiveNote, type NoteDraft } from '../../src/shared/live/notes';
 import type { LiveMethod } from '../../src/shared/live/roles';
 import { SnapshotAssembly } from '../../src/main/live/snapshot-chunks';
@@ -58,7 +72,15 @@ class FakeSocket extends EventTarget {
 }
 
 const RELAY = 'http://relay.localhost:8787';
-const ANN: Participant = { guestId: 'g1', displayName: 'Ann', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true };
+const ANN: Participant = {
+  guestId: 'g1',
+  displayName: 'Ann',
+  status: 'admitted',
+  role: 'viewer',
+  guestExpiresAt: null,
+  colorSlot: 0,
+  connected: true
+};
 const managers: LiveHostManager[] = [];
 afterEach(async () => {
   // No relay answers a test's last room:end: each is let go at a short deadline.
@@ -68,7 +90,14 @@ afterEach(async () => {
   }
 });
 
-function host(opts: { timings?: Partial<LiveHostTimings>; relay?: () => Promise<ResolvedRelayUrl>; preview?: { port: number } | null; publishing?: () => boolean } & Pick<LiveHostContext, 'guestSnapshot' | 'applyGuest' | 'hostPaths' | 'notes'> = {}) {
+function host(
+  opts: {
+    timings?: Partial<LiveHostTimings>;
+    relay?: () => Promise<ResolvedRelayUrl>;
+    preview?: { port: number } | null;
+    publishing?: () => boolean;
+  } & Pick<LiveHostContext, 'guestSnapshot' | 'applyGuest' | 'hostPaths' | 'notes'> = {}
+) {
   const sockets: FakeSocket[] = [];
   const states: LiveHostState[] = [];
   const requests: LiveJoinRequest[] = [];
@@ -84,7 +113,11 @@ function host(opts: { timings?: Partial<LiveHostTimings>; relay?: () => Promise<
       hostPaths: opts.hostPaths,
       notes: opts.notes,
       emit: (channel, payload) =>
-        void (channel === 'live:state' ? states.push(payload as LiveHostState) : channel === 'live:presence' ? presence.push(payload as LivePresence) : requests.push(payload as LiveJoinRequest))
+        void (channel === 'live:state'
+          ? states.push(payload as LiveHostState)
+          : channel === 'live:presence'
+            ? presence.push(payload as LivePresence)
+            : requests.push(payload as LiveJoinRequest))
     },
     {
       createSocket: (url) => {
@@ -118,9 +151,19 @@ function tracked<T>(promise: Promise<T>) {
   return t;
 }
 
-const sentOf = <T extends FrameOf<'host-to-relay'>['type']>(socket: FakeSocket, type: T) => socket.sent.find((f) => f.type === type) as Extract<FrameOf<'host-to-relay'>, { type: T }> | undefined;
+const sentOf = <T extends FrameOf<'host-to-relay'>['type']>(socket: FakeSocket, type: T) =>
+  socket.sent.find((f) => f.type === type) as Extract<FrameOf<'host-to-relay'>, { type: T }> | undefined;
 type ReadyExtra = Partial<{ expiresAt: number; locked: boolean; hostGraceMs: number }>;
-const ready = (roomId: string, now = Date.now(), extra: ReadyExtra = {}): FrameOf<'relay-to-host'> => ({ type: 'room:ready', version: 3, roomId, startedAt: now, expiresAt: extra.expiresAt ?? now + 2 * 3600_000, locked: extra.locked ?? false, hostGraceMs: extra.hostGraceMs ?? 120_000, now });
+const ready = (roomId: string, now = Date.now(), extra: ReadyExtra = {}): FrameOf<'relay-to-host'> => ({
+  type: 'room:ready',
+  version: 3,
+  roomId,
+  startedAt: now,
+  expiresAt: extra.expiresAt ?? now + 2 * 3600_000,
+  locked: extra.locked ?? false,
+  hostGraceMs: extra.hostGraceMs ?? 120_000,
+  now
+});
 
 /** Answer the room:create the manager sends on its first socket, as the relay would. */
 async function opened(h: ReturnType<typeof host>, participants: Participant[] = [ANN], extra: ReadyExtra = {}) {
@@ -157,7 +200,10 @@ describe('starting', () => {
     let release!: (relay: ResolvedRelayUrl) => void;
     const h = host({ relay: () => new Promise((resolve) => (release = resolve)) });
     const first = h.manager.start({ opening: '/sites/acme#1', duration: '2h' });
-    expect(await h.manager.start({ opening: '/sites/acme#1', duration: '2h' })).toEqual({ ok: false, message: 'A live session is already running.' });
+    expect(await h.manager.start({ opening: '/sites/acme#1', duration: '2h' })).toEqual({
+      ok: false,
+      message: 'A live session is already running.'
+    });
     release(resolveRelayUrl({ env: RELAY }));
     const socket = await until(() => h.sockets[0], 'the host socket');
     socket.open();
@@ -209,7 +255,12 @@ describe('running the room', () => {
     const { socket, run, state } = await opened(h);
     expect(h.manager.setLocked(run, true)).toEqual({ ok: true });
     socket.receive({ type: 'protocol:error', code: 'WRONG_STATE', message: 'No guest with that ID is in the room.' });
-    expect(h.manager.state).toMatchObject({ phase: 'active', locked: false, lastError: 'No guest with that ID is in the room.', expiresAt: state.expiresAt });
+    expect(h.manager.state).toMatchObject({
+      phase: 'active',
+      locked: false,
+      lastError: 'No guest with that ID is in the room.',
+      expiresAt: state.expiresAt
+    });
     expect(h.states.at(-1)).toMatchObject({ lastError: 'No guest with that ID is in the room.' });
   });
 
@@ -219,9 +270,18 @@ describe('running the room', () => {
     expect(h.manager.extend(run, state.expiresAt + 2 * 3600_000)).toEqual({ ok: true });
     expect(h.manager.extend(run, state.expiresAt + 3600_000)).toMatchObject({ ok: false });
     // Once the relay confirms, the room's own end is what counts.
-    socket.receive({ type: 'room:state', startedAt: state.startedAt, expiresAt: state.expiresAt + 2 * 3600_000, locked: false, now: Date.now() });
+    socket.receive({
+      type: 'room:state',
+      startedAt: state.startedAt,
+      expiresAt: state.expiresAt + 2 * 3600_000,
+      locked: false,
+      now: Date.now()
+    });
     expect(h.manager.extend(run, state.expiresAt + 3 * 3600_000)).toEqual({ ok: true });
-    expect(socket.sent.filter((f) => f.type === 'room:set-expiry').map((f) => (f as { expiresAt: number }).expiresAt)).toEqual([state.expiresAt + 2 * 3600_000, state.expiresAt + 3 * 3600_000]);
+    expect(socket.sent.filter((f) => f.type === 'room:set-expiry').map((f) => (f as { expiresAt: number }).expiresAt)).toEqual([
+      state.expiresAt + 2 * 3600_000,
+      state.expiresAt + 3 * 3600_000
+    ]);
   });
 
   it('still counts an extension that is unconfirmed when another change to the room is confirmed', async () => {
@@ -259,8 +319,14 @@ describe('running the room', () => {
 });
 
 describe('the host’s presence', () => {
-  const at = (pageId: string | null, viewportWidth = 1280, previewPath: string | null = '/') => ({ pageId, viewportWidth, selection: null, previewPath });
-  const presences = (socket: FakeSocket) => socket.sent.filter((f) => f.type === 'presence:update').map((f) => (f as { presence: unknown }).presence);
+  const at = (pageId: string | null, viewportWidth = 1280, previewPath: string | null = '/') => ({
+    pageId,
+    viewportWidth,
+    selection: null,
+    previewPath
+  });
+  const presences = (socket: FakeSocket) =>
+    socket.sent.filter((f) => f.type === 'presence:update').map((f) => (f as { presence: unknown }).presence);
 
   it('sends where the host is while the room is held, and only when it changes', async () => {
     const h = host();
@@ -271,7 +337,12 @@ describe('the host’s presence', () => {
     // The width alone, or the address alone, is a change too.
     expect(h.manager.setPresence(run, at('about', 834, '/about/'))).toEqual({ ok: true });
     expect(h.manager.setPresence(run, at('about', 834, '/about/?tab=2'))).toEqual({ ok: true });
-    expect(presences(socket)).toEqual([at('home'), at('about', 390, '/about/'), at('about', 834, '/about/'), at('about', 834, '/about/?tab=2')]);
+    expect(presences(socket)).toEqual([
+      at('home'),
+      at('about', 390, '/about/'),
+      at('about', 834, '/about/'),
+      at('about', 834, '/about/?tab=2')
+    ]);
   });
 
   it('sends a presence given before the room was open once it is, and again on the room taken back', async () => {
@@ -322,7 +393,13 @@ describe('taking the room back', () => {
     const again = await until(() => h.sockets[1], 'a reconnect');
     expect(new URL(again.url).pathname).toBe(`/s/${roomId}/ws`);
     await reclaimed(again, roomId, publicKey, { locked: true, expiresAt: state.expiresAt + 60_000 });
-    expect(h.manager.state).toMatchObject({ phase: 'active', roomId, locked: true, expiresAt: state.expiresAt + 60_000, participants: [{ guestId: 'g1', status: 'admitted' }] });
+    expect(h.manager.state).toMatchObject({
+      phase: 'active',
+      roomId,
+      locked: true,
+      expiresAt: state.expiresAt + 60_000,
+      participants: [{ guestId: 'g1', status: 'admitted' }]
+    });
     expect(Math.abs((h.manager.state as { relayClockOffsetMs: number }).relayClockOffsetMs)).toBeLessThan(1000);
     // Whatever was on its way to guests when the connection dropped may never have arrived: they reload once.
     await until(() => sentOf(again, 'preview:reload'), 'a reload after the reconnect');
@@ -420,7 +497,14 @@ describe('taking the room back', () => {
     expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
   });
 
-  const ENDINGS = { ENDED: 'has ended', SESSION_EXPIRED: 'reached its end', HOST_GONE: 'away for too long', REPLACED: 'took over', POLICY: 'refused this computer', TOO_LARGE: 'too large' } as const;
+  const ENDINGS = {
+    ENDED: 'has ended',
+    SESSION_EXPIRED: 'reached its end',
+    HOST_GONE: 'away for too long',
+    REPLACED: 'took over',
+    POLICY: 'refused this computer',
+    TOO_LARGE: 'too large'
+  } as const;
   for (const [name, reason] of Object.entries(ENDINGS))
     it(`ends the session without reconnecting when the relay closes with ${name}`, async () => {
       const h = host();
@@ -521,7 +605,10 @@ describe('ending', () => {
   });
 
   it('waits for a connection that is already closing to say how, and ends the room on another only if it must', async () => {
-    for (const [code, reclaims] of [[1006, true], [LIVE_CLOSE_CODES.ENDED, false]] as const) {
+    for (const [code, reclaims] of [
+      [1006, true],
+      [LIVE_CLOSE_CODES.ENDED, false]
+    ] as const) {
       const h = host();
       const { socket, roomId, run } = await opened(h);
       // Closing, its close event not yet delivered.
@@ -558,8 +645,17 @@ describe('ending', () => {
 // ---------------------------------------------------------------------------
 // Guests' editor calls (#765)
 
-const SNAPSHOT: LiveProjectSnapshot = { revision: 3, state: {} as LiveProjectSnapshot['state'], readOnly: false, aiBusy: false, runtime: { state: 'ready' }, copyEditable: {} };
-const EDIT = { operations: [{ type: 'node.setContent', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_title', field: 'text', value: 'Hello' }] };
+const SNAPSHOT: LiveProjectSnapshot = {
+  revision: 3,
+  state: {} as LiveProjectSnapshot['state'],
+  readOnly: false,
+  aiBusy: false,
+  runtime: { state: 'ready' },
+  copyEditable: {}
+};
+const EDIT = {
+  operations: [{ type: 'node.setContent', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_title', field: 'text', value: 'Hello' }]
+};
 /** A layout edit: one a collaborator may make, and a copy editor may not. */
 const LAYOUT = { operations: [{ type: 'node.remove', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_title' }] };
 const HERE: Presence = { pageId: 'pg_home', viewportWidth: 1280, selection: null, previewPath: '/' };
@@ -596,17 +692,40 @@ async function letIn(h: ReturnType<typeof editor>, role: GuestRole = 'collaborat
   return o;
 }
 
-const admittedAs = (guestId: string, displayName: string, role: GuestRole, guestExpiresAt: number | null = null, connected = true): Participant => ({ guestId, displayName, status: 'admitted', role, guestExpiresAt, colorSlot: 0, connected });
-const roster = (role: GuestRole, guestExpiresAt: number | null = null): FrameOf<'relay-to-host'> => ({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', role, guestExpiresAt)] });
-const call = (socket: FakeSocket, requestId: string, method: LiveMethod, args: unknown[] = []) => socket.receive({ type: 'rpc:request', guestId: 'g1', requestId, method, args });
-const answerTo = (socket: FakeSocket, requestId: string) => until(() => socket.sent.find((f) => f.type === 'rpc:response' && f.requestId === requestId) as Extract<FrameOf<'host-to-relay'>, { type: 'rpc:response' }> | undefined, `the answer to ${requestId}`);
+const admittedAs = (
+  guestId: string,
+  displayName: string,
+  role: GuestRole,
+  guestExpiresAt: number | null = null,
+  connected = true
+): Participant => ({ guestId, displayName, status: 'admitted', role, guestExpiresAt, colorSlot: 0, connected });
+const roster = (role: GuestRole, guestExpiresAt: number | null = null): FrameOf<'relay-to-host'> => ({
+  type: 'room:roster',
+  participants: [admittedAs('g1', 'Ann', role, guestExpiresAt)]
+});
+const call = (socket: FakeSocket, requestId: string, method: LiveMethod, args: unknown[] = []) =>
+  socket.receive({ type: 'rpc:request', guestId: 'g1', requestId, method, args });
+const answerTo = (socket: FakeSocket, requestId: string) =>
+  until(
+    () =>
+      socket.sent.find((f) => f.type === 'rpc:response' && f.requestId === requestId) as
+        Extract<FrameOf<'host-to-relay'>, { type: 'rpc:response' }> | undefined,
+    `the answer to ${requestId}`
+  );
 
 describe('guests’ editor calls', () => {
   it('gives a viewer the project, and refuses its edits before the editor sees them', async () => {
     const h = editor();
     const { socket } = await letIn(h, 'viewer');
     call(socket, 'q1', 'project.snapshot');
-    expect(await answerTo(socket, 'q1')).toEqual({ type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'project.snapshot', ok: true, result: SNAPSHOT });
+    expect(await answerTo(socket, 'q1')).toEqual({
+      type: 'rpc:response',
+      guestId: 'g1',
+      requestId: 'q1',
+      method: 'project.snapshot',
+      ok: true,
+      result: SNAPSHOT
+    });
     call(socket, 'q2', 'project.apply', [EDIT]);
     expect(await answerTo(socket, 'q2')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
     expect(h.edits).toEqual([]);
@@ -620,7 +739,14 @@ describe('guests’ editor calls', () => {
     expect(edit.guest).toMatchObject({ guestId: 'g1', displayName: 'Ann' });
     expect(edit.batch).toEqual({ operations: EDIT.operations, expectedRevision: 3, label: 'Edit text' });
     edit.release();
-    expect(await answerTo(socket, 'q1')).toEqual({ type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'project.apply', ok: true, result: { revision: 4, results: [{ nodeId: 'n_new' }] } });
+    expect(await answerTo(socket, 'q1')).toEqual({
+      type: 'rpc:response',
+      guestId: 'g1',
+      requestId: 'q1',
+      method: 'project.apply',
+      ok: true,
+      result: { revision: 4, results: [{ nodeId: 'n_new' }] }
+    });
   });
 
   it('refuses code, host-only settings and anything extra a guest adds, before the editor sees them', async () => {
@@ -717,7 +843,10 @@ describe('guests’ editor calls', () => {
         }
       }
       edit.release();
-      expect(await answerTo(socket, 'q1'), change).toMatchObject({ ok: false, error: { code: change === 'expire' ? 'EXPIRED' : 'PERMISSION_DENIED' } });
+      expect(await answerTo(socket, 'q1'), change).toMatchObject({
+        ok: false,
+        error: { code: change === 'expire' ? 'EXPIRED' : 'PERMISSION_DENIED' }
+      });
     }
   });
 
@@ -753,7 +882,12 @@ describe('guests’ editor calls', () => {
     const h = editor({ timings: { eventsMs: 5 } });
     const { socket } = await letIn(h);
     // About 1.4 MB of JSON, two bytes a character: three parts, with characters cut across their edges.
-    const big = { ...SNAPSHOT, revision: 9, state: { pad: 'é'.repeat(700 * 1024) } as never, diagnostics: [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.' }] };
+    const big = {
+      ...SNAPSHOT,
+      revision: 9,
+      state: { pad: 'é'.repeat(700 * 1024) } as never,
+      diagnostics: [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.' }]
+    };
     h.env.snapshot = big;
     const whole = (parts: unknown[]) => {
       const assembly = SnapshotAssembly.start(parts[0])!;
@@ -764,14 +898,26 @@ describe('guests’ editor calls', () => {
     const complete = <T extends { count: number }>(parts: T[]) => (parts.length && parts.length === parts[0].count ? parts : undefined);
 
     call(socket, 'q1', 'project.snapshot');
-    const answers = await until(() => complete(socket.sent.flatMap((f) => (f.type === 'rpc:response' && f.requestId === 'q1' && f.ok ? [f.result as { count: number }] : []))), 'every part of the answer');
+    const answers = await until(
+      () =>
+        complete(
+          socket.sent.flatMap((f) => (f.type === 'rpc:response' && f.requestId === 'q1' && f.ok ? [f.result as { count: number }] : []))
+        ),
+      'every part of the answer'
+    );
     expect(answers).toHaveLength(3);
     // Each part's frame fits; the parts make the snapshot, its findings and all.
     for (const f of socket.sent) expect(Buffer.byteLength(JSON.stringify(f))).toBeLessThanOrEqual(MAX_FRAME_BYTES);
     expect(whole(answers)).toMatchObject(big);
 
     h.manager.editorChanged();
-    const events = await until(() => complete(socket.sent.flatMap((f) => (f.type === 'rpc:event' && f.event === 'project:changed' ? [f.payload as { count: number }] : []))), 'every part of the change');
+    const events = await until(
+      () =>
+        complete(
+          socket.sent.flatMap((f) => (f.type === 'rpc:event' && f.event === 'project:changed' ? [f.payload as { count: number }] : []))
+        ),
+      'every part of the change'
+    );
     expect(events.map((e) => (e as unknown as { kind: string }).kind)).toEqual(['chunk', 'chunk', 'chunk']);
     expect(whole(events)).toEqual(big);
 
@@ -847,7 +993,11 @@ describe('guests’ editor calls', () => {
     expect((answer as { result: object }).result).not.toHaveProperty('diagnostics');
     h.manager.editorChanged();
     const event = await until(() => socket.sent.find((f) => f.type === 'rpc:event' && f.event === 'project:changed'), 'the event');
-    expect(event).toEqual({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...SNAPSHOT, revision: 9 } } });
+    expect(event).toEqual({
+      type: 'rpc:event',
+      event: 'project:changed',
+      payload: { kind: 'snapshot', snapshot: { ...SNAPSHOT, revision: 9 } }
+    });
     // Findings that fit go with the documents.
     const small = [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.' }];
     h.env.snapshot = { ...SNAPSHOT, revision: 10, diagnostics: small };
@@ -894,7 +1044,13 @@ describe('guests’ editor calls', () => {
     const h = editor();
     const { socket, run } = await letIn(h);
     socket.receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g1' }, presence: HERE });
-    expect(h.presence.at(-1)).toEqual({ workspaceKey: run.workspaceKey, runId: run.runId, guests: { g1: HERE }, spotlights: {}, activity: {} });
+    expect(h.presence.at(-1)).toEqual({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: { g1: HERE },
+      spotlights: {},
+      activity: {}
+    });
     // Made a viewer: gone from the editor at once, and what a viewer sends is not shown.
     h.manager.setRole(run, 'g1', 'viewer');
     expect(h.presence.at(-1)).toEqual({ workspaceKey: run.workspaceKey, runId: run.runId, guests: {}, spotlights: {}, activity: {} });
@@ -1021,7 +1177,9 @@ describe('guests’ editor calls', () => {
       // The editor still holds it to what a copy editor may change.
       expect(edit.guest.role).toBe('copy-editor');
       edit.release();
-      expect(await answerTo(socket, 'q1'), role).toMatchObject(role === 'collaborator' ? { ok: true } : { ok: false, error: { code: 'PERMISSION_DENIED' } });
+      expect(await answerTo(socket, 'q1'), role).toMatchObject(
+        role === 'collaborator' ? { ok: true } : { ok: false, error: { code: 'PERMISSION_DENIED' } }
+      );
     }
   });
 
@@ -1043,7 +1201,13 @@ describe('guests’ editor calls', () => {
     const h = editor();
     const { socket, run } = await letIn(h);
     socket.receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g1' }, presence: HERE });
-    expect(h.presence.at(-1)).toEqual({ workspaceKey: run.workspaceKey, runId: run.runId, guests: { g1: HERE }, spotlights: {}, activity: {} });
+    expect(h.presence.at(-1)).toEqual({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: { g1: HERE },
+      spotlights: {},
+      activity: {}
+    });
     h.manager.setRole(run, 'g1', 'copy-editor');
     expect(h.presence.at(-1)).toEqual({ workspaceKey: run.workspaceKey, runId: run.runId, guests: {}, spotlights: {}, activity: {} });
     const shown = h.presence.length;
@@ -1127,7 +1291,12 @@ describe('guests’ editor calls', () => {
 });
 
 describe('spotlights, edits and connections in the editor (#768)', () => {
-  const spotlight = { previewPath: '/about/', target: { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_title' }, x: 0.5, y: 0.25 };
+  const spotlight = {
+    previewPath: '/about/',
+    target: { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: [], nodeId: 'n_title' },
+    x: 0.5,
+    y: 0.25
+  };
   const pointed = (guestId = 'g1'): FrameOf<'relay-to-host'> => ({ type: 'spotlight:pointed', guestId, spotlight });
   const last = (h: { presence: LivePresence[] }) => h.presence.at(-1)!;
 
@@ -1135,7 +1304,13 @@ describe('spotlights, edits and connections in the editor (#768)', () => {
     const h = editor({ timings: { spotlightMs: 60 } });
     const { socket, run } = await letIn(h, 'viewer');
     socket.receive(pointed());
-    expect(last(h)).toMatchObject({ workspaceKey: run.workspaceKey, runId: run.runId, guests: {}, spotlights: { g1: { seq: expect.any(Number), spotlight } }, activity: {} });
+    expect(last(h)).toMatchObject({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: {},
+      spotlights: { g1: { seq: expect.any(Number), spotlight } },
+      activity: {}
+    });
     // A newer one replaces it, under a new number, so the editor draws it from its start.
     const first = last(h).spotlights.g1.seq;
     socket.receive(pointed());
@@ -1239,7 +1414,9 @@ describe('spotlights, edits and connections in the editor (#768)', () => {
   it('shows no edit for a copy, whose operations name what it was copied from', async () => {
     const h = editor();
     const { socket } = await letIn(h);
-    call(socket, 'q1', 'project.apply', [{ operations: [{ type: 'node.duplicate', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_title' }] }]);
+    call(socket, 'q1', 'project.apply', [
+      { operations: [{ type: 'node.duplicate', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_title' }] }
+    ]);
     (await until(() => h.edits[0], 'the edit')).release();
     expect(await answerTo(socket, 'q1')).toMatchObject({ ok: true });
     expect(h.presence.some((p) => Object.keys(p.activity).length)).toBe(false);
@@ -1259,19 +1436,38 @@ describe('spotlights, edits and connections in the editor (#768)', () => {
   });
 
   it('names the one element a batch changed, and nothing for any other batch', () => {
-    const op = (owner: { kind: string; id: string }, nodeId: string) => ({ type: 'node.setContent', owner, nodeId, field: 'text', value: 'x' });
+    const op = (owner: { kind: string; id: string }, nodeId: string) => ({
+      type: 'node.setContent',
+      owner,
+      nodeId,
+      field: 'text',
+      value: 'x'
+    });
     const home = { kind: 'page', id: 'pg_home' };
     expect(editTarget({ operations: [op(home, 'n1'), op(home, 'n1')] })).toEqual({ owner: home, instancePath: [], nodeId: 'n1' });
-    expect(editTarget({ operations: [op({ kind: 'shell', id: 'header' }, 'n_logo')] })).toEqual({ owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: 'n_logo' });
+    expect(editTarget({ operations: [op({ kind: 'shell', id: 'header' }, 'n_logo')] })).toEqual({
+      owner: { kind: 'shell', id: 'header' },
+      instancePath: [],
+      nodeId: 'n_logo'
+    });
     expect(editTarget({ operations: [op(home, 'n1'), op(home, 'n2')] })).toBeNull();
     expect(editTarget({ operations: [op(home, 'n1'), op({ kind: 'page', id: 'pg_about' }, 'n1')] })).toBeNull();
     expect(editTarget({ operations: [op({ kind: 'component', id: 'c_card' }, 'n1')] })).toBeNull();
     expect(editTarget({ operations: [{ type: 'site.setName', name: 'Acme' }] })).toBeNull();
     // A copy or a duplicate leaves the element it names as it was: no edit is shown for it at all.
-    expect(editTarget({ operations: [{ ...op(home, 'n1'), type: 'node.copy', toOwner: { kind: 'page', id: 'pg_about' } }] })).toBeUndefined();
+    expect(
+      editTarget({ operations: [{ ...op(home, 'n1'), type: 'node.copy', toOwner: { kind: 'page', id: 'pg_about' } }] })
+    ).toBeUndefined();
     expect(editTarget({ operations: [{ ...op(home, 'n1'), type: 'node.duplicate' }] })).toBeUndefined();
     expect(editTarget({ operations: [op(home, 'n1'), { ...op(home, 'n1'), type: 'node.duplicate' }] })).toBeUndefined();
-    expect(editTarget({ operations: [{ type: 'page.update', pageId: 'pg_home', title: 'Home' }, { ...op(home, 'n1'), type: 'node.duplicate' }] })).toBeUndefined();
+    expect(
+      editTarget({
+        operations: [
+          { type: 'page.update', pageId: 'pg_home', title: 'Home' },
+          { ...op(home, 'n1'), type: 'node.duplicate' }
+        ]
+      })
+    ).toBeUndefined();
     expect(editTarget({ operations: [op({ kind: 'page', id: 'p'.repeat(129) }, 'n1')] })).toBeNull();
     expect(editTarget({ operations: [op(home, 'n'.repeat(129))] })).toBeNull();
     expect(editTarget({ operations: [] })).toBeNull();
@@ -1287,7 +1483,13 @@ describe('spotlights, edits and connections in the editor (#768)', () => {
  * which asks the delegation whether it may still run, as the assistant asks just before installing the run.
  */
 function withAi(h: ReturnType<typeof editor>) {
-  const sends: Array<{ opening: string; text: string; context: LiveAiContext; delegation: RunDelegation; start: (runId?: string) => string | null }> = [];
+  const sends: Array<{
+    opening: string;
+    text: string;
+    context: LiveAiContext;
+    delegation: RunDelegation;
+    start: (runId?: string) => string | null;
+  }> = [];
   const stops: string[] = [];
   const answers: Array<[string, string, LiveAiAnswerValue]> = [];
   h.manager.ai = {
@@ -1312,10 +1514,20 @@ function withAi(h: ReturnType<typeof editor>) {
 }
 
 const PAGE_REQUEST: LiveAiContext = { scope: 'page', pageId: 'pg_home', selection: null, viewport: 1280 };
-const aiCall = (socket: FakeSocket, requestId: string, method: 'ai.send' | 'ai.stop' | 'ai.answer', args: unknown[], guestId = 'g1') => socket.receive({ type: 'rpc:request', guestId, requestId, method, args });
-const aiEvents = (socket: FakeSocket, event: 'ai:access' | 'ai:turn') => socket.sent.filter((f) => f.type === 'rpc:event' && f.event === event) as Array<Extract<FrameOf<'host-to-relay'>, { type: 'rpc:event' }>>;
+const aiCall = (socket: FakeSocket, requestId: string, method: 'ai.send' | 'ai.stop' | 'ai.answer', args: unknown[], guestId = 'g1') =>
+  socket.receive({ type: 'rpc:request', guestId, requestId, method, args });
+const aiEvents = (socket: FakeSocket, event: 'ai:access' | 'ai:turn') =>
+  socket.sent.filter((f) => f.type === 'rpc:event' && f.event === event) as Array<Extract<FrameOf<'host-to-relay'>, { type: 'rpc:event' }>>;
 const userMessage = (runId: string, text: string): ChatMessage => ({ id: `u-${runId}`, role: 'user', text, time: '', runId });
-const reply = (runId: string, text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id: `a-${runId}`, role: 'assistant', text, time: '', runId, activities: [], ...extra });
+const reply = (runId: string, text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: `a-${runId}`,
+  role: 'assistant',
+  text,
+  time: '',
+  runId,
+  activities: [],
+  ...extra
+});
 const event = (runId: string, e: Omit<AiEvent, 'runId' | 'conversationId'>): AiEvent => ({ runId, conversationId: 'conv-1', ...e });
 
 /** Ann in as a collaborator, AI allowed (with `turnLimit`), and one request of hers asked for and started. */
@@ -1351,12 +1563,20 @@ describe('the host’s AI for collaborators (#769)', () => {
     const alone = await letIn(none);
     expect(none.manager.setAi(alone.run, 'g1', { allowed: true, turnLimit: null })).toMatchObject({ ok: false });
     // A limit that is not a number of requests is refused, whoever it is for.
-    for (const turnLimit of [-1, 1.5, 101, '3']) expect(h.manager.setAi((h.manager.state as LiveRun & object) as LiveRun, 'g1', { allowed: true, turnLimit })).toMatchObject({ ok: false });
+    for (const turnLimit of [-1, 1.5, 101, '3'])
+      expect(h.manager.setAi(h.manager.state as LiveRun & object as LiveRun, 'g1', { allowed: true, turnLimit })).toMatchObject({
+        ok: false
+      });
   });
 
   it('runs an allowed collaborator’s request in the host’s AI, tells only that guest, and counts it against its limit', async () => {
     const { h, socket, run, sent } = await running({ turnLimit: 2 });
-    expect(sent).toMatchObject({ opening: '/sites/acme#1', text: 'Make the heading bigger', context: PAGE_REQUEST, delegation: { guestName: 'Ann' } });
+    expect(sent).toMatchObject({
+      opening: '/sites/acme#1',
+      text: 'Make the heading bigger',
+      context: PAGE_REQUEST,
+      delegation: { guestName: 'Ann' }
+    });
     // Told when it was turned on, and again once its request was taken.
     expect(aiEvents(socket, 'ai:access').map((f) => [f.guestId, f.payload])).toEqual([
       ['g1', { allowed: true, turnsLeft: 2 }],
@@ -1370,7 +1590,9 @@ describe('the host’s AI for collaborators (#769)', () => {
   });
 
   it('streams the guest’s own request to it alone, made safe to share, and nothing of anyone else’s', async () => {
-    const { h, socket } = await running({ hostPaths: ['/Users/host/site', '/Volumes/Private Work/Acme', '/Volumes', '/Volumes/Private Work/Acme/Secret Plans'] });
+    const { h, socket } = await running({
+      hostPaths: ['/Users/host/site', '/Volumes/Private Work/Acme', '/Volumes', '/Volumes/Private Work/Acme/Secret Plans']
+    });
     h.manager.aiEvent(event('run-1', { kind: 'message', message: userMessage('run-1', 'Make the heading bigger') }));
     h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '') }));
     h.manager.aiEvent(event('run-1', { kind: 'status', status: 'running', mode: 'edit' }));
@@ -1385,7 +1607,9 @@ describe('the host’s AI for collaborators (#769)', () => {
     h.manager.aiEvent(event('run-host', { kind: 'message', message: reply('run-host', 'Host secret') }));
     const turns = aiEvents(socket, 'ai:turn');
     expect(turns.every((f) => f.guestId === 'g1')).toBe(true);
-    const payloads = turns.map((f) => f.payload as { kind: string; turn?: { reply: string; status: string | null; request: string }; text?: string; at?: number });
+    const payloads = turns.map(
+      (f) => f.payload as { kind: string; turn?: { reply: string; status: string | null; request: string }; text?: string; at?: number }
+    );
     expect(payloads[0]).toMatchObject({ kind: 'turn', turn: { request: 'Make the heading bigger', reply: '', status: null } });
     expect(payloads.slice(-4)).toEqual([
       { kind: 'text', runId: 'run-1', at: 'Reading …/pages '.length, text: 'and ' },
@@ -1405,9 +1629,28 @@ describe('the host’s AI for collaborators (#769)', () => {
     // Its end, with how it went, and nothing of it after: it can no longer be stopped or answered.
     h.manager.aiEvent(event('run-1', { kind: 'status', status: 'completed', mode: 'edit' }));
     // A reply that ends part way through a path has that end taken out.
-    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Done at /Users/host/site. Copied to /Volumes/Priv', { result: { status: 'completed', summary: 'Made it bigger.', changes: [{ label: 'Heading size', operations: ['node.setStyle'] }], validation: [], canUndo: true } }) }));
+    h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', 'Done at /Users/host/site. Copied to /Volumes/Priv', {
+          result: {
+            status: 'completed',
+            summary: 'Made it bigger.',
+            changes: [{ label: 'Heading size', operations: ['node.setStyle'] }],
+            validation: [],
+            canUndo: true
+          }
+        })
+      })
+    );
     const last = aiEvents(socket, 'ai:turn').at(-1)!.payload;
-    expect(last).toMatchObject({ kind: 'turn', turn: { reply: 'Done at …. Copied to …', result: { status: 'completed', summary: 'Made it bigger.', changes: [{ label: 'Heading size' }] } } });
+    expect(last).toMatchObject({
+      kind: 'turn',
+      turn: {
+        reply: 'Done at …. Copied to …',
+        result: { status: 'completed', summary: 'Made it bigger.', changes: [{ label: 'Heading size' }] }
+      }
+    });
     expect(JSON.stringify(last)).not.toContain('node.setStyle');
     const count = aiEvents(socket, 'ai:turn').length;
     h.manager.aiEvent(event('run-1', { kind: 'text', text: 'late' }));
@@ -1419,12 +1662,30 @@ describe('the host’s AI for collaborators (#769)', () => {
   it('tells a guest coming back how its request stands, and ends it when the host loses the relay', async () => {
     const { h, socket, ai, roomId } = await running({ hostPaths: ['/Users/host/site'] });
     h.manager.aiEvent(event('run-1', { kind: 'message', message: userMessage('run-1', 'Make the heading bigger') }));
-    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Which heading? ', { questions: [{ id: 'q1', text: 'Which one?', choices: ['Top', 'Bottom'] }] }) }));
+    h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', 'Which heading? ', { questions: [{ id: 'q1', text: 'Which one?', choices: ['Top', 'Bottom'] }] })
+      })
+    );
     // The guest asks for the project on coming back: it is told its access and its request again, question and all.
     const before = aiEvents(socket, 'ai:turn').length;
     call(socket, 'q1', 'project.snapshot');
     await answerTo(socket, 'q1');
-    expect(aiEvents(socket, 'ai:turn').slice(before).map((f) => f.payload)).toEqual([{ kind: 'turn', turn: expect.objectContaining({ runId: 'run-1', question: { id: 'q1', text: 'Which one?', choices: ['Top', 'Bottom'] }, result: null }) }]);
+    expect(
+      aiEvents(socket, 'ai:turn')
+        .slice(before)
+        .map((f) => f.payload)
+    ).toEqual([
+      {
+        kind: 'turn',
+        turn: expect.objectContaining({
+          runId: 'run-1',
+          question: { id: 'q1', text: 'Which one?', choices: ['Top', 'Bottom'] },
+          result: null
+        })
+      }
+    ]);
     // The relay drops: the host cannot hear whether the guest is still there, so its request is stopped.
     socket.drop(1006);
     expect(ai.stops).toEqual(['run-1']);
@@ -1436,7 +1697,10 @@ describe('the host’s AI for collaborators (#769)', () => {
     next.receive(roster('collaborator'));
     // Taken back, the guest is told its request ended, and why, and that it may ask again.
     await until(() => aiEvents(next, 'ai:turn').length, 'the ending sent again');
-    expect(aiEvents(next, 'ai:turn').at(-1)!.payload).toMatchObject({ kind: 'turn', turn: { runId: 'run-1', question: null, result: { status: 'cancelled', summary: expect.stringContaining('connection') } } });
+    expect(aiEvents(next, 'ai:turn').at(-1)!.payload).toMatchObject({
+      kind: 'turn',
+      turn: { runId: 'run-1', question: null, result: { status: 'cancelled', summary: expect.stringContaining('connection') } }
+    });
     expect(aiEvents(next, 'ai:access').at(-1)!.payload).toEqual({ allowed: true, turnsLeft: null });
   });
 
@@ -1477,15 +1741,32 @@ describe('the host’s AI for collaborators (#769)', () => {
     expect(h.manager.setAi(run, 'g1', { allowed: false, turnLimit: null })).toEqual({ ok: true });
     expect(aiEvents(socket, 'ai:turn').at(-1)!.payload).toMatchObject({ turn: { result: { status: 'cancelled' } } });
     h.manager.aiEvent(event('run-1', { kind: 'text', text: 'progress after the stop' }));
-    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Done.', { result: { status: 'completed', summary: 'Done.', changes: [{ label: 'Heading' }], validation: [], canUndo: true } }) }));
+    h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', 'Done.', {
+          result: { status: 'completed', summary: 'Done.', changes: [{ label: 'Heading' }], validation: [], canUndo: true }
+        })
+      })
+    );
     const turns = aiEvents(socket, 'ai:turn').map((f) => f.payload);
     expect(JSON.stringify(turns)).not.toContain('progress after the stop');
-    expect(turns.at(-1)).toMatchObject({ kind: 'turn', turn: { runId: 'run-1', result: { status: 'completed', changes: [{ label: 'Heading' }] } } });
+    expect(turns.at(-1)).toMatchObject({
+      kind: 'turn',
+      turn: { runId: 'run-1', result: { status: 'completed', changes: [{ label: 'Heading' }] } }
+    });
     // A stop that was only a stop keeps the reason the guest was given.
     const again = await running();
     expect(again.h.manager.setRole(again.run, 'g1', 'viewer')).toEqual({ ok: true });
     const told = aiEvents(again.socket, 'ai:turn').length;
-    again.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Stopped.', { result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false } }) }));
+    again.h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', 'Stopped.', {
+          result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false }
+        })
+      })
+    );
     expect(aiEvents(again.socket, 'ai:turn')).toHaveLength(told);
   });
 
@@ -1493,7 +1774,14 @@ describe('the host’s AI for collaborators (#769)', () => {
     const { h, socket, roomId } = await running();
     h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '') }));
     socket.bufferedAmount = MAX_SOCKET_BACKLOG_BYTES + 1;
-    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Done.', { result: { status: 'completed', summary: 'Done.', changes: [{ label: 'Heading' }], validation: [], canUndo: true } }) }));
+    h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', 'Done.', {
+          result: { status: 'completed', summary: 'Done.', changes: [{ label: 'Heading' }], validation: [], canUndo: true }
+        })
+      })
+    );
     const next = await until(() => h.sockets[1], 'the reconnect socket');
     next.open();
     next.receive({ type: 'host:challenge', roomId, nonce: newNonce() });
@@ -1501,7 +1789,10 @@ describe('the host’s AI for collaborators (#769)', () => {
     next.receive(ready(roomId));
     next.receive(roster('collaborator'));
     await until(() => aiEvents(next, 'ai:turn').length, 'the ending sent again');
-    expect(aiEvents(next, 'ai:turn').at(-1)!.payload).toMatchObject({ kind: 'turn', turn: { runId: 'run-1', result: { status: 'completed', changes: [{ label: 'Heading' }] } } });
+    expect(aiEvents(next, 'ai:turn').at(-1)!.payload).toMatchObject({
+      kind: 'turn',
+      turn: { runId: 'run-1', result: { status: 'completed', changes: [{ label: 'Heading' }] } }
+    });
   });
 
   it('never lets a guest start a request while the host is away from the relay', async () => {
@@ -1527,16 +1818,43 @@ describe('the host’s AI for collaborators (#769)', () => {
     expect(ai.answers).toEqual([['run-1', 'qn', 'Yes']]);
     // A picture answers only from those the question offered (#2029): never another of the host's images, nor one for a
     // question that offered none, nor a document it listed.
-    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { questions: [{ id: 'qn', text: 'Which photo?', choices: [], images: [{ assetId: 'img-1', name: 'Hero' }, { assetId: 'img-2', name: 'Hero' }, { assetId: 'doc-1', name: 'Menu', kind: 'document' }] }, { id: 'qt', text: 'Which?', choices: ['A'] }] }) }));
+    h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', '', {
+          questions: [
+            {
+              id: 'qn',
+              text: 'Which photo?',
+              choices: [],
+              images: [
+                { assetId: 'img-1', name: 'Hero' },
+                { assetId: 'img-2', name: 'Hero' },
+                { assetId: 'doc-1', name: 'Menu', kind: 'document' }
+              ]
+            },
+            { id: 'qt', text: 'Which?', choices: ['A'] }
+          ]
+        })
+      })
+    );
     aiCall(socket, 'q3b', 'ai.answer', ['run-1', 'qn', { assetId: 'img-2' }]);
     expect(await answerTo(socket, 'q3b')).toMatchObject({ ok: true, result: true });
-    for (const [id, args] of [['q3c', ['run-1', 'qn', { assetId: 'img-9' }]], ['q3d', ['run-1', 'qn', { assetId: 'doc-1' }]], ['q3e', ['run-1', 'qt', { assetId: 'img-1' }]], ['q3f', ['run-1', 'qx', { assetId: 'img-1' }]]] as const) {
+    for (const [id, args] of [
+      ['q3c', ['run-1', 'qn', { assetId: 'img-9' }]],
+      ['q3d', ['run-1', 'qn', { assetId: 'doc-1' }]],
+      ['q3e', ['run-1', 'qt', { assetId: 'img-1' }]],
+      ['q3f', ['run-1', 'qx', { assetId: 'img-1' }]]
+    ] as const) {
       aiCall(socket, id, 'ai.answer', [...args]);
       expect(await answerTo(socket, id), id).toMatchObject({ ok: true, result: false });
     }
     aiCall(socket, 'q3g', 'ai.answer', ['run-host', 'qn', { assetId: 'img-2' }]);
     expect(await answerTo(socket, 'q3g')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    expect(ai.answers).toEqual([['run-1', 'qn', 'Yes'], ['run-1', 'qn', { assetId: 'img-2' }]]);
+    expect(ai.answers).toEqual([
+      ['run-1', 'qn', 'Yes'],
+      ['run-1', 'qn', { assetId: 'img-2' }]
+    ]);
     aiCall(socket, 'q4', 'ai.stop', ['run-1']);
     expect(await answerTo(socket, 'q4')).toMatchObject({ ok: true });
     expect(ai.stops).toEqual(['run-1']);
@@ -1554,11 +1872,15 @@ describe('the host’s AI for collaborators (#769)', () => {
       // The guest is told its request ended, and why, never that its changes were taken back; nothing more of it
       // reaches the guest, and nothing more it does lands.
       expect(aiEvents(socket, 'ai:turn')).toHaveLength(before + 1);
-      expect(aiEvents(socket, 'ai:turn').at(-1)!.payload).toMatchObject({ kind: 'turn', turn: { runId: 'run-1', result: { status: 'cancelled', summary: expect.stringMatching(/stopped\.$/) } } });
+      expect(aiEvents(socket, 'ai:turn').at(-1)!.payload).toMatchObject({
+        kind: 'turn',
+        turn: { runId: 'run-1', result: { status: 'cancelled', summary: expect.stringMatching(/stopped\.$/) } }
+      });
       h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Still going') }));
       expect(aiEvents(socket, 'ai:turn')).toHaveLength(before + 1);
       expect(sent.delegation.check()).not.toBeNull();
-      if (how === 'AI turned off' || how === 'made a viewer') expect(aiEvents(socket, 'ai:access').at(-1)!.payload).toEqual({ allowed: false, turnsLeft: null });
+      if (how === 'AI turned off' || how === 'made a viewer')
+        expect(aiEvents(socket, 'ai:access').at(-1)!.payload).toEqual({ allowed: false, turnsLeft: null });
       aiCall(socket, 'q2', 'ai.send', ['Again', PAGE_REQUEST]);
       expect(await answerTo(socket, 'q2')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
       expect(ai.sends).toHaveLength(1);
@@ -1585,7 +1907,10 @@ describe('the host’s AI for collaborators (#769)', () => {
     ]);
     expect(h.manager.admit(o.run, 'g1', 'collaborator')).toEqual({ ok: true });
     expect(h.manager.admit(o.run, 'g2', 'collaborator')).toEqual({ ok: true });
-    o.socket.receive({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', 'collaborator'), admittedAs('g2', 'Bo', 'collaborator')] });
+    o.socket.receive({
+      type: 'room:roster',
+      participants: [admittedAs('g1', 'Ann', 'collaborator'), admittedAs('g2', 'Bo', 'collaborator')]
+    });
     for (const id of ['g1', 'g2']) expect(h.manager.setAi(o.run, id, { allowed: true, turnLimit: null })).toEqual({ ok: true });
     aiCall(o.socket, 's1', 'ai.send', ['Bigger', PAGE_REQUEST]);
     (await until(() => ai.sends[0], 'Ann’s request')).start('run-1');
@@ -1597,7 +1922,9 @@ describe('the host’s AI for collaborators (#769)', () => {
     expect(ai.stops).toEqual([]);
     expect(ai.answers).toEqual([]);
     // Each admission hears its own turns alone.
-    expect(ai.sends[0].delegation.grantId).not.toBe((h.manager as unknown as { run: { grants: Map<string, { id: string }> } }).run.grants.get('g2')!.id);
+    expect(ai.sends[0].delegation.grantId).not.toBe(
+      (h.manager as unknown as { run: { grants: Map<string, { id: string }> } }).run.grants.get('g2')!.id
+    );
     // Turning one guest's AI off leaves the other's as it was.
     expect(h.manager.setRole(o.run, 'g2', 'viewer')).toEqual({ ok: true });
     expect(h.manager.state).toMatchObject({ ai: { g1: { allowed: true }, g2: { allowed: false } } });
@@ -1630,10 +1957,22 @@ describe('the host’s AI for collaborators (#769)', () => {
   });
 
   it('gives a request back to the guest when the host’s AI setup stopped it, and only then (#1805)', async () => {
-    const failed = { status: 'failed' as const, summary: 'Add your OpenAI API key in Settings to use the assistant.', changes: [], validation: [], canUndo: false, repair: 'key' as const };
+    const failed = {
+      status: 'failed' as const,
+      summary: 'Add your OpenAI API key in Settings to use the assistant.',
+      changes: [],
+      validation: [],
+      canUndo: false,
+      repair: 'key' as const
+    };
     const { h, socket, ai, sent } = await running({ turnLimit: 3 });
     // A first request that went through is spent for good.
-    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Done.', { result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: true } }) }));
+    h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', 'Done.', { result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: true } })
+      })
+    );
     aiCall(socket, 's2', 'ai.send', ['Make it red', PAGE_REQUEST]);
     expect((await until(() => ai.sends[1], 'the second request')).start('run-2')).toBeNull();
     expect(await answerTo(socket, 's2')).toMatchObject({ ok: true });
@@ -1641,7 +1980,10 @@ describe('the host’s AI for collaborators (#769)', () => {
     h.manager.aiEvent(event('run-2', { kind: 'message', message: reply('run-2', '') }));
     h.manager.aiEvent(event('run-2', { kind: 'message', message: reply('run-2', '', { result: failed }) }));
     // The guest is told it failed on the host's setup, and that the request it spent is its own again.
-    expect(aiEvents(socket, 'ai:turn').at(-1)!.payload).toMatchObject({ kind: 'turn', turn: { runId: 'run-2', result: { status: 'failed', summary: LIVE_AI_SETUP_PROBLEM, setupFailure: true } } });
+    expect(aiEvents(socket, 'ai:turn').at(-1)!.payload).toMatchObject({
+      kind: 'turn',
+      turn: { runId: 'run-2', result: { status: 'failed', summary: LIVE_AI_SETUP_PROBLEM, setupFailure: true } }
+    });
     expect(aiEvents(socket, 'ai:access').at(-1)!.payload).toEqual({ allowed: true, turnsLeft: 2 });
     expect(h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
     // Heard again, the same ending gives nothing more back, and the run is never stopped once it has ended.
@@ -1651,18 +1993,34 @@ describe('the host’s AI for collaborators (#769)', () => {
     expect(sent.delegation.grantId).toBeTruthy();
     // One that changed something is still spent, whatever stopped it.
     const changed = await running({ turnLimit: 3 });
-    changed.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { ...failed, changes: [{ label: 'Heading' }] } }) }));
+    changed.h.manager.aiEvent(
+      event('run-1', { kind: 'message', message: reply('run-1', '', { result: { ...failed, changes: [{ label: 'Heading' }] } }) })
+    );
     expect(changed.h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
     expect(aiEvents(changed.socket, 'ai:turn').at(-1)!.payload).not.toMatchObject({ turn: { result: { setupFailure: true } } });
     // A request that failed for any other reason is still spent.
     const other = await running({ turnLimit: 3 });
-    other.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { status: 'failed', summary: 'The AI request failed: overloaded', changes: [], validation: [], canUndo: false } }) }));
+    other.h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', '', {
+          result: { status: 'failed', summary: 'The AI request failed: overloaded', changes: [], validation: [], canUndo: false }
+        })
+      })
+    );
     expect(other.h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
     // One the host took AI away from as it failed on the setup is given back too, and the guest told it is still off.
     const revoked = await running({ turnLimit: 3 });
     expect(revoked.h.manager.setAi(revoked.run, 'g1', { allowed: false, turnLimit: 3 })).toEqual({ ok: true });
     // No provider chosen at all is the host's setup too.
-    revoked.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { ...failed, summary: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' } }) }));
+    revoked.h.manager.aiEvent(
+      event('run-1', {
+        kind: 'message',
+        message: reply('run-1', '', {
+          result: { ...failed, summary: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' }
+        })
+      })
+    );
     expect(revoked.h.manager.state).toMatchObject({ ai: { g1: { allowed: false, turnsUsed: 0 } } });
     expect(aiEvents(revoked.socket, 'ai:access').at(-1)!.payload).toEqual({ allowed: false, turnsLeft: null });
     expect(aiEvents(revoked.socket, 'ai:turn').at(-1)!.payload).toMatchObject({ turn: { runId: 'run-1', result: { setupFailure: true } } });
@@ -1715,11 +2073,29 @@ function noteKeeper(opts: { timings?: Partial<LiveHostTimings> } = {}) {
     return result;
   };
   const notes: LiveHostNotes = {
-      list: async () => ({ ok: true, notes: { notes: [...kept], guestNotes: true, places: {} } }),
-      add: (_opening, author, draft, check) =>
-        hold('add', [author, draft], check, () => kept.unshift({ id: `n${kept.length + 1}`, text: draft.text, authorName: author.name, authorRole: author.role, createdAt: 1, pageId: 'p_home', target: null, resolved: false })),
-      resolve: (_opening, id, resolved, check) => hold('resolve', [id, resolved], check, () => kept.forEach((n) => n.id === id && (n.resolved = resolved))),
-      delete: (_opening, id, check) => hold('delete', [id], check, () => kept.splice(kept.findIndex((n) => n.id === id), 1))
+    list: async () => ({ ok: true, notes: { notes: [...kept], guestNotes: true, places: {} } }),
+    add: (_opening, author, draft, check) =>
+      hold('add', [author, draft], check, () =>
+        kept.unshift({
+          id: `n${kept.length + 1}`,
+          text: draft.text,
+          authorName: author.name,
+          authorRole: author.role,
+          createdAt: 1,
+          pageId: 'p_home',
+          target: null,
+          resolved: false
+        })
+      ),
+    resolve: (_opening, id, resolved, check) =>
+      hold('resolve', [id, resolved], check, () => kept.forEach((n) => n.id === id && (n.resolved = resolved))),
+    delete: (_opening, id, check) =>
+      hold('delete', [id], check, () =>
+        kept.splice(
+          kept.findIndex((n) => n.id === id),
+          1
+        )
+      )
   };
   const h = editor({ ...opts, notes } as never);
   return { ...h, kept, changes };
@@ -1736,10 +2112,23 @@ describe('guests’ notes (#770)', () => {
     const add = await until(() => h.changes[0], 'the note');
     expect(add.args).toEqual([{ name: 'Ann', role: 'viewer' }, NOTE]);
     add.release();
-    expect(await answerTo(socket, 'q1')).toEqual({ type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'notes.add', ok: true, result: NOTE_KEPT });
+    expect(await answerTo(socket, 'q1')).toEqual({
+      type: 'rpc:response',
+      guestId: 'g1',
+      requestId: 'q1',
+      method: 'notes.add',
+      ok: true,
+      result: NOTE_KEPT
+    });
     call(socket, 'q2', 'notes.list');
-    expect(await answerTo(socket, 'q2')).toMatchObject({ ok: true, result: { notes: [{ text: 'Swap this hero photo', authorName: 'Ann', authorRole: 'viewer' }], guestNotes: true } });
-    for (const [method, args] of [['notes.resolve', ['n1', true]], ['notes.delete', ['n1']]] as const) {
+    expect(await answerTo(socket, 'q2')).toMatchObject({
+      ok: true,
+      result: { notes: [{ text: 'Swap this hero photo', authorName: 'Ann', authorRole: 'viewer' }], guestNotes: true }
+    });
+    for (const [method, args] of [
+      ['notes.resolve', ['n1', true]],
+      ['notes.delete', ['n1']]
+    ] as const) {
       const id = method.replace('.', '-');
       call(socket, id, method, [...args]);
       expect(await answerTo(socket, id), method).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
@@ -1766,10 +2155,22 @@ describe('guests’ notes (#770)', () => {
   it('refuses a malformed note, or one with fields a guest may not set, before the keeper sees it', async () => {
     const h = noteKeeper();
     const { socket } = await letIn(h, 'viewer');
-    const bad = [[], [NOTE, NOTE], [{ ...NOTE, authorName: 'Host' }], [{ ...NOTE, resolved: true }], [{ text: 'x' }], [{ text: 'x', pageId: 'p', previewPath: '/' }], [{ text: 'x'.repeat(2000), previewPath: '/' }], [{ ...NOTE, target: { nodeId: 'n' } }]];
+    const bad = [
+      [],
+      [NOTE, NOTE],
+      [{ ...NOTE, authorName: 'Host' }],
+      [{ ...NOTE, resolved: true }],
+      [{ text: 'x' }],
+      [{ text: 'x', pageId: 'p', previewPath: '/' }],
+      [{ text: 'x'.repeat(2000), previewPath: '/' }],
+      [{ ...NOTE, target: { nodeId: 'n' } }]
+    ];
     for (const [i, args] of bad.entries()) {
       call(socket, `b${i}`, 'notes.add', args);
-      expect(await answerTo(socket, `b${i}`), JSON.stringify(args).slice(0, 80)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+      expect(await answerTo(socket, `b${i}`), JSON.stringify(args).slice(0, 80)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
     }
     expect(h.changes).toEqual([]);
   });
@@ -1819,7 +2220,7 @@ describe('guests’ notes (#770)', () => {
     expect(await answerTo(socket, 'over')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
     expect(h.changes.length).toBe(1);
     // Turned off before the one waiting is written: it is not kept, and does not count.
-    h.manager.setGuestNotes((h.manager.state as LiveRun), false);
+    h.manager.setGuestNotes(h.manager.state as LiveRun, false);
     h.changes[0].release();
     expect(await answerTo(socket, 'last')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
     expect(internal.notesLeft.get('g1')).toBe(GUEST_NOTE_LIMIT - 1);
@@ -1829,7 +2230,16 @@ describe('guests’ notes (#770)', () => {
     for (const change of ['demote and restore', 'kick', 'drop'] as const) {
       const h = noteKeeper();
       const { socket, run } = await letIn(h, 'collaborator');
-      h.kept.push({ id: 'n1', text: 'Fix', authorName: 'Bo', authorRole: 'viewer', createdAt: 1, pageId: 'p_home', target: null, resolved: false });
+      h.kept.push({
+        id: 'n1',
+        text: 'Fix',
+        authorName: 'Bo',
+        authorRole: 'viewer',
+        createdAt: 1,
+        pageId: 'p_home',
+        target: null,
+        resolved: false
+      });
       call(socket, 'q1', 'notes.delete', ['n1']);
       const del = await until(() => h.changes[0], 'the delete');
       if (change === 'kick') h.manager.kick(run, 'g1');
@@ -1848,15 +2258,22 @@ describe('guests’ notes (#770)', () => {
 
   it('tells only guests it still lets in that the notes changed', async () => {
     const h = noteKeeper();
-    const o = await opened(h, [{ guestId: 'g1', displayName: 'Ann', status: 'pending' }, { guestId: 'g2', displayName: 'Bo', status: 'pending' }]);
+    const o = await opened(h, [
+      { guestId: 'g1', displayName: 'Ann', status: 'pending' },
+      { guestId: 'g2', displayName: 'Bo', status: 'pending' }
+    ]);
     h.manager.admit(o.run, 'g1', 'viewer');
     h.manager.admit(o.run, 'g2', 'viewer');
     o.socket.receive({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', 'viewer'), admittedAs('g2', 'Bo', 'viewer')] });
     h.manager.notesChanged();
-    expect(o.socket.sent.filter((f) => f.type === 'rpc:event')).toEqual([{ type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED }]);
+    expect(o.socket.sent.filter((f) => f.type === 'rpc:event')).toEqual([
+      { type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED }
+    ]);
     h.manager.kick(o.run, 'g2');
     o.socket.sent.length = 0;
     h.manager.notesChanged();
-    expect(o.socket.sent.filter((f) => f.type === 'rpc:event')).toEqual([{ type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED, guestId: 'g1' }]);
+    expect(o.socket.sent.filter((f) => f.type === 'rpc:event')).toEqual([
+      { type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED, guestId: 'g1' }
+    ]);
   });
 });

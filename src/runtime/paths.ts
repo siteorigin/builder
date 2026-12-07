@@ -38,7 +38,12 @@ export function wholeModuleId(id: string): boolean {
  * <key>/…`): the preview's key and the file's forward-slash path inside its folder; null for anything else. Pass
  * every name the project folder goes by, as for projectSrcPath.
  */
-export function isolatedPreviewPath(dirs: string | string[], id: string, isolated: string, keyPattern: RegExp): { key: string; rel: string } | null {
+export function isolatedPreviewPath(
+  dirs: string | string[],
+  id: string,
+  isolated: string,
+  keyPattern: RegExp
+): { key: string; rel: string } | null {
   if (id.startsWith('\0')) return null;
   const slash = (p: string) => p.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
   const clean = slash(id.split('?')[0]);

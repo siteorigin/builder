@@ -15,7 +15,19 @@ import { MAX_ENDPOINT_BYTES, endpointRoute, isApiEndpointFile } from '@shared/en
 import { collectionPathOf } from './documents';
 import { perf, timed } from '../perf';
 import { changedComponents } from '../runtime/ai-turn-captures';
-import type { ActiveRunInfo, Attempt, CommitOptions, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
+import type {
+  ActiveRunInfo,
+  Attempt,
+  CommitOptions,
+  HistoryEntry,
+  HistoryFile,
+  Journal,
+  PendingNotes,
+  PersistOptions,
+  ReadOnlyInfo,
+  RunMarker,
+  SessionEvent
+} from './session-types';
 import { DiskConflictError, LOCAL_DIR, LOCK_UNCHECKED, UNSETTLED, pendingId } from './session-shared';
 
 /** Sources AI runs wrote or tried to write, a folder per run, in the recovery folder (see keepSourceDraft). */
@@ -40,7 +52,12 @@ export interface AiTurnCommitted {
  */
 export interface AiRunsHost {
   activeRun: ActiveRunInfo | null;
-  commitRun: (label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes?: NoteChange[]) => Promise<boolean>;
+  commitRun: (
+    label: string,
+    guest?: { name: string; grant: string },
+    stillWanted?: () => boolean,
+    notes?: NoteChange[]
+  ) => Promise<boolean>;
   readonly dir: string;
   diskContent: (path: string) => Promise<string | null>;
   docHash: (path: string, text: string) => string;
@@ -49,7 +66,13 @@ export interface AiRunsHost {
   emitNotes: (pending: PendingNotes[]) => void;
   gcCountdown: number;
   readonly history: HistoryFile;
-  holdConflict: (path: string, builder: string | null, reason: string, run?: { attempted: Attempt | undefined }, deletedCode?: { definitionId: string }) => void;
+  holdConflict: (
+    path: string,
+    builder: string | null,
+    reason: string,
+    run?: { attempted: Attempt | undefined },
+    deletedCode?: { definitionId: string }
+  ) => void;
   installHistory: (history: HistoryFile) => Promise<void>;
   readonly landing: Set<string> | null;
   local: (...parts: string[]) => string;
@@ -57,7 +80,20 @@ export interface AiRunsHost {
   otherAtRoute: (path: string, leaving: ReadonlySet<string>) => Promise<string | null>;
   readonly pending: Map<string, string | null>;
   persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
-  planHistory: (docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[]; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']) => { history: HistoryFile; pruned: boolean; entryId: string };
+  planHistory: (
+    docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>,
+    opts: CommitOptions & {
+      runId?: string;
+      restore?: boolean;
+      synced?: string[];
+      notes?: NoteChange[];
+      notesBack?: true;
+      notesPending?: PendingNotes[];
+      components?: HistoryEntry['components'];
+    },
+    revision: number,
+    files?: HistoryEntry['files']
+  ) => { history: HistoryFile; pruned: boolean; entryId: string };
   publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }) => Promise<string[]>;
   publishing: <T>(fn: () => Promise<T>) => Promise<T>;
   putBlob: (content: string) => Promise<string>;
@@ -73,7 +109,11 @@ export interface AiRunsHost {
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   state: ProjectState;
   stillOwner: () => Promise<boolean>;
-  storeVersion: (name: string, why: string | null, stopped?: () => boolean) => Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
+  storeVersion: (
+    name: string,
+    why: string | null,
+    stopped?: () => boolean
+  ) => Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
   sweepSoon: () => void;
   unsettled: boolean;
   versionsBlocked: () => Promise<string | null>;
@@ -82,21 +122,31 @@ export interface AiRunsHost {
 }
 
 export function beginRun(session: AiRunsHost, runId: string): Promise<string | null> {
-  return session.serialize(timed('session.beginRun', async () => {
-    if (session.activeRun) return 'Another AI request is already running.';
-    if (!(await session.stillOwner())) return session.readOnly?.reason ?? LOCK_UNCHECKED;
-    if (session.unsettled) return UNSETTLED;
-    if (session.pending.size) return 'A project file was changed outside SiteOrigin Builder. Resolve it in Project health first.';
-    session.activeRun = session.runCheckpoint(runId);
-    await session.writeRunMarker();
-    return null;
-  }));
+  return session.serialize(
+    timed('session.beginRun', async () => {
+      if (session.activeRun) return 'Another AI request is already running.';
+      if (!(await session.stillOwner())) return session.readOnly?.reason ?? LOCK_UNCHECKED;
+      if (session.unsettled) return UNSETTLED;
+      if (session.pending.size) return 'A project file was changed outside SiteOrigin Builder. Resolve it in Project health first.';
+      session.activeRun = session.runCheckpoint(runId);
+      await session.writeRunMarker();
+      return null;
+    })
+  );
 }
 
 /** A run `runId` holding the project as it is now, with nothing of its own written yet. */
 export function runCheckpoint(session: AiRunsHost, runId: string): ActiveRunInfo {
   // A state is never changed in place (src/engine/draft.ts): the one the run starts from is kept as it is.
-  return { id: runId, before: new Map(session.docs), beforeState: session.state, startRevision: session.revision, written: new Map(), hashes: new Map(), files: new Map() };
+  return {
+    id: runId,
+    before: new Map(session.docs),
+    beforeState: session.state,
+    startRevision: session.revision,
+    written: new Map(),
+    hashes: new Map(),
+    files: new Map()
+  };
 }
 
 /**
@@ -119,7 +169,11 @@ export async function writeRunMarker(session: AiRunsHost, docs: Map<string, stri
  * run's (`written`, for the run to take once the marker is on disk: a save turned away keeps none of its own). The
  * checkpoint's versions are stored before this returns, as a marker naming them may be written.
  */
-export async function runMarker(session: AiRunsHost, before: Map<string, string>, docs: Map<string, string>): Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }> {
+export async function runMarker(
+  session: AiRunsHost,
+  before: Map<string, string>,
+  docs: Map<string, string>
+): Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }> {
   const marking = perf.span('session.runMarker');
   const run = session.activeRun!;
   const paths: RunMarker['paths'] = {};
@@ -138,7 +192,12 @@ export async function runMarker(session: AiRunsHost, before: Map<string, string>
   }
   // The project files it wrote besides its documents: each version it put there is stored as it writes it.
   const files: NonNullable<RunMarker['files']> = {};
-  for (const [path, f] of run.files) files[path] = { before: f.before === null ? null : await session.putBlob(f.before), after: runFileHash(f.after), written: [...f.written] };
+  for (const [path, f] of run.files)
+    files[path] = {
+      before: f.before === null ? null : await session.putBlob(f.before),
+      after: runFileHash(f.after),
+      written: [...f.written]
+    };
   // Building the marker: every document hashed, the run's versions stored. Its write is not in the span.
   marking({ paths: Object.keys(paths).length });
   return { marker: { id: run.id, paths, ...(run.files.size ? { files } : {}) }, written: kept };
@@ -167,14 +226,22 @@ export function emitNotes(session: AiRunsHost, pending: PendingNotes[]): void {
 export function notesPending(session: AiRunsHost): PendingNotes[] {
   // Only records this app wrote: a damaged one is never made, so it cannot spoil the notes (notesApplied lets it go).
   return (Array.isArray(session.history.notesPending) ? session.history.notesPending : []).filter(
-    (p) => !!p && typeof p.id === 'string' && (p.direction === 'forward' || p.direction === 'back') && Array.isArray(p.changes) && p.changes.length > 0 && p.changes.every((c) => NOTE_CHANGE_SCHEMA.safeParse(c).success)
+    (p) =>
+      !!p &&
+      typeof p.id === 'string' &&
+      (p.direction === 'forward' || p.direction === 'back') &&
+      Array.isArray(p.changes) &&
+      p.changes.length > 0 &&
+      p.changes.every((c) => NOTE_CHANGE_SCHEMA.safeParse(c).success)
   );
 }
 
 /** Pending records that are not ones this app wrote, to let go of without making them. */
 export function notesPendingUnreadable(session: AiRunsHost): string[] {
   const fine = new Set(session.notesPending().map((p) => p.id));
-  return (Array.isArray(session.history.notesPending) ? session.history.notesPending : []).flatMap((p) => (p && typeof p.id === 'string' && !fine.has(p.id) ? [p.id] : []));
+  return (Array.isArray(session.history.notesPending) ? session.history.notesPending : []).flatMap((p) =>
+    p && typeof p.id === 'string' && !fine.has(p.id) ? [p.id] : []
+  );
 }
 
 /** The notes now have these moves' changes (or never will): they are no longer pending. */
@@ -183,7 +250,13 @@ export function notesApplied(session: AiRunsHost, ids: readonly string[]): Promi
     const all = Array.isArray(session.history.notesPending) ? session.history.notesPending : [];
     // Records that are not ones this app wrote go too.
     const left = all.filter((p) => !!p && typeof p.id === 'string' && !ids.includes(p.id));
-    if ((left.length === all.length && Array.isArray(session.history.notesPending)) || session.readOnly || session.unsettled || !(await session.stillOwner())) return;
+    if (
+      (left.length === all.length && Array.isArray(session.history.notesPending)) ||
+      session.readOnly ||
+      session.unsettled ||
+      !(await session.stillOwner())
+    )
+      return;
     const { notesPending: _gone, ...rest } = session.history;
     await session.installHistory(left.length ? { ...rest, notesPending: left } : rest);
   });
@@ -229,28 +302,42 @@ export function writeRunFiles(
     if (!(await session.stillOwner())) return { ok: false, message: session.readOnly?.reason ?? LOCK_UNCHECKED };
     if (session.readOnly) return { ok: false, message: session.readOnly.reason };
     // The site's own server code is never content (#2407): Content mode keeps every file the run would write as it is.
-    if (contentModeOn(session.state)) return { ok: false, message: `The site’s API endpoints and their settings are part of how it is built. ${CONTENT_MODE_UNLOCK}` };
-    if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return { ok: false, message: 'Name each file to change once.' };
+    if (contentModeOn(session.state))
+      return { ok: false, message: `The site’s API endpoints and their settings are part of how it is built. ${CONTENT_MODE_UNLOCK}` };
+    if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length)
+      return { ok: false, message: 'Name each file to change once.' };
     if (refused && !allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
     const no = await refused?.().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
     if (no) return { ok: false, message: no };
     for (const c of changes) {
       if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
-      if (c.next !== null && Buffer.byteLength(c.next) > MAX_ENDPOINT_BYTES) return { ok: false, message: `${c.path} can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
+      if (c.next !== null && Buffer.byteLength(c.next) > MAX_ENDPOINT_BYTES)
+        return { ok: false, message: `${c.path} can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
       const kept = run.files.get(c.path);
-      if (kept && kept.after !== c.expected) return { ok: false, conflict: c.path, message: `${c.path} was changed outside this request since it wrote it, so this request leaves it as it is now.` };
+      if (kept && kept.after !== c.expected)
+        return {
+          ok: false,
+          conflict: c.path,
+          message: `${c.path} was changed outside this request since it wrote it, so this request leaves it as it is now.`
+        };
       let disk: string | null;
       try {
         disk = await readRunFile(session.dir, c.path);
       } catch (e) {
         return { ok: false, message: (e as Error).message };
       }
-      if (disk !== c.expected) return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder since it was read. Read it again.` };
+      if (disk !== c.expected)
+        return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder since it was read. Read it again.` };
     }
     if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
     // Each new version stored and named in the marker as the run's before any file takes it. What the run held of each
     // before is kept, to be put back for any that is then not written.
-    const was = new Map(changes.map((c) => [c.path, run.files.has(c.path) ? { ...run.files.get(c.path)!, written: new Set(run.files.get(c.path)!.written) } : null]));
+    const was = new Map(
+      changes.map((c) => [
+        c.path,
+        run.files.has(c.path) ? { ...run.files.get(c.path)!, written: new Set(run.files.get(c.path)!.written) } : null
+      ])
+    );
     const unwritten = async (left: typeof changes) => {
       for (const c of left) {
         const prior = was.get(c.path);
@@ -282,7 +369,12 @@ export function writeRunFiles(
       await unwritten(changes.slice(i));
       const written = i ? { written: changes.slice(0, i).map((w) => w.path) } : {};
       if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.', ...written };
-      return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.`, ...written };
+      return {
+        ok: false,
+        conflict: c.path,
+        message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.`,
+        ...written
+      };
     }
     return { ok: true };
   });
@@ -294,7 +386,13 @@ export function writeRunFiles(
  * it is decided: false keeps the run open, so it is rolled back (abortRun), and throws a cancellation (a guest's access
  * taken away while it finished).
  */
-export function completeRun(session: AiRunsHost, label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
+export function completeRun(
+  session: AiRunsHost,
+  label: string,
+  guest?: { name: string; grant: string },
+  stillWanted?: () => boolean,
+  notes: NoteChange[] = []
+): Promise<boolean> {
   return session.serialize(() => session.commitRun(label, guest, stillWanted, notes));
 }
 
@@ -304,7 +402,14 @@ export function completeRun(session: AiRunsHost, label: string, guest?: { name: 
  * changes and the version that holds them. A run that kept nothing saves none (`committed` false). `stopped`: the
  * request was stopped after its changes were kept, so a version not yet saved is never listed.
  */
-export function completeRunWithVersions(session: AiRunsHost, label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes: NoteChange[] = []): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
+export function completeRunWithVersions(
+  session: AiRunsHost,
+  label: string,
+  names: string[],
+  stillWanted?: () => boolean,
+  stopped?: () => boolean,
+  notes: NoteChange[] = []
+): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
   return session.serialize(async () => {
     const committed = await session.commitRun(label, undefined, stillWanted, notes);
     const versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> = [];
@@ -316,7 +421,11 @@ export function completeRunWithVersions(session: AiRunsHost, label: string, name
         continue;
       }
       // One version that fails says so on its own, and the others it follows or precedes keep their outcomes.
-      const r = await (async () => session.storeVersion(name, await session.versionsBlocked(), stopped))().catch((e: unknown) => ({ ok: false, message: (e as Error).message, name: undefined }));
+      const r = await (async () => session.storeVersion(name, await session.versionsBlocked(), stopped))().catch((e: unknown) => ({
+        ok: false,
+        message: (e as Error).message,
+        name: undefined
+      }));
       versions.push({ ...r, name: r.name ?? name });
     }
     return { committed, versions };
@@ -324,7 +433,13 @@ export function completeRunWithVersions(session: AiRunsHost, label: string, name
 }
 
 /** completeRun's work, run inside serialize. */
-export async function commitRun(session: AiRunsHost, label: string, guest?: { name: string; grant: string }, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
+export async function commitRun(
+  session: AiRunsHost,
+  label: string,
+  guest?: { name: string; grant: string },
+  stillWanted?: () => boolean,
+  notes: NoteChange[] = []
+): Promise<boolean> {
   {
     const run = session.activeRun;
     if (!run) return false;
@@ -347,15 +462,40 @@ export async function commitRun(session: AiRunsHost, label: string, guest?: { na
     const synced = [...(run.synced ?? [])].filter((c) => Object.keys(changed).some((p) => collectionPathOf(p)?.collectionId === c));
     // The project files it wrote besides its documents (#1974), each recorded once as the run leaves it.
     const files: NonNullable<HistoryEntry['files']> = {};
-    for (const [p, f] of run.files) if (f.before !== f.after) files[p] = { before: f.before === null ? null : await session.putBlob(f.before), after: f.after === null ? null : await session.putBlob(f.after) };
+    for (const [p, f] of run.files)
+      if (f.before !== f.after)
+        files[p] = {
+          before: f.before === null ? null : await session.putBlob(f.before),
+          after: f.after === null ? null : await session.putBlob(f.after)
+        };
     // The pinned notes the run changed (#2000) are its step's too, made once it is kept: a run that changed only them
     // still has a step, so its turn can be undone.
     const pending = notes.length ? [{ id: pendingId(), changes: notes, direction: 'forward' as const }] : [];
     // The components it changed in place, pictured before and after it once it is kept (#3466).
     const after = session.state;
-    const components = changedComponents(run.beforeState, after, Object.keys(changed)).map((id) => ({ id, name: after.components[id].name }));
+    const components = changedComponents(run.beforeState, after, Object.keys(changed)).map((id) => ({
+      id,
+      name: after.components[id].name
+    }));
     // Content mode's step (#2403) only when all it saved passed the check: files the run wrote beside its documents never did.
-    const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? session.planHistory(changed, { label, source: 'ai', runId: run.id, contentMode: contentModeOn(session.state) && !Object.keys(files).length, ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}), ...(components.length ? { components } : {}) }, session.revision, files) : null;
+    const planned =
+      Object.keys(changed).length || Object.keys(files).length || notes.length
+        ? session.planHistory(
+            changed,
+            {
+              label,
+              source: 'ai',
+              runId: run.id,
+              contentMode: contentModeOn(session.state) && !Object.keys(files).length,
+              ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}),
+              ...(synced.length ? { synced } : {}),
+              ...(notes.length ? { notes, notesPending: pending } : {}),
+              ...(components.length ? { components } : {})
+            },
+            session.revision,
+            files
+          )
+        : null;
     if (stillWanted && !stillWanted()) throw new Error('Canceled');
     // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
     session.activeRun = null;
@@ -364,7 +504,10 @@ export async function commitRun(session: AiRunsHost, label: string, guest?: { na
       if (planned) {
         // The journal is the decision. Before it is on disk, a crash restores the checkpoint (the marker is still
         // there); once it is, recovery records the run's step and clears the marker, so the finished work is kept.
-        refused = !(await session.writeJournal({ writes: [], deletes: [], history: planned.history, revision: session.revision, finishRun: run.id }, stillWanted ? async () => stillWanted() : undefined));
+        refused = !(await session.writeJournal(
+          { writes: [], deletes: [], history: planned.history, revision: session.revision, finishRun: run.id },
+          stillWanted ? async () => stillWanted() : undefined
+        ));
       } else {
         // Nothing changed: restoring the checkpoint and keeping the run are the same thing.
         await removeDurable(session.local('sessions', 'active-run.json'));
@@ -395,7 +538,13 @@ export async function commitRun(session: AiRunsHost, label: string, guest?: { na
     // Told once the step is kept, never awaited: picturing the components takes place outside the session's queue.
     if (planned && components.length) {
       try {
-        session.emit('ai-turn', { entryId: planned.entryId, runId: run.id, components, before: run.beforeState, after } satisfies AiTurnCommitted);
+        session.emit('ai-turn', {
+          entryId: planned.entryId,
+          runId: run.id,
+          components,
+          before: run.beforeState,
+          after
+        } satisfies AiTurnCommitted);
       } catch {
         // A listener that fails takes nothing from the turn, which is kept.
       }
@@ -412,7 +561,10 @@ export async function commitRun(session: AiRunsHost, label: string, guest?: { na
  * once every change is back as it was, so no other command reaches the project between the two. `restarted` says it
  * did; a caller that then does not go on gives the project back with another abortRun.
  */
-export function abortRun(session: AiRunsHost, restart?: string): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }> {
+export function abortRun(
+  session: AiRunsHost,
+  restart?: string
+): Promise<{ restored: boolean; conflict?: string; kept?: string[]; restarted?: true }> {
   return session.serialize(async () => {
     const run = session.activeRun;
     if (!run) return { restored: false };
@@ -441,7 +593,9 @@ export function abortRun(session: AiRunsHost, restart?: string): Promise<{ resto
           // never taken back under it.
           const settings = collectionPathOf(e.path);
           if (settings && settings.entryId === undefined)
-            for (const p of touched) if (collectionPathOf(p)?.collectionId === settings.collectionId && collectionPathOf(p)?.entryId !== undefined) changedOutside.push(p);
+            for (const p of touched)
+              if (collectionPathOf(p)?.collectionId === settings.collectionId && collectionPathOf(p)?.entryId !== undefined)
+                changedOutside.push(p);
         }
       }
       if (changedOutside.length) await session.revertAroundConflicts(run, touched, changedOutside);
@@ -475,7 +629,9 @@ export function abortRun(session: AiRunsHost, restart?: string): Promise<{ resto
       throw e;
     }
     const files = kept.length ? { kept } : {};
-    return changedOutside.length ? { restored: false, conflict: changedOutside[0], ...files } : { restored: !kept.length, ...files, ...(restarted ? { restarted: true as const } : {}) };
+    return changedOutside.length
+      ? { restored: false, conflict: changedOutside[0], ...files }
+      : { restored: !kept.length, ...files, ...(restarted ? { restarted: true as const } : {}) };
   });
 }
 
@@ -518,8 +674,13 @@ export async function restoreRunFiles(session: AiRunsHost, files: ActiveRunInfo[
     const h = disk === undefined ? undefined : runFileHash(disk);
     // An endpoint the run deleted is never brought back beside another made for its route since (#3062): one the run
     // made itself goes as it is rolled back.
-    const taken = disk === null && f.before !== null && isApiEndpointFile(path) && (await session.otherAtRoute(path, new Set([...files].filter(([, g]) => g.before === null).map(([p]) => p)))) !== null;
-    if (h !== undefined && !taken && (disk === f.after || f.written.has(h)) && (await putRunFile(session.dir, path, h, f.before))) restored.push(path);
+    const taken =
+      disk === null &&
+      f.before !== null &&
+      isApiEndpointFile(path) &&
+      (await session.otherAtRoute(path, new Set([...files].filter(([, g]) => g.before === null).map(([p]) => p)))) !== null;
+    if (h !== undefined && !taken && (disk === f.after || f.written.has(h)) && (await putRunFile(session.dir, path, h, f.before)))
+      restored.push(path);
     else kept.push(path);
   }
   if (restored.length) session.emit('run-files', restored);
@@ -531,11 +692,21 @@ export async function restoreRunFiles(session: AiRunsHost, files: ActiveRunInfo[
  * refused (`rejected`), or one that landed (`applied`), kept in case the run is reverted. Returns the file's
  * project-relative path, or null when nothing is written: a project open read-only, or a run that no longer holds it.
  */
-export function keepSourceDraft(session: AiRunsHost, runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null> {
+export function keepSourceDraft(
+  session: AiRunsHost,
+  runId: string,
+  definitionId: string,
+  source: string,
+  kind: 'rejected' | 'applied'
+): Promise<string | null> {
   return session.serialize(async () => {
     if (session.readOnly || session.activeRun?.id !== runId || !RUN_ID.test(runId)) return null;
     // Named for the component and what was written, so the same source kept twice is one file.
-    const name = definitionId.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'component';
+    const name =
+      definitionId
+        .replace(/[^A-Za-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || 'component';
     const rel = `${LOCAL_DIR}/recovery/${SOURCE_DRAFTS}/${runId}/${kind}/${name}-${sha(`${definitionId}\0${source}`).slice(0, 12)}.svelte`;
     await atomicWrite(safeJoin(session.dir, rel), source);
     return rel;
@@ -550,7 +721,8 @@ export function discardAppliedDrafts(session: AiRunsHost, runId: string, paths: 
   return session.serialize(async () => {
     if (session.readOnly || !RUN_ID.test(runId)) return;
     const run = `${LOCAL_DIR}/recovery/${SOURCE_DRAFTS}/${runId}`;
-    for (const p of paths) if (p.startsWith(`${run}/applied/`) && !p.slice(run.length).split('/').includes('..')) await removeDurable(safeJoin(session.dir, p));
+    for (const p of paths)
+      if (p.startsWith(`${run}/applied/`) && !p.slice(run.length).split('/').includes('..')) await removeDurable(safeJoin(session.dir, p));
     // Emptied folders go too; one that still holds something stays.
     for (const dir of [`${run}/applied`, run]) await fs.rmdir(safeJoin(session.dir, dir)).catch(() => undefined);
   });
@@ -570,7 +742,9 @@ export async function revertAroundConflicts(session: AiRunsHost, run: ActiveRunI
       if (changedOutside.includes(p) || (disk !== before && disk !== (session.docs.get(p) ?? null))) {
         // What the run last wrote to it is kept beside the pre-run version, for the user to see what was at stake.
         const tried = session.docs.get(p);
-        session.holdConflict(p, before, 'Changed outside SiteOrigin Builder during an AI run.', { attempted: tried === undefined ? { ref: null } : { ref: sha(tried), content: tried } });
+        session.holdConflict(p, before, 'Changed outside SiteOrigin Builder during an AI run.', {
+          attempted: tried === undefined ? { ref: null } : { ref: sha(tried), content: tried }
+        });
         continue;
       }
       if (disk === before) continue;
@@ -585,5 +759,11 @@ export async function revertAroundConflicts(session: AiRunsHost, run: ActiveRunI
   });
   session.revision++;
   await session.saveLocalState();
-  session.emit('changed', { revision: session.revision, changedDocs: touched, changedFiles, label: 'Revert AI changes', source: 'system' } satisfies SessionEvent);
+  session.emit('changed', {
+    revision: session.revision,
+    changedDocs: touched,
+    changedFiles,
+    label: 'Revert AI changes',
+    source: 'system'
+  } satisfies SessionEvent);
 }

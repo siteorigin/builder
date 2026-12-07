@@ -64,7 +64,10 @@ function go(id: FirstStepId) {
   if (id === 'heading') {
     const h = headingTarget(snap.state);
     // The list is in the Pages view, which stays while the field opens in the Inspector.
-    if (h) return keepingPages(() => openEditorDestination({ kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop }, 'pages'));
+    if (h)
+      return keepingPages(() =>
+        openEditorDestination({ kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop }, 'pages')
+      );
     // No section on the home page has a heading now: the page opens, with Insert ready to add one, as the empty
     // page's own Add a section does. A project that takes no new section (read-only, or in Content mode, which has no
     // Insert) only opens the page.
@@ -99,7 +102,16 @@ export function useFirstStepsTracking() {
         const r = s.firstSteps;
         // Recorded while hidden too, since Show Get started can bring the list back.
         if (!r) return;
-        if (!r.previewed && s.mode === 'preview' && !s.definitionMode?.studio && !s.frameStudio && s.runtime?.state === 'ready' && s.frameReady && !canvasCovered(activeWorkspace(s))) update({ previewed: true });
+        if (
+          !r.previewed &&
+          s.mode === 'preview' &&
+          !s.definitionMode?.studio &&
+          !s.frameStudio &&
+          s.runtime?.state === 'ready' &&
+          s.frameReady &&
+          !canvasCovered(activeWorkspace(s))
+        )
+          update({ previewed: true });
         if (!r.online && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ online: true });
       }),
     []
@@ -140,7 +152,11 @@ export function GetStartedStatus() {
     const changed = FIRST_STEPS.find((id) => done[id] !== was.done[id]);
     if (!changed) return;
     const count = FIRST_STEPS.filter((id) => done[id]).length;
-    setSaid(count === FIRST_STEPS.length ? 'Get started: all five steps done.' : `${done[changed] ? 'Done' : 'Not done any more'}: ${stepTitle(changed, record!)}. ${count} of ${FIRST_STEPS.length} steps done.`);
+    setSaid(
+      count === FIRST_STEPS.length
+        ? 'Get started: all five steps done.'
+        : `${done[changed] ? 'Done' : 'Not done any more'}: ${stepTitle(changed, record!)}. ${count} of ${FIRST_STEPS.length} steps done.`
+    );
   }, [key, opening]);
   return (
     <span className="sr-only" role="status" aria-atomic="true">
@@ -177,13 +193,23 @@ export function FirstSteps() {
     // Focus goes to the Pages button, so it is not lost with the list.
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [aria-label="Pages"]')?.focus());
     const opening = getState().snapshot?.workspaceKey;
-    toast(`Get started is hidden here and in new projects. Show it again from the command menu (${platformKeys('⌘K')}).`, 'info', { label: 'Undo', opening, run: () => update({ hidden: false }) });
+    toast(`Get started is hidden here and in new projects. Show it again from the command menu (${platformKeys('⌘K')}).`, 'info', {
+      label: 'Undo',
+      opening,
+      run: () => update({ hidden: false })
+    });
   };
 
   return (
     <section className={`get-started${folded ? ' folded' : ''}${all ? ' all-done' : ''}`} aria-labelledby={`${listId}-title`}>
       <div className="get-started-head">
-        <button type="button" className="get-started-toggle" aria-expanded={!folded} aria-controls={`${listId}-body`} onClick={() => update({ folded: !folded })}>
+        <button
+          type="button"
+          className="get-started-toggle"
+          aria-expanded={!folded}
+          aria-controls={`${listId}-body`}
+          onClick={() => update({ folded: !folded })}
+        >
           {folded ? <ChevronRight aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
           <span className="get-started-label">
             <span id={`${listId}-title`} className="get-started-title">

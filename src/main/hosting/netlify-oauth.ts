@@ -93,7 +93,8 @@ export const NETLIFY_OAUTH: NetlifyOAuthConfig = {
 };
 
 /** Whether `config` can sign anyone in: switched on, a Worker, and a port to come back to. */
-export const netlifyOAuthReady = (config: NetlifyOAuthConfig) => config.enabled && signInWorkerOrigin(config.workerUrl) !== null && config.ports.length > 0;
+export const netlifyOAuthReady = (config: NetlifyOAuthConfig) =>
+  config.enabled && signInWorkerOrigin(config.workerUrl) !== null && config.ports.length > 0;
 
 export interface NetlifyOAuthOptions {
   fetch?: typeof fetch;
@@ -117,7 +118,9 @@ async function readBounded(res: Response, max: number): Promise<string | null> {
     chunks.push(value);
   }
   // As Response.text() reads it: a byte-order mark is no part of the JSON.
-  return Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '');
+  return Buffer.concat(chunks)
+    .toString('utf8')
+    .replace(/^\uFEFF/, '');
 }
 
 /** The Worker's answer could not be had, or read. */
@@ -138,15 +141,25 @@ const UNREADABLE = 'The Netlify sign-in service’s answer could not be read. Tr
 /** What a refused or failed request to the Worker tells the author, at `step`. */
 function refusal(e: unknown, step: 'start' | 'exchange'): HostingError {
   if (!(e instanceof WorkerRefused)) return new HostingError('failed', UNREACHABLE);
-  if (e.status === 429 || e.error === 'rate_limited') return new HostingError('failed', 'Too many Netlify sign-ins were started from this network just now. Wait a minute, then try again.');
-  if (e.error === 'provider_unavailable') return new HostingError('unavailable', 'Signing in to Netlify through the browser isn’t available just now. Connect with a personal access token instead.');
+  if (e.status === 429 || e.error === 'rate_limited')
+    return new HostingError('failed', 'Too many Netlify sign-ins were started from this network just now. Wait a minute, then try again.');
+  if (e.error === 'provider_unavailable')
+    return new HostingError(
+      'unavailable',
+      'Signing in to Netlify through the browser isn’t available just now. Connect with a personal access token instead.'
+    );
   if (step === 'exchange') {
     // The attempt is gone, or the code is not the one the Worker pinned for it: a new sign-in starts afresh.
-    if (e.error === 'invalid_state' || e.error === 'invalid_grant') return new HostingError('auth-rejected', 'This Netlify sign-in is no longer valid: it took too long, or was already used. Sign in to Netlify again.');
+    if (e.error === 'invalid_state' || e.error === 'invalid_grant')
+      return new HostingError(
+        'auth-rejected',
+        'This Netlify sign-in is no longer valid: it took too long, or was already used. Sign in to Netlify again.'
+      );
     // Netlify refused the Worker's exchange: the code was used up, so only a new sign-in can follow.
     if (e.error === 'exchange_failed') return new HostingError('failed', 'Netlify could not finish the sign-in. Sign in to Netlify again.');
   }
-  if (e.status >= 500) return new HostingError('failed', 'The Netlify sign-in service could not sign you in just now. Try again in a few minutes.');
+  if (e.status >= 500)
+    return new HostingError('failed', 'The Netlify sign-in service could not sign you in just now. Try again in a few minutes.');
   return new HostingError('failed', 'The Netlify sign-in service refused the sign-in. Try again, or connect with a personal access token.');
 }
 
@@ -195,7 +208,10 @@ export function createNetlifyOAuth(config: NetlifyOAuthConfig, opts: NetlifyOAut
       }
     }
     if (!res.ok) {
-      const error = parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string' ? (parsed as { error: string }).error : null;
+      const error =
+        parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string'
+          ? (parsed as { error: string }).error
+          : null;
       throw new WorkerRefused(res.status, error);
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new HostingError('failed', UNREADABLE);
@@ -238,19 +254,25 @@ export function createNetlifyOAuth(config: NetlifyOAuthConfig, opts: NetlifyOAut
       const { verifier, challenge } = pkcePair();
       let answer: unknown;
       try {
-        answer = await post(SIGNIN_START_PATH, { provider: 'netlify', port, codeChallenge: challenge, codeChallengeMethod: 'S256' }, signal);
+        answer = await post(
+          SIGNIN_START_PATH,
+          { provider: 'netlify', port, codeChallenge: challenge, codeChallengeMethod: 'S256' },
+          signal
+        );
       } catch (e) {
         if (signal.aborted) throw e;
         throw e instanceof HostingError ? e : refusal(e, 'start');
       }
       const v = answer as { state?: unknown; authorizeUrl?: unknown };
-      if (typeof v.state !== 'string' || !SIGNIN_STATE_RE.test(v.state) || !authorizeOk(v.authorizeUrl, v.state)) throw new HostingError('failed', UNREADABLE);
+      if (typeof v.state !== 'string' || !SIGNIN_STATE_RE.test(v.state) || !authorizeOk(v.authorizeUrl, v.state))
+        throw new HostingError('failed', UNREADABLE);
       const state = v.state;
       return {
         url: v.authorizeUrl,
         state,
         async finish(code, signal) {
-          if (!AUTHORIZATION_CODE_RE.test(code)) throw new HostingError('failed', 'Netlify’s sign-in came back unreadable. Sign in to Netlify again.');
+          if (!AUTHORIZATION_CODE_RE.test(code))
+            throw new HostingError('failed', 'Netlify’s sign-in came back unreadable. Sign in to Netlify again.');
           let answer: unknown;
           try {
             answer = await post(SIGNIN_EXCHANGE_PATH, { provider: 'netlify', state, code, codeVerifier: verifier }, signal);
@@ -259,7 +281,12 @@ export function createNetlifyOAuth(config: NetlifyOAuthConfig, opts: NetlifyOAut
             throw e instanceof HostingError ? e : refusal(e, 'exchange');
           }
           const t = answer as { provider?: unknown; accessToken?: unknown; tokenType?: unknown };
-          if (t.provider !== 'netlify' || !hostingTokenOk(t.accessToken) || typeof t.tokenType !== 'string' || t.tokenType.toLowerCase() !== 'bearer')
+          if (
+            t.provider !== 'netlify' ||
+            !hostingTokenOk(t.accessToken) ||
+            typeof t.tokenType !== 'string' ||
+            t.tokenType.toLowerCase() !== 'bearer'
+          )
             throw new HostingError('failed', 'Netlify’s answer to the sign-in could not be read. Sign in to Netlify again.');
           return { kind: 'netlify-oauth', accessToken: t.accessToken };
         }

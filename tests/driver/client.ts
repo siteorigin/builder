@@ -30,7 +30,8 @@ export interface ConnectOptions {
 
 /** The deadline a request asks for, when it is one the host accepts; the host answers any other at once (BAD_REQUEST). */
 const DEFAULT_WAIT_MS = 180_000;
-export const askedDeadline = (t: unknown): number => (Number.isInteger(t) && (t as number) > 0 && (t as number) <= MAX_TIMEOUT_MS ? (t as number) : DEFAULT_WAIT_MS);
+export const askedDeadline = (t: unknown): number =>
+  Number.isInteger(t) && (t as number) > 0 && (t as number) <= MAX_TIMEOUT_MS ? (t as number) : DEFAULT_WAIT_MS;
 
 export interface RequestOptions {
   timeoutMs?: number;
@@ -78,7 +79,11 @@ export class DriverClient {
       const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), 1000)));
       void Promise.race([this.exited, late]).then((exit) => {
         clearTimeout(timer);
-        this.fail(new TransportError(exit ? `The session host exited (code ${exit.code}, signal ${exit.signal}).` : 'The session host closed its output.'));
+        this.fail(
+          new TransportError(
+            exit ? `The session host exited (code ${exit.code}, signal ${exit.signal}).` : 'The session host closed its output.'
+          )
+        );
       });
     });
   }
@@ -158,7 +163,9 @@ export class DriverClient {
   async disconnect(waitMs = 90_000): Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut?: true }> {
     this.host.stdin!.end();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<{ code: null; signal: null; timedOut: true }>((r) => (timer = setTimeout(() => r({ code: null, signal: null, timedOut: true }), waitMs)));
+    const late = new Promise<{ code: null; signal: null; timedOut: true }>(
+      (r) => (timer = setTimeout(() => r({ code: null, signal: null, timedOut: true }), waitMs))
+    );
     try {
       const result = await Promise.race([this.exited, late]);
       if ('timedOut' in result) {

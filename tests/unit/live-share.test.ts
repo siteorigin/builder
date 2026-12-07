@@ -6,7 +6,15 @@ import type { Participant, Presence } from '@shared/live/messages';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryRoute } from '@shared/collections';
-import { admittedGuests, distinctNames, hostAiProblem, OFFERED_ROLES, ROLE_LABELS, ROLES_HINT, waitingGuests } from '../../src/renderer/src/lib/live-session';
+import {
+  admittedGuests,
+  distinctNames,
+  hostAiProblem,
+  OFFERED_ROLES,
+  ROLE_LABELS,
+  ROLES_HINT,
+  waitingGuests
+} from '../../src/renderer/src/lib/live-session';
 
 /**
  * The editor's side of hosting a live session (#764): following the main process's session for the opening it belongs
@@ -15,7 +23,13 @@ import { admittedGuests, distinctNames, hostAiProblem, OFFERED_ROLES, ROLE_LABEL
  */
 
 interface StoreModule {
-  getState(): { live: LiveHostState; liveNotice: { id: number; text: string }; toasts: Array<{ text: string; kind: string }>; snapshot: ProjectSnapshot | null; shareOpen: boolean };
+  getState(): {
+    live: LiveHostState;
+    liveNotice: { id: number; text: string };
+    toasts: Array<{ text: string; kind: string }>;
+    snapshot: ProjectSnapshot | null;
+    shareOpen: boolean;
+  };
   setState(patch: Record<string, unknown>): void;
   StoreViewContext: import('react').Context<unknown>;
   useStore: { subscribe: (listener: () => void) => () => void };
@@ -77,7 +91,10 @@ beforeAll(async () => {
       }
     }
   };
-  Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void calls.copied.push(text) } });
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => void calls.copied.push(text) }
+  });
   store = (await import(/* @vite-ignore */ STORE_PATH)) as StoreModule;
   live = (await import(/* @vite-ignore */ LIVE_PATH)) as LiveHostModule;
   join = (await import(/* @vite-ignore */ JOIN_PATH)) as unknown as JoinModule;
@@ -92,7 +109,21 @@ afterEach(() => {
   calls.copied.length = 0;
   calls.started.length = 0;
   answerState = answerStart = null;
-  store.setState({ live: { phase: 'idle', lastError: null }, liveClock: null, toasts: [], snapshot: null, shareOpen: false, pageId: null, templateMode: null, definitionMode: null, leftTab: 'pages', postView: 'write', mode: 'edit', post: null, postPreviewAt: null });
+  store.setState({
+    live: { phase: 'idle', lastError: null },
+    liveClock: null,
+    toasts: [],
+    snapshot: null,
+    shareOpen: false,
+    pageId: null,
+    templateMode: null,
+    definitionMode: null,
+    leftTab: 'pages',
+    postView: 'write',
+    mode: 'edit',
+    post: null,
+    postPreviewAt: null
+  });
 });
 
 const state = createStarterState('business', 'Acme', false);
@@ -102,9 +133,30 @@ const snap = (workspaceKey: string) => ({ workspaceKey, state, revision: 1, conf
 
 function active(workspaceKey = '/sites/acme#1', runId = 'run-1', participants: Array<Record<string, unknown>> = []): LiveHostState {
   const now = Date.now();
-  return { phase: 'active', workspaceKey, runId, roomId: 'abcdefghijkmnpqrstuvwxyz', inviteUrl: 'http://relay.localhost:8787/s/abcdefghijkmnpqrstuvwxyz', projectName: 'Acme', duration: '2h', startedAt: now, expiresAt: now + 7_200_000, relayClockOffsetMs: 0, locked: false, participants, previewReady: true, lastError: null } as LiveHostState;
+  return {
+    phase: 'active',
+    workspaceKey,
+    runId,
+    roomId: 'abcdefghijkmnpqrstuvwxyz',
+    inviteUrl: 'http://relay.localhost:8787/s/abcdefghijkmnpqrstuvwxyz',
+    projectName: 'Acme',
+    duration: '2h',
+    startedAt: now,
+    expiresAt: now + 7_200_000,
+    relayClockOffsetMs: 0,
+    locked: false,
+    participants,
+    previewReady: true,
+    lastError: null
+  } as LiveHostState;
 }
-const request = (displayName: string, guestId: string, runId = 'run-1'): LiveJoinRequest => ({ workspaceKey: '/sites/acme#1', runId, roomId: 'abcdefghijkmnpqrstuvwxyz', guestId, displayName });
+const request = (displayName: string, guestId: string, runId = 'run-1'): LiveJoinRequest => ({
+  workspaceKey: '/sites/acme#1',
+  runId,
+  roomId: 'abcdefghijkmnpqrstuvwxyz',
+  guestId,
+  displayName
+});
 const pending = (displayName: string, guestId: string) => ({ guestId, displayName, status: 'pending' });
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -154,7 +206,9 @@ describe('following the session', () => {
     store.setState({ snapshot: snap('/sites/acme#1') });
     live.applyLiveState({ ...active(), phase: 'reconnecting' } as LiveHostState);
     live.applyLiveState({ phase: 'idle', lastError: 'The live session lost its connection to the relay and could not get it back.' });
-    expect(store.getState().toasts.map((t) => t.text)).toEqual(['The live session lost its connection to the relay and could not get it back.']);
+    expect(store.getState().toasts.map((t) => t.text)).toEqual([
+      'The live session lost its connection to the relay and could not get it back.'
+    ]);
   });
 
   it('tells screen readers who is waiting, together when they asked at once, and only while they still wait', async () => {
@@ -228,7 +282,10 @@ describe('starting', () => {
     store.setState({ snapshot: snap('/sites/acme#1') });
     answerStart = async () => ({ ok: false, message: 'The live session relay at http://x could not be reached.' });
     expect(await live.startLive('30m')).toBe(false);
-    expect(store.getState().toasts.at(-1)).toMatchObject({ kind: 'error', text: 'The live session relay at http://x could not be reached.' });
+    expect(store.getState().toasts.at(-1)).toMatchObject({
+      kind: 'error',
+      text: 'The live session relay at http://x could not be reached.'
+    });
     answerStart = () => Promise.reject(new Error('IPC gone'));
     expect(await live.startLive('30m')).toBe(false);
     expect(store.getState().toasts.at(-1)).toMatchObject({ kind: 'error', text: 'The live session could not start: IPC gone' });
@@ -264,7 +321,12 @@ describe('where the host is', () => {
     offs.push(live.syncPresence());
     store.setState({ live: { phase: 'starting', workspaceKey: '/sites/acme#1', runId: 'run-1' } });
     await vi.advanceTimersByTimeAsync(live.PRESENCE_DELAY_MS + 10);
-    expect(calls.presence).toEqual([{ run: { workspaceKey: '/sites/acme#1', runId: 'run-1' }, presence: { pageId: homeId, viewportWidth: 1280, selection: null, previewPath: '/' } }]);
+    expect(calls.presence).toEqual([
+      {
+        run: { workspaceKey: '/sites/acme#1', runId: 'run-1' },
+        presence: { pageId: homeId, viewportWidth: 1280, selection: null, previewPath: '/' }
+      }
+    ]);
     // A width dragged over a moment, then another page: guests hear where the host ended up, once.
     for (const width of [1000, 900, 834]) {
       store.setState({ viewport: width });
@@ -273,7 +335,9 @@ describe('where the host is', () => {
     store.setState({ pageId: aboutId });
     expect(calls.presence).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(live.PRESENCE_DELAY_MS + 10);
-    expect(calls.presence.slice(1).map((c) => c.presence)).toEqual([{ pageId: aboutId, viewportWidth: 834, selection: null, previewPath: state.pages[aboutId].route }]);
+    expect(calls.presence.slice(1).map((c) => c.presence)).toEqual([
+      { pageId: aboutId, viewportWidth: 834, selection: null, previewPath: state.pages[aboutId].route }
+    ]);
     // Nothing new: nothing sent.
     store.setState({ live: active() });
     await vi.advanceTimersByTimeAsync(live.PRESENCE_DELAY_MS + 10);
@@ -309,7 +373,14 @@ describe('where the host is', () => {
     vi.useFakeTimers();
     const posts = applyOperations(createStarterState('business', 'Acme', false), [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', draft: false }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_spring',
+        title: 'Spring open studio',
+        publishedAt: '2027-03-02',
+        draft: false
+      }
     ]).state;
     const c = posts.collections.posts;
     const entryId = 'en_spring';
@@ -341,7 +412,14 @@ describe('the roles a guest is given', () => {
 
 describe('the waiting room', () => {
   it('offers one waiting guest Admit, as a viewer, and Decline, by name', () => {
-    const html = renderToStaticMarkup(createElement(join.JoinRequestList as never, { live: active('/sites/acme#1', 'run-1', [pending('Ann', 'g1'), { guestId: 'g2', displayName: 'Quill', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }]) }));
+    const html = renderToStaticMarkup(
+      createElement(join.JoinRequestList as never, {
+        live: active('/sites/acme#1', 'run-1', [
+          pending('Ann', 'g1'),
+          { guestId: 'g2', displayName: 'Quill', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }
+        ])
+      })
+    );
     expect(html).toContain('aria-label="Join requests"');
     expect(html).toContain('<strong>Ann</strong> wants to join');
     expect(html).not.toContain('Quill');
@@ -364,7 +442,9 @@ describe('the waiting room', () => {
     const live = active('/sites/acme#1', 'run-1', [pending('Ann', 'g1'), pending('Mo', 'g3')]);
     // Hiding declines no one: with nobody new, there is no notice.
     expect(renderToStaticMarkup(createElement(join.JoinRequestList as never, { live, hidden: new Set(['g1', 'g3']) }))).toBe('');
-    const html = renderToStaticMarkup(createElement(join.JoinRequestList as never, { live, hidden: new Set(['g1']), onHide: () => undefined }));
+    const html = renderToStaticMarkup(
+      createElement(join.JoinRequestList as never, { live, hidden: new Set(['g1']), onHide: () => undefined })
+    );
     expect(html).toContain('<strong>2 people</strong> want to join');
     expect(html).toContain('Ann and Mo');
     expect(html).toContain('aria-label="Hide these requests"');
@@ -379,7 +459,10 @@ describe('the waiting room', () => {
     expect(html).not.toContain('Answer once this dialog is closed.');
     // Several waiting: Review in Share still works while it reconnects, but the answers in Share wait for the session,
     // so the notice says that rather than the dialog line (#3071).
-    const group = { ...active('/sites/acme#1', 'run-1', [pending('Ann', 'g1'), pending('Mo', 'g3')]), phase: 'reconnecting' } as LiveHostState;
+    const group = {
+      ...active('/sites/acme#1', 'run-1', [pending('Ann', 'g1'), pending('Mo', 'g3')]),
+      phase: 'reconnecting'
+    } as LiveHostState;
     const many = renderToStaticMarkup(createElement(join.JoinRequestList as never, { live: group }));
     expect(many).toContain('Review in Share');
     expect(many).toContain('Answer once the session reconnects.');
@@ -388,8 +471,22 @@ describe('the waiting room', () => {
   });
 
   it('numbers guests who share a name, in the order they arrived, across those waiting and those in the session (#1796)', () => {
-    const admitted = (displayName: string, guestId: string) => ({ guestId, displayName, status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true });
-    const live = active('/sites/acme#1', 'run-1', [admitted('Clara Copy', 'g1'), pending('Ann', 'g2'), admitted('clara copy', 'g3'), pending('Clara Copy (2)', 'g4'), pending('Clara Copy', 'g5')]);
+    const admitted = (displayName: string, guestId: string) => ({
+      guestId,
+      displayName,
+      status: 'admitted',
+      role: 'collaborator',
+      guestExpiresAt: null,
+      colorSlot: 0,
+      connected: true
+    });
+    const live = active('/sites/acme#1', 'run-1', [
+      admitted('Clara Copy', 'g1'),
+      pending('Ann', 'g2'),
+      admitted('clara copy', 'g3'),
+      pending('Clara Copy (2)', 'g4'),
+      pending('Clara Copy', 'g5')
+    ]);
     // The first keeps the name; a number someone already goes by is skipped.
     expect([...distinctNames((live as unknown as { participants: Participant[] }).participants)]).toEqual([
       ['g1', 'Clara Copy'],
@@ -411,18 +508,43 @@ describe('the waiting room', () => {
   });
 
   it('tells two waiting guests with the same name apart (#1796)', () => {
-    const two = renderToStaticMarkup(createElement(join.JoinRequestList as never, { live: active('/sites/acme#1', 'run-1', [pending('Clara Copy', 'g1'), pending('Clara Copy', 'g2')]) }));
+    const two = renderToStaticMarkup(
+      createElement(join.JoinRequestList as never, {
+        live: active('/sites/acme#1', 'run-1', [pending('Clara Copy', 'g1'), pending('Clara Copy', 'g2')])
+      })
+    );
     expect(two).toContain('Clara Copy and Clara Copy (2)');
     // One left waiting, after the other was let in under the same name: its answers name it apart from the one in the session.
     const one = renderToStaticMarkup(
-      createElement(join.JoinRequestList as never, { live: active('/sites/acme#1', 'run-1', [{ guestId: 'g1', displayName: 'Clara Copy', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }, pending('Clara Copy', 'g2')]) })
+      createElement(join.JoinRequestList as never, {
+        live: active('/sites/acme#1', 'run-1', [
+          {
+            guestId: 'g1',
+            displayName: 'Clara Copy',
+            status: 'admitted',
+            role: 'viewer',
+            guestExpiresAt: null,
+            colorSlot: 0,
+            connected: true
+          },
+          pending('Clara Copy', 'g2')
+        ])
+      })
     );
     expect(one).toContain('<strong>Clara Copy (2)</strong> wants to join');
     expect(one).toContain('aria-label="Answer Clara Copy (2)"');
   });
 
   it('shows nothing when nobody waits', () => {
-    expect(renderToStaticMarkup(createElement(join.JoinRequestList as never, { live: active('/sites/acme#1', 'run-1', [{ guestId: 'g2', displayName: 'Quill', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }]) }))).toBe('');
+    expect(
+      renderToStaticMarkup(
+        createElement(join.JoinRequestList as never, {
+          live: active('/sites/acme#1', 'run-1', [
+            { guestId: 'g2', displayName: 'Quill', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }
+          ])
+        })
+      )
+    ).toBe('');
   });
 });
 
@@ -438,18 +560,50 @@ describe('the others on the canvas (#768)', () => {
     canvas = await import(/* @vite-ignore */ CANVAS_MARKS_PATH);
   });
   const WS = '/sites/acme#1';
-  const admittedGuest = (guestId: string, displayName: string, role: 'viewer' | 'collaborator', colorSlot: number, connected = true) => ({ guestId, displayName, status: 'admitted', role, guestExpiresAt: null, colorSlot, connected });
+  const admittedGuest = (guestId: string, displayName: string, role: 'viewer' | 'collaborator', colorSlot: number, connected = true) => ({
+    guestId,
+    displayName,
+    status: 'admitted',
+    role,
+    guestExpiresAt: null,
+    colorSlot,
+    connected
+  });
   const ann = admittedGuest('g1', 'Ann', 'collaborator', 0);
   const bea = admittedGuest('g2', 'Bea', 'viewer', 1);
   const cid = admittedGuest('g3', 'Cid', 'collaborator', 2, false);
-  const heading = (pageId: string) => ({ owner: { kind: 'page' as const, id: pageId }, instancePath: [], nodeId: state.pages[pageId].rootIds[0] });
-  const second = (pageId: string) => ({ owner: { kind: 'page' as const, id: pageId }, instancePath: [], nodeId: state.pages[pageId].rootIds[1] });
+  const heading = (pageId: string) => ({
+    owner: { kind: 'page' as const, id: pageId },
+    instancePath: [],
+    nodeId: state.pages[pageId].rootIds[0]
+  });
+  const second = (pageId: string) => ({
+    owner: { kind: 'page' as const, id: pageId },
+    instancePath: [],
+    nodeId: state.pages[pageId].rootIds[1]
+  });
   const header = { owner: { kind: 'shell' as const, id: 'header' }, instancePath: [], nodeId: state.site.shell.header.rootIds[0] };
   const aboutPath = state.pages[aboutId].route;
-  const on = (pageId: string, selection: unknown = null): Presence => ({ pageId, viewportWidth: 1280, selection: selection as Presence['selection'], previewPath: state.pages[pageId].route });
-  const presence = (over: Record<string, unknown> = {}) => ({ workspaceKey: WS, runId: 'run-1', guests: {}, spotlights: {}, activity: {}, ...over });
+  const on = (pageId: string, selection: unknown = null): Presence => ({
+    pageId,
+    viewportWidth: 1280,
+    selection: selection as Presence['selection'],
+    previewPath: state.pages[pageId].route
+  });
+  const presence = (over: Record<string, unknown> = {}) => ({
+    workspaceKey: WS,
+    runId: 'run-1',
+    guests: {},
+    spotlights: {},
+    activity: {},
+    ...over
+  });
   const pointAt = (previewPath: string, target: unknown = null, seq = 1) => ({ seq, spotlight: { previewPath, target, x: 0.5, y: 0.25 } });
-  const hosting = (livePresence: unknown, participants: Array<Record<string, unknown>> = [ann, bea, cid], liveState: LiveHostState = active(WS, 'run-1', participants)) => ({ live: liveState, livePresence, snapshot: snap(WS), remote: { phase: 'idle', ended: null }, remotePresence: null });
+  const hosting = (
+    livePresence: unknown,
+    participants: Array<Record<string, unknown>> = [ann, bea, cid],
+    liveState: LiveHostState = active(WS, 'run-1', participants)
+  ) => ({ live: liveState, livePresence, snapshot: snap(WS), remote: { phase: 'idle', ended: null }, remotePresence: null });
   const here = (pageId: string) => ({ pageId, previewPath: state.pages[pageId].route });
 
   it('keeps where the collaborators are for the session shown, and forgets it with that session', () => {
@@ -466,8 +620,16 @@ describe('the others on the canvas (#768)', () => {
   });
 
   it('shows connected collaborators where they are, viewers only by their spotlights, and nobody while reconnecting', () => {
-    const at = presence({ guests: { g1: on(homeId, heading(homeId)), g2: on(homeId), g3: on(homeId) }, spotlights: { g2: pointAt('/') }, activity: { g3: { seq: 1, target: null } } });
-    expect(marks.livePeers(hosting(at)).map((p: { key: string; color: number; presence: unknown; spotlight: unknown }) => [p.key, p.color, !!p.presence, !!p.spotlight])).toEqual([
+    const at = presence({
+      guests: { g1: on(homeId, heading(homeId)), g2: on(homeId), g3: on(homeId) },
+      spotlights: { g2: pointAt('/') },
+      activity: { g3: { seq: 1, target: null } }
+    });
+    expect(
+      marks
+        .livePeers(hosting(at))
+        .map((p: { key: string; color: number; presence: unknown; spotlight: unknown }) => [p.key, p.color, !!p.presence, !!p.spotlight])
+    ).toEqual([
       ['g1', 0, true, false],
       ['g2', 1, false, true]
     ]);
@@ -479,7 +641,9 @@ describe('the others on the canvas (#768)', () => {
   it('outlines a collaborator’s selection on the page shown, or its header, and nothing gone or elsewhere', () => {
     const peers = (sel: unknown, pageId = homeId) => marks.livePeers(hosting(presence({ guests: { g1: on(pageId, sel) } })));
     const one = marks.canvasMarks(state, here(homeId), peers(heading(homeId)));
-    expect(one.marks).toEqual([expect.objectContaining({ kind: 'selection', peer: 'g1', who: 'Ann', color: 0, ref: heading(homeId), editing: false })]);
+    expect(one.marks).toEqual([
+      expect.objectContaining({ kind: 'selection', peer: 'g1', who: 'Ann', color: 0, ref: heading(homeId), editing: false })
+    ]);
     expect(one.away).toEqual([]);
     // The canvas on another page shows nothing of hers.
     expect(marks.canvasMarks(state, here(aboutId), peers(heading(homeId))).marks).toEqual([]);
@@ -488,12 +652,33 @@ describe('the others on the canvas (#768)', () => {
     expect(marks.canvasMarks(state, here(homeId), peers(header, aboutId)).marks).toEqual([]);
     // Something no longer in the project, or named by an inherited key, is outlined nowhere.
     expect(marks.canvasMarks(state, here(homeId), peers({ ...heading(homeId), nodeId: 'n_gone' })).marks).toEqual([]);
-    expect(marks.canvasMarks(state, { pageId: 'toString', previewPath: '/' }, marks.livePeers(hosting(presence({ guests: { g1: { ...on(homeId), pageId: 'toString', selection: { owner: { kind: 'page', id: 'toString' }, instancePath: [], nodeId: 'constructor' } } } })))).marks).toEqual([]);
+    expect(
+      marks.canvasMarks(
+        state,
+        { pageId: 'toString', previewPath: '/' },
+        marks.livePeers(
+          hosting(
+            presence({
+              guests: {
+                g1: {
+                  ...on(homeId),
+                  pageId: 'toString',
+                  selection: { owner: { kind: 'page', id: 'toString' }, instancePath: [], nodeId: 'constructor' }
+                }
+              }
+            })
+          )
+        )
+      ).marks
+    ).toEqual([]);
   });
 
   it('says a collaborator is editing what it selected, and outlines an edit of something else on its own', () => {
-    const peersWith = (target: unknown) => marks.livePeers(hosting(presence({ guests: { g1: on(homeId, heading(homeId)) }, activity: { g1: { seq: 7, target } } })));
-    expect(marks.canvasMarks(state, here(homeId), peersWith(heading(homeId))).marks).toEqual([expect.objectContaining({ kind: 'selection', editing: true })]);
+    const peersWith = (target: unknown) =>
+      marks.livePeers(hosting(presence({ guests: { g1: on(homeId, heading(homeId)) }, activity: { g1: { seq: 7, target } } })));
+    expect(marks.canvasMarks(state, here(homeId), peersWith(heading(homeId))).marks).toEqual([
+      expect.objectContaining({ kind: 'selection', editing: true })
+    ]);
     const apart = marks.canvasMarks(state, here(homeId), peersWith(second(homeId))).marks;
     expect(apart.map((m: { kind: string; editing: boolean }) => [m.kind, m.editing])).toEqual([
       ['selection', false],
@@ -501,32 +686,71 @@ describe('the others on the canvas (#768)', () => {
     ]);
     expect(apart[1].key).toBe('edit:g1:7');
     // An edit of several elements at once says so on the collaborator's selection; one of another page shows here on nothing.
-    expect(marks.canvasMarks(state, here(homeId), peersWith(null)).marks).toEqual([expect.objectContaining({ kind: 'selection', editing: true, seq: 7 })]);
-    expect(marks.canvasMarks(state, here(homeId), peersWith(heading(aboutId))).marks).toEqual([expect.objectContaining({ kind: 'selection', editing: false, seq: 0 })]);
+    expect(marks.canvasMarks(state, here(homeId), peersWith(null)).marks).toEqual([
+      expect.objectContaining({ kind: 'selection', editing: true, seq: 7 })
+    ]);
+    expect(marks.canvasMarks(state, here(homeId), peersWith(heading(aboutId))).marks).toEqual([
+      expect.objectContaining({ kind: 'selection', editing: false, seq: 0 })
+    ]);
     // An edit with no selection of theirs here still outlines what it changed.
-    const editOnly = marks.livePeers(hosting(presence({ guests: { g1: on(aboutId) }, activity: { g1: { seq: 8, target: second(homeId) } } })));
-    expect(marks.canvasMarks(state, here(homeId), editOnly).marks).toEqual([expect.objectContaining({ kind: 'edit', ref: second(homeId), seq: 8 })]);
+    const editOnly = marks.livePeers(
+      hosting(presence({ guests: { g1: on(aboutId) }, activity: { g1: { seq: 8, target: second(homeId) } } }))
+    );
+    expect(marks.canvasMarks(state, here(homeId), editOnly).marks).toEqual([
+      expect.objectContaining({ kind: 'edit', ref: second(homeId), seq: 8 })
+    ]);
   });
 
   it('rings a spotlight on the place shown, and offers the page of one pointed at elsewhere', () => {
     const peersWith = (spot: unknown) => marks.livePeers(hosting(presence({ spotlights: { g2: spot } })));
     const at = marks.canvasMarks(state, here(homeId), peersWith(pointAt('/', heading(homeId), 4)));
-    expect(at.marks).toEqual([expect.objectContaining({ key: 'spot:g2:4', kind: 'spotlight', who: 'Bea', color: 1, ref: heading(homeId), point: { x: 0.5, y: 0.25 } })]);
+    expect(at.marks).toEqual([
+      expect.objectContaining({
+        key: 'spot:g2:4',
+        kind: 'spotlight',
+        who: 'Bea',
+        color: 1,
+        ref: heading(homeId),
+        point: { x: 0.5, y: 0.25 }
+      })
+    ]);
     // An element the host's project does not have rings the point instead.
-    expect(marks.canvasMarks(state, here(homeId), peersWith(pointAt('/', { ...heading(homeId), nodeId: 'n_gone' }))).marks[0]).toMatchObject({ ref: null, point: { x: 0.5, y: 0.25 } });
+    expect(
+      marks.canvasMarks(state, here(homeId), peersWith(pointAt('/', { ...heading(homeId), nodeId: 'n_gone' }))).marks[0]
+    ).toMatchObject({ ref: null, point: { x: 0.5, y: 0.25 } });
     const elsewhere = marks.canvasMarks(state, here(homeId), peersWith(pointAt(aboutPath)));
     expect(elsewhere.marks).toEqual([]);
     expect(elsewhere.away).toEqual([expect.objectContaining({ who: 'Bea', pageId: aboutId, place: 'About' })]);
-    expect(marks.canvasMarks(state, here(homeId), peersWith(pointAt('/no-such-page/'))).away).toEqual([expect.objectContaining({ pageId: null, place: '/no-such-page/' })]);
+    expect(marks.canvasMarks(state, here(homeId), peersWith(pointAt('/no-such-page/'))).away).toEqual([
+      expect.objectContaining({ pageId: null, place: '/no-such-page/' })
+    ]);
     // A query (a search, a link's tracking) is the same page.
     expect(marks.canvasMarks(state, here(homeId), peersWith(pointAt('/?q=blue'))).marks).toHaveLength(1);
     expect(marks.canvasMarks(state, { pageId: homeId, previewPath: '/?utm=x' }, peersWith(pointAt('/'))).marks).toHaveLength(1);
-    expect(marks.canvasMarks(state, here(homeId), peersWith(pointAt(`${aboutPath}?utm_source=invite`))).away).toEqual([expect.objectContaining({ pageId: aboutId, place: 'About' })]);
+    expect(marks.canvasMarks(state, here(homeId), peersWith(pointAt(`${aboutPath}?utm_source=invite`))).away).toEqual([
+      expect.objectContaining({ pageId: aboutId, place: 'About' })
+    ]);
   });
 
   it('shows a remote shell the host and the other connected collaborators, never itself, and nobody while it reconnects', () => {
-    const remote = { phase: 'admitted', joinId: 'join-1', guestId: 'g1', role: 'collaborator', hostConnected: true, reconnecting: false, participants: [ann, admittedGuest('g4', 'Dee', 'collaborator', 3), bea, cid] };
-    const shell = (over: Record<string, unknown> = {}, remotePresence: unknown = { joinId: 'join-1', host: on(homeId, header), guests: { g4: on(homeId, heading(homeId)), g1: on(homeId) }, activity: { g4: { seq: 2, target: null } } }) => ({
+    const remote = {
+      phase: 'admitted',
+      joinId: 'join-1',
+      guestId: 'g1',
+      role: 'collaborator',
+      hostConnected: true,
+      reconnecting: false,
+      participants: [ann, admittedGuest('g4', 'Dee', 'collaborator', 3), bea, cid]
+    };
+    const shell = (
+      over: Record<string, unknown> = {},
+      remotePresence: unknown = {
+        joinId: 'join-1',
+        host: on(homeId, header),
+        guests: { g4: on(homeId, heading(homeId)), g1: on(homeId) },
+        activity: { g4: { seq: 2, target: null } }
+      }
+    ) => ({
       live: { phase: 'idle', lastError: null },
       livePresence: null,
       remote: { ...remote, ...over },
@@ -538,20 +762,41 @@ describe('the others on the canvas (#768)', () => {
       ['host', 'Host', 'host'],
       ['g4', 'Dee', 3]
     ]);
-    expect(marks.canvasMarks(state, here(homeId), peers).marks.map((m: { peer: string; editing: boolean }) => [m.peer, m.editing])).toEqual([
-      ['host', false],
-      ['g4', true]
-    ]);
+    expect(marks.canvasMarks(state, here(homeId), peers).marks.map((m: { peer: string; editing: boolean }) => [m.peer, m.editing])).toEqual(
+      [
+        ['host', false],
+        ['g4', true]
+      ]
+    );
     expect(marks.livePeers(shell({ reconnecting: true }))).toEqual([]);
     expect(marks.livePeers(shell({ hostConnected: false })).map((p: { key: string }) => p.key)).toEqual(['g4']);
-    expect(marks.livePeers(shell({}, { joinId: 'join-0', host: on(homeId), guests: {}, activity: {} })).map((p: { presence: unknown }) => p.presence)).toEqual([null, null]);
+    expect(
+      marks
+        .livePeers(shell({}, { joinId: 'join-0', host: on(homeId), guests: {}, activity: {} }))
+        .map((p: { presence: unknown }) => p.presence)
+    ).toEqual([null, null]);
   });
 
   it('draws each mark in its color with its name, and names a spotlight past the edge at that edge', () => {
-    const peers = marks.livePeers(hosting(presence({ guests: { g1: on(homeId, heading(homeId)) }, spotlights: { g2: pointAt('/', null, 9) } })));
+    const peers = marks.livePeers(
+      hosting(presence({ guests: { g1: on(homeId, heading(homeId)) }, spotlights: { g2: pointAt('/', null, 9) } }))
+    );
     const { marks: shown } = marks.canvasMarks(state, here(homeId), peers);
-    const toBox = (r: { x: number; y: number; width: number; height: number }) => ({ left: r.x, top: r.y, width: r.width, height: r.height });
-    const html = renderToStaticMarkup(createElement(canvas.PeerMarks, { marks: shown, boxes: { [shown[0].key]: { x: 10, y: 100, width: 200, height: 40 }, [shown[1].key]: { x: 50, y: 900, width: 0, height: 0 } }, toBox, width: 800, height: 600 }));
+    const toBox = (r: { x: number; y: number; width: number; height: number }) => ({
+      left: r.x,
+      top: r.y,
+      width: r.width,
+      height: r.height
+    });
+    const html = renderToStaticMarkup(
+      createElement(canvas.PeerMarks, {
+        marks: shown,
+        boxes: { [shown[0].key]: { x: 10, y: 100, width: 200, height: 40 }, [shown[1].key]: { x: 50, y: 900, width: 0, height: 0 } },
+        toBox,
+        width: 800,
+        height: 600
+      })
+    );
     expect(html).toContain('class="ov-peer selection"');
     expect(html).toContain('--peer:var(--peer-0)');
     expect(html).toContain('>Ann</span>');
@@ -559,11 +804,21 @@ describe('the others on the canvas (#768)', () => {
     expect(html).toMatch(/ov-peer-tags edge bottom[^>]*>.*↓ .*Bea/);
     // Two names past the same edge share its row, so neither hides the other.
     const two = [shown[1], { ...shown[1], key: 'spot:g3:1', peer: 'g3', who: 'Cid', color: 2 }];
-    const edgeHtml = renderToStaticMarkup(createElement(canvas.PeerMarks, { marks: two, boxes: { [two[0].key]: { x: 50, y: 900, width: 0, height: 0 }, 'spot:g3:1': { x: 400, y: 2000, width: 0, height: 0 } }, toBox, width: 800, height: 600 }));
+    const edgeHtml = renderToStaticMarkup(
+      createElement(canvas.PeerMarks, {
+        marks: two,
+        boxes: { [two[0].key]: { x: 50, y: 900, width: 0, height: 0 }, 'spot:g3:1': { x: 400, y: 2000, width: 0, height: 0 } },
+        toBox,
+        width: 800,
+        height: 600
+      })
+    );
     expect(edgeHtml.match(/ov-peer-tags edge bottom/g)).toHaveLength(1);
     expect(edgeHtml).toMatch(/↓ .*Bea.*↓ .*Cid/);
     // A mark the page has not measured is not drawn.
-    expect(renderToStaticMarkup(createElement(canvas.PeerMarks, { marks: shown, boxes: {}, toBox, width: 800, height: 600 }))).not.toContain('ov-peer ');
+    expect(
+      renderToStaticMarkup(createElement(canvas.PeerMarks, { marks: shown, boxes: {}, toBox, width: 800, height: 600 }))
+    ).not.toContain('ov-peer ');
     const away = [
       { key: 'away:g2:5', peer: 'g2', who: 'Bea', color: 1, seq: 5, pageId: aboutId, place: 'About' },
       { key: 'away:g3:3', peer: 'g3', who: 'Cid', color: 2, seq: 3, pageId: null, place: '/x/' }
@@ -577,10 +832,21 @@ describe('the others on the canvas (#768)', () => {
   });
 
   it('tracks what the canvas shows from the editor’s own state', () => {
-    store.setState({ snapshot: snap(WS), live: active(WS, 'run-1', [ann]), livePresence: presence({ guests: { g1: on(homeId, heading(homeId)) } }), pageId: homeId });
+    store.setState({
+      snapshot: snap(WS),
+      live: active(WS, 'run-1', [ann]),
+      livePresence: presence({ guests: { g1: on(homeId, heading(homeId)) } }),
+      pageId: homeId
+    });
     const now = canvas.marksNow(store.getState());
     expect(now.marks.map((m: { key: string }) => m.key)).toEqual([`sel:g1:${JSON.stringify(heading(homeId))}`]);
-    expect(canvas.trackedMarks(state, now.marks)).toEqual([{ key: now.marks[0].key, desc: expect.objectContaining({ ctx: expect.stringMatching(new RegExp(`^page:${homeId}(\\||$)`)) }), point: null }]);
+    expect(canvas.trackedMarks(state, now.marks)).toEqual([
+      {
+        key: now.marks[0].key,
+        desc: expect.objectContaining({ ctx: expect.stringMatching(new RegExp(`^page:${homeId}(\\||$)`)) }),
+        point: null
+      }
+    ]);
     // Under a workspace that covers the canvas (SEO), a spotlight on the page beneath is somewhere to go to.
     store.setState({ livePresence: presence({ spotlights: { g1: pointAt('/') } }), leftTab: 'seo' });
     const covered = canvas.marksNow(store.getState());
@@ -591,8 +857,24 @@ describe('the others on the canvas (#768)', () => {
 });
 
 describe('the host’s AI for a collaborator (#1805)', () => {
-  const openai = (configured: boolean): ProviderStatus => ({ id: 'openai', label: 'OpenAI', configured, source: configured ? 'stored' : null, storage: 'local-file', models: [] });
-  const local = (ok: boolean, stage?: string) => ({ id: 'local', label: 'Local', configured: true, source: null, storage: 'local-file', models: [], check: { ok, at: 1, ...(stage ? { stage } : {}) } }) as never;
+  const openai = (configured: boolean): ProviderStatus => ({
+    id: 'openai',
+    label: 'OpenAI',
+    configured,
+    source: configured ? 'stored' : null,
+    storage: 'local-file',
+    models: []
+  });
+  const local = (ok: boolean, stage?: string) =>
+    ({
+      id: 'local',
+      label: 'Local',
+      configured: true,
+      source: null,
+      storage: 'local-file',
+      models: [],
+      check: { ok, at: 1, ...(stage ? { stage } : {}) }
+    }) as never;
   const chosen = (provider: string) => ({ ai: { provider } }) as never;
 
   it('says why this computer’s AI can’t take a collaborator’s requests, as Chat would', () => {
@@ -602,7 +884,9 @@ describe('the host’s AI for a collaborator (#1805)', () => {
     expect(hostAiProblem([openai(true)], chosen('openai'))).toBeNull();
     expect(hostAiProblem([openai(false)], chosen('openai'))).toContain('Connect an AI provider');
     // AI features off here (#3385): no request of a collaborator's is taken, whatever is set up.
-    expect(hostAiProblem([openai(true)], { ai: { provider: 'openai', enabled: false } } as never)).toBe('AI features are off in App settings, so collaborators can’t use AI.');
+    expect(hostAiProblem([openai(true)], { ai: { provider: 'openai', enabled: false } } as never)).toBe(
+      'AI features are off in App settings, so collaborators can’t use AI.'
+    );
     // A local server that failed its last check, however it failed (its model list, or a request's first word).
     expect(hostAiProblem([openai(true), local(false)], chosen('local'))).toContain('local AI server');
     expect(hostAiProblem([openai(true), local(false, 'chat')], chosen('local'))).toContain('local AI server');
@@ -612,10 +896,28 @@ describe('the host’s AI for a collaborator (#1805)', () => {
   it('can’t be turned on while no AI provider is set up here, and points to Settings; one already on can still be turned off', async () => {
     const { GuestAi } = (await import(/* @vite-ignore */ SHARE_PATH)) as { GuestAi: (props: Record<string, unknown>) => unknown };
     const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
-    const guest = { guestId: 'g1', displayName: 'Ann', status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true };
+    const guest = {
+      guestId: 'g1',
+      displayName: 'Ann',
+      status: 'admitted',
+      role: 'collaborator',
+      guestExpiresAt: null,
+      colorSlot: 0,
+      connected: true
+    };
     const render = (allowed: boolean) =>
       renderToStaticMarkup(
-        createElement(store.StoreViewContext.Provider, { value: view }, createElement(GuestAi as never, { run: { workspaceKey: '/sites/acme#1', runId: 'run-1' }, live: { ...active(), ai: { g1: { allowed, turnLimit: 3, turnsUsed: 0 } } }, guest, disabled: false, go: async () => undefined }))
+        createElement(
+          store.StoreViewContext.Provider,
+          { value: view },
+          createElement(GuestAi as never, {
+            run: { workspaceKey: '/sites/acme#1', runId: 'run-1' },
+            live: { ...active(), ai: { g1: { allowed, turnLimit: 3, turnsUsed: 0 } } },
+            guest,
+            disabled: false,
+            go: async () => undefined
+          })
+        )
       );
     const switchOf = (html: string) => html.match(/<[a-z]+[^>]*role="switch"[^>]*>/)![0];
     store.setState({ providers: [openai(false)], settings: chosen('openai') });

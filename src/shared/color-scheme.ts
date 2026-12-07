@@ -22,7 +22,9 @@ export function colorSchemeMode(tokens: Pick<TokensDoc, 'colorSchemeMode'> | und
 export const hasDarkPalette = (tokens: Pick<TokensDoc, 'colorSchemeMode'> | undefined): boolean => colorSchemeMode(tokens) !== 'single';
 
 const refOf = (v: unknown): string | null =>
-  v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { token?: unknown }).token === 'string' && Object.keys(v).length === 1 ? (v as { token: string }).token : null;
+  v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { token?: unknown }).token === 'string' && Object.keys(v).length === 1
+    ? (v as { token: string }).token
+    : null;
 
 /**
  * A stored dark colour the palette can use: a colour editing accepts, or a link. Anything else (a hand edit) is left
@@ -78,7 +80,7 @@ const MAX_CHROMA = 0.1;
 export function resolvedCss(tokens: readonly TokenDef[], id: string): string | null {
   const byId = new Map(tokens.map((t) => [t.id, t]));
   const seen = new Set<string>();
-  for (let cur: string | null = id; cur; ) {
+  for (let cur: string | null = id; cur;) {
     if (seen.has(cur)) return null;
     seen.add(cur);
     const v: unknown = byId.get(cur)?.value;
@@ -115,7 +117,11 @@ const mirrored = (L: number) => Math.min(0.96, Math.max(0.12, 1.1 - L));
  * hue spoils one, the palette is made again without links, then without hue; what still fails shows in Site styles.
  * Pure and deterministic, so the same light palette always makes the same dark one.
  */
-export function deriveDarkPalette(light: readonly TokenDef[], themeDefaults: readonly TokenDef[], pairs: readonly ContrastPair[] = []): Record<string, DarkColorValue> {
+export function deriveDarkPalette(
+  light: readonly TokenDef[],
+  themeDefaults: readonly TokenDef[],
+  pairs: readonly ContrastPair[] = []
+): Record<string, DarkColorValue> {
   const themeIds = new Set(themeDefaults.filter((t) => t.group === 'color').map((t) => t.id));
   const colors = light.filter((t) => t.group === 'color' && themeIds.has(t.id));
   /**
@@ -138,7 +144,8 @@ export function deriveDarkPalette(light: readonly TokenDef[], themeDefaults: rea
     }
     return out;
   };
-  const readable = (dark: Record<string, DarkColorValue>) => !evaluatePairs(withDarkPalette([...light], dark), pairs).some((r) => r.status === 'fail');
+  const readable = (dark: Record<string, DarkColorValue>) =>
+    !evaluatePairs(withDarkPalette([...light], dark), pairs).some((r) => r.status === 'fail');
   const tries = [attempt(true, MAX_CHROMA), attempt(false, MAX_CHROMA), attempt(false, 0)];
   return tries.find(readable) ?? tries[tries.length - 1];
 }

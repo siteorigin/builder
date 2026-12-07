@@ -53,7 +53,11 @@ async function shot(state, check, themes = BOTH, { full = false, menu = false } 
     // A menu stays open and is drawn outside the dock, so the pointer stays put and the picture takes in its edge.
     if (!menu) await win.mouse.move(700, 1190);
     await pause(200);
-    const visible = await (menu ? win : win.locator('.dock')).locator(check).first().isVisible().catch(() => false);
+    const visible = await (menu ? win : win.locator('.dock'))
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     if (full) await win.screenshot({ path });
@@ -69,7 +73,25 @@ async function shot(state, check, themes = BOTH, { full = false, menu = false } 
 async function sections(mode) {
   await win.evaluate((m) => {
     for (const k of Object.keys(localStorage)) if (k.startsWith('section:')) localStorage.removeItem(k);
-    if (m === 'open') for (const id of ['content', 'style', 'component', 'advanced', 'part-content', 'part-style', 'prim-content', 'prim-style', 'prim-actions', 'prim-advanced', 'page-basic', 'page-seo', 'page-adv', 'def-content', 'def-style']) localStorage.setItem(`section:${id}`, '1');
+    if (m === 'open')
+      for (const id of [
+        'content',
+        'style',
+        'component',
+        'advanced',
+        'part-content',
+        'part-style',
+        'prim-content',
+        'prim-style',
+        'prim-actions',
+        'prim-advanced',
+        'page-basic',
+        'page-seo',
+        'page-adv',
+        'def-content',
+        'def-style'
+      ])
+        localStorage.setItem(`section:${id}`, '1');
   }, mode);
 }
 
@@ -97,7 +119,10 @@ async function pickCardTitle() {
 
 // ---- Project ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -148,7 +173,10 @@ await shot('part-card-all', '.insp-head', LIGHT);
 await clearSelection();
 
 // ---- The shared header ----
-await frame.locator('header').first().click({ position: { x: 4, y: 4 } });
+await frame
+  .locator('header')
+  .first()
+  .click({ position: { x: 4, y: 4 } });
 await pause(800);
 await shot('shell-header', '.insp-scope.shared, .scope-note.shared', LIGHT);
 await clearSelection();
@@ -205,16 +233,24 @@ async function until(check, what, ms = 30000) {
   }
 }
 const applyOps = (operations, label) =>
-  win.evaluate(async ({ operations, label }) => {
-    const r = await window.builder.project.apply({ operations }, { label });
-    if (!r.ok) throw new Error(JSON.stringify(r.error));
-  }, { operations, label });
+  win.evaluate(
+    async ({ operations, label }) => {
+      const r = await window.builder.project.apply({ operations }, { label });
+      if (!r.ok) throw new Error(JSON.stringify(r.error));
+    },
+    { operations, label }
+  );
 /** The home page's sections as Layers names them, with their IDs. */
 const homeSections = () =>
   win.evaluate(async () => {
     const { state } = await window.builder.project.snapshot();
     const page = state.pages[state.site.homePageId];
-    return { pageId: page.id, sections: Object.values(page.nodes).filter((n) => n.kind === 'instance').map((n) => ({ id: n.id, name: n.name ?? state.components[n.definitionId]?.name })) };
+    return {
+      pageId: page.id,
+      sections: Object.values(page.nodes)
+        .filter((n) => n.kind === 'instance')
+        .map((n) => ({ id: n.id, name: n.name ?? state.components[n.definitionId]?.name }))
+    };
   });
 const layerRow = (name) => win.locator('.list-item', { hasText: name }).first();
 
@@ -270,7 +306,10 @@ async function insertNamed(name, query) {
   await openRail('Insert');
   const search = win.getByLabel('Search items to add');
   await search.fill(query);
-  await until(async () => (await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()).startsWith(name), `the ${name} result`);
+  await until(
+    async () => (await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()).startsWith(name),
+    `the ${name} result`
+  );
   await search.press('Enter');
   await win.locator('#dock-panel-inspect .insp-name h3', { hasText: name }).waitFor({ timeout: 30000 });
   await pause(900);
@@ -287,7 +326,17 @@ await shot('instance-form', '.insp-head', BOTH);
 // A name long enough to clip, on the section just added.
 const LONG_NAME = 'Spring open studio enquiries and workshop bookings form';
 const home = await homeSections();
-await applyOps([{ type: 'node.rename', owner: { kind: 'page', id: home.pageId }, nodeId: home.sections.find((x) => x.name === 'Contact form').id, name: LONG_NAME }], 'Seed long name');
+await applyOps(
+  [
+    {
+      type: 'node.rename',
+      owner: { kind: 'page', id: home.pageId },
+      nodeId: home.sections.find((x) => x.name === 'Contact form').id,
+      name: LONG_NAME
+    }
+  ],
+  'Seed long name'
+);
 await pause(500);
 await shot('long-name', `.insp-name h3[title="${LONG_NAME}"]`, LIGHT);
 await clearSelection();

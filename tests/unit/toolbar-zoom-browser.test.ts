@@ -52,10 +52,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'toolbar-zoom', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'toolbar-zoom',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -152,17 +168,49 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
   // 1600px window, which has Windows's full toolbar beside its caption buttons.
   // Every 4px from the 1100px window down to 207% of it, so each place a group wraps is crossed.
   const widths = [1600, 1440, 1280, ...Array.from({ length: Math.floor((1100 - 531) / 4) + 1 }, (_, i) => 1100 - 4 * i), 531];
-  const snapshot = (conflicts: unknown[], shown = state) => ({ state: shown, revision: 1, workspaceKey: 'w1', conflicts, history: { canUndo: false, canRedo: false } });
+  const snapshot = (conflicts: unknown[], shown = state) => ({
+    state: shown,
+    revision: 1,
+    workspaceKey: 'w1',
+    conflicts,
+    history: { canUndo: false, canRedo: false }
+  });
   // The quiet state, the longest one ("AI is waiting for you", which lets the project name give way) and a conflict.
   const now = Date.now();
   const person = (guestId: string, displayName: string, status: string) =>
-    status === 'admitted' ? { guestId, displayName, status, role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true } : { guestId, displayName, status };
+    status === 'admitted'
+      ? { guestId, displayName, status, role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true }
+      : { guestId, displayName, status };
   const hosting = {
-    ...{ phase: 'active', workspaceKey: 'w1', runId: 'run-1', roomId: 'abcdefghijkmnpqrstuvwxyz', inviteUrl: 'http://relay.test/s/abcdefghijkmnpqrstuvwxyz', projectName: 'Harbour Lane Studio' },
-    ...{ duration: '2h', startedAt: now, expiresAt: now + 2 * 3600_000, relayClockOffsetMs: 0, locked: true, previewReady: true, lastError: null },
-    participants: [person('g1', 'Ann', 'admitted'), person('g2', 'Bo', 'admitted'), person('g3', 'Cy', 'pending'), person('g4', 'Di', 'pending')]
+    ...{
+      phase: 'active',
+      workspaceKey: 'w1',
+      runId: 'run-1',
+      roomId: 'abcdefghijkmnpqrstuvwxyz',
+      inviteUrl: 'http://relay.test/s/abcdefghijkmnpqrstuvwxyz',
+      projectName: 'Harbour Lane Studio'
+    },
+    ...{
+      duration: '2h',
+      startedAt: now,
+      expiresAt: now + 2 * 3600_000,
+      relayClockOffsetMs: 0,
+      locked: true,
+      previewReady: true,
+      lastError: null
+    },
+    participants: [
+      person('g1', 'Ann', 'admitted'),
+      person('g2', 'Bo', 'admitted'),
+      person('g3', 'Cy', 'pending'),
+      person('g4', 'Di', 'pending')
+    ]
   };
-  const conflict: ProjectSnapshot['conflicts'][number] = { path: 'siteorigin/site.json', reason: 'Changed outside SiteOrigin Builder', kind: 'canonical' };
+  const conflict: ProjectSnapshot['conflicts'][number] = {
+    path: 'siteorigin/site.json',
+    reason: 'Changed outside SiteOrigin Builder',
+    kind: 'canonical'
+  };
   const statuses: [string, string, Record<string, unknown>][] = [
     ['saved', 'Saved', { runStatus: null, snapshot: snapshot([]) }],
     ['asking', 'AI is waiting for you', { runStatus: 'awaiting-input', snapshot: snapshot([]) }],
@@ -170,7 +218,15 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     // Hosting a live session at its widest (#1342's fixture): timed, locked, people in it and more waiting.
     ['hosting', 'Saved', { snapshot: snapshot([]), liveClock: null, live: hosting }],
     // A working copy names its site too, beside the AI's longest state.
-    ['copy', 'AI is waiting for you', { runStatus: 'awaiting-input', live: { phase: 'idle', lastError: null }, snapshot: snapshot([], { ...state, manifest: { ...state.manifest, workingCopyName: 'Spring refresh' } }) }]
+    [
+      'copy',
+      'AI is waiting for you',
+      {
+        runStatus: 'awaiting-input',
+        live: { phase: 'idle', lastError: null },
+        snapshot: snapshot([], { ...state, manifest: { ...state.manifest, workingCopyName: 'Spring refresh' } })
+      }
+    ]
   ];
 
   it.each(['darwin', 'win32'])('keeps every control apart and inside the window at every width (%s)', async (platform) => {
@@ -191,26 +247,41 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
         const lowest = Math.max(m.toolbar.bottom, ...m.controls.map((c) => c.bottom));
         if (m.workspace.top < lowest - 0.5) problems.push(`${at}: the editor's next row starts under the toolbar's controls`);
         // Off macOS the menu button holds the bar's start, and on Windows the caption buttons its end (#1355).
-        const chrome: Rect[] = platform === 'win32' ? [{ name: 'the menu button', left: 10, right: 38, top: 12, bottom: 40 }, { name: 'the caption buttons', left: width - 138 * Math.min(1, width / 1100), right: width, top: 0, bottom: 52 * Math.min(1, width / 1100) }] : [];
+        const chrome: Rect[] =
+          platform === 'win32'
+            ? [
+                { name: 'the menu button', left: 10, right: 38, top: 12, bottom: 40 },
+                {
+                  name: 'the caption buttons',
+                  left: width - 138 * Math.min(1, width / 1100),
+                  right: width,
+                  top: 0,
+                  bottom: 52 * Math.min(1, width / 1100)
+                }
+              ]
+            : [];
         for (const a of m.controls) for (const c of chrome) if (overlaps(a, c)) problems.push(`${at}: ${a.name} is under ${c.name}`);
         for (let i = 0; i < m.controls.length; i++) {
           const a = m.controls[i];
-          if (a.left < -0.5 || a.right > width + 0.5) problems.push(`${at}: ${a.name} runs out of the window (${Math.round(a.left)} to ${Math.round(a.right)})`);
+          if (a.left < -0.5 || a.right > width + 0.5)
+            problems.push(`${at}: ${a.name} runs out of the window (${Math.round(a.left)} to ${Math.round(a.right)})`);
           for (const b of m.controls.slice(i + 1)) if (overlaps(a, b)) problems.push(`${at}: ${a.name} overlaps ${b.name}`);
         }
         // The crumbs' own floor is the overflow toolbar's; the compact one, at 100% zoom, gives the names whatever its
         // fixed tracks leave, as it always has.
         if (m.tier === 'overflow')
           for (const part of m.titleParts)
-          if (part.left < part.box.left - 0.5 || part.right > part.box.right + 0.5) problems.push(`${at}: the ${part.box.name}'s ${part.name} runs outside its button`);
-        if (m.tier === 'overflow' && !m.titleHits.every(Boolean)) problems.push(`${at}: a click on the page name or a crumb's chevron misses its button`);
+            if (part.left < part.box.left - 0.5 || part.right > part.box.right + 0.5)
+              problems.push(`${at}: the ${part.box.name}'s ${part.name} runs outside its button`);
+        if (m.tier === 'overflow' && !m.titleHits.every(Boolean))
+          problems.push(`${at}: a click on the page name or a crumb's chevron misses its button`);
       }
     }
     await page.context().close();
     expect(problems).toEqual([]);
   });
 
-  it("keeps the AI and the panels out of the bar and out of More, where the overflow toolbar has no room for them either (#2966)", async () => {
+  it('keeps the AI and the panels out of the bar and out of More, where the overflow toolbar has no room for them either (#2966)', async () => {
     const page = await open('win32', 1100);
     const set = (patch: unknown) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
     const frames = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
@@ -220,7 +291,8 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await set({ ...statuses.find(([s]) => s === 'hosting')![2], snapshot: snapshot([], dual), aiOpen: false });
     await frames();
     expect(await page.locator('.toolbar').getAttribute('data-tier')).toBe('overflow');
-    for (const name of ['AI', 'Sidebar', 'Right panel']) expect(await page.locator('.toolbar').getByRole('button', { name, exact: true }).count(), name).toBe(0);
+    for (const name of ['AI', 'Sidebar', 'Right panel'])
+      expect(await page.locator('.toolbar').getByRole('button', { name, exact: true }).count(), name).toBe(0);
     await page.locator('.toolbar-more').click();
     expect(await page.getByRole('menuitem', { name: /AI/ }).count()).toBe(0);
     expect(await page.getByRole('menuitem', { name: /sidebar|panel/i }).count()).toBe(0);

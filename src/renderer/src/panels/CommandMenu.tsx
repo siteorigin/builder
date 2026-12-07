@@ -5,14 +5,108 @@ import { runsOnNode } from '@shared/deploy-target';
 import { integrationKeywords } from '@shared/integrations';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AppWindow, Building2, ShoppingBag, Image as ImageIcon, Settings2, Type, ArrowRightLeft, Keyboard, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Library, Link2, Newspaper, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, EyeOff, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft, PanelTop, LockOpen, FileDown } from 'lucide-react';
+import {
+  AppWindow,
+  Building2,
+  ShoppingBag,
+  Image as ImageIcon,
+  Settings2,
+  Type,
+  ArrowRightLeft,
+  Keyboard,
+  BadgeCheck,
+  Bot,
+  Code2,
+  Globe,
+  Languages,
+  PlugZap,
+  Server,
+  SearchCode,
+  MessageSquareText,
+  FileQuestion,
+  ShieldCheck,
+  BookmarkPlus,
+  FileImage,
+  ListChecks,
+  ListTodo,
+  Radio,
+  SquareDashed,
+  ChevronDown,
+  ClipboardCopy,
+  ClipboardPaste,
+  Code,
+  Component,
+  FileCode2,
+  FileText,
+  FolderOpen,
+  History,
+  Library,
+  Link2,
+  Newspaper,
+  Plus,
+  Redo2,
+  Replace,
+  Search,
+  SearchX,
+  TextSearch,
+  Undo2,
+  Settings,
+  Sparkles,
+  Upload,
+  X,
+  Palette,
+  Eye,
+  EyeOff,
+  LogOut,
+  Monitor,
+  NotebookPen,
+  PanelRight,
+  Smartphone,
+  Stethoscope,
+  Tablet,
+  House,
+  ListTree,
+  PanelLeft,
+  PanelTop,
+  LockOpen,
+  FileDown
+} from 'lucide-react';
 import { useDialogFocus, sendCommand } from '../components/ui';
 import { closeProject } from '../lib/leave';
-import { api, KEYBOARD_SHORTCUTS, projectHistory, setState, setViewport, toast, toggleRightPanel, toggleSidebar as toggleStoreSidebar, useStore } from '../store';
+import {
+  api,
+  KEYBOARD_SHORTCUTS,
+  projectHistory,
+  setState,
+  setViewport,
+  toast,
+  toggleRightPanel,
+  toggleSidebar as toggleStoreSidebar,
+  useStore
+} from '../store';
 import { focusWritingShown } from '../lib/focus-writing';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
-import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner, openFromMenu, openAddPage, importIntoSite, importReadBusy, IMPORT_READ_BUSY } from '../lib/actions';
+import {
+  insert,
+  revealSection,
+  selectPage,
+  askAiAbout,
+  aiConversationCommand,
+  aiChatMode,
+  openSeoChat,
+  setMode,
+  openSiteStyles,
+  openOutline,
+  openComponentStudio,
+  planLayers,
+  currentOwner,
+  openFromMenu,
+  openAddPage,
+  importIntoSite,
+  importReadBusy,
+  IMPORT_READ_BUSY
+} from '../lib/actions';
 import { showProjectTasks } from '../lib/project-tasks';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { shellMenus } from '@engine/tree';
@@ -36,7 +130,15 @@ import { contentMode, setContentMode } from '../lib/content-mode';
 import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { aiFeaturesOn, aiUnconnected } from '../lib/ai-features';
-import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteAiOffered, shellRole } from '../lib/remote-session';
+import {
+  confirmLeaveLive,
+  guestCommand,
+  guestInsertsOn,
+  guestReaches,
+  guestReachesOwner,
+  remoteAiOffered,
+  shellRole
+} from '../lib/remote-session';
 import { guestCanSend } from '@shared/seoHandoff';
 import type { ContentField } from '@shared/find-content';
 import { Tooltip } from '../components/Tooltip';
@@ -112,10 +214,34 @@ const SECTIONS: Array<{ id: Section; label: string }> = [
   // What is typed, handed to the AI chat (#2057): always last, after everything the search found.
   { id: 'ai', label: 'AI chat' }
 ];
-const sectionOf = (c: Cmd): Section => (c.id.startsWith('handoff:') ? 'ai' : c.onSite ? 'site' : c.group === 'Page' ? 'pages' : c.group === 'Content' ? 'content' : c.group === 'Insert' ? 'insert' : c.group === 'App' ? 'app' : 'commands');
+const sectionOf = (c: Cmd): Section =>
+  c.id.startsWith('handoff:')
+    ? 'ai'
+    : c.onSite
+      ? 'site'
+      : c.group === 'Page'
+        ? 'pages'
+        : c.group === 'Content'
+          ? 'content'
+          : c.group === 'Insert'
+            ? 'insert'
+            : c.group === 'App'
+              ? 'app'
+              : 'commands';
 /** What Enter does on this row, named in the footer: the command's own action, or what every row of its kind does. */
 const enterVerb = (c: Cmd) =>
-  c.action ?? (c.id === 'find:all' ? 'Open in Find and replace' : c.stay ? 'Show more' : c.onSite ? 'Show in editor' : c.id.startsWith('page:') ? 'Go to page' : c.id.startsWith('ins:') ? 'Insert' : c.label.replace(/…$/, ''));
+  c.action ??
+  (c.id === 'find:all'
+    ? 'Open in Find and replace'
+    : c.stay
+      ? 'Show more'
+      : c.onSite
+        ? 'Show in editor'
+        : c.id.startsWith('page:')
+          ? 'Go to page'
+          : c.id.startsWith('ins:')
+            ? 'Insert'
+            : c.label.replace(/…$/, ''));
 /** With nothing typed, the menu opens on a few of each kind, so it shows everything it can do in one view. */
 const REST_PAGES = 4;
 const REST_INSERTS = 2;
@@ -185,22 +311,34 @@ function toggleSidebar() {
 function TrailText({ trail, query, className }: { trail: Trail; query: string; className: string }) {
   return (
     <Tooltip label={`${trail.head}${trail.address ? ` (${trail.address})` : ''}${trail.tail}`} side="top">
-    <span className={className}>
-      <span className="cmdk-trail-head"><Marked text={trail.head} query={query} /></span>
-      {/* The brackets stand outside the part that gives way, so a long address never loses one of them. */}
-      {trail.address && <span className="cmdk-trail-sep">{' ('}</span>}
-      {trail.address && (
-        <span className="cmdk-trail-address" dir="rtl">
-          <bdi>
-            <Marked text={trail.address} query={query} />
-          </bdi>
+      <span className={className}>
+        <span className="cmdk-trail-head">
+          <Marked text={trail.head} query={query} />
         </span>
-      )}
-      {trail.address && <span className="cmdk-trail-sep">)</span>}
-      {/* A tail too long for the row gives up its start, so the field at its end stays readable; its separator never goes. */}
-      {trail.tail && <span className="cmdk-trail-sep" aria-hidden="true">{' › '}</span>}
-      {trail.tail && <span className="cmdk-trail-tail" dir="rtl"><bdi><Marked text={trail.tail.replace(/^ › /, '')} query={query} /></bdi></span>}
-    </span>
+        {/* The brackets stand outside the part that gives way, so a long address never loses one of them. */}
+        {trail.address && <span className="cmdk-trail-sep">{' ('}</span>}
+        {trail.address && (
+          <span className="cmdk-trail-address" dir="rtl">
+            <bdi>
+              <Marked text={trail.address} query={query} />
+            </bdi>
+          </span>
+        )}
+        {trail.address && <span className="cmdk-trail-sep">)</span>}
+        {/* A tail too long for the row gives up its start, so the field at its end stays readable; its separator never goes. */}
+        {trail.tail && (
+          <span className="cmdk-trail-sep" aria-hidden="true">
+            {' › '}
+          </span>
+        )}
+        {trail.tail && (
+          <span className="cmdk-trail-tail" dir="rtl">
+            <bdi>
+              <Marked text={trail.tail.replace(/^ › /, '')} query={query} />
+            </bdi>
+          </span>
+        )}
+      </span>
     </Tooltip>
   );
 }
@@ -218,33 +356,150 @@ const PANEL_WORDS: Record<string, string> = {
 /** Site settings' Site details fields (#2894), each opened from the menu at its field by its own name and the words people use for it. */
 const SITE_DETAILS_ROWS: { field: SiteDetailsField; label: string; keywords: string; icon: ReactElement }[] = [
   { field: 'name', label: 'Site name', keywords: 'site details website title brand rename', icon: <Type /> },
-  { field: 'description', label: 'Default search description', keywords: 'site details meta description summary search results tagline', icon: <FileText /> },
+  {
+    field: 'description',
+    label: 'Default search description',
+    keywords: 'site details meta description summary search results tagline',
+    icon: <FileText />
+  },
   { field: 'baseUrl', label: 'Public URL', keywords: 'site details web address domain base url canonical sitemap', icon: <Link2 /> },
   { field: 'language', label: 'Languages', keywords: 'site details language multilingual locale', icon: <Languages /> },
-  { field: 'direction', label: 'Text direction', keywords: 'site details rtl right to left ltr left to right arabic hebrew', icon: <ArrowRightLeft /> },
-  { field: 'languageSwitcher', label: 'Language switcher in the header', keywords: 'site details multilingual header menu link other languages', icon: <Languages /> },
-  { field: 'languageSelector', label: 'Language selector', keywords: 'site details multilingual bar above header choose language', icon: <Languages /> },
+  {
+    field: 'direction',
+    label: 'Text direction',
+    keywords: 'site details rtl right to left ltr left to right arabic hebrew',
+    icon: <ArrowRightLeft />
+  },
+  {
+    field: 'languageSwitcher',
+    label: 'Language switcher in the header',
+    keywords: 'site details multilingual header menu link other languages',
+    icon: <Languages />
+  },
+  {
+    field: 'languageSelector',
+    label: 'Language selector',
+    keywords: 'site details multilingual bar above header choose language',
+    icon: <Languages />
+  },
   { field: 'favicon', label: 'Favicon', keywords: 'site details browser tab icon', icon: <AppWindow /> },
-  { field: 'socialImage', label: 'Social sharing image', keywords: 'site details open graph og image link preview facebook twitter', icon: <ImageIcon /> },
+  {
+    field: 'socialImage',
+    label: 'Social sharing image',
+    keywords: 'site details open graph og image link preview facebook twitter',
+    icon: <ImageIcon />
+  },
   // Not named Publisher, so typing "Publish" still finds Publish first.
-  { field: 'identity', label: 'Who publishes the site', keywords: 'site details publisher published by organization person business logo publisher logo publisher photo search results profiles contact address telephone email hours schema', icon: <Building2 /> }
+  {
+    field: 'identity',
+    label: 'Who publishes the site',
+    keywords:
+      'site details publisher published by organization person business logo publisher logo publisher photo search results profiles contact address telephone email hours schema',
+    icon: <Building2 />
+  }
 ];
 
 /** Site settings' sections, each opened from the menu by its own name and the words people use for it (#1858, #2896). */
-const SITE_SECTIONS: { id: string; label: string; keywords: string; section: SiteSettingsSection; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' | 'host' }[] = [
-  { id: 'site-visibility', label: 'Site visibility', keywords: 'hide from search engines noindex unlisted staging intranet private x-robots-tag coming soon maintenance holding page under construction launch', section: 'site-visibility', icon: <EyeOff /> },
-  { id: 'site-verification', label: 'Search engine verification', keywords: 'google search console bing webmaster tools verify ownership site verification meta tag msvalidate', section: 'site-verification', icon: <BadgeCheck /> },
-  { id: 'site-integrations', label: 'Integrations', keywords: `${integrationKeywords()} scripts cookie consent banner`, section: 'site-integrations', icon: <PlugZap /> },
+const SITE_SECTIONS: {
+  id: string;
+  label: string;
+  keywords: string;
+  section: SiteSettingsSection;
+  focus?: string;
+  icon: ReactElement;
+  gate?: 'deployment' | 'endpoints' | 'host';
+}[] = [
+  {
+    id: 'site-visibility',
+    label: 'Site visibility',
+    keywords:
+      'hide from search engines noindex unlisted staging intranet private x-robots-tag coming soon maintenance holding page under construction launch',
+    section: 'site-visibility',
+    icon: <EyeOff />
+  },
+  {
+    id: 'site-verification',
+    label: 'Search engine verification',
+    keywords: 'google search console bing webmaster tools verify ownership site verification meta tag msvalidate',
+    section: 'site-verification',
+    icon: <BadgeCheck />
+  },
+  {
+    id: 'site-integrations',
+    label: 'Integrations',
+    keywords: `${integrationKeywords()} scripts cookie consent banner`,
+    section: 'site-integrations',
+    icon: <PlugZap />
+  },
   { id: 'site-code', label: 'Custom code', keywords: 'head html custom css snippet scripts embed', section: 'site-code', icon: <Code2 /> },
-  { id: 'site-search', label: 'Site search', keywords: 'upstash vector searchsocket semantic search box find visitors', section: 'site-search', icon: <SearchCode /> },
-  { id: 'site-agents', label: 'AI agents', keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers', section: 'site-agents', icon: <Bot /> },
-  { id: 'site-crawlers', label: 'Crawlers', keywords: 'robots.txt robots bots sitemap indexing', section: 'site-crawlers', icon: <Globe /> },
-  { id: 'site-shopify', label: 'Shopify store', keywords: 'shopify store shop ecommerce e-commerce products catalogue catalog cart checkout mock.shop demo storefront token', section: 'site-shopify', icon: <ShoppingBag />, gate: 'host' },
-  { id: 'site-deployment', label: 'Deployment', keywords: 'deploy site type node.js node server hosting static adapter build target', section: 'site-deployment', focus: SITE_TYPE_CONTROL, icon: <Server />, gate: 'deployment' },
-  { id: 'site-endpoints', label: 'API endpoints', keywords: 'api endpoints server functions', section: 'site-endpoints', icon: <ShieldCheck />, gate: 'endpoints' },
-  { id: 'site-visitor-text', label: 'Visitor text', keywords: 'translations wording labels messages strings copy', section: 'site-visitor-text', icon: <MessageSquareText /> },
-  { id: 'site-not-found', label: 'Not-found page', keywords: '404 not found error page missing', section: 'site-not-found', icon: <FileQuestion /> },
-  { id: 'redirects', label: 'Redirects', keywords: 'redirect old addresses urls moved pages 301 302 temporary', section: 'site-redirects', focus: '.so-redirect-form input, #site-redirects-add', icon: <ArrowRightLeft /> }
+  {
+    id: 'site-search',
+    label: 'Site search',
+    keywords: 'upstash vector searchsocket semantic search box find visitors',
+    section: 'site-search',
+    icon: <SearchCode />
+  },
+  {
+    id: 'site-agents',
+    label: 'AI agents',
+    keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers',
+    section: 'site-agents',
+    icon: <Bot />
+  },
+  {
+    id: 'site-crawlers',
+    label: 'Crawlers',
+    keywords: 'robots.txt robots bots sitemap indexing',
+    section: 'site-crawlers',
+    icon: <Globe />
+  },
+  {
+    id: 'site-shopify',
+    label: 'Shopify store',
+    keywords: 'shopify store shop ecommerce e-commerce products catalogue catalog cart checkout mock.shop demo storefront token',
+    section: 'site-shopify',
+    icon: <ShoppingBag />,
+    gate: 'host'
+  },
+  {
+    id: 'site-deployment',
+    label: 'Deployment',
+    keywords: 'deploy site type node.js node server hosting static adapter build target',
+    section: 'site-deployment',
+    focus: SITE_TYPE_CONTROL,
+    icon: <Server />,
+    gate: 'deployment'
+  },
+  {
+    id: 'site-endpoints',
+    label: 'API endpoints',
+    keywords: 'api endpoints server functions',
+    section: 'site-endpoints',
+    icon: <ShieldCheck />,
+    gate: 'endpoints'
+  },
+  {
+    id: 'site-visitor-text',
+    label: 'Visitor text',
+    keywords: 'translations wording labels messages strings copy',
+    section: 'site-visitor-text',
+    icon: <MessageSquareText />
+  },
+  {
+    id: 'site-not-found',
+    label: 'Not-found page',
+    keywords: '404 not found error page missing',
+    section: 'site-not-found',
+    icon: <FileQuestion />
+  },
+  {
+    id: 'redirects',
+    label: 'Redirects',
+    keywords: 'redirect old addresses urls moved pages 301 302 temporary',
+    section: 'site-redirects',
+    focus: '.so-redirect-form input, #site-redirects-add',
+    icon: <ArrowRightLeft />
+  }
 ];
 
 export function CommandMenu() {
@@ -293,7 +548,15 @@ export function CommandMenu() {
     const st = snap.state;
     const owner = currentOwner();
     const all: Cmd[] = [
-      ...pageChoices(st).map((p) => ({ id: `page:${p.id}`, verb: 'Go to ', label: `Go to ${p.title}`, detail: p.address, group: 'Page', icon: p.home ? <House /> : <FileText />, run: () => selectPage(p.id) })),
+      ...pageChoices(st).map((p) => ({
+        id: `page:${p.id}`,
+        verb: 'Go to ',
+        label: `Go to ${p.title}`,
+        detail: p.address,
+        group: 'Page',
+        icon: p.home ? <House /> : <FileText />,
+        run: () => selectPage(p.id)
+      })),
       // What the Insert panel offers, each saying where it would go (#174). Enter places it there again, as it is then.
       ...insertChoices(st, dev).map((e): Cmd => {
         const at = insertLanding(st, owner, selection, e.spec, slotTarget);
@@ -316,79 +579,477 @@ export function CommandMenu() {
       ...Object.values(st.components)
         .filter((d) => d.owner === 'project' && (dev || d.kind !== 'code'))
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
-        .map((d) => ({ id: `studio:${d.id}`, label: `Open ${d.name} in Component Studio`, keywords: 'component studio design variants edit everywhere', action: 'Open in Component Studio', group: 'Your components', icon: <SquareDashed />, run: () => void openComponentStudio(d.id) })),
+        .map((d) => ({
+          id: `studio:${d.id}`,
+          label: `Open ${d.name} in Component Studio`,
+          keywords: 'component studio design variants edit everywhere',
+          action: 'Open in Component Studio',
+          group: 'Your components',
+          icon: <SquareDashed />,
+          run: () => void openComponentStudio(d.id)
+        })),
       // The links in the shared header's menu, as Pages' options offer it (lib/edit-header-menu).
-      ...(!snap.readOnly && shellMenus(st, 'header').length ? [{ id: 'header-menu', label: 'Edit header menu…', keywords: 'navigation nav links shared header menu', action: 'Edit the links in the shared header’s menu', group: 'Edit', icon: <PanelTop />, run: () => editHeaderMenu() }] : []),
-      { id: 'newcomponent', label: 'Create component…', keywords: `new component reusable design${aiOn ? ' build ai' : ''}`, action: aiOn ? `Start a new component, blank or built by AI${noAi}` : 'Start a new component', group: 'Insert', icon: <Component />, run: () => setState({ modal: { kind: 'new-component' } }) },
+      ...(!snap.readOnly && shellMenus(st, 'header').length
+        ? [
+            {
+              id: 'header-menu',
+              label: 'Edit header menu…',
+              keywords: 'navigation nav links shared header menu',
+              action: 'Edit the links in the shared header’s menu',
+              group: 'Edit',
+              icon: <PanelTop />,
+              run: () => editHeaderMenu()
+            }
+          ]
+        : []),
+      {
+        id: 'newcomponent',
+        label: 'Create component…',
+        keywords: `new component reusable design${aiOn ? ' build ai' : ''}`,
+        action: aiOn ? `Start a new component, blank or built by AI${noAi}` : 'Start a new component',
+        group: 'Insert',
+        icon: <Component />,
+        run: () => setState({ modal: { kind: 'new-component' } })
+      },
       // Not "Open AI chat", which reads as the provider OpenAI's.
-      { id: 'ai', kbd: keyEdits ? undefined : askKey, label: 'AI chat', keywords: 'open show ask edit ai assistant', action: `Open the AI chat${noAi}`, group: 'AI', icon: <Sparkles />, run: () => askAiAbout(null) },
+      {
+        id: 'ai',
+        kbd: keyEdits ? undefined : askKey,
+        label: 'AI chat',
+        keywords: 'open show ask edit ai assistant',
+        action: `Open the AI chat${noAi}`,
+        group: 'AI',
+        icon: <Sparkles />,
+        run: () => askAiAbout(null)
+      },
       // The guest's menu has only Open AI chat (guestCommand); its typed requests go to the host's AI below.
-      { id: 'ai:new', label: 'New AI conversation', keywords: 'chat assistant fresh start clear', action: `Start a new AI conversation${noAi}`, group: 'AI', icon: <Plus />, run: () => aiConversationCommand('new') },
-      { id: 'ai:manage', label: 'Find, rename or delete AI conversations…', keywords: 'chat assistant earlier history search manage', action: 'Manage AI conversations', group: 'AI', icon: <History />, run: () => aiConversationCommand('manage') },
-      { id: 'ai:ask', label: 'Ask AI a question…', keywords: 'chat assistant question help how where', action: `Ask the AI a question${noAi}`, group: 'AI', icon: <MessageSquareText />, run: () => aiChatMode('ask') },
-      ...(snap.readOnly ? [] : [{ id: 'ai:site', label: 'Edit whole site with AI…', keywords: 'chat assistant change everywhere all pages', action: `Edit the whole site with the AI${noAi}`, group: 'AI', icon: <Sparkles />, run: () => aiChatMode('site') }]),
+      {
+        id: 'ai:new',
+        label: 'New AI conversation',
+        keywords: 'chat assistant fresh start clear',
+        action: `Start a new AI conversation${noAi}`,
+        group: 'AI',
+        icon: <Plus />,
+        run: () => aiConversationCommand('new')
+      },
+      {
+        id: 'ai:manage',
+        label: 'Find, rename or delete AI conversations…',
+        keywords: 'chat assistant earlier history search manage',
+        action: 'Manage AI conversations',
+        group: 'AI',
+        icon: <History />,
+        run: () => aiConversationCommand('manage')
+      },
+      {
+        id: 'ai:ask',
+        label: 'Ask AI a question…',
+        keywords: 'chat assistant question help how where',
+        action: `Ask the AI a question${noAi}`,
+        group: 'AI',
+        icon: <MessageSquareText />,
+        run: () => aiChatMode('ask')
+      },
+      ...(snap.readOnly
+        ? []
+        : [
+            {
+              id: 'ai:site',
+              label: 'Edit whole site with AI…',
+              keywords: 'chat assistant change everywhere all pages',
+              action: `Edit the whole site with the AI${noAi}`,
+              group: 'AI',
+              icon: <Sparkles />,
+              run: () => aiChatMode('site')
+            }
+          ]),
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
-      ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
-      { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },
+      ...(getStartedHidden
+        ? [
+            {
+              id: 'getstarted',
+              label: 'Show Get started',
+              keywords: 'first steps checklist help onboarding start',
+              action: 'Show the Get started list in Pages',
+              group: 'View',
+              icon: <ListChecks />,
+              run: () => showGetStarted()
+            }
+          ]
+        : []),
+      {
+        id: 'styles',
+        label: 'Site styles',
+        keywords: 'colors colours fonts typography spacing theme',
+        action: 'Open site styles',
+        group: 'View',
+        icon: <Palette />,
+        run: () => openSiteStyles()
+      },
       // Site settings (#2894), and each Site details field in it, focused.
-      { id: 'settings:site', label: 'Site settings', keywords: 'site details website name description address language favicon publisher', action: 'Open Site settings', group: 'View', icon: <Settings2 />, run: () => void openSiteSettings() },
-      ...SITE_DETAILS_ROWS.map((c) => ({ id: `details:${c.field}`, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site settings`, kind: 'Site settings', group: 'View', icon: c.icon, run: () => void openSiteSettings(c.field) })),
+      {
+        id: 'settings:site',
+        label: 'Site settings',
+        keywords: 'site details website name description address language favicon publisher',
+        action: 'Open Site settings',
+        group: 'View',
+        icon: <Settings2 />,
+        run: () => void openSiteSettings()
+      },
+      ...SITE_DETAILS_ROWS.map((c) => ({
+        id: `details:${c.field}`,
+        label: c.label,
+        keywords: c.keywords,
+        action: `Open ${c.label} in Site settings`,
+        kind: 'Site settings',
+        group: 'View',
+        icon: c.icon,
+        run: () => void openSiteSettings(c.field)
+      })),
       // Each of Site settings' sections opens from here (#1858, #2896), the way Redirects does (#1809): at a redirect being
       // written, else at Add redirect, which a site with none still has. A gated section is offered only where it shows.
-      ...SITE_SECTIONS.filter((c) => (c.gate === 'endpoints' ? dev && !admitted : c.gate === 'host' ? !admitted : c.gate === 'deployment' ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted : true)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site settings`, kind: 'Site settings', group: 'View', icon: c.icon, run: () => void openSiteSettings(null, { section: c.section, ...(c.focus ? { control: c.focus } : {}) }) })),
+      ...SITE_SECTIONS.filter((c) =>
+        c.gate === 'endpoints'
+          ? dev && !admitted
+          : c.gate === 'host'
+            ? !admitted
+            : c.gate === 'deployment'
+              ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted
+              : true
+      ).map((c) => ({
+        id: c.id,
+        label: c.label,
+        keywords: c.keywords,
+        action: `Open ${c.label} in Site settings`,
+        kind: 'Site settings',
+        group: 'View',
+        icon: c.icon,
+        run: () => void openSiteSettings(null, { section: c.section, ...(c.focus ? { control: c.focus } : {}) })
+      })),
       // The project's private brief, handover note and design lock (#2897), in Site settings' Project group.
-      { id: 'brief', label: 'Project brief', keywords: 'project summary description working notes ai client audience goals private', action: 'Open the project brief in Site settings', kind: 'Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('description') },
-      { id: 'brief-notes', label: 'AI working notes', keywords: 'project brief notes ai reads instructions client audience goals private', action: 'Open AI working notes in Site settings', kind: 'Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('notes') },
-      { id: 'handover', label: 'Handover note', keywords: 'client welcome handover note hand over private', action: 'Open Handover note in Site settings', kind: 'Site settings', group: 'Project', icon: <NotebookPen />, run: () => void openProjectSettings('handover') },
-      { id: 'content-mode', label: 'Lock design (Content mode)', keywords: 'content mode lock unlock design protect client editing', action: 'Open the design lock in Site settings', kind: 'Site settings', group: 'Project', icon: <ShieldCheck />, run: () => void openProjectSettings('contentMode') },
+      {
+        id: 'brief',
+        label: 'Project brief',
+        keywords: 'project summary description working notes ai client audience goals private',
+        action: 'Open the project brief in Site settings',
+        kind: 'Site settings',
+        group: 'Project',
+        icon: <NotebookPen />,
+        run: () => void openProjectSettings('description')
+      },
+      {
+        id: 'brief-notes',
+        label: 'AI working notes',
+        keywords: 'project brief notes ai reads instructions client audience goals private',
+        action: 'Open AI working notes in Site settings',
+        kind: 'Site settings',
+        group: 'Project',
+        icon: <NotebookPen />,
+        run: () => void openProjectSettings('notes')
+      },
+      {
+        id: 'handover',
+        label: 'Handover note',
+        keywords: 'client welcome handover note hand over private',
+        action: 'Open Handover note in Site settings',
+        kind: 'Site settings',
+        group: 'Project',
+        icon: <NotebookPen />,
+        run: () => void openProjectSettings('handover')
+      },
+      {
+        id: 'content-mode',
+        label: 'Lock design (Content mode)',
+        keywords: 'content mode lock unlock design protect client editing',
+        action: 'Open the design lock in Site settings',
+        kind: 'Site settings',
+        group: 'Project',
+        icon: <ShieldCheck />,
+        run: () => void openProjectSettings('contentMode')
+      },
       // The project's to-do list (#1927, #2890), in the toolbar's Notes & tasks popover: shown, or ready for a new task.
-      { id: 'tasks', label: 'Project tasks', keywords: 'to-do todo list checklist follow-up work remaining private', action: 'Open the to-do list in Notes & tasks', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(false) },
-      ...(snap.readOnly ? [] : [{ id: 'add-task', kbd: platformKeys('⇧⌘T'), label: 'Add a project task…', keywords: 'to-do todo new task checklist follow-up reminder', action: 'Type a new task in Notes & tasks', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(true) }]),
-      { id: 'find', kbd: '⇧⌘F', label: 'Find and replace…', keywords: 'search words site content', action: 'Open Find and replace', group: 'Edit', icon: <Replace />, run: () => setState({ modal: { kind: 'find' } }) },
-      { id: 'copy', kbd: platformKeys('⌘C'), label: 'Copy the selected section or element', group: 'Edit', icon: <ClipboardCopy />, run: () => void copySelection() },
-      { id: 'paste', kbd: platformKeys('⌘V'), label: 'Paste the copied section or element', group: 'Edit', icon: <ClipboardPaste />, run: () => void pasteFromMenu() },
+      {
+        id: 'tasks',
+        label: 'Project tasks',
+        keywords: 'to-do todo list checklist follow-up work remaining private',
+        action: 'Open the to-do list in Notes & tasks',
+        group: 'Project',
+        icon: <ListTodo />,
+        run: () => showProjectTasks(false)
+      },
+      ...(snap.readOnly
+        ? []
+        : [
+            {
+              id: 'add-task',
+              kbd: platformKeys('⇧⌘T'),
+              label: 'Add a project task…',
+              keywords: 'to-do todo new task checklist follow-up reminder',
+              action: 'Type a new task in Notes & tasks',
+              group: 'Project',
+              icon: <ListTodo />,
+              run: () => showProjectTasks(true)
+            }
+          ]),
+      {
+        id: 'find',
+        kbd: '⇧⌘F',
+        label: 'Find and replace…',
+        keywords: 'search words site content',
+        action: 'Open Find and replace',
+        group: 'Edit',
+        icon: <Replace />,
+        run: () => setState({ modal: { kind: 'find' } })
+      },
+      {
+        id: 'copy',
+        kbd: platformKeys('⌘C'),
+        label: 'Copy the selected section or element',
+        group: 'Edit',
+        icon: <ClipboardCopy />,
+        run: () => void copySelection()
+      },
+      {
+        id: 'paste',
+        kbd: platformKeys('⌘V'),
+        label: 'Paste the copied section or element',
+        group: 'Edit',
+        icon: <ClipboardPaste />,
+        run: () => void pasteFromMenu()
+      },
       { id: 'undo', kbd: '⌘Z', label: 'Undo', group: 'Edit', icon: <Undo2 />, run: () => projectHistory('undo') },
       { id: 'redo', kbd: '⇧⌘Z', label: 'Redo', group: 'Edit', icon: <Redo2 />, run: () => projectHistory('redo') },
-      { id: 'newproject', kbd: '⇧⌘N', label: 'New project…', action: 'Start a new project', group: 'App', icon: <Plus />, run: () => sendCommand('new-project') },
+      {
+        id: 'newproject',
+        kbd: '⇧⌘N',
+        label: 'New project…',
+        action: 'Start a new project',
+        group: 'App',
+        icon: <Plus />,
+        run: () => sendCommand('new-project')
+      },
       // The one Import dialog (#3695) with no destination chosen: what it reads says where it goes (#3697).
-      { id: 'import', label: 'Import…', keywords: 'wordpress export xml markdown folder posts pages spreadsheet csv json records bring in', action: 'Choose a file or folder to import', group: 'Project', icon: <FileDown />, run: () => void importIntoSite() },
-      { id: 'openproject', kbd: '⌘O', label: 'Open project…', action: 'Choose a project to open', group: 'App', icon: <FolderOpen />, run: () => sendCommand('open-project') },
+      {
+        id: 'import',
+        label: 'Import…',
+        keywords: 'wordpress export xml markdown folder posts pages spreadsheet csv json records bring in',
+        action: 'Choose a file or folder to import',
+        group: 'Project',
+        icon: <FileDown />,
+        run: () => void importIntoSite()
+      },
+      {
+        id: 'openproject',
+        kbd: '⌘O',
+        label: 'Open project…',
+        action: 'Choose a project to open',
+        group: 'App',
+        icon: <FolderOpen />,
+        run: () => sendCommand('open-project')
+      },
       // Edit and Preview are the canvas's, as the toolbar's Mode switch is: not offered while the canvas is covered (#2887).
-      ...(covered ? [] : [{ id: 'preview', label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing', keywords: 'edit preview mode', action: undefined, group: 'View', icon: <Eye />, run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit') }]),
-      { id: 'desktop', label: 'Preview at desktop width', group: 'View', icon: <Monitor />, run: () => setViewport(VIEWPORT_PRESETS.desktop) },
+      ...(covered
+        ? []
+        : [
+            {
+              id: 'preview',
+              label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing',
+              keywords: 'edit preview mode',
+              action: undefined,
+              group: 'View',
+              icon: <Eye />,
+              run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit')
+            }
+          ]),
+      {
+        id: 'desktop',
+        label: 'Preview at desktop width',
+        group: 'View',
+        icon: <Monitor />,
+        run: () => setViewport(VIEWPORT_PRESETS.desktop)
+      },
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => setViewport(VIEWPORT_PRESETS.tablet) },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => setViewport(VIEWPORT_PRESETS.phone) },
-      { id: 'export', kbd: '⌘E', label: 'Publish or export your website…', keywords: 'export publish deploy host upload download zip folder', action: 'Open Publish', group: 'Project', icon: <Upload />, run: () => setState({ modal: { kind: 'export' } }) },
+      {
+        id: 'export',
+        kbd: '⌘E',
+        label: 'Publish or export your website…',
+        keywords: 'export publish deploy host upload download zip folder',
+        action: 'Open Publish',
+        group: 'Project',
+        icon: <Upload />,
+        run: () => setState({ modal: { kind: 'export' } })
+      },
       // After Publish: both start with the word, and a tie goes to the one listed first, so "Publish" + Enter opens Publish.
-      { id: 'publish-posts-live', label: 'Publish the site with each post', keywords: 'publish post blog live site host automatically one click writer update add to next publish', action: 'Open the setting in Site settings', kind: 'Site settings', group: 'Project', icon: <Upload />, run: () => void openProjectSettings('publishPostsLive') },
+      {
+        id: 'publish-posts-live',
+        label: 'Publish the site with each post',
+        keywords: 'publish post blog live site host automatically one click writer update add to next publish',
+        action: 'Open the setting in Site settings',
+        kind: 'Site settings',
+        group: 'Project',
+        icon: <Upload />,
+        run: () => void openProjectSettings('publishPostsLive')
+      },
       // Both are the host's own (#1809): a guest in someone else's live session has neither Export nor Share.
       ...(remote
         ? []
         : [
             // Publish changes (#2650): to the project's host in one click once it has one.
-            ...(oneClick ? [{ id: 'publish-changes', kbd: '⇧⌘E', label: 'Publish changes', keywords: 'publish deploy host upload live update', action: 'Publish to the host', group: 'Project', icon: <Upload />, run: publishChanges }] : []),
-            { id: 'client-review', label: 'Client review pages…', keywords: 'pictures screenshots capture edition share client', action: 'Open Client review pages in Publish', group: 'Project', icon: <FileImage />, run: () => setState({ modal: { kind: 'export', section: 'review' } }) },
+            ...(oneClick
+              ? [
+                  {
+                    id: 'publish-changes',
+                    kbd: '⇧⌘E',
+                    label: 'Publish changes',
+                    keywords: 'publish deploy host upload live update',
+                    action: 'Publish to the host',
+                    group: 'Project',
+                    icon: <Upload />,
+                    run: publishChanges
+                  }
+                ]
+              : []),
+            {
+              id: 'client-review',
+              label: 'Client review pages…',
+              keywords: 'pictures screenshots capture edition share client',
+              action: 'Open Client review pages in Publish',
+              group: 'Project',
+              icon: <FileImage />,
+              run: () => setState({ modal: { kind: 'export', section: 'review' } })
+            },
             // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
-            { id: 'share', label: 'Share a live session…', keywords: 'invite link collaborate guests', action: 'Open Share', group: 'Project', icon: <Radio />, run: () => void requestAnimationFrame(() => setState({ shareOpen: true })) }
+            {
+              id: 'share',
+              label: 'Share a live session…',
+              keywords: 'invite link collaborate guests',
+              action: 'Open Share',
+              group: 'Project',
+              icon: <Radio />,
+              run: () => void requestAnimationFrame(() => setState({ shareOpen: true }))
+            }
           ]),
-      { id: 'keyboard-shortcuts', kbd: platformKeys('⌘/'), label: 'Keyboard shortcuts', keywords: 'keys keybindings hotkeys reference cheat sheet help', action: 'Show every keyboard shortcut in App settings', group: 'App', icon: <Keyboard />, run: () => setState({ modal: KEYBOARD_SHORTCUTS }) },
-      { id: 'settings', label: 'App settings…', keywords: 'settings preferences keybindings dark mode light mode appearance theme developer mode external editor', action: 'Open App settings', group: 'App', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
-      { id: 'history', label: 'Version history…', keywords: 'history changes undo steps', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
+      {
+        id: 'keyboard-shortcuts',
+        kbd: platformKeys('⌘/'),
+        label: 'Keyboard shortcuts',
+        keywords: 'keys keybindings hotkeys reference cheat sheet help',
+        action: 'Show every keyboard shortcut in App settings',
+        group: 'App',
+        icon: <Keyboard />,
+        run: () => setState({ modal: KEYBOARD_SHORTCUTS })
+      },
+      {
+        id: 'settings',
+        label: 'App settings…',
+        keywords: 'settings preferences keybindings dark mode light mode appearance theme developer mode external editor',
+        action: 'Open App settings',
+        group: 'App',
+        icon: <Settings />,
+        run: () => setState({ modal: { kind: 'settings' } })
+      },
+      {
+        id: 'history',
+        label: 'Version history…',
+        keywords: 'history changes undo steps',
+        action: 'Open History',
+        group: 'Project',
+        icon: <History />,
+        run: () => setState({ modal: { kind: 'history' } })
+      },
       // With AI features off it opens at their switch (#3385), and leads a search for AI (rankOf).
-      { id: 'settings-ai', label: 'AI assistant settings…', keywords: 'ai features turn on off enable disable api key openai anthropic local model provider assistant', action: aiOn ? 'Open App settings at AI assistant' : 'Open App settings at the AI features switch', group: 'App', icon: <Settings />, run: () => setState({ modal: { kind: 'settings', tab: 'ai', ...(aiOn ? {} : { focus: 'ai-features' as const }) } }) },
-      { id: 'save-version', label: 'Save version…', keywords: 'saved versions save a version of the site restore snapshots snapshot git rollback', action: 'Name a version to save', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
-      { id: 'health', label: 'Project health…', keywords: 'warnings errors problems broken links contrast accessibility a11y alt text sample content seo check', action: 'Open Project health', group: 'Project', icon: <Stethoscope />, run: () => setState({ modal: { kind: 'health' } }) },
+      {
+        id: 'settings-ai',
+        label: 'AI assistant settings…',
+        keywords: 'ai features turn on off enable disable api key openai anthropic local model provider assistant',
+        action: aiOn ? 'Open App settings at AI assistant' : 'Open App settings at the AI features switch',
+        group: 'App',
+        icon: <Settings />,
+        run: () => setState({ modal: { kind: 'settings', tab: 'ai', ...(aiOn ? {} : { focus: 'ai-features' as const }) } })
+      },
+      {
+        id: 'save-version',
+        label: 'Save version…',
+        keywords: 'saved versions save a version of the site restore snapshots snapshot git rollback',
+        action: 'Name a version to save',
+        group: 'Project',
+        icon: <BookmarkPlus />,
+        run: () => setState({ modal: { kind: 'history', tab: 'versions' } })
+      },
+      {
+        id: 'health',
+        label: 'Project health…',
+        keywords: 'warnings errors problems broken links contrast accessibility a11y alt text sample content seo check',
+        action: 'Open Project health',
+        group: 'Project',
+        icon: <Stethoscope />,
+        run: () => setState({ modal: { kind: 'health' } })
+      },
       // The project's own code, its checks and its tests (#1483), with Developer mode on, for a project on this computer.
-      ...(dev && !remote ? [{ id: 'code-workspace', label: 'Code workspace…', keywords: 'code files editor developer svelte typescript helpers endpoints hooks tests vitest checks vscode cursor packages npm dependencies', action: 'Open the code workspace', group: 'Project', icon: <FileCode2 />, run: () => setState({ modal: { kind: 'code-workspace' } }) }] : []),
-      { id: 'outline', label: 'Show the page outline', keywords: 'headings', action: 'Show the outline', group: 'View', icon: <ListTree />, run: () => openOutline() },
+      ...(dev && !remote
+        ? [
+            {
+              id: 'code-workspace',
+              label: 'Code workspace…',
+              keywords:
+                'code files editor developer svelte typescript helpers endpoints hooks tests vitest checks vscode cursor packages npm dependencies',
+              action: 'Open the code workspace',
+              group: 'Project',
+              icon: <FileCode2 />,
+              run: () => setState({ modal: { kind: 'code-workspace' } })
+            }
+          ]
+        : []),
+      {
+        id: 'outline',
+        label: 'Show the page outline',
+        keywords: 'headings',
+        action: 'Show the outline',
+        group: 'View',
+        icon: <ListTree />,
+        run: () => openOutline()
+      },
       // The sidebar's views, as the rail opens them.
-      ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`, group: 'View', icon: t.icon, run: () => keepingPages(() => setState(viewChoice(useStore.getState(), t.id))) })),
+      ...LEFT_TABS.map((t) => ({
+        id: `panel:${t.id}`,
+        label: `Show the ${t.label} panel`,
+        keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`,
+        group: 'View',
+        icon: t.icon,
+        run: () => keepingPages(() => setState(viewChoice(useStore.getState(), t.id)))
+      })),
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
-      { id: 'sidebar', kbd: '⌘\\', label: leftTab ? 'Hide the sidebar' : 'Show the sidebar', keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels', group: 'View', icon: <PanelLeft />, run: toggleSidebar },
-      { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: toggleRightPanel },
+      {
+        id: 'sidebar',
+        kbd: '⌘\\',
+        label: leftTab ? 'Hide the sidebar' : 'Show the sidebar',
+        keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels',
+        group: 'View',
+        icon: <PanelLeft />,
+        run: toggleSidebar
+      },
+      {
+        id: 'dock',
+        kbd: '⇧⌘\\',
+        label: dockOpen ? 'Hide the right panel' : 'Show the right panel',
+        keywords: 'show hide right panel inspector',
+        group: 'View',
+        icon: <PanelRight />,
+        run: toggleRightPanel
+      },
       // Closing the host's project is leaving its live session, as the toolbar's App menu says it.
       role
-        ? { id: 'close', kbd: '⇧⌘W', label: 'Leave live session…', keywords: 'close project exit', action: 'Leave the live session', group: 'App', icon: <LogOut />, run: () => void confirmLeaveLive() }
+        ? {
+            id: 'close',
+            kbd: '⇧⌘W',
+            label: 'Leave live session…',
+            keywords: 'close project exit',
+            action: 'Leave the live session',
+            group: 'App',
+            icon: <LogOut />,
+            run: () => void confirmLeaveLive()
+          }
         : { id: 'close', kbd: '⇧⌘W', label: 'Close project', group: 'Project', icon: <LogOut />, run: () => void closeProject() }
     ];
     // AI features off (#3385) take every AI command with them.
@@ -404,12 +1065,42 @@ export function CommandMenu() {
           ? { ...c, locked: true }
           : c.id === 'content-mode'
             ? // Asked here, as the toolbar's Project menu asks it, rather than in Site settings.
-              { ...c, id: 'content-mode', label: 'Unlock design editing…', keywords: `${c.keywords ?? ''} unlock`, action: 'Unlock design editing', kind: 'Content mode is on', icon: <LockOpen />, run: () => void setContentMode(false) }
+              {
+                ...c,
+                id: 'content-mode',
+                label: 'Unlock design editing…',
+                keywords: `${c.keywords ?? ''} unlock`,
+                action: 'Unlock design editing',
+                kind: 'Content mode is on',
+                icon: <LockOpen />,
+                run: () => void setContentMode(false)
+              }
             : c
       );
     }
     return offered;
-  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits, covered, aiOn, noAi]);
+  }, [
+    snap,
+    mode,
+    dockOpen,
+    leftTab,
+    dev,
+    remote,
+    oneClick,
+    admitted,
+    role,
+    getStartedHidden,
+    selection,
+    slotTarget,
+    pageId,
+    definitionId,
+    templateId,
+    askKey,
+    keyEdits,
+    covered,
+    aiOn,
+    noAi
+  ]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).
   const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);
@@ -448,7 +1139,16 @@ export function CommandMenu() {
     }));
     const more = Math.min(matches.length, CONTENT_MAX) - shown.length;
     const next = more <= 25 ? more : 24;
-    if (more > 0) rows.push({ id: 'entry:more', label: `Show ${next} more ${next === 1 ? 'match' : 'matches'}`, rank: 3.5, stay: true, group: 'Content', icon: <ChevronDown />, run: () => setContentLimit((n) => n + 24) });
+    if (more > 0)
+      rows.push({
+        id: 'entry:more',
+        label: `Show ${next} more ${next === 1 ? 'match' : 'matches'}`,
+        rank: 3.5,
+        stay: true,
+        group: 'Content',
+        icon: <ChevronDown />,
+        run: () => setContentLimit((n) => n + 24)
+      });
     return rows;
   }, [matches, contentLimit]);
   // The search the content and section results below were worked out for (the benchmark's `cmdk.results`).
@@ -463,8 +1163,13 @@ export function CommandMenu() {
     // A guest is shown only what it can be taken to: never a post (Content is the host's) or a part only a collection's
     // layout shows, and a setting only where its role has that view. A copy editor's Inspector is its own, which these
     // open at a field of the other's: it finds words in Find and replace.
-    const reachesField = (f: ContentField) => !role || (role !== 'copy-editor' && !f.entry && (f.destination ? guestReaches(f.destination, role, snap.state) : guestReachesOwner(snap.state, f.owner)));
-    const whereOf = (x: (typeof sections)[number]) => (x.ref.owner.kind === 'page' ? (snap.state.pages[x.ref.owner.id]?.title ?? '') : x.ref.owner.id === 'header' ? 'Header' : 'Footer');
+    const reachesField = (f: ContentField) =>
+      !role ||
+      (role !== 'copy-editor' &&
+        !f.entry &&
+        (f.destination ? guestReaches(f.destination, role, snap.state) : guestReachesOwner(snap.state, f.owner)));
+    const whereOf = (x: (typeof sections)[number]) =>
+      x.ref.owner.kind === 'page' ? (snap.state.pages[x.ref.owner.id]?.title ?? '') : x.ref.owner.id === 'header' ? 'Header' : 'Footer';
     // A section named for the search comes before one that only sits on a page of that name. A name many pages share
     // ("Page introduction") never answers a search ahead of a page or command named for it.
     const named = sections
@@ -497,7 +1202,12 @@ export function CommandMenu() {
             const st = useStore.getState();
             // The header or footer shows on the current page when it has it; else on the first page that does.
             const now = st.snapshot?.state ?? snap.state;
-            const pageId = x.pageId ?? (x.ref.owner.kind === 'shell' ? pageShowing(now, x.ref.owner.id, st.pageId, x.ref.instancePath[0] ?? x.ref.nodeId) : undefined) ?? null;
+            const pageId =
+              x.pageId ??
+              (x.ref.owner.kind === 'shell'
+                ? pageShowing(now, x.ref.owner.id, st.pageId, x.ref.instancePath[0] ?? x.ref.nodeId)
+                : undefined) ??
+              null;
             if (!pageId) return toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info');
             // Shown on the page, also when it is selected already and has been scrolled away from (issue #902).
             revealSection(pageId, x.ref);
@@ -507,17 +1217,44 @@ export function CommandMenu() {
     const more = matching.length - placed.length;
     // Names what the next press reveals, not everything left (a single section left over is revealed with the rest).
     const next = more <= 25 ? more : 24;
-    const showMore: Cmd[] = more > 0 ? [{ id: 'sec:more', label: `Show ${next} more ${next === 1 ? 'section' : 'sections'}`, onSite: true, stay: true, rank: 3, group: 'On the site', icon: <ChevronDown />, run: () => setSectionLimit((n) => n + 24) }] : [];
+    const showMore: Cmd[] =
+      more > 0
+        ? [
+            {
+              id: 'sec:more',
+              label: `Show ${next} more ${next === 1 ? 'section' : 'sections'}`,
+              onSite: true,
+              stay: true,
+              rank: 3,
+              group: 'On the site',
+              icon: <ChevronDown />,
+              run: () => setSectionLimit((n) => n + 24)
+            }
+          ]
+        : [];
     // One preview per field: five hits in one paragraph would otherwise take every row and all open the same place.
     const seen = new Set<string>();
     // Only the fields a guest reaches are searched, so those it does not never take the places of those it does.
     const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, role ? fields.filter(reachesField) : fields);
     // What a guest is not shown here is still found in Find and replace, which the last row opens.
-    const elsewhere = !!role && t.length >= 2 && all.length === 0 && findContent(snap.state, t, { limit: 1 }, fields.filter((f) => !reachesField(f))).length > 0;
+    const elsewhere =
+      !!role &&
+      t.length >= 2 &&
+      all.length === 0 &&
+      findContent(
+        snap.state,
+        t,
+        { limit: 1 },
+        fields.filter((f) => !reachesField(f))
+      ).length > 0;
     // An entry found by name, listed or behind Show more, does not take a second row for its title. Taken from every
     // match, not the rows shown, so opening more never changes the rows above the highlight.
     const listed = new Set(matches.map((m) => m.target.entryId));
-    const hits = all.filter((m) => !(m.field.entry?.field === 'title' && listed.has(m.field.entry.entryId)) && (seen.has(m.field.key) ? false : (seen.add(m.field.key), true)));
+    const hits = all.filter(
+      (m) =>
+        !(m.field.entry?.field === 'title' && listed.has(m.field.entry.entryId)) &&
+        (seen.has(m.field.key) ? false : (seen.add(m.field.key), true))
+    );
     // Links to a page can be many, all alike: two of the five places stay for words when the content has them.
     const roomForText = Math.min(2, hits.filter((m) => m.kind !== 'link').length);
     let links = 0;
@@ -539,8 +1276,22 @@ export function CommandMenu() {
         label: link ? `Links to ${snippet}` : snippet,
         // Words in an entry say their collection first, then the entry and its field, broad to narrow as a page's do.
         place: m.field.entry
-          ? trail(m.field.owner, m.field.section, [m.field.where, m.field.label].filter((part, i, all) => part !== (i ? all[i - 1] : m.field.section)).map((part) => ` › ${part}`).join(''))
-          : trail(m.field.owner, m.field.where, [m.field.section, m.field.label].filter((part, i, all) => part !== (i ? all[i - 1] : m.field.where) && !own(part)).map((part) => ` › ${part}`).join('')),
+          ? trail(
+              m.field.owner,
+              m.field.section,
+              [m.field.where, m.field.label]
+                .filter((part, i, all) => part !== (i ? all[i - 1] : m.field.section))
+                .map((part) => ` › ${part}`)
+                .join('')
+            )
+          : trail(
+              m.field.owner,
+              m.field.where,
+              [m.field.section, m.field.label]
+                .filter((part, i, all) => part !== (i ? all[i - 1] : m.field.where) && !own(part))
+                .map((part) => ` › ${part}`)
+                .join('')
+            ),
         placeFirst: link,
         rank: 3,
         onSite: true,
@@ -552,7 +1303,20 @@ export function CommandMenu() {
     // A search that looked through the content and found nothing has nothing more to show in Find and replace. One
     // wording whether Find and replace has more than these previews or the same ones with room to change them; the
     // footer says where Enter goes.
-    const searchAll: Cmd[] = all.length || t.length < 2 || elsewhere ? [{ id: 'find:all', label: `Search all site content for “${t}”`, onSite: true, rank: 4, group: 'Edit', icon: <Search />, run: () => setState({ modal: { kind: 'find', query: t } }) }] : [];
+    const searchAll: Cmd[] =
+      all.length || t.length < 2 || elsewhere
+        ? [
+            {
+              id: 'find:all',
+              label: `Search all site content for “${t}”`,
+              onSite: true,
+              rank: 4,
+              group: 'Edit',
+              icon: <Search />,
+              run: () => setState({ modal: { kind: 'find', query: t } })
+            }
+          ]
+        : [];
     return [...placed, ...showMore, ...words, ...searchAll];
   }, [snap, q, sections, fields, clashing, sectionLimit, role, matches]);
   const typed = q.trim().toLowerCase();
@@ -575,18 +1339,28 @@ export function CommandMenu() {
     if (c.locked) return 'Locked in Content mode';
     if (c.id === 'undo') return history?.canUndo ? undefined : 'Nothing to undo';
     if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
-    if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in the SEO view';
-    if (workspace === 'site' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in Site settings';
+    if (
+      workspace === 'seo' &&
+      (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')
+    )
+      return 'Not in the SEO view';
+    if (
+      workspace === 'site' &&
+      (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')
+    )
+      return 'Not in Site settings';
     if (c.id === 'settings:site' && workspace === 'site') return 'Already open';
     if (workspace === 'write' && (c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not while writing a post';
-    if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts)) return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
+    if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts))
+      return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
     // A page tool listed beside a post's preview still has something to do: bring the page back.
     if (c.id === `panel:${leftTab}` && (!workspace || workspaceFor(leftTab))) return 'Already open';
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
     if (c.id === 'newpage' && readOnly) return 'Read-only';
     // The files an import reads are the project's own computer's (#1964); one read at a time (#3691).
-    if (c.id === 'import') return remote || role !== null ? 'Not in a live session' : readOnly ? 'Read-only' : importBusy ? IMPORT_READ_BUSY : undefined;
+    if (c.id === 'import')
+      return remote || role !== null ? 'Not in a live session' : readOnly ? 'Read-only' : importBusy ? IMPORT_READ_BUSY : undefined;
     if (c.id === 'paste') return !editing ? 'Edit mode only' : !pasteable ? 'Nothing copied' : readOnly ? 'Read-only' : undefined;
     return undefined;
   };
@@ -626,27 +1400,72 @@ export function CommandMenu() {
       .slice(0, LOCKED_INSERTS)
       .map((x) => x.c)
   );
-  const byName = exactDetailFirst(cmds.filter((c) => (c.locked ? namesLocked(c) && (!c.inserts || insertCut.has(c)) : matchesWords(q, `${commandText(c.label, c.detail)} ${c.keywords ?? ''}`))), q);
+  const byName = exactDetailFirst(
+    cmds.filter((c) =>
+      c.locked
+        ? namesLocked(c) && (!c.inserts || insertCut.has(c))
+        : matchesWords(q, `${commandText(c.label, c.detail)} ${c.keywords ?? ''}`)
+    ),
+    q
+  );
   const unlock = cmds.find((c) => c.id === 'content-mode');
   const searched = [...byName, ...contentRows];
   // With nothing typed, a few pages (not the one already open) and a few things to insert, each with a row that opens
   // up the rest in place, so the commands are in view too. The opened rows take the "Show more" row's place, so the
   // highlight lands on the first of them.
   // A Show more row names what it reveals within the row cap.
-  const restRows = (items: Cmd[], limit: number, open: boolean, more: (n: number) => Cmd): Cmd[] => (open || items.length <= limit + 1 ? items : [...items.slice(0, limit), more(Math.min(items.length - limit, MAX_ROWS - limit - 1))]);
+  const restRows = (items: Cmd[], limit: number, open: boolean, more: (n: number) => Cmd): Cmd[] =>
+    open || items.length <= limit + 1 ? items : [...items.slice(0, limit), more(Math.min(items.length - limit, MAX_ROWS - limit - 1))];
   const locking = !!snap && contentMode(snap);
   const matched = typed
     ? searched
     : [
-        ...restRows(searched.filter((c) => c.id.startsWith('page:') && c.id !== `page:${pageShown}`), REST_PAGES, allPages, (n) => ({ id: 'page:more', label: `Show ${n} more ${n === 1 ? 'page' : 'pages'}`, group: 'Page', stay: true, icon: <ChevronDown />, run: () => setAllPages(true) })),
+        ...restRows(
+          searched.filter((c) => c.id.startsWith('page:') && c.id !== `page:${pageShown}`),
+          REST_PAGES,
+          allPages,
+          (n) => ({
+            id: 'page:more',
+            label: `Show ${n} more ${n === 1 ? 'page' : 'pages'}`,
+            group: 'Page',
+            stay: true,
+            icon: <ChevronDown />,
+            run: () => setAllPages(true)
+          })
+        ),
         ...searched.filter((c) => c.group === 'Page' && !c.id.startsWith('page:') && !c.locked && !unavailable(c)),
-        ...restRows(searched.filter((c) => c.group === 'Insert' && !c.locked && !unavailable(c)), REST_INSERTS, allInserts, (n) => ({ id: 'ins:more', label: `Show ${n} more to insert`, group: 'Insert', stay: true, icon: <ChevronDown />, run: () => setAllInserts(true) })),
+        ...restRows(
+          searched.filter((c) => c.group === 'Insert' && !c.locked && !unavailable(c)),
+          REST_INSERTS,
+          allInserts,
+          (n) => ({
+            id: 'ins:more',
+            label: `Show ${n} more to insert`,
+            group: 'Insert',
+            stay: true,
+            icon: <ChevronDown />,
+            run: () => setAllInserts(true)
+          })
+        ),
         // Opening a component in Component Studio, and each of Site settings' fields and sections, is found by its name:
         // a row each would bury the commands an author runs every day. Those lead, the rest follow as listed; a command
         // that cannot run now is found by its name. In Content mode, the way to unlock leads.
         ...searched
-          .filter((c) => c.group !== 'Page' && c.group !== 'Insert' && !c.locked && !c.id.startsWith('studio:') && (c.kind !== 'Site settings' || c.id === 'content-mode') && !REST_LEFT_OUT.test(c.id) && !unavailable(c))
-          .map((c, i) => ({ c, i, lead: locking && c.id === 'content-mode' ? -1 : REST_LEAD.includes(c.id) ? REST_LEAD.indexOf(c.id) : REST_LEAD.length }))
+          .filter(
+            (c) =>
+              c.group !== 'Page' &&
+              c.group !== 'Insert' &&
+              !c.locked &&
+              !c.id.startsWith('studio:') &&
+              (c.kind !== 'Site settings' || c.id === 'content-mode') &&
+              !REST_LEFT_OUT.test(c.id) &&
+              !unavailable(c)
+          )
+          .map((c, i) => ({
+            c,
+            i,
+            lead: locking && c.id === 'content-mode' ? -1 : REST_LEAD.includes(c.id) ? REST_LEAD.indexOf(c.id) : REST_LEAD.length
+          }))
           .sort((a, b) => a.lead - b.lead || a.i - b.i)
           .map((x) => x.c)
       ];
@@ -656,22 +1475,64 @@ export function CommandMenu() {
   const addressed = matched.filter((c) => !!typed && isAddress(c.detail, q));
   const literal = addressed.filter((c) => isAddress(c.detail, q, true));
   const exactPage = literal.length ? literal : addressed;
-  const exactName = matched.filter((c) => !exactPage.includes(c) && !c.id.startsWith('page:') && c.group !== 'Content' && !c.inserts && !unavailable(c) && fold(c.label.replace(/…$/, '')) === folds);
+  const exactName = matched.filter(
+    (c) =>
+      !exactPage.includes(c) &&
+      !c.id.startsWith('page:') &&
+      c.group !== 'Content' &&
+      !c.inserts &&
+      !unavailable(c) &&
+      fold(c.label.replace(/…$/, '')) === folds
+  );
   // Too short a search to look through the content: the way to search it never sits ahead of a command that matched.
   // A search long enough has the row only when the content holds it (for a guest, perhaps only where Find and replace
   // reaches it), which is worth offering beside any command.
   const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length || q.trim().length >= 2);
   // Whatever is typed can be handed to the AI as a request or a question, put in its message box to read and send (#2057).
   const typedText = q.trim();
-  const handoff: Cmd[] = typedText && aiOn
-    ? [
-        ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, action: `Put it in the AI chat as a change to make${noAi}`, keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
-        { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, action: `Put it in the AI chat as a question${noAi}`, keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }
-      ].filter((c) => !role || (remoteAiOffered(role) && (c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' }))))
-    : [];
+  const handoff: Cmd[] =
+    typedText && aiOn
+      ? [
+          ...(readOnly
+            ? []
+            : [
+                {
+                  id: 'handoff:edit',
+                  label: `Edit with AI: “${typedText}”`,
+                  action: `Put it in the AI chat as a change to make${noAi}`,
+                  keywords: '',
+                  group: 'AI',
+                  icon: <Sparkles />,
+                  rank: 5,
+                  run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText })
+                }
+              ]),
+          {
+            id: 'handoff:ask',
+            label: `Ask AI: “${typedText}”`,
+            action: `Put it in the AI chat as a question${noAi}`,
+            keywords: '',
+            group: 'AI',
+            icon: <MessageSquareText />,
+            rank: 5,
+            run: () => void openSeoChat({ mode: 'ask', text: typedText })
+          }
+        ].filter(
+          (c) => !role || (remoteAiOffered(role) && (c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' })))
+        )
+      : [];
   const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c)), ...handoff];
   // Past the row cap, the weakest answers are the ones left out, wherever they would have been listed.
-  const kept = ranked.length <= MAX_ROWS ? ranked : new Set(ranked.map((c, i) => ({ c, i, r: exactName.includes(c) ? -1 : rankOf(c) })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, MAX_ROWS).map((x) => x.c));
+  const kept =
+    ranked.length <= MAX_ROWS
+      ? ranked
+      : new Set(
+          ranked
+            .map((c, i) => ({ c, i, r: exactName.includes(c) ? -1 : rankOf(c) }))
+            .sort((a, b) => a.r - b.r || a.i - b.i)
+            .slice(0, MAX_ROWS)
+            .map((x) => x.c)
+        );
   const shown = Array.isArray(kept) ? kept : ranked.filter((c) => kept.has(c));
   // Groups keep their order unless one answers the search more closely than those above it: "contact" leads with the
   // Contact page, "project" with the project commands, ahead of words that merely contain them. Rows within a group
@@ -684,11 +1545,24 @@ export function CommandMenu() {
     const sorted =
       typed && s.id !== 'site' && s.id !== 'best' && s.id !== 'content'
         ? items
-            .map((c, i) => ({ c, i, r: rankOf(c), t: titleRank(c), a: lastRank(c), x: !c.id.startsWith('page:') && rankOf(c) > 1.5 ? 1 : 0 }))
+            .map((c, i) => ({
+              c,
+              i,
+              r: rankOf(c),
+              t: titleRank(c),
+              a: lastRank(c),
+              x: !c.id.startsWith('page:') && rankOf(c) > 1.5 ? 1 : 0
+            }))
             .sort((a, b) => (s.id === 'pages' ? a.x - b.x : 0) || a.r - b.r || a.t - b.t || a.a - b.a || a.i - b.i)
             .map((x) => x.c)
             // Pages that share a title stay together, at the closest one's place.
-            .flatMap((c, _, all) => (!c.id.startsWith('page:') ? [c] : all.find((o) => o.id.startsWith('page:') && o.label === c.label) !== c ? [] : all.filter((o) => o.id.startsWith('page:') && o.label === c.label)))
+            .flatMap((c, _, all) =>
+              !c.id.startsWith('page:')
+                ? [c]
+                : all.find((o) => o.id.startsWith('page:') && o.label === c.label) !== c
+                  ? []
+                  : all.filter((o) => o.id.startsWith('page:') && o.label === c.label)
+            )
         : items;
     return [{ ...s, items: sorted, lead: s.id === 'best' ? -1 : typed ? Math.min(...items.map(rankOf)) : 0 }];
   });
@@ -699,11 +1573,19 @@ export function CommandMenu() {
   // A search that finds something Content mode locks is offered the way to unlock it right under the first locked row,
   // in its group.
   const lockedIn = typed && unlock ? ordered.find((g) => g.items.some((c) => c.locked)) : undefined;
-  const groups = !lockedIn || !unlock
-    ? ordered
-    : ordered
-        .map((g) => ({ ...g, items: g.items.filter((c) => c.id !== unlock.id).flatMap((c, i, all) => (g === lockedIn && i === all.findIndex((o) => o.locked) ? [c, { ...unlock, group: c.group, kind: undefined }] : [c])) }))
-        .filter((g) => g.items.length);
+  const groups =
+    !lockedIn || !unlock
+      ? ordered
+      : ordered
+          .map((g) => ({
+            ...g,
+            items: g.items
+              .filter((c) => c.id !== unlock.id)
+              .flatMap((c, i, all) =>
+                g === lockedIn && i === all.findIndex((o) => o.locked) ? [c, { ...unlock, group: c.group, kind: undefined }] : [c]
+              )
+          }))
+          .filter((g) => g.items.length);
   const shownCount = shown.length;
   // The keyboard walks the rows in the order they are shown, group by group.
   const filtered = groups.flatMap((g) => g.items);
@@ -787,9 +1669,20 @@ export function CommandMenu() {
   const hits = answers.filter((c) => c.id !== 'find:all' && !c.stay).length;
   // Collections and entries past the most Show more opens up are said, as rows past the row cap are.
   const listedContent = filtered.filter((c) => c.group === 'Content' && !c.stay).length;
-  const contentCapped = listedContent === CONTENT_MAX && matches.length > CONTENT_MAX ? `Showing ${CONTENT_MAX} of ${matches.length} collections and entries. Keep typing to narrow them.` : '';
+  const contentCapped =
+    listedContent === CONTENT_MAX && matches.length > CONTENT_MAX
+      ? `Showing ${CONTENT_MAX} of ${matches.length} collections and entries. Keep typing to narrow them.`
+      : '';
   const capped = `${ranked.length > shownCount ? ` Showing the first ${shownCount}.` : ''}${contentCapped ? ` ${contentCapped}` : ''}`;
-  const status = tooShort ? note : noMatches ? `No matches for “${typedText}”. ${advice}` : typed && !hits && answers.some((c) => c.id === 'find:all') ? 'Matches in Find and replace.' : typed ? `${hits} ${hits === 1 ? 'result' : 'results'}.${capped}${short ? ` ${note}` : ''}` : `${hits} ${hits === 1 ? 'item' : 'items'}.`;
+  const status = tooShort
+    ? note
+    : noMatches
+      ? `No matches for “${typedText}”. ${advice}`
+      : typed && !hits && answers.some((c) => c.id === 'find:all')
+        ? 'Matches in Find and replace.'
+        : typed
+          ? `${hits} ${hits === 1 ? 'result' : 'results'}.${capped}${short ? ` ${note}` : ''}`
+          : `${hits} ${hits === 1 ? 'item' : 'items'}.`;
   const [announced, setAnnounced] = useState('');
   useEffect(() => {
     // Cleared first, so a search with the same count as the last is still announced.
@@ -807,7 +1700,12 @@ export function CommandMenu() {
     requestAnimationFrame(() => perfMark('cmdk.painted'));
   }, []);
   useLayoutEffect(() => {
-    if (perfOn) perfMarkAtCommit('cmdk.results', { chars: foundFor.length, rows: filtered.length, content: filtered.filter((c) => c.id.startsWith('find:') && c.id !== 'find:all').length });
+    if (perfOn)
+      perfMarkAtCommit('cmdk.results', {
+        chars: foundFor.length,
+        rows: filtered.length,
+        content: filtered.filter((c) => c.id.startsWith('find:') && c.id !== 'find:all').length
+      });
   }, [found]);
   let index = -1;
   return createPortal(
@@ -825,7 +1723,11 @@ export function CommandMenu() {
             aria-activedescendant={activeCmd ? optionId(activeCmd) : undefined}
             placeholder="Search pages, sections, content and commands"
             value={q}
-            onChange={perfOn ? (e) => perfWork('cmdk.keystroke', () => search(e.target.value), { chars: e.target.value.length }) : (e) => search(e.target.value)}
+            onChange={
+              perfOn
+                ? (e) => perfWork('cmdk.keystroke', () => search(e.target.value), { chars: e.target.value.length })
+                : (e) => search(e.target.value)
+            }
             onKeyDown={(e) => {
               // Keys that belong to an input method's candidate list while it is composing.
               if (e.nativeEvent.isComposing) return;
@@ -844,7 +1746,13 @@ export function CommandMenu() {
           {/* For the pointer, as in the Insert panel; the keyboard clears with ⌘A and Delete, since Esc closes the menu. */}
           {q && (
             <Tooltip label="Clear search">
-              <button className="icon-btn sm cmdk-clear" tabIndex={-1} aria-label="Clear search" onMouseDown={(e) => e.preventDefault()} onClick={() => search('')}>
+              <button
+                className="icon-btn sm cmdk-clear"
+                tabIndex={-1}
+                aria-label="Clear search"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => search('')}
+              >
                 <X />
               </button>
             </Tooltip>
@@ -876,7 +1784,9 @@ export function CommandMenu() {
                 const address = !c.place && c.detail && (
                   <Tooltip label={c.detail} side="top">
                     <span className={stacked ? 'cmdk-place cmdk-address' : 'hint cmdk-address'} dir="rtl">
-                      <bdi><Marked text={c.detail} query={q} /></bdi>
+                      <bdi>
+                        <Marked text={c.detail} query={q} />
+                      </bdi>
                     </span>
                   </Tooltip>
                 );
@@ -884,7 +1794,9 @@ export function CommandMenu() {
                 const label = (
                   <span className="cmdk-label">
                     {c.verb && <span className="sr-only">{c.verb}</span>}
-                    {c.stay ? c.label : c.id === 'find:all' || c.id.startsWith('handoff:') ? (
+                    {c.stay ? (
+                      c.label
+                    ) : c.id === 'find:all' || c.id.startsWith('handoff:') ? (
                       <>
                         {c.label.slice(0, c.label.indexOf('“') + 1)}
                         <mark>{q.trim()}</mark>
@@ -904,7 +1816,17 @@ export function CommandMenu() {
                     aria-selected={i === cur}
                     aria-disabled={reason ? true : undefined}
                     // The footer is hidden from assistive technology, so what it says about Enter is said here when the label does not.
-                    aria-description={c.id === 'find:all' ? 'Opens Find and replace' : c.onSite && !c.stay ? 'Show in editor' : current ? 'Current page' : !reason && c.action && c.action !== c.label.replace(/…$/, '') ? c.action : undefined}
+                    aria-description={
+                      c.id === 'find:all'
+                        ? 'Opens Find and replace'
+                        : c.onSite && !c.stay
+                          ? 'Show in editor'
+                          : current
+                            ? 'Current page'
+                            : !reason && c.action && c.action !== c.label.replace(/…$/, '')
+                              ? c.action
+                              : undefined
+                    }
                     className={`menu-item${i === cur ? ' focused' : ''}${c.place || stacked ? ' cmdk-two' : ''}${c.stay ? ' cmdk-more-row' : ''}`}
                     // Only a pointer that really moved takes the highlight, not a list scrolling under a still one. A row
                     // it lands on is brought fully into view, so Enter never runs one that is half hidden.
@@ -937,20 +1859,35 @@ export function CommandMenu() {
                     {/* Drawn, not written: the option's text stays "Go to {title} {address}" and the description says it. */}
                     {current && <span className="hint cmdk-current" aria-hidden="true" />}
                     {c.draft && <span className="badge cmdk-badge">Draft</span>}
-                    {reason ? <span className="hint">{reason}</span> : c.kbd ? <kbd className="kbd">{platformKeys(c.kbd)}</kbd> : c.kind && <span className="hint">{c.kind}</span>}
+                    {reason ? (
+                      <span className="hint">{reason}</span>
+                    ) : c.kbd ? (
+                      <kbd className="kbd">{platformKeys(c.kbd)}</kbd>
+                    ) : (
+                      c.kind && <span className="hint">{c.kind}</span>
+                    )}
                   </div>
                 );
               })}
-              {g.id === 'content' && contentCapped && <div className="cmdk-more" role="presentation">{contentCapped}</div>}
+              {g.id === 'content' && contentCapped && (
+                <div className="cmdk-more" role="presentation">
+                  {contentCapped}
+                </div>
+              )}
             </div>
           ))}
-          {ranked.length > shownCount && <div className="cmdk-more" role="presentation">Showing the first {shownCount}. Keep typing to narrow the list.</div>}
-
+          {ranked.length > shownCount && (
+            <div className="cmdk-more" role="presentation">
+              Showing the first {shownCount}. Keep typing to narrow the list.
+            </div>
+          )}
         </div>
         {/* Pinned over the footer, so it is in view however long the list is and the first row does not move while the
             search grows from one character to two. */}
         {short && <div className="cmdk-hint">{note}</div>}
-        <div className="sr-only" role="status">{announced}</div>
+        <div className="sr-only" role="status">
+          {announced}
+        </div>
         <div className="cmdk-foot" aria-hidden="true">
           {activeCmd && !unavailable(activeCmd) && (
             <span className="cmdk-foot-enter">

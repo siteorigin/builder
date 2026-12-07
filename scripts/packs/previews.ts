@@ -84,9 +84,21 @@ function withFixedIds<T>(fn: () => T): T {
 
 /** The published posts a post section's thumbnail lists, newest first, each with one of the theme's sample pictures. */
 const SAMPLE_POSTS = [
-  { title: 'Notes from the studio', excerpt: 'A closer look at the materials and small details that shape our work.', publishedAt: '2025-06-12' },
-  { title: 'A season of new projects', excerpt: 'What we are building this year, and the people we are building it with.', publishedAt: '2025-05-28' },
-  { title: 'How we plan a first visit', excerpt: 'The questions we ask before anything is drawn, and why they matter.', publishedAt: '2025-05-09' }
+  {
+    title: 'Notes from the studio',
+    excerpt: 'A closer look at the materials and small details that shape our work.',
+    publishedAt: '2025-06-12'
+  },
+  {
+    title: 'A season of new projects',
+    excerpt: 'What we are building this year, and the people we are building it with.',
+    publishedAt: '2025-05-28'
+  },
+  {
+    title: 'How we plan a first visit',
+    excerpt: 'The questions we ask before anything is drawn, and why they matter.',
+    publishedAt: '2025-05-09'
+  }
 ];
 
 /** Where a thumbnail's page finds a sample picture of `packId`: served from the release's `media/<id>.webp`. */
@@ -102,7 +114,18 @@ function samplePictures(state: ProjectState, pack: ThemePack): string[] {
   const ordered = [...first].sort((a, b) => Number(a.height > a.width) - Number(b.height > b.width));
   return ordered.map((m) => {
     const id = sampleAssetId(pack.id, m.id);
-    state.assets.assets[id] = { id, name: m.name, file: `static/samples/${pack.id}/${m.id}.webp`, mime: 'image/webp', bytes: 1, width: m.width, height: m.height, hash: id, kind: 'image', createdAt: '2025-01-01T00:00:00.000Z' };
+    state.assets.assets[id] = {
+      id,
+      name: m.name,
+      file: `static/samples/${pack.id}/${m.id}.webp`,
+      mime: 'image/webp',
+      bytes: 1,
+      width: m.width,
+      height: m.height,
+      hash: id,
+      kind: 'image',
+      createdAt: '2025-01-01T00:00:00.000Z'
+    };
     return id;
   });
 }
@@ -118,8 +141,18 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
     // each with a picture, so a layout that places pictures shows where.
     const pictures = samplePictures(state, pack);
     for (const [i, post] of SAMPLE_POSTS.entries()) {
-      const picture = pictures[i] ? { featuredImage: pictures[i], featuredImageAlt: pack.media!.find((m) => sampleAssetId(pack.id, m.id) === pictures[i])!.alt } : {};
-      entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, entryId: `en_preview${i}`, ...post, ...picture, author: 'Studio team', draft: false });
+      const picture = pictures[i]
+        ? { featuredImage: pictures[i], featuredImageAlt: pack.media!.find((m) => sampleAssetId(pack.id, m.id) === pictures[i])!.alt }
+        : {};
+      entryCreate(state, {
+        type: 'entry.create',
+        collectionId: POSTS_COLLECTION_ID,
+        entryId: `en_preview${i}`,
+        ...post,
+        ...picture,
+        author: 'Studio team',
+        draft: false
+      });
     }
   }
   const template = state.pages[state.site.homePageId];
@@ -127,7 +160,14 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
   // Every section and block the pack ships.
   for (const entry of pack.components.filter((c) => c.category !== 'shell')) {
     const def = state.components[installComponent(state, entry.componentId)];
-    const options = [undefined, ...Object.entries(def.variantAxes ?? {}).flatMap(([axis, a]) => Object.keys(a.options).filter((o) => o !== a.default).map((option) => ({ axis, option })))];
+    const options = [
+      undefined,
+      ...Object.entries(def.variantAxes ?? {}).flatMap(([axis, a]) =>
+        Object.keys(a.options)
+          .filter((o) => o !== a.default)
+          .map((option) => ({ axis, option }))
+      )
+    ];
     for (const o of options) {
       const pageId = `pg_preview${cases.length}`;
       const node = makeInstance(def, {}, o ? { [o.axis]: o.option } : undefined);
@@ -135,13 +175,25 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
       // An arrangement of the author's own blocks is drawn with the theme's blocks for it.
       if (o?.axis === 'content') {
         for (const [block, [section, slot]] of Object.entries(SHOP_SLOTS)) {
-          if (section !== entry.componentId || (o.option === 'own-gallery' && slot !== 'gallery') || !pack.components.some((c) => c.componentId === block)) continue;
+          if (
+            section !== entry.componentId ||
+            (o.option === 'own-gallery' && slot !== 'gallery') ||
+            !pack.components.some((c) => c.componentId === block)
+          )
+            continue;
           const inner = makeInstance(state.components[installComponent(state, block)]);
           nodes[inner.id] = inner;
           node.slots = { ...node.slots, [slot]: [...(node.slots?.[slot] ?? []), inner.id] };
         }
       }
-      state.pages[pageId] = { ...structuredClone(template), id: pageId, title: entry.name, route: `/preview-${cases.length}/`, rootIds: [node.id], nodes };
+      state.pages[pageId] = {
+        ...structuredClone(template),
+        id: pageId,
+        title: entry.name,
+        route: `/preview-${cases.length}/`,
+        rootIds: [node.id],
+        nodes
+      };
       state.site.pageOrder.push(pageId);
       cases.push({ componentId: entry.componentId, block: def.insertAs === 'element', ...o, pageId });
     }
@@ -161,7 +213,9 @@ export function inkBoundsSource(): string {
 /** The html of a thumbnail's page: a block in a column of its own width, centred, and a section as wide as the window. */
 export function previewHtml(css: string, head: string, body: string, block: boolean): string {
   // Room above a block, so a short one can be centred in its frame.
-  const main = block ? `<main id="main" style="box-sizing:content-box;max-width:${BLOCK_WIDTH}px;margin:0 auto;padding:${BLOCK_ROOM}px 16px 24px">` : '<main id="main">';
+  const main = block
+    ? `<main id="main" style="box-sizing:content-box;max-width:${BLOCK_WIDTH}px;margin:0 auto;padding:${BLOCK_ROOM}px 16px 24px">`
+    : '<main id="main">';
   // Drawn as a visitor whose browser runs the page's scripts sees it (see SCRIPTS_CLASS): one tab's panel, one period.
   return `<!doctype html><html lang="en" class="so-js"><head><meta charset="utf-8"><style>${css}</style>${head.replace(/<title>[^<]*<\/title>/, '')}<style>html{scroll-behavior:auto}*{animation:none!important;transition:none!important}</style></head><body>${main}${body}</main></body></html>`;
 }
@@ -173,7 +227,11 @@ interface Rendered {
 
 /** Bundle every preview page for the server, the way the exported site's prerender does. */
 export async function bundlePages(files: Map<string, string>, pages: string[]): Promise<{ module: Rendered; dir: string }> {
-  const entry = ["export { render } from 'svelte/server';", ...pages.map((p, i) => `import P${i} from ${JSON.stringify(GEN + p)};`), `export const pages = [${pages.map((_, i) => `P${i}`).join(', ')}];`].join('\n');
+  const entry = [
+    "export { render } from 'svelte/server';",
+    ...pages.map((p, i) => `import P${i} from ${JSON.stringify(GEN + p)};`),
+    `export const pages = [${pages.map((_, i) => `P${i}`).join(', ')}];`
+  ].join('\n');
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -196,19 +254,29 @@ export async function bundlePages(files: Map<string, string>, pages: string[]): 
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state') return "export const page = { route: { id: '/' }, params: {}, state: {}, url: new URL('https://site.test/') }; export const navigating = { type: null };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const beforeNavigate = () => {}; export const replaceState = () => {};';
+          if (id === '\0$app/state')
+            return "export const page = { route: { id: '/' }, params: {}, state: {}, url: new URL('https://site.test/') }; export const navigating = { type: null };";
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const beforeNavigate = () => {}; export const replaceState = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
           if (path.endsWith('.ts')) return { code: source, moduleType: 'ts' };
-          if (path.endsWith('.svelte.js')) return { code: compileModule(source, { filename: path, generate: 'server' }).js.code, moduleType: 'js' };
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true, css: 'injected' }).js.code : source;
+          if (path.endsWith('.svelte.js'))
+            return { code: compileModule(source, { filename: path, generate: 'server' }).js.code, moduleType: 'js' };
+          const code = path.endsWith('.svelte')
+            ? compile(source, { filename: path, generate: 'server', runes: true, css: 'injected' }).js.code
+            : source;
           return { code, moduleType: 'js' };
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The preview pages did not bundle.');
@@ -234,7 +302,11 @@ export function packCss(generated: Map<string, string>): string {
  * `blocks` is laid out as a block in a column (see previewHtml). Review captures use this too, so they never
  * resolve generated files or `$app/*` differently from the thumbnails.
  */
-export async function renderPages(generated: Map<string, string>, pages: string[], opts: { blocks?: ReadonlySet<string> } = {}): Promise<string[]> {
+export async function renderPages(
+  generated: Map<string, string>,
+  pages: string[],
+  opts: { blocks?: ReadonlySet<string> } = {}
+): Promise<string[]> {
   if (!pages.length) return [];
   const css = packCss(generated);
   const { module, dir } = await bundlePages(generated, pages);
@@ -282,7 +354,9 @@ export async function frameOf(page: Page, ink: string, block: boolean): Promise<
     const width = Math.min(view.width, painted.height * 1.6 + 20);
     return thumbCrop(null, { ...painted, x: painted.x + painted.width / 2 - width / 2, width }, view) ?? { x: 0, y: 0, ...VIEW };
   }
-  const bounds: Box | null = await page.evaluate(`(() => { const r = document.getElementById('main')?.getBoundingClientRect(); return r && { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
+  const bounds: Box | null = await page.evaluate(
+    `(() => { const r = document.getElementById('main')?.getBoundingClientRect(); return r && { x: r.x, y: r.y, width: r.width, height: r.height }; })()`
+  );
   return thumbCrop(bounds, painted, view) ?? { x: 0, y: 0, ...VIEW };
 }
 
@@ -303,18 +377,28 @@ export async function renderPreviews(
   const generated = generateProject(state, { shopSamples: true });
   const pageFiles = cases.map((c) => pageFile(state.pages[c.pageId]));
   const rendered = await renderPages(generated, pageFiles, { blocks: new Set(pageFiles.filter((_, i) => cases[i].block)) });
-  const fontBytes = new Map([...files].filter(([rel]) => rel.startsWith('fonts/')).map(([rel, abs]) => [rel.slice('fonts/'.length), readFileSync(abs)]));
+  const fontBytes = new Map(
+    [...files].filter(([rel]) => rel.startsWith('fonts/')).map(([rel, abs]) => [rel.slice('fonts/'.length), readFileSync(abs)])
+  );
   // The sample pictures a page shows are drawn into its thumbnail as well as its fonts, so they are part of its key.
-  const mediaBytes = new Map([...(opts.media ?? [])].filter(([rel]) => rel.startsWith('media/')).map(([rel, bytes]) => [rel.slice('media/'.length), bytes]));
+  const mediaBytes = new Map(
+    [...(opts.media ?? [])].filter(([rel]) => rel.startsWith('media/')).map(([rel, bytes]) => [rel.slice('media/'.length), bytes])
+  );
   const fontKey = createHash('sha256')
-    .update([...fontBytes, ...[...mediaBytes].map(([k, v]) => [`media/${k}`, v] as const)].map(([k, v]) => `${k}:${createHash('sha256').update(v).digest('hex')}`).join('\n'))
+    .update(
+      [...fontBytes, ...[...mediaBytes].map(([k, v]) => [`media/${k}`, v] as const)]
+        .map(([k, v]) => `${k}:${createHash('sha256').update(v).digest('hex')}`)
+        .join('\n')
+    )
     .digest('hex');
   mkdirSync(cacheDir, { recursive: true });
   // How a thumbnail is framed, from the code that does it (the crop's whole module, its constants too), so a change to
   // the shared measure or crop draws them again.
   const ink = inkBoundsSource();
   const crop = readFileSync(fileURLToPath(new URL('../../src/main/runtime/component-thumbs.ts', import.meta.url)), 'utf8');
-  const framing = createHash('sha256').update(JSON.stringify([VIEW, BLOCK_VIEW, THUMB_SIZE, ink, UNPAINT_BANDS, crop, String(frameOf)])).digest('hex');
+  const framing = createHash('sha256')
+    .update(JSON.stringify([VIEW, BLOCK_VIEW, THUMB_SIZE, ink, UNPAINT_BANDS, crop, String(frameOf)]))
+    .digest('hex');
 
   const docs = cases.map((c, i) => {
     const html = rendered[i];
@@ -336,7 +420,13 @@ export async function renderPreviews(
     : null;
   if (browser) {
     try {
-      const page = await browser.newPage({ viewport: VIEW, deviceScaleFactor: 1, locale: 'en-US', colorScheme: 'light', reducedMotion: 'reduce' });
+      const page = await browser.newPage({
+        viewport: VIEW,
+        deviceScaleFactor: 1,
+        locale: 'en-US',
+        colorScheme: 'light',
+        reducedMotion: 'reduce'
+      });
       let current = '';
       // The page, its fonts and its sample pictures come from memory; nothing else may load.
       await page.route('**/*', async (route) => {
@@ -386,5 +476,13 @@ export async function renderPreviews(
   }
   // A variant's thumbnail is only listed beside its section's own.
   for (const [id, p] of Object.entries(previews)) if (!p.default) delete previews[id];
-  return { previews, bytes: new Map([...bytes].filter(([f]) => Object.values(previews).some((p) => p.default === f || Object.values(p.variants ?? {}).some((o) => Object.values(o).includes(f))))), drawn: browser ? missing.length : 0 };
+  return {
+    previews,
+    bytes: new Map(
+      [...bytes].filter(([f]) =>
+        Object.values(previews).some((p) => p.default === f || Object.values(p.variants ?? {}).some((o) => Object.values(o).includes(f)))
+      )
+    ),
+    drawn: browser ? missing.length : 0
+  };
 }

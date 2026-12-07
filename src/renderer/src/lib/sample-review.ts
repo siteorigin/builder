@@ -23,7 +23,9 @@ export function placesOf(fields: ContentField[]): string {
 
 /** "2 places on Contact and the shared footer", "Site settings", or both: where a sample detail is on the website. */
 export function sampleWhere(g: SampleContactGroup): string {
-  const shown = g.matches.length ? `${g.matches.length === 1 ? '1 place' : `${g.matches.length} places`} on ${placesOf(g.matches.map((m) => m.field))}` : '';
+  const shown = g.matches.length
+    ? `${g.matches.length === 1 ? '1 place' : `${g.matches.length} places`} on ${placesOf(g.matches.map((m) => m.field))}`
+    : '';
   const site = g.identity ? 'Site settings, under Published by' : '';
   return shown && site ? `${shown}, and in ${site}` : shown || `in ${site}`;
 }
@@ -80,10 +82,16 @@ let ended: { state?: WeakRef<ProjectState>; today?: string; out: Diagnostic[] } 
 function endedNotices(state: ProjectState, today: string): Diagnostic[] {
   const prev = ended.state?.deref();
   const same = !!prev && ended.today === today && sameSurroundings(prev, state);
-  ended = { state: new WeakRef(state), today, out: same ? ended.out : walkTimed('headerNotices', () => expiredHeaderNotices(state, today)) };
+  ended = {
+    state: new WeakRef(state),
+    today,
+    out: same ? ended.out : walkTimed('headerNotices', () => expiredHeaderNotices(state, today))
+  };
   return ended.out;
 }
-let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: readonly string[]; today?: string; out: Diagnostic[] } = { out: NONE };
+let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: readonly string[]; today?: string; out: Diagnostic[] } = {
+  out: NONE
+};
 
 /**
  * Whether the website has never gone out: never exported from this computer (no export baseline, nor the addresses an
@@ -91,7 +99,13 @@ let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: re
  */
 export function neverPublished(snap: Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'> | null | undefined): boolean {
   const publish = snap?.publishStatus;
-  return !!snap && !snap.state.published && snap.unexported === undefined && (publish?.state ?? 'never') === 'never' && (publish?.hostTarget?.state ?? 'never') === 'never';
+  return (
+    !!snap &&
+    !snap.state.published &&
+    snap.unexported === undefined &&
+    (publish?.state ?? 'never') === 'never' &&
+    (publish?.hostTarget?.state ?? 'never') === 'never'
+  );
 }
 
 /**
@@ -107,14 +121,19 @@ export function reviewBeforePublishing(d: Diagnostic, state: ProjectState | unde
   if (d.severity !== 'warning' || !unpublished || !state) return false;
   if (d.code === 'SAMPLE_CONTACT') return true;
   if (d.code !== 'PAGE_EMPTY' || d.owner?.kind !== 'page' || d.owner.id !== state.site.homePageId) return false;
-  return state.site.pageOrder.every((id) => id === state.site.homePageId || !Object.hasOwn(state.pages, id) || isDraftPage(state, state.pages[id]));
+  return state.site.pageOrder.every(
+    (id) => id === state.site.homePageId || !Object.hasOwn(state.pages, id) || isDraftPage(state, state.pages[id])
+  );
 }
 
 /**
  * The status bar's tallies from Project health's findings (#3763): its warnings, leaving out what it sets apart as
  * review before publishing, and whether there is any of that to review.
  */
-export function statusTallies(diagnostics: readonly Diagnostic[], snap: Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'> | null | undefined): { warnings: number; review: boolean } {
+export function statusTallies(
+  diagnostics: readonly Diagnostic[],
+  snap: Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'> | null | undefined
+): { warnings: number; review: boolean } {
   const unpublished = neverPublished(snap);
   let warnings = 0;
   let review = false;
@@ -131,11 +150,19 @@ export function statusTallies(diagnostics: readonly Diagnostic[], snap: Pick<Pro
  * same array) while the project, its findings, the day and the kept details are, so a store selector reading it is
  * stable, and an editor left open overnight finds a notice that ended yesterday.
  */
-export function healthDiagnostics(state: ProjectState | undefined, diagnostics: readonly Diagnostic[] | undefined, kept: readonly string[], today = todayDate()): Diagnostic[] {
+export function healthDiagnostics(
+  state: ProjectState | undefined,
+  diagnostics: readonly Diagnostic[] | undefined,
+  kept: readonly string[],
+  today = todayDate()
+): Diagnostic[] {
   if (last.state === state && last.diagnostics === diagnostics && last.kept === kept && last.today === today) return last.out;
   const notices = state ? endedNotices(state, today) : NONE;
   const samples = state ? sampleDiagnostics(sampleGroups(state), kept) : NONE;
-  const out = samples.length || notices.length ? [...(diagnostics ?? NONE), ...notices, ...samples] : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
+  const out =
+    samples.length || notices.length
+      ? [...(diagnostics ?? NONE), ...notices, ...samples]
+      : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
   last = { state, diagnostics, kept, today, out };
   return out;
 }
@@ -188,10 +215,39 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
     const key = !o ? 'site' : `${o.kind}:${o.id}`;
     let built = areas.get(key);
     if (!built) {
-      const kind: SampleArea['kind'] = !o ? 'site' : page ? 'page' : o.kind === 'shell' ? (o.id === 'footer' ? 'footer' : 'header') : 'other';
+      const kind: SampleArea['kind'] = !o
+        ? 'site'
+        : page
+          ? 'page'
+          : o.kind === 'shell'
+            ? o.id === 'footer'
+              ? 'footer'
+              : 'header'
+            : 'other';
       const order = page ? state.site.pageOrder.indexOf(page.id) : -1;
-      const name = !o ? 'Site settings' : page ? `${page.title} page` : kind === 'header' ? 'Shared header' : kind === 'footer' ? 'Shared footer' : d.message.includes(': ') ? d.message.slice(0, d.message.indexOf(': ')) : 'Elsewhere';
-      const rank = kind === 'page' ? (order < 0 ? 1e5 : order) : kind === 'header' ? 2e5 : kind === 'footer' ? 2e5 + 1 : kind === 'other' ? 3e5 + seen : 4e5;
+      const name = !o
+        ? 'Site settings'
+        : page
+          ? `${page.title} page`
+          : kind === 'header'
+            ? 'Shared header'
+            : kind === 'footer'
+              ? 'Shared footer'
+              : d.message.includes(': ')
+                ? d.message.slice(0, d.message.indexOf(': '))
+                : 'Elsewhere';
+      const rank =
+        kind === 'page'
+          ? order < 0
+            ? 1e5
+            : order
+          : kind === 'header'
+            ? 2e5
+            : kind === 'footer'
+              ? 2e5 + 1
+              : kind === 'other'
+                ? 3e5 + seen
+                : 4e5;
       built = { area: { key, kind, name, sections: [], count: 0 }, rank, sections: new Map() };
       areas.set(key, built);
     }
@@ -210,7 +266,8 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
         sRank = tree.rootIds.indexOf(sKey);
         if (sRank < 0) sRank = 1e5;
         // A placement inside the section names itself first: its fields' names are its own.
-        if (d.sample && samplePlace(d)?.kind === 'prop' && d.nodeId !== sKey) what = `${crumbs[crumbs.length - 1].label} → ${d.sample.what}`;
+        if (d.sample && samplePlace(d)?.kind === 'prop' && d.nodeId !== sKey)
+          what = `${crumbs[crumbs.length - 1].label} → ${d.sample.what}`;
       }
     } else if (page) {
       sKey = 'settings';

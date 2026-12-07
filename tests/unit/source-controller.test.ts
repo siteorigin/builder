@@ -36,21 +36,37 @@ class FakeSync extends EventEmitter {
     this.seen.push({ mode: m.mode ?? 'sync', secrets: m.secrets });
     // A sync answers as the test scripted it, or with no records.
     const scripted = m.mode === undefined ? env.syncReply : undefined;
-    queueMicrotask(() => this.emit('message', scripted ? { id: m.id, ...scripted } : { id: m.id, ok: true, records: [], images: [], ...(m.mode === 'sample' ? { raw: [] } : {}) }));
+    queueMicrotask(() =>
+      this.emit(
+        'message',
+        scripted ? { id: m.id, ...scripted } : { id: m.id, ok: true, records: [], images: [], ...(m.mode === 'sample' ? { raw: [] } : {}) }
+      )
+    );
   }
   kill() {
     return true;
   }
 }
 
-const env = vi.hoisted(() => ({ userData: '', forks: 0, syncs: [] as Array<{ mode: string; secrets?: Record<string, string> }>, syncReply: undefined as Record<string, unknown> | undefined }));
+const env = vi.hoisted(() => ({
+  userData: '',
+  forks: 0,
+  syncs: [] as Array<{ mode: string; secrets?: Record<string, string> }>,
+  syncReply: undefined as Record<string, unknown> | undefined
+}));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
   shell: { showItemInFolder: () => undefined },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  dialog: { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showMessageBox: async () => ({ response: 0 }) },
-  utilityProcess: { fork: (path: string) => (env.forks++, path.includes('source-sync-worker') ? new FakeSync(env.syncs) : new FakeWorker()) }
+  dialog: {
+    showSaveDialog: async () => ({ canceled: true }),
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    showMessageBox: async () => ({ response: 0 })
+  },
+  utilityProcess: {
+    fork: (path: string) => (env.forks++, path.includes('source-sync-worker') ? new FakeSync(env.syncs) : new FakeWorker())
+  }
 }));
 
 const { createStarterState } = await import('@catalogue/starters');
@@ -82,7 +98,13 @@ async function opened(ops: EditOperation[] = []) {
   env.syncs = [];
   env.syncReply = undefined;
   const state = applyOperations(createStarterState('blank', 'Sources', false), [
-    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: false, archive: false } } as EditOperation,
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      pages: { detail: false, archive: false }
+    } as EditOperation,
     ...ops
   ]).state;
   const dir = tmp('so-src-project-');
@@ -97,31 +119,53 @@ async function opened(ops: EditOperation[] = []) {
   return { c, dir, state };
 }
 
-const draft = (extra: Partial<SourceSettingsDraft> = {}): SourceSettingsDraft => ({ sourceId: 'team', name: 'Team API', adapter: 'rest', collectionId: 'team', config: { url: 'https://api.example/team' }, ...extra });
+const draft = (extra: Partial<SourceSettingsDraft> = {}): SourceSettingsDraft => ({
+  sourceId: 'team',
+  name: 'Team API',
+  adapter: 'rest',
+  collectionId: 'team',
+  config: { url: 'https://api.example/team' },
+  ...extra
+});
 
 describe('saving a source’s settings in the editor', () => {
   it('is only done by Connect external source, which tests them first', async () => {
     const { c, dir } = await opened();
     const r = await c.apply({ operations: [{ ...draft(), type: 'source.upsert' } as EditOperation] });
-    expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: 'A source’s settings are saved from Connect external source, which tests them first.' } });
+    expect(r).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', message: 'A source’s settings are saved from Connect external source, which tests them first.' }
+    });
     expect(existsSync(join(dir, 'siteorigin/sources'))).toBe(false);
   });
 
   it('refuses a converter that may not run, and settings holding a saved secret, before the source is asked or anything is written', async () => {
     const { c, dir } = await opened();
     const forks = env.forks;
-    const unsafe = await c.saveSource(draft({ converter: 'export function convert(items) {\n  return require("child_process").execSync("id");\n}' }), c.openingKey!);
+    const unsafe = await c.saveSource(
+      draft({ converter: 'export function convert(items) {\n  return require("child_process").execSync("id");\n}' }),
+      c.openingKey!
+    );
     expect(unsafe.ok).toBe(false);
     expect(!unsafe.ok && unsafe.message).toMatch(/^Its converter cannot be run:\nLine 2: It uses require/);
-    const tested = await c.testSource(draft({ converter: 'import fs from "node:fs";\nexport function convert(i) { return i; }' }), c.openingKey!);
+    const tested = await c.testSource(
+      draft({ converter: 'import fs from "node:fs";\nexport function convert(i) { return i; }' }),
+      c.openingKey!
+    );
     expect(tested).toMatchObject({ ok: false, message: expect.stringContaining('Line 1: It imports a module') });
     const leaked = await c.saveSource(draft({ name: `Team ${SECRET}` }), c.openingKey!);
     expect(leaked).toMatchObject({ ok: false, message: expect.stringContaining('may not hold one of your secrets') });
     expect(JSON.stringify(leaked)).not.toContain(SECRET);
-    const literal = await c.saveSource(draft({ config: { url: 'https://api.example/team', headers: { Authorization: 'Bearer abc123def456' } } }), c.openingKey!);
+    const literal = await c.saveSource(
+      draft({ config: { url: 'https://api.example/team', headers: { Authorization: 'Bearer abc123def456' } } }),
+      c.openingKey!
+    );
     expect(literal).toMatchObject({ ok: false, message: expect.stringContaining('must name a secret') });
     // From another opening of the project, nothing is tested or saved.
-    expect(await c.saveSource(draft(), 'another opening')).toMatchObject({ ok: false, message: 'The project was closed before the source was saved.' });
+    expect(await c.saveSource(draft(), 'another opening')).toMatchObject({
+      ok: false,
+      message: 'The project was closed before the source was saved.'
+    });
     expect(env.forks).toBe(forks);
     expect(existsSync(join(dir, 'siteorigin/sources'))).toBe(false);
   });
@@ -130,7 +174,13 @@ describe('saving a source’s settings in the editor', () => {
 describe('a copy of a project in another folder (#1543)', () => {
   const PUBLISHED = 'tok-published-audience';
   const STAGING = 'tok-staging-audience';
-  const signedIn = { sourceId: 'team', name: 'Team API', adapter: 'rest', collectionId: 'team', config: { url: 'https://api.example/team', headers: { Authorization: 'Bearer ${secret:api}' } } } as const;
+  const signedIn = {
+    sourceId: 'team',
+    name: 'Team API',
+    adapter: 'rest',
+    collectionId: 'team',
+    config: { url: 'https://api.example/team', headers: { Authorization: 'Bearer ${secret:api}' } }
+  } as const;
 
   it('keeps its own source secrets and approvals: a secret saved there never changes what the original syncs with', async () => {
     const { c, dir: original, state } = await opened([{ ...signedIn, type: 'source.upsert' } as EditOperation]);
@@ -152,7 +202,9 @@ describe('a copy of a project in another folder (#1543)', () => {
     expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: false, code: 'unapproved' });
     expect(env.syncs).toEqual([]);
     // Saved here, the settings are approved here and nowhere else; the copy then syncs with its own secret.
-    expect(await c.saveSource({ ...signedIn, config: structuredClone(signedIn.config) }, c.openingKey!, sourceFingerprint(state.sources!.team))).toMatchObject({ ok: true });
+    expect(
+      await c.saveSource({ ...signedIn, config: structuredClone(signedIn.config) }, c.openingKey!, sourceFingerprint(state.sources!.team))
+    ).toMatchObject({ ok: true });
     expect(env.syncs.splice(0)).toEqual([{ mode: 'sample', secrets: { api: STAGING } }]);
     const saved = c.session!.state.sources!.team;
     expect(await approvals.in(copy).approved(projectId, saved)).toBe(true);
@@ -183,20 +235,40 @@ describe('a copy of a project in another folder (#1543)', () => {
     expect((await c.setSourceSecret('api', PUBLISHED, c.openingKey!)).ok).toBe(true);
     await c.close();
     // Another window holds the project, so this one opens it read-only.
-    writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+    writeFileSync(
+      join(dir, '.siteorigin/lock.json'),
+      JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+    );
     const viewer = new Controller(() => null);
     viewer.send = () => undefined;
     controllers.push(viewer);
     expect((await viewer.trustAndOpen(dir)).ok).toBe(true);
     expect(viewer.session?.readOnly).toBeTruthy();
     expect(await viewer.setSourceSecret('api', STAGING, viewer.openingKey!)).toMatchObject({ ok: false });
-    expect(await createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir).resolve(state.manifest.projectId, ['api'])).toEqual({ api: PUBLISHED });
+    expect(
+      await createSecretStore(() => join(env.userData, 'source-secrets.json'))
+        .in(dir)
+        .resolve(state.manifest.projectId, ['api'])
+    ).toEqual({ api: PUBLISHED });
   });
 });
 
 describe('how a source last synced (#1859)', () => {
-  const plain = { sourceId: 'team', name: 'Team API', adapter: 'rest', collectionId: 'team', config: { url: 'https://api.example/team' } } as const;
-  const twoRecords = { ok: true, records: [{ externalId: '1', title: 'Ana' }, { externalId: '2', title: 'Bo' }], images: [] };
+  const plain = {
+    sourceId: 'team',
+    name: 'Team API',
+    adapter: 'rest',
+    collectionId: 'team',
+    config: { url: 'https://api.example/team' }
+  } as const;
+  const twoRecords = {
+    ok: true,
+    records: [
+      { externalId: '1', title: 'Ana' },
+      { externalId: '2', title: 'Bo' }
+    ],
+    images: []
+  };
 
   it('keeps the last success and a failure since, through reopening, until a sync succeeds again', async () => {
     const { c, dir } = await opened([{ ...plain, type: 'source.upsert' } as EditOperation]);
@@ -206,7 +278,10 @@ describe('how a source last synced (#1859)', () => {
     expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, created: 2 });
     const first = c.snapshot()!.sourceSyncStatus!.team;
     // What it changed is kept with it, as counts only (#3064).
-    expect(first).toEqual({ lastSuccessAt: expect.any(String), lastCounts: { created: 2, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 } });
+    expect(first).toEqual({
+      lastSuccessAt: expect.any(String),
+      lastCounts: { created: 2, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 }
+    });
 
     // The source is down: nothing changes in the project, and the failure is kept beside the last success.
     env.syncReply = { ok: false, code: 'network', detail: 'HTTP 503' };
@@ -215,7 +290,11 @@ describe('how a source last synced (#1859)', () => {
     expect(c.session!.revision).toBe(revision);
     expect(Object.keys(c.session!.state.collections.team.entries)).toHaveLength(2);
     const failed = c.snapshot()!.sourceSyncStatus!.team;
-    expect(failed).toEqual({ lastSuccessAt: first.lastSuccessAt, lastCounts: first.lastCounts, lastFailure: { at: expect.any(String), code: 'network' } });
+    expect(failed).toEqual({
+      lastSuccessAt: first.lastSuccessAt,
+      lastCounts: first.lastCounts,
+      lastFailure: { at: expect.any(String), code: 'network' }
+    });
     // Only the times, the counts and the failure's code are kept on disk, never its words or a record.
     expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'source-sync.json'), 'utf8'))).toEqual({ sources: { team: failed } });
 
@@ -228,7 +307,10 @@ describe('how a source last synced (#1859)', () => {
     env.syncReply = twoRecords;
     expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, unchanged: 2 });
     const again = c.snapshot()!.sourceSyncStatus!.team;
-    expect(again).toEqual({ lastSuccessAt: expect.any(String), lastCounts: { created: 0, updated: 0, unchanged: 2, unpublished: 0, removed: 0, kept: 0, images: 0 } });
+    expect(again).toEqual({
+      lastSuccessAt: expect.any(String),
+      lastCounts: { created: 0, updated: 0, unchanged: 2, unpublished: 0, removed: 0, kept: 0, images: 0 }
+    });
     expect(Date.parse(again.lastSuccessAt!)).toBeGreaterThanOrEqual(Date.parse(failed.lastFailure!.at));
 
     // The same settings saved again keep their last sync; other settings start with none, as nothing synced them yet.
@@ -238,7 +320,13 @@ describe('how a source last synced (#1859)', () => {
     env.syncReply = undefined;
     expect(await c.saveSource(structuredClone(plain), c.openingKey!, sourceFingerprint(saved))).toMatchObject({ ok: true });
     expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: again });
-    expect(await c.saveSource({ ...plain, config: { url: 'https://api.example/people' } }, c.openingKey!, sourceFingerprint(c.session!.state.sources!.team))).toMatchObject({ ok: true });
+    expect(
+      await c.saveSource(
+        { ...plain, config: { url: 'https://api.example/people' } },
+        c.openingKey!,
+        sourceFingerprint(c.session!.state.sources!.team)
+      )
+    ).toMatchObject({ ok: true });
     expect(c.snapshot()!.sourceSyncStatus).toEqual({});
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.snapshot()!.sourceSyncStatus).toEqual({});
@@ -255,7 +343,14 @@ describe('how a source last synced (#1859)', () => {
     expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: { lastFailure: { at: expect.any(String), code: 'unapproved' } } });
 
     // Detached and connected again under the same ID: the new connection has no syncs yet.
-    expect((await c.session!.apply({ operations: [{ type: 'source.remove', sourceId: 'team' } as EditOperation] }, { label: 'Detach', source: 'user' })).ok).toBe(true);
+    expect(
+      (
+        await c.session!.apply(
+          { operations: [{ type: 'source.remove', sourceId: 'team' } as EditOperation] },
+          { label: 'Detach', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     expect(await c.saveSource(structuredClone(signsIn), c.openingKey!, sourceFingerprint(null))).toMatchObject({ ok: true });
     expect(c.snapshot()!.sourceSyncStatus).toEqual({});
     expect((await c.trustAndOpen(dir)).ok).toBe(true);

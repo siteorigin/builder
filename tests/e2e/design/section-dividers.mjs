@@ -33,17 +33,24 @@ const ORIGIN = `http://localhost:${PORT}`;
 
 // The site's tools are kept between runs; everything else is generated afresh.
 const tools = existsSync(join(SITE, 'node_modules', '@sveltejs', 'kit', 'package.json'));
-if (existsSync(SITE)) for (const name of readdirSync(SITE)) if (name !== 'node_modules') rmSync(join(SITE, name), { recursive: true, force: true });
+if (existsSync(SITE))
+  for (const name of readdirSync(SITE)) if (name !== 'node_modules') rmSync(join(SITE, name), { recursive: true, force: true });
 mkdirSync(SITE, { recursive: true });
 cpSync(join(ROOT, 'templates/sveltekit-brochure/files'), SITE, { recursive: true });
-const gen = spawnSync('npx', ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/design/section-dividers-site.ts', SITE], { cwd: ROOT, stdio: 'inherit' });
+const gen = spawnSync('npx', ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/design/section-dividers-site.ts', SITE], {
+  cwd: ROOT,
+  stdio: 'inherit'
+});
 if (gen.status !== 0) throw new Error('the site did not generate');
 if (!tools) {
   const ci = spawnSync('npm', ['ci', '--prefer-offline', '--no-audit', '--no-fund'], { cwd: SITE, stdio: 'inherit' });
   if (ci.status !== 0) throw new Error('the site tools did not install');
 }
 
-const server = spawn(join(SITE, 'node_modules/.bin/vite'), ['dev', '--port', String(PORT), '--strictPort'], { cwd: SITE, stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(join(SITE, 'node_modules/.bin/vite'), ['dev', '--port', String(PORT), '--strictPort'], {
+  cwd: SITE,
+  stdio: ['ignore', 'pipe', 'pipe']
+});
 let serverLog = '';
 server.stdout.on('data', (d) => (serverLog += d));
 server.stderr.on('data', (d) => (serverLog += d));
@@ -51,7 +58,13 @@ const stop = () => server.exitCode === null && server.kill();
 process.on('exit', stop);
 for (let i = 0; ; i++) {
   if (server.exitCode !== null) throw new Error(`the site's server stopped:\n${serverLog}`);
-  if (await fetch(ORIGIN).then((r) => r.ok, () => false)) break;
+  if (
+    await fetch(ORIGIN).then(
+      (r) => r.ok,
+      () => false
+    )
+  )
+    break;
   if (i > 240) throw new Error(`the site's server never answered:\n${serverLog}`);
   await new Promise((r) => setTimeout(r, 250));
 }
@@ -63,7 +76,12 @@ const errors = [];
 /** The dividers page in a fresh tab: `scheme` picks the palette, `forced` emulates Windows' forced colors. */
 async function open({ width = 1280, scheme = 'light', forced = false } = {}) {
   // Tall enough that each section fits whole, so a capture never scrolls under the sticky header.
-  const context = await browser.newContext({ viewport: { width, height: 1600 }, deviceScaleFactor: 2, colorScheme: scheme, forcedColors: forced ? 'active' : 'none' });
+  const context = await browser.newContext({
+    viewport: { width, height: 1600 },
+    deviceScaleFactor: 2,
+    colorScheme: scheme,
+    forcedColors: forced ? 'active' : 'none'
+  });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(`${e}`));
   await page.goto(`${ORIGIN}/dividers/`, { waitUntil: 'networkidle' });
@@ -104,7 +122,10 @@ function inkContrast(svg) {
     }
   }
   const shown = ink.slice(0, 3).map((v, i) => v * ink[3] + ground[i] * (1 - ink[3]));
-  const lum = ([r, g, b]) => [r, g, b].map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const lum = ([r, g, b]) =>
+    [r, g, b]
+      .map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
   const [a, b] = [lum(shown), lum(ground)].sort((x, y) => y - x);
   return (a + 0.05) / (b + 0.05);
 }
@@ -118,10 +139,12 @@ async function check(name, target, shapes) {
     if (!count) throw new Error(`state "${name}" has no ${shape} divider; refusing to write`);
     for (let i = 0; i < count; i++) {
       const box = await all.nth(i).boundingBox();
-      if (!box || box.width < 40 || !(await all.nth(i).isVisible())) throw new Error(`state "${name}": a ${shape} divider is not shown; refusing to write`);
+      if (!box || box.width < 40 || !(await all.nth(i).isVisible()))
+        throw new Error(`state "${name}": a ${shape} divider is not shown; refusing to write`);
       if (shape === 'wave' || shape === 'angle') {
         const contrast = await all.nth(i).evaluate(inkContrast);
-        if (contrast < 1.5) throw new Error(`state "${name}": a ${shape} divider's line has vanished (contrast ${contrast.toFixed(2)}:1); refusing to write`);
+        if (contrast < 1.5)
+          throw new Error(`state "${name}": a ${shape} divider's line has vanished (contrast ${contrast.toFixed(2)}:1); refusing to write`);
       }
     }
   }
@@ -145,7 +168,8 @@ for (const scheme of ['light', 'dark']) {
   const page = await open({ scheme });
   await shot(`wave-in-section--${scheme}`, sectionWith(page, 'In section: wave'), ['wave']);
   await shot(`angle-in-section--${scheme}`, sectionWith(page, 'In section: angle'), ['angle']);
-  for (const tone of scheme === 'light' ? ['default', 'muted', 'inverse', 'brand'] : ['default', 'inverse']) await shot(`family-${tone}--${scheme}`, sectionWith(page, `Shapes on ${tone}`), ALL);
+  for (const tone of scheme === 'light' ? ['default', 'muted', 'inverse', 'brand'] : ['default', 'inverse'])
+    await shot(`family-${tone}--${scheme}`, sectionWith(page, `Shapes on ${tone}`), ALL);
   await shot(`cards--${scheme}`, sectionWith(page, 'Dividers in cards'), ['wave', 'angle', 'line']);
   if (scheme === 'light') await shot('restyled--light', sectionWith(page, 'Restyled dividers'), ['wave', 'angle']);
   await page.context().close();
@@ -178,9 +202,17 @@ for (const scheme of ['light', 'dark']) {
     for (const s of document.querySelectorAll('header, footer, section.so-section')) if (s !== el) s.style.display = 'none';
   });
   const pdf = join(OUT, 'family-default--print.pdf');
-  await page.pdf({ path: pdf, printBackground: false, width: '800px', height: '1100px', margin: { top: '24px', bottom: '24px', left: '24px', right: '24px' } });
+  await page.pdf({
+    path: pdf,
+    printBackground: false,
+    width: '800px',
+    height: '1100px',
+    margin: { top: '24px', bottom: '24px', left: '24px', right: '24px' }
+  });
   const png = join(OUT, 'family-default--print.png');
-  const sips = spawnSync('sips', ['-s', 'format', 'png', '-s', 'dpiWidth', '144', '-s', 'dpiHeight', '144', pdf, '--out', png], { encoding: 'utf8' });
+  const sips = spawnSync('sips', ['-s', 'format', 'png', '-s', 'dpiWidth', '144', '-s', 'dpiHeight', '144', pdf, '--out', png], {
+    encoding: 'utf8'
+  });
   rmSync(pdf, { force: true });
   if (sips.status !== 0 || !existsSync(png)) throw new Error(`the printed page did not convert to PNG:\n${sips.stderr}`);
   written.push(png);

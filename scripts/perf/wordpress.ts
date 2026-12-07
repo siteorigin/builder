@@ -51,8 +51,23 @@ const WORDS = (
   'because although while after before until since during between across through around along beside behind ' +
   'really almost always often sometimes never still already again together alone outside inside nearby'
 ).split(' ');
-const CATEGORIES = ['News', 'Events', 'Recipes', 'Walks', 'History', 'People', 'Gardens', 'Boats', 'Weather', 'Markets', 'Workshops', 'Notes'];
-const TAGS = Array.from({ length: 60 }, (_, i) => `${WORDS[(i * 7 + 3) % WORDS.length]} ${WORDS[(i * 11 + 5) % WORDS.length]}`.replace(/^\w/, (c) => c.toUpperCase()));
+const CATEGORIES = [
+  'News',
+  'Events',
+  'Recipes',
+  'Walks',
+  'History',
+  'People',
+  'Gardens',
+  'Boats',
+  'Weather',
+  'Markets',
+  'Workshops',
+  'Notes'
+];
+const TAGS = Array.from({ length: 60 }, (_, i) =>
+  `${WORDS[(i * 7 + 3) % WORDS.length]} ${WORDS[(i * 11 + 5) % WORDS.length]}`.replace(/^\w/, (c) => c.toUpperCase())
+);
 const AUTHORS = [
   ['morgan', 'Morgan Reed'],
   ['priya', 'Priya Shah'],
@@ -150,7 +165,9 @@ export function wpContent(i: number): string {
   const blocks: string[] = [];
   const para = () => blocks.push(`<!-- wp:paragraph -->\n<p>${paragraph(next, links)}</p>\n<!-- /wp:paragraph -->`);
   for (let k = 0; k < 6; k++) para();
-  blocks.push(`<!-- wp:heading -->\n<h2 class="wp-block-heading">${sentence(next).slice(0, 40).replace(/[.…]$/, '')}</h2>\n<!-- /wp:heading -->`);
+  blocks.push(
+    `<!-- wp:heading -->\n<h2 class="wp-block-heading">${sentence(next).slice(0, 40).replace(/[.…]$/, '')}</h2>\n<!-- /wp:heading -->`
+  );
   for (let k = 0; k < 5; k++) para();
   const items = Array.from({ length: 4 + (next() % 3) }, () => `<li>${sentence(next)}</li>`).join('');
   blocks.push(`<!-- wp:list -->\n<ul class="wp-block-list">${items}</ul>\n<!-- /wp:list -->`);
@@ -159,8 +176,12 @@ export function wpContent(i: number): string {
     `<!-- wp:image {"id":${attachmentId(pic)},"sizeSlug":"large"} -->\n<figure class="wp-block-image size-large"><img src="${WP_SITE}/wp-content/uploads/${picturePath(pic).replace(/\.jpg$/, '-1024x768.jpg')}" alt="The harbour, picture ${pic}" class="wp-image-${attachmentId(pic)}"/><figcaption class="wp-element-caption">${sentence(next)}</figcaption></figure>\n<!-- /wp:image -->`
   );
   for (let k = 0; k < 5; k++) para();
-  blocks.push(`<!-- wp:quote -->\n<blockquote class="wp-block-quote"><!-- wp:paragraph -->\n<p>${sentence(next)} ${sentence(next)}</p>\n<!-- /wp:paragraph --></blockquote>\n<!-- /wp:quote -->`);
-  blocks.push(`<!-- wp:heading -->\n<h2 class="wp-block-heading">${sentence(next).slice(0, 32).replace(/[.…]$/, '')}</h2>\n<!-- /wp:heading -->`);
+  blocks.push(
+    `<!-- wp:quote -->\n<blockquote class="wp-block-quote"><!-- wp:paragraph -->\n<p>${sentence(next)} ${sentence(next)}</p>\n<!-- /wp:paragraph --></blockquote>\n<!-- /wp:quote -->`
+  );
+  blocks.push(
+    `<!-- wp:heading -->\n<h2 class="wp-block-heading">${sentence(next).slice(0, 32).replace(/[.…]$/, '')}</h2>\n<!-- /wp:heading -->`
+  );
   for (let k = 0; k < 4; k++) para();
   return blocks.join('\n\n');
 }
@@ -194,9 +215,17 @@ export function wpExport(): string {
 	<wp:base_blog_url>${WP_SITE}</wp:base_blog_url>
 `);
   for (const [n, [login, name]] of AUTHORS.entries())
-    out.push(`	<wp:author><wp:author_id>${n + 1}</wp:author_id><wp:author_login>${cdata(login)}</wp:author_login><wp:author_email>${cdata(`${login}@harbour-notes.example`)}</wp:author_email><wp:author_display_name>${cdata(name)}</wp:author_display_name><wp:author_first_name>${cdata(name.split(' ')[0])}</wp:author_first_name><wp:author_last_name>${cdata(name.split(' ')[1])}</wp:author_last_name></wp:author>\n`);
-  for (const [n, c] of CATEGORIES.entries()) out.push(`	<wp:category><wp:term_id>${n + 2}</wp:term_id><wp:category_nicename>${cdata(slugOf(c))}</wp:category_nicename><wp:category_parent>${cdata('')}</wp:category_parent><wp:cat_name>${cdata(c)}</wp:cat_name></wp:category>\n`);
-  for (const [n, t] of TAGS.entries()) out.push(`	<wp:tag><wp:term_id>${n + 40}</wp:term_id><wp:tag_slug>${cdata(slugOf(t))}</wp:tag_slug><wp:tag_name>${cdata(t)}</wp:tag_name></wp:tag>\n`);
+    out.push(
+      `	<wp:author><wp:author_id>${n + 1}</wp:author_id><wp:author_login>${cdata(login)}</wp:author_login><wp:author_email>${cdata(`${login}@harbour-notes.example`)}</wp:author_email><wp:author_display_name>${cdata(name)}</wp:author_display_name><wp:author_first_name>${cdata(name.split(' ')[0])}</wp:author_first_name><wp:author_last_name>${cdata(name.split(' ')[1])}</wp:author_last_name></wp:author>\n`
+    );
+  for (const [n, c] of CATEGORIES.entries())
+    out.push(
+      `	<wp:category><wp:term_id>${n + 2}</wp:term_id><wp:category_nicename>${cdata(slugOf(c))}</wp:category_nicename><wp:category_parent>${cdata('')}</wp:category_parent><wp:cat_name>${cdata(c)}</wp:cat_name></wp:category>\n`
+    );
+  for (const [n, t] of TAGS.entries())
+    out.push(
+      `	<wp:tag><wp:term_id>${n + 40}</wp:term_id><wp:tag_slug>${cdata(slugOf(t))}</wp:tag_slug><wp:tag_name>${cdata(t)}</wp:tag_name></wp:tag>\n`
+    );
   out.push(`	<generator>https://wordpress.org/?v=6.7.1</generator>\n`);
   for (let n = 1; n <= WP_PICTURES; n++) {
     const file = picturePath(n);
@@ -248,7 +277,10 @@ export function wpExport(): string {
     const p = wpPost(i);
     const next = stream(p.seed ^ 0x5bd1e995);
     const excerpt = i % 2 ? sentence(next) : '';
-    const terms = [...p.categories.map((c) => `		<category domain="category" nicename="${slugOf(c)}">${cdata(c)}</category>`), ...p.tags.map((t) => `		<category domain="post_tag" nicename="${slugOf(t)}">${cdata(t)}</category>`)].join('\n');
+    const terms = [
+      ...p.categories.map((c) => `		<category domain="category" nicename="${slugOf(c)}">${cdata(c)}</category>`),
+      ...p.tags.map((t) => `		<category domain="post_tag" nicename="${slugOf(t)}">${cdata(t)}</category>`)
+    ].join('\n');
     const comments = [1, 2]
       .map(
         (c) => `		<wp:comment>
@@ -306,7 +338,10 @@ ${p.featured ? `		<wp:postmeta><wp:meta_key>${cdata('_thumbnail_id')}</wp:meta_k
  */
 export async function wordpressExport(): Promise<{ dir: string; file: string; bytes: number; hash: string }> {
   const sharp = (await import('sharp')).default;
-  const key = createHash('sha256').update(`${RECIPE}:${WP_POSTS}:${WP_PICTURES}:${sharp.versions.vips}:${sharp.versions.sharp ?? ''}`).digest('hex').slice(0, 12);
+  const key = createHash('sha256')
+    .update(`${RECIPE}:${WP_POSTS}:${WP_PICTURES}:${sharp.versions.vips}:${sharp.versions.sharp ?? ''}`)
+    .digest('hex')
+    .slice(0, 12);
   const dir = join(ROOT, '.tmp', 'perf', 'wordpress', key);
   const file = join(dir, 'export.xml');
   if (!existsSync(file)) {
@@ -317,10 +352,16 @@ export async function wordpressExport(): Promise<{ dir: string; file: string; by
       const width = 640;
       const height = 480;
       const px = Buffer.alloc(width * height * 3);
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) px.set([(x * 255) / width, (y * 255) / height, (n * 23) % 256], (y * width + x) * 3);
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) px.set([(x * 255) / width, (y * 255) / height, (n * 23) % 256], (y * width + x) * 3);
       const target = join(part, 'uploads', picturePath(n));
       mkdirSync(join(target, '..'), { recursive: true });
-      writeFileSync(target, await sharp(px, { raw: { width, height, channels: 3 } }).jpeg({ quality: 80 }).toBuffer());
+      writeFileSync(
+        target,
+        await sharp(px, { raw: { width, height, channels: 3 } })
+          .jpeg({ quality: 80 })
+          .toBuffer()
+      );
     }
     writeFileSync(join(part, 'export.xml'), wpExport());
     rmSync(dir, { recursive: true, force: true });

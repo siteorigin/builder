@@ -5,7 +5,19 @@
  * and checkout all come out as Shopify has the cart.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { cartController, cartService, cartView, checkoutDestination, isUnconfirmed, parseCartCommand, type CartCommand, type CartIdStore, type CartResponse, type CartRunner, type CartState } from '@shared/shopify/cart';
+import {
+  cartController,
+  cartService,
+  cartView,
+  checkoutDestination,
+  isUnconfirmed,
+  parseCartCommand,
+  type CartCommand,
+  type CartIdStore,
+  type CartResponse,
+  type CartRunner,
+  type CartState
+} from '@shared/shopify/cart';
 import { createStorefrontClient, type StorefrontClient } from '@shared/shopify/client';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { operationName, type Cart, type CartInput, type CartLine, type CartMutationResult } from '@shared/shopify/operations';
@@ -16,8 +28,20 @@ import cartLinesAddUserErrors from './fixtures/shopify/cart.lines-add.user-error
 import cartCheckoutUrl from './fixtures/shopify/cart.checkout-url.json';
 import cartNotFound from './fixtures/shopify/cart.not-found.json';
 
-const LIVE: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'riverside-studio.myshopify.com', apiVersion: '2026-10' };
-const MOCK: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+const LIVE: ShopifyConnection = {
+  connectionId: 'store',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'riverside-studio.myshopify.com',
+  apiVersion: '2026-10'
+};
+const MOCK: ShopifyConnection = {
+  connectionId: 'demo',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
 const SECRET = 'fixturekey0001';
 
 const A = 'gid://shopify/ProductVariant/1001';
@@ -48,7 +72,15 @@ type Market = { currency: string; prices?: Record<string, string>; unavailable?:
  * making its change (`fault`), and a cart can be forgotten (expired or checked out). Totals are worked out exactly,
  * in cents, as Shopify would.
  */
-function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null; discounts?: string[]; quiet?: boolean; markets?: Record<string, Market> } = {}) {
+function memoryShop(
+  opts: {
+    checkoutUrl?: string;
+    primaryDomain?: string | null;
+    discounts?: string[];
+    quiet?: boolean;
+    markets?: Record<string, Market>;
+  } = {}
+) {
   type Line = { id: string; merchandiseId: string; quantity: number };
   const carts = new Map<string, { lines: Line[]; codes: string[]; country: string | null; rev: number }>();
   let made = 0;
@@ -62,8 +94,12 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
   const created: CartInput[] = [];
   /** A cart's market: its country's currency, prices and what is not sold there; US dollars at PRICES otherwise. */
   const marketOf = (country: string | null): Market => (country && opts.markets?.[country]) || { currency: 'USD' };
-  const money = (cents: number, country: string | null = null) => ({ amount: (cents / 100).toFixed(2), currencyCode: marketOf(country).currency });
-  const cents = (id: string, country: string | null = null) => Math.round(Number(marketOf(country).prices?.[id] ?? PRICES[id] ?? '1') * 100);
+  const money = (cents: number, country: string | null = null) => ({
+    amount: (cents / 100).toFixed(2),
+    currencyCode: marketOf(country).currency
+  });
+  const cents = (id: string, country: string | null = null) =>
+    Math.round(Number(marketOf(country).prices?.[id] ?? PRICES[id] ?? '1') * 100);
 
   function view(id: string, after?: string | null): Cart | null {
     const c = carts.get(id);
@@ -76,15 +112,33 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
     const lines: CartLine[] = page.map((l) => ({
       id: l.id,
       quantity: l.quantity,
-      merchandise: { id: l.merchandiseId, title: `Variant ${l.merchandiseId.slice(-4)}`, availableForSale: !marketOf(at).unavailable?.includes(l.merchandiseId), selectedOptions: [{ name: 'Size', value: l.merchandiseId.slice(-1) }], price: money(cents(l.merchandiseId, at), at), image: null, product: { id: 'gid://shopify/Product/9', handle: 'candle', title: 'Candle' } },
-      cost: { totalAmount: money(cents(l.merchandiseId, at) * l.quantity, at), subtotalAmount: money(cents(l.merchandiseId, at) * l.quantity, at), amountPerQuantity: money(cents(l.merchandiseId, at), at), compareAtAmountPerQuantity: null }
+      merchandise: {
+        id: l.merchandiseId,
+        title: `Variant ${l.merchandiseId.slice(-4)}`,
+        availableForSale: !marketOf(at).unavailable?.includes(l.merchandiseId),
+        selectedOptions: [{ name: 'Size', value: l.merchandiseId.slice(-1) }],
+        price: money(cents(l.merchandiseId, at), at),
+        image: null,
+        product: { id: 'gid://shopify/Product/9', handle: 'candle', title: 'Candle' }
+      },
+      cost: {
+        totalAmount: money(cents(l.merchandiseId, at) * l.quantity, at),
+        subtotalAmount: money(cents(l.merchandiseId, at) * l.quantity, at),
+        amountPerQuantity: money(cents(l.merchandiseId, at), at),
+        compareAtAmountPerQuantity: null
+      }
     }));
     return {
       id,
       checkoutUrl: 'https://riverside-studio.myshopify.com/cart/c/x',
       updatedAt: `2026-12-02T00:00:00.${String(c.rev).padStart(3, '0')}Z`,
       totalQuantity: c.lines.reduce((n, l) => n + l.quantity, 0),
-      cost: { subtotalAmount: money(total, at), totalAmount: money(total - off, at), subtotalAmountEstimated: false, totalAmountEstimated: false },
+      cost: {
+        subtotalAmount: money(total, at),
+        totalAmount: money(total - off, at),
+        subtotalAmountEstimated: false,
+        totalAmountEstimated: false
+      },
       discountCodes: c.codes.map((code) => ({ code, applicable: (opts.discounts ?? ['SAVE10']).includes(code) })),
       buyerIdentity: { countryCode: c.country },
       lines: { nodes: lines, pageInfo: { hasNextPage: start + 50 < c.lines.length, endCursor: `cursor-${start + page.length}` } }
@@ -103,14 +157,22 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
     return out;
   }
 
-  const missing = (): CartMutationResult => ({ cart: null, userErrors: [{ code: 'INVALID', field: ['cartId'], message: 'The specified cart does not exist.' }], warnings: [] });
+  const missing = (): CartMutationResult => ({
+    cart: null,
+    userErrors: [{ code: 'INVALID', field: ['cartId'], message: 'The specified cart does not exist.' }],
+    warnings: []
+  });
   /** A cart's lines it has none of in its market, set to none, each with Shopify's warning, as every answer to a change repeats it. */
   function soldOut(id: string): CartMutationResult['warnings'] {
     const c = carts.get(id);
     if (!c) return [];
     const none = c.lines.filter((l) => marketOf(c.country).soldOut?.includes(l.merchandiseId));
     for (const l of none) l.quantity = 0;
-    return none.map((l) => ({ code: marketOf(c.country).soldOutCode ?? 'MERCHANDISE_OUT_OF_STOCK', message: `The product 'Candle - Variant ${l.merchandiseId.slice(-4)}' is already sold out.`, target: l.id }));
+    return none.map((l) => ({
+      code: marketOf(c.country).soldOutCode ?? 'MERCHANDISE_OUT_OF_STOCK',
+      message: `The product 'Candle - Variant ${l.merchandiseId.slice(-4)}' is already sold out.`,
+      target: l.id
+    }));
   }
   const result = (id: string, userErrors: CartMutationResult['userErrors'] = []): CartMutationResult => {
     const warnings = soldOut(id);
@@ -129,19 +191,28 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
         const id = `gid://shopify/Cart/c${++made}?key=secret${made}`;
         created.push(input);
         carts.set(id, { lines: [], codes: [], country: input.buyerIdentity?.countryCode ?? null, rev: 0 });
-        for (const l of input.lines ?? []) carts.get(id)!.lines.push({ id: `gid://shopify/CartLine/${++lineIds}?cart=c${made}`, merchandiseId: l.merchandiseId, quantity: l.quantity ?? 1 });
+        for (const l of input.lines ?? [])
+          carts.get(id)!.lines.push({
+            id: `gid://shopify/CartLine/${++lineIds}?cart=c${made}`,
+            merchandiseId: l.merchandiseId,
+            quantity: l.quantity ?? 1
+          });
         return result(id);
       }),
     addLines: (id, lines) =>
       request('addLines', () => {
         const c = carts.get(id);
         if (!c) return missing();
-        if (lines.some((l) => !PRICES[l.merchandiseId])) return result(id, [{ code: 'INVALID_MERCHANDISE_LINE', field: ['lines', '0', 'merchandiseId'], message: 'The merchandise does not exist.' }]);
+        if (lines.some((l) => !PRICES[l.merchandiseId]))
+          return result(id, [
+            { code: 'INVALID_MERCHANDISE_LINE', field: ['lines', '0', 'merchandiseId'], message: 'The merchandise does not exist.' }
+          ]);
         c.rev++;
         for (const l of lines) {
           const same = c.lines.find((x) => x.merchandiseId === l.merchandiseId);
           if (same) same.quantity += l.quantity ?? 1;
-          else c.lines.push({ id: `gid://shopify/CartLine/${++lineIds}?cart=x`, merchandiseId: l.merchandiseId, quantity: l.quantity ?? 1 });
+          else
+            c.lines.push({ id: `gid://shopify/CartLine/${++lineIds}?cart=x`, merchandiseId: l.merchandiseId, quantity: l.quantity ?? 1 });
         }
         return result(id);
       }),
@@ -174,18 +245,34 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
         c.codes = [...codes];
         const r = result(id);
         if (opts.quiet) return r;
-        return { ...r, warnings: codes.filter((code) => !(opts.discounts ?? ['SAVE10']).includes(code)).map(() => ({ code: 'DISCOUNT_NOT_FOUND', message: 'Enter a valid discount code', target: id })) };
+        return {
+          ...r,
+          warnings: codes
+            .filter((code) => !(opts.discounts ?? ['SAVE10']).includes(code))
+            .map(() => ({ code: 'DISCOUNT_NOT_FOUND', message: 'Enter a valid discount code', target: id }))
+        };
       }),
     setBuyerIdentity: (id, identity) =>
       request('setBuyerIdentity', () => {
         const c = carts.get(id);
         if (!c) return missing();
-        if (identity.countryCode && opts.markets && !opts.markets[identity.countryCode]) return result(id, [{ code: 'INVALID', field: ['buyerIdentity', 'countryCode'], message: 'The store does not sell to that country.' }]);
+        if (identity.countryCode && opts.markets && !opts.markets[identity.countryCode])
+          return result(id, [
+            { code: 'INVALID', field: ['buyerIdentity', 'countryCode'], message: 'The store does not sell to that country.' }
+          ]);
         c.rev++;
         c.country = identity.countryCode ?? null;
         return result(id);
       }),
-    getCheckout: (id) => request('getCheckout', () => (carts.has(id) ? { url: opts.checkoutUrl ?? 'https://riverside-studio.myshopify.com/cart/c/abc?key=k', primaryDomain: opts.primaryDomain === undefined ? 'shop.riverside.example' : opts.primaryDomain } : null)),
+    getCheckout: (id) =>
+      request('getCheckout', () =>
+        carts.has(id)
+          ? {
+              url: opts.checkoutUrl ?? 'https://riverside-studio.myshopify.com/cart/c/abc?key=k',
+              primaryDomain: opts.primaryDomain === undefined ? 'shop.riverside.example' : opts.primaryDomain
+            }
+          : null
+      ),
     listProducts: () => Promise.reject(new Error('not here')),
     getProduct: () => Promise.reject(new Error('not here')),
     getProductVariant: () => Promise.reject(new Error('not here')),
@@ -227,11 +314,19 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
 }
 
 /** A controller over the in-memory store, as a static website runs it, with every state it went through. */
-function setup(opts: Parameters<typeof memoryShop>[0] & { ids?: string | null; checkout?: 'live' | 'demo' | 'preview'; siteHost?: string; country?: () => string | null } = {}) {
+function setup(
+  opts: Parameters<typeof memoryShop>[0] & {
+    ids?: string | null;
+    checkout?: 'live' | 'demo' | 'preview';
+    siteHost?: string;
+    country?: () => string | null;
+  } = {}
+) {
   const shop = memoryShop(opts);
   const ids = memoryIds(opts.ids ?? null);
   // As the website runs it: a service for each command, in the buyer's country when it is sent.
-  const run: CartRunner = (command, signal) => cartService(shop.client, ids, { connection: LIVE, siteHost: opts.siteHost, country: opts.country?.() })(command, signal);
+  const run: CartRunner = (command, signal) =>
+    cartService(shop.client, ids, { connection: LIVE, siteHost: opts.siteHost, country: opts.country?.() })(command, signal);
   const navigate = vi.fn();
   const cart = cartController({ run, checkout: opts.checkout ?? 'live', navigate });
   const states: CartState[] = [];
@@ -266,7 +361,12 @@ describe('the controller, one change at a time', () => {
     await cart.add(A);
     const line = cart.state.cart!.lines[0].id;
     shop.hold();
-    const presses = [cart.changeQuantity(line, 1), cart.changeQuantity(line, 1), cart.changeQuantity(line, -1), cart.changeQuantity(line, 1)];
+    const presses = [
+      cart.changeQuantity(line, 1),
+      cart.changeQuantity(line, 1),
+      cart.changeQuantity(line, -1),
+      cart.changeQuantity(line, 1)
+    ];
     shop.release();
     for (const p of presses) expect((await p).ok).toBe(true);
     expect(quantities(cart.state)).toEqual({ [A]: 3 });
@@ -372,8 +472,19 @@ describe('a change whose answer never came', () => {
   });
 
   it('classes failures that may have reached Shopify', () => {
-    for (const kind of ['timeout', 'network', 'server', 'invalid-response'] as const) expect(isUnconfirmed(new StorefrontError(kind, 'X', 'x')), kind).toBe(true);
-    for (const kind of ['throttled', 'unauthorized', 'graphql', 'aborted', 'http', 'security-rejection', 'shop-unavailable', 'not-found'] as const) expect(isUnconfirmed(new StorefrontError(kind, 'X', 'x')), kind).toBe(false);
+    for (const kind of ['timeout', 'network', 'server', 'invalid-response'] as const)
+      expect(isUnconfirmed(new StorefrontError(kind, 'X', 'x')), kind).toBe(true);
+    for (const kind of [
+      'throttled',
+      'unauthorized',
+      'graphql',
+      'aborted',
+      'http',
+      'security-rejection',
+      'shop-unavailable',
+      'not-found'
+    ] as const)
+      expect(isUnconfirmed(new StorefrontError(kind, 'X', 'x')), kind).toBe(false);
     expect(isUnconfirmed(new Error('x'))).toBe(false);
   });
 });
@@ -510,7 +621,12 @@ describe('a cart of many lines', () => {
 
 describe('the buyer’s market (#3223)', () => {
   /** A store selling in the US (dollars), Canada (dollars of its own, with A dearer and B not sold) and Britain (US dollars, C dearer). */
-  const MARKETS = { US: { currency: 'USD' }, CA: { currency: 'CAD', prices: { [A]: '34.0' }, unavailable: [B] }, GB: { currency: 'USD', prices: { [C]: '4.00' } }, MX: { currency: 'USD' } };
+  const MARKETS = {
+    US: { currency: 'USD' },
+    CA: { currency: 'CAD', prices: { [A]: '34.0' }, unavailable: [B] },
+    GB: { currency: 'USD', prices: { [C]: '4.00' } },
+    MX: { currency: 'USD' }
+  };
   const name = (variant: string) => `Candle (Variant ${variant.slice(-4)})`;
 
   it('makes a new cart in the buyer’s country, and the next one after it expired', async () => {
@@ -682,7 +798,11 @@ describe('the buyer’s market (#3223)', () => {
     await cart.restore();
     await cart.add(A);
     const moved = vi.fn();
-    expect(await cart.changeCountry('FR', moved)).toEqual({ ok: false, reason: 'refused', messages: ['The store does not sell to that country.'] });
+    expect(await cart.changeCountry('FR', moved)).toEqual({
+      ok: false,
+      reason: 'refused',
+      messages: ['The store does not sell to that country.']
+    });
     expect(moved).not.toHaveBeenCalled();
     expect(cart.state.notice).toMatchObject({ messages: ['The store does not sell to that country.'] });
     expect(cart.state.cart?.countryCode).toBe('US');
@@ -723,7 +843,8 @@ describe('the buyer’s market (#3223)', () => {
     await first.cart.restore();
     await first.cart.add(A);
     // Another page of the website, whose cart has not been read: the cart it would move is Shopify's, not none.
-    const run: CartRunner = (command, signal) => cartService(first.shop.client, first.ids, { connection: LIVE, country: 'US' })(command, signal);
+    const run: CartRunner = (command, signal) =>
+      cartService(first.shop.client, first.ids, { connection: LIVE, country: 'US' })(command, signal);
     const page = cartController({ run, checkout: 'live' });
     const moved = vi.fn();
     first.shop.calls.length = 0;
@@ -788,13 +909,21 @@ describe('checkout', () => {
 
   it('follows the store’s primary domain as Shopify names it, but not when that domain is this website', async () => {
     // A checkout subdomain as the primary domain, beside the website's own host: Shopify's way for a store with a website of its own.
-    const custom = setup({ checkoutUrl: 'https://checkout.riverside.example/cart/c/abc', primaryDomain: 'checkout.riverside.example', siteHost: 'www.riverside.example' });
+    const custom = setup({
+      checkoutUrl: 'https://checkout.riverside.example/cart/c/abc',
+      primaryDomain: 'checkout.riverside.example',
+      siteHost: 'www.riverside.example'
+    });
     await custom.cart.add(A);
     expect((await custom.cart.checkout()).ok).toBe(true);
     expect(custom.navigate).toHaveBeenCalledWith('https://checkout.riverside.example/cart/c/abc');
     // The primary domain is the website itself: Shopify's checkout is not there, and its myshopify.com host sends the
     // buyer straight back to it, so the buyer is told checkout could not be opened.
-    const headless = setup({ checkoutUrl: 'https://www.riverside.example/cart/c/abc?key=k', primaryDomain: 'www.riverside.example', siteHost: 'www.riverside.example' });
+    const headless = setup({
+      checkoutUrl: 'https://www.riverside.example/cart/c/abc?key=k',
+      primaryDomain: 'www.riverside.example',
+      siteHost: 'www.riverside.example'
+    });
     await headless.cart.add(A);
     expect(await headless.cart.checkout()).toEqual({ ok: false, reason: 'failed', messages: [] });
     expect(headless.cart.state).toMatchObject({ checkingOut: false, notice: { kind: 'checkout-failed' } });
@@ -807,7 +936,14 @@ describe('checkout', () => {
     const line = cart.state.cart!.lines[0].id;
     shop.hold();
     const out = cart.checkout();
-    for (const late of [cart.add(B), cart.changeQuantity(line, 1), cart.remove(line), cart.setDiscountCodes(['SAVE10']), cart.applyDiscountCode('SAVE10'), cart.setBuyerIdentity({ countryCode: 'CA' })]) {
+    for (const late of [
+      cart.add(B),
+      cart.changeQuantity(line, 1),
+      cart.remove(line),
+      cart.setDiscountCodes(['SAVE10']),
+      cart.applyDiscountCode('SAVE10'),
+      cart.setBuyerIdentity({ countryCode: 'CA' })
+    ]) {
       expect(await late).toEqual({ ok: false, reason: 'checking-out', messages: [] });
     }
     shop.release();
@@ -908,9 +1044,20 @@ describe('checkout', () => {
 describe('checkoutDestination', () => {
   const primary = 'shop.riverside.example';
   it('takes only https addresses on the store’s own host or its primary domain', () => {
-    expect(checkoutDestination('https://riverside-studio.myshopify.com/cart/c/1?key=a', LIVE, null)).toBe('https://riverside-studio.myshopify.com/cart/c/1?key=a');
+    expect(checkoutDestination('https://riverside-studio.myshopify.com/cart/c/1?key=a', LIVE, null)).toBe(
+      'https://riverside-studio.myshopify.com/cart/c/1?key=a'
+    );
     expect(checkoutDestination('https://SHOP.riverside.example/cart/c/1', LIVE, primary)).toBe('https://shop.riverside.example/cart/c/1');
-    for (const url of ['http://riverside-studio.myshopify.com/c', 'https://user:pw@riverside-studio.myshopify.com/c', 'https://user@riverside-studio.myshopify.com/c', 'https://riverside-studio.myshopify.com:8443/c', 'https://other.myshopify.com/c', 'https://shop.riverside.example.evil.test/c', 'javascript:alert(1)', 'not a url']) {
+    for (const url of [
+      'http://riverside-studio.myshopify.com/c',
+      'https://user:pw@riverside-studio.myshopify.com/c',
+      'https://user@riverside-studio.myshopify.com/c',
+      'https://riverside-studio.myshopify.com:8443/c',
+      'https://other.myshopify.com/c',
+      'https://shop.riverside.example.evil.test/c',
+      'javascript:alert(1)',
+      'not a url'
+    ]) {
       expect(checkoutDestination(url, LIVE, primary), url).toBeNull();
     }
     // A primary domain Shopify did not name is not taken on the address's word.
@@ -918,31 +1065,63 @@ describe('checkoutDestination', () => {
   });
 
   it('takes no checkout on the website’s own host, and never a demo store’s anywhere', () => {
-    expect(checkoutDestination('https://www.riverside.example/cart/c/1?key=a', LIVE, 'www.riverside.example', 'WWW.riverside.example.')).toBeNull();
-    expect(checkoutDestination('https://checkout.riverside.example/cart/c/1', LIVE, 'checkout.riverside.example', 'www.riverside.example')).toBe('https://checkout.riverside.example/cart/c/1');
+    expect(
+      checkoutDestination('https://www.riverside.example/cart/c/1?key=a', LIVE, 'www.riverside.example', 'WWW.riverside.example.')
+    ).toBeNull();
+    expect(
+      checkoutDestination('https://checkout.riverside.example/cart/c/1', LIVE, 'checkout.riverside.example', 'www.riverside.example')
+    ).toBe('https://checkout.riverside.example/cart/c/1');
     // Nor on the store's own host then: Shopify redirects it to the primary domain, which is this website.
-    expect(checkoutDestination('https://riverside-studio.myshopify.com/cart/c/1?key=a', LIVE, 'www.riverside.example', 'www.riverside.example')).toBeNull();
-    expect(checkoutDestination('https://riverside-studio.myshopify.com/cart/c/1?key=a', LIVE, 'checkout.riverside.example', 'www.riverside.example')).toBe('https://riverside-studio.myshopify.com/cart/c/1?key=a');
+    expect(
+      checkoutDestination('https://riverside-studio.myshopify.com/cart/c/1?key=a', LIVE, 'www.riverside.example', 'www.riverside.example')
+    ).toBeNull();
+    expect(
+      checkoutDestination(
+        'https://riverside-studio.myshopify.com/cart/c/1?key=a',
+        LIVE,
+        'checkout.riverside.example',
+        'www.riverside.example'
+      )
+    ).toBe('https://riverside-studio.myshopify.com/cart/c/1?key=a');
     expect(checkoutDestination('https://candles.hydrogen.mock.shop/checkout', MOCK, 'candles.hydrogen.mock.shop')).toBeNull();
   });
 
   it('compares hosts as one name, whatever their case, trailing dot or script', () => {
-    expect(checkoutDestination('https://riverside-studio.myshopify.com./cart/c/1', LIVE, null)).toBe('https://riverside-studio.myshopify.com./cart/c/1');
-    expect(checkoutDestination('https://shop.riverside.example/cart/c/1', LIVE, 'Shop.Riverside.Example.')).toBe('https://shop.riverside.example/cart/c/1');
-    expect(checkoutDestination('https://xn--bcher-kva.example/cart/c/1', LIVE, 'bücher.example')).toBe('https://xn--bcher-kva.example/cart/c/1');
+    expect(checkoutDestination('https://riverside-studio.myshopify.com./cart/c/1', LIVE, null)).toBe(
+      'https://riverside-studio.myshopify.com./cart/c/1'
+    );
+    expect(checkoutDestination('https://shop.riverside.example/cart/c/1', LIVE, 'Shop.Riverside.Example.')).toBe(
+      'https://shop.riverside.example/cart/c/1'
+    );
+    expect(checkoutDestination('https://xn--bcher-kva.example/cart/c/1', LIVE, 'bücher.example')).toBe(
+      'https://xn--bcher-kva.example/cart/c/1'
+    );
     // A primary domain that is not a host at all matches nothing.
-    for (const odd of ['evil.example/shop.riverside.example', 'user@shop.riverside.example', 'shop.riverside.example:443', '']) expect(checkoutDestination('https://shop.riverside.example/c', LIVE, odd), odd).toBeNull();
+    for (const odd of ['evil.example/shop.riverside.example', 'user@shop.riverside.example', 'shop.riverside.example:443', ''])
+      expect(checkoutDestination('https://shop.riverside.example/c', LIVE, odd), odd).toBeNull();
   });
 });
 
 describe('parseCartCommand', () => {
   it('takes the commands the cart knows, and nothing that names a cart, a store or a query', () => {
     expect(parseCartCommand({ type: 'read' })).toEqual({ type: 'read' });
-    expect(parseCartCommand({ type: 'add', lines: [{ merchandiseId: A, quantity: 2 }] })).toEqual({ type: 'add', lines: [{ merchandiseId: A, quantity: 2 }] });
-    expect(parseCartCommand({ type: 'update', lines: [{ id: 'gid://shopify/CartLine/1?cart=x', quantity: 0 }] })).toEqual({ type: 'update', lines: [{ id: 'gid://shopify/CartLine/1?cart=x', quantity: 0 }] });
+    expect(parseCartCommand({ type: 'add', lines: [{ merchandiseId: A, quantity: 2 }] })).toEqual({
+      type: 'add',
+      lines: [{ merchandiseId: A, quantity: 2 }]
+    });
+    expect(parseCartCommand({ type: 'update', lines: [{ id: 'gid://shopify/CartLine/1?cart=x', quantity: 0 }] })).toEqual({
+      type: 'update',
+      lines: [{ id: 'gid://shopify/CartLine/1?cart=x', quantity: 0 }]
+    });
     expect(parseCartCommand({ type: 'discounts', codes: [' SAVE10 '] })).toEqual({ type: 'discounts', codes: ['SAVE10'] });
-    expect(parseCartCommand({ type: 'buyer', buyerIdentity: { countryCode: 'CA' } })).toEqual({ type: 'buyer', buyerIdentity: { countryCode: 'CA' } });
-    expect(parseCartCommand({ type: 'remove', lineIds: ['gid://shopify/CartLine/1?cart=x'] })).toEqual({ type: 'remove', lineIds: ['gid://shopify/CartLine/1?cart=x'] });
+    expect(parseCartCommand({ type: 'buyer', buyerIdentity: { countryCode: 'CA' } })).toEqual({
+      type: 'buyer',
+      buyerIdentity: { countryCode: 'CA' }
+    });
+    expect(parseCartCommand({ type: 'remove', lineIds: ['gid://shopify/CartLine/1?cart=x'] })).toEqual({
+      type: 'remove',
+      lineIds: ['gid://shopify/CartLine/1?cart=x']
+    });
     expect(parseCartCommand({ type: 'checkout' })).toEqual({ type: 'checkout' });
     for (const bad of [
       null,
@@ -994,7 +1173,9 @@ describe('the service against the Mock.shop fixtures', () => {
     expect(made.cart).toEqual(cartView(cartCreate.data.cartCreate.cart as unknown as Cart));
     expect(made.cart!.lines[0]).toMatchObject({ productTitle: expect.any(String), variantTitle: 'Sand / Matte', quantity: 1 });
     const refused: CartResponse = await run({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/1', quantity: 1 }] });
-    expect(refused.userErrors).toEqual([{ code: 'INVALID_MERCHANDISE_LINE', message: 'The merchandise with id gid://shopify/ProductVariant/1 does not exist.' }]);
+    expect(refused.userErrors).toEqual([
+      { code: 'INVALID_MERCHANDISE_LINE', message: 'The merchandise with id gid://shopify/ProductVariant/1 does not exist.' }
+    ]);
     expect(refused.warnings).toEqual([{ code: 'DISCOUNT_NOT_FOUND', message: 'Enter a valid discount code' }]);
     for (const r of [made, refused]) {
       const text = JSON.stringify(r);
@@ -1010,7 +1191,13 @@ describe('the service against the Mock.shop fixtures', () => {
         cartLinesAdd: {
           ...cartLinesAddUserErrors.data.cartLinesAdd,
           userErrors: [{ code: 'INVALID', field: ['cartId'], message: `Cart ${CART_ID} is closed.` }],
-          warnings: [{ code: 'MERCHANDISE_NOT_ENOUGH_STOCK', message: `Only some of it went into ${encodeURIComponent(CART_ID)} for now.`, target: CART_ID }]
+          warnings: [
+            {
+              code: 'MERCHANDISE_NOT_ENOUGH_STOCK',
+              message: `Only some of it went into ${encodeURIComponent(CART_ID)} for now.`,
+              target: CART_ID
+            }
+          ]
         }
       }
     };
@@ -1040,8 +1227,15 @@ describe('the service against the Mock.shop fixtures', () => {
   it('sends nothing without a cart ID, and takes a change or checkout without one for a cart that is gone', async () => {
     const { run, sent } = fixtureService([]);
     expect(await run({ type: 'read' })).toEqual({ cart: null, expired: false, userErrors: [], warnings: [] });
-    const commands: CartCommand[] = [{ type: 'checkout' }, { type: 'remove', lineIds: ['gid://shopify/CartLine/1'] }, { type: 'update', lines: [{ id: 'gid://shopify/CartLine/1', quantity: 2 }] }, { type: 'discounts', codes: ['SAVE10'] }, { type: 'buyer', buyerIdentity: { countryCode: 'CA' } }];
-    for (const command of commands) expect(await run(command), command.type).toEqual({ cart: null, expired: true, userErrors: [], warnings: [] });
+    const commands: CartCommand[] = [
+      { type: 'checkout' },
+      { type: 'remove', lineIds: ['gid://shopify/CartLine/1'] },
+      { type: 'update', lines: [{ id: 'gid://shopify/CartLine/1', quantity: 2 }] },
+      { type: 'discounts', codes: ['SAVE10'] },
+      { type: 'buyer', buyerIdentity: { countryCode: 'CA' } }
+    ];
+    for (const command of commands)
+      expect(await run(command), command.type).toEqual({ cart: null, expired: true, userErrors: [], warnings: [] });
     expect(sent).toEqual([]);
   });
 });
@@ -1200,7 +1394,7 @@ describe('two tabs of one website', () => {
     const ids = memoryIds();
     const service = cartService(shop.client, ids, { connection: LIVE });
     let lock: Promise<unknown> = Promise.resolve();
-    const exclusive = <T,>(work: () => Promise<T>): Promise<T> => {
+    const exclusive = <T>(work: () => Promise<T>): Promise<T> => {
       const done = lock.then(work);
       lock = done.then(
         () => undefined,

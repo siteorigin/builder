@@ -1,6 +1,15 @@
 /** Design tokens: the theme's token stylesheet, its dark palette, and the font files and faces the site uses. */
 import type { ProjectState, TextStyleValue, TokenDef, TokenValue } from '@shared/types';
-import { isSafeCssValue, linkOf, followedText, textLinkLeadsToText, textMetrics, textStyleValue, tokenVar, validateStyleValue } from '@shared/styles';
+import {
+  isSafeCssValue,
+  linkOf,
+  followedText,
+  textLinkLeadsToText,
+  textMetrics,
+  textStyleValue,
+  tokenVar,
+  validateStyleValue
+} from '@shared/styles';
 import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
@@ -8,7 +17,6 @@ import { colorSchemeMode, darkValue } from '@shared/color-scheme';
 import { derived, type GenerationCache } from './cache';
 import { websiteState, FONTS_DIR } from './primitives';
 import { effectiveTokens } from '@engine/effective-tokens';
-
 
 function tokenCssValue(v: TokenValue | unknown): string {
   if (v && typeof v === 'object' && 'token' in (v as object)) return `var(${tokenVar((v as { token: string }).token)})`;
@@ -19,14 +27,28 @@ function tokenCssValue(v: TokenValue | unknown): string {
 export const inComment = (text: string) => text.replace(/\*\//g, '* /');
 
 /** The theme's font tokens, which name the families a site's text is set in without being called font.*. */
-const themeFontTokens = (state: ProjectState) => new Set(getTheme(state.site.themeId).tokens.filter((t) => t.group === 'font').map((t) => t.id));
+const themeFontTokens = (state: ProjectState) =>
+  new Set(
+    getTheme(state.site.themeId)
+      .tokens.filter((t) => t.group === 'font')
+      .map((t) => t.id)
+  );
 
 const USED_FONTS = 'fonts';
 /** The theme fonts this site uses, which the editor copies into the project from the theme's pack. */
 function usedFonts(state: ProjectState) {
   // Any string in any document may name a font: a file that depends on the answer, not on every document. Its reads
   // are every document whole, so it is searched for every state (each frozen document once, usedPackFonts).
-  return derived(state, USED_FONTS, (s) => usedPackFonts(s, effectiveTokens(s).map((t) => t.value)), { opaque: true });
+  return derived(
+    state,
+    USED_FONTS,
+    (s) =>
+      usedPackFonts(
+        s,
+        effectiveTokens(s).map((t) => t.value)
+      ),
+    { opaque: true }
+  );
 }
 
 /** The pack files a site needs beside its generated source: project path → the file inside the theme's pack. */
@@ -91,7 +113,9 @@ export function preloadFontFiles(state: ProjectState): string[] {
     const lead = fontFamilies(stack)[0];
     const font = lead && fonts.find((f) => familyKey(f.family) === familyKey(lead));
     if (!font || (own ??= new Set(projectFontFamilies(state).map((f) => familyKey(f.family)))).has(familyKey(lead))) return undefined;
-    const latin = font.faces.filter((f) => f.style === 'normal' && f.file.endsWith('.woff2') && (!f.unicodeRange || BASIC_LATIN_RANGE.test(f.unicodeRange)));
+    const latin = font.faces.filter(
+      (f) => f.style === 'normal' && f.file.endsWith('.woff2') && (!f.unicodeRange || BASIC_LATIN_RANGE.test(f.unicodeRange))
+    );
     const face = latin.find((f) => faceDraws(f, weight)) ?? (latin.length === 1 ? latin[0] : undefined);
     return face && `${FONTS_DIR}/${face.file.slice('fonts/'.length)}`;
   });
@@ -113,7 +137,10 @@ function firstViewFaces(state: ProjectState, faceFor: (stack: string, weight: nu
     const link = linkOf(metrics.family);
     return faceFor(link ? followedText(tokens, link) : typeof metrics.family === 'string' ? metrics.family : '', metrics.weight);
   });
-  const files = new Set([faceFor(followedText(tokens, 'font.body'), 400), headings.every((f) => f === headings[0]) ? headings[0] : undefined]);
+  const files = new Set([
+    faceFor(followedText(tokens, 'font.body'), 400),
+    headings.every((f) => f === headings[0]) ? headings[0] : undefined
+  ]);
   return [...files].filter((f): f is string => !!f);
 }
 
@@ -143,7 +170,9 @@ export function preloadUploadedFontFiles(state: ProjectState): string[] {
 function themeFontSections(state: ProjectState): string | null {
   const fonts = usedFonts(state);
   if (!fonts.length) return null;
-  return fonts.map((f) => `${f.name} (${f.license})\n${'-'.repeat(f.name.length + f.license.length + 3)}\n\n${f.notice.trim()}\n`).join('\n');
+  return fonts
+    .map((f) => `${f.name} (${f.license})\n${'-'.repeat(f.name.length + f.license.length + 3)}\n\n${f.notice.trim()}\n`)
+    .join('\n');
 }
 
 /** The licence notices of the theme fonts the site ships, beside their files in the source. */
@@ -160,13 +189,22 @@ export function generateFontNotice(state: ProjectState): string | null {
 export function generateFontLicenses(state: ProjectState): string | null {
   const theme = themeFontSections(state);
   const library = fontLicenseNotice(state, themeFontTokens(state));
-  const parts = [theme && `Fonts this site serves that come with the ${getTheme(state.site.themeId).name} theme, with the license each comes with.\n\n${theme}`, library];
+  const parts = [
+    theme &&
+      `Fonts this site serves that come with the ${getTheme(state.site.themeId).name} theme, with the license each comes with.\n\n${theme}`,
+    library
+  ];
   return parts.filter((p): p is string => !!p).join('\n') || null;
 }
 
 export function generateTokensCss(state: ProjectState): string {
   // Web fonts come first, so the tokens below can name their families: the theme's, then the project's own.
-  const lines: string[] = [packFontFaceCss(state) + fontFaceCss(state, themeFontTokens(state)) + '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */', ':root {'];
+  const lines: string[] = [
+    packFontFaceCss(state) +
+      fontFaceCss(state, themeFontTokens(state)) +
+      '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */',
+    ':root {'
+  ];
   const tokens = effectiveTokens(state);
   const theme = getTheme(state.site.themeId);
   for (const t of tokens) {
@@ -177,11 +215,12 @@ export function generateTokensCss(state: ProjectState): string {
     if (link && !textLinkLeadsToText(tokens, t.id)) {
       const own = textStyleValue(tokens, t.id, theme.tokens.find((x) => x.id === t.id)?.value);
       if (!own) continue;
-      (value = own as unknown as TokenValue), (link = null);
+      ((value = own as unknown as TokenValue), (link = null));
     }
     if (link) {
       // Text styles are read metric by metric, so one that follows another follows each metric.
-      for (const k of ['family', 'size', 'line-height', 'weight', 'tracking', 'transform']) lines.push(`\t${name}-${k}: var(${tokenVar(link)}-${k});`);
+      for (const k of ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'])
+        lines.push(`\t${name}-${k}: var(${tokenVar(link)}-${k});`);
     } else if (t.group === 'text' && value && typeof value === 'object') {
       // A stray `token` beside the metrics (written by an older version) is ignored: the metrics are the style.
       const ts = value as TextStyleValue;
@@ -218,7 +257,8 @@ function darkPaletteCss(state: ProjectState, mode: 'system' | 'toggle', light: T
     const v = darkValue(dark[t.id]);
     // A link must name a colour token, as the light palette's do; anything else (a hand edit) is left out.
     const target = v && typeof v === 'object' ? light.find((x) => x.id === v.token) : null;
-    if (v === null || (typeof v === 'object' && target?.group !== 'color') || (typeof v === 'string' && validateStyleValue('color', v))) continue;
+    if (v === null || (typeof v === 'object' && target?.group !== 'color') || (typeof v === 'string' && validateStyleValue('color', v)))
+      continue;
     const decl = `${tokenVar(t.id)}: ${tokenCssValue(v)}`;
     if (safeDecl(decl)) decls.push(`\t\t${decl};`);
   }
@@ -226,8 +266,26 @@ function darkPaletteCss(state: ProjectState, mode: 'system' | 'toggle', light: T
   const rules =
     mode === 'system'
       ? ['@media screen and (prefers-color-scheme: dark) {', '\t:root {', block, '\t}', '}']
-      : ['@media screen and (prefers-color-scheme: dark) {', '\t:root:not([data-so-theme="light"]) {', block, '\t}', '}', '@media screen {', '\t:root[data-so-theme="dark"] {', block, '\t}', '}'];
-  const print = ['@media print {', '\t:root {', '\t\tcolor-scheme: light;', '\t}', ...(mode === 'toggle' ? ['\t.so-theme-toggle {', '\t\tdisplay: none !important;', '\t}'] : []), '}'];
+      : [
+          '@media screen and (prefers-color-scheme: dark) {',
+          '\t:root:not([data-so-theme="light"]) {',
+          block,
+          '\t}',
+          '}',
+          '@media screen {',
+          '\t:root[data-so-theme="dark"] {',
+          block,
+          '\t}',
+          '}'
+        ];
+  const print = [
+    '@media print {',
+    '\t:root {',
+    '\t\tcolor-scheme: light;',
+    '\t}',
+    ...(mode === 'toggle' ? ['\t.so-theme-toggle {', '\t\tdisplay: none !important;', '\t}'] : []),
+    '}'
+  ];
   return `/* The dark palette, from siteorigin/tokens.json. Print always uses the palette above. */\n${[...rules, ...print].join('\n')}\n`;
 }
 

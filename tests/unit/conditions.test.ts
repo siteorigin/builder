@@ -25,7 +25,14 @@ function addDef(s: ProjectState, spec: Omit<ComponentSpec, 'category' | 'tags' |
   return def;
 }
 
-const planFields = () => ({ title: P.str('Title', 'Plan'), seats: P.num('Seats', 1), perks: P.choice('Perks', 'none', [['none', 'None'], ['some', 'Some']]) });
+const planFields = () => ({
+  title: P.str('Title', 'Plan'),
+  seats: P.num('Seats', 1),
+  perks: P.choice('Perks', 'none', [
+    ['none', 'None'],
+    ['some', 'Some']
+  ])
+});
 
 /** A design with a property of every kind, a repeated list, and item fields named like properties. */
 function cardsDef(s: ProjectState) {
@@ -35,7 +42,10 @@ function cardsDef(s: ProjectState) {
     properties: {
       title: P.str('Title', 'Our plans'),
       featured: P.bool('Featured', false),
-      media: P.choice('Media', 'video', [['image', 'Picture'], ['video', 'Film']]),
+      media: P.choice('Media', 'video', [
+        ['image', 'Picture'],
+        ['video', 'Film']
+      ]),
       columns: P.num('Columns', 3),
       intro: P.rich('Intro', ['Hello']),
       cta: P.link('Call to action'),
@@ -68,7 +78,16 @@ describe('what a condition can read (#368)', () => {
     const s = fresh();
     const def = cardsDef(s);
     const outside = conditionSources(def, 'heading');
-    expect(outside.props.map((x) => x.key)).toEqual(['prop:title', 'prop:featured', 'prop:media', 'prop:columns', 'prop:intro', 'prop:cta', 'prop:plans', 'prop:offers']);
+    expect(outside.props.map((x) => x.key)).toEqual([
+      'prop:title',
+      'prop:featured',
+      'prop:media',
+      'prop:columns',
+      'prop:intro',
+      'prop:cta',
+      'prop:plans',
+      'prop:offers'
+    ]);
     expect(outside.item).toEqual([]);
     const inside = conditionSources(def, 'badge');
     expect(inside.item.map((x) => x.key)).toEqual(['item:title', 'item:seats', 'item:perks']);
@@ -85,15 +104,22 @@ describe('what a condition can read (#368)', () => {
     const def = addDef(s, {
       componentId: 'test.nested',
       name: 'Nested',
-      properties: { groups: P.list('Groups', 'Group', { name: P.str('Name', 'Group') }, [{ name: 'One' }]), tags: P.list('Tags', 'Tag', { weight: P.num('Weight', 1) }, [{ weight: 2 }]) },
+      properties: {
+        groups: P.list('Groups', 'Group', { name: P.str('Name', 'Group') }, [{ name: 'One' }]),
+        tags: P.list('Tags', 'Tag', { weight: P.num('Weight', 1) }, [{ weight: 2 }])
+      },
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.repeat('outer', 'groups', [b.el('group', 'div', {}, [b.repeat('inner', 'tags', [b.text('tag', 'span', 'Tag')])])])])
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.repeat('outer', 'groups', [b.el('group', 'div', {}, [b.repeat('inner', 'tags', [b.text('tag', 'span', 'Tag')])])])
+        ])
     });
     expect(conditionSources(def, 'inner')).toMatchObject({ itemLabel: 'Group', item: [{ key: 'item:name', schema: { type: 'string' } }] });
     expect(conditionSources(def, 'tag')).toMatchObject({ itemLabel: 'Tag', item: [{ key: 'item:weight', schema: { type: 'number' } }] });
     expect(conditionSources(def, 'tag').item).toHaveLength(1);
     // What is offered is what the engine takes, and nothing else.
-    const set = (nodeId: string, $item: string) => applyOperations(s, [ruleOp(owner(def), nodeId, 'when', { binding: { $item }, test: 'set' })]);
+    const set = (nodeId: string, $item: string) =>
+      applyOperations(s, [ruleOp(owner(def), nodeId, 'when', { binding: { $item }, test: 'set' })]);
     expect(errors(set('inner', 'name').state)).toEqual([]);
     expect(errors(set('tag', 'weight').state)).toEqual([]);
     expect(() => set('inner', 'weight')).toThrow(/no field "weight"/);
@@ -107,7 +133,13 @@ describe('what a condition can read (#368)', () => {
     expect(comparisonInput(p.featured)).toEqual({ kind: 'boolean' });
     expect(comparisonInput(p.columns)).toEqual({ kind: 'number' });
     expect(comparisonInput(p.title)).toEqual({ kind: 'text' });
-    expect(comparisonInput(p.media)).toEqual({ kind: 'choice', options: [{ value: 'image', label: 'Picture' }, { value: 'video', label: 'Film' }] });
+    expect(comparisonInput(p.media)).toEqual({
+      kind: 'choice',
+      options: [
+        { value: 'image', label: 'Picture' },
+        { value: 'video', label: 'Film' }
+      ]
+    });
     for (const k of ['intro', 'cta', 'plans']) expect(comparisonInput(p[k])).toBeNull();
     expect(startValue(p.featured)).toBe(true);
     expect(startValue(p.columns)).toBe(3);
@@ -121,7 +153,14 @@ describe('what a condition can read (#368)', () => {
     expect(comparisonInput(P.icon('Icon', 'star'))).toEqual({ kind: 'text' });
     expect(startValue(P.icon('Icon', 'star'))).toBe('star');
     expect(startValue(P.str('Name', ''))).toBe('');
-    expect(startValue(P.choice('Size', 'gone', [['small', 'Small'], ['large', 'Large']]))).toBe('small');
+    expect(
+      startValue(
+        P.choice('Size', 'gone', [
+          ['small', 'Small'],
+          ['large', 'Large']
+        ])
+      )
+    ).toBe('small');
     expect(comparisonInput({ type: 'enum', label: 'Empty', default: '', options: [] })).toBeNull();
   });
 
@@ -134,7 +173,11 @@ describe('what a condition can read (#368)', () => {
         for (const field of ['when', 'unless'] as const) {
           const tests = comparisonInput(source.schema) ? (['set', 'eq', 'ne'] as const) : (['set'] as const);
           for (const test of tests) {
-            const op = ruleOp(owner(def), nodeId, field, { binding: source.binding, test, value: test === 'set' ? undefined : startValue(source.schema) });
+            const op = ruleOp(owner(def), nodeId, field, {
+              binding: source.binding,
+              test,
+              value: test === 'set' ? undefined : startValue(source.schema)
+            });
             const r = applyOperations(s, [op]);
             expect(errors(r.state), `${nodeId} ${field} ${source.key} ${test}`).toEqual([]);
             const saved = readRule(r.state.components[def.id], r.state.components[def.id].tree!.nodes[nodeId], field);
@@ -160,8 +203,18 @@ describe('rules set, changed and cleared from the controls (#368)', () => {
     expect(badge.when).toEqual({ ref: { $item: 'perks' }, ne: 'none' });
     expect(badge.unless).toEqual({ ref: { $item: 'seats' }, eq: 1 });
     const d = r.components[def.id];
-    expect(readRule(d, badge, 'when')).toEqual({ binding: { $item: 'perks' }, test: 'ne', value: 'none', source: conditionSources(d, 'badge').item[2] });
-    expect(readRule(d, badge, 'unless')).toEqual({ binding: { $item: 'seats' }, test: 'eq', value: 1, source: conditionSources(d, 'badge').item[1] });
+    expect(readRule(d, badge, 'when')).toEqual({
+      binding: { $item: 'perks' },
+      test: 'ne',
+      value: 'none',
+      source: conditionSources(d, 'badge').item[2]
+    });
+    expect(readRule(d, badge, 'unless')).toEqual({
+      binding: { $item: 'seats' },
+      test: 'eq',
+      value: 1,
+      source: conditionSources(d, 'badge').item[1]
+    });
     // Cleared, only that rule goes.
     const cleared = applyOperations(r, [ruleOp(owner(def), 'badge', 'unless', null)]).state.components[def.id].tree!.nodes.badge;
     expect(cleared.unless).toBeUndefined();
@@ -182,7 +235,8 @@ describe('rules set, changed and cleared from the controls (#368)', () => {
     expect(describeConditions(d, d.tree!.nodes.badge)).toEqual(['Show when Plan perks is not None', 'Hide when Plan seats is 1']);
     expect(describeConditions(d, d.tree!.nodes['badge-wrap'])).toEqual(['Hidden when every item inside is hidden']);
     expect(describeConditions(d, d.tree!.nodes.grid)).toEqual(['Hide when Featured is off']);
-    const on = applyOperations(s, [ruleOp(owner(def), 'grid', 'when', { binding: { $prop: 'featured' }, test: 'eq', value: true })]).state.components[def.id];
+    const on = applyOperations(s, [ruleOp(owner(def), 'grid', 'when', { binding: { $prop: 'featured' }, test: 'eq', value: true })]).state
+      .components[def.id];
     expect(describeConditions(on, on.tree!.nodes.grid)).toEqual(['Show when Featured is on']);
     expect(describeConditions(d, d.tree!.nodes['card-title'])).toEqual([]);
     // A container with all three says all three.
@@ -190,7 +244,11 @@ describe('rules set, changed and cleared from the controls (#368)', () => {
       { type: 'node.setContent', owner: owner(def), nodeId: 'grid', field: 'collapseEmpty', value: true },
       ruleOp(owner(def), 'grid', 'when', { binding: { $prop: 'columns' }, test: 'ne', value: 0 })
     ]).state.components[def.id];
-    expect(describeConditions(all, all.tree!.nodes.grid)).toEqual(['Show when Columns is not 0', 'Hide when Featured is off', 'Hidden when every item inside is hidden']);
+    expect(describeConditions(all, all.tree!.nodes.grid)).toEqual([
+      'Show when Columns is not 0',
+      'Hide when Featured is off',
+      'Hidden when every item inside is hidden'
+    ]);
   });
 
   it('keeps a rule whose source has gone readable, so it can be cleared', () => {
@@ -207,12 +265,15 @@ describe('rules set, changed and cleared from the controls (#368)', () => {
     const compared = readRule(def, def.tree!.nodes.badge, 'unless');
     expect(compared).toEqual({ binding: { $item: 'gone' }, test: 'ne', value: 4, source: undefined });
     expect(describeConditions(def, def.tree!.nodes.badge)).toEqual(['Hide when gone is not 4']);
-    expect(applyOperations(s, [ruleOp(owner(def), 'badge', 'unless', null)]).state.components[def.id].tree!.nodes.badge.unless).toBeUndefined();
+    expect(
+      applyOperations(s, [ruleOp(owner(def), 'badge', 'unless', null)]).state.components[def.id].tree!.nodes.badge.unless
+    ).toBeUndefined();
   });
 });
 
 describe('a typed comparison value made while the AI works (#368)', () => {
-  const typed = (def: ComponentDefinition, value: string | number): EditOperation => ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'title' }, test: 'eq', value });
+  const typed = (def: ComponentDefinition, value: string | number): EditOperation =>
+    ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'title' }, test: 'eq', value });
 
   it('is held, and applies when the rule is still what the author changed', () => {
     const s = fresh();
@@ -221,7 +282,13 @@ describe('a typed comparison value made while the AI works (#368)', () => {
     const op = typed(def, 'Ready');
     const reads = readFields(base, [op]);
     expect(reads?.[0].found).toBe(true);
-    expect(checkHeld(base, [op], reads!.map((r) => (r.found ? r.value : undefined)))).toEqual({ kind: 'apply' });
+    expect(
+      checkHeld(
+        base,
+        [op],
+        reads!.map((r) => (r.found ? r.value : undefined))
+      )
+    ).toEqual({ kind: 'apply' });
     expect(typedText(op)).toBe('Ready');
     expect(shownField(op, reads![0].found ? reads![0].value : undefined)).toBe('title is “Draft”');
     // A newer value typed for the same rule replaces the held one, whether it compares with "is" or "is not"; the
@@ -231,8 +298,12 @@ describe('a typed comparison value made while the AI works (#368)', () => {
     // Keyed, the operation itself still says "is not".
     expect(isNot).toMatchObject({ ne: 'Other' });
     expect(isNot).not.toHaveProperty('eq');
-    expect(fieldKey([ruleOp(owner(def), 'heading', 'unless', { binding: { $prop: 'title' }, test: 'eq', value: 'Ready' })])).not.toBe(fieldKey([op]));
-    expect(fieldKey([ruleOp(owner(def), 'note', 'when', { binding: { $prop: 'title' }, test: 'eq', value: 'Ready' })])).not.toBe(fieldKey([op]));
+    expect(fieldKey([ruleOp(owner(def), 'heading', 'unless', { binding: { $prop: 'title' }, test: 'eq', value: 'Ready' })])).not.toBe(
+      fieldKey([op])
+    );
+    expect(fieldKey([ruleOp(owner(def), 'note', 'when', { binding: { $prop: 'title' }, test: 'eq', value: 'Ready' })])).not.toBe(
+      fieldKey([op])
+    );
   });
 
   it('shows the rule an edit would replace, never as nothing', () => {
@@ -244,9 +315,15 @@ describe('a typed comparison value made while the AI works (#368)', () => {
       return shownField(op, r.found ? r.value : undefined);
     };
     expect(shown(s)).toBe('title has a value');
-    expect(shown(applyOperations(s, [ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'columns' }, test: 'ne', value: 2 })]).state)).toBe('columns is not 2');
-    expect(shown(applyOperations(s, [ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'columns' }, test: 'ne', value: 0 })]).state)).toBe('columns is not 0');
-    expect(shown(applyOperations(s, [ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'title' }, test: 'eq', value: '' })]).state)).toBe('title is “”');
+    expect(
+      shown(applyOperations(s, [ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'columns' }, test: 'ne', value: 2 })]).state)
+    ).toBe('columns is not 2');
+    expect(
+      shown(applyOperations(s, [ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'columns' }, test: 'ne', value: 0 })]).state)
+    ).toBe('columns is not 0');
+    expect(
+      shown(applyOperations(s, [ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'title' }, test: 'eq', value: '' })]).state)
+    ).toBe('title is “”');
     expect(shown(applyOperations(s, [ruleOp(owner(def), 'heading', 'when', null)]).state)).toBe('');
   });
 
@@ -271,8 +348,18 @@ describe('a typed comparison value made while the AI works (#368)', () => {
     const unbound = applyOperations(base, [{ type: 'node.remove', owner: owner(def), nodeId: 'heading' }]).state;
     expect(checkHeld(unbound, [op], reads)).toEqual({ kind: 'gone', what: 'element' });
     // The property it reads changed: a different label is a different field to the author.
-    const renamed = applyOperations(base, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'title', schema: { type: 'string', label: 'Headline', default: 'Our plans' } }]).state;
-    expect(readRule(renamed.components[def.id], renamed.components[def.id].tree!.nodes.heading, 'when')).toMatchObject({ test: 'eq', value: 'Draft' });
+    const renamed = applyOperations(base, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: def.id,
+        prop: 'title',
+        schema: { type: 'string', label: 'Headline', default: 'Our plans' }
+      }
+    ]).state;
+    expect(readRule(renamed.components[def.id], renamed.components[def.id].tree!.nodes.heading, 'when')).toMatchObject({
+      test: 'eq',
+      value: 'Draft'
+    });
     expect(checkHeld(renamed, [op], reads).kind).toBe('changed');
     // Or it has gone.
     const without = structuredClone(base);
@@ -287,12 +374,21 @@ describe('a typed comparison value made while the AI works (#368)', () => {
     const reads = readFields(s, [op])!.map((r) => (r.found ? r.value : undefined));
     expect(checkHeld(s, [op], reads)).toEqual({ kind: 'apply' });
     // The cards now repeat the offers, whose items have a title too: the same rule now reads another list.
-    const moved = applyOperations(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'cards', field: 'list', binding: { $prop: 'offers' } }]).state;
+    const moved = applyOperations(s, [
+      { type: 'node.setBinding', owner: owner(def), nodeId: 'cards', field: 'list', binding: { $prop: 'offers' } }
+    ]).state;
     expect(errors(moved)).toEqual([]);
     expect(checkHeld(moved, [op], reads).kind).toBe('changed');
     // A number compared with is held too, and read the same way.
     const seats = ruleOp(owner(def), 'badge', 'unless', { binding: { $item: 'seats' }, test: 'ne', value: 3 });
-    expect(readFields(s, [seats])![0]).toEqual({ found: true, value: { value: { ref: { $item: 'seats' }, eq: 1 }, list: 'plans', schema: def.properties.plans.type === 'list' && def.properties.plans.fields.seats } });
+    expect(readFields(s, [seats])![0]).toEqual({
+      found: true,
+      value: {
+        value: { ref: { $item: 'seats' }, eq: 1 },
+        list: 'plans',
+        schema: def.properties.plans.type === 'list' && def.properties.plans.fields.seats
+      }
+    });
   });
 
   it('leaves choosing what a rule reads, or how it compares, a gesture that is never held', () => {
@@ -301,7 +397,9 @@ describe('a typed comparison value made while the AI works (#368)', () => {
     expect(readFields(s, [ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'title' }, test: 'set' })])).toBeNull();
     expect(readFields(s, [ruleOp(owner(def), 'heading', 'when', null)])).toBeNull();
     expect(readFields(s, [ruleOp(owner(def), 'heading', 'when', { binding: { $prop: 'featured' }, test: 'eq', value: true })])).toBeNull();
-    expect(readFields(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'heading', field: 'text', binding: { $prop: 'title' } }])).toBeNull();
+    expect(
+      readFields(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'heading', field: 'text', binding: { $prop: 'title' } }])
+    ).toBeNull();
   });
 });
 
@@ -326,6 +424,8 @@ describe('object properties as condition sources (issue #96)', () => {
     expect(errors(saved)).toEqual([]);
     const rule = readRule(saved.components[def.id], saved.components[def.id].tree!.nodes.note, 'when')!;
     expect(rule.source?.key).toBe('prop:primary.external');
-    expect(describeConditions(saved.components[def.id], saved.components[def.id].tree!.nodes.note)).toContain('Show when Primary button opens elsewhere is on');
+    expect(describeConditions(saved.components[def.id], saved.components[def.id].tree!.nodes.note)).toContain(
+      'Show when Primary button opens elsewhere is on'
+    );
   });
 });

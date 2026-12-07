@@ -307,7 +307,17 @@ export async function renameReplacing(from: string, to: string, opts: RenameRepl
  *
  * `named` puts the file's own name in the temporary file's, so that what a crash leaves can be told from any other.
  */
-export async function atomicWrite(path: string, data: string | Buffer, opts: { mode?: number; durable?: boolean; beforeReplace?: () => Promise<boolean>; retryCheck?: () => Promise<boolean>; named?: boolean } = {}): Promise<boolean> {
+export async function atomicWrite(
+  path: string,
+  data: string | Buffer,
+  opts: {
+    mode?: number;
+    durable?: boolean;
+    beforeReplace?: () => Promise<boolean>;
+    retryCheck?: () => Promise<boolean>;
+    named?: boolean;
+  } = {}
+): Promise<boolean> {
   const durable = opts.durable !== false;
   const dir = dirname(path);
   await ensureDir(dir, { durable });
@@ -457,7 +467,9 @@ export async function stageWrites(files: ReadonlyArray<{ path: string; data: str
  * error in its place, and the others are staged still. The caller replaces or discards every one that was staged.
  * Each path is worked out (`path()`, which may check it and throw) only as its own write starts.
  */
-export async function stageEach(files: ReadonlyArray<{ path: () => string; data: string | Buffer }>): Promise<Array<StagedWrite | { error: unknown }>> {
+export async function stageEach(
+  files: ReadonlyArray<{ path: () => string; data: string | Buffer }>
+): Promise<Array<StagedWrite | { error: unknown }>> {
   const staged: Array<StagedWrite | { error: unknown }> = new Array(files.length);
   await eachAtOnce(files, async (f, i) => {
     staged[i] = await Promise.resolve()

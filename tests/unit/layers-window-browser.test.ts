@@ -45,13 +45,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'layers-window',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -79,12 +84,17 @@ function longPage() {
   const sections = [...s.pages[pageId].rootIds];
   s = applyOperations(
     s,
-    sections.map((parentId, i) => ({ type: 'node.insert', owner, parentId, index: 0, primitive: 'paragraph', text: `Paragraph ${i}` }) as EditOperation)
+    sections.map(
+      (parentId, i) => ({ type: 'node.insert', owner, parentId, index: 0, primitive: 'paragraph', text: `Paragraph ${i}` }) as EditOperation
+    )
   ).state;
   const last = sections[SECTIONS - 1];
   s = applyOperations(
     s,
-    Array.from({ length: DEEP }, (_, i) => ({ type: 'node.insert', owner, parentId: last, index: i + 1, primitive: 'paragraph', text: `Deep ${i}` }) as EditOperation)
+    Array.from(
+      { length: DEEP },
+      (_, i) => ({ type: 'node.insert', owner, parentId: last, index: i + 1, primitive: 'paragraph', text: `Deep ${i}` }) as EditOperation
+    )
   ).state;
   // One section far down named, for type-ahead to find.
   s = applyOperations(s, [{ type: 'node.rename', owner, nodeId: sections[200], name: 'Zebra crossing' } as EditOperation]).state;
@@ -150,7 +160,7 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     })()`);
   /** A check of what the page shows once it has caught up: a loaded CI machine can take more than a second to draw the
    *  rows a scroll brings. */
-  const settles = <T,>(fn: () => T | Promise<T>) => expect.poll(fn, { timeout: 10_000 });
+  const settles = <T>(fn: () => T | Promise<T>) => expect.poll(fn, { timeout: 10_000 });
   /** At most this many rows are drawn: a view of about 13, the rows past each edge, and a few kept. */
   const BOUND = 60;
 
@@ -170,7 +180,11 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await settles(() => row(long.sections[SECTIONS - 1]).count()).toBe(1);
     // The rows keep their place in the tree for assistive tech: level, and position among all the sections.
     const last = row(long.sections[SECTIONS - 1]);
-    expect([await last.getAttribute('aria-level'), await last.getAttribute('aria-posinset'), await last.getAttribute('aria-setsize')]).toEqual(['1', String(SECTIONS), String(SECTIONS)]);
+    expect([
+      await last.getAttribute('aria-level'),
+      await last.getAttribute('aria-posinset'),
+      await last.getAttribute('aria-setsize')
+    ]).toEqual(['1', String(SECTIONS), String(SECTIONS)]);
   });
 
   it('moves along every row with the keyboard, drawn or not, keeping one tab stop and the rows bounded', async () => {
@@ -192,7 +206,9 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     expect(await selected()).toBe(long.sections[40]);
     expect(await inView(long.sections[40])).toBe(true);
     expect(await drawn()).toBeLessThanOrEqual(BOUND);
-    expect(await page.evaluate<number>(`[...document.querySelectorAll('.layers-tree [role="treeitem"]')].filter((r) => r.tabIndex === 0).length`)).toBe(1);
+    expect(
+      await page.evaluate<number>(`[...document.querySelectorAll('.layers-tree [role="treeitem"]')].filter((r) => r.tabIndex === 0).length`)
+    ).toBe(1);
     // Focus alone (Ctrl+↓), then back up: the selection stays until a plain arrow moves it.
     await page.keyboard.press('Control+ArrowDown');
     await settles(focused).toBe(long.sections[41]);
@@ -260,7 +276,9 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await scrollTo(0);
     await row(long.sections[3]).waitFor();
     await row(long.sections[0]).locator('.layer-name').click();
-    await row(long.sections[3]).locator('.layer-name').click({ modifiers: ['Shift'] });
+    await row(long.sections[3])
+      .locator('.layer-name')
+      .click({ modifiers: ['Shift'] });
     await settles(() => page.evaluate<number>(`document.querySelectorAll('.layers-tree [aria-selected="true"]').length`)).toBe(4);
     const primary = await selected();
     const other = [long.sections[1], long.sections[2]].find((n) => n !== primary)!;
@@ -281,12 +299,16 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
 
   it('draws the rows a far row sits inside, above it, though they are out of view', async () => {
     const target = long.deep[50];
-    await page.evaluate(`window.store.setState({ selection: { owner: { kind: 'page', id: ${JSON.stringify(long.pageId)} }, instancePath: [], nodeId: ${JSON.stringify(target)} } })`);
+    await page.evaluate(
+      `window.store.setState({ selection: { owner: { kind: 'page', id: ${JSON.stringify(long.pageId)} }, instancePath: [], nodeId: ${JSON.stringify(target)} } })`
+    );
     await settles(() => inView(target)).toBe(true);
     // The branch's first rows are far above the view, and not drawn; its section's row is, just before them.
     expect(await row(long.deep[0]).count()).toBe(0);
     expect(await inView(long.sections[SECTIONS - 1])).toBe(false);
-    const order = await page.evaluate<string[]>(`[...document.querySelectorAll('.layers-tree [role="treeitem"]')].map((r) => r.dataset.node)`);
+    const order = await page.evaluate<string[]>(
+      `[...document.querySelectorAll('.layers-tree [role="treeitem"]')].map((r) => r.dataset.node)`
+    );
     expect(order.indexOf(long.sections[SECTIONS - 1])).toBeGreaterThanOrEqual(0);
     expect(order.indexOf(long.sections[SECTIONS - 1])).toBeLessThan(order.indexOf(target));
     expect(await drawn()).toBeLessThanOrEqual(BOUND);
@@ -302,8 +324,12 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
         return { node: r.dataset.node, top: r.getBoundingClientRect().top - box.top };
       })()`);
     const before = await at();
-    await page.evaluate(`window.store.setState({ snapshot: { state: ${JSON.stringify(long.prepended).replace(/</g, '\\u003c')}, revision: 2, workspaceKey: 'w1' } })`);
-    await settles(() => page.evaluate<number>(`document.querySelectorAll('.layers-tree [role="treeitem"][aria-setsize="${SECTIONS + 20}"]').length`)).toBeGreaterThan(0);
+    await page.evaluate(
+      `window.store.setState({ snapshot: { state: ${JSON.stringify(long.prepended).replace(/</g, '\\u003c')}, revision: 2, workspaceKey: 'w1' } })`
+    );
+    await settles(() =>
+      page.evaluate<number>(`document.querySelectorAll('.layers-tree [role="treeitem"][aria-setsize="${SECTIONS + 20}"]').length`)
+    ).toBeGreaterThan(0);
     const after = await page.evaluate<number | null>(`(() => {
       const r = document.querySelector('.layers-tree [data-node="${before.node}"]');
       return r ? r.getBoundingClientRect().top - document.querySelector('.layers-tree').getBoundingClientRect().top : null;
@@ -316,8 +342,12 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     const target = long.paragraphs[180];
     expect(await row(target).count()).toBe(0);
     // Focus is on a control outside the tree, and stays there.
-    await page.evaluate(`(() => { const b = document.createElement('button'); b.id = 'outside'; b.textContent = 'Outside'; document.body.appendChild(b); b.focus(); })()`);
-    await page.evaluate(`window.store.setState({ selection: { owner: { kind: 'page', id: ${JSON.stringify(long.pageId)} }, instancePath: [], nodeId: ${JSON.stringify(target)} } })`);
+    await page.evaluate(
+      `(() => { const b = document.createElement('button'); b.id = 'outside'; b.textContent = 'Outside'; document.body.appendChild(b); b.focus(); })()`
+    );
+    await page.evaluate(
+      `window.store.setState({ selection: { owner: { kind: 'page', id: ${JSON.stringify(long.pageId)} }, instancePath: [], nodeId: ${JSON.stringify(target)} } })`
+    );
     await settles(() => inView(target)).toBe(true);
     expect(await row(long.sections[180]).getAttribute('aria-expanded')).toBe('true');
     expect(await row(target).getAttribute('aria-selected')).toBe('true');

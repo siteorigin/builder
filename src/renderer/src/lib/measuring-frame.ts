@@ -17,7 +17,18 @@ export const MEASURING_SESSION_PREFIX = 'so-measure-';
  * prefers-color-scheme reads, as on the canvas (Canvas.tsx), whatever this computer's setting.
  */
 export function measuringFrameStyle(width: number, scheme?: PaletteScheme): Record<string, string> {
-  return { position: 'fixed', left: '0', top: '0', width: `${width}px`, height: '900px', border: '0', opacity: '0', zIndex: '-1', pointerEvents: 'none', ...(scheme ? { colorScheme: scheme } : {}) };
+  return {
+    position: 'fixed',
+    left: '0',
+    top: '0',
+    width: `${width}px`,
+    height: '900px',
+    border: '0',
+    opacity: '0',
+    zIndex: '-1',
+    pointerEvents: 'none',
+    ...(scheme ? { colorScheme: scheme } : {})
+  };
 }
 
 /**
@@ -25,7 +36,12 @@ export function measuringFrameStyle(width: number, scheme?: PaletteScheme): Reco
  * one the canvas previews, or, while the canvas follows the device, the device's (`deviceDark`). One asked for is
  * kept whatever this editor knows of the palettes yet, so a check is never filed under the other one.
  */
-export function measuringScheme(requested: unknown, darkPalette: boolean, preview: 'system' | PaletteScheme, deviceDark: boolean): PaletteScheme | undefined {
+export function measuringScheme(
+  requested: unknown,
+  darkPalette: boolean,
+  preview: 'system' | PaletteScheme,
+  deviceDark: boolean
+): PaletteScheme | undefined {
   if (requested === 'light' || requested === 'dark') return requested;
   if (!darkPalette) return undefined;
   return preview === 'light' || preview === 'dark' ? preview : deviceDark ? 'dark' : 'light';

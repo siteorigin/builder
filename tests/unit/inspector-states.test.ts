@@ -26,14 +26,23 @@ describe('what a state shows through', () => {
   });
 
   it('is the resting style when the state sets nothing, the size’s own resting value first', () => {
-    expect(under({ styles: { base: { background: 'white' }, phone: { background: 'blue' } }, scope: 'phone' })).toEqual({ value: 'blue', from: 'default' });
+    expect(under({ styles: { base: { background: 'white' }, phone: { background: 'blue' } }, scope: 'phone' })).toEqual({
+      value: 'blue',
+      from: 'default'
+    });
     expect(under({ styles: { base: { background: 'white' } } })).toEqual({ value: 'white', from: 'default' });
     // Under All sizes it is named for the size the canvas shows.
-    expect(under({ styles: { base: { background: 'white' }, phone: { background: 'blue' } }, preview: 'phone' })).toEqual({ value: 'blue', from: 'default' });
+    expect(under({ styles: { base: { background: 'white' }, phone: { background: 'blue' } }, preview: 'phone' })).toEqual({
+      value: 'blue',
+      from: 'default'
+    });
   });
 
   it('leaves the element’s own single-size values for the state out under All sizes: they are its exceptions', () => {
-    expect(under({ styles: { base: { background: 'white' }, 'phone:hover': { background: 'green' } }, preview: 'phone' })).toEqual({ value: 'white', from: 'default' });
+    expect(under({ styles: { base: { background: 'white' }, 'phone:hover': { background: 'green' } }, preview: 'phone' })).toEqual({
+      value: 'white',
+      from: 'default'
+    });
   });
 
   it('takes the design’s and the chosen look’s own state values, which a stronger resting value still beats', () => {
@@ -44,7 +53,10 @@ describe('what a state shows through', () => {
     // The look's resting value is in a stronger rule than the design's own hover.
     expect(under({ styles: undefined, layers: design })).toEqual({ value: 'black', from: 'design' });
     // The look's own hover beats them both.
-    const look: StyleLayer[] = [design[0], { styles: { base: { background: 'black' }, 'base:hover': { background: 'navy' } }, strength: 2 }];
+    const look: StyleLayer[] = [
+      design[0],
+      { styles: { base: { background: 'black' }, 'base:hover': { background: 'navy' } }, strength: 2 }
+    ];
     expect(under({ styles: undefined, layers: look })).toEqual({ value: 'navy', from: 'design' });
     // The placement's own resting value beats any state of its design.
     expect(under({ styles: { base: { background: 'pink' } }, layers: look })).toEqual({ value: 'pink', from: 'default' });
@@ -72,13 +84,23 @@ describe('what a state shows through', () => {
     ];
     expect(under({ styles: outer, layers })).toEqual({ value: 'blue', from: 'default' });
     // Written the other way round, the placed component's hover wins.
-    expect(under({ styles: outer, layers: [{ ...layers[1], block: 0 }, { ...layers[0], block: 1 }] })).toEqual({ value: 'red', from: 'design' });
+    expect(
+      under({
+        styles: outer,
+        layers: [
+          { ...layers[1], block: 0 },
+          { ...layers[0], block: 1 }
+        ]
+      })
+    ).toEqual({ value: 'red', from: 'design' });
   });
 
   it('finds a look’s hover through the design layers of a real placement', () => {
     const s = createStarterState('business', 'Test Studio', false);
     const page = s.pages[s.site.homePageId];
-    const grid = page.rootIds.map((id) => page.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'features.grid')!;
+    const grid = page.rootIds
+      .map((id) => page.nodes[id] as InstanceNode)
+      .find((n) => s.components[n.definitionId]?.componentId === 'features.grid')!;
     const def = structuredClone(s.components[grid.definitionId]);
     const card = def.parts.card.nodeId;
     // The look in use on the tone axis gets a hover background for the card.
@@ -86,24 +108,41 @@ describe('what a state shows through', () => {
     const chosen = selectedVariants(def, grid.variants).tone;
     const option = tone.options[typeof chosen === 'string' ? chosen : tone.default];
     option.styles = { ...option.styles, [card]: { ...option.styles?.[card], 'base:hover': { background: '#123456' } } };
-    expect(under({ styles: grid.overrides?.card, layers: designLayers(def, card, grid.variants) })).toEqual({ value: '#123456', from: 'design' });
+    expect(under({ styles: grid.overrides?.card, layers: designLayers(def, card, grid.variants) })).toEqual({
+      value: '#123456',
+      from: 'design'
+    });
   });
 
   it('brings the original design’s state value back when a design is edited everywhere', () => {
     const original: ResponsiveStyles = { base: { background: 'white' }, 'base:hover': { background: 'grey' } };
-    expect(under({ styles: { 'base:hover': { background: 'red' } }, inherited: original, designSizesWin: true })).toEqual({ value: 'grey', from: 'design' });
+    expect(under({ styles: { 'base:hover': { background: 'red' } }, inherited: original, designSizesWin: true })).toEqual({
+      value: 'grey',
+      from: 'design'
+    });
     // A change of the resting style replaces the original's there, and shows through the state when it sets nothing.
-    expect(under({ styles: { base: { background: 'pink' } }, inherited: { base: { background: 'white' } }, designSizesWin: true })).toEqual({ value: 'pink', from: 'default' });
+    expect(under({ styles: { base: { background: 'pink' } }, inherited: { base: { background: 'white' } }, designSizesWin: true })).toEqual(
+      { value: 'pink', from: 'default' }
+    );
   });
 
   it('never takes a property a state cannot hold from a state rule', () => {
-    expect(under({ prop: 'paddingBlock', styles: { base: { paddingBlock: '8px' }, 'base:hover': { paddingBlock: '20px' } } })).toEqual({ value: '8px', from: 'default' });
+    expect(under({ prop: 'paddingBlock', styles: { base: { paddingBlock: '8px' }, 'base:hover': { paddingBlock: '20px' } } })).toEqual({
+      value: '8px',
+      from: 'default'
+    });
   });
 });
 
 describe('which states hold changes', () => {
   it('counts each state at every size, and lists them in the stylesheet’s order', () => {
-    const styles: ResponsiveStyles = { base: { background: 'white' }, 'base:active': { opacity: 0.8 }, 'base:hover': { background: 'red', color: 'black' }, 'phone:hover': { background: 'blue' }, 'tablet:focus': {} };
+    const styles: ResponsiveStyles = {
+      base: { background: 'white' },
+      'base:active': { opacity: 0.8 },
+      'base:hover': { background: 'red', color: 'black' },
+      'phone:hover': { background: 'blue' },
+      'tablet:focus': {}
+    };
     expect(stateChangeCount(styles, 'hover')).toBe(3);
     expect(stateChangeCount(styles, 'focus')).toBe(0);
     expect(statesWithChanges(styles)).toEqual(['hover', 'active']);
@@ -120,8 +159,16 @@ interface EditorState {
   definitionMode: { definitionId: string; returnPageId: string } | null;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { getState, setState } = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
-const ref = (nodeId: string, itemPath?: string[]): ElementRef => ({ owner: { kind: 'page', id: 'pg_home' }, instancePath: [], nodeId, ...(itemPath ? { itemPath } : {}) });
+const { getState, setState } = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState>) => void;
+};
+const ref = (nodeId: string, itemPath?: string[]): ElementRef => ({
+  owner: { kind: 'page', id: 'pg_home' },
+  instancePath: [],
+  nodeId,
+  ...(itemPath ? { itemPath } : {})
+});
 
 describe('the state being edited', () => {
   it('goes back to the resting style when another element, item, page or component is shown', () => {
@@ -161,7 +208,9 @@ const CODE = `<script>
 
 function codePlacement(source = CODE): { s: ProjectState; def: ComponentDefinition; node: InstanceNode } {
   const s = createStarterState('business', 'Test Studio', false);
-  const r = applyOperations(s, [{ type: 'component.createCode', name: 'Fancy', source, properties: { title: { type: 'string', label: 'Title', default: 'Title' } } }]);
+  const r = applyOperations(s, [
+    { type: 'component.createCode', name: 'Fancy', source, properties: { title: { type: 'string', label: 'Title', default: 'Title' } } }
+  ]);
   const def = r.state.components[r.results[0].definitionId as string];
   def.parts.title = { nodeId: 'title', label: 'Title', styleControls: ['color', 'textStyle'] };
   def.parts.badge = { nodeId: 'badge', label: 'Badge', styleControls: ['color', 'background'] };

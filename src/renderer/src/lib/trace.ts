@@ -38,7 +38,12 @@ function followed(s: State): Record<string, string | number | boolean | null> {
 /** Trace the editor's state as it moves, and the page's errors, from now until the returned call. */
 export function followForTrace(): () => void {
   let last = followed(getState());
-  traceEditor('state', Object.entries(last).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' '));
+  traceEditor(
+    'state',
+    Object.entries(last)
+      .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+      .join(' ')
+  );
   const off = useStore.subscribe((s) => {
     const now = followed(s);
     const moved = Object.keys(now).filter((k) => now[k] !== last[k]);

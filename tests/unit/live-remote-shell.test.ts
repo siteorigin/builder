@@ -105,7 +105,10 @@ async function makeProject(name: string): Promise<string> {
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
   mkdirSync(join(dir, 'node_modules/.bin'));
   symlinkSync('../@sveltejs/kit/package.json', join(dir, 'node_modules/.bin/kit'));
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   return dir;
 }
 
@@ -154,23 +157,33 @@ function guest() {
         if (channel === 'remote:notes') notes.push((payload as { notes: LiveNotes }).notes);
       }
     },
-    { createSocket: (url) => new WebSocket(url.replace('//relay.localhost:', '//127.0.0.1:'), { headers: { 'cf-connecting-ip': address } } as never) }
+    {
+      createSocket: (url) =>
+        new WebSocket(url.replace('//relay.localhost:', '//127.0.0.1:'), { headers: { 'cf-connecting-ip': address } } as never)
+    }
   );
   cleanups.push(() => manager.dispose());
   return { manager, states, snapshots, reloads, notes, admitted: () => manager.state as Extract<RemoteState, { phase: 'admitted' }> };
 }
 
 /** A page of the host's preview, asked of the guest's loopback server as the editor's window asks it. */
-function viaShell(access: { url: string; header: string; secret: string } | null, path = '/', secret = true): Promise<{ status: number; body: string }> {
+function viaShell(
+  access: { url: string; header: string; secret: string } | null,
+  path = '/',
+  secret = true
+): Promise<{ status: number; body: string }> {
   if (!access) throw new Error('No preview access');
   const u = new URL(access.url);
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: '127.0.0.1', port: Number(u.port), path, headers: { host: u.host, ...(secret ? { [access.header]: access.secret } : {}) } }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => (body += chunk));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
-    });
+    const req = httpRequest(
+      { host: '127.0.0.1', port: Number(u.port), path, headers: { host: u.host, ...(secret ? { [access.header]: access.secret } : {}) } },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => (body += chunk));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      }
+    );
     req.on('error', reject);
     req.end();
   });
@@ -181,7 +194,11 @@ async function joined(h: Awaited<ReturnType<typeof host>>, g: ReturnType<typeof 
   const asked = await g.manager.join({ inviteLink: h.invite, displayName: 'Sarah' });
   if (!asked.ok) throw new Error(asked.message);
   expect(asked.state.phase).toBe('waiting');
-  const request = await until(() => h.sent.find(([ch, p]) => ch === 'live:request' && (p as LiveJoinRequest).displayName === 'Sarah')?.[1] as LiveJoinRequest | undefined, 'the join request');
+  const request = await until(
+    () =>
+      h.sent.find(([ch, p]) => ch === 'live:request' && (p as LiveJoinRequest).displayName === 'Sarah')?.[1] as LiveJoinRequest | undefined,
+    'the join request'
+  );
   expect(h.c.live.admit(h.run, request.guestId, role)).toEqual({ ok: true });
   await until(() => g.manager.state.phase === 'admitted' && g.snapshots.length > 0, 'the host’s project');
   await until(() => g.manager.previewAccess, 'the preview');
@@ -207,17 +224,27 @@ describe('the remote shell', () => {
     expect(JSON.stringify(first)).not.toContain(homedir());
 
     // The host's preview, through the relay, from the guest's own loopback server: to the editor's window alone.
-    expect(await viaShell(g.manager.previewAccess, '/about/')).toEqual({ status: 200, body: '<!doctype html><title>From the host’s preview</title><p>/about/</p>' });
+    expect(await viaShell(g.manager.previewAccess, '/about/')).toEqual({
+      status: 200,
+      body: '<!doctype html><title>From the host’s preview</title><p>/about/</p>'
+    });
     expect((await viaShell(g.manager.previewAccess, '/', false)).status).toBe(403);
 
     // A collaborator's edit lands on the host's disk, as the guest's step, and comes back to the guest.
     const before = h.c.session!.revision;
-    const edit = await g.manager.apply(g.admitted().joinId, { operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread daily' }], expectedRevision: before, label: 'Rename page' });
+    const edit = await g.manager.apply(g.admitted().joinId, {
+      operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread daily' }],
+      expectedRevision: before,
+      label: 'Rename page'
+    });
     expect(edit).toMatchObject({ ok: true, revision: before + 1 });
     expect(h.c.session!.state.pages[home].title).toBe('Fresh bread daily');
     expect(readFileSync(join(h.dir, `siteorigin/pages/${home}.json`), 'utf8')).toContain('Fresh bread daily');
     expect(h.c.snapshot()!.history.entries.at(-1)).toMatchObject({ label: 'Rename page (Sarah)', guestName: 'Sarah' });
-    await until(() => g.snapshots.some((s) => s.revision === before + 1 && s.state.pages[home].title === 'Fresh bread daily'), 'the change back at the guest');
+    await until(
+      () => g.snapshots.some((s) => s.revision === before + 1 && s.state.pages[home].title === 'Fresh bread daily'),
+      'the change back at the guest'
+    );
     // The guest is told to reload once the host's preview has it, and which revision a page loaded now shows.
     await until(() => g.reloads.some((r) => r !== null && r >= before + 1), 'the reload');
     // And the editor knows a page it loads from now on shows that revision.
@@ -230,19 +257,27 @@ describe('the remote shell', () => {
     // Made a viewer, the guest edits nothing, at once; made a collaborator again, it edits again.
     expect(h.c.live.setRole(h.run, guestId, 'viewer')).toEqual({ ok: true });
     await until(() => g.admitted().role === 'viewer', 'the demotion');
-    expect(await g.manager.apply(g.admitted().joinId, { operations: [{ type: 'page.update', pageId: home, title: 'Not allowed' }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(
+      await g.manager.apply(g.admitted().joinId, { operations: [{ type: 'page.update', pageId: home, title: 'Not allowed' }] })
+    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
     expect(h.c.live.setRole(h.run, guestId, 'collaborator')).toEqual({ ok: true });
     await until(() => g.admitted().role === 'collaborator', 'the promotion');
     // The cookie of the new grant is in place again for the preview.
     for (let i = 0; i < 200 && (await viaShell(g.manager.previewAccess)).status !== 200; i++) await wait(20);
     expect((await viaShell(g.manager.previewAccess)).status).toBe(200);
-    expect((await g.manager.apply(g.admitted().joinId, { operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread' }] })).ok).toBe(true);
+    expect(
+      (await g.manager.apply(g.admitted().joinId, { operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread' }] })).ok
+    ).toBe(true);
     expect(h.c.session!.state.pages[home].title).toBe('Fresh bread');
 
     // Leaving gives the place up at once: the host's roster no longer lists the guest.
     g.manager.leave();
     expect(g.manager.state).toMatchObject({ phase: 'idle', ended: { reason: 'left' } });
-    await until(() => !(h.c.live.state as { participants?: Array<{ guestId: string }> }).participants?.some((p) => p.guestId === guestId), 'the guest gone from the roster', 4000);
+    await until(
+      () => !(h.c.live.state as { participants?: Array<{ guestId: string }> }).participants?.some((p) => p.guestId === guestId),
+      'the guest gone from the roster',
+      4000
+    );
   });
 
   it('ends at once when the host removes the guest, and its preview goes with it', async () => {
@@ -272,7 +307,14 @@ class ScriptedModel implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   constructor(private turns: Array<(req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>>) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -318,8 +360,28 @@ describe('a collaborator using the host’s AI (#769)', () => {
     const guestId = await joined(h, g, 'collaborator');
     const home = h.c.session!.state.site.homePageId;
     const model = new ScriptedModel([
-      () => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 'c1', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: h.c.session!.revision, scope: { kind: 'page', targetIds: [home] }, operations: [{ type: 'page.update', pageId: home, title: 'Baked by AI' }] }) }] }],
-      () => [{ type: 'text', delta: `Renamed the page. Saved in ${h.dir}.` }, { type: 'done', stopReason: 'end', text: `Renamed the page. Saved in ${h.dir}.`, toolCalls: [] }]
+      () => [
+        {
+          type: 'done',
+          stopReason: 'tool_use',
+          text: '',
+          toolCalls: [
+            {
+              id: 'c1',
+              name: 'apply_operations',
+              arguments: JSON.stringify({
+                expectedRevision: h.c.session!.revision,
+                scope: { kind: 'page', targetIds: [home] },
+                operations: [{ type: 'page.update', pageId: home, title: 'Baked by AI' }]
+              })
+            }
+          ]
+        }
+      ],
+      () => [
+        { type: 'text', delta: `Renamed the page. Saved in ${h.dir}.` },
+        { type: 'done', stopReason: 'end', text: `Renamed the page. Saved in ${h.dir}.`, toolCalls: [] }
+      ]
     ]);
     const orch = hostAi(h, model);
     const joinId = g.admitted().joinId;
@@ -334,7 +396,10 @@ describe('a collaborator using the host’s AI (#769)', () => {
     expect(g.manager.ai(joinId)?.access).toEqual({ allowed: true, turnsLeft: 3 });
     const sent = await g.manager.aiSend(joinId, 'Rename the page', page);
     if (!sent.ok) throw new Error(sent.message);
-    const done = await until(() => g.manager.ai(joinId)?.turns.find((t) => t.runId === sent.runId && t.result), 'the request’s end at the guest');
+    const done = await until(
+      () => g.manager.ai(joinId)?.turns.find((t) => t.runId === sent.runId && t.result),
+      'the request’s end at the guest'
+    );
     expect(done).toMatchObject({ request: 'Rename the page', result: { status: 'completed' } });
     expect(done.reply).toContain('Renamed the page.');
     // Nothing of the host's computer, nor its model, reaches the guest.
@@ -362,10 +427,44 @@ describe('a collaborator using the host’s AI (#769)', () => {
     const held = new Promise<void>((resolve) => (release = resolve));
     // Its first change lands, and the host turns its AI off while it works on the next.
     const model = new ScriptedModel([
-      () => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 'c1', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: h.c.session!.revision, scope: { kind: 'page', targetIds: [home] }, operations: [{ type: 'page.update', pageId: home, title: 'Landed for now' }] }) }] }],
+      () => [
+        {
+          type: 'done',
+          stopReason: 'tool_use',
+          text: '',
+          toolCalls: [
+            {
+              id: 'c1',
+              name: 'apply_operations',
+              arguments: JSON.stringify({
+                expectedRevision: h.c.session!.revision,
+                scope: { kind: 'page', targetIds: [home] },
+                operations: [{ type: 'page.update', pageId: home, title: 'Landed for now' }]
+              })
+            }
+          ]
+        }
+      ],
       async () => {
         await held;
-        return [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 'c2', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: h.c.session!.revision, scope: { kind: 'page', targetIds: [home] }, operations: [{ type: 'page.update', pageId: home, title: 'Should not land' }] }) }] }];
+        return [
+          {
+            type: 'done',
+            stopReason: 'tool_use',
+            text: '',
+            toolCalls: [
+              {
+                id: 'c2',
+                name: 'apply_operations',
+                arguments: JSON.stringify({
+                  expectedRevision: h.c.session!.revision,
+                  scope: { kind: 'page', targetIds: [home] },
+                  operations: [{ type: 'page.update', pageId: home, title: 'Should not land' }]
+                })
+              }
+            ]
+          }
+        ];
       }
     ]);
     const orch = hostAi(h, model);
@@ -385,8 +484,18 @@ describe('a collaborator using the host’s AI (#769)', () => {
     expect(h.c.session!.state.pages[home].title).toBe(title);
     expect(h.c.snapshot()!.history.entries).toHaveLength(steps);
     await until(() => !g.manager.ai(joinId)?.access.allowed, 'AI taken away at the guest');
-    expect(g.manager.ai(joinId)).toMatchObject({ activeRunId: null, turns: [{ runId: sent.runId, result: { status: 'cancelled', summary: 'The host turned off AI editing for you, so this request was stopped.' } }] });
-    expect(await g.manager.aiSend(joinId, 'Again', { scope: 'page', pageId: home, selection: null, viewport: 1280 })).toMatchObject({ ok: false });
+    expect(g.manager.ai(joinId)).toMatchObject({
+      activeRunId: null,
+      turns: [
+        {
+          runId: sent.runId,
+          result: { status: 'cancelled', summary: 'The host turned off AI editing for you, so this request was stopped.' }
+        }
+      ]
+    });
+    expect(await g.manager.aiSend(joinId, 'Again', { scope: 'page', pageId: home, selection: null, viewport: 1280 })).toMatchObject({
+      ok: false
+    });
     expect(model.requests).toHaveLength(2);
   });
 });
@@ -399,13 +508,18 @@ describe('pinned notes in the remote shell (#770)', () => {
     const joinId = g.admitted().joinId;
     const home = h.c.session!.state.site.homePageId;
     // An element on the page: a note is pinned only to what its page shows (#2188).
-    const inserted = await h.c.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, componentId: 'layout.section' }] as never });
+    const inserted = await h.c.apply({
+      operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, componentId: 'layout.section' }] as never
+    });
     if (!inserted.ok) throw new Error(inserted.error?.message);
     const nodeId = inserted.results![0].nodeId as string;
     const target = { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId };
     expect(await g.manager.notes(joinId)).toEqual({ notes: [], guestNotes: true });
     const left = await g.manager.addNote(joinId, { text: 'Swap this hero photo', pageId: home, target });
-    expect(left).toMatchObject({ ok: true, notes: { notes: [{ text: 'Swap this hero photo', authorName: 'Sarah', authorRole: 'collaborator', pageId: home, target }] } });
+    expect(left).toMatchObject({
+      ok: true,
+      notes: { notes: [{ text: 'Swap this hero photo', authorName: 'Sarah', authorRole: 'collaborator', pageId: home, target }] }
+    });
     // The host's editor has it at once, with who left it and what it is pinned to.
     const opening = h.c.snapshot()!.workspaceKey;
     expect(await h.c.listNotes(opening)).toMatchObject({ notes: [{ authorName: 'Sarah', target }] });
@@ -417,7 +531,10 @@ describe('pinned notes in the remote shell (#770)', () => {
     await until(() => g.notes.at(-1)?.notes[0]?.resolved === true, 'the resolve at the guest');
     expect(h.c.live.setGuestNotes(h.run, false)).toEqual({ ok: true });
     await until(() => g.notes.at(-1)?.guestNotes === false, 'guest notes turned off at the guest');
-    expect(await g.manager.addNote(joinId, { text: 'Another', pageId: home })).toMatchObject({ ok: false, message: expect.stringMatching(/turned off/) });
+    expect(await g.manager.addNote(joinId, { text: 'Another', pageId: home })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/turned off/)
+    });
 
     // A collaborator deletes; made a viewer, it can no longer.
     expect(await g.manager.resolveNote(joinId, id, false)).toMatchObject({ ok: true });

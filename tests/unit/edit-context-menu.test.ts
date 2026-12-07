@@ -44,7 +44,10 @@ const SELECTION = `(() => {
   const s = getSelection();
   return { text: s.toString(), collapsed: s.isCollapsed, node: s.anchorNode && s.anchorNode.textContent, offset: s.anchorOffset };
 })()`;
-const seen = async (): Promise<Seen> => ({ messages: await page.evaluate<Seen['messages']>(`window.seen`), prevented: await frame.evaluate<boolean[]>(`window.prevented`) });
+const seen = async (): Promise<Seen> => ({
+  messages: await page.evaluate<Seen['messages']>(`window.seen`),
+  prevented: await frame.evaluate<boolean[]>(`window.prevented`)
+});
 const reset = async () => {
   await page.evaluate(`window.seen = []`);
   await frame.evaluate(`window.prevented = []; window.atPress = null`);
@@ -61,8 +64,12 @@ const atPress = () => frame.evaluate<Selected>(`window.atPress`);
 /** Start an inline edit of the element with this node id, as the editor does after a double-click. */
 async function beginEdit(node: string) {
   await reset();
-  await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'beginTextEdit', payload: { desc: { ctx: 'page:p', node: ${JSON.stringify(node)}, items: '' }, editId: 'e-${node}' } }, '*')`);
-  await expect.poll(async () => (await page.evaluate<Seen['messages']>(`window.seen`)).some((m) => m.type === 'textEditStarted')).toBe(true);
+  await page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'beginTextEdit', payload: { desc: { ctx: 'page:p', node: ${JSON.stringify(node)}, items: '' }, editId: 'e-${node}' } }, '*')`
+  );
+  await expect
+    .poll(async () => (await page.evaluate<Seen['messages']>(`window.seen`)).some((m) => m.type === 'textEditStarted'))
+    .toBe(true);
 }
 /** Keys reach the frame as they do once the author has double-clicked into it (focused before the edit begins,
  *  as there: focusing it later would move the selection the edit made). */
@@ -107,10 +114,16 @@ describe.skipIf(!browserInstalled)('right-clicking site copy while it is being e
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
@@ -156,8 +169,12 @@ describe.skipIf(!browserInstalled)('right-clicking site copy while it is being e
     const at = await wordPoint('h', 'recieve');
     await page.mouse.dblclick(at.x, at.y);
     await expect.poll(async () => (await page.evaluate<Seen['messages']>(`window.seen`)).some((m) => m.type === 'dblclick')).toBe(true);
-    const dbl = (await page.evaluate<Array<Seen['messages'][number] & { payload: { hit?: string } }>>(`window.seen`)).find((m) => m.type === 'dblclick')!;
-    await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'beginTextEdit', payload: { desc: { ctx: 'page:p', node: 'h', items: '' }, editId: 'e-dbl', hit: ${JSON.stringify(dbl.payload.hit)} } }, '*')`);
+    const dbl = (await page.evaluate<Array<Seen['messages'][number] & { payload: { hit?: string } }>>(`window.seen`)).find(
+      (m) => m.type === 'dblclick'
+    )!;
+    await page.evaluate(
+      `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'beginTextEdit', payload: { desc: { ctx: 'page:p', node: 'h', items: '' }, editId: 'e-dbl', hit: ${JSON.stringify(dbl.payload.hit)} } }, '*')`
+    );
     await expect.poll(() => frame.getAttribute('[data-so-node="h"]', 'contenteditable')).toBe('plaintext-only');
     expect((await selection()).text).toBe('recieve');
     await rightClickWord('h', 'recieve');

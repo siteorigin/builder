@@ -41,7 +41,7 @@ const ENTRY = [
   "  try { r = applyOperations(s.state, batch.operations); } catch (e) { return { ok: false, revision: s.revision, error: { code: 'VALIDATION_FAILED', message: e.message } }; }",
   '  const revision = s.revision + 1;',
   '  useStore.setState({ snapshot: { ...s, state: r.state, revision } });',
-  "  return { ok: true, revision, results: r.results };",
+  '  return { ok: true, revision, results: r.results };',
   '};',
   'window.so = {',
   '  snapshot: () => useStore.getState().snapshot,',
@@ -70,13 +70,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'delete-referenced-entry',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -106,8 +111,25 @@ function site(successor: boolean): ProjectState {
           { type: 'entry.create' as const, collectionId: 'venues', entryId: 'en_annex', title: 'Annexe' }
         ]
       : []),
-    { type: 'collection.create', collectionId: 'tours', kind: 'structured', name: 'Guided tours', singularName: 'Tour', fields: { venues: { type: 'reference', label: 'Venues', collection: 'venues', multiple: true }, meet: { type: 'link', label: 'Meeting point' } } },
-    { type: 'entry.create', collectionId: 'tours', entryId: 'en_tour', title: 'Meet the readers', draft: false, values: { venues: ['en_oldroom', 'en_garden'] } }
+    {
+      type: 'collection.create',
+      collectionId: 'tours',
+      kind: 'structured',
+      name: 'Guided tours',
+      singularName: 'Tour',
+      fields: {
+        venues: { type: 'reference', label: 'Venues', collection: 'venues', multiple: true },
+        meet: { type: 'link', label: 'Meeting point' }
+      }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'tours',
+      entryId: 'en_tour',
+      title: 'Meet the readers',
+      draft: false,
+      values: { venues: ['en_oldroom', 'en_garden'] }
+    }
   );
 }
 
@@ -118,10 +140,17 @@ describe.skipIf(!browserInstalled)('deleting an entry other entries name (#1461)
   let page: Page;
   let errors: string[];
 
-  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> => page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [name, arg] as const) as Promise<R>;
+  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> =>
+    page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [
+      name,
+      arg
+    ] as const) as Promise<R>;
   const project = async () => (await so<{ state: ProjectState }>('snapshot')).state;
   async function mount(state: ProjectState) {
-    await page.evaluate(([state, usage]) => (globalThis as unknown as { mount(s: unknown, u: unknown): void }).mount(state, usage), [state as unknown, assetUsages(state)] as const);
+    await page.evaluate(([state, usage]) => (globalThis as unknown as { mount(s: unknown, u: unknown): void }).mount(state, usage), [
+      state as unknown,
+      assetUsages(state)
+    ] as const);
   }
   /** Delete venue… from the old reading room's options. */
   async function askDelete() {
@@ -146,7 +175,10 @@ describe.skipIf(!browserInstalled)('deleting an entry other entries name (#1461)
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -158,7 +190,9 @@ describe.skipIf(!browserInstalled)('deleting an entry other entries name (#1461)
   it('names the tour, offers only other venues, and puts the chosen one in the reference’s place', async () => {
     await mount(site(true));
     const dialog = await askDelete();
-    await expect.poll(() => dialog.textContent()).toContain('Old reading room is named by Meet the readers (Guided tours) (one reference).');
+    await expect
+      .poll(() => dialog.textContent())
+      .toContain('Old reading room is named by Meet the readers (Guided tours) (one reference).');
     const select = dialog.getByLabel('Replace it with');
     // Every other venue, a draft among them as a reference editor offers it; no page, nor an entry of another collection.
     expect(await select.locator('option:not([disabled])').allTextContents()).toEqual(['Annexe (draft)', 'Garden', 'Lantern hall']);
@@ -167,7 +201,9 @@ describe.skipIf(!browserInstalled)('deleting an entry other entries name (#1461)
     expect(await del.isDisabled()).toBe(true);
     await select.selectOption({ label: 'Lantern hall' });
     await del.click();
-    await expect.poll(async () => Object.keys((await project()).collections.venues.entries).sort()).toEqual(['en_annex', 'en_garden', 'en_lantern']);
+    await expect
+      .poll(async () => Object.keys((await project()).collections.venues.entries).sort())
+      .toEqual(['en_annex', 'en_garden', 'en_lantern']);
     expect((await project()).collections.tours.entries.en_tour.values.venues).toEqual(['en_lantern', 'en_garden']);
     expect(await so<string[]>('toasts')).toContain('Deleted “Old reading room”');
   });
@@ -186,7 +222,11 @@ describe.skipIf(!browserInstalled)('deleting an entry other entries name (#1461)
     s.collections.tours.entries.en_tour.values.venues = ['en_oldroom'];
     await mount(s);
     const dialog = await askDelete();
-    await expect.poll(() => dialog.textContent()).toContain('Only another venue of Visitor venues can take its place, and there is none. Add one, or remove the reference from that entry, then delete it.');
+    await expect
+      .poll(() => dialog.textContent())
+      .toContain(
+        'Only another venue of Visitor venues can take its place, and there is none. Add one, or remove the reference from that entry, then delete it.'
+      );
     expect(await dialog.getByLabel('Replace it with').count()).toBe(0);
     expect(await dialog.getByRole('button', { name: 'Delete venue' }).isDisabled()).toBe(true);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -210,14 +250,18 @@ describe.skipIf(!browserInstalled)('deleting an entry other entries name (#1461)
     s.collections.tours.entries.en_tour.values.meet = { type: 'entry', target: 'en_oldroom' };
     await mount(s);
     const dialog = await askDelete();
-    await expect.poll(() => dialog.textContent()).toContain(
-      'Old reading room is named by Meet the readers (Guided tours) (one reference) and is linked from Meet the readers (Guided tours) (one link). That reference and that link go here instead:'
-    );
+    await expect
+      .poll(() => dialog.textContent())
+      .toContain(
+        'Old reading room is named by Meet the readers (Guided tours) (one reference) and is linked from Meet the readers (Guided tours) (one link). That reference and that link go here instead:'
+      );
     const select = dialog.getByLabel('Replace it with');
     expect(await select.locator('option:not([disabled])').allTextContents()).toEqual(['Garden', 'Lantern hall']);
     await select.selectOption({ label: 'Lantern hall' });
     await dialog.getByRole('button', { name: 'Delete venue' }).click();
-    await expect.poll(async () => (await project()).collections.tours.entries.en_tour.values).toEqual({ venues: ['en_lantern', 'en_garden'], meet: { type: 'entry', target: 'en_lantern' } });
+    await expect
+      .poll(async () => (await project()).collections.tours.entries.en_tour.values)
+      .toEqual({ venues: ['en_lantern', 'en_garden'], meet: { type: 'entry', target: 'en_lantern' } });
   });
 
   it('asks again when a reference arrives after a place for its links was chosen', async () => {
@@ -228,7 +272,9 @@ describe.skipIf(!browserInstalled)('deleting an entry other entries name (#1461)
     const links = dialog.getByLabel('Send its links to');
     await links.selectOption({ label: 'Garden' });
     expect(await dialog.getByRole('button', { name: 'Delete venue' }).isDisabled()).toBe(false);
-    await so('apply', [{ type: 'entry.update', collectionId: 'tours', entryId: 'en_tour', values: { venues: ['en_oldroom', 'en_garden'] } }]);
+    await so('apply', [
+      { type: 'entry.update', collectionId: 'tours', entryId: 'en_tour', values: { venues: ['en_oldroom', 'en_garden'] } }
+    ]);
     const select = dialog.getByLabel('Replace it with');
     await expect.poll(() => select.inputValue()).toBe('');
     expect(await dialog.getByRole('button', { name: 'Delete venue' }).isDisabled()).toBe(true);
@@ -240,7 +286,11 @@ describe.skipIf(!browserInstalled)('deleting an entry other entries name (#1461)
     s.collections.tours.settings.sourceId = 'src_tours';
     await mount(s);
     const dialog = await askDelete();
-    await expect.poll(() => dialog.textContent()).toContain('Meet the readers (Guided tours) is synced from an external source, so its entries are read-only here. Change it in the source, or detach that collection, then delete this venue.');
+    await expect
+      .poll(() => dialog.textContent())
+      .toContain(
+        'Meet the readers (Guided tours) is synced from an external source, so its entries are read-only here. Change it in the source, or detach that collection, then delete this venue.'
+      );
     expect(await dialog.getByLabel('Replace it with').count()).toBe(0);
     expect(await dialog.getByRole('button', { name: 'Delete venue' }).isDisabled()).toBe(true);
   });

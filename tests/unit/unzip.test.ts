@@ -2,13 +2,35 @@
  * Reading a ZIP file someone sent (#263): Builder's own editable-project and website ZIPs are told apart, and an
  * archive that would write outside its folder, overwrite one of its own files, or lie about its contents is refused.
  */
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { zipDirectory } from '../../src/main/zip';
-import { classifyZip, decodeName, extractEntries, filesToWrite, isLocalState, readZipEntries, safeEntryPath, unpackProject, ZipError } from '../../src/main/unzip';
+import {
+  classifyZip,
+  decodeName,
+  extractEntries,
+  filesToWrite,
+  isLocalState,
+  readZipEntries,
+  safeEntryPath,
+  unpackProject,
+  ZipError
+} from '../../src/main/unzip';
 
 const dirs: string[] = [];
 const temp = (p = 'so-unzip-') => {
@@ -135,7 +157,14 @@ describe('telling ZIP files apart', () => {
   });
 
   it('finds a project at the root, and one re-zipped with the Finder, leaving its clutter behind and keeping empty folders', async () => {
-    expect(await project(zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name: 'src/app.html', data: 'x' }]))).toMatchObject({ root: '' });
+    expect(
+      await project(
+        zipFile([
+          { name: 'siteorigin.project.json', data: '{}' },
+          { name: 'src/app.html', data: 'x' }
+        ])
+      )
+    ).toMatchObject({ root: '' });
     const finder = zipFile([
       { name: 'Cafe/', host: 19 },
       { name: 'Cafe/siteorigin.project.json', data: '{}', deflate: true, host: 19 },
@@ -154,29 +183,80 @@ describe('telling ZIP files apart', () => {
   });
 
   it('recognizes a website ZIP, and says when it is neither', async () => {
-    expect(await kind([{ name: 'index.html', data: '<h1>' }, { name: '_app/x.js', data: '' }])).toBe('website');
-    expect(await kind([{ name: 'cafe-site/index.html', data: '<h1>' }, { name: 'cafe-site/_app/x.js', data: '' }])).toBe('website');
+    expect(
+      await kind([
+        { name: 'index.html', data: '<h1>' },
+        { name: '_app/x.js', data: '' }
+      ])
+    ).toBe('website');
+    expect(
+      await kind([
+        { name: 'cafe-site/index.html', data: '<h1>' },
+        { name: 'cafe-site/_app/x.js', data: '' }
+      ])
+    ).toBe('website');
     // A page on its own, an _app folder on its own, or a folder of notes is not a website export.
     expect(await kind([{ name: 'cafe-site/index.html', data: '<h1>' }])).toBe('other');
-    expect(await kind([{ name: '_app/x.js', data: '' }, { name: 'about.html', data: '' }])).toBe('other');
+    expect(
+      await kind([
+        { name: '_app/x.js', data: '' },
+        { name: 'about.html', data: '' }
+      ])
+    ).toBe('other');
     expect(await kind([{ name: 'notes.txt', data: 'hi' }])).toBe('other');
   });
 
   it('takes a project only at the top or inside the one folder, never one of several or one buried deeper', async () => {
-    expect(await kind([{ name: 'a/siteorigin.project.json', data: '{}' }, { name: 'b/siteorigin.project.json', data: '{}' }])).toBe('other');
+    expect(
+      await kind([
+        { name: 'a/siteorigin.project.json', data: '{}' },
+        { name: 'b/siteorigin.project.json', data: '{}' }
+      ])
+    ).toBe('other');
     expect(await kind([{ name: 'Downloads/cafe/siteorigin.project.json', data: '{}' }])).toBe('other');
-    expect(await kind([{ name: 'cafe/siteorigin.project.json', data: '{}' }, { name: 'readme.txt', data: 'x' }])).toBe('other');
+    expect(
+      await kind([
+        { name: 'cafe/siteorigin.project.json', data: '{}' },
+        { name: 'readme.txt', data: 'x' }
+      ])
+    ).toBe('other');
     // A project in the wrong place is not mistaken for a website either.
-    expect(await kind([{ name: 'index.html', data: '' }, { name: '_app/x.js', data: '' }, { name: 'a/b/siteorigin.project.json', data: '{}' }])).toBe('other');
+    expect(
+      await kind([
+        { name: 'index.html', data: '' },
+        { name: '_app/x.js', data: '' },
+        { name: 'a/b/siteorigin.project.json', data: '{}' }
+      ])
+    ).toBe('other');
     // The Finder's own folder beside the project's one folder does not count as a second folder.
-    expect(await kind([{ name: 'cafe/siteorigin.project.json', data: '{}' }, { name: '__MACOSX/cafe/._x', data: '' }])).toBe('project');
+    expect(
+      await kind([
+        { name: 'cafe/siteorigin.project.json', data: '{}' },
+        { name: '__MACOSX/cafe/._x', data: '' }
+      ])
+    ).toBe('project');
     // Even when the project's folder is named like it in other letters, and the Finder's comes first.
-    expect(await kind([{ name: '__MACOSX/._x', data: '' }, { name: '__macosx/siteorigin.project.json', data: '{}' }])).toBe('project');
+    expect(
+      await kind([
+        { name: '__MACOSX/._x', data: '' },
+        { name: '__macosx/siteorigin.project.json', data: '{}' }
+      ])
+    ).toBe('project');
   });
 
   it('finds the project’s folder past a repository or local state beside it, and never a project inside one', async () => {
-    for (const beside of [[{ name: '.git/' }, { name: '.git/HEAD', data: 'ref: refs/heads/main' }], [{ name: '.git', data: 'gitdir: ../repo/.git/worktrees/cafe' }], [{ name: '.SiteOrigin/history/1.json', data: '{}' }], [{ name: '.siteorigin', data: '' }]]) {
-      const zip = zipFile([...beside, { name: 'cafe/siteorigin.project.json', data: '{}' }, { name: 'cafe/static/.siteorigin/notes.txt', data: 'kept' }, { name: 'cafe/.git', data: 'gitdir: ../.git' }]);
+    for (const beside of [
+      [{ name: '.git/' }, { name: '.git/HEAD', data: 'ref: refs/heads/main' }],
+      [{ name: '.git', data: 'gitdir: ../repo/.git/worktrees/cafe' }],
+      [{ name: '.SiteOrigin/history/1.json', data: '{}' }],
+      [{ name: '.siteorigin', data: '' }]
+    ]) {
+      const zip = zipFile([
+        ...beside,
+        { name: 'cafe/siteorigin.project.json', data: '{}' },
+        { name: 'cafe/static/.siteorigin/notes.txt', data: 'kept' },
+        { name: 'cafe/.git', data: 'gitdir: ../.git' }
+      ]);
       const contents = await project(zip);
       expect(contents.root).toBe('cafe/');
       // Only what is written is listed, and an ordinary folder deeper in that happens to be named .siteorigin stays.
@@ -185,10 +265,22 @@ describe('telling ZIP files apart', () => {
     }
     // A manifest only inside another project's state is no project.
     expect(await kind([{ name: '.git/siteorigin.project.json', data: '{}' }])).toBe('other');
-    expect(await kind([{ name: '.siteorigin/siteorigin.project.json', data: '{}' }, { name: 'index.html', data: '' }, { name: '_app/x.js', data: '' }])).toBe('website');
+    expect(
+      await kind([
+        { name: '.siteorigin/siteorigin.project.json', data: '{}' },
+        { name: 'index.html', data: '' },
+        { name: '_app/x.js', data: '' }
+      ])
+    ).toBe('website');
     expect(await kind([{ name: 'cafe/.siteorigin/siteorigin.project.json', data: '{}' }])).toBe('other');
     // Nor does one there stop a website being recognized as one.
-    expect(await kind([{ name: 'cafe/index.html', data: '' }, { name: 'cafe/_app/x.js', data: '' }, { name: 'cafe/.siteorigin/siteorigin.project.json', data: '{}' }])).toBe('website');
+    expect(
+      await kind([
+        { name: 'cafe/index.html', data: '' },
+        { name: 'cafe/_app/x.js', data: '' },
+        { name: 'cafe/.siteorigin/siteorigin.project.json', data: '{}' }
+      ])
+    ).toBe('website');
   });
 
   it('reads names older Windows tools write in code page 437, and Info-ZIP’s Unicode names', async () => {
@@ -209,11 +301,21 @@ describe('telling ZIP files apart', () => {
     };
     expect((await readZipEntries(zipFile([{ name: legacy, utf8: false, extra: field(legacy), data: 'x' }])))[0].path).toBe('ĉaŭ.png');
     // A field written for some other name (the legacy name was changed since) is not trusted.
-    expect((await readZipEntries(zipFile([{ name: legacy, utf8: false, extra: field(Buffer.from('other')), data: 'x' }])))[0].path).toBe('cêaù.png');
+    expect((await readZipEntries(zipFile([{ name: legacy, utf8: false, extra: field(Buffer.from('other')), data: 'x' }])))[0].path).toBe(
+      'cêaù.png'
+    );
     // A plain ASCII stand-in gives way to the real name too.
-    expect((await readZipEntries(zipFile([{ name: 'cau.png', utf8: false, extra: field(Buffer.from('cau.png')), data: 'x' }])))[0].path).toBe('ĉaŭ.png');
+    expect(
+      (await readZipEntries(zipFile([{ name: 'cau.png', utf8: false, extra: field(Buffer.from('cau.png')), data: 'x' }])))[0].path
+    ).toBe('ĉaŭ.png');
     // Only the first Unicode field is read: a matching one after a mismatched one is not looked for.
-    expect((await readZipEntries(zipFile([{ name: legacy, utf8: false, extra: Buffer.concat([field(Buffer.from('other')), field(legacy)]), data: 'x' }])))[0].path).toBe('cêaù.png');
+    expect(
+      (
+        await readZipEntries(
+          zipFile([{ name: legacy, utf8: false, extra: Buffer.concat([field(Buffer.from('other')), field(legacy)]), data: 'x' }])
+        )
+      )[0].path
+    ).toBe('cêaù.png');
   });
 
   it('refuses a file that is not a ZIP file, one cut short, and one whose list of files is damaged', async () => {
@@ -241,14 +343,27 @@ describe('telling ZIP files apart', () => {
 });
 
 describe('an archive that could do harm', () => {
-  it.each(['../evil.txt', 'a/../../evil.txt', '/etc/evil', 'C:/evil.txt', 'C:evil.txt'])('refuses %j before writing anything', async (name) => {
-    await expect(readZipEntries(zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name, data: 'x' }]))).rejects.toThrow(/outside its folder/);
-  });
+  it.each(['../evil.txt', 'a/../../evil.txt', '/etc/evil', 'C:/evil.txt', 'C:evil.txt'])(
+    'refuses %j before writing anything',
+    async (name) => {
+      await expect(
+        readZipEntries(
+          zipFile([
+            { name: 'siteorigin.project.json', data: '{}' },
+            { name, data: 'x' }
+          ])
+        )
+      ).rejects.toThrow(/outside its folder/);
+    }
+  );
 
-  it.each(['..\\evil.txt', 'static\\..\\..\\evil.txt'])('treats backslashes in an archive made on Windows as folders, so %j is refused too', async (name) => {
-    await expect(readZipEntries(zipFile([{ name, data: 'x', host: 0 }]))).rejects.toThrow(/outside its folder/);
-    expect((await readZipEntries(zipFile([{ name: 'static\\logo.png', data: 'x', host: 0 }])))[0].path).toBe('static/logo.png');
-  });
+  it.each(['..\\evil.txt', 'static\\..\\..\\evil.txt'])(
+    'treats backslashes in an archive made on Windows as folders, so %j is refused too',
+    async (name) => {
+      await expect(readZipEntries(zipFile([{ name, data: 'x', host: 0 }]))).rejects.toThrow(/outside its folder/);
+      expect((await readZipEntries(zipFile([{ name: 'static\\logo.png', data: 'x', host: 0 }])))[0].path).toBe('static/logo.png');
+    }
+  );
 
   it('keeps a backslash that is part of a name on macOS and Linux, and refuses it on Windows, which would read it as a folder', async () => {
     expect(safeEntryPath('static/draft\\cover.svg', false, false)).toBe('static/draft\\cover.svg');
@@ -256,7 +371,11 @@ describe('an archive that could do harm', () => {
     expect(() => safeEntryPath('static/draft\\cover.svg', false, true)).toThrow(/cannot be used safely/);
     if (process.platform !== 'win32') {
       // A name may end in one too: it is still a file, not a folder.
-      const zip = zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name: 'static/draft\\cover.svg', data: 'x' }, { name: 'static/note\\', data: 'y' }]);
+      const zip = zipFile([
+        { name: 'siteorigin.project.json', data: '{}' },
+        { name: 'static/draft\\cover.svg', data: 'x' },
+        { name: 'static/note\\', data: 'y' }
+      ]);
       const dest = temp();
       await extractEntries(zip, await readZipEntries(zip), '', dest);
       expect(readFileSync(join(dest, 'static', 'draft\\cover.svg'), 'utf8')).toBe('x');
@@ -264,12 +383,26 @@ describe('an archive that could do harm', () => {
     }
   });
 
-  it.each(['a\u0000b', 'static/CON', 'static/nul.txt', 'static/com1.js', 'static/LPT¹', 'static/photo.jpg:stream', 'static/trailing.', 'static/trailing ', 'x'.repeat(4200)])(
-    'refuses the file name %j, which this computer or Windows could not use safely',
-    async (name) => {
-      await expect(readZipEntries(zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name, data: 'x' }]))).rejects.toThrow(/cannot be used safely/);
-    }
-  );
+  it.each([
+    'a\u0000b',
+    'static/CON',
+    'static/nul.txt',
+    'static/com1.js',
+    'static/LPT¹',
+    'static/photo.jpg:stream',
+    'static/trailing.',
+    'static/trailing ',
+    'x'.repeat(4200)
+  ])('refuses the file name %j, which this computer or Windows could not use safely', async (name) => {
+    await expect(
+      readZipEntries(
+        zipFile([
+          { name: 'siteorigin.project.json', data: '{}' },
+          { name, data: 'x' }
+        ])
+      )
+    ).rejects.toThrow(/cannot be used safely/);
+  });
 
   it('keeps ordinary names as they are, decomposed accents and deep folders included', () => {
     expect(safeEntryPath('./a//b/')).toBe('a/b');
@@ -281,13 +414,50 @@ describe('an archive that could do harm', () => {
 
   it('refuses two names one folder cannot tell apart', async () => {
     const refuses = (entries: RawEntry[], message: RegExp) => expect(readZipEntries(zipFile(entries))).rejects.toThrow(message);
-    await refuses([{ name: 'p/Logo.png', data: 'a' }, { name: 'p/logo.png', data: 'b' }], /two files named/);
-    await refuses([{ name: 'p/caf\u00e9.png', data: 'a' }, { name: 'p/cafe\u0301.png', data: 'b' }], /two files named/);
-    await refuses([{ name: 'p\\logo.png', data: 'a', host: 0 }, { name: 'p/logo.png', data: 'b', host: 0 }], /two files named/);
-    await refuses([{ name: 'P/a', data: 'a' }, { name: 'p/a/b', data: 'b' }], /both as a file and as a folder/);
-    await refuses([{ name: 'p/a/b', data: 'b' }, { name: 'P/a', data: 'a' }], /both as a file and as a folder/);
+    await refuses(
+      [
+        { name: 'p/Logo.png', data: 'a' },
+        { name: 'p/logo.png', data: 'b' }
+      ],
+      /two files named/
+    );
+    await refuses(
+      [
+        { name: 'p/caf\u00e9.png', data: 'a' },
+        { name: 'p/cafe\u0301.png', data: 'b' }
+      ],
+      /two files named/
+    );
+    await refuses(
+      [
+        { name: 'p\\logo.png', data: 'a', host: 0 },
+        { name: 'p/logo.png', data: 'b', host: 0 }
+      ],
+      /two files named/
+    );
+    await refuses(
+      [
+        { name: 'P/a', data: 'a' },
+        { name: 'p/a/b', data: 'b' }
+      ],
+      /both as a file and as a folder/
+    );
+    await refuses(
+      [
+        { name: 'p/a/b', data: 'b' },
+        { name: 'P/a', data: 'a' }
+      ],
+      /both as a file and as a folder/
+    );
     // Folders spelled two ways are kept as spelled (a Linux project may really have both); their files differ.
-    const entries = await readZipEntries(zipFile([{ name: 'p/' }, { name: 'P/a', data: 'a' }, { name: 'static/Icons/apple.svg', data: 'b' }, { name: 'static/icons/pear.svg', data: 'c' }]));
+    const entries = await readZipEntries(
+      zipFile([
+        { name: 'p/' },
+        { name: 'P/a', data: 'a' },
+        { name: 'static/Icons/apple.svg', data: 'b' },
+        { name: 'static/icons/pear.svg', data: 'c' }
+      ])
+    );
     expect(entries.map((e) => e.path)).toEqual(['p', 'P/a', 'static/Icons/apple.svg', 'static/icons/pear.svg']);
   });
 
@@ -314,7 +484,10 @@ describe('an archive that could do harm', () => {
   });
 
   it('stops writing a file at the size the archive gives for it, and checks its CRC-32', async () => {
-    const bad = zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name: 'big.txt', data: 'x'.repeat(200_000), deflate: true, size: 10 }]);
+    const bad = zipFile([
+      { name: 'siteorigin.project.json', data: '{}' },
+      { name: 'big.txt', data: 'x'.repeat(200_000), deflate: true, size: 10 }
+    ]);
     const contents = await project(bad);
     const dest = temp();
     await expect(extractEntries(bad, contents.entries, contents.root, dest)).rejects.toThrow(/big\.txt in that ZIP file is damaged/);
@@ -326,28 +499,44 @@ describe('an archive that could do harm', () => {
 
   it('refuses more folders than a project could have, however few entries name them', async () => {
     const deep = Array.from({ length: 80 }, (_, k) => ({ name: `d${k}/${'a/'.repeat(255)}` }));
-    await expect(readZipEntries(zipFile([{ name: 'siteorigin.project.json', data: '{}' }, ...deep]))).rejects.toThrow(/more folders than a project can/);
+    await expect(readZipEntries(zipFile([{ name: 'siteorigin.project.json', data: '{}' }, ...deep]))).rejects.toThrow(
+      /more folders than a project can/
+    );
     // Spellings that differ only in case are separate folders on a case-sensitive disk, so they count separately.
-    const spelled = (k: number) => [...'abcdefg'].map((ch, i) => (k >> i) & 1 ? ch.toUpperCase() : ch).join('');
+    const spelled = (k: number) => [...'abcdefg'].map((ch, i) => ((k >> i) & 1 ? ch.toUpperCase() : ch)).join('');
     const variants = Array.from({ length: 80 }, (_, k) => ({ name: `${spelled(k)}/${'a/'.repeat(255)}` }));
-    await expect(readZipEntries(zipFile([{ name: 'siteorigin.project.json', data: '{}' }, ...variants]))).rejects.toThrow(/more folders than a project can/);
+    await expect(readZipEntries(zipFile([{ name: 'siteorigin.project.json', data: '{}' }, ...variants]))).rejects.toThrow(
+      /more folders than a project can/
+    );
   });
 
   it('never reads past an entry into the next one', async () => {
     // The first file says it holds 10 bytes; its 3 bytes are followed by the next entry's header.
-    const zip = zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name: 'a.txt', data: 'abc', size: 10, csize: 10 }, { name: 'b.txt', data: 'b' }]);
+    const zip = zipFile([
+      { name: 'siteorigin.project.json', data: '{}' },
+      { name: 'a.txt', data: 'abc', size: 10, csize: 10 },
+      { name: 'b.txt', data: 'b' }
+    ]);
     const contents = await project(zip);
     await expect(extractEntries(zip, contents.entries, contents.root, temp())).rejects.toThrow(/damaged or incomplete/);
   });
 
   it('refuses entries that share their bytes, rather than writing them over and over', async () => {
-    const zip = zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name: 'a.txt', data: 'x'.repeat(1000), deflate: true }, { name: 'b.txt', data: 'x'.repeat(1000), deflate: true, sameDataAs: 1 }]);
+    const zip = zipFile([
+      { name: 'siteorigin.project.json', data: '{}' },
+      { name: 'a.txt', data: 'x'.repeat(1000), deflate: true },
+      { name: 'b.txt', data: 'x'.repeat(1000), deflate: true, sameDataAs: 1 }
+    ]);
     const contents = await project(zip);
     await expect(extractEntries(zip, contents.entries, contents.root, temp())).rejects.toThrow(/damaged or incomplete/);
   });
 
   it('stops between files once the signal aborts, leaving the rest unwritten', async () => {
-    const zip = zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name: 'a/one.txt', data: 'a' }, { name: 'b/two.txt', data: 'b' }]);
+    const zip = zipFile([
+      { name: 'siteorigin.project.json', data: '{}' },
+      { name: 'a/one.txt', data: 'a' },
+      { name: 'b/two.txt', data: 'b' }
+    ]);
     const contents = await project(zip);
     const abort = new AbortController();
     const dest = temp();
@@ -456,7 +645,9 @@ describe('unpacking a project into a new folder', () => {
     const raw = temp();
     expect(await extractEntries(zip, all, 'Cafe/', raw)).toBe(kept.length);
     expect(tree(raw)).toEqual(kept);
-    for (const at of [dest, raw]) for (const gone of ['.git', '.siteorigin', '.\u017Fiteorigin', 'src/lib/vendor/.git', 'static/old']) expect(existsSync(join(at, gone)), gone).toBe(false);
+    for (const at of [dest, raw])
+      for (const gone of ['.git', '.siteorigin', '.\u017Fiteorigin', 'src/lib/vendor/.git', 'static/old'])
+        expect(existsSync(join(at, gone)), gone).toBe(false);
   });
 
   it('never writes a copy of the app’s own credential files, wherever it is in the archive (#1157)', async () => {
@@ -486,7 +677,10 @@ describe('unpacking a project into a new folder', () => {
 
   it('never writes a project from inside another project’s state, even when told to extract from there', async () => {
     for (const root of ['.git/', '.SiteOrigin/']) {
-      const zip = zipFile([{ name: `${root}siteorigin.project.json`, data: '{}' }, { name: `${root}static/a.png`, data: 'x' }]);
+      const zip = zipFile([
+        { name: `${root}siteorigin.project.json`, data: '{}' },
+        { name: `${root}static/a.png`, data: 'x' }
+      ]);
       expect(await kind([{ name: `${root}siteorigin.project.json`, data: '{}' }])).toBe('other');
       const all = await readZipEntries(zip);
       expect(filesToWrite(all, root)).toBe(0);
@@ -497,14 +691,43 @@ describe('unpacking a project into a new folder', () => {
   });
 
   it('tells another project’s state from the project’s own files by path, whatever its case', () => {
-    for (const p of ['.git', '.git/HEAD', '.GIT/config', 'src/lib/vendor/.git', 'static/a/.Git/objects/x', '.siteorigin', '.siteorigin/versions.git/HEAD', '.SiteOrigin/history/1.json', '.\u017Fiteorigin/versions.git/config', '.g\u200Cit/HEAD', 'a/b/c/d/e/.git/x'])
+    for (const p of [
+      '.git',
+      '.git/HEAD',
+      '.GIT/config',
+      'src/lib/vendor/.git',
+      'static/a/.Git/objects/x',
+      '.siteorigin',
+      '.siteorigin/versions.git/HEAD',
+      '.SiteOrigin/history/1.json',
+      '.\u017Fiteorigin/versions.git/config',
+      '.g\u200Cit/HEAD',
+      'a/b/c/d/e/.git/x'
+    ])
       expect(isLocalState(p), p).toBe(true);
-    for (const p of ['.gitignore', '.gitattributes', '.gitmodules', 'src/lib/.gitkeep', 'static/my.git', 'static/.siteorigin', 'siteorigin/site.json', 'static/.siteorigin/x.png', 'siteorigin.project.json', '.siteorigin-preview/index.html', '.gitlab/ci.yml', 'static/photos\uff0f.git/banner.png', '.\uff47it/HEAD'])
+    for (const p of [
+      '.gitignore',
+      '.gitattributes',
+      '.gitmodules',
+      'src/lib/.gitkeep',
+      'static/my.git',
+      'static/.siteorigin',
+      'siteorigin/site.json',
+      'static/.siteorigin/x.png',
+      'siteorigin.project.json',
+      '.siteorigin-preview/index.html',
+      '.gitlab/ci.yml',
+      'static/photos\uff0f.git/banner.png',
+      '.\uff47it/HEAD'
+    ])
       expect(isLocalState(p), p).toBe(false);
   });
 
   it('removes what it wrote when a file turns out damaged', async () => {
-    const zip = zipFile([{ name: 'siteorigin.project.json', data: '{}' }, { name: 'z.txt', data: 'zzz', crc: 1 }]);
+    const zip = zipFile([
+      { name: 'siteorigin.project.json', data: '{}' },
+      { name: 'z.txt', data: 'zzz', crc: 1 }
+    ]);
     const parent = temp();
     await expect(unpackProject(zip, await project(zip), parent, 'cafe')).rejects.toThrow(/z\.txt in that ZIP file is damaged/);
     expect(readdirSync(parent)).toEqual([]);

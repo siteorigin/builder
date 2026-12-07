@@ -86,7 +86,8 @@ window.startRouter = () => {
 `;
 
 const words = builtInVisitorText('en') as Record<string, string>;
-const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+const plain = (svelte: string) =>
+  svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
 
 /** A page of the site: with SvelteKit's client (the stand-in router and page-changes.js), but for the plain one. */
 const html = (head: string, path: string) =>
@@ -103,7 +104,10 @@ ${path === PLAIN ? '' : `<script type="module">import { tellPageChanges } from '
 ${plain(CONSENT_SETTINGS)}</body></html>`;
 
 function site(...ops: EditOperation[]): ProjectState {
-  return applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' } } }, ...ops]).state;
+  return applyOperations(createStarterState('blank', 'Riverside Studio', false), [
+    { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' } } },
+    ...ops
+  ]).state;
 }
 
 /**
@@ -227,7 +231,15 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
     await route(() => tab.goBack());
     await route(() => tab.goBack());
     await route(() => tab.goForward());
-    expect(await views()).toEqual([at('/about/'), at('/contact/'), at('/contact/?page=2'), at('/contact/'), at('/about/'), at('/'), at('/about/')]);
+    expect(await views()).toEqual([
+      at('/about/'),
+      at('/contact/'),
+      at('/contact/?page=2'),
+      at('/contact/'),
+      at('/about/'),
+      at('/'),
+      at('/about/')
+    ]);
     // The first page is the service's own script's alone.
     expect(await counts()).toEqual([at('/')]);
     expect(requests).toEqual([`${STATS}/count.js`]);
@@ -271,7 +283,12 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
 
   describe('GoatCounter (#3621)', () => {
     const counted = (...ops: EditOperation[]) =>
-      publishedHead(applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', integrations: { goatcounter: { site: 'riverside' } } }, ...ops]).state);
+      publishedHead(
+        applyOperations(createStarterState('blank', 'Riverside Studio', false), [
+          { type: 'site.update', integrations: { goatcounter: { site: 'riverside' } } },
+          ...ops
+        ]).state
+      );
     const view = (path: string) => ({ path, title: TITLES[new URL(path, SITE).pathname] });
     const sent = () => tab.evaluate<Array<{ path: string; title: string }>>('window.counts');
 
@@ -284,7 +301,13 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
       await route(() => tab.goForward());
       expect(await sent()).toMatchObject([view('/'), view('/about/'), view('/about/?page=2'), view('/about/'), view('/about/?page=2')]);
       // No page moved to is credited to where the visitor first came from.
-      expect((await tab.evaluate<Array<{ referrer?: string }>>('window.counts')).map((c) => c.referrer)).toEqual([undefined, '', '', '', '']);
+      expect((await tab.evaluate<Array<{ referrer?: string }>>('window.counts')).map((c) => c.referrer)).toEqual([
+        undefined,
+        '',
+        '',
+        '',
+        ''
+      ]);
     });
 
     it('counts a page served without SvelteKit’s client once', async () => {
@@ -313,7 +336,9 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
     });
 
     it('drops what waits when the yes is taken back before count.js has loaded', async () => {
-      await open(`<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`);
+      await open(
+        `<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`
+      );
       const held = new Promise<void>((done) => (reached = done));
       hold = new Promise((done) => (release = done));
       await tab.click('[data-so-consent="accept"]');
@@ -330,7 +355,9 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
     });
 
     it('counts no click once the yes is taken back, though the page stays', async () => {
-      await open(`<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`);
+      await open(
+        `<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`
+      );
       await tab.click('[data-so-consent="accept"]');
       await tab.waitForFunction('window.counts.length === 1');
       await tab.click('#more');
@@ -354,7 +381,9 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
       slow = new Promise((resolve) => (done = resolve));
       const opened = open(`${counted()}\n<script defer src="/slow.js"></script>`, PLAIN);
       await expect.poll(() => tab?.evaluate('typeof window.goatcounter?.count').catch(() => '')).toBe('function');
-      await tab.evaluate(`history.pushState({}, '', '/about/'); dispatchEvent(new CustomEvent('siteorigin:pageview', { detail: { url: location.href, title: 'About' } }))`);
+      await tab.evaluate(
+        `history.pushState({}, '', '/about/'); dispatchEvent(new CustomEvent('siteorigin:pageview', { detail: { url: location.href, title: 'About' } }))`
+      );
       done();
       await opened;
       await tab.waitForFunction('window.counts.length === 2');
@@ -362,7 +391,9 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
     });
 
     it('sends nothing held once another tab has said no, before this one hears of it', async () => {
-      await open(`<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`);
+      await open(
+        `<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`
+      );
       const held = new Promise<void>((done) => (reached = done));
       hold = new Promise((done) => (release = done));
       await tab.click('[data-so-consent="accept"]');

@@ -11,7 +11,14 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { zipEntries } from '../../src/main/zip';
 import { ZipError } from '../../src/main/unzip';
-import { ArchivePasswordWrong, MAX_MEMBERS, openZipArchive, readZipArchive, type ZipArchive, type ZipSource } from '../../src/main/zip-members';
+import {
+  ArchivePasswordWrong,
+  MAX_MEMBERS,
+  openZipArchive,
+  readZipArchive,
+  type ZipArchive,
+  type ZipSource
+} from '../../src/main/zip-members';
 import { aesZip } from './duplicator-fixture';
 
 const dirs: string[] = [];
@@ -81,7 +88,10 @@ const field = (id: number, body: Buffer) => {
  * Lay an archive out member by member, so tests can make archives far larger than their bytes (members placed past
  * 4 GiB, sizes no data fills), and ones no well-behaved tool would.
  */
-function layout(specs: Spec[], opts: { zip64End?: boolean; comment?: Buffer; classic?: { count?: number; size?: number; offset?: number }; disks?: number } = {}): Layout {
+function layout(
+  specs: Spec[],
+  opts: { zip64End?: boolean; comment?: Buffer; classic?: { count?: number; size?: number; offset?: number }; disks?: number } = {}
+): Layout {
   const pieces: Layout['pieces'] = [];
   const central: Buffer[] = [];
   let cursor = 0;
@@ -143,7 +153,11 @@ function layout(specs: Spec[], opts: { zip64End?: boolean; comment?: Buffer; cla
     header.writeUInt16LE(name.length, 28);
     if (wide.has('disk')) header.writeUInt16LE(0xffff, 34);
     // In the order the format gives: size, compressed size, offset, disk.
-    const values: Array<Buffer | null> = [wide.has('size') ? u64(size) : null, wide.has('csize') ? u64(csize) : null, wide.has('offset') ? u64(at) : null];
+    const values: Array<Buffer | null> = [
+      wide.has('size') ? u64(size) : null,
+      wide.has('csize') ? u64(csize) : null,
+      wide.has('offset') ? u64(at) : null
+    ];
     if (wide.has('disk')) {
       const disk = Buffer.alloc(4);
       disk.writeUInt32LE(s.disk ?? 0);
@@ -264,7 +278,10 @@ describe('reading members of a ZIP file in place', () => {
         ['dup-installer/dup-archive__abc.txt', false, 0],
         ['dup-installer/dup-database__abc.sql', false, 8]
       ]);
-      expect(await texts(archive)).toEqual({ 'dup-installer/dup-archive__abc.txt': '{"wp_tableprefix":"wp_"}', 'dup-installer/dup-database__abc.sql': longText });
+      expect(await texts(archive)).toEqual({
+        'dup-installer/dup-archive__abc.txt': '{"wp_tableprefix":"wp_"}',
+        'dup-installer/dup-database__abc.sql': longText
+      });
       const dump = archive.get('dup-installer/dup-database__abc.sql')!;
       expect(dump.size).toBe(longText.length);
       expect(dump.compressedSize).toBeLessThan(dump.size);
@@ -285,7 +302,14 @@ describe('reading members of a ZIP file in place', () => {
   });
 
   it('reads the ZIP files Builder itself writes', async () => {
-    const archive = await openZipArchive(tempFile(await zipEntries([{ name: 'a/b.txt', data: Buffer.from('bee') }, { name: 'c.txt', data: Buffer.from(longText) }])));
+    const archive = await openZipArchive(
+      tempFile(
+        await zipEntries([
+          { name: 'a/b.txt', data: Buffer.from('bee') },
+          { name: 'c.txt', data: Buffer.from(longText) }
+        ])
+      )
+    );
     try {
       expect(await texts(archive)).toEqual({ 'a/b.txt': 'bee', 'c.txt': longText });
     } finally {
@@ -325,7 +349,14 @@ describe('reading members of a ZIP file in place', () => {
 
 describe('ZIP64', () => {
   it('finds the directory through the ZIP64 end record and reads sizes and offsets from the ZIP64 extra field', async () => {
-    const archive = await open([{ name: 'a.txt', data: 'alpha', zip64: true }, { name: 'b.sql', data: longText, deflate: true, zip64: true }, { name: 'c.txt', data: 'gamma', zip64Offset: true }], { zip64End: true });
+    const archive = await open(
+      [
+        { name: 'a.txt', data: 'alpha', zip64: true },
+        { name: 'b.sql', data: longText, deflate: true, zip64: true },
+        { name: 'c.txt', data: 'gamma', zip64Offset: true }
+      ],
+      { zip64End: true }
+    );
     try {
       expect(await texts(archive)).toEqual({ 'a.txt': 'alpha', 'b.sql': longText, 'c.txt': 'gamma' });
     } finally {
@@ -356,7 +387,10 @@ describe('ZIP64', () => {
     huge.writeBigUInt64LE(2n ** 53n + 1n, zip64At + 4);
     expect(await refusal(openZipArchive(tempFile(huge)))).toMatch(/damaged/);
     const overlong = bytesOf(layout([{ name: 'a.txt', data: 'x', zip64Fields: ['size'] }]));
-    overlong.writeUInt16LE(9, overlong.indexOf(Buffer.from([0x01, 0x00, 0x08, 0x00]), overlong.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))) + 2);
+    overlong.writeUInt16LE(
+      9,
+      overlong.indexOf(Buffer.from([0x01, 0x00, 0x08, 0x00]), overlong.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))) + 2
+    );
     expect(await refusal(openZipArchive(tempFile(overlong)))).toMatch(/damaged/);
     // A full disk field the extra field leaves out is damage, even when the values before it are there.
     const missing = bytesOf(layout([{ name: 'a.txt', data: 'alpha', zip64Fields: ['size'] }]));
@@ -377,11 +411,16 @@ describe('ZIP64', () => {
 
   it('reads a member that starts past 4 GiB, after a directory that starts there too', async () => {
     const at = 7 * GiB + 123;
-    const specs: Spec[] = [{ name: 'early.txt', data: 'first' }, { name: 'wp-content/uploads/2024/05/late.jpg', data: 'JPEG bytes', at, zip64Offset: true }];
+    const specs: Spec[] = [
+      { name: 'early.txt', data: 'first' },
+      { name: 'wp-content/uploads/2024/05/late.jpg', data: 'JPEG bytes', at, zip64Offset: true }
+    ];
     // The classic record may hold the directory's offset cut to its low 32 bits, but not some other value.
     const cdAt = directoryAt(layout(specs, { zip64End: true }));
     expect(cdAt).toBeGreaterThan(2 ** 32);
-    expect(await refusal(readZipArchive(virtual(layout(specs, { zip64End: true, classic: { offset: (cdAt + 1) % 2 ** 32 } })).source))).toMatch(/damaged/);
+    expect(
+      await refusal(readZipArchive(virtual(layout(specs, { zip64End: true, classic: { offset: (cdAt + 1) % 2 ** 32 } })).source))
+    ).toMatch(/damaged/);
     const l = layout(specs, { zip64End: true, classic: { offset: cdAt % 2 ** 32 } });
     const { source, state } = virtual(l);
     const archive = await readZipArchive(source);
@@ -389,8 +428,8 @@ describe('ZIP64', () => {
       const late = archive.get('wp-content/uploads/2024/05/late.jpg')!;
       expect(late.offset).toBe(at);
       expect(l.size).toBeGreaterThan(7 * GiB);
-    // Its low 32 bits have the top bit set, so they are no small signed number either.
-    expect(cdAt % 2 ** 32).toBeGreaterThanOrEqual(2 ** 31);
+      // Its low 32 bits have the top bit set, so they are no small signed number either.
+      expect(cdAt % 2 ** 32).toBeGreaterThanOrEqual(2 ** 31);
       expect(await archive.readText(late, { maxBytes: 100 })).toBe('JPEG bytes');
       expect(await archive.readText(archive.get('early.txt')!, { maxBytes: 100 })).toBe('first');
     } finally {
@@ -402,7 +441,13 @@ describe('ZIP64', () => {
   it('lists a member larger than 4 GiB and streams it a piece at a time, never reading far ahead of the consumer', async () => {
     const size = 6 * GiB + 7;
     const head = Buffer.from('-- MySQL dump\n');
-    const l = layout([{ name: 'database.sql', data: head, size, csize: size, crc: 0x12345678, zip64: true }, { name: 'after.txt', data: 'after', zip64Offset: true }], { zip64End: true });
+    const l = layout(
+      [
+        { name: 'database.sql', data: head, size, csize: size, crc: 0x12345678, zip64: true },
+        { name: 'after.txt', data: 'after', zip64Offset: true }
+      ],
+      { zip64End: true }
+    );
     const { source, state } = virtual(l);
     const archive = await readZipArchive(source);
     try {
@@ -438,7 +483,13 @@ describe('ZIP64', () => {
     // A full-length comment puts the whole first read of the tail inside the end records.
     const comment = Buffer.alloc(0xffff, 0x20);
     const readsFor = async (size: number) => {
-      const l = layout([{ name: 'a.sql', data: 'x', size, csize: size, zip64: true }, { name: 'b.txt', data: 'b', zip64Offset: true }], { zip64End: true, comment });
+      const l = layout(
+        [
+          { name: 'a.sql', data: 'x', size, csize: size, zip64: true },
+          { name: 'b.txt', data: 'b', zip64Offset: true }
+        ],
+        { zip64End: true, comment }
+      );
       const { source, state } = virtual(l);
       const archive = await readZipArchive(source);
       await archive.close();
@@ -574,7 +625,12 @@ describe('ZIP64', () => {
 
 describe('damage and refusals', () => {
   it('refuses a damaged central directory, closing the file', async () => {
-    const good = bytesOf(layout([{ name: 'a.txt', data: 'alpha' }, { name: 'b.txt', data: 'beta' }]));
+    const good = bytesOf(
+      layout([
+        { name: 'a.txt', data: 'alpha' },
+        { name: 'b.txt', data: 'beta' }
+      ])
+    );
     const cdAt = good.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
     const variants: Buffer[] = [];
     // A header whose signature is wrong.
@@ -609,13 +665,21 @@ describe('damage and refusals', () => {
   });
 
   it('refuses members that share or overlap their bytes', async () => {
-    const l = layout([{ name: 'a.txt', data: 'alpha' }, { name: 'b.txt', data: 'beta' }]);
+    const l = layout([
+      { name: 'a.txt', data: 'alpha' },
+      { name: 'b.txt', data: 'beta' }
+    ]);
     const v = bytesOf(l);
     const second = v.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
     v.writeUInt32LE(0, second + 42);
     expect(await refusal(openZipArchive(tempFile(v)))).toMatch(/damaged/);
     // A first member whose recorded bytes run on into the second's header, at a different offset.
-    const crossing = bytesOf(layout([{ name: 'a.txt', data: 'alpha' }, { name: 'b.txt', data: 'beta' }]));
+    const crossing = bytesOf(
+      layout([
+        { name: 'a.txt', data: 'alpha' },
+        { name: 'b.txt', data: 'beta' }
+      ])
+    );
     const first = crossing.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
     crossing.writeUInt32LE(9, first + 20);
     crossing.writeUInt32LE(9, first + 24);
@@ -623,7 +687,12 @@ describe('damage and refusals', () => {
   });
 
   it('names a member whose local header pushes its bytes into the next member as damaged, and reads the next', async () => {
-    const v = bytesOf(layout([{ name: 'a.txt', data: 'alpha' }, { name: 'b.txt', data: 'beta' }]));
+    const v = bytesOf(
+      layout([
+        { name: 'a.txt', data: 'alpha' },
+        { name: 'b.txt', data: 'beta' }
+      ])
+    );
     v.writeUInt16LE(40, 28);
     const archive = await openZipArchive(tempFile(v));
     try {
@@ -637,7 +706,10 @@ describe('damage and refusals', () => {
   it('names a deflated member cut short as damaged, even when what it gave matches its size and CRC', async () => {
     for (const data of [Buffer.alloc(1024, 97), Buffer.alloc(0)]) {
       const whole = deflateRawSync(data);
-      const archive = await open([{ name: 'cut.sql', data, deflate: true, csize: whole.length - 1 }, { name: 'next.txt', data: 'next' }]);
+      const archive = await open([
+        { name: 'cut.sql', data, deflate: true, csize: whole.length - 1 },
+        { name: 'next.txt', data: 'next' }
+      ]);
       try {
         expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 4096 }))).toMatch(/"cut\.sql" in that ZIP file is damaged/);
         expect(await archive.readText(archive.members[1], { maxBytes: 10 })).toBe('next');
@@ -652,10 +724,18 @@ describe('damage and refusals', () => {
     const body = Buffer.concat([deflateRawSync(data), Buffer.from('left over')]);
     const l = layout([{ name: 'extra.sql', data, deflate: true, csize: body.length }]);
     const member = l.pieces[0];
-    const withRest: Layout = { size: l.size, pieces: [{ at: member.at, bytes: Buffer.concat([member.bytes.subarray(0, member.bytes.length - deflateRawSync(data).length), body]) }, ...l.pieces.slice(1)] };
+    const withRest: Layout = {
+      size: l.size,
+      pieces: [
+        { at: member.at, bytes: Buffer.concat([member.bytes.subarray(0, member.bytes.length - deflateRawSync(data).length), body]) },
+        ...l.pieces.slice(1)
+      ]
+    };
     const archive = await readZipArchive(virtual(withRest).source);
     try {
-      expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 1024 ** 2 }))).toMatch(/"extra\.sql" in that ZIP file is damaged/);
+      expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 1024 ** 2 }))).toMatch(
+        /"extra\.sql" in that ZIP file is damaged/
+      );
     } finally {
       await archive.close();
     }
@@ -670,7 +750,9 @@ describe('damage and refusals', () => {
     ]);
     try {
       for (const path of ['bad-crc.txt', 'bad-size.sql', 'bad-method.txt']) {
-        expect(await refusal(archive.readBuffer(archive.get(path)!, { maxBytes: 1024 ** 2 }))).toMatch(new RegExp(`"${path.replace('.', '\\.')}" in that ZIP file is damaged`));
+        expect(await refusal(archive.readBuffer(archive.get(path)!, { maxBytes: 1024 ** 2 }))).toMatch(
+          new RegExp(`"${path.replace('.', '\\.')}" in that ZIP file is damaged`)
+        );
       }
       expect(await archive.readText(archive.get('good.txt')!, { maxBytes: 10 })).toBe('fine');
     } finally {
@@ -684,8 +766,20 @@ describe('damage and refusals', () => {
       { name: 'dup-installer/dup-database__x.sql', data: Buffer.alloc(40, 1), flags: 0x01, csize: 52 },
       { name: 'wp-content/uploads/a.jpg', data: Buffer.alloc(40, 2), method: 99, flags: 0x01, extra: aes },
       { name: 'strong.bin', data: 'x', flags: 0x41 },
-      { name: 'small-key.txt', data: Buffer.alloc(20, 3), method: 99, flags: 0x01, extra: field(0x9901, Buffer.from([1, 0, 0x41, 0x45, 1, 0, 0])) },
-      { name: 'mid-key.txt', data: Buffer.alloc(20, 4), method: 99, flags: 0x01, extra: field(0x9901, Buffer.from([2, 0, 0x41, 0x45, 2, 8, 0])) },
+      {
+        name: 'small-key.txt',
+        data: Buffer.alloc(20, 3),
+        method: 99,
+        flags: 0x01,
+        extra: field(0x9901, Buffer.from([1, 0, 0x41, 0x45, 1, 0, 0]))
+      },
+      {
+        name: 'mid-key.txt',
+        data: Buffer.alloc(20, 4),
+        method: 99,
+        flags: 0x01,
+        extra: field(0x9901, Buffer.from([2, 0, 0x41, 0x45, 2, 8, 0]))
+      },
       { name: 'readme.txt', data: 'not secret' }
     ]);
     try {
@@ -708,7 +802,10 @@ describe('damage and refusals', () => {
   });
 
   it('lists members compressed in ways it cannot read, and refuses reading them', async () => {
-    const archive = await open([{ name: 'a.bz2', data: 'BZh', method: 12 }, { name: 'b.txt', data: 'b' }]);
+    const archive = await open([
+      { name: 'a.bz2', data: 'BZh', method: 12 },
+      { name: 'b.txt', data: 'b' }
+    ]);
     try {
       expect(() => archive.open(archive.members[0])).toThrow(/compression SiteOrigin Builder cannot read/);
       expect(await archive.readText(archive.members[1], { maxBytes: 10 })).toBe('b');
@@ -722,9 +819,30 @@ describe('damage and refusals', () => {
       expect(await refusal(open([{ name, data: 'x' }]))).toMatch(/outside its folder/);
     }
     // The cost of matching the project reader: two files a case-insensitive disk could not tell apart refuse the backup.
-    expect(await refusal(open([{ name: 'wp-content/plugins/x/Logo.png', data: 'a' }, { name: 'wp-content/plugins/x/logo.png', data: 'b' }]))).toMatch(/two files named/);
-    expect(await refusal(open([{ name: 'caf\u00e9.txt', data: 'a' }, { name: 'cafe\u0301.txt', data: 'b' }]))).toMatch(/two files named/);
-    expect(await refusal(open([{ name: 'a', data: 'file' }, { name: 'a/b.txt', data: 'x' }]))).toMatch(/both as a file and as a folder/);
+    expect(
+      await refusal(
+        open([
+          { name: 'wp-content/plugins/x/Logo.png', data: 'a' },
+          { name: 'wp-content/plugins/x/logo.png', data: 'b' }
+        ])
+      )
+    ).toMatch(/two files named/);
+    expect(
+      await refusal(
+        open([
+          { name: 'caf\u00e9.txt', data: 'a' },
+          { name: 'cafe\u0301.txt', data: 'b' }
+        ])
+      )
+    ).toMatch(/two files named/);
+    expect(
+      await refusal(
+        open([
+          { name: 'a', data: 'file' },
+          { name: 'a/b.txt', data: 'x' }
+        ])
+      )
+    ).toMatch(/both as a file and as a folder/);
   });
 
   it('lists links but never reads them', async () => {
@@ -786,7 +904,12 @@ describe('damage and refusals', () => {
     let entered!: () => void;
     const inFlight = new Promise<void>((r) => (entered = r));
     let release!: () => void;
-    const { source, state } = virtual(l, { from: 64 * 1024, to: GiB, entered: () => entered(), open: new Promise<void>((r) => (release = r)) });
+    const { source, state } = virtual(l, {
+      from: 64 * 1024,
+      to: GiB,
+      entered: () => entered(),
+      open: new Promise<void>((r) => (release = r))
+    });
     const archive = await readZipArchive(source);
     const stream = archive.open(archive.members[0]);
     stream.on('data', () => {});
@@ -825,7 +948,7 @@ describe('damage and refusals', () => {
   it('stops reading at once when a stream is called off while decompressing gives nothing yet', async () => {
     // Deflate data that is nothing but empty stored blocks: megabytes in, nothing out.
     const empty = Buffer.from([0x00, 0x00, 0x00, 0xff, 0xff]);
-    const blocks = Buffer.concat([Buffer.alloc(8 * 1024 ** 2 - (8 * 1024 ** 2) % 5, 0).fill(empty), Buffer.from([0x03, 0x00])]);
+    const blocks = Buffer.concat([Buffer.alloc(8 * 1024 ** 2 - ((8 * 1024 ** 2) % 5), 0).fill(empty), Buffer.from([0x03, 0x00])]);
     const l = layout([{ name: 'slow.sql', data: '', method: 8, csize: blocks.length, crc: 0 }]);
     const member = l.pieces[0];
     const withBlocks: Layout = { size: l.size, pieces: [member, { at: member.bytes.length, bytes: blocks }, ...l.pieces.slice(1)] };
@@ -888,7 +1011,12 @@ describe('members encrypted with WinZip AES, opened with the archive’s passwor
       const archive = await readZipArchive(source(zip, 7), { password: PASSWORD });
       try {
         expect(archive.sealed).toBe(true);
-        expect(archive.get('dup-installer/archive.txt')).toMatchObject({ encrypted: 'aes', aesBits: aes.bits ?? 256, method: 8, size: TEXT.length });
+        expect(archive.get('dup-installer/archive.txt')).toMatchObject({
+          encrypted: 'aes',
+          aesBits: aes.bits ?? 256,
+          method: 8,
+          size: TEXT.length
+        });
         expect(archive.get('wp-content/uploads/noise.bin')).toMatchObject({ encrypted: 'aes', method: 0 });
         for (const f of FILES) {
           expect(archive.unreadable(archive.get(f.name)!), f.name).toBeNull();
@@ -964,7 +1092,8 @@ describe('members encrypted with WinZip AES, opened with the archive’s passwor
     for (const damage of [flip((b) => b.length - 1), flip((b) => 16 + 2 + 5)]) {
       const archive = await readZipArchive(source(aesZip(FILES, PASSWORD, { damage })), { password: PASSWORD });
       try {
-        for (const path of ['dup-installer/archive.txt', 'wp-content/uploads/noise.bin']) await expect(read(archive, path), path).rejects.toThrow(/in that ZIP file is damaged/);
+        for (const path of ['dup-installer/archive.txt', 'wp-content/uploads/noise.bin'])
+          await expect(read(archive, path), path).rejects.toThrow(/in that ZIP file is damaged/);
         expect(await read(archive, 'readme.txt')).toEqual(FILES[3].data);
       } finally {
         await archive.close();

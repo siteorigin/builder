@@ -121,7 +121,8 @@ export class KeptPages {
 
   /** Whether a picture was kept, or the one kept found current; nothing when neither. */
   private async take(opening: string, frame: KeptFrame, signal: AbortSignal): Promise<'kept' | 'current' | void> {
-    const still = (cur: KeptProject | null): cur is KeptProject => !signal.aborted && !!cur && cur.opening === opening && this.route(cur.state, frame);
+    const still = (cur: KeptProject | null): cur is KeptProject =>
+      !signal.aborted && !!cur && cur.opening === opening && this.route(cur.state, frame);
     let cur = this.host.current();
     if (!still(cur)) return;
     if (!(await this.host.settle())) return this.host.trace?.('not kept: the preview had not published the project');
@@ -137,12 +138,15 @@ export class KeptPages {
     if (!before) return this.host.trace?.('not kept: the project has files at its top its pages could be made from that are not looked at');
     // Its files on disk are not what the app holds (a change made outside the app, not read in yet): the page shows
     // what the app holds, which no record of the files would name.
-    if (!(await heldAsFiles(dir, before.inputs, cur.docs))) return this.host.trace?.('not kept: the project’s documents on disk are not the ones it holds');
+    if (!(await heldAsFiles(dir, before.inputs, cur.docs)))
+      return this.host.trace?.('not kept: the project’s documents on disk are not the ones it holds');
     const kept = await this.store.record(dir);
     // Nothing changed since the picture kept was taken: it is the page still, and the last used. Its files' stats are
     // taken again when they now stand for their bytes where they did not, so the next opening reads none of them again.
     if (kept && kept.build === build && kept.fingerprint === before.fingerprint && sameKeptFrame(kept.page, frame)) {
-      const restamped = Object.entries(before.inputs).some(([rel, b]) => b.trusted && (!kept.inputs[rel]?.trusted || kept.inputs[rel].stamp !== b.stamp));
+      const restamped = Object.entries(before.inputs).some(
+        ([rel, b]) => b.trusted && (!kept.inputs[rel]?.trusted || kept.inputs[rel].stamp !== b.stamp)
+      );
       const picture = restamped ? await this.store.picture(kept) : null;
       if (picture && !signal.aborted) await this.store.write({ ...kept, inputs: before.inputs }, picture, kept.page.place);
       else await this.store.touch(dir);
@@ -156,16 +160,20 @@ export class KeptPages {
     shooting({ ok: shot.ok });
     if (!shot.ok) return this.host.trace?.(`not kept: ${shot.why}`);
     const now = this.host.current();
-    if (!still(now) || now.revision !== revision || this.host.previewServer() !== server) return this.host.trace?.('not kept: the project changed while it was pictured');
+    if (!still(now) || now.revision !== revision || this.host.previewServer() !== server)
+      return this.host.trace?.('not kept: the project changed while it was pictured');
     const lookedAgain = perf.span('kept.inputs');
     const after = await this.host.inputs(dir, now.hashes, now.settleMs);
     lookedAgain();
-    if (signal.aborted || !after || !inputsSame(before, after) || !(await heldAsFiles(dir, after.inputs, now.docs))) return this.host.trace?.('not kept: the project’s files changed while it was pictured');
+    if (signal.aborted || !after || !inputsSame(before, after) || !(await heldAsFiles(dir, after.inputs, now.docs)))
+      return this.host.trace?.('not kept: the project’s files changed while it was pictured');
     const page: KeptPageInfo = { ...frame, token: sha256(shot.picture), pixelWidth: shot.pixelWidth, pixelHeight: shot.pixelHeight };
     await this.store.write({ dir, page, format: shot.format, build, fingerprint: after.fingerprint, inputs: after.inputs }, shot.picture);
     await this.noteKept(dir, frame, revision, page.token);
     perf.mark('kept.kept', { revision });
-    this.host.trace?.(`kept ${frame.route} at ${frame.width}×${frame.height} ×${frame.scale.toFixed(3)} ${frame.scheme}: ${shot.picture.length} bytes`);
+    this.host.trace?.(
+      `kept ${frame.route} at ${frame.width}×${frame.height} ×${frame.scale.toFixed(3)} ${frame.scheme}: ${shot.picture.length} bytes`
+    );
     return 'kept';
   }
 
@@ -233,7 +241,9 @@ export class KeptPages {
     // Beside the picture only when it is of the page as measured: otherwise it goes beside the next one taken.
     const l = this.latest;
     if (!l || l.dir !== cur.dir || l.revision !== cur.revision || !sameKeptFrame(l.frame, frame)) return;
-    void this.store.writePlace(cur.dir, frame, place).catch((e: unknown) => this.host.trace?.(`place not kept: ${e instanceof Error ? e.message : String(e)}`));
+    void this.store
+      .writePlace(cur.dir, frame, place)
+      .catch((e: unknown) => this.host.trace?.(`place not kept: ${e instanceof Error ? e.message : String(e)}`));
   }
 
   /**
@@ -280,7 +290,9 @@ export class KeptPages {
     if (!done) return null;
     const record = check.record;
     if (!record || !(await heldAsFiles(dir, record.inputs, docs))) return null;
-    for (const [rel, input] of Object.entries(record.inputs)) if (input.trusted && input.stamp && input.hash !== '-') hashes.set(join(dir, ...rel.split('/')), { stamp: input.stamp, hash: input.hash });
+    for (const [rel, input] of Object.entries(record.inputs))
+      if (input.trusted && input.stamp && input.hash !== '-')
+        hashes.set(join(dir, ...rel.split('/')), { stamp: input.stamp, hash: input.hash });
     void this.store.touch(dir);
     return done;
   }
@@ -289,7 +301,11 @@ export class KeptPages {
    * The picture kept for `dir`, as it is on disk: what the editor decodes while the project opens, shown only if the
    * check passes. The check begins too, unless `check` is false (the caller begins it when it can).
    */
-  async peek(dir: string, settleMs: number, opts: { check?: boolean } = {}): Promise<{ token: string; format: 'png' | 'jpeg'; bytes: Buffer } | null> {
+  async peek(
+    dir: string,
+    settleMs: number,
+    opts: { check?: boolean } = {}
+  ): Promise<{ token: string; format: 'png' | 'jpeg'; bytes: Buffer } | null> {
     if (opts.check !== false) void this.check(dir, settleMs);
     const r = await this.store.record(dir);
     if (!r) return null;

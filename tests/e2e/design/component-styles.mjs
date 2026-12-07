@@ -48,7 +48,11 @@ async function shot(state, checks, { themes = THEMES, keepFocus = false, root = 
     if (!keepFocus) await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
     await pause(300);
     for (const check of [].concat(checks)) {
-      const visible = await root.locator(check).first().isVisible().catch(() => false);
+      const visible = await root
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -87,13 +91,19 @@ async function pickCustom(label, value) {
   await pause(500);
 }
 async function scope(name) {
-  await panel.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: new RegExp(`^${name}`) }).click();
+  await panel
+    .getByRole('radiogroup', { name: 'Edit styles for' })
+    .getByRole('radio', { name: new RegExp(`^${name}`) })
+    .click();
   await pause(400);
 }
 
 // ---- A populated project ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -142,7 +152,10 @@ await shot('component-scope-focus', ['[role="radiogroup"]'], { themes: ['light']
 
 // ---- A component part (the hero heading) ----
 // Alt-click picks the element itself rather than walking down from its section.
-await frame.locator('h1').first().click({ modifiers: ['Alt'] });
+await frame
+  .locator('h1')
+  .first()
+  .click({ modifiers: ['Alt'] });
 await pause(800);
 await openStyle('part-style');
 await shot('part-rest', ['.style-row']);
@@ -156,7 +169,8 @@ await win.locator('.rail [aria-label="Insert"]').click();
 await pause(400);
 await win.locator('.insert-tile', { hasText: 'Stack' }).first().click();
 await pause(1200);
-if ((await win.locator('.rail [aria-label="Insert"]').getAttribute('aria-pressed')) === 'true') await win.locator('.rail [aria-label="Insert"]').click();
+if ((await win.locator('.rail [aria-label="Insert"]').getAttribute('aria-pressed')) === 'true')
+  await win.locator('.rail [aria-label="Insert"]').click();
 await showRightPanel(win, 'inspect').catch(() => {});
 await pause(400);
 await openStyle('prim-style');
@@ -195,7 +209,10 @@ await win.locator('.rail [aria-label="Layers"]').click();
 await pause(500);
 await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
 await pause(500);
-await win.getByRole('button', { name: /^More actions for / }).first().click();
+await win
+  .getByRole('button', { name: /^More actions for / })
+  .first()
+  .click();
 await win.getByRole('menuitem', { name: 'Copy style' }).click();
 await win.locator('.toast', { hasText: 'Copied the style of Split hero' }).waitFor();
 const pasteDialog = win.getByRole('dialog', { name: 'Paste style' });

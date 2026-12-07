@@ -19,11 +19,15 @@ describe('theme switcher copy', () => {
 
   it('counts what a theme comes with', () => {
     expect(themeMeta(foundation)).toBe(`${foundation.siteKits!.length} site kits · ${foundation.styleVariations!.length} styles`);
-    expect(themeMeta({ siteKits: foundation.siteKits!.slice(0, 1), styleVariations: foundation.styleVariations!.slice(0, 1) })).toBe('1 site kit · 1 style');
+    expect(themeMeta({ siteKits: foundation.siteKits!.slice(0, 1), styleVariations: foundation.styleVariations!.slice(0, 1) })).toBe(
+      '1 site kit · 1 style'
+    );
     expect(themeMeta(plain)).toBe('Blank site only · No style variations');
     expect(themeMeta({})).toBe('Blank site only · No style variations');
     // A theme with styles but no kits never says it has none of them.
-    expect(themeMeta({ styleVariations: foundation.styleVariations })).toBe(`Blank site only · ${foundation.styleVariations!.length} styles`);
+    expect(themeMeta({ styleVariations: foundation.styleVariations })).toBe(
+      `Blank site only · ${foundation.styleVariations!.length} styles`
+    );
     expect(metaOf({})).toBe('Blank\u00a0site\u00a0only · No\u00a0style\u00a0variations');
   });
 
@@ -63,7 +67,12 @@ describe('theme sample', () => {
       { id: 'color.background', group: 'color', type: 'color', value: { token: 'color.text' } },
       { id: 'color.text', group: 'color', type: 'color', value: { token: 'color.background' } }
     ] as unknown as typeof foundation.tokens;
-    expect(themeCue({ tokens })).toEqual({ background: undefined, text: undefined, display: 'Georgia, serif', swatches: ['#123456', '#123456'] });
+    expect(themeCue({ tokens })).toEqual({
+      background: undefined,
+      text: undefined,
+      display: 'Georgia, serif',
+      swatches: ['#123456', '#123456']
+    });
     expect(themeCue({ tokens: [] })).toEqual({ background: undefined, text: undefined, display: undefined, swatches: [] });
   });
 });

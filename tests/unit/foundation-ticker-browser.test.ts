@@ -25,7 +25,20 @@ const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://ticker.test';
 const GEN = '\0gen:';
 
-const MANY = ['Fernhill Yoga', 'Copperline Café', 'Marlow & Co', 'Old Mill Physio', 'Bright Harbor', 'Oakhurst', 'Kiln Coffee', 'The Corner Larder', 'Mill Lane Deli', 'Westbury Studio', 'Harbour Trust', 'Northfield Bakery'];
+const MANY = [
+  'Fernhill Yoga',
+  'Copperline Café',
+  'Marlow & Co',
+  'Old Mill Physio',
+  'Bright Harbor',
+  'Oakhurst',
+  'Kiln Coffee',
+  'The Corner Larder',
+  'Mill Lane Deli',
+  'Westbury Studio',
+  'Harbour Trust',
+  'Northfield Bakery'
+];
 const FEW = ['Fernhill Yoga Studio', 'Copperline Coffee Roasters'];
 
 /**
@@ -35,11 +48,20 @@ const FEW = ['Fernhill Yoga Studio', 'Copperline Coffee Roasters'];
 function project(): ProjectState {
   let s = createStarterState('business', 'Test Studio', false);
   const owner = { kind: 'page' as const, id: s.site.homePageId };
-  s = applyOperations(s, s.pages[s.site.homePageId].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner, nodeId }))).state;
+  s = applyOperations(
+    s,
+    s.pages[s.site.homePageId].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner, nodeId }))
+  ).state;
   const logos = (names: string[]) => names.map((name, i) => ({ id: `logo-${i}`, name, logo: { assetId: null, alt: '' } }));
   const r = applyOperations(s, [
     { type: 'node.insert', owner, componentId: 'logos.strip', index: 0, props: { heading: 'Many', logos: logos(MANY) } },
-    { type: 'node.insert', owner, componentId: 'logos.strip', index: 1, props: { heading: 'Few', logos: logos(FEW), speed: 'slow', direction: 'end' } },
+    {
+      type: 'node.insert',
+      owner,
+      componentId: 'logos.strip',
+      index: 1,
+      props: { heading: 'Few', logos: logos(FEW), speed: 'slow', direction: 'end' }
+    },
     { type: 'node.insert', owner, componentId: 'logos.strip', index: 2, props: { heading: 'Wrapping', logos: logos(MANY) } }
   ] as EditOperation[]);
   const [many, few] = r.results.map((x) => x.nodeId as string);
@@ -85,7 +107,11 @@ async function bundle(files: Map<string, string>): Promise<string> {
     ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";'],
     ['app/navigation.js', 'export const beforeNavigate = () => {}; export const afterNavigate = () => {};']
   ]);
-  const entry = ["import { hydrate } from 'svelte';", `import Page from ${JSON.stringify(GEN + 'src/routes/+page.svelte')};`, "window.startSite = () => hydrate(Page, { target: document.getElementById('app'), props: {} });"].join('\n');
+  const entry = [
+    "import { hydrate } from 'svelte';",
+    `import Page from ${JSON.stringify(GEN + 'src/routes/+page.svelte')};`,
+    "window.startSite = () => hydrate(Page, { target: document.getElementById('app'), props: {} });"
+  ].join('\n');
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -187,8 +213,13 @@ type Site = { ssr: string; css: string; script: string };
 async function siteOf(files: Map<string, string>): Promise<Site> {
   const ssr = await serverHtml(files);
   // The site's stylesheets, then each component's own styles, which a code component keeps in its file.
-  const scoped = [...files].filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-  const css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
+  const scoped = [...files]
+    .filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte'))
+    .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
+  const css = [
+    ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+    ...scoped
+  ].join('\n');
   return { ssr, css, script: await bundle(files) };
 }
 
@@ -207,7 +238,16 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
   });
 
   /** The page at a width, hydrated unless told otherwise, with console warnings and errors, and uncaught errors, collected. */
-  async function open(o: { width?: number; reducedMotion?: 'reduce' | 'no-preference'; dir?: 'rtl'; editing?: boolean; editor?: boolean; hydrate?: boolean } = {}): Promise<{ page: Page; problems: string[] }> {
+  async function open(
+    o: {
+      width?: number;
+      reducedMotion?: 'reduce' | 'no-preference';
+      dir?: 'rtl';
+      editing?: boolean;
+      editor?: boolean;
+      hydrate?: boolean;
+    } = {}
+  ): Promise<{ page: Page; problems: string[] }> {
     const { ssr, css, script } = o.editor ? editorSite : site;
     const page = await browser.newPage();
     const problems: string[] = [];
@@ -257,7 +297,15 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     const { page, problems } = await open();
     await page.waitForFunction(`document.querySelector('#app .logos')?.classList.contains('logos--moving')`);
     const many = await stripOf(page, 0);
-    expect(many).toMatchObject({ moving: true, rows: 2, wraps: 'nowrap', clipped: 'hidden', button: 'Pause logos', play: 'running', direction: 'normal' });
+    expect(many).toMatchObject({
+      moving: true,
+      rows: 2,
+      wraps: 'nowrap',
+      clipped: 'hidden',
+      button: 'Pause logos',
+      play: 'running',
+      direction: 'normal'
+    });
     expect(many.animation).toMatch(/logos-ticker/);
     // The copy is the same logos, hidden from assistive technology and out of the tab order, with no IDs or markers.
     expect(many.copy).toEqual({ hidden: 'true', inert: true, ids: 0, markers: 0, names: MANY });
@@ -268,7 +316,14 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     // Two long names fit a desktop window: that strip holds still, with no copy and no button. So does the wrapping
     // strip of the same twelve logos.
     expect(await stripOf(page, 1)).toMatchObject({ moving: false, rows: 1, button: null, animation: 'none' });
-    expect(await stripOf(page, 2)).toMatchObject({ moving: false, rows: 1, wraps: 'wrap', clipped: 'visible', button: null, animation: 'none' });
+    expect(await stripOf(page, 2)).toMatchObject({
+      moving: false,
+      rows: 1,
+      wraps: 'wrap',
+      clipped: 'visible',
+      button: null,
+      animation: 'none'
+    });
     // The seam after the row is the gap between its logos, and the loop ends exactly one row and seam along, where the
     // copy stands where the row began.
     expect(many.seam).toBeGreaterThan(0);
@@ -308,7 +363,9 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     expect((await stripOf(page, 1)).moving).toBe(false);
     // A longer name, as an edit in the editor or a late font makes it: only the row changes size. Long enough to
     // overflow the 1200px strip in any fallback serif (Linux has no Fraunces), not just the Mac's wider one.
-    await page.evaluate(`document.querySelectorAll('#app .logos')[1].querySelector('.logos__wordmark').textContent = 'Fernhill Yoga Studio and Wellness Retreat by the Harbour, open every day of the week, with classes for every age and ability and a café on the quay'`);
+    await page.evaluate(
+      `document.querySelectorAll('#app .logos')[1].querySelector('.logos__wordmark').textContent = 'Fernhill Yoga Studio and Wellness Retreat by the Harbour, open every day of the week, with classes for every age and ability and a café on the quay'`
+    );
     await page.waitForFunction(`document.querySelectorAll('#app .logos')[1].classList.contains('logos--moving')`);
     expect(await stripOf(page, 1)).toMatchObject({ rows: 2, button: 'Pause logos' });
     await page.close();
@@ -376,7 +433,15 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
   it('shows the wrapping row for reduced motion, from the start or asked for while it moves', async () => {
     const calm = await open({ reducedMotion: 'reduce' });
     await calm.page.waitForTimeout(300);
-    for (const i of [0, 1]) expect(await stripOf(calm.page, i)).toMatchObject({ moving: false, rows: 1, wraps: 'wrap', clipped: 'visible', button: null, animation: 'none' });
+    for (const i of [0, 1])
+      expect(await stripOf(calm.page, i)).toMatchObject({
+        moving: false,
+        rows: 1,
+        wraps: 'wrap',
+        clipped: 'visible',
+        button: null,
+        animation: 'none'
+      });
     expect(calm.problems).toEqual([]);
     await calm.page.close();
 
@@ -399,7 +464,15 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
 
   it('shows the wrapping row where scripts never run, and in the editor’s Edit mode', async () => {
     const still = await open({ hydrate: false });
-    for (const i of [0, 1]) expect(await stripOf(still.page, i)).toMatchObject({ moving: false, rows: 1, wraps: 'wrap', clipped: 'visible', button: null, animation: 'none' });
+    for (const i of [0, 1])
+      expect(await stripOf(still.page, i)).toMatchObject({
+        moving: false,
+        rows: 1,
+        wraps: 'wrap',
+        clipped: 'visible',
+        button: null,
+        animation: 'none'
+      });
     await still.page.close();
 
     // The exported site knows nothing of the editor: a page that says it is in Edit still moves.

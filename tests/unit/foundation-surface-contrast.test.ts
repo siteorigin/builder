@@ -63,25 +63,75 @@ const PLACEMENTS: Placement[] = [
   { name: 'hero.centered inverse', component: 'hero.centered', tone: 'inverse', spots: [at(INNER, 'on-inverse')] },
   { name: 'hero.centered brand', component: 'hero.centered', tone: 'brand', spots: [at(INNER, 'on-brand')], ownInk: 'on-brand' },
   { name: 'hero.split inverse', component: 'hero.split', tone: 'inverse', spots: [at(INNER, 'on-inverse')], ownInk: 'on-inverse' },
-  { name: 'contact.details inverse', component: 'contact.details', tone: 'inverse', spots: [at(INNER, 'on-inverse'), at(card('method'), 'theme')] },
+  {
+    name: 'contact.details inverse',
+    component: 'contact.details',
+    tone: 'inverse',
+    spots: [at(INNER, 'on-inverse'), at(card('method'), 'theme')]
+  },
   // The Call to action's panel is the brand ground by default, dark or soft in its other tones; around it is the page.
   { name: 'cta.banner default', component: 'cta.banner', tone: 'default', spots: [at(PANEL, 'on-brand')], ownInk: 'on-brand' },
-  { name: 'cta.banner inverse', component: 'cta.banner', tone: 'inverse', spots: [at(PANEL, 'on-inverse'), at(INNER, 'theme')], ownInk: 'on-inverse' },
+  {
+    name: 'cta.banner inverse',
+    component: 'cta.banner',
+    tone: 'inverse',
+    spots: [at(PANEL, 'on-inverse'), at(INNER, 'theme')],
+    ownInk: 'on-inverse'
+  },
   // On the soft panel its own button takes the brand's fill and its text button the panel's text colour.
   { name: 'cta.banner muted', component: 'cta.banner', tone: 'muted', spots: [at(PANEL, 'theme')], ownInk: 'theme-text' },
-  { name: 'content.text inverse', component: 'content.text', tone: 'inverse', spots: [at(INNER, 'on-inverse'), at('.so-rich', 'on-inverse', true)] },
+  {
+    name: 'content.text inverse',
+    component: 'content.text',
+    tone: 'inverse',
+    spots: [at(INNER, 'on-inverse'), at('.so-rich', 'on-inverse', true)]
+  },
   { name: 'layout.section inverse', component: 'layout.section', tone: 'inverse', spots: [at(INNER, 'on-inverse')] },
   // A light section placed in a dark one starts afresh.
-  { name: 'intro.page default in a dark section', component: 'intro.page', tone: 'default', spots: [at(INNER, 'theme')], nestIn: 'layout.section inverse' },
+  {
+    name: 'intro.page default in a dark section',
+    component: 'intro.page',
+    tone: 'default',
+    spots: [at(INNER, 'theme')],
+    nestIn: 'layout.section inverse'
+  },
   // White cards inside a dark section keep the theme's own colours, in a copy of the section too.
-  { name: 'pricing.plans inverse', component: 'pricing.plans', tone: 'inverse', spots: [at(INNER, 'on-inverse'), at(card('plan'), 'theme')] },
-  { name: 'features.grid inverse', component: 'features.grid', tone: 'inverse', spots: [at(INNER, 'on-inverse'), at(card('card'), 'theme')] },
-  { name: 'features.grid inverse copy', component: 'features.grid', tone: 'inverse', copy: true, spots: [at(INNER, 'on-inverse'), at(card('card'), 'theme')] },
+  {
+    name: 'pricing.plans inverse',
+    component: 'pricing.plans',
+    tone: 'inverse',
+    spots: [at(INNER, 'on-inverse'), at(card('plan'), 'theme')]
+  },
+  {
+    name: 'features.grid inverse',
+    component: 'features.grid',
+    tone: 'inverse',
+    spots: [at(INNER, 'on-inverse'), at(card('card'), 'theme')]
+  },
+  {
+    name: 'features.grid inverse copy',
+    component: 'features.grid',
+    tone: 'inverse',
+    copy: true,
+    spots: [at(INNER, 'on-inverse'), at(card('card'), 'theme')]
+  },
   // Testimonials stand on the section's own ground, each under a hairline rather than in a card.
   { name: 'testimonials.grid inverse', component: 'testimonials.grid', tone: 'inverse', spots: [at(INNER, 'on-inverse')] },
   { name: 'faq.list inverse', component: 'faq.list', tone: 'inverse', spots: [at(INNER, 'on-inverse')] },
-  { name: 'contact.form inverse', component: 'contact.form', tone: 'inverse', spots: [at('.so-form__inner', 'on-inverse')], ownInk: 'on-inverse' },
-  { name: 'site.search inverse', component: 'site.search', tone: 'inverse', spots: [at('.so-search__inner', 'on-inverse')], ownInk: 'on-inverse' }
+  {
+    name: 'contact.form inverse',
+    component: 'contact.form',
+    tone: 'inverse',
+    spots: [at('.so-form__inner', 'on-inverse')],
+    ownInk: 'on-inverse'
+  },
+  {
+    name: 'site.search inverse',
+    component: 'site.search',
+    tone: 'inverse',
+    spots: [at('.so-search__inner', 'on-inverse')],
+    ownInk: 'on-inverse'
+  }
 ];
 
 const page = (target: string): LinkValue => ({ type: 'page', target });
@@ -112,7 +162,10 @@ function exportedSite(opts: { placements?: Placement[]; header?: { surface?: str
   const header = Object.values(s.site.shell.header.nodes)[0] as InstanceNode;
   header.props = {
     ...header.props,
-    links: [{ id: 'l1', label: 'About', link: page(aboutId) }, { id: 'l2', label: 'Contact', link: page(contactId) }],
+    links: [
+      { id: 'l1', label: 'About', link: page(aboutId) },
+      { id: 'l2', label: 'Contact', link: page(contactId) }
+    ],
     ctaLabel: 'Book a call',
     ctaLink: page(contactId),
     surface: opts.header?.surface ?? 'background'
@@ -151,7 +204,10 @@ async function bundleSites(sites: Record<string, Map<string, string>>): Promise<
   const src = new Map<string, string>();
   for (const [name, files] of Object.entries(sites)) {
     for (const [path, text] of files) src.set(`\0site/${name}/${path}`, text);
-    src.set(`\0site/${name}/Entry.svelte`, `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`);
+    src.set(
+      `\0site/${name}/Entry.svelte`,
+      `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`
+    );
   }
   const names = Object.keys(sites);
   const entry = [
@@ -181,7 +237,8 @@ async function bundleSites(sites: Record<string, Map<string, string>>): Promise<
           if (id === '\0empty') return '';
           if (id === '\0$app/paths') return 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;';
           if (id === '\0$app/state') return 'export const page = { route: { id: "/" }, url: new URL("https://site.test/") };';
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           const text = src.get(id);
           if (text === undefined) return null;
           return id.endsWith('.svelte') ? compile(text, { filename: id.slice(1), generate: 'client', css: 'injected' }).js.code : text;
@@ -265,7 +322,10 @@ function ratios(s: Sample): Array<[what: string, ratio: number, min: number]> {
   if (s.role === 'primary' || s.role === 'light') {
     const fill = color(s.background);
     expect(fill.a, `${s.label}: an opaque button fill`).toBe(1);
-    out.push(['button edge', contrastBetween(shown(fill), ground), 3], ['button text', contrastBetween(shown(compositeOver(color(s.color), fill)), shown(fill)), 4.5]);
+    out.push(
+      ['button edge', contrastBetween(shown(fill), ground), 3],
+      ['button text', contrastBetween(shown(compositeOver(color(s.color), fill)), shown(fill)), 4.5]
+    );
   }
   if (s.role === 'text' || s.role === 'link' || s.role === 'menu') out.push(['text', contrastBetween(shown(color(s.color)), ground), 4.5]);
   if (s.check) {
@@ -279,7 +339,11 @@ function ratios(s: Sample): Array<[what: string, ratio: number, min: number]> {
 }
 
 const failures = (samples: Sample[]) =>
-  samples.flatMap((s) => ratios(s).filter(([, r, min]) => r < min).map(([what, r, min]) => `${s.label}: ${what} ${r.toFixed(2)}:1 < ${min}:1`));
+  samples.flatMap((s) =>
+    ratios(s)
+      .filter(([, r, min]) => r < min)
+      .map(([what, r, min]) => `${s.label}: ${what} ${r.toFixed(2)}:1 < ${min}:1`)
+  );
 
 /** The samples whose colours are not the ones their ink paints: the focus outline, and a link's or a button fill's colour. */
 function wrongInk(samples: Sample[], c: Colors): string[] {
@@ -306,7 +370,9 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
       'header-dark': exportedSite({ header: { surface: 'inverse' } }),
       // An author's own dark header: the phone menu used to stay cream under the header's light text.
       'header-custom': exportedSite({ header: { root: { base: { background: '#1d2b4f', color: '#ffffff' } } } }),
-      'header-gradient': exportedSite({ header: { root: { base: { background: 'linear-gradient(90deg, #1d2b4f, #14211d)', color: '#ffffff' } } } }),
+      'header-gradient': exportedSite({
+        header: { root: { base: { background: 'linear-gradient(90deg, #1d2b4f, #14211d)', color: '#ffffff' } } }
+      }),
       'header-default': exportedSite({})
     };
     const [bundled, launched] = await Promise.allSettled([
@@ -329,7 +395,8 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
     try {
       const p = await context.newPage();
       await p.route(`${ORIGIN}/**`, (route) => {
-        if (new URL(route.request().url()).pathname === '/site.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+        if (new URL(route.request().url()).pathname === '/site.js')
+          return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
         return route.fulfill({
           contentType: 'text/html; charset=utf-8',
           body: `<!doctype html><html lang="en" class="so-js"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${sites[name].css}</style></head><body><div id="app" style="display: contents"></div><script src="/site.js"></script><script>mountCase(${JSON.stringify(name)})</script></body></html>`
@@ -345,10 +412,15 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
 
   /** Waits out every transition (the theme's reduced-motion rule still runs a 0.01ms one on every property), for at most two seconds. */
   const settle = (p: Page) =>
-    p.evaluate('Promise.race([Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))), new Promise((done) => setTimeout(done, 2000))])');
+    p.evaluate(
+      'Promise.race([Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))), new Promise((done) => setTimeout(done, 2000))])'
+    );
   const byId = (id: string) => `document.querySelector('[data-probe-id="${id}"]')`;
   const sample = async (p: Page, id: string) => (await p.evaluate(`(${SAMPLE_FN})(${byId(id)})`)) as Sample;
-  const label = (p: Page, selector: string, js: string) => p.evaluate(`(() => { const label = ${LABEL_FN}; document.querySelectorAll(${JSON.stringify(selector)}).forEach((el, i) => { ${js} }); })()`);
+  const label = (p: Page, selector: string, js: string) =>
+    p.evaluate(
+      `(() => { const label = ${LABEL_FN}; document.querySelectorAll(${JSON.stringify(selector)}).forEach((el, i) => { ${js} }); })()`
+    );
 
   /** Samples every labelled element: at rest, with its keyboard focus outline, and hovered. */
   async function sampleAll(p: Page): Promise<{ rest: Sample[]; hover: Sample[] }> {
@@ -374,7 +446,10 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
   }
 
   /** Every element focused showed a keyboard outline, at least 2px wide, to measure. */
-  const unoutlined = (samples: Sample[]) => samples.filter((s) => s.outline && !(s.outline.focusVisible && s.outline.style !== 'none' && parseFloat(s.outline.width) >= 2)).map((s) => s.label);
+  const unoutlined = (samples: Sample[]) =>
+    samples
+      .filter((s) => s.outline && !(s.outline.focusVisible && s.outline.style !== 'none' && parseFloat(s.outline.width) >= 2))
+      .map((s) => s.label);
 
   it('reads on every tone: focus outlines, buttons, links and check marks, at rest and on hover, in the colours of their ground', async () => {
     await withPage('sections', 1280, async (p) => {
@@ -422,7 +497,11 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
       const { rest, hover } = await sampleAll(p);
       const colors = sites.sections.colors;
       expect(unoutlined(rest)).toEqual([]);
-      for (const name of [...PLACEMENTS.map((pl) => pl.name), 'footer link']) expect(rest.some((s) => s.label.startsWith(name)), name).toBe(true);
+      for (const name of [...PLACEMENTS.map((pl) => pl.name), 'footer link'])
+        expect(
+          rest.some((s) => s.label.startsWith(name)),
+          name
+        ).toBe(true);
       // The marks measured are drawn: a check mark and its 14% disc.
       for (const s of rest.filter((r) => r.check)) {
         expect(s.check!.content, s.label).not.toBe('none');
@@ -434,7 +513,11 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
       expect(failures(hover)).toEqual([]);
       // A filled button changes colour on hover, wherever it is.
       const resting = new Map(rest.map((s) => [s.id, s]));
-      expect(hover.filter((h) => (h.role === 'primary' || h.role === 'light') && h.background === resting.get(h.id)!.background).map((h) => h.label)).toEqual([]);
+      expect(
+        hover
+          .filter((h) => (h.role === 'primary' || h.role === 'light') && h.background === resting.get(h.id)!.background)
+          .map((h) => h.label)
+      ).toEqual([]);
       expect(rest.filter((s) => s.role === 'light').length).toBeGreaterThanOrEqual(3);
     });
   }, 180_000);
@@ -466,7 +549,9 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
       )) as string[];
       for (const part of ['lead', 'heading', 'question', 'answer']) expect(labelled, part).toContain(`faq.list inverse faq__${part}`);
       await settle(p);
-      const ids = (await p.evaluate(`[...document.querySelectorAll('[data-role="text"][data-probe-id]')].map((el) => el.dataset.probeId)`)) as string[];
+      const ids = (await p.evaluate(
+        `[...document.querySelectorAll('[data-role="text"][data-probe-id]')].map((el) => el.dataset.probeId)`
+      )) as string[];
       const samples: Sample[] = [];
       for (const id of ids) samples.push(await sample(p, id));
       expect(samples.length).toBe(labelled.length);
@@ -499,7 +584,12 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
       expect(hover.find((h) => h.id === current.id)!.current!.fill).toBe(current.current!.fill);
       expect(unoutlined(rest)).toEqual([]);
       // Header links fade to 72% of the header's text colour; their own colour is not the ink.
-      expect(wrongInk(rest.filter((s) => s.role !== 'link'), sites['header-dark'].colors)).toEqual([]);
+      expect(
+        wrongInk(
+          rest.filter((s) => s.role !== 'link'),
+          sites['header-dark'].colors
+        )
+      ).toEqual([]);
       expect(failures(rest)).toEqual([]);
       expect(failures(hover)).toEqual([]);
     });
@@ -517,7 +607,9 @@ describe.skipIf(!browserInstalled)('Foundation colours on dark and brand grounds
         await p.locator('.so-header__nav').waitFor({ state: 'visible' });
         await settle(p);
         const paint = `(el) => { const cs = getComputedStyle(el); return [cs.backgroundColor, cs.backgroundImage, cs.color]; }`;
-        const [headerColor, headerImage, headerText] = (await p.evaluate(`(${paint})(document.querySelector('header.so-header'))`)) as string[];
+        const [headerColor, headerImage, headerText] = (await p.evaluate(
+          `(${paint})(document.querySelector('header.so-header'))`
+        )) as string[];
         const [navColor, navImage] = (await p.evaluate(`(${paint})(document.querySelector('.so-header__nav'))`)) as string[];
         if (background) expect([headerColor, headerText]).toEqual([background, 'rgb(255, 255, 255)']);
         expect([navColor, navImage]).toEqual([headerColor, headerImage]);

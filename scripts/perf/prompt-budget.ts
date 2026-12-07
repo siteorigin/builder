@@ -27,7 +27,10 @@ export interface FirstTurn {
  * The adapter as it is, except that it hands `onFirst` the first request the run gives it, before it sends anything.
  * Later turns (a resend, a nudge, the next step) leave the capture as it was.
  */
-export function capturingFirstTurn(adapter: AgentModelAdapter, onFirst: (request: CanonicalModelRequest, capabilities: ModelCapabilities) => void): AgentModelAdapter {
+export function capturingFirstTurn(
+  adapter: AgentModelAdapter,
+  onFirst: (request: CanonicalModelRequest, capabilities: ModelCapabilities) => void
+): AgentModelAdapter {
   let seen = false;
   return {
     capabilities: () => adapter.capabilities(),
@@ -64,7 +67,14 @@ export function firstTurnBudget(turn: FirstTurn): Record<string, Measured> {
 /** One streamed `/chat/completions` reply that ends the run: plain text for native tool calling, the finish action for constrained JSON. */
 export function finalChatReply(text: string, constrained: boolean): Response {
   const content = constrained ? JSON.stringify({ brief_status: 'Done', action: { tool: 'finish', args: { message: text } } }) : text;
-  const chunk = (delta: Record<string, unknown>, finish: string | null = null) => ({ id: 'chatcmpl-bench', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] });
+  const chunk = (delta: Record<string, unknown>, finish: string | null = null) => ({
+    id: 'chatcmpl-bench',
+    object: 'chat.completion.chunk',
+    choices: [{ index: 0, delta, finish_reason: finish }]
+  });
   const frames = [chunk({ role: 'assistant' }), chunk({ content }), chunk({}, 'stop')];
-  return new Response(frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join('') + 'data: [DONE]\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  return new Response(frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join('') + 'data: [DONE]\n\n', {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' }
+  });
 }

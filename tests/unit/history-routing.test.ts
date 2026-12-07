@@ -3,7 +3,15 @@ import { focusedSurface, forwardedKeyRuns, historyOwner, menuHistoryOwner, type 
 import { menuKeyCopy } from '../../src/main/history-keys';
 import { keyboardLeavesPage } from '../../src/renderer/src/lib/clip-keys';
 
-const ctx = (over: Partial<HistoryContext> = {}): HistoryContext => ({ editor: true, mode: 'edit', inlineEdit: false, frameText: false, overlay: false, focus: 'other', ...over });
+const ctx = (over: Partial<HistoryContext> = {}): HistoryContext => ({
+  editor: true,
+  mode: 'edit',
+  inlineEdit: false,
+  frameText: false,
+  overlay: false,
+  focus: 'other',
+  ...over
+});
 const visitor = ctx({ mode: 'preview', focus: 'canvas' });
 /** What Edit → Undo does, chosen from the menu (`click`) and reached by its key (`key`). */
 const menu = (c: HistoryContext) => ({ click: menuHistoryOwner(c, false), key: menuHistoryOwner(c, true) });
@@ -71,7 +79,8 @@ describe('undo and redo routing', () => {
     const canvas = ctx({ focus: 'canvas' });
     for (const key of ['Delete', 'Backspace']) expect(forwardedKeyRuns(canvas, key, false)).toBe(false);
     // Shift or Alt held is still Delete to the editor (only Cmd/Ctrl makes another key), and is still not the page's to run.
-    for (const askAi of [false, true]) for (const key of ['Delete', 'Backspace']) expect(forwardedKeyRuns(canvas, key, false, askAi)).toBe(false);
+    for (const askAi of [false, true])
+      for (const key of ['Delete', 'Backspace']) expect(forwardedKeyRuns(canvas, key, false, askAi)).toBe(false);
     // The editor's other keys still run from there, and so do Cmd/Ctrl with these two (none is a shortcut of the editor's).
     for (const key of ['z', 'd', 'c', 'v', 'g']) expect(forwardedKeyRuns(canvas, key, true)).toBe(true);
     expect(forwardedKeyRuns(canvas, 'Escape', false)).toBe(true);
@@ -85,9 +94,20 @@ describe('undo and redo routing', () => {
     // No pick: Enter or Escape ended an edit of the page's text, which kept the focus.
     expect(keyboardLeavesPage(at)).toBe(true);
     // A pick from the keyboard, one that selected nothing, and one held for a save and taken later.
-    for (const p of [{ ...pick, pointer: false }, { ...pick, pointer: undefined }, { ...pick, pointer: 'true' }, { ...pick, picked: false }, { ...pick, held: true }]) expect(keyboardLeavesPage(at, p)).toBe(false);
+    for (const p of [
+      { ...pick, pointer: false },
+      { ...pick, pointer: undefined },
+      { ...pick, pointer: 'true' },
+      { ...pick, picked: false },
+      { ...pick, held: true }
+    ])
+      expect(keyboardLeavesPage(at, p)).toBe(false);
     // Nothing once the page no longer has the keyboard (Layers or another panel does), in Preview, or while its text is edited.
-    for (const a of [{ ...at, frameFocused: false }, { ...at, mode: 'preview' }, { ...at, inlineEdit: true }]) {
+    for (const a of [
+      { ...at, frameFocused: false },
+      { ...at, mode: 'preview' },
+      { ...at, inlineEdit: true }
+    ]) {
       expect(keyboardLeavesPage(a, pick)).toBe(false);
       expect(keyboardLeavesPage(a)).toBe(false);
     }
@@ -127,11 +147,13 @@ describe('undo and redo routing', () => {
   });
 
   it('keeps text history in the editor’s own fields, a dialog’s and Welcome’s', () => {
-    for (const c of [ctx({ focus: 'text' }), ctx({ focus: 'text', overlay: true }), ctx({ focus: 'text', editor: false })]) expect(menu(c)).toEqual({ click: 'text', key: 'text' });
+    for (const c of [ctx({ focus: 'text' }), ctx({ focus: 'text', overlay: true }), ctx({ focus: 'text', editor: false })])
+      expect(menu(c)).toEqual({ click: 'text', key: 'text' });
   });
 
   it('does nothing where neither history applies', () => {
-    for (const c of [ctx({ overlay: true }), ctx({ focus: 'frame' }), ctx({ editor: false }), ctx({ editor: false, focus: 'canvas' })]) expect(menu(c)).toEqual({ click: 'none', key: 'none' });
+    for (const c of [ctx({ overlay: true }), ctx({ focus: 'frame' }), ctx({ editor: false }), ctx({ editor: false, focus: 'canvas' })])
+      expect(menu(c)).toEqual({ click: 'none', key: 'none' });
     expect(forwardedKeyRuns(ctx({ focus: 'other' }), 'z', true)).toBe(false);
     expect(forwardedKeyRuns(ctx({ editor: false, focus: 'canvas' }), 'z', true)).toBe(false);
   });
@@ -148,7 +170,8 @@ describe('undo and redo routing', () => {
     const el = (tagName: string, extra: Record<string, unknown> = {}) => ({ tagName, ...extra });
     expect(focusedSurface(null)).toBe('other');
     expect(focusedSurface(undefined)).toBe('other');
-    for (const type of ['text', 'search', 'email', 'url', 'tel', 'password', 'number', undefined]) expect(focusedSurface(el('INPUT', { type }))).toBe('text');
+    for (const type of ['text', 'search', 'email', 'url', 'tel', 'password', 'number', undefined])
+      expect(focusedSurface(el('INPUT', { type }))).toBe('text');
     expect(focusedSurface(el('TEXTAREA'))).toBe('text');
     expect(focusedSurface(el('DIV', { isContentEditable: true }))).toBe('text');
     // A select, a checkbox or a colour well is an authoring control: Undo there is the project's.

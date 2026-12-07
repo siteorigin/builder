@@ -12,7 +12,8 @@ export const askAiHint = (): string => shortcutHint(askAiBinding());
  * Whether a key press is Edit with AI's, wherever the author has put it (#750). With AI features off (#3385) no press
  * is: the key passes on to whatever else has it.
  */
-export const isAskAiKey = (k: ShortcutChord): boolean => aiFeaturesOn(getState()) && matchesShortcut(k, askAiBinding(), api.platform === 'darwin');
+export const isAskAiKey = (k: ShortcutChord): boolean =>
+  aiFeaturesOn(getState()) && matchesShortcut(k, askAiBinding(), api.platform === 'darwin');
 
 /**
  * Edit with AI's key for menus, tooltips and hints: `hint` the Mac way (`⇧⌘L`, for `shortcutLabel` or a menu's

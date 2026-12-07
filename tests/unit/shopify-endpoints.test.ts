@@ -7,13 +7,37 @@
  * address follows a switch of store, and a private token for the other store goes first; a token is only ever saved
  * beside the store it was tested with; disconnecting takes away only what was installed and is unchanged.
  */
-import { existsSync, mkdirSync, mkdtempSync, promises as fsPromises, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsPromises,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ENV_NAMES_FILE, LOCAL_ENV_FILE } from '@shared/endpoint-env';
-import { SHOPIFY_DOMAIN_ENV, SHOPIFY_ENDPOINTS, SHOPIFY_ENV_NAMES, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyEndpointFile, shopifyEndpointText } from '@shared/shopify-setup';
-import { installShopifyEndpoints, removeShopifyEndpoints, setShopifyEndpointsStore, setShopifyPrivateToken, shopifyEndpointsState } from '../../src/main/project/shopify-endpoints';
+import {
+  SHOPIFY_DOMAIN_ENV,
+  SHOPIFY_ENDPOINTS,
+  SHOPIFY_ENV_NAMES,
+  SHOPIFY_PRIVATE_TOKEN_ENV,
+  shopifyEndpointFile,
+  shopifyEndpointText
+} from '@shared/shopify-setup';
+import {
+  installShopifyEndpoints,
+  removeShopifyEndpoints,
+  setShopifyEndpointsStore,
+  setShopifyPrivateToken,
+  shopifyEndpointsState
+} from '../../src/main/project/shopify-endpoints';
 import { changeEndpointVariable, readLocalEnvValue, readLocalEnvValues } from '../../src/main/project/endpoint-env';
 import { endpointDiagnostics } from '../../src/main/project/agent-endpoints';
 
@@ -30,7 +54,8 @@ const temp = () => {
 };
 const open = async (w: () => Promise<void>) => (await w(), true);
 const shut = async () => false;
-const declared = (dir: string) => (existsSync(join(dir, ENV_NAMES_FILE)) ? (JSON.parse(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8')) as string[]) : []);
+const declared = (dir: string) =>
+  existsSync(join(dir, ENV_NAMES_FILE)) ? (JSON.parse(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8')) as string[]) : [];
 
 describe('the endpoints’ text', () => {
   it('is a thin route of the site’s own, reading only the variables installed with it, which the Endpoints editor marks nothing in', () => {
@@ -47,7 +72,11 @@ describe('the endpoints’ text', () => {
       // Without the variables declared, the editor says what it reads that is not.
       expect(endpointDiagnostics('ts', text, []).length).toBeGreaterThan(0);
     }
-    expect(FILES).toEqual(['src/routes/api/shopify/products/+server.ts', 'src/routes/api/shopify/product/+server.ts', 'src/routes/api/shopify/cart/+server.ts']);
+    expect(FILES).toEqual([
+      'src/routes/api/shopify/products/+server.ts',
+      'src/routes/api/shopify/product/+server.ts',
+      'src/routes/api/shopify/cart/+server.ts'
+    ]);
   });
 });
 
@@ -73,7 +102,14 @@ describe('installing the endpoints', () => {
     walk('');
     expect(holding).toEqual([LOCAL_ENV_FILE]);
     expect(JSON.stringify(r)).not.toContain(PRIVATE_TOKEN);
-    expect(await shopifyEndpointsState(dir)).toEqual({ installed: FILES, changed: [], missing: [], local: { [SHOPIFY_DOMAIN_ENV]: true, [SHOPIFY_PRIVATE_TOKEN_ENV]: true }, domain: DOMAIN, declared: true });
+    expect(await shopifyEndpointsState(dir)).toEqual({
+      installed: FILES,
+      changed: [],
+      missing: [],
+      local: { [SHOPIFY_DOMAIN_ENV]: true, [SHOPIFY_PRIVATE_TOKEN_ENV]: true },
+      domain: DOMAIN,
+      declared: true
+    });
   });
 
   it('declares the private token with no value when none is given', async () => {
@@ -104,7 +140,10 @@ describe('installing the endpoints', () => {
     await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, declare: true, value: 'mine.myshopify.com' }, open);
     await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, declare: true, value: 'shpss_theirs' }, open);
     const env = readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8');
-    expect(await installShopifyEndpoints(dir, { domain: DOMAIN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('already used by this project’s own code') });
+    expect(await installShopifyEndpoints(dir, { domain: DOMAIN }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('already used by this project’s own code')
+    });
     expect(readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8')).toBe(env);
     expect(existsSync(join(dir, FILES[0]))).toBe(false);
   });
@@ -121,7 +160,10 @@ describe('installing the endpoints', () => {
       return r;
     });
     try {
-      expect(await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('turned up') });
+      expect(await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open)).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('turned up')
+      });
     } finally {
       spy.mockRestore();
     }
@@ -131,8 +173,14 @@ describe('installing the endpoints', () => {
     expect(declared(dir)).toEqual([]);
     expect((await shopifyEndpointsState(dir)).installed).toEqual(FILES.slice(0, 2));
     rmSync(cart);
-    expect(await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open)).toEqual({ ok: true, files: [FILES[2]] });
-    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: DOMAIN, [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN });
+    expect(await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open)).toEqual({
+      ok: true,
+      files: [FILES[2]]
+    });
+    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({
+      [SHOPIFY_DOMAIN_ENV]: DOMAIN,
+      [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN
+    });
   });
 
   it('never leaves a token beside an address it is not for, whichever write of .env fails', async () => {
@@ -145,11 +193,15 @@ describe('installing the endpoints', () => {
       const rename = fsPromises.rename.bind(fsPromises);
       let writes = 0;
       const spy = vi.spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
-        if (basename(String(to)) === LOCAL_ENV_FILE && ++writes === failing) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+        if (basename(String(to)) === LOCAL_ENV_FILE && ++writes === failing)
+          throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
         return rename(from, to);
       });
       try {
-        expect(await installShopifyEndpoints(dir, { domain: 'riverside.myshopify.com', privateToken: NEW_TOKEN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('Install again to finish') });
+        expect(await installShopifyEndpoints(dir, { domain: 'riverside.myshopify.com', privateToken: NEW_TOKEN }, open)).toMatchObject({
+          ok: false,
+          message: expect.stringContaining('Install again to finish')
+        });
       } finally {
         spy.mockRestore();
       }
@@ -157,13 +209,24 @@ describe('installing the endpoints', () => {
       const env = await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV]);
       expect(`${env[SHOPIFY_DOMAIN_ENV]} ${env[SHOPIFY_PRIVATE_TOKEN_ENV]}`, `write ${failing} failed`).toBe(left[failing - 1]);
       // Installing again finishes it.
-      expect(await installShopifyEndpoints(dir, { domain: 'riverside.myshopify.com', privateToken: NEW_TOKEN }, open)).toMatchObject({ ok: true });
-      expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: 'riverside.myshopify.com', [SHOPIFY_PRIVATE_TOKEN_ENV]: NEW_TOKEN });
+      expect(await installShopifyEndpoints(dir, { domain: 'riverside.myshopify.com', privateToken: NEW_TOKEN }, open)).toMatchObject({
+        ok: true
+      });
+      expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({
+        [SHOPIFY_DOMAIN_ENV]: 'riverside.myshopify.com',
+        [SHOPIFY_PRIVATE_TOKEN_ENV]: NEW_TOKEN
+      });
       // Back to the first store for the next round.
       await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open);
     }
     // A token made from another variable is kept for its store all the same: it goes when the endpoints change store.
-    writeFileSync(join(dir, LOCAL_ENV_FILE), readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8').replace(`${SHOPIFY_PRIVATE_TOKEN_ENV}=${PRIVATE_TOKEN}`, `${SHOPIFY_PRIVATE_TOKEN_ENV}=\${OTHER_SECRET}`));
+    writeFileSync(
+      join(dir, LOCAL_ENV_FILE),
+      readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8').replace(
+        `${SHOPIFY_PRIVATE_TOKEN_ENV}=${PRIVATE_TOKEN}`,
+        `${SHOPIFY_PRIVATE_TOKEN_ENV}=\${OTHER_SECRET}`
+      )
+    );
     expect(readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8')).toContain('=${OTHER_SECRET}');
     expect(await installShopifyEndpoints(dir, { domain: 'riverside.myshopify.com' }, open)).toMatchObject({ ok: true });
     expect(readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8')).not.toContain('OTHER_SECRET');
@@ -171,7 +234,10 @@ describe('installing the endpoints', () => {
     // No address left at all (removed by hand): the token kept is for no store this one can be sure of, so it goes too.
     await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, value: null }, open);
     expect(await installShopifyEndpoints(dir, { domain: 'riverside.myshopify.com' }, open)).toMatchObject({ ok: true });
-    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: 'riverside.myshopify.com', [SHOPIFY_PRIVATE_TOKEN_ENV]: null });
+    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({
+      [SHOPIFY_DOMAIN_ENV]: 'riverside.myshopify.com',
+      [SHOPIFY_PRIVATE_TOKEN_ENV]: null
+    });
   });
 
   it('takes away a file it could not finish writing, so installing again makes it', async () => {
@@ -194,7 +260,12 @@ describe('installing the endpoints', () => {
       spy.mockRestore();
     }
     expect(existsSync(join(dir, FILES[1]))).toBe(false);
-    expect(await shopifyEndpointsState(dir)).toMatchObject({ installed: [FILES[0]], changed: [], missing: FILES.slice(1), declared: false });
+    expect(await shopifyEndpointsState(dir)).toMatchObject({
+      installed: [FILES[0]],
+      changed: [],
+      missing: FILES.slice(1),
+      declared: false
+    });
     expect(await installShopifyEndpoints(dir, { domain: DOMAIN }, open)).toEqual({ ok: true, files: FILES.slice(1) });
     expect(await shopifyEndpointsState(dir)).toMatchObject({ installed: FILES, declared: true });
     // A variable they read undeclared: the state says so, and installing again declares it.
@@ -215,21 +286,30 @@ describe('installing the endpoints', () => {
     expect(existsSync(join(dir, FILES[0]))).toBe(false);
     expect(declared(dir)).toEqual([]);
     expect(existsSync(join(dir, LOCAL_ENV_FILE))).toBe(false);
-    expect(await installShopifyEndpoints(temp(), { domain: DOMAIN }, shut)).toEqual({ ok: false, message: 'The project can’t be changed here now.' });
+    expect(await installShopifyEndpoints(temp(), { domain: DOMAIN }, shut)).toEqual({
+      ok: false,
+      message: 'The project can’t be changed here now.'
+    });
   });
 
   it('is refused where the developer declares the project’s variables themselves', async () => {
     const dir = temp();
     mkdirSync(join(dir, 'src'), { recursive: true });
     writeFileSync(join(dir, 'src/env.ts'), 'export const variables = {};\n');
-    expect(await installShopifyEndpoints(dir, { domain: DOMAIN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('declares its variables itself') });
+    expect(await installShopifyEndpoints(dir, { domain: DOMAIN }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('declares its variables itself')
+    });
     expect(existsSync(join(dir, FILES[0]))).toBe(false);
   });
 
   it('is refused where a public variable is made from the private token', async () => {
     const dir = temp();
     await changeEndpointVariable(dir, { name: 'PUBLIC_LEAK', declare: true, value: `\${${SHOPIFY_PRIVATE_TOKEN_ENV}}` }, open);
-    expect(await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('PUBLIC_LEAK') });
+    expect(await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('PUBLIC_LEAK')
+    });
     expect(existsSync(join(dir, FILES[0]))).toBe(false);
   });
 });
@@ -251,22 +331,34 @@ describe('after the endpoints are installed', () => {
   it('saves a private token only beside the store it was tested with, and never where a public variable is made from it', async () => {
     const dir = temp();
     await installShopifyEndpoints(dir, { domain: DOMAIN }, open);
-    expect(await setShopifyPrivateToken(dir, { domain: 'riverside.myshopify.com', token: PRIVATE_TOKEN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('another store') });
+    expect(await setShopifyPrivateToken(dir, { domain: 'riverside.myshopify.com', token: PRIVATE_TOKEN }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('another store')
+    });
     expect(await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV)).toBeNull();
     // A public variable made from it since the install: refused, and .env left as it was.
     await changeEndpointVariable(dir, { name: 'PUBLIC_LEAK', declare: true, value: `\${${SHOPIFY_PRIVATE_TOKEN_ENV}}` }, open);
     const env = readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8');
-    expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('PUBLIC_LEAK') });
+    expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('PUBLIC_LEAK')
+    });
     expect(readFileSync(join(dir, LOCAL_ENV_FILE), 'utf8')).toBe(env);
     await changeEndpointVariable(dir, { name: 'PUBLIC_LEAK', declare: false, value: null }, open);
     expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
     expect(await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV)).toBe(PRIVATE_TOKEN);
     expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: null }, open)).toEqual({ ok: true, changed: true });
     expect(await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV)).toBeNull();
-    expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, shut)).toEqual({ ok: false, message: 'The project can’t be changed here now.' });
+    expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, shut)).toEqual({
+      ok: false,
+      message: 'The project can’t be changed here now.'
+    });
     // Nor where a local file the preview reads in place of .env sets it.
     writeFileSync(join(dir, '.env.local'), `${SHOPIFY_PRIVATE_TOKEN_ENV}=shpss_local\n`);
-    expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('.env.local') });
+    expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('.env.local')
+    });
     expect(await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV)).toBeNull();
     rmSync(join(dir, '.env.local'));
     // Removing one goes by the same store: not the token of a store .env names in place of this one.
@@ -282,7 +374,10 @@ describe('after the endpoints are installed', () => {
     await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, value: null }, open);
     expect(await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV)).toBeNull();
     expect(await setShopifyPrivateToken(dir, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
-    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: DOMAIN, [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN });
+    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({
+      [SHOPIFY_DOMAIN_ENV]: DOMAIN,
+      [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN
+    });
     // Taking a token away names no store that was not named before it.
     const other = temp();
     await installShopifyEndpoints(other, { domain: DOMAIN }, open);
@@ -296,7 +391,10 @@ describe('after the endpoints are installed', () => {
     const written = await readLocalEnvValue(spaced, SHOPIFY_DOMAIN_ENV);
     expect(written?.trim().toLowerCase()).toBe(DOMAIN);
     expect(await setShopifyPrivateToken(spaced, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
-    expect(await readLocalEnvValues(spaced, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: written, [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN });
+    expect(await readLocalEnvValues(spaced, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({
+      [SHOPIFY_DOMAIN_ENV]: written,
+      [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN
+    });
     // The same token again where its store was not named yet names it, and says it changed, so the preview restarts.
     const retried = temp();
     await installShopifyEndpoints(retried, { domain: DOMAIN }, open);
@@ -316,7 +414,10 @@ describe('after the endpoints are installed', () => {
     await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: PRIVATE_TOKEN }, open);
     expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(true);
     // One made from another variable is one, as the endpoints read it.
-    writeFileSync(join(dir, '.env'), `SHOPIFY_STORE_DOMAIN=${DOMAIN}\nKEPT_TOKEN=${PRIVATE_TOKEN}\nSHOPIFY_STOREFRONT_PRIVATE_TOKEN=\${KEPT_TOKEN}\n`);
+    writeFileSync(
+      join(dir, '.env'),
+      `SHOPIFY_STORE_DOMAIN=${DOMAIN}\nKEPT_TOKEN=${PRIVATE_TOKEN}\nSHOPIFY_STOREFRONT_PRIVATE_TOKEN=\${KEPT_TOKEN}\n`
+    );
     expect((await shopifyEndpointsState(dir)).local[SHOPIFY_PRIVATE_TOKEN_ENV]).toBe(true);
   });
 
@@ -325,8 +426,14 @@ describe('after the endpoints are installed', () => {
     await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, declare: true, value: 'mine.myshopify.com' }, open);
     await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, declare: true, value: 'shpss_mine' }, open);
     expect(await setShopifyEndpointsStore(dir, { domain: DOMAIN }, open)).toEqual({ ok: true, tokenRemoved: false });
-    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: 'mine.myshopify.com', [SHOPIFY_PRIVATE_TOKEN_ENV]: 'shpss_mine' });
-    expect(await setShopifyPrivateToken(dir, { domain: 'mine.myshopify.com', token: null }, open)).toMatchObject({ ok: false, message: expect.stringContaining('Install the Shopify endpoints first') });
+    expect(await readLocalEnvValues(dir, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({
+      [SHOPIFY_DOMAIN_ENV]: 'mine.myshopify.com',
+      [SHOPIFY_PRIVATE_TOKEN_ENV]: 'shpss_mine'
+    });
+    expect(await setShopifyPrivateToken(dir, { domain: 'mine.myshopify.com', token: null }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Install the Shopify endpoints first')
+    });
   });
 
   it('writes nothing when the fence’s check finds the store changed meanwhile', async () => {
@@ -334,7 +441,10 @@ describe('after the endpoints are installed', () => {
     const changed = async () => {
       throw new Error('The site’s Shopify store changed meanwhile, so nothing was written. Try again.');
     };
-    expect(await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, changed)).toEqual({ ok: false, message: expect.stringContaining('changed meanwhile') });
+    expect(await installShopifyEndpoints(dir, { domain: DOMAIN, privateToken: PRIVATE_TOKEN }, changed)).toEqual({
+      ok: false,
+      message: expect.stringContaining('changed meanwhile')
+    });
     expect(existsSync(join(dir, LOCAL_ENV_FILE))).toBe(false);
     expect(existsSync(join(dir, FILES[0]))).toBe(false);
   });
@@ -367,7 +477,10 @@ describe('after the endpoints are installed', () => {
     expect(await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV)).toBe(DOMAIN);
     expect(await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV)).toBe(PRIVATE_TOKEN);
     // Installing over it is refused too, and leaves it as it is.
-    expect(await installShopifyEndpoints(dir, { domain: DOMAIN }, open)).toMatchObject({ ok: false, message: expect.stringContaining('is not the endpoint Site settings installs') });
+    expect(await installShopifyEndpoints(dir, { domain: DOMAIN }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('is not the endpoint Site settings installs')
+    });
     expect(readFileSync(join(dir, FILES[2]), 'utf8')).toBe(edited);
   });
 });

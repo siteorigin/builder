@@ -58,7 +58,12 @@ async function region(name) {
     const box = await win.locator('.modal').first().boundingBox();
     if (!box) throw new Error('no dialog to crop');
     const pad = 24;
-    return { x: Math.max(0, Math.round(box.x - pad)), y: Math.max(0, Math.round(box.y - pad)), width: Math.round(box.width + pad * 2), height: Math.round(box.height + pad * 2) };
+    return {
+      x: Math.max(0, Math.round(box.x - pad)),
+      y: Math.max(0, Math.round(box.y - pad)),
+      width: Math.round(box.width + pad * 2),
+      height: Math.round(box.height + pad * 2)
+    };
   }
   throw new Error(`unknown region ${name}`);
 }
@@ -76,7 +81,11 @@ async function shot(state, check, { themes = BOTH, area = 'dialog', keepPointer 
         for (const a of document.getAnimations()) a instanceof CSSTransition ? a.finish() : (a.pause(), (a.currentTime = 0));
       });
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) await win.screenshot({ path: join(OUT, `${state}--${theme}.failed.jpg`), type: 'jpeg' });
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
@@ -88,7 +97,7 @@ async function shot(state, check, { themes = BOTH, area = 'dialog', keepPointer 
 }
 
 const escape = async (n = 1) => {
-  for (let i = 0; i < n; i++) await win.keyboard.press('Escape'), await pause(150);
+  for (let i = 0; i < n; i++) (await win.keyboard.press('Escape'), await pause(150));
 };
 async function clearNotices() {
   for (let i = 0; i < 10; i++) {
@@ -107,10 +116,19 @@ await app.evaluate(({ ipcMain, BrowserWindow }) => {
   globalThis.__joinState = { phase: 'idle', ended: null };
   globalThis.__joinHost = null;
   globalThis.__joinSend = send;
-  for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply']) ipcMain.removeHandler(ch);
+  for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply'])
+    ipcMain.removeHandler(ch);
   ipcMain.handle('remote:state', () => globalThis.__joinState);
   ipcMain.handle('remote:join', (_e, opts) => {
-    globalThis.__joinState = { phase: 'joining', joinId: `join-${Date.now()}`, relayUrl: 'https://siteorigin.link', roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe', displayName: opts.displayName, hostConnected: false, reconnecting: false };
+    globalThis.__joinState = {
+      phase: 'joining',
+      joinId: `join-${Date.now()}`,
+      relayUrl: 'https://siteorigin.link',
+      roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe',
+      displayName: opts.displayName,
+      hostConnected: false,
+      reconnecting: false
+    };
     send('remote:state', globalThis.__joinState);
     return { ok: true, state: globalThis.__joinState };
   });
@@ -132,7 +150,8 @@ async function remote(patch) {
   }, patch);
   await pause(300);
 }
-const presence = (p) => app.evaluate((_m, v) => globalThis.__joinSend('remote:presence', { ...v, joinId: globalThis.__joinState.joinId }), p);
+const presence = (p) =>
+  app.evaluate((_m, v) => globalThis.__joinSend('remote:presence', { ...v, joinId: globalThis.__joinState.joinId }), p);
 const openJoin = async () => {
   await win.evaluate(() => window.dispatchEvent(new CustomEvent('builder-command', { detail: 'join-live' })));
   await win.locator('.modal .join-live').waitFor();
@@ -147,7 +166,10 @@ const ask = () => dialog.getByRole('button', { name: 'Ask to join' }).click();
 
 // ---- A project of this computer's, open: what joining closes first; its documents stand in for the host's ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await pause(2500);
 const hostState = await win.evaluate(async () => (await window.builder.project.snapshot()).state);
@@ -233,7 +255,10 @@ await pause(300);
 await remote(admitted());
 await win.waitForSelector('.editor .toolbar .remote-pill');
 await pause(800);
-await presence({ host: { pageId: pageIds[0], viewportWidth: 1280, selection: null, previewPath: '/' }, guests: { g2: { pageId: pageIds[1] ?? pageIds[0], viewportWidth: 1280, selection: null, previewPath: '/' } } });
+await presence({
+  host: { pageId: pageIds[0], viewportWidth: 1280, selection: null, previewPath: '/' },
+  guests: { g2: { pageId: pageIds[1] ?? pageIds[0], viewportWidth: 1280, selection: null, previewPath: '/' } }
+});
 await pause(400);
 await shot('tb-live', '.toolbar .remote-pill', { area: 'toolbar' });
 await shot('window-live', '.toolbar .remote-pill', { area: 'window', themes: ['light'] });
@@ -278,7 +303,13 @@ await pause(500);
 // A press of Leave session: what it does first. A question is captured; leaving at once shows where it lands.
 await win.locator('.toolbar .remote-leave').click();
 await pause(600);
-if (await win.locator('.modal').first().isVisible().catch(() => false)) {
+if (
+  await win
+    .locator('.modal')
+    .first()
+    .isVisible()
+    .catch(() => false)
+) {
   await shot('leave-press', '.modal', { area: 'window' });
 } else {
   await win.mouse.move(24, H - 60);

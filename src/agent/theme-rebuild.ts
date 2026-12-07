@@ -48,7 +48,8 @@ export function rebuildBrief(state: ProjectState, def: ComponentDefinition, scal
 /** The whole of a rebuild run's instructions: what it builds, how, what it leaves alone, and the original. */
 export function rebuildPrompt(brief: RebuildBrief): string {
   const name = JSON.stringify(brief.name);
-  const readKey = 'definitionId' in brief.readBy ? `definitionId "${brief.readBy.definitionId}"` : `componentId "${brief.readBy.componentId}"`;
+  const readKey =
+    'definitionId' in brief.readBy ? `definitionId "${brief.readBy.definitionId}"` : `componentId "${brief.readBy.componentId}"`;
   return `You are the website editing assistant inside SiteOrigin Builder, a desktop website editor. The author chose Make it my own on the theme component ${name} (definitionId "${brief.definitionId}", componentId "${brief.componentId}"): rebuild it as a new managed component of their own that matches it, with the change their message asks for (none: match it as it is). The theme's code can't be changed or copied without Developer mode, so the new component is a managed design, built with the tools.
 
 How to rebuild it:
@@ -76,7 +77,9 @@ export function rebuildCheckSteps(definitionId: string): ComponentPreviewStep[] 
 const WIDTH_NAMES: Record<number, string> = { [INSPECT_WIDTHS.phone]: 'phone', [INSPECT_WIDTHS.desktop]: 'desktop' };
 const widthName = (w: number) => `${WIDTH_NAMES[w] ?? `${w}px`} width (${w}px)`;
 const cut = (s: unknown, max = 200) => {
-  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  const t = String(s ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
 
@@ -85,7 +88,11 @@ const cut = (s: unknown, max = 200) => {
  * the model to fix (`problems`), and the card's row once it shows at both widths. A width that was never measured is
  * a problem too: a design is kept only once both have shown it.
  */
-export function rebuildCheckFindings(name: string, definitionId: string, results: readonly ComponentPreviewResult[]): { problems: string[]; row: ChatCheck } {
+export function rebuildCheckFindings(
+  name: string,
+  definitionId: string,
+  results: readonly ComponentPreviewResult[]
+): { problems: string[]; row: ChatCheck } {
   const problems: string[] = [];
   for (const [i, step] of rebuildCheckSteps(definitionId).entries()) {
     const r = results[i];
@@ -102,7 +109,10 @@ export function rebuildCheckFindings(name: string, definitionId: string, results
     const report = (r.report && typeof r.report === 'object' ? r.report : {}) as { issues?: unknown; runtimeErrors?: unknown };
     const errors = Array.isArray(report.runtimeErrors) ? report.runtimeErrors : [];
     if (errors.length) problems.push(`It stopped with an error at ${at}: ${cut(errors[0])}`);
-    const wide = (Array.isArray(report.issues) ? report.issues : []).find((x): x is { kind: string; message?: unknown } => !!x && typeof x === 'object' && (x as { kind?: unknown }).kind === 'horizontal-overflow');
+    const wide = (Array.isArray(report.issues) ? report.issues : []).find(
+      (x): x is { kind: string; message?: unknown } =>
+        !!x && typeof x === 'object' && (x as { kind?: unknown }).kind === 'horizontal-overflow'
+    );
     if (wide) problems.push(`It is wider than the screen at ${at}: ${cut(wide.message ?? 'the page scrolls sideways.')}`);
   }
   return {

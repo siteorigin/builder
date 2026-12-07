@@ -1,8 +1,28 @@
 import './ColorPick.css';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent
+} from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Link2, Pipette } from 'lucide-react';
-import { colorFromPicker, colorWithAlpha, hsvToRgb, paintableColor, retirePicks, rgbToHsv, toHex6, type Hsva, type Rgba, type SentPick } from '@shared/color';
+import {
+  colorFromPicker,
+  colorWithAlpha,
+  hsvToRgb,
+  paintableColor,
+  retirePicks,
+  rgbToHsv,
+  toHex6,
+  type Hsva,
+  type Rgba,
+  type SentPick
+} from '@shared/color';
 import { resolveCssColor } from '../lib/color';
 import { pickGate, type PickGate } from '../lib/pick-gate';
 import { getState } from '../store';
@@ -27,7 +47,8 @@ export interface ColorPreset {
 const pct = (n: number) => Math.round(n * 100);
 /** An opacity as people read it: whole percent, with one decimal where rounding would hide it (55.7%, 99.6%). */
 const pctText = (a: number) => String(Math.round(a * 1000) / 10);
-const css = (c: Rgba) => `rgb(${Math.round(c.r)} ${Math.round(c.g)} ${Math.round(c.b)}${c.a < 1 ? ` / ${Math.round(c.a * 1000) / 1000}` : ''})`;
+const css = (c: Rgba) =>
+  `rgb(${Math.round(c.r)} ${Math.round(c.g)} ${Math.round(c.b)}${c.a < 1 ? ` / ${Math.round(c.a * 1000) / 1000}` : ''})`;
 
 /**
  * How a colour is painted in a swatch: as itself over the checker, and when it is see-through, split on the diagonal
@@ -39,7 +60,9 @@ export function swatchPaint(value: string): CSSProperties | undefined {
   if (/gradient\(/i.test(value)) return { '--paint': value } as CSSProperties;
   const c = resolveCssColor(value);
   if (!c || c.a >= 1) return { '--paint': `linear-gradient(${value}, ${value})` } as CSSProperties;
-  return { '--paint': `linear-gradient(to bottom right, ${css({ ...c, a: 1 })} 50%, transparent 50%), linear-gradient(${value}, ${value})` } as CSSProperties;
+  return {
+    '--paint': `linear-gradient(to bottom right, ${css({ ...c, a: 1 })} 50%, transparent 50%), linear-gradient(${value}, ${value})`
+  } as CSSProperties;
 }
 
 /** The well's fill: the colour itself as its background colour (over the well's checker), split with its opaque colour when it is see-through. */
@@ -47,7 +70,9 @@ function wellPaint(value: string): CSSProperties | undefined {
   if (!paintableColor(value)) return undefined;
   if (/gradient\(/i.test(value)) return { backgroundImage: value };
   const c = resolveCssColor(value);
-  return c && c.a < 1 ? { backgroundColor: value, backgroundImage: `linear-gradient(to bottom right, ${css({ ...c, a: 1 })} 50%, transparent 50%)` } : { backgroundColor: value };
+  return c && c.a < 1
+    ? { backgroundColor: value, backgroundImage: `linear-gradient(to bottom right, ${css({ ...c, a: 1 })} 50%, transparent 50%)` }
+    : { backgroundColor: value };
 }
 
 /** How see-through a colour is, in words, or nothing for an opaque one: "55% opacity". */
@@ -157,7 +182,11 @@ export function ColorPick({
     const alpha = typeof next === 'string' || (!withAlpha && was && Math.abs(was.a - next.a) < 1e-6) ? undefined : next.a;
     // Only the opacity moved: the colour is kept exactly as written (a wide-gamut oklch() stays itself).
     const alphaOnly = typeof next !== 'string' && alpha !== undefined && !!was && toHex6(hsvToRgb(next)) === toHex6(was);
-    const text = typeof next === 'string' ? next : ((alphaOnly && colorWithAlpha(base, alpha!)) || colorFromPicker(base, toHex6(hsvToRgb(next)), last === undefined ? rgba : undefined, alpha));
+    const text =
+      typeof next === 'string'
+        ? next
+        : (alphaOnly && colorWithAlpha(base, alpha!)) ||
+          colorFromPicker(base, toHex6(hsvToRgb(next)), last === undefined ? rgba : undefined, alpha);
     if (text === base) return;
     setDraft(text);
     onPreview?.(text);
@@ -489,7 +518,9 @@ function ColorPopover({
       onKeyDown={(e) => {
         if (e.key === 'Tab') {
           // Tabbing past either end leaves the picker for its swatch, so the place in the panel is kept.
-          const stops = [...(box.current?.querySelectorAll<HTMLElement>('input, button, [tabindex]') ?? [])].filter((n) => n.tabIndex >= 0 && !(n as HTMLButtonElement).disabled && n.offsetParent);
+          const stops = [...(box.current?.querySelectorAll<HTMLElement>('input, button, [tabindex]') ?? [])].filter(
+            (n) => n.tabIndex >= 0 && !(n as HTMLButtonElement).disabled && n.offsetParent
+          );
           const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
           if (edge && document.activeElement !== edge) return;
           e.preventDefault();
@@ -514,7 +545,8 @@ function ColorPopover({
           // Before the next key arrives: an Escape straight after Enter must still reach the picker.
           queueMicrotask(() => {
             // A refused field keeps focus, so its first Escape puts its value back rather than closing the picker.
-            if (box.current && (document.activeElement === document.body || !document.activeElement)) (box.current.querySelector<HTMLElement>('[aria-invalid="true"]') ?? box.current).focus({ preventScroll: true });
+            if (box.current && (document.activeElement === document.body || !document.activeElement))
+              (box.current.querySelector<HTMLElement>('[aria-invalid="true"]') ?? box.current).focus({ preventScroll: true });
           });
         }
       }}
@@ -562,17 +594,41 @@ function ColorPopover({
           )}
           <Area hsv={hsv} hueCss={hueCss} placed={placed} onChange={change} onEnd={flush} />
           <div className="color-pop-controls">
-            <Track kind="hue" value={hsv.h} max={360} label="Hue" text={`Hue ${Math.round(hsv.h)} degrees`} placed={placed} onChange={(h, how) => change({ ...hsv, h }, how)} onEnd={flush} />
+            <Track
+              kind="hue"
+              value={hsv.h}
+              max={360}
+              label="Hue"
+              text={`Hue ${Math.round(hsv.h)} degrees`}
+              placed={placed}
+              onChange={(h, how) => change({ ...hsv, h }, how)}
+              onEnd={flush}
+            />
             {eyedropper ? (
               <Tooltip label="Pick a color from the screen">
-                <button type="button" className="icon-btn color-pop-dropper" aria-label="Pick a color from the screen" onClick={() => void sample()}>
+                <button
+                  type="button"
+                  className="icon-btn color-pop-dropper"
+                  aria-label="Pick a color from the screen"
+                  onClick={() => void sample()}
+                >
                   <Pipette aria-hidden="true" />
                 </button>
               </Tooltip>
             ) : (
               <span />
             )}
-            <Track kind="alpha" value={hsv.a * 100} max={100} label="Opacity" text={`Opacity ${pctText(hsv.a)}%`} placed={placed} style={{ '--solid': solid } as CSSProperties} onChange={(a, how) => change({ ...hsv, a: a / 100 }, how)} onEnd={flush} />
+            <Track
+              kind="alpha"
+              value={hsv.a * 100}
+              max={100}
+              label="Opacity"
+              text={`Opacity ${pctText(hsv.a)}%`}
+              placed={placed}
+              style={{ '--solid': solid } as CSSProperties}
+              onChange={(a, how) => change({ ...hsv, a: a / 100 }, how)}
+              onEnd={flush}
+            />
             <span className="color-pop-alpha">
               <DraftInput
                 className="input sm color-pop-alpha-input"
@@ -580,7 +636,11 @@ function ColorPopover({
                 ariaLabel={`${label} opacity, 0 to 100%`}
                 aria-invalid={alphaProblem ? true : undefined}
                 aria-describedby={alphaProblem ? alphaErrorId : undefined}
-                check={(t) => (/^\s*(\d{1,3}(\.\d+)?|\.\d+)\s*%?\s*$/.test(t) && Number(t.replace('%', '')) <= 100 ? null : { message: 'Opacity is a number from 0 to 100.' })}
+                check={(t) =>
+                  /^\s*(\d{1,3}(\.\d+)?|\.\d+)\s*%?\s*$/.test(t) && Number(t.replace('%', '')) <= 100
+                    ? null
+                    : { message: 'Opacity is a number from 0 to 100.' }
+                }
                 onProblem={(p) => setAlphaProblem(p?.message ?? null)}
                 onCommit={(t) => change({ ...now.current, a: Number(t.replace('%', '').trim()) / 100 }, 'typed')}
               />
@@ -594,7 +654,15 @@ function ColorPopover({
               {alphaProblem} Not saved.
             </div>
           )}
-          <ColorTextInput propId={propId} problemOf={problemOf} className="input sm mono color-pop-hex" errorClassName="color-pop-error" value={text ?? shown} ariaLabel={`${label} value`} onSave={(v) => take(v)} />
+          <ColorTextInput
+            propId={propId}
+            problemOf={problemOf}
+            className="input sm mono color-pop-hex"
+            errorClassName="color-pop-error"
+            value={text ?? shown}
+            ariaLabel={`${label} value`}
+            onSave={(v) => take(v)}
+          />
           {!!presets?.length && <Presets presets={presets} onChoose={take} />}
         </>
       )}
@@ -654,17 +722,38 @@ function drag(e: ReactPointerEvent<HTMLElement>, onMove: (x: number, y: number) 
  * Saturation across, brightness up. Two ranges behind one area, so assistive software reads and sets each on its own;
  * the area is one tab stop (saturation), and its arrows work both: Left and Right saturation, Up and Down brightness.
  */
-function Area({ hsv, hueCss, placed, onChange, onEnd }: { hsv: Hsva; hueCss: string; placed: boolean; onChange: (h: Hsva, how?: 'key' | 'press') => void; onEnd: () => void }) {
+function Area({
+  hsv,
+  hueCss,
+  placed,
+  onChange,
+  onEnd
+}: {
+  hsv: Hsva;
+  hueCss: string;
+  placed: boolean;
+  onChange: (h: Hsva, how?: 'key' | 'press') => void;
+  onEnd: () => void;
+}) {
   const keys = (e: ReactKeyboardEvent<HTMLInputElement>, own: 's' | 'v') => {
     const step = stepOf(e, 100);
     if (!step) return;
     e.preventDefault();
-    const axis = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'PageUp' || e.key === 'PageDown' ? 'v' : e.key === 'ArrowLeft' || e.key === 'ArrowRight' ? 's' : own;
+    const axis =
+      e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'PageUp' || e.key === 'PageDown'
+        ? 'v'
+        : e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+          ? 's'
+          : own;
     onChange({ ...hsv, [axis]: step(hsv[axis] * 100) / 100 });
   };
   const none = placed ? undefined : 'No color chosen';
   return (
-    <div className="color-pop-area" style={{ '--hue': hueCss } as CSSProperties} onPointerDown={(e) => drag(e, (x, y) => onChange({ ...hsv, s: x, v: 1 - y }, 'press'), onEnd, 'input')}>
+    <div
+      className="color-pop-area"
+      style={{ '--hue': hueCss } as CSSProperties}
+      onPointerDown={(e) => drag(e, (x, y) => onChange({ ...hsv, s: x, v: 1 - y }, 'press'), onEnd, 'input')}
+    >
       <input
         type="range"
         className="sr-only"
@@ -698,7 +787,27 @@ function Area({ hsv, hueCss, placed, onChange, onEnd }: { hsv: Hsva; hueCss: str
   );
 }
 
-function Track({ kind, value, max, label, text, placed, style, onChange, onEnd }: { kind: 'hue' | 'alpha'; value: number; max: number; label: string; text: string; placed: boolean; style?: CSSProperties; onChange: (v: number, how: 'key' | 'press') => void; onEnd: () => void }) {
+function Track({
+  kind,
+  value,
+  max,
+  label,
+  text,
+  placed,
+  style,
+  onChange,
+  onEnd
+}: {
+  kind: 'hue' | 'alpha';
+  value: number;
+  max: number;
+  label: string;
+  text: string;
+  placed: boolean;
+  style?: CSSProperties;
+  onChange: (v: number, how: 'key' | 'press') => void;
+  onEnd: () => void;
+}) {
   return (
     <div
       className={`color-pop-track ${kind}`}
@@ -754,7 +863,13 @@ function Presets({ presets, onChoose }: { presets: ColorPreset[]; onChoose: (val
       >
         {presets.map((p, i) => (
           <Tooltip key={p.id} label={p.label} state={p.value}>
-            <button type="button" className="color-pop-preset" tabIndex={i === focus ? 0 : -1} onFocus={() => setFocus(i)} onClick={() => onChoose(p.value)}>
+            <button
+              type="button"
+              className="color-pop-preset"
+              tabIndex={i === focus ? 0 : -1}
+              onFocus={() => setFocus(i)}
+              onClick={() => onChoose(p.value)}
+            >
               <ColorChip color={p.value} className="wide" />
               <span className="color-pop-preset-name">{p.label}</span>
               <span className="sr-only">, {p.value}</span>

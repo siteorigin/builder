@@ -33,7 +33,9 @@ let edits = 0;
 
 const messages = () => page.evaluate<Message[]>(`window.seen`);
 const toFrame = (type: string, payload: unknown) =>
-  page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: 'so-test', type, payload })}, '*')`);
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: 'so-test', type, payload })}, '*')`
+  );
 /** The bridge's next check of a destination, once it has asked. */
 async function nextCheck(after: number): Promise<{ check: number; href: string }> {
   await expect.poll(async () => (await messages()).filter((m) => m.type === 'checkLink').length).toBeGreaterThan(after);
@@ -51,7 +53,10 @@ const field = () =>
     return { open: true, value: input.value, invalid: input.getAttribute('aria-invalid'), error: error.textContent, errorShown: !error.hidden };
   })()`);
 const hrefs = () => frame.evaluate<string[]>(`[...document.querySelectorAll('[data-so-node="r"] a')].map((a) => a.getAttribute('href'))`);
-const rels = () => frame.evaluate<Array<[string | null, string | null, string | null]>>(`[...document.querySelectorAll('[data-so-node="r"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('rel'), a.getAttribute('target')])`);
+const rels = () =>
+  frame.evaluate<Array<[string | null, string | null, string | null]>>(
+    `[...document.querySelectorAll('[data-so-node="r"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('rel'), a.getAttribute('target')])`
+  );
 
 /** Edit the rich text with the caret in the linked words, then open the link field. */
 async function openField(rich = RICH, shown = '/about/') {
@@ -82,10 +87,16 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
@@ -109,7 +120,13 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
     expect((await field()).open).toBe(true);
     await toFrame('linkChecked', { check, problem: 'No page has the address /abot/.' });
     await expect.poll(async () => (await field()).errorShown).toBe(true);
-    expect(await field()).toEqual({ open: true, value: '/abot/', invalid: 'true', error: 'No page has the address /abot/.', errorShown: true });
+    expect(await field()).toEqual({
+      open: true,
+      value: '/abot/',
+      invalid: 'true',
+      error: 'No page has the address /abot/.',
+      errorShown: true
+    });
     expect(await hrefs()).toEqual(['/about/']);
     // Typing again clears the message.
     await page.keyboard.press('Backspace');
@@ -136,7 +153,8 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
   });
 
   it('keeps what a web address says about its site while the words go to another one, and not to a page (#582)', async () => {
-    const shop = '<p>Read <a href="https://shop.example/" target="_blank" rel="noopener noreferrer nofollow sponsored">about us</a> today</p>';
+    const shop =
+      '<p>Read <a href="https://shop.example/" target="_blank" rel="noopener noreferrer nofollow sponsored">about us</a> today</p>';
     const pointAt = async (to: string) => {
       await openField(shop, 'https://shop.example/');
       await page.keyboard.type(to);
@@ -215,7 +233,10 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
   });
 
   it('keeps a counted link counted, under its name, when it is re-pointed to another web address, and never a link it became part of (#3614)', async () => {
-    const counted = () => frame.evaluate<Array<[string | null, string | null]>>(`[...document.querySelectorAll('[data-so-node="r"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('data-siteorigin-event')])`);
+    const counted = () =>
+      frame.evaluate<Array<[string | null, string | null]>>(
+        `[...document.querySelectorAll('[data-so-node="r"] a')].map((a) => [a.getAttribute('href'), a.getAttribute('data-siteorigin-event')])`
+      );
     const repoint = async (pair: string, to: string, at: number) => {
       edits++;
       await page.evaluate(`window.seen = []`);
@@ -243,7 +264,8 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
       return out;
     };
     // Two links to one address, counted under different names, are two links: only the one the caret is in moves.
-    const pair = '<p><a href="https://shop.example/" data-siteorigin-event="Paid">Paid</a><a href="https://shop.example/" data-siteorigin-event="">review</a> today</p>';
+    const pair =
+      '<p><a href="https://shop.example/" data-siteorigin-event="Paid">Paid</a><a href="https://shop.example/" data-siteorigin-event="">review</a> today</p>';
     expect(await repoint(pair, 'https://reviews.example/', 1)).toEqual([
       ['https://shop.example/', 'Paid'],
       ['https://reviews.example/', '']
@@ -260,7 +282,8 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
   });
 
   it('re-points only the link the caret is in when its neighbour goes to the same address but says something else (#582)', async () => {
-    const pair = '<p><a href="https://shop.example/" rel="sponsored"><strong>Paid</strong></a><a href="https://shop.example/" rel="ugc"><em>review</em></a> today</p>';
+    const pair =
+      '<p><a href="https://shop.example/" rel="sponsored"><strong>Paid</strong></a><a href="https://shop.example/" rel="ugc"><em>review</em></a> today</p>';
     edits++;
     await page.evaluate(`window.seen = []`);
     await frame.evaluate(`document.querySelector('[data-so-node="r"]').innerHTML = ${JSON.stringify(pair)}`);
@@ -315,7 +338,9 @@ describe.skipIf(!browserInstalled)('the link field on the canvas', () => {
     await page.keyboard.press('Enter');
     const { check } = await nextCheck(0);
     // Focus leaves the field (a click elsewhere in the page) before the editor answers.
-    await frame.evaluate(`document.querySelector('[data-so-node="s"]').setAttribute('tabindex', '-1'); document.querySelector('[data-so-node="s"]').focus()`);
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="s"]').setAttribute('tabindex', '-1'); document.querySelector('[data-so-node="s"]').focus()`
+    );
     await expect.poll(async () => (await field()).open).toBe(false);
     const editId = `e${edits}`;
     const ends = (m: Message) => (m.type === 'textCancel' || m.type === 'textCommit') && m.payload.editId === editId;

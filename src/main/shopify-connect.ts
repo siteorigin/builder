@@ -12,9 +12,26 @@
 import { createStorefrontClient } from '@shared/shopify/client';
 import { createServerStorefrontClient } from '@shared/shopify/client.server';
 import { randomBytes } from 'node:crypto';
-import { isConnectionId, MOCK_SHOP_STORES, parseShopDomain, publicTokenProblem, SHOPIFY_API_VERSION, shopDomainMode, shopifyConnectionProblem, type ShopifyConnection } from '@shared/shopify/connection';
+import {
+  isConnectionId,
+  MOCK_SHOP_STORES,
+  parseShopDomain,
+  publicTokenProblem,
+  SHOPIFY_API_VERSION,
+  shopDomainMode,
+  shopifyConnectionProblem,
+  type ShopifyConnection
+} from '@shared/shopify/connection';
 import { StorefrontError, storefrontTransport, type StorefrontAuth, type StorefrontTransportOptions } from '@shared/shopify/transport';
-import { catalogueCheck, CHECKOUT_LOCKED_NOTICE, failureCheck, type ShopifyDraft, type ShopifyShop, type ShopifyTestOutcome, SHOPIFY_TOKENS_PATH } from '@shared/shopify-setup';
+import {
+  catalogueCheck,
+  CHECKOUT_LOCKED_NOTICE,
+  failureCheck,
+  type ShopifyDraft,
+  type ShopifyShop,
+  type ShopifyTestOutcome,
+  SHOPIFY_TOKENS_PATH
+} from '@shared/shopify-setup';
 
 /** How many products and collections a test reads, to show. */
 export const SAMPLE_SIZE = 6;
@@ -53,10 +70,14 @@ export type ShopifyTestResult = ShopifyTestOutcome;
 const now = () => new Date().toISOString();
 
 /** The name a demo store goes by, or the store's address. */
-const fallbackName = (connection: ShopifyConnection) => (connection.mode === 'mock' ? `${MOCK_SHOP_STORES.find((s) => s.domain === connection.shopDomain)?.name ?? 'Mock.shop'} (Mock.shop)` : connection.shopDomain);
+const fallbackName = (connection: ShopifyConnection) =>
+  connection.mode === 'mock'
+    ? `${MOCK_SHOP_STORES.find((s) => s.domain === connection.shopDomain)?.name ?? 'Mock.shop'} (Mock.shop)`
+    : connection.shopDomain;
 
 /** One line of text from Shopify, short. */
-const line = (v: unknown, max = 120): string | null => (typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, max) : null);
+const line = (v: unknown, max = 120): string | null =>
+  typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, max) : null;
 
 /**
  * Test `connection` as the website would use it: its catalogue read with its public token (or none), and with
@@ -81,11 +102,20 @@ export async function testShopifyConnection(connection: ShopifyConnection, opts:
   let shop: ShopifyShop;
   try {
     const client = createStorefrontClient(connection, transportOptions);
-    const [products, collections] = await Promise.all([client.listProducts({ first: SAMPLE_SIZE, signal }), client.listCollections({ first: SAMPLE_SIZE, signal })]);
+    const [products, collections] = await Promise.all([
+      client.listProducts({ first: SAMPLE_SIZE, signal }),
+      client.listCollections({ first: SAMPLE_SIZE, signal })
+    ]);
     shop = {
       name: fallbackName(connection),
       currency: products.nodes.find((p) => p.priceRange?.minVariantPrice?.currencyCode)?.priceRange.minVariantPrice.currencyCode ?? null,
-      products: products.nodes.map((p) => ({ id: p.id, handle: p.handle, title: line(p.title) ?? p.handle, price: p.priceRange?.minVariantPrice ?? null, imageUrl: p.featuredImage?.url ?? null })),
+      products: products.nodes.map((p) => ({
+        id: p.id,
+        handle: p.handle,
+        title: line(p.title) ?? p.handle,
+        price: p.priceRange?.minVariantPrice ?? null,
+        imageUrl: p.featuredImage?.url ?? null
+      })),
       collections: collections.nodes.map((c) => ({ id: c.id, handle: c.handle, title: line(c.title) ?? c.handle })),
       moreProducts: products.pageInfo.hasNextPage,
       moreCollections: collections.pageInfo.hasNextPage
@@ -97,7 +127,10 @@ export async function testShopifyConnection(connection: ShopifyConnection, opts:
   // The private token reads a product too: the website's server endpoints sign in with it.
   if (opts.privateToken !== undefined) {
     try {
-      await createServerStorefrontClient(connection, { ...transportOptions, privateToken: opts.privateToken }).listProducts({ first: 1, signal });
+      await createServerStorefrontClient(connection, { ...transportOptions, privateToken: opts.privateToken }).listProducts({
+        first: 1,
+        signal
+      });
     } catch (e) {
       return failed(e, true);
     }
@@ -105,13 +138,19 @@ export async function testShopifyConnection(connection: ShopifyConnection, opts:
 
   // A live store read with its public token is asked once without it too, at the same time as its name: a store that
   // still has its password page turns that away, and its checkout opens the same page until it launches (#3551).
-  const locked = connection.mode === 'live' && connection.publicToken ? passwordProtected(connection, { ...transportOptions, timeoutMs: Math.min(PROBE_TIMEOUT, opts.timeoutMs ?? PROBE_TIMEOUT) }, signal) : Promise.resolve(false);
+  const locked =
+    connection.mode === 'live' && connection.publicToken
+      ? passwordProtected(connection, { ...transportOptions, timeoutMs: Math.min(PROBE_TIMEOUT, opts.timeoutMs ?? PROBE_TIMEOUT) }, signal)
+      : Promise.resolve(false);
 
   // The store's own name and currency, when Shopify says them: a store that answered the catalogue is working either way.
   try {
     const auth: StorefrontAuth = connection.publicToken ? { kind: 'public', token: connection.publicToken } : { kind: 'tokenless' };
     const market = connection.market ? { country: connection.market.country, language: connection.market.language } : {};
-    const data = await storefrontTransport(connection, auth, { ...transportOptions, retries: 0 })<{ shop?: { name?: unknown }; localization?: { country?: { currency?: { isoCode?: unknown } } } }>({ document: SHOP_IDENTITY_QUERY, variables: market, mutation: false, signal });
+    const data = await storefrontTransport(connection, auth, { ...transportOptions, retries: 0 })<{
+      shop?: { name?: unknown };
+      localization?: { country?: { currency?: { isoCode?: unknown } } };
+    }>({ document: SHOP_IDENTITY_QUERY, variables: market, mutation: false, signal });
     shop.name = line(data?.shop?.name) ?? shop.name;
     const currency = data?.localization?.country?.currency?.isoCode;
     if (typeof currency === 'string' && /^[A-Z]{3}$/.test(currency)) shop.currency = currency;
@@ -120,7 +159,10 @@ export async function testShopifyConnection(connection: ShopifyConnection, opts:
   }
   const notice = await locked;
   if (signal?.aborted) return { ok: false, message: 'The test was stopped.', canceled: true };
-  return { ok: true, check: { ...catalogueCheck(connection.mode, shop), ...(notice ? { checkoutNotice: CHECKOUT_LOCKED_NOTICE } : {}), checkedAt: now() } };
+  return {
+    ok: true,
+    check: { ...catalogueCheck(connection.mode, shop), ...(notice ? { checkoutNotice: CHECKOUT_LOCKED_NOTICE } : {}), checkedAt: now() }
+  };
 }
 
 /** How long the tokenless question of a store read with its token may take: it only adds a note. */
@@ -130,9 +172,17 @@ const PROBE_TIMEOUT = 2_000;
  * Whether a live store answers a request without a token "Online Store channel is locked.": its online store still has
  * its password page. Anything else (an answer, a refusal, no answer) says nothing of it. Never throws.
  */
-async function passwordProtected(connection: ShopifyConnection, options: StorefrontTransportOptions, signal?: AbortSignal): Promise<boolean> {
+async function passwordProtected(
+  connection: ShopifyConnection,
+  options: StorefrontTransportOptions,
+  signal?: AbortSignal
+): Promise<boolean> {
   try {
-    await storefrontTransport(connection, { kind: 'tokenless' }, { ...options, retries: 0 })({ document: SHOP_IDENTITY_QUERY, variables: {}, mutation: false, signal });
+    await storefrontTransport(
+      connection,
+      { kind: 'tokenless' },
+      { ...options, retries: 0 }
+    )({ document: SHOP_IDENTITY_QUERY, variables: {}, mutation: false, signal });
     return false;
   } catch (e) {
     return e instanceof StorefrontError && e.kind === 'storefront-locked';
@@ -146,18 +196,37 @@ async function passwordProtected(connection: ShopifyConnection, options: Storefr
  * before is taken for this one's. A saved ID that is not one a connection can have is never kept. The market prices
  * are asked in stays the site's, whichever store it sells from.
  */
-export function draftShopifyConnection(now: ShopifyConnection | undefined, draft: unknown, newId: () => string = () => `shop-${randomBytes(5).toString('hex')}`): { connection: ShopifyConnection } | { message: string } {
+export function draftShopifyConnection(
+  now: ShopifyConnection | undefined,
+  draft: unknown,
+  newId: () => string = () => `shop-${randomBytes(5).toString('hex')}`
+): { connection: ShopifyConnection } | { message: string } {
   const d = (draft && typeof draft === 'object' ? draft : {}) as Partial<Record<keyof ShopifyDraft, unknown>>;
   if (d.mode !== 'mock' && d.mode !== 'live') return { message: 'Choose a demo store, or your own store.' };
-  const domain = d.mode === 'mock' ? (MOCK_SHOP_STORES.some((m) => m.domain === d.shopDomain) ? (d.shopDomain as string) : null) : parseShopDomain(d.shopDomain);
+  const domain =
+    d.mode === 'mock'
+      ? MOCK_SHOP_STORES.some((m) => m.domain === d.shopDomain)
+        ? (d.shopDomain as string)
+        : null
+      : parseShopDomain(d.shopDomain);
   if (!domain || shopDomainMode(domain) !== d.mode)
-    return { message: d.mode === 'mock' ? 'Choose one of the demo stores.' : 'Enter the store’s permanent address, as your-store.myshopify.com (Shopify admin > Settings > Domains).' };
+    return {
+      message:
+        d.mode === 'mock'
+          ? 'Choose one of the demo stores.'
+          : 'Enter the store’s permanent address, as your-store.myshopify.com (Shopify admin > Settings > Domains).'
+    };
   const token = typeof d.publicToken === 'string' ? d.publicToken.trim() : '';
   if (d.mode === 'mock' && token) return { message: 'A demo store takes no token.' };
   if (token) {
     const wrong = publicTokenProblem(token, d.mode);
-    if (wrong === 'private') return { message: 'That is a private or Admin API token, which must never be in the project. Paste the Headless storefront’s public access token here; a private token goes with the server endpoints.' };
-    if (wrong) return { message: `That is not a Storefront API public access token (32 letters and digits): copy it from ${SHOPIFY_TOKENS_PATH}.` };
+    if (wrong === 'private')
+      return {
+        message:
+          'That is a private or Admin API token, which must never be in the project. Paste the Headless storefront’s public access token here; a private token goes with the server endpoints.'
+      };
+    if (wrong)
+      return { message: `That is not a Storefront API public access token (32 letters and digits): copy it from ${SHOPIFY_TOKENS_PATH}.` };
   }
   const same = !!now && now.mode === d.mode && now.shopDomain === domain;
   const publicToken = token || (same && typeof now!.publicToken === 'string' ? now!.publicToken : '');

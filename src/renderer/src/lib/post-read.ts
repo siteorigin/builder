@@ -52,7 +52,11 @@ let seq = 0;
  * once it has looked at the file, #3695). Answers what `read` does, or null when the author cancelled it meanwhile:
  * a review that came anyway has been let go of.
  */
-export async function withPostRead<R extends { ok: boolean; preview?: { id: string }; choice?: { id: string } }>(opening: string, kind: PostImportKind, read: (requestId: string) => Promise<R>): Promise<R | null> {
+export async function withPostRead<R extends { ok: boolean; preview?: { id: string }; choice?: { id: string } }>(
+  opening: string,
+  kind: PostImportKind,
+  read: (requestId: string) => Promise<R>
+): Promise<R | null> {
   const requestId = `post-read-${Date.now().toString(36)}-${++seq}`;
   const off = api.on('posts:readProgress', (e: PostReadProgressEvent) => {
     if (e.requestId !== requestId || cancelled.has(requestId)) return;

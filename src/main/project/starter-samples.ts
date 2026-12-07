@@ -117,15 +117,27 @@ async function readSources(samples: readonly SampleSource[], read: boolean): Pro
   for (const { asset, path } of samples) {
     const st = await fs.stat(path).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : e));
     if (st === null) continue;
-    const bytes = !read || st instanceof Error || !st.isFile() || st.size > MAX_PHOTO_BYTES ? null : await fs.readFile(path).catch(() => null);
+    const bytes =
+      !read || st instanceof Error || !st.isFile() || st.size > MAX_PHOTO_BYTES ? null : await fs.readFile(path).catch(() => null);
     out.push({ asset, path, bytes });
   }
   return out;
 }
 
 /** What an entry for these photos is named by: everything that decides the bytes the importer writes for them. */
-export function sampleKey(build: string, sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>, encoder: string | null = imageLibrary()): string {
-  const named = { format: FORMAT, build, platform: process.platform, arch: process.arch, encoder, photos: sources.map((s) => ({ id: s.asset.id, sha256: sha(s.bytes) })) };
+export function sampleKey(
+  build: string,
+  sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>,
+  encoder: string | null = imageLibrary()
+): string {
+  const named = {
+    format: FORMAT,
+    build,
+    platform: process.platform,
+    arch: process.arch,
+    encoder,
+    photos: sources.map((s) => ({ id: s.asset.id, sha256: sha(s.bytes) }))
+  };
   return createHash('sha256').update(JSON.stringify(named)).digest('hex');
 }
 
@@ -146,7 +158,11 @@ async function cacheFolder(cache: Pick<SampleCache, 'dir'>, make: boolean): Prom
  * entry, its layout, the files each record names and their names, each file's digest, and each original against the
  * photo it was made from.
  */
-export async function readSamples(cache: Pick<SampleCache, 'dir'>, key: string, sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>): Promise<Kept[] | null> {
+export async function readSamples(
+  cache: Pick<SampleCache, 'dir'>,
+  key: string,
+  sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>
+): Promise<Kept[] | null> {
   let buf: Buffer | null;
   try {
     if (!(await cacheFolder(cache, false))) return null;
@@ -165,7 +181,8 @@ export async function readSamples(cache: Pick<SampleCache, 'dir'>, key: string, 
     const length = buf.readUInt32LE(32);
     if (36 + length > buf.length) return null;
     const header = JSON.parse(buf.subarray(36, 36 + length).toString('utf8')) as Header;
-    if (header?.format !== FORMAT || header.key !== key || !Array.isArray(header.samples) || header.samples.length !== sources.length) return null;
+    if (header?.format !== FORMAT || header.key !== key || !Array.isArray(header.samples) || header.samples.length !== sources.length)
+      return null;
     const body = buf.subarray(36 + length);
     const seen = new Set<string>();
     const out: Kept[] = [];
@@ -175,7 +192,14 @@ export async function readSamples(cache: Pick<SampleCache, 'dir'>, key: string, 
       const files: Array<{ rel: string; data: Buffer }> = [];
       for (const f of s.files) {
         if (typeof f?.rel !== 'string' || !SAMPLE_FILE.test(f.rel) || seen.has(f.rel)) return null;
-        if (!Number.isSafeInteger(f.offset) || !Number.isSafeInteger(f.length) || f.offset < 0 || f.length <= 0 || f.offset + f.length > body.length) return null;
+        if (
+          !Number.isSafeInteger(f.offset) ||
+          !Number.isSafeInteger(f.length) ||
+          f.offset < 0 ||
+          f.length <= 0 ||
+          f.offset + f.length > body.length
+        )
+          return null;
         const data = body.subarray(f.offset, f.offset + f.length);
         if (sha(data) !== f.sha256) return null;
         seen.add(f.rel);
@@ -257,7 +281,11 @@ async function keepSamples(cache: Pick<SampleCache, 'dir'>, key: string, samples
  * The entries the app was packaged with for these photos, one for each, when every photo has one that checks and no two
  * of them name the same file; null otherwise, and the app's own cache is looked in as before.
  */
-async function readBundled(bundled: SampleCache['bundled'], sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>, encoder: string): Promise<Kept[] | null> {
+async function readBundled(
+  bundled: SampleCache['bundled'],
+  sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>,
+  encoder: string
+): Promise<Kept[] | null> {
   if (!bundled) return null;
   const out: Kept[] = [];
   const seen = new Set<string>();
@@ -278,9 +306,13 @@ async function readBundled(bundled: SampleCache['bundled'], sources: ReadonlyArr
  * its photos as before; `skipped` names them. Throws when a photo cannot be read, or two would be written as the same
  * files. A photo that is not there is left out, as a creation leaves it.
  */
-export async function seedSamples(dir: string, build: string, samples: readonly SampleSource[]): Promise<{ made: number; skipped: string[] }> {
+export async function seedSamples(
+  dir: string,
+  build: string,
+  samples: readonly SampleSource[]
+): Promise<{ made: number; skipped: string[] }> {
   const encoder = imageLibrary();
-  if (!encoder) throw new Error('The image library\'s version could not be told.');
+  if (!encoder) throw new Error("The image library's version could not be told.");
   const sources = await readSources(samples, true);
   const work = await fs.mkdtemp(join(tmpdir(), 'so-sample-seed-'));
   const written = new Map<string, string>();
@@ -304,7 +336,12 @@ export async function seedSamples(dir: string, build: string, samples: readonly 
         skipped.push(s.path);
         return;
       }
-      await keepSamples({ dir }, sampleKey(build, [{ asset: s.asset, bytes: s.bytes }], encoder), [{ asset: s.asset, record, files }], false);
+      await keepSamples(
+        { dir },
+        sampleKey(build, [{ asset: s.asset, bytes: s.bytes }], encoder),
+        [{ asset: s.asset, record, files }],
+        false
+      );
       made++;
     });
   } finally {
@@ -328,19 +365,30 @@ export function addedTimes(n: number, now: number = Date.now()): string[] {
  * import made all its copies. The cache costs a creation nothing it would not do anyway: one that cannot be read or
  * kept is passed over. `encoding` is called once the photos are to be imported afresh, as their encoding begins.
  */
-export async function importSamples(projectDir: string, samples: readonly SampleSource[], cache: SampleCache | null, encoding?: () => void): Promise<ImportedSample[]> {
+export async function importSamples(
+  projectDir: string,
+  samples: readonly SampleSource[],
+  cache: SampleCache | null,
+  encoding?: () => void
+): Promise<ImportedSample[]> {
   // Without a cache the photos are only looked for, and each importer reads its own, as always.
   const sources = await readSources(samples, !!cache);
   if (!sources.length) return [];
   const read = sources.every((s) => s.bytes) ? (sources as Array<Source & { bytes: Buffer }>) : null;
   const encoder = cache && read ? imageLibrary() : null;
   const key = cache && read && encoder ? sampleKey(cache.build, read, encoder) : null;
-  const kept = cache && read && encoder ? ((await readBundled(cache.bundled, read, encoder)) ?? (key ? await readSamples(cache, key, read) : null)) : null;
+  const kept =
+    cache && read && encoder
+      ? ((await readBundled(cache.bundled, read, encoder)) ?? (key ? await readSamples(cache, key, read) : null))
+      : null;
   if (kept) {
     // Each file durably, as the importer writes it, a few at a time, into the folder made first: one flush need not
     // wait for the one before. Each path is checked to be in the project as it is written.
     const writes = kept.flatMap((s) => s.files);
-    await ensureParents(projectDir, writes.map((w) => w.rel));
+    await ensureParents(
+      projectDir,
+      writes.map((w) => w.rel)
+    );
     await eachAtMost(WRITES_AT_ONCE, writes, (w) => atomicWrite(safeJoin(projectDir, w.rel), w.data));
     // Stamped once their files are in place, as the importer stamps a picture it has written, in catalogue order.
     const at = addedTimes(kept.length);
@@ -351,11 +399,23 @@ export async function importSamples(projectDir: string, samples: readonly Sample
   await ensureParents(projectDir, [`${ASSETS_FOLDER}/.`]);
   const imported: Array<Awaited<ReturnType<typeof importAsset>>> = [];
   // Each photo imported from the very bytes the entry is named by: one changed meanwhile is refused, never kept.
-  await eachAtMost(IMPORTS_AT_ONCE, sources.map((s, i) => ({ s, i })), async ({ s, i }) => (imported[i] = await importAsset(projectDir, s.path, [], undefined, key && s.bytes ? { keepFiles: true, fingerprint: sha(s.bytes) } : {})));
+  await eachAtMost(
+    IMPORTS_AT_ONCE,
+    sources.map((s, i) => ({ s, i })),
+    async ({ s, i }) =>
+      (imported[i] = await importAsset(
+        projectDir,
+        s.path,
+        [],
+        undefined,
+        key && s.bytes ? { keepFiles: true, fingerprint: sha(s.bytes) } : {}
+      ))
+  );
   // Stamped once every photo is in place, in catalogue order, as one after another they were before.
   const at = addedTimes(sources.length);
   const out = sources.map((s, i) => ({ asset: s.asset, record: { ...imported[i].record, createdAt: at[i] } }));
   const made = out.flatMap((o, i) => (imported[i].files ? [{ ...o, files: imported[i].files! }] : []));
-  if (cache && key && made.length === sources.length && made.every((m) => complete(m.record))) await keepSamples(cache, key, made).catch(() => undefined);
+  if (cache && key && made.length === sources.length && made.every((m) => complete(m.record)))
+    await keepSamples(cache, key, made).catch(() => undefined);
   return out;
 }

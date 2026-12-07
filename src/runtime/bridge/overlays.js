@@ -21,7 +21,12 @@ export const overlaysShown = new Set();
  */
 function overlayKey(host) {
   const items = [];
-  for (let at = host.parentElement && host.parentElement.closest('[data-so-items]'); at; at = at.parentElement && at.parentElement.closest('[data-so-items]')) items.push(at.getAttribute('data-so-items'));
+  for (
+    let at = host.parentElement && host.parentElement.closest('[data-so-items]');
+    at;
+    at = at.parentElement && at.parentElement.closest('[data-so-items]')
+  )
+    items.push(at.getAttribute('data-so-items'));
   return occurrence(host) + '\n' + items.join('\n');
 }
 /** Brings each dialog or drawer, and its button, in line with what the author chose. Safe to repeat. */

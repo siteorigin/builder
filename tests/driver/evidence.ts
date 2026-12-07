@@ -87,7 +87,7 @@ export function clipJson(v: unknown, limits = CLIP, depth = 0, cut?: { cut: bool
   if (typeof v === 'string') return v.length > limits.string ? (mark(), `${v.slice(0, limits.string)}…`) : v;
   if (v === null || typeof v === 'number' || typeof v === 'boolean') return v;
   if (v === undefined || typeof v === 'function' || typeof v === 'symbol' || typeof v === 'bigint') return undefined;
-  if (depth >= limits.depth) return mark(), '…';
+  if (depth >= limits.depth) return (mark(), '…');
   if (Array.isArray(v)) {
     const out = v.slice(0, limits.items).map((x) => clipJson(x, limits, depth + 1, cut));
     if (v.length > limits.items) {
@@ -177,9 +177,19 @@ export class Journal {
   }
 
   /** Entries after `after` (a seq) and before `before`, at most `limit` of them, and where to continue. */
-  read(after = 0, limit = 100, before = Infinity): { entries: JournalEntry[]; next: number; dropped: number; first: number | null; last: number } {
+  read(
+    after = 0,
+    limit = 100,
+    before = Infinity
+  ): { entries: JournalEntry[]; next: number; dropped: number; first: number | null; last: number } {
     const entries = this.list.filter((e) => e.seq > after && e.seq < before).slice(0, limit);
-    return { entries, next: entries.length ? entries[entries.length - 1].seq : after, dropped: this.droppedCount, first: this.list[0]?.seq ?? null, last: this.seq };
+    return {
+      entries,
+      next: entries.length ? entries[entries.length - 1].seq : after,
+      dropped: this.droppedCount,
+      first: this.list[0]?.seq ?? null,
+      last: this.seq
+    };
   }
 
   entries(): JournalEntry[] {
@@ -243,7 +253,8 @@ export function scrubAll<T>(v: T, secrets: string[], keys = false): T {
   const visit = (x: unknown): unknown => {
     if (typeof x === 'string') return scrubText(x, secrets);
     if (Array.isArray(x)) return x.map(visit);
-    if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, y]) => [keys ? scrubText(k, secrets) : k, visit(y)]));
+    if (x && typeof x === 'object')
+      return Object.fromEntries(Object.entries(x).map(([k, y]) => [keys ? scrubText(k, secrets) : k, visit(y)]));
     return x;
   };
   return visit(v) as T;
@@ -398,7 +409,13 @@ export interface ReplayRecord {
   version: typeof REPLAY_VERSION;
   savedAt: string;
   /** The build the steps ran against, and the checkout it sits in. */
-  build: { fingerprint: string; files: number; builtAt: string; packageVersion: string | null; git: { head: string; dirty: boolean } | null } | null;
+  build: {
+    fingerprint: string;
+    files: number;
+    builtAt: string;
+    packageVersion: string | null;
+    git: { head: string; dirty: boolean } | null;
+  } | null;
   platform: { os: string; arch: string; electron: string | null; chrome: string | null };
   /** How the session started: the fixture project and the AI provider's scenario (a configured provider's run is not replayed). */
   scenario: { fixture: string; provider: 'scripted' | 'none' | 'configured' };

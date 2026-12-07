@@ -17,7 +17,9 @@ import { tokenVarNames } from '@shared/styles';
 import { CORE_TOKEN_IDS } from './pack';
 
 /** The CSS variables of the core tokens, a text style as one variable per metric (`--so-text-h1-size`). */
-export const CORE_TOKEN_VARS: ReadonlySet<string> = tokenVarNames(CORE_TOKEN_IDS.map((id) => ({ id, group: id.slice(0, id.indexOf('.')) })));
+export const CORE_TOKEN_VARS: ReadonlySet<string> = tokenVarNames(
+  CORE_TOKEN_IDS.map((id) => ({ id, group: id.slice(0, id.indexOf('.')) }))
+);
 
 /**
  * Variables the generated site sets itself, beside the theme's tokens: the colours drawn on a dark or brand section,
@@ -25,13 +27,15 @@ export const CORE_TOKEN_VARS: ReadonlySet<string> = tokenVarNames(CORE_TOKEN_IDS
  * motion speed and an element's scroll progress (the motion helpers', runtime/motion.js). Every site has them, so
  * none of them are typos.
  */
-export const RUNTIME_VARS = /^--so-(?:surface-ink(?:-text|-hover)?|btn-(?:bg|fg)(?:-hover)?|header-(?:offset|notice)|form-line|bg-(?:image|size|position|repeat)|bgf-.+|appear-(?:duration|step)|scroll-progress)$/;
+export const RUNTIME_VARS =
+  /^--so-(?:surface-ink(?:-text|-hover)?|btn-(?:bg|fg)(?:-hover)?|header-(?:offset|notice)|form-line|bg-(?:image|size|position|repeat)|bgf-.+|appear-(?:duration|step)|scroll-progress)$/;
 
 /** The `--so-…` variables a stylesheet sets. */
 const declaredVars = (css: string): string[] => [...css.matchAll(/(?:^|[^\w-])(--so-[\w-]+)\s*:/g)].map((m) => m[1]);
 
 /** The CSS variables a theme's tokens and base stylesheet define. */
-export const themeTokenVars = (tokens: ReadonlyArray<{ id: string; group: string }>, baseCss: string): Set<string> => new Set([...tokenVarNames(tokens), ...declaredVars(baseCss)]);
+export const themeTokenVars = (tokens: ReadonlyArray<{ id: string; group: string }>, baseCss: string): Set<string> =>
+  new Set([...tokenVarNames(tokens), ...declaredVars(baseCss)]);
 
 /** Text with its comments blanked out (same length, so offsets still point into the source). */
 const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
@@ -53,7 +57,7 @@ export function nearestVar(name: string, known: Iterable<string>): string | null
   let bestDistance = Infinity;
   for (const k of known) {
     const d = distance(name, k);
-    if (d < bestDistance) (best = k), (bestDistance = d);
+    if (d < bestDistance) ((best = k), (bestDistance = d));
   }
   return best !== null && bestDistance <= Math.max(3, Math.ceil(Math.max(name.length, best.length) / 2)) ? best : null;
 }
@@ -64,7 +68,8 @@ const DIGIT = /\d/;
 const SIZE_STEP = /^(?:sm|md|lg|\d*x+[sl])$/;
 
 /** The part of a name, between hyphens, that holds the character at `i`. */
-const partAt = (name: string, i: number): string => name.slice(name.lastIndexOf('-', i - 1) + 1, (name.indexOf('-', i) + 1 || name.length + 1) - 1);
+const partAt = (name: string, i: number): string =>
+  name.slice(name.lastIndexOf('-', i - 1) + 1, (name.indexOf('-', i) + 1 || name.length + 1) - 1);
 
 /**
  * Whether `name` is one slip from `known`: one character added, dropped or changed, or two neighbours swapped. A step
@@ -80,7 +85,8 @@ export function slipOf(name: string, known: string): boolean {
   if (name.length === known.length) {
     const changed = name.slice(i + 1) === known.slice(i + 1);
     if (changed && DIGIT.test(name[i]) && DIGIT.test(known[i])) return false;
-    slip = changed || (i + 1 < name.length && name[i] === known[i + 1] && name[i + 1] === known[i] && name.slice(i + 2) === known.slice(i + 2));
+    slip =
+      changed || (i + 1 < name.length && name[i] === known[i + 1] && name[i + 1] === known[i] && name.slice(i + 2) === known.slice(i + 2));
   } else {
     const [long, short] = name.length > known.length ? [name, known] : [known, name];
     if (long.slice(i + 1) !== short.slice(i) || DIGIT.test(long[i])) return false;
@@ -118,7 +124,8 @@ export function tokenReadProblems(source: string, opts: { vars?: ReadonlySet<str
   const text = withoutComments(source);
   // A variable the component sets itself (`--so-gap: 1rem`, `style:--so-gap`, `setProperty('--so-gap', …)`) is its own to read.
   const own = new Set<string>();
-  for (const m of text.matchAll(/(?:^|[^\w-])(--so-[\w-]+)\s*:|style:(--so-[\w-]+)|setProperty\s*\(\s*['"`](--so-[\w-]+)['"`]/g)) own.add(m[1] ?? m[2] ?? m[3]);
+  for (const m of text.matchAll(/(?:^|[^\w-])(--so-[\w-]+)\s*:|style:(--so-[\w-]+)|setProperty\s*\(\s*['"`](--so-[\w-]+)['"`]/g))
+    own.add(m[1] ?? m[2] ?? m[3]);
   // What may be read without a fallback.
   const bare: ReadonlySet<string> = portable ? CORE_TOKEN_VARS : vars;
   const out: TokenReadProblem[] = [];
@@ -130,13 +137,24 @@ export function tokenReadProblems(source: string, opts: { vars?: ReadonlySet<str
     const offset = m.index ?? 0;
     const at = { offset, line: text.slice(0, offset).split('\n').length };
     const slip = CORE_TOKEN_VARS.has(name) ? null : slipFrom(name, CORE_TOKEN_VARS);
-    if (slip && vars.has(name)) out.push({ ...at, message: `${name} is one slip from the core token ${slip}, so it reads as a misspelling of it. Did you mean ${slip}? Otherwise name the token so that it is not.` });
+    if (slip && vars.has(name))
+      out.push({
+        ...at,
+        message: `${name} is one slip from the core token ${slip}, so it reads as a misspelling of it. Did you mean ${slip}? Otherwise name the token so that it is not.`
+      });
     else if (slip) out.push({ ...at, message: `${name} is not a token of this theme. Did you mean ${slip}?` });
     else if (next === ',') continue;
-    else if (vars.has(name)) out.push({ ...at, message: `${name} is not a core token, so a site of another theme may lack it. Read it with a fallback: var(${name}, …).` });
+    else if (vars.has(name))
+      out.push({
+        ...at,
+        message: `${name} is not a core token, so a site of another theme may lack it. Read it with a fallback: var(${name}, …).`
+      });
     else {
       const near = nearestVar(name, [...bare, ...own]);
-      out.push({ ...at, message: `${name} is not a token of this theme.${near ? ` Did you mean ${near}?` : ''} A token only some themes define is read with a fallback: var(${name}, …).` });
+      out.push({
+        ...at,
+        message: `${name} is not a token of this theme.${near ? ` Did you mean ${near}?` : ''} A token only some themes define is read with a fallback: var(${name}, …).`
+      });
     }
   }
   return out;

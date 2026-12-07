@@ -46,7 +46,17 @@ const optionLabels = (options: Array<{ value: string; label: string }>) => Objec
 /** A property as the newer version offers it: its label and type, and for a choice its options by stored value and label. */
 function propShape(s: PropSchema) {
   if (s.type === 'enum') return { label: s.label, type: 'enum', options: optionLabels(s.options) };
-  if (s.type === 'list' || s.type === 'object') return { label: s.label, type: s.type, fields: Object.fromEntries(Object.entries(s.fields).map(([f, fs]) => [f, fs.type === 'enum' ? { type: 'enum', label: fs.label, options: optionLabels(fs.options) } : { type: fs.type, label: fs.label }])) };
+  if (s.type === 'list' || s.type === 'object')
+    return {
+      label: s.label,
+      type: s.type,
+      fields: Object.fromEntries(
+        Object.entries(s.fields).map(([f, fs]) => [
+          f,
+          fs.type === 'enum' ? { type: 'enum', label: fs.label, options: optionLabels(fs.options) } : { type: fs.type, label: fs.label }
+        ])
+      )
+    };
   return { label: s.label, type: s.type };
 }
 
@@ -75,7 +85,15 @@ export interface ThemeUpdateChanges {
 
 /** What the theme's newer version of a definition adds that a placement or its styles can use; empty when it changes only its design or code. */
 export function themeUpdateChanges(def: ComponentDefinition, next: ComponentDefinition): ThemeUpdateChanges {
-  const out: Required<ThemeUpdateChanges> = { properties: {}, options: {}, fields: {}, parts: {}, styleControls: {}, variants: {}, slots: {} };
+  const out: Required<ThemeUpdateChanges> = {
+    properties: {},
+    options: {},
+    fields: {},
+    parts: {},
+    styleControls: {},
+    variants: {},
+    slots: {}
+  };
   for (const [p, now] of Object.entries(next.properties)) {
     const was = own(def.properties, p);
     if (!was || was.type !== now.type) {
@@ -89,7 +107,9 @@ export function themeUpdateChanges(def: ComponentDefinition, next: ComponentDefi
     if ((was.type === 'list' && now.type === 'list') || (was.type === 'object' && now.type === 'object')) {
       for (const [f, nf] of Object.entries(now.fields)) {
         const wf = own(was.fields, f);
-        if (!wf || wf.type !== nf.type) out.fields[`${p}.${f}`] = nf.type === 'enum' ? { type: 'enum', label: nf.label, options: optionLabels(nf.options) } : { type: nf.type, label: nf.label };
+        if (!wf || wf.type !== nf.type)
+          out.fields[`${p}.${f}`] =
+            nf.type === 'enum' ? { type: 'enum', label: nf.label, options: optionLabels(nf.options) } : { type: nf.type, label: nf.label };
         else if (wf.type === 'enum' && nf.type === 'enum') {
           const added = newOptions(wf.options, nf.options);
           if (added.length) out.options[`${p}.${f}`] = optionLabels(added);
@@ -123,9 +143,13 @@ export function themeUpdateChanges(def: ComponentDefinition, next: ComponentDefi
 function changeLines(c: ThemeUpdateChanges): string[] {
   const options = (o: unknown) => (o && typeof o === 'object' ? `: ${Object.values(o as Record<string, string>).join(' | ')}` : '');
   return [
-    ...Object.entries(c.properties ?? {}).map(([p, s]) => `property ${p} (${(s as { label: string }).label})${options((s as { options?: unknown }).options)}`),
+    ...Object.entries(c.properties ?? {}).map(
+      ([p, s]) => `property ${p} (${(s as { label: string }).label})${options((s as { options?: unknown }).options)}`
+    ),
     ...Object.entries(c.options ?? {}).map(([p, o]) => `${p} options${options(o)}`),
-    ...Object.entries(c.fields ?? {}).map(([f, s]) => `field ${f} (${(s as { label: string }).label})${options((s as { options?: unknown }).options)}`),
+    ...Object.entries(c.fields ?? {}).map(
+      ([f, s]) => `field ${f} (${(s as { label: string }).label})${options((s as { options?: unknown }).options)}`
+    ),
     ...Object.entries(c.parts ?? {}).map(([k, label]) => `part ${k} (${label})`),
     ...Object.entries(c.styleControls ?? {}).map(([k, list]) => `${k} part styles: ${list.join(', ')}`),
     ...Object.entries(c.variants ?? {}).map(([axis, o]) => `${axis} variants${options(o)}`),
@@ -159,7 +183,9 @@ export function themeUpdateNote(state: ProjectState, def: ComponentDefinition | 
   const adds = themeUpdateChanges(def, next);
   const held = themeUpdatesOf(state).kept.find((k) => k.id === def.id);
   const changes = Object.keys(adds).length ? { newVersionAdds: adds } : { newVersionAdds: null, contract: CONTRACT_SAME };
-  return held ? { status: 'held', heldBecause: held.reason, ...changes, note: heldNote(held.reason) } : { status: 'available', ...changes, note: AVAILABLE_NOTE };
+  return held
+    ? { status: 'held', heldBecause: held.reason, ...changes, note: heldNote(held.reason) }
+    : { status: 'available', ...changes, note: AVAILABLE_NOTE };
 }
 
 /** Characters of a held reason the list of every update shows: read_component shows it whole. */
@@ -187,7 +213,9 @@ export function themeUpdatesSummary(state: ProjectState, only?: (definitionId: s
     const next = newerVersion(state, state.components[id]);
     const lines = next ? changeLines(themeUpdateChanges(state.components[id], next)) : [];
     if (!lines.length) return {};
-    return { adds: lines.length > LINES ? [...lines.slice(0, LINES), `and ${lines.length - LINES} more (read_component shows them)`] : lines };
+    return {
+      adds: lines.length > LINES ? [...lines.slice(0, LINES), `and ${lines.length - LINES} more (read_component shows them)`] : lines
+    };
   };
   // A long list is cut, saying how many more there are: read_component names any component's update.
   const cut = <T>(list: T[]) => (list.length > ENTRIES ? { list: list.slice(0, ENTRIES), more: list.length - ENTRIES } : { list, more: 0 });
@@ -203,12 +231,15 @@ export function themeUpdatesSummary(state: ProjectState, only?: (definitionId: s
 }
 
 export const UPDATE_THEME_COMPONENT_ARGS = z.object({
-  definitionId: z.string().describe('The installed theme component to update, as the project summary, read_component or the selection names it.')
+  definitionId: z
+    .string()
+    .describe('The installed theme component to update, as the project summary, read_component or the selection names it.')
 });
 
 export const UPDATE_THEME_COMPONENT_DESCRIPTION =
-  'Update one installed theme component to the theme\'s newer version, when the request needs something only that version has (a property, an option, a part, a variant or a slot: see newVersionAdds in read_component, inspect_element, the selection, or themeUpdates in the project summary). Every placement keeps its content and styles and gets the newer design; the update is in the turn\'s report and undone with the rest of it. Update only the components the request needs, never every one. It offers only the components this request may change everywhere they are placed. The result is the updated contract: then make the change the user asked for in your next step. When a component\'s update is held, this explains why: tell the user, and offer another way.';
-export const UPDATE_THEME_COMPONENT_BRIEF = 'Update one installed theme component to the newer theme version, when the request needs what it adds (newVersionAdds). Then make the change asked for. Update only what the request needs.';
+  "Update one installed theme component to the theme's newer version, when the request needs something only that version has (a property, an option, a part, a variant or a slot: see newVersionAdds in read_component, inspect_element, the selection, or themeUpdates in the project summary). Every placement keeps its content and styles and gets the newer design; the update is in the turn's report and undone with the rest of it. Update only the components the request needs, never every one. It offers only the components this request may change everywhere they are placed. The result is the updated contract: then make the change the user asked for in your next step. When a component's update is held, this explains why: tell the user, and offer another way.";
+export const UPDATE_THEME_COMPONENT_BRIEF =
+  'Update one installed theme component to the newer theme version, when the request needs what it adds (newVersionAdds). Then make the change asked for. Update only what the request needs.';
 
 /**
  * What a run may update, and change afterwards with the tools it has:
@@ -228,10 +259,15 @@ export type UpdateReach =
 function withinReach(state: ProjectState, id: string, reach: UpdateReach): boolean {
   if (reach.kind === 'site') return true;
   const placed = instancesOf(state, id);
-  const section = (o: OwnerRef, nodeId: string) => o.kind === 'page' && Object.hasOwn(state.pages, o.id) && state.pages[o.id].rootIds.includes(nodeId);
+  const section = (o: OwnerRef, nodeId: string) =>
+    o.kind === 'page' && Object.hasOwn(state.pages, o.id) && state.pages[o.id].rootIds.includes(nodeId);
   // Placed nowhere yet: a whole-site run may update it before placing it.
   if (reach.kind === 'sections') return placed.every((p) => section(p.owner, p.node.id));
-  if (reach.kind === 'page') return placed.length > 0 && placed.every((p) => p.owner.kind === 'page' && p.owner.id === reach.pageId && (!reach.sectionsOnly || section(p.owner, p.node.id)));
+  if (reach.kind === 'page')
+    return (
+      placed.length > 0 &&
+      placed.every((p) => p.owner.kind === 'page' && p.owner.id === reach.pageId && (!reach.sectionsOnly || section(p.owner, p.node.id)))
+    );
   let inside: Set<string>;
   try {
     const tree = getTree(state, reach.owner);
@@ -241,14 +277,19 @@ function withinReach(state: ProjectState, id: string, reach: UpdateReach): boole
   } catch {
     return false;
   }
-  return placed.length > 0 && placed.every((p) => p.owner.kind === reach.owner.kind && p.owner.id === reach.owner.id && inside.has(p.node.id));
+  return (
+    placed.length > 0 && placed.every((p) => p.owner.kind === reach.owner.kind && p.owner.id === reach.owner.id && inside.has(p.node.id))
+  );
 }
 
 /**
  * Whether a selection is a whole element or placement, which may update a component: a part inside a placement (its
  * heading, one item, a component nested in it) reaches only what that part shows (see scope.ts).
  */
-export function wholeSelection(state: ProjectState, sel: { owner: OwnerRef; nodeId: string; partId?: string; itemId?: string; nested?: boolean }): boolean {
+export function wholeSelection(
+  state: ProjectState,
+  sel: { owner: OwnerRef; nodeId: string; partId?: string; itemId?: string; nested?: boolean }
+): boolean {
   if (sel.nested || sel.itemId !== undefined) return false;
   if (!sel.partId) return true;
   try {
@@ -281,7 +322,11 @@ export function outsideOffer(tool: ToolDefinition | undefined, rawArgs: string):
 }
 
 /** The tool, offered while the project has a theme update this run can take; its definitionId is one of those. */
-export function updateThemeComponentTool(state: ProjectState, describe: { description: string; brief?: string }, reach: UpdateReach): ToolDefinition | null {
+export function updateThemeComponentTool(
+  state: ProjectState,
+  describe: { description: string; brief?: string },
+  reach: UpdateReach
+): ToolDefinition | null {
   const ids = themeUpdatesOf(state)
     .available.map((a) => a.id)
     .filter((id) => Object.hasOwn(state.components, id) && withinReach(state, id, reach));
@@ -299,20 +344,33 @@ export function updateThemeComponentTool(state: ProjectState, describe: { descri
 }
 
 /** Update one definition: the operation the Project health panel sends, for this one definition, granted to this call alone. */
-export async function runUpdateThemeComponent(args: z.infer<typeof UPDATE_THEME_COMPONENT_ARGS>, host: ToolHost, callId: string): Promise<ToolOutcome> {
+export async function runUpdateThemeComponent(
+  args: z.infer<typeof UPDATE_THEME_COMPONENT_ARGS>,
+  host: ToolHost,
+  callId: string
+): Promise<ToolOutcome> {
   const state = host.state();
   const def = Object.hasOwn(state.components, args.definitionId) ? state.components[args.definitionId] : undefined;
   // A theme component the project has not installed yet is placed at the theme's current version.
   if (!def) {
     const themed = catalogueComponent(state.site.themeId, args.definitionId);
-    const message = themed ? `"${themed.name}" is not installed yet: placing it uses the theme's current version.` : `No component "${args.definitionId}".`;
+    const message = themed
+      ? `"${themed.name}" is not installed yet: placing it uses the theme's current version.`
+      : `No component "${args.definitionId}".`;
     return toolError('INVALID_ARGUMENT', message);
   }
   const next = newerVersion(state, def);
-  if (!next) return toolError('INVALID_ARGUMENT', `"${def.name}" has no newer theme version: it is ${def.owner === 'project' ? "the project's own component" : 'already current'}.`);
+  if (!next)
+    return toolError(
+      'INVALID_ARGUMENT',
+      `"${def.name}" has no newer theme version: it is ${def.owner === 'project' ? "the project's own component" : 'already current'}.`
+    );
   const held = themeUpdatesOf(state).kept.find((k) => k.id === def.id);
   const adds = themeUpdateChanges(def, next);
-  if (held) return toolError('UPDATE_HELD', `"${def.name}" cannot be updated. ${heldNote(held.reason)}`, { details: { newVersionAdds: Object.keys(adds).length ? adds : null } });
+  if (held)
+    return toolError('UPDATE_HELD', `"${def.name}" cannot be updated. ${heldNote(held.reason)}`, {
+      details: { newVersionAdds: Object.keys(adds).length ? adds : null }
+    });
   const ops: EditOperation[] = [{ type: 'theme.refresh', definitionIds: [def.id] }];
   const res = await host.apply(ops, host.revision(), `Update ${def.name} to the theme's newer version`, callId, { themeRefresh: def.id });
   if (!res.ok) return applyFailure(res);

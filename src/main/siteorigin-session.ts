@@ -84,7 +84,10 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
     try {
       all = await saved();
     } catch (e) {
-      throw new SiteOriginAuthError({ code: 'auth', message: `SiteOrigin AI’s saved session could not be read, so nothing was sent. ${(e as Error).message}` });
+      throw new SiteOriginAuthError({
+        code: 'auth',
+        message: `SiteOrigin AI’s saved session could not be read, so nothing was sent. ${(e as Error).message}`
+      });
     }
     const have = all[deps.origin];
     if (have) return have;
@@ -92,7 +95,10 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
     try {
       await write(deps.file, JSON.stringify({ installations: { ...all, [deps.origin]: made } }));
     } catch (e) {
-      throw new SiteOriginAuthError({ code: 'auth', message: `SiteOrigin AI’s session could not be saved, so nothing was sent. ${(e as Error).message}` });
+      throw new SiteOriginAuthError({
+        code: 'auth',
+        message: `SiteOrigin AI’s session could not be saved, so nothing was sent. ${(e as Error).message}`
+      });
     }
     return made;
   }
@@ -102,12 +108,14 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
     if (!creating) {
       const p = make();
       creating = p;
-      void p.then(
-        () => undefined,
-        () => undefined
-      ).finally(() => {
-        if (creating === p) creating = null;
-      });
+      void p
+        .then(
+          () => undefined,
+          () => undefined
+        )
+        .finally(() => {
+          if (creating === p) creating = null;
+        });
     }
     return creating;
   }
@@ -123,21 +131,35 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
       signal: AbortSignal.any([signal, timeout]),
       redirect: 'error'
     }).catch((e: unknown) => {
-      if (timeout.aborted && !signal.aborted) throw new SiteOriginAuthError({ code: 'network', message: 'SiteOrigin AI did not answer in time.' });
+      if (timeout.aborted && !signal.aborted)
+        throw new SiteOriginAuthError({ code: 'network', message: 'SiteOrigin AI did not answer in time.' });
       throw e;
     });
     const text = await res.text().catch(() => {
       if (signal.aborted) throw aborted();
       // A refusal whose body dropped is still read from its status and Retry-After.
       if (!res.ok) return '';
-      throw new SiteOriginAuthError({ code: 'network', message: timeout.aborted ? 'SiteOrigin AI did not answer in time.' : 'The connection to SiteOrigin AI dropped while a session was being issued.' });
+      throw new SiteOriginAuthError({
+        code: 'network',
+        message: timeout.aborted
+          ? 'SiteOrigin AI did not answer in time.'
+          : 'The connection to SiteOrigin AI dropped while a session was being issued.'
+      });
     });
     if (signal.aborted) throw aborted();
-    if (!res.ok) throw new SiteOriginAuthError(serviceFailure(res.status, safeJson(text), retryAfter(res.headers.get('retry-after'), now())));
+    if (!res.ok)
+      throw new SiteOriginAuthError(serviceFailure(res.status, safeJson(text), retryAfter(res.headers.get('retry-after'), now())));
     const body = safeJson(text);
     const token = isRecord(body) ? body.access_token : undefined;
     const life = isRecord(body) ? body.expires_in : undefined;
-    if (!isRecord(body) || typeof token !== 'string' || !TOKEN.test(token) || body.token_type !== 'Bearer' || typeof life !== 'number' || !(life > 0)) {
+    if (
+      !isRecord(body) ||
+      typeof token !== 'string' ||
+      !TOKEN.test(token) ||
+      body.token_type !== 'Bearer' ||
+      typeof life !== 'number' ||
+      !(life > 0)
+    ) {
       throw new SiteOriginAuthError({ code: 'unknown', message: 'SiteOrigin AI sent a session that could not be read.' });
     }
     return { token, expiresAt: now() + Math.min(life * 1000, MAX_LIFETIME_MS) };
@@ -161,12 +183,14 @@ export function createSiteOriginSession(deps: SiteOriginSessionDeps) {
         const entry = { promise, abort, waiters: 0 };
         pending = entry;
         // Settled for everyone at once; a failure is each waiter's own to report.
-        promise.then(
-          () => undefined,
-          () => undefined
-        ).finally(() => {
-          if (pending === entry) pending = null;
-        });
+        promise
+          .then(
+            () => undefined,
+            () => undefined
+          )
+          .finally(() => {
+            if (pending === entry) pending = null;
+          });
       }
       const shared = pending;
       shared.waiters++;

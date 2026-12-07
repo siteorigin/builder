@@ -16,7 +16,7 @@ function titles(list: string[]): string {
   const shown = list.slice(0, SHOWN).map((t) => `“${t}”`);
   const rest = list.length - shown.length;
   if (rest > 0) return `${shown.join(', ')} and ${rest} more`;
-  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0] ?? '';
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : (shown[0] ?? '');
 }
 
 /** What restoring a version changes in the site as it is now, one line each, pages first. */
@@ -33,11 +33,14 @@ export function describeReview(r: VersionReview): string[] {
   const c = r.collections;
   if (c.back.length) lines.push(`Brings back ${plural(c.back.length, 'collection', 'collections')}: ${titles(c.back)}`);
   if (c.gone.length) lines.push(`Removes ${plural(c.gone.length, 'collection', 'collections')} it doesn’t have: ${titles(c.gone)}`);
-  if (c.changed.length) lines.push(`Changes the settings of ${plural(c.changed.length, 'collection', 'collections')}: ${titles(c.changed)}`);
+  if (c.changed.length)
+    lines.push(`Changes the settings of ${plural(c.changed.length, 'collection', 'collections')}: ${titles(c.changed)}`);
   const d = r.sources;
   if (d.back.length) lines.push(`Brings back ${plural(d.back.length, 'external data source', 'external data sources')}: ${titles(d.back)}`);
-  if (d.gone.length) lines.push(`Removes ${plural(d.gone.length, 'external data source', 'external data sources')} it doesn’t have: ${titles(d.gone)}`);
-  if (d.changed.length) lines.push(`Changes ${plural(d.changed.length, 'external data source', 'external data sources')}: ${titles(d.changed)}`);
+  if (d.gone.length)
+    lines.push(`Removes ${plural(d.gone.length, 'external data source', 'external data sources')} it doesn’t have: ${titles(d.gone)}`);
+  if (d.changed.length)
+    lines.push(`Changes ${plural(d.changed.length, 'external data source', 'external data sources')}: ${titles(d.changed)}`);
   if (r.site) lines.push('Changes site settings: the name, header, footer or page order');
   if (r.styles) lines.push('Changes site styles: colors, fonts and spacing');
   if (r.components) lines.push(`Changes ${plural(r.components, 'component', 'components')}`);
@@ -46,11 +49,14 @@ export function describeReview(r: VersionReview): string[] {
   if (r.other) lines.push('Changes other project settings');
   const missing = r.files.length - r.replaced.length;
   if (missing) lines.push(`Puts back ${plural(missing, 'file', 'files')} the site uses`);
-  if (r.replaced.length) lines.push(`Replaces ${plural(r.replaced.length, 'file', 'files')} changed since it was saved: ${r.replaced.map(fileName).join(', ')}`);
+  if (r.replaced.length)
+    lines.push(`Replaces ${plural(r.replaced.length, 'file', 'files')} changed since it was saved: ${r.replaced.map(fileName).join(', ')}`);
   if (r.left.length) lines.push(leftLine(r.left));
   if (r.others.length) {
     const one = r.others.length === 1;
-    lines.push(`Doesn’t copy ${plural(r.others.length, 'other file', 'other files')} from it, which ${one ? 'stays as it is' : 'stay as they are'} now, or as Builder generates ${one ? 'it (removed if it no longer does)' : 'them (removed where it no longer does)'}: ${r.others.join(', ')}`);
+    lines.push(
+      `Doesn’t copy ${plural(r.others.length, 'other file', 'other files')} from it, which ${one ? 'stays as it is' : 'stay as they are'} now, or as Builder generates ${one ? 'it (removed if it no longer does)' : 'them (removed where it no longer does)'}: ${r.others.join(', ')}`
+    );
   }
   return lines;
 }
@@ -58,7 +64,10 @@ export function describeReview(r: VersionReview): string[] {
 /** A review with no change to make, of a version whose other files differ all the same (#1396): what it says instead. */
 export function othersOnly(others: string[]): string[] {
   const one = others.length === 1;
-  return ['Your pages, settings and media already match this version.', `${plural(others.length, 'other file differs', 'other files differ')} from it, and restoring doesn’t copy ${one ? 'it' : 'them'}: ${others.join(', ')}.`];
+  return [
+    'Your pages, settings and media already match this version.',
+    `${plural(others.length, 'other file differs', 'other files differ')} from it, and restoring doesn’t copy ${one ? 'it' : 'them'}: ${others.join(', ')}.`
+  ];
 }
 
 /**
@@ -77,9 +86,15 @@ function paths(list: string[]): string {
 export function restoredNotice(name: string, kept: boolean, replaced = 0, left: string[] = [], others: string[] = []): string {
   const parts = [`Restored “${name}”.`];
   if (kept && !replaced) parts.push('Your work from before is kept in Saved versions.');
-  if (kept && replaced) parts.push(`Undo won’t bring back the ${plural(replaced, 'file', 'files')} it replaced, but your work from before, kept in Saved versions, has ${replaced === 1 ? 'it' : 'them'}.`);
+  if (kept && replaced)
+    parts.push(
+      `Undo won’t bring back the ${plural(replaced, 'file', 'files')} it replaced, but your work from before, kept in Saved versions, has ${replaced === 1 ? 'it' : 'them'}.`
+    );
   if (left.length) parts.push(`${leftLine(left)}.`);
-  if (others.length) parts.push(`${plural(others.length, 'other file', 'other files')} ${others.length === 1 ? 'wasn’t' : 'weren’t'} copied from it: ${paths(others)}.`);
+  if (others.length)
+    parts.push(
+      `${plural(others.length, 'other file', 'other files')} ${others.length === 1 ? 'wasn’t' : 'weren’t'} copied from it: ${paths(others)}.`
+    );
   return parts.join(' ');
 }
 

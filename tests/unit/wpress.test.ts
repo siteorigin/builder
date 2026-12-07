@@ -5,7 +5,21 @@
  */
 import { describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { MAX_CHUNK, SEALED_CHUNK, WPRESS_HEADER, WpressError, WpressKey, isWpressHead, readWpressMember, scanWpress, wpressMemberAt, wpressMemberBytes, wpressMemberSize, type WpressMember, type WpressSource } from '../../src/main/wpress';
+import {
+  MAX_CHUNK,
+  SEALED_CHUNK,
+  WPRESS_HEADER,
+  WpressError,
+  WpressKey,
+  isWpressHead,
+  readWpressMember,
+  scanWpress,
+  wpressMemberAt,
+  wpressMemberBytes,
+  wpressMemberSize,
+  type WpressMember,
+  type WpressSource
+} from '../../src/main/wpress';
 import { bzcompress, encryptString, encryptedPackage, gzcompress, wpress, type WpressFile } from './fixtures/wpress';
 
 const source = (bytes: Buffer): WpressSource & { reads: number } => {
@@ -54,7 +68,10 @@ describe('a .wpress backup, read in place (#3703)', () => {
       const bytes = wpress(FILES, { version });
       const found = await members(bytes);
       expect(found[1].crc === null).toBe(version === 'v1');
-      for (const [i, f] of FILES.entries()) expect((await readWpressMember(source(bytes), found[i], { maxBytes: 1024 })).toString('latin1')).toBe(Buffer.from(f.bytes).toString('latin1'));
+      for (const [i, f] of FILES.entries())
+        expect((await readWpressMember(source(bytes), found[i], { maxBytes: 1024 })).toString('latin1')).toBe(
+          Buffer.from(f.bytes).toString('latin1')
+        );
     }
   });
 
@@ -62,7 +79,9 @@ describe('a .wpress backup, read in place (#3703)', () => {
     const bytes = wpress(FILES);
     const [, loaf] = await members(bytes);
     bytes[loaf.offset + WPRESS_HEADER + 2] ^= 0xff;
-    await expect(readWpressMember(source(bytes), loaf, { maxBytes: 1024 })).rejects.toThrow(new WpressError('"uploads/2019/03/loaf.jpg" in it is damaged. Download or copy the backup again, then try again.'));
+    await expect(readWpressMember(source(bytes), loaf, { maxBytes: 1024 })).rejects.toThrow(
+      new WpressError('"uploads/2019/03/loaf.jpg" in it is damaged. Download or copy the backup again, then try again.')
+    );
   });
 
   it('refuses a member larger than the read takes, before reading it', async () => {
@@ -151,28 +170,37 @@ describe('a .wpress backup, read in place (#3703)', () => {
       return out;
     };
 
-    it.each(['gzip', 'bzip2'] as const)('reads each member of a %s backup decompressed, in several chunks, its package.json and multisite.json as they are', async (compression) => {
-      // Chunks of 100000 bytes: the database takes 14, the picture 3.
-      const bytes = wpress(COMPRESSED, { compression, chunk: 100_000 });
-      const found = await members(bytes);
-      expect(found.map((m) => m.name)).toEqual(COMPRESSED.map((f) => f.name));
-      // Only the archive's own package.json and multisite.json are stored as they are: one under uploads/ is compressed.
-      expect(found.map((m, i) => m.size === Buffer.byteLength(COMPRESSED[i].bytes))).toEqual([true, true, false, false, true, false]);
-      expect(found[5].size).toBeLessThan(DUMP.length / 10);
-      for (const [i, f] of COMPRESSED.entries()) expect((await readWpressMember(source(bytes), found[i], { maxBytes: DUMP.length, compression })).equals(Buffer.from(f.bytes))).toBe(true);
-      // A chunk at a time, each as it was compressed, telling how far into the member's stored bytes it has read.
-      const told: number[] = [];
-      const chunks = await read(bytes, found[5], compression, (n) => told.push(n));
-      expect(chunks.map((c) => c.length)).toEqual([...Array(13).fill(100_000), DUMP.length - 1_300_000]);
-      expect(told).toEqual([...told].sort((a, b) => a - b));
-      expect(told.at(-1)).toBe(found[5].size);
-      // Read as if it weren't compressed, its CRC-32 is not its own.
-      await expect(readWpressMember(source(bytes), found[5], { maxBytes: DUMP.length })).rejects.toThrow(WpressError);
-    });
+    it.each(['gzip', 'bzip2'] as const)(
+      'reads each member of a %s backup decompressed, in several chunks, its package.json and multisite.json as they are',
+      async (compression) => {
+        // Chunks of 100000 bytes: the database takes 14, the picture 3.
+        const bytes = wpress(COMPRESSED, { compression, chunk: 100_000 });
+        const found = await members(bytes);
+        expect(found.map((m) => m.name)).toEqual(COMPRESSED.map((f) => f.name));
+        // Only the archive's own package.json and multisite.json are stored as they are: one under uploads/ is compressed.
+        expect(found.map((m, i) => m.size === Buffer.byteLength(COMPRESSED[i].bytes))).toEqual([true, true, false, false, true, false]);
+        expect(found[5].size).toBeLessThan(DUMP.length / 10);
+        for (const [i, f] of COMPRESSED.entries())
+          expect(
+            (await readWpressMember(source(bytes), found[i], { maxBytes: DUMP.length, compression })).equals(Buffer.from(f.bytes))
+          ).toBe(true);
+        // A chunk at a time, each as it was compressed, telling how far into the member's stored bytes it has read.
+        const told: number[] = [];
+        const chunks = await read(bytes, found[5], compression, (n) => told.push(n));
+        expect(chunks.map((c) => c.length)).toEqual([...Array(13).fill(100_000), DUMP.length - 1_300_000]);
+        expect(told).toEqual([...told].sort((a, b) => a - b));
+        expect(told.at(-1)).toBe(found[5].size);
+        // Read as if it weren't compressed, its CRC-32 is not its own.
+        await expect(readWpressMember(source(bytes), found[5], { maxBytes: DUMP.length })).rejects.toThrow(WpressError);
+      }
+    );
 
     it('refuses a member whose chunk is damaged, cut short, followed by anything, or says it is larger than a chunk may be', async () => {
       const damaged = new WpressError('"database.sql" in it is damaged. Download or copy the backup again, then try again.');
-      const files: WpressFile[] = [{ name: 'package.json', bytes: '{}' }, { name: 'database.sql', bytes: DUMP }];
+      const files: WpressFile[] = [
+        { name: 'package.json', bytes: '{}' },
+        { name: 'database.sql', bytes: DUMP }
+      ];
       for (const compression of ['gzip', 'bzip2'] as const) {
         const bytes = wpress(files, { compression, chunk: 100_000 });
         const [, db] = await members(bytes);
@@ -212,16 +240,27 @@ describe('a .wpress backup, read in place (#3703)', () => {
         };
         const whole = framed(zlib(DUMP.subarray(0, 1000)));
         const [, ok] = await members(whole);
-        expect((await readWpressMember(source(whole), ok, { maxBytes: DUMP.length, compression })).equals(DUMP.subarray(0, 1000))).toBe(true);
-        for (const body of [zlib(DUMP.subarray(0, 1000)).subarray(0, 10), Buffer.concat([zlib(DUMP.subarray(0, 1000)), Buffer.from('extra')]), Buffer.from('not compressed')]) {
+        expect((await readWpressMember(source(whole), ok, { maxBytes: DUMP.length, compression })).equals(DUMP.subarray(0, 1000))).toBe(
+          true
+        );
+        for (const body of [
+          zlib(DUMP.subarray(0, 1000)).subarray(0, 10),
+          Buffer.concat([zlib(DUMP.subarray(0, 1000)), Buffer.from('extra')]),
+          Buffer.from('not compressed')
+        ]) {
           const raw = framed(body);
           const [, m] = await members(raw);
           await expect(readWpressMember(source(raw), m, { maxBytes: DUMP.length, compression })).rejects.toThrow(damaged);
         }
         // Its last chunk's length cut off.
         const [, again] = await members(bytes);
-        const short = wpress([files[0], { name: 'database.sql', bytes: Buffer.concat([bytes.subarray(start, start + db.size), Buffer.from([0, 0])]) }]);
-        await expect(readWpressMember(source(short), { ...again, size: db.size + 2, crc: null }, { maxBytes: DUMP.length * 2, compression })).rejects.toThrow(damaged);
+        const short = wpress([
+          files[0],
+          { name: 'database.sql', bytes: Buffer.concat([bytes.subarray(start, start + db.size), Buffer.from([0, 0])]) }
+        ]);
+        await expect(
+          readWpressMember(source(short), { ...again, size: db.size + 2, crc: null }, { maxBytes: DUMP.length * 2, compression })
+        ).rejects.toThrow(damaged);
       }
     });
 
@@ -230,17 +269,37 @@ describe('a .wpress backup, read in place (#3703)', () => {
       const bomb = gzcompress(Buffer.alloc(2 * MAX_CHUNK));
       const head = Buffer.alloc(4);
       head.writeUInt32BE(bomb.length);
-      const bytes = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/huge.bmp', bytes: Buffer.concat([head, bomb]) }]);
+      const bytes = wpress([
+        { name: 'package.json', bytes: '{}' },
+        { name: 'uploads/huge.bmp', bytes: Buffer.concat([head, bomb]) }
+      ]);
       const [, m] = await members(bytes);
-      await expect(readWpressMember(source(bytes), { ...m, crc: null }, { maxBytes: 64 * MAX_CHUNK, compression: 'gzip' })).rejects.toThrow('"uploads/huge.bmp" in it is damaged.');
-      const fine = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'database.sql', bytes: DUMP }], { compression: 'gzip' });
+      await expect(readWpressMember(source(bytes), { ...m, crc: null }, { maxBytes: 64 * MAX_CHUNK, compression: 'gzip' })).rejects.toThrow(
+        '"uploads/huge.bmp" in it is damaged.'
+      );
+      const fine = wpress(
+        [
+          { name: 'package.json', bytes: '{}' },
+          { name: 'database.sql', bytes: DUMP }
+        ],
+        { compression: 'gzip' }
+      );
       const [, db] = await members(fine);
-      await expect(readWpressMember(source(fine), db, { maxBytes: DUMP.length - 1, compression: 'gzip' })).rejects.toThrow('"database.sql" in it is too large to read.');
+      await expect(readWpressMember(source(fine), db, { maxBytes: DUMP.length - 1, compression: 'gzip' })).rejects.toThrow(
+        '"database.sql" in it is too large to read.'
+      );
     });
 
     it('tells how large a compressed member is once read, decompressing it only when its chunks could hold more than the read takes', async () => {
       const big = Buffer.alloc(3 * 512000, 'a');
-      const bytes = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/flat.bmp', bytes: big }, { name: 'uploads/photo.jpg', bytes: PHOTO }], { compression: 'gzip' });
+      const bytes = wpress(
+        [
+          { name: 'package.json', bytes: '{}' },
+          { name: 'uploads/flat.bmp', bytes: big },
+          { name: 'uploads/photo.jpg', bytes: PHOTO }
+        ],
+        { compression: 'gzip' }
+      );
       const [, flat, photo] = await members(bytes);
       // A few kilobytes in the backup, three chunks of the plugin's once read.
       expect(flat.size).toBeLessThan(10_000);
@@ -277,10 +336,12 @@ describe('a .wpress backup, read in place (#3703)', () => {
       expect(key.signs(EncryptedSignature)).toBe(true);
       // Another IV, the same password: still its signature.
       expect(key.signs(encryptedPackage(PASSWORD).EncryptedSignature)).toBe(true);
-      for (const wrong of ['', 'correct horse – battery ', 'Correct horse – battery', 'wrong']) expect(new WpressKey(wrong).signs(EncryptedSignature)).toBe(false);
+      for (const wrong of ['', 'correct horse – battery ', 'Correct horse – battery', 'wrong'])
+        expect(new WpressKey(wrong).signs(EncryptedSignature)).toBe(false);
       // Anything else encrypted with it is not its signature, and nothing that isn't one is.
       expect(key.signs(encryptString('something else', PASSWORD).toString('base64'))).toBe(false);
-      for (const junk of [undefined, null, 42, '', 'not base64!', Buffer.alloc(40).toString('base64'), 'A'.repeat(10_000)]) expect(key.signs(junk)).toBe(false);
+      for (const junk of [undefined, null, 42, '', 'not base64!', Buffer.alloc(40).toString('base64'), 'A'.repeat(10_000)])
+        expect(key.signs(junk)).toBe(false);
       // The key never prints: it holds no trace of the password, and shows none of itself.
       expect(JSON.stringify({ key })).toBe('{"key":"[key]"}');
       expect(String(Object.keys(key))).toBe('');
@@ -295,13 +356,20 @@ describe('a .wpress backup, read in place (#3703)', () => {
       const found = await members(bytes);
       expect(found.map((m) => m.name)).toEqual(FILES_ENC.map((f) => f.name));
       expect(found.map((m, i) => m.size === Buffer.byteLength(FILES_ENC[i].bytes))).toEqual([true, true, false, true, false]);
-      for (const [i, f] of FILES_ENC.entries()) expect((await readWpressMember(source(bytes), found[i], { maxBytes: DUMP.length, compression, key })).equals(Buffer.from(f.bytes))).toBe(true);
+      for (const [i, f] of FILES_ENC.entries())
+        expect(
+          (await readWpressMember(source(bytes), found[i], { maxBytes: DUMP.length, compression, key })).equals(Buffer.from(f.bytes))
+        ).toBe(true);
       // Read without its key, or with another password's, it is damaged.
       await expect(readWpressMember(source(bytes), found[4], { maxBytes: DUMP.length * 2, compression })).rejects.toThrow(WpressError);
-      await expect(readWpressMember(source(bytes), found[4], { maxBytes: DUMP.length * 2, compression, key: new WpressKey('wrong') })).rejects.toThrow('"database.sql" in it is damaged.');
+      await expect(
+        readWpressMember(source(bytes), found[4], { maxBytes: DUMP.length * 2, compression, key: new WpressKey('wrong') })
+      ).rejects.toThrow('"database.sql" in it is damaged.');
       // Telling its size: never under what it gives.
       expect(await wpressMemberSize(source(bytes), found[2], PHOTO.length, { compression, key })).toBeLessThanOrEqual(PHOTO.length);
-      if (!compression) for (const limit of [PHOTO.length, PHOTO.length + 5, PHOTO.length + 15]) expect(await wpressMemberSize(source(bytes), found[2], limit, { key })).toBe(PHOTO.length);
+      if (!compression)
+        for (const limit of [PHOTO.length, PHOTO.length + 5, PHOTO.length + 15])
+          expect(await wpressMemberSize(source(bytes), found[2], limit, { key })).toBe(PHOTO.length);
       expect(await wpressMemberSize(source(bytes), found[2], PHOTO.length - 1, { compression, key })).toBeGreaterThan(PHOTO.length - 1);
     });
 
@@ -309,7 +377,13 @@ describe('a .wpress backup, read in place (#3703)', () => {
       // Its last chunk empty, a byte, a block short of a whole chunk, and whole: 512000 bytes take SEALED_CHUNK encrypted.
       for (const length of [0, 1, 512000, 512001, 2 * 512000 - 16, 2 * 512000 - 1, 2 * 512000, 2 * 512000 + 15]) {
         const body = randomBytes(length);
-        const bytes = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'database.sql', bytes: body }], { password: PASSWORD });
+        const bytes = wpress(
+          [
+            { name: 'package.json', bytes: '{}' },
+            { name: 'database.sql', bytes: body }
+          ],
+          { password: PASSWORD }
+        );
         const [, db] = await members(bytes);
         const chunks: Buffer[] = [];
         const told: number[] = [];
@@ -326,19 +400,30 @@ describe('a .wpress backup, read in place (#3703)', () => {
 
     it('says a member whose last encrypted chunk isn’t an IV and whole blocks is damaged, rather than telling its size', async () => {
       for (const length of [16, 17, 31, 33, 47, SEALED_CHUNK + 16, SEALED_CHUNK + 20, SEALED_CHUNK + 40]) {
-        const bytes = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/2019/03/loaf.jpg', bytes: randomBytes(length) }]);
+        const bytes = wpress([
+          { name: 'package.json', bytes: '{}' },
+          { name: 'uploads/2019/03/loaf.jpg', bytes: randomBytes(length) }
+        ]);
         const [, m] = await members(bytes);
-        await expect(wpressMemberSize(source(bytes), m, 10_000_000, { key }), String(length)).rejects.toThrow('"uploads/2019/03/loaf.jpg" in it is damaged.');
+        await expect(wpressMemberSize(source(bytes), m, 10_000_000, { key }), String(length)).rejects.toThrow(
+          '"uploads/2019/03/loaf.jpg" in it is damaged.'
+        );
       }
       // Whole, it is sized without being opened, and only past the limit.
-      const whole = wpress([{ name: 'package.json', bytes: '{}' }, { name: 'uploads/2019/03/loaf.jpg', bytes: randomBytes(48) }]);
+      const whole = wpress([
+        { name: 'package.json', bytes: '{}' },
+        { name: 'uploads/2019/03/loaf.jpg', bytes: randomBytes(48) }
+      ]);
       const [, m] = await members(whole);
       expect(await wpressMemberSize(source(whole), m, 10_000_000, { key })).toBe(16);
     });
 
     it.each([undefined, 'gzip'] as const)('refuses a member whose encrypted chunk is damaged or cut short (%s)', async (compression) => {
       const damaged = new WpressError('"database.sql" in it is damaged. Download or copy the backup again, then try again.');
-      const files: WpressFile[] = [{ name: 'package.json', bytes: '{}' }, { name: 'database.sql', bytes: randomBytes(1_200_000) }];
+      const files: WpressFile[] = [
+        { name: 'package.json', bytes: '{}' },
+        { name: 'database.sql', bytes: randomBytes(1_200_000) }
+      ];
       const bytes = wpress(files, { compression, password: PASSWORD });
       for (const version of ['v2', 'v1'] as const) {
         const built = version === 'v2' ? bytes : wpress(files, { compression, password: PASSWORD, version });
@@ -360,7 +445,8 @@ describe('a .wpress backup, read in place (#3703)', () => {
         // A byte of its first block changed: it opens, to the wrong bytes, which the CRC-32 (where the header gives one) or the decompression refuses.
         const early = Buffer.from(built);
         early[second + (compression ? 4 : 0) + 20] ^= 0x01;
-        if (version === 'v2' || compression) await expect(readWpressMember(source(early), db, { maxBytes: 2_000_000, compression, key })).rejects.toThrow(damaged);
+        if (version === 'v2' || compression)
+          await expect(readWpressMember(source(early), db, { maxBytes: 2_000_000, compression, key })).rejects.toThrow(damaged);
         // Cut a byte short: not a whole encrypted chunk.
         const short = wpress([files[0], { name: 'database.sql', bytes: built.subarray(start, start + db.size - 1) }], { version: 'v1' });
         const [, cut] = await members(short);

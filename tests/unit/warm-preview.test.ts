@@ -5,7 +5,20 @@
  * publishes; anything else stops it and opens as before.
  */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +34,8 @@ class FakeWorker extends EventEmitter {
     super();
   }
   postMessage(m: { type: string }) {
-    if (m.type === 'start') queueMicrotask(() => this.emit('message', { type: 'ready', url: `http://127.0.0.1:${workers.indexOf(this) + 1}` }));
+    if (m.type === 'start')
+      queueMicrotask(() => this.emit('message', { type: 'ready', url: `http://127.0.0.1:${workers.indexOf(this) + 1}` }));
     if (m.type === 'stop') this.kill();
   }
   kill() {
@@ -37,7 +51,12 @@ class FakeWorker extends EventEmitter {
   exiting = false;
 }
 
-const env = vi.hoisted(() => ({ userData: '', onFork: null as null | ((cwd: string) => void), exitGate: null as Promise<void> | null, stuck: [] as string[] }));
+const env = vi.hoisted(() => ({
+  userData: '',
+  onFork: null as null | ((cwd: string) => void),
+  exitGate: null as Promise<void> | null,
+  stuck: [] as string[]
+}));
 const workers: FakeWorker[] = [];
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -117,7 +136,10 @@ async function makeProject(name: string): Promise<string> {
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
   mkdirSync(join(dir, 'node_modules/.bin'));
   symlinkSync('../@sveltejs/kit/package.json', join(dir, 'node_modules/.bin/kit'));
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   return dir;
 }
 
@@ -349,7 +371,13 @@ describe('what the warm start guards against', () => {
     c.warm(dir);
     await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
     // Another app's Unlock replaces the lock: no heartbeat is due for a while yet.
-    const theirs = JSON.stringify({ pid: process.pid, host: 'elsewhere', instance: 'another', token: 'beef', started: new Date().toISOString() });
+    const theirs = JSON.stringify({
+      pid: process.pid,
+      host: 'elsewhere',
+      instance: 'another',
+      token: 'beef',
+      started: new Date().toISOString()
+    });
     writeFileSync(lockPath(dir), theirs);
     await until(() => !c.isWarm, 'the warm start to notice');
     expect(running()).toHaveLength(0);
@@ -359,7 +387,13 @@ describe('what the warm start guards against', () => {
   it('forks nothing when another app unlocks the project between taking its lock and the fork', async () => {
     const c = controller();
     const dir = await recentProject(c, 'unlocked-early');
-    const theirs = JSON.stringify({ pid: process.pid, host: 'elsewhere', instance: 'another', token: 'cafe', started: new Date().toISOString() });
+    const theirs = JSON.stringify({
+      pid: process.pid,
+      host: 'elsewhere',
+      instance: 'another',
+      token: 'cafe',
+      started: new Date().toISOString()
+    });
     const real = ProjectSession.lease.bind(ProjectSession);
     vi.spyOn(ProjectSession, 'lease').mockImplementation(async (d: string, id: string) => {
       const lease = await real(d, id);
@@ -510,37 +544,65 @@ describe('what the warm start guards against', () => {
 describe('a project whose open would not start its preview without asking', () => {
   type Spoil = (dir: string) => void;
   const cases: Array<[string, Spoil]> = [
-    ['its configuration changed since it was trusted', (dir) => writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };')],
+    [
+      'its configuration changed since it was trusted',
+      (dir) => writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };')
+    ],
     ['its website tools need setting up', (dir) => rmSync(join(dir, '.siteorigin/cache/deps.json'))],
-    ['it is open in another app', (dir) => writeFileSync(lockPath(dir), JSON.stringify({ pid: process.pid, host: 'elsewhere', instance: 'another', token: 'abc', started: new Date().toISOString() }))],
-    ['it is from a newer version', (dir) => {
-      const m = JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')) as { schemaVersion: number };
-      writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ ...m, schemaVersion: m.schemaVersion + 100 }));
-    }],
-    ['a page is from a newer version', (dir) => {
-      const page = readdirSync(join(dir, 'siteorigin/pages')).find((f) => f.endsWith('.json'))!;
-      const doc = JSON.parse(readFileSync(join(dir, 'siteorigin/pages', page), 'utf8')) as { schemaVersion: number };
-      writeFileSync(join(dir, 'siteorigin/pages', page), JSON.stringify({ ...doc, schemaVersion: doc.schemaVersion + 100 }));
-    }],
+    [
+      'it is open in another app',
+      (dir) =>
+        writeFileSync(
+          lockPath(dir),
+          JSON.stringify({ pid: process.pid, host: 'elsewhere', instance: 'another', token: 'abc', started: new Date().toISOString() })
+        )
+    ],
+    [
+      'it is from a newer version',
+      (dir) => {
+        const m = JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')) as { schemaVersion: number };
+        writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ ...m, schemaVersion: m.schemaVersion + 100 }));
+      }
+    ],
+    [
+      'a page is from a newer version',
+      (dir) => {
+        const page = readdirSync(join(dir, 'siteorigin/pages')).find((f) => f.endsWith('.json'))!;
+        const doc = JSON.parse(readFileSync(join(dir, 'siteorigin/pages', page), 'utf8')) as { schemaVersion: number };
+        writeFileSync(join(dir, 'siteorigin/pages', page), JSON.stringify({ ...doc, schemaVersion: doc.schemaVersion + 100 }));
+      }
+    ],
     ['its manifest cannot be read', (dir) => writeFileSync(join(dir, 'siteorigin.project.json'), '{"schemaVersion": 1, "name": "Half')],
     ['a document its open needs is missing', (dir) => rmSync(join(dir, 'siteorigin/tokens.json'))],
-    ['a document its open needs is a link out of the project', (dir) => {
-      const outside = join(dir, '..', `${relative(join(dir, '..'), dir)}-tokens.json`);
-      dirs.push(outside);
-      renameSync(join(dir, 'siteorigin/tokens.json'), outside);
-      symlinkSync(outside, join(dir, 'siteorigin/tokens.json'));
-    }],
-    ['its theme is not installed', (dir) => {
-      const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as Record<string, unknown>;
-      writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, themeId: 'no-such-theme' }));
-    }],
+    [
+      'a document its open needs is a link out of the project',
+      (dir) => {
+        const outside = join(dir, '..', `${relative(join(dir, '..'), dir)}-tokens.json`);
+        dirs.push(outside);
+        renameSync(join(dir, 'siteorigin/tokens.json'), outside);
+        symlinkSync(outside, join(dir, 'siteorigin/tokens.json'));
+      }
+    ],
+    [
+      'its theme is not installed',
+      (dir) => {
+        const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as Record<string, unknown>;
+        writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, themeId: 'no-such-theme' }));
+      }
+    ],
     ['it has an interrupted save to finish', (dir) => writeFileSync(join(dir, '.siteorigin/journal.json'), '{}')],
-    ['it has an interrupted assistant run to finish', (dir) => {
-      mkdirSync(join(dir, '.siteorigin/sessions'), { recursive: true });
-      writeFileSync(join(dir, '.siteorigin/sessions/active-run.json'), '{}');
-    }],
+    [
+      'it has an interrupted assistant run to finish',
+      (dir) => {
+        mkdirSync(join(dir, '.siteorigin/sessions'), { recursive: true });
+        writeFileSync(join(dir, '.siteorigin/sessions/active-run.json'), '{}');
+      }
+    ],
     ['library files are kept aside for drafts', (dir) => mkdirSync(join(dir, 'siteorigin/draft-assets/photos'), { recursive: true })],
-    ['component previews an earlier run left are there', (dir) => mkdirSync(join(dir, '.siteorigin/cache/dev/isolated/x'), { recursive: true })],
+    [
+      'component previews an earlier run left are there',
+      (dir) => mkdirSync(join(dir, '.siteorigin/cache/dev/isolated/x'), { recursive: true })
+    ],
     ['its folder is gone', (dir) => rmSync(dir, { recursive: true, force: true })]
   ];
   for (const [why, spoil] of cases)

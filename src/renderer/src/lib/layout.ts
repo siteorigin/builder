@@ -1,21 +1,16 @@
 // How the editor's width is shared between the rails, the sidebar, the canvas and the right side, and how
 // much of the toolbar shows. Pure and DOM-free, so the unit tests compile it with the main process code.
 
-import { VIEWPORT_PRESETS } from "@shared/styles";
-import {
-  CAPTION_BUTTONS_WIDTH,
-  DEFAULT_WINDOW,
-  MENU_BUTTON_ROOM,
-  windowChrome,
-} from "@shared/window-chrome";
+import { VIEWPORT_PRESETS } from '@shared/styles';
+import { CAPTION_BUTTONS_WIDTH, DEFAULT_WINDOW, MENU_BUTTON_ROOM, windowChrome } from '@shared/window-chrome';
 
 /**
  * The sidebar, and the right side at the window's right edge: the AI, the Inspector or Site styles, one at a time (#3008),
  * all at the right side's one width (#3021).
  */
-export type PanelSide = "left" | "right";
+export type PanelSide = 'left' | 'right';
 /** A side of the preview frame, whose handles resize it. */
-export type FrameSide = "left" | "right";
+export type FrameSide = 'left' | 'right';
 
 /** An icon rail: the left rail at the window's left edge, and the right rail (#2965) at its right edge. */
 export const RAIL_WIDTH = 48;
@@ -33,11 +28,11 @@ export const CANVAS_MIN = 440;
 export const CANVAS_COMFORT = 640;
 export const PANEL_LIMITS: Record<PanelSide, { min: number; max: number }> = {
   left: { min: 200, max: 420 },
-  right: { min: 300, max: 560 },
+  right: { min: 300, max: 560 }
 };
 export const PANEL_DEFAULTS: Record<PanelSide, number> = {
   left: 260,
-  right: 320,
+  right: 320
 };
 
 /** The pasteboard's padding either side of the page (Canvas), which Fit leaves out of the page's width. */
@@ -66,15 +61,14 @@ export interface OpeningLayout {
  */
 export function dockWaitsAtOpening(windowWidth: number, l: OpeningLayout): boolean {
   const width = Math.floor(windowWidth);
-  if (width >= DEFAULT_WINDOW.width - WINDOW_FRAME_ALLOWANCE || l.zoom !== "fit") return false;
+  if (width >= DEFAULT_WINDOW.width - WINDOW_FRAME_ALLOWANCE || l.zoom !== 'fit') return false;
   const fitted = fitPanels(width, { left: l.leftWidth, right: l.rightWidth });
   return width - RAILS_WIDTH - fitted.left - fitted.right - PASTEBOARD_PADDING < l.viewport;
 }
 
 /** At high View zoom, show one panel at a time once both panels at their minimum widths would leave the canvas less than CANVAS_MIN (#2153). */
 export const compactSidePanels = (width: number): boolean =>
-  Math.floor(width) <
-  RAILS_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + CANVAS_MIN;
+  Math.floor(width) < RAILS_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + CANVAS_MIN;
 
 /** The Insert panel's own width (its scrollbar included) at or under which it lays out narrow: one column of tiles, icons for its actions. */
 export const INSERT_NARROW_MAX = 232;
@@ -82,8 +76,7 @@ export const INSERT_NARROW_MAX = 232;
  * Whether the Insert panel lays out narrow at `width`. A panel with no width at all is hidden (another sidebar tab
  * shows): it keeps the layout it had (`was`), since it has none of its own until it shows again.
  */
-export const narrowLayout = (width: number, was: boolean) =>
-  width > 0 ? width <= INSERT_NARROW_MAX : was;
+export const narrowLayout = (width: number, was: boolean) => (width > 0 ? width <= INSERT_NARROW_MAX : was);
 
 /** Each side's preferred width, or null while it is closed. */
 export type PanelPrefs = { left: number | null; right: number | null };
@@ -94,21 +87,15 @@ export type PanelWidths = Record<PanelSide, number>;
  * The order the panels give way in when the window is short of room: the sidebar first (the Pages and Layers lists
  * already work at 200px), then the right side, the same way whichever of its sections shows.
  */
-const GIVE_WAY: readonly PanelSide[] = ["left", "right"];
+const GIVE_WAY: readonly PanelSide[] = ['left', 'right'];
 
-export const clampPanel = (side: PanelSide, w: number) =>
-  Math.round(
-    Math.max(PANEL_LIMITS[side].min, Math.min(PANEL_LIMITS[side].max, w)),
-  );
+export const clampPanel = (side: PanelSide, w: number) => Math.round(Math.max(PANEL_LIMITS[side].min, Math.min(PANEL_LIMITS[side].max, w)));
 
 /** A saved panel width, kept within the panel's limits; the default when it is missing or not a number. */
 export const restorePanelWidth = (side: PanelSide, saved: unknown) =>
-  typeof saved === "number" && Number.isFinite(saved)
-    ? clampPanel(side, saved)
-    : PANEL_DEFAULTS[side];
+  typeof saved === 'number' && Number.isFinite(saved) ? clampPanel(side, saved) : PANEL_DEFAULTS[side];
 
-const preferred = (prefs: PanelPrefs, side: PanelSide): number | null =>
-  prefs[side];
+const preferred = (prefs: PanelPrefs, side: PanelSide): number | null => prefs[side];
 
 /**
  * The widths the open panels are drawn at in a window `windowWidth` wide. A panel at its default width keeps it while
@@ -146,11 +133,7 @@ export function fitPanels(windowWidth: number, prefs: PanelPrefs): PanelWidths {
  * before it down to their minimums (they give way as they would in a smaller window, and get their room back when it
  * narrows); it only gets the room the ones after it leave.
  */
-export function panelMax(
-  side: PanelSide,
-  windowWidth: number,
-  prefs: PanelPrefs,
-): number {
+export function panelMax(side: PanelSide, windowWidth: number, prefs: PanelPrefs): number {
   const fitted = fitPanels(windowWidth, prefs);
   const at = GIVE_WAY.indexOf(side);
   let others = 0;
@@ -159,19 +142,11 @@ export function panelMax(
     others += i < at ? PANEL_LIMITS[o].min : fitted[o];
   });
   const room = Math.floor(windowWidth) - RAILS_WIDTH - CANVAS_MIN - others;
-  return Math.max(
-    PANEL_LIMITS[side].min,
-    Math.min(PANEL_LIMITS[side].max, room),
-  );
+  return Math.max(PANEL_LIMITS[side].min, Math.min(PANEL_LIMITS[side].max, room));
 }
 
 /** A splitter's new width for `side`: the requested width, kept within the panel's limits and its room. */
-export function resizePanel(
-  side: PanelSide,
-  requested: number,
-  windowWidth: number,
-  prefs: PanelPrefs,
-): number {
+export function resizePanel(side: PanelSide, requested: number, windowWidth: number, prefs: PanelPrefs): number {
   const max = panelMax(side, windowWidth, prefs);
   const w = Math.round(Math.max(PANEL_LIMITS[side].min, Math.min(max, requested)));
   // A width set by hand is never the default itself, which gives way for a comfortable canvas (fitPanels): a drag
@@ -198,19 +173,19 @@ export function resizePanel(
  * toolbar only once that fits. On macOS the compact toolbar fits the author's own and a guest's at the 1100px
  * minimum, with the names shortened. A host's needs about 1105px, so it takes the overflow tier below 1120px.
  */
-export type ToolbarTier = "full" | "compact" | "overflow";
+export type ToolbarTier = 'full' | 'compact' | 'overflow';
 /** Whose toolbar it is: the author's own project, a project the author is hosting a live session of, or another computer's session this app is a guest in. */
-export type ToolbarSession = "local" | "hosting" | "guest";
+export type ToolbarSession = 'local' | 'hosting' | 'guest';
 /** The widths the full and compact toolbars need on macOS. */
 export const TOOLBAR_FULL_MIN: Readonly<Record<ToolbarSession, number>> = {
   local: 1160,
   hosting: 1440,
-  guest: 1480,
+  guest: 1480
 };
 export const TOOLBAR_COMPACT_MIN: Readonly<Record<ToolbarSession, number>> = {
   local: 1080,
   hosting: 1120,
-  guest: 1080,
+  guest: 1080
 };
 /**
  * The room the full toolbar needs beyond TOOLBAR_FULL_MIN to say the live site's state in words (#2649); with less, and
@@ -220,7 +195,7 @@ export const TOOLBAR_COMPACT_MIN: Readonly<Record<ToolbarSession, number>> = {
 export const TOOLBAR_PUBLISH_STATE_ROOM: Readonly<Record<ToolbarSession, number>> = {
   local: 220,
   hosting: 56,
-  guest: 56,
+  guest: 56
 };
 /**
  * The room the full toolbar needs beyond TOOLBAR_FULL_MIN for an idle Share to say its word; with less it is its icon,
@@ -230,7 +205,7 @@ export const TOOLBAR_PUBLISH_STATE_ROOM: Readonly<Record<ToolbarSession, number>
 export const TOOLBAR_SHARE_LABEL_ROOM: Readonly<Record<ToolbarSession, number>> = {
   local: 150,
   hosting: 0,
-  guest: 0,
+  guest: 0
 };
 /**
  * The room the full toolbar needs beyond TOOLBAR_FULL_MIN for Notes & tasks to show its count beside its glyph (#2890)
@@ -241,7 +216,7 @@ export const TOOLBAR_SHARE_LABEL_ROOM: Readonly<Record<ToolbarSession, number>> 
 export const TOOLBAR_DETAIL_ROOM: Readonly<Record<ToolbarSession, number>> = {
   local: 0,
   hosting: 48,
-  guest: 0,
+  guest: 0
 };
 /**
  * Where macOS's traffic lights end, in CSS pixels from the window's left edge, until the window reports them (#3384):
@@ -274,20 +249,9 @@ export function macToolbarChrome(lightsEnd: number): ToolbarChrome {
 }
 export const MAC_TOOLBAR_CHROME: ToolbarChrome = macToolbarChrome(MAC_TRAFFIC_LIGHTS_END);
 
-export function toolbarTier(
-  windowWidth: number,
-  chrome: ToolbarChrome,
-  session: ToolbarSession = "local",
-): ToolbarTier {
-  if (
-    windowWidth - chrome.fullStart - chrome.end >=
-    TOOLBAR_FULL_MIN[session] - MAC_FULL_START_EXTRA
-  )
-    return "full";
-  return windowWidth - chrome.start - chrome.end >=
-    TOOLBAR_COMPACT_MIN[session] - MAC_TRAFFIC_LIGHTS
-    ? "compact"
-    : "overflow";
+export function toolbarTier(windowWidth: number, chrome: ToolbarChrome, session: ToolbarSession = 'local'): ToolbarTier {
+  if (windowWidth - chrome.fullStart - chrome.end >= TOOLBAR_FULL_MIN[session] - MAC_FULL_START_EXTRA) return 'full';
+  return windowWidth - chrome.start - chrome.end >= TOOLBAR_COMPACT_MIN[session] - MAC_TRAFFIC_LIGHTS ? 'compact' : 'overflow';
 }
 
 /** What the chrome reads of the window controls overlay (navigator.windowControlsOverlay). */
@@ -300,10 +264,7 @@ export interface OverlayLike extends EventTarget {
  * The width the caption buttons take at the window's right, in CSS pixels: what the title bar area leaves of the
  * window. Hidden (full screen), they take none; before the window reports them, the usual three.
  */
-export function captionButtonsWidth(
-  o: OverlayLike | null,
-  windowWidth: number,
-): number {
+export function captionButtonsWidth(o: OverlayLike | null, windowWidth: number): number {
   if (!o) return CAPTION_BUTTONS_WIDTH;
   if (!o.visible) return 0;
   const r = o.getTitlebarAreaRect();
@@ -318,11 +279,7 @@ export function captionButtonsWidth(
  * bar), the window has not reported it yet, or it starts at the window's left edge (the lights at the right, in a
  * right-to-left system).
  */
-export function trafficLightsEnd(
-  o: OverlayLike | null,
-  margin: number,
-  zoom: number,
-): number | null {
+export function trafficLightsEnd(o: OverlayLike | null, margin: number, zoom: number): number | null {
   if (!o || !o.visible) return null;
   const r = o.getTitlebarAreaRect();
   if (!(r.width > 0) || !(r.x > 0)) return null;
@@ -334,17 +291,13 @@ export function trafficLightsEnd(
  * The toolbar's chrome on a platform, with the caption buttons this wide (Windows), or the traffic lights ending this
  * far in (macOS).
  */
-export function toolbarChromeFor(
-  platform: string,
-  captions: number,
-  lightsEnd: number = MAC_TRAFFIC_LIGHTS_END,
-): ToolbarChrome {
+export function toolbarChromeFor(platform: string, captions: number, lightsEnd: number = MAC_TRAFFIC_LIGHTS_END): ToolbarChrome {
   const chrome = windowChrome(platform);
   if (!chrome.menuButton) return macToolbarChrome(lightsEnd);
   return {
     start: MENU_BUTTON_ROOM,
-    end: chrome.titleBar === "overlay" ? captions : 0,
-    fullStart: MENU_BUTTON_ROOM,
+    end: chrome.titleBar === 'overlay' ? captions : 0,
+    fullStart: MENU_BUTTON_ROOM
   };
 }
 
@@ -353,26 +306,19 @@ export const VIEWPORT_LIMITS = { min: 240, max: 2560 };
 export const DEFAULT_VIEWPORT: number = VIEWPORT_PRESETS.desktop;
 /** The zoom levels the Zoom menu offers besides Fit. */
 export const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25] as const;
-export type Zoom = number | "fit";
+export type Zoom = number | 'fit';
 
-export const clampViewport = (w: number) =>
-  Math.round(Math.max(VIEWPORT_LIMITS.min, Math.min(VIEWPORT_LIMITS.max, w)));
+export const clampViewport = (w: number) => Math.round(Math.max(VIEWPORT_LIMITS.min, Math.min(VIEWPORT_LIMITS.max, w)));
 
 /** A saved preview width: a whole number within the limits, or the default when it is anything else. */
 export const restoreViewport = (saved: unknown) =>
-  typeof saved === "number" &&
-  Number.isInteger(saved) &&
-  saved >= VIEWPORT_LIMITS.min &&
-  saved <= VIEWPORT_LIMITS.max
+  typeof saved === 'number' && Number.isInteger(saved) && saved >= VIEWPORT_LIMITS.min && saved <= VIEWPORT_LIMITS.max
     ? saved
     : DEFAULT_VIEWPORT;
 
 /** A saved zoom: Fit or one of the menu's levels; Fit when it is anything else (the canvas divides by it). */
 export const restoreZoom = (saved: unknown): Zoom =>
-  typeof saved === "number" &&
-  (ZOOM_LEVELS as readonly number[]).includes(saved)
-    ? saved
-    : "fit";
+  typeof saved === 'number' && (ZOOM_LEVELS as readonly number[]).includes(saved) ? saved : 'fit';
 
 /** An arrow key on a frame handle changes the preview width this much, the step of the panel splitters. */
 export const FRAME_KEY_STEP = 16;
@@ -382,13 +328,9 @@ export const FRAME_KEY_STEP = 16;
  * widens the frame and moving the left handle right narrows it, as dragging them does. Null for any other key,
  * and when the width is already at the limit the key pushes against.
  */
-export function frameKeyResize(
-  side: FrameSide,
-  key: string,
-  width: number,
-): number | null {
-  if (key !== "ArrowLeft" && key !== "ArrowRight") return null;
-  const outward = (key === "ArrowRight") === (side === "right") ? 1 : -1;
+export function frameKeyResize(side: FrameSide, key: string, width: number): number | null {
+  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return null;
+  const outward = (key === 'ArrowRight') === (side === 'right') ? 1 : -1;
   const next = clampViewport(width + FRAME_KEY_STEP * outward);
   return next === width ? null : next;
 }

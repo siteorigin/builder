@@ -48,7 +48,11 @@ export interface BriefWriteGrant {
 }
 
 /** Why a batch asks for more than its brief grant allows, or null. `saved`: the brief as the project has it now. */
-export function briefWriteRefusal(ops: readonly { type: string; description?: unknown; notes?: unknown }[], grant: BriefWriteGrant, saved: Partial<ProjectBriefDoc> | null | undefined): string | null {
+export function briefWriteRefusal(
+  ops: readonly { type: string; description?: unknown; notes?: unknown }[],
+  grant: BriefWriteGrant,
+  saved: Partial<ProjectBriefDoc> | null | undefined
+): string | null {
   const op = ops[0];
   if (ops.length !== 1 || op?.type !== 'brief.update') return 'The brief tool changes the project brief alone, one field at a time.';
   const other: BriefField = grant.field === 'notes' ? 'description' : 'notes';

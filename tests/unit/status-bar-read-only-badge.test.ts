@@ -7,7 +7,7 @@ const rule = (selector: string) => rules.find((r) => r.selector === selector)?.b
 
 describe('read-only badge in a live session (#1345)', () => {
   it('sizes the lock icon and lays the span out like the button badge', () => {
-    expect(rule('.status-bar > span.read-only > svg')).toMatch(/width: 13px; height: 13px/);
+    expect(rule('.status-bar > span.read-only > svg')).toMatch(/width: 13px;\s*height: 13px/);
     const box = rule('.status-bar > span.read-only');
     expect(box).toMatch(/display: inline-flex/);
     expect(box).toMatch(/align-items: center/);

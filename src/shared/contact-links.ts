@@ -109,7 +109,8 @@ export function sameContact(a: Contact, b: Contact): boolean {
 /** Text that starts with the linked number and goes on (an extension, a second number) still shows that number. */
 function extendsLink(shown: Contact, opens: Contact): boolean {
   if (shown.kind !== 'tel' || opens.kind !== 'tel') return false;
-  for (let k = shown.digits.length - 1; k >= MIN_DIGITS; k--) if (sameContact({ kind: 'tel', digits: shown.digits.slice(0, k) }, opens)) return true;
+  for (let k = shown.digits.length - 1; k >= MIN_DIGITS; k--)
+    if (sameContact({ kind: 'tel', digits: shown.digits.slice(0, k) }, opens)) return true;
   return false;
 }
 
@@ -127,7 +128,8 @@ const queryOf = (target: string) => {
 function linkTo(shown: Contact, link: LinkValue, was?: Contact): LinkValue {
   const { anchor: _anchor, ...rest } = link;
   void _anchor;
-  if (shown.kind === 'email') return { ...rest, type: 'email', target: shown.address + (link.type === 'email' ? queryOf(link.target) : '') };
+  if (shown.kind === 'email')
+    return { ...rest, type: 'email', target: shown.address + (link.type === 'email' ? queryOf(link.target) : '') };
   const opens = contactInLink(link);
   const tel = (target: string): LinkValue => ({ ...rest, type: 'tel', target });
   if (was?.kind !== 'tel' || opens?.kind !== 'tel') return tel(shown.digits);
@@ -166,10 +168,18 @@ export function followText(before: unknown, after: unknown, link: unknown): Link
  * Visible text and a link that disagree: both are real addresses or numbers, and not the same one. `opens` is
  * what the link opens as a visitor's browser shows it, and `repair` is the link that would open what the text shows.
  */
-export function contactMismatch(text: unknown, link: unknown): { kind: Contact['kind']; shown: string; opens: string; repair: LinkValue } | null {
+export function contactMismatch(
+  text: unknown,
+  link: unknown
+): { kind: Contact['kind']; shown: string; opens: string; repair: LinkValue } | null {
   const shown = contactInText(text);
   const opens = contactInLink(link);
   if (!shown || !opens || sameContact(shown, opens) || extendsLink(shown, opens)) return null;
   const repair = linkTo(shown, link as LinkValue);
-  return { kind: shown.kind, shown: String(text).trim(), opens: opens.kind === 'email' ? `mailto:${opens.address}` : `tel:${opens.digits}`, repair };
+  return {
+    kind: shown.kind,
+    shown: String(text).trim(),
+    opens: opens.kind === 'email' ? `mailto:${opens.address}` : `tel:${opens.digits}`,
+    repair
+  };
 }

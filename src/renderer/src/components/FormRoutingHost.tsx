@@ -2,7 +2,14 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import type { Conversation } from '@shared/api';
 import { api, confirmDialog, getConfirm, getState, onConfirmChange, toast, useStore, withdrawConfirm } from '../store';
 import { waitingQuestion } from '../lib/chatQuestions';
-import { askRoutingDialog, onRoutingReview, routingAnswered, routingKey, routingQuestion, routingReviewShown } from '../lib/formRoutingReview';
+import {
+  askRoutingDialog,
+  onRoutingReview,
+  routingAnswered,
+  routingKey,
+  routingQuestion,
+  routingReviewShown
+} from '../lib/formRoutingReview';
 
 const subscribe = (fn: () => void) => {
   const off = onConfirmChange(fn);
@@ -38,7 +45,9 @@ export function FormRoutingHost() {
   const activeRunId = useStore((s) => s.activeRunId);
   // A request waiting in another thread than the one on screen (#1125): its question is read from main, as it is
   // there, so the dialog opens wherever the chat is, and stays while the author switches threads.
-  const away = useStore((s) => (s.runStatus === 'awaiting-input' && s.runConversationId && s.conversation?.id !== s.runConversationId ? s.runConversationId : null));
+  const away = useStore((s) =>
+    s.runStatus === 'awaiting-input' && s.runConversationId && s.conversation?.id !== s.runConversationId ? s.runConversationId : null
+  );
   const [elsewhere, setElsewhere] = useState<Conversation | null>(null);
   useEffect(() => {
     setElsewhere(null);
@@ -48,7 +57,8 @@ export function FormRoutingHost() {
     void Promise.resolve()
       .then(() => api.ai.readConversation(away, opening))
       .then(
-        (r) => live && r?.conversation?.id === away && (getState().snapshot?.workspaceKey ?? '') === opening && setElsewhere(r.conversation),
+        (r) =>
+          live && r?.conversation?.id === away && (getState().snapshot?.workspaceKey ?? '') === opening && setElsewhere(r.conversation),
         () => undefined
       );
     return () => {
@@ -58,7 +68,10 @@ export function FormRoutingHost() {
   const conversation = away ? elsewhere : shown;
   const waitsIn = useRef(conversation);
   waitsIn.current = conversation;
-  const asking = useMemo(() => routingQuestion(waitingQuestion(conversation, activeRunId, runStatus)), [conversation, activeRunId, runStatus]);
+  const asking = useMemo(
+    () => routingQuestion(waitingQuestion(conversation, activeRunId, runStatus)),
+    [conversation, activeRunId, runStatus]
+  );
   const key = asking ? routingKey(asking) : null;
   // Asked again when the chat card's Review button asks for it, unless its answer was given and is on its way.
   const [asked, setAsked] = useState(0);
@@ -77,10 +90,14 @@ export function FormRoutingHost() {
         const s = getState();
         // Read from the thread it waits in, whichever is on screen.
         const still = routingQuestion(waitingQuestion(waitsIn.current, s.activeRunId, s.runStatus));
-        if (still && routingKey(still) === routingKey(asking)) toast('Your answer could not be sent. Choose Review changes to answer again.', 'error');
+        if (still && routingKey(still) === routingKey(asking))
+          toast('Your answer could not be sent. Choose Review changes to answer again.', 'error');
       },
       // The same words twice in a row are still heard: they alternate a trailing no-break space.
-      sent: (answer) => setSaid((prev) => (prev === `${answer}: answer sent. The AI is continuing.` ? `${prev}\u00a0` : `${answer}: answer sent. The AI is continuing.`))
+      sent: (answer) =>
+        setSaid((prev) =>
+          prev === `${answer}: answer sent. The AI is continuing.` ? `${prev}\u00a0` : `${answer}: answer sent. The AI is continuing.`
+        )
     });
     // Keyed by the question, not the object: the same question rendered again is not asked again.
   }, [key, asked]); // eslint-disable-line react-hooks/exhaustive-deps

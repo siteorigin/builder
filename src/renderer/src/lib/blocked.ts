@@ -21,14 +21,17 @@ export const aiWorking = (action: string) => `The AI is working. You can ${actio
 export const readOnlyBlock = (snap: Held): Blocked | null => (snap?.readOnly ? { kind: 'read-only', text: snap.readOnly.reason } : null);
 
 /** The AI's request is waiting on the author: it only finishes once they answer it. */
-export const aiAwaiting = (action: string) => `The AI is waiting for your answer in the AI panel. You can ${action} once you answer and it finishes.`;
+export const aiAwaiting = (action: string) =>
+  `The AI is waiting for your answer in the AI panel. You can ${action} once you answer and it finishes.`;
 
 /**
  * What holds an edit to the project now, worded for `action` ("paste", "remove it"); null when nothing does. Pass the
  * chat's `runStatus` where the surface has it, so a run waiting on the author's answer says so rather than "making changes".
  */
 export const projectBlock = (snap: Held, action: string, runStatus?: string | null): Blocked | null =>
-  readOnlyBlock(snap) ?? (snap?.aiBusy ? { kind: 'ai', text: runStatus === 'awaiting-input' ? aiAwaiting(action) : aiChanging(action) } : null);
+  readOnlyBlock(snap) ??
+  (snap?.aiBusy ? { kind: 'ai', text: runStatus === 'awaiting-input' ? aiAwaiting(action) : aiChanging(action) } : null);
 
 /** A request in the chat holds `action`: worded for its status, since one waiting on the author never finishes alone. */
-export const aiRunning = (status: string | null | undefined, action: string) => (status === 'awaiting-input' ? aiAwaiting(action) : aiWorking(action));
+export const aiRunning = (status: string | null | undefined, action: string) =>
+  status === 'awaiting-input' ? aiAwaiting(action) : aiWorking(action);

@@ -7,8 +7,10 @@ import { layoutName, seoViewName, targetOf } from '../../lib/chatTarget';
 
 /** The entry or collection layout a request was sent with open, as "Whole site · from …" names it. */
 export function openFrom(ctx: ChatContext, state?: ProjectState): string | null {
-  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return entryLabel(ctx.post.title, postEntryNoun(ctx.post, state));
-  if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string') return `the ${layoutName(ctx.template)}`;
+  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string')
+    return entryLabel(ctx.post.title, postEntryNoun(ctx.post, state));
+  if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string')
+    return `the ${layoutName(ctx.template)}`;
   return null;
 }
 
@@ -30,14 +32,18 @@ export function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string 
     if (from) return `Whole site · from ${from}`;
   }
   // An entry's request reaches that entry alone, which its target names.
-  if (ctx.post !== undefined) return ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string' ? targetOf(ctx, state) : postEntryNoun(ctx.post, state);
+  if (ctx.post !== undefined)
+    return ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string'
+      ? targetOf(ctx, state)
+      : postEntryNoun(ctx.post, state);
   // So does a layout's.
   if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx, state);
   // One sent from the SEO view's Overview or an archive reaches the whole site, from what the view showed (#1962).
   const seo = seoViewName(ctx.seo);
   if (seo) return ctx.mode === 'ask' ? seo : `Whole site · ${seo}`;
   const inComponent = typeof ctx.component?.name === 'string';
-  if (ctx.mode !== 'ask' && !ctx.selectionLabel && !inComponent && ctx.pageTitle) return ctx.scope === 'page' ? `This page · ${ctx.pageTitle}` : `Whole site · from ${ctx.pageTitle}`;
+  if (ctx.mode !== 'ask' && !ctx.selectionLabel && !inComponent && ctx.pageTitle)
+    return ctx.scope === 'page' ? `This page · ${ctx.pageTitle}` : `Whole site · from ${ctx.pageTitle}`;
   // An element inside a placed component is limited by the placement, or by the part of it selected (agent/scope.ts),
   // which is the real boundary. One in the shared header or footer reaches every page, so it is named by that, as the
   // Layers panel names it.
@@ -59,9 +65,19 @@ export function selectsPart(state: ProjectState | undefined, selection: ElementR
   if (!state || !selection || !Array.isArray(selection.instancePath) || !selection.instancePath.length) return false;
   try {
     const placement = resolveRef(state, { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] }).node;
-    const def = placement?.kind === 'instance' && Object.hasOwn(state.components, placement.definitionId) ? state.components[placement.definitionId] : undefined;
+    const def =
+      placement?.kind === 'instance' && Object.hasOwn(state.components, placement.definitionId)
+        ? state.components[placement.definitionId]
+        : undefined;
     const nested = selection.instancePath.length > 1;
-    return !!def && !selectsWholePlacement(def, { regionNodeId: selection.instancePath[1] ?? selection.nodeId, ...(!nested && selection.partId ? { partId: selection.partId } : {}), nested });
+    return (
+      !!def &&
+      !selectsWholePlacement(def, {
+        regionNodeId: selection.instancePath[1] ?? selection.nodeId,
+        ...(!nested && selection.partId ? { partId: selection.partId } : {}),
+        nested
+      })
+    );
   } catch {
     return false;
   }
@@ -88,14 +104,18 @@ export function boundaryOf(state: ProjectState | undefined, selection: ElementRe
  * question also offers one page alone (`Just Workshop`, #2611, #2904), the note says what each choice allows (#3179):
  * that page is allowed for this request only, and the conversation's scope stays as it was.
  */
-export const widenNote = (conversation: { messages: ChatMessage[] } | null | undefined, question: Pick<ChatQuestion, 'choices'>, messageId: string) =>
-  widenNoteFor(question, !!conversation?.messages.find((m) => m.id === messageId)?.guest);
+export const widenNote = (
+  conversation: { messages: ChatMessage[] } | null | undefined,
+  question: Pick<ChatQuestion, 'choices'>,
+  messageId: string
+) => widenNoteFor(question, !!conversation?.messages.find((m) => m.id === messageId)?.guest);
 /** What a guest's yes allows: that request alone reaches the whole site. Every widening yes starts "Yes", so the note
  * names the answer before what it does. */
 const GUEST_WIDEN_NOTE = 'Yes lets this request change the whole site.';
 const HOST_WIDEN_NOTE = 'Yes lets this request change the whole site, and later requests here start from Whole site until you narrow it.';
 /** The page alone a widening question also offers, as its middle choice (orchestrator: yes, that page, no), if any. */
-const singlePageOffered = (question: Pick<ChatQuestion, 'choices'>): string | null => (question.choices.length === 3 ? question.choices[1] : null);
+const singlePageOffered = (question: Pick<ChatQuestion, 'choices'>): string | null =>
+  question.choices.length === 3 ? question.choices[1] : null;
 /** The note under a widening question, for the host's own request or a guest's. */
 export function widenNoteFor(question: Pick<ChatQuestion, 'choices'>, guest: boolean): string {
   const single = singlePageOffered(question);

@@ -8,16 +8,91 @@ import type { ShopifyBinding } from './shopify/connection';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
-import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
+import type {
+  ReviewCaptureProgress,
+  ReviewDeleteResult,
+  ReviewEditionManifest,
+  ReviewEditionResult,
+  ReviewPage,
+  ReviewSheetResult
+} from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDiscardPreviewRequest, HostingDiscardPreviewResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingRollbackRequest, HostingDeploymentsResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult, HostingPublishOutcome } from './hosting';
-import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemotePullRequest, GitRemotePullResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
+import type {
+  AdoptPublishingRequest,
+  AdoptPublishingResult,
+  DnsManager,
+  FormerPublishingResult,
+  HostingBindingResult,
+  HostingCancelResult,
+  HostingCheckLiveResult,
+  HostingConnectResult,
+  HostingDiscardPreviewRequest,
+  HostingDiscardPreviewResult,
+  HostingAddDomainRequest,
+  HostingDomainDnsResult,
+  HostingDomainRequest,
+  HostingDomainResult,
+  HostingDomainsResult,
+  HostingEnvResult,
+  HostingRemoveDomainRequest,
+  HostingRemoveDomainResult,
+  HostingProductionUrlResult,
+  HostingProgress,
+  HostingProviderId,
+  HostingPublishMode,
+  HostingPublishRequest,
+  HostingPublishResult,
+  HostingRestartAppRequest,
+  HostingRollbackRequest,
+  HostingDeploymentsResult,
+  HostingSetEnvRequest,
+  HostingSetBindingOptions,
+  HostingSetEnvResult,
+  HostingRemoveEnvRequest,
+  HostingRemoveEnvResult,
+  WebServerBindingRequest,
+  WebServerBindingResult,
+  WebServerBrowseRequest,
+  WebServerBrowseResult,
+  HostingSignInRequest,
+  HostingSignInResult,
+  HostingSiteResult,
+  HostingSitesResult,
+  HostingStatusResult,
+  HostingTarget,
+  HostingTargetKind,
+  HostingVisitorAccessResult,
+  HostingPublishOutcome
+} from './hosting';
+import type {
+  GitPublicationAuthor,
+  GitPublicationAuthorResult,
+  GitRemoteCheckResult,
+  GitRemoteConnectRequest,
+  GitRemotePublishRequest,
+  GitRemotePublishResult,
+  GitRemotePullRequest,
+  GitRemotePullResult,
+  GitRemoteResult,
+  GitSetPublicationAuthorResult
+} from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { ComponentLineage } from './component-lineage';
 import type { LocalProviderSettings } from './local';
-import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
+import type {
+  CodeFileChange,
+  CodeFileList,
+  CodeFileRead,
+  CodeFileSave,
+  EditorOpenResult,
+  EditorTarget,
+  ExternalEditor,
+  PreviewLogLine,
+  ProjectCheckRun,
+  ProjectCheckTask
+} from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
 import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
@@ -181,7 +256,10 @@ export interface CredentialProtection {
 /** What Git the app has for saved versions: the bundled one, which needs nothing installed, and the computer's own. */
 export interface GitRuntimeInfo {
   bundled: { engine: 'isomorphic-git'; ready: true; version: string } | { engine: 'isomorphic-git'; ready: false; reason: string };
-  system: { status: 'present'; path: string; version: string } | { status: 'missing' } | { status: 'unusable'; path: string; reason: 'failed' | 'timeout' | 'unrecognised' };
+  system:
+    | { status: 'present'; path: string; version: string }
+    | { status: 'missing' }
+    | { status: 'unusable'; path: string; reason: 'failed' | 'timeout' | 'unrecognised' };
 }
 
 /**
@@ -189,7 +267,10 @@ export interface GitRuntimeInfo {
  * leaves saved; `local.modelsByServer` entries are added to the ones already kept.
  */
 export type SettingsPatch = Omit<Partial<AppSettings>, 'ai' | 'shortcuts'> & {
-  ai?: Partial<Omit<AppSettings['ai'], 'local' | 'models'>> & { models?: Partial<AppSettings['ai']['models']>; local?: Partial<LocalProviderSettings> };
+  ai?: Partial<Omit<AppSettings['ai'], 'local' | 'models'>> & {
+    models?: Partial<AppSettings['ai']['models']>;
+    local?: Partial<LocalProviderSettings>;
+  };
   /** A binding that cannot be used, or that another shortcut has, is refused with the reason. */
   shortcuts?: Partial<ShortcutSettings>;
 };
@@ -278,7 +359,8 @@ export interface MissingAssetFiles {
 }
 
 /** How the copies a MissingAssetFiles lists are wrong, for a short label: every one there but damaged, or some gone. */
-export const copiesWrong = (m: Pick<MissingAssetFiles, 'variants' | 'damaged'>): 'damaged' | 'missing' => (m.variants.length > 0 && m.damaged.length === m.variants.length ? 'damaged' : 'missing');
+export const copiesWrong = (m: Pick<MissingAssetFiles, 'variants' | 'damaged'>): 'damaged' | 'missing' =>
+  m.variants.length > 0 && m.damaged.length === m.variants.length ? 'damaged' : 'missing';
 
 /** How many steps History keeps: past this, each new step lets the oldest go. */
 export const HISTORY_LIMIT = 100;
@@ -366,13 +448,18 @@ export interface AiTurnReview {
  * The pictures of one component an AI turn changed in place, before and after it (#3466): still being taken, both
  * pictures as PNG data URLs, why they could not be taken, or gone (pruned from the project's cache, or never kept).
  */
-export type AiTurnCapture = { definitionId: string; name: string } & ({ state: 'pending' } | { state: 'ready'; before: string; after: string } | { state: 'failed'; message: string } | { state: 'gone' });
+export type AiTurnCapture = { definitionId: string; name: string } & (
+  { state: 'pending' } | { state: 'ready'; before: string; after: string } | { state: 'failed'; message: string } | { state: 'gone' }
+);
 
 /**
  * The pictures of an AI turn's components (#3466): each component its History step changed in place, none when it
  * changed none; `gone` when History no longer holds the step; `unavailable` when the project is not open as asked.
  */
-export type AiTurnCaptures = { state: 'found'; entryId: string; runId: string; captures: AiTurnCapture[] } | { state: 'gone' } | { state: 'unavailable'; message: string };
+export type AiTurnCaptures =
+  | { state: 'found'; entryId: string; runId: string; captures: AiTurnCapture[] }
+  | { state: 'gone' }
+  | { state: 'unavailable'; message: string };
 
 /** One saved version of the site, as History lists it (issue 260). */
 export interface SavedVersionInfo {
@@ -537,7 +624,8 @@ export interface CloudCopy {
 }
 
 /** A version of a file as text to show, or why it is not shown as text. */
-export type FileText = { state: 'text'; text: string } | { state: 'missing' } | { state: 'binary' } | { state: 'too-large' } | { state: 'unreadable' };
+export type FileText =
+  { state: 'text'; text: string } | { state: 'missing' } | { state: 'binary' } | { state: 'too-large' } | { state: 'unreadable' };
 
 /** How a file conflict is settled: the file on disk kept, Builder's version restored, or a design's file made code. */
 export type ConflictChoice = 'keep' | 'restore' | 'convert' | 'remove';
@@ -572,7 +660,15 @@ export interface ProjectSnapshot {
    * Files changed outside the app. canonical: a project document (keep or restore); generated: a derived file (restore,
    * or, for a design's own file, `convert` into a code component in the design's place).
    */
-  conflicts: Array<{ path: string; reason: string; kind: 'canonical' | 'generated'; builderMissing?: boolean; aiRun?: boolean; convert?: { definitionId: string }; deletedCode?: { definitionId: string } }>;
+  conflicts: Array<{
+    path: string;
+    reason: string;
+    kind: 'canonical' | 'generated';
+    builderMissing?: boolean;
+    aiRun?: boolean;
+    convert?: { definitionId: string };
+    deletedCode?: { definitionId: string };
+  }>;
   /** Copies of the versions the author chose against when settling conflicts, newest first. */
   savedCopies?: SavedCopy[];
   /** The cloud drives' conflict copies found beside the project's documents (#3836), for the author to settle. */
@@ -788,7 +884,18 @@ export interface DuplicateProjectOptions {
  */
 export type HeldCopy =
   | { kind: 'element'; dir: string; projectId: string }
-  | { kind: 'component'; id: string; dir: string; projectId: string; definitionId: string; label: string; role: 'section' | 'element'; origin?: string; stays?: string; theme?: ThemeOrigin };
+  | {
+      kind: 'component';
+      id: string;
+      dir: string;
+      projectId: string;
+      definitionId: string;
+      label: string;
+      role: 'section' | 'element';
+      origin?: string;
+      stays?: string;
+      theme?: ThemeOrigin;
+    };
 export type ComponentCopy = Extract<HeldCopy, { kind: 'component' }>;
 
 /** The theme a copied theme component comes with (#3480): the pack and component, and the version copied. */
@@ -803,7 +910,8 @@ export interface ThemeOrigin {
   hash: string;
 }
 
-export type DuplicateProjectResult = { ok: true; dir: string; name: string } | { ok: false; field: 'name' | 'location' | 'form'; message: string };
+export type DuplicateProjectResult =
+  { ok: true; dir: string; name: string } | { ok: false; field: 'name' | 'location' | 'form'; message: string };
 
 /**
  * A project to ask about before its website tools run, and why it is asked: Builder has never trusted it in this folder
@@ -970,17 +1078,70 @@ export interface ExportNotesConsent extends ExportNotesChoice {
  * layout (shown on `entryId`'s page).
  */
 export type EditorDestination =
-  | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'service' | 'turnstile' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
+  | {
+      kind: 'form';
+      owner: OwnerRef;
+      nodeId: string;
+      setting: 'connection' | 'service' | 'turnstile' | 'fieldKeys' | 'fieldChoices' | 'formName';
+      itemId?: string;
+    }
   // `notFound` is the Not-found page's settings. `from` goes with `redirects`: the old address that needs a redirect.
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'visibility' | 'notFound'; from?: string }
+  | {
+      kind: 'site';
+      field:
+        | 'name'
+        | 'description'
+        | 'baseUrl'
+        | 'favicon'
+        | 'socialImage'
+        | 'identity'
+        | 'language'
+        | 'privacyConsent'
+        | 'publisherUrl'
+        | 'logo'
+        | 'sameAs'
+        | 'llmsTxt'
+        | 'webmcp'
+        | 'crawlerPolicy'
+        | 'redirects'
+        | 'search'
+        | 'headCode'
+        | 'verification'
+        | 'noindex'
+        | 'visibility'
+        | 'notFound';
+      from?: string;
+    }
   /**
    * A section of Site settings that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
    * reached by turning Developer mode on first when it is off (#2141).
    */
   | { kind: 'siteSection'; section: 'site-deployment' | 'site-endpoints' }
   /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, Header & footer, or its Translation review. */
-  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' | 'translationReview' }
-  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body'; picture?: number }
+  | {
+      kind: 'pageSeo';
+      pageId: string;
+      field:
+        | 'title'
+        | 'description'
+        | 'noindex'
+        | 'canonical'
+        | 'socialImage'
+        | 'structuredData'
+        | 'pageTitle'
+        | 'route'
+        | 'draft'
+        | 'showHeader'
+        | 'showFooter'
+        | 'translationReview';
+    }
+  | {
+      kind: 'entry';
+      collectionId: string;
+      entryId: string;
+      field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body';
+      picture?: number;
+    }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }
@@ -995,7 +1156,14 @@ export type EditorDestination =
    * An element's Style: a placement's part (`partId`, 'root' for the placement itself) or a basic element's own, at
    * the size (`scope`) its colour was set for, with its Text color or Background row focused when one is named.
    */
-  | { kind: 'style'; owner: OwnerRef; nodeId: string; partId?: string; prop?: 'color' | 'background'; scope?: 'base' | 'phone' | 'tablet' | 'desktop' };
+  | {
+      kind: 'style';
+      owner: OwnerRef;
+      nodeId: string;
+      partId?: string;
+      prop?: 'color' | 'background';
+      scope?: 'base' | 'phone' | 'tablet' | 'desktop';
+    };
 
 /** One note about an export, in the order the export said it, with where to fix what it describes when it can be fixed. */
 export interface ExportNote {
@@ -1086,14 +1254,22 @@ export interface ExportResult {
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
-export type ExportLayoutTarget = { collectionId: string; entryId: string; archive?: never } | { collectionId: string; archive: true; entryId?: never };
+export type ExportLayoutTarget =
+  { collectionId: string; entryId: string; archive?: never } | { collectionId: string; archive: true; entryId?: never };
 
 /**
  * Where a website export has got to (#1891): preparing the isolated copy it builds from, building it, checking the built
  * files, opening its pages in a browser (`done` of `total` finished), putting the folder or ZIP file together, and
  * saving it where it goes. It can be called off until it is saving.
  */
-export type ExportStage = { phase: 'prepare' } | { phase: 'tools' } | { phase: 'build' } | { phase: 'verify' } | { phase: 'browser'; done: number; total: number } | { phase: 'package' } | { phase: 'save' };
+export type ExportStage =
+  | { phase: 'prepare' }
+  | { phase: 'tools' }
+  | { phase: 'build' }
+  | { phase: 'verify' }
+  | { phase: 'browser'; done: number; total: number }
+  | { phase: 'package' }
+  | { phase: 'save' };
 /** An `export:progress` event: a stage of the website export asked for with `id` (BuilderApi.project.exportStatic). */
 export type ExportProgress = ExportStage & { id: string };
 
@@ -1126,7 +1302,10 @@ export interface RecentExport {
  * A part of the website shared by its pages: its header, footer, settings, styles, library, or a component or
  * collection's own settings; or one of the project's own API endpoints, by route (#3052).
  */
-export type UnexportedSharedPart = { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' } | { kind: 'component' | 'collection'; id: string; name: string } | { kind: 'endpoint'; route: string; added?: true; removed?: true };
+export type UnexportedSharedPart =
+  | { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' }
+  | { kind: 'component' | 'collection'; id: string; name: string }
+  | { kind: 'endpoint'; route: string; added?: true; removed?: true };
 
 /** The project's bound publishing target and how the project stands against its last publish there (#2649). */
 export interface PublishStatus {
@@ -1191,7 +1370,19 @@ export interface UnexportedChanges {
 // AI
 // ---------------------------------------------------------------------------
 
-export type RunStatus = 'preparing' | 'running' | 'awaiting-input' | 'validating' | 'repairing' | 'stopping' | 'completed' | 'partial' | 'no-changes' | 'cancelled' | 'failed' | 'conflicted';
+export type RunStatus =
+  | 'preparing'
+  | 'running'
+  | 'awaiting-input'
+  | 'validating'
+  | 'repairing'
+  | 'stopping'
+  | 'completed'
+  | 'partial'
+  | 'no-changes'
+  | 'cancelled'
+  | 'failed'
+  | 'conflicted';
 
 /** edit: the AI may change the site. ask: a read-only question; the AI reads the site and changes nothing. */
 export type ChatMode = 'edit' | 'ask';
@@ -1202,10 +1393,12 @@ export type ChatEditScope = 'selection' | 'page' | 'site';
 export const CHAT_EDIT_SCOPES: readonly ChatEditScope[] = ['selection', 'page', 'site'];
 
 /** Why an edit of a code component is not sent: its source changes only with Developer mode (#1410). */
-export const codeModeOff = (name: string): string => `The AI can change ${name}’s code only with Developer mode on. Turn it on in Settings, or edit its code yourself.`;
+export const codeModeOff = (name: string): string =>
+  `The AI can change ${name}’s code only with Developer mode on. Turn it on in Settings, or edit its code yourself.`;
 
 /** What the SEO view had chosen when a request was sent from it with no page or post (see ChatContext.seo). */
-export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: string; id: string }; title: string };
+export type ChatSeoView =
+  { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: string; id: string }; title: string };
 
 /** What an `@` mention in an AI chat message names (#1999). */
 /** A copied component attached to an AI chat message (#3476): one of the project's components, by its ID. */
@@ -1419,7 +1612,21 @@ export type SiteSettingsSection =
 export type ProjectSettingsField = 'description' | 'notes' | 'handover' | 'contentMode' | 'publishPostsLive';
 
 /** The site settings in Site settings' Site details group, each reached by its own control there. */
-export type SiteDetailsField = 'name' | 'description' | 'siteText' | 'baseUrl' | 'language' | 'direction' | 'languageSwitcher' | 'languageSelector' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs';
+export type SiteDetailsField =
+  | 'name'
+  | 'description'
+  | 'siteText'
+  | 'baseUrl'
+  | 'language'
+  | 'direction'
+  | 'languageSwitcher'
+  | 'languageSelector'
+  | 'favicon'
+  | 'socialImage'
+  | 'identity'
+  | 'publisherUrl'
+  | 'logo'
+  | 'sameAs';
 
 /**
  * Where a site-level change is seen. Site styles opens at `section`, or at the style `tokenId` (in the `scheme`
@@ -1646,7 +1853,10 @@ export function grantsWider(q: Pick<ChatQuestion, 'widen' | 'choices'> | null | 
  * for a text answer, or anything malformed in a transcript read back from disk. `offered` is the question's images as
  * the caller has already read them.
  */
-export function answeredImage(q: Pick<ChatQuestion, 'answeredAssetId' | 'answeredImage'>, offered: readonly ChatImageRef[]): ChatImageRef | null {
+export function answeredImage(
+  q: Pick<ChatQuestion, 'answeredAssetId' | 'answeredImage'>,
+  offered: readonly ChatImageRef[]
+): ChatImageRef | null {
   const id = q.answeredAssetId;
   if (typeof id !== 'string') return null;
   const picked = offered.find((i) => i?.assetId === id);
@@ -1755,7 +1965,27 @@ export interface AiEvent {
  * #1406, #1937): the sidebar's panels, Site styles, Site settings and its Redirects, and the dialogs. The code workspace, and Site settings'
  * API endpoints with their environment variables (#3062), only with Developer mode on.
  */
-export const EDITOR_VIEWS = ['site_styles', 'site_settings', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'api_endpoints', 'code_workspace'] as const;
+export const EDITOR_VIEWS = [
+  'site_styles',
+  'site_settings',
+  'seo',
+  'content',
+  'pages',
+  'layers',
+  'insert',
+  'assets',
+  'settings',
+  'project_health',
+  'history',
+  'versions',
+  'project_brief',
+  'export',
+  'client_review',
+  'share',
+  'redirects',
+  'api_endpoints',
+  'code_workspace'
+] as const;
 export type EditorView = (typeof EDITOR_VIEWS)[number];
 
 /**
@@ -2183,7 +2413,22 @@ export interface PostImportPreview {
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
-  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; files?: number; missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true }>; missingCount: number; missingFileCount?: number; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; menus?: PostImportMenu[]; problems: string[] };
+  update?: {
+    posts: number;
+    pages: number;
+    addresses: { kept: number; pending: number; lost: number };
+    pictures: number;
+    files?: number;
+    missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true }>;
+    missingCount: number;
+    missingFileCount?: number;
+    downloads?: PostImportDownloads;
+    newTerms: { categories: string[]; tags: string[] };
+    oldSiteLinks: PostImportPreview['oldSiteLinks'];
+    archiveRedirects: PostImportArchiveRedirects;
+    menus?: PostImportMenu[];
+    problems: string[];
+  };
 }
 
 /**
@@ -2308,7 +2553,11 @@ export interface BackupPasswordAsk {
  * `collectionId` to map and review, a backup of a WordPress network whose site is chosen first (#3710), a backup whose
  * password is asked for first (`password`, #3709), or why it can't be imported. Neither: the chooser was closed.
  */
-export type ContentImportResult = { ok: true; kind: 'posts'; preview: PostImportPreview } | { ok: true; kind: 'records'; collectionId: string; table: RecordTable } | { ok: true; kind: 'sites'; choice: ImportSiteChoice } | { ok: false; message?: string; password?: BackupPasswordAsk };
+export type ContentImportResult =
+  | { ok: true; kind: 'posts'; preview: PostImportPreview }
+  | { ok: true; kind: 'records'; collectionId: string; table: RecordTable }
+  | { ok: true; kind: 'sites'; choice: ImportSiteChoice }
+  | { ok: false; message?: string; password?: BackupPasswordAsk };
 
 /** A collection saved as a spreadsheet (see exportCollectionCsv): where, and how many entries it holds. */
 export interface CollectionCsvResult {
@@ -2438,7 +2687,8 @@ export interface LiveRoom {
 export type LiveHostState =
   | { phase: 'idle'; lastError: string | null }
   | (LiveRun & { phase: 'starting' | 'stopping' })
-  | (LiveRun & LiveRoom & { phase: 'active' | 'reconnecting'; previewReady: boolean; lastError: string | null; ai: Record<string, LiveAiGrant> });
+  | (LiveRun &
+      LiveRoom & { phase: 'active' | 'reconnecting'; previewReady: boolean; lastError: string | null; ai: Record<string, LiveAiGrant> });
 
 /**
  * What the host lets one admitted guest do with its AI (#769), by guest ID in LiveHostState: off for every guest until
@@ -2485,7 +2735,20 @@ export interface LiveJoinRequest extends LiveRun {
  * Why this app's place in another computer's live session ended (#766): it left, the host turned it away or ended
  * the session, its access ran out, or the relay could not keep or find its place.
  */
-export type RemoteEnding = 'left' | 'declined' | 'kicked' | 'expired-guest' | 'expired-session' | 'ended' | 'host-gone' | 'locked' | 'full' | 'replaced' | 'lost' | 'unavailable' | 'refused';
+export type RemoteEnding =
+  | 'left'
+  | 'declined'
+  | 'kicked'
+  | 'expired-guest'
+  | 'expired-session'
+  | 'ended'
+  | 'host-gone'
+  | 'locked'
+  | 'full'
+  | 'replaced'
+  | 'lost'
+  | 'unavailable'
+  | 'refused';
 
 /**
  * Someone admitted to the live session this app is a guest in, as the relay lists them: with their place in the
@@ -2590,7 +2853,19 @@ export interface SourceDroppedLinks {
 
 /** What a Test of a source's settings found: the first few records as the source sent them and as entries, and what a sync would do. */
 export type SourceSampleResult =
-  | { ok: true; raw: unknown[]; records: unknown[]; total: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; droppedLinks?: SourceDroppedLinks }
+  | {
+      ok: true;
+      raw: unknown[];
+      records: unknown[];
+      total: number;
+      created: number;
+      updated: number;
+      unchanged: number;
+      unpublished: number;
+      removed: number;
+      kept: number;
+      droppedLinks?: SourceDroppedLinks;
+    }
   /**
    * `raw`: the first few records as the source sent them, when it answered before the Test failed. `reply`: a REST or
    * GraphQL source's reply, when it had no list of records where the settings say.
@@ -2714,7 +2989,10 @@ export interface BuilderApi {
      * My themes: choose a .sopack file and install the theme in it (a newer release replaces the installed one). The
      * themes are loaded again at once, and `packs:changed` brings the new catalogue.
      */
-    installTheme(): Promise<{ ok: true; id: string; name: string; version: string; signed: boolean; replaced: string | null } | { ok: false; message: string; canceled?: true }>;
+    installTheme(): Promise<
+      | { ok: true; id: string; name: string; version: string; signed: boolean; replaced: string | null }
+      | { ok: false; message: string; canceled?: true }
+    >;
     /** Remove an installed theme (never one that ships with the app, nor the open project's). */
     removeTheme(id: string): Promise<{ ok: true } | { ok: false; message: string }>;
     /**
@@ -2729,7 +3007,10 @@ export interface BuilderApi {
     addThemeLicense(key: string): Promise<{ ok: true } | { ok: false; message: string }>;
     removeThemeLicense(id: string): Promise<void>;
     /** The SiteOrigin theme store's themes, once it is open. */
-    themeStore(): Promise<{ ok: true; themes: Array<{ id: string; name: string; description: string; version: string; url: string; owned: boolean }> } | { ok: false; message: string }>;
+    themeStore(): Promise<
+      | { ok: true; themes: Array<{ id: string; name: string; description: string; version: string; url: string; owned: boolean }> }
+      | { ok: false; message: string }
+    >;
     getSettings(): Promise<AppSettings>;
     setSettings(patch: SettingsPatch): Promise<AppSettings>;
     /** The Git saved versions use (#1153): the bundled one, ready or why not, and the computer's own if it has one. */
@@ -2796,7 +3077,17 @@ export interface BuilderApi {
      * project is answered as one chosen in the picker is, rather than as a listed project that has gone; one Import reads
      * as a WordPress site comes back as `wordpress`, for a new project to start from (#3698).
      */
-    open(dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject; wordpress?: WordPressStart }>;
+    open(
+      dir?: string,
+      opts?: { folder?: boolean; replaces?: string; dropped?: boolean }
+    ): Promise<{
+      ok: boolean;
+      message?: string;
+      needsTrust?: TrustRequest;
+      nearby?: NearbyProject;
+      damaged?: DamagedProject;
+      wordpress?: WordPressStart;
+    }>;
     /**
      * Start from a WordPress site (#3698): the author chooses a file, which comes back when Import reads it as a WordPress
      * site, for a new project to start from. Otherwise `message` says what it is; neither: the chooser was closed.
@@ -2890,7 +3181,12 @@ export interface BuilderApi {
      * siblings together. `opening` is the snapshot's workspaceKey of the project it was pressed in: the copy is kept
      * there only, and refused once another project (or another opening of it) is open.
      */
-    copy(pageId: string, nodeId: string | string[], expectedRevision: number, opening: string): Promise<{ ok: boolean; clipboardId?: string; message?: string }>;
+    copy(
+      pageId: string,
+      nodeId: string | string[],
+      expectedRevision: number,
+      opening: string
+    ): Promise<{ ok: boolean; clipboardId?: string; message?: string }>;
     /**
      * Copy the component `definitionId` itself (its design, not one placement's content) onto the app's clipboard, in
      * place of whatever was copied before (#3467). `opening` as for copy. Refused, leaving the clipboard as it was, once
@@ -2904,7 +3200,13 @@ export interface BuilderApi {
      * Code it would bring asks first, as an import does. `gone` when the app holds another copy now. `again` is where it
      * goes instead when it lands as the component `again.definitionId` this project has: beside a selected placement of it.
      */
-    pasteComponent(copyId: string, place: SavedInsertPlace, opening: string, revision: number, again?: { definitionId: string; place: SavedInsertPlace }): Promise<SavedInsertResult>;
+    pasteComponent(
+      copyId: string,
+      place: SavedInsertPlace,
+      opening: string,
+      revision: number,
+      again?: { definitionId: string; place: SavedInsertPlace }
+    ): Promise<SavedInsertResult>;
     /**
      * Undo the latest History step. A live-session guest's step is taken back only with `confirmed`: the opening it
      * was confirmed in, and that step's id and revision as History showed it (#2192). Without it, or once History has
@@ -2930,7 +3232,12 @@ export interface BuilderApi {
      * the entry has gone or History already stands past it that way, and with STALE_REVISION once History is not as
      * it was shown (`expected`): the project has moved on from its revision, or the step no longer takes `count` changes.
      */
-    stepHistory(entryId: string, direction: 'undo' | 'redo', expected: { revision?: number; count?: number }, workspaceKey: string): Promise<ApplyResult>;
+    stepHistory(
+      entryId: string,
+      direction: 'undo' | 'redo',
+      expected: { revision?: number; count?: number },
+      workspaceKey: string
+    ): Promise<ApplyResult>;
     /**
      * Choose files to import (the file chooser, unless `paths` are given) and say what importing each would produce,
      * without writing anything. Null when the chooser was closed or no project is open.
@@ -2942,12 +3249,24 @@ export interface BuilderApi {
      * review: which photos become web-sized copies, and the opening the review was made in. `note` says what was
      * done differently from what was asked (a copy that would be no smaller), without anything having failed.
      */
-    importAssets(paths?: string[], only?: AssetRecord['kind'], choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; /** Fonts already in the library whose missing file the import put back (#1425). */ restoredAssetIds?: string[]; message?: string; note?: string }>;
+    importAssets(
+      paths?: string[],
+      only?: AssetRecord['kind'],
+      choices?: ImportChoices
+    ): Promise<{
+      ok: boolean;
+      assetIds: string[];
+      /** Fonts already in the library whose missing file the import put back (#1425). */ restoredAssetIds?: string[];
+      message?: string;
+      note?: string;
+    }>;
     /**
      * Write images pasted with no file of their own (a screenshot on the clipboard) where importAssets can read them
      * (#1410): PNG, JPEG, GIF, WebP or AVIF, at most four. Release the batch once the import is done with its paths.
      */
-    stagePastedImages(files: Array<{ type: string; bytes: Uint8Array }>): Promise<{ ok: true; batch: string; paths: string[] } | { ok: false; message: string }>;
+    stagePastedImages(
+      files: Array<{ type: string; bytes: Uint8Array }>
+    ): Promise<{ ok: true; batch: string; paths: string[] } | { ok: false; message: string }>;
     /** Remove what stagePastedImages or downloadImages wrote for one batch, calling off a download under way. */
     releasePastedImages(batch: string): Promise<void>;
     /**
@@ -2985,7 +3304,13 @@ export interface BuilderApi {
      * Insert a saved component into the project open as `opening`, still at `revision`, at `place`, going in as its
      * role: its package is imported and placed as one change, after the author says any code it brings may come in.
      */
-    insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult>;
+    insertSavedComponent(
+      id: string,
+      digest: string,
+      place: SavedInsertPlace,
+      opening: string,
+      revision: number
+    ): Promise<SavedInsertResult>;
     /**
      * Import (#3695): read the file or folder at `source` (dropped, or chosen in the chooser for one) for the project
      * open as `opening`, telling what it is from what it holds, writing nothing. A WordPress export or a folder of
@@ -2994,7 +3319,12 @@ export interface BuilderApi {
      * cancelled, or another takes its place. With `requestId`, the read of posts sends its progress as
      * `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it (#3691).
      */
-    reviewContentImport(opening: string, target: ContentImportTarget, source: ContentImportSource, requestId?: string): Promise<ContentImportResult>;
+    reviewContentImport(
+      opening: string,
+      target: ContentImportTarget,
+      source: ContentImportSource,
+      requestId?: string
+    ): Promise<ContentImportResult>;
     /**
      * Review site `siteId` of the WordPress network backup Import offered as choice `choiceId` (#3710), as a backup of
      * that site alone would be reviewed, for the same place Import was opened for: its posts' review takes the choice's
@@ -3020,12 +3350,27 @@ export interface BuilderApi {
      * `customFields` are the custom fields to bring by meta key (#3879), among those review `id` offers; left out,
      * those it brings.
      */
-    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[], customFields?: string[], choices?: PostImportChoices): Promise<PostImportReviewResult>;
+    refreshPostImport(
+      id: string,
+      opening: string,
+      postTypes: string[],
+      download?: PostImportExisting,
+      intoHome?: boolean,
+      replaceStarter?: string[],
+      customFields?: string[],
+      choices?: PostImportChoices
+    ): Promise<PostImportReviewResult>;
     /**
      * Import the posts of review `id`, as one change, while the project is still as it was reviewed. `choices.menus`
      * puts the old site's menus in the header and footer (#3706); its other choices are the review's own.
      */
-    commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting, choices?: PostImportChoices): Promise<PostImportResult>;
+    commitPostImport(
+      id: string,
+      opening: string,
+      addToNavigation: boolean,
+      existing?: PostImportExisting,
+      choices?: PostImportChoices
+    ): Promise<PostImportResult>;
     /**
      * Forget review `id`, or a network backup's choice of site by its id (#3710): nothing of it is imported, and a read
      * of it in progress is stopped.
@@ -3053,10 +3398,39 @@ export interface BuilderApi {
      * IDs its page layouts and patterns name them by, before one of those is placed. Pictures already there are kept.
      */
     /** Add a theme's sample pictures to the library, outside undo; `revision` says what it moved the project from and to. */
-    importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }>;
-    addLibraryFont(ref: LibraryFontRef, opening: string): Promise<{ ok: boolean; family?: string; stack?: string; assetIds?: string[]; message?: string; note?: string }>;
+    importThemeSamples(
+      packId: string,
+      mediaIds: string[]
+    ): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }>;
+    addLibraryFont(
+      ref: LibraryFontRef,
+      opening: string
+    ): Promise<{ ok: boolean; family?: string; stack?: string; assetIds?: string[]; message?: string; note?: string }>;
     /** A file of a font library family to draw its preview with, and the words to draw. */
-    fontLibraryPreview(ref: LibraryFontRef, /** The author's own words, whose characters' files come too. */ text?: string): Promise<{ ok: true; /** The files to draw it with, each for its own characters. */ files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; /** "300 700" for a variable file. */ weight: string }>; sample: string; /** The family's weights ("100 900"), each of them when its files are one weight each, whether it has italics, and its licence. */ facts: { weights: string; steps?: number[]; italic: boolean; license: string }; /** The characters of `text` the family has no file for. */ missing: string; /** Whether a file it needed could not be fetched. */ partial: boolean } | { ok: false; message: string }>;
+    fontLibraryPreview(
+      ref: LibraryFontRef,
+      /** The author's own words, whose characters' files come too. */ text?: string
+    ): Promise<
+      | {
+          ok: true;
+          /** The files to draw it with, each for its own characters. */ files: Array<{
+            file: string;
+            bytes: Uint8Array;
+            unicodeRange?: string;
+            /** "300 700" for a variable file. */ weight: string;
+          }>;
+          sample: string;
+          /** The family's weights ("100 900"), each of them when its files are one weight each, whether it has italics, and its licence. */ facts: {
+            weights: string;
+            steps?: number[];
+            italic: boolean;
+            license: string;
+          };
+          /** The characters of `text` the family has no file for. */ missing: string;
+          /** Whether a file it needed could not be fetched. */ partial: boolean;
+        }
+      | { ok: false; message: string }
+    >;
     /** Fontsource's variable families the font library can add, for its search. */
     fontsourceFamilies(): Promise<{ ok: true; families: FontsourceListing[] } | { ok: false; message: string }>;
     /** Test an external source's settings against what it has now (#678): nothing is written and no picture fetched. */
@@ -3066,7 +3440,11 @@ export interface BuilderApi {
      * the dialog was opened on; null for a new source) and nothing later.
      */
     /** A failure from the Test it runs first carries that Test's `raw` and `reply`, as testSource's does. */
-    saveSource(draft: SourceSettingsDraft, opening: string, base: string | null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }>;
+    saveSource(
+      draft: SourceSettingsDraft,
+      opening: string,
+      base: string | null
+    ): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }>;
     /** Sync external source `sourceId` into its collection now. */
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
     /** The names of the secrets the open project's sources can sign in with, never their values. */
@@ -3081,7 +3459,9 @@ export interface BuilderApi {
      * cannot, and the variables .env gives a value that a secret can be linked to (null without Developer mode, or in a
      * project that cannot be changed). Never a value.
      */
-    sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }>;
+    sourceSecretLinks(
+      opening: string
+    ): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }>;
     /**
      * Link the open project's source secret `name` to endpoint variable `env`, whose value in .env it then signs in with,
      * or (null) give it a copy of that value as its own again.
@@ -3094,13 +3474,19 @@ export interface BuilderApi {
      * is used, in one change that can be undone. The original stays in Assets. `opening` is the snapshot's
      * workspaceKey the author asked in; any other refuses it.
      */
-    makeWebCopy(assetId: string, opts: { replace: boolean; opening: string }): Promise<{ ok: boolean; assetId?: string; entryId?: string; revision?: number; message?: string }>;
+    makeWebCopy(
+      assetId: string,
+      opts: { replace: boolean; opening: string }
+    ): Promise<{ ok: boolean; assetId?: string; entryId?: string; revision?: number; message?: string }>;
     /**
      * Crop and turn a library image (#1932), made from the picture it was added as, or with `edit` null show it as it
      * was: one step that can be undone. `expected` is the image as the editor showed it when the crop was chosen (its
      * hash, edit and source's hash): one changed since is left as it is. ok without an entry: it already was that picture.
      */
-    editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }>;
+    editImage(
+      assetId: string,
+      opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }
+    ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }>;
     /**
      * Put back the original of a cropped or turned image that has left the project folder, from a file the author
      * locates: only its very bytes, and only while the image's original is still `expected` (its file and hash).
@@ -3113,7 +3499,10 @@ export interface BuilderApi {
      * picture is one step (`entryId`, `revision`), with the uses whose alt text it carried over to check (`altReview`)
      * and the new picture's `hash`.
      */
-    locateAsset(assetId: string, path?: string): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[]; hash?: string }>;
+    locateAsset(
+      assetId: string,
+      path?: string
+    ): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[]; hash?: string }>;
     /** Make again the smaller copies a library image is missing. */
     regenerateAssetCopies(assetId: string): Promise<{ ok: boolean; message?: string }>;
     /** The project's own API endpoints (src/routes/**\/+server.js or .ts), by route; Developer mode only (#1481). */
@@ -3130,7 +3519,9 @@ export interface BuilderApi {
      * The routes of the project's own endpoints a static website's build would stop at (not always prerendered); with
      * Developer mode off too (#2141). `hook`: the project's own server hook, when it has one (#2798).
      */
-    staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
+    staticExportEndpoints(
+      opening: string
+    ): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
     /**
      * The public variables the project declares, and whether .env on this computer gives each a value, for a static
      * website's publish, which has them built in from there (#3041); with Developer mode off too. Never a value.
@@ -3152,7 +3543,10 @@ export interface BuilderApi {
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
-    changeEndpointVariable(change: EndpointVariableChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    changeEndpointVariable(
+      change: EndpointVariableChange,
+      opening: string
+    ): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Start the preview again so endpoints read .env as it is now, after it was changed outside the app. */
     reloadEndpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Site settings > Shopify (#3218): the endpoints on disk (a site with a server, Developer mode) and whether a demo website is allowed. */
@@ -3168,17 +3562,27 @@ export interface BuilderApi {
     /** Install /api/shopify/products, /product and /cart (a site with a server, Developer mode), with the private token tested first. */
     shopifyInstallEndpoints(request: { connectionId: string; privateToken?: string }, opening: string): Promise<ShopifyEndpointsChange>;
     /** Replace the endpoints' private token in .env once a test with it passes; null removes it. Never read back. */
-    shopifySetPrivateToken(request: { connectionId: string; privateToken: string | null }, opening: string): Promise<ShopifyEndpointsChange>;
+    shopifySetPrivateToken(
+      request: { connectionId: string; privateToken: string | null },
+      opening: string
+    ): Promise<ShopifyEndpointsChange>;
     /** Allow a demo store's website, labelled a demo, to be exported, published and pushed in this opening of the project. */
     shopifyAllowDemo(allow: boolean, opening: string): Promise<{ ok: true; demoAllowed: boolean } | { ok: false; message: string }>;
     /** Choose again, by its exact ID in the connected store, a product or collection a component named from another store. */
-    shopifyRemap(request: { connectionId: string; place: ValuePlace; from: ShopifyBinding; id: string }, opening: string): Promise<ShopifyChange>;
+    shopifyRemap(
+      request: { connectionId: string; place: ValuePlace; from: ShopifyBinding; id: string },
+      opening: string
+    ): Promise<ShopifyChange>;
     /**
      * What the Endpoints editor marks in an endpoint's text as it is typed (#3050): the syntax error that stops it
      * parsing, or the variables its static imports from $app/env/private read that `declared` leaves out (null: the
      * project's declarations are not the panel's, so none is checked). Line from 1, column from 0.
      */
-    checkEndpoint(text: string, language: EndpointLanguage, declared: string[] | null): Promise<{ diagnostics: Array<{ message: string; line: number; column: number; severity: 'error' }> }>;
+    checkEndpoint(
+      text: string,
+      language: EndpointLanguage,
+      declared: string[] | null
+    ): Promise<{ diagnostics: Array<{ message: string; line: number; column: number; severity: 'error' }> }>;
     /** What the project of the opening `workspaceKey` takes on disk; null once another opening is current. */
     storage(workspaceKey: string): Promise<StorageInfo | null>;
     /** Carry out the reclaim `planKey` (from `storage`) in the opening `workspaceKey`, dropping the undo steps it named. */
@@ -3191,7 +3595,12 @@ export interface BuilderApi {
      * Restore saved version `id` as reviewed at `revision`, putting back the files the review listed: one Undo step for
      * the documents, after saving the work it replaces as a version. Anything else changed since is `stale`.
      */
-    restoreVersion(id: string, revision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, workspaceKey: string): Promise<RestoreVersionResult>;
+    restoreVersion(
+      id: string,
+      revision: number,
+      reviewed: { files: string[]; replaced: string[]; others?: string[] },
+      workspaceKey: string
+    ): Promise<RestoreVersionResult>;
     /** Give saved version `id` a new name; what it holds and when it was saved stay. */
     renameVersion(id: string, name: string, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
     /** Pin saved version `id`, which protects it from being deleted, or unpin it (#2405). */
@@ -3244,7 +3653,13 @@ export interface BuilderApi {
      * `provider`; `kind` need not be named at a provider with one kind of target alone. No project's target until one
      * chooses it.
      */
-    hostingCreateSite(provider: HostingProviderId, accountId: string, name?: string, kind?: HostingTargetKind, connectionId?: string): Promise<HostingSiteResult>;
+    hostingCreateSite(
+      provider: HostingProviderId,
+      accountId: string,
+      name?: string,
+      kind?: HostingTargetKind,
+      connectionId?: string
+    ): Promise<HostingSiteResult>;
     /**
      * The open project's deployment target for publishing the way `mode` says (left out: Site settings › Deployment's),
      * and its last receipt, or null when it has none for that way here. A static site's and a full site's are kept apart.
@@ -3388,7 +3803,15 @@ export interface BuilderApi {
      * `draftEntries`, by their IDs, the draft collection entries among them (#2327). `round` and `note` are the round's
      * name and the note to the reviewer, kept with the edition.
      */
-    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string; drafts?: string[]; draftEntries?: string[]; round?: string; note?: string }): Promise<ReviewEditionResult>;
+    captureReviewEdition(request: {
+      routes: string[];
+      widths?: Array<{ label: string; width: number }>;
+      id?: string;
+      drafts?: string[];
+      draftEntries?: string[];
+      round?: string;
+      note?: string;
+    }): Promise<ReviewEditionResult>;
     /** Stop the review edition being captured with `id`, if it is still being captured (#1413): nothing of it is kept, and its capture answers `stopped`. */
     stopReviewCapture(id: string): Promise<void>;
     /** Save review edition `editionId` as one HTML file that opens from disk with no Builder, server or network (#1134); the chooser says where. */
@@ -3431,7 +3854,11 @@ export interface BuilderApi {
      * component in the design's place; `expect` is the SHA-256 of the file's bytes as the author compared them, and
      * `opening` the snapshot's `workspaceKey` it was chosen in. `saved`: the sides settling it kept under Saved copies.
      */
-    resolveConflict(path: string, choice: ConflictChoice, opts?: { expect?: string; opening?: string }): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }>;
+    resolveConflict(
+      path: string,
+      choice: ConflictChoice,
+      opts?: { expect?: string; opening?: string }
+    ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }>;
     /**
      * The versions of a file in conflict, to compare before choosing: SiteOrigin Builder's and the one on disk, and
      * for a conflict an AI request's rollback left (`aiRun`), the version that request tried to save.
@@ -3448,7 +3875,11 @@ export interface BuilderApi {
      * to Saved copies. `expect` is the `token` of the comparison the author chose against (compareCloudCopy), and
      * `opening` the snapshot's `workspaceKey` it was chosen in.
      */
-    resolveCloudCopy(path: string, choice: 'original' | 'copy', opts: { expect?: string; opening: string }): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }>;
+    resolveCloudCopy(
+      path: string,
+      choice: 'original' | 'copy',
+      opts: { expect?: string; opening: string }
+    ): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }>;
     /** What a saved copy (`SavedCopy.id`) holds. */
     readSavedCopy(id: string): Promise<{ ok: boolean; content?: FileText; message?: string }>;
     /** Take a saved copy off the list in Project health. The file itself stays in the project's recovery folder. */
@@ -3482,7 +3913,15 @@ export interface BuilderApi {
      * Checks a code component's source as saving it would. With `manifest`, the props the code takes are held to the
      * properties given (the editor's draft), or else those of the component `definitionId` names, and to its axes.
      */
-    validateSource(source: string, manifest?: SourceManifest): Promise<{ ok: boolean; errors: string[]; diagnostics: Array<{ message: string; line?: number; column?: number; severity: 'error' | 'warning' }>; props: CodePropsTaken | null }>;
+    validateSource(
+      source: string,
+      manifest?: SourceManifest
+    ): Promise<{
+      ok: boolean;
+      errors: string[];
+      diagnostics: Array<{ message: string; line?: number; column?: number; severity: 'error' | 'warning' }>;
+      props: CodePropsTaken | null;
+    }>;
     /** Resolves once the writes queued for the project have finished: whether they all reached the disk, in the
      *  opening given (its snapshot's workspaceKey). */
     flush(opening?: string): Promise<boolean>;
@@ -3560,7 +3999,12 @@ export interface BuilderApi {
      * `conversationId` is the conversation the message was written in; main refuses it if another one is open.
      * `recipient` is the model the composer named for it: a run that would go to another one sends nothing.
      */
-    send(text: string, context: ChatContext, conversationId?: string, recipient?: Recipient): Promise<{ ok: boolean; runId?: string; message?: string }>;
+    send(
+      text: string,
+      context: ChatContext,
+      conversationId?: string,
+      recipient?: Recipient
+    ): Promise<{ ok: boolean; runId?: string; message?: string }>;
     /**
      * Choose text files to attach to a message (#1925): Markdown, text, CSV, TSV or JSON, each read and checked once.
      * `files` are those that can be attached (without IDs: the message gives them theirs); `refused` says why each
@@ -3584,7 +4028,10 @@ export interface BuilderApi {
     answer(runId: string, questionId: string, answer: string | { assetId: string }): Promise<boolean>;
     undoTurn(runId: string): Promise<{ ok: boolean; message?: string }>;
     /** `definitionId`: the component being edited, whose code the repair replaces (absent for a new one). */
-    fixCode(source: string, definitionId?: string): Promise<{ ok: boolean; source?: string; explanation?: string; message?: string; cancelled?: boolean }>;
+    fixCode(
+      source: string,
+      definitionId?: string
+    ): Promise<{ ok: boolean; source?: string; explanation?: string; message?: string; cancelled?: boolean }>;
     /** Cancel an in-flight fixCode request. */
     cancelFix(): Promise<void>;
   };
@@ -3699,9 +4146,15 @@ export interface BuilderApi {
   on(channel: 'appearance', cb: (appearance: Appearance) => void): () => void;
   /** `targets`: measure only these elements of the page and what is inside them (inspect_layout with refs); `focus`: list only the findings on these elements (validate_project narrowed to them). */
   /** `revision`: the project revision the page is measured at, which the editor shows before it loads the page. */
-  on(channel: 'inspect:request', cb: (req: { requestId: string; pageId: string; width: number; revision?: number } & InspectLayoutOptions) => void): () => void;
+  on(
+    channel: 'inspect:request',
+    cb: (req: { requestId: string; pageId: string; width: number; revision?: number } & InspectLayoutOptions) => void
+  ): () => void;
   /** Show components in isolated preview frames, step by step, and answer with componentPreviewResult. */
-  on(channel: 'component-preview:request', cb: (req: { requestId: string; steps: ComponentPreviewStep[]; measure?: ComponentPreviewMeasure }) => void): () => void;
+  on(
+    channel: 'component-preview:request',
+    cb: (req: { requestId: string; steps: ComponentPreviewStep[]; measure?: ComponentPreviewMeasure }) => void
+  ): () => void;
   /** The assistant's set_preview (#1405): change the preview controls, and answer with previewControlResult. */
   on(channel: 'preview-control:request', cb: (req: PreviewControlRequest) => void): () => void;
   /** The main process no longer waits for this batch: start no more of its steps. */
@@ -3718,7 +4171,10 @@ export interface BuilderApi {
   on(channel: 'menu:paste-plain', cb: () => void): () => void;
   /** F10, off macOS: open the application menu as the menu button does (#1355). */
   on(channel: 'menu:open', cb: () => void): () => void;
-  on(channel: 'input:key', cb: (k: { key: string; code?: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }) => void): () => void;
+  on(
+    channel: 'input:key',
+    cb: (k: { key: string; code?: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }) => void
+  ): () => void;
   /** The host's live session changed: started, a guest joined or left, it dropped or came back, or it ended. */
   on(channel: 'live:state', cb: (state: LiveHostState) => void): () => void;
   /** A guest started waiting to join the live session. */

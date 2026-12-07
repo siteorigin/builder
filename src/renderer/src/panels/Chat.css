@@ -3,649 +3,2661 @@
   /* ---------- AI panel ----------
    * One place says what a run is doing: the run strip above the composer (phase, frozen target, Stop).
    * A finished turn leads with its outcome; its steps fold into the result card's header. */
-  .chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .chat {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
   /* The column's sub-row (the same 36px as Site styles' jump links), its buttons on the column head's 10px right inset. */
-  .chat-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border); }
-  .chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .chat-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 36px;
+    padding: 0 10px 0 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .chat-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
   /* The log and, when the reader has scrolled back, a Jump to latest row under it. */
-  .chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .chat-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   /* The log keeps a stable scrollbar gutter, so its width holds when it starts to scroll. An overlay scrollbar (macOS)
      reserves no gutter and draws over the content, its track widening to 14px under the pointer, so the right padding
      clears it on its own: words and cards never sit under the thumb, whichever kind the system shows.
      Its edges fade over a few pixels, so a turn passing under the header or the composer is cut softly, not mid-glyph. */
-  .chat-log { flex: 1; min-height: 0; overflow: auto; padding: 14px 14px 10px 12px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; scrollbar-gutter: stable; user-select: text; scroll-padding: 12px 0; mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent); }
+  .chat-log {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 14px 14px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
+    scrollbar-gutter: stable;
+    user-select: text;
+    scroll-padding: 12px 0;
+    mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  }
   /* Empty, the log has nothing to scroll in the ordinary case: it keeps no gutter, and its right inset matches its left,
      so the starters' faces share both edges with the composer under them (both 12px in from the column). */
-  .chat-log:has(> .chat-empty) { mask-image: none; padding-right: 12px; padding-bottom: 4px; scrollbar-gutter: auto; }
+  .chat-log:has(> .chat-empty) {
+    mask-image: none;
+    padding-right: 12px;
+    padding-bottom: 4px;
+    scrollbar-gutter: auto;
+  }
   /* A log with turns is a Tab stop for keyboard scrolling. Its edges fade, which would fade a ring drawn on it too, so the
      ring is the body's around it, drawn inside, where the panel cannot clip it. */
-  .chat-log:focus-visible { outline: none; }
-  .chat-body:has(> .chat-log:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .chat-log:focus-visible {
+    outline: none;
+  }
+  .chat-body:has(> .chat-log:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
   /* Scrolled back, the log fades over a longer edge above the row, so the turn cut there dissolves rather than leaving a
      sliver of glyphs against the button. */
-  .chat-body:has(> .chat-jump-row) > .chat-log { mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 28px), transparent); }
-  .chat-jump-row { flex: none; display: flex; justify-content: center; padding: 4px 12px 4px; }
-  .chat-jump { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text); font-size: 12px; font-weight: 500; white-space: nowrap; }
-  .chat-jump:hover { background: var(--panel-2); }
-  .chat-jump svg { width: 13px; height: 13px; color: var(--text-2); }
+  .chat-body:has(> .chat-jump-row) > .chat-log {
+    mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 28px), transparent);
+  }
+  .chat-jump-row {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    padding: 4px 12px 4px;
+  }
+  .chat-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px 0 8px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .chat-jump:hover {
+    background: var(--panel-2);
+  }
+  .chat-jump svg {
+    width: 13px;
+    height: 13px;
+    color: var(--text-2);
+  }
   /* Turns breathe; the parts of one turn sit close together. */
-  .chat-log > .msg-user:not(:first-child) { margin-top: 14px; }
-  .msg-user { align-self: flex-end; max-width: 88%; padding: 8px 12px; border-radius: var(--r-md) var(--r-md) var(--r-xs) var(--r-md); background: var(--accent-soft); color: var(--text); white-space: pre-wrap; word-wrap: break-word; line-height: 1.45; }
+  .chat-log > .msg-user:not(:first-child) {
+    margin-top: 14px;
+  }
+  .msg-user {
+    align-self: flex-end;
+    max-width: 88%;
+    padding: 8px 12px;
+    border-radius: var(--r-md) var(--r-md) var(--r-xs) var(--r-md);
+    background: var(--accent-soft);
+    color: var(--text);
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    line-height: 1.45;
+  }
   /* A live-session collaborator's request (#769): whose it is, above its words. */
-  .msg-user .msg-guest { display: block; margin-bottom: 2px; color: var(--text-2); font-size: 12px; font-weight: 600; white-space: normal; }
-  .msg-user .ctx { display: block; margin-top: 3px; font-size: 12px; color: var(--text-2); }
-  .msg-ai { display: flex; flex-direction: column; gap: 8px; }
-  .msg-ai .text { white-space: pre-wrap; word-wrap: break-word; line-height: 1.55; padding: 0 2px; }
-  .msg-ai .text p { margin: 0; }
+  .msg-user .msg-guest {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: normal;
+  }
+  .msg-user .ctx {
+    display: block;
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .msg-ai {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .msg-ai .text {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    line-height: 1.55;
+    padding: 0 2px;
+  }
+  .msg-ai .text p {
+    margin: 0;
+  }
   /* Model text keeps its shape: paragraphs a line apart, its lists as lists, a heading it should not have written as a
      bold line. Bullets sit in the quiet ink so the words lead. */
-  div.md { display: flex; flex-direction: column; gap: 8px; }
-  .md p { margin: 0; }
+  div.md {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .md p {
+    margin: 0;
+  }
   /* A link reads as one and wraps anywhere, so a long address never widens the panel. */
-  .md-link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); overflow-wrap: anywhere; cursor: pointer; }
-  .md-link:hover { text-decoration-color: currentColor; }
-  .md-lead { font-weight: 600; }
-  .md :is(ul, ol), .result-body .md :is(ul, ol) { display: block; margin: 0; padding: 0 0 0 18px; list-style: disc; }
-  .md li + li { margin-top: 4px; }
-  .md ol, .result-body .md ol { list-style: decimal; }
-  .md li::marker { color: var(--text-3); }
-  .md li > :is(ul, ol, pre, p, blockquote, hr, .md-table) { margin-top: 4px; }
+  .md-link {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .md-link:hover {
+    text-decoration-color: currentColor;
+  }
+  .md-lead {
+    font-weight: 600;
+  }
+  .md :is(ul, ol),
+  .result-body .md :is(ul, ol) {
+    display: block;
+    margin: 0;
+    padding: 0 0 0 18px;
+    list-style: disc;
+  }
+  .md li + li {
+    margin-top: 4px;
+  }
+  .md ol,
+  .result-body .md ol {
+    list-style: decimal;
+  }
+  .md li::marker {
+    color: var(--text-3);
+  }
+  .md li > :is(ul, ol, pre, p, blockquote, hr, .md-table) {
+    margin-top: 4px;
+  }
   /* Code keeps its own lines and indent, and scrolls sideways rather than wrapping or widening the panel. */
-  .md pre { margin: 0; padding: 8px 10px; overflow-x: auto; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); font-family: var(--mono); font-size: 12px; font-weight: 400; line-height: 1.5; white-space: pre; overflow-wrap: normal; tab-size: 2; user-select: text; }
-  .md-code-block { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; }
-  .md li > .md-code-block { margin-top: 4px; }
+  .md pre {
+    margin: 0;
+    padding: 8px 10px;
+    overflow-x: auto;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.5;
+    white-space: pre;
+    overflow-wrap: normal;
+    tab-size: 2;
+    user-select: text;
+  }
+  .md-code-block {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    min-width: 0;
+  }
+  .md li > .md-code-block {
+    margin-top: 4px;
+  }
   /* Copy sits quietly above the block, at its right edge, so it never covers the code. */
-  .copy-text.md-copy, .copy-text.reply-copy, .copy-text.result-copy { gap: 4px; min-height: 24px; padding: 0 6px; font-size: 12px; font-weight: 500; color: var(--text-3); }
-  .copy-text.md-copy { align-self: flex-end; }
-  .copy-text.result-copy { align-self: flex-start; margin: 2px 0 0 -6px; }
-  .copy-text.md-copy:hover, .copy-text.reply-copy:hover, .copy-text.result-copy:hover { color: var(--text); }
-  .copy-text.md-copy svg, .copy-text.reply-copy svg, .copy-text.result-copy svg { width: 12px; height: 12px; }
-  .md blockquote { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--border-strong); color: var(--text-2); }
-  .md hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--border-strong); }
+  .copy-text.md-copy,
+  .copy-text.reply-copy,
+  .copy-text.result-copy {
+    gap: 4px;
+    min-height: 24px;
+    padding: 0 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .copy-text.md-copy {
+    align-self: flex-end;
+  }
+  .copy-text.result-copy {
+    align-self: flex-start;
+    margin: 2px 0 0 -6px;
+  }
+  .copy-text.md-copy:hover,
+  .copy-text.reply-copy:hover,
+  .copy-text.result-copy:hover {
+    color: var(--text);
+  }
+  .copy-text.md-copy svg,
+  .copy-text.reply-copy svg,
+  .copy-text.result-copy svg {
+    width: 12px;
+    height: 12px;
+  }
+  .md blockquote {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0 0 0 10px;
+    border-left: 2px solid var(--border-strong);
+    color: var(--text-2);
+  }
+  .md hr {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--border-strong);
+  }
   /* A wide table scrolls inside its own box; its words wrap, but never in the middle of one. */
-  .md-table { overflow-x: auto; }
-  .md table { border-collapse: collapse; font-size: 12px; line-height: 18px; overflow-wrap: normal; white-space: normal; }
-  .md :is(th, td) { padding: 3px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
-  .md th { font-weight: 600; background: var(--panel-2); }
+  .md-table {
+    overflow-x: auto;
+  }
+  .md table {
+    border-collapse: collapse;
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: normal;
+    white-space: normal;
+  }
+  .md :is(th, td) {
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+  }
+  .md th {
+    font-weight: 600;
+    background: var(--panel-2);
+  }
   /* A turn that changed nothing is its answer: the words, with no card around them, then one quiet line that says the
      site is unchanged and opens what the turn did on the way. */
-  .reply { display: flex; flex-direction: column; gap: 6px; }
+  .reply {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
   /* The words and the line under them sit 2px in, like streamed text; the boxes keep the cards' full width. */
-  .reply-text, .reply-foot, .reply .locations { padding: 0 2px; }
-  .reply-foot :is(.reply-toggle, .reply-outcome) { margin-left: -2px; padding-left: 2px; }
-  .reply-text { font-size: 13px; line-height: 1.55; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .reply-text,
+  .reply-foot,
+  .reply .locations {
+    padding: 0 2px;
+  }
+  .reply-foot :is(.reply-toggle, .reply-outcome) {
+    margin-left: -2px;
+    padding-left: 2px;
+  }
+  .reply-text {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   /* Narrow, the tokens drop to a line of their own rather than squeeze the outcome into a column or run past the panel;
      only a panel too narrow for even that line wraps them. */
   /* Every finished turn ends on the same row: what it did (an answer's outcome, a card's steps) at the left, opening its
      details under the row, and Copy at the right edge. A narrow panel wraps Copy under it, still at the right. */
-  .turn-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 24px; }
-  .turn-foot .copy-text { margin: 0 -4px 0 auto; }
-  .copy-text.compact { width: 24px; padding: 0; justify-content: center; }
-  .copy-text.compact svg { width: 14px; height: 14px; }
-  .result-body > .turn-foot { margin-top: -2px; }
-  .reply-foot .result-usage { color: var(--text-3); white-space: normal; }
-  .reply-toggle, .reply-outcome { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; margin-left: -4px; padding: 0 6px 0 4px; border: 0; border-radius: var(--r-xs); background: none; font-size: 12px; line-height: 16px; color: var(--text-3); text-align: left; }
-  .reply-toggle:hover { background: var(--hover); color: var(--text); }
-  .turn-foot .reply-toggle { min-width: 0; }
-  .reply-icon { display: grid; place-items: center; flex: none; }
-  .reply-icon svg { width: 13px; height: 13px; }
-  .reply-toggle .caret { width: 13px; height: 13px; flex: none; transition: transform 120ms; }
-  .reply-toggle[aria-expanded='true'] .caret { transform: rotate(180deg); }
-  .reply-details { display: flex; flex-direction: column; gap: 2px; padding: 6px 12px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); }
-  .result-body > .reply-details { margin-top: -4px; padding-inline: 10px; }
-  .reply-details .activity-list { padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .turn-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    min-height: 24px;
+  }
+  .turn-foot .copy-text {
+    margin: 0 -4px 0 auto;
+  }
+  .copy-text.compact {
+    width: 24px;
+    padding: 0;
+    justify-content: center;
+  }
+  .copy-text.compact svg {
+    width: 14px;
+    height: 14px;
+  }
+  .result-body > .turn-foot {
+    margin-top: -2px;
+  }
+  .reply-foot .result-usage {
+    color: var(--text-3);
+    white-space: normal;
+  }
+  .reply-toggle,
+  .reply-outcome {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 24px;
+    margin-left: -4px;
+    padding: 0 6px 0 4px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    text-align: left;
+  }
+  .reply-toggle:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .turn-foot .reply-toggle {
+    min-width: 0;
+  }
+  .reply-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .reply-icon svg {
+    width: 13px;
+    height: 13px;
+  }
+  .reply-toggle .caret {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    transition: transform 120ms;
+  }
+  .reply-toggle[aria-expanded='true'] .caret {
+    transform: rotate(180deg);
+  }
+  .reply-details {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .result-body > .reply-details {
+    margin-top: -4px;
+    padding-inline: 10px;
+  }
+  .reply-details .activity-list {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
   /* The model a turn went to, as the last line of its details, set like a step. */
-  .turn-handled { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 3px 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
-  .turn-handled svg { flex: none; width: 13px; height: 13px; margin: 2.5px 0.5px 0; color: var(--text-3); }
-  .turn-handled > span { min-width: 0; overflow-wrap: anywhere; }
-  .activity-list { margin: 0; padding: 6px 10px; list-style: none; display: flex; flex-direction: column; gap: 2px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); }
-  .activity { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
-  .activity-icon { flex: none; width: 14px; height: 18px; display: grid; place-items: center; color: var(--text-3); }
-  .activity-icon svg { width: 13px; height: 13px; }
-  .activity-icon .spinner { width: 12px; height: 12px; border-width: 1.5px; }
-  .activity.running { color: var(--text); font-weight: 500; }
-  .activity-icon .ask { color: var(--accent-text); }
-  .activity-icon .bad { color: var(--text-2); }
-  .activity-list.failed .activity-icon .bad { color: var(--red); }
-  .activity-text { min-width: 0; overflow-wrap: anywhere; }
+  .turn-handled {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 3px 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .turn-handled svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin: 2.5px 0.5px 0;
+    color: var(--text-3);
+  }
+  .turn-handled > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .activity-list {
+    margin: 0;
+    padding: 6px 10px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .activity {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 3px 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .activity-icon {
+    flex: none;
+    width: 14px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+  }
+  .activity-icon svg {
+    width: 13px;
+    height: 13px;
+  }
+  .activity-icon .spinner {
+    width: 12px;
+    height: 12px;
+    border-width: 1.5px;
+  }
+  .activity.running {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .activity-icon .ask {
+    color: var(--accent-text);
+  }
+  .activity-icon .bad {
+    color: var(--text-2);
+  }
+  .activity-list.failed .activity-icon .bad {
+    color: var(--red);
+  }
+  .activity-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* Folded earlier steps line up with the step labels, behind the icon column. */
-  .activity.earlier { padding: 0 0 0 22px; }
-  .steps-earlier { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; margin-left: -4px; border: 0; border-radius: var(--r-xs); background: none; font-size: 12px; color: var(--text-2); }
-  .steps-earlier:hover { background: var(--hover); color: var(--text); }
-  .steps-earlier svg { width: 13px; height: 13px; transition: transform 120ms; }
-  .steps-earlier[aria-expanded='true'] svg { transform: rotate(180deg); }
-  .activity .detail { display: block; margin-top: 1px; font-size: 12px; font-weight: 400; color: var(--text-3); }
-  .activity-list.failed .activity .detail { color: var(--red); }
-  .result-card { border-radius: var(--r-md); border: 1px solid var(--border); background: var(--raised); overflow: hidden; box-shadow: var(--shadow-sm); }
-  .result-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 0; min-height: 38px; padding: 4px 6px 4px 12px; font-size: 13px; font-weight: 600; color: var(--text); }
+  .activity.earlier {
+    padding: 0 0 0 22px;
+  }
+  .steps-earlier {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 4px;
+    margin-left: -4px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .steps-earlier:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .steps-earlier svg {
+    width: 13px;
+    height: 13px;
+    transition: transform 120ms;
+  }
+  .steps-earlier[aria-expanded='true'] svg {
+    transform: rotate(180deg);
+  }
+  .activity .detail {
+    display: block;
+    margin-top: 1px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-3);
+  }
+  .activity-list.failed .activity .detail {
+    color: var(--red);
+  }
+  .result-card {
+    border-radius: var(--r-md);
+    border: 1px solid var(--border);
+    background: var(--raised);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+  }
+  .result-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 0;
+    min-height: 38px;
+    padding: 4px 6px 4px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
   /* The outcome and its qualifiers wrap rather than clip, so "site unchanged" or "1 not checked" is never cut at 300px. */
-  .result-title { min-width: 0; line-height: 18px; overflow-wrap: break-word; }
+  .result-title {
+    min-width: 0;
+    line-height: 18px;
+    overflow-wrap: break-word;
+  }
   /* What the final checks found, right under the outcome: an issue in strong words, a check that could not run in quiet
      ones. Red stays for turns that failed; a problem a check found on a turn that worked is something to look at. */
   /* Narrow, the steps toggle drops below rather than squeeze the outcome mid-word. */
-  .result-heading { flex: 1 1 68px; min-width: 0; display: flex; flex-direction: column; padding: 5px 0; }
-  .result-qualifiers { font-size: 12px; line-height: 16px; }
-  .result-qualifier { font-weight: 500; color: var(--text-2); white-space: nowrap; }
-  .result-qualifier.issue { color: var(--text); font-weight: 600; }
-  .result-qualifier.issue svg { width: 12px; height: 12px; margin: 0 4px -1px 0; }
-  .result-icon { display: grid; place-items: center; flex: none; }
-  .result-icon svg { width: 16px; height: 16px; }
+  .result-heading {
+    flex: 1 1 68px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 5px 0;
+  }
+  .result-qualifiers {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .result-qualifier {
+    font-weight: 500;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .result-qualifier.issue {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .result-qualifier.issue svg {
+    width: 12px;
+    height: 12px;
+    margin: 0 4px -1px 0;
+  }
+  .result-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .result-icon svg {
+    width: 16px;
+    height: 16px;
+  }
   /* With a qualifier line under the outcome, the glyph and the steps toggle stay level with the outcome's own words. */
-  .result-head:has(.result-qualifiers) { align-items: flex-start; }
-  .result-head:has(.result-qualifiers) .result-icon { margin-top: 6px; }
-  .result-card.settled .result-head:has(.result-qualifiers) .result-icon { margin-top: 4px; }
+  .result-head:has(.result-qualifiers) {
+    align-items: flex-start;
+  }
+  .result-head:has(.result-qualifiers) .result-icon {
+    margin-top: 6px;
+  }
+  .result-card.settled .result-head:has(.result-qualifiers) .result-icon {
+    margin-top: 4px;
+  }
   /* Hue marks only what needs attention; success, no-change and stop are told apart by icon and word. */
-  .result-card:is(.completed, .partial, .no-changes, .cancelled) .result-icon { color: var(--text-2); }
-  .result-card.failed .result-icon { color: var(--red); }
-  .result-card.conflicted .result-icon { color: var(--text); }
-  .result-card.failed .result-head { background: var(--red-soft); }
+  .result-card:is(.completed, .partial, .no-changes, .cancelled) .result-icon {
+    color: var(--text-2);
+  }
+  .result-card.failed .result-icon {
+    color: var(--red);
+  }
+  .result-card.conflicted .result-icon {
+    color: var(--text);
+  }
+  .result-card.failed .result-head {
+    background: var(--red-soft);
+  }
   /* A conflict kept its changes: they worked and wait to be looked at, so the card asks in strong neutral, not alarm red. */
-  .result-card.conflicted { border-color: var(--border-control); }
-  .result-card.conflicted .result-head { background: var(--panel-2); }
-  .result-usage { font-size: 12px; font-weight: 400; color: var(--text-2); white-space: nowrap; }
+  .result-card.conflicted {
+    border-color: var(--border-control);
+  }
+  .result-card.conflicted .result-head {
+    background: var(--panel-2);
+  }
+  .result-usage {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
   /* A settled turn's passed checks, folded in with its steps and set like them. */
-  .reply-details .result-label { margin-top: 6px; }
-  .reply-details .checks { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .reply-details .checks li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
-  .reply-details .checks svg { flex: none; width: 13px; height: 13px; margin: 2.5px 0.5px 0; color: var(--text-3); }
-  .result-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; border-top: 1px solid var(--border); }
-  .result-summary { white-space: pre-wrap; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
-  .result-standing { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
+  .reply-details .result-label {
+    margin-top: 6px;
+  }
+  .reply-details .checks {
+    list-style: none;
+    margin: 2px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .reply-details .checks li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 3px 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .reply-details .checks svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin: 2.5px 0.5px 0;
+    color: var(--text-3);
+  }
+  .result-body {
+    padding: 10px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 13px;
+    border-top: 1px solid var(--border);
+  }
+  .result-summary {
+    white-space: pre-wrap;
+    line-height: 1.5;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .result-standing {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
   /* A place an answer points to is one quiet filled row that goes there, as starters and question choices are: what
      opens (its glyph), the place in the author's words, where it opens under them, and the way there at the right. */
-  :is(.result-body, .reply) .locations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-  .location-link { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: var(--panel-2); color: var(--text); text-align: left; }
-  .location-link:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
-  .location-icon { display: grid; place-items: center; flex: none; height: 18px; color: var(--text-2); }
-  .location-icon svg { width: 14px; height: 14px; }
-  .location-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .location-path .whole { display: inline-block; max-inline-size: 100%; overflow-wrap: anywhere; }
-  .location-path { font-size: 13px; line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
-  .location-where { font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .location-link .change-go { flex: none; align-self: center; width: 14px; height: 14px; color: var(--text-3); }
-  .location-link:hover .change-go { color: var(--text); }
+  :is(.result-body, .reply) .locations {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .location-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    color: var(--text);
+    text-align: left;
+  }
+  .location-link:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+  .location-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    height: 18px;
+    color: var(--text-2);
+  }
+  .location-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+  .location-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .location-path .whole {
+    display: inline-block;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+  .location-path {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .location-where {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .location-link .change-go {
+    flex: none;
+    align-self: center;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .location-link:hover .change-go {
+    color: var(--text);
+  }
   /* Files a turn made to save (#1926): name over format and size, Save… beside them, wrapping under them when narrow. */
-  :is(.result-body, .reply) .generated-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  :is(.result-body, .reply) .generated-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
-  .generated-file-icon { width: 16px; height: 16px; flex: none; color: var(--text-3); }
-  .generated-file-text { display: flex; flex-direction: column; flex: 1 1 120px; min-width: 0; }
-  .generated-file-name { font-size: 13px; font-weight: 550; color: var(--text); overflow-wrap: anywhere; }
-  .generated-file-meta { font-size: 12px; color: var(--text-3); }
-  .result-body ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+  :is(.result-body, .reply) .generated-files {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  :is(.result-body, .reply) .generated-files li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .generated-file-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .generated-file-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  .generated-file-name {
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .generated-file-meta {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .result-body ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+  }
   /* What a turn changed: rows that go to the change, each its words with the way there at the right edge. A long label
      wraps under itself; a change that can't be shown is its words, without the mark. Not links: they open the editor. */
-  .result-body .changes { gap: 1px; margin: 0 -6px; }
-  .result-body .changes li { display: flex; flex-direction: column; font-size: 12px; color: var(--text); }
-  .result-body .change-link { display: flex; align-items: flex-start; gap: 6px; width: 100%; min-height: 28px; padding: 5px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; font-size: 12px; line-height: 18px; }
-  .result-body .change-link:hover { background: var(--hover); }
-  .result-body .change-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .result-body .changes li > .change-label { padding: 5px 6px; line-height: 18px; }
-  .result-body .change-go { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
-  .result-body .change-link:hover .change-go { color: var(--text); }
-  .result-body .change-ops { padding: 0 6px 4px; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); user-select: text; }
-  .result-section { display: flex; flex-direction: column; gap: 2px; }
-  .result-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .result-body .result-section:has(> .changes) { gap: 2px; }
-  .result-hint { margin: 2px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .result-section li { font-size: 12px; line-height: 18px; }
+  .result-body .changes {
+    gap: 1px;
+    margin: 0 -6px;
+  }
+  .result-body .changes li {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .result-body .change-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    min-height: 28px;
+    padding: 5px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    text-align: left;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .result-body .change-link:hover {
+    background: var(--hover);
+  }
+  .result-body .change-label {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .result-body .changes li > .change-label {
+    padding: 5px 6px;
+    line-height: 18px;
+  }
+  .result-body .change-go {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .result-body .change-link:hover .change-go {
+    color: var(--text);
+  }
+  .result-body .change-ops {
+    padding: 0 6px 4px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+    user-select: text;
+  }
+  .result-section {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .result-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .result-body .result-section:has(> .changes) {
+    gap: 2px;
+  }
+  .result-hint {
+    margin: 2px 0 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .result-section li {
+    font-size: 12px;
+    line-height: 18px;
+  }
   /* What the checks found, under the summary: an issue in strong ink with its warning glyph, found at a glance after the
      header's count; a check that could not run in the quieter ink with its question mark. They are notes, not things to
      press, so they take no face or edge: a filled row here means something to press. */
-  .result-body > .checks { gap: 4px; }
-  .result-body > .checks li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text-2); }
-  .result-body > .checks svg { flex: none; width: 13px; height: 13px; margin-top: 2.5px; color: var(--text-3); }
-  .result-body > .checks li.issue { color: var(--text); font-weight: 500; }
-  .result-body > .checks li.issue svg { color: var(--text); }
-  .result-body > .checks li.unverified { color: var(--text-2); }
+  .result-body > .checks {
+    gap: 4px;
+  }
+  .result-body > .checks li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .result-body > .checks svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 2.5px;
+    color: var(--text-3);
+  }
+  .result-body > .checks li.issue {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .result-body > .checks li.issue svg {
+    color: var(--text);
+  }
+  .result-body > .checks li.unverified {
+    color: var(--text-2);
+  }
   /* Amber means site-wide in this app, so a check that could not run takes a neutral mark and its own words. */
-  .result-body > .checks li.unverified svg { color: var(--text-2); }
-  .checks-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; margin-top: -3px; padding: 0 4px; margin-left: -4px; border: 0; border-radius: var(--r-xs); background: none; font-size: 12px; color: var(--text-2); }
-  .checks-toggle:hover { background: var(--hover); color: var(--text); }
-  .checks-toggle[aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
-  .result-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); background: var(--panel-2); }
-  .result-qualifier.reverted { color: var(--text); font-weight: 600; }
+  .result-body > .checks li.unverified svg {
+    color: var(--text-2);
+  }
+  .checks-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+    margin-top: -3px;
+    padding: 0 4px;
+    margin-left: -4px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .checks-toggle:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .checks-toggle[aria-expanded='true'] svg:last-child {
+    transform: rotate(180deg);
+  }
+  .result-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .result-qualifier.reverted {
+    color: var(--text);
+    font-weight: 600;
+  }
   /* Long unbroken values (a URL, a file name) wrap inside the card rather than clip. */
-  .result-body > :is(.checks, .changes) li > span, .result-body .changes li > span, .result-section li, .answered { min-width: 0; overflow-wrap: anywhere; }
+  .result-body > :is(.checks, .changes) li > span,
+  .result-body .changes li > span,
+  .result-section li,
+  .answered {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* An undone turn's original report, one click away. */
-  .report-toggle { align-self: flex-start; }
-  .report-toggle svg { width: 13px; height: 13px; transition: transform 120ms; }
-  .report-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+  .report-toggle {
+    align-self: flex-start;
+  }
+  .report-toggle svg {
+    width: 13px;
+    height: 13px;
+    transition: transform 120ms;
+  }
+  .report-toggle[aria-expanded='true'] svg {
+    transform: rotate(180deg);
+  }
   /* The questions a turn asked on the way, kept inside its card after the result. */
-  .result-answers { display: flex; flex-direction: column; gap: 6px; }
+  .result-answers {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
   /* An older turn that went cleanly and offers nothing to do: flat, tighter, the same outline. Warnings, recovery and the
      latest turn keep the raised card. */
-  .result-card.settled { background: var(--panel); box-shadow: none; }
-  .result-card.settled .result-head { min-height: 34px; }
-  .result-card.settled .result-heading { padding: 3px 0; }
-  .result-card.settled .result-body { padding: 8px 12px 10px; gap: 6px; }
-  .result-card.settled .result-title { font-weight: 500; }
+  .result-card.settled {
+    background: var(--panel);
+    box-shadow: none;
+  }
+  .result-card.settled .result-head {
+    min-height: 34px;
+  }
+  .result-card.settled .result-heading {
+    padding: 3px 0;
+  }
+  .result-card.settled .result-body {
+    padding: 8px 12px 10px;
+    gap: 6px;
+  }
+  .result-card.settled .result-title {
+    font-weight: 500;
+  }
   /* An older failure that has since been moved past is history: its words and glyph say what happened, without the alarm. */
-  .result-card.settled.failed .result-head { background: transparent; }
+  .result-card.settled.failed .result-head {
+    background: transparent;
+  }
   /* An older failed turn steps back like the rest, but keeps its red mark: red is how a failure is found in a thread. */
   /* Flat in both themes: a quiet card's footer does not sit lighter than the card itself. */
-  .result-card.settled .result-foot { background: transparent; }
+  .result-card.settled .result-foot {
+    background: transparent;
+  }
   /* An older card's way back stays, but quiet: it never outweighs the latest turn's actions. */
-  .result-card.settled .result-foot .btn:not(.btn-primary) { background: none; box-shadow: none; color: var(--text-2); }
-  .result-card.settled .result-foot .btn:not(.btn-primary):hover { background: var(--hover); color: var(--text); }
-  .result-section > ul:not(.changes) { gap: 4px; }
-  .chat-log > .msg-user:not(:first-child):has(+ .msg-ai .settled) { margin-top: 10px; }
+  .result-card.settled .result-foot .btn:not(.btn-primary) {
+    background: none;
+    box-shadow: none;
+    color: var(--text-2);
+  }
+  .result-card.settled .result-foot .btn:not(.btn-primary):hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .result-section > ul:not(.changes) {
+    gap: 4px;
+  }
+  .chat-log > .msg-user:not(:first-child):has(+ .msg-ai .settled) {
+    margin-top: 10px;
+  }
   /* The question the AI is waiting on sits right above the composer, which answers it: the one box at the bottom of the
      column, in the one accent ring, with the question first, what yes allows, the answers, then any footnote. It is one
      scroller: a long card scrolls whole, under its question pinned at the top, with the house's slim scrollbar kept off
      the rounded corners. */
-  .question-card { --choice-face: color-mix(in srgb, var(--text) 7%, var(--raised)); flex: 0 1 auto; min-height: 72px; margin: 8px 12px 0; max-height: 60%; overflow: hidden auto; padding: 12px; border-radius: var(--r-md); border: 1px solid var(--accent); background: var(--raised); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 10px; scroll-padding: 8px 0; }
-  .question-card::-webkit-scrollbar { width: 9px; }
-  .question-card::-webkit-scrollbar-track { margin-block: 6px; }
-  .question-card::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 99px; background: var(--border-control) content-box; }
-  .question-card[data-pinned] { scroll-padding-top: calc(var(--question-head) + 6px); }
+  .question-card {
+    --choice-face: color-mix(in srgb, var(--text) 7%, var(--raised));
+    flex: 0 1 auto;
+    min-height: 72px;
+    margin: 8px 12px 0;
+    max-height: 60%;
+    overflow: hidden auto;
+    padding: 12px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--accent);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    scroll-padding: 8px 0;
+  }
+  .question-card::-webkit-scrollbar {
+    width: 9px;
+  }
+  .question-card::-webkit-scrollbar-track {
+    margin-block: 6px;
+  }
+  .question-card::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 99px;
+    background: var(--border-control) content-box;
+  }
+  .question-card[data-pinned] {
+    scroll-padding-top: calc(var(--question-head) + 6px);
+  }
   /* The answers are laid out whole, never in a scroller of their own: the card is the one scroller, so no answer is cut
      off inside a smaller box and a focused one always comes fully into view, below the question pinned at the card's
      top (`scroll-padding`, from `--question-head`, the question's measured height). */
-  .question-options { flex: none; display: flex; flex-direction: column; gap: 10px; }
-  .question-card .image-choices + .choices { margin-top: 6px; }
-  .run-strip.asking + .question-card { margin-top: 6px; }
+  .question-options {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .question-card .image-choices + .choices {
+    margin-top: 6px;
+  }
+  .run-strip.asking + .question-card {
+    margin-top: 6px;
+  }
   /* Pinned, it stops 6px short of the first answers, so a ring on them is never under it, and gains a hairline, inset
      like the content, only once something has scrolled beneath it. */
-  .question-card[data-pinned] .question-text { position: sticky; top: -12px; z-index: 1; margin: -12px -12px -4px; padding: 12px 12px 4px; border-radius: 0; background: var(--raised); }
-  .question-card[data-pinned][data-scrolled] .question-text { background: linear-gradient(var(--border), var(--border)) 12px 100% / calc(100% - 24px) 1px no-repeat, var(--raised); }
+  .question-card[data-pinned] .question-text {
+    position: sticky;
+    top: -12px;
+    z-index: 1;
+    margin: -12px -12px -4px;
+    padding: 12px 12px 4px;
+    border-radius: 0;
+    background: var(--raised);
+  }
+  .question-card[data-pinned][data-scrolled] .question-text {
+    background:
+      linear-gradient(var(--border), var(--border)) 12px 100% / calc(100% - 24px) 1px no-repeat,
+      var(--raised);
+  }
   /* What saying yes to a wider change allows, before it is given: a line of text with the site-wide globe, not a filled
      row, so it never reads as one more answer beside the answers it sits above, and in the body weight, so it never
      competes with the question over it. */
-  .question-scope { flex: none; display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 0; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--text-2); text-wrap: pretty; }
+  .question-scope {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* Site-wide, in the house's site-wide amber, with its icon and words. */
-  .question-scope svg { flex: none; width: 13px; height: 13px; margin-top: 1.5px; color: var(--amber); }
-  .question-text { flex: none; font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--text); border-radius: var(--r-xs); overflow-wrap: anywhere; }
+  .question-scope svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 1.5px;
+    color: var(--amber);
+  }
+  .question-text {
+    flex: none;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--text);
+    border-radius: var(--r-xs);
+    overflow-wrap: anywhere;
+  }
   /* Under the question, what yes allows sits close to it, as part of the question. */
-  .question-text + .question-scope { margin-top: -4px; }
+  .question-text + .question-scope {
+    margin-top: -4px;
+  }
   /* What the app asks the author to allow (#1974): the code or request exactly as written, scrolled within the card. */
   /* Code asked about keeps its own capped, focusable scroller, as a code block does, so the answers stay near. */
-  .question-detail { flex: none; max-height: 240px; margin: 0; padding: 8px 10px; overflow: auto; border-radius: var(--r-sm); background: var(--panel-2); font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--text); white-space: pre; tab-size: 2; user-select: text; }
-  .question-card .choices { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .question-detail {
+    flex: none;
+    max-height: 240px;
+    margin: 0;
+    padding: 8px 10px;
+    overflow: auto;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text);
+    white-space: pre;
+    tab-size: 2;
+    user-select: text;
+  }
+  .question-card .choices {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
   /* Each answer is a quiet filled row with the panel's trailing chevron, as a change or a place an answer points to
      is: something to press, without the 3:1 edge of a form control, so the answers never read as text fields beside
      the composer or as quoted text. The face is a step off the card toward the text, so it sits above the card in dark
      as it does in light, never sunk into it like a well. */
-  .question-card .choice { display: flex; align-items: flex-start; gap: 8px; min-height: 34px; padding: 8px 8px 8px 10px; border: 0; border-radius: var(--r-sm); background: var(--choice-face); text-align: left; font-size: 13px; font-weight: 500; line-height: 18px; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
-  .question-card .choice:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
-  .question-card .choice:active { background-image: linear-gradient(var(--active), var(--active)); }
-  .question-card .choice-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-wrap: balance; }
+  .question-card .choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 34px;
+    padding: 8px 8px 8px 10px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--choice-face);
+    text-align: left;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .question-card .choice:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+  .question-card .choice:active {
+    background-image: linear-gradient(var(--active), var(--active));
+  }
+  .question-card .choice-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    text-wrap: balance;
+  }
   /* A choice that says what it entails (#2537): its label, the answer it sends, over one muted line in the body weight. */
-  .question-card .choice-description { font-weight: 400; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .question-card .choice-go { flex: none; align-self: center; width: 14px; height: 14px; color: var(--text-3); }
-  .question-card .choice:hover .choice-go { color: var(--text); }
+  .question-card .choice-description {
+    font-weight: 400;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .question-card .choice-go {
+    flex: none;
+    align-self: center;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .question-card .choice:hover .choice-go {
+    color: var(--text);
+  }
   /* The answer that widens the request carries the site-wide globe of the note above it, in its amber, in the body
      weight; the answer that keeps the request where it was is listed first and set stronger, so the safe answer leads. */
-  .question-card .choice-reach { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--amber); }
-  .question-card .choice.widens { font-weight: 400; }
-  .question-card .choice.keeps { font-weight: 600; }
+  .question-card .choice-reach {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--amber);
+  }
+  .question-card .choice.widens {
+    font-weight: 400;
+  }
+  .question-card .choice.keeps {
+    font-weight: 600;
+  }
   /* Where Developer mode is turned on, under a turn that said the request needs it (#1329). */
-  .developer-mode-offer { background: var(--panel-2); }
-  .developer-mode-offer > svg { color: var(--text-2); }
-  .developer-mode-offer > span { text-wrap: pretty; }
-  .result-card > .developer-mode-offer { border-radius: 0; border-top: 1px solid var(--border); }
-  .reply > .developer-mode-offer { margin-top: 8px; }
+  .developer-mode-offer {
+    background: var(--panel-2);
+  }
+  .developer-mode-offer > svg {
+    color: var(--text-2);
+  }
+  .developer-mode-offer > span {
+    text-wrap: pretty;
+  }
+  .result-card > .developer-mode-offer {
+    border-radius: 0;
+    border-top: 1px solid var(--border);
+  }
+  .reply > .developer-mode-offer {
+    margin-top: 8px;
+  }
   /* What else to know about answering, under the answers: a footnote in the quiet ink. */
-  .question-hint { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); text-wrap: pretty; }
+  .question-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* On a short window the card scrolls before the conversation disappears. */
-  .chat.asking .chat-body { min-height: 64px; }
+  .chat.asking .chat-body {
+    min-height: 64px;
+  }
   /* Library images in the chat: offered as choices, attached to a message, or shown in the log. The pictures load
      from the local preview server; only their IDs and names go to the AI. */
-  .image-choices { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 16px 8px; }
+  .image-choices {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    gap: 16px 8px;
+  }
   /* Each offered photo: the picture opens a larger preview, its name, and a labelled Choose that answers. Looking and
      answering are separate targets, so a click meant to look never answers. Set straight on the card, with no tile
      around it: the picture's own edge is the frame. */
-  .image-choice { display: flex; flex-direction: column; gap: 6px; min-width: 0; container-type: inline-size; }
+  .image-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    container-type: inline-size;
+  }
   /* Choose brought into view by the keyboard brings its picture (16:10 of the tile's width) and name with it. */
-  .question-card .image-choice-pick { scroll-margin-top: calc(62.5cqi + 28px); }
-  .image-choice-preview { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-sm); background: none; overflow: hidden; cursor: zoom-in; }
-  .image-choice-preview .asset-thumb { width: 100%; aspect-ratio: 16 / 10; border-radius: var(--r-sm); }
-  .image-choice-preview:is(:disabled, [aria-disabled='true']) { cursor: default; }
+  .question-card .image-choice-pick {
+    scroll-margin-top: calc(62.5cqi + 28px);
+  }
+  .image-choice-preview {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    overflow: hidden;
+    cursor: zoom-in;
+  }
+  .image-choice-preview .asset-thumb {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    border-radius: var(--r-sm);
+  }
+  .image-choice-preview:is(:disabled, [aria-disabled='true']) {
+    cursor: default;
+  }
   /* Says the picture opens larger. It is a mark on the picture, not a button of its own: a flat solid badge with no
      edge or lift, legible on bright and dark photos alike. The whole picture is the target, and says so on hover. */
-  .image-choice-zoom { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--r-xs); background: rgb(16 22 38 / 0.72); color: #fff; pointer-events: none; }
-  .image-choice-zoom svg { width: 13px; height: 13px; }
+  .image-choice-zoom {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-xs);
+    background: rgb(16 22 38 / 0.72);
+    color: #fff;
+    pointer-events: none;
+  }
+  .image-choice-zoom svg {
+    width: 13px;
+    height: 13px;
+  }
   /* Hover rings the picture outside its edge, on the card, where it shows over any photo: the focus ring's shape in neutral ink. */
-  .image-choice-preview:hover:not(:disabled, [aria-disabled='true'], :focus-visible) { outline: 2px solid var(--border-control); outline-offset: 2px; }
-  .image-choice-preview:hover:not(:disabled, [aria-disabled='true']) .image-choice-zoom { background: rgb(16 22 38 / 0.88); }
-  .image-choice-name { display: flex; flex-direction: column; min-width: 0; padding: 0; font-size: 12px; line-height: 16px; }
+  .image-choice-preview:hover:not(:disabled, [aria-disabled='true'], :focus-visible) {
+    outline: 2px solid var(--border-control);
+    outline-offset: 2px;
+  }
+  .image-choice-preview:hover:not(:disabled, [aria-disabled='true']) .image-choice-zoom {
+    background: rgb(16 22 38 / 0.88);
+  }
+  .image-choice-name {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
   /* Choose wears the answers' face, so every answer on the card looks the same: a filled row to press. */
-  .image-choice-pick { justify-content: center; width: 100%; margin-top: auto; }
-  .question-card .image-choice-pick { height: 28px; border-color: transparent; background: var(--choice-face); box-shadow: none; font-size: 13px; font-weight: 500; }
-  .question-card .image-choice-pick:hover:not(:disabled, [aria-disabled='true']) { background: var(--choice-face) linear-gradient(var(--hover), var(--hover)); }
-  .question-card .image-choice-pick:active:not(:disabled, [aria-disabled='true']) { background: var(--choice-face) linear-gradient(var(--active), var(--active)); }
+  .image-choice-pick {
+    justify-content: center;
+    width: 100%;
+    margin-top: auto;
+  }
+  .question-card .image-choice-pick {
+    height: 28px;
+    border-color: transparent;
+    background: var(--choice-face);
+    box-shadow: none;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .question-card .image-choice-pick:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--choice-face) linear-gradient(var(--hover), var(--hover));
+  }
+  .question-card .image-choice-pick:active:not(:disabled, [aria-disabled='true']) {
+    background: var(--choice-face) linear-gradient(var(--active), var(--active));
+  }
   /* An offered picture no longer in Assets cannot be chosen, so it is a plain line after every answer that can be
      given, a footnote rather than a caption of the picture or answer beside it. */
-  .image-choices-gone { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+  .image-choices-gone {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   /* --text-2, because the chip's own tint takes --text-3 under 4.5:1 in dark. */
-  .image-chip-id { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .image-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 10px 0; }
-  .msg-user .image-chips { padding: 6px 0 0; white-space: normal; }
+  .image-chip-id {
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .image-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 8px 10px 0;
+  }
+  .msg-user .image-chips {
+    padding: 6px 0 0;
+    white-space: normal;
+  }
   /* On the request's own tint, a solid chip keeps its secondary text above 4.5:1 in dark. */
-  .msg-user .image-chip { background: var(--panel-2); }
-  .image-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; min-height: 32px; padding: 0 2px 0 0; border-radius: var(--r-sm); background: var(--active); font-size: 12px; color: var(--text); vertical-align: middle; }
-  .image-chip:not(.removable) { padding-right: 0; }
+  .msg-user .image-chip {
+    background: var(--panel-2);
+  }
+  .image-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0 2px 0 0;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    font-size: 12px;
+    color: var(--text);
+    vertical-align: middle;
+  }
+  .image-chip:not(.removable) {
+    padding-right: 0;
+  }
   /* The picture and name: a button that opens it larger, with its size and description. */
-  .image-chip-open { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; padding: 3px 8px 3px 3px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; }
-  button.image-chip-open { cursor: zoom-in; }
-  button.image-chip-open:hover { background: var(--hover); }
-  .image-chip.removable .image-chip-open { padding-right: 2px; }
-  .image-chip .asset-thumb { width: 26px; border-radius: var(--r-xs); }
-  .image-chip .asset-noimg { width: 14px; height: 14px; }
+  .image-chip-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 32px;
+    padding: 3px 8px 3px 3px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  button.image-chip-open {
+    cursor: zoom-in;
+  }
+  button.image-chip-open:hover {
+    background: var(--hover);
+  }
+  .image-chip.removable .image-chip-open {
+    padding-right: 2px;
+  }
+  .image-chip .asset-thumb {
+    width: 26px;
+    border-radius: var(--r-xs);
+  }
+  .image-chip .asset-noimg {
+    width: 14px;
+    height: 14px;
+  }
   /* A document has no picture: a file glyph in the thumbnail's place. */
-  .document-chip-icon { width: 16px; height: 16px; flex: none; margin: 0 4px; color: var(--text-2); }
-  .image-chip-text { display: flex; flex-direction: column; min-width: 0; max-width: 180px; line-height: 1.25; }
+  .document-chip-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin: 0 4px;
+    color: var(--text-2);
+  }
+  .image-chip-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 180px;
+    line-height: 1.25;
+  }
   /* No longer in Assets: the placeholder glyph and the words say it; the name stays whole and legible. */
-  .image-chip-name { overflow-wrap: anywhere; }
-  .image-chip.missing .image-chip-text > .image-chip-name { color: var(--text-2); }
-  .image-chip-remove { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--r-xs); background: none; color: var(--text-2); padding: 0; }
-  .image-chip-remove:hover { background: var(--hover); color: var(--text); }
-  .image-chip-remove svg { width: 14px; height: 14px; }
-  .answered-image { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .answered-image .image-chips { padding: 0; }
-  .image-preview { display: flex; flex-direction: column; gap: 10px; }
-  .image-preview-frame { position: relative; display: flex; align-items: center; justify-content: center; min-height: 160px; border-radius: var(--r-sm); background: var(--panel-2); overflow: hidden; }
-  .image-preview-frame img { display: block; max-width: 100%; max-height: min(60vh, 560px); width: auto; height: auto; }
-  .image-preview-frame .asset-noimg { width: 28px; height: 28px; }
-  .image-preview-wait { position: absolute; bottom: 10px; left: 0; right: 0; margin: 0; text-align: center; font-size: 12px; color: var(--text-2); }
-  .image-preview-meta { margin: 0; font-size: 12px; color: var(--text-2); }
+  .image-chip-name {
+    overflow-wrap: anywhere;
+  }
+  .image-chip.missing .image-chip-text > .image-chip-name {
+    color: var(--text-2);
+  }
+  .image-chip-remove {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    color: var(--text-2);
+    padding: 0;
+  }
+  .image-chip-remove:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .image-chip-remove svg {
+    width: 14px;
+    height: 14px;
+  }
+  .answered-image {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .answered-image .image-chips {
+    padding: 0;
+  }
+  .image-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .image-preview-frame {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 160px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    overflow: hidden;
+  }
+  .image-preview-frame img {
+    display: block;
+    max-width: 100%;
+    max-height: min(60vh, 560px);
+    width: auto;
+    height: auto;
+  }
+  .image-preview-frame .asset-noimg {
+    width: 28px;
+    height: 28px;
+  }
+  .image-preview-wait {
+    position: absolute;
+    bottom: 10px;
+    left: 0;
+    right: 0;
+    margin: 0;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .image-preview-meta {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* A question asked on the way and its answer: a quoted note wherever it sits, in a card or above an answer. Not a
      filled row, which in this panel means something to press. */
-  .answered { display: flex; flex-direction: column; gap: 4px; padding: 1px 0 1px 10px; border-left: 2px solid var(--border-strong); font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .answered strong { color: var(--text); font-weight: 600; }
-  .answered.unanswered > span:last-child { color: var(--text-3); font-style: italic; }
+  .answered {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 1px 0 1px 10px;
+    border-left: 2px solid var(--border-strong);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .answered strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .answered.unanswered > span:last-child {
+    color: var(--text-3);
+    font-style: italic;
+  }
   /* The composer is one field: a raised box that says first what the message does and to what (Edit or Ask, then its
      reach), then the text, then what goes with it (its images and files), then one row of quiet controls with Send at
      the end. Anywhere in the box that is not a control
      puts the caret in the text, so the whole box takes the text cursor, and focus is the house ring around the box. */
-  .composer { flex: none; margin: 8px 12px 12px; border-radius: var(--r-md); border: 1px solid var(--border-control); background: var(--raised); box-shadow: var(--shadow-sm); cursor: text; transition: border-color 120ms; }
-  .composer:hover:not(:has(button:hover, textarea:read-only)) { border-color: var(--text-3); }
+  .composer {
+    flex: none;
+    margin: 8px 12px 12px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border-control);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    cursor: text;
+    transition: border-color 120ms;
+  }
+  .composer:hover:not(:has(button:hover, textarea:read-only)) {
+    border-color: var(--text-3);
+  }
   /* A long paste (a page's whole copy) grows the box to its cap, then scrolls inside it without scrolling the chat behind. */
-  .composer textarea { display: block; width: 100%; min-height: 48px; max-height: 240px; overflow-y: auto; overscroll-behavior-y: contain; padding: 4px 12px 4px; border: 0; background: transparent; resize: none; outline: none; font-size: 14px; line-height: 1.45; user-select: text; }
-  .composer-foot { display: flex; align-items: center; gap: 2px; padding: 2px 6px 6px; cursor: default; }
+  .composer textarea {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    max-height: 240px;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding: 4px 12px 4px;
+    border: 0;
+    background: transparent;
+    resize: none;
+    outline: none;
+    font-size: 14px;
+    line-height: 1.45;
+    user-select: text;
+  }
+  .composer-foot {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 6px 6px;
+    cursor: default;
+  }
   /* The faint line by Send: one line of the room the controls leave. Words too wide for it wrap below the zero-width
      first item, out of sight, so they are never cut. */
-  .composer-keys { display: flex; flex: 1 1 0; flex-wrap: wrap; justify-content: flex-end; min-width: 0; height: 1lh; overflow: hidden; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--text-3); }
-  .composer-keys::before { content: ''; height: 1lh; }
+  .composer-keys {
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+    height: 1lh;
+    overflow: hidden;
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+    color: var(--text-3);
+  }
+  .composer-keys::before {
+    content: '';
+    height: 1lh;
+  }
   /* The space before Send goes with the words, so a hint out of sight takes none from the model's name. */
-  .composer-keys > span { padding-right: 4px; }
+  .composer-keys > span {
+    padding-right: 4px;
+  }
   /* Answering a question: the reply and its Send on one row, with no empty footer under it. */
-  .composer.file-over { border-color: var(--accent); background: var(--accent-soft); }
-  .composer.answering { display: flex; align-items: flex-end; }
-  .composer.answering textarea { flex: 1; min-width: 0; min-height: 40px; padding: 9px 4px 9px 12px; }
-  .composer.answering .composer-foot { flex: none; padding: 6px; }
+  .composer.file-over {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .composer.answering {
+    display: flex;
+    align-items: flex-end;
+  }
+  .composer.answering textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    padding: 9px 4px 9px 12px;
+  }
+  .composer.answering .composer-foot {
+    flex: none;
+    padding: 6px;
+  }
   /* What the message does and to what: Edit or Ask, then its reach, as two quiet menu buttons of one face on the box's
      first row, in either mode. Only a reach past the page takes a hue (amber, green or plum, by what it reaches). At
      300px the reach gives way first, its page before its target, and the row never wraps. */
-  .composer-target { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 6px 0; cursor: default; }
-  .composer-target :focus-visible { outline-offset: -2px; }
+  .composer-target {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 6px 6px 0;
+    cursor: default;
+  }
+  .composer-target :focus-visible {
+    outline-offset: -2px;
+  }
   /* What goes with the message: its own strip under the text, thumbnails and names, apart from the controls above. */
-  .composer-attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-height: 96px; overflow-y: auto; scrollbar-width: thin; padding: 2px 8px 4px; cursor: default; }
-  .composer-attachments :focus-visible { outline-offset: -2px; }
-  .composer-attachments .image-chips { display: contents; }
-  .composer-attachments .image-chip { min-height: 28px; background: var(--panel-2); }
-  .composer-attachments .image-chip-open { min-height: 28px; padding: 2px; gap: 6px; }
-  .composer-attachments .image-chip .asset-thumb { width: 24px; height: 24px; object-fit: contain; }
-  .composer-attachments .attach-copy-offer { max-width: 100%; min-width: 0; gap: 4px; color: var(--text-2); }
-  .composer-attachments .attach-copy-offer svg { width: 14px; height: 14px; flex: none; }
+  .composer-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-height: 96px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: 2px 8px 4px;
+    cursor: default;
+  }
+  .composer-attachments :focus-visible {
+    outline-offset: -2px;
+  }
+  .composer-attachments .image-chips {
+    display: contents;
+  }
+  .composer-attachments .image-chip {
+    min-height: 28px;
+    background: var(--panel-2);
+  }
+  .composer-attachments .image-chip-open {
+    min-height: 28px;
+    padding: 2px;
+    gap: 6px;
+  }
+  .composer-attachments .image-chip .asset-thumb {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+  }
+  .composer-attachments .attach-copy-offer {
+    max-width: 100%;
+    min-width: 0;
+    gap: 4px;
+    color: var(--text-2);
+  }
+  .composer-attachments .attach-copy-offer svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
   /* The live guest's composer still names its reach in a row under the text. */
-  .composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-height: 96px; overflow-y: auto; scrollbar-width: thin; padding: 4px 6px; }
+  .composer-context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-height: 96px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: 4px 6px;
+  }
   /* The row scrolls, so the focus ring of what is inside it is drawn 2px in, as in other clipping containers. */
-  .composer-context :focus-visible { outline-offset: -2px; }
+  .composer-context :focus-visible {
+    outline-offset: -2px;
+  }
   /* Images flow with the scope chip, at its height, so one or two sit beside it rather than starting a row; many
      scroll inside the row (about three lines) instead of pushing the conversation away. */
-  .composer-context .image-chips { display: contents; }
-  .composer-context .image-chip { min-height: 24px; }
-  .composer-context .image-chip-open { min-height: 24px; padding: 2px 2px 2px 2px; gap: 6px; }
-  .composer-context .image-chip .asset-thumb { width: 20px; height: 20px; object-fit: cover; }
-  .composer .chip.scope-chip { flex: 0 1 auto; min-width: 0; max-width: 100%; height: 24px; gap: 5px; padding: 0 6px; border: 0; font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .composer-target .chip.scope-chip, .composer-target .composer-mode { height: 26px; padding: 0 7px; border-radius: var(--r-sm); background: var(--active); color: var(--text); font-size: 12px; font-weight: 500; }
-  .composer-target .composer-mode { flex: none; }
-  .composer-target .composer-mode svg:not(.caret) { width: 13px; height: 13px; }
-  .composer-target .composer-mode:hover:not(:disabled), .composer-target button.scope-chip:not(.site, .shared, .def):is(:hover, [aria-expanded='true']) { background: var(--active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .composer-target .composer-mode[aria-expanded='true'] { box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .composer-target .scope-chip .scope-where { color: var(--text-2); }
+  .composer-context .image-chips {
+    display: contents;
+  }
+  .composer-context .image-chip {
+    min-height: 24px;
+  }
+  .composer-context .image-chip-open {
+    min-height: 24px;
+    padding: 2px 2px 2px 2px;
+    gap: 6px;
+  }
+  .composer-context .image-chip .asset-thumb {
+    width: 20px;
+    height: 20px;
+    object-fit: cover;
+  }
+  .composer .chip.scope-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    height: 24px;
+    gap: 5px;
+    padding: 0 6px;
+    border: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .composer-target .chip.scope-chip,
+  .composer-target .composer-mode {
+    height: 26px;
+    padding: 0 7px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .composer-target .composer-mode {
+    flex: none;
+  }
+  .composer-target .composer-mode svg:not(.caret) {
+    width: 13px;
+    height: 13px;
+  }
+  .composer-target .composer-mode:hover:not(:disabled),
+  .composer-target button.scope-chip:not(.site, .shared, .def):is(:hover, [aria-expanded='true']) {
+    background: var(--active);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .composer-target .composer-mode[aria-expanded='true'] {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .composer-target .scope-chip .scope-where {
+    color: var(--text-2);
+  }
   /* A reach whose second word is what it means (the shared header, a component everywhere) keeps that word whole: the
      element's name gives way first. */
-  .composer-target .scope-chip:is(.shared, .def) .scope-where { flex: none; min-width: auto; }
-  .composer-target .scope-chip:is(.shared, .def) .scope-label { flex: 0 1 auto; min-width: 3ch; }
-  .turn-foot .turn-retry { color: var(--text-2); }
-  .turn-foot .turn-retry:hover { color: var(--text); }
+  .composer-target .scope-chip:is(.shared, .def) .scope-where {
+    flex: none;
+    min-width: auto;
+  }
+  .composer-target .scope-chip:is(.shared, .def) .scope-label {
+    flex: 0 1 auto;
+    min-width: 3ch;
+  }
+  .turn-foot .turn-retry {
+    color: var(--text-2);
+  }
+  .turn-foot .turn-retry:hover {
+    color: var(--text);
+  }
   /* A reach that is shown, not chosen (a question's subject, an edit with only one reach) is the same tag without the
      fill or caret of a menu button: a hairline edge, so it never reads as something to press. */
-  .composer-target span.scope-chip:not(.site, .shared, .def) { background: none; padding-inline: 2px; color: var(--text-2); }
-  .composer button.scope-chip:is(:hover, [aria-expanded='true']) { color: var(--text); }
-  .composer .scope-chip svg { width: 12px; height: 12px; flex: none; }
-  .composer .scope-chip > .ellipsis:not(.scope-where) { flex: 0 1 auto; min-width: 3ch; }
+  .composer-target span.scope-chip:not(.site, .shared, .def) {
+    background: none;
+    padding-inline: 2px;
+    color: var(--text-2);
+  }
+  .composer button.scope-chip:is(:hover, [aria-expanded='true']) {
+    color: var(--text);
+  }
+  .composer .scope-chip svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
+  .composer .scope-chip > .ellipsis:not(.scope-where) {
+    flex: 0 1 auto;
+    min-width: 3ch;
+  }
   /* The secondary text gives way first, all of it down to its floor, before the chip's name loses even the fraction of
      a pixel that would turn "No essay open" into "No essay op…" (as the toolbar's place does, Toolbar.css). */
-  .composer .scope-where { flex: 0 1000000 auto; min-width: 5ch; font-weight: 400; color: var(--text-2); }
+  .composer .scope-where {
+    flex: 0 1000000 auto;
+    min-width: 5ch;
+    font-weight: 400;
+    color: var(--text-2);
+  }
   /* A long name (an entry's title) is the part that gives way when the suffix says what the scope is ("this post"). */
-  .composer .scope-chip.keep-where > .ellipsis:not(.scope-where) { flex: 0 1000000 auto; }
-  .composer .scope-chip.keep-where .scope-where { flex: 0 1 auto; }
-  .composer .scope-where::before { content: '·'; margin-right: 5px; }
+  .composer .scope-chip.keep-where > .ellipsis:not(.scope-where) {
+    flex: 0 1000000 auto;
+  }
+  .composer .scope-chip.keep-where .scope-where {
+    flex: 0 1 auto;
+  }
+  .composer .scope-where::before {
+    content: '·';
+    margin-right: 5px;
+  }
   /* A component's reach (#3471: "5 placements on 3 pages") is longer: the name gives way first, then the reach, which
      the chip's tooltip and name still give whole. */
-  .composer .composer-target .scope-chip.def > .scope-label { flex: 0 1000000 auto; }
-  .composer .composer-target .scope-chip.def > .scope-where { flex: 0 1 auto; min-width: 5ch; }
-  .composer .scope-chip.def .scope-where { color: inherit; }
-  .composer .chip.scope-chip.def { background: var(--plum-soft); color: var(--plum); font-weight: 600; }
+  .composer .composer-target .scope-chip.def > .scope-label {
+    flex: 0 1000000 auto;
+  }
+  .composer .composer-target .scope-chip.def > .scope-where {
+    flex: 0 1 auto;
+    min-width: 5ch;
+  }
+  .composer .scope-chip.def .scope-where {
+    color: inherit;
+  }
+  .composer .chip.scope-chip.def {
+    background: var(--plum-soft);
+    color: var(--plum);
+    font-weight: 600;
+  }
   /* The house hues for how far a change reaches: amber for the whole site, green for the shared header and footer. */
-  .composer .chip.scope-chip.site, .composer button.scope-chip.site:hover { background: var(--amber-soft); color: var(--amber); }
-  .composer .chip.scope-chip.shared, .composer button.scope-chip.shared:hover { background: var(--green-soft); color: var(--green); }
-  .composer button.scope-chip.def:hover { background: var(--plum-soft); color: var(--plum); }
-  .composer .scope-chip:is(.site, .shared) .scope-where { color: inherit; }
-  .composer span.scope-chip { cursor: default; }
-  .composer button.scope-chip:hover { background: var(--active); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .composer .chip.scope-chip.site,
+  .composer button.scope-chip.site:hover {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+  .composer .chip.scope-chip.shared,
+  .composer button.scope-chip.shared:hover {
+    background: var(--green-soft);
+    color: var(--green);
+  }
+  .composer button.scope-chip.def:hover {
+    background: var(--plum-soft);
+    color: var(--plum);
+  }
+  .composer .scope-chip:is(.site, .shared) .scope-where {
+    color: inherit;
+  }
+  .composer span.scope-chip {
+    cursor: default;
+  }
+  .composer button.scope-chip:hover {
+    background: var(--active);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
   /* A hued chip keeps its fill on hover and takes a ring in its own colour. */
-  .composer button.scope-chip:is(.site, .shared, .def):hover { box-shadow: inset 0 0 0 1px currentColor; }
+  .composer button.scope-chip:is(.site, .shared, .def):hover {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
   /* A question's context is shown, not chosen: plain words, no fill. */
-  .composer-context span.scope-chip:not(.def, .site, .shared) { background: transparent; padding-left: 6px; }
-  :is(.composer .scope-chip, .composer .composer-mode, .composer-model) .caret { width: 12px; height: 12px; flex: none; margin-left: -1px; color: var(--text-3); }
-  .composer .scope-chip:is(.site, .shared, .def) .caret { color: inherit; }
+  .composer-context span.scope-chip:not(.def, .site, .shared) {
+    background: transparent;
+    padding-left: 6px;
+  }
+  :is(.composer .scope-chip, .composer .composer-mode, .composer-model) .caret {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    margin-left: -1px;
+    color: var(--text-3);
+  }
+  .composer .scope-chip:is(.site, .shared, .def) .caret {
+    color: inherit;
+  }
   /* Edit or Ask, the model, images and Send: quiet ghost controls, so the text stays the strongest thing in the box. */
-  .composer-mode { flex: none; gap: 5px; padding: 0 6px; color: var(--text-2); font-weight: 500; }
-  .composer-mode svg { width: 14px; height: 14px; }
+  .composer-mode {
+    flex: none;
+    gap: 5px;
+    padding: 0 6px;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .composer-mode svg {
+    width: 14px;
+    height: 14px;
+  }
   /* Ask is remembered between sessions, so it stays visibly on once the placeholder has gone. */
-  .composer-model { min-width: 0; gap: 5px; padding: 0 6px; color: var(--text-2); font-weight: 500; font-size: 12px; }
-  .composer-model:hover:not(:disabled) { color: var(--text); }
-  .composer-model .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .composer-attach { flex: none; }
-  .composer-attach:not(.sm) { width: 28px; height: 28px; }
-  .chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 2px 0 8px; border-radius: var(--r-sm); background: var(--active); font-size: 12px; color: var(--text-2); max-width: 100%; }
-  .chip.sel { background: var(--accent-soft); color: var(--accent-text); }
-  .chip svg { width: 11px; height: 11px; flex: none; }
+  .composer-model {
+    min-width: 0;
+    gap: 5px;
+    padding: 0 6px;
+    color: var(--text-2);
+    font-weight: 500;
+    font-size: 12px;
+  }
+  .composer-model:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .composer-model .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .composer-attach {
+    flex: none;
+  }
+  .composer-attach:not(.sm) {
+    width: 28px;
+    height: 28px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 2px 0 8px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    font-size: 12px;
+    color: var(--text-2);
+    max-width: 100%;
+  }
+  .chip.sel {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .chip svg {
+    width: 11px;
+    height: 11px;
+    flex: none;
+  }
   /* A component edited everywhere, in the plum of the editing band. */
-  .chip.def { background: var(--plum-soft); color: var(--plum); font-weight: 600; }
-  .chip button { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: var(--r-xs); background: none; color: inherit; padding: 0; }
-  .chip button:hover { background: var(--hover); }
-  .send-btn { flex: none; width: 28px; height: 28px; border-radius: var(--r-sm); border: 0; display: grid; place-items: center; background: var(--accent-fill); color: var(--on-accent); }
-  .send-btn:hover:not(:disabled, [aria-disabled='true']) { background: var(--accent-fill-hover); }
-  .send-btn:is(:disabled, [aria-disabled='true']) { background: var(--disabled-fill); color: var(--disabled-ink); box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .send-btn svg { width: 15px; height: 15px; }
+  .chip.def {
+    background: var(--plum-soft);
+    color: var(--plum);
+    font-weight: 600;
+  }
+  .chip button {
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    color: inherit;
+    padding: 0;
+  }
+  .chip button:hover {
+    background: var(--hover);
+  }
+  .send-btn {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--r-sm);
+    border: 0;
+    display: grid;
+    place-items: center;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+  .send-btn:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--accent-fill-hover);
+  }
+  .send-btn:is(:disabled, [aria-disabled='true']) {
+    background: var(--disabled-fill);
+    color: var(--disabled-ink);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .send-btn svg {
+    width: 15px;
+    height: 15px;
+  }
   /* While this conversation's request runs, the button queues the message (#1998), and says so in words. */
-  .send-btn.queue-btn { width: auto; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; font-size: 12px; font-weight: 600; }
-  .send-btn.queue-btn svg { width: 13px; height: 13px; }
+  .send-btn.queue-btn {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 9px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .send-btn.queue-btn svg {
+    width: 13px;
+    height: 13px;
+  }
   /* The empty conversation: a heading, one line, and starters that sit just above the box they fill, then what leaves
      the computer. Every line starts on one axis, 10px inside the column's content edge: the heading, the starters'
      glyphs and the privacy glyphs, so the eye runs heading → starter → note → composer down one edge. With a composer
      under it (`composing`), the block fills the log and the note sits at its foot, beside the box it is about, so it
      neither floats mid-column nor jumps up when typing puts the starters away. */
-  .chat-empty { margin-top: 0; padding: 6px 0 4px; display: flex; flex-direction: column; gap: 16px; align-items: stretch; text-align: left; }
-  .chat-empty.composing { flex: 1 0 auto; padding-bottom: 0; }
-  .chat-empty.composing > .chat-privacy { margin-top: auto; }
-  .chat-empty-head { display: flex; flex-direction: column; gap: 2px; padding: 0 10px; }
-  .chat-empty h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); }
-  .chat-empty h3 svg { flex: none; width: 15px; height: 15px; color: var(--accent-text); }
-  .chat-empty-head p { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
-  .chat-privacy { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .chat-empty {
+    margin-top: 0;
+    padding: 6px 0 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    align-items: stretch;
+    text-align: left;
+  }
+  .chat-empty.composing {
+    flex: 1 0 auto;
+    padding-bottom: 0;
+  }
+  .chat-empty.composing > .chat-privacy {
+    margin-top: auto;
+  }
+  .chat-empty-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 10px;
+  }
+  .chat-empty h3 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .chat-empty h3 svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--accent-text);
+  }
+  .chat-empty-head p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .chat-privacy {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
   /* What leaves the computer: the destination on its own line, then the house fold (a 24px target, its mark in the
      glyph column) for what is sent of files and images, whose facts open as a quiet list on the notes' face. */
-  .chat-empty .chat-privacy { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 10px; }
+  .chat-empty .chat-privacy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0 10px;
+  }
   /* The fact itself is the quieter line, so the fold under it (the shared trigger's 500 weight in --text-2) reads as the
      control; both texts start 8px past their glyph, as a starter's do. */
-  .chat-privacy-lead { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 4px 0; color: var(--text-3); text-wrap: pretty; }
-  .chat-privacy-lead > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--text-3); }
-  .chat-privacy-toggle.disclosure-trigger { gap: 8px; margin-left: -4px; }
+  .chat-privacy-lead {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 4px 0;
+    color: var(--text-3);
+    text-wrap: pretty;
+  }
+  .chat-privacy-lead > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--text-3);
+  }
+  .chat-privacy-toggle.disclosure-trigger {
+    gap: 8px;
+    margin-left: -4px;
+  }
   /* The facts' box is the chat's details face (.reply-details: --panel-2, a --border hairline, --r-md), sharing both
      edges with the starters and the composer (it reaches out over the 10px axis), its text on that axis. */
-  .chat-privacy-more { width: calc(100% + 20px); margin: 2px -10px 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); color: var(--text-2); text-wrap: pretty; }
-  .chat-privacy-more[hidden] { display: none; }
-  .chat-privacy-more strong { font-weight: 500; color: var(--text); }
-  .chat-footnote { flex: none; margin: 0 14px 10px; }
-  .composer:has(+ .chat-footnote) { margin-bottom: 6px; }
-  .suggestions { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .chat-privacy-more {
+    width: calc(100% + 20px);
+    margin: 2px -10px 0;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .chat-privacy-more[hidden] {
+    display: none;
+  }
+  .chat-privacy-more strong {
+    font-weight: 500;
+    color: var(--text);
+  }
+  .chat-footnote {
+    flex: none;
+    margin: 0 14px 10px;
+  }
+  .composer:has(+ .chat-footnote) {
+    margin-bottom: 6px;
+  }
+  .suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+  }
   /* Closer to its cards (6px) than they are to each other (8px), so it reads as theirs. */
-  .suggestions-label { margin: 0 0 -2px; padding: 0 10px; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .chat-not-ready { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; width: 100%; text-align: left; }
-  .chat-not-ready .scope-note { width: 100%; }
-  .chat-not-ready > .btn { margin-left: 10px; }
+  .suggestions-label {
+    margin: 0 0 -2px;
+    padding: 0 10px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .chat-not-ready {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-start;
+    width: 100%;
+    text-align: left;
+  }
+  .chat-not-ready .scope-note {
+    width: 100%;
+  }
+  .chat-not-ready > .btn {
+    margin-left: 10px;
+  }
   /* A starter is a house card (primitives.css .action-card): the raised face with the soft hairline and its lift under
      the pointer, so it reads as something to press without the 3:1 edge that marks a form control, and never as a
      second text field competing with the composer. It leads with the glyph of what it works on (the scope chip's own:
      the page, the element, the whole site), which turns accent under the pointer as a card's chevron does. */
-  .suggestion { display: flex; align-items: flex-start; gap: 8px; min-height: 36px; padding: 8px 10px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); text-align: left; font-size: 13px; line-height: 18px; color: var(--text); overflow-wrap: anywhere; transition: box-shadow 140ms; }
-  .suggestion > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
-  .suggestion-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-wrap: pretty; }
+  .suggestion {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 36px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--card-ring);
+    text-align: left;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    transition: box-shadow 140ms;
+  }
+  .suggestion > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .suggestion-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    text-wrap: pretty;
+  }
   /* A starter that widens the chip says so under its words, in the quiet ink, before it is pressed. */
-  .suggestion-scope { font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .suggestion:hover { box-shadow: var(--card-ring-hover); }
-  .suggestion:is(:hover, :focus-visible) > svg { color: var(--accent-text); }
-  .suggestion:active { background: var(--panel-2); box-shadow: var(--card-ring); }
+  .suggestion-scope {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .suggestion:hover {
+    box-shadow: var(--card-ring-hover);
+  }
+  .suggestion:is(:hover, :focus-visible) > svg {
+    color: var(--accent-text);
+  }
+  .suggestion:active {
+    background: var(--panel-2);
+    box-shadow: var(--card-ring);
+  }
   /* Forced colours drop the ring's shadow: the card keeps a drawn edge. */
   @media (forced-colors: active) {
-    .suggestion { border: 1px solid ButtonText; }
+    .suggestion {
+      border: 1px solid ButtonText;
+    }
   }
   /* The run strip: status chrome, not a message, so it takes the panel's quiet --panel-2 face (the notes' face) rather
      than the accent tint the author's own messages wear; the accent stays on the live glyph. Two rows on a grid: the
      phase or step has the whole first row, since it is what the author looks for; what the request may change sits
      under it, with Stop at that row's end beside the composer. The second row is at least the button's height, so the
      strip keeps one height from start to stop at every dock width. */
-  .run-strip { flex: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-rows: auto minmax(26px, auto); column-gap: 8px; margin: 0 12px; padding: 6px 4px 4px 12px; border-radius: var(--r-md); background: var(--panel-2); color: var(--text); }
+  .run-strip {
+    flex: none;
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(26px, auto);
+    column-gap: 8px;
+    margin: 0 12px;
+    padding: 6px 4px 4px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    color: var(--text);
+  }
   /* The live glyph sits on the phase's first line, however many lines it wraps to. */
-  .run-icon { grid-area: 1 / 1; display: grid; place-items: center; height: 20px; color: var(--accent-text); }
-  .run-icon svg { width: 15px; height: 15px; }
+  .run-icon {
+    grid-area: 1 / 1;
+    display: grid;
+    place-items: center;
+    height: 20px;
+    color: var(--accent-text);
+  }
+  .run-icon svg {
+    width: 15px;
+    height: 15px;
+  }
   /* After Stop the spinner turns afresh for at most seven 700ms turns (4.9 seconds, WCAG 2.2.2) while the words say it
      is still stopping, as the canvas notice does; so does another conversation's. */
-  .run-strip.stopping .spinner { animation-iteration-count: 7; }
+  .run-strip.stopping .spinner {
+    animation-iteration-count: 7;
+  }
   /* A provider warning sits in the panel's gutter, like the strip and the composer. */
-  .chat > .scope-note { flex: none; margin: 8px 12px 0; border-radius: var(--r-md); }
+  .chat > .scope-note {
+    flex: none;
+    margin: 8px 12px 0;
+    border-radius: var(--r-md);
+  }
   /* A follow-up queued behind the running request: its words, what goes with it, and what can be done with it. */
-  .chat > .scope-note.queued-message { background: var(--panel-2); }
-  .queued-message > svg { color: var(--text-2); }
-  .queued-message.held > svg { color: var(--accent-text); }
-  .queued-message > span { display: grid; gap: 2px; min-width: 0; }
-  .queued-head { color: var(--text-2); }
-  .queued-head strong { color: var(--text); }
-  .queued-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-  .queued-target { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
-  .queued-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 2px; }
-  .queued-actions .link:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); text-decoration: none; }
+  .chat > .scope-note.queued-message {
+    background: var(--panel-2);
+  }
+  .queued-message > svg {
+    color: var(--text-2);
+  }
+  .queued-message.held > svg {
+    color: var(--accent-text);
+  }
+  .queued-message > span {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .queued-head {
+    color: var(--text-2);
+  }
+  .queued-head strong {
+    color: var(--text);
+  }
+  .queued-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+  .queued-target {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .queued-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 2px;
+  }
+  .queued-actions .link:is(:disabled, [aria-disabled='true']) {
+    color: var(--disabled-ink);
+    text-decoration: none;
+  }
   /* The step in the panel's body size and ink, whole: it wraps rather than clip, so a long step is read without a hover. */
-  .run-phase { grid-area: 1 / 2 / 2 / 4; min-width: 0; padding-right: 6px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
+  .run-phase {
+    grid-area: 1 / 2 / 2 / 4;
+    min-width: 0;
+    padding-right: 6px;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
   /* What the request may change starts under the glyph, not under the phase, so it takes the glyph's track too and
      keeps to one line beside Stop at the usual dock width. Its first part flows; each later part ("→ Page
      introduction") is kept whole where it fits, so a wrap falls between parts before inside one (StripParts). */
-  .run-target, .run-model { grid-row: 2; grid-column: 1 / 3; align-self: center; min-width: 0; padding-block: 3px 4px; font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
-  .run-part { display: inline-block; max-width: 100%; }
-  .run-part.first { display: inline; }
-  .run-lead { white-space: nowrap; }
+  .run-target,
+  .run-model {
+    grid-row: 2;
+    grid-column: 1 / 3;
+    align-self: center;
+    min-width: 0;
+    padding-block: 3px 4px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .run-part {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .run-part.first {
+    display: inline;
+  }
+  .run-lead {
+    white-space: nowrap;
+  }
   /* How far an edit reaches, in the house hue of the composer's chip, with its icon on the first part's words: amber for
      the whole site, plum for a component edited everywhere, green for the shared header or footer. */
-  :is(.run-target, .run-model) svg { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; }
-  .run-target.site > .run-part.first > .run-words { color: var(--amber); }
-  .run-target.def > .run-part.first > .run-words { color: var(--plum); }
-  .run-target.shared > .run-part.first > .run-words { color: var(--green); }
+  :is(.run-target, .run-model) svg {
+    width: 12px;
+    height: 12px;
+    margin-right: 4px;
+    vertical-align: -2px;
+  }
+  .run-target.site > .run-part.first > .run-words {
+    color: var(--amber);
+  }
+  .run-target.def > .run-part.first > .run-words {
+    color: var(--plum);
+  }
+  .run-target.shared > .run-part.first > .run-words {
+    color: var(--green);
+  }
   /* The model the running turn went to, said when it is not the composer's next one or while a question waits (the
      answer box names no model): the quiet line a turn's model takes under the turn. Then what the request may change
      has the whole row under the phase, and the model shares the last row with Stop. */
-  .run-model { color: var(--text-3); }
-  .run-strip.with-model { grid-template-rows: auto auto minmax(26px, auto); }
-  .run-strip.with-model .run-target { grid-column: 1 / 4; padding: 3px 6px 0 0; }
-  .run-strip.with-model .run-model { grid-row: 3; }
-  .run-strip.with-model .run-actions { grid-row: 3; }
+  .run-model {
+    color: var(--text-3);
+  }
+  .run-strip.with-model {
+    grid-template-rows: auto auto minmax(26px, auto);
+  }
+  .run-strip.with-model .run-target {
+    grid-column: 1 / 4;
+    padding: 3px 6px 0 0;
+  }
+  .run-strip.with-model .run-model {
+    grid-row: 3;
+  }
+  .run-strip.with-model .run-actions {
+    grid-row: 3;
+  }
   /* The model a turn went to, under the turn: quiet, and never cut by its result card. */
-  .turn-model { display: flex; align-items: flex-start; gap: 5px; min-width: 0; padding: 0 2px; font-size: 12px; color: var(--text-3); }
-  .turn-model svg { width: 12px; height: 12px; flex: none; margin-top: 2px; }
+  .turn-model {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    min-width: 0;
+    padding: 0 2px;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .turn-model svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    margin-top: 2px;
+  }
   /* Shown only where the model changes, so it wraps rather than cut the name that tells two models apart. */
-  .turn-model > span { min-width: 0; overflow-wrap: anywhere; }
+  .turn-model > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* Before a message goes to a model that has not seen the recent messages of the conversation. */
-  .switch-note:not(.danger) { background: var(--panel-2); }
-  .switch-note .link:is(:disabled, [aria-disabled='true']) { color: var(--disabled-ink); text-decoration: none; cursor: default; }
+  .switch-note:not(.danger) {
+    background: var(--panel-2);
+  }
+  .switch-note .link:is(:disabled, [aria-disabled='true']) {
+    color: var(--disabled-ink);
+    text-decoration: none;
+    cursor: default;
+  }
   /* Before a message that may not fit the local model's context: an advisory, so neutral (amber means site-wide); Send
      stays available. Its live
      region stays in place, empty, while a local model takes the message. */
-  .headroom-live { flex: none; }
-  .headroom-live > .scope-note { margin: 8px 12px 0; border-radius: var(--r-md); }
-  .headroom-note { background: var(--panel-2); }
-  .headroom-note > svg { color: var(--text-2); }
-  .headroom-note .link:disabled { color: var(--text-3); text-decoration: none; cursor: default; }
-  .run-actions { grid-area: 2 / 3; align-self: end; display: flex; gap: 6px; }
-  .run-actions .btn { padding-inline: 7px; }
+  .headroom-live {
+    flex: none;
+  }
+  .headroom-live > .scope-note {
+    margin: 8px 12px 0;
+    border-radius: var(--r-md);
+  }
+  .headroom-note {
+    background: var(--panel-2);
+  }
+  .headroom-note > svg {
+    color: var(--text-2);
+  }
+  .headroom-note .link:disabled {
+    color: var(--text-3);
+    text-decoration: none;
+    cursor: default;
+  }
+  .run-actions {
+    grid-area: 2 / 3;
+    align-self: end;
+    display: flex;
+    gap: 6px;
+  }
+  .run-actions .btn {
+    padding-inline: 7px;
+  }
   /* Once stopping, Stop's room is held by an unseen copy of it, so the scope beside it does not rewrap. */
-  .run-actions.held { visibility: hidden; }
+  .run-actions.held {
+    visibility: hidden;
+  }
   /* Stop's square, at the size the canvas notice draws it. The waiting question below carries the accent ring; the
      strip only names the pause, so one box draws the eye. */
-  .run-stop svg { width: 10px; height: 10px; }
+  .run-stop svg {
+    width: 10px;
+    height: 10px;
+  }
   /* While its question waits in the card below, the strip steps back to plain status lines over the card, with no
      fill of its own: the pause in the quiet ink with Stop at the end of its row, then what the request may change and
      the model it went to on the next row, wrapping between them, never inside a name. The card's question is then the
      first thing read and the card the one box. The glyph is neutral; the card carries the accent. */
-  .run-strip.asking { grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-rows: auto auto; padding: 0 6px 2px 13px; background: none; color: var(--text-2); }
-  .run-strip.asking .run-icon { grid-area: 1 / 1; height: 26px; color: var(--text-2); }
-  .run-strip.asking .run-icon svg { width: 14px; height: 14px; }
-  .run-strip.asking .run-phase { grid-area: 1 / 2; padding: 0; font-size: 12px; line-height: 26px; font-weight: 500; color: var(--text-2); }
-  .run-strip.asking .run-actions { grid-area: 1 / 3; align-self: center; }
+  .run-strip.asking {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    padding: 0 6px 2px 13px;
+    background: none;
+    color: var(--text-2);
+  }
+  .run-strip.asking .run-icon {
+    grid-area: 1 / 1;
+    height: 26px;
+    color: var(--text-2);
+  }
+  .run-strip.asking .run-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+  .run-strip.asking .run-phase {
+    grid-area: 1 / 2;
+    padding: 0;
+    font-size: 12px;
+    line-height: 26px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .run-strip.asking .run-actions {
+    grid-area: 1 / 3;
+    align-self: center;
+  }
   /* Stop stays one click away in the quiet ink of the lines around it, and takes the full ink when pointed at. */
-  .run-strip.asking .run-stop:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
-  .run-strip.asking .run-stop:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) { color: var(--text); }
-  .run-strip.asking .run-meta { grid-area: 2 / 1 / 3 / 4; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .run-strip.asking .run-meta > :is(.run-target, .run-model) { padding: 0; min-width: 0; max-width: 100%; }
-  .run-strip.asking .run-model { color: var(--text-3); }
-  .chat-connect { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 8px 12px 12px; padding: 10px 10px 10px 12px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
-  .chat-connect > span { flex: 1 1 160px; }
+  .run-strip.asking .run-stop:not(:disabled, [aria-disabled='true']) {
+    color: var(--text-2);
+  }
+  .run-strip.asking .run-stop:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
+    color: var(--text);
+  }
+  .run-strip.asking .run-meta {
+    grid-area: 2 / 1 / 3 / 4;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .run-strip.asking .run-meta > :is(.run-target, .run-model) {
+    padding: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .run-strip.asking .run-model {
+    color: var(--text-3);
+  }
+  .chat-connect {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin: 8px 12px 12px;
+    padding: 10px 10px 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .chat-connect > span {
+    flex: 1 1 160px;
+  }
   /* Connect leads; a provider already set up elsewhere is offered after it, as a quieter way on. */
-  .chat-connect > .chat-connect-actions { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-  .chat-connect-start { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 10px; }
+  .chat-connect > .chat-connect-actions {
+    flex: 1 1 100%;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .chat-connect-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 0 10px;
+  }
   /* The way to work without AI, under the way to connect: a quiet line of its own, never a second button. */
-  .chat-unconfigured-info { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
-  .chat-examples-label, .chat-byok-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .chat-unconfigured-info {
+    flex-basis: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+  }
+  .chat-examples-label,
+  .chat-byok-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
   /* What the free tier receives, said under its button before it is chosen (#3865). */
-  .chat-free-tier-note { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); text-align: left; text-wrap: pretty; }
-  .chat-free-tier-note svg { width: 12px; height: 12px; vertical-align: -2px; color: var(--danger, currentColor); }
-  .chat-examples { overflow-wrap: anywhere; margin: 0; padding: 0 0 0 16px; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .chat-off-choice { flex-basis: 100%; margin: 4px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .chat-off-choice .link-btn { font-size: inherit; }
-  .connected-model .caret { width: 13px; height: 13px; flex: none; margin-left: -1px; }
+  .chat-free-tier-note {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-align: left;
+    text-wrap: pretty;
+  }
+  .chat-free-tier-note svg {
+    width: 12px;
+    height: 12px;
+    vertical-align: -2px;
+    color: var(--danger, currentColor);
+  }
+  .chat-examples {
+    overflow-wrap: anywhere;
+    margin: 0;
+    padding: 0 0 0 16px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .chat-off-choice {
+    flex-basis: 100%;
+    margin: 4px 0 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .chat-off-choice .link-btn {
+    font-size: inherit;
+  }
+  .connected-model .caret {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-left: -1px;
+  }
   /* The history menu: up to two lines per title, so similar conversations and drafts stay distinguishable; the day sits
      on the first line. Titles wrap, which the menu's one-line rule would otherwise prevent. */
-  .menu[aria-label='Conversations'] { width: 300px; }
-  .menu[aria-label='Conversations'] .menu-item:is([role='menuitemradio'], :has(.hint)) { height: auto; min-height: 30px; padding-top: 6px; padding-bottom: 6px; align-items: flex-start; line-height: 18px; }
-  .menu[aria-label='Conversations'] .menu-item[role='menuitemradio'] .check { height: 18px; display: grid; place-items: center; }
-  .menu[aria-label='Conversations'] .menu-item .grow:not(.menu-text) { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+  .menu[aria-label='Conversations'] {
+    width: 300px;
+  }
+  .menu[aria-label='Conversations'] .menu-item:is([role='menuitemradio'], :has(.hint)) {
+    height: auto;
+    min-height: 30px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    align-items: flex-start;
+    line-height: 18px;
+  }
+  .menu[aria-label='Conversations'] .menu-item[role='menuitemradio'] .check {
+    height: 18px;
+    display: grid;
+    place-items: center;
+  }
+  .menu[aria-label='Conversations'] .menu-item .grow:not(.menu-text) {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   /* A row with a reason under its label (a disabled Clear history) keeps the menu's own two-line layout. */
-  .menu[aria-label='Conversations'] .menu-item .menu-text { display: flex; }
-  .menu[aria-label='Conversations'] .menu-item .hint { flex: none; }
-
+  .menu[aria-label='Conversations'] .menu-item .menu-text {
+    display: flex;
+  }
+  .menu[aria-label='Conversations'] .menu-item .hint {
+    flex: none;
+  }
 
   /* Focused, the box's own edge becomes the house ring: one 2px line in the focus colour, not a ring around a border. */
-  .composer:has(textarea:focus), .composer:has(textarea:focus):hover { border-color: var(--focus); outline: 1px solid var(--focus); outline-offset: 0; }
-  .chip.add { border: 1px dashed var(--border-control); background: none; color: var(--text-2); padding: 0 8px 0 4px; }
-  .chip.add:hover { border-color: var(--accent); color: var(--accent-text); }
-  .chip:not(:has(button)) { padding-right: 8px; }
-  .composer textarea:focus-visible { box-shadow: none; }
+  .composer:has(textarea:focus),
+  .composer:has(textarea:focus):hover {
+    border-color: var(--focus);
+    outline: 1px solid var(--focus);
+    outline-offset: 0;
+  }
+  .chip.add {
+    border: 1px dashed var(--border-control);
+    background: none;
+    color: var(--text-2);
+    padding: 0 8px 0 4px;
+  }
+  .chip.add:hover {
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+  .chip:not(:has(button)) {
+    padding-right: 8px;
+  }
+  .composer textarea:focus-visible {
+    box-shadow: none;
+  }
   /* Inline code keeps a short name whole (`.whole`, set where the span is drawn): it moves to the next line as one
      piece with the punctuation touching it, its spaces kept as written (`pre`, not `nowrap`, which would collapse them).
      A token wider than the column breaks, its padded ends repeated per line. */
-  .md code { font-family: var(--mono); font-size: 12px; padding: 1px 4px; border-radius: var(--r-xs); background: var(--active); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  .md code.whole { white-space: pre; }
-  .md pre code { padding: 0; border-radius: 0; background: none; white-space: inherit; }
+  .md code {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 1px 4px;
+    border-radius: var(--r-xs);
+    background: var(--active);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .md code.whole {
+    white-space: pre;
+  }
+  .md pre code {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    white-space: inherit;
+  }
   /* The `@` menu (#1999) opens over the composer, as wide as it, with the cursor still in the message. */
-  .composer { position: relative; }
-  .mention-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-width: none; max-height: min(300px, 50vh); overscroll-behavior: contain; cursor: default; }
-  .mention-menu .menu-item { cursor: pointer; }
-  .mention-menu .menu-label { position: sticky; top: -4px; z-index: 1; background: var(--raised); }
-  .mention-empty { padding: 8px 10px; font-size: 13px; color: var(--text-2); }
+  .composer {
+    position: relative;
+  }
+  .mention-menu {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 6px);
+    max-width: none;
+    max-height: min(300px, 50vh);
+    overscroll-behavior: contain;
+    cursor: default;
+  }
+  .mention-menu .menu-item {
+    cursor: pointer;
+  }
+  .mention-menu .menu-label {
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+    background: var(--raised);
+  }
+  .mention-empty {
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
   /* An item a sent message names with `@`: its name, set apart from the words around it. */
-  .mention-chip { padding: 0 4px; border-radius: var(--r-xs); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); color: var(--accent-text); font-weight: 500; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  .composer-connect-note { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-muted, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mention-chip {
+    padding: 0 4px;
+    border-radius: var(--r-xs);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--accent-text);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .composer-connect-note {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--ink-muted, inherit);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

@@ -55,10 +55,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'command-menu-content', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'command-menu-content',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -67,7 +83,17 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-const entry = (id: string, slug: string, title: string, day: number, draft = false): EntryDoc => ({ schemaVersion: 1, id, slug, title, publishedAt: `2026-01-${String(day).padStart(2, '0')}`, draft, terms: {}, values: {}, body: [] });
+const entry = (id: string, slug: string, title: string, day: number, draft = false): EntryDoc => ({
+  schemaVersion: 1,
+  id,
+  slug,
+  title,
+  publishedAt: `2026-01-${String(day).padStart(2, '0')}`,
+  draft,
+  terms: {},
+  values: {},
+  body: []
+});
 
 const collection = (settings: Partial<CollectionDoc> & { id: string; name: string }, entries: EntryDoc[]): Collection => ({
   settings: { schemaVersion: 1, taxonomies: {}, fields: {}, template: { nodes: {}, rootIds: [] }, ...settings },
@@ -78,7 +104,14 @@ const collection = (settings: Partial<CollectionDoc> & { id: string; name: strin
 function withContent(state: ProjectState): ProjectState {
   const home = state.pages[state.site.homePageId];
   const nodes: ProjectState['pages'][string]['nodes'] = {};
-  for (let i = 0; i < 6; i++) nodes[`n_w${i}`] = { id: `n_w${i}`, kind: 'text', tag: 'p', rich: true, text: [{ type: 'p', spans: [{ text: `Paragraph ${i} about cycling.` }] }] };
+  for (let i = 0; i < 6; i++)
+    nodes[`n_w${i}`] = {
+      id: `n_w${i}`,
+      kind: 'text',
+      tag: 'p',
+      rich: true,
+      text: [{ type: 'p', spans: [{ text: `Paragraph ${i} about cycling.` }] }]
+    };
   state.pages.pg_words = { ...structuredClone(home), id: 'pg_words', title: 'Words', route: '/words/', nodes, rootIds: Object.keys(nodes) };
   state.site.pageOrder.push('pg_words');
   state.collections = {
@@ -86,15 +119,32 @@ function withContent(state: ProjectState): ProjectState {
       entry('en_cycling', 'ord-2026-42', 'Ordinance 2026-42: Protected Cycling Lanes', 28),
       ...Array.from({ length: 12 }, (_, i) => entry(`en_noise${i}`, `noise-${i}`, `Noise bylaw ${i}`, i + 1, i === 0))
     ]),
-    bulk: collection({ id: 'bulk', name: 'Bulk', route: '/bulk/' }, Array.from({ length: 130 }, (_, i) => entry(`en_bulk${i}`, `item-${i}`, `Item ${i}`, 1))),
-    kana: collection({ id: 'kana', name: 'Kana', route: '/kana/' }, [...Array.from({ length: 9 }, (_, i) => entry(`en_ka${i}`, ['ははは', 'ばはは', 'はばは', 'ははば', 'ぱはは', 'はぱは', 'ははぱ', 'ばばは', 'ばはば'][i], 'Kana', 2)), entry('en_papapa', 'ぱぱぱ', 'Kana', 1)]),
+    bulk: collection(
+      { id: 'bulk', name: 'Bulk', route: '/bulk/' },
+      Array.from({ length: 130 }, (_, i) => entry(`en_bulk${i}`, `item-${i}`, `Item ${i}`, 1))
+    ),
+    kana: collection({ id: 'kana', name: 'Kana', route: '/kana/' }, [
+      ...Array.from({ length: 9 }, (_, i) =>
+        entry(`en_ka${i}`, ['ははは', 'ばはは', 'はばは', 'ははば', 'ぱはは', 'はぱは', 'ははぱ', 'ばばは', 'ばはば'][i], 'Kana', 2)
+      ),
+      entry('en_papapa', 'ぱぱぱ', 'Kana', 1)
+    ]),
     // A route it keeps from when it had pages claims nothing.
-    people: collection({ id: 'people', name: 'People', route: '/people/', pages: { detail: false, archive: false } }, [entry('en_ada1', 'ada-lovelace', 'Ada Lovelace', 1), { ...entry('en_grace', 'grace-hopper', 'Grace Hopper', 2), title: 7 as unknown as string, excerpt: 'Compilers.' }])
+    people: collection({ id: 'people', name: 'People', route: '/people/', pages: { detail: false, archive: false } }, [
+      entry('en_ada1', 'ada-lovelace', 'Ada Lovelace', 1),
+      { ...entry('en_grace', 'grace-hopper', 'Grace Hopper', 2), title: 7 as unknown as string, excerpt: 'Compilers.' }
+    ])
   };
   return state;
 }
 
-type Seen = { modal: { kind: string } | null; post: { collectionId: string; entryId: string } | null; postView: string; leftTab: string; contentCollection: string | null };
+type Seen = {
+  modal: { kind: string } | null;
+  post: { collectionId: string; entryId: string } | null;
+  postView: string;
+  leftTab: string;
+  contentCollection: string | null;
+};
 
 describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -112,7 +162,10 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
   }, 180_000);
@@ -137,29 +190,35 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
   }
   const cycling = { collectionId: 'ordinances', entryId: 'en_cycling' };
 
-  it.each(['ordinance 42', 'lanes ordinance', 'ord-2026-42', '/ordinances/ord-2026-42/', '/ordinances/ord-2026-42'])('"%s" opens the entry in the writer', async (query) => {
-    await type(query);
-    await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
-    // Its collection and address tell it apart.
-    expect(await first().textContent()).toContain('Council Ordinances (/ordinances/ord-2026-42/)');
-    const seen = await enter();
-    expect(seen.modal).toBeNull();
-    expect(seen.post).toEqual(cycling);
-    expect(seen.leftTab).toBe('posts');
-    expect(seen.postView).toBe('write');
-    expect(errors).toEqual([]);
-  });
+  it.each(['ordinance 42', 'lanes ordinance', 'ord-2026-42', '/ordinances/ord-2026-42/', '/ordinances/ord-2026-42'])(
+    '"%s" opens the entry in the writer',
+    async (query) => {
+      await type(query);
+      await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+      // Its collection and address tell it apart.
+      expect(await first().textContent()).toContain('Council Ordinances (/ordinances/ord-2026-42/)');
+      const seen = await enter();
+      expect(seen.modal).toBeNull();
+      expect(seen.post).toEqual(cycling);
+      expect(seen.leftTab).toBe('posts');
+      expect(seen.postView).toBe('write');
+      expect(errors).toEqual([]);
+    }
+  );
 
-  it.each(['Council Ordinances', 'ordinances council', '/ordinances/'])('"%s" opens the collection\'s list, letting go of the open entry', async (query) => {
-    await type(query, { collectionId: 'people', entryId: 'en_ada1' });
-    await expect.poll(() => first().textContent()).toContain('Council Ordinances');
-    expect(await first().textContent()).toContain('Collection');
-    const seen = await enter();
-    expect(seen.contentCollection).toBe('ordinances');
-    expect(seen.post).toBeNull();
-    expect(seen.leftTab).toBe('posts');
-    expect(errors).toEqual([]);
-  });
+  it.each(['Council Ordinances', 'ordinances council', '/ordinances/'])(
+    '"%s" opens the collection\'s list, letting go of the open entry',
+    async (query) => {
+      await type(query, { collectionId: 'people', entryId: 'en_ada1' });
+      await expect.poll(() => first().textContent()).toContain('Council Ordinances');
+      expect(await first().textContent()).toContain('Collection');
+      const seen = await enter();
+      expect(seen.contentCollection).toBe('ordinances');
+      expect(seen.post).toBeNull();
+      expect(seen.leftTab).toBe('posts');
+      expect(errors).toEqual([]);
+    }
+  );
 
   it('lists an entry that page words would crowd out', async () => {
     await type('cycling');

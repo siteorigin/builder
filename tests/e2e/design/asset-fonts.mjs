@@ -39,7 +39,11 @@ async function shot(state, check, { themes = THEMES, el = panel, keep = false } 
     await setTheme(theme);
     if (!keep) await win.mouse.move(900, 600);
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
       throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (see debug-${state}--${theme}.png)`);
@@ -121,7 +125,9 @@ const nameField = win.locator('.font-family[data-font-family="DM Sans"] .font-fa
 await nameField.fill('DM Sans Text');
 await nameField.press('Tab');
 await win.locator('.font-family[data-font-family="DM Sans Text"][data-open]').waitFor({ timeout: 10000 });
-if (!(await win.evaluate(() => document.activeElement?.closest('.font-family')?.getAttribute('data-font-family')))?.startsWith('DM Sans Text'))
+if (
+  !(await win.evaluate(() => document.activeElement?.closest('.font-family')?.getAttribute('data-font-family')))?.startsWith('DM Sans Text')
+)
   throw new Error('focus left the renamed family');
 await win.evaluate(() => document.activeElement?.blur());
 
@@ -150,7 +156,11 @@ await openFamily('Plus Jakarta Sans');
 // A family with another upright file left: what drops back to a fallback, nothing chosen yet.
 await removeButton(loraCyrillic).click();
 await win.locator(dialog).waitFor();
-await win.waitForFunction(() => /fallback font/.test(document.querySelector('[data-testid="remove-font-dialog"]')?.textContent ?? ''), null, { timeout: 15000 });
+await win.waitForFunction(
+  () => /fallback font/.test(document.querySelector('[data-testid="remove-font-dialog"]')?.textContent ?? ''),
+  null,
+  { timeout: 15000 }
+);
 await shot('remove-keep', dialog, { el: modal });
 await win.keyboard.press('Escape');
 await win.locator(dialog).waitFor({ state: 'detached' });
@@ -185,7 +195,9 @@ await win.locator('#dock-panel-styles [data-token-id="font.display"]').waitFor()
 await win.locator('#dock-panel-styles [data-token-id="font.display"]').scrollIntoViewIfNeeded();
 await pause(500);
 // The group holding the site's fonts, with a row either side for context.
-await shot('select', '[data-token-id="font.display"]', { el: win.locator('#dock-panel-styles [data-token-id="font.display"]').locator('xpath=..') });
+await shot('select', '[data-token-id="font.display"]', {
+  el: win.locator('#dock-panel-styles [data-token-id="font.display"]').locator('xpath=..')
+});
 
 if (errors.length) throw new Error(`page errors during capture:\n${errors.join('\n')}`);
 const pngs = readdirSync(OUT).filter((f) => f.startsWith('fonts-') && f.endsWith('.png'));

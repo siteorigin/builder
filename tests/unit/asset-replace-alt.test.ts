@@ -7,7 +7,17 @@ import { applyOperations } from '@pipeline/apply';
 import { describeOps } from '@agent/report';
 import { executeTool, toolDefinitions, type ToolHost } from '@agent/tools';
 import type { EditOperation } from '@shared/ops';
-import type { AltReview, AssetRecord, ImageNode, ImageValue, InstanceNode, ListItem, ListProp, OwnerRef, ProjectState } from '@shared/types';
+import type {
+  AltReview,
+  AssetRecord,
+  ImageNode,
+  ImageValue,
+  InstanceNode,
+  ListItem,
+  ListProp,
+  OwnerRef,
+  ProjectState
+} from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { altChecks } from '../../src/renderer/src/lib/alt-review';
 import { valueAt } from '@engine/alt-review';
@@ -61,7 +71,8 @@ function lookbook() {
   ]);
   const galleryId = r.results[1].nodeId as string;
   const standalone = (s: ProjectState) => (s.pages[home].nodes[imageId] as ImageNode).image as ImageValue;
-  const gallery = (s: ProjectState) => ((s.pages[home].nodes[galleryId] as InstanceNode).props.images as ListItem[]).map((i) => i.image as ImageValue);
+  const gallery = (s: ProjectState) =>
+    ((s.pages[home].nodes[galleryId] as InstanceNode).props.images as ListItem[]).map((i) => i.image as ImageValue);
   // A component whose image starts as the kitchen, in its list's rows and in a new row's field.
   const def = r.state.components[(r.state.pages[home].nodes[galleryId] as InstanceNode).definitionId];
   const images = def.properties.images as ListProp;
@@ -72,7 +83,10 @@ function lookbook() {
 
 const replace = (assetId: string, withAssetId: string): EditOperation => ({ type: 'asset.replace', assetId, withAssetId });
 const lookbookOwner = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
-const galleryOf = (s: ProjectState) => Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.gallery')!.id;
+const galleryOf = (s: ProjectState) =>
+  Object.values(s.pages[s.site.homePageId].nodes).find(
+    (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.gallery'
+  )!.id;
 
 describe('replacing a library image everywhere', () => {
   it('gives each use that still has the old suggested alt text the replacement’s, and keeps custom and decorative ones', () => {
@@ -107,7 +121,15 @@ describe('replacing a library image everywhere', () => {
     const { state, owner, imageId, galleryId, definitionId, standalone, gallery } = lookbook();
     const r = applyOperations(state, [replace('a_kitchen', 'a_plain')]);
     expect(standalone(r.state)).toEqual({ assetId: 'a_plain', alt: '' });
-    expect(gallery(r.state).map((i) => i.alt)).toEqual(['Hannah at her desk', '', 'Our kitchen after the refit', KITCHEN, '', '', PORTRAIT]);
+    expect(gallery(r.state).map((i) => i.alt)).toEqual([
+      'Hannah at her desk',
+      '',
+      'Our kitchen after the refit',
+      KITCHEN,
+      '',
+      '',
+      PORTRAIT
+    ]);
     const review = r.results[0].altReview as AltReview[];
     expect(review.filter((x) => x.reason === 'missing')).toEqual([
       { owner, nodeId: imageId, path: ['image'], reason: 'missing', alt: '' },
@@ -119,7 +141,9 @@ describe('replacing a library image everywhere', () => {
     expect(review.filter((x) => x.reason === 'custom').map((x) => x.alt)).toEqual(['Our kitchen after the refit', PORTRAIT, 'Our kitchen']);
     // Replaced again with another image that suggests nothing: the uses still have none, and are listed again.
     const again = applyOperations(r.state, [replace('a_plain', 'a_blank')]);
-    expect((again.results[0].altReview as AltReview[]).filter((x) => x.reason === 'missing')).toEqual(review.filter((x) => x.reason === 'missing'));
+    expect((again.results[0].altReview as AltReview[]).filter((x) => x.reason === 'missing')).toEqual(
+      review.filter((x) => x.reason === 'missing')
+    );
     const ops = [replace('a_kitchen', 'a_plain'), replace('a_plain', 'a_blank')];
     expect(describeOps(ops, state, again.state, [...r.results, ...again.results]).map((c) => c.label)).toEqual([
       'Replaced “Kitchen” with “Plain” wherever it was used',
@@ -129,7 +153,9 @@ describe('replacing a library image everywhere', () => {
 
   it('fills an image with no description from an image that had no suggestion either', () => {
     const { state, owner, imageId } = lookbook();
-    const plain = applyOperations(state, [{ type: 'node.setContent', owner, nodeId: imageId, field: 'image', value: { assetId: 'a_plain', alt: '' } }]).state;
+    const plain = applyOperations(state, [
+      { type: 'node.setContent', owner, nodeId: imageId, field: 'image', value: { assetId: 'a_plain', alt: '' } }
+    ]).state;
     const r = applyOperations(plain, [replace('a_plain', 'a_person1')]);
     expect((r.state.pages[owner.id].nodes[imageId] as ImageNode).image).toEqual({ assetId: 'a_person1', alt: PORTRAIT });
     expect(r.results[0].altReview).toEqual([]);
@@ -162,20 +188,50 @@ describe('the uses left to check', () => {
     const review = r.results[0].altReview as AltReview[];
     const listed = altChecks(r.state, 'a_person1', review);
     expect(listed.map(({ icon, where, what, reason, alt, at }) => ({ icon, where, what, reason, alt, at }))).toEqual([
-      { icon: 'page', where: 'Home', what: 'Gallery · Image 3: Custom', reason: 'custom', alt: 'Our kitchen after the refit', at: { owner, nodeId: galleryId } },
+      {
+        icon: 'page',
+        where: 'Home',
+        what: 'Gallery · Image 3: Custom',
+        reason: 'custom',
+        alt: 'Our kitchen after the refit',
+        at: { owner, nodeId: galleryId }
+      },
       { icon: 'page', where: 'Home', what: 'Gallery · Image 6: Cleared', reason: 'missing', alt: '', at: { owner, nodeId: galleryId } },
-      { icon: 'component', where: 'Gallery default', what: 'Images: starting image for new copies', reason: 'custom', alt: 'Our kitchen', at: undefined }
+      {
+        icon: 'component',
+        where: 'Gallery default',
+        what: 'Images: starting image for new copies',
+        reason: 'custom',
+        alt: 'Our kitchen',
+        at: undefined
+      }
     ]);
-    const moved = applyOperations(r.state, [{ type: 'instance.listMove', owner, nodeId: galleryId, prop: 'images', itemId: 'g2', index: 0 }]).state;
-    expect(altChecks(moved, 'a_person1', review)[0]).toMatchObject({ what: 'Gallery · Image 1: Custom', alt: 'Our kitchen after the refit' });
-    expect(valueAt((moved.pages[owner.id].nodes[galleryId] as InstanceNode).props, ['images', 'g2', 'image'])).toEqual({ assetId: 'a_person1', alt: 'Our kitchen after the refit' });
+    const moved = applyOperations(r.state, [
+      { type: 'instance.listMove', owner, nodeId: galleryId, prop: 'images', itemId: 'g2', index: 0 }
+    ]).state;
+    expect(altChecks(moved, 'a_person1', review)[0]).toMatchObject({
+      what: 'Gallery · Image 1: Custom',
+      alt: 'Our kitchen after the refit'
+    });
+    expect(valueAt((moved.pages[owner.id].nodes[galleryId] as InstanceNode).props, ['images', 'g2', 'image'])).toEqual({
+      assetId: 'a_person1',
+      alt: 'Our kitchen after the refit'
+    });
   });
 
   it('drops a use once its alt text is edited, it is made decorative, given another image or removed', () => {
     const { state, owner, galleryId } = lookbook();
     const r = applyOperations(state, [replace('a_kitchen', 'a_person1')]);
     const review = (r.results[0].altReview as AltReview[]).filter((x) => x.path.includes('g2'));
-    const set = (value: ImageValue): EditOperation => ({ type: 'instance.setProp', owner, nodeId: galleryId, prop: 'images', itemId: 'g2', field: 'image', value });
+    const set = (value: ImageValue): EditOperation => ({
+      type: 'instance.setProp',
+      owner,
+      nodeId: galleryId,
+      prop: 'images',
+      itemId: 'g2',
+      field: 'image',
+      value
+    });
     expect(altChecks(r.state, 'a_person1', review)).toHaveLength(1);
     for (const op of [
       set({ assetId: 'a_person1', alt: 'Hannah in the kitchen' }),
@@ -194,15 +250,29 @@ describe('the AI’s report of a replacement', () => {
     const { state } = lookbook();
     const ops = [replace('a_kitchen', 'a_person1')];
     const r = applyOperations(state, ops);
-    expect(describeOps(ops, state, r.state, r.results).map((c) => c.label)).toEqual(['Replaced “Kitchen” with “Portrait 1” wherever it was used; check the alt text in 3 places']);
+    expect(describeOps(ops, state, r.state, r.results).map((c) => c.label)).toEqual([
+      'Replaced “Kitchen” with “Portrait 1” wherever it was used; check the alt text in 3 places'
+    ]);
     // A description the run changed since, or a use it removed, is no longer one to check.
-    const fix: EditOperation = { type: 'instance.setProp', owner: lookbookOwner(r.state), nodeId: galleryOf(r.state), prop: 'images', itemId: 'g2', field: 'image', value: { assetId: 'a_person1', alt: 'Hannah in the kitchen' } };
+    const fix: EditOperation = {
+      type: 'instance.setProp',
+      owner: lookbookOwner(r.state),
+      nodeId: galleryOf(r.state),
+      prop: 'images',
+      itemId: 'g2',
+      field: 'image',
+      value: { assetId: 'a_person1', alt: 'Hannah in the kitchen' }
+    };
     const fixed = applyOperations(r.state, [fix]);
-    expect(describeOps([...ops, fix], state, fixed.state, [...r.results, ...fixed.results])[0].label).toBe('Replaced “Kitchen” with “Portrait 1” wherever it was used; check the alt text in 2 places');
+    expect(describeOps([...ops, fix], state, fixed.state, [...r.results, ...fixed.results])[0].label).toBe(
+      'Replaced “Kitchen” with “Portrait 1” wherever it was used; check the alt text in 2 places'
+    );
     // Nothing to check, nothing said about it.
     const plain = applyOperations(r.state, [replace('a_plain', 'a_kitchen')]);
     expect(plain.results[0].altReview).toEqual([]);
-    expect(describeOps([replace('a_plain', 'a_kitchen')], r.state, plain.state, plain.results)[0].label).toBe('Replaced “Plain” with “Kitchen” wherever it was used');
+    expect(describeOps([replace('a_plain', 'a_kitchen')], r.state, plain.state, plain.results)[0].label).toBe(
+      'Replaced “Plain” with “Kitchen” wherever it was used'
+    );
   });
 });
 
@@ -213,9 +283,24 @@ describe('the AI replacing an image', () => {
     expect(JSON.stringify(apply)).not.toContain('keepAlt');
     const { state } = lookbook();
     let applied = false;
-    const host = { state: () => state, revision: () => 0, apply: async () => ((applied = true), { ok: true, revision: 1 }) } as unknown as ToolHost;
-    const r = await executeTool('apply_operations', JSON.stringify({ expectedRevision: 0, operations: [{ type: 'asset.replace', assetId: 'a_kitchen', withAssetId: 'a_person1', keepAlt: true }] }), host, 'c1');
-    expect(r).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('does not take keepAlt') } } });
+    const host = {
+      state: () => state,
+      revision: () => 0,
+      apply: async () => ((applied = true), { ok: true, revision: 1 })
+    } as unknown as ToolHost;
+    const r = await executeTool(
+      'apply_operations',
+      JSON.stringify({
+        expectedRevision: 0,
+        operations: [{ type: 'asset.replace', assetId: 'a_kitchen', withAssetId: 'a_person1', keepAlt: true }]
+      }),
+      host,
+      'c1'
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('does not take keepAlt') } }
+    });
     expect(applied).toBe(false);
   });
 });
@@ -235,7 +320,15 @@ describe('replacing a library image everywhere in the editor', () => {
     expect((applied.results?.[0].altReview as AltReview[]).map((x) => x.alt)).toEqual(['Our kitchen after the refit', '', 'Our kitchen']);
     const after = { one: standalone(session.state), rows: gallery(session.state) };
     expect(after.one.alt).toBe(PORTRAIT);
-    expect(after.rows.map((i) => i.alt)).toEqual(['Hannah at her desk', PORTRAIT, 'Our kitchen after the refit', KITCHEN, PORTRAIT, '', PORTRAIT]);
+    expect(after.rows.map((i) => i.alt)).toEqual([
+      'Hannah at her desk',
+      PORTRAIT,
+      'Our kitchen after the refit',
+      KITCHEN,
+      PORTRAIT,
+      '',
+      PORTRAIT
+    ]);
 
     expect((await session.undo()).ok).toBe(true);
     expect({ one: standalone(session.state), rows: gallery(session.state) }).toEqual(before);
@@ -246,7 +339,16 @@ describe('replacing a library image everywhere in the editor', () => {
 
 /** Issue #1385: Locate file with a different picture gives the image a new file, and its descriptions are checked. */
 describe('giving an image a different file', () => {
-  const relink: EditOperation = { type: 'asset.relink', assetId: 'a_kitchen', file: 'static/assets/mussels-9f8e7d6c.png', mime: 'image/png', bytes: 20, hash: 'hash-mussels', width: 900, height: 600 };
+  const relink: EditOperation = {
+    type: 'asset.relink',
+    assetId: 'a_kitchen',
+    file: 'static/assets/mussels-9f8e7d6c.png',
+    mime: 'image/png',
+    bytes: 20,
+    hash: 'hash-mussels',
+    width: 900,
+    height: 600
+  };
 
   it('keeps every description, lists each one carried over (or missing) to check, and drops the old suggestion', () => {
     const { state, owner, imageId, galleryId, definitionId, standalone, gallery } = lookbook();
@@ -270,7 +372,9 @@ describe('giving an image a different file', () => {
     // Listed against the image itself, which keeps its ID; an edited description drops out, and undone there is none.
     const review = r.results[0].altReview as AltReview[];
     expect(altChecks(r.state, 'a_kitchen', review)).toHaveLength(8);
-    const fixed = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: imageId, field: 'image', value: { assetId: 'a_kitchen', alt: 'Mussels on a rock' } }]).state;
+    const fixed = applyOperations(r.state, [
+      { type: 'node.setContent', owner, nodeId: imageId, field: 'image', value: { assetId: 'a_kitchen', alt: 'Mussels on a rock' } }
+    ]).state;
     expect(altChecks(fixed, 'a_kitchen', review)).toHaveLength(7);
   });
 

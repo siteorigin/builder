@@ -24,7 +24,10 @@ let missingFor: Record<string, number>;
 let loads: Record<string, number>;
 
 const frame = () => page.frames().find((f) => f.name() === 'so-test')!;
-const command = (type: string, payload: unknown) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+const command = (type: string, payload: unknown) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 /** The page each 'ready' the frame sent named, in order. */
 const readies = () => page.evaluate<string[]>('window.readies');
 const heading = () => frame().evaluate<string>(`document.querySelector('h1')?.textContent ?? ''`);
@@ -39,10 +42,15 @@ describe.skipIf(!browserInstalled)('a page the editor asks for before the previe
       if (url.origin === SITE && route.request().resourceType() === 'document') {
         loads[url.pathname] = (loads[url.pathname] ?? 0) + 1;
         if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: PAGE('Home', '<h1>Home</h1>') });
-        if ((missingFor[url.pathname] ?? Infinity) >= loads[url.pathname]) return route.fulfill({ status: 404, contentType: 'text/html', body: NOT_FOUND });
+        if ((missingFor[url.pathname] ?? Infinity) >= loads[url.pathname])
+          return route.fulfill({ status: 404, contentType: 'text/html', body: NOT_FOUND });
         return route.fulfill({ contentType: 'text/html', body: PAGE('Our ovens', '<h1>Our ovens</h1>') });
       }
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/" style="border:0;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/" style="border:0;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
     await page.addInitScript(`if (location.origin === '${HOST}') {

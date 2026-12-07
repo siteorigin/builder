@@ -96,7 +96,9 @@ async function renderHome(s: ProjectState, instrument: boolean): Promise<string>
     if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
-    const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true, css: 'external' }).js.code : source;
+    const code = path.endsWith('.svelte')
+      ? compile(source, { filename: path, generate: 'server', runes: true, css: 'external' }).js.code
+      : source;
     writeFileSync(
       out,
       code
@@ -168,7 +170,9 @@ describe('the editor names the text a marked element shows', () => {
     const featured = codeTextTarget(s, desc(owner, node, 'featured.title'));
     expect(featured).toEqual({ owner, nodeId: node, prop: 'featured', field: 'title', rich: false, label: 'Featured card title' });
     expect(codeTextShown(s, featured!)).toBe('Planning first');
-    const objectOwn = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node, prop: 'featured', field: 'title', value: 'Design first' }]).state;
+    const objectOwn = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId: node, prop: 'featured', field: 'title', value: 'Design first' }
+    ]).state;
     expect(codeTextShown(objectOwn, featured!)).toBe('Design first');
     // An object the placement stores without the field shows the object's default for it, as the site fills it in, or
     // else the field's.
@@ -185,7 +189,19 @@ describe('the editor names the text a marked element shows', () => {
     const none = (bind: string, st = s, ctx = `page:${owner.id}`) => expect(codeTextTarget(st, { ctx, node, bind }), bind).toBeNull();
     // Not declared, not text, rich text given as paragraphs, a list itself, an item it does not have, a field without
     // its item and a property with one.
-    for (const bind of ['subtitle', 'size', 'notes', 'features', 'features.title#gone', `features.count#${ids[0]}`, 'features.title', `heading#${ids[0]}`, `features.title.x#${ids[0]}`, '']) none(bind);
+    for (const bind of [
+      'subtitle',
+      'size',
+      'notes',
+      'features',
+      'features.title#gone',
+      `features.count#${ids[0]}`,
+      'features.title',
+      `heading#${ids[0]}`,
+      `features.title.x#${ids[0]}`,
+      ''
+    ])
+      none(bind);
     // An object itself, a field of it that is not text or that it lacks, an object's field named with an item, and a
     // field of a property that is neither a list nor an object.
     for (const bind of ['featured', 'featured.count', 'featured.subtitle', `featured.title#${ids[0]}`, 'heading.title']) none(bind);
@@ -202,7 +218,11 @@ describe('the editor names the text a marked element shows', () => {
     (connected.pages[owner.id].nodes[node] as InstanceNode).listSources = { features: { collection: 'posts' } } as never;
     none(`features.title#${ids[1]}`, connected);
     const fed = structuredClone(s);
-    ((fed.components[(fed.pages[owner.id].nodes[node] as InstanceNode).definitionId] as ComponentDefinition).properties.features as { feed?: string }).feed = 'entries';
+    (
+      (fed.components[(fed.pages[owner.id].nodes[node] as InstanceNode).definitionId] as ComponentDefinition).properties.features as {
+        feed?: string;
+      }
+    ).feed = 'entries';
     none(`features.title#${ids[1]}`, fed);
   });
 
@@ -213,7 +233,8 @@ describe('the editor names the text a marked element shows', () => {
     expect(parseCodeText('featured.title')).toEqual({ prop: 'featured', field: 'title' });
     // A theme's property may hold underscores.
     expect(parseCodeText('hero_title')).toEqual({ prop: 'hero_title' });
-    for (const bad of ['', '#x', 'features.title#', 'a.b.c#x', 'bad-name', 'heading#x', 'features.bad-name#x', '_x']) expect(parseCodeText(bad), bad).toBeNull();
+    for (const bad of ['', '#x', 'features.title#', 'a.b.c#x', 'bad-name', 'heading#x', 'features.bad-name#x', '_x'])
+      expect(parseCodeText(bad), bad).toBeNull();
   });
 });
 
@@ -231,7 +252,8 @@ describe('the website’s build takes text markers out of the code too', () => {
     const clean = await withoutCodeMarkers(SOURCE);
     expect(clean).not.toContain('so_text');
     expect(clean).toContain("let { heading = '', body = [], features = [], featured = {} } = $props();");
-    const code = (pattern: string, markup = '') => `<script>\n\tlet ${pattern} = $props();\n</script>\n<p data-so-text={so_text?.('heading')}>a</p>${markup}\n`;
+    const code = (pattern: string, markup = '') =>
+      `<script>\n\tlet ${pattern} = $props();\n</script>\n<p data-so-text={so_text?.('heading')}>a</p>${markup}\n`;
     for (const [written, shipped] of [
       ['{ so_text, heading }', '{ heading }'],
       ['{ heading, so_text, so_o }', '{ heading, so_o }'],
@@ -253,20 +275,36 @@ describe('the website’s build takes text markers out of the code too', () => {
     }
     // The separator is looked for after the property alone: a comment there never leads to a comma further on.
     const later = `<script>\n\tlet { heading, so_text /* hook */ } = $props();\n\tconst labels = [1 /* first */, 2];\n</script>\n<p data-so-text={so_text?.('heading' /* marker */, )}>{heading}{labels}</p>\n`;
-    expect(await withoutCodeMarkers(later)).toBe('<script>\n\tlet { heading /* hook */ } = $props();\n\tconst labels = [1 /* first */, 2];\n</script>\n<p>{heading}{labels}</p>\n');
+    expect(await withoutCodeMarkers(later)).toBe(
+      '<script>\n\tlet { heading /* hook */ } = $props();\n\tconst labels = [1 /* first */, 2];\n</script>\n<p>{heading}{labels}</p>\n'
+    );
     // A property of something else only shares the name.
-    expect(await withoutCodeMarkers('<script>let { so_text, note } = $props();</script>\n<p>{note.so_text}</p>\n')).toBe('<script>let { note } = $props();</script>\n<p>{note.so_text}</p>\n');
-    const typed = await withoutCodeMarkers(`<script lang="ts">\n\tlet { so_text, heading }: { so_text?: Function; heading: string } = $props();\n</script>\n<p data-so-text={so_text?.('heading')}>{heading}</p>\n`);
-    expect(typed).toBe('<script lang="ts">\n\tlet { heading }: { so_text?: Function; heading: string } = $props();\n</script>\n<p>{heading}</p>\n');
+    expect(await withoutCodeMarkers('<script>let { so_text, note } = $props();</script>\n<p>{note.so_text}</p>\n')).toBe(
+      '<script>let { note } = $props();</script>\n<p>{note.so_text}</p>\n'
+    );
+    const typed = await withoutCodeMarkers(
+      `<script lang="ts">\n\tlet { so_text, heading }: { so_text?: Function; heading: string } = $props();\n</script>\n<p data-so-text={so_text?.('heading')}>{heading}</p>\n`
+    );
+    expect(typed).toBe(
+      '<script lang="ts">\n\tlet { heading }: { so_text?: Function; heading: string } = $props();\n</script>\n<p>{heading}</p>\n'
+    );
     // Under another name, the same hook.
-    expect(await withoutCodeMarkers(`<script>let { so_text: mark, heading } = $props();</script>\n<p data-so-text={mark?.('heading')}>{heading}</p>\n`)).toBe('<script>let { heading } = $props();</script>\n<p>{heading}</p>\n');
+    expect(
+      await withoutCodeMarkers(
+        `<script>let { so_text: mark, heading } = $props();</script>\n<p data-so-text={mark?.('heading')}>{heading}</p>\n`
+      )
+    ).toBe('<script>let { heading } = $props();</script>\n<p>{heading}</p>\n');
     // Taken and never used, it is still the editor's.
-    expect(await withoutCodeMarkers('<script>let { so_text, heading } = $props();</script>\n<p>{heading}</p>\n')).toBe('<script>let { heading } = $props();</script>\n<p>{heading}</p>\n');
+    expect(await withoutCodeMarkers('<script>let { so_text, heading } = $props();</script>\n<p>{heading}</p>\n')).toBe(
+      '<script>let { heading } = $props();</script>\n<p>{heading}</p>\n'
+    );
   });
 
   it('keeps the hook where the code still reads it, and words that only mention it (#1538)', async () => {
     for (const markup of ['<p>{typeof so_text}</p>', '<p class:so_text>b</p>', '<p style:so_text>b</p>']) {
-      const out = await withoutCodeMarkers(`<script>let { so_text } = $props();</script>\n<p data-so-text={so_text?.('heading')}>a</p>\n${markup}\n`);
+      const out = await withoutCodeMarkers(
+        `<script>let { so_text } = $props();</script>\n<p data-so-text={so_text?.('heading')}>a</p>\n${markup}\n`
+      );
       expect(out, markup).toBe(`<script>let { so_text } = $props();</script>\n<p>a</p>\n${markup}\n`);
     }
     for (const source of [
@@ -293,7 +331,9 @@ describe('the website’s build takes text markers out of the code too', () => {
 describe('the code check holds text markers to the hook and to the component’s text', () => {
   const contract = { parts: { root: { nodeId: 'root', label: 'Root' } }, properties: PROPERTIES };
   const errors = async (source: string, known = true) =>
-    (await checkSvelteSource(source, { contract: known ? contract : { parts: contract.parts } })).filter((p) => p.severity === 'error').map((p) => p.message);
+    (await checkSvelteSource(source, { contract: known ? contract : { parts: contract.parts } }))
+      .filter((p) => p.severity === 'error')
+      .map((p) => p.message);
   const mark = (attr: string) => SOURCE.replace(`data-so-text={so_text?.('heading')}`, attr);
 
   it('accepts text marked through the hook, a list item’s field with its item, an object’s field without one', async () => {
@@ -303,10 +343,16 @@ describe('the code check holds text markers to the hook and to the component’s
   it('refuses a marker the published site would carry: written out, not through the hook, or a hook with a default', async () => {
     expect(await errors(mark('data-so-text="heading"'))).toEqual([expect.stringContaining('published site')]);
     expect(await errors(mark('data-so-text={heading}'))).toEqual([expect.stringContaining("through the placement's hook")]);
-    expect(await errors(SOURCE.replace(', so_text }', ' }'))).toEqual(expect.arrayContaining([expect.stringContaining('so_text taken from $props()')]));
-    expect(await errors(SOURCE.replace(', so_text }', ', so_text = (p) => p }'))).toEqual([expect.stringContaining('Give so_text no default')]);
+    expect(await errors(SOURCE.replace(', so_text }', ' }'))).toEqual(
+      expect.arrayContaining([expect.stringContaining('so_text taken from $props()')])
+    );
+    expect(await errors(SOURCE.replace(', so_text }', ', so_text = (p) => p }'))).toEqual([
+      expect.stringContaining('Give so_text no default')
+    ]);
     expect(await errors(mark(`data-so-text={so_text('heading')}`))).toEqual([expect.stringContaining('Call so_text with ?.')]);
-    expect(await errors(mark(`{...{ 'data-so-text': so_text?.('heading') }}`))).toEqual(expect.arrayContaining([expect.stringContaining('attribute of its own')]));
+    expect(await errors(mark(`{...{ 'data-so-text': so_text?.('heading') }}`))).toEqual(
+      expect.arrayContaining([expect.stringContaining('attribute of its own')])
+    );
     expect(await errors(mark('DATA-SO-TEXT="heading"'))).toEqual([expect.stringContaining('published site')]);
   });
 
@@ -316,7 +362,7 @@ describe('the code check holds text markers to the hook and to the component’s
     expect(await errors(aliased.replace(`mark?.('heading')`, `mark('heading')`))).toEqual([expect.stringContaining('Call mark with ?.')]);
     // Handed to a component the code places (by name, in a spread), replaced, or passed on, it could write a marker
     // into the published site or have that component's text name this one's properties.
-    const onward = "never pass it on or replace it";
+    const onward = 'never pass it on or replace it';
     for (const [what, source] of [
       ['given by name', SOURCE.replace('</section>', '\t<SoRichText value={body} so_text={so_text} />\n</section>')],
       ['a stand-in', SOURCE.replace('</section>', '\t<SoRichText value={body} so_text={(p) => p} />\n</section>')],
@@ -330,36 +376,77 @@ describe('the code check holds text markers to the hook and to the component’s
     }
     // Only the name is shared: a property of something else, a name the code gives its own values under the hook's
     // alias, or a type.
-    expect(await errors(SOURCE.replace('</script>', '\tconst note = { so_text: 1 };\n\tconst other = note.so_text;\n</script>'))).toEqual([]);
-    expect(await errors(aliased.replace('</script>', '\tconst titles = $derived(features.map((mark) => mark.title));\n</script>'))).toEqual([]);
-    expect(await errors(aliased.replace('</script>', '\tconst names = $derived(features.map((mark) => String(mark)));\n</script>').replace('</section>', '\t<SoRichText value={body} label={features.mark} />\n\t{#each features as mark}{String(mark)}{/each}\n</section>'))).toEqual([]);
-    const typed = SOURCE.replace('<script>', '<script lang="ts">\n\ttype Hook = (path: string, item?: string) => string;\n\tinterface Marks { so_text?: Hook }\n\tconst none: Marks = {};');
+    expect(await errors(SOURCE.replace('</script>', '\tconst note = { so_text: 1 };\n\tconst other = note.so_text;\n</script>'))).toEqual(
+      []
+    );
+    expect(await errors(aliased.replace('</script>', '\tconst titles = $derived(features.map((mark) => mark.title));\n</script>'))).toEqual(
+      []
+    );
+    expect(
+      await errors(
+        aliased
+          .replace('</script>', '\tconst names = $derived(features.map((mark) => String(mark)));\n</script>')
+          .replace(
+            '</section>',
+            '\t<SoRichText value={body} label={features.mark} />\n\t{#each features as mark}{String(mark)}{/each}\n</section>'
+          )
+      )
+    ).toEqual([]);
+    const typed = SOURCE.replace(
+      '<script>',
+      '<script lang="ts">\n\ttype Hook = (path: string, item?: string) => string;\n\tinterface Marks { so_text?: Hook }\n\tconst none: Marks = {};'
+    );
     expect(await errors(typed)).toEqual([]);
   });
 
   it('names a marker naming no text property or field, with or without its item, or not written out', async () => {
-    expect(await errors(mark(`data-so-text={so_text?.('subtitle')}`))).toEqual([expect.stringContaining('“subtitle” is not one of the component’s properties')]);
+    expect(await errors(mark(`data-so-text={so_text?.('subtitle')}`))).toEqual([
+      expect.stringContaining('“subtitle” is not one of the component’s properties')
+    ]);
     expect(await errors(mark(`data-so-text={so_text?.('size')}`))).toEqual([expect.stringContaining('“size” is not text')]);
     expect(await errors(mark(`data-so-text={so_text?.('notes')}`))).toEqual([expect.stringContaining('as blocks')]);
-    expect(await errors(mark(`data-so-text={so_text?.('features.subtitle', 'x')}`))).toEqual([expect.stringContaining('“features” items have no “subtitle” field')]);
-    expect(await errors(mark(`data-so-text={so_text?.('heading.title', 'x')}`))).toEqual([expect.stringContaining('“heading” is not a list')]);
-    expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title')`))).toEqual([expect.stringContaining("item's ID")]);
+    expect(await errors(mark(`data-so-text={so_text?.('features.subtitle', 'x')}`))).toEqual([
+      expect.stringContaining('“features” items have no “subtitle” field')
+    ]);
+    expect(await errors(mark(`data-so-text={so_text?.('heading.title', 'x')}`))).toEqual([
+      expect.stringContaining('“heading” is not a list')
+    ]);
+    expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title')`))).toEqual([
+      expect.stringContaining("item's ID")
+    ]);
     expect(await errors(mark(`data-so-text={so_text?.('heading', 'x')}`))).toEqual([expect.stringContaining('without an item')]);
     // An object's field names no item, and a field it lacks or that is not text is named as for a list (#1776).
-    expect(await errors(mark(`data-so-text={so_text?.('featured.title', 'x')}`))).toEqual([expect.stringContaining('“featured” is an object, not a list')]);
-    expect(await errors(mark(`data-so-text={so_text?.('featured.subtitle')}`))).toEqual([expect.stringContaining('“featured” has no “subtitle” field')]);
+    expect(await errors(mark(`data-so-text={so_text?.('featured.title', 'x')}`))).toEqual([
+      expect.stringContaining('“featured” is an object, not a list')
+    ]);
+    expect(await errors(mark(`data-so-text={so_text?.('featured.subtitle')}`))).toEqual([
+      expect.stringContaining('“featured” has no “subtitle” field')
+    ]);
     expect(await errors(mark(`data-so-text={so_text?.('featured.count')}`))).toEqual([expect.stringContaining('is not text')]);
-    for (const extra of [`feature.id, 2`, `null`, `undefined`]) expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title', ${extra})`)), extra).toEqual([expect.stringContaining("item's ID")]);
+    for (const extra of [`feature.id, 2`, `null`, `undefined`])
+      expect(
+        await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title', ${extra})`)),
+        extra
+      ).toEqual([expect.stringContaining("item's ID")]);
     expect(await errors(mark(`data-so-text={so_text?.(which)}`))).toEqual([expect.stringContaining('written out')]);
     // The Source editor's check names the properties in the manifest alone: markers are held to them all the same.
-    const manifested = async (source: string) => (await checkSvelteSource(source, { contract: { parts: contract.parts }, manifest: { properties: PROPERTIES } })).filter((p) => p.severity === 'error').map((p) => p.message);
+    const manifested = async (source: string) =>
+      (await checkSvelteSource(source, { contract: { parts: contract.parts }, manifest: { properties: PROPERTIES } }))
+        .filter((p) => p.severity === 'error')
+        .map((p) => p.message);
     expect(await manifested(SOURCE)).toEqual([]);
-    expect(await manifested(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title')`))).toEqual([expect.stringContaining("item's ID")]);
-    expect(await manifested(mark(`data-so-text={so_text?.('featured.title', 'x')}`))).toEqual([expect.stringContaining('is an object, not a list')]);
+    expect(await manifested(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title')`))).toEqual([
+      expect.stringContaining("item's ID")
+    ]);
+    expect(await manifested(mark(`data-so-text={so_text?.('featured.title', 'x')}`))).toEqual([
+      expect.stringContaining('is an object, not a list')
+    ]);
     // Without the component's properties, only how each marker is written is checked: a field with or without an item.
     expect(await errors(mark(`data-so-text={so_text?.('subtitle')}`), false)).toEqual([]);
     expect(await errors(mark(`data-so-text={so_text?.('extra.title')}`), false)).toEqual([]);
-    expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title', null)`), false)).toEqual([expect.stringContaining("item's ID")]);
+    expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title', null)`), false)).toEqual([
+      expect.stringContaining("item's ID")
+    ]);
   });
 });
 
@@ -371,7 +458,8 @@ let session: ProjectSession;
 const opening = 'opening#code-text';
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) => session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
+      session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh),
     undo: () => session.undo().then(refresh),
     saveLocalState: async () => {}
   },
@@ -386,12 +474,23 @@ let actions: {
   commitCodeText: (t: CodeTextTarget, text: string | RichText, snapshot?: ProjectSnapshot) => Promise<'restore' | void>;
   canInlineEditCode: (t: CodeTextTarget | null) => boolean;
   showsCodeText: (snapshot: ProjectSnapshot, t: CodeTextTarget, shown: string) => boolean;
-  chromeCodeText: (texts: Array<{ ctx: string; node: string; items: string; bind: string; rich: boolean }>) => { desc: Record<string, unknown>; code: CodeTextTarget } | null;
+  chromeCodeText: (
+    texts: Array<{ ctx: string; node: string; items: string; bind: string; rich: boolean }>
+  ) => { desc: Record<string, unknown>; code: CodeTextTarget } | null;
 };
 let setState: (p: Record<string, unknown>) => void;
 
 function refresh<T>(r: T): T {
-  setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -482,7 +581,14 @@ describe('typing over a code component’s marked text', () => {
     const now = () => ({ state: session.state, revision: session.revision }) as unknown as ProjectSnapshot;
     expect(actions.showsCodeText(now(), t, 'Building')).toBe(true);
     expect(actions.showsCodeText(now(), t, 'Planning')).toBe(false);
-    await bridge.project.apply({ operations: [{ type: 'instance.setProp', owner, nodeId: node, prop: 'features', value: [{ id: ids[0], title: 'Planning', count: 1 }] }] }, { label: 'Remove item' });
+    await bridge.project.apply(
+      {
+        operations: [
+          { type: 'instance.setProp', owner, nodeId: node, prop: 'features', value: [{ id: ids[0], title: 'Planning', count: 1 }] }
+        ]
+      },
+      { label: 'Remove item' }
+    );
     expect(actions.canInlineEditCode(t)).toBe(false);
     const before = entries().length;
     expect(await actions.commitCodeText(t, 'Making')).toBe('restore');
@@ -496,7 +602,16 @@ describe('typing over a code component’s marked text', () => {
     // Connected meanwhile (in another window, say): the list keeps its stored items but shows the collection's.
     const connected = structuredClone(session.state);
     (connected.pages[owner.id].nodes[node] as InstanceNode).listSources = { features: { collection: 'posts' } } as never;
-    setState({ snapshot: { state: connected, revision: session.revision + 1, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+    setState({
+      snapshot: {
+        state: connected,
+        revision: session.revision + 1,
+        history: session.historyInfo(),
+        workspaceKey: opening,
+        aiBusy: false,
+        dir: 'project'
+      } as unknown as ProjectSnapshot
+    });
     const before = entries().length;
     expect(await actions.commitCodeText(t, 'Making', began)).toBe('restore');
     expect(entries().length).toBe(before);
@@ -506,14 +621,26 @@ describe('typing over a code component’s marked text', () => {
     const { selectedTextsOf } = await load('../../src/renderer/src/lib/payload');
     const at = (bind: string, rich = false) => ({ ctx: `page:${owner.id}`, node, items: '', bind, rich });
     // As the page reports them for the selected section: malformed entries dropped.
-    const texts = selectedTextsOf([at('heading'), { ctx: 'page:other', node: 'y', items: '', bind: 'heading', rich: false }, { ctx: 'page:other', node: 'y', items: '', bind: 'heading' }, { ...at('body'), rich: 'yes' }, at('body', true), 'junk']);
+    const texts = selectedTextsOf([
+      at('heading'),
+      { ctx: 'page:other', node: 'y', items: '', bind: 'heading', rich: false },
+      { ctx: 'page:other', node: 'y', items: '', bind: 'heading' },
+      { ...at('body'), rich: 'yes' },
+      at('body', true),
+      'junk'
+    ]);
     expect(texts).toEqual([at('heading'), { ctx: 'page:other', node: 'y', items: '', bind: 'heading', rich: false }, at('body', true)]);
     expect(selectedTextsOf(undefined)).toEqual([]);
 
     // The section's heading, first on the page, as a double-click on it would edit it.
-    expect(actions.chromeCodeText(texts)).toEqual({ desc: { ctx: `page:${owner.id}`, node, items: '', bind: 'heading' }, code: target('heading') });
+    expect(actions.chromeCodeText(texts)).toEqual({
+      desc: { ctx: `page:${owner.id}`, node, items: '', bind: 'heading' },
+      code: target('heading')
+    });
     // Text that names nothing the component declares, or that the page shows as another kind of text, is passed over.
-    expect(actions.chromeCodeText([at('nothing'), at('heading', true), at(`features.title#${ids[1]}`)])?.code).toEqual(target(`features.title#${ids[1]}`));
+    expect(actions.chromeCodeText([at('nothing'), at('heading', true), at(`features.title#${ids[1]}`)])?.code).toEqual(
+      target(`features.title#${ids[1]}`)
+    );
     expect(actions.chromeCodeText([at('size'), at('body')])).toBeNull();
     // Nor is one begun while a component is edited everywhere, where a double-click types over none either.
     setState({ definitionMode: { definitionId: 'x' } });

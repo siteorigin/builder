@@ -99,7 +99,8 @@ export function toolsLocation(project: string): ToolsLocation {
   const view = join(project, 'node_modules');
   const viteCache = join(project, ...VITE_CACHE.split('/'));
   const external = placed.get(placeKey(project))?.at(-1);
-  if (!external) return { project, root: project, modules: view, bin: join(view, '.bin'), placement: 'project', owner: 'project', view, viteCache };
+  if (!external)
+    return { project, root: project, modules: view, bin: join(view, '.bin'), placement: 'project', owner: 'project', view, viteCache };
   const modules = join(external.root, 'node_modules');
   return { project, root: external.root, modules, bin: join(modules, '.bin'), placement: 'external', owner: 'external', view, viteCache };
 }
@@ -161,7 +162,8 @@ const parse = (text: string | null | undefined): Record<string, unknown> | null 
   }
 };
 
-const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+const record = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
 const HERE: ToolsMachine = { platform: process.platform, arch: process.arch };
 
@@ -195,7 +197,8 @@ const LOCAL_SPEC = /^(file:|link:|git\+file:|workspace:|\.\.?([/\\]|$)|~?[/\\]|[
 /** A protocol (`npm:`, `https:`, `git+ssh:`), never a Windows drive letter. */
 const PROTOCOL = /^[a-z][a-z0-9+.-]+:/i;
 // A tarball's bare name has no folder in it: `owner/repo.tgz` is a GitHub shorthand.
-const localSpec = (spec: string) => LOCAL_SPEC.test(spec) || (!PROTOCOL.test(spec) && !/[/\\]/.test(spec) && /\.(tgz|tar\.gz|tar)$/i.test(spec));
+const localSpec = (spec: string) =>
+  LOCAL_SPEC.test(spec) || (!PROTOCOL.test(spec) && !/[/\\]/.test(spec) && /\.(tgz|tar\.gz|tar)$/i.test(spec));
 
 /** Whether any spec in `value` (a dependency list, or overrides at any depth) is a local one. */
 function hasLocal(value: unknown): boolean {
@@ -221,7 +224,12 @@ export function privateInstall(packageJson: string | null | undefined, lock: str
     if (location === '') continue;
     const resolved = typeof entry.resolved === 'string' ? entry.resolved.trim() : null;
     // A place outside node_modules is a folder of the project's own; a source with no protocol is a path.
-    if (entry.link === true || !location.startsWith('node_modules/') || (resolved !== null && (localSpec(resolved) || !PROTOCOL.test(resolved)))) return 'local-packages';
+    if (
+      entry.link === true ||
+      !location.startsWith('node_modules/') ||
+      (resolved !== null && (localSpec(resolved) || !PROTOCOL.test(resolved)))
+    )
+      return 'local-packages';
   }
   return null;
 }
@@ -244,8 +252,13 @@ export interface ToolsPackageFiles {
 
 /** What the contract says of `project`'s tools on `machine`, from `files` when given, else read from the project. */
 export async function projectTools(project: string, files: ToolsPackageFiles = {}, machine: ToolsMachine = HERE): Promise<ProjectTools> {
-  const read = (name: keyof ToolsPackageFiles) => (files[name] !== undefined ? Promise.resolve(files[name] ?? null) : fs.readFile(join(project, name), 'utf8').catch(() => null));
-  const [packageJson, packageLock, shrinkwrap] = await Promise.all([read('package.json'), read('package-lock.json'), read('npm-shrinkwrap.json')]);
+  const read = (name: keyof ToolsPackageFiles) =>
+    files[name] !== undefined ? Promise.resolve(files[name] ?? null) : fs.readFile(join(project, name), 'utf8').catch(() => null);
+  const [packageJson, packageLock, shrinkwrap] = await Promise.all([
+    read('package.json'),
+    read('package-lock.json'),
+    read('npm-shrinkwrap.json')
+  ]);
   const lock = shrinkwrap ?? packageLock;
   return { ...toolsLocation(project), identity: toolsIdentity(lock, machine), private: privateInstall(packageJson, lock) };
 }

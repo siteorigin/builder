@@ -26,7 +26,10 @@ function check(bundle: Parameters<oneByte.OneByteScriptsPlugin['generateBundle']
 /** What a module's exports are, run as a script (`export const` read back as an object). */
 function exportsOf(code: string): Record<string, unknown> {
   const body = code.replace(/export const (\w+) =/g, 'out.$1 =');
-  return new Function('tag', `const out = {}; ${body}; return out;`)((strings: TemplateStringsArray) => strings.raw.join('|')) as Record<string, unknown>;
+  return new Function('tag', `const out = {}; ${body}; return out;`)((strings: TemplateStringsArray) => strings.raw.join('|')) as Record<
+    string,
+    unknown
+  >;
 }
 
 describe('one-byte scripts', () => {
@@ -71,11 +74,19 @@ describe('one-byte scripts', () => {
     // The plugin rewrites a chunk only when there is something to rewrite.
     const plugin = oneByte.oneByteScriptsPlugin('main');
     expect(plugin.renderChunk(plain)).toBeNull();
-    expect(plugin.renderChunk('export const a = String.raw`…`;')).toEqual({ code: 'export const a = String.raw`${"\\u2026"}`;', map: null });
+    expect(plugin.renderChunk('export const a = String.raw`…`;')).toEqual({
+      code: 'export const a = String.raw`${"\\u2026"}`;',
+      map: null
+    });
   });
 
   it('fail a build whose script chunk holds one, naming the chunk and where, and pass Latin-1 and assets', () => {
-    expect(check({ 'index.js': { type: 'chunk', code: 'const a = "café £5 \\u2019";' }, 'sync-sources.mjs': { type: 'asset', source: 'It’s an asset' } })).toBeNull();
+    expect(
+      check({
+        'index.js': { type: 'chunk', code: 'const a = "café £5 \\u2019";' },
+        'sync-sources.mjs': { type: 'asset', source: 'It’s an asset' }
+      })
+    ).toBeNull();
     const message = check({ 'index.js': { type: 'chunk', code: 'ok' }, 'assets/editor-entry.js': { type: 'chunk', code: 'x = tag`a…b`' } });
     expect(message).toContain('two bytes per character');
     expect(message).toContain('assets/editor-entry.js: U+2026 at 1:10');

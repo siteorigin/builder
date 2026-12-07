@@ -3,7 +3,10 @@ import { fromFolders } from '../../src/renderer/src/lib/import-folder';
 
 describe('Import Review folder line', () => {
   it('tells same-named photos apart by their last two folders', () => {
-    expect(fromFolders(['/Users/a/Trips/Shoreline/IMG_8614.png', '/Users/a/Trips/Mussels/IMG_8614.png'])).toEqual(['Trips/Shoreline', 'Trips/Mussels']);
+    expect(fromFolders(['/Users/a/Trips/Shoreline/IMG_8614.png', '/Users/a/Trips/Mussels/IMG_8614.png'])).toEqual([
+      'Trips/Shoreline',
+      'Trips/Mussels'
+    ]);
     expect(fromFolders(['C:\\Photos\\Day 2\\IMG_8614.png'])).toEqual(['Photos/Day 2']);
   });
   it('grows the label until same-suffix folders differ', () => {

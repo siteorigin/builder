@@ -31,7 +31,11 @@ export function within(root: string, path: string): boolean {
 }
 
 const refusal = (path: string) =>
-  Object.assign(new Error(`ENOENT: no such file or directory, the project folder is gone: mkdir '${path}'`), { code: 'ENOENT', syscall: 'mkdir', path });
+  Object.assign(new Error(`ENOENT: no such file or directory, the project folder is gone: mkdir '${path}'`), {
+    code: 'ENOENT',
+    syscall: 'mkdir',
+    path
+  });
 
 /**
  * From now on, in this process, a folder is never made at or inside `root` once `root` itself has been found missing,

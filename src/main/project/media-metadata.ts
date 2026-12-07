@@ -155,7 +155,28 @@ const MOOV_KEEP = new Set(['mvhd', 'mvex', 'iods', 'pssh']);
 const TRAK_KEEP = new Set(['tkhd', 'edts', 'tref', 'tapt', 'clip', 'matt', 'load', 'imap', 'txas', 'kmat']);
 const MDIA_KEEP = new Set(['mdhd', 'minf', 'elng']);
 /** Children of a kept track's sample table: where its samples are and how they decode. */
-const STBL_KEEP = new Set(['stsd', 'stts', 'ctts', 'cslg', 'stsc', 'stsz', 'stz2', 'stco', 'co64', 'stss', 'stps', 'stsh', 'sdtp', 'stdp', 'padb', 'sbgp', 'sgpd', 'subs', 'saiz', 'saio']);
+const STBL_KEEP = new Set([
+  'stsd',
+  'stts',
+  'ctts',
+  'cslg',
+  'stsc',
+  'stsz',
+  'stz2',
+  'stco',
+  'co64',
+  'stss',
+  'stps',
+  'stsh',
+  'sdtp',
+  'stdp',
+  'padb',
+  'sbgp',
+  'sgpd',
+  'subs',
+  'saiz',
+  'saio'
+]);
 /** Children of a movie fragment and its track fragments that say where its samples are and how they play. */
 const MOOF_KEEP = new Set(['mfhd', 'traf', 'tfhd', 'tfdt', 'trun', 'sbgp', 'sgpd', 'subs', 'saiz', 'saio', 'senc', 'sdtp']);
 /** What makes a metadata box describe items at places in the media data, which removing the box would leave behind. */
@@ -260,8 +281,17 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
           const p = parts.find((x) => x.type === type);
           return p && p.body + from <= p.end ? buf.toString('latin1', p.body + from, p.end) : '';
         };
-        const types = parts.map((x) => x.type).sort().join(' ');
-        if (types === 'data mean name' && text('mean', 4) === 'com.apple.iTunes' && text('name', 4) === 'iTunSMPB' && /^[ 0-9A-Fa-f]+$/.test(text('data', 8))) continue;
+        const types = parts
+          .map((x) => x.type)
+          .sort()
+          .join(' ');
+        if (
+          types === 'data mean name' &&
+          text('mean', 4) === 'com.apple.iTunes' &&
+          text('name', 4) === 'iTunSMPB' &&
+          /^[ 0-9A-Fa-f]+$/.test(text('data', 8))
+        )
+          continue;
       }
       if (item.type === 'free' || item.type === 'skip') {
         zero(item.body, item.end);
@@ -315,13 +345,16 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     for (const b of kids) {
       if (b.type === 'uuid' || b.type === 'udta' || b.type === 'meta') free(b);
       // QuickTime sound keeps its decoder settings in a 'wave' box, which may hold a vendor's box too.
-      else if (b.type === 'wave') for (const w of isoBoxes(buf, b.body, b.end, { tail: true })) if (w.type === 'uuid' || w.type === 'udta' || w.type === 'meta') free(w);
+      else if (b.type === 'wave')
+        for (const w of isoBoxes(buf, b.body, b.end, { tail: true }))
+          if (w.type === 'uuid' || w.type === 'udta' || w.type === 'meta') free(w);
     }
   };
   // Whether a track holds metadata that places items in the media data, which removing the track would leave behind.
   const holdsItems = (trak: Box): boolean =>
     isoBoxes(buf, trak.body, trak.end).some((c) => {
-      const metas = c.type === 'meta' ? [c] : c.type === 'udta' ? isoBoxes(buf, c.body, c.end, { tail: true }).filter((u) => u.type === 'meta') : [];
+      const metas =
+        c.type === 'meta' ? [c] : c.type === 'udta' ? isoBoxes(buf, c.body, c.end, { tail: true }).filter((u) => u.type === 'meta') : [];
       return metas.some((m) => {
         const skip = m.body + 8 <= m.end && buf.toString('latin1', m.body + 4, m.body + 8) === 'hdlr' ? 0 : 4;
         return isoBoxes(buf, m.body + skip, m.end, { tail: true }).some((k) => ITEM_BOXES.has(k.type));
@@ -397,7 +430,13 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     else free(b);
   }
   // No kept sample may lie in anything rewritten.
-  if (overlaps(tracks.filter((t) => t.played).flatMap((t) => t.samples), writes)) return null;
+  if (
+    overlaps(
+      tracks.filter((t) => t.played).flatMap((t) => t.samples),
+      writes
+    )
+  )
+    return null;
   return { ...found, data: out };
 }
 
@@ -435,7 +474,8 @@ function trackSamples(buf: Buffer, mdia: Box): Range[] | null {
     count = buf.readUInt32BE(z.body + 8);
     if (![4, 8, 16].includes(bits) || z.body + 12 + Math.ceil((count * bits) / 8) > z.end) return null;
     const base = z.body + 12;
-    sizeAt = (i) => (bits === 16 ? buf.readUInt16BE(base + i * 2) : bits === 8 ? buf[base + i] : (buf[base + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15);
+    sizeAt = (i) =>
+      bits === 16 ? buf.readUInt16BE(base + i * 2) : bits === 8 ? buf[base + i] : (buf[base + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15;
   }
   // Chunk offsets.
   const wide = stco.type === 'co64';
@@ -485,7 +525,26 @@ const syncsafe = (buf: Buffer, at: number) => (buf[at] << 21) | (buf[at + 1] << 
 const syncsafeBytes = (n: number) => Buffer.from([(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f]);
 
 /** ID3v2 frames that credit the work or state its rights, by tag version (2.2 has three-letter names). */
-const ID3_KEEP = new Set(['TPE1', 'TPE2', 'TPE3', 'TCOM', 'TEXT', 'TOPE', 'TOLY', 'TCOP', 'WCOP', 'TP1', 'TP2', 'TP3', 'TCM', 'TXT', 'TOA', 'TOL', 'TCR', 'WCP']);
+const ID3_KEEP = new Set([
+  'TPE1',
+  'TPE2',
+  'TPE3',
+  'TCOM',
+  'TEXT',
+  'TOPE',
+  'TOLY',
+  'TCOP',
+  'WCOP',
+  'TP1',
+  'TP2',
+  'TP3',
+  'TCM',
+  'TXT',
+  'TOA',
+  'TOL',
+  'TCR',
+  'WCP'
+]);
 const ID3_DEVICE = new Set(['TSSE', 'TENC', 'PRIV', 'TSS', 'TEN']);
 
 const isId3 = (buf: Buffer, at: number) => buf[at] === 0x49 && buf[at + 1] === 0x44 && buf[at + 2] === 0x33 && at + 10 <= buf.length;
@@ -577,12 +636,16 @@ function cleanMp3(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     if (buf[end - 1] !== 0) break;
   }
   // Where a tag starts, so a frame just before it counts as followed by something a player reads.
-  const tagAt = (at: number) => at === buf.length || at === apeAt || (at + 128 === buf.length && buf.toString('latin1', at, at + 3) === 'TAG') || midTag(buf, at, buf.length) > 0;
+  const tagAt = (at: number) =>
+    at === buf.length ||
+    at === apeAt ||
+    (at + 128 === buf.length && buf.toString('latin1', at, at + 3) === 'TAG') ||
+    midTag(buf, at, buf.length) > 0;
   const audio: Buffer[] = [];
   let v1: Buffer | null = null;
   let from = first;
   let dropped = 0;
-  for (let i = first; i < buf.length; ) {
+  for (let i = first; i < buf.length;) {
     const f = mp3Frame(buf, i);
     if (f && i + f.length <= buf.length) {
       i += f.length;
@@ -712,7 +775,22 @@ const CHAPTERS = 0x1043a770;
 const INFO = 0x1549a966;
 const TRACKS = 0x1654ae6b;
 /** Tag names that credit the work or state its rights, kept with their text. */
-const WEBM_CREDIT_TAGS = new Set(['ARTIST', 'LEAD_PERFORMER', 'ACCOMPANIMENT', 'COMPOSER', 'ARRANGER', 'LYRICIST', 'WRITTEN_BY', 'DIRECTOR', 'PRODUCER', 'PUBLISHER', 'COPYRIGHT', 'PRODUCTION_COPYRIGHT', 'LICENSE', 'TERMS_OF_USE']);
+const WEBM_CREDIT_TAGS = new Set([
+  'ARTIST',
+  'LEAD_PERFORMER',
+  'ACCOMPANIMENT',
+  'COMPOSER',
+  'ARRANGER',
+  'LYRICIST',
+  'WRITTEN_BY',
+  'DIRECTOR',
+  'PRODUCER',
+  'PUBLISHER',
+  'COPYRIGHT',
+  'PRODUCTION_COPYRIGHT',
+  'LICENSE',
+  'TERMS_OF_USE'
+]);
 /** What a kept SimpleTag keeps: its name, text, language and default flag. */
 const SIMPLE_TAG_KEEP = new Set([0x45a3, 0x4487, 0x447a, 0x447b, 0x4484]);
 /** What a kept tag's targets keep: the level it applies at and the UIDs of what it applies to, never free text. */
@@ -772,7 +850,11 @@ function cleanWebm(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
       else if (e.id === VOID) wiped(e);
       else if (e.id === CLUSTER) filter(e, () => false);
       else if (e.id === INFO) filter(e, (k) => (k.id === 0x7ba9 ? voided(k) : k.id === 0x4d80 || k.id === 0x5741 ? emptied(k) : false));
-      else if (e.id === TRACKS) filter(e, (entry) => entry.id === 0xae && filter(entry, (k) => (k.id === 0x536e ? voided(k) : k.id === 0x258688 ? emptied(k) : false)));
+      else if (e.id === TRACKS)
+        filter(
+          e,
+          (entry) => entry.id === 0xae && filter(entry, (k) => (k.id === 0x536e ? voided(k) : k.id === 0x258688 ? emptied(k) : false))
+        );
       else if (e.id === TAGS) {
         // A tag left with no credit goes whole, and so do the tags when none is left.
         let left = 0;
@@ -816,7 +898,8 @@ function oggCrc(page: Buffer): number {
 }
 
 /** Comments that credit the work or state its rights, and the gain a player applies. */
-const OGG_KEEP = /^(ARTIST|PERFORMER|COMPOSER|LYRICIST|COPYRIGHT|LICENSE|REPLAYGAIN_(TRACK|ALBUM)_(GAIN|PEAK)|REPLAYGAIN_REFERENCE_LOUDNESS|R128_(TRACK|ALBUM)_GAIN)$/;
+const OGG_KEEP =
+  /^(ARTIST|PERFORMER|COMPOSER|LYRICIST|COPYRIGHT|LICENSE|REPLAYGAIN_(TRACK|ALBUM)_(GAIN|PEAK)|REPLAYGAIN_REFERENCE_LOUDNESS|R128_(TRACK|ALBUM)_GAIN)$/;
 
 /**
  * Ogg Vorbis and Opus recordings: each stream's comment packet is rebuilt from its credit and gain comments at the
@@ -883,7 +966,10 @@ function cleanOgg(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
       const len = packet.readUInt32LE(p);
       if (p + 4 + len > packet.length) return null;
       const comment = packet.subarray(p, p + 4 + len);
-      const key = packet.toString('utf8', p + 4, p + 4 + len).split('=')[0].toUpperCase();
+      const key = packet
+        .toString('utf8', p + 4, p + 4 + len)
+        .split('=')[0]
+        .toUpperCase();
       if (/LOCATION|GPS|COORDINATES|ISO6709/.test(key)) found.location = true;
       if (/ENCODER|ENCODED_BY|DEVICE|MAKE|MODEL|SOFTWARE/.test(key)) found.device = true;
       if (OGG_KEEP.test(key)) kept.push(comment);
@@ -902,7 +988,14 @@ function cleanOgg(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     const vendorOut = Buffer.alloc(vendor.length + slack, 0x20);
     const vendorLen = Buffer.alloc(4);
     vendorLen.writeUInt32LE(vendorOut.length);
-    const rebuilt = Buffer.concat([Buffer.from(magic, 'latin1'), vendorLen, vendorOut, count, ...kept, ...(vorbis ? [Buffer.from([1])] : [])]);
+    const rebuilt = Buffer.concat([
+      Buffer.from(magic, 'latin1'),
+      vendorLen,
+      vendorOut,
+      count,
+      ...kept,
+      ...(vorbis ? [Buffer.from([1])] : [])
+    ]);
     if (rebuilt.equals(packet)) continue;
     let k = 0;
     for (const piece of st.comments) {
@@ -943,7 +1036,7 @@ function cleanWav(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
   const riff = buf.readUInt32LE(4);
   const streaming = riff === 0 || riff === 0xffffffff || 8 + riff > buf.length;
   const end = streaming ? buf.length : 8 + riff;
-  for (let at = 12; at < end; ) {
+  for (let at = 12; at < end;) {
     if (at + 8 > end) {
       if (buf.subarray(at, end).every((b) => b === 0)) break;
       return null;
@@ -968,7 +1061,7 @@ function cleanWav(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     if (WAV_KEEP.has(id)) write(id, chunk);
     else if (id === 'LIST' && chunk.toString('latin1', 0, 4) === 'INFO') {
       const entries: Buffer[] = [];
-      for (let p = 4; p + 8 <= chunk.length; ) {
+      for (let p = 4; p + 8 <= chunk.length;) {
         const sub = chunk.toString('latin1', p, p + 4);
         const len = chunk.readUInt32LE(p + 4);
         if (p + 8 + len > chunk.length) break;

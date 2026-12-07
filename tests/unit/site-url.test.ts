@@ -21,7 +21,18 @@ const refusal = (s: ProjectState, op: Partial<Extract<Parameters<typeof applyOpe
 const about = (s: ProjectState) => generateProject(s).get('src/routes/about/+page.svelte')!;
 /** The site with a sharing image, so its absolute address is written too. */
 const withSocialImage = (s: ProjectState) => {
-  s.assets.assets['a1'] = { id: 'a1', name: 'Social', file: 'static/assets/social.jpg', mime: 'image/jpeg', bytes: 1, width: 1200, height: 630, hash: 'x', kind: 'image', createdAt: '' };
+  s.assets.assets['a1'] = {
+    id: 'a1',
+    name: 'Social',
+    file: 'static/assets/social.jpg',
+    mime: 'image/jpeg',
+    bytes: 1,
+    width: 1200,
+    height: 630,
+    hash: 'x',
+    kind: 'image',
+    createdAt: ''
+  };
   s.site.socialImage = 'a1';
   return s;
 };
@@ -29,11 +40,15 @@ const withSocialImage = (s: ProjectState) => {
 describe('the public URL', () => {
   it('stores a normal https address in the form browsers use', () => {
     expect(apply(fresh(), { type: 'site.update', baseUrl: '  https://Studio.Example:443/  ' }).site.baseUrl).toBe('https://studio.example');
-    expect(apply(fresh(), { type: 'site.update', baseUrl: 'https://studio.example:8443' }).site.baseUrl).toBe('https://studio.example:8443');
+    expect(apply(fresh(), { type: 'site.update', baseUrl: 'https://studio.example:8443' }).site.baseUrl).toBe(
+      'https://studio.example:8443'
+    );
   });
 
   it('stores a subdirectory deployment without its trailing slash', () => {
-    expect(apply(fresh(), { type: 'site.update', baseUrl: 'https://me.github.io/my-site/' }).site.baseUrl).toBe('https://me.github.io/my-site');
+    expect(apply(fresh(), { type: 'site.update', baseUrl: 'https://me.github.io/my-site/' }).site.baseUrl).toBe(
+      'https://me.github.io/my-site'
+    );
   });
 
   it('refuses a port browsers reject, names it, and keeps the last valid setting', () => {
@@ -60,7 +75,9 @@ describe('the public URL', () => {
     expect(message('https://example.com/?')).toMatch(/query/);
     expect(message('https://example.com/#')).toMatch(/“#”/);
     expect(message('https:///about')).toMatch(/needs a host name/);
-    expect(message('https://example.com/a/../b')).toBe('The path of the public URL can’t have a “..” part. Write the folder the site is published in.');
+    expect(message('https://example.com/a/../b')).toBe(
+      'The path of the public URL can’t have a “..” part. Write the folder the site is published in.'
+    );
     expect(message('https://example.com/a/%2e%2e/b')).toMatch(/“%2e%2e” can’t be part/);
     expect(message('https://example.com//studio')).toMatch(/empty part/);
     expect(message('https://exa_mple.com')).toMatch(/“exa_mple\.com” is not a host name/);
@@ -72,7 +89,9 @@ describe('the public URL', () => {
     expect(message(`https://${'a'.repeat(64)}.example`)).toMatch(/is not a host name/);
     expect(checkPublicUrl(`https://${'a'.repeat(63)}.example`)).toMatchObject({ ok: true });
     // A port the URL parser takes but browsers refuse to open.
-    expect(message('https://example.com:25/studio/')).toBe('Browsers refuse to open web pages on port 25. Use another port, or leave it out for the usual 443.');
+    expect(message('https://example.com:25/studio/')).toBe(
+      'Browsers refuse to open web pages on port 25. Use another port, or leave it out for the usual 443.'
+    );
     expect(message('https://example.com:10080')).toMatch(/port 10080/);
     expect(checkPublicUrl('https://example.com:8443')).toMatchObject({ ok: true });
     expect(message('ftp://example.com')).toMatch(/not ftp:/);
@@ -87,11 +106,27 @@ describe('the public URL', () => {
   });
 
   it('offers https:// for an ordinary host name, and https for http', () => {
-    expect(checkPublicUrl('kloof.example')).toEqual({ ok: false, message: 'Start the public URL with https://, as in https://kloof.example.', suggestion: 'https://kloof.example' });
+    expect(checkPublicUrl('kloof.example')).toEqual({
+      ok: false,
+      message: 'Start the public URL with https://, as in https://kloof.example.',
+      suggestion: 'https://kloof.example'
+    });
     expect(checkPublicUrl('kloof.example:8443/studio/')).toMatchObject({ ok: false, suggestion: 'https://kloof.example:8443/studio' });
-    expect(checkPublicUrl('http://kloof.example/')).toMatchObject({ ok: false, message: expect.stringMatching(/Change http:\/\/ to https:\/\//), suggestion: 'https://kloof.example' });
+    expect(checkPublicUrl('http://kloof.example/')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/Change http:\/\/ to https:\/\//),
+      suggestion: 'https://kloof.example'
+    });
     // Not an address anyone meant, or a port named for plain http: refused, with no offer.
-    for (const t of ['English', 'localhost:3000', '/studio', '//kloof.example', 'kloof.example:65536', 'http://kloof.example:80/studio', 'http://kloof.example:8080']) {
+    for (const t of [
+      'English',
+      'localhost:3000',
+      '/studio',
+      '//kloof.example',
+      'kloof.example:65536',
+      'http://kloof.example:80/studio',
+      'http://kloof.example:8080'
+    ]) {
       const c = checkPublicUrl(t);
       expect(c.ok).toBe(false);
       expect(c).not.toHaveProperty('suggestion');
@@ -125,7 +160,13 @@ describe('links built from the public URL', () => {
 
   it('leave out every absolute link when the saved address cannot be used', () => {
     // Saved by an earlier version, or by hand: the build must not crawl a link browsers reject.
-    for (const saved of ['https://example.com:65536', 'https://example.com:25', 'http://studio.example', 'kloof.example', 'https://studio.example/a b']) {
+    for (const saved of [
+      'https://example.com:65536',
+      'https://example.com:25',
+      'http://studio.example',
+      'kloof.example',
+      'https://studio.example/a b'
+    ]) {
       const s = withSocialImage(fresh());
       s.site.baseUrl = saved;
       expect(generateRedirect(s, '/old/', s.pages[s.site.pageOrder[1]])).not.toContain('canonical');
@@ -177,7 +218,9 @@ describe('the export warning about the public URL', () => {
       'No public site URL is set, so canonical links, social image URLs, search-engine links between translations and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site settings › Site details.'
     );
     // A draft version is not on the website, so there are no translations to link.
-    expect(publicUrlWarning(apply(linked, { type: 'page.update', pageId: fr, draft: true }))).toMatch(/social image URLs and the sitemap were omitted\./);
+    expect(publicUrlWarning(apply(linked, { type: 'page.update', pageId: fr, draft: true }))).toMatch(
+      /social image URLs and the sitemap were omitted\./
+    );
     // With a public address the links are written with full addresses and nothing is omitted.
     expect(publicUrlWarning(apply(linked, { type: 'site.update', baseUrl: 'https://studio.example/' }))).toBeNull();
   });
@@ -188,9 +231,36 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
     expect(apply(fresh(), { type: 'site.update', baseUrl: ' /handbook/ ' }).site.baseUrl).toBe('/handbook');
     expect(apply(fresh(), { type: 'site.update', baseUrl: '/docs/handbook' }).site.baseUrl).toBe('/docs/handbook');
     expect(apply(fresh(), { type: 'site.update', baseUrl: '/' }).site.baseUrl).toBeUndefined();
-    expect(apply(fresh(), { type: 'site.update', baseUrl: 'http://127.0.0.1:8778/handbook/' }).site.baseUrl).toBe('http://127.0.0.1:8778/handbook');
-    expect(apply(fresh(), { type: 'site.update', baseUrl: 'HTTP://Intranet.Local:80/handbook' }).site.baseUrl).toBe('http://intranet.local/handbook');
-    for (const internal of ['http://localhost:5173', 'http://wiki/handbook', 'http://10.0.0.8', 'http://172.16.4.2', 'http://172.31.255.1', 'http://192.168.1.20/docs', 'http://169.254.1.1', 'http://100.64.0.1', 'http://100.127.255.1', 'http://[::ffff:10.0.0.1]/handbook', 'http://[::ffff:192.168.0.9]', 'http://docs.corp', 'http://hr.intranet', 'http://nas.home.arpa', 'http://kb.internal', 'http://box.lan', 'http://app.localhost', 'http://[::1]:8080', 'http://[fd12::1]', 'http://[fc00::1]', 'http://[fe80::1]', 'http://[febf::1]'])
+    expect(apply(fresh(), { type: 'site.update', baseUrl: 'http://127.0.0.1:8778/handbook/' }).site.baseUrl).toBe(
+      'http://127.0.0.1:8778/handbook'
+    );
+    expect(apply(fresh(), { type: 'site.update', baseUrl: 'HTTP://Intranet.Local:80/handbook' }).site.baseUrl).toBe(
+      'http://intranet.local/handbook'
+    );
+    for (const internal of [
+      'http://localhost:5173',
+      'http://wiki/handbook',
+      'http://10.0.0.8',
+      'http://172.16.4.2',
+      'http://172.31.255.1',
+      'http://192.168.1.20/docs',
+      'http://169.254.1.1',
+      'http://100.64.0.1',
+      'http://100.127.255.1',
+      'http://[::ffff:10.0.0.1]/handbook',
+      'http://[::ffff:192.168.0.9]',
+      'http://docs.corp',
+      'http://hr.intranet',
+      'http://nas.home.arpa',
+      'http://kb.internal',
+      'http://box.lan',
+      'http://app.localhost',
+      'http://[::1]:8080',
+      'http://[fd12::1]',
+      'http://[fc00::1]',
+      'http://[fe80::1]',
+      'http://[febf::1]'
+    ])
       expect(checkSiteUrl(internal), internal).toMatchObject({ ok: true });
   });
 
@@ -199,7 +269,28 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
       const c = checkSiteUrl(t);
       return c.ok ? null : c.message;
     };
-    for (const pub of ['http://studio.example', 'http://172.32.0.1', 'http://11.0.0.1', 'http://192.169.0.1', 'http://8.8.8.8', 'http://kloof.studio/handbook', 'http://[2001:db8::1]', 'http://local.example.com', 'http://100.63.0.1', 'http://100.128.0.1', 'http://172.15.0.1', 'http://169.255.0.1', 'http://[fc0::1]', 'http://[fec0::1]', 'http://[2001:db8::1]', 'http://[::ffff:8.8.8.8]', 'http://com./handbook', 'http://mylocal.com', 'http://evil-lan.com', 'http://intranet.local@evil.com'])
+    for (const pub of [
+      'http://studio.example',
+      'http://172.32.0.1',
+      'http://11.0.0.1',
+      'http://192.169.0.1',
+      'http://8.8.8.8',
+      'http://kloof.studio/handbook',
+      'http://[2001:db8::1]',
+      'http://local.example.com',
+      'http://100.63.0.1',
+      'http://100.128.0.1',
+      'http://172.15.0.1',
+      'http://169.255.0.1',
+      'http://[fc0::1]',
+      'http://[fec0::1]',
+      'http://[2001:db8::1]',
+      'http://[::ffff:8.8.8.8]',
+      'http://com./handbook',
+      'http://mylocal.com',
+      'http://evil-lan.com',
+      'http://intranet.local@evil.com'
+    ])
       expect(message(pub), pub).toMatch(/Change http:\/\/ to https:\/\/.*private network/);
     expect(checkSiteUrl('http://kloof.studio/handbook')).toMatchObject({ ok: false, suggestion: 'https://kloof.studio/handbook' });
     expect(message('//kloof.example/handbook')).toMatch(/full address/);
@@ -209,7 +300,9 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
     expect(message('/handbook?x=1')).toMatch(/query/);
     expect(message('/handbook#top')).toMatch(/“#”/);
     expect(message('/hand%20book')).toMatch(/“hand%20book” can’t be part/);
-    expect(message('http://intranet.local:25/handbook')).toBe('Browsers refuse to open web pages on port 25. Use another port, or leave it out for the usual 80.');
+    expect(message('http://intranet.local:25/handbook')).toBe(
+      'Browsers refuse to open web pages on port 25. Use another port, or leave it out for the usual 80.'
+    );
     expect(message('ftp://intranet.local')).toMatch(/not ftp:/);
     // A private host's address with a part it can't have is refused for that part, not sent to https.
     expect(message('http://intranet.local:abc/handbook')).toMatch(/port “abc” is not a number/);
@@ -220,12 +313,18 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
     expect(message('https://example.com/docs/.hidden')).toMatch(/“\.hidden” can’t be part .* hidden/);
     expect(checkSiteUrl('/v1.2/handbook')).toEqual({ ok: true, url: '/v1.2/handbook' });
     expect(message('/docs/.hidden/handbook')).toMatch(/“\.hidden” can’t be part/);
-    expect(checkSiteUrl('https://docs.example.org/.well-known/handbook')).toEqual({ ok: true, url: 'https://docs.example.org/.well-known/handbook' });
+    expect(checkSiteUrl('https://docs.example.org/.well-known/handbook')).toEqual({
+      ok: true,
+      url: 'https://docs.example.org/.well-known/handbook'
+    });
     expect(message('English')).toMatch(/or only the folder/);
   });
 
   it('is never taken where an address a host serves the site at is meant', () => {
-    expect(checkPublicUrl('http://intranet.local/handbook')).toMatchObject({ ok: false, message: 'Change http:// to https://, which browsers expect of a published site.' });
+    expect(checkPublicUrl('http://intranet.local/handbook')).toMatchObject({
+      ok: false,
+      message: 'Change http:// to https://, which browsers expect of a published site.'
+    });
     for (const t of ['/handbook', 'http://intranet.local/handbook', 'http://127.0.0.1:8778/handbook']) {
       expect(checkPublicUrl(t).ok, t).toBe(false);
       expect(hostPublicUrl(t), t).toBeNull();
@@ -258,7 +357,14 @@ describe('a site served from a folder, or on a private network (#2916)', () => {
   });
 
   it('counts a folder alone and an intranet address as set on purpose, never a stand-in to replace', () => {
-    for (const set of ['/handbook', '/example.com', 'http://intranet.local/handbook', 'http://127.0.0.1:8778/handbook', 'http://localhost:4000']) expect(publicUrlUnset(set), set).toBe(false);
+    for (const set of [
+      '/handbook',
+      '/example.com',
+      'http://intranet.local/handbook',
+      'http://127.0.0.1:8778/handbook',
+      'http://localhost:4000'
+    ])
+      expect(publicUrlUnset(set), set).toBe(false);
     expect(publicUrlStanding('/handbook', 'https://kloof.netlify.app')).toBe('other');
     expect(publicUrlStanding('http://127.0.0.1:8778/handbook', 'https://kloof.netlify.app')).toBe('other');
   });
@@ -276,7 +382,18 @@ describe('the site language', () => {
 
 describe('the public URL against a host’s address for the site (#2641)', () => {
   it('counts none, and one on a stand-in host, as not set', () => {
-    for (const unset of [undefined, '', '  ', 'https://example.com', 'https://www.example.org/studio', 'https://localhost:4000', 'https://127.0.0.1', 'https://[::1]:8443', 'https://studio.test', 'example.com'])
+    for (const unset of [
+      undefined,
+      '',
+      '  ',
+      'https://example.com',
+      'https://www.example.org/studio',
+      'https://localhost:4000',
+      'https://127.0.0.1',
+      'https://[::1]:8443',
+      'https://studio.test',
+      'example.com'
+    ])
       expect(publicUrlUnset(unset), String(unset)).toBe(true);
     for (const set of ['https://kloof.studio', 'https://kloof.netlify.app', 'not a url']) expect(publicUrlUnset(set), set).toBe(false);
   });
@@ -285,13 +402,22 @@ describe('the public URL against a host’s address for the site (#2641)', () =>
     expect(hostPublicUrl('https://kloof.netlify.app/')).toBe('https://kloof.netlify.app');
     expect(hostPublicUrl('https://BÜCHER.shop/')).toBe('https://xn--bcher-kva.shop');
     expect(hostPublicUrl('https://kloof.shop:8443/studio/')).toBe('https://kloof.shop:8443/studio');
-    for (const none of [null, undefined, '', 'http://kloof.shop', 'https://localhost', 'https://kloof.example']) expect(hostPublicUrl(none), String(none)).toBeNull();
+    for (const none of [null, undefined, '', 'http://kloof.shop', 'https://localhost', 'https://kloof.example'])
+      expect(hostPublicUrl(none), String(none)).toBeNull();
   });
 
   it('reads the same address however it is written as the live one, and any other as another', () => {
     const live = 'https://kloof.studio';
-    for (const same of [live, 'https://Kloof.Studio:443/', ' https://kloof.studio ']) expect(publicUrlStanding(same, live), same).toBe('live');
-    for (const other of ['https://www.kloof.studio', 'https://kloof.studio/blog', 'https://kloof.studio:8443', 'http://kloof.studio', 'not a url']) expect(publicUrlStanding(other, live), other).toBe('other');
+    for (const same of [live, 'https://Kloof.Studio:443/', ' https://kloof.studio '])
+      expect(publicUrlStanding(same, live), same).toBe('live');
+    for (const other of [
+      'https://www.kloof.studio',
+      'https://kloof.studio/blog',
+      'https://kloof.studio:8443',
+      'http://kloof.studio',
+      'not a url'
+    ])
+      expect(publicUrlStanding(other, live), other).toBe('other');
     expect(publicUrlStanding(undefined, live)).toBe('unset');
   });
 });

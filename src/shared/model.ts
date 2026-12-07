@@ -1,5 +1,15 @@
 /** Read-only helpers over the project state for the editor UI. */
-import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, ListProp, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementRef,
+  GraphNode,
+  InstanceNode,
+  ListProp,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  PropSchema
+} from '@shared/types';
 import { propBindingValue } from '@shared/bindings';
 import { ENTRY_QUERY_PROPS, entryQuery, feedLimit, feedRows } from '@shared/entry-feed';
 import { isBinding, isEntryBinding, refKey } from '@shared/types';
@@ -86,19 +96,29 @@ function layoutMayShow(state: ProjectState, owner: OwnerRef, def: ComponentDefin
   if (query.limit === 0 || caps.max === 0 || caps.maxTopLevel === 0) return [];
   const one = (n: number | undefined) => (typeof n === 'number' ? n + 1 : n);
   const wider = { ...connection, query: { ...query, ...(query.limit !== undefined ? { limit: query.limit + 1 } : {}) } };
-  const widerDef = schema?.type === 'list' ? { ...def, properties: { ...def.properties, [list]: { ...schema, max: one(schema.max), maxTopLevel: one(schema.maxTopLevel) } } } : def;
-  return (connectedListItems(state, widerDef, { ...inst, listSources: { ...inst.listSources, [list]: wider } }, list, layoutPlace(owner)) ?? []).map((r) => r.id as string);
+  const widerDef =
+    schema?.type === 'list'
+      ? { ...def, properties: { ...def.properties, [list]: { ...schema, max: one(schema.max), maxTopLevel: one(schema.maxTopLevel) } } }
+      : def;
+  return (
+    connectedListItems(state, widerDef, { ...inst, listSources: { ...inst.listSources, [list]: wider } }, list, layoutPlace(owner)) ?? []
+  ).map((r) => r.id as string);
 }
 
 /** Where a placement in `owner`'s tree runs its collection queries: a layout's own collection is the current one. */
-const layoutPlace = (owner: OwnerRef, entryId: string | null = null) => (owner.kind === 'template' || owner.kind === 'archive' ? { entry: { collectionId: owner.id, entryId: owner.kind === 'template' ? (entryId ?? '') : '' } } : {});
+const layoutPlace = (owner: OwnerRef, entryId: string | null = null) =>
+  owner.kind === 'template' || owner.kind === 'archive'
+    ? { entry: { collectionId: owner.id, entryId: owner.kind === 'template' ? (entryId ?? '') : '' } }
+    : {};
 
 export function treeFor(state: ProjectState, owner: OwnerRef): NodeTree | undefined {
   // Own keys only: ids can come from the preview, and "toString" must not find Object.prototype's.
   if (owner.kind === 'page') return Object.hasOwn(state.pages, owner.id) ? state.pages[owner.id] : undefined;
   if (owner.kind === 'shell') return owner.id === 'header' || owner.id === 'footer' ? state.site.shell[owner.id] : undefined;
-  if (owner.kind === 'template') return Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id]?.settings?.template : undefined;
-  if (owner.kind === 'archive') return Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id]?.settings?.archiveTemplate : undefined;
+  if (owner.kind === 'template')
+    return Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id]?.settings?.template : undefined;
+  if (owner.kind === 'archive')
+    return Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id]?.settings?.archiveTemplate : undefined;
   return Object.hasOwn(state.components, owner.id) ? state.components[owner.id]?.tree : undefined;
 }
 
@@ -119,7 +139,12 @@ export function descOf(state: ProjectState, ref: ElementRef): BridgeDesc {
   // One item's part is found by the item it is shown for (see codeItemMarks in the generator).
   if (isCodePart(state, ref)) {
     const placement = ref.instancePath[ref.instancePath.length - 1];
-    const desc: BridgeDesc = { ctx: ctxOf({ ...ref, instancePath: ref.instancePath.slice(0, -1) }), node: placement, items: '', part: ref.partId };
+    const desc: BridgeDesc = {
+      ctx: ctxOf({ ...ref, instancePath: ref.instancePath.slice(0, -1) }),
+      node: placement,
+      items: '',
+      part: ref.partId
+    };
     if (ref.itemPath?.length) desc.partItem = ref.itemPath.map(encodeItemId).join(',');
     return desc;
   }
@@ -132,7 +157,7 @@ export function descOf(state: ProjectState, ref: ElementRef): BridgeDesc {
   let nodeId = ref.nodeId;
   // A definition that places itself at its root (refused by validation) stops at the second visit.
   const seen = new Set<string>();
-  for (let n = nodeAt(state, ref); n?.kind === 'instance'; ) {
+  for (let n = nodeAt(state, ref); n?.kind === 'instance';) {
     const def = own(state.components, n.definitionId);
     const root = def?.kind === 'managed' ? def.tree?.rootIds[0] : undefined;
     if (!def?.tree || !root || seen.has(def.id)) break;
@@ -158,7 +183,10 @@ export function designCtx(state: ProjectState, ref: ElementRef): string {
 const own = <T>(map: Record<string, T>, key: string): T | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
 
 /** Resolve the definition and node a reference points at. */
-export function resolveRef(state: ProjectState, ref: ElementRef): { tree?: NodeTree; node?: GraphNode; def?: ComponentDefinition; instance?: InstanceNode } {
+export function resolveRef(
+  state: ProjectState,
+  ref: ElementRef
+): { tree?: NodeTree; node?: GraphNode; def?: ComponentDefinition; instance?: InstanceNode } {
   const ownerTree = treeFor(state, ref.owner);
   if (!ownerTree) return {};
   if (!ref.instancePath.length) return { tree: ownerTree, node: own(ownerTree.nodes, ref.nodeId) };
@@ -202,7 +230,11 @@ export function placedFeedRows(
     if (ENTRY_QUERY_PROPS.some(bound)) {
       // A pin read from each entry can be any of its entries, whatever the category and tag.
       const pinRead = bound('entry');
-      const widened = { category: bound('category') || pinRead ? '' : query.category, tag: bound('tag') || pinRead ? '' : query.tag, ...(query.entry ? { entry: query.entry } : {}) };
+      const widened = {
+        category: bound('category') || pinRead ? '' : query.category,
+        tag: bound('tag') || pinRead ? '' : query.tag,
+        ...(query.entry ? { entry: query.entry } : {})
+      };
       const ids = bound('collection') ? Object.keys(state.collections ?? {}).sort() : [query.collection];
       return ids.flatMap((collection) => feedRows(state, { feed: 'entries' }, { entry, query: { collection, ...widened } }));
     }
@@ -213,7 +245,13 @@ export function placedFeedRows(
 }
 
 /** What a layout's placement `nodeId` chose, as the layout is shown on entry `entryId`: its reads of the entry read for it. */
-export function sampleQuery(state: ProjectState, collectionId: string, entryId: string, nodeId: string, properties: Record<string, PropSchema>) {
+export function sampleQuery(
+  state: ProjectState,
+  collectionId: string,
+  entryId: string,
+  nodeId: string,
+  properties: Record<string, PropSchema>
+) {
   const collection = own(state.collections ?? {}, collectionId);
   const entry = collection ? own(collection.entries, entryId) : undefined;
   if (!collection || !entry) return undefined;
@@ -243,7 +281,8 @@ function decodeItemId(segment: string): string {
 function refFromDesc(state: ProjectState, d: BridgeDesc): ElementRef | null {
   const p = parseCtx(d.ctx);
   if (!p) return null;
-  if (d.part !== undefined) return codePartRef(state, p.owner, p.path, d.node, d.part, d.partItem ? d.partItem.split(',').map(decodeItemId) : []);
+  if (d.part !== undefined)
+    return codePartRef(state, p.owner, p.path, d.node, d.part, d.partItem ? d.partItem.split(',').map(decodeItemId) : []);
   const ref: ElementRef = { owner: p.owner, instancePath: p.path, nodeId: d.node };
   if (d.items) ref.itemPath = d.items.split(',').map(decodeItemId);
   if (d.slot !== undefined) {
@@ -267,7 +306,8 @@ export function clickTargetIn(state: ProjectState, chain: BridgeDesc[]): boolean
   if (!target || !refExists(state, target)) return false;
   // One repeated item of a list further in than a placement's own, whose items refExists does not read: it may be one
   // the save removed.
-  if (target.itemPath?.length && (target.owner.kind === 'component' ? target.instancePath.length > 0 : target.instancePath.length !== 1)) return false;
+  if (target.itemPath?.length && (target.owner.kind === 'component' ? target.instancePath.length > 0 : target.instancePath.length !== 1))
+    return false;
   const around = ancestry(state, target);
   const bare = (owner: OwnerRef, instancePath: string[], nodeId: string) => refKey({ owner, instancePath, nodeId });
   // An empty slot's box is inside its own placement, whose parts the chain goes on through.
@@ -287,7 +327,10 @@ export function clickTargetIn(state: ProjectState, chain: BridgeDesc[]): boolean
  * The slot a reference names (see ElementRef.slot): one its placement's component declares, on a placement in the
  * owner's own tree, with the label the slot is shown by. Null for any other reference.
  */
-export function placedSlot(state: ProjectState, ref: ElementRef | null | undefined): { instance: InstanceNode; def: ComponentDefinition; slot: string; label: string } | null {
+export function placedSlot(
+  state: ProjectState,
+  ref: ElementRef | null | undefined
+): { instance: InstanceNode; def: ComponentDefinition; slot: string; label: string } | null {
   if (!ref || ref.slot === undefined || ref.instancePath.length || ref.partId) return null;
   const node = own(treeFor(state, ref.owner)?.nodes ?? {}, ref.nodeId);
   const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
@@ -310,7 +353,14 @@ export function withoutSlot(ref: ElementRef): ElementRef {
  * picked in. Null for anything else: a part it does not declare, its root (the placement itself), a code component
  * placed inside another component's design, whose parts that placement styles, or an item its list no longer shows.
  */
-function codePartRef(state: ProjectState, owner: OwnerRef, path: string[], placementId: string, partId: string, items: string[] = []): ElementRef | null {
+function codePartRef(
+  state: ProjectState,
+  owner: OwnerRef,
+  path: string[],
+  placementId: string,
+  partId: string,
+  items: string[] = []
+): ElementRef | null {
   if (path.length || partId === 'root') return null;
   const placement = own(treeFor(state, owner)?.nodes ?? {}, placementId);
   const def = placement?.kind === 'instance' ? own(state.components, placement.definitionId) : undefined;
@@ -388,13 +438,20 @@ export function codeTextFollowsPage(state: ProjectState, t: CodeTextTarget): boo
   if (placement?.kind !== 'instance' || schema?.type !== 'list' || !schema.pageTeaser) return false;
   const props = (placement.props ?? {}) as Record<string, unknown>;
   const items = Object.hasOwn(props, t.prop) ? props[t.prop] : schema.default;
-  const item = Array.isArray(items) ? (items.find((it) => (it as { id?: unknown } | null)?.id === t.itemId) as Record<string, unknown> | undefined) : undefined;
+  const item = Array.isArray(items)
+    ? (items.find((it) => (it as { id?: unknown } | null)?.id === t.itemId) as Record<string, unknown> | undefined)
+    : undefined;
   return !!item && followsPage(item[t.field]) && inheritedValue(state, schema, item, t.field) !== undefined;
 }
 
 /** The descriptor the page finds a code placement's marked text by again. */
 export function codeTextDesc(t: CodeTextTarget): BridgeDesc {
-  return { ctx: `${t.owner.kind}:${t.owner.id}`, node: t.nodeId, items: '', bind: codeTextValue(t.field === undefined ? t.prop : `${t.prop}.${t.field}`, t.itemId) };
+  return {
+    ctx: `${t.owner.kind}:${t.owner.id}`,
+    node: t.nodeId,
+    items: '',
+    bind: codeTextValue(t.field === undefined ? t.prop : `${t.prop}.${t.field}`, t.itemId)
+  };
 }
 
 /**
@@ -413,11 +470,21 @@ export function isCodePart(state: ProjectState, ref: ElementRef | null | undefin
  * Whether a code placement's part is shown for the one item `itemPath` names: the part repeats over a list that has it.
  * A list connected to a collection shows entries, each named by its entry's ID (#3018).
  */
-function codeItemShown(state: ProjectState, owner: OwnerRef, def: ComponentDefinition, inst: InstanceNode, partId: string, itemPath: string[]): boolean {
+function codeItemShown(
+  state: ProjectState,
+  owner: OwnerRef,
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  partId: string,
+  itemPath: string[]
+): boolean {
   const list = itemPath.length === 1 ? repeatedPartList(def, partId) : undefined;
   if (!list) return false;
   if (!Object.hasOwn(inst.listSources ?? {}, list)) return placementItems(def, inst, list).some((i) => i.id === itemPath[0]);
-  return (connectedListItems(state, def, inst, list, layoutPlace(owner)) ?? []).some((i) => i.id === itemPath[0]) || layoutMayShow(state, owner, def, inst, list).includes(itemPath[0]);
+  return (
+    (connectedListItems(state, def, inst, list, layoutPlace(owner)) ?? []).some((i) => i.id === itemPath[0]) ||
+    layoutMayShow(state, owner, def, inst, list).includes(itemPath[0])
+  );
 }
 
 /**
@@ -428,7 +495,11 @@ function codeItemShown(state: ProjectState, owner: OwnerRef, def: ComponentDefin
 export function boundaryOf(state: ProjectState, ref: ElementRef): ElementRef {
   let b = ref;
   while (b.instancePath.length && resolveRef(state, b).def?.tree?.rootIds[0] === b.nodeId) {
-    const next: ElementRef = { owner: b.owner, instancePath: b.instancePath.slice(0, -1), nodeId: b.instancePath[b.instancePath.length - 1] };
+    const next: ElementRef = {
+      owner: b.owner,
+      instancePath: b.instancePath.slice(0, -1),
+      nodeId: b.instancePath[b.instancePath.length - 1]
+    };
     if (ref.itemPath?.length) next.itemPath = ref.itemPath;
     const partId = next.instancePath.length ? partIdFor(resolveRef(state, next).def, next.nodeId) : undefined;
     if (partId) next.partId = partId;
@@ -446,7 +517,10 @@ export function boundaryOf(state: ProjectState, ref: ElementRef): ElementRef {
  * in Content mode.
  * Canvas, Layers and the inspector all ask this, so the command is offered on the same things everywhere.
  */
-export function createComponentTarget(snap: { state: ProjectState; readOnly?: unknown; workspaceKey?: string | null } | null | undefined, ref: ElementRef | null): ElementRef | null {
+export function createComponentTarget(
+  snap: { state: ProjectState; readOnly?: unknown; workspaceKey?: string | null } | null | undefined,
+  ref: ElementRef | null
+): ElementRef | null {
   if (!snap || !ref || snap.readOnly || ref.instancePath.length || ref.slot !== undefined || ref.owner.kind === 'shell') return null;
   // Content mode (#2403) protects how the site is built: the project would refuse the change, so it is not offered.
   if (contentModeOn(snap.state) && !isRemoteOpening(snap.workspaceKey)) return null;
@@ -462,7 +536,11 @@ export function createComponentTarget(snap: { state: ProjectState; readOnly?: un
   if (node.kind === 'instance') {
     const def = own(state.components, node.definitionId);
     const declared = def?.slots ?? {};
-    if (!configuredThemeSection(state, def) && !Object.entries(node.slots ?? {}).some(([slot, ids]) => Object.hasOwn(declared, slot) && ids.length > 0)) return null;
+    if (
+      !configuredThemeSection(state, def) &&
+      !Object.entries(node.slots ?? {}).some(([slot, ids]) => Object.hasOwn(declared, slot) && ids.length > 0)
+    )
+      return null;
   }
   return { owner: ref.owner, instancePath: [], nodeId: node.id };
 }
@@ -475,7 +553,14 @@ export function createComponentTarget(snap: { state: ProjectState; readOnly?: un
  * already, a theme's design can be made unique, and a theme's block goes inside a layout, not on its own.
  */
 export function configuredThemeSection(state: ProjectState, def: ComponentDefinition | undefined): boolean {
-  return !!def && def.owner === 'theme' && def.kind === 'code' && def.category !== 'shell' && !Object.keys(def.slots ?? {}).length && definitionRole(state, def.id) === 'section';
+  return (
+    !!def &&
+    def.owner === 'theme' &&
+    def.kind === 'code' &&
+    def.category !== 'shell' &&
+    !Object.keys(def.slots ?? {}).length &&
+    definitionRole(state, def.id) === 'section'
+  );
 }
 
 /**
@@ -501,13 +586,26 @@ export function inspectionRef(state: ProjectState, d: InspectionDesc): Inspectio
     if (def?.kind === 'code' && typeof d.part === 'string') {
       const itemPath = d.partItem ? d.partItem.split(',').map(decodeItemId) : [];
       const codeRef = codePartRef(state, ref.owner, [], ref.nodeId, d.part, itemPath);
-      if (codeRef) return { owner: ref.owner, nodeId: ref.nodeId, partId: d.part, ...(itemPath.length ? { itemId: itemPath.at(-1) } : {}), ...(d.inside ? { match: 'nearest-part' } : {}) };
+      if (codeRef)
+        return {
+          owner: ref.owner,
+          nodeId: ref.nodeId,
+          partId: d.part,
+          ...(itemPath.length ? { itemId: itemPath.at(-1) } : {}),
+          ...(d.inside ? { match: 'nearest-part' } : {})
+        };
     }
     const rootPart = def?.kind === 'managed' && def.tree ? partIdFor(def, def.tree.rootIds[0]) : undefined;
     const alias = rootPart && rootPart !== 'root' ? { partId: rootPart } : {};
     // Markup inside a code component is the placement's as a whole; inside a design's root, that root part's; inside
     // another node (a link in rich text), that node's.
-    if (d.inside) return { owner: ref.owner, nodeId: ref.nodeId, ...alias, match: node?.kind !== 'instance' ? 'container' : def?.kind === 'managed' ? 'nearest-part' : 'placement' };
+    if (d.inside)
+      return {
+        owner: ref.owner,
+        nodeId: ref.nodeId,
+        ...alias,
+        match: node?.kind !== 'instance' ? 'container' : def?.kind === 'managed' ? 'nearest-part' : 'placement'
+      };
     return { owner: ref.owner, nodeId: ref.nodeId, ...alias };
   }
   const placementId = ref.instancePath[0];
@@ -527,15 +625,32 @@ export function inspectionRef(state: ProjectState, d: InspectionDesc): Inspectio
   if (projectDesign && !direct && ref.instancePath.length === 2) {
     const innerDef = resolveRef(state, ref).def;
     const innerPart = innerDef?.tree ? nearestPart(innerDef, ref.nodeId) : undefined;
-    if (innerPart) definition = { owner: { kind: 'component', id: def.id }, nodeId: inner, partId: innerPart, ...(innerPart !== partIdFor(innerDef, ref.nodeId) || d.inside ? { match: 'nearest-part' as const } : {}) };
+    if (innerPart)
+      definition = {
+        owner: { kind: 'component', id: def.id },
+        nodeId: inner,
+        partId: innerPart,
+        ...(innerPart !== partIdFor(innerDef, ref.nodeId) || d.inside ? { match: 'nearest-part' as const } : {})
+      };
   } else if (projectDesign && placedThere?.kind === 'instance' && partId !== partIdFor(def, inner)) {
     // The root of a component placed there (its boundary), which the design does not expose as a part of its own.
     const placedDef = own(state.components, placedThere.definitionId);
     const rootPart = placedDef?.kind === 'managed' && placedDef.tree ? partIdFor(placedDef, placedDef.tree.rootIds[0]) : undefined;
-    definition = { owner: { kind: 'component', id: def.id }, nodeId: inner, ...(rootPart && rootPart !== 'root' ? { partId: rootPart } : {}), ...(d.inside ? { match: 'placement' as const } : {}) };
+    definition = {
+      owner: { kind: 'component', id: def.id },
+      nodeId: inner,
+      ...(rootPart && rootPart !== 'root' ? { partId: rootPart } : {}),
+      ...(d.inside ? { match: 'placement' as const } : {})
+    };
   }
   if (!partId) return { owner: ref.owner, nodeId: placementId, match: 'placement', ...(definition ? { definition } : {}) };
-  const out: InspectionRef = { owner: ref.owner, nodeId: placementId, partId, ...(nearest ? { match: 'nearest-part' as const } : {}), ...(definition ? { definition } : {}) };
+  const out: InspectionRef = {
+    owner: ref.owner,
+    nodeId: placementId,
+    partId,
+    ...(nearest ? { match: 'nearest-part' as const } : {}),
+    ...(definition ? { definition } : {})
+  };
   // The list item the part is shown for. Only an element of the placement's own design carries that design's items
   // (one inside a component placed there carries that component's own), outermost first; a part styled one item at
   // a time sits inside exactly one list, so its item is the first. A part outside every list, or inside several,
@@ -565,7 +680,11 @@ function inRepeat(def: ComponentDefinition, nodeId: string): boolean {
 function nearestPart(def: ComponentDefinition, nodeId: string): string | undefined {
   let partId = partIdFor(def, nodeId);
   const seen = new Set<string>();
-  for (let at = def.tree && findParent(def.tree, nodeId); !partId && at?.parentId && !seen.has(at.parentId); at = findParent(def.tree!, at.parentId)) {
+  for (
+    let at = def.tree && findParent(def.tree, nodeId);
+    !partId && at?.parentId && !seen.has(at.parentId);
+    at = findParent(def.tree!, at.parentId)
+  ) {
     seen.add(at.parentId);
     partId = partIdFor(def, at.parentId);
   }
@@ -627,7 +746,8 @@ function ancestry(state: ProjectState, ref: ElementRef): Set<string> {
     const path = ref.instancePath.slice(0, i);
     add(path, ref.instancePath[i]);
     // Inside a component, the containers between its root and the next component (or the target) count too.
-    const tree = i === 0 ? treeFor(state, ref.owner) : resolveRef(state, { owner: ref.owner, instancePath: path, nodeId: ref.instancePath[i] }).tree;
+    const tree =
+      i === 0 ? treeFor(state, ref.owner) : resolveRef(state, { owner: ref.owner, instancePath: path, nodeId: ref.instancePath[i] }).tree;
     if (tree) for (let p = findParent(tree, ref.instancePath[i]); p?.parentId; p = findParent(tree, p.parentId)) add(path, p.parentId);
   }
   const inner = resolveRef(state, ref).tree;
@@ -667,14 +787,23 @@ export function selectionFromChain(state: ProjectState, chain: BridgeDesc[], cur
   }
   // A component's part that wraps content placed in its slot (a Section's inner container around a Card) is
   // not a step of its own: the click goes from the Section to what was placed in it.
-  levels = levels.filter((l, i) => !levels.slice(i + 1).some((m) => m.owner.kind === l.owner.kind && m.owner.id === l.owner.id && m.instancePath.length < l.instancePath.length));
+  levels = levels.filter(
+    (l, i) =>
+      !levels
+        .slice(i + 1)
+        .some((m) => m.owner.kind === l.owner.kind && m.owner.id === l.owner.id && m.instancePath.length < l.instancePath.length)
+  );
   // Nor is a component's layout part (a hero's Container, a Grid, a row of Actions) around what was clicked: the
   // click goes on to the content in it. A click on the part's own space, with nothing inside it under the
   // pointer, still selects it, and each repeated item (a Card) stays a step of its own.
   levels = levels.filter((l, i) => i === levels.length - 1 || !layoutPart(state, l));
   if (!levels.length) return boundaryOf(state, refs[0]);
   // The pointer on an empty container's frame: the innermost element under it is that container, on the page itself.
-  const onFrame = refs[0] === chainRefs[0] && refs[0].owner.kind === 'page' && !refs[0].instancePath.length && isEmptyLayout(resolveRef(state, refs[0]).node);
+  const onFrame =
+    refs[0] === chainRefs[0] &&
+    refs[0].owner.kind === 'page' &&
+    !refs[0].instancePath.length &&
+    isEmptyLayout(resolveRef(state, refs[0]).node);
   if (deep || onFrame) return levels[levels.length - 1];
   if (current) {
     const around = ancestry(state, current);
@@ -692,7 +821,11 @@ export function refLabel(state: ProjectState, ref: ElementRef): string {
   if (r.def && ref.partId) return r.def.parts[ref.partId]?.label ?? 'Part';
   if (!r.node) return 'Element';
   // A node of a component's own design names its slot by the design's label, as one inside a placement does.
-  return displayName(state, r.node, r.def ?? (ref.owner.kind === 'component' && !ref.instancePath.length ? own(state.components, ref.owner.id) : undefined));
+  return displayName(
+    state,
+    r.node,
+    r.def ?? (ref.owner.kind === 'component' && !ref.instancePath.length ? own(state.components, ref.owner.id) : undefined)
+  );
 }
 
 /**
@@ -703,7 +836,8 @@ export function keepPagesValid(state: ProjectState, pageId: string | null, defin
   const valid = (id: string | null | undefined): id is string => !!id && Object.hasOwn(state.pages, id);
   return {
     pageId: valid(pageId) ? pageId : state.site.homePageId,
-    definitionMode: definitionMode && !valid(definitionMode.returnPageId) ? { ...definitionMode, returnPageId: state.site.homePageId } : definitionMode
+    definitionMode:
+      definitionMode && !valid(definitionMode.returnPageId) ? { ...definitionMode, returnPageId: state.site.homePageId } : definitionMode
   };
 }
 
@@ -732,7 +866,13 @@ function allTrees(state: ProjectState): NodeTree[] {
  */
 function selectableItemIds(state: ProjectState, ref: ElementRef, r: ReturnType<typeof resolveRef>): string[] | undefined {
   const design = ref.owner.kind === 'component';
-  const def = design ? (ref.instancePath.length ? undefined : own(state.components, ref.owner.id)) : ref.instancePath.length === 1 ? r.def : undefined;
+  const def = design
+    ? ref.instancePath.length
+      ? undefined
+      : own(state.components, ref.owner.id)
+    : ref.instancePath.length === 1
+      ? r.def
+      : undefined;
   if (!def || (!design && !r.instance)) return undefined;
   const list = listPropFor(def, ref.nodeId);
   const schema = list ? own(def.properties, list) : undefined;
@@ -742,7 +882,9 @@ function selectableItemIds(state: ProjectState, ref: ElementRef, r: ReturnType<t
   if (connected) return [...connected.map((row) => row.id as string), ...layoutMayShow(state, ref.owner, def, r.instance!, list)];
   if (schema.feed) {
     if (design) return undefined;
-    return placedFeedRows(state, schema, ref.owner, def.properties, r.instance!.props as Record<string, unknown>).map((row) => row.id as string);
+    return placedFeedRows(state, schema, ref.owner, def.properties, r.instance!.props as Record<string, unknown>).map(
+      (row) => row.id as string
+    );
   }
   const stored = (n: InstanceNode) => {
     const v = own(n.props as Record<string, unknown>, list);
@@ -771,7 +913,14 @@ export function refExists(state: ProjectState, ref: ElementRef): boolean {
   const r = resolveRef(state, ref);
   // A code component has no tree: its parts are the ones its contract declares, and one item of a list it declares a
   // part repeats over.
-  if (!r.node) return !!r.instance && r.def?.kind === 'code' && !!ref.partId && own(r.def.parts, ref.partId)?.nodeId === ref.nodeId && (!ref.itemPath?.length || codeItemShown(state, ref.owner, r.def, r.instance, ref.partId, ref.itemPath));
+  if (!r.node)
+    return (
+      !!r.instance &&
+      r.def?.kind === 'code' &&
+      !!ref.partId &&
+      own(r.def.parts, ref.partId)?.nodeId === ref.nodeId &&
+      (!ref.itemPath?.length || codeItemShown(state, ref.owner, r.def, r.instance, ref.partId, ref.itemPath))
+    );
   if (r.node.kind === 'instance' && !own(state.components, r.node.definitionId)) return false;
   // A part is named by the component it belongs to: the one placed, or the one edited everywhere.
   const partOf = ref.instancePath.length ? r.def : ref.owner.kind === 'component' ? own(state.components, ref.owner.id) : undefined;
@@ -789,7 +938,11 @@ export function refExists(state: ProjectState, ref: ElementRef): boolean {
  * and the same part in every item of that list, which the selection chip's Previous and Next item step through (see
  * stepItem). Items further out stay as they are. Naming another item never changes the list.
  */
-export function itemStep(state: ProjectState, ref: ElementRef, sample?: { entryId: string | null }): { n: number; count: number; parts: Array<ElementRef | null> } | null {
+export function itemStep(
+  state: ProjectState,
+  ref: ElementRef,
+  sample?: { entryId: string | null }
+): { n: number; count: number; parts: Array<ElementRef | null> } | null {
   const path = ref.itemPath ?? [];
   const itemId = path[path.length - 1];
   if (!itemId || !ref.instancePath.length) return null;
@@ -810,12 +963,20 @@ export function itemStep(state: ProjectState, ref: ElementRef, sample?: { entryI
   const schema = own(placed[k].def.properties ?? {}, key) as ListProp;
   let list: unknown;
   // A list connected to a collection steps through the entries it shows (on the page itself, where it is placed).
-  const connected = k === 0 ? connectedListItems(state, placed[0].def, placed[0].node, key, layoutPlace(ref.owner, sample?.entryId)) : undefined;
+  const connected =
+    k === 0 ? connectedListItems(state, placed[0].def, placed[0].node, key, layoutPlace(ref.owner, sample?.entryId)) : undefined;
   if (connected) list = connected;
   else if (schema.feed) {
     // A computed list's rows are the pages it shows where it is placed: known only for a placement on the page itself.
     if (k > 0) return null;
-    list = placedFeedRows(state, schema, ref.owner, placed[0].def.properties, placed[0].props, ref.owner.kind === 'template' && sample ? { entryId: sample.entryId, nodeId: ref.instancePath[0] } : undefined);
+    list = placedFeedRows(
+      state,
+      schema,
+      ref.owner,
+      placed[0].def.properties,
+      placed[0].props,
+      ref.owner.kind === 'template' && sample ? { entryId: sample.entryId, nodeId: ref.instancePath[0] } : undefined
+    );
   } else {
     // A list passed down from the component around it is read where it is set.
     let at = k;
@@ -850,7 +1011,12 @@ export function itemStep(state: ProjectState, ref: ElementRef, sample?: { entryI
  * way the page shows it in. `shown` says whether the page shows the part in an item (undefined while unknown, which
  * counts as shown): a rule can hide it in some (a button whose link is left empty). Null at either end: never wraps.
  */
-export function stepItem(parts: Array<ElementRef | null>, n: number, dir: -1 | 1, shown?: ReadonlyArray<boolean | undefined>): ElementRef | null {
+export function stepItem(
+  parts: Array<ElementRef | null>,
+  n: number,
+  dir: -1 | 1,
+  shown?: ReadonlyArray<boolean | undefined>
+): ElementRef | null {
   for (let i = n - 1 + dir; i >= 0 && i < parts.length; i += dir) if (parts[i] && shown?.[i] !== false) return parts[i];
   return null;
 }
@@ -864,7 +1030,10 @@ type View = { pageId: string | null; selection: ElementRef | null; definitionMod
  * component edited everywhere that has gone (its copy undone) ends that mode, back on the page it was entered from.
  * `selection` is in the result only when it changes, so a selection that still holds is kept as it is.
  */
-export function keepViewValid(state: ProjectState, view: View): { pageId: string; definitionMode: DefinitionMode; selection?: null; templateMode?: TemplateMode | null } {
+export function keepViewValid(
+  state: ProjectState,
+  view: View
+): { pageId: string; definitionMode: DefinitionMode; selection?: null; templateMode?: TemplateMode | null } {
   // A collection's layout whose collection went closes, and one whose entry went is shown on another. While one is
   // open, `templateMode` is always in the result, so the page shown changing under it (an Undo took the page away and
   // Home is shown) never closes it.
@@ -897,15 +1066,23 @@ export function shellReach(state: ProjectState, part: string, pageId: string | n
 }
 
 /** "a", "a and b", "a, b and c". */
-const inWords = (items: string[]) => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const inWords = (items: string[]) =>
+  items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
 /**
  * The pages a shared header or footer shows on, by name in site order: `text` names up to `max` of them and counts
  * the rest ("Home, About and 4 more"), and `all` names every one, for a tooltip. A draft is marked, since the
  * website leaves it out; a page without a title goes by its address.
  */
-export function shellPageNames(state: ProjectState, part: string, max = 5, nodeId?: string): { text: string; all: string; listed: string[] } {
-  const names = isShellPart(part) ? pagesShowing(state, part, nodeId).map((p) => `${p.title?.trim() || p.route}${isDraftPage(state, p) ? ' (draft)' : ''}`) : [];
+export function shellPageNames(
+  state: ProjectState,
+  part: string,
+  max = 5,
+  nodeId?: string
+): { text: string; all: string; listed: string[] } {
+  const names = isShellPart(part)
+    ? pagesShowing(state, part, nodeId).map((p) => `${p.title?.trim() || p.route}${isDraftPage(state, p) ? ' (draft)' : ''}`)
+    : [];
   const listed = names.length > max ? [...names.slice(0, max - 1), `${names.length - max + 1} more`] : names;
   return { text: inWords(listed), all: inWords(names), listed };
 }
@@ -962,7 +1139,7 @@ export function breadcrumb(state: ProjectState, ref: ElementRef): Crumb[] {
     const res = resolveRef(state, r);
     // A part is named by its component; anything else as Layers names it (in the component being edited
     // everywhere, within that component: the settings its text shows, say).
-    const part = res.def && r.partId ? res.def.parts[r.partId]?.label ?? 'Part' : undefined;
+    const part = res.def && r.partId ? (res.def.parts[r.partId]?.label ?? 'Part') : undefined;
     const l = part
       ? { label: part, full: `${part}, part of ${res.def!.name}` }
       : res.node
@@ -972,12 +1149,21 @@ export function breadcrumb(state: ProjectState, ref: ElementRef): Crumb[] {
     const def = res.node?.kind === 'instance' ? own(state.components, res.node.definitionId) : undefined;
     if (!def) return { label: l.label, full: l.full, ref: r };
     const custom = def.owner === 'project';
-    return { label: l.label, full: `${l.full}, ${custom ? 'component made in this project' : 'component'}`, ref: r, component: custom ? 'custom' : 'theme' };
+    return {
+      label: l.label,
+      full: `${l.full}, ${custom ? 'component made in this project' : 'component'}`,
+      ref: r,
+      component: custom ? 'custom' : 'theme'
+    };
   };
   const ownerTree = treeFor(state, ref.owner);
   const anchor = ref.instancePath[0] ?? ref.nodeId;
   // While a component is edited everywhere, its first crumb is the component's overview and the next its root.
-  if (ownerTree) for (const a of ancestorsIn(ownerTree, anchor)) out.push(crumb({ owner: ref.owner, instancePath: [], nodeId: a.id, ...(ref.instancePath.length ? {} : itemsFor(ref.itemPath, a.outside)) }));
+  if (ownerTree)
+    for (const a of ancestorsIn(ownerTree, anchor))
+      out.push(
+        crumb({ owner: ref.owner, instancePath: [], nodeId: a.id, ...(ref.instancePath.length ? {} : itemsFor(ref.itemPath, a.outside)) })
+      );
   for (let i = 0; i < ref.instancePath.length; i++) {
     // A component placed inside another is reachable as that one's part, and only when it is one.
     const boundary: ElementRef = { owner: ref.owner, instancePath: ref.instancePath.slice(0, i), nodeId: ref.instancePath[i] };
@@ -994,7 +1180,15 @@ export function breadcrumb(state: ProjectState, ref: ElementRef): Crumb[] {
     for (const a of ancestorsIn(inner, next)) {
       const partId = partIdFor(res.def, a.id);
       if (!partId || a.id === inner.rootIds[0]) continue;
-      out.push(crumb({ owner: ref.owner, instancePath: ref.instancePath.slice(0, i + 1), nodeId: a.id, partId, ...(last ? itemsFor(ref.itemPath, a.outside) : {}) }));
+      out.push(
+        crumb({
+          owner: ref.owner,
+          instancePath: ref.instancePath.slice(0, i + 1),
+          nodeId: a.id,
+          partId,
+          ...(last ? itemsFor(ref.itemPath, a.outside) : {})
+        })
+      );
     }
   }
   // A slot of a placement: the placement, then the slot in it.
@@ -1040,19 +1234,31 @@ export function inDefinition(ref: ElementRef | null | undefined, definitionId: s
  * part of a component placed in the design (its row under that component in Layers), or the overview (nothing
  * selected, or something outside the design).
  */
-export function definitionView(state: ProjectState, definitionId: string, ref: ElementRef | null): { kind: 'node'; node: GraphNode } | { kind: 'nested-part'; def: ComponentDefinition; instance: InstanceNode; node: GraphNode } | { kind: 'overview' } {
+export function definitionView(
+  state: ProjectState,
+  definitionId: string,
+  ref: ElementRef | null
+):
+  | { kind: 'node'; node: GraphNode }
+  | { kind: 'nested-part'; def: ComponentDefinition; instance: InstanceNode; node: GraphNode }
+  | { kind: 'overview' } {
   if (!ref || !inDefinition(ref, definitionId)) return { kind: 'overview' };
   const r = resolveRef(state, ref);
   if (!r.node) return { kind: 'overview' };
   if (!ref.instancePath.length) return { kind: 'node', node: r.node };
   // One level in, through a managed component: deeper parts belong to that component's own design.
-  if (ref.instancePath.length === 1 && r.instance && r.def?.kind === 'managed') return { kind: 'nested-part', def: r.def, instance: r.instance, node: r.node };
+  if (ref.instancePath.length === 1 && r.instance && r.def?.kind === 'managed')
+    return { kind: 'nested-part', def: r.def, instance: r.instance, node: r.node };
   return { kind: 'overview' };
 }
 
 /** The component's own reference for a reference made through one of its placements (and that placement);
  *  null when the reference is not inside a placement of the component. */
-export function toDefinitionRef(state: ProjectState, definitionId: string, ref: ElementRef): { ref: ElementRef; placement: ElementRef } | null {
+export function toDefinitionRef(
+  state: ProjectState,
+  definitionId: string,
+  ref: ElementRef
+): { ref: ElementRef; placement: ElementRef } | null {
   if (inDefinition(ref, definitionId)) return null;
   const isPlacement = (instancePath: string[], nodeId: string) => {
     const n = resolveRef(state, { owner: ref.owner, instancePath, nodeId }).node;
@@ -1061,7 +1267,11 @@ export function toDefinitionRef(state: ProjectState, definitionId: string, ref: 
   const owner = { kind: 'component' as const, id: definitionId };
   const root = state.components[definitionId]?.tree?.rootIds[0];
   // The placement itself stands for the whole component.
-  if (root && isPlacement(ref.instancePath, ref.nodeId)) return { ref: { owner, instancePath: [], nodeId: root }, placement: { owner: ref.owner, instancePath: ref.instancePath, nodeId: ref.nodeId } };
+  if (root && isPlacement(ref.instancePath, ref.nodeId))
+    return {
+      ref: { owner, instancePath: [], nodeId: root },
+      placement: { owner: ref.owner, instancePath: ref.instancePath, nodeId: ref.nodeId }
+    };
   for (let k = ref.instancePath.length - 1; k >= 0; k--) {
     if (!isPlacement(ref.instancePath.slice(0, k), ref.instancePath[k])) continue;
     // A component placed inside the edited one is one of its nodes too: it is picked whole.
@@ -1080,7 +1290,11 @@ export function toDefinitionRef(state: ProjectState, definitionId: string, ref: 
 
 /** What a click on the canvas picks while editing a component everywhere: the innermost of the component's
  *  own nodes under the pointer (every node of the design can be picked), or null outside the component. */
-export function definitionPick(state: ProjectState, definitionId: string, chain: BridgeDesc[]): { ref: ElementRef; placement: ElementRef } | null {
+export function definitionPick(
+  state: ProjectState,
+  definitionId: string,
+  chain: BridgeDesc[]
+): { ref: ElementRef; placement: ElementRef } | null {
   // A placement's slot is filled on its page, not in the design edited everywhere.
   chain = chain.filter((d) => d.slot === undefined);
   for (const [i, d] of chain.entries()) {
@@ -1141,7 +1355,12 @@ export function studioRef(state: ProjectState, definitionId: string, ref: Elemen
   const def = own(state.components, definitionId);
   const list = def ? listPropFor(def, ref.nodeId) : undefined;
   const schema = def && list ? own(def.properties, list) : undefined;
-  const shown = itemId !== undefined && schema?.type === 'list' && !schema.feed && (idsOf(schema.default) ?? []).includes(itemId) && refExists(state, ref);
+  const shown =
+    itemId !== undefined &&
+    schema?.type === 'list' &&
+    !schema.feed &&
+    (idsOf(schema.default) ?? []).includes(itemId) &&
+    refExists(state, ref);
   if (shown) return ref;
   const out = { ...ref };
   delete out.itemPath;
@@ -1212,7 +1431,8 @@ export function placementsOn(state: ProjectState, definitionId: string, pageId: 
   const out: ElementRef[] = [];
   for (const owner of owners) {
     const tree = treeFor(state, owner);
-    for (const n of Object.values(tree?.nodes ?? {})) if (n.kind === 'instance' && n.definitionId === definitionId) out.push({ owner, instancePath: [], nodeId: n.id });
+    for (const n of Object.values(tree?.nodes ?? {}))
+      if (n.kind === 'instance' && n.definitionId === definitionId) out.push({ owner, instancePath: [], nodeId: n.id });
   }
   return out;
 }
@@ -1239,7 +1459,9 @@ export function followsPageAt(state: ProjectState, ref: ElementRef, bound: unkno
   const props = (r.instance?.props ?? {}) as Record<string, unknown>;
   const items = Object.hasOwn(props, list!) ? props[list!] : schema.default;
   const itemId = ref.itemPath?.[ref.itemPath.length - 1];
-  const item = Array.isArray(items) ? (items.find((it) => (it as { id?: unknown } | null)?.id === itemId) as Record<string, unknown> | undefined) : undefined;
+  const item = Array.isArray(items)
+    ? (items.find((it) => (it as { id?: unknown } | null)?.id === itemId) as Record<string, unknown> | undefined)
+    : undefined;
   return !!item && followsPage(item[bound.$item]) && inheritedValue(state, schema, item, bound.$item) !== undefined;
 }
 
@@ -1260,7 +1482,8 @@ export function shownValue(state: ProjectState, ref: ElementRef, bound: unknown)
   if (!isBinding(bound)) return bound;
   const r = resolveRef(state, ref);
   const props = (r.instance?.props ?? {}) as Record<string, unknown>;
-  if ('$prop' in bound) return propBindingValue(props[bound.$prop] ?? (r.def?.properties[bound.$prop] as { default?: unknown } | undefined)?.default, bound);
+  if ('$prop' in bound)
+    return propBindingValue(props[bound.$prop] ?? (r.def?.properties[bound.$prop] as { default?: unknown } | undefined)?.default, bound);
   // An entry's field shows the entry previewed, which the canvas shows; it is never typed where it shows.
   if (!('$item' in bound)) return undefined;
   const list = r.def ? listPropFor(r.def, ref.nodeId) : undefined;
@@ -1274,7 +1497,9 @@ export function shownValue(state: ProjectState, ref: ElementRef, bound: unknown)
   const items = list ? (Object.hasOwn(props, list) ? props[list] : schema?.default) : undefined;
   const item = Array.isArray(items) ? items.find((it) => (it as { id?: unknown } | null)?.id === itemId) : undefined;
   if (!item || typeof item !== 'object') return undefined;
-  return (schema?.type === 'list' ? effectiveItem(state, schema, item as Record<string, unknown>) : (item as Record<string, unknown>))[bound.$item];
+  return (schema?.type === 'list' ? effectiveItem(state, schema, item as Record<string, unknown>) : (item as Record<string, unknown>))[
+    bound.$item
+  ];
 }
 
 /**
@@ -1291,7 +1516,9 @@ export function shownOrDefault(state: ProjectState, ref: ElementRef, bound: unkn
   const props = (r.instance?.props ?? {}) as Record<string, unknown>;
   const items = Object.hasOwn(props, list!) ? props[list!] : schema.default;
   const itemId = ref.itemPath?.[ref.itemPath.length - 1];
-  const item = Array.isArray(items) ? (items.find((it) => (it as { id?: unknown } | null)?.id === itemId) as Record<string, unknown> | undefined) : undefined;
+  const item = Array.isArray(items)
+    ? (items.find((it) => (it as { id?: unknown } | null)?.id === itemId) as Record<string, unknown> | undefined)
+    : undefined;
   return item && !Object.hasOwn(item, bound.$item) ? (schema.fields[bound.$item] as { default?: unknown } | undefined)?.default : undefined;
 }
 

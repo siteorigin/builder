@@ -16,7 +16,6 @@ import { fullWhen, lowerDay } from '../lib/when';
 /** The longest version name the project accepts (src/main/project/versions.ts). */
 const NAME_MAX = 80;
 
-
 /** Whatever is still being typed lands first, so a version holds, and a review compares with, what is on screen. */
 async function settled(): Promise<string | null> {
   const { problems, finish } = await settleEdits();
@@ -29,7 +28,11 @@ async function settled(): Promise<string | null> {
  * that tab: the AI is at work (Changes can't step; versions can't be saved or restored, though they can be reviewed,
  * renamed and deleted), or the project is open read-only. Null when nothing is held.
  */
-export function historyLock(snap: { readOnly?: { reason: string } | null; aiBusy?: boolean } | null | undefined, tab: 'changes' | 'versions', runStatus?: string | null): Blocked | null {
+export function historyLock(
+  snap: { readOnly?: { reason: string } | null; aiBusy?: boolean } | null | undefined,
+  tab: 'changes' | 'versions',
+  runStatus?: string | null
+): Blocked | null {
   return projectBlock(snap, tab === 'changes' ? 'undo and redo' : 'save or restore a version', runStatus);
 }
 
@@ -48,7 +51,15 @@ export function HistoryNote({ id, tone, icon, children }: { id?: string; tone: '
  * what restoring one would change, restore it, and delete the ones no longer needed. A panel of the History dialog:
  * its footer actions are put in the dialog's footer (`foot`) while it is the tab shown.
  */
-export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; foot: HTMLElement | null; onBusy: (busy: boolean) => void }) {
+export function SavedVersionsPanel({
+  active,
+  foot,
+  onBusy
+}: {
+  active: boolean;
+  foot: HTMLElement | null;
+  onBusy: (busy: boolean) => void;
+}) {
   const snap = useStore((s) => s.snapshot);
   const runStatus = useStore((s) => s.runStatus);
   const info = snap?.versions;
@@ -109,7 +120,9 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     setError(null);
     const problem = await settled();
     if (getState().snapshot?.workspaceKey !== key) return setBusy(false);
-    const r = problem ? { ok: false, message: problem } : await api.project.saveVersion(clean, key).catch((err: Error) => ({ ok: false, message: err.message, missing: undefined }));
+    const r = problem
+      ? { ok: false, message: problem }
+      : await api.project.saveVersion(clean, key).catch((err: Error) => ({ ok: false, message: err.message, missing: undefined }));
     setBusy(false);
     if (getState().snapshot?.workspaceKey !== key) return;
     // The field was disabled while saving, which drops focus: it goes back, to correct the name or type the next one.
@@ -117,7 +130,11 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     if (!r.ok) return setError(r.message ?? 'The version could not be saved.');
     setName('');
     const missing = 'missing' in r && r.missing?.length ? r.missing : [];
-    if (missing.length) toast(`Saved “${clean}”. ${plural(missing.length, 'file was', 'files were')} missing from the project folder, so ${missing.length === 1 ? 'it isn’t' : 'they aren’t'} part of it: ${missing.map(fileName).join(', ')}.`, 'info');
+    if (missing.length)
+      toast(
+        `Saved “${clean}”. ${plural(missing.length, 'file was', 'files were')} missing from the project folder, so ${missing.length === 1 ? 'it isn’t' : 'they aren’t'} part of it: ${missing.map(fileName).join(', ')}.`,
+        'info'
+      );
     else toast(`Saved “${clean}”.`, 'success');
   };
 
@@ -143,7 +160,9 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
       else return setRefreshFailed(problem);
       return setError(problem);
     }
-    const r = await api.project.reviewVersion(version.id, key).catch((err: Error) => ({ ok: false, message: err.message, review: undefined }));
+    const r = await api.project
+      .reviewVersion(version.id, key)
+      .catch((err: Error) => ({ ok: false, message: err.message, review: undefined }));
     if (getState().snapshot?.workspaceKey !== key || ask !== asked.current) return;
     if (!r.ok || !r.review) {
       if (quiet) return setRefreshFailed(r.message ?? 'That saved version could not be read.');
@@ -159,7 +178,9 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
   };
 
   // Opened to review one version (Site settings' "Restore original handover…", #2405, #2897): once, then it is forgotten.
-  const asking = useStore((s) => (s.modal?.kind === 'history' && s.modal.versionId && s.modal.opening === s.snapshot?.workspaceKey ? s.modal.versionId : undefined));
+  const asking = useStore((s) =>
+    s.modal?.kind === 'history' && s.modal.versionId && s.modal.opening === s.snapshot?.workspaceKey ? s.modal.versionId : undefined
+  );
   useEffect(() => {
     if (!active || !asking) return;
     const m = getState().modal;
@@ -178,7 +199,11 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     setError(null);
     const problem = await settled();
     if (getState().snapshot?.workspaceKey !== key) return setBusy(false);
-    const r = problem ? { ok: false, message: problem } : await api.project.restoreVersion(version.id, seen.revision, { files: seen.files, replaced: seen.replaced, others: seen.others }, key).catch((err: Error) => ({ ok: false, message: err.message }));
+    const r = problem
+      ? { ok: false, message: problem }
+      : await api.project
+          .restoreVersion(version.id, seen.revision, { files: seen.files, replaced: seen.replaced, others: seen.others }, key)
+          .catch((err: Error) => ({ ok: false, message: err.message }));
     setBusy(false);
     if (getState().snapshot?.workspaceKey !== key) return;
     // The project changed since the review (a field still being typed in landed, say): show what restoring does now.
@@ -188,10 +213,23 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     const m = getState().modal;
     if (m?.kind === 'history' && m.tab === 'versions') close();
     const done = r as RestoreVersionResult;
-    if (done.unchanged) return toast(done.others?.length ? `Your pages, settings and media already match “${version.name}”.` : `Your site already matches “${version.name}”.`, 'info');
+    if (done.unchanged)
+      return toast(
+        done.others?.length
+          ? `Your pages, settings and media already match “${version.name}”.`
+          : `Your site already matches “${version.name}”.`,
+        'info'
+      );
     // A restore done whose own saved version is not (or not yet) saved says so, with its Undo all the same.
-    const said = [restoredNotice(version.name, !!done.backup, done.replaced ?? 0, done.left ?? [], done.others ?? []), ...(done.notice ? [done.notice] : [])].join(' ');
-    toast(said, done.notice ? 'info' : 'success', done.entryId ? undoAction({ entryId: done.entryId, revision: done.revision ?? 0, workspaceKey: key }) : undefined);
+    const said = [
+      restoredNotice(version.name, !!done.backup, done.replaced ?? 0, done.left ?? [], done.others ?? []),
+      ...(done.notice ? [done.notice] : [])
+    ].join(' ');
+    toast(
+      said,
+      done.notice ? 'info' : 'success',
+      done.entryId ? undoAction({ entryId: done.entryId, revision: done.revision ?? 0, workspaceKey: key }) : undefined
+    );
   };
 
   /** Focus a row's control again once the list has settled (after a rename, or a cancelled one). Back where the person was: its tooltip has nothing new to say. */
@@ -217,9 +255,10 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     const key = getState().snapshot?.workspaceKey;
     const clean = next.replace(/\s+/g, ' ').trim();
     if (!key || busy || savingName) return;
-    if (!clean || clean === version.name) return setRenaming(null), refocus && focusRow(version.id, 'rename');
+    if (!clean || clean === version.name) return (setRenaming(null), refocus && focusRow(version.id, 'rename'));
     // Read-only since the field opened: the name stays as it was, and the note says why.
-    if (getState().snapshot?.readOnly || getState().snapshot?.versions?.problem) return setRenaming((e) => (e?.id === version.id ? null : e));
+    if (getState().snapshot?.readOnly || getState().snapshot?.versions?.problem)
+      return setRenaming((e) => (e?.id === version.id ? null : e));
     setSavingName(true);
     setError(null);
     const r = await api.project.renameVersion(version.id, clean, key).catch((err: Error) => ({ ok: false, message: err.message }));
@@ -266,7 +305,11 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
       body: inHistory ? 'This saved version is removed from Saved versions.' : 'This saved version is deleted from the project.',
       subject: version.name,
       subjectKind: 'version',
-      subjectNote: inHistory ? 'Its snapshot stays in the project’s version history' : version.bytes ? `Frees up to ${formatBytes(version.bytes)}` : undefined,
+      subjectNote: inHistory
+        ? 'Its snapshot stays in the project’s version history'
+        : version.bytes
+          ? `Frees up to ${formatBytes(version.bytes)}`
+          : undefined,
       details: [
         { kind: 'keep', text: 'Your site and its undo history stay as they are.' },
         { kind: 'final', text: 'A deleted version can’t be brought back.' }
@@ -278,7 +321,9 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     // Read-only since the question was asked: nothing is deleted, and History's note, back in view, says why.
     if (!yes || getState().snapshot?.workspaceKey !== key || getState().snapshot?.readOnly) return;
     setBusy(true);
-    const r = await api.project.deleteVersion(version.id, key).catch((err: Error) => ({ ok: false, message: err.message, freed: undefined }));
+    const r = await api.project
+      .deleteVersion(version.id, key)
+      .catch((err: Error) => ({ ok: false, message: err.message, freed: undefined }));
     setBusy(false);
     if (getState().snapshot?.workspaceKey !== key) return;
     if (!r.ok) return setError(r.message ?? 'The version could not be deleted.');
@@ -288,14 +333,16 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
 
   const r = open?.review;
   // Only while the list still names it as the review does: a rename in flight would pair the old name with the new place.
-  const reviewTwin = open && list.find((v) => v.id === open.version.id)?.name === open.version.name ? twins.get(open.version.id) : undefined;
+  const reviewTwin =
+    open && list.find((v) => v.id === open.version.id)?.name === open.version.name ? twins.get(open.version.id) : undefined;
   // The project moved on since the review was worked out (the AI, a guest, an edit elsewhere): it is worked out again,
   // so what it says, and whether Restore is offered, are for the site as it is.
   // While the AI works Restore waits anyway: the review is brought up to date once it has finished, not at every step.
   const revision = snap?.revision;
   const aiBusy = !!snap?.aiBusy;
   useEffect(() => {
-    if (open?.review && revision !== undefined && revision > open.review.revision && !busy && !aiBusy) void review(open.version, null, true);
+    if (open?.review && revision !== undefined && revision > open.review.revision && !busy && !aiBusy)
+      void review(open.version, null, true);
     // review() is recreated each render; the revisions say when to run it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision, open?.review?.revision, busy, aiBusy]);
@@ -311,9 +358,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
   const note = (
     <>
       {active && <BlockedStatus block={lock} lifted="You can save or restore a version now." />}
-      {lock && (
-        <BlockedNote block={lock} live={false} />
-      )}
+      {lock && <BlockedNote block={lock} live={false} />}
       {failure && (
         <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
           {failure}
@@ -335,7 +380,10 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
   ) : (
     <>
       {list.length > 0 ? (
-        <Tooltip state={`Saved versions share the images and fonts they have in common, so each is stored once.${info?.historyBytes ? ' Snapshots stay in the project’s version history when a version is deleted.' : ''}`} side="top">
+        <Tooltip
+          state={`Saved versions share the images and fonts they have in common, so each is stored once.${info?.historyBytes ? ' Snapshots stay in the project’s version history when a version is deleted.' : ''}`}
+          side="top"
+        >
           <span className="history-foot-note">
             {plural(list.length, 'saved version uses', 'saved versions use')} {formatBytes(info?.bytes ?? 0)}
           </span>
@@ -414,15 +462,20 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
               </ul>
               {r.missing.length > 0 && (
                 <p className="muted">
-                  {plural(r.missing.length, 'file was', 'files were')} missing when it was saved, so restoring can’t bring {r.missing.length === 1 ? 'it' : 'them'} back: {r.missing.map(fileName).join(', ')}.
+                  {plural(r.missing.length, 'file was', 'files were')} missing when it was saved, so restoring can’t bring{' '}
+                  {r.missing.length === 1 ? 'it' : 'them'} back: {r.missing.map(fileName).join(', ')}.
                 </p>
               )}
               {r.replaced.length > 0 ? (
                 <p className="muted">
-                  Your current work is saved first as a version of its own. Undo takes back the pages and settings in one step, but not the {plural(r.replaced.length, 'file', 'files')} it replaces: restore that saved work to get {r.replaced.length === 1 ? 'it' : 'them'} back.
+                  Your current work is saved first as a version of its own. Undo takes back the pages and settings in one step, but not the{' '}
+                  {plural(r.replaced.length, 'file', 'files')} it replaces: restore that saved work to get{' '}
+                  {r.replaced.length === 1 ? 'it' : 'them'} back.
                 </p>
               ) : (
-                <p className="muted">Your current work is saved first as a version of its own, and Undo takes the restore back in one step.</p>
+                <p className="muted">
+                  Your current work is saved first as a version of its own, and Undo takes the restore back in one step.
+                </p>
               )}
             </>
           )}
@@ -437,7 +490,17 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
               <p className="history-intro">Save the site as it is now, to come back to later.</p>
             )}
             <form className="version-save" hidden={!!info?.problem} onSubmit={(e) => void save(e)}>
-              <input ref={nameField} className="input" aria-label="Version name" data-autofocus={blocked || !openedHere ? undefined : true} placeholder="Name, such as “Approved by client”" maxLength={NAME_MAX} value={name} disabled={!!blocked || busy} onChange={(e) => setName(e.target.value)} />
+              <input
+                ref={nameField}
+                className="input"
+                aria-label="Version name"
+                data-autofocus={blocked || !openedHere ? undefined : true}
+                placeholder="Name, such as “Approved by client”"
+                maxLength={NAME_MAX}
+                value={name}
+                disabled={!!blocked || busy}
+                onChange={(e) => setName(e.target.value)}
+              />
               <button className="btn btn-primary" type="submit" disabled={!!blocked || busy || !name.trim()}>
                 {busy && !renaming ? <Spinner decorative /> : <BookmarkPlus />} Save version
               </button>
@@ -446,10 +509,12 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
           <div className="history-scroll" ref={scrollRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
             {list.length === 0 ? (
               // When the list could not be read, its note says so: an empty list here would read as "none saved".
-              !info?.problem && <div className="empty-insp history-empty">
-                <Bookmark />
-                <span>No saved versions yet.</span>
-              </div>
+              !info?.problem && (
+                <div className="empty-insp history-empty">
+                  <Bookmark />
+                  <span>No saved versions yet.</span>
+                </div>
+              )
             ) : (
               <ol ref={listRef} className="history-list versions-list" aria-label="Saved versions">
                 {list.map((v) => {
@@ -502,14 +567,21 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                             )}
                             {v.restored ? 'Saved automatically after a restore · ' : v.auto ? 'Saved automatically · ' : ''}
                             {/* Versions sharing a name are told apart by the second each was saved. */}
-                            {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)} · {plural(v.pages, 'page', 'pages')}
+                            {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)} ·{' '}
+                            {plural(v.pages, 'page', 'pages')}
                             {twin ? ` · ${twin.place}` : ''}
                             {v.missing.length ? ` · ${plural(v.missing.length, 'file', 'files')} missing` : ''}
                           </small>
                         </Tooltip>
                       </span>
                       {/* While restoring is held, what the button opens is a review: it says so. */}
-                      <button className="btn btn-sm" data-row-action="restore" aria-label={`${blocked ? 'Review' : 'Restore'} ${who}…`} onClick={() => void review(v)} disabled={busy}>
+                      <button
+                        className="btn btn-sm"
+                        data-row-action="restore"
+                        aria-label={`${blocked ? 'Review' : 'Restore'} ${who}…`}
+                        onClick={() => void review(v)}
+                        disabled={busy}
+                      >
                         {blocked ? 'Review…' : 'Restore…'}
                       </button>
                       <span className="version-tools">
@@ -533,14 +605,27 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                               data-row-action="rename"
                               aria-label={`Rename ${who}`}
                               aria-disabled={!!listBlocked || undefined}
-                              onClick={() => !listBlocked && !busy && ((renameSettled.current = false), setError(null), setRenaming({ id: v.id, name: v.name }))}
+                              onClick={() =>
+                                !listBlocked &&
+                                !busy &&
+                                ((renameSettled.current = false), setError(null), setRenaming({ id: v.id, name: v.name }))
+                              }
                               disabled={busy}
                             >
                               <Pencil />
                             </button>
                           </Tooltip>
                         )}
-                        <Tooltip label={v.pinned ? 'Unpin' : 'Pin'} state={listBlocked ? `Can’t ${v.pinned ? 'unpin' : 'pin'}: ${listBlocked}` : v.pinned ? undefined : 'Protects it from deletion'}>
+                        <Tooltip
+                          label={v.pinned ? 'Unpin' : 'Pin'}
+                          state={
+                            listBlocked
+                              ? `Can’t ${v.pinned ? 'unpin' : 'pin'}: ${listBlocked}`
+                              : v.pinned
+                                ? undefined
+                                : 'Protects it from deletion'
+                          }
+                        >
                           <button
                             className="icon-btn md"
                             data-row-action="pin"
@@ -552,7 +637,10 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                             {v.pinned ? <PinOff /> : <Pin />}
                           </button>
                         </Tooltip>
-                        <Tooltip label="Delete" state={listBlocked ? `Can’t delete: ${listBlocked}` : v.pinned ? 'Unpin it to delete it' : undefined}>
+                        <Tooltip
+                          label="Delete"
+                          state={listBlocked ? `Can’t delete: ${listBlocked}` : v.pinned ? 'Unpin it to delete it' : undefined}
+                        >
                           <button
                             className="icon-btn md"
                             aria-label={`Delete ${who}`}

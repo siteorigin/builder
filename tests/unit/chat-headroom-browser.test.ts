@@ -68,13 +68,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'chat-headroom',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -104,7 +109,10 @@ describe.skipIf(!browserInstalled)('headroom warning for layers selected togethe
     const def = Object.values(made.components).find((c) => c.name === 'Promo')!;
     const owner = { kind: 'component' as const, id: def.id };
     const parentId = def.tree!.rootIds[0];
-    const state = applyOperations(made, ['One', 'Two'].map((text) => ({ type: 'node.insert' as const, owner, parentId, primitive: 'heading' as const, text }))).state;
+    const state = applyOperations(
+      made,
+      ['One', 'Two'].map((text) => ({ type: 'node.insert' as const, owner, parentId, primitive: 'heading' as const, text }))
+    ).state;
     return { state, definitionId: def.id };
   };
 
@@ -123,10 +131,16 @@ describe.skipIf(!browserInstalled)('headroom warning for layers selected togethe
       await page.route(`${SITE}/**`, (route) =>
         new URL(route.request().url()).pathname === '/app.js'
           ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-          : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+          : route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+            })
       );
       await page.goto(`${SITE}/`);
-      await page.evaluate(([s, sc]) => (globalThis as unknown as { mount(s: unknown, w: number, sc: string): void }).mount(s, 12_288, sc), [project().state as unknown, scope] as const);
+      await page.evaluate(([s, sc]) => (globalThis as unknown as { mount(s: unknown, w: number, sc: string): void }).mount(s, 12_288, sc), [
+        project().state as unknown,
+        scope
+      ] as const);
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Tighten the wording of the hero');
       const warning = page.locator('.composer .headroom-note, .headroom-live .headroom-note');
       await expect.poll(() => warning.count()).toBe(warned);
@@ -137,37 +151,47 @@ describe.skipIf(!browserInstalled)('headroom warning for layers selected togethe
     }
   });
 
-  it.each(['page sections', "layers of a component's design"])('says the window is too small for %s selected together, not for one of them', async (where) => {
-    const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
-    try {
-      context.setDefaultTimeout(5_000);
-      const page = await context.newPage();
-      const errors: string[] = [];
-      page.on('pageerror', (e) => errors.push(e.message));
-      await page.route(`${SITE}/**`, (route) =>
-        new URL(route.request().url()).pathname === '/app.js'
-          ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-          : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
-      );
-      await page.goto(`${SITE}/`);
-      const { state, definitionId } = project();
-      await page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state as unknown);
-      const design = where === 'page sections' ? null : definitionId;
-      const pick = (together: boolean) => page.evaluate(([t, d]) => (globalThis as unknown as { pick(t: boolean, d: string | null): void }).pick(t, d), [together, design] as const);
-      const warning = page.locator('.composer .headroom-note, .headroom-live .headroom-note');
-      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  it.each(['page sections', "layers of a component's design"])(
+    'says the window is too small for %s selected together, not for one of them',
+    async (where) => {
+      const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+      try {
+        context.setDefaultTimeout(5_000);
+        const page = await context.newPage();
+        const errors: string[] = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await page.route(`${SITE}/**`, (route) =>
+          new URL(route.request().url()).pathname === '/app.js'
+            ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+            : route.fulfill({
+                contentType: 'text/html; charset=utf-8',
+                body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+              })
+        );
+        await page.goto(`${SITE}/`);
+        const { state, definitionId } = project();
+        await page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state as unknown);
+        const design = where === 'page sections' ? null : definitionId;
+        const pick = (together: boolean) =>
+          page.evaluate(([t, d]) => (globalThis as unknown as { pick(t: boolean, d: string | null): void }).pick(t, d), [
+            together,
+            design
+          ] as const);
+        const warning = page.locator('.composer .headroom-note, .headroom-live .headroom-note');
+        const box = page.getByRole('textbox', { name: 'Message', exact: true });
 
-      await pick(false);
-      await box.fill('Tighten the wording');
-      await expect.poll(() => warning.count()).toBe(0);
-      await pick(true);
-      await expect.poll(() => warning.count()).toBe(1);
-      expect(await warning.textContent()).toContain("fill most of the local model's 8,192-token context");
-      await pick(false);
-      await expect.poll(() => warning.count()).toBe(0);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
+        await pick(false);
+        await box.fill('Tighten the wording');
+        await expect.poll(() => warning.count()).toBe(0);
+        await pick(true);
+        await expect.poll(() => warning.count()).toBe(1);
+        expect(await warning.textContent()).toContain("fill most of the local model's 8,192-token context");
+        await pick(false);
+        await expect.poll(() => warning.count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
-  });
+  );
 });

@@ -35,7 +35,10 @@ function canonical(dir: string): string {
  * `cwd` (the folder the app was started in). The installed themes folder (`installedDir`) is never one: what is there
  * was installed, and keeps the trust an installed release has.
  */
-export function devPackDirs(env: Record<string, string | undefined>, opts: { automated: boolean; installedDir: string; cwd?: string; delimiter?: string }): string[] {
+export function devPackDirs(
+  env: Record<string, string | undefined>,
+  opts: { automated: boolean; installedDir: string; cwd?: string; delimiter?: string }
+): string[] {
   const named = env[DEV_PACKS_ENV.dirs];
   if (!named?.trim()) return [];
   if (opts.automated && env[DEV_PACKS_ENV.allowAutomated] !== '1') return [];

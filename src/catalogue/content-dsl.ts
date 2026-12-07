@@ -10,7 +10,18 @@
  */
 import type { ImageValue, LinkValue, ResponsiveStyles } from '@shared/types';
 import { TreeBuilder } from './dsl';
-import type { CollectionLayout, KitCollection, KitPage, PackInstanceNode, PackNode, PackTree, PageLayout, Pattern, SiteKit, StyleVariation } from './content';
+import type {
+  CollectionLayout,
+  KitCollection,
+  KitPage,
+  PackInstanceNode,
+  PackNode,
+  PackTree,
+  PageLayout,
+  Pattern,
+  SiteKit,
+  StyleVariation
+} from './content';
 
 /** Options of a placement in theme content. */
 export interface PlaceOpts {
@@ -82,7 +93,10 @@ export function pattern(card: Omit<Pattern, 'tree' | 'preview'>, build: (b: Cont
   return { ...card, tree: contentTree(build) };
 }
 
-export function collectionLayout(card: Omit<CollectionLayout, 'tree' | 'preview'>, build: (b: ContentBuilder) => string[]): CollectionLayout {
+export function collectionLayout(
+  card: Omit<CollectionLayout, 'tree' | 'preview'>,
+  build: (b: ContentBuilder) => string[]
+): CollectionLayout {
   return { ...card, tree: contentTree(build) };
 }
 

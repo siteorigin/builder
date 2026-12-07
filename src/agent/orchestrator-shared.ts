@@ -1,5 +1,21 @@
 import type { PaletteScheme } from '@shared/color-scheme';
-import { type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatMessage, type ChatMode, type Conversation, type InspectLayoutOptions, type ProviderId, type RunStatus, type RestoreVersionResult, type TokenUsage, type VersionReview, type VersionsInfo } from '@shared/api';
+import {
+  type SavedComponent,
+  type SavedInsertPlace,
+  type SavedInsertResult,
+  type SaveToLibraryResult,
+  type AiEvent,
+  type ChatMessage,
+  type ChatMode,
+  type Conversation,
+  type InspectLayoutOptions,
+  type ProviderId,
+  type RunStatus,
+  type RestoreVersionResult,
+  type TokenUsage,
+  type VersionReview,
+  type VersionsInfo
+} from '@shared/api';
 import { type EditOperation, type ToolError, type ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
@@ -85,7 +101,15 @@ export const REUSABILITY_CHECKS = 5;
  * picture's name), or the app itself asked it. A stored question that cannot be read has none.
  */
 export const typedAnswer = (q: NonNullable<ChatMessage['questions']>[number] | null | undefined): string | null =>
-  q && typeof q.answered === 'string' && Array.isArray(q.choices) && !q.choices.includes(q.answered) && !q.answeredAssetId && !q.formRouting && !q.own ? q.answered : null;
+  q &&
+  typeof q.answered === 'string' &&
+  Array.isArray(q.choices) &&
+  !q.choices.includes(q.answered) &&
+  !q.answeredAssetId &&
+  !q.formRouting &&
+  !q.own
+    ? q.answered
+    : null;
 
 /** Tools that ask the user a question and wait for the answer. */
 export const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope']);
@@ -93,10 +117,26 @@ export const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_s
  * Reads of the project, the catalogue, images and the live preview: none changes anything or asks the author, so the
  * ones a response asks for one after another run together (#976), each still reported in its turn.
  */
-export const OVERLAPPING_TOOLS = new Set(['read_attached_file', 'read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
+export const OVERLAPPING_TOOLS = new Set([
+  'read_attached_file',
+  'read_project',
+  'read_page',
+  'read_layout',
+  'read_component',
+  'read_source',
+  'inspect_element',
+  'search_components',
+  'search_assets',
+  'search_site_content',
+  'list_collection_entries',
+  'read_collection_entry',
+  'audit_seo',
+  'audit_performance',
+  'locate_field',
+  'inspect_layout'
+]);
 /** A message that only asks to carry on with the previous request, as the Continue button sends it. */
 export const CONTINUE = /^\s*(please )?(continue|carry on|keep going|go on|resume|finish( it| the rest| up)?)( please)?[\s.!]*$/i;
-
 
 export type RunUsage = TokenUsage & { turns: Array<TokenUsage | null> };
 
@@ -107,8 +147,15 @@ export type RunUsage = TokenUsage & { turns: Array<TokenUsage | null> };
  */
 export function addUsage(run: RunUsage, turn: TokenUsage | null | undefined): RunUsage {
   if (!turn) return { ...run, turns: [...run.turns, null] };
-  const sum = (k: 'cachedInputTokens' | 'cacheWriteTokens') => (run[k] === undefined && turn[k] === undefined ? {} : { [k]: (run[k] ?? 0) + (turn[k] ?? 0) });
-  return { inputTokens: run.inputTokens + turn.inputTokens, outputTokens: run.outputTokens + turn.outputTokens, ...sum('cachedInputTokens'), ...sum('cacheWriteTokens'), turns: [...run.turns, { ...turn }] };
+  const sum = (k: 'cachedInputTokens' | 'cacheWriteTokens') =>
+    run[k] === undefined && turn[k] === undefined ? {} : { [k]: (run[k] ?? 0) + (turn[k] ?? 0) };
+  return {
+    inputTokens: run.inputTokens + turn.inputTokens,
+    outputTokens: run.outputTokens + turn.outputTokens,
+    ...sum('cachedInputTokens'),
+    ...sum('cacheWriteTokens'),
+    turns: [...run.turns, { ...turn }]
+  };
 }
 
 /** Wait, but wake as soon as the run is stopped. */
@@ -134,8 +181,11 @@ const CALLED_FROM_CODE =
  * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
  */
 export function endpointGuidance(writes: boolean, node: boolean): string {
-  const deploy = node ? 'The site is set to Site with server, which runs them for visitors once published or exported as a Node.js server.' : 'The site is set to Static site: Publish to web publishes a site whose endpoint answers each request differently with a server by itself, but exporting it as a Node.js server needs Site with server (deployTarget "node"), or the export stops.';
-  if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${CALLED_FROM_CODE} ${deploy}`;
+  const deploy = node
+    ? 'The site is set to Site with server, which runs them for visitors once published or exported as a Node.js server.'
+    : 'The site is set to Static site: Publish to web publishes a site whose endpoint answers each request differently with a server by itself, but exporting it as a Node.js server needs Site with server (deployTarget "node"), or the export stops.';
+  if (!writes)
+    return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${CALLED_FROM_CODE} ${deploy}`;
   return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, delete_endpoint (only when the author asks to remove one), declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); a public variable (its name starts with PUBLIC_, its value sent to every visitor's browser, never a secret) is read the same way from "$app/env/public", by a component too; never write a secret into code: the author types values in Site settings > Deployment and API endpoints > API endpoints. The author allows each save, deletion and test request in the app's words. ${CALLED_FROM_CODE} ${deploy}`;
 }
 
@@ -174,7 +224,22 @@ export interface RunSession {
    */
   apply(
     batch: { operations: EditOperation[]; expectedRevision?: number },
-    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; sourceConnect?: SourceConnectGrant; sourceRemove?: SourceRemoveGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; shopifyWrite?: ShopifyWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
+    opts: {
+      label: string;
+      source: 'ai';
+      runId: string;
+      history: boolean;
+      idempotencyKey?: string;
+      collectionWrite?: CollectionWriteGrant;
+      sourceWrite?: SourceWriteGrant;
+      sourceConnect?: SourceConnectGrant;
+      sourceRemove?: SourceRemoveGrant;
+      briefWrite?: BriefWriteGrant;
+      taskWrite?: TaskWriteGrant;
+      shopifyWrite?: ShopifyWriteGrant;
+      formRouting?: FormRoutingGrant;
+      guard?: (next: ProjectState | null) => ToolError | null;
+    }
   ): Promise<{ ok: boolean; revision: number; results?: unknown[]; error?: ToolError }>;
   /** The main process's single-use grant for a form routing review the user allowed when the app asked; null when it no longer holds. */
   grantFormRouting(reviewId: string): FormRoutingGrant | null;
@@ -184,14 +249,28 @@ export interface RunSession {
    * Undo or redo `steps` History entries for the run, which the author asked for (#1405): the toolbar's step, the
    * author's own. Only a run that has changed nothing can, once; the run goes on from where the step leaves the project (#2012).
    */
-  stepHistoryForRun?(runId: string, direction: 'undo' | 'redo', steps: number): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
+  stepHistoryForRun?(
+    runId: string,
+    direction: 'undo' | 'redo',
+    steps: number
+  ): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
   /** Save a named version for the run, which the author asked for (#1406): only while the run has changed nothing. */
-  saveVersionForRun?(runId: string, name: string, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
+  saveVersionForRun?(
+    runId: string,
+    name: string,
+    stopped?: () => boolean
+  ): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
   /**
    * completeRun, then save each of `names` as a version of the site as the run left it, in the same turn of the queue
    * (#1947): only once the run is committed (`committed`). `stopped`: stopped after the commit, a version not saved yet is not.
    */
-  completeRunWithVersions?(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes?: NoteChange[]): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }>;
+  completeRunWithVersions?(
+    label: string,
+    names: string[],
+    stillWanted?: () => boolean,
+    stopped?: () => boolean,
+    notes?: NoteChange[]
+  ): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }>;
   /** The project's saved versions, newest first (#1947). */
   versionsInfo?(): VersionsInfo;
   /** What restoring saved version `id` would change in the project now (#1947). Changes nothing. */
@@ -200,7 +279,13 @@ export interface RunSession {
    * Restore saved version `id` for the run, which the author confirmed (#1947), as History does: only while the run has
    * changed nothing and the project is at `revision`, where the run started; once it has, the run holds nothing.
    */
-  restoreVersionForRun?(runId: string, id: string, revision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult>;
+  restoreVersionForRun?(
+    runId: string,
+    id: string,
+    revision: number,
+    reviewed: { files: string[]; replaced: string[]; others?: string[] },
+    stopped?: () => boolean
+  ): Promise<RestoreVersionResult>;
   /** `undoLabel` and `redoLabel`: what Undo and Redo would step now, as History names it. */
   historyInfo(): TurnHistory & { undoLabel?: string; redoLabel?: string };
 }
@@ -215,7 +300,14 @@ export interface RunSession {
 export interface AgentLibrary {
   list(state: ProjectState): Promise<SavedComponent[]>;
   save(definitionId: string, stillWanted: () => boolean): Promise<SaveToLibraryResult>;
-  insert(runId: string, id: string, digest: string, place: SavedInsertPlace, revision: number, signal: AbortSignal): Promise<SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[] }>;
+  insert(
+    runId: string,
+    id: string,
+    digest: string,
+    place: SavedInsertPlace,
+    revision: number,
+    signal: AbortSignal
+  ): Promise<SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[] }>;
 }
 
 /**
@@ -224,7 +316,11 @@ export interface AgentLibrary {
  * stopped). The answer names the family as the project has it, which may be the name the author gave matching files.
  */
 export interface AgentFontLibrary {
-  add(runId: string, id: string, signal: AbortSignal): Promise<{ ok: boolean; family?: string; stack?: string; message?: string; ops?: EditOperation[] }>;
+  add(
+    runId: string,
+    id: string,
+    signal: AbortSignal
+  ): Promise<{ ok: boolean; family?: string; stack?: string; message?: string; ops?: EditOperation[] }>;
 }
 
 /**
@@ -234,7 +330,11 @@ export interface AgentFontLibrary {
  */
 export interface AgentImages {
   problem(url: string): string | null;
-  add(runId: string, image: RemoteImageRequest, signal: AbortSignal): Promise<{ ok: true; asset: AssetRecord; existing: boolean; ops: EditOperation[] } | { ok: false; message: string }>;
+  add(
+    runId: string,
+    image: RemoteImageRequest,
+    signal: AbortSignal
+  ): Promise<{ ok: true; asset: AssetRecord; existing: boolean; ops: EditOperation[] } | { ok: false; message: string }>;
 }
 
 /** An adapter ready for a request, and where it sends. */
@@ -323,19 +423,29 @@ export interface OrchestratorDeps {
    * Capture a client review edition for run `runId` (#1984), once the run's changes are kept and while it still holds
    * the app: the export checks apply, except the one that waits for the AI to finish. `signal` (the run's Stop) stops it.
    */
-  captureReviewEdition?(runId: string, request: { routes: string[]; widths: ReviewWidth[] }, signal: AbortSignal): Promise<ReviewEditionResult>;
+  captureReviewEdition?(
+    runId: string,
+    request: { routes: string[]; widths: ReviewWidth[] },
+    signal: AbortSignal
+  ): Promise<ReviewEditionResult>;
   /**
    * The open project's pinned notes (#2000): read as they are now (null when they cannot be), and a note checked
    * against the project for the host, not kept (a run's notes are kept with its History step). Without it, no note
    * tool is offered.
    */
-  notes?: { list(): Promise<LiveNote[] | null>; make(draft: { pageId: string; target: ElementRef | null; text: string }): LiveNote | string };
+  notes?: {
+    list(): Promise<LiveNote[] | null>;
+    make(draft: { pageId: string; target: ElementRef | null; text: string }): LiveNote | string;
+  };
 }
 
 /** The little of the main process's timing marks a run uses: a span, ended once with what was learned meanwhile. */
 export interface AgentPerf {
   readonly on: boolean;
-  span(name: string, attrs?: Record<string, string | number | boolean | null>): (more?: Record<string, string | number | boolean | null>) => void;
+  span(
+    name: string,
+    attrs?: Record<string, string | number | boolean | null>
+  ): (more?: Record<string, string | number | boolean | null>) => void;
 }
 
 export const NO_SPAN = () => {};

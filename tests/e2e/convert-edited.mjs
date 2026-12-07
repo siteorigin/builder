@@ -42,10 +42,19 @@ const closeDialog = async () => {
 
 const home = (await snapshot()).state.site.homePageId;
 const [{ definitionId, rootNodeId }] = await apply([{ type: 'component.create', name: 'Hand-built panel' }], 'Create a managed component');
-await apply([
-  { type: 'node.insert', owner: { kind: 'component', id: definitionId }, parentId: rootNodeId, primitive: 'paragraph', text: 'A hand-built panel' },
-  { type: 'node.insert', owner: { kind: 'page', id: home }, definitionId, index: 0 }
-], 'Place the managed component');
+await apply(
+  [
+    {
+      type: 'node.insert',
+      owner: { kind: 'component', id: definitionId },
+      parentId: rootNodeId,
+      primitive: 'paragraph',
+      text: 'A hand-built panel'
+    },
+    { type: 'node.insert', owner: { kind: 'page', id: home }, definitionId, index: 0 }
+  ],
+  'Place the managed component'
+);
 const dir = (await snapshot()).dir;
 const HERO = `src/lib/siteorigin/generated/${defKey(definitionId)}.svelte`;
 await eventually(() => assert.equal(existsSync(join(dir, HERO)), true, 'the managed component file is generated'));
@@ -67,7 +76,11 @@ const heroRow = health.locator('.health-row.danger', { hasText: 'Hand-built pane
 const aboutRow = health.locator('.health-row.danger', { hasText: 'About website file' });
 const convert = heroRow.getByRole('button', { name: 'Convert to code component' });
 await convert.waitFor();
-assert.equal(await heroRow.getByRole('button', { name: 'Use SiteOrigin Builder’s version' }).count(), 1, 'Restore is still there beside it');
+assert.equal(
+  await heroRow.getByRole('button', { name: 'Use SiteOrigin Builder’s version' }).count(),
+  1,
+  'Restore is still there beside it'
+);
 assert.equal(await aboutRow.getByRole('button', { name: 'Convert to code component' }).count(), 0, 'a page’s file never offers it');
 assert.equal(await aboutRow.getByRole('button', { name: 'Use SiteOrigin Builder’s version' }).count(), 1);
 assert.equal(await convert.getAttribute('aria-disabled'), 'true', 'held without Developer mode');
@@ -94,14 +107,22 @@ assert.ok(!Object.values(after.state.components).some((d) => d.kind === 'code' &
 step('put right, it converts: the row goes, the preview shows the edited hero, and the edited file is under Saved copies');
 writeFileSync(join(dir, HERO), edited);
 await convert.click();
-await eventually(async () => assert.deepEqual((await snapshot()).conflicts.map((c) => c.path), [ABOUT]));
+await eventually(async () =>
+  assert.deepEqual(
+    (await snapshot()).conflicts.map((c) => c.path),
+    [ABOUT]
+  )
+);
 const done = await snapshot();
 const code = Object.values(done.state.components).find((d) => d.kind === 'code' && d.generatedFrom === definitionId);
 assert.ok(code, 'the code component was made from the design');
 assert.equal(code.source, edited, 'its code is the edited file');
 assert.equal(readFileSync(join(dir, HERO), 'utf8'), generated, 'the design’s file is SiteOrigin Builder’s again');
 await eventually(async () => assert.equal(await heroRow.count(), 0, 'its conflict row is gone'));
-await health.locator('.health-row', { hasText: 'The file as edited outside SiteOrigin Builder' }).filter({ hasText: 'Hand-built panel component file' }).waitFor();
+await health
+  .locator('.health-row', { hasText: 'The file as edited outside SiteOrigin Builder' })
+  .filter({ hasText: 'Hand-built panel component file' })
+  .waitFor();
 await closeDialog();
 await eventually(async () => assert.equal(await frame.locator('.hand-badge').first().innerText(), 'Made by hand'), 60000);
 

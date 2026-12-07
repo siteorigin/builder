@@ -85,17 +85,27 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'shopify-binding',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the Shopify field did not bundle');
@@ -116,8 +126,12 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     page.on('request', (r) => !r.url().startsWith(SITE) && outside.push(r.url()));
     await page.addInitScript(BUILDER);
     await page.route(`${SITE}/**`, (route) => {
-      if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><meta charset="utf-8"><body><div id="root"></div><script src="/app.js"></script>' });
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: '<!doctype html><meta charset="utf-8"><body><div id="root"></div><script src="/app.js"></script>'
+      });
     });
   }, 180_000);
   beforeEach(async () => {
@@ -129,19 +143,33 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
   }, 60_000);
 
   const asked = (n: number) => page.waitForFunction(`window.__asked.length === ${n}`);
-  const request = (i: number) => page.evaluate(`(({ req, opening, id }) => ({ req, opening, id }))(window.__asked[${i}])`) as Promise<{ req: { after: string | null }; opening: string; id: string }>;
+  const request = (i: number) =>
+    page.evaluate(`(({ req, opening, id }) => ({ req, opening, id }))(window.__asked[${i}])`) as Promise<{
+      req: { after: string | null };
+      opening: string;
+      id: string;
+    }>;
   const answer = (i: number, r: unknown) => page.evaluate(`window.__asked[${i}].answer(${JSON.stringify(r)})`);
   const value = () => page.evaluate('window.__value');
   /** Long enough for an answer already given to have been taken in, and drawn. */
   const settled = () => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))))');
-  const focusOn = async (what: Locator) => vi.waitFor(async () => expect(await what.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true));
+  const focusOn = async (what: Locator) =>
+    vi.waitFor(async () =>
+      expect(
+        await what.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)
+      ).toBe(true)
+    );
   const rows = () => page.locator('.shopify-catalog-item').allTextContents();
   const open = async () => {
     await page.evaluate(`window.__site(${JSON.stringify(STORE)})`);
     await page.getByRole('button', { name: 'Product', exact: true }).click();
     await asked(1);
   };
-  const item = (n: number, title: string) => ({ id: `gid://shopify/Product/${n}`, handle: title.toLowerCase().replaceAll(' ', '-'), title });
+  const item = (n: number, title: string) => ({
+    id: `gid://shopify/Product/${n}`,
+    handle: title.toLowerCase().replaceAll(' ', '-'),
+    title
+  });
 
   it('asks for a store, lists its products, saves a choice and takes it away', async () => {
     const trigger = page.getByRole('button', { name: 'Product', exact: true });
@@ -182,7 +210,9 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     expect(clear).toBe(picker);
 
     // One of another store stays, shown as one to choose again.
-    await page.evaluate(`window.__setValue(${JSON.stringify({ kind: 'product', connectionId: 'old', id: 'gid://shopify/Product/9', handle: 'old-lamp' })})`);
+    await page.evaluate(
+      `window.__setValue(${JSON.stringify({ kind: 'product', connectionId: 'old', id: 'gid://shopify/Product/9', handle: 'old-lamp' })})`
+    );
     await page.getByText('This product is from another store. Choose it again from candles.mock.shop.').waitFor();
     expect(await trigger.textContent()).toBe('old-lamp');
     expect(await trigger.getAttribute('aria-invalid')).toBe('true');
@@ -282,7 +312,12 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     const own = applyOperations(s, [{ type: 'storefront.customize', kind: 'product' }]);
     const definitionId = own.results[0].definitionId as string;
     const details = Object.values(own.state.components[definitionId].tree!.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
-    const studio = (state: ProjectState) => page.evaluate(([st, id, node]) => (globalThis as unknown as { __studio: (...a: unknown[]) => void }).__studio(st, id, node), [state, definitionId, details.id] as const);
+    const studio = (state: ProjectState) =>
+      page.evaluate(([st, id, node]) => (globalThis as unknown as { __studio: (...a: unknown[]) => void }).__studio(st, id, node), [
+        state,
+        definitionId,
+        details.id
+      ] as const);
     await page.evaluate((list) => (globalThis as unknown as { __packs: (l: unknown) => void }).__packs(list), listThemes() as unknown);
     await studio(own.state);
     await page.evaluate('window.__inspect()');
@@ -290,11 +325,21 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     expect(await page.getByText('Each placement chooses its own product in the Inspector.').count()).toBe(0);
     // One chosen in the template shows on every product's page instead.
     const fixed = structuredClone(own.state);
-    (fixed.components[definitionId].tree!.nodes[details.id] as InstanceNode).props.product = { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/9', handle: 'old-lamp' };
+    (fixed.components[definitionId].tree!.nodes[details.id] as InstanceNode).props.product = {
+      kind: 'product',
+      connectionId: 'demo',
+      id: 'gid://shopify/Product/9',
+      handle: 'old-lamp'
+    };
     await studio(fixed);
     await page.getByText('Shows old-lamp on every product’s page, in place of the page’s own product.').waitFor();
     // One of another store shows on none.
-    (fixed.components[definitionId].tree!.nodes[details.id] as InstanceNode).props.product = { kind: 'product', connectionId: 'old', id: 'gid://shopify/Product/9', handle: 'old-lamp' };
+    (fixed.components[definitionId].tree!.nodes[details.id] as InstanceNode).props.product = {
+      kind: 'product',
+      connectionId: 'old',
+      id: 'gid://shopify/Product/9',
+      handle: 'old-lamp'
+    };
     await studio(fixed);
     await page.getByText('This product is from another store, so no product’s page shows it.').waitFor();
     // The same design, no longer the site's template, is placed like any other.
@@ -314,15 +359,33 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
       promo: { type: 'object', label: 'Promo', fields: { offer: P.shopify('Offer', 'product') }, default: {} },
       picks: { type: 'list', label: 'Picks', itemLabel: 'Pick', fields: { pick: P.shopify('Choice', 'product') }, default: [] }
     };
-    const made = applyOperations(s, [{ type: 'component.createCode', name: 'Shelf', source: '<script>let { product, promo, picks } = $props();</script><p>{product?.handle}{promo.offer?.handle}{picks.length}</p>', properties: properties as never }]);
+    const made = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Shelf',
+        source: '<script>let { product, promo, picks } = $props();</script><p>{product?.handle}{promo.offer?.handle}{picks.length}</p>',
+        properties: properties as never
+      }
+    ]);
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const placed = applyOperations(made.state, [{ type: 'node.insert', owner, parentId: null, definitionId: made.results[0].definitionId as string }]).state;
+    const placed = applyOperations(made.state, [
+      { type: 'node.insert', owner, parentId: null, definitionId: made.results[0].definitionId as string }
+    ]).state;
     const nodeId = placed.pages[owner.id].rootIds.at(-1)!;
     const ready = applyOperations(placed, [{ type: 'instance.setProp', owner, nodeId, prop: 'picks', value: [{}] }]).state;
     const session = await ProjectSession.create(dir, ready);
     try {
-      const props = () => (session.state.pages[owner.id].nodes[nodeId] as InstanceNode).props as { product?: unknown; promo?: { offer?: unknown }; picks: ListItem[] };
-      const show = (selection?: unknown) => page.evaluate(([state, revision, sel]) => (globalThis as unknown as { __project: (...a: unknown[]) => void }).__project(state, revision, sel), [session.state, session.revision, selection ?? null] as const);
+      const props = () =>
+        (session.state.pages[owner.id].nodes[nodeId] as InstanceNode).props as {
+          product?: unknown;
+          promo?: { offer?: unknown };
+          picks: ListItem[];
+        };
+      const show = (selection?: unknown) =>
+        page.evaluate(
+          ([state, revision, sel]) => (globalThis as unknown as { __project: (...a: unknown[]) => void }).__project(state, revision, sel),
+          [session.state, session.revision, selection ?? null] as const
+        );
       await page.exposeFunction('__apply', async (batch: EditBatch, opts: { label?: string; coalesceKey?: string }) => {
         const result = await session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' });
         return { result, state: session.state, revision: session.revision };
@@ -330,7 +393,12 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
       await page.evaluate((list) => (globalThis as unknown as { __packs: (l: unknown) => void }).__packs(list), listThemes() as unknown);
       await show({ owner, instancePath: [], nodeId });
       await page.evaluate('window.__inspect()');
-      const binding = (n: number, title: string) => ({ kind: 'product', connectionId: 'demo', id: item(n, title).id, handle: item(n, title).handle });
+      const binding = (n: number, title: string) => ({
+        kind: 'product',
+        connectionId: 'demo',
+        id: item(n, title).id,
+        handle: item(n, title).handle
+      });
       const fields: Array<[string, () => unknown]> = [
         ['Product', () => props().product ?? null],
         ['Offer', () => props().promo?.offer ?? null],

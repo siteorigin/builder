@@ -54,7 +54,8 @@ function familyAlias(family: string): string {
   if (!alias) familyAliases.set(key, (alias = `__so-family-${familyAliases.size + 1}`));
   return alias;
 }
-const keyOf = (a: AssetRecord) => [a.file, a.hash, familyKey(a.font!.family), a.font!.weight, a.font!.style, fontUnicodeRange(a) ?? ''].join('\n');
+const keyOf = (a: AssetRecord) =>
+  [a.file, a.hash, familyKey(a.font!.family), a.font!.weight, a.font!.style, fontUnicodeRange(a) ?? ''].join('\n');
 /** The generated site's order (`fontFaceCss`): where two files overlap, the later one is checked first. */
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -80,7 +81,8 @@ function reorderFamily(family: string) {
     unordered.clear();
     const ready = [...entries.values()].filter((e) => e.status === 'ready' && e.faces.length === 2 && keys.has(familyKey(e.family)));
     for (const e of ready) document.fonts.delete(e.faces[0]);
-    for (const e of ready.sort((a, b) => byText(familyKey(a.family), familyKey(b.family)) || byText(a.file, b.file) || byText(a.id, b.id))) document.fonts.add(e.faces[0]);
+    for (const e of ready.sort((a, b) => byText(familyKey(a.family), familyKey(b.family)) || byText(a.file, b.file) || byText(a.id, b.id)))
+      document.fonts.add(e.faces[0]);
   }, 16);
 }
 
@@ -128,7 +130,8 @@ function sync(workspaceKey: string | null, assets: Record<string, AssetRecord> |
     opening = workspaceKey;
   }
   const want = new Map<string, AssetRecord>();
-  if (workspaceKey) for (const [k, a] of Object.entries(assets ?? {})) if (a && a.id === k && isValidFontAsset(a) && !lost.has(k)) want.set(k, a);
+  if (workspaceKey)
+    for (const [k, a] of Object.entries(assets ?? {})) if (a && a.id === k && isValidFontAsset(a) && !lost.has(k)) want.set(k, a);
   for (const [id, e] of [...entries]) {
     const a = want.get(id);
     if (a && keyOf(a) === e.key) continue;
@@ -138,7 +141,16 @@ function sync(workspaceKey: string | null, assets: Record<string, AssetRecord> |
   }
   for (const [id, a] of want) {
     if (entries.has(id)) continue;
-    const e: Entry = { key: keyOf(a), family: a.font!.family, file: a.file, id, alias: `__so-file-${++fileAliases}`, status: 'loading', coverage: null, faces: [] };
+    const e: Entry = {
+      key: keyOf(a),
+      family: a.font!.family,
+      file: a.file,
+      id,
+      alias: `__so-file-${++fileAliases}`,
+      status: 'loading',
+      coverage: null,
+      faces: []
+    };
     entries.set(id, e);
     dirty = true;
     void load(e, a, workspaceKey!);
@@ -150,7 +162,11 @@ function sync(workspaceKey: string | null, assets: Record<string, AssetRecord> |
 export function startEditorFonts(): () => void {
   const read = () => {
     const s = useStore.getState().snapshot;
-    sync(s?.workspaceKey ?? null, s?.state.assets.assets, new Set((s?.missingAssets ?? []).flatMap((m) => (m.original ? [m.assetId] : []))));
+    sync(
+      s?.workspaceKey ?? null,
+      s?.state.assets.assets,
+      new Set((s?.missingAssets ?? []).flatMap((m) => (m.original ? [m.assetId] : [])))
+    );
   };
   read();
   let last = useStore.getState().snapshot;

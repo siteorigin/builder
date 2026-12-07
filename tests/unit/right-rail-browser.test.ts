@@ -40,7 +40,7 @@ const ENTRY = [
   "  screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, selection: null, rightTab: 'inspect', dockOpen: true, aiOpen: false,",
   "  ...(window.__remote ? { remote: window.__remote, remoteAi: { joinId: 'j1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } } : {}),",
   "  settings: { ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true }, developerMode: false }, providers: [], conversation: { id: 'c_1', title: 'New', createdAt: '2026-12-01T00:00:00.000Z', messages: [] },",
-  "  snapshot: { state, revision: 1, workspaceKey: key, conflicts: [], recentExports: [], diagnostics: [], recoveryNotes: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }",
+  '  snapshot: { state, revision: 1, workspaceKey: key, conflicts: [], recentExports: [], diagnostics: [], recoveryNotes: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }',
   '}));',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));"
 ].join('\n');
@@ -61,10 +61,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'right-rail', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'right-rail',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -112,7 +128,27 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     page.on('pageerror', (e) => errors.push(e.message));
     const project = opts.content ? { ...starter, manifest: { ...starter.manifest, editingMode: 'content' } } : starter;
     const remote = opts.role
-      ? { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role: opts.role, projectName: 'Acme', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] }
+      ? {
+          phase: 'admitted',
+          joinId: 'j1',
+          relayUrl: 'https://relay.test',
+          roomId: 'r1',
+          displayName: 'Guest',
+          hostConnected: true,
+          reconnecting: false,
+          guestId: 'g1',
+          role: opts.role,
+          projectName: 'Acme',
+          guestExpiresAt: null,
+          sessionExpiresAt: null,
+          relayClockOffsetMs: 0,
+          hostRuntime: 'ready',
+          previewRevision: 1,
+          previewUrl: null,
+          previewProblem: null,
+          tooLarge: false,
+          participants: []
+        }
       : null;
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
@@ -149,18 +185,28 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect({ dock: s.dock, ai: s.ai }).toEqual({ dock: want.dock ? [want.dock] : [], ai: want.ai });
     expect(s.pressed).toEqual([...(want.ai ? ['AI'] : []), ...(want.dock ? [want.dock] : [])]);
     // Each pressed button names the panel it shows.
-    expect(await page!.locator('.rail-right [aria-pressed="true"]').evaluateAll((all) => (all as Drawn[]).map((b) => b.getAttribute('aria-controls')))).toEqual([...(want.ai ? ['editor-ai'] : []), ...(want.dock ? ['editor-dock'] : [])]);
+    expect(
+      await page!
+        .locator('.rail-right [aria-pressed="true"]')
+        .evaluateAll((all) => (all as Drawn[]).map((b) => b.getAttribute('aria-controls')))
+    ).toEqual([...(want.ai ? ['editor-ai'] : []), ...(want.dock ? ['editor-dock'] : [])]);
     expect(await page!.locator('.rail-right [aria-pressed="false"][aria-controls]').count()).toBe(0);
   };
   const route = (call: string) => page!.evaluate(`window.__routes.${call}`);
-  const focused = () => page!.evaluate<string>(`(() => { const a = document.activeElement; return a?.getAttribute('aria-label') || a?.id || a?.className || ''; })()`);
+  const focused = () =>
+    page!.evaluate<string>(
+      `(() => { const a = document.activeElement; return a?.getAttribute('aria-label') || a?.id || a?.className || ''; })()`
+    );
   const tip = () => page!.locator('.tip');
 
   it('stands at the window’s right edge, the left rail’s match, with AI over a rule and the right panel’s two views', async () => {
     await open(1440);
     expect(await names()).toEqual(['AI', 'Inspector', 'Site styles']);
     expect(await page!.locator('.rail-right > *').evaluateAll(labelOf)).toEqual(['Assistant', 'separator', 'Right panel']);
-    const [right, left] = await Promise.all([page!.locator('.rail-right').boundingBox(), page!.locator('.rail:not(.rail-right)').boundingBox()]);
+    const [right, left] = await Promise.all([
+      page!.locator('.rail-right').boundingBox(),
+      page!.locator('.rail:not(.rail-right)').boundingBox()
+    ]);
     expect(right!.x + right!.width).toBe(1440);
     expect(right!.width).toBe(left!.width);
     expect([right!.y, right!.height]).toEqual([left!.y, left!.height]);
@@ -179,8 +225,12 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await page!.locator('#editor-ai .col-head').getByRole('heading', { name: 'AI', exact: true }).count()).toBe(1);
     // Every view names itself in the column's one head, the same 44px band (#2965): the Inspector and Site styles too.
     await item('Site styles').click();
-    await expect.poll(() => page!.locator('#dock-panel-styles .col-head').getByRole('heading', { name: 'Site styles', exact: true }).isVisible()).toBe(true);
-    const heads = await page!.evaluate<number[]>(`[...document.querySelectorAll('#editor-dock .dock-panel:not([hidden]) > .col-head, #editor-ai .col-head')].filter((h) => h.offsetParent).map((h) => h.getBoundingClientRect().height)`);
+    await expect
+      .poll(() => page!.locator('#dock-panel-styles .col-head').getByRole('heading', { name: 'Site styles', exact: true }).isVisible())
+      .toBe(true);
+    const heads = await page!.evaluate<number[]>(
+      `[...document.querySelectorAll('#editor-dock .dock-panel:not([hidden]) > .col-head, #editor-ai .col-head')].filter((h) => h.offsetParent).map((h) => h.getBoundingClientRect().height)`
+    );
     expect(heads.length).toBeGreaterThan(0);
     for (const h of heads) expect(h).toBe(44);
   });
@@ -351,12 +401,23 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     const ways: [string, () => Promise<unknown>, { dock: string | null; ai: boolean }][] = [
       ['the rail’s AI', () => item('AI').click(), { dock: null, ai: true }],
       ['the rail’s Inspector', () => item('Inspector').click(), { dock: 'Inspector', ai: false }],
-      ['Cmd+J', async () => { await page!.locator('.canvas').focus(); await page!.keyboard.press('Meta+j'); }, { dock: null, ai: true }],
+      [
+        'Cmd+J',
+        async () => {
+          await page!.locator('.canvas').focus();
+          await page!.keyboard.press('Meta+j');
+        },
+        { dock: null, ai: true }
+      ],
       ['Site styles by name', () => route('openSiteStyles()'), { dock: 'Site styles', ai: false }],
       ['the View menu’s AI', () => route(`runViewMenuAction('ai', 'w1')`), { dock: null, ai: true }],
       ['Inspect', () => route(`inspectElement(${json(ref)})`), { dock: 'Inspector', ai: false }],
       ['Ask AI about a selection', () => route(`askAiAbout(${json(ref)})`), { dock: null, ai: true }],
-      ['a link to an element', () => route(`openEditorDestination(${json({ kind: 'element', owner: ref.owner, nodeId })})`), { dock: 'Inspector', ai: false }],
+      [
+        'a link to an element',
+        () => route(`openEditorDestination(${json({ kind: 'element', owner: ref.owner, nodeId })})`),
+        { dock: 'Inspector', ai: false }
+      ],
       ['the View menu’s AI again', () => route(`runViewMenuAction('ai', 'w1')`), { dock: null, ai: true }],
       ['the View menu’s right panel', () => route(`runViewMenuAction('right-panel', 'w1')`), { dock: 'Inspector', ai: false }]
     ];
@@ -379,14 +440,20 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await page!.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect')`)).toBe(true);
     await page!.keyboard.press('Meta+Shift+Backslash');
     await expect.poll(focused).toBe('Inspector');
-    expect(await page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('inspect');
+    expect(
+      await page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)
+    ).toBe('inspect');
     await expectShown({ dock: null, ai: false });
     // The same for Site styles: focus goes to its own button.
     await item('Site styles').click();
     await page!.locator('#dock-panel-styles .insp-jump button').first().focus();
     await page!.keyboard.press('Meta+Shift+Backslash');
     await expectShown({ dock: null, ai: false });
-    await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('styles');
+    await expect
+      .poll(() =>
+        page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)
+      )
+      .toBe('styles');
   });
 
   it('hands focus to the AI’s rail button when the AI hides around it with nowhere it came from to go back to', async () => {
@@ -399,13 +466,18 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await page!.locator('#editor-ai .ai-column-title').focus();
     await page!.keyboard.press('Meta+j');
     await expectShown({ dock: null, ai: false });
-    await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('ai');
+    await expect
+      .poll(() =>
+        page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)
+      )
+      .toBe('ai');
   });
 
   it('has no Sidebar, Right panel or AI button in the toolbar, whichever panels show, and the keys and the View menu still show and hide each (#2966)', async () => {
     await open(1440);
     const bar = () => page!.locator('.toolbar');
-    for (const name of ['Sidebar', 'Right panel', 'AI']) expect(await bar().getByRole('button', { name, exact: true }).count(), name).toBe(0);
+    for (const name of ['Sidebar', 'Right panel', 'AI'])
+      expect(await bar().getByRole('button', { name, exact: true }).count(), name).toBe(0);
     await page!.locator('.canvas').focus();
     // The sidebar: its key and the View menu.
     expect(await page!.locator('#editor-sidebar').isVisible()).toBe(true);
@@ -447,12 +519,22 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await page!.locator('#editor-sidebar [tabindex], #editor-sidebar button, #editor-sidebar input').first().focus();
     expect(await page!.evaluate(`!!document.activeElement?.closest('#editor-sidebar')`)).toBe(true);
     await page!.keyboard.press('Meta+Backslash');
-    await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail:not(.rail-right)') ? document.activeElement.getAttribute('aria-label') : null`)).toBe('Pages');
+    await expect
+      .poll(() =>
+        page!.evaluate(
+          `document.activeElement?.closest('.rail:not(.rail-right)') ? document.activeElement.getAttribute('aria-label') : null`
+        )
+      )
+      .toBe('Pages');
     // The AI hides around focus in its column: the AI's own rail button takes it, never a button in the toolbar.
     await item('AI').click();
     await page!.locator('#editor-ai .ai-column-title').focus();
     await page!.keyboard.press('Meta+j');
-    await expect.poll(() => page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)).toBe('ai');
+    await expect
+      .poll(() =>
+        page!.evaluate(`document.activeElement?.closest('.rail-right') ? document.activeElement.getAttribute('data-rail') : null`)
+      )
+      .toBe('ai');
     expect(await page!.evaluate(`!!document.activeElement?.closest('.toolbar')`)).toBe(false);
   });
 
@@ -518,7 +600,9 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await page!.evaluate(`window.__store.getState().selection?.nodeId`)).toBe(nodeId);
     await item('AI').click();
     await expectShown({ dock: null, ai: false });
-    await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
+    await page!.evaluate(
+      `window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`
+    );
     // The button's name stays "AI"; the phase is its description.
     expect(await item('AI').getAttribute('aria-description')).toBe('Waiting for your answer');
     expect(await item('AI').getAttribute('data-run')).toBe('asking');
@@ -560,7 +644,10 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await page!.keyboard.press('Meta+k');
     await page!.locator('.cmdk').waitFor();
     await page!.keyboard.type('AI chat');
-    await page!.locator('.cmdk [role="option"]', { hasText: /AI chat/ }).first().click();
+    await page!
+      .locator('.cmdk [role="option"]', { hasText: /AI chat/ })
+      .first()
+      .click();
     await expectShown({ dock: null, ai: true });
   });
 
@@ -568,7 +655,9 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     await open(1440);
     await item('Site styles').click();
     await expectShown({ dock: 'Site styles', ai: false });
-    await page!.evaluate(`(() => { const s = window.__store.getState(); window.__store.setState({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'content' } } } }); })()`);
+    await page!.evaluate(
+      `(() => { const s = window.__store.getState(); window.__store.setState({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'content' } } } }); })()`
+    );
     await expect.poll(names).toEqual(['AI', 'Inspector']);
     await expectShown({ dock: 'Inspector', ai: false });
     expect(await page!.locator('#dock-panel-styles').count()).toBe(0);

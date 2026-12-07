@@ -26,9 +26,17 @@ let missingFills: (f: VisitorTextField, text: string) => string[];
 let VisitorTextFields: FunctionComponent<VisitorProps>;
 
 beforeAll(async () => {
-  ({ siteSearchScope, SiteSearchFields } = (await import(/* @vite-ignore */ SEARCH_PATH)) as { siteSearchScope: typeof siteSearchScope; SiteSearchFields: typeof SiteSearchFields });
-  ({ agentsScope, AgentDiscoveryFields } = (await import(/* @vite-ignore */ AGENTS_PATH)) as { agentsScope: typeof agentsScope; AgentDiscoveryFields: typeof AgentDiscoveryFields });
-  ({ changedVisitorText, visitorTextScope, languageName, missingFills, VisitorTextFields } = (await import(/* @vite-ignore */ VISITOR_PATH)) as {
+  ({ siteSearchScope, SiteSearchFields } = (await import(/* @vite-ignore */ SEARCH_PATH)) as {
+    siteSearchScope: typeof siteSearchScope;
+    SiteSearchFields: typeof SiteSearchFields;
+  });
+  ({ agentsScope, AgentDiscoveryFields } = (await import(/* @vite-ignore */ AGENTS_PATH)) as {
+    agentsScope: typeof agentsScope;
+    AgentDiscoveryFields: typeof AgentDiscoveryFields;
+  });
+  ({ changedVisitorText, visitorTextScope, languageName, missingFills, VisitorTextFields } = (await import(
+    /* @vite-ignore */ VISITOR_PATH
+  )) as {
     changedVisitorText: typeof changedVisitorText;
     visitorTextScope: typeof visitorTextScope;
     languageName: typeof languageName;
@@ -41,7 +49,8 @@ const field = (key: string): VisitorTextField => VISITOR_TEXT_GROUPS.flatMap((g)
 const site = (extra: Partial<SiteDoc>) => ({ language: 'en', pageOrder: [], ...extra }) as unknown as SiteDoc;
 
 describe('Site search', () => {
-  const shown = (extra: Partial<SiteDoc>) => renderToStaticMarkup(createElement(SiteSearchFields, { state: { site: site(extra) }, onChange: () => {} }));
+  const shown = (extra: Partial<SiteDoc>) =>
+    renderToStaticMarkup(createElement(SiteSearchFields, { state: { site: site(extra) }, onChange: () => {} }));
 
   it('says in its closed heading which search the website runs', () => {
     expect(siteSearchScope(site({}))).toBe('Own index');
@@ -96,7 +105,8 @@ describe('AI agents', () => {
   });
 
   it('says when Crawlers keeps AI search and AI assistants out, with the page index off (#2249)', () => {
-    const shown = (extra: Partial<SiteDoc>) => renderToStaticMarkup(createElement(AgentDiscoveryFields, { state: { site: site(extra) } as ProjectState, onChange: () => {} }));
+    const shown = (extra: Partial<SiteDoc>) =>
+      renderToStaticMarkup(createElement(AgentDiscoveryFields, { state: { site: site(extra) } as ProjectState, onChange: () => {} }));
     expect(shown({ llmsTxt: false })).not.toContain('agents-ai-blocked');
     const blocked = shown({ crawlerPolicy: { preset: 'search-engines-only' } });
     expect(blocked).toContain('data-testid="agents-ai-blocked"');
@@ -108,7 +118,9 @@ describe('Visitor text', () => {
   it('counts the wordings of the author’s own in every language, and says nothing while there are none', () => {
     expect(changedVisitorText(site({}))).toBe(0);
     expect(visitorTextScope(site({}))).toBeUndefined();
-    const s = site({ visitorText: { en: { menu: 'Browse', skipLink: 'Jump to the content' }, fr: { menu: 'Parcourir' } } } as Partial<SiteDoc>);
+    const s = site({
+      visitorText: { en: { menu: 'Browse', skipLink: 'Jump to the content' }, fr: { menu: 'Parcourir' } }
+    } as Partial<SiteDoc>);
     expect(changedVisitorText(s)).toBe(3);
     expect(visitorTextScope(s)).toBe('3 changed');
   });
@@ -129,7 +141,10 @@ describe('Visitor text', () => {
   });
 
   it('marks a changed wording with its reset and what the empty field would use, and flags a dropped fill-in', () => {
-    const state = { site: site({ visitorText: { en: { menu: 'Browse', searchMany: 'Plenty of pages mention “{query}”' } } } as Partial<SiteDoc>), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>;
+    const state = {
+      site: site({ visitorText: { en: { menu: 'Browse', searchMany: 'Plenty of pages mention “{query}”' } } } as Partial<SiteDoc>),
+      pages: {}
+    } as unknown as Pick<ProjectState, 'site' | 'pages'>;
     const html = renderToStaticMarkup(createElement(VisitorTextFields, { state, onCommit: () => true }));
     expect(html).toContain('aria-label="Set Menu button back to Menu"');
     expect(html).toContain('When empty: <span class="vt-fallback-text" lang="en" dir="ltr">Menu</span>');
@@ -143,7 +158,12 @@ describe('Visitor text', () => {
 
   it('marks each field with the wording’s language and the way it runs, so right-to-left wording keeps its order (#2215)', () => {
     const fields = (extra: Partial<SiteDoc>) => {
-      const html = renderToStaticMarkup(createElement(VisitorTextFields, { state: { site: site(extra), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>, onCommit: () => true }));
+      const html = renderToStaticMarkup(
+        createElement(VisitorTextFields, {
+          state: { site: site(extra), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>,
+          onCommit: () => true
+        })
+      );
       return html.match(/<textarea[^>]*class="textarea vt-input"[^>]*>/g) ?? [];
     };
     const arabic = fields({ language: 'ar' });
@@ -155,16 +175,35 @@ describe('Visitor text', () => {
   });
 
   it('shows built-in English used for a language with no wording of its own as English, left to right (#2215)', () => {
-    const state = { site: site({ language: 'fa', visitorText: { fa: { menu: 'منو' }, ar: { searchMany: 'نتائج' } } } as Partial<SiteDoc>), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>;
+    const state = {
+      site: site({ language: 'fa', visitorText: { fa: { menu: 'منو' }, ar: { searchMany: 'نتائج' } } } as Partial<SiteDoc>),
+      pages: {}
+    } as unknown as Pick<ProjectState, 'site' | 'pages'>;
     const html = renderToStaticMarkup(createElement(VisitorTextFields, { state, onCommit: () => true }));
     expect(html).toMatch(/<textarea[^>]* lang="fa"[^>]* dir="rtl"[^>]*>منو<\/textarea>/);
     // Persian has no built-in wording: the field's own wording is Persian, what an empty one uses is English.
     expect(html).toContain('When empty: <span class="vt-fallback-text" lang="en" dir="ltr">Menu</span>');
     // Arabic has wording of its own: what an empty field uses is Arabic, right to left.
-    const arabic = renderToStaticMarkup(createElement(VisitorTextFields, { state: { site: site({ language: 'ar', visitorText: { ar: { menu: 'القائمة الرئيسية' } } } as Partial<SiteDoc>), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>, onCommit: () => true }));
+    const arabic = renderToStaticMarkup(
+      createElement(VisitorTextFields, {
+        state: {
+          site: site({ language: 'ar', visitorText: { ar: { menu: 'القائمة الرئيسية' } } } as Partial<SiteDoc>),
+          pages: {}
+        } as unknown as Pick<ProjectState, 'site' | 'pages'>,
+        onCommit: () => true
+      })
+    );
     expect(arabic).toContain('When empty: <span class="vt-fallback-text" lang="ar" dir="rtl">القائمة</span>');
     // An English site turned right to left still shows its English fallback left to right.
-    const turned = renderToStaticMarkup(createElement(VisitorTextFields, { state: { site: site({ direction: 'rtl', visitorText: { en: { menu: 'Browse' } } } as Partial<SiteDoc>), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>, onCommit: () => true }));
+    const turned = renderToStaticMarkup(
+      createElement(VisitorTextFields, {
+        state: {
+          site: site({ direction: 'rtl', visitorText: { en: { menu: 'Browse' } } } as Partial<SiteDoc>),
+          pages: {}
+        } as unknown as Pick<ProjectState, 'site' | 'pages'>,
+        onCommit: () => true
+      })
+    );
     expect(turned).toMatch(/<textarea[^>]* lang="en"[^>]* dir="rtl"[^>]*>Browse<\/textarea>/);
     expect(turned).toContain('When empty: <span class="vt-fallback-text" lang="en" dir="ltr">Menu</span>');
   });

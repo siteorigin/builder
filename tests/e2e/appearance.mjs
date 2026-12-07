@@ -17,16 +17,24 @@ const systemDark = await win.evaluate(() => matchMedia('(prefers-color-scheme: d
 const system = systemDark ? 'dark' : 'light';
 const other = systemDark ? 'light' : 'dark';
 const site = () => win.frameLocator('.frame-box iframe');
-const preview = () => site().locator('body').evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+const preview = () =>
+  site()
+    .locator('body')
+    .evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 const editor = () =>
   win.evaluate(() => {
     const root = getComputedStyle(document.documentElement);
     return { scheme: document.documentElement.dataset.appearance, bg: root.getPropertyValue('--bg').trim(), colorScheme: root.colorScheme };
   });
 const native = () =>
-  app.evaluate(({ BrowserWindow, nativeTheme }) => ({ themeSource: nativeTheme.themeSource, background: BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase() }));
+  app.evaluate(({ BrowserWindow, nativeTheme }) => ({
+    themeSource: nativeTheme.themeSource,
+    background: BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()
+  }));
 const drawnIn = async (scheme, what, { previewed = true } = {}) => {
-  await eventually(async () => assert.deepEqual(await editor(), { scheme, bg: BG[scheme], colorScheme: scheme }, `${what}: the editor is drawn ${scheme}`));
+  await eventually(async () =>
+    assert.deepEqual(await editor(), { scheme, bg: BG[scheme], colorScheme: scheme }, `${what}: the editor is drawn ${scheme}`)
+  );
   await eventually(async () => assert.equal((await native()).background, BG[scheme], `${what}: the window backs it in the same color`));
   assert.equal((await native()).themeSource, 'system', `${what}: Electron keeps following this computer`);
   if (previewed) assert.equal(await preview(), system, `${what}: the preview keeps this computer’s ${system} scheme`);
@@ -40,14 +48,25 @@ await openAppSettings(win);
 const dialog = win.getByRole('dialog');
 const choose = async (label) => {
   await dialog.getByRole('radio', { name: label }).click();
-  await eventually(async () => assert.equal(await dialog.getByRole('radio', { name: label }).getAttribute('aria-checked'), 'true', `${label} is chosen`));
+  await eventually(async () =>
+    assert.equal(await dialog.getByRole('radio', { name: label }).getAttribute('aria-checked'), 'true', `${label} is chosen`)
+  );
 };
 const label = (s) => (s === 'dark' ? 'Dark' : 'Light');
 const toggle = () => win.locator('.welcome-main').getByRole('switch', { name: 'Dark appearance' });
 // One of the editor's own dark rules, beyond its colors: the Developer mode switch's thumb.
 const THUMB = { light: 'rgb(255, 255, 255)', dark: 'rgb(244, 247, 251)' };
 const thumbIn = (scheme) =>
-  eventually(async () => assert.equal(await dialog.getByRole('switch').first().evaluate((el) => getComputedStyle(el, '::after').backgroundColor), THUMB[scheme], `the switch is drawn ${scheme}`));
+  eventually(async () =>
+    assert.equal(
+      await dialog
+        .getByRole('switch')
+        .first()
+        .evaluate((el) => getComputedStyle(el, '::after').backgroundColor),
+      THUMB[scheme],
+      `the switch is drawn ${scheme}`
+    )
+  );
 await choose(label(other));
 await drawnIn(other, label(other));
 await thumbIn(other);
@@ -60,7 +79,9 @@ await drawnIn(system, 'System again');
 step('a page loaded in the preview afterwards still sees this computer’s scheme');
 await choose(label(other));
 await drawnIn(other, label(other));
-await site().locator('body').evaluate(() => location.reload());
+await site()
+  .locator('body')
+  .evaluate(() => location.reload());
 await site().locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
 assert.equal(await preview(), system, 'the reloaded preview keeps this computer’s scheme');
 await win.keyboard.press('Escape');
@@ -105,11 +126,16 @@ await drawnIn(system, 'System again', { previewed: false });
 
 step('on System the editor and its window follow this computer’s setting as it changes');
 // Electron's own theme stands in for this computer's setting changing.
-for (const [themeSource, scheme] of [[other, other], ['system', system]]) {
+for (const [themeSource, scheme] of [
+  [other, other],
+  ['system', system]
+]) {
   await app.evaluate(({ nativeTheme }, t) => (nativeTheme.themeSource = t), themeSource);
   await eventually(async () => assert.equal((await editor()).scheme, scheme, `the editor follows a change to ${scheme}`));
   await eventually(async () => assert.equal((await native()).background, BG[scheme], `the window follows a change to ${scheme}`));
-  await eventually(async () => assert.equal(await toggle().getAttribute('aria-checked'), String(scheme === 'dark'), `Welcome's toggle shows the change to ${scheme}`));
+  await eventually(async () =>
+    assert.equal(await toggle().getAttribute('aria-checked'), String(scheme === 'dark'), `Welcome's toggle shows the change to ${scheme}`)
+  );
 }
 
 step('Welcome’s toggle switches the editor between light and dark in one click, saved as the Appearance (#554)');
@@ -129,7 +155,9 @@ const tipOver = async (target) => {
 /** The toggle shows the scheme the editor is drawn in, and the Appearance saved is that scheme, never System. */
 const toggledTo = async (scheme, what) => {
   await drawnIn(scheme, what, { previewed: false });
-  await eventually(async () => assert.equal(await toggle().getAttribute('aria-checked'), String(scheme === 'dark'), `${what}: the toggle shows ${scheme}`));
+  await eventually(async () =>
+    assert.equal(await toggle().getAttribute('aria-checked'), String(scheme === 'dark'), `${what}: the toggle shows ${scheme}`)
+  );
   assert.equal(await tipOver(toggle()), `Switch to ${scheme === 'dark' ? 'light' : 'dark'}`, `${what}: the toggle says what a click does`);
   assert.equal(await saved(), scheme, `${what}: ${label(scheme)} is the saved Appearance`);
 };
@@ -138,9 +166,17 @@ const inTopRight = async (what) => {
   const box = await toggle().boundingBox();
   const { width } = win.viewportSize();
   // Off macOS the window's own controls take the end of the strip (--chrome-end, window-chrome.ts): the toggle sits before them.
-  const right = width - (await win.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--chrome-end')) || 0));
-  assert.ok(box.y >= 0 && box.y + box.height <= 44 && box.x + box.width <= right && box.x + box.width > right - 40, `${what}: the toggle sits in the top right strip (${JSON.stringify(box)}, its end at ${right})`);
-  assert.equal(await toggle().evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')), 'no-drag', `${what}: the toggle is out of the drag region`);
+  const right =
+    width - (await win.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--chrome-end')) || 0));
+  assert.ok(
+    box.y >= 0 && box.y + box.height <= 44 && box.x + box.width <= right && box.x + box.width > right - 40,
+    `${what}: the toggle sits in the top right strip (${JSON.stringify(box)}, its end at ${right})`
+  );
+  assert.equal(
+    await toggle().evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
+    'no-drag',
+    `${what}: the toggle is out of the drag region`
+  );
 };
 const openSettings = async () => {
   await win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }).click();
@@ -154,15 +190,29 @@ await win.locator('.recent-grid').waitFor();
 // Settings says System first, so what it shows afterwards can only have come from the toggle.
 let settings = await openSettings();
 await settings.getByRole('radio', { name: 'System' }).click();
-await eventually(async () => assert.equal(await settings.getByRole('radio', { name: 'System' }).getAttribute('aria-checked'), 'true', 'Settings starts on System'));
+await eventually(async () =>
+  assert.equal(await settings.getByRole('radio', { name: 'System' }).getAttribute('aria-checked'), 'true', 'Settings starts on System')
+);
 await closeSettings(settings);
 assert.equal(await saved(), 'system', 'System is saved');
-await eventually(async () => assert.equal(await toggle().getAttribute('aria-checked'), String(system === 'dark'), `on System the toggle shows this computer’s ${system}`));
+await eventually(async () =>
+  assert.equal(
+    await toggle().getAttribute('aria-checked'),
+    String(system === 'dark'),
+    `on System the toggle shows this computer’s ${system}`
+  )
+);
 await inTopRight('with recent projects');
 // The page's recent project comes before the appearance switch in keyboard order.
 await win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }).focus();
 await win.keyboard.press('Tab');
-assert.ok(await win.locator('.recent-card').first().evaluate((el) => el === document.activeElement), 'Tab moves from the rail into the page');
+assert.ok(
+  await win
+    .locator('.recent-card')
+    .first()
+    .evaluate((el) => el === document.activeElement),
+  'Tab moves from the rail into the page'
+);
 let reachedToggle = false;
 for (let i = 0; i < 16; i++) {
   if (await toggle().evaluate((el) => el === document.activeElement)) {
@@ -180,11 +230,21 @@ assert.ok(await toggle().evaluate((el) => el === document.activeElement), 'focus
 await toggle().click();
 await toggledTo(other, 'click');
 const userData = await app.evaluate(({ app }) => app.getPath('userData'));
-assert.equal(JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).settings.appearance, other, 'the toggle’s choice is on disk at once');
+assert.equal(
+  JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).settings.appearance,
+  other,
+  'the toggle’s choice is on disk at once'
+);
 
 step('Settings shows the toggle’s choice, and System is still there to go back to');
 settings = await openSettings();
-await eventually(async () => assert.equal(await settings.getByRole('radio', { name: label(other) }).getAttribute('aria-checked'), 'true', 'Settings shows the toggled Appearance'));
+await eventually(async () =>
+  assert.equal(
+    await settings.getByRole('radio', { name: label(other) }).getAttribute('aria-checked'),
+    'true',
+    'Settings shows the toggled Appearance'
+  )
+);
 assert.equal(await settings.getByRole('radio', { name: 'System' }).getAttribute('aria-checked'), 'false', 'System is no longer chosen');
 assert.ok(await settings.getByRole('radio', { name: 'System' }).isEnabled(), 'System can still be chosen');
 await closeSettings(settings);
@@ -195,13 +255,20 @@ step('a switch draws the editor in what its save answered, one press at a time, 
 const before = await win.evaluate(() => window.builder.app.getSettings());
 await app.evaluate(({ BrowserWindow }, base) => {
   globalThis.heldSaves = [];
-  BrowserWindow.getAllWindows()[0].webContents.ipc.handle('app:setSettings', (_e, patch) => new Promise((resolve) => globalThis.heldSaves.push({ patch, answer: (appearance) => resolve({ ...base, ...patch, ...(appearance ? { appearance } : {}) }) })));
+  BrowserWindow.getAllWindows()[0].webContents.ipc.handle(
+    'app:setSettings',
+    (_e, patch) =>
+      new Promise((resolve) =>
+        globalThis.heldSaves.push({ patch, answer: (appearance) => resolve({ ...base, ...patch, ...(appearance ? { appearance } : {}) }) })
+      )
+  );
 }, before);
 try {
   const held = () => app.evaluate(() => globalThis.heldSaves.map((s) => s.patch));
   /** Answers the newest held save: with what it asked for, or with another Appearance saved meanwhile. */
   const answer = (appearance) => app.evaluate((_, a) => globalThis.heldSaves.at(-1).answer(a), appearance);
-  const event = (appearance) => app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows()[0].webContents.send('appearance', a), appearance);
+  const event = (appearance) =>
+    app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows()[0].webContents.send('appearance', a), appearance);
   const drawn = (scheme, what) => eventually(async () => assert.equal((await editor()).scheme, scheme, what));
   await toggle().click();
   await toggle().click();
@@ -212,7 +279,9 @@ try {
   await drawn(system, 'with no event, the editor is drawn in what the save answered');
   await eventually(async () => assert.equal(await toggle().getAttribute('aria-checked'), String(system === 'dark'), 'the toggle shows it'));
   await toggle().click();
-  await eventually(async () => assert.deepEqual(await held(), [{ appearance: system }, { appearance: other }], 'the next press saves the scheme back'));
+  await eventually(async () =>
+    assert.deepEqual(await held(), [{ appearance: system }, { appearance: other }], 'the next press saves the scheme back')
+  );
   // Another save got there first and put back what was drawn: the answer says so, and the editor stays.
   await answer(system);
   await drawn(system, 'the editor is drawn in what was saved, not what was asked');
@@ -236,7 +305,8 @@ await app.close();
 ({ app, win, errors } = await launch(WORK));
 await win.emulateMedia({ colorScheme: null });
 await toggledTo(other, 'reopened after the toggle');
-for (const r of await win.evaluate(() => window.builder.projects.recents())) await win.evaluate((d) => window.builder.projects.removeRecent(d), r.dir);
+for (const r of await win.evaluate(() => window.builder.projects.recents()))
+  await win.evaluate((d) => window.builder.projects.removeRecent(d), r.dir);
 await win.reload();
 await win.locator('.welcome-hero').waitFor();
 await inTopRight('on the first-run screen');

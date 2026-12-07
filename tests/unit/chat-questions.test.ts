@@ -4,13 +4,39 @@
  */
 import { describe, expect, it } from 'vitest';
 import { answeredImage, type ChatMessage, type Conversation } from '@shared/api';
-import { chatBusy, clearRefusal, composerAction, isClearCommand, imageLabels, isPaused, isStarting, offeredImages, questionHint, shownQuestions, waitingQuestion } from '../../src/renderer/src/lib/chatQuestions';
+import {
+  chatBusy,
+  clearRefusal,
+  composerAction,
+  isClearCommand,
+  imageLabels,
+  isPaused,
+  isStarting,
+  offeredImages,
+  questionHint,
+  shownQuestions,
+  waitingQuestion
+} from '../../src/renderer/src/lib/chatQuestions';
 
 const t = '2026-11-20T09:00:00.000Z';
 const audience = { id: 'q_1', text: 'Who is the page for?', choices: ['New clients', 'Both equally'], answered: 'Both equally' };
 const tone = { id: 'q_2', text: 'Which tone?', choices: ['Warm', 'Calm'] };
-const turn = (extra: Partial<ChatMessage> = {}): ChatMessage => ({ id: 'm_a', role: 'assistant', text: '', time: t, runId: 'run_1', activities: [], questions: [audience, tone], ...extra });
-const conv = (...messages: ChatMessage[]): Conversation => ({ id: 'c_1', title: 'Contact', createdAt: t, messages: [{ id: 'm_u', role: 'user', text: 'Interview me', time: t }, ...messages] });
+const turn = (extra: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: 'm_a',
+  role: 'assistant',
+  text: '',
+  time: t,
+  runId: 'run_1',
+  activities: [],
+  questions: [audience, tone],
+  ...extra
+});
+const conv = (...messages: ChatMessage[]): Conversation => ({
+  id: 'c_1',
+  title: 'Contact',
+  createdAt: t,
+  messages: [{ id: 'm_u', role: 'user', text: 'Interview me', time: t }, ...messages]
+});
 
 describe('the question the composer answers', () => {
   it('is the last unanswered question of the active run while it waits for input', () => {
@@ -25,9 +51,17 @@ describe('the question the composer answers', () => {
     expect(waitingQuestion(conv(turn()), 'run_1', 'stopping')).toBeNull();
     expect(waitingQuestion(conv(turn()), 'run_2', 'awaiting-input')).toBeNull();
     expect(waitingQuestion(conv(turn({ questions: [audience, { ...tone, answered: 'Calm' }] })), 'run_1', 'awaiting-input')).toBeNull();
-    expect(waitingQuestion(conv(turn({ result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false } })), 'run_1', 'awaiting-input')).toBeNull();
+    expect(
+      waitingQuestion(
+        conv(turn({ result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false } })),
+        'run_1',
+        'awaiting-input'
+      )
+    ).toBeNull();
     // A question stored by an earlier version has no ID, so nothing can answer it.
-    expect(waitingQuestion(conv(turn({ questions: undefined, question: { text: 'Which tone?', choices: [] } })), 'run_1', 'awaiting-input')).toBeNull();
+    expect(
+      waitingQuestion(conv(turn({ questions: undefined, question: { text: 'Which tone?', choices: [] } })), 'run_1', 'awaiting-input')
+    ).toBeNull();
     expect(waitingQuestion(null, 'run_1', 'awaiting-input')).toBeNull();
   });
 
@@ -178,14 +212,36 @@ describe('questions that offer library images (#12)', () => {
       { assetId: 'a_hodln13r', name: 'hero' },
       { assetId: 'a_nook', name: 'Reading nook' }
     ];
-    expect(imageLabels([{ assetId: 'a_hodln13r', name: 'hero' }], library)).toEqual([{ assetId: 'a_hodln13r', name: 'hero', label: 'hero (a_hodln13r)', sharedName: true }]);
-    expect(imageLabels([{ assetId: 'a_nook', name: 'Reading nook' }], library)).toEqual([{ assetId: 'a_nook', name: 'Reading nook', label: 'Reading nook', sharedName: false }]);
+    expect(imageLabels([{ assetId: 'a_hodln13r', name: 'hero' }], library)).toEqual([
+      { assetId: 'a_hodln13r', name: 'hero', label: 'hero (a_hodln13r)', sharedName: true }
+    ]);
+    expect(imageLabels([{ assetId: 'a_nook', name: 'Reading nook' }], library)).toEqual([
+      { assetId: 'a_nook', name: 'Reading nook', label: 'Reading nook', sharedName: false }
+    ]);
     // A hand-edited library name that is not text clashes with nothing and breaks nothing.
-    expect(imageLabels([{ assetId: 'a_1', name: 'hero' }], [{ assetId: 'a_odd', name: 42 as never }, { assetId: 'a_odd2', name: 42 as never }])).toEqual([{ assetId: 'a_1', name: 'hero', label: 'hero', sharedName: false }]);
+    expect(
+      imageLabels(
+        [{ assetId: 'a_1', name: 'hero' }],
+        [
+          { assetId: 'a_odd', name: 42 as never },
+          { assetId: 'a_odd2', name: 42 as never }
+        ]
+      )
+    ).toEqual([{ assetId: 'a_1', name: 'hero', label: 'hero', sharedName: false }]);
   });
 
   it('reads the offered pictures of a saved question in order, leaving out anything malformed', () => {
-    expect(offeredImages({ images: [{ assetId: 'a_1', name: 'hero' }, null, { assetId: 7, name: 'x' }, { assetId: 'a_x' }, { assetId: 'a_2', name: 'hero' }] as never })).toEqual([
+    expect(
+      offeredImages({
+        images: [
+          { assetId: 'a_1', name: 'hero' },
+          null,
+          { assetId: 7, name: 'x' },
+          { assetId: 'a_x' },
+          { assetId: 'a_2', name: 'hero' }
+        ] as never
+      })
+    ).toEqual([
       { assetId: 'a_1', name: 'hero' },
       { assetId: 'a_2', name: 'hero' }
     ]);
@@ -205,12 +261,21 @@ describe('questions that offer library images (#12)', () => {
   });
 
   it('finds the image that answered: one offered, or the author’s own (#1968), never a malformed one', () => {
-    const offered = [{ assetId: 'a_1', name: 'hero' }, { assetId: 'a_2', name: 'hero' }];
+    const offered = [
+      { assetId: 'a_1', name: 'hero' },
+      { assetId: 'a_2', name: 'hero' }
+    ];
     expect(answeredImage({ answeredAssetId: 'a_2' }, offered)).toEqual({ assetId: 'a_2', name: 'hero' });
-    expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9', name: 'mateo' } }, offered)).toEqual({ assetId: 'a_9', name: 'mateo' });
+    expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9', name: 'mateo' } }, offered)).toEqual({
+      assetId: 'a_9',
+      name: 'mateo'
+    });
     expect(answeredImage({}, offered)).toBeNull();
     // An offered image is the answer as offered, whatever a stored own image under its ID says.
-    expect(answeredImage({ answeredAssetId: 'a_2', answeredImage: { assetId: 'a_2', name: 'other' } }, offered)).toEqual({ assetId: 'a_2', name: 'hero' });
+    expect(answeredImage({ answeredAssetId: 'a_2', answeredImage: { assetId: 'a_2', name: 'other' } }, offered)).toEqual({
+      assetId: 'a_2',
+      name: 'hero'
+    });
     expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9', name: 7 } as never }, offered)).toBeNull();
     // A transcript read back from disk: an own image that names another ID, or no name, is not the answer.
     expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_8', name: 'mateo' } }, offered)).toBeNull();
@@ -218,7 +283,17 @@ describe('questions that offer library images (#12)', () => {
   });
 
   it('shows an answered picture question in the turn like any other', () => {
-    const asked = { id: 'q1', text: 'Which photo?', choices: ['Keep it'], images: [{ assetId: 'a_1', name: 'hero' }, { assetId: 'a_2', name: 'hero' }], answered: 'hero', answeredAssetId: 'a_2' };
+    const asked = {
+      id: 'q1',
+      text: 'Which photo?',
+      choices: ['Keep it'],
+      images: [
+        { assetId: 'a_1', name: 'hero' },
+        { assetId: 'a_2', name: 'hero' }
+      ],
+      answered: 'hero',
+      answeredAssetId: 'a_2'
+    };
     const m: ChatMessage = { id: 'm1', role: 'assistant', text: '', time: '', questions: [asked] };
     expect(shownQuestions(m, null)).toEqual([{ ...asked, key: 'q1' }]);
   });

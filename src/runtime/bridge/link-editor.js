@@ -31,7 +31,15 @@ function linkRun(anchor) {
     }
     return [...kinds].sort().join();
   };
-  const same = (n, beside) => n && n.nodeType === 1 && n.tagName === 'A' && n.getAttribute('href') === anchor.getAttribute('href') && n.getAttribute('target') === anchor.getAttribute('target') && authoredRels(n).join() === authoredRels(anchor).join() && n.getAttribute(LINK_EVENT_ATTR) === anchor.getAttribute(LINK_EVENT_ATTR) && marks(n) !== marks(beside);
+  const same = (n, beside) =>
+    n &&
+    n.nodeType === 1 &&
+    n.tagName === 'A' &&
+    n.getAttribute('href') === anchor.getAttribute('href') &&
+    n.getAttribute('target') === anchor.getAttribute('target') &&
+    authoredRels(n).join() === authoredRels(anchor).join() &&
+    n.getAttribute(LINK_EVENT_ATTR) === anchor.getAttribute(LINK_EVENT_ATTR) &&
+    marks(n) !== marks(beside);
   const next = (n, dir) => {
     let m = dir < 0 ? n.previousSibling : n.nextSibling;
     // The page's own markers (comments) and spaces sit between the parts of one link.
@@ -187,7 +195,8 @@ export function openLinkEditor() {
   const alert = root.querySelector('[role="alert"]');
   // The words being linked, said as well as marked (the mark is only seen).
   const words = range.toString().replace(/\s+/g, ' ').trim();
-  root.getElementById('so-link-words').textContent = `${anchor ? 'Link on' : 'Linking'} “${words.length > 60 ? `${words.slice(0, 57)}…` : words}”`;
+  root.getElementById('so-link-words').textContent =
+    `${anchor ? 'Link on' : 'Linking'} “${words.length > 60 ? `${words.slice(0, 57)}…` : words}”`;
   root.addEventListener('focusin', (e) => {
     const b = e.target.closest && e.target.closest('button');
     if (b && b.matches(':focus-visible')) showTip(b, b.title);
@@ -251,7 +260,21 @@ export function openLinkEditor() {
     // Leaving the field ends the edit (a destination still being checked is left out, and the editor told).
     commitEdit();
   });
-  bridge.linkEditor = { host, input, error, alert, list, range, before, backward, anchor, check: null, finish: false, pages: [], active: -1 };
+  bridge.linkEditor = {
+    host,
+    input,
+    error,
+    alert,
+    list,
+    range,
+    before,
+    backward,
+    anchor,
+    check: null,
+    finish: false,
+    pages: [],
+    active: -1
+  };
   // The toolbar gives its place to the field, which comes back to the toolbar when it closes.
   if (bridge.toolbar) bridge.toolbar.host.style.visibility = 'hidden';
   document.documentElement.appendChild(host);
@@ -275,7 +298,8 @@ export function closeLinkEditor(restore) {
   if (restore && bridge.editing) {
     bridge.editing.el.focus();
     const s = getSelection();
-    if (restore === 'cancel' && backward) s.setBaseAndExtent(before.endContainer, before.endOffset, before.startContainer, before.startOffset);
+    if (restore === 'cancel' && backward)
+      s.setBaseAndExtent(before.endContainer, before.endOffset, before.startContainer, before.startOffset);
     else {
       s.removeAllRanges();
       s.addRange(restore === 'cancel' ? before : range);
@@ -292,12 +316,29 @@ function applyLink(raw) {
   const text = raw.trim();
   // Nothing to link to: the field stays open and says what it needs (a link comes off only with Remove link, and
   // Escape leaves without a change).
-  if (!text) return linkProblem(pagesFor('').length ? 'Enter a destination, or choose a page below.' : 'Enter a page address such as /about/, a web address, an email address or a phone number.');
-  const href = /^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(text) ? `mailto:${text}` : /^\+?\(?\d[\d ().-]{5,}$/.test(text) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(text) ? `tel:${text}` : /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(text) ? `https://${text}` : text;
+  if (!text)
+    return linkProblem(
+      pagesFor('').length
+        ? 'Enter a destination, or choose a page below.'
+        : 'Enter a page address such as /about/, a web address, an email address or a phone number.'
+    );
+  const href = /^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(text)
+    ? `mailto:${text}`
+    : /^\+?\(?\d[\d ().-]{5,}$/.test(text) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(text)
+      ? `tel:${text}`
+      : /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(text)
+        ? `https://${text}`
+        : text;
   if (href.length > 2000 || !/^(https?:\/\/\S|mailto:\S|tel:\S|#\S|\/)/i.test(href)) {
     // A page's name, or part of one: the pages it could mean are listed under the refusal, so it points there first.
     const pages = pagesFor(text);
-    return linkProblem(pages.length === 1 ? `Choose ${pages[0].title} below to use its page address.` : pages.length ? 'Choose a page below, or enter a web address, email address or phone number.' : 'Use a page address such as /about/, a web address, an email address or a phone number.');
+    return linkProblem(
+      pages.length === 1
+        ? `Choose ${pages[0].title} below to use its page address.`
+        : pages.length
+          ? 'Choose a page below, or enter a web address, email address or phone number.'
+          : 'Use a page address such as /about/, a web address, an email address or a phone number.'
+    );
   }
   if (!linkRangeLive()) return linkProblem('The words to link have changed. Close this and select them again.');
   bridge.linkEditor.check = { id: ++linkChecks, href };
@@ -317,7 +358,16 @@ export function linkChecked(payload) {
   // it still goes to one.
   const { links, plain } = rangeLinks(ed.range);
   const was = links[0];
-  const one = !!was && !plain && links.every((a) => a.getAttribute('href') === was.getAttribute('href') && a.getAttribute('target') === was.getAttribute('target') && authoredRels(a).join() === authoredRels(was).join() && a.getAttribute(LINK_EVENT_ATTR) === was.getAttribute(LINK_EVENT_ATTR));
+  const one =
+    !!was &&
+    !plain &&
+    links.every(
+      (a) =>
+        a.getAttribute('href') === was.getAttribute('href') &&
+        a.getAttribute('target') === was.getAttribute('target') &&
+        authoredRels(a).join() === authoredRels(was).join() &&
+        a.getAttribute(LINK_EVENT_ATTR) === was.getAttribute(LINK_EVENT_ATTR)
+    );
   const newTab = one && was.getAttribute('target') === '_blank' && /^(https?:|\/)/i.test(href);
   const web = one && /^https?:/i.test(href) && /^https?:/i.test(was.getAttribute('href'));
   const rels = web ? authoredRels(was) : [];
@@ -345,7 +395,10 @@ export function linkChecked(payload) {
 /** The part of a text node's words a range covers: a range that only reaches an element's edge covers none of it. */
 export function coveredText(range, t) {
   if (!range.intersectsNode(t)) return '';
-  return t.nodeValue.slice(t === range.startContainer ? range.startOffset : 0, t === range.endContainer ? range.endOffset : t.nodeValue.length);
+  return t.nodeValue.slice(
+    t === range.startContainer ? range.startOffset : 0,
+    t === range.endContainer ? range.endOffset : t.nodeValue.length
+  );
 }
 /** The links whose words a range covers, and whether it covers words outside any link (which join no link's options). */
 function rangeLinks(range) {
@@ -363,7 +416,8 @@ function rangeLinks(range) {
 /** Whether a range covers every word inside an element (spacing at a word's ends, which a page may collapse, aside). */
 function coversAll(range, el) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let t = walker.nextNode(); t; t = walker.nextNode()) if (t.nodeValue.trim() && coveredText(range, t).trim() !== t.nodeValue.trim()) return false;
+  for (let t = walker.nextNode(); t; t = walker.nextNode())
+    if (t.nodeValue.trim() && coveredText(range, t).trim() !== t.nodeValue.trim()) return false;
   return true;
 }
 /** Whether the words the field links are still there to link (the text can change underneath the field). */

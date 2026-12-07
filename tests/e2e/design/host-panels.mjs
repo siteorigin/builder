@@ -28,12 +28,14 @@ const VIEW = { width: 1440, height: 1400 };
 /** Ports nothing listens on, for the fake sign-ins' loopback listeners. */
 async function freePorts(n) {
   const servers = await Promise.all(
-    Array.from({ length: n }, () =>
-      new Promise((resolve, reject) => {
-        const s = createServer();
-        s.once('error', reject);
-        s.listen(0, '127.0.0.1', () => resolve(s));
-      })
+    Array.from(
+      { length: n },
+      () =>
+        new Promise((resolve, reject) => {
+          const s = createServer();
+          s.once('error', reject);
+          s.listen(0, '127.0.0.1', () => resolve(s));
+        })
     )
   );
   const ports = servers.map((s) => s.address().port);
@@ -54,7 +56,12 @@ async function cardClip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 12));
   const y = Math.max(0, Math.floor(box.y - 12));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 24)), height: Math.min(size.height - y, Math.ceil(box.height + 24)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 24)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 24))
+  };
 }
 
 /** Capture a state; `check` must be visible at the moment of capture, in each theme. */
@@ -64,7 +71,11 @@ async function shot(state, check, themes = LIGHT) {
     await win.emulateMedia({ colorScheme: theme });
     await win.mouse.move(4, 4);
     await pause(300);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await cardClip() });
@@ -160,14 +171,26 @@ try {
       const agency = { id: 'fedcba9876543210fedcba9876543210', name: 'Northwind Agency' };
       const cfSites = [
         { id: 'harbour-lane', name: 'harbour-lane', accountId: harbour.id, kind: 'pages', url: 'https://harbour-lane.pages.dev/' },
-        { id: 'harbour-lane-staging', name: 'harbour-lane-staging', accountId: harbour.id, kind: 'pages', url: 'https://harbour-lane-staging.pages.dev/' },
+        {
+          id: 'harbour-lane-staging',
+          name: 'harbour-lane-staging',
+          accountId: harbour.id,
+          kind: 'pages',
+          url: 'https://harbour-lane-staging.pages.dev/'
+        },
         { id: 'northwind-site', name: 'northwind-site', accountId: agency.id, kind: 'pages', url: 'https://northwind-site.pages.dev/' }
       ];
       const cfList = () =>
-        hosts.cf === 'denied' ? { accounts: [{ ...harbour, denied: ['pages'] }], sites: [] } : hosts.cf === 'two' ? { accounts: [harbour, agency], sites: cfSites } : { accounts: [harbour], sites: [] };
+        hosts.cf === 'denied'
+          ? { accounts: [{ ...harbour, denied: ['pages'] }], sites: [] }
+          : hosts.cf === 'two'
+            ? { accounts: [harbour, agency], sites: cfSites }
+            : { accounts: [harbour], sites: [] };
       hook.use('cloudflare', {
         ...common,
-        capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } },
+        capabilities: {
+          targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } }
+        },
         verifyToken: async (t) => {
           await held();
           if (String(t).startsWith('bad')) refuse('Cloudflare');
@@ -187,7 +210,11 @@ try {
         { id: 'site-2', name: 'studio-archive', accountId: 'team-1', kind: 'site', url: 'https://studio-archive.netlify.app/' },
         { id: 'site-3', name: 'northwind-launch', accountId: 'team-2', kind: 'site', url: 'https://northwind-launch.netlify.app/' }
       ];
-      const nfList = () => ({ accounts: hosts.nfTeams > 1 ? [team, team2] : [team], sites: nfSites.filter((s) => hosts.nfTeams > 1 || s.accountId === 'team-1'), user: 'Sam Example' });
+      const nfList = () => ({
+        accounts: hosts.nfTeams > 1 ? [team, team2] : [team],
+        sites: nfSites.filter((s) => hosts.nfTeams > 1 || s.accountId === 'team-1'),
+        user: 'Sam Example'
+      });
       hook.use('netlify', {
         ...common,
         capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } },
@@ -201,7 +228,13 @@ try {
           if (hosts.nfRefuse) refuse('Netlify');
           return nfList();
         },
-        createSite: async (_t, { name }) => ({ id: `site-${name}`, name: name || 'brave-otter-1234', accountId: 'team-1', kind: 'site', url: `https://${name || 'brave-otter-1234'}.netlify.app/` }),
+        createSite: async (_t, { name }) => ({
+          id: `site-${name}`,
+          name: name || 'brave-otter-1234',
+          accountId: 'team-1',
+          kind: 'site',
+          url: `https://${name || 'brave-otter-1234'}.netlify.app/`
+        }),
         deployFiles: async () => {
           if (hosts.nfRefuse) refuse('Netlify');
           throw new hook.HostingError('failed', 'Not in this capture.');
@@ -228,7 +261,13 @@ try {
             { id: 'prj_2', name: 'harbour-lane-blog', accountId: 'user-1', kind: 'site', url: 'https://harbour-lane-blog.vercel.app/' }
           ]
         }),
-        createSite: async (_t, { accountId, name }) => ({ id: `prj_${name}`, name, accountId, kind: 'site', url: `https://${name}.vercel.app/` })
+        createSite: async (_t, { accountId, name }) => ({
+          id: `prj_${name}`,
+          name,
+          accountId,
+          kind: 'site',
+          url: `https://${name}.vercel.app/`
+        })
       });
     },
     { cfPorts: [cf1, cf2], nfPorts: [nf1, nf2] }
@@ -270,7 +309,10 @@ try {
   await setHosts({ holdNext: true });
   await cf.getByRole('button', { name: 'Test and connect' }).click();
   await until(cf, /Testing…/);
-  await shot('cf-05-testing', '.modal [data-host="cloudflare"] .host-panel-test .spinner, .modal [data-host="cloudflare"] .host-panel-test');
+  await shot(
+    'cf-05-testing',
+    '.modal [data-host="cloudflare"] .host-panel-test .spinner, .modal [data-host="cloudflare"] .host-panel-test'
+  );
   await app.evaluate(() => globalThis.__hosts.hold?.());
   // Connected, but the token may not use Pages in the account.
   await setHosts({ cf: 'denied' });
@@ -295,7 +337,10 @@ try {
 
   // Disconnected again, then a mistyped token, refused.
   await cf.getByRole('button', { name: 'Disconnect' }).click();
-  await win.getByRole('dialog', { name: /^Disconnect / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await win
+    .getByRole('dialog', { name: /^Disconnect / })
+    .getByRole('button', { name: 'Disconnect', exact: true })
+    .click();
   await until(cf.getByTestId('cloudflare-connection'), /Not connected/);
   await cf.getByRole('button', { name: 'Paste a token instead' }).click();
   await cfToken.fill('bad-cloudflare-token-0123456789');

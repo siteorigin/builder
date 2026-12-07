@@ -50,13 +50,20 @@ const setTheme = async (theme) => {
 };
 
 async function clipOf(sels, pad) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
   for (const sel of [sels].flat()) {
     const b = await win.locator(sel).first().boundingBox();
     if (!b) throw new Error(`${sel} has no box`);
-    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
+    x0 = Math.min(x0, b.x);
+    y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.width);
+    y1 = Math.max(y1, b.y + b.height);
   }
-  const x = Math.max(0, Math.floor(x0 - pad)), y = Math.max(0, Math.floor(y0 - pad));
+  const x = Math.max(0, Math.floor(x0 - pad)),
+    y = Math.max(0, Math.floor(y0 - pad));
   return { x, y, width: Math.min(W, Math.ceil(x1 + pad)) - x, height: Math.min(H, Math.ceil(y1 + pad)) - y, scale: 1 };
 }
 
@@ -67,7 +74,11 @@ async function shot(state, check, { area = check, pad = 16, themes = BOTH, befor
     if (before) await before();
     else await win.mouse.move(W - 4, H - 4);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: await clipOf(area, pad) });
@@ -79,7 +90,10 @@ async function shot(state, check, { area = check, pad = 16, themes = BOTH, befor
 }
 
 // ---- A business site in the editor ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1200);
@@ -91,7 +105,8 @@ await win.evaluate(() => {
     t.innerHTML = html.trim();
     return t.content.firstElementChild;
   };
-  const box = (label, attrs = '', type = 'checkbox', name = '') => `<label class="cr-row"><input type="${type}" ${name ? `name="${name}"` : ''} ${attrs}><span>${label}</span></label>`;
+  const box = (label, attrs = '', type = 'checkbox', name = '') =>
+    `<label class="cr-row"><input type="${type}" ${name ? `name="${name}"` : ''} ${attrs}><span>${label}</span></label>`;
   const states = (n) => `
     <div class="cr-col">
       <b class="cr-h">Checkbox</b>
@@ -192,22 +207,46 @@ const focusSpec = (n) => async () => {
 };
 // The whole specimen, with the raised surface's focus and the panel's hover.
 await shot('specimen', '#cr-spec input', {
-  area: '#cr-spec', pad: 12, themes: ['light', 'dark', 'forced'],
-  before: async () => { await focusSpec(2)(); await hoverSpec('#cr-panel [data-hover]')(); }
+  area: '#cr-spec',
+  pad: 12,
+  themes: ['light', 'dark', 'forced'],
+  before: async () => {
+    await focusSpec(2)();
+    await hoverSpec('#cr-panel [data-hover]')();
+  }
 });
 // Close crops, so 1px edges and the tick read at size.
-await shot('specimen-panel', '#cr-panel input', { area: '#cr-panel', pad: 4, before: async () => { await focusSpec(1)(); await hoverSpec('#cr-panel [data-hover]')(); } });
+await shot('specimen-panel', '#cr-panel input', {
+  area: '#cr-panel',
+  pad: 4,
+  before: async () => {
+    await focusSpec(1)();
+    await hoverSpec('#cr-panel [data-hover]')();
+  }
+});
 await shot('specimen-hover-on', '#cr-raised input', { area: '#cr-raised', pad: 4, before: hoverSpec('#cr-raised [data-hover-on]') });
 await shot('specimen-cards-notice', '#cr-cards input', { area: ['#cr-cards', '#cr-toasts'], pad: 8 });
 await shot('specimen-rows', '#cr-rows input', { area: '#cr-rows', pad: 8 });
 // Keyboard focus on a radio, and on a notice's checkbox (the notice's own focus colour), in every theme.
 await shot('specimen-focus', '#cr-raised input', {
-  area: ['#cr-raised', '#cr-toasts'], pad: 8, themes: ['light', 'dark', 'forced'],
-  before: async () => { await win.mouse.move(W - 4, H - 4); await win.keyboard.press('Shift'); await win.evaluate(() => document.querySelector('#cr-raised [data-focus-radio]').focus()); }
+  area: ['#cr-raised', '#cr-toasts'],
+  pad: 8,
+  themes: ['light', 'dark', 'forced'],
+  before: async () => {
+    await win.mouse.move(W - 4, H - 4);
+    await win.keyboard.press('Shift');
+    await win.evaluate(() => document.querySelector('#cr-raised [data-focus-radio]').focus());
+  }
 });
 await shot('specimen-notice-focus', '#cr-toasts input', {
-  area: '#cr-toasts', pad: 8, themes: ['light', 'dark', 'forced'],
-  before: async () => { await win.mouse.move(W - 4, H - 4); await win.keyboard.press('Shift'); await win.evaluate(() => document.querySelectorAll('#cr-toasts input')[2].focus()); }
+  area: '#cr-toasts',
+  pad: 8,
+  themes: ['light', 'dark', 'forced'],
+  before: async () => {
+    await win.mouse.move(W - 4, H - 4);
+    await win.keyboard.press('Shift');
+    await win.evaluate(() => document.querySelectorAll('#cr-toasts input')[2].focus());
+  }
 });
 await win.evaluate(() => document.getElementById('cr-spec')?.remove());
 
@@ -226,7 +265,10 @@ await pause(400);
 const pagesRail = win.locator('.rail [aria-label="Pages"]');
 if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.click();
 await pause(500);
-const row = win.locator('.pages-list [data-page]').filter({ hasText: /About|Services|Contact/ }).first();
+const row = win
+  .locator('.pages-list [data-page]')
+  .filter({ hasText: /About|Services|Contact/ })
+  .first();
 await row.click({ button: 'right' });
 await pause(300);
 const del = win.getByRole('menuitem', { name: /Delete/ }).first();
@@ -234,7 +276,13 @@ if (await del.isVisible().catch(() => false)) {
   await del.click();
   await win.locator('.modal').waitFor();
   await pause(500);
-  if (await win.locator('.modal input[type="radio"], .modal input[type="checkbox"]').first().isVisible().catch(() => false)) {
+  if (
+    await win
+      .locator('.modal input[type="radio"], .modal input[type="checkbox"]')
+      .first()
+      .isVisible()
+      .catch(() => false)
+  ) {
     await shot('delete-page', '.modal input', { area: '.modal', pad: 0 });
   } else console.log('delete page: no choice in this dialog, skipped');
   await win.keyboard.press('Escape');
@@ -254,8 +302,14 @@ await win.locator('.ss-theme-option').first().waitFor();
 await pause(500);
 await shot('site-styles-themes', '.ss-theme-option input', { area: '.ss-theme-options', pad: 8 });
 await shot('site-styles-themes-focus', '.ss-theme-option:has(input:focus-visible)', {
-  area: '.ss-theme-options', pad: 8, themes: ['light'],
-  before: async () => { await win.mouse.move(W - 4, H - 4); await win.keyboard.press('Shift'); await win.locator('.ss-theme-option input:checked').focus(); }
+  area: '.ss-theme-options',
+  pad: 8,
+  themes: ['light'],
+  before: async () => {
+    await win.mouse.move(W - 4, H - 4);
+    await win.keyboard.press('Shift');
+    await win.locator('.ss-theme-option input:checked').focus();
+  }
 });
 
 // ---- Verify ----

@@ -32,9 +32,11 @@ export interface ShopifySent {
 }
 
 /** How one operation is answered: a body (sent as JSON with 200), a Response, an Error thrown, or a function of the request. */
-export type ShopifyAnswer = unknown | Response | Error | ((sent: ShopifySent, signal: AbortSignal | undefined) => Response | Promise<Response>);
+export type ShopifyAnswer =
+  unknown | Response | Error | ((sent: ShopifySent, signal: AbortSignal | undefined) => Response | Promise<Response>);
 
-export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 /**
  * A fetch that answers each operation from `answers` by its name (`*` for any other), keeps what it was sent, and notes
@@ -57,11 +59,13 @@ export function shopifyFetch(answers: Record<string, ShopifyAnswer>) {
     }
     if (answer instanceof Error) throw answer;
     if (answer instanceof Response) return answer.clone();
-    if (typeof answer === 'function') return (answer as (s: ShopifySent, signal: AbortSignal | undefined) => Response | Promise<Response>)(one, init.signal ?? undefined);
+    if (typeof answer === 'function')
+      return (answer as (s: ShopifySent, signal: AbortSignal | undefined) => Response | Promise<Response>)(one, init.signal ?? undefined);
     return json(answer);
   }) as typeof globalThis.fetch;
   return { fetch, sent, problems, ops: () => sent.map((s) => s.op) };
 }
 
 /** A request that waits until its signal ends it. */
-export const hang = (_sent: ShopifySent, signal: AbortSignal | undefined) => new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+export const hang = (_sent: ShopifySent, signal: AbortSignal | undefined) =>
+  new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));

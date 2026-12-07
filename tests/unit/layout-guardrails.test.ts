@@ -6,7 +6,16 @@
  * every starter in every theme.
  */
 import { describe, expect, it } from 'vitest';
-import type { ComponentDefinition, ElementNode, GraphNode, InstanceNode, ProjectState, ResponsiveStyles, StyleProps, TextNode } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementNode,
+  GraphNode,
+  InstanceNode,
+  ProjectState,
+  ResponsiveStyles,
+  StyleProps,
+  TextNode
+} from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState, startersFor } from '@catalogue/starters';
@@ -24,7 +33,8 @@ const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePage
 
 const el = (id: string, name: string, styles?: ResponsiveStyles, children: string[] = [], extra: Partial<ElementNode> = {}): ElementNode =>
   ({ id, kind: 'element', tag: 'div', name, children, ...(styles ? { styles } : {}), ...extra }) as ElementNode;
-const text = (id: string, name: string, styles?: ResponsiveStyles): TextNode => ({ id, kind: 'text', tag: 'p', text: 'Hello', name, ...(styles ? { styles } : {}) }) as TextNode;
+const text = (id: string, name: string, styles?: ResponsiveStyles): TextNode =>
+  ({ id, kind: 'text', tag: 'p', text: 'Hello', name, ...(styles ? { styles } : {}) }) as TextNode;
 
 /** Home holding these nodes, with the first one placed at the top of the page. */
 function page(nodes: GraphNode[], s = fresh()): ProjectState {
@@ -34,7 +44,8 @@ function page(nodes: GraphNode[], s = fresh()): ProjectState {
   return s;
 }
 
-const guardrails = (s: ProjectState, code?: string): Diagnostic[] => validateState(s).filter((d) => d.code.startsWith('LAYOUT_') && (code === undefined || d.code === code));
+const guardrails = (s: ProjectState, code?: string): Diagnostic[] =>
+  validateState(s).filter((d) => d.code.startsWith('LAYOUT_') && (code === undefined || d.code === code));
 const STICKY = 'LAYOUT_STICKY_CLIPPED';
 const SPAN = 'LAYOUT_SPAN_OVERFLOW';
 const ABSOLUTE = 'LAYOUT_ABSOLUTE_UNANCHORED';
@@ -80,15 +91,25 @@ const sectionDesign = (s: ProjectState): ComponentDefinition =>
       root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] },
       container: { nodeId: 'inner', label: 'Container', styleControls: ['layout', 'columns', 'gap'] }
     },
-    build: (b) => b.el('root', 'section', { name: 'Section' }, [b.el('inner', 'div', { name: 'Container', styles: { layout: 'stack', width: 'fill' } }, [b.slot('content-slot', 'content', { name: 'Content' })])])
+    build: (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.el('inner', 'div', { name: 'Container', styles: { layout: 'stack', width: 'fill' } }, [
+          b.slot('content-slot', 'content', { name: 'Content' })
+        ])
+      ])
   });
-const placement = (id: string, definitionId: string, extra: Partial<InstanceNode> = {}): InstanceNode => ({ id, kind: 'instance', definitionId, props: {}, ...extra }) as InstanceNode;
+const placement = (id: string, definitionId: string, extra: Partial<InstanceNode> = {}): InstanceNode =>
+  ({ id, kind: 'instance', definitionId, props: {}, ...extra }) as InstanceNode;
 const slotNode = (id: string, slot = 'content'): GraphNode => ({ id, kind: 'slot', slot }) as GraphNode;
 
 describe('a sticky element inside a container that hides overflow', () => {
   /** Card › wrapper › a sticky sidebar, with the card hiding overflow on tablets. */
   const clipped = (card: ResponsiveStyles = { base: { layout: 'stack' }, tablet: { overflow: 'hidden' } }) =>
-    page([el('n_card', 'Card', card, ['n_wrap']), el('n_wrap', 'Column', undefined, ['n_side']), el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0 auto auto auto' } })]);
+    page([
+      el('n_card', 'Card', card, ['n_wrap']),
+      el('n_wrap', 'Column', undefined, ['n_side']),
+      el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0 auto auto auto' } })
+    ]);
 
   it('is a warning on the sticky element, at the sizes the container hides overflow, that names the change to make', () => {
     const s = clipped();
@@ -115,10 +136,18 @@ describe('a sticky element inside a container that hides overflow', () => {
 
   it('names the nearest box that hides overflow, in a page or a component’s design', () => {
     const sidebar = el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } });
-    let s = page([el('n_outer', 'Outer', { base: { overflow: 'hidden' } }, ['n_card']), el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side']), sidebar]);
+    let s = page([
+      el('n_outer', 'Outer', { base: { overflow: 'hidden' } }, ['n_card']),
+      el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side']),
+      sidebar
+    ]);
     expect(guardrails(s).map((d) => d.message.includes('but “Card” around it hides overflow'))).toEqual([true]);
     // Inside a pinned box, it stays in view with that box, whatever it sticks to.
-    s = page([el('n_pin', 'Pinned', { base: { position: 'sticky', inset: '0' } }, ['n_card']), el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side']), sidebar]);
+    s = page([
+      el('n_pin', 'Pinned', { base: { position: 'sticky', inset: '0' } }, ['n_card']),
+      el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side']),
+      sidebar
+    ]);
     expect(guardrails(s, STICKY)).toEqual([]);
     // Placed absolutely, a span is a block that hides overflow, and the nearer one.
     s = page([
@@ -130,7 +159,16 @@ describe('a sticky element inside a container that hides overflow', () => {
     expect(guardrails(s, STICKY).map((d) => d.message.includes('but “Tag” around it hides overflow'))).toEqual([true]);
     // In a project component's design, its own boxes are read as they come.
     const t = fresh();
-    addDesign(t, 'c_panel', [el('n_root', 'Panel', undefined, ['n_card']), el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side']), sidebar], { parts: {}, slots: {} });
+    addDesign(
+      t,
+      'c_panel',
+      [
+        el('n_root', 'Panel', undefined, ['n_card']),
+        el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side']),
+        sidebar
+      ],
+      { parts: {}, slots: {} }
+    );
     expect(guardrails(t).map((d) => [d.code, d.owner, d.nodeId])).toEqual([[STICKY, { kind: 'component', id: 'c_panel' }, 'n_side']]);
   });
 
@@ -165,7 +203,11 @@ describe('a sticky element inside a container that hides overflow', () => {
     s = clipped({ base: { layout: 'stack', overflow: 'hidden', customCss: 'display: contents' } });
     expect(guardrails(s)).toEqual([]);
     // Overflow applies to no inline box: a hidden span around it is passed over.
-    s = page([el('n_card', 'Card', undefined, ['n_wrap']), el('n_wrap', 'Words', { base: { overflow: 'hidden' } }, ['n_side'], { tag: 'span' }), el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })]);
+    s = page([
+      el('n_card', 'Card', undefined, ['n_wrap']),
+      el('n_wrap', 'Words', { base: { overflow: 'hidden' } }, ['n_side'], { tag: 'span' }),
+      el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })
+    ]);
     expect(guardrails(s)).toEqual([]);
     // Unless a stack or grid around it makes it a block, when it is the box that hides overflow.
     s = setStyle(s, 'n_card', 'base', 'layout', 'stack');
@@ -182,22 +224,43 @@ describe('a sticky element inside a container that hides overflow', () => {
 
   it('is found through a placed component', () => {
     const s = fresh();
-    addDesign(s, 'c_card', [el('n_root', 'Frame', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_inner']), el('n_inner', 'Inner', undefined, ['n_slot']), slotNode('n_slot')]);
-    page([placement('n_place', 'c_card', { slots: { content: ['n_side'] } }), el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '1rem auto auto auto' } })], s);
+    addDesign(s, 'c_card', [
+      el('n_root', 'Frame', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_inner']),
+      el('n_inner', 'Inner', undefined, ['n_slot']),
+      slotNode('n_slot')
+    ]);
+    page(
+      [
+        placement('n_place', 'c_card', { slots: { content: ['n_side'] } }),
+        el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '1rem auto auto auto' } })
+      ],
+      s
+    );
     const [d, ...rest] = guardrails(s);
     expect(rest).toEqual([]);
     expect(d).toMatchObject({ code: STICKY, nodeId: 'n_side' });
     expect(d.message).toMatch(/: “Sidebar” is set to stick while the page scrolls, but “Card” around it hides overflow/);
     // The placement's own change to its root wins over the design's.
-    home(s).nodes.n_place = placement('n_place', 'c_card', { slots: { content: ['n_side'] }, overrides: { root: { base: { overflow: 'clip' } } } });
+    home(s).nodes.n_place = placement('n_place', 'c_card', {
+      slots: { content: ['n_side'] },
+      overrides: { root: { base: { overflow: 'clip' } } }
+    });
     expect(guardrails(s)).toEqual([]);
   });
 });
 
 describe('a grid child spanning more columns than its grid has', () => {
   /** A three-column Bento grid that drops to two columns on tablets, with a wide feature card and a two-column one. */
-  const bento = (feature: ResponsiveStyles = { base: { columnSpan: '3' } }, grid: ResponsiveStyles = { base: { layout: 'grid', columns: 3 }, tablet: { columns: 2 } }) =>
-    page([el('n_grid', 'Bento', grid, ['n_feature', 'n_wide', 'n_small']), el('n_feature', 'Feature', feature), el('n_wide', 'Wide', { base: { columnSpan: '2' } }), el('n_small', 'Small')]);
+  const bento = (
+    feature: ResponsiveStyles = { base: { columnSpan: '3' } },
+    grid: ResponsiveStyles = { base: { layout: 'grid', columns: 3 }, tablet: { columns: 2 } }
+  ) =>
+    page([
+      el('n_grid', 'Bento', grid, ['n_feature', 'n_wide', 'n_small']),
+      el('n_feature', 'Feature', feature),
+      el('n_wide', 'Wide', { base: { columnSpan: '2' } }),
+      el('n_small', 'Small')
+    ]);
 
   it('is a warning at the size the grid has fewer columns', () => {
     const s = bento();
@@ -231,7 +294,9 @@ describe('a grid child spanning more columns than its grid has', () => {
 
   it('counts the columns column sizes make', () => {
     const at = (gridTemplate: string, columnSpan: string) =>
-      guardrails(bento({ base: { columnSpan } }, { base: { layout: 'grid', gridTemplate } }), SPAN).map((d) => d.message.match(/: (on [a-z ]+, )?“Feature” spans \d+ columns, but its grid has only (\d+)/)?.slice(1));
+      guardrails(bento({ base: { columnSpan } }, { base: { layout: 'grid', gridTemplate } }), SPAN).map((d) =>
+        d.message.match(/: (on [a-z ]+, )?“Feature” spans \d+ columns, but its grid has only (\d+)/)?.slice(1)
+      );
     // Column sizes for all sizes apply from tablet up, like the span; phones keep their own (here, none).
     expect(at('16rem 1fr 14rem', '4')).toEqual([['on tablets and desktops, ', '3']]);
     expect(at('16rem 1fr 14rem', '3')).toEqual([]);
@@ -250,18 +315,35 @@ describe('a grid child spanning more columns than its grid has', () => {
     // A numeric span is read like the Inspector's text one.
     expect(guardrails(bento({ base: { columnSpan: 3 } })).map((d) => d.code)).toEqual([SPAN]);
     // A disclosure lays out what it holds in a box of its own, not in its grid's columns.
-    expect(guardrails(page([el('n_more', 'More', { base: { layout: 'grid', columns: 2 } }, ['n_body'], { tag: 'details' }), el('n_body', 'Body', { base: { columnSpan: '3' } })]))).toEqual([]);
+    expect(
+      guardrails(
+        page([
+          el('n_more', 'More', { base: { layout: 'grid', columns: 2 } }, ['n_body'], { tag: 'details' }),
+          el('n_body', 'Body', { base: { columnSpan: '3' } })
+        ])
+      )
+    ).toEqual([]);
     // A grid with no column count lays everything out in columns of its own making.
     expect(guardrails(bento(undefined, { base: { layout: 'grid' } }))).toEqual([]);
     // Placed absolutely, it makes no columns (whatever else is said about it).
     expect(guardrails(bento({ base: { columnSpan: '3', position: 'absolute' } }), SPAN)).toEqual([]);
     // Custom CSS on either may place it some other way.
     expect(guardrails(bento({ base: { columnSpan: '3', customCss: 'grid-column: 1 / -1' } }))).toEqual([]);
-    expect(guardrails(bento(undefined, { base: { layout: 'grid', columns: 3, customCss: 'grid-template-columns: repeat(4, 1fr)' }, tablet: { columns: 2 } }))).toEqual([]);
+    expect(
+      guardrails(
+        bento(undefined, {
+          base: { layout: 'grid', columns: 3, customCss: 'grid-template-columns: repeat(4, 1fr)' },
+          tablet: { columns: 2 }
+        })
+      )
+    ).toEqual([]);
   });
 
   it('reads a text element as a grid child, but not rich text, which the runtime renders', () => {
-    const s = page([el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_title']), text('n_title', 'Title', { base: { columnSpan: '4' } })]);
+    const s = page([
+      el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_title']),
+      text('n_title', 'Title', { base: { columnSpan: '4' } })
+    ]);
     expect(guardrails(s).map((d) => [d.code, d.nodeId])).toEqual([[SPAN, 'n_title']]);
     home(s).nodes.n_title = { ...home(s).nodes.n_title, rich: true, text: [] } as GraphNode;
     expect(guardrails(s)).toEqual([]);
@@ -291,7 +373,13 @@ describe('a grid child spanning more columns than its grid has', () => {
     // A change to a part the design does not declare reaches no element.
     const s = fresh();
     addDesign(s, 'c_tile', [el('n_root', 'Tile')], { parts: {}, slots: {} });
-    page([el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_place']), placement('n_place', 'c_tile', { overrides: { root: { base: { columnSpan: '3' } } } })], s);
+    page(
+      [
+        el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_place']),
+        placement('n_place', 'c_tile', { overrides: { root: { base: { columnSpan: '3' } } } })
+      ],
+      s
+    );
     expect(guardrails(s)).toEqual([]);
     s.components.c_tile.parts = { root: { nodeId: 'n_root', label: 'Tile' } };
     expect(guardrails(s).map((d) => [d.code, d.nodeId])).toEqual([[SPAN, 'n_place']]);
@@ -300,24 +388,60 @@ describe('a grid child spanning more columns than its grid has', () => {
     expect(guardrails(s)).toEqual([]);
     // A slot inside a container its design shows only under a condition: what is placed there may never show.
     const t = fresh();
-    addDesign(t, 'c_card', [el('n_root', 'Frame', undefined, ['n_inner']), el('n_inner', 'Inner', undefined, ['n_slot'], { when: { $prop: 'open' } } as Partial<ElementNode>), slotNode('n_slot')]);
-    page([placement('n_place', 'c_card', { slots: { content: ['n_badge'] } }), el('n_badge', 'Badge', { base: { position: 'absolute' } })], t);
+    addDesign(t, 'c_card', [
+      el('n_root', 'Frame', undefined, ['n_inner']),
+      el('n_inner', 'Inner', undefined, ['n_slot'], { when: { $prop: 'open' } } as Partial<ElementNode>),
+      slotNode('n_slot')
+    ]);
+    page(
+      [placement('n_place', 'c_card', { slots: { content: ['n_badge'] } }), el('n_badge', 'Badge', { base: { position: 'absolute' } })],
+      t
+    );
     expect(guardrails(t)).toEqual([]);
     // A box shown again keeps the sizes it stays hidden at: nothing inside shows there.
     const v = fresh();
-    addDesign(v, 'c_card', [el('n_root', 'Frame', undefined, ['n_inner']), el('n_inner', 'Inner', undefined, ['n_slot']), slotNode('n_slot')]);
-    page([
-      placement('n_place', 'c_card', { slots: { content: ['n_feature'] }, overrides: { root: { base: { hidden: true }, desktop: { hidden: false } }, inner: { base: { layout: 'grid' }, phone: { columns: 2 } } } }),
-      el('n_feature', 'Feature', { phone: { columnSpan: '3' } })
-    ], v);
+    addDesign(v, 'c_card', [
+      el('n_root', 'Frame', undefined, ['n_inner']),
+      el('n_inner', 'Inner', undefined, ['n_slot']),
+      slotNode('n_slot')
+    ]);
+    page(
+      [
+        placement('n_place', 'c_card', {
+          slots: { content: ['n_feature'] },
+          overrides: {
+            root: { base: { hidden: true }, desktop: { hidden: false } },
+            inner: { base: { layout: 'grid' }, phone: { columns: 2 } }
+          }
+        }),
+        el('n_feature', 'Feature', { phone: { columnSpan: '3' } })
+      ],
+      v
+    );
     expect(guardrails(v)).toEqual([]);
     (home(v).nodes.n_place as InstanceNode).overrides!.root = {};
     expect(guardrails(v).map((d) => d.message.match(/: (on [a-z ]+),/)?.[1])).toEqual(['on phones']);
     // Content a design passes on into a placement of its own, whose rules for it may reach in, is not read.
     const w = fresh();
-    addDesign(w, 'c_card', [el('n_root', 'Frame', undefined, ['n_inner']), el('n_inner', 'Inner', { base: { layout: 'grid', columns: 2 } }, ['n_slot']), slotNode('n_slot')]);
-    addDesign(w, 'c_host', [el('n_root', 'Host', undefined, ['n_card']), placement('n_card', 'c_card', { slots: { content: ['n_slot'] } }), slotNode('n_slot')], { parts: {} });
-    page([placement('n_place', 'c_host', { slots: { content: ['n_feature'] } }), el('n_feature', 'Feature', { base: { columnSpan: '3' } }, ['n_side']), el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })], w);
+    addDesign(w, 'c_card', [
+      el('n_root', 'Frame', undefined, ['n_inner']),
+      el('n_inner', 'Inner', { base: { layout: 'grid', columns: 2 } }, ['n_slot']),
+      slotNode('n_slot')
+    ]);
+    addDesign(
+      w,
+      'c_host',
+      [el('n_root', 'Host', undefined, ['n_card']), placement('n_card', 'c_card', { slots: { content: ['n_slot'] } }), slotNode('n_slot')],
+      { parts: {} }
+    );
+    page(
+      [
+        placement('n_place', 'c_host', { slots: { content: ['n_feature'] } }),
+        el('n_feature', 'Feature', { base: { columnSpan: '3' } }, ['n_side']),
+        el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })
+      ],
+      w
+    );
     expect(guardrails(w)).toEqual([]);
     // Not even what sits inside the content itself (here a card that hides overflow around a sticky element): the
     // design's placement may hide its slot at sizes this cannot see.
@@ -329,7 +453,14 @@ describe('a grid child spanning more columns than its grid has', () => {
     const section = makeInstance(sectionDesign(u), {});
     section.overrides = { container: { base: { layout: 'grid', columns: 2 } } };
     section.slots = { content: ['n_feature'] };
-    page([placement('n_code', 'c_code', { slots: { content: [section.id] } }), section, el('n_feature', 'Feature', { base: { columnSpan: '3' } })], u);
+    page(
+      [
+        placement('n_code', 'c_code', { slots: { content: [section.id] } }),
+        section,
+        el('n_feature', 'Feature', { base: { columnSpan: '3' } })
+      ],
+      u
+    );
     expect(guardrails(u)).toEqual([]);
   });
 
@@ -339,7 +470,13 @@ describe('a grid child spanning more columns than its grid has', () => {
     const themed = (s: ProjectState) => layoutGuardrailDiagnostics(s, themeCss);
     const loneHeading = (detachedFrom?: unknown) => {
       const s = createStarterState('blank', 'Blank', false);
-      return page([el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_heading']), el('n_heading', 'Heading', { base: { columnSpan: '3' } }, [], detachedFrom ? ({ detachedFrom } as Partial<ElementNode>) : {})], s);
+      return page(
+        [
+          el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_heading']),
+          el('n_heading', 'Heading', { base: { columnSpan: '3' } }, [], detachedFrom ? ({ detachedFrom } as Partial<ElementNode>) : {})
+        ],
+        s
+      );
     };
     expect(themed(loneHeading()).map((d) => d.code)).toEqual([SPAN]);
     expect(themed(loneHeading({ component: 'demo-content-text', node: 'heading' }))).toEqual([]);
@@ -349,7 +486,16 @@ describe('a grid child spanning more columns than its grid has', () => {
     const placed = (detachedFrom?: unknown) => {
       const s = createStarterState('blank', 'Blank', false);
       addDesign(s, 'c_tile', [el('n_root', 'Tile')], { slots: {} });
-      return page([el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_place']), placement('n_place', 'c_tile', { overrides: { root: { base: { columnSpan: '3' } } }, ...(detachedFrom ? { detachedFrom } : {}) } as Partial<InstanceNode>)], s);
+      return page(
+        [
+          el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_place']),
+          placement('n_place', 'c_tile', {
+            overrides: { root: { base: { columnSpan: '3' } } },
+            ...(detachedFrom ? { detachedFrom } : {})
+          } as Partial<InstanceNode>)
+        ],
+        s
+      );
     };
     expect(themed(placed()).map((d) => d.code)).toEqual([SPAN]);
     expect(themed(placed({ component: 'demo-content-text', node: 'heading' }))).toEqual([]);
@@ -357,11 +503,22 @@ describe('a grid child spanning more columns than its grid has', () => {
 
   it('reads a repeat’s items as the grid’s own children, in a project component’s design', () => {
     const s = fresh();
-    const def = addDesign(s, 'c_cards', [
-      el('n_root', 'Cards', { base: { layout: 'grid', columns: 2 } }, ['n_each']),
-      { id: 'n_each', kind: 'repeat', list: { $prop: 'items' }, children: ['n_item'] } as GraphNode,
-      el('n_item', 'Card', { base: { columnSpan: '3' } })
-    ], { parts: {}, slots: {}, properties: { items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: {}, default: [{ id: 'i_one' }] } } as unknown as ComponentDefinition['properties'] });
+    const def = addDesign(
+      s,
+      'c_cards',
+      [
+        el('n_root', 'Cards', { base: { layout: 'grid', columns: 2 } }, ['n_each']),
+        { id: 'n_each', kind: 'repeat', list: { $prop: 'items' }, children: ['n_item'] } as GraphNode,
+        el('n_item', 'Card', { base: { columnSpan: '3' } })
+      ],
+      {
+        parts: {},
+        slots: {},
+        properties: {
+          items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: {}, default: [{ id: 'i_one' }] }
+        } as unknown as ComponentDefinition['properties']
+      }
+    );
     expect(guardrails(s).map((d) => [d.code, d.owner, d.nodeId])).toEqual([[SPAN, { kind: 'component', id: def.id }, 'n_item']]);
   });
 });
@@ -369,7 +526,11 @@ describe('a grid child spanning more columns than its grid has', () => {
 describe('an absolutely positioned element with nothing positioned around it', () => {
   /** Section › card › an absolutely positioned badge. */
   const loose = (card: ResponsiveStyles = { base: { layout: 'stack' } }, section: ResponsiveStyles = {}) =>
-    page([el('n_section', 'Section', section, ['n_card']), el('n_card', 'Card', card, ['n_badge']), el('n_badge', 'Badge', { base: { position: 'absolute', inset: '1rem 1rem auto auto' } })]);
+    page([
+      el('n_section', 'Section', section, ['n_card']),
+      el('n_card', 'Card', card, ['n_badge']),
+      el('n_badge', 'Badge', { base: { position: 'absolute', inset: '1rem 1rem auto auto' } })
+    ]);
 
   it('is a warning naming the container to make Relative', () => {
     const s = loose();
@@ -386,15 +547,23 @@ describe('an absolutely positioned element with nothing positioned around it', (
   it('suggests a container for one placed straight on the page', () => {
     const s = page([el('n_badge', 'Badge', { base: { position: 'absolute' } })]);
     expect(guardrails(s).map((d) => [d.code, d.nodeId])).toEqual([[ABSOLUTE, 'n_badge']]);
-    expect(guardrails(s)[0].message).toBe(`${home(s).title}: “Badge” is positioned absolutely with no container around it, so it is placed against the whole page. Put it inside a container, and set that container’s Position to Relative.`);
+    expect(guardrails(s)[0].message).toBe(
+      `${home(s).title}: “Badge” is positioned absolutely with no container around it, so it is placed against the whole page. Put it inside a container, and set that container’s Position to Relative.`
+    );
   });
 
   it('is anchored by any positioned container around it, at the sizes it is positioned', () => {
     // (A section placed absolutely is loose itself, straight on the page; the badge inside it is not.)
-    for (const position of ['relative', 'sticky', 'absolute']) expect(guardrails(loose(undefined, { base: { position } })).filter((d) => d.nodeId === 'n_badge'), position).toEqual([]);
+    for (const position of ['relative', 'sticky', 'absolute'])
+      expect(
+        guardrails(loose(undefined, { base: { position } })).filter((d) => d.nodeId === 'n_badge'),
+        position
+      ).toEqual([]);
     // Normal is no position at all.
     expect(guardrails(loose(undefined, { base: { position: 'static' } })).map((d) => d.nodeId)).toEqual(['n_badge']);
-    expect(guardrails(loose({ base: { layout: 'stack' }, tablet: { position: 'relative' } }))[0].message).toMatch(/: on phones and desktops, “Badge” is positioned absolutely/);
+    expect(guardrails(loose({ base: { layout: 'stack' }, tablet: { position: 'relative' } }))[0].message).toMatch(
+      /: on phones and desktops, “Badge” is positioned absolutely/
+    );
     // Hidden on phones, it is placed nowhere there.
     let s = loose({ base: { layout: 'stack' }, tablet: { position: 'relative' } });
     s = setStyle(s, 'n_badge', 'phone', 'hidden', true);
@@ -402,20 +571,52 @@ describe('an absolutely positioned element with nothing positioned around it', (
   });
 
   it('is anchored by a shift, scale, turn or blur on a container, even one that changes nothing', () => {
-    for (const styles of [{ translateY: '0px' }, { translateX: '-4px' }, { scale: 1 }, { rotate: 0 }, { backdropBlur: '12px' }, { customCss: 'filter: saturate(1.2)' }] as StyleProps[])
+    for (const styles of [
+      { translateY: '0px' },
+      { translateX: '-4px' },
+      { scale: 1 },
+      { rotate: 0 },
+      { backdropBlur: '12px' },
+      { customCss: 'filter: saturate(1.2)' }
+    ] as StyleProps[])
       expect(guardrails(loose({ base: { layout: 'stack', ...styles } })), JSON.stringify(styles)).toEqual([]);
     // Neither a zero blur, opacity, a layer, a turning point nor custom CSS that only paints makes one.
-    for (const styles of [{ backdropBlur: '0' }, { opacity: 0.9 }, { zIndex: 2 }, { transformOrigin: 'top left' }, { customCss: 'color: red' }] as StyleProps[])
-      expect(guardrails(loose({ base: { layout: 'stack', ...styles } })).map((d) => d.code), JSON.stringify(styles)).toEqual([ABSOLUTE]);
+    for (const styles of [
+      { backdropBlur: '0' },
+      { opacity: 0.9 },
+      { zIndex: 2 },
+      { transformOrigin: 'top left' },
+      { customCss: 'color: red' }
+    ] as StyleProps[])
+      expect(
+        guardrails(loose({ base: { layout: 'stack', ...styles } })).map((d) => d.code),
+        JSON.stringify(styles)
+      ).toEqual([ABSOLUTE]);
     // A shift only on hover leaves it loose while resting.
     expect(guardrails(loose({ base: { layout: 'stack' }, 'base:hover': { translateY: '-4px' } })).map((d) => d.code)).toEqual([ABSOLUTE]);
   });
 
   it('follows the box a placed component wraps its slot in, as the options chosen style it', () => {
     const s = fresh();
-    const tone = { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain' }, framed: { label: 'Framed', styles: { n_inner: { base: { position: 'relative' } } } } } };
-    addDesign(s, 'c_card', [el('n_root', 'Frame', { base: { layout: 'stack' } }, ['n_inner']), el('n_inner', 'Inner', undefined, ['n_slot']), slotNode('n_slot')], { variantAxes: { tone } });
-    page([placement('n_place', 'c_card', { slots: { content: ['n_badge'] } }), el('n_badge', 'Badge', { base: { position: 'absolute' } })], s);
+    const tone = {
+      label: 'Tone',
+      default: 'plain',
+      options: { plain: { label: 'Plain' }, framed: { label: 'Framed', styles: { n_inner: { base: { position: 'relative' } } } } }
+    };
+    addDesign(
+      s,
+      'c_card',
+      [
+        el('n_root', 'Frame', { base: { layout: 'stack' } }, ['n_inner']),
+        el('n_inner', 'Inner', undefined, ['n_slot']),
+        slotNode('n_slot')
+      ],
+      { variantAxes: { tone } }
+    );
+    page(
+      [placement('n_place', 'c_card', { slots: { content: ['n_badge'] } }), el('n_badge', 'Badge', { base: { position: 'absolute' } })],
+      s
+    );
     const [d, ...rest] = guardrails(s);
     expect(rest).toEqual([]);
     expect(d).toMatchObject({ code: ABSOLUTE, nodeId: 'n_badge' });
@@ -424,25 +625,52 @@ describe('an absolutely positioned element with nothing positioned around it', (
     home(s).nodes.n_place = placement('n_place', 'c_card', { slots: { content: ['n_badge'] }, variants: { tone: 'framed' } });
     expect(guardrails(s)).toEqual([]);
     // So does the placement's own change to that part, which also beats the option's.
-    home(s).nodes.n_place = placement('n_place', 'c_card', { slots: { content: ['n_badge'] }, overrides: { inner: { base: { position: 'sticky' } } } });
+    home(s).nodes.n_place = placement('n_place', 'c_card', {
+      slots: { content: ['n_badge'] },
+      overrides: { inner: { base: { position: 'sticky' } } }
+    });
     expect(guardrails(s)).toEqual([]);
-    home(s).nodes.n_place = placement('n_place', 'c_card', { slots: { content: ['n_badge'] }, variants: { tone: 'framed' }, overrides: { inner: { base: { position: 'static' } } } });
+    home(s).nodes.n_place = placement('n_place', 'c_card', {
+      slots: { content: ['n_badge'] },
+      variants: { tone: 'framed' },
+      overrides: { inner: { base: { position: 'static' } } }
+    });
     expect(guardrails(s).map((x) => x.nodeId)).toEqual(['n_badge']);
   });
 
   it('says nothing where what is around it is not known', () => {
     // Inside a project component's design, which may be placed in a positioned box.
     const s = fresh();
-    addDesign(s, 'c_badge', [el('n_root', 'Frame', undefined, ['n_mark']), el('n_mark', 'Mark', { base: { position: 'absolute' } })], { parts: {}, slots: {} });
+    addDesign(s, 'c_badge', [el('n_root', 'Frame', undefined, ['n_mark']), el('n_mark', 'Mark', { base: { position: 'absolute' } })], {
+      parts: {},
+      slots: {}
+    });
     expect(guardrails(s)).toEqual([]);
     // Inside a container with an action, which the runtime may wrap in a link of its own (positioned, to open an image).
-    expect(guardrails(page([el('n_card', 'Card', undefined, ['n_badge'], { action: 'image' }), el('n_badge', 'Badge', { base: { position: 'absolute' } })]))).toEqual([]);
+    expect(
+      guardrails(
+        page([
+          el('n_card', 'Card', undefined, ['n_badge'], { action: 'image' }),
+          el('n_badge', 'Badge', { base: { position: 'absolute' } })
+        ])
+      )
+    ).toEqual([]);
     // Inside a carousel, whose frame is the runtime's.
-    expect(guardrails(page([el('n_track', 'Track', undefined, ['n_slide'], { tag: 'ul', carousel: true }), el('n_slide', 'Slide', { base: { position: 'absolute' } }, [], { tag: 'li' })]))).toEqual([]);
+    expect(
+      guardrails(
+        page([
+          el('n_track', 'Track', undefined, ['n_slide'], { tag: 'ul', carousel: true }),
+          el('n_slide', 'Slide', { base: { position: 'absolute' } }, [], { tag: 'li' })
+        ])
+      )
+    ).toEqual([]);
     // Inside a design's slot rendered in two places.
     const t = fresh();
     addDesign(t, 'c_twice', [el('n_root', 'Frame', undefined, ['n_a', 'n_b']), slotNode('n_a'), slotNode('n_b')], { parts: {} });
-    page([placement('n_place', 'c_twice', { slots: { content: ['n_badge'] } }), el('n_badge', 'Badge', { base: { position: 'absolute' } })], t);
+    page(
+      [placement('n_place', 'c_twice', { slots: { content: ['n_badge'] } }), el('n_badge', 'Badge', { base: { position: 'absolute' } })],
+      t
+    );
     expect(guardrails(t)).toEqual([]);
   });
 });
@@ -468,12 +696,24 @@ describe('what a theme’s stylesheet may decide', () => {
     expect(rules.reaches(['x'])).toBe(true);
     expect(rules.reaches(['plain'])).toBe(false);
     // A rule naming no class reaches every element of its tag; a pseudo-element's rule reaches none.
-    const tags = themeLayoutRules('main > div { grid-template-columns: repeat(4, 1fr) !important; } details::details-content { display: block; } p { color: red; }');
-    expect([tags.reaches([], ['div']), tags.reaches([], ['details']), tags.reaches([], ['p']), tags.page]).toEqual([true, false, false, false]);
+    const tags = themeLayoutRules(
+      'main > div { grid-template-columns: repeat(4, 1fr) !important; } details::details-content { display: block; } p { color: red; }'
+    );
+    expect([tags.reaches([], ['div']), tags.reaches([], ['details']), tags.reaches([], ['p']), tags.page]).toEqual([
+      true,
+      false,
+      false,
+      false
+    ]);
     // A box whose tag a property chooses may be any element; only tags no element renders as leave it alone.
-    expect([themeLayoutRules('section { position: relative; }').reaches([], undefined), themeLayoutRules('img { display: block; }').reaches([], undefined)]).toEqual([true, false]);
+    expect([
+      themeLayoutRules('section { position: relative; }').reaches([], undefined),
+      themeLayoutRules('img { display: block; }').reaches([], undefined)
+    ]).toEqual([true, false]);
     // So many class rules that matching every box against them would be slow: any box may be reached.
-    expect(themeLayoutRules(Array.from({ length: 2001 }, (_, i) => `.h${i} { position: relative; }`).join('\n')).reaches(['other'], ['div'])).toBe(true);
+    expect(
+      themeLayoutRules(Array.from({ length: 2001 }, (_, i) => `.h${i} { position: relative; }`).join('\n')).reaches(['other'], ['div'])
+    ).toBe(true);
     // The last declaration of a rule needs no semicolon.
     expect(themeLayoutRules('.z { position: relative }').reaches(['z'])).toBe(true);
     // A page's own elements carry their generated class, which a rule can name.
@@ -510,9 +750,14 @@ describe('what a theme’s stylesheet may decide', () => {
     expect(layoutGuardrailDiagnostics(loose, '').map((d) => d.code)).toEqual([ABSOLUTE]);
     expect(layoutGuardrailDiagnostics(loose, '[class^="so-n-"] { position: relative; }')).toEqual([]);
     // A card that links renders as a link, which a theme may position by its tag.
-    home(loose).nodes.n_card = el('n_card', 'Card', undefined, ['n_mark'], { link: { type: 'url', target: 'https://example.com/' } } as Partial<ElementNode>);
+    home(loose).nodes.n_card = el('n_card', 'Card', undefined, ['n_mark'], {
+      link: { type: 'url', target: 'https://example.com/' }
+    } as Partial<ElementNode>);
     expect(layoutGuardrailDiagnostics(loose, 'a { position: relative; }')).toEqual([]);
-    const grid = page([el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_wide']), el('n_wide', 'Wide', { base: { columnSpan: '4' } })]);
+    const grid = page([
+      el('n_grid', 'Grid', { base: { layout: 'grid', columns: 2 } }, ['n_wide']),
+      el('n_wide', 'Wide', { base: { columnSpan: '4' } })
+    ]);
     expect(layoutGuardrailDiagnostics(grid, 'p { grid-template-columns: none; }').map((d) => d.code)).toEqual([SPAN]);
     expect(layoutGuardrailDiagnostics(grid, 'main > div { grid-template-columns: repeat(4, 1fr) !important; }')).toEqual([]);
   });
@@ -547,7 +792,12 @@ describe('the guardrails as diagnostics', () => {
     const before = guardrails(s);
     expect(before.map((d) => d.code).sort()).toEqual([ABSOLUTE, STICKY, STICKY]);
     // Two of a kind in one page are two problems: the second one made again is new.
-    expect(introducedDiagnostics(before.filter((d) => d.nodeId !== 'n_note'), before).map((d) => d.nodeId)).toEqual(['n_note']);
+    expect(
+      introducedDiagnostics(
+        before.filter((d) => d.nodeId !== 'n_note'),
+        before
+      ).map((d) => d.nodeId)
+    ).toEqual(['n_note']);
     const renamed = apply(s, [
       { type: 'page.update', pageId: s.site.homePageId, title: 'Start' },
       { type: 'node.rename', owner: owner(s), nodeId: 'n_side', name: 'Contents' }
@@ -558,7 +808,10 @@ describe('the guardrails as diagnostics', () => {
   });
 
   it('never block a save or an edit', () => {
-    const before = page([el('n_card', 'Card', { base: { layout: 'stack', overflow: 'visible' } }, ['n_side']), el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })]);
+    const before = page([
+      el('n_card', 'Card', { base: { layout: 'stack', overflow: 'visible' } }, ['n_side']),
+      el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })
+    ]);
     expect(guardrails(before)).toEqual([]);
     // The edit that brings the problem in goes through, and saving reads none of it.
     const s = setStyle(before, 'n_card', 'base', 'overflow', 'hidden');
@@ -583,14 +836,19 @@ describe('the guardrails as diagnostics', () => {
         expect(guardrails(s), `${theme.id} components`).toEqual([]);
         // The theme's own stylesheet positions nothing a page sits in: a loose badge is still found.
         page([el('n_badge', 'Badge', { base: { position: 'absolute' } })], s);
-        expect(guardrails(s).map((d) => d.code), `${theme.id} badge`).toEqual([ABSOLUTE]);
+        expect(
+          guardrails(s).map((d) => d.code),
+          `${theme.id} badge`
+        ).toEqual([ABSOLUTE]);
       }
   });
 });
 
 describe('a grid child starting where its columns run out (#1136)', () => {
   const at = (styles: ResponsiveStyles) =>
-    guardrails(page([el('n_grid', 'Grid', { base: { layout: 'grid', columns: 3 } }, ['n_card']), el('n_card', 'Card', styles)]), SPAN).map((d) => d.message.replace(/^[^:]+: /, ''));
+    guardrails(page([el('n_grid', 'Grid', { base: { layout: 'grid', columns: 3 } }, ['n_card']), el('n_card', 'Card', styles)]), SPAN).map(
+      (d) => d.message.replace(/^[^:]+: /, '')
+    );
 
   it('is a warning when its start and span pass the last column, and not when they end on it', () => {
     expect(at({ desktop: { columnStart: '3', columnSpan: '2' } })).toEqual([
@@ -598,7 +856,9 @@ describe('a grid child starting where its columns run out (#1136)', () => {
     ]);
     expect(at({ desktop: { columnStart: '2', columnSpan: '2' } })).toEqual([]);
     expect(at({ desktop: { columnStart: '3' } })).toEqual([]);
-    expect(at({ desktop: { columnStart: '5' } })[0]).toContain('starts on line 5 and spans 1 column, but its grid has only 3 columns, so the grid adds 2 columns');
+    expect(at({ desktop: { columnStart: '5' } })[0]).toContain(
+      'starts on line 5 and spans 1 column, but its grid has only 3 columns, so the grid adds 2 columns'
+    );
   });
 
   it('leaves out Auto, and Full width, which always starts on line 1', () => {

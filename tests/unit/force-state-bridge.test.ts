@@ -78,11 +78,20 @@ let frame: Frame;
 const desc = (node: string) => ({ ctx: 'page:p', node, items: '' });
 // Page code goes in as text: this test project's types have no DOM.
 const post = (type: string, payload: unknown) =>
-  page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
-const force = (state: string | null, node?: string, part?: string) => post('forceState', state && node ? { state, desc: desc(node), ...(part ? { part } : {}) } : { state: null });
-const paint = (sel: string, prop = 'backgroundColor', pseudo?: string) => frame.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(sel)}), ${JSON.stringify(pseudo ?? null)})[${JSON.stringify(prop)}]`);
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
+const force = (state: string | null, node?: string, part?: string) =>
+  post('forceState', state && node ? { state, desc: desc(node), ...(part ? { part } : {}) } : { state: null });
+const paint = (sel: string, prop = 'backgroundColor', pseudo?: string) =>
+  frame.evaluate<string>(
+    `getComputedStyle(document.querySelector(${JSON.stringify(sel)}), ${JSON.stringify(pseudo ?? null)})[${JSON.stringify(prop)}]`
+  );
 const at = (node: string) => `[data-so-node="${node}"]`;
-const marked = () => frame.evaluate<string[]>(`[...document.querySelectorAll('[data-so-force-state]')].map((el) => (el.getAttribute('data-so-node') ?? el.className) + '=' + el.getAttribute('data-so-force-state'))`);
+const marked = () =>
+  frame.evaluate<string[]>(
+    `[...document.querySelectorAll('[data-so-force-state]')].map((el) => (el.getAttribute('data-so-node') ?? el.className) + '=' + el.getAttribute('data-so-force-state'))`
+  );
 
 describe.skipIf(!browserInstalled)('showing the selected element in a hover, focus or pressed state', () => {
   beforeAll(async () => {
@@ -92,7 +101,11 @@ describe.skipIf(!browserInstalled)('showing the selected element in a hover, foc
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
     await page.goto(`${HOST}/`);
@@ -251,7 +264,9 @@ describe.skipIf(!browserInstalled)('showing the selected element in a hover, foc
   it('leaves a colon escaped in a class name alone, which a forgiving :is() would otherwise drop', async () => {
     await force('groupFocus', 'gb');
     await expect.poll(marked).toEqual(['g1=within', 'g2=within']);
-    const sel = await frame.evaluate<string>(`[...document.getElementById('site').sheet.cssRules].find((r) => r.selectorText && r.selectorText.startsWith('.escaped')).selectorText`);
+    const sel = await frame.evaluate<string>(
+      `[...document.getElementById('site').sheet.cssRules].find((r) => r.selectorText && r.selectorText.startsWith('.escaped')).selectorText`
+    );
     expect(sel).toBe('.escaped:is(.unused, .esc\\:focus-within)');
     expect(await paint('#escaped', 'color')).toBe(GREEN);
   });
@@ -259,14 +274,18 @@ describe.skipIf(!browserInstalled)('showing the selected element in a hover, foc
   it('leaves a quoted state in an attribute value alone, and rewrites the rule around it', async () => {
     await force('hover', 'q');
     await expect.poll(() => paint(at('q'), 'color')).toBe(RED);
-    const sel = await frame.evaluate<string>(`[...document.getElementById('site').sheet.cssRules].find((r) => r.selectorText && r.selectorText.includes('title=')).selectorText`);
+    const sel = await frame.evaluate<string>(
+      `[...document.getElementById('site').sheet.cssRules].find((r) => r.selectorText && r.selectorText.includes('title=')).selectorText`
+    );
     expect(sel).toContain('[title=":hover"]');
     expect(sel).toContain('.quoted:is(:hover, [data-so-force-state="hover"])');
   });
 
   it('rewrites each rule once, however often the state is shown again', async () => {
     const selectors = () =>
-      frame.evaluate<string[]>(`[...document.getElementById('site').sheet.cssRules].flatMap((r) => (r instanceof CSSStyleRule ? [r] : [...r.cssRules])).map((r) => r.selectorText)`);
+      frame.evaluate<string[]>(
+        `[...document.getElementById('site').sheet.cssRules].flatMap((r) => (r instanceof CSSStyleRule ? [r] : [...r.cssRules])).map((r) => r.selectorText)`
+      );
     await force('hover', 'c');
     await expect.poll(() => paint(at('c'))).toBe(RED);
     const once = await selectors();
@@ -295,7 +314,9 @@ describe.skipIf(!browserInstalled)('showing the selected element in a hover, foc
     await force('hover', 'c');
     await expect.poll(() => paint(at('c'))).toBe(RED);
     // A hot update replaces the text of the page's <style>: the hover colour changes.
-    await frame.evaluate(`document.getElementById('site').textContent = ${JSON.stringify(CSS.replace('.card:where(:hover) { background: rgb(255, 0, 0) }', '.card:where(:hover) { background: rgb(0, 0, 255) }'))}`);
+    await frame.evaluate(
+      `document.getElementById('site').textContent = ${JSON.stringify(CSS.replace('.card:where(:hover) { background: rgb(255, 0, 0) }', '.card:where(:hover) { background: rgb(0, 0, 255) }'))}`
+    );
     await expect.poll(() => paint(at('c'))).toBe(BLUE);
     // A new stylesheet arrives with a stronger hover rule.
     await frame.evaluate(`(() => {

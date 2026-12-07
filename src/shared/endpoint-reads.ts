@@ -45,7 +45,8 @@ function moduleHolds(specifier: string): Holds | null {
 /** A string the code spells out: a literal, or a template with nothing put into it. */
 function spelled(n: Node | null): string | null {
   if (n?.type === 'Literal') return typeof n.value === 'string' ? n.value : null;
-  if (n?.type === 'TemplateLiteral' && list(n.expressions).length === 0) return (list(n.quasis)[0]?.value as { cooked?: string } | undefined)?.cooked ?? null;
+  if (n?.type === 'TemplateLiteral' && list(n.expressions).length === 0)
+    return (list(n.quasis)[0]?.value as { cooked?: string } | undefined)?.cooked ?? null;
   return null;
 }
 
@@ -70,9 +71,25 @@ function startsAsPath(n: Node | null): boolean {
 }
 
 /** Expressions that give their inner expression's value. */
-const WRAPPERS = new Set(['ChainExpression', 'ParenthesizedExpression', 'TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression']);
+const WRAPPERS = new Set([
+  'ChainExpression',
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSNonNullExpression',
+  'TSTypeAssertion',
+  'TSInstantiationExpression'
+]);
 /** Keys that hold types, which read nothing. */
-const TYPE_KEYS = new Set(['typeAnnotation', 'returnType', 'typeParameters', 'typeArguments', 'superTypeParameters', 'superTypeArguments', 'implements']);
+const TYPE_KEYS = new Set([
+  'typeAnnotation',
+  'returnType',
+  'typeParameters',
+  'typeArguments',
+  'superTypeParameters',
+  'superTypeArguments',
+  'implements'
+]);
 
 export function variablesRead(program: unknown): EndpointReads {
   const names = new Set<string>();
@@ -258,6 +275,7 @@ export function variablesRead(program: unknown): EndpointReads {
     for (const at of reads.get(name) ?? []) use(at, holds);
   }
   // What the code gave a name, one of the globals' own names included, not what that global holds from the start.
-  for (const name of handedOn) if ([...(held.get(name) ?? [])].some((holds) => !GLOBALS.some(([g, own]) => g === name && own === holds))) unnamed = true;
+  for (const name of handedOn)
+    if ([...(held.get(name) ?? [])].some((holds) => !GLOBALS.some(([g, own]) => g === name && own === holds))) unnamed = true;
   return { names: [...names].sort(), unnamed };
 }

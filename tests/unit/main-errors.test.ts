@@ -72,10 +72,20 @@ describe('main-process errors (#886)', () => {
       }
     });
     expect(() => failing.report(new Error('x'))).not.toThrow();
-    const rejecting = rig({ ask: () => Promise.reject(new Error('no dialog')), log: () => { throw new Error('no console'); } });
+    const rejecting = rig({
+      ask: () => Promise.reject(new Error('no dialog')),
+      log: () => {
+        throw new Error('no console');
+      }
+    });
     expect(() => rejecting.report(new Error('x'))).not.toThrow();
     await rejecting.settle();
-    const box = rig({ ready: () => false, errorBox: () => { throw new Error('no box'); } });
+    const box = rig({
+      ready: () => false,
+      errorBox: () => {
+        throw new Error('no box');
+      }
+    });
     expect(() => box.report(new Error('x'))).not.toThrow();
     expect(box.calls).toEqual(['log', 'log', 'exit:1']);
   });
@@ -136,7 +146,9 @@ describe('main-process errors (#886)', () => {
 
   it('says what fixes a full disk, which a restart alone does not', () => {
     const full = Object.assign(new Error("ENOSPC: no space left on device, write '/sites/home.json'"), { code: 'ENOSPC' });
-    expect(mainErrorReport(full).detail).toMatch(/^Your saved work is safe, but the disk is full, so new changes cannot be saved\..*free up disk space/);
+    expect(mainErrorReport(full).detail).toMatch(
+      /^Your saved work is safe, but the disk is full, so new changes cannot be saved\..*free up disk space/
+    );
     expect(mainErrorReport(new Error('boom')).detail).not.toMatch(/disk is full/);
   });
 });

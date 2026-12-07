@@ -14,13 +14,30 @@ import { readLocalEnvValues } from '../project/endpoint-env';
 import { CATALOGUE_COUNT_MS, countShopifyCatalogue, listShopifyCatalogue } from '../shopify-catalogue';
 import { sameValue } from '@shared/same';
 import { newId } from '@shared/ids';
-import { failureCheck, SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyDeliveryStop, type ShopifyChange, type ShopifyCheck, type ShopifyEndpointsChange, type ShopifySaved, type ShopifyStatus, type ShopifyTestOutcome } from '@shared/shopify-setup';
+import {
+  failureCheck,
+  SHOPIFY_DOMAIN_ENV,
+  SHOPIFY_PRIVATE_TOKEN_ENV,
+  shopifyDeliveryStop,
+  type ShopifyChange,
+  type ShopifyCheck,
+  type ShopifyEndpointsChange,
+  type ShopifySaved,
+  type ShopifyStatus,
+  type ShopifyTestOutcome
+} from '@shared/shopify-setup';
 import { isShopifyConnection, type ShopifyConnection } from '@shared/shopify/connection';
 import { createStorefrontClient } from '@shared/shopify/client';
 import { isShopifyGid } from '@shared/shopify/gid';
 import { StorefrontError } from '@shared/shopify/transport';
 import { draftShopifyConnection, testShopifyConnection } from '../shopify-connect';
-import { installShopifyEndpoints, removeShopifyEndpoints, setShopifyEndpointsStore, setShopifyPrivateToken, shopifyEndpointsState } from '../project/shopify-endpoints';
+import {
+  installShopifyEndpoints,
+  removeShopifyEndpoints,
+  setShopifyEndpointsStore,
+  setShopifyPrivateToken,
+  shopifyEndpointsState
+} from '../project/shopify-endpoints';
 import { createAgentShopify } from '../project/agent-shopify';
 import type { ShopifyToolHost } from '@agent/shopify-tools';
 import { isShopifyBinding } from '@engine/shopify-bindings';
@@ -72,9 +89,11 @@ export class ShopifyCoordinator {
   /** The open project, while it is still the opening asked about; for a change, one this app may write now. */
   private shopifySession(opening: unknown, opts: { write?: boolean } = {}): { s: ProjectSession } | { message: string } {
     const s = this.context.session;
-    if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey) return { message: 'No project is open.' };
+    if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey)
+      return { message: 'No project is open.' };
     if (opts.write && s.readOnly) return { message: s.readOnly.reason };
-    if (opts.write && this.context.aiBusy()) return { message: 'The AI is making changes. Stop it before changing the Shopify connection.' };
+    if (opts.write && this.context.aiBusy())
+      return { message: 'The AI is making changes. Stop it before changing the Shopify connection.' };
     return { s };
   }
 
@@ -89,13 +108,20 @@ export class ShopifyCoordinator {
   }
 
   /** Test `connection` (with `privateToken` too, when given), ended with the project, or by `signal`. */
-  private async testShopify(s: ProjectSession, connection: ShopifyConnection, opts: { privateToken?: string; signal?: AbortSignal } = {}): Promise<ShopifyTestOutcome> {
+  private async testShopify(
+    s: ProjectSession,
+    connection: ShopifyConnection,
+    opts: { privateToken?: string; signal?: AbortSignal } = {}
+  ): Promise<ShopifyTestOutcome> {
     const abort = new AbortController();
     const off = () => abort.abort();
     opts.signal?.addEventListener('abort', off, { once: true });
     this.shopifyRuns.add(abort);
     try {
-      const r = await testShopifyConnection(connection, { signal: abort.signal, ...(opts.privateToken !== undefined ? { privateToken: opts.privateToken } : {}) });
+      const r = await testShopifyConnection(connection, {
+        signal: abort.signal,
+        ...(opts.privateToken !== undefined ? { privateToken: opts.privateToken } : {})
+      });
       return this.context.session === s ? r : { ok: false, message: 'The project was closed before the store was tested.' };
     } finally {
       this.shopifyRuns.delete(abort);
@@ -124,7 +150,8 @@ export class ShopifyCoordinator {
   private shopifyFence(s: ProjectSession, connection: ShopifyConnection, opts: { server?: boolean } = {}) {
     return this.context.writeFence(s, () => {
       const now = s.state.site.shopify;
-      if (!now || now.connectionId !== connection.connectionId || now.shopDomain !== connection.shopDomain) throw new Error('The site’s Shopify store changed meanwhile, so nothing was written. Try again.');
+      if (!now || now.connectionId !== connection.connectionId || now.shopDomain !== connection.shopDomain)
+        throw new Error('The site’s Shopify store changed meanwhile, so nothing was written. Try again.');
       if (this.context.aiBusy()) throw new Error('The AI is making changes. Stop it, then try again.');
       if (opts.server && !runsOnNode(s.state.site)) throw new Error('The site is no longer a site with a server, so nothing was written.');
     });
@@ -134,7 +161,8 @@ export class ShopifyCoordinator {
   private shownConnection(s: ProjectSession, expected: unknown): { connection: ShopifyConnection } | { message: string } {
     const c = s.state.site.shopify;
     if (!isShopifyConnection(c)) return { message: 'The site is not connected to a Shopify store.' };
-    if (typeof expected !== 'string' || expected !== c.connectionId) return { message: 'The site’s Shopify store changed since this was shown. Look again, then try again.' };
+    if (typeof expected !== 'string' || expected !== c.connectionId)
+      return { message: 'The site’s Shopify store changed since this was shown. Look again, then try again.' };
     return { connection: c };
   }
 
@@ -210,19 +238,40 @@ export class ShopifyCoordinator {
     const tested = await this.testShopify(s, connection);
     if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store was saved.' };
     if (!tested.ok) return tested;
-    if (tested.check.state !== 'connected-demo' && tested.check.state !== 'connected-live' && tested.check.state !== 'empty-catalog') return { ok: false, message: tested.check.message, check: tested.check };
-    if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing the Shopify connection.', check: tested.check };
+    if (tested.check.state !== 'connected-demo' && tested.check.state !== 'connected-live' && tested.check.state !== 'empty-catalog')
+      return { ok: false, message: tested.check.message, check: tested.check };
+    if (this.context.aiBusy())
+      return { ok: false, message: 'The AI is making changes. Stop it before changing the Shopify connection.', check: tested.check };
     const switching = !!before && before.connectionId !== connection.connectionId;
-    const label = !before ? 'Connect a Shopify store' : switching ? (before.mode === 'mock' && connection.mode === 'live' ? 'Switch the demo store to a live store' : 'Connect another Shopify store') : 'Update the Shopify connection';
-    const r = await s.apply({ operations: [{ type: 'shopify.connect', connection } as unknown as EditOperation], expectedRevision: revision }, { label, source: 'user' });
-    if (!r.ok) return { ok: false, message: r.error?.code === 'STALE_REVISION' ? 'The project changed while the store was being tested, so it was not saved. Save it again.' : (r.error?.message ?? 'The connection could not be saved.'), check: tested.check };
+    const label = !before
+      ? 'Connect a Shopify store'
+      : switching
+        ? before.mode === 'mock' && connection.mode === 'live'
+          ? 'Switch the demo store to a live store'
+          : 'Connect another Shopify store'
+        : 'Update the Shopify connection';
+    const r = await s.apply(
+      { operations: [{ type: 'shopify.connect', connection } as unknown as EditOperation], expectedRevision: revision },
+      { label, source: 'user' }
+    );
+    if (!r.ok)
+      return {
+        ok: false,
+        message:
+          r.error?.code === 'STALE_REVISION'
+            ? 'The project changed while the store was being tested, so it was not saved. Save it again.'
+            : (r.error?.message ?? 'The connection could not be saved.'),
+        check: tested.check
+      };
     // A demo allowed for the store before is not allowed for another.
     if (switching) this.shopifyDemoFor = null;
     let message: string | undefined;
     if (before && before.shopDomain !== connection.shopDomain) {
       const env = await setShopifyEndpointsStore(s.dir, { domain: connection.shopDomain }, this.shopifyFence(s, connection));
-      if (!env.ok) message = `The site’s endpoints still name the other store: ${env.message} Install them again in Shopify to point them at this one.`;
-      else if (env.tokenRemoved) message = 'The private token for the other store was removed from .env: give the endpoints this store’s in Server endpoints.';
+      if (!env.ok)
+        message = `The site’s endpoints still name the other store: ${env.message} Install them again in Shopify to point them at this one.`;
+      else if (env.tokenRemoved)
+        message = 'The private token for the other store was removed from .env: give the endpoints this store’s in Server endpoints.';
       if (env.ok && this.context.session === s) this.peers.endpoints.restartForEnvironment(s);
     }
     return { ok: true, revision: r.revision, check: tested.check, connection, ...(message ? { message } : {}) };
@@ -245,13 +294,16 @@ export class ShopifyCoordinator {
     const c = s.state.site.shopify;
     if (!c) return { ok: true, revision: s.revision };
     const req = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; endpoints?: unknown };
-    if (req.connectionId !== c.connectionId) return { ok: false, message: 'The site’s Shopify store changed since this was shown. Look again, then try again.' };
+    if (req.connectionId !== c.connectionId)
+      return { ok: false, message: 'The site’s Shopify store changed since this was shown. Look again, then try again.' };
     // Confirmed without endpoints to remove: none installed since may go unasked.
-    if (req.endpoints !== true && (await shopifyEndpointsState(s.dir).catch(() => null))?.installed.length) return { ok: false, message: 'The store’s endpoints were installed since this was shown. Look again, then disconnect.' };
+    if (req.endpoints !== true && (await shopifyEndpointsState(s.dir).catch(() => null))?.installed.length)
+      return { ok: false, message: 'The store’s endpoints were installed since this was shown. Look again, then disconnect.' };
     const removed = await removeShopifyEndpoints(
       s.dir,
       this.context.writeFence(s, () => {
-        if (s.state.site.shopify?.connectionId !== c.connectionId) throw new Error('The site’s Shopify store changed meanwhile, so nothing was removed. Look again, then try again.');
+        if (s.state.site.shopify?.connectionId !== c.connectionId)
+          throw new Error('The site’s Shopify store changed meanwhile, so nothing was removed. Look again, then try again.');
         if (this.context.aiBusy()) throw new Error('The AI is making changes. Stop it before changing the Shopify connection.');
         // Nothing goes while the disconnection itself would be refused.
         const blocked = s.documentsBlocked;
@@ -264,9 +316,17 @@ export class ShopifyCoordinator {
       this.peers.endpoints.restartForEnvironment(s);
     }
     if (!this.stillOpen(s, opening)) return { ok: false, message: 'No project is open.' };
-    if (s.state.site.shopify?.connectionId !== c.connectionId) return { ok: false, message: 'The site’s Shopify store changed meanwhile. Look again, then try again.' };
-    const r = await s.apply({ operations: [{ type: 'shopify.disconnect' } as EditOperation], expectedRevision: s.revision }, { label: 'Disconnect the Shopify store', source: 'user' });
-    if (!r.ok) return { ok: false, message: `${removed.files.length ? 'The store’s endpoints were removed, but the' : 'The'} store could not be disconnected: ${r.error?.message ?? 'try again.'}` };
+    if (s.state.site.shopify?.connectionId !== c.connectionId)
+      return { ok: false, message: 'The site’s Shopify store changed meanwhile. Look again, then try again.' };
+    const r = await s.apply(
+      { operations: [{ type: 'shopify.disconnect' } as EditOperation], expectedRevision: s.revision },
+      { label: 'Disconnect the Shopify store', source: 'user' }
+    );
+    if (!r.ok)
+      return {
+        ok: false,
+        message: `${removed.files.length ? 'The store’s endpoints were removed, but the' : 'The'} store could not be disconnected: ${r.error?.message ?? 'try again.'}`
+      };
     this.shopifyDemoFor = null;
     return { ok: true, revision: r.revision };
   }
@@ -289,7 +349,11 @@ export class ShopifyCoordinator {
     const shown = this.shownConnection(s, req.connectionId);
     if ('message' in shown) return { ok: false, message: shown.message };
     const { connection } = shown;
-    if (!runsOnNode(s.state.site)) return { ok: false, message: 'The endpoints run on a server: set Site type to Site with server in Site settings > Deployment first.' };
+    if (!runsOnNode(s.state.site))
+      return {
+        ok: false,
+        message: 'The endpoints run on a server: set Site type to Site with server in Site settings > Deployment first.'
+      };
     const privateToken = typeof req.privateToken === 'string' && req.privateToken.trim() ? req.privateToken.trim() : undefined;
     if (privateToken && connection.mode !== 'live') return { ok: false, message: 'A demo store takes no private token.' };
     let check: ShopifyCheck | undefined;
@@ -300,7 +364,11 @@ export class ShopifyCoordinator {
       check = tested.check;
       if (check.state !== 'connected-live' && check.state !== 'empty-catalog') return { ok: false, message: check.message, check };
     }
-    const r = await installShopifyEndpoints(s.dir, { domain: connection.shopDomain, ...(privateToken ? { privateToken } : {}) }, this.shopifyFence(s, connection, { server: true }));
+    const r = await installShopifyEndpoints(
+      s.dir,
+      { domain: connection.shopDomain, ...(privateToken ? { privateToken } : {}) },
+      this.shopifyFence(s, connection, { server: true })
+    );
     if (!r.ok) return { ...r, ...(check ? { check } : {}) };
     if (this.context.session === s) {
       await this.peers.exports.readEndpoints(s);
@@ -334,7 +402,11 @@ export class ShopifyCoordinator {
       check = tested.check;
       if (check.state !== 'connected-live' && check.state !== 'empty-catalog') return { ok: false, message: check.message, check };
     }
-    const r = await setShopifyPrivateToken(s.dir, { domain: connection.shopDomain, token: privateToken }, this.shopifyFence(s, connection, { server: true }));
+    const r = await setShopifyPrivateToken(
+      s.dir,
+      { domain: connection.shopDomain, token: privateToken },
+      this.shopifyFence(s, connection, { server: true })
+    );
     if (!r.ok) return { ...r, ...(check ? { check } : {}) };
     if (r.changed && this.context.session === s) this.peers.endpoints.restartForEnvironment(s);
     return { ok: true, ...(check ? { check } : {}) };
@@ -349,7 +421,8 @@ export class ShopifyCoordinator {
     if ('message' in at) return { ok: false, message: at.message };
     const c = at.s.state.site.shopify;
     if (allow === true) {
-      if (!isShopifyConnection(c) || c.mode !== 'mock') return { ok: false, message: 'Only a site connected to a demo store has a demo website.' };
+      if (!isShopifyConnection(c) || c.mode !== 'mock')
+        return { ok: false, message: 'Only a site connected to a demo store has a demo website.' };
       this.shopifyDemoFor = { opening: opening as string, connectionId: c.connectionId };
       return { ok: true, demoAllowed: true };
     }
@@ -379,7 +452,8 @@ export class ShopifyCoordinator {
     try {
       const answer = await listShopifyCatalogue(connection, request, { signal: job.signal });
       if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store answered.', stopped: true };
-      if (!sameValue(s.state.site.shopify, connection)) return { ok: false, message: 'The site’s store connection changed before the store answered. Try again.' };
+      if (!sameValue(s.state.site.shopify, connection))
+        return { ok: false, message: 'The site’s store connection changed before the store answered. Try again.' };
       return answer;
     } finally {
       this.shopifyRuns.delete(job);
@@ -408,7 +482,8 @@ export class ShopifyCoordinator {
     try {
       const answer = await countShopifyCatalogue(connection, { signal: job.signal });
       if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store answered.', stopped: true };
-      if (!sameValue(s.state.site.shopify, connection)) return { ok: false, message: 'The site’s store connection changed before the store answered.' };
+      if (!sameValue(s.state.site.shopify, connection))
+        return { ok: false, message: 'The site’s store connection changed before the store answered.' };
       return answer;
     } finally {
       clearTimeout(timer);
@@ -435,7 +510,12 @@ export class ShopifyCoordinator {
     const at = this.shopifySession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     const s = at.s;
-    const r = (request && typeof request === 'object' ? request : {}) as { connectionId?: unknown; place?: unknown; from?: unknown; id?: unknown };
+    const r = (request && typeof request === 'object' ? request : {}) as {
+      connectionId?: unknown;
+      place?: unknown;
+      from?: unknown;
+      id?: unknown;
+    };
     const shown = this.shownConnection(s, r.connectionId);
     if ('message' in shown) return { ok: false, message: shown.message };
     const { connection } = shown;
@@ -449,7 +529,10 @@ export class ShopifyCoordinator {
     let found: { id: string; handle: string } | null;
     try {
       const client = createStorefrontClient(connection);
-      found = from.kind === 'product' ? await client.getProduct({ id: r.id, signal: abort.signal }) : await client.getCollection({ id: r.id, first: 1, signal: abort.signal });
+      found =
+        from.kind === 'product'
+          ? await client.getProduct({ id: r.id, signal: abort.signal })
+          : await client.getCollection({ id: r.id, first: 1, signal: abort.signal });
     } catch (e) {
       const kind = e instanceof StorefrontError ? e.kind : 'unknown';
       return { ok: false, message: failureCheck(kind, connection.mode)?.message ?? 'The store could not be read.' };
@@ -460,8 +543,18 @@ export class ShopifyCoordinator {
     if (!found) return { ok: false, message: `The store has no such ${from.kind} on its storefront now.` };
     if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing what a component shows.' };
     const to = { kind: from.kind, connectionId: connection.connectionId, id: found.id, handle: found.handle };
-    const applied = await s.apply({ operations: [{ type: 'shopify.remapBinding', place: r.place, from, to } as unknown as EditOperation], expectedRevision: revision }, { label: `Choose the ${from.kind} “${found.handle}”`, source: 'user' });
-    if (!applied.ok) return { ok: false, message: applied.error?.code === 'STALE_REVISION' ? 'The project changed while the store was being read. Choose it again.' : (applied.error?.message ?? 'The choice could not be saved.') };
+    const applied = await s.apply(
+      { operations: [{ type: 'shopify.remapBinding', place: r.place, from, to } as unknown as EditOperation], expectedRevision: revision },
+      { label: `Choose the ${from.kind} “${found.handle}”`, source: 'user' }
+    );
+    if (!applied.ok)
+      return {
+        ok: false,
+        message:
+          applied.error?.code === 'STALE_REVISION'
+            ? 'The project changed while the store was being read. Choose it again.'
+            : (applied.error?.message ?? 'The choice could not be saved.')
+      };
     return { ok: true, revision: applied.revision };
   }
 
@@ -485,7 +578,8 @@ export class ShopifyCoordinator {
         if (signal.aborted) return 'Canceled';
         if (!current()) return 'The project was closed.';
         if (opts.code) {
-          if (this.peers.code.codeEpoch !== epoch || !(await loadSettings()).settings.developerMode) return 'The Shopify endpoints are server code, which needs Developer mode, and it was turned off. Tell the author.';
+          if (this.peers.code.codeEpoch !== epoch || !(await loadSettings()).settings.developerMode)
+            return 'The Shopify endpoints are server code, which needs Developer mode, and it was turned off. Tell the author.';
           if (!current() || this.peers.code.codeEpoch !== epoch) return 'The project was closed.';
         }
         if (opts.write && s.readOnly) return s.readOnly.reason;
@@ -506,5 +600,4 @@ export class ShopifyCoordinator {
     this.shopifyRuns.clear();
     this.shopifyDemoFor = null;
   }
-
 }

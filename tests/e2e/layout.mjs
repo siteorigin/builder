@@ -20,16 +20,24 @@ const CANVAS_MIN = 440;
 const title = 'Winter stock preview and seasonal reading list for members';
 await win.evaluate((t) => window.builder.project.apply({ operations: [{ type: 'page.create', title: t }] }, { label: 'Add page' }), title);
 await win.locator('.pages-list [data-page]', { hasText: title }).click();
-await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Winter stock/, 'the long page is open'));
+await eventually(async () =>
+  assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Winter stock/, 'the long page is open')
+);
 
-step('a new project opens with the Inspector shown and the AI closed (#2964), so the panels measured below are the sidebar and the right panel');
+step(
+  'a new project opens with the Inspector shown and the AI closed (#2964), so the panels measured below are the sidebar and the right panel'
+);
 const aiToggle = win.locator('.rail-right [data-rail="ai"]');
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'the AI column is closed');
 assert.ok((await win.locator('#editor-dock').isVisible()) && !(await win.locator('#editor-ai').isVisible()), 'the right panel shows alone');
 
 const toolbar = win.locator('.toolbar');
 // Width and mode are radios; everything else in the toolbar is a button.
-const button = (n) => toolbar.getByRole(['Edit', 'Preview', 'Desktop', 'Tablet', 'Phone'].includes(n) ? 'radio' : 'button', { name: n, exact: typeof n === 'string' });
+const button = (n) =>
+  toolbar.getByRole(['Edit', 'Preview', 'Desktop', 'Tablet', 'Phone'].includes(n) ? 'radio' : 'button', {
+    name: n,
+    exact: typeof n === 'string'
+  });
 
 const layout = () =>
   win.evaluate(() => {
@@ -102,7 +110,10 @@ const assertToolbarFits = (l, where) => {
   assert.deepEqual(l.clipped, [], `${where}: no toolbar control runs past the window edge`);
   assert.ok(l.exportBtn && l.exportBtn.right <= l.inner, `${where}: Export is fully visible`);
   assert.ok(l.chevron.right <= l.title.right, `${where}: the page switcher's chevron stays inside it`);
-  assert.ok(l.title.right <= l.save.left && l.save.right <= l.center.left, `${where}: the page switcher and save state stay clear of each other and of the centre controls`);
+  assert.ok(
+    l.title.right <= l.save.left && l.save.right <= l.center.left,
+    `${where}: the page switcher and save state stay clear of each other and of the centre controls`
+  );
 };
 
 /** Drag a splitter by dx pixels in ten steps, the first a fast 10% of the way (over the preview frame). */
@@ -137,7 +148,12 @@ assert.deepEqual(smallest.minimum, [1100, 700]);
 if (process.platform === 'win32') {
   // Windows counts its invisible resize borders in the window's size, rounded at fractional display scaling (125%
   // gives 1102): never smaller than the minimum, and no more than that rounding above it.
-  smallest.size.forEach((v, i) => assert.ok(v >= smallest.minimum[i] && v - smallest.minimum[i] <= 2, `the window will not go smaller than its minimum (${smallest.size})`));
+  smallest.size.forEach((v, i) =>
+    assert.ok(
+      v >= smallest.minimum[i] && v - smallest.minimum[i] <= 2,
+      `the window will not go smaller than its minimum (${smallest.size})`
+    )
+  );
 } else assert.deepEqual(smallest.size, smallest.minimum, 'the window will not go smaller than its minimum');
 // On macOS the content fills the window; a title bar elsewhere takes some of it.
 assertToolbarFits(await settled(smallest.content.width), `the smallest window (${smallest.content.width}px of content)`);
@@ -150,8 +166,10 @@ assert.equal(l.height, 700);
 assert.ok(l.side && l.dock, 'both panels are open');
 assert.equal(l.tier, 'compact');
 assertToolbarFits(l, '1100px');
-for (const n of [/^Undo/, /^Redo/, 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phone', 'App', 'Publish']) assert.ok(await button(n).isVisible(), `${n} stays in the toolbar`);
-for (const n of ['Sidebar', 'Right panel', 'AI']) assert.equal(await button(n).count(), 0, `${n} is the rails’ to show and hide, not the toolbar’s (#2966)`);
+for (const n of [/^Undo/, /^Redo/, 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phone', 'App', 'Publish'])
+  assert.ok(await button(n).isVisible(), `${n} stays in the toolbar`);
+for (const n of ['Sidebar', 'Right panel', 'AI'])
+  assert.equal(await button(n).count(), 0, `${n} is the rails’ to show and hide, not the toolbar’s (#2966)`);
 assert.ok(await toolbar.locator('.zoom-btn').isVisible(), 'Zoom stays in the toolbar');
 assert.equal(await button('More').count(), 0, 'nothing needs a More menu yet');
 for (const mode of ['Edit', 'Preview']) {
@@ -159,7 +177,9 @@ for (const mode of ['Edit', 'Preview']) {
   assert.equal(await button(mode).locator('svg').count(), 0, `the compact toolbar drops the ${mode} glyph`);
 }
 await button('Preview').click();
-await eventually(async () => assert.equal(await button('Preview').getAttribute('aria-checked'), 'true', 'the compact Preview button works'));
+await eventually(async () =>
+  assert.equal(await button('Preview').getAttribute('aria-checked'), 'true', 'the compact Preview button works')
+);
 await button('Edit').click();
 await eventually(async () => assert.equal(await button('Edit').getAttribute('aria-checked'), 'true', 'the compact Edit button works'));
 
@@ -168,7 +188,10 @@ const pageFile = join(dir, 'src', 'routes', '+page.svelte');
 appendFileSync(pageFile, '\n<!-- edited outside the app -->\n');
 await win.evaluate(async () => {
   const s = await window.builder.project.snapshot();
-  await window.builder.project.apply({ operations: [{ type: 'page.update', pageId: s.state.site.homePageId, description: 'Second-hand and new books, open every day.' }] }, { label: 'Describe home' });
+  await window.builder.project.apply(
+    { operations: [{ type: 'page.update', pageId: s.state.site.homePageId, description: 'Second-hand and new books, open every day.' }] },
+    { label: 'Describe home' }
+  );
 });
 await button('File conflict').waitFor({ timeout: 15000 });
 l = await layout();
@@ -178,10 +201,12 @@ assertToolbarFits(l, '1100px with a conflict');
 assert.ok(l.title.width >= 140, `the page switcher keeps room for the names (${l.title.width}px)`);
 
 step('a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu');
-const palette = await win.evaluate(() => window.builder.project.apply({
-  operations: [{ type: 'token.setColorScheme', mode: 'system' }],
-  label: 'Enable the dark palette'
-}));
+const palette = await win.evaluate(() =>
+  window.builder.project.apply({
+    operations: [{ type: 'token.setColorScheme', mode: 'system' }],
+    label: 'Enable the dark palette'
+  })
+);
 assert.ok(palette.ok, 'the site has both palettes');
 l = await zoomUi(1.1, 1000);
 await win.screenshot({ path: join(OUT, 'layout-1100-zoom110.png') });
@@ -197,7 +222,11 @@ await win.keyboard.press('Enter');
 const menu = win.getByRole('menu', { name: 'Zoom and preview colors', exact: true });
 await menu.waitFor();
 // The open menu is modal, so the rest of the toolbar is hidden from assistive technology.
-assert.equal(await toolbar.getByRole('button', { name: /^Zoom: .*; preview colors:/, includeHidden: true }).getAttribute('aria-expanded'), 'true', 'Zoom says its menu is open');
+assert.equal(
+  await toolbar.getByRole('button', { name: /^Zoom: .*; preview colors:/, includeHidden: true }).getAttribute('aria-expanded'),
+  'true',
+  'Zoom says its menu is open'
+);
 const fitChoice = win.getByRole('menuitemradio', { name: /^Fit to window/ });
 assert.equal(await fitChoice.getAttribute('aria-checked'), 'true', 'the current zoom is checked');
 for (const label of ['50%', '75%', '100%', '125%', 'This computer’s setting', 'Light colors', 'Dark colors']) {
@@ -219,7 +248,9 @@ await eventually(async () => assert.equal(await combinedZoom.innerText(), await 
 assert.equal((await widthLabel.innerText()).trim(), '', 'the canvas does not repeat the scale');
 await combinedZoom.click();
 await win.getByRole('menuitemradio', { name: '100%' }).click();
-await eventually(async () => assert.equal((await widthLabel.innerText()).trim(), '', 'at a fixed zoom and a preset width it says nothing the toolbar does not'));
+await eventually(async () =>
+  assert.equal((await widthLabel.innerText()).trim(), '', 'at a fixed zoom and a preset width it says nothing the toolbar does not')
+);
 await combinedZoom.click();
 await win.getByRole('menuitemradio', { name: /^Fit to window/ }).click();
 await eventually(async () => assert.equal(await combinedZoom.innerText(), await fittedScale()));
@@ -233,12 +264,16 @@ step('the combined menu closes when the toolbar widens and sends focus to Zoom')
 await combinedZoom.focus();
 await win.keyboard.press('Enter');
 await menu.waitFor();
-await eventually(async () => assert.ok(await win.evaluate(() => !!document.activeElement?.closest('[role="menu"]')), 'the keyboard is in the menu'));
+await eventually(async () =>
+  assert.ok(await win.evaluate(() => !!document.activeElement?.closest('[role="menu"]')), 'the keyboard is in the menu')
+);
 l = await zoomUi(1, 1100);
 assert.equal(l.tier, 'compact');
 await eventually(async () => assert.equal(await win.getByRole('menu').count(), 0, 'the combined menu closed with its button'));
 const focusedLabel = () => win.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
-await eventually(async () => assert.match(await focusedLabel(), /^Zoom: fit to window, \d+%$/, 'focus moved from the menu to standalone Zoom'));
+await eventually(async () =>
+  assert.match(await focusedLabel(), /^Zoom: fit to window, \d+%$/, 'focus moved from the menu to standalone Zoom')
+);
 await toolbar.locator('.zoom-btn').focus();
 await zoomUi(1.1, 1000);
 await eventually(async () => assert.match(await focusedLabel(), /^Zoom: .*; preview colors:/, 'focus moves to the combined Zoom control'));
@@ -283,7 +318,11 @@ for (const action of [button('App'), toolbar.locator('.toolbar-page'), button('D
 await win.screenshot({ path: join(OUT, 'layout-1100-zoom200.png') });
 
 l = await zoomUi(1, 1100);
-assert.deepEqual({ side: l.side, dock: l.dock }, { side: beforeNarrow.side, dock: beforeNarrow.dock }, 'zooming out restores both panel widths');
+assert.deepEqual(
+  { side: l.side, dock: l.dock },
+  { side: beforeNarrow.side, dock: beforeNarrow.dock },
+  'zooming out restores both panel widths'
+);
 // A control in the Inspector: the right panel has no tabs of its own since the right rail (#2965).
 const tab = win.locator('#dock-panel-inspect :is(button, input, select, textarea):visible').first();
 await tab.focus();
@@ -312,7 +351,11 @@ assert.deepEqual(await panels(), { side: 216, dock: 300 }, 'an arrow key widens 
 await press(LEFT, 'ArrowLeft');
 assert.deepEqual(await panels(), { side: 200, dock: 300 }, 'and narrows it by 16px');
 await drag(LEFT, 400);
-assert.deepEqual(await panels(), { side: 264, dock: 300 }, 'the sidebar stops where the canvas reaches its minimum, and the dock keeps its width');
+assert.deepEqual(
+  await panels(),
+  { side: 264, dock: 300 },
+  'the sidebar stops where the canvas reaches its minimum, and the dock keeps its width'
+);
 await drag(RIGHT, -400);
 assert.deepEqual(await panels(), { side: 200, dock: 364 }, 'the dock may take the sidebar down to its minimum, and no further');
 l = await layout();
@@ -333,7 +376,12 @@ const startRowDrag = () =>
     return row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
   });
 const rowsDragging = () => win.locator('.side-panel .page-row.dragging').count();
-const endRowDrag = () => win.evaluate(() => document.querySelector('.side-panel [data-page][draggable="true"]')?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: new DataTransfer() })));
+const endRowDrag = () =>
+  win.evaluate(() =>
+    document
+      .querySelector('.side-panel [data-page][draggable="true"]')
+      ?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: new DataTransfer() }))
+  );
 {
   const pages = win.locator('.rail [aria-label="Pages"]');
   if ((await pages.getAttribute('aria-pressed')) !== 'true') await pages.click();
@@ -422,10 +470,17 @@ const dragHandle = async (handle, dx) => {
   await win.mouse.move(x + dx, y);
   await win.mouse.up();
 };
-assert.deepEqual([await rightEdge.getAttribute('aria-valuemin'), await rightEdge.getAttribute('aria-valuemax')], ['240', '2560'], 'the handles say the width field’s range');
+assert.deepEqual(
+  [await rightEdge.getAttribute('aria-valuemin'), await rightEdge.getAttribute('aria-valuemax')],
+  ['240', '2560'],
+  'the handles say the width field’s range'
+);
 /** How far the preview is scaled on screen, and the width a drag of `dx` on the right edge should give: the
  *  centered frame grows by twice the edge's movement, in the page's own pixels, within 240..2560. */
-const scale = () => win.evaluate(() => document.querySelector('.frame-box').getBoundingClientRect().width / Number(document.querySelector('.width-input').value));
+const scale = () =>
+  win.evaluate(
+    () => document.querySelector('.frame-box').getBoundingClientRect().width / Number(document.querySelector('.width-input').value)
+  );
 const expectDrag = async (from, dx) => Math.max(240, Math.min(2560, Math.round(from + (dx / (await scale())) * 2)));
 const dragTo = async (from, dx, what) => {
   const want = await expectDrag(from, dx);
@@ -478,7 +533,11 @@ assert.deepEqual(await panels(), { side: 360, dock: 544 }, 'a keyboard step just
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 const saved = JSON.parse(readFileSync(join(dir, '.siteorigin', 'workspace.json'), 'utf8'));
-assert.deepEqual({ left: saved.leftWidth, right: saved.rightWidth }, { left: 420, right: 544 }, 'the widths were saved before the project closed');
+assert.deepEqual(
+  { left: saved.leftWidth, right: saved.rightWidth },
+  { left: 420, right: 544 },
+  'the widths were saved before the project closed'
+);
 await size(1100, 700);
 const opened = await win.evaluate((d) => window.builder.projects.open(d), dir);
 assert.ok(opened.ok, `the project opens again (${opened.message ?? ''})`);
@@ -531,7 +590,11 @@ assert.ok(l.side && !l.dock, 'the right panel waits for a pick');
 assert.equal(l.side.width, 260, 'the sidebar at its default width');
 await eventually(async () => assert.equal(await widthField.inputValue(), '1280', 'the new project previews at the desktop width'));
 await eventually(async () => {
-  assert.match(await toolbar.locator('.zoom-btn').getAttribute('aria-label'), /^Zoom: fit to window, \d+%$/, 'the new project fits the preview to the window');
+  assert.match(
+    await toolbar.locator('.zoom-btn').getAttribute('aria-label'),
+    /^Zoom: fit to window, \d+%$/,
+    'the new project fits the preview to the window'
+  );
 });
 
 assert.deepEqual(errors, [], 'no page errors');

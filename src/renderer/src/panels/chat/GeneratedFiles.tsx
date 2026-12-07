@@ -67,7 +67,13 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
       </span>
       {/* Held, not disabled, while the chooser is open: the button keeps focus for when it closes. */}
       <Tooltip state={`Save this ${format} file`}>
-        <button className="btn btn-sm" onClick={() => void save()} aria-disabled={saving || undefined} aria-busy={saving || undefined} aria-label={`Save ${file.name}…`}>
+        <button
+          className="btn btn-sm"
+          onClick={() => void save()}
+          aria-disabled={saving || undefined}
+          aria-busy={saving || undefined}
+          aria-label={`Save ${file.name}…`}
+        >
           <Download aria-hidden="true" /> Save…
         </button>
       </Tooltip>

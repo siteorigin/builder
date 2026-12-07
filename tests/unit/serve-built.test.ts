@@ -26,7 +26,10 @@ describe('a built Node.js server, served for the export’s checks', () => {
   it('answers with the build’s own handler, which reads the address it is served at, and is not found where it calls next', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-serve-built-')));
     dirs.push(dir);
-    writeFileSync(join(dir, 'handler.js'), `export const handler = (req, res, next) => (req.url === '/api/hi' ? res.end(JSON.stringify({ origin: process.env.ORIGIN })) : next());\n`);
+    writeFileSync(
+      join(dir, 'handler.js'),
+      `export const handler = (req, res, next) => (req.url === '/api/hi' ? res.end(JSON.stringify({ origin: process.env.ORIGIN })) : next());\n`
+    );
     const { url, server } = await serveBuilt(dir);
     servers.push(server);
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);

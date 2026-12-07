@@ -4,7 +4,23 @@
  * is saved first as a version of its own, so the way back outlasts history too.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, closeSync, existsSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  ftruncateSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { hostname, tmpdir, userInfo } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -90,7 +106,10 @@ async function ok<T extends { ok: boolean; message?: string; error?: { message: 
 const ASSETS = 'static/assets';
 const BRIEF_PATH = 'siteorigin/brief.json';
 const read = (dir: string, rel: string) => readFileSync(join(dir, rel));
-const objects = (dir: string) => (existsSync(join(dir, '.siteorigin/versions/objects')) ? readdirSync(join(dir, '.siteorigin/versions/objects')).filter((f) => /^[a-f0-9]{64}$/.test(f)) : []);
+const objects = (dir: string) =>
+  existsSync(join(dir, '.siteorigin/versions/objects'))
+    ? readdirSync(join(dir, '.siteorigin/versions/objects')).filter((f) => /^[a-f0-9]{64}$/.test(f))
+    : [];
 
 /** An imported picture as the importer leaves it, original and two smaller copies, each file with its own bytes. */
 function picture(dir: string, slug: string, seed: number): { asset: Omit<AssetRecord, 'id'>; files: string[]; bytes: Buffer[] } {
@@ -120,76 +139,81 @@ function picture(dir: string, slug: string, seed: number): { asset: Omit<AssetRe
   };
 }
 
-const describe1 = (s: ProjectSession, text: string, label: string) => ok(s.apply({ operations: [{ type: 'site.update', description: text }] }, { label }));
+const describe1 = (s: ProjectSession, text: string, label: string) =>
+  ok(s.apply({ operations: [{ type: 'site.update', description: text }] }, { label }));
 
 describe('saved versions', () => {
-  both('keeps a version after 100 more edits and a reopen, and restores it as one Undo step with the way back saved', async (mode) => {
-    const { dir, s } = await make();
-    await ok(s.apply({ operations: [{ type: 'site.update', name: 'Approved design' }] }, { label: 'Rename site' }));
-    await describe1(s, 'The approved portfolio.', 'Describe site');
-    const approvedSite = read(dir, 'siteorigin/site.json').toString();
-    const approvedPages = Object.keys(s.state.pages).sort();
-    const home = s.state.site.homePageId;
-    const homeTitle = s.state.pages[home].title;
-    const started = Date.now();
-    const saved = await ok(s.saveVersion('  Approved   portfolio '));
-    const firstEntries = s.historyInfo().entries.map((e) => e.id);
+  both(
+    'keeps a version after 100 more edits and a reopen, and restores it as one Undo step with the way back saved',
+    async (mode) => {
+      const { dir, s } = await make();
+      await ok(s.apply({ operations: [{ type: 'site.update', name: 'Approved design' }] }, { label: 'Rename site' }));
+      await describe1(s, 'The approved portfolio.', 'Describe site');
+      const approvedSite = read(dir, 'siteorigin/site.json').toString();
+      const approvedPages = Object.keys(s.state.pages).sort();
+      const home = s.state.site.homePageId;
+      const homeTitle = s.state.pages[home].title;
+      const started = Date.now();
+      const saved = await ok(s.saveVersion('  Approved   portfolio '));
+      const firstEntries = s.historyInfo().entries.map((e) => e.id);
 
-    // A redesign: a page renamed, a new page and 101 more steps, so every step from before the save has rotated out.
-    await ok(s.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Redesigned home' }] }, { label: 'Rename home' }));
-    await ok(s.apply({ operations: [{ type: 'page.create', title: 'Experiments' }] }, { label: 'Add page' }));
-    for (let i = 1; i <= 101; i++) await describe1(s, `Redesign ${i}`, `Edit ${i}`);
-    const history = s.historyInfo().entries;
-    expect(history).toHaveLength(100);
-    for (const id of firstEntries) expect(history.some((e) => e.id === id)).toBe(false);
+      // A redesign: a page renamed, a new page and 101 more steps, so every step from before the save has rotated out.
+      await ok(s.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Redesigned home' }] }, { label: 'Rename home' }));
+      await ok(s.apply({ operations: [{ type: 'page.create', title: 'Experiments' }] }, { label: 'Add page' }));
+      for (let i = 1; i <= 101; i++) await describe1(s, `Redesign ${i}`, `Edit ${i}`);
+      const history = s.historyInfo().entries;
+      expect(history).toHaveLength(100);
+      for (const id of firstEntries) expect(history.some((e) => e.id === id)).toBe(false);
 
-    await s.close();
-    const again = await reopen(dir);
-    const listed = again.versionsInfo().list;
-    expect(listed).toHaveLength(1);
-    expect(listed[0]).toMatchObject({ id: saved.id, name: 'Approved portfolio', auto: false, pages: approvedPages.length, missing: [] });
-    expect(Date.parse(listed[0].time)).toBeGreaterThanOrEqual(started - 1000);
-    expect(Date.parse(listed[0].time)).toBeLessThanOrEqual(started + 5000);
-    // A version in Git frees nothing when deleted: its snapshot stays in the history.
-    if (mode === 'git') expect(listed[0].bytes).toBeNull();
-    else expect(listed[0].bytes).toBeGreaterThan(0);
+      await s.close();
+      const again = await reopen(dir);
+      const listed = again.versionsInfo().list;
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({ id: saved.id, name: 'Approved portfolio', auto: false, pages: approvedPages.length, missing: [] });
+      expect(Date.parse(listed[0].time)).toBeGreaterThanOrEqual(started - 1000);
+      expect(Date.parse(listed[0].time)).toBeLessThanOrEqual(started + 5000);
+      // A version in Git frees nothing when deleted: its snapshot stays in the history.
+      if (mode === 'git') expect(listed[0].bytes).toBeNull();
+      else expect(listed[0].bytes).toBeGreaterThan(0);
 
-    const { review } = await ok(again.reviewVersion(saved.id!));
-    expect(review).toMatchObject({ site: true, unchanged: false, files: [], missing: [] });
-    expect(review!.pages.gone).toEqual(['Experiments']);
-    expect(review!.pages.changed).toEqual([homeTitle]);
-    expect(review!.problem).toBeUndefined();
+      const { review } = await ok(again.reviewVersion(saved.id!));
+      expect(review).toMatchObject({ site: true, unchanged: false, files: [], missing: [] });
+      expect(review!.pages.gone).toEqual(['Experiments']);
+      expect(review!.pages.changed).toEqual([homeTitle]);
+      expect(review!.problem).toBeUndefined();
 
-    const r = await ok(again.restoreVersion(saved.id!, review!.revision));
-    expect(r.entryId).toBeTruthy();
-    expect(r.backup?.name).toBe('Before restoring “Approved portfolio”');
-    expect(read(dir, 'siteorigin/site.json').toString()).toBe(approvedSite);
-    expect(Object.keys(again.state.pages).sort()).toEqual(approvedPages);
-    expect(again.state.pages[home].title).toBe(homeTitle);
-    // The project keeps its identity: the manifest is never part of what a restore changes.
-    expect(again.state.manifest.projectId).toBe(s.state.manifest.projectId);
-    const names = again.versionsInfo().list.map((v) => [v.name, v.auto]);
-    // With Git snapshots on, the site as the restore left it is saved after it, on top of the history (#1155).
-    expect(names).toEqual([
-      ...(mode === 'git' ? [['Restored “Approved portfolio”', true]] : []),
-      ['Before restoring “Approved portfolio”', true],
-      ['Approved portfolio', false]
-    ]);
-    expect(again.historyInfo().undoLabel).toBe('Restore “Approved portfolio”');
+      const r = await ok(again.restoreVersion(saved.id!, review!.revision));
+      expect(r.entryId).toBeTruthy();
+      expect(r.backup?.name).toBe('Before restoring “Approved portfolio”');
+      expect(read(dir, 'siteorigin/site.json').toString()).toBe(approvedSite);
+      expect(Object.keys(again.state.pages).sort()).toEqual(approvedPages);
+      expect(again.state.pages[home].title).toBe(homeTitle);
+      // The project keeps its identity: the manifest is never part of what a restore changes.
+      expect(again.state.manifest.projectId).toBe(s.state.manifest.projectId);
+      const names = again.versionsInfo().list.map((v) => [v.name, v.auto]);
+      // With Git snapshots on, the site as the restore left it is saved after it, on top of the history (#1155).
+      expect(names).toEqual([
+        ...(mode === 'git' ? [['Restored “Approved portfolio”', true]] : []),
+        ['Before restoring “Approved portfolio”', true],
+        ['Approved portfolio', false]
+      ]);
+      expect(again.historyInfo().undoLabel).toBe('Restore “Approved portfolio”');
 
-    // One Undo step takes the restore back.
-    await ok(again.undo());
-    expect(again.state.site.description).toBe('Redesign 101');
-    expect(Object.values(again.state.pages).some((p) => p.title === 'Experiments')).toBe(true);
+      // One Undo step takes the restore back.
+      await ok(again.undo());
+      expect(again.state.site.description).toBe('Redesign 101');
+      expect(Object.values(again.state.pages).some((p) => p.title === 'Experiments')).toBe(true);
 
-    // And the version saved before restoring brings the redesign back after its undo step is long gone.
-    await ok(again.redo());
-    for (let i = 1; i <= 100; i++) await describe1(again, `Later ${i}`, `Later ${i}`);
-    const back = await ok(again.reviewVersion(r.backup!.id));
-    await ok(again.restoreVersion(r.backup!.id, back.review!.revision));
-    expect(again.state.site.description).toBe('Redesign 101');
-    expect(Object.values(again.state.pages).some((p) => p.title === 'Experiments')).toBe(true);
-  }, 120_000);
+      // And the version saved before restoring brings the redesign back after its undo step is long gone.
+      await ok(again.redo());
+      for (let i = 1; i <= 100; i++) await describe1(again, `Later ${i}`, `Later ${i}`);
+      const back = await ok(again.reviewVersion(r.backup!.id));
+      await ok(again.restoreVersion(r.backup!.id, back.review!.revision));
+      expect(again.state.site.description).toBe('Redesign 101');
+      expect(Object.values(again.state.pages).some((p) => p.title === 'Experiments')).toBe(true);
+    },
+    120_000
+  );
 
   both('brings back an image after it was replaced and its old files were deleted, with every size', async (mode) => {
     const { dir, s } = await make();
@@ -224,11 +248,48 @@ describe('saved versions', () => {
 
   both('reviews the collection entries a restore removes, brings back and changes', async () => {
     const { s } = await make();
-    await ok(s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_kept', title: 'Kept post', publishedAt: '2026-11-01', body: ['One.'] }] }, { label: 'Kept' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'collection.create', collectionId: 'posts' },
+            {
+              type: 'entry.create',
+              collectionId: 'posts',
+              entryId: 'en_kept',
+              title: 'Kept post',
+              publishedAt: '2026-11-01',
+              body: ['One.']
+            }
+          ]
+        },
+        { label: 'Kept' }
+      )
+    );
     const saved = await ok(s.saveVersion('V1'));
-    await ok(s.apply({ operations: [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_after', title: 'After V1', publishedAt: '2026-11-02', body: ['Two.'] }] }, { label: 'After' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            {
+              type: 'entry.create',
+              collectionId: 'posts',
+              entryId: 'en_after',
+              title: 'After V1',
+              publishedAt: '2026-11-02',
+              body: ['Two.']
+            }
+          ]
+        },
+        { label: 'After' }
+      )
+    );
     const { review } = await ok(s.reviewVersion(saved.id!));
-    expect(review).toMatchObject({ unchanged: false, entries: { back: [], gone: ['After V1'], changed: [] }, collections: { back: [], gone: [], changed: [] } });
+    expect(review).toMatchObject({
+      unchanged: false,
+      entries: { back: [], gone: ['After V1'], changed: [] },
+      collections: { back: [], gone: [], changed: [] }
+    });
     expect(describeReview(review!)).toEqual(['Removes 1 entry it doesn’t have: “After V1”']);
   });
 
@@ -238,7 +299,15 @@ describe('saved versions', () => {
       s.apply(
         {
           operations: [
-            { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } },
+            {
+              type: 'collection.create',
+              collectionId: 'team',
+              name: 'Team',
+              kind: 'structured',
+              pages: { detail: true, archive: false },
+              route: '/team/',
+              fields: { role: { type: 'string', label: 'Role', default: '' } }
+            },
             { type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: {} }
           ] as EditOperation[]
         },
@@ -246,7 +315,16 @@ describe('saved versions', () => {
       )
     );
     const saved = await ok(s.saveVersion('With the source'));
-    await ok(s.apply({ operations: [{ type: 'source.upsert', sourceId: 'people', name: 'Renamed API', adapter: 'fixture', collectionId: 'team', config: {} }] as EditOperation[] }, { label: 'Rename source' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'source.upsert', sourceId: 'people', name: 'Renamed API', adapter: 'fixture', collectionId: 'team', config: {} }
+          ] as EditOperation[]
+        },
+        { label: 'Rename source' }
+      )
+    );
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(review).toMatchObject({ unchanged: false, sources: { back: [], gone: [], changed: ['People API'] }, components: 0 });
     expect(describeReview(review!)).toEqual(['Changes 1 external data source: “People API”']);
@@ -259,12 +337,28 @@ describe('saved versions', () => {
   both('names a source once when only its converter changes, and no component with it (#2281)', async () => {
     const { s } = await make();
     const upsert = (converter: string) =>
-      ({ type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: {}, converter }) as EditOperation;
+      ({
+        type: 'source.upsert',
+        sourceId: 'people',
+        name: 'People API',
+        adapter: 'fixture',
+        collectionId: 'team',
+        config: {},
+        converter
+      }) as EditOperation;
     await ok(
       s.apply(
         {
           operations: [
-            { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } },
+            {
+              type: 'collection.create',
+              collectionId: 'team',
+              name: 'Team',
+              kind: 'structured',
+              pages: { detail: true, archive: false },
+              route: '/team/',
+              fields: { role: { type: 'string', label: 'Role', default: '' } }
+            },
             { type: 'component.createCode', name: 'Badge', source: '<p>One</p>\n' },
             upsert('export default (records) => records;\n')
           ] as EditOperation[]
@@ -275,10 +369,20 @@ describe('saved versions', () => {
     const saved = await ok(s.saveVersion('With the converter'));
     await ok(s.apply({ operations: [upsert('export default (records) => records.slice(1);\n')] }, { label: 'Edit converter' }));
     const { review } = await ok(s.reviewVersion(saved.id!));
-    expect(review).toMatchObject({ unchanged: false, components: 0, other: false, sources: { back: [], gone: [], changed: ['People API'] } });
+    expect(review).toMatchObject({
+      unchanged: false,
+      components: 0,
+      other: false,
+      sources: { back: [], gone: [], changed: ['People API'] }
+    });
     expect(describeReview(review!)).toEqual(['Changes 1 external data source: “People API”']);
     // Its settings and its converter both changed: still one source, named once.
-    await ok(s.apply({ operations: [{ ...upsert('export default (records) => records.slice(2);\n'), name: 'Renamed API' } as EditOperation] }, { label: 'Rename and edit' }));
+    await ok(
+      s.apply(
+        { operations: [{ ...upsert('export default (records) => records.slice(2);\n'), name: 'Renamed API' } as EditOperation] },
+        { label: 'Rename and edit' }
+      )
+    );
     const twice = (await ok(s.reviewVersion(saved.id!))).review!;
     expect(twice).toMatchObject({ components: 0, other: false, sources: { back: [], gone: [], changed: ['People API'] } });
   });
@@ -308,12 +412,24 @@ describe('saved versions', () => {
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(review).toMatchObject({ unchanged: true, components: 0 });
     expect(describeReview(review!)).toEqual([]);
-    await ok(s.apply({ operations: [{ type: 'component.updateSource', definitionId: badge.id, source: '<p>Two</p>\n' }] }, { label: 'Edit badge' }));
+    await ok(
+      s.apply({ operations: [{ type: 'component.updateSource', definitionId: badge.id, source: '<p>Two</p>\n' }] }, { label: 'Edit badge' })
+    );
     const edited = (await ok(s.reviewVersion(saved.id!))).review!;
     expect(edited).toMatchObject({ unchanged: false, components: 1, other: false });
     expect(describeReview(edited)).toEqual(['Changes 1 component']);
     // Its document alone changes too: its code back as saved, its name not.
-    await ok(s.apply({ operations: [{ type: 'component.updateSource', definitionId: badge.id, source: '<p>One</p>\n' }, { type: 'component.rename', definitionId: badge.id, name: 'Pill' }] }, { label: 'Rename badge' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'component.updateSource', definitionId: badge.id, source: '<p>One</p>\n' },
+            { type: 'component.rename', definitionId: badge.id, name: 'Pill' }
+          ]
+        },
+        { label: 'Rename badge' }
+      )
+    );
     const renamed = (await ok(s.reviewVersion(saved.id!))).review!;
     expect(renamed).toMatchObject({ unchanged: false, components: 1, other: false });
   });
@@ -323,7 +439,12 @@ describe('saved versions', () => {
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
     // A code component shows a file the author placed by hand, by its whole name.
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] }, { label: 'Add logo' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] },
+        { label: 'Add logo' }
+      )
+    );
     const saved = await ok(s.saveVersion('Blue logo'));
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green</svg>');
     const changed: Array<{ changedDocs: string[]; changedFiles: string[] }> = [];
@@ -379,8 +500,12 @@ describe('saved versions', () => {
     await ok(s.saveVersion('Third'));
     // Each version's own bytes and all of them together, worked out object by object from what is on disk.
     const onDisk = () => {
-      const index = JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions as Array<{ docs: Record<string, string>; media: Record<string, string | null> }>;
-      const held = (v: (typeof index)[number]) => new Set([...Object.values(v.docs), ...Object.values(v.media).filter((h): h is string => !!h)]);
+      const index = JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions as Array<{
+        docs: Record<string, string>;
+        media: Record<string, string | null>;
+      }>;
+      const held = (v: (typeof index)[number]) =>
+        new Set([...Object.values(v.docs), ...Object.values(v.media).filter((h): h is string => !!h)]);
       const size = (h: string) => readFileSync(join(dir, '.siteorigin/versions/objects', h)).length;
       const sum = (hs: Iterable<string>) => [...hs].reduce((n, h) => n + size(h), 0);
       const alone = index.map((v, i) => sum([...held(v)].filter((h) => !index.some((o, j) => j !== i && held(o).has(h)))));
@@ -584,7 +709,20 @@ describe('saved versions, guarded', () => {
     mkdirSync(join(dir, 'static/brand'), { recursive: true });
     writeFileSync(join(dir, 'static/brand/logo.svg'), '<svg>blue</svg>');
     writeFileSync(join(dir, 'static/brand/unused.svg'), '<svg>unused</svg>');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Brand', source: '<img src="/brand/logo.svg" alt="Logo" />\n<a href="/robots.txt">Robots</a>\n' }] }, { label: 'Add brand' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Brand',
+              source: '<img src="/brand/logo.svg" alt="Logo" />\n<a href="/robots.txt">Robots</a>\n'
+            }
+          ]
+        },
+        { label: 'Add brand' }
+      )
+    );
     const saved = await ok(s.saveVersion('Blue brand'));
     const media = Object.keys(JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions[0].media);
     expect(media).toContain('static/brand/logo.svg');
@@ -602,7 +740,12 @@ describe('saved versions, guarded', () => {
     const { dir, s } = await make();
     const photo = picture(dir, 'mark', 1);
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>unrelated</svg>');
-    await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_mark', ...photo.asset, originalName: 'logo.svg' } }] }, { label: 'Add mark' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'asset.add', asset: { id: 'a_mark', ...photo.asset, originalName: 'logo.svg' } }] },
+        { label: 'Add mark' }
+      )
+    );
     await ok(s.saveVersion('With a mark'));
     const media = Object.keys(JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions[0].media);
     expect(media).toContain(photo.files[0]);
@@ -613,13 +756,21 @@ describe('saved versions, guarded', () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] }, { label: 'Add logo' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] },
+        { label: 'Add logo' }
+      )
+    );
     const saved = await ok(s.saveVersion('Blue logo'));
     await describe1(s, 'Later', 'Later');
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(review!.files).toEqual([]);
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green</svg>');
-    expect(await s.restoreVersion(saved.id!, review!.revision, { files: review!.files, replaced: review!.replaced })).toMatchObject({ ok: false, stale: true });
+    expect(await s.restoreVersion(saved.id!, review!.revision, { files: review!.files, replaced: review!.replaced })).toMatchObject({
+      ok: false,
+      stale: true
+    });
     expect(s.state.site.description).toBe('Later');
     expect(read(dir, `${ASSETS}/logo.svg`).toString()).toBe('<svg>green</svg>');
     expect(s.versionsInfo().list).toHaveLength(1);
@@ -655,7 +806,20 @@ describe('saved versions, guarded', () => {
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
     writeFileSync(join(dir, ASSETS, 'badge.svg'), '<svg>badge</svg>');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="" /><img src="/assets/badge.svg" alt="" />\n' }] }, { label: 'Add logo' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Logo',
+              source: '<img src="/assets/logo.svg" alt="" /><img src="/assets/badge.svg" alt="" />\n'
+            }
+          ]
+        },
+        { label: 'Add logo' }
+      )
+    );
     const saved = await ok(s.saveVersion('Blue logo'));
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green</svg>');
     rmSync(join(dir, ASSETS, 'badge.svg'));
@@ -680,7 +844,10 @@ describe('saved versions, guarded', () => {
     const { dir, s } = await make();
     await s.close();
     mkdirSync(join(dir, '.siteorigin/versions'), { recursive: true });
-    writeFileSync(join(dir, '.siteorigin/versions/restoring.json'), JSON.stringify({ version: 'Approved', backup: 'Before restoring “Approved”' }));
+    writeFileSync(
+      join(dir, '.siteorigin/versions/restoring.json'),
+      JSON.stringify({ version: 'Approved', backup: 'Before restoring “Approved”' })
+    );
     const again = await reopen(dir);
     expect(again.recoveryNotes.join(' ')).toMatch(/Restoring “Approved” was interrupted.*“Before restoring “Approved”” in History/);
     expect(existsSync(join(dir, '.siteorigin/versions/restoring.json'))).toBe(false);
@@ -707,7 +874,12 @@ describe('saved versions, guarded further', () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] }, { label: 'Add logo' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] },
+        { label: 'Add logo' }
+      )
+    );
     const saved = await ok(s.saveVersion('Blue logo'));
     return { dir, s, saved };
   }
@@ -727,7 +899,12 @@ describe('saved versions, guarded further', () => {
   both('holds what a restore replaces in the work saved first, even a file the work did not name', async (mode) => {
     const { dir, s, saved } = await withLogo();
     const logo = Object.values(s.state.components).find((d) => d.name === 'Logo')!;
-    await ok(s.apply({ operations: [{ type: 'component.updateSource', definitionId: logo.id, source: '<p>No logo</p>\n' }] }, { label: 'Drop logo' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.updateSource', definitionId: logo.id, source: '<p>No logo</p>\n' }] },
+        { label: 'Drop logo' }
+      )
+    );
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green, kept by hand</svg>');
     const { review } = await ok(s.reviewVersion(saved.id!));
     const r = await ok(s.restoreVersion(saved.id!, review!.revision, { files: review!.files, replaced: review!.replaced }));
@@ -741,7 +918,12 @@ describe('saved versions, guarded further', () => {
   both('says which files an earlier restore put back are left when going back to the work from before', async (mode) => {
     const { dir, s, saved } = await withLogo();
     const logo = Object.values(s.state.components).find((d) => d.name === 'Logo')!;
-    await ok(s.apply({ operations: [{ type: 'component.updateSource', definitionId: logo.id, source: '<p>No logo</p>\n' }] }, { label: 'Drop logo' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.updateSource', definitionId: logo.id, source: '<p>No logo</p>\n' }] },
+        { label: 'Drop logo' }
+      )
+    );
     rmSync(join(dir, ASSETS, 'logo.svg'));
     const r = await ok(s.restoreVersion(saved.id!, s.revision));
     expect(read(dir, `${ASSETS}/logo.svg`).toString()).toBe('<svg>blue</svg>');
@@ -762,7 +944,10 @@ describe('saved versions, guarded further', () => {
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(review).toMatchObject({ files: [`${ASSETS}/logo.svg`], replaced: [] });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>new</svg>');
-    expect(await s.restoreVersion(saved.id!, review!.revision, { files: review!.files, replaced: review!.replaced })).toMatchObject({ ok: false, stale: true });
+    expect(await s.restoreVersion(saved.id!, review!.revision, { files: review!.files, replaced: review!.replaced })).toMatchObject({
+      ok: false,
+      stale: true
+    });
     expect(read(dir, `${ASSETS}/logo.svg`).toString()).toBe('<svg>new</svg>');
   });
 
@@ -771,7 +956,20 @@ describe('saved versions, guarded further', () => {
     mkdirSync(join(dir, 'static/brand'), { recursive: true });
     writeFileSync(join(dir, 'static/brand/My Logo.svg'), '<svg>mine</svg>');
     writeFileSync(join(dir, 'static/brand/server.key'), 'secret');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Brand', source: '<img src="/brand/My%20Logo.svg" alt="Logo" />\n<a href="/brand/server.key">Key</a>\n' }] }, { label: 'Add brand' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Brand',
+              source: '<img src="/brand/My%20Logo.svg" alt="Logo" />\n<a href="/brand/server.key">Key</a>\n'
+            }
+          ]
+        },
+        { label: 'Add brand' }
+      )
+    );
     await ok(s.saveVersion('Brand'));
     const media = Object.keys(JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions[0].media);
     expect(media).toEqual(['static/brand/My Logo.svg']);
@@ -804,7 +1002,12 @@ describe('saved versions, at the edges', () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] }, { label: 'Add logo' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] },
+        { label: 'Add logo' }
+      )
+    );
     const saved = await ok(s.saveVersion('Blue logo'));
     return { dir, s, saved };
   }
@@ -864,7 +1067,12 @@ describe('saved versions, at the edges', () => {
     mkdirSync(join(dir, ASSETS), { recursive: true });
     // Nothing names this link: its name is not a word any shipped source or comment would hold.
     symlinkSync(outside, join(dir, ASSETS, 'zq-outlink'));
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Brand', source: '<img src="/brand/logo.svg" alt="Logo" />\n' }] }, { label: 'Add brand' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Brand', source: '<img src="/brand/logo.svg" alt="Logo" />\n' }] },
+        { label: 'Add brand' }
+      )
+    );
     const pic = picture(dir, 'photo', 1);
     await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...pic.asset } }] }, { label: 'Import photo' }));
     // The library's file now sits behind a link that leads out of the project.
@@ -878,7 +1086,8 @@ describe('saved versions, at the edges', () => {
 
 describe('saved versions in Git (#1153)', () => {
   const gitdir = (dir: string) => join(dir, '.siteorigin/versions.git');
-  const catalogue = (dir: string) => JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions as Array<SavedVersion>;
+  const catalogue = (dir: string) =>
+    JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions as Array<SavedVersion>;
   /** Every file of a tree, by its path, read straight from the repository (not through the code under test). */
   const treeFiles = async (dir: string, tree: string, prefix = ''): Promise<string[]> => {
     const repo = openRepo(dir);
@@ -935,7 +1144,11 @@ describe('saved versions in Git (#1153)', () => {
     await describe1(s, 'Later', 'Later');
     const second = await ok(s.saveVersion('Second'));
     const [one, two] = catalogue(dir);
-    expect(one).toMatchObject({ id: first.id, name: 'Approved by Jane Citizen', git: { commit: expect.stringMatching(/^[0-9a-f]{40}$/), tree: expect.stringMatching(/^[0-9a-f]{40}$/) } });
+    expect(one).toMatchObject({
+      id: first.id,
+      name: 'Approved by Jane Citizen',
+      git: { commit: expect.stringMatching(/^[0-9a-f]{40}$/), tree: expect.stringMatching(/^[0-9a-f]{40}$/) }
+    });
     expect(two.id).toBe(second.id);
     const repo = openRepo(dir);
     expect(await repo.resolveRef(VERSIONS_BRANCH)).toBe(two.git!.commit);
@@ -943,10 +1156,16 @@ describe('saved versions in Git (#1153)', () => {
     expect(commit.parents).toEqual([one.git!.commit]);
     expect(commit.tree).toBe(two.git!.tree);
     for (const c of [commit, await repo.readCommit(one.git!.commit)]) {
-      expect(c.author).toEqual({ name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: expect.any(Number), timezoneOffset: 0 });
+      expect(c.author).toEqual({
+        name: 'SiteOrigin Builder',
+        email: 'versions@siteorigin.invalid',
+        timestamp: expect.any(Number),
+        timezoneOffset: 0
+      });
       expect(c.committer).toEqual(c.author);
       // The author's own name for the version, or the computer's, is never written into history.
-      for (const personal of ['Jane', 'Citizen', 'Second', userInfo().username, hostname()]) expect(`${c.message}${c.author.name}${c.author.email}`).not.toContain(personal);
+      for (const personal of ['Jane', 'Citizen', 'Second', userInfo().username, hostname()])
+        expect(`${c.message}${c.author.name}${c.author.email}`).not.toContain(personal);
     }
     expect(commit.message).toBe(`Saved version\n\nSiteOrigin-Version: ${second.id}\n`);
     const files = await treeFiles(dir, one.git!.tree);
@@ -970,8 +1189,23 @@ describe('saved versions in Git (#1153)', () => {
       s.apply(
         {
           operations: [
-            { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } },
-            { type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: { credentials: { token: { $secret: 'people-token' } } } }
+            {
+              type: 'collection.create',
+              collectionId: 'team',
+              name: 'Team',
+              kind: 'structured',
+              pages: { detail: true, archive: false },
+              route: '/team/',
+              fields: { role: { type: 'string', label: 'Role', default: '' } }
+            },
+            {
+              type: 'source.upsert',
+              sourceId: 'people',
+              name: 'People API',
+              adapter: 'fixture',
+              collectionId: 'team',
+              config: { credentials: { token: { $secret: 'people-token' } } }
+            }
           ] as EditOperation[]
         },
         { label: 'Add the team source' }
@@ -983,7 +1217,16 @@ describe('saved versions in Git (#1153)', () => {
     expect(await treeFiles(dir, row.git!.tree)).not.toContain(SOURCE);
     expect(objects(dir)).toEqual([row.docs[SOURCE]]);
     expect(readFileSync(join(dir, '.siteorigin/versions/objects', row.docs[SOURCE]), 'utf8')).toContain('$secret');
-    await ok(s.apply({ operations: [{ type: 'source.upsert', sourceId: 'people', name: 'Renamed API', adapter: 'fixture', collectionId: 'team', config: {} }] as EditOperation[] }, { label: 'Rename source' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'source.upsert', sourceId: 'people', name: 'Renamed API', adapter: 'fixture', collectionId: 'team', config: {} }
+          ] as EditOperation[]
+        },
+        { label: 'Rename source' }
+      )
+    );
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(review!.problem).toBeUndefined();
     await ok(s.restoreVersion(saved.id!, review!.revision));
@@ -997,7 +1240,16 @@ describe('saved versions in Git (#1153)', () => {
     git.enabled = true;
     const { dir, s } = await make();
     const TASKS = 'siteorigin/tasks.json';
-    await ok(s.apply({ operations: [{ type: 'task.add', taskId: 'task_aaaa1111', title: 'Chase the client’s deposit', note: 'Private' }] as EditOperation[] }, { label: 'Add project task' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'task.add', taskId: 'task_aaaa1111', title: 'Chase the client’s deposit', note: 'Private' }
+          ] as EditOperation[]
+        },
+        { label: 'Add project task' }
+      )
+    );
     writeFileSync(join(dir, 'siteorigin', 'tasks.json~'), 'An editor’s backup');
     const saved = await ok(s.saveVersion('With a task'));
     const [row] = catalogue(dir);
@@ -1006,7 +1258,9 @@ describe('saved versions in Git (#1153)', () => {
     expect(tree).not.toContain(TASKS);
     expect(tree.filter((p) => /tasks/i.test(p))).toEqual([]);
     expect(readFileSync(join(dir, '.siteorigin/versions/objects', row.docs[TASKS]), 'utf8')).toContain('Chase the client’s deposit');
-    await ok(s.apply({ operations: [{ type: 'task.remove', taskId: 'task_aaaa1111' }] as EditOperation[] }, { label: 'Remove project task' }));
+    await ok(
+      s.apply({ operations: [{ type: 'task.remove', taskId: 'task_aaaa1111' }] as EditOperation[] }, { label: 'Remove project task' })
+    );
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(review).toMatchObject({ tasks: true, unchanged: false, site: false });
     expect(describeReview(review!)).toEqual(['Replaces the project’s to-do list with the one it saved']);
@@ -1148,7 +1402,12 @@ describe('saved versions in Git (#1153)', () => {
     mkdirSync(join(dir, 'static', 'brand'), { recursive: true });
     // An editor's backup of a key, under a public folder, that a component happens to name.
     writeFileSync(join(dir, 'static/brand/client.pem.bak'), 'PRIVATE KEY BYTES');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Key', source: '<a href="/brand/client.pem.bak">Key</a>\n' }] }, { label: 'Add key link' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Key', source: '<a href="/brand/client.pem.bak">Key</a>\n' }] },
+        { label: 'Add key link' }
+      )
+    );
     const saved = await ok(s.saveVersion('With the key'));
     const [row] = catalogue(dir);
     expect(row.git!.outside).toEqual(['static/brand/client.pem.bak']);
@@ -1212,7 +1471,12 @@ describe('saved versions in Git (#1153)', () => {
     writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
     mkdirSync(join(dir, 'static', 'brand'), { recursive: true });
     writeFileSync(join(dir, 'static/brand/HEAD'), 'the brand’s own file');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Brand', source: '<a href="/brand/HEAD">Brand</a>\n' }] }, { label: 'Add brand' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Brand', source: '<a href="/brand/HEAD">Brand</a>\n' }] },
+        { label: 'Add brand' }
+      )
+    );
     const saved = await ok(s.saveVersion('Brand'));
     const git0 = before();
     // The folder becomes a link to the developer's repository: restoring would write its HEAD.
@@ -1284,8 +1548,12 @@ describe('saved versions in Git (#1153)', () => {
     writeFileSync(join(dir, 'static', 'notes.txt'), 'these bytes');
     const repo = git.client.repository(dir);
     await repo.init();
-    await expect(repo.writeFiles([{ path: 'static/notes.txt', source: 'static/notes.txt', sha256: sha('other bytes') }])).rejects.toMatchObject({ code: 'changed' });
-    const tree = await repo.writeFiles([{ path: 'static/notes.txt', source: 'static/notes.txt', sha256: sha('these bytes'), mode: '100755' }]);
+    await expect(
+      repo.writeFiles([{ path: 'static/notes.txt', source: 'static/notes.txt', sha256: sha('other bytes') }])
+    ).rejects.toMatchObject({ code: 'changed' });
+    const tree = await repo.writeFiles([
+      { path: 'static/notes.txt', source: 'static/notes.txt', sha256: sha('these bytes'), mode: '100755' }
+    ]);
     const [folder] = await repo.readTree(tree);
     expect(await repo.readTree(folder.oid)).toEqual([expect.objectContaining({ path: 'notes.txt', mode: '100755' })]);
   });
@@ -1297,19 +1565,33 @@ describe('saved versions in Git (#1153)', () => {
     // Stale: written on an empty branch, which another save then moves.
     const files = [{ path: 'siteorigin/site.json', bytes: new TextEncoder().encode('{"name":"Mine"}') }];
     const mine = await writeVersionCommit(repo, files, 'vmine000000', new Date().toISOString(), 'saved');
-    const theirs = await writeVersionCommit(repo, [{ path: 'siteorigin/site.json', bytes: new TextEncoder().encode('{"name":"Theirs"}') }], 'vtheirs00000', new Date().toISOString(), 'saved');
+    const theirs = await writeVersionCommit(
+      repo,
+      [{ path: 'siteorigin/site.json', bytes: new TextEncoder().encode('{"name":"Theirs"}') }],
+      'vtheirs00000',
+      new Date().toISOString(),
+      'saved'
+    );
     await repo.advanceRef(VERSIONS_BRANCH, theirs.commit, null);
     const tip = await advanceVersions(repo, mine.commit);
     expect(tip).not.toBe(mine.commit);
     expect(await repo.resolveRef(VERSIONS_BRANCH)).toBe(tip);
     const c = await repo.readCommit(tip);
     const first = await repo.readCommit(mine.commit);
-    expect(c).toEqual({ oid: tip, tree: mine.tree, parents: [theirs.commit], author: first.author, committer: first.committer, message: first.message });
+    expect(c).toEqual({
+      oid: tip,
+      tree: mine.tree,
+      parents: [theirs.commit],
+      author: first.author,
+      committer: first.committer,
+      message: first.message
+    });
   });
 });
 
 describe('restoring with Git snapshots on (#1155)', () => {
-  const catalogue = (dir: string) => JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions as Array<SavedVersion>;
+  const catalogue = (dir: string) =>
+    JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions as Array<SavedVersion>;
   const RECORDING = '.siteorigin/versions/recording.json';
   const RESTORING = '.siteorigin/versions/restoring.json';
   const tipOf = (dir: string) => openRepo(dir).resolveRef(VERSIONS_BRANCH);
@@ -1354,7 +1636,12 @@ describe('restoring with Git snapshots on (#1155)', () => {
     expect(c.parents).toEqual([backup.git!.commit]);
     expect(c.tree).toBe(row.git!.tree);
     expect(c.message).toBe(`Restored version\n\nSiteOrigin-Version: ${row.id}\n`);
-    expect(c.author).toEqual({ name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: expect.any(Number), timezoneOffset: 0 });
+    expect(c.author).toEqual({
+      name: 'SiteOrigin Builder',
+      email: 'versions@siteorigin.invalid',
+      timestamp: expect.any(Number),
+      timezoneOffset: 0
+    });
     // What the project holds after the restore, byte for byte.
     expect(Buffer.from(await repo.readBlob(row.git!.commit, 'siteorigin/site.json')).toString()).toBe(firstSite);
     expect(read(dir, 'siteorigin/site.json').toString()).toBe(firstSite);
@@ -1395,7 +1682,12 @@ describe('restoring with Git snapshots on (#1155)', () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
-    await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] }, { label: 'Add logo' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Logo', source: '<img src="/assets/logo.svg" alt="Logo" />\n' }] },
+        { label: 'Add logo' }
+      )
+    );
     const saved = await ok(s.saveVersion('Blue logo'));
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green</svg>');
     const revision = s.revision;
@@ -1435,12 +1727,21 @@ describe('restoring with Git snapshots on (#1155)', () => {
     const backup = catalogue(dir).find((v) => v.id === r.backup!.id)!;
     expect(await tipOf(dir)).toBe(backup.git!.commit);
     const pending = JSON.parse(readFileSync(join(dir, RECORDING), 'utf8'));
-    expect(pending).toMatchObject({ op: pending.row.id, version: 'First', backup: 'Before restoring “First”', expected: backup.git!.commit, row: { name: 'Restored “First”', restored: true } });
+    expect(pending).toMatchObject({
+      op: pending.row.id,
+      version: 'First',
+      backup: 'Before restoring “First”',
+      expected: backup.git!.commit,
+      row: { name: 'Restored “First”', restored: true }
+    });
     expect(restoredRows(dir)).toEqual([]);
     const history = await commits(dir);
     await s.close();
     // As if the app had stopped before it cleared its note of the restore, too.
-    writeFileSync(join(dir, RESTORING), JSON.stringify({ version: 'First', backup: 'Before restoring “First”', op: pending.op, settled: true }));
+    writeFileSync(
+      join(dir, RESTORING),
+      JSON.stringify({ version: 'First', backup: 'Before restoring “First”', op: pending.op, settled: true })
+    );
     const again = await reopen(dir);
     expect(again.recoveryNotes).toEqual([]);
     expect(await tipOf(dir)).toBe(pending.row.git.commit);
@@ -1508,9 +1809,14 @@ describe('restoring with Git snapshots on (#1155)', () => {
   it('says on reopening that the restore finished but its version was not saved, when the app stopped while saving it', async () => {
     const { dir, s } = await changed();
     await s.close();
-    writeFileSync(join(dir, RESTORING), JSON.stringify({ version: 'First', backup: 'Before restoring “First”', op: 'vstopped0000', settled: true }));
+    writeFileSync(
+      join(dir, RESTORING),
+      JSON.stringify({ version: 'First', backup: 'Before restoring “First”', op: 'vstopped0000', settled: true })
+    );
     const again = await reopen(dir);
-    expect(again.recoveryNotes.join(' ')).toMatch(/Restoring “First” finished, but the site as it left it could not be saved as a version of its own\. Your work from before is saved as “Before restoring “First””/);
+    expect(again.recoveryNotes.join(' ')).toMatch(
+      /Restoring “First” finished, but the site as it left it could not be saved as a version of its own\. Your work from before is saved as “Before restoring “First””/
+    );
     expect(again.recoveryNotes.join(' ')).not.toMatch(/may be missing/);
     expect(existsSync(join(dir, RESTORING))).toBe(false);
   });
@@ -1529,10 +1835,18 @@ describe('restoring with Git snapshots on (#1155)', () => {
     await s.close();
     // Another Git moves the branch on from where the restore's commit was written.
     const repo = git.client.repository(dir);
-    const other = await writeVersionCommit(repo, [{ path: 'siteorigin/site.json', bytes: new TextEncoder().encode('{"name":"Elsewhere"}') }], 'velsewhere00', new Date().toISOString(), 'saved');
+    const other = await writeVersionCommit(
+      repo,
+      [{ path: 'siteorigin/site.json', bytes: new TextEncoder().encode('{"name":"Elsewhere"}') }],
+      'velsewhere00',
+      new Date().toISOString(),
+      'saved'
+    );
     await repo.advanceRef(VERSIONS_BRANCH, other.commit, pending.expected);
     const again = await reopen(dir);
-    expect(again.recoveryNotes.join(' ')).toMatch(/Restoring “First” finished, but the project’s version history was changed by something else.*both were left as they are\. Your work from before is saved as “Before restoring “First””/);
+    expect(again.recoveryNotes.join(' ')).toMatch(
+      /Restoring “First” finished, but the project’s version history was changed by something else.*both were left as they are\. Your work from before is saved as “Before restoring “First””/
+    );
     expect(await tipOf(dir)).toBe(other.commit);
     expect((await openRepo(dir).readCommit(pending.row.git.commit)).tree).toBe(pending.row.git.tree);
     expect(restoredRows(dir)).toEqual([]);
@@ -1562,7 +1876,10 @@ describe('restoring with Git snapshots on (#1155)', () => {
     // Still stopped: nothing else may move the branch from under the restore's version.
     await describe1(s, 'Next', 'Next');
     expect(await s.saveVersion('Next')).toMatchObject({ ok: false, message: expect.stringMatching(/not in Saved versions yet/) });
-    expect(await s.restoreVersion(first.id!, s.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/not in Saved versions yet/) });
+    expect(await s.restoreVersion(first.id!, s.revision)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/not in Saved versions yet/)
+    });
     stop = false;
     const next = await ok(s.saveVersion('Next'));
     spy.mockRestore();
@@ -1586,7 +1903,10 @@ describe('restoring with Git snapshots on (#1155)', () => {
     await describe1(s, 'Next', 'Next');
     const theme = s.state.site.themeId;
     // Still stopped: the switch's safety version may not move the branch from under the restore's.
-    const refused = await s.apply({ operations: [{ type: 'theme.apply', themeId: 'foundation-alt' }] }, { label: 'Switch theme', source: 'user' });
+    const refused = await s.apply(
+      { operations: [{ type: 'theme.apply', themeId: 'foundation-alt' }] },
+      { label: 'Switch theme', source: 'user' }
+    );
     expect(refused.error?.message).toMatch(/not in Saved versions yet/);
     expect(s.state.site.themeId).toBe(theme);
     stop = false;
@@ -1661,7 +1981,10 @@ describe('restoring with Git snapshots on (#1155)', () => {
     const [row] = restoredRows(dir);
     await s.close();
     // As if the app had stopped after the version was listed and its record removed, but before the note was.
-    writeFileSync(join(dir, RESTORING), JSON.stringify({ version: 'First', backup: 'Before restoring “First”', op: row.id, settled: true }));
+    writeFileSync(
+      join(dir, RESTORING),
+      JSON.stringify({ version: 'First', backup: 'Before restoring “First”', op: row.id, settled: true })
+    );
     const again = await reopen(dir);
     expect(again.recoveryNotes).toEqual([]);
     expect(restoredRows(dir)).toEqual([row]);
@@ -1747,7 +2070,15 @@ describe('restoring with Git snapshots on (#1155)', () => {
       s.apply(
         {
           operations: [
-            { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } },
+            {
+              type: 'collection.create',
+              collectionId: 'team',
+              name: 'Team',
+              kind: 'structured',
+              pages: { detail: true, archive: false },
+              route: '/team/',
+              fields: { role: { type: 'string', label: 'Role', default: '' } }
+            },
             { type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: {} }
           ] as EditOperation[]
         },
@@ -1755,7 +2086,16 @@ describe('restoring with Git snapshots on (#1155)', () => {
       )
     );
     const saved = await ok(s.saveVersion('With the source'));
-    await ok(s.apply({ operations: [{ type: 'source.upsert', sourceId: 'people', name: 'Renamed API', adapter: 'fixture', collectionId: 'team', config: {} }] as EditOperation[] }, { label: 'Rename source' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'source.upsert', sourceId: 'people', name: 'Renamed API', adapter: 'fixture', collectionId: 'team', config: {} }
+          ] as EditOperation[]
+        },
+        { label: 'Rename source' }
+      )
+    );
     const spy = intercept((repo) => ({
       advanceRef: async (ref, next, expected) => {
         if (existsSync(join(dir, RECORDING))) throw new GitError('crashed', 'The worker stopped.');
@@ -1801,7 +2141,9 @@ describe('restoring with Git snapshots on (#1155)', () => {
     writeFileSync(join(dir, LATER), '<p>Written since the review</p>\n');
     expect(s.revision).toBe(both.revision);
     const tip = await tipOf(dir);
-    expect(await s.restoreVersion(april.id!, both.revision, { files: both.files, replaced: both.replaced, others: both.others })).toMatchObject({ ok: false, stale: true });
+    expect(
+      await s.restoreVersion(april.id!, both.revision, { files: both.files, replaced: both.replaced, others: both.others })
+    ).toMatchObject({ ok: false, stale: true });
     expect(s.state.pages[home].title).toBe('June home');
     expect(await tipOf(dir)).toBe(tip);
     const stale = (await ok(s.reviewVersion(april.id!))).review!;
@@ -1809,7 +2151,9 @@ describe('restoring with Git snapshots on (#1155)', () => {
     // As many files as the review named, but not the same ones: out of date too.
     renameSync(join(dir, 'src/routes/later'), join(dir, 'src/routes/latest'));
     const LATEST = 'src/routes/latest/+page.svelte';
-    expect(await s.restoreVersion(april.id!, stale.revision, { files: stale.files, replaced: stale.replaced, others: stale.others })).toMatchObject({ ok: false, stale: true });
+    expect(
+      await s.restoreVersion(april.id!, stale.revision, { files: stale.files, replaced: stale.replaced, others: stale.others })
+    ).toMatchObject({ ok: false, stale: true });
     renameSync(join(dir, 'src/routes/latest'), join(dir, 'src/routes/later'));
     const again = (await ok(s.reviewVersion(april.id!))).review!;
     expect(again.others).toEqual([LATER, ROUTE]);
@@ -1848,7 +2192,9 @@ describe('restoring with Git snapshots on (#1155)', () => {
     expect(review!.pages.gone).toEqual(['Signup']);
     // The same bytes on both sides, but April's copy isn't put back when the page goes, and the generator's goes with it.
     expect(review!.others).toEqual([ROUTE]);
-    const r = await ok(s.restoreVersion(april.id!, review!.revision, { files: review!.files, replaced: review!.replaced, others: review!.others }));
+    const r = await ok(
+      s.restoreVersion(april.id!, review!.revision, { files: review!.files, replaced: review!.replaced, others: review!.others })
+    );
     expect(r.others).toEqual([ROUTE]);
     expect(existsSync(join(dir, ROUTE))).toBe(false);
   });
@@ -1875,7 +2221,17 @@ describe('restoring with Git snapshots on (#1155)', () => {
     const { dir, s } = await make();
     const pic = picture(dir, 'photo', 1);
     const early = picture(dir, 'early', 2);
-    await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...pic.asset } }, { type: 'asset.add', asset: { id: 'a_early', ...early.asset } }] }, { label: 'Import' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'asset.add', asset: { id: 'a_photo', ...pic.asset } },
+            { type: 'asset.add', asset: { id: 'a_early', ...early.asset } }
+          ]
+        },
+        { label: 'Import' }
+      )
+    );
     // One renamed before the version is saved, so its snapshot holds it by the disk's spelling; one after.
     const rename = (file: string) => {
       const upper = file.replace(/\/(photo|early)-/, (m) => m.toUpperCase());
@@ -1891,22 +2247,25 @@ describe('restoring with Git snapshots on (#1155)', () => {
     expect(review!.others).toEqual([]);
   });
 
-  it.runIf(!caseSensitive)('names a version’s hand-written file that Builder has taken over since under another spelling (#1396)', async () => {
-    git.enabled = true;
-    const { dir, s } = await make();
-    const HAND = 'src/routes/Signup/+page.svelte';
-    mkdirSync(join(dir, 'src/routes/Signup'), { recursive: true });
-    writeFileSync(join(dir, HAND), '<p>By hand</p>\n');
-    const april = await ok(s.saveVersion('April'));
-    // The page's route written into the folder as the disk spells it: the same file, now the generator's.
-    rmSync(join(dir, HAND));
-    await ok(s.apply({ operations: [{ type: 'page.create', title: 'Signup' }] }, { label: 'Add page' }));
-    expect(JSON.parse(read(dir, 'siteorigin/generated-manifest.json').toString()).files['src/routes/signup/+page.svelte']).toBeDefined();
-    expect(readdirSync(join(dir, 'src/routes'))).toContain('Signup');
-    const { review } = await ok(s.reviewVersion(april.id!));
-    expect(review!.pages.gone).toEqual(['Signup']);
-    expect(review!.others).toEqual([HAND]);
-  });
+  it.runIf(!caseSensitive)(
+    'names a version’s hand-written file that Builder has taken over since under another spelling (#1396)',
+    async () => {
+      git.enabled = true;
+      const { dir, s } = await make();
+      const HAND = 'src/routes/Signup/+page.svelte';
+      mkdirSync(join(dir, 'src/routes/Signup'), { recursive: true });
+      writeFileSync(join(dir, HAND), '<p>By hand</p>\n');
+      const april = await ok(s.saveVersion('April'));
+      // The page's route written into the folder as the disk spells it: the same file, now the generator's.
+      rmSync(join(dir, HAND));
+      await ok(s.apply({ operations: [{ type: 'page.create', title: 'Signup' }] }, { label: 'Add page' }));
+      expect(JSON.parse(read(dir, 'siteorigin/generated-manifest.json').toString()).files['src/routes/signup/+page.svelte']).toBeDefined();
+      expect(readdirSync(join(dir, 'src/routes'))).toContain('Signup');
+      const { review } = await ok(s.reviewVersion(april.id!));
+      expect(review!.pages.gone).toEqual(['Signup']);
+      expect(review!.others).toEqual([HAND]);
+    }
+  );
 
   it('reviews and restores past a file no snapshot could hold, naming it (#1396)', async () => {
     git.enabled = true;
@@ -1925,7 +2284,9 @@ describe('restoring with Git snapshots on (#1155)', () => {
     const { review } = await ok(s.reviewVersion(april.id!));
     expect(review!.problem).toBeUndefined();
     expect(review).toMatchObject({ site: true, others: ['static/grown.bin', 'static/huge.bin'] });
-    expect(await ok(s.restoreVersion(april.id!, review!.revision, { files: review!.files, replaced: review!.replaced, others: review!.others }))).toMatchObject({ others: ['static/grown.bin', 'static/huge.bin'] });
+    expect(
+      await ok(s.restoreVersion(april.id!, review!.revision, { files: review!.files, replaced: review!.replaced, others: review!.others }))
+    ).toMatchObject({ others: ['static/grown.bin', 'static/huge.bin'] });
     expect(s.state.site.description).not.toBe('Later');
   });
 
@@ -1947,7 +2308,8 @@ describe('restoring with Git snapshots on (#1155)', () => {
     await ok(s.apply({ operations: [{ type: 'page.create', title: 'Volunteer' }] }, { label: 'Add page' }));
     await ok(s.apply({ operations: [{ type: 'page.create', title: 'Events' }] }, { label: 'Add page' }));
     const april = await ok(s.saveVersion('April'));
-    const generated = () => Object.keys(JSON.parse(read(dir, 'siteorigin/generated-manifest.json').toString()).files as Record<string, string>);
+    const generated = () =>
+      Object.keys(JSON.parse(read(dir, 'siteorigin/generated-manifest.json').toString()).files as Record<string, string>);
     const volunteer = generated().find((p) => p.startsWith('src/routes/') && p.includes('volunteer'))!;
     expect(volunteer).toBeDefined();
 
@@ -1959,7 +2321,9 @@ describe('restoring with Git snapshots on (#1155)', () => {
     put('static/schedule.txt', 'Sundays\n');
     if (process.platform !== 'win32') chmodSync(join(dir, 'src/lib/tool.js'), 0o755);
     const badge = Object.values(s.state.components).find((c) => c.name === 'Badge')!;
-    await ok(s.apply({ operations: [{ type: 'component.updateSource', definitionId: badge.id, source: '<p>Two</p>\n' }] }, { label: 'Edit badge' }));
+    await ok(
+      s.apply({ operations: [{ type: 'component.updateSource', definitionId: badge.id, source: '<p>Two</p>\n' }] }, { label: 'Edit badge' })
+    );
     writeFileSync(join(dir, pic.files[1]), 'another 480');
     const page = Object.values(s.state.pages).find((p) => p.title === 'Volunteer')!;
     await ok(s.apply({ operations: [{ type: 'page.remove', pageId: page.id }] }, { label: 'Remove page' }));
@@ -1967,11 +2331,28 @@ describe('restoring with Git snapshots on (#1155)', () => {
     put(volunteer, '<p>Written by hand</p>\n');
     // Generated output that only one side has is no other file: Events' route went with its page, Later's came with its.
     const events = Object.values(s.state.pages).find((p) => p.title === 'Events')!;
-    await ok(s.apply({ operations: [{ type: 'page.remove', pageId: events.id }, { type: 'page.create', title: 'Later' }] }, { label: 'Swap pages' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'page.remove', pageId: events.id },
+            { type: 'page.create', title: 'Later' }
+          ]
+        },
+        { label: 'Swap pages' }
+      )
+    );
     expect(generated().some((p) => p.includes('events'))).toBe(false);
     expect(generated().some((p) => p.includes('later'))).toBe(true);
 
-    const others = ['src/lib/schedule.js', ...(process.platform !== 'win32' ? ['src/lib/tool.js'] : []), 'src/routes/gone/+page.svelte', 'src/routes/new/+page.svelte', volunteer, 'static/schedule.txt'].sort();
+    const others = [
+      'src/lib/schedule.js',
+      ...(process.platform !== 'win32' ? ['src/lib/tool.js'] : []),
+      'src/routes/gone/+page.svelte',
+      'src/routes/new/+page.svelte',
+      volunteer,
+      'static/schedule.txt'
+    ].sort();
     const { review } = await ok(s.reviewVersion(april.id!));
     // The component's code, the picture, the generated routes and the documents are reviewed as ever, not as other files.
     expect(review).toMatchObject({ components: 1, replaced: [pic.files[1]], others });
@@ -2002,8 +2383,12 @@ describe('restoring with Git snapshots on (#1155)', () => {
     const { s } = await make();
     const saved = await ok(s.saveVersion('Saved'));
     // A folder deep in the tree, not its top: every part of it is read.
-    const src = (await openRepo(s.dir).readTree(catalogue(s.dir).find((v) => v.id === saved.id)!.git!.tree)).find((e) => e.path === 'src')!.oid;
-    const spy = intercept((repo) => ({ readTree: async (oid, call) => (oid === src ? Promise.reject(new GitError('not-found', 'gone')) : repo.readTree(oid, call)) }));
+    const src = (await openRepo(s.dir).readTree(catalogue(s.dir).find((v) => v.id === saved.id)!.git!.tree)).find(
+      (e) => e.path === 'src'
+    )!.oid;
+    const spy = intercept((repo) => ({
+      readTree: async (oid, call) => (oid === src ? Promise.reject(new GitError('not-found', 'gone')) : repo.readTree(oid, call))
+    }));
     const { review } = await ok(s.reviewVersion(saved.id!));
     spy.mockRestore();
     expect(review!.problem).toMatch(/damaged/);
@@ -2014,7 +2399,26 @@ describe('restoring with Git snapshots on (#1155)', () => {
 });
 
 describe('the saved version wording', () => {
-  const base: VersionReview = { revision: 1, pages: { back: [], gone: [], changed: [] }, entries: { back: [], gone: [], changed: [] }, collections: { back: [], gone: [], changed: [] }, sources: { back: [], gone: [], changed: [] }, site: false, styles: false, components: 0, library: false, tasks: false, other: false, documents: false, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
+  const base: VersionReview = {
+    revision: 1,
+    pages: { back: [], gone: [], changed: [] },
+    entries: { back: [], gone: [], changed: [] },
+    collections: { back: [], gone: [], changed: [] },
+    sources: { back: [], gone: [], changed: [] },
+    site: false,
+    styles: false,
+    components: 0,
+    library: false,
+    tasks: false,
+    other: false,
+    documents: false,
+    files: [],
+    replaced: [],
+    left: [],
+    others: [],
+    missing: [],
+    unchanged: false
+  };
 
   it('names pages first, at most four a line, then what else changes', () => {
     const lines = describeReview({
@@ -2044,7 +2448,13 @@ describe('the saved version wording', () => {
   });
 
   it('names collection entries a restore removes, brings back or changes', () => {
-    expect(describeReview({ ...base, entries: { back: ['Old'], gone: ['After V1'], changed: ['A', 'B'] }, collections: { back: ['Docs'], gone: ['Team'], changed: ['Posts'] } })).toEqual([
+    expect(
+      describeReview({
+        ...base,
+        entries: { back: ['Old'], gone: ['After V1'], changed: ['A', 'B'] },
+        collections: { back: ['Docs'], gone: ['Team'], changed: ['Posts'] }
+      })
+    ).toEqual([
       'Brings back 1 entry: “Old”',
       'Removes 1 entry it doesn’t have: “After V1”',
       'Changes 2 entries: “A” and “B”',
@@ -2055,7 +2465,9 @@ describe('the saved version wording', () => {
   });
 
   it('names external sources, and a change no other line names, so the list is never empty (#2281)', () => {
-    expect(describeReview({ ...base, documents: true, sources: { back: ['People API'], gone: ['Shop', 'Feed'], changed: ['Events'] } })).toEqual([
+    expect(
+      describeReview({ ...base, documents: true, sources: { back: ['People API'], gone: ['Shop', 'Feed'], changed: ['Events'] } })
+    ).toEqual([
       'Brings back 1 external data source: “People API”',
       'Removes 2 external data sources it doesn’t have: “Shop” and “Feed”',
       'Changes 1 external data source: “Events”'
@@ -2073,22 +2485,39 @@ describe('the saved version wording', () => {
     expect(restoredNotice('Approved', true)).toBe('Restored “Approved”. Your work from before is kept in Saved versions.');
     expect(restoredNotice('Draft', false)).toBe('Restored “Draft”.');
     // Undo takes back documents only: files put over others are pointed to the saved work.
-    expect(restoredNotice('Approved', true, 2)).toBe('Restored “Approved”. Undo won’t bring back the 2 files it replaced, but your work from before, kept in Saved versions, has them.');
-    expect(restoredNotice('Approved', true, 1)).toBe('Restored “Approved”. Undo won’t bring back the 1 file it replaced, but your work from before, kept in Saved versions, has it.');
+    expect(restoredNotice('Approved', true, 2)).toBe(
+      'Restored “Approved”. Undo won’t bring back the 2 files it replaced, but your work from before, kept in Saved versions, has them.'
+    );
+    expect(restoredNotice('Approved', true, 1)).toBe(
+      'Restored “Approved”. Undo won’t bring back the 1 file it replaced, but your work from before, kept in Saved versions, has it.'
+    );
     expect(restoredNotice('Before', true, 0, ['static/a.pdf', 'static/b.pdf'])).toBe(
       'Restored “Before”. Your work from before is kept in Saved versions. 2 files the earlier restore put back stay in the project folder, since its Undo needs them: a.pdf, b.pdf.'
     );
   });
 
   it('names the other files a restore doesn’t copy by their whole paths, since routes share a name (#1396)', () => {
-    const routes = ['src/routes/a/+page.svelte', 'src/routes/b/+page.svelte', 'src/routes/c/+page.svelte', 'src/routes/d/+page.svelte', 'src/routes/e/+page.svelte'];
-    expect(describeReview({ ...base, pages: { back: [], gone: [], changed: ['Home'] }, others: ['src/routes/volunteer/+page.svelte'] })).toEqual([
+    const routes = [
+      'src/routes/a/+page.svelte',
+      'src/routes/b/+page.svelte',
+      'src/routes/c/+page.svelte',
+      'src/routes/d/+page.svelte',
+      'src/routes/e/+page.svelte'
+    ];
+    expect(
+      describeReview({ ...base, pages: { back: [], gone: [], changed: ['Home'] }, others: ['src/routes/volunteer/+page.svelte'] })
+    ).toEqual([
       'Changes 1 page: “Home”',
       'Doesn’t copy 1 other file from it, which stays as it is now, or as Builder generates it (removed if it no longer does): src/routes/volunteer/+page.svelte'
     ]);
     // A review names every one of them; a notice at most four.
-    expect(describeReview({ ...base, others: routes })).toEqual([`Doesn’t copy 5 other files from it, which stay as they are now, or as Builder generates them (removed where it no longer does): ${routes.join(', ')}`]);
-    expect(othersOnly(['package.json'])).toEqual(['Your pages, settings and media already match this version.', '1 other file differs from it, and restoring doesn’t copy it: package.json.']);
+    expect(describeReview({ ...base, others: routes })).toEqual([
+      `Doesn’t copy 5 other files from it, which stay as they are now, or as Builder generates them (removed where it no longer does): ${routes.join(', ')}`
+    ]);
+    expect(othersOnly(['package.json'])).toEqual([
+      'Your pages, settings and media already match this version.',
+      '1 other file differs from it, and restoring doesn’t copy it: package.json.'
+    ]);
     expect(othersOnly(routes)[1]).toBe(`5 other files differ from it, and restoring doesn’t copy them: ${routes.join(', ')}.`);
     expect(restoredNotice('April', true, 0, [], ['src/routes/volunteer/+page.svelte'])).toBe(
       'Restored “April”. Your work from before is kept in Saved versions. 1 other file wasn’t copied from it: src/routes/volunteer/+page.svelte.'

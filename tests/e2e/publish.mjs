@@ -11,7 +11,23 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, setDeveloperMode, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout, choosePublishDestination, chooseExistingSite, openPublishChecks, openPublishDestinations } from './harness.mjs';
+import {
+  MOD,
+  answerChoosers,
+  setDeveloperMode,
+  createProject,
+  desktopCursor,
+  desktopIntents,
+  eventually,
+  launch,
+  scratch,
+  step,
+  withTimeout,
+  choosePublishDestination,
+  chooseExistingSite,
+  openPublishChecks,
+  openPublishDestinations
+} from './harness.mjs';
 
 const { WORK, cleanup } = scratch('publish');
 const { app, win, errors } = await launch(WORK);
@@ -21,7 +37,13 @@ const LIVE = 'https://harbour-lane.netlify.app/';
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
 /** What the fake host has seen: how many deployments it confirmed, and whether one is held at its upload now. */
-const fake = () => app.evaluate(() => ({ held: globalThis.__fakeNetlify.held, deploys: globalThis.__fakeNetlify.deploys, files: globalThis.__fakeNetlify.files, server: globalThis.__fakeNetlify.server }));
+const fake = () =>
+  app.evaluate(() => ({
+    held: globalThis.__fakeNetlify.held,
+    deploys: globalThis.__fakeNetlify.deploys,
+    files: globalThis.__fakeNetlify.files,
+    server: globalThis.__fakeNetlify.server
+  }));
 
 try {
   await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
@@ -30,9 +52,25 @@ try {
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
-    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null, server: null, env: new Map([['HOST_KEY', 'kept-at-host']]), envSets: [], live: {} });
+    const host = (globalThis.__fakeNetlify = {
+      held: false,
+      deploys: 0,
+      files: 0,
+      release: null,
+      server: null,
+      env: new Map([['HOST_KEY', 'kept-at-host']]),
+      envSets: [],
+      live: {}
+    });
     // A static site on Netlify has its page asked for as a visitor would (#2815): the fake's address answers with a page.
-    hook.smokeFetch(async (url) => (new URL(url).pathname === '/' ? new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })));
+    hook.smokeFetch(async (url) =>
+      new URL(url).pathname === '/'
+        ? new Response('<!doctype html><title>Harbour Lane</title>', {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' }
+          })
+        : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })
+    );
     const account = { id: 'acc-1', name: 'Harbour Lane' };
     const sites = [{ id: 'site-1', name: 'studio-archive', accountId: 'acc-1', kind: 'site', url: 'https://studio-archive.netlify.app/' }];
     hook.use('netlify', {
@@ -63,14 +101,28 @@ try {
         }).finally(() => (host.held = false));
         onProgress?.(files.length, files.length);
         host.deploys++;
-        host.live[siteId] = { deployId: `dep-${host.deploys}`, deployedAt: new Date().toISOString(), url: sites.find((s) => s.id === siteId).url };
+        host.live[siteId] = {
+          deployId: `dep-${host.deploys}`,
+          deployedAt: new Date().toISOString(),
+          url: sites.find((s) => s.id === siteId).url
+        };
         return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
       },
       // A full site: the build of Netlify's own SvelteKit adapter, its server code among it.
       deployServer: async (_token, { siteId, kind, artifact }) => {
-        host.server = { kind, provider: artifact.provider, entries: artifact.server.entries.length, serverFiles: artifact.server.files.length, assets: artifact.assets.files.map((f) => f.path) };
+        host.server = {
+          kind,
+          provider: artifact.provider,
+          entries: artifact.server.entries.length,
+          serverFiles: artifact.server.files.length,
+          assets: artifact.assets.files.map((f) => f.path)
+        };
         host.deploys++;
-        host.live[siteId] = { deployId: `dep-${host.deploys}`, deployedAt: new Date().toISOString(), url: sites.find((s) => s.id === siteId).url };
+        host.live[siteId] = {
+          deployId: `dep-${host.deploys}`,
+          deployedAt: new Date().toISOString(),
+          url: sites.find((s) => s.id === siteId).url
+        };
         return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
       }
     });
@@ -106,7 +158,12 @@ try {
   await eventually(async () => assert.equal(await account.innerText(), 'Not connected'));
   const before = await desktopCursor(app);
   await netlify.getByRole('button', { name: /Create a token in Netlify/ }).click();
-  await eventually(async () => assert.deepEqual((await desktopIntents(app, before)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://app.netlify.com/user/applications#personal-access-tokens']));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await desktopIntents(app, before)).filter((x) => x.kind === 'open-external').map((x) => x.target),
+      ['https://app.netlify.com/user/applications#personal-access-tokens']
+    )
+  );
   assert.equal(await netlify.getByLabel('Personal access token', { exact: true }).getAttribute('type'), 'password');
   await netlify.getByLabel('Personal access token', { exact: true }).fill(TOKEN);
   await netlify.getByRole('button', { name: 'Test and connect', exact: true }).click();
@@ -118,7 +175,9 @@ try {
   await eventually(async () => assert.match(await sites.textContent(), /studio-archive/));
   await netlify.getByRole('textbox', { name: 'Your website’s address', exact: true }).fill('harbour-lane');
   await netlify.getByRole('button', { name: 'Create site' }).click();
-  await eventually(async () => assert.equal((await hosting('hostingBinding', 'static')).binding?.siteId, 'site-2', 'creating a site chooses it'));
+  await eventually(async () =>
+    assert.equal((await hosting('hostingBinding', 'static')).binding?.siteId, 'site-2', 'creating a site chooses it')
+  );
   assert.equal((await fake()).deploys, 0, 'creating the destination sends nothing live');
   await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane on Netlify \(Sam Example\)/));
   assert.match(await target.innerText(), /Ready\. Nothing is live until you publish\./);
@@ -137,7 +196,11 @@ try {
   assert.equal(await tab('Export files').getAttribute('aria-selected'), 'true');
   await openPublishChecks(dialog);
   assert.equal(await readiness.isVisible(), true, 'and on Export files');
-  assert.equal(await dialog.getByRole('button', { name: /Website files, ready to upload/ }).count(), 1, 'Export files has the website card');
+  assert.equal(
+    await dialog.getByRole('button', { name: /Website files, ready to upload/ }).count(),
+    1,
+    'Export files has the website card'
+  );
   assert.equal(await target.isVisible(), false, 'Publish to web is put away');
   await tab('Publish to web').click();
 
@@ -148,14 +211,22 @@ try {
   const go = target.getByRole('button', { name: /^Publish(?: again)?$/ });
   await go.click();
   const banner = dialog.locator('.export-progress');
-  await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The first publish');
+  await withTimeout(
+    eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500),
+    310000,
+    'The first publish'
+  );
   await eventually(async () => assert.match(await banner.innerText(), /Uploading files…/));
   // Set before the website was built (#2641): the host's address, said in the readiness checks.
   assert.equal(await publicUrl(), LIVE.replace(/\/$/, ''), 'the Public URL is the site’s address');
   const files = (await fake()).files;
   assert.ok(files > 0, 'the built website has files');
   // The target card counts the files, once; the banner only announces the stage on Publish to web.
-  assert.match(await dialog.getByTestId('publish-target-progress').innerText(), new RegExp(`1 of ${files} files sent`), 'the target card counts the files sent');
+  assert.match(
+    await dialog.getByTestId('publish-target-progress').innerText(),
+    new RegExp(`1 of ${files} files sent`),
+    'the target card counts the files sent'
+  );
   await tab('Export files').click({ force: true });
   assert.equal(await tab('Publish to web').getAttribute('aria-selected'), 'true', 'the tab stays while it publishes');
   const foot = win.locator('.modal-foot');
@@ -167,14 +238,21 @@ try {
   assert.equal(await outcome.getAttribute('data-outcome'), 'cancelled', `called off: ${await outcome.innerText()}`);
   assert.match(await outcome.innerText(), /The site at the host is unchanged\./);
   assert.equal(await dialog.isVisible(), true, 'Escape called the publish off, and left the dialog open');
-  assert.match(await dialog.getByTestId('publish-url-set').innerText(), /Search and sharing links now use https:\/\/harbour-lane\.netlify\.app/);
+  assert.match(
+    await dialog.getByTestId('publish-url-set').innerText(),
+    /Search and sharing links now use https:\/\/harbour-lane\.netlify\.app/
+  );
   assert.equal((await fake()).deploys, 0, 'nothing went live');
   assert.equal((await hosting('hostingBinding')).binding.receipt, null, 'and nothing was recorded');
   assert.equal(await tab('Export files').getAttribute('aria-disabled'), null, 'both tabs can be chosen again');
 
   step('published, it shows the live address, to open or copy');
   await go.click();
-  await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500), 310000, 'The second publish');
+  await withTimeout(
+    eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), 300000, 500),
+    310000,
+    'The second publish'
+  );
   await app.evaluate(() => globalThis.__fakeNetlify.release());
   await eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 60000);
   assert.match(await outcome.innerText(), /Your website is live on Netlify \(Sam Example\)\./);
@@ -184,7 +262,13 @@ try {
   assert.equal(kept?.deployId, 'dep-1');
   const mark = await desktopCursor(app);
   await outcome.getByRole('button', { name: 'Open live site' }).click();
-  await eventually(async () => assert.deepEqual((await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE], 'the live site opens in the browser'));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target),
+      [LIVE],
+      'the live site opens in the browser'
+    )
+  );
   await outcome.getByTestId('publish-receipt').getByRole('button', { name: 'Copy address' }).click();
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), [LIVE], 'the address is copied'));
 
@@ -201,7 +285,10 @@ try {
   await openPublishDestinations(dialog);
   await netlify.getByRole('button', { name: 'Disconnect' }).click();
   // Asked first (#3080).
-  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await win
+    .getByRole('dialog', { name: /^(Disconnect|Sign out of) / })
+    .getByRole('button', { name: 'Disconnect', exact: true })
+    .click();
   await eventually(async () => assert.equal(await account.innerText(), 'Not connected'));
   await eventually(async () => assert.match(await target.innerText(), /Connect Netlify below to publish to this site\./));
   assert.equal(await go.getAttribute('aria-disabled'), 'true');
@@ -250,24 +337,35 @@ try {
   await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'a static site'));
   await choosePublishDestination(dialog, 'Cloudflare');
   await radio('Site with server').click();
-  await eventually(async () => assert.match(await dialog.getByTestId('publish-host-moved').innerText(), /Cloudflare takes a static site only/));
+  await eventually(async () =>
+    assert.match(await dialog.getByTestId('publish-host-moved').innerText(), /Cloudflare takes a static site only/)
+  );
   const destination = await openPublishDestinations(dialog);
   await destination.click();
   const cloudflare = dialog.page().getByTestId('publish-destination-list').getByRole('option', { name: 'Cloudflare', exact: true });
   assert.equal(await cloudflare.getAttribute('aria-disabled'), 'true', 'Cloudflare cannot be chosen for a site with server');
   await choosePublishDestination(dialog, 'Netlify');
 
-  step('choosing Site with server is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target');
+  step(
+    'choosing Site with server is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target'
+  );
   await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
   await eventually(async () => assert.equal(await radio('Site with server').getAttribute('aria-checked'), 'true'));
   // The static site's target is kept, and named as its own: the full site has none yet, so there is nothing to publish.
-  await eventually(async () => assert.match(await dialog.getByTestId('publish-other-target').innerText(), /Your static site publishes to harbour-lane on Netlify, kept for when you publish it that way\. Choose a site below to publish it with a server\./));
+  await eventually(async () =>
+    assert.match(
+      await dialog.getByTestId('publish-other-target').innerText(),
+      /Your static site publishes to harbour-lane on Netlify, kept for when you publish it that way\. Choose a site below to publish it with a server\./
+    )
+  );
   assert.equal(await target.count(), 0, 'the static site’s target takes no full site');
   const goButton = target.getByRole('button', { name: /^Publish(?: again)?$/ });
   assert.equal((await fake()).deploys, 1, 'nothing more went to the host');
   const undone = await win.evaluate(() => window.builder.project.undo());
   assert.equal(undone.ok, true, `the choice is undone: ${undone.error?.message}`);
-  await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'the dialog follows the undo'));
+  await eventually(async () =>
+    assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'the dialog follows the undo')
+  );
   assert.equal(await siteSettings(), 'static');
   await radio('Site with server').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node'));
@@ -277,13 +375,22 @@ try {
   const [projectFolder] = readdirSync(sitesDir);
   const endpointDir = join(sitesDir, projectFolder, 'src/routes/api/hello');
   mkdirSync(endpointDir, { recursive: true });
-  writeFileSync(join(endpointDir, '+server.js'), "import { json } from '@sveltejs/kit';\n\nexport function GET() {\n  return json({ hello: 'world' });\n}\n");
+  writeFileSync(
+    join(endpointDir, '+server.js'),
+    "import { json } from '@sveltejs/kit';\n\nexport function GET() {\n  return json({ hello: 'world' });\n}\n"
+  );
   // Asked again as the app comes back into focus, as for an endpoint made in another editor.
   await win.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-disabled'), 'true', 'Static site is unavailable'), 30000);
+  await eventually(
+    async () => assert.equal(await radio('Static site').getAttribute('aria-disabled'), 'true', 'Static site is unavailable'),
+    30000
+  );
   assert.equal(await dialog.getByTestId('publish-static-blocked').count(), 0, 'the reason is not a standing line');
   await radio('Static site').click({ force: true });
-  assert.match(await dialog.getByTestId('publish-static-blocked').innerText(), /the API endpoint \/api\/hello isn’t set to prerender, so it needs a server/);
+  assert.match(
+    await dialog.getByTestId('publish-static-blocked').innerText(),
+    /the API endpoint \/api\/hello isn’t set to prerender, so it needs a server/
+  );
   assert.equal(await siteSettings(), 'node', 'Static site can’t be chosen');
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });
@@ -295,7 +402,11 @@ try {
     globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(async (url) => {
       (globalThis.__fakeNetlify.asked ??= []).push(String(url));
       const path = new URL(url).pathname;
-      if (path === '/') return new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      if (path === '/')
+        return new Response('<!doctype html><title>Harbour Lane</title>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' }
+        });
       if (path === '/api/hello') return Response.json({ hello: 'world' });
       return new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } });
     })
@@ -315,7 +426,9 @@ try {
   await eventually(async () => assert.match(await target.innerText(), /Publishes to studio-archive on Netlify \(Sam Example\)/));
   const fullBound = (await hosting('hostingBinding')).binding;
   assert.deepEqual([fullBound?.siteId, fullBound?.mode], ['site-1', 'full'], 'the project publishes its full site there');
-  await eventually(async () => assert.match(await target.innerText(), /Ready\. Nothing is live until you publish\./, 'the full site’s target is a new one'));
+  await eventually(async () =>
+    assert.match(await target.innerText(), /Ready\. Nothing is live until you publish\./, 'the full site’s target is a new one')
+  );
   // The Public URL is still the static site's address: said, and switched only when asked (#2641).
   const mismatch = dialog.getByTestId('publish-url-mismatch');
   await eventually(async () => assert.match(await mismatch.innerText(), /studio-archive\.netlify\.app/));
@@ -343,10 +456,17 @@ try {
   await envRow('LOCAL_KEY').getByRole('button', { name: 'Send LOCAL_KEY from this computer’s .env' }).click();
   await eventually(async () => assert.equal(await envRow('LOCAL_KEY').getAttribute('data-place'), 'host'));
   const keptEnv = await app.evaluate(() => Object.fromEntries(globalThis.__fakeNetlify.env));
-  assert.deepEqual(keptEnv, { HOST_KEY: 'kept-at-host', MISSING_A: 'typed-at-publish-7', LOCAL_KEY: 'from-this-computer-42' }, 'the host has the values set');
+  assert.deepEqual(
+    keptEnv,
+    { HOST_KEY: 'kept-at-host', MISSING_A: 'typed-at-publish-7', LOCAL_KEY: 'from-this-computer-42' },
+    'the host has the values set'
+  );
   assert.equal(readFileSync(join(projectDir, '.env'), 'utf8'), DOTENV, '.env is as it was');
   assert.match(await dialog.getByTestId('publish-env-changed').innerText(), /MISSING_A and LOCAL_KEY were set on Netlify from this dialog/);
-  assert.ok(!(await dialog.innerText()).includes('typed-at-publish-7') && !(await dialog.innerText()).includes('from-this-computer-42'), 'no value is shown');
+  assert.ok(
+    !(await dialog.innerText()).includes('typed-at-publish-7') && !(await dialog.innerText()).includes('from-this-computer-42'),
+    'no value is shown'
+  );
 
   step('publishing with a variable the host lacks warns first, and goes ahead only when the author says so');
   const deploysBefore = (await fake()).deploys;
@@ -362,7 +482,16 @@ try {
   await missingQuestion.waitFor({ timeout: 120000 });
   await missingQuestion.getByRole('button', { name: 'Publish anyway' }).click();
   const fullOutcome = dialog.getByTestId('publish-outcome');
-  await eventually(async () => assert.equal(await fullOutcome.getAttribute('data-outcome'), 'live', `the full site went live: ${await fullOutcome.innerText().catch(() => '')}`), 600000, 500);
+  await eventually(
+    async () =>
+      assert.equal(
+        await fullOutcome.getAttribute('data-outcome'),
+        'live',
+        `the full site went live: ${await fullOutcome.innerText().catch(() => '')}`
+      ),
+    600000,
+    500
+  );
   assert.equal(await fullOutcome.getByTestId('publish-receipt-url').innerText(), FULL_LIVE);
   const server = (await fake()).server;
   assert.equal(server?.provider, 'netlify', 'built with Netlify’s adapter');
@@ -371,9 +500,15 @@ try {
   const fullReceipt = (await hosting('hostingBinding')).binding.receipt;
   assert.equal(fullReceipt?.mode, 'full', 'its receipt is a full site’s');
   assert.equal(fullReceipt.smoke?.status, 'passed', `checked at the host: ${JSON.stringify(fullReceipt.smoke)}`);
-  assert.ok(fullReceipt.smoke.checks.some((c) => c.kind === 'endpoint' && c.result === 'passed' && c.path === '/api/hello'), 'its endpoint answered there');
+  assert.ok(
+    fullReceipt.smoke.checks.some((c) => c.kind === 'endpoint' && c.result === 'passed' && c.path === '/api/hello'),
+    'its endpoint answered there'
+  );
   const asked = await app.evaluate(() => globalThis.__fakeNetlify.asked ?? []);
-  assert.ok(asked.length > 0 && asked.every((u) => new URL(u).origin === new URL(FULL_LIVE).origin), `the check asked the address the host gave: ${asked.join(', ')}`);
+  assert.ok(
+    asked.length > 0 && asked.every((u) => new URL(u).origin === new URL(FULL_LIVE).origin),
+    `the check asked the address the host gave: ${asked.join(', ')}`
+  );
   await app.evaluate(() => globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(null));
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });

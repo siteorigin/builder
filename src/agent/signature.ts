@@ -10,7 +10,8 @@
  */
 import { OPEN_VALUE_KEY, type JsonSchema } from './strict-schema';
 
-export const SIGNATURE_LEGEND = 'Signatures: a field is an optional string unless typed; ! required; a|b allowed values (bare words are strings); T[] a list; ...T the fields of T.';
+export const SIGNATURE_LEGEND =
+  'Signatures: a field is an optional string unless typed; ! required; a|b allowed values (bare words are strings); T[] a list; ...T the fields of T.';
 
 /** Words the notation uses itself: an allowed value spelled the same is quoted. */
 const RESERVED = new Set(['string', 'int', 'number', 'bool', 'boolean', 'null', 'json', 'json-object', 'true', 'false']);
@@ -27,15 +28,25 @@ const isPlainString = (schema: JsonSchema) => schema.type === 'string' && !Array
 /** The one-key object `toStrictSchema` carries an open value in: `{ "$json": "<JSON text>" }`. */
 export function isOpenObject(schema: JsonSchema): boolean {
   const props = schema.properties as Record<string, JsonSchema> | undefined;
-  return schema.type === 'object' && !!props && Object.keys(props).length === 1 && (props[OPEN_VALUE_KEY] as JsonSchema | undefined)?.type === 'string' && requiredOf(schema).has(OPEN_VALUE_KEY);
+  return (
+    schema.type === 'object' &&
+    !!props &&
+    Object.keys(props).length === 1 &&
+    (props[OPEN_VALUE_KEY] as JsonSchema | undefined)?.type === 'string' &&
+    requiredOf(schema).has(OPEN_VALUE_KEY)
+  );
 }
 
 /** The whole open value: any scalar as it is, or anything structured in the one-key object. */
 function isOpenValue(schema: JsonSchema): boolean {
   const b = schema.anyOf;
-  return Array.isArray(b) && b.length === 5 && ['string', 'number', 'boolean', 'null'].every((t, i) => key(b[i] as JsonSchema) === key({ type: t })) && isOpenObject(b[4] as JsonSchema);
+  return (
+    Array.isArray(b) &&
+    b.length === 5 &&
+    ['string', 'number', 'boolean', 'null'].every((t, i) => key(b[i] as JsonSchema) === key({ type: t })) &&
+    isOpenObject(b[4] as JsonSchema)
+  );
 }
-
 
 /** The field every branch of a union starts with, required, holding one word that tells the branches apart. */
 function discriminator(schema: JsonSchema): string | null {
@@ -262,13 +273,20 @@ export function signatures(schemas: JsonSchema[]): { types: string[]; tools: str
   }
   chooseGroups(r, schemas);
   // Plain types come before the tables that use them.
-  const lines = [...r.order.map(({ name, schema }) => ({ name, text: r.definition(name, schema) })), ...r.groups.filter((g) => !g.defined).map((g) => ({ name: g.name, text: groupLine(g) }))];
+  const lines = [
+    ...r.order.map(({ name, schema }) => ({ name, text: r.definition(name, schema) })),
+    ...r.groups.filter((g) => !g.defined).map((g) => ({ name: g.name, text: groupLine(g) }))
+  ];
   return { types: dependencyOrder(lines), tools: schemas.map((s) => r.render(s, true)) };
 }
 
 /** Everything the signatures write, as text, so a choice can be measured by what it saves. */
 function writeAll(r: Renderer, schemas: JsonSchema[]): string {
-  return [...r.order.map(({ name, schema }) => r.definition(name, schema)), ...groupLines(r), ...schemas.map((s) => r.render(s, true))].join('\n');
+  return [
+    ...r.order.map(({ name, schema }) => r.definition(name, schema)),
+    ...groupLines(r),
+    ...schemas.map((s) => r.render(s, true))
+  ].join('\n');
 }
 
 const groupLine = (g: { name: string; fields: string[] }) => `${g.name}={${g.fields.join(',')}}`;
@@ -308,7 +326,8 @@ function chooseGroups(r: Renderer, schemas: JsonSchema[]) {
     const lists = r.recorded;
     r.recorded = null;
     const named = new Map<string, string>();
-    for (const { name, schema } of r.order) if (schema.type === 'object' && !isOpenObject(schema)) named.set(r.fields(schema).join(','), name);
+    for (const { name, schema } of r.order)
+      if (schema.type === 'object' && !isOpenObject(schema)) named.set(r.fields(schema).join(','), name);
     const uses = new Map<string, { tokens: string[]; n: number }>();
     for (const list of lists) {
       const seen = new Set<string>();

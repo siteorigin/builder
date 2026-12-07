@@ -3,12 +3,17 @@ import { turnName } from '../../src/agent/turn-name';
 
 describe('turnName', () => {
   it('drops link targets and emphasis', () => {
-    expect(turnName('I added [Where to Buy](/where-to-buy/) to the main menu. More text.', 'x')).toBe('I added Where to Buy to the main menu.');
+    expect(turnName('I added [Where to Buy](/where-to-buy/) to the main menu. More text.', 'x')).toBe(
+      'I added Where to Buy to the main menu.'
+    );
     expect(turnName('I added **The Heat Check** to the homepage.', 'x')).toBe('I added The Heat Check to the homepage.');
     expect(turnName('Used `code` and _italic_ here.', 'x')).toBe('Used code and italic here.');
   });
   it('cuts at a word boundary', () => {
-    const name = turnName('I updated the [Subscription page](/subscription/) with Spark at R249/month, Slow shipping and many more things besides', 'x');
+    const name = turnName(
+      'I updated the [Subscription page](/subscription/) with Spark at R249/month, Slow shipping and many more things besides',
+      'x'
+    );
     expect(name.length).toBeLessThanOrEqual(80);
     expect(name.endsWith('…')).toBe(true);
     expect(name).not.toMatch(/\bSl…$/);
@@ -48,6 +53,6 @@ describe('turnName second pass', () => {
   it('strips emphasis around URLs and quoted titles', () => {
     expect(turnName('See **https://example.com** today.', 'x')).toBe('See https://example.com today.');
     expect(turnName('See http://a.test/x now.', 'x')).toBe('See http://a.test/x now.');
-    expect(turnName("See [FAQ](/faq 'Title') and [Help](/h \"See https://example.com\").", 'x')).toBe('See FAQ and Help.');
+    expect(turnName('See [FAQ](/faq \'Title\') and [Help](/h "See https://example.com").', 'x')).toBe('See FAQ and Help.');
   });
 });

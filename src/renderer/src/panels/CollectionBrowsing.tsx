@@ -91,7 +91,12 @@ async function saveBurst(collectionId: string, burst: Burst, name: string): Prom
       const label = burst.labels.length === 1 ? burst.labels[0] : `Change visitor browsing for ${name}`;
       burst.labels = [];
       // After the first, held to the revision checked here, so main refuses it if the setting changed since.
-      const r = await commitOps([{ type: 'collection.update', collectionId, browse: next ?? null }], label, undefined, first && !waited ? undefined : s.revision);
+      const r = await commitOps(
+        [{ type: 'collection.update', collectionId, browse: next ?? null }],
+        label,
+        undefined,
+        first && !waited ? undefined : s.revision
+      );
       // Refused (and said so): the choices made meanwhile were made on top of it, so they go too.
       if (!r?.ok) return unsaved('the change before them was refused.');
       acknowledged.set(collectionId, { opening, revision: r.revision });
@@ -111,7 +116,14 @@ async function saveBurst(collectionId: string, burst: Burst, name: string): Prom
  * fields. `note` says where they can (every page of its index, a list), and `legend` names it (as a heading, with
  * `heading`, where it is one of a form's headed groups).
  */
-export function CollectionBrowsing(props: { collectionId: string; name: string; settings: CollectionDoc; note: string; legend?: string; heading?: boolean }) {
+export function CollectionBrowsing(props: {
+  collectionId: string;
+  name: string;
+  settings: CollectionDoc;
+  note: string;
+  legend?: string;
+  heading?: boolean;
+}) {
   const { collectionId, name, settings, note, legend = 'Visitor browsing', heading } = props;
   const { filters, sorts } = browseChoices(settings);
   // Each click shows at once and is never dropped (#3057): a change made while one is being saved waits for it, and goes
@@ -155,7 +167,12 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
         checked={!!now.search}
         label="Search"
         info="A search box over every published entry: their titles, excerpts and categories, the facts ready-made cards show, and the options visitors can filter by. Not their full text."
-        onChange={(on) => commit((was) => ({ ...was, search: on }), on ? `Let visitors search the ${name} index` : `Stop letting visitors search the ${name} index`)}
+        onChange={(on) =>
+          commit(
+            (was) => ({ ...was, search: on }),
+            on ? `Let visitors search the ${name} index` : `Stop letting visitors search the ${name} index`
+          )
+        }
       />
       <fieldset className="pages-collection-checks">
         <legend>Filters</legend>
@@ -169,7 +186,17 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
                       type="checkbox"
                       checked={(now.filters ?? []).includes(f.key)}
                       disabled={full('filters', f.key)}
-                      onChange={(e) => toggle('filters', filters, f.key, e.target.checked, e.target.checked ? `Let visitors filter ${name} by ${f.label}` : `Stop letting visitors filter ${name} by ${f.label}`)}
+                      onChange={(e) =>
+                        toggle(
+                          'filters',
+                          filters,
+                          f.key,
+                          e.target.checked,
+                          e.target.checked
+                            ? `Let visitors filter ${name} by ${f.label}`
+                            : `Stop letting visitors filter ${name} by ${f.label}`
+                        )
+                      }
                     />
                     <span className="grow">{f.label}</span>
                     <span className="pages-collection-kind">{FILTER_KIND_HINT[f.kind]}</span>
@@ -193,7 +220,15 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
                   type="checkbox"
                   checked={(now.sort ?? []).includes(f.key)}
                   disabled={full('sort', f.key)}
-                  onChange={(e) => toggle('sort', sorts, f.key, e.target.checked, e.target.checked ? `Let visitors sort ${name} by ${f.label}` : `Stop letting visitors sort ${name} by ${f.label}`)}
+                  onChange={(e) =>
+                    toggle(
+                      'sort',
+                      sorts,
+                      f.key,
+                      e.target.checked,
+                      e.target.checked ? `Let visitors sort ${name} by ${f.label}` : `Stop letting visitors sort ${name} by ${f.label}`
+                    )
+                  }
                 />
                 <span className="grow">{f.label}</span>
               </label>

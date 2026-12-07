@@ -5,21 +5,68 @@ import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import type { ToolSelection } from './types';
 import type { PromptProfile } from '@shared/local-models';
 
-export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile, type PromptProfile } from '@shared/local-models';
+export {
+  DEFAULT_LOCAL_PROFILE,
+  LOCAL_MODEL_PROFILES,
+  localModelProfile,
+  type LocalModelProfile,
+  type PromptProfile
+} from '@shared/local-models';
 
 /** Tested model list. The settings screen also accepts a custom model ID. */
-export const PROVIDER_MODELS: Record<ProviderId, Array<{ id: string; label: string; note?: string; contextWindow: number; maxOutput: number }>> = {
+export const PROVIDER_MODELS: Record<
+  ProviderId,
+  Array<{ id: string; label: string; note?: string; contextWindow: number; maxOutput: number }>
+> = {
   // The free tier serves one model, and takes no other (#3865).
-  siteorigin: [{ id: SITEORIGIN_AI_MODEL.id, label: SITEORIGIN_AI_MODEL.label, note: SITEORIGIN_AI_MODEL.note, contextWindow: SITEORIGIN_AI_MODEL.contextWindow, maxOutput: SITEORIGIN_AI_MODEL.maxOutput }],
+  siteorigin: [
+    {
+      id: SITEORIGIN_AI_MODEL.id,
+      label: SITEORIGIN_AI_MODEL.label,
+      note: SITEORIGIN_AI_MODEL.note,
+      contextWindow: SITEORIGIN_AI_MODEL.contextWindow,
+      maxOutput: SITEORIGIN_AI_MODEL.maxOutput
+    }
+  ],
   openai: [
-    { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', note: 'Recommended for everyday writing and edits', contextWindow: 400000, maxOutput: 32000 },
-    { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', note: 'For complex edits with several requirements', contextWindow: 400000, maxOutput: 32000 },
+    {
+      id: 'gpt-6.2-sol',
+      label: 'GPT-6.2 Sol',
+      note: 'Recommended for everyday writing and edits',
+      contextWindow: 400000,
+      maxOutput: 32000
+    },
+    {
+      id: 'gpt-6.2-astra',
+      label: 'GPT-6.2 Astra',
+      note: 'For complex edits with several requirements',
+      contextWindow: 400000,
+      maxOutput: 32000
+    },
     { id: 'gpt-6-luna', label: 'GPT-6 Luna', note: 'For small edits you can easily review', contextWindow: 272000, maxOutput: 16000 }
   ],
   anthropic: [
-    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', note: 'Recommended for everyday writing and edits', contextWindow: 200000, maxOutput: 32000 },
-    { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: 'For short rewrites and wording tweaks', contextWindow: 200000, maxOutput: 16000 },
-    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', note: 'For complex edits with several requirements', contextWindow: 200000, maxOutput: 32000 }
+    {
+      id: 'claude-sonnet-5-5',
+      label: 'Claude Sonnet 5.5',
+      note: 'Recommended for everyday writing and edits',
+      contextWindow: 200000,
+      maxOutput: 32000
+    },
+    {
+      id: 'claude-haiku-5-5',
+      label: 'Claude Haiku 5.5',
+      note: 'For short rewrites and wording tweaks',
+      contextWindow: 200000,
+      maxOutput: 16000
+    },
+    {
+      id: 'claude-opus-5-5',
+      label: 'Claude Opus 5.5',
+      note: 'For complex edits with several requirements',
+      contextWindow: 200000,
+      maxOutput: 32000
+    }
   ],
   // Local models are discovered from the running server.
   local: []

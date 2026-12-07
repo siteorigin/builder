@@ -36,14 +36,23 @@ export const CART_DRAWER_ID = 'so-cart';
 export const CART_TEXT_KEYS: readonly string[] = VISITOR_TEXT_KEYS.filter((k) => k.startsWith('cart'));
 
 /** The site's Shopify connection, while it can be used: a site with one sells, and has the cart. */
-export const shopifyConnectionOf = (state: ProjectState): ShopifyConnection | null => (isShopifyConnection(state.site.shopify) ? state.site.shopify : null);
+export const shopifyConnectionOf = (state: ProjectState): ShopifyConnection | null =>
+  isShopifyConnection(state.site.shopify) ? state.site.shopify : null;
 
 /** Whether the site sells from a Shopify store, and so has the cart. */
 export const sellsOnline = (state: ProjectState): boolean => shopifyConnectionOf(state) !== null;
 
 /** The connection as the website's code holds it: what the check let through, and nothing else. */
 export function publicConnection(c: ShopifyConnection): ShopifyConnection {
-  return { connectionId: c.connectionId, provider: 'shopify', mode: c.mode, shopDomain: c.shopDomain, apiVersion: c.apiVersion, ...(c.publicToken ? { publicToken: c.publicToken } : {}), ...(c.market ? { market: { country: c.market.country, language: c.market.language } } : {}) };
+  return {
+    connectionId: c.connectionId,
+    provider: 'shopify',
+    mode: c.mode,
+    shopDomain: c.shopDomain,
+    apiVersion: c.apiVersion,
+    ...(c.publicToken ? { publicToken: c.publicToken } : {}),
+    ...(c.market ? { market: { country: c.market.country, language: c.market.language } } : {})
+  };
 }
 
 /**
@@ -66,7 +75,8 @@ export const cartCookieName = (state: ProjectState): string => `so-cart-${stable
 export const marketCookieName = (state: ProjectState): string => `so-market-${stableHash(cartStorageKey(state, false))}`;
 
 /** Whether this website keeps the cart's ID on its server: a published website with a server. */
-export const keepsCartOnServer = (state: ProjectState, instrument: boolean): boolean => !instrument && sellsOnline(state) && runsOnNode(state.site);
+export const keepsCartOnServer = (state: ProjectState, instrument: boolean): boolean =>
+  !instrument && sellsOnline(state) && runsOnNode(state.site);
 
 /**
  * What the layout gives the cart (provideShopifyCart), as JavaScript source: the store, where the ID is kept, how
@@ -501,8 +511,10 @@ export function startCartButton(cart, label) {
 }
 `;
 
-const REMOVE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>';
-const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>';
+const REMOVE_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>';
+const CLOSE_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>';
 
 /**
  * The drawer: a modal dialog the header's Cart button opens, which keeps focus inside it while open (the browser's own

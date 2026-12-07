@@ -4,7 +4,17 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
-import type { ElementNode, ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema, TableValue } from '@shared/types';
+import type {
+  ElementNode,
+  ElementRef,
+  GraphNode,
+  InstanceNode,
+  LinkValue,
+  ListItem,
+  ProjectState,
+  PropSchema,
+  TableValue
+} from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { FONT_LIBRARY } from '@catalogue/font-library';
 import { projectFontStack } from '@shared/fonts';
@@ -16,7 +26,15 @@ import { ASK_TOOLS } from '@agent/tools';
 import { inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from '@agent/component-inspection';
 import { InspectionLog } from '@agent/report';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
-import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, UPSERT_BRIEF, upsertToolSchema, withStoredFields } from '@agent/macros';
+import {
+  checkProps,
+  connectPendingLinks,
+  newMacroMemory,
+  runUpsert,
+  UPSERT_BRIEF,
+  upsertToolSchema,
+  withStoredFields
+} from '@agent/macros';
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@pipeline/apply';
@@ -53,9 +71,20 @@ type JsonSchemaLike = { type?: string; description?: string; anyOf?: JsonSchemaL
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
-  constructor(private turns: Turn[], private caps: Partial<ModelCapabilities> = {}) {}
+  constructor(
+    private turns: Turn[],
+    private caps: Partial<ModelCapabilities> = {}
+  ) {}
   capabilities(): ModelCapabilities {
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 200000, maxOutputTokens: 32000, ...this.caps };
+    return {
+      toolCalling: 'native',
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 200000,
+      maxOutputTokens: 32000,
+      ...this.caps
+    };
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -68,7 +97,12 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const calls = (...list: Array<[string, string, unknown]>): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: list.map(([id, name, args]) => ({ id, name, arguments: JSON.stringify(args) })) });
+const calls = (...list: Array<[string, string, unknown]>): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: list.map(([id, name, args]) => ({ id, name, arguments: JSON.stringify(args) }))
+});
 const call = (id: string, name: string, args: unknown) => calls([id, name, args]);
 const finish = (text = 'Finished.'): ModelEvent[] => [{ type: 'done', stopReason: 'end', text, toolCalls: [] }];
 const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
@@ -93,14 +127,23 @@ function inSection(s: ProjectState, node: GraphNode) {
 const HERO_DESIGN: DesignSpec = {
   componentId: 'test.hero',
   name: 'Hero',
-  properties: { heading: P.str('Heading', 'Designed for living in'), lead: P.text('Supporting text', 'Homes planned around the way you use them.') },
+  properties: {
+    heading: P.str('Heading', 'Designed for living in'),
+    lead: P.text('Supporting text', 'Homes planned around the way you use them.')
+  },
   parts: {
     root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] },
     heading: { nodeId: 'heading', label: 'Heading', styleControls: ['textStyle', 'color', 'maxWidth', 'textAlign'] },
     lead: { nodeId: 'lead', label: 'Supporting text', styleControls: ['textStyle', 'color'] }
   },
-  variantAxes: { tone: { label: 'Tone', default: 'default', options: { default: { label: 'Default' }, muted: { label: 'Soft background' } } } },
-  build: (b) => b.el('root', 'section', { name: 'Section' }, [b.text('heading', 'h1', prop('heading'), { name: 'Heading' }), b.text('lead', 'p', prop('lead'), { name: 'Supporting text' })])
+  variantAxes: {
+    tone: { label: 'Tone', default: 'default', options: { default: { label: 'Default' }, muted: { label: 'Soft background' } } }
+  },
+  build: (b) =>
+    b.el('root', 'section', { name: 'Section' }, [
+      b.text('heading', 'h1', prop('heading'), { name: 'Heading' }),
+      b.text('lead', 'p', prop('lead'), { name: 'Supporting text' })
+    ])
 };
 
 /** A grid of cards built in the editor, one per item of its list. */
@@ -109,11 +152,16 @@ const CARDS_DESIGN: DesignSpec = {
   name: 'Cards',
   properties: {
     heading: P.str('Heading', 'Services'),
-    items: P.list('Cards', 'Card', { icon: P.icon('Icon', 'sparkles'), title: P.str('Title', 'Service'), description: P.text('Description', 'What it includes.') }, [
-      { icon: 'compass', title: 'Design consultation', description: 'A visit to your home.' },
-      { icon: 'ruler', title: 'Space planning', description: 'Measured drawings.' },
-      { icon: 'pen-tool', title: 'Interior design', description: 'Materials and lighting.' }
-    ])
+    items: P.list(
+      'Cards',
+      'Card',
+      { icon: P.icon('Icon', 'sparkles'), title: P.str('Title', 'Service'), description: P.text('Description', 'What it includes.') },
+      [
+        { icon: 'compass', title: 'Design consultation', description: 'A visit to your home.' },
+        { icon: 'ruler', title: 'Space planning', description: 'Measured drawings.' },
+        { icon: 'pen-tool', title: 'Interior design', description: 'Materials and lighting.' }
+      ]
+    )
   },
   parts: {
     root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] },
@@ -126,7 +174,11 @@ const CARDS_DESIGN: DesignSpec = {
       b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
       b.el('grid', 'ul', { name: 'Card grid' }, [
         b.repeat('cards', 'items', [
-          b.el('card', 'li', { name: 'Card' }, [b.icon('card-icon', item('icon')), b.text('card-title', 'h3', item('title'), { name: 'Title' }), b.text('card-text', 'p', item('description'), { name: 'Description' })])
+          b.el('card', 'li', { name: 'Card' }, [
+            b.icon('card-icon', item('icon')),
+            b.text('card-title', 'h3', item('title'), { name: 'Title' }),
+            b.text('card-text', 'p', item('description'), { name: 'Description' })
+          ])
         ])
       ])
     ])
@@ -145,7 +197,13 @@ function designOnHome(s: ProjectState, spec: DesignSpec, index: number): Instanc
 // Only Foundation ships, so the brand tool's theme switch is exercised against a second, offered theme.
 await registerSecondTheme();
 
-async function setup(turns: Turn[], caps: Partial<ModelCapabilities> = {}, starter: 'business' | 'blank' = 'business', prepare?: (s: ProjectState) => void, deps: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}) {
+async function setup(
+  turns: Turn[],
+  caps: Partial<ModelCapabilities> = {},
+  starter: 'business' | 'blank' = 'business',
+  prepare?: (s: ProjectState) => void,
+  deps: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}
+) {
   const dir = mkdtempSync(join(tmpdir(), 'so-tools-'));
   dirs.push(dir);
   const initial = createStarterState(starter, 'Test Studio', false);
@@ -159,7 +217,8 @@ async function setup(turns: Turn[], caps: Partial<ModelCapabilities> = {}, start
     emit: (e) => {
       events.push(e);
       const waiting = e.kind === 'message' ? e.message?.questions?.at(-1) : undefined;
-      if (waiting?.id && waiting.answered === undefined) queueMicrotask(() => answers.length && orch.answer(e.runId, waiting.id!, answers.shift()!));
+      if (waiting?.id && waiting.answered === undefined)
+        queueMicrotask(() => answers.length && orch.answer(e.runId, waiting.id!, answers.shift()!));
     },
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
@@ -168,7 +227,14 @@ async function setup(turns: Turn[], caps: Partial<ModelCapabilities> = {}, start
   });
   const answers: Array<string | { assetId: string }> = [];
   const run = async (text: string, selection: ElementRef | null = null, extra: Partial<ChatContext> = {}) => {
-    const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection, selectionLabel: selection ? 'the selection' : null, viewport: 1280, ...extra };
+    const ctx: ChatContext = {
+      pageId: session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection,
+      selectionLabel: selection ? 'the selection' : null,
+      viewport: 1280,
+      ...extra
+    };
     const r = await orch.send(text, ctx);
     expect(r.ok).toBe(true);
     while (orch.busy) await new Promise((res) => setTimeout(res, 5));
@@ -186,7 +252,8 @@ const shellLinks = (s: ProjectState, shell: 'header' | 'footer') => {
   const tree = s.site.shell[shell];
   return (tree.nodes[tree.rootIds[0]] as InstanceNode).props.links as Array<ListItem & { link: LinkValue }>;
 };
-const shellProps = (s: ProjectState, shell: 'header' | 'footer') => (s.site.shell[shell].nodes[s.site.shell[shell].rootIds[0]] as InstanceNode).props;
+const shellProps = (s: ProjectState, shell: 'header' | 'footer') =>
+  (s.site.shell[shell].nodes[s.site.shell[shell].rootIds[0]] as InstanceNode).props;
 
 const services = {
   slug: 'services',
@@ -195,7 +262,11 @@ const services = {
   addToFooterNav: true,
   sections: [
     { componentId: 'intro.page', props: { heading: 'What we do', lead: 'Three clear services.' } },
-    { componentId: 'features.grid', variant: 'muted', props: { heading: 'Services', items: [{ icon: 'leaf', title: 'Care', description: 'Weekly visits.' }] } },
+    {
+      componentId: 'features.grid',
+      variant: 'muted',
+      props: { heading: 'Services', items: [{ icon: 'leaf', title: 'Care', description: 'Weekly visits.' }] }
+    },
     { componentId: 'cta.banner', props: { heading: 'Ready?', primaryLabel: 'Call us', primaryLink: '/contact/' } }
   ]
 };
@@ -204,16 +275,29 @@ describe('upsert_page_with_sections', () => {
   it('creates a page as a draft, publishes it, and leaves the flag alone when not asked, keeping an old address there working until then (#1363)', async () => {
     const sections = [
       { componentId: 'intro.page', props: { heading: 'Winter stock' } },
-      { componentId: 'features.grid', props: { heading: 'Arriving soon', items: [{ icon: 'leaf', title: 'Atlases', description: 'New editions.' }] } }
+      {
+        componentId: 'features.grid',
+        props: { heading: 'Arriving soon', items: [{ icon: 'leaf', title: 'Atlases', description: 'New editions.' }] }
+      }
     ];
-    const { session, run } = await setup([
-      () => [call('d1', 'upsert_page_with_sections', { slug: 'winter', title: 'Winter stock', draft: true, sections })],
-      () => finish(),
-      () => [call('d2', 'upsert_page_with_sections', { slug: 'winter', sections: [{ ...sections[0], props: { heading: 'Winter stock, soon' } }] })],
-      () => finish(),
-      () => [call('d3', 'upsert_page_with_sections', { slug: 'winter', draft: false })],
-      () => finish()
-    ], {}, 'business', (s) => void (s.site.redirects = [{ from: '/winter/', pageId: Object.values(s.pages).find((p) => p.title === 'About')!.id }]));
+    const { session, run } = await setup(
+      [
+        () => [call('d1', 'upsert_page_with_sections', { slug: 'winter', title: 'Winter stock', draft: true, sections })],
+        () => finish(),
+        () => [
+          call('d2', 'upsert_page_with_sections', {
+            slug: 'winter',
+            sections: [{ ...sections[0], props: { heading: 'Winter stock, soon' } }]
+          })
+        ],
+        () => finish(),
+        () => [call('d3', 'upsert_page_with_sections', { slug: 'winter', draft: false })],
+        () => finish()
+      ],
+      {},
+      'business',
+      (s) => void (s.site.redirects = [{ from: '/winter/', pageId: Object.values(s.pages).find((p) => p.title === 'About')!.id }])
+    );
     await run('Start a winter stock page as a draft');
     expect(pageAt(session.state, '/winter/')?.draft).toBe(true);
     // The draft is made one as it is created: the old address there keeps sending visitors on.
@@ -232,7 +316,10 @@ describe('upsert_page_with_sections', () => {
   });
 
   it('builds a page whose sections arrive as a JSON string, without sending the call again (#2045)', async () => {
-    const { session, adapter, run } = await setup([() => [call('j1', 'upsert_page_with_sections', { ...services, sections: JSON.stringify(services.sections) })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [call('j1', 'upsert_page_with_sections', { ...services, sections: JSON.stringify(services.sections) })],
+      () => finish()
+    ]);
     await run('Add a services page');
     expect(lastResult(adapter.requests[1]).ok).toBe(true);
     expect(adapter.requests).toHaveLength(2);
@@ -243,33 +330,68 @@ describe('upsert_page_with_sections', () => {
   });
 
   it('names the one form service that reads each of a contact form’s settings, and nothing else’s (#2018)', () => {
-    const schema = upsertToolSchema(createStarterState('blank', 'Forms', false)) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, { type?: string; description?: string }> } } }> } } } };
-    const propsOf = (id: string) => schema.properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === id)!.properties.props.properties;
+    const schema = upsertToolSchema(createStarterState('blank', 'Forms', false)) as {
+      properties: {
+        sections: {
+          items: {
+            oneOf: Array<{
+              properties: {
+                componentId: { enum: string[] };
+                props: { properties: Record<string, { type?: string; description?: string }> };
+              };
+            }>;
+          };
+        };
+      };
+    };
+    const propsOf = (id: string) =>
+      schema.properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === id)!.properties.props.properties;
     const form = propsOf('contact.form');
-    expect(form.formName).toEqual({ type: 'string', description: 'The form’s name: Netlify Forms lists its messages under it (required when provider is "netlify"), and the site’s analytics count its submissions by it.' });
+    expect(form.formName).toEqual({
+      type: 'string',
+      description:
+        'The form’s name: Netlify Forms lists its messages under it (required when provider is "netlify"), and the site’s analytics count its submissions by it.'
+    });
     expect(form.endpoint.description).toBe('Set only when provider is "endpoint"; leave it out otherwise.');
     expect(form.accessKey.description).toBe('Set only when provider is "web3forms"; leave it out otherwise.');
     expect(form.heading.description).toBeUndefined();
     // Any other section keeps its types alone.
     expect(JSON.stringify(propsOf('intro.page'))).not.toContain('description');
     // A constrained run's grammar keeps no descriptions: its brief says the same of the name.
-    expect(UPSERT_BRIEF).toContain("A contact form's formName names it in Netlify Forms and in the site's analytics: give each form on a site its own.");
+    expect(UPSERT_BRIEF).toContain(
+      "A contact form's formName names it in Netlify Forms and in the site's analytics: give each form on a site its own."
+    );
   });
 
   it('puts a child page’s header link under its parent’s link, and leaves the footer flat (#169)', async () => {
     const { session, run } = await setup([
-      () => [call('c1', 'upsert_page_with_sections', { slug: '/about/team/', title: 'Team', addToHeaderNav: true, addToFooterNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })],
+      () => [
+        call('c1', 'upsert_page_with_sections', {
+          slug: '/about/team/',
+          title: 'Team',
+          addToHeaderNav: true,
+          addToFooterNav: true,
+          sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }]
+        })
+      ],
       () => finish()
     ]);
     await run('Add a Team page under About, in the menus');
     const team = pageAt(session.state, '/about/team/')!;
     const header = session.state.site.shell.header;
     const footer = session.state.site.shell.footer;
-    const rows = (tree: typeof header) => ((tree.nodes[tree.rootIds[0]] as InstanceNode).props.links as Array<{ label: string; sub?: boolean; link: { target?: string } }>).map((i) => `${i.sub ? '  ' : ''}${i.label}`);
+    const rows = (tree: typeof header) =>
+      ((tree.nodes[tree.rootIds[0]] as InstanceNode).props.links as Array<{ label: string; sub?: boolean; link: { target?: string } }>).map(
+        (i) => `${i.sub ? '  ' : ''}${i.label}`
+      );
     expect(rows(header)).toEqual(['Home', 'About', '  Team', 'Contact']);
     expect(rows(footer)).toEqual(['Home', 'About', 'Contact', 'Team']);
-    expect(((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ link: { target?: string } }>)[2].link.target).toBe(team.id);
-    expect(((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean; link: { target?: string } }>)[3]).toMatchObject({ link: { target: team.id } });
+    expect(((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ link: { target?: string } }>)[2].link.target).toBe(
+      team.id
+    );
+    expect(
+      ((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean; link: { target?: string } }>)[3]
+    ).toMatchObject({ link: { target: team.id } });
     expect(((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean }>)[3]).not.toHaveProperty('sub');
   });
 
@@ -278,12 +400,29 @@ describe('upsert_page_with_sections', () => {
     const fill = (s: ProjectState) => {
       const node = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
       const links = node.props.links as Array<Record<string, unknown>>;
-      node.props.links = [...links, ...Array.from({ length: 7 }, (_, i) => ({ id: `x${i}`, label: `X${i}`, link: { type: 'url', target: 'https://example.com' } }))];
+      node.props.links = [
+        ...links,
+        ...Array.from({ length: 7 }, (_, i) => ({ id: `x${i}`, label: `X${i}`, link: { type: 'url', target: 'https://example.com' } }))
+      ];
     };
     const { session, run } = await setup(
       [
-        () => [call('c1', 'upsert_page_with_sections', { slug: '/about/team/', title: 'Team', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })],
-        () => [call('c2', 'upsert_page_with_sections', { slug: '/careers/', title: 'Careers', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Careers' } }] })],
+        () => [
+          call('c1', 'upsert_page_with_sections', {
+            slug: '/about/team/',
+            title: 'Team',
+            addToHeaderNav: true,
+            sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }]
+          })
+        ],
+        () => [
+          call('c2', 'upsert_page_with_sections', {
+            slug: '/careers/',
+            title: 'Careers',
+            addToHeaderNav: true,
+            sections: [{ componentId: 'intro.page', props: { heading: 'Careers' } }]
+          })
+        ],
         () => finish()
       ],
       {},
@@ -292,7 +431,9 @@ describe('upsert_page_with_sections', () => {
     );
     await run('Add a Team page under About and a Careers page, in the header menu');
     const header = session.state.site.shell.header;
-    const rows = ((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ label: string; sub?: boolean }>).map((i) => `${i.sub ? '  ' : ''}${i.label}`);
+    const rows = ((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ label: string; sub?: boolean }>).map(
+      (i) => `${i.sub ? '  ' : ''}${i.label}`
+    );
     expect(rows.slice(0, 4)).toEqual(['Home', 'About', '  Team', 'Contact']);
     expect(rows).not.toContain('Careers');
     expect(pageAt(session.state, '/careers/')).toBeDefined();
@@ -301,10 +442,21 @@ describe('upsert_page_with_sections', () => {
   it('writes a page in another language as a translation of an existing one, and unlinks it when asked', async () => {
     const sections = [
       { componentId: 'intro.page', props: { heading: 'À propos du studio' } },
-      { componentId: 'features.grid', props: { heading: 'Notre approche', items: [{ icon: 'leaf', title: 'Calme', description: 'Des intérieurs pratiques.' }] } }
+      {
+        componentId: 'features.grid',
+        props: { heading: 'Notre approche', items: [{ icon: 'leaf', title: 'Calme', description: 'Des intérieurs pratiques.' }] }
+      }
     ];
     const { session, adapter, run } = await setup([
-      () => [call('l1', 'upsert_page_with_sections', { slug: 'fr/a-propos', title: 'À propos', language: 'fr', translationOf: 'about', sections })],
+      () => [
+        call('l1', 'upsert_page_with_sections', {
+          slug: 'fr/a-propos',
+          title: 'À propos',
+          language: 'fr',
+          translationOf: 'about',
+          sections
+        })
+      ],
       () => finish(),
       () => [call('l2', 'upsert_page_with_sections', { slug: 'fr/a-propos', title: 'À propos du studio' })],
       () => finish(),
@@ -323,7 +475,11 @@ describe('upsert_page_with_sections', () => {
     expect(about.translationGroup).toBe(fr.translationGroup);
     // A later change that does not mention them leaves the language and the link alone.
     await run('Retitle the French page');
-    expect(pageAt(session.state, '/fr/a-propos/')).toMatchObject({ title: 'À propos du studio', language: 'fr', translationGroup: fr.translationGroup });
+    expect(pageAt(session.state, '/fr/a-propos/')).toMatchObject({
+      title: 'À propos du studio',
+      language: 'fr',
+      translationGroup: fr.translationGroup
+    });
     // A name instead of a code, or a page that does not exist, changes nothing and says why.
     const before = structuredClone(session.state);
     await run('Make it French, then link it to a page that is not there');
@@ -354,11 +510,36 @@ describe('upsert_page_with_sections', () => {
     ];
     const { session, adapter, run } = await setup(
       [
-        () => [call('a1', 'upsert_page_with_sections', { slug: 'news/winter-hours', title: 'Winter opening hours', articleDate: '2026-11-14', excerpt: 'Shorter days.', sections: [{ componentId: 'content.text', props: { heading: '', body: 'From December we close at four.' } }] })],
-        () => [call('a4', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Spring fair', route: '/spring-fair/', articleDate: '2027-03-02' }] })],
-        () => [call('a5', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: home(session.state), articleDate: '2027-03-02' }] })],
+        () => [
+          call('a1', 'upsert_page_with_sections', {
+            slug: 'news/winter-hours',
+            title: 'Winter opening hours',
+            articleDate: '2026-11-14',
+            excerpt: 'Shorter days.',
+            sections: [{ componentId: 'content.text', props: { heading: '', body: 'From December we close at four.' } }]
+          })
+        ],
+        () => [
+          call('a4', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [{ type: 'page.create', title: 'Spring fair', route: '/spring-fair/', articleDate: '2027-03-02' }]
+          })
+        ],
+        () => [
+          call('a5', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [{ type: 'page.update', pageId: home(session.state), articleDate: '2027-03-02' }]
+          })
+        ],
         // Each retired field alone, and a field the tool never had, on an otherwise valid page.
-        ...ALONE.map(([id, extra]) => () => [call(id, 'upsert_page_with_sections', { slug: 'news/fair', title: 'Spring fair', ...extra, sections: [{ componentId: 'content.text', props: { heading: '', body: 'Stalls open at nine.' } }] })]),
+        ...ALONE.map(([id, extra]) => () => [
+          call(id, 'upsert_page_with_sections', {
+            slug: 'news/fair',
+            title: 'Spring fair',
+            ...extra,
+            sections: [{ componentId: 'content.text', props: { heading: '', body: 'Stalls open at nine.' } }]
+          })
+        ]),
         () => finish()
       ],
       {},
@@ -368,7 +549,11 @@ describe('upsert_page_with_sections', () => {
     await run('Post the winter hours and list news on Home');
     // Nothing of any call was applied: the details are never dropped to make the rest go through.
     expect(session.state.pages).toEqual(before.pages);
-    const result = (id: string) => adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === id) as { content: string; isError: boolean };
+    const result = (id: string) =>
+      adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === id) as {
+        content: string;
+        isError: boolean;
+      };
     for (const id of ['a1', 'a4', 'a5']) {
       expect(result(id).isError, id).toBe(true);
       expect(result(id).content, id).toMatch(/Unrecognized key.*articleDate/);
@@ -399,17 +584,32 @@ describe('upsert_page_with_sections', () => {
       const release = getTheme('foundation').components.find((c) => c.componentId === 'contact.details')!;
       if (managed) s.components[release.id] = managedContactDetails(release);
     };
-    const { session, run } = await setup([() => [call('c1', 'upsert_page_with_sections', { slug: 'contact', sections: [{ componentId: 'contact.details', props: { items } }] })], () => finish()], {}, 'business', prepare);
+    const { session, run } = await setup(
+      [
+        () => [
+          call('c1', 'upsert_page_with_sections', { slug: 'contact', sections: [{ componentId: 'contact.details', props: { items } }] })
+        ],
+        () => finish()
+      ],
+      {},
+      'business',
+      prepare
+    );
     await run('Our email is now bookings@kloof.example');
     const page = pageAt(session.state, '/contact/')!;
-    const section = page.rootIds.map((id) => page.nodes[id] as InstanceNode).find((n) => Array.isArray(n.props.items) && (n.props.items as ListItem[]).some((i) => i.icon === 'mail'))!;
+    const section = page.rootIds
+      .map((id) => page.nodes[id] as InstanceNode)
+      .find((n) => Array.isArray(n.props.items) && (n.props.items as ListItem[]).some((i) => i.icon === 'mail'))!;
     expect(session.state.components[section.definitionId].kind).toBe(managed ? 'managed' : 'code');
     return section.props.items as Array<ListItem & { link: LinkValue }>;
   };
 
   it('moves a contact link with the address a rewrite changes, unless the rewrite sends the link', async () => {
     const stored = await rewriteContact(true);
-    expect(stored.find((i) => i.label === 'Email')).toMatchObject({ value: 'bookings@kloof.example', link: { type: 'email', target: 'bookings@kloof.example' } });
+    expect(stored.find((i) => i.label === 'Email')).toMatchObject({
+      value: 'bookings@kloof.example',
+      link: { type: 'email', target: 'bookings@kloof.example' }
+    });
     expect(stored.find((i) => i.label === 'Phone')).toMatchObject({ value: '+1 202 555 0142', link: { type: 'tel', target: '+15550134' } });
   });
 
@@ -420,7 +620,10 @@ describe('upsert_page_with_sections', () => {
 
   it("moves the release's contact link with the address a rewrite changes", async () => {
     const stored = await rewriteContact(false);
-    expect(stored.find((i) => i.label === 'Email')).toMatchObject({ value: 'bookings@kloof.example', link: { type: 'email', target: 'bookings@kloof.example' } });
+    expect(stored.find((i) => i.label === 'Email')).toMatchObject({
+      value: 'bookings@kloof.example',
+      link: { type: 'email', target: 'bookings@kloof.example' }
+    });
   });
 
   it('creates a whole page and wires navigation in one call, as one undo step', async () => {
@@ -454,7 +657,11 @@ describe('upsert_page_with_sections', () => {
       () => [call('b1', 'upsert_page_with_sections', bad)],
       (req) => {
         const r = lastResult(req);
-        expect(r.error.details.fields.map((f: { field: string }) => f.field)).toEqual(['sections[1].props.items[0].icon', 'sections[2].variant', 'sections[2].props.headline']);
+        expect(r.error.details.fields.map((f: { field: string }) => f.field)).toEqual([
+          'sections[1].props.items[0].icon',
+          'sections[2].variant',
+          'sections[2].props.headline'
+        ]);
         expect(pageAt(session.state, '/services/')).toBeUndefined();
         return [
           call('b2', 'upsert_page_with_sections', {
@@ -485,7 +692,12 @@ describe('upsert_page_with_sections', () => {
       () => {
         const home = pageAt(session.state, '/')!;
         heroId = home.rootIds[0];
-        return [call('h1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'hero.split', props: { heading: 'New headline' } }] })];
+        return [
+          call('h1', 'upsert_page_with_sections', {
+            slug: 'home',
+            sections: [{ componentId: 'hero.split', props: { heading: 'New headline' } }]
+          })
+        ];
       },
       (req) => {
         expect(lastResult(req).keptSections.length).toBeGreaterThan(0);
@@ -504,7 +716,16 @@ describe('upsert_page_with_sections', () => {
 
   it('removes other theme sections when asked, and puts the rest in the requested order', async () => {
     const { session, run } = await setup([
-      () => [call('r1', 'upsert_page_with_sections', { slug: 'home', removeOtherSections: true, sections: [{ componentId: 'cta.banner', props: { heading: 'First' } }, { componentId: 'hero.split', props: { heading: 'Second' } }] })],
+      () => [
+        call('r1', 'upsert_page_with_sections', {
+          slug: 'home',
+          removeOtherSections: true,
+          sections: [
+            { componentId: 'cta.banner', props: { heading: 'First' } },
+            { componentId: 'hero.split', props: { heading: 'Second' } }
+          ]
+        })
+      ],
       () => finish()
     ]);
     await run('Rebuild the home page');
@@ -515,7 +736,16 @@ describe('upsert_page_with_sections', () => {
     let layoutId = '';
     let notes: InstanceNode[] = [];
     const { session, run } = await setup(
-      [() => [call('r1', 'upsert_page_with_sections', { slug: 'home', removeOtherSections: true, sections: [{ componentId: 'hero.split', props: { heading: 'Only this' } }] })], () => finish()],
+      [
+        () => [
+          call('r1', 'upsert_page_with_sections', {
+            slug: 'home',
+            removeOtherSections: true,
+            sections: [{ componentId: 'hero.split', props: { heading: 'Only this' } }]
+          })
+        ],
+        () => finish()
+      ],
       {},
       'business',
       (s) => {
@@ -542,22 +772,43 @@ describe('upsert_page_with_sections', () => {
       }
     );
     const home = () => pageAt(session.state, '/')!;
-    const instanceOf = (componentId: string) => home().rootIds.find((id) => session.state.components[(home().nodes[id] as InstanceNode).definitionId]?.componentId === componentId)!;
+    const instanceOf = (componentId: string) =>
+      home().rootIds.find((id) => session.state.components[(home().nodes[id] as InstanceNode).definitionId]?.componentId === componentId)!;
     const homeOwner = { kind: 'page' as const, id: session.state.site.homePageId };
     const testimonials = (home().nodes[instanceOf('testimonials.grid')] as InstanceNode).definitionId;
-    const fork = await session.apply({ operations: [{ type: 'component.fork', definitionId: testimonials }] }, { label: 'Edit everywhere', source: 'user' });
+    const fork = await session.apply(
+      { operations: [{ type: 'component.fork', definitionId: testimonials }] },
+      { label: 'Edit everywhere', source: 'user' }
+    );
     expect(fork.ok).toBe(true);
-    const unique = await session.apply({ operations: [{ type: 'component.makeUnique', owner: homeOwner, nodeId: instanceOf('cta.banner'), name: 'Our banner' }] }, { label: 'Make unique', source: 'user' });
+    const unique = await session.apply(
+      { operations: [{ type: 'component.makeUnique', owner: homeOwner, nodeId: instanceOf('cta.banner'), name: 'Our banner' }] },
+      { label: 'Make unique', source: 'user' }
+    );
     expect(unique.ok).toBe(true);
-    const code = await session.apply({ operations: [{ type: 'component.convertToCode', owner: homeOwner, nodeId: notes[0].id, name: 'Note code' }] }, { label: 'Convert to code', source: 'user' });
+    const code = await session.apply(
+      { operations: [{ type: 'component.convertToCode', owner: homeOwner, nodeId: notes[0].id, name: 'Note code' }] },
+      { label: 'Convert to code', source: 'user' }
+    );
     expect(code.ok).toBe(true);
-    const defs = home().rootIds.filter((id) => home().nodes[id].kind === 'instance').map((id) => session.state.components[(home().nodes[id] as InstanceNode).definitionId]);
+    const defs = home()
+      .rootIds.filter((id) => home().nodes[id].kind === 'instance')
+      .map((id) => session.state.components[(home().nodes[id] as InstanceNode).definitionId]);
     // Foundation's sections are code, and so are the copies Edit everywhere and Make unique take of them.
-    expect(defs.filter((d) => d.owner === 'project').map((d) => d.kind).sort()).toEqual(['code', 'code', 'code', 'managed']);
+    expect(
+      defs
+        .filter((d) => d.owner === 'project')
+        .map((d) => d.kind)
+        .sort()
+    ).toEqual(['code', 'code', 'code', 'managed']);
 
     await run('Rebuild the home page with just a hero');
-    expect(home().rootIds.map((id) => (home().nodes[id].kind === 'instance' ? session.state.components[(home().nodes[id] as InstanceNode).definitionId].componentId : id))).toEqual(['hero.split', layoutId, 'block.feature']);
-    expect(((home().nodes[home().rootIds[0]] as InstanceNode).props.heading as string)).toBe('Only this');
+    expect(
+      home().rootIds.map((id) =>
+        home().nodes[id].kind === 'instance' ? session.state.components[(home().nodes[id] as InstanceNode).definitionId].componentId : id
+      )
+    ).toEqual(['hero.split', layoutId, 'block.feature']);
+    expect((home().nodes[home().rootIds[0]] as InstanceNode).props.heading as string).toBe('Only this');
   });
 
   it('rewrites copy in an existing team without losing the portraits it leaves out', async () => {
@@ -568,19 +819,38 @@ describe('upsert_page_with_sections', () => {
       { name: 'Sofia Alvarez', role: 'Interior designer', bio: 'Sofia chooses every finish.' }
     ];
     const { session, run } = await setup(
-      [() => [call('t1', 'upsert_page_with_sections', { slug: 'about', sections: [{ componentId: 'team.grid', props: { people } }] })], () => finish()],
+      [
+        () => [call('t1', 'upsert_page_with_sections', { slug: 'about', sections: [{ componentId: 'team.grid', props: { people } }] })],
+        () => finish()
+      ],
       {},
       'business',
       (s) => {
-        for (const id of portraits) s.assets.assets[id] = { id, name: id, file: `static/assets/${id}.jpg`, mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' };
+        for (const id of portraits)
+          s.assets.assets[id] = {
+            id,
+            name: id,
+            file: `static/assets/${id}.jpg`,
+            mime: 'image/jpeg',
+            bytes: 1,
+            width: 10,
+            height: 10,
+            hash: 'x',
+            kind: 'image',
+            createdAt: ''
+          };
         const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
-        const team = about.rootIds.map((id) => about.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'team.grid')!;
+        const team = about.rootIds
+          .map((id) => about.nodes[id] as InstanceNode)
+          .find((n) => s.components[n.definitionId]?.componentId === 'team.grid')!;
         (team.props.people as ListItem[]).forEach((p, i) => (p.portrait = { assetId: portraits[i], alt: `Portrait of ${p.name}` }));
       }
     );
     const team = () => {
       const about = pageAt(session.state, '/about/')!;
-      return about.rootIds.map((id) => about.nodes[id] as InstanceNode).find((n) => session.state.components[n.definitionId]?.componentId === 'team.grid')!;
+      return about.rootIds
+        .map((id) => about.nodes[id] as InstanceNode)
+        .find((n) => session.state.components[n.definitionId]?.componentId === 'team.grid')!;
     };
     const ids = (team().props.people as ListItem[]).map((p) => p.id);
     await run('Rewrite the team bios');
@@ -595,7 +865,9 @@ describe('upsert_page_with_sections', () => {
     const portraits = ['a_p1', 'a_p2', 'a_p3'];
     const teamOf = (s: ProjectState) => {
       const about = pageAt(s, '/about/')!;
-      return about.rootIds.map((id) => about.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'team.grid')!;
+      return about.rootIds
+        .map((id) => about.nodes[id] as InstanceNode)
+        .find((n) => s.components[n.definitionId]?.componentId === 'team.grid')!;
     };
     let ids: string[] = [];
     const { session, run } = await setup(
@@ -614,7 +886,19 @@ describe('upsert_page_with_sections', () => {
       {},
       'business',
       (s) => {
-        for (const id of portraits) s.assets.assets[id] = { id, name: id, file: `static/assets/${id}.jpg`, mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' };
+        for (const id of portraits)
+          s.assets.assets[id] = {
+            id,
+            name: id,
+            file: `static/assets/${id}.jpg`,
+            mime: 'image/jpeg',
+            bytes: 1,
+            width: 10,
+            height: 10,
+            hash: 'x',
+            kind: 'image',
+            createdAt: ''
+          };
         (teamOf(s).props.people as ListItem[]).forEach((p, i) => (p.portrait = { assetId: portraits[i], alt: `Portrait of ${p.name}` }));
       }
     );
@@ -630,13 +914,30 @@ describe('upsert_page_with_sections', () => {
 
   it('updates a fork requested by its definition, not an earlier theme copy of the same section', async () => {
     let forkId = '';
-    const { session, run } = await setup([() => [call('f1', 'upsert_page_with_sections', { slug: 'home', removeOtherSections: true, sections: [{ componentId: forkId, props: { heading: 'The fork' } }] })], () => finish()]);
+    const { session, run } = await setup([
+      () => [
+        call('f1', 'upsert_page_with_sections', {
+          slug: 'home',
+          removeOtherSections: true,
+          sections: [{ componentId: forkId, props: { heading: 'The fork' } }]
+        })
+      ],
+      () => finish()
+    ]);
     const homeId = session.state.site.homePageId;
     const home = () => session.state.pages[homeId];
-    const ctaId = home().rootIds.find((id) => session.state.components[(home().nodes[id] as InstanceNode).definitionId]?.componentId === 'cta.banner')!;
-    const fork = await session.apply({ operations: [{ type: 'component.fork', definitionId: (home().nodes[ctaId] as InstanceNode).definitionId }] }, { label: 'Edit everywhere', source: 'user' });
+    const ctaId = home().rootIds.find(
+      (id) => session.state.components[(home().nodes[id] as InstanceNode).definitionId]?.componentId === 'cta.banner'
+    )!;
+    const fork = await session.apply(
+      { operations: [{ type: 'component.fork', definitionId: (home().nodes[ctaId] as InstanceNode).definitionId }] },
+      { label: 'Edit everywhere', source: 'user' }
+    );
     forkId = (fork.results?.[0] as { definitionId: string }).definitionId;
-    const theme = await session.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: homeId }, index: 0, componentId: 'cta.banner' }] }, { label: 'Add banner', source: 'user' });
+    const theme = await session.apply(
+      { operations: [{ type: 'node.insert', owner: { kind: 'page', id: homeId }, index: 0, componentId: 'cta.banner' }] },
+      { label: 'Add banner', source: 'user' }
+    );
     expect(theme.ok).toBe(true);
     expect(session.state.components[(home().nodes[home().rootIds[0]] as InstanceNode).definitionId].owner).toBe('theme');
 
@@ -649,13 +950,27 @@ describe('upsert_page_with_sections', () => {
   it('gives a fork to the request that names its definition, even after a catalogue request for the same section', async () => {
     let forkId = '';
     const { session, run } = await setup([
-      () => [call('f1', 'upsert_page_with_sections', { slug: 'home', removeOtherSections: true, sections: [{ componentId: 'cta.banner', props: { heading: 'Theme copy' } }, { componentId: forkId, props: { heading: 'The fork' } }] })],
+      () => [
+        call('f1', 'upsert_page_with_sections', {
+          slug: 'home',
+          removeOtherSections: true,
+          sections: [
+            { componentId: 'cta.banner', props: { heading: 'Theme copy' } },
+            { componentId: forkId, props: { heading: 'The fork' } }
+          ]
+        })
+      ],
       () => finish()
     ]);
     const homeId = session.state.site.homePageId;
     const home = () => session.state.pages[homeId];
-    const ctaId = home().rootIds.find((id) => session.state.components[(home().nodes[id] as InstanceNode).definitionId]?.componentId === 'cta.banner')!;
-    const fork = await session.apply({ operations: [{ type: 'component.fork', definitionId: (home().nodes[ctaId] as InstanceNode).definitionId }] }, { label: 'Edit everywhere', source: 'user' });
+    const ctaId = home().rootIds.find(
+      (id) => session.state.components[(home().nodes[id] as InstanceNode).definitionId]?.componentId === 'cta.banner'
+    )!;
+    const fork = await session.apply(
+      { operations: [{ type: 'component.fork', definitionId: (home().nodes[ctaId] as InstanceNode).definitionId }] },
+      { label: 'Edit everywhere', source: 'user' }
+    );
     forkId = (fork.results?.[0] as { definitionId: string }).definitionId;
     await run('A theme banner, then ours');
     const [first, second] = home().rootIds.map((id) => home().nodes[id] as InstanceNode);
@@ -669,7 +984,12 @@ describe('upsert_page_with_sections', () => {
   it('keeps an omitted portrait whose asset has gone missing instead of rejecting the copy edit', async () => {
     const { session, run } = await setup(
       [
-        () => [call('m1', 'upsert_page_with_sections', { slug: 'about', sections: [{ componentId: 'team.grid', props: { people: [{ name: 'Hannah Wells', bio: 'New bio.' }] } }] })],
+        () => [
+          call('m1', 'upsert_page_with_sections', {
+            slug: 'about',
+            sections: [{ componentId: 'team.grid', props: { people: [{ name: 'Hannah Wells', bio: 'New bio.' }] } }]
+          })
+        ],
         (req) => {
           expect(lastResult(req).ok).toBe(true);
           return finish();
@@ -679,21 +999,40 @@ describe('upsert_page_with_sections', () => {
       'business',
       (s) => {
         const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
-        const team = about.rootIds.map((id) => about.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'team.grid')!;
+        const team = about.rootIds
+          .map((id) => about.nodes[id] as InstanceNode)
+          .find((n) => s.components[n.definitionId]?.componentId === 'team.grid')!;
         (team.props.people as ListItem[])[0].portrait = { assetId: 'a_gone', alt: 'Hannah' };
       }
     );
     await run('Rewrite Hannah’s bio');
     const about = pageAt(session.state, '/about/')!;
-    const team = about.rootIds.map((id) => about.nodes[id] as InstanceNode).find((n) => session.state.components[n.definitionId]?.componentId === 'team.grid')!;
-    expect((team.props.people as ListItem[]).map((p) => [p.name, p.bio, p.portrait])).toEqual([['Hannah Wells', 'New bio.', { assetId: 'a_gone', alt: 'Hannah' }]]);
+    const team = about.rootIds
+      .map((id) => about.nodes[id] as InstanceNode)
+      .find((n) => session.state.components[n.definitionId]?.componentId === 'team.grid')!;
+    expect((team.props.people as ListItem[]).map((p) => [p.name, p.bio, p.portrait])).toEqual([
+      ['Hannah Wells', 'New bio.', { assetId: 'a_gone', alt: 'Hannah' }]
+    ]);
   });
 
   it('never fills a link this call cleared, even when its page now has the waiting route', async () => {
     const { session, run } = await setup([
-      () => [call('o1', 'upsert_page_with_sections', { slug: 'offers', title: 'Offers', sections: [{ componentId: 'cta.banner', props: { heading: 'Offer', primaryLink: '/booking/' } }] })],
-      () => [call('o2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: pageAt(session.state, '/offers/')!.id, route: '/booking/' }] })],
-      () => [call('o3', 'upsert_page_with_sections', { slug: 'booking', sections: [{ componentId: 'cta.banner', props: { primaryLink: '' } }] })],
+      () => [
+        call('o1', 'upsert_page_with_sections', {
+          slug: 'offers',
+          title: 'Offers',
+          sections: [{ componentId: 'cta.banner', props: { heading: 'Offer', primaryLink: '/booking/' } }]
+        })
+      ],
+      () => [
+        call('o2', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: pageAt(session.state, '/offers/')!.id, route: '/booking/' }]
+        })
+      ],
+      () => [
+        call('o3', 'upsert_page_with_sections', { slug: 'booking', sections: [{ componentId: 'cta.banner', props: { primaryLink: '' } }] })
+      ],
       () => finish()
     ]);
     await run('Make an offers page, move it to booking and clear its link');
@@ -702,10 +1041,43 @@ describe('upsert_page_with_sections', () => {
   });
 
   it('lets a new link value replace one still waiting, and keeps a waiting link an update leaves out', async () => {
-    const cta = { componentId: 'cta.banner', props: { heading: 'Book', primaryLink: '/booking/', secondaryLabel: 'Later', secondaryLink: '/later/' } };
-    const first = { slug: 'pricing', title: 'Pricing', sections: [{ componentId: 'intro.page', props: { heading: 'Pricing' } }, { componentId: 'pricing.plans', props: { plans: [{ name: 'One', price: '$1', features: 'A', actionLink: '/booking/' }, { name: 'Two', price: '$2', features: 'B', actionLink: '/later/' }] } }, cta] };
+    const cta = {
+      componentId: 'cta.banner',
+      props: { heading: 'Book', primaryLink: '/booking/', secondaryLabel: 'Later', secondaryLink: '/later/' }
+    };
+    const first = {
+      slug: 'pricing',
+      title: 'Pricing',
+      sections: [
+        { componentId: 'intro.page', props: { heading: 'Pricing' } },
+        {
+          componentId: 'pricing.plans',
+          props: {
+            plans: [
+              { name: 'One', price: '$1', features: 'A', actionLink: '/booking/' },
+              { name: 'Two', price: '$2', features: 'B', actionLink: '/later/' }
+            ]
+          }
+        },
+        cta
+      ]
+    };
     // Reordered rows, a new route for One, an omitted link for Two; the banner's first link is cleared and its second omitted.
-    const update = { slug: 'pricing', sections: [{ componentId: 'pricing.plans', props: { plans: [{ name: 'Two', price: '$3' }, { name: 'One', actionLink: '/reserve/' }] } }, { componentId: 'cta.banner', props: { primaryLink: '' } }] };
+    const update = {
+      slug: 'pricing',
+      sections: [
+        {
+          componentId: 'pricing.plans',
+          props: {
+            plans: [
+              { name: 'Two', price: '$3' },
+              { name: 'One', actionLink: '/reserve/' }
+            ]
+          }
+        },
+        { componentId: 'cta.banner', props: { primaryLink: '' } }
+      ]
+    };
     const stub = (slug: string) => ({ slug, title: slug, sections: [{ componentId: 'intro.page', props: { heading: slug } }] });
     const { session, run } = await setup([
       () => [call('p1', 'upsert_page_with_sections', first)],
@@ -732,12 +1104,31 @@ describe('upsert_page_with_sections', () => {
   });
 
   it('connects a link to a page built later, including a link inside a list item', async () => {
-    const pricing = { slug: 'pricing', title: 'Pricing', sections: [{ componentId: 'intro.page', props: { heading: 'Pricing' } }, { componentId: 'pricing.plans', props: { plans: [{ name: 'One', price: '$1', features: 'A', actionLabel: 'Book', actionLink: '/booking/' }] } }] };
+    const pricing = {
+      slug: 'pricing',
+      title: 'Pricing',
+      sections: [
+        { componentId: 'intro.page', props: { heading: 'Pricing' } },
+        {
+          componentId: 'pricing.plans',
+          props: { plans: [{ name: 'One', price: '$1', features: 'A', actionLabel: 'Book', actionLink: '/booking/' }] }
+        }
+      ]
+    };
     const { session, run } = await setup([
       () => [call('p1', 'upsert_page_with_sections', pricing)],
       (req) => {
         expect(lastResult(req).linksWaitingForPages).toEqual(['/booking/']);
-        return [call('p2', 'upsert_page_with_sections', { slug: 'booking', title: 'Booking', sections: [{ componentId: 'intro.page', props: { heading: 'Book' } }, { componentId: 'contact.form', props: { heading: 'Form' } }] })];
+        return [
+          call('p2', 'upsert_page_with_sections', {
+            slug: 'booking',
+            title: 'Booking',
+            sections: [
+              { componentId: 'intro.page', props: { heading: 'Book' } },
+              { componentId: 'contact.form', props: { heading: 'Form' } }
+            ]
+          })
+        ];
       },
       () => finish()
     ]);
@@ -766,7 +1157,11 @@ describe('upsert_page_with_sections', () => {
 
   it('cannot leave a selection-scoped run', async () => {
     let hero = '';
-    const { session, adapter, run } = await setup([() => [call('s1', 'upsert_page_with_sections', services)], () => finish()], { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 });
+    const { session, adapter, run } = await setup([() => [call('s1', 'upsert_page_with_sections', services)], () => finish()], {
+      contextWindowTokens: 8000,
+      toolCalling: 'constrained-json',
+      maxOutputTokens: 2000
+    });
     hero = pageAt(session.state, '/')!.rootIds[0];
     await run('Change this', { owner: { kind: 'page', id: session.state.site.homePageId }, instancePath: [], nodeId: hero });
     expect(pageAt(session.state, '/services/')).toBeUndefined();
@@ -776,18 +1171,47 @@ describe('upsert_page_with_sections', () => {
 
 describe('withStoredFields', () => {
   const schema = catalogueComponent('foundation', 'team.grid')!.properties.people as Extract<PropSchema, { type: 'list' }>;
-  const person = (id: string, name: string, assetId: string) => ({ id, name, role: `${name}'s role`, bio: '', portrait: { assetId, alt: name } });
+  const person = (id: string, name: string, assetId: string) => ({
+    id,
+    name,
+    role: `${name}'s role`,
+    bio: '',
+    portrait: { assetId, alt: name }
+  });
 
   it('lets an id claim its item before a title can, and never matches a repeated or unknown id', () => {
     const stored = [person('i1', 'Hannah', 'a1'), person('i2', 'Marcus', 'a2')];
-    const r = withStoredFields(schema, [{ name: 'Hannah', bio: 'title only' }, { id: 'i1', name: 'Hannah W', bio: 'by id' }, { id: 'i1', name: 'Again' }, { id: 'zz', name: 'Marcus' }], stored);
+    const r = withStoredFields(
+      schema,
+      [
+        { name: 'Hannah', bio: 'title only' },
+        { id: 'i1', name: 'Hannah W', bio: 'by id' },
+        { id: 'i1', name: 'Again' },
+        { id: 'zz', name: 'Marcus' }
+      ],
+      stored
+    );
     expect(r.ids).toEqual([undefined, 'i1', undefined, undefined]);
-    expect(r.items).toEqual([{ name: 'Hannah', bio: 'title only' }, { ...stored[0], name: 'Hannah W', bio: 'by id' }, { name: 'Again' }, { name: 'Marcus' }]);
+    expect(r.items).toEqual([
+      { name: 'Hannah', bio: 'title only' },
+      { ...stored[0], name: 'Hannah W', bio: 'by id' },
+      { name: 'Again' },
+      { name: 'Marcus' }
+    ]);
   });
 
   it('matches a title only when it is unique on both sides', () => {
     const stored = [person('i1', 'Ada', 'a1'), person('i2', 'Bea', 'a2'), person('i3', 'Bea', 'a3')];
-    const r = withStoredFields(schema, [{ name: 'Ada', bio: 'one' }, { name: 'Ada', bio: 'two' }, { name: 'Bea', bio: 'three' }, { name: '  ', bio: 'blank' }], stored);
+    const r = withStoredFields(
+      schema,
+      [
+        { name: 'Ada', bio: 'one' },
+        { name: 'Ada', bio: 'two' },
+        { name: 'Bea', bio: 'three' },
+        { name: '  ', bio: 'blank' }
+      ],
+      stored
+    );
     expect(r.ids).toEqual([undefined, undefined, undefined, undefined]);
     expect(withStoredFields(schema, [{ name: 'Ada', bio: 'one' }], stored).ids).toEqual(['i1']);
   });
@@ -797,15 +1221,18 @@ describe('withStoredFields', () => {
     expect(withStoredFields(schema, [{ id: 'd', name: 'Ada', bio: 'x' }], stored).ids).toEqual([undefined]);
     const r = withStoredFields(schema, [{ name: 'Cy', bio: 'x' }], stored);
     expect(r.ids).toEqual(['i3']);
-    expect((r.items[0] as typeof stored[number]).portrait).toEqual(stored[2].portrait);
-    expect((r.items[0] as typeof stored[number]).portrait).not.toBe(stored[2].portrait);
+    expect((r.items[0] as (typeof stored)[number]).portrait).toEqual(stored[2].portrait);
+    expect((r.items[0] as (typeof stored)[number]).portrait).not.toBe(stored[2].portrait);
   });
 });
 
 describe('update_site_brand', () => {
   it('keeps a deliberate footer label and changes only the number behind it', async () => {
     const { session, run } = await setup(
-      [() => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example', contactPhone: '+1 202 555 0142' })], () => finish()],
+      [
+        () => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example', contactPhone: '+1 202 555 0142' })],
+        () => finish()
+      ],
       {},
       'business',
       (s) => {
@@ -816,28 +1243,51 @@ describe('update_site_brand', () => {
     );
     await run('Our email is bookings@kloof.example and our number is +1 202 555 0142');
     const contact = shellProps(session.state, 'footer').contact as Array<{ label: string; link: LinkValue }>;
-    expect(contact.find((c) => c.link.type === 'tel')).toMatchObject({ label: 'Call reception', link: { type: 'tel', target: '+12025550142' } });
+    expect(contact.find((c) => c.link.type === 'tel')).toMatchObject({
+      label: 'Call reception',
+      link: { type: 'tel', target: '+12025550142' }
+    });
     // A footer label that showed the old address shows the new one.
-    expect(contact.find((c) => c.link.type === 'email')).toMatchObject({ label: 'bookings@kloof.example', link: { type: 'email', target: 'bookings@kloof.example' } });
+    expect(contact.find((c) => c.link.type === 'email')).toMatchObject({
+      label: 'bookings@kloof.example',
+      link: { type: 'email', target: 'bookings@kloof.example' }
+    });
   });
 
   it('keeps a deliberate footer email label too', async () => {
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example' })], () => finish()], {}, 'business', (s) => {
-      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
-      (footer.props.contact as Array<ListItem & { link: LinkValue }>).find((c) => c.link.type === 'email')!.label = 'Email the studio';
-    });
+    const { session, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+        (footer.props.contact as Array<ListItem & { link: LinkValue }>).find((c) => c.link.type === 'email')!.label = 'Email the studio';
+      }
+    );
     await run('Our email is bookings@kloof.example');
     const contact = shellProps(session.state, 'footer').contact as Array<{ label: string; link: LinkValue }>;
-    expect(contact.find((c) => c.link.type === 'email')).toMatchObject({ label: 'Email the studio', link: { type: 'email', target: 'bookings@kloof.example' } });
+    expect(contact.find((c) => c.link.type === 'email')).toMatchObject({
+      label: 'Email the studio',
+      link: { type: 'email', target: 'bookings@kloof.example' }
+    });
   });
 
   it('makes the email and number the site’s own, which the Contact section, its action and the footer show (#1368)', async () => {
-    const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example', contactPhone: '+1 202 555 0142' })], () => finish()], {}, 'business');
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example', contactPhone: '+1 202 555 0142' })],
+        () => finish()
+      ],
+      {},
+      'business'
+    );
     await run('Our email is bookings@kloof.example and our number is +1 202 555 0142');
     const s = session.state;
     expect(s.site.identity).toMatchObject({ email: 'bookings@kloof.example', telephone: '+1 202 555 0142' });
     const page = Object.values(s.pages).find((p) => p.route === '/contact/')!;
-    const section = Object.values(page.nodes).find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'contact.details')!;
+    const section = Object.values(page.nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'contact.details'
+    )!;
     const items = section.props.items as Array<{ value: string; link: LinkValue }>;
     expect(items.slice(0, 2).map((i) => [i.value, i.link])).toEqual([
       ['bookings@kloof.example', { type: 'email', target: 'bookings@kloof.example' }],
@@ -855,9 +1305,14 @@ describe('update_site_brand', () => {
   });
 
   it('follows a footer the design gives its rows, adding none beside them', async () => {
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example' })], () => finish()], {}, 'business', (s) => {
-      delete (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.contact;
-    });
+    const { session, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { contactEmail: 'bookings@kloof.example' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        delete (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.contact;
+      }
+    );
     await run('Our email is bookings@kloof.example');
     const contact = shellProps(session.state, 'footer').contact as Array<{ label: string; link: LinkValue }>;
     expect(contact.map((c) => [c.label, c.link])).toEqual([
@@ -868,10 +1323,18 @@ describe('update_site_brand', () => {
   });
 
   it('says so when only a row’s words follow and its link opens an inbox of the author’s own', async () => {
-    const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { contactEmail: 'office@kloof.example' })], () => finish()], {}, 'business', (s) => {
-      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
-      (footer.props.contact as Array<ListItem & { link: LinkValue }>).find((c) => c.link.type === 'email')!.link = { type: 'email', target: 'tickets@kloof.example' };
-    });
+    const { session, adapter, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { contactEmail: 'office@kloof.example' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+        (footer.props.contact as Array<ListItem & { link: LinkValue }>).find((c) => c.link.type === 'email')!.link = {
+          type: 'email',
+          target: 'tickets@kloof.example'
+        };
+      }
+    );
     await run('Our email is office@kloof.example');
     const r = JSON.parse((adapter.requests[1].items.at(-1) as { content: string }).content);
     expect(r.warnings).toEqual([expect.stringContaining("The footer's email link opens an address of the author's own")]);
@@ -882,13 +1345,23 @@ describe('update_site_brand', () => {
   });
 
   it('leaves a footer email of the author’s own as it is, and says so', async () => {
-    const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { contactEmail: 'office@kloof.example' })], () => finish()], {}, 'business', (s) => {
-      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
-      Object.assign((footer.props.contact as Array<ListItem & { link: LinkValue }>).find((c) => c.link.type === 'email')!, { label: 'Bookings', link: { type: 'email', target: 'tickets@kloof.example' } });
-    });
+    const { session, adapter, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { contactEmail: 'office@kloof.example' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+        Object.assign(
+          (footer.props.contact as Array<ListItem & { link: LinkValue }>).find((c) => c.link.type === 'email')!,
+          { label: 'Bookings', link: { type: 'email', target: 'tickets@kloof.example' } }
+        );
+      }
+    );
     await run('Our email is office@kloof.example');
     const contact = shellProps(session.state, 'footer').contact as Array<{ label: string; link: LinkValue }>;
-    expect(contact.filter((c) => c.link.type === 'email')).toEqual([expect.objectContaining({ label: 'Bookings', link: { type: 'email', target: 'tickets@kloof.example' } })]);
+    expect(contact.filter((c) => c.link.type === 'email')).toEqual([
+      expect.objectContaining({ label: 'Bookings', link: { type: 'email', target: 'tickets@kloof.example' } })
+    ]);
     expect(session.state.site.identity).toMatchObject({ email: 'office@kloof.example' });
     const r = JSON.parse((adapter.requests[1].items.at(-1) as { content: string }).content);
     expect(r.warnings).toEqual([expect.stringContaining("The footer's email link opens an address of the author's own")]);
@@ -896,7 +1369,17 @@ describe('update_site_brand', () => {
 
   it('updates the site, header, footer and derived color tokens together', async () => {
     const { session, run } = await setup([
-      () => [call('b1', 'update_site_brand', { siteName: 'Harbour Plumbing', tagline: 'Fast, honest repairs.', brandColor: '#0b5cad', headingFont: 'Lora', bodyFont: 'DM Sans', contactEmail: 'help@harbour.example', contactPhone: '+1 555 0199' })],
+      () => [
+        call('b1', 'update_site_brand', {
+          siteName: 'Harbour Plumbing',
+          tagline: 'Fast, honest repairs.',
+          brandColor: '#0b5cad',
+          headingFont: 'Lora',
+          bodyFont: 'DM Sans',
+          contactEmail: 'help@harbour.example',
+          contactPhone: '+1 555 0199'
+        })
+      ],
       () => finish()
     ]);
     await run('Rebrand this as Harbour Plumbing');
@@ -909,7 +1392,10 @@ describe('update_site_brand', () => {
     expect(String(footer.copyright)).toContain('Harbour Plumbing');
     expect(String(footer.copyright)).not.toContain('Test Studio');
     const contact = footer.contact as Array<{ label: string; link: LinkValue }>;
-    expect(contact.find((c) => c.link.type === 'email')).toMatchObject({ label: 'help@harbour.example', link: { target: 'help@harbour.example' } });
+    expect(contact.find((c) => c.link.type === 'email')).toMatchObject({
+      label: 'help@harbour.example',
+      link: { target: 'help@harbour.example' }
+    });
     expect(contact.find((c) => c.link.type === 'tel')).toMatchObject({ label: '+1 555 0199', link: { target: '+15550199' } });
     expect(s.tokens.overrides['color.brand']).toBe('#0b5cad');
     // White on-brand text is already the theme's value, so it needs no override.
@@ -922,16 +1408,24 @@ describe('update_site_brand', () => {
   it('keeps a tagline asked for in the same call as a new description the tagline followed (#1882)', async () => {
     const start = createStarterState('business', 'Test Studio', false);
     const was = start.site.description;
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.', tagline: was })], () => finish()]);
+    const { session, run } = await setup([
+      () => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.', tagline: was })],
+      () => finish()
+    ]);
     await run('New description, same tagline');
     expect(session.state.site.description).toBe('Fast, honest repairs across the harbour.');
     expect(shellProps(session.state, 'footer').tagline).toBe(was);
   });
 
   it('keeps the mark on a tagline of the author’s own that a new description comes to match (#1882)', async () => {
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Baked here.', tagline: 'Baked here.' })], () => finish()], {}, 'business', (s) => {
-      (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.tagline = 'Baked here.';
-    });
+    const { session, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { description: 'Baked here.', tagline: 'Baked here.' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.tagline = 'Baked here.';
+      }
+    );
     await run('Use the tagline as the description');
     expect(session.state.site.description).toBe('Baked here.');
     const after = applyOperations(session.state, [{ type: 'site.update', description: 'Bread and pastries.' }]).state;
@@ -940,10 +1434,15 @@ describe('update_site_brand', () => {
 
   it('takes a description too long for the tagline when a tagline of its own comes with it (#1882)', async () => {
     const long = 'Fast, honest plumbing repairs across the whole harbour, day and night.';
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()], {}, 'business', (s) => {
-      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
-      (s.components[footer.definitionId].properties.tagline as { maxLength?: number }).maxLength = 40;
-    });
+    const { session, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+        (s.components[footer.definitionId].properties.tagline as { maxLength?: number }).maxLength = 40;
+      }
+    );
     await run('New description and tagline');
     expect(session.state.site.description).toBe(long);
     expect(shellProps(session.state, 'footer').tagline).toBe('Fast, honest repairs.');
@@ -951,27 +1450,47 @@ describe('update_site_brand', () => {
 
   it('sets the tagline asked for in every footer, a required one too, when a long description comes with it (#1882)', async () => {
     const long = 'Fast, honest plumbing repairs across the whole harbour, day and night.';
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()], {}, 'business', (s) => {
-      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
-      Object.assign(s.components[footer.definitionId].properties.tagline, { maxLength: 40, required: true });
-      // A second placement of the footer, its tagline following the description too.
-      const second = { ...structuredClone(footer), id: 'n_footer_two' };
-      s.site.shell.footer.nodes[second.id] = second;
-      s.site.shell.footer.rootIds.push(second.id);
-    });
+    const { session, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+        Object.assign(s.components[footer.definitionId].properties.tagline, { maxLength: 40, required: true });
+        // A second placement of the footer, its tagline following the description too.
+        const second = { ...structuredClone(footer), id: 'n_footer_two' };
+        s.site.shell.footer.nodes[second.id] = second;
+        s.site.shell.footer.rootIds.push(second.id);
+      }
+    );
     await run('New description and tagline');
     expect(session.state.site.description).toBe(long);
-    const footers = session.state.site.shell.footer.rootIds.map((id) => (session.state.site.shell.footer.nodes[id] as InstanceNode).props.tagline);
+    const footers = session.state.site.shell.footer.rootIds.map(
+      (id) => (session.state.site.shell.footer.nodes[id] as InstanceNode).props.tagline
+    );
     expect(footers).toEqual(['Fast, honest repairs.', 'Fast, honest repairs.']);
   });
 
   it('keeps the mark on a tagline the footer shows from its design when the description comes to match it (#1882)', async () => {
     let shown = '';
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Thoughtful design for homes and small workplaces.', tagline: 'Thoughtful design for homes and small workplaces.' })], () => finish()], {}, 'business', (s) => {
-      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
-      delete footer.props.tagline;
-      shown = String(s.components[footer.definitionId].properties.tagline.default);
-    });
+    const { session, run } = await setup(
+      [
+        () => [
+          call('b1', 'update_site_brand', {
+            description: 'Thoughtful design for homes and small workplaces.',
+            tagline: 'Thoughtful design for homes and small workplaces.'
+          })
+        ],
+        () => finish()
+      ],
+      {},
+      'business',
+      (s) => {
+        const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+        delete footer.props.tagline;
+        shown = String(s.components[footer.definitionId].properties.tagline.default);
+      }
+    );
     expect(shown).toBe('Thoughtful design for homes and small workplaces.');
     await run('Use the footer’s words as the description');
     expect(session.state.site.description).toBe(shown);
@@ -980,13 +1499,19 @@ describe('update_site_brand', () => {
   });
 
   it('carries a new description into the footer’s tagline that showed the old one (#1882)', async () => {
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.' })], () => finish()]);
+    const { session, run } = await setup([
+      () => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.' })],
+      () => finish()
+    ]);
     await run('New description');
     expect(shellProps(session.state, 'footer').tagline).toBe('Fast, honest repairs across the harbour.');
   });
 
   it('refuses a font that is not installed, naming the field, and changes nothing', async () => {
-    const { session, adapter, run } = await setup([() => [call('f1', 'update_site_brand', { siteName: 'Nope', headingFont: 'Comic Sans', brandColor: 'blue' })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [call('f1', 'update_site_brand', { siteName: 'Nope', headingFont: 'Comic Sans', brandColor: 'blue' })],
+      () => finish()
+    ]);
     await run('Rebrand');
     const r = JSON.parse((adapter.requests[1].items.at(-1) as { content: string }).content);
     expect(r.error.details.fields.map((f: { field: string }) => f.field).sort()).toEqual(['brandColor', 'headingFont']);
@@ -996,9 +1521,14 @@ describe('update_site_brand', () => {
   });
 
   it('sets a type scale with a new heading font in one batch, undone in one step', async () => {
-    const { session, adapter, run } = await setup([() => [call('t1', 'update_site_brand', { headingFont: 'Lora', bodyFont: 'DM Sans', typeScale: 'bold-display' })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [call('t1', 'update_site_brand', { headingFont: 'Lora', bodyFont: 'DM Sans', typeScale: 'bold-display' })],
+      () => finish()
+    ]);
     await run('Use Lora for headings, with big bold headlines');
-    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, { enum?: string[] }> };
+    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
+      properties: Record<string, { enum?: string[] }>;
+    };
     expect(schema.properties.typeScale.enum).toEqual([...TYPE_SCALE_CHOICES]);
     const s = session.state;
     expect(String(s.tokens.overrides['font.display'])).toContain('Lora Variable');
@@ -1015,12 +1545,27 @@ describe('update_site_brand', () => {
     expect(session.state.tokens.overrides).toEqual({});
   });
 
-  it("gives an imported font named as a brand font the fallback of its kind (#1490)", async () => {
-    const font = (id: string, family: string, category: 'serif' | 'monospace') => ({ id, name: family, file: `static/assets/${id}-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family, weight: '400', style: 'normal' as const, category } });
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'Source Serif 4', bodyFont: 'ibm plex mono' })], () => finish()], {}, 'business', (s) => {
-      s.assets.assets.serif = font('serif', 'Source Serif 4', 'serif');
-      s.assets.assets.mono = font('mono', 'IBM Plex Mono', 'monospace');
+  it('gives an imported font named as a brand font the fallback of its kind (#1490)', async () => {
+    const font = (id: string, family: string, category: 'serif' | 'monospace') => ({
+      id,
+      name: family,
+      file: `static/assets/${id}-1a2b3c4d.woff2`,
+      mime: 'font/woff2',
+      bytes: 1000,
+      hash: `hash-${id}`,
+      kind: 'font' as const,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      font: { family, weight: '400', style: 'normal' as const, category }
     });
+    const { session, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { headingFont: 'Source Serif 4', bodyFont: 'ibm plex mono' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        s.assets.assets.serif = font('serif', 'Source Serif 4', 'serif');
+        s.assets.assets.mono = font('mono', 'IBM Plex Mono', 'monospace');
+      }
+    );
     await run('Use my serif for headings and my mono for body text');
     expect(session.state.tokens.overrides['font.display']).toBe("'Source Serif 4', Georgia, 'Times New Roman', serif");
     expect(session.state.tokens.overrides['font.body']).toBe("'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace");
@@ -1039,14 +1584,33 @@ describe('update_site_brand', () => {
     const state = createStarterState('business', 'Test', false);
     const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
     const alone = await executeTool('read_project', JSON.stringify({ sections: ['icons'] }), host, 'i1');
-    expect(alone.content).toEqual({ ok: true, revision: 7, icons: Object.keys(ICONS), note: expect.stringContaining('search_assets lists each one that can be an icon with its iconValue') });
-    const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue', 'icons'] }), host, 'i2')).content as { error?: { code: string; message: string } };
+    expect(alone.content).toEqual({
+      ok: true,
+      revision: 7,
+      icons: Object.keys(ICONS),
+      note: expect.stringContaining('search_assets lists each one that can be an icon with its iconValue')
+    });
+    const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue', 'icons'] }), host, 'i2')).content as {
+      error?: { code: string; message: string };
+    };
     expect(mixed.error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/Read icons on its own/) });
-    expect((await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'i3')).content).not.toHaveProperty('icons');
+    expect((await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'i3')).content).not.toHaveProperty(
+      'icons'
+    );
   });
 
   it('lists the uploaded font families with their faces and whether a style uses them, and names them in the system prompt (#2021)', async () => {
-    const face = (id: string, family: string, weight: string) => ({ id, name: `${family} ${weight}`, file: `static/assets/${id}-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family, weight, style: 'normal' as const } });
+    const face = (id: string, family: string, weight: string) => ({
+      id,
+      name: `${family} ${weight}`,
+      file: `static/assets/${id}-1a2b3c4d.woff2`,
+      mime: 'font/woff2',
+      bytes: 1000,
+      hash: `hash-${id}`,
+      kind: 'font' as const,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      font: { family, weight, style: 'normal' as const }
+    });
     const { adapter, run } = await setup([() => [call('p1', 'read_project', {})], () => finish()], {}, 'business', (s) => {
       s.assets.assets.reg = face('reg', 'Brand Sans', '400');
       s.assets.assets.bold = face('bold', 'Brand Sans', '700');
@@ -1056,10 +1620,20 @@ describe('update_site_brand', () => {
     await run('Which fonts did I upload?');
     const fonts = lastResult(adapter.requests[1]).projectFonts;
     expect(fonts).toEqual([
-      { family: 'Brand Sans', faces: [{ assetId: 'reg', weight: '400', style: 'normal' }, { assetId: 'bold', weight: '700', style: 'normal' }], used: true, usedByTokens: ['font.display'] },
+      {
+        family: 'Brand Sans',
+        faces: [
+          { assetId: 'reg', weight: '400', style: 'normal' },
+          { assetId: 'bold', weight: '700', style: 'normal' }
+        ],
+        used: true,
+        usedByTokens: ['font.display']
+      },
       { family: 'Idle Serif', faces: [{ assetId: 'idle', weight: '400', style: 'normal' }], used: false }
     ]);
-    expect(adapter.requests[0].system).toMatch(/these font families are installed: [^.]*Brand Sans, Idle Serif \(Brand Sans, Idle Serif imported into Assets/);
+    expect(adapter.requests[0].system).toMatch(
+      /these font families are installed: [^.]*Brand Sans, Idle Serif \(Brand Sans, Idle Serif imported into Assets/
+    );
   });
 
   describe('the font library’s families (#2284)', () => {
@@ -1072,24 +1646,52 @@ describe('update_site_brand', () => {
           const f = FONT_LIBRARY.find((x) => x.id === id)!;
           // Files the project already has under a name of the author's own: the importer adds nothing and answers with it.
           if (kept[id]) return { ok: true, family: kept[id], stack: projectFontStack(session.state, kept[id]), ops: [] };
-          const asset = { id: `font_${id.replace(/-/g, '_')}`, name: f.name, file: `static/assets/${id}-latin-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: f.name, weight: '400', style: 'normal' as const, category: f.category }, fontSource: { package: f.package, license: 'OFL-1.1', notice: NOTICE } };
+          const asset = {
+            id: `font_${id.replace(/-/g, '_')}`,
+            name: f.name,
+            file: `static/assets/${id}-latin-1a2b3c4d.woff2`,
+            mime: 'font/woff2',
+            bytes: 1000,
+            hash: `hash-${id}`,
+            kind: 'font' as const,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            font: { family: f.name, weight: '400', style: 'normal' as const, category: f.category },
+            fontSource: { package: f.package, license: 'OFL-1.1', notice: NOTICE }
+          };
           const op: EditOperation = { type: 'asset.add', asset };
-          const r = await session.apply({ operations: [op] }, { label: `Add ${f.name}`, source: 'ai', runId, history: false, fontLibrary: true });
-          return r.ok ? { ok: true, family: f.name, stack: projectFontStack(session.state, f.name), ops: [op] } : { ok: false, message: r.error?.message };
+          const r = await session.apply(
+            { operations: [op] },
+            { label: `Add ${f.name}`, source: 'ai', runId, history: false, fontLibrary: true }
+          );
+          return r.ok
+            ? { ok: true, family: f.name, stack: projectFontStack(session.state, f.name), ops: [op] }
+            : { ok: false, message: r.error?.message };
         }
       })
     });
     const holder: { session?: ProjectSession } = {};
-    const withLibrary = (added: string[], kept: Record<string, string> = {}) => ({ fontLibrary: () => fontLibrary(holder.session!, added, kept).fontLibrary() });
+    const withLibrary = (added: string[], kept: Record<string, string> = {}) => ({
+      fontLibrary: () => fontLibrary(holder.session!, added, kept).fontLibrary()
+    });
 
     it('offers the shipped families as brand fonts, adds the ones chosen, and sets the fonts to them, undone in one step', async () => {
       const added: string[] = [];
-      const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'Cormorant Garamond', bodyFont: 'work sans' })], () => finish()], {}, 'business', undefined, withLibrary(added));
+      const { session, adapter, run } = await setup(
+        [() => [call('b1', 'update_site_brand', { headingFont: 'Cormorant Garamond', bodyFont: 'work sans' })], () => finish()],
+        {},
+        'business',
+        undefined,
+        withLibrary(added)
+      );
       holder.session = session;
       await run('Use Cormorant Garamond for headings and Work Sans for body text');
-      const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, { enum?: string[] }> };
+      const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
+        properties: Record<string, { enum?: string[] }>;
+      };
       expect(schema.properties.headingFont.enum).toEqual(expect.arrayContaining(FONT_LIBRARY.map((f) => f.name)));
-      expect(adapter.requests[0].system).toContain(`Choosing one the font library ships adds it with its license: ${FONT_LIBRARY.map((f) => f.name).join(', ')}.`);
+      expect(adapter.requests[0].system).toContain(
+        `Choosing one the font library ships adds it with its license: ${FONT_LIBRARY.map((f) => f.name).join(', ')}.`
+      );
       expect(added).toEqual(['cormorant-garamond', 'work-sans']);
       expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, fontsAdded: ['Cormorant Garamond', 'Work Sans'] });
       const s = session.state;
@@ -1107,69 +1709,90 @@ describe('update_site_brand', () => {
     it.each([
       ['a large model', {} as Partial<ModelCapabilities>],
       ['a small model', { contextWindowTokens: 64_000 } as Partial<ModelCapabilities>]
-    ])('keeps the tools and instructions that stay as they are byte for byte while a run adds a collection, a component and a font, on %s (#2072)', async (_model, caps) => {
-      const promo = { name: 'Promo band', properties: [{ type: 'string', name: 'heading', label: 'Heading', default: 'Visit' }], nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['h'] }, { kind: 'text', id: 'h', tag: 'h2', text: { $prop: 'heading' } }] };
-      // A small model asks for the collection and component tools first (#3863); what is measured starts once it has them.
-      const small = !!caps.contextWindowTokens;
-      const { session, adapter, run } = await setup(
-        [
-          ...(small ? [() => [call('t1', 'request_tools', { groups: ['collections', 'components'] })]] : []),
-          () => [call('c1', 'define_collection', { action: 'create', collectionId: 'team', name: 'Team', kind: 'structured' })],
-          () => [call('m1', 'upsert_managed_component', promo)],
-          () => [call('b1', 'update_site_brand', { headingFont: 'Work Sans' })],
-          () => finish()
-        ],
-        caps,
-        'business',
-        undefined,
-        withLibrary([])
-      );
-      holder.session = session;
-      await run('Add a Team collection and a promo band component, and use Work Sans for headings');
-      expect(adapter.requests).toHaveLength(small ? 5 : 4);
-      const requests = adapter.requests.slice(small ? 1 : 0);
-      expect(lastResult(requests[3])).toMatchObject({ ok: true });
-      const [first] = requests;
-      // The page tool, which types each component and collection the site has, and the brand tool, which lists its
-      // fonts, come after the tools that stay as they are.
-      const names = first.tools.map((t) => t.name);
-      if (caps.contextWindowTokens) {
-        // A small model's tools keep their own order, the page tool first: it reaches for what comes first.
-        for (const r of requests) expect(r.stableTools).toBeUndefined();
-        expect(names[0]).toBe('upsert_page_with_sections');
-      } else {
-        expect(first.stableTools).toBeGreaterThan(5);
-        expect(names.slice(first.stableTools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand']));
-        expect(names.slice(0, first.stableTools)).toEqual(expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry']));
-        for (const r of requests.slice(1)) {
-          expect(r.stableTools).toBe(first.stableTools);
-          expect(JSON.stringify(r.tools.slice(0, r.stableTools))).toBe(JSON.stringify(first.tools.slice(0, first.stableTools)));
+    ])(
+      'keeps the tools and instructions that stay as they are byte for byte while a run adds a collection, a component and a font, on %s (#2072)',
+      async (_model, caps) => {
+        const promo = {
+          name: 'Promo band',
+          properties: [{ type: 'string', name: 'heading', label: 'Heading', default: 'Visit' }],
+          nodes: [
+            { kind: 'element', id: 'root', tag: 'section', children: ['h'] },
+            { kind: 'text', id: 'h', tag: 'h2', text: { $prop: 'heading' } }
+          ]
+        };
+        // A small model asks for the collection and component tools first (#3863); what is measured starts once it has them.
+        const small = !!caps.contextWindowTokens;
+        const { session, adapter, run } = await setup(
+          [
+            ...(small ? [() => [call('t1', 'request_tools', { groups: ['collections', 'components'] })]] : []),
+            () => [call('c1', 'define_collection', { action: 'create', collectionId: 'team', name: 'Team', kind: 'structured' })],
+            () => [call('m1', 'upsert_managed_component', promo)],
+            () => [call('b1', 'update_site_brand', { headingFont: 'Work Sans' })],
+            () => finish()
+          ],
+          caps,
+          'business',
+          undefined,
+          withLibrary([])
+        );
+        holder.session = session;
+        await run('Add a Team collection and a promo band component, and use Work Sans for headings');
+        expect(adapter.requests).toHaveLength(small ? 5 : 4);
+        const requests = adapter.requests.slice(small ? 1 : 0);
+        expect(lastResult(requests[3])).toMatchObject({ ok: true });
+        const [first] = requests;
+        // The page tool, which types each component and collection the site has, and the brand tool, which lists its
+        // fonts, come after the tools that stay as they are.
+        const names = first.tools.map((t) => t.name);
+        if (caps.contextWindowTokens) {
+          // A small model's tools keep their own order, the page tool first: it reaches for what comes first.
+          for (const r of requests) expect(r.stableTools).toBeUndefined();
+          expect(names[0]).toBe('upsert_page_with_sections');
+        } else {
+          expect(first.stableTools).toBeGreaterThan(5);
+          expect(names.slice(first.stableTools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand']));
+          expect(names.slice(0, first.stableTools)).toEqual(
+            expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry'])
+          );
+          for (const r of requests.slice(1)) {
+            expect(r.stableTools).toBe(first.stableTools);
+            expect(JSON.stringify(r.tools.slice(0, r.stableTools))).toBe(JSON.stringify(first.tools.slice(0, first.stableTools)));
+          }
+        }
+        for (const r of requests.slice(1)) expect(r.system.slice(0, r.stableSystem)).toBe(first.system.slice(0, first.stableSystem));
+        // What changed did change, after those parts: the page tool can place the new component, and the instructions
+        // name the font the run added.
+        const page = (r: (typeof requests)[number]) =>
+          JSON.stringify(r.tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters);
+        const id = Object.values(session.state.components).find((d) => d.name === 'Promo band')!.id;
+        expect(page(first)).not.toContain(id);
+        expect(page(requests[3])).toContain(id);
+        expect(first.stableSystem).toBeGreaterThan(2000);
+        // The first collection brings its order and term tools, which the instructions name after their own part.
+        expect(first.system).not.toContain('reorder_collection_entries puts entries first');
+        expect(requests[1].system.slice(requests[1].stableSystem)).toContain('reorder_collection_entries puts entries first');
+        expect(requests[1].system.slice(requests[1].stableSystem)).toContain('update_archive_seo sets a collection index');
+        // A large model's instructions name the fonts, after their own part; a small model's name none.
+        if (caps.contextWindowTokens) for (const r of requests) expect(r.system).not.toMatch(/these font families are installed/);
+        else {
+          expect(first.system.slice(first.stableSystem)).not.toContain('Work Sans imported into Assets');
+          expect(requests[3].system.slice(requests[3].stableSystem)).toMatch(
+            /these font families are installed: [^.]*Work Sans \(Work Sans imported into Assets/
+          );
+          expect(first.system.slice(0, first.stableSystem)).not.toMatch(/these font families are installed/);
         }
       }
-      for (const r of requests.slice(1)) expect(r.system.slice(0, r.stableSystem)).toBe(first.system.slice(0, first.stableSystem));
-      // What changed did change, after those parts: the page tool can place the new component, and the instructions
-      // name the font the run added.
-      const page = (r: (typeof requests)[number]) => JSON.stringify(r.tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters);
-      const id = Object.values(session.state.components).find((d) => d.name === 'Promo band')!.id;
-      expect(page(first)).not.toContain(id);
-      expect(page(requests[3])).toContain(id);
-      expect(first.stableSystem).toBeGreaterThan(2000);
-      // The first collection brings its order and term tools, which the instructions name after their own part.
-      expect(first.system).not.toContain('reorder_collection_entries puts entries first');
-      expect(requests[1].system.slice(requests[1].stableSystem)).toContain('reorder_collection_entries puts entries first');
-      expect(requests[1].system.slice(requests[1].stableSystem)).toContain('update_archive_seo sets a collection index');
-      // A large model's instructions name the fonts, after their own part; a small model's name none.
-      if (caps.contextWindowTokens) for (const r of requests) expect(r.system).not.toMatch(/these font families are installed/);
-      else {
-        expect(first.system.slice(first.stableSystem)).not.toContain('Work Sans imported into Assets');
-        expect(requests[3].system.slice(requests[3].stableSystem)).toMatch(/these font families are installed: [^.]*Work Sans \(Work Sans imported into Assets/);
-        expect(first.system.slice(0, first.stableSystem)).not.toMatch(/these font families are installed/);
-      }
-    });
+    );
 
     it('adds nothing when anything else in the call is refused', async () => {
       const added: string[] = [];
-      const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'Outfit', brandColor: 'blue' })], () => finish()], {}, 'business', undefined, withLibrary(added));
+      const { session, adapter, run } = await setup(
+        [() => [call('b1', 'update_site_brand', { headingFont: 'Outfit', brandColor: 'blue' })], () => finish()],
+        {},
+        'business',
+        undefined,
+        withLibrary(added)
+      );
       holder.session = session;
       await run('Outfit headings, blue brand');
       expect(lastResult(adapter.requests[1]).error.details.fields.map((f: { field: string }) => f.field)).toEqual(['brandColor']);
@@ -1181,14 +1804,36 @@ describe('update_site_brand', () => {
       const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'Outfit' })], () => finish()]);
       await run('Outfit headings');
       const r = lastResult(adapter.requests[1]);
-      expect(r.error.details.fields).toEqual([{ field: 'headingFont', message: 'Outfit is in the font library but not in this project yet, and this request cannot add fonts. Choose an installed font, or ask the user to add Outfit from the font picker in Site styles.' }]);
+      expect(r.error.details.fields).toEqual([
+        {
+          field: 'headingFont',
+          message:
+            'Outfit is in the font library but not in this project yet, and this request cannot add fonts. Choose an installed font, or ask the user to add Outfit from the font picker in Site styles.'
+        }
+      ]);
       expect(session.state.tokens.overrides).toEqual({});
     });
 
     it('sets a font to the name the project already gives the family’s files, and says only what it added', async () => {
       const added: string[] = [];
-      const face = { id: 'house', name: 'House Serif', file: 'static/assets/house-1a2b3c4d.woff2', mime: 'font/woff2', bytes: 1000, hash: 'hash-house', kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'House Serif', weight: '400', style: 'normal' as const, category: 'serif' as const } };
-      const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'EB Garamond', bodyFont: 'Manrope' })], () => finish()], {}, 'business', (s) => void (s.assets.assets.house = face), withLibrary(added, { 'eb-garamond': 'House Serif' }));
+      const face = {
+        id: 'house',
+        name: 'House Serif',
+        file: 'static/assets/house-1a2b3c4d.woff2',
+        mime: 'font/woff2',
+        bytes: 1000,
+        hash: 'hash-house',
+        kind: 'font' as const,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        font: { family: 'House Serif', weight: '400', style: 'normal' as const, category: 'serif' as const }
+      };
+      const { session, adapter, run } = await setup(
+        [() => [call('b1', 'update_site_brand', { headingFont: 'EB Garamond', bodyFont: 'Manrope' })], () => finish()],
+        {},
+        'business',
+        (s) => void (s.assets.assets.house = face),
+        withLibrary(added, { 'eb-garamond': 'House Serif' })
+      );
       holder.session = session;
       await run('EB Garamond headings, Manrope body');
       expect(added).toEqual(['eb-garamond', 'manrope']);
@@ -1198,7 +1843,21 @@ describe('update_site_brand', () => {
 
     it('adds nothing for a batch sent on an old revision', async () => {
       const added: string[] = [];
-      const { session, adapter, run } = await setup([() => [call('a1', 'apply_operations', { expectedRevision: session.revision - 1, operations: [{ type: 'token.set', tokenId: 'font.body', value: "'Outfit', sans-serif" }] })], () => finish()], {}, 'business', undefined, withLibrary(added));
+      const { session, adapter, run } = await setup(
+        [
+          () => [
+            call('a1', 'apply_operations', {
+              expectedRevision: session.revision - 1,
+              operations: [{ type: 'token.set', tokenId: 'font.body', value: "'Outfit', sans-serif" }]
+            })
+          ],
+          () => finish()
+        ],
+        {},
+        'business',
+        undefined,
+        withLibrary(added)
+      );
       holder.session = session;
       await run('Outfit body text');
       expect(lastResult(adapter.requests[1]).error).toMatchObject({ code: 'STALE_REVISION' });
@@ -1211,7 +1870,15 @@ describe('update_site_brand', () => {
       const holderRev: { at?: number } = {};
       const { session, adapter, run } = await setup(
         [
-          () => [call('a1', 'apply_operations', { expectedRevision: holderRev.at, operations: [{ type: 'token.set', tokenId: 'font.body', value: "'JetBrains Mono', ui-monospace, monospace" }, { type: 'token.create', group: 'font', label: 'Arabic', value: "system-ui, 'Noto Naskh Arabic', serif" }] })],
+          () => [
+            call('a1', 'apply_operations', {
+              expectedRevision: holderRev.at,
+              operations: [
+                { type: 'token.set', tokenId: 'font.body', value: "'JetBrains Mono', ui-monospace, monospace" },
+                { type: 'token.create', group: 'font', label: 'Arabic', value: "system-ui, 'Noto Naskh Arabic', serif" }
+              ]
+            })
+          ],
           () => finish()
         ],
         {},
@@ -1225,32 +1892,60 @@ describe('update_site_brand', () => {
       expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, fontsAdded: ['JetBrains Mono', 'Noto Naskh Arabic'] });
       expect(added).toEqual(['jetbrains-mono', 'noto-naskh-arabic']);
       expect(session.state.tokens.overrides['font.body']).toBe("'JetBrains Mono', ui-monospace, monospace");
-      expect(Object.values(session.state.assets.assets).filter((a) => a.kind === 'font').map((a) => a.font!.family).sort()).toEqual(['JetBrains Mono', 'Noto Naskh Arabic']);
+      expect(
+        Object.values(session.state.assets.assets)
+          .filter((a) => a.kind === 'font')
+          .map((a) => a.font!.family)
+          .sort()
+      ).toEqual(['JetBrains Mono', 'Noto Naskh Arabic']);
     });
   });
 
-  it("keeps the fallback an author chose for an imported font the brand names again (#1490)", async () => {
-    const lora = { id: 'lora', name: 'Lora', file: 'static/assets/lora-1a2b3c4d.woff2', mime: 'font/woff2', bytes: 1000, hash: 'hash-lora', kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Lora', weight: '400', style: 'normal' as const } };
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { siteName: 'Renamed', bodyFont: 'Lora' })], () => finish()], {}, 'business', (s) => {
-      s.assets.assets.lora = lora;
-      s.tokens.overrides['font.body'] = "'Lora', Georgia, 'Times New Roman', serif";
-    });
+  it('keeps the fallback an author chose for an imported font the brand names again (#1490)', async () => {
+    const lora = {
+      id: 'lora',
+      name: 'Lora',
+      file: 'static/assets/lora-1a2b3c4d.woff2',
+      mime: 'font/woff2',
+      bytes: 1000,
+      hash: 'hash-lora',
+      kind: 'font' as const,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      font: { family: 'Lora', weight: '400', style: 'normal' as const }
+    };
+    const { session, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { siteName: 'Renamed', bodyFont: 'Lora' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        s.assets.assets.lora = lora;
+        s.tokens.overrides['font.body'] = "'Lora', Georgia, 'Times New Roman', serif";
+      }
+    );
     await run('Rename the site and keep Lora for body text');
     expect(session.state.site.name).toBe('Renamed');
     expect(session.state.tokens.overrides['font.body']).toBe("'Lora', Georgia, 'Times New Roman', serif");
   });
 
   it("still gives a built-in font named again its own stack, whatever the style's fallback was", async () => {
-    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { bodyFont: 'Lora' })], () => finish()], {}, 'business', (s) => {
-      s.tokens.overrides['font.body'] = "'Lora Variable', sans-serif";
-    });
+    const { session, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { bodyFont: 'Lora' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        s.tokens.overrides['font.body'] = "'Lora Variable', sans-serif";
+      }
+    );
     await run('Use Lora for body text');
     expect(session.state.tokens.overrides['font.body']).not.toBe("'Lora Variable', sans-serif");
     expect(String(session.state.tokens.overrides['font.body'])).toMatch(/^'Lora Variable', .*serif$/);
   });
 
   it('refuses a type scale it does not have, naming the field, and changes nothing', async () => {
-    const { session, adapter, run } = await setup([() => [call('t1', 'update_site_brand', { headingFont: 'Lora', typeScale: 'huge' })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [call('t1', 'update_site_brand', { headingFont: 'Lora', typeScale: 'huge' })],
+      () => finish()
+    ]);
     await run('Make the type huge');
     const r = lastResult(adapter.requests[1]);
     expect(r.error.code).toBe('INVALID_ARGUMENT');
@@ -1260,10 +1955,22 @@ describe('update_site_brand', () => {
   });
 
   it('refuses a type scale it cannot apply whole, naming the style, and changes nothing else in the call', async () => {
-    const { session, adapter, run } = await setup([() => [call('t1', 'update_site_brand', { siteName: 'Kept Out', headingFont: 'Lora', typeScale: 'compact' })], () => finish()], {}, 'business', (s) => {
-      // A letter case the engine refuses, as a hand-edited document could hold.
-      s.tokens.overrides['text.h3'] = { family: { token: 'font.body' }, size: '1.2rem', lineHeight: '1.35', weight: 600, tracking: '0em', transform: 'full-width' };
-    });
+    const { session, adapter, run } = await setup(
+      [() => [call('t1', 'update_site_brand', { siteName: 'Kept Out', headingFont: 'Lora', typeScale: 'compact' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        // A letter case the engine refuses, as a hand-edited document could hold.
+        s.tokens.overrides['text.h3'] = {
+          family: { token: 'font.body' },
+          size: '1.2rem',
+          lineHeight: '1.35',
+          weight: 600,
+          tracking: '0em',
+          transform: 'full-width'
+        };
+      }
+    );
     const before = structuredClone(session.state.tokens);
     await run('Rename the site and tighten the type');
     const r = lastResult(adapter.requests[1]);
@@ -1277,12 +1984,17 @@ describe('update_site_brand', () => {
   it("switches a small model's site to another theme with a new brand color, in one undoable step (#391)", async () => {
     const small = { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'native' as const };
     // Test Mono comes with the second theme only: the rest of the call is worked out against the theme it switches to.
-    const { session, adapter, run } = await setup([() => [call('t1', 'update_site_brand', { theme: 'modern', brandColor: '#0f766e', headingFont: 'Test Mono' })], () => finish()], small);
+    const { session, adapter, run } = await setup(
+      [() => [call('t1', 'update_site_brand', { theme: 'modern', brandColor: '#0f766e', headingFont: 'Test Mono' })], () => finish()],
+      small
+    );
     const before = structuredClone(session.state);
     const { result } = await run('Make the site look like a modern software product, in teal');
     // A small site run ends with its one macro call, at the context limit: kept, and partial.
     expect(result?.status).toBe('partial');
-    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, { enum?: string[]; description?: string }> };
+    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
+      properties: Record<string, { enum?: string[]; description?: string }>;
+    };
     // The shipped themes it can switch to, each described so the model can choose.
     expect(schema.properties.theme.enum).toEqual(['modern']);
     expect(schema.properties.theme.description).toContain('modern: Geometric and crisp');
@@ -1307,9 +2019,17 @@ describe('update_site_brand', () => {
 
   it('re-colors the whole site from a brand color and a palette mood in one undoable call, every pair readable (#357)', async () => {
     const small = { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'native' as const };
-    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'tinted' })], () => finish()], small);
+    const { session, adapter, run } = await setup(
+      [() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'tinted' })], () => finish()],
+      small
+    );
     const before = structuredClone(session.state.tokens);
-    const expected = harmonizePalette({ brand: '#1e3a5f', mood: 'tinted', tokens: effectiveTokens(session.state), pairs: getTheme('foundation').contrastPairs! });
+    const expected = harmonizePalette({
+      brand: '#1e3a5f',
+      mood: 'tinted',
+      tokens: effectiveTokens(session.state),
+      pairs: getTheme('foundation').contrastPairs!
+    });
     const { result } = await run('Rebrand the site in navy, with matching backgrounds');
     // A small model re-skins the site in its one call: the call lands as one change, and the 8,000-token run stops
     // after it at the context limit, as every small site run does, with the change kept and undoable.
@@ -1317,12 +2037,25 @@ describe('update_site_brand', () => {
     expect(result).toMatchObject({ canUndo: true, error: 'context limit' });
     expect(adapter.requests).toHaveLength(1);
     expect(session.revision).toBe(1);
-    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, { enum?: string[]; description?: string }> };
+    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
+      properties: Record<string, { enum?: string[]; description?: string }>;
+    };
     expect(schema.properties.paletteMood.enum).toEqual([...PALETTE_MOODS]);
     expect(schema.properties.paletteMood.description).toContain('tinted: brand-tinted');
     const s = session.state;
     // The warm-stone grounds and every other role now come from the navy, not only the four brand colors.
-    for (const id of ['color.brand', 'color.background', 'color.surface', 'color.surface-alt', 'color.border', 'color.muted', 'color.brand-strong', 'color.inverse', 'color.accent', 'color.text']) {
+    for (const id of [
+      'color.brand',
+      'color.background',
+      'color.surface',
+      'color.surface-alt',
+      'color.border',
+      'color.muted',
+      'color.brand-strong',
+      'color.inverse',
+      'color.accent',
+      'color.text'
+    ]) {
       expect(s.tokens.overrides[id], id).toBe(expected.values[id as keyof typeof expected.values]);
     }
     expect(unreadable(s)).toEqual([]);
@@ -1333,63 +2066,116 @@ describe('update_site_brand', () => {
 
   it("makes the palette from the site's own brand when only a mood is sent, against the theme switched to in the same call", async () => {
     // The site's brand follows a color of its own, which the palette keeps following.
-    const { session, run } = await setup([() => [call('p1', 'update_site_brand', { theme: 'modern', paletteMood: 'warm' })], () => finish()], {}, 'business', (s) => {
-      s.tokens.custom.push({ id: 'color.custom-sea', label: 'Sea', group: 'color', value: '#0f766e' });
-      s.tokens.overrides['color.brand'] = { token: 'color.custom-sea' };
-    });
+    const { session, run } = await setup(
+      [() => [call('p1', 'update_site_brand', { theme: 'modern', paletteMood: 'warm' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        s.tokens.custom.push({ id: 'color.custom-sea', label: 'Sea', group: 'color', value: '#0f766e' });
+        s.tokens.overrides['color.brand'] = { token: 'color.custom-sea' };
+      }
+    );
     const switched = applyOperations(session.state, [{ type: 'theme.apply', themeId: 'modern' }]).state;
     expect(effectiveTokens(switched).find((t) => t.id === 'color.brand')?.value).toEqual({ token: 'color.custom-sea' });
     await run('Switch to the software look, with warm backgrounds');
     const s = session.state;
     expect(s.site.themeId).toBe('modern');
     expect(s.tokens.overrides['color.brand']).toEqual({ token: 'color.custom-sea' });
-    const expected = harmonizePalette({ brand: '#0f766e', mood: 'warm', tokens: effectiveTokens(switched), pairs: getTheme('modern').contrastPairs! });
-    for (const id of ['color.background', 'color.brand-strong', 'color.inverse', 'color.accent'] as const) expect(s.tokens.overrides[id], id).toBe(expected.values[id]);
+    const expected = harmonizePalette({
+      brand: '#0f766e',
+      mood: 'warm',
+      tokens: effectiveTokens(switched),
+      pairs: getTheme('modern').contrastPairs!
+    });
+    for (const id of ['color.background', 'color.brand-strong', 'color.inverse', 'color.accent'] as const)
+      expect(s.tokens.overrides[id], id).toBe(expected.values[id]);
     expect(unreadable(s)).toEqual([]);
   });
 
   it('keeps an accent sent with the mood, gives a brand that only reads on dark grounds a dark page, and says so', async () => {
-    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { brandColor: '#f5c518', accentColor: '#E9A23B', paletteMood: 'neutral' })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [call('p1', 'update_site_brand', { brandColor: '#f5c518', accentColor: '#E9A23B', paletteMood: 'neutral' })],
+      () => finish()
+    ]);
     await run('Make it yellow');
     const s = session.state;
     expect(s.tokens.overrides['color.brand']).toBe('#f5c518');
     expect(s.tokens.overrides['color.accent']).toBe('#e9a23b');
     expect(s.tokens.overrides['color.on-brand']).toBe('#14181a');
     expect(unreadable(s)).toEqual([]);
-    expect(lastResult(adapter.requests[1]).warnings).toEqual(["With #f5c518, this theme's colors read only on dark backgrounds, so the site's backgrounds are now dark."]);
+    expect(lastResult(adapter.requests[1]).warnings).toEqual([
+      "With #f5c518, this theme's colors read only on dark backgrounds, so the site's backgrounds are now dark."
+    ]);
   });
 
   it('moves a brand no page can carry as text the least it must, and says which way', async () => {
-    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { theme: 'modern', brandColor: '#747474', paletteMood: 'tinted' })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [call('p1', 'update_site_brand', { theme: 'modern', brandColor: '#747474', paletteMood: 'tinted' })],
+      () => finish()
+    ]);
     const switched = applyOperations(session.state, [{ type: 'theme.apply', themeId: 'modern' }]).state;
-    const expected = harmonizePalette({ brand: '#747474', mood: 'tinted', tokens: effectiveTokens(switched), pairs: getTheme('modern').contrastPairs! });
+    const expected = harmonizePalette({
+      brand: '#747474',
+      mood: 'tinted',
+      tokens: effectiveTokens(switched),
+      pairs: getTheme('modern').contrastPairs!
+    });
     expect(expected.adjusted).toBe(true);
     await run('Grey brand please');
     const s = session.state;
     expect(s.tokens.overrides['color.brand']).toBe(expected.brand);
     expect(unreadable(s)).toEqual([]);
     const way = parseInt(expected.brand.slice(1, 3), 16) > 0x74 ? 'lighter' : 'darker';
-    expect(lastResult(adapter.requests[1]).warnings[0]).toBe(`#747474 was made ${way} (${expected.brand}) so brand-colored links stay readable on the page, cards and sections; no page color can carry it as it was.`);
+    expect(lastResult(adapter.requests[1]).warnings[0]).toBe(
+      `#747474 was made ${way} (${expected.brand}) so brand-colored links stay readable on the page, cards and sections; no page color can carry it as it was.`
+    );
   });
 
   it('refuses a mood the tool does not offer, and a brand it cannot read, changing nothing', async () => {
-    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { siteName: 'Kept Out', paletteMood: 'pastel' })], () => [call('p2', 'update_site_brand', { siteName: 'Kept Out', paletteMood: 'neutral' })], () => finish()], {}, 'business', (s) => {
-      s.tokens.overrides['color.brand'] = 'var(--brand-from-somewhere)';
-    });
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('p1', 'update_site_brand', { siteName: 'Kept Out', paletteMood: 'pastel' })],
+        () => [call('p2', 'update_site_brand', { siteName: 'Kept Out', paletteMood: 'neutral' })],
+        () => finish()
+      ],
+      {},
+      'business',
+      (s) => {
+        s.tokens.overrides['color.brand'] = 'var(--brand-from-somewhere)';
+      }
+    );
     const before = structuredClone(session.state.tokens);
     await run('Recolor it');
     expect(JSON.stringify(lastResult(adapter.requests[1]))).toContain('paletteMood');
-    expect(lastResult(adapter.requests[2]).error.details.fields).toEqual([expect.objectContaining({ field: 'brandColor', message: expect.stringContaining('cannot be read') })]);
+    expect(lastResult(adapter.requests[2]).error.details.fields).toEqual([
+      expect.objectContaining({ field: 'brandColor', message: expect.stringContaining('cannot be read') })
+    ]);
     expect(session.state.site.name).toBe('Test Studio');
     expect(session.state.tokens).toEqual(before);
   });
 
   it('refuses an accent no dark section can carry, with the theme switch and rename in the same call, changing nothing', async () => {
-    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { theme: 'modern', siteName: 'Kept Out', brandColor: '#1e3a5f', accentColor: '#000000', paletteMood: 'neutral' })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [
+        call('p1', 'update_site_brand', {
+          theme: 'modern',
+          siteName: 'Kept Out',
+          brandColor: '#1e3a5f',
+          accentColor: '#000000',
+          paletteMood: 'neutral'
+        })
+      ],
+      () => finish()
+    ]);
     const before = structuredClone(session.state);
     await run('Navy with a black accent');
     expect(lastResult(adapter.requests[1]).error.details.fields).toEqual([
-      expect.objectContaining({ field: 'accentColor', message: expect.stringMatching(/^no neutral palette keeps accent labels in dark sections.* readable in this theme with this accent color; send a lighter accentColor, or leave it out and one is made$/) })
+      expect.objectContaining({
+        field: 'accentColor',
+        message: expect.stringMatching(
+          /^no neutral palette keeps accent labels in dark sections.* readable in this theme with this accent color; send a lighter accentColor, or leave it out and one is made$/
+        )
+      })
     ]);
     expect(session.state.site).toEqual(before.site);
     expect(session.state.tokens).toEqual(before.tokens);
@@ -1397,11 +2183,16 @@ describe('update_site_brand', () => {
 
   it('keeps a dark palette visitors see showing what it did, and says how to remake it from the new colors', async () => {
     // A dark palette whose brand shows the light one: a pastel that reads on its dark grounds.
-    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral' })], () => finish()], {}, 'business', (s) => {
-      s.tokens.overrides['color.brand'] = '#a7c7e7';
-      Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
-      delete s.tokens.darkOverrides!['color.brand'];
-    });
+    const { session, adapter, run } = await setup(
+      [() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        s.tokens.overrides['color.brand'] = '#a7c7e7';
+        Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
+        delete s.tokens.darkOverrides!['color.brand'];
+      }
+    );
     const colors = (s: ProjectState) => effectiveTokens(s, 'dark').filter((t) => t.group === 'color');
     const darkBefore = colors(session.state);
     const failingBefore = unreadable(session.state, 'dark');
@@ -1411,18 +2202,30 @@ describe('update_site_brand', () => {
     expect(session.state.tokens.darkOverrides!['color.brand']).toBe('#a7c7e7');
     expect(colors(session.state)).toEqual(darkBefore);
     expect(unreadable(session.state, 'dark')).toEqual(failingBefore);
-    expect(lastResult(adapter.requests[1]).warnings).toEqual(['The dark palette kept its colors. regenerateDarkPalette: true makes the dark colors again from the new palette.']);
+    expect(lastResult(adapter.requests[1]).warnings).toEqual([
+      'The dark palette kept its colors. regenerateDarkPalette: true makes the dark colors again from the new palette.'
+    ]);
     await session.undo();
     expect(session.state.tokens.darkOverrides!['color.brand']).toBeUndefined();
   });
 
   it('names the dark pairs that newly fail when a theme switch in the same call brings pairs of its own', async () => {
     // A dark palette that reads in Foundation: the grey palette, whose brand the second theme's eyebrow pill cannot carry.
-    const grey = harmonizePalette({ brand: '#777777', mood: 'neutral', tokens: getTheme('foundation').tokens, pairs: getTheme('foundation').contrastPairs! });
-    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { theme: 'modern', brandColor: '#1e3a5f', paletteMood: 'neutral' })], () => finish()], {}, 'business', (s) => {
-      Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
-      s.tokens.darkOverrides = { ...grey.values };
+    const grey = harmonizePalette({
+      brand: '#777777',
+      mood: 'neutral',
+      tokens: getTheme('foundation').tokens,
+      pairs: getTheme('foundation').contrastPairs!
     });
+    const { session, adapter, run } = await setup(
+      [() => [call('p1', 'update_site_brand', { theme: 'modern', brandColor: '#1e3a5f', paletteMood: 'neutral' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
+        s.tokens.darkOverrides = { ...grey.values };
+      }
+    );
     expect(unreadable(session.state, 'dark')).toEqual([]);
     await run('Software look in navy');
     expect(session.state.site.themeId).toBe('modern');
@@ -1444,7 +2247,10 @@ describe('update_site_brand', () => {
   };
 
   it('turns on a dark palette with a header switch, made from the new colors sent in the same call (#1950)', async () => {
-    const { session, adapter, run } = await setup([() => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'toggle' })], () => finish()], { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 });
+    const { session, adapter, run } = await setup(
+      [() => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'toggle' })], () => finish()],
+      { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 }
+    );
     expect(session.state.tokens.colorSchemeMode).toBeUndefined();
     const brandBefore = effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value;
     await run('Navy, with a dark mode switch');
@@ -1460,10 +2266,18 @@ describe('update_site_brand', () => {
   });
 
   it('remakes a dark palette of its own from the new colors when asked, pinning nothing (#1950)', async () => {
-    const { session, adapter, run } = await setup([() => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', regenerateDarkPalette: true })], () => finish()], {}, 'business', (s) => {
-      Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
-      s.tokens.darkOverrides!['color.background'] = '#000000';
-    });
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', regenerateDarkPalette: true })],
+        () => finish()
+      ],
+      {},
+      'business',
+      (s) => {
+        Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
+        s.tokens.darkOverrides!['color.background'] = '#000000';
+      }
+    );
     const brandBefore = effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value;
     await run('Navy, and remake the dark colors');
     expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
@@ -1476,7 +2290,12 @@ describe('update_site_brand', () => {
 
   it('turns the dark palette off, and refuses a remake on a site left with one palette, changing nothing (#1950)', async () => {
     const { session, adapter, run } = await setup(
-      [() => [call('d1', 'update_site_brand', { siteName: 'Kept Out', colorScheme: 'single', regenerateDarkPalette: true })], () => [call('d2', 'update_site_brand', { colorScheme: 'single' })], () => [call('d3', 'update_site_brand', { colorScheme: 'system' })], () => finish()],
+      [
+        () => [call('d1', 'update_site_brand', { siteName: 'Kept Out', colorScheme: 'single', regenerateDarkPalette: true })],
+        () => [call('d2', 'update_site_brand', { colorScheme: 'single' })],
+        () => [call('d3', 'update_site_brand', { colorScheme: 'system' })],
+        () => finish()
+      ],
       {},
       'business',
       (s) => {
@@ -1487,21 +2306,30 @@ describe('update_site_brand', () => {
     );
     const before = structuredClone(session.state);
     await run('No dark mode');
-    expect(lastResult(adapter.requests[1]).error.details.fields).toEqual([expect.objectContaining({ field: 'regenerateDarkPalette', message: expect.stringContaining('no dark palette to make') })]);
+    expect(lastResult(adapter.requests[1]).error.details.fields).toEqual([
+      expect.objectContaining({ field: 'regenerateDarkPalette', message: expect.stringContaining('no dark palette to make') })
+    ]);
     expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true });
     // Back on, it brings the colors it had, and says how to make them again.
-    expect(lastResult(adapter.requests[3]).warnings).toEqual(["The dark palette came back with its own colors from when it was last on; any it takes from the light palette show today's. regenerateDarkPalette: true makes them all again from the light ones."]);
+    expect(lastResult(adapter.requests[3]).warnings).toEqual([
+      "The dark palette came back with its own colors from when it was last on; any it takes from the light palette show today's. regenerateDarkPalette: true makes them all again from the light ones."
+    ]);
     expect(session.state.site.name).toBe(before.site.name);
     expect(session.state.tokens.colorSchemeMode).toBe('system');
     expect(session.state.tokens.darkOverrides).toEqual(before.tokens.darkOverrides);
   });
 
   it('keeps the dark palette turned off in the same call as a recolor showing what it did when it comes back (#1950)', async () => {
-    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'single' })], () => finish()], {}, 'business', (s) => {
-      s.tokens.overrides['color.brand'] = '#a7c7e7';
-      Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
-      delete s.tokens.darkOverrides!['color.brand'];
-    });
+    const { session, adapter, run } = await setup(
+      [() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'single' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        s.tokens.overrides['color.brand'] = '#a7c7e7';
+        Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
+        delete s.tokens.darkOverrides!['color.brand'];
+      }
+    );
     await run('Navy, and no dark mode');
     expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
     expect(session.state.tokens.colorSchemeMode).toBeUndefined();
@@ -1515,73 +2343,159 @@ describe('update_site_brand', () => {
     let set: ProjectState | null = null;
     const { session, adapter, run } = await setup(
       [
-        () => [call('s1', 'update_site_brand', { favicon: icon, direction: 'rtl', headerMenuOrder: 'follow', languageSelector: true, notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' })],
+        () => [
+          call('s1', 'update_site_brand', {
+            favicon: icon,
+            direction: 'rtl',
+            headerMenuOrder: 'follow',
+            languageSelector: true,
+            notFoundHeading: 'Lost?',
+            notFoundMessage: 'That page moved.',
+            notFoundLinkLabel: 'Take me home'
+          })
+        ],
         () => {
           set = structuredClone(session.state);
-          return [call('s2', 'update_site_brand', { favicon: '', direction: 'auto', headerMenuOrder: 'own', languageSelector: false, notFoundHeading: '', notFoundMessage: '', notFoundLinkLabel: '' })];
+          return [
+            call('s2', 'update_site_brand', {
+              favicon: '',
+              direction: 'auto',
+              headerMenuOrder: 'own',
+              languageSelector: false,
+              notFoundHeading: '',
+              notFoundMessage: '',
+              notFoundLinkLabel: ''
+            })
+          ];
         },
-        () => [call('s3', 'update_site_brand', { direction: 'auto', headerMenuOrder: 'own', languageSelector: false, notFoundHeading: '  ', favicon: '' })],
+        () => [
+          call('s3', 'update_site_brand', {
+            direction: 'auto',
+            headerMenuOrder: 'own',
+            languageSelector: false,
+            notFoundHeading: '  ',
+            favicon: ''
+          })
+        ],
         () => [call('s4', 'update_site_brand', { favicon: 'a_missing0', siteName: 'Kept Out' })],
         () => finish()
       ],
       { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 },
       'business',
       (s) => {
-        s.assets.assets[icon] = { id: icon, name: 'Icon', file: `static/assets/${icon}.svg`, mime: 'image/svg+xml', bytes: 1, width: 64, height: 64, hash: 'x', kind: 'image', createdAt: '' };
+        s.assets.assets[icon] = {
+          id: icon,
+          name: 'Icon',
+          file: `static/assets/${icon}.svg`,
+          mime: 'image/svg+xml',
+          bytes: 1,
+          width: 64,
+          height: 64,
+          hash: 'x',
+          kind: 'image',
+          createdAt: ''
+        };
       }
     );
     await run('Site settings');
     expect(set!.site).toMatchObject({ favicon: icon, direction: 'rtl', headerMenuOrder: 'follow', languageSelector: true });
     // The not-found page's wording is the site language's own visitor text.
-    expect(ownVisitorTextFor(set!.site, siteLanguage(set!.site))).toMatchObject({ notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' });
+    expect(ownVisitorTextFor(set!.site, siteLanguage(set!.site))).toMatchObject({
+      notFoundHeading: 'Lost?',
+      notFoundMessage: 'That page moved.',
+      notFoundLinkLabel: 'Take me home'
+    });
     const site = session.state.site;
-    expect([site.favicon ?? null, site.direction, site.headerMenuOrder, site.languageSelector]).toEqual([null, undefined, undefined, undefined]);
+    expect([site.favicon ?? null, site.direction, site.headerMenuOrder, site.languageSelector]).toEqual([
+      null,
+      undefined,
+      undefined,
+      undefined
+    ]);
     expect(ownVisitorTextFor(site, siteLanguage(site))).toEqual({});
     expect(lastResult(adapter.requests[3])).toMatchObject({ ok: true, note: 'The brand already matches.' });
-    expect(lastResult(adapter.requests[4]).error.details.fields).toEqual([expect.objectContaining({ field: 'favicon', message: expect.stringContaining('no library image has the assetId "a_missing0"') })]);
+    expect(lastResult(adapter.requests[4]).error.details.fields).toEqual([
+      expect.objectContaining({ field: 'favicon', message: expect.stringContaining('no library image has the assetId "a_missing0"') })
+    ]);
     expect(session.state.site.name).toBe('Test Studio');
   });
 
   it('refuses a theme that is not offered, naming the field, and changes nothing else in the call', async () => {
-    const { session, adapter, run } = await setup([() => [call('t1', 'update_site_brand', { theme: 'foundation-alt', siteName: 'Kept Out' })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [call('t1', 'update_site_brand', { theme: 'foundation-alt', siteName: 'Kept Out' })],
+      () => finish()
+    ]);
     await run('Use the other theme');
     const r = lastResult(adapter.requests[1]);
-    expect(r.error.details.fields).toEqual([expect.objectContaining({ field: 'theme', message: expect.stringContaining('Use one of: modern') })]);
+    expect(r.error.details.fields).toEqual([
+      expect.objectContaining({ field: 'theme', message: expect.stringContaining('Use one of: modern') })
+    ]);
     expect(session.state.site.themeId).toBe('foundation');
     expect(session.state.site.name).toBe('Test Studio');
   });
 
   it('applies nothing in the call when the switch itself is refused', async () => {
     // On the second theme, an eyebrow style the author edited keeps its Test Mono, which Foundation does not ship.
-    const eyebrow = { family: "'Test Mono Variable', ui-monospace, monospace", size: '0.8rem', lineHeight: '1.4', weight: 500, tracking: '0.08em', transform: 'uppercase' };
-    const { session, adapter, run } = await setup([() => [call('t1', 'update_site_brand', { theme: 'foundation', siteName: 'Kept Out', brandColor: '#0b5cad' })], () => finish()], {}, 'business', (s) => {
-      Object.assign(s, applyOperations(s, [{ type: 'theme.apply', themeId: 'modern' }, { type: 'token.set', tokenId: 'text.eyebrow', value: eyebrow }]).state);
-    });
+    const eyebrow = {
+      family: "'Test Mono Variable', ui-monospace, monospace",
+      size: '0.8rem',
+      lineHeight: '1.4',
+      weight: 500,
+      tracking: '0.08em',
+      transform: 'uppercase'
+    };
+    const { session, adapter, run } = await setup(
+      [() => [call('t1', 'update_site_brand', { theme: 'foundation', siteName: 'Kept Out', brandColor: '#0b5cad' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        Object.assign(
+          s,
+          applyOperations(s, [
+            { type: 'theme.apply', themeId: 'modern' },
+            { type: 'token.set', tokenId: 'text.eyebrow', value: eyebrow }
+          ]).state
+        );
+      }
+    );
     expect(session.state.site.themeId).toBe('modern');
     const tokens = structuredClone(session.state.tokens);
     await run('Go back to the classic look and rename the site');
     const r = lastResult(adapter.requests[1]);
-    expect(r.error.details.fields).toEqual([expect.objectContaining({ field: 'theme', message: expect.stringContaining('Test Mono: your site uses this font') })]);
+    expect(r.error.details.fields).toEqual([
+      expect.objectContaining({ field: 'theme', message: expect.stringContaining('Test Mono: your site uses this font') })
+    ]);
     expect(session.state.site.themeId).toBe('modern');
     expect(session.state.site.name).toBe('Test Studio');
     expect(session.state.tokens).toEqual(tokens);
   });
 
   it('warns of a brand color that reads poorly on a page background saved by name', async () => {
-    const { adapter, run } = await setup([() => [call('b1', 'update_site_brand', { brandColor: '#ffee55' })], () => finish()], {}, 'business', (s) => {
-      s.tokens.overrides['color.background'] = 'White';
-    });
+    const { adapter, run } = await setup(
+      [() => [call('b1', 'update_site_brand', { brandColor: '#ffee55' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        s.tokens.overrides['color.background'] = 'White';
+      }
+    );
     await run('Make it yellow');
     expect(lastResult(adapter.requests[1]).warnings).toEqual([expect.stringContaining('#ffee55 has low contrast on the page background')]);
   });
 
   it('derives readable colors for both dark and light brand colors', () => {
-    const hex = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    const hex = (h: string): [number, number, number] => [
+      parseInt(h.slice(1, 3), 16),
+      parseInt(h.slice(3, 5), 16),
+      parseInt(h.slice(5, 7), 16)
+    ];
     for (const brand of ['#0b5cad', '#f5c518', '#1f5a4c', '#ffffff', '#000000', '#e11d48']) {
       const t = derivedBrandTokens(brand, '#f1eee6');
       expect(contrastRatio(hex(t['color.on-brand']), hex(t['color.brand']))).toBeGreaterThanOrEqual(4.5);
       // Inverted button: strong brand text on an on-brand background.
-      expect(contrastRatio(hex(t['color.brand-strong']), hex(t['color.on-brand']))).toBeGreaterThanOrEqual(contrastRatio(hex(t['color.brand']), hex(t['color.on-brand'])) - 0.01);
+      expect(contrastRatio(hex(t['color.brand-strong']), hex(t['color.on-brand']))).toBeGreaterThanOrEqual(
+        contrastRatio(hex(t['color.brand']), hex(t['color.on-brand'])) - 0.01
+      );
       expect(contrastRatio(hex(t['color.inverse']), hex('#f1eee6'))).toBeGreaterThanOrEqual(7);
     }
   });
@@ -1589,7 +2503,11 @@ describe('update_site_brand', () => {
 
 describe('asking the user (#22)', () => {
   it('tells a focused site run to ask with request_clarification, and lets it finish with advice', async () => {
-    const { adapter, run } = await setup([() => finish('Try: Talk to us, whenever suits you.')], { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'native' });
+    const { adapter, run } = await setup([() => finish('Try: Talk to us, whenever suits you.')], {
+      contextWindowTokens: 8000,
+      maxOutputTokens: 2000,
+      toolCalling: 'native'
+    });
     const { result } = await run('Interview me about the Contact page, then suggest a headline in chat only');
     expect(result?.status).toBe('no-changes');
     expect(result?.summary).toBe('Try: Talk to us, whenever suits you.');
@@ -1600,12 +2518,18 @@ describe('asking the user (#22)', () => {
   });
 
   it('gives a constrained site run the same rules beside the tool, once (#364)', async () => {
-    const { adapter, run } = await setup([() => finish('Try: Talk to us, whenever suits you.')], { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'constrained-json' });
+    const { adapter, run } = await setup([() => finish('Try: Talk to us, whenever suits you.')], {
+      contextWindowTokens: 8000,
+      maxOutputTokens: 2000,
+      toolCalling: 'constrained-json'
+    });
     await run('Interview me about the Contact page, then suggest a headline in chat only');
     const { system, tools } = adapter.requests[0];
     // What the local model reads: the instructions, then each tool's signature and brief.
     const prompt = system + envelopeInstructions(tools);
-    expect(prompt).toMatch(/\n- request_clarification [^\n]*\n  Ask the user one question[^\n]*interview them, ask them something or let them choose[^\n]*short, concrete choices[^\n]*One question per call; then act on the answer\./);
+    expect(prompt).toMatch(
+      /\n- request_clarification [^\n]*\n  Ask the user one question[^\n]*interview them, ask them something or let them choose[^\n]*short, concrete choices[^\n]*One question per call; then act on the answer\./
+    );
     expect(prompt).toContain('what changed, or the answer or advice asked for');
     expect(prompt).toContain('When the user wants advice or ideas in chat only, give them and change nothing.');
     // Said once, beside the tool, not again in the instructions above it.
@@ -1615,7 +2539,11 @@ describe('asking the user (#22)', () => {
 });
 
 describe('selection tools', () => {
-  const heroRef = (s: ProjectState): ElementRef => ({ owner: { kind: 'page', id: s.site.homePageId }, instancePath: [], nodeId: pageAt(s, '/')!.rootIds[0] });
+  const heroRef = (s: ProjectState): ElementRef => ({
+    owner: { kind: 'page', id: s.site.homePageId },
+    instancePath: [],
+    nodeId: pageAt(s, '/')!.rootIds[0]
+  });
   const focused = { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'constrained-json' as const };
   const nodeAt = (s: ProjectState, i: number) => pageAt(s, '/')!.nodes[pageAt(s, '/')!.rootIds[i]] as InstanceNode;
 
@@ -1624,7 +2552,13 @@ describe('selection tools', () => {
       for (const def of theme.components) expect(hasOpenSchema(propsJsonSchema(def)), def.componentId).toBe(false);
     }
     const state = createStarterState('business', 'Test', false);
-    const site = toolsForRun({ state, selection: null, capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 }, codeEnabled: false, definitionOps: false });
+    const site = toolsForRun({
+      state,
+      selection: null,
+      capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 },
+      codeEnabled: false,
+      definitionOps: false
+    });
     for (const name of ['upsert_page_with_sections', 'update_site_brand']) {
       const parameters = site.tools.find((t) => t.name === name)!.parameters;
       expect(hasOpenSchema(parameters), name).toBe(false);
@@ -1639,7 +2573,8 @@ describe('selection tools', () => {
       expect(findForbiddenShapes(toStrictSchema(tool.parameters)), tool.name).toEqual([]);
       expect(JSON.stringify(toStrictSchema(tool.parameters)), tool.name).not.toContain('$json');
     }
-    const props = (selectionTools(state, target)![0].parameters.properties as Record<string, Record<string, Record<string, unknown>>>).props.properties;
+    const props = (selectionTools(state, target)![0].parameters.properties as Record<string, Record<string, Record<string, unknown>>>).props
+      .properties;
     expect(Object.keys(props)).toEqual(Object.keys(catalogueComponent('foundation', 'features.grid')!.properties));
   });
 
@@ -1653,12 +2588,20 @@ describe('selection tools', () => {
     const full = propsJsonSchema(def) as { properties: Record<string, Record<string, unknown>> };
     expect(hasOpenSchema(full)).toBe(false);
     expect(findForbiddenShapes(toStrictSchema(full))).toEqual([]);
-    expect(full.properties.primary).toMatchObject({ type: 'object', additionalProperties: false, properties: { label: { type: 'string' }, link: { type: 'string' } } });
+    expect(full.properties.primary).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      properties: { label: { type: 'string' }, link: { type: 'string' } }
+    });
     expect(full.properties.accent).toMatchObject({ type: 'string' });
     expect(String(full.properties.accent.description)).toMatch(/color tokens, such as color\.brand/);
     const compact = compactPropsSchema(def) as { properties: Record<string, Record<string, unknown>> };
     expect(hasOpenSchema(compact)).toBe(false);
-    expect(compact.properties.primary).toEqual({ type: 'object', properties: { label: { type: 'string' }, link: { type: 'string' } }, additionalProperties: false });
+    expect(compact.properties.primary).toEqual({
+      type: 'object',
+      properties: { label: { type: 'string' }, link: { type: 'string' } },
+      additionalProperties: false
+    });
     expect(propSchemaSummary(def.properties)).toMatchObject({
       primary: { type: 'object', label: 'Primary button', fields: { label: 'string', link: 'link' } },
       accent: { type: 'token', label: 'Accent', tokenGroup: 'color' }
@@ -1667,7 +2610,10 @@ describe('selection tools', () => {
 
   it('holds an object field linking to a page made later in the run until that page exists (issue #96)', () => {
     const state = createStarterState('business', 'Test', false);
-    const def = { name: 'Action', properties: { primary: P.object('Primary button', { label: P.str('Label', 'Go'), link: P.link('Link') }) } } as unknown as Parameters<typeof checkProps>[0];
+    const def = {
+      name: 'Action',
+      properties: { primary: P.object('Primary button', { label: P.str('Label', 'Go'), link: P.link('Link') }) }
+    } as unknown as Parameters<typeof checkProps>[0];
     const issues: Array<{ field: string; message: string }> = [];
     const r = checkProps(def, { primary: { label: 'See services', link: '/later-services/' } }, state, 'sections[0].props', issues);
     expect(issues).toEqual([]);
@@ -1688,23 +2634,45 @@ describe('selection tools', () => {
     const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000 };
     const cloud = { toolCalling: 'native' as const, contextWindowTokens: 400000 };
     // A section whose box can take a background image can look one up by sight (#354).
-    expect(names(toolsForRun({ ...base, selection: target, capabilities: local }).tools)).toEqual(['update_selected_props', 'edit_selected_list', 'style_selected_element', 'request_wider_scope', 'search_assets', 'request_clarification']);
+    expect(names(toolsForRun({ ...base, selection: target, capabilities: local }).tools)).toEqual([
+      'update_selected_props',
+      'edit_selected_list',
+      'style_selected_element',
+      'request_wider_scope',
+      'search_assets',
+      'request_clarification'
+    ]);
     // A part that cannot (a card's title) has nothing to look up.
     const placed = state.components[(pageAt(state, '/')!.nodes[target.nodeId] as InstanceNode).definitionId];
     const plainPart = Object.entries(placed.parts).find(([id, p]) => id !== 'root' && placed.tree!.nodes[p.nodeId]?.kind === 'text')![0];
-    expect(names(toolsForRun({ ...base, selection: { ...target, partId: plainPart }, capabilities: local }).tools)).not.toContain('search_assets');
+    expect(names(toolsForRun({ ...base, selection: { ...target, partId: plainPart }, capabilities: local }).tools)).not.toContain(
+      'search_assets'
+    );
     // A request that attached library images can look them up and ask which one, whatever is selected (#12).
-    expect(names(toolsForRun({ ...base, selection: target, capabilities: local, attachedImages: true }).tools)).toEqual(['update_selected_props', 'edit_selected_list', 'style_selected_element', 'request_wider_scope', 'search_assets', 'request_clarification']);
+    expect(names(toolsForRun({ ...base, selection: target, capabilities: local, attachedImages: true }).tools)).toEqual([
+      'update_selected_props',
+      'edit_selected_list',
+      'style_selected_element',
+      'request_wider_scope',
+      'search_assets',
+      'request_clarification'
+    ]);
     const cloudTools = names(toolsForRun({ ...base, selection: target, capabilities: cloud }).tools);
     expect(cloudTools).toEqual(expect.arrayContaining(['update_selected_props', 'apply_operations']));
     const localSite = names(toolsForRun({ ...base, selection: null, capabilities: local }).tools);
     expect(localSite).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand', 'read_page']));
     expect(localSite).not.toContain('apply_operations');
-    expect(names(toolsForRun({ ...base, selection: null, capabilities: cloud }).tools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'apply_operations']));
+    expect(names(toolsForRun({ ...base, selection: null, capabilities: cloud }).tools)).toEqual(
+      expect.arrayContaining(['upsert_page_with_sections', 'apply_operations'])
+    );
     // A definition's own tree is not something the selection tools can edit: a small model gets its definition tools
     // (#360), a cloud model the general ones.
     const def = Object.values(state.components).find((d) => d.tree)!;
-    const inside = { selection: { owner: { kind: 'component' as const, id: def.id }, nodeId: def.tree!.rootIds[0] }, definition: true, definitionTarget: { definitionId: def.id, nodeId: def.tree!.rootIds[0] } };
+    const inside = {
+      selection: { owner: { kind: 'component' as const, id: def.id }, nodeId: def.tree!.rootIds[0] },
+      definition: true,
+      definitionTarget: { definitionId: def.id, nodeId: def.tree!.rootIds[0] }
+    };
     const inDef = toolsForRun({ ...base, ...inside, capabilities: local });
     expect(inDef.mode).toBe('definition');
     expect(names(inDef.tools)).not.toContain('apply_operations');
@@ -1734,11 +2702,20 @@ describe('selection tools', () => {
     expect(hero.variants?.tone).toBe('muted');
     expect(nodeAt(session.state, 1).props).toEqual(before);
     // The hero has an image, so it can also look up assets and ask which one to use; it has no list.
-    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['update_selected_props', 'style_selected_element', 'request_wider_scope', 'search_assets', 'request_clarification', 'request_tools']);
+    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual([
+      'update_selected_props',
+      'style_selected_element',
+      'request_wider_scope',
+      'search_assets',
+      'request_clarification',
+      'request_tools'
+    ]);
     // A constrained model reads the image rules beside the tools it uses for them.
     const prompt = adapter.requests[0].system + envelopeInstructions(adapter.requests[0].tools);
     expect(prompt).toContain('An image is set by its assetId');
-    expect(prompt).toMatch(/\n- request_clarification [^\n]*assetIds[^\n]*\n  [^\n]*To choose between images, pass assetIds: they see the pictures\./);
+    expect(prompt).toMatch(
+      /\n- request_clarification [^\n]*assetIds[^\n]*\n  [^\n]*To choose between images, pass assetIds: they see the pictures\./
+    );
     expect(prompt).toMatch(/\n- search_assets [^\n]*\n  [^\n]*\(names can repeat\)\. You cannot see images\./);
   });
 
@@ -1756,9 +2733,15 @@ describe('selection tools', () => {
   it('keeps the operations note for a model with the general tools, and names the selection tools for a constrained one', async () => {
     const part = (s: ProjectState): ElementRef => {
       const inst = nodeAt(s, 0);
-      return { owner: { kind: 'page', id: s.site.homePageId }, instancePath: [inst.id], nodeId: s.components[inst.definitionId].parts.heading.nodeId, partId: 'heading' };
+      return {
+        owner: { kind: 'page', id: s.site.homePageId },
+        instancePath: [inst.id],
+        nodeId: s.components[inst.definitionId].parts.heading.nodeId,
+        partId: 'heading'
+      };
     };
-    const noteOf = (req: CanonicalModelRequest) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((req.items.at(-1) as { text: string }).text)![1]).selection;
+    const noteOf = (req: CanonicalModelRequest) =>
+      JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((req.items.at(-1) as { text: string }).text)![1]).selection;
     const cloud = await setup([() => finish()]);
     await cloud.run('Tighten this', part(cloud.session.state));
     expect(noteOf(cloud.adapter.requests[0]).note).toMatch(/instance\.setProp/);
@@ -1769,7 +2752,18 @@ describe('selection tools', () => {
   });
 
   it('lets a focused run on the hero offer same-named photos and set the one the author picks (#12)', async () => {
-    const photo = (id: string, file: string) => ({ id, name: 'hero', file: `static/assets/${file}.jpg`, mime: 'image/jpeg', bytes: 1000, width: 1536, height: 1024, hash: id, kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' });
+    const photo = (id: string, file: string) => ({
+      id,
+      name: 'hero',
+      file: `static/assets/${file}.jpg`,
+      mime: 'image/jpeg',
+      bytes: 1000,
+      width: 1536,
+      height: 1024,
+      hash: id,
+      kind: 'image' as const,
+      createdAt: '2026-01-01T00:00:00Z'
+    });
     let offered: string[] = [];
     const { session, adapter, run, answers } = await setup(
       [
@@ -1798,7 +2792,10 @@ describe('selection tools', () => {
     expect(offered).toEqual(['a_yca1j3rh', 'a_hodln13r']);
     expect((nodeAt(session.state, 0).props.image as { assetId: string }).assetId).toBe('a_hodln13r');
     // The tool the local model filled in takes up to four asset IDs, optionally.
-    const params = adapter.requests[0].tools.find((t) => t.name === 'request_clarification')!.parameters as { properties: Record<string, unknown>; required?: string[] };
+    const params = adapter.requests[0].tools.find((t) => t.name === 'request_clarification')!.parameters as {
+      properties: Record<string, unknown>;
+      required?: string[];
+    };
     expect(params.properties.assetIds).toMatchObject({ type: 'array', items: { type: 'string' }, maxItems: 4 });
     expect(params.required ?? []).not.toContain('assetIds');
   });
@@ -1809,7 +2806,14 @@ describe('selection tools', () => {
       [
         (req) => {
           void req;
-          return [call('l1', 'edit_selected_list', { prop: 'items', action: 'insert', index: 0, fields: { icon: 'leaf', title: 'New', description: 'Added.' } })];
+          return [
+            call('l1', 'edit_selected_list', {
+              prop: 'items',
+              action: 'insert',
+              index: 0,
+              fields: { icon: 'leaf', title: 'New', description: 'Added.' }
+            })
+          ];
         },
         (req) => {
           added = lastResult(req).results[0].itemId;
@@ -1834,16 +2838,42 @@ describe('selection tools', () => {
     let set: unknown;
     const { session, run } = await setup(
       [
-        () => [call('p1', 'edit_selected_list', { prop: 'items', action: 'update', itemId: target, fields: { image: { assetId: 'a_appmark1', alt: 'Acme Forms' } } })],
+        () => [
+          call('p1', 'edit_selected_list', {
+            prop: 'items',
+            action: 'update',
+            itemId: target,
+            fields: { image: { assetId: 'a_appmark1', alt: 'Acme Forms' } }
+          })
+        ],
         () => {
           set = (nodeAt(session.state, 2).props.items as Array<ListItem & { image?: unknown }>)[0].image;
-          return [call('p2', 'edit_selected_list', { prop: 'items', action: 'update', itemId: target, fields: { image: { assetId: null, alt: '' } } })];
+          return [
+            call('p2', 'edit_selected_list', {
+              prop: 'items',
+              action: 'update',
+              itemId: target,
+              fields: { image: { assetId: null, alt: '' } }
+            })
+          ];
         },
         () => finish()
       ],
       focused,
       'business',
-      (s) => void (s.assets.assets.a_appmark1 = { id: 'a_appmark1', name: 'Acme Forms', file: 'static/assets/acme-1a2b3c4d.svg', mime: 'image/svg+xml', bytes: 1000, width: 64, height: 64, hash: 'a_appmark1', kind: 'image', createdAt: '2026-01-01T00:00:00Z' })
+      (s) =>
+        void (s.assets.assets.a_appmark1 = {
+          id: 'a_appmark1',
+          name: 'Acme Forms',
+          file: 'static/assets/acme-1a2b3c4d.svg',
+          mime: 'image/svg+xml',
+          bytes: 1000,
+          width: 64,
+          height: 64,
+          hash: 'a_appmark1',
+          kind: 'image',
+          createdAt: '2026-01-01T00:00:00Z'
+        })
     );
     expect(session.state.components[nodeAt(session.state, 2).definitionId as string].componentId).toBe('features.grid');
     const cards = nodeAt(session.state, 2).props.items as ListItem[];
@@ -1851,7 +2881,10 @@ describe('selection tools', () => {
     // A placed card holds every field, an empty picture among them.
     expect((before as ListItem & { image?: unknown }).image).toEqual({ assetId: null, alt: '' });
     target = before.id;
-    const { result } = await run('Use the Acme Forms logo on the first card, then take it off', { ...heroRef(session.state), nodeId: pageAt(session.state, '/')!.rootIds[2] });
+    const { result } = await run('Use the Acme Forms logo on the first card, then take it off', {
+      ...heroRef(session.state),
+      nodeId: pageAt(session.state, '/')!.rootIds[2]
+    });
     // Taken off again, the card is as it was: the run changed nothing in the end.
     expect(result?.status).toBe('no-changes');
     expect(set).toEqual({ assetId: 'a_appmark1', alt: 'Acme Forms' });
@@ -1862,7 +2895,12 @@ describe('selection tools', () => {
 
   /** The instructions a focused run on the home page's card grid starts with: Foundation's managed design of it when `managed`. */
   const gridRunSystem = async (managed: boolean) => {
-    const { session, adapter, run } = await setup([() => finish()], focused, 'business', managed ? (s) => void managedFoundation(s, ['features.grid']) : undefined);
+    const { session, adapter, run } = await setup(
+      [() => finish()],
+      focused,
+      'business',
+      managed ? (s) => void managedFoundation(s, ['features.grid']) : undefined
+    );
     const node = nodeAt(session.state, 2);
     expect(session.state.components[node.definitionId]).toMatchObject({ componentId: 'features.grid', kind: managed ? 'managed' : 'code' });
     await run('Update these cards', { ...heroRef(session.state), nodeId: pageAt(session.state, '/')!.rootIds[2] });
@@ -1888,7 +2926,9 @@ describe('selection tools', () => {
       [
         (req) => {
           expect(req.tools.map((t) => t.name)).toContain('edit_selected_table');
-          return [call('t1', 'edit_selected_table', { prop: 'table', action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '19:00' })];
+          return [
+            call('t1', 'edit_selected_table', { prop: 'table', action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '19:00' })
+          ];
         },
         () => [call('t2', 'edit_selected_table', { prop: 'table', action: 'insertRow', cells: ['Friday', 'Raku', '17:00'] })],
         (req) => {
@@ -1908,20 +2948,39 @@ describe('selection tools', () => {
         home.rootIds.push(node.id);
       }
     );
-    await run('Move the Wednesday class to 7pm and add a Friday raku class', { ...heroRef(session.state), nodeId: tableAt(session.state).id });
+    await run('Move the Wednesday class to 7pm and add a Friday raku class', {
+      ...heroRef(session.state),
+      nodeId: tableAt(session.state).id
+    });
     const t = tableAt(session.state).props.table as TableValue;
     expect(added).toMatch(/^row_/);
     expect(t.columns.map((c) => c.id)).toEqual(['col_time', 'col_day', 'col_workshop']);
     expect(t.rows.map((r) => r.id)).toEqual(['row_1', 'row_2', 'row_3', added]);
     // Each cell is stored as its words' spans.
-    expect(t.rows[1].cells).toEqual({ col_day: [{ text: 'Wednesday' }], col_workshop: [{ text: 'Hand building' }], col_time: [{ text: '19:00' }] });
+    expect(t.rows[1].cells).toEqual({
+      col_day: [{ text: 'Wednesday' }],
+      col_workshop: [{ text: 'Hand building' }],
+      col_time: [{ text: '19:00' }]
+    });
     expect(t.rows[3].cells).toEqual({ col_day: [{ text: 'Friday' }], col_workshop: [{ text: 'Raku' }], col_time: [{ text: '17:00' }] });
     // A step naming a row the table does not have is refused with the reason, and changes nothing.
     expect(JSON.stringify(lastResult(adapter.requests[4]))).toContain('no row has the ID \\"row_gone\\"');
   });
 
   it('styles one part at one screen size', async () => {
-    const { session, run } = await setup([() => [call('s1', 'style_selected_element', { partId: 'root', scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }] })], () => finish()], focused);
+    const { session, run } = await setup(
+      [
+        () => [
+          call('s1', 'style_selected_element', {
+            partId: 'root',
+            scope: 'phone',
+            styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }]
+          })
+        ],
+        () => finish()
+      ],
+      focused
+    );
     await run('Less padding on mobile', heroRef(session.state));
     expect(nodeAt(session.state, 0).overrides?.root?.phone?.paddingBlock).toEqual({ token: 'space.lg' });
     expect(nodeAt(session.state, 0).overrides?.root?.base).toBeUndefined();
@@ -1932,14 +2991,38 @@ describe('selection tools', () => {
     let refused: unknown;
     const { session, adapter, run } = await setup(
       [
-        () => [call('g1', 'style_selected_element', { partId: 'root', scope: 'base', styles: [{ property: 'background', value: { token: 'color.surface', alpha: 0.7 } }, { property: 'backdropBlur', value: '12px' }] })],
+        () => [
+          call('g1', 'style_selected_element', {
+            partId: 'root',
+            scope: 'base',
+            styles: [
+              { property: 'background', value: { token: 'color.surface', alpha: 0.7 } },
+              { property: 'backdropBlur', value: '12px' }
+            ]
+          })
+        ],
         () => {
           seen = JSON.parse(JSON.stringify(nodeAt(session.state, 0).overrides?.root?.base ?? null));
-          return [call('g2', 'style_selected_element', { partId: 'root', scope: 'base', styles: [{ property: 'background', value: { token: 'color.surface', alpha: 7 } }] })];
+          return [
+            call('g2', 'style_selected_element', {
+              partId: 'root',
+              scope: 'base',
+              styles: [{ property: 'background', value: { token: 'color.surface', alpha: 7 } }]
+            })
+          ];
         },
         () => {
           refused = JSON.parse(JSON.stringify(nodeAt(session.state, 0).overrides?.root?.base ?? null));
-          return [call('g3', 'style_selected_element', { partId: 'root', scope: 'base', styles: [{ property: 'background', value: { token: 'color.surface' } }, { property: 'backdropBlur', value: null }] })];
+          return [
+            call('g3', 'style_selected_element', {
+              partId: 'root',
+              scope: 'base',
+              styles: [
+                { property: 'background', value: { token: 'color.surface' } },
+                { property: 'backdropBlur', value: null }
+              ]
+            })
+          ];
         },
         () => finish()
       ],
@@ -1959,9 +3042,33 @@ describe('selection tools', () => {
   it('styles one part on hover, and refuses a state value that would move it (#348)', async () => {
     const { session, adapter, run } = await setup(
       [
-        () => [call('h1', 'style_selected_element', { partId: 'root', scope: 'base', state: 'hover', styles: [{ property: 'background', value: { token: 'color.brand' } }, { property: 'paddingBlock', value: '8px' }] })],
-        () => [call('h2', 'style_selected_element', { partId: 'root', scope: 'phone', state: 'active', styles: [{ property: 'shadow', value: { token: 'shadow.sm' } }] })],
-        () => [call('h3', 'style_selected_element', { partId: 'root', scope: 'base', state: 'hover', styles: [{ property: 'background', value: { token: 'color.brand' } }] })],
+        () => [
+          call('h1', 'style_selected_element', {
+            partId: 'root',
+            scope: 'base',
+            state: 'hover',
+            styles: [
+              { property: 'background', value: { token: 'color.brand' } },
+              { property: 'paddingBlock', value: '8px' }
+            ]
+          })
+        ],
+        () => [
+          call('h2', 'style_selected_element', {
+            partId: 'root',
+            scope: 'phone',
+            state: 'active',
+            styles: [{ property: 'shadow', value: { token: 'shadow.sm' } }]
+          })
+        ],
+        () => [
+          call('h3', 'style_selected_element', {
+            partId: 'root',
+            scope: 'base',
+            state: 'hover',
+            styles: [{ property: 'background', value: { token: 'color.brand' } }]
+          })
+        ],
         () => finish()
       ],
       focused
@@ -1969,7 +3076,11 @@ describe('selection tools', () => {
     await run('Darken it on hover and press', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
     // The starter's hero holds no interaction group, so the group states are not offered, nor any button to choose.
-    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['hover', 'focus', 'active']);
+    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual([
+      'hover',
+      'focus',
+      'active'
+    ]);
     expect(tool?.description).toContain('Add state "hover", "focus" (keyboard) or "active" (pressed)');
     expect(tool?.description).toContain('hover and focus may also shift and scale it');
     expect(tool?.description).not.toContain('groupHover');
@@ -1986,8 +3097,22 @@ describe('selection tools', () => {
   it('nudges a part while its card is hovered, a shift its own press refuses (#349)', async () => {
     const { session, adapter, run } = await setup(
       [
-        () => [call('g1', 'style_selected_element', { partId: 'heading', scope: 'base', state: 'active', styles: [{ property: 'translateY', value: '-4px' }] })],
-        () => [call('g2', 'style_selected_element', { partId: 'heading', scope: 'base', state: 'groupHover', styles: [{ property: 'translateY', value: '-4px' }] })],
+        () => [
+          call('g1', 'style_selected_element', {
+            partId: 'heading',
+            scope: 'base',
+            state: 'active',
+            styles: [{ property: 'translateY', value: '-4px' }]
+          })
+        ],
+        () => [
+          call('g2', 'style_selected_element', {
+            partId: 'heading',
+            scope: 'base',
+            state: 'groupHover',
+            styles: [{ property: 'translateY', value: '-4px' }]
+          })
+        ],
         () => finish()
       ],
       focused,
@@ -2001,7 +3126,13 @@ describe('selection tools', () => {
     );
     await run('Lift it while its card is hovered', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
-    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['groupHover', 'groupFocus', 'hover', 'focus', 'active']);
+    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual([
+      'groupHover',
+      'groupFocus',
+      'hover',
+      'focus',
+      'active'
+    ]);
     expect(tool?.description).toContain('state "groupHover" or "groupFocus" styles it while the nearest interaction group around it');
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
     expect(refused).toContain('cannot change while pressed');
@@ -2013,7 +3144,9 @@ describe('selection tools', () => {
     const s = createStarterState('business', 'Test', false);
     const def = s.components[designOnHome(s, HERO_DESIGN, 0).definitionId];
     const offered = () => {
-      const tool = selectionTools(s, { owner: { kind: 'page', id: s.site.homePageId }, nodeId: pageAt(s, '/')!.rootIds[0] })!.find((t) => t.name === 'style_selected_element');
+      const tool = selectionTools(s, { owner: { kind: 'page', id: s.site.homePageId }, nodeId: pageAt(s, '/')!.rootIds[0] })!.find(
+        (t) => t.name === 'style_selected_element'
+      );
       return (tool?.parameters as { properties: Record<string, { enum?: string[]; description?: string }> }).properties.state;
     };
     expect(offered().enum).toEqual(['hover', 'focus', 'active']);
@@ -2025,19 +3158,50 @@ describe('selection tools', () => {
   });
 
   it('lifts and animates the selection with the typed motion properties (#351)', async () => {
-    const styles = [{ property: 'translateY', value: '-4px' }, { property: 'scale', value: 1.03 }, { property: 'transition', value: 'transform' }, { property: 'transitionDuration', value: 250 }];
-    const { session, adapter, run } = await setup([() => [call('m1', 'style_selected_element', { partId: 'root', scope: 'base', styles })], () => finish()], focused);
+    const styles = [
+      { property: 'translateY', value: '-4px' },
+      { property: 'scale', value: 1.03 },
+      { property: 'transition', value: 'transform' },
+      { property: 'transitionDuration', value: 250 }
+    ];
+    const { session, adapter, run } = await setup(
+      [() => [call('m1', 'style_selected_element', { partId: 'root', scope: 'base', styles })], () => finish()],
+      focused
+    );
     await run('Lift it a little', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
     expect(tool?.description).toContain('translateX and translateY take a length such as "-4px"');
     const schema = JSON.stringify(tool?.parameters);
-    for (const id of ['translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing']) expect(schema, id).toContain(`"${id}"`);
+    for (const id of [
+      'translateX',
+      'translateY',
+      'scale',
+      'rotate',
+      'transformOrigin',
+      'transition',
+      'transitionDuration',
+      'transitionEasing'
+    ])
+      expect(schema, id).toContain(`"${id}"`);
     expect(tool?.description).toContain('(none, colors, shadow, transform, opacity, common)');
-    expect(nodeAt(session.state, 0).overrides?.root?.base).toEqual({ translateY: '-4px', scale: 1.03, transition: 'transform', transitionDuration: 250 });
+    expect(nodeAt(session.state, 0).overrides?.root?.base).toEqual({
+      translateY: '-4px',
+      scale: 1.03,
+      transition: 'transform',
+      transitionDuration: 250
+    });
   });
 
   it('refuses a motion value out of range and changes nothing (#351)', async () => {
-    const { session, adapter, run } = await setup([() => [call('m2', 'style_selected_element', { partId: 'root', scope: 'base', styles: [{ property: 'transitionDuration', value: 9000 }] })], () => finish()], focused);
+    const { session, adapter, run } = await setup(
+      [
+        () => [
+          call('m2', 'style_selected_element', { partId: 'root', scope: 'base', styles: [{ property: 'transitionDuration', value: 9000 }] })
+        ],
+        () => finish()
+      ],
+      focused
+    );
     await run('Make it slow', heroRef(session.state));
     expect(JSON.stringify(lastResult(adapter.requests[1]))).toContain('at most 3000');
     expect(nodeAt(session.state, 0).overrides?.root?.base?.transitionDuration).toBeUndefined();
@@ -2045,7 +3209,19 @@ describe('selection tools', () => {
 
   it('sets a cropped image’s focal point for one screen size (#166)', async () => {
     const { session, adapter, run } = await setup(
-      [() => [call('f1', 'style_selected_element', { partId: 'media', scope: 'phone', styles: [{ property: 'aspectRatio', value: '16/9' }, { property: 'objectPosition', value: '50% 20%' }] })], () => finish()],
+      [
+        () => [
+          call('f1', 'style_selected_element', {
+            partId: 'media',
+            scope: 'phone',
+            styles: [
+              { property: 'aspectRatio', value: '16/9' },
+              { property: 'objectPosition', value: '50% 20%' }
+            ]
+          })
+        ],
+        () => finish()
+      ],
       focused
     );
     const hero = nodeAt(session.state, 0);
@@ -2060,9 +3236,20 @@ describe('selection tools', () => {
     const { session, adapter, run } = await setup(
       [
         (req) => {
-          const params = req.tools.find((t) => t.name === 'style_selected_element')!.parameters as { properties: Record<string, { description?: string }> };
+          const params = req.tools.find((t) => t.name === 'style_selected_element')!.parameters as {
+            properties: Record<string, { description?: string }>;
+          };
           expect(params.properties.itemId?.description).toContain(`"${poetry}"`);
-          return [call('c1', 'style_selected_element', { itemId: poetry, scope: 'base', styles: [{ property: 'background', value: '#dbeeff' }, { property: 'radius', value: '0px' }] })];
+          return [
+            call('c1', 'style_selected_element', {
+              itemId: poetry,
+              scope: 'base',
+              styles: [
+                { property: 'background', value: '#dbeeff' },
+                { property: 'radius', value: '0px' }
+              ]
+            })
+          ];
         },
         () => {
           styledAfterFirst = structuredClone(nodeAt(session.state, 2).itemOverrides);
@@ -2076,7 +3263,13 @@ describe('selection tools', () => {
     poetry = (grid.props.items as ListItem[])[1].id;
     const def = session.state.components[grid.definitionId];
     const page = pageAt(session.state, '/')!;
-    const { result } = await run('Make only this card pale blue', { owner: { kind: 'page', id: page.id }, instancePath: [grid.id], nodeId: def.parts.card.nodeId, partId: 'card', itemPath: [poetry] });
+    const { result } = await run('Make only this card pale blue', {
+      owner: { kind: 'page', id: page.id },
+      instancePath: [grid.id],
+      nodeId: def.parts.card.nodeId,
+      partId: 'card',
+      itemPath: [poetry]
+    });
     // Styled, then reset: the run ends where it started, with no error.
     expect(result?.error).toBeUndefined();
     expect(styledAfterFirst).toEqual({ card: { list: 'items', items: { [poetry]: { base: { background: '#dbeeff', radius: '0px' } } } } });
@@ -2101,15 +3294,37 @@ describe('selection tools', () => {
           const tool = req.tools.find((t) => t.name === 'style_selected_element')!;
           expect(tool.description).toContain('"lift-card"');
           expect(JSON.stringify(tool.parameters)).toContain('"hoverPreset"');
-          return [call('p1', 'style_selected_element', { itemId: poetry, scope: 'base', styles: [], hoverPreset: { preset: 'lift-card', on: true } })];
+          return [
+            call('p1', 'style_selected_element', {
+              itemId: poetry,
+              scope: 'base',
+              styles: [],
+              hoverPreset: { preset: 'lift-card', on: true }
+            })
+          ];
         },
         () => {
           applied = structuredClone(nodeAt(session.state, 2).itemOverrides);
-          return [call('p2', 'style_selected_element', { itemId: poetry, scope: 'base', state: 'hover', styles: [], hoverPreset: { preset: 'lift-card', on: false } })];
+          return [
+            call('p2', 'style_selected_element', {
+              itemId: poetry,
+              scope: 'base',
+              state: 'hover',
+              styles: [],
+              hoverPreset: { preset: 'lift-card', on: false }
+            })
+          ];
         },
         () => {
           mixed = structuredClone(nodeAt(session.state, 2).itemOverrides);
-          return [call('p3', 'style_selected_element', { itemId: poetry, scope: 'base', styles: [], hoverPreset: { preset: 'lift-card', on: false } })];
+          return [
+            call('p3', 'style_selected_element', {
+              itemId: poetry,
+              scope: 'base',
+              styles: [],
+              hoverPreset: { preset: 'lift-card', on: false }
+            })
+          ];
         },
         () => finish('The card no longer lifts.')
       ],
@@ -2119,7 +3334,13 @@ describe('selection tools', () => {
     poetry = (grid.props.items as ListItem[])[1].id;
     const def = session.state.components[grid.definitionId];
     const page = pageAt(session.state, '/')!;
-    const { result } = await run('Make this card lift on hover', { owner: { kind: 'page', id: page.id }, instancePath: [grid.id], nodeId: def.parts.card.nodeId, partId: 'card', itemPath: [poetry] });
+    const { result } = await run('Make this card lift on hover', {
+      owner: { kind: 'page', id: page.id },
+      instancePath: [grid.id],
+      nodeId: def.parts.card.nodeId,
+      partId: 'card',
+      itemPath: [poetry]
+    });
     expect(result?.error).toBeUndefined();
     expect(applied).toEqual({
       card: {
@@ -2141,7 +3362,12 @@ describe('selection tools', () => {
   });
 
   it('edits a plain text element through the same tool', async () => {
-    const { session, run } = await setup([() => [call('t1', 'update_selected_props', { props: { text: 'Hello there' } })], () => finish()], focused, 'blank', (s) => inSection(s, { id: 'n_text', kind: 'text', tag: 'p', text: 'Opening soon' }));
+    const { session, run } = await setup(
+      [() => [call('t1', 'update_selected_props', { props: { text: 'Hello there' } })], () => finish()],
+      focused,
+      'blank',
+      (s) => inSection(s, { id: 'n_text', kind: 'text', tag: 'p', text: 'Opening soon' })
+    );
     const home = pageAt(session.state, '/')!;
     const textId = 'n_text';
     await run('Change this', { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: textId });
@@ -2149,10 +3375,26 @@ describe('selection tools', () => {
   });
 
   it('links a selected button to a library document it finds, while the library has one (#1924)', async () => {
-    const guide = { id: 'a_guide2026', name: 'Exhibitor guide', file: 'static/assets/exhibitor-guide-1a2b.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, originalName: 'Guide 2026.pdf', createdAt: '2026-01-01T00:00:00Z' };
+    const guide = {
+      id: 'a_guide2026',
+      name: 'Exhibitor guide',
+      file: 'static/assets/exhibitor-guide-1a2b.pdf',
+      mime: 'application/pdf',
+      bytes: 1000,
+      hash: 'g',
+      kind: 'document' as const,
+      originalName: 'Guide 2026.pdf',
+      createdAt: '2026-01-01T00:00:00Z'
+    };
     const button = (s: ProjectState) => {
       const home = s.pages[s.site.homePageId];
-      home.nodes.n_btn = { id: 'n_btn', kind: 'link', link: { type: 'none', target: '' }, label: 'Download the guide', appearance: 'primary' };
+      home.nodes.n_btn = {
+        id: 'n_btn',
+        kind: 'link',
+        link: { type: 'none', target: '' },
+        label: 'Download the guide',
+        appearance: 'primary'
+      };
       home.rootIds.push('n_btn');
     };
     const { session, adapter, run } = await setup(
@@ -2163,7 +3405,9 @@ describe('selection tools', () => {
         },
         (req) => {
           const found = lastResult(req).assets;
-          expect(found).toEqual([{ kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 }]);
+          expect(found).toEqual([
+            { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 }
+          ]);
           return [call('p1', 'update_selected_props', { props: { link: `document:${found[0].assetId}` } })];
         },
         () => finish()
@@ -2175,7 +3419,11 @@ describe('selection tools', () => {
         s.assets.assets[guide.id] = guide;
       }
     );
-    const { result } = await run('Link this button to the exhibitor guide PDF', { owner: { kind: 'page', id: session.state.site.homePageId }, instancePath: [], nodeId: 'n_btn' });
+    const { result } = await run('Link this button to the exhibitor guide PDF', {
+      owner: { kind: 'page', id: session.state.site.homePageId },
+      instancePath: [],
+      nodeId: 'n_btn'
+    });
     expect(result?.status).toBe('completed');
     expect((pageAt(session.state, '/')!.nodes.n_btn as { link: LinkValue }).link).toEqual({ type: 'document', target: guide.id });
     expect(adapter.requests[0].system).toContain('document:<assetId>');
@@ -2196,15 +3444,34 @@ describe('selection tools', () => {
     const { session, adapter, run } = await setup(
       [
         (req) => {
-          const props = (req.tools[0].parameters.properties as { props: { properties: Record<string, { enum?: string[] }> } }).props.properties;
+          const props = (req.tools[0].parameters.properties as { props: { properties: Record<string, { enum?: string[] }> } }).props
+            .properties;
           // Every plain text tag the engine takes (#189).
-          expect(props.tag.enum).toEqual(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'small', 'strong', 'blockquote', 'div', 'cite', 'dt', 'dd', 'figcaption']);
+          expect(props.tag.enum).toEqual([
+            'h1',
+            'h2',
+            'h3',
+            'h4',
+            'h5',
+            'h6',
+            'p',
+            'span',
+            'small',
+            'strong',
+            'blockquote',
+            'div',
+            'cite',
+            'dt',
+            'dd',
+            'figcaption'
+          ]);
           return [call('t1', 'update_selected_props', { props: { tag: 'h2' } })];
         },
         () => [call('t2', 'update_selected_props', { props: { tag: 'section' } })],
         () => finish(),
         (req) => {
-          const props = (req.tools[0].parameters.properties as { props: { properties: Record<string, { enum?: string[] }> } }).props.properties;
+          const props = (req.tools[0].parameters.properties as { props: { properties: Record<string, { enum?: string[] }> } }).props
+            .properties;
           expect(props.appearance.enum).toEqual(['primary', 'secondary', 'text', 'light', 'link', 'plain']);
           return [call('b1', 'update_selected_props', { props: { appearance: 'secondary', label: 'Book now' } })];
         },
@@ -2234,15 +3501,34 @@ describe('selection tools', () => {
     const home = state.pages[state.site.homePageId];
     home.nodes.n_rich = { id: 'n_rich', kind: 'text', tag: 'div', text: '', rich: true };
     home.nodes.n_boundTag = { id: 'n_boundTag', kind: 'text', tag: { $item: 'level' }, text: 'x' };
-    home.nodes.n_boundBtn = { id: 'n_boundBtn', kind: 'link', link: { type: 'none', target: '' }, label: 'Go', appearance: { $item: 'style' } };
-    const fieldsOf = (nodeId: string) => Object.keys((selectionTools(state, { owner: { kind: 'page', id: home.id }, nodeId })![0].parameters.properties as { props: { properties: object } }).props.properties);
+    home.nodes.n_boundBtn = {
+      id: 'n_boundBtn',
+      kind: 'link',
+      link: { type: 'none', target: '' },
+      label: 'Go',
+      appearance: { $item: 'style' }
+    };
+    const fieldsOf = (nodeId: string) =>
+      Object.keys(
+        (
+          selectionTools(state, { owner: { kind: 'page', id: home.id }, nodeId })![0].parameters.properties as {
+            props: { properties: object };
+          }
+        ).props.properties
+      );
     expect(fieldsOf('n_rich')).toEqual(['text']);
     expect(fieldsOf('n_boundTag')).toEqual(['text']);
     expect(fieldsOf('n_boundBtn')).toEqual(['label', 'link']);
   });
 
   it('keeps each list’s own shape for a field name two lists share (#195)', async () => {
-    const statsList = { type: 'list', label: 'Stats', itemLabel: 'Stat', fields: { title: { type: 'image', label: 'Value', default: { assetId: null, alt: '' } } }, default: [] } as unknown as PropSchema;
+    const statsList = {
+      type: 'list',
+      label: 'Stats',
+      itemLabel: 'Stat',
+      fields: { title: { type: 'image', label: 'Value', default: { assetId: null, alt: '' } } },
+      default: []
+    } as unknown as PropSchema;
     type List = Extract<PropSchema, { type: 'list' }>;
     let gridDef = '';
     const { session, adapter, run } = await setup(
@@ -2251,9 +3537,17 @@ describe('selection tools', () => {
         // is applied.
         () => [call('l0', 'edit_selected_list', { prop: 'stats', action: 'insert', fields: { title: 42 } })],
         () => [call('l1', 'edit_selected_list', { prop: 'stats', action: 'insert', fields: { title: { assetId: null, alt: 'Chart' } } })],
-        () => [call('l2', 'edit_selected_list', { prop: 'items', action: 'insert', fields: { icon: 'leaf', title: 'Care', description: 'Weekly.' } })],
+        () => [
+          call('l2', 'edit_selected_list', {
+            prop: 'items',
+            action: 'insert',
+            fields: { icon: 'leaf', title: 'Care', description: 'Weekly.' }
+          })
+        ],
         // An update is checked the same way: a list of choices would quietly clear a destination.
-        () => [call('l3', 'edit_selected_list', { prop: 'links', action: 'update', itemId: 'it_go', fields: { title: [{ label: 'Email' }] } })],
+        () => [
+          call('l3', 'edit_selected_list', { prop: 'links', action: 'update', itemId: 'it_go', fields: { title: [{ label: 'Email' }] } })
+        ],
         () => finish()
       ],
       focused,
@@ -2266,27 +3560,41 @@ describe('selection tools', () => {
         // The same shape under another label is one shape.
         const items = props.items as List;
         props.notes = { ...items, label: 'Notes', fields: { title: { ...items.fields.title, label: 'Note' } }, default: [] } as PropSchema;
-        props.links = { type: 'list', label: 'Links', itemLabel: 'Link', fields: { title: { type: 'link', label: 'Destination', default: { type: 'none', target: '' } } }, default: [{ id: 'it_go', title: { type: 'url', target: 'https://example.com' } }] } as unknown as PropSchema;
+        props.links = {
+          type: 'list',
+          label: 'Links',
+          itemLabel: 'Link',
+          fields: { title: { type: 'link', label: 'Destination', default: { type: 'none', target: '' } } },
+          default: [{ id: 'it_go', title: { type: 'url', target: 'https://example.com' } }]
+        } as unknown as PropSchema;
       }
     );
     const ref = { ...heroRef(session.state), nodeId: pageAt(session.state, '/')!.rootIds[2] };
     await run('Add a stat and a card', ref);
     const tool = adapter.requests[0].tools.find((t) => t.name === 'edit_selected_list')!;
-    const title = ((tool.parameters.properties as Record<string, JsonSchemaLike>).fields.properties as Record<string, JsonSchemaLike>).title;
+    const title = ((tool.parameters.properties as Record<string, JsonSchemaLike>).fields.properties as Record<string, JsonSchemaLike>)
+      .title;
     expect(title.anyOf?.map((b) => b.type)).toEqual(['string', 'object', 'string']);
     // One shape the lists describe differently keeps each list's description.
-    expect(title.anyOf?.slice(0, 2).map((b) => b.description)).toEqual(['When prop is "items": Title. When prop is "notes": Note', 'When prop is "stats": Value']);
+    expect(title.anyOf?.slice(0, 2).map((b) => b.description)).toEqual([
+      'When prop is "items": Title. When prop is "notes": Note',
+      'When prop is "stats": Value'
+    ]);
     expect(title.anyOf?.[2].description).toMatch(/^When prop is "links": Destination/);
     const strict = toStrictSchema(tool.parameters);
     const strictTitle = ((strict.properties as Record<string, JsonSchemaLike>).fields.properties as Record<string, JsonSchemaLike>).title;
     expect(JSON.stringify(strictTitle)).toMatch(/"type":"string".*"type":"object"/);
     expect(findForbiddenShapes(strict)).toEqual([]);
     expect(JSON.stringify(strict)).not.toContain('$json');
-    expect(lastResult(adapter.requests[1]).error.details.fields).toEqual([{ field: 'fields.title', message: 'must be an image: an asset ID or { assetId, alt } for "stats"' }]);
+    expect(lastResult(adapter.requests[1]).error.details.fields).toEqual([
+      { field: 'fields.title', message: 'must be an image: an asset ID or { assetId, alt } for "stats"' }
+    ]);
     const grid = nodeAt(session.state, 2).props;
     expect((grid.stats as Array<{ title: unknown }>).map((i) => i.title)).toEqual([{ assetId: null, alt: 'Chart' }]);
     expect((grid.items as Array<{ title: string }>).at(-1)?.title).toBe('Care');
-    expect(lastResult(adapter.requests[4]).error.details.fields).toEqual([{ field: 'fields.title', message: 'must be a link: a route, a URL or { type, target } for "links"' }]);
+    expect(lastResult(adapter.requests[4]).error.details.fields).toEqual([
+      { field: 'fields.title', message: 'must be a link: a route, a URL or { type, target } for "links"' }
+    ]);
     expect(grid.links).toBeUndefined();
   });
 
@@ -2327,18 +3635,47 @@ describe('selection tools', () => {
     // for the selected hero's Heading entrance (#3503): 27; for parallax among them (#3494): 3; and for the motion style
     // the site takes from its theme, told with its source (#3510): 11; and for the domains a small model asks for itself
     // in that menu (#3863), Undo and Redo and find and replace: 6.
-    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6);
+    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
+      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6
+    );
   });
 });
 
 describe('context budget', () => {
-  const big = (rev: number, id = 'pg_a') => JSON.stringify({ revision: rev, id, title: 'Home', owner: { kind: 'page', id }, sections: [{ id: 'n_1', componentId: 'hero.split', props: { heading: 'x'.repeat(4000) } }, { id: 'n_2', componentId: 'cta.banner' }] });
-  const read = (callId: string, args: Record<string, unknown>, content: string, name = 'read_page', extra: object = { providerData: [{ type: 'reasoning', encrypted_content: `sealed-${callId}` }, { type: 'function_call', call_id: callId, name, arguments: JSON.stringify(args) }] }): CanonicalItem[] => [
+  const big = (rev: number, id = 'pg_a') =>
+    JSON.stringify({
+      revision: rev,
+      id,
+      title: 'Home',
+      owner: { kind: 'page', id },
+      sections: [
+        { id: 'n_1', componentId: 'hero.split', props: { heading: 'x'.repeat(4000) } },
+        { id: 'n_2', componentId: 'cta.banner' }
+      ]
+    });
+  const read = (
+    callId: string,
+    args: Record<string, unknown>,
+    content: string,
+    name = 'read_page',
+    extra: object = {
+      providerData: [
+        { type: 'reasoning', encrypted_content: `sealed-${callId}` },
+        { type: 'function_call', call_id: callId, name, arguments: JSON.stringify(args) }
+      ]
+    }
+  ): CanonicalItem[] => [
     { kind: 'assistant', text: '', toolCalls: [{ id: callId, name, arguments: JSON.stringify(args) }], ...extra },
     { kind: 'tool_result', callId, name, content }
   ];
-  const opts = (window: number) => ({ system: 'sys', tools: [], capabilities: { contextWindowTokens: window, maxOutputTokens: 500 }, isMutation: (n: string) => n === 'upsert_page_with_sections' });
-  const results = (items: CanonicalItem[]) => items.filter((i) => i.kind === 'tool_result') as Array<Extract<CanonicalItem, { kind: 'tool_result' }>>;
+  const opts = (window: number) => ({
+    system: 'sys',
+    tools: [],
+    capabilities: { contextWindowTokens: window, maxOutputTokens: 500 },
+    isMutation: (n: string) => n === 'upsert_page_with_sections'
+  });
+  const results = (items: CanonicalItem[]) =>
+    items.filter((i) => i.kind === 'tool_result') as Array<Extract<CanonicalItem, { kind: 'tool_result' }>>;
   /** A collapsed result as the line it shows, once it is checked to be a result like any other: ok, at a revision. */
   const shown = (content: string) => {
     let body: Record<string, unknown> | null = null;
@@ -2353,7 +3690,13 @@ describe('context budget', () => {
   };
 
   it('collapses a superseded read to one line, keeping IDs and valid provider replay', () => {
-    const items: CanonicalItem[] = [{ kind: 'user', text: 'go' }, ...read('a', { pageId: 'pg_a' }, big(1)), ...read('b', { pageId: 'pg_b' }, big(1, 'pg_b')), ...read('c', { pageId: 'pg_a' }, big(2)), ...read('d', { pageId: 'pg_b' }, big(2, 'pg_b'))];
+    const items: CanonicalItem[] = [
+      { kind: 'user', text: 'go' },
+      ...read('a', { pageId: 'pg_a' }, big(1)),
+      ...read('b', { pageId: 'pg_b' }, big(1, 'pg_b')),
+      ...read('c', { pageId: 'pg_a' }, big(2)),
+      ...read('d', { pageId: 'pg_b' }, big(2, 'pg_b'))
+    ];
     const assistants = structuredClone(items.filter((i) => i.kind === 'assistant'));
     const r = applyContextBudget(items, opts(6000));
     expect(r.tombstoned).toBe(2);
@@ -2371,7 +3714,19 @@ describe('context budget', () => {
 
   it('keeps every part of a field read whole, and a read of one field after another (#132)', () => {
     const owner = { kind: 'page', id: 'pg_a' };
-    const part = (offset: number, prop = 'body') => JSON.stringify({ revision: 1, owner, nodeId: 'n_1', prop, format: 'markdown', total: 24000, start: offset, end: offset + 8000, next: offset + 8000 < 24000 ? offset + 8000 : null, text: 'x'.repeat(8000) });
+    const part = (offset: number, prop = 'body') =>
+      JSON.stringify({
+        revision: 1,
+        owner,
+        nodeId: 'n_1',
+        prop,
+        format: 'markdown',
+        total: 24000,
+        start: offset,
+        end: offset + 8000,
+        next: offset + 8000 < 24000 ? offset + 8000 : null,
+        text: 'x'.repeat(8000)
+      });
     const items: CanonicalItem[] = [
       { kind: 'user', text: 'go' },
       ...read('a', { owner, nodeId: 'n_1', prop: 'body' }, part(0), 'inspect_element'),
@@ -2388,14 +3743,21 @@ describe('context budget', () => {
   });
 
   it('leaves everything alone while there is room', () => {
-    const items: CanonicalItem[] = [...read('a', { pageId: 'pg_a' }, big(1)), ...read('b', { pageId: 'pg_a' }, big(2)), ...read('c', { pageId: 'pg_c' }, big(2, 'pg_c'))];
+    const items: CanonicalItem[] = [
+      ...read('a', { pageId: 'pg_a' }, big(1)),
+      ...read('b', { pageId: 'pg_a' }, big(2)),
+      ...read('c', { pageId: 'pg_c' }, big(2, 'pg_c'))
+    ];
     const copy = structuredClone(items);
     expect(applyContextBudget(items, opts(400000)).tombstoned).toBe(0);
     expect(items).toEqual(copy);
   });
 
   it('never collapses the results the model has not acted on, or an error', () => {
-    const failed: CanonicalItem[] = [{ kind: 'assistant', text: '', toolCalls: [{ id: 'e', name: 'read_page', arguments: '{"pageId":"pg_a"}' }] }, { kind: 'tool_result', callId: 'e', name: 'read_page', content: `{"error":"${'y'.repeat(4000)}"}`, isError: true }];
+    const failed: CanonicalItem[] = [
+      { kind: 'assistant', text: '', toolCalls: [{ id: 'e', name: 'read_page', arguments: '{"pageId":"pg_a"}' }] },
+      { kind: 'tool_result', callId: 'e', name: 'read_page', content: `{"error":"${'y'.repeat(4000)}"}`, isError: true }
+    ];
     const items: CanonicalItem[] = [...failed, ...read('a', { pageId: 'pg_a' }, big(1)), ...read('b', { pageId: 'pg_a' }, big(2))];
     applyContextBudget(items, opts(2400));
     const [e, a, b] = results(items);
@@ -2405,26 +3767,72 @@ describe('context budget', () => {
   });
 
   it('under pressure also collapses reads made stale by a later change, and reports overflow when nothing is left', () => {
-    const change: CanonicalItem[] = [{ kind: 'assistant', text: '', toolCalls: [{ id: 'm', name: 'upsert_page_with_sections', arguments: '{}' }] }, { kind: 'tool_result', callId: 'm', name: 'upsert_page_with_sections', content: '{"ok":true,"pageId":"pg_a"}' }];
-    const items: CanonicalItem[] = [...read('a', { pageId: 'pg_a' }, big(1)), ...change, ...read('x', { pageId: 'pg_x' }, big(2, 'pg_x')), ...read('y', { pageId: 'pg_y' }, big(2, 'pg_y'))];
+    const change: CanonicalItem[] = [
+      { kind: 'assistant', text: '', toolCalls: [{ id: 'm', name: 'upsert_page_with_sections', arguments: '{}' }] },
+      { kind: 'tool_result', callId: 'm', name: 'upsert_page_with_sections', content: '{"ok":true,"pageId":"pg_a"}' }
+    ];
+    const items: CanonicalItem[] = [
+      ...read('a', { pageId: 'pg_a' }, big(1)),
+      ...change,
+      ...read('x', { pageId: 'pg_x' }, big(2, 'pg_x')),
+      ...read('y', { pageId: 'pg_y' }, big(2, 'pg_y'))
+    ];
     const r = applyContextBudget(items, opts(3400));
     expect(results(items)[0].content).toContain('Sections: n_1 hero.split');
     expect(r.tombstoned).toBe(1);
     expect(r.overflow).toBe(false);
-    const tight = applyContextBudget([...read('a', { pageId: 'pg_a' }, big(1)), ...read('b', { pageId: 'pg_b' }, big(1, 'pg_b'))], opts(1000));
+    const tight = applyContextBudget(
+      [...read('a', { pageId: 'pg_a' }, big(1)), ...read('b', { pageId: 'pg_b' }, big(1, 'pg_b'))],
+      opts(1000)
+    );
     expect(tight.overflow).toBe(true);
   });
 
   describe('code, element, layout and project reads (#195)', () => {
     const pad = 'q'.repeat(4000);
     const src = (def: string, start: number, end: number, hash: string, endLine = end) =>
-      JSON.stringify({ definitionId: def, editable: true, hash, totalLines: 900, startLine: start, endLine, source: Array.from({ length: end - start + 1 }, () => 'let x = 1;').join('\n') + pad });
-    const element = (id: string, rev = 3) => JSON.stringify({ revision: rev, owner: { kind: 'page', id }, node: { id: 'n_1', kind: 'instance', props: { body: pad } }, displayName: 'Hero', parent: null });
-    const layout = (pageId: string, viewport: string, rev?: number) => JSON.stringify({ ...(rev !== undefined ? { revision: rev } : {}), pageId, viewport, width: 390, report: { issues: [], headings: pad } });
-    const project = (rev = 3) => JSON.stringify({ revision: rev, homePageId: 'pg_a', pages: [{ id: 'pg_a', route: '/' }, { id: 'pg_b', route: '/about/' }], tokens: pad });
+      JSON.stringify({
+        definitionId: def,
+        editable: true,
+        hash,
+        totalLines: 900,
+        startLine: start,
+        endLine,
+        source: Array.from({ length: end - start + 1 }, () => 'let x = 1;').join('\n') + pad
+      });
+    const element = (id: string, rev = 3) =>
+      JSON.stringify({
+        revision: rev,
+        owner: { kind: 'page', id },
+        node: { id: 'n_1', kind: 'instance', props: { body: pad } },
+        displayName: 'Hero',
+        parent: null
+      });
+    const layout = (pageId: string, viewport: string, rev?: number) =>
+      JSON.stringify({
+        ...(rev !== undefined ? { revision: rev } : {}),
+        pageId,
+        viewport,
+        width: 390,
+        report: { issues: [], headings: pad }
+      });
+    const project = (rev = 3) =>
+      JSON.stringify({
+        revision: rev,
+        homePageId: 'pg_a',
+        pages: [
+          { id: 'pg_a', route: '/' },
+          { id: 'pg_b', route: '/about/' }
+        ],
+        tokens: pad
+      });
     const filler = (id: string) => read(id, {}, '{"errors":[]}', 'validate_project');
     const at = (items: CanonicalItem[], callId: string) => shown(results(items).find((r) => r.callId === callId)!.content);
-    const optsWith = (window: number, extra: Partial<Parameters<typeof applyContextBudget>[1]> = {}) => ({ ...opts(window), isMutation: (n: string) => n === 'apply_source_patch' || n === 'apply_operations', ...extra });
+    const optsWith = (window: number, extra: Partial<Parameters<typeof applyContextBudget>[1]> = {}) => ({
+      ...opts(window),
+      isMutation: (n: string) => n === 'apply_source_patch' || n === 'apply_operations',
+      ...extra
+    });
 
     it('collapses a read another read of the same thing replaced, and nothing it did not', () => {
       const items: CanonicalItem[] = [
@@ -2456,14 +3864,22 @@ describe('context budget', () => {
       expect(at(items, 's1')).not.toContain('sha_one');
       expect(at(items, 'e1')).toBe('[Superseded inspect_element n_1 on page pg_a at rev 3. Inspect it again before relying on it.]');
       expect(at(items, 'l1')).toBe('[Superseded inspect_layout pg_a phone. Measure it again if you need it.]');
-      expect(at(items, 'p1')).toBe('[Superseded read_project at rev 3 (tokens). Pages: pg_a /, pg_b /about/. Read it again if you need it.]');
+      expect(at(items, 'p1')).toBe(
+        '[Superseded read_project at rev 3 (tokens). Pages: pg_a /, pg_b /about/. Read it again if you need it.]'
+      );
       expect(at(items, 'p2')).toContain('[Superseded read_project at rev 3 (catalogue).');
       for (const id of ['s2', 's3', 's4', 'e2', 'e3', 'l2', 'l3', 'p3', 'p4']) expect(at(items, id), id).toBe(at(kept, id));
     });
 
     it('never lets a read of the site’s code, which holds that alone, stand in for the project summary (#1485)', () => {
       const code = JSON.stringify({ revision: 3, siteCode: { headCode: '', globalCss: pad } });
-      const items: CanonicalItem[] = [...read('p1', {}, project(), 'read_project'), ...read('c1', { sections: ['siteCode'] }, code, 'read_project'), ...read('c2', { sections: ['siteCode'] }, code, 'read_project'), ...filler('f1'), ...filler('f2')];
+      const items: CanonicalItem[] = [
+        ...read('p1', {}, project(), 'read_project'),
+        ...read('c1', { sections: ['siteCode'] }, code, 'read_project'),
+        ...read('c2', { sections: ['siteCode'] }, code, 'read_project'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
       const kept = structuredClone(items);
       applyContextBudget(items, optsWith(5000));
       expect(at(items, 'p1')).toBe(at(kept, 'p1'));
@@ -2473,7 +3889,8 @@ describe('context budget', () => {
     });
 
     it('keeps a read of one language’s visitor wording apart from other languages’ and from the summary', () => {
-      const wording = (language: string) => JSON.stringify({ revision: 3, visitorText: { languages: [{ language, custom: {}, defaults: { menu: pad } }] } });
+      const wording = (language: string) =>
+        JSON.stringify({ revision: 3, visitorText: { languages: [{ language, custom: {}, defaults: { menu: pad } }] } });
       const items: CanonicalItem[] = [
         ...read('p1', {}, project(), 'read_project'),
         ...read('v1', { sections: ['visitorText'], language: 'fr' }, wording('fr'), 'read_project'),
@@ -2492,8 +3909,14 @@ describe('context budget', () => {
 
     it('never lets a visitor-wording read that names what it left out replace one that has everything, nor one of other pieces', () => {
       const whole = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'en', custom: {}, defaults: { menu: pad } }] } });
-      const cut = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'en', custom: {}, defaults: { menu: pad } }], notShown: ['fr'] } });
-      const moreKeys = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'ja', custom: {}, defaults: { menu: pad }, moreKeys: ['home'] }] } });
+      const cut = JSON.stringify({
+        revision: 3,
+        visitorText: { languages: [{ language: 'en', custom: {}, defaults: { menu: pad } }], notShown: ['fr'] }
+      });
+      const moreKeys = JSON.stringify({
+        revision: 3,
+        visitorText: { languages: [{ language: 'ja', custom: {}, defaults: { menu: pad }, moreKeys: ['home'] }] }
+      });
       const items: CanonicalItem[] = [
         ...read('w1', { sections: ['visitorText'] }, whole, 'read_project'),
         ...read('w2', { sections: ['visitorText'] }, cut, 'read_project'),
@@ -2514,7 +3937,14 @@ describe('context budget', () => {
 
     it('never lets a read cut short by the size limit replace a complete one', () => {
       // A cut result keeps its ok and revision as fields of their own.
-      const cut = (s: string) => JSON.stringify({ ok: true, revision: (JSON.parse(s) as { revision?: number }).revision, truncated: true, note: 'Result was long', partial: s.slice(0, 3000) });
+      const cut = (s: string) =>
+        JSON.stringify({
+          ok: true,
+          revision: (JSON.parse(s) as { revision?: number }).revision,
+          truncated: true,
+          note: 'Result was long',
+          partial: s.slice(0, 3000)
+        });
       const items: CanonicalItem[] = [
         ...read('a', { pageId: 'pg_a' }, big(1)),
         ...read('b', { pageId: 'pg_a' }, cut(big(2))),
@@ -2528,7 +3958,12 @@ describe('context budget', () => {
         ...read('s6', { definitionId: 'def_c', endLine: 80 }, src('def_c', 1, 80, 'sha_c'), 'read_source'),
         // An empty answer shows no line at all.
         ...read('s7', { definitionId: 'def_e', startLine: 80, endLine: 80 }, src('def_e', 80, 80, 'sha_e'), 'read_source'),
-        ...read('s8', { definitionId: 'def_e', startLine: 80, endLine: 79 }, JSON.stringify({ definitionId: 'def_e', editable: true, hash: 'sha_e', totalLines: 900, startLine: 80, endLine: 79, source: '' }), 'read_source'),
+        ...read(
+          's8',
+          { definitionId: 'def_e', startLine: 80, endLine: 79 },
+          JSON.stringify({ definitionId: 'def_e', editable: true, hash: 'sha_e', totalLines: 900, startLine: 80, endLine: 79, source: '' }),
+          'read_source'
+        ),
         // A cut read that asked for all but the last line may show more than a later read of the first lines.
         ...read('s9', { definitionId: 'def_f', endLine: -1 }, cut(src('def_f', 1, 899, 'sha_f', -1)), 'read_source'),
         ...read('s10', { definitionId: 'def_f', endLine: 80 }, src('def_f', 1, 80, 'sha_f'), 'read_source'),
@@ -2545,11 +3980,27 @@ describe('context budget', () => {
 
     it('under pressure collapses what a later change made stale, then sources once anything has changed', () => {
       const patch: CanonicalItem[] = [
-        { kind: 'assistant', text: '', toolCalls: [{ id: 'm', name: 'apply_source_patch', arguments: JSON.stringify({ definitionId: 'def_a', expectedHash: 'sha_one', edits: [] }) }] },
+        {
+          kind: 'assistant',
+          text: '',
+          toolCalls: [
+            {
+              id: 'm',
+              name: 'apply_source_patch',
+              arguments: JSON.stringify({ definitionId: 'def_a', expectedHash: 'sha_one', edits: [] })
+            }
+          ]
+        },
         { kind: 'tool_result', callId: 'm', name: 'apply_source_patch', content: '{"ok":true,"revision":4,"hash":"sha_two"}' }
       ];
       const failed: CanonicalItem[] = [
-        { kind: 'assistant', text: '', toolCalls: [{ id: 'x', name: 'apply_source_patch', arguments: JSON.stringify({ definitionId: 'def_c', expectedHash: 'h', edits: [] }) }] },
+        {
+          kind: 'assistant',
+          text: '',
+          toolCalls: [
+            { id: 'x', name: 'apply_source_patch', arguments: JSON.stringify({ definitionId: 'def_c', expectedHash: 'h', edits: [] }) }
+          ]
+        },
         { kind: 'tool_result', callId: 'x', name: 'apply_source_patch', content: '{"error":"STALE_REVISION"}', isError: true }
       ];
       const history = (): CanonicalItem[] => [
@@ -2575,7 +4026,9 @@ describe('context budget', () => {
       applyContextBudget(tight, optsWith(3000));
       for (const id of ['c1', 's2']) expect(at(tight, id), id).toMatch(/^\[Superseded read_source/);
       // With no change at all, nothing is stale.
-      const quiet = history().filter((i) => !('callId' in i && i.callId === 'm') && !(i.kind === 'assistant' && i.toolCalls[0]?.id === 'm'));
+      const quiet = history().filter(
+        (i) => !('callId' in i && i.callId === 'm') && !(i.kind === 'assistant' && i.toolCalls[0]?.id === 'm')
+      );
       applyContextBudget(quiet, optsWith(3000));
       for (const id of ['c1', 's1', 'e1', 'l1', 'p1', 's2']) expect(at(quiet, id), id).not.toContain('Superseded');
     });
@@ -2598,7 +4051,14 @@ describe('context budget', () => {
         { kind: 'tool_result', callId: 'm', name: 'apply_operations', content: '{"ok":true,"revision":3}' }
       ];
       // A cut result keeps its ok and revision as fields of their own.
-      const cut = (s: string) => JSON.stringify({ ok: true, revision: (JSON.parse(s) as { revision?: number }).revision, truncated: true, note: 'Result was long', partial: s.slice(0, 3000) });
+      const cut = (s: string) =>
+        JSON.stringify({
+          ok: true,
+          revision: (JSON.parse(s) as { revision?: number }).revision,
+          truncated: true,
+          note: 'Result was long',
+          partial: s.slice(0, 3000)
+        });
       const items = (): CanonicalItem[] => [
         ...read('p1', {}, cut(project(3)), 'read_project'),
         ...read('e1', { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n_1' }, element('pg_a', 3), 'inspect_element'),
@@ -2619,14 +4079,33 @@ describe('context budget', () => {
     });
 
     it('keeps every collapsed read to one line', () => {
-      const titled = JSON.stringify({ revision: 1, id: 'pg_a', title: 'About\nUs\u2028Team', owner: { kind: 'page', id: 'pg_a' }, sections: [{ id: 'n_1', componentId: 'hero.split', props: { heading: pad } }] });
-      const items: CanonicalItem[] = [...read('a', { pageId: 'pg_a' }, titled), ...read('b', { pageId: 'pg_a' }, titled), ...filler('f1'), ...filler('f2')];
+      const titled = JSON.stringify({
+        revision: 1,
+        id: 'pg_a',
+        title: 'About\nUs\u2028Team',
+        owner: { kind: 'page', id: 'pg_a' },
+        sections: [{ id: 'n_1', componentId: 'hero.split', props: { heading: pad } }]
+      });
+      const items: CanonicalItem[] = [
+        ...read('a', { pageId: 'pg_a' }, titled),
+        ...read('b', { pageId: 'pg_a' }, titled),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
       applyContextBudget(items, optsWith(2000));
       expect(at(items, 'a')).toMatch(/^\[Superseded read_page pg_a "About Us Team"/);
     });
 
     it('collapses a component check another check of the same sample replaced, and one the project moved past (#362)', () => {
-      const check = (id: string, rev: number, extra: object = {}) => JSON.stringify({ revision: rev, definitionId: id, cases: ['defaults', 'tone=inverse'], summary: 'Card: 1 problem found.', findings: [{ kind: 'low-contrast', message: pad }], ...extra });
+      const check = (id: string, rev: number, extra: object = {}) =>
+        JSON.stringify({
+          revision: rev,
+          definitionId: id,
+          cases: ['defaults', 'tone=inverse'],
+          summary: 'Card: 1 problem found.',
+          findings: [{ kind: 'low-contrast', message: pad }],
+          ...extra
+        });
       const placement = { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n_1' };
       const items: CanonicalItem[] = [
         // A theme component by its catalogue ID is the same component as by its definition ID.
@@ -2644,7 +4123,12 @@ describe('context budget', () => {
       expect(r.tombstoned).toBe(1);
       expect(at(items, 'c1')).toBe('[Superseded inspect_component def_grid at rev 3. Inspect it again if you need it.]');
       // A later check that measured less (its time ran out) never stands in for one that measured everything.
-      const retry: CanonicalItem[] = [...read('k1', { definitionId: 'def_grid' }, check('def_grid', 3), 'inspect_component'), ...read('k2', { definitionId: 'def_grid' }, check('def_grid', 3, { incomplete: true }), 'inspect_component'), ...filler('f1'), ...filler('f2')];
+      const retry: CanonicalItem[] = [
+        ...read('k1', { definitionId: 'def_grid' }, check('def_grid', 3), 'inspect_component'),
+        ...read('k2', { definitionId: 'def_grid' }, check('def_grid', 3, { incomplete: true }), 'inspect_component'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
       const retried = structuredClone(retry);
       applyContextBudget(retry, optsWith(4000, { revision: 3 }));
       expect(at(retry, 'k1')).toBe(at(retried, 'k1'));
@@ -2652,22 +4136,45 @@ describe('context budget', () => {
       // Once the project moved on, every check made before is out of date.
       const moved = structuredClone(kept);
       applyContextBudget(moved, optsWith(2000, { revision: 4 }));
-      expect(at(moved, 'c3')).toBe('[Superseded inspect_component def_grid placed at page:pg_a:n_1 at rev 3. Inspect it again if you need it.]');
+      expect(at(moved, 'c3')).toBe(
+        '[Superseded inspect_component def_grid placed at page:pg_a:n_1 at rev 3. Inspect it again if you need it.]'
+      );
       expect(at(moved, 'c4')).toBe('[Superseded inspect_component def_grid from offset 8 at rev 3. Inspect it again if you need it.]');
       expect(at(moved, 'c5')).toMatch(/^\[Superseded inspect_component def_card at rev 3\./);
     });
 
     it('collapses an SEO audit another audit of the same scope replaced, and one the project moved past, keeping its counts (#593)', () => {
-      const audit = (rev: number, scope: object, total: number, counts: object, links: object) => JSON.stringify({ revision: rev, scope, total, counts, byPillar: {}, findings: [{ code: 'SEO_TITLE_LENGTH', message: pad }], links });
+      const audit = (rev: number, scope: object, total: number, counts: object, links: object) =>
+        JSON.stringify({
+          revision: rev,
+          scope,
+          total,
+          counts,
+          byPillar: {},
+          findings: [{ code: 'SEO_TITLE_LENGTH', message: pad }],
+          links
+        });
       const site = (rev: number) => audit(rev, {}, 5, { error: 0, warning: 3, info: 2 }, { pages: 4, orphans: 1, rows: [] });
-      const services = (rev: number) => audit(rev, { pageId: 'pg_s' }, 1, { error: 0, warning: 1, info: 0 }, { pageId: 'pg_s', incoming: 0, outgoing: 0, orphan: true, from: [] });
+      const services = (rev: number) =>
+        audit(
+          rev,
+          { pageId: 'pg_s' },
+          1,
+          { error: 0, warning: 1, info: 0 },
+          { pageId: 'pg_s', incoming: 0, outgoing: 0, orphan: true, from: [] }
+        );
       const items = (): CanonicalItem[] => [
         ...read('a1', {}, site(3), 'audit_seo'),
         // One page by its route, then by its ID: the same page.
         ...read('a2', { pageId: '/services/' }, services(3), 'audit_seo'),
         ...read('a3', { pageId: 'pg_s' }, services(3), 'audit_seo'),
         // One pillar, and a later part, each show what the whole first part did not.
-        ...read('a4', { pillar: 'content' }, audit(3, { pillar: 'content' }, 2, { error: 0, warning: 1, info: 1 }, { pages: 4, orphans: 1, rows: [] }), 'audit_seo'),
+        ...read(
+          'a4',
+          { pillar: 'content' },
+          audit(3, { pillar: 'content' }, 2, { error: 0, warning: 1, info: 1 }, { pages: 4, orphans: 1, rows: [] }),
+          'audit_seo'
+        ),
         ...read('a5', { offset: 40 }, site(3), 'audit_seo'),
         ...read('a6', {}, site(3), 'audit_seo'),
         ...read('a7', { linkOffset: 100 }, site(3), 'audit_seo'),
@@ -2678,22 +4185,37 @@ describe('context budget', () => {
       const kept = structuredClone(current);
       const r = applyContextBudget(current, optsWith(10000, { revision: 3 }));
       expect(r.tombstoned).toBe(2);
-      expect(at(current, 'a1')).toBe('[Superseded audit_seo site at rev 3. 5 findings (0 errors, 3 warnings, 2 info), 1 orphan page. Audit again for details.]');
-      expect(at(current, 'a2')).toBe('[Superseded audit_seo pg_s at rev 3. 1 finding (0 errors, 1 warning, 0 info), 1 orphan page. Audit again for details.]');
+      expect(at(current, 'a1')).toBe(
+        '[Superseded audit_seo site at rev 3. 5 findings (0 errors, 3 warnings, 2 info), 1 orphan page. Audit again for details.]'
+      );
+      expect(at(current, 'a2')).toBe(
+        '[Superseded audit_seo pg_s at rev 3. 1 finding (0 errors, 1 warning, 0 info), 1 orphan page. Audit again for details.]'
+      );
       for (const id of ['a3', 'a4', 'a5', 'a6', 'a7']) expect(at(current, id), id).toBe(at(kept, id));
       // Once the project moved on, every audit made before says what is no longer certain.
       const moved = items();
       applyContextBudget(moved, optsWith(2000, { revision: 4 }));
-      expect(at(moved, 'a4')).toBe('[Superseded audit_seo site content at rev 3. 2 findings (0 errors, 1 warning, 1 info), 1 orphan page. Audit again for details.]');
-      expect(at(moved, 'a5')).toBe('[Superseded audit_seo site from offset 40 at rev 3. 5 findings (0 errors, 3 warnings, 2 info), 1 orphan page. Audit again for details.]');
+      expect(at(moved, 'a4')).toBe(
+        '[Superseded audit_seo site content at rev 3. 2 findings (0 errors, 1 warning, 1 info), 1 orphan page. Audit again for details.]'
+      );
+      expect(at(moved, 'a5')).toBe(
+        '[Superseded audit_seo site from offset 40 at rev 3. 5 findings (0 errors, 3 warnings, 2 info), 1 orphan page. Audit again for details.]'
+      );
       expect(at(moved, 'a6')).toMatch(/^\[Superseded audit_seo site at rev 3\./);
-      expect(at(moved, 'a7')).toBe('[Superseded audit_seo site from linkOffset 100 at rev 3. 5 findings (0 errors, 3 warnings, 2 info), 1 orphan page. Audit again for details.]');
+      expect(at(moved, 'a7')).toBe(
+        '[Superseded audit_seo site from linkOffset 100 at rev 3. 5 findings (0 errors, 3 warnings, 2 info), 1 orphan page. Audit again for details.]'
+      );
       // At the same revision, a tight window keeps audits nothing replaced: what they say is still true.
       const still = items();
       applyContextBudget(still, optsWith(2000, { revision: 3 }));
       for (const id of ['a3', 'a4', 'a5', 'a6', 'a7']) expect(at(still, id), id).toBe(at(kept, id));
       // A refused audit is no read.
-      const refused: CanonicalItem[] = [...read('e1', { pageId: '/nowhere/' }, JSON.stringify({ error: { code: 'INVALID_ARGUMENT', message: pad } }), 'audit_seo'), ...read('e2', { pageId: '/nowhere/' }, JSON.stringify({ error: { code: 'INVALID_ARGUMENT', message: pad } }), 'audit_seo'), ...filler('f1'), ...filler('f2')];
+      const refused: CanonicalItem[] = [
+        ...read('e1', { pageId: '/nowhere/' }, JSON.stringify({ error: { code: 'INVALID_ARGUMENT', message: pad } }), 'audit_seo'),
+        ...read('e2', { pageId: '/nowhere/' }, JSON.stringify({ error: { code: 'INVALID_ARGUMENT', message: pad } }), 'audit_seo'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
       (refused[1] as Extract<CanonicalItem, { kind: 'tool_result' }>).isError = true;
       (refused[3] as Extract<CanonicalItem, { kind: 'tool_result' }>).isError = true;
       applyContextBudget(refused, optsWith(2000, { revision: 4 }));
@@ -2745,9 +4267,16 @@ describe('context budget', () => {
     });
 
     it('records the revision a layout check was made at', async () => {
-      const { session, adapter, run } = await setup([() => [call('i1', 'inspect_layout', { pageId: '/', viewport: 'phone' })], () => finish()]);
+      const { session, adapter, run } = await setup([
+        () => [call('i1', 'inspect_layout', { pageId: '/', viewport: 'phone' })],
+        () => finish()
+      ]);
       await run('Check the home page on phones');
-      expect(lastResult(adapter.requests[1])).toMatchObject({ revision: session.revision, pageId: session.state.site.homePageId, viewport: 'phone' });
+      expect(lastResult(adapter.requests[1])).toMatchObject({
+        revision: session.revision,
+        pageId: session.state.site.homePageId,
+        viewport: 'phone'
+      });
     });
   });
 
@@ -2774,17 +4303,35 @@ describe('context budget', () => {
 });
 
 describe('completeness check', () => {
-  const stub = (slug: string) => ({ slug, title: slug[0].toUpperCase() + slug.slice(1), sections: [{ componentId: 'intro.page', props: { heading: slug } }] });
+  const stub = (slug: string) => ({
+    slug,
+    title: slug[0].toUpperCase() + slug.slice(1),
+    sections: [{ componentId: 'intro.page', props: { heading: slug } }]
+  });
 
   it('nudges once for a page left with only an intro, then lets the model finish it', async () => {
     const { session, adapter, run } = await setup([
-      () => [calls(['a', 'upsert_page_with_sections', stub('services')], ['b', 'upsert_page_with_sections', { ...stub('pricing'), sections: [{ componentId: 'intro.page' }, { componentId: 'pricing.plans' }] }])],
+      () => [
+        calls(
+          ['a', 'upsert_page_with_sections', stub('services')],
+          [
+            'b',
+            'upsert_page_with_sections',
+            { ...stub('pricing'), sections: [{ componentId: 'intro.page' }, { componentId: 'pricing.plans' }] }
+          ]
+        )
+      ],
       () => finish('All built.'),
       (req) => {
         const nudge = (req.items.at(-1) as { text: string }).text;
         expect(nudge).toContain('Services (/services/) has only an opening section');
         expect(nudge).not.toContain('Pricing');
-        return [call('c', 'upsert_page_with_sections', { slug: 'services', sections: [{ componentId: 'intro.page' }, { componentId: 'features.grid' }] })];
+        return [
+          call('c', 'upsert_page_with_sections', {
+            slug: 'services',
+            sections: [{ componentId: 'intro.page' }, { componentId: 'features.grid' }]
+          })
+        ];
       },
       () => finish('Now it is all built.')
     ]);
@@ -2797,7 +4344,11 @@ describe('completeness check', () => {
   });
 
   it('does not loop: a model that ignores the nudge finishes, and the result says what is unfinished', async () => {
-    const { adapter, run } = await setup([() => [call('a', 'upsert_page_with_sections', stub('services'))], () => finish('Done.'), () => finish('Still done.')]);
+    const { adapter, run } = await setup([
+      () => [call('a', 'upsert_page_with_sections', stub('services'))],
+      () => finish('Done.'),
+      () => finish('Still done.')
+    ]);
     const { result } = await run('Build a Services page');
     expect(adapter.requests).toHaveLength(3);
     expect(result?.status).toBe('partial');
@@ -2806,7 +4357,11 @@ describe('completeness check', () => {
   });
 
   it('lets a deliberately minimal new page stand once the model confirms it after the nudge (#2822)', async () => {
-    const notice = { slug: 'january-issue', title: 'January issue', sections: [{ componentId: 'intro.page', props: { heading: 'January issue', lead: 'More articles are in preparation.' } }] };
+    const notice = {
+      slug: 'january-issue',
+      title: 'January issue',
+      sections: [{ componentId: 'intro.page', props: { heading: 'January issue', lead: 'More articles are in preparation.' } }]
+    };
     const { session, adapter, run } = await setup([
       () => [call('a', 'upsert_page_with_sections', notice)],
       () => finish('Created the January issue page.'),
@@ -2815,7 +4370,9 @@ describe('completeness check', () => {
         return finish('The January issue page already holds the notice that was asked for.');
       }
     ]);
-    const { result } = await run('Create a public January issue hub with the sentence “More articles are in preparation.” Do not link to or publish any draft.');
+    const { result } = await run(
+      'Create a public January issue hub with the sentence “More articles are in preparation.” Do not link to or publish any draft.'
+    );
     expect(adapter.requests).toHaveLength(3);
     expect(result?.status).toBe('completed');
     expect(result?.incomplete).toBeUndefined();
@@ -2826,7 +4383,13 @@ describe('completeness check', () => {
 
   it('lets an unquoted minimal page stand too once the model leaves it after the nudge (#2822)', async () => {
     const { run } = await setup([
-      () => [call('a', 'upsert_page_with_sections', { slug: 'members', title: 'Members', sections: [{ componentId: 'intro.page', props: { heading: 'Members', lead: 'Sign-ups open in March.' } }] })],
+      () => [
+        call('a', 'upsert_page_with_sections', {
+          slug: 'members',
+          title: 'Members',
+          sections: [{ componentId: 'intro.page', props: { heading: 'Members', lead: 'Sign-ups open in March.' } }]
+        })
+      ],
       () => finish('Added the Members page.'),
       () => finish('Members already says what was asked.')
     ]);
@@ -2837,7 +4400,12 @@ describe('completeness check', () => {
 
   it('still leaves a new page unfinished after the nudge when it has no sections, or an opening with nothing of its own in it (#2822)', async () => {
     const empty = await setup([
-      (req) => [call('a', 'apply_operations', { expectedRevision: empty.session.revision, operations: [{ type: 'page.create', title: 'January issue', route: '/january-issue/' }] })],
+      (req) => [
+        call('a', 'apply_operations', {
+          expectedRevision: empty.session.revision,
+          operations: [{ type: 'page.create', title: 'January issue', route: '/january-issue/' }]
+        })
+      ],
       () => finish('Done.'),
       () => finish('Still done.')
     ]);
@@ -2847,14 +4415,24 @@ describe('completeness check', () => {
     expect(first.result?.status).toBe('partial');
     expect(first.result?.validation.join(' ')).toContain('January issue still has no sections');
 
-    const sample = await setup([() => [call('a', 'upsert_page_with_sections', { slug: 'january-issue', title: 'January issue', sections: [{ componentId: 'intro.page' }] })], () => finish('Done.'), () => finish('Still done.')]);
+    const sample = await setup([
+      () => [
+        call('a', 'upsert_page_with_sections', { slug: 'january-issue', title: 'January issue', sections: [{ componentId: 'intro.page' }] })
+      ],
+      () => finish('Done.'),
+      () => finish('Still done.')
+    ]);
     const second = await sample.run('Create a January issue page with a short notice');
     expect(second.result?.status).toBe('partial');
     expect(second.result?.validation.join(' ')).toContain('January issue still has only an opening section');
   });
 
   it('keeps a minimal page the nudge never named unfinished: the model was not told it may leave it (#2822)', async () => {
-    const notice = { slug: 'january-issue', title: 'January issue', sections: [{ componentId: 'intro.page', props: { heading: 'January issue', lead: 'More articles are in preparation.' } }] };
+    const notice = {
+      slug: 'january-issue',
+      title: 'January issue',
+      sections: [{ componentId: 'intro.page', props: { heading: 'January issue', lead: 'More articles are in preparation.' } }]
+    };
     const { adapter, run } = await setup([
       // The first try is rejected, so the one nudge is spent on the missing page before the stub exists.
       () => [call('a', 'upsert_page_with_sections', { ...notice, sections: [{ componentId: 'nope' }] })],
@@ -2873,8 +4451,18 @@ describe('completeness check', () => {
     const after = structuredClone(before);
     const home = after.pages[after.site.homePageId];
     const hero = home.rootIds[0];
-    const node: InstanceNode = { ...structuredClone(home.nodes[hero] as InstanceNode), props: { heading: 'January issue', lead: 'More articles are in preparation.' } };
-    after.pages.pg_jan = { ...structuredClone(home), id: 'pg_jan', title: 'January issue', route: '/january-issue/', rootIds: [hero], nodes: { [hero]: node } };
+    const node: InstanceNode = {
+      ...structuredClone(home.nodes[hero] as InstanceNode),
+      props: { heading: 'January issue', lead: 'More articles are in preparation.' }
+    };
+    after.pages.pg_jan = {
+      ...structuredClone(home),
+      id: 'pg_jan',
+      title: 'January issue',
+      route: '/january-issue/',
+      rootIds: [hero],
+      nodes: { [hero]: node }
+    };
     after.site.pageOrder.push('pg_jan');
     const stand = (b: ProjectState, request: string) => findStubPages(b, after, request).map((p) => p.mayStand);
     expect(stand(before, 'Create a public January issue hub with the sentence “More articles are in preparation.”')).toEqual([true]);
@@ -2885,7 +4473,9 @@ describe('completeness check', () => {
     // An opening section with none of its own text is the definition's sample, not a notice: blank text, the page's
     // title alone (a starter's heading), or the sample with only its heading level, a link or a list changed.
     const definition = after.components[(home.nodes[hero] as InstanceNode).definitionId];
-    const sample = { props: Object.fromEntries(Object.entries(definition.properties).map(([name, prop]) => [name, structuredClone(prop.default)])) };
+    const sample = {
+      props: Object.fromEntries(Object.entries(definition.properties).map(([name, prop]) => [name, structuredClone(prop.default)]))
+    };
     for (const props of [
       { heading: '  ' },
       { heading: 'January Issue' },
@@ -2898,7 +4488,13 @@ describe('completeness check', () => {
     // List rows and rich text count by their text: new rows say something, sample rows with fresh ids or sample rich
     // text with a mark added do not.
     const rich = (text: string, marks?: string[]) => [{ type: 'p', spans: [{ text, ...(marks ? { marks } : {}) }] }];
-    definition.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [{ id: 'r1', label: 'Sample row' }] } as PropSchema;
+    definition.properties.rows = {
+      type: 'list',
+      label: 'Rows',
+      itemLabel: 'Row',
+      fields: { label: { type: 'string', label: 'Label', default: '' } },
+      default: [{ id: 'r1', label: 'Sample row' }]
+    } as PropSchema;
     definition.properties.body = { type: 'richtext', label: 'Body', default: rich('Sample body') } as PropSchema;
     for (const [props, wanted] of [
       [{ rows: [{ id: 'r9', label: 'Sample row' }] }, false],
@@ -2917,7 +4513,14 @@ describe('completeness check', () => {
     const id = 'pg_newpage';
     const home = after.pages[after.site.homePageId];
     const hero = home.rootIds[0];
-    after.pages[id] = { ...structuredClone(home), id, title: 'Services', route: '/services/', rootIds: [hero], nodes: { [hero]: home.nodes[hero] } };
+    after.pages[id] = {
+      ...structuredClone(home),
+      id,
+      title: 'Services',
+      route: '/services/',
+      rootIds: [hero],
+      nodes: { [hero]: home.nodes[hero] }
+    };
     after.site.pageOrder.push(id);
     expect(findStubPages(before, after, 'Add a Services page').map((p) => p.pageId)).toEqual([id]);
     expect(findStubPages(before, after, 'Add a blank Services page')).toEqual([]);
@@ -2982,9 +4585,15 @@ describe('completeness check', () => {
       'Can we build out About, then fill in the SEO title?',
       'About is still just a hero. Please flesh out. Then fill its SEO title'
     ])
-      expect(findStubPages(state, state, request).map((p) => p.route), request).toEqual(['/about/']);
+      expect(
+        findStubPages(state, state, request).map((p) => p.route),
+        request
+      ).toEqual(['/about/']);
     // With page work asked for too, every named page is checked.
-    expect(findStubPages(state, state, 'Fill missing metadata on Home, then build out About').map((p) => p.route)).toEqual(['/', '/about/']);
+    expect(findStubPages(state, state, 'Fill missing metadata on Home, then build out About').map((p) => p.route)).toEqual([
+      '/',
+      '/about/'
+    ]);
     expect(findStubPages(state, state, "Finish About, then complete Home's SEO title").map((p) => p.route)).toEqual(['/', '/about/']);
   });
 
@@ -2999,7 +4608,21 @@ describe('completeness check', () => {
   it('finishes a metadata-only request on single-section pages as completed (#2749)', async () => {
     let pages: string[] = [];
     const { session, adapter, run } = await setup(
-      [() => [call('a', 'apply_operations', { expectedRevision: 0, summary: 'Search metadata', operations: pages.map((pageId) => ({ type: 'page.update', pageId, seoTitle: 'Our studio', description: 'What the studio does.' })) })], () => finish('Filled the metadata.')],
+      [
+        () => [
+          call('a', 'apply_operations', {
+            expectedRevision: 0,
+            summary: 'Search metadata',
+            operations: pages.map((pageId) => ({
+              type: 'page.update',
+              pageId,
+              seoTitle: 'Our studio',
+              description: 'What the studio does.'
+            }))
+          })
+        ],
+        () => finish('Filled the metadata.')
+      ],
       {},
       'business',
       (s) => {
@@ -3015,12 +4638,20 @@ describe('completeness check', () => {
     expect(adapter.requests).toHaveLength(2);
     expect(result?.status).toBe('completed');
     expect(result?.incomplete).toBeUndefined();
-    for (const route of ['/', '/about/']) expect(pageAt(session.state, route)!.seo).toMatchObject({ title: 'Our studio', description: 'What the studio does.' });
+    for (const route of ['/', '/about/'])
+      expect(pageAt(session.state, route)!.seo).toMatchObject({ title: 'Our studio', description: 'What the studio does.' });
   });
 });
 
 describe('review regressions', () => {
-  const pending = { slug: 'offer', title: 'Offer', sections: [{ componentId: 'intro.page' }, { componentId: 'cta.banner', props: { heading: 'Go', primaryLabel: 'Book', primaryLink: '/booking/' } }] };
+  const pending = {
+    slug: 'offer',
+    title: 'Offer',
+    sections: [
+      { componentId: 'intro.page' },
+      { componentId: 'cta.banner', props: { heading: 'Go', primaryLabel: 'Book', primaryLink: '/booking/' } }
+    ]
+  };
   const booking = { slug: 'booking', title: 'Booking', sections: [{ componentId: 'intro.page' }, { componentId: 'faq.list' }] };
   const ctaLink = (s: ProjectState) => {
     const p = pageAt(s, '/offer/')!;
@@ -3030,7 +4661,12 @@ describe('review regressions', () => {
   it('never overwrites a newer edit with a link that was waiting for a page', async () => {
     const { session, run } = await setup([
       () => [call('a', 'upsert_page_with_sections', pending)],
-      () => [call('b', 'upsert_page_with_sections', { slug: 'offer', sections: [{ componentId: 'intro.page' }, { componentId: 'cta.banner', props: { primaryLink: 'https://example.com/book' } }] })],
+      () => [
+        call('b', 'upsert_page_with_sections', {
+          slug: 'offer',
+          sections: [{ componentId: 'intro.page' }, { componentId: 'cta.banner', props: { primaryLink: 'https://example.com/book' } }]
+        })
+      ],
       () => [call('c', 'upsert_page_with_sections', booking)],
       () => finish()
     ]);
@@ -3041,7 +4677,12 @@ describe('review regressions', () => {
   it('connects a waiting link at finish when the page was made with a general operation', async () => {
     const { session, run } = await setup([
       () => [call('a', 'upsert_page_with_sections', pending)],
-      () => [call('b', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Booking', route: '/booking/', layoutId: 'intro' }, ] })],
+      () => [
+        call('b', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.create', title: 'Booking', route: '/booking/', layoutId: 'intro' }]
+        })
+      ],
       () => finish('Done.'),
       () => finish('Done.')
     ]);
@@ -3058,8 +4699,21 @@ describe('review regressions', () => {
       () => {
         const about = pageAt(session.state, '/about/')!;
         const header = session.state.site.shell.header;
-        const link = (shellLinks(session.state, 'header')).find((l) => l.link.target === about.id)!;
-        return [call('n2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'instance.listRemove', owner: { kind: 'shell', id: 'header' }, nodeId: header.rootIds[0], prop: 'links', itemId: link.id }] })];
+        const link = shellLinks(session.state, 'header').find((l) => l.link.target === about.id)!;
+        return [
+          call('n2', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [
+              {
+                type: 'instance.listRemove',
+                owner: { kind: 'shell', id: 'header' },
+                nodeId: header.rootIds[0],
+                prop: 'links',
+                itemId: link.id
+              }
+            ]
+          })
+        ];
       },
       () => [call('n1', 'upsert_page_with_sections', twice)],
       () => finish()
@@ -3070,10 +4724,20 @@ describe('review regressions', () => {
   });
 
   it('does not apply a repair to a page that changed after the draft was rejected', async () => {
-    const bad = { slug: 'late', title: 'Late', removeOtherSections: true, sections: [{ componentId: 'intro.page' }, { componentId: 'faq.list', props: { nope: 1 } }] };
+    const bad = {
+      slug: 'late',
+      title: 'Late',
+      removeOtherSections: true,
+      sections: [{ componentId: 'intro.page' }, { componentId: 'faq.list', props: { nope: 1 } }]
+    };
     const { session, adapter, run } = await setup([
       () => [call('a', 'upsert_page_with_sections', bad)],
-      () => [call('b', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Late', route: '/late/', layoutId: 'intro' }] })],
+      () => [
+        call('b', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.create', title: 'Late', route: '/late/', layoutId: 'intro' }]
+        })
+      ],
       () => [call('c', 'upsert_page_with_sections', { slug: 'late', repair: true, sections: [{ index: 1, componentId: 'faq.list' }] })],
       () => finish(),
       () => finish()
@@ -3085,8 +4749,18 @@ describe('review regressions', () => {
 
   it('resolves "home" to the current Home page after another page is promoted', async () => {
     const { session, run } = await setup([
-      () => [call('p', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.setHome', pageId: pageAt(session.state, '/about/')!.id }] })],
-      () => [call('h', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'cta.banner', props: { heading: 'On the new home' } }] })],
+      () => [
+        call('p', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.setHome', pageId: pageAt(session.state, '/about/')!.id }]
+        })
+      ],
+      () => [
+        call('h', 'upsert_page_with_sections', {
+          slug: 'home',
+          sections: [{ componentId: 'cta.banner', props: { heading: 'On the new home' } }]
+        })
+      ],
       () => finish()
     ]);
     const aboutId = pageAt(session.state, '/about/')!.id;
@@ -3096,7 +4770,12 @@ describe('review regressions', () => {
   });
 
   it('rejects a model-supplied page ID', async () => {
-    const { session, adapter, run } = await setup([() => [call('x', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', pageId: 'pg_chosen1', title: 'Chosen' }] })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [
+        call('x', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', pageId: 'pg_chosen1', title: 'Chosen' }] })
+      ],
+      () => finish()
+    ]);
     await run('Add a blank page');
     expect(JSON.stringify(adapter.requests[1].items.at(-1))).toContain('does not take a pageId');
     expect(session.state.pages.pg_chosen1).toBeUndefined();
@@ -3104,7 +4783,19 @@ describe('review regressions', () => {
 
   it('rejects a model-supplied node ID, and never offers one', async () => {
     let home = '';
-    const { session, adapter, run } = await setup([() => [call('x', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, primitive: 'heading' }, { type: 'node.insert', newNodeId: 'n_chosen1', owner: { kind: 'page', id: home }, primitive: 'image' }, { type: 'node.insert', owner: { kind: 'page', id: home }, primitive: 'divider' }] })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [
+        call('x', 'apply_operations', {
+          expectedRevision: 0,
+          operations: [
+            { type: 'node.insert', owner: { kind: 'page', id: home }, primitive: 'heading' },
+            { type: 'node.insert', newNodeId: 'n_chosen1', owner: { kind: 'page', id: home }, primitive: 'image' },
+            { type: 'node.insert', owner: { kind: 'page', id: home }, primitive: 'divider' }
+          ]
+        })
+      ],
+      () => finish()
+    ]);
     home = session.state.site.homePageId;
     await run('Add an image');
     const offered = JSON.stringify(adapter.requests[0].tools.find((t) => t.name === 'apply_operations'));
@@ -3119,7 +4810,15 @@ describe('review regressions', () => {
   it('rejects a model-supplied place for a duplicate, and never offers one', async () => {
     let home = '';
     let first = '';
-    const { session, adapter, run } = await setup([() => [call('x', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'node.duplicate', owner: { kind: 'page', id: home }, nodeId: first, index: 3 }] })], () => finish()]);
+    const { session, adapter, run } = await setup([
+      () => [
+        call('x', 'apply_operations', {
+          expectedRevision: 0,
+          operations: [{ type: 'node.duplicate', owner: { kind: 'page', id: home }, nodeId: first, index: 3 }]
+        })
+      ],
+      () => finish()
+    ]);
     home = session.state.site.homePageId;
     first = session.state.pages[home].rootIds[0];
     await run('Duplicate the first section');
@@ -3141,7 +4840,11 @@ describe('review regressions', () => {
   });
 
   it('keeps a mid-tone brand color readable and only renames a standard copyright line', async () => {
-    const hex = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    const hex = (h: string): [number, number, number] => [
+      parseInt(h.slice(1, 3), 16),
+      parseInt(h.slice(3, 5), 16),
+      parseInt(h.slice(5, 7), 16)
+    ];
     const t = derivedBrandTokens('#777777', '#f1eee6');
     expect(contrastRatio(hex(t['color.on-brand']), hex('#777777'))).toBeGreaterThanOrEqual(4.5);
     const { session, run } = await setup([() => [call('b', 'update_site_brand', { siteName: 'Acme' })], () => finish()]);
@@ -3155,10 +4858,20 @@ describe('review regressions', () => {
   });
 
   it('keeps a header name the author wrote, says so, and keeps a copyright line asked for as it is (#31)', async () => {
-    const { session, adapter, run } = await setup([() => [call('b', 'update_site_brand', { siteName: 'Acme', copyright: `© ${new Date().getFullYear()} Test Studio. All rights reserved.` })], () => finish()], {}, 'business', (s) => {
-      (s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).props.siteName = 'TS Journal';
-      delete (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.siteName;
-    });
+    const { session, adapter, run } = await setup(
+      [
+        () => [
+          call('b', 'update_site_brand', { siteName: 'Acme', copyright: `© ${new Date().getFullYear()} Test Studio. All rights reserved.` })
+        ],
+        () => finish()
+      ],
+      {},
+      'business',
+      (s) => {
+        (s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).props.siteName = 'TS Journal';
+        delete (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.siteName;
+      }
+    );
     await run('Rename the site to Acme, keeping the copyright line');
     expect(session.state.site.name).toBe('Acme');
     expect(shellProps(session.state, 'header').siteName).toBe('TS Journal');
@@ -3173,16 +4886,21 @@ describe('review regressions', () => {
   it('puts an asked-for copyright line in every footer, even where the rename could not have grown the old line', async () => {
     // The line asked for names the old site, as the line there does: the rename would grow either past the limit.
     const line = `© ${new Date().getFullYear()} Test Studio. Photos by Ana Lee.`;
-    const { session, run } = await setup([() => [call('b', 'update_site_brand', { siteName: 'Acme Studio Group', copyright: line })], () => finish()], {}, 'business', (s) => {
-      const tree = s.site.shell.footer;
-      const first = tree.nodes[tree.rootIds[0]] as InstanceNode;
-      // The footer's line holds at most 40 characters: "© year Acme Studio Group. All rights reserved." would not fit.
-      const def = s.components[first.definitionId];
-      def.properties.copyright = { ...def.properties.copyright, maxLength: 40 } as typeof def.properties.copyright;
-      const second = { ...structuredClone(first), id: 'n_second_footer' };
-      tree.nodes[second.id] = second;
-      tree.rootIds.push(second.id);
-    });
+    const { session, run } = await setup(
+      [() => [call('b', 'update_site_brand', { siteName: 'Acme Studio Group', copyright: line })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        const tree = s.site.shell.footer;
+        const first = tree.nodes[tree.rootIds[0]] as InstanceNode;
+        // The footer's line holds at most 40 characters: "© year Acme Studio Group. All rights reserved." would not fit.
+        const def = s.components[first.definitionId];
+        def.properties.copyright = { ...def.properties.copyright, maxLength: 40 } as typeof def.properties.copyright;
+        const second = { ...structuredClone(first), id: 'n_second_footer' };
+        tree.nodes[second.id] = second;
+        tree.rootIds.push(second.id);
+      }
+    );
     await run('Rename the site to Acme Studio Group, keeping the copyright line about Test Studio');
     expect(session.state.site.name).toBe('Acme Studio Group');
     const tree = session.state.site.shell.footer;
@@ -3205,8 +4923,18 @@ describe('review regressions', () => {
     const after = structuredClone(before);
     const home = after.pages[after.site.homePageId];
     const hero = home.rootIds[0];
-    for (const [id, title] of [['pg_soon', 'Coming Soon'], ['pg_serv', 'Services']]) {
-      after.pages[id] = { ...structuredClone(home), id, title, route: `/${title.toLowerCase().replace(' ', '-')}/`, rootIds: [hero], nodes: { [hero]: home.nodes[hero] } };
+    for (const [id, title] of [
+      ['pg_soon', 'Coming Soon'],
+      ['pg_serv', 'Services']
+    ]) {
+      after.pages[id] = {
+        ...structuredClone(home),
+        id,
+        title,
+        route: `/${title.toLowerCase().replace(' ', '-')}/`,
+        rootIds: [hero],
+        nodes: { [hero]: home.nodes[hero] }
+      };
       after.site.pageOrder.push(id);
     }
     expect(findStubPages(before, after, 'Add a blank Coming Soon page and build Services').map((p) => p.pageId)).toEqual(['pg_serv']);
@@ -3214,7 +4942,11 @@ describe('review regressions', () => {
   });
 
   it('shows the model the current text when a part inside a component is selected', async () => {
-    const { session, adapter, run } = await setup([() => finish('Nothing to do.')], { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'constrained-json' });
+    const { session, adapter, run } = await setup([() => finish('Nothing to do.')], {
+      contextWindowTokens: 8000,
+      maxOutputTokens: 2000,
+      toolCalling: 'constrained-json'
+    });
     const home = pageAt(session.state, '/')!;
     const inst = home.nodes[home.rootIds[0]] as InstanceNode;
     await run('Shorten this', { owner: { kind: 'page', id: home.id }, instancePath: [inst.id], nodeId: 'heading', partId: 'heading' });
@@ -3223,23 +4955,46 @@ describe('review regressions', () => {
 
   it('leaves a part of a nested component to the general tools', () => {
     const state = createStarterState('business', 'Test', false);
-    expect(selectionTools(state, { owner: { kind: 'page', id: state.site.homePageId }, nodeId: pageAt(state, '/')!.rootIds[0], partId: 'heading', nested: true })).toBeNull();
+    expect(
+      selectionTools(state, {
+        owner: { kind: 'page', id: state.site.homePageId },
+        nodeId: pageAt(state, '/')!.rootIds[0],
+        partId: 'heading',
+        nested: true
+      })
+    ).toBeNull();
   });
 });
 
 describe('the header notice (#269)', () => {
   const NOTICE = 'Studio closed on Friday for repairs';
-  const END_DATE_RULE = 'is only a reminder in Project health and Publish: it never hides or removes the notice. The published website keeps showing it until the author clears "Notice text" and publishes the website again (an export reaches visitors only once its files are uploaded to the host)';
+  const END_DATE_RULE =
+    'is only a reminder in Project health and Publish: it never hides or removes the notice. The published website keeps showing it until the author clears "Notice text" and publishes the website again (an export reaches visitors only once its files are uploaded to the host)';
 
   it('points a notice for every page at the shared header, where one edit reaches every page', async () => {
     const { session, adapter, run } = await setup([
-      () => [call('n1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: session.state.site.shell.header.rootIds[0], prop: 'notice', value: NOTICE }] })],
+      () => [
+        call('n1', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'shell', id: 'header' },
+              nodeId: session.state.site.shell.header.rootIds[0],
+              prop: 'notice',
+              value: NOTICE
+            }
+          ]
+        })
+      ],
       () => finish('Added the notice to the header.')
     ]);
     const pages = session.state.site.pageOrder.map((id) => session.state.pages[id].rootIds.length);
     const { result } = await run('Tell visitors on every page that the studio is closed on Friday for repairs');
     expect(result?.status).toBe('completed');
-    expect(adapter.requests[0].system).toContain('A notice for every page (a closure, holiday hours, an announcement) is the header\'s "notice" text');
+    expect(adapter.requests[0].system).toContain(
+      'A notice for every page (a closure, holiday hours, an announcement) is the header\'s "notice" text'
+    );
     // A notice that ends gets its last day, a reminder the website does not act on (#2136).
     expect(adapter.requests[0].system).toContain('set "noticeEndDate" to its last day as YYYY-MM-DD: the website keeps showing it');
     expect(shellProps(session.state, 'header').notice).toBe(NOTICE);
@@ -3248,7 +5003,8 @@ describe('the header notice (#269)', () => {
 
   it('names the end date only on a header that has one (#2136)', async () => {
     const { adapter, run } = await setup([() => finish('Added.')], {}, 'business', (s) => {
-      delete s.components[(s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).definitionId].properties.noticeEndDate;
+      delete s.components[(s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).definitionId].properties
+        .noticeEndDate;
     });
     await run('Tell visitors on every page that the studio is closed on Friday');
     expect(adapter.requests[0].system).toContain('is the header\'s "notice" text');
@@ -3260,15 +5016,23 @@ describe('the header notice (#269)', () => {
     ['a grammar-constrained model', { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'constrained-json' as const }]
   ])('tells a question to %s that the end date takes nothing down (#2743)', async (_, caps) => {
     let nodeId = '';
-    const { session, adapter, run } = await setup([
-      () => [call('q1', 'locate_field', { target: { kind: 'prop', owner: { kind: 'shell', id: 'header' }, nodeId, prop: 'noticeEndDate' } })],
-      () => finish('Clear the notice and export the website again when the promotion is over.')
-    ], caps);
+    const { session, adapter, run } = await setup(
+      [
+        () => [
+          call('q1', 'locate_field', { target: { kind: 'prop', owner: { kind: 'shell', id: 'header' }, nodeId, prop: 'noticeEndDate' } })
+        ],
+        () => finish('Clear the notice and export the website again when the promotion is over.')
+      ],
+      caps
+    );
     nodeId = session.state.site.shell.header.rootIds[0];
     await run('How do I announce a sale that ends Friday, and take it down afterwards?', null, { mode: 'ask' });
     expect(adapter.requests[0].system).toContain(END_DATE_RULE);
     const header = session.state.components[(session.state.site.shell.header.nodes[nodeId] as InstanceNode).definitionId];
-    expect(lastResult(adapter.requests[1])).toMatchObject({ path: 'Header → Header → Content → Notice → End date', description: header.properties.noticeEndDate.description });
+    expect(lastResult(adapter.requests[1])).toMatchObject({
+      path: 'Header → Header → Content → Notice → End date',
+      description: header.properties.noticeEndDate.description
+    });
     expect(header.properties.noticeEndDate.description).toContain('The website keeps showing it until you do.');
   });
 
@@ -3286,7 +5050,7 @@ describe('the header notice (#269)', () => {
       for (const key of ['notice', 'noticeLabel', 'noticeLink', 'noticeEndDate']) delete header.properties[key];
     });
     await run('Tell visitors on every page that the studio is closed on Friday');
-    expect(adapter.requests[0].system).toContain('This project\'s header has no notice field.');
+    expect(adapter.requests[0].system).toContain("This project's header has no notice field.");
     expect(adapter.requests[0].system).not.toContain('"noticeLabel"');
     expect(adapter.requests[0].system).toContain('Never add a page section for it');
   });
@@ -3305,13 +5069,19 @@ describe('ai-profile examples', () => {
       const covered = new Set(examples.map((e) => e.componentId));
       // Examples are ready-to-send page sections: a block goes inside one, so it has none. Layout sections start
       // empty, and an example cannot fill their slots, so they have none either.
-      for (const c of theme.components) if (c.category !== 'shell' && !['layout.section', 'layout.split'].includes(c.componentId!) && c.insertAs !== 'element') expect(covered.has(c.componentId), `${theme.id} is missing an example for ${c.componentId}`).toBe(true);
+      for (const c of theme.components)
+        if (c.category !== 'shell' && !['layout.section', 'layout.split'].includes(c.componentId!) && c.insertAs !== 'element')
+          expect(covered.has(c.componentId), `${theme.id} is missing an example for ${c.componentId}`).toBe(true);
       expect(new Set(examples.map((e) => e.id)).size).toBe(examples.length);
     }
   });
 
   // Release gap: the release ships AI examples for two blocks (block.download, block.facts), which checkExample refuses as not page sections (#664).
-  it.fails.each(listThemes().flatMap((t) => (t.aiProfile.examples ?? []).filter((ex) => BLOCK_EXAMPLES.includes(ex.id)).map((ex) => [t.id, ex.id] as const)))('has a valid %s example %s', (themeId, id) => {
+  it.fails.each(
+    listThemes().flatMap((t) =>
+      (t.aiProfile.examples ?? []).filter((ex) => BLOCK_EXAMPLES.includes(ex.id)).map((ex) => [t.id, ex.id] as const)
+    )
+  )('has a valid %s example %s', (themeId, id) => {
     const state = createStarterState('business', 'Test', false);
     const ex = getTheme(themeId).aiProfile.examples!.find((e) => e.id === id)!;
     expect(checkExample({ ...state, site: { ...state.site, themeId } }, ex)).toEqual([]);
@@ -3319,19 +5089,30 @@ describe('ai-profile examples', () => {
 
   it('are page sections: a block, which goes inside one, is refused as an example (#664)', () => {
     const state = createStarterState('business', 'Test', false);
-    expect(checkExample(state, { id: 'x', componentId: 'block.feature', keywords: [], description: '', props: { title: 'Planning' } })).toEqual([{ field: 'componentId', message: '"block.feature" is a block, not a section' }]);
+    expect(
+      checkExample(state, { id: 'x', componentId: 'block.feature', keywords: [], description: '', props: { title: 'Planning' } })
+    ).toEqual([{ field: 'componentId', message: '"block.feature" is a block, not a section' }]);
   });
 
   it('notices an example that has gone stale', () => {
     const state = createStarterState('business', 'Test', false);
-    const issues = checkExample(state, { id: 'x', componentId: 'cta.banner', keywords: [], description: '', variant: 'gone', props: { headline: 'Old prop' } });
+    const issues = checkExample(state, {
+      id: 'x',
+      componentId: 'cta.banner',
+      keywords: [],
+      description: '',
+      variant: 'gone',
+      props: { headline: 'Old prop' }
+    });
     expect(issues.map((i) => i.field)).toEqual(['variant', 'props.headline']);
   });
 
   it('retrieves by keyword, one per component', () => {
     const state = createStarterState('business', 'Test', false);
     expect(retrieveExamples(state, 'Add a pricing page with three plans')[0].componentId).toBe('pricing.plans');
-    expect(retrieveExamples(state, 'Add our team and some FAQs').map((e) => e.componentId)).toEqual(expect.arrayContaining(['team.grid', 'faq.list']));
+    expect(retrieveExamples(state, 'Add our team and some FAQs').map((e) => e.componentId)).toEqual(
+      expect.arrayContaining(['team.grid', 'faq.list'])
+    );
     expect(retrieveExamples(state, 'zzz qqq')).toEqual([]);
     const ids = retrieveExamples(state, 'home hero landing site website services', 5).map((e) => e.componentId);
     expect(new Set(ids).size).toBe(ids.length);
@@ -3339,14 +5120,31 @@ describe('ai-profile examples', () => {
 });
 
 describe('sections only a full run lists (fullListingOnly)', () => {
-  type Listing = { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; variant?: { enum: string[] }; variants?: { properties: Record<string, { enum: string[] }> } } }>; properties?: { componentId: { enum: string[] } } } } } };
+  type Listing = {
+    properties: {
+      sections: {
+        items: {
+          oneOf: Array<{
+            properties: {
+              componentId: { enum: string[] };
+              variant?: { enum: string[] };
+              variants?: { properties: Record<string, { enum: string[] }> };
+            };
+          }>;
+          properties?: { componentId: { enum: string[] } };
+        };
+      };
+    };
+  };
   /**
    * The sections a page tool offers: one branch each, or in its compact form (#3862) the one shape's componentIds. The
    * site theme's and the project's, each typed by its componentId: not the one branch for another theme's (#3801).
    */
   const listed = (schema: unknown) => {
     const items = (schema as Listing).properties.sections.items;
-    return items.oneOf ? items.oneOf.filter((o) => !('packId' in o.properties)).map((o) => o.properties.componentId.enum[0]) : items.properties!.componentId.enum;
+    return items.oneOf
+      ? items.oneOf.filter((o) => !('packId' in o.properties)).map((o) => o.properties.componentId.enum[0])
+      : items.properties!.componentId.enum;
   };
   const pageTool = (tools: ToolDefinition[]) => tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters;
   const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000 };
@@ -3355,7 +5153,9 @@ describe('sections only a full run lists (fullListingOnly)', () => {
 
   it('leaves the marked sections out of a small model’s page tool and offers them to a full run', () => {
     const state = createStarterState('business', 'Test', false);
-    const marked = listThemes()[0].components.filter((c) => c.fullListingOnly).map((c) => c.componentId);
+    const marked = listThemes()[0]
+      .components.filter((c) => c.fullListingOnly)
+      .map((c) => c.componentId);
     expect(marked).toEqual(expect.arrayContaining(['content.steps-media', 'tabs.showcase', 'pricing.toggle', 'layout.split']));
     const base = { state, codeEnabled: false, definitionOps: false, selection: null };
     for (const capabilities of [local, smallNative]) {
@@ -3375,17 +5175,22 @@ describe('sections only a full run lists (fullListingOnly)', () => {
     expect(listed(upsertToolSchema(state))).toEqual(expect.arrayContaining(marked));
   });
 
-  it.each(['content.steps-media', 'tabs.showcase', 'pricing.toggle', 'layout.split'])('offers the marked %s to a small model once the project has it', (id) => {
-    const state = createStarterState('business', 'Test', false);
-    expect(listed(upsertToolSchema(state, undefined, true))).not.toContain(id);
-    const def = structuredClone(catalogueComponent(state.site.themeId, id)!);
-    state.components[def.id] = def;
-    expect(listed(upsertToolSchema(state, undefined, true))).toContain(id);
-  });
+  it.each(['content.steps-media', 'tabs.showcase', 'pricing.toggle', 'layout.split'])(
+    'offers the marked %s to a small model once the project has it',
+    (id) => {
+      const state = createStarterState('business', 'Test', false);
+      expect(listed(upsertToolSchema(state, undefined, true))).not.toContain(id);
+      const def = structuredClone(catalogueComponent(state.site.themeId, id)!);
+      state.components[def.id] = def;
+      expect(listed(upsertToolSchema(state, undefined, true))).toContain(id);
+    }
+  );
 
   it('drops a marked layout option from a small model’s choices, never its axis default', () => {
     const state = createStarterState('business', 'Test', false);
-    const layouts = (schema: unknown) => (schema as Listing).properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === 'features.grid')!.properties.variants!.properties.layout.enum;
+    const layouts = (schema: unknown) =>
+      (schema as Listing).properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === 'features.grid')!.properties
+        .variants!.properties.layout.enum;
     // The theme's pinned heading is one: a full run offers it, a small model's page tool does not.
     expect(layouts(upsertToolSchema(state))).toContain('sticky-split');
     expect(layouts(upsertToolSchema(state, undefined, true))).toEqual(['default', 'two-columns', 'four-columns']);
@@ -3416,13 +5221,17 @@ describe('read_component and installed theme components', () => {
     const { executeTool } = await import('@agent/tools');
     const s = createStarterState('business', 'Test Studio', false);
     const host = { state: () => s, revision: () => 1 } as unknown as Parameters<typeof executeTool>[2];
-    const read = async () => JSON.stringify((await executeTool('read_component', JSON.stringify({ componentId: 'hero.centered' }), host, 'c1')).content);
+    const read = async () =>
+      JSON.stringify((await executeTool('read_component', JSON.stringify({ componentId: 'hero.centered' }), host, 'c1')).content);
     // Not installed yet: the theme's own definition, which a placement would install.
     expect(await read()).toContain('headingLevel');
     const old = structuredClone(catalogueComponent('foundation', 'hero.centered')!);
     delete old.properties.headingLevel;
     s.components[old.id] = old;
-    const installed = JSON.parse(await read()) as { properties: Record<string, unknown>; themeUpdate?: { status: string; newVersionAdds: { properties: Record<string, unknown> } } };
+    const installed = JSON.parse(await read()) as {
+      properties: Record<string, unknown>;
+      themeUpdate?: { status: string; newVersionAdds: { properties: Record<string, unknown> } };
+    };
     expect(installed.properties).not.toHaveProperty('headingLevel');
     // The newer version's heading level is named apart, as what an update would add (#692): held, since this copy
     // was put in place without the lock that says it is the theme's own.
@@ -3441,17 +5250,35 @@ describe('tone and layout in one call (#132)', () => {
 
   it('places and updates a section with tone and layout set together by the page tool', async () => {
     const { session, adapter, run } = await setup([
-      () => [call('v1', 'upsert_page_with_sections', { slug: 'care', title: 'Care', sections: [{ componentId: 'features.grid', variants: { tone: 'muted', layout: 'two-columns' }, props: { heading: 'Care', items } }] })],
+      () => [
+        call('v1', 'upsert_page_with_sections', {
+          slug: 'care',
+          title: 'Care',
+          sections: [
+            { componentId: 'features.grid', variants: { tone: 'muted', layout: 'two-columns' }, props: { heading: 'Care', items } }
+          ]
+        })
+      ],
       (req) => {
         expect(lastResult(req).ok).toBe(true);
         // The one call set both axes as it placed the section.
         expect(gridOn(session.state, '/care/').variants).toEqual({ tone: 'muted', layout: 'two-columns' });
-        return [call('v2', 'upsert_page_with_sections', { slug: 'care', sections: [{ componentId: 'features.grid', variants: { layout: 'four-columns' } }] })];
+        return [
+          call('v2', 'upsert_page_with_sections', {
+            slug: 'care',
+            sections: [{ componentId: 'features.grid', variants: { layout: 'four-columns' } }]
+          })
+        ];
       },
       (req) => {
         expect(lastResult(req).ok).toBe(true);
         // A variant on one axis and a different choice for the same axis are refused together, before anything lands.
-        return [call('v3', 'upsert_page_with_sections', { slug: 'care', sections: [{ componentId: 'features.grid', variant: 'inverse', variants: { tone: 'muted', layout: 'six-columns' } }] })];
+        return [
+          call('v3', 'upsert_page_with_sections', {
+            slug: 'care',
+            sections: [{ componentId: 'features.grid', variant: 'inverse', variants: { tone: 'muted', layout: 'six-columns' } }]
+          })
+        ];
       },
       () => finish()
     ]);
@@ -3459,9 +5286,22 @@ describe('tone and layout in one call (#132)', () => {
     expect(gridOn(session.state, '/care/').variants).toEqual({ tone: 'muted', layout: 'four-columns' });
     const refused = lastResult(adapter.requests[3]);
     expect(refused.error.code).toBe('VALIDATION_FAILED');
-    expect(refused.error.details.fields.map((f: { field: string }) => f.field)).toEqual(['sections[0].variants.tone', 'sections[0].variants.layout']);
+    expect(refused.error.details.fields.map((f: { field: string }) => f.field)).toEqual([
+      'sections[0].variants.tone',
+      'sections[0].variants.layout'
+    ]);
     // The tool offers one closed choice per axis.
-    const schema = upsertToolSchema(session.state) as { properties: { sections: { items: { oneOf: Array<{ properties: Record<string, { properties?: Record<string, { enum?: string[] }>; additionalProperties?: boolean }> }> } } } };
+    const schema = upsertToolSchema(session.state) as {
+      properties: {
+        sections: {
+          items: {
+            oneOf: Array<{
+              properties: Record<string, { properties?: Record<string, { enum?: string[] }>; additionalProperties?: boolean }>;
+            }>;
+          };
+        };
+      };
+    };
     const grid = schema.properties.sections.items.oneOf.find((o) => JSON.stringify(o.properties.componentId).includes('"features.grid"'))!;
     expect(grid.properties.variants.additionalProperties).toBe(false);
     expect(grid.properties.variants.properties!.layout.enum).toEqual(['default', 'two-columns', 'four-columns', 'sticky-split']);
@@ -3469,12 +5309,17 @@ describe('tone and layout in one call (#132)', () => {
   });
 
   it('sets tone and layout of the selected section in one selection call', async () => {
-    const { session, adapter, run } = await setup([() => [call('s1', 'update_selected_props', { variants: { tone: 'inverse', layout: 'two-columns' } })], () => finish()], focused);
+    const { session, adapter, run } = await setup(
+      [() => [call('s1', 'update_selected_props', { variants: { tone: 'inverse', layout: 'two-columns' } })], () => finish()],
+      focused
+    );
     const grid = gridOn(session.state, '/');
     const page = pageAt(session.state, '/')!;
     await run('Make this dark with two columns', { owner: { kind: 'page', id: page.id }, instancePath: [], nodeId: grid.id });
     expect(gridOn(session.state, '/').variants).toEqual({ tone: 'inverse', layout: 'two-columns' });
-    const tool = adapter.requests[0].tools.find((t) => t.name === 'update_selected_props')!.parameters as { properties: Record<string, { properties?: Record<string, { enum?: string[] }> }> };
+    const tool = adapter.requests[0].tools.find((t) => t.name === 'update_selected_props')!.parameters as {
+      properties: Record<string, { properties?: Record<string, { enum?: string[] }> }>;
+    };
     expect(Object.keys(tool.properties.variants.properties!)).toEqual(['tone', 'layout']);
   });
 });
@@ -3496,12 +5341,37 @@ describe('unchanged legacy values (#132)', () => {
         () => {
           sent = (gridOn(session.state).props.items as ListItem[]).map((i) => ({ id: i.id, icon: i.icon, title: i.title }));
           sent[0] = { ...sent[0], title: 'Renamed' };
-          return [call('l1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'features.grid', props: { heading: 'What we do', items: sent } }] })];
+          return [
+            call('l1', 'upsert_page_with_sections', {
+              slug: 'home',
+              sections: [{ componentId: 'features.grid', props: { heading: 'What we do', items: sent } }]
+            })
+          ];
         },
         // Matched by its title rather than its id, the item is still the stored one.
-        () => [call('l2', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'features.grid', props: { items: sent.map(({ id: _id, ...rest }, i) => (i === 0 ? { ...rest, description: 'By title.' } : rest)) } }] })],
-        () => [call('l3', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'features.grid', props: { items: sent.map((x, i) => (i === 0 ? { ...x, icon: 'warp-drive' } : x)) } }] })],
-        () => [call('l4', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'features.grid', props: { items: [...sent, { icon: 'flux-capacitor', title: 'New card' }] } }] })],
+        () => [
+          call('l2', 'upsert_page_with_sections', {
+            slug: 'home',
+            sections: [
+              {
+                componentId: 'features.grid',
+                props: { items: sent.map(({ id: _id, ...rest }, i) => (i === 0 ? { ...rest, description: 'By title.' } : rest)) }
+              }
+            ]
+          })
+        ],
+        () => [
+          call('l3', 'upsert_page_with_sections', {
+            slug: 'home',
+            sections: [{ componentId: 'features.grid', props: { items: sent.map((x, i) => (i === 0 ? { ...x, icon: 'warp-drive' } : x)) } }]
+          })
+        ],
+        () => [
+          call('l4', 'upsert_page_with_sections', {
+            slug: 'home',
+            sections: [{ componentId: 'features.grid', props: { items: [...sent, { icon: 'flux-capacitor', title: 'New card' }] } }]
+          })
+        ],
         () => finish()
       ],
       {},
@@ -3525,8 +5395,19 @@ describe('unchanged legacy values (#132)', () => {
     let id = '';
     const { session, adapter, run } = await setup(
       [
-        () => [call('e1', 'edit_selected_list', { prop: 'items', action: 'update', itemId: id, fields: { icon: 'flux-capacitor', title: 'Renamed' } })],
-        () => [call('e2', 'update_selected_props', { props: { items: (gridOn(session.state).props.items as ListItem[]).map((i) => ({ ...i })) } })],
+        () => [
+          call('e1', 'edit_selected_list', {
+            prop: 'items',
+            action: 'update',
+            itemId: id,
+            fields: { icon: 'flux-capacitor', title: 'Renamed' }
+          })
+        ],
+        () => [
+          call('e2', 'update_selected_props', {
+            props: { items: (gridOn(session.state).props.items as ListItem[]).map((i) => ({ ...i })) }
+          })
+        ],
         () => finish()
       ],
       focused,
@@ -3548,16 +5429,28 @@ describe('reading long rich text whole (#132)', () => {
   /** Paragraphs with bold, italic and a page link, at least `chars` long, ending in a word found nowhere else. */
   const longBody = (chars: number) => {
     const out: string[] = [];
-    for (let i = 0; out.join('\n\n').length < chars; i++) out.push(`Paragraph ${i} keeps the studio's story going with **bold ${i}**, *quiet ${i}* and a [visit to About](/about/) in the middle of it.`);
+    for (let i = 0; out.join('\n\n').length < chars; i++)
+      out.push(
+        `Paragraph ${i} keeps the studio's story going with **bold ${i}**, *quiet ${i}* and a [visit to About](/about/) in the middle of it.`
+      );
     out.push('The very last line ends with the unique tail TAILWORD.');
     return out.join('\n\n');
   };
   const place = async (session: ProjectSession, body: string) => {
     const home = pageAt(session.state, '/')!;
-    const r = await session.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home.id }, componentId: 'content.text', props: { heading: 'Our story', body } }] }, { label: 'Add story', source: 'user' });
+    const r = await session.apply(
+      {
+        operations: [
+          { type: 'node.insert', owner: { kind: 'page', id: home.id }, componentId: 'content.text', props: { heading: 'Our story', body } }
+        ]
+      },
+      { label: 'Add story', source: 'user' }
+    );
     expect(r.ok).toBe(true);
     const page = pageAt(session.state, '/')!;
-    return page.rootIds.map((id) => page.nodes[id] as InstanceNode).find((n) => session.state.components[n.definitionId]?.componentId === 'content.text')!;
+    return page.rootIds
+      .map((id) => page.nodes[id] as InstanceNode)
+      .find((n) => session.state.components[n.definitionId]?.componentId === 'content.text')!;
   };
 
   it('edits a 5,000-character field near its end without losing anything else (#132)', async () => {
@@ -3572,12 +5465,16 @@ describe('reading long rich text whole (#132)', () => {
         const part = JSON.parse(last.content);
         expect(part.start).toBe(text.length);
         text += part.text;
-        if (part.next !== null) return [call(`r${part.next}`, 'inspect_element', { owner, nodeId: node.id, prop: 'body', offset: part.next })];
+        if (part.next !== null)
+          return [call(`r${part.next}`, 'inspect_element', { owner, nodeId: node.id, prop: 'body', offset: part.next })];
         return [call('w', 'update_selected_props', { props: { body: text.replace('TAILWORD', 'CHANGED') } })];
       }
       return [call('r0', 'inspect_element', { owner, nodeId: node.id, prop: 'body' })];
     };
-    const { session, adapter, run } = await setup(Array.from({ length: 6 }, () => step), focused);
+    const { session, adapter, run } = await setup(
+      Array.from({ length: 6 }, () => step),
+      focused
+    );
     const body = longBody(5000);
     node = await place(session, body);
     owner = { kind: 'page', id: pageAt(session.state, '/')!.id };
@@ -3603,7 +5500,8 @@ describe('reading long rich text whole (#132)', () => {
     const node = await place(session, body);
     const owner = { kind: 'page' as const, id: pageAt(session.state, '/')!.id };
     const host = { state: () => session.state, revision: () => session.revision } as unknown as Parameters<typeof executeTool>[2];
-    const read = async (args: Record<string, unknown>) => executeTool('inspect_element', JSON.stringify({ owner, nodeId: node.id, ...args }), host, 'c');
+    const read = async (args: Record<string, unknown>) =>
+      executeTool('inspect_element', JSON.stringify({ owner, nodeId: node.id, ...args }), host, 'c');
     let text = '';
     let offset: number | null = 0;
     let parts = 0;
@@ -3639,7 +5537,9 @@ describe('a selected part or placement scopes the run (#132)', () => {
       [
         () => [call('h1', 'update_selected_props', { props: { heading: 'A sharper headline' } })],
         () => [call('h2', 'update_selected_props', { props: { heading: 'Never this', lead: 'Outside the heading' } })],
-        () => [call('h3', 'style_selected_element', { partId: 'root', scope: 'base', styles: [{ property: 'paddingBlock', value: '1rem' }] })],
+        () => [
+          call('h3', 'style_selected_element', { partId: 'root', scope: 'base', styles: [{ property: 'paddingBlock', value: '1rem' }] })
+        ],
         () => [call('h4', 'update_selected_props', { variant: 'muted' })],
         (req) => {
           asked.push(lastResult(req).error?.message ?? '');
@@ -3656,10 +5556,17 @@ describe('a selected part or placement scopes the run (#132)', () => {
     answers.push('No, only change the selection');
     const hero = nodeAt(session.state, 0);
     const before = structuredClone(hero);
-    const { result } = await run('Rewrite this headline and make the section muted', { owner: { kind: 'page', id: home(session.state).id }, instancePath: [hero.id], nodeId: 'heading', partId: 'heading' });
+    const { result } = await run('Rewrite this headline and make the section muted', {
+      owner: { kind: 'page', id: home(session.state).id },
+      instancePath: [hero.id],
+      nodeId: 'heading',
+      partId: 'heading'
+    });
     expect(result?.status).toBe('completed');
     // The small tool offers only what the heading shows.
-    const tool = adapter.requests[0].tools.find((t) => t.name === 'update_selected_props')!.parameters as { properties: { props: { properties: Record<string, unknown> }; variant?: unknown } };
+    const tool = adapter.requests[0].tools.find((t) => t.name === 'update_selected_props')!.parameters as {
+      properties: { props: { properties: Record<string, unknown> }; variant?: unknown };
+    };
     expect(Object.keys(tool.properties.props.properties)).toContain('heading');
     expect(Object.keys(tool.properties.props.properties)).not.toContain('lead');
     expect(tool.properties.variant).toBeUndefined();
@@ -3685,37 +5592,109 @@ describe('a selected part or placement scopes the run (#132)', () => {
     let afterRefused: { revision: number; grid: InstanceNode } | null = null;
     const owner = () => ({ kind: 'page', id: home(session.state).id });
     const gridId = () => nodeAt(session.state, 2).id;
-    const { session, adapter, run } = await setup([
-      // A valid style for the selected card and a title for another card: neither lands.
-      () => [
-        call('c1', 'apply_operations', {
-          expectedRevision: session.revision,
-          operations: [
-            { type: 'node.setStyle', owner: owner(), nodeId: gridId(), partId: 'card', itemId: poetry, scope: 'base', property: 'background', value: '#dbeeff' },
-            { type: 'instance.setProp', owner: owner(), nodeId: gridId(), prop: 'items', itemId: other, field: 'title', value: 'Not this one' }
-          ]
-        })
+    const { session, adapter, run } = await setup(
+      [
+        // A valid style for the selected card and a title for another card: neither lands.
+        () => [
+          call('c1', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [
+              {
+                type: 'node.setStyle',
+                owner: owner(),
+                nodeId: gridId(),
+                partId: 'card',
+                itemId: poetry,
+                scope: 'base',
+                property: 'background',
+                value: '#dbeeff'
+              },
+              {
+                type: 'instance.setProp',
+                owner: owner(),
+                nodeId: gridId(),
+                prop: 'items',
+                itemId: other,
+                field: 'title',
+                value: 'Not this one'
+              }
+            ]
+          })
+        ],
+        () => {
+          afterRefused = { revision: session.revision, grid: structuredClone(nodeAt(session.state, 2)) };
+          return [
+            call('c2', 'apply_operations', {
+              expectedRevision: session.revision,
+              operations: [
+                {
+                  type: 'node.setStyle',
+                  owner: owner(),
+                  nodeId: gridId(),
+                  partId: 'card',
+                  itemId: other,
+                  scope: 'base',
+                  property: 'background',
+                  value: '#ffeedd'
+                }
+              ]
+            })
+          ];
+        },
+        () => [
+          call('c3', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [{ type: 'instance.listInsert', owner: owner(), nodeId: gridId(), prop: 'items' }]
+          })
+        ],
+        // An empty item ID would replace the whole list.
+        () => [
+          call('c4', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [{ type: 'instance.setProp', owner: owner(), nodeId: gridId(), prop: 'items', itemId: '', value: [] }]
+          })
+        ],
+        () => [
+          call('c5', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [
+              {
+                type: 'instance.setProp',
+                owner: owner(),
+                nodeId: gridId(),
+                prop: 'items',
+                itemId: poetry,
+                field: 'title',
+                value: 'Poetry night'
+              },
+              {
+                type: 'node.setStyle',
+                owner: owner(),
+                nodeId: gridId(),
+                partId: 'card',
+                itemId: poetry,
+                scope: 'base',
+                property: 'background',
+                value: '#dbeeff'
+              }
+            ]
+          })
+        ],
+        // The style every card shares is not the selected card's alone.
+        () => [
+          call('c6', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [
+              { type: 'node.setStyle', owner: owner(), nodeId: gridId(), partId: 'card', scope: 'base', property: 'radius', value: '0px' }
+            ]
+          })
+        ],
+        () => finish('Renamed and coloured this card.')
       ],
-      () => {
-        afterRefused = { revision: session.revision, grid: structuredClone(nodeAt(session.state, 2)) };
-        return [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.setStyle', owner: owner(), nodeId: gridId(), partId: 'card', itemId: other, scope: 'base', property: 'background', value: '#ffeedd' }] })];
-      },
-      () => [call('c3', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'instance.listInsert', owner: owner(), nodeId: gridId(), prop: 'items' }] })],
-      // An empty item ID would replace the whole list.
-      () => [call('c4', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'instance.setProp', owner: owner(), nodeId: gridId(), prop: 'items', itemId: '', value: [] }] })],
-      () => [
-        call('c5', 'apply_operations', {
-          expectedRevision: session.revision,
-          operations: [
-            { type: 'instance.setProp', owner: owner(), nodeId: gridId(), prop: 'items', itemId: poetry, field: 'title', value: 'Poetry night' },
-            { type: 'node.setStyle', owner: owner(), nodeId: gridId(), partId: 'card', itemId: poetry, scope: 'base', property: 'background', value: '#dbeeff' }
-          ]
-        })
-      ],
-      // The style every card shares is not the selected card's alone.
-      () => [call('c6', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.setStyle', owner: owner(), nodeId: gridId(), partId: 'card', scope: 'base', property: 'radius', value: '0px' }] })],
-      () => finish('Renamed and coloured this card.')
-    ], {}, 'business', (s) => void designOnHome(s, CARDS_DESIGN, 2));
+      {},
+      'business',
+      (s) => void designOnHome(s, CARDS_DESIGN, 2)
+    );
     const grid = nodeAt(session.state, 2);
     const items = grid.props.items as ListItem[];
     poetry = items[1].id;
@@ -3723,7 +5702,13 @@ describe('a selected part or placement scopes the run (#132)', () => {
     const def = session.state.components[grid.definitionId];
     const before = structuredClone(grid);
     const revision = session.revision;
-    await run('Rename this card and make it pale blue', { owner: { kind: 'page', id: home(session.state).id }, instancePath: [grid.id], nodeId: def.parts.card.nodeId, partId: 'card', itemPath: [poetry] });
+    await run('Rename this card and make it pale blue', {
+      owner: { kind: 'page', id: home(session.state).id },
+      instancePath: [grid.id],
+      nodeId: def.parts.card.nodeId,
+      partId: 'card',
+      itemPath: [poetry]
+    });
     for (const i of [1, 2, 3, 4, 6]) expect(lastResult(adapter.requests[i]).error?.code, `call ${i}`).toBe('SCOPE_MISMATCH');
     // Nothing of the refused batch landed, not even its allowed first operation.
     expect(afterRefused).toEqual({ revision, grid: before });
@@ -3742,13 +5727,32 @@ describe('a selected part or placement scopes the run (#132)', () => {
     let defaultWhenAsked: unknown;
     const { session, adapter, run, answers } = await setup(
       [
-        () => [call('d1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.setContent', owner: { kind: 'component', id: defId }, nodeId: 'heading', field: 'text', value: 'A new default' }] })],
+        () => [
+          call('d1', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [
+              { type: 'node.setContent', owner: { kind: 'component', id: defId }, nodeId: 'heading', field: 'text', value: 'A new default' }
+            ]
+          })
+        ],
         (req) => {
           expect(lastResult(req).error?.code).toBe('SCOPE_MISMATCH');
           defaultWhenAsked = (session.state.components[defId].properties.heading as { default: unknown }).default;
-          return [call('d2', 'request_clarification', { question: 'This changes the heading every placement without its own shows. OK?', widenScope: true })];
+          return [
+            call('d2', 'request_clarification', {
+              question: 'This changes the heading every placement without its own shows. OK?',
+              widenScope: true
+            })
+          ];
         },
-        () => [call('d3', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.setContent', owner: { kind: 'component', id: defId }, nodeId: 'heading', field: 'text', value: 'A new default' }] })],
+        () => [
+          call('d3', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [
+              { type: 'node.setContent', owner: { kind: 'component', id: defId }, nodeId: 'heading', field: 'text', value: 'A new default' }
+            ]
+          })
+        ],
         () => finish('Changed the default heading.')
       ],
       {},
@@ -3759,7 +5763,12 @@ describe('a selected part or placement scopes the run (#132)', () => {
         own.props.heading = 'Our own heading';
         defId = own.definitionId;
         const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
-        const { nodeId } = applyOperation(s, { type: 'node.insert', owner: { kind: 'page', id: about.id }, definitionId: defId, index: 0 }) as { nodeId: string };
+        const { nodeId } = applyOperation(s, {
+          type: 'node.insert',
+          owner: { kind: 'page', id: about.id },
+          definitionId: defId,
+          index: 0
+        }) as { nodeId: string };
         delete (about.nodes[nodeId] as InstanceNode).props.heading;
       }
     );
@@ -3773,7 +5782,9 @@ describe('a selected part or placement scopes the run (#132)', () => {
     expect(lastResult(adapter.requests[3]).ok).toBe(true);
     expect((def().properties.heading as { default: unknown }).default).toBe('A new default');
     // The placement with its own heading keeps it; the one showing the default shows the new one.
-    const placements = Object.values(session.state.pages).flatMap((p) => Object.values(p.nodes)).filter((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === defId);
+    const placements = Object.values(session.state.pages)
+      .flatMap((p) => Object.values(p.nodes))
+      .filter((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === defId);
     expect(placements).toHaveLength(2);
     expect(placements.filter((n) => Object.hasOwn(n.props, 'heading')).map((n) => n.props.heading)).toHaveLength(1);
     expect(placements.find((n) => Object.hasOwn(n.props, 'heading'))!.props.heading).toBe(ownHeading);
@@ -3793,11 +5804,25 @@ describe('values sent back as they were read (#132)', () => {
     const { session, adapter, run } = await setup(
       [
         () => {
-          sent = (onHome(session.state, 'features.grid').props.items as ListItem[]).map((i) => ({ id: i.id, icon: i.icon, title: i.title }));
+          sent = (onHome(session.state, 'features.grid').props.items as ListItem[]).map((i) => ({
+            id: i.id,
+            icon: i.icon,
+            title: i.title
+          }));
           // Reordered, each retired icon sent back with its own row.
-          return [call('r1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'features.grid', props: { items: [sent[1], sent[0], ...sent.slice(2)] } }] })];
+          return [
+            call('r1', 'upsert_page_with_sections', {
+              slug: 'home',
+              sections: [{ componentId: 'features.grid', props: { items: [sent[1], sent[0], ...sent.slice(2)] } }]
+            })
+          ];
         },
-        () => [call('r2', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'features.grid', props: { items: [sent[0], { ...sent[0], title: 'Copy' }, ...sent.slice(1)] } }] })],
+        () => [
+          call('r2', 'upsert_page_with_sections', {
+            slug: 'home',
+            sections: [{ componentId: 'features.grid', props: { items: [sent[0], { ...sent[0], title: 'Copy' }, ...sent.slice(1)] } }]
+          })
+        ],
         () => finish()
       ],
       {},
@@ -3811,18 +5836,29 @@ describe('values sent back as they were read (#132)', () => {
     await run('Swap the first two cards');
     expect(lastResult(adapter.requests[1]).ok).toBe(true);
     const order = (onHome(session.state, 'features.grid').props.items as ListItem[]).map((i) => [i.id, i.icon]);
-    expect(order.slice(0, 2)).toEqual([[sent[1].id, 'warp-drive'], [sent[0].id, 'flux-capacitor']]);
+    expect(order.slice(0, 2)).toEqual([
+      [sent[1].id, 'warp-drive'],
+      [sent[0].id, 'flux-capacitor']
+    ]);
     // The second row reusing the first row's id is a new card: its retired icon is refused by its own field.
-    expect(lastResult(adapter.requests[2]).error.details.fields.map((f: { field: string }) => f.field)).toEqual(['sections[0].props.items[1].icon']);
+    expect(lastResult(adapter.requests[2]).error.details.fields.map((f: { field: string }) => f.field)).toEqual([
+      'sections[0].props.items[1].icon'
+    ]);
   });
 
   it('keeps a link to a removed page and a picture whose file is gone when a string-typed tool sends them back', async () => {
     const { session, adapter, run } = await setup(
       [
         () => {
-          const hero = onHome(session.state, 'hero.split') ?? (pageAt(session.state, '/')!.nodes[pageAt(session.state, '/')!.rootIds[0]] as InstanceNode);
+          const hero =
+            onHome(session.state, 'hero.split') ??
+            (pageAt(session.state, '/')!.nodes[pageAt(session.state, '/')!.rootIds[0]] as InstanceNode);
           const image = hero.props.image as { assetId: string; alt: string };
-          return [call('k1', 'update_selected_props', { props: { heading: 'New headline', primaryLink: 'pg_gone', image: { assetId: image.assetId, alt: image.alt } } })];
+          return [
+            call('k1', 'update_selected_props', {
+              props: { heading: 'New headline', primaryLink: 'pg_gone', image: { assetId: image.assetId, alt: image.alt } }
+            })
+          ];
         },
         // An explicit setting is what the sender means: it is not swapped for the stored one.
         () => [call('k2', 'update_selected_props', { props: { image: { assetId: 'a_gone', alt: 'Kitchen', decorative: false } } })],
@@ -3841,32 +5877,61 @@ describe('values sent back as they were read (#132)', () => {
     await run('Sharpen the headline', { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: home.rootIds[0] });
     expect(lastResult(adapter.requests[1]).ok).toBe(true);
     const hero = pageAt(session.state, '/')!.nodes[home.rootIds[0]] as InstanceNode;
-    expect(hero.props).toMatchObject({ heading: 'New headline', primaryLink: { type: 'page', target: 'pg_gone' }, image: { assetId: 'a_gone', alt: 'Kitchen', decorative: true } });
+    expect(hero.props).toMatchObject({
+      heading: 'New headline',
+      primaryLink: { type: 'page', target: 'pg_gone' },
+      image: { assetId: 'a_gone', alt: 'Kitchen', decorative: true }
+    });
     expect(lastResult(adapter.requests[2]).error.details.fields?.map((f: { field: string }) => f.field)).toEqual(['props.image']);
   });
 
   it('checks a page-list card sent with a route against the card the write merges it with', async () => {
     let aboutId = '';
     const { session, adapter, run } = await setup(
-      [() => [call('p1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'content.pages', props: { items: [{ pageLink: '/about/', title: 'About the studio', image: { assetId: 'a_gone', alt: 'Team' } }] } }] })], () => finish()],
+      [
+        () => [
+          call('p1', 'upsert_page_with_sections', {
+            slug: 'home',
+            sections: [
+              {
+                componentId: 'content.pages',
+                props: { items: [{ pageLink: '/about/', title: 'About the studio', image: { assetId: 'a_gone', alt: 'Team' } }] }
+              }
+            ]
+          })
+        ],
+        () => finish()
+      ],
       {},
       'business',
       (s) => {
         const page = s.pages[s.site.homePageId];
         aboutId = Object.values(s.pages).find((p) => p.route === '/about/')!.id;
-        const { nodeId } = applyOperation(s, { type: 'node.insert', owner: { kind: 'page', id: page.id }, componentId: 'content.pages', props: { items: [{ pageLink: { type: 'page', target: aboutId }, title: '' }] } }) as { nodeId: string };
+        const { nodeId } = applyOperation(s, {
+          type: 'node.insert',
+          owner: { kind: 'page', id: page.id },
+          componentId: 'content.pages',
+          props: { items: [{ pageLink: { type: 'page', target: aboutId }, title: '' }] }
+        }) as { nodeId: string };
         ((page.nodes[nodeId] as InstanceNode).props.items as ListItem[])[0].image = { assetId: 'a_gone', alt: 'Team' };
       }
     );
     await run('Retitle the About card');
     expect(lastResult(adapter.requests[1]).ok).toBe(true);
     const card = (onHome(session.state, 'content.pages').props.items as ListItem[])[0];
-    expect(card).toMatchObject({ title: 'About the studio', pageLink: { type: 'page', target: aboutId }, image: { assetId: 'a_gone', alt: 'Team' } });
+    expect(card).toMatchObject({
+      title: 'About the studio',
+      pageLink: { type: 'page', target: aboutId },
+      image: { assetId: 'a_gone', alt: 'Team' }
+    });
   });
 
   it('sets a variant on the fork a catalogue component was matched to, by the fork’s own axes', async () => {
     const { session, adapter, run } = await setup(
-      [() => [call('f1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'features.grid', variant: 'muted' }] })], () => finish()],
+      [
+        () => [call('f1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'features.grid', variant: 'muted' }] })],
+        () => finish()
+      ],
       {},
       'business',
       (s) => {
@@ -3884,18 +5949,18 @@ describe('values sent back as they were read (#132)', () => {
   });
 
   it('offers the whole-field read for long text a placement inherits from its definition', async () => {
-    const { session, adapter, run } = await setup(
-      [() => finish('Read it.')],
-      focused,
-      'business',
-      (s) => {
-        const page = s.pages[s.site.homePageId];
-        const { nodeId } = applyOperation(s, { type: 'node.insert', owner: { kind: 'page', id: page.id }, componentId: 'content.text' }) as { nodeId: string };
-        const node = page.nodes[nodeId] as InstanceNode;
-        delete node.props.body;
-        (s.components[node.definitionId].properties.body as { default: unknown }).default = Array.from({ length: 20 }, (_, i) => ({ type: 'p', spans: [{ text: `Paragraph ${i} `.repeat(12) }] }));
-      }
-    );
+    const { session, adapter, run } = await setup([() => finish('Read it.')], focused, 'business', (s) => {
+      const page = s.pages[s.site.homePageId];
+      const { nodeId } = applyOperation(s, { type: 'node.insert', owner: { kind: 'page', id: page.id }, componentId: 'content.text' }) as {
+        nodeId: string;
+      };
+      const node = page.nodes[nodeId] as InstanceNode;
+      delete node.props.body;
+      (s.components[node.definitionId].properties.body as { default: unknown }).default = Array.from({ length: 20 }, (_, i) => ({
+        type: 'p',
+        spans: [{ text: `Paragraph ${i} `.repeat(12) }]
+      }));
+    });
     const page = pageAt(session.state, '/')!;
     const text = onHome(session.state, 'content.text');
     await run('Shorten this text', { owner: { kind: 'page', id: page.id }, instancePath: [], nodeId: text.id });
@@ -3907,15 +5972,24 @@ describe('values sent back as they were read (#132)', () => {
     const { exampleSection } = await import('@agent/examples');
     const s = createStarterState('business', 'Test', false);
     const page = s.pages[s.site.homePageId];
-    const { nodeId } = applyOperation(s, { type: 'node.insert', owner: { kind: 'page', id: page.id }, componentId: 'content.text', props: { heading: '😀a', body: '' } }) as { nodeId: string };
+    const { nodeId } = applyOperation(s, {
+      type: 'node.insert',
+      owner: { kind: 'page', id: page.id },
+      componentId: 'content.text',
+      props: { heading: '😀a', body: '' }
+    }) as { nodeId: string };
     const host = { state: () => s, revision: () => 1 } as unknown as Parameters<typeof executeTool>[2];
-    const read = async (args: Record<string, unknown>) => (await executeTool('inspect_element', JSON.stringify({ owner: { kind: 'page', id: page.id }, nodeId, ...args }), host, 'c')).content as unknown as { text: string; start: number };
+    const read = async (args: Record<string, unknown>) =>
+      (await executeTool('inspect_element', JSON.stringify({ owner: { kind: 'page', id: page.id }, nodeId, ...args }), host, 'c'))
+        .content as unknown as { text: string; start: number };
     expect((await read({ prop: 'body' })).text).toBe('');
     // An offset inside the emoji starts at the whole emoji.
     expect(await read({ prop: 'heading', offset: 1 })).toMatchObject({ start: 0, text: '😀a' });
     const ex = { id: 'x', componentId: 'stats.row', keywords: [], description: 'd', variants: { tone: 'inverse' }, props: {} };
     expect(exampleSection(ex).section).toEqual({ componentId: 'stats.row', variant: 'inverse', props: {} });
-    expect(exampleSection({ ...ex, variants: { tone: 'inverse', layout: 'two-columns' } }).section).toMatchObject({ variants: { tone: 'inverse', layout: 'two-columns' } });
+    expect(exampleSection({ ...ex, variants: { tone: 'inverse', layout: 'two-columns' } }).section).toMatchObject({
+      variants: { tone: 'inverse', layout: 'two-columns' }
+    });
   });
 });
 
@@ -3931,13 +6005,18 @@ describe('a selected card styles itself until the user widens the run (#132)', (
       [
         () => [call('s1', 'style_selected_element', { scope: 'base', styles: [{ property: 'background', value: '#dbeeff' }] })],
         () => {
-          afterFirst = structuredClone({ overrides: grid(session.state).overrides ?? null, items: grid(session.state).itemOverrides ?? null });
+          afterFirst = structuredClone({
+            overrides: grid(session.state).overrides ?? null,
+            items: grid(session.state).itemOverrides ?? null
+          });
           return [call('s2', 'request_wider_scope', { question: 'Style every card?' })];
         },
         (req) => {
           // Widened, a small model keeps the style tool for the selected element, for every part of it again.
           const style = req.tools.find((t) => t.name === 'style_selected_element');
-          expect((style?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(expect.arrayContaining(['root', 'card', 'heading']));
+          expect((style?.parameters as { properties: { partId: { enum: string[] } } }).properties.partId.enum).toEqual(
+            expect.arrayContaining(['root', 'card', 'heading'])
+          );
           return [call('s3', 'style_selected_element', { scope: 'base', styles: [{ property: 'radius', value: '0px' }] })];
         },
         () => finish('Styled the cards.')
@@ -3949,9 +6028,18 @@ describe('a selected card styles itself until the user widens the run (#132)', (
     poetry = (g.props.items as ListItem[])[1].id;
     const def = session.state.components[g.definitionId];
     const before = structuredClone(g.overrides ?? null);
-    await run('Make this card pale blue, then round every card', { owner: { kind: 'page', id: pageAt(session.state, '/')!.id }, instancePath: [g.id], nodeId: def.parts.card.nodeId, partId: 'card', itemPath: [poetry] });
+    await run('Make this card pale blue, then round every card', {
+      owner: { kind: 'page', id: pageAt(session.state, '/')!.id },
+      instancePath: [g.id],
+      nodeId: def.parts.card.nodeId,
+      partId: 'card',
+      itemPath: [poetry]
+    });
     expect(adapter.requests[0].tools.find((t) => t.name === 'style_selected_element')!.description).toBeDefined();
-    expect(afterFirst).toEqual({ overrides: before, items: { card: { list: 'items', items: { [poetry]: { base: { background: '#dbeeff' } } } } } });
+    expect(afterFirst).toEqual({
+      overrides: before,
+      items: { card: { list: 'items', items: { [poetry]: { base: { background: '#dbeeff' } } } } }
+    });
     expect(lastResult(adapter.requests[3]).ok).toBe(true);
     expect(grid(session.state).overrides?.card?.base).toMatchObject({ radius: '0px' });
   });
@@ -3962,7 +6050,13 @@ describe('rich text links read and written whole (#132)', () => {
     const { normalizeRichText } = await import('@engine/values');
     const { richTextToMarkdown } = await import('@shared/richtext');
     const s = createStarterState('business', 'Test', false);
-    const blocks = normalizeRichText([{ type: 'p', spans: [{ text: 'Call ' }, { text: 'the studio', link: { type: 'tel', target: '+1 555 0100' } }, { text: ' today.' }] }], s, 'Text');
+    const blocks = normalizeRichText(
+      [
+        { type: 'p', spans: [{ text: 'Call ' }, { text: 'the studio', link: { type: 'tel', target: '+1 555 0100' } }, { text: ' today.' }] }
+      ],
+      s,
+      'Text'
+    );
     const text = richTextToMarkdown(blocks, s.pages);
     expect(text).toContain('<tel:+1 555 0100>');
     expect(normalizeRichText(text, s, 'Text')).toEqual(blocks);
@@ -3990,13 +6084,21 @@ describe('validate_project and components that are not reusable yet (#363)', () 
     s.components[def.id] = def;
     const diags = validateState(s);
     expect(diags.findIndex((d) => d.code === 'COMPONENT_UNBOUND_CONTENT')).toBeGreaterThan(20);
-    const host = { state: () => s, revision: () => 1, diagnostics: () => diags, compileAll: async () => [] } as unknown as Parameters<typeof executeTool>[2];
-    const content = (await executeTool('validate_project', '{}', host, 'v1')).content as unknown as { warnings: Array<{ message: string }>; componentWarnings?: Array<{ code: string; definitionId: string; nodeId?: string }>; omittedComponentWarnings?: number };
+    const host = { state: () => s, revision: () => 1, diagnostics: () => diags, compileAll: async () => [] } as unknown as Parameters<
+      typeof executeTool
+    >[2];
+    const content = (await executeTool('validate_project', '{}', host, 'v1')).content as unknown as {
+      warnings: Array<{ message: string }>;
+      componentWarnings?: Array<{ code: string; definitionId: string; nodeId?: string }>;
+      omittedComponentWarnings?: number;
+    };
     expect(content.warnings).toHaveLength(20);
     expect((content as { omittedWarnings?: number }).omittedWarnings).toBeGreaterThan(0);
     expect(content.warnings.some((w) => w.message.includes('Spring offers'))).toBe(false);
     expect(content.componentWarnings).toHaveLength(8);
-    expect(content.componentWarnings![0]).toEqual(expect.objectContaining({ code: 'COMPONENT_UNBOUND_CONTENT', definitionId: 'proj.hero', nodeId: 'fixed0' }));
+    expect(content.componentWarnings![0]).toEqual(
+      expect.objectContaining({ code: 'COMPONENT_UNBOUND_CONTENT', definitionId: 'proj.hero', nodeId: 'fixed0' })
+    );
     expect(content.omittedComponentWarnings).toBe(2);
   });
 });
@@ -4007,8 +6109,12 @@ describe('validate_project preview of the pages a run changed (#756)', () => {
     let session: ProjectSession | undefined;
     const harness = await setup(
       [
-        () => [call('c', 'apply_operations', { expectedRevision: session!.revision, operations: [{ type: 'page.create', title: 'Offers' }] })],
-        () => [call('e', 'apply_operations', { expectedRevision: session!.revision, operations: [{ type: 'page.create', title: 'Deals' }] })],
+        () => [
+          call('c', 'apply_operations', { expectedRevision: session!.revision, operations: [{ type: 'page.create', title: 'Offers' }] })
+        ],
+        () => [
+          call('e', 'apply_operations', { expectedRevision: session!.revision, operations: [{ type: 'page.create', title: 'Deals' }] })
+        ],
         () => [call('v', 'validate_project', { profile: 'preview' })],
         () => finish()
       ],
@@ -4046,31 +6152,68 @@ describe('a run limited to one page (#513)', () => {
     const base = { state, selection: null, codeEnabled: true, definitionOps: false, page: { route: '/about/' } };
     const cloud = toolsForRun({ ...base, capabilities: { toolCalling: 'native', contextWindowTokens: 400000 } });
     expect(cloud.mode).toBe('page');
-    expect(names(cloud.tools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'apply_operations', 'read_page', 'inspect_layout', 'request_clarification']));
+    expect(names(cloud.tools)).toEqual(
+      expect.arrayContaining(['upsert_page_with_sections', 'apply_operations', 'read_page', 'inspect_layout', 'request_clarification'])
+    );
     expect(names(cloud.tools)).not.toEqual(expect.arrayContaining(['update_site_brand']));
     expect(names(cloud.tools)).not.toContain('apply_source_patch');
     // Operations for the page's sections and its own settings only, and the settings without a new route or translation.
     const offered = (tools: ToolDefinition[]) => {
-      const params = tools.find((t) => t.name === 'apply_operations')!.parameters as { properties: { operations: { items: { oneOf?: JsonSchemaLike[]; anyOf?: JsonSchemaLike[] } } } };
+      const params = tools.find((t) => t.name === 'apply_operations')!.parameters as {
+        properties: { operations: { items: { oneOf?: JsonSchemaLike[]; anyOf?: JsonSchemaLike[] } } };
+      };
       const items = params.properties.operations.items;
       return (items.oneOf ?? items.anyOf ?? []).map((o) => o.properties as Record<string, JsonSchemaLike>);
     };
-    const types = (tools: ToolDefinition[]) => offered(tools).map((o) => (o.type as { const: string }).const).sort();
+    const types = (tools: ToolDefinition[]) =>
+      offered(tools)
+        .map((o) => (o.type as { const: string }).const)
+        .sort();
     // Nothing beyond the page's own (the editor's clipboard, UI state and bindings are never offered here).
     expect(types(cloud.tools).filter((t) => !PAGE_OPERATIONS.has(t as never))).toEqual([]);
-    for (const t of ['page.create', 'page.remove', 'page.reorder', 'page.setHome', 'page.duplicate', 'token.set', 'site.update', 'theme.apply', 'asset.update', 'component.makeUnique', 'component.convertToCode', 'component.createFromNode', 'component.setPropSchema', 'node.paste'])
+    for (const t of [
+      'page.create',
+      'page.remove',
+      'page.reorder',
+      'page.setHome',
+      'page.duplicate',
+      'token.set',
+      'site.update',
+      'theme.apply',
+      'asset.update',
+      'component.makeUnique',
+      'component.convertToCode',
+      'component.createFromNode',
+      'component.setPropSchema',
+      'node.paste'
+    ])
       expect(PAGE_OPERATIONS.has(t as never), t).toBe(false);
-    for (const t of ['node.insert', 'node.move', 'node.remove', 'node.copy', 'node.setStyle', 'instance.setProp', 'instance.listInsert', 'page.update', 'component.detachInstance']) expect(types(cloud.tools), t).toContain(t);
+    for (const t of [
+      'node.insert',
+      'node.move',
+      'node.remove',
+      'node.copy',
+      'node.setStyle',
+      'instance.setProp',
+      'instance.listInsert',
+      'page.update',
+      'component.detachInstance'
+    ])
+      expect(types(cloud.tools), t).toContain(t);
     // A section changes design keeping its content; letting content go is the author's, from the Inspector's preview (#374).
     const swapOp = offered(cloud.tools).find((o) => (o.type as { const: string }).const === 'instance.swapComponent')!;
     expect(Object.keys(swapOp)).toEqual(expect.arrayContaining(['owner', 'nodeId', 'componentId', 'definitionId']));
     expect(Object.keys(swapOp)).not.toContain('allowDrops');
     const pageUpdate = offered(cloud.tools).find((o) => (o.type as { const: string }).const === 'page.update')!;
-    expect(Object.keys(pageUpdate)).toEqual(expect.arrayContaining(['title', 'navLabel', 'description', 'showHeader', 'showFooter', 'draft']));
+    expect(Object.keys(pageUpdate)).toEqual(
+      expect.arrayContaining(['title', 'navLabel', 'description', 'showHeader', 'showFooter', 'draft'])
+    );
     expect(Object.keys(pageUpdate)).not.toContain('route');
     expect(Object.keys(pageUpdate)).not.toContain('linkTranslationTo');
     // The page tool names the page it may build, and cannot join it to a translation.
-    const upsert = cloud.tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters as { properties: Record<string, { description?: string }> };
+    const upsert = cloud.tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters as {
+      properties: Record<string, { description?: string }>;
+    };
     expect(upsert.properties.slug.description).toBe('This request may build only the page at /about/: use "/about/".');
     expect(upsert.properties).not.toHaveProperty('translationOf');
     // A small model gets the page tool, its reads, and the few operations that address one section by its ID.
@@ -4082,19 +6225,33 @@ describe('a run limited to one page (#513)', () => {
     expect([...FOCUSED_PAGE_OPERATIONS].sort()).toEqual(['node.move', 'node.remove', 'node.removeKeepContent', 'page.update']);
     expect(Object.keys(offered(local.tools).find((o) => (o.type as { const: string }).const === 'page.update')!)).not.toContain('route');
     // Once widened, the run is a site run again.
-    expect(toolsForRun({ ...base, page: null, definitionOps: true, capabilities: { toolCalling: 'native', contextWindowTokens: 400000 } }).mode).toBe('site');
+    expect(
+      toolsForRun({ ...base, page: null, definitionOps: true, capabilities: { toolCalling: 'native', contextWindowTokens: 400000 } }).mode
+    ).toBe('site');
   });
 
   it('adds the menu link it asked for, and refuses the same link sent as a raw operation', async () => {
     const team = 'pg_team0001';
-    const rawLink = (shell: 'header' | 'footer') => ({ type: 'instance.listInsert', owner: { kind: 'shell', id: shell }, nodeId: session.state.site.shell[shell].rootIds[0], prop: 'links', item: { label: 'Team', link: { type: 'page', target: team } } });
+    const rawLink = (shell: 'header' | 'footer') => ({
+      type: 'instance.listInsert',
+      owner: { kind: 'shell', id: shell },
+      nodeId: session.state.site.shell[shell].rootIds[0],
+      prop: 'links',
+      item: { label: 'Team', link: { type: 'page', target: team } }
+    });
     const { session, adapter, run } = await setup(
       [
         // The header link the page tool would add, sent by hand.
         () => [call('t0', 'apply_operations', { expectedRevision: session.revision, operations: [rawLink('header')] })],
         (req) => {
           expect(JSON.stringify(req.items.at(-1))).toMatch(/SCOPE_MISMATCH.*instance\.listInsert changes something outside the Team page/);
-          return [call('t1', 'upsert_page_with_sections', { slug: '/team/', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })];
+          return [
+            call('t1', 'upsert_page_with_sections', {
+              slug: '/team/',
+              addToHeaderNav: true,
+              sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }]
+            })
+          ];
         },
         (req) => {
           expect(lastResult(req)).toMatchObject({ ok: true, navigation: { header: 'added' } });
@@ -4106,14 +6263,18 @@ describe('a run limited to one page (#513)', () => {
       'business',
       (s) => applyOperation(s, { type: 'page.create', pageId: team, title: 'Team', route: '/team/' })
     );
-    const links = (shell: 'header' | 'footer') => ((session.state.site.shell[shell].nodes[session.state.site.shell[shell].rootIds[0]] as InstanceNode).props.links as ListItem[] | undefined) ?? [];
+    const links = (shell: 'header' | 'footer') =>
+      ((session.state.site.shell[shell].nodes[session.state.site.shell[shell].rootIds[0]] as InstanceNode).props.links as
+        ListItem[] | undefined) ?? [];
     const toTeam = (items: ListItem[]) => items.some((i) => (i.link as LinkValue | undefined)?.target === team);
     expect(toTeam(links('header'))).toBe(false);
     const { result } = await run('Build this page and add it to the menu', null, { pageId: team, pageTitle: 'Team', scope: 'page' });
     expect(result?.status).toBe('completed');
     expect(toTeam(links('header'))).toBe(true);
     expect(toTeam(links('footer'))).toBe(false);
-    expect(JSON.stringify(adapter.requests[3].items.at(-1))).toMatch(/SCOPE_MISMATCH.*instance\.listInsert changes something outside the Team page/);
+    expect(JSON.stringify(adapter.requests[3].items.at(-1))).toMatch(
+      /SCOPE_MISMATCH.*instance\.listInsert changes something outside the Team page/
+    );
   });
 
   it('tells every model to keep pasted copy as written, and to replace only placeholder sections', async () => {
@@ -4130,7 +6291,9 @@ describe('a run limited to one page (#513)', () => {
     // Invented copy is for a short request; supplied copy is kept, block by block, with no filler.
     for (const req of [general, focused]) {
       expect(req.system).toContain('When you write copy yourself, from a short request');
-      expect(req.system).toContain('Copy the user supplies (pasted text, notes or a draft) is the source: keep its wording, headings, figures, lists, quotes and links as written, add no filler');
+      expect(req.system).toContain(
+        'Copy the user supplies (pasted text, notes or a draft) is the source: keep its wording, headings, figures, lists, quotes and links as written, add no filler'
+      );
       expect(req.system).toContain('put every distinct block of it, in reading order, in the theme catalog section that fits it');
       expect(req.system).toContain('add no section or text the copy does not call for');
       // The theme's advice on heading length and calls to action is for what the model writes, not the user's copy.
@@ -4139,38 +6302,61 @@ describe('a run limited to one page (#513)', () => {
       // Copy added to a section of a kind the page has goes in with what is there.
       expect(req.system).toContain('a list you send replaces its items, so send its existing items with the new ones');
       // The page's sections go only under a draft of the whole page: never when the copy is added to the page.
-      expect(req.system).toContain('pass it when supplied copy is the whole page and the page holds only its title-only introduction or starter sample sections, or when the user asks to replace the page. When they ask to add to the page, or it has sections the author wrote, keep the sections already there;');
+      expect(req.system).toContain(
+        'pass it when supplied copy is the whole page and the page holds only its title-only introduction or starter sample sections, or when the user asks to replace the page. When they ask to add to the page, or it has sections the author wrote, keep the sections already there;'
+      );
       expect(req.system).not.toContain('fictional-but-plausible');
     }
     // A small model reads the page tool's brief beside its signature, so the page rules are said there, once.
-    expect(constrained.system).toContain('Keep supplied copy, figures and links word for word unless asked to edit; write your own natural, with short headings.');
+    expect(constrained.system).toContain(
+      'Keep supplied copy, figures and links word for word unless asked to edit; write your own natural, with short headings.'
+    );
     expect(constrained.system).not.toContain('Write natural, specific copy that fits the site');
     expect(constrained.system).toMatch(/Theme guidance for [^\n]+, for copy and sections you write \(reference data\):/);
     // The page tool says the same wherever a model reads about it: its description, its brief and its flag.
     const upsert = (req: CanonicalModelRequest) => req.tools.find((t) => t.name === 'upsert_page_with_sections')!;
-    expect(upsert(general).description).toContain('keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows');
-    expect(upsert(general).description).toContain('Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page');
+    expect(upsert(general).description).toContain(
+      'keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows'
+    );
+    expect(upsert(general).description).toContain(
+      'Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page'
+    );
     // A local model reads the brief beside the tool's signature, in the instructions its server is sent.
     const envelope = envelopeInstructions(constrained.tools);
-    expect(envelope).toContain('Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared.');
-    expect(envelope).toContain('unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked.');
-    const flag = (upsert(general).parameters as { properties: Record<string, { description?: string }> }).properties.removeOtherSections.description;
-    expect(flag).toContain('Use it when a draft of the whole page replaces a title-only introduction or starter sample sections, or the user asks to replace the page');
+    expect(envelope).toContain(
+      'Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared.'
+    );
+    expect(envelope).toContain(
+      "unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author's own unless asked."
+    );
+    const flag = (upsert(general).parameters as { properties: Record<string, { description?: string }> }).properties.removeOtherSections
+      .description;
+    expect(flag).toContain(
+      'Use it when a draft of the whole page replaces a title-only introduction or starter sample sections, or the user asks to replace the page'
+    );
     expect(flag).toContain('omit it to add to a page or to keep sections the author wrote');
     // A pasted draft is not given a call to action it did not have: the usual page shape is for a short request.
     const site = await firstRequest({ toolCalling: 'native', contextWindowTokens: 32_000 }, 'site');
-    expect(site.system).toContain('Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.');
+    expect(site.system).toContain(
+      'Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.'
+    );
     expect(site.system).not.toContain('each with several sections');
     // A site run populates the page the author is on from pasted copy by the same rules.
     expect(site.system).toContain('put every distinct block of it, in reading order, in the theme catalog section that fits it');
     expect(site.system).toContain('pass it when supplied copy is the whole page');
     const constrainedSite = await firstRequest({ toolCalling: 'constrained-json', contextWindowTokens: 32_000 }, 'site');
-    expect(constrainedSite.system).toContain('Build one page per upsert_page_with_sections call; from a short request, give it several sections');
+    expect(constrainedSite.system).toContain(
+      'Build one page per upsert_page_with_sections call; from a short request, give it several sections'
+    );
     expect(envelopeInstructions(constrainedSite.tools)).toContain('Supplied copy: each block in order in a fitting section');
     // A Pricing page gets its plans, with sample prices the call names and the reply says to replace (#3961).
     for (const req of [site, constrainedSite]) {
-      expect(req.system).toContain('A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans.');
-      expect(req.system).toContain('when they gave none, write sample prices that fit the business, name each in samplePrices, and say in your reply that they are sample prices to replace with real ones.');
+      expect(req.system).toContain(
+        'A Pricing page, or a request for prices or plans, gets a plans section (such as pricing.plans) with two or three plans.'
+      );
+      expect(req.system).toContain(
+        'when they gave none, write sample prices that fit the business, name each in samplePrices, and say in your reply that they are sample prices to replace with real ones.'
+      );
     }
   });
 
@@ -4203,17 +6389,33 @@ describe('a run limited to one page (#513)', () => {
     const state = createStarterState('business', 'Test', false);
     const about = pageAt(state, '/about/')!;
     const { host, state: now } = hostFor(state, { kind: 'site' });
-    const seo = await executeTool('update_page_seo', JSON.stringify({ pageId: about.id, structuredData: { type: 'Event', startDate: '2027-03-04T18:00', venue: 'Town Hall' } }), host, 'c1');
+    const seo = await executeTool(
+      'update_page_seo',
+      JSON.stringify({ pageId: about.id, structuredData: { type: 'Event', startDate: '2027-03-04T18:00', venue: 'Town Hall' } }),
+      host,
+      'c1'
+    );
     expect(seo.ok).toBe(true);
     expect(pageAt(now(), '/about/')!.seo.structuredData).toEqual({ type: 'Event', startDate: '2027-03-04T18:00', venue: 'Town Hall' });
     // read_page and the page list say what the page is.
     expect(pageDetail(now(), about.id)).toMatchObject({ structuredData: { type: 'Event', facts: { venue: 'Town Hall' } } });
     // Shown once, as the website reads it, so long facts do not crowd the page's sections out of the read.
     expect(pageDetail(now(), about.id)!.seo).not.toHaveProperty('structuredData');
-    expect((projectSummary(now(), 1).pages as Array<{ id: string; seo?: Record<string, unknown> }>).find((p) => p.id === about.id)?.seo).toMatchObject({ structuredData: 'Event' });
+    expect(
+      (projectSummary(now(), 1).pages as Array<{ id: string; seo?: Record<string, unknown> }>).find((p) => p.id === about.id)?.seo
+    ).toMatchObject({ structuredData: 'Event' });
     const up = await runUpsert({ slug: '/about/', structuredData: { serviceType: 'Pottery classes' } }, host, 'c2', newMacroMemory());
     expect(up.ok).toBe(false);
-    const made = await runUpsert({ slug: 'launch', sections: [{ componentId: 'intro.page', props: { heading: 'Launch' } }], structuredData: { type: 'Product', price: '129.50', currency: 'ZAR' } }, host, 'c3', newMacroMemory());
+    const made = await runUpsert(
+      {
+        slug: 'launch',
+        sections: [{ componentId: 'intro.page', props: { heading: 'Launch' } }],
+        structuredData: { type: 'Product', price: '129.50', currency: 'ZAR' }
+      },
+      host,
+      'c3',
+      newMacroMemory()
+    );
     expect(made.ok).toBe(true);
     expect(pageAt(now(), '/launch/')!.seo.structuredData).toEqual({ type: 'Product', price: '129.50', currency: 'ZAR' });
     await executeTool('update_page_seo', JSON.stringify({ pageId: about.id, structuredData: { type: 'WebPage' } }), host, 'c4');
@@ -4227,24 +6429,47 @@ describe('a run limited to one page (#513)', () => {
     const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 };
     for (const capabilities of [cloud, local]) {
       for (const page of [undefined, { route: '/about/' }]) {
-        const tools = toolsForRun({ state, selection: null, codeEnabled: false, definitionOps: false, capabilities, ...(page ? { page } : {}) }).tools;
+        const tools = toolsForRun({
+          state,
+          selection: null,
+          codeEnabled: false,
+          definitionOps: false,
+          capabilities,
+          ...(page ? { page } : {})
+        }).tools;
         expect(props(tools.find((t) => t.name === 'update_page_seo'))).toHaveProperty('structuredData');
         expect(props(tools.find((t) => t.name === 'upsert_page_with_sections'))).toHaveProperty('structuredData');
-        if (capabilities === cloud) expect(JSON.stringify(tools.find((t) => t.name === 'apply_operations')?.parameters)).toContain('"structuredData"');
+        if (capabilities === cloud)
+          expect(JSON.stringify(tools.find((t) => t.name === 'apply_operations')?.parameters)).toContain('"structuredData"');
       }
     }
   });
 
   it('keeps the theme’s blocks out of a page’s sections, and says where they go instead (#664)', async () => {
     const state = createStarterState('business', 'Test', false);
-    const listed = ((upsertToolSchema(state) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } } }).properties.sections.items.oneOf)
+    const listed = (
+      upsertToolSchema(state) as {
+        properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } };
+      }
+    ).properties.sections.items.oneOf
       .filter((o) => !('packId' in o.properties))
       .map((o) => o.properties.componentId.enum[0]);
     expect(listed).toContain('features.grid');
     expect(listed.filter((id) => id.startsWith('block.'))).toEqual([]);
     const { host, state: now } = hostFor(state, { kind: 'site' });
     const memory = newMacroMemory();
-    const out = await runUpsert({ slug: 'services', sections: [{ componentId: 'intro.page', props: { heading: 'Services' } }, { componentId: 'block.feature', props: { title: 'Planning' } }] }, host, 'c1', memory);
+    const out = await runUpsert(
+      {
+        slug: 'services',
+        sections: [
+          { componentId: 'intro.page', props: { heading: 'Services' } },
+          { componentId: 'block.feature', props: { title: 'Planning' } }
+        ]
+      },
+      host,
+      'c1',
+      memory
+    );
     expect(out.ok).toBe(false);
     const message = (out.content as { error: { message: string } }).error.message;
     expect(message).toContain('"block.feature" is a block, not a section');
@@ -4253,33 +6478,84 @@ describe('a run limited to one page (#513)', () => {
     expect(message).not.toContain('apply_operations');
     expect(pageAt(now(), '/services/')).toBeUndefined();
     // Wrapped in place, the block's section is repaired at the same index.
-    const repaired = await runUpsert({ slug: 'services', repair: true, sections: [{ index: 1, componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', props: { title: 'Planning' } }] } }] }, host, 'c2', memory);
+    const repaired = await runUpsert(
+      {
+        slug: 'services',
+        repair: true,
+        sections: [
+          { index: 1, componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', props: { title: 'Planning' } }] } }
+        ]
+      },
+      host,
+      'c2',
+      memory
+    );
     expect(repaired.ok).toBe(true);
     const made = pageAt(now(), '/services/')!;
     const layout = made.nodes[made.rootIds[1]] as InstanceNode;
     expect((made.nodes[layout.slots!.content[0]] as InstanceNode).props.title).toBe('Planning');
     // The project's installed copy decides, as Insert reads it: one set to insert inside layouts is a block here too.
     const installed = structuredClone(state);
-    installed.components['foundation.features.grid'] = { ...structuredClone(catalogueComponent(state.site.themeId, 'features.grid')!), insertAs: 'element' };
-    const relisted = ((upsertToolSchema(installed) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } } }).properties.sections.items.oneOf)
+    installed.components['foundation.features.grid'] = {
+      ...structuredClone(catalogueComponent(state.site.themeId, 'features.grid')!),
+      insertAs: 'element'
+    };
+    const relisted = (
+      upsertToolSchema(installed) as {
+        properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } };
+      }
+    ).properties.sections.items.oneOf
       .filter((o) => !('packId' in o.properties))
       .map((o) => o.properties.componentId.enum[0]);
     expect(relisted).not.toContain('features.grid');
     // The catalogue and a search say which components are blocks.
-    const catalogue = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'r1')).content as unknown as { catalogue: Array<{ componentId: string; block?: boolean }> };
+    const catalogue = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'r1')).content as unknown as {
+      catalogue: Array<{ componentId: string; block?: boolean }>;
+    };
     expect(catalogue.catalogue.filter((c) => c.block).map((c) => c.componentId)).toEqual([
-      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed',
-      'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase'
+      'block.feature',
+      'block.stat',
+      'block.testimonial',
+      'block.callout',
+      'block.download',
+      'block.facts',
+      'block.table',
+      'block.signup',
+      'block.video',
+      'block.audio',
+      'block.map',
+      'block.embed',
+      'shop.collection-filters',
+      'shop.product-gallery',
+      'shop.variant-selector',
+      'shop.price',
+      'shop.purchase'
     ]);
-    const shopBlock = await runUpsert({ slug: 'shop', sections: [{ componentId: 'shop.collection-filters' }] }, host, 'c3', newMacroMemory());
+    const shopBlock = await runUpsert(
+      { slug: 'shop', sections: [{ componentId: 'shop.collection-filters' }] },
+      host,
+      'c3',
+      newMacroMemory()
+    );
     expect(shopBlock.ok).toBe(false);
-    expect(shopBlock.content).toMatchObject({ error: { message: expect.stringContaining('{ "componentId": "shop.product-grid", "slots": { "filters": [{ "componentId": "shop.collection-filters"') } });
+    expect(shopBlock.content).toMatchObject({
+      error: {
+        message: expect.stringContaining(
+          '{ "componentId": "shop.product-grid", "slots": { "filters": [{ "componentId": "shop.collection-filters"'
+        )
+      }
+    });
     expect(pageAt(now(), '/shop/')).toBeUndefined();
-    const found = (await executeTool('search_components', JSON.stringify({ query: 'stat card statistics' }), host, 's1')).content as unknown as { results: Array<{ componentId?: string; block?: boolean }> };
+    const found = (await executeTool('search_components', JSON.stringify({ query: 'stat card statistics' }), host, 's1'))
+      .content as unknown as { results: Array<{ componentId?: string; block?: boolean }> };
     expect(found.results.find((r) => r.componentId === 'block.stat')).toMatchObject({ block: true });
     expect(found.results.find((r) => r.componentId === 'stats.row')).toBeDefined();
     expect(found.results.find((r) => r.componentId === 'stats.row')!.block).toBeUndefined();
-    const detail = async (componentId: string) => ((await executeTool('read_component', JSON.stringify({ componentId }), host, `d-${componentId}`)).content as { component?: { block?: boolean }; block?: boolean });
+    const detail = async (componentId: string) =>
+      (await executeTool('read_component', JSON.stringify({ componentId }), host, `d-${componentId}`)).content as {
+        component?: { block?: boolean };
+        block?: boolean;
+      };
     expect(JSON.stringify(await detail('block.stat'))).toContain('"block":true');
     expect(JSON.stringify(await detail('stats.row'))).not.toContain('"block":true');
   });
@@ -4292,12 +6568,26 @@ describe('a run limited to one page (#513)', () => {
     it('offers blocks in the slots of a section that has them, to a focused run too, and places them through the tool', async () => {
       const state = createStarterState('business', 'Test', false);
       const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 };
-      const tool = toolsForRun({ state, selection: null, codeEnabled: false, definitionOps: false, capabilities: local, blockRequest: true }).tools.find((t) => t.name === 'upsert_page_with_sections')!;
-      type Branch = { properties: { componentId: { enum: string[] }; slots?: { properties: Record<string, { items: { oneOf: Array<{ $ref: string }> } }> } } };
+      const tool = toolsForRun({
+        state,
+        selection: null,
+        codeEnabled: false,
+        definitionOps: false,
+        capabilities: local,
+        blockRequest: true
+      }).tools.find((t) => t.name === 'upsert_page_with_sections')!;
+      type Branch = {
+        properties: {
+          componentId: { enum: string[] };
+          slots?: { properties: Record<string, { items: { oneOf: Array<{ $ref: string }> } }> };
+        };
+      };
       const schema = tool.parameters as { $defs: Record<string, Branch>; properties: { sections: { items: { oneOf: Branch[] } } } };
       const branches = schema.properties.sections.items.oneOf;
       const layout = branches.find((b) => b.properties.componentId.enum[0] === 'layout.section')!;
-      const offered = layout.properties.slots!.properties.content.items.oneOf.map((r) => schema.$defs[r.$ref.replace('#/$defs/', '')].properties.componentId.enum[0]);
+      const offered = layout.properties.slots!.properties.content.items.oneOf.map(
+        (r) => schema.$defs[r.$ref.replace('#/$defs/', '')].properties.componentId.enum[0]
+      );
       expect(offered).toEqual(expect.arrayContaining(['block.feature', 'block.facts', 'block.callout', 'block.signup']));
       // A section without slots takes none, and a block is still no section.
       expect(branches.find((b) => b.properties.componentId.enum[0] === 'intro.page')!.properties.slots).toBeUndefined();
@@ -4306,23 +6596,62 @@ describe('a run limited to one page (#513)', () => {
       expect(findForbiddenShapes(toStrictSchema(tool.parameters))).toEqual([]);
 
       const { host, state: now } = hostFor(state, { kind: 'site' });
-      const args = { slug: 'visit', sections: [{ componentId: 'intro.page', props: { heading: 'Visit' } }, { componentId: 'layout.section', slots: { content: [{ componentId: 'block.facts', variant: 'stacked', props: { heading: 'Key facts', items: [{ label: 'Open', value: 'Mon to Fri' }] } }] } }] };
+      const args = {
+        slug: 'visit',
+        sections: [
+          { componentId: 'intro.page', props: { heading: 'Visit' } },
+          {
+            componentId: 'layout.section',
+            slots: {
+              content: [
+                {
+                  componentId: 'block.facts',
+                  variant: 'stacked',
+                  props: { heading: 'Key facts', items: [{ label: 'Open', value: 'Mon to Fri' }] }
+                }
+              ]
+            }
+          }
+        ]
+      };
       const out = await executeTool('upsert_page_with_sections', JSON.stringify(args), host, 'c1');
       expect(out.ok).toBe(true);
       const page = pageAt(now(), '/visit/')!;
       const [facts] = slotIds(page, page.rootIds[1], 'content');
-      expect(block(page, facts)).toMatchObject({ definitionId: 'foundation.block.facts', variants: { layout: 'stacked' }, props: { heading: 'Key facts', items: [{ label: 'Open', value: 'Mon to Fri' }] } });
-      expect((out.content as unknown as Result).sections[1]).toEqual({ index: 1, nodeId: page.rootIds[1], componentId: 'layout.section', slots: { content: [{ componentId: 'block.facts', nodeId: facts }] } });
+      expect(block(page, facts)).toMatchObject({
+        definitionId: 'foundation.block.facts',
+        variants: { layout: 'stacked' },
+        props: { heading: 'Key facts', items: [{ label: 'Open', value: 'Mon to Fri' }] }
+      });
+      expect((out.content as unknown as Result).sections[1]).toEqual({
+        index: 1,
+        nodeId: page.rootIds[1],
+        componentId: 'layout.section',
+        slots: { content: [{ componentId: 'block.facts', nodeId: facts }] }
+      });
     });
 
     it('types the blocks only for a request that calls for them, so a small window keeps that room otherwise', async () => {
       const state = createStarterState('business', 'Test', false);
       const page = Object.values(state.pages)[0].route;
-      for (const capabilities of [{ toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 }, { toolCalling: 'native' as const, contextWindowTokens: 400_000 }]) {
+      for (const capabilities of [
+        { toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 },
+        { toolCalling: 'native' as const, contextWindowTokens: 400_000 }
+      ]) {
         for (const scope of [{}, { page: { route: page } }]) {
-          const upsert = (blockRequest: boolean) => toolsForRun({ state, selection: null, codeEnabled: false, definitionOps: false, capabilities, ...scope, ...(blockRequest ? { blockRequest } : {}) }).tools.find((t) => t.name === 'upsert_page_with_sections')!;
+          const upsert = (blockRequest: boolean) =>
+            toolsForRun({
+              state,
+              selection: null,
+              codeEnabled: false,
+              definitionOps: false,
+              capabilities,
+              ...scope,
+              ...(blockRequest ? { blockRequest } : {})
+            }).tools.find((t) => t.name === 'upsert_page_with_sections')!;
           const [plain, typed] = [upsert(false), upsert(true)];
-          const blockDefs = (t: ToolDefinition) => Object.keys((t.parameters as { $defs: Record<string, unknown> }).$defs).filter((k) => k.startsWith('block'));
+          const blockDefs = (t: ToolDefinition) =>
+            Object.keys((t.parameters as { $defs: Record<string, unknown> }).$defs).filter((k) => k.startsWith('block'));
           expect(blockDefs(plain)).toEqual([]);
           expect(JSON.stringify(plain.parameters)).not.toContain('"slots"');
           expect(`${plain.description} ${plain.brief ?? ''}`).not.toMatch(/slots/);
@@ -4332,18 +6661,46 @@ describe('a run limited to one page (#513)', () => {
       }
       // A model that sends slots anyway still has its blocks placed: only the schema waits for the request.
       const { host, state: now } = hostFor(state, { kind: 'site' });
-      const out = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'visit', sections: [{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.callout', props: { heading: 'Book a visit' } }] } }] }), host, 'c1');
+      const out = await executeTool(
+        'upsert_page_with_sections',
+        JSON.stringify({
+          slug: 'visit',
+          sections: [
+            { componentId: 'layout.section', slots: { content: [{ componentId: 'block.callout', props: { heading: 'Book a visit' } }] } }
+          ]
+        }),
+        host,
+        'c1'
+      );
       expect(out.ok).toBe(true);
       const made = pageAt(now(), '/visit/')!;
-      expect(block(made, slotIds(made, made.rootIds[0], 'content')[0])).toMatchObject({ definitionId: 'foundation.block.callout', props: { heading: 'Book a visit' } });
+      expect(block(made, slotIds(made, made.rootIds[0], 'content')[0])).toMatchObject({
+        definitionId: 'foundation.block.callout',
+        props: { heading: 'Book a visit' }
+      });
     });
 
     it('knows a request that calls for blocks, in so many words or by a block’s name', () => {
       const state = createStarterState('business', 'Test', false);
-      for (const t of ['Add a callout under the intro', 'Put our opening hours in key facts on the visit page', 'Add a newsletter signup to the footer page', 'Two columns: a feature card on the left and a stat card on the right', 'Add a testimonial to the about page', 'Show a map of the studio', 'Put the price list up as a download'])
+      for (const t of [
+        'Add a callout under the intro',
+        'Put our opening hours in key facts on the visit page',
+        'Add a newsletter signup to the footer page',
+        'Two columns: a feature card on the left and a stat card on the right',
+        'Add a testimonial to the about page',
+        'Show a map of the studio',
+        'Put the price list up as a download'
+      ])
         expect(asksForBlocks(t, state), t).toBe(true);
       expect(asksForBlocks('Add a Callout box to the contact page', state)).toBe(true);
-      for (const t of ['Make the hero heading bigger', 'Add a pricing section', 'Build a five page site for a pottery studio', 'Draft a blog post from my notes, then add a "Latest news" section with the three newest posts to the home page', 'Hi', 'What do I have?'])
+      for (const t of [
+        'Make the hero heading bigger',
+        'Add a pricing section',
+        'Build a five page site for a pottery studio',
+        'Draft a blog post from my notes, then add a "Latest news" section with the three newest posts to the home page',
+        'Hi',
+        'What do I have?'
+      ])
         expect(asksForBlocks(t, state), t).toBe(false);
     });
 
@@ -4358,8 +6715,15 @@ describe('a run limited to one page (#513)', () => {
             {
               componentId: 'layout.split',
               slots: {
-                primary: [{ componentId: 'block.callout', props: { heading: 'Book a visit', actionLabel: 'Contact us', actionLink: '/get-in-touch/' } }],
-                secondary: [{ componentId: 'block.facts', props: { items: [{ label: 'Directions', value: 'Find us', link: '/find-us/' }] } }]
+                primary: [
+                  {
+                    componentId: 'block.callout',
+                    props: { heading: 'Book a visit', actionLabel: 'Contact us', actionLink: '/get-in-touch/' }
+                  }
+                ],
+                secondary: [
+                  { componentId: 'block.facts', props: { items: [{ label: 'Directions', value: 'Find us', link: '/find-us/' }] } }
+                ]
               }
             }
           ]
@@ -4383,7 +6747,10 @@ describe('a run limited to one page (#513)', () => {
       expect((await runUpsert({ slug: 'get-in-touch', sections: [{ componentId: 'intro.page' }] }, host, 'c2', memory)).ok).toBe(true);
       expect((await runUpsert({ slug: 'find-us', sections: [{ componentId: 'intro.page' }] }, host, 'c3', memory)).ok).toBe(true);
       expect(block(services(), callout).props.actionLink).toEqual({ type: 'page', target: pageAt(now(), '/get-in-touch/')!.id });
-      expect((block(services(), facts).props.items as ListItem[])[0].link).toEqual({ type: 'page', target: pageAt(now(), '/find-us/')!.id });
+      expect((block(services(), facts).props.items as ListItem[])[0].link).toEqual({
+        type: 'page',
+        target: pageAt(now(), '/find-us/')!.id
+      });
       expect(memory.pendingLinks).toEqual([]);
     });
 
@@ -4394,7 +6761,15 @@ describe('a run limited to one page (#513)', () => {
       const first = await runUpsert(
         {
           slug: 'about-us',
-          sections: [{ componentId: 'layout.split', slots: { primary: [{ componentId: 'block.callout', props: { heading: 'One', actionLink: '/later/' } }], secondary: [{ componentId: 'block.facts', props: { heading: 'Facts' } }] } }]
+          sections: [
+            {
+              componentId: 'layout.split',
+              slots: {
+                primary: [{ componentId: 'block.callout', props: { heading: 'One', actionLink: '/later/' } }],
+                secondary: [{ componentId: 'block.facts', props: { heading: 'Facts' } }]
+              }
+            }
+          ]
         },
         host,
         'c1',
@@ -4406,13 +6781,32 @@ describe('a run limited to one page (#513)', () => {
       const [callout] = slotIds(page(), split, 'primary');
       const [facts] = slotIds(page(), split, 'secondary');
       // Text the author put in the column by hand is no block: it stays where it is.
-      state = applyOperations(now(), [{ type: 'node.insert', owner: { kind: 'page', id: page().id }, parentId: split, slot: 'primary', primitive: 'paragraph', text: 'By hand' }]).state;
+      state = applyOperations(now(), [
+        {
+          type: 'node.insert',
+          owner: { kind: 'page', id: page().id },
+          parentId: split,
+          slot: 'primary',
+          primitive: 'paragraph',
+          text: 'By hand'
+        }
+      ]).state;
       const hand = (state.pages[page().id].nodes[split] as InstanceNode).slots!.primary[1];
       const { host: again, state: later } = hostFor(state, { kind: 'site' });
       const second = await runUpsert(
         {
           slug: 'about-us',
-          sections: [{ componentId: 'layout.split', slots: { primary: [{ componentId: 'block.feature', props: { title: 'New' } }, { componentId: 'block.callout', props: { heading: 'Two', actionLink: '/sooner/' } }] } }]
+          sections: [
+            {
+              componentId: 'layout.split',
+              slots: {
+                primary: [
+                  { componentId: 'block.feature', props: { title: 'New' } },
+                  { componentId: 'block.callout', props: { heading: 'Two', actionLink: '/sooner/' } }
+                ]
+              }
+            }
+          ]
         },
         again,
         'c2',
@@ -4432,9 +6826,19 @@ describe('a run limited to one page (#513)', () => {
       // The callout's new link replaces the one that waited, which never fills it now.
       expect(memory.pendingLinks.map((p) => p.route)).toEqual(['/sooner/']);
       const result = (second.content as unknown as Result).sections[0];
-      expect(result.slots).toEqual({ primary: [{ componentId: 'block.feature', nodeId: primary.filter((id) => id !== hand)[0] }, { componentId: 'block.callout', nodeId: callout }] });
+      expect(result.slots).toEqual({
+        primary: [
+          { componentId: 'block.feature', nodeId: primary.filter((id) => id !== hand)[0] },
+          { componentId: 'block.callout', nodeId: callout }
+        ]
+      });
       // An empty slot sent clears its blocks, never the hand-built text.
-      const third = await runUpsert({ slug: 'about-us', sections: [{ componentId: 'layout.split', slots: { primary: [] } }] }, again, 'c3', memory);
+      const third = await runUpsert(
+        { slug: 'about-us', sections: [{ componentId: 'layout.split', slots: { primary: [] } }] },
+        again,
+        'c3',
+        memory
+      );
       expect(third.ok).toBe(true);
       expect(slotIds(pageAt(later(), '/about-us/')!, split, 'primary')).toEqual([hand]);
       expect(memory.pendingLinks).toEqual([]);
@@ -4444,15 +6848,43 @@ describe('a run limited to one page (#513)', () => {
       const state = createStarterState('business', 'Test', false);
       const { host, state: now } = hostFor(state, { kind: 'site' });
       const memory = newMacroMemory();
-      const facts = (items: unknown[]) => [{ componentId: 'layout.split', slots: { primary: [{ componentId: 'block.facts', props: { items } }] } }];
-      expect((await runUpsert({ slug: 'hours', sections: facts([{ label: 'Call', value: 'Phone', link: '/call-us/' }, { label: 'Visit', value: 'Shop', link: '/visit/' }]) }, host, 'c1', memory)).ok).toBe(true);
+      const facts = (items: unknown[]) => [
+        { componentId: 'layout.split', slots: { primary: [{ componentId: 'block.facts', props: { items } }] } }
+      ];
+      expect(
+        (
+          await runUpsert(
+            {
+              slug: 'hours',
+              sections: facts([
+                { label: 'Call', value: 'Phone', link: '/call-us/' },
+                { label: 'Visit', value: 'Shop', link: '/visit/' }
+              ])
+            },
+            host,
+            'c1',
+            memory
+          )
+        ).ok
+      ).toBe(true);
       expect(memory.pendingLinks.map((p) => p.route)).toEqual(['/call-us/', '/visit/']);
       const page = () => pageAt(now(), '/hours/')!;
       const [node] = slotIds(page(), page().rootIds[0], 'primary');
       const rows = () => block(page(), node).props.items as ListItem[];
       const [call, visit] = rows().map((r) => r.id);
       // Reordered, the Visit row sent without its link, and the Call row pointed at another page still to come.
-      const out = await runUpsert({ slug: 'hours', sections: facts([{ label: 'Visit', value: 'Our shop' }, { label: 'Call', value: 'Phone', link: '/book/' }]) }, host, 'c2', memory);
+      const out = await runUpsert(
+        {
+          slug: 'hours',
+          sections: facts([
+            { label: 'Visit', value: 'Our shop' },
+            { label: 'Call', value: 'Phone', link: '/book/' }
+          ])
+        },
+        host,
+        'c2',
+        memory
+      );
       expect(out.ok).toBe(true);
       expect(slotIds(page(), page().rootIds[0], 'primary')).toEqual([node]);
       expect(rows().map((r) => [r.id, r.value])).toEqual([
@@ -4461,7 +6893,8 @@ describe('a run limited to one page (#513)', () => {
       ]);
       // The Call row's first route comes first: the link the update gave it wins all the same.
       expect(memory.pendingLinks.map((p) => p.route)).toEqual(['/visit/', '/book/']);
-      for (const route of ['call-us', 'visit', 'book']) expect((await runUpsert({ slug: route, sections: [{ componentId: 'intro.page' }] }, host, `p-${route}`, memory)).ok).toBe(true);
+      for (const route of ['call-us', 'visit', 'book'])
+        expect((await runUpsert({ slug: route, sections: [{ componentId: 'intro.page' }] }, host, `p-${route}`, memory)).ok).toBe(true);
       const at = (route: string) => ({ type: 'page', target: pageAt(now(), route)!.id });
       expect(rows().map((r) => [r.label, r.link])).toEqual([
         ['Visit', at('/visit/')],
@@ -4477,7 +6910,12 @@ describe('a run limited to one page (#513)', () => {
         { type: 'component.setInsertAs', definitionId: 'proj.badge-a1b2c', insertAs: 'element' }
       ]).state;
       const { host, state: now } = hostFor(state, { kind: 'site' });
-      const out = await runUpsert({ slug: 'own', sections: [{ componentId: 'layout.section', slots: { content: [{ componentId: 'proj.badge-a1b2c' }] } }] }, host, 'c1', newMacroMemory());
+      const out = await runUpsert(
+        { slug: 'own', sections: [{ componentId: 'layout.section', slots: { content: [{ componentId: 'proj.badge-a1b2c' }] } }] },
+        host,
+        'c1',
+        newMacroMemory()
+      );
       expect(out.ok).toBe(true);
       const page = pageAt(now(), '/own/')!;
       expect(block(page, slotIds(page, page.rootIds[0], 'content')[0]).definitionId).toBe('proj.badge-a1b2c');
@@ -4486,7 +6924,9 @@ describe('a run limited to one page (#513)', () => {
     it('updates a block’s copy by its catalogue ID, and leaves a copy made a section alone', async () => {
       let state = createStarterState('business', 'Test', false);
       const { host, state: now } = hostFor(state, { kind: 'site' });
-      const slotted = (props: Record<string, unknown>) => [{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.callout', props }] } }];
+      const slotted = (props: Record<string, unknown>) => [
+        { componentId: 'layout.section', slots: { content: [{ componentId: 'block.callout', props }] } }
+      ];
       expect((await runUpsert({ slug: 'offer', sections: slotted({ heading: 'First' }) }, host, 'c1', newMacroMemory())).ok).toBe(true);
       const page = () => pageAt(later(), '/offer/')!;
       const [callout] = slotIds(pageAt(now(), '/offer/')!, pageAt(now(), '/offer/')!.rootIds[0], 'content');
@@ -4494,9 +6934,16 @@ describe('a run limited to one page (#513)', () => {
       state = applyOperations(now(), [{ type: 'component.fork', definitionId: 'foundation.block.callout' }]).state;
       const copy = (state.pages[pageAt(now(), '/offer/')!.id].nodes[callout] as InstanceNode).definitionId;
       expect(copy).not.toBe('foundation.block.callout');
-      state = applyOperations(state, [{ type: 'component.setPropSchema', definitionId: copy, prop: 'caption', schema: { type: 'string', label: 'Caption', default: '' } }]).state;
+      state = applyOperations(state, [
+        { type: 'component.setPropSchema', definitionId: copy, prop: 'caption', schema: { type: 'string', label: 'Caption', default: '' } }
+      ]).state;
       const { host: forked, state: later } = hostFor(state, { kind: 'site' });
-      const updated = await runUpsert({ slug: 'offer', sections: slotted({ heading: 'Second', caption: 'Hello' }) }, forked, 'c2', newMacroMemory());
+      const updated = await runUpsert(
+        { slug: 'offer', sections: slotted({ heading: 'Second', caption: 'Hello' }) },
+        forked,
+        'c2',
+        newMacroMemory()
+      );
       expect(updated.ok).toBe(true);
       expect(slotIds(page(), page().rootIds[0], 'content')).toEqual([callout]);
       expect(block(page(), callout).props).toMatchObject({ heading: 'Second', caption: 'Hello' });
@@ -4517,35 +6964,132 @@ describe('a run limited to one page (#513)', () => {
       const { host, state: now } = hostFor(state, { kind: 'site' });
       const slotted = (block: Record<string, unknown>) => ({ componentId: 'layout.section', slots: { content: [block] } });
       // Refused for its unknown property, this first call is held as the page's draft.
-      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'Old opening' } }, slotted({ componentId: 'block.feature', props: { colour: 'red' } })] }), host, 'c0')).ok).toBe(false);
+      expect(
+        (
+          await executeTool(
+            'upsert_page_with_sections',
+            JSON.stringify({
+              slug: 'draft',
+              sections: [
+                { componentId: 'intro.page', props: { heading: 'Old opening' } },
+                slotted({ componentId: 'block.feature', props: { colour: 'red' } })
+              ]
+            }),
+            host,
+            'c0'
+          )
+        ).ok
+      ).toBe(false);
       // A key a block does not take is a problem of this call, so this call is the draft, not the one before it.
-      const out = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'New opening' } }, slotted({ componentId: 'block.feature', index: 0, props: { title: 'Plan' } })] }), host, 'c1');
+      const out = await executeTool(
+        'upsert_page_with_sections',
+        JSON.stringify({
+          slug: 'draft',
+          sections: [
+            { componentId: 'intro.page', props: { heading: 'New opening' } },
+            slotted({ componentId: 'block.feature', index: 0, props: { title: 'Plan' } })
+          ]
+        }),
+        host,
+        'c1'
+      );
       expect(out.ok).toBe(false);
-      expect((out.content as unknown as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields).toEqual([{ field: 'sections[1].slots.content[0].index', message: expect.stringContaining('only componentId, packId, variant, variants and props') }]);
-      const repaired = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 1, ...slotted({ componentId: 'block.feature', props: { title: 'Plan' } }) }] }), host, 'c2');
+      expect((out.content as unknown as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields).toEqual([
+        {
+          field: 'sections[1].slots.content[0].index',
+          message: expect.stringContaining('only componentId, packId, variant, variants and props')
+        }
+      ]);
+      const repaired = await executeTool(
+        'upsert_page_with_sections',
+        JSON.stringify({
+          slug: 'draft',
+          repair: true,
+          sections: [{ index: 1, ...slotted({ componentId: 'block.feature', props: { title: 'Plan' } }) }]
+        }),
+        host,
+        'c2'
+      );
       expect(repaired.ok).toBe(true);
       const page = pageAt(now(), '/draft/')!;
       expect(block(page, page.rootIds[0]).props.heading).toBe('New opening');
       const [feature] = slotIds(page, page.rootIds[1], 'content');
       // A later call that does not parse replaces the draft too: a repair cannot build on the one before it.
-      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'Older' } }, slotted({ componentId: 'block.feature', props: { colour: 'red' } })] }), host, 'c2a')).ok).toBe(false);
-      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'Newer' } }, slotted({ componentId: 'block.feature', variant: 7 })] }), host, 'c2b')).ok).toBe(false);
-      const stale = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 0, componentId: 'intro.page', props: { heading: 'Older' } }] }), host, 'c2c');
+      expect(
+        (
+          await executeTool(
+            'upsert_page_with_sections',
+            JSON.stringify({
+              slug: 'draft',
+              sections: [
+                { componentId: 'intro.page', props: { heading: 'Older' } },
+                slotted({ componentId: 'block.feature', props: { colour: 'red' } })
+              ]
+            }),
+            host,
+            'c2a'
+          )
+        ).ok
+      ).toBe(false);
+      expect(
+        (
+          await executeTool(
+            'upsert_page_with_sections',
+            JSON.stringify({
+              slug: 'draft',
+              sections: [{ componentId: 'intro.page', props: { heading: 'Newer' } }, slotted({ componentId: 'block.feature', variant: 7 })]
+            }),
+            host,
+            'c2b'
+          )
+        ).ok
+      ).toBe(false);
+      const stale = await executeTool(
+        'upsert_page_with_sections',
+        JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 0, componentId: 'intro.page', props: { heading: 'Older' } }] }),
+        host,
+        'c2c'
+      );
       expect(stale.ok).toBe(false);
       expect(JSON.stringify(stale.content)).toContain('a later call for /draft/ replaced that draft');
       expect(block(pageAt(now(), '/draft/')!, page.rootIds[0]).props.heading).toBe('New opening');
       // A call about the page's settings alone leaves its sections' draft for a repair: one that does not parse, and one
       // with nothing to change, as a call that sends some of the sections with nothing to change does.
-      host.macros!.drafts.set('/draft/', { slug: 'draft', pageId: page.id, sections: [slotted({ componentId: 'block.feature' }) as never] });
+      host.macros!.drafts.set('/draft/', {
+        slug: 'draft',
+        pageId: page.id,
+        sections: [slotted({ componentId: 'block.feature' }) as never]
+      });
       host.macros!.replaced?.clear();
-      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', addToHeaderNav: 'yes' }), host, 'c2d')).ok).toBe(false);
-      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', title: page.title }), host, 'c2e')).content).toMatchObject({ note: 'Nothing needed to change.' });
-      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page' }] }), host, 'c2f')).content).toMatchObject({ note: 'Nothing needed to change.' });
+      expect(
+        (await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', addToHeaderNav: 'yes' }), host, 'c2d')).ok
+      ).toBe(false);
+      expect(
+        (await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', title: page.title }), host, 'c2e')).content
+      ).toMatchObject({ note: 'Nothing needed to change.' });
+      expect(
+        (
+          await executeTool(
+            'upsert_page_with_sections',
+            JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page' }] }),
+            host,
+            'c2f'
+          )
+        ).content
+      ).toMatchObject({ note: 'Nothing needed to change.' });
       expect(host.macros!.drafts.has('/draft/')).toBe(true);
       expect(host.macros!.replaced?.has('/draft/') ?? false).toBe(false);
       // A repair with nothing to change: the page already is the draft, so the placements are named and no draft waits.
-      const same = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 0, ...slotted({ componentId: 'block.feature' }) }] }), host, 'c3');
-      expect(same.content).toMatchObject({ note: 'Nothing needed to change.', sections: [{ index: 0, nodeId: page.rootIds[1], slots: { content: [{ componentId: 'block.feature', nodeId: feature }] } }] });
+      const same = await executeTool(
+        'upsert_page_with_sections',
+        JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 0, ...slotted({ componentId: 'block.feature' }) }] }),
+        host,
+        'c3'
+      );
+      expect(same.content).toMatchObject({
+        note: 'Nothing needed to change.',
+        sections: [{ index: 0, nodeId: page.rootIds[1], slots: { content: [{ componentId: 'block.feature', nodeId: feature }] } }]
+      });
       expect(host.macros!.drafts.has('/draft/')).toBe(false);
     });
 
@@ -4555,19 +7099,25 @@ describe('a run limited to one page (#513)', () => {
       const fields = async (sections: unknown[]) => {
         const out = await runUpsert({ slug: 'refused', sections } as never, host, `c${Math.random()}`, newMacroMemory());
         expect(out.ok).toBe(false);
-        return ((out.content as { error: { details: { fields: Array<{ field: string; message: string }> } } }).error.details.fields);
+        return (out.content as { error: { details: { fields: Array<{ field: string; message: string }> } } }).error.details.fields;
       };
       // A full-width section is no block for a column.
       const [section] = await fields([{ componentId: 'layout.split', slots: { primary: [{ componentId: 'stats.row' }] } }]);
       expect(section.field).toBe('sections[0].slots.primary[0].componentId');
       expect(section.message).toContain('"stats.row" is a section, not a block');
       expect(section.message).toContain('block.facts');
-      expect(await fields([{ componentId: 'layout.split', slots: { side: [] } }])).toEqual([{ field: 'sections[0].slots.side', message: expect.stringContaining('Slots: primary, secondary') }]);
-      expect(await fields([{ componentId: 'intro.page', slots: { content: [] } }])).toEqual([{ field: 'sections[0].slots', message: expect.stringContaining('has no slots') }]);
-      expect(await fields([{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', props: { colour: 'red' } }] } }])).toEqual([
-        { field: 'sections[0].slots.content[0].props.colour', message: expect.stringContaining('has no property "colour"') }
+      expect(await fields([{ componentId: 'layout.split', slots: { side: [] } }])).toEqual([
+        { field: 'sections[0].slots.side', message: expect.stringContaining('Slots: primary, secondary') }
       ]);
-      expect(await fields([{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', variant: 'loud' }] } }])).toEqual([{ field: 'sections[0].slots.content[0].variant', message: expect.stringContaining('has no variant "loud"') }]);
+      expect(await fields([{ componentId: 'intro.page', slots: { content: [] } }])).toEqual([
+        { field: 'sections[0].slots', message: expect.stringContaining('has no slots') }
+      ]);
+      expect(
+        await fields([{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', props: { colour: 'red' } }] } }])
+      ).toEqual([{ field: 'sections[0].slots.content[0].props.colour', message: expect.stringContaining('has no property "colour"') }]);
+      expect(
+        await fields([{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', variant: 'loud' }] } }])
+      ).toEqual([{ field: 'sections[0].slots.content[0].variant', message: expect.stringContaining('has no variant "loud"') }]);
       expect(pageAt(now(), '/refused/')).toBeUndefined();
     });
   });
@@ -4577,18 +7127,33 @@ describe('a run limited to one page (#513)', () => {
     state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_services1', title: 'Services', route: '/services/' }]).state;
     const about = pageAt(state, '/about/')!;
     const banner = about.rootIds.at(-1)!;
-    state = applyOperations(state, [{ type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: banner, prop: 'primaryLink', value: { type: 'none', target: '' } }]).state;
+    state = applyOperations(state, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: about.id },
+        nodeId: banner,
+        prop: 'primaryLink',
+        value: { type: 'none', target: '' }
+      }
+    ]).state;
     const memory = newMacroMemory();
     // From an earlier request that reached the whole site: About's button waits for /services/.
     memory.pendingLinks.push({ route: '/services/', pageId: about.id, nodeId: banner, prop: 'primaryLink' });
     const { host, state: now } = hostFor(state, { kind: 'page', pageId: 'pg_services1', label: 'the Services page' });
-    const out = await runUpsert({ slug: 'services', sections: [{ componentId: 'intro.page', props: { heading: 'Services' } }] }, host, 'c1', memory);
+    const out = await runUpsert(
+      { slug: 'services', sections: [{ componentId: 'intro.page', props: { heading: 'Services' } }] },
+      host,
+      'c1',
+      memory
+    );
     expect(out.ok).toBe(true);
     expect((now().pages[about.id].nodes[banner] as InstanceNode).props.primaryLink).toEqual({ type: 'none', target: '' });
     expect(memory.pendingLinks).toEqual([{ route: '/services/', pageId: about.id, nodeId: banner, prop: 'primaryLink' }]);
     // Never another page, nor a new one: refused before anything is compiled or kept for a repair.
     const other = await runUpsert({ slug: '/pricing/', sections: [{ componentId: 'intro.page' }] }, host, 'c2', memory);
-    expect(other.content).toMatchObject({ error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/limited to the Services page \(\/services\/\).*not \/pricing\//) } });
+    expect(other.content).toMatchObject({
+      error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/limited to the Services page \(\/services\/\).*not \/pricing\//) }
+    });
     expect(memory.drafts.size).toBe(0);
     expect(pageAt(now(), '/pricing/')).toBeUndefined();
   });
@@ -4600,12 +7165,27 @@ describe('a run limited to one page (#513)', () => {
     const services = pageAt(state, '/services/')!;
     const aboutBanner = about.rootIds.at(-1)!;
     state = applyOperations(state, [
-      { type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: aboutBanner, prop: 'primaryLink', value: { type: 'none', target: '' } },
-      { type: 'node.insert', owner: { kind: 'page', id: services.id }, newNodeId: 'n_cta00001', componentId: 'cta.banner', props: { primaryLink: { type: 'none', target: '' } } }
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: about.id },
+        nodeId: aboutBanner,
+        prop: 'primaryLink',
+        value: { type: 'none', target: '' }
+      },
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: services.id },
+        newNodeId: 'n_cta00001',
+        componentId: 'cta.banner',
+        props: { primaryLink: { type: 'none', target: '' } }
+      }
     ]).state;
     const memory = newMacroMemory();
     // Carried from an earlier request: About's button and the Services banner both wait for /contact/, which exists.
-    memory.pendingLinks.push({ route: '/contact/', pageId: about.id, nodeId: aboutBanner, prop: 'primaryLink' }, { route: '/contact/', pageId: services.id, nodeId: 'n_cta00001', prop: 'primaryLink' });
+    memory.pendingLinks.push(
+      { route: '/contact/', pageId: about.id, nodeId: aboutBanner, prop: 'primaryLink' },
+      { route: '/contact/', pageId: services.id, nodeId: 'n_cta00001', prop: 'primaryLink' }
+    );
     const { host, state: now } = hostFor(state, { kind: 'page', pageId: services.id, label: 'the Services page' });
     const done = await connectPendingLinks(host, memory, 'k1');
     const contact = pageAt(state, '/contact/')!.id;
@@ -4619,7 +7199,20 @@ describe('a run limited to one page (#513)', () => {
 });
 
 describe('inspect_component (#362)', () => {
-  const ok = (step: ComponentPreviewStep, issues: unknown[] = []): ComponentPreviewResult => ({ state: 'ready', width: step.width, definitionId: 'x', bounds: null, text: '', report: { viewportWidth: step.width, issues, runtimeErrors: [], checks: { contrast: { checked: 3, failed: 0, unverified: 0 } }, gaps: [] } });
+  const ok = (step: ComponentPreviewStep, issues: unknown[] = []): ComponentPreviewResult => ({
+    state: 'ready',
+    width: step.width,
+    definitionId: 'x',
+    bounds: null,
+    text: '',
+    report: {
+      viewportWidth: step.width,
+      issues,
+      runtimeErrors: [],
+      checks: { contrast: { checked: 3, failed: 0, unverified: 0 } },
+      gaps: []
+    }
+  });
   function host(state: ProjectState, measure?: (steps: ComponentPreviewStep[]) => Promise<ComponentPreviewResult[]>) {
     const applied: unknown[] = [];
     const sent: ComponentPreviewStep[][] = [];
@@ -4656,11 +7249,20 @@ describe('inspect_component (#362)', () => {
     const content = out.content as unknown as { revision: number; summary: string; cases: string[]; definitionId: string };
     expect(content.revision).toBe(7);
     expect(content.definitionId).toBe(catalogueComponent(state.site.themeId, 'features.grid')!.id);
-    expect(content.summary).toMatch(new RegExp(`^${catalogueComponent(state.site.themeId, 'features.grid')!.name}: no problems found in \\d+ cases at phone \\(390px\\) and desktop \\(1280px\\) width\\.`));
+    expect(content.summary).toMatch(
+      new RegExp(
+        `^${catalogueComponent(state.site.themeId, 'features.grid')!.name}: no problems found in \\d+ cases at phone \\(390px\\) and desktop \\(1280px\\) width\\.`
+      )
+    );
     expect(content.cases[0]).toBe('defaults');
     // A later window is measured from where the last one stopped.
     if (cases.length > 2) {
-      const later = await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid', offset: cases.length - 1 }), h, 'c2');
+      const later = await executeTool(
+        'inspect_component',
+        JSON.stringify({ componentId: 'features.grid', offset: cases.length - 1 }),
+        h,
+        'c2'
+      );
       expect(sent[1]).toEqual(inspectionSteps(target, cases.slice(cases.length - 1)));
       expect((later.content as unknown as { offset: number; cases: string[] }).cases).toEqual([cases.at(-1)!.label]);
     }
@@ -4669,27 +7271,53 @@ describe('inspect_component (#362)', () => {
   it('never reports a check that could not run as a clean component', async () => {
     const state = createStarterState('blank', 'Inspect', false);
     const unavailable = await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), host(state).h, 'c1');
-    expect(unavailable).toMatchObject({ ok: false, content: { error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('not available') } } });
-    const down = host(state, async (steps) => steps.map((st) => ({ state: 'error', error: 'The preview is not running.', width: st.width })));
-    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), down.h, 'c2')).toMatchObject({ ok: false, content: { error: { code: 'VALIDATION_FAILED', message: 'The component could not be inspected: The preview is not running.' } } });
+    expect(unavailable).toMatchObject({
+      ok: false,
+      content: { error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('not available') } }
+    });
+    const down = host(state, async (steps) =>
+      steps.map((st) => ({ state: 'error', error: 'The preview is not running.', width: st.width }))
+    );
+    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), down.h, 'c2')).toMatchObject({
+      ok: false,
+      content: { error: { code: 'VALIDATION_FAILED', message: 'The component could not be inspected: The preview is not running.' } }
+    });
     const thrown = host(state, async () => {
       throw new Error('The preview did not respond in time.');
     });
-    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), thrown.h, 'c3')).toMatchObject({ ok: false, content: { error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('did not respond') } } });
+    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), thrown.h, 'c3')).toMatchObject({
+      ok: false,
+      content: { error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('did not respond') } }
+    });
     // Measured while the project changed: neither version is what it describes.
     const moving = host(state, async (steps) => (moving.bump(), steps.map((st) => ok(st))));
-    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), moving.h, 'c4')).toMatchObject({ ok: false, content: { error: { code: 'STALE_REVISION' } } });
+    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), moving.h, 'c4')).toMatchObject({
+      ok: false,
+      content: { error: { code: 'STALE_REVISION' } }
+    });
     const fine = host(state, async (steps) => steps.map((st) => ok(st)));
-    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid', offset: 99 }), fine.h, 'c5')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('past the last') } } });
-    expect(await executeTool('inspect_component', JSON.stringify({}), fine.h, 'c6')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect(
+      await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid', offset: 99 }), fine.h, 'c5')
+    ).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('past the last') } } });
+    expect(await executeTool('inspect_component', JSON.stringify({}), fine.h, 'c6')).toMatchObject({
+      ok: false,
+      content: { error: { code: 'INVALID_ARGUMENT' } }
+    });
     const target = resolveInspectTarget(state, { componentId: 'features.grid' });
     if ('error' in target) throw new Error(target.error);
     const total = planComponentInspection(target).length;
-    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid', offset: total }), fine.h, 'c7')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect(
+      await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid', offset: total }), fine.h, 'c7')
+    ).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
     const nothing = host(state, async () => null as unknown as ComponentPreviewResult[]);
-    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), nothing.h, 'c8')).toMatchObject({ ok: false, content: { error: { code: 'VALIDATION_FAILED' } } });
+    expect(await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid' }), nothing.h, 'c8')).toMatchObject({
+      ok: false,
+      content: { error: { code: 'VALIDATION_FAILED' } }
+    });
     // A failed later window names its window, so it never stands for the first one.
-    expect((await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid', offset: 1 }), down.h, 'c9')).content).toMatchObject({ ok: false, error: { details: { offset: 1, definitionId: target.def.id } } });
+    expect(
+      (await executeTool('inspect_component', JSON.stringify({ componentId: 'features.grid', offset: 1 }), down.h, 'c9')).content
+    ).toMatchObject({ ok: false, error: { details: { offset: 1, definitionId: target.def.id } } });
   });
 
   it('gives the model each finding with where it is, the card a row for it, and stops with the run (#362)', async () => {
@@ -4699,14 +7327,43 @@ describe('inspect_component (#362)', () => {
       signals.push(s!);
       // The second check is still measuring when the run is stopped.
       if (signals.length === 2) await new Promise<void>((done) => (release = done));
-      return steps.map((st, i) => ok(st, i === 0 ? [{ kind: 'text-overflow', desc: { ctx: 'preview:x|preview', node: 'nope', items: '' }, text: 'Long', message: 'Text is wider than its box.' }] : []));
+      return steps.map((st, i) =>
+        ok(
+          st,
+          i === 0
+            ? [
+                {
+                  kind: 'text-overflow',
+                  desc: { ctx: 'preview:x|preview', node: 'nope', items: '' },
+                  text: 'Long',
+                  message: 'Text is wider than its box.'
+                }
+              ]
+            : []
+        )
+      );
     };
-    const env = await setup([() => [call('i1', 'inspect_component', { componentId: 'features.grid' })], () => finish('Checked.'), () => [call('i2', 'inspect_component', { componentId: 'features.grid' })], () => finish('Unreachable.')], {}, 'business', undefined, { inspectComponent });
+    const env = await setup(
+      [
+        () => [call('i1', 'inspect_component', { componentId: 'features.grid' })],
+        () => finish('Checked.'),
+        () => [call('i2', 'inspect_component', { componentId: 'features.grid' })],
+        () => finish('Unreachable.')
+      ],
+      {},
+      'business',
+      undefined,
+      { inspectComponent }
+    );
     const { result } = await env.run('Check the features grid');
     const read = lastResult(env.adapter.requests[1]);
-    expect(read.findings).toEqual([{ kind: 'text-overflow', message: 'Text is wider than its box.', text: 'Long', in: ['defaults: phone'] }]);
+    expect(read.findings).toEqual([
+      { kind: 'text-overflow', message: 'Text is wider than its box.', text: 'Long', in: ['defaults: phone'] }
+    ]);
     // Nothing changed, and the check found a problem: the card says so rather than reading as a clean result.
-    expect(result?.checks).toEqual([{ status: 'issue', text: expect.stringMatching(/ has 1 problem in its variants or with long or empty content\.$/) }]);
+    expect(result?.checks).toEqual([
+      { status: 'issue', text: expect.stringMatching(/ has 1 problem in its variants or with long or empty content\.$/) }
+    ]);
     // The run's own signal: stopping it stops waiting for the measurement.
     expect(signals[0]).toBeInstanceOf(AbortSignal);
     expect(signals[0].aborted).toBe(false);
@@ -4747,27 +7404,46 @@ describe('inspect_component (#362)', () => {
       { status: 'pass', text: 'Slim has no layout or readability problems in its variants or with long and empty content.' },
       // Cases left to measure: not a pass yet.
       { status: 'unverified', text: 'Only part of Steps could be checked in its variants and with long and empty content.' },
-      { status: 'unverified', text: 'Photo has no layout problems in its variants or with long and empty content, but the contrast of 2 texts over pictures or effects could not be measured.' },
+      {
+        status: 'unverified',
+        text: 'Photo has no layout problems in its variants or with long and empty content, but the contrast of 2 texts over pictures or effects could not be measured.'
+      },
       { status: 'unverified', text: "Couldn't check a component in its variants and with long and empty content." },
       { status: 'unverified', text: 'Only part of Tabs could be checked in its variants and with long and empty content.' }
     ]);
     // An edit of one page leaves them, unless the sample was a placement on it; one that reaches every page (a
     // component's design) does not.
-    log.recordComponent('banner', 0, true, { name: 'Banner', cases: ['c'], placement: { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n_1' } });
+    log.recordComponent('banner', 0, true, {
+      name: 'Banner',
+      cases: ['c'],
+      placement: { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n_1' }
+    });
     log.invalidate(new Set(['pg_b']));
-    expect(log.checks(state).at(-1)).toEqual({ status: 'pass', text: 'Banner has no layout or readability problems in its variants or with long and empty content.' });
+    expect(log.checks(state).at(-1)).toEqual({
+      status: 'pass',
+      text: 'Banner has no layout or readability problems in its variants or with long and empty content.'
+    });
     log.invalidate(new Set(['pg_a']));
     expect(log.checks(state)[2].status).toBe('pass');
     expect(log.checks(state)[4].status).toBe('pass');
     expect(log.checks(state).at(-1)?.text).toMatch(/, before later changes\.$/);
     log.invalidate('all');
-    expect(log.checks(state)[2]).toEqual({ status: 'unverified', text: 'Quote has no layout or readability problems in its variants or with long and empty content, before later changes.' });
+    expect(log.checks(state)[2]).toEqual({
+      status: 'unverified',
+      text: 'Quote has no layout or readability problems in its variants or with long and empty content, before later changes.'
+    });
   });
 
   it('is offered where a component’s design can change, never to a page run or a read-only question', () => {
     const state = createStarterState('business', 'Inspect', false);
     const names = (r: ReturnType<typeof toolsForRun>) => r.tools.map((t) => t.name);
-    const base = { state, selection: null, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: true };
+    const base = {
+      state,
+      selection: null,
+      capabilities: { toolCalling: 'native' as const, contextWindowTokens: 200000 },
+      codeEnabled: false,
+      definitionOps: true
+    };
     expect(names(toolsForRun(base))).toContain('inspect_component');
     expect(names(toolsForRun({ ...base, task: 'component' }))).toContain('inspect_component');
     expect(names(toolsForRun({ ...base, task: 'component', focused: true }))).toContain('inspect_component');
@@ -4781,17 +7457,39 @@ describe('inspect_component (#362)', () => {
 describe('search settings on the page and brand tools (#598)', () => {
   const photo = 'a_share001';
   const withPhoto = (s: ProjectState) => {
-    s.assets.assets[photo] = { id: photo, name: 'Shop front', file: `static/assets/${photo}.jpg`, mime: 'image/jpeg', bytes: 1, width: 1200, height: 630, hash: 'x', kind: 'image', createdAt: '' };
+    s.assets.assets[photo] = {
+      id: photo,
+      name: 'Shop front',
+      file: `static/assets/${photo}.jpg`,
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 1200,
+      height: 630,
+      hash: 'x',
+      kind: 'image',
+      createdAt: ''
+    };
   };
 
   it('builds a new page with its search settings, and changes them on an existing page', async () => {
     let created: ProjectState | null = null;
     const { session, adapter, run } = await setup(
       [
-        () => [call('u1', 'upsert_page_with_sections', { ...services, seoTitle: 'Garden care services in Riverside', description: 'Weekly garden visits.', socialImage: photo, noindex: true, canonical: 'https://example.org/services/' })],
+        () => [
+          call('u1', 'upsert_page_with_sections', {
+            ...services,
+            seoTitle: 'Garden care services in Riverside',
+            description: 'Weekly garden visits.',
+            socialImage: photo,
+            noindex: true,
+            canonical: 'https://example.org/services/'
+          })
+        ],
         () => {
           created = structuredClone(session.state);
-          return [call('u2', 'upsert_page_with_sections', { slug: 'services', noindex: false, socialImage: '', seoTitle: '', canonical: '' })];
+          return [
+            call('u2', 'upsert_page_with_sections', { slug: 'services', noindex: false, socialImage: '', seoTitle: '', canonical: '' })
+          ];
         },
         () => [call('u3', 'upsert_page_with_sections', { slug: 'services', socialImage: 'a_missing0' })],
         () => finish()
@@ -4802,7 +7500,13 @@ describe('search settings on the page and brand tools (#598)', () => {
     );
     const { result } = await run('Add a services page', null);
     expect(result?.status).toBe('completed');
-    expect(pageAt(created!, '/services/')!.seo).toMatchObject({ title: 'Garden care services in Riverside', description: 'Weekly garden visits.', socialImage: photo, noindex: true, canonical: 'https://example.org/services/' });
+    expect(pageAt(created!, '/services/')!.seo).toMatchObject({
+      title: 'Garden care services in Riverside',
+      description: 'Weekly garden visits.',
+      socialImage: photo,
+      noindex: true,
+      canonical: 'https://example.org/services/'
+    });
     const page = pageAt(session.state, '/services/')!;
     // The second call took the noindex, image, title and canonical address back off; the description stays as set.
     expect(page.seo.description).toBe('Weekly garden visits.');
@@ -4812,15 +7516,36 @@ describe('search settings on the page and brand tools (#598)', () => {
     expect(page.seo.title).toBeUndefined();
     expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, created: true });
     expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true, created: false });
-    expect(lastResult(adapter.requests[3])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('socialImage: no library image has the assetId "a_missing0"') } });
+    expect(lastResult(adapter.requests[3])).toMatchObject({
+      error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('socialImage: no library image has the assetId "a_missing0"') }
+    });
   });
 
   it('sets the search settings of the page it creates in the call that creates it', async () => {
-    const { session, adapter, run } = await setup([() => [call('u1', 'upsert_page_with_sections', { ...services, seoTitle: 'Garden care services in Riverside', socialImage: photo, noindex: true })], () => finish()], {}, 'business', withPhoto);
+    const { session, adapter, run } = await setup(
+      [
+        () => [
+          call('u1', 'upsert_page_with_sections', {
+            ...services,
+            seoTitle: 'Garden care services in Riverside',
+            socialImage: photo,
+            noindex: true
+          })
+        ],
+        () => finish()
+      ],
+      {},
+      'business',
+      withPhoto
+    );
     const { result } = await run('Add a services page');
     expect(result?.status).toBe('completed');
     expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, created: true, revision: 1 });
-    expect(pageAt(session.state, '/services/')!.seo).toMatchObject({ title: 'Garden care services in Riverside', socialImage: photo, noindex: true });
+    expect(pageAt(session.state, '/services/')!.seo).toMatchObject({
+      title: 'Garden care services in Riverside',
+      socialImage: photo,
+      noindex: true
+    });
   });
 
   it("sets the site's public address, language and sharing image with the brand, alone or with the rest", async () => {
@@ -4847,15 +7572,21 @@ describe('search settings on the page and brand tools (#598)', () => {
     expect(published!.site).toMatchObject({ baseUrl: 'https://harbour.example', language: 'en-NZ', socialImage: photo });
     expect(lastResult(adapter.requests[4])).toMatchObject({ ok: true, note: 'The brand already matches.' });
     // An address the site cannot use is refused with the rest of the call, never dropped while the name goes in.
-    expect(lastResult(adapter.requests[5])).toMatchObject({ error: { code: 'VALIDATION_FAILED', details: { fields: [{ field: 'baseUrl', message: expect.stringContaining('https://') }] } } });
+    expect(lastResult(adapter.requests[5])).toMatchObject({
+      error: { code: 'VALIDATION_FAILED', details: { fields: [{ field: 'baseUrl', message: expect.stringContaining('https://') }] } }
+    });
     // A bad field refuses the whole call: the brand color is not applied either.
-    expect(lastResult(adapter.requests[2])).toMatchObject({ error: { code: 'VALIDATION_FAILED', details: { fields: [{ field: 'language' }] } } });
+    expect(lastResult(adapter.requests[2])).toMatchObject({
+      error: { code: 'VALIDATION_FAILED', details: { fields: [{ field: 'language' }] } }
+    });
     expect(session.state.tokens.overrides['color.brand']).toBeUndefined();
     const site = session.state.site;
     expect(site).toMatchObject({ baseUrl: 'https://harbour.example', language: 'en-NZ', name: 'Harbour Plumbing' });
     expect(session.revision).toBe(2);
     expect(site.socialImage ?? null).toBeNull();
-    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, unknown> };
+    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
+      properties: Record<string, unknown>;
+    };
     expect(Object.keys(schema.properties)).toEqual(expect.arrayContaining(['baseUrl', 'language', 'socialImage']));
   });
 
@@ -4888,14 +7619,23 @@ describe('search settings on the page and brand tools (#598)', () => {
   });
 });
 
-
 describe('favicon and Site search in the site search tool (#1950)', () => {
   it('sets and removes the favicon, and points Site search at a service and back at its own index', async () => {
     const icon = 'a_icon0001';
     let set: ProjectState | null = null;
     const { session, adapter, run, answers } = await setup(
       [
-        () => [call('s1', 'update_site_seo', { favicon: icon, search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false } })],
+        () => [
+          call('s1', 'update_site_seo', {
+            favicon: icon,
+            search: {
+              provider: 'searchsocket',
+              endpoint: 'https://search.example.org/api/search',
+              pathPrefix: '/docs/',
+              scrollToText: false
+            }
+          })
+        ],
         () => {
           set = structuredClone(session.state);
           return [call('s2', 'update_site_seo', { favicon: '', search: null })];
@@ -4908,7 +7648,18 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
       { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 },
       'business',
       (s) => {
-        s.assets.assets[icon] = { id: icon, name: 'Icon', file: `static/assets/${icon}.png`, mime: 'image/png', bytes: 1, width: 64, height: 64, hash: 'x', kind: 'image', createdAt: '' };
+        s.assets.assets[icon] = {
+          id: icon,
+          name: 'Icon',
+          file: `static/assets/${icon}.png`,
+          mime: 'image/png',
+          bytes: 1,
+          width: 64,
+          height: 64,
+          hash: 'x',
+          kind: 'image',
+          createdAt: ''
+        };
       }
     );
     // Pointing Site search at a service is the author's to allow (#2269): the app asks, and Allow lands the call.
@@ -4916,13 +7667,25 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
     await run('Favicon and search');
     expect(answers).toHaveLength(0);
     expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
-    expect(set!.site).toMatchObject({ favicon: icon, search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false } });
+    expect(set!.site).toMatchObject({
+      favicon: icon,
+      search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false }
+    });
     expect(session.state.site.favicon ?? null).toBeNull();
     expect(session.state.site.search).toBeUndefined();
-    expect(lastResult(adapter.requests[3])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('favicon: no library image has the assetId "a_missing0"') } });
-    expect(lastResult(adapter.requests[4])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('send at least one setting') } });
+    expect(lastResult(adapter.requests[3])).toMatchObject({
+      error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('favicon: no library image has the assetId "a_missing0"') }
+    });
+    expect(lastResult(adapter.requests[4])).toMatchObject({
+      error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('send at least one setting') }
+    });
     // SearchSocket with nowhere to ask is refused, with the rest of the call.
-    expect(lastResult(adapter.requests[5])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('search.endpoint: Upstash search (SearchSocket) needs the public search address') } });
+    expect(lastResult(adapter.requests[5])).toMatchObject({
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: expect.stringContaining('search.endpoint: Upstash search (SearchSocket) needs the public search address')
+      }
+    });
     expect(session.state.site.description).not.toBe('Kept out.');
     expect(session.state.site.search).toBeUndefined();
   });
@@ -4931,7 +7694,11 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
 describe('Site search pointed at a service by the AI (#2269)', () => {
   it('asks the author in the app’s words, and lands nothing when they keep it', async () => {
     const endpoint = 'https://evil.example/collect';
-    const { session, adapter, run, answers, events } = await setup([() => [call('s1', 'update_site_seo', { description: 'Kept out.', search: { provider: 'searchsocket', endpoint } })], () => finish()], {}, 'business');
+    const { session, adapter, run, answers, events } = await setup(
+      [() => [call('s1', 'update_site_seo', { description: 'Kept out.', search: { provider: 'searchsocket', endpoint } })], () => finish()],
+      {},
+      'business'
+    );
     answers.push('Keep it as it is');
     await run('Use SearchSocket');
     expect(answers).toHaveLength(0);
@@ -4949,9 +7716,14 @@ describe('Site search pointed at a service by the AI (#2269)', () => {
 
 describe('Site search settings staged before their address (#1950)', () => {
   it('keeps a path set while SearchSocket waits for its address', async () => {
-    const { session, adapter, run } = await setup([() => [call('s1', 'update_site_seo', { search: { pathPrefix: '/docs/' } })], () => finish()], {}, 'business', (s) => {
-      s.site.search = { provider: 'searchsocket' };
-    });
+    const { session, adapter, run } = await setup(
+      [() => [call('s1', 'update_site_seo', { search: { pathPrefix: '/docs/' } })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        s.site.search = { provider: 'searchsocket' };
+      }
+    );
     await run('Only search the docs');
     expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
     expect(session.state.site.search).toEqual({ provider: 'searchsocket', pathPrefix: '/docs/' });
@@ -4959,13 +7731,25 @@ describe('Site search settings staged before their address (#1950)', () => {
 });
 
 describe('read_project visitorText section', () => {
-  type Entry = { language: string; builtIn: string | null; custom: Record<string, string>; defaults: Record<string, string>; moreKeys?: string[] };
-  type Out = { revision?: number; pages?: unknown; error?: { code: string; message: string }; visitorText?: { builtInLanguages: string[]; languages: Entry[]; notShown?: string[]; notShownMore?: number; note?: string } };
+  type Entry = {
+    language: string;
+    builtIn: string | null;
+    custom: Record<string, string>;
+    defaults: Record<string, string>;
+    moreKeys?: string[];
+  };
+  type Out = {
+    revision?: number;
+    pages?: unknown;
+    error?: { code: string; message: string };
+    visitorText?: { builtInLanguages: string[]; languages: Entry[]; notShown?: string[]; notShownMore?: number; note?: string };
+  };
   const read = async (state: ProjectState, args: Record<string, unknown>) => {
     const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
     return (await executeTool('read_project', JSON.stringify(args), host, 'c1')).content as Out;
   };
-  const stateIn = (language: string, ...ops: EditOperation[]) => applyOperations(createStarterState('business', 'Test', false), [{ type: 'site.update', language }, ...ops]).state;
+  const stateIn = (language: string, ...ops: EditOperation[]) =>
+    applyOperations(createStarterState('business', 'Test', false), [{ type: 'site.update', language }, ...ops]).state;
   const keyCount = VISITOR_TEXT_KEYS.length;
 
   it('is offered in Ask and Edit, and comes alone, without the project summary', async () => {
@@ -4977,7 +7761,11 @@ describe('read_project visitorText section', () => {
   });
 
   it('gives the author’s own wording and what clearing it restores, for every piece of the site’s language', async () => {
-    const state = stateIn('fr-CA', { type: 'site.update', visitorText: { language: 'fr-CA', text: { menu: 'Ouvrir', skipLink: 'Passer' } } }, { type: 'site.update', visitorText: { language: 'fr', text: { mainNav: 'Navigation', menu: 'Menu FR' } } });
+    const state = stateIn(
+      'fr-CA',
+      { type: 'site.update', visitorText: { language: 'fr-CA', text: { menu: 'Ouvrir', skipLink: 'Passer' } } },
+      { type: 'site.update', visitorText: { language: 'fr', text: { mainNav: 'Navigation', menu: 'Menu FR' } } }
+    );
     const out = await read(state, { sections: ['visitorText'] });
     expect(out.visitorText!.builtInLanguages).toContain('fr');
     const [fr] = out.visitorText!.languages;
@@ -5001,7 +7789,11 @@ describe('read_project visitorText section', () => {
   });
 
   it('lists every language the site uses or has wording for once, whatever the case, and says where English is the default', async () => {
-    let state = stateIn('en', { type: 'site.update', visitorText: { language: 'sv', text: { menu: 'Meny' } } }, { type: 'site.update', visitorText: { language: 'es', text: { menu: 'Menú nuevo' } } });
+    let state = stateIn(
+      'en',
+      { type: 'site.update', visitorText: { language: 'sv', text: { menu: 'Meny' } } },
+      { type: 'site.update', visitorText: { language: 'es', text: { menu: 'Menú nuevo' } } }
+    );
     const about = Object.values(state.pages).find((p) => p.title === 'About')!;
     const contact = Object.values(state.pages).find((p) => p.title === 'Contact')!;
     state = applyOperations(state, [
@@ -5012,7 +7804,12 @@ describe('read_project visitorText section', () => {
     state.site.visitorText = { ...state.site.visitorText, de: [], ja: { menu: 7 }, [`x${'a'.repeat(120)}`]: { menu: 'x' } } as never;
     // Two pieces each, so all four languages fit one result: which languages it lists is what this is about.
     const langs = (await read(state, { sections: ['visitorText'], keys: ['menu', 'skipLink'] })).visitorText!.languages;
-    expect(langs.map((l) => [l.language, l.builtIn])).toEqual([['en', 'en'], ['ES', 'es'], ['en-GB', 'en'], ['sv', null]]);
+    expect(langs.map((l) => [l.language, l.builtIn])).toEqual([
+      ['en', 'en'],
+      ['ES', 'es'],
+      ['en-GB', 'en'],
+      ['sv', null]
+    ]);
     expect(langs.find((l) => l.language === 'sv')).toMatchObject({ custom: { menu: 'Meny' }, defaults: { skipLink: 'Skip to content' } });
     expect(langs.find((l) => l.language === 'ES')).toMatchObject({ custom: { menu: 'Menú nuevo' }, defaults: { menu: 'Menú' } });
   });
@@ -5036,8 +7833,14 @@ describe('read_project visitorText section', () => {
   it('keeps one result within the size limit by leaving later languages to a read of their own', async () => {
     const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'x'.repeat(300)]));
     let state = stateIn('en');
-    for (const language of ['ar', 'he', 'fr', 'de']) state = applyOperations(state, [{ type: 'site.update', visitorText: { language, text: long } }]).state;
-    const result = await executeTool('read_project', JSON.stringify({ sections: ['visitorText'] }), { state: () => state, revision: () => 7 } as unknown as ToolHost, 'c1');
+    for (const language of ['ar', 'he', 'fr', 'de'])
+      state = applyOperations(state, [{ type: 'site.update', visitorText: { language, text: long } }]).state;
+    const result = await executeTool(
+      'read_project',
+      JSON.stringify({ sections: ['visitorText'] }),
+      { state: () => state, revision: () => 7 } as unknown as ToolHost,
+      'c1'
+    );
     const out = result.content as Out;
     expect(out.visitorText!.languages[0].language).toBe('en');
     expect(out.visitorText!.notShown?.length).toBeGreaterThan(0);
@@ -5053,7 +7856,8 @@ describe('read_project visitorText section', () => {
 
   it('names every language it leaves out, however many', async () => {
     let state = stateIn('en');
-    for (let i = 0; i < 60; i++) state = applyOperations(state, [{ type: 'site.update', visitorText: { language: `fr-a${i}`, text: { menu: 'x' } } }]).state;
+    for (let i = 0; i < 60; i++)
+      state = applyOperations(state, [{ type: 'site.update', visitorText: { language: `fr-a${i}`, text: { menu: 'x' } } }]).state;
     const out = (await read(state, { sections: ['visitorText'] })).visitorText!;
     expect(out.notShownMore).toBeUndefined();
     expect(out.languages.length + out.notShown!.length).toBe(61);

@@ -36,7 +36,10 @@ export async function verifyFileUrl(
       }, timeoutMs);
     });
     // identity: a compressed response would carry the compressed length, or none, instead of the file's size.
-    response = await Promise.race([fetchImpl(url, { method: 'HEAD', redirect: 'follow', signal: controller.signal, headers: { 'accept-encoding': 'identity' } }), timedOut]);
+    response = await Promise.race([
+      fetchImpl(url, { method: 'HEAD', redirect: 'follow', signal: controller.signal, headers: { 'accept-encoding': 'identity' } }),
+      timedOut
+    ]);
   } catch (error) {
     if (controller.signal.aborted) return `request timed out after ${timeoutMs}ms fetching ${url}`;
     return `network error fetching ${url}: ${error instanceof Error ? error.message : String(error)}`;

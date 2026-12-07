@@ -48,11 +48,19 @@ async function waitingRun() {
   // The author began typing before the run started.
   const typed = seen(s.state, urlEdit());
   expect(await s.beginRun('run_q')).toBeNull();
-  expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
+  expect(
+    (
+      await s.apply(
+        { operations: [{ type: 'site.update', name: 'AI name' }] },
+        { label: 'AI', source: 'ai', runId: 'run_q', history: false }
+      )
+    ).ok
+  ).toBe(true);
   return { dir, s, baseUrl, typed };
 }
 /** The author's Public URL edit, made where the fields held `base`. */
-const saveUrl = (s: ProjectSession, base: unknown[], url = URL) => s.apply({ operations: urlEdit(url) }, { label: 'Update site settings', source: 'user', asking: { runId: 'run_q', base } });
+const saveUrl = (s: ProjectSession, base: unknown[], url = URL) =>
+  s.apply({ operations: urlEdit(url) }, { label: 'Update site settings', source: 'user', asking: { runId: 'run_q', base } });
 
 describe('an edit saved while the AI waits for an answer (#1281)', () => {
   it('lands at once beside the run’s change, and stopping the request undoes only the AI’s', async () => {
@@ -82,7 +90,14 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
     const { s, baseUrl, typed } = await waitingRun();
     expect((await saveUrl(s, typed)).ok).toBe(true);
     // The AI goes on once answered, from the project as it is now.
-    expect((await s.apply({ operations: [{ type: 'site.update', description: 'AI words' }] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', description: 'AI words' }] },
+          { label: 'AI', source: 'ai', runId: 'run_q', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(await s.completeRun('AI: rename')).toBe(true);
     expect(s.historyInfo().entries.map((e) => [e.label, e.source])).toEqual([
       ['Update site settings', 'user'],
@@ -119,7 +134,14 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
 
   it('waits for the request to end when the run changed the field, even if the author saw the AI’s value', async () => {
     const { s, typed } = await waitingRun();
-    expect((await s.apply({ operations: [{ type: 'site.update', baseUrl: 'https://ai.example' }] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', baseUrl: 'https://ai.example' }] },
+          { label: 'AI', source: 'ai', runId: 'run_q', history: false }
+        )
+      ).ok
+    ).toBe(true);
     const revision = s.revision;
     // Typed over the value from before the run: it changed under the author.
     const stale = await saveUrl(s, typed);
@@ -134,12 +156,22 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
 
   it('waits for the request to end when one field of several is one the run changed, saving none of them', async () => {
     const { s } = await waitingRun();
-    expect((await s.apply({ operations: [{ type: 'site.update', baseUrl: 'https://ai.example' }] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', baseUrl: 'https://ai.example' }] },
+          { label: 'AI', source: 'ai', runId: 'run_q', history: false }
+        )
+      ).ok
+    ).toBe(true);
     const ops: EditOperation[] = [{ type: 'site.update', description: 'Mine' }, ...urlEdit()];
     // The author saw the URL as it was before the run.
     const base = [seen(s.state, ops)[0], { baseUrl: undefined }];
     const revision = s.revision;
-    expect(await s.apply({ operations: ops }, { label: 'x', source: 'user', asking: { runId: 'run_q', base } })).toMatchObject({ ok: false, error: { code: 'CONFLICT', details: { held: 'changed' } } });
+    expect(await s.apply({ operations: ops }, { label: 'x', source: 'user', asking: { runId: 'run_q', base } })).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', details: { held: 'changed' } }
+    });
     expect(s.revision).toBe(revision);
     expect(s.state.site.description).not.toBe('Mine');
     expect(s.state.site.baseUrl).toBe('https://ai.example');
@@ -148,15 +180,26 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
   it('waits for the request to end when the engine would carry the edit into something the run changed', async () => {
     const { s } = await make();
     const header = brandPlacements(s.state).find((p) => p.part === 'header')!.node;
-    const setName = (value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'siteName', value });
+    const setName = (value: string): EditOperation => ({
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: header.id,
+      prop: 'siteName',
+      value
+    });
     // The header had a name of its own before the request; the AI put the site's name back in it.
     expect((await s.apply({ operations: [setName('Studio')] }, { label: 'Header name' })).ok).toBe(true);
     expect(await s.beginRun('run_q')).toBeNull();
-    expect((await s.apply({ operations: [setName('Persist')] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
+    expect((await s.apply({ operations: [setName('Persist')] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(
+      true
+    );
     // Renaming the site renames the header with it now, but not where the request started.
     const rename: EditOperation[] = [{ type: 'site.update', name: 'Northstar' }];
     expect(applyOperations(s.state, rename).state.site.shell.header.nodes[header.id]).toMatchObject({ props: { siteName: 'Northstar' } });
-    const r = await s.apply({ operations: rename }, { label: 'Rename site', source: 'user', asking: { runId: 'run_q', base: seen(s.state, rename) } });
+    const r = await s.apply(
+      { operations: rename },
+      { label: 'Rename site', source: 'user', asking: { runId: 'run_q', base: seen(s.state, rename) } }
+    );
     expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', details: { held: 'differs' } } });
     expect(s.state.site.name).toBe('Persist');
   });
@@ -165,11 +208,24 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
     const { s } = await make();
     const header = brandPlacements(s.state).find((p) => p.part === 'header')!.node;
     const links = header.props.links as Array<{ id: string; label: string }>;
-    const label = (i: number, value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId: links[i].id, field: 'label', value });
+    const label = (i: number, value: string): EditOperation => ({
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: header.id,
+      prop: 'links',
+      itemId: links[i].id,
+      field: 'label',
+      value
+    });
     expect(await s.beginRun('run_q')).toBeNull();
-    expect((await s.apply({ operations: [label(0, 'Start')] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
+    expect((await s.apply({ operations: [label(0, 'Start')] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(
+      true
+    );
     const mine = [label(1, 'Who we are')];
-    expect((await s.apply({ operations: mine }, { label: 'Rename link', source: 'user', asking: { runId: 'run_q', base: seen(s.state, mine) } })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: mine }, { label: 'Rename link', source: 'user', asking: { runId: 'run_q', base: seen(s.state, mine) } }))
+        .ok
+    ).toBe(true);
     expect(await s.abortRun()).toEqual({ restored: true });
     const after = s.state.site.shell.header.nodes[header.id] as unknown as { props: { links: Array<{ label: string }> } };
     expect(after.props.links.map((l) => l.label).slice(0, 2)).toEqual([links[0].label, 'Who we are']);
@@ -182,9 +238,33 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
     expect(await s.beginRun('run_q')).toBeNull();
     // The AI moves the first link to the end.
     const moved = [...links.slice(1), links[0]];
-    expect((await s.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', value: moved }] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
-    const mine: EditOperation[] = [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId: links[0].id, field: 'label', value: 'Start here' }];
-    expect((await s.apply({ operations: mine }, { label: 'Rename link', source: 'user', asking: { runId: 'run_q', base: seen(s.state, mine) } })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          {
+            operations: [
+              { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', value: moved }
+            ]
+          },
+          { label: 'AI', source: 'ai', runId: 'run_q', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const mine: EditOperation[] = [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header.id,
+        prop: 'links',
+        itemId: links[0].id,
+        field: 'label',
+        value: 'Start here'
+      }
+    ];
+    expect(
+      (await s.apply({ operations: mine }, { label: 'Rename link', source: 'user', asking: { runId: 'run_q', base: seen(s.state, mine) } }))
+        .ok
+    ).toBe(true);
     expect(await s.abortRun()).toEqual({ restored: true });
     const after = s.state.site.shell.header.nodes[header.id] as unknown as { props: { links: Array<{ id: string; label: string }> } };
     expect(after.props.links.map((l) => l.id)).toEqual(links.map((l) => l.id));
@@ -205,7 +285,10 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
     spy.mockRestore();
     expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
     // The run goes on writing elsewhere, so its marker is written again, and then the app goes down.
-    const later = await s.apply({ operations: [{ type: 'page.update', pageId: s.state.site.homePageId, title: 'AI home' }] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false });
+    const later = await s.apply(
+      { operations: [{ type: 'page.update', pageId: s.state.site.homePageId, title: 'AI home' }] },
+      { label: 'AI', source: 'ai', runId: 'run_q', history: false }
+    );
     expect(later.ok).toBe(true);
     await s.releaseLock();
     const again = await reopen(dir);
@@ -215,8 +298,17 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
 
   it('sets aside a save whose journal carries a marker that does not cover the run, undoing the run without it', async () => {
     const { dir, s, typed, baseUrl } = await waitingRun();
-    expect((await s.apply({ operations: [{ type: 'page.create', title: 'AI page' }] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
-    const session = s as unknown as { placeJournal: (j: { runMarker?: { id: string; paths: Record<string, unknown> } }, ...rest: unknown[]) => Promise<void> };
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.create', title: 'AI page' }] },
+          { label: 'AI', source: 'ai', runId: 'run_q', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const session = s as unknown as {
+      placeJournal: (j: { runMarker?: { id: string; paths: Record<string, unknown> } }, ...rest: unknown[]) => Promise<void>;
+    };
     const place = session.placeJournal.bind(s);
     // The journal lands with its marker missing the AI's new page, and the app goes down at once.
     vi.spyOn(session, 'placeJournal').mockImplementation(async (j, ...rest) => {
@@ -248,10 +340,20 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
 
   it('waits for the request to end when the edit is on something the run made', async () => {
     const { s } = await waitingRun();
-    expect((await s.apply({ operations: [{ type: 'page.create', title: 'AI page' }] }, { label: 'AI', source: 'ai', runId: 'run_q', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.create', title: 'AI page' }] },
+          { label: 'AI', source: 'ai', runId: 'run_q', history: false }
+        )
+      ).ok
+    ).toBe(true);
     const page = Object.values(s.state.pages).find((p) => p.title === 'AI page')!;
     const rename: EditOperation[] = [{ type: 'page.update', pageId: page.id, title: 'My title' }];
-    const r = await s.apply({ operations: rename }, { label: 'Rename page', source: 'user', asking: { runId: 'run_q', base: seen(s.state, rename) } });
+    const r = await s.apply(
+      { operations: rename },
+      { label: 'Rename page', source: 'user', asking: { runId: 'run_q', base: seen(s.state, rename) } }
+    );
     expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', details: { held: 'differs' } } });
     expect(r.error!.message).toMatch(/AI made the page/);
     expect(s.state.pages[page.id].title).toBe('AI page');
@@ -259,11 +361,23 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
 
   it('is refused for another request, after the request has ended, and for an edit that is no typed field', async () => {
     const { s, typed } = await waitingRun();
-    expect(await s.apply({ operations: urlEdit() }, { label: 'x', source: 'user', asking: { runId: 'run_other', base: typed } })).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
-    expect(await s.apply({ operations: [{ type: 'page.create', title: 'Mine' }] }, { label: 'x', source: 'user', asking: { runId: 'run_q', base: [null] } })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    expect(await s.apply({ operations: urlEdit() }, { label: 'x', source: 'user', asking: { runId: 'run_q', base: [...typed, null] } })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(
+      await s.apply({ operations: urlEdit() }, { label: 'x', source: 'user', asking: { runId: 'run_other', base: typed } })
+    ).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
+    expect(
+      await s.apply(
+        { operations: [{ type: 'page.create', title: 'Mine' }] },
+        { label: 'x', source: 'user', asking: { runId: 'run_q', base: [null] } }
+      )
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(
+      await s.apply({ operations: urlEdit() }, { label: 'x', source: 'user', asking: { runId: 'run_q', base: [...typed, null] } })
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     // An ordinary edit still waits for the AI.
-    expect(await s.apply({ operations: [{ type: 'site.update', baseUrl: URL }] }, { label: 'x', source: 'user' })).toMatchObject({ ok: false, error: { code: 'BUSY' } });
+    expect(await s.apply({ operations: [{ type: 'site.update', baseUrl: URL }] }, { label: 'x', source: 'user' })).toMatchObject({
+      ok: false,
+      error: { code: 'BUSY' }
+    });
     await s.abortRun();
     expect(await saveUrl(s, typed)).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
   });

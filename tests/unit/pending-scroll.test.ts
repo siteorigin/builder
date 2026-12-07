@@ -102,7 +102,8 @@ describe.skipIf(!browserInstalled)('scrolling to a new selection the page shows 
   });
 
   /** Waits two frames in the page, so a command's effects and the next outline report have landed. */
-  const settle = () => page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
+  const settle = () =>
+    page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
   const send = async (type: string, payload: unknown) => {
     await page.evaluate(`window.post(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
     await settle();
@@ -110,7 +111,11 @@ describe.skipIf(!browserInstalled)('scrolling to a new selection the page shows 
   const inFrame = <T>(code: string) => page.evaluate<T>(`(() => { const win = frames[0]; const doc = win.document; ${code} })()`);
   const scrollY = () => inFrame<number>(`return win.scrollY;`);
   /** As a hot update would, a moment after the request (`after` ms). */
-  const mount = async (node: string, how: { wrapped?: boolean; nested?: boolean; later?: number; hiddenCopy?: boolean; replace?: string } = {}, after = 150) => {
+  const mount = async (
+    node: string,
+    how: { wrapped?: boolean; nested?: boolean; later?: number; hiddenCopy?: boolean; replace?: string } = {},
+    after = 150
+  ) => {
     await page.waitForTimeout(after);
     await inFrame(`win.mount(${JSON.stringify(node)}, ${JSON.stringify(how)});`);
     await settle();
@@ -121,7 +126,10 @@ describe.skipIf(!browserInstalled)('scrolling to a new selection the page shows 
   const inView = (id: string) =>
     inFrame<boolean>(`const r = doc.getElementById('${id}').getBoundingClientRect(); return r.top >= 0 && r.bottom <= win.innerHeight;`);
   /** The outline the frame last reported for the selection, in the frame's coordinates. */
-  const outline = () => page.evaluate<{ y: number; height: number } | null>(`(() => { const r = window.replies.filter((m) => m.type === 'rects').at(-1); return r ? r.payload.selected[0] ?? null : null; })()`);
+  const outline = () =>
+    page.evaluate<{ y: number; height: number } | null>(
+      `(() => { const r = window.replies.filter((m) => m.type === 'rects').at(-1); return r ? r.payload.selected[0] ?? null : null; })()`
+    );
 
   beforeEach(async () => {
     await inFrame(`win.unmount();`);
@@ -183,7 +191,11 @@ describe.skipIf(!browserInstalled)('scrolling to a new selection the page shows 
     await settle();
     expect(await scrollY()).toBe(0);
     await mount('copied');
-    expect(await inFrame<boolean>(`const r = doc.querySelectorAll('#copied')[1].getBoundingClientRect(); return r.top >= 0 && r.bottom <= win.innerHeight;`)).toBe(true);
+    expect(
+      await inFrame<boolean>(
+        `const r = doc.querySelectorAll('#copied')[1].getBoundingClientRect(); return r.top >= 0 && r.bottom <= win.innerHeight;`
+      )
+    ).toBe(true);
   });
 
   it('scrolls to one the page puts in place of another, with nothing selected, the page no taller', async () => {
@@ -227,7 +239,10 @@ describe.skipIf(!browserInstalled)('scrolling to a new selection the page shows 
 
   it('leaves the page where it is after a click or a scrolling key in it meanwhile', async () => {
     const key = (k: string) => `new win.KeyboardEvent('keydown', { key: '${k}', bubbles: true })`;
-    for (const input of [`new win.PointerEvent('pointerdown', { bubbles: true })`, ...['PageDown', 'ArrowDown', 'End', ' ', 'Tab'].map(key)]) {
+    for (const input of [
+      `new win.PointerEvent('pointerdown', { bubbles: true })`,
+      ...['PageDown', 'ArrowDown', 'End', ' ', 'Tab'].map(key)
+    ]) {
       await inFrame(`win.unmount();`);
       await send('scrollTo', { desc: sel('late') });
       await inFrame(`doc.body.dispatchEvent(${input});`);

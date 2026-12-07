@@ -140,7 +140,12 @@ describe('clicks on a page row', () => {
   // Waiting on every click held each page switch 400 ms; where opening first loses nothing, a click opens at once.
   describe('where opening the page first loses nothing', () => {
     /** Opens at once the pages in `atOnce`, as PagesPanel's check would, logging the open it makes itself. */
-    const eager = (atOnce: string[]) => pageClicks({ open: (id) => log.push(`open ${id}`), rename: (id) => log.push(`rename ${id}`), openAtOnce: (id) => atOnce.includes(id) && (log.push(`open ${id} at once`), true) });
+    const eager = (atOnce: string[]) =>
+      pageClicks({
+        open: (id) => log.push(`open ${id}`),
+        rename: (id) => log.push(`rename ${id}`),
+        openAtOnce: (id) => atOnce.includes(id) && (log.push(`open ${id} at once`), true)
+      });
 
     it('opens the page at once, with nothing waiting', () => {
       const c = eager(['about']);

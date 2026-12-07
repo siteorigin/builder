@@ -12,7 +12,9 @@ import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // Read, not imported: Vitest hands a stylesheet's ?raw import over empty.
-const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/AssetsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/AssetsPanel.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
 const browserInstalled = existsSync(chromium.executablePath());
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
@@ -25,7 +27,8 @@ const ROWS = [
   ['Bold italic', 'Latin Extended', 'Cyrillic Extended', '128 KB'],
   ['Regular', 'Latin', '20 KB']
 ];
-const row = (parts: string[]) => `<li class="font-face">${renderToStaticMarkup(createElement(FontFaceHead, { parts, removeLabel: 'Remove' }))}</li>`;
+const row = (parts: string[]) =>
+  `<li class="font-face">${renderToStaticMarkup(createElement(FontFaceHead, { parts, removeLabel: 'Remove' }))}</li>`;
 const page = (width: number) => `<!doctype html><style>${CSS}
   body { margin: 0; font: 13px/1.5 sans-serif; }
 </style><div style="width: ${width}px"><div class="font-list"><ul class="font-faces">${ROWS.map(row).join('')}</ul></div></div>`;
@@ -59,14 +62,26 @@ describe.skipIf(!browserInstalled)('font file row header, in a browser', () => {
             lines: new Set(parts.map((p) => Math.round(p.getBoundingClientRect().top))).size
           };
         })`);
-        for (const r of rows as Array<{ text: string; titleRight: number; removeLeft: number; removeRight: number; headRight: number; partLines: number[]; partTexts: string[]; lines: number }>) {
+        for (const r of rows as Array<{
+          text: string;
+          titleRight: number;
+          removeLeft: number;
+          removeRight: number;
+          headRight: number;
+          partLines: number[];
+          partTexts: string[];
+          lines: number;
+        }>) {
           // Nothing of the title runs under the button, or past the row.
           expect(r.titleRight, r.text).toBeLessThanOrEqual(r.removeLeft);
           expect(r.removeRight, r.text).toBeLessThanOrEqual(r.headRight + 4);
           // Each part stays whole, on one line, separator and all.
           expect(r.partLines, r.text).toEqual(r.partLines.map(() => 1));
           // A wrapped line starts with its part's separator, never ends on one: every later part carries its own dot.
-          expect(r.partTexts.slice(1).every((t) => t.startsWith('· ')), r.text).toBe(true);
+          expect(
+            r.partTexts.slice(1).every((t) => t.startsWith('· ')),
+            r.text
+          ).toBe(true);
         }
         // The longest header needs more than one line at the default width and below, and gets it.
         if (width <= 240) expect((rows as Array<{ lines: number }>)[2].lines).toBeGreaterThan(1);

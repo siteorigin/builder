@@ -10,293 +10,1033 @@
      its edge when a component has several.
      Type: text is 12px or larger, row text on whole-pixel lines (secondary lines 12/16, names 13px); the one exception is a
      chip (a short semibold word or number in a filled chip), at the badge's 11px (primitives.css). */
-  .layers-tree { --layers-drop: var(--accent); --layers-pad: 8px; --layers-indent: 12px; --layers-indent-deep: 7px; --layers-cap: 3; }
-  .layers-tree :is(.layer-row, .layers-sublabel) { --inset: calc(var(--layers-pad) + min(var(--depth, 0), var(--layers-cap)) * var(--layers-indent) + max(0, var(--depth, 0) - var(--layers-cap)) * var(--layers-indent-deep)); }
-  .layers-tree .layer-row { --drop-inset: calc(var(--layers-pad) + min(var(--drop-depth, 0), var(--layers-cap)) * var(--layers-indent) + max(0, var(--drop-depth, 0) - var(--layers-cap)) * var(--layers-indent-deep)); gap: 6px; padding-left: var(--inset); }
+  .layers-tree {
+    --layers-drop: var(--accent);
+    --layers-pad: 8px;
+    --layers-indent: 12px;
+    --layers-indent-deep: 7px;
+    --layers-cap: 3;
+  }
+  .layers-tree :is(.layer-row, .layers-sublabel) {
+    --inset: calc(
+      var(--layers-pad) + min(var(--depth, 0), var(--layers-cap)) * var(--layers-indent) + max(0, var(--depth, 0) - var(--layers-cap)) *
+        var(--layers-indent-deep)
+    );
+  }
+  .layers-tree .layer-row {
+    --drop-inset: calc(
+      var(--layers-pad) + min(var(--drop-depth, 0), var(--layers-cap)) * var(--layers-indent) +
+        max(0, var(--drop-depth, 0) - var(--layers-cap)) * var(--layers-indent-deep)
+    );
+    gap: 6px;
+    padding-left: var(--inset);
+  }
   /* Opaque selection fills (the tint over the panel), so the branch guides stop at the selected row. */
-  .layers-tree .layer-row.selected { font-weight: 600; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
+  .layers-tree .layer-row.selected {
+    font-weight: 600;
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel);
+  }
   /* Of several selected together, the one the inspector and canvas follow keeps the full weight and fill; the others
      keep the ring and the accent text on the panel's own ground, so the one followed reads at a glance. */
-  .layers-tree .layer-row.selected.member { font-weight: 500; background: var(--panel); }
-  .layers-tree .layer-row.selected.shared { background: linear-gradient(var(--green-soft), var(--green-soft)), var(--panel); }
-  .editor.defining .layers-tree .layer-row.selected { background: linear-gradient(var(--plum-soft), var(--plum-soft)), var(--panel); }
-  .editor.defining .layers-tree { --layers-drop: var(--plum); }
-  .editor.defining .layers-tree .layer-row.selected.member { background: var(--panel); }
+  .layers-tree .layer-row.selected.member {
+    font-weight: 500;
+    background: var(--panel);
+  }
+  .layers-tree .layer-row.selected.shared {
+    background: linear-gradient(var(--green-soft), var(--green-soft)), var(--panel);
+  }
+  .editor.defining .layers-tree .layer-row.selected {
+    background: linear-gradient(var(--plum-soft), var(--plum-soft)), var(--panel);
+  }
+  .editor.defining .layers-tree {
+    --layers-drop: var(--plum);
+  }
+  .editor.defining .layers-tree .layer-row.selected.member {
+    background: var(--panel);
+  }
   /* A selected row's chevron and buttons take its scope colour with the rest of it. */
-  .layers-tree .layer-row.selected :is(.tree-toggle, .actions .icon-btn) { color: inherit; }
+  .layers-tree .layer-row.selected :is(.tree-toggle, .actions .icon-btn) {
+    color: inherit;
+  }
   /* Forced colours drop the row's gradient fill, so a selected row is marked by an outline in the system's selected
      colour (text and glyphs keep the forced palette's own pairing): solid on the one the inspector follows, dashed on
      the others selected with it. :where() keeps them level with the focus ring and the drag and drop outlines below,
      which come later and win. */
   @media (forced-colors: active) {
-    .layers-tree .layer-row.selected { outline: 2px solid SelectedItem; outline-offset: -2px; }
-    .layers-tree .layer-row.selected:where(.member) { outline-style: dashed; }
+    .layers-tree .layer-row.selected {
+      outline: 2px solid SelectedItem;
+      outline-offset: -2px;
+    }
+    .layers-tree .layer-row.selected:where(.member) {
+      outline-style: dashed;
+    }
   }
-  .layers-tree .layer-row.contains-sel .grow { font-weight: 500; }
-  .layers-tree .layer-row.contains-sel .layer-kind.shell, .layers-tree .layer-row[data-owner^='shell:'].contains-sel .layer-kind { color: var(--green); }
-  .editor.defining .layers-tree .layer-row.contains-sel .layer-kind { color: var(--plum); }
+  .layers-tree .layer-row.contains-sel .grow {
+    font-weight: 500;
+  }
+  .layers-tree .layer-row.contains-sel .layer-kind.shell,
+  .layers-tree .layer-row[data-owner^='shell:'].contains-sel .layer-kind {
+    color: var(--green);
+  }
+  .editor.defining .layers-tree .layer-row.contains-sel .layer-kind {
+    color: var(--plum);
+  }
   /* Inside a green or plum selected row the whole row carries the scope colour; a tinted tile would vanish into it. */
-  .layers-tree .layer-row.selected .layer-kind { background: transparent; }
+  .layers-tree .layer-row.selected .layer-kind {
+    background: transparent;
+  }
   /* Focus: the 2px ring, also when keys moved it where the browser would not draw one (Cmd/Ctrl+↓ after a click). On
      the selected row: the ring, then a 1px gap of panel, then the selection fill. */
-  .layers-tree[data-keys] [role='treeitem']:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .layers-tree .layer-row.selected:focus-visible, .layers-tree[data-keys] .layer-row.selected:focus { box-shadow: inset 0 0 0 3px var(--panel); }
-  .layers-tree .layer-row.is-hidden:not(.selected) :is(.layer-name, .layer-kind, .layer-words, .layer-level) { color: var(--text-3); }
-  .layers-tree .layer-flag { display: inline-flex; flex: none; color: var(--text-3); }
+  .layers-tree[data-keys] [role='treeitem']:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .layers-tree .layer-row.selected:focus-visible,
+  .layers-tree[data-keys] .layer-row.selected:focus {
+    box-shadow: inset 0 0 0 3px var(--panel);
+  }
+  .layers-tree .layer-row.is-hidden:not(.selected) :is(.layer-name, .layer-kind, .layer-words, .layer-level) {
+    color: var(--text-3);
+  }
+  .layers-tree .layer-flag {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-3);
+  }
   /* An entrance of its own (a section that follows Site styles has none): it gives way to the name first when the row
      is tight, cut short with its full words in its tooltip, but never past a letter or two and the ellipsis. */
-  .layers-tree .layer-name:has(~ .layer-entrance) { flex: 1 1 auto; }
-  .layers-tree .layer-entrance { flex: 0 8 auto; min-width: 2.75em; text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
-  .layers-tree .layer-entrance .short { display: none; }
+  .layers-tree .layer-name:has(~ .layer-entrance) {
+    flex: 1 1 auto;
+  }
+  .layers-tree .layer-entrance {
+    flex: 0 8 auto;
+    min-width: 2.75em;
+    text-align: end;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .layers-tree .layer-entrance .short {
+    display: none;
+  }
   /* An unnamed text or button reads as its words; a heading's level leads them, small and quiet. An empty one, or one
      that shows a component setting, keeps its type with the words after it. */
-  .layers-tree .layer-level { margin-right: 5px; font-size: 12px; font-weight: 600; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .layers-tree .layer-words { color: var(--text-2); }
-  .layers-tree .layer-words.empty { font-style: italic; color: var(--text-3); }
-  .layers-tree .layer-row.selected :is(.layer-words, .layer-level) { color: inherit; font-weight: 500; }
+  .layers-tree .layer-level {
+    margin-right: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .layers-tree .layer-words {
+    color: var(--text-2);
+  }
+  .layers-tree .layer-words.empty {
+    font-style: italic;
+    color: var(--text-3);
+  }
+  .layers-tree .layer-row.selected :is(.layer-words, .layer-level) {
+    color: inherit;
+    font-weight: 500;
+  }
   /* Hidden has one face on every row and at every width: the closed eye, then the sizes in words when it is not every
      size ("Phone"). Quiet (--text-3) while the preview shows another size, --text-2 while it shows one of them. The
      sizes stay words in a narrow sidebar too: the toolbar's phone and tablet icons are both portrait rectangles,
      which cannot be told apart at this size. A tag is a note, not a control: no fill. */
-  .layers-tree .layer-sizes { flex: 0 1 auto; min-width: 0; height: 18px; display: inline-flex; align-items: center; gap: 3px; padding: 0 3px; border-radius: var(--r-sm); font-size: 12px; font-weight: 500; color: var(--text-3); }
-  .layers-tree :is(.layer-sizes, .layer-eye, .layer-flag) svg { flex: none; width: 13px; height: 13px; }
-  .layers-tree :is(.layer-sizes, .with-sizes) .layer-sizes-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layers-tree .layer-sizes {
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 3px;
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .layers-tree :is(.layer-sizes, .layer-eye, .layer-flag) svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+  .layers-tree :is(.layer-sizes, .with-sizes) .layer-sizes-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* The eye of a layer hidden at only some sizes, the preview showing one of them: the sizes are its face. */
   /* (The eye's own rules make it a grid; its face runs in one row.) */
-  .layers-tree .layer-eye.with-sizes { width: auto; padding: 0 6px 0 5px; grid-auto-flow: column; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; }
-  .layers-tree .layer-sizes.here { color: var(--text-2); }
-  .layers-tree .layer-row.selected .layer-sizes { color: inherit; }
-  .layers-tree .layer-row.selected :is(.layer-flag, .layer-entrance) { color: inherit; }
+  .layers-tree .layer-eye.with-sizes {
+    width: auto;
+    padding: 0 6px 0 5px;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .layers-tree .layer-sizes.here {
+    color: var(--text-2);
+  }
+  .layers-tree .layer-row.selected .layer-sizes {
+    color: inherit;
+  }
+  .layers-tree .layer-row.selected :is(.layer-flag, .layer-entrance) {
+    color: inherit;
+  }
   /* One visibility place per row, before the options button. The layer's own eye shows when it hides itself here,
      drawn at rest like the size tags (a closed eye, --text-2, no fill) since what it says is state; under the pointer
      it takes the pressed button's neutral fill and edge (blue means selection), as it is then a control. Otherwise the
      eye, and a hidden-by-a-layer-above row's button that selects that layer, show only on the row being pointed at:
      they are the pointer's shortcuts, and the row's menu has each of them for the keyboard. */
   /* The eye sits 3px from the options button: two full 24px targets, not a 6px gutter between them. */
-  .layers-tree .layer-eye { flex: none; margin-right: -3px; color: var(--text-3); display: none; }
-  .layers-tree .layer-row:not(.drop-inside) .layer-eye.on, .layers-tree .layer-row:hover:not([data-dragging], .drop-inside) .layer-eye { display: inline-grid; }
+  .layers-tree .layer-eye {
+    flex: none;
+    margin-right: -3px;
+    color: var(--text-3);
+    display: none;
+  }
+  .layers-tree .layer-row:not(.drop-inside) .layer-eye.on,
+  .layers-tree .layer-row:hover:not([data-dragging], .drop-inside) .layer-eye {
+    display: inline-grid;
+  }
   /* A selected layer that a layer above hides keeps that reason in view (the branch's heading may have scrolled away). */
-  .layers-tree .layer-row:is([data-primary], .layer-part.selected, .selected:focus-within):not([data-dragging], .drop-inside) .layer-hider { display: inline-grid; }
+  .layers-tree .layer-row:is([data-primary], .layer-part.selected, .selected:focus-within):not([data-dragging], .drop-inside) .layer-hider {
+    display: inline-grid;
+  }
   /* However many sizes are named beside it, the name keeps its first letters (a short name keeps all of its own
      width, as before: this is a floor, not a reservation). */
-  .layers-tree .layer-row .layer-name { min-width: 24px; }
-  .layers-tree .layer-row:not(.drop-inside) .layer-eye.with-sizes { display: inline-flex; flex: 0 1 auto; min-width: 0; }
+  .layers-tree .layer-row .layer-name {
+    min-width: 24px;
+  }
+  .layers-tree .layer-row:not(.drop-inside) .layer-eye.with-sizes {
+    display: inline-flex;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
   /* A row with a size tag already wears the closed eye: an open one beside it on hover would contradict it (hiding at
      every size is in its menu). Rows selected together share one menu, which has no visibility command: no eye
      that would change one of them alone. */
-  .layers-tree .layer-row:has(.layer-sizes) .layer-eye:not(.on, .layer-hider), .layers-tree [data-group] .layer-row.selected .layer-eye:not(.on, .layer-hider) { display: none; }
-  .layers-tree .layer-row .layer-eye[aria-pressed='true'] { background: transparent; color: var(--text-2); box-shadow: none; }
-  .layers-tree .layer-row:hover .layer-eye[aria-pressed='true'] { background: var(--active); box-shadow: inset 0 0 0 1px var(--border-control); }
-  .layers-tree .layer-row.selected .layer-eye { color: inherit; }
-  .layers-tree .layer-row.selected:hover .layer-eye[aria-pressed='true'] { background: var(--raised); box-shadow: inset 0 0 0 1px currentColor; }
+  .layers-tree .layer-row:has(.layer-sizes) .layer-eye:not(.on, .layer-hider),
+  .layers-tree [data-group] .layer-row.selected .layer-eye:not(.on, .layer-hider) {
+    display: none;
+  }
+  .layers-tree .layer-row .layer-eye[aria-pressed='true'] {
+    background: transparent;
+    color: var(--text-2);
+    box-shadow: none;
+  }
+  .layers-tree .layer-row:hover .layer-eye[aria-pressed='true'] {
+    background: var(--active);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .layers-tree .layer-row.selected .layer-eye {
+    color: inherit;
+  }
+  .layers-tree .layer-row.selected:hover .layer-eye[aria-pressed='true'] {
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
   /* The row's options button, like the eye, is for the row being pointed at, the row keys are on, and the row whose
      menu is open: a resting row spends its width on its name (right-click and Shift+F10 open the same menu). */
-  .layers-tree .layer-row .actions { display: none; }
-  .layers-tree .layer-row:is(:hover, :has(.actions [aria-expanded='true'])):not(.drop-inside, [data-dragging]) .actions, .layers-tree[data-keys] .layer-row:focus-within:not(.drop-inside) .actions { display: inline-flex; }
-  .layers-tree .layer-row.drop-inside .layer-eye { display: none; }
+  .layers-tree .layer-row .actions {
+    display: none;
+  }
+  .layers-tree .layer-row:is(:hover, :has(.actions [aria-expanded='true'])):not(.drop-inside, [data-dragging]) .actions,
+  .layers-tree[data-keys] .layer-row:focus-within:not(.drop-inside) .actions {
+    display: inline-flex;
+  }
+  .layers-tree .layer-row.drop-inside .layer-eye {
+    display: none;
+  }
   /* A component made in this project: a small neutral dot on its glyph, on every row at every width, selected or not
      (the glyph's tooltip, the peek and the accessible name say what it is). A word beside the name would take the
      name's room for a class of thing, not this layer's own name. */
-  .layers-tree .layer-row.is-custom .layer-kind { position: relative; }
-  .layers-tree .layer-row.is-custom .layer-kind::after { content: ''; position: absolute; right: -2px; top: -2px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1px var(--panel); }
-  .layers-tree .layer-row.is-custom:is(.selected, :hover) .layer-kind::after { box-shadow: none; }
-  @media (forced-colors: active) { .layers-tree .layer-row.is-custom .layer-kind::after { forced-color-adjust: none; background: CanvasText; box-shadow: none; } }
+  .layers-tree .layer-row.is-custom .layer-kind {
+    position: relative;
+  }
+  .layers-tree .layer-row.is-custom .layer-kind::after {
+    content: '';
+    position: absolute;
+    right: -2px;
+    top: -2px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 1px var(--panel);
+  }
+  .layers-tree .layer-row.is-custom:is(.selected, :hover) .layer-kind::after {
+    box-shadow: none;
+  }
+  @media (forced-colors: active) {
+    .layers-tree .layer-row.is-custom .layer-kind::after {
+      forced-color-adjust: none;
+      background: CanvasText;
+      box-shadow: none;
+    }
+  }
   /* The options button whose menu is open stays marked while the menu covers the rows around it. */
-  .layers-tree .layer-row.selected .actions .icon-btn[aria-expanded='true'] { background: var(--raised); color: inherit; box-shadow: inset 0 0 0 1px currentColor; }
+  .layers-tree .layer-row.selected .actions .icon-btn[aria-expanded='true'] {
+    background: var(--raised);
+    color: inherit;
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
   /* Each open branch draws a straight guide down what it holds, at its own row's chevron. The tree is drawn as flat rows
      (only those near the view are in the page, #3889), so each row carries a piece of every guide it sits beside
      (--g: the branch's depth), down through the gap below it; the branch's last row ends it 6px short.
      Guides are decorative (--border); only the branch that directly holds the selection is drawn darker, so a deep
      selection has one line to follow back to its parent rather than five of equal weight. */
-  .layers-tree .layers-sublabel { position: relative; }
-  .layers-tree .layer-guide { position: absolute; top: 0; bottom: -1px; left: calc(var(--layers-pad) + min(var(--g), var(--layers-cap)) * var(--layers-indent) + max(0, var(--g) - var(--layers-cap)) * var(--layers-indent-deep) + 4px); width: 1px; background: var(--border); pointer-events: none; }
-  .layers-tree .layer-guide.end { bottom: 6px; }
-  .layers-tree .layer-guide.on-path { background: color-mix(in srgb, var(--text-3) 70%, transparent); }
-  :where(:root[data-appearance='dark']) { .layers-tree .layer-guide.on-path { background: color-mix(in srgb, var(--text-3) 50%, transparent); } }
+  .layers-tree .layers-sublabel {
+    position: relative;
+  }
+  .layers-tree .layer-guide {
+    position: absolute;
+    top: 0;
+    bottom: -1px;
+    left: calc(
+      var(--layers-pad) + min(var(--g), var(--layers-cap)) * var(--layers-indent) + max(0, var(--g) - var(--layers-cap)) *
+        var(--layers-indent-deep) + 4px
+    );
+    width: 1px;
+    background: var(--border);
+    pointer-events: none;
+  }
+  .layers-tree .layer-guide.end {
+    bottom: 6px;
+  }
+  .layers-tree .layer-guide.on-path {
+    background: color-mix(in srgb, var(--text-3) 70%, transparent);
+  }
+  :where(:root[data-appearance='dark']) {
+    .layers-tree .layer-guide.on-path {
+      background: color-mix(in srgb, var(--text-3) 50%, transparent);
+    }
+  }
   /* Selected rows and drop targets are opaque: the guides stop at them. */
-  .layers-tree .layer-row:is(.selected, .drop-inside) > .layer-guide { display: none; }
+  .layers-tree .layer-row:is(.selected, .drop-inside) > .layer-guide {
+    display: none;
+  }
   /* A heading inside a branch ("Parts", "Hidden by Grid") starts at the chevron column of the rows it heads, as the
      panel's own group labels do, so it never reads as one of them. */
-  .layers-sublabel { padding: 6px 8px 2px calc(var(--inset) + 2px); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-3); }
+  .layers-sublabel {
+    padding: 6px 8px 2px calc(var(--inset) + 2px);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--text-3);
+  }
   /* A branch hidden by the layer that holds it says so once, at its top. */
-  .layers-sublabel.with-icon { display: flex; align-items: center; gap: 4px; min-width: 0; font-weight: 500; }
-  .layers-sublabel.with-icon svg { flex: none; width: 12px; height: 12px; }
+  .layers-sublabel.with-icon {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-weight: 500;
+  }
+  .layers-sublabel.with-icon svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+  }
   /* A slot of a placed component heads its content as a row of its own: a row's size and weight in the secondary ink,
      with a quieter "Empty" while it holds nothing, a little apart from the parts above it. Picked for Insert, it
      takes the selection's fill and colour. */
-  .layers-tree .layer-slot .layer-name { color: var(--text-2); }
-  .layers-tree .layer-slot .layer-kind { color: var(--text-3); }
-  .layers-tree .layer-slot.spaced { margin-top: 8px; }
-  .layers-tree .layer-slot.spaced > .layer-guide { top: -8px; }
+  .layers-tree .layer-slot .layer-name {
+    color: var(--text-2);
+  }
+  .layers-tree .layer-slot .layer-kind {
+    color: var(--text-3);
+  }
+  .layers-tree .layer-slot.spaced {
+    margin-top: 8px;
+  }
+  .layers-tree .layer-slot.spaced > .layer-guide {
+    top: -8px;
+  }
   /* A spaced slot selected or taking a drop still carries its guides across the space above it. */
-  .layers-tree .layer-slot.spaced:is(.selected, .drop-inside) > .layer-guide { display: block; bottom: 100%; }
-  .layers-tree .layer-slot-empty { flex: none; padding-right: 6px; font-size: 12px; font-style: italic; color: var(--text-3); }
-  .layers-tree .layer-slot.selected :is(.layer-name, .layer-kind, .layer-slot-empty) { color: inherit; }
+  .layers-tree .layer-slot.spaced:is(.selected, .drop-inside) > .layer-guide {
+    display: block;
+    bottom: 100%;
+  }
+  .layers-tree .layer-slot-empty {
+    flex: none;
+    padding-right: 6px;
+    font-size: 12px;
+    font-style: italic;
+    color: var(--text-3);
+  }
+  .layers-tree .layer-slot.selected :is(.layer-name, .layer-kind, .layer-slot-empty) {
+    color: inherit;
+  }
   /* A truncated row reached by keys shows its full name and place in a card beside the sidebar, level with the row
      (as Pages' list-peek does), so the rows the next arrow goes to stay in view. */
-  .layers-peek { position: fixed; z-index: var(--z-peek); display: flex; flex-direction: column; gap: 1px; width: max-content; max-width: 320px; padding: 6px 10px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-md), inset 0 0 0 1px var(--border-strong); font-size: 12px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; pointer-events: none; }
-  .layers-peek-path { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--text-2); }
+  .layers-peek {
+    position: fixed;
+    z-index: var(--z-peek);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    width: max-content;
+    max-width: 320px;
+    padding: 6px 10px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow:
+      var(--shadow-md),
+      inset 0 0 0 1px var(--border-strong);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+  .layers-peek-path {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--text-2);
+  }
   /* The rows being dragged keep readable text on a pressed fill, and their own buttons step back. A dashed edge is
      only ever a drop target's. Several dragged together travel as one badge under the pointer. */
-  .layers-tree .list-item.layer-row[data-dragging], .editor.defining .layers-tree .list-item.layer-row.selected[data-dragging] { background: var(--active); color: var(--text-2); font-weight: 400; box-shadow: none; outline: none; }
-  .layers-tree .layer-row[data-dragging] :is(.layer-eye:not(.on), .actions) { visibility: hidden; }
-  .layers-drag-badge { position: fixed; top: -100px; left: -100px; padding: 4px 9px; border-radius: var(--r-sm); background: var(--accent-fill); color: var(--on-accent); font: 600 12px/1.4 var(--font); white-space: nowrap; }
-  .layers-drag-badge.definition { background: var(--plum); }
-  /* Renaming: the field's own focus ring is the row's only edge. */
-  .layers-tree .layer-row.renaming, .editor.defining .layers-tree .layer-row.selected.renaming { box-shadow: none; }
-  .layers-tree .inline-edit { height: 24px; margin-left: -3px; padding: 0 5px; font-weight: 400; }
-  .layers-tree .layer-row.drop-before::before, .layers-tree .layer-row.drop-after::after {
-    left: calc(var(--drop-inset) - 1px); right: 6px; height: 8px; border-radius: 0;
-    background: radial-gradient(circle at 4px 4px, var(--layers-drop) 0 3px, transparent 3.5px) no-repeat, linear-gradient(var(--layers-drop), var(--layers-drop)) 6px 3px / calc(100% - 6px) 2px no-repeat;
+  .layers-tree .list-item.layer-row[data-dragging],
+  .editor.defining .layers-tree .list-item.layer-row.selected[data-dragging] {
+    background: var(--active);
+    color: var(--text-2);
+    font-weight: 400;
+    box-shadow: none;
+    outline: none;
   }
-  .layers-tree .layer-row.drop-before::before { top: -4.5px; }
-  .layers-tree .layer-row.drop-after::after { bottom: -4.5px; }
-  .layers-tree .layer-row:is(.drop-before, .drop-after) { z-index: 2; }
+  .layers-tree .layer-row[data-dragging] :is(.layer-eye:not(.on), .actions) {
+    visibility: hidden;
+  }
+  .layers-drag-badge {
+    position: fixed;
+    top: -100px;
+    left: -100px;
+    padding: 4px 9px;
+    border-radius: var(--r-sm);
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font: 600 12px/1.4 var(--font);
+    white-space: nowrap;
+  }
+  .layers-drag-badge.definition {
+    background: var(--plum);
+  }
+  /* Renaming: the field's own focus ring is the row's only edge. */
+  .layers-tree .layer-row.renaming,
+  .editor.defining .layers-tree .layer-row.selected.renaming {
+    box-shadow: none;
+  }
+  .layers-tree .inline-edit {
+    height: 24px;
+    margin-left: -3px;
+    padding: 0 5px;
+    font-weight: 400;
+  }
+  .layers-tree .layer-row.drop-before::before,
+  .layers-tree .layer-row.drop-after::after {
+    left: calc(var(--drop-inset) - 1px);
+    right: 6px;
+    height: 8px;
+    border-radius: 0;
+    background:
+      radial-gradient(circle at 4px 4px, var(--layers-drop) 0 3px, transparent 3.5px) no-repeat,
+      linear-gradient(var(--layers-drop), var(--layers-drop)) 6px 3px / calc(100% - 6px) 2px no-repeat;
+  }
+  .layers-tree .layer-row.drop-before::before {
+    top: -4.5px;
+  }
+  .layers-tree .layer-row.drop-after::after {
+    bottom: -4.5px;
+  }
+  .layers-tree .layer-row:is(.drop-before, .drop-after) {
+    z-index: 2;
+  }
   /* Forced colours keep the line, in the system's highlight. */
   @media (forced-colors: active) {
-    .layers-tree .layer-row.drop-before::before, .layers-tree .layer-row.drop-after::after { forced-color-adjust: none; background: radial-gradient(circle at 4px 4px, Highlight 0 3px, transparent 3.5px) no-repeat, linear-gradient(Highlight, Highlight) 6px 3px / calc(100% - 6px) 2px no-repeat; }
+    .layers-tree .layer-row.drop-before::before,
+    .layers-tree .layer-row.drop-after::after {
+      forced-color-adjust: none;
+      background:
+        radial-gradient(circle at 4px 4px, Highlight 0 3px, transparent 3.5px) no-repeat,
+        linear-gradient(Highlight, Highlight) 6px 3px / calc(100% - 6px) 2px no-repeat;
+    }
   }
-  .layers-tree .layer-row.drop-inside, .layers-tree .layer-row.selected.drop-inside, .editor.defining .layers-tree .layer-row.selected.drop-inside { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); outline: 2px dashed var(--layers-drop); outline-offset: -2px; box-shadow: none; }
-  .editor.defining .layers-tree .layer-row.drop-inside, .editor.defining .layers-tree .layer-row.selected.drop-inside { background: linear-gradient(var(--plum-soft), var(--plum-soft)), var(--panel); }
-  .layers-tree .layer-row.drop-inside { z-index: 2; }
-  .layers-tree .layer-row.drop-inside .actions, .layers-tree .layer-row.drop-inside .layer-flag, .layers-tree .layer-row.drop-inside .layer-sizes, .layers-tree .layer-row.drop-inside .layer-entrance { display: none; }
+  .layers-tree .layer-row.drop-inside,
+  .layers-tree .layer-row.selected.drop-inside,
+  .editor.defining .layers-tree .layer-row.selected.drop-inside {
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel);
+    outline: 2px dashed var(--layers-drop);
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+  .editor.defining .layers-tree .layer-row.drop-inside,
+  .editor.defining .layers-tree .layer-row.selected.drop-inside {
+    background: linear-gradient(var(--plum-soft), var(--plum-soft)), var(--panel);
+  }
+  .layers-tree .layer-row.drop-inside {
+    z-index: 2;
+  }
+  .layers-tree .layer-row.drop-inside .actions,
+  .layers-tree .layer-row.drop-inside .layer-flag,
+  .layers-tree .layer-row.drop-inside .layer-sizes,
+  .layers-tree .layer-row.drop-inside .layer-entrance {
+    display: none;
+  }
   /* Into which slot, when a component has several: a chip on the ring's top edge, out of the row's flow, so the name
      being aimed at keeps its width. One slot, or a container, needs no words: the ring says "into". */
-  .layers-tree .layer-drop-tag { position: absolute; top: -8px; right: 8px; max-inline-size: 60%; height: 16px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-sm); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
-  .editor.defining .layers-tree .layer-drop-tag { background: var(--plum); }
+  .layers-tree .layer-drop-tag {
+    position: absolute;
+    top: -8px;
+    right: 8px;
+    max-inline-size: 60%;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    box-shadow: 0 0 0 1.5px var(--panel);
+    pointer-events: none;
+  }
+  .editor.defining .layers-tree .layer-drop-tag {
+    background: var(--plum);
+  }
   /* A narrow sidebar gives the names more room again: a tighter indent with a smaller deep step, and tighter gaps.
      A row with a size tag keeps its name when pointed at: hiding is in its menu. */
   /* In Layers the empty state lines up with the Header and Footer glyphs above and below it. */
-  .layers-tree .layers-empty { padding-left: 30px; }
-  .layers-tree { container: layers / inline-size; }
-  /* The disclosure chevron is small and --text-3: a firmer stroke keeps it legible at rest. */
-  .layers-tree .tree-toggle svg { stroke-width: 2.5; }
-  @container layers (max-width: 232px) {
-    .layers-tree .list { --layers-pad: 6px; --layers-indent: 9px; --layers-indent-deep: 6px; --layers-cap: 3; padding-inline: 4px; }
-    .layers-tree .layer-row { gap: 4px; }
-    /* The 4px gap is already tight: no pull towards the options button. */
-    .layers-tree .layer-eye { margin-right: 0; }
-    .layers-tree .layers-empty { padding-left: 24px; }
-    /* The rows start 4px further out: the group labels keep their glyphs over the rows' chevrons. */
-    .layers-tree .list-section { padding-inline: 10px; }
-    .layers-tree .layer-eye.with-sizes { padding: 0 5px; }
-    /* A narrow sidebar names the entrance in a word, shown whole: the name gives way around it. */
-    .layers-tree .layer-entrance { min-width: max-content; }
-    .layers-tree .layer-entrance .long { display: none; }
-    .layers-tree .layer-entrance .short { display: inline; }
+  .layers-tree .layers-empty {
+    padding-left: 30px;
   }
-  .layers-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 4px 14px 12px 33px; }
-  .layers-empty p { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-2); }
-  .layers-empty .btn svg { width: 14px; height: 14px; }
-  .layers-tree[hidden] { display: none; }
+  .layers-tree {
+    container: layers / inline-size;
+  }
+  /* The disclosure chevron is small and --text-3: a firmer stroke keeps it legible at rest. */
+  .layers-tree .tree-toggle svg {
+    stroke-width: 2.5;
+  }
+  @container layers (max-width: 232px) {
+    .layers-tree .list {
+      --layers-pad: 6px;
+      --layers-indent: 9px;
+      --layers-indent-deep: 6px;
+      --layers-cap: 3;
+      padding-inline: 4px;
+    }
+    .layers-tree .layer-row {
+      gap: 4px;
+    }
+    /* The 4px gap is already tight: no pull towards the options button. */
+    .layers-tree .layer-eye {
+      margin-right: 0;
+    }
+    .layers-tree .layers-empty {
+      padding-left: 24px;
+    }
+    /* The rows start 4px further out: the group labels keep their glyphs over the rows' chevrons. */
+    .layers-tree .list-section {
+      padding-inline: 10px;
+    }
+    .layers-tree .layer-eye.with-sizes {
+      padding: 0 5px;
+    }
+    /* A narrow sidebar names the entrance in a word, shown whole: the name gives way around it. */
+    .layers-tree .layer-entrance {
+      min-width: max-content;
+    }
+    .layers-tree .layer-entrance .long {
+      display: none;
+    }
+    .layers-tree .layer-entrance .short {
+      display: inline;
+    }
+  }
+  .layers-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 14px 12px 33px;
+  }
+  .layers-empty p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .layers-empty .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .layers-tree[hidden] {
+    display: none;
+  }
   /* Layers or the page's heading outline. */
-  .layers-views { padding: 0 10px 8px 14px; flex: none; border-bottom: 1px solid transparent; }
+  .layers-views {
+    padding: 0 10px 8px 14px;
+    flex: none;
+    border-bottom: 1px solid transparent;
+  }
   /* Scrolled: an edge where the rows go under the Layers | Headings band (none at rest). */
-  .layers-views:has(~ .layers-tree[data-scrolled]:not([hidden])) { border-bottom-color: var(--border); }
+  .layers-views:has(~ .layers-tree[data-scrolled]:not([hidden])) {
+    border-bottom-color: var(--border);
+  }
   /* Several layers selected together: how many, their Actions, and the way back to one. A footer under the tree, so
      no row moves under the pointer as a Shift- or Cmd-click adds the second layer; it spans the rows' width. */
   /* The footer reserves the tree's scrollbar gutter, so the bar spans exactly the rows' width at every sidebar width,
      with a full-width divider where the tree scrolls under it. */
-  .layers-foot { container: layers-foot / inline-size; flex: none; overflow: hidden; scrollbar-gutter: stable; scrollbar-width: thin; border-top: 1px solid var(--border); }
-  @container layers-foot (max-width: 232px) { .layers-foot .layers-picked { margin-inline: 4px; } }
-  .layers-picked { container: picked / inline-size; display: flex; align-items: center; gap: 2px; min-height: 30px; margin: 6px 6px 8px; padding: 2px 3px 2px 8px; flex: none; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-  .layers-picked-count { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .layers-foot {
+    container: layers-foot / inline-size;
+    flex: none;
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    border-top: 1px solid var(--border);
+  }
+  @container layers-foot (max-width: 232px) {
+    .layers-foot .layers-picked {
+      margin-inline: 4px;
+    }
+  }
+  .layers-picked {
+    container: picked / inline-size;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 30px;
+    margin: 6px 6px 8px;
+    padding: 2px 3px 2px 8px;
+    flex: none;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .layers-picked-count {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* Too narrow for "3 sections selected" beside Actions: "selected" goes (still read out), the count stays whole. */
-  @container picked (max-width: 210px) { .layers-picked-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
+  @container picked (max-width: 210px) {
+    .layers-picked-word {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+  }
   /* Actions is a button at rest (a raised face and the control edge), not a second word beside the count. */
-  .layers-picked-actions { flex: none; margin-left: 4px; display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 6px 0 8px; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); color: inherit; font-size: 12px; font-weight: 600; }
-  .layers-picked-actions svg { width: 13px; height: 13px; }
-  .layers-picked .icon-btn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: inherit; }
-  .layers-picked .layers-picked-actions:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
-  .layers-picked .layers-picked-actions[aria-expanded='true'] { background: var(--raised); box-shadow: inset 0 0 0 1px currentColor; }
-  @media (forced-colors: active) { .layers-picked-actions, .layers-tree .layer-drop-tag { border: 1px solid ButtonText; } }
-  .layers-picked .icon-btn { flex: none; color: inherit; }
-  .layers-picked :focus-visible { outline-offset: -2px; }
-  .editor.defining .layers-picked { background: var(--plum-soft); color: var(--plum); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--plum) 40%, transparent); }
-  .editor.defining .layers-picked .icon-btn:hover { background: color-mix(in srgb, var(--plum) 7%, transparent); }
-  .status-bar .crumbs-count { flex: none; margin-left: 6px; padding: 0 6px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-text); font-size: 12px; line-height: 20px; white-space: nowrap; }
-  .editor.defining .status-bar .crumbs-count { background: var(--plum-soft); color: var(--plum); }
+  .layers-picked-actions {
+    flex: none;
+    margin-left: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0 6px 0 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+    color: inherit;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .layers-picked-actions svg {
+    width: 13px;
+    height: 13px;
+  }
+  .layers-picked .icon-btn:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: inherit;
+  }
+  .layers-picked .layers-picked-actions:hover {
+    background: linear-gradient(var(--hover), var(--hover)), var(--raised);
+  }
+  .layers-picked .layers-picked-actions[aria-expanded='true'] {
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  @media (forced-colors: active) {
+    .layers-picked-actions,
+    .layers-tree .layer-drop-tag {
+      border: 1px solid ButtonText;
+    }
+  }
+  .layers-picked .icon-btn {
+    flex: none;
+    color: inherit;
+  }
+  .layers-picked :focus-visible {
+    outline-offset: -2px;
+  }
+  .editor.defining .layers-picked {
+    background: var(--plum-soft);
+    color: var(--plum);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--plum) 40%, transparent);
+  }
+  .editor.defining .layers-picked .icon-btn:hover {
+    background: color-mix(in srgb, var(--plum) 7%, transparent);
+  }
+  .status-bar .crumbs-count {
+    flex: none;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-size: 12px;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+  .editor.defining .status-bar .crumbs-count {
+    background: var(--plum-soft);
+    color: var(--plum);
+  }
   /* The heading outline: the page's headings in the order screen readers list them, indented by level. The summary
      and the rows end where Layers | Headings above ends, and the summary starts where it starts. */
-  .outline-view { container: outline / inline-size; padding: 0 12px 12px 10px; }
-  .outline-summary { padding: 0 0 10px 4px; }
-  .outline-summary:empty { padding: 0; }
-  .outline-held { margin: 0 0 8px 4px; }
-  .outline-summary-action { display: flex; align-items: center; gap: 5px; height: auto; min-height: 26px; max-width: 100%; margin-top: 8px; padding-block: 4px; white-space: normal; text-align: start; }
-  .outline-summary-action svg, .outline-empty .btn svg { width: 14px; height: 14px; }
+  .outline-view {
+    container: outline / inline-size;
+    padding: 0 12px 12px 10px;
+  }
+  .outline-summary {
+    padding: 0 0 10px 4px;
+  }
+  .outline-summary:empty {
+    padding: 0;
+  }
+  .outline-held {
+    margin: 0 0 8px 4px;
+  }
+  .outline-summary-action {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: auto;
+    min-height: 26px;
+    max-width: 100%;
+    margin-top: 8px;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: start;
+  }
+  .outline-summary-action svg,
+  .outline-empty .btn svg {
+    width: 14px;
+    height: 14px;
+  }
   /* Something to check: the neutral note with the warning's amber icon, the hue the status bar and SEO use for it. A
      healthy page gets one quiet line. */
-  .outline-summary .scope-note.outline-check > svg { color: var(--amber); }
-  .outline-summary .scope-note .grow { text-wrap: pretty; }
+  .outline-summary .scope-note.outline-check > svg {
+    color: var(--amber);
+  }
+  .outline-summary .scope-note .grow {
+    text-wrap: pretty;
+  }
   /* An empty page: the same quiet words and Add sections as an empty page in Layers. */
-  .outline-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 2px 4px 12px; }
-  .outline-empty p { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
-  .outline-empty strong { font-weight: 600; color: var(--text); }
+  .outline-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 2px 4px 12px;
+  }
+  .outline-empty p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .outline-empty strong {
+    font-weight: 600;
+    color: var(--text);
+  }
   /* Indented by level, 12px a step to Heading 4, then 6px, so Headings 5 and 6 keep their words; tighter again in a
      narrow sidebar. As in the Layers tree the indent is inside the row, so hover, selection and focus span the list.
      The shared header's or footer's label sits outside the indent: it names a part of the site. */
-  .outline-list { --step: 12px; --step-deep: 6px; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-  @container outline (max-width: 236px) { .outline-list { --step: 8px; --step-deep: 4px; } }
-  .outline-item { --indent: calc(min(var(--level) - 1, 3) * var(--step) + max(0, min(var(--level), 6) - 4) * var(--step-deep)); display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-sm); }
+  .outline-list {
+    --step: 12px;
+    --step-deep: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  @container outline (max-width: 236px) {
+    .outline-list {
+      --step: 8px;
+      --step-deep: 4px;
+    }
+  }
+  .outline-item {
+    --indent: calc(min(var(--level) - 1, 3) * var(--step) + max(0, min(var(--level), 6) - 4) * var(--step-deep));
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--r-sm);
+  }
   /* The Layers tree's section label: the part's icon, then its name. */
-  .outline-group { display: flex; align-items: center; gap: 6px; margin: 4px 0 4px 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .outline-group svg { flex: none; width: 13px; height: 13px; color: var(--text-3); }
-  .outline-list > li:not(:first-child) > .outline-group { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .outline-row { width: 100%; min-width: 0; display: flex; align-items: flex-start; gap: 8px; min-height: 30px; padding: 4px 6px 4px calc(6px + var(--indent)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font-size: 13px; text-align: start; }
-  .outline-row:hover { background: var(--hover); }
-  .outline-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .outline-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0 4px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .outline-group svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--text-3);
+  }
+  .outline-list > li:not(:first-child) > .outline-group {
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .outline-row {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 30px;
+    padding: 4px 6px 4px calc(6px + var(--indent));
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    text-align: start;
+  }
+  .outline-row:hover {
+    background: var(--hover);
+  }
+  .outline-row:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
   /* The selected heading: fill and ring around the row and its next step together, so the fix reads as its own. */
-  .outline-item:has(> .outline-row[aria-current='true']) { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-  .outline-row[aria-current='true']:hover { background: transparent; }
+  .outline-item:has(> .outline-row[aria-current='true']) {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .outline-row[aria-current='true']:hover {
+    background: transparent;
+  }
   /* Focus on the selected heading rings the whole item (ring, a gap of panel, then the fill), as in the Layers tree,
      rather than a second box inside it; Tab on to its fix leaves the item its 1px selection ring. */
-  .outline-item:has(> .outline-row[aria-current='true']:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; box-shadow: inset 0 0 0 3px var(--panel); }
-  .outline-row[aria-current='true']:focus-visible { outline: none; }
-  .outline-level { flex: none; min-width: 26px; height: 20px; padding: 0 5px; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+  .outline-item:has(> .outline-row[aria-current='true']:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 3px var(--panel);
+  }
+  .outline-row[aria-current='true']:focus-visible {
+    outline: none;
+  }
+  .outline-level {
+    flex: none;
+    min-width: 26px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
   /* On the selected heading the chip and the amber badge sit on an opaque ground, so their text keeps 4.5:1. */
-  .outline-row[aria-current='true'] .outline-level { background: linear-gradient(var(--active), var(--active)), var(--panel); }
-  .outline-row[aria-current='true'] .badge { background: linear-gradient(var(--active), var(--active)), var(--raised); }
-  .outline-row[aria-current='true'] .badge.amber { background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--raised); }
-  .outline-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+  .outline-row[aria-current='true'] .outline-level {
+    background: linear-gradient(var(--active), var(--active)), var(--panel);
+  }
+  .outline-row[aria-current='true'] .badge {
+    background: linear-gradient(var(--active), var(--active)), var(--raised);
+  }
+  .outline-row[aria-current='true'] .badge.amber {
+    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--raised);
+  }
+  .outline-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
   /* Up to two lines for every heading, three for a flagged one, so headings tell apart at rest; the focused or
      selected heading shows all its words, and the tooltip holds them too. */
-  .outline-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; width: 100%; line-height: 20px; overflow: hidden; overflow-wrap: anywhere; text-wrap: pretty; }
-  .outline-row.warn .outline-words { -webkit-line-clamp: 3; }
-  .outline-row:is(:focus-visible, [aria-current='true']) .outline-words { -webkit-line-clamp: unset; }
-  .outline-words.empty { color: var(--text-3); font-style: italic; }
-  .outline-row[aria-current='true'] .outline-words.empty { color: var(--text-2); }
+  .outline-words {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    width: 100%;
+    line-height: 20px;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .outline-row.warn .outline-words {
+    -webkit-line-clamp: 3;
+  }
+  .outline-row:is(:focus-visible, [aria-current='true']) .outline-words {
+    -webkit-line-clamp: unset;
+  }
+  .outline-words.empty {
+    color: var(--text-3);
+    font-style: italic;
+  }
+  .outline-row[aria-current='true'] .outline-words.empty {
+    color: var(--text-2);
+  }
   /* A badge wraps its words rather than squeezing out its icon in a narrow sidebar. */
-  .outline-row .badge { flex: none; max-width: 100%; height: auto; min-height: 20px; padding-block: 2px; white-space: normal; font-size: 12px; font-weight: 500; line-height: 16px; }
-  .outline-row .badge svg { flex: none; }
+  .outline-row .badge {
+    flex: none;
+    max-width: 100%;
+    height: auto;
+    min-height: 20px;
+    padding-block: 2px;
+    white-space: normal;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+  .outline-row .badge svg {
+    flex: none;
+  }
   /* The amber sits on an opaque ground, so a hovered row's tint cannot thin it. */
-  .outline-row .badge.amber { background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
+  .outline-row .badge.amber {
+    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
+  }
   /* Lines up under the heading's words: the row's padding, its level chip and their gap; under the chip when narrow. */
-  .outline-next { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 2px 6px 8px calc(40px + var(--indent)); }
+  .outline-next {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 2px 6px 8px calc(40px + var(--indent));
+  }
   /* Narrow: the flag drops to its own line under the chip, beside its fix's left edge, and stays one line. */
   @container outline (max-width: 236px) {
-    .outline-next { padding-left: calc(6px + var(--indent)); }
-    .outline-row { flex-wrap: wrap; row-gap: 3px; }
-    .outline-text { display: contents; }
-    .outline-words { flex: 1 1 calc(100% - 40px); width: auto; min-width: 0; }
+    .outline-next {
+      padding-left: calc(6px + var(--indent));
+    }
+    .outline-row {
+      flex-wrap: wrap;
+      row-gap: 3px;
+    }
+    .outline-text {
+      display: contents;
+    }
+    .outline-words {
+      flex: 1 1 calc(100% - 40px);
+      width: auto;
+      min-width: 0;
+    }
   }
-  .outline-next .btn { max-width: 100%; height: auto; min-height: 26px; padding-block: 4px; white-space: normal; text-align: start; }
-  .outline-hint { font-size: 12px; line-height: 18px; color: var(--text-2); }
-  .outline-view:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .outline-note { margin: 10px 6px 0; font-size: 12px; }
-  .outline-given { margin: 0 6px 8px; }
-  @media (forced-colors: active) { .outline-item:has(> .outline-row[aria-current='true']) { border: 1px solid Highlight; } }
+  .outline-next .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 26px;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: start;
+  }
+  .outline-hint {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .outline-view:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .outline-note {
+    margin: 10px 6px 0;
+    font-size: 12px;
+  }
+  .outline-given {
+    margin: 0 6px 8px;
+  }
+  @media (forced-colors: active) {
+    .outline-item:has(> .outline-row[aria-current='true']) {
+      border: 1px solid Highlight;
+    }
+  }
 }
 
 @layer components {
   /* The head names what Layers shows and opens the page switcher: the name takes the head's width and truncates, the
      chevron never does. It keeps its words in a narrow sidebar, unlike the head's text buttons. */
-  .panel-head .layers-subject-head { display: flex; min-width: 0; margin-left: -6px; }
-  .layers-subject { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 28px; padding: 0 4px 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; transition: background 120ms; }
-  .layers-subject:hover { background: var(--hover); }
-  .layers-subject[aria-expanded='true'] { background: var(--active); box-shadow: inset 0 0 0 1px var(--border-control); }
-  .layers-subject svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
+  .panel-head .layers-subject-head {
+    display: flex;
+    min-width: 0;
+    margin-left: -6px;
+  }
+  .layers-subject {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    height: 28px;
+    padding: 0 4px 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    transition: background 120ms;
+  }
+  .layers-subject:hover {
+    background: var(--hover);
+  }
+  .layers-subject[aria-expanded='true'] {
+    background: var(--active);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .layers-subject svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
   /* Forced colours drop the fill and inset shadow: the open switcher keeps a system-colour ring. */
-  @media (forced-colors: active) { .layers-subject[aria-expanded='true'] { outline: 1px solid Highlight; outline-offset: -1px; } }
+  @media (forced-colors: active) {
+    .layers-subject[aria-expanded='true'] {
+      outline: 1px solid Highlight;
+      outline-offset: -1px;
+    }
+  }
   /* Locked (#2404). */
-  .layers-tree .layer-lock { color: var(--text-2); }
+  .layers-tree .layer-lock {
+    color: var(--text-2);
+  }
 }

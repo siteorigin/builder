@@ -54,10 +54,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'command-menu-ai', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'command-menu-ai',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -66,8 +82,16 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-
-type Seen = { modal: { kind: string } | null; rightTab: string; dockOpen: boolean; aiOpen: boolean; chatMode: string; chatCommand: string | null; scope: string; draft: string | null };
+type Seen = {
+  modal: { kind: string } | null;
+  rightTab: string;
+  dockOpen: boolean;
+  aiOpen: boolean;
+  chatMode: string;
+  chatCommand: string | null;
+  scope: string;
+  draft: string | null;
+};
 
 describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -85,7 +109,10 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
   }, 180_000);
@@ -103,7 +130,8 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
 
   it('lists the conversation commands under AI', async () => {
     await type('conversation');
-    for (const name of ['New AI conversation', 'Find, rename or delete AI conversations…']) await expect.poll(() => page.getByRole('option', { name: new RegExp(name.replace(/[…]/g, '')) }).isVisible()).toBe(true);
+    for (const name of ['New AI conversation', 'Find, rename or delete AI conversations…'])
+      await expect.poll(() => page.getByRole('option', { name: new RegExp(name.replace(/[…]/g, '')) }).isVisible()).toBe(true);
   });
 
   it('New AI conversation asks the chat for a fresh conversation', async () => {

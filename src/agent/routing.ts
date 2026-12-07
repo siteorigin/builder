@@ -46,7 +46,10 @@ export interface TierFacts {
 export function offeredTiers(f: TierFacts, profiles = LOCAL_MODEL_PROFILES): RouteOptions {
   if (!f.on) return { local: null, hosted: null, frontier: null };
   const { model, server } = f.local;
-  const local: Recipient | null = model && server && !remoteServerHost(server) && localModelProfile(model, profiles).prompt === 'minimal' ? { provider: 'local', model, localServer: server } : null;
+  const local: Recipient | null =
+    model && server && !remoteServerHost(server) && localModelProfile(model, profiles).prompt === 'minimal'
+      ? { provider: 'local', model, localServer: server }
+      : null;
   const { provider, key } = f.frontier;
   const chosen = typeof f.frontier.model === 'string' ? f.frontier.model.trim() : '';
   const frontier: Recipient | null = provider && key ? { provider, model: chosen || PROVIDER_MODELS[provider][0].id } : null;
@@ -110,7 +113,11 @@ export function chooseRoute(facts: RouteFacts, options: RouteOptions): Route | n
               : 'page';
   const complex = reason === 'whole-site' || reason === 'build' || reason === 'code' || reason === 'continue';
   const small = facts.reach === 'selection' && facts.selections <= SMALL_SELECTIONS && facts.attachedChars <= SMALL_ATTACHED_CHARS;
-  const order: AiTier[] = complex ? ['frontier', 'hosted', 'local'] : small ? ['local', 'hosted', 'frontier'] : ['hosted', 'local', 'frontier'];
+  const order: AiTier[] = complex
+    ? ['frontier', 'hosted', 'local']
+    : small
+      ? ['local', 'hosted', 'frontier']
+      : ['hosted', 'local', 'frontier'];
   const target = (tier: AiTier): RouteTarget | null => {
     const recipient = options[tier];
     return recipient ? { tier, recipient } : null;
@@ -142,5 +149,13 @@ export function routeFacts(context: ChatContext | undefined, opts: { codeCompone
             ? 'page'
             : 'site';
   const attachedChars = (context?.textFiles ?? []).reduce((n, f) => n + (typeof f.text === 'string' ? f.text.length : 0), 0);
-  return { mode, reach, selections, build: context?.task === 'component' || context?.task === 'rebuild', code: opts.codeComponent, continuesLowerTier: opts.continuesLowerTier, attachedChars };
+  return {
+    mode,
+    reach,
+    selections,
+    build: context?.task === 'component' || context?.task === 'rebuild',
+    code: opts.codeComponent,
+    continuesLowerTier: opts.continuesLowerTier,
+    attachedChars
+  };
 }

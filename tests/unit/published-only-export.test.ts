@@ -31,7 +31,11 @@ const { applyOperations } = await import('@pipeline/apply');
 const { sha } = await import('../../src/main/project/fsutil');
 
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')) : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+    : [];
 
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
@@ -71,16 +75,59 @@ const MENU = 'static/assets/menu-4d5e6f7a.pdf';
  * that records where it was taken, and links to a menu; a draft page shows a sketch; a draft entry beside a published
  * one; and a PDF nothing uses.
  */
-async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean; publishPostsLive?: boolean; files?: Record<string, string | Buffer> } = {}) {
+async function privateProject(
+  opts: { draftLink?: boolean; contentMode?: boolean; publishPostsLive?: boolean; files?: Record<string, string | Buffer> } = {}
+) {
   const dir = temp('project');
   const svg = (label: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><title>${label}</title></svg>`);
-  const bytes: Record<string, Buffer> = { [CROPPED]: svg('cropped'), [ORIGINAL]: svg('the whole picture, with the confidential whiteboard'), [PHOTO]: geotaggedJpeg(), [SKETCH]: svg('sketch'), [SPARE]: Buffer.from('%PDF-1.4 spare'), [MENU]: Buffer.from('%PDF-1.4 menu') };
-  const record = (id: string, name: string, file: string, mime: string, kind: AssetRecord['kind'], extra: Partial<AssetRecord> = {}): AssetRecord => ({ id, name, file, mime, bytes: bytes[file].length, hash: sha(bytes[file]), kind, createdAt: '2026-01-01T00:00:00.000Z', ...extra });
+  const bytes: Record<string, Buffer> = {
+    [CROPPED]: svg('cropped'),
+    [ORIGINAL]: svg('the whole picture, with the confidential whiteboard'),
+    [PHOTO]: geotaggedJpeg(),
+    [SKETCH]: svg('sketch'),
+    [SPARE]: Buffer.from('%PDF-1.4 spare'),
+    [MENU]: Buffer.from('%PDF-1.4 menu')
+  };
+  const record = (
+    id: string,
+    name: string,
+    file: string,
+    mime: string,
+    kind: AssetRecord['kind'],
+    extra: Partial<AssetRecord> = {}
+  ): AssetRecord => ({
+    id,
+    name,
+    file,
+    mime,
+    bytes: bytes[file].length,
+    hash: sha(bytes[file]),
+    kind,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...extra
+  });
   let state: ProjectState = createStarterState('business', 'Bookshop', false);
   const home = { kind: 'page' as const, id: state.site.homePageId };
   const draft = { kind: 'page' as const, id: 'pg_winter01' };
   state = applyOperations(state, [
-    { type: 'asset.add', asset: record('a_team', 'Team photo', CROPPED, 'image/svg+xml', 'image', { width: 10, height: 10, edit: { rotate: 90, source: { file: ORIGINAL, mime: 'image/svg+xml', bytes: bytes[ORIGINAL].length, hash: sha(bytes[ORIGINAL]), width: 20, height: 20 } } }) },
+    {
+      type: 'asset.add',
+      asset: record('a_team', 'Team photo', CROPPED, 'image/svg+xml', 'image', {
+        width: 10,
+        height: 10,
+        edit: {
+          rotate: 90,
+          source: {
+            file: ORIGINAL,
+            mime: 'image/svg+xml',
+            bytes: bytes[ORIGINAL].length,
+            hash: sha(bytes[ORIGINAL]),
+            width: 20,
+            height: 20
+          }
+        }
+      })
+    },
     { type: 'asset.add', asset: record('a_porch', 'Porch', PHOTO, 'image/jpeg', 'image', { width: 4, height: 3 }) },
     { type: 'asset.add', asset: record('a_sketch', 'Winter sketch', SKETCH, 'image/svg+xml', 'image', { width: 10, height: 10 }) },
     { type: 'asset.add', asset: record('a_spare', 'Spare', SPARE, 'application/pdf', 'document') },
@@ -94,11 +141,35 @@ async function privateProject(opts: { draftLink?: boolean; contentMode?: boolean
     { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview' },
     { type: 'page.update', pageId: 'pg_winter01', draft: true },
     { type: 'node.insert', owner: draft, primitive: 'image', newNodeId: 'n_sketch' },
-    { type: 'node.setContent', owner: draft, nodeId: 'n_sketch', field: 'image', value: { assetId: 'a_sketch', alt: 'A sketch of the winter window' } },
+    {
+      type: 'node.setContent',
+      owner: draft,
+      nodeId: 'n_sketch',
+      field: 'image',
+      value: { assetId: 'a_sketch', alt: 'A sketch of the winter window' }
+    },
     { type: 'collection.create', collectionId: 'books' },
     { type: 'entry.create', collectionId: 'books', entryId: 'en_live1', title: 'Out now', publishedAt: '2026-01-12', draft: false },
-    { type: 'entry.create', collectionId: 'books', entryId: 'en_draft1', title: 'Coming in spring', publishedAt: '2026-01-13', draft: true },
-    ...(opts.draftLink ? [{ type: 'node.insert' as const, owner: home, primitive: 'button' as const, newNodeId: 'n_soon', text: 'Soon' }, { type: 'node.setContent' as const, owner: home, nodeId: 'n_soon', field: 'link' as const, value: { type: 'page' as const, target: 'pg_winter01' } }] : [])
+    {
+      type: 'entry.create',
+      collectionId: 'books',
+      entryId: 'en_draft1',
+      title: 'Coming in spring',
+      publishedAt: '2026-01-13',
+      draft: true
+    },
+    ...(opts.draftLink
+      ? [
+          { type: 'node.insert' as const, owner: home, primitive: 'button' as const, newNodeId: 'n_soon', text: 'Soon' },
+          {
+            type: 'node.setContent' as const,
+            owner: home,
+            nodeId: 'n_soon',
+            field: 'link' as const,
+            value: { type: 'page' as const, target: 'pg_winter01' }
+          }
+        ]
+      : [])
   ]).state;
   if (opts.contentMode) state = { ...state, manifest: { ...state.manifest, editingMode: 'content' } };
   if (opts.publishPostsLive) state = { ...state, manifest: { ...state.manifest, publishPostsLive: true } };
@@ -142,9 +213,12 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(photo).not.toContain('Shot at 12 Main St');
     expect(photo).not.toContain('GPSLatitude');
     expect(readFileSync(join(dir, PHOTO))).toEqual(bytes[PHOTO]);
-    expect(r.warnings.filter((w) => w.startsWith('The exported project leaves out where'))).toEqual(['The exported project leaves out where these photos were taken: Porch and images/team-outing.jpg. The originals in your project keep their locations.']);
+    expect(r.warnings.filter((w) => w.startsWith('The exported project leaves out where'))).toEqual([
+      'The exported project leaves out where these photos were taken: Porch and images/team-outing.jpg. The originals in your project keep their locations.'
+    ]);
     // The library lists what it ships, with no crop to go back to.
-    const library = (JSON.parse(readFileSync(join(out, 'siteorigin/assets.json'), 'utf8')) as { assets: Record<string, AssetRecord> }).assets;
+    const library = (JSON.parse(readFileSync(join(out, 'siteorigin/assets.json'), 'utf8')) as { assets: Record<string, AssetRecord> })
+      .assets;
     expect(Object.keys(library).sort()).toEqual(['a_menu', 'a_porch', 'a_team']);
     expect(library.a_team.edit).toBeUndefined();
     expect(library.a_porch.hash).toBe(sha(readFileSync(join(out, PHOTO))));
@@ -188,21 +262,38 @@ describe('exporting the editable project with published content only (#2140)', (
   it('stops, delivering nothing, when the website uses a cropped picture’s original by its path', async () => {
     const { c, bytes } = await privateProject({ files: { 'static/extra.css': `.hero { background: url(/assets/team-1a2b3c4d.svg); }\n` } });
     // A record nothing uses that holds the same file does not make it a picture of the website's own.
-    const dup = { id: 'a_dup', name: 'Team again', file: ORIGINAL, mime: 'image/svg+xml', bytes: bytes[ORIGINAL].length, hash: sha(bytes[ORIGINAL]), kind: 'image' as const, width: 20, height: 20, createdAt: '2026-01-01T00:00:00.000Z' };
+    const dup = {
+      id: 'a_dup',
+      name: 'Team again',
+      file: ORIGINAL,
+      mime: 'image/svg+xml',
+      bytes: bytes[ORIGINAL].length,
+      hash: sha(bytes[ORIGINAL]),
+      kind: 'image' as const,
+      width: 20,
+      height: 20,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
     expect((await c.apply({ operations: [{ type: 'asset.add', asset: dup }] })).ok).toBe(true);
     const out = join(temp('out'), 'handoff');
     const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
     expect(r).toMatchObject({ ok: false });
-    expect(r.message).toBe('The website uses the original of Team photo from before it was cropped or rotated (static/assets/team-1a2b3c4d.svg), so the published content would still carry it. Change what uses team-1a2b3c4d.svg to the edited picture, then export again.');
+    expect(r.message).toBe(
+      'The website uses the original of Team photo from before it was cropped or rotated (static/assets/team-1a2b3c4d.svg), so the published content would still carry it. Change what uses team-1a2b3c4d.svg to the edited picture, then export again.'
+    );
     expect(existsSync(out)).toBe(false);
   });
 
   it('stops, delivering nothing, when a route file of the author’s own answers at a draft’s address', async () => {
-    const { c } = await privateProject({ files: { 'src/routes/winter-stock-preview/+server.js': 'export const GET = () => new Response("Winter prices");\n' } });
+    const { c } = await privateProject({
+      files: { 'src/routes/winter-stock-preview/+server.js': 'export const GET = () => new Response("Winter prices");\n' }
+    });
     const out = join(temp('out'), 'handoff');
     const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
     expect(r).toMatchObject({ ok: false });
-    expect(r.message).toMatch(/^src\/routes\/winter-stock-preview\/\+server\.js answers at \/winter-stock-preview\/, the address of the draft .*so the published content would still carry it\. Remove or move the file, then export again\.$/);
+    expect(r.message).toMatch(
+      /^src\/routes\/winter-stock-preview\/\+server\.js answers at \/winter-stock-preview\/, the address of the draft .*so the published content would still carry it\. Remove or move the file, then export again\.$/
+    );
     expect(existsSync(out)).toBe(false);
   });
 
@@ -279,6 +370,7 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(sourceExportOptions({ publishedOnly: true })).toEqual({ publishedOnly: true });
     expect(sourceExportOptions({ publishedOnly: false })).toEqual({});
     expect(sourceExportOptions(null)).toEqual({});
-    for (const bad of ['published', 1, [], new Map([['publishedOnly', true]]), { publishedOnly: 'yes' }, { publishedOnly: true, extra: 1 }]) expect(sourceExportOptions(bad), String(bad)).toBeNull();
+    for (const bad of ['published', 1, [], new Map([['publishedOnly', true]]), { publishedOnly: 'yes' }, { publishedOnly: true, extra: 1 }])
+      expect(sourceExportOptions(bad), String(bad)).toBeNull();
   });
 });

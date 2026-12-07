@@ -49,7 +49,9 @@ function bento() {
   const [{ nodeId: stack }] = run([{ type: 'node.insert', owner: page, parentId: scratch as string, slot: 'content', primitive: 'stack' }]);
   run([{ type: 'node.insert', owner: page, parentId: stack as string, primitive: 'heading', text: 'Card' }]);
   const [{ definitionId: card }] = run([{ type: 'component.createFromNode', owner: page, nodeId: stack as string, name: 'Feature card' }]);
-  const [{ definitionId: section }] = run([{ type: 'component.fork', definitionId: (home(s).nodes[scratch as string] as InstanceNode).definitionId }]);
+  const [{ definitionId: section }] = run([
+    { type: 'component.fork', definitionId: (home(s).nodes[scratch as string] as InstanceNode).definitionId }
+  ]);
   run([{ type: 'node.remove', owner: page, nodeId: scratch as string }]);
   const [{ nodeId: grid }] = run([
     { type: 'node.insert', owner: page, parentId: null, definitionId: section as string },
@@ -61,7 +63,9 @@ function bento() {
 describe('a slot that names the components it takes', () => {
   it('takes the components it names, by contract or definition ID, and refuses others and elements it does not list', () => {
     const { s: base, page, section, card, grid } = bento();
-    const s = applyOperations(base, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card, 'media.gallery'] }]).state;
+    const s = applyOperations(base, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card, 'media.gallery'] }
+    ]).state;
     expect(s.components[section].slots!.content).toEqual({ label: 'Cards', componentIds: [card, 'media.gallery'] });
     // Named by its definition ID, and by the contract every compatible theme's gallery shares.
     let next = applyOperations(s, [
@@ -72,17 +76,21 @@ describe('a slot that names the components it takes', () => {
     expect(errors(next)).toEqual([]);
     // Another component, of whatever category, or an element, is refused, and the message names what it takes.
     const gallery = Object.values(next.components).find((d) => d.componentId === 'media.gallery')!.name;
-    expect(() => applyOperations(next, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', componentId: 'features.grid' }])).toThrow(
-      new RegExp(`“Cards” slot of “Section” takes “Feature card” and “${gallery}”, not “Services grid” \\(a content component\\)`)
-    );
-    expect(() => applyOperations(next, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', primitive: 'heading' }])).toThrow(/takes “Feature card” and .*, not text/);
+    expect(() =>
+      applyOperations(next, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', componentId: 'features.grid' }])
+    ).toThrow(new RegExp(`“Cards” slot of “Section” takes “Feature card” and “${gallery}”, not “Services grid” \\(a content component\\)`));
+    expect(() =>
+      applyOperations(next, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', primitive: 'heading' }])
+    ).toThrow(/takes “Feature card” and .*, not text/);
     // With element kinds listed too, it takes either.
     next = applyOperations(next, [
       { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', primitives: ['text'] },
       { type: 'node.insert', owner: page, parentId: grid, slot: 'content', primitive: 'heading' }
     ]).state;
     expect(slotOf(next, grid)).toHaveLength(3);
-    expect(() => applyOperations(next, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', primitive: 'image' }])).toThrow(/takes “Feature card”, “.*” and text, not an image/);
+    expect(() =>
+      applyOperations(next, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', primitive: 'image' }])
+    ).toThrow(/takes “Feature card”, “.*” and text, not an image/);
   });
 
   it('takes a component of a category it lists or one it names, and calls a component the project lacks by its ID', () => {
@@ -96,7 +104,9 @@ describe('a slot that names the components it takes', () => {
     expect(takesComponent({ label: 'x' }, def)).toBe(true);
     expect(slotAccepts({ label: 'x', componentIds: ['studio.bento-card'] }, s)).toBe('“studio.bento-card”');
     expect(slotAccepts({ label: 'x', componentIds: [] })).toBe('nothing');
-    expect(slotAccepts({ label: 'x', categories: ['media'], componentIds: [card], primitives: ['image'] }, s)).toBe('media components, “Feature card” and images');
+    expect(slotAccepts({ label: 'x', categories: ['media'], componentIds: [card], primitives: ['image'] }, s)).toBe(
+      'media components, “Feature card” and images'
+    );
     // With both, a component either takes goes in.
     expect(takesComponent({ label: 'x', categories: ['hero'], componentIds: [card] }, def)).toBe(true);
     expect(takesComponent({ label: 'x', categories: [def.category], componentIds: ['pricing.plans'] }, def)).toBe(true);
@@ -113,23 +123,54 @@ describe('a slot that names the components it takes', () => {
     ]).state;
     // Named once, however often it was sent.
     expect(s.components[section].slots!.content.componentIds).toEqual([card]);
-    expect(applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Tiles' }]).state.components[section].slots!.content).toEqual({ label: 'Tiles', componentIds: [card] });
-    expect(applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: null }]).state.components[section].slots!.content).toEqual({ label: 'Cards' });
-    expect(() => applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: ['media.gallery'] }])).toThrow(/already holds “Feature card” \(a custom component\), which it would no longer take/);
-    expect(() => applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: ['  '] }])).toThrow(/by its ID/);
-    expect(validateOperation({ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'x', componentIds: [''] }).ok).toBe(false);
-    expect(validateOperation({ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'x', componentIds: Array.from({ length: 51 }, (_, i) => `c${i}`) }).ok).toBe(false);
-    expect(validateOperation({ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'x', componentIds: ['c'.repeat(121)] }).ok).toBe(false);
-    expect(validateOperation({ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'x', componentIds: [card] }).ok).toBe(true);
+    expect(
+      applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Tiles' }]).state.components[section]
+        .slots!.content
+    ).toEqual({ label: 'Tiles', componentIds: [card] });
+    expect(
+      applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: null }]).state
+        .components[section].slots!.content
+    ).toEqual({ label: 'Cards' });
+    expect(() =>
+      applyOperations(s, [
+        { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: ['media.gallery'] }
+      ])
+    ).toThrow(/already holds “Feature card” \(a custom component\), which it would no longer take/);
+    expect(() =>
+      applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: ['  '] }])
+    ).toThrow(/by its ID/);
+    expect(
+      validateOperation({ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'x', componentIds: [''] }).ok
+    ).toBe(false);
+    expect(
+      validateOperation({
+        type: 'component.setSlot',
+        definitionId: section,
+        slot: 'content',
+        label: 'x',
+        componentIds: Array.from({ length: 51 }, (_, i) => `c${i}`)
+      }).ok
+    ).toBe(false);
+    expect(
+      validateOperation({ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'x', componentIds: ['c'.repeat(121)] })
+        .ok
+    ).toBe(false);
+    expect(
+      validateOperation({ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'x', componentIds: [card] }).ok
+    ).toBe(true);
   });
 
   it('reports content it does not take, and a list damaged by hand, when the project is opened', () => {
     const { s: base, page, section, card, grid } = bento();
     const s = applyOperations(base, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', definitionId: card }]).state;
     s.components[section].slots!.content = { label: 'Cards', componentIds: ['media.gallery'] };
-    expect(errors(s).map((d) => [d.code, d.message])).toEqual([['SLOT_REFUSED', expect.stringMatching(/the “Cards” slot of Section takes “.*”, but holds “Feature card” \(a custom component\)\./)]]);
+    expect(errors(s).map((d) => [d.code, d.message])).toEqual([
+      ['SLOT_REFUSED', expect.stringMatching(/the “Cards” slot of Section takes “.*”, but holds “Feature card” \(a custom component\)\./)]
+    ]);
     for (const damaged of ['media.gallery', [''], [42], Array.from({ length: 51 }, (_, i) => `c${i}`)]) {
-      expect(slotDeclProblem({ label: 'Cards', componentIds: damaged })).toMatch(/names components by something other than up to 50 component IDs/);
+      expect(slotDeclProblem({ label: 'Cards', componentIds: damaged })).toMatch(
+        /names components by something other than up to 50 component IDs/
+      );
       s.components[section].slots!.content = { label: 'Cards', componentIds: damaged as string[] };
       expect(errors(s).map((d) => d.code)).toEqual(['SLOT_INVALID']);
     }
@@ -139,21 +180,31 @@ describe('a slot that names the components it takes', () => {
     const { s: base, section, card } = bento();
     const own: OwnerRef = { kind: 'component', id: section };
     // The Section's inner box becomes a component of its own, which takes the Section's content straight on.
-    let s = applyOperations(base, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card] }]).state;
+    let s = applyOperations(base, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card] }
+    ]).state;
     const w = applyOperations(s, [{ type: 'component.createFromNode', owner: own, nodeId: 'inner', name: 'Inner' }]);
     const inner = w.results[0].definitionId as string;
     s = w.state;
     expect(s.components[inner].slots!.content).toEqual({ label: 'Cards', componentIds: [card] });
     expect(errors(s)).toEqual([]);
     // The inner slot can take the card by its category instead.
-    s = applyOperations(s, [{ type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Cards', componentIds: null, categories: ['custom'] }]).state;
+    s = applyOperations(s, [
+      { type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Cards', componentIds: null, categories: ['custom'] }
+    ]).state;
     expect(errors(s)).toEqual([]);
     // Not when it takes neither the card nor its category.
-    expect(() => applyOperations(s, [{ type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Cards', categories: ['media'] }])).toThrow(/already holds the content of “Cards”, which can be “Feature card”/);
+    expect(() =>
+      applyOperations(s, [{ type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Cards', categories: ['media'] }])
+    ).toThrow(/already holds the content of “Cards”, which can be “Feature card”/);
     // Nor when the outer slot names a component the project lacks, which only a slot naming it too can take.
-    s = applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card, 'studio.missing'] }]).state;
+    s = applyOperations(s, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card, 'studio.missing'] }
+    ]).state;
     expect(errors(s).map((d) => d.code)).toEqual(['SLOT_REFUSED']);
-    s = applyOperations(s, [{ type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Cards', componentIds: ['studio.missing'] }]).state;
+    s = applyOperations(s, [
+      { type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Cards', componentIds: ['studio.missing'] }
+    ]).state;
     expect(errors(s)).toEqual([]);
     // The card named by its definition ID outside is taken inside by its contract.
     s = applyOperations(s, [
@@ -174,9 +225,13 @@ describe('a slot that names the components it takes', () => {
       { type: 'node.insert', owner: page, parentId: grid, slot: 'content', definitionId: card }
     ]).state;
     const placed = slotOf(s, grid)[0];
-    expect(() => applyOperations(s, [{ type: 'instance.swapComponent', owner: page, nodeId: placed, componentId: 'features.grid' }])).toThrow(/takes “Feature card” and “.*”, not “Services grid” \(a content component\)/);
+    expect(() =>
+      applyOperations(s, [{ type: 'instance.swapComponent', owner: page, nodeId: placed, componentId: 'features.grid' }])
+    ).toThrow(/takes “Feature card” and “.*”, not “Services grid” \(a content component\)/);
     // To a design it names, it changes.
-    const swapped = applyOperations(s, [{ type: 'instance.swapComponent', owner: page, nodeId: placed, componentId: 'media.gallery' }]).state;
+    const swapped = applyOperations(s, [
+      { type: 'instance.swapComponent', owner: page, nodeId: placed, componentId: 'media.gallery' }
+    ]).state;
     expect(swapped.components[(home(swapped).nodes[placed] as InstanceNode).definitionId].componentId).toBe('media.gallery');
   });
 
@@ -187,9 +242,13 @@ describe('a slot that names the components it takes', () => {
       { type: 'node.insert', owner: page, parentId: grid, slot: 'content', definitionId: card }
     ]).state;
     const placed = slotOf(s, grid)[0];
-    expect(() => applyOperations(s, [{ type: 'component.makeUnique', owner: page, nodeId: placed }])).toThrow(/“Cards” slot of “Section” takes “Feature card”, not a copy of “Feature card”/);
+    expect(() => applyOperations(s, [{ type: 'component.makeUnique', owner: page, nodeId: placed }])).toThrow(
+      /“Cards” slot of “Section” takes “Feature card”, not a copy of “Feature card”/
+    );
     // Taken by its category instead, the copy goes too.
-    const open = applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: null, categories: ['custom'] }]).state;
+    const open = applyOperations(s, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: null, categories: ['custom'] }
+    ]).state;
     const r = applyOperations(open, [{ type: 'component.makeUnique', owner: page, nodeId: placed }]);
     expect((home(r.state).nodes[placed] as InstanceNode).definitionId).toBe(r.results[0].definitionId);
     expect(r.results[0].definitionId).not.toBe(card);
@@ -209,7 +268,9 @@ describe('a slot that names the components it takes', () => {
 
   it('offers the canvas’s Add list inside the slot only the components it names', () => {
     const { s: base, page, section, card, grid } = bento();
-    const s = applyOperations(base, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card] }]).state;
+    const s = applyOperations(base, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card] }
+    ]).state;
     const ref: ElementRef = { owner: page, instancePath: [], nodeId: grid };
     const inside = addPoints(s, page, ref).find((p) => p.side === 'inside')!;
     const offered = fitting(s, resolvePoint(s, inside)!, 'element', quickItems(s, 'element'));
@@ -220,7 +281,16 @@ describe('a slot that names the components it takes', () => {
 describe('the Insert panel and the canvas’s Add list inside a slot that names what it takes', () => {
   it('leave out the basic elements and components the slot refuses, and offer the theme’s components it names', () => {
     const { s: base, page, section, card, grid } = bento();
-    const s = applyOperations(base, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [card, 'media.gallery'], primitives: ['text'] }]).state;
+    const s = applyOperations(base, [
+      {
+        type: 'component.setSlot',
+        definitionId: section,
+        slot: 'content',
+        label: 'Cards',
+        componentIds: [card, 'media.gallery'],
+        primitives: ['text']
+      }
+    ]).state;
     const at = { owner: page, parentId: grid, slot: 'content' };
     expect(slotRefuses(s, at, { primitive: 'heading' })).toBe(false);
     const gallery = Object.values(s.components).find((d) => d.componentId === 'media.gallery')?.name ?? 'media.gallery';
@@ -232,7 +302,9 @@ describe('the Insert panel and the canvas’s Add list inside a slot that names 
     expect(slotRefuses(s, at, { componentId: 'features.grid' })).toBe(true);
     // Beside the sections, or in a slot that takes anything, nothing is refused.
     expect(slotRefuses(s, { owner: page, parentId: null }, { primitive: 'image' })).toBe(false);
-    const open = applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: null, primitives: null }]).state;
+    const open = applyOperations(s, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: null, primitives: null }
+    ]).state;
     expect(slotRefuses(open, at, { primitive: 'image' })).toBe(false);
     // The + inside it offers the gallery it names, which a container's + offers nowhere else.
     const keys = offeredAt(s, at, 'element').map((it) => it.key);
@@ -240,12 +312,36 @@ describe('the Insert panel and the canvas’s Add list inside a slot that names 
     expect(keys).toContain(`c:${card}`);
     expect(keys).not.toContain('s:features.grid');
     // A slot that takes anything offers the theme's blocks (#664), never its sections.
-    expect(offeredAt(open, at, 'element').filter((it) => it.key.startsWith('s:')).map((it) => it.key)).toEqual(['s:block.feature', 's:block.stat', 's:block.testimonial', 's:block.callout', 's:block.download', 's:block.facts', 's:block.table', 's:block.signup', 's:block.video', 's:block.audio', 's:block.map', 's:block.embed', 's:shop.collection-filters', 's:shop.product-gallery', 's:shop.variant-selector', 's:shop.price', 's:shop.purchase']);
+    expect(
+      offeredAt(open, at, 'element')
+        .filter((it) => it.key.startsWith('s:'))
+        .map((it) => it.key)
+    ).toEqual([
+      's:block.feature',
+      's:block.stat',
+      's:block.testimonial',
+      's:block.callout',
+      's:block.download',
+      's:block.facts',
+      's:block.table',
+      's:block.signup',
+      's:block.video',
+      's:block.audio',
+      's:block.map',
+      's:block.embed',
+      's:shop.collection-filters',
+      's:shop.product-gallery',
+      's:shop.variant-selector',
+      's:shop.price',
+      's:shop.purchase'
+    ]);
     // Named by the ID of the theme's design of it, the gallery is offered by its contract all the same; a component of
     // the project's that goes in as a section is offered here too, since the slot names it.
     const galleryDef = getTheme(s.site.themeId).components.find((c) => c.componentId === 'media.gallery')!.id;
     s.components[card].insertAs = 'section';
-    const byDef = applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [galleryDef, card] }]).state;
+    const byDef = applyOperations(s, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: [galleryDef, card] }
+    ]).state;
     const named = offeredAt(byDef, at, 'element').map((it) => it.key);
     expect(named).toContain('s:media.gallery');
     expect(named).toContain(`c:${card}`);
@@ -263,7 +359,9 @@ describe('the Insert panel and the canvas’s Add list inside a slot that names 
 describe('the theme’s blocks in a slot with a contract (#664)', () => {
   it('are offered and taken by their category, refused by another, and named by their contract', () => {
     const { s: base, page, section, grid } = bento();
-    const s = applyOperations(base, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Proof', categories: ['social-proof'] }]).state;
+    const s = applyOperations(base, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Proof', categories: ['social-proof'] }
+    ]).state;
     const at = { owner: page, parentId: grid, slot: 'content' };
     // Before any is installed, each is known by the theme's own design of it.
     expect(slotRefuses(s, at, { componentId: 'block.stat' })).toBe(false);
@@ -275,22 +373,36 @@ describe('the theme’s blocks in a slot with a contract (#664)', () => {
       ['s:block.testimonial', 'Blocks']
     ]);
     // The engine takes what the slot offered, and refuses the rest.
-    const next = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', componentId: 'block.testimonial' }]).state;
+    const next = applyOperations(s, [
+      { type: 'node.insert', owner: page, parentId: grid, slot: 'content', componentId: 'block.testimonial' }
+    ]).state;
     expect((next.pages[page.id].nodes[grid] as InstanceNode).slots?.content).toHaveLength(1);
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', componentId: 'block.feature' }])).toThrow();
+    expect(() =>
+      applyOperations(s, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', componentId: 'block.feature' }])
+    ).toThrow();
     // A slot that names one block by its contract offers that block alone.
-    const named = applyOperations(base, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: ['block.feature'] }]).state;
-    expect(offeredAt(named, at, 'element').filter((it) => it.key.startsWith('s:')).map((it) => it.key)).toEqual(['s:block.feature']);
+    const named = applyOperations(base, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: ['block.feature'] }
+    ]).state;
+    expect(
+      offeredAt(named, at, 'element')
+        .filter((it) => it.key.startsWith('s:'))
+        .map((it) => it.key)
+    ).toEqual(['s:block.feature']);
   });
 
   it('are offered once, and no longer once the slot is full', () => {
     const { s: base, page, section, grid } = bento();
-    const s = applyOperations(base, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Highlight', categories: ['content'], max: 1 }]).state;
+    const s = applyOperations(base, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Highlight', categories: ['content'], max: 1 }
+    ]).state;
     const at = { owner: page, parentId: grid, slot: 'content' };
     const offered = offeredAt(s, at, 'element').map((it) => it.key);
     expect(offered.filter((k) => k === 's:block.feature')).toHaveLength(1);
     expect(offered).not.toContain('s:block.video');
-    const full = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', componentId: 'block.feature' }]).state;
+    const full = applyOperations(s, [
+      { type: 'node.insert', owner: page, parentId: grid, slot: 'content', componentId: 'block.feature' }
+    ]).state;
     expect(offeredAt(full, at, 'element').filter((it) => it.kind === 'block')).toEqual([]);
     expect(slotRefusal(full, at, { componentId: 'block.feature' })).toBe('The “Highlight” slot of “Section” holds at most one item.');
   });
@@ -316,7 +428,9 @@ const EDITOR = /so_editing|data-so-|so-slot-empty|data-so-editor-only/;
  * Every other file (routes, the designs Builder writes) is checked as it is.
  */
 const unmarked = (s: ProjectState, path: string, src: string) =>
-  Object.values(s.components).some((d) => d.kind === 'code' && defFile(d) === path) ? src.replace(/ data-so-text=\{so_text\?\.\([^)]*\)\}/g, '') : src;
+  Object.values(s.components).some((d) => d.kind === 'code' && defFile(d) === path)
+    ? src.replace(/ data-so-text=\{so_text\?\.\([^)]*\)\}/g, '')
+    : src;
 
 describe('a slot’s fallback content', () => {
   afterAll(removeRendered);
@@ -326,7 +440,9 @@ describe('a slot’s fallback content', () => {
     expect((tree(s, section).nodes[outlet] as SlotNode).children).toEqual([badge]);
     expect(errors(s)).toEqual([]);
     // A slot inside the fallback is not a thing: the fallback has no slots of its own.
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner: own, parentId: outlet, slot: 'aside', primitive: 'heading' }])).toThrow(/fallback content has no slots/);
+    expect(() => applyOperations(s, [{ type: 'node.insert', owner: own, parentId: outlet, slot: 'aside', primitive: 'heading' }])).toThrow(
+      /fallback content has no slots/
+    );
     // Moved in and out like any container's content.
     const moved = applyOperations(s, [{ type: 'node.move', owner: own, nodeId: badge, parentId: 'inner', index: 0 }]).state;
     expect((tree(moved, section).nodes[outlet] as SlotNode).children).toEqual([]);
@@ -392,7 +508,9 @@ describe('a slot’s fallback content', () => {
     expect(shown).toContain('Default badge');
     // Nor does the page the site renders carry anything of the editor's.
     expect(shown).not.toMatch(EDITOR);
-    const filled = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'aside', primitive: 'paragraph', text: 'Book now' }]).state;
+    const filled = applyOperations(s, [
+      { type: 'node.insert', owner: page, parentId: grid, slot: 'aside', primitive: 'paragraph', text: 'Book now' }
+    ]).state;
     const html = await serverHtml(generateProject(filled), 'slot-fallback-');
     expect(html).toContain('Book now');
     expect(html).not.toContain('Default badge');
@@ -417,8 +535,12 @@ describe('a slot’s fallback content', () => {
 
   it('renders content handed on through a component made from part of the design, which once called itself without end', async () => {
     const { s: base, page, section, grid } = bento();
-    const w = applyOperations(base, [{ type: 'component.createFromNode', owner: { kind: 'component', id: section }, nodeId: 'inner', name: 'Inner' }]);
-    const s = applyOperations(w.state, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'content', primitive: 'heading', text: 'Handed on' }]).state;
+    const w = applyOperations(base, [
+      { type: 'component.createFromNode', owner: { kind: 'component', id: section }, nodeId: 'inner', name: 'Inner' }
+    ]);
+    const s = applyOperations(w.state, [
+      { type: 'node.insert', owner: page, parentId: grid, slot: 'content', primitive: 'heading', text: 'Handed on' }
+    ]).state;
     expect(await serverHtml(generateProject(s), 'slot-forward-')).toContain('Handed on');
   });
 
@@ -427,7 +549,9 @@ describe('a slot’s fallback content', () => {
     const w = applyOperations(base, [{ type: 'component.createFromNode', owner: own, nodeId: 'inner', name: 'Inner' }]);
     expect(errors(w.state)).toEqual([]);
     expect(await serverHtml(generateProject(w.state), 'slot-extract-')).toContain('Default badge');
-    const filled = applyOperations(w.state, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'aside', primitive: 'paragraph', text: 'Book now' }]).state;
+    const filled = applyOperations(w.state, [
+      { type: 'node.insert', owner: page, parentId: grid, slot: 'aside', primitive: 'paragraph', text: 'Book now' }
+    ]).state;
     const html = await serverHtml(generateProject(filled), 'slot-extract-');
     expect(html).toContain('Book now');
     expect(html).not.toContain('Default badge');
@@ -436,12 +560,19 @@ describe('a slot’s fallback content', () => {
   it('counts, where the design hands the slot on, as content the receiving slot must take, whichever of the two shows', () => {
     const s = bento().s;
     const text = (id: string): GraphNode => ({ id, kind: 'text', tag: 'p', text: id });
-    const t: NodeTree = { rootIds: ['o'], nodes: { o: { id: 'o', kind: 'slot', slot: 'aside', children: ['a', 'b'] }, a: text('a'), b: text('b') } };
+    const t: NodeTree = {
+      rootIds: ['o'],
+      nodes: { o: { id: 'o', kind: 'slot', slot: 'aside', children: ['a', 'b'] }, a: text('a'), b: text('b') }
+    };
     const design = (aside: object) => ({ id: 'd', slots: { aside: { label: 'Aside', ...aside } } }) as unknown as ComponentDefinition;
     // One item passed on, or two of the fallback's: two is what can show.
     expect(slotFill(s, t, ['o'], { label: 'Inner', primitives: ['text'], max: 1 }, design({ primitives: ['text'], max: 1 })).count).toBe(2);
     // The fallback's paragraphs are refused by a slot that takes only images.
-    expect(slotFill(s, t, ['o'], { label: 'Inner', primitives: ['image'] }, design({ primitives: ['image'], max: 1 })).refusedAll.map((r) => r.nodeId)).toEqual(['a', 'b']);
+    expect(
+      slotFill(s, t, ['o'], { label: 'Inner', primitives: ['image'] }, design({ primitives: ['image'], max: 1 })).refusedAll.map(
+        (r) => r.nodeId
+      )
+    ).toEqual(['a', 'b']);
     // Three passed on, or two of the fallback's: three.
     expect(slotFill(s, t, ['o'], { label: 'Inner', primitives: ['text'] }, design({ primitives: ['text'], max: 3 })).count).toBe(3);
     // A slot closed to content brings only its fallback.
@@ -453,7 +584,9 @@ describe('a slot’s fallback content', () => {
     const r = applyOperations(s, [{ type: 'component.detachInstance', owner: page, nodeId: grid } as EditOperation]);
     expect(Object.values(home(r.state).nodes).some((n) => n.kind === 'text' && n.text === 'Default badge')).toBe(true);
     expect(errors(r.state)).toEqual([]);
-    const filled = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: grid, slot: 'aside', primitive: 'paragraph', text: 'Book now' }]).state;
+    const filled = applyOperations(s, [
+      { type: 'node.insert', owner: page, parentId: grid, slot: 'aside', primitive: 'paragraph', text: 'Book now' }
+    ]).state;
     const d = applyOperations(filled, [{ type: 'component.detachInstance', owner: page, nodeId: grid } as EditOperation]);
     expect(Object.values(home(d.state).nodes).some((n) => n.kind === 'text' && n.text === 'Default badge')).toBe(false);
     expect(Object.values(home(d.state).nodes).some((n) => n.kind === 'text' && n.text === 'Book now')).toBe(true);
@@ -470,13 +603,24 @@ describe('a slot’s fallback content', () => {
     const placed = r.results[0].nodeId as string;
     let s = r.state;
     const design: OwnerRef = { kind: 'component', id: band };
-    const inner = Object.values(tree(s, band).nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === (base.pages[base.site.homePageId].nodes[grid] as InstanceNode).definitionId)!;
+    const inner = Object.values(tree(s, band).nodes).find(
+      (n): n is InstanceNode =>
+        n.kind === 'instance' && n.definitionId === (base.pages[base.site.homePageId].nodes[grid] as InstanceNode).definitionId
+    )!;
     // The band gives the Aside a note, shown only while its Note is set; it is empty on Home.
-    s = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: band, prop: 'note', schema: { type: 'string', label: 'Note', default: '' } }]).state;
-    const note = applyOperations(s, [{ type: 'node.insert', owner: design, parentId: inner.id, slot: 'aside', primitive: 'paragraph', text: 'A note' }]);
-    s = applyOperations(note.state, [{ type: 'node.setBinding', owner: design, nodeId: note.results[0].nodeId as string, field: 'when', binding: { $prop: 'note' } }]).state;
+    s = applyOperations(s, [
+      { type: 'component.setPropSchema', definitionId: band, prop: 'note', schema: { type: 'string', label: 'Note', default: '' } }
+    ]).state;
+    const note = applyOperations(s, [
+      { type: 'node.insert', owner: design, parentId: inner.id, slot: 'aside', primitive: 'paragraph', text: 'A note' }
+    ]);
+    s = applyOperations(note.state, [
+      { type: 'node.setBinding', owner: design, nodeId: note.results[0].nodeId as string, field: 'when', binding: { $prop: 'note' } }
+    ]).state;
     expect(errors(s)).toEqual([]);
-    expect(() => applyOperations(s, [{ type: 'component.detachInstance', owner: page, nodeId: placed } as EditOperation])).toThrow(/would show what “Section” shows in its empty “Aside” slot once detached/);
+    expect(() => applyOperations(s, [{ type: 'component.detachInstance', owner: page, nodeId: placed } as EditOperation])).toThrow(
+      /would show what “Section” shows in its empty “Aside” slot once detached/
+    );
     // With the note set, it shows, and the detach goes ahead.
     const set = applyOperations(s, [{ type: 'instance.setProp', owner: page, nodeId: placed, prop: 'note', value: 'Open late' }]).state;
     expect(() => applyOperations(set, [{ type: 'component.detachInstance', owner: page, nodeId: placed } as EditOperation])).not.toThrow();
@@ -505,7 +649,9 @@ describe('a slot’s fallback content', () => {
     expect(errors(r.state)).toEqual([]);
     // Converted to code, the fallback is the code's own {#if}…{:else}, which the code check takes, and the slots keep
     // the components they name.
-    const named = applyOperations(s, [{ type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: ['media.gallery'] }]).state;
+    const named = applyOperations(s, [
+      { type: 'component.setSlot', definitionId: section, slot: 'content', label: 'Cards', componentIds: ['media.gallery'] }
+    ]).state;
     const converted = applyOperations(named, [{ type: 'component.convertToCode', owner: page, nodeId: grid }]);
     const code = converted.state.components[converted.results[0].definitionId as string];
     expect(code.source).toMatch(/\{#if slot_aside\}[\s\S]*Default badge/);
@@ -521,13 +667,23 @@ describe('a design rebuilt whole around slot fallbacks', () => {
   function split() {
     let s = createStarterState('blank', 'Split', false);
     const page: OwnerRef = { kind: 'page', id: s.site.homePageId };
-    const nodes = (one: string[], two: string[]) => [
-      { kind: 'element', id: 'root', children: ['one', ...two] },
-      { kind: 'slot', id: 'one', slot: 'one', children: one },
-      { kind: 'slot', id: 'two', slot: 'two' },
-      { kind: 'text', id: 'hint', tag: 'p', text: 'Nothing here yet' }
-    ].filter((n) => n.id !== 'hint' || one.includes('hint') || two.includes('hint'));
-    const made = applyOperations(s, [{ type: 'component.upsert', name: 'Split', category: 'layout', properties: {}, nodes: nodes([], ['two']), slots: { one: { label: 'One' }, two: { label: 'Two' } } } as EditOperation]);
+    const nodes = (one: string[], two: string[]) =>
+      [
+        { kind: 'element', id: 'root', children: ['one', ...two] },
+        { kind: 'slot', id: 'one', slot: 'one', children: one },
+        { kind: 'slot', id: 'two', slot: 'two' },
+        { kind: 'text', id: 'hint', tag: 'p', text: 'Nothing here yet' }
+      ].filter((n) => n.id !== 'hint' || one.includes('hint') || two.includes('hint'));
+    const made = applyOperations(s, [
+      {
+        type: 'component.upsert',
+        name: 'Split',
+        category: 'layout',
+        properties: {},
+        nodes: nodes([], ['two']),
+        slots: { one: { label: 'One' }, two: { label: 'Two' } }
+      } as EditOperation
+    ]);
     const id = made.results[0].definitionId as string;
     s = made.state;
     const placed = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: null, definitionId: id }]);
@@ -544,7 +700,19 @@ describe('a design rebuilt whole around slot fallbacks', () => {
     const { s, id, nodes } = split();
     // "two" moves into the fallback of "one": the placement fills "one", so "two" would never show.
     const moved = nodes([], []).map((n) => (n.id === 'one' ? { ...n, children: ['two'] } : n));
-    expect(() => applyOperations(s, [{ type: 'component.upsert', definitionId: id, name: 'Split', category: 'layout', properties: {}, nodes: moved, slots: { one: { label: 'One' }, two: { label: 'Two' } } } as EditOperation])).toThrow(/“Two”|"two"/);
+    expect(() =>
+      applyOperations(s, [
+        {
+          type: 'component.upsert',
+          definitionId: id,
+          name: 'Split',
+          category: 'layout',
+          properties: {},
+          nodes: moved,
+          slots: { one: { label: 'One' }, two: { label: 'Two' } }
+        } as EditOperation
+      ])
+    ).toThrow(/“Two”|"two"/);
   });
 
   it('counts content inside a fallback as shown where the slot is given only an empty slot of the design around it', () => {
@@ -560,7 +728,17 @@ describe('a design rebuilt whole around slot fallbacks', () => {
     // Emptied first, so the rebuild can move "two" inside "one"'s fallback on Home.
     const homeSplit = home(s).rootIds.find((r) => (home(s).nodes[r] as InstanceNode).definitionId === id)!;
     s = applyOperations(s, [{ type: 'node.remove', owner: page, nodeId: (home(s).nodes[homeSplit] as InstanceNode).slots!.one[0] }]).state;
-    s = applyOperations(s, [{ type: 'component.upsert', definitionId: id, name: 'Split', category: 'layout', properties: {}, nodes: nested, slots } as EditOperation]).state;
+    s = applyOperations(s, [
+      {
+        type: 'component.upsert',
+        definitionId: id,
+        name: 'Split',
+        category: 'layout',
+        properties: {},
+        nodes: nested,
+        slots
+      } as EditOperation
+    ]).state;
     // A Wrapper whose design places the Split, gives its "two" a note, and hands its own empty "w" slot to "one".
     let r = applyOperations(s, [{ type: 'node.move', owner: page, nodeId: homeSplit, parentId: null, index: 0 }]);
     r = applyOperations(r.state, [{ type: 'node.insert', owner: page, parentId: null, index: 0, componentId: 'layout.section' }]);
@@ -586,16 +764,43 @@ describe('a design rebuilt whole around slot fallbacks', () => {
       { kind: 'repeat', id: 'rows', list: 'items', children: ['two'] },
       { kind: 'slot', id: 'two', slot: 'two' }
     ];
-    const items = { items: { type: 'list', label: 'Items', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] } };
-    expect(() => applyOperations(s, [{ type: 'component.upsert', definitionId: id, name: 'Split', category: 'layout', properties: items, nodes: listed, slots } as EditOperation])).toThrow(/would no longer show the content in its "two" slot/);
+    const items = {
+      items: { type: 'list', label: 'Items', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] }
+    };
+    expect(() =>
+      applyOperations(s, [
+        {
+          type: 'component.upsert',
+          definitionId: id,
+          name: 'Split',
+          category: 'layout',
+          properties: items,
+          nodes: listed,
+          slots
+        } as EditOperation
+      ])
+    ).toThrow(/would no longer show the content in its "two" slot/);
   });
 
   it('keeps a placement’s styles for a part the rebuild keeps, when the slot whose fallback held it goes', () => {
     let { s, id, node, nodes } = split();
     const page: OwnerRef = { kind: 'page', id: s.site.homePageId };
     // A hint shown in "one" while it is empty, styled on the placement as a part.
-    s = applyOperations(s, [{ type: 'component.upsert', definitionId: id, name: 'Split', category: 'layout', properties: {}, nodes: nodes(['hint'], ['two']), parts: { hint: { nodeId: 'hint', label: 'Hint' } }, slots: { one: { label: 'One' }, two: { label: 'Two' } } } as EditOperation]).state;
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: page, nodeId: node, partId: 'hint', scope: 'base', property: 'color', value: '#ff0000' }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'component.upsert',
+        definitionId: id,
+        name: 'Split',
+        category: 'layout',
+        properties: {},
+        nodes: nodes(['hint'], ['two']),
+        parts: { hint: { nodeId: 'hint', label: 'Hint' } },
+        slots: { one: { label: 'One' }, two: { label: 'Two' } }
+      } as EditOperation
+    ]).state;
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner: page, nodeId: node, partId: 'hint', scope: 'base', property: 'color', value: '#ff0000' }
+    ]).state;
     // Rebuilt with the hint under the root and slot "one" gone (its content moved out first).
     s = applyOperations(s, [{ type: 'node.remove', owner: page, nodeId: (home(s).nodes[node] as InstanceNode).slots!.one[0] }]).state;
     const rebuilt = [
@@ -603,7 +808,18 @@ describe('a design rebuilt whole around slot fallbacks', () => {
       { kind: 'slot', id: 'two', slot: 'two' },
       { kind: 'text', id: 'hint', tag: 'p', text: 'Nothing here yet' }
     ];
-    s = applyOperations(s, [{ type: 'component.upsert', definitionId: id, name: 'Split', category: 'layout', properties: {}, nodes: rebuilt, parts: { hint: { nodeId: 'hint', label: 'Hint' } }, slots: { two: { label: 'Two' } } } as EditOperation]).state;
+    s = applyOperations(s, [
+      {
+        type: 'component.upsert',
+        definitionId: id,
+        name: 'Split',
+        category: 'layout',
+        properties: {},
+        nodes: rebuilt,
+        parts: { hint: { nodeId: 'hint', label: 'Hint' } },
+        slots: { two: { label: 'Two' } }
+      } as EditOperation
+    ]).state;
     expect((home(s).nodes[node] as InstanceNode).overrides?.hint?.base).toMatchObject({ color: '#ff0000' });
     expect(errors(s)).toEqual([]);
   });

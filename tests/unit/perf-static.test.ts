@@ -2,7 +2,16 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { analyzeBuild, packageClosure, pageAssets, resolveExports, resolveSpecifier, specifiers, staticTables, type StaticReport } from '../../scripts/perf/static';
+import {
+  analyzeBuild,
+  packageClosure,
+  pageAssets,
+  resolveExports,
+  resolveSpecifier,
+  specifiers,
+  staticTables,
+  type StaticReport
+} from '../../scripts/perf/static';
 
 let root: string;
 const put = (rel: string, text: string) => {
@@ -12,17 +21,26 @@ const put = (rel: string, text: string) => {
 
 /** A built app in miniature: an editor page with an eager and a lazy chunk, a main entry sharing a chunk with a worker. */
 function build() {
-  put('out/renderer/index.html', '<script type="module" crossorigin src="./assets/index-a1.js"></script><link rel="stylesheet" crossorigin href="./assets/index-c3.css">');
+  put(
+    'out/renderer/index.html',
+    '<script type="module" crossorigin src="./assets/index-a1.js"></script><link rel="stylesheet" crossorigin href="./assets/index-c3.css">'
+  );
   put('out/renderer/assets/index-a1.js', 'import{b as x}from"./chunk-b2.js";const later=()=>import("./lazy-d4.js");x(later);');
   put('out/renderer/assets/chunk-b2.js', 'export const b=(f)=>f;');
   put('out/renderer/assets/lazy-d4.js', 'export default 1;');
   put('out/renderer/assets/index-c3.css', 'body{color:red}');
-  put('out/main/index.js', 'import { shared } from "./chunks/shared-e5.js";\nimport big from "bigpkg";\nimport { readFile } from "node:fs";\nimport electron from "electron";\nconst ai = () => import("lazypkg");\nconst site = `import { onMount } from "templated";`;\nshared(big, ai, readFile, electron, site);\n');
+  put(
+    'out/main/index.js',
+    'import { shared } from "./chunks/shared-e5.js";\nimport big from "bigpkg";\nimport { readFile } from "node:fs";\nimport electron from "electron";\nconst ai = () => import("lazypkg");\nconst site = `import { onMount } from "templated";`;\nshared(big, ai, readFile, electron, site);\n'
+  );
   put('out/main/chunks/shared-e5.js', 'export const shared = () => {};\n');
   put('out/main/media-worker.js', 'import { shared } from "./chunks/shared-e5.js";\nimport only from "workeronly";\nshared(only);\n');
   put('out/preload/index.cjs', 'const { contextBridge } = require("electron");\n');
   // bigpkg loads its ESM build when imported, which pulls in depdep through CommonJS.
-  put('node_modules/bigpkg/package.json', JSON.stringify({ name: 'bigpkg', version: '2.0.0', exports: { '.': { import: './esm/index.js', require: './cjs/index.js' } } }));
+  put(
+    'node_modules/bigpkg/package.json',
+    JSON.stringify({ name: 'bigpkg', version: '2.0.0', exports: { '.': { import: './esm/index.js', require: './cjs/index.js' } } })
+  );
   put('node_modules/bigpkg/esm/index.js', 'import "./util.js";\nimport dep from "depdep";\nexport default dep;\n');
   put('node_modules/bigpkg/esm/util.js', 'export const u = 1;\n');
   put('node_modules/bigpkg/cjs/index.js', 'module.exports = require("never-loaded");\n');
@@ -48,22 +66,35 @@ describe('the static report', () => {
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   it('reads static imports only, minified or not, and never one written inside a string or a comment', () => {
-    expect(specifiers('import{a}from"x";import \'y\';export*from"z";const q=import("lazy");import.meta.url;')).toEqual({ imports: ['x', 'y', 'z'], requires: [] });
+    expect(specifiers('import{a}from"x";import \'y\';export*from"z";const q=import("lazy");import.meta.url;')).toEqual({
+      imports: ['x', 'y', 'z'],
+      requires: []
+    });
     expect(specifiers('const a = require("a"); x.require("not"); require(name); require("b", 2);').requires).toEqual(['a']);
     expect(specifiers('export { x as y } from "re"; export const z = 1;').imports).toEqual(['re']);
     // The generator's templates of website code, and a comment: text, not imports.
-    expect(specifiers('const page = `import { onMount } from "svelte";`; // import x from "y"\n/* require("z") */ export const s = \'import "w"\';')).toEqual({ imports: [], requires: [] });
+    expect(
+      specifiers(
+        'const page = `import { onMount } from "svelte";`; // import x from "y"\n/* require("z") */ export const s = \'import "w"\';'
+      )
+    ).toEqual({ imports: [], requires: [] });
   });
 
   it('resolves exports as Node does, by condition and pattern', () => {
-    const exp = { '.': { node: { import: './n.mjs', require: './n.cjs' }, default: './d.js' }, './features/*': { import: './f/*.mjs' }, './skip': null };
+    const exp = {
+      '.': { node: { import: './n.mjs', require: './n.cjs' }, default: './d.js' },
+      './features/*': { import: './f/*.mjs' },
+      './skip': null
+    };
     expect(resolveExports(exp, '.', ['node', 'import', 'default'])).toBe('./n.mjs');
     expect(resolveExports(exp, '.', ['node', 'require', 'default'])).toBe('./n.cjs');
     expect(resolveExports(exp, './features/a', ['node', 'import', 'default'])).toBe('./f/a.mjs');
     expect(resolveExports(exp, './skip', ['node', 'import', 'default'])).toBeNull();
     expect(resolveExports('./main.js', '.', ['import'])).toBe('./main.js');
     // The most specific pattern wins, whatever order the package lists them in.
-    expect(resolveExports({ './*': './common/*.js', './features/*': './features/*.js' }, './features/x', ['default'])).toBe('./features/x.js');
+    expect(resolveExports({ './*': './common/*.js', './features/*': './features/*.js' }, './features/x', ['default'])).toBe(
+      './features/x.js'
+    );
     expect(resolveExports({ './*.js': './a/*.js' }, './x.mjs', ['default'])).toBeNull();
     expect(resolveExports({ '.': [{ worker: './w.js' }, './fallback.js'] }, '.', ['import', 'default'])).toBe('./fallback.js');
   });
@@ -75,11 +106,16 @@ describe('the static report', () => {
     put('node_modules/outer/index.js', 'require("shared"); require("cond"); require("#own");');
     put('node_modules/outer/node_modules/shared/package.json', JSON.stringify({ name: 'shared', version: '2.0.0', main: 'index.js' }));
     put('node_modules/outer/node_modules/shared/index.js', 'module.exports = 2;');
-    put('node_modules/cond/package.json', JSON.stringify({ name: 'cond', version: '1.0.0', exports: { import: './esm.js', require: './cjs.js' } }));
+    put(
+      'node_modules/cond/package.json',
+      JSON.stringify({ name: 'cond', version: '1.0.0', exports: { import: './esm.js', require: './cjs.js' } })
+    );
     put('node_modules/cond/esm.js', 'export default 1;');
     put('node_modules/cond/cjs.js', 'module.exports = 1;');
     put('entry.js', 'import "outer";');
-    expect(resolveSpecifier(join(root, 'node_modules/outer/index.js'), 'shared', 'require')).toBe(join(root, 'node_modules/outer/node_modules/shared/index.js'));
+    expect(resolveSpecifier(join(root, 'node_modules/outer/index.js'), 'shared', 'require')).toBe(
+      join(root, 'node_modules/outer/node_modules/shared/index.js')
+    );
     expect(resolveSpecifier(join(root, 'node_modules/outer/index.js'), 'cond', 'require')).toBe(join(root, 'node_modules/cond/cjs.js'));
     expect(resolveSpecifier(join(root, 'entry.js'), 'cond', 'import')).toBe(join(root, 'node_modules/cond/esm.js'));
     const unresolved = new Set<string>();
@@ -93,7 +129,10 @@ describe('the static report', () => {
   it('finds the editor page’s assets whatever order and quotes its tags use, and refuses one that is missing', () => {
     const dir = join(root, 'out/renderer');
     const html = `<link href='./assets/index-c3.css' rel="stylesheet"><script src="./assets/index-a1.js" type=module></script><link rel="modulepreload" href="./assets/chunk-b2.js"><link rel="icon" href="./x.png">`;
-    expect(pageAssets(dir, html)).toEqual({ scripts: [join(dir, 'assets/index-a1.js'), join(dir, 'assets/chunk-b2.js')], styles: [join(dir, 'assets/index-c3.css')] });
+    expect(pageAssets(dir, html)).toEqual({
+      scripts: [join(dir, 'assets/index-a1.js'), join(dir, 'assets/chunk-b2.js')],
+      styles: [join(dir, 'assets/index-c3.css')]
+    });
     expect(() => pageAssets(dir, '<script src="./assets/gone.js"></script>')).toThrow('gone.js');
   });
 

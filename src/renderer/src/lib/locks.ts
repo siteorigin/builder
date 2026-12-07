@@ -42,7 +42,10 @@ export function structuralLockWhy(state: ProjectState, ref: ElementRef | null): 
   if (!t || !tree) return null;
   const lock = lockedAt(tree, t.nodeId);
   const name = (n: GraphNode) => `“${displayName(state, n)}”`;
-  if (lock) return lock.id === t.nodeId ? `${name(lock)} is locked. Unlock it to change it.` : `This is inside ${name(lock)}, which is locked. Unlock ${name(lock)} to change it.`;
+  if (lock)
+    return lock.id === t.nodeId
+      ? `${name(lock)} is locked. Unlock it to change it.`
+      : `This is inside ${name(lock)}, which is locked. Unlock ${name(lock)} to change it.`;
   const inside = lockedInside(tree, t.nodeId);
   return inside ? `This holds ${name(inside)}, which is locked. Unlock ${name(inside)} first.` : null;
 }
@@ -59,7 +62,12 @@ export function saidLocked(ref: ElementRef | null = getState().selection): boole
 export async function setLocked(owner: OwnerRef, nodeId: string, locked: boolean): Promise<boolean> {
   const snap = getState().snapshot;
   if (!snap) return false;
-  const r = await applyOps([{ type: 'node.setLocked', owner, nodeId, locked }], editLabel(snap.state, locked ? 'Lock' : 'Unlock', { owner, instancePath: [], nodeId }), undefined, snap.revision);
+  const r = await applyOps(
+    [{ type: 'node.setLocked', owner, nodeId, locked }],
+    editLabel(snap.state, locked ? 'Lock' : 'Unlock', { owner, instancePath: [], nodeId }),
+    undefined,
+    snap.revision
+  );
   return !!r;
 }
 
@@ -68,11 +76,19 @@ export async function setLocked(owner: OwnerRef, nodeId: string, locked: boolean
  * a slot), the project can't be changed (read-only, a live session's guest) or Content mode protects the design. Inside
  * a locked section, it unlocks that section, by name.
  */
-export function lockCommand(state: ProjectState, ref: ElementRef | null): { label: string; locked: boolean; run: () => Promise<boolean> } | null {
+export function lockCommand(
+  state: ProjectState,
+  ref: ElementRef | null
+): { label: string; locked: boolean; run: () => Promise<boolean> } | null {
   const snap = getState().snapshot;
   if (!snap || snap.readOnly || contentMode(snap) || isRemoteShell(getState())) return null;
   const lock = selectionLock(state, ref);
-  if (lock) return { label: lock.own ? 'Unlock' : `Unlock “${displayName(state, lock.node)}”`, locked: true, run: () => setLocked(lock.owner, lock.node.id, false) };
+  if (lock)
+    return {
+      label: lock.own ? 'Unlock' : `Unlock “${displayName(state, lock.node)}”`,
+      locked: true,
+      run: () => setLocked(lock.owner, lock.node.id, false)
+    };
   const t = lockTarget(state, ref);
   return t ? { label: 'Lock', locked: false, run: () => setLocked(t.owner, t.nodeId, true) } : null;
 }

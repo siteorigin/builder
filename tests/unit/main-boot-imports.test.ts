@@ -37,7 +37,9 @@ describe('the packages loaded on first use', () => {
     const source = '<script>let { title } = $props();</script>\n<h1 class="a">{title}</h1>\n<style>h1 { color: red; }</style>\n';
     const esm = await import('svelte/compiler');
     expect(svelteCompiler().VERSION).toBe(esm.VERSION);
-    expect(JSON.parse(JSON.stringify(svelteCompiler().parse(source, { modern: true })))).toEqual(JSON.parse(JSON.stringify(esm.parse(source, { modern: true }))));
+    expect(JSON.parse(JSON.stringify(svelteCompiler().parse(source, { modern: true })))).toEqual(
+      JSON.parse(JSON.stringify(esm.parse(source, { modern: true })))
+    );
     expect(svelteCompiler().compile(source, { generate: 'server' }).js.code).toBe(esm.compile(source, { generate: 'server' }).js.code);
   });
 });

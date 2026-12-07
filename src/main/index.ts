@@ -1,4 +1,21 @@
-import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
+import {
+  app,
+  autoUpdater as nativeUpdater,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  protocol,
+  net,
+  safeStorage,
+  session as electronSession,
+  shell,
+  Menu,
+  utilityProcess,
+  webFrameMain
+} from 'electron';
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContents } from 'electron';
 import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -7,16 +24,43 @@ import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
-import type { Appearance, ChatContext, ConflictChoice, ExportNotesConsent, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, PostImportChoices, ProviderConnectResult, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
+import type {
+  Appearance,
+  ChatContext,
+  ConflictChoice,
+  ExportNotesConsent,
+  ImportChoices,
+  InspectLayoutOptions,
+  LocalWorkspaceState,
+  PostImportChoices,
+  ProviderConnectResult,
+  ProviderId,
+  SourceManifest,
+  SourceSettingsDraft
+} from '@shared/api';
 import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import type { LibraryFontRef } from '@catalogue/font-library';
-import { PREVIEW_NODE_ID, previewCtx, type ComponentPreviewMeasure, type ComponentPreviewResult, type ComponentPreviewStep } from '@shared/component-preview';
+import {
+  PREVIEW_NODE_ID,
+  previewCtx,
+  type ComponentPreviewMeasure,
+  type ComponentPreviewResult,
+  type ComponentPreviewStep
+} from '@shared/component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, isInside, resourcesDir, sourceExportOptions, suggestedProjectsFolder } from './controller';
-import { commitPacks, installedCatalogue, loadInstalledPacks, packPreview, packRoots, preparePacks, shippedPackCode } from './packs/installed';
+import {
+  commitPacks,
+  installedCatalogue,
+  loadInstalledPacks,
+  packPreview,
+  packRoots,
+  preparePacks,
+  shippedPackCode
+} from './packs/installed';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
 import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/licenses';
@@ -36,8 +80,36 @@ import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './b
 import { captureMainErrors, createMainLog } from './main-log';
 import { startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
-import { credentialProtection, credentialWritesBusy, credentialWritesSettled, CredentialsLockedError, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
-import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, recordKeyCheck, recordSiteOriginCheck, removeRecent, setKey, settingsPatch, siteOriginOrigin, siteOriginSession, updateSettings, getKey } from './settings';
+import {
+  credentialProtection,
+  credentialWritesBusy,
+  credentialWritesSettled,
+  CredentialsLockedError,
+  MOCK_KEYCHAIN,
+  osCredentialKeys,
+  resumeCredentialProtection,
+  setCredentialProtection,
+  useCredentialKeys
+} from './credential-protection';
+import {
+  currentShortcuts,
+  loadSettings,
+  localCheckEpoch,
+  localCheckRecorder,
+  localEndpoint,
+  pinRecent,
+  providerStatuses,
+  recents,
+  recordKeyCheck,
+  recordSiteOriginCheck,
+  removeRecent,
+  setKey,
+  settingsPatch,
+  siteOriginOrigin,
+  siteOriginSession,
+  updateSettings,
+  getKey
+} from './settings';
 import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
@@ -63,7 +135,13 @@ import { stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, stopSourceSyncs } from './sources/process';
 import { gitClient, gitRuntime, stopGitWorker } from './git/process';
 import { useVersionsGit } from './project/versions-git';
-import { canvasPreviewUrl, leavesComponentPreview, playerFrameAllowed, previewNavigationAllowed as navigationAllowed, sameOrigin } from './player-frames';
+import {
+  canvasPreviewUrl,
+  leavesComponentPreview,
+  playerFrameAllowed,
+  previewNavigationAllowed as navigationAllowed,
+  sameOrigin
+} from './player-frames';
 import { stopPhotoDecoders } from './project/photo-convert';
 import { createThumbCapturer } from './thumb-capture';
 import { createReviewShooter } from './review-capture';
@@ -92,7 +170,14 @@ import { installHostingTestHook } from './hosting/test-hook';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
 import { aboutIcon, windowIcon } from './window-icon';
-import { createEditorCodeCache, keepsMainCode, mainCodeBuild, mainCodeCacheDir, pruneMainCodeCache, type V8CachePolicy } from './code-cache';
+import {
+  createEditorCodeCache,
+  keepsMainCode,
+  mainCodeBuild,
+  mainCodeCacheDir,
+  pruneMainCodeCache,
+  type V8CachePolicy
+} from './code-cache';
 import { createEditorRecovery, crashQuestion, type EditorRecovery } from './editor-recovery';
 import { createDraftCopies } from './draft-copies';
 import { createMainErrorReporter, errorText } from './main-errors';
@@ -121,7 +206,11 @@ const warmSvelteCompiler = () => {
 // Timing marks (scripts/perf/README.md): when this process was created, and that every static import has now run. A
 // driver reaches the hooks through a global, to mark the edges of what it measures.
 if (perf.on) {
-  perf.mark('launch.processStart', { clock: process.getCreationTime() === null ? 'timeOrigin' : 'creationTime' }, process.getCreationTime() ?? performance.timeOrigin);
+  perf.mark(
+    'launch.processStart',
+    { clock: process.getCreationTime() === null ? 'timeOrigin' : 'creationTime' },
+    process.getCreationTime() ?? performance.timeOrigin
+  );
   perf.mark('launch.mainLoaded');
   (globalThis as Record<symbol, unknown>)[Symbol.for(PERF_GLOBAL)] = perf;
 }
@@ -154,7 +243,9 @@ function motionPreviewOf(contents: WebContents): ReducedMotionPreview {
   let preview = motionPreviews.get(contents);
   if (!preview) {
     // Lost while still wanted, the toolbar is told, so it never shows reduced motion the preview no longer has.
-    preview = reducedMotionPreview(contents.debugger, { onLost: () => void (!contents.isDestroyed() && contents.send('preview:reduced-motion-lost')) });
+    preview = reducedMotionPreview(contents.debugger, {
+      onLost: () => void (!contents.isDestroyed() && contents.send('preview:reduced-motion-lost'))
+    });
     motionPreviews.set(contents, preview);
   }
   return preview;
@@ -218,7 +309,10 @@ let devThemeDirs: string[] | null = null;
 function devThemes(): string[] {
   if (devThemeDirs) return devThemeDirs;
   devThemeDirs = devPackDirs(process.env, { automated, installedDir: join(app.getPath('userData'), 'packs') });
-  if (devThemeDirs.length) console.warn(`Development themes are loaded from ${devThemeDirs.join(', ')}: their releases may bring code of their own, and stand in for the themes that ship with SiteOrigin Builder.`);
+  if (devThemeDirs.length)
+    console.warn(
+      `Development themes are loaded from ${devThemeDirs.join(', ')}: their releases may bring code of their own, and stand in for the themes that ship with SiteOrigin Builder.`
+    );
   return devThemeDirs;
 }
 
@@ -244,7 +338,10 @@ async function reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: n
       const was = before.packs.find((p) => p.id === id);
       if (was?.source !== 'dev' || prepared.catalogue.packs.find((p) => p.id === id)?.source === 'dev') continue;
       const why = prepared.catalogue.refused.find((r) => r.dev && (r.packId === id || basename(r.dir) === id));
-      return { ok: false as const, message: `The development release of ${was.name} did not load, so the themes were not reloaded${why ? `: ${why.reason}` : '.'} Rebuild it, then reload again.` };
+      return {
+        ok: false as const,
+        message: `The development release of ${was.name} did not load, so the themes were not reloaded${why ? `: ${why.reason}` : '.'} Rebuild it, then reload again.`
+      };
     }
     const catalogue = commitPacks(prepared);
     if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
@@ -253,19 +350,30 @@ async function reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: n
   if (!committed.ok) return committed;
   await controller.themesReloaded();
   const { catalogue } = committed;
-  return { ok: true, loaded: catalogue.packs.filter((p) => p.source === 'dev').length, refused: catalogue.refused.filter((r) => r.dev).length };
+  return {
+    ok: true,
+    loaded: catalogue.packs.filter((p) => p.source === 'dev').length,
+    refused: catalogue.refused.filter((r) => r.dev).length
+  };
 }
 /** Photographs component previews for Insert's thumbnails, in a hidden window of its own, while the editor is open. */
 const thumbCapturer = createThumbCapturer();
 controller.thumbCapture = (server, path, frame) =>
-  win && !win.isDestroyed() ? thumbCapturer.capture(server, path, frame) : Promise.resolve({ ok: false as const, message: 'The editor is closed.', transient: true });
+  win && !win.isDestroyed()
+    ? thumbCapturer.capture(server, path, frame)
+    : Promise.resolve({ ok: false as const, message: 'The editor is closed.', transient: true });
 /** Photographs the pages of a review edition (#1133), each in a hidden window of its own, while the editor is open. */
 const reviewShooter = createReviewShooter();
 controller.reviewShoot = (url, width, signal) =>
-  win && !win.isDestroyed() ? reviewShooter.shoot(url, width, signal) : Promise.resolve({ ok: false as const, reason: 'failed' as const, detail: 'The editor is closed.' });
+  win && !win.isDestroyed()
+    ? reviewShooter.shoot(url, width, signal)
+    : Promise.resolve({ ok: false as const, reason: 'failed' as const, detail: 'The editor is closed.' });
 /** Opens each page of a website export as a visitor's browser does (#1534), each in a hidden window of its own, while the editor is open. */
 const pageChecker = createPageChecker();
-controller.pageCheck = (url, signal, measureUntil, status, cookie) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil, status, cookie) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
+controller.pageCheck = (url, signal, measureUntil, status, cookie) =>
+  win && !win.isDestroyed()
+    ? pageChecker.check(url, signal, measureUntil, status, cookie)
+    : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' });
 /** Opens a public website the author named for the AI assistant to read its design (#3273), in a hidden window of its own. */
 const websiteInspector = createWebsiteInspector({ site: () => controller.session?.state.site });
 /** Pictures each project's page for its next opening (#1766), in a hidden window of its own, kept in the app's data folder. */
@@ -274,8 +382,17 @@ const keptCamera = createKeptPageCamera();
 const motionChecker = createMotionChecker();
 controller.keepPages({
   store: new KeptPageStore(join(app.getPath('userData'), 'kept-pages')),
-  shoot: (server, route, frame, signal, headers) => (win && !win.isDestroyed() ? keptCamera.shoot(server, route, frame, signal, headers) : Promise.resolve({ ok: false as const, why: 'The editor is closed.' })),
-  build: () => buildIdentity(app.getVersion(), BUILD.commit, BUILD.builtAt, installedCatalogue().packs.map((p) => ({ id: p.id, version: p.version, digest: p.digest ?? '-' })))
+  shoot: (server, route, frame, signal, headers) =>
+    win && !win.isDestroyed()
+      ? keptCamera.shoot(server, route, frame, signal, headers)
+      : Promise.resolve({ ok: false as const, why: 'The editor is closed.' }),
+  build: () =>
+    buildIdentity(
+      app.getVersion(),
+      BUILD.commit,
+      BUILD.builtAt,
+      installedCatalogue().packs.map((p) => ({ id: p.id, version: p.version, digest: p.digest ?? '-' }))
+    )
 });
 /** Text typed in the editor and not yet in its project, kept in the app's data folder so a crash loses none of it (#3839). */
 const keptDrafts = new KeptDraftStore(join(app.getPath('userData'), 'kept-drafts'));
@@ -305,7 +422,11 @@ if (process.platform === 'darwin') app.commandLine.appendSwitch('disable-blink-f
 // SITEORIGIN_HEADED=1 shows the window when debugging a test.
 const { headless, automated } = launchMode(process.env, globalThis);
 // Nor do they ever reach the operating system's keys (credential-protection.ts).
-useCredentialKeys(automated ? null : osCredentialKeys({ safeStorage, commandLine: app.commandLine, platform: process.platform, ready: () => app.whenReady() }));
+useCredentialKeys(
+  automated
+    ? null
+    : osCredentialKeys({ safeStorage, commandLine: app.commandLine, platform: process.platform, ready: () => app.whenReady() })
+);
 // Nor do they show a native dialog, open a link or open Finder: the test answers every chooser and sees every hand-off
 // to the desktop (headless-desktop.ts), headed or not. A normal launch keeps Electron's own.
 const desktop = desktopForLaunch(process.env, globalThis, { dialog, shell });
@@ -323,7 +444,9 @@ const AI_OFF = 'AI features are off, so nothing was sent. Turn them on in App se
 // The flag closes admission the moment AI features go off, before the settings change is even written (app:setSettings).
 const aiFeaturesOff = async () => !aiFeaturesOn || !(await loadSettings()).settings.ai.enabled;
 /** In a test with a deadline, a provider call that would start after it is refused, wherever in a request it comes. */
-const deadlineFetch: typeof fetch | undefined = aiJournal ? (input, init) => (aiJournal.turns().spent ? Promise.reject(new Error(AI_TURNS_SPENT)) : fetch(input, init)) : undefined;
+const deadlineFetch: typeof fetch | undefined = aiJournal
+  ? (input, init) => (aiJournal.turns().spent ? Promise.reject(new Error(AI_TURNS_SPENT)) : fetch(input, init))
+  : undefined;
 if (headless) {
   // A hidden window must keep painting, running timers and animation frames at full speed (headless-desktop.ts).
   for (const name of headlessSwitches(process.platform)) app.commandLine.appendSwitch(name);
@@ -333,7 +456,9 @@ if (headless) {
 
 // Chromium keeps the editor's compiled script in the profile (codeCache), so a launch after the first two reuses it
 // instead of compiling the whole script again.
-protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }
+]);
 
 // ---------------------------------------------------------------------------
 // AI
@@ -364,7 +489,17 @@ function previewControlAnswer(r: unknown): PreviewControlResult {
   const o = (r ?? null) as Record<string, unknown> | null;
   if (o && typeof o === 'object' && typeof o.error === 'string') return { error: o.error };
   const now = o?.now as Record<string, unknown> | undefined;
-  if (o && typeof o === 'object' && now && typeof now === 'object' && typeof now.width === 'number' && typeof now.mode === 'string' && Array.isArray(o.changed) && Array.isArray(o.refused)) return o as unknown as PreviewControlResult;
+  if (
+    o &&
+    typeof o === 'object' &&
+    now &&
+    typeof now === 'object' &&
+    typeof now.width === 'number' &&
+    typeof now.mode === 'string' &&
+    Array.isArray(o.changed) &&
+    Array.isArray(o.refused)
+  )
+    return o as unknown as PreviewControlResult;
   return { error: 'The editor gave no answer.' };
 }
 
@@ -389,7 +524,11 @@ function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal):
     signal?.addEventListener('abort', onAbort, { once: true });
     pendingPreviewControls.set(requestId, (r) => settle(previewControlAnswer(r)));
     try {
-      controller.send('preview-control:request', { requestId, deadline: Date.now() + PREVIEW_CONTROL_MS, ...settings } satisfies PreviewControlRequest);
+      controller.send('preview-control:request', {
+        requestId,
+        deadline: Date.now() + PREVIEW_CONTROL_MS,
+        ...settings
+      } satisfies PreviewControlRequest);
     } catch (e) {
       settle({ error: e instanceof Error ? e.message : String(e) });
     }
@@ -427,9 +566,19 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
         }
         pendingInspections.set(requestId, (r) => {
           clearTimeout(timer);
-          resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r);
+          resolve(
+            r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r
+          );
         });
-        controller.send('inspect:request', { requestId, pageId, width, ...(revision !== null ? { revision } : {}), ...(opts.targets ? { targets: opts.targets } : {}), ...(opts.focus ? { focus: opts.focus } : {}), ...(opts.scheme ? { scheme: opts.scheme } : {}) });
+        controller.send('inspect:request', {
+          requestId,
+          pageId,
+          width,
+          ...(revision !== null ? { revision } : {}),
+          ...(opts.targets ? { targets: opts.targets } : {}),
+          ...(opts.focus ? { focus: opts.focus } : {}),
+          ...(opts.scheme ? { scheme: opts.scheme } : {})
+        });
       })
       .catch((e: unknown) => {
         // A request that could not be made is answered now, not at the deadline.
@@ -452,7 +601,11 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
  * back what each frame reported. `measure` adds checks and a time budget; `signal` stops waiting for the answer
  * (with no results) and tells the editor to stop the batch, as running out of time does.
  */
-function previewComponents(steps: ComponentPreviewStep[], measure?: ComponentPreviewMeasure, signal?: AbortSignal): Promise<ComponentPreviewResult[]> {
+function previewComponents(
+  steps: ComponentPreviewStep[],
+  measure?: ComponentPreviewMeasure,
+  signal?: AbortSignal
+): Promise<ComponentPreviewResult[]> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return resolve([]);
     const requestId = Math.random().toString(36).slice(2);
@@ -496,7 +649,13 @@ function previewComponents(steps: ComponentPreviewStep[], measure?: ComponentPre
         if (!pendingComponentPreviews.has(requestId)) return;
         if (caughtUp) return controller.send('component-preview:request', { requestId, steps, ...(measure ? { measure } : {}) });
         settle();
-        resolve(steps.map((s): ComponentPreviewResult => ({ state: 'error', error: 'The preview has not caught up with the latest changes.', width: Number.isFinite(s?.width) ? s.width : 1280 })));
+        resolve(
+          steps.map((s): ComponentPreviewResult => ({
+            state: 'error',
+            error: 'The preview has not caught up with the latest changes.',
+            width: Number.isFinite(s?.width) ? s.width : 1280
+          }))
+        );
       },
       () => {
         if (!pendingComponentPreviews.has(requestId)) return;
@@ -596,7 +755,9 @@ const cloudProviders = createCloudProviders();
 const siteOriginOptions = (signal?: AbortSignal) => {
   const send = deadlineFetch ?? fetch;
   const gated: typeof fetch = (input, init) =>
-    !aiFeaturesOn || signal?.aborted ? Promise.reject(Object.assign(new Error(AI_OFF), { name: 'AbortError' })) : send(input, signal ? { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal } : init);
+    !aiFeaturesOn || signal?.aborted
+      ? Promise.reject(Object.assign(new Error(AI_OFF), { name: 'AbortError' }))
+      : send(input, signal ? { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal } : init);
   return { origin: siteOriginOrigin(), auth: siteOriginSession().auth, fetch: gated, onCheck: recordSiteOriginCheck };
 };
 
@@ -639,12 +800,24 @@ const orchestratorDeps = {
       // Locked or unreadable: a new key could not be saved over them either, so it is Settings that helps.
       return { error: errorText(e), repair: 'settings' };
     }
-    if (!key) return { error: `Add your ${provider === 'openai' ? 'OpenAI' : 'Anthropic'} API key in Settings to use the assistant.`, repair: 'key' };
+    if (!key)
+      return {
+        error: `Add your ${provider === 'openai' ? 'OpenAI' : 'Anthropic'} API key in Settings to use the assistant.`,
+        repair: 'key'
+      };
     const model = (want?.provider === provider && want.model) || s.models[provider];
     const made = await cloudProviders.adapter(provider, key.key, model);
     return 'error' in made ? made : { adapter: made.adapter, model, provider };
   }
-} as { adapter: (signal?: AbortSignal, want?: Recipient | null) => Promise<{ adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string } | { error: string; repair?: 'settings' | 'key' }> };
+} as {
+  adapter: (
+    signal?: AbortSignal,
+    want?: Recipient | null
+  ) => Promise<
+    | { adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string }
+    | { error: string; repair?: 'settings' | 'key' }
+  >;
+};
 
 /**
  * The tiers automatic routing may send a request to now (#3866): the free SiteOrigin AI tier while AI features are on;
@@ -653,10 +826,15 @@ const orchestratorDeps = {
  */
 async function routeOptions(): Promise<RouteOptions> {
   const s = (await loadSettings()).settings.ai;
-  if (!aiFeaturesOn || !s.enabled) return offeredTiers({ on: false, local: { model: null, server: null }, frontier: { provider: null, model: null, key: false } });
+  if (!aiFeaturesOn || !s.enabled)
+    return offeredTiers({ on: false, local: { model: null, server: null }, frontier: { provider: null, model: null, key: false } });
   const endpoint = await localEndpoint(s);
   const key = s.frontier ? await getKey(s.frontier).catch(() => null) : null;
-  return offeredTiers({ on: true, local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }, frontier: { provider: s.frontier, model: s.frontier ? s.models[s.frontier] : null, key: !!key } });
+  return offeredTiers({
+    on: true,
+    local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) },
+    frontier: { provider: s.frontier, model: s.frontier ? s.models[s.frontier] : null, key: !!key }
+  });
 }
 
 /**
@@ -735,11 +913,20 @@ let learning: LearningRecorder | null = null;
  */
 async function learnHistory<T>(via: string, act: () => T): Promise<Awaited<T>> {
   const session = learning ? controller.session : null;
-  const steps = (): HistoryStep[] => (session ? session.historyInfo().entries.map((e) => ({ id: e.id, applied: e.applied, ...(e.source === 'ai' && e.runId ? { runId: e.runId } : {}), ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {}) })) : []);
+  const steps = (): HistoryStep[] =>
+    session
+      ? session.historyInfo().entries.map((e) => ({
+          id: e.id,
+          applied: e.applied,
+          ...(e.source === 'ai' && e.runId ? { runId: e.runId } : {}),
+          ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {})
+        }))
+      : [];
   const before = session ? steps() : null;
   const result = await act();
   // A step refused (another one got there first) changed nothing of its own.
-  if (learning && session && before && controller.session === session && (result as { ok?: unknown } | undefined)?.ok !== false) for (const c of historyChanges(before, steps())) learning.recordRun(c.runId, { type: c.type, via });
+  if (learning && session && before && controller.session === session && (result as { ok?: unknown } | undefined)?.ok !== false)
+    for (const c of historyChanges(before, steps())) learning.recordRun(c.runId, { type: c.type, via });
   return result;
 }
 
@@ -760,7 +947,10 @@ const orchestrator = new Orchestrator({
     if (!session) return [];
     const end = perf.span('ai.compile');
     try {
-      return await compileProject(session.state, session.websiteFiles(), { cache: compileCacheFor(session), offload: (files) => compileWorkers.compile(files) });
+      return await compileProject(session.state, session.websiteFiles(), {
+        cache: compileCacheFor(session),
+        offload: (files) => compileWorkers.compile(files)
+      });
     } finally {
       end();
     }
@@ -772,14 +962,23 @@ const orchestrator = new Orchestrator({
   reviewEditions: () => controller.reviewEditions(),
   captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   notes: { list: () => controller.notesForAi(), make: (draft) => controller.noteForAi(draft) },
-  inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
+  inspectComponent: (steps, signal, scheme) =>
+    previewComponents(
+      steps,
+      { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) },
+      signal
+    ),
   checkMotion: async (at, signal) => {
     const session = controller.session;
     if (!win || win.isDestroyed()) return { status: 'unchecked', why: 'The editor is closed.' };
     if (!session) return { status: 'unchecked', why: 'No project is open.' };
     if ('definitionId' in at) {
       // On no page yet: its isolated preview (Component Studio's), once the preview has what the run left.
-      if (!(await controller.previewPublished(session.revision, 10_000)) || signal.aborted) return { status: 'unchecked', why: signal.aborted ? 'The check was called off.' : 'The preview has not caught up with the latest changes.' };
+      if (!(await controller.previewPublished(session.revision, 10_000)) || signal.aborted)
+        return {
+          status: 'unchecked',
+          why: signal.aborted ? 'The check was called off.' : 'The preview has not caught up with the latest changes.'
+        };
       const made = await controller.prepareComponentPreview({ definitionId: at.definitionId });
       const server = controller.previewServerUrl();
       if (!made.ok || !server) {
@@ -798,10 +997,17 @@ const orchestrator = new Orchestrator({
     // Loaded once the preview serves the page as the run left it.
     const ready = await controller.previewRouteReady(page.route, session.revision);
     const server = controller.previewServerUrl();
-    if (!ready || !server || signal.aborted) return { status: 'unchecked', why: signal.aborted ? 'The check was called off.' : 'The preview is not running, or has not caught up with the latest changes.' };
+    if (!ready || !server || signal.aborted)
+      return {
+        status: 'unchecked',
+        why: signal.aborted ? 'The check was called off.' : 'The preview is not running, or has not caught up with the latest changes.'
+      };
     return motionChecker.check(server, page.route, targets, signal);
   },
-  inspectWebsite: (url, opts) => (win && !win.isDestroyed() ? websiteInspector.inspect(url, opts) : Promise.resolve({ ok: false as const, reason: 'stopped' as const, message: 'The editor is closed.' })),
+  inspectWebsite: (url, opts) =>
+    win && !win.isDestroyed()
+      ? websiteInspector.inspect(url, opts)
+      : Promise.resolve({ ok: false as const, reason: 'stopped' as const, message: 'The editor is closed.' }),
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
   shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
@@ -841,11 +1047,18 @@ const readOnlyReason = () => controller.session?.readOnly?.reason ?? null;
  * Send a request to the assistant: the author's from the editor, or a live-session collaborator's (`delegation`,
  * #769), which goes through the same checks and the same test limit on requests, with this computer's provider.
  */
-async function sendAi(text: string, ctx: unknown, conversationId?: string, recipient?: unknown, delegation?: RunDelegation): Promise<{ ok: boolean; runId?: string; message?: string }> {
+async function sendAi(
+  text: string,
+  ctx: unknown,
+  conversationId?: string,
+  recipient?: unknown,
+  delegation?: RunDelegation
+): Promise<{ ok: boolean; runId?: string; message?: string }> {
   perf.mark('ai.send', { mode: (ctx as { mode?: unknown } | null)?.mode === 'ask' ? 'ask' : 'edit' });
   // Refused before it is recorded: with AI off, a message never joins a conversation it can't be answered in.
   if (await aiFeaturesOff()) return { ok: false, message: AI_OFF };
-  if (readOnlyReason() && !((ctx as { mode?: unknown } | null)?.mode === 'ask' && controller.session?.readOnly?.canUnlock)) return { ok: false, message: readOnlyReason()! };
+  if (readOnlyReason() && !((ctx as { mode?: unknown } | null)?.mode === 'ask' && controller.session?.readOnly?.canUnlock))
+    return { ok: false, message: readOnlyReason()! };
   // A test may cap the requests the assistant starts (ai-journal.ts): one past the cap never reaches a model.
   if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
   const sent = await orchestrator.send(text, ctx as ChatContext, conversationId, recipient, delegation);
@@ -878,15 +1091,22 @@ function exportNotesConsent(v: unknown): ExportNotesConsent | undefined {
 function importChoices(v: unknown): ImportChoices | undefined {
   const c = v as { opening?: unknown; files?: unknown; answering?: { runId?: unknown; questionId?: unknown } | null } | null | undefined;
   // An answer's image is never added as an ordinary import, however malformed the rest: no project opening matches ''.
-  if (c && typeof c === 'object' && c.answering !== undefined && (typeof c.opening !== 'string' || !Array.isArray(c.files))) return { opening: '', files: [], answering: { runId: '', questionId: '' } };
+  if (c && typeof c === 'object' && c.answering !== undefined && (typeof c.opening !== 'string' || !Array.isArray(c.files)))
+    return { opening: '', files: [], answering: { runId: '', questionId: '' } };
   if (!c || typeof c.opening !== 'string' || !Array.isArray(c.files)) return undefined;
   const files = c.files.flatMap((f: { path?: unknown; fingerprint?: unknown; webCopy?: unknown }) =>
-    f && typeof f.path === 'string' && typeof f.fingerprint === 'string' ? [{ path: f.path, fingerprint: f.fingerprint, webCopy: f.webCopy === true }] : []
+    f && typeof f.path === 'string' && typeof f.fingerprint === 'string'
+      ? [{ path: f.path, fingerprint: f.fingerprint, webCopy: f.webCopy === true }]
+      : []
   );
   if (c.answering === undefined) return { opening: c.opening, files };
   // A malformed one still names a question, which none matches: the image is never added as an ordinary import.
   const { runId, questionId } = c.answering && typeof c.answering === 'object' ? c.answering : {};
-  return { opening: c.opening, files, answering: typeof runId === 'string' && typeof questionId === 'string' ? { runId, questionId } : { runId: '', questionId: '' } };
+  return {
+    opening: c.opening,
+    files,
+    answering: typeof runId === 'string' && typeof questionId === 'string' ? { runId, questionId } : { runId: '', questionId: '' }
+  };
 }
 // Let a running request finish reverting, and its turn be saved, before the project lock is released.
 controller.onSessionClosing = () => orchestrator.close();
@@ -988,9 +1208,13 @@ function traceWindow(self: BrowserWindow) {
   contents.on('did-start-navigation', (d) => {
     if (!d.isSameDocument) trace('window', `${d.isMainFrame ? 'page' : 'frame'} navigating to ${where(d.url)}`);
   });
-  contents.on('did-frame-navigate', (_e, url, code, status, isMainFrame) => trace('window', `${isMainFrame ? 'page' : 'frame'} at ${where(url)}: ${code} ${status}`));
+  contents.on('did-frame-navigate', (_e, url, code, status, isMainFrame) =>
+    trace('window', `${isMainFrame ? 'page' : 'frame'} at ${where(url)}: ${code} ${status}`)
+  );
   contents.on('did-frame-finish-load', (_e, isMainFrame) => trace('window', `${isMainFrame ? 'page' : 'a frame'} finished loading`));
-  contents.on('did-fail-load', (_e, code, description, url, isMainFrame) => trace('window', `${isMainFrame ? 'page' : 'frame'} failed to load ${where(url)}: ${code} ${description}`));
+  contents.on('did-fail-load', (_e, code, description, url, isMainFrame) =>
+    trace('window', `${isMainFrame ? 'page' : 'frame'} failed to load ${where(url)}: ${code} ${description}`)
+  );
   contents.on('preload-error', (_e, path, error) => trace('window', `preload ${path} failed: ${traced(error)}`));
   contents.on('render-process-gone', (_e, d) => trace('window', `the editor's page ended: ${d.reason} (exit code ${d.exitCode})`));
   self.on('unresponsive', () => trace('window', 'the editor stopped responding'));
@@ -1032,7 +1256,11 @@ function registerIpc() {
   handle('packs:preview', (packId: unknown, file: unknown, release: unknown) => packPreview(packId, file, release));
   // My themes: install a theme from its .sopack file, remove one, and keep the license keys bought themes came with.
   handle('packs:installFile', async () => {
-    const r = await dialog.showOpenDialog(win!, { title: 'Install a theme', properties: ['openFile'], filters: [{ name: 'SiteOrigin theme', extensions: [PACK_FILE_EXTENSION.slice(1)] }] });
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Install a theme',
+      properties: ['openFile'],
+      filters: [{ name: 'SiteOrigin theme', extensions: [PACK_FILE_EXTENSION.slice(1)] }]
+    });
     if (r.canceled || !r.filePaths[0]) return { ok: false as const, message: '', canceled: true };
     return themeChanges(async () => {
       // The catalogue as the installs queued before this one left it.
@@ -1043,7 +1271,8 @@ function registerIpc() {
       const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
         // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
-        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null)
+        inUse: (id) =>
+          controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null
       });
       if (done.ok) await reloadPacks();
       return done;
@@ -1062,7 +1291,9 @@ function registerIpc() {
   // Settings → Themes: load the development theme folders again after a rebuild (#3781), queued with installs and removals.
   handle('packs:reloadDev', () => themeChanges(reloadDevThemes));
   handle('packs:licenses', () => listLicenses(app.getPath('userData')));
-  handle('packs:addLicense', (key: unknown) => (typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a license key.' }));
+  handle('packs:addLicense', (key: unknown) =>
+    typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a license key.' }
+  );
   handle('packs:removeLicense', (id: unknown) => (typeof id === 'string' ? removeLicense(app.getPath('userData'), id) : undefined));
   handle('packs:store', async () => OFFLINE_STORE.catalogue([]));
   handle('app:getSettings', async () => (await loadSettings()).settings);
@@ -1096,7 +1327,10 @@ function registerIpc() {
     // Withdrawing permission ends work in progress at once, which would otherwise keep sending to that server. The
     // work may have started on a remote server before the address in use changed, so the address is not checked.
     // Nor is the provider: another may have been chosen while that work runs.
-    if (aiOff || (before.local.allowRemote === true && patch.ai?.local && 'allowRemote' in patch.ai.local && patch.ai.local.allowRemote !== true)) {
+    if (
+      aiOff ||
+      (before.local.allowRemote === true && patch.ai?.local && 'allowRemote' in patch.ai.local && patch.ai.local.allowRemote !== true)
+    ) {
       orchestrator.stop();
       fixAbort?.abort();
       for (const test of testAborts) test.abort();
@@ -1208,7 +1442,12 @@ function registerIpc() {
   handle('projects:close', () => controller.closeProject());
   handle('projects:duplicate', (opts?: unknown) => {
     const o = (opts ?? {}) as { name?: unknown; parentDir?: unknown; opening?: unknown; mode?: unknown };
-    if (typeof o.name !== 'string' || typeof o.parentDir !== 'string' || typeof o.opening !== 'string' || (o.mode !== 'copy' && o.mode !== 'fresh'))
+    if (
+      typeof o.name !== 'string' ||
+      typeof o.parentDir !== 'string' ||
+      typeof o.opening !== 'string' ||
+      (o.mode !== 'copy' && o.mode !== 'fresh')
+    )
       return { ok: false, field: 'form', message: 'The project could not be copied: no name or folder was given.' };
     return controller.duplicate({ name: o.name, parentDir: o.parentDir, opening: o.opening, mode: o.mode });
   });
@@ -1217,10 +1456,14 @@ function registerIpc() {
   // the session it is for, so one meant for a session that has ended reaches no other.
   handle('live:start', (opts: unknown) => controller.live.start(opts));
   handle('live:stop', (run: unknown) => controller.live.stop(run));
-  handle('live:admit', (run: unknown, guestId: unknown, role: unknown, guestExpiresAt?: unknown) => controller.live.admit(run, guestId, role, guestExpiresAt ?? null));
+  handle('live:admit', (run: unknown, guestId: unknown, role: unknown, guestExpiresAt?: unknown) =>
+    controller.live.admit(run, guestId, role, guestExpiresAt ?? null)
+  );
   handle('live:decline', (run: unknown, guestId: unknown) => controller.live.decline(run, guestId));
   handle('live:setRole', (run: unknown, guestId: unknown, role: unknown) => controller.live.setRole(run, guestId, role));
-  handle('live:setGuestExpiry', (run: unknown, guestId: unknown, guestExpiresAt: unknown) => controller.live.setGuestExpiry(run, guestId, guestExpiresAt));
+  handle('live:setGuestExpiry', (run: unknown, guestId: unknown, guestExpiresAt: unknown) =>
+    controller.live.setGuestExpiry(run, guestId, guestExpiresAt)
+  );
   handle('live:kick', (run: unknown, guestId: unknown) => controller.live.kick(run, guestId));
   handle('live:setLocked', (run: unknown, locked: unknown) => controller.live.setLocked(run, locked));
   handle('live:setGuestNotes', (run: unknown, allowed: unknown) => controller.live.setGuestNotes(run, allowed));
@@ -1244,9 +1487,15 @@ function registerIpc() {
   handle('remote:ai', (joinId: unknown) => controller.remote.ai(joinId));
   // A guest's own AI features off (#3385) send nothing to the host's AI either.
   // One turned off while the host was taking it is stopped as soon as the host names it (LiveGuestManager.stopOwnAi).
-  handle('remote:aiSend', async (joinId: unknown, text: unknown, context: unknown) => ((await aiFeaturesOff()) ? { ok: false, message: AI_OFF } : controller.remote.aiSend(joinId, text, context)));
+  handle('remote:aiSend', async (joinId: unknown, text: unknown, context: unknown) =>
+    (await aiFeaturesOff()) ? { ok: false, message: AI_OFF } : controller.remote.aiSend(joinId, text, context)
+  );
   handle('remote:aiStop', (joinId: unknown, runId: unknown) => controller.remote.aiStop(joinId, runId));
-  handle('remote:aiAnswer', async (joinId: unknown, runId: unknown, questionId: unknown, answer: unknown) => !(await aiFeaturesOff()) && controller.remote.aiAnswer(joinId, runId, questionId, answer));
+  handle(
+    'remote:aiAnswer',
+    async (joinId: unknown, runId: unknown, questionId: unknown, answer: unknown) =>
+      !(await aiFeaturesOff()) && controller.remote.aiAnswer(joinId, runId, questionId, answer)
+  );
   handle('remote:notes', (joinId: unknown) => controller.remote.notes(joinId));
   handle('remote:addNote', (joinId: unknown, draft: unknown) => controller.remote.addNote(joinId, draft));
   handle('remote:resolveNote', (joinId: unknown, id: unknown, resolved: unknown) => controller.remote.resolveNote(joinId, id, resolved));
@@ -1268,14 +1517,18 @@ function registerIpc() {
   handle('project:keepPage', (opening: unknown, frame: unknown) => controller.keepPage(opening, frame));
   handle('project:keepPlace', (opening: unknown, frame: unknown, place: unknown) => controller.keepPlace(opening, frame, place));
   handle('project:starterPicture', (opening: unknown, frame: unknown) => controller.starterPicture(opening, frame));
-  handle('project:previewRouteReady', (route, revision) => typeof route === 'string' && typeof revision === 'number' ? controller.previewRouteReady(route, revision) : false);
+  handle('project:previewRouteReady', (route, revision) =>
+    typeof route === 'string' && typeof revision === 'number' ? controller.previewRouteReady(route, revision) : false
+  );
   handle('project:warmPreviewRoute', (route) => (typeof route === 'string' ? controller.warmPreviewRoute(route) : undefined));
   // One node, or several siblings copied together (the session checks they are siblings on that page).
-  const nodeIds = (v: unknown): v is string | string[] => typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string'));
+  const nodeIds = (v: unknown): v is string | string[] =>
+    typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string'));
   // Each Copy, of content or of a component, replaces what the app's clipboard held once its project has taken it, in
   // the order the Copies were asked for (app-clipboard.ts).
   handle('project:copy', (pageId: unknown, nodeId: unknown, rev: unknown, key: unknown) => {
-    if (!(typeof pageId === 'string' && nodeIds(nodeId) && typeof rev === 'number' && typeof key === 'string')) return { ok: false, message: 'Nothing to copy.' };
+    if (!(typeof pageId === 'string' && nodeIds(nodeId) && typeof rev === 'number' && typeof key === 'string'))
+      return { ok: false, message: 'Nothing to copy.' };
     const from = controller.copiedFrom(key);
     return appClipboard.copy(
       () => controller.copy(pageId, nodeId, rev, key),
@@ -1295,14 +1548,26 @@ function registerIpc() {
   // A copied component pasted into another project (#3475): only the copy the editor named, while the app still holds it.
   handle('project:pasteComponent', (copyId: unknown, place: unknown, opening: unknown, revision: unknown, again: unknown) => {
     const at = readInsertPlace(place);
-    if (typeof copyId !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'Nothing to paste.' };
-    const beside = again && typeof again === 'object' && typeof (again as { definitionId?: unknown }).definitionId === 'string' ? readInsertPlace((again as { place?: unknown }).place) : null;
+    if (typeof copyId !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision))
+      return { ok: false, message: 'Nothing to paste.' };
+    const beside =
+      again && typeof again === 'object' && typeof (again as { definitionId?: unknown }).definitionId === 'string'
+        ? readInsertPlace((again as { place?: unknown }).place)
+        : null;
     // The other place is in the same tree: where it goes decides nothing of what lands.
-    if (again !== undefined && (!beside || beside.owner.kind !== at.owner.kind || beside.owner.id !== at.owner.id)) return { ok: false, message: 'Nothing to paste.' };
+    if (again !== undefined && (!beside || beside.owner.kind !== at.owner.kind || beside.owner.id !== at.owner.id))
+      return { ok: false, message: 'Nothing to paste.' };
     const rev = revision as number;
     const held = appClipboard.component(copyId);
-    if (!held) return { ok: false, gone: true, message: 'Nothing was pasted. Something else has been copied since. Paste again to paste it.' };
-    return controller.pasteComponent(held, at, opening, rev, beside ? { definitionId: (again as { definitionId: string }).definitionId, place: beside } : undefined);
+    if (!held)
+      return { ok: false, gone: true, message: 'Nothing was pasted. Something else has been copied since. Paste again to paste it.' };
+    return controller.pasteComponent(
+      held,
+      at,
+      opening,
+      rev,
+      beside ? { definitionId: (again as { definitionId: string }).definitionId, place: beside } : undefined
+    );
   });
   // The focused field's own Undo and Redo (in the editor, a dialog or the preview frame): the renderer sends
   // these only when a text field owns history; project history goes through project:undo and project:redo.
@@ -1312,29 +1577,53 @@ function registerIpc() {
   handle('edit:plainText', () => clipboard.readText());
   handle('edit:pasteAndMatchStyle', () => win?.webContents.pasteAndMatchStyle());
   // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
-  const aiHolds = (direction: 'undo' | 'redo') => ({ ok: false, revision: controller.session?.revision ?? 0, error: { code: 'BUSY' as const, message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true } });
+  const aiHolds = (direction: 'undo' | 'redo') => ({
+    ok: false,
+    revision: controller.session?.revision ?? 0,
+    error: { code: 'BUSY' as const, message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true }
+  });
   // A guest's step goes back only as the author confirmed it: the opening, and the step's id and revision (#2192).
   const confirmedUndo = (v: unknown): { workspaceKey: string; entryId: string; revision: number } | undefined => {
     const o = v as Record<string, unknown> | null;
-    return !!o && typeof o === 'object' && typeof o.workspaceKey === 'string' && typeof o.entryId === 'string' && Number.isInteger(o.revision) ? { workspaceKey: o.workspaceKey, entryId: o.entryId, revision: o.revision as number } : undefined;
+    return !!o &&
+      typeof o === 'object' &&
+      typeof o.workspaceKey === 'string' &&
+      typeof o.entryId === 'string' &&
+      Number.isInteger(o.revision)
+      ? { workspaceKey: o.workspaceKey, entryId: o.entryId, revision: o.revision as number }
+      : undefined;
   };
-  handle('project:undo', (confirmed?: unknown) => (controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.undo(confirmedUndo(confirmed)))));
+  handle('project:undo', (confirmed?: unknown) =>
+    controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.undo(confirmedUndo(confirmed)))
+  );
   handle('project:undoEntry', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string'
       ? learnHistory('history', () => controller.undoEntry(entryId, key))
-      : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false } }
+      : {
+          ok: false,
+          revision: controller.session?.revision ?? 0,
+          error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false }
+        }
   );
   handle('project:reviewAiTurn', (entryId: unknown, key: unknown) =>
-    typeof entryId === 'string' && typeof key === 'string' ? controller.reviewAiTurn(entryId, key) : { ok: false, message: 'Nothing to review.' }
+    typeof entryId === 'string' && typeof key === 'string'
+      ? controller.reviewAiTurn(entryId, key)
+      : { ok: false, message: 'Nothing to review.' }
   );
   handle('project:aiTurnCaptures', (entryId: unknown, key: unknown) =>
-    typeof entryId === 'string' && typeof key === 'string' ? controller.aiTurnCaptures(entryId, key) : { state: 'unavailable', message: 'Nothing to show.' }
+    typeof entryId === 'string' && typeof key === 'string'
+      ? controller.aiTurnCaptures(entryId, key)
+      : { state: 'unavailable', message: 'Nothing to show.' }
   );
   handle('project:revertAiTurn', (entryId: unknown, expected: unknown, key: unknown) => {
     const { revision, history } = (expected ?? {}) as { revision?: unknown; history?: unknown };
     return typeof entryId === 'string' && typeof key === 'string' && Number.isInteger(revision) && typeof history === 'string'
       ? learnHistory('review', () => controller.revertAiTurn(entryId, { revision: revision as number, history }, key))
-      : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false } };
+      : {
+          ok: false,
+          revision: controller.session?.revision ?? 0,
+          error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false }
+        };
   });
   handle('project:redo', () => (controller.aiBusy() ? aiHolds('redo') : learnHistory('redo', () => controller.session?.redo())));
   // What History showed: the revision it stood at and how many changes the step takes.
@@ -1345,11 +1634,18 @@ function registerIpc() {
   handle('project:stepHistory', (entryId: unknown, direction: unknown, expected: unknown, key: unknown) =>
     typeof entryId === 'string' && (direction === 'undo' || direction === 'redo') && shown(expected) && typeof key === 'string'
       ? learnHistory('history', () => controller.stepHistory(entryId, direction, expected, key))
-      : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to step to.', recoverable: false } }
+      : {
+          ok: false,
+          revision: controller.session?.revision ?? 0,
+          error: { code: 'INVALID_ARGUMENT', message: 'Nothing to step to.', recoverable: false }
+        }
   );
-  const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' || only === 'video' || only === 'audio' ? only : undefined);
+  const kindOf = (only: unknown) =>
+    only === 'image' || only === 'font' || only === 'document' || only === 'video' || only === 'audio' ? only : undefined;
   const pathList = (paths: unknown) => (Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : undefined);
-  handle('project:reviewImport', (paths?: unknown, only?: unknown, single?: unknown) => controller.reviewImport(pathList(paths), kindOf(only), single === true));
+  handle('project:reviewImport', (paths?: unknown, only?: unknown, single?: unknown) =>
+    controller.reviewImport(pathList(paths), kindOf(only), single === true)
+  );
   handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => {
     const files = pathList(paths);
     // A pasted picture being imported stays on disk until the importer has read it, whatever happens to the editor.
@@ -1359,9 +1655,13 @@ function registerIpc() {
   handle('project:stagePastedImages', (files: unknown) => pastedImages.stage(files));
   handle('project:releasePastedImages', (batch: unknown) => pastedImages.release(batch));
   // Pictures imported by their web address in Assets (#3283): downloaded where the importer reads them, until released.
-  handle('project:downloadImages', (batch: unknown, urls: unknown) => pastedImages.fill(batch, (dir, signal) => downloadUrlImages(urls, dir, signal)));
+  handle('project:downloadImages', (batch: unknown, urls: unknown) =>
+    pastedImages.fill(batch, (dir, signal) => downloadUrlImages(urls, dir, signal))
+  );
   // The file is always one the author chose in the app's own chooser.
-  handle('project:exportComponent', (id: unknown) => (typeof id === 'string' ? controller.exportComponent(id) : { ok: false, message: 'That component is no longer in this project.' }));
+  handle('project:exportComponent', (id: unknown) =>
+    typeof id === 'string' ? controller.exportComponent(id) : { ok: false, message: 'That component is no longer in this project.' }
+  );
   handle('project:importComponent', () => controller.importComponent());
   // The personal component library (#372): files the main process names, in its own folder.
   handle('project:savedComponents', (opening: unknown) => (typeof opening === 'string' ? controller.savedComponents(opening) : []));
@@ -1370,17 +1670,26 @@ function registerIpc() {
       ? controller.saveComponentToLibrary(id, opening, undefined, replaces)
       : { ok: false, message: 'That component is no longer in this project.' }
   );
-  handle('project:removeSavedComponent', (id: unknown, digest: unknown) => controller.removeSavedComponent(String(id ?? ''), String(digest ?? '')));
-  handle('project:savedComponentThumb', (id: unknown, thumb: unknown) => (typeof id === 'string' && typeof thumb === 'string' ? controller.savedComponentThumb(id, thumb) : null));
+  handle('project:removeSavedComponent', (id: unknown, digest: unknown) =>
+    controller.removeSavedComponent(String(id ?? ''), String(digest ?? ''))
+  );
+  handle('project:savedComponentThumb', (id: unknown, thumb: unknown) =>
+    typeof id === 'string' && typeof thumb === 'string' ? controller.savedComponentThumb(id, thumb) : null
+  );
   handle('project:renameSavedComponent', (id: unknown, digest: unknown, name: unknown) =>
-    typeof id === 'string' && typeof digest === 'string' && typeof name === 'string' ? controller.renameSavedComponent(id, digest, name) : { ok: false, changed: true, message: 'That component is no longer in your library.' }
+    typeof id === 'string' && typeof digest === 'string' && typeof name === 'string'
+      ? controller.renameSavedComponent(id, digest, name)
+      : { ok: false, changed: true, message: 'That component is no longer in your library.' }
   );
   handle('project:exportSavedComponent', (id: unknown, digest: unknown) =>
-    typeof id === 'string' && typeof digest === 'string' ? controller.exportSavedComponent(id, digest) : { ok: false, changed: true, message: 'That component is no longer in your library.' }
+    typeof id === 'string' && typeof digest === 'string'
+      ? controller.exportSavedComponent(id, digest)
+      : { ok: false, changed: true, message: 'That component is no longer in your library.' }
   );
   handle('project:insertSavedComponent', (id: unknown, digest: unknown, place: unknown, opening: unknown, revision: unknown) => {
     const at = readInsertPlace(place);
-    if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };
+    if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision))
+      return { ok: false, message: 'That place can’t take a component.' };
     return controller.insertSavedComponent(id, digest, at, opening, revision as number);
   });
   // Import (#3695): a file or folder dropped on it (its path on this computer) or chosen in its chooser for one. A null
@@ -1392,68 +1701,127 @@ function registerIpc() {
     const path = typeof from?.path === 'string' && isAbsolute(from.path) && !from.path.includes('\0') ? from.path : null;
     const choose = from?.choose === 'file' || from?.choose === 'folder' ? from.choose : null;
     // One source, never both; the site's pages are no collection's.
-    const into = !t || (t.collectionId !== null && typeof t.collectionId !== 'string') || (t.pages === true && t.collectionId !== null) ? null : t;
-    if (!into || (!!from && Object.hasOwn(from, 'path') && Object.hasOwn(from, 'choose')) || (!path && !choose)) return { ok: false, message: 'That can’t be imported from here. Drop a file or folder from this computer, or choose one.' };
-    return controller.reviewContentImport(String(opening ?? ''), { collectionId: into.collectionId as string | null, ...(into.pages === true ? { pages: true } : {}) }, path ? { path } : { choose: choose! }, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined);
+    const into =
+      !t || (t.collectionId !== null && typeof t.collectionId !== 'string') || (t.pages === true && t.collectionId !== null) ? null : t;
+    if (!into || (!!from && Object.hasOwn(from, 'path') && Object.hasOwn(from, 'choose')) || (!path && !choose))
+      return { ok: false, message: 'That can’t be imported from here. Drop a file or folder from this computer, or choose one.' };
+    return controller.reviewContentImport(
+      String(opening ?? ''),
+      { collectionId: into.collectionId as string | null, ...(into.pages === true ? { pages: true } : {}) },
+      path ? { path } : { choose: choose! },
+      typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined
+    );
   });
   // A site of a network's backup Import offered (#3710), by the choice's ID and the site's blog ID: the controller takes
   // only one it offered.
   handle('project:chooseImportSite', (opening: unknown, choiceId: unknown, siteId: unknown, requestId: unknown) =>
     typeof siteId !== 'string' || !/^[1-9]\d{0,18}$/.test(siteId)
       ? { ok: false, message: 'That site can’t be imported. Choose Import… again.' }
-      : controller.chooseImportSite(String(opening ?? ''), String(choiceId ?? ''), siteId, typeof requestId === 'string' && requestId.length > 0 && requestId.length <= 100 ? requestId : undefined)
+      : controller.chooseImportSite(
+          String(opening ?? ''),
+          String(choiceId ?? ''),
+          siteId,
+          typeof requestId === 'string' && requestId.length > 0 && requestId.length <= 100 ? requestId : undefined
+        )
   );
   // A backup's password (#3709), for the backup Import asked about by `id`, and nothing else: never traced or kept.
   handle('project:unlockBackup', (opening: unknown, id: unknown, password: unknown, requestId: unknown) =>
     typeof password !== 'string' || !password || password.length > 4096
       ? { ok: false, message: 'Enter the backup’s password.' }
-      : controller.unlockBackup(String(opening ?? ''), String(id ?? ''), password, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined)
-  );
-  handle('project:forgetBackupPassword', (id: unknown) => controller.forgetBackupPassword(String(id ?? '')));
-  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown, customFields: unknown, choices: unknown) =>
-    // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
-    // way of importing whose offer it takes, and nothing else (#2131).
-    !(Array.isArray(postTypes) && postTypes.length <= 100 && postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t)))
-      ? { ok: false, message: 'Those post types can’t be imported.' }
-      : // The custom fields ticked (#3879) by their meta keys, all of them well formed, or none given.
-        customFields !== undefined && !(Array.isArray(customFields) && customFields.length <= 1000 && customFields.every((k) => typeof k === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(k)))
-        ? { ok: false, message: 'Those custom fields can’t be imported.' }
-        : controller.refreshPostImport(
-          String(id ?? ''),
+      : controller.unlockBackup(
           String(opening ?? ''),
-          [...new Set(postTypes as string[])],
-          download === 'skip' || download === 'update' ? download : undefined,
-          intoHome === true,
-          // The starter pages imported pages take the place of (#3097), each by the ID the page is imported as and the starter
-          // page's: the plan offers no other.
-          Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k)))].slice(0, 1000) : [],
-          // The controller takes those the review offered. Left out, the review's own stay chosen.
-          Array.isArray(customFields) ? [...new Set(customFields as string[])] : undefined,
-          postImportChoices(choices)
+          String(id ?? ''),
+          password,
+          typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined
         )
   );
+  handle('project:forgetBackupPassword', (id: unknown) => controller.forgetBackupPassword(String(id ?? '')));
+  handle(
+    'project:refreshPostImport',
+    (
+      id: unknown,
+      opening: unknown,
+      postTypes: unknown,
+      download: unknown,
+      intoHome: unknown,
+      replaceStarter: unknown,
+      customFields: unknown,
+      choices: unknown
+    ) =>
+      // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
+      // way of importing whose offer it takes, and nothing else (#2131).
+      !(
+        Array.isArray(postTypes) &&
+        postTypes.length <= 100 &&
+        postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t))
+      )
+        ? { ok: false, message: 'Those post types can’t be imported.' }
+        : // The custom fields ticked (#3879) by their meta keys, all of them well formed, or none given.
+          customFields !== undefined &&
+            !(
+              Array.isArray(customFields) &&
+              customFields.length <= 1000 &&
+              customFields.every((k) => typeof k === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(k))
+            )
+          ? { ok: false, message: 'Those custom fields can’t be imported.' }
+          : controller.refreshPostImport(
+              String(id ?? ''),
+              String(opening ?? ''),
+              [...new Set(postTypes as string[])],
+              download === 'skip' || download === 'update' ? download : undefined,
+              intoHome === true,
+              // The starter pages imported pages take the place of (#3097), each by the ID the page is imported as and the starter
+              // page's: the plan offers no other.
+              Array.isArray(replaceStarter)
+                ? [
+                    ...new Set(
+                      replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k))
+                    )
+                  ].slice(0, 1000)
+                : [],
+              // The controller takes those the review offered. Left out, the review's own stay chosen.
+              Array.isArray(customFields) ? [...new Set(customFields as string[])] : undefined,
+              postImportChoices(choices)
+            )
+  );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown, choices: unknown) =>
-    controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip', postImportChoices(choices))
+    controller.commitPostImport(
+      String(id ?? ''),
+      String(opening ?? ''),
+      addToNavigation === true,
+      existing === 'update' ? 'update' : 'skip',
+      postImportChoices(choices)
+    )
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
   handle('project:stopPostRead', (requestId: unknown) => controller.stopPostRead(String(requestId ?? '')));
   // A collection out to a spreadsheet (#1917); its records come in through Import.
   handle('project:exportCollectionCsv', (opening: unknown, collectionId: unknown) =>
-    typeof opening === 'string' && typeof collectionId === 'string' ? controller.exportCollectionCsv(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+    typeof opening === 'string' && typeof collectionId === 'string'
+      ? controller.exportCollectionCsv(opening, collectionId)
+      : { ok: false, message: 'That collection is no longer in the project.' }
   );
-  handle('project:fontFile', (assetId: unknown, opening: unknown) => (typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null));
+  handle('project:fontFile', (assetId: unknown, opening: unknown) =>
+    typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null
+  );
   // The font library (#1916): the editor names a family; the main process alone decides which files and hosts that means.
   const libraryRef = (r: unknown): LibraryFontRef | null => {
     const ref = r && typeof r === 'object' ? (r as { source?: unknown; id?: unknown }) : null;
-    return ref && (ref.source === 'bundled' || ref.source === 'fontsource') && typeof ref.id === 'string' ? { source: ref.source, id: ref.id } : null;
+    return ref && (ref.source === 'bundled' || ref.source === 'fontsource') && typeof ref.id === 'string'
+      ? { source: ref.source, id: ref.id }
+      : null;
   };
   handle('project:addLibraryFont', (ref: unknown, opening: unknown) => {
     const r = libraryRef(ref);
-    return r && typeof opening === 'string' ? controller.addLibraryFont(r, opening) : { ok: false, message: 'That font is not in the font library.' };
+    return r && typeof opening === 'string'
+      ? controller.addLibraryFont(r, opening)
+      : { ok: false, message: 'That font is not in the font library.' };
   });
   handle('project:fontLibraryPreview', (ref: unknown, text: unknown) => {
     const r = libraryRef(ref);
-    return r ? controller.fontLibraryPreview(r, typeof text === 'string' ? text.slice(0, 200) : '') : { ok: false, message: 'That font is not in the font library.' };
+    return r
+      ? controller.fontLibraryPreview(r, typeof text === 'string' ? text.slice(0, 200) : '')
+      : { ok: false, message: 'That font is not in the font library.' };
   });
   handle('project:fontsourceFamilies', () => controller.fontsourceFamilies());
   handle('project:importThemeSamples', (packId: unknown, mediaIds: unknown) =>
@@ -1462,48 +1830,95 @@ function registerIpc() {
       : { ok: false, message: 'Those are not sample pictures of an installed theme.' }
   );
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.
-  const sourceDraft = (d: unknown): SourceSettingsDraft | null => (d && typeof d === 'object' && !Array.isArray(d) && typeof (d as SourceSettingsDraft).sourceId === 'string' && typeof (d as SourceSettingsDraft).name === 'string' ? (d as SourceSettingsDraft) : null);
+  const sourceDraft = (d: unknown): SourceSettingsDraft | null =>
+    d &&
+    typeof d === 'object' &&
+    !Array.isArray(d) &&
+    typeof (d as SourceSettingsDraft).sourceId === 'string' &&
+    typeof (d as SourceSettingsDraft).name === 'string'
+      ? (d as SourceSettingsDraft)
+      : null;
   handle('project:testSource', (draft: unknown, opening: unknown) => {
     const d = sourceDraft(draft);
-    return d && typeof opening === 'string' ? controller.testSource(d, opening) : { ok: false, message: 'Those settings cannot be tested.' };
+    return d && typeof opening === 'string'
+      ? controller.testSource(d, opening)
+      : { ok: false, message: 'Those settings cannot be tested.' };
   });
   handle('project:saveSource', (draft: unknown, opening: unknown, base: unknown) => {
     const d = sourceDraft(draft);
-    return d && typeof opening === 'string' && (typeof base === 'string' || base === null || base === undefined) ? controller.saveSource(d, opening, base ?? null) : { ok: false, message: 'Those settings cannot be saved.' };
+    return d && typeof opening === 'string' && (typeof base === 'string' || base === null || base === undefined)
+      ? controller.saveSource(d, opening, base ?? null)
+      : { ok: false, message: 'Those settings cannot be saved.' };
   });
-  handle('project:syncSource', (sourceId: unknown, opening: unknown) => (typeof sourceId === 'string' && typeof opening === 'string' ? controller.syncSource(sourceId, opening) : { ok: false, message: 'There is no such source.' }));
+  handle('project:syncSource', (sourceId: unknown, opening: unknown) =>
+    typeof sourceId === 'string' && typeof opening === 'string'
+      ? controller.syncSource(sourceId, opening)
+      : { ok: false, message: 'There is no such source.' }
+  );
   handle('project:sourceSecretNames', (opening: unknown) => (typeof opening === 'string' ? controller.sourceSecretNames(opening) : []));
   handle('project:setSourceSecret', (name: unknown, value: unknown, opening: unknown) =>
-    typeof name === 'string' && (typeof value === 'string' || value === null) && typeof opening === 'string' ? controller.setSourceSecret(name, value, opening) : { ok: false, message: 'That secret cannot be saved.' }
+    typeof name === 'string' && (typeof value === 'string' || value === null) && typeof opening === 'string'
+      ? controller.setSourceSecret(name, value, opening)
+      : { ok: false, message: 'That secret cannot be saved.' }
   );
-  handle('project:sourceSecretLinks', (opening: unknown) => (typeof opening === 'string' ? controller.sourceSecretLinks(opening) : { links: [], variables: null }));
+  handle('project:sourceSecretLinks', (opening: unknown) =>
+    typeof opening === 'string' ? controller.sourceSecretLinks(opening) : { links: [], variables: null }
+  );
   handle('project:linkSourceSecret', (name: unknown, env: unknown, opening: unknown) =>
-    typeof name === 'string' && (typeof env === 'string' || env === null) && typeof opening === 'string' ? controller.linkSourceSecret(name, env, opening) : { ok: false, message: 'That secret cannot be linked.' }
+    typeof name === 'string' && (typeof env === 'string' || env === null) && typeof opening === 'string'
+      ? controller.linkSourceSecret(name, env, opening)
+      : { ok: false, message: 'That secret cannot be linked.' }
   );
   handle('project:webCopyPlan', (assetId: unknown) => (typeof assetId === 'string' ? controller.webCopyPlan(assetId) : null));
   handle('project:makeWebCopy', (assetId: unknown, opts: unknown) => {
     const o = (opts ?? {}) as { replace?: unknown; opening?: unknown };
-    return typeof assetId === 'string' && typeof o.opening === 'string' ? controller.makeWebCopy(assetId, { replace: o.replace === true, opening: o.opening }) : { ok: false };
+    return typeof assetId === 'string' && typeof o.opening === 'string'
+      ? controller.makeWebCopy(assetId, { replace: o.replace === true, opening: o.opening })
+      : { ok: false };
   });
   handle('project:editImage', (assetId: unknown, opts: unknown) => {
     const o = (opts ?? {}) as { edit?: unknown; expected?: { hash?: unknown; edit?: unknown; source?: unknown } | null; opening?: unknown };
     const edit = parseImageEdit(o.edit);
-    const expected = o.expected && typeof o.expected === 'object' ? { hash: o.expected.hash, edit: parseImageEdit(o.expected.edit), source: o.expected.source } : null;
-    if (typeof assetId !== 'string' || typeof o.opening !== 'string' || edit === undefined || !expected || typeof expected.hash !== 'string' || expected.edit === undefined || typeof expected.source !== 'string') return { ok: false };
-    return controller.editImage(assetId, { edit, expected: { hash: expected.hash, edit: expected.edit, source: expected.source }, opening: o.opening });
+    const expected =
+      o.expected && typeof o.expected === 'object'
+        ? { hash: o.expected.hash, edit: parseImageEdit(o.expected.edit), source: o.expected.source }
+        : null;
+    if (
+      typeof assetId !== 'string' ||
+      typeof o.opening !== 'string' ||
+      edit === undefined ||
+      !expected ||
+      typeof expected.hash !== 'string' ||
+      expected.edit === undefined ||
+      typeof expected.source !== 'string'
+    )
+      return { ok: false };
+    return controller.editImage(assetId, {
+      edit,
+      expected: { hash: expected.hash, edit: expected.edit, source: expected.source },
+      opening: o.opening
+    });
   });
   handle('project:locateEditSource', (assetId: unknown, expected: unknown) => {
     const e = (expected ?? {}) as { file?: unknown; hash?: unknown };
-    return typeof assetId === 'string' && typeof e.file === 'string' && typeof e.hash === 'string' ? controller.locateEditSource(assetId, { file: e.file, hash: e.hash }) : { ok: false };
+    return typeof assetId === 'string' && typeof e.file === 'string' && typeof e.hash === 'string'
+      ? controller.locateEditSource(assetId, { file: e.file, hash: e.hash })
+      : { ok: false };
   });
   handle('project:photoMetadata', (assetId: unknown) => (typeof assetId === 'string' ? controller.photoMetadata(assetId) : null));
-  handle('project:locateAsset', (assetId: string, path?: string) => controller.locateAsset(String(assetId), typeof path === 'string' && path ? path : undefined));
+  handle('project:locateAsset', (assetId: string, path?: string) =>
+    controller.locateAsset(String(assetId), typeof path === 'string' && path ? path : undefined)
+  );
   handle('project:regenerateAssetCopies', (assetId: string) => controller.regenerateAssetCopies(String(assetId)));
   // The project's own API endpoints and their environment (#1481): the controller checks the opening and Developer mode.
   handle('project:listEndpoints', (opening: unknown) => controller.listEndpoints(opening));
   handle('project:readEndpoint', (file: unknown, opening: unknown) => controller.readEndpoint(file, opening));
-  handle('project:saveEndpoint', (file: unknown, text: unknown, hash: unknown, opening: unknown) => controller.saveEndpoint(file, text, hash, opening));
-  handle('project:createEndpoint', (route: unknown, language: unknown, opening: unknown) => controller.createEndpoint(route, language, opening));
+  handle('project:saveEndpoint', (file: unknown, text: unknown, hash: unknown, opening: unknown) =>
+    controller.saveEndpoint(file, text, hash, opening)
+  );
+  handle('project:createEndpoint', (route: unknown, language: unknown, opening: unknown) =>
+    controller.createEndpoint(route, language, opening)
+  );
   handle('project:deleteEndpoint', (file: unknown, hash: unknown, opening: unknown) => controller.deleteEndpoint(file, hash, opening));
   handle('project:staticExportEndpoints', (opening: unknown) => controller.staticExportEndpoints(opening));
   handle('project:publicEnv', (opening: unknown) => controller.publicEnv(opening));
@@ -1528,7 +1943,8 @@ function registerIpc() {
   // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk.
   handle('project:checkEndpoint', (text: unknown, language: unknown, declared: unknown) => {
     // Text larger than an endpoint may be is refused as it is saved: it is not parsed here.
-    if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_ENDPOINT_BYTES || (language !== 'ts' && language !== 'js')) return { diagnostics: [] };
+    if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_ENDPOINT_BYTES || (language !== 'ts' && language !== 'js'))
+      return { diagnostics: [] };
     const names = Array.isArray(declared) ? declared.filter((n): n is string => typeof n === 'string').slice(0, MAX_ENV_NAMES) : null;
     return { diagnostics: endpointDiagnostics(language, text, names) };
   });
@@ -1538,125 +1954,232 @@ function registerIpc() {
   );
   // Saved versions (issue 260).
   handle('project:saveVersion', (name: unknown, key: unknown) =>
-    typeof name === 'string' && typeof key === 'string' ? controller.saveVersion(name, key) : { ok: false, message: 'Give the version a name.' }
+    typeof name === 'string' && typeof key === 'string'
+      ? controller.saveVersion(name, key)
+      : { ok: false, message: 'Give the version a name.' }
   );
   handle('project:reviewVersion', (id: unknown, key: unknown) =>
-    typeof id === 'string' && typeof key === 'string' ? controller.reviewVersion(id, key) : { ok: false, message: 'That saved version is no longer there.' }
+    typeof id === 'string' && typeof key === 'string'
+      ? controller.reviewVersion(id, key)
+      : { ok: false, message: 'That saved version is no longer there.' }
   );
   const paths = (v: unknown): v is string[] => Array.isArray(v) && v.every((f) => typeof f === 'string');
   handle('project:restoreVersion', (id: unknown, revision: unknown, reviewed: unknown, key: unknown) => {
     const r = reviewed as { files?: unknown; replaced?: unknown; others?: unknown } | null;
-    return typeof id === 'string' && Number.isInteger(revision) && r && paths(r.files) && paths(r.replaced) && (r.others === undefined || paths(r.others)) && typeof key === 'string'
-      ? controller.restoreVersion(id, revision as number, { files: r.files, replaced: r.replaced, ...(r.others ? { others: r.others } : {}) }, key)
+    return typeof id === 'string' &&
+      Number.isInteger(revision) &&
+      r &&
+      paths(r.files) &&
+      paths(r.replaced) &&
+      (r.others === undefined || paths(r.others)) &&
+      typeof key === 'string'
+      ? controller.restoreVersion(
+          id,
+          revision as number,
+          { files: r.files, replaced: r.replaced, ...(r.others ? { others: r.others } : {}) },
+          key
+        )
       : { ok: false, message: 'That saved version is no longer there.' };
   });
   handle('project:renameVersion', (id: unknown, name: unknown, key: unknown) =>
-    typeof id === 'string' && typeof name === 'string' && typeof key === 'string' ? controller.renameVersion(id, name, key) : { ok: false, message: 'Give the version a name.' }
+    typeof id === 'string' && typeof name === 'string' && typeof key === 'string'
+      ? controller.renameVersion(id, name, key)
+      : { ok: false, message: 'Give the version a name.' }
   );
   handle('project:pinVersion', (id: unknown, pinned: unknown, key: unknown) =>
-    typeof id === 'string' && typeof pinned === 'boolean' && typeof key === 'string' ? controller.pinVersion(id, pinned, key) : { ok: false, message: 'That saved version is no longer there.' }
+    typeof id === 'string' && typeof pinned === 'boolean' && typeof key === 'string'
+      ? controller.pinVersion(id, pinned, key)
+      : { ok: false, message: 'That saved version is no longer there.' }
   );
   handle('project:deleteVersion', (id: unknown, key: unknown) =>
-    typeof id === 'string' && typeof key === 'string' ? controller.deleteVersion(id, key) : { ok: false, message: 'That saved version is no longer there.' }
+    typeof id === 'string' && typeof key === 'string'
+      ? controller.deleteVersion(id, key)
+      : { ok: false, message: 'That saved version is no longer there.' }
   );
   // Export builds from the project folder and needs the writer lock (spec 20).
   // A malformed choice of what goes out is refused, never read as the complete project (#2140).
   handle('project:exportSource', (format?: unknown, notes?: unknown, options?: unknown) => {
     const opts = sourceExportOptions(options);
     if (!opts) return { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
-    return readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes), opts);
+    return readOnlyReason()
+      ? { ok: false, message: readOnlyReason(), warnings: [] }
+      : controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes), opts);
   });
   handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown, options?: unknown) =>
     readOnlyReason()
       ? { ok: false, message: readOnlyReason(), warnings: [] }
-      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined, typeof id === 'string' ? id : undefined, { cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true })
+      : controller.exportStatic(
+          format === 'zip' ? 'zip' : 'folder',
+          Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined,
+          typeof id === 'string' ? id : undefined,
+          {
+            cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true
+          }
+        )
   );
   // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
   handle('project:stopExport', (id: unknown) => controller.stopExport(id));
   // Publishing straight to a hosting provider (#2492). A token comes from the editor only to connect, and never goes back.
   // Choosing the target and publishing write to the project, so they need the writer lock, as an export does.
   handle('project:hostingStatus', () => controller.hostingStatus());
-  handle('project:hostingConnect', (provider: unknown, token: unknown, replace?: unknown) => controller.hostingConnect(provider, token, replace));
+  handle('project:hostingConnect', (provider: unknown, token: unknown, replace?: unknown) =>
+    controller.hostingConnect(provider, token, replace)
+  );
   handle('project:hostingDisconnect', (provider: unknown, connectionId?: unknown) => controller.hostingDisconnect(provider, connectionId));
-  handle('project:hostingConnectionUsers', (provider: unknown, connectionId: unknown) => controller.hostingConnectionUsers(provider, connectionId));
+  handle('project:hostingConnectionUsers', (provider: unknown, connectionId: unknown) =>
+    controller.hostingConnectionUsers(provider, connectionId)
+  );
   handle('project:hostingSignIn', (provider: unknown, request?: unknown) => controller.hostingSignIn(provider, request));
   handle('project:hostingSignInCancel', () => controller.hostingSignInCancel());
   handle('project:hostingListSites', (provider: unknown, connectionId?: unknown) => controller.hostingListSites(provider, connectionId));
-  handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind, connectionId));
+  handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown) =>
+    controller.hostingCreateSite(provider, accountId, name, kind, connectionId)
+  );
   handle('project:hostingBinding', (mode: unknown) => controller.hostingBinding(mode));
-  handle('project:hostingSetBinding', (target: unknown, options?: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target, options)));
+  handle('project:hostingSetBinding', (target: unknown, options?: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target, options)
+  );
   handle('project:hostingProductionUrl', (bindingId: unknown) => controller.hostingProductionUrl(undefined, bindingId));
   handle('project:hostingVisitorAccess', (mode: unknown, bindingId: unknown) => controller.hostingVisitorAccess(mode, bindingId));
   // A web server folder (#2659): its password or key comes from the editor only here, and never goes back.
-  handle('project:hostingSetWebServer', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetWebServer(request)));
+  handle('project:hostingSetWebServer', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetWebServer(request)
+  );
   // Its folders, to choose one (#2660): read-only on the server, but signed in with the password the editor gives.
-  handle('project:hostingBrowseWebServer', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingBrowseWebServer(request)));
-  handle('project:hostingTrustServer', (bindingId: unknown, fingerprint: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingTrustServer(bindingId, fingerprint)));
-  handle('project:hostingConfirmWebServerApp', (bindingId: unknown, setup: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingConfirmWebServerApp(bindingId, setup)));
-  handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
+  handle('project:hostingBrowseWebServer', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingBrowseWebServer(request)
+  );
+  handle('project:hostingTrustServer', (bindingId: unknown, fingerprint: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingTrustServer(bindingId, fingerprint)
+  );
+  handle('project:hostingConfirmWebServerApp', (bindingId: unknown, setup: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingConfirmWebServerApp(bindingId, setup)
+  );
+  handle('project:hostingPublish', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)
+  );
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
-  handle('project:hostingDiscardPreview', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingDiscardPreview(request)));
+  handle('project:hostingDiscardPreview', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingDiscardPreview(request)
+  );
   // A web server's Node.js app that didn't answer as the release published (#3340): restarted, and checked again.
-  handle('project:hostingRestartApp', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRestartApp(request)));
+  handle('project:hostingRestartApp', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRestartApp(request)
+  );
   // A target's earlier deployments (#3880), and one put back live in place of what it serves: checked, and recorded.
   handle('project:hostingDeployments', (bindingId: unknown) => controller.hostingDeployments(bindingId));
-  handle('project:hostingRollback', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRollback(request)));
+  handle('project:hostingRollback', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRollback(request)
+  );
   // What the target serves now (#2656), after an upload whose outcome was unknown: recorded when it is that publish.
-  handle('project:hostingCheckLive', (bindingId: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckLive(bindingId)));
+  handle('project:hostingCheckLive', (bindingId: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckLive(bindingId)
+  );
   // Where the project published to from the folder it was in before (#2654), and the author's yes to keep publishing there.
   handle('project:publishingFormer', () => controller.publishingFormer());
-  handle('project:publishingAdopt', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.publishingAdopt(request)));
+  handle('project:publishingAdopt', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.publishingAdopt(request)
+  );
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
-  handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
-  handle('project:hostingRemoveEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveEnv(request)));
+  handle('project:hostingSetEnv', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)
+  );
+  handle('project:hostingRemoveEnv', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveEnv(request)
+  );
   // The author's own domains on the target (#2645): listed by anyone, changed only by the editor holding the project. A
   // check is a change too: Netlify adds a domain waiting for its TXT record again when it is asked after it.
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));
   handle('project:hostingDnsManager', (names: unknown) => controller.hostingDnsManager(names));
-  handle('project:hostingAddDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingAddDomain(request)));
-  handle('project:hostingCheckDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckDomain(request)));
+  handle('project:hostingAddDomain', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingAddDomain(request)
+  );
+  handle('project:hostingCheckDomain', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckDomain(request)
+  );
   handle('project:hostingDomainDns', (request: unknown) => controller.hostingDomainDns(request));
-  handle('project:hostingRemoveDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveDomain(request)));
+  handle('project:hostingRemoveDomain', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveDomain(request)
+  );
   // Publishing to a Git repository over HTTPS (#2289). A token comes from the editor only to connect, and never goes back.
   // Checking only reads (the host's branches and the project's publications), so a project open read-only can be checked.
   handle('project:gitRemoteStatus', () => controller.gitRemoteStatus());
-  handle('project:gitRemoteConnect', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemoteConnect(request)));
-  handle('project:gitRemoteDisconnect', () => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemoteDisconnect()));
+  handle('project:gitRemoteConnect', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemoteConnect(request)
+  );
+  handle('project:gitRemoteDisconnect', () =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemoteDisconnect()
+  );
   handle('project:gitRemoteCheck', (bindingId: unknown) => controller.gitRemoteCheck(bindingId));
-  handle('project:gitRemotePublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePublish(request)));
-  handle('project:gitRemotePull', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePull(request)));
+  handle('project:gitRemotePublish', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePublish(request)
+  );
+  handle('project:gitRemotePull', (request: unknown) =>
+    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePull(request)
+  );
   handle('project:gitRemoteCancel', () => controller.gitRemoteCancel());
   // Who the user publishes as (#2662): kept in the app's settings for every project, so a project open read-only can show it too.
   handle('project:gitPublicationAuthor', () => controller.gitPublicationAuthor());
   handle('project:gitSetPublicationAuthor', (author: unknown) => controller.gitSetPublicationAuthor(author));
   // Checking a delivered website's pages again only reads the folder it was delivered to.
-  handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
+  handle('project:recheckExportPages', (id?: unknown) =>
+    typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }
+  );
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;
   // saving one as its offline sheet only reads the project.
   handle('project:reviewEditions', () => controller.reviewEditions());
   handle('project:captureReviewEdition', (request: unknown) => {
     if (readOnlyReason()) return { ok: false, message: readOnlyReason() };
-    const r = request && typeof request === 'object' ? (request as { routes?: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown }) : {};
-    return controller.captureReviewEdition({ routes: r.routes, ...(r.widths === undefined ? {} : { widths: r.widths }), ...(r.id === undefined ? {} : { id: r.id }), ...(r.drafts === undefined ? {} : { drafts: r.drafts }), ...(r.draftEntries === undefined ? {} : { draftEntries: r.draftEntries }), ...(r.round === undefined ? {} : { round: r.round }), ...(r.note === undefined ? {} : { note: r.note }) });
+    const r =
+      request && typeof request === 'object'
+        ? (request as {
+            routes?: unknown;
+            widths?: unknown;
+            id?: unknown;
+            drafts?: unknown;
+            draftEntries?: unknown;
+            round?: unknown;
+            note?: unknown;
+          })
+        : {};
+    return controller.captureReviewEdition({
+      routes: r.routes,
+      ...(r.widths === undefined ? {} : { widths: r.widths }),
+      ...(r.id === undefined ? {} : { id: r.id }),
+      ...(r.drafts === undefined ? {} : { drafts: r.drafts }),
+      ...(r.draftEntries === undefined ? {} : { draftEntries: r.draftEntries }),
+      ...(r.round === undefined ? {} : { round: r.round }),
+      ...(r.note === undefined ? {} : { note: r.note })
+    });
   });
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));
   handle('project:exportReviewSheet', (editionId: unknown) => controller.exportReviewSheet(editionId));
-  handle('project:deleteReviewEdition', (editionId: unknown, opening: unknown) => (readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)));
+  handle('project:deleteReviewEdition', (editionId: unknown, opening: unknown) =>
+    readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)
+  );
   handle('project:retryPreview', (attempt?: unknown) => controller.retryPreview(attempt));
   handle('project:prepareComponentPreview', (spec: unknown) => controller.prepareComponentPreview(spec));
   handle('project:releaseComponentPreview', (key: unknown) => controller.releaseComponentPreview(key));
-  handle('project:componentThumb', (definitionId: unknown, opening: unknown, have?: unknown, variants?: unknown) => controller.componentThumb(definitionId, opening, have, variants));
+  handle('project:componentThumb', (definitionId: unknown, opening: unknown, have?: unknown, variants?: unknown) =>
+    controller.componentThumb(definitionId, opening, have, variants)
+  );
   handle('project:repairDependencies', () => controller.repairDependencies());
   handle('project:packages', () => controller.projectPackages());
   handle('project:changePackage', (change: unknown, opening: unknown) => controller.changeProjectPackage(change, opening));
   handle('project:readSource', (id: unknown) => controller.readSource(id));
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
   handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));
-  handle('project:saveCodeFile', (opening: string, path: string, text: string, expectedHash: string) => controller.saveCodeFile(opening, path, text, expectedHash));
+  handle('project:saveCodeFile', (opening: string, path: string, text: string, expectedHash: string) =>
+    controller.saveCodeFile(opening, path, text, expectedHash)
+  );
   handle('project:createCodeFile', (opening: unknown, path: unknown) => controller.createCodeFile(opening, path));
-  handle('project:renameCodeFile', (opening: unknown, from: unknown, to: unknown, expectedHash: unknown) => controller.renameCodeFile(opening, from, to, expectedHash));
-  handle('project:deleteCodeFile', (opening: unknown, path: unknown, expectedHash: unknown) => controller.deleteCodeFile(opening, path, expectedHash));
+  handle('project:renameCodeFile', (opening: unknown, from: unknown, to: unknown, expectedHash: unknown) =>
+    controller.renameCodeFile(opening, from, to, expectedHash)
+  );
+  handle('project:deleteCodeFile', (opening: unknown, path: unknown, expectedHash: unknown) =>
+    controller.deleteCodeFile(opening, path, expectedHash)
+  );
   handle('project:openInEditor', (opening: string, target: unknown) => controller.openInEditor(opening, target));
   handle('project:runCheck', (opening: string, task: unknown) => controller.runProjectCheck(opening, task));
   handle('project:stopCheck', (opening: string, runId: string) => controller.stopProjectCheck(opening, runId));
@@ -1664,13 +2187,25 @@ function registerIpc() {
   handle('project:previewLog', (opening: string, since: number) => controller.previewLog(opening, since));
   handle('project:generatedSource', (kind: unknown, id: unknown) => controller.generatedSource(kind, id));
   handle('project:restoreGenerated', (p: unknown) => controller.restoreGenerated(p));
-  handle('project:resolveConflict', (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }) => controller.resolveConflict(p, choice, opts && typeof opts === 'object' ? opts : undefined));
-  handle('project:compareConflict', (p: unknown) => (typeof p === 'string' ? controller.compareConflict(p) : { ok: false, message: 'That file is no longer in conflict.' }));
+  handle('project:resolveConflict', (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }) =>
+    controller.resolveConflict(p, choice, opts && typeof opts === 'object' ? opts : undefined)
+  );
+  handle('project:compareConflict', (p: unknown) =>
+    typeof p === 'string' ? controller.compareConflict(p) : { ok: false, message: 'That file is no longer in conflict.' }
+  );
   handle('project:compareCloudCopy', (p: unknown) => controller.compareCloudCopy(p));
-  handle('project:resolveCloudCopy', (p: unknown, choice: unknown, opts?: { expect?: unknown; opening?: unknown }) => controller.resolveCloudCopy(p, choice, opts && typeof opts === 'object' ? opts : undefined));
-  handle('project:readSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.readSavedCopy(id) : { ok: false, message: 'That saved copy is no longer listed.' }));
-  handle('project:dismissSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.dismissSavedCopy(id) : { ok: false, message: 'That saved copy is no longer listed.' }));
-  handle('project:restoreSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.restoreSavedCopy(id) : { ok: false, message: 'That saved copy can’t be put back on the list.' }));
+  handle('project:resolveCloudCopy', (p: unknown, choice: unknown, opts?: { expect?: unknown; opening?: unknown }) =>
+    controller.resolveCloudCopy(p, choice, opts && typeof opts === 'object' ? opts : undefined)
+  );
+  handle('project:readSavedCopy', (id: unknown) =>
+    typeof id === 'string' ? controller.readSavedCopy(id) : { ok: false, message: 'That saved copy is no longer listed.' }
+  );
+  handle('project:dismissSavedCopy', (id: unknown) =>
+    typeof id === 'string' ? controller.dismissSavedCopy(id) : { ok: false, message: 'That saved copy is no longer listed.' }
+  );
+  handle('project:restoreSavedCopy', (id: unknown) =>
+    typeof id === 'string' ? controller.restoreSavedCopy(id) : { ok: false, message: 'That saved copy can’t be put back on the list.' }
+  );
   handle('project:unlock', () => controller.unlock());
   handle('project:setEditingMode', (opening: unknown, mode: unknown) => controller.setEditingMode(opening, mode));
   handle('project:setPublishPostsLive', (opening: unknown, on: unknown) => controller.setPublishPostsLive(opening, on));
@@ -1680,14 +2215,23 @@ function registerIpc() {
   handle('project:dropDraft', (opening: unknown, id: unknown, upTo: unknown) => controller.dropDraft(opening, id, upTo));
   handle('project:validateSource', async (source: string, manifest?: unknown) => {
     // The slots and parts the code declares by itself, as saving it declares them, so a slot it shows is checked.
-    const contract: Pick<ComponentDefinition, 'kind' | 'parts' | 'slots'> = { kind: 'code', parts: { root: { nodeId: 'root', label: 'Root' } } };
+    const contract: Pick<ComponentDefinition, 'kind' | 'parts' | 'slots'> = {
+      kind: 'code',
+      parts: { root: { nodeId: 'root', label: 'Root' } }
+    };
     const names = await codeContractNames(String(source));
     if (names) declareCodeNames(contract, names);
     // The properties being edited (or the component's own) and its axes, which a user's code is warned against.
     const given = manifest && typeof manifest === 'object' ? (manifest as SourceManifest) : {};
     const state = controller.session?.state;
-    const def = typeof given.definitionId === 'string' && state && Object.hasOwn(state.components, given.definitionId) ? state.components[given.definitionId] : undefined;
-    const draft = given.properties && typeof given.properties === 'object' && !Array.isArray(given.properties) ? (given.properties as Record<string, unknown>) : undefined;
+    const def =
+      typeof given.definitionId === 'string' && state && Object.hasOwn(state.components, given.definitionId)
+        ? state.components[given.definitionId]
+        : undefined;
+    const draft =
+      given.properties && typeof given.properties === 'object' && !Array.isArray(given.properties)
+        ? (given.properties as Record<string, unknown>)
+        : undefined;
     // The draft as saving would store it, its defaults filled in; one saving would refuse is checked as it stands.
     let properties = draft ? (draft as ComponentDefinition['properties']) : def?.properties;
     if (draft && state)
@@ -1696,31 +2240,56 @@ function registerIpc() {
       } catch {
         // Saving refuses the draft and says why; the code is still held to what the draft names.
       }
-    const held = properties ? { manifest: { properties, variantAxes: def?.variantAxes, designFile: !!(state && def && designCalled(state, def)) } } : {};
+    const held = properties
+      ? { manifest: { properties, variantAxes: def?.variantAxes, designFile: !!(state && def && designCalled(state, def)) } }
+      : {};
     // Every project file it imports must be there: compiling it alone never notices one missing.
     const session = controller.session;
-    const modules = session ? { modules: session.draftModules(String(source), typeof given.definitionId === 'string' ? given.definitionId : undefined) } : {};
+    const modules = session
+      ? { modules: session.draftModules(String(source), typeof given.definitionId === 'string' ? given.definitionId : undefined) }
+      : {};
     // The npm packages the project declares, which a developer's code may import (#1480).
     const packages = session ? { packages: await session.declaredPackages() } : {};
-    const problems = await checkSvelteSource(String(source), { contract, ...held, ...modules, ...packages, ...(state ? { tokens: projectTokenVars(state) } : {}) });
+    const problems = await checkSvelteSource(String(source), {
+      contract,
+      ...held,
+      ...modules,
+      ...packages,
+      ...(state ? { tokens: projectTokenVars(state) } : {})
+    });
     const errors = problems.filter((p) => p.severity === 'error');
     // What the code takes from $props(), so the editor can declare its properties from it.
-    const props = await codePropsTaken(String(source), { variantAxes: def?.variantAxes, designFile: !!(state && def && designCalled(state, def)) });
-    return { ok: errors.length === 0, errors: errors.map((e) => (e.line ? `Line ${e.line}: ` : '') + e.message), diagnostics: problems, props };
+    const props = await codePropsTaken(String(source), {
+      variantAxes: def?.variantAxes,
+      designFile: !!(state && def && designCalled(state, def))
+    });
+    return {
+      ok: errors.length === 0,
+      errors: errors.map((e) => (e.line ? `Line ${e.line}: ` : '') + e.message),
+      diagnostics: problems,
+      props
+    };
   });
   // Save's last step: resolves once the project's queued writes are on disk, saying whether they all got there.
   handle('project:flush', (opening?: unknown) => controller.flush(typeof opening === 'string' ? opening : undefined));
   // Text typed and not saved yet (#3838): kept in the app's own data folder for the project open, read back by the
   // editor that opens it next (after a crash, or the app killed).
-  const draftCopies = createDraftCopies({ root: () => join(app.getPath('userData'), 'editor-drafts'), project: (opening) => controller.draftCopyProject(opening) });
+  const draftCopies = createDraftCopies({
+    root: () => join(app.getPath('userData'), 'editor-drafts'),
+    project: (opening) => controller.draftCopyProject(opening)
+  });
   handle('project:draftCopies', (opening: unknown) => draftCopies.list(opening));
-  handle('project:keepDraftCopies', (opening: unknown, token: unknown, seq: unknown, copies: unknown) => draftCopies.keep(opening, token, seq, copies));
+  handle('project:keepDraftCopies', (opening: unknown, token: unknown, seq: unknown, copies: unknown) =>
+    draftCopies.keep(opening, token, seq, copies)
+  );
   // Development-only hooks used by the end-to-end tests in place of native save dialogs.
   if (!app.isPackaged) {
     handle('test:exportStatic', (dest: string, format?: unknown) => controller.buildStaticTo(dest, format === 'zip' ? 'zip' : 'folder'));
     handle('test:exportSource', (dest: string, format?: unknown, options?: unknown) => {
       const opts = sourceExportOptions(options);
-      return opts ? controller.exportSourceTo(dest, format === 'zip' ? 'zip' : 'folder', undefined, opts) : { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
+      return opts
+        ? controller.exportSourceTo(dest, format === 'zip' ? 'zip' : 'folder', undefined, opts)
+        : { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
     });
     // The publication history (#1154) has no window of its own yet: the export script prepares one to build it.
     handle('test:preparePublication', () => controller.preparePublication());
@@ -1729,7 +2298,9 @@ function registerIpc() {
     handle('test:thumbCaptures', () => controller.thumbs.captures);
     handle('test:exportComponent', (id: unknown, dest: unknown) => controller.exportComponent(String(id), String(dest)));
     handle('test:importComponent', (path: unknown, update: unknown) => controller.importComponent(String(path), update === true));
-    handle('test:inspectLayout', (pageId: unknown, width: unknown) => inspectLayout(String(pageId), Number.isFinite(width) ? Math.min(4000, Math.max(200, Math.round(width as number))) : 390));
+    handle('test:inspectLayout', (pageId: unknown, width: unknown) =>
+      inspectLayout(String(pageId), Number.isFinite(width) ? Math.min(4000, Math.max(200, Math.round(width as number))) : 390)
+    );
   }
   handle('ai:providers', () => providerStatuses());
   handle('ai:setKey', async (p: unknown, key: unknown) => {
@@ -1744,7 +2315,8 @@ function registerIpc() {
     if (typed.length > 1000 || custom.length > 200) return { ok: false, message: 'That key or model ID is too long.' };
     if (p === 'siteorigin') {
       // The free tier has no key and one model: a test sends one short message, with no project content.
-      if (typed || (custom && custom !== SITEORIGIN_AI_MODEL.id)) return { ok: false, message: 'SiteOrigin AI needs no key and serves one model.' };
+      if (typed || (custom && custom !== SITEORIGIN_AI_MODEL.id))
+        return { ok: false, message: 'SiteOrigin AI needs no key and serves one model.' };
       const abort = admitAi(cloudTestAborts);
       if (!abort) return { ok: false, message: AI_OFF };
       try {
@@ -1767,9 +2339,13 @@ function registerIpc() {
         const epoch = localCheckEpoch();
         const endpoint = await localEndpoint();
         const record = localCheckRecorder(endpoint, epoch);
-        const r = await testLocal({ ...endpoint, apiKey: typed || endpoint.apiKey, model: custom || endpoint.model }, { signal: abort.signal });
+        const r = await testLocal(
+          { ...endpoint, apiKey: typed || endpoint.apiKey, model: custom || endpoint.model },
+          { signal: abort.signal }
+        );
         // A typed key is not saved yet, so what it showed is not the saved setup's; a stopped test showed nothing.
-        if (!typed && !custom && !abort.signal.aborted) record(r.ok ? { ok: true } : { ok: false, stage: r.stage ?? 'server', message: r.message }, r.model);
+        if (!typed && !custom && !abort.signal.aborted)
+          record(r.ok ? { ok: true } : { ok: false, stage: r.stage ?? 'server', message: r.message }, r.model);
         return r;
       } finally {
         testAborts.delete(abort);
@@ -1790,7 +2366,10 @@ function registerIpc() {
       if (!key) return { ok: false, message: 'No API key is set.' };
       const model = custom || (await loadSettings()).settings.ai.models[p];
       const send = deadlineFetch ?? fetch;
-      const stoppable: typeof fetch = (input, init) => (abort.signal.aborted || !aiFeaturesOn ? Promise.reject(new Error(AI_OFF)) : send(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal }));
+      const stoppable: typeof fetch = (input, init) =>
+        abort.signal.aborted || !aiFeaturesOn
+          ? Promise.reject(new Error(AI_OFF))
+          : send(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal });
       if (abort.signal.aborted) return { ok: false, message: AI_OFF };
       const r = await cloudProviders.test(p, key, model, { fetch: stoppable });
       if (abort.signal.aborted) return { ok: false, message: AI_OFF };
@@ -1818,7 +2397,10 @@ function registerIpc() {
       if (aiJournal && !aiJournal.admit()) return { result: { ok: false, message: AI_TURNS_SPENT } };
       const model = custom || (await loadSettings()).settings.ai.models[p];
       const send = deadlineFetch ?? fetch;
-      const stoppable: typeof fetch = (input, init) => (abort.signal.aborted || !aiFeaturesOn ? Promise.reject(new Error(AI_OFF)) : send(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal }));
+      const stoppable: typeof fetch = (input, init) =>
+        abort.signal.aborted || !aiFeaturesOn
+          ? Promise.reject(new Error(AI_OFF))
+          : send(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal });
       const result = await cloudProviders.test(p, key, model, { fetch: stoppable });
       if (abort.signal.aborted) return { result: { ok: false, message: AI_OFF } };
       if (!result.ok) return { result };
@@ -1826,7 +2408,13 @@ function registerIpc() {
         await setKey(p, key);
       } catch (e) {
         // Saved keys that are locked say how to unlock them; anything else is the file system's own words.
-        return { result: { ok: false, reason: 'save', message: e instanceof CredentialsLockedError ? `Your saved keys are locked. ${e.message}` : errorText(e) } };
+        return {
+          result: {
+            ok: false,
+            reason: 'save',
+            message: e instanceof CredentialsLockedError ? `Your saved keys are locked. ${e.message}` : errorText(e)
+          }
+        };
       }
       await recordKeyCheck(p, model, key, result);
       return { result, providers: await providerStatuses() };
@@ -1885,13 +2473,15 @@ function registerIpc() {
   });
   // Renamed or deleted only in the opening of the project the author did it in; a read-only view changes neither.
   handle('ai:renameConversation', (id: string, title: unknown, key?: string) => {
-    if (typeof key !== 'string' || key !== controller.openingKey) throw new Error('The project changed, so the conversation was not renamed.');
+    if (typeof key !== 'string' || key !== controller.openingKey)
+      throw new Error('The project changed, so the conversation was not renamed.');
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
     return orchestrator.renameConversation(id, title);
   });
   handle('ai:deleteConversation', async (id: string, key?: string) => {
-    if (typeof key !== 'string' || key !== controller.openingKey) throw new Error('The project changed, so the conversation was not deleted.');
+    if (typeof key !== 'string' || key !== controller.openingKey)
+      throw new Error('The project changed, so the conversation was not deleted.');
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
     // Its unsent message goes first, while this opening is current: it never outlives the conversation, even if the
@@ -1913,14 +2503,19 @@ function registerIpc() {
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
   // Text files to attach to a message (#1925): only those the chooser returned are read.
   handle('ai:chooseTextFiles', async () => {
-    const r = await dialog.showOpenDialog(win!, { title: 'Attach text files', properties: ['openFile', 'multiSelections'], filters: TEXT_FILE_FILTERS });
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Attach text files',
+      properties: ['openFile', 'multiSelections'],
+      filters: TEXT_FILE_FILTERS
+    });
     return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
   });
   // A copy of a file a turn made (#1926), found by its conversation and ID, saved where the author chooses; only in the
   // opening it was asked from. Saving reads the project, so a read-only view can save one too.
   handle('ai:saveGeneratedFile', async (conversationId: unknown, fileId: unknown, key?: unknown) => {
     const session = controller.session;
-    if (typeof key !== 'string' || key !== controller.openingKey || !session) return { ok: false, message: 'The project changed, so the file was not saved.' };
+    if (typeof key !== 'string' || key !== controller.openingKey || !session)
+      return { ok: false, message: 'The project changed, so the file was not saved.' };
     return saveGeneratedFile({
       find: () => orchestrator.generatedFile(conversationId, fileId),
       choose: async (options) => {
@@ -1933,7 +2528,10 @@ function registerIpc() {
       stillOpen: () => controller.openingKey === key && controller.session === session,
       write: async (path, data, fresh) => {
         const open = () => controller.openingKey === key && controller.session === session;
-        if (!fresh) return (await atomicWrite(path, data, { beforeReplace: async () => open(), retryCheck: async () => open() })) ? 'written' : 'closed';
+        if (!fresh)
+          return (await atomicWrite(path, data, { beforeReplace: async () => open(), retryCheck: async () => open() }))
+            ? 'written'
+            : 'closed';
         if (!open()) return 'closed';
         let handle: Awaited<ReturnType<typeof fsOpen>>;
         try {
@@ -1956,10 +2554,14 @@ function registerIpc() {
       saved: (path) => controller.allowReveal(path)
     });
   });
-  handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));
+  handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) =>
+    sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient)
+  );
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
   handle('ai:stop', (runId?: unknown) => (typeof runId === 'string' ? orchestrator.stopRun(runId) : orchestrator.stop()));
-  handle('ai:answer', (runId: string, questionId: string, answer: string | { assetId: string }) => orchestrator.answer(runId, questionId, answer));
+  handle('ai:answer', (runId: string, questionId: string, answer: string | { assetId: string }) =>
+    orchestrator.answer(runId, questionId, answer)
+  );
   handle('ai:undoTurn', (runId: string) => learnHistory('chat', () => orchestrator.undoTurn(runId)));
   handle('ai:fixCode', async (source: string, definitionId?: unknown) => {
     if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
@@ -1970,23 +2572,47 @@ function registerIpc() {
     try {
       // The assistant's policy allows no npm package (#1480): a fix of code that uses one, itself or through a project
       // component it imports, could only pass by dropping it, so the developer fixes it instead.
-      const used = await packagesUsed(String(source), controller.session ? componentSources(controller.session.state.components) : undefined);
+      const used = await packagesUsed(
+        String(source),
+        controller.session ? componentSources(controller.session.state.components) : undefined
+      );
       if (abort.signal.aborted) return { ok: false, cancelled: true, message: 'Canceled' };
-      if (used.length) return { ok: false, message: `The assistant can’t fix code that imports npm packages (${used.map((n) => `“${n}”`).join(', ')}), so fix these problems by hand.` };
+      if (used.length)
+        return {
+          ok: false,
+          message: `The assistant can’t fix code that imports npm packages (${used.map((n) => `“${n}”`).join(', ')}), so fix these problems by hand.`
+        };
       const ad = await orchestratorAdapter(abort.signal);
       if (abort.signal.aborted) return { ok: false, cancelled: true, message: 'Canceled' };
       if ('error' in ad) return { ok: false, message: ad.error };
       // The repaired code is written by the assistant, so it must pass the assistant's stricter policy, and so
       // must the project components it imports.
       const session = controller.session;
-      const check = (src: string) => checkSvelteSource(src, { strict: true, siteApi: true, resolve: session ? componentSources(session.state.components) : undefined, ...(session ? { tokens: projectTokenVars(session.state), modules: session.draftModules(src, typeof definitionId === 'string' ? definitionId : undefined) } : {}) });
+      const check = (src: string) =>
+        checkSvelteSource(src, {
+          strict: true,
+          siteApi: true,
+          resolve: session ? componentSources(session.state.components) : undefined,
+          ...(session
+            ? {
+                tokens: projectTokenVars(session.state),
+                modules: session.draftModules(src, typeof definitionId === 'string' ? definitionId : undefined)
+              }
+            : {})
+        });
       // Learning mode keeps each fix as a conversation of its own: the code editor's, in no chat.
       const recorder = learning;
       if (!recorder) return await fixComponentSource(ad.adapter, ad.model, String(source), check, abort.signal);
       const fixId = newId('fix');
       const learn = (record: ChatRecord) => recorder.record(fixId, record);
       learn({ type: 'fix', call: 'fixer', provider: ad.provider, model: ad.model, source: String(source) });
-      const result = await fixComponentSource(recordedAdapter(ad.adapter, learn, { call: 'fixer', provider: ad.provider }), ad.model, String(source), check, abort.signal);
+      const result = await fixComponentSource(
+        recordedAdapter(ad.adapter, learn, { call: 'fixer', provider: ad.provider }),
+        ad.model,
+        String(source),
+        check,
+        abort.signal
+      );
       learn({ type: 'outcome', call: 'fixer', result });
       return result;
     } finally {
@@ -2005,7 +2631,13 @@ function registerIpc() {
   // The editor's timing marks, written beside the main process's own: registered only while marks are on.
   if (perf.on)
     ipcMain.on('perf:record', (event, record: unknown) => {
-      if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
+      if (
+        !win ||
+        event.sender !== win.webContents ||
+        event.senderFrame !== win.webContents.mainFrame ||
+        !isEditorUrl(event.senderFrame.url)
+      )
+        return;
       perf.take(record, { proc: 'renderer', pid: event.sender.getOSProcessId() });
     });
   ipcMain.on('lifecycle:result', (event, requestId: string, answer: LeaveAnswer) => {
@@ -2015,11 +2647,20 @@ function registerIpc() {
   // The editor shows its screen and listens for File menu commands: one waiting for it is sent now.
   // The editor's own steps, for the trace (src/renderer/src/lib/trace.ts): from its page only, as short text.
   ipcMain.on('app:trace', (event, area: unknown, message: unknown) => {
-    if (!tracing() || !win || event.sender !== win.webContents || !event.senderFrame || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
+    if (
+      !tracing() ||
+      !win ||
+      event.sender !== win.webContents ||
+      !event.senderFrame ||
+      event.senderFrame !== win.webContents.mainFrame ||
+      !isEditorUrl(event.senderFrame.url)
+    )
+      return;
     if (typeof area === 'string' && typeof message === 'string') trace(`editor ${area.slice(0, 40)}`, message.slice(0, 1500));
   });
   ipcMain.on('menu:ready', (event) => {
-    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
+    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url))
+      return;
     menuCommands.ready(win);
   });
   ipcMain.on('menu:received', (event, id: unknown) => {
@@ -2027,7 +2668,14 @@ function registerIpc() {
     if (typeof id === 'number') menuCommands.received(id);
   });
   ipcMain.on('menu:view-state', (event, raw: unknown) => {
-    if (!win || event.sender !== win.webContents || !event.senderFrame || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
+    if (
+      !win ||
+      event.sender !== win.webContents ||
+      !event.senderFrame ||
+      event.senderFrame !== win.webContents.mainFrame ||
+      !isEditorUrl(event.senderFrame.url)
+    )
+      return;
     if (raw === null) {
       if (cachedViewState?.win === win) cachedViewState = null;
       updateViewMenu();
@@ -2182,7 +2830,8 @@ async function createWindow() {
     if (input.type !== 'keyDown') return;
     const chord = { key: input.key, code: input.code, meta: input.meta, ctrl: input.control, shift: input.shift, alt: input.alt };
     // Edit with AI's key is no editor shortcut while AI features are off (#3385): it goes where it was pressed.
-    if (forwardsKey(chord, aiFeaturesOn ? currentShortcuts().askAi : '', process.platform === 'darwin')) controller.send('input:key', chord);
+    if (forwardsKey(chord, aiFeaturesOn ? currentShortcuts().askAi : '', process.platform === 'darwin'))
+      controller.send('input:key', chord);
     // F10 opens the application menu where the menu button stands in for a menu bar, as it opens a menu bar, from
     // the editor or the preview alike: the button opens it (WindowMenuButton.tsx), so Edit acts on the field that had
     // focus, as a press of the button does. Not while a shortcut is recorded.
@@ -2204,7 +2853,14 @@ async function createWindow() {
   let closing = false;
   self.on('close', (e) => {
     closing = true;
-    if (closeApproved || quitState === 'closing' || quitState === 'done' || (!controller.session && !controller.remote.active) || self.webContents.isCrashed()) return;
+    if (
+      closeApproved ||
+      quitState === 'closing' ||
+      quitState === 'done' ||
+      (!controller.session && !controller.remote.active) ||
+      self.webContents.isCrashed()
+    )
+      return;
     e.preventDefault();
     void controller.mayLeave().then((ok) => {
       if (!ok || self.isDestroyed()) {
@@ -2222,10 +2878,13 @@ async function createWindow() {
     ask: (signal) => {
       // A page that crashed before its first paint left the window hidden: the question is shown over it, so it shows.
       if (!headless && !self.isVisible()) self.show();
-      return dialog.showMessageBox(self, { ...crashQuestion(!!controller.session), signal }).then((r) => (r.response === 1 ? 'close' : 'reload'));
+      return dialog
+        .showMessageBox(self, { ...crashQuestion(!!controller.session), signal })
+        .then((r) => (r.response === 1 ? 'close' : 'reload'));
     },
     // Loaded at the editor's own address: a page that crashed before its first load finished has nothing to reload.
-    reload: () => void self.webContents.loadURL(editorUrl()).catch((e: unknown) => console.error('The editor could not be loaded again:', e)),
+    reload: () =>
+      void self.webContents.loadURL(editorUrl()).catch((e: unknown) => console.error('The editor could not be loaded again:', e)),
     close: () => self.close()
   });
   recoveries.set(self, recovery);
@@ -2381,7 +3040,8 @@ async function createWindow() {
     )
     .catch(() => undefined);
   await loading.catch((e: unknown) => {
-    if ((e as { code?: unknown }).code === 'ERR_ABORTED' || first.isDestroyed() || first.webContents.isCrashed()) console.error('The editor did not finish its first load:', e);
+    if ((e as { code?: unknown }).code === 'ERR_ABORTED' || first.isDestroyed() || first.webContents.isCrashed())
+      console.error('The editor did not finish its first load:', e);
     else {
       // The report is shown over the window, which never got to show itself: it shows now, so the report is seen.
       if (!headless) first.show();
@@ -2492,13 +3152,24 @@ const BUILD: BuildStamp = {
   builtAt: typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : null
 };
 /** Whether this build's editor code is in Chromium's code cache, which decides how the editor window keeps it. */
-const editorCodeCache = createEditorCodeCache(() => app.getPath('userData'), `${app.getVersion()} ${BUILD.commit ?? 'unbundled'} ${BUILD.builtAt ?? ''}`);
+const editorCodeCache = createEditorCodeCache(
+  () => app.getPath('userData'),
+  `${app.getVersion()} ${BUILD.commit ?? 'unbundled'} ${BUILD.builtAt ?? ''}`
+);
 // A trace names the build it timed, so a result always says which tree it measured.
 if (perf.on) perf.mark('launch.build', { commit: BUILD.commit, builtAt: BUILD.builtAt, version: app.getVersion() });
 
 /** What a bug report quotes to say which build it was. */
 const buildDetails = () =>
-  buildDetailsText({ name: app.name, version: app.getVersion(), ...BUILD, electron: process.versions.electron, platform: process.platform, arch: process.arch, osRelease: release() });
+  buildDetailsText({
+    name: app.name,
+    version: app.getVersion(),
+    ...BUILD,
+    electron: process.versions.electron,
+    platform: process.platform,
+    arch: process.arch,
+    osRelease: release()
+  });
 
 /** Help > Copy Build Details, and About's Copy: the build details on the clipboard. */
 function copyBuildDetails() {
@@ -2507,7 +3178,16 @@ function copyBuildDetails() {
 
 /** Help > About on Windows and Linux, which have no About panel: the app's name and build, to quote in a report. */
 function showAbout() {
-  const options = { type: 'info' as const, icon: aboutPicture(), title: `About ${app.name}`, message: app.name, detail: `Version ${buildVersion(app.getVersion(), BUILD)}`, buttons: ['OK', 'Copy'], defaultId: 0, cancelId: 0 };
+  const options = {
+    type: 'info' as const,
+    icon: aboutPicture(),
+    title: `About ${app.name}`,
+    message: app.name,
+    detail: `Version ${buildVersion(app.getVersion(), BUILD)}`,
+    buttons: ['OK', 'Copy'],
+    defaultId: 0,
+    cancelId: 0
+  };
   void (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).then(({ response }) => {
     if (response === 1) copyBuildDetails();
   });
@@ -2552,57 +3232,79 @@ function startUpdates() {
   if (!onlyInstance) return;
   const macOS = process.platform === 'darwin';
   const appImage = process.platform === 'linux' ? process.env.APPIMAGE : undefined;
-  updates = startAppUpdates(
-    { packaged: app.isPackaged, automated },
-    () => electronUpdater().autoUpdater as unknown as Updater,
-    {
-      currentVersion: app.getVersion(),
-      platform: process.platform,
-      native: macOS ? nativeUpdater : null,
-      installAppImage: appImage ? (downloaded) => replaceAppImage(appImage, downloaded) : undefined,
-      quit: () => app.quit(),
-      // Not app.relaunch: on Linux, Electron starts its relauncher unable to gain privileges, so the new AppImage could
-      // not mount itself (fusermount is setuid). With the arguments this launch was given.
-      relaunch: (file) => startAfterExit(file, process.argv.slice(1)),
-      onChange: () => buildMenu(),
-      onProgress: (fraction) => {
-        if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
+  updates = startAppUpdates({ packaged: app.isPackaged, automated }, () => electronUpdater().autoUpdater as unknown as Updater, {
+    currentVersion: app.getVersion(),
+    platform: process.platform,
+    native: macOS ? nativeUpdater : null,
+    installAppImage: appImage ? (downloaded) => replaceAppImage(appImage, downloaded) : undefined,
+    quit: () => app.quit(),
+    // Not app.relaunch: on Linux, Electron starts its relauncher unable to gain privileges, so the new AppImage could
+    // not mount itself (fusermount is setuid). With the arguments this launch was given.
+    relaunch: (file) => startAfterExit(file, process.argv.slice(1)),
+    onChange: () => buildMenu(),
+    onProgress: (fraction) => {
+      if (win && !win.isDestroyed()) win.setProgressBar(fraction ?? -1);
+    },
+    log: (message) => (logging ? mainLog.write('update', message) : console.info(message)),
+    prompts: {
+      upToDate: async (version) => {
+        await updateDialog({
+          type: 'info',
+          icon: aboutPicture(),
+          title: 'Check for Updates',
+          message: 'SiteOrigin Builder is up to date.',
+          detail: `Version ${version} is the newest version.`,
+          buttons: ['OK']
+        });
       },
-      log: (message) => (logging ? mainLog.write('update', message) : console.info(message)),
-      prompts: {
-        upToDate: async (version) => {
-          await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: 'SiteOrigin Builder is up to date.', detail: `Version ${version} is the newest version.`, buttons: ['OK'] });
-        },
-        downloading: async (version) => {
-          await updateDialog({ type: 'info', icon: aboutPicture(), title: 'Check for Updates', message: `Version ${version} is available.`, detail: 'It is downloading now. Once it is ready, you can restart SiteOrigin Builder to install it.', buttons: ['OK'] });
-        },
-        failed: async (message) => {
-          await updateDialog({ type: 'warning', title: 'Update', message: 'SiteOrigin Builder could not be updated.', detail: message, buttons: ['OK'] });
-        },
-        unsupported: async () => {
-          await updateDialog({ type: 'info', title: 'Check for Updates', message: 'This copy of SiteOrigin Builder cannot update itself.', detail: 'Download the newest version from the SiteOrigin website to update it.', buttons: ['OK'] });
-        },
-        restart: async (version, manual) => {
-          // Unasked for, it waits for an editor window to ask over: macOS keeps running with none, and a question with
-          // no window would hold the whole app until answered.
-          if (!manual && (!win || win.isDestroyed() || !win.isVisible())) return null;
-          const { response } = await updateDialog({
-            type: 'info',
-            icon: aboutPicture(),
-            title: 'Update Ready',
-            message: `Version ${version} is ready to install.`,
-            detail: macOS
-              ? 'Restart SiteOrigin Builder now to install it, or it installs the next time you quit.'
-              : 'Restart SiteOrigin Builder now to install it, or later from Restart to Install Update in the Help menu.',
-            buttons: ['Restart Now', 'Later'],
-            defaultId: 0,
-            cancelId: 1
-          });
-          return response === 0;
-        }
+      downloading: async (version) => {
+        await updateDialog({
+          type: 'info',
+          icon: aboutPicture(),
+          title: 'Check for Updates',
+          message: `Version ${version} is available.`,
+          detail: 'It is downloading now. Once it is ready, you can restart SiteOrigin Builder to install it.',
+          buttons: ['OK']
+        });
+      },
+      failed: async (message) => {
+        await updateDialog({
+          type: 'warning',
+          title: 'Update',
+          message: 'SiteOrigin Builder could not be updated.',
+          detail: message,
+          buttons: ['OK']
+        });
+      },
+      unsupported: async () => {
+        await updateDialog({
+          type: 'info',
+          title: 'Check for Updates',
+          message: 'This copy of SiteOrigin Builder cannot update itself.',
+          detail: 'Download the newest version from the SiteOrigin website to update it.',
+          buttons: ['OK']
+        });
+      },
+      restart: async (version, manual) => {
+        // Unasked for, it waits for an editor window to ask over: macOS keeps running with none, and a question with
+        // no window would hold the whole app until answered.
+        if (!manual && (!win || win.isDestroyed() || !win.isVisible())) return null;
+        const { response } = await updateDialog({
+          type: 'info',
+          icon: aboutPicture(),
+          title: 'Update Ready',
+          message: `Version ${version} is ready to install.`,
+          detail: macOS
+            ? 'Restart SiteOrigin Builder now to install it, or it installs the next time you quit.'
+            : 'Restart SiteOrigin Builder now to install it, or later from Restart to Install Update in the Help menu.',
+          buttons: ['Restart Now', 'Later'],
+          defaultId: 0,
+          cancelId: 1
+        });
+        return response === 0;
       }
     }
-  );
+  });
 }
 
 /** A restart into an update the installer could not take: the app goes on running (the project it closed stays closed). */
@@ -2658,7 +3360,22 @@ function buildMenu() {
     updates: updates?.state() ?? null
   };
   const checkForUpdates = () => void updates?.check(true);
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, view, pastePlain, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices, updates: checkForUpdates })));
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      appMenuTemplate(process.platform, options, {
+        command: chooseCommand,
+        history,
+        view,
+        pastePlain,
+        openLink: openMenuLink,
+        about: showAbout,
+        copyBuildDetails,
+        showLog,
+        openNotices,
+        updates: checkForUpdates
+      })
+    )
+  );
   hideMenuBar();
 }
 
@@ -2736,7 +3453,9 @@ function openNotices() {
   const file = noticesFile(app.isPackaged, process.resourcesPath, app.getAppPath());
   void shell.openPath(file).then((problem) => {
     if (!problem) return;
-    const detail = app.isPackaged ? `${file}\n\n${problem}` : `${file}\n\n${problem}\n\nnpm run build writes the notices for a development build.`;
+    const detail = app.isPackaged
+      ? `${file}\n\n${problem}`
+      : `${file}\n\n${problem}\n\nnpm run build writes the notices for a development build.`;
     void dialog.showMessageBox({ type: 'warning', message: 'The third-party notices could not be opened.', detail });
   });
 }
@@ -2761,7 +3480,8 @@ function beginTrace() {
   // A second instance, on its way out, starts none: it would push an earlier launch's trace out (trace.ts).
   if (!onlyInstance) return;
   startTrace(TRACE_DIR, { resumed: traceBegun });
-  if (!traceBegun) trace('app', launchLine(), headless ? '(headless)' : '(window shown)', DEV_URL ? `editor from ${DEV_URL}` : 'editor from the build');
+  if (!traceBegun)
+    trace('app', launchLine(), headless ? '(headless)' : '(window shown)', DEV_URL ? `editor from ${DEV_URL}` : 'editor from the build');
   traceBegun = true;
 }
 if (logging) {
@@ -2777,15 +3497,30 @@ if (logging) {
 // run, so a test never writes a person's recordings.
 const learningConfig = automated ? null : readLearningConfig(process.env, join(app.getPath('userData'), 'learning'));
 if (learningConfig) {
-  learning = new LearningRecorder({ dir: learningConfig.dir, labels: learningConfig.labels, app: { name: app.name, version: app.getVersion(), commit: BUILD.commit }, warn: (m) => mainLog.write('warn', m) });
+  learning = new LearningRecorder({
+    dir: learningConfig.dir,
+    labels: learningConfig.labels,
+    app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
+    warn: (m) => mainLog.write('warn', m)
+  });
   const labels = Object.entries(learningConfig.labels).map(([k, v]) => `${k}=${v}`);
-  mainLog.write('start', redact(`Learning mode is on: every AI chat is recorded to ${learningConfig.dir}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`));
+  mainLog.write(
+    'start',
+    redact(
+      `Learning mode is on: every AI chat is recorded to ${learningConfig.dir}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`
+    )
+  );
   for (const problem of learningConfig.problems) mainLog.write('warn', redact(problem));
 }
 /** Whether the app is still writing what it must not be cut off in: learning mode's last records, or saved credentials. */
 const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || keptDrafts.busy;
 /** Those writes finished before the app quits: the records in two seconds at most, a credential save however long it takes. */
-const drainWrites = (): Promise<unknown> => Promise.all([learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]), credentialWritesSettled(), keptDrafts.settled()]);
+const drainWrites = (): Promise<unknown> =>
+  Promise.all([
+    learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]),
+    credentialWritesSettled(),
+    keptDrafts.settled()
+  ]);
 /** Settles once startup (IPC, the menu) is done: no window may open before then. */
 let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));
@@ -2860,7 +3595,9 @@ app.whenReady().then(async () => {
   markStarted();
   startedUp = true;
   // Saved credentials a change of their encryption left plain when the app last stopped.
-  resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) => console.warn('Some saved credentials are still to be encrypted:', errorText(e)));
+  resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) =>
+    console.warn('Some saved credentials are still to be encrypted:', errorText(e))
+  );
   // Pictures a sync was fetching when the app last stopped, never checked or imported (sources/spool.ts).
   void sweepSpools(sourceSpoolRoot());
   // Registered once, not per window: macOS brings up a new window after the last one closes.
@@ -2909,7 +3646,16 @@ app.on('before-quit', (e) => {
     e.preventDefault();
     return;
   }
-  if (quitState === 'done' || (quitState === 'idle' && !controller.session && !controller.remote.active && !controller.isClosing && !controller.isCreating && !controller.isDuplicating && !controller.isWarm)) {
+  if (
+    quitState === 'done' ||
+    (quitState === 'idle' &&
+      !controller.session &&
+      !controller.remote.active &&
+      !controller.isClosing &&
+      !controller.isCreating &&
+      !controller.isDuplicating &&
+      !controller.isWarm)
+  ) {
     // Learning mode's last records are written first (a project closed just before may have left some), and saved credentials.
     if (quitState === 'idle' && writesLeft()) {
       e.preventDefault();

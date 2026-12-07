@@ -36,20 +36,26 @@ describe('the Ask AI shortcut in Settings', () => {
   });
 
   // A folder without write permission stops the save only where POSIX permissions apply.
-  it.skipIf(process.platform === 'win32')('goes back to the binding on disk when saving a new one fails, even with two failing at once', async () => {
-    writeFileSync(settingsFile, JSON.stringify({ settings: { shortcuts: { askAi: 'Mod+L' } } }));
-    // The binding to go back to is the one read at start, with no save made since.
-    const m = await restart();
-    chmodSync(userData, 0o500);
-    try {
-      const results = await Promise.allSettled([m.updateSettings({ shortcuts: { askAi: 'Mod+P' } }), m.updateSettings({ shortcuts: { askAi: 'Mod+T' } })]);
-      expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
-    } finally {
-      chmodSync(userData, 0o700);
+  it.skipIf(process.platform === 'win32')(
+    'goes back to the binding on disk when saving a new one fails, even with two failing at once',
+    async () => {
+      writeFileSync(settingsFile, JSON.stringify({ settings: { shortcuts: { askAi: 'Mod+L' } } }));
+      // The binding to go back to is the one read at start, with no save made since.
+      const m = await restart();
+      chmodSync(userData, 0o500);
+      try {
+        const results = await Promise.allSettled([
+          m.updateSettings({ shortcuts: { askAi: 'Mod+P' } }),
+          m.updateSettings({ shortcuts: { askAi: 'Mod+T' } })
+        ]);
+        expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+      } finally {
+        chmodSync(userData, 0o700);
+      }
+      // The main process forwards what Settings still shows.
+      expect(m.currentShortcuts().askAi).toBe('Mod+L');
     }
-    // The main process forwards what Settings still shows.
-    expect(m.currentShortcuts().askAi).toBe('Mod+L');
-  });
+  );
 
   it('refuses a binding that is taken or unusable, naming why, and changes nothing else in that request', async () => {
     const m = await restart();

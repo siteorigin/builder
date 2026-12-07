@@ -1,6 +1,13 @@
 import type { OwnerRef, ResponsiveStyles, StyleScope } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { HOVER_PRESETS, HOVER_PRESET_LABELS, hoverPresetMatch, hoverPresetProblem, type HoverPreset, type PresetTarget } from '@shared/hover-presets';
+import {
+  HOVER_PRESETS,
+  HOVER_PRESET_LABELS,
+  hoverPresetMatch,
+  hoverPresetProblem,
+  type HoverPreset,
+  type PresetTarget
+} from '@shared/hover-presets';
 import { applyOps, getState } from '../store';
 import { Field } from '../components/ui';
 import { forLabel, refTo } from '../lib/edit-label';
@@ -56,7 +63,13 @@ export function HoverPresetField({ at, scope }: { at: HoverPresetsAt; scope: Sty
     const next = HOVER_PRESETS.find((p) => p === value);
     const off = [active, ...leftover].filter((p): p is HoverPreset => !!p && p !== next);
     const ops = [...off.map((p) => op(p, false)), ...(next ? [op(next, true)] : [])];
-    if (ops.length) void applyOps(ops, named(next ? `Apply ${HOVER_PRESET_LABELS[next].toLowerCase()}` : `Remove ${HOVER_PRESET_LABELS[active || leftover[0]].toLowerCase()}`));
+    if (ops.length)
+      void applyOps(
+        ops,
+        named(
+          next ? `Apply ${HOVER_PRESET_LABELS[next].toLowerCase()}` : `Remove ${HOVER_PRESET_LABELS[active || leftover[0]].toLowerCase()}`
+        )
+      );
   };
   return (
     <Field
@@ -67,7 +80,16 @@ export function HoverPresetField({ at, scope }: { at: HoverPresetsAt; scope: Sty
         ) : leftover.length ? (
           <>
             {leftover.map((p) => HOVER_PRESET_LABELS[p]).join(' and ')} was changed here, so some of its styles stay.{' '}
-            <button type="button" className="link-btn" onClick={() => void applyOps(leftover.map((p) => op(p, false)), named(`Remove ${HOVER_PRESET_LABELS[leftover[0]].toLowerCase()}`))}>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() =>
+                void applyOps(
+                  leftover.map((p) => op(p, false)),
+                  named(`Remove ${HOVER_PRESET_LABELS[leftover[0]].toLowerCase()}`)
+                )
+              }
+            >
               Remove them
             </button>
           </>

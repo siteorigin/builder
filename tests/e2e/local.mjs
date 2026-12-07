@@ -38,7 +38,13 @@ const { preset, server } = await serveOnPreset();
 console.log(`local: serving ${preset.label} at ${server.baseURL}`);
 assert.equal(server.baseURL, preset.baseURL);
 // The second model is the one chosen, so a model picker that silently keeps the server's first model fails.
-server.models = { object: 'list', data: [{ id: 'first-model', object: 'model' }, { id: 'second-model', object: 'model' }] };
+server.models = {
+  object: 'list',
+  data: [
+    { id: 'first-model', object: 'model' },
+    { id: 'second-model', object: 'model' }
+  ]
+};
 const gets = () => server.requests.filter((r) => r.method === 'GET' && r.url === '/v1/models');
 const posts = () => server.requests.filter((r) => r.method === 'POST');
 // The second server, on a port of its own, listing only its own model.
@@ -116,7 +122,13 @@ try {
   await dialog.locator('.settings-status').getByRole('button', { name: 'Test connection' }).click();
   await eventually(async () => {
     const status = await connection.innerText();
-    assert.match(status, /Connection test passed/, `Connection status: ${status}. Mock chat requests: ${posts().map((p) => p.body.model).join(', ')}`);
+    assert.match(
+      status,
+      /Connection test passed/,
+      `Connection status: ${status}. Mock chat requests: ${posts()
+        .map((p) => p.body.model)
+        .join(', ')}`
+    );
     assert.match(status, /second-model answered a test chat request\./);
   }, 15000);
   assert.ok(gets().length > asked, 'the test asked the server for its models');
@@ -145,8 +157,12 @@ try {
   await dialog.waitFor({ state: 'detached' });
 
   step('a chat edit through the local model');
-  server.script(envelopeReply('update_site_brand', { siteName: 'Harbor Coffee' }, 'Renaming the site'), envelopeReply('finish', { message: 'Renamed the site to Harbor Coffee.' }));
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  server.script(
+    envelopeReply('update_site_brand', { siteName: 'Harbor Coffee' }, 'Renaming the site'),
+    envelopeReply('finish', { message: 'Renamed the site to Harbor Coffee.' })
+  );
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   // A new conversation starts on the model chosen in Settings.
   await win.getByRole('button', { name: /^This chat: second-model, Local model\./ }).waitFor();
   const message = win.getByRole('textbox', { name: 'Message' });
@@ -155,7 +171,11 @@ try {
     const cards = await win.locator('.result-card').count();
     await message.fill(text);
     await message.press('Enter');
-    await eventually(async () => assert.ok((await win.locator('.result-card').count()) > cards, 'the run ends with a result card'), 60000, 200);
+    await eventually(
+      async () => assert.ok((await win.locator('.result-card').count()) > cards, 'the run ends with a result card'),
+      60000,
+      200
+    );
     return win.locator('.result-card').last();
   };
   // With nothing selected, an edit keeps to the open page until the whole site is chosen (#513).
@@ -166,7 +186,9 @@ try {
     await win.getByRole('menuitemradio', { name }).click();
   };
   // A site still as its starter made it starts from the whole site, with nothing chosen (#3842).
-  await eventually(async () => assert.match(await scopeChip.getAttribute('aria-label'), /Whole site/, 'a new starter’s edit starts from the whole site'));
+  await eventually(async () =>
+    assert.match(await scopeChip.getAttribute('aria-label'), /Whole site/, 'a new starter’s edit starts from the whole site')
+  );
   /** What a request told the model about where it was sent from. */
   const sentContext = (body) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(body.messages.at(-1).content)[1]);
   const tested = posts().length;
@@ -188,7 +210,9 @@ try {
   assert.equal(sentContext(edits[0].body).selection ?? null, null, 'with nothing selected');
   assert.equal(await win.locator('.question-card').count(), 0, 'and no question about how far it may reach');
   // Once the site is edited, an edit keeps to the open page until the whole site is chosen (#513).
-  await eventually(async () => assert.match(await scopeChip.getAttribute('aria-label'), /^What the AI may change: Home/, 'an edit starts on the open page'));
+  await eventually(async () =>
+    assert.match(await scopeChip.getAttribute('aria-label'), /^What the AI may change: Home/, 'an edit starts on the open page')
+  );
   await chooseScope(/^Whole site/);
   await eventually(async () => assert.match(await scopeChip.getAttribute('aria-label'), /Whole site/));
   // Each turn names its model, as a screen reader reads it too.
@@ -198,7 +222,8 @@ try {
     for (const turn of await win.locator('.msg-ai').all()) {
       const model = turn.locator('.turn-model, .turn-handled');
       const details = turn.locator('.steps-toggle, .reply-toggle');
-      const openDetails = !(await model.count()) && (await details.count()) === 1 && (await details.getAttribute('aria-expanded')) === 'false';
+      const openDetails =
+        !(await model.count()) && (await details.count()) === 1 && (await details.getAttribute('aria-expanded')) === 'false';
       if (openDetails) await details.click();
       try {
         texts.push(await model.textContent({ timeout: 5000 }));
@@ -260,9 +285,18 @@ try {
   const notice = win.locator('.switch-note');
   assert.equal(await notice.count(), 0, 'a running turn with an empty composer has no switch notice');
   await message.fill('A fresh question for first-model');
-  await eventually(async () => assert.equal(await notice.innerText(), 'Your next message goes to Local model · first-model with recent messages from your conversation with Local model · second-model. Start fresh'));
+  await eventually(async () =>
+    assert.equal(
+      await notice.innerText(),
+      'Your next message goes to Local model · first-model with recent messages from your conversation with Local model · second-model. Start fresh'
+    )
+  );
   // A new conversation could take it now (#1125); this one waits for the running request to finish, then starts fresh.
-  assert.equal(await notice.getByRole('button', { name: 'Start fresh' }).isDisabled(), false, 'a new conversation need not wait for the running request');
+  assert.equal(
+    await notice.getByRole('button', { name: 'Start fresh' }).isDisabled(),
+    false,
+    'a new conversation need not wait for the running request'
+  );
   release();
   await win.locator('.msg-ai').last().getByText('Noted cobalt.').waitFor({ timeout: 60000 });
   assert.equal(posts().at(-1).body.model, 'second-model', 'the held request was sent to the model chosen when it started');
@@ -306,7 +340,11 @@ try {
   assert.equal(posts().length, followSent + 1);
   assert.equal(posts().at(-1).body.model, 'first-model');
   assert.match(JSON.stringify(posts().at(-1).body.messages), /Remember cobalt/, 'the earlier note went with it');
-  assert.deepEqual(await turnModels(), ['Handled by Local model · second-model', 'Handled by Local model · second-model', 'Handled by Local model · first-model']);
+  assert.deepEqual(await turnModels(), [
+    'Handled by Local model · second-model',
+    'Handled by Local model · second-model',
+    'Handled by Local model · first-model'
+  ]);
   await eventually(async () => assert.equal(await notice.count(), 0, 'first-model has now seen the conversation'));
 
   step('switching this conversation to a hosted provider warns that its messages leave this computer');
@@ -325,7 +363,12 @@ try {
   await win.evaluate(() => window.builder.ai.setKey('openai', `sk-proj-${'e2eNotARealKey0123456789'.repeat(2)}`));
   await chooseChatModel(/^GPT-6\.2 Sol, OpenAI\b/);
   assert.equal((await settings()).ai.provider, 'local', 'the hosted choice only applies to this conversation');
-  await eventually(async () => assert.equal(await notice.innerText(), 'Your next message goes to OpenAI · GPT-6.2 Sol with recent messages from your conversation with Local model · first-model and Local model · second-model. Those messages leave this computer. Start fresh'));
+  await eventually(async () =>
+    assert.equal(
+      await notice.innerText(),
+      'Your next message goes to OpenAI · GPT-6.2 Sol with recent messages from your conversation with Local model · first-model and Local model · second-model. Those messages leave this computer. Start fresh'
+    )
+  );
   assert.match((await notice.getAttribute('class')) ?? '', /\bdanger\b/);
 
   step('a message goes only to the model the composer named when the server changes its first model');
@@ -338,7 +381,13 @@ try {
   await message.fill('Meant for first-model only');
   await message.press('Enter');
   await eventually(async () => assert.ok((await win.locator('.result-card').count()) > quietCards, 'the turn ends'), 60000, 200);
-  await win.locator('.result-card').last().getByText('Nothing was sent. This message was for Local model · first-model, but it would now go to Local model · second-model.', { exact: false }).waitFor();
+  await win
+    .locator('.result-card')
+    .last()
+    .getByText('Nothing was sent. This message was for Local model · first-model, but it would now go to Local model · second-model.', {
+      exact: false
+    })
+    .waitFor();
   assert.match((await win.locator('.result-card').last().getAttribute('class')) ?? '', /\bfailed\b/);
   assert.equal(posts().length, quietSent, 'nothing reached the local server for completion');
   assert.equal(await app.evaluate(() => globalThis.hostedRequests), 0, 'nothing was sent to the hosted provider');
@@ -363,18 +412,21 @@ try {
   await connection.filter({ hasText: 'studio-b answered a test chat request.' }).waitFor({ timeout: 15000 });
   await closeSettings();
   const firstPosts = posts().length;
-  second.script(envelopeReply('update_site_brand', { siteName: 'Studio B Coffee' }, 'Renaming the site'), envelopeReply('finish', { message: 'Renamed the site to Studio B Coffee.' }));
+  second.script(
+    envelopeReply('update_site_brand', { siteName: 'Studio B Coffee' }, 'Renaming the site'),
+    envelopeReply('finish', { message: 'Renamed the site to Studio B Coffee.' })
+  );
   assert.match((await (await sendRequest('Rename the site to Studio B Coffee')).getAttribute('class')) ?? '', /\bcompleted\b/);
   assert.equal(await siteName(), 'Studio B Coffee');
   const secondPosts = second.requests.filter((r) => r.method === 'POST');
   assert.deepEqual(
     secondPosts.map((p) => p.body.model),
     ['studio-b', 'studio-b', 'studio-b'],
-    'the test and both turns of the edit asked for the second server\'s model'
+    "the test and both turns of the edit asked for the second server's model"
   );
   assert.equal(posts().length, firstPosts, 'nothing more went to the first server');
 
-  step("back on the first server, its own choice is restored");
+  step('back on the first server, its own choice is restored');
   await openAi();
   await presetButton.click();
   await eventually(async () => assert.equal(await modelSelect.inputValue(), modelValue('second-model')), 15000);
@@ -389,11 +441,17 @@ try {
   step('no server: Chat says so instead of offering starters, and a request fails saying nothing changed');
   await second.stop();
   await dialog.locator('.settings-status').getByRole('button', { name: 'Test connection' }).click();
-  await connection.filter({ hasText: 'Connection failed' }).filter({ hasText: 'Is your local server running?' }).waitFor({ timeout: 15000 });
+  await connection
+    .filter({ hasText: 'Connection failed' })
+    .filter({ hasText: 'Is your local server running?' })
+    .waitFor({ timeout: 15000 });
   await closeSettings();
   await win.getByRole('button', { name: 'New conversation' }).click();
   const notReady = win.locator('.chat-not-ready');
-  await notReady.filter({ hasText: "Can't use your local model server." }).filter({ hasText: 'Is your local server running?' }).waitFor({ timeout: 15000 });
+  await notReady
+    .filter({ hasText: "Can't use your local model server." })
+    .filter({ hasText: 'Is your local server running?' })
+    .waitFor({ timeout: 15000 });
   assert.equal(await win.locator('.suggestions').count(), 0, 'no starters are offered');
   // Everything the toolbar's live region says from here on: the same words twice in a row read the same.
   const listen = () =>
@@ -409,10 +467,18 @@ try {
   const request = 'Rename the site to Harbor Tea';
   const down = await sendRequest(request);
   // The request as shown, with the page it was about.
-  const shownRequest = () => win.locator('.msg-user').last().evaluate((el) => ({
-    text: [...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim(),
-    context: el.lastElementChild?.textContent?.trim().replace(/^\((.*)\)$/, '$1')
-  }));
+  const shownRequest = () =>
+    win
+      .locator('.msg-user')
+      .last()
+      .evaluate((el) => ({
+        text: [...el.childNodes]
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent)
+          .join('')
+          .trim(),
+        context: el.lastElementChild?.textContent?.trim().replace(/^\((.*)\)$/, '$1')
+      }));
   const sent = await shownRequest();
   assert.equal(sent.text, request);
   assert.match((await down.getAttribute('class')) ?? '', /\bfailed\b/);
@@ -433,7 +499,11 @@ try {
   await listen();
   await down.getByRole('button', { name: 'Try again', exact: true }).click();
   await eventually(async () => assert.equal(second.requests.filter((r) => r.method === 'POST').length, 2), 30000, 200);
-  assert.match(JSON.stringify(second.requests.find((r) => r.method === 'POST').body.messages), /Rename the site to Harbor Tea/, 'the same request was sent again');
+  assert.match(
+    JSON.stringify(second.requests.find((r) => r.method === 'POST').body.messages),
+    /Rename the site to Harbor Tea/,
+    'the same request was sent again'
+  );
   const rejected = win.locator('.result-card').last();
   await rejected.getByText('studio-b cannot generate chat completions', { exact: false }).waitFor({ timeout: 30000 });
   assert.match((await rejected.getAttribute('class')) ?? '', /\bfailed\b/);
@@ -442,24 +512,41 @@ try {
   await rejected.getByRole('button', { name: 'Open AI settings' }).click();
   await dialog.waitFor();
   second.script(rejection());
-  await dialog.locator('.settings-status').getByRole('button', { name: /Test connection|Try again/ }).click();
-  await connection.filter({ hasText: 'The model did not answer' }).filter({ hasText: 'The server lists studio-b, but a test chat request failed' }).waitFor({ timeout: 15000 });
+  await dialog
+    .locator('.settings-status')
+    .getByRole('button', { name: /Test connection|Try again/ })
+    .click();
+  await connection
+    .filter({ hasText: 'The model did not answer' })
+    .filter({ hasText: 'The server lists studio-b, but a test chat request failed' })
+    .waitFor({ timeout: 15000 });
   await closeSettings();
 
   step('once the model answers, Try again lands the same request');
-  second.script(envelopeReply('update_site_brand', { siteName: 'Harbor Tea' }, 'Renaming the site'), envelopeReply('finish', { message: 'Renamed the site to Harbor Tea.' }));
+  second.script(
+    envelopeReply('update_site_brand', { siteName: 'Harbor Tea' }, 'Renaming the site'),
+    envelopeReply('finish', { message: 'Renamed the site to Harbor Tea.' })
+  );
   const userMessages = await win.locator('.msg-user').count();
   const beforeRetry = second.requests.filter((r) => r.method === 'POST').length;
   // Something the author is writing meanwhile stays where it is.
   await message.fill('A note for later');
   await rejected.getByRole('button', { name: 'Try again', exact: true }).click();
-  await eventually(async () => assert.match((await win.locator('.result-card').last().getAttribute('class')) ?? '', /\bcompleted\b/), 60000, 200);
+  await eventually(
+    async () => assert.match((await win.locator('.result-card').last().getAttribute('class')) ?? '', /\bcompleted\b/),
+    60000,
+    200
+  );
   assert.equal(await siteName(), 'Harbor Tea', 'the retried request landed');
   // With no model chosen on this server, each request asked for the one it lists.
   assert.deepEqual(new Set(second.requests.filter((r) => r.method === 'POST').map((p) => p.body.model)), new Set(['studio-b']));
   assert.equal(await win.locator('.msg-user').count(), userMessages + 1);
   assert.deepEqual(await shownRequest(), sent, 'it was the original request, about the same page');
-  assert.equal(sentContext(second.requests.filter((r) => r.method === 'POST')[beforeRetry].body).allowedScope, 'whole site', 'and as far as it reached');
+  assert.equal(
+    sentContext(second.requests.filter((r) => r.method === 'POST')[beforeRetry].body).allowedScope,
+    'whole site',
+    'and as far as it reached'
+  );
   assert.equal(await message.inputValue(), 'A note for later', 'the draft was kept');
 
   step('with This page chosen, an edit keeps to the open page and starts from its sections');

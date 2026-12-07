@@ -37,7 +37,7 @@ const ENTRY = [
   // The editor's own rule (Editor): over the host's project, a dialog it does not let a guest open is never mounted.
   "function Modals() { const kind = useStore((s) => { const k = s.modal?.kind; return k && isRemoteShell(s) && !REMOTE_MODALS.has(k) ? null : k; }); return kind === 'cmdk' ? h(CommandMenu) : kind === 'health' ? h(HealthModal) : null; }",
   'window.store = useStore;',
-  "window.__open = (kind) => flushSync(() => useStore.setState({ modal: { kind } }));",
+  'window.__open = (kind) => flushSync(() => useStore.setState({ modal: { kind } }));',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
 ].join('\n');
 
@@ -54,15 +54,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'remote-guest-menus', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'remote-guest-menus',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the dialogs did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 type Role = 'collaborator' | 'viewer' | 'copy-editor' | null;
@@ -119,25 +138,96 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     return page.locator('[role="option"] .cmdk-label').allTextContents();
   };
-  const COMMANDS = ['Leave live session…', 'Close project', 'New project…', 'Open project…', 'Preview at phone width', 'AI chat', 'Site styles', 'Redirects', 'Add page…', 'Publish or export your website…', 'Version history…', 'Save version…', 'Project brief', 'Undo', 'Redo', 'Create component…', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'];
-  const PANELS = ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Components panel', 'Show the Assets panel', 'Show the SEO panel'];
+  const COMMANDS = [
+    'Leave live session…',
+    'Close project',
+    'New project…',
+    'Open project…',
+    'Preview at phone width',
+    'AI chat',
+    'Site styles',
+    'Redirects',
+    'Add page…',
+    'Publish or export your website…',
+    'Version history…',
+    'Save version…',
+    'Project brief',
+    'Undo',
+    'Redo',
+    'Create component…',
+    'Project health…',
+    'App settings…',
+    'Find and replace…',
+    'Show the page outline'
+  ];
+  const PANELS = [
+    'Show the Pages panel',
+    'Show the Content panel',
+    'Show the Layers panel',
+    'Show the Insert panel',
+    'Show the Components panel',
+    'Show the Assets panel',
+    'Show the SEO panel'
+  ];
   /** Which of `labels` the menu lists, each searched for on its own. */
   const listed = async (labels: string[]) => {
     const out: string[] = [];
-    for (const label of labels) if ((await menuRows(label.replace(/…$/, ''))).some((row) => row.replace(/\s+/g, ' ').trim() === label)) out.push(label);
+    for (const label of labels)
+      if ((await menuRows(label.replace(/…$/, ''))).some((row) => row.replace(/\s+/g, ' ').trim() === label)) out.push(label);
     return out;
   };
 
   it.each([
-    ['collaborator', ['Leave live session…', 'Preview at phone width', 'AI chat', 'Site styles', 'Redirects', 'Add page…', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Components panel', 'Show the SEO panel']],
-    ['viewer', ['Leave live session…', 'Preview at phone width', 'Site styles', 'Redirects', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Components panel']],
-    ['copy-editor', ['Leave live session…', 'Preview at phone width', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the SEO panel']]
+    [
+      'collaborator',
+      [
+        'Leave live session…',
+        'Preview at phone width',
+        'AI chat',
+        'Site styles',
+        'Redirects',
+        'Add page…',
+        'Project health…',
+        'App settings…',
+        'Find and replace…',
+        'Show the page outline'
+      ],
+      [
+        'Show the Pages panel',
+        'Show the Content panel',
+        'Show the Layers panel',
+        'Show the Insert panel',
+        'Show the Components panel',
+        'Show the SEO panel'
+      ]
+    ],
+    [
+      'viewer',
+      [
+        'Leave live session…',
+        'Preview at phone width',
+        'Site styles',
+        'Redirects',
+        'Project health…',
+        'App settings…',
+        'Find and replace…',
+        'Show the page outline'
+      ],
+      ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Components panel']
+    ],
+    [
+      'copy-editor',
+      ['Leave live session…', 'Preview at phone width', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'],
+      ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the SEO panel']
+    ]
   ] as const)('opens for a %s with only the commands and panels its role reaches', async (role, commands, panels) => {
     await load(role);
     expect(await listed(COMMANDS)).toEqual(commands);
     expect(await listed(PANELS)).toEqual(panels);
     // A copy editor inserts nothing; the others are offered what Insert offers, a collaborator to place it.
-    const inserts = (await menuRows('Heading')).filter((row) => row.includes('Heading') && !row.startsWith('Go to') && !/^(Edit with AI|Ask AI):/.test(row.trim()));
+    const inserts = (await menuRows('Heading')).filter(
+      (row) => row.includes('Heading') && !row.startsWith('Go to') && !/^(Edit with AI|Ask AI):/.test(row.trim())
+    );
     expect(inserts.length > 0).toBe(role === 'collaborator');
   });
 
@@ -149,7 +239,9 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
 
   it('offers no new page over a read-only project on this computer (#2723)', async () => {
     await load(null);
-    await page.evaluate("window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Read-only.', canUnlock: false } } }))");
+    await page.evaluate(
+      "window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Read-only.', canUnlock: false } } }))"
+    );
     await menuRows('Add page');
     const row = page.locator('[role="option"]', { hasText: 'Add page…' });
     expect(await row.getAttribute('aria-disabled')).toBe('true');
@@ -175,25 +267,29 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     };
   };
 
-  it.each(['collaborator', 'viewer', 'copy-editor'] as const)('opens Project health for a %s with the host’s findings and none of the host’s actions', async (role) => {
-    await load(role);
-    const seen = await health();
-    // The findings are listed as on this computer.
-    await load(null);
-    expect(seen.warnings).toBe((await health()).warnings);
-    expect(seen.warnings).toBeGreaterThanOrEqual(2);
-    // The heading warning leads to the page's outline in Layers, which every guest has.
-    expect(seen.buttons.has('Show headings')).toBe(true);
-    // Assets, the website tools and keeping a sample on purpose are the host's.
-    for (const host of ['Open in Assets', 'Reinstall', 'Keep it', 'Keep as is', 'Keep all', 'Keep these', 'Fix with AI']) expect(seen.buttons.has(host), host).toBe(false);
-    expect(seen.keeps).toBe(0);
-    // A site setting opens in Site styles, which a copy editor does not have.
-    expect(seen.siteRow).toEqual(role === 'copy-editor' ? [] : ['Go to Default search description']);
-    // A sample contact detail is replaced by a collaborator; a guest that cannot edit finds it on the pages.
-    const replaces = role === 'collaborator';
-    expect(seen.buttons.has('Find on pages…')).toBe(!replaces);
-    expect(seen.buttons.has('Replace everywhere…') || seen.buttons.has('Replace on pages…')).toBe(replaces);
-  });
+  it.each(['collaborator', 'viewer', 'copy-editor'] as const)(
+    'opens Project health for a %s with the host’s findings and none of the host’s actions',
+    async (role) => {
+      await load(role);
+      const seen = await health();
+      // The findings are listed as on this computer.
+      await load(null);
+      expect(seen.warnings).toBe((await health()).warnings);
+      expect(seen.warnings).toBeGreaterThanOrEqual(2);
+      // The heading warning leads to the page's outline in Layers, which every guest has.
+      expect(seen.buttons.has('Show headings')).toBe(true);
+      // Assets, the website tools and keeping a sample on purpose are the host's.
+      for (const host of ['Open in Assets', 'Reinstall', 'Keep it', 'Keep as is', 'Keep all', 'Keep these', 'Fix with AI'])
+        expect(seen.buttons.has(host), host).toBe(false);
+      expect(seen.keeps).toBe(0);
+      // A site setting opens in Site styles, which a copy editor does not have.
+      expect(seen.siteRow).toEqual(role === 'copy-editor' ? [] : ['Go to Default search description']);
+      // A sample contact detail is replaced by a collaborator; a guest that cannot edit finds it on the pages.
+      const replaces = role === 'collaborator';
+      expect(seen.buttons.has('Find on pages…')).toBe(!replaces);
+      expect(seen.buttons.has('Replace everywhere…') || seen.buttons.has('Replace on pages…')).toBe(replaces);
+    }
+  );
 
   it('opens Project health on this computer with its own actions', async () => {
     await load(null);

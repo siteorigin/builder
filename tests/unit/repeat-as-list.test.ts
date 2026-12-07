@@ -16,7 +16,14 @@ import { defFile } from '@shared/component-paths';
 import { P, prop, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR, foundationDesign } from './fixtures/packs';
 import { ProjectSession } from '../../src/main/project/session';
-import { STARTER_ITEMS, planRepeatAsList, repeatAsListPreflight, repeatAsListProblem, repeatAsListTarget, type RepeatPlan } from '../../src/renderer/src/lib/repeat-as-list';
+import {
+  STARTER_ITEMS,
+  planRepeatAsList,
+  repeatAsListPreflight,
+  repeatAsListProblem,
+  repeatAsListTarget,
+  type RepeatPlan
+} from '../../src/renderer/src/lib/repeat-as-list';
 
 const { managed } = FOUNDATION_AUTHOR;
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -110,7 +117,13 @@ describe('Repeat as list turns a static card into a repeated list', () => {
 
     const list = d.properties.cards as ListProp;
     expect(list).toMatchObject({ type: 'list', label: 'Cards', itemLabel: 'Card', titleField: 'title' });
-    expect(Object.fromEntries(Object.entries(list.fields).map(([k, f]) => [k, f.type]))).toEqual({ icon: 'icon', title: 'string', description: 'string', label: 'string', link: 'link' });
+    expect(Object.fromEntries(Object.entries(list.fields).map(([k, f]) => [k, f.type]))).toEqual({
+      icon: 'icon',
+      title: 'string',
+      description: 'string',
+      label: 'string',
+      link: 'link'
+    });
     // Every starter item starts from the card's own content, under its own ID.
     const content = { icon: 'sparkles', title: 'Fast setup', description: 'Up and running in minutes.', label: 'Read more', link: LINK };
     expect(list.default).toHaveLength(3);
@@ -141,7 +154,17 @@ describe('Repeat as list turns a static card into a repeated list', () => {
     const itemsOf = (st: ProjectState, n: InstanceNode) => (home(st).nodes[n.id] as InstanceNode).props.cards as ListItem[];
     const second = itemsOf(s, a)[1];
     const defaults = structuredClone(s.components[def.id].properties.cards.default);
-    s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: s.site.homePageId }, nodeId: a.id, prop: 'cards', itemId: second.id, field: 'title', value: 'Friendly support' }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: s.site.homePageId },
+        nodeId: a.id,
+        prop: 'cards',
+        itemId: second.id,
+        field: 'title',
+        value: 'Friendly support'
+      }
+    ]).state;
     expect(itemsOf(s, a).map((it) => it.title)).toEqual(['Fast setup', 'Friendly support', 'Fast setup']);
     expect(itemsOf(s, b).map((it) => it.title)).toEqual(['Fast setup', 'Fast setup', 'Fast setup']);
     // The design's starting items are not where a placement's edit goes.
@@ -184,7 +207,16 @@ describe('Repeat as list turns a static card into a repeated list', () => {
   });
 
   it('names fields by what they are, numbers repeats of a kind, and keeps rich text, images and card links whole', () => {
-    const pic = { id: 'a_pic', name: 'Pic', file: 'static/assets/pic.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image' as const, createdAt: 'now' };
+    const pic = {
+      id: 'a_pic',
+      name: 'Pic',
+      file: 'static/assets/pic.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'h',
+      kind: 'image' as const,
+      createdAt: 'now'
+    };
     const s = applyOperations(fresh(), [{ type: 'asset.add', asset: pic }]).state;
     const def = addDef(s, {
       componentId: 'test.team',
@@ -239,7 +271,10 @@ describe('Repeat as list turns a static card into a repeated list', () => {
       name: 'Steps',
       properties: {},
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.el('step', 'div', { name: 'Step' }, [b.text('step-title', 'h3', 'Plan'), b.rich('step-body', ['Decide what to build.'])])])
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.el('step', 'div', { name: 'Step' }, [b.text('step-title', 'h3', 'Plan'), b.rich('step-body', ['Decide what to build.'])])
+        ])
     });
     const p = plan(s, def, 'step');
     expect(p.label).toBe('Steps');
@@ -286,7 +321,11 @@ describe('Repeat as list turns a static card into a repeated list', () => {
 });
 
 describe('Repeat as list is offered only where it works', () => {
-  const ref = (def: ComponentDefinition, nodeId: string) => ({ owner: { kind: 'component' as const, id: def.id }, instancePath: [], nodeId });
+  const ref = (def: ComponentDefinition, nodeId: string) => ({
+    owner: { kind: 'component' as const, id: def.id },
+    instancePath: [],
+    nodeId
+  });
 
   it('refuses the root, a non-container, and anything outside a project design built in the editor', () => {
     const s = fresh();
@@ -297,10 +336,18 @@ describe('Repeat as list is offered only where it works', () => {
     expect(repeatAsListTarget({ state: s }, ref(def, 'card'))).toEqual(ref(def, 'card'));
     expect(repeatAsListTarget({ state: s, readOnly: true }, ref(def, 'card'))).toBeNull();
     // A pick through a page placement is not the design's own node.
-    expect(repeatAsListTarget({ state: s }, { owner: { kind: 'page', id: s.site.homePageId }, instancePath: ['x'], nodeId: 'card' })).toBeNull();
+    expect(
+      repeatAsListTarget({ state: s }, { owner: { kind: 'page', id: s.site.homePageId }, instancePath: ['x'], nodeId: 'card' })
+    ).toBeNull();
     expect(repeatAsListTarget({ state: s }, { ...ref(def, 'card'), instancePath: ['x'] })).toBeNull();
     // A theme's own managed design, installed in the project: its card is a container, but the design is the theme's.
-    const theme = foundationDesign({ componentId: 'test.theme-cards', name: 'Theme cards', properties: {}, parts: {}, build: (b) => b.el('root', 'section', {}, [b.el('card', 'div', {}, [b.text('card-title', 'h3', 'Card')])]) });
+    const theme = foundationDesign({
+      componentId: 'test.theme-cards',
+      name: 'Theme cards',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [b.el('card', 'div', {}, [b.text('card-title', 'h3', 'Card')])])
+    });
     s.components[theme.id] = theme;
     expect(repeatAsListProblem(s, theme, 'card')).toMatch(/isn’t built in the editor/);
   });
@@ -315,7 +362,9 @@ describe('Repeat as list is offered only where it works', () => {
       build: (b) =>
         b.el('root', 'section', {}, [
           b.repeat('each', 'products', [
-            b.el('product', 'div', {}, [b.el('specs', 'div', {}, [b.text('specs-title', 'h4', 'Specifications'), b.text('product-title', 'p', { $item: 'title' })])])
+            b.el('product', 'div', {}, [
+              b.el('specs', 'div', {}, [b.text('specs-title', 'h4', 'Specifications'), b.text('product-title', 'p', { $item: 'title' })])
+            ])
           ])
         ])
     });
@@ -356,7 +405,10 @@ describe('Repeat as list is offered only where it works', () => {
       parts: {},
       build: (b) =>
         b.el('root', 'section', {}, [
-          b.el('group', 'div', { collapseEmpty: true }, [b.el('maybe', 'div', { when: prop('show') }, [b.text('m-title', 'h3', 'Maybe')]), b.el('always', 'div', {}, [b.text('al-title', 'h3', 'Always')])]),
+          b.el('group', 'div', { collapseEmpty: true }, [
+            b.el('maybe', 'div', { when: prop('show') }, [b.text('m-title', 'h3', 'Maybe')]),
+            b.el('always', 'div', {}, [b.text('al-title', 'h3', 'Always')])
+          ]),
           b.el('plain', 'div', {}, [b.el('shown', 'div', { when: prop('show') }, [b.text('s-title', 'h3', 'Shown')])])
         ])
     });
@@ -417,10 +469,24 @@ describe('Repeat as list is offered only where it works', () => {
       name: 'Tabs',
       properties: {},
       parts: {},
-      state: { open: { type: 'boolean', label: 'Open', initial: false }, tab: { type: 'enum', label: 'Tab', options: [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }], initial: 'one' } },
+      state: {
+        open: { type: 'boolean', label: 'Open', initial: false },
+        tab: {
+          type: 'enum',
+          label: 'Tab',
+          options: [
+            { value: 'one', label: 'One' },
+            { value: 'two', label: 'Two' }
+          ],
+          initial: 'one'
+        }
+      },
       build: (b) =>
         b.el('root', 'section', {}, [
-          b.el('holds-dialog', 'div', {}, [b.text('d-title', 'h3', 'More'), b.el('dlg', 'div', { overlay: 'dialog', when: { $state: 'open' } }, [b.text('d-body', 'p', 'Details')])]),
+          b.el('holds-dialog', 'div', {}, [
+            b.text('d-title', 'h3', 'More'),
+            b.el('dlg', 'div', { overlay: 'dialog', when: { $state: 'open' } }, [b.text('d-body', 'p', 'Details')])
+          ]),
           b.el('tab-list', 'div', {}, [
             b.text('t-title', 'h3', 'Pick one'),
             b.link('tab-one', { type: 'none', target: '' }, 'One', 'secondary', { stateAction: { op: 'set', state: 'tab', value: 'one' } }),
@@ -439,7 +505,16 @@ describe('Repeat as list is offered only where it works', () => {
   });
 
   it('refuses the image a container around it opens full size, which it can’t find inside a list', () => {
-    const pic = { id: 'a_pic', name: 'Pic', file: 'static/assets/pic.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image' as const, createdAt: 'now' };
+    const pic = {
+      id: 'a_pic',
+      name: 'Pic',
+      file: 'static/assets/pic.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'h',
+      kind: 'image' as const,
+      createdAt: 'now'
+    };
     const s = applyOperations(fresh(), [{ type: 'asset.add', asset: pic }]).state;
     const def = addDef(s, {
       componentId: 'test.viewer',
@@ -448,7 +523,9 @@ describe('Repeat as list is offered only where it works', () => {
       parts: {},
       build: (b) =>
         b.el('root', 'section', {}, [
-          b.el('viewer', 'div', { name: 'Viewer', action: 'image' }, [b.el('frame', 'div', {}, [b.image('shot', { assetId: pic.id, alt: 'Shot' }), b.text('caption', 'p', 'Caption')])]),
+          b.el('viewer', 'div', { name: 'Viewer', action: 'image' }, [
+            b.el('frame', 'div', {}, [b.image('shot', { assetId: pic.id, alt: 'Shot' }), b.text('caption', 'p', 'Caption')])
+          ]),
           b.el('gallery', 'div', {}, [b.el('tile', 'div', {}, [b.image('tile-shot', { assetId: pic.id, alt: 'Tile' })])])
         ])
     });
@@ -458,7 +535,13 @@ describe('Repeat as list is offered only where it works', () => {
 
   it('refuses a card holding a component whose design has an anchor, which every item would repeat', () => {
     const s = fresh();
-    const badge = addDef(s, { componentId: 'test.badge', name: 'Badge', properties: {}, parts: {}, build: (b) => b.el('root', 'div', {}, [b.text('b-text', 'span', 'New', { anchor: 'badge' })]) });
+    const badge = addDef(s, {
+      componentId: 'test.badge',
+      name: 'Badge',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'div', {}, [b.text('b-text', 'span', 'New', { anchor: 'badge' })])
+    });
     const def = addDef(s, {
       componentId: 'test.cards',
       name: 'Cards',
@@ -481,13 +564,20 @@ describe('Repeat as list is offered only where it works', () => {
       name: 'Notes',
       properties: {},
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.el('note', 'div', {}, [b.text('n-title', 'h3', 'Note'), b.rich('n-body', ['Plain words.'])])])
+      build: (b) =>
+        b.el('root', 'section', {}, [b.el('note', 'div', {}, [b.text('n-title', 'h3', 'Note'), b.rich('n-body', ['Plain words.'])])])
     });
     // The page's own card links somewhere, and holds a placement of the component.
     const inst = makeInstance(def, {});
     const page = home(s);
     page.nodes[inst.id] = inst;
-    page.nodes.pcard = { id: 'pcard', kind: 'element', tag: 'div', link: { type: 'url', target: 'https://example.com' }, children: [inst.id] };
+    page.nodes.pcard = {
+      id: 'pcard',
+      kind: 'element',
+      tag: 'div',
+      link: { type: 'url', target: 'https://example.com' },
+      children: [inst.id]
+    };
     page.rootIds.push('pcard');
     const p = plan(s, def, 'note');
     expect(p.fields.map((f) => f.name)).toEqual(['title']);
@@ -495,8 +585,18 @@ describe('Repeat as list is offered only where it works', () => {
     expect(repeatAsListPreflight(s, p)).toBeNull();
     // Bound, the rich text would be content that can hold links inside the page's card, which the project refuses.
     const bound: RepeatPlan = structuredClone(p);
-    (bound.operations[0] as unknown as { schema: { fields: Record<string, unknown> } }).schema.fields.body = { type: 'richtext', label: 'Body', default: [] };
-    bound.operations.push({ type: 'node.setBinding', owner: { kind: 'component', id: def.id }, nodeId: 'n-body', field: 'text', binding: { $item: 'body' } });
+    (bound.operations[0] as unknown as { schema: { fields: Record<string, unknown> } }).schema.fields.body = {
+      type: 'richtext',
+      label: 'Body',
+      default: []
+    };
+    bound.operations.push({
+      type: 'node.setBinding',
+      owner: { kind: 'component', id: def.id },
+      nodeId: 'n-body',
+      field: 'text',
+      binding: { $item: 'body' }
+    });
     expect(repeatAsListPreflight(s, bound)).toMatch(/can hold links/);
   });
 
@@ -507,7 +607,8 @@ describe('Repeat as list is offered only where it works', () => {
       name: 'Long',
       properties: {},
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.el('card', 'div', {}, [b.text('l-title', 'h3', 'Long'), b.text('l-body', 'p', 'x'.repeat(2001))])])
+      build: (b) =>
+        b.el('root', 'section', {}, [b.el('card', 'div', {}, [b.text('l-title', 'h3', 'Long'), b.text('l-body', 'p', 'x'.repeat(2001))])])
     });
     expect(repeatAsListProblem(s, def, 'card')).toBeNull();
     expect(repeatAsListPreflight(s, plan(s, def, 'card'))).toMatch(/longer than 2000 characters/);
@@ -520,7 +621,8 @@ describe('Repeat as list is offered only where it works', () => {
       name: 'Notes',
       properties: {},
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.el('note', 'div', {}, [b.text('n-title', 'h3', 'Note'), b.rich('n-body', ['Plain words.'])])])
+      build: (b) =>
+        b.el('root', 'section', {}, [b.el('note', 'div', {}, [b.text('n-title', 'h3', 'Note'), b.rich('n-body', ['Plain words.'])])])
     });
     const richShared = () => plan(s, s.components[notes.id], 'note').fields.every((f) => f.name !== 'description');
     expect(richShared()).toBe(false);
@@ -539,7 +641,13 @@ describe('Repeat as list is offered only where it works', () => {
     });
     const placed = makeInstance(wrapper, {});
     home(s).nodes[placed.id] = placed;
-    home(s).nodes.pcard = { id: 'pcard', kind: 'element', tag: 'div', link: { type: 'url', target: 'https://example.com' }, children: [placed.id] };
+    home(s).nodes.pcard = {
+      id: 'pcard',
+      kind: 'element',
+      tag: 'div',
+      link: { type: 'url', target: 'https://example.com' },
+      children: [placed.id]
+    };
     home(s).rootIds.push('pcard');
     expect(richShared()).toBe(true);
 
@@ -551,7 +659,10 @@ describe('Repeat as list is offered only where it works', () => {
       properties: {},
       parts: {},
       slots: { body: { label: 'Body' }, hidden: { label: 'Hidden' } },
-      build: (b) => b.el('root', 'div', {}, [b.el('box-card', 'div', { link: { type: 'url', target: 'https://example.com' } }, [b.slot('body-slot', 'body')])])
+      build: (b) =>
+        b.el('root', 'div', {}, [
+          b.el('box-card', 'div', { link: { type: 'url', target: 'https://example.com' } }, [b.slot('body-slot', 'body')])
+        ])
     });
     const outer = addDef(t, {
       componentId: 'test.outer2',
@@ -574,9 +685,25 @@ describe('Repeat as list is offered only where it works', () => {
   });
 
   it('repeats a card whose image sits in a nested component’s slot, which the container around it never opens', () => {
-    const pic = { id: 'a_pic', name: 'Pic', file: 'static/assets/pic.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image' as const, createdAt: 'now' };
+    const pic = {
+      id: 'a_pic',
+      name: 'Pic',
+      file: 'static/assets/pic.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'h',
+      kind: 'image' as const,
+      createdAt: 'now'
+    };
     const s = applyOperations(fresh(), [{ type: 'asset.add', asset: pic }]).state;
-    const frame = addDef(s, { componentId: 'test.frame', name: 'Frame', properties: {}, parts: {}, slots: { body: { label: 'Body' } }, build: (b) => b.el('root', 'div', {}, [b.slot('f-slot', 'body')]) });
+    const frame = addDef(s, {
+      componentId: 'test.frame',
+      name: 'Frame',
+      properties: {},
+      parts: {},
+      slots: { body: { label: 'Body' } },
+      build: (b) => b.el('root', 'div', {}, [b.slot('f-slot', 'body')])
+    });
     const def = addDef(s, {
       componentId: 'test.viewer2',
       name: 'Viewer',
@@ -587,7 +714,12 @@ describe('Repeat as list is offered only where it works', () => {
         inner.id = 'frame';
         b.nodes.frame = inner;
         inner.slots = { body: [b.image('slotted', { assetId: pic.id, alt: 'Slotted' })] };
-        return b.el('root', 'section', {}, [b.el('viewer', 'div', { name: 'Viewer', action: 'image' }, [b.image('own', { assetId: pic.id, alt: 'Own' }), b.el('card', 'div', {}, [b.text('c-title', 'h3', 'Card'), 'frame'])])]);
+        return b.el('root', 'section', {}, [
+          b.el('viewer', 'div', { name: 'Viewer', action: 'image' }, [
+            b.image('own', { assetId: pic.id, alt: 'Own' }),
+            b.el('card', 'div', {}, [b.text('c-title', 'h3', 'Card'), 'frame'])
+          ])
+        ]);
       }
     });
     expect(repeatAsListProblem(s, def, 'card')).toBeNull();
@@ -600,7 +732,11 @@ describe('Repeat as list is offered only where it works', () => {
     s.components[def.id].tree!.nodes.loop = { id: 'loop', kind: 'element', tag: 'div', children: ['loop'], when: { $item: 'title' } };
     const p = plan(s, s.components[def.id], 'card');
     expect(typeof (repeatAsListPreflight(s, p) ?? '')).toBe('string');
-    expect(() => applyOperations(s, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'extra', schema: { type: 'string', label: 'Extra', default: '' } }])).not.toThrow();
+    expect(() =>
+      applyOperations(s, [
+        { type: 'component.setPropSchema', definitionId: def.id, prop: 'extra', schema: { type: 'string', label: 'Extra', default: '' } }
+      ])
+    ).not.toThrow();
   });
   it('repeats a card whose nested component takes its look from the UI state, the same in every item', () => {
     const s = fresh();
@@ -617,7 +753,17 @@ describe('Repeat as list is offered only where it works', () => {
       name: 'Looks',
       properties: {},
       parts: {},
-      state: { tab: { type: 'enum', label: 'Tab', options: [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }], initial: 'one' } },
+      state: {
+        tab: {
+          type: 'enum',
+          label: 'Tab',
+          options: [
+            { value: 'one', label: 'One' },
+            { value: 'two', label: 'Two' }
+          ],
+          initial: 'one'
+        }
+      },
       build: (b) => {
         const inner = makeInstance(chip, {});
         inner.id = 'chip';
@@ -630,22 +776,49 @@ describe('Repeat as list is offered only where it works', () => {
   });
 
   it('looks for an outer viewer’s image only up to a nested component’s slot, and follows a viewer chosen by a property', () => {
-    const pic = { id: 'a_pic', name: 'Pic', file: 'static/assets/pic.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image' as const, createdAt: 'now' };
+    const pic = {
+      id: 'a_pic',
+      name: 'Pic',
+      file: 'static/assets/pic.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'h',
+      kind: 'image' as const,
+      createdAt: 'now'
+    };
     const s = applyOperations(fresh(), [{ type: 'asset.add', asset: pic }]).state;
-    const frame = addDef(s, { componentId: 'test.frame2', name: 'Frame', properties: {}, parts: {}, slots: { body: { label: 'Body' } }, build: (b) => b.el('root', 'div', {}, [b.slot('f-slot', 'body')]) });
+    const frame = addDef(s, {
+      componentId: 'test.frame2',
+      name: 'Frame',
+      properties: {},
+      parts: {},
+      slots: { body: { label: 'Body' } },
+      build: (b) => b.el('root', 'div', {}, [b.slot('f-slot', 'body')])
+    });
     const def = addDef(s, {
       componentId: 'test.viewer3',
       name: 'Viewer',
-      properties: { opens: P.choice('Opens', 'image', [['none', 'Nothing'], ['image', 'Image']]) },
+      properties: {
+        opens: P.choice('Opens', 'image', [
+          ['none', 'Nothing'],
+          ['image', 'Image']
+        ])
+      },
       parts: {},
       build: (b) => {
         const inner = makeInstance(frame, {});
         inner.id = 'frame';
         b.nodes.frame = inner;
-        inner.slots = { body: [b.el('slotted-card', 'div', {}, [b.image('slotted', { assetId: pic.id, alt: 'Slotted' }), b.text('s-title', 'h3', 'Slotted')])] };
+        inner.slots = {
+          body: [
+            b.el('slotted-card', 'div', {}, [b.image('slotted', { assetId: pic.id, alt: 'Slotted' }), b.text('s-title', 'h3', 'Slotted')])
+          ]
+        };
         return b.el('root', 'section', {}, [
           b.el('viewer', 'div', { name: 'Viewer', action: 'image' }, [b.image('own', { assetId: pic.id, alt: 'Own' }), 'frame']),
-          b.el('chosen', 'div', { name: 'Chosen', action: prop('opens') }, [b.el('chosen-card', 'div', {}, [b.image('c-shot', { assetId: pic.id, alt: 'Chosen' }), b.text('c-title', 'h3', 'Chosen')])])
+          b.el('chosen', 'div', { name: 'Chosen', action: prop('opens') }, [
+            b.el('chosen-card', 'div', {}, [b.image('c-shot', { assetId: pic.id, alt: 'Chosen' }), b.text('c-title', 'h3', 'Chosen')])
+          ])
         ]);
       }
     });
@@ -660,7 +833,8 @@ describe('Repeat as list is offered only where it works', () => {
       name: 'Notes',
       properties: {},
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.el('note', 'div', {}, [b.text('n-title', 'h3', 'Note'), b.rich('n-body', ['Plain words.'])])])
+      build: (b) =>
+        b.el('root', 'section', {}, [b.el('note', 'div', {}, [b.text('n-title', 'h3', 'Note'), b.rich('n-body', ['Plain words.'])])])
     });
     const holder = addDef(s, {
       componentId: 'test.holder',
@@ -688,7 +862,13 @@ describe('Repeat as list is offered only where it works', () => {
     });
     const placed = makeInstance(wrapper, {});
     home(s).nodes[placed.id] = placed;
-    home(s).nodes.pcard = { id: 'pcard', kind: 'element', tag: 'div', link: { type: 'url', target: 'https://example.com' }, children: [placed.id] };
+    home(s).nodes.pcard = {
+      id: 'pcard',
+      kind: 'element',
+      tag: 'div',
+      link: { type: 'url', target: 'https://example.com' },
+      children: [placed.id]
+    };
     home(s).rootIds.push('pcard');
     place(s, notes);
     expect(plan(s, s.components[notes.id], 'note').fields.map((f) => f.name)).toEqual(['title', 'description']);

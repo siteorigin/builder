@@ -4,7 +4,15 @@
  * settings. A converter can give the last two as well. What cannot be read is said, never synced as nothing.
  */
 import { describe, expect, it } from 'vitest';
-import { mapRecord, MappingError, mappingFieldsProblem, missingTermsDetail, MissingTermsError, richTextOf, shapeConverted } from '../../src/main/sources/mapping';
+import {
+  mapRecord,
+  MappingError,
+  mappingFieldsProblem,
+  missingTermsDetail,
+  MissingTermsError,
+  richTextOf,
+  shapeConverted
+} from '../../src/main/sources/mapping';
 import { recordProblem, type SyncRequest, type TermNames } from '../../src/main/sources/protocol';
 import { runConverter } from '../../src/main/sources/converter';
 import { runSync } from '../../src/main/sources/run';
@@ -21,7 +29,8 @@ const STRAPI = [{ type: 'paragraph', children: [{ type: 'text', text: 'Hello fro
 const SANITY_TEXT = [{ type: 'p', spans: [{ text: 'Hello from Sanity' }] }];
 const STRAPI_TEXT = [{ type: 'p', spans: [{ text: 'Hello from Strapi' }] }];
 
-const map = (item: unknown, mapping: Parameters<typeof mapRecord>[1], taxonomies: TermNames = TAXONOMIES) => mapRecord(item, { externalId: 'id', title: 'title', ...mapping }, {}, 0, { dropped: 0 }, taxonomies);
+const map = (item: unknown, mapping: Parameters<typeof mapRecord>[1], taxonomies: TermNames = TAXONOMIES) =>
+  mapRecord(item, { externalId: 'id', title: 'title', ...mapping }, {}, 0, { dropped: 0 }, taxonomies);
 
 describe('an entry’s text', () => {
   it('reads Portable Text and Strapi Blocks whatever format is given, or the one named', () => {
@@ -29,7 +38,8 @@ describe('an entry’s text', () => {
     for (const format of [undefined, 'markdown', 'strapi-blocks'] as const) expect(richTextOf(STRAPI, format)).toEqual(STRAPI_TEXT);
     // A picture or a block of code alone is Portable Text too.
     const pictures = [{ _type: 'image', asset: { url: 'https://cdn.sanity.io/a.jpg' } }];
-    for (const format of [undefined, 'portabletext'] as const) expect(richTextOf(pictures, format)).toEqual([{ type: 'image', assetId: '$image:https://cdn.sanity.io/a.jpg', alt: '' }]);
+    for (const format of [undefined, 'portabletext'] as const)
+      expect(richTextOf(pictures, format)).toEqual([{ type: 'image', assetId: '$image:https://cdn.sanity.io/a.jpg', alt: '' }]);
     // Blocks only of the author's own kinds: Portable Text when it is named so (with nothing in it to read), else no text.
     const own = [{ _type: 'youtube', url: 'https://youtube.com/x' }];
     expect(richTextOf(own, 'portabletext')).toEqual([]);
@@ -40,7 +50,9 @@ describe('an entry’s text', () => {
   it('syncs a record’s Portable Text body, and says a body it cannot read instead of dropping it', () => {
     expect(map({ id: 1, title: 'A', body: PORTABLE }, { body: 'body' }).body).toEqual(SANITY_TEXT);
     expect(map({ id: 1, title: 'A', content: STRAPI }, { body: 'content', bodyFormat: 'strapi-blocks' }).body).toEqual(STRAPI_TEXT);
-    expect(() => map({ id: 1, title: 'A', body: [{ kind: 'unknown' }] }, { body: 'body' })).toThrow(/record 1’s text at body is not text, HTML, Markdown, Contentful Rich Text, Portable Text or Strapi Blocks/);
+    expect(() => map({ id: 1, title: 'A', body: [{ kind: 'unknown' }] }, { body: 'body' })).toThrow(
+      /record 1’s text at body is not text, HTML, Markdown, Contentful Rich Text, Portable Text or Strapi Blocks/
+    );
     expect(() => map({ id: 1, title: 'A', body: { html: '<p>x</p>' } }, { body: 'body' })).toThrow(MappingError);
     // Nothing there is no text, as before.
     expect(map({ id: 1, title: 'A', body: null }, { body: 'body' }).body).toBeUndefined();
@@ -50,19 +62,32 @@ describe('an entry’s text', () => {
   it('is named as one of the formats a source’s mapping can keep', () => {
     expect(mappingProblem({ body: 'body', bodyFormat: 'portabletext' })).toBeNull();
     expect(mappingProblem({ body: 'body', bodyFormat: 'strapi-blocks' })).toBeNull();
-    expect(mappingProblem({ body: 'body', bodyFormat: 'lexical' })).toMatch(/not read as text, html, markdown, contentful, portabletext, strapi-blocks/);
+    expect(mappingProblem({ body: 'body', bodyFormat: 'lexical' })).toMatch(
+      /not read as text, html, markdown, contentful, portabletext, strapi-blocks/
+    );
   });
 });
 
 describe('an entry’s terms', () => {
   it('matches terms by their IDs or names, in any case, as one, a list, or the source’s own terms', () => {
-    expect(map({ id: 1, title: 'A', cats: 'news', tags: ['Beans', ' PEAS ', 'beans', 42] }, { terms: { categories: 'cats', tags: 'tags' } }).terms).toEqual({ categories: ['news'], tags: ['beans', 'peas', '42'] });
+    expect(
+      map({ id: 1, title: 'A', cats: 'news', tags: ['Beans', ' PEAS ', 'beans', 42] }, { terms: { categories: 'cats', tags: 'tags' } })
+        .terms
+    ).toEqual({ categories: ['news'], tags: ['beans', 'peas', '42'] });
     // WordPress's and Sanity's terms by name or slug; Strapi 4's under data and attributes.
-    expect(map({ id: 1, title: 'A', cats: [{ id: 7, name: 'How-to Guides', slug: 'how-to' }] }, { terms: { categories: 'cats' } }).terms).toEqual({ categories: ['how-to'] });
-    expect(map({ id: 1, title: 'A', cats: [{ _id: 'x', slug: { current: 'news' } }] }, { terms: { categories: 'cats' } }).terms).toEqual({ categories: ['news'] });
-    expect(map({ id: 1, title: 'A', cats: { data: [{ id: 3, attributes: { name: 'News' } }] } }, { terms: { categories: 'cats' } }).terms).toEqual({ categories: ['news'] });
+    expect(
+      map({ id: 1, title: 'A', cats: [{ id: 7, name: 'How-to Guides', slug: 'how-to' }] }, { terms: { categories: 'cats' } }).terms
+    ).toEqual({ categories: ['how-to'] });
+    expect(map({ id: 1, title: 'A', cats: [{ _id: 'x', slug: { current: 'news' } }] }, { terms: { categories: 'cats' } }).terms).toEqual({
+      categories: ['news']
+    });
+    expect(
+      map({ id: 1, title: 'A', cats: { data: [{ id: 3, attributes: { name: 'News' } }] } }, { terms: { categories: 'cats' } }).terms
+    ).toEqual({ categories: ['news'] });
     // A term that happens to have a `data` detail is a term, not a relation's wrapper.
-    expect(map({ id: 1, title: 'A', cats: { name: 'News', data: null } }, { terms: { categories: 'cats' } }).terms).toEqual({ categories: ['news'] });
+    expect(map({ id: 1, title: 'A', cats: { name: 'News', data: null } }, { terms: { categories: 'cats' } }).terms).toEqual({
+      categories: ['news']
+    });
     // A source's own number for its term is never taken for the collection's ID of another.
     expect(map({ id: 1, title: 'A', tags: [{ id: 42, name: 'Peas' }] }, { terms: { tags: 'tags' } }).terms).toEqual({ tags: ['peas'] });
     // None given: filed under none of them.
@@ -71,13 +96,27 @@ describe('an entry’s terms', () => {
   });
 
   it('says a term the grouping does not have, one named two ways, and a grouping the collection lacks', () => {
-    expect(() => map({ id: 1, title: 'A', cats: ['News', 'Recipes'] }, { terms: { categories: 'cats' } })).toThrow(/^the categories grouping is missing “Recipes”, named at cats in record 1: add it in Content, then sync again$/);
+    expect(() => map({ id: 1, title: 'A', cats: ['News', 'Recipes'] }, { terms: { categories: 'cats' } })).toThrow(
+      /^the categories grouping is missing “Recipes”, named at cats in record 1: add it in Content, then sync again$/
+    );
     // Its slug is one term, its name another: which one it is cannot be told.
-    expect(() => map({ id: 1, title: 'A', cats: [{ slug: 'news', name: 'How-to guides' }] }, { terms: { categories: 'cats' } })).toThrow(/one term’s ID and another’s name/);
+    expect(() => map({ id: 1, title: 'A', cats: [{ slug: 'news', name: 'How-to guides' }] }, { terms: { categories: 'cats' } })).toThrow(
+      /one term’s ID and another’s name/
+    );
     // So is a word that is one term's ID and another's name.
-    expect(() => map({ id: 1, title: 'A', cats: 'news' }, { terms: { categories: 'cats' } }, { categories: { news: 'Company news', coverage: 'News' } })).toThrow(/record 1’s categories at cats names a term that is one term’s ID and another’s name/);
-    expect(() => map({ id: 1, title: 'A', cats: [{ count: 3 }] }, { terms: { categories: 'cats' } })).toThrow(/are not terms named by their IDs or names/);
-    expect(() => map({ id: 1, title: 'A', cats: [{ id: 7 }] }, { terms: { categories: 'cats' } })).toThrow(/are not terms named by their IDs or names/);
+    expect(() =>
+      map(
+        { id: 1, title: 'A', cats: 'news' },
+        { terms: { categories: 'cats' } },
+        { categories: { news: 'Company news', coverage: 'News' } }
+      )
+    ).toThrow(/record 1’s categories at cats names a term that is one term’s ID and another’s name/);
+    expect(() => map({ id: 1, title: 'A', cats: [{ count: 3 }] }, { terms: { categories: 'cats' } })).toThrow(
+      /are not terms named by their IDs or names/
+    );
+    expect(() => map({ id: 1, title: 'A', cats: [{ id: 7 }] }, { terms: { categories: 'cats' } })).toThrow(
+      /are not terms named by their IDs or names/
+    );
     expect(() => map({ id: 1, title: 'A', cats: 'news' }, { terms: { topics: 'cats' } })).toThrow(/no grouping “topics”/);
     expect(mappingFieldsProblem({ terms: { topics: 'cats' } }, {}, TAXONOMIES)).toMatch(/no grouping “topics”/);
     expect(mappingFieldsProblem({ terms: { tags: 'tags' } }, {}, TAXONOMIES)).toBeNull();
@@ -88,16 +127,30 @@ describe('an entry’s terms', () => {
 
 describe('the terms records name that their groupings do not have (#3038)', () => {
   it('names every one a record names, once whatever its case, as the source names it', () => {
-    const cats = ['Recipes', 'News', 'recipes', 42, { id: 7, name: 'Desserts', slug: 'desserts' }, { slug: { current: 'mains' } }, { name: '', slug: '' }];
+    const cats = [
+      'Recipes',
+      'News',
+      'recipes',
+      42,
+      { id: 7, name: 'Desserts', slug: 'desserts' },
+      { slug: { current: 'mains' } },
+      { name: '', slug: '' }
+    ];
     expect(() => map({ id: 1, title: 'A', cats }, { terms: { categories: 'cats' } })).toThrow(MissingTermsError);
     expect(() => map({ id: 1, title: 'A', cats }, { terms: { categories: 'cats' } })).toThrow(
       /^the categories grouping is missing “Recipes”, “42”, “Desserts”, “mains” and 1 more, named at cats from record 1: add them in Content, then sync again$/
     );
     // A missing term is said before a later term that cannot be read, or one named two ways.
-    expect(() => map({ id: 1, title: 'A', cats: ['Recipes', { count: 3 }] }, { terms: { categories: 'cats' } })).toThrow(/is missing “Recipes”/);
-    expect(() => map({ id: 1, title: 'A', cats: [{ count: 3 }, 'Recipes'] }, { terms: { categories: 'cats' } })).toThrow(/are not terms named by their IDs or names/);
+    expect(() => map({ id: 1, title: 'A', cats: ['Recipes', { count: 3 }] }, { terms: { categories: 'cats' } })).toThrow(
+      /is missing “Recipes”/
+    );
+    expect(() => map({ id: 1, title: 'A', cats: [{ count: 3 }, 'Recipes'] }, { terms: { categories: 'cats' } })).toThrow(
+      /are not terms named by their IDs or names/
+    );
     // A term with no name at all is still missing, counted rather than said.
-    expect(() => map({ id: 1, title: 'A', cats: [{ name: '' }] }, { terms: { categories: 'cats' } })).toThrow(/is missing a term, named at cats in record 1: add it in Content/);
+    expect(() => map({ id: 1, title: 'A', cats: [{ name: '' }] }, { terms: { categories: 'cats' } })).toThrow(
+      /is missing a term, named at cats in record 1: add it in Content/
+    );
   });
 
   it('names those of every record and grouping in one sync, so they are all added at once', async () => {
@@ -108,31 +161,69 @@ describe('the terms records name that their groupings do not have (#3038)', () =
       { id: 'd', title: 'D', course: ['Desserts', 'Sides'], diet: ['VEGAN', 'Halal'] }
     ];
     const reply = await runSync(
-      { id: 1, adapter: 'test', config: {}, secrets: {}, known: {}, taxonomies: TAXONOMIES, mapping: { externalId: 'id', title: 'title', terms: { categories: 'course', tags: 'diet' } } },
-      { adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never, env: {}, fetchImage: async () => expect.unreachable('no picture') }
+      {
+        id: 1,
+        adapter: 'test',
+        config: {},
+        secrets: {},
+        known: {},
+        taxonomies: TAXONOMIES,
+        mapping: { externalId: 'id', title: 'title', terms: { categories: 'course', tags: 'diet' } }
+      },
+      {
+        adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never,
+        env: {},
+        fetchImage: async () => expect.unreachable('no picture')
+      }
     );
     expect(reply).toMatchObject({
       ok: false,
       code: 'invalid',
-      detail: 'the categories grouping is missing “Mains”, “Desserts” and “Sides”, named at course from record 1; the tags grouping is missing “Vegan” and “Halal”, named at diet from record 3: add them in Content, then sync again'
+      detail:
+        'the categories grouping is missing “Mains”, “Desserts” and “Sides”, named at course from record 1; the tags grouping is missing “Vegan” and “Halal”, named at diet from record 3: add them in Content, then sync again'
     });
   });
 
   it('reads past what cannot be read in a value for every missing term, and says the record it is in', () => {
     // A term named two ways, or one that cannot be read, between missing ones hides none of them.
     for (const odd of [{ count: 3 }, { slug: 'news', name: 'How-to guides' }])
-      expect(missingTermsDetail([{ cats: ['Mains', odd, 'Desserts'] }], { terms: { categories: 'cats' } }, TAXONOMIES)).toBe('the categories grouping is missing “Mains” and “Desserts”, named at cats from record 1: add them in Content, then sync again');
-    expect(missingTermsDetail([{}, { cats: [{ count: 3 }] }, { cats: 'Mains' }], { terms: { categories: 'cats' } }, TAXONOMIES)).toBe('the categories grouping is missing “Mains”, named at cats in record 3: add it in Content, then sync again');
-    expect(() => mapRecord({ id: 5, title: 'E', cats: 'Mains' }, { externalId: 'id', title: 'title', terms: { categories: 'cats' } }, {}, 4, { dropped: 0 }, TAXONOMIES)).toThrow(/named at cats in record 5:/);
+      expect(missingTermsDetail([{ cats: ['Mains', odd, 'Desserts'] }], { terms: { categories: 'cats' } }, TAXONOMIES)).toBe(
+        'the categories grouping is missing “Mains” and “Desserts”, named at cats from record 1: add them in Content, then sync again'
+      );
+    expect(missingTermsDetail([{}, { cats: [{ count: 3 }] }, { cats: 'Mains' }], { terms: { categories: 'cats' } }, TAXONOMIES)).toBe(
+      'the categories grouping is missing “Mains”, named at cats in record 3: add it in Content, then sync again'
+    );
+    expect(() =>
+      mapRecord(
+        { id: 5, title: 'E', cats: 'Mains' },
+        { externalId: 'id', title: 'title', terms: { categories: 'cats' } },
+        {},
+        4,
+        { dropped: 0 },
+        TAXONOMIES
+      )
+    ).toThrow(/named at cats in record 5:/);
   });
 
   it('counts names, then whole groupings, until the detail fits, always ending with what to do', () => {
     const tax = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`grouping-with-a-long-identifier-${i + 1}`, {}]));
     const terms = Object.fromEntries(Object.keys(tax).map((t, i) => [t, `records.terms.read.from.a.long.path.${i + 1}`]));
-    const item = { records: { terms: { read: { from: { a: { long: { path: Object.fromEntries(Object.keys(tax).map((_, i) => [i + 1, ['Mains course', 'Desserts course']])) } } } } } } };
+    const item = {
+      records: {
+        terms: {
+          read: {
+            from: {
+              a: { long: { path: Object.fromEntries(Object.keys(tax).map((_, i) => [i + 1, ['Mains course', 'Desserts course']])) } }
+            }
+          }
+        }
+      }
+    };
     const detail = missingTermsDetail([item], { terms }, tax);
     expect(detail.length).toBeLessThanOrEqual(300);
-    expect(detail).toMatch(/^the grouping-with-a-long-identifier-1 grouping is missing “Mains course” and 1 more, named at records\.terms\.read\.from\.a\.long\.path\.1 from record 1; .*\d other groupings are missing terms too: add them in Content, then sync again$/);
+    expect(detail).toMatch(
+      /^the grouping-with-a-long-identifier-1 grouping is missing “Mains course” and 1 more, named at records\.terms\.read\.from\.a\.long\.path\.1 from record 1; .*\d other groupings are missing terms too: add them in Content, then sync again$/
+    );
   });
 
   it('fits the detail as it is said once the secrets in it are taken out, so no cut falls inside a name', async () => {
@@ -141,8 +232,20 @@ describe('the terms records name that their groupings do not have (#3038)', () =
     const other = 'priv_abcdefghijklmnopqrstuvwxyz1';
     const items = [{ id: 'a', title: 'A', course: [...['a', 'b', 'c'].map((x) => `${'ABCD'.repeat(9)}${x}`), other] }];
     const reply = await runSync(
-      { id: 1, adapter: 'test', config: {}, secrets: { key: 'ABCD' }, known: {}, taxonomies: TAXONOMIES, mapping: { externalId: 'id', title: 'title', terms: { categories: 'course' } } },
-      { adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never, env: {}, fetchImage: async () => expect.unreachable('no picture') }
+      {
+        id: 1,
+        adapter: 'test',
+        config: {},
+        secrets: { key: 'ABCD' },
+        known: {},
+        taxonomies: TAXONOMIES,
+        mapping: { externalId: 'id', title: 'title', terms: { categories: 'course' } }
+      },
+      {
+        adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never,
+        env: {},
+        fetchImage: async () => expect.unreachable('no picture')
+      }
     );
     const detail = reply.ok ? '' : (reply.detail ?? '');
     expect(detail).toMatch(/: add them in Content, then sync again$/);
@@ -157,12 +260,26 @@ describe('the terms records name that their groupings do not have (#3038)', () =
     const path = 'k'.repeat(60);
     const items = [{ id: 'a', title: 'A', [path]: ['A', 'B', 'C', 'D', 'E'].map((x) => `abcdefg${'Z'.repeat(25)}${x}`) }];
     const reply = await runSync(
-      { id: 1, adapter: 'test', config: {}, secrets: { one: 'abcdefg', two: `[secret]${'Z'.repeat(25)}` }, known: {}, taxonomies: TAXONOMIES, mapping: { externalId: 'id', title: 'title', terms: { categories: path } } },
-      { adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never, env: {}, fetchImage: async () => expect.unreachable('no picture') }
+      {
+        id: 1,
+        adapter: 'test',
+        config: {},
+        secrets: { one: 'abcdefg', two: `[secret]${'Z'.repeat(25)}` },
+        known: {},
+        taxonomies: TAXONOMIES,
+        mapping: { externalId: 'id', title: 'title', terms: { categories: path } }
+      },
+      {
+        adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never,
+        env: {},
+        fetchImage: async () => expect.unreachable('no picture')
+      }
     );
     expect(reply.ok ? '' : reply.detail).toMatch(/named at k+ from record 1: add them in Content, then sync again$/);
     const long = 'a'.repeat(60);
-    expect(missingTermsDetail([{ [long]: 'Mains' }], { terms: { [long]: long } }, { [long]: {} }, { measure: (t) => t.length * 3 })).toBe('the records name terms their groupings do not have: add them in Content, then sync again');
+    expect(missingTermsDetail([{ [long]: 'Mains' }], { terms: { [long]: long } }, { [long]: {} }, { measure: (t) => t.length * 3 })).toBe(
+      'the records name terms their groupings do not have: add them in Content, then sync again'
+    );
   });
 
   it('counts names too long to say whole or too many to fit, never cutting one short', () => {
@@ -171,7 +288,9 @@ describe('the terms records name that their groupings do not have (#3038)', () =
     const detail = missingTermsDetail([{ cats: [long, ...many] }], { terms: { categories: 'cats' } }, TAXONOMIES);
     expect(detail).not.toContain('Secret-ish');
     expect(detail.length).toBeLessThanOrEqual(300);
-    expect(detail).toMatch(/^the categories grouping is missing “Course number 1 with a long name”, .* and \d+ more, named at cats from record 1: add them in Content, then sync again$/);
+    expect(detail).toMatch(
+      /^the categories grouping is missing “Course number 1 with a long name”, .* and \d+ more, named at cats from record 1: add them in Content, then sync again$/
+    );
     // Every name said is said whole.
     for (const said of detail.match(/“[^”]*”/g) ?? []) expect(many).toContain(said.slice(1, -1));
   });
@@ -180,10 +299,24 @@ describe('the terms records name that their groupings do not have (#3038)', () =
 describe('an entry’s search settings', () => {
   it('reads its search title, description, canonical address and noindex', () => {
     const r = map(
-      { id: 1, title: 'A', yoast: { title: '  Planting   beans ', description: '<p>All about <b>beans</b></p>', canonical: 'https://old.example/beans', robots: { index: 'noindex' } } },
+      {
+        id: 1,
+        title: 'A',
+        yoast: {
+          title: '  Planting   beans ',
+          description: '<p>All about <b>beans</b></p>',
+          canonical: 'https://old.example/beans',
+          robots: { index: 'noindex' }
+        }
+      },
       { seoTitle: 'yoast.title', description: 'yoast.description', canonical: 'yoast.canonical', noindex: 'yoast.robots.index' }
     );
-    expect(r.seo).toEqual({ title: 'Planting beans', description: 'All about beans', canonical: 'https://old.example/beans', noindex: true });
+    expect(r.seo).toEqual({
+      title: 'Planting beans',
+      description: 'All about beans',
+      canonical: 'https://old.example/beans',
+      noindex: true
+    });
     // Listed: the same as saying nothing.
     expect(map({ id: 1, title: 'A', hide: false }, { noindex: 'hide' }).seo).toBeUndefined();
     expect(map({ id: 1, title: 'A', hide: 'index' }, { noindex: 'hide' }).seo).toBeUndefined();
@@ -192,15 +325,26 @@ describe('an entry’s search settings', () => {
   });
 
   it('says a canonical address or noindex it cannot read', () => {
-    expect(() => map({ id: 1, title: 'A', c: '/beans/' }, { canonical: 'c' })).toThrow(/record 1’s canonical address at c is not a whole web address/);
-    expect(() => map({ id: 1, title: 'A', hide: 'sometimes' }, { noindex: 'hide' })).toThrow(/record 1’s noindex at hide is not true or false/);
+    expect(() => map({ id: 1, title: 'A', c: '/beans/' }, { canonical: 'c' })).toThrow(
+      /record 1’s canonical address at c is not a whole web address/
+    );
+    expect(() => map({ id: 1, title: 'A', hide: 'sometimes' }, { noindex: 'hide' })).toThrow(
+      /record 1’s noindex at hide is not true or false/
+    );
     expect(() => map({ id: 1, title: 'A', hide: { index: true } }, { noindex: 'hide' })).toThrow(/is not true or false/);
   });
 
   it('takes a converter’s, saying nothing where it says nothing', () => {
-    const shaped = shapeConverted({ externalId: '1', title: 'A', seo: { title: ' Beans ', description: '', canonical: 'https://Old.Example/beans', noindex: false } }, {});
+    const shaped = shapeConverted(
+      { externalId: '1', title: 'A', seo: { title: ' Beans ', description: '', canonical: 'https://Old.Example/beans', noindex: false } },
+      {}
+    );
     expect(shaped).toEqual({ externalId: '1', title: 'A', seo: { title: 'Beans', canonical: 'https://old.example/beans' } });
-    expect(shapeConverted({ externalId: '1', title: 'A', seo: { noindex: true } }, {})).toEqual({ externalId: '1', title: 'A', seo: { noindex: true } });
+    expect(shapeConverted({ externalId: '1', title: 'A', seo: { noindex: true } }, {})).toEqual({
+      externalId: '1',
+      title: 'A',
+      seo: { noindex: true }
+    });
     expect(recordProblem(shaped)).toBeNull();
     expect(shapeConverted({ externalId: '1', title: 'A', seo: { noindex: false } }, {})).toEqual({ externalId: '1', title: 'A' });
     expect(recordProblem({ externalId: '1', title: 'A', seo: { title: 'x'.repeat(121) } })).toMatch(/search title or description too long/);
@@ -219,14 +363,31 @@ describe('a sync read detail by detail', () => {
   const sync = (req: Partial<SyncRequest>) =>
     runSync(
       { id: 1, adapter: 'test', config: {}, secrets: {}, known: {}, taxonomies: TAXONOMIES, ...req },
-      { adapters: { test: { origin: () => 'https://api.example', items: async () => (reads++, items) } } as never, env: {}, fetchImage: async () => ({ bytes: new Uint8Array([1]), mime: 'image/png' }) }
+      {
+        adapters: { test: { origin: () => 'https://api.example', items: async () => (reads++, items) } } as never,
+        env: {},
+        fetchImage: async () => ({ bytes: new Uint8Array([1]), mime: 'image/png' })
+      }
     );
 
   it('reads every record’s text, terms and search settings', async () => {
-    const reply = await sync({ mapping: { externalId: 'id', title: 'title', body: 'body', terms: { categories: 'categories' }, seoTitle: 'seo.title', noindex: 'seo.noindex' } });
+    const reply = await sync({
+      mapping: {
+        externalId: 'id',
+        title: 'title',
+        body: 'body',
+        terms: { categories: 'categories' },
+        seoTitle: 'seo.title',
+        noindex: 'seo.noindex'
+      }
+    });
     expect(reply.ok).toBe(true);
     if (!reply.ok) return;
-    expect(reply.records[0]).toMatchObject({ externalId: 'a', terms: { categories: ['news'] }, seo: { title: 'All about beans', noindex: true } });
+    expect(reply.records[0]).toMatchObject({
+      externalId: 'a',
+      terms: { categories: ['news'] },
+      seo: { title: 'All about beans', noindex: true }
+    });
     expect(reply.records[0].body).toEqual(SANITY_TEXT);
     expect(reply.records[1].body).toEqual(STRAPI_TEXT);
     expect(reply.records[1].terms).toBeUndefined();
@@ -250,10 +411,19 @@ describe('a converter’s helpers', () => {
         config: {},
         secrets: {},
         known: {},
-        converter: 'export function convert(items, helpers) { return items.map((i) => ({ externalId: i.id, title: i.title, body: i.kind === "pt" ? helpers.richText.fromPortableText(i.body) : helpers.richText.fromStrapiBlocks(i.body) })); }'
+        converter:
+          'export function convert(items, helpers) { return items.map((i) => ({ externalId: i.id, title: i.title, body: i.kind === "pt" ? helpers.richText.fromPortableText(i.body) : helpers.richText.fromStrapiBlocks(i.body) })); }'
       },
       {
-        adapters: { test: { origin: () => 'https://api.example', items: async () => [{ id: 'a', title: 'A', kind: 'pt', body: PORTABLE }, { id: 'b', title: 'B', kind: 'strapi', body: STRAPI }] } } as never,
+        adapters: {
+          test: {
+            origin: () => 'https://api.example',
+            items: async () => [
+              { id: 'a', title: 'A', kind: 'pt', body: PORTABLE },
+              { id: 'b', title: 'B', kind: 'strapi', body: STRAPI }
+            ]
+          }
+        } as never,
         env: {},
         fetchImage: async () => ({ bytes: new Uint8Array([1]), mime: 'image/png' })
       }
@@ -265,20 +435,34 @@ describe('a converter’s helpers', () => {
     const asked: string[] = [];
     const out = await runConverter(
       'export function convert(items, helpers) { return items.map((i) => ({ externalId: i.id, title: i.title, body: i.kind === "pt" ? helpers.richText.fromPortableText(i.body) : helpers.richText.fromStrapiBlocks(i.body) })); }',
-      { richText: (kind, text) => (asked.push(`${kind}:${JSON.parse(text)[0].children[0].text}`), [{ type: 'p', spans: [{ text: kind }] }]) },
+      {
+        richText: (kind, text) => (asked.push(`${kind}:${JSON.parse(text)[0].children[0].text}`), [{ type: 'p', spans: [{ text: kind }] }])
+      },
       async () => [
         { id: 'a', title: 'A', kind: 'pt', body: PORTABLE },
         { id: 'b', title: 'B', kind: 'strapi', body: STRAPI }
       ]
     );
     expect(asked).toEqual(['portabletext:Hello from Sanity', 'strapi-blocks:Hello from Strapi']);
-    expect((out.records as Array<{ body: unknown }>).map((r) => r.body)).toEqual([[{ type: 'p', spans: [{ text: 'portabletext' }] }], [{ type: 'p', spans: [{ text: 'strapi-blocks' }] }]]);
+    expect((out.records as Array<{ body: unknown }>).map((r) => r.body)).toEqual([
+      [{ type: 'p', spans: [{ text: 'portabletext' }] }],
+      [{ type: 'p', spans: [{ text: 'strapi-blocks' }] }]
+    ]);
   });
 });
 
 describe('the assistant’s mapping', () => {
   it('names groupings, search settings and the new text formats', () => {
-    const sent = { sourceId: 'news', mapping: { body: 'content', bodyFormat: 'strapi-blocks', seoTitle: 'seo.metaTitle', canonical: 'seo.canonicalURL', terms: [{ taxonomyId: 'categories', path: 'categories' }] } };
+    const sent = {
+      sourceId: 'news',
+      mapping: {
+        body: 'content',
+        bodyFormat: 'strapi-blocks',
+        seoTitle: 'seo.metaTitle',
+        canonical: 'seo.canonicalURL',
+        terms: [{ taxonomyId: 'categories', path: 'categories' }]
+      }
+    };
     expect(WRITE_SOURCE_ARGS.safeParse(sent).success).toBe(true);
     expect(WRITE_SOURCE_ARGS.safeParse({ ...sent, mapping: { ...sent.mapping, terms: { categories: 'categories' } } }).success).toBe(false);
   });

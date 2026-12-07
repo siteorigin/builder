@@ -34,17 +34,30 @@ async function modalClip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 16));
   const y = Math.max(0, Math.floor(box.y - 16));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 32)), height: Math.min(size.height - y, Math.ceil(box.height + 32)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 32)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 32))
+  };
 }
 
 /** Capture a state; `check` must be visible at the moment of capture, in each theme. */
 async function shot(state, check, themes = BOTH, { full = false, reveal = false } = {}) {
-  if (reveal) await win.locator(check).first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  if (reveal)
+    await win
+      .locator(check)
+      .first()
+      .evaluate((el) => el.scrollIntoView({ block: 'center' }));
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });
     await win.mouse.move(4, 4);
     await pause(280);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await modalClip() }) });
@@ -129,7 +142,12 @@ await app.evaluate(() => {
     },
     removeDomain: async (_t, _target, name) => void (fake.domains = fake.domains.filter((x) => x.name !== name)),
     addDomain: async (_t, _target, name) => {
-      const d = { name, status: 'waiting-dns', records: [{ type: 'CNAME', name, value: 'harbour-lane.netlify.app' }], needsManagedDns: false };
+      const d = {
+        name,
+        status: 'waiting-dns',
+        records: [{ type: 'CNAME', name, value: 'harbour-lane.netlify.app' }],
+        needsManagedDns: false
+      };
       fake.domains = [...fake.domains.filter((x) => x.name !== name), d];
       return d;
     },
@@ -138,15 +156,26 @@ await app.evaluate(() => {
     removeEnv: async () => undefined,
     // A token that starts "bad" is refused, as Netlify refuses a mistyped one.
     verifyToken: async (token) => {
-      if (String(token).startsWith('bad')) throw new hook.HostingError('auth-rejected', 'Netlify refused this token. Check that it was copied whole, or make a new one.');
+      if (String(token).startsWith('bad'))
+        throw new hook.HostingError('auth-rejected', 'Netlify refused this token. Check that it was copied whole, or make a new one.');
       return { accounts: [account], user: 'Sam Example' };
     },
     listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
-    readProductionUrl: async (_t, { siteId }) => (siteId === 'site-1' && fake.production) || (sites.find((s) => s.id === siteId)?.url ?? null),
+    readProductionUrl: async (_t, { siteId }) =>
+      (siteId === 'site-1' && fake.production) || (sites.find((s) => s.id === siteId)?.url ?? null),
     deployServer: async () => ({ deployId: 'dep-server', url: 'https://harbour-lane.netlify.app/' }),
-    createSite: async (_t, { name }) => ({ id: `site-${sites.length + 1}`, name, accountId: 'acc-1', kind: 'site', url: `https://${name}.netlify.app/` }),
+    createSite: async (_t, { name }) => ({
+      id: `site-${sites.length + 1}`,
+      name,
+      accountId: 'acc-1',
+      kind: 'site',
+      url: `https://${name}.netlify.app/`
+    }),
     // studio-archive serves a deployment this project did not put there (#2656).
-    liveDeployment: async (_t, { siteId }) => (siteId === 'site-2' ? { deployId: 'dep-elsewhere', deployedAt: '2026-11-20T10:00:00.000Z', url: 'https://studio-archive.netlify.app/' } : null),
+    liveDeployment: async (_t, { siteId }) =>
+      siteId === 'site-2'
+        ? { deployId: 'dep-elsewhere', deployedAt: '2026-11-20T10:00:00.000Z', url: 'https://studio-archive.netlify.app/' }
+        : null,
     deployFiles: async (_t, { files, signal, onProgress }) => {
       onProgress?.(Math.ceil(files.length / 3), files.length);
       await new Promise((resolve, reject) => {
@@ -160,12 +189,26 @@ await app.evaluate(() => {
     }
   });
   // The check at the host once the website is live (smoke.ts): answered as a live page does, so the publish ends live.
-  hook.smokeFetch(async () => new Response('<!doctype html><html><body><h1>Harbour Lane Studio</h1></body></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }));
+  hook.smokeFetch(
+    async () =>
+      new Response('<!doctype html><html><body><h1>Harbour Lane Studio</h1></body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' }
+      })
+  );
   hook.use('cloudflare', {
-    capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } },
+    capabilities: {
+      targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } }
+    },
     verifyToken: async () => ({ accounts: [account] }),
     listSites: async () => ({ accounts: [account], sites: [] }),
-    createSite: async () => ({ id: 'cf-1', name: 'harbour-lane', accountId: 'acc-1', kind: 'pages', url: 'https://harbour-lane.pages.dev/' }),
+    createSite: async () => ({
+      id: 'cf-1',
+      name: 'harbour-lane',
+      accountId: 'acc-1',
+      kind: 'pages',
+      url: 'https://harbour-lane.pages.dev/'
+    }),
     liveDeployment: async () => null,
     deployFiles: async () => {
       throw new hook.HostingError('failed', 'Not in this capture.');
@@ -293,9 +336,13 @@ await toTop();
 // ---- Publishing: the stages, held at the upload ----
 await dialog.locator('.publish-go').click();
 await withTimeout(
-  eventually(async () => {
-    if (!(await app.evaluate(() => globalThis.__fakeNetlify.held))) throw new Error('not at the upload yet');
-  }, BUILD_MS, 500),
+  eventually(
+    async () => {
+      if (!(await app.evaluate(() => globalThis.__fakeNetlify.held))) throw new Error('not at the upload yet');
+    },
+    BUILD_MS,
+    500
+  ),
   BUILD_MS + 5000,
   'The publish'
 );
@@ -320,12 +367,20 @@ await pause(300);
 // ---- Opened again later: the last publish, ready to publish again, with the author's own domain waiting for DNS ----
 await closeDialog();
 await app.evaluate(() => {
-  globalThis.__fakeNetlify.domains = [{ name: 'www.harbourlane.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.harbourlane.com', value: 'harbour-lane.netlify.app' }], needsManagedDns: false }];
+  globalThis.__fakeNetlify.domains = [
+    {
+      name: 'www.harbourlane.com',
+      status: 'waiting-dns',
+      records: [{ type: 'CNAME', name: 'www.harbourlane.com', value: 'harbour-lane.netlify.app' }],
+      needsManagedDns: false
+    }
+  ];
 });
 await openDialog();
 await dialog.getByTestId('publish-target').waitFor();
 await eventually(async () => {
-  if (!(await dialog.locator('[data-testid="publish-domain"][data-domain="www.harbourlane.com"]').count())) throw new Error('domain not listed yet');
+  if (!(await dialog.locator('[data-testid="publish-domain"][data-domain="www.harbourlane.com"]').count()))
+    throw new Error('domain not listed yet');
 }, 30000).catch(async (error) => {
   // What the app reads, said when the domain never shows, so a capture that refuses to write says why.
   const said = await win.evaluate(async () => {

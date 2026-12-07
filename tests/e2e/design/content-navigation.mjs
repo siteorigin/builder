@@ -59,7 +59,11 @@ async function shot(state, check, themes = LIGHT, { full = false, keepPointer = 
     // Parked over the writer's blank margin, clear of every control and tooltip.
     else if (!keepPointer) await win.mouse.move(420, 840);
     await pause(wait);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await panelClip() }) });
@@ -89,7 +93,15 @@ async function toCollections() {
 /** One collection's entries, from the Content level or the collection menu. */
 async function showCollection(name) {
   const at = panel.locator('[data-collection]', { hasText: name }).first();
-  if (!(await at.isVisible().catch(() => false)) && !(await win.locator('.menu').first().isVisible().catch(() => false))) await toCollections();
+  if (
+    !(await at.isVisible().catch(() => false)) &&
+    !(await win
+      .locator('.menu')
+      .first()
+      .isVisible()
+      .catch(() => false))
+  )
+    await toCollections();
   if (await at.isVisible().catch(() => false)) await at.click();
   else await win.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
   await pause(600);
@@ -117,7 +129,13 @@ await shot('team-open-window', '.post-bar', BOTH, { full: true });
 await shot('team-open-panel', '.posts-panel [data-post]', LIGHT);
 
 /** Where keyboard focus is, as a selector-ish description, for the level-change checks. */
-const focused = () => win.evaluate(() => { const a = document.activeElement; return a ? `${a.tagName.toLowerCase()}${a.dataset?.post ? `[data-post=${a.dataset.post}]` : ''}${a.dataset?.collection ? `[data-collection=${a.dataset.collection}]` : ''}${a.className ? `.${String(a.className).split(' ').join('.')}` : ''}` : 'none'; });
+const focused = () =>
+  win.evaluate(() => {
+    const a = document.activeElement;
+    return a
+      ? `${a.tagName.toLowerCase()}${a.dataset?.post ? `[data-post=${a.dataset.post}]` : ''}${a.dataset?.collection ? `[data-collection=${a.dataset.collection}]` : ''}${a.className ? `.${String(a.className).split(' ').join('.')}` : ''}`
+      : 'none';
+  });
 // The writer's crumb back to the collection, where there is one: the entry closes and its row takes focus.
 const crumb = win.locator('.post-bar .post-crumbs button', { hasText: 'Team' });
 if (await crumb.isVisible().catch(() => false)) {
@@ -162,10 +180,13 @@ const posts = [
   ['Choosing a kitchen benchtop', '2025-10-09', false, 'Ana Lima']
 ];
 // The starter's sample pictures: rooms for posts (a few posts have none, as real blogs do), portraits for the team.
-const assets = Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).filter((a) => a.kind === 'image' && a.file);
+const assets = Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).filter(
+  (a) => a.kind === 'image' && a.file
+);
 const rooms = assets.filter((a) => !/portrait/i.test(a.name ?? '')).map((a) => a.id);
 const portraits = assets.filter((a) => /portrait/i.test(a.name ?? '')).map((a) => a.id);
-if (rooms.length < 4 || portraits.length < 2) throw new Error(`the starter's sample pictures: ${rooms.length} rooms, ${portraits.length} portraits`);
+if (rooms.length < 4 || portraits.length < 2)
+  throw new Error(`the starter's sample pictures: ${rooms.length} rooms, ${portraits.length} portraits`);
 const excerpt = (title) => `${title}: what we learned, what it cost, and what we would do again on the next one.`;
 await apply(
   [
@@ -187,12 +208,32 @@ await apply(
   ],
   'Start the blog'
 );
-await apply(['Renovations', 'Studio news'].map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label })), 'Add categories');
+await apply(
+  ['Renovations', 'Studio news'].map((label) => ({
+    type: 'collection.createTerm',
+    collectionId: 'posts',
+    taxonomyId: 'categories',
+    label
+  })),
+  'Add categories'
+);
 
 // The project's collections, at the sidebar's top level (or, without one, its collection menu).
 await toCollections();
-await shot('collections-panel', '.posts-panel', BOTH, { keepPointer: !(await panel.locator('[data-collection]').first().isVisible().catch(() => false)) });
-if (await win.locator('.menu').first().isVisible().catch(() => false)) {
+await shot('collections-panel', '.posts-panel', BOTH, {
+  keepPointer: !(await panel
+    .locator('[data-collection]')
+    .first()
+    .isVisible()
+    .catch(() => false))
+});
+if (
+  await win
+    .locator('.menu')
+    .first()
+    .isVisible()
+    .catch(() => false)
+) {
   await win.keyboard.press('Escape');
   await pause(200);
 }
@@ -230,12 +271,22 @@ await shot('blog-preview-window', '.list-peek.rich', BOTH, { full: true, hover: 
   await pause(500);
   if (!(await win.locator('.list-peek.rich').isVisible())) throw new Error('the preview card went away as the pointer reached it');
   // Escape puts it away, wherever focus is (here, the writer's text).
-  await win.locator('.post-body').first().click({ position: { x: 40, y: 10 } }).catch(() => {});
+  await win
+    .locator('.post-body')
+    .first()
+    .click({ position: { x: 40, y: 10 } })
+    .catch(() => {});
   await win.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
   await pause(300);
   await win.keyboard.press('Escape');
   await pause(200);
-  if (await win.locator('.list-peek.rich').isVisible().catch(() => false)) throw new Error('Escape left the preview card up');
+  if (
+    await win
+      .locator('.list-peek.rich')
+      .isVisible()
+      .catch(() => false)
+  )
+    throw new Error('Escape left the preview card up');
 }
 await win.mouse.move(420, 840);
 await pause(300);

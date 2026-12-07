@@ -23,7 +23,9 @@ export interface AttemptRecord {
 
 export type CallbackResult = { ok: true; port: number } | { ok: false; reason: 'unknown' | 'wrong_provider' | 'wrong_shop' | 'replayed' };
 
-export type ExchangeResult = { ok: true; redirectUri: string; shop: string | null } | { ok: false; reason: 'unknown' | 'wrong_provider' | 'no_callback' | 'wrong_code' | 'wrong_verifier' };
+export type ExchangeResult =
+  | { ok: true; redirectUri: string; shop: string | null }
+  | { ok: false; reason: 'unknown' | 'wrong_provider' | 'no_callback' | 'wrong_code' | 'wrong_verifier' };
 
 const KEY = 'attempt';
 
@@ -99,7 +101,10 @@ export class SignInAttempt extends DurableObject<Env> {
   }
 
   /** The attempt, when it is live, for this provider and store, and still waiting for its callback; else why not. */
-  private async awaiting(provider: SignInProvider, shop: string | null): Promise<{ ok: true; record: AttemptRecord } | Extract<CallbackResult, { ok: false }>> {
+  private async awaiting(
+    provider: SignInProvider,
+    shop: string | null
+  ): Promise<{ ok: true; record: AttemptRecord } | Extract<CallbackResult, { ok: false }>> {
     const record = await this.live();
     if (!record) return { ok: false, reason: 'unknown' };
     if (record.provider !== provider) return { ok: false, reason: 'wrong_provider' };

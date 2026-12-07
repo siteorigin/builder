@@ -46,7 +46,14 @@ export interface Filed {
 const KEPT = 4;
 
 const keysOf = (changes: readonly FormRoutingChange[], { headCode, search, consent }: KeyedSiteChanges) =>
-  [...new Set([...changes.map((c) => c.key), ...(headCode ? [headCode.key] : []), ...(search ? [search.key] : []), ...(consent ? [consent.key] : [])])].sort();
+  [
+    ...new Set([
+      ...changes.map((c) => c.key),
+      ...(headCode ? [headCode.key] : []),
+      ...(search ? [search.key] : []),
+      ...(consent ? [consent.key] : [])
+    ])
+  ].sort();
 const token = () => randomBytes(32).toString('hex');
 
 export class FormRoutingGrants {
@@ -54,7 +61,14 @@ export class FormRoutingGrants {
   private grants = new Map<string, Filed>();
 
   /** Files a refused batch's changes, at `revision` and under `run`, as a review the app may ask the user about. */
-  review(revision: number, run: string | null, operations: string, changes: FormRoutingChange[], site: KeyedSiteChanges, candidate: Candidate): FormRoutingReview {
+  review(
+    revision: number,
+    run: string | null,
+    operations: string,
+    changes: FormRoutingChange[],
+    site: KeyedSiteChanges,
+    candidate: Candidate
+  ): FormRoutingReview {
     this.forget(revision);
     const id = token();
     this.reviews.set(id, { revision, run, operations, keys: keysOf(changes, site), candidate });
@@ -110,8 +124,16 @@ export class FormRoutingGrants {
  * revision, under this run, and the project is still the one it was made from. Null otherwise: the batch is made again
  * and checked as any other.
  */
-export function reviewed(filed: Filed | null, base: ProjectState, revision: number, run: string | null, operations: string): Candidate | null {
-  return filed && filed.revision === revision && filed.run === run && filed.operations === operations && filed.candidate.base === base ? filed.candidate : null;
+export function reviewed(
+  filed: Filed | null,
+  base: ProjectState,
+  revision: number,
+  run: string | null,
+  operations: string
+): Candidate | null {
+  return filed && filed.revision === revision && filed.run === run && filed.operations === operations && filed.candidate.base === base
+    ? filed.candidate
+    : null;
 }
 
 /**
@@ -119,7 +141,14 @@ export function reviewed(filed: Filed | null, base: ProjectState, revision: numb
  * making exactly the changes it was given for. A batch that changes no form's routing, not the head code, not where
  * Site search sends, and keeps the site asking for consent (or releases nothing by not asking) needs none.
  */
-export function admits(filed: Filed | null, revision: number, run: string | null, operations: string, changes: readonly FormRoutingChange[], site: KeyedSiteChanges = {}): boolean {
+export function admits(
+  filed: Filed | null,
+  revision: number,
+  run: string | null,
+  operations: string,
+  changes: readonly FormRoutingChange[],
+  site: KeyedSiteChanges = {}
+): boolean {
   if (!changes.length && !site.headCode && !site.search && !site.consent) return true;
   if (!filed || filed.revision !== revision || filed.run !== run || filed.operations !== operations) return false;
   const keys = keysOf(changes, site);

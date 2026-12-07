@@ -64,7 +64,7 @@ const KEEP_FAILED = 'a picture could not be kept while it was fetched';
 
 /** Write all of `chunk` at the end of what `file` holds so far. */
 async function writeAll(file: FileHandle, chunk: Uint8Array): Promise<void> {
-  for (let at = 0; at < chunk.byteLength; ) at += (await file.write(chunk, at, chunk.byteLength - at)).bytesWritten;
+  for (let at = 0; at < chunk.byteLength;) at += (await file.write(chunk, at, chunk.byteLength - at)).bytesWritten;
 }
 
 export interface RunDeps {
@@ -92,16 +92,33 @@ function converterRequest(init: Record<string, unknown>, secrets: Readonly<Recor
     if (r.missing !== null) throw new ConverterError(`no secret called ${r.missing} is named by the source’s settings`);
     return r.text;
   };
-  const map = (m: unknown) => (m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).map(([k, v]) => [k, fill(v)])) : {});
-  const method = init.method === undefined ? 'GET' : init.method === 'GET' || (init.method === 'POST' && adapter === 'graphql') ? init.method : null;
-  if (!method) throw new ConverterError(adapter === 'graphql' ? 'a converter only reads: it asks with GET, or POSTs a GraphQL query' : 'a converter only reads: it asks with GET');
+  const map = (m: unknown) =>
+    m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).map(([k, v]) => [k, fill(v)])) : {};
+  const method =
+    init.method === undefined ? 'GET' : init.method === 'GET' || (init.method === 'POST' && adapter === 'graphql') ? init.method : null;
+  if (!method)
+    throw new ConverterError(
+      adapter === 'graphql'
+        ? 'a converter only reads: it asks with GET, or POSTs a GraphQL query'
+        : 'a converter only reads: it asks with GET'
+    );
   if (method === 'GET' && init.body !== undefined) throw new ConverterError('a GET request sends nothing');
   let body: string | undefined;
   if (method === 'POST') {
-    const sent = typeof init.body === 'string' ? (() => { try { return JSON.parse(init.body as string) as unknown; } catch { return undefined; } })() : init.body;
+    const sent =
+      typeof init.body === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(init.body as string) as unknown;
+            } catch {
+              return undefined;
+            }
+          })()
+        : init.body;
     const query = (sent as { query?: unknown } | undefined)?.query;
     // Checked as it is sent: a secret filled into a query could change what it asks.
-    if (typeof query === 'string' && query.includes('${')) throw new ConverterError('its request names a secret in its GraphQL query: send it in a header or a variable instead');
+    if (typeof query === 'string' && query.includes('${'))
+      throw new ConverterError('its request names a secret in its GraphQL query: send it in a header or a variable instead');
     const problem = graphqlReadProblem(query);
     if (problem) throw new ConverterError(`its request ${problem.replace(/^its /, 'has a ')}`);
     body = fill(JSON.stringify(sent), true);
@@ -110,7 +127,13 @@ function converterRequest(init: Record<string, unknown>, secrets: Readonly<Recor
 }
 
 /** The pictures the library takes from a sync, by type. */
-export const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif' };
+export const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif'
+};
 
 /** An address as a server reads it, as well as written: decoded, and its query's names and values as a form reads them. */
 function addressViews(url: string): string {
@@ -158,7 +181,9 @@ function clipDepth(v: unknown, depth = 0): unknown {
 function sampleView(item: unknown): unknown {
   const text = JSON.stringify(item ?? null);
   const bytes = Buffer.byteLength(text);
-  return bytes <= MAX_SAMPLE_BYTES ? clipDepth(JSON.parse(text) as unknown) : `(This record is ${Math.round(bytes / 1000)} KB, too large to show here.)`;
+  return bytes <= MAX_SAMPLE_BYTES
+    ? clipDepth(JSON.parse(text) as unknown)
+    : `(This record is ${Math.round(bytes / 1000)} KB, too large to show here.)`;
 }
 
 /** Every text in `records`, each as an address read from it would be (helpers.image): trimmed, and "//" given https:. */
@@ -290,13 +315,28 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
               }
               for (const [k, v] of Object.entries(r.query)) u.searchParams.set(k, v);
               // A GraphQL query is posted to the source's own address for queries, and nowhere else on its server.
-              if (r.method === 'POST' && `${u.origin}${u.pathname}` !== (() => { const c = new URL(req.config.url ?? ''); return `${c.origin}${c.pathname}`; })())
+              if (
+                r.method === 'POST' &&
+                `${u.origin}${u.pathname}` !==
+                  (() => {
+                    const c = new URL(req.config.url ?? '');
+                    return `${c.origin}${c.pathname}`;
+                  })()
+              )
                 throw new ConverterError('a converter posts a GraphQL query only to the source’s own address');
               let reply: unknown;
               try {
-                reply = (await transport.json(u.href, { method: r.method, headers: { ...headers(), ...r.headers }, ...(r.body !== undefined ? { body: r.body } : {}) })).body;
+                reply = (
+                  await transport.json(u.href, {
+                    method: r.method,
+                    headers: { ...headers(), ...r.headers },
+                    ...(r.body !== undefined ? { body: r.body } : {})
+                  })
+                ).body;
               } catch (e) {
-                throw new ConverterError(e instanceof AdapterError ? (e.detail ?? 'the source could not be asked') : 'the source could not be asked');
+                throw new ConverterError(
+                  e instanceof AdapterError ? (e.detail ?? 'the source could not be asked') : 'the source could not be asked'
+                );
               }
               if (echoed(reply)) throw new ConverterError(ECHO);
               return reply;
@@ -337,7 +377,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
             const once = redactSecrets(t, secrets);
             return Math.max(once.length, redactSecrets(once, secrets).length);
           };
-          if (e instanceof MissingTermsError) return failed('invalid', missingTermsDetail(read, mapping, req.taxonomies ?? {}, { measure }));
+          if (e instanceof MissingTermsError)
+            return failed('invalid', missingTermsDetail(read, mapping, req.taxonomies ?? {}, { measure }));
           throw e;
         }
       }
@@ -369,7 +410,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   if (size > MAX_RECORDS_BYTES) return failed('too-large', 'its records are too large to sync');
   // Never an address that carries a secret (an image host is not the source, and need not see it), nor one on this
   // computer or the local network but a source on this computer's own origin.
-  const checkAddress = (url: string) => (holdsSecretValue(addressViews(url), secrets) ? 'a picture’s address holds a secret' : imageAddressProblem(url, own));
+  const checkAddress = (url: string) =>
+    holdsSecretValue(addressViews(url), secrets) ? 'a picture’s address holds a secret' : imageAddressProblem(url, own);
   // A sample fetches no picture: it shows what a sync would write, and writes nothing. Each picture's address is
   // checked as a sync checks it, so settings whose sync could only fail are said at once.
   if (req.mode === 'sample') {
@@ -382,7 +424,14 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         if (refused) return failed('image', refused);
       }
     try {
-      return { id: req.id, ok: true, records, images: [], raw: (raw ?? []).map(sampleView), ...(dropped.count ? { droppedLinks: dropped } : {}) };
+      return {
+        id: req.id,
+        ok: true,
+        records,
+        images: [],
+        raw: (raw ?? []).map(sampleView),
+        ...(dropped.count ? { droppedLinks: dropped } : {})
+      };
     } catch {
       return failed('invalid', 'a record cannot be read');
     }
@@ -401,7 +450,10 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     const refused = checkAddress(img.url);
     if (refused) return failed('image', refused);
     if (sent !== null && !(texts ??= textsOf(sent)).has(img.url))
-      return failed('image', 'a picture’s address that no record holds, which its converter made: an AI request syncs only pictures the records name, and Sync now in Content syncs the rest');
+      return failed(
+        'image',
+        'a picture’s address that no record holds, which its converter made: an AI request syncs only pictures the records name, and Sync now in Content syncs the rest'
+      );
     const max = Math.min(MAX_IMAGE_BYTES, MAX_IMAGES_BYTES - total);
     let got: Awaited<ReturnType<ImageFetcher>>;
     let file: FileHandle | null = null;
@@ -414,9 +466,10 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       });
     };
     try {
-      if (spool !== undefined) file = await openSpoolFile(spool, images.length).catch(() => {
-        throw new AdapterError('failed', KEEP_FAILED);
-      });
+      if (spool !== undefined)
+        file = await openSpoolFile(spool, images.length).catch(() => {
+          throw new AdapterError('failed', KEEP_FAILED);
+        });
       got = await deps.fetchImage(img.url, max, signal, checkAddress, file ? keep : undefined, own);
       // A fetcher that answers with the bytes all at once has them written as one piece.
       if (file && got.bytes) await keep(got.bytes);

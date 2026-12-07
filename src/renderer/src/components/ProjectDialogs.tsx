@@ -1,6 +1,28 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Check, CircleAlert, CloudDownload, Copy, CopyCheck, FileArchive, FolderOpen, Import, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
-import type { Downloading, DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools, WordPressStart } from '@shared/api';
+import {
+  Check,
+  CircleAlert,
+  CloudDownload,
+  Copy,
+  CopyCheck,
+  FileArchive,
+  FolderOpen,
+  Import,
+  Info,
+  LayoutTemplate,
+  ShieldAlert,
+  TriangleAlert
+} from 'lucide-react';
+import type {
+  Downloading,
+  DuplicateProjectResult,
+  ProgressEvent,
+  ProjectTrustSummary,
+  TrustRequest,
+  Unpacking,
+  WebsiteTools,
+  WordPressStart
+} from '@shared/api';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import type { StyleVariation } from '@catalogue/content';
@@ -74,7 +96,9 @@ function PathReadout({ path, pending, id, className = '' }: { path: string; pend
             <wbr />
           </Fragment>
         ))}
-        {leaf ? <span className="path-leaf">{leaf}</span> : pending ? (
+        {leaf ? (
+          <span className="path-leaf">{leaf}</span>
+        ) : pending ? (
           <span className="path-pending" aria-hidden="true">
             {pending}
           </span>
@@ -105,12 +129,17 @@ function starterPages(starter: StarterId, themeId: string): PageSketch[] {
     const theme = getTheme(themeId);
     const kit = theme.siteKits?.find((k) => k.id === starter);
     if (!kit) return [{ name: 'Home', sections: [] }];
-    return kit.pages.slice(0, 3).map((p) => ({ name: p.title, sections: treeSketch(p.layout ? theme.pageLayouts?.find((l) => l.id === p.layout)?.tree : p.tree) }));
+    return kit.pages
+      .slice(0, 3)
+      .map((p) => ({ name: p.title, sections: treeSketch(p.layout ? theme.pageLayouts?.find((l) => l.id === p.layout)?.tree : p.tree) }));
   }
   const kinds = showcasePages(themeId);
   return [
     { name: 'Home', sections: showcaseHome(themeId).map((id) => ({ id })) },
-    ...kinds.map((k) => ({ name: k.title, sections: k.components.filter((c) => c.insertAs !== 'element').map((c) => ({ id: c.componentId })) }))
+    ...kinds.map((k) => ({
+      name: k.title,
+      sections: k.components.filter((c) => c.insertAs !== 'element').map((c) => ({ id: c.componentId }))
+    }))
   ];
 }
 
@@ -133,7 +162,19 @@ function siteLook(themeId: string, variationId?: string): CSSProperties {
 }
 
 /** One section's thumbnail, cropped to where its content ends, as the Insert panel shows it. */
-function SectionShot({ themeId, id, variant, whole, onReady }: { themeId: string; id: string; variant?: string; whole?: boolean; onReady: (ready: boolean) => void }) {
+function SectionShot({
+  themeId,
+  id,
+  variant,
+  whole,
+  onReady
+}: {
+  themeId: string;
+  id: string;
+  variant?: string;
+  whole?: boolean;
+  onReady: (ready: boolean) => void;
+}) {
   const shots = getTheme(themeId).previews?.[id];
   // A variant is an option on one of the section's axes (a tone, a layout); its own thumbnail when the pack drew one.
   const file = (variant && Object.values(shots?.variants ?? {}).find((axis) => axis[variant])?.[variant]) || shots?.default;
@@ -152,7 +193,21 @@ function SectionShot({ themeId, id, variant, whole, onReady }: { themeId: string
 }
 
 /** A page of the site: its header (with the name being typed, as the site's own header has it) and its sections. */
-function PageSheet({ themeId, page, nav, siteName, className, onReady }: { themeId: string; page: PageSketch; nav: string[]; siteName: string; className: string; onReady: (key: string, ready: boolean) => void }) {
+function PageSheet({
+  themeId,
+  page,
+  nav,
+  siteName,
+  className,
+  onReady
+}: {
+  themeId: string;
+  page: PageSketch;
+  nav: string[];
+  siteName: string;
+  className: string;
+  onReady: (key: string, ready: boolean) => void;
+}) {
   return (
     <div className={`sheet ${className}`}>
       <div className="sheet-head">
@@ -168,7 +223,14 @@ function PageSheet({ themeId, page, nav, siteName, className, onReady }: { theme
       {page.sections.length ? (
         <div className="sheet-page">
           {page.sections.map((s) => (
-            <SectionShot key={s.id} themeId={themeId} id={s.id} variant={s.variant} whole={s.whole} onReady={(r) => onReady(`${page.name}:${s.id}`, r)} />
+            <SectionShot
+              key={s.id}
+              themeId={themeId}
+              id={s.id}
+              variant={s.variant}
+              whole={s.whole}
+              onReady={(r) => onReady(`${page.name}:${s.id}`, r)}
+            />
           ))}
         </div>
       ) : (
@@ -192,7 +254,17 @@ function PageSheet({ themeId, page, nav, siteName, className, onReady }: { theme
  * real section thumbnails in the order the starter builds it, and each other page beside it, showing its top. A
  * blank site is its one empty page, at the same scale.
  */
-function StarterArt({ starter, siteName, themeId, variation }: { starter: StarterId; siteName: string; themeId: string; variation?: string }) {
+function StarterArt({
+  starter,
+  siteName,
+  themeId,
+  variation
+}: {
+  starter: StarterId;
+  siteName: string;
+  themeId: string;
+  variation?: string;
+}) {
   // The showcase draws Home and the first two of its kind pages, each showing its top; the rest would be slivers.
   const pages = starter === 'showcase' ? starterPages(starter, themeId).slice(0, 3) : starterPages(starter, themeId);
   const keys = () => pages.flatMap((p) => p.sections.map((s) => `${p.name}:${s.id}`));
@@ -210,12 +282,26 @@ function StarterArt({ starter, siteName, themeId, variation }: { starter: Starte
   const name = siteName.trim() || 'Your site';
   const nav = pages.map((p) => p.name);
   return (
-    <div className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}`} aria-hidden="true" data-loading={waiting.size ? '' : undefined} data-theme={themeId} style={siteLook(themeId, variation)}>
+    <div
+      className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}`}
+      aria-hidden="true"
+      data-loading={waiting.size ? '' : undefined}
+      data-theme={themeId}
+      style={siteLook(themeId, variation)}
+    >
       <PageSheet key={themeId} themeId={themeId} page={home} nav={nav} siteName={name} className="home" onReady={onReady} />
       {rest.length > 0 && (
         <div className="sheet-side">
           {rest.map((p) => (
-            <PageSheet key={`${themeId}:${p.name}`} themeId={themeId} page={p} nav={[p.name]} siteName={name} className="side" onReady={onReady} />
+            <PageSheet
+              key={`${themeId}:${p.name}`}
+              themeId={themeId}
+              page={p}
+              nav={[p.name]}
+              siteName={name}
+              className="side"
+              onReady={onReady}
+            />
           ))}
         </div>
       )}
@@ -323,7 +409,8 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
         </div>
         {project.summary && <TrustSummary summary={project.summary} />}
         <p className="trust-why">
-          {TRUST_REASON[project.reason] && `${TRUST_REASON[project.reason]} `}If you trust it, Builder won’t ask again for this folder unless its setup files change.
+          {TRUST_REASON[project.reason] && `${TRUST_REASON[project.reason]} `}If you trust it, Builder won’t ask again for this folder
+          unless its setup files change.
         </p>
       </div>
     </Modal>
@@ -440,7 +527,11 @@ export function DamagedProjectModal() {
           <button className="btn" disabled={restoring} onClick={onClose}>
             Close
           </button>
-          <button className={versions.length ? 'btn' : 'btn btn-primary'} data-autofocus={versions.length ? undefined : ''} onClick={() => void api.projects.reveal(project.reveal)}>
+          <button
+            className={versions.length ? 'btn' : 'btn btn-primary'}
+            data-autofocus={versions.length ? undefined : ''}
+            onClick={() => void api.projects.reveal(project.reveal)}
+          >
             Show in folder
           </button>
           {versions.length > 0 && (
@@ -459,11 +550,21 @@ export function DamagedProjectModal() {
         {versions.length > 0 ? (
           <fieldset className="damaged-versions" disabled={restoring}>
             <legend>Restore a saved version</legend>
-            <p className="damaged-help">These saved versions of the project can be read. Restoring one keeps the project’s files as they are now in .siteorigin/recovery, then opens it.</p>
+            <p className="damaged-help">
+              These saved versions of the project can be read. Restoring one keeps the project’s files as they are now in
+              .siteorigin/recovery, then opens it.
+            </p>
             <div className="damaged-version-list">
               {versions.map((v) => (
                 <label key={v.id} className="damaged-version">
-                  <input type="radio" name="damaged-version" value={v.id} checked={v.id === selected} data-autofocus={v.id === selected ? '' : undefined} onChange={() => setChosen({ for: project, id: v.id })} />
+                  <input
+                    type="radio"
+                    name="damaged-version"
+                    value={v.id}
+                    checked={v.id === selected}
+                    data-autofocus={v.id === selected ? '' : undefined}
+                    onChange={() => setChosen({ for: project, id: v.id })}
+                  />
                   <span className="damaged-version-name">{v.name}</span>
                   <span className="damaged-version-time">{savedAt(v.time)}</span>
                 </label>
@@ -471,7 +572,9 @@ export function DamagedProjectModal() {
             </div>
           </fieldset>
         ) : (
-          <p className="damaged-help">No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.</p>
+          <p className="damaged-help">
+            No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.
+          </p>
         )}
         {failed && (
           <p className="field-error" role="alert">
@@ -502,13 +605,18 @@ function parentFolder(path: string): string {
 function copyName(name: string, dir: string): string {
   const suffixed = `${name} copy`;
   // Folder names are compared as most disks do, ignoring case.
-  const own = dir.split(isWindowsPath(dir) ? '\\' : '/').filter(Boolean).pop()?.toLowerCase();
+  const own = dir
+    .split(isWindowsPath(dir) ? '\\' : '/')
+    .filter(Boolean)
+    .pop()
+    ?.toLowerCase();
   if (suffixed.length <= MAX_COPY_NAME && projectFolderName(suffixed).toLowerCase() !== own) return suffixed;
   return `Copy of ${name}`.slice(0, MAX_COPY_NAME).trim();
 }
 
 /** What could not be saved, when it stops a copy before it starts (#1373), said as Export says it. */
-const notCopied = (problems: string[]) => `The project wasn’t copied, because a change isn’t saved yet. ${problems.join(' ')} Cancel, save or discard it, then duplicate the project again.`;
+const notCopied = (problems: string[]) =>
+  `The project wasn’t copied, because a change isn’t saved yet. ${problems.join(' ')} Cancel, save or discard it, then duplicate the project again.`;
 
 /**
  * Duplicate project (#176), over the open project: the copy's own name, which Recent projects and the toolbar show in
@@ -522,12 +630,16 @@ const notCopied = (problems: string[]) => `The project wasn’t copied, because 
 export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void; onOpen: (dir: string) => void }) {
   const snap = useStore((s) => s.snapshot);
   // The project as it was when Duplicate was chosen: the copy is of that opening, and of no other.
-  const [source] = useState(() => (snap ? { opening: snap.workspaceKey, name: projectDisplayName(snap.state), site: snap.state.site.name, dir: snap.dir } : null));
+  const [source] = useState(() =>
+    snap ? { opening: snap.workspaceKey, name: projectDisplayName(snap.state), site: snap.state.site.name, dir: snap.dir } : null
+  );
   const [name, setName] = useState(() => (source ? copyName(source.name, source.dir) : ''));
   // An exact working copy, or a new site for another client from this one's structure and styles (#2133).
   const [mode, setMode] = useState<'copy' | 'fresh'>('copy');
   const [parent, setParent] = useState(() => (source ? parentFolder(source.dir) : ''));
-  const [problem, setProblem] = useState<{ field: 'name' | 'location' | 'form'; text: string; target: string; parent: string } | null>(null);
+  const [problem, setProblem] = useState<{ field: 'name' | 'location' | 'form'; text: string; target: string; parent: string } | null>(
+    null
+  );
   const [since, setSince] = useState<number | null>(null);
   const busy = since !== null;
   const elapsed = useElapsed(since);
@@ -563,7 +675,17 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
   // A folder by the copy's name stays the problem while the name and folder still lead to it; a folder that cannot be
   // used, while it is the one chosen (another name does not answer it); a problem with the copy itself, until the next
   // try. Neither of the first two is offered again.
-  const shown = !problem ? null : problem.field === 'name' ? (problem.target === target ? problem : null) : problem.field === 'location' ? (problem.parent === parent ? problem : null) : problem;
+  const shown = !problem
+    ? null
+    : problem.field === 'name'
+      ? problem.target === target
+        ? problem
+        : null
+      : problem.field === 'location'
+        ? problem.parent === parent
+          ? problem
+          : null
+        : problem;
   const canDuplicate = !!source && !!trimmed && !!parent && !busy && (!shown || shown.field === 'form');
 
   const duplicate = async () => {
@@ -624,11 +746,14 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
           <p id="duplicate-done" className="duplicate-note">
             {done.mode === 'fresh' ? (
               <>
-                <strong>{done.name}</strong> is ready in its own folder, with this site’s pages, designs and styles. Its public URL, business details, analytics, form destinations, brief and tasks start empty: Project health lists what to fill in. You’re still editing <strong>{source.name}</strong>.
+                <strong>{done.name}</strong> is ready in its own folder, with this site’s pages, designs and styles. Its public URL,
+                business details, analytics, form destinations, brief and tasks start empty: Project health lists what to fill in. You’re
+                still editing <strong>{source.name}</strong>.
               </>
             ) : (
               <>
-                <strong>{done.name}</strong> is ready in its own folder, with every change made so far. You’re still editing <strong>{source.name}</strong>, and from here on each project keeps its own changes.
+                <strong>{done.name}</strong> is ready in its own folder, with every change made so far. You’re still editing{' '}
+                <strong>{source.name}</strong>, and from here on each project keeps its own changes.
               </>
             )}
           </p>
@@ -653,7 +778,9 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
             {busy ? (
               <>
                 <Spinner decorative />
-                <span className="ellipsis">{saving ? 'Saving your changes first…' : 'Copying the project… The original is not changed.'}</span>
+                <span className="ellipsis">
+                  {saving ? 'Saving your changes first…' : 'Copying the project… The original is not changed.'}
+                </span>
                 {elapsed && (
                   <span className="elapsed" aria-hidden="true">
                     {elapsed}
@@ -665,7 +792,13 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
           <button className="btn" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button ref={duplicateRef} className="btn btn-primary" disabled={!canDuplicate} aria-describedby={shown?.field === 'form' ? 'duplicate-error' : undefined} onClick={() => void duplicate()}>
+          <button
+            ref={duplicateRef}
+            className="btn btn-primary"
+            disabled={!canDuplicate}
+            aria-describedby={shown?.field === 'form' ? 'duplicate-error' : undefined}
+            onClick={() => void duplicate()}
+          >
             Duplicate
           </button>
         </>
@@ -678,14 +811,19 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
             <input type="radio" name="duplicate-mode" value="copy" checked={mode === 'copy'} onChange={() => setMode('copy')} />
             <span className="duplicate-mode-text">
               <strong>An exact working copy</strong>
-              <span className="duplicate-mode-desc">Everything as it is now, including the site’s name, business details, settings, brief and tasks.</span>
+              <span className="duplicate-mode-desc">
+                Everything as it is now, including the site’s name, business details, settings, brief and tasks.
+              </span>
             </span>
           </label>
           <label className="duplicate-mode">
             <input type="radio" name="duplicate-mode" value="fresh" checked={mode === 'fresh'} onChange={() => setMode('fresh')} />
             <span className="duplicate-mode-text">
               <strong>A new site from this one</strong>
-              <span className="duplicate-mode-desc">The same pages, designs and styles for another client. The site is named after the copy, and its public URL, business details, analytics, verification, redirects, form destinations, brief and tasks start empty.</span>
+              <span className="duplicate-mode-desc">
+                The same pages, designs and styles for another client. The site is named after the copy, and its public URL, business
+                details, analytics, verification, redirects, form destinations, brief and tasks start empty.
+              </span>
             </span>
           </label>
         </fieldset>
@@ -698,7 +836,8 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
                 <>Shown in Recent projects and the toolbar, and the new site’s name for visitors.</>
               ) : (
                 <>
-                  Shown in Recent projects and the toolbar, so you can tell the copy from {source?.name ?? 'the original'}. Visitors still see the site name{source ? <> “{source.site}”</> : null}.
+                  Shown in Recent projects and the toolbar, so you can tell the copy from {source?.name ?? 'the original'}. Visitors still
+                  see the site name{source ? <> “{source.site}”</> : null}.
                 </>
               )}
             </>
@@ -723,7 +862,12 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
             Copy’s folder
           </div>
           <div className="np-path-row">
-            <PathReadout id="duplicate-path" path={target} pending={trimmed ? undefined : 'copy-name'} className={invalid ? 'invalid' : ''} />
+            <PathReadout
+              id="duplicate-path"
+              path={target}
+              pending={trimmed ? undefined : 'copy-name'}
+              className={invalid ? 'invalid' : ''}
+            />
             <button
               ref={chooseRef}
               className="btn"
@@ -812,7 +956,9 @@ export function UnpackingModal() {
     >
       <div className="unpack-body">
         <p id="unpack-status" className="unpack-status" role="status">
-          {cancelling ? 'Nothing unpacked is kept, and the ZIP file is unchanged.' : 'Making a working copy of the project. The ZIP file is only read, and Cancel removes the unfinished copy.'}
+          {cancelling
+            ? 'Nothing unpacked is kept, and the ZIP file is unchanged.'
+            : 'Making a working copy of the project. The ZIP file is only read, and Cancel removes the unfinished copy.'}
         </p>
         <div className="sr-only" role="status">
           {told.current?.text ?? ''}
@@ -822,7 +968,15 @@ export function UnpackingModal() {
           {cancelling ? (
             <div className="unpack-bar retired" aria-hidden="true" />
           ) : count ? (
-            <div className="unpack-bar" role="progressbar" aria-label="Files unpacked" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-valuetext={count}>
+            <div
+              className="unpack-bar"
+              role="progressbar"
+              aria-label="Files unpacked"
+              aria-valuemin={0}
+              aria-valuemax={total}
+              aria-valuenow={done}
+              aria-valuetext={count}
+            >
               <span style={{ width: `${Math.min(100, (done / total) * 100)}%` }} />
             </div>
           ) : (
@@ -903,7 +1057,9 @@ export function DownloadingModal() {
     >
       <div className="unpack-body" data-testid="downloading-project">
         <p id="download-status" className="unpack-status" role="status">
-          {cancelling ? 'The project isn’t opened. The files already downloaded stay on this Mac.' : 'Some of this project’s files are stored only in the cloud, so they’re downloaded before it opens.'}
+          {cancelling
+            ? 'The project isn’t opened. The files already downloaded stay on this Mac.'
+            : 'Some of this project’s files are stored only in the cloud, so they’re downloaded before it opens.'}
         </p>
         <div className="sr-only" role="status">
           {told.current?.text ?? ''}
@@ -912,7 +1068,15 @@ export function DownloadingModal() {
           {cancelling ? (
             <div className="unpack-bar retired" aria-hidden="true" />
           ) : (
-            <div className="unpack-bar" role="progressbar" aria-label="Files downloaded" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-valuetext={count}>
+            <div
+              className="unpack-bar"
+              role="progressbar"
+              aria-label="Files downloaded"
+              aria-valuemin={0}
+              aria-valuemax={total}
+              aria-valuenow={done}
+              aria-valuetext={count}
+            >
               <span style={{ width: `${total > 0 ? Math.min(100, (done / total) * 100) : 0}%` }} />
             </div>
           )}
@@ -959,7 +1123,6 @@ function problemOf(message: string): Problem {
   return { about: 'other', text: message };
 }
 
-
 /**
  * The themes side by side (#3756), each as a sample of its colours and display face with its whole name and what it
  * comes with, so they compare at a glance. One row: more themes than fit scroll sideways rather than taking height
@@ -991,7 +1154,12 @@ function ThemeSwitcher({ themes, value, onChange }: { themes: ThemePack[]; value
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
         e.preventDefault();
         const at = themes.findIndex((t) => t.id === value);
-        const next = e.key === 'Home' ? 0 : e.key === 'End' ? themes.length - 1 : (at + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + themes.length) % themes.length;
+        const next =
+          e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? themes.length - 1
+              : (at + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + themes.length) % themes.length;
         onChange(themes[next].id);
         const row = e.currentTarget;
         // The row has already scrolled sideways to it; focusing reveals it in the dialog's body if that has scrolled away.
@@ -1017,7 +1185,11 @@ function ThemeSwitcher({ themes, value, onChange }: { themes: ThemePack[]; value
             <span className="mark" aria-hidden="true">
               {on && <Check />}
             </span>
-            <span className="theme-sample" aria-hidden="true" style={{ background: cue.background, color: cue.text, fontFamily: cue.display }}>
+            <span
+              className="theme-sample"
+              aria-hidden="true"
+              style={{ background: cue.background, color: cue.text, fontFamily: cue.display }}
+            >
               <span className="theme-sample-type">Aa</span>
               <span className="theme-sample-swatches">
                 {cue.swatches.map((c, i) => (
@@ -1073,7 +1245,9 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
   const packs = useStore((s) => s.packs);
   const themes = useMemo(() => listThemes().filter((t) => !t.devOnly), [packs]); // eslint-disable-line react-hooks/exhaustive-deps
   // A redesign starts on another theme than the site's own: the same theme is the same design.
-  const [themeId, setThemeId] = useState(() => (redesign ? (themes.find((t) => t.id !== openTheme)?.id ?? defaultTheme().id) : defaultTheme().id));
+  const [themeId, setThemeId] = useState(() =>
+    redesign ? (themes.find((t) => t.id !== openTheme)?.id ?? defaultTheme().id) : defaultTheme().id
+  );
   const theme = themes.find((t) => t.id === themeId) ?? themes[0] ?? getTheme(themeId);
   // A starting point the theme cannot make is left out: each is made once, as Create would make it, by the engine that
   // comes with the editor's code (loading while the form is filled in), so Welcome's launch never evaluates it.
@@ -1082,7 +1256,11 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
     let current = true;
     void loadEditor()
       .then(({ starterProblem }) => {
-        if (current) setRefused({ themeId: theme.id, ids: new Set(startersFor(theme.id).flatMap((s) => (starterProblem(s.id, theme.id) ? [s.id] : []))) });
+        if (current)
+          setRefused({
+            themeId: theme.id,
+            ids: new Set(startersFor(theme.id).flatMap((s) => (starterProblem(s.id, theme.id) ? [s.id] : [])))
+          });
       })
       .catch(() => undefined);
     return () => {
@@ -1103,7 +1281,8 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
   const [variation, setVariation] = useState<string>('');
   // The style the previews draw: the chosen one, else the starting point's own.
   const chosenVariation = theme.styleVariations?.some((v) => v.id === variation) ? variation : '';
-  const shownFor = (id: StarterId) => (id === 'showcase' ? undefined : chosenVariation || theme.siteKits?.find((k) => k.id === id)?.variation || undefined);
+  const shownFor = (id: StarterId) =>
+    id === 'showcase' ? undefined : chosenVariation || theme.siteKits?.find((k) => k.id === id)?.variation || undefined;
   const shownVariation = shownFor(starter);
   const [images, setImages] = useState(true);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
@@ -1145,7 +1324,10 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
       // fixed budget. The dialog's parts less the previews' own height, whether or not the body is scrolling now.
       const art = form.querySelector<HTMLElement>('.starter-art');
       if (!modal || !body || !art) return;
-      const parts = Array.from(modal.children).reduce((sum, el) => sum + (el === body ? body.scrollHeight + body.offsetHeight - body.clientHeight : (el as HTMLElement).offsetHeight), 0);
+      const parts = Array.from(modal.children).reduce(
+        (sum, el) => sum + (el === body ? body.scrollHeight + body.offsetHeight - body.clientHeight : (el as HTMLElement).offsetHeight),
+        0
+      );
       const rest = Math.ceil(parts - art.offsetHeight - extra) + 1;
       if (rest > 0) form.style.setProperty('--np-rest', `${rest}px`);
     };
@@ -1177,7 +1359,10 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
     // Without a suggested folder there is nowhere to create the project until one is chosen, so the form says so.
     void api.dialogs.defaultProjectsFolder().then(
       (d) => !chosenParent.current && setParent(d),
-      () => live.current && !chosenParent.current && setProblem({ about: 'location', text: 'Builder couldn’t suggest a folder. Choose where to create the project.' })
+      () =>
+        live.current &&
+        !chosenParent.current &&
+        setProblem({ about: 'location', text: 'Builder couldn’t suggest a folder. Choose where to create the project.' })
     );
     void api.projects.websiteTools().then(
       (t) => live.current && setTools(t),
@@ -1231,15 +1416,16 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
   const canCreate = !!name.trim() && !!parent && tools !== null && !(shown?.about === 'name' && shown.target === target);
   const idx = progress ? STEPS.findIndex((s) => s.id === progress.step) : -1;
   // One line per step for a screen reader, in a region that is already there when the form gives way to progress.
-  const announce = !progress || !inProgress
-    ? problem?.about === 'canceled'
-      ? problem.text
-      : ''
-    : cancelling && !lastStep
-      ? 'Canceling setup, and removing what it made so far.'
-      : idx < 0
-        ? progress.message
-        : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
+  const announce =
+    !progress || !inProgress
+      ? problem?.about === 'canceled'
+        ? problem.text
+        : ''
+      : cancelling && !lastStep
+        ? 'Canceling setup, and removing what it made so far.'
+        : idx < 0
+          ? progress.message
+          : `Step ${idx + 1} of ${STEPS.length}. ${STEPS[idx].label}.${progress.detail ? ` ${progress.detail}` : ''}${lastStep ? ' Setup can no longer be canceled.' : ''}`;
   const status = (
     <div className="sr-only" role="status">
       {announce}
@@ -1268,7 +1454,16 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
     memoryRelease.forgone();
     let r: { ok: boolean; message?: string; workspaceKey?: string };
     try {
-      r = await api.projects.create({ name: name.trim(), parentDir: parent, starter, sampleImages: images, themeId: theme.id, ...(variation && starter !== 'showcase' && theme.styleVariations?.some((v) => v.id === variation) ? { variation } : {}), ...(redesign ? { redesign: true } : {}), attempt: id });
+      r = await api.projects.create({
+        name: name.trim(),
+        parentDir: parent,
+        starter,
+        sampleImages: images,
+        themeId: theme.id,
+        ...(variation && starter !== 'showcase' && theme.styleVariations?.some((v) => v.id === variation) ? { variation } : {}),
+        ...(redesign ? { redesign: true } : {}),
+        attempt: id
+      });
     } catch (e) {
       r = { ok: false, message: `The project could not be created: ${errorText(e)}` };
     } finally {
@@ -1317,11 +1512,7 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
         describedBy="setup-steps"
         footer={
           <>
-            <span className="foot-note">
-              {lastStep ? (
-                'Setup can no longer be canceled'
-              ) : null}
-            </span>
+            <span className="foot-note">{lastStep ? 'Setup can no longer be canceled' : null}</span>
             {/* Once the new project is starting its preview it has replaced the open one: nothing is left to cancel. */}
             {/* data-autofocus: focus lands here from Create, so its ring shows even after a pointer press. */}
             <button
@@ -1347,8 +1538,20 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
                 const done = i < idx || progress.step === 'done';
                 const active = i === idx;
                 return (
-                  <li key={s.id} className={`progress-step${done ? ' done' : active ? ' active' : ''}`} aria-current={active ? 'step' : undefined}>
-                    <span className="dot">{done ? <Check aria-hidden="true" /> : active && !(cancelling && !lastStep) ? <Spinner decorative /> : active ? <span className="stop" /> : null}</span>
+                  <li
+                    key={s.id}
+                    className={`progress-step${done ? ' done' : active ? ' active' : ''}`}
+                    aria-current={active ? 'step' : undefined}
+                  >
+                    <span className="dot">
+                      {done ? (
+                        <Check aria-hidden="true" />
+                      ) : active && !(cancelling && !lastStep) ? (
+                        <Spinner decorative />
+                      ) : active ? (
+                        <span className="stop" />
+                      ) : null}
+                    </span>
                     <span className="step-label">
                       {done ? <span className="sr-only">Done: </span> : null}
                       {s.label}
@@ -1385,7 +1588,7 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
   const oneTheme = themes.length <= 1;
   return (
     <Modal
-      title={redesign ? "Redesign with another theme" : wordpress ? NEW_FROM_WORDPRESS : "New project"}
+      title={redesign ? 'Redesign with another theme' : wordpress ? NEW_FROM_WORDPRESS : 'New project'}
       icon={<LayoutTemplate />}
       onClose={onClose}
       footer={
@@ -1393,7 +1596,13 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
           {/* Read out as it settles, and describes Create, so nobody creates a project without hearing it: what Create
               does about the website tools, then, when it downloads them, what happens without a connection. */}
           <span id="new-project-tools" className="foot-note tools-note" data-tools={tools ?? 'checking'} role="status">
-            {tools === null ? <Spinner decorative /> : tools === 'local' ? <Check aria-hidden="true" /> : <CloudDownload aria-hidden="true" />}
+            {tools === null ? (
+              <Spinner decorative />
+            ) : tools === 'local' ? (
+              <Check aria-hidden="true" />
+            ) : (
+              <CloudDownload aria-hidden="true" />
+            )}
             <span className="tools-text">
               <span className="tools-what">
                 {tools === null
@@ -1423,7 +1632,8 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
         <p className="np-wordpress" data-testid="new-project-wordpress">
           <Import aria-hidden="true" />
           <span>
-            Starts from <b>{wordpress.file}</b>. Once the project is made, its posts and pages are shown for review before anything is imported.
+            Starts from <b>{wordpress.file}</b>. Once the project is made, its posts and pages are shown for review before anything is
+            imported.
           </span>
         </p>
       )}
@@ -1454,13 +1664,20 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
               Project folder
             </div>
             <div className="np-path-row">
-              <PathReadout id="new-project-path" path={target} pending={name.trim() ? undefined : 'your-site'} className={onLocation ? 'invalid' : ''} />
+              <PathReadout
+                id="new-project-path"
+                path={target}
+                pending={name.trim() ? undefined : 'your-site'}
+                className={onLocation ? 'invalid' : ''}
+              />
               <button
                 ref={chooseRef}
                 className="btn"
                 // Focus lands here after a folder failure: its ring shows even when Create was pressed by pointer.
                 data-autofocus={shown?.about === 'location' ? '' : undefined}
-                aria-describedby={onLocation ? 'new-project-path-label new-project-path new-project-error' : 'new-project-path-label new-project-path'}
+                aria-describedby={
+                  onLocation ? 'new-project-path-label new-project-path new-project-error' : 'new-project-path-label new-project-path'
+                }
                 onClick={async () => {
                   const d = await api.dialogs.chooseFolder('Choose where to create the project', parent);
                   if (d) {
@@ -1475,7 +1692,11 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
             </div>
           </div>
           {shown && (
-            <div id="new-project-error" className={`scope-note ${shown.about === 'canceled' ? 'info' : 'danger'}`} role={shown.about === 'canceled' ? undefined : 'alert'}>
+            <div
+              id="new-project-error"
+              className={`scope-note ${shown.about === 'canceled' ? 'info' : 'danger'}`}
+              role={shown.about === 'canceled' ? undefined : 'alert'}
+            >
               {shown.about === 'canceled' ? <Info aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
               <span>{shown.text}</span>
             </div>
@@ -1585,11 +1806,29 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
                 }}
               >
                 <span className="field-label">Style</span>
-                {[{ id: '', name: theme.siteKits?.find((k) => k.id === starter)?.variation ? 'Starting point’s own' : `${theme.name} default` }, ...theme.styleVariations!].map((v) => {
-                  const own = v.id === '' ? theme.styleVariations!.find((x) => x.id === theme.siteKits?.find((k) => k.id === starter)?.variation) : (v as StyleVariation);
+                {[
+                  {
+                    id: '',
+                    name: theme.siteKits?.find((k) => k.id === starter)?.variation ? 'Starting point’s own' : `${theme.name} default`
+                  },
+                  ...theme.styleVariations!
+                ].map((v) => {
+                  const own =
+                    v.id === ''
+                      ? theme.styleVariations!.find((x) => x.id === theme.siteKits?.find((k) => k.id === starter)?.variation)
+                      : (v as StyleVariation);
                   const on = chosenVariation === v.id;
                   return (
-                    <button key={v.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className="np-style" data-on={on ? '' : undefined} onClick={() => setVariation(v.id)}>
+                    <button
+                      key={v.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      tabIndex={on ? 0 : -1}
+                      className="np-style"
+                      data-on={on ? '' : undefined}
+                      onClick={() => setVariation(v.id)}
+                    >
                       <span className="np-swatches" aria-hidden="true">
                         {variationSwatches(theme.tokens, own).map((c, k) => (
                           <i key={k} style={{ background: c }} />
@@ -1602,7 +1841,12 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
               </div>
             )}
             {starterTakesSamples(starter, theme.id) ? (
-              <SwitchRow checked={images} onChange={setImages} label="Include sample images" hint="Adds photos to the empty spaces when your site is created." />
+              <SwitchRow
+                checked={images}
+                onChange={setImages}
+                label="Include sample images"
+                hint="Adds photos to the empty spaces when your site is created."
+              />
             ) : (
               <p className="np-option-note">This starting point has no sample images to include.</p>
             )}

@@ -83,15 +83,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'post-word-count', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'post-word-count',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The writer did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 const para = (text: string): RichText => [{ type: 'p', spans: [{ text }] }];
@@ -103,7 +122,14 @@ function site(body: RichText): ProjectState {
     createStarterState('business', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'Post 1', publishedAt: '2027-03-02', body },
-    { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      kind: 'structured',
+      singularName: 'Team member',
+      hasBody: false,
+      pages: { detail: false, archive: false }
+    },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_ann', title: 'Ann' }
   );
 }
@@ -127,11 +153,19 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${built.styles}</style><body><div id="writer" style="display:flex;width:${opts.width ?? 900}px;height:800px"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${built.styles}</style><body><div id="writer" style="display:flex;width:${opts.width ?? 900}px;height:800px"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
     const state = site(body);
-    await page.evaluate(([state, c, e, usage]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(state, c, e, usage), [state as unknown, opts.collection ?? 'posts', opts.entry ?? 'en_one', assetUsages(state)] as const);
+    await page.evaluate(([state, c, e, usage]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(state, c, e, usage), [
+      state as unknown,
+      opts.collection ?? 'posts',
+      opts.entry ?? 'en_one',
+      assetUsages(state)
+    ] as const);
     await page.locator('#writer .post-title-input').waitFor();
   }
   /** The page's timers stopped, to be moved on with `page.clock.runFor`. */
@@ -184,7 +218,11 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await open(para('One two three'), { clock: true });
     await expect.poll(count).toBe('3 words · 1 min read');
     // Neither it nor anything holding it is announced as it changes; it is read when reached, at the foot of the paper.
-    expect(await page.evaluate(`!!document.querySelector('#writer .post-word-count').closest('[aria-live], [role="status"], [role="alert"], [role="log"], [aria-hidden="true"]')`)).toBe(false);
+    expect(
+      await page.evaluate(
+        `!!document.querySelector('#writer .post-word-count').closest('[aria-live], [role="status"], [role="alert"], [role="log"], [aria-hidden="true"]')`
+      )
+    ).toBe(false);
     expect(await page.locator('#writer .post-page').ariaSnapshot()).toContain('3 words · 1 min read');
     expect(await page.getByRole('toolbar', { name: 'Formatting' }).ariaSnapshot()).not.toContain('words');
     await caretAtEnd();

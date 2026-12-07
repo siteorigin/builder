@@ -29,7 +29,10 @@ export type SerpDevice = 'desktop' | 'mobile';
  * shares with Helvetica.
  */
 const ASCII = [
-  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278,
+  278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722,
+  667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556,
+  556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584
 ];
 
 /** Punctuation and symbols titles often carry, beyond ASCII. */
@@ -221,7 +224,10 @@ export function fitToWidth(value: string, fontPx: number, maxWidth: number): Ser
     while (back > 0 && !isSpace(chars[back]) && !breaksBetween(chars[back - 1], chars[back])) back--;
     if (back > 0) end = back;
   }
-  const kept = chars.slice(0, end).join('').replace(/[\s,;:–—-]+$/u, '');
+  const kept = chars
+    .slice(0, end)
+    .join('')
+    .replace(/[\s,;:–—-]+$/u, '');
   const shown = kept && !kept.endsWith(ELLIPSIS) ? kept + ELLIPSIS : kept || ELLIPSIS;
   return { text: shown, lines: [shown], cut: true, width, max: maxWidth };
 }
@@ -288,7 +294,15 @@ export interface SerpResult {
  * A title and description as a computer's and a phone's results show them. `datePrefix` is the date a dated result
  * opens its description with ("2 March 2027 — "), which takes room from the description.
  */
-export function serpSnippet({ title, description, datePrefix }: { title: string; description: string; datePrefix?: string }): Record<SerpDevice, SerpResult> {
+export function serpSnippet({
+  title,
+  description,
+  datePrefix
+}: {
+  title: string;
+  description: string;
+  datePrefix?: string;
+}): Record<SerpDevice, SerpResult> {
   const prefix = datePrefix ? textWidth(datePrefix, SERP_LAYOUT.descriptionFont) : 0;
   const lay = (device: SerpDevice): SerpResult => ({
     title: fitLines(title, SERP_LAYOUT.titleFont, SERP_LAYOUT[device].titleLine, SERP_LAYOUT[device].titleLines),

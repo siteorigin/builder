@@ -5,9 +5,25 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { MENU_BUTTON, MENU_BUTTON_ROOM, TOP_BAR_HEIGHT, TRAFFIC_LIGHTS, opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
+import {
+  MENU_BUTTON,
+  MENU_BUTTON_ROOM,
+  TOP_BAR_HEIGHT,
+  TRAFFIC_LIGHTS,
+  opensMenuKey,
+  popupPoint,
+  titleBarOverlay,
+  windowChrome,
+  windowChromeOptions
+} from '@shared/window-chrome';
 import { createMenuPopups } from '../../src/main/app-menu-popup';
-import { MAC_TOOLBAR_CHROME, captionButtonsWidth, toolbarChromeFor, toolbarTier, trafficLightsEnd } from '../../src/renderer/src/lib/layout';
+import {
+  MAC_TOOLBAR_CHROME,
+  captionButtonsWidth,
+  toolbarChromeFor,
+  toolbarTier,
+  trafficLightsEnd
+} from '../../src/renderer/src/lib/layout';
 
 const tokens = readFileSync('src/renderer/src/styles/tokens.css', 'utf8');
 /** A token's value in the light scheme (the first) or the dark one (under data-appearance='dark'). */
@@ -21,7 +37,11 @@ describe('the window chrome by platform', () => {
   it('keeps macOS as it is: the traffic lights over the top bar and no menu button', () => {
     expect(windowChrome('darwin')).toEqual({ titleBar: 'inset', menuButton: false });
     // The window controls overlay too, so the editor can read where the lights end (#3384).
-    expect(windowChromeOptions('darwin', 'light')).toEqual({ titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 17 }, titleBarOverlay: true });
+    expect(windowChromeOptions('darwin', 'light')).toEqual({
+      titleBarStyle: 'hiddenInset',
+      trafficLightPosition: { x: 16, y: 17 },
+      titleBarOverlay: true
+    });
     expect(TRAFFIC_LIGHTS).toEqual({ x: 16, y: 17 });
   });
 
@@ -68,7 +88,8 @@ describe('where the menu pops up', () => {
   it('keeps it inside the window, and refuses anything that is not a point', () => {
     expect(popupPoint({ x: -5, y: 5000 }, 1, content)).toEqual({ x: 0, y: 919 });
     expect(popupPoint({ x: 10, y: 40 }, Number.NaN, content)).toEqual({ x: 10, y: 40 });
-    for (const bad of [null, undefined, 3, 'x', {}, { x: 1 }, { x: '1', y: 2 }, { x: Infinity, y: 2 }, { x: 1, y: Number.NaN }]) expect(popupPoint(bad, 1, content)).toBeNull();
+    for (const bad of [null, undefined, 3, 'x', {}, { x: 1 }, { x: '1', y: 2 }, { x: Infinity, y: 2 }, { x: 1, y: Number.NaN }])
+      expect(popupPoint(bad, 1, content)).toBeNull();
   });
 });
 

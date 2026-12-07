@@ -14,7 +14,15 @@ const TURN_PICTURES_RETRIES = 3;
  * of the pictures. A turn that changed no component in place shows nothing. `load` is the editor's
  * api.project.aiTurnCaptures, given by the caller so the pictures depend on nothing else of the editor.
  */
-export function TurnPictures({ entryId, workspaceKey, load }: { entryId: string; workspaceKey: string; load: (entryId: string, workspaceKey: string) => Promise<AiTurnCaptures> }) {
+export function TurnPictures({
+  entryId,
+  workspaceKey,
+  load
+}: {
+  entryId: string;
+  workspaceKey: string;
+  load: (entryId: string, workspaceKey: string) => Promise<AiTurnCaptures>;
+}) {
   const key = `${workspaceKey}\n${entryId}`;
   const [got, setGot] = useState<{ key: string; captures: AiTurnCapture[] } | null>(null);
   useEffect(() => {

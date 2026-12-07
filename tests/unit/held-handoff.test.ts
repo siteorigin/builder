@@ -28,7 +28,14 @@ type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>
 class FakeAdapter implements AgentModelAdapter {
   constructor(private turns: Turn[]) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 };
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    };
   }
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     const turn = this.turns.shift();
@@ -47,8 +54,11 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent[] => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }];
-const aiEdit = (id: string, operations: unknown[]) => call(id, 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations });
+const call = (id: string, name: string, args: unknown): ModelEvent[] => [
+  { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+];
+const aiEdit = (id: string, operations: unknown[]) =>
+  call(id, 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations });
 
 const gates: Array<() => void> = [];
 
@@ -102,16 +112,40 @@ interface StoreState {
 interface StoreModule {
   provideEditing(apply: typeof applyOperations): void;
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number): Promise<unknown>;
-  commitOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number, opts?: { replanStale?: boolean }): Promise<{ ok: boolean } | null>;
+  commitOps(
+    operations: EditOperation[],
+    label: string,
+    coalesceKey?: string,
+    expectedRevision?: number,
+    opts?: { replanStale?: boolean }
+  ): Promise<{ ok: boolean } | null>;
   renamePage(pageId: string, from: string, title: string): Promise<unknown>;
-  updateRenameLabels(offer: NonNullable<StoreState['renameOffer']>, picked: ReturnType<typeof renameLabels>, revision: number): Promise<boolean>;
+  updateRenameLabels(
+    offer: NonNullable<StoreState['renameOffer']>,
+    picked: ReturnType<typeof renameLabels>,
+    revision: number
+  ): Promise<boolean>;
   applyHeld(id: number, opts?: { replace?: boolean; stopRunId?: string }): Promise<void>;
   saveHeldNow(id: number): Promise<void>;
   discardHeld(id: number): void;
   retryUnfinishedSave(): Promise<{ ok: boolean; finished?: boolean; notes?: string[]; message?: string }>;
-  commitDraft(base: ProjectSnapshot | null, commit: () => void, text?: string | null, opts?: { check?: boolean; shown?: string; review?: boolean; refused?: () => void; control?: object; tentative?: boolean }): void;
-  commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts?: { checkOnly?: boolean; unsent?: { key: string; label: string; text: string } }): Promise<{ kind: string; message?: string }>;
-  holdEdit(base: ProjectSnapshot, operations: EditOperation[], label: string, opts?: { text?: string | null; seq?: number }): { id: number | null } | null;
+  commitDraft(
+    base: ProjectSnapshot | null,
+    commit: () => void,
+    text?: string | null,
+    opts?: { check?: boolean; shown?: string; review?: boolean; refused?: () => void; control?: object; tentative?: boolean }
+  ): void;
+  commitIfUnchanged(
+    base: ProjectSnapshot,
+    commit: () => unknown,
+    opts?: { checkOnly?: boolean; unsent?: { key: string; label: string; text: string } }
+  ): Promise<{ kind: string; message?: string }>;
+  holdEdit(
+    base: ProjectSnapshot,
+    operations: EditOperation[],
+    label: string,
+    opts?: { text?: string | null; seq?: number }
+  ): { id: number | null } | null;
   applyAiEvent(e: AiEvent): void;
   aiActivity(): number;
   getState(): StoreState;
@@ -133,7 +167,15 @@ function snapshot(): ProjectSnapshot | null {
   if (!current) return null;
   const { session, orch, dir } = current;
   // As the controller reports it: only a request that may change the site holds the project.
-  return { dir, workspaceKey: `${dir}#1`, state: structuredClone(session.state), revision: session.revision, aiBusy: orch.editing, aiRunId: orch.editing ? orch.runId : null, conflicts: [] } as unknown as ProjectSnapshot;
+  return {
+    dir,
+    workspaceKey: `${dir}#1`,
+    state: structuredClone(session.state),
+    revision: session.revision,
+    aiBusy: orch.editing,
+    aiRunId: orch.editing ? orch.runId : null,
+    conflicts: []
+  } as unknown as ProjectSnapshot;
 }
 
 beforeAll(async () => {
@@ -152,28 +194,62 @@ beforeAll(async () => {
         snapshot: async () => snapshot(),
         reloadFromDisk: () => current!.session.reloadFromDisk(),
         // As the controller answers it (Controller.retrySave): only for the project still open.
-        retrySave: async (opening: string) => (opening === `${current!.dir}#1` ? current!.session.retrySave() : { ok: false, message: 'The project was closed, so nothing was changed.' }),
-        apply: (batch: { operations: EditOperation[]; expectedRevision?: number }, opts?: { label?: string; coalesceKey?: string; opening?: string }) => {
+        retrySave: async (opening: string) =>
+          opening === `${current!.dir}#1`
+            ? current!.session.retrySave()
+            : { ok: false, message: 'The project was closed, so nothing was changed.' },
+        apply: (
+          batch: { operations: EditOperation[]; expectedRevision?: number },
+          opts?: { label?: string; coalesceKey?: string; opening?: string }
+        ) => {
           applyCalls++;
           const meanwhile = beforeApply;
           beforeApply = null;
           // As the controller answers it (Controller.apply): a save that could not be written is a refusal that says so.
-          const save = () => written(current!.session, current!.session.apply(batch, { label: opts?.label ?? 'Edit', coalesceKey: opts?.coalesceKey, source: 'user' }));
+          const save = () =>
+            written(
+              current!.session,
+              current!.session.apply(batch, { label: opts?.label ?? 'Edit', coalesceKey: opts?.coalesceKey, source: 'user' })
+            );
           if (meanwhile) return Promise.resolve(meanwhile()).then(save);
-          if (opts?.opening !== undefined && opts.opening !== `${current!.dir}#1`) return Promise.resolve({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'That project is no longer open.' } });
+          if (opts?.opening !== undefined && opts.opening !== `${current!.dir}#1`)
+            return Promise.resolve({
+              ok: false,
+              revision: 0,
+              error: { code: 'INVALID_ARGUMENT', message: 'That project is no longer open.' }
+            });
           // As the controller does: the AI owns the project from the moment it starts.
-          if (current!.orch.editing) return Promise.resolve({ ok: false, revision: current!.session.revision, error: { code: 'BUSY', message: 'The AI is making changes.' } });
+          if (current!.orch.editing)
+            return Promise.resolve({
+              ok: false,
+              revision: current!.session.revision,
+              error: { code: 'BUSY', message: 'The AI is making changes.' }
+            });
           return save();
         },
         // As the controller does (Controller.saveWhileAsking): admitted by the request, then saved into its checkpoint too.
-        saveWhileAsking: async (batch: { operations: EditOperation[] }, opts: { runId: string; base: unknown[]; label?: string; opening?: string }) => {
+        saveWhileAsking: async (
+          batch: { operations: EditOperation[] },
+          opts: { runId: string; base: unknown[]; label?: string; opening?: string }
+        ) => {
           applyCalls++;
           const admitted = current!.orch.admitSave(opts.runId);
-          if (!admitted) return { ok: false, revision: current!.session.revision, error: { code: 'BUSY', message: 'The AI is no longer waiting for your answer.' } };
+          if (!admitted)
+            return {
+              ok: false,
+              revision: current!.session.revision,
+              error: { code: 'BUSY', message: 'The AI is no longer waiting for your answer.' }
+            };
           let saved: { summary: string; operations: EditOperation[]; before: ProjectState; after: ProjectState } | null = null;
           try {
             const before = current!.session.state;
-            const r = await written(current!.session, current!.session.apply({ operations: batch.operations }, { label: opts.label ?? 'Edit', source: 'user', asking: { runId: opts.runId, base: opts.base } }));
+            const r = await written(
+              current!.session,
+              current!.session.apply(
+                { operations: batch.operations },
+                { label: opts.label ?? 'Edit', source: 'user', asking: { runId: opts.runId, base: opts.base } }
+              )
+            );
             if (r.ok) saved = { summary: opts.label ?? 'Edit', operations: batch.operations, before, after: current!.session.state };
             return r;
           } finally {
@@ -200,7 +276,17 @@ afterEach(async () => {
   stopCalls.length = 0;
   applyCalls = 0;
   beforeApply = null;
-  store.setState({ snapshot: null, heldEdits: [], aiOutcome: null, runStatus: null, runSaveable: false, pendingSave: 0, renameOffer: null, toasts: [], workspace: null });
+  store.setState({
+    snapshot: null,
+    heldEdits: [],
+    aiOutcome: null,
+    runStatus: null,
+    runSaveable: false,
+    pendingSave: 0,
+    renameOffer: null,
+    toasts: [],
+    workspace: null
+  });
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
@@ -234,7 +320,13 @@ const statusOf = () => store.getState().runStatus;
 const browserTitle = (pageId: string, value: string): EditOperation => ({ type: 'page.update', pageId, seoTitle: value });
 
 /** Commit a typed edit, as a text field does when it is left. */
-async function typeAndCommit(op: EditOperation, label: string, text: string | null = null, base = store.getState().snapshot, check = false) {
+async function typeAndCommit(
+  op: EditOperation,
+  label: string,
+  text: string | null = null,
+  base = store.getState().snapshot,
+  check = false
+) {
   let result: Promise<unknown> = Promise.resolve();
   store.commitDraft(base, () => (result = store.applyOps([op], label)), text, { check });
   return result;
@@ -256,7 +348,9 @@ const outcomeText = () => saveAnnouncement('working', 'saved', store.getState().
 
 describe('Save now while the AI waits for an answer (#1281)', () => {
   it('saves the edit without stopping the request, which goes on waiting and then finishes', async () => {
-    const { session, orch, about, send } = await setup([() => call('q', 'request_clarification', { question: 'Formal or conversational?', choices: ['Formal', 'Conversational'] })]);
+    const { session, orch, about, send } = await setup([
+      () => call('q', 'request_clarification', { question: 'Formal or conversational?', choices: ['Formal', 'Conversational'] })
+    ]);
     const runId = await send('Offer formal and conversational choices before editing');
     await until(() => statusOf() === 'awaiting-input', 'the clarification');
     store.setState({ snapshot: snapshot() });
@@ -271,7 +365,9 @@ describe('Save now while the AI waits for an answer (#1281)', () => {
     expect(stopCalls).toEqual([]);
     expect(statusOf()).toBe('awaiting-input');
     expect(orch.runId).toBe(runId);
-    expect(store.getState().toasts.some((t) => (t as { text?: string }).text === 'Your edit is saved. The AI is still waiting for your answer.')).toBe(true);
+    expect(
+      store.getState().toasts.some((t) => (t as { text?: string }).text === 'Your edit is saved. The AI is still waiting for your answer.')
+    ).toBe(true);
     const q = orch.conversation!.messages.at(-1)!.questions!.at(-1)!;
     expect(orch.answer(runId, q.id!, 'Formal')).toBe(true);
     await until(() => !orch.busy && statusOf() === null, 'the request to end');
@@ -310,14 +406,23 @@ describe('Save now while the AI waits for an answer (#1281)', () => {
 describe('Stop AI and apply my edit', () => {
   it('saves an edit typed while a read-only question runs, never holding it or treating the question as an edit (#203)', async () => {
     const g = gate();
-    const { session, orch, about, send } = await setup([g.turn, () => [{ type: 'done', stopReason: 'end', text: 'The title is set.', toolCalls: [] }]]);
+    const { session, orch, about, send } = await setup([
+      g.turn,
+      () => [{ type: 'done', stopReason: 'end', text: 'The title is set.', toolCalls: [] }]
+    ]);
     const before = store.aiActivity();
     await send('What is the browser title of About?', 'ask');
     await until(() => statusOf() === 'running', 'the question to start');
     expect(store.getState().runMode).toBe('ask');
     expect(store.getState().snapshot?.aiBusy).toBe(false);
     // Typed after the question started, so a field would check whether the AI had run since it began.
-    await typeAndCommit(browserTitle(about, 'Typed meanwhile'), 'Change browser title', 'Typed meanwhile', store.getState().snapshot, store.aiActivity() !== before);
+    await typeAndCommit(
+      browserTitle(about, 'Typed meanwhile'),
+      'Change browser title',
+      'Typed meanwhile',
+      store.getState().snapshot,
+      store.aiActivity() !== before
+    );
     expect(store.getState().heldEdits).toEqual([]);
     expect(session.state.pages[about].seo.title).toBe('Typed meanwhile');
     g.release();
@@ -328,7 +433,9 @@ describe('Stop AI and apply my edit', () => {
   });
 
   it('applies an edit made while the AI waits for an answer, after the request is cancelled (issue #177)', async () => {
-    const { session, about, send, dir } = await setup([() => call('q', 'request_clarification', { question: 'Formal or conversational?', choices: ['Formal', 'Conversational'] })]);
+    const { session, about, send, dir } = await setup([
+      () => call('q', 'request_clarification', { question: 'Formal or conversational?', choices: ['Formal', 'Conversational'] })
+    ]);
     const before = session.state.pages[about].seo.title;
     const runId = await send('Offer formal and conversational choices before editing');
     await until(() => statusOf() === 'awaiting-input', 'the clarification');
@@ -357,7 +464,10 @@ describe('Stop AI and apply my edit', () => {
   it('applies an edit to a field the stopped request did not change, and rolls back the request', async () => {
     const g = gate();
     let aboutId = '';
-    const { session, about, send } = await setup([() => aiEdit('d', [{ type: 'page.update', pageId: aboutId, description: 'Written by the AI' }]), g.turn]);
+    const { session, about, send } = await setup([
+      () => aiEdit('d', [{ type: 'page.update', pageId: aboutId, description: 'Written by the AI' }]),
+      g.turn
+    ]);
     aboutId = about;
     const original = session.state.pages[about].seo.description;
     await send('Improve the About page');
@@ -377,7 +487,10 @@ describe('Stop AI and apply my edit', () => {
   it('keeps an edit of a field the stopped request had changed, and replaces it only when asked', async () => {
     const g = gate();
     let aboutId = '';
-    const { session, about, send } = await setup([() => aiEdit('t', [{ type: 'page.update', pageId: aboutId, seoTitle: 'AI title' }]), g.turn]);
+    const { session, about, send } = await setup([
+      () => aiEdit('t', [{ type: 'page.update', pageId: aboutId, seoTitle: 'AI title' }]),
+      g.turn
+    ]);
     aboutId = about;
     await send('Retitle the About page');
     await until(() => session.state.pages[about].seo.title === 'AI title', 'the AI edit');
@@ -428,7 +541,10 @@ describe('Stop AI and apply my edit', () => {
     const g = gate();
     let aboutId = '';
     let homeId = '';
-    const { session, about, send } = await setup([() => aiEdit('r', [{ type: 'page.remove', pageId: aboutId, replacementPageId: homeId }]), g.turn]);
+    const { session, about, send } = await setup([
+      () => aiEdit('r', [{ type: 'page.remove', pageId: aboutId, replacementPageId: homeId }]),
+      g.turn
+    ]);
     aboutId = about;
     homeId = session.state.site.homePageId;
     // Typing begins while About exists.
@@ -437,7 +553,9 @@ describe('Stop AI and apply my edit', () => {
     await until(() => !session.state.pages[about], 'the AI to remove About');
     store.setState({ snapshot: snapshot() });
 
-    expect(await typeAndCommit(browserTitle(about, 'Meet our design team'), 'Change browser title', 'Meet our design team', typingBegan)).toBeNull();
+    expect(
+      await typeAndCommit(browserTitle(about, 'Meet our design team'), 'Change browser title', 'Meet our design team', typingBegan)
+    ).toBeNull();
     const held = store.getState().heldEdits[0];
     expect(held).toMatchObject({ phase: 'waiting', place: 'About' });
 
@@ -452,7 +570,10 @@ describe('Stop AI and apply my edit', () => {
   it('offers "Apply my edit" after the request ends on its own, and stops nothing', async () => {
     const g = gate();
     let aboutId = '';
-    const { session, about, send, orch } = await setup([g.turn, () => aiEdit('d', [{ type: 'page.update', pageId: aboutId, description: 'Kept by the AI' }])]);
+    const { session, about, send, orch } = await setup([
+      g.turn,
+      () => aiEdit('d', [{ type: 'page.update', pageId: aboutId, description: 'Kept by the AI' }])
+    ]);
     aboutId = about;
     await send('Describe the About page');
     store.setState({ snapshot: snapshot() });
@@ -496,7 +617,11 @@ describe('Stop AI and apply my edit', () => {
     first.release();
     await until(() => !orch.busy, 'the first request to finish');
     const second = gate();
-    (orch as unknown as { deps: { adapter: () => Promise<unknown> } }).deps.adapter = async () => ({ adapter: new FakeAdapter([second.turn]), model: 'fake', provider: 'openai' });
+    (orch as unknown as { deps: { adapter: () => Promise<unknown> } }).deps.adapter = async () => ({
+      adapter: new FakeAdapter([second.turn]),
+      model: 'fake',
+      provider: 'openai'
+    });
     const secondId = await send('Something else');
     store.setState({ snapshot: snapshot() });
     // "Apply my edit" (offered when the row was drawn) stops nothing: the new request keeps working.
@@ -518,7 +643,11 @@ describe('Stop AI and apply my edit', () => {
     store.setState({ snapshot: snapshot() });
     const held = await commitWhileBusy(browserTitle(about, 'Meet our design team'));
     // Another edit lands after the check: the write is refused as stale, checked again, then made.
-    beforeApply = async () => void (await session.apply({ operations: [{ type: 'page.update', pageId: about, description: 'Elsewhere' }] }, { label: 'Other', source: 'user' }));
+    beforeApply = async () =>
+      void (await session.apply(
+        { operations: [{ type: 'page.update', pageId: about, description: 'Elsewhere' }] },
+        { label: 'Other', source: 'user' }
+      ));
     const applying = stopAndApply(held.id);
     g.release();
     await applying;
@@ -598,31 +727,52 @@ describe('Stop AI and apply my edit', () => {
     store.setState({ snapshot: snapshot() });
     const second = await commitWhileBusy(browserTitle(about, 'Second'));
     // The first commit was sent before the AI started, and its BUSY reply arrives now.
-    expect(store.holdEdit(snapshot()!, [browserTitle(about, 'First')], 'Change browser title', { seq: second.seq - 1, text: 'First' })).toEqual({ id: null });
+    expect(
+      store.holdEdit(snapshot()!, [browserTitle(about, 'First')], 'Change browser title', { seq: second.seq - 1, text: 'First' })
+    ).toEqual({ id: null });
     expect(store.getState().heldEdits.map((h) => h.text)).toEqual(['Second']);
     // Not even once the newer one is discarded: the author moved on from the older text.
     store.discardHeld(second.id);
-    expect(store.holdEdit(snapshot()!, [browserTitle(about, 'First')], 'Change browser title', { seq: second.seq - 1, text: 'First' })).toEqual({ id: null });
+    expect(
+      store.holdEdit(snapshot()!, [browserTitle(about, 'First')], 'Change browser title', { seq: second.seq - 1, text: 'First' })
+    ).toEqual({ id: null });
     expect(store.getState().heldEdits).toEqual([]);
     // A different field is its own: an older commit of it is held.
-    expect(store.holdEdit(snapshot()!, [{ type: 'page.update', pageId: about, description: 'Older' }], 'Change page description', { seq: second.seq - 1 })?.id).toEqual(expect.any(Number));
+    expect(
+      store.holdEdit(snapshot()!, [{ type: 'page.update', pageId: about, description: 'Older' }], 'Change page description', {
+        seq: second.seq - 1
+      })?.id
+    ).toEqual(expect.any(Number));
   });
 
   it('checks an edit typed while the AI ran and has since finished: applied when its field is as seen, kept when not', async () => {
     const g = gate();
     let aboutId = '';
-    const { session, about, send, orch } = await setup([g.turn, () => aiEdit('d', [{ type: 'page.update', pageId: aboutId, seoTitle: 'Kept by the AI' }])]);
+    const { session, about, send, orch } = await setup([
+      g.turn,
+      () => aiEdit('d', [{ type: 'page.update', pageId: aboutId, seoTitle: 'Kept by the AI' }])
+    ]);
     aboutId = about;
     const typingBegan = snapshot();
     await send('Retitle the About page');
     g.release();
     await until(() => !orch.busy && store.getState().snapshot?.aiBusy === false, 'the request to finish');
     // The description was typed from what the author saw; the AI did not change it, so it applies at once.
-    expect(await typeAndCommit({ type: 'page.update', pageId: about, description: 'About us' }, 'Change page description', 'About us', typingBegan, true)).toBeNull();
+    expect(
+      await typeAndCommit(
+        { type: 'page.update', pageId: about, description: 'About us' },
+        'Change page description',
+        'About us',
+        typingBegan,
+        true
+      )
+    ).toBeNull();
     await until(() => store.getState().heldEdits.length === 0, 'the checked edit to save');
     expect(session.state.pages[about].seo.description).toBe('About us');
     // The browser title was typed over what the AI then replaced: it is kept for review, never written blindly.
-    expect(await typeAndCommit(browserTitle(about, 'Meet our design team'), 'Change browser title', 'Meet our design team', typingBegan, true)).toBeNull();
+    expect(
+      await typeAndCommit(browserTitle(about, 'Meet our design team'), 'Change browser title', 'Meet our design team', typingBegan, true)
+    ).toBeNull();
     await until(() => store.getState().heldEdits[0]?.phase === 'changed', 'the check');
     expect(store.getState().heldEdits[0]).toMatchObject({ currentText: 'Kept by the AI' });
     expect(session.state.pages[about].seo.title).toBe('Kept by the AI');
@@ -632,7 +782,12 @@ describe('Stop AI and apply my edit', () => {
   it('keeps the draft when the stop reaches a request that had already failed', async () => {
     const g = gate();
     const bad = { type: 'page.update', pageId: 'pg_nope', title: 'X' };
-    const { session, about, send, orch } = await setup([g.turn, () => aiEdit('f1', [bad]), () => aiEdit('f2', [bad]), () => aiEdit('f3', [bad])]);
+    const { session, about, send, orch } = await setup([
+      g.turn,
+      () => aiEdit('f1', [bad]),
+      () => aiEdit('f2', [bad]),
+      () => aiEdit('f3', [bad])
+    ]);
     const runId = await send('Rename a page');
     store.setState({ snapshot: snapshot() });
     const held = await commitWhileBusy(browserTitle(about, 'Meet our design team'));
@@ -655,7 +810,13 @@ describe('Stop AI and apply my edit', () => {
     await send('Think about it');
     store.setState({ snapshot: snapshot() });
     const header = session.state.site.shell.header.rootIds[0];
-    const op: EditOperation = { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'logo', value: { assetId: null, alt: 'Studio logo' } };
+    const op: EditOperation = {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: header,
+      prop: 'logo',
+      value: { assetId: null, alt: 'Studio logo' }
+    };
     expect(await typeAndCommit(op, 'Edit Logo', 'Studio logo')).toBeNull();
     expect(store.getState().heldEdits[0]).toMatchObject({ phase: 'waiting', text: 'Studio logo', place: 'Header' });
   });
@@ -688,7 +849,12 @@ describe('Stop AI and apply my edit', () => {
     // A switch or a reset button writes fields too, but nothing was typed: refused, not held.
     expect(await store.applyOps([{ type: 'page.update', pageId: about, noindex: true }], 'Update page settings')).toBeNull();
     // A typed edit that is not one field (a gesture inside a draft) is refused as well.
-    expect(await typeAndCommit({ type: 'page.reorder', pageIds: [...store.getState().snapshot!.state.site.pageOrder].reverse() }, 'Reorder pages')).toBeNull();
+    expect(
+      await typeAndCommit(
+        { type: 'page.reorder', pageIds: [...store.getState().snapshot!.state.site.pageOrder].reverse() },
+        'Reorder pages'
+      )
+    ).toBeNull();
     expect(store.getState().heldEdits).toEqual([]);
     expect(store.getState().toasts.at(-1)?.action?.label).toBe('Stop AI');
     expect(applyCalls).toBe(0);
@@ -709,7 +875,13 @@ describe('the labels a page rename leaves behind (#28)', () => {
     await rename(about, 'About', 'Our story');
     expect(session.state.pages[about].title).toBe('Our story');
     // From the revision the rename was saved at: a snapshot from before it does not show it.
-    expect(store.getState().renameOffer).toEqual({ pageId: about, from: 'About', to: 'Our story', opening: `${current!.dir}#1`, revision: session.revision });
+    expect(store.getState().renameOffer).toEqual({
+      pageId: about,
+      from: 'About',
+      to: 'Our story',
+      opening: `${current!.dir}#1`,
+      revision: session.revision
+    });
     expect(store.getState().heldEdits).toEqual([]);
     // Renamed again before answering: the labels still say the name before both.
     store.setState({ snapshot: snapshot() });
@@ -737,7 +909,13 @@ describe('the labels a page rename leaves behind (#28)', () => {
     g.release();
     await applying;
     expect(session.state.pages[about].title).toBe('Our studio');
-    expect(store.getState().renameOffer).toEqual({ opening: `${current!.dir}#1`, pageId: about, from: 'About', to: 'Our studio', revision: session.revision });
+    expect(store.getState().renameOffer).toEqual({
+      opening: `${current!.dir}#1`,
+      pageId: about,
+      from: 'About',
+      to: 'Our studio',
+      revision: session.revision
+    });
   });
 
   it('offers a rename main held back because the AI had just started, once it is saved', async () => {
@@ -801,7 +979,10 @@ describe('the labels a page rename leaves behind (#28)', () => {
     let result: Promise<unknown> = Promise.resolve();
     store.commitDraft(base, () => (result = store.renamePage(about, 'About', 'Our story')), 'Our story', { check: true });
     await result;
-    await until(() => session.state.pages[about].title === 'Our story' && store.getState().heldEdits.length === 0, 'the checked rename to be saved');
+    await until(
+      () => session.state.pages[about].title === 'Our story' && store.getState().heldEdits.length === 0,
+      'the checked rename to be saved'
+    );
     expect(store.getState().renameOffer).toMatchObject({ pageId: about, from: 'About', to: 'Our story' });
   });
 
@@ -812,7 +993,23 @@ describe('the labels a page rename leaves behind (#28)', () => {
     const aboutLink = menu.props.links.find((l) => l.label === 'About')!;
     const base = snapshot();
     // While the author types, the title and its header link are changed somewhere else.
-    await session.apply({ operations: [{ type: 'page.update', pageId: about, title: 'Team' }, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menu.id, prop: 'links', itemId: aboutLink.id, field: 'label', value: 'Team' }] }, { label: 'Elsewhere', source: 'user' });
+    await session.apply(
+      {
+        operations: [
+          { type: 'page.update', pageId: about, title: 'Team' },
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'shell', id: 'header' },
+            nodeId: menu.id,
+            prop: 'links',
+            itemId: aboutLink.id,
+            field: 'label',
+            value: 'Team'
+          }
+        ]
+      },
+      { label: 'Elsewhere', source: 'user' }
+    );
     store.setState({ snapshot: snapshot() });
     let result: Promise<unknown> = Promise.resolve();
     store.commitDraft(base, () => (result = store.renamePage(about, 'About', 'Our story')), 'Our story');
@@ -822,7 +1019,13 @@ describe('the labels a page rename leaves behind (#28)', () => {
     expect(store.getState().renameOffer).toBeNull();
     await store.applyHeld(held.id, { replace: true });
     expect(session.state.pages[about].title).toBe('Our story');
-    expect(store.getState().renameOffer).toMatchObject({ pageId: about, from: 'About', also: 'Team', to: 'Our story', revision: session.revision });
+    expect(store.getState().renameOffer).toMatchObject({
+      pageId: about,
+      from: 'About',
+      also: 'Team',
+      to: 'Our story',
+      revision: session.revision
+    });
   });
 
   it('offers nothing for a rename that was refused', async () => {
@@ -834,10 +1037,13 @@ describe('the labels a page rename leaves behind (#28)', () => {
   /** The header's menu link to the page, and a save of another page made where this window has not heard of it yet. */
   const headerLink = (session: ProjectSession, pageId: string) => {
     const header = session.state.site.shell.header;
-    const menu = header.nodes[header.rootIds[0]] as unknown as { props: { links: Array<{ id: string; label: string; link: { target?: string } }> } };
+    const menu = header.nodes[header.rootIds[0]] as unknown as {
+      props: { links: Array<{ id: string; label: string; link: { target?: string } }> };
+    };
     return menu.props.links.find((l) => l.link?.target === pageId)!;
   };
-  const elsewhere = (session: ProjectSession, operations: EditOperation[]) => session.apply({ operations }, { label: 'Elsewhere', source: 'user' });
+  const elsewhere = (session: ProjectSession, operations: EditOperation[]) =>
+    session.apply({ operations }, { label: 'Elsewhere', source: 'user' });
 
   it('updates the labels the author picked after a save they had not seen yet, quietly (#3107)', async () => {
     const { about, session } = await setup([]);
@@ -868,7 +1074,17 @@ describe('the labels a page rename leaves behind (#28)', () => {
     const menuId = session.state.site.shell.header.rootIds[0];
     const link = headerLink(session, about);
     // The header link says a title changed elsewhere while the author typed: both old names are offered.
-    await elsewhere(session, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId, prop: 'links', itemId: link.id, field: 'label', value: 'Team' }]);
+    await elsewhere(session, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: menuId,
+        prop: 'links',
+        itemId: link.id,
+        field: 'label',
+        value: 'Team'
+      }
+    ]);
     await rename(about, 'About', 'Our story');
     store.setState({ snapshot: snapshot(), renameOffer: { ...store.getState().renameOffer!, also: 'Team' } });
     const offer = store.getState().renameOffer!;
@@ -876,7 +1092,17 @@ describe('the labels a page rename leaves behind (#28)', () => {
     const picked = renameLabels(shown.state, about, ['About', 'Team']).filter((l) => l.key.startsWith('header:'));
     expect(picked.map((l) => l.text)).toEqual(['Team']);
     // Rewritten meanwhile to the other old name: still on offer, but not the label the author said yes to.
-    await elsewhere(session, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId, prop: 'links', itemId: link.id, field: 'label', value: 'About' }]);
+    await elsewhere(session, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: menuId,
+        prop: 'links',
+        itemId: link.id,
+        field: 'label',
+        value: 'About'
+      }
+    ]);
     const revision = session.revision;
     expect(await store.updateRenameLabels(offer, picked, shown.revision)).toBe(false);
     expect(headerLink(session, about).label).toBe('About');
@@ -912,7 +1138,12 @@ describe('the labels a page rename leaves behind (#28)', () => {
 
   it('offers the labels of a page renamed beside a post’s preview, which is on the canvas (#3107)', async () => {
     const { about } = await setup([]);
-    const preview = { workspace: null, post: { collectionId: 'posts', entryId: 'p1' }, postView: 'preview', mode: 'preview' } as unknown as Partial<StoreState>;
+    const preview = {
+      workspace: null,
+      post: { collectionId: 'posts', entryId: 'p1' },
+      postView: 'preview',
+      mode: 'preview'
+    } as unknown as Partial<StoreState>;
     store.setState(preview);
     await rename(about, 'About', 'Our story');
     expect(store.getState().renameOffer).toMatchObject({ to: 'Our story' });
@@ -1079,7 +1310,8 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     change(page);
     writeFileSync(pageFile(dir, pageId), JSON.stringify(page, null, 2) + '\n');
   }
-  const onDisk = (dir: string, pageId: string) => JSON.parse(readFileSync(pageFile(dir, pageId), 'utf8')) as { title: string; seo: Record<string, unknown> };
+  const onDisk = (dir: string, pageId: string) =>
+    JSON.parse(readFileSync(pageFile(dir, pageId), 'utf8')) as { title: string; seo: Record<string, unknown> };
   /** The file watcher's part: the project reads the file, and this window hears of it. */
   async function watcherDelivers(session: ProjectSession) {
     expect((await session.reloadFromDisk()).ok).toBe(true);
@@ -1108,7 +1340,12 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     // ...and the typed text is kept beside it, for the author to choose.
     const held = store.getState().heldEdits;
     expect(held).toHaveLength(1);
-    expect(held[0]).toMatchObject({ phase: 'changed', cause: 'elsewhere', text: 'Typed in the inspector', currentText: 'Written in another editor' });
+    expect(held[0]).toMatchObject({
+      phase: 'changed',
+      cause: 'elsewhere',
+      text: 'Typed in the inspector',
+      currentText: 'Written in another editor'
+    });
     // Held before anything was sent, and not an AI matter: the toolbar's account of the AI is left alone.
     expect(applyCalls).toBe(0);
     expect(store.getState().aiOutcome).toBeNull();
@@ -1165,7 +1402,12 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     expect(onDisk(dir, home).seo.description).toBe('Written in another editor');
     expect(session.state.pages[home].seo.description).toBe('Written in another editor');
-    expect(store.getState().heldEdits[0]).toMatchObject({ phase: 'changed', cause: 'elsewhere', text: 'Typed in the inspector', currentText: 'Written in another editor' });
+    expect(store.getState().heldEdits[0]).toMatchObject({
+      phase: 'changed',
+      cause: 'elsewhere',
+      text: 'Typed in the inspector',
+      currentText: 'Written in another editor'
+    });
     // The project carries on: the next edit is saved, beside the value saved outside the app.
     await typeAndCommit(browserTitle(home, 'Later title'), 'Change browser title', 'Later title', store.getState().snapshot);
     expect(onDisk(dir, home).seo).toMatchObject({ title: 'Later title', description: 'Written in another editor' });
@@ -1250,7 +1492,11 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     store.setState({ snapshot: snapshot() });
     // The editor reads the field as it is now and builds on that revision, as a typed coordinate does.
     let done: Promise<unknown> = Promise.resolve();
-    store.commitDraft(base, () => (done = store.applyOps([description(about, 'Typed')], 'Change description', undefined, session.revision)), 'Typed');
+    store.commitDraft(
+      base,
+      () => (done = store.applyOps([description(about, 'Typed')], 'Change description', undefined, session.revision)),
+      'Typed'
+    );
     await done;
     expect(session.state.pages[about].seo.description).toBe('Changed elsewhere');
     expect(store.getState().heldEdits[0]).toMatchObject({ phase: 'changed', cause: 'elsewhere', currentText: 'Changed elsewhere' });
@@ -1262,7 +1508,10 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     // The page showed older text than the project held when editing began: nothing to compare tells it apart, so
     // the edit is shown to the author rather than saved over text they never saw.
     let done: Promise<unknown> = Promise.resolve();
-    store.commitDraft(base, () => (done = store.applyOps([description(about, 'Typed on the page')], 'Edit text')), 'Typed on the page', { review: true, shown: 'What the page showed' });
+    store.commitDraft(base, () => (done = store.applyOps([description(about, 'Typed on the page')], 'Edit text')), 'Typed on the page', {
+      review: true,
+      shown: 'What the page showed'
+    });
     await done;
     expect(applyCalls).toBe(0);
     expect(store.getState().heldEdits[0]).toMatchObject({ phase: 'changed', cause: 'elsewhere', text: 'Typed on the page' });
@@ -1270,7 +1519,10 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     // Unless the field holds just what the page showed.
     store.discardHeld(store.getState().heldEdits[0].id);
     const shown = session.state.pages[about].seo.description ?? '';
-    store.commitDraft(base, () => (done = store.applyOps([description(about, 'Typed on the page')], 'Edit text')), 'Typed on the page', { review: true, shown });
+    store.commitDraft(base, () => (done = store.applyOps([description(about, 'Typed on the page')], 'Edit text')), 'Typed on the page', {
+      review: true,
+      shown
+    });
     await done;
     expect(session.state.pages[about].seo.description).toBe('Typed on the page');
   });
@@ -1282,7 +1534,8 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     saveOutside(dir, home, (p) => (p.seo.description = 'Written in another editor'));
     // The project read the file; this window has not heard, and asking for the project fails.
     expect((await session.reloadFromDisk()).ok).toBe(true);
-    const bridge = (globalThis as unknown as { window: { builder: { project: { snapshot: () => Promise<unknown> } } } }).window.builder.project;
+    const bridge = (globalThis as unknown as { window: { builder: { project: { snapshot: () => Promise<unknown> } } } }).window.builder
+      .project;
     const snapshotOf = bridge.snapshot;
     bridge.snapshot = () => Promise.reject(new Error('The editor is not answering'));
     try {
@@ -1314,8 +1567,13 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
   const description = (pageId: string, value: string): EditOperation => ({ type: 'page.update', pageId, description: value });
   const pagesDir = (dir: string) => join(dir, 'siteorigin', 'pages');
   const pageFile = (dir: string, pageId: string) => join(pagesDir(dir), `${pageId}.json`);
-  const onDisk = (dir: string, pageId: string) => JSON.parse(readFileSync(pageFile(dir, pageId), 'utf8')) as { title: string; seo: Record<string, unknown> };
-  const lastError = () => store.getState().toasts.filter((t) => t.kind === 'error').at(-1)?.text ?? '';
+  const onDisk = (dir: string, pageId: string) =>
+    JSON.parse(readFileSync(pageFile(dir, pageId), 'utf8')) as { title: string; seo: Record<string, unknown> };
+  const lastError = () =>
+    store
+      .getState()
+      .toasts.filter((t) => t.kind === 'error')
+      .at(-1)?.text ?? '';
   /** Nothing of the system's own words: Electron's prefix, the error code, the temporary file or the whole path. */
   const plain = (text: string, dir: string) => {
     expect(text).not.toMatch(/remote method|EACCES|EPERM|\.tmp|permission denied/i);
@@ -1323,7 +1581,8 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
   };
   /** The bridge's apply, as the editor's preload has it, swapped for `apply` until the returned function puts it back. */
   function bridgeApply(apply: (fallback: (...a: unknown[]) => Promise<unknown>, ...a: unknown[]) => Promise<unknown>) {
-    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window
+      .builder.project;
     const was = bridge.apply;
     bridge.apply = (...a: unknown[]) => apply(was, ...a);
     return () => (bridge.apply = was);
@@ -1338,7 +1597,13 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     };
   }
   /** As Node reports a file in the project's own folder that could not be made or moved into place. */
-  const denied = (dir: string, code: string, syscall: string, extra: object = {}) => Object.assign(new Error(`${code}: operation not permitted, ${syscall} '${join(dir, '.siteorigin', '.0123456789ab.tmp')}'`), { code, syscall, path: join(dir, '.siteorigin', '.0123456789ab.tmp'), ...extra });
+  const denied = (dir: string, code: string, syscall: string, extra: object = {}) =>
+    Object.assign(new Error(`${code}: operation not permitted, ${syscall} '${join(dir, '.siteorigin', '.0123456789ab.tmp')}'`), {
+      code,
+      syscall,
+      path: join(dir, '.siteorigin', '.0123456789ab.tmp'),
+      ...extra
+    });
 
   it('says which folder could not be written, keeps the typed text to copy, and finishes the save once the project is reopened', async () => {
     const { session, dir } = await setup([]);
@@ -1353,7 +1618,12 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     let refused = 0;
     try {
       let committing: Promise<unknown> = Promise.resolve();
-      store.commitDraft(base, () => (committing = store.applyOps([description(home, 'A description I spent ages on')], 'Change description')), 'A description I spent ages on', { refused: () => refused++ });
+      store.commitDraft(
+        base,
+        () => (committing = store.applyOps([description(home, 'A description I spent ages on')], 'Change description')),
+        'A description I spent ages on',
+        { refused: () => refused++ }
+      );
       settled = settle({ leaving: true, blur: () => undefined, wait: (ms) => new Promise((r) => setTimeout(r, ms)) });
       await committing;
     } finally {
@@ -1366,13 +1636,21 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     expect(onDisk(dir, home).seo.description).toBe(before);
     // Its journal is on disk, so reopening finishes it: the toast says so, in plain words, and names the folder.
     expect(session.saveFailure).toMatchObject({ kind: 'unfinished', label: 'Change description' });
-    expect(lastError()).toBe('That change is not saved yet: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry in Project health to finish saving it.');
+    expect(lastError()).toBe(
+      'That change is not saved yet: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry in Project health to finish saving it.'
+    );
     plain(lastError(), dir);
     // The typed text is kept to copy, never only put back. It is not sent again from here: main refuses every save until
     // the project is reopened, which finishes this one.
     const [held] = store.getState().heldEdits;
     expect(store.getState().heldEdits).toHaveLength(1);
-    expect(held).toMatchObject({ phase: 'failed', cause: 'elsewhere', save: 'unfinished', text: 'A description I spent ages on', note: lastError() });
+    expect(held).toMatchObject({
+      phase: 'failed',
+      cause: 'elsewhere',
+      save: 'unfinished',
+      text: 'A description I spent ages on',
+      note: lastError()
+    });
     expect(heldPrompt(held, false)).toEqual({ message: lastError(), actions: ['copy', 'dismiss'] });
     const sent = applyCalls;
     await store.applyHeld(held.id);
@@ -1387,7 +1665,8 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     const after = store.getState().heldEdits.find((h) => h.text === 'Typed after it')!;
     expect(after).toMatchObject({ phase: 'failed', cause: 'elsewhere', save: 'blocked' });
     expect(heldPrompt(after, false)).toEqual({
-      message: 'Not saved: An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project. This edit can be saved again once it is.',
+      message:
+        'Not saved: An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project. This edit can be saved again once it is.',
       actions: ['copy', 'discard']
     });
     await store.applyHeld(after.id);
@@ -1423,7 +1702,11 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
       await typeAndCommit(description(about, 'Typed after it'), 'Change description', 'Typed after it', store.getState().snapshot);
       // Still unwritable: Retry says why, and keeps both edits as they were, and the save unfinished.
       const again = await store.retryUnfinishedSave();
-      expect(again).toEqual({ ok: false, message: 'The save still could not be finished: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry again.' });
+      expect(again).toEqual({
+        ok: false,
+        message:
+          'The save still could not be finished: the folder “siteorigin/pages” cannot be written to. Check that you can save files there, then choose Retry again.'
+      });
       plain(again.message!, dir);
       expect(session.saveFailure).toMatchObject({ kind: 'unfinished', retryError: again.message });
       expect(store.getState().heldEdits.map((h) => h.save)).toEqual(['unfinished', 'blocked']);
@@ -1458,7 +1741,9 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     failJournal(session, () => Promise.reject(denied(dir, 'EACCES', 'open')));
     await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     expect(session.saveFailure?.kind).toBe('failed');
-    expect(lastError()).toBe('That change could not be saved: the folder “.siteorigin” cannot be written to. Check that you can save files there, then try again.');
+    expect(lastError()).toBe(
+      'That change could not be saved: the folder “.siteorigin” cannot be written to. Check that you can save files there, then try again.'
+    );
     plain(lastError(), dir);
     const [held] = store.getState().heldEdits;
     expect(held).toMatchObject({ phase: 'failed', cause: 'elsewhere', save: 'failed', text: 'Typed in the inspector' });
@@ -1486,7 +1771,9 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     }
     expect(store.getState().heldEdits[0]).toMatchObject({ id: held.id, phase: 'failed', save: 'unfinished' });
     expect(heldPrompt(store.getState().heldEdits[0], false).actions).toEqual(['copy', 'dismiss']);
-    expect(store.getState().heldEdits[0].note).toMatch(/^That change is not saved yet: the folder “siteorigin\/pages” cannot be written to\./);
+    expect(store.getState().heldEdits[0].note).toMatch(
+      /^That change is not saved yet: the folder “siteorigin\/pages” cannot be written to\./
+    );
   });
 
   it('never says reopening finishes a save whose journal did not take its place', async () => {
@@ -1503,7 +1790,9 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     });
     await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     rmSync(join(dir, '.siteorigin', 'journal.json'));
-    expect(lastError()).toBe('That change could not be saved: the folder “.siteorigin” cannot be written to. Check that you can save files there, then choose Retry in Project health, and save this change again.');
+    expect(lastError()).toBe(
+      'That change could not be saved: the folder “.siteorigin” cannot be written to. Check that you can save files there, then choose Retry in Project health, and save this change again.'
+    );
     plain(lastError(), dir);
     // The save indicator names no change for reopening to finish.
     expect(session.saveFailure).toEqual({ kind: 'unfinished', message: expect.any(String) });
@@ -1527,7 +1816,10 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     s.placeJournal = async (j, beforeReplace) => {
       s.placeJournal = placeJournal;
       await placeJournal(j, beforeReplace);
-      writeFileSync(join(dir, '.siteorigin', 'journal.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [], revision: session.revision }));
+      writeFileSync(
+        join(dir, '.siteorigin', 'journal.json'),
+        JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [], revision: session.revision })
+      );
     };
     const allow = denyAccess(pagesDir(dir), 'write');
     try {
@@ -1547,7 +1839,9 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     mkdirSync(join(dir, '.siteorigin', 'journal.json'));
     await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     expect(session.saveFailure?.kind).toBe('unfinished');
-    expect(lastError()).toMatch(/^That change could not be saved: the folder “\.siteorigin” .*choose Retry in Project health, and save this change again\.$/);
+    expect(lastError()).toMatch(
+      /^That change could not be saved: the folder “\.siteorigin” .*choose Retry in Project health, and save this change again\.$/
+    );
     expect(store.getState().heldEdits[0]).toMatchObject({ phase: 'failed', save: 'blocked', text: 'Typed in the inspector' });
     rmSync(join(dir, '.siteorigin', 'journal.json'), { recursive: true });
   });
@@ -1560,11 +1854,17 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     const publishGenerated = s.publishGenerated.bind(session);
     s.publishGenerated = async () => {
       s.publishGenerated = publishGenerated;
-      throw Object.assign(new Error(`EACCES: permission denied, open '${join(dir, 'src', 'routes', '.0123456789ab.tmp')}'`), { code: 'EACCES', syscall: 'open', path: join(dir, 'src', 'routes', '.0123456789ab.tmp') });
+      throw Object.assign(new Error(`EACCES: permission denied, open '${join(dir, 'src', 'routes', '.0123456789ab.tmp')}'`), {
+        code: 'EACCES',
+        syscall: 'open',
+        path: join(dir, 'src', 'routes', '.0123456789ab.tmp')
+      });
     };
     await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     expect(onDisk(dir, home).seo.description).toBe('Typed in the inspector');
-    expect(lastError()).toBe('That change is saved, but saving did not finish: the folder “src/routes” cannot be written to. Check that you can save files there, then choose Retry in Project health to finish.');
+    expect(lastError()).toBe(
+      'That change is saved, but saving did not finish: the folder “src/routes” cannot be written to. Check that you can save files there, then choose Retry in Project health to finish.'
+    );
     expect(store.getState().heldEdits).toEqual([]);
     expect(session.saveFailure?.kind).toBe('unfinished');
   });
@@ -1577,7 +1877,13 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     let settled: ReturnType<typeof settle>;
     try {
       // Typed while the AI ran: held, checked and then saved, as the AI has finished.
-      const committing = typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base, true);
+      const committing = typeAndCommit(
+        description(home, 'Typed in the inspector'),
+        'Change description',
+        'Typed in the inspector',
+        base,
+        true
+      );
       settled = settle({ leaving: true, blur: () => undefined, wait: (ms) => new Promise((r) => setTimeout(r, ms)) });
       await committing;
       await until(() => store.getState().heldEdits[0]?.phase === 'failed', 'the held edit to fail');
@@ -1594,8 +1900,15 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     const { session } = await setup([]);
     const home = session.state.site.homePageId;
     const base = store.getState().snapshot;
-    const message = 'A file was changed outside SiteOrigin Builder while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
-    const restore = bridgeApply(() => Promise.resolve({ ok: false, revision: session.revision, error: { code: 'CONFLICT', message, recoverable: false, details: { save: 'unfinished' } } }));
+    const message =
+      'A file was changed outside SiteOrigin Builder while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
+    const restore = bridgeApply(() =>
+      Promise.resolve({
+        ok: false,
+        revision: session.revision,
+        error: { code: 'CONFLICT', message, recoverable: false, details: { save: 'unfinished' } }
+      })
+    );
     try {
       await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     } finally {
@@ -1612,7 +1925,9 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     const home = session.state.site.homePageId;
     const base = store.getState().snapshot;
     // As Electron rejects an invoke whose handler threw: the handler's error behind its own prefix.
-    const restore = bridgeApply(() => Promise.reject(new Error("Error invoking remote method 'project:apply': Error: The editor lost its connection")));
+    const restore = bridgeApply(() =>
+      Promise.reject(new Error("Error invoking remote method 'project:apply': Error: The editor lost its connection"))
+    );
     try {
       await typeAndCommit(description(home, 'Typed in the inspector'), 'Change description', 'Typed in the inspector', base);
     } finally {
@@ -1661,17 +1976,31 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     await Promise.all(edits.map((e) => typeAndCommit(e.op, 'Edit field', e.text, base)));
     expect(store.getState().heldEdits).toEqual([]);
     pages.forEach((id, i) => expect(session.state.pages[id].seo).toMatchObject({ description: `Description ${i}`, title: `Title ${i}` }));
-    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+    expect(
+      store
+        .getState()
+        .toasts.slice(toastsBefore)
+        .filter((t) => t.kind === 'error')
+    ).toEqual([]);
   });
 
   it('saves every cell of a new row tabbed across while the first cell’s save is still answering', async () => {
     const { session, about } = await setup([]);
     const owner = { kind: 'page' as const, id: about };
-    const inserted = await session.apply({ operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] }, { label: 'Insert table', source: 'user' });
+    const inserted = await session.apply(
+      { operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] },
+      { label: 'Insert table', source: 'user' }
+    );
     const nodeId = inserted.results![0].nodeId as string;
     const table = (op: Record<string, unknown>) => ({ type: 'instance.editTable', owner, nodeId, prop: 'table', ...op }) as EditOperation;
-    const read = () => (session.state.pages[about].nodes[nodeId] as unknown as { props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } } }).props.table;
-    while (read().columns.length < 7) await session.apply({ operations: [table({ action: 'insertColumn' })] }, { label: 'Add column', source: 'user' });
+    const read = () =>
+      (
+        session.state.pages[about].nodes[nodeId] as unknown as {
+          props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } };
+        }
+      ).props.table;
+    while (read().columns.length < 7)
+      await session.apply({ operations: [table({ action: 'insertColumn' })] }, { label: 'Add column', source: 'user' });
     await session.apply({ operations: [table({ action: 'insertRow' })] }, { label: 'Add row', source: 'user' });
     const row = read().rows.at(-1)!.id;
     const columns = read().columns.map((c) => c.id);
@@ -1681,7 +2010,8 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     const seen: Held[] = [];
     const off = store.useStore.subscribe((st) => seen.push(...st.heldEdits));
     // The window hears of the first cell's save (the row now has a name) before main's answer to it arrives.
-    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window
+      .builder.project;
     const was = bridge.apply;
     let first = true;
     bridge.apply = async (...a: unknown[]) => {
@@ -1694,7 +2024,11 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
       return r;
     };
     try {
-      await Promise.all(columns.map((c, i) => typeAndCommit(table({ action: 'setCell', rowId: row, columnId: c, value: `Cell ${i + 1}` }), 'Edit cell', `Cell ${i + 1}`, base)));
+      await Promise.all(
+        columns.map((c, i) =>
+          typeAndCommit(table({ action: 'setCell', rowId: row, columnId: c, value: `Cell ${i + 1}` }), 'Edit cell', `Cell ${i + 1}`, base)
+        )
+      );
     } finally {
       bridge.apply = was;
       off();
@@ -1703,21 +2037,35 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     expect(store.getState().heldEdits).toEqual([]);
     const cells = read().rows.find((r) => r.id === row)!.cells;
     expect(columns.map((c) => JSON.stringify(cells[c]))).toEqual(columns.map((_, i) => JSON.stringify([{ text: `Cell ${i + 1}` }])));
-    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+    expect(
+      store
+        .getState()
+        .toasts.slice(toastsBefore)
+        .filter((t) => t.kind === 'error')
+    ).toEqual([]);
   });
 
   it('adds a not-found link clicked while the label left a moment before is still saving, keeping both', async () => {
     const { changeNotFoundLinks } = (await import(/* @vite-ignore */ NOT_FOUND_LINKS_PATH)) as {
-      changeNotFoundLinks: (i: number, shown: null, edit: (current: Array<{ label: string; link: { type: string; target: string } }>) => unknown[] | null, commitAt: (patch: Record<string, unknown>, revision: number, replan: boolean) => Promise<{ ok: boolean } | null>) => Promise<boolean>;
+      changeNotFoundLinks: (
+        i: number,
+        shown: null,
+        edit: (current: Array<{ label: string; link: { type: string; target: string } }>) => unknown[] | null,
+        commitAt: (patch: Record<string, unknown>, revision: number, replan: boolean) => Promise<{ ok: boolean } | null>
+      ) => Promise<boolean>;
     };
     const { session, about } = await setup([]);
     const home = session.state.site.homePageId;
     const aboutLink = { type: 'page', target: about };
-    await session.apply({ operations: [{ type: 'site.update', notFoundLinks: [{ label: 'About us', link: aboutLink }] } as EditOperation] }, { label: 'Add link', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'site.update', notFoundLinks: [{ label: 'About us', link: aboutLink }] } as EditOperation] },
+      { label: 'Add link', source: 'user' }
+    );
     store.setState({ snapshot: snapshot() });
     const toastsBefore = store.getState().toasts.length;
     // The label's save reaches the project first, and its answer reaches the window a moment later.
-    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window
+      .builder.project;
     const was = bridge.apply;
     let first = true;
     bridge.apply = async (...a: unknown[]) => {
@@ -1730,10 +2078,20 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
       return r;
     };
     try {
-      const label = typeAndCommit({ type: 'site.update', notFoundLinkText: { label: 'Meet the team', link: aboutLink } } as EditOperation, 'Update the not-found page', 'Meet the team');
+      const label = typeAndCommit(
+        { type: 'site.update', notFoundLinkText: { label: 'Meet the team', link: aboutLink } } as EditOperation,
+        'Update the not-found page',
+        'Meet the team'
+      );
       // Add link, clicked as the label's field is left.
-      const added = changeNotFoundLinks(-1, null, (current) => [...current, { label: 'Start here', link: { type: 'page', target: home } }], (patch, revision, replan) =>
-        store.commitOps([{ type: 'site.update', ...patch } as EditOperation], 'Update the not-found page', undefined, revision, { replanStale: replan })
+      const added = changeNotFoundLinks(
+        -1,
+        null,
+        (current) => [...current, { label: 'Start here', link: { type: 'page', target: home } }],
+        (patch, revision, replan) =>
+          store.commitOps([{ type: 'site.update', ...patch } as EditOperation], 'Update the not-found page', undefined, revision, {
+            replanStale: replan
+          })
       );
       await label;
       expect(await added).toBe(true);
@@ -1747,12 +2105,18 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
       { label: 'Start here', link: { type: 'page', target: home } }
     ]);
     expect(store.getState().heldEdits).toEqual([]);
-    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+    expect(
+      store
+        .getState()
+        .toasts.slice(toastsBefore)
+        .filter((t) => t.kind === 'error')
+    ).toEqual([]);
   });
 
   /** Hold the next write's answer until the returned release is called; the write itself reaches the project first. */
   function holdNextAnswer() {
-    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window
+      .builder.project;
     const was = bridge.apply;
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -1789,17 +2153,26 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
   it('checks a cell on the project’s own copy when the window has not heard of the row name saved just ahead of it', async () => {
     const { session, about } = await setup([]);
     const owner = { kind: 'page' as const, id: about };
-    const inserted = await session.apply({ operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] }, { label: 'Insert table', source: 'user' });
+    const inserted = await session.apply(
+      { operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] },
+      { label: 'Insert table', source: 'user' }
+    );
     const nodeId = inserted.results![0].nodeId as string;
     const table = (op: Record<string, unknown>) => ({ type: 'instance.editTable', owner, nodeId, prop: 'table', ...op }) as EditOperation;
-    const read = () => (session.state.pages[about].nodes[nodeId] as unknown as { props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } } }).props.table;
+    const read = () =>
+      (
+        session.state.pages[about].nodes[nodeId] as unknown as {
+          props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } };
+        }
+      ).props.table;
     await session.apply({ operations: [table({ action: 'insertRow' })] }, { label: 'Add row', source: 'user' });
     const row = read().rows.at(-1)!.id;
     const [name, second] = read().columns.map((c) => c.id);
     store.setState({ snapshot: snapshot() });
     const base = store.getState().snapshot;
     // The window hears of the first save only: the row name typed again, and saved, is news it has not had yet.
-    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window
+      .builder.project;
     const was = bridge.apply;
     let first = true;
     bridge.apply = async (...a: unknown[]) => {
@@ -1813,30 +2186,49 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
       await Promise.all([
         typeAndCommit(table({ action: 'setCell', rowId: row, columnId: name, value: 'Mon' }), 'Edit cell', 'Mon', base),
         typeAndCommit(table({ action: 'setCell', rowId: row, columnId: name, value: 'Monday' }), 'Edit cell', 'Monday', base),
-        typeAndCommit(table({ action: 'setCell', rowId: row, columnId: second, value: 'Wheel throwing' }), 'Edit cell', 'Wheel throwing', base)
+        typeAndCommit(
+          table({ action: 'setCell', rowId: row, columnId: second, value: 'Wheel throwing' }),
+          'Edit cell',
+          'Wheel throwing',
+          base
+        )
       ]);
     } finally {
       bridge.apply = was;
     }
     expect(store.getState().heldEdits).toEqual([]);
     const cells = read().rows.find((r) => r.id === row)!.cells;
-    expect([JSON.stringify(cells[name]), JSON.stringify(cells[second])]).toEqual([JSON.stringify([{ text: 'Monday' }]), JSON.stringify([{ text: 'Wheel throwing' }])]);
+    expect([JSON.stringify(cells[name]), JSON.stringify(cells[second])]).toEqual([
+      JSON.stringify([{ text: 'Monday' }]),
+      JSON.stringify([{ text: 'Wheel throwing' }])
+    ]);
     // Each written once, none refused as stale first.
     expect(applyCalls - calls).toBe(3);
   });
 });
 
 describe('a post’s text saved while its fields save as the author pauses (#3138)', () => {
-  const entry = (fields: Record<string, unknown>) => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', ...fields }) as EditOperation;
+  const entry = (fields: Record<string, unknown>) =>
+    ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', ...fields }) as EditOperation;
   const excerpt = (text: string) => entry({ excerpt: text });
   const body = (text: string) => [{ type: 'p', spans: [{ text }] }];
-  const bridge = () => (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown>; snapshot: () => Promise<unknown> } } } }).window.builder.project;
+  const bridge = () =>
+    (
+      globalThis as unknown as {
+        window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown>; snapshot: () => Promise<unknown> } } };
+      }
+    ).window.builder.project;
   const stored = (session: ProjectSession) => session.state.collections.posts.entries.en_spring as unknown as Record<string, unknown>;
 
   async function post() {
     const ctx = await setup([]);
     const made = await ctx.session.apply(
-      { operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Posts' } as EditOperation, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring', draft: true } as EditOperation] },
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'posts', name: 'Posts' } as EditOperation,
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring', draft: true } as EditOperation
+        ]
+      },
       { label: 'Add post', source: 'user' }
     );
     expect(made.error).toBeUndefined();
@@ -1845,16 +2237,37 @@ describe('a post’s text saved while its fields save as the author pauses (#313
   }
 
   /** Save the post's text as the writer does: checked against `base` with the text the writer last saved (checkedBase). */
-  function saveText(text: string, agreed: unknown, base = store.getState().snapshot!, opts: { unsent?: { key: string; label: string; text: string } } = {}) {
+  function saveText(
+    text: string,
+    agreed: unknown,
+    base = store.getState().snapshot!,
+    opts: { unsent?: { key: string; label: string; text: string } } = {}
+  ) {
     const posts = base.state.collections.posts;
-    const from = { ...base, state: { ...base.state, collections: { ...base.state.collections, posts: { ...posts, entries: { ...posts.entries, en_spring: { ...posts.entries.en_spring, body: agreed } } } } } } as ProjectSnapshot;
-    return store.commitIfUnchanged(from, () => store.commitOps([entry({ body: body(text) })], 'Edit post text', `post-text:en_spring:${text}`), opts);
+    const from = {
+      ...base,
+      state: {
+        ...base.state,
+        collections: {
+          ...base.state.collections,
+          posts: { ...posts, entries: { ...posts.entries, en_spring: { ...posts.entries.en_spring, body: agreed } } }
+        }
+      }
+    } as ProjectSnapshot;
+    return store.commitIfUnchanged(
+      from,
+      () => store.commitOps([entry({ body: body(text) })], 'Edit post text', `post-text:en_spring:${text}`),
+      opts
+    );
   }
 
   /** A field typed in `control` from `base`, saved as the author pauses (tentative) or as it is left. */
   async function typeIn(control: object, base: ProjectSnapshot, text: string, tentative = false) {
     let result: Promise<unknown> = Promise.resolve();
-    store.commitDraft(base, () => (result = store.applyOps([excerpt(text)], 'Edit post details')), text, { control, ...(tentative ? { tentative } : {}) });
+    store.commitDraft(base, () => (result = store.applyOps([excerpt(text)], 'Edit post details')), text, {
+      control,
+      ...(tentative ? { tentative } : {})
+    });
     return result;
   }
 
@@ -1866,7 +2279,10 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     let reads = 0;
     b.apply = (...a: unknown[]) => {
       const batch = a[0] as { operations: Array<Record<string, unknown>>; expectedRevision?: number };
-      sent.push({ keys: batch.operations.flatMap((op) => Object.keys(op).filter((k) => !['type', 'collectionId', 'entryId'].includes(k))), expectedRevision: batch.expectedRevision });
+      sent.push({
+        keys: batch.operations.flatMap((op) => Object.keys(op).filter((k) => !['type', 'collectionId', 'entryId'].includes(k))),
+        expectedRevision: batch.expectedRevision
+      });
       return apply(...a);
     };
     b.snapshot = () => {
@@ -1919,8 +2335,19 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     expect(texts.map((t) => t.kind)).toEqual(['applied', 'applied', 'applied', 'applied']);
     expect(store.getState().heldEdits).toEqual([]);
     expect(stored(session).body).toEqual(body('Draft 4'));
-    expect(stored(session)).toMatchObject({ excerpt: 'A short look ahead', slug: 'spring-open-studio', author: 'Ana Ruiz', publishedAt: '2027-03-02', seo: { title: 'Spring open studio', description: 'Come and see the studio' } });
-    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+    expect(stored(session)).toMatchObject({
+      excerpt: 'A short look ahead',
+      slug: 'spring-open-studio',
+      author: 'Ana Ruiz',
+      publishedAt: '2027-03-02',
+      seo: { title: 'Spring open studio', description: 'Come and see the studio' }
+    });
+    expect(
+      store
+        .getState()
+        .toasts.slice(toastsBefore)
+        .filter((t) => t.kind === 'error')
+    ).toEqual([]);
   });
 
   it('sends the text once, in turn after the field saves committed before it, on the revision they left', async () => {
@@ -1942,7 +2369,10 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     const watch = watchBridge();
     try {
       const base = store.getState().snapshot!;
-      const fields = [typeAndCommit(entry({ excerpt: 'A short look ahead' }), 'Edit post details', 'A short look ahead', base), typeAndCommit(entry({ author: 'Ana Ruiz' }), 'Edit post details', 'Ana Ruiz', base)];
+      const fields = [
+        typeAndCommit(entry({ excerpt: 'A short look ahead' }), 'Edit post details', 'A short look ahead', base),
+        typeAndCommit(entry({ author: 'Ana Ruiz' }), 'Edit post details', 'Ana Ruiz', base)
+      ];
       const text = saveText('Opening day', stored(session).body, base);
       const after = typeAndCommit(entry({ slug: 'spring-open-studio' }), 'Edit post details', 'spring-open-studio', base);
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1963,7 +2393,12 @@ describe('a post’s text saved while its fields save as the author pauses (#313
       { keys: ['slug'], expectedRevision: r0 + 3 }
     ]);
     expect(store.getState().heldEdits).toEqual([]);
-    expect(stored(session)).toMatchObject({ excerpt: 'A short look ahead', author: 'Ana Ruiz', slug: 'spring-open-studio', body: body('Opening day') });
+    expect(stored(session)).toMatchObject({
+      excerpt: 'A short look ahead',
+      author: 'Ana Ruiz',
+      slug: 'spring-open-studio',
+      body: body('Opening day')
+    });
   });
 
   it('checks the text on the window’s copy when it is current, and a field after the text on the project’s own', async () => {
@@ -2008,8 +2443,14 @@ describe('a post’s text saved while its fields save as the author pauses (#313
   });
 
   it.each([
-    ['a change made elsewhere', (session: ProjectSession) => session.apply({ operations: [excerpt('Written elsewhere')] }, { label: 'Edit excerpt', source: 'user' })],
-    ['an edit of this window’s that writes the field with another', () => store.applyOps([entry({ excerpt: 'Written elsewhere', author: 'Ana Ruiz' })], 'Edit post details')]
+    [
+      'a change made elsewhere',
+      (session: ProjectSession) => session.apply({ operations: [excerpt('Written elsewhere')] }, { label: 'Edit excerpt', source: 'user' })
+    ],
+    [
+      'an edit of this window’s that writes the field with another',
+      () => store.applyOps([entry({ excerpt: 'Written elsewhere', author: 'Ana Ruiz' })], 'Edit post details')
+    ]
   ])('still holds a field left after its pause-save when %s changed it after', async (_, change) => {
     const { session } = await post();
     const base = store.getState().snapshot!;
@@ -2044,7 +2485,9 @@ describe('a post’s text saved while its fields save as the author pauses (#313
     };
     try {
       const field = typeAndCommit(entry({ excerpt: 'A short look ahead' }), 'Edit post details', 'A short look ahead');
-      const text = saveText('Opening day', stored(session).body, store.getState().snapshot!, { unsent: { key: 'post-text:en_spring', label: 'Edit post text', text: 'Opening day' } });
+      const text = saveText('Opening day', stored(session).body, store.getState().snapshot!, {
+        unsent: { key: 'post-text:en_spring', label: 'Edit post text', text: 'Opening day' }
+      });
       expect(readUnsent()).toEqual([expect.objectContaining({ label: 'Edit post text', text: 'Opening day' })]);
       release();
       await Promise.all([field, text]);
@@ -2080,7 +2523,12 @@ describe('fields typed just after choosing who publishes the site (#2156)', () =
     await Promise.all([chosen, typed]);
     expect(store.getState().heldEdits).toEqual([]);
     expect(identityOf(session)).toMatchObject({ kind, ...patch });
-    expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+    expect(
+      store
+        .getState()
+        .toasts.slice(toastsBefore)
+        .filter((t) => t.kind === 'error')
+    ).toEqual([]);
   });
 
   it('saves two fields typed from the same revision as the kind was chosen', async () => {
@@ -2100,7 +2548,8 @@ describe('fields typed just after choosing who publishes the site (#2156)', () =
     const { session } = await setup([]);
     const base = store.getState().snapshot;
     // The kind lands and the window's copy follows before main's answer to the choice reaches it.
-    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window
+      .builder.project;
     const was = bridge.apply;
     let release!: () => void;
     const answer = new Promise<void>((r) => (release = r));
@@ -2157,7 +2606,10 @@ describe('fields typed just after choosing who publishes the site (#2156)', () =
     const { session } = await setup([]);
     const base = store.getState().snapshot;
     const chosen = store.applyOps([identity({ kind: 'LocalBusiness' })], 'Update site settings');
-    await Promise.all([chosen, typeAndCommit(identity({ openingHours: ['Mo-Fr 09:00-17:00'] }), 'Update site settings', 'Mo-Fr 09:00-17:00', base)]);
+    await Promise.all([
+      chosen,
+      typeAndCommit(identity({ openingHours: ['Mo-Fr 09:00-17:00'] }), 'Update site settings', 'Mo-Fr 09:00-17:00', base)
+    ]);
     expect(store.getState().heldEdits).toEqual([]);
     expect(identityOf(session)).toMatchObject({ kind: 'LocalBusiness', openingHours: ['Mo-Fr 09:00-17:00'] });
   });

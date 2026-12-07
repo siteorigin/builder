@@ -18,14 +18,29 @@ const PRICES = (about: string, page = about): TableValue => ({
     { id: 'col_price', label: 'Price' }
   ],
   rows: [
-    { id: 'row_1', cells: { col_item: [{ text: 'Haircut', link: { type: 'page', target: page, anchor: 'rates' } }], col_price: [{ text: '$40' }] } },
+    {
+      id: 'row_1',
+      cells: { col_item: [{ text: 'Haircut', link: { type: 'page', target: page, anchor: 'rates' } }], col_price: [{ text: '$40' }] }
+    },
     { id: 'row_2', cells: { col_item: [{ text: 'Colour' }], col_price: [{ text: '$90', link: { type: 'page', target: about } }] } }
   ]
 });
 
-const prices = (published: boolean, value: TableValue, sample = false): PropSchema => ({ type: 'table', label: 'Prices', default: value, ...(published ? { published: true as const } : {}), ...(sample ? { sampleDefault: true } : {}) });
+const prices = (published: boolean, value: TableValue, sample = false): PropSchema => ({
+  type: 'table',
+  label: 'Prices',
+  default: value,
+  ...(published ? { published: true as const } : {}),
+  ...(sample ? { sampleDefault: true } : {})
+});
 
-function def(s: ProjectState, id: string, kind: 'code' | 'managed', properties: Record<string, PropSchema>, nodes: GraphNode[] = []): ComponentDefinition {
+function def(
+  s: ProjectState,
+  id: string,
+  kind: 'code' | 'managed',
+  properties: Record<string, PropSchema>,
+  nodes: GraphNode[] = []
+): ComponentDefinition {
   const d: ComponentDefinition = {
     schemaVersion: 1,
     id,
@@ -39,13 +54,20 @@ function def(s: ProjectState, id: string, kind: 'code' | 'managed', properties: 
     tags: [],
     properties,
     parts: kind === 'managed' ? {} : { root: { nodeId: 'root', label: 'Root' } },
-    ...(kind === 'code' ? { source: '<table></table>' } : { tree: { rootIds: [nodes[0].id], nodes: Object.fromEntries(nodes.map((n) => [n.id, n])) } })
+    ...(kind === 'code'
+      ? { source: '<table></table>' }
+      : { tree: { rootIds: [nodes[0].id], nodes: Object.fromEntries(nodes.map((n) => [n.id, n])) } })
   };
   s.components[id] = d;
   return d;
 }
 
-const inst = (id: string, definitionId: string, props: Record<string, unknown> = {}): InstanceNode => ({ id, kind: 'instance', definitionId, props });
+const inst = (id: string, definitionId: string, props: Record<string, unknown> = {}): InstanceNode => ({
+  id,
+  kind: 'instance',
+  definitionId,
+  props
+});
 
 /** A business starter whose Home holds only `nodes`, and its About page, which has no section `rates`. */
 function home(nodes: GraphNode[]): { s: ProjectState; owner: OwnerRef; about: string } {
@@ -58,8 +80,10 @@ function home(nodes: GraphNode[]): { s: ProjectState; owner: OwnerRef; about: st
 }
 
 const sectionMissing = (s: ProjectState) => validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING');
-const tableSamples = (s: ProjectState) => validateState(s).filter((d) => d.code === 'SAMPLE_DEFAULT' && (samplePlace(d) as { prop?: string } | null)?.prop === 'prices');
-const tableFields = (s: ProjectState, nodeId: string) => contentFields(s).filter((f) => f.nodeId === nodeId && (f.source?.kind === 'tableCell' || f.source?.kind === 'tableColumn'));
+const tableSamples = (s: ProjectState) =>
+  validateState(s).filter((d) => d.code === 'SAMPLE_DEFAULT' && (samplePlace(d) as { prop?: string } | null)?.prop === 'prices');
+const tableFields = (s: ProjectState, nodeId: string) =>
+  contentFields(s).filter((f) => f.nodeId === nodeId && (f.source?.kind === 'tableCell' || f.source?.kind === 'tableColumn'));
 
 describe('a project’s own code component with a marked table', () => {
   function withPrices(published: boolean, sample = false) {
@@ -96,7 +120,13 @@ describe('a project’s own code component with a marked table', () => {
   it('lists its column names and cells as table sources in Find, editable by their IDs, and an unmarked table’s none', () => {
     const { s, owner } = withPrices(true);
     const fields = tableFields(s, 'n_prices');
-    expect(fields.map((f) => (f.source?.kind === 'tableCell' ? [f.source.prop, f.source.rowId, f.source.columnId] : [f.source?.kind === 'tableColumn' ? f.source.prop : '', f.source?.kind === 'tableColumn' ? f.source.columnId : '']))).toEqual([
+    expect(
+      fields.map((f) =>
+        f.source?.kind === 'tableCell'
+          ? [f.source.prop, f.source.rowId, f.source.columnId]
+          : [f.source?.kind === 'tableColumn' ? f.source.prop : '', f.source?.kind === 'tableColumn' ? f.source.columnId : '']
+      )
+    ).toEqual([
       ['prices', 'col_item'],
       ['prices', 'col_price'],
       ['prices', 'row_1', 'col_item'],
@@ -109,7 +139,17 @@ describe('a project’s own code component with a marked table', () => {
     expect(contentTarget(s, m.field, owner.id)?.table).toEqual({ prop: 'prices', rowId: 'row_2', columnId: 'col_item' });
     const plan = planReplace(s, [m], 'Color');
     expect(plan.error).toBeUndefined();
-    expect(plan.operations).toEqual([expect.objectContaining({ type: 'instance.editTable', owner, nodeId: 'n_prices', prop: 'prices', action: 'setCell', rowId: 'row_2', columnId: 'col_item' })]);
+    expect(plan.operations).toEqual([
+      expect.objectContaining({
+        type: 'instance.editTable',
+        owner,
+        nodeId: 'n_prices',
+        prop: 'prices',
+        action: 'setCell',
+        rowId: 'row_2',
+        columnId: 'col_item'
+      })
+    ]);
     expect(JSON.stringify((plan.operations[0] as { value?: unknown }).value)).toContain('Color');
     // A cell's link is a destination Find lists, by the cell that holds it.
     const [link] = findContent(s, '/about/#rates').filter((x) => x.field.nodeId === 'n_prices' && x.kind === 'link');
@@ -143,7 +183,10 @@ describe('a project’s own code component with a marked table', () => {
     };
     const { s, owner, about } = home([inst('n_prices', 'c_prices', {})]);
     def(s, 'c_prices', 'code', { prices: prices(false, PRICES(about)) });
-    const broken = (st: ProjectState) => validateState(st).filter((d) => d.code === 'LINK_BROKEN').map((d) => [d.owner?.kind, d.owner?.id, d.nodeId ?? null]);
+    const broken = (st: ProjectState) =>
+      validateState(st)
+        .filter((d) => d.code === 'LINK_BROKEN')
+        .map((d) => [d.owner?.kind, d.owner?.id, d.nodeId ?? null]);
     expect(broken(s)).toEqual([]);
     (s.pages[owner.id].nodes.n_prices as InstanceNode).props.prices = gone(about, 'pg_gone');
     expect(broken(s)).toEqual([['page', owner.id, 'n_prices']]);
@@ -164,7 +207,11 @@ describe('a marked table a design hands on', () => {
     (s.pages[s.site.homePageId].nodes.n_outer as InstanceNode).props.schedule = PRICES(about);
     // The drawing component's own default differs: only the placement's table shows.
     def(s, 'c_prices', 'code', { prices: prices(true, { columns: [{ id: 'col_x', label: 'X' }], rows: [] }) });
-    def(s, 'm_outer', 'managed', { schedule: { ...prices(false, PRICES(about), true), label: 'Schedule' } }, [{ id: 'o_root', kind: 'element', tag: 'section', children: twice ? ['o_table', 'o_again'] : ['o_table'] }, inst('o_table', 'c_prices', { prices: { $prop: 'schedule' } }), inst('o_again', 'c_prices', { prices: { $prop: 'schedule' } })]);
+    def(s, 'm_outer', 'managed', { schedule: { ...prices(false, PRICES(about), true), label: 'Schedule' } }, [
+      { id: 'o_root', kind: 'element', tag: 'section', children: twice ? ['o_table', 'o_again'] : ['o_table'] },
+      inst('o_table', 'c_prices', { prices: { $prop: 'schedule' } }),
+      inst('o_again', 'c_prices', { prices: { $prop: 'schedule' } })
+    ]);
     return { s, owner };
   }
 
@@ -176,8 +223,13 @@ describe('a marked table a design hands on', () => {
     const cells = tableFields(s, 'n_outer').filter((f) => f.source?.kind === 'tableCell');
     expect(cells).toHaveLength(4);
     const [m] = findContent(s, 'Haircut').filter((x) => x.field.nodeId === 'n_outer' && x.kind === 'text');
-    expect(contentTarget(s, m.field, owner.id)).toMatchObject({ pageId: owner.id, table: { prop: 'schedule', rowId: 'row_1', columnId: 'col_item' } });
-    const samples = validateState(s).filter((d) => d.code === 'SAMPLE_DEFAULT' && (samplePlace(d) as { prop?: string } | null)?.prop === 'schedule');
+    expect(contentTarget(s, m.field, owner.id)).toMatchObject({
+      pageId: owner.id,
+      table: { prop: 'schedule', rowId: 'row_1', columnId: 'col_item' }
+    });
+    const samples = validateState(s).filter(
+      (d) => d.code === 'SAMPLE_DEFAULT' && (samplePlace(d) as { prop?: string } | null)?.prop === 'schedule'
+    );
     expect(samples).toHaveLength(1);
     expect(samples[0].nodeId).toBe('n_outer');
   });

@@ -145,7 +145,8 @@ export interface HostChallenge {
  */
 export function hostChallengeBytes(challenge: HostChallenge): Uint8Array<ArrayBuffer> | null {
   if (!challenge || typeof challenge.roomId !== 'string' || !ROOM_ID_RE.test(challenge.roomId)) return null;
-  if (typeof challenge.nonce !== 'string' || !NONCE_RE.test(challenge.nonce) || fromBase64Url(challenge.nonce)?.length !== NONCE_BYTES) return null;
+  if (typeof challenge.nonce !== 'string' || !NONCE_RE.test(challenge.nonce) || fromBase64Url(challenge.nonce)?.length !== NONCE_BYTES)
+    return null;
   const encoded = new TextEncoder().encode(`${HOST_CHALLENGE_CONTEXT}\n${challenge.roomId}\n${challenge.nonce}`);
   const bytes = new Uint8Array(encoded.length);
   bytes.set(encoded);

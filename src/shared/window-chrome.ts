@@ -40,7 +40,9 @@ export const CAPTION_BUTTONS_WIDTH = 138;
 
 /** The caption buttons' colors: the top bar's --panel behind them and its --text for their symbols (styles/tokens.css). */
 export function titleBarOverlay(scheme: 'light' | 'dark'): { color: string; symbolColor: string; height: number } {
-  return scheme === 'dark' ? { color: '#171c25', symbolColor: '#e7ecf4', height: TOP_BAR_HEIGHT } : { color: '#f4f6f9', symbolColor: '#1c2742', height: TOP_BAR_HEIGHT };
+  return scheme === 'dark'
+    ? { color: '#171c25', symbolColor: '#e7ecf4', height: TOP_BAR_HEIGHT }
+    : { color: '#f4f6f9', symbolColor: '#1c2742', height: TOP_BAR_HEIGHT };
 }
 
 /**
@@ -65,7 +67,10 @@ export function windowChromeOptions(platform: string, scheme: 'light' | 'dark') 
 }
 
 /** Whether a key press opens the application menu (main asks the menu button to: menu:open): F10 alone, as it opens a menu bar, on a platform with the menu button. */
-export function opensMenuKey(platform: string, k: { key: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean; isAutoRepeat?: boolean }): boolean {
+export function opensMenuKey(
+  platform: string,
+  k: { key: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean; isAutoRepeat?: boolean }
+): boolean {
   return windowChrome(platform).menuButton && k.key === 'F10' && !k.meta && !k.ctrl && !k.shift && !k.alt && !k.isAutoRepeat;
 }
 

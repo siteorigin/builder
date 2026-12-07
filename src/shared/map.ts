@@ -32,7 +32,10 @@ export interface MapPlace {
 }
 
 /** What a map's settings amount to. */
-export type MapCheck = { status: 'empty' } | { status: 'unsupported'; field: 'latitude' | 'longitude' | 'address'; message: string } | { status: 'ok'; place: MapPlace };
+export type MapCheck =
+  | { status: 'empty' }
+  | { status: 'unsupported'; field: 'latitude' | 'longitude' | 'address'; message: string }
+  | { status: 'ok'; place: MapPlace };
 
 const MAX_ADDRESS = 300;
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -74,15 +77,32 @@ export function checkMap(props: Record<string, unknown>): MapCheck {
   const noLat = blank(props.latitude);
   const noLon = blank(props.longitude);
   if (!rawAddress && noLat && noLon) return { status: 'empty' };
-  if (rawAddress && !address) return { status: 'unsupported', field: 'address', message: `The address is longer than ${MAX_ADDRESS} characters.` };
+  if (rawAddress && !address)
+    return { status: 'unsupported', field: 'address', message: `The address is longer than ${MAX_ADDRESS} characters.` };
   const lat = parseCoordinate(props.latitude, MAX_LAT);
   const lon = parseCoordinate(props.longitude, MAX_LON);
-  if (!noLat && lat === undefined) return { status: 'unsupported', field: 'latitude', message: `The latitude must be a number between -${MAX_LAT} and ${MAX_LAT}, such as 51.5072.` };
-  if (!noLon && lon === undefined) return { status: 'unsupported', field: 'longitude', message: `The longitude must be a number between -${MAX_LON} and ${MAX_LON}, such as -0.1276.` };
-  if (noLat !== noLon) return { status: 'unsupported', field: noLat ? 'latitude' : 'longitude', message: 'A map needs both the latitude and the longitude.' };
+  if (!noLat && lat === undefined)
+    return {
+      status: 'unsupported',
+      field: 'latitude',
+      message: `The latitude must be a number between -${MAX_LAT} and ${MAX_LAT}, such as 51.5072.`
+    };
+  if (!noLon && lon === undefined)
+    return {
+      status: 'unsupported',
+      field: 'longitude',
+      message: `The longitude must be a number between -${MAX_LON} and ${MAX_LON}, such as -0.1276.`
+    };
+  if (noLat !== noLon)
+    return { status: 'unsupported', field: noLat ? 'latitude' : 'longitude', message: 'A map needs both the latitude and the longitude.' };
   const coords = lat !== undefined && lon !== undefined ? { lat, lon } : {};
   if (provider === 'openstreetmap' && !('lat' in coords))
-    return { status: 'unsupported', field: 'latitude', message: 'An OpenStreetMap map needs the place’s latitude and longitude. Copy them from the map’s Share panel, or choose Google Maps to show the address.' };
+    return {
+      status: 'unsupported',
+      field: 'latitude',
+      message:
+        'An OpenStreetMap map needs the place’s latitude and longitude. Copy them from the map’s Share panel, or choose Google Maps to show the address.'
+    };
   return { status: 'ok', place: { provider, address, ...coords } };
 }
 
@@ -118,7 +138,8 @@ const googleQuery = (place: MapPlace): string => place.address || `${place.lat},
 
 /** Directions to the place on the provider's own site, the visitor's starting point left for them to choose. */
 export function mapDirectionsUrl(place: MapPlace): string {
-  if (place.provider === 'openstreetmap' && place.lat !== undefined) return `https://www.openstreetmap.org/directions?route=${encodeURIComponent(`;${place.lat},${place.lon}`)}`;
+  if (place.provider === 'openstreetmap' && place.lat !== undefined)
+    return `https://www.openstreetmap.org/directions?route=${encodeURIComponent(`;${place.lat},${place.lon}`)}`;
   return `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination: googleQuery(place) }).toString()}`;
 }
 
@@ -155,7 +176,9 @@ export function mapFieldNotes(props: Record<string, unknown>): MapFieldNotes {
   if (check.status === 'empty') return {};
   if (check.status === 'unsupported') return { [check.field]: { error: `${check.message} Visitors see no map until then.` } };
   const name = MAP_PROVIDERS[check.place.provider].name;
-  return { provider: { hint: `Visitors’ browsers load the map from ${name} only when they press Show map. The directions link works without it.` } };
+  return {
+    provider: { hint: `Visitors’ browsers load the map from ${name} only when they press Show map. The directions link works without it.` }
+  };
 }
 
 /** The theme's maps: the Map section and the Compact map block, which show the same map. */
@@ -178,7 +201,8 @@ export type PastedPlaceRead = { status: 'place'; place: PastedPlace } | { status
 const NUMBER = String.raw`[+-]?(?:\d{1,3}(?:\.\d+)?|\.\d+)`;
 /** Two numbers, as a link or an author writes a position: “-33.9285,18.4112”, “51.45 -2.58”, “(51.45, -2.58)”. */
 const PAIR = new RegExp(String.raw`^\(?\s*(${NUMBER})\s*(?:[,;]\s*|\s+)(${NUMBER})\s*\)?$`);
-const SHORT_LINK = 'A short map link does not say where the place is. Open it in a browser and copy the address from the address bar, or paste the latitude and longitude.';
+const SHORT_LINK =
+  'A short map link does not say where the place is. Open it in a browser and copy the address from the address bar, or paste the latitude and longitude.';
 
 /** A number written out, or undefined: never the zero an empty text would read as. */
 const finite = (s: string | undefined): number | undefined => {
@@ -228,8 +252,10 @@ const searched = (q: string | null | undefined): PastedPlace | undefined => {
   return address ? { address } : undefined;
 };
 
-const positionOf = (p: PastedPlace | undefined): Position | undefined => (p?.latitude !== undefined && p.longitude !== undefined ? { latitude: p.latitude, longitude: p.longitude } : undefined);
-const placeOf = (pos: Position | undefined, address: string | undefined): PastedPlace | undefined => (pos || address ? { ...pos, ...(address ? { address } : {}) } : undefined);
+const positionOf = (p: PastedPlace | undefined): Position | undefined =>
+  p?.latitude !== undefined && p.longitude !== undefined ? { latitude: p.latitude, longitude: p.longitude } : undefined;
+const placeOf = (pos: Position | undefined, address: string | undefined): PastedPlace | undefined =>
+  pos || address ? { ...pos, ...(address ? { address } : {}) } : undefined;
 
 /**
  * A Google Maps link. Where the place is, most sure first: the pin in the `data=` a shared place carries
@@ -239,12 +265,17 @@ const placeOf = (pos: Position | undefined, address: string | undefined): Pasted
 function googlePlace(u: URL): PastedPlace | undefined {
   // Path segments stay as written until read: a name is decoded once, by pathText.
   const parts = u.pathname.split('/').filter(Boolean);
-  const data = [parts.find((p) => p.startsWith('data=')), u.searchParams.get('data') ?? undefined].map((d) => (d ? decoded(d) : '')).join('');
+  const data = [parts.find((p) => p.startsWith('data=')), u.searchParams.get('data') ?? undefined]
+    .map((d) => (d ? decoded(d) : ''))
+    .join('');
   const pin = /!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/.exec(data);
   let pos: Position | undefined = pin ? pairOf(`${pin[1]},${pin[2]}`) : undefined;
   let address: string | undefined;
   const i = parts.findIndex((p) => p === 'place' || p === 'search');
-  const named = i >= 0 && parts[i + 1] && !parts[i + 1].startsWith('@') && !parts[i + 1].startsWith('data=') ? searched(pathText(parts[i + 1])) : undefined;
+  const named =
+    i >= 0 && parts[i + 1] && !parts[i + 1].startsWith('@') && !parts[i + 1].startsWith('data=')
+      ? searched(pathText(parts[i + 1]))
+      : undefined;
   address = named?.address;
   pos ??= positionOf(named);
   for (const key of ['q', 'query', 'destination', 'daddr']) {
@@ -263,7 +294,8 @@ function googlePlace(u: URL): PastedPlace | undefined {
 /** An OpenStreetMap link: its marker, a route's end or a position searched for, else the view or an embed's box. */
 function osmPlace(u: URL): PastedPlace | undefined {
   const p = u.searchParams;
-  let pos = pairOf(p.get('mlat') !== null && p.get('mlon') !== null ? `${p.get('mlat')},${p.get('mlon')}` : null) ?? pairOf(p.get('marker'));
+  let pos =
+    pairOf(p.get('mlat') !== null && p.get('mlon') !== null ? `${p.get('mlat')},${p.get('mlon')}` : null) ?? pairOf(p.get('marker'));
   const route = p.get('route');
   if (route) pos ??= pairOf(route.split(';').pop());
   const query = searched(p.get('query'));
@@ -275,7 +307,8 @@ function osmPlace(u: URL): PastedPlace | undefined {
   const bbox = (p.get('bbox') ?? '').split(',').map((v) => finite(v));
   if (!pos && bbox.length === 4 && bbox.every((v) => v !== undefined)) {
     const [west, south, east, north] = bbox as number[];
-    if (south <= north && west <= east) pos = { latitude: Number(((south + north) / 2).toFixed(6)), longitude: Number(((west + east) / 2).toFixed(6)) };
+    if (south <= north && west <= east)
+      pos = { latitude: Number(((south + north) / 2).toFixed(6)), longitude: Number(((west + east) / 2).toFixed(6)) };
   }
   return placeOf(pos, query?.address);
 }
@@ -325,7 +358,12 @@ export function readPastedPlace(raw: unknown): PastedPlaceRead {
   const src = frame ? frameSource(text) : text;
   // A link written without its scheme counts only when it names a map's own host.
   const schemed = /^https?:\/\//i.test(src) || src.startsWith('//');
-  if (!frame && !schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|goo|g)\.[a-z.]+[/?#]/i.test(src)) return { status: 'none' };
+  if (
+    !frame &&
+    !schemed &&
+    !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|goo|g)\.[a-z.]+[/?#]/i.test(src)
+  )
+    return { status: 'none' };
   let u: URL;
   try {
     u = new URL(/^https?:\/\//i.test(src) ? src : src.startsWith('//') ? `https:${src}` : `https://${src}`);
@@ -334,14 +372,27 @@ export function readPastedPlace(raw: unknown): PastedPlaceRead {
   }
   const host = u.hostname.toLowerCase().replace(/^www\./, '');
   const under = (path: string) => u.pathname === path || u.pathname.startsWith(`${path}/`);
-  if (host === 'maps.app.goo.gl' || (host === 'goo.gl' && under('/maps')) || (host === 'g.co' && under('/kgs')) || (host === 'osm.org' && under('/go'))) return { status: 'refused', message: SHORT_LINK };
+  if (
+    host === 'maps.app.goo.gl' ||
+    (host === 'goo.gl' && under('/maps')) ||
+    (host === 'g.co' && under('/kgs')) ||
+    (host === 'osm.org' && under('/go'))
+  )
+    return { status: 'refused', message: SHORT_LINK };
   let place: PastedPlace | undefined;
-  if (GOOGLE_HOST.test(host) && (host.startsWith('maps.') || u.pathname === '/maps' || u.pathname.startsWith('/maps/'))) place = googlePlace(u);
+  if (GOOGLE_HOST.test(host) && (host.startsWith('maps.') || u.pathname === '/maps' || u.pathname.startsWith('/maps/')))
+    place = googlePlace(u);
   else if (host === 'openstreetmap.org' || host.endsWith('.openstreetmap.org') || host === 'osm.org') place = osmPlace(u);
   else if (host === 'maps.apple.com' || host === 'maps.apple') place = applePlace(u);
   else if (host === 'bing.com' && (u.pathname === '/maps' || u.pathname.startsWith('/maps/'))) place = bingPlace(u);
   else return frame ? { status: 'refused', message: 'This embed snippet is not a Google Maps or OpenStreetMap map.' } : { status: 'none' };
-  return place ? { status: 'place', place } : { status: 'refused', message: 'This map link does not say where the place is. Copy the link while the map shows the place, or paste its latitude and longitude.' };
+  return place
+    ? { status: 'place', place }
+    : {
+        status: 'refused',
+        message:
+          'This map link does not say where the place is. Copy the link while the map shows the place, or paste its latitude and longitude.'
+      };
 }
 
 /** A coordinate as a map's settings store it (`51.4545`), from a number. */
@@ -356,16 +407,30 @@ export type MapPlaceProp = (typeof MAP_PLACE_PROPS)[number];
  * longitude together, and its address when the link names one and the paste went into the address or the map has
  * none yet. Null when the text is no place (an address typed as it is); a problem when it is a link that says no place.
  */
-export function pastedMapProps(text: unknown, props: Record<string, unknown>, into: MapPlaceProp): Partial<Record<MapPlaceProp, string>> | { problem: string } | null {
+export function pastedMapProps(
+  text: unknown,
+  props: Record<string, unknown>,
+  into: MapPlaceProp
+): Partial<Record<MapPlaceProp, string>> | { problem: string } | null {
   const read = readPastedPlace(text);
   if (read.status === 'none') return null;
   if (read.status === 'refused') return { problem: read.message };
   const { latitude, longitude, address } = read.place;
   // Two whole numbers typed into the address (“021 123”) are more likely part of one than a position.
-  if (into === 'address' && typeof text === 'string' && !address && !/\./.test(text) && !/^(?:<|geo:|https?:|\/\/|www\.)/i.test(text.trim())) return null;
+  if (
+    into === 'address' &&
+    typeof text === 'string' &&
+    !address &&
+    !/\./.test(text) &&
+    !/^(?:<|geo:|https?:|\/\/|www\.)/i.test(text.trim())
+  )
+    return null;
   const out: Partial<Record<MapPlaceProp, string>> = {};
   const coords = latitude !== undefined && longitude !== undefined;
-  if (coords && (Math.abs(latitude) > MAX_LAT || Math.abs(longitude) > MAX_LON)) return { problem: `That place is off the map: a map shows latitudes from -${MAX_LAT} to ${MAX_LAT} and longitudes from -${MAX_LON} to ${MAX_LON}.` };
+  if (coords && (Math.abs(latitude) > MAX_LAT || Math.abs(longitude) > MAX_LON))
+    return {
+      problem: `That place is off the map: a map shows latitudes from -${MAX_LAT} to ${MAX_LAT} and longitudes from -${MAX_LON} to ${MAX_LON}.`
+    };
   if (coords) {
     out.latitude = coordinateText(latitude);
     out.longitude = coordinateText(longitude);

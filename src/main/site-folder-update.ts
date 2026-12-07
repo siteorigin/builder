@@ -62,8 +62,11 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 function valid(r: unknown): r is SiteFolderRecord {
   if (!r || typeof r !== 'object') return false;
   const v = r as Record<string, unknown>;
-  if (typeof v.projectId !== 'string' || typeof v.path !== 'string' || !v.files || typeof v.files !== 'object' || Array.isArray(v.files)) return false;
-  return Object.entries(v.files as Record<string, unknown>).every(([p, h]) => safeRelative(p) && Array.isArray(h) && h.every((x) => typeof x === 'string'));
+  if (typeof v.projectId !== 'string' || typeof v.path !== 'string' || !v.files || typeof v.files !== 'object' || Array.isArray(v.files))
+    return false;
+  return Object.entries(v.files as Record<string, unknown>).every(
+    ([p, h]) => safeRelative(p) && Array.isArray(h) && h.every((x) => typeof x === 'string')
+  );
 }
 
 /** A relative path that stays inside its folder. */
@@ -132,14 +135,24 @@ export async function enclosingSiteFolder(userData: string, folder: string): Pro
  * Remember that `folder` holds the website files `files` delivered from `projectId`. With `expect`, the folder must
  * still be the one of that identity: one put at its path meanwhile is never recorded as the export.
  */
-export function recordSiteFolder(userData: string, folder: string, projectId: string, files: ReadonlyMap<string, string> | Record<string, string[]>, expect?: string): Promise<string> {
+export function recordSiteFolder(
+  userData: string,
+  folder: string,
+  projectId: string,
+  files: ReadonlyMap<string, string> | Record<string, string[]>,
+  expect?: string
+): Promise<string> {
   return serial(async () => {
     const real = await fs.realpath(folder);
     const id = await folderIdentity(real);
     if (!id) throw new Error(`${folder} is not a folder.`);
     if (expect && id !== expect) throw new SiteFolderChanged(basename(folder));
     const records = await readRecords(userData, true);
-    records[id] = { projectId, path: real, files: files instanceof Map ? Object.fromEntries([...files].map(([p, h]) => [p, [h]])) : { ...(files as Record<string, string[]>) } };
+    records[id] = {
+      projectId,
+      path: real,
+      files: files instanceof Map ? Object.fromEntries([...files].map(([p, h]) => [p, [h]])) : { ...(files as Record<string, string[]>) }
+    };
     await atomicWrite(join(userData, RECORDS), JSON.stringify(records));
     return id;
   });
@@ -197,25 +210,37 @@ async function blockedOnTheWay(root: string, rel: string): Promise<string | null
 
 /** The current hash of the regular file at `rel` in `root`, null when nothing is there, or 'other' for anything else. */
 async function current(root: string, rel: string): Promise<string | null | 'other'> {
-  const look = () => fs.lstat(join(root, rel), { bigint: true }).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
+  const look = () =>
+    fs
+      .lstat(join(root, rel), { bigint: true })
+      .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
   const st = await look();
   if (!st) return null;
   if (!st.isFile()) return 'other';
   const hash = await hashFile(join(root, rel));
   // Replaced or written while it was read: what was read is not what is there.
   const after = await look();
-  return after && after.ino === st.ino && after.size === st.size && after.mtimeNs === st.mtimeNs && after.ctimeNs === st.ctimeNs ? hash : 'other';
+  return after && after.ino === st.ino && after.size === st.size && after.mtimeNs === st.mtimeNs && after.ctimeNs === st.ctimeNs
+    ? hash
+    : 'other';
 }
 
 /** Whether `a` and `b` in `root` are one entry on disk (names differing only in case, on a disk that folds them). */
 async function sameEntry(root: string, a: string, b: string): Promise<boolean> {
-  const [x, y] = await Promise.all([fs.lstat(join(root, a), { bigint: true }).catch(() => null), fs.lstat(join(root, b), { bigint: true }).catch(() => null)]);
+  const [x, y] = await Promise.all([
+    fs.lstat(join(root, a), { bigint: true }).catch(() => null),
+    fs.lstat(join(root, b), { bigint: true }).catch(() => null)
+  ]);
   // One name for one file: two links to it are two entries, whatever they hold.
   return !!x && !!y && x.ino !== 0n && x.nlink === 1n && x.dev === y.dev && x.ino === y.ino;
 }
 
 /** What putting the website files `next` into the recorded website folder `root` would change, as it is now. */
-export async function planSiteFolderUpdate(root: string, record: SiteFolderRecord, next: ReadonlyMap<string, string>): Promise<SiteFolderPlan> {
+export async function planSiteFolderUpdate(
+  root: string,
+  record: SiteFolderRecord,
+  next: ReadonlyMap<string, string>
+): Promise<SiteFolderPlan> {
   const conflicts = new Set<string>();
   const remove = new Set<string>();
   const kept: string[] = [];
@@ -258,10 +283,19 @@ export async function planSiteFolderUpdate(root: string, record: SiteFolderRecor
  * folder an update leaves part way (the app quit) is still one the next export updates. Nothing in the folder changes
  * here: an update called off after this leaves a folder the record still describes.
  */
-export async function prepareSiteFolderUpdate(userData: string, projectId: string, root: string, id: string, record: SiteFolderRecord, next: ReadonlyMap<string, string>, plan: SiteFolderPlan): Promise<string> {
+export async function prepareSiteFolderUpdate(
+  userData: string,
+  projectId: string,
+  root: string,
+  id: string,
+  record: SiteFolderRecord,
+  next: ReadonlyMap<string, string>,
+  plan: SiteFolderPlan
+): Promise<string> {
   const pending = Object.create(null) as Record<string, string[]>;
   for (const [rel, hashes] of Object.entries(record.files)) if (!plan.kept.includes(rel)) pending[rel] = [...hashes];
-  for (const [rel, hash] of next) pending[rel] = [...new Set([...(Object.hasOwn(pending, rel) ? pending[rel] : await recordedHashes(root, record, rel)), hash])];
+  for (const [rel, hash] of next)
+    pending[rel] = [...new Set([...(Object.hasOwn(pending, rel) ? pending[rel] : await recordedHashes(root, record, rel)), hash])];
   return recordSiteFolder(userData, root, projectId, pending, id);
 }
 
@@ -272,9 +306,19 @@ export async function prepareSiteFolderUpdate(userData: string, projectId: strin
  * in its place, stops it (SiteFolderChanged) with that file kept. Each file is replaced in one step, and everything is
  * on disk before the record names only the new contents. Returns false when that last record could not be written.
  */
-export async function applySiteFolderUpdate(userData: string, projectId: string, from: string, root: string, id: string, record: SiteFolderRecord, next: ReadonlyMap<string, string>, plan: SiteFolderPlan): Promise<boolean> {
+export async function applySiteFolderUpdate(
+  userData: string,
+  projectId: string,
+  from: string,
+  root: string,
+  id: string,
+  record: SiteFolderRecord,
+  next: ReadonlyMap<string, string>,
+  plan: SiteFolderPlan
+): Promise<boolean> {
   // What the earlier export delivered, unchanged: a file that appeared meanwhile is someone's, whatever it holds.
-  const ours = async (rel: string, now: string | null | 'other') => now === null || (now !== 'other' && (await recordedHashes(root, record, rel)).includes(now));
+  const ours = async (rel: string, now: string | null | 'other') =>
+    now === null || (now !== 'other' && (await recordedHashes(root, record, rel)).includes(now));
   const stillRoot = async (rel: string) => {
     if ((await folderIdentity(root)) !== id) throw new SiteFolderChanged(rel);
   };
@@ -340,7 +384,8 @@ export async function applySiteFolderUpdate(userData: string, projectId: string,
         }
         if (!(mode & 0o200)) await fs.chmod(tmp, mode);
         // Looked at again with the new file ready, and before each retry Windows needs: what is there is still ours.
-        const still = async () => (await folderIdentity(root)) === id && !(await blockedOnTheWay(root, rel)) && (await ours(rel, await current(root, rel)));
+        const still = async () =>
+          (await folderIdentity(root)) === id && !(await blockedOnTheWay(root, rel)) && (await ours(rel, await current(root, rel)));
         if (!(await still())) throw new SiteFolderChanged(rel);
         await renameReplacing(tmp, target, { again: still }).catch((e: unknown) => {
           throw e instanceof Error && e.name === 'RenameWithdrawn' ? new SiteFolderChanged(rel) : e;
@@ -360,7 +405,13 @@ export async function applySiteFolderUpdate(userData: string, projectId: string,
     for (const d of [...emptied].sort((a, b) => b.split('/').length - a.split('/').length)) {
       // Only through real folders: one that became a link meanwhile leads somewhere else.
       if (await blockedOnTheWay(root, `${d}/-`)) continue;
-      if (await fs.rmdir(join(root, d)).then(() => true, () => false)) touched.add(dirname(join(root, d)));
+      if (
+        await fs.rmdir(join(root, d)).then(
+          () => true,
+          () => false
+        )
+      )
+        touched.add(dirname(join(root, d)));
     }
     // Everything on disk, new folders' entries too, before the record forgets the old contents.
     for (const d of touched) {

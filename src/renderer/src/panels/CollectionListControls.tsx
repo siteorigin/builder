@@ -9,9 +9,30 @@
  */
 import { Fragment, useId, type ReactNode } from 'react';
 import { Library, Plus, Trash2 } from 'lucide-react';
-import type { Collection, ElementRef, GraphNode, InstanceNode, ListConnection, ListProp, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import type {
+  Collection,
+  ElementRef,
+  GraphNode,
+  InstanceNode,
+  ListConnection,
+  ListProp,
+  OwnerRef,
+  ProjectState,
+  RepeatNode
+} from '@shared/types';
 import { isCollectionLoop } from '@shared/types';
-import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, QUERY_OPERATORS, TODAY, TODAY_OPERATORS, normalizeCollectionQuery, queryEntries, type CollectionQuery, type QueryClause, type QueryOperator } from '@shared/collection-query';
+import {
+  CURRENT_COLLECTION,
+  ENTRY_ORDER_FIELD,
+  QUERY_OPERATORS,
+  TODAY,
+  TODAY_OPERATORS,
+  normalizeCollectionQuery,
+  queryEntries,
+  type CollectionQuery,
+  type QueryClause,
+  type QueryOperator
+} from '@shared/collection-query';
 import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/collection-rows';
 import { requiredGap, requiredKindFits } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
@@ -28,20 +49,37 @@ import { entryAt, sectionSources } from '../lib/entry-source';
 import { entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import './CollectionListControls.css';
 
-const OP_WORDS: Record<QueryOperator, string> = { eq: 'is', ne: 'is not', in: 'is one of', contains: 'contains', gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most', exists: 'is set' };
+const OP_WORDS: Record<QueryOperator, string> = {
+  eq: 'is',
+  ne: 'is not',
+  in: 'is one of',
+  contains: 'contains',
+  gt: 'is more than',
+  gte: 'is at least',
+  lt: 'is less than',
+  lte: 'is at most',
+  exists: 'is set'
+};
 /** A comparison said the way the field's kind reads it: a date is after or before, a number more or less. */
-const DATE_WORDS: Partial<Record<QueryOperator, string>> = { gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' };
+const DATE_WORDS: Partial<Record<QueryOperator, string>> = {
+  gt: 'is after',
+  gte: 'is on or after',
+  lt: 'is before',
+  lte: 'is on or before'
+};
 const opWord = (op: QueryOperator, kind: string | undefined) => (kind === 'date' && DATE_WORDS[op]) || OP_WORDS[op];
 /** The tests a field of this kind can take: a yes-or-no field is or is not, or is set. */
 type PropSchemaLike = { type?: string };
-const opsFor = (type: string | undefined): readonly QueryOperator[] => (type === 'boolean' ? QUERY_OPERATORS.filter((o) => o === 'eq' || o === 'ne' || o === 'exists') : QUERY_OPERATORS);
+const opsFor = (type: string | undefined): readonly QueryOperator[] =>
+  type === 'boolean' ? QUERY_OPERATORS.filter((o) => o === 'eq' || o === 'ne' || o === 'exists') : QUERY_OPERATORS;
 
 /** The collections a query in `owner`'s tree can name: the project's, and in a layout its own as "this collection". */
 function collectionChoices(state: ProjectState, owner: OwnerRef): Array<{ value: string; label: string }> {
   const out = Object.values(state.collections ?? {})
     .map((c) => ({ value: c.settings.id, label: c.settings.name }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  if (owner.kind === 'template' || owner.kind === 'archive') out.unshift({ value: CURRENT_COLLECTION, label: `This collection (${state.collections[owner.id]?.settings.name ?? owner.id})` });
+  if (owner.kind === 'template' || owner.kind === 'archive')
+    out.unshift({ value: CURRENT_COLLECTION, label: `This collection (${state.collections[owner.id]?.settings.name ?? owner.id})` });
   return out;
 }
 
@@ -52,23 +90,54 @@ function collectionChoices(state: ProjectState, owner: OwnerRef): Array<{ value:
 function typedValue(raw: string, type: string | undefined, op: QueryOperator, date = false): QueryClause['value'] {
   if (op === 'exists') return undefined;
   if (date && TODAY_OPERATORS.includes(op) && raw.trim().toLowerCase() === TODAY) return TODAY;
-  const one = (v: string): string | number | boolean => (type === 'number' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : type === 'boolean' ? v.trim() === 'true' : v);
-  if (op === 'in') return raw.split(',').map((v) => v.trim()).filter(Boolean).map(one);
+  const one = (v: string): string | number | boolean =>
+    type === 'number' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : type === 'boolean' ? v.trim() === 'true' : v;
+  if (op === 'in')
+    return raw
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .map(one);
   return one(raw);
 }
 
 /** Which entries, in what order and how many: the controls of one collection query. */
-export function QueryControls({ state, owner, query, onChange, note, fixed }: { state: ProjectState; owner: OwnerRef; query: CollectionQuery; onChange: (q: CollectionQuery) => void; note?: ReactNode; /** Its entries are fixed when the site is generated, the same wherever it shows (a form's choices): it names its collection, never compares with today and never leaves out the page's entry. */ fixed?: boolean }) {
+export function QueryControls({
+  state,
+  owner,
+  query,
+  onChange,
+  note,
+  fixed
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  query: CollectionQuery;
+  onChange: (q: CollectionQuery) => void;
+  note?: ReactNode;
+  /** Its entries are fixed when the site is generated, the same wherever it shows (a form's choices): it names its collection, never compares with today and never leaves out the page's entry. */ fixed?: boolean;
+}) {
   const id = useId();
   /** Whether a date comparison can be with today's date. */
   const todayFor = (op: QueryOperator) => !fixed && TODAY_OPERATORS.includes(op);
   const choices = fixed ? collectionChoices(state, owner).filter((c) => c.value !== CURRENT_COLLECTION) : collectionChoices(state, owner);
-  const collectionId = query.collectionId === CURRENT_COLLECTION && (owner.kind === 'template' || owner.kind === 'archive') ? owner.id : query.collectionId;
+  const collectionId =
+    query.collectionId === CURRENT_COLLECTION && (owner.kind === 'template' || owner.kind === 'archive') ? owner.id : query.collectionId;
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const fields = collection ? rowFieldSchemas(collection) : {};
   // A reference's linked form is what a rich text shows: the reference itself filters and sorts.
   // A list field's rows are no value to filter or sort by.
-  const readable = Object.entries(fields).filter(([f]) => f !== 'entryLink' && !isLinkedForm(f) && !(f.startsWith('field.') && !!collection && Object.hasOwn(collection.settings.fields ?? {}, f.slice(6)) && collection.settings.fields[f.slice(6)]?.type === 'list'));
+  const readable = Object.entries(fields).filter(
+    ([f]) =>
+      f !== 'entryLink' &&
+      !isLinkedForm(f) &&
+      !(
+        f.startsWith('field.') &&
+        !!collection &&
+        Object.hasOwn(collection.settings.fields ?? {}, f.slice(6)) &&
+        collection.settings.fields[f.slice(6)]?.type === 'list'
+      )
+  );
   const set = (patch: Partial<CollectionQuery>) => onChange(normalizeCollectionQuery({ ...query, ...patch }) ?? query);
   /** The first term of the grouping a field reads, for a filter by it to start with. */
   const firstTerm = (field: string): string | undefined => {
@@ -81,8 +150,15 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
   return (
     <div className="cq" data-query={query.collectionId}>
       <Field label="Collection" controlId={`${id}-c`}>
-        <select id={`${id}-c`} className="select sm" value={query.collectionId} onChange={(e) => onChange({ collectionId: e.target.value })}>
-          {!choices.some((c) => c.value === query.collectionId) && <option value={query.collectionId}>{query.collectionId} (missing)</option>}
+        <select
+          id={`${id}-c`}
+          className="select sm"
+          value={query.collectionId}
+          onChange={(e) => onChange({ collectionId: e.target.value })}
+        >
+          {!choices.some((c) => c.value === query.collectionId) && (
+            <option value={query.collectionId}>{query.collectionId} (missing)</option>
+          )}
           {choices.map((c) => (
             <option key={c.value} value={c.value}>
               {c.label}
@@ -123,7 +199,9 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
                     const field = e.target.value;
                     const next = fields[field] as (PropSchemaLike & { options?: Array<{ value: string }> }) | undefined;
                     // A choice's value must be one of the new field's own options, every one of them for "is one of".
-                    const fits = !next?.options || (Array.isArray(c.value) ? c.value : [c.value]).every((v) => next.options!.some((o) => o.value === v));
+                    const fits =
+                      !next?.options ||
+                      (Array.isArray(c.value) ? c.value : [c.value]).every((v) => next.options!.some((o) => o.value === v));
                     replace(next?.type === type && opsFor(next?.type).includes(c.op) && fits ? { ...c, field } : { field, op: 'exists' });
                   }}
                 >
@@ -136,7 +214,13 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
                 {i === 0 && (
                   <div className="cq-clause-line cq-caption" aria-hidden="true">
                     <span>Test</span>
-                    <span>{where.some((w) => w.op !== 'exists' && !(w.op === 'in' && (fields[w.field] as { options?: unknown } | undefined)?.options)) ? 'Value' : ''}</span>
+                    <span>
+                      {where.some(
+                        (w) => w.op !== 'exists' && !(w.op === 'in' && (fields[w.field] as { options?: unknown } | undefined)?.options)
+                      )
+                        ? 'Value'
+                        : ''}
+                    </span>
                     <span />
                   </div>
                 )}
@@ -150,7 +234,8 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
                       // A grouping's filter starts with one of its terms, never a blank one it does not have; a yes-or-no one with Yes.
                       const start = typed.trim() ? typed : type === 'boolean' ? 'true' : (firstTerm(c.field) ?? options?.[0]?.value ?? '');
                       // A choice leaving "is one of" keeps one of its chosen options, never them joined as one.
-                      if (options && Array.isArray(c.value) && op !== 'in' && op !== 'exists') return replace({ field: c.field, op, value: String(c.value[0] ?? options[0]?.value ?? '') });
+                      if (options && Array.isArray(c.value) && op !== 'in' && op !== 'exists')
+                        return replace({ field: c.field, op, value: String(c.value[0] ?? options[0]?.value ?? '') });
                       replace({ field: c.field, op, ...(op === 'exists' ? {} : { value: typedValue(start, type, op, kind === 'date') }) });
                     }}
                   >
@@ -163,15 +248,27 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
                   {c.op === 'exists' ? (
                     <span />
                   ) : type === 'boolean' ? (
-                    <select className="select sm" aria-label={`Filter ${i + 1} value`} value={c.value === true ? 'true' : 'false'} onChange={(e) => replace({ field: c.field, op: c.op, value: e.target.value === 'true' })}>
+                    <select
+                      className="select sm"
+                      aria-label={`Filter ${i + 1} value`}
+                      value={c.value === true ? 'true' : 'false'}
+                      onChange={(e) => replace({ field: c.field, op: c.op, value: e.target.value === 'true' })}
+                    >
                       <option value="true">Yes</option>
                       <option value="false">No</option>
                     </select>
                   ) : options && c.op === 'in' ? (
                     <span />
                   ) : options ? (
-                    <select className="select sm" aria-label={`Filter ${i + 1} value`} value={String(c.value ?? '')} onChange={(e) => replace({ field: c.field, op: c.op, value: e.target.value })}>
-                      {!options.some((o) => o.value === c.value) && <option value={String(c.value ?? '')}>{String(c.value ?? '') || 'Choose…'}</option>}
+                    <select
+                      className="select sm"
+                      aria-label={`Filter ${i + 1} value`}
+                      value={String(c.value ?? '')}
+                      onChange={(e) => replace({ field: c.field, op: c.op, value: e.target.value })}
+                    >
+                      {!options.some((o) => o.value === c.value) && (
+                        <option value={String(c.value ?? '')}>{String(c.value ?? '') || 'Choose…'}</option>
+                      )}
                       {options.map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label}
@@ -180,22 +277,49 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
                     </select>
                   ) : (
                     // Kept as typed until it is committed: a list's trailing comma, or a number half typed, is never read back over it.
-                    <DraftInput className="input sm" ariaLabel={`Filter ${i + 1} value`} aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined} placeholder={kind === 'date' ? (todayFor(c.op) ? 'YYYY-MM-DD or today' : 'YYYY-MM-DD') : undefined} value={typed} onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op, kind === 'date') })} />
+                    <DraftInput
+                      className="input sm"
+                      ariaLabel={`Filter ${i + 1} value`}
+                      aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined}
+                      placeholder={kind === 'date' ? (todayFor(c.op) ? 'YYYY-MM-DD or today' : 'YYYY-MM-DD') : undefined}
+                      value={typed}
+                      onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op, kind === 'date') })}
+                    />
                   )}
                   <Tooltip label="Remove filter">
-                    <button className="icon-btn md" aria-label={`Remove filter ${i + 1}`} onClick={() => set({ where: where.filter((_, j) => j !== i) })}>
+                    <button
+                      className="icon-btn md"
+                      aria-label={`Remove filter ${i + 1}`}
+                      onClick={() => set({ where: where.filter((_, j) => j !== i) })}
+                    >
                       <Trash2 />
                     </button>
                   </Tooltip>
                 </div>
                 {/* "is one of" a choice's options: each option, ticked, by the words the author gave it. */}
                 {options && c.op === 'in' && (
-                  <div className="cq-options" role="group" aria-label={`Filter ${i + 1} values`} aria-describedby={Array.isArray(c.value) && c.value.length ? undefined : `${id}-hint-${i}`}>
+                  <div
+                    className="cq-options"
+                    role="group"
+                    aria-label={`Filter ${i + 1} values`}
+                    aria-describedby={Array.isArray(c.value) && c.value.length ? undefined : `${id}-hint-${i}`}
+                  >
                     {options.map((o) => {
                       const chosen = Array.isArray(c.value) ? c.value.map(String) : [];
                       return (
                         <label key={o.value} className="cq-check">
-                          <input type="checkbox" checked={chosen.includes(o.value)} onChange={(e) => replace({ field: c.field, op: c.op, value: e.target.checked ? [...chosen, o.value] : chosen.filter((v) => v !== o.value) })} /> {o.label}
+                          <input
+                            type="checkbox"
+                            checked={chosen.includes(o.value)}
+                            onChange={(e) =>
+                              replace({
+                                field: c.field,
+                                op: c.op,
+                                value: e.target.checked ? [...chosen, o.value] : chosen.filter((v) => v !== o.value)
+                              })
+                            }
+                          />{' '}
+                          {o.label}
                         </label>
                       );
                     })}
@@ -211,7 +335,9 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
                   </div>
                 ) : kind === 'date' && c.op !== 'exists' ? (
                   <div className="field-hint" id={`${id}-hint-${i}`}>
-                    {todayFor(c.op) ? 'A date written as 2026-05-01, or today for the date the list is seen on.' : 'A date written as 2026-05-01.'}
+                    {todayFor(c.op)
+                      ? 'A date written as 2026-05-01, or today for the date the list is seen on.'
+                      : 'A date written as 2026-05-01.'}
                   </div>
                 ) : null}
               </div>
@@ -220,12 +346,26 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
         </div>
       )}
       {collection && (
-        <button className="btn btn-sm btn-ghost cq-add" onClick={() => set({ where: [...where, { field: readable[0]?.[0] ?? 'title', op: 'exists' }] })}>
+        <button
+          className="btn btn-sm btn-ghost cq-add"
+          onClick={() => set({ where: [...where, { field: readable[0]?.[0] ?? 'title', op: 'exists' }] })}
+        >
           <Plus aria-hidden="true" /> Add a filter
         </button>
       )}
       <Field label="Order by" controlId={`${id}-s`}>
-        <select id={`${id}-s`} className="select sm" value={sort?.field ?? ''} onChange={(e) => set({ sort: e.target.value ? [{ field: e.target.value, ...(sort?.direction === 'desc' ? { direction: 'desc' as const } : {}) }] : undefined })}>
+        <select
+          id={`${id}-s`}
+          className="select sm"
+          value={sort?.field ?? ''}
+          onChange={(e) =>
+            set({
+              sort: e.target.value
+                ? [{ field: e.target.value, ...(sort?.direction === 'desc' ? { direction: 'desc' as const } : {}) }]
+                : undefined
+            })
+          }
+        >
           <option value="">The collection’s own order</option>
           <option value={ENTRY_ORDER_FIELD}>Editorial order</option>
           {readable.map(([f, s]) => (
@@ -235,13 +375,36 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
           ))}
         </select>
       </Field>
-      {sort && <ChoiceField label="Direction" value={sort.direction ?? 'asc'} options={[{ value: 'asc', label: 'Ascending' }, { value: 'desc', label: 'Descending' }]} onChange={(d) => set({ sort: [{ field: sort.field, ...(d === 'desc' ? { direction: 'desc' as const } : {}) }] })} />}
+      {sort && (
+        <ChoiceField
+          label="Direction"
+          value={sort.direction ?? 'asc'}
+          options={[
+            { value: 'asc', label: 'Ascending' },
+            { value: 'desc', label: 'Descending' }
+          ]}
+          onChange={(d) => set({ sort: [{ field: sort.field, ...(d === 'desc' ? { direction: 'desc' as const } : {}) }] })}
+        />
+      )}
       <Field label="Show at most" controlId={`${id}-l`} hint="Leave empty to show every entry it finds.">
-        <input id={`${id}-l`} className="input sm cq-limit" type="number" min={0} placeholder="All" value={query.limit ?? ''} onChange={(e) => set({ limit: e.target.value === '' ? undefined : Math.max(0, Math.floor(Number(e.target.value))) })} />
+        <input
+          id={`${id}-l`}
+          className="input sm cq-limit"
+          type="number"
+          min={0}
+          placeholder="All"
+          value={query.limit ?? ''}
+          onChange={(e) => set({ limit: e.target.value === '' ? undefined : Math.max(0, Math.floor(Number(e.target.value))) })}
+        />
       </Field>
       {owner.kind === 'template' && !fixed && (
         <label className="cq-check">
-          <input type="checkbox" checked={!!query.excludeCurrent} onChange={(e) => set({ excludeCurrent: e.target.checked || undefined })} /> Leave out the entry whose page it is on
+          <input
+            type="checkbox"
+            checked={!!query.excludeCurrent}
+            onChange={(e) => set({ excludeCurrent: e.target.checked || undefined })}
+          />{' '}
+          Leave out the entry whose page it is on
         </label>
       )}
       {note}
@@ -255,9 +418,25 @@ export function QueryControls({ state, owner, query, onChange, note, fixed }: { 
  * collection, a list finding nothing offers to add its first entry, and the drafts left out can be reviewed there. The
  * count is said as a status when the query changes; the links sit outside it, so nothing is said twice.
  */
-function FoundEntries({ state, owner, query, max, from }: { state: ProjectState; owner: OwnerRef; query: CollectionQuery; max?: number; from: ElementRef }) {
+function FoundEntries({
+  state,
+  owner,
+  query,
+  max,
+  from
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  query: CollectionQuery;
+  max?: number;
+  from: ElementRef;
+}) {
   // In a collection's layout, the entry the canvas shows it on is the current one.
-  const sample = useStore((s) => (s.templateMode && !s.templateMode.archive && owner.kind === 'template' && s.templateMode.collectionId === owner.id ? s.templateMode.entryId : null));
+  const sample = useStore((s) =>
+    s.templateMode && !s.templateMode.archive && owner.kind === 'template' && s.templateMode.collectionId === owner.id
+      ? s.templateMode.entryId
+      : null
+  );
   const collection = queryCollectionOf(state, owner, query);
   const offered = useStore(contentJumpsOffered) && !!collection;
   const canAdd = useStore((s) => entryAddOffered(s, collection));
@@ -273,7 +452,11 @@ function FoundEntries({ state, owner, query, max, from }: { state: ProjectState;
   const review = offered && drafts > 0 && (
     <>
       {' '}
-      <button type="button" className="link-btn" onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'drafts')}>
+      <button
+        type="button"
+        className="link-btn"
+        onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'drafts')}
+      >
         Review {drafts === 1 ? 'it' : 'them'} in Content
       </button>
     </>
@@ -300,7 +483,12 @@ function FoundEntries({ state, owner, query, max, from }: { state: ProjectState;
               <Fragment key={e.id}>
                 {i > 0 ? ', ' : ''}
                 {offered ? (
-                  <button type="button" className="link-btn" aria-label={`${verb} ${entryTitle({ collection: collection!, entry: e })} in ${name}`} onClick={() => void openEntryFrom({ collection: collection!, entry: e }, { section: from })}>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    aria-label={`${verb} ${entryTitle({ collection: collection!, entry: e })} in ${name}`}
+                    onClick={() => void openEntryFrom({ collection: collection!, entry: e }, { section: from })}
+                  >
                     {entryTitle({ collection: collection!, entry: e })}
                   </button>
                 ) : (
@@ -312,7 +500,12 @@ function FoundEntries({ state, owner, query, max, from }: { state: ProjectState;
               offered ? (
                 <>
                   ,{' '}
-                  <button type="button" className="link-btn" aria-label={`${verb} all ${found.length} ${pluralNoun(noun)} in ${name}`} onClick={() => void openSourceCollection(collection!.settings.id, { section: from })}>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    aria-label={`${verb} all ${found.length} ${pluralNoun(noun)} in ${name}`}
+                    onClick={() => void openSourceCollection(collection!.settings.id, { section: from })}
+                  >
                     and {more} more
                   </button>
                 </>
@@ -328,7 +521,11 @@ function FoundEntries({ state, owner, query, max, from }: { state: ProjectState;
       {!found.length && (review || (offered && canAdd)) && (
         <p className="cq-found-actions">
           {offered && canAdd && (
-            <button type="button" className="link-btn" onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'add')}>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'add')}
+            >
               Add the first {noun}
             </button>
           )}
@@ -341,7 +538,10 @@ function FoundEntries({ state, owner, query, max, from }: { state: ProjectState;
 
 /** How many of a list's items its component shows at most (#1931): its schema's limit, and its top level's for a menu. */
 function listCap(schema: { max?: unknown; maxTopLevel?: unknown }, connection: { fields?: { sub?: unknown } } | null): number | undefined {
-  const cap = Math.min(typeof schema.max === 'number' ? schema.max : Infinity, typeof schema.maxTopLevel === 'number' && !connection?.fields?.sub ? schema.maxTopLevel : Infinity);
+  const cap = Math.min(
+    typeof schema.max === 'number' ? schema.max : Infinity,
+    typeof schema.maxTopLevel === 'number' && !connection?.fields?.sub ? schema.maxTopLevel : Infinity
+  );
   return Number.isFinite(cap) ? cap : undefined;
 }
 
@@ -376,8 +576,19 @@ function SourceJumps({ collection, from }: { collection: Collection | undefined;
 function EmptyMessageField({ value, onCommit }: { value: string; onCommit: (text: string) => void }) {
   const id = useId();
   return (
-    <Field label="When nothing matches, show" controlId={`${id}-e`} hint="Shown on the site in the list’s place. Leave empty to show nothing.">
-      <DraftInput id={`${id}-e`} className="input sm" limit={TEXT_LIMITS.listEmpty} placeholder="No entries match yet." value={value} onCommit={(v) => onCommit(v)} />
+    <Field
+      label="When nothing matches, show"
+      controlId={`${id}-e`}
+      hint="Shown on the site in the list’s place. Leave empty to show nothing."
+    >
+      <DraftInput
+        id={`${id}-e`}
+        className="input sm"
+        limit={TEXT_LIMITS.listEmpty}
+        placeholder="No entries match yet."
+        value={value}
+        onCommit={(v) => onCommit(v)}
+      />
     </Field>
   );
 }
@@ -390,19 +601,38 @@ const withEmpty = (text: unknown): { empty?: string } => (typeof text === 'strin
  * their own browser, and while they can, what the collection lets them use, which its index and every list of it that
  * browses share.
  */
-function ListBrowsing({ collection, on, what, onChange }: { collection: Collection; on: boolean; what: string; onChange: (on: boolean) => void }) {
+function ListBrowsing({
+  collection,
+  on,
+  what,
+  onChange
+}: {
+  collection: Collection;
+  on: boolean;
+  what: string;
+  onChange: (on: boolean) => void;
+}) {
   const { id, name } = collection.settings;
   const offers = !!collectionBrowse(collection.settings);
   return (
     <div className="cq-browse">
-      <SwitchRow checked={on} label="Visitors can search, filter and sort" hint={`Only the ${what} shown here, as the query chooses them.`} onChange={onChange} />
+      <SwitchRow
+        checked={on}
+        label="Visitors can search, filter and sort"
+        hint={`Only the ${what} shown here, as the query chooses them.`}
+        onChange={onChange}
+      />
       {on && (
         <CollectionBrowsing
           collectionId={id}
           name={name}
           settings={collection.settings}
           legend={`What visitors can use`}
-          note={offers ? `Set for ${name}: its index, and every list of it that browses, offers the same.` : `Choose at least one: until then the ${what} show no controls. Set for ${name}, its index and every list of it that browses.`}
+          note={
+            offers
+              ? `Set for ${name}: its index, and every list of it that browses, offers the same.`
+              : `Choose at least one: until then the ${what} show no controls. Set for ${name}, its index and every list of it that browses.`
+          }
         />
       )}
     </div>
@@ -425,11 +655,19 @@ function connectionFor(first: ProjectState['collections'][string], schema: ListP
   const fields = rowFieldSchemas(first);
   const pick = (target: ListProp['fields'][string], name: string): string | undefined => {
     // A field an item needs comes from one every entry has.
-    const fits = Object.entries(fields).filter(([, s]) => !fieldFitProblem(s, target) && !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target))));
+    const fits = Object.entries(fields).filter(
+      ([, s]) => !fieldFitProblem(s, target) && !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target)))
+    );
     // A field named like the item field first ("role" from field.role), then a title or picture for a name or a portrait.
     return (
       fits.find(([f]) => f === `field.${name}` || f === name)?.[0] ??
-      (target.type === 'image' ? fits.find(([f]) => f === 'featuredImage')?.[0] : target.type === 'link' ? fits.find(([f]) => f === 'entryLink')?.[0] : target.required || name === schema.titleField ? fits.find(([f]) => f === 'title')?.[0] : undefined) ??
+      (target.type === 'image'
+        ? fits.find(([f]) => f === 'featuredImage')?.[0]
+        : target.type === 'link'
+          ? fits.find(([f]) => f === 'entryLink')?.[0]
+          : target.required || name === schema.titleField
+            ? fits.find(([f]) => f === 'title')?.[0]
+            : undefined) ??
       // A field an item needs takes any that fits, of its own kind first.
       (target.required ? (fits.find(([, s]) => s.type === target.type) ?? fits[0])?.[0] : undefined)
     );
@@ -446,13 +684,39 @@ function connectionFor(first: ProjectState['collections'][string], schema: ListP
  * A placed section's list: its own items or a collection's entries. Connected, it says which entries show and which
  * entry field fills each item field, in place of the list's item editor (`manual`), which shows while it is not.
  */
-export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: { state: ProjectState; owner: OwnerRef; node: InstanceNode; prop: string; schema: ListProp; manual: ReactNode }) {
+export function ListSourceSwitch({
+  state,
+  owner,
+  node,
+  prop,
+  schema,
+  manual
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  node: InstanceNode;
+  prop: string;
+  schema: ListProp;
+  manual: ReactNode;
+}) {
   const id = useId();
   const connection = node.listSources && Object.hasOwn(node.listSources, prop) ? node.listSources[prop] : undefined;
   const hasCollections = Object.keys(state.collections ?? {}).length > 0;
   if (!hasCollections && !connection) return <>{manual}</>;
   const label = schema.label.toLowerCase();
-  const send = (source: ListConnection | null, words: string) => void applyOps([{ type: 'instance.setListSource', owner, nodeId: node.id, prop, source: source as { query: Record<string, unknown>; fields: Record<string, string>; browse?: true; empty?: string } | null }], words);
+  const send = (source: ListConnection | null, words: string) =>
+    void applyOps(
+      [
+        {
+          type: 'instance.setListSource',
+          owner,
+          nodeId: node.id,
+          prop,
+          source: source as { query: Record<string, unknown>; fields: Record<string, string>; browse?: true; empty?: string } | null
+        }
+      ],
+      words
+    );
   const mode = connection ? 'collection' : 'own';
   const toggle = (
     <ChoiceField
@@ -467,18 +731,31 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
         if (v === 'own') return send(null, `Show the ${label} from its own items`);
         const start = startConnection(state, owner, node, prop, schema);
         if (start) send(start, `Show a collection in the ${label}`);
-        else toast(`No collection has fields that can fill every ${schema.itemLabel.toLowerCase()}'s ${Object.values(schema.fields).filter((f) => f.required).map((f) => f.label.toLowerCase()).join(' and ') || 'fields'}. Give one a field of that kind first.`, 'info');
+        else
+          toast(
+            `No collection has fields that can fill every ${schema.itemLabel.toLowerCase()}'s ${
+              Object.values(schema.fields)
+                .filter((f) => f.required)
+                .map((f) => f.label.toLowerCase())
+                .join(' and ') || 'fields'
+            }. Give one a field of that kind first.`,
+            'info'
+          );
       }}
     />
   );
-  if (!connection) return (
-    <div className="cq-source" data-list-source={prop}>
-      {toggle}
-      {manual}
-    </div>
-  );
-  const query = normalizeCollectionQuery(connection.query) ?? { collectionId: String((connection.query as { collectionId?: unknown })?.collectionId ?? '') };
-  const collectionId = query.collectionId === CURRENT_COLLECTION && (owner.kind === 'template' || owner.kind === 'archive') ? owner.id : query.collectionId;
+  if (!connection)
+    return (
+      <div className="cq-source" data-list-source={prop}>
+        {toggle}
+        {manual}
+      </div>
+    );
+  const query = normalizeCollectionQuery(connection.query) ?? {
+    collectionId: String((connection.query as { collectionId?: unknown })?.collectionId ?? '')
+  };
+  const collectionId =
+    query.collectionId === CURRENT_COLLECTION && (owner.kind === 'template' || owner.kind === 'archive') ? owner.id : query.collectionId;
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const sources = collection ? Object.entries(rowFieldSchemas(collection)) : [];
   const problem = connectionProblem(state, owner, node, prop, connection);
@@ -503,7 +780,17 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
       />
       <EmptyMessageField
         value={typeof connection.empty === 'string' ? connection.empty : ''}
-        onCommit={(text) => send({ query: connection.query, fields: connection.fields, ...(connection.browse === true ? { browse: true as const } : {}), ...withEmpty(text) }, `Change what the ${label} say when nothing matches`)}
+        onCommit={(text) =>
+          send(
+            {
+              query: connection.query,
+              fields: connection.fields,
+              ...(connection.browse === true ? { browse: true as const } : {}),
+              ...withEmpty(text)
+            },
+            `Change what the ${label} say when nothing matches`
+          )
+        }
       />
       <div className="cq-map" role="group" aria-labelledby={`${id}-map`}>
         <div className="field-label" id={`${id}-map`}>
@@ -526,7 +813,12 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
               <option value="">{target.required ? 'Choose a field' : 'None (its default)'}</option>
               {sources
                 // The one chosen stays listed, so a connection that no longer fits still says what it reads.
-                .filter(([f, s]) => f === connection.fields[name] || (!fieldFitProblem(s, target) && !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target)))))
+                .filter(
+                  ([f, s]) =>
+                    f === connection.fields[name] ||
+                    (!fieldFitProblem(s, target) &&
+                      !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target))))
+                )
                 .map(([f, s]) => (
                   <option key={f} value={f}>
                     {s.label}
@@ -541,7 +833,17 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
           collection={collection}
           on={connection.browse === true}
           what={label}
-          onChange={(on) => send({ query: connection.query, fields: connection.fields, ...(on ? { browse: true as const } : {}), ...withEmpty(connection.empty) }, on ? `Let visitors search, filter and sort the ${label}` : `Stop letting visitors search, filter and sort the ${label}`)}
+          onChange={(on) =>
+            send(
+              {
+                query: connection.query,
+                fields: connection.fields,
+                ...(on ? { browse: true as const } : {}),
+                ...withEmpty(connection.empty)
+              },
+              on ? `Let visitors search, filter and sort the ${label}` : `Stop letting visitors search, filter and sort the ${label}`
+            )
+          }
         />
       )}
       {problem && <p className="insp-note error">{problem}</p>}
@@ -566,7 +868,17 @@ function RepeatKindField({ state, owner, node }: { state: ProjectState; owner: O
   const choose = (value: string) => {
     if (value === current) return;
     const name = value ? lists.find(([n]) => `field.${n}` === value)?.[1].label : undefined;
-    void applyOps([{ type: 'node.setRepeatSource', owner, nodeId: node.id, source: value ? { $entry: value } : { $query: { collectionId: collection.settings.id } } }], value ? `Repeat each row of ${name ?? 'the list'}` : 'Repeat the entries a query finds');
+    void applyOps(
+      [
+        {
+          type: 'node.setRepeatSource',
+          owner,
+          nodeId: node.id,
+          source: value ? { $entry: value } : { $query: { collectionId: collection.settings.id } }
+        }
+      ],
+      value ? `Repeat each row of ${name ?? 'the list'}` : 'Repeat the entries a query finds'
+    );
   };
   return (
     <Field label="Repeats" controlId={id}>
@@ -592,7 +904,10 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
       <>
         <RepeatKindField state={state} owner={owner} node={node} />
         {problem && <p className="insp-note error">{problem}</p>}
-        <p className="insp-note faint">Repeats once for each row the entry shown holds, in its order, and shows nothing for an entry with none. Each element inside shows a field of each row: bind it in its content.</p>
+        <p className="insp-note faint">
+          Repeats once for each row the entry shown holds, in its order, and shows nothing for an entry with none. Each element inside shows
+          a field of each row: bind it in its content.
+        </p>
       </>
     );
   }
@@ -602,7 +917,8 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
     return (
       <>
         <p className="insp-note field-hint">
-          Repeats once for each entry the archive page shown lists: its share of the collection’s entries, page by page. Bind the elements inside to the entry’s fields.
+          Repeats once for each entry the archive page shown lists: its share of the collection’s entries, page by page. Bind the elements
+          inside to the entry’s fields.
         </p>
         <SourceJumps collection={loopCollection(state, owner, node)} from={section} />
       </>
@@ -613,7 +929,18 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
   const browse = (list as { browse?: unknown }).browse === true;
   const empty = typeof list.empty === 'string' ? list.empty : '';
   // Browsing and the message go with the query, which keeps them as it changes.
-  const send = (q: CollectionQuery, on: boolean, words: string, text = empty) => void applyOps([{ type: 'node.setRepeatSource', owner, nodeId: node.id, source: { $query: q as unknown as Record<string, unknown>, ...(on ? { browse: true as const } : {}), ...withEmpty(text) } }], words);
+  const send = (q: CollectionQuery, on: boolean, words: string, text = empty) =>
+    void applyOps(
+      [
+        {
+          type: 'node.setRepeatSource',
+          owner,
+          nodeId: node.id,
+          source: { $query: q as unknown as Record<string, unknown>, ...(on ? { browse: true as const } : {}), ...withEmpty(text) }
+        }
+      ],
+      words
+    );
   const collection = loopCollection(state, owner, node);
   return (
     <>
@@ -631,7 +958,16 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
         }
       />
       <EmptyMessageField value={empty} onCommit={(text) => send(query, browse, 'Change what the list says when nothing matches', text)} />
-      {collection && <ListBrowsing collection={collection} on={browse} what="entries" onChange={(on) => send(query, on, on ? 'Let visitors search, filter and sort the list' : 'Stop letting visitors search, filter and sort the list')} />}
+      {collection && (
+        <ListBrowsing
+          collection={collection}
+          on={browse}
+          what="entries"
+          onChange={(on) =>
+            send(query, on, on ? 'Let visitors search, filter and sort the list' : 'Stop letting visitors search, filter and sort the list')
+          }
+        />
+      )}
       {problem && <p className="insp-note error">{problem}</p>}
       <p className="insp-note faint">Each element inside shows a field of each entry: bind it in its Entry content.</p>
     </>
@@ -654,10 +990,17 @@ export function EntrySourceNote({ state, selection }: { state: ProjectState; sel
   return (
     <div className="cq-entry" data-entry={at.entry.id}>
       <p className="muted insp-note">
-        From “{title}” in {name}. {synced ? `${name} is synced from its source, so the entry is changed there.` : 'Its words and pictures are changed in the entry, and every list showing it follows.'}
+        From “{title}” in {name}.{' '}
+        {synced
+          ? `${name} is synced from its source, so the entry is changed there.`
+          : 'Its words and pictures are changed in the entry, and every list showing it follows.'}
       </p>
       {offered && (
-        <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => void openEntryFrom(at, { section: sectionOf(state, selection), item: selection })}>
+        <button
+          type="button"
+          className="btn btn-sm insp-inline-btn"
+          onClick={() => void openEntryFrom(at, { section: sectionOf(state, selection), item: selection })}
+        >
           {synced ? 'View' : 'Edit'} {title}
         </button>
       )}
@@ -676,13 +1019,18 @@ export function SectionSources({ state, owner, node }: { state: ProjectState; ow
   if (node.kind === 'repeat' && isCollectionLoop(node)) {
     const collection = loopCollection(state, owner, node);
     const list = node.list as Record<string, unknown>;
-    if (collection) shows.push({ key: node.id, collection, ...(Object.hasOwn(list, '$query') ? { query: list.$query as CollectionQuery } : {}) });
+    if (collection)
+      shows.push({ key: node.id, collection, ...(Object.hasOwn(list, '$query') ? { query: list.$query as CollectionQuery } : {}) });
   } else if (node.kind === 'instance') {
     const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     for (const { prop, collection } of sectionSources(state, owner, node)) {
       const connection = normalizeConnection(node.listSources![prop]);
       const schema = def?.properties[prop];
-      shows.push({ key: prop, collection, ...(connection ? { query: connection.query, max: schema?.type === 'list' ? listCap(schema, connection) : undefined } : {}) });
+      shows.push({
+        key: prop,
+        collection,
+        ...(connection ? { query: connection.query, max: schema?.type === 'list' ? listCap(schema, connection) : undefined } : {})
+      });
     }
   }
   if (!shows.length) return null;

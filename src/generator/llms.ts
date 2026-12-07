@@ -35,7 +35,11 @@ export type ListedSubject = SeoSubject | ArchiveSubject;
 
 /** A listed document as the listing names it: "page\n{id}", "entry\n{collection}\n{entry}" or "archive\n{collection}". */
 export const subjectKey = (s: ListedSubject) =>
-  s.kind === 'page' ? `page\n${s.pageId}` : s.kind === 'entry' ? `entry\n${s.collectionId}\n${s.entryId}` : `archive\n${s.collectionId}${s.term || s.page > 1 ? `\n${s.term?.taxonomy}\n${s.term?.id}\n${s.page}` : ''}`;
+  s.kind === 'page'
+    ? `page\n${s.pageId}`
+    : s.kind === 'entry'
+      ? `entry\n${s.collectionId}\n${s.entryId}`
+      : `archive\n${s.collectionId}${s.term || s.page > 1 ? `\n${s.term?.taxonomy}\n${s.term?.id}\n${s.page}` : ''}`;
 
 /** A document agents are told of: what its page says of itself, and where it is. */
 type ListedDocument = Omit<EffectiveSeo, 'subject'> & { subject: ListedSubject };
@@ -168,7 +172,8 @@ function listedDescription(state: ProjectState, subject: ListedSubject): string 
 /** The name a document is listed by: a page's title, an entry's own title; its address when it has none. */
 function titleOf(state: ProjectState, subject: ListedSubject, route: string): string {
   if (subject.kind === 'archive') return oneLine(archiveWords(state, subject).heading) || route;
-  const title = subject.kind === 'page' ? state.pages[subject.pageId]?.title : state.collections[subject.collectionId]?.entries[subject.entryId]?.title;
+  const title =
+    subject.kind === 'page' ? state.pages[subject.pageId]?.title : state.collections[subject.collectionId]?.entries[subject.entryId]?.title;
   return oneLine(title) || route;
 }
 
@@ -191,20 +196,27 @@ function heading(state: ProjectState, typed?: string): string[] {
 export function generateLlmsTxt(state: ProjectState, opts: { summary?: string } = {}): string {
   const { llmsFull, markdownMirrors } = agentDiscovery(state.site);
   const lines = heading(state, opts.summary);
-  if (llmsFull) lines.push('', `The full text of every page and post listed here is in [${LLMS_FULL_FILE}](${siteHref(state, '/', `/${LLMS_FULL_FILE}`)}).`);
+  if (llmsFull)
+    lines.push(
+      '',
+      `The full text of every page and post listed here is in [${LLMS_FULL_FILE}](${siteHref(state, '/', `/${LLMS_FULL_FILE}`)}).`
+    );
   // Pages, then each collection's entries: told apart by what they are, whatever a collection is called.
   const groups = new Map<string, { name: string; items: string[] }>();
   for (const d of listedRoutes(state)) {
     const key = d.subject.kind === 'entry' ? `entry\n${d.subject.collectionId}` : 'page';
     let group = groups.get(key);
     if (!group) {
-      const name = d.subject.kind !== 'entry' ? 'Pages' : oneLine(state.collections[d.subject.collectionId]?.settings.name) || d.subject.collectionId;
+      const name =
+        d.subject.kind !== 'entry' ? 'Pages' : oneLine(state.collections[d.subject.collectionId]?.settings.name) || d.subject.collectionId;
       group = { name, items: [] };
       groups.set(key, group);
     }
     const href = siteHref(state, '/', markdownMirrors ? markdownMirrorRoute(d.route) : d.route);
     const description = listedDescription(state, d.subject);
-    group.items.push(`- [${inlineMarkdown(titleOf(state, d.subject, d.route))}](${href})${description ? `: ${inlineMarkdown(description)}` : ''}`);
+    group.items.push(
+      `- [${inlineMarkdown(titleOf(state, d.subject, d.route))}](${href})${description ? `: ${inlineMarkdown(description)}` : ''}`
+    );
   }
   for (const { name, items } of groups.values()) lines.push('', `## ${inlineMarkdown(name)}`, '', ...items);
   return lines.join('\n') + '\n';
@@ -244,7 +256,11 @@ export function documentMarkdown(state: ProjectState, subject: ListedSubject, fr
   else {
     const collection = state.collections[subject.collectionId];
     const entry = collection.entries[subject.entryId];
-    if (isCalendarDate(entry.publishedAt)) lines.push('', `Published: ${entry.publishedAt}${isCalendarDate(entry.updatedAt) && entry.updatedAt !== entry.publishedAt ? ` · Updated: ${entry.updatedAt}` : ''}`);
+    if (isCalendarDate(entry.publishedAt))
+      lines.push(
+        '',
+        `Published: ${entry.publishedAt}${isCalendarDate(entry.updatedAt) && entry.updatedAt !== entry.publishedAt ? ` · Updated: ${entry.updatedAt}` : ''}`
+      );
     // What its page shows on the website: its collection's layout read for it, with its fields, its byline and
     // groupings, and its text where the layout places it. Read in the published projection, so a field naming a draft
     // entry shows nothing of it. The tree itself, as entryArticle makes it, so its feeds know which entry's page it is.
@@ -252,7 +268,10 @@ export function documentMarkdown(state: ProjectState, subject: ListedSubject, fr
     // which entries are drafts: one shared with the documents before it would leave those reads to the first of them.
     const live = isTracked(state) ? publishedState(state) : publishedOnce(state);
     const shown = live.collections[subject.collectionId];
-    body = pageMarkdown({ ...ctx, state: live }, entryArticle(live, shown, shown.entries[subject.entryId], { body: true }), { kind: 'template', id: subject.collectionId });
+    body = pageMarkdown({ ...ctx, state: live }, entryArticle(live, shown, shown.entries[subject.entryId], { body: true }), {
+      kind: 'template',
+      id: subject.collectionId
+    });
   }
   if (body) lines.push('', body);
   return lines.join('\n') + '\n';
@@ -267,7 +286,10 @@ function archiveMarkdown(state: ProjectState, ctx: MarkdownContext, subject: Arc
   const blocks: string[] = [];
   if (hasArchiveLayout(collection.settings)) {
     // The layout is a tree of sections like a page's, written the same way; the loops over the entries it repeats are the list below.
-    const text = pageMarkdown(ctx, { ...(collection.settings.archiveTemplate as object), id: `archive:${subject.collectionId}` } as unknown as PageDoc);
+    const text = pageMarkdown(ctx, {
+      ...(collection.settings.archiveTemplate as object),
+      id: `archive:${subject.collectionId}`
+    } as unknown as PageDoc);
     if (text) blocks.push(text);
   }
   const page = archivePages(state).find((a) => a.route === subject.route);
@@ -278,7 +300,9 @@ function archiveMarkdown(state: ProjectState, ctx: MarkdownContext, subject: Arc
     if (!entry || !route || !ctx.listedEntry(subject.collectionId, id)) continue;
     const listed: ListedSubject = { kind: 'entry', collectionId: subject.collectionId, entryId: id };
     const description = listedDescription(state, listed);
-    items.push(`- [${inlineMarkdown(titleOf(state, listed, route))}](${ctx.href(state.site.markdownMirrors === true ? markdownMirrorRoute(route) : route)})${description ? `: ${inlineMarkdown(description)}` : ''}`);
+    items.push(
+      `- [${inlineMarkdown(titleOf(state, listed, route))}](${ctx.href(state.site.markdownMirrors === true ? markdownMirrorRoute(route) : route)})${description ? `: ${inlineMarkdown(description)}` : ''}`
+    );
   }
   if (items.length) blocks.push(items.join('\n'));
   return blocks.join('\n\n');
@@ -288,12 +312,20 @@ function archiveMarkdown(state: ProjectState, ctx: MarkdownContext, subject: Arc
  * Every discovery file the site's settings ask for, by project path, made through `file` (generateProject's, which
  * reuses a file whose inputs are unchanged). `state` is the plain state of the run.
  */
-export function addDiscoveryFiles(state: ProjectState, files: Map<string, string>, file: (key: string, make: (state: ProjectState) => string) => string): void {
+export function addDiscoveryFiles(
+  state: ProjectState,
+  files: Map<string, string>,
+  file: (key: string, make: (state: ProjectState) => string) => string
+): void {
   // A site hidden from search engines as a whole tells AI agents of none of its documents, so it has none of these files.
   if (siteNoindex(state.site)) return;
   const settings = agentDiscovery(state.site);
   // The index reads which documents are listed (worked out once per state) and their titles and descriptions alone.
-  if (settings.llmsTxt) files.set('static/llms.txt', file('llms.txt', (s) => generateLlmsTxt(s)));
+  if (settings.llmsTxt)
+    files.set(
+      'static/llms.txt',
+      file('llms.txt', (s) => generateLlmsTxt(s))
+    );
   if (!settings.markdownMirrors && !settings.llmsFull) return;
   // With a public URL every file writes the same links, so a document's copy and its part of the full text are one.
   const shared = !!publicUrl(state.site);

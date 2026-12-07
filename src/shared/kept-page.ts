@@ -58,7 +58,13 @@ export function readKeptFrame(v: unknown): KeptFrame | null {
   if (typeof f.pageId !== 'string' || !f.pageId || f.pageId.length > 200) return null;
   if (typeof f.route !== 'string' || !f.route.startsWith('/') || f.route.startsWith('//') || f.route.length > 2000) return null;
   if (!finite(f.width, 200, 4000) || !Number.isInteger(f.width) || !finite(f.height, 100, 8000) || !Number.isInteger(f.height)) return null;
-  if (!finite(f.scale, 0.1, 8) || !finite(f.dpr, 0.5, 8) || !finite(f.scale / f.dpr, 0.05, 4) || (f.scheme !== 'light' && f.scheme !== 'dark')) return null;
+  if (
+    !finite(f.scale, 0.1, 8) ||
+    !finite(f.dpr, 0.5, 8) ||
+    !finite(f.scale / f.dpr, 0.05, 4) ||
+    (f.scheme !== 'light' && f.scheme !== 'dark')
+  )
+    return null;
   if (Math.round(f.width * f.scale) * Math.round(f.height * f.scale) > KEPT_MAX_PIXELS) return null;
   return { pageId: f.pageId, route: f.route, width: f.width, height: f.height, scale: f.scale, dpr: f.dpr, scheme: f.scheme };
 }
@@ -69,7 +75,13 @@ export function readKeptPageInfo(v: unknown): KeptPageInfo | null {
   if (!frame) return null;
   const k = v as Record<string, unknown>;
   if (typeof k.token !== 'string' || !/^[0-9a-f]{64}$/.test(k.token)) return null;
-  if (!finite(k.pixelWidth, 1, 32768) || !Number.isInteger(k.pixelWidth) || !finite(k.pixelHeight, 1, 32768) || !Number.isInteger(k.pixelHeight)) return null;
+  if (
+    !finite(k.pixelWidth, 1, 32768) ||
+    !Number.isInteger(k.pixelWidth) ||
+    !finite(k.pixelHeight, 1, 32768) ||
+    !Number.isInteger(k.pixelHeight)
+  )
+    return null;
   if (k.pixelWidth * k.pixelHeight > KEPT_MAX_PIXELS) return null;
   const place = readKeptPlace(k.place);
   return { ...frame, token: k.token, pixelWidth: k.pixelWidth, pixelHeight: k.pixelHeight, ...(place ? { place } : {}) };
@@ -84,7 +96,15 @@ export function readKeptPlace(v: unknown): KeptPlace | null {
 
 /** Whether two frames are the same frame: the same page, at the same address, size, pixel ratio and scheme. */
 export function sameKeptFrame(a: KeptFrame, b: KeptFrame): boolean {
-  return a.pageId === b.pageId && a.route === b.route && a.width === b.width && a.height === b.height && Math.abs(a.scale / b.scale - 1) < 0.001 && Math.abs(a.dpr / b.dpr - 1) < 0.001 && a.scheme === b.scheme;
+  return (
+    a.pageId === b.pageId &&
+    a.route === b.route &&
+    a.width === b.width &&
+    a.height === b.height &&
+    Math.abs(a.scale / b.scale - 1) < 0.001 &&
+    Math.abs(a.dpr / b.dpr - 1) < 0.001 &&
+    a.scheme === b.scheme
+  );
 }
 
 /**

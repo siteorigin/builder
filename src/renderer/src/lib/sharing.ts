@@ -63,12 +63,17 @@ export function sharingView(state: ProjectState, page: PageDoc): SharingView {
   let imageNote: string;
   let imageStatus: string | null = null;
   if (own) {
-    if (!shared.image) imageStatus = notPicture(shared.imageId) ? 'The chosen file is not an image' : 'The chosen image is no longer in Assets';
+    if (!shared.image)
+      imageStatus = notPicture(shared.imageId) ? 'The chosen file is not an image' : 'The chosen image is no longer in Assets';
     imageNote = shared.image
       ? 'Shown in link previews, and on this page’s card in page lists that follow it.'
       : `${notPicture(shared.imageId) ? 'The file chosen for this page is not an image' : 'The image chosen for this page is no longer in Assets'}, so a shared link to it shows no picture. Choose another image, or ${siteHas ? 'return to the site’s image' : 'remove it'}.`;
   } else if (shared.source === 'site') {
-    imageStatus = shared.image ? 'Using the site’s sharing image' : notPicture(shared.imageId) ? 'The site’s sharing image is not an image' : 'The site’s sharing image is no longer in Assets';
+    imageStatus = shared.image
+      ? 'Using the site’s sharing image'
+      : notPicture(shared.imageId)
+        ? 'The site’s sharing image is not an image'
+        : 'The site’s sharing image is no longer in Assets';
     imageNote = shared.image
       ? 'Shown in link previews, and on this page’s card in page lists that follow it. Choose an image to use a different one for this page.'
       : `${notPicture(shared.imageId) ? 'The site’s sharing image is not an image' : 'The site’s sharing image is no longer in Assets'}, so a shared link to this page shows no picture. Choose one for this page, or another one in Site details.`;
@@ -89,7 +94,9 @@ export function sharingView(state: ProjectState, page: PageDoc): SharingView {
     },
     imageNote,
     imageStatus,
-    addressNote: base ? null : 'The site has no usable public URL yet, so the exported site writes no page or image addresses into its sharing tags. Set the Public URL in Site details.'
+    addressNote: base
+      ? null
+      : 'The site has no usable public URL yet, so the exported site writes no page or image addresses into its sharing tags. Set the Public URL in Site details.'
   };
 }
 
@@ -103,8 +110,11 @@ export function seoSummary(seo: PageSeo | EntrySeo | undefined): string | undefi
   const own: PageSeo | EntrySeo = seo && typeof seo === 'object' ? seo : {};
   const noindex = !!own.noindex;
   const siteSearch = !!own.searchHidden;
-  const hidden = noindex && siteSearch ? 'Hidden from all search' : noindex ? 'Not in search engines' : siteSearch ? 'Not in site search' : undefined;
-  const parts = [own.socialImage ? 'Own sharing image' : undefined, own.canonical ? 'Own canonical URL' : undefined, hidden].filter(Boolean);
+  const hidden =
+    noindex && siteSearch ? 'Hidden from all search' : noindex ? 'Not in search engines' : siteSearch ? 'Not in site search' : undefined;
+  const parts = [own.socialImage ? 'Own sharing image' : undefined, own.canonical ? 'Own canonical URL' : undefined, hidden].filter(
+    Boolean
+  );
   return parts.length ? parts.join(' · ') : undefined;
 }
 
@@ -119,10 +129,17 @@ export function entrySeoSummary(state: ProjectState, collectionId: string, entry
   const meta = entryMetadata(state, collectionId, entry.id);
   const noindex = !!own.noindex;
   const siteSearch = !!own.searchHidden;
-  const hidden = noindex && siteSearch ? 'Hidden from all search' : noindex ? 'Not in search engines' : siteSearch ? 'Not in site search' : undefined;
+  const hidden =
+    noindex && siteSearch ? 'Hidden from all search' : noindex ? 'Not in search engines' : siteSearch ? 'Not in site search' : undefined;
   const ownText = (v: unknown) => typeof v === 'string' && !!v.trim();
   const words = ownText(own.title) || ownText(own.description) ? 'Own search text' : 'Default search text';
   const source = meta?.imageSource ?? 'none';
-  const image = !meta?.image ? 'No sharing image' : source === 'own' ? 'Own sharing image' : source === 'featured' ? 'Shared with its featured image' : 'Site’s sharing image';
+  const image = !meta?.image
+    ? 'No sharing image'
+    : source === 'own'
+      ? 'Own sharing image'
+      : source === 'featured'
+        ? 'Shared with its featured image'
+        : 'Site’s sharing image';
   return [hidden, storedCanonical(own.canonical) ? 'Own canonical URL' : undefined, words, image].filter(Boolean).join(' · ');
 }

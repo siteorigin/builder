@@ -13,7 +13,15 @@ import { passwordProtected } from '@shared/site-visibility';
 import { api, useStore } from '../store';
 import { HostLink } from './HostPanelParts';
 
-export function PublishVisitorAccess({ binding, disabled, published }: { binding: HostingBinding; disabled: boolean; /** The last publish's result shown: asked again when it changes. */ published?: string }) {
+export function PublishVisitorAccess({
+  binding,
+  disabled,
+  published
+}: {
+  binding: HostingBinding;
+  disabled: boolean;
+  /** The last publish's result shown: asked again when it changes. */ published?: string;
+}) {
   const protectedSite = useStore((s) => passwordProtected(s.snapshot?.state.site));
   const [access, setAccess] = useState<HostingVisitorAccess | null>(null);
   // Check again: asked once more, the warning kept until the answer.
@@ -42,12 +50,23 @@ export function PublishVisitorAccess({ binding, disabled, published }: { binding
       <p className="publish-host-unverified">
         <TriangleAlert aria-hidden />
         <span>
-          <strong>Only members of your {host} team can see {binding.siteName}.</strong> Visitors get {host}’s sign-in page instead of the website. Make it public at {host}: in the site’s Who can see it settings, set Project visibility to public.
+          <strong>
+            Only members of your {host} team can see {binding.siteName}.
+          </strong>{' '}
+          Visitors get {host}’s sign-in page instead of the website. Make it public at {host}: in the site’s Who can see it settings, set
+          Project visibility to public.
         </span>
       </p>
       <div className="host-connect-links">
-        {binding.provider === 'netlify' && <HostLink url={netlifyVisibilityUrl(binding.siteName)}>Open its visibility settings at Netlify</HostLink>}
-        <button type="button" className="btn" aria-disabled={disabled || checking || undefined} onClick={() => !disabled && !checking && setAsks((n) => n + 1)}>
+        {binding.provider === 'netlify' && (
+          <HostLink url={netlifyVisibilityUrl(binding.siteName)}>Open its visibility settings at Netlify</HostLink>
+        )}
+        <button
+          type="button"
+          className="btn"
+          aria-disabled={disabled || checking || undefined}
+          onClick={() => !disabled && !checking && setAsks((n) => n + 1)}
+        >
           {checking ? 'Checking…' : 'Check again'}
         </button>
       </div>

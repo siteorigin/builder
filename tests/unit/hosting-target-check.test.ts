@@ -8,7 +8,8 @@ import { HostingError, HostingUnreachable, type HostingProviderAdapter } from '.
 import { checkTarget, TARGET_CHECK_MS } from '../../src/main/hosting/target-check';
 
 const target = { accountId: 'acc', kind: 'site' as const, siteId: 'site-1' };
-const adapterWith = (check?: HostingProviderAdapter['checkTarget']) => ({ id: 'netlify', capabilities: { targets: {} }, ...(check ? { checkTarget: check } : {}) }) as unknown as HostingProviderAdapter;
+const adapterWith = (check?: HostingProviderAdapter['checkTarget']) =>
+  ({ id: 'netlify', capabilities: { targets: {} }, ...(check ? { checkTarget: check } : {}) }) as unknown as HostingProviderAdapter;
 
 afterEach(() => vi.useRealTimers());
 
@@ -16,15 +17,57 @@ describe('checking the target before a publish builds', () => {
   it('stops only on the host being unreachable, refusing the token, or having no such target', async () => {
     const live = new AbortController().signal;
     const offline = new HostingUnreachable('Netlify could not be reached.');
-    expect(await checkTarget(adapterWith(async () => Promise.reject(offline)), 'tok', target, live)).toBe(offline);
+    expect(
+      await checkTarget(
+        adapterWith(async () => Promise.reject(offline)),
+        'tok',
+        target,
+        live
+      )
+    ).toBe(offline);
     const refused = new HostingError('auth-rejected', 'Refused.');
-    expect(await checkTarget(adapterWith(async () => Promise.reject(refused)), 'tok', target, live)).toBe(refused);
+    expect(
+      await checkTarget(
+        adapterWith(async () => Promise.reject(refused)),
+        'tok',
+        target,
+        live
+      )
+    ).toBe(refused);
     const gone = new HostingError('not-found', 'Gone.');
-    expect(await checkTarget(adapterWith(async () => Promise.reject(gone)), 'tok', target, live)).toBe(gone);
+    expect(
+      await checkTarget(
+        adapterWith(async () => Promise.reject(gone)),
+        'tok',
+        target,
+        live
+      )
+    ).toBe(gone);
     // Anything else decides nothing: a busy host, a plain failure, an error that only looks like a refusal.
-    expect(await checkTarget(adapterWith(async () => Promise.reject(new HostingError('failed', 'Busy.'))), 'tok', target, live)).toBeNull();
-    expect(await checkTarget(adapterWith(async () => Promise.reject(Object.assign(new Error('x'), { code: 'auth-rejected' }))), 'tok', target, live)).toBeNull();
-    expect(await checkTarget(adapterWith(async () => undefined), 'tok', target, live)).toBeNull();
+    expect(
+      await checkTarget(
+        adapterWith(async () => Promise.reject(new HostingError('failed', 'Busy.'))),
+        'tok',
+        target,
+        live
+      )
+    ).toBeNull();
+    expect(
+      await checkTarget(
+        adapterWith(async () => Promise.reject(Object.assign(new Error('x'), { code: 'auth-rejected' }))),
+        'tok',
+        target,
+        live
+      )
+    ).toBeNull();
+    expect(
+      await checkTarget(
+        adapterWith(async () => undefined),
+        'tok',
+        target,
+        live
+      )
+    ).toBeNull();
     // An adapter without a check, and a publish already called off, ask nothing.
     expect(await checkTarget(adapterWith(), 'tok', target, live)).toBeNull();
     const asked = vi.fn(async () => undefined);
@@ -69,7 +112,15 @@ describe('checking the target before a publish builds', () => {
 
   it('clears its timer once the host answers, and calls the host off with the publish', async () => {
     vi.useFakeTimers();
-    expect(await checkTarget(adapterWith(async () => undefined), 'tok', target, new AbortController().signal, 1000)).toBeNull();
+    expect(
+      await checkTarget(
+        adapterWith(async () => undefined),
+        'tok',
+        target,
+        new AbortController().signal,
+        1000
+      )
+    ).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
 
     let signal!: AbortSignal;

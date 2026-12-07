@@ -40,7 +40,9 @@ export const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatM
       {typeof m.text === 'string' ? <MentionedText text={m.text} /> : ''}
       {images.length > 0 && <ImageChips images={images} label="Attached images and documents" />}
       {files.length > 0 && <TextFileChips files={files} label="Attached text files" />}
-      {m.context?.copiedComponent && typeof m.context.copiedComponent.label === 'string' && <CopiedComponentChip copy={m.context.copiedComponent} />}
+      {m.context?.copiedComponent && typeof m.context.copiedComponent.label === 'string' && (
+        <CopiedComponentChip copy={m.context.copiedComponent} />
+      )}
       {caption && <span className={repeated ? 'sr-only' : 'ctx'}>{repeated ? ` (${caption})` : caption}</span>}
     </div>
   );
@@ -141,7 +143,20 @@ export const AssistantMessage = memo(function AssistantMessage({
         </Reply>
       )}
       {r && !reply && (
-        <ResultCard m={m} recipient={modelLine ? null : recipient} undoable={undoable} reviewEntry={reviewEntry} latest={latest} canCompose={canCompose} onUndo={onUndo} onReview={onReview} onContinue={onContinue && (() => onContinue(m.id))} onRetry={onRetry && (() => onRetry(m.id))} continueNote={continueNote} continueLabel={continueLabel}>
+        <ResultCard
+          m={m}
+          recipient={modelLine ? null : recipient}
+          undoable={undoable}
+          reviewEntry={reviewEntry}
+          latest={latest}
+          canCompose={canCompose}
+          onUndo={onUndo}
+          onReview={onReview}
+          onContinue={onContinue && (() => onContinue(m.id))}
+          onRetry={onRetry && (() => onRetry(m.id))}
+          continueNote={continueNote}
+          continueLabel={continueLabel}
+        >
           {answers.length > 0 ? answers : null}
         </ResultCard>
       )}

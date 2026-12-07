@@ -9,7 +9,17 @@ import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
-import { SCHEMA_VERSION, type AssetRecord, type ComponentDefinition, type HandoverPublication, type NodeTree, type PageDoc, type ProjectManifest, type ProjectState, type SourceDoc } from '@shared/types';
+import {
+  SCHEMA_VERSION,
+  type AssetRecord,
+  type ComponentDefinition,
+  type HandoverPublication,
+  type NodeTree,
+  type PageDoc,
+  type ProjectManifest,
+  type ProjectState,
+  type SourceDoc
+} from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { audioFormat } from '@shared/audio-files';
 import { audioAssetId, audioAssetPath } from '@shared/audio';
@@ -21,12 +31,30 @@ import { themeSamples } from '@catalogue/starters';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { findTheme, getTheme, installedThemeRequirement, listThemes, notShipped } from '@catalogue/index';
 import { codeNeeds } from '@engine/definitions';
-import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage, largeFileMessage } from '@pipeline/validate';
+import {
+  definitionsRenderedBy,
+  formNameClashMessage,
+  runtimeFontDiagnostics,
+  validateState,
+  pixelLimitMessage,
+  largeFileMessage
+} from '@pipeline/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@pipeline/apply';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { displayName, pageShell, shellFor, templateTrees } from '@engine/tree';
-import { describeDraftLink, draftTarget, emptySections, netlifyFormClashes, publicationIds, publicationPlan, shownArchiveLayouts, unlinkedButtons, unlinkedMenuLinks, blankPages } from '@generator/checks';
+import {
+  describeDraftLink,
+  draftTarget,
+  emptySections,
+  netlifyFormClashes,
+  publicationIds,
+  publicationPlan,
+  shownArchiveLayouts,
+  unlinkedButtons,
+  unlinkedMenuLinks,
+  blankPages
+} from '@generator/checks';
 import { archivePages } from '@shared/archives';
 import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
@@ -35,7 +63,21 @@ import { PASSWORD_CONFIG_FILE } from './password-gate';
 import { searchProvider } from '@shared/site-search';
 import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover, type HandoverHost } from './handover';
 import { HANDOVER_MARKER } from './project/handover-marker';
-import { BROWSE_DATA_PREFIX, FONTS_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, pageAlternates, redirectFile } from '@generator/index';
+import {
+  BROWSE_DATA_PREFIX,
+  FONTS_DIR,
+  RUNTIME_DIR,
+  SERVER_HOOK_FILE,
+  SITE_HANDLE,
+  SITE_HANDLE_FILE,
+  SITE_HANDLE_USAGE,
+  webMcpFormFile,
+  draftOnlyComponents,
+  generateProject,
+  generateServerHook,
+  pageAlternates,
+  redirectFile
+} from '@generator/index';
 import { siteEntries, isDraftEntry } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
@@ -46,7 +88,16 @@ import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
 import type { HostingProviderId } from '@shared/hosting';
-import { generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE, HTACCESS_FILE, IMMUTABLE_CACHE_CONTROL, tunesCachingOnly, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import {
+  generateHostRedirects,
+  generateHtaccess,
+  generateVercelConfig,
+  HOST_REDIRECTS_FILE,
+  HTACCESS_FILE,
+  IMMUTABLE_CACHE_CONTROL,
+  tunesCachingOnly,
+  VERCEL_CONFIG_FILE
+} from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { readDeclaredEnvNames } from './project/endpoint-env';
@@ -109,14 +160,25 @@ async function readSettingsFile(path: string): Promise<string | null | typeof UN
 /** JSON with every object's keys sorted, so two documents that say the same compare equal. */
 function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
-  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`).join(',')}}`;
+  if (v && typeof v === 'object')
+    return `{${Object.keys(v)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
   return JSON.stringify(v);
 }
 import { withoutCodeMarkers } from './codecheck';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { errorChain, UNBUNDLED_PACKAGE } from '../runtime/build-diagnostics';
 import { conflictCopyOf } from '../runtime/policy';
-import { layoutForRoute, pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
+import {
+  layoutForRoute,
+  pageTitle,
+  readBuildFailure,
+  type BuildFailureContext,
+  type BuildReport,
+  type ExplainedBuild
+} from './build-failure';
 import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
 import { cleanMedia, mediaMetadata, MEDIA_NAME, sniffMediaType } from './project/media-metadata';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
@@ -124,7 +186,15 @@ import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type ExportNotesChoice, type MissingAssetFiles } from '@shared/api';
+import {
+  BUILD_FAILED_UNPLACED,
+  type EditorDestination,
+  type ExportCheckedPage,
+  type ExportLayoutTarget,
+  type ExportNote,
+  type ExportNotesChoice,
+  type MissingAssetFiles
+} from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { decodeEntities } from '@shared/html-entities';
 import { siteMount } from '@shared/crawler-policy';
@@ -142,7 +212,6 @@ const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'buil
  */
 const excludedTop = (name: string | null) => name !== null && (EXCLUDE_TOP.has(name) || name.toLowerCase() === '.siteorigin');
 
-
 /**
  * Copy the project's source from `src` to `dest`. The project brief (#518) and to-do list (#1927) are private to the
  * project and are left out unless `keepPrivate` says the copy is the project itself (Duplicate project): an editable
@@ -157,7 +226,8 @@ export async function copyProjectSource(src: string, dest: string, opts: { keepP
     // A folder is never the brief or the list, whatever its name.
     if (!opts.keepPrivate && !e.isDirectory() && isPrivateProjectFile(src, p)) return false;
     // An editable export takes the note itself, never a stale copy of it left beside it.
-    if (!opts.keepPrivate && !e.isDirectory() && isHandoverNote(src, p) && !(opts.handover && isCanonicalHandoverNote(src, p))) return false;
+    if (!opts.keepPrivate && !e.isDirectory() && isHandoverNote(src, p) && !(opts.handover && isCanonicalHandoverNote(src, p)))
+      return false;
     // Sources' settings are written from the project's own (writeExportedSources), never copied as the folder has them.
     return !isSourcesFolder(src, p);
   });
@@ -232,7 +302,13 @@ export async function copyTree(src: string, dest: string, kept: (p: string, e: E
   else await existingFolder(dest);
   for (const r of dirs) {
     const to = join(dest, r);
-    if (await fs.mkdir(to).then(() => true, (e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? false : Promise.reject(e)))) made.add(r);
+    if (
+      await fs.mkdir(to).then(
+        () => true,
+        (e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? false : Promise.reject(e))
+      )
+    )
+      made.add(r);
     else await existingFolder(to);
   }
   await inBatches(files, async (r) => {
@@ -276,7 +352,8 @@ export async function copyFresh(from: string, to: string) {
  * of the project's own (`client-brief.json`, `brief-data.json`) is not one. Without case: on a case-insensitive disk, another spelling
  * is the same file.
  */
-const BRIEF_COPY_RE = /^siteorigin\/(?:[.#~$_]|copy (?:\(\d+\) )?of )*brief(?=[. (#~_\d]|-(?:\d|copy|backup|old))[^/]*\.json(?![a-z])[^/]*$/i;
+const BRIEF_COPY_RE =
+  /^siteorigin\/(?:[.#~$_]|copy (?:\(\d+\) )?of )*brief(?=[. (#~_\d]|-(?:\d|copy|backup|old))[^/]*\.json(?![a-z])[^/]*$/i;
 
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
@@ -380,12 +457,14 @@ export async function exportedSourcesProblem(dir: string, state: ProjectState, v
     // and never goes out (the copy is written from the project's own).
     const code = mine?.converter ? await readSettingsFile(join(dir, 'siteorigin', 'sources', d, CONVERTER_FILE)) : null;
     const sameCode = code !== UNREADABLE && code === (mine?.converter?.code ?? null);
-    if (disk !== UNREADABLE && same(disk, mine && storedSourceDoc(mine)) && !sameCode && isSourceId(d)) return `${converterDocPath(d)} was changed outside SiteOrigin Builder. Open the project again to load it, or put it back, then export again.`;
+    if (disk !== UNREADABLE && same(disk, mine && storedSourceDoc(mine)) && !sameCode && isSourceId(d))
+      return `${converterDocPath(d)} was changed outside SiteOrigin Builder. Open the project again to load it, or put it back, then export again.`;
     if (disk !== UNREADABLE && same(disk, mine && storedSourceDoc(mine)) && sameCode) continue;
     // Named only when it is a source's own name: a folder may be called anything, a credential included.
     return `${isSourceId(d) ? sourceDocPath(d) : 'An external source’s settings'} ${isSourceId(d) ? 'was' : 'were'} changed outside SiteOrigin Builder. Open the project again to load ${isSourceId(d) ? 'it' : 'them'}, or put ${isSourceId(d) ? 'it' : 'them'} back, then export again.`;
   }
-  if (holdsSecretValue(JSON.stringify(held), values)) return 'An external source’s settings hold one of your secrets. Take it out of the source’s settings, then export again.';
+  if (holdsSecretValue(JSON.stringify(held), values))
+    return 'An external source’s settings hold one of your secrets. Take it out of the source’s settings, then export again.';
   return null;
 }
 
@@ -404,7 +483,14 @@ export function inProjectSource(root: string, p: string): boolean {
 function inGeneratedEnv(parts: string[]): boolean {
   // Only what holds values: env/config.js, env/service-worker.js (the public ones, #3041) and env/private/, never anything
   // else a project keeps in such a folder.
-  return parts.some((part, i) => part.toLowerCase() === 'generated' && /^(dev|build)$/i.test(parts[i + 1] ?? '') && parts[i + 2]?.toLowerCase() === 'env' && ((/^(config|service-worker)\.js$/i.test(parts[i + 3] ?? '') && parts.length === i + 4) || (parts[i + 3]?.toLowerCase() === 'private' && parts.length > i + 4)));
+  return parts.some(
+    (part, i) =>
+      part.toLowerCase() === 'generated' &&
+      /^(dev|build)$/i.test(parts[i + 1] ?? '') &&
+      parts[i + 2]?.toLowerCase() === 'env' &&
+      ((/^(config|service-worker)\.js$/i.test(parts[i + 3] ?? '') && parts.length === i + 4) ||
+        (parts[i + 3]?.toLowerCase() === 'private' && parts.length > i + 4))
+  );
 }
 
 /** Whether a path in `root` is part of its source by its name alone (inProjectSource, without looking at what it is). */
@@ -457,7 +543,8 @@ export function publishedGalleryFiles(state: ProjectState): Set<string> {
         const refs = listFieldReferences(f, e?.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined);
         for (const id of refs.pictures) {
           const a = asset(id);
-          if (a?.kind === 'image') for (const file of [a.file, ...(a.variants ?? []).map((v) => v.file)]) if (typeof file === 'string') out.add(file);
+          if (a?.kind === 'image')
+            for (const file of [a.file, ...(a.variants ?? []).map((v) => v.file)]) if (typeof file === 'string') out.add(file);
         }
         for (const id of refs.recordings) {
           const a = asset(id);
@@ -535,10 +622,21 @@ export async function leaveOutRetiredAssets(copy: string, state: ProjectState, o
   const sources = new Set<string>();
   for (const a of Object.values(state.assets.assets)) if (typeof a.edit?.source?.file === 'string') sources.add(a.edit.source.file);
   try {
-    const text = await fs.readFile(join(copy, 'siteorigin', 'assets.json'), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
-    const doc = text === null ? null : (JSON.parse(text) as { assets?: Record<string, { file?: unknown; variants?: Array<{ file?: unknown }>; edit?: { source?: { file?: unknown } } } | null> } | null);
+    const text = await fs
+      .readFile(join(copy, 'siteorigin', 'assets.json'), 'utf8')
+      .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+    const doc =
+      text === null
+        ? null
+        : (JSON.parse(text) as {
+            assets?: Record<
+              string,
+              { file?: unknown; variants?: Array<{ file?: unknown }>; edit?: { source?: { file?: unknown } } } | null
+            >;
+          } | null);
     for (const a of Object.values(doc?.assets ?? {})) {
-      for (const f of [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : [])]) if (typeof f === 'string') library.add(f);
+      for (const f of [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : [])])
+        if (typeof f === 'string') library.add(f);
       if (typeof a?.edit?.source?.file === 'string') sources.add(a.edit.source.file);
     }
   } catch {
@@ -546,7 +644,12 @@ export async function leaveOutRetiredAssets(copy: string, state: ProjectState, o
   }
   // Without case, as the disk may read paths: a record of `static/Assets/…` keeps its file wherever the folder is.
   const listed = new Set([...library, ...sources].map((f) => f.toLowerCase()));
-  const shared = new Set([...library].map((f) => f.toLowerCase()).filter((f) => /^static\/assets\/[^/]+$/.test(f) && IMPORTED_MEDIA_FILE.test(basename(f))).map((f) => importedToken(basename(f))));
+  const shared = new Set(
+    [...library]
+      .map((f) => f.toLowerCase())
+      .filter((f) => /^static\/assets\/[^/]+$/.test(f) && IMPORTED_MEDIA_FILE.test(basename(f)))
+      .map((f) => importedToken(basename(f)))
+  );
   const dir = join(copy, 'static', 'assets');
   const st = await fs.stat(dir).catch(() => null);
   if (!st?.isDirectory()) return [];
@@ -554,7 +657,14 @@ export async function leaveOutRetiredAssets(copy: string, state: ProjectState, o
   // into is opened while it is weighed, and closed again. Windows reports no such bits for a folder, nor needs them.
   const mode = st.mode & 0o7777;
   const closed = process.platform !== 'win32' && (mode & 0o700) !== 0o700;
-  if (closed && !(await fs.chmod(dir, mode | 0o700).then(() => true, () => false))) return [];
+  if (
+    closed &&
+    !(await fs.chmod(dir, mode | 0o700).then(
+      () => true,
+      () => false
+    ))
+  )
+    return [];
   try {
     return await leaveOutRetired(copy, dir, listed, shared, opts.authoring ?? true);
   } finally {
@@ -606,14 +716,22 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
       // website's build runs their converters.
       if (!authoring && rel.toLowerCase() === 'siteorigin' && e.name.toLowerCase() !== 'sources') continue;
       if (e.isDirectory()) await walk(child);
-      else if (e.isFile() && searched(e.name) && !media.has(child) && !documents.has(child) && child !== 'siteorigin/assets.json' && !isPrivateProjectFile(copy, join(copy, child))) await look(child);
+      else if (
+        e.isFile() &&
+        searched(e.name) &&
+        !media.has(child) &&
+        !documents.has(child) &&
+        child !== 'siteorigin/assets.json' &&
+        !isPrivateProjectFile(copy, join(copy, child))
+      )
+        await look(child);
     }
   };
   await walk('').catch(() => (unreadable = true));
   // A file that stays is read in turn for the files it names (a catalogue a page fetches, listing downloads), and so
   // on through what those name, until no more stay.
   const read = new Set<string>();
-  for (let more = true; more && !unreadable && !done; ) {
+  for (let more = true; more && !unreadable && !done;) {
     more = false;
     for (const rel of candidates)
       if (!read.has(rel) && kept(rel) && searched(basename(rel))) {
@@ -634,7 +752,7 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
 }
 
 /** Files the website build reads as text, searched for the asset file names they use. */
-const TEXT_FILE =/\.(svelte|svx|[cm]?[jt]sx?|css|s[ac]ss|less|styl|html?|json|webmanifest|xml|txt|svg|mdx?|csv|tsv|ya?ml|toml)$/i;
+const TEXT_FILE = /\.(svelte|svx|[cm]?[jt]sx?|css|s[ac]ss|less|styl|html?|json|webmanifest|xml|txt|svg|mdx?|csv|tsv|ya?ml|toml)$/i;
 
 /** Does `text` name `file` as a whole file name, so that `a-1234abcd.svg` is not found inside `ba-1234abcd.svg`? */
 export function namesFile(text: string, file: string): boolean {
@@ -655,17 +773,36 @@ export function namesFile(text: string, file: string): boolean {
  * the files of components only drafts place: the published pages never import those, so a picture only they name
  * stays out of the website with the drafts.
  */
-async function websiteFiles(project: string, state: ProjectState): Promise<{ files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string>; icons: ReadonlyMap<string, string> }> {
+async function websiteFiles(
+  project: string,
+  state: ProjectState
+): Promise<{
+  files: string[];
+  candidate: (rel: string) => boolean;
+  draftOnly: Set<string>;
+  browse: ReadonlySet<string>;
+  code: ReadonlySet<string>;
+  icons: ReadonlyMap<string, string>;
+}> {
   const library = libraryAssetFiles(state);
   const files = (await listFiles(project)).map((f) => f.split(sep).join('/'));
-  return { files, browse: browseIndexes(state), code: codeFiles(state), icons: svgIconFiles(state), draftOnly: new Set(draftOnlyComponents(state).map(defFile)), candidate: (rel: string) => rel.startsWith('static/assets/') && (library.has(rel) || IMPORTED_ASSET.test(rel.slice('static/assets/'.length))) };
+  return {
+    files,
+    browse: browseIndexes(state),
+    code: codeFiles(state),
+    icons: svgIconFiles(state),
+    draftOnly: new Set(draftOnlyComponents(state).map(defFile)),
+    candidate: (rel: string) =>
+      rel.startsWith('static/assets/') && (library.has(rel) || IMPORTED_ASSET.test(rel.slice('static/assets/'.length)))
+  };
 }
 
 /** The generated index of the pages Site search finds: the words pages show, which never load a file. */
 const SEARCH_INDEX = `${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`;
 
 /** The browse index of each collection whose index the website browses (generator/collection-browse.ts). */
-const browseIndexes = (state: ProjectState): ReadonlySet<string> => new Set(browsingCollections(state).map((id) => `${RUNTIME_DIR}/${browseIndexFile(id)}`));
+const browseIndexes = (state: ProjectState): ReadonlySet<string> =>
+  new Set(browsingCollections(state).map((id) => `${RUNTIME_DIR}/${browseIndexFile(id)}`));
 
 /**
  * A generated file without the declarations of what its browsed listings' controls read (generator/index.ts
@@ -680,7 +817,17 @@ const isBrowseData = (json: string): boolean => {
     const rows: unknown = JSON.parse(json);
     const fits = (r: unknown) => {
       const row = r as { id?: unknown; i?: unknown; text?: unknown; values?: unknown } | null;
-      return !!row && typeof row === 'object' && typeof row.id === 'string' && typeof row.i === 'number' && (row.text === undefined || typeof row.text === 'string') && !!row.values && typeof row.values === 'object' && !Array.isArray(row.values) && Object.keys(row).every((k) => k === 'id' || k === 'i' || k === 'text' || k === 'values');
+      return (
+        !!row &&
+        typeof row === 'object' &&
+        typeof row.id === 'string' &&
+        typeof row.i === 'number' &&
+        (row.text === undefined || typeof row.text === 'string') &&
+        !!row.values &&
+        typeof row.values === 'object' &&
+        !Array.isArray(row.values) &&
+        Object.keys(row).every((k) => k === 'id' || k === 'i' || k === 'text' || k === 'values')
+      );
     };
     return Array.isArray(rows) && rows.every(fits);
   } catch {
@@ -693,10 +840,13 @@ const isBrowseData = (json: string): boolean => {
  */
 const GENERATED_NOTE = '<!-- Generated by SiteOrigin Builder';
 const withoutBrowseData = (rel: string, text: string, code: ReadonlySet<string>): string =>
-  !code.has(rel) && (text.startsWith(GENERATED_NOTE) || rel.startsWith(`${GENERATED_DIR}/`)) && text.includes(BROWSE_DATA_PREFIX) ? text.replace(BROWSE_DATA_LINE, (line, json: string) => (isBrowseData(json) ? '' : line)) : text;
+  !code.has(rel) && (text.startsWith(GENERATED_NOTE) || rel.startsWith(`${GENERATED_DIR}/`)) && text.includes(BROWSE_DATA_PREFIX)
+    ? text.replace(BROWSE_DATA_LINE, (line, json: string) => (isBrowseData(json) ? '' : line))
+    : text;
 
 /** The files of the project's code components, read whole whatever they hold (a design's file converted to code keeps its note). */
-const codeFiles = (state: ProjectState): ReadonlySet<string> => new Set(Object.values(state.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
+const codeFiles = (state: ProjectState): ReadonlySet<string> =>
+  new Set(Object.values(state.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
 
 /** The icon module the generator writes, whose list of library SVGs (#2112) is every one anything may show as an icon. */
 const ICONS_MODULE = `${RUNTIME_DIR}/icons.js`;
@@ -720,7 +870,8 @@ function withSvgIconNames(text: string, rel: string, icons: ReadonlyMap<string, 
 }
 
 /** The file name of each library SVG fit to be an icon, by its ID (see withSvgIconNames). */
-const svgIconFiles = (state: ProjectState): ReadonlyMap<string, string> => new Map(Object.values(state.assets.assets).flatMap((a) => (isSvgIconAsset(a) ? [[a.id, basename(a.file)] as const] : [])));
+const svgIconFiles = (state: ProjectState): ReadonlyMap<string, string> =>
+  new Map(Object.values(state.assets.assets).flatMap((a) => (isSvgIconAsset(a) ? [[a.id, basename(a.file)] as const] : [])));
 
 /**
  * What of a generated file names the files it loads, for finding the library files the website uses: all of it
@@ -729,7 +880,13 @@ const svgIconFiles = (state: ProjectState): ReadonlyMap<string, string> => new M
  * values of its entries (a sorted text field may hold any file's name). A browse index that does not read as the
  * generator writes it (edited by hand) counts whole, so nothing it may name is left out.
  */
-function namingText(rel: string, text: string, browse: ReadonlySet<string>, code: ReadonlySet<string>, icons: ReadonlyMap<string, string> = new Map()): string {
+function namingText(
+  rel: string,
+  text: string,
+  browse: ReadonlySet<string>,
+  code: ReadonlySet<string>,
+  icons: ReadonlyMap<string, string> = new Map()
+): string {
   if (rel === SEARCH_INDEX) return '';
   if (!browse.has(rel)) return withSvgIconNames(withoutBrowseData(rel, text, code), rel, icons);
   try {
@@ -763,7 +920,26 @@ function namingText(rel: string, text: string, browse: ReadonlySet<string>, code
  * start of the next, as a search of them all joined by line breaks would; any other is found exactly as that would.
  * With `unreached`, the texts of the draft-only components' files nothing the website reads names are put there.
  */
-async function websiteNames(project: string, { files, candidate, draftOnly, browse, code, icons }: { files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string>; icons: ReadonlyMap<string, string> }, names: Iterable<string>, unreached?: string[]): Promise<NameMatcher> {
+async function websiteNames(
+  project: string,
+  {
+    files,
+    candidate,
+    draftOnly,
+    browse,
+    code,
+    icons
+  }: {
+    files: string[];
+    candidate: (rel: string) => boolean;
+    draftOnly: Set<string>;
+    browse: ReadonlySet<string>;
+    code: ReadonlySet<string>;
+    icons: ReadonlyMap<string, string>;
+  },
+  names: Iterable<string>,
+  unreached?: string[]
+): Promise<NameMatcher> {
   const matcher = new NameMatcher([...names, ...[...draftOnly].map((rel) => basename(rel))]);
   const held = new Map<string, string>();
   for (const rel of files) {
@@ -772,7 +948,7 @@ async function websiteNames(project: string, { files, candidate, draftOnly, brow
     if (draftOnly.has(rel)) held.set(rel, text);
     else matcher.scan(text);
   }
-  for (let found = true; found && held.size; ) {
+  for (let found = true; found && held.size;) {
     found = false;
     for (const [rel, text] of held)
       if (matcher.file(basename(rel))) {
@@ -827,7 +1003,8 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
     used.add(id);
     const def = state.components[id];
     for (const [rel, who] of owner) if (who === id && texts.has(rel)) pending.push(texts.get(rel)!);
-    for (const dep of def.kind === 'code' ? [...(def.dependencies ?? []), ...(def.generatedFrom ? [def.generatedFrom] : [])] : []) take(dep);
+    for (const dep of def.kind === 'code' ? [...(def.dependencies ?? []), ...(def.generatedFrom ? [def.generatedFrom] : [])] : [])
+      take(dep);
   };
   const seeds: string[] = [];
   // The search and browse indexes import nothing: their entries' words may read like an import, and are none.
@@ -853,7 +1030,8 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
  * Whether `named` found the project file `rel`: a document, a video or a recording by its whole name, so
  * `offer-1a2b3c4d.doc` is not named by `offer-1a2b3c4d.docx`.
  */
-const namesAsset = (named: NameMatcher, rel: string) => (documentFormat(rel) || videoFormat(rel) || audioFormat(rel) ? named.whole : named.file)(basename(rel));
+const namesAsset = (named: NameMatcher, rel: string) =>
+  (documentFormat(rel) || videoFormat(rel) || audioFormat(rel) ? named.whole : named.file)(basename(rel));
 
 /**
  * Remove the library files in static/assets/ of a staged copy that the website does not name, and say which records
@@ -864,7 +1042,11 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState, k
   const site = await websiteFiles(project, state);
   const candidates = site.files.filter(site.candidate);
   if (!candidates.length) return [];
-  const named = await websiteNames(project, site, candidates.map((rel) => basename(rel)));
+  const named = await websiteNames(
+    project,
+    site,
+    candidates.map((rel) => basename(rel))
+  );
   const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
   const shipped = new Set<string>();
   const removed = new Set<string>();
@@ -900,13 +1082,20 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
   const candidates = site.files.filter(site.candidate);
   if (!candidates.length) return [];
   const unreached: string[] = [];
-  const shipped = await websiteNames(project, site, candidates.map((rel) => basename(rel)), unreached);
+  const shipped = await websiteNames(
+    project,
+    site,
+    candidates.map((rel) => basename(rel)),
+    unreached
+  );
   // A published entry's gallery photo is the website's whether or not a page shows it (pruneWebsiteAssets).
   const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
   const unshipped = new Set(candidates.filter((rel) => !namesAsset(shipped, rel) && !photos.has(rel)));
   if (!unshipped.size) return [];
   const used = new NameMatcher([...unshipped].map((rel) => basename(rel)));
-  for (const [path, text] of drafts) if (/^(src|static)\//.test(path) && TEXT_FILE.test(path) && path !== SEARCH_INDEX) used.scan(namingText(path, text, site.browse, site.code, site.icons));
+  for (const [path, text] of drafts)
+    if (/^(src|static)\//.test(path) && TEXT_FILE.test(path) && path !== SEARCH_INDEX)
+      used.scan(namingText(path, text, site.browse, site.code, site.icons));
   for (const text of unreached) used.scan(text);
   const held = new Set([...unshipped].filter((rel) => namesAsset(used, rel)));
   // And a record the drafts use by its ID where the published site does not, whether or not they show it (a document
@@ -920,7 +1109,9 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
   const exact = new Set(candidates);
   const library = new Set<string>();
   for (const a of Object.values(state.assets.assets)) {
-    const own = [a.file, ...(a.variants ?? []).map((v) => v.file), a.edit?.source?.file].flatMap((f) => (typeof f !== 'string' ? [] : exact.has(f) ? (unshipped.has(f) ? [f] : []) : (spelled.get(f.toLowerCase()) ?? [])));
+    const own = [a.file, ...(a.variants ?? []).map((v) => v.file), a.edit?.source?.file].flatMap((f) =>
+      typeof f !== 'string' ? [] : exact.has(f) ? (unshipped.has(f) ? [f] : []) : (spelled.get(f.toLowerCase()) ?? [])
+    );
     for (const f of own) library.add(f);
     if (drafted.has(a.id) || own.some((f) => held.has(f))) for (const f of own) held.add(f);
   }
@@ -934,13 +1125,19 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
  */
 export async function editSourceFiles(project: string, state: ProjectState): Promise<string[]> {
   // Without case, as the disk may read paths: a source renamed only in case is still the source.
-  const sources = new Set(Object.values(state.assets.assets).flatMap((a) => (typeof a.edit?.source?.file === 'string' ? [a.edit.source.file.toLowerCase()] : [])));
+  const sources = new Set(
+    Object.values(state.assets.assets).flatMap((a) => (typeof a.edit?.source?.file === 'string' ? [a.edit.source.file.toLowerCase()] : []))
+  );
   if (!sources.size) return [];
   const shown = new Set([...libraryAssetFiles(state)].map((f) => f.toLowerCase()));
   const site = await websiteFiles(project, state);
   const candidates = site.files.filter((rel) => sources.has(rel.toLowerCase()) && !shown.has(rel.toLowerCase()));
   if (!candidates.length) return [];
-  const named = await websiteNames(project, site, candidates.map((rel) => basename(rel)));
+  const named = await websiteNames(
+    project,
+    site,
+    candidates.map((rel) => basename(rel))
+  );
   return candidates.filter((rel) => !namesAsset(named, rel));
 }
 
@@ -948,7 +1145,13 @@ export async function editSourceFiles(project: string, state: ProjectState): Pro
 export function heldEditSourcesNote(state: ProjectState, files: readonly string[]): string | null {
   if (!files.length) return null;
   const held = new Set(files.map((f) => f.toLowerCase()));
-  const names = [...new Set(Object.values(state.assets.assets).flatMap((a) => (a.edit && held.has(a.edit.source.file.toLowerCase()) ? [a.name.trim() || basename(a.file)] : [])))].sort((a, b) => a.localeCompare(b));
+  const names = [
+    ...new Set(
+      Object.values(state.assets.assets).flatMap((a) =>
+        a.edit && held.has(a.edit.source.file.toLowerCase()) ? [a.name.trim() || basename(a.file)] : []
+      )
+    )
+  ].sort((a, b) => a.localeCompare(b));
   return `The originals of cropped or rotated images are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Builder puts them back.`;
 }
 
@@ -958,8 +1161,14 @@ export async function missingEditSourceWarnings(project: string, state: ProjectS
   for (const a of Object.values(state.assets.assets)) {
     const source = a.edit?.source;
     if (a.kind !== 'image' || typeof source?.file !== 'string' || !/^static\/assets\/[^/]+$/.test(source.file)) continue;
-    const there = await fs.lstat(join(project, source.file)).then((st) => st.isFile(), () => false);
-    if (!there) out.push(`${a.name.trim() || basename(a.file)} is missing the original it was cropped or rotated from in the project folder, so the exported project can't crop it again or restore it. Locate the original in Crop and rotate, then export again.`);
+    const there = await fs.lstat(join(project, source.file)).then(
+      (st) => st.isFile(),
+      () => false
+    );
+    if (!there)
+      out.push(
+        `${a.name.trim() || basename(a.file)} is missing the original it was cropped or rotated from in the project folder, so the exported project can't crop it again or restore it. Locate the original in Crop and rotate, then export again.`
+      );
   }
   return out;
 }
@@ -994,17 +1203,32 @@ export async function missingWebsiteAssets(project: string, state: ProjectState)
   const credited = (f: unknown): f is string => typeof f === 'string' && /\.(jpg|png)$/.test(f);
   const asked = (m: MissingAssetFiles) => {
     const asset = state.assets.assets[m.assetId];
-    return { direct: [...(m.original ? [asset.file] : []), ...m.variants], copies: m.original ? (asset.variants ?? []).map((v) => v.file as unknown).filter(credited) : [] };
+    return {
+      direct: [...(m.original ? [asset.file] : []), ...m.variants],
+      copies: m.original ? (asset.variants ?? []).map((v) => v.file as unknown).filter(credited) : []
+    };
   };
   // Searched for exactly the names the answers below ask about, so a damaged record elsewhere in the library is no name.
-  const found = await websiteNames(project, await websiteFiles(project, state), missing.flatMap((m) => Object.values(asked(m)).flat().map((f) => basename(f))));
+  const found = await websiteNames(
+    project,
+    await websiteFiles(project, state),
+    missing.flatMap((m) =>
+      Object.values(asked(m))
+        .flat()
+        .map((f) => basename(f))
+    )
+  );
   // A published entry's gallery photo ships whether or not a page shows it, so its original being gone matters too; a
   // copy no page names does not.
   const photos = publishedGalleryFiles(state);
   return missing.map((m) => {
     const { direct, copies } = asked(m);
     const named = (f: string) => found.whole(basename(f));
-    return { asset: state.assets.assets[m.assetId], missing: m, used: direct.some(named) || copies.some(named) || (m.original && photos.has(state.assets.assets[m.assetId].file)) };
+    return {
+      asset: state.assets.assets[m.assetId],
+      missing: m,
+      used: direct.some(named) || copies.some(named) || (m.original && photos.has(state.assets.assets[m.assetId].file))
+    };
   });
 }
 
@@ -1028,7 +1252,8 @@ export class NameMatcher {
 
   constructor(names: Iterable<string>) {
     for (const name of names)
-      if (NAME_CHARS.test(name)) (this.lengths.get(name.length) ?? this.lengths.set(name.length, new Map()).get(name.length)!).set(name, name);
+      if (NAME_CHARS.test(name))
+        (this.lengths.get(name.length) ?? this.lengths.set(name.length, new Map()).get(name.length)!).set(name, name);
       else this.others.add(name);
   }
 
@@ -1062,21 +1287,33 @@ export function namesIn(text: string, names: string[]): { file: (name: string) =
   const matcher = new NameMatcher(names.filter((name) => NAME_CHARS.test(name)));
   matcher.scan(text);
   const listed = (name: string) => NAME_CHARS.test(name);
-  return { file: (name) => (listed(name) ? matcher.file(name) : namesFile(text, name)), whole: (name) => (listed(name) ? matcher.whole(name) : namesWholeFile(text, name)) };
+  return {
+    file: (name) => (listed(name) ? matcher.file(name) : namesFile(text, name)),
+    whole: (name) => (listed(name) ? matcher.whole(name) : namesWholeFile(text, name))
+  };
 }
 
 /** Like namesFile, and the name also ends there: `a-1234abcd.jpg` is not found inside `a-1234abcd.jpg.webp`. */
 export function namesWholeFile(text: string, file: string): boolean {
   for (let i = text.indexOf(file); i >= 0; i = text.indexOf(file, i + 1)) {
     const end = i + file.length;
-    if ((i === 0 || !/[\w.-]/.test(text[i - 1])) && (end === text.length || !/[\w-]/.test(text[end]) && !(text[end] === '.' && /[\w]/.test(text[end + 1] ?? '')))) return true;
+    if (
+      (i === 0 || !/[\w.-]/.test(text[i - 1])) &&
+      (end === text.length || (!/[\w-]/.test(text[end]) && !(text[end] === '.' && /[\w]/.test(text[end + 1] ?? ''))))
+    )
+      return true;
   }
   return false;
 }
 
 /** The export notes for library files with missing files that nothing on the site names, so the export went ahead. */
 export function missingUnusedWarnings(missing: MissingInExport[]): string[] {
-  return missing.filter((m) => !m.used).map(({ asset, missing: m }) => `${libraryName(asset)} ${fileTrouble(asset, m)} in the project folder. No page or code names ${them(m)}, so the website was exported without ${them(m)}.`);
+  return missing
+    .filter((m) => !m.used)
+    .map(
+      ({ asset, missing: m }) =>
+        `${libraryName(asset)} ${fileTrouble(asset, m)} in the project folder. No page or code names ${them(m)}, so the website was exported without ${them(m)}.`
+    );
 }
 
 /** "it" for one missing file, "them" for more. */
@@ -1085,7 +1322,11 @@ const them = (m: MissingAssetFiles) => ((m.original ? 1 : 0) + m.variants.length
 /** What several library files are, together: "images", "fonts", "images and documents", "images, documents and fonts". */
 function kindsOf(assets: AssetRecord[]): string {
   const plural = { image: 'images', document: 'documents', video: 'videos', audio: 'recordings', font: 'fonts' } as const;
-  const kinds = (['image', 'document', 'video', 'audio', 'font'] as const).filter((k) => assets.some((a) => (a.kind === 'document' || a.kind === 'video' || a.kind === 'audio' || a.kind === 'font' ? a.kind : 'image') === k)).map((k) => plural[k]);
+  const kinds = (['image', 'document', 'video', 'audio', 'font'] as const)
+    .filter((k) =>
+      assets.some((a) => (a.kind === 'document' || a.kind === 'video' || a.kind === 'audio' || a.kind === 'font' ? a.kind : 'image') === k)
+    )
+    .map((k) => plural[k]);
   return kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}` : kinds[0];
 }
 
@@ -1094,18 +1335,27 @@ export function missingAssetsStop(used: MissingInExport[]): { message: string; w
   const nameOf = libraryName;
   const warnings = used.map(({ asset, missing }) => {
     const absent = [...(missing.original ? [asset.file] : []), ...missing.variants.filter((v) => !missing.damaged.includes(v))];
-    const said = [...(absent.length ? [`${absent.join(', ')} not found`] : []), ...(missing.damaged.length ? [`${missing.damaged.join(', ')} damaged`] : [])];
+    const said = [
+      ...(absent.length ? [`${absent.join(', ')} not found`] : []),
+      ...(missing.damaged.length ? [`${missing.damaged.join(', ')} damaged`] : [])
+    ];
     return `${nameOf(asset)}: ${said.join('; ')}.`;
   });
   if (used.length === 1) {
     const { asset, missing } = used[0];
     const fix = missing.original ? 'Locate the file in Assets' : 'Make the copies again in Assets';
-    return { message: `${nameOf(asset)} ${fileTrouble(asset, missing)} in the project folder, and the website uses ${them(missing)}. ${fix}, then export again.`, warnings };
+    return {
+      message: `${nameOf(asset)} ${fileTrouble(asset, missing)} in the project folder, and the website uses ${them(missing)}. ${fix}, then export again.`,
+      warnings
+    };
   }
   const names = used.map((u) => nameOf(u.asset));
   const what = kindsOf(used.map((u) => u.asset));
   const damaged = used.some((u) => u.missing.damaged.length);
-  return { message: `${used.length} ${what} the website uses are missing ${damaged ? 'or have damaged ' : ''}files in the project folder: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}. Fix them in Assets, then export again.`, warnings };
+  return {
+    message: `${used.length} ${what} the website uses are missing ${damaged ? 'or have damaged ' : ''}files in the project folder: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}. Fix them in Assets, then export again.`,
+    warnings
+  };
 }
 
 /**
@@ -1115,7 +1365,8 @@ export function missingAssetsStop(used: MissingInExport[]): { message: string; w
 export function missingSourceWarnings(state: ProjectState, missing: MissingAssetFiles[]): string[] {
   return missing.map((m) => {
     const a = state.assets.assets[m.assetId];
-    if (!m.damaged.length) return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project does not have ${them(m)} either. Fix it in Assets and export again.`;
+    if (!m.damaged.length)
+      return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project does not have ${them(m)} either. Fix it in Assets and export again.`;
     const one = m.damaged.length === 1;
     const absent = m.original || m.variants.length > m.damaged.length;
     return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project ${absent ? 'is missing the same files and ' : ''}has the damaged ${one ? 'copy as it is' : 'copies as they are'}. ${m.original ? 'Fix it' : 'Make the copies again'} in Assets and export again.`;
@@ -1164,10 +1415,16 @@ const RASTER_NAME = /\.(jpe?g|jfif|png|apng|webp|gif|avif|heic|heif|tiff?)$/i;
 const rasterFiles = (root: string, dirs: string[]) => probedFiles(root, dirs, RASTER_NAME, (head) => !!sniffImageType(head));
 
 /** Videos and recordings under `dirs` of `root`, found by name or by their first bytes, as root-relative paths. */
-const mediaFiles = (root: string, dirs: string[]) => probedFiles(root, dirs, MEDIA_NAME, (head) => !sniffImageType(head) && !!sniffMediaType(head));
+const mediaFiles = (root: string, dirs: string[]) =>
+  probedFiles(root, dirs, MEDIA_NAME, (head) => !sniffImageType(head) && !!sniffMediaType(head));
 
 /** Files under `dirs` of `root` whose name matches `name` or whose first bytes `sniff` takes, as root-relative paths. */
-async function probedFiles(root: string, dirs: string[], name: RegExp, sniff: (head: Buffer) => boolean): Promise<Array<{ rel: string; named: boolean }>> {
+async function probedFiles(
+  root: string,
+  dirs: string[],
+  name: RegExp,
+  sniff: (head: Buffer) => boolean
+): Promise<Array<{ rel: string; named: boolean }>> {
   const out: Array<{ rel: string; named: boolean }> = [];
   for (const dir of dirs) {
     for (const f of await listFiles(join(root, dir))) {
@@ -1266,7 +1523,12 @@ export interface PhotoCleanup {
  * inlined by the build. Responsive copies get their original's credits. The project's own files are never
  * touched; this runs on the staging copy only.
  */
-export async function cleanWebsitePhotos(project: string, state: ProjectState, credits: Map<string, PhotoCredits>, dirs: string[] = ['static', 'src']): Promise<PhotoCleanup> {
+export async function cleanWebsitePhotos(
+  project: string,
+  state: ProjectState,
+  credits: Map<string, PhotoCredits>,
+  dirs: string[] = ['static', 'src']
+): Promise<PhotoCleanup> {
   const owners = assetsByFile(state);
   const located = new Set<string>();
   const failed = new Set<string>();
@@ -1348,7 +1610,11 @@ export async function shipFeedSizes(dir: string, state: ProjectState): Promise<v
     const staged = await readExportFile(path).catch(() => null);
     if (!staged || sha(staged) !== files[feed]) continue;
     const before = staged.toString('utf8');
-    const after = before.replace(/(<enclosure url=")([^"]*)(" length=")(\d+)(")/g, (whole, open: string, url: string, mid: string, _length: string, close: string) => (sizes.has(url) ? `${open}${url}${mid}${sizes.get(url)}${close}` : whole));
+    const after = before.replace(
+      /(<enclosure url=")([^"]*)(" length=")(\d+)(")/g,
+      (whole, open: string, url: string, mid: string, _length: string, close: string) =>
+        sizes.has(url) ? `${open}${url}${mid}${sizes.get(url)}${close}` : whole
+    );
     if (after === before) continue;
     await rewriteBuilt(path, Buffer.from(after));
     files[feed] = sha(after);
@@ -1360,7 +1626,10 @@ export async function shipFeedSizes(dir: string, state: ProjectState): Promise<v
 
 /** Whether a precompressed copy beside `path` (.br or .gz) holds anything other than `bytes`. */
 async function staleCompressed(path: string, bytes: Buffer): Promise<boolean> {
-  for (const [ext, unzip] of [['.br', brotliDecompressSync], ['.gz', gunzipSync]] as const) {
+  for (const [ext, unzip] of [
+    ['.br', brotliDecompressSync],
+    ['.gz', gunzipSync]
+  ] as const) {
     const zipped = await readExportFile(path + ext).catch(() => null);
     if (!zipped) continue;
     try {
@@ -1379,20 +1648,29 @@ const INLINE_HOST = /\.(html?|css|[cm]?js|json|svg|xml|webmanifest)$/i;
  * character a URL cannot hold; what follows it is captured too when it is more of the payload after a line break,
  * which a browser joins up, so base64 broken over lines stops the export rather than being half rewritten.
  */
-const INLINE_IMAGE = /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
+const INLINE_IMAGE =
+  /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
 
 /** A video or recording data: URL of a kind cleanMedia reads, matched as INLINE_IMAGE is. */
-const INLINE_MEDIA = /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
+const INLINE_MEDIA =
+  /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
 
 /** Rewrite a built file, and any precompressed copy beside it, so no copy keeps the old bytes. */
 async function rewriteBuilt(path: string, bytes: Buffer) {
   await atomicWrite(path, bytes);
-  for (const [ext, zip] of [['.br', brotliCompressSync], ['.gz', gzipSync]] as const) if (existsSync(path + ext)) await atomicWrite(path + ext, zip(bytes));
+  for (const [ext, zip] of [
+    ['.br', brotliCompressSync],
+    ['.gz', gzipSync]
+  ] as const)
+    if (existsSync(path + ext)) await atomicWrite(path + ext, zip(bytes));
 }
 
 /** The bytes of a data: URL's payload: percent-decoded, then base64-decoded when it says so. */
 function inlineBytes(params: string, payload: string): Buffer {
-  const raw = Buffer.from(payload.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))), 'latin1');
+  const raw = Buffer.from(
+    payload.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))),
+    'latin1'
+  );
   return /;base64$/i.test(params) ? Buffer.from(raw.toString('latin1'), 'base64') : raw;
 }
 
@@ -1408,7 +1686,11 @@ function inlineBytes(params: string, payload: string): Buffer {
  * build wrote it, before it is cleaned. With `unrewritten`, nothing is written: the files that would have been cleaned
  * are listed there instead. Once `signal` calls it off, no more files are looked at: what it returns then is not to be used.
  */
-export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes: Buffer) => void, opts: { unrewritten?: string[]; signal?: AbortSignal } = {}): Promise<string[]> {
+export async function cleanBuiltSite(
+  dir: string,
+  inspect?: (rel: string, bytes: Buffer) => void,
+  opts: { unrewritten?: string[]; signal?: AbortSignal } = {}
+): Promise<string[]> {
   const failed: string[] = [];
   // A Node.js server's build records each file's size and hash as it is built (adapter-node), so nothing is rewritten
   // in it: a file that would be is listed instead, and the export stops on it.
@@ -1529,7 +1811,8 @@ export async function locatedPhotos(project: string, state: ProjectState): Promi
   return out.sort();
 }
 
-export const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]);
+export const listNames = (names: string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
 
 /** Why a website export stopped: built photos, videos or recordings whose metadata could not be taken out. */
 export function builtPhotosMessage(failed: string[]): string {
@@ -1600,12 +1883,23 @@ export function locationKeptNote(located: string[]): string | undefined {
  * Once `stopped` says so, a copy under way copies nothing more (#1891); `beforeMove` runs at the very last moment, just
  * before the move into `dest` (replaceEmptyFolder), and may still call it off.
  */
-export async function publishFolder(from: string, dest: string, beforeCommit?: () => Promise<void>, opts: { move?: boolean; stopped?: () => boolean; beforeMove?: () => void } = {}) {
+export async function publishFolder(
+  from: string,
+  dest: string,
+  beforeCommit?: () => Promise<void>,
+  opts: { move?: boolean; stopped?: () => boolean; beforeMove?: () => void } = {}
+) {
   await fs.mkdir(dest);
   const tmp = `${dest}.${randomUUID()}.tmp`;
   try {
     // Only a folder that holds nothing but folders and files no other name shares is moved: then the result is the copy's.
-    const moved = !!opts.move && (await plainTree(from).catch(() => false)) && (await fs.rename(from, tmp).then(() => true, () => false));
+    const moved =
+      !!opts.move &&
+      (await plainTree(from).catch(() => false)) &&
+      (await fs.rename(from, tmp).then(
+        () => true,
+        () => false
+      ));
     if (!moved) await fs.cp(from, tmp, { recursive: true, ...(opts.stopped ? { filter: () => !opts.stopped!() } : {}) });
     // The last chance to call the export off.
     await beforeCommit?.();
@@ -1716,11 +2010,19 @@ function replacedServerHook(dir: string): boolean {
  * generated file the drafts make or add to is put there with the text it has with them (by path), for
  * draftOnlyAssetFiles.
  */
-export async function leaveOutDrafts(dir: string, state: ProjectState, live: ProjectState = publishedState(state), drafts?: Map<string, string>): Promise<void> {
+export async function leaveOutDrafts(
+  dir: string,
+  state: ProjectState,
+  live: ProjectState = publishedState(state),
+  drafts?: Map<string, string>
+): Promise<void> {
   if (live === state) return;
   const full = generateProject(state, { instrument: false });
   const published = generateProject(live, { instrument: false });
-  const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string>; pending?: Record<string, string> };
+  const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as {
+    files?: Record<string, string>;
+    pending?: Record<string, string>;
+  };
   const files = manifest.files ?? {};
   // A file only the result has (a form's tool once markers no longer hide it) is written, unless one of the author's own is there.
   for (const [path, content] of published) {
@@ -1802,14 +2104,21 @@ export async function stripCodeMarkers(dir: string, state: ProjectState): Promis
       const clean = await withoutCodeMarkers(source);
       if (clean === source) continue;
       await fs.writeFile(abs, clean);
-      manifest ??= JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string>; pending?: Record<string, string> };
+      manifest ??= JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as {
+        files?: Record<string, string>;
+        pending?: Record<string, string>;
+      };
       if (Object.hasOwn(manifest.files ?? {}, path) || Object.hasOwn(manifest.pending ?? {}, path)) {
         manifest.files = { ...manifest.files, [path]: sha(clean) };
         if (manifest.pending) delete manifest.pending[path];
       }
     }
   }
-  if (manifest) await fs.writeFile(join(dir, MANIFEST_PATH), toJson({ ...manifest, files: Object.fromEntries(Object.entries(manifest.files ?? {}).sort()) }));
+  if (manifest)
+    await fs.writeFile(
+      join(dir, MANIFEST_PATH),
+      toJson({ ...manifest, files: Object.fromEntries(Object.entries(manifest.files ?? {}).sort()) })
+    );
 }
 
 /** Why a website export stopped: published pages link to drafts, which the website leaves out. Null when none do. */
@@ -1838,7 +2147,11 @@ export function publishedChanged(state: ProjectState, shown: string[] | undefine
   const now = publicationIds(publicationPlan(state));
   const was = new Set(shown);
   if (now.length === was.size && now.every((id) => was.has(id))) return null;
-  return { message: 'The pages and entries the website publishes changed while the export was starting. Check the list of pages and drafts, then export again.', warnings: [] };
+  return {
+    message:
+      'The pages and entries the website publishes changed while the export was starting. Check the list of pages and drafts, then export again.',
+    warnings: []
+  };
 }
 
 /**
@@ -1874,16 +2187,25 @@ export function spelledExactly(root: string, file: string): boolean {
  * match it. It would answer in place of the redirect.
  */
 export function fileAtAddress(roots: readonly string[], address: string): string | null {
-  return roots.flatMap((root) => [join(root, address), join(root, address, 'index.html')].filter((f) => isPlainFile(f) && spelledExactly(root, f)))[0] ?? null;
+  return (
+    roots.flatMap((root) =>
+      [join(root, address), join(root, address, 'index.html')].filter((f) => isPlainFile(f) && spelledExactly(root, f))
+    )[0] ?? null
+  );
 }
 
-export function withheldStaticFiles(dir: string, state: ProjectState): Array<{ file: string; route: string; draft: string; markdown?: true }> {
+export function withheldStaticFiles(
+  dir: string,
+  state: ProjectState
+): Array<{ file: string; route: string; draft: string; markdown?: true }> {
   const live = publishedState(state);
   if (live === state) return [];
   const out: Array<{ file: string; route: string; draft: string; markdown?: true }> = [];
   for (const { route, draft } of withheldRoutes(state, live)) {
     // A file's address has no slash after it: the file itself, or the page of a folder of that name.
-    const files = isFileAddress(route) ? [`static${route}`, `static${route}/index.html`] : [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`];
+    const files = isFileAddress(route)
+      ? [`static${route}`, `static${route}/index.html`]
+      : [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`];
     for (const file of files) if (isPlainFile(join(dir, file))) out.push({ file, route, draft });
     // A Markdown copy of the page there (left from before it was a draft, say) publishes its words for AI agents.
     const copy = `static${markdownMirrorRoute(route)}`;
@@ -1906,9 +2228,15 @@ export function withheldRoutes(state: ProjectState, live: ProjectState): Array<{
   // So does the page of an old address kept at a draft page's address, sending visitors on until it is published (#1363).
   const answered = new Set([...archivePages(live).map((p) => p.route.toLowerCase()), ...kept]);
   const routes: Array<{ route: string; draft: string }> = [
-    ...Object.values(state.pages).filter((p) => !Object.hasOwn(live.pages, p.id)).map((p) => ({ route: p.route, draft: p.title })),
-    ...siteEntries(state).filter((e) => !shown.has(e.route.toLowerCase())).map((e) => ({ route: e.route, draft: e.entry.title })),
-    ...liveRedirects(state).filter((r) => !kept.has(r.from.toLowerCase())).map((r) => ({ route: r.from, draft: r.title }))
+    ...Object.values(state.pages)
+      .filter((p) => !Object.hasOwn(live.pages, p.id))
+      .map((p) => ({ route: p.route, draft: p.title })),
+    ...siteEntries(state)
+      .filter((e) => !shown.has(e.route.toLowerCase()))
+      .map((e) => ({ route: e.route, draft: e.entry.title })),
+    ...liveRedirects(state)
+      .filter((r) => !kept.has(r.from.toLowerCase()))
+      .map((r) => ({ route: r.from, draft: r.title }))
   ];
   return routes.map((r) => (answered.has(r.route.toLowerCase()) ? { ...r, answered: true as const } : r));
 }
@@ -1923,10 +2251,16 @@ const ROUTE_MODULE = /^\+(?:page|layout|server)(?:@[^.]*)?(?:\.server)?\.(?:svel
  * generated-manifest.json does not list as SiteOrigin Builder's. Built with the website's page, it would publish what
  * the author kept back. Null when there is none.
  */
-export async function answeredAddressFile(dir: string, state: ProjectState, live: ProjectState): Promise<{ file: string; route: string; draft: string } | null> {
+export async function answeredAddressFile(
+  dir: string,
+  state: ProjectState,
+  live: ProjectState
+): Promise<{ file: string; route: string; draft: string } | null> {
   const answered = withheldRoutes(state, live).filter((r) => r.answered);
   if (!answered.length) return null;
-  const owned = new Set(Object.keys((JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string> }).files ?? {}));
+  const owned = new Set(
+    Object.keys((JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string> }).files ?? {})
+  );
   for (const { route, draft } of answered) {
     const copy = `static${route}index.html`;
     if (isPlainFile(join(dir, copy))) return { file: copy, route, draft };
@@ -1943,12 +2277,21 @@ export async function answeredAddressFile(dir: string, state: ProjectState, live
 export function draftSourceNotes(state: ProjectState): string[] {
   const { drafts, draftLinks } = publicationPlan(state);
   // Draft collection entries are kept the same way.
-  const names = [...drafts.map((p) => p.title), ...siteEntries(state).filter((e) => isDraftEntry(e.entry)).map((e) => e.entry.title)];
+  const names = [
+    ...drafts.map((p) => p.title),
+    ...siteEntries(state)
+      .filter((e) => isDraftEntry(e.entry))
+      .map((e) => e.entry.title)
+  ];
   if (!names.length) return [];
   const notes = [
     `${names.length === 1 ? `The draft ${names[0]} is` : `The drafts ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are`} kept in the project to edit in SiteOrigin Builder, and left out of its website build.`
   ];
-  if (draftLinks.length) notes.push(`These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`, ...draftLinks.map((l) => describeDraftLink(state, l)));
+  if (draftLinks.length)
+    notes.push(
+      `These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`,
+      ...draftLinks.map((l) => describeDraftLink(state, l))
+    );
   return notes;
 }
 
@@ -1982,7 +2325,12 @@ export type ExportHashes = Map<string, { stamp: string; hash: string }>;
  * looked at (statTrusted, the rule the session's own hashes follow): any later write to it changes its stamp, and the
  * file is read again. Anything else is read as it always was.
  */
-async function stableHash(abs: string, known: ExportHashes, kept: ExportHashes, settleMs: number): Promise<{ hash: string; stamp: string | null; trusted: boolean }> {
+async function stableHash(
+  abs: string,
+  known: ExportHashes,
+  kept: ExportHashes,
+  settleMs: number
+): Promise<{ hash: string; stamp: string | null; trusted: boolean }> {
   const started = Date.now();
   const before = await lookAt(abs);
   if (typeof before !== 'string') {
@@ -1999,7 +2347,11 @@ async function stableHash(abs: string, known: ExportHashes, kept: ExportHashes, 
       // The path still reaches the file read, unchanged; where a path's stat and a handle's are taken the same way
       // (everywhere but Windows), they must name the same file too.
       const after = await lookAt(abs);
-      const same = typeof after !== 'string' && stampOf(after) === stamp && (await handleStamp(abs)) === read.stamp && (process.platform === 'win32' || read.stamp === stamp);
+      const same =
+        typeof after !== 'string' &&
+        stampOf(after) === stamp &&
+        (await handleStamp(abs)) === read.stamp &&
+        (process.platform === 'win32' || read.stamp === stamp);
       if (same && trusted) kept.set(abs, { stamp, hash: read.hash });
       return { hash: read.hash, stamp, trusted: same && trusted };
     }
@@ -2018,7 +2370,10 @@ export type InventoryStamps = Map<string, { stamp: string | null; trusted: boole
  * pass could trust. A write to such a file always changes its stamp (its change time moves on), so this also sees a
  * file changed and put back as it was while the project was being copied, which the fingerprint alone cannot.
  */
-export function inventoryChanged(before: { fingerprint: string; stamps: InventoryStamps }, after: { fingerprint: string; stamps: InventoryStamps }): boolean {
+export function inventoryChanged(
+  before: { fingerprint: string; stamps: InventoryStamps },
+  after: { fingerprint: string; stamps: InventoryStamps }
+): boolean {
   if (before.fingerprint !== after.fingerprint) return true;
   for (const [rel, seen] of before.stamps) if (seen.trusted && after.stamps.get(rel)?.stamp !== seen.stamp) return true;
   return false;
@@ -2030,15 +2385,22 @@ export function inventoryChanged(before: { fingerprint: string; stamps: Inventor
  * `cache`, a file whose stamp shows it unchanged since an earlier pass is not read again (stableHash), and the cache
  * then holds this pass's files only.
  */
-export async function projectInventory(dir: string, opts: { cache?: ExportHashes; settleMs?: number; roots?: readonly string[] } = {}): Promise<{ fingerprint: string; hashes: Map<string, string>; stamps: InventoryStamps }> {
+export async function projectInventory(
+  dir: string,
+  opts: { cache?: ExportHashes; settleMs?: number; roots?: readonly string[] } = {}
+): Promise<{ fingerprint: string; hashes: Map<string, string>; stamps: InventoryStamps }> {
   const parts: string[] = [];
   const hashes = new Map<string, string>();
   const stamps: InventoryStamps = new Map();
   const known = opts.cache ?? new Map();
   const kept: ExportHashes = new Map();
-  const hashOf = async (abs: string) => (opts.cache ? stableHash(abs, known, kept, opts.settleMs ?? 3000) : { hash: sha(await readExportFile(abs)), stamp: null, trusted: false });
+  const hashOf = async (abs: string) =>
+    opts.cache
+      ? stableHash(abs, known, kept, opts.settleMs ?? 3000)
+      : { hash: sha(await readExportFile(abs)), stamp: null, trusted: false };
   const files: Array<{ top: string; f: string }> = [];
-  for (const top of ['src', 'static', 'siteorigin']) for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort()) files.push({ top, f });
+  for (const top of ['src', 'static', 'siteorigin'])
+    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort()) files.push({ top, f });
   // A few files at a time, so the disk's waits overlap (one at a time when each is read whole); the fingerprint is put
   // together in the same order as ever.
   const found = await inBatches(files, ({ top, f }) => hashOf(join(dir, top, f)), opts.cache ? 16 : 1);
@@ -2080,7 +2442,12 @@ export async function projectInventory(dir: string, opts: { cache?: ExportHashes
  * file of the author's own already in the website (from static/) is never replaced: the reason the export stops is
  * returned.
  */
-export async function deliverVercelConfig(project: string, out: string, live: ProjectState, provider: HostingProviderId | null = null): Promise<string | null> {
+export async function deliverVercelConfig(
+  project: string,
+  out: string,
+  live: ProjectState,
+  provider: HostingProviderId | null = null
+): Promise<string | null> {
   if (provider !== null && provider !== 'vercel') return null;
   // A publish straight to Vercel (#2642) uploads only the built website: its rules go there as the site makes them,
   // whatever lies beside package.json (an author's own vercel.json configures their project, and is never uploaded).
@@ -2089,7 +2456,8 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
     if (made === null) return null;
     const there = join(out, VERCEL_CONFIG_FILE);
     if (existsSync(there) && tunesCachingOnly(made)) return null;
-    if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.`;
+    if (existsSync(there))
+      return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.`;
     await fs.writeFile(there, made);
     return null;
   }
@@ -2108,7 +2476,8 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
   const there = join(out, VERCEL_CONFIG_FILE);
   // One of the author's own (from static/) takes the place of a vercel.json that only tunes caching.
   if (existsSync(there) && tunesCachingOnly(config.toString('utf8'))) return null;
-  if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then export again.`;
+  if (existsSync(there))
+    return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then export again.`;
   await fs.writeFile(there, config);
   return null;
 }
@@ -2134,7 +2503,9 @@ export async function hostRulesStop(project: string, live: ProjectState, provide
   }
   const staged = isPlainFile(join(project, file)) ? await readExportText(join(project, file)) : null;
   // The app's own: listed as generated, or written and waiting to be listed (a restore whose list was not saved).
-  const ours = staged !== null && (Object.hasOwn(manifest.files ?? {}, file) || (Object.hasOwn(manifest.pending ?? {}, file) && manifest.pending![file] === sha(staged)));
+  const ours =
+    staged !== null &&
+    (Object.hasOwn(manifest.files ?? {}, file) || (Object.hasOwn(manifest.pending ?? {}, file) && manifest.pending![file] === sha(staged)));
   if (ours) return null;
   return `The website has its own ${file}, which would take the place of the redirect rules SiteOrigin Builder writes for ${host}, so nothing was published. ${provider === 'web-server' ? 'Delete or rename it (moving the lines you need into the host’s own settings)' : 'Delete or rename it'}, then publish again.`;
 }
@@ -2223,7 +2594,8 @@ export async function writeSyncScript(dest: string, state: ProjectState, cli: st
 }
 
 /** `value` as JSON written the way `text` was: its own indentation (the template's tabs), its line ends, and a line end after. */
-const jsonAsWritten = (text: string | null, value: unknown): string => `${JSON.stringify(value, null, text?.match(/^\{\r?\n([ \t]+)"/)?.[1] ?? '\t')}\n`.replace(/\n/g, text?.includes('\r\n') ? '\r\n' : '\n');
+const jsonAsWritten = (text: string | null, value: unknown): string =>
+  `${JSON.stringify(value, null, text?.match(/^\{\r?\n([ \t]+)"/)?.[1] ?? '\t')}\n`.replace(/\n/g, text?.includes('\r\n') ? '\r\n' : '\n');
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -2240,7 +2612,8 @@ const jsonObject = (text: string | null): Record<string, unknown> | null => {
 /** Whether a string anywhere in `value` holds `name` as a whole name, not as part of a longer word. */
 function namesAnywhere(value: unknown, name: string): boolean {
   const word = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}\\p{N}])`, 'u');
-  const walk = (v: unknown): boolean => (typeof v === 'string' ? word.test(v) : Array.isArray(v) ? v.some(walk) : isRecord(v) ? Object.values(v).some(walk) : false);
+  const walk = (v: unknown): boolean =>
+    typeof v === 'string' ? word.test(v) : Array.isArray(v) ? v.some(walk) : isRecord(v) ? Object.values(v).some(walk) : false;
   return walk(value);
 }
 
@@ -2299,7 +2672,12 @@ export async function nameExportedProject(dest: string, state: ProjectState): Pr
  * Make an exported source project ready to hand over: the current README and notices, and the sync script its sources
  * need. `bound` is the host the project publishes to, which the README's handover section names (#2642).
  */
-export async function finishExportedSource(dest: string, state: ProjectState, syncCli: string | null = null, bound: HandoverHost | null = null) {
+export async function finishExportedSource(
+  dest: string,
+  state: ProjectState,
+  syncCli: string | null = null,
+  bound: HandoverHost | null = null
+) {
   const syncs = await writeSyncScript(dest, state, syncCli);
   await writeSamplePicturesNotice(dest, state);
   const readmePath = join(dest, 'README.md');
@@ -2307,9 +2685,24 @@ export async function finishExportedSource(dest: string, state: ProjectState, sy
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
   const published = await readHandoverPublication(dest);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), noticeFilesIn(dest), componentThemesNotice(state)), siteEntries(state).some((e) => isDraftEntry(e.entry)), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)));
+  if (readme === null || isGeneratedReadme(readme))
+    await fs.writeFile(
+      readmePath,
+      projectReadme(
+        state.site.name,
+        publicationPlan(state).drafts.length > 0,
+        themeNotice(getTheme(state.site.themeId), noticeFilesIn(dest), componentThemesNotice(state)),
+        siteEntries(state).some((e) => isDraftEntry(e.entry)),
+        syncs,
+        installedThemeRequirement(state),
+        runsOnNode(state.site),
+        originals,
+        projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)
+      )
+    );
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
-  if (searchProvider(state.site) === 'searchsocket' && !existsSync(join(dest, SEARCHSOCKET_CONFIG_FILE))) await fs.writeFile(join(dest, SEARCHSOCKET_CONFIG_FILE), SEARCHSOCKET_CONFIG);
+  if (searchProvider(state.site) === 'searchsocket' && !existsSync(join(dest, SEARCHSOCKET_CONFIG_FILE)))
+    await fs.writeFile(join(dest, SEARCHSOCKET_CONFIG_FILE), SEARCHSOCKET_CONFIG);
 }
 
 /**
@@ -2348,7 +2741,9 @@ export function shipsSamplePictures(dir: string, state: ProjectState): boolean {
       t.source === 'bundled' &&
       themeSamples(t.id).some((a) => {
         const record = Object.hasOwn(state.assets.assets, a.id) ? state.assets.assets[a.id] : null;
-        return !!record && [record.file, ...(record.variants ?? []).map((v) => v.file), record.edit?.source.file].some((f) => fileIn(dir, f));
+        return (
+          !!record && [record.file, ...(record.variants ?? []).map((v) => v.file), record.edit?.source.file].some((f) => fileIn(dir, f))
+        );
       })
   );
 }
@@ -2424,7 +2819,10 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
 const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
 
 /** The command that adds `host`'s build tools at the versions SiteOrigin Builder adds them at (#3823). */
-const hostToolsInstall = (host: HostToolsHost) => `npm install --save-dev --save-exact ${Object.entries(HOST_TOOL_VERSIONS[host] as Record<string, string>).map(([name, version]) => `${name}@${version}`).join(' ')}`;
+const hostToolsInstall = (host: HostToolsHost) =>
+  `npm install --save-dev --save-exact ${Object.entries(HOST_TOOL_VERSIONS[host] as Record<string, string>)
+    .map(([name, version]) => `${name}@${version}`)
+    .join(' ')}`;
 
 /**
  * What a site with a server needs for each host's build (#3820): that host's adapter in package.json, which SiteOrigin
@@ -2485,7 +2883,10 @@ const withoutHandover = (text: string): string => {
 /** Whether a README is one this app wrote rather than the owner's own. */
 export function isGeneratedReadme(text: string): boolean {
   // A checkout may have converted the line endings of an otherwise untouched file.
-  const normalized = withoutHandover(text.replace(/\r\n/g, '\n')).replace(new RegExp(`\\n\\n${COMPONENT_THEMES_LEAD}[^\\n]*${COMPONENT_THEMES_TAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\n$)`), '');
+  const normalized = withoutHandover(text.replace(/\r\n/g, '\n')).replace(
+    new RegExp(`\\n\\n${COMPONENT_THEMES_LEAD}[^\\n]*${COMPONENT_THEMES_TAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\n$)`),
+    ''
+  );
   const title = normalized.match(/^# (.*)\n/)?.[1];
   if (title === undefined) return false;
   // The notices name the site's theme: one written for any installed theme, word for word, is still the app's. An
@@ -2493,10 +2894,22 @@ export function isGeneratedReadme(text: string): boolean {
   const notices = [...new Set([NOTICE, ...listThemes().flatMap((t) => NOTICE_FILE_VARIANTS.map((f) => themeNotice(t, f)))])];
   // The installed theme it names is whatever the project used when it was written, installed here or not: read back
   // from the section, which is the app's only when it says exactly what the app would for that theme.
-  const named = normalized.match(/\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /);
+  const named = normalized.match(
+    /\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /
+  );
   const theme = named ? { name: named[1], id: named[2], version: named[3] } : null;
   return notices
-    .flatMap((n) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].flatMap((sources) => [false, true].flatMap((node) => [false, true].map((originals) => projectReadme(title, drafts, n, entries, sources, theme, node, originals)))))))
+    .flatMap((n) =>
+      [false, true].flatMap((drafts) =>
+        [false, true].flatMap((entries) =>
+          [false, true].flatMap((sources) =>
+            [false, true].flatMap((node) =>
+              [false, true].map((originals) => projectReadme(title, drafts, n, entries, sources, theme, node, originals))
+            )
+          )
+        )
+      )
+    )
     .includes(normalized);
 }
 
@@ -2551,11 +2964,17 @@ export interface NoticeFiles {
 
 /** The notice files a project folder holds, for its README to name only those that are there. */
 export function noticeFilesIn(dir: string): NoticeFiles {
-  return { theme: existsSync(join(dir, FONTS_DIR, 'NOTICE.txt')), served: existsSync(join(dir, FONT_LICENSES_FILE)), samples: fileIn(dir, SAMPLE_PICTURES_NOTICE_FILE) };
+  return {
+    theme: existsSync(join(dir, FONTS_DIR, 'NOTICE.txt')),
+    served: existsSync(join(dir, FONT_LICENSES_FILE)),
+    samples: fileIn(dir, SAMPLE_PICTURES_NOTICE_FILE)
+  };
 }
 
 /** Every combination of notice files a README can name. */
-const NOTICE_FILE_VARIANTS: NoticeFiles[] = [false, true].flatMap((theme) => [false, true].flatMap((served) => [false, true].map((samples) => ({ theme, served, samples }))));
+const NOTICE_FILE_VARIANTS: NoticeFiles[] = [false, true].flatMap((theme) =>
+  [false, true].flatMap((served) => [false, true].map((samples) => ({ theme, served, samples })))
+);
 
 /**
  * The notices of a site with this theme: its name and licence, the icons', where the licences of the fonts it ships
@@ -2565,8 +2984,10 @@ export function themeNotice(theme: { name: string; license: string }, files: Not
   const notice = [
     `The ${theme.name} theme is licensed under ${theme.license}. Icons come from Lucide (ISC license).`,
     files.theme && 'The fonts that come with the theme are in `src/lib/siteorigin/fonts/`, whose NOTICE.txt gives their licenses.',
-    files.served && '`static/font-licenses.txt` gives the license of every font the website serves, and the build publishes it with the site.',
-    files.samples && `The sample pictures that came with SiteOrigin Builder's themes are in the public domain (${BUNDLED_SAMPLE_LICENSE}), as ${SAMPLE_PICTURES_NOTICE_FILE} says.`,
+    files.served &&
+      '`static/font-licenses.txt` gives the license of every font the website serves, and the build publishes it with the site.',
+    files.samples &&
+      `The sample pictures that came with SiteOrigin Builder's themes are in the public domain (${BUNDLED_SAMPLE_LICENSE}), as ${SAMPLE_PICTURES_NOTICE_FILE} says.`
   ]
     .filter(Boolean)
     .join(' ');
@@ -2594,7 +3015,8 @@ export function componentThemesNotice(state: ProjectState): string {
   }
   // Nothing to say when every component is the site theme's own, under the licence the notice already names.
   if (![...found.keys()].some((k) => k.split('\0')[0] !== site.id || k.split('\0')[1] !== site.license)) return '';
-  if (![...found.keys()].some((k) => k.split('\0')[0] === site.id)) found.set(`${site.id}\0${site.license}`, `${site.name} (\`${site.id}\`, ${site.license}), the site's theme`);
+  if (![...found.keys()].some((k) => k.split('\0')[0] === site.id))
+    found.set(`${site.id}\0${site.license}`, `${site.name} (\`${site.id}\`, ${site.license}), the site's theme`);
   return `${COMPONENT_THEMES_LEAD} ${[...found.values()].sort().join('; ')}.${COMPONENT_THEMES_TAIL}`;
 }
 /** The notices of a site on Foundation, the theme every new project starts with, which ships the theme's fonts. */
@@ -2615,7 +3037,17 @@ Each host reads only its own file. On another host, set up the redirects in its 
 const README_CACHING = `Cloudflare Pages and Netlify read \`_headers\` only at the root of the folder you publish: if the contents of \`build/\` go into a sub-folder of that, move the file up to the root (its paths already include the sub-folder). For Vercel, the same rule is in the \`headers\` of \`vercel.json\`, beside \`package.json\` (see Redirects above for where Vercel reads it). For Apache and LiteSpeed, \`.htaccess\` sets that header on \`_app/immutable/\` (with the sub-folder in front when the site is in one) with mod_headers, and the baseline security headers on every response. Other hosts read none of these files: give \`_app/immutable/\` that header in the host's own settings.`;
 
 /** The README an exported project gets. One exported with drafts says how its build treats them. */
-export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, sources = false, theme: { id: string; name: string; version: string } | null = null, node = false, originals = false, handover = ''): string {
+export function projectReadme(
+  name: string,
+  drafts = false,
+  notice = NOTICE,
+  draftEntries = false,
+  sources = false,
+  theme: { id: string; name: string; version: string } | null = null,
+  node = false,
+  originals = false,
+  handover = ''
+): string {
   return `# ${name}
 
 ${README_INTRO} It is a normal [SvelteKit](https://svelte.dev/docs/kit) project and does not need SiteOrigin Builder to run or build.
@@ -2635,7 +3067,10 @@ npm run preview # preview the production build
 
 ## Deploying
 
-${node ? NODE_DEPLOYING : STATIC_DEPLOYING}${node ? '' : `### Not-found page
+${node ? NODE_DEPLOYING : STATIC_DEPLOYING}${
+    node
+      ? ''
+      : `### Not-found page
 
 Addresses the site does not have should show its not-found page, \`build/404.html\`. Cloudflare Pages, Netlify and Vercel use it automatically, and Apache and LiteSpeed (the usual cPanel hosting) show it through \`.htaccess\`, which sets it as the 404 error document, when the contents of \`build/\` are the root of what you publish. Otherwise, if the host has a 404 error document setting, set it to \`/404.html\`, with the sub-folder in front when the site is in one (\`/my-site/404.html\`). On Apache, that is \`ErrorDocument 404 /404.html\`.
 
@@ -2655,13 +3090,18 @@ The build names each file in \`build/_app/immutable/\` (the site's scripts, styl
 
 A site connected to a Shopify store asks the store's Storefront API for its products, with the public token alone: no private token belongs in a static website. \`npm run build\` makes a page of each product and collection the store has then (the first 500 of each), so build and publish again after adding products for search engines to find them. Until then a new product's address works all the same: \`build/404.html\` sends the visitor on to \`build/_shop/\`, which asks the store and shows the product at its own address. So the host must show \`404.html\` at missing addresses (see Not-found page above). A shop whose prices and stock change often is better built as a site with a server.
 
-`}## Project layout
+`
+  }## Project layout
 
 - \`src/\`: the website's source. \`src/routes/\` and \`src/lib/siteorigin/\` hold the generated SvelteKit pages, components and styles.
 - \`src/lib/siteorigin/custom/\`: code components you wrote. These are yours to edit.
 - \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages${node ? '' : ' and \`_redirects\`'}.${node ? '' : ' It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read (see Caching above), and \`.htaccess\`, the not-found page, redirect, caching and security header rules Apache and LiteSpeed read (see Redirects and Caching above).'}
-${node ? `- \`_headers\`: the baseline security headers (and \`X-Robots-Tag: noindex\` while the site is hidden from search engines) for the files the host serves as they are. SvelteKit's Cloudflare and Netlify adapters copy it into the build; the server hook sends the same headers with every page and answer the server makes.
-` : ''}- \`siteorigin/\` and \`siteorigin.project.json\`: SiteOrigin Builder's editable documents. Keep them if you want to keep editing visually.
+${
+  node
+    ? `- \`_headers\`: the baseline security headers (and \`X-Robots-Tag: noindex\` while the site is hidden from search engines) for the files the host serves as they are. SvelteKit's Cloudflare and Netlify adapters copy it into the build; the server hook sends the same headers with every page and answer the server makes.
+`
+    : ''
+}- \`siteorigin/\` and \`siteorigin.project.json\`: SiteOrigin Builder's editable documents. Keep them if you want to keep editing visually.
 
 Files generated by SiteOrigin Builder start with a comment. If you edit them by hand, SiteOrigin Builder keeps your version and asks before regenerating them.
 
@@ -2709,11 +3149,19 @@ export function publicUrlWarning(state: ProjectState): string | null {
   // with translated pages loses those links and a site that publishes posts loses its feed.
   const live = publishedState(state);
   const translated = live.site.pageOrder.some((id) => live.pages[id] && pageAlternates(live, live.pages[id]).length > 0);
-  const parts = ['canonical links', 'social image URLs', ...(translated ? ['search-engine links between translations'] : []), 'the sitemap', ...(hasFeedEntries(state) ? ['the RSS feed'] : [])];
+  const parts = [
+    'canonical links',
+    'social image URLs',
+    ...(translated ? ['search-engine links between translations'] : []),
+    'the sitemap',
+    ...(hasFeedEntries(state) ? ['the RSS feed'] : [])
+  ];
   const omitted = `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-  if (!check.ok) return `The public site URL “${saved}” can’t be used, so ${omitted} were omitted. ${check.message} Correct the Public URL in Site settings › Site details.`;
+  if (!check.ok)
+    return `The public site URL “${saved}” can’t be used, so ${omitted} were omitted. ${check.message} Correct the Public URL in Site settings › Site details.`;
   // Optional: a site handed over without a domain of its own is still a whole website.
-  if (check.url) return `The public site URL names only the folder ${check.url}, so ${omitted} were omitted. If the site will have its own address, add it before the folder in Site settings › Site details.`;
+  if (check.url)
+    return `The public site URL names only the folder ${check.url}, so ${omitted} were omitted. If the site will have its own address, add it before the folder in Site settings › Site details.`;
   return `No public site URL is set, so ${omitted} were omitted. If the site will have its own address, add it as the Public URL in Site settings › Site details.`;
 }
 
@@ -2722,7 +3170,6 @@ export function publicUrlNote(state: ProjectState): ExportNote | null {
   const message = publicUrlWarning(state);
   return message ? { message, destination: { kind: 'site', field: 'baseUrl' } } : null;
 }
-
 
 /**
  * A built page that does not declare the language it is written in: the project's own server hook or page template
@@ -2748,7 +3195,10 @@ export function pageLanguageWarning(state: ProjectState, page: PageDoc, html: st
 export function sectionLinkWarnings(state: ProjectState): string[] {
   const broken = brokenSectionLinks(state);
   if (!broken.length) return [];
-  const lead = broken.length === 1 ? 'Project health found a link to a section its page does not have. Fix it before building the exported project:' : `Project health found ${broken.length} links to sections their pages do not have. Fix them before building the exported project:`;
+  const lead =
+    broken.length === 1
+      ? 'Project health found a link to a section its page does not have. Fix it before building the exported project:'
+      : `Project health found ${broken.length} links to sections their pages do not have. Fix them before building the exported project:`;
   return [lead, ...broken];
 }
 
@@ -2759,7 +3209,9 @@ export function sectionLinkWarnings(state: ProjectState): string[] {
  */
 export function netlifyFormMarkup(html: string): boolean {
   // Attribute by attribute, so a quoted value with a ">" in it (a form named "Sales > Enterprise") stays in the tag.
-  return /<form(?:\s+(?!data-netlify\b)[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*\s+data-netlify\s*=\s*(?:"true"|'true'|true(?=[\s/>]))/i.test(html);
+  return /<form(?:\s+(?!data-netlify\b)[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*\s+data-netlify\s*=\s*(?:"true"|'true'|true(?=[\s/>]))/i.test(
+    html
+  );
 }
 
 export function formNameWarnings(state: ProjectState): string[] {
@@ -2782,7 +3234,10 @@ function siteTrees(state: ProjectState): Array<{ tree: NodeTree; label: string }
   const pages = state.site.pageOrder.map((id) => state.pages[id]).filter(Boolean);
   // A collection's index (an archive page) shows both too.
   const entryShown = siteEntries(state).some((e) => !isDraftEntry(e.entry)) || archivePages(state).length > 0;
-  const shell = SHELL_PARTS.filter((part) => entryShown || pages.some((p) => showsPart(p, part))).map((part) => ({ tree: state.site.shell[part], label: part === 'header' ? 'Header' : 'Footer' }));
+  const shell = SHELL_PARTS.filter((part) => entryShown || pages.some((p) => showsPart(p, part))).map((part) => ({
+    tree: state.site.shell[part],
+    label: part === 'header' ? 'Header' : 'Footer'
+  }));
   return [...pages.map((p) => ({ tree: p, label: p.title })), ...shell];
 }
 
@@ -2825,7 +3280,9 @@ export function unlinkedMenuLinkWarnings(state: ProjectState): string[] {
  * and what it has none of. Project health lists each one and leads to it.
  */
 export function emptySectionWarnings(state: ProjectState): string[] {
-  const found = siteTrees(state).flatMap(({ tree, label }) => emptySections(state, tree).map((e) => `${label} · ${e.name}: ${e.heading ? `“${e.heading}” has` : 'has'} no ${e.what}`));
+  const found = siteTrees(state).flatMap(({ tree, label }) =>
+    emptySections(state, tree).map((e) => `${label} · ${e.name}: ${e.heading ? `“${e.heading}” has` : 'has'} no ${e.what}`)
+  );
   if (!found.length) return [];
   const lead =
     found.length === 1
@@ -2839,7 +3296,10 @@ export function emptySectionWarnings(state: ProjectState): string[] {
 export function blankPageWarnings(state: ProjectState): string[] {
   const found = blankPages(state).map((p) => `${p.title} (${p.route})`);
   if (!found.length) return [];
-  const lead = found.length === 1 ? 'A page has nothing on it, so visitors find it blank. Add content to it, or keep it off the website:' : `${found.length} pages have nothing on them, so visitors find them blank. Add content to each one, or keep it off the website:`;
+  const lead =
+    found.length === 1
+      ? 'A page has nothing on it, so visitors find it blank. Add content to it, or keep it off the website:'
+      : `${found.length} pages have nothing on them, so visitors find them blank. Add content to each one, or keep it off the website:`;
   const more = found.length - UNLINKED_LISTED;
   return [lead, ...(more > 1 ? [...found.slice(0, UNLINKED_LISTED), `…and ${more} more.`] : found)];
 }
@@ -2851,7 +3311,11 @@ export function blankPageWarnings(state: ProjectState): string[] {
  */
 const MISSING_ID = /no element with id|handleMissingId|prerender_missing_id/i;
 
-export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string; pageId?: string; fixes?: EditorDestination[]; layout?: ExportLayoutTarget } {
+export function explainBuildFailure(
+  state: ProjectState,
+  build: BuildReport,
+  ctx: BuildFailureContext = {}
+): { message: string; warnings: string[]; details: string; pageId?: string; fixes?: EditorDestination[]; layout?: ExportLayoutTarget } {
   const read = readBuildFailure(state, build, ctx);
   const all = read.entries;
   // A package that can't be bundled for a web server (#3338) is already said whole, as the author reads it.
@@ -2864,11 +3328,18 @@ export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx
   if (!MISSING_ID.test(all.join('\n'))) return generalFailure(read);
   const done = (message: string, warnings: string[]) => ({ message, warnings, details: read.report(message) });
   // The lines that name the page and the missing ID come first, so a long build log cannot push them out.
-  const named = all.flatMap((d) => d.split('\n')).filter((l) => MISSING_ID.test(l)).map((l) => l.trim());
+  const named = all
+    .flatMap((d) => d.split('\n'))
+    .filter((l) => MISSING_ID.test(l))
+    .map((l) => l.trim());
   const details = [...new Set([...named, ...all])];
   const broken = brokenSectionLinks(state);
   // Project health cannot see IDs a code component computes or hides, so the build may know of a link it does not.
-  if (!broken.length) return done('The production build failed because a link goes to a section its page does not have. The details below name the page and the missing ID.', details.slice(0, 8));
+  if (!broken.length)
+    return done(
+      'The production build failed because a link goes to a section its page does not have. The details below name the page and the missing ID.',
+      details.slice(0, 8)
+    );
   // The build's own lines keep a place however many links Project health lists: they may name one it missed.
   const kept = named.slice(0, 3);
   return done(
@@ -2887,17 +3358,33 @@ const DYNAMIC_ROUTE_LINE = /^\s*-\s+(src\/routes(?:\/[^\s]*)?)\s*$/;
  * ways on, a Node.js server (SiteDoc.deployTarget) or an endpoint that prerenders, each with its section in Site settings
  * to fix it in (#2141). Null for any other failure, and for a Node.js server's, which builds such routes.
  */
-function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { message: string; warnings: string[]; details: string; fixes: EditorDestination[] } | null {
+function dynamicRoutesFailure(
+  state: ProjectState,
+  read: ExplainedBuild
+): { message: string; warnings: string[]; details: string; fixes: EditorDestination[] } | null {
   if (runsOnNode(state.site) || !DYNAMIC_ROUTES.test(read.entries.join('\n'))) return null;
   const routes = [...new Set(read.lines.map((l) => DYNAMIC_ROUTE_LINE.exec(l)?.[1]).filter((r): r is string => !!r))];
   const shown = routes.slice(0, 5);
-  const named = !routes.length ? '' : routes.length > shown.length ? `${shown.join(', ')} and ${routes.length - shown.length} more` : listNames(shown);
+  const named = !routes.length
+    ? ''
+    : routes.length > shown.length
+      ? `${shown.join(', ')} and ${routes.length - shown.length} more`
+      : listNames(shown);
   const message = `The website is set to Static site, which cannot answer ${routes.length === 1 ? 'a page or API endpoint' : 'pages or API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish ${routes.length === 1 ? 'it' : 'them'} to a host or export ${routes.length === 1 ? 'it' : 'them'} as a Node.js server, then publish or export again.`;
-  const warnings = ['An endpoint whose answer never changes can stay on a static website: add `export const prerender = true` to its +server.js or +server.ts file.', 'A page whose own +page.js or +page.server.js reads the request (its query, cookies or headers) needs a server too.'];
+  const warnings = [
+    'An endpoint whose answer never changes can stay on a static website: add `export const prerender = true` to its +server.js or +server.ts file.',
+    'A page whose own +page.js or +page.server.js reads the request (its query, cookies or headers) needs a server too.'
+  ];
   // A route of the author's own for an address its data decides (#3219): the connected store's own pages never stop here.
-  if (routes.some((r) => /\[[^\]]+\]/.test(r))) warnings.push('A page with a part of its address in square brackets is built for the addresses its `entries` function lists: export one from its +page.server.js, or choose Site with server.');
+  if (routes.some((r) => /\[[^\]]+\]/.test(r)))
+    warnings.push(
+      'A page with a part of its address in square brackets is built for the addresses its `entries` function lists: export one from its +page.server.js, or choose Site with server.'
+    );
   // Deployment first: choosing a full site exports every endpoint as it is; API endpoints is where one is made to prerender.
-  const fixes: EditorDestination[] = [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }];
+  const fixes: EditorDestination[] = [
+    { kind: 'siteSection', section: 'site-deployment' },
+    { kind: 'siteSection', section: 'site-endpoints' }
+  ];
   return { message, warnings, details: read.report(message), fixes };
 }
 
@@ -2934,7 +3421,19 @@ export function outsideBaseRefusal(entries: readonly string[]): { path: string; 
 }
 
 /** The <meta> names and properties whose content SvelteKit's crawler follows. */
-const CRAWLED_META = new Set(['og:url', 'og:image', 'og:image:url', 'og:image:secure_url', 'og:video', 'og:video:url', 'og:video:secure_url', 'og:audio', 'og:audio:url', 'og:audio:secure_url', 'twitter:image']);
+const CRAWLED_META = new Set([
+  'og:url',
+  'og:image',
+  'og:image:url',
+  'og:image:secure_url',
+  'og:video',
+  'og:video:url',
+  'og:video:secure_url',
+  'og:audio',
+  'og:audio:url',
+  'og:audio:secure_url',
+  'twitter:image'
+]);
 const CRAWL_SPACE = /\s/;
 const TAG_CHAR = /[a-zA-Z0-9]/;
 const ATTRIBUTE_NAME = /[^\t\n\f />"'=]/;
@@ -2972,7 +3471,13 @@ export function crawledAddresses(html: string): string[] {
     }
     if (html[i + 1] === '!') {
       i += 2;
-      const close = html.startsWith('--', i) ? '-->' : html.startsWith('[CDATA[', i) ? ']]>' : html.slice(i, i + 7).toUpperCase() === 'DOCTYPE' ? '>' : null;
+      const close = html.startsWith('--', i)
+        ? '-->'
+        : html.startsWith('[CDATA[', i)
+          ? ']]>'
+          : html.slice(i, i + 7).toUpperCase() === 'DOCTYPE'
+            ? '>'
+            : null;
       if (close) {
         const end = html.indexOf(close, i);
         i = end < 0 ? html.length : end + close.length;
@@ -2985,7 +3490,8 @@ export function crawledAddresses(html: string): string[] {
     const tag = html.slice(start, i).toLowerCase();
     if (tag === 'script' || tag === 'style') {
       // To the next "</script" or "</style", whatever follows it, as the crawler skips them.
-      for (; i < html.length; i++) if (html[i] === '<' && html[i + 1] === '/' && html.slice(i + 2, i + 2 + tag.length).toLowerCase() === tag) continue main;
+      for (; i < html.length; i++)
+        if (html[i] === '<' && html[i + 1] === '/' && html.slice(i + 2, i + 2 + tag.length).toLowerCase() === tag) continue main;
       break;
     }
     const attrs = new Map<string, string>();
@@ -3082,7 +3588,10 @@ function mountedAddress(path: string, mount: string): { shown: string; inside: s
  * Addresses are said as SvelteKit resolved them, without a query or fragment, never as typed. Null for any
  * other failure, and for a site at the root of its domain.
  */
-function outsideMountFailure(state: ProjectState, read: ExplainedBuild): { message: string; warnings: string[]; details: string; fixes: EditorDestination[] } | null {
+function outsideMountFailure(
+  state: ProjectState,
+  read: ExplainedBuild
+): { message: string; warnings: string[]; details: string; fixes: EditorDestination[] } | null {
   const mount = siteMount(state.site);
   if (!mount) return null;
   const hit = outsideBaseRefusal(read.entries);
@@ -3096,7 +3605,9 @@ function outsideMountFailure(state: ProjectState, read: ExplainedBuild): { messa
   const message = found
     ? `Head code links to ${shown}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside} in Head code, or change the Public URL, then export again.`
     : `${from} goes to ${shown}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside}, or change the Public URL, then export again.`;
-  const warnings = found ? ['Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.'] : [];
+  const warnings = found
+    ? ['Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.']
+    : [];
   const fixes: EditorDestination[] = [...(found ? [{ kind: 'site', field: 'headCode' } as const] : []), { kind: 'site', field: 'baseUrl' }];
   return { message, warnings, details: read.report(message), fixes };
 }
@@ -3106,30 +3617,54 @@ function outsideMountFailure(state: ProjectState, read: ExplainedBuild): { messa
  * was building goes with it by id, since the headline names it at its address on the website, which under the site's
  * public address path is not the page's own route (#1851).
  */
-function generalFailure(read: ExplainedBuild): { message: string; warnings: string[]; details: string; pageId?: string; layout?: ExportLayoutTarget } {
+function generalFailure(read: ExplainedBuild): {
+  message: string;
+  warnings: string[];
+  details: string;
+  pageId?: string;
+  layout?: ExportLayoutTarget;
+} {
   const { page, route, file, line, component, layout } = read.where;
   const place = file ? `${file}${line ? `, line ${line}` : ''}` : '';
   // A project component is named as the author knows it; its file is how a developer finds it.
   const at = component ? `the “${component}” component (${place})` : place;
-  const message = page ? `The production build failed while building the ${pageTitle(page)} page (${route}).` : route ? `The production build failed while building ${route}.` : at ? `The production build failed in ${at}.` : BUILD_FAILED_UNPLACED;
+  const message = page
+    ? `The production build failed while building the ${pageTitle(page)} page (${route}).`
+    : route
+      ? `The production build failed while building ${route}.`
+      : at
+        ? `The production build failed in ${at}.`
+        : BUILD_FAILED_UNPLACED;
   const warnings = [...read.causes];
   if (at && (page || route)) warnings.push(`The build was working in ${at}.`);
   if (!warnings.length) warnings.push('The build did not say what went wrong. The technical details list everything it printed.');
-  return { message, warnings: warnings.slice(0, 8), details: read.report(message), ...(page ? { pageId: page.id } : layout ? { layout } : {}) };
+  return {
+    message,
+    warnings: warnings.slice(0, 8),
+    details: read.report(message),
+    ...(page ? { pageId: page.id } : layout ? { layout } : {})
+  };
 }
-
 
 /**
  * The trees the website shows at `route`, of a published state (publishedState): a page and the shared header and
  * footer it shows, or an entry or archive page with its collection's layout, when it has one, and both of them.
  */
 export function routeTrees(live: ProjectState, route: string): NodeTree[] {
-  const page = live.site.pageOrder.map((id) => (Object.hasOwn(live.pages, id) ? live.pages[id] : undefined)).find((p) => p?.route === route);
+  const page = live.site.pageOrder
+    .map((id) => (Object.hasOwn(live.pages, id) ? live.pages[id] : undefined))
+    .find((p) => p?.route === route);
   // The header and footer in the page's language; an entry's and an archive's in the site's (src/shared/shell-languages.ts).
   if (page) return [page, ...SHELL_PARTS.filter((part) => showsPart(page, part)).map((part) => pageShell(live, page, part))];
   const shell = SHELL_PARTS.map((part) => shellFor(live.site.shell[part], siteLanguage(live.site), siteLanguage(live.site)));
   const entry = siteEntries(live).find((e) => e.route === route);
-  if (entry) return [...templateTrees(live).filter((t) => t.owner.kind === 'template' && t.owner.id === entry.collection.settings.id).map((t) => t.tree), ...shell];
+  if (entry)
+    return [
+      ...templateTrees(live)
+        .filter((t) => t.owner.kind === 'template' && t.owner.id === entry.collection.settings.id)
+        .map((t) => t.tree),
+      ...shell
+    ];
   const archive = archivePages(live).find((a) => a.route === route);
   if (archive) return [...shownArchiveLayouts(live, [archive]).map((a) => a.tree), ...shell];
   return [];
@@ -3147,9 +3682,11 @@ export function routeCodeComponents(live: ProjectState, route: string): Array<{ 
 /** A value as an attribute can spell it, characters HTML escapes included. */
 const spellings = (value: string) => [...new Set([value, value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')])];
 /** Whether `source` writes `value` whole as a string, in any of JavaScript's quotes (an attribute's value is one too). */
-const quotesWhole = (source: string, value: string) => spellings(value).some((v) => ['"', "'", '`'].some((q) => source.includes(`${q}${v}${q}`)));
+const quotesWhole = (source: string, value: string) =>
+  spellings(value).some((v) => ['"', "'", '`'].some((q) => source.includes(`${q}${v}${q}`)));
 /** An attribute's text as the page has it, with the characters HTML escapes read back. */
-const unescaped = (text: string) => text.replace(/&(gt|lt|quot|#39|amp);/g, (_, e: string) => ({ gt: '>', lt: '<', quot: '"', '#39': "'", amp: '&' })[e]!);
+const unescaped = (text: string) =>
+  text.replace(/&(gt|lt|quot|#39|amp);/g, (_, e: string) => ({ gt: '>', lt: '<', quot: '"', '#39': "'", amp: '&' })[e]!);
 
 /** Past the JavaScript string that starts at `i` (its quote), escapes and all. */
 function pastString(src: string, i: number): number {
@@ -3247,7 +3784,8 @@ function readTags(source: string, name: string, flags = 'g'): ReadTag[] {
 }
 
 /** The names a source imports the website's picture helper (the runtime's Image.svelte) by, ready for a pattern. */
-const helperNames = (source: string) => [...source.matchAll(/\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+['"][^'"]*\/Image\.svelte['"]/g)].map((m) => m[1].replace(/\$/g, '\\$'));
+const helperNames = (source: string) =>
+  [...source.matchAll(/\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+['"][^'"]*\/Image\.svelte['"]/g)].map((m) => m[1].replace(/\$/g, '\\$'));
 
 /** What a source writes as pictures' sizes (see sizesWriters). */
 interface SizesWriting {
@@ -3301,8 +3839,13 @@ function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
  * is not known as its own either. A theme's code that works a sizes out as it runs (the header's logo, a single width
  * from the picture's shape) writes values no file shows: where one is shown, a single width names nobody either.
  */
-export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<string, string> = () => generateProject(live, { instrument: false })): (route: string) => (sizes: string | null, assetId?: string, external?: boolean) => string[] {
-  const own = new Set(Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'project' ? [defFile(d), webMcpFormFile(d)] : [])));
+export function sizesWriters(
+  live: ProjectState,
+  generate: () => ReadonlyMap<string, string> = () => generateProject(live, { instrument: false })
+): (route: string) => (sizes: string | null, assetId?: string, external?: boolean) => string[] {
+  const own = new Set(
+    Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'project' ? [defFile(d), webMcpFormFile(d)] : []))
+  );
   let site: SizesWriting | null | undefined;
   /** What the website's own markup writes; null when it could not be made, when every value may be its. */
   const siteWriting = (): SizesWriting | null => {
@@ -3321,7 +3864,9 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
     }
     return site;
   };
-  const themes = Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'theme' && typeof d.source === 'string' ? [d.source] : []));
+  const themes = Object.values(live.components).flatMap((d) =>
+    d?.kind === 'code' && d.owner === 'theme' && typeof d.source === 'string' ? [d.source] : []
+  );
   // Each code component's sizes, read once for every page that shows it.
   const writings = new Map<string, SizesWriting>();
   const writingOf = (d: ComponentDefinition) => writings.get(d.id) ?? writings.set(d.id, sizesWriting(d.source ?? '')).get(d.id)!;
@@ -3344,7 +3889,8 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
       // width for a picture it is given: such a picture's names nobody.
       computed ??= computedPictures(live, route, writingOf);
       // A file the library does not know is a library picture's only when another host serves it.
-      const theirs = computed.unknown || (computed.pictured && (assetId === undefined ? computed.addressed || external : computed.strings.has(assetId)));
+      const theirs =
+        computed.unknown || (computed.pictured && (assetId === undefined ? computed.addressed || external : computed.strings.has(assetId)));
       return theirs ? [] : names;
     };
   };
@@ -3356,10 +3902,19 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
  * (so a file the library does not know may be it). `unknown` when code on the page shows one of them itself, with
  * whatever it passes: any single width may then be its.
  */
-function computedPictures(live: ProjectState, route: string, writingOf: (d: ComponentDefinition) => SizesWriting): { pictured: boolean; addressed: boolean; unknown: boolean; strings: Set<string> } {
+function computedPictures(
+  live: ProjectState,
+  route: string,
+  writingOf: (d: ComponentDefinition) => SizesWriting
+): { pictured: boolean; addressed: boolean; unknown: boolean; strings: Set<string> } {
   const trees = routeTrees(live, route);
   const rendered = definitionsRenderedBy(live, trees);
-  const computing = [...rendered].filter((id) => live.components[id]?.kind === 'code' && live.components[id].owner === 'theme' && writingOf(live.components[id]).exprs.some((e) => COMPUTED.test(e)));
+  const computing = [...rendered].filter(
+    (id) =>
+      live.components[id]?.kind === 'code' &&
+      live.components[id].owner === 'theme' &&
+      writingOf(live.components[id]).exprs.some((e) => COMPUTED.test(e))
+  );
   const unknown = [...rendered].some((id) => computing.some((c) => codeNeeds(live, live.components[id], c)));
   const strings = new Set<string>();
   let pictured = false;
@@ -3383,7 +3938,11 @@ const COMPUTED = /^[A-Za-z_$][\w$.]*$|\$\{|\(/;
 const SINGLE_WIDTH = /^\s*\d+(?:\.\d+)?(?:px|r?em|vw)\s*$/i;
 
 /** The project's own code components shown at `route` whose code writes `sizes` (see sizesWriters). */
-function routeSizesWriters(live: ProjectState, route: string, writingOf: (d: ComponentDefinition) => SizesWriting): (sizes: string | null) => string[] {
+function routeSizesWriters(
+  live: ProjectState,
+  route: string,
+  writingOf: (d: ComponentDefinition) => SizesWriting
+): (sizes: string | null) => string[] {
   const trees = routeTrees(live, route);
   const rendered = definitionsRenderedBy(live, trees);
   const writers = [...rendered]
@@ -3396,12 +3955,18 @@ function routeSizesWriters(live: ProjectState, route: string, writingOf: (d: Com
       const reads = new Set(writing.exprs.flatMap((e) => e.match(/[A-Za-z_$][\w$]*/g) ?? []));
       const given = new Set<string>();
       for (const tree of [...trees, ...[...rendered].flatMap((id) => (live.components[id]?.tree ? [live.components[id].tree!] : []))])
-        for (const n of Object.values(tree.nodes)) if (n.kind === 'instance' && n.definitionId === d.id) for (const [k, v] of Object.entries(n.props ?? {})) if (reads.has(k)) stringsIn(v, given);
+        for (const n of Object.values(tree.nodes))
+          if (n.kind === 'instance' && n.definitionId === d.id)
+            for (const [k, v] of Object.entries(n.props ?? {})) if (reads.has(k)) stringsIn(v, given);
       const inExprs = (sizes: string) => writing.exprs.some((e) => quotesWhole(e, sizes));
       const writes = (sizes: string | null) =>
         sizes === null
           ? writing.bare
-          : writing.texts.has(sizes) || inExprs(sizes) || (writing.exprs.length > 0 && quotesWhole(writing.source, sizes)) || given.has(sizes) || (sizes.trim() === '100vw' && writing.helperDefault);
+          : writing.texts.has(sizes) ||
+            inExprs(sizes) ||
+            (writing.exprs.length > 0 && quotesWhole(writing.source, sizes)) ||
+            given.has(sizes) ||
+            (sizes.trim() === '100vw' && writing.helperDefault);
       return { name: d.name, writes };
     });
   if (!writers.length) return () => [];
@@ -3422,7 +3987,10 @@ const COMPONENTS_LISTED = 6;
  * route order: the first page, what the browser said went wrong there, the code components it shows (where to look:
  * the browser cannot say which one failed), and the other pages found doing the same.
  */
-export function brokenPagesStop(live: ProjectState, broken: Array<{ page: ReviewPage; check: Extract<PageCheck, { status: 'error-page' }> }>): { message: string; warnings: string[]; details: string; layout?: ExportLayoutTarget } {
+export function brokenPagesStop(
+  live: ProjectState,
+  broken: Array<{ page: ReviewPage; check: Extract<PageCheck, { status: 'error-page' }> }>
+): { message: string; warnings: string[]; details: string; layout?: ExportLayoutTarget } {
   const [{ page, check }] = broken;
   const message = `${namedPage(page)} shows “${check.heading}” in place of its content once it opens in a browser, so visitors would see an error page. Fix it, then export again.`;
   const cause = browserCause(check);
@@ -3430,12 +3998,21 @@ export function brokenPagesStop(live: ProjectState, broken: Array<{ page: Review
   const code = routeCodeComponents(live, page.route);
   const named = code.slice(0, COMPONENTS_LISTED).map((c) => `the “${c.name}” component (${c.file})`);
   const more = code.length - named.length;
-  if (code.length === 1) warnings.push(`It shows one code component, ${named[0]}. Look there first: code that runs only in the browser, such as an $effect, does not run while the site is built.`);
-  else if (code.length) warnings.push(`It shows ${code.length} code components. Look at these first, since code that runs only in the browser does not run while the site is built: ${named.join(', ')}${more ? `, and ${more} more` : ''}.`);
+  if (code.length === 1)
+    warnings.push(
+      `It shows one code component, ${named[0]}. Look there first: code that runs only in the browser, such as an $effect, does not run while the site is built.`
+    );
+  else if (code.length)
+    warnings.push(
+      `It shows ${code.length} code components. Look at these first, since code that runs only in the browser does not run while the site is built: ${named.join(', ')}${more ? `, and ${more} more` : ''}.`
+    );
   else warnings.push('It shows no code component of the project’s, so a file of the project’s own may be the cause.');
   const others = broken.slice(1).map((b) => namedPage(b.page));
   if (others.length === 1) warnings.push(`${others[0]} shows it too.`);
-  else if (others.length) warnings.push(`${others.length} other pages show it too: ${others.slice(0, COMPONENTS_LISTED).join(', ')}${others.length > COMPONENTS_LISTED ? ', and more' : ''}.`);
+  else if (others.length)
+    warnings.push(
+      `${others.length} other pages show it too: ${others.slice(0, COMPONENTS_LISTED).join(', ')}${others.length > COMPONENTS_LISTED ? ', and more' : ''}.`
+    );
   // The report names every candidate of every page, however many the warnings sum up.
   const report = (b: (typeof broken)[number]) => {
     const shown = routeCodeComponents(live, b.page.route);
@@ -3471,7 +4048,10 @@ export function errorPageDetail(check: Extract<PageCheck, { status: 'error-page'
 
 /** The first line of what the browser said went wrong on a page, at most 300 characters of it: never a whole stack. */
 function browserCause(check: Extract<PageCheck, { status: 'error-page' }>): string | undefined {
-  const cause = check.cause?.split('\n').find((l) => l.trim())?.trim();
+  const cause = check.cause
+    ?.split('\n')
+    .find((l) => l.trim())
+    ?.trim();
   return cause && cause.length > 300 ? `${cause.slice(0, 300)}…` : cause;
 }
 
@@ -3494,7 +4074,8 @@ export function carriesCodeMarker(text: string): boolean {
 }
 
 /** Start tags as Svelte writes them, and whole scripts and styles; see NOT_FOUND_JS, which makes these addresses absolute. */
-const BUILT_PARTS = /<script(?=[\s/>])[^>]*>[\s\S]*?<\/script\s*>|<style(?=[\s/>])[^>]*>[\s\S]*?<\/style\s*>|<[a-zA-Z][^\s/>]*(?:\s+[^\s"'=<>/]+(?:="[^"]*")?)*\s*\/?>/gi;
+const BUILT_PARTS =
+  /<script(?=[\s/>])[^>]*>[\s\S]*?<\/script\s*>|<style(?=[\s/>])[^>]*>[\s\S]*?<\/style\s*>|<[a-zA-Z][^\s/>]*(?:\s+[^\s"'=<>/]+(?:="[^"]*")?)*\s*\/?>/gi;
 const BUILT_ATTRIBUTE = /\s([^\s"'=<>/]+)="([^"]*)"/g;
 /**
  * Relative to the page: no scheme ("https:", "mailto:"), not from the root or another host, not a query or a fragment,
@@ -3550,7 +4131,9 @@ export function pageRelativeAddresses(html: string): string[] {
       const key = name.toLowerCase();
       if (['href', 'xlink:href', 'src', 'action', 'formaction', 'poster'].includes(key) && PAGE_RELATIVE(value)) found.push(value);
       if (key === 'srcset' || key === 'imagesrcset') found.push(...srcsetUrls(value).filter(PAGE_RELATIVE));
-      if (key === 'style') for (const [, quote, quoted, bare] of value.matchAll(STYLE_URL)) if (PAGE_RELATIVE(quote ? quoted : bare)) found.push(quote ? quoted : bare);
+      if (key === 'style')
+        for (const [, quote, quoted, bare] of value.matchAll(STYLE_URL))
+          if (PAGE_RELATIVE(quote ? quoted : bare)) found.push(quote ? quoted : bare);
     }
     if (script && part.includes('__sveltekit_')) {
       for (const [expr] of part.matchAll(/new URL\([^)]*,\s*location\)/g)) found.push(expr);
@@ -3628,7 +4211,9 @@ export function notFoundHostNote(base: string, sections: string[] = [], rootFile
   const note = notFoundPlacementNote(base);
   // The page finds the language section from the address it is shown at, in the visitor's browser (#1910).
   const under = sections.map((route) => `${base}${route.replace(/\/$/, '')}/…`).join(', ');
-  const language = sections.length ? ` At a missing address under a translated Home (${under}), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.` : '';
+  const language = sections.length
+    ? ` At a missing address under a translated Home (${under}), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.`
+    : '';
   const root = base ? rootPlacementNote(base, rootFiles) : '';
   return `${note}${language}${root ? ` ${root}` : ''} ${cpanelNote(base)}`;
 }
@@ -3644,7 +4229,9 @@ function cpanelNote(base: string): string {
   } catch {
     // An address that is not valid UTF-8 is shown as it is written.
   }
-  const into = base ? `the ${folder.slice(1)} folder of the domain’s document root (public_html${folder}/ for the account’s main domain)` : 'the domain’s document root, usually public_html';
+  const into = base
+    ? `the ${folder.slice(1)} folder of the domain’s document root (public_html${folder}/ for the account’s main domain)`
+    : 'the domain’s document root, usually public_html';
   return `On cPanel hosting, upload the website’s files (what is inside the exported folder or ZIP file, not the folder itself) into ${into}. Its .htaccess is hidden: in cPanel’s File Manager, turn on Show Hidden Files (under Settings) so it goes too. If that folder already has an .htaccess, keep the lines cPanel added to it (Directory Privacy, the PHP version) and replace the rest, such as an old WordPress site’s rewrite rules, with this one’s. Remove an old index.php there (left by a WordPress site, say), since Apache serves it ahead of index.html. Keep the .well-known and cgi-bin folders, which the host uses.`;
 }
 
@@ -3668,16 +4255,24 @@ function rootPlacementNote(base: string, files: string[]): string {
   const named = `the rules SiteOrigin Builder writes there already name ${base}/`;
   if (rules.length) {
     const one = rules.length === 1;
-    parts.push(`Cloudflare Pages and Netlify read ${rules.join(' and ')} only at the root of what they publish: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or add ${one ? 'its' : 'their'} lines to the ${one ? 'file' : 'files'} already there, ahead of any catch-all rule (${named}).`);
+    parts.push(
+      `Cloudflare Pages and Netlify read ${rules.join(' and ')} only at the root of what they publish: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or add ${one ? 'its' : 'their'} lines to the ${one ? 'file' : 'files'} already there, ahead of any catch-all rule (${named}).`
+    );
   }
   if (files.includes(VERCEL_CONFIG_FILE))
-    parts.push(`Vercel reads vercel.json only at the root of what you deploy: when the website goes into ${base}/ there, put the file at that root, or add its headers and redirects to the vercel.json already there (${named}).`);
+    parts.push(
+      `Vercel reads vercel.json only at the root of what you deploy: when the website goes into ${base}/ there, put the file at that root, or add its headers and redirects to the vercel.json already there (${named}).`
+    );
   // A password-protected website's check (#2619) runs only from the root of what Cloudflare Pages publishes, and a
   // project runs one: it can't be merged with another.
   if (files.includes('_worker.js'))
-    parts.push(`Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into ${base}/ there, move it up to that root, where no other _worker.js may be.`);
+    parts.push(
+      `Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into ${base}/ there, move it up to that root, where no other _worker.js may be.`
+    );
   if (files.includes('robots.txt'))
-    parts.push(`Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.`);
+    parts.push(
+      `Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.`
+    );
   return parts.join(' ');
 }
 
@@ -3688,7 +4283,8 @@ function notFoundPlacementNote(base: string): string {
   const apache = `The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 ${path}).`;
   // Netlify and Vercel find 404.html on their own only at the root they publish: under a sub-path, the author has to
   // point them at it. Cloudflare Pages looks for the nearest one up the address.
-  if (base) return `${page} The website is built to be served under ${base}/, where Cloudflare Pages finds it on its own (it shows the nearest 404.html), but Netlify and Vercel don’t: have those hosts show ${path} for missing addresses under ${base}/. ${apache}`;
+  if (base)
+    return `${page} The website is built to be served under ${base}/, where Cloudflare Pages finds it on its own (it shows the nearest 404.html), but Netlify and Vercel don’t: have those hosts show ${path} for missing addresses under ${base}/. ${apache}`;
   return `${page} Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is. ${apache} On another host, set the 404 error document to ${path}.`;
 }
 
@@ -3699,7 +4295,12 @@ const NODE_ENGINES = { node: `>=${NODE_SERVER_MIN_VERSION}` };
  * What a website built as a Node.js server says about itself, beside its server (writeNodeServerFiles): how to start
  * it, where it listens, and what it reads from its environment. `dependencies`: it lists packages to install first.
  */
-export function nodeServerReadme(name: string, dependencies: false | 'locked' | 'unlocked' = false, locked = false, envNames: readonly string[] = []): string {
+export function nodeServerReadme(
+  name: string,
+  dependencies: false | 'locked' | 'unlocked' = false,
+  locked = false,
+  envNames: readonly string[] = []
+): string {
   return `# ${name}
 
 This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints. It answers each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules.
@@ -3717,9 +4318,17 @@ It listens on port 3000 unless \`PORT\` names another, and on every address unle
 ## Environment
 
 - \`ORIGIN\`: the public address it is reached at, such as \`https://example.com\`. Without it, forms sent to the site's endpoints may be refused as coming from another site.
-${envNames.length ? `- The variables the site's API endpoints read: set the ones it needs on the host. \`${NODE_ENV_EXAMPLE_FILE}\`, beside this file, lists them with empty values: copy it to fill in rather than editing it, since exporting the site again into this folder replaces it. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
-${envNames.map((n) => `  - \`${n}\`
-`).join('')}` : "- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's `.env`) are never exported.\n"}- \`SHOPIFY_STOREFRONT_PRIVATE_TOKEN\`: on a site connected to a Shopify store, the store's private Storefront API token, which the server alone uses. Without it, the server asks with the store's public token.
+${
+  envNames.length
+    ? `- The variables the site's API endpoints read: set the ones it needs on the host. \`${NODE_ENV_EXAMPLE_FILE}\`, beside this file, lists them with empty values: copy it to fill in rather than editing it, since exporting the site again into this folder replaces it. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
+${envNames
+  .map(
+    (n) => `  - \`${n}\`
+`
+  )
+  .join('')}`
+    : "- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's `.env`) are never exported.\n"
+}- \`SHOPIFY_STOREFRONT_PRIVATE_TOKEN\`: on a site connected to a Shopify store, the store's private Storefront API token, which the server alone uses. Without it, the server asks with the store's public token.
 
 See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Environment-variables) for the rest, such as \`BODY_SIZE_LIMIT\` and running behind a proxy.
 ${locked ? PASSWORD_README : ''}`;
@@ -3757,17 +4366,25 @@ To change the password, set a new one in SiteOrigin Builder and export the site 
 Set \`ORIGIN\` to the address the site is reached at, with \`http://\` if it is served without HTTPS: otherwise the server takes it to be HTTPS, and browsers won't keep the session over a plain connection.
 `;
 
-const packageRecord = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+const packageRecord = (value: unknown) =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
 /** Paths npm installs from disk, including a folder it links to and an archive it extracts. */
 function localPackagePath(spec: unknown): string | null {
   if (typeof spec !== 'string') return null;
   if (spec.startsWith('file:')) return spec.slice('file:'.length);
-  return /^(?:\.{1,2}[\\/]|~[\\/]|[\\/]|[a-z]:[\\/])/i.test(spec) || (!spec.includes(':') && /\.(?:tgz|tar\.gz|tar)$/i.test(spec)) ? spec : null;
+  return /^(?:\.{1,2}[\\/]|~[\\/]|[\\/]|[a-z]:[\\/])/i.test(spec) || (!spec.includes(':') && /\.(?:tgz|tar\.gz|tar)$/i.test(spec))
+    ? spec
+    : null;
 }
 
 /** Carry the tarballs the exported npm install reads, at the same paths the manifest and lockfile name. */
-async function copyNodeTarballs(out: string, project: string, dependencies: Record<string, unknown>, lock: string | null): Promise<string | null> {
+async function copyNodeTarballs(
+  out: string,
+  project: string,
+  dependencies: Record<string, unknown>,
+  lock: string | null
+): Promise<string | null> {
   const sources = new Map<string, string>();
   const add = (name: string, spec: unknown) => {
     const path = localPackagePath(spec);
@@ -3782,11 +4399,13 @@ async function copyNodeTarballs(out: string, project: string, dependencies: Reco
     add(name, pkg.link === true && typeof pkg.resolved === 'string' ? `file:${pkg.resolved}` : pkg.resolved);
   }
   const copies = new Map<string, { from: string; name: string }>();
-  const missing = (name: string) => `The Node.js server needs the local package “${name}”. Put its npm tarball inside the project, install the package from that tarball, then export again.`;
+  const missing = (name: string) =>
+    `The Node.js server needs the local package “${name}”. Put its npm tarball inside the project, install the package from that tarball, then export again.`;
   for (const [source, name] of sources) {
     try {
       const path = decodeURIComponent(source).replaceAll('\\', '/');
-      if (isAbsolute(path) || win32.isAbsolute(path) || path.startsWith('~/') || !/\.(?:tgz|tar\.gz|tar)$/i.test(path)) return missing(name);
+      if (isAbsolute(path) || win32.isAbsolute(path) || path.startsWith('~/') || !/\.(?:tgz|tar\.gz|tar)$/i.test(path))
+        return missing(name);
       const { abs: from, st } = safeJoinLooking(project, path.replace(/^\.\//, ''));
       if (!st?.isFile() || !sourcePathKept(project, from)) return missing(name);
       copies.set(relative(project, from), { from, name });
@@ -3814,7 +4433,13 @@ async function copyNodeTarballs(out: string, project: string, dependencies: Reco
  * installs exactly the versions the build used. `project` is the staged project it was built from; `envNames`, the
  * variables its endpoints declare (nodeServerEnvNames), named in the README and a .env.example (#3055).
  */
-export async function writeNodeServerFiles(out: string, live: ProjectState, project: string, locked = false, envNames: readonly string[] = []): Promise<string | null> {
+export async function writeNodeServerFiles(
+  out: string,
+  live: ProjectState,
+  project: string,
+  locked = false,
+  envNames: readonly string[] = []
+): Promise<string | null> {
   let own: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse((await readExportText(join(project, 'package.json'))) ?? '{}');
@@ -3839,11 +4464,21 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
     engines: packageRecord(own.engines) ?? NODE_ENGINES,
     // With a lockfile, what it lists, so npm ci installs from it: the build's tools too, which --omit=dev leaves out.
     // Without one, only what the server imports: npm install would fetch the build's tools all the same.
-    ...(deps ? { dependencies: deps, ...(lock !== null && packageRecord(own.devDependencies) ? { devDependencies: own.devDependencies } : {}), ...(optional ? { optionalDependencies: optional } : {}), ...(packageRecord(own.overrides) ? { overrides: own.overrides } : {}) } : {})
+    ...(deps
+      ? {
+          dependencies: deps,
+          ...(lock !== null && packageRecord(own.devDependencies) ? { devDependencies: own.devDependencies } : {}),
+          ...(optional ? { optionalDependencies: optional } : {}),
+          ...(packageRecord(own.overrides) ? { overrides: own.overrides } : {})
+        }
+      : {})
   };
   await fs.writeFile(join(out, 'package.json'), JSON.stringify(manifest, null, '\t') + '\n');
   if (lock !== null) await fs.writeFile(join(out, 'package-lock.json'), lock);
-  await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false, locked, envNames));
+  await fs.writeFile(
+    join(out, 'README.md'),
+    nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false, locked, envNames)
+  );
   // A template only when there is something to fill in: a site whose endpoints read nothing goes without one.
   // Written new, never through whatever the build may have left at that name.
   if (envNames.length) {
@@ -3880,7 +4515,9 @@ export function nodeServerHostNote(locked = false, envNames: readonly string[] =
     ? `Set ORIGIN to the address it is published at, and on the host set the environment variable${envNames.length === 1 ? '' : 's'} its API endpoints read: ${envNames.length > NOTE_ENV_NAMES ? `${envNames.slice(0, NOTE_ENV_NAMES).join(', ')} and ${envNames.length - NOTE_ENV_NAMES} more` : listNames([...envNames])} (${envNames.length > NOTE_ENV_NAMES ? 'all ' : ''}listed in ${NODE_ENV_EXAMPLE_FILE} beside it). Your .env stays on this computer.`
     : 'Set ORIGIN to the address it is published at, and set the environment variables its API endpoints read on the host: your .env stays on this computer.';
   const start = `This is a Node.js server: start it with ${NODE_START_COMMAND} in its folder, on a host with Node.js 22.17 or newer. ${env}`;
-  return locked ? `${start} It asks every visitor for the password set under Site visibility, kept only as a salted hash in ${PASSWORD_CONFIG_FILE} beside the server: keep that file with it. To change the password, set a new one and export again.` : start;
+  return locked
+    ? `${start} It asks every visitor for the password set under Site visibility, kept only as a salted hash in ${PASSWORD_CONFIG_FILE} beside the server: keep that file with it. To change the password, set a new one and export again.`
+    : start;
 }
 
 /**
@@ -3903,7 +4540,9 @@ export async function settlePageModules(dir: string): Promise<void> {
       return null;
     }
   };
-  const theirs = Object.keys(files).filter((path) => files[path] === generated && isPageModule(path) && inside(path) && ownRouteFiles(dir, path, claimed));
+  const theirs = Object.keys(files).filter(
+    (path) => files[path] === generated && isPageModule(path) && inside(path) && ownRouteFiles(dir, path, claimed)
+  );
   let changed = false;
   for (const path of theirs) {
     const abs = inside(path)!;

@@ -22,9 +22,22 @@ const hosted = (id: 'openai' | 'anthropic', configured: boolean): ProviderStatus
   configured,
   source: configured ? 'stored' : null,
   storage: 'local-file',
-  models: id === 'openai' ? [{ id: 'gpt-a', label: 'GPT A' }, { id: 'gpt-b', label: 'GPT B' }] : [{ id: 'claude-a', label: 'Claude A' }]
+  models:
+    id === 'openai'
+      ? [
+          { id: 'gpt-a', label: 'GPT A' },
+          { id: 'gpt-b', label: 'GPT B' }
+        ]
+      : [{ id: 'claude-a', label: 'Claude A' }]
 });
-const local = (configured: boolean): ProviderStatus => ({ id: 'local', label: 'Local model', configured, source: null, storage: 'local-file', models: [] });
+const local = (configured: boolean): ProviderStatus => ({
+  id: 'local',
+  label: 'Local model',
+  configured,
+  source: null,
+  storage: 'local-file',
+  models: []
+});
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -83,13 +96,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'chat-model-menu',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -124,12 +142,23 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([state, list, p]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(state, list, p), [createStarterState('blank', 'Models', false), providers, provider] as unknown[]);
+    await page.evaluate(([state, list, p]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(state, list, p), [
+      createStarterState('blank', 'Models', false),
+      providers,
+      provider
+    ] as unknown[]);
   };
-  const calls = (path: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
+  const calls = (path: string) =>
+    page.evaluate(
+      (p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)),
+      path
+    );
   const modal = () => page.evaluate('so.modal()');
   const menu = () => page.getByRole('menu', { name: 'Model for this chat' });
   const modelButton = (name: string) => page.getByRole('button', { name: `This chat: ${name}. Change this chat’s model`, exact: true });
@@ -150,7 +179,9 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await menu().waitFor();
     // The menu says a pick is this chat's alone, and names the default.
     await menu().getByText('Your pick changes this chat only.', { exact: true }).waitFor();
-    expect(await page.getByRole('menuitemradio', { name: 'GPT A, OpenAI, the default for new chats', exact: true }).getAttribute('aria-checked')).toBe('true');
+    expect(
+      await page.getByRole('menuitemradio', { name: 'GPT A, OpenAI, the default for new chats', exact: true }).getAttribute('aria-checked')
+    ).toBe('true');
     // The local server's models are asked as the menu opens, and listed when they come.
     await page.getByRole('menuitemradio', { name: 'first-model, Local model', exact: true }).waitFor();
     await page.getByRole('menuitemradio', { name: 'Claude A, Anthropic', exact: true }).click();
@@ -168,18 +199,30 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
   });
 
   it('routes this chat automatically from the menu, sending no one model, and makes that the default (#3866)', async () => {
-    const free: ProviderStatus = { id: 'siteorigin', label: 'SiteOrigin AI', configured: true, source: null, storage: 'local-file', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }] };
+    const free: ProviderStatus = {
+      id: 'siteorigin',
+      label: 'SiteOrigin AI',
+      configured: true,
+      source: null,
+      storage: 'local-file',
+      models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }]
+    };
     await mount([free, hosted('openai', true), hosted('anthropic', true)], 'openai');
     await modelButton('GPT A, OpenAI').click();
     // No frontier model is chosen in Settings, so Automatic says every request stays on the free tier.
-    const automatic = page.getByRole('menuitemradio', { name: 'Automatic: Free models for every request. Choose a frontier model in Settings for bigger work', exact: true });
+    const automatic = page.getByRole('menuitemradio', {
+      name: 'Automatic: Free models for every request. Choose a frontier model in Settings for bigger work',
+      exact: true
+    });
     expect(await automatic.getAttribute('aria-checked')).toBe('false');
     await automatic.click();
     await modelButton('Automatic').waitFor();
     // While the chat routes, no one model is ticked in its menu.
     await modelButton('Automatic').click();
     expect(await automatic.getAttribute('aria-checked')).toBe('true');
-    expect(await page.getByRole('menuitemradio', { name: 'Qwen 4 35B-A4B, SiteOrigin AI', exact: true }).getAttribute('aria-checked')).toBe('false');
+    expect(await page.getByRole('menuitemradio', { name: 'Qwen 4 35B-A4B, SiteOrigin AI', exact: true }).getAttribute('aria-checked')).toBe(
+      'false'
+    );
     await page.keyboard.press('Escape');
     // The chat routes on its own pick, with Settings still routing nothing: none are written.
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -202,7 +245,9 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await page.getByRole('menuitem', { name: /^Make Claude A the default/ }).click();
     expect(await calls('app.setSettings')).toEqual([[{ ai: { provider: 'anthropic', models: { anthropic: 'claude-a' } } }]]);
     await page.evaluate('bridge.release()');
-    await expect.poll(() => page.evaluate('so.toasts()')).toEqual(['The default model could not be changed: The settings file could not be written.']);
+    await expect
+      .poll(() => page.evaluate('so.toasts()'))
+      .toEqual(['The default model could not be changed: The settings file could not be written.']);
     // Main took the change before its write failed, so the default is what it holds.
     expect(await page.evaluate('so.provider()')).toBe('anthropic');
     await modelButton('Claude A, Anthropic').waitFor();
@@ -212,7 +257,10 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await mount([hosted('openai', true), local(false)], 'openai');
     await modelButton('GPT A, OpenAI').click();
     await page.getByRole('menuitem', { name: 'Local model, Not set up: Set up', exact: true }).waitFor();
-    await page.evaluate((list) => (globalThis as unknown as { so: { providers(l: unknown): void } }).so.providers(list), [hosted('openai', true), local(true)]);
+    await page.evaluate(
+      (list) => (globalThis as unknown as { so: { providers(l: unknown): void } }).so.providers(list),
+      [hosted('openai', true), local(true)]
+    );
     await page.getByRole('menuitemradio', { name: 'first-model, Local model', exact: true }).waitFor();
   });
 
@@ -257,7 +305,15 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
   });
 
   it('offers the free SiteOrigin AI tier from the empty chat, with what it receives, for this chat only (#3865)', async () => {
-    const free: ProviderStatus = { id: 'siteorigin', label: 'SiteOrigin AI', configured: true, source: null, storage: 'local-file', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }], disclosure: 'SiteOrigin receives your messages.' };
+    const free: ProviderStatus = {
+      id: 'siteorigin',
+      label: 'SiteOrigin AI',
+      configured: true,
+      source: null,
+      storage: 'local-file',
+      models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }],
+      disclosure: 'SiteOrigin receives your messages.'
+    };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');
     // Offered to everyone, it is not a provider set up: the chat still leads with connecting, and offers it first.
     await page.getByRole('heading', { name: 'Connect an AI provider', exact: true }).waitFor();
@@ -272,18 +328,31 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await modelButton('Qwen 4 35B-A4B, SiteOrigin AI').waitFor();
     expect(await calls('app.setSettings')).toEqual([]);
     expect(await page.evaluate('so.provider()')).toBe('openai');
-    expect(await page.evaluate(() => Object.values(localStorage).map((v) => JSON.parse(v)))).toContainEqual({ provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a4b' });
+    expect(await page.evaluate(() => Object.values(localStorage).map((v) => JSON.parse(v)))).toContainEqual({
+      provider: 'siteorigin',
+      id: 'siteorigin-qwen4-35b-a4b'
+    });
     await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
     await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
     expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b' });
   });
 
   it('says what the free tier showed last, such as a used-up allowance, before it is chosen again (#3865)', async () => {
-    const free: ProviderStatus = { id: 'siteorigin', label: 'SiteOrigin AI', configured: true, source: null, storage: 'local-file', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }], serviceCheck: { ok: false, cause: 'quota', message: 'Your free SiteOrigin AI allowance is used up for now.' } };
+    const free: ProviderStatus = {
+      id: 'siteorigin',
+      label: 'SiteOrigin AI',
+      configured: true,
+      source: null,
+      storage: 'local-file',
+      models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }],
+      serviceCheck: { ok: false, cause: 'quota', message: 'Your free SiteOrigin AI allowance is used up for now.' }
+    };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');
     const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
     expect(await use.getAttribute('aria-describedby')).toBe('chat-free-tier-problem chat-free-tier-note');
-    expect((await page.locator('#chat-free-tier-problem').innerText()).trim()).toBe('Your free SiteOrigin AI allowance is used up for now.');
+    expect((await page.locator('#chat-free-tier-problem').innerText()).trim()).toBe(
+      'Your free SiteOrigin AI allowance is used up for now.'
+    );
   });
 
   it('switches this chat to a provider that is set up, while the default has no key', async () => {

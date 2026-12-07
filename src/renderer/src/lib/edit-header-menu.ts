@@ -19,8 +19,14 @@ export function editHeaderMenu(chosen?: ReturnType<typeof headerMenu>) {
   const menu = kept ?? headerMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? headerMenu(st) ?? shellMenus(st, 'header')[0] ?? null;
   if (!menu) return;
   // Its menu is edited on a page that shows the header.
-  if (!goToShellPart('header', menu.node.id)) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
-  setState({ selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: menu.node.id }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
+  if (!goToShellPart('header', menu.node.id))
+    return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
+  setState({
+    selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: menu.node.id },
+    rightTab: 'inspect',
+    dockOpen: true,
+    definitionMode: null
+  });
   setTimeout(() => {
     openSection('content');
     setTimeout(() => {

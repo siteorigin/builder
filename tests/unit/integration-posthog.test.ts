@@ -12,7 +12,19 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { generateProject, publishedHead } from '@generator/index';
 import { publishedHeadParts } from '@generator/privacy-consent';
-import { consentDenials, FORM_EVENT_NAME, forgetOwnIntegrations, integration, integrationCookies, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations, setsCookies } from '@shared/integrations';
+import {
+  consentDenials,
+  FORM_EVENT_NAME,
+  forgetOwnIntegrations,
+  integration,
+  integrationCookies,
+  integrationHead,
+  integrationProblem,
+  integrationSettings,
+  quietRequest,
+  rememberOwnIntegrations,
+  setsCookies
+} from '@shared/integrations';
 import { formEventsScript } from '@generator/form-events';
 import { headCodeChange } from '@engine/head-code-review';
 import { projectSummary } from '../../src/agent/context';
@@ -20,7 +32,8 @@ import { projectHandover } from '../../src/main/handover';
 
 const fresh = () => createStarterState('blank', 'Riverside Studio', false);
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
-const posthog = (patch: Record<string, unknown> | null): EditOperation => ({ type: 'site.update', integrations: { posthog: patch } }) as EditOperation;
+const posthog = (patch: Record<string, unknown> | null): EditOperation =>
+  ({ type: 'site.update', integrations: { posthog: patch } }) as EditOperation;
 const refusal = (s: ProjectState, op: EditOperation) => {
   try {
     applyOperations(s, [op]);
@@ -44,8 +57,16 @@ describe('PostHog', () => {
     const s = run(fresh(), posthog({ apiKey: ` ${KEY} ` }));
     expect(s.site.integrations).toEqual({ posthog: { apiKey: KEY } });
     // The choices it was never given read as their defaults, as the AI is told them.
-    expect(integrationSettings(s.site, 'posthog')).toEqual({ apiKey: KEY, region: 'us', storage: 'memory', recordings: 'off', autocapture: 'off' });
-    expect(projectSummary(s, 1).site).toMatchObject({ integrations: { posthog: { apiKey: KEY, region: 'us', storage: 'memory', recordings: 'off', autocapture: 'off' } } });
+    expect(integrationSettings(s.site, 'posthog')).toEqual({
+      apiKey: KEY,
+      region: 'us',
+      storage: 'memory',
+      recordings: 'off',
+      autocapture: 'off'
+    });
+    expect(projectSummary(s, 1).site).toMatchObject({
+      integrations: { posthog: { apiKey: KEY, region: 'us', storage: 'memory', recordings: 'off', autocapture: 'off' } }
+    });
     const head = integrationHead(s.site);
     // PostHog's own snippet, loading its code from the region's asset host.
     expect(head.startsWith('<script>!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,')).toBe(true);
@@ -70,9 +91,16 @@ describe('PostHog', () => {
 
   it('sends to the EU region, or through the author’s own proxy, and leaves the rest to the project when chosen', () => {
     let s = run(fresh(), posthog({ apiKey: KEY, region: 'eu', storage: 'cookies', recordings: 'on', autocapture: 'on' }));
-    expect(init(s).options).toEqual({ api_host: 'https://eu.i.posthog.com', capture_pageview: 'history_change', person_profiles: 'identified_only', persistence: 'localStorage+cookie' });
+    expect(init(s).options).toEqual({
+      api_host: 'https://eu.i.posthog.com',
+      capture_pageview: 'history_change',
+      person_profiles: 'identified_only',
+      persistence: 'localStorage+cookie'
+    });
     expect(setsCookies(integration('posthog'), integrationSettings(s.site, 'posthog')!)).toBe(true);
-    expect(integration('posthog').status?.(integrationSettings(s.site, 'posthog')!)).toBe('Sets cookies, and records sessions where your PostHog project allows.');
+    expect(integration('posthog').status?.(integrationSettings(s.site, 'posthog')!)).toBe(
+      'Sets cookies, and records sessions where your PostHog project allows.'
+    );
     // A proxy, pasted without its scheme and with a trailing slash, at a path on the site's own host: PostHog's own
     // links still go to the project's region.
     s = run(s, posthog({ host: 'WWW.Example.com/ingest/' }));
@@ -80,13 +108,19 @@ describe('PostHog', () => {
     expect(init(s).options).toMatchObject({ api_host: 'https://www.example.com/ingest', ui_host: 'https://eu.posthog.com' });
     expect(run(s, posthog({ host: 'https://ph.example.com/' })).site.integrations?.posthog?.host).toBe('https://ph.example.com');
     // A proxy named for PostHog is still the author's own.
-    expect(run(s, posthog({ host: 'https://posthog.company.example' })).site.integrations?.posthog?.host).toBe('https://posthog.company.example');
+    expect(run(s, posthog({ host: 'https://posthog.company.example' })).site.integrations?.posthog?.host).toBe(
+      'https://posthog.company.example'
+    );
     // Cleared, it sends to PostHog Cloud again.
     const cloud = init(run(s, posthog({ host: '' }))).options;
     expect(cloud.api_host).toBe('https://eu.i.posthog.com');
     expect(cloud).not.toHaveProperty('ui_host');
     // Each choice on its own: recordings without autocapture, and autocapture without recordings.
-    expect(init(run(fresh(), posthog({ apiKey: KEY, recordings: 'on' }))).options).toMatchObject({ autocapture: false, capture_dead_clicks: false, capture_heatmaps: false });
+    expect(init(run(fresh(), posthog({ apiKey: KEY, recordings: 'on' }))).options).toMatchObject({
+      autocapture: false,
+      capture_dead_clicks: false,
+      capture_heatmaps: false
+    });
     expect(init(run(fresh(), posthog({ apiKey: KEY, recordings: 'on' }))).options).not.toHaveProperty('disable_session_recording');
     expect(init(run(fresh(), posthog({ apiKey: KEY, autocapture: 'on' }))).options).toMatchObject({ disable_session_recording: true });
     expect(init(run(fresh(), posthog({ apiKey: KEY, autocapture: 'on' }))).options).not.toHaveProperty('autocapture');
@@ -95,7 +129,13 @@ describe('PostHog', () => {
   it('changes only the setting given, and is removed alone', () => {
     let s = run(fresh(), posthog({ apiKey: KEY, region: 'eu', host: 'https://ph.example.com', storage: 'cookies' }));
     s = run(s, posthog({ recordings: 'on' }));
-    expect(s.site.integrations?.posthog).toEqual({ apiKey: KEY, region: 'eu', host: 'https://ph.example.com', storage: 'cookies', recordings: 'on' });
+    expect(s.site.integrations?.posthog).toEqual({
+      apiKey: KEY,
+      region: 'eu',
+      host: 'https://ph.example.com',
+      storage: 'cookies',
+      recordings: 'on'
+    });
     s = run(s, { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' } } } as EditOperation, posthog(null));
     expect(s.site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
   });
@@ -125,7 +165,9 @@ describe('PostHog', () => {
     ] as const)
       expect(refusal(s, posthog(patch)), JSON.stringify(patch)).toMatch(message);
     // The choices are the schema's: the AI is offered nothing else.
-    expect(validateOperation(posthog({ apiKey: KEY, region: 'eu', storage: 'cookies', recordings: 'on', autocapture: 'off' })).ok).toBe(true);
+    expect(validateOperation(posthog({ apiKey: KEY, region: 'eu', storage: 'cookies', recordings: 'on', autocapture: 'off' })).ok).toBe(
+      true
+    );
     for (const bad of [{ region: 'ap' }, { storage: 'disk' }, { recordings: true }, { autocapture: '' }, { apiKey: KEY, flags: 'on' }])
       expect(validateOperation(posthog(bad)).ok, JSON.stringify(bad)).toBe(false);
   });
@@ -135,7 +177,11 @@ describe('PostHog', () => {
     s.site.integrations = { posthog: { apiKey: KEY, storage: 'disk' } } as never;
     expect(integrationSettings(s.site, 'posthog')).toBeNull();
     expect(integrationProblem(s.site, 'posthog')).toBe('Storage: Choose Memory only or Cookies.');
-    expect(validateState(s).filter((d) => d.code === 'INTEGRATION_INVALID').map((d) => d.site)).toEqual(['integrations.posthog']);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'INTEGRATION_INVALID')
+        .map((d) => d.site)
+    ).toEqual(['integrations.posthog']);
     expect(integrationHead(s.site)).toBe('');
     s = run(s, posthog({ storage: 'memory' }));
     expect(init(s).options).toMatchObject({ persistence: 'memory' });
@@ -150,9 +196,14 @@ describe('PostHog', () => {
     }
     // Not asked, it loads with the page.
     expect(publishedHeadParts(run(fresh(), posthog({ apiKey: KEY })).site).now).toContain('posthog.init(');
-    const handover = (storage: string) => projectHandover(run(fresh(), posthog({ apiKey: KEY, storage }), { type: 'site.update', privacyConsent: true }), []);
-    expect(handover('cookies')).toContain('- PostHog: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees\n');
-    expect(handover('memory')).toContain('- PostHog: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees\n');
+    const handover = (storage: string) =>
+      projectHandover(run(fresh(), posthog({ apiKey: KEY, storage }), { type: 'site.update', privacyConsent: true }), []);
+    expect(handover('cookies')).toContain(
+      '- PostHog: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees\n'
+    );
+    expect(handover('memory')).toContain(
+      '- PostHog: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees\n'
+    );
     // The key is the site's own business: the handover never repeats it.
     expect(handover('cookies')).not.toContain(KEY);
   });
@@ -166,10 +217,13 @@ describe('PostHog', () => {
     // Its cookies are what a withdrawal expires: ph_<project API key>_posthog, whatever the key, and nothing else.
     const cookies = new RegExp(`^(?:${integrationCookies(s.site)})$`);
     expect(cookies.test(`ph_${KEY}_posthog`)).toBe(true);
-    for (const name of [`__ph_opt_in_out_${KEY}`, `ph_${KEY}_window_id`, 'ph_posthog', 'session']) expect(cookies.test(name), name).toBe(false);
+    for (const name of [`__ph_opt_in_out_${KEY}`, `ph_${KEY}_window_id`, 'ph_posthog', 'session'])
+      expect(cookies.test(name), name).toBe(false);
     // Asked for consent, the yes clears its opt-out right after its tags, before its code loads; a withdrawal opts it
     // out and forgets what it kept under its own key.
-    expect(integrationHead(s.site)).toMatch(/posthog\.init\([^\n]*\);<\/script>\n<script>try \{ localStorage\.removeItem\("__ph_opt_in_out_phc_[^"]+"\); \} catch \{\}<\/script>$/);
+    expect(integrationHead(s.site)).toMatch(
+      /posthog\.init\([^\n]*\);<\/script>\n<script>try \{ localStorage\.removeItem\("__ph_opt_in_out_phc_[^"]+"\); \} catch \{\}<\/script>$/
+    );
     const [denial] = consentDenials(s.site);
     expect(denial).toContain('ph.opt_out_capturing()');
     expect(denial).toContain(`key.startsWith(${JSON.stringify(`ph_${KEY}_`)})`);
@@ -181,7 +235,9 @@ describe('PostHog', () => {
   it('counts the forms the website sends, as a PostHog event with the form’s name', () => {
     const s = run(fresh(), posthog({ apiKey: KEY }));
     const events = formEventsScript(s.site);
-    expect(events).toContain('[() => window.posthog?.capture, (form) => { window.posthog.capture(' + JSON.stringify(FORM_EVENT_NAME) + ', { form }); }]');
+    expect(events).toContain(
+      '[() => window.posthog?.capture, (form) => { window.posthog.capture(' + JSON.stringify(FORM_EVENT_NAME) + ', { form }); }]'
+    );
     // It follows page changes itself: the website's layout tells it nothing.
     expect(integration('posthog').pageChanges).toBeUndefined();
   });
@@ -191,13 +247,20 @@ describe('PostHog', () => {
     const proxied = run(s, posthog({ host: 'https://ph.example.net' }));
     expect(headCodeChange(s, proxied)?.after).toContain('"api_host":"https://ph.example.net"');
     expect(headCodeChange(s, run(s, posthog({ region: 'eu' })))).toBeNull();
-    expect(headCodeChange(proxied, run(proxied, posthog({ host: 'https://ph.example.org' })))?.after).toContain('"api_host":"https://ph.example.org"');
+    expect(headCodeChange(proxied, run(proxied, posthog({ host: 'https://ph.example.org' })))?.after).toContain(
+      '"api_host":"https://ph.example.org"'
+    );
   });
 });
 
 describe('PostHog in Builder’s hidden windows', () => {
   it('sends nothing to PostHog Cloud in either region', () => {
-    for (const url of ['https://us-assets.i.posthog.com/static/array.js', 'https://us.i.posthog.com/i/v0/e/?ip=0', 'https://eu-assets.i.posthog.com/array/phc_x/config.js', 'https://eu.i.posthog.com/flags/?v=2'])
+    for (const url of [
+      'https://us-assets.i.posthog.com/static/array.js',
+      'https://us.i.posthog.com/i/v0/e/?ip=0',
+      'https://eu-assets.i.posthog.com/array/phc_x/config.js',
+      'https://eu.i.posthog.com/flags/?v=2'
+    ])
       expect(quietRequest(url, 'xhr'), url).toBe(true);
   });
 
@@ -205,7 +268,16 @@ describe('PostHog in Builder’s hidden windows', () => {
     const s = run(fresh(), posthog({ apiKey: KEY, host: 'https://www.posthog-quiet.example/ingest' }));
     expect(quietRequest('https://www.posthog-quiet.example/ingest/i/v0/e/', 'xhr')).toBe(false);
     rememberOwnIntegrations(s.site);
-    for (const path of ['/static/array.js', `/array/${KEY}/config.js`, `/array/${KEY}/config`, '/i/v0/e/', '/e/', '/flags/', '/decide/', '/s/'])
+    for (const path of [
+      '/static/array.js',
+      `/array/${KEY}/config.js`,
+      `/array/${KEY}/config`,
+      '/i/v0/e/',
+      '/e/',
+      '/flags/',
+      '/decide/',
+      '/s/'
+    ])
       expect(quietRequest(`https://www.posthog-quiet.example/ingest${path}?v=1`, 'fetch'), path).toBe(true);
     // The rest of the host still loads.
     expect(quietRequest('https://www.posthog-quiet.example/logo.png', 'image')).toBe(false);

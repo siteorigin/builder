@@ -35,7 +35,9 @@ const find = async (args) => ok(await call('ui.locate', args), `ui.locate ${JSON
 const findLayer = (name) =>
   eventually(async () => {
     const observed = await snapshot({ scope: 'editor', maxNodes: 1000 });
-    const matches = flatten(observed.editor.nodes).filter((node) => node.role === 'treeitem' && (node.name === name || node.name?.startsWith(`${name}, `)));
+    const matches = flatten(observed.editor.nodes).filter(
+      (node) => node.role === 'treeitem' && (node.name === name || node.name?.startsWith(`${name}, `))
+    );
     assert.equal(matches.length, 1, `one Layers row for ${name}`);
     assert.ok(matches[0].ref, `the Layers row for ${name} has a ref`);
     return matches[0];
@@ -72,7 +74,8 @@ try {
   await session.page.evaluate(() => {
     window.__appliedRevisions = [];
     window.addEventListener('message', (event) => {
-      if (event.data?.type === 'revisionApplied' && Number.isSafeInteger(event.data.payload?.revision)) window.__appliedRevisions.push(event.data.payload.revision);
+      if (event.data?.type === 'revisionApplied' && Number.isSafeInteger(event.data.payload?.revision))
+        window.__appliedRevisions.push(event.data.payload.revision);
     });
   });
 
@@ -96,7 +99,11 @@ try {
   assert.notEqual(back.focus?.name, 'Project name', 'Shift+Tab moved the focus');
   assert.equal(back.dialog?.name, 'New project', 'and it stayed in the dialog');
   await press('Tab');
-  assert.equal((await snapshot({ scope: 'editor', maxNodes: 5 })).context.focus?.name, 'Project name', 'Tab brought it back to the first field');
+  assert.equal(
+    (await snapshot({ scope: 'editor', maxNodes: 5 })).context.focus?.name,
+    'Project name',
+    'Tab brought it back to the first field'
+  );
   await press('Escape');
   await eventually(async () => {
     const c = (await snapshot({ scope: 'editor', maxNodes: 20 })).context;
@@ -124,24 +131,41 @@ try {
   const blank = await find({ role: 'radio', name: 'Blank', exact: false, within: form.ref });
   const business = await find({ role: 'radio', name: 'Business', exact: false, within: form.ref });
   await click(blank.ref);
-  await eventually(async () => assert.deepEqual([(await find({ ref: blank.ref })).checked, (await find({ ref: business.ref })).checked ?? false], [true, false], 'Blank is chosen'));
+  await eventually(async () =>
+    assert.deepEqual(
+      [(await find({ ref: blank.ref })).checked, (await find({ ref: business.ref })).checked ?? false],
+      [true, false],
+      'Blank is chosen'
+    )
+  );
   await click(business.ref);
-  await eventually(async () => assert.deepEqual([(await find({ ref: blank.ref })).checked ?? false, (await find({ ref: business.ref })).checked], [false, true], 'Business is chosen'));
-  ok(await call('desktop.setAnswers', { answers: [{ dialog: 'open', title: 'Choose where to create the project', selection: 'folder', paths: ['workspace'] }] }), 'the folder chooser’s answer');
+  await eventually(async () =>
+    assert.deepEqual(
+      [(await find({ ref: blank.ref })).checked ?? false, (await find({ ref: business.ref })).checked],
+      [false, true],
+      'Business is chosen'
+    )
+  );
+  ok(
+    await call('desktop.setAnswers', {
+      answers: [{ dialog: 'open', title: 'Choose where to create the project', selection: 'folder', paths: ['workspace'] }]
+    }),
+    'the folder chooser’s answer'
+  );
   await click((await find({ role: 'button', name: 'Choose…', within: form.ref })).ref);
   await eventually(async () => {
     const entries = ok(await call('desktop.events', { after: 0, limit: 1000 }), 'desktop.events').entries;
-    assert.ok(entries.some((e) => e.type === 'chooser' && e.outcome === 'chosen'), 'the chooser was answered');
+    assert.ok(
+      entries.some((e) => e.type === 'chooser' && e.outcome === 'chosen'),
+      'the chooser was answered'
+    );
   });
   await click((await find({ role: 'button', name: 'Create project', within: form.ref })).ref);
-  await eventually(
-    async () => {
-      const c = (await snapshot({ maxNodes: 20 })).context;
-      assert.equal(c.screen, 'editor');
-      assert.equal(c.preview.state, 'ready');
-    },
-    180000
-  );
+  await eventually(async () => {
+    const c = (await snapshot({ maxNodes: 20 })).context;
+    assert.equal(c.screen, 'editor');
+    assert.equal(c.preview.state, 'ready');
+  }, 180000);
   assert.ok(existsSync(join(PROJECT(), 'siteorigin.project.json')), 'the project is in the chosen folder');
   assert.deepEqual((await pageOrder()).slice(0, 3), ['Split hero', 'Logo strip', 'Services grid']);
 
@@ -150,11 +174,19 @@ try {
   const firstClick = await eventually(async () => click((await find({ role: 'heading', name: HEADING, scope: 'preview' })).ref), 30000);
   assert.equal(firstClick.target.surface, 'preview');
   assert.ok(firstClick.target.at && firstClick.target.point, 'a preview hit says where it was in the page and in the window');
-  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Split hero actions', 'the first click selects the section'));
+  await eventually(async () =>
+    assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Split hero actions', 'the first click selects the section')
+  );
   await new Promise((r) => setTimeout(r, 700)); // Clear of a double click.
   const headingAfterFirst = await settled({ role: 'heading', name: HEADING, scope: 'preview' });
   await click(headingAfterFirst.ref);
-  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Heading actions', 'the second click steps into the code section, past its Container to the heading'));
+  await eventually(async () =>
+    assert.equal(
+      (await snapshot({ maxNodes: 20 })).context.selection?.toolbar,
+      'Heading actions',
+      'the second click steps into the code section, past its Container to the heading'
+    )
+  );
   const before = await applied();
   await new Promise((r) => setTimeout(r, 700));
   const headingAfterSelection = await settled({ role: 'heading', name: HEADING, scope: 'preview' });
@@ -167,7 +199,10 @@ try {
   const typed = await act('ui.type', { text: NEW_HEADING });
   assert.equal(typed.target.surface, 'preview', 'typing went into the page');
   await press('Enter');
-  await eventually(async () => assert.ok(source('src/routes/+page.svelte').includes(NEW_HEADING), 'the new heading is written to the page source'), 30000);
+  await eventually(
+    async () => assert.ok(source('src/routes/+page.svelte').includes(NEW_HEADING), 'the new heading is written to the page source'),
+    30000
+  );
   // The preview updates the page after the source is written: its heading is held once it stays the same element.
   const edited = await settled({ role: 'heading', name: NEW_HEADING, scope: 'preview' });
   assert.equal(await applied(), before + 1, 'one step of history');
@@ -200,10 +235,19 @@ try {
   });
   assert.ok(menu.ref);
   await press('Escape');
-  await eventually(async () => assert.ok(!flatten((await snapshot({ scope: 'editor', maxNodes: 300 })).editor.nodes).some((x) => x.role === 'menu'), 'Escape closed the menu'));
+  await eventually(async () =>
+    assert.ok(
+      !flatten((await snapshot({ scope: 'editor', maxNodes: 300 })).editor.nodes).some((x) => x.role === 'menu'),
+      'Escape closed the menu'
+    )
+  );
   await click((await findLayer('Split hero')).ref);
   // The code heading's right-click selects its part; returning to the component shows its saved field again.
-  assert.equal((await find({ role: 'textbox', name: 'Heading', scope: 'editor' })).value, NEW_HEADING, 'the Inspector’s text is still reported after the menu');
+  assert.equal(
+    (await find({ role: 'textbox', name: 'Heading', scope: 'editor' })).value,
+    NEW_HEADING,
+    'the Inspector’s text is still reported after the menu'
+  );
   const scrollHeading = await settled({ role: 'heading', name: NEW_HEADING, scope: 'preview' });
   const top = (await find({ ref: scrollHeading.ref })).box.y;
   const wheel = await act('ui.scroll', { target: { ref: scrollHeading.ref }, deltaY: 400 });
@@ -216,7 +260,9 @@ try {
   assert.ok(scrolled < top);
   // The heading scrolled out of view; the wheel goes back over the page's main content, which is still in view.
   await act('ui.scroll', { target: { ref: (await find({ role: 'main', scope: 'preview' })).ref }, deltaY: -2000 });
-  await eventually(async () => assert.ok((await find({ role: 'heading', name: NEW_HEADING, scope: 'preview' })).box.y >= top - 1, 'and back'));
+  await eventually(async () =>
+    assert.ok((await find({ role: 'heading', name: NEW_HEADING, scope: 'preview' })).box.y >= top - 1, 'and back')
+  );
   assert.equal(await applied(), steps, 'none of that changed the project');
 
   step('reorder by the canvas grip: a screenshot point on the grip, dragged to a point below the next section');
@@ -232,7 +278,14 @@ try {
   await click(hero.ref);
   await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Split hero actions'));
   const reorderSteps = await applied();
-  await eventually(async () => assert.ok(await session.page.evaluate((revision) => window.__appliedRevisions.includes(revision), (await saved()).revision), 'the preview has applied the heading edit'), 30000);
+  await eventually(
+    async () =>
+      assert.ok(
+        await session.page.evaluate((revision) => window.__appliedRevisions.includes(revision), (await saved()).revision),
+        'the preview has applied the heading edit'
+      ),
+    30000
+  );
   await session.page.frameLocator('.frame-box iframe').locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
   const shot = await snapshot({ maxNodes: 20, screenshot: true });
   assert.ok(shot.screenshots.observation, 'a still screenshot can be pointed at');
@@ -242,12 +295,23 @@ try {
   const grip = await session.page.locator('.ov-chip .grip').boundingBox();
   assert.ok(grip, 'the chip shows its grip');
   const logoBox = await (await session.page.$('.frame-box iframe')).contentFrame().then((f) =>
-    f.locator(semanticSelector(logo)).first().locator('section.logos').evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
-    }, undefined, { timeout: 5000 })
+    f
+      .locator(semanticSelector(logo))
+      .first()
+      .locator('section.logos')
+      .evaluate(
+        (el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        },
+        undefined,
+        { timeout: 5000 }
+      )
   );
-  const drop = { x: previewShot.origin.x - previewShot.clip.x + (logoBox.x + logoBox.width / 2) * previewShot.scale, y: previewShot.origin.y - previewShot.clip.y + (logoBox.y + logoBox.height * 0.8) * previewShot.scale };
+  const drop = {
+    x: previewShot.origin.x - previewShot.clip.x + (logoBox.x + logoBox.width / 2) * previewShot.scale,
+    y: previewShot.origin.y - previewShot.clip.y + (logoBox.y + logoBox.height * 0.8) * previewShot.scale
+  };
   const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
   const windowDrop = { x: drop.x + previewShot.clip.x, y: drop.y + previewShot.clip.y };
   // The page can reload while the drag moves its drop line; use the measured displacement and assert the saved order.
@@ -256,26 +320,53 @@ try {
     by: { x: windowDrop.x - from.x, y: windowDrop.y - from.y }
   });
   assert.equal(dragged.target.surface, 'editor', 'the drag started on the editor’s grip');
-  assert.ok(Math.abs(dragged.destination.point.x - windowDrop.x) < 1 && Math.abs(dragged.destination.point.y - windowDrop.y) < 1, 'the drag reached the point measured in the preview');
-  await eventually(async () => assert.deepEqual((await pageOrder()).slice(0, 3), ['Logo strip', 'Split hero', 'Services grid'], 'the hero moved below the logo strip'));
+  assert.ok(
+    Math.abs(dragged.destination.point.x - windowDrop.x) < 1 && Math.abs(dragged.destination.point.y - windowDrop.y) < 1,
+    'the drag reached the point measured in the preview'
+  );
+  await eventually(async () =>
+    assert.deepEqual((await pageOrder()).slice(0, 3), ['Logo strip', 'Split hero', 'Services grid'], 'the hero moved below the logo strip')
+  );
   assert.equal(await applied(), reorderSteps + 1, 'one step of history');
-  const used = failed(await call('ui.click', { target: { observation: shot.screenshots.observation, surface: 'editor', x: grip.x + 2, y: grip.y + 2 } }), 'STALE_OBSERVATION', 'a point on a screenshot taken before the drag');
+  const used = failed(
+    await call('ui.click', { target: { observation: shot.screenshots.observation, surface: 'editor', x: grip.x + 2, y: grip.y + 2 } }),
+    'STALE_OBSERVATION',
+    'a point on a screenshot taken before the drag'
+  );
   assert.equal(used.details.reason, 'acted');
 
   step('reorder in Layers: the hero’s row dragged above the logo strip’s');
   const heroRow = await findLayer('Split hero');
   const logoRow = await findLayer('Logo strip');
   await act('ui.drag', { from: { ref: heroRow.ref }, to: { ref: logoRow.ref, position: { x: 40, y: 3 } } });
-  await eventually(async () => assert.deepEqual((await pageOrder()).slice(0, 3), ['Split hero', 'Logo strip', 'Services grid'], 'the Layers drag moved the hero back to the top'));
-  await eventually(async () => assert.equal(await applied(), reorderSteps + 2, `one more step of history: ${JSON.stringify((await saved()).history.entries.map((e) => [e.label, e.applied]))}`), 5000);
+  await eventually(async () =>
+    assert.deepEqual(
+      (await pageOrder()).slice(0, 3),
+      ['Split hero', 'Logo strip', 'Services grid'],
+      'the Layers drag moved the hero back to the top'
+    )
+  );
+  await eventually(
+    async () =>
+      assert.equal(
+        await applied(),
+        reorderSteps + 2,
+        `one more step of history: ${JSON.stringify((await saved()).history.entries.map((e) => [e.label, e.applied]))}`
+      ),
+    5000
+  );
 
   step('keyboard Undo and Redo from a Layers row move the project one step each');
   const row = await findLayer('Split hero');
   await press('ControlOrMeta+z', row.ref);
-  await eventually(async () => assert.deepEqual((await pageOrder()).slice(0, 3), ['Logo strip', 'Split hero', 'Services grid'], 'Undo took the Layers move back'));
+  await eventually(async () =>
+    assert.deepEqual((await pageOrder()).slice(0, 3), ['Logo strip', 'Split hero', 'Services grid'], 'Undo took the Layers move back')
+  );
   assert.equal(await applied(), reorderSteps + 1);
   await press(process.platform === 'win32' ? 'Control+y' : 'ControlOrMeta+Shift+z');
-  await eventually(async () => assert.deepEqual((await pageOrder()).slice(0, 3), ['Split hero', 'Logo strip', 'Services grid'], 'Redo made it again'));
+  await eventually(async () =>
+    assert.deepEqual((await pageOrder()).slice(0, 3), ['Split hero', 'Logo strip', 'Services grid'], 'Redo made it again')
+  );
   assert.equal(await applied(), reorderSteps + 2);
 
   step('a breakpoint chosen, and the preview frame resized by dragging its edge, without touching the project');
@@ -288,7 +379,9 @@ try {
   const zoom = (await snapshot({ maxNodes: 1, screenshot: true })).screenshots.preview.scale;
   await act('ui.drag', { from: { ref: edge.ref }, by: { x: 30, y: 0 } });
   const want = Math.max(240, Math.min(2560, Math.round(834 + (30 / zoom) * 2)));
-  await eventually(async () => assert.ok(Math.abs((await width()) - want) <= 2, `the frame is ${want}px after the drag (${await width()}px)`));
+  await eventually(async () =>
+    assert.ok(Math.abs((await width()) - want) <= 2, `the frame is ${want}px after the drag (${await width()}px)`)
+  );
   assert.notEqual((await find({ role: 'radio', name: 'Tablet', scope: 'editor' })).checked, true, 'no preset fits it any more');
   assert.equal(await applied(), sizing, 'resizing the preview is not an edit');
 
@@ -300,9 +393,15 @@ try {
     assert.equal(c.preview.state, 'ready');
     assert.equal(c.preview.path, '/about/');
   }, 60000);
-  const homeHeading = failed(await call('ui.click', { target: { ref: scrollHeading.ref } }), 'STALE_REF', 'a ref from the home page, on About');
+  const homeHeading = failed(
+    await call('ui.click', { target: { ref: scrollHeading.ref } }),
+    'STALE_REF',
+    'a ref from the home page, on About'
+  );
   assert.equal(homeHeading.details.reason, 'document');
-  const aboutHeading = flatten((await snapshot({ scope: 'preview', maxNodes: 1000 })).preview.nodes).find((x) => x.role === 'heading' && x.level === 1);
+  const aboutHeading = flatten((await snapshot({ scope: 'preview', maxNodes: 1000 })).preview.nodes).find(
+    (x) => x.role === 'heading' && x.level === 1
+  );
   assert.ok(aboutHeading?.ref, 'About has a heading');
   const aboutBefore = await applied();
   await click(aboutHeading.ref);
@@ -310,11 +409,17 @@ try {
   await click(aboutHeading.ref);
   await new Promise((r) => setTimeout(r, 700));
   await click(aboutHeading.ref, { count: 2 });
-  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.focus?.scope, 'preview', 'the About heading is being edited'));
+  await eventually(async () =>
+    assert.equal((await snapshot({ maxNodes: 20 })).context.focus?.scope, 'preview', 'the About heading is being edited')
+  );
   await press('ControlOrMeta+a');
   await act('ui.type', { text: 'A studio by the harbour' });
   await press('Enter');
-  await eventually(async () => assert.ok(source('src/routes/about/+page.svelte').includes('A studio by the harbour'), 'About’s source has its new heading'), 30000);
+  await eventually(
+    async () =>
+      assert.ok(source('src/routes/about/+page.svelte').includes('A studio by the harbour'), 'About’s source has its new heading'),
+    30000
+  );
   await eventually(() => find({ role: 'heading', name: 'A studio by the harbour', scope: 'preview' }), 30000);
   assert.equal(await applied(), aboutBefore + 1, 'one more step of history');
   // Undo from the editor (the Pages list has the keyboard), then Redo: About's preview follows, Home is untouched.
@@ -365,7 +470,9 @@ try {
       if (right - left < 4 || bottom - top < 4) return null;
       const at = { x: ((left + right) / 2 - pv.origin.x) / pv.scale, y: ((top + bottom) / 2 - pv.origin.y) / pv.scale };
       const inside = flatten((await snapshot({ scope: 'preview', maxNodes: 1000 })).preview.nodes)
-        .filter((x) => x.ref && x.box && x.box.x <= at.x && at.x < x.box.x + x.box.width && x.box.y <= at.y && at.y < x.box.y + x.box.height)
+        .filter(
+          (x) => x.ref && x.box && x.box.x <= at.x && at.x < x.box.x + x.box.width && x.box.y <= at.y && at.y < x.box.y + x.box.height
+        )
         .sort((a, b) => a.box.width * a.box.height - b.box.width * b.box.height);
       return inside.length ? { ref: inside[0].ref, position: { x: at.x - inside[0].box.x, y: at.y - inside[0].box.y } } : null;
     };
@@ -394,10 +501,18 @@ try {
     assert.equal(d?.name, 'App settings');
     return d;
   });
-  const behind = failed(await call('ui.click', { target: { ref: target.ref }, waitMs: 200 }), 'NOT_ACTIONABLE', 'the page under the App settings dialog');
+  const behind = failed(
+    await call('ui.click', { target: { ref: target.ref }, waitMs: 200 }),
+    'NOT_ACTIONABLE',
+    'the page under the App settings dialog'
+  );
   assert.equal(behind.details.reason, 'inert');
   assert.equal(behind.details.dialog, 'App settings', 'the failure names the dialog in the way');
-  const layersBehind = failed(await call('ui.click', { target: { ref: (await find({ role: 'button', name: 'Layers', region: 'Panels' })).ref }, waitMs: 200 }), 'NOT_ACTIONABLE', 'an editor control under the dialog');
+  const layersBehind = failed(
+    await call('ui.click', { target: { ref: (await find({ role: 'button', name: 'Layers', region: 'Panels' })).ref }, waitMs: 200 }),
+    'NOT_ACTIONABLE',
+    'an editor control under the dialog'
+  );
   assert.equal(layersBehind.details.reason, 'inert');
   assert.equal((await snapshot({ maxNodes: 20 })).context.dialog?.name, 'App settings', 'the dialog is still open');
   await press('Escape');
@@ -415,17 +530,54 @@ try {
   assert.equal(after.focus?.ref, logoStrip.ref, 'focus stays on the same Layers row');
   // Impossible gestures, refused before anything is sent.
   const edgeNow = await find({ role: 'separator', name: 'Preview width, right edge', scope: 'editor' });
-  failed(await call('ui.drag', { from: { ref: edgeNow.ref }, to: { ref: edgeNow.ref }, by: { x: 10, y: 0 } }), 'BAD_REQUEST', 'a drag to a target and by an offset');
-  const far = failed(await call('ui.drag', { from: { ref: edgeNow.ref }, by: { x: 5000, y: 0 } }), 'NOT_ACTIONABLE', 'a drag out of the window');
+  failed(
+    await call('ui.drag', { from: { ref: edgeNow.ref }, to: { ref: edgeNow.ref }, by: { x: 10, y: 0 } }),
+    'BAD_REQUEST',
+    'a drag to a target and by an offset'
+  );
+  const far = failed(
+    await call('ui.drag', { from: { ref: edgeNow.ref }, by: { x: 5000, y: 0 } }),
+    'NOT_ACTIONABLE',
+    'a drag out of the window'
+  );
   assert.deepEqual([far.details.reason, far.details.dispatched, far.retryable], ['outside-window', 'none', false]);
   failed(await call('ui.press', { key: 'Shift+Hyper' }), 'BAD_REQUEST', 'an unknown key');
-  assert.equal(failed(await call('ui.select', { target: { ref: edgeNow.ref }, option: { label: 'x' } }), 'NOT_ACTIONABLE', 'choosing in something that is not a list').details.reason, 'not-a-select');
-  assert.equal(failed(await call('ui.fill', { target: { ref: (await find({ role: 'button', name: 'Inspector', scope: 'editor' })).ref }, text: 'x', waitMs: 200 }), 'NOT_ACTIONABLE', 'filling a button').details.reason, 'not-editable');
+  assert.equal(
+    failed(
+      await call('ui.select', { target: { ref: edgeNow.ref }, option: { label: 'x' } }),
+      'NOT_ACTIONABLE',
+      'choosing in something that is not a list'
+    ).details.reason,
+    'not-a-select'
+  );
+  assert.equal(
+    failed(
+      await call('ui.fill', {
+        target: { ref: (await find({ role: 'button', name: 'Inspector', scope: 'editor' })).ref },
+        text: 'x',
+        waitMs: 200
+      }),
+      'NOT_ACTIONABLE',
+      'filling a button'
+    ).details.reason,
+    'not-editable'
+  );
   // Screenshot points that no longer hold: replaced by a newer screenshot, and off the image.
   const older = (await snapshot({ maxNodes: 1, screenshot: true })).screenshots.observation;
   const newer = (await snapshot({ maxNodes: 1, screenshot: true })).screenshots.observation;
-  assert.equal(failed(await call('ui.click', { target: { observation: older, surface: 'editor', x: 10, y: 10 } }), 'STALE_OBSERVATION', 'a point on a replaced screenshot').details.reason, 'superseded');
-  failed(await call('ui.click', { target: { observation: newer, surface: 'editor', x: 99999, y: 10 } }), 'BAD_REQUEST', 'a point off the image');
+  assert.equal(
+    failed(
+      await call('ui.click', { target: { observation: older, surface: 'editor', x: 10, y: 10 } }),
+      'STALE_OBSERVATION',
+      'a point on a replaced screenshot'
+    ).details.reason,
+    'superseded'
+  );
+  failed(
+    await call('ui.click', { target: { observation: newer, surface: 'editor', x: 99999, y: 10 } }),
+    'BAD_REQUEST',
+    'a point off the image'
+  );
   assert.equal(await applied(), unchanged, 'none of the refused actions changed the project');
   assert.deepEqual(await pageOrder(), order);
 
@@ -450,7 +602,10 @@ try {
   await act('ui.select', { target: { ref: relayout.ref }, option: { value: 'default' } });
   await eventually(async () => assert.equal(await heroLayout(), 'default', 'and last again'));
   await eventually(async () => assert.equal(await applied(), was + 2, 'one more step'));
-  const same = await act('ui.select', { target: { ref: (await find({ role: 'combobox', name: 'Layout', scope: 'editor' })).ref }, option: { label: 'Image last on wide screens' } });
+  const same = await act('ui.select', {
+    target: { ref: (await find({ role: 'combobox', name: 'Layout', scope: 'editor' })).ref },
+    option: { label: 'Image last on wide screens' }
+  });
   assert.equal(same.selected.value, 'default');
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(await applied(), was + 2, 'the option already chosen moves nothing');
@@ -458,15 +613,25 @@ try {
   step('modifiers are held for a click and let go after it: Shift selects a range of rows, a plain click one row');
   const SECTIONS = ['Split hero', 'Logo strip', 'Services grid'];
   const rowState = async () => {
-    const rows = flatten((await snapshot({ scope: 'editor', maxNodes: 1000 })).editor.nodes).filter((x) => x.role === 'treeitem' && SECTIONS.some((n) => x.name?.startsWith(n)));
+    const rows = flatten((await snapshot({ scope: 'editor', maxNodes: 1000 })).editor.nodes).filter(
+      (x) => x.role === 'treeitem' && SECTIONS.some((n) => x.name?.startsWith(n))
+    );
     if (rows.length !== 3) console.log('rows', JSON.stringify(rows.map((x) => x.name)));
     return Object.fromEntries(SECTIONS.map((n) => [n, !!rows.find((x) => x.name.startsWith(n))?.selected]));
   };
   await click((await findLayer('Split hero')).ref);
   await click((await findLayer('Services grid')).ref, { modifiers: ['Shift'] });
-  await eventually(async () => assert.deepEqual(await rowState(), { 'Split hero': true, 'Logo strip': true, 'Services grid': true }, 'Shift selected the range'));
+  await eventually(async () =>
+    assert.deepEqual(await rowState(), { 'Split hero': true, 'Logo strip': true, 'Services grid': true }, 'Shift selected the range')
+  );
   await click((await findLayer('Logo strip')).ref);
-  await eventually(async () => assert.deepEqual(await rowState(), { 'Split hero': false, 'Logo strip': true, 'Services grid': false }, 'Shift was let go: a plain click selects one row'));
+  await eventually(async () =>
+    assert.deepEqual(
+      await rowState(),
+      { 'Split hero': false, 'Logo strip': true, 'Services grid': false },
+      'Shift was let go: a plain click selects one row'
+    )
+  );
 
   step('a credential entered through the actions never comes back, nor does a screenshot while it is known');
   const KEY = 'sk-ACTIONS-SENTINEL-7f3a9c';
@@ -484,7 +649,13 @@ try {
   const keyField = await eventually(() => find({ role: 'textbox', name: 'OpenAI API key', scope: 'editor' }));
   const filled = await call('ui.fill', { target: { ref: keyField.ref }, text: KEY });
   ok(filled, 'filling the key');
-  const replies = [filled, await call('ui.snapshot', { scope: 'editor', maxNodes: 1000 }), await call('ui.locate', { ref: keyField.ref }), await call('ui.press', { key: 'Tab' }), await call('ui.press', { key: 'Shift+Tab' })];
+  const replies = [
+    filled,
+    await call('ui.snapshot', { scope: 'editor', maxNodes: 1000 }),
+    await call('ui.locate', { ref: keyField.ref }),
+    await call('ui.press', { key: 'Tab' }),
+    await call('ui.press', { key: 'Shift+Tab' })
+  ];
   for (const r of replies) assert.deepEqual(leaks(r), [], `no piece of the key in ${r.op}`);
   assert.equal(ok(replies[2], 'the key field').node.redacted, true);
   const covered2 = ok(await call('ui.snapshot', { maxNodes: 5, screenshot: true }), 'a screenshot with a key typed');

@@ -25,16 +25,26 @@ export function isBackgroundImageValue(v: unknown): v is BackgroundImageValue {
  * a colour or one gradient). Whether the asset is a library image is checked against the project elsewhere.
  */
 export function backgroundImageError(v: unknown, scrimOk: (s: string) => boolean): string | null {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'Background image must be { "assetId": "..." } naming a library image, with optional size, position and scrim.';
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    return 'Background image must be { "assetId": "..." } naming a library image, with optional size, position and scrim.';
   const extra = Object.keys(v).find((k) => !KEYS.has(k));
   if (extra !== undefined) return `Background image holds assetId, size, tileSize, position and scrim only, not "${extra.slice(0, 40)}".`;
   const b = v as Record<string, unknown>;
-  if (typeof b.assetId !== 'string' || !b.assetId.trim() || b.assetId.length > MAX_ASSET_ID) return 'Background image needs the assetId of a library image.';
-  if (b.size !== undefined && !(BACKGROUND_SIZES as readonly unknown[]).includes(b.size)) return 'Background image size must be "cover" (fill the box, cropping), "contain" (show the whole picture) or "tile" (repeat it).';
-  if (b.tileSize !== undefined && !(Number.isInteger(b.tileSize) && (b.tileSize as number) >= TILE_SIZE.min && (b.tileSize as number) <= TILE_SIZE.max))
+  if (typeof b.assetId !== 'string' || !b.assetId.trim() || b.assetId.length > MAX_ASSET_ID)
+    return 'Background image needs the assetId of a library image.';
+  if (b.size !== undefined && !(BACKGROUND_SIZES as readonly unknown[]).includes(b.size))
+    return 'Background image size must be "cover" (fill the box, cropping), "contain" (show the whole picture) or "tile" (repeat it).';
+  if (
+    b.tileSize !== undefined &&
+    !(Number.isInteger(b.tileSize) && (b.tileSize as number) >= TILE_SIZE.min && (b.tileSize as number) <= TILE_SIZE.max)
+  )
     return `Background image tileSize is the width of one tile: a whole number of CSS pixels from ${TILE_SIZE.min} to ${TILE_SIZE.max}.`;
-  if (b.position !== undefined && parseFocus(b.position) === null) return 'Background image position must be center, top, bottom, left, right, or two percentages across and down such as "50% 20%".';
-  if (b.scrim !== undefined && (typeof b.scrim !== 'string' || b.scrim.trim().length > MAX_SCRIM || (b.scrim.trim() !== '' && !scrimOk(b.scrim.trim()))))
+  if (b.position !== undefined && parseFocus(b.position) === null)
+    return 'Background image position must be center, top, bottom, left, right, or two percentages across and down such as "50% 20%".';
+  if (
+    b.scrim !== undefined &&
+    (typeof b.scrim !== 'string' || b.scrim.trim().length > MAX_SCRIM || (b.scrim.trim() !== '' && !scrimOk(b.scrim.trim())))
+  )
     return 'Background image scrim must be a color such as rgba(0, 0, 0, 0.55), #0008, oklch(0.2 0 0 / 0.5) or color-mix(in srgb, var(--so-color-background) 75%, transparent) (a site color that follows the dark palette), or one linear-gradient() or radial-gradient() of such colors.';
   return null;
 }

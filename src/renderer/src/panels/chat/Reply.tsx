@@ -14,7 +14,19 @@ import { GeneratedFiles } from './GeneratedFiles';
 import { DeveloperModeOffer, Steps, HandledBy } from './TurnParts';
 import { putRequestBack } from './putBack';
 
-export function Reply({ m, recipient, latest = false, canCompose = false, children }: { m: ChatMessage; recipient: TurnModel | null; latest?: boolean; canCompose?: boolean; children?: ReactNode }) {
+export function Reply({
+  m,
+  recipient,
+  latest = false,
+  canCompose = false,
+  children
+}: {
+  m: ChatMessage;
+  recipient: TurnModel | null;
+  latest?: boolean;
+  canCompose?: boolean;
+  children?: ReactNode;
+}) {
   const history = useStore((s) => s.snapshot?.history);
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const turn = turnState(m, history)!;
@@ -54,7 +66,9 @@ export function Reply({ m, recipient, latest = false, canCompose = false, childr
       </div>
       {locations.length > 0 && <Locations list={locations} />}
       {files.length > 0 && <GeneratedFiles files={files} />}
-      {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />}
+      {latest && r.needs === 'developer-mode' && (
+        <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />
+      )}
       <div className="reply-foot turn-foot">
         {hasDetails ? (
           <button className="reply-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>

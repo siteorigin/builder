@@ -16,7 +16,37 @@ export interface ShortcutGroup {
 }
 
 /** The rows a control's tooltip names its shortcut by (components/Tooltip), so the two can never disagree. */
-export type ShortcutId = 'commandMenu' | 'keyboardShortcuts' | 'appSettings' | 'askAi' | 'findReplace' | 'toggleSidebar' | 'toggleRightPanel' | 'appMenu' | 'save' | 'undo' | 'redo' | 'publish' | 'publishChanges' | 'newProject' | 'openProject' | 'closeProject' | 'copy' | 'paste' | 'duplicate' | 'moveUp' | 'moveDown' | 'stepOut' | 'rowOptions' | 'back' | 'forward' | 'pickUp' | 'pickDown' | 'collapseRow' | 'expandRow' | 'clearSearch';
+export type ShortcutId =
+  | 'commandMenu'
+  | 'keyboardShortcuts'
+  | 'appSettings'
+  | 'askAi'
+  | 'findReplace'
+  | 'toggleSidebar'
+  | 'toggleRightPanel'
+  | 'appMenu'
+  | 'save'
+  | 'undo'
+  | 'redo'
+  | 'publish'
+  | 'publishChanges'
+  | 'newProject'
+  | 'openProject'
+  | 'closeProject'
+  | 'copy'
+  | 'paste'
+  | 'duplicate'
+  | 'moveUp'
+  | 'moveDown'
+  | 'stepOut'
+  | 'rowOptions'
+  | 'back'
+  | 'forward'
+  | 'pickUp'
+  | 'pickDown'
+  | 'collapseRow'
+  | 'expandRow'
+  | 'clearSearch';
 
 /** A row as it is written, once, the Mac way: `hints` are read in each platform's words by `shortcutLabel`. */
 interface RowSource {
@@ -39,12 +69,20 @@ interface RowSource {
 export function shortcutReference(platform: string, askAi: string, ai = true): ShortcutGroup[] {
   return referenceSource(platform, askAi)
     .map((g) => ({ title: g.title, rows: g.rows.filter((r) => ai || !r.ai) }))
-    .map((g) => ({ title: g.title, rows: g.rows.map((r) => ({ action: r.action, keys: r.hints.map((k) => shortcutLabel(k, platform)), join: r.join })) }));
+    .map((g) => ({
+      title: g.title,
+      rows: g.rows.map((r) => ({ action: r.action, keys: r.hints.map((k) => shortcutLabel(k, platform)), join: r.join }))
+    }));
 }
 
 function referenceSource(platform: string, askAi: string): { title: string; rows: RowSource[] }[] {
   const mac = platform === 'darwin';
-  const row = (action: string, hints: string[], join: 'or' | 'then' = 'or', id?: ShortcutId): RowSource => ({ action, hints, join, ...(id && { id }) });
+  const row = (action: string, hints: string[], join: 'or' | 'then' = 'or', id?: ShortcutId): RowSource => ({
+    action,
+    hints,
+    join,
+    ...(id && { id })
+  });
   const named = (id: ShortcutId, action: string, hints: string[]) => row(action, hints, 'or', id);
   const each = (action: string, hints: string[], ids: ShortcutId[]): RowSource => ({ action, hints, join: 'or', each: ids });
   return [
@@ -95,7 +133,13 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
     },
     {
       title: 'Pages and Layers',
-      rows: [row('Rename', ['F2']), named('rowOptions', 'Row options', ['⇧F10']), row('Move a page up or down', ['⇧⌘↑', '⇧⌘↓']), each('Collapse or expand subpages', ['←', '→'], ['collapseRow', 'expandRow']), named('clearSearch', 'Clear a find or search', ['Esc'])]
+      rows: [
+        row('Rename', ['F2']),
+        named('rowOptions', 'Row options', ['⇧F10']),
+        row('Move a page up or down', ['⇧⌘↑', '⇧⌘↓']),
+        each('Collapse or expand subpages', ['←', '→'], ['collapseRow', 'expandRow']),
+        named('clearSearch', 'Clear a find or search', ['Esc'])
+      ]
     },
     {
       title: 'Preview',
@@ -103,7 +147,11 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
     },
     {
       title: 'Code editor',
-      rows: [row('Leave the code editor', ['Esc', 'Tab'], 'then'), row('Comment or uncomment lines', ['⌘/']), row('Next or previous problem', ['F8', '⇧F8'])]
+      rows: [
+        row('Leave the code editor', ['Esc', 'Tab'], 'then'),
+        row('Comment or uncomment lines', ['⌘/']),
+        row('Next or previous problem', ['F8', '⇧F8'])
+      ]
     },
     {
       title: 'Picked images',
@@ -132,7 +180,9 @@ export function controlShortcut(id: ShortcutId, platform: string, askAi: string)
   if (!r) return undefined;
   const hints = part ? [r.hints[r.each!.indexOf(id)]] : r.hints;
   const keys = hints.map((k) => shortcutLabel(k, platform));
-  return r.join === 'then' ? { keys, join: r.join } : { keys, join: r.join, aria: hints.map((k) => ariaKeys(k, platform === 'darwin')).join(' ') };
+  return r.join === 'then'
+    ? { keys, join: r.join }
+    : { keys, join: r.join, aria: hints.map((k) => ariaKeys(k, platform === 'darwin')).join(' ') };
 }
 
 /** The Mac's glyphs as `aria-keyshortcuts` names them (UI Events key values): ⌘ is Meta on a Mac, Control elsewhere. */
@@ -142,7 +192,21 @@ const ARIA_MODIFIERS: ReadonlyArray<[glyph: string, mac: string, other: string]>
   ['⌥', 'Alt', 'Alt'],
   ['⇧', 'Shift', 'Shift']
 ];
-const ARIA_KEYS: Record<string, string> = { '⌫': 'Backspace', '⌦': 'Delete', '↩': 'Enter', '↵': 'Enter', '⎋': 'Escape', Esc: 'Escape', '⇥': 'Tab', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '+': 'Plus', ' ': 'Space' };
+const ARIA_KEYS: Record<string, string> = {
+  '⌫': 'Backspace',
+  '⌦': 'Delete',
+  '↩': 'Enter',
+  '↵': 'Enter',
+  '⎋': 'Escape',
+  Esc: 'Escape',
+  '⇥': 'Tab',
+  '↑': 'ArrowUp',
+  '↓': 'ArrowDown',
+  '←': 'ArrowLeft',
+  '→': 'ArrowRight',
+  '+': 'Plus',
+  ' ': 'Space'
+};
 const ARIA_ORDER = ['Meta', 'Control', 'Alt', 'Shift'];
 
 /** One Mac-written hint (`⇧⌘J`) for `aria-keyshortcuts` (`Meta+Shift+J` on a Mac, `Control+Shift+J` elsewhere). */

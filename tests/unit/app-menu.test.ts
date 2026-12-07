@@ -1,16 +1,41 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MenuItemConstructorOptions } from 'electron';
-import { appMenuTemplate, offersDeveloperItems, viewMenuAiAvailable, type AppMenuActions, type AppMenuOptions } from '../../src/main/app-menu';
+import {
+  appMenuTemplate,
+  offersDeveloperItems,
+  viewMenuAiAvailable,
+  type AppMenuActions,
+  type AppMenuOptions
+} from '../../src/main/app-menu';
 import type { ViewMenuAction } from '../../src/shared/view-menu';
 
 const PLATFORMS = ['darwin', 'win32', 'linux'] as const;
 type Mock = ReturnType<typeof vi.fn>;
-const actions = (): AppMenuActions & { command: Mock; viewClick: Mock; openLink: Mock; about: Mock; copyBuildDetails: Mock; showLog: Mock } => {
+const actions = (): AppMenuActions & {
+  command: Mock;
+  viewClick: Mock;
+  openLink: Mock;
+  about: Mock;
+  copyBuildDetails: Mock;
+  showLog: Mock;
+} => {
   const viewClick = vi.fn();
-  return { command: vi.fn(), history: () => () => undefined, view: (action: ViewMenuAction) => () => viewClick(action), viewClick, pastePlain: () => undefined, openLink: vi.fn(), about: vi.fn(), copyBuildDetails: vi.fn(), showLog: vi.fn(), openNotices: vi.fn() } as never;
+  return {
+    command: vi.fn(),
+    history: () => () => undefined,
+    view: (action: ViewMenuAction) => () => viewClick(action),
+    viewClick,
+    pastePlain: () => undefined,
+    openLink: vi.fn(),
+    about: vi.fn(),
+    copyBuildDetails: vi.fn(),
+    showLog: vi.fn(),
+    openNotices: vi.fn()
+  } as never;
 };
 const menu = (p: NodeJS.Platform, label: string, developer = false, a = actions(), extra: Partial<AppMenuOptions> = {}) =>
-  appMenuTemplate(p, { projectOpen: true, developer, ...extra }, a).find((m) => m.label === label)?.submenu as MenuItemConstructorOptions[] | undefined;
+  appMenuTemplate(p, { projectOpen: true, developer, ...extra }, a).find((m) => m.label === label)?.submenu as
+    MenuItemConstructorOptions[] | undefined;
 const click = (item: MenuItemConstructorOptions | undefined) => (item!.click as () => void)();
 
 describe('the application menu (#810)', () => {
@@ -23,12 +48,28 @@ describe('the application menu (#810)', () => {
       click(item);
       expect(a.command).toHaveBeenCalledWith('settings');
       // Only one Settings… per platform.
-      const all = appMenuTemplate(p, { projectOpen: false, developer: false }, a).flatMap((m) => (Array.isArray(m.submenu) ? m.submenu : [])).filter((i) => i.label === 'Settings…');
+      const all = appMenuTemplate(p, { projectOpen: false, developer: false }, a)
+        .flatMap((m) => (Array.isArray(m.submenu) ? m.submenu : []))
+        .filter((i) => i.label === 'Settings…');
       expect(all, p).toHaveLength(1);
     }
     // macOS keeps its own app menu items around Settings….
-    expect(menu('darwin', 'SiteOrigin Builder')!.map((i) => i.role ?? i.label ?? i.type)).toEqual(['about', 'separator', 'Settings…', 'separator', 'services', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']);
-    expect(appMenuTemplate('win32', { projectOpen: true, developer: false }, actions()).some((m) => m.label === 'SiteOrigin Builder')).toBe(false);
+    expect(menu('darwin', 'SiteOrigin Builder')!.map((i) => i.role ?? i.label ?? i.type)).toEqual([
+      'about',
+      'separator',
+      'Settings…',
+      'separator',
+      'services',
+      'separator',
+      'hide',
+      'hideOthers',
+      'unhide',
+      'separator',
+      'quit'
+    ]);
+    expect(appMenuTemplate('win32', { projectOpen: true, developer: false }, actions()).some((m) => m.label === 'SiteOrigin Builder')).toBe(
+      false
+    );
   });
 
   it('has a Help menu on every platform that links to the website, and About with the version off macOS', () => {
@@ -53,7 +94,16 @@ describe('the application menu (#810)', () => {
       const help = menu(p, 'Help', false, a)!;
       const labels = help.map((i) => i.label ?? i.type);
       const after = p === 'darwin' ? [] : ['separator', 'About SiteOrigin Builder'];
-      expect(labels, p).toEqual(['SiteOrigin Website', 'separator', 'Report a Problem…', 'Copy Build Details', 'Show Log File', 'separator', 'Third-Party Notices', ...after]);
+      expect(labels, p).toEqual([
+        'SiteOrigin Website',
+        'separator',
+        'Report a Problem…',
+        'Copy Build Details',
+        'Show Log File',
+        'separator',
+        'Third-Party Notices',
+        ...after
+      ]);
       // The report opens the repository's new-issue form in the browser, with nothing filled in or sent for the person.
       click(help.find((i) => i.label === 'Report a Problem…'));
       expect(a.openLink).toHaveBeenCalledWith('https://github.com/siteorigin/builder/issues/new');
@@ -68,8 +118,13 @@ describe('the application menu (#810)', () => {
     for (const p of PLATFORMS) {
       const where = p === 'darwin' ? 'SiteOrigin Builder' : 'Help';
       // A development build or an automated run has no update item anywhere.
-      const none = appMenuTemplate(p, { projectOpen: true, developer: false }, actions()).flatMap((m) => (Array.isArray(m.submenu) ? m.submenu : []));
-      expect(none.some((i) => i.id === 'check-for-updates'), p).toBe(false);
+      const none = appMenuTemplate(p, { projectOpen: true, developer: false }, actions()).flatMap((m) =>
+        Array.isArray(m.submenu) ? m.submenu : []
+      );
+      expect(
+        none.some((i) => i.id === 'check-for-updates'),
+        p
+      ).toBe(false);
       const a = { ...actions(), updates: vi.fn() };
       const items = menu(p, where, false, a, { updates: { stage: 'idle' } })!;
       const at = items.findIndex((i) => i.id === 'check-for-updates');
@@ -109,7 +164,10 @@ describe('the application menu (#810)', () => {
       expect(item, p).toMatchObject({ label: 'Duplicate Project…', enabled: true });
       click(item);
       expect(a.command).toHaveBeenCalledWith('duplicate-project');
-      const closed = (appMenuTemplate(p, { projectOpen: false, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).find((i) => i.id === 'duplicate-project');
+      const closed = (
+        appMenuTemplate(p, { projectOpen: false, developer: false }, a).find((m) => m.label === 'File')!
+          .submenu as MenuItemConstructorOptions[]
+      ).find((i) => i.id === 'duplicate-project');
       expect(closed?.enabled, p).toBe(false);
     }
   });
@@ -124,10 +182,16 @@ describe('the application menu (#810)', () => {
       expect(item, p).toMatchObject({ label: 'Import…', enabled: true });
       click(item);
       expect(a.command).toHaveBeenCalledWith('import');
-      const closed = (appMenuTemplate(p, { projectOpen: false, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).find((i) => i.id === 'import');
+      const closed = (
+        appMenuTemplate(p, { projectOpen: false, developer: false }, a).find((m) => m.label === 'File')!
+          .submenu as MenuItemConstructorOptions[]
+      ).find((i) => i.id === 'import');
       expect(closed?.enabled, p).toBe(false);
       // Not offered while this app is in another computer's live session, whose files are not its own (#3697).
-      const remote = (appMenuTemplate(p, { projectOpen: true, remoteActive: true, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]).find((i) => i.id === 'import');
+      const remote = (
+        appMenuTemplate(p, { projectOpen: true, remoteActive: true, developer: false }, a).find((m) => m.label === 'File')!
+          .submenu as MenuItemConstructorOptions[]
+      ).find((i) => i.id === 'import');
       expect(remote?.enabled, p).toBe(false);
     }
   });
@@ -135,7 +199,10 @@ describe('the application menu (#810)', () => {
   it('offers Reload and the developer tools only to developers', () => {
     const dev = ['reload', 'forceReload', 'toggleDevTools'];
     for (const p of PLATFORMS) {
-      const roles = (developer: boolean) => menu(p, 'View', developer)!.map((i) => i.role).filter(Boolean);
+      const roles = (developer: boolean) =>
+        menu(p, 'View', developer)!
+          .map((i) => i.role)
+          .filter(Boolean);
       expect(roles(false), p).toEqual(['resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen']);
       expect(roles(true), p).toEqual([...dev, 'resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen']);
       // Nothing else in the menu offers them, nor the stock View menu that would.
@@ -162,7 +229,11 @@ describe('the application menu (#810)', () => {
     expect(item?.role).toBeUndefined();
     click(item);
     expect(pastePlain).toHaveBeenCalledTimes(1);
-    for (const p of ['win32', 'linux'] as const) expect(menu(p, 'Edit')?.some((i) => i.id === 'edit-paste-plain' || i.role === 'pasteAndMatchStyle'), p).toBe(false);
+    for (const p of ['win32', 'linux'] as const)
+      expect(
+        menu(p, 'Edit')?.some((i) => i.id === 'edit-paste-plain' || i.role === 'pasteAndMatchStyle'),
+        p
+      ).toBe(false);
   });
 
   it('lists Sidebar, Right Panel, AI Assistant, Edit and Preview in View with state check marks, shortcuts and app zoom labels (#2889)', () => {
@@ -174,22 +245,55 @@ describe('the application menu (#810)', () => {
         askAiShortcut: 'Mod+Shift+L',
         view: { sidebar: true, rightPanel: true, ai: true, mode: 'edit' }
       })!;
-      expect(byId(items, 'view-sidebar'), p).toMatchObject({ label: 'Sidebar', type: 'checkbox', enabled: true, checked: true, accelerator: 'CmdOrCtrl+\\', registerAccelerator: false });
-      expect(byId(items, 'view-right-panel'), p).toMatchObject({ label: 'Right Panel', type: 'checkbox', enabled: true, checked: true, accelerator: 'Shift+CmdOrCtrl+\\', registerAccelerator: false });
-      expect(byId(items, 'view-ai'), p).toMatchObject({ label: 'AI Assistant', type: 'checkbox', enabled: true, checked: true, accelerator: 'CmdOrCtrl+Shift+L', registerAccelerator: false });
+      expect(byId(items, 'view-sidebar'), p).toMatchObject({
+        label: 'Sidebar',
+        type: 'checkbox',
+        enabled: true,
+        checked: true,
+        accelerator: 'CmdOrCtrl+\\',
+        registerAccelerator: false
+      });
+      expect(byId(items, 'view-right-panel'), p).toMatchObject({
+        label: 'Right Panel',
+        type: 'checkbox',
+        enabled: true,
+        checked: true,
+        accelerator: 'Shift+CmdOrCtrl+\\',
+        registerAccelerator: false
+      });
+      expect(byId(items, 'view-ai'), p).toMatchObject({
+        label: 'AI Assistant',
+        type: 'checkbox',
+        enabled: true,
+        checked: true,
+        accelerator: 'CmdOrCtrl+Shift+L',
+        registerAccelerator: false
+      });
       expect(byId(items, 'view-edit'), p).toMatchObject({ label: 'Edit', type: 'checkbox', enabled: true, checked: true });
       expect(byId(items, 'view-preview'), p).toMatchObject({ label: 'Preview', type: 'checkbox', enabled: true, checked: false });
       // Default AI shortcut is CmdOrCtrl+J, and invalid bindings fall back to it; unshifted custom bindings also map cleanly.
       const defaultItems = menu(p, 'View', false, a, { view: { sidebar: false, rightPanel: true, ai: false, mode: 'preview' } })!;
       expect(byId(defaultItems, 'view-ai').accelerator, p).toBe('CmdOrCtrl+J');
-      expect(viewIds.map((id) => byId(defaultItems, id).checked), p).toEqual([false, true, false, false, true]);
-      const invalidBindingItems = menu(p, 'View', false, a, { askAiShortcut: 'Mod+Banana', view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' } })!;
+      expect(
+        viewIds.map((id) => byId(defaultItems, id).checked),
+        p
+      ).toEqual([false, true, false, false, true]);
+      const invalidBindingItems = menu(p, 'View', false, a, {
+        askAiShortcut: 'Mod+Banana',
+        view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' }
+      })!;
       expect(byId(invalidBindingItems, 'view-ai').accelerator, p).toBe('CmdOrCtrl+J');
-      const unshiftedBindingItems = menu(p, 'View', false, a, { askAiShortcut: 'Mod+L', view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' } })!;
+      const unshiftedBindingItems = menu(p, 'View', false, a, {
+        askAiShortcut: 'Mod+L',
+        view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' }
+      })!;
       expect(byId(unshiftedBindingItems, 'view-ai').accelerator, p).toBe('CmdOrCtrl+L');
       // Omitting `view` while a project is open enables the items with Edit selected.
       const omittedViewItems = menu(p, 'View', false, a)!;
-      expect(viewIds.map((id) => [byId(omittedViewItems, id).enabled, byId(omittedViewItems, id).checked]), p).toEqual([
+      expect(
+        viewIds.map((id) => [byId(omittedViewItems, id).enabled, byId(omittedViewItems, id).checked]),
+        p
+      ).toEqual([
         [true, false],
         [true, false],
         [true, false],
@@ -198,7 +302,10 @@ describe('the application menu (#810)', () => {
       ]);
       // While another workspace such as SEO or the post writer covers the canvas, Edit and Preview are disabled and unchecked.
       const coveredItems = menu(p, 'View', false, a, { view: { sidebar: true, rightPanel: false, ai: false, mode: 'other' } })!;
-      expect(viewIds.map((id) => [byId(coveredItems, id).enabled, byId(coveredItems, id).checked]), p).toEqual([
+      expect(
+        viewIds.map((id) => [byId(coveredItems, id).enabled, byId(coveredItems, id).checked]),
+        p
+      ).toEqual([
         [true, true],
         [true, false],
         [true, false],
@@ -231,7 +338,10 @@ describe('the application menu (#810)', () => {
       expect(a.viewClick.mock.calls, p).toEqual([['open-in-browser']]);
       const covered = menu(p, 'View', false, a, { view: { sidebar: true, rightPanel: false, ai: false, mode: 'other' } })!;
       expect(byId(covered, 'view-open-in-browser').enabled, p).toBe(false);
-      const guest = menu(p, 'View', false, a, { guestRole: 'collaborator', view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' } })!;
+      const guest = menu(p, 'View', false, a, {
+        guestRole: 'collaborator',
+        view: { sidebar: false, rightPanel: false, ai: false, mode: 'edit' }
+      })!;
       expect(byId(guest, 'view-open-in-browser').enabled, p).toBe(false);
       expect(byId(menu(p, 'View', false, a, { view: null })!, 'view-open-in-browser').enabled, p).toBe(false);
     }
@@ -247,9 +357,12 @@ describe('the application menu (#810)', () => {
     ];
     for (const p of PLATFORMS) {
       for (const [name, opts] of cases) {
-        const items = (appMenuTemplate(p, opts, actions()).find((m) => m.label === 'View')!.submenu as MenuItemConstructorOptions[]);
+        const items = appMenuTemplate(p, opts, actions()).find((m) => m.label === 'View')!.submenu as MenuItemConstructorOptions[];
         for (const id of viewIds) {
-          expect(items.find((i) => i.id === id), `${p} ${name} ${id}`).toMatchObject({ enabled: false, checked: false });
+          expect(
+            items.find((i) => i.id === id),
+            `${p} ${name} ${id}`
+          ).toMatchObject({ enabled: false, checked: false });
         }
       }
     }
@@ -265,15 +378,38 @@ describe('the application menu (#810)', () => {
     for (const p of PLATFORMS) {
       for (const role of ['viewer', 'copy-editor'] as const) {
         const items = menu(p, 'View', false, actions(), { projectOpen: false, remoteActive: true, guestRole: role, view: openView })!;
-        expect(items.find((i) => i.id === 'view-sidebar'), `${p} ${role}`).toMatchObject({ enabled: true, checked: true });
-        expect(items.find((i) => i.id === 'view-right-panel'), `${p} ${role}`).toMatchObject({ enabled: true, checked: true });
-        expect(items.find((i) => i.id === 'view-edit'), `${p} ${role}`).toMatchObject({ enabled: true, checked: true });
-        expect(items.find((i) => i.id === 'view-preview'), `${p} ${role}`).toMatchObject({ enabled: true, checked: false });
+        expect(
+          items.find((i) => i.id === 'view-sidebar'),
+          `${p} ${role}`
+        ).toMatchObject({ enabled: true, checked: true });
+        expect(
+          items.find((i) => i.id === 'view-right-panel'),
+          `${p} ${role}`
+        ).toMatchObject({ enabled: true, checked: true });
+        expect(
+          items.find((i) => i.id === 'view-edit'),
+          `${p} ${role}`
+        ).toMatchObject({ enabled: true, checked: true });
+        expect(
+          items.find((i) => i.id === 'view-preview'),
+          `${p} ${role}`
+        ).toMatchObject({ enabled: true, checked: false });
         // Viewers and copy editors have no AI view, so AI Assistant is disabled and unchecked.
-        expect(items.find((i) => i.id === 'view-ai'), `${p} ${role}`).toMatchObject({ enabled: false, checked: false });
+        expect(
+          items.find((i) => i.id === 'view-ai'),
+          `${p} ${role}`
+        ).toMatchObject({ enabled: false, checked: false });
       }
-      const collab = menu(p, 'View', false, actions(), { projectOpen: false, remoteActive: true, guestRole: 'collaborator', view: openView })!;
-      expect(collab.find((i) => i.id === 'view-ai'), `${p} collaborator`).toMatchObject({ enabled: true, checked: true });
+      const collab = menu(p, 'View', false, actions(), {
+        projectOpen: false,
+        remoteActive: true,
+        guestRole: 'collaborator',
+        view: openView
+      })!;
+      expect(
+        collab.find((i) => i.id === 'view-ai'),
+        `${p} collaborator`
+      ).toMatchObject({ enabled: true, checked: true });
     }
   });
 });

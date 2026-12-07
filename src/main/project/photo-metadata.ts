@@ -43,7 +43,12 @@ export function sniffImageType(head: Buffer): 'image/jpeg' | 'image/png' | 'imag
   if (head.length >= 8 && head.subarray(0, 8).equals(PNG_SIGNATURE)) return 'image/png';
   if (head.length >= 6 && /^GIF8[79]a$/.test(head.toString('latin1', 0, 6))) return 'image/gif';
   if (head.length >= 12 && head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
-  if (head.length >= 12 && head.toString('latin1', 4, 8) === 'ftyp' && HEIF_BRANDS.test(head.toString('latin1', 8, Math.min(head.length, 64)))) return 'image/heif';
+  if (
+    head.length >= 12 &&
+    head.toString('latin1', 4, 8) === 'ftyp' &&
+    HEIF_BRANDS.test(head.toString('latin1', 8, Math.min(head.length, 64)))
+  )
+    return 'image/heif';
   // TIFF carries EXIF and GPS natively and cannot be rewritten here: recognised so it is refused, not passed on.
   if (head.length >= 4 && /^(II\*\0|MM\0\*)$/.test(head.toString('latin1', 0, 4))) return 'image/tiff';
   return null;
@@ -132,7 +137,9 @@ export function addCredits(buf: Buffer, credits: PhotoCredits): Buffer {
   const chunks = [
     credits.tiff && !has.tiff && pngChunk('eXIf', credits.tiff),
     credits.xmp && !has.xmp && pngChunk('iTXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0\0\0\0\0', 'latin1'), credits.xmp])),
-    ...(credits.text ?? []).filter((c) => !has.text.has(textKeyword(c.subarray(4)))).map((c) => pngChunk(c.toString('latin1', 0, 4), c.subarray(4)))
+    ...(credits.text ?? [])
+      .filter((c) => !has.text.has(textKeyword(c.subarray(4))))
+      .map((c) => pngChunk(c.toString('latin1', 0, 4), c.subarray(4)))
   ].filter((s): s is Buffer => !!s);
   if (!chunks.length) return buf;
   // Directly after IHDR, which is always first.
@@ -146,10 +153,13 @@ const textKeyword = (data: Buffer) => {
 };
 
 /** The credit-bearing metadata a JPEG (before its first scan) or PNG already has; null when it cannot be walked. */
-function creditContainers(buf: Buffer, type: 'image/jpeg' | 'image/png'): { tiff: boolean; xmp: boolean; iptc: boolean; text: Set<string> } | null {
+function creditContainers(
+  buf: Buffer,
+  type: 'image/jpeg' | 'image/png'
+): { tiff: boolean; xmp: boolean; iptc: boolean; text: Set<string> } | null {
   const has = { tiff: false, xmp: false, iptc: false, text: new Set<string>() };
   if (type === 'image/jpeg') {
-    for (let i = 2; buf[i + 1] !== 0xda; ) {
+    for (let i = 2; buf[i + 1] !== 0xda;) {
       if (i + 4 > buf.length || buf[i] !== 0xff) return null;
       const len = buf.readUInt16BE(i + 2);
       const payload = buf.subarray(i + 4, i + 2 + len);
@@ -160,7 +170,7 @@ function creditContainers(buf: Buffer, type: 'image/jpeg' | 'image/png'): { tiff
     }
     return has;
   }
-  for (let p = 8; p + 8 <= buf.length; ) {
+  for (let p = 8; p + 8 <= buf.length;) {
     const len = buf.readUInt32BE(p);
     const chunkType = buf.toString('latin1', p + 4, p + 8);
     const data = buf.subarray(p + 8, p + 8 + len);
@@ -352,20 +362,27 @@ function filterExif(tiffBytes: Buffer): ExifResult {
   const apple = makerNote ? appleHdrNote(makerNote.value) : null;
   const device = [...ifd0, ...exif].some((f) => DEVICE_TAGS.has(f.tag) && !(f === makerNote && apple?.only));
 
-  const short = (f: Field | undefined) => (f && f.type === 3 && f.count === 1 && f.value.length === 2 ? (t.le ? f.value.readUInt16LE(0) : f.value.readUInt16BE(0)) : null);
+  const short = (f: Field | undefined) =>
+    f && f.type === 3 && f.count === 1 && f.value.length === 2 ? (t.le ? f.value.readUInt16LE(0) : f.value.readUInt16BE(0)) : null;
   const text = (f: Field | undefined) => (f && f.type === 2 && f.count > 1 && f.count <= MAX_TEXT && f.value.length === f.count ? f : null);
   const raw4 = (f: Field | undefined) => (f && f.type === 7 && f.count === 4 && f.value.length === 4 ? f : null);
   const find = (fields: Field[], tag: number) => fields.find((f) => f.tag === tag);
 
   const rational = (f: Field | undefined) => (f && f.type === 5 && f.count === 1 && f.value.length === 8 ? f : null);
-  const dimension = (f: Field | undefined) => (f && (f.type === 3 || f.type === 4) && f.count === 1 && f.value.length === TYPE_SIZE[f.type] ? f : null);
+  const dimension = (f: Field | undefined) =>
+    f && (f.type === 3 || f.type === 4) && f.count === 1 && f.value.length === TYPE_SIZE[f.type] ? f : null;
   const credit = [TAG.artist, TAG.copyright].map((tag) => text(find(ifd0, tag))).filter((f): f is Field => !!f);
   const keep0 = [...credit];
   const o = short(find(ifd0, TAG.orientation));
   if (o !== null && o >= 1 && o <= 8) keep0.push(find(ifd0, TAG.orientation)!);
   // Resolution with the pixel dimensions lets browsers show a high-density image (a 144 dpi screenshot) at its
   // intended size. It names nothing.
-  for (const f of [rational(find(ifd0, TAG.xResolution)), rational(find(ifd0, TAG.yResolution)), short(find(ifd0, TAG.resolutionUnit)) !== null ? find(ifd0, TAG.resolutionUnit)! : null]) if (f) keep0.push(f);
+  for (const f of [
+    rational(find(ifd0, TAG.xResolution)),
+    rational(find(ifd0, TAG.yResolution)),
+    short(find(ifd0, TAG.resolutionUnit)) !== null ? find(ifd0, TAG.resolutionUnit)! : null
+  ])
+    if (f) keep0.push(f);
   const keepExif = [dimension(find(exif, TAG.pixelX)), dimension(find(exif, TAG.pixelY))].filter((f): f is Field => !!f);
   const keepInterop: Field[] = [];
   if (short(find(exif, TAG.colorSpace)) !== null) keepExif.push(find(exif, TAG.colorSpace)!);
@@ -393,7 +410,11 @@ function filterExif(tiffBytes: Buffer): ExifResult {
 /** Exactly the fields given, in a fresh TIFF block: first directory, then EXIF, then interoperability. No thumbnail. */
 function writeTiff(le: boolean, ifd0: Field[], exif: Field[], interop: Field[]): Buffer {
   const pointer = (tag: number): Field => ({ tag, type: 4, count: 1, value: Buffer.alloc(4) });
-  const dirs = [[...ifd0, ...(exif.length ? [pointer(TAG.exifIfd)] : [])], [...exif, ...(exif.length && interop.length ? [pointer(TAG.interopIfd)] : [])], exif.length ? interop : []];
+  const dirs = [
+    [...ifd0, ...(exif.length ? [pointer(TAG.exifIfd)] : [])],
+    [...exif, ...(exif.length && interop.length ? [pointer(TAG.interopIfd)] : [])],
+    exif.length ? interop : []
+  ];
   for (const d of dirs) d.sort((a, b) => a.tag - b.tag);
   // Each directory is followed by its out-of-line values. The first is always written, even when empty.
   const starts: number[] = [];
@@ -469,9 +490,21 @@ const XMP_CREDITS: Array<{ prefix: string; name: string; kind: 'text' | 'Seq' | 
 ];
 const RENDER_VALUE = /^([-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|True|False)$/;
 /** Gain-map rendering parameters (Adobe/Google Ultra HDR): numbers and flags only. */
-const HDRGM_PROPS = ['Version', 'BaseRenditionIsHDR', 'GainMapMin', 'GainMapMax', 'Gamma', 'OffsetSDR', 'OffsetHDR', 'HDRCapacityMin', 'HDRCapacityMax'];
-const XMP_LOCATION = /GPS(Latitude|Longitude|Altitude|AreaInformation|DestLatitude|DestLongitude)\b|Location(Created|Shown)\b|\b(photoshop:(City|State|Country)|Iptc4xmpCore:(Location|CountryCode)|Iptc4xmpExt:(City|Sublocation|ProvinceState|CountryName))\b/;
-const XMP_DEVICE = /\b(tiff:(Make|Model)|exifEX:(BodySerialNumber|LensMake|LensModel|LensSerialNumber|CameraOwnerName)|exif:(BodySerialNumber|CameraOwnerName|LensModel)|aux:(SerialNumber|Lens|LensID|LensSerialNumber|OwnerName))\b/;
+const HDRGM_PROPS = [
+  'Version',
+  'BaseRenditionIsHDR',
+  'GainMapMin',
+  'GainMapMax',
+  'Gamma',
+  'OffsetSDR',
+  'OffsetHDR',
+  'HDRCapacityMin',
+  'HDRCapacityMax'
+];
+const XMP_LOCATION =
+  /GPS(Latitude|Longitude|Altitude|AreaInformation|DestLatitude|DestLongitude)\b|Location(Created|Shown)\b|\b(photoshop:(City|State|Country)|Iptc4xmpCore:(Location|CountryCode)|Iptc4xmpExt:(City|Sublocation|ProvinceState|CountryName))\b/;
+const XMP_DEVICE =
+  /\b(tiff:(Make|Model)|exifEX:(BodySerialNumber|LensMake|LensModel|LensSerialNumber|CameraOwnerName)|exif:(BodySerialNumber|CameraOwnerName|LensModel)|aux:(SerialNumber|Lens|LensID|LensSerialNumber|OwnerName))\b/;
 
 interface XmpOptions {
   /** A gain-map image: keep its rendering parameters. */
@@ -499,7 +532,9 @@ function prefixesFor(xmp: string, ns: string): string[] {
   const uri = escapeRe(XMP_NS[ns]);
   const bound = [...new Set([...xmp.matchAll(new RegExp(`xmlns:([\\w.-]+)\\s*=\\s*["']${uri}["']`, 'g'))].map((m) => m[1]))];
   // A prefix bound to another namespace somewhere else in the packet cannot be read without scoping, so it is not.
-  return bound.filter((p) => [...xmp.matchAll(new RegExp(`xmlns:${escapeRe(p)}\\s*=\\s*["']([^"']*)["']`, 'g'))].every((m) => m[1] === XMP_NS[ns]));
+  return bound.filter((p) =>
+    [...xmp.matchAll(new RegExp(`xmlns:${escapeRe(p)}\\s*=\\s*["']([^"']*)["']`, 'g'))].every((m) => m[1] === XMP_NS[ns])
+  );
 }
 
 /** Fields that place the photo, or name the device that took it, by namespace and local name. */
@@ -520,7 +555,9 @@ const XMP_DEVICE_FIELDS: Array<[string, string[]]> = [
 function mentions(xmp: string, fields: Array<[string, string[]]>, usual: RegExp): boolean {
   if (usual.test(xmp)) return true;
   return fields.some(([ns, names]) => {
-    const prefixes = [...xmp.matchAll(new RegExp(`xmlns:([\\w.-]+)\\s*=\\s*["']${escapeRe(XMP_NS[ns])}["']`, 'g'))].map((m) => escapeRe(m[1]));
+    const prefixes = [...xmp.matchAll(new RegExp(`xmlns:([\\w.-]+)\\s*=\\s*["']${escapeRe(XMP_NS[ns])}["']`, 'g'))].map((m) =>
+      escapeRe(m[1])
+    );
     return prefixes.length > 0 && new RegExp(`(?:^|[^\\w.-])(?:${prefixes.join('|')}):(?:${names.join('|')})\\b`).test(xmp);
   });
 }
@@ -540,7 +577,14 @@ function xmpValues(xmp: string, qname: string, rdf = 'rdf'): Array<{ lang?: stri
     const attr = xmp.match(new RegExp(`\\s${qname}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`));
     if (attr) items = [{ text: attr[1] ?? attr[2] }];
   }
-  return items.filter((i) => i.text.trim() && PLAIN.test(i.text) && !FOREIGN_ENTITY.test(i.text) && i.text.length <= MAX_TEXT && (!i.lang || /^[A-Za-z0-9-]+$/.test(i.lang)));
+  return items.filter(
+    (i) =>
+      i.text.trim() &&
+      PLAIN.test(i.text) &&
+      !FOREIGN_ENTITY.test(i.text) &&
+      i.text.length <= MAX_TEXT &&
+      (!i.lang || /^[A-Za-z0-9-]+$/.test(i.lang))
+  );
 }
 
 /** A property's values under whichever prefix the packet binds its namespace to. */
@@ -555,8 +599,14 @@ function nsValues(xmp: string, ns: string, name: string): Array<{ lang?: string;
 }
 
 function packet(ns: Set<string>, attrs: string, body: string, compact = false): Buffer {
-  const decl = [...ns].filter((p) => p !== 'rdf').map((p) => ` xmlns:${p}="${XMP_NS[p]}"`).join('');
-  const description = compact && !body ? `<rdf:Description rdf:about=""${decl}${attrs}/>` : `<rdf:Description rdf:about=""${decl}${attrs}>${body}</rdf:Description>`;
+  const decl = [...ns]
+    .filter((p) => p !== 'rdf')
+    .map((p) => ` xmlns:${p}="${XMP_NS[p]}"`)
+    .join('');
+  const description =
+    compact && !body
+      ? `<rdf:Description rdf:about=""${decl}${attrs}/>`
+      : `<rdf:Description rdf:about=""${decl}${attrs}>${body}</rdf:Description>`;
   const rdf = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${description}</rdf:RDF></x:xmpmeta>`;
   return Buffer.from(compact ? rdf : `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>${rdf}<?xpacket end="w"?>`, 'utf8');
 }
@@ -583,7 +633,9 @@ function filterXmp(bytes: Buffer, opts: XmpOptions = {}): XmpResult {
     if (p.kind === 'text' && compact && !items[0].text.includes('"')) propAttrs.push(` ${qname}="${items[0].text}"`);
     else if (p.kind === 'text') props.push(`<${qname}>${items[0].text}</${qname}>`);
     else {
-      const li = items.map((i) => (p.kind === 'Alt' ? `<rdf:li xml:lang="${i.lang ?? 'x-default'}">${i.text}</rdf:li>` : `<rdf:li>${i.text}</rdf:li>`)).join('');
+      const li = items
+        .map((i) => (p.kind === 'Alt' ? `<rdf:li xml:lang="${i.lang ?? 'x-default'}">${i.text}</rdf:li>` : `<rdf:li>${i.text}</rdf:li>`))
+        .join('');
       props.push(`<${qname}><rdf:${p.kind}>${li}</rdf:${p.kind}></${qname}>`);
     }
   }
@@ -624,16 +676,28 @@ function filterXmp(bytes: Buffer, opts: XmpOptions = {}): XmpResult {
   if (opts.container?.length && container && item) {
     // The directory that tells readers where each embedded image starts, with the lengths after cleaning.
     const attr = (text: string, name: string) => text.match(new RegExp(`${escapeRe(item)}:${name}\\s*=\\s*["']([\\w/+.-]+)["']`))?.[1];
-    const items = [...xmp.matchAll(new RegExp(`<${escapeRe(container)}:Item\\s([^>]*?)\\/?>`, 'g'))].map((m) => ({ semantic: attr(m[1], 'Semantic'), mime: attr(m[1], 'Mime') }));
+    const items = [...xmp.matchAll(new RegExp(`<${escapeRe(container)}:Item\\s([^>]*?)\\/?>`, 'g'))].map((m) => ({
+      semantic: attr(m[1], 'Semantic'),
+      mime: attr(m[1], 'Mime')
+    }));
     const embedded = items.filter((i) => i.semantic !== 'Primary' && i.mime === 'image/jpeg');
-    if (items[0]?.semantic === 'Primary' && embedded.length === opts.container.length && embedded.every((i) => i.semantic && /^\w+$/.test(i.semantic))) {
+    if (
+      items[0]?.semantic === 'Primary' &&
+      embedded.length === opts.container.length &&
+      embedded.every((i) => i.semantic && /^\w+$/.test(i.semantic))
+    ) {
       renderNs.add('Container').add('Item');
       const li = [`<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="Primary" Item:Mime="image/jpeg"/></rdf:li>`];
-      embedded.forEach((i, k) => li.push(`<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="${i.semantic}" Item:Mime="image/jpeg" Item:Length="${opts.container![k]}"/></rdf:li>`));
+      embedded.forEach((i, k) =>
+        li.push(
+          `<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="${i.semantic}" Item:Mime="image/jpeg" Item:Length="${opts.container![k]}"/></rdf:li>`
+        )
+      );
       render.push(`<Container:Directory><rdf:Seq>${li.join('')}</rdf:Seq></Container:Directory>`);
     }
   }
-  const full = attrs.length || props.length || render.length ? packet(renderNs, attrs.join(''), props.join('') + render.join(''), compact) : null;
+  const full =
+    attrs.length || props.length || render.length ? packet(renderNs, attrs.join(''), props.join('') + render.join(''), compact) : null;
   return { packet: full, credits, location, device };
 }
 
@@ -735,7 +799,8 @@ function clearIccHeader(p: Buffer) {
 }
 
 /** Descriptions that name a standard colour space, which say nothing about who or what made the picture. */
-const STANDARD_DESC = /^(sRGB( IEC61966-2[.-]1)?|sRGB built-in|Display P3|DCI-P3|DCI\(P3\) RGB|P3-D65|Adobe RGB \(1998\)|ProPhoto RGB|ROMM-RGB|Generic (RGB|Gray|CMYK) Profile|Generic Gray Gamma 2\.2 Profile|Gray Gamma 2\.2|Dot Gain \d{1,2}%|Linear (RGB|Gray|sRGB)|(ITU-R )?(BT\.|Rec\.? ?)(709|2020|2100)( (PQ|HLG|Gamut|Linear))?|Apple RGB|ColorMatch RGB|eciRGB v2|scRGB|ACES( ?CG)?|uRGB|c2|Wide Gamut RGB|Coated FOGRA39 \(ISO 12647-2:2004\)|U\.S\. Web Coated \(SWOP\) v2|Japan Color 2001 Coated)$/i;
+const STANDARD_DESC =
+  /^(sRGB( IEC61966-2[.-]1)?|sRGB built-in|Display P3|DCI-P3|DCI\(P3\) RGB|P3-D65|Adobe RGB \(1998\)|ProPhoto RGB|ROMM-RGB|Generic (RGB|Gray|CMYK) Profile|Generic Gray Gamma 2\.2 Profile|Gray Gamma 2\.2|Dot Gain \d{1,2}%|Linear (RGB|Gray|sRGB)|(ITU-R )?(BT\.|Rec\.? ?)(709|2020|2100)( (PQ|HLG|Gamut|Linear))?|Apple RGB|ColorMatch RGB|eciRGB v2|scRGB|ACES( ?CG)?|uRGB|c2|Wide Gamut RGB|Coated FOGRA39 \(ISO 12647-2:2004\)|U\.S\. Web Coated \(SWOP\) v2|Japan Color 2001 Coated)$/i;
 
 /** Every text a profile description holds (one per language), or null when it cannot be read. */
 function iccDescTexts(d: Buffer): string[] | null {
@@ -752,7 +817,11 @@ function iccDescTexts(d: Buffer): string[] | null {
       const len = d.readUInt32BE(16 + k * 12 + 4);
       const off = d.readUInt32BE(16 + k * 12 + 8);
       if (len & 1 || off + len > d.length) return null;
-      out.push(Buffer.from(d.subarray(off, off + len)).swap16().toString('utf16le'));
+      out.push(
+        Buffer.from(d.subarray(off, off + len))
+          .swap16()
+          .toString('utf16le')
+      );
     }
     return out;
   }
@@ -810,7 +879,9 @@ function neutralDescInPlace(d: Buffer, found: PhotoMetadata): boolean {
   for (let k = 0; k < d.readUInt32BE(8); k++) {
     const len = d.readUInt32BE(16 + k * 12 + 4);
     const off = d.readUInt32BE(16 + k * 12 + 8);
-    Buffer.from(text.padEnd(len / 2).slice(0, len / 2), 'utf16le').swap16().copy(d, off);
+    Buffer.from(text.padEnd(len / 2).slice(0, len / 2), 'utf16le')
+      .swap16()
+      .copy(d, off);
   }
   return true;
 }
@@ -826,7 +897,8 @@ function cleanIcc(p: Buffer, found: PhotoMetadata): Buffer | null {
   const { size, tags } = icc;
   const desc = tags.find((t) => t.sig === 'desc');
   const texts = desc ? iccDescTexts(p.subarray(desc.off, desc.off + desc.len)) : [];
-  const replaceDesc = !!desc && !isNeutralDesc(p.subarray(desc.off, desc.off + desc.len)) && !(texts && texts.every((t) => STANDARD_DESC.test(t.trim())));
+  const replaceDesc =
+    !!desc && !isNeutralDesc(p.subarray(desc.off, desc.off + desc.len)) && !(texts && texts.every((t) => STANDARD_DESC.test(t.trim())));
   if (!tags.some((t) => ICC_PRIVATE.has(t.sig)) && !replaceDesc) {
     if (size === p.length && iccHeaderClear(p)) return p;
     const out = Buffer.from(p.subarray(0, size));
@@ -836,7 +908,8 @@ function cleanIcc(p: Buffer, found: PhotoMetadata): Buffer | null {
   found.device = true;
   const keep = tags.filter((t) => !ICC_PRIVATE.has(t.sig));
   const descData = replaceDesc ? neutralDesc(p.toString('latin1', desc!.off, desc!.off + 4)) : null;
-  const dataOf = (t: { sig: string; off: number; len: number }) => (t.sig === 'desc' && descData ? descData : p.subarray(t.off, t.off + t.len));
+  const dataOf = (t: { sig: string; off: number; len: number }) =>
+    t.sig === 'desc' && descData ? descData : p.subarray(t.off, t.off + t.len);
   // Tags may share data; each distinct block is written once, on a four-byte boundary.
   const blocks = new Map<string, number>();
   const keyOf = (t: { sig: string; off: number; len: number }) => (t.sig === 'desc' && descData ? 'desc' : `${t.off}:${t.len}`);
@@ -890,7 +963,9 @@ const SRGB_PRIMARIES = [0.4361, 0.2225, 0.0139, 0.3851, 0.7169, 0.0971, 0.1431, 
 
 /** Whether a profile's colorant tags are sRGB's primaries, whatever it is called: converting it to sRGB then loses no colour. */
 const hasSrgbPrimaries = (tags: Map<string, Buffer>) =>
-  ['rXYZ', 'gXYZ', 'bXYZ'].flatMap((sig) => [8, 12, 16].map((at) => (tags.get(sig)!.length >= 20 ? tags.get(sig)!.readInt32BE(at) / 65536 : NaN))).every((v, i) => Math.abs(v - SRGB_PRIMARIES[i]) < 0.003);
+  ['rXYZ', 'gXYZ', 'bXYZ']
+    .flatMap((sig) => [8, 12, 16].map((at) => (tags.get(sig)!.length >= 20 ? tags.get(sig)!.readInt32BE(at) / 65536 : NaN)))
+    .every((v, i) => Math.abs(v - SRGB_PRIMARIES[i]) < 0.003);
 
 /** The most points a sampled tone curve may have: three of them still fit the profile any format can hold. */
 const MAX_CURVE_POINTS = 65536;
@@ -914,7 +989,8 @@ function curveLength(d: Buffer): number {
  */
 export function copyColourProfile(profile: Buffer): Buffer | null {
   const icc = parseIcc(profile);
-  if (!icc || !['mntr', 'spac', 'scnr'].includes(profile.toString('latin1', 12, 16)) || profile.toString('latin1', 16, 24) !== 'RGB XYZ ') return null;
+  if (!icc || !['mntr', 'spac', 'scnr'].includes(profile.toString('latin1', 12, 16)) || profile.toString('latin1', 16, 24) !== 'RGB XYZ ')
+    return null;
   if (icc.tags.some((t) => ICC_TABLES.test(t.sig))) return null;
   const tags = new Map<string, Buffer>();
   for (const t of icc.tags) if (!tags.has(t.sig)) tags.set(t.sig, profile.subarray(t.off, t.off + t.len));
@@ -955,7 +1031,13 @@ export function copyColourProfile(profile: Buffer): Buffer | null {
   // Of the header, only the version, the class and colour spaces, the signature, the rendering intent and the
   // illuminant. The date it must have is the same in every copy: 1 January 2000.
   const header = Buffer.alloc(128);
-  for (const [a, b] of [[8, 10], [12, 24], [36, 40], [64, 80]]) profile.copy(header, a, a, b);
+  for (const [a, b] of [
+    [8, 10],
+    [12, 24],
+    [36, 40],
+    [64, 80]
+  ])
+    profile.copy(header, a, a, b);
   [2000, 1, 1].forEach((v, k) => header.writeUInt16BE(v, 24 + k * 2));
   header.writeUInt32BE(at, 0);
   return Buffer.concat([header, table, ...blocks]);
@@ -1031,12 +1113,16 @@ function cleanJpeg(buf: Buffer, secondary: boolean): Omit<CleanedPhoto, 'changed
     if ((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe) {
       if (marker === 0xe0 && startsWith(payload, Buffer.from('JFIF\0', 'latin1'))) {
         // Density and version only; the optional thumbnail goes.
-        if (payload.length >= 14) out.push(payload.length === 14 && payload[12] === 0 && payload[13] === 0 ? seg : segment(0xe0, Buffer.concat([payload.subarray(0, 12), Buffer.from([0, 0])]))!);
+        if (payload.length >= 14)
+          out.push(
+            payload.length === 14 && payload[12] === 0 && payload[13] === 0
+              ? seg
+              : segment(0xe0, Buffer.concat([payload.subarray(0, 12), Buffer.from([0, 0])]))!
+          );
       } else if (marker === 0xee && startsWith(payload, Buffer.from('Adobe', 'latin1'))) {
         // The colour-transform flag decides how the channels decode. Its fields end at byte 12.
         out.push(payload.length > 12 ? segment(0xee, payload.subarray(0, 12))! : seg);
-      }
-      else if (marker === 0xe2 && startsWith(payload, ISO_GAINMAP_HEADER)) out.push(seg);
+      } else if (marker === 0xe2 && startsWith(payload, ISO_GAINMAP_HEADER)) out.push(seg);
       else if (marker === 0xe2 && startsWith(payload, ICC_HEADER)) {
         if (!icc.length) out.push('icc');
         icc.push(payload);
@@ -1074,7 +1160,11 @@ function cleanJpeg(buf: Buffer, secondary: boolean): Omit<CleanedPhoto, 'changed
     if (marker === 0xda) {
       // Entropy-coded data runs to the next marker that is not a stuffed byte, a restart or fill.
       let j = i;
-      while (j + 1 < buf.length && !(buf[j] === 0xff && buf[j + 1] !== 0 && buf[j + 1] !== 0xff && !(buf[j + 1] >= 0xd0 && buf[j + 1] <= 0xd7))) j++;
+      while (
+        j + 1 < buf.length &&
+        !(buf[j] === 0xff && buf[j + 1] !== 0 && buf[j + 1] !== 0xff && !(buf[j + 1] >= 0xd0 && buf[j + 1] <= 0xd7))
+      )
+        j++;
       // No end-of-image marker: a truncated file, where image data cannot be told from anything after it.
       if (j + 1 >= buf.length) return null;
       out.push(buf.subarray(i, j));
@@ -1175,7 +1265,10 @@ function splitIcc(profile: Buffer): Buffer[] {
   const count = Math.ceil(profile.length / ICC_CHUNK);
   if (count > 255) return [];
   const out: Buffer[] = [];
-  for (let s = 0; s < count; s++) out.push(segment(0xe2, Buffer.concat([ICC_HEADER, Buffer.from([s + 1, count]), profile.subarray(s * ICC_CHUNK, (s + 1) * ICC_CHUNK)]))!);
+  for (let s = 0; s < count; s++)
+    out.push(
+      segment(0xe2, Buffer.concat([ICC_HEADER, Buffer.from([s + 1, count]), profile.subarray(s * ICC_CHUNK, (s + 1) * ICC_CHUNK)]))!
+    );
   return out;
 }
 
@@ -1226,7 +1319,11 @@ function embeddedImages(buf: Buffer, mpf: { payload: Buffer; tiffAt: number }, p
 }
 
 /** A Multi-Picture Format APP2 segment: version, image count and the entry list. */
-function writeMpf(le: boolean, n: number, entries: Array<{ attr: number; size: number; offset: number; dep1: number; dep2: number }> = []): Buffer {
+function writeMpf(
+  le: boolean,
+  n: number,
+  entries: Array<{ attr: number; size: number; offset: number; dep1: number; dep2: number }> = []
+): Buffer {
   const list = Buffer.alloc(n * 16);
   entries.forEach((e, k) => {
     const w32 = (o: number, v: number) => (le ? list.writeUInt32LE(v, o) : list.writeUInt32BE(v, o));
@@ -1258,7 +1355,25 @@ function writeMpf(le: boolean, n: number, entries: Array<{ attr: number; size: n
 // ---------------------------------------------------------------------------
 
 /** Chunks that decide how the picture looks or animates. Every other ancillary chunk is left behind. */
-const PNG_KEEP = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'cICP', 'mDCV', 'cLLI', 'sBIT', 'pHYs', 'bKGD', 'acTL', 'fcTL', 'fdAT']);
+const PNG_KEEP = new Set([
+  'IHDR',
+  'PLTE',
+  'IDAT',
+  'IEND',
+  'tRNS',
+  'gAMA',
+  'cHRM',
+  'sRGB',
+  'cICP',
+  'mDCV',
+  'cLLI',
+  'sBIT',
+  'pHYs',
+  'bKGD',
+  'acTL',
+  'fcTL',
+  'fdAT'
+]);
 const PNG_CREDIT_KEYWORDS = new Set(['Author', 'Copyright']);
 const ICC_PNG_NAME = 'ICC profile';
 
@@ -1275,7 +1390,7 @@ function pngChunk(type: string, data: Buffer): Buffer {
 export function pngWithProfile(png: Buffer, profile: Buffer): Buffer | null {
   if (!startsWith(png, PNG_SIGNATURE)) return null;
   const out: Buffer[] = [PNG_SIGNATURE];
-  for (let p = 8; p + 12 <= png.length; ) {
+  for (let p = 8; p + 12 <= png.length;) {
     const end = p + 12 + png.readUInt32BE(p);
     if (end > png.length) return null;
     const type = png.toString('latin1', p + 4, p + 8);
@@ -1398,7 +1513,12 @@ export function textCreditsAsTiff(text: Buffer[], tiff?: Buffer): Buffer | null 
     if (!tag || values.has(tag)) continue;
     let value: string;
     try {
-      value = type === 'tEXt' ? data.toString('latin1', nul + 1) : type === 'zTXt' ? inflateSync(data.subarray(nul + 2), { maxOutputLength: MAX_INFLATE }).toString('latin1') : pngItxtText(data, nul).toString('utf8');
+      value =
+        type === 'tEXt'
+          ? data.toString('latin1', nul + 1)
+          : type === 'zTXt'
+            ? inflateSync(data.subarray(nul + 2), { maxOutputLength: MAX_INFLATE }).toString('latin1')
+            : pngItxtText(data, nul).toString('utf8');
     } catch {
       continue;
     }
@@ -1473,7 +1593,10 @@ export function creditText(credits: PhotoCredits): CreditText {
     if (!items.length) continue;
     ns.add(p.prefix);
     if (p.kind === 'text') props.push(`<${qname}>${items[0].text}</${qname}>`);
-    else props.push(`<${qname}><rdf:${p.kind}>${items.map((i) => (p.kind === 'Alt' ? `<rdf:li xml:lang="${i.lang ?? 'x-default'}">${i.text}</rdf:li>` : `<rdf:li>${i.text}</rdf:li>`)).join('')}</rdf:${p.kind}></${qname}>`);
+    else
+      props.push(
+        `<${qname}><rdf:${p.kind}>${items.map((i) => (p.kind === 'Alt' ? `<rdf:li xml:lang="${i.lang ?? 'x-default'}">${i.text}</rdf:li>` : `<rdf:li>${i.text}</rdf:li>`)).join('')}</rdf:${p.kind}></${qname}>`
+      );
   }
   const xmp = props.length ? packet(ns, '', props.join('')).toString('utf8') : undefined;
   return { ...(artist ? { artist } : {}), ...(copyright ? { copyright } : {}), ...(xmp ? { xmp } : {}) };
@@ -1489,7 +1612,7 @@ function iptcCredits(block: Buffer): { artist?: string; credit?: string; copyrig
   if (block.length < 12 || block.toString('latin1', 0, 4) !== '8BIM' || block.readUInt16BE(4) !== 0x0404) return out;
   const end = Math.min(block.length, 12 + block.readUInt32BE(8));
   const datasets: Array<[string, Buffer]> = [];
-  for (let p = 12; p + 5 <= end && block[p] === 0x1c; ) {
+  for (let p = 12; p + 5 <= end && block[p] === 0x1c;) {
     const len = block.readUInt16BE(p + 3);
     if (len & 0x8000 || p + 5 + len > end) break;
     datasets.push([`${block[p + 1]}:${block[p + 2]}`, block.subarray(p + 5, p + 5 + len)]);
@@ -1497,7 +1620,11 @@ function iptcCredits(block: Buffer): { artist?: string; credit?: string; copyrig
   }
   // ESC % G: UTF-8.
   const utf8 = datasets.some(([id, v]) => id === '1:90' && v.equals(Buffer.from([0x1b, 0x25, 0x47])));
-  const text = (v: Buffer) => v.toString(utf8 ? 'utf8' : 'latin1').replace(/\0/g, '').trim();
+  const text = (v: Buffer) =>
+    v
+      .toString(utf8 ? 'utf8' : 'latin1')
+      .replace(/\0/g, '')
+      .trim();
   for (const [id, v] of datasets) {
     const value = text(v);
     if (!value) continue;
@@ -1668,7 +1795,10 @@ function cleanGif(buf: Buffer): Omit<CleanedPhoto, 'changed'> | null {
           else if (clean) out.push(gifApplication('ICCRGBG1012', subBlocks(clean)));
         } else if (app === 'XMP DataXMP') {
           // XMP is stored raw, followed by a "magic trailer" that lets readers skip it as sub-blocks.
-          const raw = q - p >= 14 + GIF_XMP_TRAILER.length && buf.subarray(q - GIF_XMP_TRAILER.length, q).equals(GIF_XMP_TRAILER) ? buf.subarray(p + 14, q - GIF_XMP_TRAILER.length) : buf.subarray(p + 14, q);
+          const raw =
+            q - p >= 14 + GIF_XMP_TRAILER.length && buf.subarray(q - GIF_XMP_TRAILER.length, q).equals(GIF_XMP_TRAILER)
+              ? buf.subarray(p + 14, q - GIF_XMP_TRAILER.length)
+              : buf.subarray(p + 14, q);
           const r = filterXmp(raw);
           merge(found, r);
           if (r.credits) {
@@ -1724,7 +1854,34 @@ const HEIF_ITEMS = new Set(['av01', 'hvc1', 'hev1', 'vvc1', 'avc1', 'jpeg', 'j2k
  * Item properties that describe how to decode and show a picture. Descriptive ones ('udes' user descriptions,
  * 'altt' text) and anything unknown make the file unsupported, since they cannot be shrunk in place.
  */
-const HEIF_PROPS = new Set(['ispe', 'pixi', 'colr', 'av1C', 'hvcC', 'vvcC', 'avcC', 'jpgC', 'irot', 'imir', 'clap', 'pasp', 'auxC', 'clli', 'mdcv', 'cclv', 'amve', 'a1op', 'lsel', 'a1lx', 'rloc', 'iscl', 'uncC', 'cmpd', 'free', 'skip']);
+const HEIF_PROPS = new Set([
+  'ispe',
+  'pixi',
+  'colr',
+  'av1C',
+  'hvcC',
+  'vvcC',
+  'avcC',
+  'jpgC',
+  'irot',
+  'imir',
+  'clap',
+  'pasp',
+  'auxC',
+  'clli',
+  'mdcv',
+  'cclv',
+  'amve',
+  'a1op',
+  'lsel',
+  'a1lx',
+  'rloc',
+  'iscl',
+  'uncC',
+  'cmpd',
+  'free',
+  'skip'
+]);
 
 /**
  * AVIF and HEIC are cleaned in place, so no offset moves: each Exif or XMP item is overwritten with its filtered
@@ -1845,7 +2002,10 @@ const HEIF_NAMES = new Set(['', 'Color', 'Alpha', 'Exif', 'XMP', 'Depth', 'GainM
  * Item types by ID ('Exif', 'xmp' for an XMP mime item, or the four-character type), and where each item's name
  * is. Null if unsupported.
  */
-function heifItemTypes(buf: Buffer, iinf: { body: number; end: number }): { types: Map<number, string>; names: Array<{ start: number; end: number; type: string }> } | null {
+function heifItemTypes(
+  buf: Buffer,
+  iinf: { body: number; end: number }
+): { types: Map<number, string>; names: Array<{ start: number; end: number; type: string }> } | null {
   const version = buf[iinf.body];
   const count = version === 0 ? buf.readUInt16BE(iinf.body + 4) : buf.readUInt32BE(iinf.body + 4);
   const first = iinf.body + 4 + (version === 0 ? 2 : 4);
@@ -1897,7 +2057,11 @@ interface Extent {
   open: boolean;
 }
 
-function heifLocations(buf: Buffer, iloc: { body: number; end: number }, idat: { body: number; end: number } | null): Map<number, Array<Extent>> | null {
+function heifLocations(
+  buf: Buffer,
+  iloc: { body: number; end: number },
+  idat: { body: number; end: number } | null
+): Map<number, Array<Extent>> | null {
   let p = iloc.body;
   /** An unsigned big-endian field of 0, 2, 4 or 8 bytes. */
   const read = (n: number) => {
@@ -1955,7 +2119,7 @@ export function pngTextValues(buf: Buffer): string[] | null {
   if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) return out;
   // All its text together, decompressed, at most this much: a picture that says more cannot be checked, so null.
   let room = PNG_TEXT_MAX;
-  for (let at = 8; at + 12 <= buf.length; ) {
+  for (let at = 8; at + 12 <= buf.length;) {
     const len = buf.readUInt32BE(at);
     const type = buf.toString('latin1', at + 4, at + 8);
     if (at + 12 + len > buf.length) break;
@@ -1964,7 +2128,12 @@ export function pngTextValues(buf: Buffer): string[] | null {
       const nul = data.indexOf(0);
       if (room <= 0) return null;
       try {
-        const value = type === 'tEXt' ? data.toString('latin1', nul + 1) : type === 'zTXt' ? inflateSync(data.subarray(nul + 2), { maxOutputLength: room }).toString('latin1') : pngItxtText(data, nul).toString('utf8');
+        const value =
+          type === 'tEXt'
+            ? data.toString('latin1', nul + 1)
+            : type === 'zTXt'
+              ? inflateSync(data.subarray(nul + 2), { maxOutputLength: room }).toString('latin1')
+              : pngItxtText(data, nul).toString('utf8');
         room -= value.length;
         out.push(`${data.toString('latin1', 0, Math.max(nul, 0))}\n${value}`);
       } catch {

@@ -17,7 +17,10 @@ import { publishChecksText } from '@shared/export-summary';
 /* eslint-disable @typescript-eslint/no-explicit-any -- the renderer's store is loaded untyped, as other node tests load it, so its DOM types stay out of this project. */
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let readiness: {
-  websiteReadiness: (s: ProjectState, today: string) => { localUrlNotes: unknown[]; samples: Array<{ value: string }>; [k: string]: unknown };
+  websiteReadiness: (
+    s: ProjectState,
+    today: string
+  ) => { localUrlNotes: unknown[]; samples: Array<{ value: string }>; [k: string]: unknown };
   contentFacts: (r: unknown, kept: string[]) => Record<string, unknown> & { localUrls: number };
   publishStops: (f: Record<string, unknown>) => Array<{ at: string; kind: string }>;
 };
@@ -37,12 +40,19 @@ function site(defaultUrl = ''): { s: ProjectState; defId: string; home: string }
       type: 'component.createCode',
       name: 'Opening hours',
       source: '<script>let { apiUrl, menu } = $props();</script>\n<p>{apiUrl}</p>\n',
-      properties: { apiUrl: { type: 'string', label: 'API URL', default: defaultUrl }, menu: { type: 'link', label: 'Menu', default: { type: 'none', target: '' } } }
+      properties: {
+        apiUrl: { type: 'string', label: 'API URL', default: defaultUrl },
+        menu: { type: 'link', label: 'Menu', default: { type: 'none', target: '' } }
+      }
     }
   ]);
   const defId = c.results[0].definitionId as string;
   const home = start.site.homePageId;
-  return { s: run(c.state, { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, definitionId: defId, newNodeId: 'n_hours' }), defId, home };
+  return {
+    s: run(c.state, { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, definitionId: defId, newNodeId: 'n_hours' }),
+    defId,
+    home
+  };
 }
 
 describe('localAddressIn', () => {
@@ -97,28 +107,59 @@ describe('code component properties with a local address', () => {
     const [d, ...more] = found(s);
     expect(more).toEqual([]);
     expect(d).toMatchObject({ severity: 'warning', owner: { kind: 'page', id: home }, nodeId: 'n_hours', at: { prop: 'apiUrl' } });
-    expect(d.message).toBe(`${s.pages[home].title}: the “API URL” of Opening hours uses the local address 127.0.0.1, which only this computer can reach, so it fails for every visitor to the website. Change it to a public address, or leave it for a local test.`);
+    expect(d.message).toBe(
+      `${s.pages[home].title}: the “API URL” of Opening hours uses the local address 127.0.0.1, which only this computer can reach, so it fails for every visitor to the website. Change it to a public address, or leave it for a local test.`
+    );
     expect(blocksSaving(d)).toBe(false);
     expect(stopsExportOnly(d)).toBe(false);
     expect(destinationForDiagnostic(s, d)).toEqual({ kind: 'prop', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl' });
     // A public address clears it.
-    expect(found(run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl', value: 'https://api.example.org/hours.json' }))).toEqual([]);
+    expect(
+      found(
+        run(s, {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: home },
+          nodeId: 'n_hours',
+          prop: 'apiUrl',
+          value: 'https://api.example.org/hours.json'
+        })
+      )
+    ).toEqual([]);
   });
 
   it('read a placement’s value left empty (null) as the generator does: the component’s default', () => {
     const { s, home } = site('http://localhost:4000/hours');
-    const cleared = run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl', value: 'https://api.example.org/' });
+    const cleared = run(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: home },
+      nodeId: 'n_hours',
+      prop: 'apiUrl',
+      value: 'https://api.example.org/'
+    });
     expect(found(cleared)).toEqual([]);
     const withNull = structuredClone(cleared);
     (withNull.pages[home].nodes.n_hours as InstanceNode).props.apiUrl = null;
-    expect(found(withNull).map((d) => d.message)).toEqual([expect.stringContaining('keeps the component’s default, which uses the local address localhost,')]);
+    expect(found(withNull).map((d) => d.message)).toEqual([
+      expect.stringContaining('keeps the component’s default, which uses the local address localhost,')
+    ]);
     // An empty text is the placement's own, and the default does not show.
-    expect(found(run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl', value: '' }))).toEqual([]);
+    expect(
+      found(run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl', value: '' }))
+    ).toEqual([]);
   });
 
   it('judge a web address link by where it goes alone', () => {
     const { s, home } = site();
-    const link = (target: string) => found(run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'menu', value: { type: 'url', target } }));
+    const link = (target: string) =>
+      found(
+        run(s, {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: home },
+          nodeId: 'n_hours',
+          prop: 'menu',
+          value: { type: 'url', target }
+        })
+      );
     expect(link('http://0.0.0.0:3000/menu')).toHaveLength(1);
     expect(link('https://example.test/?next=http://localhost:80')).toEqual([]);
     // Edited by hand into a link the website writes no address for: none goes out.
@@ -130,7 +171,9 @@ describe('code component properties with a local address', () => {
   it('include a placement inside a project component’s design the website places, leading to its field there', () => {
     const { s: start, home } = site();
     const page = { kind: 'page' as const, id: home };
-    const wrapped = applyOperations(run(start, { type: 'instance.setProp', owner: page, nodeId: 'n_hours', prop: 'apiUrl', value: MOCK }), [{ type: 'component.createFromNode', owner: page, nodeId: 'n_hours', name: 'Visit panel' }]);
+    const wrapped = applyOperations(run(start, { type: 'instance.setProp', owner: page, nodeId: 'n_hours', prop: 'apiUrl', value: MOCK }), [
+      { type: 'component.createFromNode', owner: page, nodeId: 'n_hours', name: 'Visit panel' }
+    ]);
     const panelId = wrapped.results[0].definitionId as string;
     const s = wrapped.state;
     const ds = found(s);
@@ -138,12 +181,23 @@ describe('code component properties with a local address', () => {
     const [d] = ds;
     expect(d.owner).toEqual({ kind: 'component', id: panelId });
     expect(d.message.startsWith('Visit panel: the “API URL” of Opening hours uses the local address 127.0.0.1,')).toBe(true);
-    expect(destinationForDiagnostic(s, d)).toEqual({ kind: 'prop', owner: { kind: 'component', id: panelId }, nodeId: d.nodeId, prop: 'apiUrl' });
+    expect(destinationForDiagnostic(s, d)).toEqual({
+      kind: 'prop',
+      owner: { kind: 'component', id: panelId },
+      nodeId: d.nodeId,
+      prop: 'apiUrl'
+    });
   });
 
   it('include a web address link and a default each placement keeps, told apart by property', () => {
     const { s: start, home } = site('http://localhost:4000/hours');
-    const s = run(start, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'menu', value: { type: 'url', target: 'http://[::1]:3000/menu' } });
+    const s = run(start, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: home },
+      nodeId: 'n_hours',
+      prop: 'menu',
+      value: { type: 'url', target: 'http://[::1]:3000/menu' }
+    });
     const ds = found(s);
     expect(ds.map((d) => [d.at?.prop, d.site])).toEqual([
       ['apiUrl', JSON.stringify(['n_hours', 'apiUrl'])],
@@ -152,25 +206,48 @@ describe('code component properties with a local address', () => {
     expect(ds[0].message).toContain('“API URL” of Opening hours keeps the component’s default, which uses the local address localhost,');
     expect(ds[1].message).toContain('“Menu” of Opening hours uses the local address [::1],');
     // The placement's own public address replaces the default.
-    expect(found(run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl', value: 'https://api.example.org/' })).map((d) => d.at?.prop)).toEqual(['menu']);
+    expect(
+      found(
+        run(s, {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: home },
+          nodeId: 'n_hours',
+          prop: 'apiUrl',
+          value: 'https://api.example.org/'
+        })
+      ).map((d) => d.at?.prop)
+    ).toEqual(['menu']);
   });
 
   it('leave out what the website does not publish: a draft page, and a component placed nowhere', () => {
     const { s: start, home, defId } = site(MOCK);
     const soon = { kind: 'page' as const, id: 'pg_soon' };
-    const s = run(start, { type: 'page.create', pageId: 'pg_soon', title: 'Soon', route: '/soon/' }, { type: 'page.update', pageId: 'pg_soon', draft: true }, { type: 'node.insert', owner: soon, parentId: null, definitionId: defId, newNodeId: 'n_soon' });
+    const s = run(
+      start,
+      { type: 'page.create', pageId: 'pg_soon', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_soon', draft: true },
+      { type: 'node.insert', owner: soon, parentId: null, definitionId: defId, newNodeId: 'n_soon' }
+    );
     expect(found(s).map((d) => d.owner)).toEqual([{ kind: 'page', id: home }]);
     // Only on the draft: the website places it nowhere.
     expect(found(run(s, { type: 'node.remove', owner: { kind: 'page', id: home }, nodeId: 'n_hours' }))).toEqual([]);
     // Published, the draft's placement is found too.
-    expect(found(run(s, { type: 'page.update', pageId: 'pg_soon', draft: false })).map((d) => d.owner)).toEqual([{ kind: 'page', id: home }, soon]);
+    expect(found(run(s, { type: 'page.update', pageId: 'pg_soon', draft: false })).map((d) => d.owner)).toEqual([
+      { kind: 'page', id: home },
+      soon
+    ]);
   });
 
   it('are listed in the Publish dialog’s checks to review, each leading to its field, and stop nothing', () => {
     const { s, home } = site(MOCK);
     const ready = readiness.websiteReadiness(s, '2026-12-02');
-    expect(ready.localUrlNotes).toEqual([{ message: found(s)[0].message, destination: { kind: 'prop', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl' } }]);
-    const facts = readiness.contentFacts({ ...ready, sourceSyncs: [] }, ready.samples.map((g) => g.value));
+    expect(ready.localUrlNotes).toEqual([
+      { message: found(s)[0].message, destination: { kind: 'prop', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl' } }
+    ]);
+    const facts = readiness.contentFacts(
+      { ...ready, sourceSyncs: [] },
+      ready.samples.map((g) => g.value)
+    );
     expect(facts.localUrls).toBe(1);
     const stops = readiness.publishStops({ readOnly: false, aiBusy: false, heldBack: false, toolsSettingUp: false, ...facts });
     expect(stops).toContainEqual({ at: 'local-urls', kind: 'review' });
@@ -178,11 +255,53 @@ describe('code component properties with a local address', () => {
     // The holding page alone goes out while Coming soon is on: nothing of the site's code components is published.
     expect(readiness.contentFacts({ ...ready, held: 'coming-soon', sourceSyncs: [] }, []).localUrls).toBe(0);
     // A public site: nothing to review.
-    const clean = run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: 'n_hours', prop: 'apiUrl', value: 'https://api.example.org/' });
+    const clean = run(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: home },
+      nodeId: 'n_hours',
+      prop: 'apiUrl',
+      value: 'https://api.example.org/'
+    });
     const none = readiness.websiteReadiness(clean, '2026-12-02');
     expect(none.localUrlNotes).toEqual([]);
-    expect(readiness.publishStops({ readOnly: false, aiBusy: false, heldBack: false, toolsSettingUp: false, ...readiness.contentFacts({ ...none, sourceSyncs: [] }, []) }).some((x) => x.at === 'local-urls')).toBe(false);
-    expect(publishChecksText({ forms: 0, sampleContacts: 0, search: false, localUrls: 1, notices: 0, sourceSyncs: 0, tasks: 0, seo: 0, other: 0, samples: 0 }).lead).toBe('1 code component setting uses a local address visitors can’t reach.');
-    expect(publishChecksText({ forms: 0, sampleContacts: 0, search: false, localUrls: 2, notices: 0, sourceSyncs: 0, tasks: 0, seo: 0, other: 0, samples: 0 }).lead).toBe('2 code component settings use local addresses visitors can’t reach.');
+    expect(
+      readiness
+        .publishStops({
+          readOnly: false,
+          aiBusy: false,
+          heldBack: false,
+          toolsSettingUp: false,
+          ...readiness.contentFacts({ ...none, sourceSyncs: [] }, [])
+        })
+        .some((x) => x.at === 'local-urls')
+    ).toBe(false);
+    expect(
+      publishChecksText({
+        forms: 0,
+        sampleContacts: 0,
+        search: false,
+        localUrls: 1,
+        notices: 0,
+        sourceSyncs: 0,
+        tasks: 0,
+        seo: 0,
+        other: 0,
+        samples: 0
+      }).lead
+    ).toBe('1 code component setting uses a local address visitors can’t reach.');
+    expect(
+      publishChecksText({
+        forms: 0,
+        sampleContacts: 0,
+        search: false,
+        localUrls: 2,
+        notices: 0,
+        sourceSyncs: 0,
+        tasks: 0,
+        seo: 0,
+        other: 0,
+        samples: 0
+      }).lead
+    ).toBe('2 code component settings use local addresses visitors can’t reach.');
   });
 });

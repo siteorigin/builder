@@ -20,7 +20,8 @@ export function placeWords(state: ProjectState, owner: OwnerRef): string {
 export function subjectWords(state: ProjectState, ref: ElementRef): string {
   const name = refLabel(state, ref);
   // The shared header's own root is the header itself, not "Header in Header".
-  if (ref.owner.kind === 'shell' && name === ownerLabel(state, ref.owner)) return `the shared ${ref.owner.id === 'footer' ? 'footer' : 'header'}`;
+  if (ref.owner.kind === 'shell' && name === ownerLabel(state, ref.owner))
+    return `the shared ${ref.owner.id === 'footer' ? 'footer' : 'header'}`;
   return `${name} ${placeWords(state, ref.owner)}`;
 }
 
@@ -42,8 +43,20 @@ export const styleWords = (property: string) => (STYLE_PROP_MAP[property]?.label
  * what it was set to: none takes the element's own setting away ("Reset vertical padding for…"). `inState`: the change is
  * for an interactive state ("Set background on hover for…").
  */
-export function styleLabel(state: ProjectState, property: string, ref: ElementRef, part?: string, value?: unknown, inState?: StyleState): string {
-  return forLabel(state, `${value === null ? 'Reset' : 'Set'} ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''}`, ref, part);
+export function styleLabel(
+  state: ProjectState,
+  property: string,
+  ref: ElementRef,
+  part?: string,
+  value?: unknown,
+  inState?: StyleState
+): string {
+  return forLabel(
+    state,
+    `${value === null ? 'Reset' : 'Set'} ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''}`,
+    ref,
+    part
+  );
 }
 
 /** The name of part `partId` of the placement `nodeId`, unless it is the placement's own root (which goes by the placement's name). */
@@ -59,7 +72,15 @@ export function fieldLabel(state: ProjectState, field: string, ref: ElementRef, 
 }
 
 /** The words for an element's content fields other than its text. */
-const FIELD_WORDS: Record<string, string> = { iconPosition: 'icon position', ariaLabel: 'accessible name', collapseEmpty: 'empty hiding', appear: 'entrance', appearStagger: 'entrance stagger', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
+const FIELD_WORDS: Record<string, string> = {
+  iconPosition: 'icon position',
+  ariaLabel: 'accessible name',
+  collapseEmpty: 'empty hiding',
+  appear: 'entrance',
+  appearStagger: 'entrance stagger',
+  webmcpToolName: 'agent tool name',
+  webmcpToolDescription: 'agent tool description'
+};
 
 /** A content field of an element changed: its text is the element itself ("Edit Heading on About"), any other field is named ("Edit link of Button on Home"). */
 export function contentLabel(state: ProjectState, field: string, ref: ElementRef): string {

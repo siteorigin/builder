@@ -24,9 +24,11 @@ const WANTS_STUB = /\b(blank|empty|placeholder|stub|skeleton|bare|just (a|the) (
 const BUILD_INTENT = /\b(build|flesh|fill|finish|complete|generate)\b/i;
 
 /** What a page or an image holds about itself: filling these in is no page building (#2749). */
-const FIELDS = /\b(?:(?:search|SEO|meta|sharing|social|share|open[ -]graph|OG)(?:[ -]preview)?[ -](?:titles?|descriptions?|images?|cards?|snippets?|tags?|fields?|details|info(?:rmation)?)|meta[ -]?data|SEO|alt(?:ernative)?[ -](?:texts?|attributes?|descriptions?)|alts|titles?|descriptions?|captions?|canonical(?: (?:URLs?|addresses|address))?|structured data)\b/gi;
+const FIELDS =
+  /\b(?:(?:search|SEO|meta|sharing|social|share|open[ -]graph|OG)(?:[ -]preview)?[ -](?:titles?|descriptions?|images?|cards?|snippets?|tags?|fields?|details|info(?:rmation)?)|meta[ -]?data|SEO|alt(?:ernative)?[ -](?:texts?|attributes?|descriptions?)|alts|titles?|descriptions?|captions?|canonical(?: (?:URLs?|addresses|address))?|structured data)\b/gi;
 /** Where a verb's object ends: what follows says where, from what, what else, or what to do next. */
-const OBJECT_END = /[.;:!?\n()]|\s[-–—]\s|\bthen\b|(?:,|\band\b)(?=\s*(?:(?:also|please)\s+)?(?:build|flesh|fill|finish|complete|generate|create|make|write|add)\b)|\b(?:on|for|of|in|across|from|using|with|without|based|including|to|so|where|if|that|which|by|per|but)\b/i;
+const OBJECT_END =
+  /[.;:!?\n()]|\s[-–—]\s|\bthen\b|(?:,|\band\b)(?=\s*(?:(?:also|please)\s+)?(?:build|flesh|fill|finish|complete|generate|create|make|write|add)\b)|\b(?:on|for|of|in|across|from|using|with|without|based|including|to|so|where|if|that|which|by|per|but)\b/i;
 /** The words in an object that mean page content, besides a page's own name. */
 const PAGE_WORDS = /\b(?:pages?|sections?|content|copy|body|site|website)\b/gi;
 
@@ -58,10 +60,11 @@ function objectOf(after: string, pages: PageDoc[]): 'page' | 'fields' | 'none' {
  */
 function asksToBuild(request: string, pages: PageDoc[]): boolean {
   const titles = pages.filter((p) => /\s/.test(p.title) && BUILD_INTENT.test(p.title)).map((p) => p.title.toLowerCase());
-  const inTitle = (at: number) => titles.some((t) => {
-    const from = request.toLowerCase().lastIndexOf(t, at);
-    return from >= 0 && at < from + t.length;
-  });
+  const inTitle = (at: number) =>
+    titles.some((t) => {
+      const from = request.toLowerCase().lastIndexOf(t, at);
+      return from >= 0 && at < from + t.length;
+    });
   const verbs = [...request.matchAll(new RegExp(BUILD_INTENT, 'gi'))].map((m) => ({
     at: m.index,
     before: request.slice(0, m.index),
@@ -94,7 +97,14 @@ const textOf = (value: unknown, schema: PropSchema | undefined): string => {
   if (schema?.type === 'richtext') return Array.isArray(value) ? richTextToPlain(value as RichText).trim() : '';
   if (schema?.type !== 'list' || !Array.isArray(value)) return '';
   return value
-    .map((item) => (item && typeof item === 'object' ? Object.entries(schema.fields).map(([name, field]) => textOf((item as Record<string, unknown>)[name], field)) : []).filter(Boolean).join(' '))
+    .map((item) =>
+      (item && typeof item === 'object'
+        ? Object.entries(schema.fields).map(([name, field]) => textOf((item as Record<string, unknown>)[name], field))
+        : []
+      )
+        .filter(Boolean)
+        .join(' ')
+    )
     .filter(Boolean)
     .join('\n');
 };
@@ -135,13 +145,27 @@ export function findStubPages(before: ProjectState, after: ProjectState, request
     const page = after.pages[id];
     if (!page || !isStub(after, page) || wantedBlank(page)) continue;
     const created = !Object.hasOwn(before.pages, id);
-    if (created || (build && named(request, page))) out.push({ pageId: id, title: page.title, route: page.route, sections: page.rootIds.length, mayStand: !build && saysSomething(after, page) });
+    if (created || (build && named(request, page)))
+      out.push({
+        pageId: id,
+        title: page.title,
+        route: page.route,
+        sections: page.rootIds.length,
+        mayStand: !build && saysSomething(after, page)
+      });
   }
   return out;
 }
 
 /** `limitedTo`: the page a run may change, named; it cannot create the pages its links wait for. */
-export function completenessNudge(stubs: StubPage[], missingRoutes: string[], macroTools: boolean, rejected: string[] = [], wanted: MissingPage[] = [], limitedTo?: string): string {
+export function completenessNudge(
+  stubs: StubPage[],
+  missingRoutes: string[],
+  macroTools: boolean,
+  rejected: string[] = [],
+  wanted: MissingPage[] = [],
+  limitedTo?: string
+): string {
   const lines = ['Before finishing, the app found work that looks unfinished:'];
   for (const r of rejected) lines.push(`- The page ${r} was rejected with errors and has not been built.`);
   for (const w of wanted)
@@ -237,14 +261,16 @@ export function missingPages(wanted: WantedPage[], before: ProjectState, after: 
   for (const w of wanted) {
     let met: boolean;
     let occupant: PageDoc | undefined;
-    if (w.reason === 'carried') met = pages.some((p) => (w.route ? p.route === w.route : sameTitle(p.title, w.title)) && !w.existing?.includes(p.id));
+    if (w.reason === 'carried')
+      met = pages.some((p) => (w.route ? p.route === w.route : sameTitle(p.title, w.title)) && !w.existing?.includes(p.id));
     else {
       occupant = w.route ? Object.values(before.pages).find((p) => p.route === w.route) : undefined;
       const atRoute = created.some((p) => p.route === w.route);
       const byTitle = created.some((p) => sameTitle(p.title, w.title));
       met = !w.route ? byTitle : occupant ? byTitle || atRoute : atRoute;
     }
-    if (!met && !out.some((o) => (o.route ?? '') === (w.route ?? '') && sameTitle(o.title, w.title))) out.push({ ...w, ...(occupant ? { occupiedBy: occupant.title } : {}) });
+    if (!met && !out.some((o) => (o.route ?? '') === (w.route ?? '') && sameTitle(o.title, w.title)))
+      out.push({ ...w, ...(occupant ? { occupiedBy: occupant.title } : {}) });
   }
   return out;
 }
@@ -264,7 +290,9 @@ export function savedPage(w: MissingPage, state: ProjectState): { title: string;
 
 /** Remember a page once, keeping the first reason it was seen for. */
 export function rememberPage(list: WantedPage[], page: WantedPage) {
-  if (!list.some((w) => (w.route && w.route === page.route) || (!w.route && !page.route && sameTitle(w.title, page.title)))) list.push(page);
+  if (!list.some((w) => (w.route && w.route === page.route) || (!w.route && !page.route && sameTitle(w.title, page.title))))
+    list.push(page);
 }
 
-export const describePage = (w: Pick<MissingPage, 'title' | 'route' | 'occupiedBy'>) => (w.route ? `${w.title} (${w.route}${w.occupiedBy ? `, which ${w.occupiedBy} already uses` : ''})` : w.title);
+export const describePage = (w: Pick<MissingPage, 'title' | 'route' | 'occupiedBy'>) =>
+  w.route ? `${w.title} (${w.route}${w.occupiedBy ? `, which ${w.occupiedBy} already uses` : ''})` : w.title;

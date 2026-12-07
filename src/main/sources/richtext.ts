@@ -90,7 +90,14 @@ function cfSpans(node: CfNode, read: LinkRead, depth = 0, link?: LinkValue): Ric
   if (node.nodeType === 'text') {
     if (typeof node.value !== 'string' || !node.value) return [];
     const marks = Array.isArray(node.marks) ? node.marks.map((m) => (m as { type?: unknown })?.type) : [];
-    return [{ text: node.value, ...(marks.includes('bold') ? { strong: true } : {}), ...(marks.includes('italic') ? { em: true } : {}), ...(link ? { link } : {}) }];
+    return [
+      {
+        text: node.value,
+        ...(marks.includes('bold') ? { strong: true } : {}),
+        ...(marks.includes('italic') ? { em: true } : {}),
+        ...(link ? { link } : {})
+      }
+    ];
   }
   let here = link;
   if (node.nodeType === 'hyperlink') {
@@ -98,18 +105,27 @@ function cfSpans(node: CfNode, read: LinkRead, depth = 0, link?: LinkValue): Ric
     if (own) here = own;
     else read.dropped++;
     // Another entry or file of the space's: nowhere on the site.
-  } else if (node.nodeType === 'entry-hyperlink' || node.nodeType === 'asset-hyperlink' || node.nodeType === 'resource-hyperlink') read.dropped++;
+  } else if (node.nodeType === 'entry-hyperlink' || node.nodeType === 'asset-hyperlink' || node.nodeType === 'resource-hyperlink')
+    read.dropped++;
   const kids = Array.isArray(node.content) ? (node.content as CfNode[]) : [];
   const out: RichSpan[] = [];
   for (const k of kids) {
     // A paragraph inside a list item or a quote: its own line, joined with a space.
-    if (out.length && k && typeof k === 'object' && (k.nodeType === 'paragraph' || String(k.nodeType).startsWith('heading-'))) out.push({ text: ' ' });
+    if (out.length && k && typeof k === 'object' && (k.nodeType === 'paragraph' || String(k.nodeType).startsWith('heading-')))
+      out.push({ text: ' ' });
     out.push(...cfSpans(k, read, depth + 1, here));
   }
   return out;
 }
 
-const HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { 'heading-1': 'h2', 'heading-2': 'h2', 'heading-3': 'h3', 'heading-4': 'h4', 'heading-5': 'h4', 'heading-6': 'h4' };
+const HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = {
+  'heading-1': 'h2',
+  'heading-2': 'h2',
+  'heading-3': 'h3',
+  'heading-4': 'h4',
+  'heading-5': 'h4',
+  'heading-6': 'h4'
+};
 
 /** The items of a Contentful list, a nested list's items following their parent's. */
 function cfListItems(list: CfNode, depth: number, read: LinkRead): RichSpan[][] {
@@ -118,7 +134,8 @@ function cfListItems(list: CfNode, depth: number, read: LinkRead): RichSpan[][] 
     if (!item || typeof item !== 'object' || item.nodeType !== 'list-item') continue;
     const own: CfNode[] = [];
     const nested: CfNode[] = [];
-    for (const k of Array.isArray(item.content) ? (item.content as CfNode[]) : []) (k?.nodeType === 'ordered-list' || k?.nodeType === 'unordered-list' ? nested : own).push(k);
+    for (const k of Array.isArray(item.content) ? (item.content as CfNode[]) : [])
+      (k?.nodeType === 'ordered-list' || k?.nodeType === 'unordered-list' ? nested : own).push(k);
     const spans = cleanSpans(cfSpans({ content: own }, read, depth + 1));
     if (spans.length) items.push(spans);
     for (const n of nested) if (depth < MAX_DEPTH) items.push(...cfListItems(n, depth + 1, read));
@@ -142,7 +159,8 @@ export function contentfulRichText(doc: unknown, read: LinkRead = { dropped: 0 }
       if (type === 'paragraph') blocks.push({ type: 'p', spans: cleanSpans(cfSpans(n, read, depth)) });
       else if (Object.hasOwn(HEADINGS, type)) blocks.push({ type: HEADINGS[type], spans: cleanSpans(cfSpans(n, read, depth)) });
       else if (type === 'blockquote') blocks.push({ type: 'blockquote', spans: cleanSpans(cfSpans(n, read, depth)) });
-      else if (type === 'unordered-list' || type === 'ordered-list') blocks.push({ type: type === 'ordered-list' ? 'ol' : 'ul', items: cfListItems(n, depth, read) });
+      else if (type === 'unordered-list' || type === 'ordered-list')
+        blocks.push({ type: type === 'ordered-list' ? 'ol' : 'ul', items: cfListItems(n, depth, read) });
       else if (type === 'table') {
         // Each row a line, its cells one after another.
         for (const row of Array.isArray(n.content) ? (n.content as CfNode[]) : []) {
@@ -152,7 +170,8 @@ export function contentfulRichText(doc: unknown, read: LinkRead = { dropped: 0 }
         }
       } else if (type === 'embedded-asset-block') {
         // A picture the reply includes, at its place in the text; it is brought into the library as a sync goes.
-        const asset = (n.data as { target?: unknown } | undefined)?.target as { fields?: { file?: { url?: unknown; contentType?: unknown }; description?: unknown; title?: unknown } } | undefined;
+        const asset = (n.data as { target?: unknown } | undefined)?.target as
+          { fields?: { file?: { url?: unknown; contentType?: unknown }; description?: unknown; title?: unknown } } | undefined;
         const url = typeof asset?.fields?.file?.url === 'string' ? asset.fields.file.url.replace(/^\/\//, 'https://') : '';
         const isImage = asset?.fields?.file?.contentType === undefined || String(asset.fields.file.contentType).startsWith('image/');
         const alt = [asset?.fields?.description, asset?.fields?.title].find((t): t is string => typeof t === 'string' && !!t.trim()) ?? '';
@@ -208,7 +227,17 @@ const pictureAddress = (v: unknown): string | undefined => {
   return /^https?:\/\//i.test(t) && t.length <= 4096 ? t : undefined;
 };
 
-type PtNode = { _type?: unknown; _key?: unknown; style?: unknown; listItem?: unknown; level?: unknown; children?: unknown; markDefs?: unknown; text?: unknown; marks?: unknown };
+type PtNode = {
+  _type?: unknown;
+  _key?: unknown;
+  style?: unknown;
+  listItem?: unknown;
+  level?: unknown;
+  children?: unknown;
+  markDefs?: unknown;
+  text?: unknown;
+  marks?: unknown;
+};
 
 /** Whether a Portable Text block is one an entry's text reads: words, a block of code, or a picture with its asset. */
 const ptRead = (b: unknown): boolean => {
@@ -221,14 +250,26 @@ const ptRead = (b: unknown): boolean => {
  * entry's text reads (any of them, when `given`: the source says it is, so blocks of its own kinds alone are one).
  */
 export const isPortableText = (v: unknown, given = false): boolean =>
-  Array.isArray(v) && v.length > 0 && v.every((b) => !!b && typeof b === 'object' && !Array.isArray(b) && typeof (b as PtNode)._type === 'string') && (given || v.some(ptRead));
+  Array.isArray(v) &&
+  v.length > 0 &&
+  v.every((b) => !!b && typeof b === 'object' && !Array.isArray(b) && typeof (b as PtNode)._type === 'string') &&
+  (given || v.some(ptRead));
 
 /** Whether a value is Strapi 5's Blocks: a list of nodes, each with a `type`, every one a kind Blocks has. */
 export const isStrapiBlocks = (v: unknown): boolean =>
-  Array.isArray(v) && v.length > 0 && v.every((b) => !!b && typeof b === 'object' && STRAPI_BLOCKS.has(String((b as { type?: unknown }).type)) && Array.isArray((b as { children?: unknown }).children));
+  Array.isArray(v) &&
+  v.length > 0 &&
+  v.every(
+    (b) =>
+      !!b &&
+      typeof b === 'object' &&
+      STRAPI_BLOCKS.has(String((b as { type?: unknown }).type)) &&
+      Array.isArray((b as { children?: unknown }).children)
+  );
 
 /** Whether a Portable Text annotation goes somewhere: a web link, or a link to another document (`internalLink`, a reference). */
-const isPtLink = (def: { _type?: unknown; href?: unknown; reference?: unknown }): boolean => def._type === 'link' || def.href !== undefined || def.reference !== undefined || /link/i.test(String(def._type));
+const isPtLink = (def: { _type?: unknown; href?: unknown; reference?: unknown }): boolean =>
+  def._type === 'link' || def.href !== undefined || def.reference !== undefined || /link/i.test(String(def._type));
 
 const PT_HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { h1: 'h2', h2: 'h2', h3: 'h3', h4: 'h4', h5: 'h4', h6: 'h4' };
 
@@ -245,7 +286,10 @@ export function portableText(value: unknown, read: LinkRead = { dropped: 0 }): R
     if (!b || typeof b !== 'object') continue;
     if (b._type === 'block') {
       const defs = new Map<string, { _type?: unknown; href?: unknown; reference?: unknown }>();
-      for (const d of Array.isArray(b.markDefs) ? (b.markDefs as Array<{ _key?: unknown; _type?: unknown; href?: unknown; reference?: unknown }>) : []) if (d && typeof d._key === 'string') defs.set(d._key, d);
+      for (const d of Array.isArray(b.markDefs)
+        ? (b.markDefs as Array<{ _key?: unknown; _type?: unknown; href?: unknown; reference?: unknown }>)
+        : [])
+        if (d && typeof d._key === 'string') defs.set(d._key, d);
       // A link that cannot be kept is counted once, however many runs of text it marks one after another; an
       // annotation that is no link (a highlight, a comment) is no link to count.
       const spans: RichSpan[] = [];
@@ -266,7 +310,13 @@ export function portableText(value: unknown, read: LinkRead = { dropped: 0 }): R
           }
         }
         dropping = dropped;
-        spans.push({ text: c.text, ...(marks.includes('strong') ? { strong: true } : {}), ...(marks.includes('em') ? { em: true } : {}), ...(marks.includes('code') ? { code: true } : {}), ...(link ? { link } : {}) });
+        spans.push({
+          text: c.text,
+          ...(marks.includes('strong') ? { strong: true } : {}),
+          ...(marks.includes('em') ? { em: true } : {}),
+          ...(marks.includes('code') ? { code: true } : {}),
+          ...(link ? { link } : {})
+        });
       }
       const clean = cleanSpans(spans);
       if (b.listItem !== undefined) {
@@ -275,14 +325,24 @@ export function portableText(value: unknown, read: LinkRead = { dropped: 0 }): R
         continue;
       }
       const style = typeof b.style === 'string' ? b.style : 'normal';
-      blocks.push({ type: Object.hasOwn(PT_HEADINGS, style) ? PT_HEADINGS[style] : style === 'blockquote' ? 'blockquote' : 'p', spans: clean });
+      blocks.push({
+        type: Object.hasOwn(PT_HEADINGS, style) ? PT_HEADINGS[style] : style === 'blockquote' ? 'blockquote' : 'p',
+        spans: clean
+      });
     } else if (b._type === 'image') {
       const img = b as { asset?: { url?: unknown }; alt?: unknown; caption?: unknown };
       const url = pictureAddress(img.asset?.url);
-      if (url) blocks.push({ type: 'image', assetId: `${TEXT_IMAGE}${url}`, alt: typeof img.alt === 'string' ? img.alt : '', ...(typeof img.caption === 'string' && img.caption.trim() ? { caption: img.caption } : {}) });
+      if (url)
+        blocks.push({
+          type: 'image',
+          assetId: `${TEXT_IMAGE}${url}`,
+          alt: typeof img.alt === 'string' ? img.alt : '',
+          ...(typeof img.caption === 'string' && img.caption.trim() ? { caption: img.caption } : {})
+        });
     } else if (b._type === 'code') {
       const code = b as { code?: unknown; language?: unknown };
-      if (typeof code.code === 'string' && code.code) blocks.push({ type: 'pre', spans: [{ text: code.code }], ...(typeof code.language === 'string' ? { lang: code.language } : {}) });
+      if (typeof code.code === 'string' && code.code)
+        blocks.push({ type: 'pre', spans: [{ text: code.code }], ...(typeof code.language === 'string' ? { lang: code.language } : {}) });
     }
   }
   return cleanBlocks(mergeListItems(blocks));
@@ -293,13 +353,31 @@ function mergeListItems(blocks: RichBlock[]): RichBlock[] {
   const out: RichBlock[] = [];
   for (const b of blocks) {
     const last = out[out.length - 1];
-    if (last && (b.type === 'ul' || b.type === 'ol') && last.type === b.type && (last as RichListBlock).depth === (b as RichListBlock).depth) (last as RichListBlock).items.push(...(b as RichListBlock).items);
+    if (
+      last &&
+      (b.type === 'ul' || b.type === 'ol') &&
+      last.type === b.type &&
+      (last as RichListBlock).depth === (b as RichListBlock).depth
+    )
+      (last as RichListBlock).items.push(...(b as RichListBlock).items);
     else out.push(b.type === 'ul' || b.type === 'ol' ? { ...b, items: [...(b as RichListBlock).items] } : b);
   }
   return out;
 }
 
-type StrapiNode = { type?: unknown; children?: unknown; text?: unknown; bold?: unknown; italic?: unknown; code?: unknown; url?: unknown; level?: unknown; format?: unknown; language?: unknown; image?: unknown };
+type StrapiNode = {
+  type?: unknown;
+  children?: unknown;
+  text?: unknown;
+  bold?: unknown;
+  italic?: unknown;
+  code?: unknown;
+  url?: unknown;
+  level?: unknown;
+  format?: unknown;
+  language?: unknown;
+  image?: unknown;
+};
 
 const STRAPI_BLOCKS = new Set(['paragraph', 'heading', 'list', 'quote', 'code', 'image']);
 
@@ -308,7 +386,15 @@ function strapiSpans(node: StrapiNode, read: LinkRead, depth = 0, link?: LinkVal
   if (!node || typeof node !== 'object' || depth > MAX_DEPTH) return [];
   if (node.type === 'text') {
     if (typeof node.text !== 'string' || !node.text) return [];
-    return [{ text: node.text, ...(node.bold === true ? { strong: true } : {}), ...(node.italic === true ? { em: true } : {}), ...(node.code === true ? { code: true } : {}), ...(link ? { link } : {}) }];
+    return [
+      {
+        text: node.text,
+        ...(node.bold === true ? { strong: true } : {}),
+        ...(node.italic === true ? { em: true } : {}),
+        ...(node.code === true ? { code: true } : {}),
+        ...(link ? { link } : {})
+      }
+    ];
   }
   let here = link;
   if (node.type === 'link') {
@@ -321,7 +407,13 @@ function strapiSpans(node: StrapiNode, read: LinkRead, depth = 0, link?: LinkVal
 
 /** The plain words inside a Strapi Blocks node, for a block of code. */
 const strapiText = (node: StrapiNode, depth = 0): string =>
-  !node || typeof node !== 'object' || depth > MAX_DEPTH ? '' : node.type === 'text' ? (typeof node.text === 'string' ? node.text : '') : (Array.isArray(node.children) ? (node.children as StrapiNode[]) : []).map((k) => strapiText(k, depth + 1)).join('');
+  !node || typeof node !== 'object' || depth > MAX_DEPTH
+    ? ''
+    : node.type === 'text'
+      ? typeof node.text === 'string'
+        ? node.text
+        : ''
+      : (Array.isArray(node.children) ? (node.children as StrapiNode[]) : []).map((k) => strapiText(k, depth + 1)).join('');
 
 /** A Strapi list as list blocks: its items, and each list inside it a block one level deeper after the item it follows. */
 function strapiList(list: StrapiNode, depth: number, read: LinkRead, out: RichBlock[]) {
@@ -362,7 +454,13 @@ export function strapiBlocks(value: unknown, read: LinkRead = { dropped: 0 }): R
     } else if (n.type === 'image') {
       const img = n.image as { url?: unknown; alternativeText?: unknown; caption?: unknown } | undefined;
       const url = pictureAddress(img?.url);
-      if (url) blocks.push({ type: 'image', assetId: `${TEXT_IMAGE}${url}`, alt: typeof img?.alternativeText === 'string' ? img.alternativeText : '', ...(typeof img?.caption === 'string' && img.caption.trim() ? { caption: img.caption } : {}) });
+      if (url)
+        blocks.push({
+          type: 'image',
+          assetId: `${TEXT_IMAGE}${url}`,
+          alt: typeof img?.alternativeText === 'string' ? img.alternativeText : '',
+          ...(typeof img?.caption === 'string' && img.caption.trim() ? { caption: img.caption } : {})
+        });
     }
   }
   return cleanBlocks(blocks);

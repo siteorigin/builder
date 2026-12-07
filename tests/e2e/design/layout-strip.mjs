@@ -59,7 +59,14 @@ async function shot(state, check, { themes = BOTH, pointer = null, clip = 'top',
     await pause(250);
     if (pointer !== 'keep') await win.mouse.move(2, 450);
     await pause(300);
-    const ok = typeof check === 'function' ? await check() : await win.locator(check).first().isVisible().catch(() => false);
+    const ok =
+      typeof check === 'function'
+        ? await check()
+        : await win
+            .locator(check)
+            .first()
+            .isVisible()
+            .catch(() => false);
     if (!ok) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const vp = win.viewportSize();
     const area = clip === 'window' ? { x: 0, y: 0, width: vp.width, height: vp.height } : await canvasTop(height);
@@ -77,7 +84,8 @@ const apply = async (operations, label) => {
   return r;
 };
 const showPages = async () => {
-  if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
+  if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail [aria-label="Pages"]').click();
   await pause(300);
 };
 const setWidth = async (name) => {
@@ -98,10 +106,41 @@ const posts = [
 await apply(
   [
     { type: 'collection.create', collectionId: 'posts', name: 'Journal', singularName: 'Post', route: '/journal/' },
-    ...posts.map(([title, publishedAt, draft], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post0${i}`, title, publishedAt, draft, body: ['A short note from the studio.'] })),
-    { type: 'collection.create', collectionId: 'events', name: 'Workshops & open studio evenings', singularName: 'Workshop', route: '/workshops/', archiveTemplate: 'start' },
-    { type: 'entry.create', collectionId: 'events', entryId: 'en_event01', title: 'Colour workshop for renters who cannot paint their walls', publishedAt: '2026-12-11', draft: false, body: ['Come along.'] },
-    { type: 'entry.create', collectionId: 'events', entryId: 'en_event02', title: 'Open studio evening', publishedAt: '2026-12-04', draft: false, body: ['Come along.'] }
+    ...posts.map(([title, publishedAt, draft], i) => ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: `en_post0${i}`,
+      title,
+      publishedAt,
+      draft,
+      body: ['A short note from the studio.']
+    })),
+    {
+      type: 'collection.create',
+      collectionId: 'events',
+      name: 'Workshops & open studio evenings',
+      singularName: 'Workshop',
+      route: '/workshops/',
+      archiveTemplate: 'start'
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'events',
+      entryId: 'en_event01',
+      title: 'Colour workshop for renters who cannot paint their walls',
+      publishedAt: '2026-12-11',
+      draft: false,
+      body: ['Come along.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'events',
+      entryId: 'en_event02',
+      title: 'Open studio evening',
+      publishedAt: '2026-12-04',
+      draft: false,
+      body: ['Come along.']
+    }
   ],
   'Add the collections'
 );
@@ -117,7 +156,12 @@ async function openLayout(id) {
 /** The strip has stopped saying an entry is opening, and the page shows. */
 async function settled() {
   const end = Date.now() + 30000;
-  while ((await win.locator(STRIP).getAttribute('aria-busy').catch(() => 'true')) === 'true') {
+  while (
+    (await win
+      .locator(STRIP)
+      .getAttribute('aria-busy')
+      .catch(() => 'true')) === 'true'
+  ) {
     if (Date.now() > end) throw new Error('the layout never finished opening');
     await pause(200);
   }
@@ -134,7 +178,10 @@ const clearSelection = async () => {
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   const box = await win.locator('.canvas-scroll').boundingBox();
   await win.mouse.click(box.x + 8, box.y + box.height - 8);
-  await win.locator('.ov-chip').waitFor({ state: 'detached', timeout: 8000 }).catch(() => undefined);
+  await win
+    .locator('.ov-chip')
+    .waitFor({ state: 'detached', timeout: 8000 })
+    .catch(() => undefined);
   await pause(300);
 };
 
@@ -170,10 +217,21 @@ await win.locator('[data-testid="template-sample"]').focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
 await pause(300);
-await shot('focus-picker', () => win.locator('[data-testid="template-sample"]:focus-visible').isVisible(), { themes: LIGHT, pointer: 'keep' });
+await shot('focus-picker', () => win.locator('[data-testid="template-sample"]:focus-visible').isVisible(), {
+  themes: LIGHT,
+  pointer: 'keep'
+});
 await win.keyboard.press('Tab');
 await pause(300);
-await shot('focus-done', () => win.evaluate((sel) => !!document.querySelector(sel)?.contains(document.activeElement) && document.activeElement?.tagName === 'BUTTON', STRIP), { themes: BOTH, pointer: 'keep' });
+await shot(
+  'focus-done',
+  () =>
+    win.evaluate(
+      (sel) => !!document.querySelector(sel)?.contains(document.activeElement) && document.activeElement?.tagName === 'BUTTON',
+      STRIP
+    ),
+  { themes: BOTH, pointer: 'keep' }
+);
 await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 
 // 7. Another entry opening: the page's requests held, so the strip shows it opening.
@@ -222,7 +280,11 @@ await pause(900);
 await shot('index-narrow', STRIP, { themes: LIGHT });
 const setZoom = async (label) => {
   await win.locator('button.toolbar-more').click();
-  await win.getByRole('menuitemradio', { name: label }).or(win.getByRole('menuitem', { name: label })).first().click();
+  await win
+    .getByRole('menuitemradio', { name: label })
+    .or(win.getByRole('menuitem', { name: label }))
+    .first()
+    .click();
   await pause(900);
 };
 await setZoom('100%');

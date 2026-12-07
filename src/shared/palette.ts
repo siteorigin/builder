@@ -22,7 +22,18 @@
  * Pure and deterministic: the same brand, mood and theme always make the same palette.
  */
 import type { TokenDef } from './types';
-import { READABLE_TEXT_COLORS, TEXT_CONTRAST, compositeOver, contrastBetween, evaluatePairs, isFailing, pairsOf, type ColorReader, type ContrastPair, type PairResult } from './contrast';
+import {
+  READABLE_TEXT_COLORS,
+  TEXT_CONTRAST,
+  compositeOver,
+  contrastBetween,
+  evaluatePairs,
+  isFailing,
+  pairsOf,
+  type ColorReader,
+  type ContrastPair,
+  type PairResult
+} from './contrast';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { oklabToLinearRgb, oklabToRgb, parseColor, rgbToOklab, toHex6, type Rgba } from './color';
 import { darkValue, resolvedCss, withDarkPalette } from './color-scheme';
@@ -81,7 +92,7 @@ function lchOf(hex: string): Lch {
 
 function lchOfRgb(rgb: Rgba): Lch {
   const [L, a, b] = rgbToOklab(rgb);
-  return { L, C: Math.hypot(a, b), h: (((Math.atan2(b, a) * 180) / Math.PI) % 360 + 360) % 360 };
+  return { L, C: Math.hypot(a, b), h: ((((Math.atan2(b, a) * 180) / Math.PI) % 360) + 360) % 360 };
 }
 
 /** Below this chroma a colour reads as grey, and its hue is noise. */
@@ -365,10 +376,17 @@ export function harmonizePalette(input: HarmonyInput): PaletteHarmony {
   const accent = input.accent ? toHex6(rgbOf(input.accent)) : undefined;
   const has = new Set(input.tokens.filter((t) => t.group === 'color').map((t) => t.id));
   const roles = PALETTE_ROLES.filter((id) => has.has(id));
-  const only = (all: Record<PaletteRole, string>) => Object.fromEntries(roles.map((id) => [id, all[id]])) as Partial<Record<PaletteRole, string>>;
+  const only = (all: Record<PaletteRole, string>) =>
+    Object.fromEntries(roles.map((id) => [id, all[id]])) as Partial<Record<PaletteRole, string>>;
   const read = input.read ?? parseColor;
-  const measure = (values: Partial<Record<PaletteRole, string>>) => evaluatePairs([...input.tokens], input.pairs, read, values as Record<string, string>);
-  const failing = (values: Partial<Record<PaletteRole, string>>) => new Set(measure(values).filter(isFailing).map((r) => r.pair.id));
+  const measure = (values: Partial<Record<PaletteRole, string>>) =>
+    evaluatePairs([...input.tokens], input.pairs, read, values as Record<string, string>);
+  const failing = (values: Partial<Record<PaletteRole, string>>) =>
+    new Set(
+      measure(values)
+        .filter(isFailing)
+        .map((r) => r.pair.id)
+    );
 
   // Step 1 and 2: the brand on a page that carries it, moved only when no page can.
   const carry = (brand: string) => {
@@ -384,7 +402,9 @@ export function harmonizePalette(input: HarmonyInput): PaletteHarmony {
   const brandCanFix = () => {
     const own = input.tokens.map((t) => ((roles as string[]).includes(t.id) && t.id !== 'color.brand' ? { ...t, value: BLACK } : t));
     const brandPairs = new Set(pairsOf(input.pairs, 'color.brand', own).map((p) => p.id));
-    return (['light', 'dark'] as const).some((page) => [...failing(only(extremes(requested, page, accent)))].every((id) => brandPairs.has(id)));
+    return (['light', 'dark'] as const).some((page) =>
+      [...failing(only(extremes(requested, page, accent)))].every((id) => brandPairs.has(id))
+    );
   };
   if (!chosen && brandCanFix()) {
     const seed = lchOf(requested);
@@ -463,9 +483,11 @@ export function harmonizePalette(input: HarmonyInput): PaletteHarmony {
   // one of them (a relay). A name is matched whole, so --so-color-brand-static is not --so-color-brand.
   const moved = new Set(roles.filter((id) => !asBefore(id)).map(tokenVar));
   const uses = (css: string) => [...css.matchAll(/var\(\s*(--[\w-]+)/gi)].some((m) => moved.has(m[1]));
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
-    for (const t of next) if (t.group === 'color' && !moved.has(tokenVar(t.id)) && uses(resolvedCss(next, t.id) ?? '')) (moved.add(tokenVar(t.id)), (grew = true));
+    for (const t of next)
+      if (t.group === 'color' && !moved.has(tokenVar(t.id)) && uses(resolvedCss(next, t.id) ?? ''))
+        (moved.add(tokenVar(t.id)), (grew = true));
   }
   const pageMoved = !asBefore('color.background');
   const touched = (pair: ContrastPair) => {
@@ -476,7 +498,9 @@ export function harmonizePalette(input: HarmonyInput): PaletteHarmony {
       const c = css(id) ? read(css(id)) : null;
       return !c || c.a < 1;
     };
-    return [pair.fg, ...grounds].some((id) => !asBefore(id) || uses(css(id))) || (pageMoved && !pair.varyingGround && grounds.some(overPage));
+    return (
+      [pair.fg, ...grounds].some((id) => !asBefore(id) || uses(css(id))) || (pageMoved && !pair.varyingGround && grounds.some(overPage))
+    );
   };
   return {
     values,
@@ -520,7 +544,11 @@ export function paletteChanges(tokens: readonly TokenDef[], values: Partial<Reco
  * colour to show is left; the caller measures the result. The dark palette is the author's
  * to remake from the new colours (token.setColorScheme with regenerate).
  */
-export function darkPins(light: readonly TokenDef[], dark: TokensDoc['darkOverrides'], changed: readonly string[]): Array<[string, DarkColorValue]> {
+export function darkPins(
+  light: readonly TokenDef[],
+  dark: TokensDoc['darkOverrides'],
+  changed: readonly string[]
+): Array<[string, DarkColorValue]> {
   const own = dark && typeof dark === 'object' ? dark : {};
   const now = withDarkPalette([...light], dark);
   return changed.flatMap((id): Array<[string, DarkColorValue]> => {
@@ -555,7 +583,12 @@ export function paletteSeed(tokens: readonly TokenDef[]): string | null {
  * Lighter or darker, whichever is nearer; null when the colour already reads everywhere, cannot be measured, or no
  * shade of it works.
  */
-export function readableShade(tokens: readonly TokenDef[], pairs: readonly ContrastPair[], tokenId: string, read: ColorReader = parseColor): { value: string; darker: boolean } | null {
+export function readableShade(
+  tokens: readonly TokenDef[],
+  pairs: readonly ContrastPair[],
+  tokenId: string,
+  read: ColorReader = parseColor
+): { value: string; darker: boolean } | null {
   const own = pairsOf(pairs, tokenId, tokens);
   if (!own.length) return null;
   const before = evaluatePairs([...tokens], pairs, read);
@@ -567,7 +600,9 @@ export function readableShade(tokens: readonly TokenDef[], pairs: readonly Contr
   if (!current || current.a < 1) return null;
   const seed = lchOf(toHex6(current));
   const works = (hex: string) =>
-    evaluatePairs([...tokens], pairs, read, { [tokenId]: hex }).every((r) => (ownIds.has(r.pair.id) ? r.status !== 'fail' : !(passed.has(r.pair.id) && r.status === 'fail')));
+    evaluatePairs([...tokens], pairs, read, { [tokenId]: hex }).every((r) =>
+      ownIds.has(r.pair.id) ? r.status !== 'fail' : !(passed.has(r.pair.id) && r.status === 'fail')
+    );
   for (let k = 1; k * 0.01 <= 1; k++) {
     for (const L of [seed.L - k * 0.01, seed.L + k * 0.01]) {
       if (L < 0 || L > 1) continue;

@@ -15,11 +15,13 @@ let pending: Promise<unknown> = Promise.resolve();
 const track = <T>(p: Promise<T>) => ((pending = p), p);
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) => track(session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh)),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
+      track(session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh)),
     undo: () => track(session.undo().then(refresh)),
     undoEntry: (entryId: string) => track(session.undoEntry(entryId).then(refresh)),
     // Taken only in the opening it was pressed in, as the app does (#240).
-    copy: (pageId: string, nodeId: string | string[], rev: number, key?: string) => (key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' })),
+    copy: (pageId: string, nodeId: string | string[], rev: number, key?: string) =>
+      key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' }),
     saveLocalState: async () => {}
   },
   ai: { stop: async () => {} },
@@ -64,17 +66,40 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   ungroupLayers: (plan?: Plan | null) => Promise<boolean>;
   asPlanned: (shown: Plan | null, act: (plan: Plan | null) => Promise<void>) => () => Promise<void> | void;
 };
-const { getState, setState, showLayer } = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void; showLayer: (ref: ElementRef) => void };
-const clipboard = (await load('../../src/renderer/src/lib/clipboard')) as { copySelection: (plan?: Plan | null) => boolean; pasteCopy: () => boolean; forgetCopy: () => void };
+const { getState, setState, showLayer } = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState>) => void;
+  showLayer: (ref: ElementRef) => void;
+};
+const clipboard = (await load('../../src/renderer/src/lib/clipboard')) as {
+  copySelection: (plan?: Plan | null) => boolean;
+  pasteCopy: () => boolean;
+  forgetCopy: () => void;
+};
 
 /** Whether each change's snapshot also lets go of a selection that went with it, in the same update, as the app does
  *  (App's keepViewValid) before the change's reply arrives. */
 let likeTheApp = false;
 function refresh<T>(r: T): T {
   const sel = getState().selection;
-  const tree = sel?.owner.kind === 'page' ? session.state.pages[sel.owner.id] : sel?.owner.kind === 'component' ? session.state.components[sel.owner.id]?.tree : undefined;
+  const tree =
+    sel?.owner.kind === 'page'
+      ? session.state.pages[sel.owner.id]
+      : sel?.owner.kind === 'component'
+        ? session.state.components[sel.owner.id]?.tree
+        : undefined;
   const gone = likeTheApp && !!sel && !tree?.nodes[sel.nodeId];
-  setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot, ...(gone ? { selection: null } : {}) });
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot,
+    ...(gone ? { selection: null } : {})
+  });
   return r;
 }
 
@@ -108,7 +133,14 @@ async function threeHeadings() {
     {
       operations: [
         { type: 'node.insert', newNodeId: 'n_holder', owner: home(), parentId: null, index: 0, componentId: 'layout.section' },
-        ...['One', 'Two', 'Three'].map((text) => ({ type: 'node.insert' as const, owner: home(), parentId: 'n_holder', slot: 'content', primitive: 'heading' as const, text }))
+        ...['One', 'Two', 'Three'].map((text) => ({
+          type: 'node.insert' as const,
+          owner: home(),
+          parentId: 'n_holder',
+          slot: 'content',
+          primitive: 'heading' as const,
+          text
+        }))
       ]
     },
     { label: 'Headings' }
@@ -139,7 +171,9 @@ describe('sections selected together in Layers', () => {
     const [g2, t2] = after.slice(g + 2, g + 4);
     expect(after.slice(g, g + 2)).toEqual([gallery, testimonials]);
     expect(sectionOf('media.gallery', homeId())).toBe(gallery);
-    expect([g2, t2].map((id) => session.state.components[(session.state.pages[homeId()].nodes[id] as InstanceNode).definitionId].componentId)).toEqual(['media.gallery', 'testimonials.grid']);
+    expect(
+      [g2, t2].map((id) => session.state.components[(session.state.pages[homeId()].nodes[id] as InstanceNode).definitionId].componentId)
+    ).toEqual(['media.gallery', 'testimonials.grid']);
     // The copy of the selection is selected, with the other copy; the range still starts at the first.
     expect(getState().selection).toEqual(ref(home(), t2));
     expect(getState().layerSet).toEqual({ owner: home(), ids: [g2, t2], anchor: g2 });
@@ -185,7 +219,13 @@ describe('sections selected together in Layers', () => {
     // The selection alone (as before this change) is what a shortcut reaches; never both, on a page not shown.
     expect(entries()).toBeLessThanOrEqual(n + 1);
     expect(sectionOf('media.gallery')).toBeDefined();
-    expect(roots().filter((id) => (session.state.pages[homeId()].nodes[id] as InstanceNode).definitionId === (session.state.pages[homeId()].nodes[sectionOf('media.gallery')] as InstanceNode).definitionId)).toHaveLength(1);
+    expect(
+      roots().filter(
+        (id) =>
+          (session.state.pages[homeId()].nodes[id] as InstanceNode).definitionId ===
+          (session.state.pages[homeId()].nodes[sectionOf('media.gallery')] as InstanceNode).definitionId
+      )
+    ).toHaveLength(1);
   });
 
   it('duplicates three side by side, keeping which one is selected and where the range starts', async () => {
@@ -235,7 +275,10 @@ describe('sections selected together in Layers', () => {
     expect(getState().pageId).toBe(aboutId());
     expect(getState().selection).toEqual(ref({ kind: 'page', id: aboutId() }, ids![1]));
     expect(getState().layerSet?.ids).toEqual(ids);
-    expect(getState().toasts.at(-1)).toMatchObject({ text: 'Moved Gallery and Testimonials to the end of About.', action: { label: 'Undo' } });
+    expect(getState().toasts.at(-1)).toMatchObject({
+      text: 'Moved Gallery and Testimonials to the end of About.',
+      action: { label: 'Undo' }
+    });
     await bridge.project.undo();
     expect(JSON.stringify([session.state.pages[homeId()], session.state.pages[aboutId()]])).toBe(before);
   });
@@ -243,10 +286,25 @@ describe('sections selected together in Layers', () => {
   it('says how many links the move leaves going nowhere, not counting one that already did', async () => {
     // Foundation's sections are code, which take no section ID: two sections built in the editor, at the end of
     // Home, are the ones linked to and moved.
-    const made = await bridge.project.apply({ operations: [{ type: 'component.create', name: 'Gallery' }, { type: 'component.create', name: 'Testimonials' }] }, { label: 'Designs' });
+    const made = await bridge.project.apply(
+      {
+        operations: [
+          { type: 'component.create', name: 'Gallery' },
+          { type: 'component.create', name: 'Testimonials' }
+        ]
+      },
+      { label: 'Designs' }
+    );
     expect(made.ok).toBe(true);
     const placed = await bridge.project.apply(
-      { operations: made.results!.map((x) => ({ type: 'node.insert' as const, owner: home(), parentId: null, definitionId: x.definitionId as string })) },
+      {
+        operations: made.results!.map((x) => ({
+          type: 'node.insert' as const,
+          owner: home(),
+          parentId: null,
+          definitionId: x.definitionId as string
+        }))
+      },
       { label: 'Sections' }
     );
     expect(placed.ok).toBe(true);
@@ -263,16 +321,42 @@ describe('sections selected together in Layers', () => {
     expect(ids.ok).toBe(true);
     // Buttons on About that jump to both sections on Home, and one that already goes nowhere.
     const about = { kind: 'page' as const, id: aboutId() };
-    const button = (text: string) => ({ type: 'node.insert' as const, owner: about, parentId: 'n_jumpsection', slot: 'content', primitive: 'button' as const, text });
-    const r = await bridge.project.apply({ operations: [{ type: 'node.insert', newNodeId: 'n_jumpsection', owner: about, parentId: null, index: 0, componentId: 'layout.section' }, button('See the work'), button('Read the reviews'), button('Lost')] }, { label: 'Buttons' });
+    const button = (text: string) => ({
+      type: 'node.insert' as const,
+      owner: about,
+      parentId: 'n_jumpsection',
+      slot: 'content',
+      primitive: 'button' as const,
+      text
+    });
+    const r = await bridge.project.apply(
+      {
+        operations: [
+          { type: 'node.insert', newNodeId: 'n_jumpsection', owner: about, parentId: null, index: 0, componentId: 'layout.section' },
+          button('See the work'),
+          button('Read the reviews'),
+          button('Lost')
+        ]
+      },
+      { label: 'Buttons' }
+    );
     expect(r.ok).toBe(true);
     const [b1, b2, b3] = [1, 2, 3].map((i) => r.results![i].nodeId as string);
-    const link = (nodeId: string, anchor: string) => ({ type: 'node.setContent' as const, owner: about, nodeId, field: 'link' as const, value: { type: 'page', target: homeId(), anchor } });
+    const link = (nodeId: string, anchor: string) => ({
+      type: 'node.setContent' as const,
+      owner: about,
+      nodeId,
+      field: 'link' as const,
+      value: { type: 'page', target: homeId(), anchor }
+    });
     await bridge.project.apply({ operations: [link(b1, 'gallery'), link(b2, 'praise'), link(b3, 'nowhere')] }, { label: 'Links' });
     setState({ selection: ref(home(), testimonials), layerSet: { owner: home(), ids: [gallery, testimonials], anchor: gallery } });
     const moved = await actions.moveToPage(aboutId());
     expect(moved).toHaveLength(2);
-    expect(getState().toasts.at(-1)).toMatchObject({ kind: 'error', text: 'Moved Gallery and Testimonials to the end of About. 2 links now go to a section that isn’t there (moved from Home): Project health lists them.' });
+    expect(getState().toasts.at(-1)).toMatchObject({
+      kind: 'error',
+      text: 'Moved Gallery and Testimonials to the end of About. 2 links now go to a section that isn’t there (moved from Home): Project health lists them.'
+    });
     // The section IDs go with them (About has none of its own by those names).
     expect(moved!.map((id) => session.state.pages[aboutId()].nodes[id].anchor)).toEqual(['gallery', 'praise']);
   });
@@ -288,7 +372,20 @@ describe('sections selected together in Layers', () => {
       { label: 'Button' }
     );
     const button = r.results![1].nodeId as string;
-    await bridge.project.apply({ operations: [{ type: 'node.setContent', owner: home(), nodeId: button, field: 'link', value: { type: 'page', target: homeId(), anchor: 'nowhere' } }] }, { label: 'Link' });
+    await bridge.project.apply(
+      {
+        operations: [
+          {
+            type: 'node.setContent',
+            owner: home(),
+            nodeId: button,
+            field: 'link',
+            value: { type: 'page', target: homeId(), anchor: 'nowhere' }
+          }
+        ]
+      },
+      { label: 'Link' }
+    );
     setState({ selection: ref(home(), 'n_carrier'), layerSet: null });
     expect(await actions.moveToPage(aboutId())).toHaveLength(1);
     expect(getState().toasts.at(-1)).toMatchObject({ kind: 'info', text: 'Moved Section to the end of About.' });
@@ -327,7 +424,7 @@ describe('sections selected together in Layers', () => {
     expect(getState().layerSet).toEqual({ owner: home(), ids: [gallery, testimonials], anchor: gallery });
   });
 
-  it('asks for the moved selection to be shown where it went, at the move\'s revision (issue #902)', async () => {
+  it("asks for the moved selection to be shown where it went, at the move's revision (issue #902)", async () => {
     const { testimonials } = pickGalleryAndTestimonials();
     setState({ showMoved: null });
     const picked = getState().selection;
@@ -357,7 +454,10 @@ describe('sections selected together in Layers', () => {
   it('a plan made before the project changed is refused whole, changing nothing', async () => {
     pickGalleryAndTestimonials();
     const plan = actions.planLayers();
-    await bridge.project.apply({ operations: [{ type: 'page.update', pageId: homeId(), seoTitle: 'Meanwhile' }] }, { label: 'Edit browser title' });
+    await bridge.project.apply(
+      { operations: [{ type: 'page.update', pageId: homeId(), seoTitle: 'Meanwhile' }] },
+      { label: 'Edit browser title' }
+    );
     const before = JSON.stringify(session.state.pages[homeId()]);
     await actions.duplicateLayers(plan);
     expect(JSON.stringify(session.state.pages[homeId()])).toBe(before);
@@ -392,7 +492,7 @@ describe('copying several selected together, as Layers and ⌘C/⌘V do', () => 
     expect(getState().layerSet).toEqual({ owner: home(), ids: [c1, c2], anchor: c2 });
   });
 
-  it('a menu\'s Copy copies what the menu was opened for, even if the selection moved on since', async () => {
+  it("a menu's Copy copies what the menu was opened for, even if the selection moved on since", async () => {
     pickGalleryAndTestimonials();
     const plan = actions.planLayers();
     setState({ selection: ref(home(), roots()[0]) });
@@ -430,7 +530,10 @@ describe('copying several selected together, as Layers and ⌘C/⌘V do', () => 
     await vi.waitFor(() => expect(getState().toasts.at(-1)?.text).toMatch(/^Copied/));
     clipboard.pasteCopy();
     // Reordered before the paste is applied: the place it was given no longer means "after Two".
-    void bridge.project.apply({ operations: [{ type: 'node.move', owner: home(), nodeId: h3, parentId: 'n_holder', slot: 'content', index: 0 }] }, { label: 'Move' });
+    void bridge.project.apply(
+      { operations: [{ type: 'node.move', owner: home(), nodeId: h3, parentId: 'n_holder', slot: 'content', index: 0 }] },
+      { label: 'Move' }
+    );
     await vi.waitFor(() => expect(getState().toasts.at(-1)?.text).toBe('The project changed while you were choosing. Choose again.'));
     expect(slotIds()).toEqual([h3, h1, h2]);
   });
@@ -439,7 +542,10 @@ describe('copying several selected together, as Layers and ⌘C/⌘V do', () => 
     const { gallery, testimonials } = pickGalleryAndTestimonials();
     const shown = actions.planLayers();
     // A field saved while the menu is open: the project moves on, the layers selected do not.
-    await bridge.project.apply({ operations: [{ type: 'page.update', pageId: homeId(), seoTitle: 'Saved meanwhile' }] }, { label: 'Edit browser title' });
+    await bridge.project.apply(
+      { operations: [{ type: 'page.update', pageId: homeId(), seoTitle: 'Saved meanwhile' }] },
+      { label: 'Edit browser title' }
+    );
     await actions.asPlanned(shown, actions.duplicateLayers)();
     expect(roots()).toHaveLength(10);
     expect(getState().layerSet?.ids).toHaveLength(2);
@@ -449,7 +555,10 @@ describe('copying several selected together, as Layers and ⌘C/⌘V do', () => 
     setState({ selection: ref(home(), testimonials), layerSet: { owner: home(), ids: [gallery, testimonials], anchor: gallery } });
     await actions.asPlanned(again, actions.deleteLayers)();
     expect(roots()).toHaveLength(10);
-    expect(getState().toasts.at(-1)).toMatchObject({ kind: 'error', text: 'The layers selected changed while the menu was open. Choose again.' });
+    expect(getState().toasts.at(-1)).toMatchObject({
+      kind: 'error',
+      text: 'The layers selected changed while the menu was open. Choose again.'
+    });
   });
 
   it('a range whose anchor has gone starts again at the selection', () => {
@@ -485,7 +594,14 @@ describe('copying several sections side by side', () => {
     // Edited after copying: the paste is of the sections as they were.
     await session.apply({ operations: [{ type: 'node.remove', owner: home(), nodeId: gallery }] }, { label: 'Delete', source: 'user' });
     const n = entries();
-    const r = await session.apply({ operations: [{ type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: aboutId() }, parentId: null, index: 1 }] }, { label: 'Paste', source: 'user' });
+    const r = await session.apply(
+      {
+        operations: [
+          { type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: aboutId() }, parentId: null, index: 1 }
+        ]
+      },
+      { label: 'Paste', source: 'user' }
+    );
     expect(r.ok).toBe(true);
     expect(entries()).toBe(n + 1);
     const ids = r.results![0].nodeIds as string[];
@@ -497,11 +613,23 @@ describe('copying several sections side by side', () => {
   it('refuses layers that are not side by side, or named twice, and keeps one-section copies as they were', async () => {
     const [inner] = await threeHeadings();
     const gallery = sectionOf('media.gallery');
-    expect(await session.copy(homeId(), ['n_holder', inner], session.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/side by side/) });
-    expect(await session.copy(homeId(), [gallery, sectionOf('testimonials.grid'), gallery], session.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/named twice/) });
-    expect(await session.copy(homeId(), [gallery, gallery], session.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/named twice/) });
+    expect(await session.copy(homeId(), ['n_holder', inner], session.revision)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/side by side/)
+    });
+    expect(await session.copy(homeId(), [gallery, sectionOf('testimonials.grid'), gallery], session.revision)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/named twice/)
+    });
+    expect(await session.copy(homeId(), [gallery, gallery], session.revision)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/named twice/)
+    });
     const one = await session.copy(homeId(), gallery, session.revision);
-    const r = await session.apply({ operations: [{ type: 'node.paste', clipboardId: one.clipboardId!, toOwner: home(), parentId: null }] }, { label: 'Paste', source: 'user' });
+    const r = await session.apply(
+      { operations: [{ type: 'node.paste', clipboardId: one.clipboardId!, toOwner: home(), parentId: null }] },
+      { label: 'Paste', source: 'user' }
+    );
     expect(r.results![0].nodeIds).toEqual([r.results![0].nodeId]);
     expect(roots().at(-1)).toBe(r.results![0].nodeId);
   });
@@ -511,16 +639,29 @@ describe('copying several sections side by side', () => {
       { type: 'node.insert' as const, newNodeId: id, owner: home(), parentId: null, index: 0, componentId: 'layout.section' },
       { type: 'node.insert' as const, owner: home(), parentId: id, slot: 'content', primitive: 'paragraph' as const, text }
     ];
-    await session.apply({ operations: [...make('n_firstsec', 'Inside the first'), ...make('n_secondsec', 'Inside the second')] }, { label: 'Sections', source: 'user' });
+    await session.apply(
+      { operations: [...make('n_firstsec', 'Inside the first'), ...make('n_secondsec', 'Inside the second')] },
+      { label: 'Sections', source: 'user' }
+    );
     // n_secondsec was inserted at the top after n_firstsec, so the page reads second, first.
     expect(roots().slice(0, 2)).toEqual(['n_secondsec', 'n_firstsec']);
     const c = await session.copy(homeId(), ['n_firstsec', 'n_secondsec'], session.revision);
-    const r = await session.apply({ operations: [{ type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: aboutId() }, parentId: null, index: 0 }] }, { label: 'Paste', source: 'user' });
+    const r = await session.apply(
+      {
+        operations: [
+          { type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: aboutId() }, parentId: null, index: 0 }
+        ]
+      },
+      { label: 'Paste', source: 'user' }
+    );
     const ids = r.results![0].nodeIds as string[];
     expect(roots(aboutId()).slice(0, 2)).toEqual(ids);
     expect(ids).not.toContain('n_firstsec');
     const child = (id: string) => (session.state.pages[aboutId()].nodes[id] as InstanceNode).slots!.content[0];
-    expect(ids.map((id) => textOf(child(id), aboutId()))).toEqual([JSON.stringify('Inside the second'), JSON.stringify('Inside the first')]);
+    expect(ids.map((id) => textOf(child(id), aboutId()))).toEqual([
+      JSON.stringify('Inside the second'),
+      JSON.stringify('Inside the first')
+    ]);
     expect(ids.map(child)).not.toContain(slotIds('n_firstsec')[0]);
   });
 });
@@ -532,18 +673,55 @@ describe('Wrap in Stack, Row or Grid, and Ungroup (#386)', () => {
       {
         operations: [
           { type: 'node.insert', newNodeId: 'n_holder', owner: home(), parentId: null, index: 0, componentId: 'layout.section' },
-          { type: 'node.insert', newNodeId: 'n_title', owner: home(), parentId: 'n_holder', slot: 'content', primitive: 'heading', text: 'Visit' },
-          { type: 'node.insert', newNodeId: 'n_book', owner: home(), parentId: 'n_holder', slot: 'content', primitive: 'button', text: 'Book' },
-          { type: 'node.insert', newNodeId: 'n_call', owner: home(), parentId: 'n_holder', slot: 'content', primitive: 'button', text: 'Call' },
-          { type: 'node.insert', newNodeId: 'n_note', owner: home(), parentId: 'n_holder', slot: 'content', primitive: 'paragraph', text: 'Open daily' }
+          {
+            type: 'node.insert',
+            newNodeId: 'n_title',
+            owner: home(),
+            parentId: 'n_holder',
+            slot: 'content',
+            primitive: 'heading',
+            text: 'Visit'
+          },
+          {
+            type: 'node.insert',
+            newNodeId: 'n_book',
+            owner: home(),
+            parentId: 'n_holder',
+            slot: 'content',
+            primitive: 'button',
+            text: 'Book'
+          },
+          {
+            type: 'node.insert',
+            newNodeId: 'n_call',
+            owner: home(),
+            parentId: 'n_holder',
+            slot: 'content',
+            primitive: 'button',
+            text: 'Call'
+          },
+          {
+            type: 'node.insert',
+            newNodeId: 'n_note',
+            owner: home(),
+            parentId: 'n_holder',
+            slot: 'content',
+            primitive: 'paragraph',
+            text: 'Open daily'
+          }
         ]
       },
       { label: 'Buttons' }
     );
     expect(r.ok).toBe(true);
   }
-  const pickButtons = () => setState({ selection: ref(home(), 'n_call'), layerSet: { owner: home(), ids: ['n_book', 'n_call'], anchor: 'n_book' } });
-  const lastLabel = () => session.historyInfo().entries.filter((e) => e.applied).at(-1)?.label;
+  const pickButtons = () =>
+    setState({ selection: ref(home(), 'n_call'), layerSet: { owner: home(), ids: ['n_book', 'n_call'], anchor: 'n_book' } });
+  const lastLabel = () =>
+    session
+      .historyInfo()
+      .entries.filter((e) => e.applied)
+      .at(-1)?.label;
 
   it('wraps two buttons in a Row as one change, selects the Row, and one Undo puts them back', async () => {
     await twoButtons();
@@ -554,7 +732,11 @@ describe('Wrap in Stack, Row or Grid, and Ungroup (#386)', () => {
     expect(entries()).toBe(n + 1);
     const [, row] = slotIds();
     expect(slotIds()).toEqual(['n_title', row, 'n_note']);
-    expect(session.state.pages[homeId()].nodes[row]).toMatchObject({ kind: 'element', children: ['n_book', 'n_call'], styles: { base: { layout: 'row' } } });
+    expect(session.state.pages[homeId()].nodes[row]).toMatchObject({
+      kind: 'element',
+      children: ['n_book', 'n_call'],
+      styles: { base: { layout: 'row' } }
+    });
     expect(getState().selection).toEqual(ref(home(), row));
     expect(getState().layerSet).toBeNull();
     expect(lastLabel()).toBe('Wrap Button and Button in Row on Home');
@@ -620,7 +802,10 @@ describe('Wrap in Stack, Row or Grid, and Ungroup (#386)', () => {
     expect(getState().toasts.at(-1)).toMatchObject({ kind: 'error', text: expect.stringMatching(/holds nothing to ungroup/) });
     pickGalleryAndTestimonials();
     expect(await actions.wrapLayers('stack')).toBe(false);
-    expect(getState().toasts.at(-1)).toMatchObject({ kind: 'error', text: 'Sections at the top of a page can’t be wrapped. Pick elements inside a section.' });
+    expect(getState().toasts.at(-1)).toMatchObject({
+      kind: 'error',
+      text: 'Sections at the top of a page can’t be wrapped. Pick elements inside a section.'
+    });
     expect(JSON.stringify(session.state.pages)).toBe(pages);
     expect(entries()).toBe(n);
   });
@@ -634,7 +819,14 @@ describe('Wrap in Stack, Row or Grid, and Ungroup (#386)', () => {
     const n = entries();
     expect(await actions.wrapLayers('stack')).toBe(false);
     expect(await actions.ungroupLayers()).toBe(false);
-    expect(getState().toasts.map((t) => t.text).slice(-2)).toEqual(['This is the component itself, so it can’t be wrapped. Select layers inside it.', 'This is the component itself, so it can’t be ungrouped. Select layers inside it.']);
+    expect(
+      getState()
+        .toasts.map((t) => t.text)
+        .slice(-2)
+    ).toEqual([
+      'This is the component itself, so it can’t be wrapped. Select layers inside it.',
+      'This is the component itself, so it can’t be ungrouped. Select layers inside it.'
+    ]);
     expect(entries()).toBe(n);
   });
 
@@ -642,7 +834,10 @@ describe('Wrap in Stack, Row or Grid, and Ungroup (#386)', () => {
     await twoButtons();
     pickButtons();
     const plan = actions.planLayers();
-    await bridge.project.apply({ operations: [{ type: 'page.update', pageId: homeId(), seoTitle: 'Meanwhile' }] }, { label: 'Edit browser title' });
+    await bridge.project.apply(
+      { operations: [{ type: 'page.update', pageId: homeId(), seoTitle: 'Meanwhile' }] },
+      { label: 'Edit browser title' }
+    );
     const before = JSON.stringify(session.state.pages[homeId()]);
     expect(await actions.wrapLayers('grid', plan)).toBe(false);
     expect(JSON.stringify(session.state.pages[homeId()])).toBe(before);

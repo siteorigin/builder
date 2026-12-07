@@ -94,11 +94,25 @@ function placedHours(): { state: ProjectState; sourcePath: string } {
       { id: 'col_day', label: 'Day' },
       { id: 'col_more', label: 'More' }
     ],
-    rows: [{ id: 'row_mon', cells: { col_day: [{ text: 'Monday' }], col_more: [{ text: 'About us', link: { type: 'page', target: about.id } }] } }]
+    rows: [
+      {
+        id: 'row_mon',
+        cells: { col_day: [{ text: 'Monday' }], col_more: [{ text: 'About us', link: { type: 'page', target: about.id } }] }
+      }
+    ]
   };
-  const made = applyOperations(s, [{ type: 'component.createCode', name: 'Hours', source: HOURS_SOURCE, properties: { hours: { type: 'table', label: 'Hours', default: hours } } } as EditOperation]);
+  const made = applyOperations(s, [
+    {
+      type: 'component.createCode',
+      name: 'Hours',
+      source: HOURS_SOURCE,
+      properties: { hours: { type: 'table', label: 'Hours', default: hours } }
+    } as EditOperation
+  ]);
   const { definitionId, sourcePath } = made.results[0] as { definitionId: string; sourcePath: string };
-  const placed = applyOperations(made.state, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, index: 0, definitionId } as EditOperation]);
+  const placed = applyOperations(made.state, [
+    { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, index: 0, definitionId } as EditOperation
+  ]);
   return { state: placed.state, sourcePath };
 }
 
@@ -143,7 +157,13 @@ function tables(state: ProjectState): { hours: ResolvedTableValue; prices: Resol
     ],
     rows: [
       { id: 'row_a', cells: { col_item: [{ text: 'Consultation' }], col_2026: [{ text: '$350' }] } },
-      { id: 'row_b', cells: { col_item: [{ text: 'Booking', link: { type: 'url', target: 'https://example.com/book', newTab: true } }], col_2026: [{ text: '$4,800' }] } }
+      {
+        id: 'row_b',
+        cells: {
+          col_item: [{ text: 'Booking', link: { type: 'url', target: 'https://example.com/book', newTab: true } }],
+          col_2026: [{ text: '$4,800' }]
+        }
+      }
     ]
   };
   return { hours: resolveTable(hours, { state }), prices: resolveTable(prices, { state }) };
@@ -179,7 +199,9 @@ async function bundle(files: Map<string, string>, placed: string, generate: 'ser
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate, runes: true, css: 'injected' }).js.code : source;
+          const code = path.endsWith('.svelte')
+            ? compile(source, { filename: path, generate, runes: true, css: 'injected' }).js.code
+            : source;
           return { code, moduleType: 'js' };
         }
       }
@@ -214,7 +236,11 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     props.placed = { hours: JSON.parse(/^\s*hours=\{(\{.*\})\}$/m.exec(route)![1]) };
     const lib = `${RUNTIME_DIR}/`.replace(/runtime\/$/, '');
     placedPath = sourcePath.slice(lib.length);
-    const files = new Map<string, string>([...exported].filter(([path]) => path.startsWith(lib) && /\.(svelte|js)$/.test(path)).map(([path, text]) => [path.slice(lib.length), text]));
+    const files = new Map<string, string>(
+      [...exported]
+        .filter(([path]) => path.startsWith(lib) && /\.(svelte|js)$/.test(path))
+        .map(([path, text]) => [path.slice(lib.length), text])
+    );
     files.set('test/Page.svelte', PAGE_SVELTE);
     files.set('test/Parts.svelte', PARTS_SVELTE);
     props.parts = { hours: props.page.hours };
@@ -223,7 +249,9 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     dir = mkdtempSync(join(tmpdir(), 'so-runtime-table-'));
     const file = join(dir, 'server.mjs');
     writeFileSync(file, server);
-    const { renderCase } = (await import(pathToFileURL(file).href)) as { renderCase: (name: Case, p: Record<string, unknown>) => { head: string; body: string } };
+    const { renderCase } = (await import(pathToFileURL(file).href)) as {
+      renderCase: (name: Case, p: Record<string, unknown>) => { head: string; body: string };
+    };
     for (const name of ['page', 'placed', 'parts'] as const) markup[name] = renderCase(name, props[name]);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 90_000);
@@ -234,9 +262,15 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
   });
 
   /** The server's HTML in a page that reads in `dir`, with what the browser reports as going wrong. */
-  async function serve(opts: { name?: Case; dir?: 'ltr' | 'rtl'; width?: number; javaScriptEnabled?: boolean }, body: (page: Page, problems: string[]) => Promise<void>) {
+  async function serve(
+    opts: { name?: Case; dir?: 'ltr' | 'rtl'; width?: number; javaScriptEnabled?: boolean },
+    body: (page: Page, problems: string[]) => Promise<void>
+  ) {
     const { head, body: html_ } = markup[opts.name ?? 'page'];
-    const context = await browser.newContext({ javaScriptEnabled: opts.javaScriptEnabled ?? true, viewport: { width: opts.width ?? 1000, height: 800 } });
+    const context = await browser.newContext({
+      javaScriptEnabled: opts.javaScriptEnabled ?? true,
+      viewport: { width: opts.width ?? 1000, height: 800 }
+    });
     context.setDefaultTimeout(10_000);
     try {
       const page = await context.newPage();
@@ -254,22 +288,43 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     }
   }
 
-  const hydrate = (page: Page, name: Case = 'page') => page.addScriptTag({ content: script }).then(() => page.evaluate(`window.start(${JSON.stringify(name)}, ${JSON.stringify(props[name])})`));
+  const hydrate = (page: Page, name: Case = 'page') =>
+    page
+      .addScriptTag({ content: script })
+      .then(() => page.evaluate(`window.start(${JSON.stringify(name)}, ${JSON.stringify(props[name])})`));
 
   /** Every ID on the page, and what each region's name points at. */
   const ids = (page: Page) =>
     page.evaluate(() => ({
       all: [...document.querySelectorAll('body [id]')].map((e) => e.id).filter((id) => id !== 'app'),
-      regions: [...document.querySelectorAll('[role="region"]')].map((r) => [r.getAttribute('aria-labelledby'), r.getAttribute('aria-label')])
+      regions: [...document.querySelectorAll('[role="region"]')].map((r) => [
+        r.getAttribute('aria-labelledby'),
+        r.getAttribute('aria-label')
+      ])
     }));
 
   it('ships in the export unchanged, with no editor markers in it, in the route that places it or in what it renders', () => {
     const table = exported.get(`${RUNTIME_DIR}/Table.svelte`);
     expect(table).toBe(TABLE_SVELTE);
     const route = exported.get('src/routes/+page.svelte')!;
-    for (const text of [table, route, exported.get(`${RUNTIME_DIR.replace(/runtime$/, '')}${placedPath}`), markup.page.body, markup.placed.body]) expect(text).not.toMatch(/data-so-|bridge|builderTest|__so/);
+    for (const text of [
+      table,
+      route,
+      exported.get(`${RUNTIME_DIR.replace(/runtime$/, '')}${placedPath}`),
+      markup.page.body,
+      markup.placed.body
+    ])
+      expect(text).not.toMatch(/data-so-|bridge|builderTest|__so/);
     // The route hands the component its table resolved: a link to where it goes, never the stored { type, target }.
-    expect(props.placed).toEqual({ hours: { columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_more', label: 'More' }], rows: [{ id: 'row_mon', cells: { col_day: [{ text: 'Monday' }], col_more: [{ text: 'About us', link: { href: '/about/' } }] } }] } });
+    expect(props.placed).toEqual({
+      hours: {
+        columns: [
+          { id: 'col_day', label: 'Day' },
+          { id: 'col_more', label: 'More' }
+        ],
+        rows: [{ id: 'row_mon', cells: { col_day: [{ text: 'Monday' }], col_more: [{ text: 'About us', link: { href: '/about/' } }] } }]
+      }
+    });
     // The editor's preview draws the same table.
     expect(new Map(generateProject(fresh(), { instrument: true })).get(`${RUNTIME_DIR}/Table.svelte`)).toBe(TABLE_SVELTE);
   });
@@ -303,11 +358,26 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       expect(await page.getByRole('region', { name: 'Table' }).count()).toBe(1);
       expect(await page.locator('[role="region"][tabindex="0"]').count()).toBe(4);
       // Other attributes reach the region, but not ones that would take its role, tab stop or name, however spelled.
-      expect(await page.locator('.prices').evaluate((r: any) => [r.getAttribute('data-kind'), r.getAttributeNames().filter((n: string) => /^(role|tabindex|aria-)/.test(n))])).toEqual(['prices', ['role', 'tabindex', 'aria-label']]);
+      expect(
+        await page
+          .locator('.prices')
+          .evaluate((r: any) => [
+            r.getAttribute('data-kind'),
+            r.getAttributeNames().filter((n: string) => /^(role|tabindex|aria-)/.test(n))
+          ])
+      ).toEqual(['prices', ['role', 'tabindex', 'aria-label']]);
 
       const hours = page.locator('[role="region"]').first();
-      expect(await hours.locator('thead th').evaluateAll((cells: any[]) => cells.map((c: any) => c.getAttribute('scope')))).toEqual(['col', 'col', 'col', 'col', 'col']);
-      expect(await hours.locator('tbody th').evaluateAll((cells: any[]) => cells.map((c: any) => [c.getAttribute('scope'), c.textContent]))).toEqual([
+      expect(await hours.locator('thead th').evaluateAll((cells: any[]) => cells.map((c: any) => c.getAttribute('scope')))).toEqual([
+        'col',
+        'col',
+        'col',
+        'col',
+        'col'
+      ]);
+      expect(
+        await hours.locator('tbody th').evaluateAll((cells: any[]) => cells.map((c: any) => [c.getAttribute('scope'), c.textContent]))
+      ).toEqual([
         ['row', 'Monday'],
         ['row', 'Tuesday']
       ]);
@@ -329,7 +399,10 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       expect(await page.locator('caption').allTextContents()).toEqual(['Opening hours', 'Opening hours']);
     });
     await serve({}, async (page, problems) => {
-      const first = await page.locator('table').first().evaluate((t: any) => t.outerHTML);
+      const first = await page
+        .locator('table')
+        .first()
+        .evaluate((t: any) => t.outerHTML);
       const link = page.locator('[role="region"]').first().getByRole('link', { name: 'About us' });
       await link.evaluate((a: any) => ((a as { kept?: boolean }).kept = true));
       await page.getByRole('button', { name: 'More' }).click();
@@ -338,12 +411,19 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       expect(problems).toEqual([]);
       // Hydration adopted the server's elements rather than drawing new ones, and drew them as the server did.
       expect(await link.evaluate((a: any) => (a as { kept?: boolean }).kept)).toBe(true);
-      expect(await page.locator('table').first().evaluate((t: any) => t.outerHTML)).toBe(first);
+      expect(
+        await page
+          .locator('table')
+          .first()
+          .evaluate((t: any) => t.outerHTML)
+      ).toBe(first);
       // An attachment the caller gives the table runs on its region once the script does.
       expect(await page.locator('.prices').getAttribute('data-attached')).toBe('region');
       // The hydrated table follows what it is given.
       await page.getByRole('button', { name: 'More' }).click();
-      await expect.poll(() => page.locator('.prices tbody tr').allTextContents()).toEqual(['Consultation$350', 'Booking$4,800', 'Follow-up$90']);
+      await expect
+        .poll(() => page.locator('.prices tbody tr').allTextContents())
+        .toEqual(['Consultation$350', 'Booking$4,800', 'Follow-up$90']);
       expect(problems).toEqual([]);
     });
   });
@@ -373,9 +453,15 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
 
   // A link that is all its cell holds (a cell's or a row heading's) has no sentence to share, so on a phone it is a
   // fingertip's size, its words still in the cell's line; wider, it is as tall as its words again (#3996).
-  it.each([[390, true], [1000, false]] as const)('sizes a link alone in its cell for a fingertip at phone width (%ipx)', async (width, phone) => {
+  it.each([
+    [390, true],
+    [1000, false]
+  ] as const)('sizes a link alone in its cell for a fingertip at phone width (%ipx)', async (width, phone) => {
     await serve({ width }, async (page) => {
-      for (const link of [page.locator('[role="region"]').first().getByRole('link', { name: 'About us' }), page.locator('.prices').getByRole('link', { name: 'Booking' })]) {
+      for (const link of [
+        page.locator('[role="region"]').first().getByRole('link', { name: 'About us' }),
+        page.locator('.prices').getByRole('link', { name: 'Booking' })
+      ]) {
         expect(await link.getAttribute('class')).toContain('so-table__cell-link');
         const box = (await link.boundingBox())!;
         if (phone) {
@@ -399,14 +485,17 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     await serve({ dir }, async (page) => {
       const hours = page.locator('[role="region"]').first();
       const style = (selector: string) =>
-        hours.locator(selector).first().evaluate((el: any) => {
-          const s = getComputedStyle(el);
-          const box = el.getBoundingClientRect();
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          const words = range.getBoundingClientRect();
-          return { align: s.textAlign, numeric: s.fontVariantNumeric, start: words.left - box.left, end: box.right - words.right };
-        });
+        hours
+          .locator(selector)
+          .first()
+          .evaluate((el: any) => {
+            const s = getComputedStyle(el);
+            const box = el.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const words = range.getBoundingClientRect();
+            return { align: s.textAlign, numeric: s.fontVariantNumeric, start: words.left - box.left, end: box.right - words.right };
+          });
       const phone = await style('tbody td:nth-child(3)');
       const open = await style('tbody td:nth-child(2)');
       const note = await style('tbody td:nth-child(4)');
@@ -477,7 +566,8 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       // before the helper's own so that they win by weight alone, pinned headings included.
       await page.evaluate(() => {
         const style = document.createElement('style');
-        style.textContent = '.t-row.t-row.t-row { background: rgb(1, 2, 3); color: rgb(4, 5, 6); padding-inline-end: 7px } .t-cell.t-cell.t-cell { border-block-end-color: rgb(7, 8, 9) } .t-col.t-col.t-col { padding-block-start: 11px } .t-table.t-table.t-table { background-color: rgb(9, 9, 9) }';
+        style.textContent =
+          '.t-row.t-row.t-row { background: rgb(1, 2, 3); color: rgb(4, 5, 6); padding-inline-end: 7px } .t-cell.t-cell.t-cell { border-block-end-color: rgb(7, 8, 9) } .t-col.t-col.t-col { padding-block-start: 11px } .t-table.t-table.t-table { background-color: rgb(9, 9, 9) }';
         document.head.prepend(style);
       });
       const classes = await page.evaluate(() =>
@@ -498,14 +588,34 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       const five = [true, true, true, true, true];
       expect(classes).toEqual([
         { name: 'compact', table: true, region: false, columnHeads: five, rowHeads: [], cells: [...five, ...five], crossed: 0 },
-        { name: 'pinned', table: true, region: false, columnHeads: five, rowHeads: [true, true], cells: [true, true, true, true, true, true, true, true], crossed: 0 },
+        {
+          name: 'pinned',
+          table: true,
+          region: false,
+          columnHeads: five,
+          rowHeads: [true, true],
+          cells: [true, true, true, true, true, true, true, true],
+          crossed: 0
+        },
         { name: 'standard', table: true, region: false, columnHeads: five, rowHeads: [], cells: [...five, ...five], crossed: 0 }
       ]);
       const style = (sel: string) =>
-        page.locator(sel).first().evaluate((el: any) => {
-          const s = getComputedStyle(el);
-          return { block: s.paddingTop, start: s.paddingLeft, end: s.paddingRight, position: s.position, fill: s.backgroundColor, image: s.backgroundImage, ink: s.color, rule: s.borderBottomColor };
-        });
+        page
+          .locator(sel)
+          .first()
+          .evaluate((el: any) => {
+            const s = getComputedStyle(el);
+            return {
+              block: s.paddingTop,
+              start: s.paddingLeft,
+              end: s.paddingRight,
+              position: s.position,
+              fill: s.backgroundColor,
+              image: s.backgroundImage,
+              ink: s.color,
+              rule: s.borderBottomColor
+            };
+          });
       // Tightened through the variables: the cells' padding, the first column still flush with the table's start.
       expect(await style('.compact tbody td:nth-child(2)')).toMatchObject({ block: '4px', start: '6px', end: '6px', rule: 'rgb(7, 8, 9)' });
       expect(await style('.compact tbody td:first-child')).toMatchObject({ block: '4px', start: '0px', end: '6px' });
@@ -513,9 +623,24 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
       // pinned fill, still sticking at the start.
       expect(await style('.pinned tbody td')).toMatchObject({ block: '4px', start: '6px', end: '6px' });
       // The fill is set whole, as the generator writes a Background, so it replaces the pinned fill's layers too.
-      expect(await style('.pinned tbody th')).toEqual({ block: '4px', start: '0px', end: '7px', position: 'sticky', fill: 'rgb(1, 2, 3)', image: 'none', ink: 'rgb(4, 5, 6)', rule: expect.any(String) });
+      expect(await style('.pinned tbody th')).toEqual({
+        block: '4px',
+        start: '0px',
+        end: '7px',
+        position: 'sticky',
+        fill: 'rgb(1, 2, 3)',
+        image: 'none',
+        ink: 'rgb(4, 5, 6)',
+        rule: expect.any(String)
+      });
       // Unstyled, a pinned row heading's gap before the values is three quarters of the cells' own padding.
-      expect(await style('.pinned-plain tbody th')).toMatchObject({ block: '4px', start: '0px', end: '4.5px', position: 'sticky', image: expect.stringContaining('linear-gradient') });
+      expect(await style('.pinned-plain tbody th')).toMatchObject({
+        block: '4px',
+        start: '0px',
+        end: '4.5px',
+        position: 'sticky',
+        image: expect.stringContaining('linear-gradient')
+      });
       // Untouched, a cell keeps the helper's own padding; a column heading and the table take what is set on them.
       expect(await style('.standard tbody td:nth-child(2)')).toMatchObject({ block: '12.8px', start: '16px', end: '16px' });
       expect(await style('.standard thead th')).toMatchObject({ block: '11px' });
@@ -541,7 +666,14 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
           minWidth: getComputedStyle(cell).minWidth
         };
       });
-      expect(printed).toEqual({ overflow: 'visible', fits: true, head: 'table-header-group', row: 'avoid', pinned: 'static', minWidth: '0px' });
+      expect(printed).toEqual({
+        overflow: 'visible',
+        fits: true,
+        head: 'table-header-group',
+        row: 'avoid',
+        pinned: 'static',
+        minWidth: '0px'
+      });
       // On screen, the same table scrolls.
       await page.emulateMedia({ media: 'screen' });
       expect(await region.evaluate((r: any) => getComputedStyle(r).overflowX)).toBe('auto');

@@ -33,11 +33,17 @@ describe('switching placements to a rebuilt design (#3479)', () => {
     const before = placed(state, home.owner, cta);
     const { operations, refusal } = switchBatch(state, [home], mine);
     expect(refusal).toBeNull();
-    expect(operations).toEqual([{ type: 'instance.swapComponent', owner: home.owner, nodeId: home.nodeId, definitionId: mine, allowDrops: true }]);
+    expect(operations).toEqual([
+      { type: 'instance.swapComponent', owner: home.owner, nodeId: home.nodeId, definitionId: mine, allowDrops: true }
+    ]);
     const after = applyOperations(state, operations).state;
     const switched = after.pages[home.owner.id].nodes[home.nodeId] as InstanceNode;
     expect(switched.definitionId).toBe(mine);
-    expect(switched.props).toMatchObject({ heading: before.props.heading, lead: before.props.lead, primaryLabel: before.props.primaryLabel });
+    expect(switched.props).toMatchObject({
+      heading: before.props.heading,
+      lead: before.props.lead,
+      primaryLabel: before.props.primaryLabel
+    });
     expect(switched.props.eyebrow).toBeUndefined();
     // About still shows the theme's, which stays installed.
     expect(placed(after, page(after, 'About'), cta)).toBeTruthy();
@@ -58,7 +64,17 @@ describe('switching placements to a rebuilt design (#3479)', () => {
 
   it('lists a placement inside a design of the author’s own, and leaves the theme’s own designs alone', () => {
     const { state, cta, mine } = project();
-    const shelf = applyOperations(state, [{ type: 'component.upsert', name: 'Shelf', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['cta'] }, { kind: 'instance', id: 'cta', definitionId: cta }] } as unknown as EditOperation]);
+    const shelf = applyOperations(state, [
+      {
+        type: 'component.upsert',
+        name: 'Shelf',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'section', children: ['cta'] },
+          { kind: 'instance', id: 'cta', definitionId: cta }
+        ]
+      } as unknown as EditOperation
+    ]);
     const shelfId = shelf.results[0].definitionId as string;
     const rows = switchRows(shelf.state, cta, mine);
     expect(rows.map((r) => r.where)).toEqual(['Home', 'About', 'Inside Shelf']);
@@ -69,7 +85,13 @@ describe('switching placements to a rebuilt design (#3479)', () => {
     expect(placed(after, inside.owner, mine).id).toBe(inside.nodeId);
     // A design of the theme's own that places it keeps it: the theme's, not the author's, to change.
     const themed = structuredClone(shelf.state);
-    themed.components['foundation.cta.wrapped'] = { ...structuredClone(themed.components[cta]), id: 'foundation.cta.wrapped', componentId: 'cta.wrapped', kind: 'managed', tree: { rootIds: ['w'], nodes: { w: { id: 'w', kind: 'instance', definitionId: cta, props: {} } } } };
+    themed.components['foundation.cta.wrapped'] = {
+      ...structuredClone(themed.components[cta]),
+      id: 'foundation.cta.wrapped',
+      componentId: 'cta.wrapped',
+      kind: 'managed',
+      tree: { rootIds: ['w'], nodes: { w: { id: 'w', kind: 'instance', definitionId: cta, props: {} } } }
+    };
     expect(themed.components['foundation.cta.wrapped'].owner).not.toBe('project');
     expect(switchRows(themed, cta, mine).map((r) => r.where)).toEqual(['Home', 'About', 'Inside Shelf']);
   });
@@ -118,7 +140,8 @@ describe('switching placements to a rebuilt design (#3479)', () => {
     expect(switchRows(session.state, cta, mine)).toEqual([]);
     expect(session.historyInfo().undoLabel).toBe('Switch to My call to action');
     await session.undo();
-    for (const title of ['Home', 'About']) expect(session.state.pages[page(before, title).id]).toEqual(before.pages[page(before, title).id]);
+    for (const title of ['Home', 'About'])
+      expect(session.state.pages[page(before, title).id]).toEqual(before.pages[page(before, title).id]);
     expect(Object.keys(session.state.components)).toEqual(expect.arrayContaining([cta, mine]));
     expect(switchRows(session.state, cta, mine).map((x) => x.where)).toEqual(['Home', 'About']);
     expect(session.historyInfo().undoLabel).not.toBe('Switch to My call to action');

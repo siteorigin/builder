@@ -18,10 +18,14 @@ vi.mock('../../resources/packs.lock.json', async (importOriginal) => {
   const { sha256Hex } = await import('@shared/sha256');
   const { withoutCodeMarkers: unmark } = await import('../../src/main/codecheck');
   const lock = ((await importOriginal()) as { default: { packs: Record<string, unknown> } }).default;
-  const pack = JSON.parse(readFileSync('resources/packs/foundation/pack.json', 'utf8')) as { components: Array<{ componentId: string; source: string }> };
+  const pack = JSON.parse(readFileSync('resources/packs/foundation/pack.json', 'utf8')) as {
+    components: Array<{ componentId: string; source: string }>;
+  };
   const source = signalSource(pack.components.find((c) => c.componentId === 'hero.split')!.source);
   const row = { check: 'static', shipped: sha256Hex(source), unmarked: sha256Hex(await unmark(source)) };
-  return { default: { ...lock, packs: { ...lock.packs, signal: { version: '0.1.0', digest: '0'.repeat(64), staticHtml: { 'hero.split': row } } } } };
+  return {
+    default: { ...lock, packs: { ...lock.packs, signal: { version: '0.1.0', digest: '0'.repeat(64), staticHtml: { 'hero.split': row } } } }
+  };
 });
 
 const LANDING = 'pg_landing';
@@ -35,7 +39,9 @@ function landing(source: (shipped: string) => string): ProjectState {
   s = run(s, { type: 'node.insert', owner: page(LANDING), componentId: 'hero.centered', index: 0 } as EditOperation);
   s = run(s, { type: 'node.insert', owner: page(LANDING), componentId: 'hero.split', index: 1 } as EditOperation);
   s = run(s, { type: 'page.update', pageId: LANDING, showHeader: false, preferStaticHtml: true });
-  const split = Object.values(s.pages[LANDING].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId].componentId === 'hero.split') as InstanceNode;
+  const split = Object.values(s.pages[LANDING].nodes).find(
+    (n) => n.kind === 'instance' && s.components[n.definitionId].componentId === 'hero.split'
+  ) as InstanceNode;
   const def = s.components[split.definitionId];
   return { ...s, components: { ...s.components, [def.id]: { ...def, source: source(def.source!) } } };
 }
@@ -64,7 +70,10 @@ describe('plain-HTML pages from any bundled theme', () => {
   });
 
   it('keeps the scripts of a page with that theme’s code changed, or code no theme records', () => {
-    expect(blocked(landing((shipped) => `${signalSource(shipped)}<!-- edited -->\n`))).toMatchObject({ blocker: 'code', name: 'Split hero' });
+    expect(blocked(landing((shipped) => `${signalSource(shipped)}<!-- edited -->\n`))).toMatchObject({
+      blocker: 'code',
+      name: 'Split hero'
+    });
     expect(blocked(landing((shipped) => `${shipped}\n<!-- Nobody's split hero -->\n`))).toMatchObject({ blocker: 'code' });
   });
 });

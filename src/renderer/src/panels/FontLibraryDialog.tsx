@@ -1,6 +1,15 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Library, Search, SearchX, X } from 'lucide-react';
-import { familyScript, FONT_LIBRARY, FONTSOURCE_POPULAR, LIBRARY_SAMPLE, SCRIPT_SAMPLES, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
+import {
+  familyScript,
+  FONT_LIBRARY,
+  FONTSOURCE_POPULAR,
+  LIBRARY_SAMPLE,
+  SCRIPT_SAMPLES,
+  libraryFamily,
+  type FontsourceListing,
+  type LibraryFontRef
+} from '@catalogue/font-library';
 import { installedFonts } from '@catalogue/fonts';
 import { importedFontStack, projectFontFamilies } from '@shared/fonts';
 import { scriptLabels } from '@shared/font-scripts';
@@ -34,7 +43,13 @@ interface Row {
   rank: number;
 }
 
-const CATEGORY: Record<string, string> = { 'sans-serif': 'Sans-serif', serif: 'Serif', monospace: 'Monospace', display: 'Display', handwriting: 'Handwriting' };
+const CATEGORY: Record<string, string> = {
+  'sans-serif': 'Sans-serif',
+  serif: 'Serif',
+  monospace: 'Monospace',
+  display: 'Display',
+  handwriting: 'Handwriting'
+};
 const categoryLabel = (c: string) => CATEGORY[c] ?? c;
 /** The kinds of face the list can be narrowed to, `all` first. */
 const CATEGORY_FILTERS = ['all', 'sans-serif', 'serif', 'display', 'handwriting', 'monospace'] as const;
@@ -54,8 +69,19 @@ function scriptsText(subsets: readonly string[]): string {
 /** Fontsource families are listed this many at a time: Show more lists the next. */
 const PAGE = 120;
 /** A paragraph to judge body text by, in a family that sets Latin. */
-const BODY_SAMPLE = 'Good type disappears into the reading. Set at body size, a family shows its rhythm, its spacing and how its figures sit beside words: 0123456789.';
-const WEIGHT_NAMES: Record<number, string> = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
+const BODY_SAMPLE =
+  'Good type disappears into the reading. Set at body size, a family shows its rhythm, its spacing and how its figures sit beside words: 0123456789.';
+const WEIGHT_NAMES: Record<number, string> = {
+  100: 'Thin',
+  200: 'Extra light',
+  300: 'Light',
+  400: 'Regular',
+  500: 'Medium',
+  600: 'Semibold',
+  700: 'Bold',
+  800: 'Extra bold',
+  900: 'Black'
+};
 const LICENSE_NAMES: Record<string, string> = { 'OFL-1.1': 'SIL Open Font License', 'Apache-2.0': 'Apache License 2.0' };
 const popularity = new Map(FONTSOURCE_POPULAR.map((id, i) => [id, i]));
 
@@ -76,15 +102,39 @@ const bundledRows: Row[] = FONT_LIBRARY.map((f) => ({
  */
 function fontsourceRow(f: FontsourceListing): Row {
   const shipped = libraryFamily(f.id);
-  const offline = !!shipped && (!shipped.package.startsWith('@fontsource-variable/') || f.subsets.every((s) => shipped.subsets.includes(s)));
+  const offline =
+    !!shipped && (!shipped.package.startsWith('@fontsource-variable/') || f.subsets.every((s) => shipped.subsets.includes(s)));
   // A family added offline is described by the copy that ships, which can have less than Fontsource's (static Regular
   // and Bold, fewer scripts).
   const subsets = offline ? shipped.subsets : f.subsets;
-  const fixed = offline && !shipped.package.startsWith('@fontsource-variable/') ? [...new Set(shipped.css.map((c) => Number(/-(\d{3})(?:-italic)?\.css$/.exec(c)?.[1])).filter(Boolean))].sort((a, b) => a - b) : null;
-  const weights = fixed ? weightsText(String(fixed[0]), fixed) : f.weights.length ? weightsText(`${f.weights[0]} ${f.weights[f.weights.length - 1]}`) : '';
+  const fixed =
+    offline && !shipped.package.startsWith('@fontsource-variable/')
+      ? [...new Set(shipped.css.map((c) => Number(/-(\d{3})(?:-italic)?\.css$/.exec(c)?.[1])).filter(Boolean))].sort((a, b) => a - b)
+      : null;
+  const weights = fixed
+    ? weightsText(String(fixed[0]), fixed)
+    : f.weights.length
+      ? weightsText(`${f.weights[0]} ${f.weights[f.weights.length - 1]}`)
+      : '';
   const italic = offline ? shipped.css.some((c) => c.includes('italic')) : f.italic;
-  const detail = [categoryLabel(f.category), offline ? 'Works offline' : shipped ? 'More scripts online' : '', ownScript(subsets, f.family), weights, italic ? 'Italics' : ''].filter(Boolean).join(' · ');
-  return { ref: { source: offline ? 'bundled' : 'fontsource', id: f.id }, name: f.family, category: f.category, detail, subsets, scripts: scriptLabels(subsets).join(' '), rank: popularity.get(f.id) ?? Infinity };
+  const detail = [
+    categoryLabel(f.category),
+    offline ? 'Works offline' : shipped ? 'More scripts online' : '',
+    ownScript(subsets, f.family),
+    weights,
+    italic ? 'Italics' : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return {
+    ref: { source: offline ? 'bundled' : 'fontsource', id: f.id },
+    name: f.family,
+    category: f.category,
+    detail,
+    subsets,
+    scripts: scriptLabels(subsets).join(' '),
+    rank: popularity.get(f.id) ?? Infinity
+  };
 }
 
 /** Search text: case and runs of spaces ignored. */
@@ -167,10 +217,12 @@ function usePreviews() {
     if (!family) families.current.set(key, (family = { alias: `__so-library-${++previewAliases}`, faces: new Map() }));
     const fam = family;
     const update = (patch: Partial<Drawn>) =>
-      live.current && setDrawn((was) => new Map(was).set(key, { alias: fam.alias, drawn: false, variable: false, ...was.get(key), ...patch }));
+      live.current &&
+      setDrawn((was) => new Map(was).set(key, { alias: fam.alias, drawn: false, variable: false, ...was.get(key), ...patch }));
     // A family already drawn stays drawn while the files for the author's words arrive, and if they never do.
     const wordsSaid = (said: { missing: string; partial: boolean }) =>
-      live.current && setDrawn((was) => {
+      live.current &&
+      setDrawn((was) => {
         const d = was.get(key) ?? { alias: fam.alias, drawn: false, variable: false };
         return new Map(was).set(key, { ...d, words: { ...d.words, [text]: said } });
       });
@@ -181,13 +233,25 @@ function usePreviews() {
     };
     if (kind === 'sample') update({ failed: undefined });
     void (async () => {
-      const r = await api.project.fontLibraryPreview(ref, kind === 'sample' ? undefined : text).catch((e: Error) => ({ ok: false as const, message: e.message }));
+      const r = await api.project
+        .fontLibraryPreview(ref, kind === 'sample' ? undefined : text)
+        .catch((e: Error) => ({ ok: false as const, message: e.message }));
       if (!live.current) return;
       if (!r.ok) return fail(r.message);
       try {
         const fresh = r.files
           .filter((f) => !fam.faces.has(f.file))
-          .map((f) => [f.file, new FontFace(fam.alias, new Uint8Array(f.bytes), { weight: f.weight, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) }), f.weight] as const);
+          .map(
+            (f) =>
+              [
+                f.file,
+                new FontFace(fam.alias, new Uint8Array(f.bytes), {
+                  weight: f.weight,
+                  ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {})
+                }),
+                f.weight
+              ] as const
+          );
         // Each file that draws is used, though another fails: those words are asked for again next time.
         const loaded = await Promise.allSettled(fresh.map(([, f]) => f.load()));
         if (!live.current) return;
@@ -265,7 +329,9 @@ export function FontLibraryDialog({
   const [sampleText, setSampleText] = useState('');
   const [selected, setSelected] = useState<LibraryFontRef>(bundledRows[0].ref);
   const [shownCount, setShownCount] = useState(PAGE);
-  const [listing, setListing] = useState<{ status: 'idle' | 'loading' } | { status: 'ready'; families: FontsourceListing[] } | { status: 'failed'; message: string }>({ status: 'idle' });
+  const [listing, setListing] = useState<
+    { status: 'idle' | 'loading' } | { status: 'ready'; families: FontsourceListing[] } | { status: 'failed'; message: string }
+  >({ status: 'idle' });
   /** The family being added, which stays what the dialog shows until its answer arrives. */
   const [adding, setAdding] = useState<Row | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -288,7 +354,9 @@ export function FontLibraryDialog({
     void api.project
       .fontsourceFamilies()
       .catch((e: Error) => ({ ok: false as const, message: e.message }))
-      .then((r) => mounted.current && setListing(r.ok ? { status: 'ready', families: r.families } : { status: 'failed', message: r.message }));
+      .then(
+        (r) => mounted.current && setListing(r.ok ? { status: 'ready', families: r.families } : { status: 'failed', message: r.message })
+      );
   };
   useEffect(() => {
     if (source === 'fontsource' && listing.status === 'idle') fetchListing();
@@ -301,15 +369,23 @@ export function FontLibraryDialog({
     const theme = out && state ? installedFonts(state) : [];
     return (name: string) => {
       const n = name.toLowerCase();
-      return !!out && (n === out || theme.some((f) => f.family.toLowerCase() === out && [f.name, f.family].some((x) => x.toLowerCase() === n)));
+      return (
+        !!out && (n === out || theme.some((f) => f.family.toLowerCase() === out && [f.name, f.family].some((x) => x.toLowerCase() === n)))
+      );
     };
   }, [exclude, state]);
   const rows = useMemo(() => {
     const q = searchText(query);
-    const all = source === 'bundled' ? bundledRows : order === 'popular' ? [...fontsourceRows].sort((a, b) => a.rank - b.rank) : fontsourceRows;
+    const all =
+      source === 'bundled' ? bundledRows : order === 'popular' ? [...fontsourceRows].sort((a, b) => a.rank - b.rank) : fontsourceRows;
     const found = all.filter((r) => (category === 'all' || r.category === category) && rowMatches(r, q) && !excluded(r.name));
     // A search lists the family named first, then those whose names start with it, each in the order above.
-    return q ? found.map((r, i) => [r, closeness(r, q), i] as const).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([r]) => r) : found;
+    return q
+      ? found
+          .map((r, i) => [r, closeness(r, q), i] as const)
+          .sort((a, b) => a[1] - b[1] || a[2] - b[2])
+          .map(([r]) => r)
+      : found;
   }, [source, query, category, order, fontsourceRows, excluded]);
   const shown = rows.slice(0, shownCount);
   /** With a kind chosen and nothing found, how many families of other kinds the search finds. */
@@ -343,7 +419,10 @@ export function FontLibraryDialog({
   const whereIs = (name: string) => (own.has(name.toLowerCase()) ? 'project' : themed.has(name.toLowerCase()) ? 'theme' : null);
   /** The theme's own font of the family shown, which the site already serves: choosing it adds nothing. */
   const ownFamily = current ? own.has(current.name.toLowerCase()) : false;
-  const themeFont = current && state && !ownFamily ? installedFonts(state).find((f) => [f.name, f.family].some((n) => n.toLowerCase() === current.name.toLowerCase())) : undefined;
+  const themeFont =
+    current && state && !ownFamily
+      ? installedFonts(state).find((f) => [f.name, f.family].some((n) => n.toLowerCase() === current.name.toLowerCase()))
+      : undefined;
   const inProject = current ? own.get(current.name.toLowerCase()) : undefined;
   const p = current ? drawn(current.ref) : undefined;
   const busy = !!adding;
@@ -364,7 +443,9 @@ export function FontLibraryDialog({
     const row = current;
     setAdding(row);
     setError(null);
-    const r = await api.project.addLibraryFont(row.ref, openedIn).catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.addLibraryFont>>);
+    const r = await api.project
+      .addLibraryFont(row.ref, openedIn)
+      .catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.addLibraryFont>>);
     if (!mounted.current) return;
     setAdding(null);
     // An answer for a project since closed uses nothing (the dialog closes with it).
@@ -457,14 +538,26 @@ export function FontLibraryDialog({
     searchBox.current?.focus();
   };
   /** The row that is the list's one Tab stop: the one shown, else the first. */
-  const at = Math.max(0, shown.findIndex((r) => sameRef(r.ref, current?.ref)));
+  const at = Math.max(
+    0,
+    shown.findIndex((r) => sameRef(r.ref, current?.ref))
+  );
   /**
    * Arrow keys, Home and End move the choice through the rows shown, from the list or from the search box; in the list
    * focus moves with it, from the search box the row is scrolled to and the typing goes on.
    */
   const step = (e: KeyboardEvent, focus: boolean) => {
     if (busy || !shown.length || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const to = e.key === 'ArrowDown' ? Math.min(at + 1, shown.length - 1) : e.key === 'ArrowUp' ? Math.max(at - 1, 0) : focus && e.key === 'Home' ? 0 : focus && e.key === 'End' ? shown.length - 1 : -1;
+    const to =
+      e.key === 'ArrowDown'
+        ? Math.min(at + 1, shown.length - 1)
+        : e.key === 'ArrowUp'
+          ? Math.max(at - 1, 0)
+          : focus && e.key === 'Home'
+            ? 0
+            : focus && e.key === 'End'
+              ? shown.length - 1
+              : -1;
     if (to < 0) return;
     e.preventDefault();
     setSelected(shown[to].ref);
@@ -492,15 +585,15 @@ export function FontLibraryDialog({
       ? 'Loading Fontsource’s families'
       : source === 'fontsource' && listing.status === 'failed'
         ? 'Fontsource’s families could not be loaded'
-      : !listReady
-        ? ''
-        : spoken && rows.length
-          ? spoken
-          : rows.length
-          ? `${rows.length} ${rows.length === 1 ? 'family' : 'families'}`
-          : q
-            ? `No ${kind ? `${kind} ` : ''}families match “${q}”`
-            : `No ${kind} families ${source === 'bundled' ? 'are included' : 'here'}`;
+        : !listReady
+          ? ''
+          : spoken && rows.length
+            ? spoken
+            : rows.length
+              ? `${rows.length} ${rows.length === 1 ? 'family' : 'families'}`
+              : q
+                ? `No ${kind ? `${kind} ` : ''}families match “${q}”`
+                : `No ${kind} families ${source === 'bundled' ? 'are included' : 'here'}`;
   const fontOf = (ref: LibraryFontRef) => {
     const d = drawn(ref);
     return d?.drawn ? `${d.alias}, var(--font)` : undefined;
@@ -563,7 +656,11 @@ export function FontLibraryDialog({
         <div className="font-library-none-actions">
           {elsewhere > 0 && (
             // The search was right and the kind was not: keep the words, drop the kind.
-            <button className="btn btn-sm" disabled={busy} onClick={() => (setCategory('all'), setShownCount(PAGE), searchBox.current?.focus())}>
+            <button
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={() => (setCategory('all'), setShownCount(PAGE), searchBox.current?.focus())}
+            >
               Show all kinds
             </button>
           )}
@@ -574,7 +671,11 @@ export function FontLibraryDialog({
           )}
           {source === 'bundled' && (q || !elsewhere) && (
             // The one searched for, or the kind asked for, is most likely on Fontsource.
-            <button className="btn btn-sm" disabled={busy} onClick={() => (switchSource('fontsource'), q && setCategory('all'), searchBox.current?.focus())}>
+            <button
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={() => (switchSource('fontsource'), q && setCategory('all'), searchBox.current?.focus())}
+            >
               {q ? (q.length > 18 ? 'Search Fontsource' : `Search Fontsource for “${q}”`) : `Browse ${kind} fonts on Fontsource`}
             </button>
           )}
@@ -586,40 +687,40 @@ export function FontLibraryDialog({
       <>
         {/* The list scrolls; Show more sits under it, in view, so paging never scrolls the chosen family away. */}
         <div className="font-library-column">
-        <ul
-          ref={list}
-          className="font-library-list"
-          id={listId}
-          aria-label="Font families"
-          aria-busy={busy || undefined}
-          onKeyDown={(e) => {
-            if ((e.target as HTMLElement).classList.contains('font-library-row')) step(e, true);
-          }}
-        >
-          {shown.map((r, i) => {
-            const at2 = whereIs(r.name);
-            return (
-              <li key={keyOf(r.ref)}>
-                <button
-                  type="button"
-                  className="font-library-row"
-                  aria-pressed={sameRef(current?.ref, r.ref)}
-                  data-font-library={r.ref.id}
-                  data-font-key={keyOf(r.ref)}
-                  tabIndex={i === at ? 0 : -1}
-                  disabled={busy}
-                  onClick={() => (setSelected(r.ref), setError(null))}
-                >
-                  <span className="font-library-name" style={{ fontFamily: fontOf(r.ref) }}>
-                    {r.name}
-                  </span>
-                  {at2 && <span className="badge">{at2 === 'project' ? 'In your fonts' : 'In your theme'}</span>}
-                  <span className="font-library-detail">{r.detail}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+          <ul
+            ref={list}
+            className="font-library-list"
+            id={listId}
+            aria-label="Font families"
+            aria-busy={busy || undefined}
+            onKeyDown={(e) => {
+              if ((e.target as HTMLElement).classList.contains('font-library-row')) step(e, true);
+            }}
+          >
+            {shown.map((r, i) => {
+              const at2 = whereIs(r.name);
+              return (
+                <li key={keyOf(r.ref)}>
+                  <button
+                    type="button"
+                    className="font-library-row"
+                    aria-pressed={sameRef(current?.ref, r.ref)}
+                    data-font-library={r.ref.id}
+                    data-font-key={keyOf(r.ref)}
+                    tabIndex={i === at ? 0 : -1}
+                    disabled={busy}
+                    onClick={() => (setSelected(r.ref), setError(null))}
+                  >
+                    <span className="font-library-name" style={{ fontFamily: fontOf(r.ref) }}>
+                      {r.name}
+                    </span>
+                    {at2 && <span className="badge">{at2 === 'project' ? 'In your fonts' : 'In your theme'}</span>}
+                    <span className="font-library-detail">{r.detail}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
           {rows.length > shown.length && (
             <div className="font-library-more">
               <button
@@ -633,7 +734,9 @@ export function FontLibraryDialog({
                   setShownCount(shown.length + PAGE);
                 }}
               >
-                {rows.length - shown.length > PAGE ? `Show ${PAGE} more (${(rows.length - shown.length).toLocaleString()} left)` : `Show ${rows.length - shown.length} more`}
+                {rows.length - shown.length > PAGE
+                  ? `Show ${PAGE} more (${(rows.length - shown.length).toLocaleString()} left)`
+                  : `Show ${rows.length - shown.length} more`}
               </button>
             </div>
           )}
@@ -645,34 +748,43 @@ export function FontLibraryDialog({
               {where && <span className="badge">{where === 'project' ? 'In your fonts' : 'In your theme'}</span>}
             </div>
             <div className="font-library-about">
-            {/* Each fact keeps together with the dot before it; only the scripts may break inside. */}
-            <p className="font-library-facts">
-              {[
-                categoryLabel(current.category),
-                ...(p?.facts ? [weightsText(p.facts.weights, p.facts.steps), ...(p.facts.italic ? ['Italics'] : [])] : []),
-                scriptsText(current.subsets),
-                ...(p?.facts ? [LICENSE_NAMES[p.facts.license] ?? p.facts.license] : [])
-              ]
-                .filter(Boolean)
-                .map((f, i, all) => (
-                  <span key={f} className={f === scriptsText(current.subsets) ? 'font-library-scripts' : undefined}>
-                    {i > 0 && '·\u00a0'}
-                    {f}
-                    {i < all.length - 1 && ' '}
-                  </span>
-                ))}
-            </p>
-            {current.description && <p className="font-library-description">{current.description}</p>}
+              {/* Each fact keeps together with the dot before it; only the scripts may break inside. */}
+              <p className="font-library-facts">
+                {[
+                  categoryLabel(current.category),
+                  ...(p?.facts ? [weightsText(p.facts.weights, p.facts.steps), ...(p.facts.italic ? ['Italics'] : [])] : []),
+                  scriptsText(current.subsets),
+                  ...(p?.facts ? [LICENSE_NAMES[p.facts.license] ?? p.facts.license] : [])
+                ]
+                  .filter(Boolean)
+                  .map((f, i, all) => (
+                    <span key={f} className={f === scriptsText(current.subsets) ? 'font-library-scripts' : undefined}>
+                      {i > 0 && '·\u00a0'}
+                      {f}
+                      {i < all.length - 1 && ' '}
+                    </span>
+                  ))}
+              </p>
+              {current.description && <p className="font-library-description">{current.description}</p>}
             </div>
             <div className="font-library-specimen">
               {p?.sample ? (
                 <>
                   {/* The words run in their own direction; the weight strip's English stays left to right. */}
-                  <p className="font-library-sample" dir="auto" data-font-library-sample={current.ref.id} style={{ fontFamily: `${p.alias}, var(--font)` }}>
+                  <p
+                    className="font-library-sample"
+                    dir="auto"
+                    data-font-library-sample={current.ref.id}
+                    style={{ fontFamily: `${p.alias}, var(--font)` }}
+                  >
                     {shownWords}
                   </p>
                   {steps.length > 0 && (
-                    <p className="font-library-weights" style={{ fontFamily: `${p.alias}, var(--font)` }} aria-label={`Weights: ${steps.map((w) => WEIGHT_NAMES[w]).join(', ')}`}>
+                    <p
+                      className="font-library-weights"
+                      style={{ fontFamily: `${p.alias}, var(--font)` }}
+                      aria-label={`Weights: ${steps.map((w) => WEIGHT_NAMES[w]).join(', ')}`}
+                    >
                       {steps.map((w) => (
                         <span key={w} style={{ fontWeight: w }} aria-hidden="true">
                           {WEIGHT_NAMES[w]}
@@ -683,12 +795,18 @@ export function FontLibraryDialog({
                   <p className="font-library-body-sample" dir="auto" style={{ fontFamily: `${p.alias}, var(--font)` }}>
                     {latinSample ? BODY_SAMPLE : shownWords}
                   </p>
-
                 </>
               ) : p?.failed ? (
                 <p className="font-library-preview-state">
                   {p.failed}{' '}
-                  <button className="link-btn" disabled={busy} onClick={() => (load(current.ref, 'sample'), list.current?.querySelectorAll<HTMLButtonElement>('.font-library-row')[at]?.focus())}>
+                  <button
+                    className="link-btn"
+                    disabled={busy}
+                    onClick={() => (
+                      load(current.ref, 'sample'),
+                      list.current?.querySelectorAll<HTMLButtonElement>('.font-library-row')[at]?.focus()
+                    )}
+                  >
                     Try again
                   </button>
                 </p>
@@ -701,10 +819,27 @@ export function FontLibraryDialog({
             <div className="font-library-words">
               <label htmlFor={`${id}-words`}>Preview text</label>
               <div className={`font-library-words-field${sampleText ? ' has-text' : ''}`}>
-                <input id={`${id}-words`} ref={wordsBox} className="input sm" type="text" dir="auto" disabled={busy} aria-describedby={wordsNote ? `${id}-words-note` : undefined} placeholder="Type your own words" value={sampleText} maxLength={200} onChange={(e) => setSampleText(e.target.value)} />
+                <input
+                  id={`${id}-words`}
+                  ref={wordsBox}
+                  className="input sm"
+                  type="text"
+                  dir="auto"
+                  disabled={busy}
+                  aria-describedby={wordsNote ? `${id}-words-note` : undefined}
+                  placeholder="Type your own words"
+                  value={sampleText}
+                  maxLength={200}
+                  onChange={(e) => setSampleText(e.target.value)}
+                />
                 {sampleText && (
                   <Tooltip label="Clear">
-                    <button className="icon-btn sm" aria-label="Clear preview text" disabled={busy} onClick={() => (setSampleText(''), wordsBox.current?.focus())}>
+                    <button
+                      className="icon-btn sm"
+                      aria-label="Clear preview text"
+                      disabled={busy}
+                      onClick={() => (setSampleText(''), wordsBox.current?.focus())}
+                    >
                       <X />
                     </button>
                   </Tooltip>
@@ -726,8 +861,8 @@ export function FontLibraryDialog({
                     ? 'Already in your fonts: this uses your copy as it is.'
                     : 'Already in your fonts, so this adds only the files your copy is missing.'
                   : current.ref.source === 'bundled'
-                  ? 'Comes with SiteOrigin Builder and works offline. Adding it copies its files and license into your project, so your site serves them itself.'
-                  : 'Downloaded from Fontsource with its license when you add it. Your site then serves the files itself, with no requests to other sites.'}
+                    ? 'Comes with SiteOrigin Builder and works offline. Adding it copies its files and license into your project, so your site serves them itself.'
+                    : 'Downloaded from Fontsource with its license when you add it. Your site then serves the files itself, with no requests to other sites.'}
             </p>
           </div>
         )}
@@ -746,7 +881,15 @@ export function FontLibraryDialog({
           <button className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button ref={addButton} className="btn btn-primary font-library-add" data-testid="font-library-add" aria-describedby={current ? noteId : undefined} disabled={!current || busy} aria-disabled={!!themeFont && !onAdded ? true : undefined} onClick={() => void add()}>
+          <button
+            ref={addButton}
+            className="btn btn-primary font-library-add"
+            data-testid="font-library-add"
+            aria-describedby={current ? noteId : undefined}
+            disabled={!current || busy}
+            aria-disabled={!!themeFont && !onAdded ? true : undefined}
+            onClick={() => void add()}
+          >
             {busy ? (
               <>
                 <Spinner decorative /> {adding?.ref.source === 'fontsource' ? 'Downloading…' : 'Adding…'}
@@ -803,7 +946,12 @@ export function FontLibraryDialog({
             />
             {query && (
               <Tooltip label="Clear">
-                <button className="icon-btn sm search-clear" aria-label="Clear search" disabled={busy} onClick={() => (setQuery(''), setShownCount(PAGE), searchBox.current?.focus())}>
+                <button
+                  className="icon-btn sm search-clear"
+                  aria-label="Clear search"
+                  disabled={busy}
+                  onClick={() => (setQuery(''), setShownCount(PAGE), searchBox.current?.focus())}
+                >
                   <X />
                 </button>
               </Tooltip>
@@ -823,7 +971,13 @@ export function FontLibraryDialog({
             options={CATEGORY_FILTERS.map((c) => ({ value: c, label: c === 'all' ? 'All' : categoryLabel(c), disabled: busy }))}
           />
           {source === 'fontsource' && (
-            <select className="select sm font-library-order" aria-label="Order" value={order} disabled={busy} onChange={(e) => (setOrder(e.target.value as 'popular' | 'name'), setShownCount(PAGE))}>
+            <select
+              className="select sm font-library-order"
+              aria-label="Order"
+              value={order}
+              disabled={busy}
+              onChange={(e) => (setOrder(e.target.value as 'popular' | 'name'), setShownCount(PAGE))}
+            >
               <option value="popular">Popular first</option>
               <option value="name">A to Z</option>
             </select>

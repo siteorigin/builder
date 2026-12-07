@@ -15,7 +15,14 @@ import { sampleAssetId } from '@engine/theme-content';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { validateState, type Diagnostic } from '@pipeline/validate';
-import { keptSampleKey, sampleContentDiagnostics, sampleFixtures, samplePlace, suppliedDescription, withoutKeptSamples } from '@pipeline/sample-content';
+import {
+  keptSampleKey,
+  sampleContentDiagnostics,
+  sampleFixtures,
+  samplePlace,
+  suppliedDescription,
+  withoutKeptSamples
+} from '@pipeline/sample-content';
 import { freshKeeper } from '@engine/validation-cache';
 import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
@@ -27,12 +34,17 @@ import { projectDesign } from './fixtures/packs';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const home = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
-const samples = (s: ProjectState, code?: string) => validateState(s).filter((d) => d.code.startsWith('SAMPLE_') && (!code || d.code === code));
+const samples = (s: ProjectState, code?: string) =>
+  validateState(s).filter((d) => d.code.startsWith('SAMPLE_') && (!code || d.code === code));
 const placeOf = (d: Diagnostic) => samplePlace(d);
 const none = { type: 'none' as const, target: '' };
 
 /** Five sample plans a list starts with, and what a newly added plan's name starts as. */
-const PLANS = ['Starter', 'Studio', 'Team', 'Agency', 'Enterprise'].map((name, i) => ({ id: `item-${i + 1}`, name, blurb: `${name} plan blurb.` }));
+const PLANS = ['Starter', 'Studio', 'Team', 'Agency', 'Enterprise'].map((name, i) => ({
+  id: `item-${i + 1}`,
+  name,
+  blurb: `${name} plan blurb.`
+}));
 
 /** A design of the project's own whose every kind of copy starts as sample content, as a theme would mark it. */
 function sampleDesign(s: ProjectState): ComponentDefinition {
@@ -46,7 +58,9 @@ function sampleDesign(s: ProjectState): ComponentDefinition {
       subtitle: P.sample(P.str('Subtitle', 'An optional line')),
       email: P.sample(P.str('Email', SAMPLE_CONTACT.email)),
       action: P.object('Action', { label: P.sample(P.str('Label', 'Book a visit')), link: P.link('Link') }),
-      plans: P.sample(P.list('Plans', 'Plan', { name: P.sample(P.str('Name', 'New plan')), blurb: P.str('Blurb', '') }, PLANS, { titleField: 'name' })),
+      plans: P.sample(
+        P.list('Plans', 'Plan', { name: P.sample(P.str('Name', 'New plan')), blurb: P.str('Blurb', '') }, PLANS, { titleField: 'name' })
+      ),
       ctaLabel: P.sample(P.str('Button label', 'Talk to us')),
       ctaLink: P.link('Button link')
     },
@@ -59,7 +73,14 @@ function sampleDesign(s: ProjectState): ComponentDefinition {
         b.text('subtitle', 'p', prop('subtitle'), { name: 'Subtitle', when: prop('subtitle') }),
         b.text('email', 'p', prop('email'), { name: 'Email' }),
         b.text('action', 'p', { $prop: 'action', field: 'label' }, { name: 'Action' }),
-        b.el('list', 'ul', { name: 'Plans' }, [b.repeat('plan-items', 'plans', [b.el('plan', 'li', { name: 'Plan' }, [b.text('plan-name', 'h3', item('name'), { name: 'Name' }), b.text('plan-blurb', 'p', item('blurb'), { name: 'Blurb' })])])]),
+        b.el('list', 'ul', { name: 'Plans' }, [
+          b.repeat('plan-items', 'plans', [
+            b.el('plan', 'li', { name: 'Plan' }, [
+              b.text('plan-name', 'h3', item('name'), { name: 'Name' }),
+              b.text('plan-blurb', 'p', item('blurb'), { name: 'Blurb' })
+            ])
+          ])
+        ]),
         b.link('cta', prop('ctaLink'), prop('ctaLabel'), 'primary', { name: 'Button' })
       ])
   });
@@ -78,7 +99,8 @@ function withSamples(): { s: ProjectState; def: ComponentDefinition; node: Insta
 /** Set a placement's values, one property at a time, as the Inspector does. */
 const setProps = (s: ProjectState, nodeId: string, props: Record<string, unknown>, owner: OwnerRef = home(s)): ProjectState =>
   run(s, ...Object.entries(props).map(([prop, value]): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop, value })));
-const setContent = (s: ProjectState, nodeId: string, field: 'text' | 'link', value: unknown): ProjectState => run(s, { type: 'node.setContent', owner: home(s), nodeId, field, value });
+const setContent = (s: ProjectState, nodeId: string, field: 'text' | 'link', value: unknown): ProjectState =>
+  run(s, { type: 'node.setContent', owner: home(s), nodeId, field, value });
 
 describe('a placed component’s sample defaults', () => {
   it('names each marked default the page shows, and leads to its field', () => {
@@ -88,17 +110,38 @@ describe('a placed component’s sample defaults', () => {
     // The heading, rich text, the optional subtitle (shown while it has words), an object's field and each of the five
     // plans; not the unmarked note, the sample email (the export reviews it), or the button that goes nowhere (the site
     // leaves it out).
-    expect(at.filter((p) => p?.kind === 'prop' && !('itemId' in p && p.itemId)).map((p) => (p as { prop: string; field?: string }).field ?? (p as { prop: string }).prop)).toEqual(['heading', 'intro', 'subtitle', 'label']);
+    expect(
+      at
+        .filter((p) => p?.kind === 'prop' && !('itemId' in p && p.itemId))
+        .map((p) => (p as { prop: string; field?: string }).field ?? (p as { prop: string }).prop)
+    ).toEqual(['heading', 'intro', 'subtitle', 'label']);
     const rows = found.filter((d) => (placeOf(d) as { itemId?: string }).itemId);
     expect(rows).toHaveLength(5);
-    expect(rows[0].message).toBe('Home: Plan 1 of Samples’ Plans is still one of the sample items its design starts with, “Starter”. Write your own, remove it, or keep it as it is.');
-    expect(found[0].message).toBe('Home: Samples’ Heading still shows the sample text its design starts with, “Gardens planted to last”. Write your own, or keep it as it is.');
+    expect(rows[0].message).toBe(
+      'Home: Plan 1 of Samples’ Plans is still one of the sample items its design starts with, “Starter”. Write your own, remove it, or keep it as it is.'
+    );
+    expect(found[0].message).toBe(
+      'Home: Samples’ Heading still shows the sample text its design starts with, “Gardens planted to last”. Write your own, or keep it as it is.'
+    );
     expect(found.every((d) => d.severity === 'warning' && d.owner?.kind === 'page' && d.nodeId === node.id)).toBe(true);
     // Each leads to its field: a row to its title field.
     const plans = node.props.plans as ListItem[];
     expect(destinationForDiagnostic(s, found[0])).toEqual({ kind: 'prop', owner: home(s), nodeId: node.id, prop: 'heading' });
-    expect(destinationForDiagnostic(s, found[3])).toEqual({ kind: 'prop', owner: home(s), nodeId: node.id, prop: 'action', field: 'label' });
-    expect(destinationForDiagnostic(s, rows[0])).toEqual({ kind: 'prop', owner: home(s), nodeId: node.id, prop: 'plans', itemId: plans[0].id, field: 'name' });
+    expect(destinationForDiagnostic(s, found[3])).toEqual({
+      kind: 'prop',
+      owner: home(s),
+      nodeId: node.id,
+      prop: 'action',
+      field: 'label'
+    });
+    expect(destinationForDiagnostic(s, rows[0])).toEqual({
+      kind: 'prop',
+      owner: home(s),
+      nodeId: node.id,
+      prop: 'plans',
+      itemId: plans[0].id,
+      field: 'name'
+    });
   });
 
   it('stops naming a value once it is written over, and only the plans left as they started', () => {
@@ -106,23 +149,41 @@ describe('a placed component’s sample defaults', () => {
     const plans = structuredClone(node.props.plans as ListItem[]);
     plans[1] = { ...plans[1], name: 'Small garden', blurb: 'For courtyards.' };
     plans[3] = { ...plans[3], blurb: 'Our own words.' };
-    const edited = setProps(s, node.id, { heading: 'Our gardens', intro: ['Our own words.'], action: { label: 'Visit us', link: none }, plans });
+    const edited = setProps(s, node.id, {
+      heading: 'Our gardens',
+      intro: ['Our own words.'],
+      action: { label: 'Visit us', link: none },
+      plans
+    });
     const found = samples(edited, 'SAMPLE_DEFAULT');
     // Only the subtitle is left of the values; three plans as they started, the two edited (one only in its blurb) the author's.
-    expect(found.filter((d) => !(placeOf(d) as { itemId?: string }).itemId).map((d) => (placeOf(d) as { prop: string }).prop)).toEqual(['subtitle']);
-    expect(found.filter((d) => (placeOf(d) as { itemId?: string }).itemId).map((d) => (placeOf(d) as { itemId?: string }).itemId)).toEqual([plans[0].id, plans[2].id, plans[4].id]);
+    expect(found.filter((d) => !(placeOf(d) as { itemId?: string }).itemId).map((d) => (placeOf(d) as { prop: string }).prop)).toEqual([
+      'subtitle'
+    ]);
+    expect(found.filter((d) => (placeOf(d) as { itemId?: string }).itemId).map((d) => (placeOf(d) as { itemId?: string }).itemId)).toEqual([
+      plans[0].id,
+      plans[2].id,
+      plans[4].id
+    ]);
   });
 
   it('names a newly added item’s sample field until it is written, and a sample item copied twice once', () => {
     const { s, node } = withSamples();
-    const added = applyOperations(s, [{ type: 'instance.listInsert', owner: home(s), nodeId: node.id, prop: 'plans', item: { blurb: 'Ours.' } }]);
+    const added = applyOperations(s, [
+      { type: 'instance.listInsert', owner: home(s), nodeId: node.id, prop: 'plans', item: { blurb: 'Ours.' } }
+    ]);
     const id = added.results[0].itemId as string;
     const field = samples(added.state).filter((d) => (placeOf(d) as { itemId?: string }).itemId === id);
-    expect(field.map((d) => d.message)).toEqual(['Home: Plan 6 of Samples’ Plans → Name still shows the sample text a new item starts with, “New plan”. Write your own, or keep it as it is.']);
+    expect(field.map((d) => d.message)).toEqual([
+      'Home: Plan 6 of Samples’ Plans → Name still shows the sample text a new item starts with, “New plan”. Write your own, or keep it as it is.'
+    ]);
     expect(placeOf(field[0])).toMatchObject({ kind: 'prop', prop: 'plans', itemId: id, field: 'name' });
     // The same sample plan twice: one of them is the sample, the other a copy of it, whichever comes first.
     const plans = structuredClone(node.props.plans as ListItem[]);
-    const rowIds = (st: ProjectState) => samples(st, 'SAMPLE_DEFAULT').flatMap((d) => ((placeOf(d) as { itemId?: string }).itemId ? [(placeOf(d) as { itemId: string }).itemId] : [])).sort();
+    const rowIds = (st: ProjectState) =>
+      samples(st, 'SAMPLE_DEFAULT')
+        .flatMap((d) => ((placeOf(d) as { itemId?: string }).itemId ? [(placeOf(d) as { itemId: string }).itemId] : []))
+        .sort();
     const doubled = setProps(s, node.id, { plans: [...plans, { ...plans[0], id: 'i_copy' }] });
     expect(rowIds(doubled)).toHaveLength(5);
     const moved = setProps(s, node.id, { plans: [{ ...plans[0], id: 'i_copy' }, ...plans] });
@@ -136,7 +197,9 @@ describe('a placed component’s sample defaults', () => {
     const found = samples(s, 'SAMPLE_DEFAULT');
     expect(found.some((d) => (placeOf(d) as { prop?: string }).prop === 'heading')).toBe(true);
     // The design's own items, by their own IDs.
-    expect(found.filter((d) => (placeOf(d) as { itemId?: string }).itemId).map((d) => (placeOf(d) as { itemId: string }).itemId)).toEqual(PLANS.map((p) => p.id));
+    expect(found.filter((d) => (placeOf(d) as { itemId?: string }).itemId).map((d) => (placeOf(d) as { itemId: string }).itemId)).toEqual(
+      PLANS.map((p) => p.id)
+    );
   });
 
   it('says nothing of a draft page, a cleared value, a button with nowhere to go, or a list its collection fills', () => {
@@ -160,14 +223,30 @@ describe('a placed component’s sample defaults', () => {
     let s = business('Riverside Studio');
     s = run(
       s,
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { role: { type: 'string', label: 'Role' } }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
     );
-    const team = Object.values(s.pages).flatMap((p) => Object.values(p.nodes).map((n) => ({ p, n }))).find(({ n }) => n.kind === 'instance' && s.components[n.definitionId].componentId === 'team.grid')!;
+    const team = Object.values(s.pages)
+      .flatMap((p) => Object.values(p.nodes).map((n) => ({ p, n })))
+      .find(({ n }) => n.kind === 'instance' && s.components[n.definitionId].componentId === 'team.grid')!;
     const owner: OwnerRef = { kind: 'page', id: team.p.id };
     const before = samples(s).filter((d) => d.nodeId === team.n.id);
     expect(before.length).toBeGreaterThan(0);
-    s = run(s, { type: 'instance.setListSource', owner, nodeId: team.n.id, prop: 'people', source: { query: { collectionId: 'team' }, fields: { name: 'title', role: 'field.role' } } } as EditOperation);
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner,
+      nodeId: team.n.id,
+      prop: 'people',
+      source: { query: { collectionId: 'team' }, fields: { name: 'title', role: 'field.role' } }
+    } as EditOperation);
     expect(before.some((d) => d.code === 'SAMPLE_STARTER_PHOTO')).toBe(true);
     expect(samples(s).filter((d) => d.nodeId === team.n.id && (placeOf(d) as { prop?: string }).prop === 'people')).toEqual([]);
   });
@@ -178,9 +257,17 @@ describe('a placed component’s sample defaults', () => {
     const def = projectDesign(s, {
       componentId: 'project.cards',
       name: 'Cards',
-      properties: { items: P.list('Cards', 'Card', { pageLink: P.link('Page'), title: P.sample(P.str('Title', 'Consultation')) }, [], { titleField: 'title', pageTeaser: { link: 'pageLink', title: 'title' } }) },
+      properties: {
+        items: P.list('Cards', 'Card', { pageLink: P.link('Page'), title: P.sample(P.str('Title', 'Consultation')) }, [], {
+          titleField: 'title',
+          pageTeaser: { link: 'pageLink', title: 'title' }
+        })
+      },
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      build: (b) => b.el('root', 'section', { name: 'Section' }, [b.repeat('cards', 'items', [b.el('card', 'div', { name: 'Card' }, [b.text('title', 'h3', item('title'), { name: 'Title' })])])])
+      build: (b) =>
+        b.el('root', 'section', { name: 'Section' }, [
+          b.repeat('cards', 'items', [b.el('card', 'div', { name: 'Card' }, [b.text('title', 'h3', item('title'), { name: 'Title' })])])
+        ])
     });
     const node = makeInstance(def, {
       items: [
@@ -204,7 +291,7 @@ describe('a placed component’s sample defaults', () => {
     const hero = s.components[installComponent(s, 'hero.split')];
     const table = makeInstance(def);
     const placed = makeInstance(hero);
-    for (const n of [table, placed]) (s.pages[s.site.homePageId].nodes[n.id] = n), s.pages[s.site.homePageId].rootIds.push(n.id);
+    for (const n of [table, placed]) ((s.pages[s.site.homePageId].nodes[n.id] = n), s.pages[s.site.homePageId].rootIds.push(n.id));
     const found = samples(s, 'SAMPLE_DEFAULT');
     const at = (d: Diagnostic) => [d.nodeId, (placeOf(d) as { prop: string }).prop];
     expect(found.map(at)).toEqual([
@@ -225,7 +312,12 @@ describe('a placed component’s sample defaults', () => {
     // A project's own code is named by its table's mark, never by its name (#3449): marked, it shows the table in full;
     // unmarked, its markup decides what it shows, and it is not named.
     const own = structuredClone(s);
-    own.components[def.id] = { ...own.components[def.id], owner: 'project', componentId: 'project.hours', provenance: { createdBy: 'user' } };
+    own.components[def.id] = {
+      ...own.components[def.id],
+      owner: 'project',
+      componentId: 'project.hours',
+      provenance: { createdBy: 'user' }
+    };
     expect(samples(own, 'SAMPLE_DEFAULT').some((d) => (placeOf(d) as { prop: string }).prop === 'table')).toBe(true);
     const { published: _published, ...unmarked } = own.components[def.id].properties.table as TableProp;
     own.components[def.id].properties.table = unmarked;
@@ -256,7 +348,11 @@ function namedFields(s: ProjectState, node: InstanceNode): string[] {
 function unmarked<T>(value: T): T {
   if (Array.isArray(value)) return value.map(unmarked) as T;
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'sampleDefault').map(([k, v]) => [k, unmarked(v)])) as T;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([k]) => k !== 'sampleDefault')
+      .map(([k, v]) => [k, unmarked(v)])
+  ) as T;
 }
 
 describe('Foundation’s sample defaults, as its release marks them (#1641)', () => {
@@ -274,7 +370,9 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     expect(namedFields(s, faq)).toEqual(expect.arrayContaining(['heading', 'lead', 'items.question']));
     const added = applyOperations(s, [{ type: 'instance.listInsert', owner: home(s), nodeId: faq.id, prop: 'items', item: {} }]);
     const id = added.results[0].itemId as string;
-    const row = samples(added.state, 'SAMPLE_DEFAULT').filter((d) => d.nodeId === faq.id && (placeOf(d) as { itemId?: string }).itemId === id);
+    const row = samples(added.state, 'SAMPLE_DEFAULT').filter(
+      (d) => d.nodeId === faq.id && (placeOf(d) as { itemId?: string }).itemId === id
+    );
     expect(row.map((d) => (placeOf(d) as { field?: string }).field).sort()).toEqual(['answer', 'question']);
   });
 
@@ -285,12 +383,31 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     // Each sample field of the object, beside the lists' rows; never one its design does not mark (its link label, the
     // second plan's period, the third plan's price).
     expect(namedFields(s, bento)).toEqual(expect.arrayContaining(['featured.title', 'featured.description', 'items.title']));
-    expect(namedFields(s, bento).filter((f) => f.startsWith('featured.')).sort()).toEqual(['featured.description', 'featured.title']);
+    expect(
+      namedFields(s, bento)
+        .filter((f) => f.startsWith('featured.'))
+        .sort()
+    ).toEqual(['featured.description', 'featured.title']);
     const planFields = namedFields(s, compare).filter((f) => f.startsWith('plan'));
-    expect(planFields.sort()).toEqual(['planOne.name', 'planOne.period', 'planOne.price', 'planThree.name', 'planThree.period', 'planTwo.name', 'planTwo.price']);
+    expect(planFields.sort()).toEqual([
+      'planOne.name',
+      'planOne.period',
+      'planOne.price',
+      'planThree.name',
+      'planThree.period',
+      'planTwo.name',
+      'planTwo.price'
+    ]);
     // Writing one field stops naming that field alone.
     const plan = (s.components[compare.definitionId].properties.planOne as { default: Record<string, unknown> }).default;
-    const written = run(s, { type: 'instance.setProp', owner: home(s), nodeId: compare.id, prop: 'planOne', field: 'name', value: 'Studio' });
+    const written = run(s, {
+      type: 'instance.setProp',
+      owner: home(s),
+      nodeId: compare.id,
+      prop: 'planOne',
+      field: 'name',
+      value: 'Studio'
+    });
     expect(namedFields(written, compare)).not.toContain('planOne.name');
     expect(namedFields(written, compare)).toEqual(expect.arrayContaining(['planOne.price', 'planOne.period']));
     expect(plan.name).not.toBe('Studio');
@@ -298,11 +415,27 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     const unnamed = run(s, { type: 'instance.setProp', owner: home(s), nodeId: compare.id, prop: 'planThree', field: 'name', value: '  ' });
     expect(namedFields(unnamed, compare).filter((f) => f.startsWith('planThree.'))).toEqual([]);
     // Prices the placement hides at every size are not on the page.
-    const hidden = run(s, { type: 'node.setStyle', owner: home(s), nodeId: compare.id, partId: 'price', scope: 'base', property: 'hidden', value: true });
+    const hidden = run(s, {
+      type: 'node.setStyle',
+      owner: home(s),
+      nodeId: compare.id,
+      partId: 'price',
+      scope: 'base',
+      property: 'hidden',
+      value: true
+    });
     expect(namedFields(hidden, compare).filter((f) => f.endsWith('.price'))).toEqual([]);
     expect(namedFields(hidden, compare)).toContain('planOne.period');
     // Nor is a featured card the placement hides.
-    const noFeature = run(s, { type: 'node.setStyle', owner: home(s), nodeId: bento.id, partId: 'featured', scope: 'base', property: 'hidden', value: true });
+    const noFeature = run(s, {
+      type: 'node.setStyle',
+      owner: home(s),
+      nodeId: bento.id,
+      partId: 'featured',
+      scope: 'base',
+      property: 'hidden',
+      value: true
+    });
     expect(namedFields(noFeature, bento).filter((f) => f.startsWith('featured.'))).toEqual([]);
   });
 
@@ -318,14 +451,17 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     const id = added.results[0].itemId as string;
     // A plan just added is the new item's sample, its price with it.
     expect(fieldsOf(added.state, plans.id, id)).toEqual(['features', 'name', 'price']);
-    const list = () => structuredClone(added.state.pages[added.state.site.homePageId].nodes[plans.id] as InstanceNode).props.plans as ListItem[];
+    const list = () =>
+      structuredClone(added.state.pages[added.state.site.homePageId].nodes[plans.id] as InstanceNode).props.plans as ListItem[];
     const write = (values: Record<string, unknown>) => {
       const next = list().map((it) => (it.id === id ? { ...it, ...values } : it));
       return setProps(added.state, plans.id, { plans: next });
     };
     const ownFeatures = [{ type: 'check', items: [[{ text: 'One project' }], [{ text: 'Email support' }]] }];
     // A free tier the author wrote: its $0 is theirs.
-    expect(fieldsOf(write({ name: 'Solo', period: 'per month', description: 'For one person.', features: ownFeatures }), plans.id, id)).toEqual([]);
+    expect(
+      fieldsOf(write({ name: 'Solo', period: 'per month', description: 'For one person.', features: ownFeatures }), plans.id, id)
+    ).toEqual([]);
     // Its name written and its features not: the plan is still partly the new item's, its price with it.
     expect(fieldsOf(write({ name: 'Solo' }), plans.id, id)).toEqual(['features', 'price']);
     expect(fieldsOf(write({ features: ownFeatures }), plans.id, id)).toEqual(['name', 'price']);
@@ -337,7 +473,9 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     const stat = withStat.results[0].itemId as string;
     expect(fieldsOf(withStat.state, stats.id, stat)).toEqual(['label', 'value']);
     const items = (withStat.state.pages[withStat.state.site.homePageId].nodes[stats.id] as InstanceNode).props.items as ListItem[];
-    const labelled = setProps(withStat.state, stats.id, { items: items.map((it) => (it.id === stat ? { ...it, label: 'Gardens planted' } : it)) });
+    const labelled = setProps(withStat.state, stats.id, {
+      items: items.map((it) => (it.id === stat ? { ...it, label: 'Gardens planted' } : it))
+    });
     expect(fieldsOf(labelled, stats.id, stat)).toEqual([]);
   });
 
@@ -348,7 +486,17 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
         name: 'Prices',
         properties: { plans: P.list('Plans', 'Plan', fields, [], { titleField: 'name' }) },
         parts: { root: { nodeId: 'root', label: 'Section' } },
-        build: (b) => b.el('root', 'section', { name: 'Section' }, [b.repeat('rows', 'plans', [b.el('row', 'div', { name: 'Row' }, shown.map((f) => b.text(`row-${f}`, 'p', item(f), { name: f })))])])
+        build: (b) =>
+          b.el('root', 'section', { name: 'Section' }, [
+            b.repeat('rows', 'plans', [
+              b.el(
+                'row',
+                'div',
+                { name: 'Row' },
+                shown.map((f) => b.text(`row-${f}`, 'p', item(f), { name: f }))
+              )
+            ])
+          ])
       });
     const place = (make: (s: ProjectState) => ComponentDefinition, item: Record<string, unknown>) => {
       const s = createStarterState('blank', 'Garden Co', false);
@@ -356,10 +504,16 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
       node.props.plans = [{ id: 'p1', ...item }];
       s.pages[s.site.homePageId].nodes[node.id] = node;
       s.pages[s.site.homePageId].rootIds.push(node.id);
-      return samples(s, 'SAMPLE_DEFAULT').map((d) => (placeOf(d) as { field?: string }).field).sort();
+      return samples(s, 'SAMPLE_DEFAULT')
+        .map((d) => (placeOf(d) as { field?: string }).field)
+        .sort();
     };
     // A tagline left as it started, but never shown, doesn't hold the price.
-    const hiddenTagline = design('project.prices', { name: P.sample(P.str('Name', 'Plan')), price: P.sample(P.str('Price', '$0')), tagline: P.sample(P.str('Tagline', 'A short line')) }, ['name', 'price']);
+    const hiddenTagline = design(
+      'project.prices',
+      { name: P.sample(P.str('Name', 'Plan')), price: P.sample(P.str('Price', '$0')), tagline: P.sample(P.str('Tagline', 'A short line')) },
+      ['name', 'price']
+    );
     expect(place(hiddenTagline, { name: 'Plan', price: '$0', tagline: 'A short line' })).toEqual(['name', 'price']);
     expect(place(hiddenTagline, { name: 'Solo', price: '$0', tagline: 'A short line' })).toEqual([]);
     // A price that is the item's only sample field is named while it is the new item's.
@@ -376,7 +530,11 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     const form = placed['contact.form'];
     const added = applyOperations(s, [{ type: 'instance.listInsert', owner: home(s), nodeId: form.id, prop: 'fields', item: {} }]);
     const id = added.results[0].itemId as string;
-    expect(samples(added.state, 'SAMPLE_DEFAULT').filter((d) => (placeOf(d) as { itemId?: string }).itemId === id).map((d) => (placeOf(d) as { field?: string }).field)).toEqual(['label']);
+    expect(
+      samples(added.state, 'SAMPLE_DEFAULT')
+        .filter((d) => (placeOf(d) as { itemId?: string }).itemId === id)
+        .map((d) => (placeOf(d) as { field?: string }).field)
+    ).toEqual(['label']);
   });
 
   it('offers a project’s older, unmarked Foundation sections as Updates, which keep their content and single-item styles', () => {
@@ -386,7 +544,16 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     let s = run(
       placedState,
       { type: 'instance.setProp', owner: home(placedState), nodeId: plans.id, prop: 'heading', value: 'Garden care plans' },
-      { type: 'node.setStyle', owner: home(placedState), nodeId: plans.id, partId: 'plan', itemId: featured, scope: 'base', property: 'border', value: { token: 'border.strong' } }
+      {
+        type: 'node.setStyle',
+        owner: home(placedState),
+        nodeId: plans.id,
+        partId: 'plan',
+        itemId: featured,
+        scope: 'base',
+        property: 'border',
+        value: { token: 'border.strong' }
+      }
     );
     const before = structuredClone(s.pages[s.site.homePageId].nodes);
     // The project installed these before the release marked them: the lock names those older definitions.
@@ -396,11 +563,17 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
       s.themeLock.components[id].hash = definitionHash(s.components[id]);
     }
     expect(samples(s, 'SAMPLE_DEFAULT').filter((d) => d.nodeId === plans.id || d.nodeId === placed['testimonials.grid'].id)).toEqual([]);
-    expect(themeUpdates(s).available.map((a) => a.id).sort()).toEqual([...older].sort());
+    expect(
+      themeUpdates(s)
+        .available.map((a) => a.id)
+        .sort()
+    ).toEqual([...older].sort());
     s = run(s, { type: 'theme.refresh' });
     expect(themeUpdates(s)).toEqual({ available: [], kept: [] });
     expect(s.pages[s.site.homePageId].nodes).toEqual(before);
-    expect((s.pages[s.site.homePageId].nodes[plans.id] as InstanceNode).itemOverrides).toEqual({ plan: { list: 'plans', items: { [featured]: { base: { border: { token: 'border.strong' } } } } } });
+    expect((s.pages[s.site.homePageId].nodes[plans.id] as InstanceNode).itemOverrides).toEqual({
+      plan: { list: 'plans', items: { [featured]: { base: { border: { token: 'border.strong' } } } } }
+    });
     // Now current, the sections name the sample copy left as it started, and not the heading written over.
     expect(namedFields(s, plans)).not.toContain('heading');
     expect(namedFields(s, plans)).toEqual(expect.arrayContaining(['lead', 'plans.name']));
@@ -424,11 +597,19 @@ describe('basic elements’ first words', () => {
     for (const primitive of ['heading', 'paragraph', 'richtext', 'badge', 'figure', 'button'] as const) s = insert(s, { primitive }).s;
     const button = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'link')!;
     // Unlinked, the site leaves the button out.
-    expect(samples(s, 'SAMPLE_ELEMENT_STUB').map((d) => d.message.replace(/^Home: /, '').split(' still')[0])).toEqual(['a heading', 'a paragraph', 'a text block', 'a badge', 'a caption']);
+    expect(samples(s, 'SAMPLE_ELEMENT_STUB').map((d) => d.message.replace(/^Home: /, '').split(' still')[0])).toEqual([
+      'a heading',
+      'a paragraph',
+      'a text block',
+      'a badge',
+      'a caption'
+    ]);
     s = setContent(s, button.id, 'link', { type: 'page', target: s.site.homePageId });
     const found = samples(s, 'SAMPLE_ELEMENT_STUB');
     expect(found).toHaveLength(6);
-    expect(found[5].message).toBe(`Home: a button still says “${ELEMENT_STUBS.button}”, the words it was added with. Write your own, or keep it as it is.`);
+    expect(found[5].message).toBe(
+      `Home: a button still says “${ELEMENT_STUBS.button}”, the words it was added with. Write your own, or keep it as it is.`
+    );
     // The badge's and figure's words are their text, which the row leads to.
     const badge = found[3];
     expect(s.pages[s.site.homePageId].nodes[badge.nodeId!]).toMatchObject({ kind: 'text', text: 'New', name: 'Label' });
@@ -449,7 +630,8 @@ describe('basic elements’ first words', () => {
     const kept = new Set([keptSampleKey(both[0])]);
     expect(withoutKeptSamples(validateState(s), kept, new Set()).filter((d) => d.code.startsWith('SAMPLE_'))).toEqual([both[1]]);
     // A word anywhere else, typed by the author, is no stub: a paragraph saying "New", "New heading" or "Add a caption.".
-    for (const text of ['New', ELEMENT_STUBS.heading, ELEMENT_STUBS.caption]) expect(samples(insert(s, { primitive: 'paragraph', text }).s), text).toHaveLength(2);
+    for (const text of ['New', ELEMENT_STUBS.heading, ELEMENT_STUBS.caption])
+      expect(samples(insert(s, { primitive: 'paragraph', text }).s), text).toHaveLength(2);
   });
 
   it('names a button by its words only when it goes somewhere, and leaves out what the site hides at every size', () => {
@@ -463,18 +645,35 @@ describe('basic elements’ first words', () => {
     const hidden = run(h.s, { type: 'node.setStyle', owner: home(h.s), nodeId: h.id, scope: 'base', property: 'hidden', value: true });
     expect(samples(hidden)).toEqual([]);
     // Hidden with the section it is in, too.
-    expect(samples(run(h.s, { type: 'node.setStyle', owner: home(h.s), nodeId: SECTION, scope: 'base', property: 'hidden', value: true }))).toEqual([]);
+    expect(
+      samples(run(h.s, { type: 'node.setStyle', owner: home(h.s), nodeId: SECTION, scope: 'base', property: 'hidden', value: true }))
+    ).toEqual([]);
   });
 });
 
 /** Foundation's sample photos, as the assets a project gets for them, and the IDs of those the tests name. */
 const SAMPLES = themeSamples('foundation');
-const ID = { hero: sampleAssetId('foundation', 'hero'), studio: sampleAssetId('foundation', 'studio'), kitchen: sampleAssetId('foundation', 'kitchen'), person1: sampleAssetId('foundation', 'person-1') };
+const ID = {
+  hero: sampleAssetId('foundation', 'hero'),
+  studio: sampleAssetId('foundation', 'studio'),
+  kitchen: sampleAssetId('foundation', 'kitchen'),
+  person1: sampleAssetId('foundation', 'person-1')
+};
 
 /** The Business starter with its sample photos in the library, as a new project made with them has. */
 function business(name = 'Test Studio'): ProjectState {
   const s = createStarterState('business', name, true);
-  for (const a of SAMPLES) s.assets.assets[a.id] = { id: a.id, name: a.name, kind: 'image', file: `static/assets/${a.id}.webp`, mime: 'image/webp', width: 1600, height: 1067, bytes: 1000 } as unknown as AssetRecord;
+  for (const a of SAMPLES)
+    s.assets.assets[a.id] = {
+      id: a.id,
+      name: a.name,
+      kind: 'image',
+      file: `static/assets/${a.id}.webp`,
+      mime: 'image/webp',
+      width: 1600,
+      height: 1067,
+      bytes: 1000
+    } as unknown as AssetRecord;
   return s;
 }
 
@@ -483,7 +682,9 @@ describe('the Business starter’s copy and photos', () => {
     const s = business();
     const copy = samples(s, 'SAMPLE_STARTER_COPY');
     const photos = samples(s, 'SAMPLE_STARTER_PHOTO');
-    expect(copy.map((d) => d.message)).toContain('Home: Split hero’s Heading still shows sample text, “Calm, considered spaces for everyday life”. Write your own, or keep it as it is.');
+    expect(copy.map((d) => d.message)).toContain(
+      'Home: Split hero’s Heading still shows sample text, “Calm, considered spaces for everyday life”. Write your own, or keep it as it is.'
+    );
     // Copy the starter gives a section even where it is the section's own default, a team member's name, and the footer's tagline.
     expect(copy.some((d) => /Eyebrow still shows sample text, “Interior design studio”/.test(d.message))).toBe(true);
     expect(copy.some((d) => /Person 1 of Team’s People → Name still shows sample text, “Hannah Wells”/.test(d.message))).toBe(true);
@@ -493,13 +694,22 @@ describe('the Business starter’s copy and photos', () => {
     // The site's description and each page's own search description: Home has none, and shows the site's (#2160).
     expect(copy.filter((d) => placeOf(d)?.kind === 'site' || placeOf(d)?.kind === 'pageSeo').map((d) => placeOf(d))).toEqual([
       { kind: 'site', field: 'description' },
-      ...s.site.pageOrder.filter((pageId) => pageId !== s.site.homePageId).map((pageId) => ({ kind: 'pageSeo', pageId, field: 'description' }))
+      ...s.site.pageOrder
+        .filter((pageId) => pageId !== s.site.homePageId)
+        .map((pageId) => ({ kind: 'pageSeo', pageId, field: 'description' }))
     ]);
-    expect(destinationForDiagnostic(s, copy.find((d) => placeOf(d)?.kind === 'site')!)).toEqual({ kind: 'site', field: 'description' });
+    expect(
+      destinationForDiagnostic(
+        s,
+        copy.find((d) => placeOf(d)?.kind === 'site')!
+      )
+    ).toEqual({ kind: 'site', field: 'description' });
     // Every photo it places: the hero's, the studio's, the gallery's three and the team's three portraits.
     expect(photos.map((d) => d.message.match(/sample photo “([^”]+)”/)![1]).sort()).toEqual(SAMPLES.map((a) => a.name).sort());
     const hero = photos.find((d) => d.message.includes('“Hero interior”'))!;
-    expect(hero.message).toBe('Home: Split hero’s Image still shows the sample photo “Hero interior”. Replace it with a picture of your own, or keep it as it is.');
+    expect(hero.message).toBe(
+      'Home: Split hero’s Image still shows the sample photo “Hero interior”. Replace it with a picture of your own, or keep it as it is.'
+    );
     const portrait = photos.find((d) => d.message.includes('“Portrait 1”'))!;
     expect(placeOf(portrait)).toMatchObject({ kind: 'prop', prop: 'people', field: 'portrait' });
   });
@@ -509,19 +719,32 @@ describe('the Business starter’s copy and photos', () => {
     for (const s of [business(), createStarterState('blank', 'Test Studio', false)]) {
       const before = samples(s, 'SAMPLE_STARTER_COPY').length;
       let next = s;
-      for (const componentId of ['contact.details', 'cta.banner', 'hero.centered']) next = run(next, { type: 'node.insert', owner: home(next), parentId: null, componentId });
+      for (const componentId of ['contact.details', 'cta.banner', 'hero.centered'])
+        next = run(next, { type: 'node.insert', owner: home(next), parentId: null, componentId });
       expect(samples(next, 'SAMPLE_STARTER_COPY')).toHaveLength(before);
     }
     // Nor anything at all in a project the starter did not make, though its words are the starter's.
     const blank = createStarterState('blank', 'Test Studio', false);
-    const placed = run(blank, { type: 'node.insert', owner: home(blank), parentId: null, componentId: 'hero.split', props: { heading: 'Calm, considered spaces for everyday life' } } as EditOperation);
+    const placed = run(blank, {
+      type: 'node.insert',
+      owner: home(blank),
+      parentId: null,
+      componentId: 'hero.split',
+      props: { heading: 'Calm, considered spaces for everyday life' }
+    } as EditOperation);
     expect(samples(placed, 'SAMPLE_STARTER_COPY')).toEqual([]);
   });
 
   it('still knows the starter’s copy once its section changes design', () => {
     const s = business();
     const hero = samples(s, 'SAMPLE_STARTER_COPY').find((d) => d.message.includes('“Calm, considered spaces for everyday life”'))!;
-    const swapped = run(s, { type: 'instance.swapComponent', owner: hero.owner as OwnerRef, nodeId: hero.nodeId!, componentId: 'hero.centered', allowDrops: true });
+    const swapped = run(s, {
+      type: 'instance.swapComponent',
+      owner: hero.owner as OwnerRef,
+      nodeId: hero.nodeId!,
+      componentId: 'hero.centered',
+      allowDrops: true
+    });
     const after = samples(swapped, 'SAMPLE_STARTER_COPY').filter((d) => d.message.includes('“Calm, considered spaces for everyday life”'));
     expect(after).toHaveLength(1);
     expect(after[0].message).not.toMatch(/Split hero/);
@@ -530,7 +753,13 @@ describe('the Business starter’s copy and photos', () => {
   it('stops naming a photo replaced on the page, though the photo stays in Assets, and one given a file of the author’s', () => {
     let s = business();
     const hero = samples(s, 'SAMPLE_STARTER_PHOTO').find((d) => d.message.includes('“Hero interior”'))!;
-    s.assets.assets.a_own = { ...s.assets.assets[ID.hero], id: 'a_own', name: 'Our shop', file: 'static/assets/own.jpg', originalName: 'own.jpg' } as AssetRecord;
+    s.assets.assets.a_own = {
+      ...s.assets.assets[ID.hero],
+      id: 'a_own',
+      name: 'Our shop',
+      file: 'static/assets/own.jpg',
+      originalName: 'own.jpg'
+    } as AssetRecord;
     s = setPropsAt(s, hero, { image: { assetId: 'a_own', alt: 'Our shop' } });
     expect(Object.hasOwn(s.assets.assets, ID.hero)).toBe(true);
     const left = samples(s, 'SAMPLE_STARTER_PHOTO');
@@ -541,7 +770,13 @@ describe('the Business starter’s copy and photos', () => {
     expect(samples(s, 'SAMPLE_STARTER_PHOTO').some((d) => d.message.includes('“Studio table”'))).toBe(false);
     // Unused, the photos in the library say nothing; a sharing image that is one does.
     s.site.socialImage = ID.kitchen;
-    expect(samples(s, 'SAMPLE_STARTER_PHOTO').filter((d) => placeOf(d)?.kind === 'site').map((d) => d.message)).toEqual(['The site’s sharing image is still the sample photo “Kitchen”. Choose a picture of your own in Site details, or keep it as it is.']);
+    expect(
+      samples(s, 'SAMPLE_STARTER_PHOTO')
+        .filter((d) => placeOf(d)?.kind === 'site')
+        .map((d) => d.message)
+    ).toEqual([
+      'The site’s sharing image is still the sample photo “Kitchen”. Choose a picture of your own in Site details, or keep it as it is.'
+    ]);
   });
 
   it('still knows the copy that names the site after the site is renamed, and stops once it is written over', () => {
@@ -550,22 +785,39 @@ describe('the Business starter’s copy and photos', () => {
     // A duplicated project names its copy afresh: the starter's name still reads the sentences written with it.
     s.manifest.name = 'Birch & Co';
     const about = s.site.pageOrder[1];
-    expect(samples(s, 'SAMPLE_STARTER_COPY').some((d) => placeOf(d)?.kind === 'pageSeo' && (placeOf(d) as { pageId: string }).pageId === about)).toBe(true);
+    expect(
+      samples(s, 'SAMPLE_STARTER_COPY').some((d) => placeOf(d)?.kind === 'pageSeo' && (placeOf(d) as { pageId: string }).pageId === about)
+    ).toBe(true);
     expect(samples(s).some((d) => /“Alder Studio designs homes/.test(d.message))).toBe(true);
     // A sentence written with the site's new name is the author's own, and "Contact anything." is never the starter's
     // "Contact Alder Studio.".
     const contact = s.site.pageOrder[2];
-    s = run(s, { type: 'page.update', pageId: about, description: 'Meet the team behind Birch & Co.' }, { type: 'page.update', pageId: contact, description: 'Contact us today.' });
-    const pages = samples(s, 'SAMPLE_STARTER_COPY').flatMap((d) => (placeOf(d)?.kind === 'pageSeo' ? [(placeOf(d) as { pageId: string }).pageId] : []));
+    s = run(
+      s,
+      { type: 'page.update', pageId: about, description: 'Meet the team behind Birch & Co.' },
+      { type: 'page.update', pageId: contact, description: 'Contact us today.' }
+    );
+    const pages = samples(s, 'SAMPLE_STARTER_COPY').flatMap((d) =>
+      placeOf(d)?.kind === 'pageSeo' ? [(placeOf(d) as { pageId: string }).pageId] : []
+    );
     expect(pages).toEqual([]);
     // Nor in a project the starter did not make, whatever it is called.
     const blank = createStarterState('blank', 'Alder Studio', false);
-    expect(samples(run(blank, { type: 'site.update', description: 'Alder Studio is an independent interior design studio creating calm, practical homes and small workplaces.' }))).toEqual([]);
+    expect(
+      samples(
+        run(blank, {
+          type: 'site.update',
+          description: 'Alder Studio is an independent interior design studio creating calm, practical homes and small workplaces.'
+        })
+      )
+    ).toEqual([]);
   });
 
   it('never names a sample contact detail, which the export reviews, however it is written', () => {
     const s = business();
-    expect(samples(s).some((d) => [SAMPLE_CONTACT.email, SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address].some((v) => d.message.includes(v)))).toBe(false);
+    expect(
+      samples(s).some((d) => [SAMPLE_CONTACT.email, SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address].some((v) => d.message.includes(v)))
+    ).toBe(false);
     // Marked sample defaults that are the sample details, as the review finds them, are its to name; a mailbox that only
     // ends like the sample one is no sample detail, and is named here.
     const { s: own, node } = withSamples();
@@ -583,13 +835,24 @@ describe('the Business starter’s copy and photos', () => {
     expect(of(starting('myhello@example.com'))).toHaveLength(1);
     // Only on the pages, and the shared header and footer a page shows, which the export reviews: in a footer only
     // other pages show (a collection's index, say), or a collection's layout, which it does not, the email is named here.
-    const footer = (st: ProjectState) => sampleContentDiagnostics(st, st, [{ owner: { kind: 'shell', id: 'footer' }, tree: st.pages[st.site.homePageId], label: 'Footer' }], freshKeeper(st)).filter((d) => (placeOf(d) as { prop?: string }).prop === 'email');
+    const footer = (st: ProjectState) =>
+      sampleContentDiagnostics(
+        st,
+        st,
+        [{ owner: { kind: 'shell', id: 'footer' }, tree: st.pages[st.site.homePageId], label: 'Footer' }],
+        freshKeeper(st)
+      ).filter((d) => (placeOf(d) as { prop?: string }).prop === 'email');
     expect(footer(own)).toEqual([]);
     const hidden = structuredClone(own);
     for (const pg of Object.values(hidden.pages)) pg.showFooter = false;
     expect(footer(hidden)).toHaveLength(1);
     const page = own.pages[own.site.homePageId];
-    const inLayout = sampleContentDiagnostics(own, own, [{ owner: { kind: 'template', id: 'notes' }, tree: page, label: 'Notes layout' }], freshKeeper(own));
+    const inLayout = sampleContentDiagnostics(
+      own,
+      own,
+      [{ owner: { kind: 'template', id: 'notes' }, tree: page, label: 'Notes layout' }],
+      freshKeeper(own)
+    );
     expect(inLayout.filter((d) => (placeOf(d) as { prop?: string }).prop === 'email').map((d) => d.message)).toEqual([
       `Notes layout: Samples’ Email still shows the sample text its design starts with, “${SAMPLE_CONTACT.email}”. Write your own, or keep it as it is.`
     ]);
@@ -647,17 +910,34 @@ describe('keeping sample content as it is', () => {
       const owner = first.owner as OwnerRef;
       const tree = session.state.pages[owner.id];
       const was = (tree.nodes[node] as InstanceNode).props[prop];
-      await session.apply({ operations: [{ type: 'instance.setProp', owner, nodeId: node, prop, value: 'Our own words' }] }, { label: 'Edit', source: 'user' });
+      await session.apply(
+        { operations: [{ type: 'instance.setProp', owner, nodeId: node, prop, value: 'Our own words' }] },
+        { label: 'Edit', source: 'user' }
+      );
       // Only sample findings have a place: another finding on the same section (#1633's) has none.
       expect(session.diagnostics().some((d) => d.nodeId === node && (placeOf(d) as { prop?: string } | null)?.prop === prop)).toBe(false);
-      await session.apply({ operations: [{ type: 'instance.setProp', owner, nodeId: node, prop, value: was }] }, { label: 'Edit back', source: 'user' });
+      await session.apply(
+        { operations: [{ type: 'instance.setProp', owner, nodeId: node, prop, value: was }] },
+        { label: 'Edit back', source: 'user' }
+      );
       expect(session.diagnostics()).not.toContainEqual(first);
       // Another sample value at that place is named again: an eyebrow kept as "About" set to the starter's "Contact".
-      const eyebrow = session.diagnostics().find((d) => d.code === 'SAMPLE_STARTER_COPY' && / Eyebrow still shows sample text, “About”/.test(d.message))!;
+      const eyebrow = session
+        .diagnostics()
+        .find((d) => d.code === 'SAMPLE_STARTER_COPY' && / Eyebrow still shows sample text, “About”/.test(d.message))!;
       session.keepSamples([keptSampleKey(first), keptSampleKey(eyebrow)], []);
       expect(session.diagnostics()).not.toContainEqual(eyebrow);
-      await session.apply({ operations: [{ type: 'instance.setProp', owner: eyebrow.owner as OwnerRef, nodeId: eyebrow.nodeId!, prop: 'eyebrow', value: 'Contact' }] }, { label: 'Edit', source: 'user' });
-      expect(session.diagnostics().some((d) => d.nodeId === eyebrow.nodeId && / Eyebrow still shows sample text, “Contact”/.test(d.message))).toBe(true);
+      await session.apply(
+        {
+          operations: [
+            { type: 'instance.setProp', owner: eyebrow.owner as OwnerRef, nodeId: eyebrow.nodeId!, prop: 'eyebrow', value: 'Contact' }
+          ]
+        },
+        { label: 'Edit', source: 'user' }
+      );
+      expect(
+        session.diagnostics().some((d) => d.nodeId === eyebrow.nodeId && / Eyebrow still shows sample text, “Contact”/.test(d.message))
+      ).toBe(true);
       // The showcase's own placements, remembered as it is made, are never named.
       session.keepSamples([], sampleFixtures(session.state));
       expect(session.diagnostics().filter((d) => d.code.startsWith('SAMPLE_') && d.nodeId)).toEqual([]);
@@ -673,7 +953,13 @@ describe('a sample photo’s description left on a picture of the author’s (#2
   /** The Business starter with a photo of the author's in the library, and the hero's picture swapped for it, its description kept. */
   function swapped(alt = HERO.alt, extra: Record<string, unknown> = {}): { s: ProjectState; hero: Diagnostic } {
     const s = business();
-    s.assets.assets.a_own = { ...s.assets.assets[ID.hero], id: 'a_own', name: 'Our clinic', file: 'static/assets/own.jpg', originalName: 'clinic.jpg' } as AssetRecord;
+    s.assets.assets.a_own = {
+      ...s.assets.assets[ID.hero],
+      id: 'a_own',
+      name: 'Our clinic',
+      file: 'static/assets/own.jpg',
+      originalName: 'clinic.jpg'
+    } as AssetRecord;
     const hero = samples(s, 'SAMPLE_STARTER_PHOTO').find((d) => d.message.includes('“Hero interior”'))!;
     return { s: setPropsAt(s, hero, { image: { assetId: 'a_own', alt, ...extra } }), hero };
   }
@@ -685,7 +971,9 @@ describe('a sample photo’s description left on a picture of the author’s (#2
   it('names the picture, leading to its field, once the photo is replaced and its description kept', () => {
     const { s, hero } = swapped();
     const found = samples(s, 'SAMPLE_STARTER_ALT');
-    expect(found.map((d) => d.message)).toEqual(['Home: Split hero’s Image still has the description of the sample photo “Hero interior”, “A bright living room with oak furniture and linen curtains”. Describe your own picture, or keep it as it is.']);
+    expect(found.map((d) => d.message)).toEqual([
+      'Home: Split hero’s Image still has the description of the sample photo “Hero interior”, “A bright living room with oak furniture and linen curtains”. Describe your own picture, or keep it as it is.'
+    ]);
     expect(found[0].nodeId).toBe(hero.nodeId);
     expect(placeOf(found[0])).toEqual({ kind: 'prop', nodeId: hero.nodeId, prop: 'image' });
     expect(found[0].severity).toBe('warning');
@@ -703,20 +991,37 @@ describe('a sample photo’s description left on a picture of the author’s (#2
     // The hero photo relinked to a file of the author's, under the same ID: the photo is theirs, the words are not.
     const relinked = business();
     relinked.assets.assets[ID.hero] = { ...relinked.assets.assets[ID.hero], originalName: 'clinic.jpg' } as AssetRecord;
-    expect(samples(relinked, 'SAMPLE_STARTER_ALT').map((d) => d.message)).toEqual([expect.stringContaining('Split hero’s Image still has the description of the sample photo “Hero interior”')]);
+    expect(samples(relinked, 'SAMPLE_STARTER_ALT').map((d) => d.message)).toEqual([
+      expect.stringContaining('Split hero’s Image still has the description of the sample photo “Hero interior”')
+    ]);
   });
 
   it('names a list item’s picture by its row', () => {
     const s = business();
-    s.assets.assets.a_own = { ...s.assets.assets[ID.person1], id: 'a_own', name: 'Dr Patel', file: 'static/assets/own.jpg', originalName: 'patel.jpg' } as AssetRecord;
+    s.assets.assets.a_own = {
+      ...s.assets.assets[ID.person1],
+      id: 'a_own',
+      name: 'Dr Patel',
+      file: 'static/assets/own.jpg',
+      originalName: 'patel.jpg'
+    } as AssetRecord;
     const portrait = samples(s, 'SAMPLE_STARTER_PHOTO').find((d) => d.message.includes('“Portrait 1”'))!;
     const node = s.pages[(portrait.owner as OwnerRef).id].nodes[portrait.nodeId!] as InstanceNode;
-    const people = (node.props.people as ListItem[]).map((it) => (it.id === (placeOf(portrait) as { itemId: string }).itemId ? { ...it, portrait: { assetId: 'a_own', alt: PORTRAIT.alt } } : it));
+    const people = (node.props.people as ListItem[]).map((it) =>
+      it.id === (placeOf(portrait) as { itemId: string }).itemId ? { ...it, portrait: { assetId: 'a_own', alt: PORTRAIT.alt } } : it
+    );
     const next = setPropsAt(s, portrait, { people });
     const found = samples(next, 'SAMPLE_STARTER_ALT');
     expect(found).toHaveLength(1);
-    expect(found[0].message).toMatch(/^About: Person 1 of Team’s People still has the description of the sample photo “Portrait 1”, “Portrait of Hannah Wells”/);
-    expect(placeOf(found[0])).toMatchObject({ kind: 'prop', prop: 'people', itemId: (placeOf(portrait) as { itemId: string }).itemId, field: 'portrait' });
+    expect(found[0].message).toMatch(
+      /^About: Person 1 of Team’s People still has the description of the sample photo “Portrait 1”, “Portrait of Hannah Wells”/
+    );
+    expect(placeOf(found[0])).toMatchObject({
+      kind: 'prop',
+      prop: 'people',
+      itemId: (placeOf(portrait) as { itemId: string }).itemId,
+      field: 'portrait'
+    });
   });
 
   it('names none for a description of the author’s own, or a picture marked decorative', () => {
@@ -727,20 +1032,27 @@ describe('a sample photo’s description left on a picture of the author’s (#2
   it('stops naming the one kept as it is, and names it again when the words change to another sample’s', () => {
     const { s, hero } = swapped();
     const [found] = samples(s, 'SAMPLE_STARTER_ALT');
-    expect(withoutKeptSamples(validateState(s), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')).toEqual([]);
+    expect(
+      withoutKeptSamples(validateState(s), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')
+    ).toEqual([]);
     const other = setPropsAt(s, hero, { image: { assetId: 'a_own', alt: PORTRAIT.alt } });
-    expect(withoutKeptSamples(validateState(other), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')).toHaveLength(1);
+    expect(
+      withoutKeptSamples(validateState(other), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')
+    ).toHaveLength(1);
     // The same words on another picture of the author's are named again too.
     s.assets.assets.a_other = { ...s.assets.assets.a_own, id: 'a_other', name: 'Our reception' } as AssetRecord;
     const moved = setPropsAt(s, hero, { image: { assetId: 'a_other', alt: HERO.alt } });
-    expect(withoutKeptSamples(validateState(moved), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')).toHaveLength(1);
+    expect(
+      withoutKeptSamples(validateState(moved), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')
+    ).toHaveLength(1);
   });
 
   it('names it on the Component showcase’s own placement once its photo is relinked to a file of the author’s', () => {
     const showcase = createStarterState('showcase', 'Showcase', true);
     for (const a of SAMPLES) showcase.assets.assets[a.id] = structuredClone(business().assets.assets[a.id]);
     const fixtures = new Set(sampleFixtures(showcase));
-    const health = (st: ProjectState) => withoutKeptSamples(validateState(st), new Set(), fixtures).filter((d) => d.code.startsWith('SAMPLE_'));
+    const health = (st: ProjectState) =>
+      withoutKeptSamples(validateState(st), new Set(), fixtures).filter((d) => d.code.startsWith('SAMPLE_'));
     expect(health(showcase)).toEqual([]);
     showcase.assets.assets[ID.hero] = { ...showcase.assets.assets[ID.hero], originalName: 'clinic.jpg' } as AssetRecord;
     expect(validateState(showcase).some((d) => d.code === 'SAMPLE_STARTER_ALT')).toBe(true);

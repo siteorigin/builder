@@ -1,6 +1,21 @@
 /** Component operations (`component.*`) and storefront templates (`storefront.*`). */
 import { withProp } from '@shared/bindings';
-import { type ProjectState, type ComponentDefinition, SCHEMA_VERSION, type NodeTree, type InstanceNode, type PropSchema, isEntryBinding, conditionRef, type Binding, isBinding, isComparison, type StyleValue, type GraphNode, type RichText } from '@shared/types';
+import {
+  type ProjectState,
+  type ComponentDefinition,
+  SCHEMA_VERSION,
+  type NodeTree,
+  type InstanceNode,
+  type PropSchema,
+  isEntryBinding,
+  conditionRef,
+  type Binding,
+  isBinding,
+  isComparison,
+  type StyleValue,
+  type GraphNode,
+  type RichText
+} from '@shared/types';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import type { Op } from '@shared/ops';
 import { partStyleControls, hasStylePropRef, isStylePropRef, styleSetFor } from '@shared/styles';
@@ -106,7 +121,11 @@ export function copyDefinition(state: ProjectState, def: ComponentDefinition, na
 }
 
 export function pascal(name: string): string {
-  const words = name.replace(/[^a-zA-Z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const words = name
+    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   const out = words.map((w) => w[0].toUpperCase() + w.slice(1)).join('');
   return /^[A-Za-z]/.test(out) ? out : `Component${out}`;
 }
@@ -161,7 +180,9 @@ function rebindTo(state: ProjectState, tree: NodeTree, node: InstanceNode, def: 
   const holder = at?.parentId && Object.hasOwn(tree.nodes, at.parentId) ? tree.nodes[at.parentId] : undefined;
   const decl = holder?.kind === 'instance' && at?.slot !== undefined ? slotDecl(state, holder, at.slot) : undefined;
   if (decl && !takesComponent(decl, copy))
-    fail(`The “${decl.label}” slot of “${state.components[(holder as InstanceNode).definitionId]?.name ?? 'its component'}” takes ${slotAccepts(decl, state)}, not a copy of “${def.name}”. Move it out of the slot first.`);
+    fail(
+      `The “${decl.label}” slot of “${state.components[(holder as InstanceNode).definitionId]?.name ?? 'its component'}” takes ${slotAccepts(decl, state)}, not a copy of “${def.name}”. Move it out of the slot first.`
+    );
   node.definitionId = copy.id;
 }
 
@@ -183,11 +204,19 @@ function refuseGroupStylesOut(state: ProjectState, tree: NodeTree, rootId: strin
     const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
     if (!n) continue;
     const before = nearest(id) !== null;
-    const lost = (hasGroupStyles(n.styles) && before && !inside(id)) ||
+    const lost =
+      (hasGroupStyles(n.styles) && before && !inside(id)) ||
       (n.kind === 'instance' &&
-        Object.entries(n.overrides ?? {}).some(([pid, o]) => hasGroupStyles(o) && partInInteractionGroup(state.components[n.definitionId], pid, before, lookups) && !partInInteractionGroup(state.components[n.definitionId], pid, inside(id), lookups)));
+        Object.entries(n.overrides ?? {}).some(
+          ([pid, o]) =>
+            hasGroupStyles(o) &&
+            partInInteractionGroup(state.components[n.definitionId], pid, before, lookups) &&
+            !partInInteractionGroup(state.components[n.definitionId], pid, inside(id), lookups)
+        ));
     if (lost)
-      fail(`“${displayName(state, n)}” has styles for while its card is hovered or has focus, from an interaction group around what the component would hold, which it would no longer follow. Make the component from the card itself, or reset those styles first.`);
+      fail(
+        `“${displayName(state, n)}” has styles for while its card is hovered or has focus, from an interaction group around what the component would hold, which it would no longer follow. Make the component from the card itself, or reset those styles first.`
+      );
   }
 }
 
@@ -201,7 +230,9 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
   refuseGroupStylesOut(state, tree, op.nodeId);
   // UI state belongs to the design that declares it; the new component would read or change state it does not have.
   if (usesState(subtreeIds(tree, op.nodeId).flatMap((id) => (tree.nodes[id] ? [tree.nodes[id]] : []))))
-    fail('Part of this content reads or changes the UI state of the component around it, which a component of its own would not have. Remove those conditions and button actions first.');
+    fail(
+      'Part of this content reads or changes the UI state of the component around it, which a component of its own would not have. Remove those conditions and button actions first.'
+    );
   const ownerDef = op.owner.kind === 'component' ? state.components[op.owner.id] : undefined;
   const defTree: NodeTree = { rootIds: [], nodes: {} };
   const properties: Record<string, PropSchema> = {};
@@ -242,7 +273,11 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
   // A section made into a component (with the content in its slots) is still called what it was, and its placements
   // offer the styles the section's own root offers.
   const named = root.name ?? (root.kind === 'instance' ? displayName(state, root) : undefined);
-  parts.root = { nodeId: rootCopy, label: named ?? 'Root', ...(rootNode.kind === 'instance' ? rootControls(state, rootNode) : withControls(rootNode)) };
+  parts.root = {
+    nodeId: rootCopy,
+    label: named ?? 'Root',
+    ...(rootNode.kind === 'instance' ? rootControls(state, rootNode) : withControls(rootNode))
+  };
 
   if (ownerDef) {
     // Inside a definition the selection may already show the owner's properties, list item fields and slots.
@@ -270,7 +305,7 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
       const n = defTree.nodes[id];
       if (!n) return;
       // List item fields inside a repeat that is part of the selection still belong to that repeat.
-      const fix = <T,>(v: T): T => (isBinding(v) && !('$item' in v && innerRepeat) ? (hoist(v) as T) : v);
+      const fix = <T>(v: T): T => (isBinding(v) && !('$item' in v && innerRepeat) ? (hoist(v) as T) : v);
       // A compared condition keeps its comparison; only the value it reads moves to the new property.
       for (const slot of bindingSlots(n)) {
         if (isComparison(slot.value)) slot.set({ ...slot.value, ref: fix(slot.value.ref) });
@@ -278,7 +313,8 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
       }
       // A style that follows one of the owner's properties follows the new component's copy of it, passed straight through.
       if (hasStylePropRef(n.styles))
-        for (const rules of Object.values(n.styles!)) for (const [k, v] of Object.entries(rules ?? {})) if (isStylePropRef(v)) rules[k] = hoist(v) as StyleValue;
+        for (const rules of Object.values(n.styles!))
+          for (const [k, v] of Object.entries(rules ?? {})) if (isStylePropRef(v)) rules[k] = hoist(v) as StyleValue;
       if (n.kind === 'slot') {
         const decl = own(ownerDef.slots ?? {}, n.slot);
         if (decl && !slots[n.slot]) {
@@ -373,7 +409,10 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
       if (p.nodeId === op.nodeId) p.nodeId = inst.id;
       else if (removed.has(p.nodeId)) {
         const styled = instancesOf(state, ownerDef.id).filter((u) => u.node.overrides?.[pid] || u.node.itemOverrides?.[pid]);
-        if (styled.length) fail(`"${p.label}" has its own styles in ${styled.length} placement${styled.length === 1 ? '' : 's'}. Reset them first, or create the component from a different element.`);
+        if (styled.length)
+          fail(
+            `"${p.label}" has its own styles in ${styled.length} placement${styled.length === 1 ? '' : 's'}. Reset them first, or create the component from a different element.`
+          );
         delete ownerDef.parts[pid];
       }
     }
@@ -381,9 +420,15 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
       if (!v.styles) continue;
       // Variant rules inside the selection would need the new component to know the owner's variant.
       const inner = Object.keys(v.styles).filter((nid) => nid !== op.nodeId && removed.has(nid));
-      if (inner.length) fail(`The "${v.label}" variant styles elements inside the selection. Remove those variant styles first, or create the component from a different element.`);
+      if (inner.length)
+        fail(
+          `The "${v.label}" variant styles elements inside the selection. Remove those variant styles first, or create the component from a different element.`
+        );
       // The new placement takes the option's rules, and a placement cannot follow a property in its styles.
-      if (hasStylePropRef(v.styles[op.nodeId])) fail(`The "${v.label}" variant makes the selection's styles follow a component property, which the placement that takes its place cannot. Give those styles values of their own first, or create the component from a different element.`);
+      if (hasStylePropRef(v.styles[op.nodeId]))
+        fail(
+          `The "${v.label}" variant makes the selection's styles follow a component property, which the placement that takes its place cannot. Give those styles values of their own first, or create the component from a different element.`
+        );
       if (v.styles[op.nodeId]) v.styles[inst.id] = v.styles[op.nodeId];
       delete v.styles[op.nodeId];
     }
@@ -439,21 +484,27 @@ function refuseCodeRootStylesInto(state: ProjectState, tree: NodeTree, ids: stri
     const root = n?.kind === 'instance' ? n.overrides?.root : undefined;
     if (!root || !Object.values(root).some((scope) => !!scope && Object.keys(scope).length > 0)) continue;
     const def = own(state.components, (n as InstanceNode).definitionId);
-    if (def?.kind === 'code' && !mayPlaceClass(def)) fail(`"${n!.name ?? def.name}" has its own styles on its root, which this code component takes only on a page. Reset them first, or create the component from a different element.`);
+    if (def?.kind === 'code' && !mayPlaceClass(def))
+      fail(
+        `"${n!.name ?? def.name}" has its own styles on its root, which this code component takes only on a page. Reset them first, or create the component from a different element.`
+      );
   }
 }
 
 export function titleCase(s: string): string {
-  return s.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()).replace(/(\d+)$/, ' $1');
+  return s
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/^./, (c) => c.toUpperCase())
+    .replace(/(\d+)$/, ' $1');
 }
-
 
 /**
  * The table properties a design shows in full (designPublishesTable), marked on its code copy (still holding the
  * design's tree), whose markup now draws those tables itself (TableProp.published).
  */
 export function markPublishedTables(state: ProjectState, copy: ComponentDefinition): void {
-  for (const [k, schema] of Object.entries(copy.properties)) if (schema.type === 'table' && designPublishesTable(state, copy, k)) schema.published = true;
+  for (const [k, schema] of Object.entries(copy.properties))
+    if (schema.type === 'table' && designPublishesTable(state, copy, k)) schema.published = true;
 }
 
 /**
@@ -464,7 +515,11 @@ export function markPublishedTables(state: ProjectState, copy: ComponentDefiniti
  * it are the ones the file's classes name, and as a dependency it stays while the code needs it. Uses inside a theme's
  * own designs stay on the design, as for Edit everywhere: those are the theme's.
  */
-export function convertEditedDesign(state: ProjectState, definitionId: string, source: string): { definitionId: string; sourcePath: string } {
+export function convertEditedDesign(
+  state: ProjectState,
+  definitionId: string,
+  source: string
+): { definitionId: string; sourcePath: string } {
   const def = own(state.components, definitionId);
   if (!def || def.kind !== 'managed' || !def.tree) return fail('That file is not a component design SiteOrigin Builder makes.');
   const name = `${def.name} (code)`;
@@ -495,7 +550,8 @@ export function convertEditedDesign(state: ProjectState, definitionId: string, s
   // The file renders rich text through the RichText helper, which takes blocks, as every design's file does.
   for (const schema of Object.values(copy.properties)) {
     if (schema.type === 'richtext') schema.codeForm = 'blocks';
-    if (schema.type === 'list' || schema.type === 'object') for (const f of Object.values(schema.fields)) if (f.type === 'richtext') f.codeForm = 'blocks';
+    if (schema.type === 'list' || schema.type === 'object')
+      for (const f of Object.values(schema.fields)) if (f.type === 'richtext') f.codeForm = 'blocks';
   }
   // Variant styles are the design's, in the shared stylesheet; the variant names (and what else an option says of
   // itself) remain the component's contract, and the file takes each axis through the prop the design's file does.
@@ -522,14 +578,6 @@ export function convertEditedDesign(state: ProjectState, definitionId: string, s
   }
   return { definitionId: id, sourcePath: copy.sourcePath! };
 }
-
-
-
-
-
-
-
-
 
 export function createCode(state: ProjectState, op: Op<'component.createCode'>, ctx: ApplyContext): OpResult {
   const properties = normalizeProperties(op.properties, state);
@@ -562,6 +610,12 @@ export function createCode(state: ProjectState, op: Op<'component.createCode'>, 
 
 export function copiedProvenance(def: ComponentDefinition): ComponentDefinition['provenance'] {
   // A copy is a component of its own: no later import is the one it came from (#3468).
-  const { importedFrom: _imported, importedFromProject: _project, importedHash: _hash, landedHash: _landed, ...rest } = def.provenance ?? {};
+  const {
+    importedFrom: _imported,
+    importedFromProject: _project,
+    importedHash: _hash,
+    landedHash: _landed,
+    ...rest
+  } = def.provenance ?? {};
   return rest;
 }

@@ -7,7 +7,21 @@
 import { createHash } from 'node:crypto';
 import type { Client, ClientChannel, SFTPWrapper } from 'ssh2';
 import { ssh2 } from '../lazy-packages';
-import { CommandRefused, CommandTimedOut, ConnectionLost, credentialSecrets, FolderRefused, inParallel, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type RemoteRun, type WebServerConnector, type WebServerIdentity } from './web-server';
+import {
+  CommandRefused,
+  CommandTimedOut,
+  ConnectionLost,
+  credentialSecrets,
+  FolderRefused,
+  inParallel,
+  reasonOf,
+  WebServerError,
+  type RemoteEntry,
+  type RemoteFolder,
+  type RemoteRun,
+  type WebServerConnector,
+  type WebServerIdentity
+} from './web-server';
 
 /** SFTP's status for a path that isn't there. */
 const NO_SUCH_FILE = 2;
@@ -32,7 +46,9 @@ const SFTP_PARALLEL = 16;
 
 /** How many requests to keep under way, below the open handles the server takes (`limits@openssh.com`; unknown or unlimited: undefined or Infinity). */
 export const sftpParallel = (maxOpenHandles: number | undefined): number =>
-  maxOpenHandles === undefined || !Number.isFinite(maxOpenHandles) ? SFTP_PARALLEL : Math.max(1, Math.min(SFTP_PARALLEL, Math.floor(maxOpenHandles / 2)));
+  maxOpenHandles === undefined || !Number.isFinite(maxOpenHandles)
+    ? SFTP_PARALLEL
+    : Math.max(1, Math.min(SFTP_PARALLEL, Math.floor(maxOpenHandles / 2)));
 
 /** A key's fingerprint as OpenSSH prints it: `SHA256:` and the unpadded base64 digest of its wire form. */
 export const sshFingerprint = (key: Buffer): string => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
@@ -71,7 +87,13 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
     conn.on('close', () => {
       gone = true;
       if (!settled) log?.note('connection failed: the server closed it before signing in');
-      settle(new WebServerError('failed', `The server at ${target.host}:${port} closed the connection before signing in.`, verified ? 'authenticate' : 'connect'));
+      settle(
+        new WebServerError(
+          'failed',
+          `The server at ${target.host}:${port} closed the connection before signing in.`,
+          verified ? 'authenticate' : 'connect'
+        )
+      );
     });
     conn.on('error', (e: Error & { level?: string }) => {
       // Also one after signing in (no answer to a keepalive, say), which is all that tells why the connection went.
@@ -89,8 +111,17 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
           )
         );
       }
-      if (e.level === 'client-authentication') return settle(new WebServerError('auth-rejected', `The server at ${target.host}:${port} refused the username, password or key.`, 'authenticate'));
-      settle(new WebServerError('failed', `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`, verified ? 'authenticate' : 'connect'));
+      if (e.level === 'client-authentication')
+        return settle(
+          new WebServerError('auth-rejected', `The server at ${target.host}:${port} refused the username, password or key.`, 'authenticate')
+        );
+      settle(
+        new WebServerError(
+          'failed',
+          `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`,
+          verified ? 'authenticate' : 'connect'
+        )
+      );
     });
     conn.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
       log?.note(`the server asks for ${prompts.length} answers (keyboard-interactive)`);
@@ -106,40 +137,54 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
       }, CONNECT_TIMEOUT_MS);
       conn.sftp((e, sftp) => {
         if (e) log?.reply('connection', 'open SFTP', e);
-        if (e) return settle(new WebServerError('failed', `The server at ${target.host}:${port} has no SFTP: ${reasonOf(e, secrets)}.`, 'connect'));
+        if (e)
+          return settle(
+            new WebServerError('failed', `The server at ${target.host}:${port} has no SFTP: ${reasonOf(e, secrets)}.`, 'connect')
+          );
         if (settled) return void conn.end();
         staged?.();
-        settle(null, sftpFolder(conn, sftp, () => gone, secrets));
+        settle(
+          null,
+          sftpFolder(conn, sftp, () => gone, secrets)
+        );
       });
     });
 
     try {
       conn.connect({
-      host: target.host,
-      port,
-      username: target.username,
-      ...(target.password ? { password: target.password } : {}),
-      ...(target.privateKey ? { privateKey: target.privateKey, ...(target.passphrase ? { passphrase: target.passphrase } : {}) } : {}),
-      tryKeyboard: !!target.password,
-      readyTimeout: CONNECT_TIMEOUT_MS,
-      keepaliveInterval: 15_000,
-      hostVerifier: (key: Buffer) => {
-        const fingerprint = sshFingerprint(key);
-        if (target.trustedFingerprint === fingerprint) {
-          // Asked again whenever the connection changes its keys, long after signing in.
-          if (!verified) next('sign in', `host key ${fingerprint} is the one accepted`);
-          verified = true;
-          return true;
+        host: target.host,
+        port,
+        username: target.username,
+        ...(target.password ? { password: target.password } : {}),
+        ...(target.privateKey ? { privateKey: target.privateKey, ...(target.passphrase ? { passphrase: target.passphrase } : {}) } : {}),
+        tryKeyboard: !!target.password,
+        readyTimeout: CONNECT_TIMEOUT_MS,
+        keepaliveInterval: 15_000,
+        hostVerifier: (key: Buffer) => {
+          const fingerprint = sshFingerprint(key);
+          if (target.trustedFingerprint === fingerprint) {
+            // Asked again whenever the connection changes its keys, long after signing in.
+            if (!verified) next('sign in', `host key ${fingerprint} is the one accepted`);
+            verified = true;
+            return true;
+          }
+          identity = { kind: 'host-key', fingerprint, changed: !!target.trustedFingerprint };
+          log?.note(`host key ${fingerprint} is ${identity.changed ? 'not the one accepted' : 'new, and not accepted yet'}: nothing sent`);
+          return false;
         }
-        identity = { kind: 'host-key', fingerprint, changed: !!target.trustedFingerprint };
-        log?.note(`host key ${fingerprint} is ${identity.changed ? 'not the one accepted' : 'new, and not accepted yet'}: nothing sent`);
-        return false;
-      }
       });
     } catch (e) {
       // Settings ssh2 refuses outright, a private key it can't read (or a wrong passphrase) among them.
       const key = !!target.privateKey && /key|passphrase/i.test((e as Error).message ?? '');
-      settle(new WebServerError('invalid', key ? `The private key could not be used: ${reasonOf(e, secrets)}.` : `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`, key ? 'authenticate' : 'connect'));
+      settle(
+        new WebServerError(
+          'invalid',
+          key
+            ? `The private key could not be used: ${reasonOf(e, secrets)}.`
+            : `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`,
+          key ? 'authenticate' : 'connect'
+        )
+      );
     }
   });
 
@@ -179,7 +224,10 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
       const settle = (e: unknown, v?: T) => {
         if (!waiting.delete(fail)) return;
         // ssh2 answers requests still waiting when only the SFTP channel closes with this, before its close event.
-        if (e) reject(closed || gone() || /no response from server/i.test((e as Error).message ?? '') ? new ConnectionLost(reasonOf(e, secrets)) : e);
+        if (e)
+          reject(
+            closed || gone() || /no response from server/i.test((e as Error).message ?? '') ? new ConnectionLost(reasonOf(e, secrets)) : e
+          );
         else resolve(v as T);
       };
       const fail = (e: Error) => settle(e);
@@ -200,7 +248,9 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
    */
   const writeThrough = async (path: string, flags: 'w' | 'r+', bytes: Buffer, offset: number) => {
     // Opened as writeFile opens one (mode 0666, less the server's umask); a file that is there keeps its own.
-    const handle = await call<Buffer>((cb) => (flags === 'w' ? sftp.open(path, flags, 0o666, cb as never) : sftp.open(path, flags, cb as never)));
+    const handle = await call<Buffer>((cb) =>
+      flags === 'w' ? sftp.open(path, flags, 0o666, cb as never) : sftp.open(path, flags, cb as never)
+    );
     // Smaller still on a server that said its largest write is smaller (`limits@openssh.com`), down to 1 KiB: ssh2 splits
     // a piece over a smaller limit itself, and the list of pieces stays short.
     const said = (sftp as unknown as { _maxWriteLen?: unknown })._maxWriteLen;
@@ -236,7 +286,9 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
     parallel: sftpParallel((sftp as unknown as { maxOpenHandles?: number }).maxOpenHandles),
     async list(dir) {
       try {
-        const entries = await call<{ filename: string; attrs: { isDirectory(): boolean; isFile(): boolean; size: number } }[]>((cb) => sftp.readdir(dir, cb as never));
+        const entries = await call<{ filename: string; attrs: { isDirectory(): boolean; isFile(): boolean; size: number } }[]>((cb) =>
+          sftp.readdir(dir, cb as never)
+        );
         const out = new Map<string, RemoteEntry>();
         for (const e of entries) {
           if (e.filename === '.' || e.filename === '..') continue;
@@ -246,7 +298,8 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
       } catch (e) {
         if (missing(e)) return null;
         // Refused: told apart, for a Node.js app's folder the connection can't open (#3339). Its reply is said as before.
-        if ((e as { code?: unknown })?.code === PERMISSION_DENIED) throw Object.assign(new FolderRefused((e as Error).message), { code: PERMISSION_DENIED });
+        if ((e as { code?: unknown })?.code === PERMISSION_DENIED)
+          throw Object.assign(new FolderRefused((e as Error).message), { code: PERMISSION_DENIED });
         throw e;
       }
     },
@@ -270,7 +323,11 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
         await call<void>((cb) => sftp.ext_openssh_rename(from, to, cb as never));
         return;
       } catch (e) {
-        if (e instanceof ConnectionLost || !((e as { code?: unknown }).code === OP_UNSUPPORTED || /does not support|unsupported/i.test((e as Error).message))) throw e;
+        if (
+          e instanceof ConnectionLost ||
+          !((e as { code?: unknown }).code === OP_UNSUPPORTED || /does not support|unsupported/i.test((e as Error).message))
+        )
+          throw e;
       }
       await call<void>((cb) => sftp.rename(from, to, cb as never));
     },
@@ -302,7 +359,13 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
             if (e || truncated) closeQuietly(channel);
           }
           if (e) reject(e);
-          else resolve({ code: typeof code === 'number' ? code : null, stdout: Buffer.concat(out[0]).toString('utf8'), stderr: Buffer.concat(out[1]).toString('utf8'), truncated });
+          else
+            resolve({
+              code: typeof code === 'number' ? code : null,
+              stdout: Buffer.concat(out[0]).toString('utf8'),
+              stderr: Buffer.concat(out[1]).toString('utf8'),
+              truncated
+            });
         };
         const fail = (e: Error) => finish(e);
         waiting.add(fail);
@@ -326,7 +389,11 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
               if (closed || gone()) return finish(new ConnectionLost(reasonOf(e, secrets)));
               // The server refused to run it, which an account with no shell does; a session it couldn't open (too many at
               // once, say) is no answer either way.
-              return finish('reason' in e || !/unable to exec/i.test(e.message) ? new Error(reasonOf(e, secrets)) : new CommandRefused(reasonOf(e, secrets)));
+              return finish(
+                'reason' in e || !/unable to exec/i.test(e.message)
+                  ? new Error(reasonOf(e, secrets))
+                  : new CommandRefused(reasonOf(e, secrets))
+              );
             }
             channel = stream;
             stream.on('data', keep(out[0]));

@@ -12,7 +12,19 @@ import './ImportDialog.css';
  * dialog's place once it has been read. A site that can't be read says why here, and another can be chosen; picking
  * another site later is another import.
  */
-export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: number; opening: string; choice: ImportSiteChoice; target: ContentImportTarget; opener?: HTMLElement | null }) {
+export function ImportSiteDialog({
+  id,
+  opening,
+  choice,
+  target,
+  opener
+}: {
+  id: number;
+  opening: string;
+  choice: ImportSiteChoice;
+  target: ContentImportTarget;
+  opener?: HTMLElement | null;
+}) {
   const uid = useId();
   // The main site, until the author picks another.
   const [chosen, setChosen] = useState(() => (choice.sites.find((s) => s.main) ?? choice.sites[0])?.id ?? null);
@@ -20,7 +32,9 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
   const [message, setMessage] = useState<string | null>(null);
   // The read under way, named for its progress and its Cancel (#3691).
   const request = useRef<string | null>(null);
-  const progress = useStore((s) => (s.postRead && s.postRead.opening === opening && s.postRead.requestId === request.current ? s.postRead : null));
+  const progress = useStore((s) =>
+    s.postRead && s.postRead.opening === opening && s.postRead.requestId === request.current ? s.postRead : null
+  );
   const busy = useRef(false);
   /** Whether this dialog is still the one open, in the project it was opened in. */
   const mine = () => {
@@ -46,11 +60,10 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
     // What the main process answered, even when the read was canceled as it came.
     let answered: ContentImportResult | undefined;
     try {
-      r =
-        (await withPostRead(opening, 'wordpress', async (requestId) => {
-          request.current = requestId;
-          return (answered = await api.project.chooseImportSite(opening, choice.id, chosen, requestId));
-        })) ?? { ok: false };
+      r = (await withPostRead(opening, 'wordpress', async (requestId) => {
+        request.current = requestId;
+        return (answered = await api.project.chooseImportSite(opening, choice.id, chosen, requestId));
+      })) ?? { ok: false };
     } catch (e) {
       r = { ok: false, message: `That site could not be read: ${(e as Error).message}` };
     } finally {
@@ -86,7 +99,12 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
       footer={
         <>
           {progress ? (
-            <button className="btn" data-testid="import-site-cancel-read" onClick={cancelPostRead} aria-label={`Cancel reading ${progress.name}`}>
+            <button
+              className="btn"
+              data-testid="import-site-cancel-read"
+              onClick={cancelPostRead}
+              aria-label={`Cancel reading ${progress.name}`}
+            >
               Cancel reading
             </button>
           ) : (
@@ -94,14 +112,21 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
               Cancel
             </button>
           )}
-          <button className="btn btn-primary" data-testid="import-site-read" disabled={reading || chosen === null} onClick={() => void read()}>
+          <button
+            className="btn btn-primary"
+            data-testid="import-site-read"
+            disabled={reading || chosen === null}
+            onClick={() => void read()}
+          >
             {reading ? 'Reading…' : 'Read this site'}
           </button>
         </>
       }
     >
       <p className="import-dialog-where" id={noteId}>
-        {choice.source} is a backup of a WordPress network of {choice.sites.length === 1 ? 'one site' : `${choice.sites.length.toLocaleString('en-US')} sites`}. Import brings one site at a time: choose the one to import.
+        {choice.source} is a backup of a WordPress network of{' '}
+        {choice.sites.length === 1 ? 'one site' : `${choice.sites.length.toLocaleString('en-US')} sites`}. Import brings one site at a time:
+        choose the one to import.
       </p>
       <fieldset className="import-sites" disabled={reading}>
         <legend className="sr-only">Site to import</legend>
@@ -110,9 +135,22 @@ export function ImportSiteDialog({ id, opening, choice, target, opener }: { id: 
           const at = `${uid}-site-${site.id}`;
           const notes = [site.main ? `${at}-main` : '', site.address ? `${at}-address` : ''].filter(Boolean).join(' ');
           return (
-            <label key={site.id} className="page-dialog-option import-site" data-chosen={chosen === site.id || undefined} data-testid="import-site">
+            <label
+              key={site.id}
+              className="page-dialog-option import-site"
+              data-chosen={chosen === site.id || undefined}
+              data-testid="import-site"
+            >
               <span className="import-site-head">
-                <input type="radio" name={`${uid}-site`} value={site.id} checked={chosen === site.id} aria-labelledby={`${at}-name`} aria-describedby={notes || undefined} onChange={() => setChosen(site.id)} />
+                <input
+                  type="radio"
+                  name={`${uid}-site`}
+                  value={site.id}
+                  checked={chosen === site.id}
+                  aria-labelledby={`${at}-name`}
+                  aria-describedby={notes || undefined}
+                  onChange={() => setChosen(site.id)}
+                />
                 <span className="import-site-name" id={`${at}-name`}>
                   {site.name || `Site ${site.id}`}
                 </span>

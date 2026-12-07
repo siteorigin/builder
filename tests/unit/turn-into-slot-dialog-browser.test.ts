@@ -48,10 +48,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'turn-into-slot', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'turn-into-slot',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -110,7 +126,10 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       const data = `window.__project = ${JSON.stringify(state).replace(/</g, '\\u003c')}; window.__defId = ${JSON.stringify(defId)}; window.__nodeId = ${JSON.stringify(nodeId)};`;
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${data}</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${data}</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
     await page.getByTestId('turn-into-slot-dialog').waitFor();
@@ -125,9 +144,13 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
     const keep = dialog.getByRole('radio', { name: 'Keep it as the slot’s default content' });
     const empty = dialog.getByRole('radio', { name: 'Leave the slot empty' });
     expect(await move.isDisabled()).toBe(true);
-    expect(await dialog.locator('#turn-into-slot-placements-note').innerText()).toMatch(/“Actions” isn’t placed anywhere yet, so there is nowhere to move what it holds\./);
+    expect(await dialog.locator('#turn-into-slot-placements-note').innerText()).toMatch(
+      /“Actions” isn’t placed anywhere yet, so there is nowhere to move what it holds\./
+    );
     expect(await keep.isChecked()).toBe(true);
-    expect(await dialog.locator('#turn-into-slot-fallback-note').innerText()).toBe('These 2 items stay in the component, and show wherever a placement leaves the slot empty.');
+    expect(await dialog.locator('#turn-into-slot-fallback-note').innerText()).toBe(
+      'These 2 items stay in the component, and show wherever a placement leaves the slot empty.'
+    );
     expect(await empty.isChecked()).toBe(false);
     expect(await dialog.innerText()).not.toMatch(/are removed: .* isn’t placed anywhere yet/);
     // The confirmation removes nothing, and says so by its name.
@@ -173,9 +196,12 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
     expect(await dialog.getByRole('radio', { name: 'Move it into each placement' }).isChecked()).toBe(true);
     await page.evaluate(`window.__setProject(${JSON.stringify(project.other).replace(/</g, '\\u003c')})`);
     await expect.poll(() => dialog.getByRole('radio', { name: 'Move it into each placement' }).isDisabled()).toBe(true);
-    for (const name of ['Keep it as the slot’s default content', 'Leave the slot empty']) expect(await dialog.getByRole('radio', { name }).isChecked()).toBe(false);
+    for (const name of ['Keep it as the slot’s default content', 'Leave the slot empty'])
+      expect(await dialog.getByRole('radio', { name }).isChecked()).toBe(false);
     expect(await dialog.getByRole('button', { name: 'Turn into slot', exact: true }).isDisabled()).toBe(true);
-    expect(await dialog.locator('#turn-into-slot-placements-note').innerText()).toMatch(/Choose Keep it as the slot’s default content or Leave the slot empty to continue\.$/);
+    expect(await dialog.locator('#turn-into-slot-placements-note').innerText()).toMatch(
+      /Choose Keep it as the slot’s default content or Leave the slot empty to continue\.$/
+    );
   });
 
   it('lets a removal go when other items take the place of the ones it was chosen for, in one change', async () => {
@@ -192,10 +218,13 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
     expect(await dialog.getByRole('button', { name: 'Turn into slot and remove content' }).isEnabled()).toBe(true);
     await page.evaluate(`window.__setProject(${JSON.stringify(replaced).replace(/</g, '\\u003c')})`);
     await expect.poll(() => dialog.getByRole('radio', { name: 'Leave the slot empty' }).isChecked()).toBe(false);
-    for (const name of ['Move it into each placement', 'Keep it as the slot’s default content']) expect(await dialog.getByRole('radio', { name }).isChecked()).toBe(false);
+    for (const name of ['Move it into each placement', 'Keep it as the slot’s default content'])
+      expect(await dialog.getByRole('radio', { name }).isChecked()).toBe(false);
     const confirm = dialog.getByRole('button', { name: 'Turn into slot', exact: true });
     expect(await confirm.isDisabled()).toBe(true);
-    expect(await dialog.locator('#turn-into-slot-next').innerText()).toBe('Choose Move it into each placement, Keep it as the slot’s default content, or Leave the slot empty to continue.');
+    expect(await dialog.locator('#turn-into-slot-next').innerText()).toBe(
+      'Choose Move it into each placement, Keep it as the slot’s default content, or Leave the slot empty to continue.'
+    );
     expect(await confirm.getAttribute('aria-describedby')).toBe('turn-into-slot-next');
   });
 });

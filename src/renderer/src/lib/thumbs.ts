@@ -7,7 +7,12 @@ import type { AssetRecord } from '@shared/types';
  * unmeasured size gets the original. Used for browsing only, never for the canvas or the exported site.
  * `failed` lists copies that did not load (one missing from the folder); the next larger one is tried, then the original.
  */
-export function previewFile(a: Pick<AssetRecord, 'file' | 'width' | 'variants'>, cssWidth: number, dpr: number, failed?: ReadonlySet<string>): string {
+export function previewFile(
+  a: Pick<AssetRecord, 'file' | 'width' | 'variants'>,
+  cssWidth: number,
+  dpr: number,
+  failed?: ReadonlySet<string>
+): string {
   const variants = (a.variants ?? []).filter((v) => !failed?.has(v.file));
   if (!variants.length || !(cssWidth > 0)) return a.file;
   const need = Math.ceil(cssWidth * (dpr > 0 ? dpr : 1));

@@ -4,7 +4,17 @@
  * title or no address their player can play. All of it is advice: none of it stops a save.
  */
 import { describe, expect, it } from 'vitest';
-import type { ComponentDefinition, ElementNode, GraphNode, InstanceNode, LinkNode, PageDoc, ProjectState, RepeatNode, TextNode } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementNode,
+  GraphNode,
+  InstanceNode,
+  LinkNode,
+  PageDoc,
+  ProjectState,
+  RepeatNode,
+  TextNode
+} from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
@@ -14,7 +24,15 @@ import { destinationForDiagnostic, destinationLabel } from '../../src/renderer/s
 
 const fresh = () => createStarterState('business', 'Harbour', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
-const CODES = new Set(['COLOR_CONTRAST_LOW', 'HTML_ID_DUPLICATE', 'EMPTY_HEADING', 'LINK_NAME_MISSING', 'BUTTON_NAME_MISSING', 'VIDEO_TITLE_MISSING', 'VIDEO_URL_UNSUPPORTED']);
+const CODES = new Set([
+  'COLOR_CONTRAST_LOW',
+  'HTML_ID_DUPLICATE',
+  'EMPTY_HEADING',
+  'LINK_NAME_MISSING',
+  'BUTTON_NAME_MISSING',
+  'VIDEO_TITLE_MISSING',
+  'VIDEO_URL_UNSUPPORTED'
+]);
 const advice = (s: ProjectState, code?: string) => validateState(s).filter((d) => (code ? d.code === code : CODES.has(d.code)));
 
 /** Adds `nodes` to the end of the Home page, the first of them as a top-level element. */
@@ -47,9 +65,28 @@ function design(s: ProjectState, id: string, nodes: GraphNode[], extra: Partial<
   return def;
 }
 
-const text = (id: string, tag: TextNode['tag'], words: string, extra: Partial<TextNode> = {}): TextNode => ({ id, kind: 'text', tag, text: words, ...extra });
-const link = (id: string, extra: Partial<LinkNode> = {}): LinkNode => ({ id, kind: 'link', link: { type: 'url', target: 'https://example.com/' }, label: '', appearance: 'link', ...extra });
-const box = (id: string, children: string[], extra: Partial<ElementNode> = {}): ElementNode => ({ id, kind: 'element', tag: 'div', children, ...extra });
+const text = (id: string, tag: TextNode['tag'], words: string, extra: Partial<TextNode> = {}): TextNode => ({
+  id,
+  kind: 'text',
+  tag,
+  text: words,
+  ...extra
+});
+const link = (id: string, extra: Partial<LinkNode> = {}): LinkNode => ({
+  id,
+  kind: 'link',
+  link: { type: 'url', target: 'https://example.com/' },
+  label: '',
+  appearance: 'link',
+  ...extra
+});
+const box = (id: string, children: string[], extra: Partial<ElementNode> = {}): ElementNode => ({
+  id,
+  kind: 'element',
+  tag: 'div',
+  children,
+  ...extra
+});
 
 describe('the site palette', () => {
   it('reports a theme pair below WCAG 2.2 AA in the site colors, leading to Colors at the text color', () => {
@@ -58,7 +95,10 @@ describe('the site palette', () => {
     s.tokens.overrides['color.brand'] = '#ffffff';
     const found = advice(s, 'COLOR_CONTRAST_LOW');
     const button = found.find((d) => d.site === 'contrast:light:button')!;
-    expect(button).toMatchObject({ severity: 'warning', message: expect.stringMatching(/^Site colors: Button text has a contrast of 1\.00:1, below the 4\.5:1/) });
+    expect(button).toMatchObject({
+      severity: 'warning',
+      message: expect.stringMatching(/^Site colors: Button text has a contrast of 1\.00:1, below the 4\.5:1/)
+    });
     expect(button.owner).toBeUndefined();
     expect(destinationForDiagnostic(s, button)).toEqual({ kind: 'colors', scheme: 'light', token: 'color.on-brand' });
     expect(destinationLabel({ kind: 'colors', scheme: 'light' })).toBe('Go to Colors');
@@ -126,31 +166,58 @@ describe('HTML ids rendered twice on a page', () => {
     expect(s.site.pageOrder.length).toBeGreaterThan(1);
     const found = advice(s, 'HTML_ID_DUPLICATE');
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ owner: { kind: 'shell', id: 'header' }, nodeId: 'h2', message: expect.stringMatching(/^Header: 2 elements in the shared header/) });
+    expect(found[0]).toMatchObject({
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: 'h2',
+      message: expect.stringMatching(/^Header: 2 elements in the shared header/)
+    });
   });
 
   it('counts an id inside a collection loop once per entry it shows', () => {
     const s = applyOperations(fresh(), [
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { role: { type: 'string', label: 'Role' } }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
     ]).state;
     const loop: RepeatNode = { id: 'loop', kind: 'repeat', list: { $query: { collectionId: 'team' } }, children: ['row'] };
     addToHome(s, box('wrap', ['loop']), loop, box('row', [], { anchor: 'member' }));
     // One entry renders the id once.
     expect(advice(s, 'HTML_ID_DUPLICATE')).toEqual([]);
-    const two = applyOperations(s, [{ type: 'entry.create', collectionId: 'team', entryId: 'en_okafor', title: 'Ben Okafor', draft: false, values: { role: 'Engineer' } }]).state;
+    const two = applyOperations(s, [
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_okafor', title: 'Ben Okafor', draft: false, values: { role: 'Engineer' } }
+    ]).state;
     expect(advice(two, 'HTML_ID_DUPLICATE')).toEqual([expect.objectContaining({ nodeId: 'row', site: 'id:member' })]);
   });
 
   it('counts an element given the id of the layout’s main content', () => {
     const s = fresh();
     addToHome(s, box('a1', [], { anchor: 'main' }));
-    expect(advice(s, 'HTML_ID_DUPLICATE')).toEqual([expect.objectContaining({ nodeId: 'a1', message: expect.stringMatching(/2 elements on the page and in the page’s layout \(its main content\) have the ID “main”/) })]);
+    expect(advice(s, 'HTML_ID_DUPLICATE')).toEqual([
+      expect.objectContaining({
+        nodeId: 'a1',
+        message: expect.stringMatching(/2 elements on the page and in the page’s layout \(its main content\) have the ID “main”/)
+      })
+    ]);
   });
 
   it('leaves out an id in a loop that a condition shows row by row', () => {
     const s = applyOperations(fresh(), [
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { role: { type: 'string', label: 'Role' } }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_okafor', title: 'Ben Okafor', draft: false, values: { role: '' } }
     ]).state;
@@ -161,7 +228,15 @@ describe('HTML ids rendered twice on a page', () => {
 
   it('reads a damaged loop whose row holds itself without hanging', () => {
     const s = applyOperations(fresh(), [
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { role: { type: 'string', label: 'Role' } }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
     ]).state;
     const loop: RepeatNode = { id: 'loop', kind: 'repeat', list: { $query: { collectionId: 'team' } }, children: ['row'] };
@@ -185,7 +260,14 @@ describe('HTML ids rendered twice on a page', () => {
       properties: {},
       parts: {},
       slots: { content: { label: 'Content' } },
-      tree: { rootIds: ['root'], nodes: { root: box('root', ['a', 'b']), a: { id: 'a', kind: 'slot', slot: 'content' }, b: { id: 'b', kind: 'slot', slot: 'content' } } }
+      tree: {
+        rootIds: ['root'],
+        nodes: {
+          root: box('root', ['a', 'b']),
+          a: { id: 'a', kind: 'slot', slot: 'content' },
+          b: { id: 'b', kind: 'slot', slot: 'content' }
+        }
+      }
     } as ComponentDefinition;
     s.components[def.id] = def;
     const inst: InstanceNode = { ...makeInstance(def, {}), slots: { content: ['inner'] } };
@@ -196,7 +278,12 @@ describe('HTML ids rendered twice on a page', () => {
   it('counts an id code writes out literally in its markup, but not one in its script', () => {
     const s = fresh();
     const header = s.site.shell.header;
-    const placed = Object.values(header.nodes).find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.kind === 'code' && /id="so-site-nav"/.test(s.components[n.definitionId].source ?? ''));
+    const placed = Object.values(header.nodes).find(
+      (n): n is InstanceNode =>
+        n.kind === 'instance' &&
+        s.components[n.definitionId]?.kind === 'code' &&
+        /id="so-site-nav"/.test(s.components[n.definitionId].source ?? '')
+    );
     expect(placed).toBeDefined();
     // The page carries an id the header's menu already has.
     addToHome(s, box('a1', [], { anchor: 'so-site-nav' }));
@@ -216,7 +303,12 @@ describe('headings with no words', () => {
     const found = advice(s, 'EMPTY_HEADING');
     expect(found).toHaveLength(1);
     const [d] = found;
-    expect(d).toMatchObject({ severity: 'warning', owner: { kind: 'page', id: page.id }, nodeId: 't1', message: `${page.title}: a Heading 2 has no words, so screen readers announce an empty heading. Give it its words, or remove it.` });
+    expect(d).toMatchObject({
+      severity: 'warning',
+      owner: { kind: 'page', id: page.id },
+      nodeId: 't1',
+      message: `${page.title}: a Heading 2 has no words, so screen readers announce an empty heading. Give it its words, or remove it.`
+    });
     // Not a heading outline finding: its row selects the element rather than opening the outline.
     expect(d.code.startsWith('HEADING_')).toBe(false);
     (page.nodes.t1 as TextNode).text = 'Our team';
@@ -229,7 +321,13 @@ describe('headings with no words', () => {
     header.nodes.t1 = text('t1', 'h3', '   ');
     header.rootIds.push('t1');
     addToHome(s, text('p1', 'p', ''));
-    expect(advice(s, 'EMPTY_HEADING')).toEqual([expect.objectContaining({ owner: { kind: 'shell', id: 'header' }, nodeId: 't1', message: expect.stringMatching(/^Header: a Heading 3 has no words/) })]);
+    expect(advice(s, 'EMPTY_HEADING')).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: 't1',
+        message: expect.stringMatching(/^Header: a Heading 3 has no words/)
+      })
+    ]);
     // No page shows the header, and the site has no collection pages: no visitor meets it.
     for (const id of s.site.pageOrder) s.pages[id].showHeader = false;
     expect(advice(s, 'EMPTY_HEADING')).toEqual([]);
@@ -241,7 +339,12 @@ describe('links, buttons and cards with no accessible name', () => {
     const s = fresh();
     const page = addToHome(s, link('l1', { icon: 'instagram' }));
     const [d] = advice(s, 'LINK_NAME_MISSING');
-    expect(d).toMatchObject({ severity: 'warning', owner: { kind: 'page', id: page.id }, nodeId: 'l1', message: expect.stringMatching(/is a link with no words and no accessible name/) });
+    expect(d).toMatchObject({
+      severity: 'warning',
+      owner: { kind: 'page', id: page.id },
+      nodeId: 'l1',
+      message: expect.stringMatching(/is a link with no words and no accessible name/)
+    });
     (page.nodes.l1 as LinkNode).ariaLabel = 'Harbour on Instagram';
     expect(advice(s, 'LINK_NAME_MISSING')).toEqual([]);
   });
@@ -252,7 +355,11 @@ describe('links, buttons and cards with no accessible name', () => {
     const def = design(
       s,
       'p_more',
-      [box('root', ['btn', 'more']), link('btn', { link: { type: 'none', target: '' }, appearance: 'secondary', stateAction: { state: 'open', op: 'toggle' } }), text('more', 'p', 'Cancel any time', { when: { $state: 'open' } as never })],
+      [
+        box('root', ['btn', 'more']),
+        link('btn', { link: { type: 'none', target: '' }, appearance: 'secondary', stateAction: { state: 'open', op: 'toggle' } }),
+        text('more', 'p', 'Cancel any time', { when: { $state: 'open' } as never })
+      ],
       { state: { open: { type: 'boolean', label: 'Open', initial: false } } as never }
     );
     const inst = makeInstance(def, {});
@@ -281,7 +388,10 @@ describe('links, buttons and cards with no accessible name', () => {
     const card = box('c1', ['c1-img'], { link: { type: 'url', target: 'https://example.com/' } });
     const page = addToHome(s, card, { id: 'c1-img', kind: 'image', image: { assetId: null, alt: '' } });
     const [d] = advice(s, 'LINK_NAME_MISSING');
-    expect(d).toMatchObject({ nodeId: 'c1', message: expect.stringMatching(/links the whole card, but nothing in it names where it goes/) });
+    expect(d).toMatchObject({
+      nodeId: 'c1',
+      message: expect.stringMatching(/links the whole card, but nothing in it names where it goes/)
+    });
     page.nodes['c1-img'] = { id: 'c1-img', kind: 'image', image: { assetId: null, alt: 'The harbour at dawn' } };
     expect(advice(s, 'LINK_NAME_MISSING')).toEqual([]);
     // A decorative picture's description is never said.
@@ -300,9 +410,20 @@ describe('links, buttons and cards with no accessible name', () => {
   it('names a card by slot content whose first copy is hidden and second is shown', () => {
     const s = fresh();
     const card = { type: 'url' as const, target: 'https://example.com/' };
-    const def = design(s, 'p_cards', [box('root', ['hide', 'card']), box('hide', ['a'], { styles: { base: { hidden: true } } as never }), { id: 'a', kind: 'slot', slot: 'content' }, box('card', ['b'], { link: card }), { id: 'b', kind: 'slot', slot: 'content' }], {
-      slots: { content: { label: 'Content' } }
-    } as never);
+    const def = design(
+      s,
+      'p_cards',
+      [
+        box('root', ['hide', 'card']),
+        box('hide', ['a'], { styles: { base: { hidden: true } } as never }),
+        { id: 'a', kind: 'slot', slot: 'content' },
+        box('card', ['b'], { link: card }),
+        { id: 'b', kind: 'slot', slot: 'content' }
+      ],
+      {
+        slots: { content: { label: 'Content' } }
+      } as never
+    );
     const inst: InstanceNode = { ...makeInstance(def, {}), slots: { content: ['words'] } };
     addToHome(s, inst, text('words', 'p', 'Read the guide'));
     expect(advice(s, 'LINK_NAME_MISSING')).toEqual([]);
@@ -332,13 +453,25 @@ describe('videos visitors cannot use', () => {
   it('reports a playable video with no title', () => {
     const { s, nodeId } = placeVideo(fresh(), { url: 'https://vimeo.com/76979871', title: '' });
     const [d] = advice(s, 'VIDEO_TITLE_MISSING');
-    expect(d).toMatchObject({ severity: 'warning', nodeId, message: expect.stringMatching(/has no title\. Add a title that says what the video is\. Without one, screen readers announce only “Video from Vimeo”\./) });
+    expect(d).toMatchObject({
+      severity: 'warning',
+      nodeId,
+      message: expect.stringMatching(
+        /has no title\. Add a title that says what the video is\. Without one, screen readers announce only “Video from Vimeo”\./
+      )
+    });
     expect(advice(s, 'VIDEO_URL_UNSUPPORTED')).toEqual([]);
   });
 
   it('reports an address the player cannot play, though the video has a caption', () => {
-    const { s, nodeId } = placeVideo(fresh(), { url: 'https://example.com/clip.html', title: 'Our studio', caption: 'A tour of the studio' });
-    expect(advice(s, 'VIDEO_URL_UNSUPPORTED')).toEqual([expect.objectContaining({ nodeId, message: expect.stringMatching(/has no video its player can play/) })]);
+    const { s, nodeId } = placeVideo(fresh(), {
+      url: 'https://example.com/clip.html',
+      title: 'Our studio',
+      caption: 'A tour of the studio'
+    });
+    expect(advice(s, 'VIDEO_URL_UNSUPPORTED')).toEqual([
+      expect.objectContaining({ nodeId, message: expect.stringMatching(/has no video its player can play/) })
+    ]);
   });
 
   it('says nothing of a titled video, or of one with no address yet', () => {
@@ -373,11 +506,18 @@ describe('the advice as a whole', () => {
 
   it('reads the same from a session cache as afresh, after an edit to the shared header', () => {
     const cache = new ValidationCache();
-    const run = (s: ProjectState) => joinValidation(coreValidation(s, cache), adviceValidation(s, cache)).filter((d: Diagnostic) => CODES.has(d.code)).map(diagnosticKey);
+    const run = (s: ProjectState) =>
+      joinValidation(coreValidation(s, cache), adviceValidation(s, cache))
+        .filter((d: Diagnostic) => CODES.has(d.code))
+        .map(diagnosticKey);
     const s0 = fresh();
     addToHome(s0, box('a1', [], { anchor: 'top-bar' }));
     expect(run(s0)).toEqual([]);
-    const header = { ...s0.site.shell.header, nodes: { ...s0.site.shell.header.nodes, h1: box('h1', [], { anchor: 'top-bar' }) }, rootIds: [...s0.site.shell.header.rootIds, 'h1'] };
+    const header = {
+      ...s0.site.shell.header,
+      nodes: { ...s0.site.shell.header.nodes, h1: box('h1', [], { anchor: 'top-bar' }) },
+      rootIds: [...s0.site.shell.header.rootIds, 'h1']
+    };
     const s1 = { ...s0, site: { ...s0.site, shell: { ...s0.site.shell, header } } };
     expect(run(s1)).toEqual(advice(s1).map(diagnosticKey));
     expect(run(s1)).toHaveLength(1);
@@ -387,10 +527,24 @@ describe('the advice as a whole', () => {
 describe('collection layouts (#2195)', () => {
   function withLayouts() {
     const s = applyOperations(fresh(), [
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: true, archive: true }, fields: { role: { type: 'string', label: 'Role' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: true, archive: true },
+        fields: { role: { type: 'string', label: 'Role' } }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
     ]).state;
-    const nodes = [box('lay', ['nolabel', 'empty', 'dupA', 'dupB']), link('nolabel'), text('empty', 'h2', ''), box('dupA', [], { anchor: 'same' }), box('dupB', [], { anchor: 'same' })];
+    const nodes = [
+      box('lay', ['nolabel', 'empty', 'dupA', 'dupB']),
+      link('nolabel'),
+      text('empty', 'h2', ''),
+      box('dupA', [], { anchor: 'same' }),
+      box('dupB', [], { anchor: 'same' })
+    ];
     const tree = () => ({ rootIds: ['lay'], nodes: Object.fromEntries(nodes.map((n) => [n.id, structuredClone(n)])) });
     s.collections.team.settings.template = tree() as never;
     s.collections.team.settings.archiveTemplate = tree() as never;
@@ -417,7 +571,15 @@ describe('collection layouts (#2195)', () => {
 describe('collection layouts and the shared parts (#2195)', () => {
   it('says a clash inside the shared header once, however many layouts show it, and leads to the layout element', () => {
     const s = applyOperations(fresh(), [
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: true, archive: true }, fields: { role: { type: 'string', label: 'Role' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: true, archive: true },
+        fields: { role: { type: 'string', label: 'Role' } }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
     ]).state;
     const header = s.site.shell.header;

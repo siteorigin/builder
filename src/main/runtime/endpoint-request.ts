@@ -12,13 +12,31 @@ import { LIVE_GUEST_HEADER } from '../../runtime/policy';
 
 export type { EndpointRequest, EndpointResponse };
 
-export const ENDPOINT_REQUEST_LIMITS = { timeoutMs: 30_000, maxResponseBytes: 1024 * 1024, maxRequestBytes: 1024 * 1024, maxHeaders: 40, maxHeaderBytes: 8 * 1024 };
+export const ENDPOINT_REQUEST_LIMITS = {
+  timeoutMs: 30_000,
+  maxResponseBytes: 1024 * 1024,
+  maxRequestBytes: 1024 * 1024,
+  maxHeaders: 40,
+  maxHeaderBytes: 8 * 1024
+};
 
 /**
  * First parts of an address that are Vite's or the project's own files and folders, which the dev server would serve
  * from the project folder, never the site's: the tester asks none of them, however the part is spelled or escaped.
  */
-const PROJECT_ENTRIES = new Set(['node_modules', 'src', 'siteorigin', 'siteorigin.project.json', 'package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', 'jsconfig.json', 'tsconfig.json']);
+const PROJECT_ENTRIES = new Set([
+  'node_modules',
+  'src',
+  'siteorigin',
+  'siteorigin.project.json',
+  'package.json',
+  'package-lock.json',
+  'vite.config.js',
+  'vite.config.ts',
+  'svelte.config.js',
+  'jsconfig.json',
+  'tsconfig.json'
+]);
 function notSite(path: string): boolean {
   let first: string;
   try {
@@ -30,7 +48,21 @@ function notSite(path: string): boolean {
 }
 
 /** Headers the request's own transport sets, or the app does: never the author's to send. */
-const TRANSPORT_HEADERS = new Set(['host', 'origin', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade', 'expect', 'te', 'trailer', 'proxy-authorization', 'proxy-connection', LIVE_GUEST_HEADER]);
+const TRANSPORT_HEADERS = new Set([
+  'host',
+  'origin',
+  'connection',
+  'content-length',
+  'transfer-encoding',
+  'keep-alive',
+  'upgrade',
+  'expect',
+  'te',
+  'trailer',
+  'proxy-authorization',
+  'proxy-connection',
+  LIVE_GUEST_HEADER
+]);
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
 
@@ -38,22 +70,28 @@ const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
 export function endpointRequestProblem(req: EndpointRequest): string | null {
   if (!req || typeof req !== 'object') return 'Nothing to send.';
   if (!(ENDPOINT_METHODS as readonly string[]).includes(req.method)) return 'Choose a request method.';
-  if (typeof req.path !== 'string' || !isPreviewTarget(req.path) || notSite(req.path)) return 'Enter an address in the site, starting with /, such as /api/search?q=chairs.';
+  if (typeof req.path !== 'string' || !isPreviewTarget(req.path) || notSite(req.path))
+    return 'Enter an address in the site, starting with /, such as /api/search?q=chairs.';
   const headers = req.headers ?? [];
-  if (!Array.isArray(headers) || headers.length > ENDPOINT_REQUEST_LIMITS.maxHeaders) return `A request can have at most ${ENDPOINT_REQUEST_LIMITS.maxHeaders} headers.`;
+  if (!Array.isArray(headers) || headers.length > ENDPOINT_REQUEST_LIMITS.maxHeaders)
+    return `A request can have at most ${ENDPOINT_REQUEST_LIMITS.maxHeaders} headers.`;
   let size = 0;
   for (const h of headers) {
-    if (!Array.isArray(h) || h.length !== 2 || typeof h[0] !== 'string' || typeof h[1] !== 'string') return 'Each header needs a name and a value.';
+    if (!Array.isArray(h) || h.length !== 2 || typeof h[0] !== 'string' || typeof h[1] !== 'string')
+      return 'Each header needs a name and a value.';
     const [name, value] = h;
     if (!HEADER_NAME.test(name)) return `“${name.slice(0, 40)}” cannot be a header’s name.`;
-    if (TRANSPORT_HEADERS.has(name.toLowerCase()) || name.toLowerCase().startsWith('proxy-')) return `The ${name} header is set for the request: leave it out.`;
+    if (TRANSPORT_HEADERS.has(name.toLowerCase()) || name.toLowerCase().startsWith('proxy-'))
+      return `The ${name} header is set for the request: leave it out.`;
     if (!HEADER_VALUE.test(value)) return `The ${name} header’s value cannot have line breaks or control characters.`;
     size += name.length + value.length;
   }
   if (size > ENDPOINT_REQUEST_LIMITS.maxHeaderBytes) return 'The request’s headers are too long.';
   if (req.body !== undefined && typeof req.body !== 'string') return 'The body must be text.';
-  if (req.body && (req.method === 'GET' || req.method === 'HEAD')) return `A ${req.method} request has no body: choose POST, PUT or PATCH to send one.`;
-  if (req.body && Buffer.byteLength(req.body) > ENDPOINT_REQUEST_LIMITS.maxRequestBytes) return 'The body is too large to send from here (over 1 MB).';
+  if (req.body && (req.method === 'GET' || req.method === 'HEAD'))
+    return `A ${req.method} request has no body: choose POST, PUT or PATCH to send one.`;
+  if (req.body && Buffer.byteLength(req.body) > ENDPOINT_REQUEST_LIMITS.maxRequestBytes)
+    return 'The body is too large to send from here (over 1 MB).';
   return null;
 }
 
@@ -89,10 +127,15 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, max: number):
  * Send `req` to the preview server at `origin` (`http://127.0.0.1:<port>`), and say what came back. `signal` calls it
  * off (a newer request, the panel closed, the project closed); the time limit gives it up.
  */
-export async function sendEndpointRequest(origin: string, req: EndpointRequest, opts: { signal?: AbortSignal; fetch?: typeof fetch; now?: () => number } = {}): Promise<EndpointResponse> {
+export async function sendEndpointRequest(
+  origin: string,
+  req: EndpointRequest,
+  opts: { signal?: AbortSignal; fetch?: typeof fetch; now?: () => number } = {}
+): Promise<EndpointResponse> {
   const problem = endpointRequestProblem(req);
   if (problem) return { ok: false, message: problem };
-  if (!/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin)) return { ok: false, message: 'The preview is not running, so there is nothing to send the request to.' };
+  if (!/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin))
+    return { ok: false, message: 'The preview is not running, so there is nothing to send the request to.' };
   const now = opts.now ?? (() => performance.now());
   const signals = [AbortSignal.timeout(ENDPOINT_REQUEST_LIMITS.timeoutMs), ...(opts.signal ? [opts.signal] : [])];
   const signal = AbortSignal.any(signals);
@@ -102,12 +145,34 @@ export async function sendEndpointRequest(origin: string, req: EndpointRequest, 
   headers.set('origin', origin);
   const started = now();
   try {
-    const res = await (opts.fetch ?? fetch)(`${origin}${req.path}`, { method: req.method, headers, body: req.body && req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined, redirect: 'manual', signal, cache: 'no-store' });
-    const { bytes, truncated } = req.method === 'HEAD' ? { bytes: Buffer.alloc(0), truncated: false } : await readCapped(res.body, ENDPOINT_REQUEST_LIMITS.maxResponseBytes);
-    return { ok: true, status: res.status, statusText: res.statusText, headers: [...res.headers.entries()], body: bytes.toString('utf8'), truncated, ms: Math.max(0, Math.round(now() - started)) };
+    const res = await (opts.fetch ?? fetch)(`${origin}${req.path}`, {
+      method: req.method,
+      headers,
+      body: req.body && req.method !== 'GET' && req.method !== 'HEAD' ? req.body : undefined,
+      redirect: 'manual',
+      signal,
+      cache: 'no-store'
+    });
+    const { bytes, truncated } =
+      req.method === 'HEAD'
+        ? { bytes: Buffer.alloc(0), truncated: false }
+        : await readCapped(res.body, ENDPOINT_REQUEST_LIMITS.maxResponseBytes);
+    return {
+      ok: true,
+      status: res.status,
+      statusText: res.statusText,
+      headers: [...res.headers.entries()],
+      body: bytes.toString('utf8'),
+      truncated,
+      ms: Math.max(0, Math.round(now() - started))
+    };
   } catch (e) {
     if (opts.signal?.aborted) return { ok: false, message: 'The request was stopped.' };
-    if (signal.aborted) return { ok: false, message: `No answer came within ${ENDPOINT_REQUEST_LIMITS.timeoutMs / 1000} seconds, so the request was given up.` };
+    if (signal.aborted)
+      return {
+        ok: false,
+        message: `No answer came within ${ENDPOINT_REQUEST_LIMITS.timeoutMs / 1000} seconds, so the request was given up.`
+      };
     return { ok: false, message: `The request could not be sent: ${e instanceof Error ? e.message : String(e)}` };
   }
 }

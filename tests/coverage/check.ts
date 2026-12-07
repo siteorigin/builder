@@ -43,7 +43,11 @@ export function declaredSteps(path: string, text: string): string[] {
   const out: string[] = [];
   const visit = (n: ts.Node) => {
     if (ts.isCallExpression(n)) {
-      const callee = ts.isIdentifier(n.expression) ? n.expression.text : ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression) ? n.expression.expression.text : '';
+      const callee = ts.isIdentifier(n.expression)
+        ? n.expression.text
+        : ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression)
+          ? n.expression.expression.text
+          : '';
       const first = n.arguments[0];
       if (['step', 'it', 'test', 'describe'].includes(callee) && first) {
         if (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first)) out.push(first.text);
@@ -72,22 +76,38 @@ export function checkCoverage(input: CoverageInput): string[] {
     if (ids.has(r.id)) problems.push(`${at}: the id is used by another row.`);
     ids.add(r.id);
     if (!input.areas.includes(r.area)) problems.push(`${at}: unknown area "${r.area}".`);
-    for (const [k, v] of [['intent', r.intent], ['start', r.start], ['outcome', r.outcome], ['scenario', r.scenario]] as const) if (!v?.trim()) problems.push(`${at}: it needs ${k === 'outcome' ? 'an' : 'a'} ${k}.`);
+    for (const [k, v] of [
+      ['intent', r.intent],
+      ['start', r.start],
+      ['outcome', r.outcome],
+      ['scenario', r.scenario]
+    ] as const)
+      if (!v?.trim()) problems.push(`${at}: it needs ${k === 'outcome' ? 'an' : 'a'} ${k}.`);
     if (!r.routes.length) problems.push(`${at}: it needs at least one route a person can find.`);
     for (const route of r.routes) {
       const p = prefixOf(route);
       if ((ENFORCED_PREFIXES as readonly string[]).includes(p)) {
-        if (!known.has(route)) problems.push(`${at}: route "${route}" is not an action of the app any more (tests/coverage/surfaces.ts finds no such ${p}). Remove it, or name the action as it is now.`);
+        if (!known.has(route))
+          problems.push(
+            `${at}: route "${route}" is not an action of the app any more (tests/coverage/surfaces.ts finds no such ${p}). Remove it, or name the action as it is now.`
+          );
         routed.add(route);
-      } else if (!(DESCRIBED_PREFIXES as readonly string[]).includes(p) || !route.slice(p.length + 1).trim()) problems.push(`${at}: route "${route}" starts with one of ${[...ENFORCED_PREFIXES, ...DESCRIBED_PREFIXES].map((x) => `${x}:`).join(' ')}.`);
+      } else if (!(DESCRIBED_PREFIXES as readonly string[]).includes(p) || !route.slice(p.length + 1).trim())
+        problems.push(
+          `${at}: route "${route}" starts with one of ${[...ENFORCED_PREFIXES, ...DESCRIBED_PREFIXES].map((x) => `${x}:`).join(' ')}.`
+        );
     }
     // An owned gap stands for a missing proof.
     if (!r.proof.length && !r.gaps?.length) problems.push(`${at}: it has neither a proof nor a gap with its owner.`);
     // A row proven only by screen captures still needs an owned gap: a capture checks no outcome.
-    if (r.proof.length && r.proof.every((p) => p.kind === 'design') && !r.gaps?.length) problems.push(`${at}: its only proofs capture screens; add a proof that checks the outcome, or a gap with its owner.`);
+    if (r.proof.length && r.proof.every((p) => p.kind === 'design') && !r.gaps?.length)
+      problems.push(`${at}: its only proofs capture screens; add a proof that checks the outcome, or a gap with its owner.`);
     for (const p of r.proof) {
       if (BEHAVIOUR.has(p.kind) || p.kind === 'design') linked.add(p.test);
-      if (!PROOF_PLACES[p.kind]?.test(p.test)) problems.push(`${at}: a ${p.kind} proof lives in ${p.kind === 'unit' ? 'tests/unit/*.test.ts' : 'tests/e2e/*.mjs'}, not ${p.test}.`);
+      if (!PROOF_PLACES[p.kind]?.test(p.test))
+        problems.push(
+          `${at}: a ${p.kind} proof lives in ${p.kind === 'unit' ? 'tests/unit/*.test.ts' : 'tests/e2e/*.mjs'}, not ${p.test}.`
+        );
       const text = input.read(p.test);
       if (text === null) {
         problems.push(`${at}: its proof ${p.test} does not exist.`);
@@ -99,14 +119,19 @@ export function checkCoverage(input: CoverageInput): string[] {
         const exact = titles.filter((t) => t === p.step);
         const hits = exact.length ? exact : titles.filter((t) => t.includes(p.step!));
         if (!hits.length) problems.push(`${at}: ${p.test} declares no step "${p.step}".`);
-        else if (hits.length > 1) problems.push(`${at}: "${p.step}" is part of ${hits.length} steps of ${p.test}; name the one that proves it.`);
-      } else if ((p.kind === 'driver' || p.kind === 'e2e') && titles.length) problems.push(`${at}: name the step of ${p.test} that proves it.`);
-      if (p.kind === 'packaged' && !PACKAGED_TESTS.has(p.test)) problems.push(`${at}: ${p.test} does not run the packaged app, so it cannot prove a packaged build.`);
+        else if (hits.length > 1)
+          problems.push(`${at}: "${p.step}" is part of ${hits.length} steps of ${p.test}; name the one that proves it.`);
+      } else if ((p.kind === 'driver' || p.kind === 'e2e') && titles.length)
+        problems.push(`${at}: name the step of ${p.test} that proves it.`);
+      if (p.kind === 'packaged' && !PACKAGED_TESTS.has(p.test))
+        problems.push(`${at}: ${p.test} does not run the packaged app, so it cannot prove a packaged build.`);
     }
-    if (r.builds?.includes('packaged') && !r.proof.some((p) => p.kind === 'packaged')) problems.push(`${at}: it says it is proven on the packaged build, but no packaged test proves it.`);
+    if (r.builds?.includes('packaged') && !r.proof.some((p) => p.kind === 'packaged'))
+      problems.push(`${at}: it says it is proven on the packaged build, but no packaged test proves it.`);
     for (const g of r.gaps ?? []) {
       if (!g.missing?.trim() || !g.owner?.trim()) problems.push(`${at}: each gap says what is missing and who owns it.`);
-      if (g.issue !== undefined && !input.issues[g.issue]) problems.push(`${at}: gap issue #${g.issue} is not one of the open issues listed in GAP_ISSUES.`);
+      if (g.issue !== undefined && !input.issues[g.issue])
+        problems.push(`${at}: gap issue #${g.issue} is not one of the open issues listed in GAP_ISSUES.`);
     }
     if (r.platforms && !r.platforms.length) problems.push(`${at}: leave out platforms rather than listing none.`);
     // A row whose only routes exist on some platforms says so.
@@ -118,7 +143,11 @@ export function checkCoverage(input: CoverageInput): string[] {
       if (beyond.length) problems.push(`${at}: it applies to ${beyond.join(', ')}, where none of its routes exist. List its platforms.`);
     }
   }
-  for (const s of input.surfaces) if (!routed.has(s.key)) problems.push(`No row has the route "${s.key}" (defined at ${s.file}). Add it to the row for what it does, or add a row (tests/coverage/interactions.ts).`);
+  for (const s of input.surfaces)
+    if (!routed.has(s.key))
+      problems.push(
+        `No row has the route "${s.key}" (defined at ${s.file}). Add it to the row for what it does, or add a row (tests/coverage/interactions.ts).`
+      );
   for (const a of input.areas) if (!input.rows.some((r) => r.area === a)) problems.push(`No row covers the area "${a}".`);
   for (const f of input.e2e) if (!linked.has(f)) problems.push(`No row links ${f}: add it as a proof of the rows it proves.`);
   return problems;

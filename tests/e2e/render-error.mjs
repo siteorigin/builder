@@ -37,11 +37,14 @@ const issue = win.locator('.canvas-notice.issue');
 const detail = issue.locator('.issue-detail');
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r;
+    },
+    [operations, label]
+  );
 async function frame() {
   const content = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
   if (!content) throw new Error('the preview frame has no page');
@@ -56,7 +59,12 @@ await win.evaluate(() => {
   });
 });
 /** Long enough for the page to count as working (1.5 s without an error), the sighting Revert works from. */
-const settle = () => eventually(async () => assert.ok(await win.evaluate(() => Date.now() - window.__lastWorkingReport > 1700), 'the preview has had a quiet working interval'), 30000);
+const settle = () =>
+  eventually(
+    async () =>
+      assert.ok(await win.evaluate(() => Date.now() - window.__lastWorkingReport > 1700), 'the preview has had a quiet working interval'),
+    30000
+  );
 
 const s0 = await snapshot();
 const home = s0.state.pages[s0.state.site.homePageId];
@@ -89,7 +97,10 @@ step('loaded afresh, where the page is rendered on the server first, the page st
 const sessionBefore = await inFrame(() => window.name);
 await issue.getByRole('button', { name: 'Try again' }).click();
 await eventually(async () => assert.notEqual(await inFrame(() => window.name), sessionBefore, 'the preview loads again'), 30000);
-await eventually(async () => assert.match(await detail.innerText(), /^Nested value: Cannot read properties of undefined \(reading 'nested'\)/), 30000);
+await eventually(
+  async () => assert.match(await detail.innerText(), /^Nested value: Cannot read properties of undefined \(reading 'nested'\)/),
+  30000
+);
 assert.ok(await sectionsShown(), 'the page opened with its other sections');
 
 step('fixed in its source, the component comes back and the problem clears');
@@ -101,7 +112,10 @@ assert.equal(await inFrame(() => document.querySelectorAll('[data-so-render-erro
 step('a $effect that writes what it reads is reported the same way, and Undo takes it away');
 await settle();
 const loop = await apply([{ type: 'component.createCode', name: 'Looping counter', source: LOOP }], 'Create looping counter');
-await apply([{ type: 'node.insert', owner, parentId: null, index: 1, definitionId: loop.results[0].definitionId }], 'Insert Looping counter');
+await apply(
+  [{ type: 'node.insert', owner, parentId: null, index: 1, definitionId: loop.results[0].definitionId }],
+  'Insert Looping counter'
+);
 await detail.waitFor({ timeout: 30000 });
 assert.match(await detail.innerText(), /^Looping counter: .*(update depth|effect_update_depth_exceeded)/is);
 assert.ok(await sectionsShown(), 'the other sections are still on the page');

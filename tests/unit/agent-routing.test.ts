@@ -4,7 +4,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ChatContext } from '@shared/api';
-import { chooseRoute, offeredTiers, routeFacts, SMALL_ATTACHED_CHARS, SMALL_SELECTIONS, type RouteFacts, type RouteOptions } from '@agent/routing';
+import {
+  chooseRoute,
+  offeredTiers,
+  routeFacts,
+  SMALL_ATTACHED_CHARS,
+  SMALL_SELECTIONS,
+  type RouteFacts,
+  type RouteOptions
+} from '@agent/routing';
 import { PROVIDER_MODELS } from '@agent/models';
 import type { Recipient } from '@shared/turn-model';
 
@@ -13,7 +21,16 @@ const HOSTED: Recipient = { provider: 'siteorigin', model: 'siteorigin-qwen4-35b
 const FRONTIER: Recipient = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
 const ALL: RouteOptions = { local: LOCAL, hosted: HOSTED, frontier: FRONTIER };
 
-const facts = (f: Partial<RouteFacts> = {}): RouteFacts => ({ mode: 'edit', reach: 'page', selections: 0, build: false, code: false, continuesLowerTier: false, attachedChars: 0, ...f });
+const facts = (f: Partial<RouteFacts> = {}): RouteFacts => ({
+  mode: 'edit',
+  reach: 'page',
+  selections: 0,
+  build: false,
+  code: false,
+  continuesLowerTier: false,
+  attachedChars: 0,
+  ...f
+});
 const tiers = (f: Partial<RouteFacts>, options: RouteOptions = ALL) => {
   const r = chooseRoute(facts(f), options);
   return r && { start: r.start.tier, escalate: r.escalate?.tier ?? null, reason: r.reason };
@@ -36,7 +53,11 @@ describe('chooseRoute', () => {
     expect(tiers({ reach: 'site' })).toEqual({ start: 'frontier', escalate: null, reason: 'whole-site' });
     expect(tiers({ build: true })).toEqual({ start: 'frontier', escalate: null, reason: 'build' });
     expect(tiers({ code: true })).toEqual({ start: 'frontier', escalate: null, reason: 'code' });
-    expect(tiers({ reach: 'selection', selections: 1, continuesLowerTier: true })).toEqual({ start: 'frontier', escalate: null, reason: 'continue' });
+    expect(tiers({ reach: 'selection', selections: 1, continuesLowerTier: true })).toEqual({
+      start: 'frontier',
+      escalate: null,
+      reason: 'continue'
+    });
   });
 
   it('keeps complex work on the free tier when no frontier model is offered, with nowhere to escalate', () => {
@@ -44,12 +65,20 @@ describe('chooseRoute', () => {
   });
 
   it('escalates the local model to the free tier when there is no frontier model', () => {
-    expect(tiers({ reach: 'selection', selections: 1 }, { ...ALL, frontier: null })).toEqual({ start: 'local', escalate: 'hosted', reason: 'selection' });
+    expect(tiers({ reach: 'selection', selections: 1 }, { ...ALL, frontier: null })).toEqual({
+      start: 'local',
+      escalate: 'hosted',
+      reason: 'selection'
+    });
   });
 
   it('gives way to the next tier when one is not offered', () => {
     expect(tiers({ reach: 'selection', selections: 1 }, { ...ALL, local: null })).toMatchObject({ start: 'hosted', escalate: 'frontier' });
-    expect(tiers({ reach: 'page' }, { local: null, hosted: null, frontier: FRONTIER })).toEqual({ start: 'frontier', escalate: null, reason: 'page' });
+    expect(tiers({ reach: 'page' }, { local: null, hosted: null, frontier: FRONTIER })).toEqual({
+      start: 'frontier',
+      escalate: null,
+      reason: 'page'
+    });
     expect(chooseRoute(facts(), { local: null, hosted: null, frontier: null })).toBeNull();
   });
 
@@ -61,7 +90,10 @@ describe('chooseRoute', () => {
 
 describe('offeredTiers', () => {
   const FINE_TUNED = [{ match: /builder-2b/, profile: { prompt: 'minimal' as const } }];
-  const on = (local: { model: string | null; server: string | null }, frontier: { provider: 'openai' | 'anthropic' | null; model: unknown; key: boolean }) => offeredTiers({ on: true, local, frontier }, FINE_TUNED);
+  const on = (
+    local: { model: string | null; server: string | null },
+    frontier: { provider: 'openai' | 'anthropic' | null; model: unknown; key: boolean }
+  ) => offeredTiers({ on: true, local, frontier }, FINE_TUNED);
   const here = 'http://127.0.0.1:8080/v1';
   const none = { provider: null, model: null, key: false };
 
@@ -77,43 +109,91 @@ describe('offeredTiers', () => {
   });
 
   it('offers the frontier only when Settings choose one for routing and its provider has a key', () => {
-    expect(on({ model: null, server: null }, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: true }).frontier).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5' });
+    expect(on({ model: null, server: null }, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: true }).frontier).toEqual({
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5'
+    });
     expect(on({ model: null, server: null }, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: false }).frontier).toBeNull();
     expect(on({ model: null, server: null }, { provider: null, model: 'claude-sonnet-5-5', key: true }).frontier).toBeNull();
     // A model that is not text, as a hand-edited file may hold, is the provider's first.
-    expect(on({ model: null, server: null }, { provider: 'openai', model: 7, key: true }).frontier).toEqual({ provider: 'openai', model: PROVIDER_MODELS.openai[0].id });
+    expect(on({ model: null, server: null }, { provider: 'openai', model: 7, key: true }).frontier).toEqual({
+      provider: 'openai',
+      model: PROVIDER_MODELS.openai[0].id
+    });
   });
 
   it('offers the free tier whenever AI is on, and nothing when it is off', () => {
     expect(on({ model: null, server: null }, none).hosted).toMatchObject({ provider: 'siteorigin' });
-    expect(offeredTiers({ on: false, local: { model: 'builder-2b', server: here }, frontier: { provider: 'openai', model: 'x', key: true } }, FINE_TUNED)).toEqual({ local: null, hosted: null, frontier: null });
+    expect(
+      offeredTiers(
+        { on: false, local: { model: 'builder-2b', server: here }, frontier: { provider: 'openai', model: 'x', key: true } },
+        FINE_TUNED
+      )
+    ).toEqual({ local: null, hosted: null, frontier: null });
   });
 });
 
 describe('routeFacts', () => {
-  const ctx = (c: Partial<ChatContext>): ChatContext => ({ pageId: 'p1', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, ...c });
+  const ctx = (c: Partial<ChatContext>): ChatContext => ({
+    pageId: 'p1',
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280,
+    ...c
+  });
   const one = { owner: { kind: 'page' as const, id: 'p1' }, nodeId: 'n1', instancePath: [] };
 
   it('reads how far the request reaches from what the editor sent', () => {
-    expect(routeFacts(ctx({ scope: 'selection', selection: one }), { codeComponent: false, continuesLowerTier: false })).toMatchObject({ reach: 'selection', selections: 1 });
-    expect(routeFacts(ctx({ scope: 'selection', selection: one, additionalSelections: [one, one] }), { codeComponent: false, continuesLowerTier: false })).toMatchObject({ selections: 3 });
+    expect(routeFacts(ctx({ scope: 'selection', selection: one }), { codeComponent: false, continuesLowerTier: false })).toMatchObject({
+      reach: 'selection',
+      selections: 1
+    });
+    expect(
+      routeFacts(ctx({ scope: 'selection', selection: one, additionalSelections: [one, one] }), {
+        codeComponent: false,
+        continuesLowerTier: false
+      })
+    ).toMatchObject({ selections: 3 });
     expect(routeFacts(ctx({ scope: 'page' }), { codeComponent: false, continuesLowerTier: false }).reach).toBe('page');
     expect(routeFacts(ctx({ scope: 'site' }), { codeComponent: false, continuesLowerTier: false }).reach).toBe('site');
     expect(routeFacts(ctx({ seo: { view: 'overview' } }), { codeComponent: false, continuesLowerTier: false }).reach).toBe('site');
-    expect(routeFacts(ctx({ post: { collectionId: 'c', entryId: 'e', title: 'T' } }), { codeComponent: false, continuesLowerTier: false }).reach).toBe('page');
-    expect(routeFacts(ctx({ component: { id: 'd', name: 'Card' } }), { codeComponent: true, continuesLowerTier: false })).toMatchObject({ reach: 'page', code: true });
+    expect(
+      routeFacts(ctx({ post: { collectionId: 'c', entryId: 'e', title: 'T' } }), { codeComponent: false, continuesLowerTier: false }).reach
+    ).toBe('page');
+    expect(routeFacts(ctx({ component: { id: 'd', name: 'Card' } }), { codeComponent: true, continuesLowerTier: false })).toMatchObject({
+      reach: 'page',
+      code: true
+    });
     // Sent before a scope could be chosen: the selection when there is one, else the whole site.
     expect(routeFacts(ctx({ selection: one }), { codeComponent: false, continuesLowerTier: false }).reach).toBe('selection');
     expect(routeFacts(ctx({}), { codeComponent: false, continuesLowerTier: false }).reach).toBe('site');
     // A question with nothing chosen reads the page.
-    expect(routeFacts(ctx({ mode: 'ask' }), { codeComponent: false, continuesLowerTier: false })).toMatchObject({ mode: 'ask', reach: 'page' });
+    expect(routeFacts(ctx({ mode: 'ask' }), { codeComponent: false, continuesLowerTier: false })).toMatchObject({
+      mode: 'ask',
+      reach: 'page'
+    });
   });
 
   it('reads building, attached text and continuation', () => {
     expect(routeFacts(ctx({ task: 'component' }), { codeComponent: false, continuesLowerTier: false }).build).toBe(true);
-    expect(routeFacts(ctx({ task: 'rebuild', rebuild: { definitionId: 'd', name: 'Hero' } }), { codeComponent: false, continuesLowerTier: false }).build).toBe(true);
-    expect(routeFacts(ctx({ textFiles: [{ id: 'tf_1', name: 'a.txt', text: 'abc' }, { id: 'tf_2', name: 'b.txt', text: 'de' }] }), { codeComponent: false, continuesLowerTier: false }).attachedChars).toBe(5);
+    expect(
+      routeFacts(ctx({ task: 'rebuild', rebuild: { definitionId: 'd', name: 'Hero' } }), {
+        codeComponent: false,
+        continuesLowerTier: false
+      }).build
+    ).toBe(true);
+    expect(
+      routeFacts(
+        ctx({
+          textFiles: [
+            { id: 'tf_1', name: 'a.txt', text: 'abc' },
+            { id: 'tf_2', name: 'b.txt', text: 'de' }
+          ]
+        }),
+        { codeComponent: false, continuesLowerTier: false }
+      ).attachedChars
+    ).toBe(5);
     expect(routeFacts(ctx({}), { codeComponent: false, continuesLowerTier: true }).continuesLowerTier).toBe(true);
   });
-
 });

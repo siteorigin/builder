@@ -79,13 +79,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'posts-bulk',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -107,7 +112,12 @@ function blog(): ProjectState {
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_three', title: 'Three', publishedAt: '2026-03-01' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_four', title: 'Four', publishedAt: '2026-02-01', draft: false },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_five', title: 'Five', publishedAt: '2026-01-01' },
-    { type: 'entry.update', collectionId: 'posts', entryId: 'en_four', body: [{ type: 'p', spans: [{ text: 'See ' }, { text: 'five', link: { type: 'entry', target: 'en_five' } }] }] }
+    {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_four',
+      body: [{ type: 'p', spans: [{ text: 'See ' }, { text: 'five', link: { type: 'entry', target: 'en_five' } }] }]
+    }
   );
 }
 
@@ -118,13 +128,23 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
   let page: Page;
   let errors: string[];
 
-  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> => page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [name, arg] as const) as Promise<R>;
+  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> =>
+    page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [
+      name,
+      arg
+    ] as const) as Promise<R>;
   const project = async () => (await so<{ state: ProjectState }>('snapshot')).state;
   async function mount(state: ProjectState, extra: Record<string, unknown> = {}) {
-    await page.evaluate(([state, usage, extra]) => (globalThis as unknown as { mount(s: unknown, u: unknown, e: unknown): void }).mount(state, usage, extra), [state as unknown, assetUsages(state), extra] as const);
+    await page.evaluate(
+      ([state, usage, extra]) => (globalThis as unknown as { mount(s: unknown, u: unknown, e: unknown): void }).mount(state, usage, extra),
+      [state as unknown, assetUsages(state), extra] as const
+    );
   }
   const row = (title: string) => page.getByRole('option', { name: new RegExp(`^${title}\\b`) });
-  const selected = () => page.locator('[role="option"][aria-selected="true"]').evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post));
+  const selected = () =>
+    page
+      .locator('[role="option"][aria-selected="true"]')
+      .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post));
   /** The picked posts' actions, from the bar above the list. */
   async function action(name: string | RegExp) {
     await page.getByTestId('posts-bulk-actions').click();
@@ -147,7 +167,10 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -209,7 +232,9 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     await page.getByRole('menuitem', { name: /Select all 3 shown/ }).click();
     await expect.poll(selected).toEqual(['en_two', 'en_three', 'en_five']);
     await action('Add to next publish');
-    await expect.poll(async () => Object.values((await project()).collections.posts.entries).filter((e) => e.draft !== false).length).toBe(0);
+    await expect
+      .poll(async () => Object.values((await project()).collections.posts.entries).filter((e) => e.draft !== false).length)
+      .toBe(0);
     expect(await so<unknown[]>('batches')).toEqual([
       [
         { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', draft: false },
@@ -221,10 +246,31 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
   });
 
   it.each([
-    ['the next site publish, with no host bound', {}, 'they are included in the next site publish', 'the next time you publish the site', 'in the next site publish'],
+    [
+      'the next site publish, with no host bound',
+      {},
+      'they are included in the next site publish',
+      'the next time you publish the site',
+      'in the next site publish'
+    ],
     [
       'the bound site the next time it is published to (#3068)',
-      { publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } } },
+      {
+        publishStatus: {
+          state: 'changes',
+          by: 'host',
+          host: 'Netlify',
+          site: 'bookshop.netlify.app',
+          address: 'https://bookshop.netlify.app/',
+          hostTarget: {
+            bindingId: 'hb_0123456789abcdef01234567',
+            host: 'Netlify',
+            site: 'bookshop.netlify.app',
+            provider: 'netlify',
+            state: 'changes'
+          }
+        }
+      },
       'they go live the next time you publish to bookshop.netlify.app',
       'the next time you publish to bookshop.netlify.app',
       'in the next publish to bookshop.netlify.app'
@@ -302,15 +348,19 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     await news.click();
     await dialog.getByRole('button', { name: 'Apply' }).click();
     await expect.poll(async () => (await project()).collections.posts.entries.en_two.terms?.categories).toEqual(['news']);
-    expect(await so<unknown[]>('batches')).toEqual([[{ type: 'entry.update', collectionId: 'posts', entryId: 'en_two', terms: { categories: ['news'] } }]]);
+    expect(await so<unknown[]>('batches')).toEqual([
+      [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_two', terms: { categories: ['news'] } }]
+    ]);
     // Now every one is: clearing it takes both out.
     await action(/Categories and tags/);
     await dialog.getByRole('checkbox', { name: 'News' }).click();
     await dialog.getByRole('button', { name: 'Apply' }).click();
-    await expect.poll(async () => {
-      const p = await project();
-      return [p.collections.posts.entries.en_one.terms?.categories ?? [], p.collections.posts.entries.en_two.terms?.categories ?? []];
-    }).toEqual([[], []]);
+    await expect
+      .poll(async () => {
+        const p = await project();
+        return [p.collections.posts.entries.en_one.terms?.categories ?? [], p.collections.posts.entries.en_two.terms?.categories ?? []];
+      })
+      .toEqual([[], []]);
   });
 
   it('a plain click opens the post and lets go of the picked ones', async () => {
@@ -348,7 +398,14 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     await action('Delete 2 posts…');
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
     await expect.poll(() => dialog.textContent()).toContain('Delete 2 posts?');
-    await so('apply', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_three', body: [{ type: 'p', spans: [{ text: 'two', link: { type: 'entry', target: 'en_two' } }] }] }]);
+    await so('apply', [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_three',
+        body: [{ type: 'p', spans: [{ text: 'two', link: { type: 'entry', target: 'en_two' } }] }]
+      }
+    ]);
     await dialog.getByRole('button', { name: 'Delete 2 posts' }).click();
     await expect.poll(async () => (await so<string[]>('toasts')).join(' ')).toContain('changed meanwhile, so none was deleted');
     expect(Object.keys((await project()).collections.posts.entries)).toHaveLength(5);
@@ -360,7 +417,16 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     await row('Five').click({ modifiers: ['Meta'] });
     await row('Five').click({ button: 'right' });
     const menu = page.getByRole('menu');
-    await expect.poll(() => menu.getByRole('menuitem').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Delete 2 posts…'), expect.stringContaining('Delete post…'), expect.stringContaining('Duplicate as draft'), expect.stringContaining('Deselect post')]));
+    await expect
+      .poll(() => menu.getByRole('menuitem').allTextContents())
+      .toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('Delete 2 posts…'),
+          expect.stringContaining('Delete post…'),
+          expect.stringContaining('Duplicate as draft'),
+          expect.stringContaining('Deselect post')
+        ])
+      );
     await menu.getByRole('menuitem', { name: /Deselect post/ }).click();
     await expect.poll(selected).toEqual(['en_four']);
   });
@@ -416,16 +482,34 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     s.collections.posts.entries.en_three.terms = { tags: ['kilns'] };
     await mount(s);
     const filter = page.getByRole('combobox', { name: 'Filter by categories and tags' });
-    expect(await filter.locator('optgroup').evaluateAll((els) => els.map((e) => [(e as unknown as { label: string }).label, (e as unknown as { textContent: string }).textContent]))).toEqual([
+    expect(
+      await filter
+        .locator('optgroup')
+        .evaluateAll((els) =>
+          els.map((e) => [(e as unknown as { label: string }).label, (e as unknown as { textContent: string }).textContent])
+        )
+    ).toEqual([
       ['Categories', 'News'],
       ['Tags', 'Kilns']
     ]);
     await filter.selectOption({ label: 'Kilns' });
-    await expect.poll(() => page.locator('[role="option"]').evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post))).toEqual(['en_three']);
+    await expect
+      .poll(() =>
+        page
+          .locator('[role="option"]')
+          .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post))
+      )
+      .toEqual(['en_three']);
     await filter.selectOption({ label: 'All categories and tags' });
     // A post found by its own text says so, with the words around them.
     await page.getByLabel('Find a post by its words, groupings or fields').fill('see five');
-    await expect.poll(() => page.locator('[role="option"]').evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post))).toEqual(['en_four']);
+    await expect
+      .poll(() =>
+        page
+          .locator('[role="option"]')
+          .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post))
+      )
+      .toEqual(['en_four']);
     expect(await row('Four').getAttribute('aria-description')).toContain('Text: See five');
     expect(await row('Four').locator('.post-found').textContent()).toBe('See five');
   });

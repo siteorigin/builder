@@ -75,11 +75,14 @@ export function rebuildRefusal(def: ComponentDefinition): string | null {
     return `${name} is the site’s shared ${part}, which every page shows. Make it my own builds a section of your own.`;
   }
   const props = Object.values(def.properties ?? {});
-  if (def.category === 'commerce' || props.some((p) => p.type === 'shopify')) return `${name} shows the store’s live products, prices and cart, which a design of your own can’t reproduce.`;
+  if (def.category === 'commerce' || props.some((p) => p.type === 'shopify'))
+    return `${name} shows the store’s live products, prices and cart, which a design of your own can’t reproduce.`;
   if (isFormDefinition(def)) return `${name} sends what visitors type through the form’s service, which a design of your own can’t do.`;
   if (def.insertAs === 'element') return `${name} is a block used inside sections. Make it my own rebuilds whole sections.`;
-  if (props.some((p) => p.type === 'list' && (p.feed !== undefined || p.pageTeaser !== undefined))) return `${name} lists the site’s pages or posts as they change, which a design of your own can’t do.`;
-  if (props.some((p) => p.type === 'video' || p.type === 'audio')) return `${name} plays a video or recording in its own player, which a design of your own can’t reproduce.`;
+  if (props.some((p) => p.type === 'list' && (p.feed !== undefined || p.pageTeaser !== undefined)))
+    return `${name} lists the site’s pages or posts as they change, which a design of your own can’t do.`;
+  if (props.some((p) => p.type === 'video' || p.type === 'audio'))
+    return `${name} plays a video or recording in its own player, which a design of your own can’t reproduce.`;
   const pack = def.provenance?.pack;
   const reviewed = !!pack && REVIEWED_PACKS.includes(pack);
   if (reviewed && Object.hasOwn(REVIEWED, def.componentId)) return `${name} ${REVIEWED[def.componentId]}`;
@@ -92,6 +95,14 @@ export function rebuildRefusal(def: ComponentDefinition): string | null {
  * or another install of it (`placed`, the definition the node names). A rebuild is the design, never the original
  * wrapped in a section of its own.
  */
-export function placesOriginal(source: Pick<ComponentDefinition, 'id' | 'componentId'>, node: { definitionId?: string; componentId?: string }, placed: Pick<ComponentDefinition, 'componentId' | 'owner'> | undefined): boolean {
-  return node.definitionId === source.id || node.componentId === source.componentId || (placed?.owner === 'theme' && placed.componentId === source.componentId);
+export function placesOriginal(
+  source: Pick<ComponentDefinition, 'id' | 'componentId'>,
+  node: { definitionId?: string; componentId?: string },
+  placed: Pick<ComponentDefinition, 'componentId' | 'owner'> | undefined
+): boolean {
+  return (
+    node.definitionId === source.id ||
+    node.componentId === source.componentId ||
+    (placed?.owner === 'theme' && placed.componentId === source.componentId)
+  );
 }

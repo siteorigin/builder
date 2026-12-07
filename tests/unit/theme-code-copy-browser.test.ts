@@ -73,13 +73,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'theme-code-copy',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -95,15 +100,26 @@ function project() {
   const start = createStarterState('business', 'Copies', false);
   const owner = { kind: 'page' as const, id: start.site.homePageId };
   const home = start.pages[owner.id];
-  const first = home.rootIds.map((id) => home.nodes[id]).find((n): n is InstanceNode => n.kind === 'instance' && start.components[n.definitionId]?.owner === 'theme' && start.components[n.definitionId]?.kind === 'code' && start.components[n.definitionId]?.category !== 'shell')!;
+  const first = home.rootIds
+    .map((id) => home.nodes[id])
+    .find(
+      (n): n is InstanceNode =>
+        n.kind === 'instance' &&
+        start.components[n.definitionId]?.owner === 'theme' &&
+        start.components[n.definitionId]?.kind === 'code' &&
+        start.components[n.definitionId]?.category !== 'shell'
+    )!;
   const s: ProjectState = applyOperations(start, [
     { type: 'node.duplicate', owner, nodeId: first.id },
     { type: 'node.duplicate', owner, nodeId: first.id }
   ]).state;
   const definitionId = first.definitionId;
-  const placements = () => Object.values(s.pages[owner.id].nodes).filter((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === definitionId);
+  const placements = () =>
+    Object.values(s.pages[owner.id].nodes).filter((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === definitionId);
   // A section of the theme the starter never placed: in Insert, not in the project.
-  const unplaced = getTheme(s.site.themeId).components.find((d) => d.kind === 'code' && d.category !== 'shell' && !Object.hasOwn(s.components, d.id))!;
+  const unplaced = getTheme(s.site.themeId).components.find(
+    (d) => d.kind === 'code' && d.category !== 'shell' && !Object.hasOwn(s.components, d.id)
+  )!;
   return { s, owner, node: first, definitionId, name: s.components[definitionId].name, count: placements().length, unplaced };
 }
 
@@ -132,7 +148,10 @@ describe.skipIf(!browserInstalled)('an editable copy of a theme code component (
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -145,20 +164,36 @@ describe.skipIf(!browserInstalled)('an editable copy of a theme code component (
   type View = { modal: { kind: string; definitionId?: string; focus?: string } | null; state: ProjectState };
   const view = () => page.evaluate(() => (globalThis as unknown as { view: () => View }).view());
   const show = (patch: Record<string, unknown>, panel: 'inspect' | 'insert' = 'inspect', developerMode = true) =>
-    page.evaluate(([state, p, panelName]) => (globalThis as unknown as { show: (s: unknown, p: unknown, n: string) => void }).show(state, p, panelName), [s, { settings: { developerMode }, ...patch }, panel] as const);
-  const homeUses = (st: ProjectState, id: string) => Object.values(st.pages[owner.id].nodes).filter((n) => n.kind === 'instance' && n.definitionId === id).map((n) => n.id);
+    page.evaluate(
+      ([state, p, panelName]) => (globalThis as unknown as { show: (s: unknown, p: unknown, n: string) => void }).show(state, p, panelName),
+      [s, { settings: { developerMode }, ...patch }, panel] as const
+    );
+  const homeUses = (st: ProjectState, id: string) =>
+    Object.values(st.pages[owner.id].nodes)
+      .filter((n) => n.kind === 'instance' && n.definitionId === id)
+      .map((n) => n.id);
 
   it('offers a copy for this placement and one for every placement in the Inspector while Developer mode is off', async () => {
     await show({ selection }, 'inspect', false);
     const actions = page.locator('#dock-panel-inspect');
-    await actions.locator('.section-head', { hasText: /^Component/ }).first().click();
+    await actions
+      .locator('.section-head', { hasText: /^Component/ })
+      .first()
+      .click();
     const all = actions.getByRole('button', { name: `Switch all ${count} to a copy…` });
     await expect.poll(() => all.count()).toBe(1);
     // A copy made from a placement switches it: a copy that moves nothing is made from Insert, not offered here.
     expect(await actions.getByRole('button', { name: /Duplicate component…|Make an editable copy…/ }).count()).toBe(0);
     await all.click();
     expect((await view()).modal).toMatchObject({ kind: 'edit-definition', ref: selection });
-    await expect.poll(() => page.getByRole('dialog').getByText(/which needs Developer mode\.$/).count()).toBe(1);
+    await expect
+      .poll(() =>
+        page
+          .getByRole('dialog')
+          .getByText(/which needs Developer mode\.$/)
+          .count()
+      )
+      .toBe(1);
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await actions.getByRole('button', { name: 'Make unique…' }).click();
     expect((await view()).modal).toMatchObject({ kind: 'make-unique', owner, nodeId: node.id, definitionId });
@@ -167,7 +202,15 @@ describe.skipIf(!browserInstalled)('an editable copy of a theme code component (
   it('says what a copy needs without Developer mode, and opens Settings at its switch', async () => {
     await show({ selection, modal: { kind: 'make-unique', owner, nodeId: node.id, definitionId } }, 'inspect', false);
     const dialog = page.getByRole('dialog', { name: 'Make unique' });
-    await expect.poll(() => dialog.getByText(`“${name}” is a code component. A copy of it is a new code component whose Svelte source you edit, which needs Developer mode.`).count()).toBe(1);
+    await expect
+      .poll(() =>
+        dialog
+          .getByText(
+            `“${name}” is a code component. A copy of it is a new code component whose Svelte source you edit, which needs Developer mode.`
+          )
+          .count()
+      )
+      .toBe(1);
     expect(await dialog.getByRole('button', { name: 'Make unique', exact: true }).count()).toBe(0);
     await dialog.getByRole('button', { name: 'Open Developer mode settings' }).click();
     expect((await view()).modal).toEqual({ kind: 'settings', tab: 'general', focus: 'developer-mode' });

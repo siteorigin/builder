@@ -35,7 +35,12 @@ const ADAPTER_METHODS = ['verifyToken', 'listSites', 'createSite', 'liveDeployme
  * Publish the hook for `providers` and `smoke` (the controller's own, changed in place) on `global`: call it only in an
  * automated run.
  */
-export function installHostingTestHook(global: object, providers: HostingProviders, smoke: Pick<SmokeOptions, 'fetch'> = {}, dns: { managerOf?: HostingDnsLookup } = {}): HostingTestHook {
+export function installHostingTestHook(
+  global: object,
+  providers: HostingProviders,
+  smoke: Pick<SmokeOptions, 'fetch'> = {},
+  dns: { managerOf?: HostingDnsLookup } = {}
+): HostingTestHook {
   const own: HostingProviders = { ...providers };
   const ownFetch = smoke.fetch;
   dns.managerOf = async () => null;
@@ -57,7 +62,8 @@ export function installHostingTestHook(global: object, providers: HostingProvide
         else delete providers[provider];
         return;
       }
-      if (!adapter || ADAPTER_METHODS.some((m) => typeof adapter[m] !== 'function')) throw new Error(`A test's adapter has each of ${ADAPTER_METHODS.join(', ')}.`);
+      if (!adapter || ADAPTER_METHODS.some((m) => typeof adapter[m] !== 'function'))
+        throw new Error(`A test's adapter has each of ${ADAPTER_METHODS.join(', ')}.`);
       // The test's own object, so methods it has on a prototype (a class's) stay its own.
       providers[provider] = Object.assign(adapter, { id: provider }) as HostingProviderAdapter;
     }

@@ -44,7 +44,10 @@ export interface LiveProjectSnapshot {
  * the author's own changes), library files the name they had on the author's computer, and a synced entry where it
  * was synced from, which can name a file anywhere on the host's computer.
  */
-export type LiveProjectState = Omit<ProjectState, 'brief' | 'tasks' | 'handover' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'> & {
+export type LiveProjectState = Omit<
+  ProjectState,
+  'brief' | 'tasks' | 'handover' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'
+> & {
   manifest: Omit<ProjectManifest, 'workingCopyName' | 'editingMode' | 'publishPostsLive' | 'generatedPackageName'>;
   components: Record<string, Omit<ComponentDefinition, 'sourcePath' | 'source'>>;
   collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source' | 'imported'>> }>;
@@ -78,13 +81,15 @@ export interface LiveSnapshotChunk {
  * same way until a later, smaller one. `missed` comes from the relay, in place of a snapshot (or a part of one) a
  * guest's connection was too far behind to take: the guest asks for the project once it has caught up.
  */
-export type LiveProjectChanged = { kind: 'snapshot'; snapshot: LiveProjectSnapshot } | LiveSnapshotChunk | { kind: 'too-large'; revision: number } | { kind: 'missed' };
+export type LiveProjectChanged =
+  { kind: 'snapshot'; snapshot: LiveProjectSnapshot } | LiveSnapshotChunk | { kind: 'too-large'; revision: number } | { kind: 'missed' };
 
 /**
  * The host's answer to a collaborator's `project.apply`: the revision the edit made and, operation by operation, the
  * IDs of what it made (a new node or page), so the guest can go on editing it; or why nothing was changed.
  */
-export type LiveApplyResult = { ok: true; revision: number; results: Array<Record<string, string | string[]>> } | { ok: false; error: RpcError };
+export type LiveApplyResult =
+  { ok: true; revision: number; results: Array<Record<string, string | string[]>> } | { ok: false; error: RpcError };
 
 /** What the host's snapshot is built from. */
 export interface LiveSnapshotSource {
@@ -169,7 +174,12 @@ function scrub(value: unknown, pattern: RegExp): unknown {
   for (const [key, v] of Object.entries(value)) {
     if (v === undefined) continue;
     // Defined, never assigned: a key such as __proto__ is kept as data.
-    Object.defineProperty(out, key.replace(pattern, HOST_PATH_PLACEHOLDER), { value: scrub(v, pattern), enumerable: true, writable: true, configurable: true });
+    Object.defineProperty(out, key.replace(pattern, HOST_PATH_PLACEHOLDER), {
+      value: scrub(v, pattern),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
   }
   return out;
 }
@@ -188,7 +198,12 @@ function forGuests(findings: readonly Diagnostic[]): Diagnostic[] {
   let ids = 0;
   return findings.filter(shareable).map((d) =>
     d.code === 'HTML_ID_DUPLICATE'
-      ? { ...d, message: 'Elements here share an HTML ID, so a link to it, and anything else that refers to the ID, reaches only the first. Give each its own ID.', site: `id:${++ids}` }
+      ? {
+          ...d,
+          message:
+            'Elements here share an HTML ID, so a link to it, and anything else that refers to the ID, reaches only the first. Give each its own ID.',
+          site: `id:${++ids}`
+        }
       : { ...d }
   );
 }
@@ -216,7 +231,9 @@ function shareFindings(findings: readonly Diagnostic[], hostPaths: readonly stri
   const pattern = hostPathPattern([...hostPaths, ...hostPaths.map((p) => p.replace(/[\\/]/g, '\\\\'))]);
   if (!pattern) return shared;
   // As a path of its own, as hostPathPattern finds one: never inside a longer folder's name or a web address.
-  const left = new RegExp(`(?<![\\w.~%-])(?:${[...new Set([...hostPathForms(hostPaths)].map(plain))].map(escape).join('|')})(?![\\w-]|\\.\\w)`);
+  const left = new RegExp(
+    `(?<![\\w.~%-])(?:${[...new Set([...hostPathForms(hostPaths)].map(plain))].map(escape).join('|')})(?![\\w-]|\\.\\w)`
+  );
   return shared.map((d) => scrub(d, pattern) as Diagnostic).filter((d) => !left.test(plain(JSON.stringify(d))));
 }
 
@@ -275,7 +292,8 @@ export function withFontNotices<T extends Pick<LiveProjectSnapshot, 'state'>>(sn
   const notices = new Map<string, string>();
   for (const a of Object.values(assets)) {
     const source = a?.fontSource;
-    if (source && typeof source.package === 'string' && typeof source.notice === 'string' && source.notice && !notices.has(source.package)) notices.set(source.package, source.notice);
+    if (source && typeof source.package === 'string' && typeof source.notice === 'string' && source.notice && !notices.has(source.package))
+      notices.set(source.package, source.notice);
   }
   for (const a of Object.values(assets)) {
     const source = a?.fontSource;
@@ -296,11 +314,27 @@ const shareCollection = (c: Collection): LiveProjectState['collections'][string]
  * one where it should not, never sends it over the relay.
  */
 export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly string[]): LiveProjectSnapshot {
-  const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, manifest, components, collections, assets, ...documents } = source.state;
+  const {
+    brief: _brief,
+    tasks: _tasks,
+    handover: _handover,
+    sources: _sources,
+    manifest,
+    components,
+    collections,
+    assets,
+    ...documents
+  } = source.state;
   // The host's own Content mode (#2403) is the host's: its check refuses a guest's design edits all the same.
   // Nor is the package name the project was made with, which may be a former client's (#2755), nor whether the host's
   // writer updates the live site (#3069): a guest never publishes.
-  const { workingCopyName: _name, editingMode: _mode, publishPostsLive: _live, generatedPackageName: _package, ...sharedManifest } = manifest;
+  const {
+    workingCopyName: _name,
+    editingMode: _mode,
+    publishPostsLive: _live,
+    generatedPackageName: _package,
+    ...sharedManifest
+  } = manifest;
   const state: LiveProjectState = {
     ...documents,
     manifest: sharedManifest,

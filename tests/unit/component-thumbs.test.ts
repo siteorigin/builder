@@ -16,7 +16,22 @@ import { applyOperations } from '@pipeline/apply';
 import { installComponent } from '@engine/install';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { generateGlobalCss } from '@generator/index';
-import { brandFingerprint, brandParts, colourProjection, ComponentThumbs, keyContent, readThumb, THUMBS_KEPT, thumbCrop, thumbKey, thumbVariants, writeThumb, writeThumbReads, type CaptureResult, type ThumbHost } from '../../src/main/runtime/component-thumbs';
+import {
+  brandFingerprint,
+  brandParts,
+  colourProjection,
+  ComponentThumbs,
+  keyContent,
+  readThumb,
+  THUMBS_KEPT,
+  thumbCrop,
+  thumbKey,
+  thumbVariants,
+  writeThumb,
+  writeThumbReads,
+  type CaptureResult,
+  type ThumbHost
+} from '../../src/main/runtime/component-thumbs';
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 
 const apply = (state: ProjectState, operations: unknown[]) => applyOperations(state, operations as Parameters<typeof applyOperations>[1]);
@@ -36,7 +51,16 @@ function withCard(state = createStarterState('blank', 'Thumb Studio', false)) {
 
 /** Style the root of a component's own design. */
 const styleRoot = (state: ProjectState, definitionId: string, property: string, value: unknown) =>
-  apply(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: definitionId }, nodeId: state.components[definitionId].tree!.rootIds[0], scope: 'base', property, value }]).state;
+  apply(state, [
+    {
+      type: 'node.setStyle',
+      owner: { kind: 'component', id: definitionId },
+      nodeId: state.components[definitionId].tree!.rootIds[0],
+      scope: 'base',
+      property,
+      value
+    }
+  ]).state;
 
 const PNG = (n: number) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from([n, n, n, n])]);
 
@@ -83,7 +107,9 @@ describe('a thumbnail’s key', () => {
   });
 
   it('changes with a code component’s source', () => {
-    const made = apply(createStarterState('blank', 'Thumb Studio', false), [{ type: 'component.createCode', name: 'Note', source: '<p>One</p>\n' }]);
+    const made = apply(createStarterState('blank', 'Thumb Studio', false), [
+      { type: 'component.createCode', name: 'Note', source: '<p>One</p>\n' }
+    ]);
     const id = made.results[0].definitionId as string;
     const key = thumbKey(made.state, id);
     const edited = apply(made.state, [{ type: 'component.updateSource', definitionId: id, source: '<p>Two</p>\n' }]).state;
@@ -107,14 +133,25 @@ describe('a thumbnail’s key', () => {
   it('changes when a font of the project’s own is replaced, and when a post a list shows changes', () => {
     const { state, card } = withCard();
     const fonts = structuredClone(state);
-    fonts.assets.assets.f1 = { id: 'f1', name: 'House', file: 'house.woff2', mime: 'font/woff2', bytes: 10, hash: 'one', kind: 'font', createdAt: '2026-01-01T00:00:00.000Z' };
+    fonts.assets.assets.f1 = {
+      id: 'f1',
+      name: 'House',
+      file: 'house.woff2',
+      mime: 'font/woff2',
+      bytes: 10,
+      hash: 'one',
+      kind: 'font',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
     const before = thumbKey(fonts, card);
     fonts.assets.assets.f1.hash = 'two';
     expect(thumbKey(fonts, card)).not.toBe(before);
     // A list of posts shows the collection's posts as they are now.
     const news = addPosts(structuredClone(state), [{ entryId: 'en_opening', title: 'Opening night', publishedAt: '2026-01-02' }]);
     const list = addEntryList(news);
-    const retitled = apply(news, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_opening', title: 'Opening night, again' }]).state;
+    const retitled = apply(news, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_opening', title: 'Opening night, again' }
+    ]).state;
     expect(thumbKey(retitled, list)).not.toBe(thumbKey(news, list));
     // A component that shows no posts is not drawn again for one.
     expect(thumbKey(retitled, card)).toBe(thumbKey(news, card));
@@ -128,24 +165,59 @@ describe('a thumbnail’s key', () => {
 describe('the frame photographed', () => {
   it('is 16:10 around what the component paints, showing the top of something taller', () => {
     // A full-width section taller than the page's view: its top.
-    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 1600 }, { x: 0, y: 0, width: 1280, height: 1600 })).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 1600 }, { x: 0, y: 0, width: 1280, height: 1600 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 1280,
+      height: 800
+    });
     // A full-width hero shorter than the frame: all of it, with the page's background below.
-    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 500 }, { x: 0, y: 0, width: 1280, height: 500 })).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 500 }, { x: 0, y: 0, width: 1280, height: 500 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 1280,
+      height: 800
+    });
     // A heading in a full-width block: the heading, at its own size, not the empty width beside it.
-    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 38 }, { x: 0, y: 0, width: 150, height: 38 })).toEqual({ x: 0, y: 0, width: 320, height: 200 });
+    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 38 }, { x: 0, y: 0, width: 150, height: 38 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 320,
+      height: 200
+    });
     // Something small in the middle of the page: centred.
-    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 700 }, { x: 540, y: 300, width: 200, height: 50 })).toEqual({ x: 480, y: 225, width: 320, height: 200 });
+    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 700 }, { x: 540, y: 300, width: 200, height: 50 })).toEqual({
+      x: 480,
+      y: 225,
+      width: 320,
+      height: 200
+    });
     // A tall card: its top, as wide as it is with room around it.
-    expect(thumbCrop({ x: 20, y: 10, width: 300, height: 600 }, { x: 20, y: 10, width: 300, height: 600 })).toEqual({ x: 4, y: 0, width: 332, height: 208 });
+    expect(thumbCrop({ x: 20, y: 10, width: 300, height: 600 }, { x: 20, y: 10, width: 300, height: 600 })).toEqual({
+      x: 4,
+      y: 0,
+      width: 332,
+      height: 208
+    });
     // Wider than the page: only what is in it.
     expect(thumbCrop({ x: -50, y: 0, width: 2000, height: 50 }, null)).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
     // A page view shorter than a full-width frame: the frame narrows to fit it, still 16:10.
-    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 1000 }, null, { width: 1280, height: 400 })).toEqual({ x: 320, y: 0, width: 640, height: 400 });
+    expect(thumbCrop({ x: 0, y: 0, width: 1280, height: 1000 }, null, { width: 1280, height: 400 })).toEqual({
+      x: 320,
+      y: 0,
+      width: 640,
+      height: 400
+    });
   });
 
   it('frames the component’s box when what it paints is not known', () => {
     expect(thumbCrop({ x: 0, y: 0, width: 300, height: 100 })).toEqual({ x: 0, y: 0, width: 320, height: 200 });
-    expect(thumbCrop({ x: 0, y: 0, width: 300, height: 100 }, { x: Number.NaN, y: 0, width: 1, height: 1 })).toEqual({ x: 0, y: 0, width: 320, height: 200 });
+    expect(thumbCrop({ x: 0, y: 0, width: 300, height: 100 }, { x: Number.NaN, y: 0, width: 1, height: 1 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 320,
+      height: 200
+    });
   });
 
   it('is nothing for a component with no box, or none on the page', () => {
@@ -202,7 +274,16 @@ describe('the project’s thumbnail cache', () => {
 });
 
 /** A host for the queue, with the project, the preview server and photographs under the test's control. */
-function fakeHost(state: ProjectState, opts: { root?: string; shots?: Array<CaptureResult | Promise<CaptureResult>>; settle?: () => void; prepareFails?: number; prepareGate?: () => Promise<void> } = {}) {
+function fakeHost(
+  state: ProjectState,
+  opts: {
+    root?: string;
+    shots?: Array<CaptureResult | Promise<CaptureResult>>;
+    settle?: () => void;
+    prepareFails?: number;
+    prepareGate?: () => Promise<void>;
+  } = {}
+) {
   let prepareFails = opts.prepareFails ?? 0;
   const host = {
     state,
@@ -227,7 +308,8 @@ function fakeHost(state: ProjectState, opts: { root?: string; shots?: Array<Capt
     onCapture: null as (() => void) | null
   };
   const api: ThumbHost = {
-    current: () => (host.opening ? { opening: host.opening, state: host.state, cacheRoot: opts.root ?? null, readRoot: opts.root ?? tempDir() } : null),
+    current: () =>
+      host.opening ? { opening: host.opening, state: host.state, cacheRoot: opts.root ?? null, readRoot: opts.root ?? tempDir() } : null,
     previewServer: () => host.server,
     settle: async () => opts.settle?.(),
     prepare: async (definitionId, variants): Promise<PreparedComponentPreview> => {
@@ -487,7 +569,11 @@ describe('pictures kept by the colours their page reads', () => {
     // Another launch, after a brand change: nothing in memory.
     const { host, thumbs } = fakeHost(recolour(state, 'color.brand', '#123456'), { root });
     host.opening = 'open#2';
-    expect(await thumbs.get(card, 'open#2')).toMatchObject({ state: 'ready', key: first.key, url: `data:image/png;base64,${PNG(1).toString('base64')}` });
+    expect(await thumbs.get(card, 'open#2')).toMatchObject({
+      state: 'ready',
+      key: first.key,
+      url: `data:image/png;base64,${PNG(1).toString('base64')}`
+    });
     expect(host.captured).toBe(0);
   });
 
@@ -499,7 +585,12 @@ describe('pictures kept by the colours their page reads', () => {
     // What the page read, rewritten to claim it reads nothing at all (or every file's hint swapped for nonsense).
     const dir = join(root, '.siteorigin/cache/thumbs');
     const hint = readdirSync(dir).find((n) => n.endsWith('.json'))!;
-    for (const lie of [JSON.stringify({ reads: [] }), JSON.stringify({ reads: ['--so-color-text'] }), 'not json', JSON.stringify({ reads: ['b', 'a'] })]) {
+    for (const lie of [
+      JSON.stringify({ reads: [] }),
+      JSON.stringify({ reads: ['--so-color-text'] }),
+      'not json',
+      JSON.stringify({ reads: ['b', 'a'] })
+    ]) {
       writeFileSync(join(dir, hint), lie);
       const { host, thumbs } = fakeHost(recolour(state, 'color.brand', '#123456'), { root, shots: [shot(9)] });
       host.opening = 'open#2';
@@ -576,12 +667,18 @@ describe('pictures kept by the colours their page reads', () => {
     await thumbs.get(card, 'open#1');
     // A colour it reads changes, and this time its page cannot tell what it reads: kept by its version.
     host.state = recolour(state, 'color.text', '#202020');
-    expect(await thumbs.get(card, 'open#1')).toMatchObject({ key: thumbKey(host.state, card), url: `data:image/png;base64,${PNG(2).toString('base64')}` });
+    expect(await thumbs.get(card, 'open#1')).toMatchObject({
+      key: thumbKey(host.state, card),
+      url: `data:image/png;base64,${PNG(2).toString('base64')}`
+    });
     // Asked again, and in a later opening: found by its version, never photographed again.
     expect(await thumbs.get(card, 'open#1')).toMatchObject({ key: thumbKey(host.state, card) });
     const later = fakeHost(host.state, { root });
     later.host.opening = 'open#2';
-    expect(await later.thumbs.get(card, 'open#2')).toMatchObject({ key: thumbKey(host.state, card), url: `data:image/png;base64,${PNG(2).toString('base64')}` });
+    expect(await later.thumbs.get(card, 'open#2')).toMatchObject({
+      key: thumbKey(host.state, card),
+      url: `data:image/png;base64,${PNG(2).toString('base64')}`
+    });
     expect(host.captured + later.host.captured).toBe(2);
   });
 
@@ -602,7 +699,9 @@ describe('pictures kept by the colours their page reads', () => {
     const made = apply(state, [{ type: 'component.createCode', name: 'Note', source: '<p>Note</p>\n' }]);
     const code = made.results[0].definitionId as string;
     const root = made.state.components[card].tree!.rootIds[0];
-    const placed = apply(made.state, [{ type: 'node.insert', owner: { kind: 'component', id: card }, parentId: root, definitionId: code }]).state;
+    const placed = apply(made.state, [
+      { type: 'node.insert', owner: { kind: 'component', id: card }, parentId: root, definitionId: code }
+    ]).state;
     const { thumbs } = fakeHost(placed, { shots: [shot(1)] });
     expect(await thumbs.get(card, 'open#1')).toMatchObject({ key: thumbKey(placed, card) });
   });
@@ -610,7 +709,10 @@ describe('pictures kept by the colours their page reads', () => {
   it('answers every request that shared a photograph with the key the picture is kept under', async () => {
     const { state, card } = withCard();
     const { host, thumbs } = fakeHost(state, { shots: [shot(1)] });
-    const [a, b] = (await Promise.all([thumbs.get(card, 'open#1'), thumbs.get(card, 'open#1', thumbKey(state, card))])) as Array<{ key: string; url?: string }>;
+    const [a, b] = (await Promise.all([thumbs.get(card, 'open#1'), thumbs.get(card, 'open#1', thumbKey(state, card))])) as Array<{
+      key: string;
+      url?: string;
+    }>;
     expect(host.captured).toBe(1);
     expect(a.key).toBe(b.key);
     expect(a.key).not.toBe(thumbKey(state, card));
@@ -654,7 +756,16 @@ describe("the site's Custom CSS in a thumbnail's key (#2612)", () => {
   /** The fingerprint as it was before Custom CSS was part of it. */
   const without = (b: ReturnType<typeof brandParts>, reads?: string[]) =>
     createHash('sha256')
-      .update(JSON.stringify([b.theme, b.release, reads ? colourProjection(b.tokens, b.colours, new Set(reads)) : b.tokens, b.baseCss, b.fonts, reads ? [reads, 'light'] : null]))
+      .update(
+        JSON.stringify([
+          b.theme,
+          b.release,
+          reads ? colourProjection(b.tokens, b.colours, new Set(reads)) : b.tokens,
+          b.baseCss,
+          b.fonts,
+          reads ? [reads, 'light'] : null
+        ])
+      )
       .digest('hex');
 
   it('draws every picture again when the Custom CSS changes, kept by its colours or not', () => {
@@ -686,10 +797,20 @@ describe("the site's Custom CSS in a thumbnail's key (#2612)", () => {
   it('photographs a component again when only the Custom CSS changes, and checks the preview shows that stylesheet', async () => {
     const root = tempDir();
     const { state, card } = withCard();
-    const { host, thumbs } = fakeHost(state, { root, shots: [{ ok: true, png: PNG(1), reads: READS }, { ok: true, png: PNG(2), reads: READS }] });
+    const { host, thumbs } = fakeHost(state, {
+      root,
+      shots: [
+        { ok: true, png: PNG(1), reads: READS },
+        { ok: true, png: PNG(2), reads: READS }
+      ]
+    });
     const first = (await thumbs.get(card, 'open#1')) as { key: string };
     expect(host.captured).toBe(1);
-    expect(host.shown.at(-1)).toEqual({ tokens: brandParts(state).tokens, baseCss: brandParts(state).baseCss, globalCss: generateGlobalCss(state) });
+    expect(host.shown.at(-1)).toEqual({
+      tokens: brandParts(state).tokens,
+      baseCss: brandParts(state).baseCss,
+      globalCss: generateGlobalCss(state)
+    });
     host.state = styled(state, '.so-heading { color: rebeccapurple; }');
     const restyled = (await thumbs.get(card, 'open#1')) as { key: string; url: string };
     expect(host.captured).toBe(2);
@@ -705,7 +826,17 @@ function withDark() {
   const c = withCard();
   let state = apply(c.state, [{ type: 'component.setVariant', definitionId: c.card, variant: 'dark', label: 'Dark' }]).state;
   const root = state.components[c.card].tree!.rootIds[0];
-  state = apply(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: c.card }, nodeId: root, scope: 'base', property: 'background', value: '#111111', variant: 'dark' }]).state;
+  state = apply(state, [
+    {
+      type: 'node.setStyle',
+      owner: { kind: 'component', id: c.card },
+      nodeId: root,
+      scope: 'base',
+      property: 'background',
+      value: '#111111',
+      variant: 'dark'
+    }
+  ]).state;
   return { ...c, state, root };
 }
 
@@ -719,7 +850,8 @@ describe('a variant’s thumbnail (#3464)', () => {
     expect(dark).toMatch(/^[0-9a-f]{64}$/);
     expect(dark).not.toBe(own);
     // The default option, an axis or option the component does not have, or no selection at all: its own picture.
-    for (const v of [{}, { style: 'default' }, { tone: 'dark' }, { style: 'missing' }, null, 'dark', ['dark']]) expect(variantKey(state, card, v)).toBe(own);
+    for (const v of [{}, { style: 'default' }, { tone: 'dark' }, { style: 'missing' }, null, 'dark', ['dark']])
+      expect(variantKey(state, card, v)).toBe(own);
     expect(variantKey(state, card, { style: 'dark', tone: 'loud' })).toBe(dark);
     expect(thumbVariants(state.components[card], { style: 'dark', tone: 'loud', toString: 'x' })).toEqual({ style: 'dark' });
     // A key made before the component had variants is the one its default look keeps.
@@ -729,7 +861,17 @@ describe('a variant’s thumbnail (#3464)', () => {
   it('is drawn again when the option’s own style or the site’s brand changes, and its key falls back once the option is gone', () => {
     const { state, card, root } = withDark();
     const dark = variantKey(state, card, { style: 'dark' });
-    const restyled = apply(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: card }, nodeId: root, scope: 'base', property: 'background', value: '#222222', variant: 'dark' }]).state;
+    const restyled = apply(state, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'component', id: card },
+        nodeId: root,
+        scope: 'base',
+        property: 'background',
+        value: '#222222',
+        variant: 'dark'
+      }
+    ]).state;
     expect(variantKey(restyled, card, { style: 'dark' })).not.toBe(dark);
     const rebranded = apply(state, [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]).state;
     expect(variantKey(rebranded, card, { style: 'dark' })).not.toBe(dark);
@@ -765,7 +907,17 @@ describe('a variant’s thumbnail (#3464)', () => {
     const { state, card, root } = withDark();
     const { host, thumbs } = fakeHost(state);
     host.onCapture = () => {
-      host.state = apply(host.state, [{ type: 'node.setStyle', owner: { kind: 'component', id: card }, nodeId: root, scope: 'base', property: 'background', value: '#333333', variant: 'dark' }]).state;
+      host.state = apply(host.state, [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'component', id: card },
+          nodeId: root,
+          scope: 'base',
+          property: 'background',
+          value: '#333333',
+          variant: 'dark'
+        }
+      ]).state;
     };
     expect(await thumbs.get(card, 'open#1', undefined, { style: 'dark' })).toEqual({ state: 'unavailable' });
   });

@@ -1,10 +1,30 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import type { LiveActivity, RemoteAi, RemoteAiSendResult, RemoteEnding, RemoteJoinResult, RemoteParticipant, RemotePresence, RemoteState, RuntimeState } from '@shared/api';
+import type {
+  LiveActivity,
+  RemoteAi,
+  RemoteAiSendResult,
+  RemoteEnding,
+  RemoteJoinResult,
+  RemoteParticipant,
+  RemotePresence,
+  RemoteState,
+  RuntimeState
+} from '@shared/api';
 import { NO_AI_ACCESS, readAiAccess, readAiTurnEvent, type LiveAiAccess, type LiveAiTurn } from '@shared/live/ai';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { LIVE_PROTOCOL_VERSION, type GuestRole } from '@shared/live/limits';
-import { encodeFrame, normalizeDisplayName, parseFrame, readHistoryUndone, type Frame, type FrameOf, type GuestToRelay, type Presence, type RpcError } from '@shared/live/messages';
+import {
+  encodeFrame,
+  normalizeDisplayName,
+  parseFrame,
+  readHistoryUndone,
+  type Frame,
+  type FrameOf,
+  type GuestToRelay,
+  type Presence,
+  type RpcError
+} from '@shared/live/messages';
 import { withFontNotices, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { isGuestNotes, type GuestNotes, type LiveNoteResult, type LiveNotes } from '@shared/live/notes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
@@ -32,7 +52,8 @@ import type { LiveSocketFactory } from './host';
 /** How many times notes the host would not give are asked for again, before the next change it tells of. */
 const NOTES_RETRIES = 5;
 
-export type RemoteChannel = 'remote:state' | 'remote:changed' | 'remote:reload' | 'remote:presence' | 'remote:ai' | 'remote:notes' | 'remote:undone';
+export type RemoteChannel =
+  'remote:state' | 'remote:changed' | 'remote:reload' | 'remote:presence' | 'remote:ai' | 'remote:notes' | 'remote:undone';
 
 export interface LiveGuestContext {
   emit(channel: 'remote:state', payload: RemoteState): void;
@@ -265,9 +286,19 @@ const isDiagnostic = (d: unknown): boolean =>
  */
 function isSnapshot(value: unknown): value is LiveProjectSnapshot {
   if (!isRecord(value) || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0) return false;
-  if (typeof value.readOnly !== 'boolean' || typeof value.aiBusy !== 'boolean' || !isRecord(value.runtime) || typeof value.runtime.state !== 'string') return false;
+  if (
+    typeof value.readOnly !== 'boolean' ||
+    typeof value.aiBusy !== 'boolean' ||
+    !isRecord(value.runtime) ||
+    typeof value.runtime.state !== 'string'
+  )
+    return false;
   // What a copy editor may change, by design: lists of property names.
-  if (!isRecord(value.copyEditable) || !Object.values(value.copyEditable).every((props) => Array.isArray(props) && props.every((p) => typeof p === 'string'))) return false;
+  if (
+    !isRecord(value.copyEditable) ||
+    !Object.values(value.copyEditable).every((props) => Array.isArray(props) && props.every((p) => typeof p === 'string'))
+  )
+    return false;
   // Project health's findings, when the host could send them (#1797): only those the editor can count and say. One it
   // could not never keeps the documents from being shown; findings that are no list are as good as not sent.
   if (Array.isArray(value.diagnostics)) value.diagnostics = value.diagnostics.filter(isDiagnostic);
@@ -275,8 +306,10 @@ function isSnapshot(value: unknown): value is LiveProjectSnapshot {
   // The definitions the host vouches are as the app bundles them, by hash (#2184): anything else vouches for none.
   if (!isRecord(value.shipped) || !Object.values(value.shipped).every((hash) => typeof hash === 'string')) delete value.shipped;
   const state = value.state;
-  if (!isRecord(state) || !isRecord(state.site) || typeof state.site.homePageId !== 'string' || !Array.isArray(state.site.pageOrder)) return false;
-  if (!isRecord(state.pages) || !Object.hasOwn(state.pages, state.site.homePageId) || !isRecord(state.pages[state.site.homePageId])) return false;
+  if (!isRecord(state) || !isRecord(state.site) || typeof state.site.homePageId !== 'string' || !Array.isArray(state.site.pageOrder))
+    return false;
+  if (!isRecord(state.pages) || !Object.hasOwn(state.pages, state.site.homePageId) || !isRecord(state.pages[state.site.homePageId]))
+    return false;
   return ['components', 'tokens', 'assets', 'collections', 'manifest'].every((key) => isRecord(state[key]));
 }
 
@@ -323,7 +356,14 @@ export class LiveGuestManager {
   get state(): RemoteState {
     const join = this.current;
     if (!join) return { phase: 'idle', ended: this.lastEnded };
-    const base = { joinId: join.joinId, relayUrl: join.relayUrl, roomId: join.roomId, displayName: join.displayName, hostConnected: join.hostConnected, reconnecting: join.reconnecting };
+    const base = {
+      joinId: join.joinId,
+      relayUrl: join.relayUrl,
+      roomId: join.roomId,
+      displayName: join.displayName,
+      hostConnected: join.hostConnected,
+      reconnecting: join.reconnecting
+    };
     if (join.phase !== 'admitted' || !join.guestId) return { ...base, phase: join.phase === 'joining' ? 'joining' : 'waiting' };
     return {
       ...base,
@@ -479,7 +519,12 @@ export class LiveGuestManager {
     }, this.timings.handshakeMs);
     socket.addEventListener('open', () => {
       if (join.socketSeq !== seq || join.ended) return;
-      this.sendFrame(join, { type: 'guest:join', version: LIVE_PROTOCOL_VERSION, displayName: join.displayName, ...(join.resumeToken ? { resumeToken: join.resumeToken } : {}) });
+      this.sendFrame(join, {
+        type: 'guest:join',
+        version: LIVE_PROTOCOL_VERSION,
+        displayName: join.displayName,
+        ...(join.resumeToken ? { resumeToken: join.resumeToken } : {})
+      });
     });
     socket.addEventListener('message', (event: MessageEvent) => {
       if (join.socketSeq !== seq || join.ended) return;
@@ -564,12 +609,19 @@ export class LiveGuestManager {
         return this.publish();
       }
       case 'room:roster': {
-        join.participants = frame.participants.map((p) => ({ guestId: p.guestId, displayName: p.displayName, role: p.role, colorSlot: p.colorSlot, connected: p.connected }));
+        join.participants = frame.participants.map((p) => ({
+          guestId: p.guestId,
+          displayName: p.displayName,
+          role: p.role,
+          colorSlot: p.colorSlot,
+          connected: p.connected
+        }));
         // Only collaborators share where they are, and only while connected: anyone gone, away, or made a viewer, is no
         // longer shown anywhere.
         const shown = (id: string) => join.participants.some((p) => p.guestId === id && p.role === 'collaborator' && p.connected);
         let dropped = false;
-        for (const marks of [join.guestPresence, join.activity]) for (const id of [...marks.keys()]) if (!shown(id)) dropped = marks.delete(id) || dropped;
+        for (const marks of [join.guestPresence, join.activity])
+          for (const id of [...marks.keys()]) if (!shown(id)) dropped = marks.delete(id) || dropped;
         if (dropped) this.publishPresence(join);
         // Someone who has just arrived, or come back, has heard nothing of where this app is: told once, as it is now.
         const others = join.participants.filter((p) => p.guestId !== join.guestId && p.connected).map((p) => p.guestId);
@@ -586,21 +638,36 @@ export class LiveGuestManager {
       case 'rpc:response': {
         const call = join.calls.get(frame.requestId);
         if (!call) return;
-        let answer: { ok: true; result: unknown } | { ok: false; error: RpcError } = frame.ok ? { ok: true, result: frame.result } : { ok: false, error: frame.error };
+        let answer: { ok: true; result: unknown } | { ok: false; error: RpcError } = frame.ok
+          ? { ok: true, result: frame.result }
+          : { ok: false, error: frame.error };
         // The project in parts (#3888): the call waits for the last, within its own deadline, and is answered with the
         // whole; a part out of turn, or one that does not add up, answers it as unavailable, so it is asked for again.
         if (frame.ok && frame.method === call.method && call.method === 'project.snapshot' && isChunkPayload(frame.result)) {
           call.parts ??= SnapshotAssembly.start(frame.result) ?? undefined;
-          const step = call.parts ? call.parts.add(frame.result) : { ok: false as const, reason: 'The first part of the project did not come first.' };
+          const step = call.parts
+            ? call.parts.add(frame.result)
+            : { ok: false as const, reason: 'The first part of the project did not come first.' };
           if (step.ok && !step.done) return;
           // What the parts make must be the project they said they were.
           const whole = step.ok && (step.value as { revision?: unknown } | null)?.revision === call.parts?.revision;
-          answer = step.ok && whole ? { ok: true, result: step.value } : { ok: false, error: unavailable('The host’s project arrived incomplete. Try again shortly.') };
+          answer =
+            step.ok && whole
+              ? { ok: true, result: step.value }
+              : { ok: false, error: unavailable('The host’s project arrived incomplete. Try again shortly.') };
         }
         join.calls.delete(frame.requestId);
         clearTimeout(call.timer);
         // An answer for another method than was asked is no answer to this call.
-        if (frame.method !== call.method) return call.resolve({ ok: false, error: { code: 'INTERNAL', message: 'The host’s answer could not be read. Check the page before trying again.', recoverable: false } });
+        if (frame.method !== call.method)
+          return call.resolve({
+            ok: false,
+            error: {
+              code: 'INTERNAL',
+              message: 'The host’s answer could not be read. Check the page before trying again.',
+              recoverable: false
+            }
+          });
         return call.resolve(answer);
       }
       case 'rpc:event':
@@ -625,7 +692,14 @@ export class LiveGuestManager {
         if (call && frame.requestId) {
           join.calls.delete(frame.requestId);
           clearTimeout(call.timer);
-          const code: RpcError['code'] = frame.code === 'TOO_LARGE' ? 'TOO_LARGE' : frame.code === 'RATE_LIMITED' ? 'BUSY' : frame.code === 'FORBIDDEN' ? 'PERMISSION_DENIED' : 'INTERNAL';
+          const code: RpcError['code'] =
+            frame.code === 'TOO_LARGE'
+              ? 'TOO_LARGE'
+              : frame.code === 'RATE_LIMITED'
+                ? 'BUSY'
+                : frame.code === 'FORBIDDEN'
+                  ? 'PERMISSION_DENIED'
+                  : 'INTERNAL';
           call.resolve({ ok: false, error: { code, message: frame.message, recoverable: code === 'BUSY' } });
         }
         return;
@@ -727,7 +801,8 @@ export class LiveGuestManager {
     // The host undid a change of this guest's (#2192): the editor says so, for the project it shows.
     if (frame.event === 'history:undone') {
       const undone = readHistoryUndone(frame.payload);
-      if (undone && this.current === join && !join.ended && join.opened) this.ctx.emit('remote:undone', { joinId: join.joinId, label: undone.label });
+      if (undone && this.current === join && !join.ended && join.opened)
+        this.ctx.emit('remote:undone', { joinId: join.joinId, label: undone.label });
       return;
     }
     // The notes changed: asked for again, once the editor has wanted them.
@@ -842,7 +917,8 @@ export class LiveGuestManager {
           join.opened = true;
           this.accept(join, snapshot);
           // A newer copy that came while this was asked for is handed over now too.
-          if (first && join.latest && join.latest !== snapshot) this.ctx.emit('remote:changed', { joinId: join.joinId, snapshot: join.latest });
+          if (first && join.latest && join.latest !== snapshot)
+            this.ctx.emit('remote:changed', { joinId: join.joinId, snapshot: join.latest });
         } else if (!answer.ok && answer.error.code === 'TOO_LARGE') {
           join.tooLarge = true;
           this.publish();
@@ -854,7 +930,9 @@ export class LiveGuestManager {
           // editor up to date (#3888). A host away is asked once it is back.
           const behind = join.opened && answer.error.code !== 'BUSY';
           if (!behind || (join.hostConnected && !join.reconnecting)) {
-            const delay = behind ? Math.min(BEHIND_RETRY_MAX_MS, this.timings.busyRetryMs * 2 ** join.behindRetries++) : this.timings.busyRetryMs;
+            const delay = behind
+              ? Math.min(BEHIND_RETRY_MAX_MS, this.timings.busyRetryMs * 2 ** join.behindRetries++)
+              : this.timings.busyRetryMs;
             join.busyTimer = setTimeout(() => {
               join.busyTimer = null;
               // Not while the host or the connection is away: their return asks for the project.
@@ -877,18 +955,36 @@ export class LiveGuestManager {
   // Calls into the host's editor
 
   private call(join: Join, method: LiveMethod, args: unknown[]): Promise<{ ok: true; result: unknown } | { ok: false; error: RpcError }> {
-    if (join.ended || join.phase !== 'admitted') return Promise.resolve({ ok: false, error: unavailable('You are not in the live session.') });
+    if (join.ended || join.phase !== 'admitted')
+      return Promise.resolve({ ok: false, error: unavailable('You are not in the live session.') });
     const requestId = `g${++join.nextCall}`;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (!join.calls.delete(requestId)) return;
-        resolve({ ok: false, error: { code: 'UNAVAILABLE', message: method === 'project.apply' ? 'The host did not answer in time. Your edit may still be made: check the page before trying again.' : 'The host did not answer in time.', recoverable: true } });
+        resolve({
+          ok: false,
+          error: {
+            code: 'UNAVAILABLE',
+            message:
+              method === 'project.apply'
+                ? 'The host did not answer in time. Your edit may still be made: check the page before trying again.'
+                : 'The host did not answer in time.',
+            recoverable: true
+          }
+        });
       }, this.timings.callMs);
       join.calls.set(requestId, { method, resolve, timer });
       if (!this.sendFrame(join, { type: 'rpc:request', requestId, method, args })) {
         join.calls.delete(requestId);
         clearTimeout(timer);
-        resolve({ ok: false, error: unavailable(join.reconnecting ? 'The connection to the live session dropped. Try again once it is back.' : 'The live session’s connection is down.') });
+        resolve({
+          ok: false,
+          error: unavailable(
+            join.reconnecting
+              ? 'The connection to the live session dropped. Try again once it is back.'
+              : 'The live session’s connection is down.'
+          )
+        });
       }
     });
   }
@@ -905,7 +1001,14 @@ export class LiveGuestManager {
       clearTimeout(call.timer);
       call.resolve({
         ok: false,
-        error: { code: 'UNAVAILABLE', message: call.method === 'project.apply' ? `${message} Your edit may still have been made: check the page before trying again.` : message, recoverable: true }
+        error: {
+          code: 'UNAVAILABLE',
+          message:
+            call.method === 'project.apply'
+              ? `${message} Your edit may still have been made: check the page before trying again.`
+              : message,
+          recoverable: true
+        }
       });
     }
   }
@@ -927,16 +1030,37 @@ export class LiveGuestManager {
   /** Make a collaborator's or copy editor's edit in the host's project. The host checks it again, and it lands through the host's own pipeline. */
   async apply(joinId: unknown, batch: unknown): Promise<LiveApplyResult> {
     const join = this.current;
-    if (!join || join.joinId !== joinId || join.phase !== 'admitted') return { ok: false, error: unavailable('You are no longer in that live session.') };
-    if (!canCall(join.role, 'project.apply')) return { ok: false, error: { code: 'PERMISSION_DENIED', message: 'The host has made you a viewer: you can watch, but not edit.', recoverable: false } };
+    if (!join || join.joinId !== joinId || join.phase !== 'admitted')
+      return { ok: false, error: unavailable('You are no longer in that live session.') };
+    if (!canCall(join.role, 'project.apply'))
+      return {
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', message: 'The host has made you a viewer: you can watch, but not edit.', recoverable: false }
+      };
     if (!join.hostConnected) return { ok: false, error: unavailable('The host is reconnecting. Try again in a moment.') };
     // An edit to a project this guest cannot see as it is now would land blind.
-    if (join.tooLarge) return { ok: false, error: { code: 'TOO_LARGE', message: 'The host’s project is too large to share in a live session right now, so editing is paused.', recoverable: true } };
+    if (join.tooLarge)
+      return {
+        ok: false,
+        error: {
+          code: 'TOO_LARGE',
+          message: 'The host’s project is too large to share in a live session right now, so editing is paused.',
+          recoverable: true
+        }
+      };
     const answer = await this.call(join, 'project.apply', [batch]);
     if (!answer.ok) return { ok: false, error: answer.error };
     const result = answer.result as { revision?: unknown; results?: unknown } | null;
-    if (!result || !Number.isSafeInteger(result.revision)) return { ok: false, error: { code: 'INTERNAL', message: 'The host’s answer could not be read. Check the page before trying again.', recoverable: false } };
-    return { ok: true, revision: result.revision as number, results: Array.isArray(result.results) ? (result.results as Array<Record<string, string | string[]>>) : [] };
+    if (!result || !Number.isSafeInteger(result.revision))
+      return {
+        ok: false,
+        error: { code: 'INTERNAL', message: 'The host’s answer could not be read. Check the page before trying again.', recoverable: false }
+      };
+    return {
+      ok: true,
+      revision: result.revision as number,
+      results: Array.isArray(result.results) ? (result.results as Array<Record<string, string | string[]>>) : []
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -955,8 +1079,10 @@ export class LiveGuestManager {
    */
   async aiSend(joinId: unknown, text: unknown, context: unknown): Promise<RemoteAiSendResult> {
     const join = this.current;
-    if (!join || join.joinId !== joinId || join.phase !== 'admitted') return { ok: false, message: 'You are no longer in that live session.' };
-    if (join.role !== 'collaborator' || !join.ai.access.allowed) return { ok: false, message: 'The host hasn’t allowed you to use its AI.' };
+    if (!join || join.joinId !== joinId || join.phase !== 'admitted')
+      return { ok: false, message: 'You are no longer in that live session.' };
+    if (join.role !== 'collaborator' || !join.ai.access.allowed)
+      return { ok: false, message: 'The host hasn’t allowed you to use its AI.' };
     if (join.ai.access.turnsLeft === 0) return { ok: false, message: 'You have made all the AI requests the host allowed.' };
     if (!join.hostConnected) return { ok: false, message: 'The host is reconnecting. Try again in a moment.' };
     if (join.ai.activeRunId) return { ok: false, message: 'Your last request is still running.' };
@@ -972,7 +1098,8 @@ export class LiveGuestManager {
     const runId = (answer.result as { runId?: unknown } | null)?.runId;
     if (typeof runId !== 'string' || !runId) return { ok: false, message: 'The host’s answer could not be read.' };
     // Its turn may already be here; until it ends, it is the request this guest has running.
-    if (this.current === join && !join.ai.turns.find((t) => t.runId === runId)?.result) this.setAi(join, { ...join.ai, activeRunId: runId });
+    if (this.current === join && !join.ai.turns.find((t) => t.runId === runId)?.result)
+      this.setAi(join, { ...join.ai, activeRunId: runId });
     // AI features were turned off while the host took it: stopped now the host has named it, and the words kept.
     if (pending.stop) {
       void this.aiStop(join.joinId, runId);
@@ -1000,7 +1127,8 @@ export class LiveGuestManager {
   /** Answer the question this guest's request is waiting on; false when it is no longer waiting. */
   async aiAnswer(joinId: unknown, runId: unknown, questionId: unknown, given: unknown): Promise<boolean> {
     const join = this.current;
-    if (!join || join.joinId !== joinId || join.phase !== 'admitted' || typeof runId !== 'string' || typeof questionId !== 'string') return false;
+    if (!join || join.joinId !== joinId || join.phase !== 'admitted' || typeof runId !== 'string' || typeof questionId !== 'string')
+      return false;
     // Words, or an image the question offered, by its ID alone: nothing else of what the renderer passed goes.
     const id = given && typeof given === 'object' ? (given as { assetId?: unknown }).assetId : undefined;
     const value = typeof given === 'string' ? given : typeof id === 'string' && id ? { assetId: id } : null;
@@ -1037,7 +1165,9 @@ export class LiveGuestManager {
    * it ends here with why.
    */
   private loseAi(join: Join, why: string): void {
-    const turns = join.ai.turns.map((t): LiveAiTurn => (t.result ? t : { ...t, status: 'cancelled', question: null, result: { status: 'cancelled', summary: why, changes: [] } }));
+    const turns = join.ai.turns.map((t): LiveAiTurn =>
+      t.result ? t : { ...t, status: 'cancelled', question: null, result: { status: 'cancelled', summary: why, changes: [] } }
+    );
     this.setAi(join, { access: NO_AI_ACCESS, turns, activeRunId: null });
   }
 
@@ -1075,11 +1205,20 @@ export class LiveGuestManager {
         // Not read: asked again shortly, so a change the host told of is never missed for good. While the host or this
         // connection is away, its return asks instead.
         // A host that keeps refusing is asked no more until the next change it tells of.
-        else if (!join.notesTimer && join.phase === 'admitted' && join.hostConnected && !join.reconnecting && join.notesRetries < NOTES_RETRIES)
-          join.notesTimer = setTimeout(() => {
-            join.notesTimer = null;
-            if (!join.ended && this.current === join && join.phase === 'admitted') void this.fetchNotes(join);
-          }, this.timings.busyRetryMs * 2 ** join.notesRetries++);
+        else if (
+          !join.notesTimer &&
+          join.phase === 'admitted' &&
+          join.hostConnected &&
+          !join.reconnecting &&
+          join.notesRetries < NOTES_RETRIES
+        )
+          join.notesTimer = setTimeout(
+            () => {
+              join.notesTimer = null;
+              if (!join.ended && this.current === join && join.phase === 'admitted') void this.fetchNotes(join);
+            },
+            this.timings.busyRetryMs * 2 ** join.notesRetries++
+          );
         if (!join.notesRefetch) return read ? join.notes : null;
       }
     })();
@@ -1120,8 +1259,10 @@ export class LiveGuestManager {
   /** A change to the host's notes; the host checks it again, and keeps it. */
   private async noteCall(joinId: unknown, method: LiveMethod, args: unknown[], collaborator: boolean): Promise<LiveNoteResult> {
     const join = this.current;
-    if (!join || join.joinId !== joinId || join.phase !== 'admitted') return { ok: false, message: 'You are no longer in that live session.' };
-    if (collaborator && join.role !== 'collaborator') return { ok: false, message: 'Only the host and collaborators can resolve or delete notes.' };
+    if (!join || join.joinId !== joinId || join.phase !== 'admitted')
+      return { ok: false, message: 'You are no longer in that live session.' };
+    if (collaborator && join.role !== 'collaborator')
+      return { ok: false, message: 'Only the host and collaborators can resolve or delete notes.' };
     if (!join.hostConnected) return { ok: false, message: 'The host is reconnecting. Try again in a moment.' };
     join.notesWanted = true;
     const answer = await this.call(join, method, args);
@@ -1130,7 +1271,10 @@ export class LiveGuestManager {
       // note twice without looking.
       if (answer.error.code !== 'UNAVAILABLE') return { ok: false, message: answer.error.message };
       if (this.current === join) void this.fetchNotes(join);
-      return { ok: false, message: `${answer.error.message.replace(/\s*Try again.*$/, '')} The change may have been made: look at the notes before trying again.` };
+      return {
+        ok: false,
+        message: `${answer.error.message.replace(/\s*Try again.*$/, '')} The change may have been made: look at the notes before trying again.`
+      };
     }
     // The host answers that the change was made; the notes as they are now are read again.
     const notes = this.current === join ? await this.fetchNotes(join) : null;
@@ -1172,7 +1316,12 @@ export class LiveGuestManager {
   private publishPresence(join: Join): void {
     if (this.current !== join) return;
     const activity = Object.fromEntries([...join.activity].map(([guestId, { until: _until, ...shown }]) => [guestId, shown]));
-    this.ctx.emit('remote:presence', { joinId: join.joinId, host: join.hostPresence, guests: Object.fromEntries(join.guestPresence), activity });
+    this.ctx.emit('remote:presence', {
+      joinId: join.joinId,
+      host: join.hostPresence,
+      guests: Object.fromEntries(join.guestPresence),
+      activity
+    });
   }
 
   /** Take edits off once their time is up: one timer, for the soonest. */
@@ -1181,15 +1330,18 @@ export class LiveGuestManager {
     join.activityTimer = null;
     const due = Math.min(...[...join.activity.values()].map((a) => a.until));
     if (!Number.isFinite(due)) return;
-    join.activityTimer = setTimeout(() => {
-      join.activityTimer = null;
-      if (join.ended) return;
-      const now = performance.now();
-      let changed = false;
-      for (const [id, a] of join.activity) if (a.until <= now) changed = join.activity.delete(id) || changed;
-      if (changed) this.publishPresence(join);
-      this.armActivity(join);
-    }, Math.max(0, due - performance.now()));
+    join.activityTimer = setTimeout(
+      () => {
+        join.activityTimer = null;
+        if (join.ended) return;
+        const now = performance.now();
+        let changed = false;
+        for (const [id, a] of join.activity) if (a.until <= now) changed = join.activity.delete(id) || changed;
+        if (changed) this.publishPresence(join);
+        this.armActivity(join);
+      },
+      Math.max(0, due - performance.now())
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -1323,7 +1475,8 @@ export class LiveGuestManager {
     if (join.ended) return;
     join.ended = true;
     this.closeSocket(join);
-    for (const timer of [join.retryTimer, join.presenceTimer, join.busyTimer, join.endingTimer, join.activityTimer, join.notesTimer]) if (timer) clearTimeout(timer);
+    for (const timer of [join.retryTimer, join.presenceTimer, join.busyTimer, join.endingTimer, join.activityTimer, join.notesTimer])
+      if (timer) clearTimeout(timer);
     join.retryTimer = join.presenceTimer = join.busyTimer = join.endingTimer = join.activityTimer = join.notesTimer = null;
     this.failCalls(join, reason === 'left' ? 'You left the live session.' : ENDING_MESSAGES[reason]);
     join.preview.abort?.abort();

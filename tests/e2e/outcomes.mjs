@@ -31,7 +31,8 @@ const failed = (reply, code, what) => {
   return reply.error;
 };
 const find = async (args) => ok(await call('ui.locate', args), `ui.locate ${JSON.stringify(args)}`).node;
-const until = async (condition, params = {}, timeoutMs = 30000) => ok(await call('wait.for', { condition, ...params }, { timeoutMs }), `wait.for ${condition} ${JSON.stringify(params)}`);
+const until = async (condition, params = {}, timeoutMs = 30000) =>
+  ok(await call('wait.for', { condition, ...params }, { timeoutMs }), `wait.for ${condition} ${JSON.stringify(params)}`);
 const act = async (op, args) => ok(await call(op, args), `${op} ${JSON.stringify(args)}`);
 const click = (ref) => act('ui.click', { target: { ref } });
 const menu = (...path) => act('menu.invoke', { path });
@@ -65,7 +66,11 @@ try {
   assert.match(before.project.path, /^workspace\/SiteOrigin\//, 'the project is named by its session path');
   const home = before.project.pages.find((p) => p.home);
   assert.equal(home.route, '/');
-  const early = failed(await call('wait.for', { condition: 'save.settled' }, { timeoutMs: 1500 }), 'TIMEOUT', 'a save with nothing to compare with');
+  const early = failed(
+    await call('wait.for', { condition: 'save.settled' }, { timeoutMs: 1500 }),
+    'TIMEOUT',
+    'a save with nothing to compare with'
+  );
   assert.match(early.details.pending, /no input was sent/);
 
   step('a visible edit is saved: the editor says Saved past the revision it started at, and the document on disk holds it');
@@ -86,7 +91,11 @@ try {
   assert.equal((await find({ ref: field.ref })).value, MARKER);
   // An input that changes nothing: the editor still says Saved, but that is no save of it.
   await act('ui.press', { key: 'Tab' });
-  const nothing = failed(await call('wait.for', { condition: 'save.settled' }, { timeoutMs: 1500 }), 'TIMEOUT', 'a save after an input that changed nothing');
+  const nothing = failed(
+    await call('wait.for', { condition: 'save.settled' }, { timeoutMs: 1500 }),
+    'TIMEOUT',
+    'a save after an input that changed nothing'
+  );
   assert.match(nothing.details.pending, new RegExp(`revision ${settled.revision}, as it was before the last input`));
   assert.equal(nothing.details.last.app.save.text, 'Saved', 'though the indicator says Saved');
   const journey = ok(await call('evidence.save'), 'evidence.save').record;
@@ -109,7 +118,10 @@ try {
     await route.continue().catch(() => undefined);
   });
   try {
-    ok(await call('desktop.setAnswers', { answers: [{ dialog: 'open', paths: [`${before.project.path}/siteorigin.project.json`] }] }), 'the chooser’s answer');
+    ok(
+      await call('desktop.setAnswers', { answers: [{ dialog: 'open', paths: [`${before.project.path}/siteorigin.project.json`] }] }),
+      'the chooser’s answer'
+    );
     await menu('File', 'Open Project…');
     await withTimeout(caughtIt, 180000, 'holding the reopened preview’s bridge');
     const late = failed(await call('wait.for', { condition: 'preview.ready' }, { timeoutMs: 6000 }), 'TIMEOUT', 'a preview held back');
@@ -136,7 +148,10 @@ try {
   await menu('File', 'Export…');
   await until('ui.context', { dialog: 'Publish your website' });
   await click((await find({ role: 'radio', name: 'Folder', scope: 'editor' })).ref);
-  ok(await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: ['exports'] }] }), 'the folder chooser’s answer');
+  ok(
+    await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: ['exports'] }] }),
+    'the folder chooser’s answer'
+  );
   await click((await find({ role: 'button', name: 'Website files, ready to upload', exact: false, scope: 'editor' })).ref);
   const exported = await until('export.finished', {}, 300000);
   assert.equal(exported.outcome, 'exported', `the export finished: ${JSON.stringify(exported)}`);
@@ -144,8 +159,14 @@ try {
   assert.equal(exported.export.kind, 'site');
   const site = ok(await call('exports.inspect', { path: exported.export.path, find: MARKER }), 'exports.inspect');
   assert.equal(site.type, 'folder');
-  assert.ok(site.listed.some((f) => f.file === 'index.html'), 'the website has its home page');
-  assert.ok(site.find.matches.some((m) => m.file === 'index.html'), `the home page shows the edit: ${JSON.stringify(site.find)}`);
+  assert.ok(
+    site.listed.some((f) => f.file === 'index.html'),
+    'the website has its home page'
+  );
+  assert.ok(
+    site.find.matches.some((m) => m.file === 'index.html'),
+    `the home page shows the edit: ${JSON.stringify(site.find)}`
+  );
   assert.equal(site.find.complete, true);
   const page = ok(await call('exports.inspect', { path: exported.export.path, file: 'index.html', find: MARKER }), 'the home page');
   assert.ok(page.find.matches[0].excerpt.includes(MARKER));
@@ -156,25 +177,40 @@ try {
   await until('ui.context', { dialog: null });
   await menu('File', 'Export…');
   await until('ui.context', { dialog: 'Publish your website' });
-  ok(await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: [before.project.path] }] }), 'answering with the project’s own folder');
+  ok(
+    await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: [before.project.path] }] }),
+    'answering with the project’s own folder'
+  );
   await click((await find({ role: 'button', name: 'Website files, ready to upload', exact: false, scope: 'editor' })).ref);
   const refusedExport = await until('export.finished', {}, 60000);
   assert.equal(refusedExport.outcome, 'failed', `the export failed: ${JSON.stringify(refusedExport)}`);
   assert.match(refusedExport.message, /outside the project folder/);
   // The failure still on screen is not the outcome of what comes next.
   await act('ui.press', { key: 'Tab' });
-  const stale = failed(await call('wait.for', { condition: 'export.finished' }, { timeoutMs: 1500 }), 'TIMEOUT', 'the failure from before the last input');
+  const stale = failed(
+    await call('wait.for', { condition: 'export.finished' }, { timeoutMs: 1500 }),
+    'TIMEOUT',
+    'the failure from before the last input'
+  );
   assert.match(stale.details.pending, /no export has finished since the last input/);
   const afterFailure = ok(await call('project.summary'), 'project.summary after the failure');
   assert.equal(afterFailure.exports.count, 1, 'no export was added');
   assert.equal(afterFailure.exports.newest.path, exported.export.path);
-  assert.deepEqual(ok(await call('files.list'), 'files.list').entries.map((e) => e.name), [exported.export.path.split('/').pop()], 'the exports folder has the one website');
+  assert.deepEqual(
+    ok(await call('files.list'), 'files.list').entries.map((e) => e.name),
+    [exported.export.path.split('/').pop()],
+    'the exports folder has the one website'
+  );
   assert.equal(ok(await call('project.summary', { find: 'fixture-business-site' }), 'the project folder').project.find.matches.length, 0);
   const inProject = ok(await call('files.list', { path: before.project.path }), 'the project folder').entries.map((e) => e.name);
   assert.ok(!inProject.some((name) => /-site/.test(name)), `nothing was written into the project folder: ${inProject.join(', ')}`);
 
   step('a control that is not there: the wait times out with what was there instead, and the session goes on');
-  const missing = failed(await call('wait.for', { condition: 'ui.present', role: 'button', name: 'Publish to the Moon' }, { timeoutMs: 3000 }), 'TIMEOUT', 'a missing control');
+  const missing = failed(
+    await call('wait.for', { condition: 'ui.present', role: 'button', name: 'Publish to the Moon' }, { timeoutMs: 3000 }),
+    'TIMEOUT',
+    'a missing control'
+  );
   assert.match(missing.message, /ui\.present did not hold/);
   assert.match(missing.details.pending, /no button "Publish to the Moon" is there/);
   assert.equal(missing.details.last.search.code, 'TARGET_NOT_FOUND');
@@ -184,13 +220,23 @@ try {
   await act('ui.press', { key: 'Escape' });
   await until('ui.context', { dialog: null });
   // Nothing has ended the run: no exit, no closed window, no page error, no preview failure.
-  const going = failed(await call('wait.for', { condition: 'outcome.terminal', since: 'start' }, { timeoutMs: 1500 }), 'TIMEOUT', 'no terminal outcome');
+  const going = failed(
+    await call('wait.for', { condition: 'outcome.terminal', since: 'start' }, { timeoutMs: 1500 }),
+    'TIMEOUT',
+    'no terminal outcome'
+  );
   assert.match(going.details.pending, /the app is running/);
 
   step('an error the page raises is a terminal outcome, reported with its host paths hidden');
   // Test setup, outside the driver: the editor's page throws, naming a file of the host's.
   const THROWN = 'outcomes-sentinel failure at /Users/nobody-here/private/thing.js:3:9';
-  await session.page.evaluate((m) => setTimeout(() => { throw new Error(m); }), THROWN);
+  await session.page.evaluate(
+    (m) =>
+      setTimeout(() => {
+        throw new Error(m);
+      }),
+    THROWN
+  );
   const ended = await until('outcome.terminal', {}, 10000);
   assert.equal(ended.outcome, 'page-error');
   assert.equal(ended.errors.length, 1);
@@ -220,11 +266,28 @@ try {
   const log = ok(await call('evidence.log', { after: 0, limit: 200 }), 'evidence.log');
   assert.equal(log.dropped, 0);
   const seqs = log.entries.map((e) => e.seq);
-  assert.ok(seqs.every((x, i) => i === 0 || x > seqs[i - 1]), 'in order, each once');
+  assert.ok(
+    seqs.every((x, i) => i === 0 || x > seqs[i - 1]),
+    'in order, each once'
+  );
   const classOf = (op) => [...new Set(log.entries.filter((e) => e.op === op).map((e) => e.class))];
-  assert.deepEqual([classOf('session.start'), classOf('desktop.setAnswers'), classOf('ui.click'), classOf('menu.invoke'), classOf('wait.for'), classOf('project.summary')], [['session'], ['setup'], ['input'], ['input'], ['observation'], ['observation']]);
+  assert.deepEqual(
+    [
+      classOf('session.start'),
+      classOf('desktop.setAnswers'),
+      classOf('ui.click'),
+      classOf('menu.invoke'),
+      classOf('wait.for'),
+      classOf('project.summary')
+    ],
+    [['session'], ['setup'], ['input'], ['input'], ['observation'], ['observation']]
+  );
   const fill = log.entries.find((e) => e.op === 'ui.fill' && e.args?.text === MARKER);
-  assert.deepEqual(fill.targets.map((t) => [t.at, t.role, t.name, t.replayable]), [['target', 'textbox', 'Heading', true]], 'an input says how to find its target again');
+  assert.deepEqual(
+    fill.targets.map((t) => [t.at, t.role, t.name, t.replayable]),
+    [['target', 'textbox', 'Heading', true]],
+    'an input says how to find its target again'
+  );
   const keyFill = log.entries.filter((e) => e.op === 'ui.fill').at(-1);
   assert.deepEqual(keyFill.args.textLeftOut, { length: KEY.length }, 'the typed credential is left out');
   const searched = log.entries.filter((e) => e.op === 'project.summary').at(-1);
@@ -243,19 +306,30 @@ try {
   assert.match(record.evidence.screenshots?.withheld ?? '', /credential/, 'no screenshot once a credential is known');
   assert.equal(record.evidence.observation.context.screen, 'editor', 'the latest observation');
   assert.ok(record.evidence.observation.editor.nodes.length > 0, 'with its tree');
-  assert.deepEqual([record.evidence.failure.op, record.evidence.failure.code, record.evidence.failure.seq], ['exports.inspect', 'BAD_REQUEST', outside.seq], 'the last failure');
+  assert.deepEqual(
+    [record.evidence.failure.op, record.evidence.failure.code, record.evidence.failure.seq],
+    ['exports.inspect', 'BAD_REQUEST', outside.seq],
+    'the last failure'
+  );
   assert.equal(record.evidence.pageErrors.total, 1);
   assert.match(record.evidence.pageErrors.latest[0], /<host-path>/);
   const text = JSON.stringify(record);
-  for (const leak of ['OUTCOMES-SENTINEL', '4b8e1d', paths.root, REPO_ROOT, homedir(), 'nobody-here', '/Volumes/']) assert.ok(!text.includes(leak), `the record does not hold ${leak}`);
+  for (const leak of ['OUTCOMES-SENTINEL', '4b8e1d', paths.root, REPO_ROOT, homedir(), 'nobody-here', '/Volumes/'])
+    assert.ok(!text.includes(leak), `the record does not hold ${leak}`);
   assert.ok(text.includes('"path": "<host-path>"') || text.includes('"path":"<host-path>"'), 'the outside path is in the record, hidden');
 
   step('the edit journey replays in a fresh session, finding its targets again');
   replayed = await replay(journey, { session: { parentDir: WORK } });
   assert.equal(replayed.ok, true, `the replay diverged: ${JSON.stringify(replayed.divergence)}`);
   const kinds = replayed.steps.filter((s) => s.status === 'replayed').map((s) => s.op);
-  assert.ok(['ui.click', 'ui.fill', 'ui.press', 'wait.for', 'project.summary'].every((op) => kinds.includes(op)), `it replayed the inputs, waits and checks: ${kinds.join(', ')}`);
-  const again = ok(await replayed.session.call({ v: 1, id: 'r-check', op: 'project.summary', args: { find: MARKER } }), 'the replayed project');
+  assert.ok(
+    ['ui.click', 'ui.fill', 'ui.press', 'wait.for', 'project.summary'].every((op) => kinds.includes(op)),
+    `it replayed the inputs, waits and checks: ${kinds.join(', ')}`
+  );
+  const again = ok(
+    await replayed.session.call({ v: 1, id: 'r-check', op: 'project.summary', args: { find: MARKER } }),
+    'the replayed project'
+  );
   assert.equal(again.project.find.matches.length, 1, 'the replayed session holds the edit on disk');
   assert.notEqual(replayed.session.paths.root, paths.root, 'in its own session');
 

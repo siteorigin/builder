@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { keepPageThroughAppTemplate, templateBesidesLanguage } from '@runtime/app-template';
 
-const TEMPLATE = (lang: string, dir: string, head = '') => `<!doctype html>\n<html lang="${lang}" dir="${dir}">\n\t<head>${head}\n\t\t%sveltekit.head%\n\t</head>\n\t<body>%sveltekit.body%</body>\n</html>\n`;
+const TEMPLATE = (lang: string, dir: string, head = '') =>
+  `<!doctype html>\n<html lang="${lang}" dir="${dir}">\n\t<head>${head}\n\t\t%sveltekit.head%\n\t</head>\n\t<body>%sveltekit.body%</body>\n</html>\n`;
 const WHOLE = { type: 'full-reload' };
 
 let root: string;

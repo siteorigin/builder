@@ -88,7 +88,12 @@ async function save(files = FILES) {
 const files = (dir: string, skip = '.git') =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
-    .map((e) => join(e.parentPath, e.name).slice(dir.length + 1).split('\\').join('/'))
+    .map((e) =>
+      join(e.parentPath, e.name)
+        .slice(dir.length + 1)
+        .split('\\')
+        .join('/')
+    )
     .filter((p) => !p.split('/').includes(skip))
     .sort()
     .map((p) => [p, readFileSync(join(dir, p)).toString('base64')]);
@@ -96,7 +101,10 @@ const files = (dir: string, skip = '.git') =>
 describe.skipIf(!GIT && !process.env.CI)('the versions repository read by stock Git', () => {
   it('passes git fsck --strict, and checks out every file byte for byte', async () => {
     const { repo, first } = await save();
-    const tree2 = await repo.writeFiles([...FILES.filter((f) => f.path !== 'static/empty.txt'), { path: 'static/new.txt', bytes: text('new') }]);
+    const tree2 = await repo.writeFiles([
+      ...FILES.filter((f) => f.path !== 'static/empty.txt'),
+      { path: 'static/new.txt', bytes: text('new') }
+    ]);
     const second = await repo.writeCommit({ tree: tree2, parents: [first], author: APP, committer: APP, message: 'Second\n' });
     await repo.advanceRef(VERSIONS_BRANCH, second, first);
     // Some whole objects nothing points at, as a cancelled save leaves: dangling, not damage.
@@ -104,7 +112,9 @@ describe.skipIf(!GIT && !process.env.CI)('the versions repository read by stock 
     const fsck = git(['--git-dir', gitdir(), 'fsck', '--strict', '--full', '--no-progress']);
     expect(fsck.stderr).not.toMatch(/error|warning|bad sha1|missing|broken/i);
     expect(git(['--git-dir', gitdir(), 'rev-parse', 'refs/heads/siteorigin-versions']).stdout.trim()).toBe(second);
-    expect(git(['--git-dir', gitdir(), 'log', '--format=%H %an <%ae> %at %ai|%s', 'siteorigin-versions']).stdout.trim().split('\n')).toEqual([
+    expect(
+      git(['--git-dir', gitdir(), 'log', '--format=%H %an <%ae> %at %ai|%s', 'siteorigin-versions']).stdout.trim().split('\n')
+    ).toEqual([
       `${second} SiteOrigin Builder <versions@siteorigin.invalid> 1790000000 2026-09-21 15:13:20 +0100|Second`,
       `${first} SiteOrigin Builder <versions@siteorigin.invalid> 1790000000 2026-09-21 15:13:20 +0100|Saved version`
     ]);
@@ -125,7 +135,9 @@ describe.skipIf(!GIT && !process.env.CI)('the versions repository read by stock 
     await save();
     const dying = openRepo(root, { fault: (p) => (p === 'object-written' ? new Promise<never>(() => undefined) : undefined) });
     void dying.writeBlob({ bytes: text('half written') });
-    await expect.poll(() => readdirSync(join(gitdir(), 'objects'), { recursive: true }).some((f) => String(f).includes('tmp_obj_'))).toBe(true);
+    await expect
+      .poll(() => readdirSync(join(gitdir(), 'objects'), { recursive: true }).some((f) => String(f).includes('tmp_obj_')))
+      .toBe(true);
     const fsck = git(['--git-dir', gitdir(), 'fsck', '--strict', '--full', '--no-progress']);
     expect(fsck.stderr).not.toMatch(/error|warning|bad sha1|garbage/i);
   });
@@ -146,7 +158,11 @@ describe.skipIf(!GIT && !process.env.CI)('the versions repository read by stock 
     expect(existsSync(join(gitdir(), 'objects', first.slice(0, 2), first.slice(2)))).toBe(false);
     const fresh = openRepo(root);
     expect(await fresh.resolveRef(VERSIONS_BRANCH)).toBe(stock);
-    expect(await fresh.readCommit(stock)).toMatchObject({ parents: [first], message: 'By stock Git\n', author: { name: 'Stock Git', email: 'stock@example.invalid', timestamp: 1790000500 } });
+    expect(await fresh.readCommit(stock)).toMatchObject({
+      parents: [first],
+      message: 'By stock Git\n',
+      author: { name: 'Stock Git', email: 'stock@example.invalid', timestamp: 1790000500 }
+    });
     expect(new TextDecoder().decode(await fresh.readBlob(stock, 'stock.txt'))).toBe('written by stock Git\n');
     expect(Buffer.from(await fresh.readBlob(first, 'static/assets/photo.jpg')).equals(photo)).toBe(true);
     expect(Buffer.from(await fresh.readBlob(first, 'static/assets/video.mp4')).equals(video)).toBe(true);

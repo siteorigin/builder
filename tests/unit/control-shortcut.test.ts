@@ -5,7 +5,30 @@
 import { describe, expect, it } from 'vitest';
 import { ariaKeys, controlShortcut, shortcutReference, type ShortcutId } from '../../src/renderer/src/lib/shortcut-reference';
 
-const IDS: ShortcutId[] = ['copy', 'paste', 'duplicate', 'stepOut', 'rowOptions', 'back', 'forward', 'commandMenu', 'keyboardShortcuts', 'appSettings', 'askAi', 'findReplace', 'toggleSidebar', 'toggleRightPanel', 'save', 'undo', 'redo', 'publish', 'publishChanges', 'newProject', 'openProject', 'closeProject'];
+const IDS: ShortcutId[] = [
+  'copy',
+  'paste',
+  'duplicate',
+  'stepOut',
+  'rowOptions',
+  'back',
+  'forward',
+  'commandMenu',
+  'keyboardShortcuts',
+  'appSettings',
+  'askAi',
+  'findReplace',
+  'toggleSidebar',
+  'toggleRightPanel',
+  'save',
+  'undo',
+  'redo',
+  'publish',
+  'publishChanges',
+  'newProject',
+  'openProject',
+  'closeProject'
+];
 const ACTIONS: Record<string, string> = {
   copy: 'Copy',
   paste: 'Paste',
@@ -52,7 +75,9 @@ describe('a control’s shortcut', () => {
     expect(controlShortcut('pickUp', 'darwin', 'Mod+J')).toEqual({ keys: ['⌥↑'], join: 'or', aria: 'Alt+ArrowUp' });
     expect(controlShortcut('pickDown', 'linux', 'Mod+J')).toEqual({ keys: ['Alt+↓'], join: 'or', aria: 'Alt+ArrowDown' });
     // The row itself still lists both.
-    const row = shortcutReference('darwin', 'Mod+J').flatMap((g) => g.rows).find((r) => r.action === 'Move up or down');
+    const row = shortcutReference('darwin', 'Mod+J')
+      .flatMap((g) => g.rows)
+      .find((r) => r.action === 'Move up or down');
     expect(row?.keys).toEqual(['⇧⌘↑', '⇧⌘↓']);
   });
 
@@ -63,8 +88,16 @@ describe('a control’s shortcut', () => {
 
   it('writes the keys as each platform does, and for aria-keyshortcuts in its terms', () => {
     expect(controlShortcut('toggleRightPanel', 'darwin', 'Mod+J')).toEqual({ keys: ['⇧⌘\\'], join: 'or', aria: 'Meta+Shift+\\' });
-    expect(controlShortcut('toggleRightPanel', 'win32', 'Mod+J')).toEqual({ keys: ['Ctrl+Shift+\\'], join: 'or', aria: 'Control+Shift+\\' });
-    expect(controlShortcut('toggleRightPanel', 'linux', 'Mod+J')).toEqual({ keys: ['Ctrl+Shift+\\'], join: 'or', aria: 'Control+Shift+\\' });
+    expect(controlShortcut('toggleRightPanel', 'win32', 'Mod+J')).toEqual({
+      keys: ['Ctrl+Shift+\\'],
+      join: 'or',
+      aria: 'Control+Shift+\\'
+    });
+    expect(controlShortcut('toggleRightPanel', 'linux', 'Mod+J')).toEqual({
+      keys: ['Ctrl+Shift+\\'],
+      join: 'or',
+      aria: 'Control+Shift+\\'
+    });
     expect(controlShortcut('askAi', 'darwin', 'Mod+Shift+L')).toEqual({ keys: ['⇧⌘L'], join: 'or', aria: 'Meta+Shift+L' });
     expect(controlShortcut('askAi', 'win32', 'Mod+J')).toEqual({ keys: ['Ctrl+J'], join: 'or', aria: 'Control+J' });
     // Redo is the Edit menu's on each platform.
@@ -82,6 +115,15 @@ describe('a control’s shortcut', () => {
     // ARIA's own separators, named.
     expect(ariaKeys('⌘+', true)).toBe('Meta+Plus');
     expect(ariaKeys('⇧ ', false)).toBe('Shift+Space');
-    for (const [glyph, name] of [['⌃⇥', 'Control+Tab'], ['⌦', 'Delete'], ['↩', 'Enter'], ['⎋', 'Escape'], ['⇥', 'Tab'], ['↓', 'ArrowDown'], ['→', 'ArrowRight']]) expect(ariaKeys(glyph, true)).toBe(name);
+    for (const [glyph, name] of [
+      ['⌃⇥', 'Control+Tab'],
+      ['⌦', 'Delete'],
+      ['↩', 'Enter'],
+      ['⎋', 'Escape'],
+      ['⇥', 'Tab'],
+      ['↓', 'ArrowDown'],
+      ['→', 'ArrowRight']
+    ])
+      expect(ariaKeys(glyph, true)).toBe(name);
   });
 });

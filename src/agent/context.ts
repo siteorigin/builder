@@ -12,7 +12,19 @@ import { inspectPageStructuredData } from '@shared/page-structured-data';
 import { asksConsent, usableIntegrations } from '@shared/integrations';
 import { verificationCodes } from '@shared/site-verification';
 import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
-import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
+import type {
+  CollectionFieldSchema,
+  ComponentDefinition,
+  ElementRef,
+  GraphNode,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  PageDoc,
+  ProjectState,
+  PropSchema,
+  SlotDef
+} from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
 import { partStyleControls } from '@shared/styles';
 import { isRichBlock, richTextToMarkdown, spansToText, type RichPages } from '@shared/richtext';
@@ -31,8 +43,28 @@ import { hasDarkPalette } from '@shared/color-scheme';
 import { familyUses, projectFontFamilies } from '@shared/fonts';
 import { catalogueEntries, findTheme, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
-import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isDraftEntry, isSyncedCollection, keptPublishedAddresses, pagesPrefix, siteEntries } from '@shared/collections';
-import { libraryFileAt, loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, redirectTargetKey, resolveRedirects, type RedirectProblem } from '@shared/redirects';
+import {
+  collectionHasBody,
+  collectionKind,
+  hasArchivePages,
+  hasDetailPages,
+  inSiteFeed,
+  isDraftEntry,
+  isSyncedCollection,
+  keptPublishedAddresses,
+  pagesPrefix,
+  siteEntries
+} from '@shared/collections';
+import {
+  libraryFileAt,
+  loopText,
+  redirectRecord,
+  VIA_SHOWN,
+  redirectSourceProblem,
+  redirectTargetKey,
+  resolveRedirects,
+  type RedirectProblem
+} from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { MAX_RESULT_CHARS } from './result';
 import { archivePages } from '@shared/archives';
@@ -44,7 +76,14 @@ import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '
 import { isLanguageCode, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
 import { reviewRecords } from '@shared/translation-review';
 import { builtInLanguage } from '@shared/built-in-language';
-import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
+import {
+  ownVisitorTextFor,
+  resolveVisitorText,
+  visitorTextLanguage,
+  VISITOR_TEXT_KEYS,
+  VISITOR_TEXT_LANGUAGES,
+  type VisitorTextKey
+} from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { seoText, siteNoindex } from '@shared/seo';
 import { holdingMode, holdingNoindex, holdingText, passwordProtected, sitePassword } from '@shared/site-visibility';
@@ -73,8 +112,11 @@ const TABLE_FULL_CHARS = 18000;
  */
 export function summarizeTable(t: unknown, pages: RichPages, budget = TABLE_TEXT_BUDGET) {
   if (!isEntry(t)) return t;
-  const plain = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : Array.isArray(v) ? spansToText(cellSpans(v), pages) : '');
-  const columns = (Array.isArray(t.columns) ? t.columns : []).filter(isEntry).map((c) => ({ id: c.id, label: plain(c.label), ...(c.align === 'center' || c.align === 'end' ? { align: c.align } : {}) }));
+  const plain = (v: unknown) =>
+    typeof v === 'string' ? v : typeof v === 'number' ? String(v) : Array.isArray(v) ? spansToText(cellSpans(v), pages) : '';
+  const columns = (Array.isArray(t.columns) ? t.columns : [])
+    .filter(isEntry)
+    .map((c) => ({ id: c.id, label: plain(c.label), ...(c.align === 'center' || c.align === 'end' ? { align: c.align } : {}) }));
   const rowsIn = (Array.isArray(t.rows) ? t.rows : []).filter(isEntry);
   const share = Math.max(4, Math.min(220, Math.floor(budget / Math.max(1, rowsIn.length * columns.length))));
   let clipped = false;
@@ -103,7 +145,13 @@ export function summarizeTable(t: unknown, pages: RichPages, budget = TABLE_TEXT
  * placement has none of its own, so a table's rows can be addressed by ID. `full` keeps other values whole and a table whole
  * unless it is very large; otherwise values are summarized.
  */
-export function agentProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, pages: RichPages, full = false, defaults = true): Record<string, unknown> {
+export function agentProps(
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  pages: RichPages,
+  full = false,
+  defaults = true
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const schemas = def?.properties ?? {};
   // Every table the placement shows shares one allowance, so together they fit in a tool result.
@@ -111,10 +159,11 @@ export function agentProps(def: ComponentDefinition | undefined, props: Record<s
   let room = TABLE_FULL_CHARS;
   const table = (v: unknown) => {
     const size = JSON.stringify(v ?? null).length;
-    if (full && size <= room) return (room -= size), v;
+    if (full && size <= room) return ((room -= size), v);
     return summarizeTable(v, pages, TABLE_TEXT_BUDGET / Math.max(1, tables));
   };
-  for (const [k, v] of Object.entries(props)) out[k] = Object.hasOwn(schemas, k) && schemas[k].type === 'table' && !isBinding(v) ? table(v) : full ? v : summarizeValue(v, pages, 1);
+  for (const [k, v] of Object.entries(props))
+    out[k] = Object.hasOwn(schemas, k) && schemas[k].type === 'table' && !isBinding(v) ? table(v) : full ? v : summarizeValue(v, pages, 1);
   // A placement without a value of its own shows its component's current default (#2831). A design read as stored
   // (`defaults` false) leaves them out, so writing it back keeps them following the default.
   for (const [k, schema] of Object.entries(schemas)) {
@@ -145,10 +194,17 @@ function summarizeValue(v: unknown, pages: RichPages, depth = 0): unknown {
       // Never a shortened string that could be written back as the whole value.
       return text.length <= RICH_SUMMARY_CHARS
         ? text
-        : { truncated: true, chars: text.length, preview: clip(text, 400), note: 'Shortened here. Read it whole with inspect_element, naming its prop (with itemId and field for a list item), before changing it; never write the preview back.' };
+        : {
+            truncated: true,
+            chars: text.length,
+            preview: clip(text, 400),
+            note: 'Shortened here. Read it whole with inspect_element, naming its prop (with itemId and field for a list item), before changing it; never write the preview back.'
+          };
     }
     // A form field's choices are read whole, ids and all: a shortened set written back would drop the rest.
-    const choices = v.every((x) => !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.label === 'string' && typeof x.value === 'string');
+    const choices = v.every(
+      (x) => !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.label === 'string' && typeof x.value === 'string'
+    );
     if (choices) return v.map((x) => summarizeValue(x, pages, depth + 1));
     if (depth > 2) return `[${v.length} items]`;
     return v.slice(0, 12).map((x) => summarizeValue(x, pages, depth + 1));
@@ -164,12 +220,19 @@ function summarizeValue(v: unknown, pages: RichPages, depth = 0): unknown {
 /** A page's own language and the IDs of its translations, when it has them: pages without use the site language. */
 function pageLanguageSummary(state: ProjectState, p: PageDoc): { language?: string; translations?: string[] } {
   const peers = translationPeers(state, p);
-  return { ...(isLanguageCode(p.language) ? { language: p.language } : {}), ...(peers.length ? { translations: peers.map((t) => t.id) } : {}) };
+  return {
+    ...(isLanguageCode(p.language) ? { language: p.language } : {}),
+    ...(peers.length ? { translations: peers.map((t) => t.id) } : {})
+  };
 }
 
 /** What the not-found page says in the site's language, and in each language section it changes to (see notFoundLanguageSections). */
 function notFoundPageSummary(state: ProjectState) {
-  const sections = notFoundLanguageSections(state).map((s) => ({ under: s.route, language: s.language, ...notFoundCopy(state.site, s.language) }));
+  const sections = notFoundLanguageSections(state).map((s) => ({
+    under: s.route,
+    language: s.language,
+    ...notFoundCopy(state.site, s.language)
+  }));
   return { ...notFoundCopy(state.site), ...(sections.length ? { sections } : {}) };
 }
 
@@ -206,10 +269,23 @@ export function visitorTextRead(state: ProjectState, language?: string, keys?: r
   const site = state.site;
   const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : undefined;
   // Only languages the author has said something in: a hand-edited entry with no usable wording is no language here.
-  const stored = all && !language ? Object.keys(all).filter((code) => isLanguageCode(code) && Object.keys(ownVisitorTextFor(site, code)).length > 0) : [];
-  const wanted = language ? [language] : [siteLanguage(site), ...site.pageOrder.map((id) => state.pages[id]).filter(Boolean).map((p) => pageLanguage(site, p)), ...stored];
+  const stored =
+    all && !language
+      ? Object.keys(all).filter((code) => isLanguageCode(code) && Object.keys(ownVisitorTextFor(site, code)).length > 0)
+      : [];
+  const wanted = language
+    ? [language]
+    : [
+        siteLanguage(site),
+        ...site.pageOrder
+          .map((id) => state.pages[id])
+          .filter(Boolean)
+          .map((p) => pageLanguage(site, p)),
+        ...stored
+      ];
   const codes = new Map<string, string>();
-  for (const code of wanted) if (code.length <= VISITOR_TEXT_CODE_LIMIT && !codes.has(visitorTextLanguage(code))) codes.set(visitorTextLanguage(code), code);
+  for (const code of wanted)
+    if (code.length <= VISITOR_TEXT_CODE_LIMIT && !codes.has(visitorTextLanguage(code))) codes.set(visitorTextLanguage(code), code);
   const pieces = keys?.length ? VISITOR_TEXT_KEYS.filter((k) => keys.includes(k)) : [...VISITOR_TEXT_KEYS];
   const entries: Array<Record<string, unknown>> = [];
   const left: string[] = [];
@@ -249,12 +325,17 @@ export function visitorTextRead(state: ProjectState, language?: string, keys?: r
     builtInLanguages: VISITOR_TEXT_LANGUAGES,
     languages: entries,
     ...(left.length ? { notShown: named, ...(named.length < left.length ? { notShownMore: left.length - named.length } : {}) } : {}),
-    ...(cut ? { note: 'Not everything fits one result. Read each notShown language with read_project sections ["visitorText"] and language, and each moreKeys list with keys.' } : {})
+    ...(cut
+      ? {
+          note: 'Not everything fits one result. Read each notShown language with read_project sections ["visitorText"] and language, and each moreKeys list with keys.'
+        }
+      : {})
   };
 }
 
 /** Whether a site setting names an image the library has, as the website's icon and sharing image must. */
-const libraryHasImage = (state: ProjectState, id: unknown) => typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id]?.kind === 'image';
+const libraryHasImage = (state: ProjectState, id: unknown) =>
+  typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id]?.kind === 'image';
 
 /**
  * The site's own sharing image and icon (whether it has them), how many old addresses it keeps, and the host their
@@ -263,8 +344,14 @@ const libraryHasImage = (state: ProjectState, id: unknown) => typeof id === 'str
  */
 function siteSeoSummary(state: ProjectState) {
   // Counted as the redirects section lists them: a damaged one is no redirect.
-  const redirects = (Array.isArray(state.site.redirects) ? state.site.redirects.filter((r) => redirectRecord(r)).length : 0) + keptPublishedAddresses(state).length;
-  return { socialImageSet: libraryHasImage(state, state.site.socialImage), faviconSet: libraryHasImage(state, state.site.favicon), ...(redirects ? { redirectCount: redirects } : {}) };
+  const redirects =
+    (Array.isArray(state.site.redirects) ? state.site.redirects.filter((r) => redirectRecord(r)).length : 0) +
+    keptPublishedAddresses(state).length;
+  return {
+    socialImageSet: libraryHasImage(state, state.site.socialImage),
+    faviconSet: libraryHasImage(state, state.site.favicon),
+    ...(redirects ? { redirectCount: redirects } : {})
+  };
 }
 
 /** The most old addresses one read of read_project's redirects section lists; the next read goes on from nextOffset. */
@@ -328,20 +415,20 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
       : libraryFileAt(state, rule.from)
         ? 'a file in Assets has this address, so visitors get the file'
         : pageAt.has(key)
-        ? 'a page has this address now, so visitors get the page'
-        : entryAt.has(key)
-          ? isDraftEntry(entryAt.get(key)!.entry)
-            ? 'a draft entry has this address, and the website leaves this redirect out with it'
-            : 'an entry has this address now, so visitors get the entry'
-          : held.has(key)
-            ? 'an earlier redirect has this address (update and remove change the first one kept at an address)'
-            : rule.pageId !== undefined && !Object.hasOwn(state.pages, rule.pageId)
-              ? 'the page it leads to is gone'
-              : rule.entryId !== undefined && !entryIds.has(rule.entryId)
-                ? 'the entry it leads to is gone or has no page of its own'
-                : rule.to !== undefined && (archiveAt ??= new Set(archivePages(state).map((p) => p.route.toLowerCase()))).has(key)
-                  ? "a collection's archive page has this address, so visitors get that page"
-                  : null;
+          ? 'a page has this address now, so visitors get the page'
+          : entryAt.has(key)
+            ? isDraftEntry(entryAt.get(key)!.entry)
+              ? 'a draft entry has this address, and the website leaves this redirect out with it'
+              : 'an entry has this address now, so visitors get the entry'
+            : held.has(key)
+              ? 'an earlier redirect has this address (update and remove change the first one kept at an address)'
+              : rule.pageId !== undefined && !Object.hasOwn(state.pages, rule.pageId)
+                ? 'the page it leads to is gone'
+                : rule.entryId !== undefined && !entryIds.has(rule.entryId)
+                  ? 'the entry it leads to is gone or has no page of its own'
+                  : rule.to !== undefined && (archiveAt ??= new Set(archivePages(state).map((p) => p.route.toLowerCase()))).has(key)
+                    ? "a collection's archive page has this address, so visitors get that page"
+                    : null;
     if (inactive) row.inactive = inactive;
     else {
       held.add(key);
@@ -349,9 +436,16 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
       const problem = problemAt.get(key);
       if (at) {
         // A permanent redirect that leads through a temporary one is sent as temporary.
-        Object.assign(row, { leadsTo: at.to + at.query + at.hash, title: at.title, ...(at.hops ? { via: at.via } : {}), ...(at.temporary && !rule.temporary ? { sentAsTemporary: true } : {}) });
-        if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry))) row.inactive = 'it leads to a draft, so the website leaves it out until that is published';
-        else if (exported && !exported.has(key)) row.inactive = 'the published website has something else at this address, so it leaves this redirect out';
+        Object.assign(row, {
+          leadsTo: at.to + at.query + at.hash,
+          title: at.title,
+          ...(at.hops ? { via: at.via } : {}),
+          ...(at.temporary && !rule.temporary ? { sentAsTemporary: true } : {})
+        });
+        if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry)))
+          row.inactive = 'it leads to a draft, so the website leaves it out until that is published';
+        else if (exported && !exported.has(key))
+          row.inactive = 'the published website has something else at this address, so it leaves this redirect out';
       } else if (problem?.kind === 'pending')
         row.inactive =
           redirectTargetKey(problem.to) === RSS_HREF
@@ -376,7 +470,12 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
     count: rows.length,
     ...(start ? { offset: start } : {}),
     redirects: part,
-    ...(next < rows.length ? { nextOffset: next, note: `Shows ${start + 1}-${next} of ${rows.length}: read the rest with read_project sections ["redirects"] and offset ${next}.` } : {})
+    ...(next < rows.length
+      ? {
+          nextOffset: next,
+          note: `Shows ${start + 1}-${next} of ${rows.length}: read the rest with read_project sections ["redirects"] and offset ${next}.`
+        }
+      : {})
   };
 }
 
@@ -388,7 +487,12 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
 function pageSeoSummary(p: PageDoc): { seo?: Record<string, true | string> } {
   const seo = p.seo && typeof p.seo === 'object' ? p.seo : {};
   // Read as the website reads them (generator/seo-metadata.ts): any value that is set keeps the page out.
-  const flags = { titleSet: !!seoText(seo.title), descriptionSet: !!seoText(seo.description), noindex: !!seo.noindex, searchHidden: !!seo.searchHidden };
+  const flags = {
+    titleSet: !!seoText(seo.title),
+    descriptionSet: !!seoText(seo.description),
+    noindex: !!seo.noindex,
+    searchHidden: !!seo.searchHidden
+  };
   const set: Record<string, true | string> = Object.fromEntries(Object.entries(flags).filter(([, on]) => on)) as Record<string, true>;
   // What the page is for search engines, when it is more than a web page: its type; read_page gives the facts.
   const kind = inspectPageStructuredData(seo.structuredData).type;
@@ -411,7 +515,10 @@ export function pageIdFor(state: ProjectState, ref: string): string | null {
  * and the page it sends words to (null while no published page runs the site's search, so the box is left out), and
  * each link's label and target.
  */
-function notFoundRecoverySummary(state: ProjectState): { search?: { on: true; searchPage: string | null }; links?: Array<{ label: string; link: { type: string; target: string } }> } {
+function notFoundRecoverySummary(state: ProjectState): {
+  search?: { on: true; searchPage: string | null };
+  links?: Array<{ label: string; link: { type: string; target: string } }>;
+} {
   const links = notFoundLinks(state.site);
   return {
     ...(notFoundSearch(state.site) ? { search: { on: true as const, searchPage: searchPageRoute(state) } } : {}),
@@ -449,11 +556,17 @@ function siteCodeSummary(site: ProjectState['site']): { siteCode?: Record<string
  * The site's integrations and search engine verification codes as the website uses them, each only while it has some,
  * in the shape site.update takes them (update_site_seo takes Fathom's as fathomSiteId, GoatCounter's as goatcounterSite).
  */
-function integrationsSummary(site: ProjectState['site']): { integrations?: Record<string, unknown>; privacyConsent?: true; verification?: Record<string, string> } {
+function integrationsSummary(site: ProjectState['site']): {
+  integrations?: Record<string, unknown>;
+  privacyConsent?: true;
+  verification?: Record<string, string>;
+} {
   const integrations = usableIntegrations(site);
   const verification = verificationCodes(site);
   return {
-    ...(integrations.length ? { integrations: Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings])) } : {}),
+    ...(integrations.length
+      ? { integrations: Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings])) }
+      : {}),
     // Whether visitors are asked before the integrations and the head code's scripts and outside resources load (site.update privacyConsent).
     ...(asksConsent(site) ? { privacyConsent: true as const } : {}),
     ...(verification ? { verification: { ...verification } } : {})
@@ -473,7 +586,11 @@ function crawlerPolicySummary(site: ProjectState['site']): { crawlerPolicy?: Ret
 export function projectFontsSummary(state: ProjectState) {
   const families = projectFontFamilies(state);
   if (!families.length) return {};
-  const fontTokens = new Set(getTheme(state.site.themeId).tokens.filter((t) => t.group === 'font').map((t) => t.id));
+  const fontTokens = new Set(
+    getTheme(state.site.themeId)
+      .tokens.filter((t) => t.group === 'font')
+      .map((t) => t.id)
+  );
   return {
     projectFonts: families.map(({ family, faces, category }) => {
       const uses = familyUses(state, family, fontTokens);
@@ -502,7 +619,9 @@ export function projectSummary(state: ProjectState, revision: number) {
       description: state.site.description,
       language: state.site.language,
       // The site's name and description in its other languages, by lower-case code (site.update siteText).
-      ...(state.site.siteText && typeof state.site.siteText === 'object' && Object.keys(state.site.siteText).length ? { siteText: state.site.siteText } : {}),
+      ...(state.site.siteText && typeof state.site.siteText === 'object' && Object.keys(state.site.siteText).length
+        ? { siteText: state.site.siteText }
+        : {}),
       // Which way its text runs, and whether that is the author's choice or follows the language.
       direction: { runs: siteDirection(state.site), automatic: state.site.direction !== 'ltr' && state.site.direction !== 'rtl' },
       // Whether pages with linked translations show visitors a language selector (site.update languageSelector).
@@ -527,14 +646,23 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...(siteNoindex(state.site) ? { hiddenFromSearchEngines: true } : {}),
       // Who can see the site (site.update visibility, holdingTitle, holdingMessage): while held, the exported and
       // published website is only the holding page; the project keeps every page.
-      ...(holdingMode(state.site) ? { visibility: holdingMode(state.site), holdingPage: { ...holdingText(state.site), hiddenFromSearchEngines: holdingNoindex(state.site) } } : {}),
+      ...(holdingMode(state.site)
+        ? {
+            visibility: holdingMode(state.site),
+            holdingPage: { ...holdingText(state.site), hiddenFromSearchEngines: holdingNoindex(state.site) }
+          }
+        : {}),
       // Password protected (#2618): the whole website behind a password, its lock page's text, and whether the author
       // has set the password (never the password or its hash).
-      ...(passwordProtected(state.site) ? { visibility: 'password', lockPage: holdingText(state.site), passwordSet: sitePassword(state.site) !== null } : {}),
+      ...(passwordProtected(state.site)
+        ? { visibility: 'password', lockPage: holdingText(state.site), passwordSet: sitePassword(state.site) !== null }
+        : {}),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).
-      ...(searchService(state.site) ? { search: { provider: 'searchsocket', name: SEARCH_SERVICE_NAME, ...searchService(state.site) } } : {}),
+      ...(searchService(state.site)
+        ? { search: { provider: 'searchsocket', name: SEARCH_SERVICE_NAME, ...searchService(state.site) } }
+        : {}),
       // Which crawlers robots.txt keeps out, as the website reads the policy, once it differs from the default (site.update crawlerPolicy).
       ...crawlerPolicySummary(state.site),
       // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here (read_project sections ["visitorText"] has them).
@@ -549,7 +677,19 @@ export function projectSummary(state: ProjectState, revision: number) {
     pages: state.site.pageOrder.map((id) => {
       const p = state.pages[id];
       const parent = parents.get(id);
-      return { id, title: p.title, route: p.route, ...(parent ? { parentPageId: parent } : {}), sections: p.rootIds.length, showHeader: p.showHeader, showFooter: p.showFooter, ...(p.preferStaticHtml === true ? { preferStaticHtml: true } : {}), ...(isDraftPage(state, p) ? { draft: true } : {}), ...pageLanguageSummary(state, p), ...pageSeoSummary(p) };
+      return {
+        id,
+        title: p.title,
+        route: p.route,
+        ...(parent ? { parentPageId: parent } : {}),
+        sections: p.rootIds.length,
+        showHeader: p.showHeader,
+        showFooter: p.showFooter,
+        ...(p.preferStaticHtml === true ? { preferStaticHtml: true } : {}),
+        ...(isDraftPage(state, p) ? { draft: true } : {}),
+        ...pageLanguageSummary(state, p),
+        ...pageSeoSummary(p)
+      };
     }),
     shell: {
       header: state.site.shell.header.rootIds.map((id) => compactNode(state, state.site.shell.header, id)),
@@ -574,9 +714,18 @@ export function projectSummary(state: ProjectState, revision: number) {
  * The theme updates of the components placed inside a selected node, other than its own (which it is told about apart),
  * under themeUpdatesInside: a selected wrapper's update note says nothing of the section it holds.
  */
-function updatesInside(state: ProjectState, tree: NodeTree, nodeId: string, own: string | undefined): { themeUpdatesInside?: Record<string, unknown> } {
+function updatesInside(
+  state: ProjectState,
+  tree: NodeTree,
+  nodeId: string,
+  own: string | undefined
+): { themeUpdatesInside?: Record<string, unknown> } {
   if (!Object.hasOwn(tree.nodes, nodeId)) return {};
-  const placed = new Set(subtreeIds(tree, nodeId).flatMap((id) => (tree.nodes[id]?.kind === 'instance' ? [(tree.nodes[id] as { definitionId: string }).definitionId] : [])));
+  const placed = new Set(
+    subtreeIds(tree, nodeId).flatMap((id) =>
+      tree.nodes[id]?.kind === 'instance' ? [(tree.nodes[id] as { definitionId: string }).definitionId] : []
+    )
+  );
   placed.delete(own ?? '');
   if (!placed.size) return {};
   const u = themeUpdatesSummary(state, (id) => placed.has(id));
@@ -584,7 +733,10 @@ function updatesInside(state: ProjectState, tree: NodeTree, nodeId: string, own:
 }
 
 /** The project's theme updates, under themeUpdates, while it has any; `only` narrows them to some definitions. */
-export function withThemeUpdates(state: ProjectState, only?: (definitionId: string) => boolean): { themeUpdates?: Record<string, unknown> } {
+export function withThemeUpdates(
+  state: ProjectState,
+  only?: (definitionId: string) => boolean
+): { themeUpdates?: Record<string, unknown> } {
   const u = themeUpdatesSummary(state, only);
   return u ? { themeUpdates: u } : {};
 }
@@ -598,7 +750,13 @@ function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
     type: f.type,
     label: f.label,
     ...(f.required ? { required: true } : {}),
-    ...(f.type === 'enum' ? { options: (Array.isArray(f.options) ? f.options : []).flatMap((o) => (o && typeof o === 'object' && typeof o.value === 'string' ? [o.value] : [])) } : {}),
+    ...(f.type === 'enum'
+      ? {
+          options: (Array.isArray(f.options) ? f.options : []).flatMap((o) =>
+            o && typeof o === 'object' && typeof o.value === 'string' ? [o.value] : []
+          )
+        }
+      : {}),
     ...(f.type === 'reference' ? { collection: f.collection, ...(f.multiple ? { multiple: true } : {}) } : {}),
     // A list's rows: what one is called, its limits, and each cell by name (its entry's rows are read with read_collection_entry).
     ...(f.type === 'list'
@@ -609,7 +767,21 @@ function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
           ...(f.max !== undefined ? { max: f.max } : {}),
           cells: Object.entries(f.fields && typeof f.fields === 'object' ? f.fields : {}).flatMap(([cell, c]) =>
             c && typeof c === 'object'
-              ? [{ name: cell, type: c.type, label: c.label, ...(c.required ? { required: true } : {}), ...(c.type === 'enum' ? { options: (Array.isArray(c.options) ? c.options : []).flatMap((o) => (o && typeof o === 'object' && typeof o.value === 'string' ? [o.value] : [])) } : {}) }]
+              ? [
+                  {
+                    name: cell,
+                    type: c.type,
+                    label: c.label,
+                    ...(c.required ? { required: true } : {}),
+                    ...(c.type === 'enum'
+                      ? {
+                          options: (Array.isArray(c.options) ? c.options : []).flatMap((o) =>
+                            o && typeof o === 'object' && typeof o.value === 'string' ? [o.value] : []
+                          )
+                        }
+                      : {})
+                  }
+                ]
               : []
           )
         }
@@ -629,8 +801,20 @@ export function collectionsSummary(state: ProjectState) {
       const c = state.collections[id];
       const s = c.settings;
       const entries = Object.values(c.entries ?? {});
-      const taxonomies = Object.fromEntries(Object.entries(s?.taxonomies && typeof s.taxonomies === 'object' ? s.taxonomies : {}).map(([t, tax]) => [t, { label: tax?.label, terms: Object.fromEntries(Object.entries(tax?.terms && typeof tax.terms === 'object' ? tax.terms : {}).map(([k, v]) => [k, v?.label])) }]));
-      const fields = Object.entries(s?.fields && typeof s.fields === 'object' ? s.fields : {}).flatMap(([name, f]) => collectionFieldSummary(name, f) ?? []);
+      const taxonomies = Object.fromEntries(
+        Object.entries(s?.taxonomies && typeof s.taxonomies === 'object' ? s.taxonomies : {}).map(([t, tax]) => [
+          t,
+          {
+            label: tax?.label,
+            terms: Object.fromEntries(
+              Object.entries(tax?.terms && typeof tax.terms === 'object' ? tax.terms : {}).map(([k, v]) => [k, v?.label])
+            )
+          }
+        ])
+      );
+      const fields = Object.entries(s?.fields && typeof s.fields === 'object' ? s.fields : {}).flatMap(
+        ([name, f]) => collectionFieldSummary(name, f) ?? []
+      );
       return {
         id,
         name: s?.name,
@@ -669,7 +853,14 @@ export function collectionsSummary(state: ProjectState) {
         ...(hasArchivePages(s) && s && archiveSortOf(s) ? { archiveSort: s.archiveSort } : {}),
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
-        ...(s && storedBrowse(s) ? { browse: storedBrowse(s), ...(s.archiveTemplate && !archiveLoopIds(s.archiveTemplate).length ? { browseOff: "the index's own design has no loop over the page's entries" } : {}) } : {})
+        ...(s && storedBrowse(s)
+          ? {
+              browse: storedBrowse(s),
+              ...(s.archiveTemplate && !archiveLoopIds(s.archiveTemplate).length
+                ? { browseOff: "the index's own design has no loop over the page's entries" }
+                : {})
+            }
+          : {})
       };
     });
 }
@@ -684,7 +875,12 @@ export function sourcesSummary(state: ProjectState) {
     .sort()
     .map((id) => {
       const s = state.sources![id];
-      return { sourceId: id, kind: s.adapter, collectionId: s.collectionId, readsWith: s.converter ? 'converter' : s.mapping ? 'mapping' : 'its kind of source’s own reading' };
+      return {
+        sourceId: id,
+        kind: s.adapter,
+        collectionId: s.collectionId,
+        readsWith: s.converter ? 'converter' : s.mapping ? 'mapping' : 'its kind of source’s own reading'
+      };
     });
 }
 
@@ -693,7 +889,12 @@ export function compactProjectSummary(state: ProjectState, revision: number) {
   return {
     revision,
     site: { name: state.site.name },
-    pages: state.site.pageOrder.map((id) => ({ id, title: state.pages[id].title, route: state.pages[id].route, ...(isDraftPage(state, state.pages[id]) ? { draft: true } : {}) }))
+    pages: state.site.pageOrder.map((id) => ({
+      id,
+      title: state.pages[id].title,
+      route: state.pages[id].route,
+      ...(isDraftPage(state, state.pages[id]) ? { draft: true } : {})
+    }))
   };
 }
 
@@ -740,7 +941,18 @@ function placementSlots(state: ProjectState, tree: NodeTree, n: InstanceNode): A
     const childIds = slotChildren(n, name);
     const description = decl.description?.trim();
     const contract = slotContract(decl);
-    return [[name, { label: decl.label, ...(description ? { description: clip(description) } : {}), count: childIds.length, childIds, ...(contract ? { contract } : {}) }]];
+    return [
+      [
+        name,
+        {
+          label: decl.label,
+          ...(description ? { description: clip(description) } : {}),
+          count: childIds.length,
+          childIds,
+          ...(contract ? { contract } : {})
+        }
+      ]
+    ];
   });
 }
 
@@ -748,7 +960,8 @@ function placementSlots(state: ProjectState, tree: NodeTree, n: InstanceNode): A
 const slotSummaries = new WeakSet<object>();
 
 /** A JSON.stringify replacer that leaves those out, and nothing else. */
-export const withoutSlotInfo = (_key: string, value: unknown) => (value && typeof value === 'object' && slotSummaries.has(value) ? undefined : value);
+export const withoutSlotInfo = (_key: string, value: unknown) =>
+  value && typeof value === 'object' && slotSummaries.has(value) ? undefined : value;
 
 /**
  * The entrance a section or container gets as the website shows it (engine/entrance.ts), and where it comes from: its
@@ -759,7 +972,8 @@ export function entranceSummary(state: ProjectState, owner: OwnerRef, n: GraphNo
   if (n.kind !== 'element' && n.kind !== 'instance') return {};
   const r = resolveEntrance(state, owner, n.id);
   const def = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-  const staggered = def?.kind === 'managed' && !!def.tree && Object.values(def.tree.nodes).some((d) => d?.kind === 'repeat' && d.appearStagger === true);
+  const staggered =
+    def?.kind === 'managed' && !!def.tree && Object.values(def.tree.nodes).some((d) => d?.kind === 'repeat' && d.appearStagger === true);
   return {
     ...(r.source ? { entrance: { preset: r.preset ?? 'none', source: r.source === 'node' || r.source === 'off' ? 'own' : r.source } } : {}),
     ...(staggered ? { staggeredList: true } : {})
@@ -800,7 +1014,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       // A contact form's questions whose choices are a collection's entries (instance.setChoiceSource), by question ID:
       // their own options wait unused while connected.
-      if (n.choiceSources && typeof n.choiceSources === 'object' && Object.keys(n.choiceSources).length) base.choiceSources = n.choiceSources;
+      if (n.choiceSources && typeof n.choiceSources === 'object' && Object.keys(n.choiceSources).length)
+        base.choiceSources = n.choiceSources;
       // A contact form's own WebMCP tool name and description (node.setContent webmcpToolName / webmcpToolDescription).
       const tool = toolOverrides(n);
       if (tool.toolName || tool.toolDescription) base.webmcp = Object.fromEntries(Object.entries(tool).filter(([, v]) => v));
@@ -815,7 +1030,10 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
         slotSummaries.add(summary);
         base.slotInfo = summary;
       }
-      if (n.slots && nested) base.slots = Object.fromEntries(Object.keys(n.slots).map((k) => [k, slotChildren(n, k).map((c) => compactNode(state, tree, c, depth + 1))]));
+      if (n.slots && nested)
+        base.slots = Object.fromEntries(
+          Object.keys(n.slots).map((k) => [k, slotChildren(n, k).map((c) => compactNode(state, tree, c, depth + 1))])
+        );
       break;
     }
     case 'element':
@@ -886,7 +1104,17 @@ export function pageDetail(state: ProjectState, pageId: string) {
     ...(isDraftPage(state, p) ? { draft: true } : {}),
     language: pageLanguage(state.site, p),
     // A version that changed since this page was last updated is marked: this page may need its changes (#2127).
-    ...(translationPeers(state, p).length ? { translations: translationPeers(state, p).map((t) => ({ id: t.id, title: t.title, route: t.route, language: pageLanguage(state.site, t), ...(reviewRecords(p)[t.id] === 'pending' ? { changedSinceThisPage: true } : {}) })) } : {}),
+    ...(translationPeers(state, p).length
+      ? {
+          translations: translationPeers(state, p).map((t) => ({
+            id: t.id,
+            title: t.title,
+            route: t.route,
+            language: pageLanguage(state.site, t),
+            ...(reviewRecords(p)[t.id] === 'pending' ? { changedSinceThisPage: true } : {})
+          }))
+        }
+      : {}),
     owner: { kind: 'page', id: p.id },
     sections: p.rootIds.map((id) => compactNode(state, p, id, 0, { kind: 'page', id: p.id }))
   };
@@ -906,7 +1134,11 @@ export function layoutTree(state: ProjectState, owner: { kind: 'template' | 'arc
  * A collection's layout as read_layout and a layout run's context show it: its owner, what it is for, and its sections
  * as read_page shows a page's (with `nodeId`, that node's subtree alone). Null when the layout or node is gone.
  */
-export function layoutDetail(state: ProjectState, owner: { kind: 'template' | 'archive'; id: string }, nodeId?: string): Record<string, unknown> | null {
+export function layoutDetail(
+  state: ProjectState,
+  owner: { kind: 'template' | 'archive'; id: string },
+  nodeId?: string
+): Record<string, unknown> | null {
   const tree = layoutTree(state, owner);
   if (!tree) return null;
   if (nodeId !== undefined) return Object.hasOwn(tree.nodes, nodeId) ? { owner, node: compactNode(state, tree, nodeId, 0, owner) } : null;
@@ -915,7 +1147,10 @@ export function layoutDetail(state: ProjectState, owner: { kind: 'template' | 'a
     owner,
     collectionId: owner.id,
     // The entry layout shows one entry, which its elements read with { $entry: field }; the index lists entries.
-    layout: owner.kind === 'archive' ? `the index of ${text(c.settings.name) || owner.id}: a collection loop over { "$archive": true } repeats once for each entry the page lists` : `every ${text(c.settings.singularName) || text(c.settings.name) || owner.id} entry's page`,
+    layout:
+      owner.kind === 'archive'
+        ? `the index of ${text(c.settings.name) || owner.id}: a collection loop over { "$archive": true } repeats once for each entry the page lists`
+        : `every ${text(c.settings.singularName) || text(c.settings.name) || owner.id} entry's page`,
     sections: tree.rootIds.map((id) => compactNode(state, tree, id, 0, owner))
   };
 }
@@ -925,7 +1160,13 @@ export function layoutDetail(state: ProjectState, owner: { kind: 'template' | 'a
  * fits `maxChars`; else each section by its ID, kind and name, and the collection's groupings by ID, which read_layout
  * (with a nodeId) and read_project read whole.
  */
-export function layoutGlance(state: ProjectState, owner: { kind: 'template' | 'archive'; id: string }, label: string, maxChars: number, indent?: number): Record<string, unknown> {
+export function layoutGlance(
+  state: ProjectState,
+  owner: { kind: 'template' | 'archive'; id: string },
+  label: string,
+  maxChars: number,
+  indent?: number
+): Record<string, unknown> {
   const collection = collectionsSummary(state).find((c) => c.id === owner.id) ?? null;
   const whole = { ...layoutDetail(state, owner), label, collection };
   if (JSON.stringify(whole, null, indent).length <= maxChars) return whole;
@@ -933,12 +1174,33 @@ export function layoutGlance(state: ProjectState, owner: { kind: 'template' | 'a
   const sections = (tree?.rootIds ?? []).map((id) => {
     const n = tree!.nodes[id];
     if (!n) return { id, missing: true };
-    return { id, kind: n.kind, name: displayName(state, n), ...(n.kind === 'instance' ? { componentId: state.components[n.definitionId]?.componentId } : {}) };
+    return {
+      id,
+      kind: n.kind,
+      name: displayName(state, n),
+      ...(n.kind === 'instance' ? { componentId: state.components[n.definitionId]?.componentId } : {})
+    };
   });
-  const shortened = 'Too long to show whole here: read_layout with a section\'s nodeId reads it whole, and read_project its collection.';
-  const brief = collection ? { id: collection.id, name: collection.name, kind: collection.kind, fields: (collection.fields ?? []).map((f) => `${f.name}:${f.type}`), taxonomies: Object.keys(collection.taxonomies) } : null;
+  const shortened = "Too long to show whole here: read_layout with a section's nodeId reads it whole, and read_project its collection.";
+  const brief = collection
+    ? {
+        id: collection.id,
+        name: collection.name,
+        kind: collection.kind,
+        fields: (collection.fields ?? []).map((f) => `${f.name}:${f.type}`),
+        taxonomies: Object.keys(collection.taxonomies)
+      }
+    : null;
   // Still too long: as many sections as fit, the rest counted, so the request always fits beside its tools.
-  const glance = (shown: number) => ({ owner, collectionId: owner.id, label, ...(brief ? { collection: brief } : {}), sections: sections.slice(0, shown), ...(sections.length > shown ? { omittedSections: sections.length - shown } : {}), shortened });
+  const glance = (shown: number) => ({
+    owner,
+    collectionId: owner.id,
+    label,
+    ...(brief ? { collection: brief } : {}),
+    sections: sections.slice(0, shown),
+    ...(sections.length > shown ? { omittedSections: sections.length - shown } : {}),
+    shortened
+  });
   let shown = sections.length;
   while (shown > 0 && JSON.stringify(glance(shown), null, indent).length > maxChars) shown = Math.floor(shown / 2);
   const fitted = glance(shown);
@@ -960,7 +1222,9 @@ export const pageGlanceChars = (contextWindowTokens: number) => Math.max(0, Math
 /** A placement as a glance names it, as the page tool does: a theme component by its catalogue ID, a project's own by its definition. */
 function glanceInstance(state: ProjectState, id: string, n: InstanceNode): { id: string; componentId: string; name?: string } {
   const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-  return def && def.owner !== 'project' && def.componentId ? { id, componentId: def.componentId } : { id, componentId: n.definitionId, ...(def ? { name: def.name } : {}) };
+  return def && def.owner !== 'project' && def.componentId
+    ? { id, componentId: def.componentId }
+    : { id, componentId: n.definitionId, ...(def ? { name: def.name } : {}) };
 }
 
 /** One root of a page, briefly: what it is, the words that name it and how many items its lists hold. */
@@ -970,7 +1234,10 @@ function sectionGlance(state: ProjectState, tree: NodeTree, id: string, texts: b
   // Locked by the author (#2404), or holding something locked: left as it is.
   const lock = n.locked === true ? { locked: true } : lockedInside(tree, id) ? { holdsLocked: true } : {};
   if (n.kind !== 'instance') {
-    const text = texts && n.kind === 'text' && typeof n.text === 'string' && n.text.trim() ? { text: clip(n.text.trim().replace(/\s+/g, ' '), GLANCE_TEXT_CHARS) } : {};
+    const text =
+      texts && n.kind === 'text' && typeof n.text === 'string' && n.text.trim()
+        ? { text: clip(n.text.trim().replace(/\s+/g, ' '), GLANCE_TEXT_CHARS) }
+        : {};
     return { id, kind: n.kind, name: displayName(state, n), ...lock, ...text };
   }
   const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
@@ -985,10 +1252,17 @@ function sectionGlance(state: ProjectState, tree: NodeTree, id: string, texts: b
     .find((v): v is string => typeof v === 'string' && !!v.trim());
   // A computed list (a feed of posts, say) fills itself from a collection: what it stores says nothing of what it shows.
   const lists = props
-    .filter((p) => { const schema = def.properties[p]; return schema.type === 'list' && !schema.feed && Array.isArray(value(p)); })
+    .filter((p) => {
+      const schema = def.properties[p];
+      return schema.type === 'list' && !schema.feed && Array.isArray(value(p));
+    })
     .slice(0, 2)
     .map((p) => ({ prop: p, items: (value(p) as unknown[]).length }));
-  return { ...out, ...(words ? { text: clip(words.trim().replace(/\s+/g, ' '), GLANCE_TEXT_CHARS) } : {}), ...(lists.length ? { lists } : {}) };
+  return {
+    ...out,
+    ...(words ? { text: clip(words.trim().replace(/\s+/g, ' '), GLANCE_TEXT_CHARS) } : {}),
+    ...(lists.length ? { lists } : {})
+  };
 }
 
 /** A placement with slots among a page's shown sections: a section itself, or one anywhere inside it. */
@@ -1013,7 +1287,8 @@ function slottedPlacements(state: ProjectState, tree: NodeTree, rootIds: readonl
       const slots = placementSlots(state, tree, n);
       if (slots.length) out.push({ section, depth, row: { ...glanceInstance(state, id, n), ...holder }, slots });
     }
-    for (const list of childLists(n)) list.ids.forEach((c) => walk(c, section, depth + 1, { parentId: id, ...(list.slot !== undefined ? { slot: list.slot } : {}) }));
+    for (const list of childLists(n))
+      list.ids.forEach((c) => walk(c, section, depth + 1, { parentId: id, ...(list.slot !== undefined ? { slot: list.slot } : {}) }));
   };
   rootIds.forEach((id, section) => walk(id, section, 0, {}));
   return out;
@@ -1024,12 +1299,19 @@ const SLOT_DETAIL = ['all', 'noDescriptions', 'noIds'] as const;
 
 function glanceSlots(slots: SlottedPlacement['slots'], detail: (typeof SLOT_DETAIL)[number]): Record<string, unknown> {
   return Object.fromEntries(
-    slots.map(([name, { description, childIds, ...slot }]) => [name, { ...slot, ...(detail === 'all' && description ? { description } : {}), ...(detail !== 'noIds' ? { childIds } : {}) }])
+    slots.map(([name, { description, childIds, ...slot }]) => [
+      name,
+      { ...slot, ...(detail === 'all' && description ? { description } : {}), ...(detail !== 'noIds' ? { childIds } : {}) }
+    ])
   );
 }
 
 /** `sections` with the slots of `placements`: a section's own on it, those inside it in its `instances`. */
-function sectionsWithSlots(sections: Array<Record<string, unknown>>, placements: SlottedPlacement[], detail: (typeof SLOT_DETAIL)[number]): Array<Record<string, unknown>> {
+function sectionsWithSlots(
+  sections: Array<Record<string, unknown>>,
+  placements: SlottedPlacement[],
+  detail: (typeof SLOT_DETAIL)[number]
+): Array<Record<string, unknown>> {
   const out = sections.map((s) => ({ ...s }));
   const nested = out.map((): unknown[] => []);
   for (const p of placements) {
@@ -1057,7 +1339,13 @@ const SLOT_PLACEMENTS_TRIED = 100;
  * descriptions, then their child IDs (the counts stay), then whole placements, the deepest first; anything left out
  * of the slots is flagged by `slotDetailsOmitted`.
  */
-export function pageGlance(state: ProjectState, pageId: string, maxChars: number, indent?: number, withSlots = true): Record<string, unknown> | null {
+export function pageGlance(
+  state: ProjectState,
+  pageId: string,
+  maxChars: number,
+  indent?: number,
+  withSlots = true
+): Record<string, unknown> | null {
   const p = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : null;
   if (!p) return null;
   const head = { id: p.id, title: p.title, route: p.route };
@@ -1095,9 +1383,23 @@ export function pageGlance(state: ProjectState, pageId: string, maxChars: number
   // A placement lists all its slots or none, so a list never passes for complete when it is not.
   const kept = new Set<SlottedPlacement>();
   for (const next of [...placements].sort((a, b) => a.depth - b.depth).slice(0, SLOT_PLACEMENTS_TRIED)) {
-    if (fits(enriched(bare, placements.filter((x) => x === next || kept.has(x)), 'noIds', true))) kept.add(next);
+    if (
+      fits(
+        enriched(
+          bare,
+          placements.filter((x) => x === next || kept.has(x)),
+          'noIds',
+          true
+        )
+      )
+    )
+      kept.add(next);
   }
-  if (kept.size) return fullest(placements.filter((x) => kept.has(x)), true);
+  if (kept.size)
+    return fullest(
+      placements.filter((x) => kept.has(x)),
+      true
+    );
   return [plain, bare].map((base) => ({ ...base, slotDetailsOmitted: true })).find(fits) ?? plain;
 }
 
@@ -1117,7 +1419,12 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
         label: s.label,
         itemFields: Object.fromEntries(
           Object.entries(s.fields).map(([f, fs]) => {
-            const shape = fs.type === 'enum' ? { type: 'enum', options: fs.options.map((o) => o.value) } : fs.type === 'richtext' && fs.codeForm ? { type: 'richtext', codeForm: fs.codeForm } : fs.type;
+            const shape =
+              fs.type === 'enum'
+                ? { type: 'enum', options: fs.options.map((o) => o.value) }
+                : fs.type === 'richtext' && fs.codeForm
+                  ? { type: 'richtext', codeForm: fs.codeForm }
+                  : fs.type;
             // A field every item must fill: its type alone would read as optional.
             return [f, fs.required ? { ...(typeof shape === 'string' ? { type: shape } : shape), required: true } : shape];
           })
@@ -1126,16 +1433,40 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
         // A menu with submenus: the most links at its top level; the rest go under a link above (sub: true).
         ...(s.maxTopLevel !== undefined ? { maxTopLevel: s.maxTopLevel } : {}),
         // A page list: these fields, left empty, show the linked page's own values and follow its later edits.
-        ...(s.pageTeaser ? { fromLinkedPage: { link: s.pageTeaser.link, ...Object.fromEntries(teaserFields(s.pageTeaser).map(([f, what]) => [f, `page ${what} when empty`])) } } : {})
+        ...(s.pageTeaser
+          ? {
+              fromLinkedPage: {
+                link: s.pageTeaser.link,
+                ...Object.fromEntries(teaserFields(s.pageTeaser).map(([f, what]) => [f, `page ${what} when empty`]))
+              }
+            }
+          : {})
       };
     else if (s.type === 'enum') out[k] = { type: 'enum', label: s.label, options: s.options.map((o) => o.value) };
     else if (s.type === 'table') out[k] = { type: 'table', label: s.label, shape: TABLE_SIGNATURE };
     // How code receives rich text: what its source must be written for.
     else if (s.type === 'richtext' && s.codeForm) out[k] = { type: 'richtext', label: s.label, codeForm: s.codeForm };
     else if (s.type === 'object')
-      out[k] = { type: 'object', label: s.label, fields: Object.fromEntries(Object.entries(s.fields).map(([f, fs]) => [f, propSignature(fs)])), note: 'Send only the fields to change; the others keep their values.' };
-    else if (s.type === 'token') out[k] = { type: 'token', label: s.label, tokenGroup: s.tokenGroup, note: `The ID of a ${s.tokenGroup} token (read_project with sections ["tokens"] lists them).` };
-    else if (s.type === 'shopify') out[k] = { type: 'shopify', label: s.label, bindingKind: s.bindingKind, note: `A ${s.bindingKind} of the site's Shopify store, as { kind, connectionId, id, handle }, or null. Never make one up: choose one with bind_shopify_${s.bindingKind} where it is offered (it looks it up in the store first), copy one another placement holds, or leave it for the author to choose in the Inspector.` };
+      out[k] = {
+        type: 'object',
+        label: s.label,
+        fields: Object.fromEntries(Object.entries(s.fields).map(([f, fs]) => [f, propSignature(fs)])),
+        note: 'Send only the fields to change; the others keep their values.'
+      };
+    else if (s.type === 'token')
+      out[k] = {
+        type: 'token',
+        label: s.label,
+        tokenGroup: s.tokenGroup,
+        note: `The ID of a ${s.tokenGroup} token (read_project with sections ["tokens"] lists them).`
+      };
+    else if (s.type === 'shopify')
+      out[k] = {
+        type: 'shopify',
+        label: s.label,
+        bindingKind: s.bindingKind,
+        note: `A ${s.bindingKind} of the site's Shopify store, as { kind, connectionId, id, handle }, or null. Never make one up: choose one with bind_shopify_${s.bindingKind} where it is offered (it looks it up in the store first), copy one another placement holds, or leave it for the author to choose in the Inspector.`
+      };
     else out[k] = { type: s.type, label: s.label };
     // A value the component cannot render without: never sent empty (see shared/required.ts).
     if (s.required) out[k] = { ...(out[k] as object), required: true, requires: requiredHint(s) };
@@ -1160,7 +1491,17 @@ export function componentDetail(def: ComponentDefinition) {
       })
     ),
     // Code takes each axis through the property its manifest names, which its source must take from $props().
-    variantAxes: Object.fromEntries(axesOf(def).map(([axis, a]) => [axis, { label: a.label, ...(def.kind === 'code' && a.prop ? { prop: a.prop } : {}), default: a.default, options: Object.fromEntries(Object.entries(a.options).map(([k, v]) => [k, v.label])) }])),
+    variantAxes: Object.fromEntries(
+      axesOf(def).map(([axis, a]) => [
+        axis,
+        {
+          label: a.label,
+          ...(def.kind === 'code' && a.prop ? { prop: a.prop } : {}),
+          default: a.default,
+          options: Object.fromEntries(Object.entries(a.options).map(([k, v]) => [k, v.label]))
+        }
+      ])
+    ),
     slots: def.slots ?? {},
     ...(def.owner === 'theme' && def.insertAs === 'element' ? { block: true } : {}),
     // UI state the design reads in conditions and variants and its buttons change; placements never set it.
@@ -1198,10 +1539,18 @@ function collectTokens(v: unknown, out: Set<string>) {
 
 /** Child IDs a node record lists; the rest follow it in the read's document order. */
 const CHILD_IDS_SHOWN = 100;
-const clipIds = (ids: unknown) => (Array.isArray(ids) && ids.length > CHILD_IDS_SHOWN ? [...ids.slice(0, CHILD_IDS_SHOWN), `…and ${ids.length - CHILD_IDS_SHOWN} more`] : ids);
+const clipIds = (ids: unknown) =>
+  Array.isArray(ids) && ids.length > CHILD_IDS_SHOWN
+    ? [...ids.slice(0, CHILD_IDS_SHOWN), `…and ${ids.length - CHILD_IDS_SHOWN} more`]
+    : ids;
 
 /** A design's node as stored (its child lists are IDs), with long literal content shortened and the parts it names. */
-function structureNode(state: ProjectState, n: GraphNode, parts: string[] | undefined, nested: (id: string) => ComponentDefinition | undefined): Record<string, unknown> {
+function structureNode(
+  state: ProjectState,
+  n: GraphNode,
+  parts: string[] | undefined,
+  nested: (id: string) => ComponentDefinition | undefined
+): Record<string, unknown> {
   const rec: Record<string, unknown> = { ...n };
   // A container of thousands of elements would fill a read on its own: its first IDs say how it is built.
   if ('children' in n) rec.children = clipIds(n.children);
@@ -1226,7 +1575,14 @@ function structureNode(state: ProjectState, n: GraphNode, parts: string[] | unde
  */
 export function componentStructure(state: ProjectState, def: ComponentDefinition, offset = 0, room = STRUCTURE_CHARS) {
   if (def.kind !== 'managed' || !def.tree)
-    return { definitionId: def.id, kind: def.kind, note: def.kind === 'code' ? 'A code component: its design is Svelte source, not a node tree. Its contract above is what placements use.' : 'This component has no design tree.' };
+    return {
+      definitionId: def.id,
+      kind: def.kind,
+      note:
+        def.kind === 'code'
+          ? 'A code component: its design is Svelte source, not a node tree. Its contract above is what placements use.'
+          : 'This component has no design tree.'
+    };
   const tree = def.tree;
   const order = documentOrder(tree);
   const partsOf = new Map<string, string[]>();
@@ -1235,7 +1591,8 @@ export function componentStructure(state: ProjectState, def: ComponentDefinition
   // theme the design comes from first, which may be another installed theme than the site's (#3800).
   const own = def.provenance?.pack && def.provenance.pack !== state.site.themeId ? (findTheme(def.provenance.pack)?.components ?? []) : [];
   const theme = getTheme(state.site.themeId).components;
-  const nested = (id: string) => (Object.hasOwn(state.components, id) ? state.components[id] : (own.find((c) => c.id === id) ?? theme.find((c) => c.id === id)));
+  const nested = (id: string) =>
+    Object.hasOwn(state.components, id) ? state.components[id] : (own.find((c) => c.id === id) ?? theme.find((c) => c.id === id));
   // The first read also says what holds for the whole design, and its nodes share what room that leaves.
   const whole = offset > 0 ? null : designSummary(state, def, nested);
   const budget = Math.min(STRUCTURE_CHARS, room - (whole ? JSON.stringify(whole).length : 0));
@@ -1264,7 +1621,8 @@ export function componentStructure(state: ProjectState, def: ComponentDefinition
 function designSummary(state: ProjectState, def: ComponentDefinition, nested: (id: string) => ComponentDefinition | undefined) {
   const tokens = new Set<string>();
   const tokenValue = (v: unknown) => {
-    if (v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { token?: unknown }).token === 'string') tokens.add((v as { token: string }).token);
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { token?: unknown }).token === 'string')
+      tokens.add((v as { token: string }).token);
   };
   /** The tokens a property holds, by its schema: a token, or the token fields of an object or of each list item. */
   const propTokens = (sch: PropSchema, v: unknown) => {
@@ -1278,20 +1636,34 @@ function designSummary(state: ProjectState, def: ComponentDefinition, nested: (i
     if (n.kind !== 'instance') continue;
     collectTokens(n.overrides, tokens);
     collectTokens(n.itemOverrides, tokens);
-    for (const [k, sch] of Object.entries(nested(n.definitionId)?.properties ?? {})) if (Object.hasOwn(n.props, k) && !isBinding(n.props[k])) propTokens(sch, n.props[k]);
+    for (const [k, sch] of Object.entries(nested(n.definitionId)?.properties ?? {}))
+      if (Object.hasOwn(n.props, k) && !isBinding(n.props[k])) propTokens(sch, n.props[k]);
   }
   for (const sch of Object.values(def.properties)) {
     propTokens(sch, sch.default);
     // A list's or object's token field has a default of its own, which new items start with.
-    if (sch.type === 'list' || sch.type === 'object') for (const f of Object.values(sch.fields)) if (f.type === 'token') tokenValue(f.default);
+    if (sch.type === 'list' || sch.type === 'object')
+      for (const f of Object.values(sch.fields)) if (f.type === 'token') tokenValue(f.default);
   }
   const variantStyles = Object.fromEntries(
     axesOf(def)
-      .map(([axis, a]) => [axis, Object.fromEntries(Object.entries(a.options).flatMap(([o, v]) => (v.styles && Object.keys(v.styles).length ? [[o, v.styles]] : [])))] as const)
+      .map(
+        ([axis, a]) =>
+          [
+            axis,
+            Object.fromEntries(
+              Object.entries(a.options).flatMap(([o, v]) => (v.styles && Object.keys(v.styles).length ? [[o, v.styles]] : []))
+            )
+          ] as const
+      )
       .filter(([, opts]) => Object.keys(opts).length)
   );
   for (const opts of Object.values(variantStyles)) collectTokens(opts, tokens);
-  const defaults = Object.fromEntries(Object.entries(def.properties).flatMap(([k, sch]) => ('default' in sch && sch.default !== undefined ? [[k, summarizeValue(sch.default, state.pages)]] : [])));
+  const defaults = Object.fromEntries(
+    Object.entries(def.properties).flatMap(([k, sch]) =>
+      'default' in sch && sch.default !== undefined ? [[k, summarizeValue(sch.default, state.pages)]] : []
+    )
+  );
   return {
     ...(Object.keys(defaults).length ? { propertyDefaults: defaults } : {}),
     ...(Object.keys(variantStyles).length ? { variantStyles } : {}),
@@ -1310,9 +1682,16 @@ function propSignature(s: PropSchema): string {
 function propType(s: PropSchema): string {
   if (s.type === 'enum') return `enum(${s.options.map((o) => o.value).join('|')})`;
   if (s.type === 'table') return TABLE_SIGNATURE;
-  if (s.type === 'list' && s.feed) return "computed from a collection's published entries, chosen by collection, category, tag and count, or the one entry its entry property pins: never send";
-  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
-  if (s.type === 'object') return `object{${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}}`;
+  if (s.type === 'list' && s.feed)
+    return "computed from a collection's published entries, chosen by collection, category, tag and count, or the one entry its entry property pins: never send";
+  if (s.type === 'list')
+    return `list<${Object.entries(s.fields)
+      .map(([f, fs]) => `${f}:${propSignature(fs)}`)
+      .join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
+  if (s.type === 'object')
+    return `object{${Object.entries(s.fields)
+      .map(([f, fs]) => `${f}:${propSignature(fs)}`)
+      .join(', ')}}`;
   if (s.type === 'token') return `token(${s.tokenGroup})`;
   if (s.type === 'shopify') return `shopify(${s.bindingKind}), chosen by the author`;
   return s.type;
@@ -1382,7 +1761,10 @@ export function selectionAbridged(state: ProjectState, target: { owner: OwnerRef
     const def = state.components[n.definitionId];
     // Text the placement inherits from its definition's default is not shown at all, and may be long too.
     const long = (s: PropSchema) =>
-      (s.type === 'richtext' && Array.isArray(s.default) && richTextToMarkdown(s.default as never, state.pages).length > RICH_SUMMARY_CHARS) || (s.type === 'string' && typeof s.default === 'string' && s.default.length > 220);
+      (s.type === 'richtext' &&
+        Array.isArray(s.default) &&
+        richTextToMarkdown(s.default as never, state.pages).length > RICH_SUMMARY_CHARS) ||
+      (s.type === 'string' && typeof s.default === 'string' && s.default.length > 220);
     if (Object.entries(def?.properties ?? {}).some(([k, s]) => !Object.hasOwn(n.props, k) && long(s))) return true;
     return JSON.stringify(agentProps(def, n.props, state.pages, true)).length > SELECTED_FULL_CHARS;
   }
@@ -1408,7 +1790,10 @@ export interface FieldRef {
  * plain text as it is, anything else as JSON. A placement without a value of its own shows its definition's default,
  * so that is what is read. Read every part (until `next` is null) before writing the field back whole.
  */
-export function readField(state: ProjectState, ref: FieldRef): { ok: true; content: Record<string, unknown> } | { ok: false; message: string } {
+export function readField(
+  state: ProjectState,
+  ref: FieldRef
+): { ok: true; content: Record<string, unknown> } | { ok: false; message: string } {
   let tree: NodeTree;
   try {
     tree = getTree(state, ref.owner);
@@ -1423,35 +1808,54 @@ export function readField(state: ProjectState, ref: FieldRef): { ok: true; conte
     const def = state.components[node.definitionId];
     const props = def?.properties ?? {};
     const top = Object.hasOwn(props, ref.prop) ? props[ref.prop] : undefined;
-    if (!top) return { ok: false, message: `"${def?.name ?? 'This component'}" has no property "${ref.prop}". Properties: ${Object.keys(props).join(', ')}` };
+    if (!top)
+      return {
+        ok: false,
+        message: `"${def?.name ?? 'This component'}" has no property "${ref.prop}". Properties: ${Object.keys(props).join(', ')}`
+      };
     value = Object.hasOwn(node.props, ref.prop) ? node.props[ref.prop] : (top as { default?: unknown }).default;
     schema = top;
     if (ref.itemId !== undefined || ref.field !== undefined) {
       if (top.type !== 'list') return { ok: false, message: `"${ref.prop}" is not a list, so it has no items.` };
-      if (ref.itemId === undefined || ref.field === undefined) return { ok: false, message: 'Name both itemId and field to read one field of a list item.' };
+      if (ref.itemId === undefined || ref.field === undefined)
+        return { ok: false, message: 'Name both itemId and field to read one field of a list item.' };
       const items = (Array.isArray(value) ? value : []) as Array<Record<string, unknown>>;
       const item = items.find((i) => i?.id === ref.itemId);
       if (!item) return { ok: false, message: `No item "${ref.itemId}" in ${top.label}. Items: ${items.map((i) => i?.id).join(', ')}` };
-      if (!Object.hasOwn(top.fields, ref.field)) return { ok: false, message: `${top.itemLabel} has no field "${ref.field}". Fields: ${Object.keys(top.fields).join(', ')}` };
+      if (!Object.hasOwn(top.fields, ref.field))
+        return { ok: false, message: `${top.itemLabel} has no field "${ref.field}". Fields: ${Object.keys(top.fields).join(', ')}` };
       schema = top.fields[ref.field];
       value = item[ref.field];
     }
   } else {
     const fields: Record<string, unknown> = node.kind === 'text' ? { text: node.text } : node.kind === 'link' ? { label: node.label } : {};
-    if (!Object.hasOwn(fields, ref.prop)) return { ok: false, message: `This ${node.kind} element has no text field "${ref.prop}".${Object.keys(fields).length ? ` Fields: ${Object.keys(fields).join(', ')}` : ''}` };
+    if (!Object.hasOwn(fields, ref.prop))
+      return {
+        ok: false,
+        message: `This ${node.kind} element has no text field "${ref.prop}".${Object.keys(fields).length ? ` Fields: ${Object.keys(fields).join(', ')}` : ''}`
+      };
     value = fields[ref.prop];
   }
-  if (isBinding(value)) return { ok: false, message: 'This field shows a property of the component it is inside; read that component instead.' };
+  if (isBinding(value))
+    return { ok: false, message: 'This field shows a property of the component it is inside; read that component instead.' };
   // Rich text, empty included, reads as Markdown: an empty value written back stays empty.
-  const rich = Array.isArray(value) && ((schema?.type === 'richtext' || (node.kind === 'text' && node.rich)) || (value.length > 0 && value.every(isRichBlock)));
+  const rich =
+    Array.isArray(value) &&
+    (schema?.type === 'richtext' || (node.kind === 'text' && node.rich) || (value.length > 0 && value.every(isRichBlock)));
   const format = rich ? 'markdown' : typeof value === 'string' ? 'text' : 'json';
-  const text = rich ? richTextToMarkdown(value as never, state.pages, schema?.type === 'richtext' ? schema.plainAs : undefined) : typeof value === 'string' ? value : JSON.stringify(value ?? null);
+  const text = rich
+    ? richTextToMarkdown(value as never, state.pages, schema?.type === 'richtext' ? schema.plainAs : undefined)
+    : typeof value === 'string'
+      ? value
+      : JSON.stringify(value ?? null);
   let start = Math.min(Math.max(0, ref.offset ?? 0), text.length);
   // Never between the two halves of one character, at either end of a part.
-  if (start > 0 && start < text.length && /[\uDC00-\uDFFF]/.test(text.charAt(start)) && /[\uD800-\uDBFF]/.test(text.charAt(start - 1))) start--;
+  if (start > 0 && start < text.length && /[\uDC00-\uDFFF]/.test(text.charAt(start)) && /[\uD800-\uDBFF]/.test(text.charAt(start - 1)))
+    start--;
   let end = Math.min(text.length, start + FIELD_PART_CHARS);
   // Measured as the tool result carries it, where quotes, backslashes and line breaks are escaped.
-  while (end > start + 1 && JSON.stringify(text.slice(start, end)).length - 2 > FIELD_PART_CHARS) end = start + Math.floor((end - start) * 0.9);
+  while (end > start + 1 && JSON.stringify(text.slice(start, end)).length - 2 > FIELD_PART_CHARS)
+    end = start + Math.floor((end - start) * 0.9);
   if (end < text.length && end > start + 1 && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--;
   const next = end < text.length ? end : null;
   return {
@@ -1481,20 +1885,38 @@ export function readField(state: ProjectState, ref: FieldRef): { ok: true; conte
  * `operations: false`: the run edits through the selection's own tools, so the note names only those. `texts`: for a
  * part of a code component, the text its code shows there, as the run's authority read it (scope.ts codePartReach).
  */
-export function describeSelection(state: ProjectState, ref: ElementRef | null, opts: { operations?: boolean; texts?: CodePartTexts } = {}): Record<string, unknown> | null {
+export function describeSelection(
+  state: ProjectState,
+  ref: ElementRef | null,
+  opts: { operations?: boolean; texts?: CodePartTexts } = {}
+): Record<string, unknown> | null {
   if (!ref) return null;
   const tree: NodeTree | undefined =
-    ref.owner.kind === 'page' ? state.pages[ref.owner.id] : ref.owner.kind === 'shell' ? state.site.shell[ref.owner.id as 'header' | 'footer'] : state.components[ref.owner.id]?.tree;
+    ref.owner.kind === 'page'
+      ? state.pages[ref.owner.id]
+      : ref.owner.kind === 'shell'
+        ? state.site.shell[ref.owner.id as 'header' | 'footer']
+        : state.components[ref.owner.id]?.tree;
   if (!tree) return null;
   // The selection sits inside a section the author locked (#2404): nothing in it may change.
   const lock = lockedAt(tree, ref.instancePath[0] ?? ref.nodeId);
-  const insideLocked = lock && (ref.instancePath.length || lock.id !== ref.nodeId) ? { insideLocked: { nodeId: lock.id, name: displayName(state, lock) } } : {};
+  const insideLocked =
+    lock && (ref.instancePath.length || lock.id !== ref.nodeId)
+      ? { insideLocked: { nodeId: lock.id, name: displayName(state, lock) } }
+      : {};
   if (!ref.instancePath.length) {
     const node = compactNode(state, tree, ref.nodeId, 0, ref.owner);
     const selected = tree.nodes[ref.nodeId];
     if (selected?.kind === 'instance') node.props = selectedProps(state.components[selected.definitionId], selected.props, state.pages);
     const update = selected?.kind === 'instance' ? themeUpdateNote(state, state.components[selected.definitionId]) : undefined;
-    return { owner: ref.owner, nodeId: ref.nodeId, node, ...insideLocked, ...(update ? { themeUpdate: update } : {}), ...updatesInside(state, tree, ref.nodeId, selected?.kind === 'instance' ? selected.definitionId : undefined) };
+    return {
+      owner: ref.owner,
+      nodeId: ref.nodeId,
+      node,
+      ...insideLocked,
+      ...(update ? { themeUpdate: update } : {}),
+      ...updatesInside(state, tree, ref.nodeId, selected?.kind === 'instance' ? selected.definitionId : undefined)
+    };
   }
   const instId = ref.instancePath[0];
   const inst = tree.nodes[instId];
@@ -1502,7 +1924,10 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
   const selectedItem = ref.itemPath?.[ref.itemPath.length - 1];
   // When this part can be styled per item: the style every item shares, the items with styles of their own, and the
   // selected item's own styles while it is still in the list.
-  const repeatList = inst?.kind === 'instance' && def && ref.partId && ref.instancePath.length === 1 && ref.owner.kind !== 'component' ? repeatedPartList(def, ref.partId) : undefined;
+  const repeatList =
+    inst?.kind === 'instance' && def && ref.partId && ref.instancePath.length === 1 && ref.owner.kind !== 'component'
+      ? repeatedPartList(def, ref.partId)
+      : undefined;
   let itemReach: Record<string, unknown> | undefined;
   if (repeatList && inst?.kind === 'instance' && def && ref.partId) {
     const present = selectedItem !== undefined && placementItems(def, inst, repeatList).some((i) => i.id === selectedItem);
@@ -1523,15 +1948,33 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
   // A card in a list of posts shows an entry's details, which change in that entry, never here.
   const repeated = def ? enclosingRepeatProp(def, ref.nodeId) : undefined;
   const fromRow = (b: unknown) => isBinding(b) && '$item' in b;
-  const shown = defNode?.kind === 'text' ? defNode.text : defNode?.kind === 'link' ? defNode.label : defNode?.kind === 'image' ? defNode.image : undefined;
-  const feed = repeated && fromRow(shown) && def?.properties[repeated]?.type === 'list' ? (def.properties[repeated] as { feed?: string }).feed : undefined;
+  const shown =
+    defNode?.kind === 'text'
+      ? defNode.text
+      : defNode?.kind === 'link'
+        ? defNode.label
+        : defNode?.kind === 'image'
+          ? defNode.image
+          : undefined;
+  const feed =
+    repeated && fromRow(shown) && def?.properties[repeated]?.type === 'list'
+      ? (def.properties[repeated] as { feed?: string }).feed
+      : undefined;
   const itemId = ref.itemPath?.[ref.itemPath.length - 1];
   // What a newer theme version of the selected component adds, and whether this project can take it.
   const update = themeUpdateNote(state, def);
   // The text a code component's part shows, which is all of the placement's content it may change.
-  const codeReach = def && !def.tree && ref.instancePath.length === 1 ? codePartReach(def, { partId: ref.partId, itemId: selectedItem }, opts.texts, inst) : null;
+  const codeReach =
+    def && !def.tree && ref.instancePath.length === 1
+      ? codePartReach(def, { partId: ref.partId, itemId: selectedItem }, opts.texts, inst)
+      : null;
   // A property shown in a part repeated per item shows in every item: not the selected item's to change.
-  const codeTexts = codeReach ? [...(selectedItem !== undefined && codeReach.repeated ? [] : codeReach.props), ...[...codeReach.itemFields].flatMap(([list, fields]) => [...fields].map((f) => `${list}.${f}`))] : [];
+  const codeTexts = codeReach
+    ? [
+        ...(selectedItem !== undefined && codeReach.repeated ? [] : codeReach.props),
+        ...[...codeReach.itemFields].flatMap(([list, fields]) => [...fields].map((f) => `${list}.${f}`))
+      ]
+    : [];
   // The parts its code shows only inside it, which it may style too (#2739).
   const innerStyles = codeReach?.parts?.size ? ` and those of the parts inside it (${[...codeReach.parts].sort().join(', ')})` : '';
   return {
@@ -1554,14 +1997,17 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
         }
       : opts.operations === false
         ? itemReach
-          ? { note: 'Add itemId to style one item only: the others keep the shared style. To return an item to the shared style, use style_selected_element with itemId and resetItem.' }
+          ? {
+              note: 'Add itemId to style one item only: the others keep the shared style. To return an item to the shared style, use style_selected_element with itemId and resetItem.'
+            }
           : {}
         : {
             note: `Edit bound content with instance.setProp on the instance (use itemId and field for repeated items). Style the part with node.setStyle using partId; it changes every item.${itemReach ? ' Add itemId to style one item only: the others keep the shared style. To return an item to the shared style, use style_selected_element with itemId and resetItem, or node.resetStyles with partId and itemId.' : ''}`
           }),
     // What the run may change: the app refuses anything else until the user approves a wider change. The definition's
     // root is the whole placement.
-    ...(def && !(def.tree ? def.tree.rootIds[0] === (ref.instancePath[1] ?? ref.nodeId) : ref.instancePath.length === 1 && ref.partId === 'root')
+    ...(def &&
+    !(def.tree ? def.tree.rootIds[0] === (ref.instancePath[1] ?? ref.nodeId) : ref.instancePath.length === 1 && ref.partId === 'root')
       ? {
           scope:
             ref.instancePath.length > 1
@@ -1684,7 +2130,13 @@ interface DiagnosticEntry {
  * what the request is about (`rank`) before the rest, within `maxChars` as `indent` writes them. A cut list says how
  * many of each it leaves out and where they are all listed (`more`). A project with none has no section (undefined).
  */
-export function diagnosticsContext(diags: readonly Diagnostic[], rank: (d: Diagnostic) => number, maxChars: number, more: string, indent?: number) {
+export function diagnosticsContext(
+  diags: readonly Diagnostic[],
+  rank: (d: Diagnostic) => number,
+  maxChars: number,
+  more: string,
+  indent?: number
+) {
   const severity = (d: Diagnostic) => (d.severity === 'error' ? 0 : 1);
   const listed = diags
     .map((d, i) => ({ d, i }))
@@ -1693,10 +2145,16 @@ export function diagnosticsContext(diags: readonly Diagnostic[], rank: (d: Diagn
     .sort((a, b) => severity(a.d) - severity(b.d) || a.r - b.r || a.i - b.i)
     .map(({ d }) => d);
   if (!listed.length) return undefined;
-  const totals = { errors: listed.filter((d) => d.severity === 'error').length, warnings: listed.filter((d) => d.severity === 'warning').length };
+  const totals = {
+    errors: listed.filter((d) => d.severity === 'error').length,
+    warnings: listed.filter((d) => d.severity === 'warning').length
+  };
   const entry = (d: Diagnostic): DiagnosticEntry => ({
     code: d.code,
-    message: d.message.length > DIAGNOSTIC_MESSAGE_MAX ? `${d.message.slice(0, DIAGNOSTIC_MESSAGE_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : d.message,
+    message:
+      d.message.length > DIAGNOSTIC_MESSAGE_MAX
+        ? `${d.message.slice(0, DIAGNOSTIC_MESSAGE_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+        : d.message,
     owner: d.owner ? `${d.owner.kind}:${d.owner.id}` : null,
     ...(d.nodeId !== undefined ? { nodeId: d.nodeId } : {})
   });
@@ -1709,11 +2167,19 @@ export function diagnosticsContext(diags: readonly Diagnostic[], rank: (d: Diagn
       note: 'Problems already in the project as this request started, not caused by it.',
       errors,
       warnings,
-      ...(left.errors || left.warnings ? { notListed: { ...left, note: `${left.errors} error${left.errors === 1 ? '' : 's'} and ${left.warnings} warning${left.warnings === 1 ? '' : 's'} are not listed here: ${more}.` } } : {})
+      ...(left.errors || left.warnings
+        ? {
+            notListed: {
+              ...left,
+              note: `${left.errors} error${left.errors === 1 ? '' : 's'} and ${left.warnings} warning${left.warnings === 1 ? '' : 's'} are not listed here: ${more}.`
+            }
+          }
+        : {})
     };
   };
   // Measured as it sits in the context, one level in.
-  const size = (n: number) => JSON.stringify({ diagnostics: section(n) }, null, indent).length - JSON.stringify({ diagnostics: null }, null, indent).length + 4;
+  const size = (n: number) =>
+    JSON.stringify({ diagnostics: section(n) }, null, indent).length - JSON.stringify({ diagnostics: null }, null, indent).length + 4;
   // The whole list, when it fits: it says nothing of what is left out, so it can be shorter than a cut one.
   if (size(listed.length) <= maxChars) return section(listed.length);
   // Otherwise the most that fit, by halving: a cut list only grows longer with each entry.

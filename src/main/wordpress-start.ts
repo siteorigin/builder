@@ -9,7 +9,8 @@ import type { WordPressStart } from '@shared/api';
 import { decodeHead, identifyImport, wordpressHead, type ImportKind } from './import-kind';
 
 /** What Welcome takes, said whenever something given to it is neither. */
-export const WELCOME_TAKES = 'Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from a WordPress export.';
+export const WELCOME_TAKES =
+  'Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from a WordPress export.';
 /** A ZIP file dropped on Welcome that is neither a project nor a WordPress site. */
 export const NEITHER_ZIP = `That ZIP file is neither a SiteOrigin Builder project nor a WordPress site. ${WELCOME_TAKES}`;
 
@@ -27,11 +28,14 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 function xmlText(raw: string): string {
   const cdata = /^\s*<!\[CDATA\[([^]*?)\]\]>\s*$/.exec(raw);
   if (cdata) return cdata[1];
-  return raw.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, dec: string | undefined, hex: string | undefined, name: string | undefined) => {
-    const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : null;
-    if (code !== null) return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
-    return ENTITIES[name!.toLowerCase()] ?? all;
-  });
+  return raw.replace(
+    /&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi,
+    (all, dec: string | undefined, hex: string | undefined, name: string | undefined) => {
+      const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : null;
+      if (code !== null) return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+      return ENTITIES[name!.toLowerCase()] ?? all;
+    }
+  );
 }
 
 /**

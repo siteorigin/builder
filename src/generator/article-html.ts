@@ -15,7 +15,16 @@ import { resolveRichText } from './index';
 type Link = { href: string; rel?: string };
 type Span = { text?: unknown; strong?: boolean; em?: boolean; code?: boolean; link?: Link };
 type Image = { src?: unknown; alt?: unknown; width?: unknown; height?: unknown; decorative?: boolean } | null;
-type Block = { type: string; spans?: Span[]; items?: Span[][]; depth?: number; rows?: Span[][][]; head?: boolean; image?: Image; caption?: string };
+type Block = {
+  type: string;
+  spans?: Span[];
+  items?: Span[][];
+  depth?: number;
+  rows?: Span[][][];
+  head?: boolean;
+  image?: Image;
+  caption?: string;
+};
 type ListNode = { type: string; items: Array<{ spans: Span[]; children: ListNode[] }> };
 
 /** Text as HTML shows it as written. */
@@ -83,7 +92,9 @@ function nest(blocks: Block[]): Array<Block | { type: 'list'; list: ListNode }> 
 
 function listHtml(node: ListNode, base: string, page: string): string {
   const tag = node.type === 'ol' ? 'ol' : 'ul';
-  const items = node.items.map((it) => `<li>${inline(it.spans, base, page)}${it.children.map((c) => listHtml(c, base, page)).join('')}</li>`).join('');
+  const items = node.items
+    .map((it) => `<li>${inline(it.spans, base, page)}${it.children.map((c) => listHtml(c, base, page)).join('')}</li>`)
+    .join('');
   return `<${tag}>${items}</${tag}>`;
 }
 

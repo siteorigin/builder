@@ -30,7 +30,8 @@ const both = (name: string, fn: (mode: Mode) => Promise<void>) =>
     async (mode) => {
       git.enabled = mode === 'git';
       await fn(mode);
-      for (const d of dirs) for (const v of rows(d)) expect(!!v.git, `${v.name} is in ${mode === 'git' ? 'Git' : 'the plain store'}`).toBe(mode === 'git');
+      for (const d of dirs)
+        for (const v of rows(d)) expect(!!v.git, `${v.name} is in ${mode === 'git' ? 'Git' : 'the plain store'}`).toBe(mode === 'git');
     },
     30_000
   );
@@ -64,8 +65,10 @@ async function reopen(dir: string, prior?: ProjectSession) {
   return s;
 }
 const names = (s: ProjectSession) => s.versionsInfo().list.map((v) => [v.name, v.auto]);
-const siteName = (s: ProjectSession, name: string) => s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Rename', source: 'user' });
-const switchTheme = (s: ProjectSession, themeId: string) => s.apply({ operations: [{ type: 'theme.apply', themeId }] }, { label: 'Switch theme', source: 'user' });
+const siteName = (s: ProjectSession, name: string) =>
+  s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Rename', source: 'user' });
+const switchTheme = (s: ProjectSession, themeId: string) =>
+  s.apply({ operations: [{ type: 'theme.apply', themeId }] }, { label: 'Switch theme', source: 'user' });
 
 describe('the starting version', () => {
   both('is saved once for a new project, and never again on reopening', async (mode) => {
@@ -136,7 +139,9 @@ describe('the starting version', () => {
 
   both('that fails leaves the project usable, says so, and is tried again on the next opening', async () => {
     const { dir, s } = await make();
-    const add = vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
+    const add = vi
+      .spyOn(VersionStore.prototype, 'add')
+      .mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
     expect(await s.recordStartingVersion()).toBe(false);
     expect(s.recoveryNotes.join(' ')).toMatch(/starting version of this project could not be saved.*ENOSPC/);
     expect(s.versionsInfo().list).toEqual([]);
@@ -154,7 +159,10 @@ describe('the starting version', () => {
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
     const check = VersionStore.prototype.checkFolders;
-    const begun = vi.spyOn(VersionStore.prototype, 'checkFolders').mockImplementation(async function (this: VersionStore, objects?: boolean) {
+    const begun = vi.spyOn(VersionStore.prototype, 'checkFolders').mockImplementation(async function (
+      this: VersionStore,
+      objects?: boolean
+    ) {
       await held;
       return check.call(this, objects);
     });
@@ -206,7 +214,9 @@ describe('before changing theme', () => {
     const { dir, s } = await make();
     const site = readFileSync(join(dir, 'siteorigin/site.json'), 'utf8');
     const revision = s.revision;
-    vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
+    vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(
+      Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+    );
     const r = await switchTheme(s, 'foundation-alt');
     expect(r.ok).toBe(false);
     expect(r.error?.message).toMatch(/could not be saved first, so the theme was not changed.*ENOSPC/);

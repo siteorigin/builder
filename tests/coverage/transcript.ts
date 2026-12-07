@@ -5,7 +5,8 @@
 import { hideDeep } from '../driver/evidence.ts';
 
 /** Shapes of credentials a transcript could carry: provider keys, GitHub and Slack tokens, AWS key ids, JWTs, bearer headers. */
-const CREDENTIAL = /\b(sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._-]{12,})/g;
+const CREDENTIAL =
+  /\b(sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._-]{12,})/g;
 /** Image data written inline in text. */
 const DATA_URL = /data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+/gi;
 
@@ -27,7 +28,8 @@ export function redactEvent<T>(event: T, hide: (s: string) => string, user: stri
     if (Array.isArray(v)) return v.map(strip);
     if (v && typeof v === 'object') {
       const o = v as Record<string, unknown>;
-      if (o.type === 'image' && typeof o.data === 'string') return { type: 'image', mimeType: o.mimeType, bytes: Math.floor((o.data.length * 3) / 4), data: '[image data left out]' };
+      if (o.type === 'image' && typeof o.data === 'string')
+        return { type: 'image', mimeType: o.mimeType, bytes: Math.floor((o.data.length * 3) / 4), data: '[image data left out]' };
       return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, strip(x)]));
     }
     return v;
@@ -68,7 +70,9 @@ export function auditTranscript(events: unknown[], server: string): Audit {
       if (e.type === 'item.completed') calls.push({ tool: String(item.tool), ok: item.status !== 'failed' && !item.error });
       continue;
     }
-    foreign.add(`${String(item.type)}${item.server ? ` ${String(item.server)}` : ''}${item.tool ? ` ${String(item.tool)}` : ''}${item.command ? `: ${String(item.command).slice(0, 80)}` : ''}`);
+    foreign.add(
+      `${String(item.type)}${item.server ? ` ${String(item.server)}` : ''}${item.tool ? ` ${String(item.tool)}` : ''}${item.command ? `: ${String(item.command).slice(0, 80)}` : ''}`
+    );
   }
   return { calls, started, foreign: [...foreign], unreadable };
 }

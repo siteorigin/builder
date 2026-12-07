@@ -15,7 +15,47 @@ import { ScalarEditor } from './scalar-editor';
  * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
-export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, onRevert, placeholder, everywhere, template, notedBy, copyOnly, sameTab, clearable, tooLong }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; template?: CatalogueKind | null; notedBy?: string; copyOnly?: boolean; sameTab?: boolean; clearable?: boolean; tooLong?: (text: string) => string | undefined }) {
+export function ScalarField({
+  schema,
+  value,
+  onChange,
+  read,
+  state,
+  label,
+  hint,
+  error,
+  action,
+  onLive,
+  onRevert,
+  placeholder,
+  everywhere,
+  template,
+  notedBy,
+  copyOnly,
+  sameTab,
+  clearable,
+  tooLong
+}: {
+  schema: ScalarPropSchema;
+  value: unknown;
+  onChange: (v: unknown, edit?: PendingEdit) => unknown;
+  read?: () => ReadValue | undefined;
+  state: ProjectState;
+  label?: string;
+  hint?: ReactNode;
+  error?: string;
+  action?: FieldAction;
+  onLive?: (text: string) => void;
+  onRevert?: () => void;
+  placeholder?: string;
+  everywhere?: boolean;
+  template?: CatalogueKind | null;
+  notedBy?: string;
+  copyOnly?: boolean;
+  sameTab?: boolean;
+  clearable?: boolean;
+  tooLong?: (text: string) => string | undefined;
+}) {
   const id = useId();
   const shown = label ?? schema.label;
   // A hint the caller gives is what the field is doing now, under it; the schema's description says what the field is
@@ -32,12 +72,21 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
   );
   error ??= missingNote(schema, value);
   // A set of choices names itself and says what it is under its own rows.
-  if (schema.type === 'choices') return <ChoicesEditor schema={schema} value={value} onChange={onChange} read={read} label={shown} error={error} />;
+  if (schema.type === 'choices')
+    return <ChoicesEditor schema={schema} value={value} onChange={onChange} read={read} label={shown} error={error} />;
   if (schema.type === 'boolean') return <SwitchRow checked={!!value} onChange={onChange} label={shown} info={schema.description} />;
   if (schema.type === 'image')
     return hint || error ? (
       <div className="col" style={{ gap: 4 }}>
-        <ImageEditor value={value as ImageValue} onChange={onChange} state={state} title={shown} mark={mark} describedBy={`${id}-note`} copyOnly={copyOnly} />
+        <ImageEditor
+          value={value as ImageValue}
+          onChange={onChange}
+          state={state}
+          title={shown}
+          mark={mark}
+          describedBy={`${id}-note`}
+          copyOnly={copyOnly}
+        />
         <div className={error ? 'field-error' : 'field-hint'} id={`${id}-note`}>
           {error ?? hint}
         </div>
@@ -48,7 +97,12 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
   // A link is two controls (kind and destination) that name themselves; the label names the pair.
   if (schema.type === 'link')
     return (
-      <div className="field" role="group" aria-labelledby={`${id}-l`} aria-describedby={[error || note ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined}>
+      <div
+        className="field"
+        role="group"
+        aria-labelledby={`${id}-l`}
+        aria-describedby={[error || note ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined}
+      >
         {/* The label names the link as a whole and is the label of its first control, the kind of link. */}
         {info ? (
           <div className="field-head">
@@ -62,7 +116,18 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
             {named}
           </label>
         )}
-        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} kindId={`${id}-kind`} caption={shown} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} sameTab={sameTab} />
+        <LinkEditor
+          value={value as LinkValue}
+          onChange={onChange}
+          state={state}
+          label={schema.label}
+          kindId={`${id}-kind`}
+          caption={shown}
+          everywhere={everywhere}
+          invalid={!!error}
+          describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined}
+          sameTab={sameTab}
+        />
         {error ? (
           <div className="field-error" id={`${id}-note`}>
             {error}
@@ -86,7 +151,23 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
     );
   return (
     <Field label={named} infoLabel={shown} hint={note} info={info} error={error} controlId={id}>
-      <ScalarEditor schema={schema} value={value} onChange={onChange} state={state} id={id} describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} invalid={!!error} onLive={onLive} onRevert={onRevert} placeholder={placeholder} everywhere={everywhere} template={template} copyOnly={copyOnly} clearable={clearable} tooLong={tooLong} />
+      <ScalarEditor
+        schema={schema}
+        value={value}
+        onChange={onChange}
+        state={state}
+        id={id}
+        describedBy={[note || error ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined}
+        invalid={!!error}
+        onLive={onLive}
+        onRevert={onRevert}
+        placeholder={placeholder}
+        everywhere={everywhere}
+        template={template}
+        copyOnly={copyOnly}
+        clearable={clearable}
+        tooLong={tooLong}
+      />
     </Field>
   );
 }

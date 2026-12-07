@@ -45,7 +45,7 @@ function readMarkup(source: string): Markup | null {
   };
   const root = make('root', '', '', null);
   let at = root;
-  for (let i = 0; i < s.length; ) {
+  for (let i = 0; i < s.length;) {
     if (s[i] === '{') {
       const end = braceEnd(s, i);
       if (end < 0) return null;
@@ -127,7 +127,7 @@ function conjuncts(cond: string): string[] {
     } else if ('([{'.includes(c)) depth++;
     else if (')]}'.includes(c)) depth--;
     // `a && b || c` holds with c alone, and a choice (`a ? b : c`) is no list. A `/` may open a regular expression.
-    else if (c === '/' || c === ',' && !depth) return [cond.trim()];
+    else if (c === '/' || (c === ',' && !depth)) return [cond.trim()];
     else if (!depth && (cond.startsWith('||', i) || (c === '?' && cond[i + 1] !== '.' && cond[i - 1] !== '?'))) return [cond.trim()];
     else if (!depth && cond.startsWith('&&', i)) {
       out.push(cond.slice(from, i).trim());
@@ -144,7 +144,8 @@ function conjuncts(cond: string): string[] {
  * the part when the code marks it (`data-so-part`) or gives it the part's class (`so_o?.part`).
  */
 export function codePartField(def: ComponentDefinition, partId: string): CodePartField | null {
-  if (def.kind !== 'code' || !def.source || partId === 'root' || !Object.hasOwn(def.parts, partId) || !/^[A-Za-z_$][\w$]*$/.test(partId)) return null;
+  if (def.kind !== 'code' || !def.source || partId === 'root' || !Object.hasOwn(def.parts, partId) || !/^[A-Za-z_$][\w$]*$/.test(partId))
+    return null;
   const known = read.get(def);
   if (known?.source === def.source && known.parts.has(partId)) return known.parts.get(partId)!;
   const found = readPart(def, def.source, partId);
@@ -162,7 +163,8 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   const nodes = all(root);
   const isPart = (m: Markup) => {
     const marked = m.attrs?.get('data-so-part');
-    const named = marked && ('text' in marked ? marked.text : 'expr' in marked ? /^\s*(['"`])([\w$]*)\1\s*$/.exec(marked.expr)?.[2] : undefined);
+    const named =
+      marked && ('text' in marked ? marked.text : 'expr' in marked ? /^\s*(['"`])([\w$]*)\1\s*$/.exec(marked.expr)?.[2] : undefined);
     return marked ? named === partId : hook.test(m.attrs ? (exprOf(m, 'class') ?? '') : m.raw);
   };
   // A marker worked out as the page runs may name any part.
@@ -179,7 +181,9 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   for (const tag of tags) {
     let shows = tag;
     while (!shows.attrs?.has('data-so-text') && shows.children.length === 1 && shows.children[0].kind === 'tag') shows = shows.children[0];
-    const marker = /^\s*so_text\?\.\(\s*(['"])([^'"]*)\1\s*(?:,\s*([A-Za-z_$][\w$]*)\.id\s*)?\)\s*$/.exec(exprOf(shows, 'data-so-text') ?? '');
+    const marker = /^\s*so_text\?\.\(\s*(['"])([^'"]*)\1\s*(?:,\s*([A-Za-z_$][\w$]*)\.id\s*)?\)\s*$/.exec(
+      exprOf(shows, 'data-so-text') ?? ''
+    );
     const path = marker && parseCodeTextPath(marker[2]);
     if (path) {
       const item = marker![3];
@@ -198,7 +202,9 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
     // codePartImage gives a picture only when one SoImage places the part.
     if (!picture || '$entry' in picture || shows !== tag || tag.name !== 'SoImage') return null;
     if ('$item' in picture) {
-      const item = new RegExp(`\\b([A-Za-z_$][\\w$]*)\\.${picture.$item.replace(/\$/g, '\\$')}(?![\\w$])`).exec(exprOf(tag, 'image') ?? '')?.[1];
+      const item = new RegExp(`\\b([A-Za-z_$][\\w$]*)\\.${picture.$item.replace(/\$/g, '\\$')}(?![\\w$])`).exec(
+        exprOf(tag, 'image') ?? ''
+      )?.[1];
       if (!item) return null;
       names.set(tag, `${item}.${picture.$item}`);
     } else names.set(tag, picture.field === undefined ? picture.$prop : `${picture.$prop}.${picture.field}`);
@@ -208,15 +214,28 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   const binding = [...seen.values()][0];
   const pictured = seen.has('image');
   // `has` is the Builder's own only where the code takes it from there, and gives the name to nothing else.
-  const script = nodes.filter((m) => m.name === 'script').map((m) => m.raw).join('\n').replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '$1');
-  const given = /import\s*\{([^}]*)\}\s*from\s*(['"])(?:\.\.|#lib\/siteorigin)\/runtime\/util\.js\2/.exec(script)?.[1].split(',').some((n) => n.trim() === 'has') && !/\b(?:const|let|var|function)\s+has\b/.test(script);
+  const script = nodes
+    .filter((m) => m.name === 'script')
+    .map((m) => m.raw)
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '$1');
+  const given =
+    /import\s*\{([^}]*)\}\s*from\s*(['"])(?:\.\.|#lib\/siteorigin)\/runtime\/util\.js\2/
+      .exec(script)?.[1]
+      .split(',')
+      .some((n) => n.trim() === 'has') && !/\b(?:const|let|var|function)\s+has\b/.test(script);
   /** Whether a condition's part is the field having a value, as `names` has it. */
   const tests = (c: string, name: string) => {
     const asked = c.replace(/\?\./g, '.').replace(/\s+/g, '');
     // A picture or rich text with nothing in it is still a value: only `has` tells, or what it holds.
     if ((given && asked === `has(${name})`) || (pictured && asked === `${name}.src`)) return true;
     const schema = '$item' in binding ? (list ? def.properties[list] : undefined) : def.properties[binding.$prop];
-    const leaf = schema?.type === 'list' && '$item' in binding ? schema.fields[binding.$item] : schema?.type === 'object' && '$prop' in binding && binding.field ? schema.fields[binding.field] : schema;
+    const leaf =
+      schema?.type === 'list' && '$item' in binding
+        ? schema.fields[binding.$item]
+        : schema?.type === 'object' && '$prop' in binding && binding.field
+          ? schema.fields[binding.field]
+          : schema;
     return leaf?.type === 'string' && (asked === name || asked === `!!${name}` || asked === `${name}.trim()`);
   };
   /** The block the part alone is in, shown only while its field has a value. */
@@ -234,9 +253,14 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   const gates = tags.map(gate);
   if (gates.includes(null)) return { binding, goes: false };
   // One property of the whole section shown once per item goes from every item at once; a snippet may be rendered anywhere.
-  if (tags.some((t) => inBlock(t, 'snippet').length) || (!('$item' in binding) && tags.some((t) => inBlock(t, 'each').length))) return { binding, goes: false };
-  if ('$item' in binding && !tags.every((t) => ofItem(t, names.get(t)!.slice(0, names.get(t)!.indexOf('.'))))) return { binding, goes: false };
-  return { binding, goes: !readElsewhere(nodes, gates as Markup[], script, [...new Set(names.values())], '$item' in binding ? (list ?? null) : null) };
+  if (tags.some((t) => inBlock(t, 'snippet').length) || (!('$item' in binding) && tags.some((t) => inBlock(t, 'each').length)))
+    return { binding, goes: false };
+  if ('$item' in binding && !tags.every((t) => ofItem(t, names.get(t)!.slice(0, names.get(t)!.indexOf('.')))))
+    return { binding, goes: false };
+  return {
+    binding,
+    goes: !readElsewhere(nodes, gates as Markup[], script, [...new Set(names.values())], '$item' in binding ? (list ?? null) : null)
+  };
 }
 
 const COMPONENT = /^[A-Z]|[.:]/;
@@ -268,12 +292,27 @@ function readElsewhere(nodes: Markup[], gates: Markup[], script: string, names: 
   if (at < 0 || from < 0 || script.indexOf('$props()', at + 1) >= 0) return true;
   // Each property by its own name: one taken by another name, or a name given to another property, is not told apart.
   const taken = script.slice(from, at);
-  if (list === null && names.some((n) => !new RegExp(`[{,]\\s*${escaped(n.split('.')[0])}\\s*[=,}]`).test(taken) || new RegExp(`:\\s*${escaped(n.split('.')[0])}(?![\\w$])`).test(taken))) return true;
+  if (
+    list === null &&
+    names.some(
+      (n) =>
+        !new RegExp(`[{,]\\s*${escaped(n.split('.')[0])}\\s*[=,}]`).test(taken) ||
+        new RegExp(`:\\s*${escaped(n.split('.')[0])}(?![\\w$])`).test(taken)
+    )
+  )
+    return true;
   let rest = script.slice(0, from) + script.slice(at + '$props()'.length);
   const reads = (text: string) => {
-    const t = text.replace(/\bso_oi?\?\.(?:\[[^\]]*\]\?\.)?[\w$]+/g, '').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, (q) => (q.includes('{') ? q : "''"));
+    const t = text
+      .replace(/\bso_oi?\?\.(?:\[[^\]]*\]\?\.)?[\w$]+/g, '')
+      .replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, (q) => (q.includes('{') ? q : "''"));
     // A key worked out as the page runs (`items[0][field]`) may be the field's.
-    if (list !== null && (/\]\s*(?:\?\.)?\[\s*[A-Za-z_$][\w$.]*\s*\]/.test(t) || names.some((n) => new RegExp(`(?<![\\w$.])${escaped(n.split('.')[0])}\\s*(?:\\?\\.)?\\[`).test(t)))) return true;
+    if (
+      list !== null &&
+      (/\]\s*(?:\?\.)?\[\s*[A-Za-z_$][\w$.]*\s*\]/.test(t) ||
+        names.some((n) => new RegExp(`(?<![\\w$.])${escaped(n.split('.')[0])}\\s*(?:\\?\\.)?\\[`).test(t)))
+    )
+      return true;
     // `items[0]['role']` reads the field as `.role` does.
     if (names.some((n) => new RegExp(`\\[\\s*['"\`]${escaped(n.split('.').pop()!)}['"\`]\\s*\\]`).test(text))) return true;
     return names.some((name) => {
@@ -282,16 +321,24 @@ function readElsewhere(nodes: Markup[], gates: Markup[], script: string, names: 
       if (field === undefined) return new RegExp(`${bare}\\$?${top}(?![\\w$])`).test(t);
       // The object itself, handed on whole, or the field by any name an item goes by.
       if (list === null) return new RegExp(`${bare}${top}(?![\\w$])(?!\\s*\\??\\.\\s*(?!${field}(?![\\w$]))[\\w$])`).test(t);
-      return new RegExp(`(?<![\\w$])${field}(?![\\w$])`).test(t) || new RegExp(`${bare}(?<!\\bas\\s+)${top}(?![\\w$])(?!\\s*\\??\\.|\\s*\\)?\\s*=>)`).test(t);
+      return (
+        new RegExp(`(?<![\\w$])${field}(?![\\w$])`).test(t) ||
+        new RegExp(`${bare}(?<!\\bas\\s+)${top}(?![\\w$])(?!\\s*\\??\\.|\\s*\\)?\\s*=>)`).test(t)
+      );
     });
   };
   /** The names the script works out from presence alone, and those of them the field is asked about in. */
   const asking = new Map<string, Set<string>>();
   const derived = new Set<string>();
   /** Whether all it asks is whether some of what it names has a value. */
-  const presence = (expr: string) => !expr.replace(/\bhas\(\s*[\w$.?]+\s*\)/g, '').replace(/[\w$]+/g, (n) => (asking.has(n) ? '' : n)).replace(/\|\||[()\s]/g, '');
+  const presence = (expr: string) =>
+    !expr
+      .replace(/\bhas\(\s*[\w$.?]+\s*\)/g, '')
+      .replace(/[\w$]+/g, (n) => (asking.has(n) ? '' : n))
+      .replace(/\|\||[()\s]/g, '');
   /** What a condition of presence alone asks about, by the properties' own names. */
-  const asks = (expr: string) => new Set([...expr.matchAll(/\bhas\(\s*([\w$.?]+)\s*\)|[\w$]+/g)].flatMap((m) => (m[1] ? [m[1]] : [...(asking.get(m[0]) ?? [])])));
+  const asks = (expr: string) =>
+    new Set([...expr.matchAll(/\bhas\(\s*([\w$.?]+)\s*\)|[\w$]+/g)].flatMap((m) => (m[1] ? [m[1]] : [...(asking.get(m[0]) ?? [])])));
   const readsAny = (text: string) => reads(text) || [...derived].some((d) => new RegExp(`(?<![\\w$.])${escaped(d)}(?![\\w$])`).test(text));
   for (const m of script.matchAll(/\bconst\s+([\w$]+)\s*=\s*\$derived\(([^;\n]*)\)\s*;?[ \t]*$/gm)) {
     if (!presence(m[2])) continue;
@@ -315,14 +362,30 @@ function readElsewhere(nodes: Markup[], gates: Markup[], script: string, names: 
     });
   return nodes.some((m) => {
     if (inside.has(m) || m.name === 'script') return false;
-    if (m.kind === 'block') return readsAny(m.raw) && !(m.name === 'if' && !m.branches && presence(m.raw) && gates.every((g) => all(m).includes(g)) && holds(m, asks(m.raw)));
+    if (m.kind === 'block')
+      return (
+        readsAny(m.raw) &&
+        !(m.name === 'if' && !m.branches && presence(m.raw) && gates.every((g) => all(m).includes(g)) && holds(m, asks(m.raw)))
+      );
     if (m.kind === 'text') return m.name === 'expr' && readsAny(m.raw);
     if (m.kind !== 'tag') return false;
     if (!m.attrs) return readsAny(m.raw);
     // An element's accessible name may have what it says without the field written beside it (`has(a) ? a : 'Tabs'`).
-    const named = (e: string) => names.some((n) => ["'", 'undefined'].some((rest) => e.replace(/\s+/g, '').startsWith(`has(${n})?${n}:${rest}`)));
+    const named = (e: string) =>
+      names.some((n) => ["'", 'undefined'].some((rest) => e.replace(/\s+/g, '').startsWith(`has(${n})?${n}:${rest}`)));
     // `class:badge` is `class:badge={badge}`.
-    const exprs = [...m.attrs].flatMap(([name, a]) => ('expr' in a ? (name === 'aria-label' && named(a.expr) ? [] : [a.expr]) : 'bare' in a && name.includes(':') ? [name.slice(name.indexOf(':') + 1)] : []));
-    return exprs.some(readsAny) || (list !== null && COMPONENT.test(m.name) && exprs.some((e) => new RegExp(`(?<![\\w$.])${escaped(list)}(?![\\w$.])`).test(e)));
+    const exprs = [...m.attrs].flatMap(([name, a]) =>
+      'expr' in a
+        ? name === 'aria-label' && named(a.expr)
+          ? []
+          : [a.expr]
+        : 'bare' in a && name.includes(':')
+          ? [name.slice(name.indexOf(':') + 1)]
+          : []
+    );
+    return (
+      exprs.some(readsAny) ||
+      (list !== null && COMPONENT.test(m.name) && exprs.some((e) => new RegExp(`(?<![\\w$.])${escaped(list)}(?![\\w$.])`).test(e)))
+    );
   });
 }

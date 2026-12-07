@@ -144,15 +144,27 @@ export const samePackage = (installed: LockEntry, locked: LockEntry): boolean =>
  */
 export async function installedForLock(npmDir: string, dir: string): Promise<boolean> {
   const modules = join(dir, 'node_modules');
-  if (!(await fs.lstat(modules).then((s) => s.isDirectory(), () => false))) return false;
+  if (
+    !(await fs.lstat(modules).then(
+      (s) => s.isDirectory(),
+      () => false
+    ))
+  )
+    return false;
   // The lock npm installs from: a shrinkwrap when there is one (projectTools).
-  const [pkg, shrinkwrap, packageLock, record] = await Promise.all([readJson(join(dir, 'package.json')), readJson(join(dir, 'npm-shrinkwrap.json')), readJson(join(dir, 'package-lock.json')), readJson(join(modules, '.package-lock.json'))]);
+  const [pkg, shrinkwrap, packageLock, record] = await Promise.all([
+    readJson(join(dir, 'package.json')),
+    readJson(join(dir, 'npm-shrinkwrap.json')),
+    readJson(join(dir, 'package-lock.json')),
+    readJson(join(modules, '.package-lock.json'))
+  ]);
   const lock = shrinkwrap ?? packageLock;
   const locked = lock?.packages as Record<string, LockEntry> | undefined;
   const installed = record?.packages as Record<string, LockEntry> | undefined;
   if (!pkg || !locked || typeof locked !== 'object' || !installed || typeof installed !== 'object') return false;
   if (!lockAsAsked(pkg, lock)) return false;
-  const inModules = (location: string) => location.startsWith('node_modules/') && !location.split('/').some((part) => part === '..' || part === '.' || part === '');
+  const inModules = (location: string) =>
+    location.startsWith('node_modules/') && !location.split('/').some((part) => part === '..' || part === '.' || part === '');
   for (const [location, entry] of Object.entries(locked)) {
     if (location === '') continue;
     if (!entry || typeof entry !== 'object' || entry.link || !inModules(location)) return false;
@@ -161,11 +173,17 @@ export async function installedForLock(npmDir: string, dir: string): Promise<boo
     const want = locked[location];
     if (!want || !entry || typeof entry !== 'object' || entry.link || !samePackage(entry, want)) return false;
   }
-  const { checkPlatform } = createRequire(join(npmDir, 'package.json'))('npm-install-checks') as { checkPlatform: (target: object, force: boolean, environment: object) => void };
+  const { checkPlatform } = createRequire(join(npmDir, 'package.json'))('npm-install-checks') as {
+    checkPlatform: (target: object, force: boolean, environment: object) => void;
+  };
   const libc = npmLibc(npmDir);
   const here = (entry: LockEntry) => {
     try {
-      checkPlatform({ os: entry.os, cpu: entry.cpu, libc: entry.libc }, false, { os: process.platform, cpu: process.arch, ...(libc ? { libc } : {}) });
+      checkPlatform({ os: entry.os, cpu: entry.cpu, libc: entry.libc }, false, {
+        os: process.platform,
+        cpu: process.arch,
+        ...(libc ? { libc } : {})
+      });
       return true;
     } catch {
       return false;
@@ -179,7 +197,9 @@ export async function installedForLock(npmDir: string, dir: string): Promise<boo
   }
   // Every package npm installed still in place, at its version.
   const manifests = await Promise.all(Object.keys(installed).map((location) => readJson(join(dir, location, 'package.json'))));
-  return Object.values(installed).every((entry, i) => manifests[i] !== null && (entry.version === undefined || manifests[i]!.version === entry.version));
+  return Object.values(installed).every(
+    (entry, i) => manifests[i] !== null && (entry.version === undefined || manifests[i]!.version === entry.version)
+  );
 }
 
 // The digest npm reads a package from is the strongest one its integrity lists that this Node can compute (ssri's
@@ -201,13 +221,17 @@ export function contentPaths(cache: string, integrity: string): string[] {
     .filter((d) => HASHES.has(d.algorithm));
   if (!digests.length) return [];
   const strongest = digests.reduce((best, d) => (PRIORITY.indexOf(d.algorithm) > PRIORITY.indexOf(best.algorithm) ? d : best)).algorithm;
-  return digests.filter((d) => d.algorithm === strongest && d.hex).map((d) => join(cache, '_cacache', 'content-v2', d.algorithm, d.hex.slice(0, 2), d.hex.slice(2, 4), d.hex.slice(4)));
+  return digests
+    .filter((d) => d.algorithm === strongest && d.hex)
+    .map((d) => join(cache, '_cacache', 'content-v2', d.algorithm, d.hex.slice(0, 2), d.hex.slice(2, 4), d.hex.slice(4)));
 }
 
 /** Which of the packages are missing from every one of the given npm caches. */
 export function cacheCoverage(packages: LockedPackage[], caches: string[]): ToolsAvailability {
   // A package with no integrity cannot be found in a cache: npm asks the registry for it.
-  const missing = packages.filter((p) => !p.integrity || !caches.some((c) => contentPaths(c, p.integrity!).some((path) => existsSync(path)))).length;
+  const missing = packages.filter(
+    (p) => !p.integrity || !caches.some((c) => contentPaths(c, p.integrity!).some((path) => existsSync(path)))
+  ).length;
   return { offline: missing === 0, missing, needed: packages.length };
 }
 
@@ -215,7 +239,20 @@ export function cacheCoverage(packages: LockedPackage[], caches: string[]): Tool
  * npm failures that mean the registry could not be reached: offline, no DNS, a refused, dropped or stalled connection
  * (npm reports a stalled request as `EIDLETIMEOUT`, or as `FETCH_ERROR` with "network timeout").
  */
-export const NETWORK_CODES = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'EIDLETIMEOUT', 'FETCH_ERROR', 'ENETUNREACH', 'ENETDOWN', 'EHOSTUNREACH', 'ECONNABORTED'];
+export const NETWORK_CODES = [
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ESOCKETTIMEDOUT',
+  'EIDLETIMEOUT',
+  'FETCH_ERROR',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'EHOSTUNREACH',
+  'ECONNABORTED'
+];
 
 /**
  * Of the native tools among the packages, those npm has not put into the project: an optional package it could not

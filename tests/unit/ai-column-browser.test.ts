@@ -35,7 +35,7 @@ const ENTRY = [
   "  screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, selection: null, rightTab: 'inspect', dockOpen: !window.__aiOpen, aiOpen: !!window.__aiOpen,",
   "  ...(window.__remote ? { remote: window.__remote, remoteAi: { joinId: 'j1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } } : {}),",
   "  settings: { ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true }, developerMode: false }, providers: [], conversation: { id: 'c_1', title: 'New', createdAt: '2026-12-01T00:00:00.000Z', messages: [] },",
-  "  snapshot: { state, revision: 1, workspaceKey: key, conflicts: [], recentExports: [], diagnostics: [], recoveryNotes: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly: window.__remote ? null : null }",
+  '  snapshot: { state, revision: 1, workspaceKey: key, conflicts: [], recentExports: [], diagnostics: [], recoveryNotes: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly: window.__remote ? null : null }',
   '}));',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));"
 ].join('\n');
@@ -58,10 +58,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'ai-column', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'ai-column',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -71,7 +87,17 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
-type Layout = { sidebar: number; dock: number; ai: number; canvas: number; aiRight: number; dockRight: number; rail: string[]; pressed: string[]; toggle: string | null };
+type Layout = {
+  sidebar: number;
+  dock: number;
+  ai: number;
+  canvas: number;
+  aiRight: number;
+  dockRight: number;
+  rail: string[];
+  pressed: string[];
+  toggle: string | null;
+};
 
 describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }, () => {
   let browser: Browser;
@@ -100,7 +126,27 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     const remote = opts.role
-      ? { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role: opts.role, projectName: 'Acme', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] }
+      ? {
+          phase: 'admitted',
+          joinId: 'j1',
+          relayUrl: 'https://relay.test',
+          roomId: 'r1',
+          displayName: 'Guest',
+          hostConnected: true,
+          reconnecting: false,
+          guestId: 'g1',
+          role: opts.role,
+          projectName: 'Acme',
+          guestExpiresAt: null,
+          sessionExpiresAt: null,
+          relayClockOffsetMs: 0,
+          hostRuntime: 'ready',
+          previewRevision: 1,
+          previewUrl: null,
+          previewProblem: null,
+          tooLarge: false,
+          participants: []
+        }
       : null;
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
@@ -130,7 +176,10 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       };
     })()`);
   const state = <T>(expr: string) => page!.evaluate<T>(`(() => { const s = window.__store.getState(); return ${expr}; })()`);
-  const focused = () => page!.evaluate<string>(`(() => { const a = document.activeElement; return a?.id || a?.getAttribute('aria-label') || a?.className || ''; })()`);
+  const focused = () =>
+    page!.evaluate<string>(
+      `(() => { const a = document.activeElement; return a?.id || a?.getAttribute('aria-label') || a?.className || ''; })()`
+    );
   const toggle = () => page!.locator('.rail-right [data-rail="ai"]');
   /** Focus a control in the Inspector, marked so a test can tell focus came back to the same one. */
   const focusDock = async () => {
@@ -270,7 +319,13 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       // One width is kept with the project, each change as it was made.
       expect(await state('[s.rightWidth, "aiWidth" in s]')).toEqual([320, false]);
       expect(await page!.evaluate(`window.__saved.filter((p) => 'aiWidth' in p).length`)).toBe(0);
-      expect(await page!.evaluate(`window.__saved.filter((p) => 'rightWidth' in p).map((p) => p.rightWidth)`)).toEqual([drawn + 16, drawn + 32, wider, wider - 40, 320]);
+      expect(await page!.evaluate(`window.__saved.filter((p) => 'rightWidth' in p).map((p) => p.rightWidth)`)).toEqual([
+        drawn + 16,
+        drawn + 32,
+        wider,
+        wider - 40,
+        320
+      ]);
     });
 
   it('keeps the width a drag gave the right side when Cmd+J brings the AI forward mid-drag (#3021)', async () => {
@@ -542,12 +597,18 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
   it('opens the AI assistant tab of App settings from the AI column’s gear, at the head’s end beside the notes (#3390)', async () => {
     await open(1440, { aiOpen: true });
     // A first run: no conversation yet and no key saved, so the conversation's own header isn't there.
-    await page!.evaluate(`(() => { const s = window.__store.getState(); window.__store.setState({ conversation: null, providers: [{ id: 'openai', label: 'OpenAI', configured: false, source: null, storage: 'local-file', models: [] }], settings: { ...s.settings, ai: { ...s.settings.ai, provider: 'openai', models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' } } } }); })()`);
+    await page!.evaluate(
+      `(() => { const s = window.__store.getState(); window.__store.setState({ conversation: null, providers: [{ id: 'openai', label: 'OpenAI', configured: false, source: null, storage: 'local-file', models: [] }], settings: { ...s.settings, ai: { ...s.settings.ai, provider: 'openai', models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' } } } }); })()`
+    );
     await page!.locator('#editor-ai').getByRole('button', { name: 'Connect a provider' }).waitFor();
     const gear = page!.locator('#editor-ai .ai-column-head').getByRole('button', { name: 'AI settings' });
     // The two stand together at the head's end, the gear last.
     const together = async () => {
-      const [head, notes, box] = await Promise.all([page!.locator('#editor-ai .ai-column-head').boundingBox(), page!.locator('#editor-ai .ai-notes').boundingBox(), gear.boundingBox()]);
+      const [head, notes, box] = await Promise.all([
+        page!.locator('#editor-ai .ai-column-head').boundingBox(),
+        page!.locator('#editor-ai .ai-notes').boundingBox(),
+        gear.boundingBox()
+      ]);
       expect(box!.x - (notes!.x + notes!.width)).toBeGreaterThanOrEqual(0);
       expect(box!.x - (notes!.x + notes!.width)).toBeLessThanOrEqual(8);
       expect(head!.x + head!.width - (box!.x + box!.width)).toBeLessThanOrEqual(12);
@@ -555,7 +616,9 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await together();
     // The same with a run's state in words beside the name, in a narrower window.
     await page!.setViewportSize({ width: 1180, height: 860 });
-    await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
+    await page!.evaluate(
+      `window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`
+    );
     await page!.locator('#editor-ai .col-status').waitFor();
     await together();
     await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
@@ -566,7 +629,9 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await expect.poll(() => page!.locator('.tip').allInnerTexts()).toEqual(['AI settings']);
     await page!.keyboard.press('Enter');
     expect(await state('s.modal')).toEqual({ kind: 'settings', tab: 'ai' });
-    await expect.poll(() => page!.getByRole('dialog').getByRole('tab', { name: 'AI assistant' }).getAttribute('aria-selected')).toBe('true');
+    await expect
+      .poll(() => page!.getByRole('dialog').getByRole('tab', { name: 'AI assistant' }).getAttribute('aria-selected'))
+      .toBe('true');
     // Closed again, it hands focus back to the gear.
     await page!.keyboard.press('Escape');
     await expect.poll(() => state('s.modal')).toBeNull();

@@ -3,7 +3,15 @@
  * shows what the request tried to save beside the other two, and the check before a choice covers all three.
  */
 import { describe, expect, it } from 'vitest';
-import { conflictPanes, diffCaption, lineDiff, sameVersions, savedCopyDay, savedCopyLabel, shownVersions } from '../../src/renderer/src/lib/conflict-versions';
+import {
+  conflictPanes,
+  diffCaption,
+  lineDiff,
+  sameVersions,
+  savedCopyDay,
+  savedCopyLabel,
+  shownVersions
+} from '../../src/renderer/src/lib/conflict-versions';
 
 const before = { state: 'text' as const, text: '{ "name": "Persist" }' };
 const disk = { state: 'text' as const, text: '{ "name": "Persist", "description": "Edited by hand" }' };
@@ -34,7 +42,10 @@ describe('comparing the versions of a file in conflict', () => {
       { key: 'builder', label: 'SiteOrigin Builder’s version', version: before },
       { key: 'disk', label: 'The file on disk, edited outside SiteOrigin Builder', version: disk }
     ]);
-    expect(conflictPanes('generated', { builder: before, disk }).map((p) => p.label)).toEqual(['SiteOrigin Builder’s version, made from your pages', 'The file on disk, edited outside SiteOrigin Builder']);
+    expect(conflictPanes('generated', { builder: before, disk }).map((p) => p.label)).toEqual([
+      'SiteOrigin Builder’s version, made from your pages',
+      'The file on disk, edited outside SiteOrigin Builder'
+    ]);
   });
 
   it('chooses nothing when any version shown changed, the attempted one included', () => {

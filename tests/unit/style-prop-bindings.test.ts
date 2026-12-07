@@ -35,8 +35,18 @@ function badge(s = fresh()) {
   const root = created.results[0].rootNodeId as string;
   const owner = { kind: 'component' as const, id: defId };
   const r = applyOperations(created.state, [
-    { type: 'component.setPropSchema', definitionId: defId, prop: 'accent', schema: { type: 'token', label: 'Accent color', tokenGroup: 'color', default: 'color.brand' } },
-    { type: 'component.setPropSchema', definitionId: defId, prop: 'gap', schema: { type: 'token', label: 'Gap', tokenGroup: 'space', default: 'space.md' } },
+    {
+      type: 'component.setPropSchema',
+      definitionId: defId,
+      prop: 'accent',
+      schema: { type: 'token', label: 'Accent color', tokenGroup: 'color', default: 'color.brand' }
+    },
+    {
+      type: 'component.setPropSchema',
+      definitionId: defId,
+      prop: 'gap',
+      schema: { type: 'token', label: 'Gap', tokenGroup: 'space', default: 'space.md' }
+    },
     { type: 'component.setPropSchema', definitionId: defId, prop: 'title', schema: { type: 'string', label: 'Title', default: 'Hello' } },
     { type: 'node.insert', owner, parentId: root, primitive: 'heading', text: 'Hello' },
     { type: 'node.insert', owner, parentId: root, primitive: 'button', text: 'Go' },
@@ -47,13 +57,20 @@ function badge(s = fresh()) {
   return { s: r.state, defId, owner, root, heading, button };
 }
 
-const style = (owner: { kind: 'component'; id: string } | { kind: 'page'; id: string }, nodeId: string, property: string, value: StyleValue | null, extra: Record<string, unknown> = {}) =>
-  ({ type: 'node.setStyle', owner, nodeId, scope: 'base', property, value, ...extra }) as EditOperation;
+const style = (
+  owner: { kind: 'component'; id: string } | { kind: 'page'; id: string },
+  nodeId: string,
+  property: string,
+  value: StyleValue | null,
+  extra: Record<string, unknown> = {}
+) => ({ type: 'node.setStyle', owner, nodeId, scope: 'base', property, value, ...extra }) as EditOperation;
 
 describe('managed design styles that follow site style properties (#1801)', () => {
   it('stores a binding on a design element, own and option rules alike, with no validation error', () => {
     const { s, defId, owner, root, heading, button } = badge();
-    expect(validateOperation({ type: 'node.setStyle', owner, nodeId: heading, scope: 'base', property: 'color', value: { $prop: 'accent' } }).ok).toBe(true);
+    expect(
+      validateOperation({ type: 'node.setStyle', owner, nodeId: heading, scope: 'base', property: 'color', value: { $prop: 'accent' } }).ok
+    ).toBe(true);
     const r = applyOperations(s, [
       style(owner, heading, 'color', { $prop: 'accent' }),
       style(owner, root, 'gap', { $prop: 'gap' }),
@@ -61,7 +78,9 @@ describe('managed design styles that follow site style properties (#1801)', () =
       style(owner, heading, 'background', { $prop: 'accent' }, { scope: 'phone', state: 'focus' })
     ]);
     const def = r.state.components[defId];
-    expect(def.tree!.nodes[heading]).toMatchObject({ styles: { base: { color: { $prop: 'accent' } }, 'phone:focus': { background: { $prop: 'accent' } } } });
+    expect(def.tree!.nodes[heading]).toMatchObject({
+      styles: { base: { color: { $prop: 'accent' } }, 'phone:focus': { background: { $prop: 'accent' } } }
+    });
     expect(Object.keys(def.tree!.nodes[heading].styles!).sort()).toEqual(['base', 'phone:focus']);
     expect(def.tree!.nodes[root]).toMatchObject({ styles: { base: { gap: { $prop: 'gap' } } } });
     expect(def.variantAxes!.tone.options.loud.styles![button]).toEqual({ 'base:hover': { background: { $prop: 'accent' } } });
@@ -78,39 +97,96 @@ describe('managed design styles that follow site style properties (#1801)', () =
     refuse(style(owner, heading, 'color', { $prop: 'missing' }), /has no property "missing"/);
     refuse(style(owner, heading, 'textStyle', { $prop: 'accent' }), /takes no site style/);
     refuse(style(home(placed.state), instanceId, 'background', { $prop: 'accent' }), /Only an element of a managed component's design/);
-    refuse(style(home(placed.state), instanceId, 'background', { $prop: 'accent' }, { partId: 'root' }), /Only an element of a managed component's design/);
+    refuse(
+      style(home(placed.state), instanceId, 'background', { $prop: 'accent' }, { partId: 'root' }),
+      /Only an element of a managed component's design/
+    );
     // A component placed inside the design is another component's element, styled by its own rules.
     const inner = applyOperations(placed.state, [{ type: 'component.create', name: 'Inner' }]);
-    const nested = applyOperations(inner.state, [{ type: 'node.insert', owner, parentId: root, definitionId: inner.results[0].definitionId as string }]);
-    expect(() => applyOperations(nested.state, [style(owner, nested.results[0].nodeId as string, 'background', { $prop: 'accent' })])).toThrow(/not a nested component/);
+    const nested = applyOperations(inner.state, [
+      { type: 'node.insert', owner, parentId: root, definitionId: inner.results[0].definitionId as string }
+    ]);
+    expect(() =>
+      applyOperations(nested.state, [style(owner, nested.results[0].nodeId as string, 'background', { $prop: 'accent' })])
+    ).toThrow(/not a nested component/);
     // A mixed object is neither a token link nor a binding.
-    expect(validateOperation({ type: 'node.setStyle', owner, nodeId: heading, scope: 'base', property: 'color', value: { $prop: 'accent', token: 'color.brand' } }).ok).toBe(false);
+    expect(
+      validateOperation({
+        type: 'node.setStyle',
+        owner,
+        nodeId: heading,
+        scope: 'base',
+        property: 'color',
+        value: { $prop: 'accent', token: 'color.brand' }
+      }).ok
+    ).toBe(false);
   });
 
   it('keeps padding from following a page width: a container property can pick any', () => {
     const { s, defId, owner, root } = badge();
-    const r = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'width', schema: { type: 'token', label: 'Width', tokenGroup: 'container', default: 'container.gutter' } }]);
-    expect(() => applyOperations(r.state, [style(owner, root, 'paddingInline', { $prop: 'width' })])).toThrow(/Side padding takes only container\.gutter/);
-    for (const side of ['paddingInlineStart', 'paddingInlineEnd']) expect(() => applyOperations(r.state, [style(owner, root, side, { $prop: 'width' })])).toThrow(/takes only container\.gutter/);
-    expect(applyOperations(r.state, [style(owner, root, 'maxWidth', { $prop: 'width' })]).state.components[defId].tree!.nodes[root]).toMatchObject({ styles: { base: { maxWidth: { $prop: 'width' } } } });
+    const r = applyOperations(s, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: defId,
+        prop: 'width',
+        schema: { type: 'token', label: 'Width', tokenGroup: 'container', default: 'container.gutter' }
+      }
+    ]);
+    expect(() => applyOperations(r.state, [style(owner, root, 'paddingInline', { $prop: 'width' })])).toThrow(
+      /Side padding takes only container\.gutter/
+    );
+    for (const side of ['paddingInlineStart', 'paddingInlineEnd'])
+      expect(() => applyOperations(r.state, [style(owner, root, side, { $prop: 'width' })])).toThrow(/takes only container\.gutter/);
+    expect(
+      applyOperations(r.state, [style(owner, root, 'maxWidth', { $prop: 'width' })]).state.components[defId].tree!.nodes[root]
+    ).toMatchObject({ styles: { base: { maxWidth: { $prop: 'width' } } } });
   });
 
   it('refuses removing or retyping a property a style follows, and still takes a new default or label', () => {
     const { s, defId, owner, heading } = badge();
     const bound = applyOperations(s, [style(owner, heading, 'color', { $prop: 'accent' }, { variant: 'loud', axis: 'tone' })]).state;
-    expect(() => applyOperations(bound, [{ type: 'component.removePropSchema', definitionId: defId, prop: 'accent' }])).toThrow(/"accent" still paints the text color of .* in its loud look/);
-    expect(() => applyOperations(bound, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'accent', schema: { type: 'token', label: 'Accent color', tokenGroup: 'space', default: 'space.md' } }])).toThrow(
+    expect(() => applyOperations(bound, [{ type: 'component.removePropSchema', definitionId: defId, prop: 'accent' }])).toThrow(
+      /"accent" still paints the text color of .* in its loud look/
+    );
+    expect(() =>
+      applyOperations(bound, [
+        {
+          type: 'component.setPropSchema',
+          definitionId: defId,
+          prop: 'accent',
+          schema: { type: 'token', label: 'Accent color', tokenGroup: 'space', default: 'space.md' }
+        }
+      ])
+    ).toThrow(
       /"accent" cannot change this way: the text color of .* follows it\. Text color takes a color style, and "Accent color" picks a space style/
     );
-    expect(() => applyOperations(bound, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'accent', schema: { type: 'string', label: 'Accent color', default: '' } }])).toThrow(/cannot change this way/);
-    const changed = applyOperations(bound, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'accent', schema: { type: 'token', label: 'Highlight', tokenGroup: 'color', default: 'color.accent' } }]).state;
+    expect(() =>
+      applyOperations(bound, [
+        {
+          type: 'component.setPropSchema',
+          definitionId: defId,
+          prop: 'accent',
+          schema: { type: 'string', label: 'Accent color', default: '' }
+        }
+      ])
+    ).toThrow(/cannot change this way/);
+    const changed = applyOperations(bound, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: defId,
+        prop: 'accent',
+        schema: { type: 'token', label: 'Highlight', tokenGroup: 'color', default: 'color.accent' }
+      }
+    ]).state;
     expect(changed.components[defId].properties.accent).toMatchObject({ label: 'Highlight', default: { token: 'color.accent' } });
     // Studio counts the style as a use, so it never offers to remove the property.
     expect(propertyUses(changed.components[defId], 'accent').join(' ')).toMatch(/text color/);
     expect(propertyUses(changed.components[defId], 'gap')).toEqual([]);
     // A style of the design itself, with no option, holds it just the same.
     const own = applyOperations(s, [style(owner, heading, 'color', { $prop: 'accent' })]).state;
-    expect(() => applyOperations(own, [{ type: 'component.removePropSchema', definitionId: defId, prop: 'accent' }])).toThrow(/"accent" still paints the text color of [^,]*\. Give/);
+    expect(() => applyOperations(own, [{ type: 'component.removePropSchema', definitionId: defId, prop: 'accent' }])).toThrow(
+      /"accent" still paints the text color of [^,]*\. Give/
+    );
     expect(propertyUses(own.components[defId], 'accent').join(' ')).toMatch(/text color/);
   });
 
@@ -120,12 +196,23 @@ describe('managed design styles that follow site style properties (#1801)', () =
       ({
         type: 'component.upsert',
         name: 'Callout',
-        properties: { accent: { type: 'token', label: 'Accent', tokenGroup: 'color', default: 'color.accent' }, heading: { type: 'string', label: 'Heading', default: 'Hi' } },
+        properties: {
+          accent: { type: 'token', label: 'Accent', tokenGroup: 'color', default: 'color.accent' },
+          heading: { type: 'string', label: 'Heading', default: 'Hi' }
+        },
         nodes: [
           { kind: 'element', id: 'root', tag: 'div', children: ['title'], styles: { 'base:hover': { background: { $prop: 'accent' } } } },
           { kind: 'text', id: 'title', tag: 'h2', text: { $prop: 'heading' }, styles: title }
         ],
-        variantAxes: { tone: { label: 'Tone', options: { plain: { label: 'Plain' }, loud: { label: 'Loud', styles: { title: { 'base:hover': { background: { $prop: 'accent' } } } } } } } }
+        variantAxes: {
+          tone: {
+            label: 'Tone',
+            options: {
+              plain: { label: 'Plain' },
+              loud: { label: 'Loud', styles: { title: { 'base:hover': { background: { $prop: 'accent' } } } } }
+            }
+          }
+        }
       }) as EditOperation;
     const r = applyOperations(s, [upsert({ color: { $prop: 'accent' } })]);
     const def = r.state.components[r.results[0].definitionId as string];
@@ -133,14 +220,23 @@ describe('managed design styles that follow site style properties (#1801)', () =
     expect(def.tree!.nodes.root).toMatchObject({ styles: { 'base:hover': { background: { $prop: 'accent' } } } });
     expect(def.variantAxes!.tone.options.loud.styles).toEqual({ title: { 'base:hover': { background: { $prop: 'accent' } } } });
     expect(errors(r.state)).toEqual([]);
-    expect(() => applyOperations(s, [upsert({ color: { $prop: 'heading' } })])).toThrow(/"title": Text color can only follow a site style property, and "Heading" is a string property/);
+    expect(() => applyOperations(s, [upsert({ color: { $prop: 'heading' } })])).toThrow(
+      /"title": Text color can only follow a site style property, and "Heading" is a string property/
+    );
   });
 
   it('detaches a placement into elements linked to the token that placement chose', () => {
     const { s, defId, owner, root, heading } = badge();
-    const styled = applyOperations(s, [style(owner, heading, 'color', { $prop: 'accent' }), style(owner, root, 'gap', { $prop: 'gap' })]).state;
-    const placed = applyOperations(styled, [{ type: 'node.insert', owner: home(styled), definitionId: defId, props: { accent: { token: 'color.accent' } } }]);
-    const r = applyOperations(placed.state, [{ type: 'component.detachInstance', owner: home(placed.state), nodeId: placed.results[0].nodeId as string }]);
+    const styled = applyOperations(s, [
+      style(owner, heading, 'color', { $prop: 'accent' }),
+      style(owner, root, 'gap', { $prop: 'gap' })
+    ]).state;
+    const placed = applyOperations(styled, [
+      { type: 'node.insert', owner: home(styled), definitionId: defId, props: { accent: { token: 'color.accent' } } }
+    ]);
+    const r = applyOperations(placed.state, [
+      { type: 'component.detachInstance', owner: home(placed.state), nodeId: placed.results[0].nodeId as string }
+    ]);
     const page = r.state.pages[r.state.site.homePageId];
     const top = page.nodes[r.results[0].nodeId as string] as ElementNode;
     // A property left at its default links its default token.
@@ -164,7 +260,9 @@ describe('managed design styles that follow site style properties (#1801)', () =
     expect(errors(r.state)).toEqual([]);
     // An option's rule on the selection itself would land on the placement that takes its place, which cannot follow one.
     const looked = applyOperations(s, [style(owner, heading, 'color', { $prop: 'accent' }, { variant: 'loud', axis: 'tone' })]).state;
-    expect(() => applyOperations(looked, [{ type: 'component.createFromNode', owner, nodeId: heading, name: 'Title' }])).toThrow(/variant makes the selection's styles follow a component property/);
+    expect(() => applyOperations(looked, [{ type: 'component.createFromNode', owner, nodeId: heading, name: 'Title' }])).toThrow(
+      /variant makes the selection's styles follow a component property/
+    );
   });
 
   it('reports a binding outside a design, or to a property that no longer fits, when a project is loaded', () => {
@@ -177,8 +275,12 @@ describe('managed design styles that follow site style properties (#1801)', () =
     (broken.pages[pageId].nodes[inserted.results[0].nodeId as string] as ElementNode).styles = { base: { color: { $prop: 'accent' } } };
     def.variantAxes!.tone.options.loud.styles = { [made.button]: { base: { background: { $prop: 'title' } } } };
     const found = errors(broken);
-    expect(found).toContainEqual(expect.objectContaining({ code: 'BINDING_INVALID', nodeId: made.button, site: `${made.button}|variant:tone:loud|base|background` }));
-    expect(found).toContainEqual(expect.objectContaining({ code: 'BINDING_INVALID', owner: { kind: 'component', id: made.defId }, nodeId: made.heading }));
+    expect(found).toContainEqual(
+      expect.objectContaining({ code: 'BINDING_INVALID', nodeId: made.button, site: `${made.button}|variant:tone:loud|base|background` })
+    );
+    expect(found).toContainEqual(
+      expect.objectContaining({ code: 'BINDING_INVALID', owner: { kind: 'component', id: made.defId }, nodeId: made.heading })
+    );
     expect(found).toContainEqual(expect.objectContaining({ code: 'BINDING_SCOPE', owner: { kind: 'page', id: pageId } }));
     // Neither writes a declaration.
     const css = generateProject(broken).get('src/lib/siteorigin/styles/components.css')!;
@@ -195,7 +297,9 @@ describe('managed design styles that follow site style properties (#1801)', () =
     expect(made.properties[plan.prop].label).toMatch(/text color$/);
     expect(made.tree!.nodes[heading]).toMatchObject({ styles: { base: { color: { $prop: plan.prop } } } });
     // A style that takes several groups keeps the one it shows.
-    expect(newStyleProperty(s, def, def.tree!.nodes[root], 'maxWidth', { token: 'space.md' })!.operation).toMatchObject({ schema: { type: 'token', tokenGroup: 'space', default: 'space.md' } });
+    expect(newStyleProperty(s, def, def.tree!.nodes[root], 'maxWidth', { token: 'space.md' })!.operation).toMatchObject({
+      schema: { type: 'token', tokenGroup: 'space', default: 'space.md' }
+    });
     // Nothing a property could carry over unchanged: a see-through color, a page gutter as padding, a value of its own, a text style.
     expect(newStyleProperty(s, def, def.tree!.nodes[heading], 'color', { token: 'color.accent', alpha: 0.5 })).toBeNull();
     expect(newStyleProperty(s, def, def.tree!.nodes[root], 'paddingInline', { token: 'container.gutter' })).toBeNull();
@@ -212,20 +316,27 @@ describe('managed design styles that follow site style properties (#1801)', () =
     delete def.properties.accent;
     def.variantAxes!.tone.options.loud.styles = { [heading]: { base: { color: { $prop: 'class' } } } };
     const placed = applyOperations(renamed, [{ type: 'node.insert', owner: home(renamed), definitionId: defId }]);
-    const r = applyOperations(placed.state, [{ type: 'component.convertToCode', owner: home(placed.state), nodeId: placed.results[0].nodeId as string }]);
+    const r = applyOperations(placed.state, [
+      { type: 'component.convertToCode', owner: home(placed.state), nodeId: placed.results[0].nodeId as string }
+    ]);
     const code = Object.values(r.state.components).find((d) => d.kind === 'code' && d.name.startsWith('Badge'))!;
     expect(code.source).toContain(`var(${stylePropVar('classValue')})`);
     expect(code.source).toMatch(new RegExp(`${stylePropVar('classValue')}: \\{`));
     expect(code.source).not.toMatch(/--_so-prop-class(?!Value)/);
   });
 
-  it('counts a background that follows a property as the element\'s own surface, as a site style is', () => {
+  it("counts a background that follows a property as the element's own surface, as a site style is", () => {
     const { s, defId, owner, heading } = badge();
     const padded = applyOperations(s, [style(owner, heading, 'paddingInline', '24px')]).state;
-    const flagged = (state: ProjectState) => componentReusabilityDiagnostics(state.components[defId], effectiveTokens(state)).filter((d) => d.nodeId === heading).map((d) => JSON.parse(d.site!)[4]);
+    const flagged = (state: ProjectState) =>
+      componentReusabilityDiagnostics(state.components[defId], effectiveTokens(state))
+        .filter((d) => d.nodeId === heading)
+        .map((d) => JSON.parse(d.site!)[4]);
     expect(flagged(padded)).toContain('paddingInline');
     // A badge's own padding is its shape, whichever placement chooses its color.
-    expect(flagged(applyOperations(padded, [style(owner, heading, 'background', { $prop: 'accent' })]).state)).not.toContain('paddingInline');
+    expect(flagged(applyOperations(padded, [style(owner, heading, 'background', { $prop: 'accent' })]).state)).not.toContain(
+      'paddingInline'
+    );
   });
 
   it('paints each placement with its own choice: the rule reads a variable each bound element sets from the property', async () => {
@@ -258,11 +369,15 @@ describe('managed design styles that follow site style properties (#1801)', () =
     const gap = stylePropVar('gap');
     expect(html).toContain(`style="${accent}: var(--so-color-brand); ${gap}: var(--so-space-md)"`);
     expect(html).toContain(`style="${accent}: var(--so-color-accent); ${gap}: var(--so-space-md)"`);
-    const carriers = [...html.matchAll(new RegExp(`class="[^"]*\\b(so-[\\w-]+)\\b[^"]*"[^>]*style="${accent}: var\\(--so-color-(brand|accent)\\)"`, 'g'))].map((m) => m[2]);
+    const carriers = [
+      ...html.matchAll(new RegExp(`class="[^"]*\\b(so-[\\w-]+)\\b[^"]*"[^>]*style="${accent}: var\\(--so-color-(brand|accent)\\)"`, 'g'))
+    ].map((m) => m[2]);
     expect(carriers.filter((c) => c === 'brand')).toHaveLength(2);
     expect(carriers.filter((c) => c === 'accent')).toHaveLength(2);
     // The design compiles for the server and the browser, in the site and in the editor, and as converted code.
-    for (const instrument of [false, true]) for (const generate of ['server', 'client'] as const) compile(generateManagedComponent(r.state, def, { instrument }), { filename: defFile(def), generate, runes: true });
+    for (const instrument of [false, true])
+      for (const generate of ['server', 'client'] as const)
+        compile(generateManagedComponent(r.state, def, { instrument }), { filename: defFile(def), generate, runes: true });
     const standalone = generateStandaloneComponent(r.state, { ...def, kind: 'code' });
     expect(standalone).toContain(`${accent}: {accent}`);
     expect(standalone).toMatch(new RegExp(`color: var\\(${accent}\\)`));

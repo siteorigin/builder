@@ -14,16 +14,42 @@ const input = (op: string, args: Record<string, unknown>, role?: string, name?: 
   outcome: { ok: true, summary: { dispatched: 'complete', ...(role ? { target: { surface: 'editor', role, name } } : {}) } }
 });
 const click = (role: string, name: string) => input('ui.click', { target: { ref: 'e1' } }, role, name);
-const look = (op: string, args: Record<string, unknown>, summary: Record<string, unknown> = {}): Step => ({ op, class: 'observation', args, outcome: { ok: true, summary } });
-const press = (key: string, role?: string, name?: string): Step => ({ op: 'ui.press', class: 'input', args: { key }, outcome: { ok: true, summary: { dispatched: 'complete', ...(role ? { target: { surface: 'editor', role, name } } : {}) } } });
+const look = (op: string, args: Record<string, unknown>, summary: Record<string, unknown> = {}): Step => ({
+  op,
+  class: 'observation',
+  args,
+  outcome: { ok: true, summary }
+});
+const press = (key: string, role?: string, name?: string): Step => ({
+  op: 'ui.press',
+  class: 'input',
+  args: { key },
+  outcome: { ok: true, summary: { dispatched: 'complete', ...(role ? { target: { surface: 'editor', role, name } } : {}) } }
+});
 /** Enter sent to the composer that has the focus: the driver reports it by tag and name, with no role. */
-const enter: Step = { op: 'ui.press', class: 'input', args: { key: 'Enter' }, outcome: { ok: true, summary: { dispatched: 'complete', target: { surface: 'editor', name: 'Message', tag: 'textarea' } } } };
-const inPreview = (name: string) => look('wait.for', { condition: 'ui.present', role: 'link', name, scope: 'preview' }, { condition: 'ui.present', met: true });
+const enter: Step = {
+  op: 'ui.press',
+  class: 'input',
+  args: { key: 'Enter' },
+  outcome: { ok: true, summary: { dispatched: 'complete', target: { surface: 'editor', name: 'Message', tag: 'textarea' } } }
+};
+const inPreview = (name: string) =>
+  look('wait.for', { condition: 'ui.present', role: 'link', name, scope: 'preview' }, { condition: 'ui.present', met: true });
 const sha = (t: string) => createHash('sha256').update(t).digest('hex');
 /** How the journal keeps a wait for a run: its end, and its answer by hash and length. */
-const waited = (text: string, o: Record<string, unknown> = {}) => look('assistant.wait', { runId: 'run_1' }, { reason: 'terminal', status: 'no-changes', ask: true, textSha256: sha(text), textLength: text.length, ...o });
+const waited = (text: string, o: Record<string, unknown> = {}) =>
+  look(
+    'assistant.wait',
+    { runId: 'run_1' },
+    { reason: 'terminal', status: 'no-changes', ask: true, textSha256: sha(text), textLength: text.length, ...o }
+  );
 
-const EXPECT = { edit: 'Harbour light in every season', oldName: 'Harbour Lane Studio', newName: 'Quayside Rooms', answer: 'It says the heading.' };
+const EXPECT = {
+  edit: 'Harbour light in every season',
+  oldName: 'Harbour Lane Studio',
+  newName: 'Quayside Rooms',
+  answer: 'It says the heading.'
+};
 const ALLOW = 'Yes, allow changes across the whole site';
 
 /** The principal journey as the Node test records it. */
@@ -49,7 +75,11 @@ const JOURNEY: Step[] = [
   inPreview(EXPECT.oldName),
   click('button', 'Redo Rename the site'),
   look('project.summary', {}, { revision: 9, site: EXPECT.newName }),
-  look('wait.for', { condition: 'export.finished' }, { condition: 'export.finished', met: true, outcome: 'exported', export: 'exports/quayside-rooms-site', kind: 'site' }),
+  look(
+    'wait.for',
+    { condition: 'export.finished' },
+    { condition: 'export.finished', met: true, outcome: 'exported', export: 'exports/quayside-rooms-site', kind: 'site' }
+  ),
   look('exports.inspect', { path: 'exports/quayside-rooms-site', find: EXPECT.edit }, { type: 'folder', found: 2, complete: true })
 ];
 const record = (steps: Step[], over: Partial<JourneyRecord> = {}): JourneyRecord => ({
@@ -58,7 +88,10 @@ const record = (steps: Step[], over: Partial<JourneyRecord> = {}): JourneyRecord
   steps: steps.map((s, i) => ({ seq: i + 1, id: `r${i + 1}`, t: i, window: 1, ...s })),
   ...over
 });
-const missing = (r: JourneyRecord, expect: JourneyExpectations = EXPECT) => proveJourney(r, expect).witnesses.filter((w) => w.seq === null).map((w) => w.id);
+const missing = (r: JourneyRecord, expect: JourneyExpectations = EXPECT) =>
+  proveJourney(r, expect)
+    .witnesses.filter((w) => w.seq === null)
+    .map((w) => w.id);
 const without = (match: (s: Step) => boolean) => JOURNEY.filter((s) => !match(s));
 const replace = (match: (s: Step) => boolean, by: Step) => JOURNEY.map((s) => (match(s) ? by : s));
 const named = (s: Step, re: RegExp) => re.test(s.targets?.[0]?.name ?? '');
@@ -96,36 +129,71 @@ describe('proveJourney (issue #498)', () => {
   });
 
   it('takes Enter in Project name for Create, and a key on the Ask item for a click', () => {
-    const keyed = replace((s) => named(s, /^Create project$/), press('Enter', 'textbox', 'Project name')).map((s) => (named(s, /^Ask/) ? press('Enter', 'menuitemradio', 'Ask, a read-only question') : s));
+    const keyed = replace((s) => named(s, /^Create project$/), press('Enter', 'textbox', 'Project name')).map((s) =>
+      named(s, /^Ask/) ? press('Enter', 'menuitemradio', 'Ask, a read-only question') : s
+    );
     expect(missing(record(keyed))).toEqual([]);
   });
 
   it('needs the expected edit found saved, typed into the site rather than the chat or the project name', () => {
     expect(missing(record(without((s) => s.op === 'project.summary' && !!s.args?.find)))).toContain('edited');
     // The starter's own text, typed in again and found, is not the expected edit.
-    const starterText = JOURNEY.map((s) => (s.args?.text === EXPECT.edit ? { ...s, args: { ...s.args, text: 'Calm, considered spaces' } } : s.args?.find === EXPECT.edit && s.op === 'project.summary' ? look('project.summary', { find: 'Calm, considered spaces' }, { found: 1 }) : s));
+    const starterText = JOURNEY.map((s) =>
+      s.args?.text === EXPECT.edit
+        ? { ...s, args: { ...s.args, text: 'Calm, considered spaces' } }
+        : s.args?.find === EXPECT.edit && s.op === 'project.summary'
+          ? look('project.summary', { find: 'Calm, considered spaces' }, { found: 1 })
+          : s
+    );
     expect(missing(record(starterText))).toContain('edited');
-    const nothingFound = replace((s) => s.op === 'project.summary' && !!s.args?.find, look('project.summary', { find: EXPECT.edit }, { found: 0 }));
+    const nothingFound = replace(
+      (s) => s.op === 'project.summary' && !!s.args?.find,
+      look('project.summary', { find: EXPECT.edit }, { found: 0 })
+    );
     expect(missing(record(nothingFound))).toContain('edited');
     // Typed into the composer instead of the site, after the project was created.
-    const intoChat = JOURNEY.map((s) => (s.args?.text === EXPECT.edit ? input('ui.fill', { target: { ref: 'e3' }, text: EXPECT.edit }, 'textbox', 'Message') : s));
+    const intoChat = JOURNEY.map((s) =>
+      s.args?.text === EXPECT.edit ? input('ui.fill', { target: { ref: 'e3' }, text: EXPECT.edit }, 'textbox', 'Message') : s
+    );
     expect(missing(record(intoChat))).toContain('edited');
   });
 
   it('needs the question asked in Ask mode and its answer seen, then an edit requested in Edit mode', () => {
     expect(missing(record(without((s) => named(s, /^Ask/))))).toContain('ask-mode');
     // A look while the run was still working is no answer, nor is another answer than the scripted one.
-    expect(missing(record(replace((s) => s.op === 'assistant.wait', look('assistant.wait', { runId: 'run_1' }, { reason: 'input', status: 'awaiting-input' }))))).toEqual(['answer']);
+    expect(
+      missing(
+        record(
+          replace(
+            (s) => s.op === 'assistant.wait',
+            look('assistant.wait', { runId: 'run_1' }, { reason: 'input', status: 'awaiting-input' })
+          )
+        )
+      )
+    ).toEqual(['answer']);
     expect(missing(record(replace((s) => s.op === 'assistant.wait', look('assistant.observe', { after: 0 }, {}))))).toEqual(['answer']);
     expect(missing(record(replace((s) => s.op === 'assistant.wait', waited('Something else.'))))).toEqual(['answer']);
     // An edit run that happened to say the same is not the question's answer.
     expect(missing(record(replace((s) => s.op === 'assistant.wait', waited(EXPECT.answer, { ask: false }))))).toEqual(['answer']);
     // The finished question's own heading on screen does not say which answer it gave: it counts only with none expected.
-    const card = replace((s) => s.op === 'assistant.wait', look('wait.for', { condition: 'ui.present', role: 'button', name: 'Answered · site unchanged', exact: false }, { met: true }));
+    const card = replace(
+      (s) => s.op === 'assistant.wait',
+      look('wait.for', { condition: 'ui.present', role: 'button', name: 'Answered · site unchanged', exact: false }, { met: true })
+    );
     expect(missing(record(card))).toEqual(['answer']);
     const { answer: _none, ...noAnswer } = EXPECT;
     expect(missing(record(card), noAnswer)).toEqual([]);
-    expect(missing(record(replace((s) => s.op === 'assistant.wait', look('wait.for', { condition: 'ui.absent', role: 'button', name: 'Answered · site unchanged', exact: false }, { met: true }))), noAnswer)).toEqual(['answer']);
+    expect(
+      missing(
+        record(
+          replace(
+            (s) => s.op === 'assistant.wait',
+            look('wait.for', { condition: 'ui.absent', role: 'button', name: 'Answered · site unchanged', exact: false }, { met: true })
+          )
+        ),
+        noAnswer
+      )
+    ).toEqual(['answer']);
     expect(missing(record(without((s) => named(s, /^Edit/))))).toContain('requested');
   });
 
@@ -133,34 +201,70 @@ describe('proveJourney (issue #498)', () => {
     // Declining is a decision, but not the journey's: nothing is renamed.
     expect(missing(record(replace((s) => named(s, /^Yes/), click('button', 'No, only change the selection'))))).toContain('decided');
     // Not seen renamed until after the Redo: there is no Undo of a rename seen to have happened.
-    expect(missing(record(without((s) => s.args?.name === EXPECT.newName)))).toEqual(['undo', 'undone', 'redo', 'redone', 'exported', 'export-read']);
+    expect(missing(record(without((s) => s.args?.name === EXPECT.newName)))).toEqual([
+      'undo',
+      'undone',
+      'redo',
+      'redone',
+      'exported',
+      'export-read'
+    ]);
     // An Undo that changed only text being typed leaves the new name: nothing shows the old one.
-    const composerUndo = JOURNEY.map((s) => (named(s, /^Undo/) ? press('Meta+z', 'textbox', 'Message') : s)).filter((s) => s.args?.name !== EXPECT.oldName);
+    const composerUndo = JOURNEY.map((s) => (named(s, /^Undo/) ? press('Meta+z', 'textbox', 'Message') : s)).filter(
+      (s) => s.args?.name !== EXPECT.oldName
+    );
     expect(missing(record(composerUndo))).toEqual(['undone', 'redo', 'redone', 'exported', 'export-read']);
     // The new name looked for only in the editor (a field holding it) is not the site renamed: only the summary after the
     // Redo shows it, too late for the Undo.
-    const inEditor = proveJourney(record(replace((s) => s.args?.name === EXPECT.newName, look('ui.locate', { role: 'textbox', name: EXPECT.newName, scope: 'editor' }, { name: EXPECT.newName }))), EXPECT);
+    const inEditor = proveJourney(
+      record(
+        replace(
+          (s) => s.args?.name === EXPECT.newName,
+          look('ui.locate', { role: 'textbox', name: EXPECT.newName, scope: 'editor' }, { name: EXPECT.newName })
+        )
+      ),
+      EXPECT
+    );
     expect([inEditor.witnesses.find((w) => w.id === 'renamed')?.seq, inEditor.ok]).toEqual([21, false]);
     // Waiting for the new name to go, or finding a name that only contains the old one, is not seeing the old name back.
-    const absent = replace((s) => s.args?.name === EXPECT.oldName, look('ui.waitFor', { role: 'link', name: EXPECT.newName, scope: 'preview', state: 'absent' }, {}));
+    const absent = replace(
+      (s) => s.args?.name === EXPECT.oldName,
+      look('ui.waitFor', { role: 'link', name: EXPECT.newName, scope: 'preview', state: 'absent' }, {})
+    );
     expect(missing(record(absent))).toEqual(['undone', 'redo', 'redone', 'exported', 'export-read']);
-    const partial = replace((s) => s.args?.name === EXPECT.oldName, look('wait.for', { condition: 'ui.present', role: 'link', name: 'Harbour', exact: false, scope: 'preview' }, { met: true }));
+    const partial = replace(
+      (s) => s.args?.name === EXPECT.oldName,
+      look('wait.for', { condition: 'ui.present', role: 'link', name: 'Harbour', exact: false, scope: 'preview' }, { met: true })
+    );
     expect(missing(record(partial))).toEqual(['undone', 'redo', 'redone', 'exported', 'export-read']);
     // The name on a heading in the preview is not the site's brand link.
-    const heading = replace((s) => s.args?.name === EXPECT.oldName, look('wait.for', { condition: 'ui.present', role: 'heading', name: EXPECT.oldName, scope: 'preview' }, { met: true }));
+    const heading = replace(
+      (s) => s.args?.name === EXPECT.oldName,
+      look('wait.for', { condition: 'ui.present', role: 'heading', name: EXPECT.oldName, scope: 'preview' }, { met: true })
+    );
     expect(missing(record(heading))).toEqual(['undone', 'redo', 'redone', 'exported', 'export-read']);
     // The name the app reported reaching counts over the words searched for: "allow" found the whole choice.
-    const searched = replace((s) => named(s, /^Yes/), { ...click('button', ALLOW), targets: [{ at: 'target', role: 'button', name: 'allow', exact: false, replayable: true }] });
+    const searched = replace((s) => named(s, /^Yes/), {
+      ...click('button', ALLOW),
+      targets: [{ at: 'target', role: 'button', name: 'allow', exact: false, replayable: true }]
+    });
     expect(missing(record(searched))).toEqual([]);
     // Undo before Redo; the keyboard and the Edit menu count as well.
-    const keys = JOURNEY.map((s) => (named(s, /^Undo/) ? press('ControlOrMeta+z') : named(s, /^Redo/) ? input('menu.invoke', { path: ['Edit', 'Redo'] }) : s));
+    const keys = JOURNEY.map((s) =>
+      named(s, /^Undo/) ? press('ControlOrMeta+z') : named(s, /^Redo/) ? input('menu.invoke', { path: ['Edit', 'Redo'] }) : s
+    );
     expect(missing(record(keys))).toEqual([]);
-    const reversed = JOURNEY.map((s) => (named(s, /^Undo/) ? input('menu.invoke', { path: ['Edit', 'Undo'] }) : named(s, /^Redo/) ? press('ControlOrMeta+Shift+z') : s));
+    const reversed = JOURNEY.map((s) =>
+      named(s, /^Undo/) ? input('menu.invoke', { path: ['Edit', 'Undo'] }) : named(s, /^Redo/) ? press('ControlOrMeta+Shift+z') : s
+    );
     expect(missing(record(reversed))).toEqual([]);
   });
 
   it('needs an export after the Redo that finished as exported, and that export read back holding the edit', () => {
-    const failed = replace((s) => s.args?.condition === 'export.finished', look('wait.for', { condition: 'export.finished' }, { outcome: 'failed' }));
+    const failed = replace(
+      (s) => s.args?.condition === 'export.finished',
+      look('wait.for', { condition: 'export.finished' }, { outcome: 'failed' })
+    );
     expect(missing(record(failed))).toEqual(['exported', 'export-read']);
     // An export made before the assistant's change does not count.
     const exportStep = JOURNEY.find((s) => s.args?.condition === 'export.finished')!;
@@ -168,13 +272,37 @@ describe('proveJourney (issue #498)', () => {
     expect(missing(record(early))).toEqual(['exported', 'export-read']);
     expect(missing(record(without((s) => s.op === 'exports.inspect')))).toEqual(['export-read']);
     // The editable project exported instead of the website, or an export the record cannot name, does not count.
-    const source = replace((s) => s.args?.condition === 'export.finished', look('wait.for', { condition: 'export.finished' }, { outcome: 'exported', export: 'exports/quayside-rooms-source', kind: 'source' }));
+    const source = replace(
+      (s) => s.args?.condition === 'export.finished',
+      look('wait.for', { condition: 'export.finished' }, { outcome: 'exported', export: 'exports/quayside-rooms-source', kind: 'source' })
+    );
     expect(missing(record(source))).toEqual(['exported', 'export-read']);
-    const unnamed = replace((s) => s.args?.condition === 'export.finished', look('wait.for', { condition: 'export.finished' }, { outcome: 'exported', kind: 'site' }));
+    const unnamed = replace(
+      (s) => s.args?.condition === 'export.finished',
+      look('wait.for', { condition: 'export.finished' }, { outcome: 'exported', kind: 'site' })
+    );
     expect(missing(record(unnamed))).toEqual(['exported', 'export-read']);
     // Another folder, or a search that found nothing, is not that export read back.
-    expect(missing(record(replace((s) => s.op === 'exports.inspect', look('exports.inspect', { path: 'exports/older-site', find: EXPECT.edit }, { found: 2 }))))).toEqual(['export-read']);
-    expect(missing(record(replace((s) => s.op === 'exports.inspect', look('exports.inspect', { path: 'exports/quayside-rooms-site', find: EXPECT.edit }, { found: 0 }))))).toEqual(['export-read']);
+    expect(
+      missing(
+        record(
+          replace(
+            (s) => s.op === 'exports.inspect',
+            look('exports.inspect', { path: 'exports/older-site', find: EXPECT.edit }, { found: 2 })
+          )
+        )
+      )
+    ).toEqual(['export-read']);
+    expect(
+      missing(
+        record(
+          replace(
+            (s) => s.op === 'exports.inspect',
+            look('exports.inspect', { path: 'exports/quayside-rooms-site', find: EXPECT.edit }, { found: 0 })
+          )
+        )
+      )
+    ).toEqual(['export-read']);
   });
 
   it('names the inputs a smoke run must not make: turning on Developer mode', () => {

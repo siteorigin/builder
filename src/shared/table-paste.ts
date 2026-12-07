@@ -22,7 +22,8 @@ export const MAX_PASTE_CHARS = 512 * 1024;
 export const MAX_TABLE_FILE_BYTES = 4 * MAX_PASTE_CHARS;
 
 /** `lines` has each row's line in the text, from 1, so a problem with a row can name where it was pasted. */
-export type PastedRows = { ok: true; format: PasteFormat; rows: string[][]; lines: number[] } | { ok: false; format: PasteFormat; message: string };
+export type PastedRows =
+  { ok: true; format: PasteFormat; rows: string[][]; lines: number[] } | { ok: false; format: PasteFormat; message: string };
 
 const SEPARATOR = { tab: '\t', comma: ',', semicolon: ';' } as const;
 
@@ -93,7 +94,10 @@ function splitsAlike(text: string, format: keyof typeof SEPARATOR): boolean {
 /** What parts the cells of a .csv file: a comma, or the semicolon or tab some spreadsheets save one with. */
 export function csvFileFormat(text: string): PasteFormat {
   // The one every row agrees on, before what the first row alone suggests.
-  const alike = preferred(text, (['comma', 'semicolon', 'tab'] as const).filter((format) => splitsAlike(text, format)));
+  const alike = preferred(
+    text,
+    (['comma', 'semicolon', 'tab'] as const).filter((format) => splitsAlike(text, format))
+  );
   if (alike) return alike;
   const separator = csvSeparator(text);
   return separator === ';' ? 'semicolon' : separator === '\t' ? 'tab' : 'comma';
@@ -113,16 +117,19 @@ const tidy = (cell: string) =>
  */
 export function readPastedRows(text: string, chosen?: PasteFormat, max = Infinity): PastedRows {
   // Refused before anything reads it through.
-  if (text.length > MAX_PASTE_CHARS) return { ok: false, format: chosen ?? 'lines', message: 'That is more text than a table can hold. Paste fewer rows.' };
+  if (text.length > MAX_PASTE_CHARS)
+    return { ok: false, format: chosen ?? 'lines', message: 'That is more text than a table can hold. Paste fewer rows.' };
   const format = chosen ?? pasteFormat(text);
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   let rows: string[][];
   let at: number[] = [];
-  if (format === 'lines') (rows = textLines(src).map((l) => [l])), (at = textLineNumbers(src));
+  if (format === 'lines') ((rows = textLines(src).map((l) => [l])), (at = textLineNumbers(src)));
   else if (format === 'markdown') {
     // Counted from the table's first line, past any blank lines before it.
     const skipped = src.slice(0, src.length - src.trimStart().length).split(/\r\n|\r|\n/).length - 1;
-    const lines = markdownLines(src).map((l, i) => ({ l, n: skipped + i + 1 })).filter(({ l }, i) => !(i === 1 && isDelimiterRow(l)));
+    const lines = markdownLines(src)
+      .map((l, i) => ({ l, n: skipped + i + 1 }))
+      .filter(({ l }, i) => !(i === 1 && isDelimiterRow(l)));
     rows = lines.map(({ l }) => markdownCells(l));
     at = lines.map(({ n }) => n);
   } else {

@@ -15,7 +15,10 @@ const rows = (text: string, format?: Parameters<typeof readPastedRows>[1]) => {
 describe('reading pasted rows', () => {
   it('reads spreadsheet cells by their tabs, quoted ones whole, and drops empty trailing cells', () => {
     expect(pasteFormat('a\tb\n')).toBe('tab');
-    expect(rows('Dish\tPrice\tNote\r\n"Soup\nof the day"\t£5, or £7 large\t\r\n\r\n\t\t\r\n')).toEqual([['Dish', 'Price', 'Note'], ['Soup of the day', '£5, or £7 large']]);
+    expect(rows('Dish\tPrice\tNote\r\n"Soup\nof the day"\t£5, or £7 large\t\r\n\r\n\t\t\r\n')).toEqual([
+      ['Dish', 'Price', 'Note'],
+      ['Soup of the day', '£5, or £7 large']
+    ]);
     expect(rows('"Say ""hi"""\tx')).toEqual([['Say "hi"', 'x']]);
     // A quote a spreadsheet copied as it is never stops the rest being read.
     expect(rows('"Best" seller\t£5')).toEqual([['"Best" seller', '£5']]);
@@ -24,23 +27,38 @@ describe('reading pasted rows', () => {
   it('takes commas or semicolons only when every row splits alike, so prose stays one column', () => {
     expect(pasteFormat('Day,Time\nMonday,10:00')).toBe('comma');
     expect(pasteFormat('Day;Price\nMonday;1,50')).toBe('semicolon');
-    expect(rows('Day,"Time, local"\nMonday,10:00')).toEqual([['Day', 'Time, local'], ['Monday', '10:00']]);
+    expect(rows('Day,"Time, local"\nMonday,10:00')).toEqual([
+      ['Day', 'Time, local'],
+      ['Monday', '10:00']
+    ]);
     expect(rows('Bread, butter and jam\nTea\nCoffee')).toEqual([['Bread, butter and jam'], ['Tea'], ['Coffee']]);
     expect(rows('One, two')).toEqual([['One, two']]);
     expect(rows('One, two', 'comma')).toEqual([['One', 'two']]);
   });
 
   it('keeps a tab inside a quoted CSV field, and drops the empty cells past a row’s last', () => {
-    expect(rows('Name,Note\nBook,"one\ttwo"')).toEqual([['Name', 'Note'], ['Book', 'one\ttwo']]);
-    expect(rows('"a\tb",C\nD,E')).toEqual([['a\tb', 'C'], ['D', 'E']]);
+    expect(rows('Name,Note\nBook,"one\ttwo"')).toEqual([
+      ['Name', 'Note'],
+      ['Book', 'one\ttwo']
+    ]);
+    expect(rows('"a\tb",C\nD,E')).toEqual([
+      ['a\tb', 'C'],
+      ['D', 'E']
+    ]);
     // Quotes in the middle of a spreadsheet's cell never hide the tabs that part it from the next.
-    expect(rows('Stock,"large\t100"; per box\nOther,"small\t200"; per box')).toEqual([['Stock,"large', '100"; per box'], ['Other,"small', '200"; per box']]);
+    expect(rows('Stock,"large\t100"; per box\nOther,"small\t200"; per box')).toEqual([
+      ['Stock,"large', '100"; per box'],
+      ['Other,"small', '200"; per box']
+    ]);
     expect(rows(`x${'\t'.repeat(70)}\n\ty`)).toEqual([['x'], ['', 'y']]);
     expect(rows(`a${' '.repeat(100_000)}b`, 'lines')).toEqual([[`a${' '.repeat(100_000)}b`]]);
   });
 
   it('ends a Markdown table at a blank line, keeping a row written without pipes', () => {
-    expect(rows('| a | b |\n|---|---|\n| 1 | 2 |\n\nPrices include tax.')).toEqual([['a', 'b'], ['1', '2']]);
+    expect(rows('| a | b |\n|---|---|\n| 1 | 2 |\n\nPrices include tax.')).toEqual([
+      ['a', 'b'],
+      ['1', '2']
+    ]);
     expect(rows('| Item |\n| --- |\n| Apple |\nPear\n| Orange |')).toEqual([['Item'], ['Apple'], ['Pear'], ['Orange']]);
   });
 
@@ -92,11 +110,21 @@ describe('reading pasted rows', () => {
       };
       expect(await readTableFile(file('a.csv', '﻿Day,Price\n'))).toEqual({ ok: true, name: 'a.csv', text: 'Day,Price\n' });
       expect(await readTableFile(file('b.txt', Buffer.from('﻿é\tb', 'utf16le')))).toEqual({ ok: true, name: 'b.txt', text: 'é\tb' });
-      expect(await readTableFile(file('be.txt', Buffer.from('﻿é\tb', 'utf16le').swap16()))).toEqual({ ok: true, name: 'be.txt', text: 'é\tb' });
+      expect(await readTableFile(file('be.txt', Buffer.from('﻿é\tb', 'utf16le').swap16()))).toEqual({
+        ok: true,
+        name: 'be.txt',
+        text: 'é\tb'
+      });
       // A full table in a script of three bytes a character is not too large a file.
       expect(await readTableFile(file('wide.csv', '茶'.repeat(220_000)))).toMatchObject({ ok: true });
-      expect(await readTableFile(file('c.csv', Buffer.from([0x63, 0xe9, 0x0a])))).toMatchObject({ ok: false, message: expect.stringContaining('UTF-8') });
-      expect(await readTableFile(file('d.csv', 'x'.repeat(MAX_TABLE_FILE_BYTES + 1)))).toMatchObject({ ok: false, message: expect.stringContaining('larger than') });
+      expect(await readTableFile(file('c.csv', Buffer.from([0x63, 0xe9, 0x0a])))).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('UTF-8')
+      });
+      expect(await readTableFile(file('d.csv', 'x'.repeat(MAX_TABLE_FILE_BYTES + 1)))).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('larger than')
+      });
       expect(await readTableFile(join(dir, 'gone.csv'))).toMatchObject({ ok: false, message: expect.stringContaining('no longer there') });
     } finally {
       rmSync(dir, { recursive: true, force: true });

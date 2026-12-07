@@ -6,7 +6,6 @@
 import { decodeEntities } from './html-entities';
 import { codeLang } from './richtext';
 
-
 /**
  * A link destination as Markdown means it: its escaped marks and character references read once, as CommonMark reads
  * them. An escaped mark is itself, never part of a reference (`&amp\;` stays as written).
@@ -17,9 +16,18 @@ const destination = (s: string) =>
     .map((part, i) => (i % 2 ? part : decodeEntities(part, true)))
     .join('');
 
-const escapeHtml = (s: string) => s.replace(/&(?!#?[A-Za-z0-9]{1,32};)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escapeHtml = (s: string) =>
+  s
+    .replace(/&(?!#?[A-Za-z0-9]{1,32};)/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 // An attribute never holds a waiting marker's character, which a reference (`&#3;`) read in an address could make.
-const escapeAttr = (s: string) => s.replace(/\u0003/g, '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const escapeAttr = (s: string) =>
+  s
+    .replace(/\u0003/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;');
 
 /** Where `[label][ref]` and `[ref]` links go, by lowercased reference. */
 type Refs = Map<string, string>;
@@ -47,7 +55,8 @@ const MAX_HTML = 8 * 1024 * 1024;
  * the words they are, as text pasted into the writer means them.
  */
 type Budget = { left: number; literalHtml?: boolean };
-const BLOCK_TAGS = /^<\/?(?:address|article|aside|blockquote|details|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|iframe|main|nav|ol|p|pre|script|section|style|table|ul|video|audio|object|embed|center|noscript)(?:[\s/>]|$)/i;
+const BLOCK_TAGS =
+  /^<\/?(?:address|article|aside|blockquote|details|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|iframe|main|nav|ol|p|pre|script|section|style|table|ul|video|audio|object|embed|center|noscript)(?:[\s/>]|$)/i;
 
 /** One run of inline Markdown as HTML. Raw HTML in it is passed on for the HTML reader to clean. */
 export function inlineHtml(input: string, refs: Refs, depth = 0, budget: Budget = { left: MAX_HTML }): string {
@@ -104,7 +113,11 @@ export function inlineHtml(input: string, refs: Refs, depth = 0, budget: Budget 
         continue;
       }
       // An attribute name never passes a "<", and a quoted value is bounded, so a run of unfinished tags is read once.
-      const tag = budget.literalHtml ? null : /^(?:<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]{0,1000}"|'[^']{0,1000}'|[^\s"'=<>`]+))?)*\s*\/?>|<!--[\s\S]{0,4000}?-->)/.exec(text.slice(i, i + 4096));
+      const tag = budget.literalHtml
+        ? null
+        : /^(?:<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]{0,1000}"|'[^']{0,1000}'|[^\s"'=<>`]+))?)*\s*\/?>|<!--[\s\S]{0,4000}?-->)/.exec(
+            text.slice(i, i + 4096)
+          );
       if (tag) {
         out += keep(tag[0]);
         i += tag[0].length;
@@ -292,7 +305,14 @@ function noteLine(html: string): string {
   const line = html
     // Code first: its lines are its own, the empty ones and its spaces too. No further than the next <pre>, so many
     // left open are read once.
-    .replace(/<pre>((?:(?!<pre>)[\s\S])*?)<\/pre>/g, (_m, code: string) => `<div>${code.split('\n').map((l) => (l ? `<code>${l}</code>` : '')).join('<br>')}</div>`)
+    .replace(
+      /<pre>((?:(?!<pre>)[\s\S])*?)<\/pre>/g,
+      (_m, code: string) =>
+        `<div>${code
+          .split('\n')
+          .map((l) => (l ? `<code>${l}</code>` : ''))
+          .join('<br>')}</div>`
+    )
     // A picture has no place in a line of text, and one would part the list: its words stand for it.
     .replace(NOTE_PICTURES, altOf)
     .replace(NOTE_CELLS, ' ')
@@ -391,7 +411,11 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
       const lang = codeLang(line.slice(fence[0].length).trim().split(/\s+/)[0]);
       while (i < lines.length && !closer.test(lines[i])) body.push(raw[i++]);
       i++;
-      out.push(lang ? `<pre><code class="language-${lang}">${escapeHtml(body.join('\n'))}</code></pre>` : `<pre>${escapeHtml(body.join('\n'))}</pre>`);
+      out.push(
+        lang
+          ? `<pre><code class="language-${lang}">${escapeHtml(body.join('\n'))}</code></pre>`
+          : `<pre>${escapeHtml(body.join('\n'))}</pre>`
+      );
       continue;
     }
     // A footnote's text is read here, where code, raw HTML and lists have taken their own lines, so notes come in the
@@ -429,8 +453,11 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
     if (/^ {0,3}>/.test(line)) {
       endPara();
       const quoted: string[] = [];
-      while (i < lines.length && lines[i].trim() && (/^ {0,3}>/.test(lines[i]) || (quoted.length && !NOTE_DEF.test(lines[i])))) quoted.push(lines[i++].replace(/^ {0,3}> ?/, ''));
-      out.push(`<blockquote>${depth < 8 ? blocksHtml(quoted.join('\n'), depth + 1, refs, budget, inList, notes) : escapeHtml(quoted.join(' '))}</blockquote>`);
+      while (i < lines.length && lines[i].trim() && (/^ {0,3}>/.test(lines[i]) || (quoted.length && !NOTE_DEF.test(lines[i]))))
+        quoted.push(lines[i++].replace(/^ {0,3}> ?/, ''));
+      out.push(
+        `<blockquote>${depth < 8 ? blocksHtml(quoted.join('\n'), depth + 1, refs, budget, inList, notes) : escapeHtml(quoted.join(' '))}</blockquote>`
+      );
       continue;
     }
     if (!budget.literalHtml && BLOCK_TAGS.test(line.trim()) && !para.length) {
@@ -487,7 +514,9 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
         return blocksHtml(inner, depth + 1, refs, budget, true, notes).replace(/^<p>([\s\S]*?)<\/p>(?=\n|$)/, '$1');
       };
       const tag = ordered ? 'ol' : 'ul';
-      out.push(`<${tag}${tasks ? ' class="so-task-list"' : ''}>${items.map((it, k) => `<li${done[k] ? ' class="so-task-done"' : ''}>${li(it)}</li>`).join('')}</${tag}>`);
+      out.push(
+        `<${tag}${tasks ? ' class="so-task-list"' : ''}>${items.map((it, k) => `<li${done[k] ? ' class="so-task-done"' : ''}>${li(it)}</li>`).join('')}</${tag}>`
+      );
       continue;
     }
     // A table: a row of cells, then a line of dashes.
@@ -505,13 +534,19 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
           .split(/(?<!\\)\|/)
           .map((c) => `<${tag}>${inline(c.trim().replace(/\\\|/g, '|'))}</${tag}>`)
           .join('');
-      out.push(`<table><thead><tr>${cells(rows[0], 'th')}</tr></thead><tbody>${rows.slice(1).map((r) => `<tr>${cells(r, 'td')}</tr>`).join('')}</tbody></table>`);
+      out.push(
+        `<table><thead><tr>${cells(rows[0], 'th')}</tr></thead><tbody>${rows
+          .slice(1)
+          .map((r) => `<tr>${cells(r, 'td')}</tr>`)
+          .join('')}</tbody></table>`
+      );
       continue;
     }
     // Indented four spaces, away from a paragraph: code, kept as written.
     if (!para.length && /^ {4,}\S/.test(line)) {
       const code: string[] = [];
-      while (i < lines.length && (/^ {4,}/.test(lines[i]) || (!lines[i].trim() && /^ {4,}\S/.test(lines[i + 1] ?? '')))) code.push(lines[i++].slice(4));
+      while (i < lines.length && (/^ {4,}/.test(lines[i]) || (!lines[i].trim() && /^ {4,}\S/.test(lines[i + 1] ?? ''))))
+        code.push(lines[i++].slice(4));
       out.push(`<pre>${escapeHtml(code.join('\n'))}</pre>`);
       continue;
     }
@@ -571,7 +606,14 @@ export function looksLikeMarkdown(text: string): boolean {
     if (/^ {0,3}\[[^\]\n]{1,200}\]:[ \t]*\S/.test(line) || (i > 0 && lines[i - 1].trim() && /^ {0,3}={3,}[ \t]*$/.test(line))) return true;
     if (LIST_LINE.test(line) && ++items >= 2) return true;
     // Indented four spaces, a table is code's words.
-    if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && !/^ {4}/.test(lines[i + 1]) && isTableRule(lines[i + 1])) return true;
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      lines[i + 1].includes('|') &&
+      !/^ {4}/.test(lines[i + 1]) &&
+      isTableRule(lines[i + 1])
+    )
+      return true;
   }
   // Escaped marks are the writer's own characters, never Markdown's, and a bare address's are the address's (one a
   // link goes to, or in angle brackets, is Markdown's).

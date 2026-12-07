@@ -30,7 +30,10 @@ const CASES = {
   video: { kind: 'video', props: { url: `https://youtu.be/${YT}?t=90`, title: 'Tour' } },
   pressed: { kind: 'embed', props: { url: BOOKING, title: 'Book a consultation' } },
   atOnce: { kind: 'embed', props: { url: BOOKING, title: 'Book a consultation', clickToLoad: false } },
-  short: { kind: 'embed', props: { url: BOOKING, title: 'Book a free consultation with the harbour studio', clickToLoad: false, size: 'fixed', height: 100 } }
+  short: {
+    kind: 'embed',
+    props: { url: BOOKING, title: 'Book a free consultation with the harbour studio', clickToLoad: false, size: 'fixed', height: 100 }
+  }
 } as const;
 type Case = keyof typeof CASES;
 
@@ -45,11 +48,23 @@ async function bundle(generate: 'server' | 'client'): Promise<string> {
     ['visitor-text.js', text],
     ['Image.svelte', IMAGE_SVELTE]
   ]);
-  const imports = [`import Video from ${JSON.stringify(GEN + VIDEO_PLAYER_FILE)};`, `import Embed from ${JSON.stringify(GEN + EMBED_FRAME_FILE)};`, 'const kinds = { video: Video, embed: Embed };'];
+  const imports = [
+    `import Video from ${JSON.stringify(GEN + VIDEO_PLAYER_FILE)};`,
+    `import Embed from ${JSON.stringify(GEN + EMBED_FRAME_FILE)};`,
+    'const kinds = { video: Video, embed: Embed };'
+  ];
   const entry =
     generate === 'server'
-      ? ["import { render } from 'svelte/server';", ...imports, 'export const renderCase = ({ kind, props }) => render(kinds[kind], { props });'].join('\n')
-      : ["import { hydrate } from 'svelte';", ...imports, "window.start = ({ kind, props }) => hydrate(kinds[kind], { target: document.getElementById('app'), props, recover: false });"].join('\n');
+      ? [
+          "import { render } from 'svelte/server';",
+          ...imports,
+          'export const renderCase = ({ kind, props }) => render(kinds[kind], { props });'
+        ].join('\n')
+      : [
+          "import { hydrate } from 'svelte';",
+          ...imports,
+          "window.start = ({ kind, props }) => hydrate(kinds[kind], { target: document.getElementById('app'), props, recover: false });"
+        ].join('\n');
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -73,7 +88,9 @@ async function bundle(generate: 'server' | 'client'): Promise<string> {
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate, runes: true, css: 'injected' }).js.code : source;
+          const code = path.endsWith('.svelte')
+            ? compile(source, { filename: path, generate, runes: true, css: 'injected' }).js.code
+            : source;
           return { code, moduleType: 'js' };
         }
       }
@@ -102,7 +119,9 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
     dir = mkdtempSync(join(tmpdir(), 'so-media-no-js-'));
     const file = join(dir, 'server.mjs');
     writeFileSync(file, server);
-    const { renderCase } = (await import(pathToFileURL(file).href)) as { renderCase: (c: (typeof CASES)[Case]) => { head: string; body: string } };
+    const { renderCase } = (await import(pathToFileURL(file).href)) as {
+      renderCase: (c: (typeof CASES)[Case]) => { head: string; body: string };
+    };
     for (const name of Object.keys(CASES) as Case[]) markup[name] = renderCase(CASES[name]);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 90_000);
@@ -152,7 +171,11 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
       const frame = (await page.locator('.so-video').boundingBox())!;
       expect(await link.boundingBox()).toEqual(frame);
       await link.hover();
-      expect(await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector('a.so-video__play')); return [s.color, s.textDecorationLine]; })()`)).toEqual(['rgb(255, 255, 255)', 'none']);
+      expect(
+        await page.evaluate(
+          `(() => { const s = getComputedStyle(document.querySelector('a.so-video__play')); return [s.color, s.textDecorationLine]; })()`
+        )
+      ).toEqual(['rgb(255, 255, 255)', 'none']);
       expect(hosts).toEqual([]);
       await page.keyboard.press('Tab');
       await page.keyboard.press('Enter');
@@ -178,7 +201,9 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
 
   it('takes no focus when the visitor is on another link', async () => {
     await serve('video', true, async (page) => {
-      await page.evaluate(`document.body.insertAdjacentHTML('beforeend', '<a id="other" href="#other">Other</a>'); document.getElementById('other').focus();`);
+      await page.evaluate(
+        `document.body.insertAdjacentHTML('beforeend', '<a id="other" href="#other">Other</a>'); document.getElementById('other').focus();`
+      );
       await start(page, 'video');
       await expect.poll(() => page.getByRole('button').count()).toBe(1);
       await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
@@ -207,7 +232,11 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
       expect(Math.abs(frame.height - title.height)).toBeLessThan(2);
       expect(title.y).toBeGreaterThanOrEqual(frame.y);
       expect(title.y + title.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
-      expect(await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector('.so-embed__open'), '::after'); return [s.content, s.display]; })()`)).toEqual([`"${BOOKING}"`, 'block']);
+      expect(
+        await page.evaluate(
+          `(() => { const s = getComputedStyle(document.querySelector('.so-embed__open'), '::after'); return [s.content, s.display]; })()`
+        )
+      ).toEqual([`"${BOOKING}"`, 'block']);
     });
   });
 

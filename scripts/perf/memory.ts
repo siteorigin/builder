@@ -50,7 +50,8 @@ export interface MemoryRow extends ProcessEntry {
  * Monitor give it: RSS there counts pages a process has handed back until the system takes them, and leaves out pages
  * it has compressed, so it moves with the machine's memory pressure (two runs of one build moved by a third).
  */
-export const memorySource = (platform: NodeJS.Platform = process.platform) => (platform === 'win32' ? 'CIM WorkingSetSize' : platform === 'darwin' ? 'top footprint' : 'ps rss');
+export const memorySource = (platform: NodeJS.Platform = process.platform) =>
+  platform === 'win32' ? 'CIM WorkingSetSize' : platform === 'darwin' ? 'top footprint' : 'ps rss';
 
 const POSIX_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.*?)\s*$/;
 const WINDOWS_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.*?)\s*$/;
@@ -68,7 +69,15 @@ export function parseMemoryTable(text: string, platform: NodeJS.Platform = proce
       continue;
     }
     const p = POSIX_ROW.exec(line);
-    if (p) out.push({ pid: Number(p[1]), ppid: Number(p[2]), pgid: Number(p[3]), bytes: Number(p[4]) * 1024, started: p[5].split(/\s+/).join(' '), command: p[6] });
+    if (p)
+      out.push({
+        pid: Number(p[1]),
+        ppid: Number(p[2]),
+        pgid: Number(p[3]),
+        bytes: Number(p[4]) * 1024,
+        started: p[5].split(/\s+/).join(' '),
+        command: p[6]
+      });
   }
   return out;
 }
@@ -100,14 +109,20 @@ export function withFootprints(rows: MemoryRow[], footprints: Map<number, number
 export const complete = (rows: MemoryRow[]) => rows.length > 0 && rows.every((r) => Number.isFinite(r.bytes));
 
 const run = (file: string, args: string[], timeoutMs: number) =>
-  new Promise<string>((resolve, reject) => execFile(file, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout))));
+  new Promise<string>((resolve, reject) =>
+    execFile(file, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) =>
+      err ? reject(err) : resolve(stdout)
+    )
+  );
 
 // Creation times in UTC ticks, as tests/driver/processes.ts reads them.
-const WIN_MEMORY = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $(if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks } else { 0 }) $($_.Name)" }';
+const WIN_MEMORY =
+  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $(if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks } else { 0 }) $($_.Name)" }';
 
 /** This machine's process table with each process's memory (memorySource). Throws when it cannot be read. */
 export async function memoryTable(timeoutMs = 10_000): Promise<MemoryRow[]> {
-  if (process.platform === 'win32') return nonEmpty(parseMemoryTable(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_MEMORY], timeoutMs)));
+  if (process.platform === 'win32')
+    return nonEmpty(parseMemoryTable(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_MEMORY], timeoutMs)));
   const ps = run('ps', ['-A', '-o', 'pid=,ppid=,pgid=,rss=,lstart=,comm='], timeoutMs);
   if (process.platform !== 'darwin') return nonEmpty(parseMemoryTable(await ps));
   // Who is whose from ps, what each holds from top, read at the same time.
@@ -146,7 +161,13 @@ const camel = (s: string) =>
     .replace(/[^a-z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : ''));
 
 /** The app's own utility processes, by the service name they are forked with ("SiteOrigin …"). */
-const HELPERS: Record<string, string> = { 'project runtime': 'devServer', 'project build': 'projectBuild', media: 'media', 'import reader': 'importReader', 'source sync': 'sourceSync' };
+const HELPERS: Record<string, string> = {
+  'project runtime': 'devServer',
+  'project build': 'projectBuild',
+  media: 'media',
+  'import reader': 'importReader',
+  'source sync': 'sourceSync'
+};
 
 /** A utility process's role, from its service name: the app's helpers by what they are, Chromium's by their service. */
 export function utilityRole(label: string | null): string {
@@ -199,7 +220,13 @@ export function startedMs(r: ProcessEntry): number | null {
  * several could have (a pid given to a new process within the time the OS gives starts to), it goes to none.
  */
 export function mergeFacts(all: Array<{ facts: AppFacts; rows: MemoryRow[] }>): RoleFacts {
-  const out: RoleFacts = { main: all[0]?.facts.main ?? -1, editor: new Set(), preview: new Set(), windows: new Map(), processes: new Map() };
+  const out: RoleFacts = {
+    main: all[0]?.facts.main ?? -1,
+    editor: new Set(),
+    preview: new Set(),
+    windows: new Map(),
+    processes: new Map()
+  };
   for (const { facts: f, rows } of all) {
     const byPid = new Map<number, Map<string, MemoryRow>>();
     for (const r of rows) byPid.set(r.pid, (byPid.get(r.pid) ?? new Map()).set(identity(r), r));
@@ -238,7 +265,11 @@ export interface ProcessMemory {
  * that executable, a helper Electron has not reported yet). A renderer that no longer holds what it was seen holding
  * (the preview's, which Chromium keeps a few seconds after the frame goes) keeps that role, through `remembered`.
  */
-export function attributeRows(rows: MemoryRow[], facts: RoleFacts, remembered: Map<string, string> = new Map()): Array<{ row: MemoryRow; role: string }> {
+export function attributeRows(
+  rows: MemoryRow[],
+  facts: RoleFacts,
+  remembered: Map<string, string> = new Map()
+): Array<{ row: MemoryRow; role: string }> {
   const byPid = new Map(rows.map((r) => [r.pid, r]));
   const appExe = executable(byPid.get(facts.main)?.command ?? '');
   const roles = new Map<number, string>();
@@ -390,7 +421,8 @@ export function growthMetrics(m: Collector, label: string, from: MemoryReading |
   }
   if (from.heap && to.heap) {
     m.count(`${p}.heap.main`, to.heap.main - from.heap.main, 'memory');
-    if (from.heap.editor !== undefined && to.heap.editor !== undefined) m.count(`${p}.heap.editor`, to.heap.editor - from.heap.editor, 'memory');
+    if (from.heap.editor !== undefined && to.heap.editor !== undefined)
+      m.count(`${p}.heap.editor`, to.heap.editor - from.heap.editor, 'memory');
   }
   if (from.dom && to.dom) {
     m.count(`${p}.dom.editor.elements`, to.dom.elements - from.dom.elements);
@@ -486,7 +518,9 @@ export class MemoryProbe {
   /** The app's processes in `table`: everything the main process owns, and any process seen as the app's before. */
   private owned(table: MemoryRow[], main: number): MemoryRow[] {
     const rows = ownedEntries(table, main, this.known);
-    for (const r of rows) if (!this.known.some((k) => k.pid === r.pid && k.started === r.started)) this.known.push({ pid: r.pid, ppid: r.ppid, started: r.started });
+    for (const r of rows)
+      if (!this.known.some((k) => k.pid === r.pid && k.started === r.started))
+        this.known.push({ pid: r.pid, ppid: r.ppid, started: r.started });
     return rows;
   }
 
@@ -544,7 +578,8 @@ export class MemoryProbe {
         again();
         continue;
       }
-      if ((heap.editor !== undefined) !== window) throw new Error(`memory reading ${label}: the editor's window is ${window ? 'not open' : 'open'}`);
+      if ((heap.editor !== undefined) !== window)
+        throw new Error(`memory reading ${label}: the editor's window is ${window ? 'not open' : 'open'}`);
       // Read after the heaps, so the processes they came from are the ones the sample has.
       const s = await this.snapshot();
       if (!sameSet(s.ids, ids) || !s.complete) {
@@ -572,7 +607,16 @@ export class MemoryProbe {
         count: s.processes.length,
         heap,
         ...(dom ? { dom } : {}),
-        how: { source: this.src.source, protocol: MEMORY_PROTOCOL, waitedMs: at - asked, settledMs, collected, gcPasses: R.gcPasses, postGcMs: R.postGcMs, retries: attempt }
+        how: {
+          source: this.src.source,
+          protocol: MEMORY_PROTOCOL,
+          waitedMs: at - asked,
+          settledMs,
+          collected,
+          gcPasses: R.gcPasses,
+          postGcMs: R.postGcMs,
+          retries: attempt
+        }
       };
       this.readings.push(reading);
       return reading;
@@ -621,7 +665,12 @@ export class MemoryProbe {
       const samples: Array<{ t: number; rows: MemoryRow[] }> = [];
       const facts: Array<{ facts: AppFacts; rows: MemoryRow[] }> = [];
       const seen = new Set<string>();
-      const state: { failure: Error | null; asking: Promise<void> | null; again: number | null; failedAsks: number } = { failure: null, asking: null, again: null, failedAsks: 0 };
+      const state: { failure: Error | null; asking: Promise<void> | null; again: number | null; failedAsks: number } = {
+        failure: null,
+        asking: null,
+        again: null,
+        failedAsks: 0
+      };
       // The app's answer is matched to the processes sampled since the one that set it off asking, the latest per pid.
       const ask = (from: number) => {
         if (this.abort.signal.aborted) return;
@@ -676,7 +725,16 @@ export class MemoryProbe {
       facts.push({ facts: await this.call(() => this.src.facts(this.abort.signal)), rows: last.rows });
       if (state.failure) throw new Error(`memory peak ${label}: the process table could not be read (${state.failure.message})`);
       this.live();
-      this.readings.push(peakReading(label, samples, mergeFacts(facts), this.remembered, { source: this.src.source, protocol: MEMORY_PROTOCOL, periodMs: this.periodMs, samples: samples.length, maxGapMs: maxGap(samples.map((s) => s.t)), durationMs: last.t - samples[0].t }));
+      this.readings.push(
+        peakReading(label, samples, mergeFacts(facts), this.remembered, {
+          source: this.src.source,
+          protocol: MEMORY_PROTOCOL,
+          periodMs: this.periodMs,
+          samples: samples.length,
+          maxGapMs: maxGap(samples.map((s) => s.t)),
+          durationMs: last.t - samples[0].t
+        })
+      );
       return result;
     } finally {
       stop.abort();
@@ -701,7 +759,13 @@ export class MemoryProbe {
 const maxGap = (ts: number[]) => ts.slice(1).reduce((g, t, i) => Math.max(g, t - ts[i]), 0);
 
 /** A peak from its samples: the highest total and count, each role's highest sum and count, each process's highest. */
-export function peakReading(label: string, samples: Array<{ t: number; rows: MemoryRow[] }>, facts: RoleFacts, remembered: Map<string, string>, how: Omit<PeakHow, 'incomplete'>): MemoryReading {
+export function peakReading(
+  label: string,
+  samples: Array<{ t: number; rows: MemoryRow[] }>,
+  facts: RoleFacts,
+  remembered: Map<string, string>,
+  how: Omit<PeakHow, 'incomplete'>
+): MemoryReading {
   let total = 0;
   let count = 0;
   const roles: Record<string, { processes: number; bytes: number }> = {};
@@ -715,7 +779,10 @@ export function peakReading(label: string, samples: Array<{ t: number; rows: Mem
       continue;
     }
     const processes = attributed.map(({ row, role }) => ({ role, bytes: row.bytes, pid: row.pid }));
-    total = Math.max(total, processes.reduce((n, p) => n + p.bytes, 0));
+    total = Math.max(
+      total,
+      processes.reduce((n, p) => n + p.bytes, 0)
+    );
     count = Math.max(count, processes.length);
     for (const [role, v] of Object.entries(byRole(processes))) {
       const r = (roles[role] ??= { processes: 0, bytes: 0 });
@@ -727,8 +794,18 @@ export function peakReading(label: string, samples: Array<{ t: number; rows: Mem
       if ((highest.get(key)?.bytes ?? -1) < row.bytes) highest.set(key, { role, bytes: row.bytes, pid: row.pid });
     }
   }
-  if (incomplete === samples.length) throw new Error(`memory peak ${label}: none of its ${samples.length} samples had every process's figure`);
-  return { label, kind: 'peak', at: samples[0]?.t ?? 0, processes: [...highest.values()].sort(byRoleThenPid), roles, total, count, how: { ...how, incomplete } };
+  if (incomplete === samples.length)
+    throw new Error(`memory peak ${label}: none of its ${samples.length} samples had every process's figure`);
+  return {
+    label,
+    kind: 'peak',
+    at: samples[0]?.t ?? 0,
+    processes: [...highest.values()].sort(byRoleThenPid),
+    roles,
+    total,
+    count,
+    how: { ...how, incomplete }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -736,7 +813,13 @@ export function peakReading(label: string, samples: Array<{ t: number; rows: Mem
 // ---------------------------------------------------------------------------
 
 /** The canvas's preview frame in the editor, by the name the canvas gives it. */
-const previewName = (win: Page) => win.evaluate(() => (globalThis as unknown as { document: { querySelector(s: string): { getAttribute(n: string): string | null } | null } }).document.querySelector('.frame-box iframe')?.getAttribute('name') ?? null);
+const previewName = (win: Page) =>
+  win.evaluate(
+    () =>
+      (globalThis as unknown as { document: { querySelector(s: string): { getAttribute(n: string): string | null } | null } }).document
+        .querySelector('.frame-box iframe')
+        ?.getAttribute('name') ?? null
+  );
 
 /**
  * A probe's source for a launched app: the process table, what the main process says of its processes and windows,
@@ -753,7 +836,12 @@ export function electronSource(app: ElectronApplication, editor: () => Page): Me
     const win = editor();
     return win.isClosed() ? null : win;
   };
-  const cdp = async <T>(win: Page, target: Page | Frame, fn: (send: (method: string) => Promise<unknown>) => Promise<T>, signal?: AbortSignal): Promise<T> => {
+  const cdp = async <T>(
+    win: Page,
+    target: Page | Frame,
+    fn: (send: (method: string) => Promise<unknown>) => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<T> => {
     const session = await win.context().newCDPSession(target);
     try {
       closed(signal);
@@ -782,7 +870,8 @@ export function electronSource(app: ElectronApplication, editor: () => Page): Me
           const editor = a.editorUrl ? wins.find((w) => w.webContents.getURL().split('#')[0] === a.editorUrl) : undefined;
           let preview: number | null = null;
           try {
-            const frame = a.frameName && editor ? editor.webContents.mainFrame.framesInSubtree.find((f) => f.name === a.frameName) : undefined;
+            const frame =
+              a.frameName && editor ? editor.webContents.mainFrame.framesInSubtree.find((f) => f.name === a.frameName) : undefined;
             preview = frame ? frame.osProcessId : null;
           } catch {
             preview = null;
@@ -792,7 +881,12 @@ export function electronSource(app: ElectronApplication, editor: () => Page): Me
             editor: editor ? editor.webContents.getOSProcessId() : null,
             preview,
             windows: wins.filter((w) => w !== editor).map((w) => ({ pid: w.webContents.getOSProcessId(), focusable: w.isFocusable() })),
-            processes: app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, label: (m.serviceName === 'node.mojom.NodeService' ? m.name : (m.serviceName ?? m.name)) ?? null, created: m.creationTime ?? null }))
+            processes: app.getAppMetrics().map((m) => ({
+              pid: m.pid,
+              type: m.type,
+              label: (m.serviceName === 'node.mojom.NodeService' ? m.name : (m.serviceName ?? m.name)) ?? null,
+              created: m.creationTime ?? null
+            }))
           };
         },
         { editorUrl, frameName }
@@ -808,7 +902,8 @@ export function electronSource(app: ElectronApplication, editor: () => Page): Me
           const session = new inspector.Session();
           session.connect();
           try {
-            for (let i = 0; i < n; i++) await new Promise<void>((resolve, reject) => session.post('HeapProfiler.collectGarbage', (e) => (e ? reject(e) : resolve())));
+            for (let i = 0; i < n; i++)
+              await new Promise<void>((resolve, reject) => session.post('HeapProfiler.collectGarbage', (e) => (e ? reject(e) : resolve())));
           } finally {
             session.disconnect();
           }
@@ -851,9 +946,19 @@ export function electronSource(app: ElectronApplication, editor: () => Page): Me
     async dom(signal) {
       const win = open();
       if (!win) return undefined;
-      const elements = await win.evaluate(() => (globalThis as unknown as { document: { getElementsByTagName(t: string): { length: number } } }).document.getElementsByTagName('*').length);
+      const elements = await win.evaluate(
+        () =>
+          (globalThis as unknown as { document: { getElementsByTagName(t: string): { length: number } } }).document.getElementsByTagName(
+            '*'
+          ).length
+      );
       closed(signal);
-      const counters = await cdp(win, win, async (send) => (await send('Memory.getDOMCounters')) as { nodes: number; jsEventListeners: number }, signal);
+      const counters = await cdp(
+        win,
+        win,
+        async (send) => (await send('Memory.getDOMCounters')) as { nodes: number; jsEventListeners: number },
+        signal
+      );
       return { elements, nodes: counters.nodes, listeners: counters.jsEventListeners };
     }
   };

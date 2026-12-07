@@ -14,15 +14,47 @@ import { activityLabel } from '@agent/activity-label';
 import { publishedEntryAt } from '@shared/inspect-target';
 import { elsewhere, measuredTree, missingImages, missingSections, staleImages } from '../../src/renderer/src/lib/inspect-check';
 
-const asset = (id: string, file: string): EditOperation => ({ type: 'asset.add', asset: { id, name: id, file, mime: 'image/jpeg', bytes: 1, width: 1600, height: 900, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00Z' } }) as EditOperation;
+const asset = (id: string, file: string): EditOperation =>
+  ({
+    type: 'asset.add',
+    asset: {
+      id,
+      name: id,
+      file,
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 1600,
+      height: 900,
+      hash: id,
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00Z'
+    }
+  }) as EditOperation;
 
 /** A site with a Team collection under About: Hannah published with a portrait, Omar a draft. */
 function site(): ProjectState {
   return applyOperations(createStarterState('business', 'Riverside Studio', false), [
     asset('as_portrait', 'static/assets/hannah-11111111.jpg'),
     asset('as_old', 'static/assets/old-22222222.jpg'),
-    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', hasBody: false, route: '/about/team/', pages: { detail: true, archive: false } },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_hannah', title: 'Hannah Wells', slug: 'hannah-wells', publishedAt: '2026-01-02', draft: false, featuredImage: 'as_portrait' },
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      hasBody: false,
+      route: '/about/team/',
+      pages: { detail: true, archive: false }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_hannah',
+      title: 'Hannah Wells',
+      slug: 'hannah-wells',
+      publishedAt: '2026-01-02',
+      draft: false,
+      featuredImage: 'as_portrait'
+    },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_omar', title: 'Omar Reyes', slug: 'omar-reyes', publishedAt: '2026-01-03' }
   ] as EditOperation[]).state;
 }
@@ -36,7 +68,9 @@ function hostFor(s: ProjectState, report: (pageId: string) => unknown = () => ({
     revision: () => 3,
     inspectLayout: async (pageId: string, width: number, opts?: { targets?: ElementRef[] }) => {
       asked.push({ pageId, width, ...(opts?.targets ? { targets: opts.targets } : {}) });
-      return opts?.targets ? { issues: [], targets: opts.targets.map(() => ({ visible: true, elements: [{ box: { x: 0, y: 0, width: 10, height: 10 } }] })) } : report(pageId);
+      return opts?.targets
+        ? { issues: [], targets: opts.targets.map(() => ({ visible: true, elements: [{ box: { x: 0, y: 0, width: 10, height: 10 } }] })) }
+        : report(pageId);
     }
   } as unknown as ToolHost;
   return { host, asked };
@@ -61,25 +95,51 @@ describe("a published collection entry's page", () => {
     expect(r.content).toMatchObject({ pageId: ROUTE, viewport: 'phone' });
     // A draft's page is not on the website: nothing is asked of the preview.
     const draft = hostFor(s);
-    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/about/team/omar-reyes/', viewport: 'phone' }), draft.host, 'c2')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect(
+      await executeTool('inspect_layout', JSON.stringify({ pageId: '/about/team/omar-reyes/', viewport: 'phone' }), draft.host, 'c2')
+    ).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
     expect(draft.asked).toEqual([]);
     // The card and the activity name the entry.
     const log = new InspectionLog();
     log.record(ROUTE, 'phone', true, r.content, (r as { report?: unknown }).report);
     expect(log.checks(s).map((c) => c.text)).toEqual(['Fits the screen at phone width on Hannah Wells.']);
-    expect(activityLabel({ name: 'inspect_layout', arguments: JSON.stringify({ pageId: ROUTE, viewport: 'phone' }) }, { state: s })).toBe('Checking Hannah Wells at phone width');
+    expect(activityLabel({ name: 'inspect_layout', arguments: JSON.stringify({ pageId: ROUTE, viewport: 'phone' }) }, { state: s })).toBe(
+      'Checking Hannah Wells at phone width'
+    );
   });
 
   it("takes refs to the collection's entry layout, and refuses another collection's", async () => {
     let s = site();
-    s = applyOperations(s, [{ type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', hasBody: false, route: '/projects/', pages: { detail: true, archive: false } }] as EditOperation[]).state;
+    s = applyOperations(s, [
+      {
+        type: 'collection.create',
+        collectionId: 'projects',
+        name: 'Projects',
+        kind: 'structured',
+        hasBody: false,
+        route: '/projects/',
+        pages: { detail: true, archive: false }
+      }
+    ] as EditOperation[]).state;
     const root = s.collections.team.settings.template.rootIds[0];
     const { host, asked } = hostFor(s);
-    const r = await executeTool('inspect_layout', JSON.stringify({ pageId: ROUTE, viewport: 'phone', refs: [{ owner: { kind: 'template', id: 'team' }, nodeId: root }] }), host, 'c1');
+    const r = await executeTool(
+      'inspect_layout',
+      JSON.stringify({ pageId: ROUTE, viewport: 'phone', refs: [{ owner: { kind: 'template', id: 'team' }, nodeId: root }] }),
+      host,
+      'c1'
+    );
     expect(r.ok).toBe(true);
     expect(asked[0].targets).toEqual([{ owner: { kind: 'template', id: 'team' }, instancePath: [], nodeId: root }]);
     const other = s.collections.projects.settings.template.rootIds[0];
-    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: ROUTE, viewport: 'phone', refs: [{ owner: { kind: 'template', id: 'projects' }, nodeId: other }] }), host, 'c2')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect(
+      await executeTool(
+        'inspect_layout',
+        JSON.stringify({ pageId: ROUTE, viewport: 'phone', refs: [{ owner: { kind: 'template', id: 'projects' }, nodeId: other }] }),
+        host,
+        'c2'
+      )
+    ).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
   });
 
   it("is loaded at its address and read by its entry layout's sections in the renderer", () => {
@@ -95,7 +155,9 @@ describe("a published collection entry's page", () => {
     expect(missingSections(s, ROUTE, rendered)).toEqual([]);
     expect(missingSections(s, ROUTE, { ...rendered, sections: [] })).toEqual(shown.tree.rootIds);
     // Sections of a page's tree say nothing of an entry's page.
-    expect(missingSections(s, ROUTE, { ...rendered, sections: shown.tree.rootIds.map((id) => `page:x|${id}`) })).toEqual(shown.tree.rootIds);
+    expect(missingSections(s, ROUTE, { ...rendered, sections: shown.tree.rootIds.map((id) => `page:x|${id}`) })).toEqual(
+      shown.tree.rootIds
+    );
     // The entry's portrait is current; a library image nothing uses any more is stale.
     expect(staleImages(s, ROUTE, { images: { failed: 0, sources: ['/assets/hannah-11111111.jpg'] } })).toEqual([]);
     expect(staleImages(s, ROUTE, { images: { failed: 0, sources: ['/assets/old-22222222.jpg'] } })).toEqual(['/assets/old-22222222.jpg']);

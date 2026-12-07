@@ -35,7 +35,8 @@ function placed(schema: Record<string, unknown> = { type: 'table', label: 'Price
 
 const tableOf = (s: ProjectState, definitionId: string) => s.components[definitionId].properties.prices.default as TableValue;
 const words = (t: TableValue) => [t.columns.map((c) => c.label), ...t.rows.map((r) => t.columns.map((c) => cellWords(r.cells[c.id])))];
-const step = (definitionId: string, tableEdit: Record<string, unknown>) => ({ type: 'component.setPropDefault', definitionId, prop: 'prices', tableEdit }) as EditOperation;
+const step = (definitionId: string, tableEdit: Record<string, unknown>) =>
+  ({ type: 'component.setPropDefault', definitionId, prop: 'prices', tableEdit }) as EditOperation;
 
 describe('a new table property', () => {
   const state = createStarterState('blank', 'Tables', false);
@@ -65,7 +66,9 @@ describe('a new table property', () => {
     expect(normalizePropSchema(row.schema, state, 'hours').sampleDefault).toBe(true);
     expect(normalizePropSchema({ ...row.schema, sampleDefault: false }, state, 'hours').sampleDefault).toBeUndefined();
     // A required table starts with rows, so it can be added without one.
-    expect((normalizePropSchema({ type: 'table', label: 'Prices', required: true }, state, 'prices').default as TableValue).rows).toHaveLength(3);
+    expect(
+      (normalizePropSchema({ type: 'table', label: 'Prices', required: true }, state, 'prices').default as TableValue).rows
+    ).toHaveLength(3);
   });
 });
 
@@ -73,17 +76,27 @@ describe('editing a design’s default table by step', () => {
   it('changes the default every placement without its own table shows, one cell at a time', () => {
     const { state, definitionId, nodes } = placed();
     const t = tableOf(state, definitionId);
-    const r = applyOperations(state, [step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' })]);
-    expect(words(tableOf(r.state, definitionId))).toEqual([['Item', 'Details'], ['Tea', 'What it includes'], ['Second item', 'What it includes'], ['Third item', 'What it includes']]);
+    const r = applyOperations(state, [
+      step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' })
+    ]);
+    expect(words(tableOf(r.state, definitionId))).toEqual([
+      ['Item', 'Details'],
+      ['Tea', 'What it includes'],
+      ['Second item', 'What it includes'],
+      ['Third item', 'What it includes']
+    ]);
     // The IDs stay, so the next step still names the same row and column.
     expect(tableOf(r.state, definitionId).rows.map((x) => x.id)).toEqual(t.rows.map((x) => x.id));
-    for (const n of nodes) expect(Object.hasOwn((r.state.pages[r.state.site.homePageId].nodes[n] as InstanceNode).props, 'prices')).toBe(false);
+    for (const n of nodes)
+      expect(Object.hasOwn((r.state.pages[r.state.site.homePageId].nodes[n] as InstanceNode).props, 'prices')).toBe(false);
   });
 
   it('keeps a typed cell when a structural step lands after it, and returns new IDs', () => {
     const { state, definitionId } = placed();
     const t = tableOf(state, definitionId);
-    let s = applyOperations(state, [step(definitionId, { action: 'setCell', rowId: t.rows[1].id, columnId: t.columns[1].id, value: '**Two** cups' })]).state;
+    let s = applyOperations(state, [
+      step(definitionId, { action: 'setCell', rowId: t.rows[1].id, columnId: t.columns[1].id, value: '**Two** cups' })
+    ]).state;
     const added = applyOperations(s, [step(definitionId, { action: 'insertRow', cells: ['Fourth item', 'More'] })]);
     expect(added.results[0].rowId).toMatch(/^row_/);
     s = added.state;
@@ -99,32 +112,75 @@ describe('editing a design’s default table by step', () => {
     ]);
     // The cell keeps its formatting, not only its words.
     const done = tableOf(s, definitionId);
-    expect(done.rows.find((x) => x.id === t.rows[1].id)!.cells[t.columns[1].id]).toEqual([{ text: 'Two', strong: true }, { text: ' cups' }]);
+    expect(done.rows.find((x) => x.id === t.rows[1].id)!.cells[t.columns[1].id]).toEqual([
+      { text: 'Two', strong: true },
+      { text: ' cups' }
+    ]);
   });
 
   it('leaves a placement with its own table as it is', () => {
     const { state, definitionId, nodes } = placed();
     const t = tableOf(state, definitionId);
-    const own = applyOperations(state, [{ type: 'instance.editTable', owner: home(state), nodeId: nodes[0], prop: 'prices', action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Mine' }]).state;
+    const own = applyOperations(state, [
+      {
+        type: 'instance.editTable',
+        owner: home(state),
+        nodeId: nodes[0],
+        prop: 'prices',
+        action: 'setCell',
+        rowId: t.rows[0].id,
+        columnId: t.columns[0].id,
+        value: 'Mine'
+      }
+    ]).state;
     const s = applyOperations(own, [step(definitionId, { action: 'removeRow', rowId: t.rows[0].id })]).state;
     expect(tableOf(s, definitionId).rows).toHaveLength(2);
     const kept = (s.pages[s.site.homePageId].nodes[nodes[0]] as InstanceNode).props.prices as TableValue;
-    expect(words(kept).slice(1)).toEqual([['Mine', 'What it includes'], ['Second item', 'What it includes'], ['Third item', 'What it includes']]);
+    expect(words(kept).slice(1)).toEqual([
+      ['Mine', 'What it includes'],
+      ['Second item', 'What it includes'],
+      ['Third item', 'What it includes']
+    ]);
   });
 
   it('refuses a step on a row or column that has gone, a step beside a whole value, and a step on another type', () => {
     const { state, definitionId } = placed();
     const t = tableOf(state, definitionId);
     const gone = applyOperations(state, [step(definitionId, { action: 'removeRow', rowId: t.rows[0].id })]).state;
-    expect(() => applyOperations(gone, [step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Late' })])).toThrow(/row/);
-    expect(() => applyOperations(state, [{ type: 'component.setPropDefault', definitionId, prop: 'prices', value: { columns: ['A'], rows: [] }, tableEdit: { action: 'insertRow' } } as EditOperation])).toThrow(/not both/);
-    expect(() => applyOperations(state, [step(definitionId, { action: 'setCell', rowId: t.rows[1].id, columnId: 'col_gone', value: 'Late' })])).toThrow(/column/);
-    const text = applyOperations(state, [{ type: 'component.setPropSchema', definitionId, prop: 'title', schema: { type: 'string', label: 'Title', default: 'Hi' } }]).state;
-    expect(() => applyOperations(text, [{ type: 'component.setPropDefault', definitionId, prop: 'title', tableEdit: { action: 'insertRow' } } as EditOperation])).toThrow(/not a table property/);
+    expect(() =>
+      applyOperations(gone, [step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Late' })])
+    ).toThrow(/row/);
+    expect(() =>
+      applyOperations(state, [
+        {
+          type: 'component.setPropDefault',
+          definitionId,
+          prop: 'prices',
+          value: { columns: ['A'], rows: [] },
+          tableEdit: { action: 'insertRow' }
+        } as EditOperation
+      ])
+    ).toThrow(/not both/);
+    expect(() =>
+      applyOperations(state, [step(definitionId, { action: 'setCell', rowId: t.rows[1].id, columnId: 'col_gone', value: 'Late' })])
+    ).toThrow(/column/);
+    const text = applyOperations(state, [
+      { type: 'component.setPropSchema', definitionId, prop: 'title', schema: { type: 'string', label: 'Title', default: 'Hi' } }
+    ]).state;
+    expect(() =>
+      applyOperations(text, [
+        { type: 'component.setPropDefault', definitionId, prop: 'title', tableEdit: { action: 'insertRow' } } as EditOperation
+      ])
+    ).toThrow(/not a table property/);
   });
 
   it('keeps the last row of a required default table', () => {
-    const { state, definitionId } = placed({ type: 'table', label: 'Prices', required: true, default: { columns: ['Item'], rows: [['Tea']] } });
+    const { state, definitionId } = placed({
+      type: 'table',
+      label: 'Prices',
+      required: true,
+      default: { columns: ['Item'], rows: [['Tea']] }
+    });
     const row = tableOf(state, definitionId).rows[0].id;
     expect(() => applyOperations(state, [step(definitionId, { action: 'removeRow', rowId: row })])).toThrow(/required/);
   });
@@ -132,16 +188,24 @@ describe('editing a design’s default table by step', () => {
   it('is an operation the editor sends, never one offered to a model', () => {
     const { state, definitionId } = placed();
     const t = tableOf(state, definitionId);
-    expect(validateOperation(tableDefaultOp(definitionId, 'prices', { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' }))).toEqual({ ok: true, op: expect.anything() });
+    expect(
+      validateOperation(
+        tableDefaultOp(definitionId, 'prices', { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' })
+      )
+    ).toEqual({ ok: true, op: expect.anything() });
     expect(validateOperation(step(definitionId, { action: 'setCell', bogus: 1 })).ok).toBe(false);
-    const sent = applyOperations(state, [tableDefaultOp(definitionId, 'prices', { action: 'renameColumn', columnId: t.columns[0].id, value: 'Plan' })]).state;
+    const sent = applyOperations(state, [
+      tableDefaultOp(definitionId, 'prices', { action: 'renameColumn', columnId: t.columns[0].id, value: 'Plan' })
+    ]).state;
     expect(tableOf(sent, definitionId).columns[0].label).toBe('Plan');
     const apply = toolDefinitions().find((d) => d.name === 'apply_operations')!;
     expect(JSON.stringify(apply.parameters)).toContain('component.setPropDefault');
     expect(JSON.stringify(apply.parameters)).not.toContain('tableEdit');
     // A model still sends the new default whole, every time.
     expect(validateOperation({ type: 'component.setPropDefault', definitionId, prop: 'prices' }).ok).toBe(true);
-    expect(() => applyOperations(state, [{ type: 'component.setPropDefault', definitionId, prop: 'prices' } as EditOperation])).toThrow(/needs the new default/);
+    expect(() => applyOperations(state, [{ type: 'component.setPropDefault', definitionId, prop: 'prices' } as EditOperation])).toThrow(
+      /needs the new default/
+    );
     const found: Array<{ required?: string[] }> = [];
     const walk = (v: unknown) => {
       if (!v || typeof v !== 'object') return;
@@ -161,7 +225,10 @@ describe('a default table cell as a typed field', () => {
     const t = tableOf(state, definitionId);
     const cell = step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[1].id, value: 'Typed' });
     const name = step(definitionId, { action: 'renameColumn', columnId: t.columns[1].id, value: 'Notes' });
-    expect(readField(state, cell)).toMatchObject({ found: true, value: { value: [{ text: 'What it includes' }], nameColumnId: t.columns[0].id } });
+    expect(readField(state, cell)).toMatchObject({
+      found: true,
+      value: { value: [{ text: 'What it includes' }], nameColumnId: t.columns[0].id }
+    });
     expect(readField(state, name)).toMatchObject({ found: true, value: { value: 'Details' } });
     expect(shownField(cell, (readField(state, cell) as { value: unknown }).value)).toBe('What it includes');
     expect(typedText(cell)).toBe('Typed');
@@ -170,8 +237,12 @@ describe('a default table cell as a typed field', () => {
     // Each cell is its own field; typing more in the same cell is the same field.
     const other = step(definitionId, { action: 'setCell', rowId: t.rows[1].id, columnId: t.columns[1].id, value: 'Typed' });
     expect(fieldKey([cell])).not.toBe(fieldKey([other]));
-    expect(fieldKey([cell])).not.toBe(fieldKey([step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Typed' })]));
-    expect(fieldKey([cell])).toBe(fieldKey([step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[1].id, value: 'More' })]));
+    expect(fieldKey([cell])).not.toBe(
+      fieldKey([step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Typed' })])
+    );
+    expect(fieldKey([cell])).toBe(
+      fieldKey([step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[1].id, value: 'More' })])
+    );
     // A row removed meanwhile is gone, not another row's cell.
     const without = applyOperations(state, [step(definitionId, { action: 'removeRow', rowId: t.rows[0].id })]).state;
     expect(readField(without, cell)).toEqual({ found: false, what: 'table row' });
@@ -182,7 +253,9 @@ describe('a default table cell as a typed field', () => {
     const t = tableOf(state, definitionId);
     const cell = step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[1].id, value: 'Typed' });
     const before = [(readField(state, cell) as { value: unknown }).value];
-    const renamed = applyOperations(state, [step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' })]).state;
+    const renamed = applyOperations(state, [
+      step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' })
+    ]).state;
     const after = [(readField(renamed, cell) as { value: unknown }).value];
     const rowName = tableRowNameEdit([cell], before, after);
     expect(rowName && tableStep(rowName)).toMatchObject({ action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id });
@@ -215,7 +288,9 @@ describe('the default table’s controls', () => {
   });
 
   it('gives a code component a snippet that shows the property with the runtime Table', () => {
-    expect(tableSnippet('hours')).toBe("<script>\n  import Table from '../runtime/Table.svelte';\n\n  let { hours } = $props();\n</script>\n\n<Table table={hours} />\n");
+    expect(tableSnippet('hours')).toBe(
+      "<script>\n  import Table from '../runtime/Table.svelte';\n\n  let { hours } = $props();\n</script>\n\n<Table table={hours} />\n"
+    );
     // Names that would not compile, or would shadow the import, give the generic one.
     for (const bad of ['default', 'Table', 'class', '2col', 'prototype']) expect(tableSnippet(bad)).toContain('<Table table={table} />');
     // A name that is not yet a valid one still gives code that compiles.

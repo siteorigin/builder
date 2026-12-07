@@ -60,10 +60,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'command-menu-enter', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'command-menu-enter',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -90,7 +106,10 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
   }, 180_000);
@@ -100,7 +119,9 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
 
   it('opens Export and stays there when Enter picks its result', async () => {
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('publish or export');
-    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Publish or export your website');
+    await expect
+      .poll(() => page.locator('[role="option"][aria-selected="true"]').textContent())
+      .toContain('Publish or export your website');
     await page.keyboard.press('Enter');
     // Anything the same Enter went on to do has happened by the next frames.
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
@@ -108,7 +129,9 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     expect(await page.evaluate('window.__modals.filter(Boolean)')).toEqual(['export']);
     // The dialog opened on its first control, Publish to web: the same Enter did not leave it. With nowhere to publish
     // to yet, that tab leads with choosing one, and the checks wait for a target to follow (#2866).
-    expect(await page.evaluate('document.activeElement?.getAttribute("role") === "tab" && document.activeElement.textContent')).toBe('Publish to web');
+    expect(await page.evaluate('document.activeElement?.getAttribute("role") === "tab" && document.activeElement.textContent')).toBe(
+      'Publish to web'
+    );
     expect(await page.getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected')).toBe('true');
     expect(await page.getByTestId('publish-checks').count()).toBe(0);
     // Export files keeps them above its tabs, Project health's notes folded under Before you publish: the same Enter did
@@ -131,7 +154,9 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
 
   it('opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)', async () => {
     // Reopen Command menu with Inspector active on the right dock.
-    await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' }, rightTab: 'inspect', dockOpen: true, notesOpen: false, notesFocusRequest: null })`);
+    await page.evaluate(
+      `window.__store.setState({ modal: { kind: 'cmdk' }, rightTab: 'inspect', dockOpen: true, notesOpen: false, notesFocusRequest: null })`
+    );
     const search = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
     await search.fill('add a project task');
     await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Add a project task…');
@@ -143,7 +168,10 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
 
     // Project tasks row opens (or retargets) the popover at its Tasks tab.
     const tasksTab = '.notes-popover [role="tab"][aria-selected="true"]';
-    const focusedTab = () => page.evaluate(`document.activeElement?.matches(${JSON.stringify(tasksTab)}) ? document.activeElement.getAttribute('aria-label') : null`);
+    const focusedTab = () =>
+      page.evaluate(
+        `document.activeElement?.matches(${JSON.stringify(tasksTab)}) ? document.activeElement.getAttribute('aria-label') : null`
+      );
     await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' }, rightTab: 'inspect' })`);
     await search.fill('project tasks');
     await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Project tasks');
@@ -153,9 +181,13 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
 
     // Read-only projects hide "Add a project task…" and keep "Project tasks", and leave a closed dock closed.
-    await page.evaluate(`window.__store.setState((s) => ({ notesOpen: false, notesFocusRequest: null, dockOpen: false, modal: { kind: 'cmdk' }, snapshot: { ...s.snapshot, workspaceKey: 'w-ro', readOnly: { reason: 'Another window has this project open.' } } }))`);
+    await page.evaluate(
+      `window.__store.setState((s) => ({ notesOpen: false, notesFocusRequest: null, dockOpen: false, modal: { kind: 'cmdk' }, snapshot: { ...s.snapshot, workspaceKey: 'w-ro', readOnly: { reason: 'Another window has this project open.' } } }))`
+    );
     await search.fill('project task');
-    await expect.poll(() => page.locator('[role="option"]').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Project tasks')]));
+    await expect
+      .poll(() => page.locator('[role="option"]').allTextContents())
+      .toEqual(expect.arrayContaining([expect.stringContaining('Project tasks')]));
     expect((await page.locator('[role="option"]').allTextContents()).some((t) => t.includes('Add a project task'))).toBe(false);
     // Calling showProjectTasks(true) on an initially read-only opening falls back to focusing the Tasks tab without a composer.
     await page.evaluate(`window.__store.setState({ modal: null }); window.__showProjectTasks(true)`);
@@ -170,7 +202,9 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     const search = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
     const option = page.getByRole('option', { name: /^Import…/ });
     const open = async (patch: string) => {
-      await page.evaluate(`window.__store.setState((s) => ({ modal: { kind: 'cmdk' }, remote: { ...s.remote, phase: 'idle' }, postRead: null, snapshot: { ...s.snapshot, workspaceKey: 'w-import', readOnly: undefined }, ...${patch} }))`);
+      await page.evaluate(
+        `window.__store.setState((s) => ({ modal: { kind: 'cmdk' }, remote: { ...s.remote, phase: 'idle' }, postRead: null, snapshot: { ...s.snapshot, workspaceKey: 'w-import', readOnly: undefined }, ...${patch} }))`
+      );
       await search.fill('import');
       await option.waitFor();
     };

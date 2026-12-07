@@ -26,12 +26,24 @@ export function historyStep(entries: readonly Entry[], index: number): HistorySt
     const count = cursor - index;
     return count === 1
       ? { direction: 'undo', count, text: 'Undo', name: `Undo ${label}`, done: `Undid ${label}.` }
-      : { direction: 'undo', count, text: `Undo ${changes(count)}`, name: `Undo ${label} and ${changes(count - 1)} after it`, done: `Undid ${changes(count)}, back to before ${label}.` };
+      : {
+          direction: 'undo',
+          count,
+          text: `Undo ${changes(count)}`,
+          name: `Undo ${label} and ${changes(count - 1)} after it`,
+          done: `Undid ${changes(count)}, back to before ${label}.`
+        };
   }
   const count = index + 1 - cursor;
   return count === 1
     ? { direction: 'redo', count, text: 'Redo', name: `Redo ${label}`, done: `Redid ${label}.` }
-    : { direction: 'redo', count, text: `Redo ${changes(count)}`, name: `Redo ${changes(count)}, up to ${label}`, done: `Redid ${changes(count)}, up to ${label}.` };
+    : {
+        direction: 'redo',
+        count,
+        text: `Redo ${changes(count)}`,
+        name: `Redo ${changes(count)}, up to ${label}`,
+        done: `Redid ${changes(count)}, up to ${label}.`
+      };
 }
 
 /**
@@ -57,7 +69,13 @@ export function historyRuns(entries: readonly Entry[], day: (iso: string) => str
     const run = runs.at(-1);
     const prev = entries[i - 1];
     const joins =
-      !!run && !!prev && prev.label === e.label && prev.source === e.source && (prev.guestName ?? '') === (e.guestName ?? '') && prev.applied === e.applied && day(prev.time) === day(e.time);
+      !!run &&
+      !!prev &&
+      prev.label === e.label &&
+      prev.source === e.source &&
+      (prev.guestName ?? '') === (e.guestName ?? '') &&
+      prev.applied === e.applied &&
+      day(prev.time) === day(e.time);
     if (joins) {
       run.to = i;
       run.size++;
@@ -95,7 +113,10 @@ export function appliedCount(entries: readonly Entry[]): number {
  * (what the author confirms), and the question that names it. Null when the next Undo takes back the author's own
  * step, or nothing. `live`: a live session is running now, so taking it back reaches everyone in it.
  */
-export function guestUndo(entries: readonly Entry[], live: boolean): { entryId: string; revision: number; title: string; body: string; label: string } | null {
+export function guestUndo(
+  entries: readonly Entry[],
+  live: boolean
+): { entryId: string; revision: number; title: string; body: string; label: string } | null {
   const entry = entries[appliedCount(entries) - 1];
   const guest = entry?.guestName;
   if (!guest) return null;

@@ -45,13 +45,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'focus-steps',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -82,7 +87,10 @@ describe.skipIf(!browserInstalled)('a focus point stepped with the arrow keys', 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}; window.initial = ${JSON.stringify(initial)}; window.under = ${JSON.stringify(under)};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}; window.initial = ${JSON.stringify(initial)}; window.under = ${JSON.stringify(under)};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   };
@@ -108,7 +116,11 @@ describe.skipIf(!browserInstalled)('a focus point stepped with the arrow keys', 
     await settle();
     expect(await sets()).toEqual(['21% 30%', '11% 30%']);
     await expect.poll(() => across().inputValue()).toBe('11');
-    expect(await page.evaluate<boolean>(`document.activeElement === document.querySelector('[aria-label="Focus point across, percent from the left"]')`)).toBe(true);
+    expect(
+      await page.evaluate<boolean>(
+        `document.activeElement === document.querySelector('[aria-label="Focus point across, percent from the left"]')`
+      )
+    ).toBe(true);
   });
 
   it('steps Down the same way', async () => {

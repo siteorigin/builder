@@ -10,7 +10,13 @@ import { fitFor } from '../components/AssetPicture';
 import { isImeComposing } from '../lib/ime';
 
 /** One of several pictures dropped at once, waiting to be described before it goes into the text. */
-export type BatchPicture = { assetId: string; /** Its name when it arrived, said if it leaves the library meanwhile. */ name: string; alt: string; decorative?: boolean; caption: string };
+export type BatchPicture = {
+  assetId: string;
+  /** Its name when it arrived, said if it leaves the library meanwhile. */ name: string;
+  alt: string;
+  decorative?: boolean;
+  caption: string;
+};
 
 /** The longest caption a picture in the text takes. */
 export const MAX_CAPTION = 300;
@@ -23,10 +29,15 @@ export function unplaceable(p: BatchPicture, state: ProjectState, missing: Proje
 }
 
 /** The pictures that can go into the text now, in the order they were dropped. */
-export const placeablePictures = (pictures: BatchPicture[], state: ProjectState, missing: ProjectSnapshot['missingAssets']): BatchPicture[] => pictures.filter((p) => !unplaceable(p, state, missing));
+export const placeablePictures = (
+  pictures: BatchPicture[],
+  state: ProjectState,
+  missing: ProjectSnapshot['missingAssets']
+): BatchPicture[] => pictures.filter((p) => !unplaceable(p, state, missing));
 
 /** The pictures neither described nor marked decorative. */
-export const unsaidPictures = (pictures: BatchPicture[]): string[] => pictures.filter((p) => !p.decorative && !p.alt.trim()).map((p) => p.assetId);
+export const unsaidPictures = (pictures: BatchPicture[]): string[] =>
+  pictures.filter((p) => !p.decorative && !p.alt.trim()).map((p) => p.assetId);
 
 /**
  * Several image files dropped on the text at once (#3033): every picture that arrived in Assets, in the order dropped,
@@ -66,7 +77,8 @@ export function PostPicturesDialog({
     const first = ready.find((p) => unsaid.includes(p.assetId));
     if (first) document.getElementById(descId(first.assetId))?.focus();
   }, [tried]); // eslint-disable-line react-hooks/exhaustive-deps
-  const update = (assetId: string, patch: Partial<BatchPicture>) => onChange(pictures.map((p) => (p.assetId === assetId ? { ...p, ...patch } : p)));
+  const update = (assetId: string, patch: Partial<BatchPicture>) =>
+    onChange(pictures.map((p) => (p.assetId === assetId ? { ...p, ...patch } : p)));
   /** Left out: the focus goes on to the next picture's Leave out (else the one before), never back to the top. */
   const leaveOut = (i: number) => {
     onChange(pictures.filter((_, j) => j !== i));
@@ -98,7 +110,9 @@ export function PostPicturesDialog({
       }
     >
       <p className="post-pictures-note">
-        {pictures.length ? 'Describe each picture for people who cannot see it, or mark it decorative. They go into the text in this order.' : 'No pictures left to add. Those left out stay in Assets.'}
+        {pictures.length
+          ? 'Describe each picture for people who cannot see it, or mark it decorative. They go into the text in this order.'
+          : 'No pictures left to add. Those left out stay in Assets.'}
       </p>
       <ol className="post-pictures" aria-label="Pictures to add" ref={list}>
         {pictures.map((p, i) => {
@@ -106,7 +120,12 @@ export function PostPicturesDialog({
           const asset = why === 'gone' ? undefined : state.assets.assets[p.assetId];
           const name = labels.get(p.assetId)?.label ?? asset?.name ?? p.name;
           const leave = (
-            <button type="button" className="btn btn-sm btn-ghost post-pictures-leave" aria-label={`Leave out ${name}`} onClick={() => leaveOut(i)}>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost post-pictures-leave"
+              aria-label={`Leave out ${name}`}
+              onClick={() => leaveOut(i)}
+            >
               <X aria-hidden="true" /> Leave out
             </button>
           );
@@ -124,7 +143,9 @@ export function PostPicturesDialog({
                     {leave}
                   </div>
                   <p className="field-error" role="alert">
-                    {why === 'gone' ? 'This picture is no longer in Assets. Leave it out to add the rest.' : 'This picture’s file is missing. Leave it out to add the rest, then repair it in Assets.'}
+                    {why === 'gone'
+                      ? 'This picture is no longer in Assets. Leave it out to add the rest.'
+                      : 'This picture’s file is missing. Leave it out to add the rest, then repair it in Assets.'}
                   </p>
                 </div>
               </li>
@@ -135,7 +156,14 @@ export function PostPicturesDialog({
             <li key={p.assetId} className="post-pictures-item" aria-label={name}>
               <div className="post-pictures-thumb">
                 {devUrl ? (
-                  <AssetImage asset={asset} devUrl={devUrl} cover={!whole} className={whole ? 'contain' : undefined} alt="" loading="lazy" />
+                  <AssetImage
+                    asset={asset}
+                    devUrl={devUrl}
+                    cover={!whole}
+                    className={whole ? 'contain' : undefined}
+                    alt=""
+                    loading="lazy"
+                  />
                 ) : (
                   <span className="insp-pick-frame" aria-hidden="true">
                     <ImageOff />
@@ -154,7 +182,15 @@ export function PostPicturesDialog({
                     error={wrong ? 'Describe what the picture shows, or turn on Decorative image.' : undefined}
                     hint={p.alt.trim() ? undefined : 'What the picture shows, for people who cannot see it.'}
                   >
-                    <textarea id={descId(p.assetId)} aria-label={`Description of ${name}`} className="textarea" rows={2} maxLength={TEXT_LIMITS.imageAlt} value={p.alt} onChange={(e) => update(p.assetId, { alt: e.target.value })} />
+                    <textarea
+                      id={descId(p.assetId)}
+                      aria-label={`Description of ${name}`}
+                      className="textarea"
+                      rows={2}
+                      maxLength={TEXT_LIMITS.imageAlt}
+                      value={p.alt}
+                      onChange={(e) => update(p.assetId, { alt: e.target.value })}
+                    />
                   </Field>
                 )}
                 <SwitchRow

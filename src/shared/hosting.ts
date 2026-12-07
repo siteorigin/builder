@@ -21,8 +21,10 @@ export const HOSTING_PROVIDERS: readonly HostingProviderId[] = ['cloudflare', 'n
 /** The hosting providers whose API the app signs in to with a token: every one but the author's own web server. */
 export type CloudHostingProviderId = Exclude<HostingProviderId, 'web-server'>;
 export const CLOUD_HOSTING_PROVIDERS: readonly CloudHostingProviderId[] = ['cloudflare', 'netlify', 'vercel'];
-export const isCloudHostingProvider = (v: unknown): v is CloudHostingProviderId => typeof v === 'string' && (CLOUD_HOSTING_PROVIDERS as readonly string[]).includes(v);
-export const isHostingProvider = (v: unknown): v is HostingProviderId => typeof v === 'string' && (HOSTING_PROVIDERS as readonly string[]).includes(v);
+export const isCloudHostingProvider = (v: unknown): v is CloudHostingProviderId =>
+  typeof v === 'string' && (CLOUD_HOSTING_PROVIDERS as readonly string[]).includes(v);
+export const isHostingProvider = (v: unknown): v is HostingProviderId =>
+  typeof v === 'string' && (HOSTING_PROVIDERS as readonly string[]).includes(v);
 
 /** Each provider as the editor names it. */
 export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
@@ -95,7 +97,8 @@ export function pagesProjectName(name: string): string {
 }
 
 /** Where a Netlify site's Project visibility is set in Netlify's dashboard (#2815). */
-export const netlifyVisibilityUrl = (siteName: string): string => `https://app.netlify.com/projects/${encodeURIComponent(siteName)}/configuration/general#project-visibility`;
+export const netlifyVisibilityUrl = (siteName: string): string =>
+  `https://app.netlify.com/projects/${encodeURIComponent(siteName)}/configuration/general#project-visibility`;
 
 /** A Netlify site's name made of `name` (#2815): the start of its address, `{name}.netlify.app`, or '' when nothing of it is left. */
 export function netlifySiteName(name: string): string {
@@ -136,7 +139,8 @@ export const MIN_HOSTING_TOKEN = 16;
 export const MAX_HOSTING_TOKEN = 4096;
 
 /** Whether `token` is one a provider could have issued: one line, no spaces, of a token's length. */
-export const hostingTokenOk = (token: unknown): token is string => typeof token === 'string' && token.length >= MIN_HOSTING_TOKEN && token.length <= MAX_HOSTING_TOKEN && /^[\x21-\x7e]+$/.test(token);
+export const hostingTokenOk = (token: unknown): token is string =>
+  typeof token === 'string' && token.length >= MIN_HOSTING_TOKEN && token.length <= MAX_HOSTING_TOKEN && /^[\x21-\x7e]+$/.test(token);
 
 /**
  * How a website goes out: `static`, every page prebuilt into plain files any host serves; `full`, the site's own server
@@ -154,7 +158,8 @@ export const isHostingPublishMode = (v: unknown): v is HostingPublishMode => v =
  */
 export type HostingTargetKind = 'site' | 'pages' | 'worker' | 'folder' | 'app';
 export const HOSTING_TARGET_KINDS: readonly HostingTargetKind[] = ['site', 'pages', 'worker', 'folder', 'app'];
-export const isHostingTargetKind = (v: unknown): v is HostingTargetKind => typeof v === 'string' && (HOSTING_TARGET_KINDS as readonly string[]).includes(v);
+export const isHostingTargetKind = (v: unknown): v is HostingTargetKind =>
+  typeof v === 'string' && (HOSTING_TARGET_KINDS as readonly string[]).includes(v);
 
 /** The kinds of target each provider has, its static one first. */
 export const HOSTING_PROVIDER_KINDS: Record<HostingProviderId, readonly HostingTargetKind[]> = {
@@ -176,7 +181,8 @@ export const HOSTING_KIND_MODES: Record<HostingTargetKind, readonly HostingPubli
 };
 
 /** Whether `provider` has targets of `kind`, and they can take `mode`. */
-export const hostingKindTakes = (provider: HostingProviderId, kind: HostingTargetKind, mode: HostingPublishMode): boolean => HOSTING_PROVIDER_KINDS[provider].includes(kind) && HOSTING_KIND_MODES[kind].includes(mode);
+export const hostingKindTakes = (provider: HostingProviderId, kind: HostingTargetKind, mode: HostingPublishMode): boolean =>
+  HOSTING_PROVIDER_KINDS[provider].includes(kind) && HOSTING_KIND_MODES[kind].includes(mode);
 
 /** Each kind of target as the editor names it, by provider. */
 export const HOSTING_KIND_LABELS: Record<HostingTargetKind, string> = {
@@ -188,7 +194,8 @@ export const HOSTING_KIND_LABELS: Record<HostingTargetKind, string> = {
 };
 
 /** Each kind of target inside a sentence: in lower case, but for a name that isn't written so. */
-export const hostingKindNoun = (kind: HostingTargetKind): string => (kind === 'app' ? HOSTING_KIND_LABELS.app : HOSTING_KIND_LABELS[kind].toLowerCase());
+export const hostingKindNoun = (kind: HostingTargetKind): string =>
+  kind === 'app' ? HOSTING_KIND_LABELS.app : HOSTING_KIND_LABELS[kind].toLowerCase();
 
 /**
  * What the app can do at a provider, by kind of target: the ways of publishing it can take there, whether it can
@@ -203,11 +210,14 @@ export interface HostingCapabilities {
    * place of what it serves (#3880). `previews` (#3882): a static site can be published to the target as a preview
    * first, at an address of its own, without changing the live site, then published live or discarded.
    */
-  targets: Partial<Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean; domains: boolean; rollback?: true; previews?: true }>>;
+  targets: Partial<
+    Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean; domains: boolean; rollback?: true; previews?: true }>
+  >;
 }
 
 /** Whether `caps` lets a target of `kind` take `mode`. */
-export const hostingCan = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean => !!caps?.targets[kind]?.modes.includes(mode);
+export const hostingCan = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean =>
+  !!caps?.targets[kind]?.modes.includes(mode);
 
 /**
  * The kinds of target, by provider, a static site can be published to as a preview first (#3882): a Cloudflare Pages
@@ -221,7 +231,8 @@ export const HOSTING_PREVIEW_KINDS: Record<HostingProviderId, readonly HostingTa
 };
 
 /** Whether `caps` lets a static site be published to a target of `kind` as a preview first (#3882). */
-export const hostingCanPreview = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean => mode === 'static' && hostingCan(caps, kind, mode) && caps?.targets[kind]?.previews === true;
+export const hostingCanPreview = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean =>
+  mode === 'static' && hostingCan(caps, kind, mode) && caps?.targets[kind]?.previews === true;
 
 /** Where each provider's own domain settings are, for a target the app cannot attach domains to itself. */
 export const HOSTING_DOMAIN_SETTINGS: Record<CloudHostingProviderId, string> = {
@@ -237,7 +248,13 @@ export const HOSTING_DOMAIN_SETTINGS: Record<CloudHostingProviderId, string> = {
  * over HTTPS; `failed`, the host gave up, and says why.
  */
 export type HostingDomainStatus = 'waiting-dns' | 'verifying' | 'issuing-certificate' | 'live' | 'failed';
-export const HOSTING_DOMAIN_STATUSES: readonly HostingDomainStatus[] = ['waiting-dns', 'verifying', 'issuing-certificate', 'live', 'failed'];
+export const HOSTING_DOMAIN_STATUSES: readonly HostingDomainStatus[] = [
+  'waiting-dns',
+  'verifying',
+  'issuing-certificate',
+  'live',
+  'failed'
+];
 
 /**
  * A DNS record the author adds where the domain's DNS is kept. `ALIAS` is a CNAME at the bare domain, which registrars
@@ -403,7 +420,8 @@ export interface HostingConnection {
  */
 export const HOSTING_SIGNIN_FEATURES = ['pages', 'workers', 'pages-dns', 'worker-domains', 'www-redirect'] as const;
 export type HostingSignInFeature = (typeof HOSTING_SIGNIN_FEATURES)[number];
-export const isHostingSignInFeature = (v: unknown): v is HostingSignInFeature => typeof v === 'string' && (HOSTING_SIGNIN_FEATURES as readonly string[]).includes(v);
+export const isHostingSignInFeature = (v: unknown): v is HostingSignInFeature =>
+  typeof v === 'string' && (HOSTING_SIGNIN_FEATURES as readonly string[]).includes(v);
 
 /** What each feature lets SiteOrigin Builder do, worded to follow "allow SiteOrigin Builder to". */
 export const HOSTING_SIGNIN_FEATURE_DOING: Readonly<Record<HostingSignInFeature, string>> = {
@@ -415,7 +433,8 @@ export const HOSTING_SIGNIN_FEATURE_DOING: Readonly<Record<HostingSignInFeature,
 };
 
 /** Names in a sentence: "A", "A and B", "A, B and C". */
-export const namesInWords = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+export const namesInWords = (names: readonly string[]): string =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 /**
  * What a browser sign-in is for (hostingSignIn): the features to allow, and, to allow more on a connection already made
@@ -447,7 +466,8 @@ export const VERCEL_TOKENS_URL = 'https://vercel.com/account/tokens';
  */
 export const NETLIFY_AUTHORIZED_APPS_URL = 'https://app.netlify.com/user/applications';
 /** What the author is told before signing in to Netlify through the browser: its OAuth tokens have no scopes (#2633). */
-export const NETLIFY_SIGNIN_NOTICE = 'Signing in gives SiteOrigin Builder access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
+export const NETLIFY_SIGNIN_NOTICE =
+  'Signing in gives SiteOrigin Builder access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
 
 /**
  * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the
@@ -474,7 +494,10 @@ export const CLOUDFLARE_TOKEN_PERMISSIONS = [
 export const CLOUDFLARE_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(CLOUDFLARE_TOKEN_PERMISSIONS), accountId: '*', zoneId: 'all', name: 'SiteOrigin Builder' }).toString()}`;
 
 /** The account `connectionId` names among `connection`'s, or undefined when it is no longer connected. */
-export const connectedAccount = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, connectionId: string | undefined): HostingConnectedAccount | undefined =>
+export const connectedAccount = (
+  connection: Pick<HostingConnection, 'accounts'> | null | undefined,
+  connectionId: string | undefined
+): HostingConnectedAccount | undefined =>
   connectionId === undefined ? undefined : connection?.accounts.find((a) => a.id === connectionId);
 
 /** Each account's name as listed: two of the same name (one person's own token and a client's) are told apart by number. */
@@ -492,23 +515,33 @@ export function accountLabels(accounts: readonly HostingConnectedAccount[]): Map
 }
 
 /** The account `connectionId` names, as listed (accountLabels), to say where a target publishes: undefined while it is not connected. */
-export const namedAccount = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, connectionId: string | undefined): string | undefined =>
-  connectedAccount(connection, connectionId) ? accountLabels(connection!.accounts).get(connectionId!) : undefined;
+export const namedAccount = (
+  connection: Pick<HostingConnection, 'accounts'> | null | undefined,
+  connectionId: string | undefined
+): string | undefined => (connectedAccount(connection, connectionId) ? accountLabels(connection!.accounts).get(connectionId!) : undefined);
 
 /**
  * The account a target publishes with, as its card and its publish name it (#2653, #3080): at Cloudflare the account the
  * target is in, since a token is named after only one of the accounts it reaches; at another host the account
  * connected. Undefined while the target's connection is not connected.
  */
-export const targetAccountName = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, binding: { provider: HostingProviderId; accountName?: string; connectionId: string }): string | undefined =>
-  !connectedAccount(connection, binding.connectionId) ? undefined : binding.provider === 'cloudflare' && binding.accountName ? binding.accountName : namedAccount(connection, binding.connectionId);
+export const targetAccountName = (
+  connection: Pick<HostingConnection, 'accounts'> | null | undefined,
+  binding: { provider: HostingProviderId; accountName?: string; connectionId: string }
+): string | undefined =>
+  !connectedAccount(connection, binding.connectionId)
+    ? undefined
+    : binding.provider === 'cloudflare' && binding.accountName
+      ? binding.accountName
+      : namedAccount(connection, binding.connectionId);
 
 /**
  * A host as a target names it, with the account it publishes with when that is known: “Cloudflare (Client Co)”. The
  * account goes in brackets rather than before the host, since hosts name accounts “<email>’s Account” and a possessive
  * on top of that reads “…’s Account’s Cloudflare” (#3080).
  */
-export const hostWithAccount = (provider: HostingProviderId, accountName?: string): string => (accountName ? `${HOSTING_PROVIDER_LABELS[provider]} (${accountName})` : HOSTING_PROVIDER_LABELS[provider]);
+export const hostWithAccount = (provider: HostingProviderId, accountName?: string): string =>
+  accountName ? `${HOSTING_PROVIDER_LABELS[provider]} (${accountName})` : HOSTING_PROVIDER_LABELS[provider];
 
 /**
  * Said where another account is connected to a host the browser is already signed in to (#2653, #2636): a browser
@@ -560,7 +593,8 @@ export interface HostingReceipt {
 }
 
 /** The deployments a receipt says this project put live: its publish, and the host's redeploy of it as a variable was set (#2868). */
-export const receiptDeployIds = (r: HostingReceipt | null | undefined): string[] => (r ? (r.envDeployId ? [r.deployId, r.envDeployId] : [r.deployId]) : []);
+export const receiptDeployIds = (r: HostingReceipt | null | undefined): string[] =>
+  r ? (r.envDeployId ? [r.deployId, r.envDeployId] : [r.deployId]) : [];
 
 /** What a target's record counts as this project's own there: its last publish's, else what the author agreed to replace as they chose it. */
 export const ownDeployIds = (b: HostingBinding): string[] => (b.receipt ? receiptDeployIds(b.receipt) : b.replaces ? [b.replaces] : []);
@@ -664,7 +698,8 @@ export const WEB_SERVER_DEFAULT_PORTS: Record<WebServerProtocol, number> = { sft
  * The web server form's Port, as a saved server opens in it: empty when the port is its protocol's default, so it shows
  * as the placeholder and follows a change of protocol, as a new server's does (#3288).
  */
-export const webServerPortField = (protocol: WebServerProtocol, port: number): string => (port === WEB_SERVER_DEFAULT_PORTS[protocol] ? '' : String(port));
+export const webServerPortField = (protocol: WebServerProtocol, port: number): string =>
+  port === WEB_SERVER_DEFAULT_PORTS[protocol] ? '' : String(port);
 
 /**
  * The form's Port once the protocol changes from `from` to `to` (#3288): the old protocol's default is cleared, to read
@@ -715,7 +750,8 @@ export function webServerHost(input: unknown): string | null {
 }
 
 /** `input` as a user name to sign in with: one line, no space at either end. */
-export const webServerUsernameOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= WEB_SERVER_FIELD_MAX && v === v.trim() && !/[\u0000-\u001f\u007f]/.test(v);
+export const webServerUsernameOk = (v: unknown): v is string =>
+  typeof v === 'string' && v.length > 0 && v.length <= WEB_SERVER_FIELD_MAX && v === v.trim() && !/[\u0000-\u001f\u007f]/.test(v);
 
 /**
  * `input` as the folder on the server a website goes into, or null when it is not one: forward slashes, no `.` or `..`
@@ -763,7 +799,8 @@ export function webServerFolderOk(v: unknown): v is WebServerFolder {
 }
 
 /** The account a web server folder's target is under: who signs in, where, and how. */
-export const webServerAccountId = (f: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username'>): string => `${f.protocol}://${f.username}@${f.host.includes(':') ? `[${f.host}]` : f.host}:${f.port}`;
+export const webServerAccountId = (f: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username'>): string =>
+  `${f.protocol}://${f.username}@${f.host.includes(':') ? `[${f.host}]` : f.host}:${f.port}`;
 /** A web server folder's target as the author sees it named: the address visitors reach it at. */
 export const webServerSiteName = (f: Pick<WebServerFolder, 'publicUrl'>): string => f.publicUrl.replace(/^https:\/\//, '');
 
@@ -877,7 +914,17 @@ export type HostingStage = 'prepare' | 'tools' | 'build' | 'verify' | 'upload' |
  * put an earlier deployment back live, with nothing built or sent (#3880). `smoke`: a full site, live at the host,
  * being checked there (#2524).
  */
-export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'tools', 'build', 'verify', 'upload', 'restart', 'rollback', 'smoke', 'finalize'];
+export const HOSTING_STAGES: readonly HostingStage[] = [
+  'prepare',
+  'tools',
+  'build',
+  'verify',
+  'upload',
+  'restart',
+  'rollback',
+  'smoke',
+  'finalize'
+];
 
 /** A `hosting:progress` event: a stage of the publish run asked for with `id`; the browser check and the upload count. */
 export interface HostingProgress {
@@ -940,7 +987,17 @@ export type HostingStatusResult = { ok: true; connections: HostingConnection[] }
  * the sign-in themselves (Netlify's authorized applications, #2633). `connectionId`: the connection made, or kept in
  * place of the one it replaces (connecting), or forgotten (disconnecting).
  */
-export type HostingConnectResult = { ok: true; connection: HostingConnection; connectionId?: string; accounts: HostingAccount[]; user?: string; warning?: string; revokeUrl?: string } | HostingFailure;
+export type HostingConnectResult =
+  | {
+      ok: true;
+      connection: HostingConnection;
+      connectionId?: string;
+      accounts: HostingAccount[];
+      user?: string;
+      warning?: string;
+      revokeUrl?: string;
+    }
+  | HostingFailure;
 /**
  * What signing in through the browser ended with (#2632): connected as a pasted token connects, or a failure. One that
  * could not sign in this way (switched off, or every loopback port taken) carries `fallbackUrl`, the host's page for
@@ -1079,7 +1136,12 @@ export interface WebServerBindingRequest {
  * about. `hostReport`: what the server was found to run (#3336), with the host report to copy. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
  * nothing was saved; saving again with its fingerprint accepts it.
  */
-export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean; hostReport: WebServerHostReport } | HostingFailure | WebServerTrustFailure | WebServerMissingFolderFailure | WebServerNodeUnavailableFailure;
+export type WebServerBindingResult =
+  | { ok: true; binding: HostingBinding; existingSite: boolean; hostReport: WebServerHostReport }
+  | HostingFailure
+  | WebServerTrustFailure
+  | WebServerMissingFolderFailure
+  | WebServerNodeUnavailableFailure;
 
 /**
  * A site with a server refused for a server Test and connect found to run no Node.js apps (#3343): `message` says why
@@ -1120,7 +1182,8 @@ export const WEB_SERVER_BROWSE_MAX = 500;
  * The folders in a folder on a web server (#2660), by name and sorted, as `directory` is written (`.` for the account's
  * home). `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it.
  */
-export type WebServerBrowseResult = { ok: true; directory: string; folders: string[]; truncated: boolean } | HostingFailure | WebServerTrustFailure;
+export type WebServerBrowseResult =
+  { ok: true; directory: string; folders: string[]; truncated: boolean } | HostingFailure | WebServerTrustFailure;
 
 /** The most bytes of a password, passphrase or private key kept. */
 export const WEB_SERVER_SECRET_MAX = 16 * 1024;
@@ -1140,7 +1203,15 @@ export type HostingVisitorAccessResult = { ok: true; access: HostingVisitorAcces
  * before that upload (or the last receipt), so it can be published again; `other`, it serves a deployment from
  * somewhere else; `none`, nothing is live there.
  */
-export type HostingCheckLiveResult = { ok: true; status: 'recorded' | 'unchanged' | 'other' | 'none'; message: string; live: HostingLiveDeployment | null; binding: HostingBinding } | HostingFailure;
+export type HostingCheckLiveResult =
+  | {
+      ok: true;
+      status: 'recorded' | 'unchanged' | 'other' | 'none';
+      message: string;
+      live: HostingLiveDeployment | null;
+      binding: HostingBinding;
+    }
+  | HostingFailure;
 
 /**
  * Where this project published to from the folder it was in before (#2654): the folder moved or was renamed, or this
@@ -1274,7 +1345,8 @@ export interface HostingDeployment {
  * A target's recent deployments, newest first (#3880): those a rollback can put back live, with what the target serves
  * now (which may be one of them, or none).
  */
-export type HostingDeploymentsResult = { ok: true; deployments: HostingDeployment[]; live: HostingLiveDeployment | null; bindingId: string } | HostingFailure;
+export type HostingDeploymentsResult =
+  { ok: true; deployments: HostingDeployment[]; live: HostingLiveDeployment | null; bindingId: string } | HostingFailure;
 
 /**
  * Put one of the target's earlier deployments back live (#3880): the target the author confirmed (its binding's ID), the
@@ -1349,7 +1421,8 @@ export interface HostingSetBindingOptions {
 }
 
 /** What a publish says when the project changed between its checks and the build copying it (HostingPublishRequest.checked). */
-export const HOSTING_CHANGED_SINCE_CHECKS = 'The project changed after its checks ran, so nothing was published. Publish again to check and publish the latest changes.';
+export const HOSTING_CHANGED_SINCE_CHECKS =
+  'The project changed after its checks ran, so nothing was published. Publish again to check and publish the latest changes.';
 
 /** What calling off a publish did: asked it to stop, came too late (it is being recorded), or found none by that ID. */
 export type HostingCancelResult = 'requested' | 'too-late' | 'not-found';
@@ -1357,7 +1430,8 @@ export type HostingCancelResult = 'requested' | 'too-late' | 'not-found';
 /** What a publish called off says. */
 export const HOSTING_CANCELLED = 'Publishing was canceled before the new version went live. The site at the host is unchanged.';
 /** What a publish called off or cut off during its upload says. */
-export const HOSTING_OUTCOME_UNKNOWN = 'Publishing stopped during the upload, so the host may or may not have the new version. Check the site at the host before publishing again.';
+export const HOSTING_OUTCOME_UNKNOWN =
+  'Publishing stopped during the upload, so the host may or may not have the new version. Check the site at the host before publishing again.';
 
 /**
  * A variable the site's endpoints read (src/env-names.json), and where it is set: on the target (`host`), and in the
@@ -1377,14 +1451,17 @@ export interface HostingEnvVariable {
 export type HostingEnvSetup = 'cpanel' | 'publish-first';
 
 /** The site's variables at its target: where each is set, or (#3342) the names alone, with where the author sets them instead. */
-export type HostingEnvResult = { ok: true; variables: HostingEnvVariable[] } | { ok: true; setup: HostingEnvSetup; names: string[] } | HostingFailure;
+export type HostingEnvResult =
+  { ok: true; variables: HostingEnvVariable[] } | { ok: true; setup: HostingEnvSetup; names: string[] } | HostingFailure;
 
 /**
  * Set or replace one variable on the project's target (its binding's ID, as the author confirmed it): to a value the
  * author `entered`, or to the one the project's `.env` holds (`local`), which never leaves the main process. Only a
  * name src/env-names.json declares.
  */
-export type HostingSetEnvRequest = { bindingId: string; name: string } & ({ source: 'entered'; value: string } | { source: 'local'; allow?: string });
+export type HostingSetEnvRequest = { bindingId: string; name: string } & (
+  { source: 'entered'; value: string } | { source: 'local'; allow?: string }
+);
 
 /**
  * The kind of development value a `.env` value looks like (#3203): a payment provider's `test-key`, a `sandbox`
@@ -1459,7 +1536,9 @@ export interface HostingRemoveDomainRequest extends HostingDomainRequest {
 
 /** Records in words, for the author: "an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied)". */
 export function dnsRecordsInWords(records: readonly { type: string; value: string; proxied?: boolean }[]): string {
-  const each = records.map((r) => `${withArticle(r.type)} record${r.value ? ` pointing at ${r.value}` : ''}${r.proxied ? ' (proxied)' : ''}`);
+  const each = records.map(
+    (r) => `${withArticle(r.type)} record${r.value ? ` pointing at ${r.value}` : ''}${r.proxied ? ' (proxied)' : ''}`
+  );
   return each.length <= 2 ? each.join(' and ') : `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}`;
 }
 
@@ -1499,7 +1578,10 @@ export type HostingWwwRedirect = { status: 'made' } | { status: 'skipped'; reaso
  * became of its www. `note`: something the author has to know that nothing else will say (records replaced that could
  * not be kept to put back). `added`: where the add made the domain's DNS record, in words (#3352).
  */
-export type HostingDomainResult = { ok: true; domain: HostingDomain; www?: HostingWwwRedirect; note?: string; added?: string } | HostingFailure | HostingDomainConflictFailure;
+export type HostingDomainResult =
+  | { ok: true; domain: HostingDomain; www?: HostingWwwRedirect; note?: string; added?: string }
+  | HostingFailure
+  | HostingDomainConflictFailure;
 
 /**
  * Whether removing a domain takes something SiteOrigin Builder made with it (#3326), read before the author confirms:
@@ -1517,7 +1599,8 @@ export interface HostingDomainDns {
  * `restore`: the records adding the domain replaced (#3327), which removing it can put back. `confirm` stands for them
  * (or for none), and goes with the removal the author confirms.
  */
-export type HostingDomainDnsResult = { ok: true; dns: HostingDomainDns; restore?: HostingDnsRecordInWay[]; confirm?: string } | HostingFailure;
+export type HostingDomainDnsResult =
+  { ok: true; dns: HostingDomainDns; restore?: HostingDnsRecordInWay[]; confirm?: string } | HostingFailure;
 
 /**
  * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Builder made for it

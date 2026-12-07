@@ -53,7 +53,10 @@ try {
   writeFileSync(join(callerArtifacts, 'sentinel.txt'), 'the caller’s own file');
   const client = await connect({ env: { WORK }, stderr: { file: join(WORK, 'host-1.log') } });
   clients.push(client);
-  const started = ok(await client.request('session.start', { fixture: 'welcome', artifactsDir: callerArtifacts, keepArtifacts: 'always' }), 'session.start');
+  const started = ok(
+    await client.request('session.start', { fixture: 'welcome', artifactsDir: callerArtifacts, keepArtifacts: 'always' }),
+    'session.start'
+  );
   const one = started.session;
   assert.equal(started.protocol, 1);
   assert.equal(one.state, 'ready');
@@ -61,7 +64,8 @@ try {
   assert.match(started.build.fingerprint, /^sha256:[0-9a-f]{64}$/);
   assert.ok(started.build.files >= 3 && started.build.git?.head, 'the build names its files and the checkout');
   assert.ok(started.app.electron && started.app.version, 'the app names its versions');
-  for (const k of ['userData', 'sessionData', 'documents']) assert.ok(isInside(one.root, started.app.paths[k]), `the app's ${k} is the session's own (${started.app.paths[k]})`);
+  for (const k of ['userData', 'sessionData', 'documents'])
+    assert.ok(isInside(one.root, started.app.paths[k]), `the app's ${k} is the session's own (${started.app.paths[k]})`);
   assert.equal(started.app.paths.documents, one.paths.workspace);
   assert.equal(one.provider.kind, 'scripted', 'the default AI provider is a local scripted server that costs nothing');
   assert.match(one.provider.baseURL, /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
@@ -117,7 +121,11 @@ try {
   assert.equal(ok(await client.request('session.describe'), 'describe').session.pid, one.pid);
 
   step('a call past its deadline is answered TIMEOUT; a read leaves the session usable');
-  const slow = await client.request('wait.for', { condition: 'ui.present', role: 'heading', name: 'A heading that is absent' }, { timeoutMs: 50 });
+  const slow = await client.request(
+    'wait.for',
+    { condition: 'ui.present', role: 'heading', name: 'A heading that is absent' },
+    { timeoutMs: 50 }
+  );
   assert.equal(code(slow), 'TIMEOUT');
   assert.equal(slow.error.details.phase, 'wait.for');
   assert.equal(slow.error.details.sessionState, 'ready');
@@ -175,7 +183,11 @@ try {
   assert.equal(closed.artifacts, join(callerArtifacts, one.id));
   assert.ok(existsSync(join(closed.artifacts, 'app.log')), 'the app log was kept');
   const kept = JSON.parse(readFileSync(join(closed.artifacts, 'replay.json'), 'utf8'));
-  assert.deepEqual([kept.kind, kept.scenario.fixture, kept.steps[0].op], ['siteorigin-driver-replay', 'welcome', 'session.start'], 'and the replay record of the run');
+  assert.deepEqual(
+    [kept.kind, kept.scenario.fixture, kept.steps[0].op],
+    ['siteorigin-driver-replay', 'welcome', 'session.start'],
+    'and the replay record of the run'
+  );
   assert.equal(readFileSync(join(callerArtifacts, 'sentinel.txt'), 'utf8'), 'the caller’s own file', 'the caller’s own file is untouched');
   assert.deepEqual(await client.exited, { code: 0, signal: null }, 'the host exits once its session is closed');
 
@@ -191,14 +203,18 @@ try {
   await pa.evaluate(() => window.builder.ai.setKey('openai', 'sk-test-session-a-not-real'));
   assert.equal((await pa.evaluate(() => window.builder.ai.providers())).find((p) => p.id === 'openai').configured, true);
   a.mock.script(envelopeReply('finish', { message: 'Hello from session A.' }));
-  if ((await pa.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await pa.locator('.rail-right [data-rail="ai"]').click();
+  if ((await pa.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await pa.locator('.rail-right [data-rail="ai"]').click();
   await pa.getByRole('button', { name: /^What your next message does: Edit/ }).click();
   await pa.getByRole('menuitemradio', { name: /^Ask/ }).click();
   const message = pa.getByRole('textbox', { name: 'Message' });
   await message.fill('Say hello, and leave the site unchanged.');
   await message.press('Enter');
   await pa.locator('.chat-log').getByText('Hello from session A.').waitFor({ timeout: 30000 });
-  assert.ok(a.mock.requests.some((r) => r.method === 'POST'), 'the chat went to A’s scripted server');
+  assert.ok(
+    a.mock.requests.some((r) => r.method === 'POST'),
+    'the chat went to A’s scripted server'
+  );
   assert.ok((await pa.evaluate(() => window.builder.projects.recents())).some((r) => r.dir === projectA));
   const rootA = a.paths.root;
   const providerA = a.mock.baseURL;
@@ -215,8 +231,16 @@ try {
   assert.equal(settingsB.appearance, 'system');
   assert.equal(settingsB.ai.local.baseURL, b.mock.baseURL);
   assert.notEqual(b.mock.baseURL, providerA, 'B talks to its own scripted server');
-  assert.equal((await pb.evaluate(() => window.builder.ai.providers())).find((p) => p.id === 'openai').configured, false, 'A’s key is not in B');
-  assert.equal(await pb.evaluate(() => window.builder.dialogs.defaultProjectsFolder()), b.paths.projects, 'new projects default to B’s own workspace');
+  assert.equal(
+    (await pb.evaluate(() => window.builder.ai.providers())).find((p) => p.id === 'openai').configured,
+    false,
+    'A’s key is not in B'
+  );
+  assert.equal(
+    await pb.evaluate(() => window.builder.dialogs.defaultProjectsFolder()),
+    b.paths.projects,
+    'new projects default to B’s own workspace'
+  );
   assert.deepEqual(readdirSync(b.paths.projects), []);
   assert.equal(existsSync(projectA), false, 'A’s project, and the chat in it, are gone');
   assert.equal(b.mock.requests.filter((r) => r.method === 'POST').length, 0, 'B has had no chat');
@@ -245,8 +269,14 @@ try {
       return r;
     }, 30000);
     assert.deepEqual([replaced.error.details.from, replaced.error.details.to], [1, 2]);
-    assert.ok(events.some((e) => e.type === 'window.closed' && e.generation === 1), 'the closed window was reported');
-    assert.ok(events.some((e) => e.type === 'window.replaced' && e.from === 1 && e.to === 2), 'the replacement was reported');
+    assert.ok(
+      events.some((e) => e.type === 'window.closed' && e.generation === 1),
+      'the closed window was reported'
+    );
+    assert.ok(
+      events.some((e) => e.type === 'window.replaced' && e.from === 1 && e.to === 2),
+      'the replacement was reported'
+    );
     const after = ok(await call(req('window.info', { expectWindow: 2 })), 'window.info on the new window');
     assert.equal(after.generation, 2);
     assert.notEqual(after.nativeId, before.nativeId);
@@ -311,9 +341,14 @@ try {
   let timedOut;
   // Long enough to reach the preview however long session A's start took (a start's time varies, by more on Windows),
   // so the deadline passes while the start waits there.
-  await assert.rejects(late.start({ fixture: 'business-v1' }, { timeoutMs: fixtureStartMs * (process.platform === 'win32' ? 3 : 2) + 20000 }), (e) => ((timedOut = e), e.code === 'TIMEOUT'));
+  await assert.rejects(
+    late.start({ fixture: 'business-v1' }, { timeoutMs: fixtureStartMs * (process.platform === 'win32' ? 3 : 2) + 20000 }),
+    (e) => ((timedOut = e), e.code === 'TIMEOUT')
+  );
   clearInterval(sampler);
-  console.log(`timed out at ${timedOut.details.phase}, having seen ${seen.size} processes of the session's, ${previewWorkers.length} of them utility processes`);
+  console.log(
+    `timed out at ${timedOut.details.phase}, having seen ${seen.size} processes of the session's, ${previewWorkers.length} of them utility processes`
+  );
   assert.equal(timedOut.details.phase, 'fixture.ready');
   assert.equal(timedOut.details.sessionState, 'closed');
   assert.ok(previewWorkers.length >= 1, `the preview's dev server was running (${[...seen]})`);
@@ -337,7 +372,9 @@ console.log(JSON.stringify({ host: client.pid, root: d.result.session.root, proc
 setInterval(() => undefined, 1000);
 `
   );
-  const vanishing = spawn(process.execPath, ['--no-warnings', script, WORK, join(WORK, 'host-vanishing.log')], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const vanishing = spawn(process.execPath, ['--no-warnings', script, WORK, join(WORK, 'host-vanishing.log')], {
+    stdio: ['ignore', 'pipe', 'inherit']
+  });
   const info = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('the vanishing client did not report its session in time')), 240000);
     vanishing.once('exit', (c) => reject(new Error(`the vanishing client exited early (${c})`)));

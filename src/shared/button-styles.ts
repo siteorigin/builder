@@ -18,7 +18,7 @@ export function buttonStyleIds(themeTokens: readonly TokenDef[]): { radius: stri
 /** The styles of a group that follow `id`, directly or through others of the group: a link from `id` to any of them would loop. */
 export function tokenFollowers(tokens: readonly TokenDef[], id: string, group: TokenGroup): Set<string> {
   const out = new Set<string>();
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const t of tokens) {
       if (t.group !== group || out.has(t.id)) continue;

@@ -29,7 +29,11 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: () => undefined }
 }));
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')) : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+    : [];
 // The website build, without SvelteKit: each page module written as the HTML file a static host serves at its address
 // (as export-staging.test.ts builds), after whatever the test does while it runs.
 vi.mock('../../src/main/runtime/manager', async (original) => ({
@@ -114,7 +118,11 @@ describe('a website export’s receipt (#1892)', () => {
     const before = homeHeading(c.snapshot()!.state);
     const changed = 'Spring titles have arrived';
     env.duringBuild = async () => {
-      const r = await c.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: before.pageId }, nodeId: before.nodeId, prop: 'heading', value: changed }] });
+      const r = await c.apply({
+        operations: [
+          { type: 'instance.setProp', owner: { kind: 'page', id: before.pageId }, nodeId: before.nodeId, prop: 'heading', value: changed }
+        ]
+      });
       expect(r.ok, JSON.stringify(r)).toBe(true);
     };
     const startedAt = c.snapshot()!.revision;
@@ -153,7 +161,12 @@ describe('a website export’s receipt (#1892)', () => {
     const c = await openProject();
     env.pick = async () => temp('out');
     env.duringBuild = async () => {
-      const r = await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' }, { type: 'page.update', pageId: 'pg_soon0001', draft: true }] });
+      const r = await c.apply({
+        operations: [
+          { type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' },
+          { type: 'page.update', pageId: 'pg_soon0001', draft: true }
+        ]
+      });
       expect(r.ok, JSON.stringify(r)).toBe(true);
     };
     const r = await c.exportStatic('folder');
@@ -185,17 +198,58 @@ describe('website changes not exported yet (#2137)', () => {
     expect(c.snapshot()!.unexported).toBeNull();
 
     const home = homeHeading(c.snapshot()!.state);
-    const edit = await c.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home.pageId }, nodeId: home.nodeId, prop: 'heading', value: 'Open late on Fridays' }] });
+    const edit = await c.apply({
+      operations: [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: home.pageId },
+          nodeId: home.nodeId,
+          prop: 'heading',
+          value: 'Open late on Fridays'
+        }
+      ]
+    });
     expect(edit.ok, JSON.stringify(edit)).toBe(true);
     const homeTitle = c.snapshot()!.state.pages[home.pageId].title;
-    expect(c.snapshot()!.unexported).toMatchObject({ path: delivered, format: 'folder', pages: [{ id: home.pageId, title: homeTitle }], entries: [], shared: [] });
+    expect(c.snapshot()!.unexported).toMatchObject({
+      path: delivered,
+      format: 'folder',
+      pages: [{ id: home.pageId, title: homeTitle }],
+      entries: [],
+      shared: []
+    });
 
-    const summary = { exportedAt: c.snapshot()!.recentExports[0].exportedAt, path: delivered, format: 'folder', pages: [{ id: home.pageId, title: homeTitle }], entries: [], shared: [] };
+    const summary = {
+      exportedAt: c.snapshot()!.recentExports[0].exportedAt,
+      path: delivered,
+      format: 'folder',
+      pages: [{ id: home.pageId, title: homeTitle }],
+      entries: [],
+      shared: []
+    };
     expect(c.snapshot()!.unexported).toEqual(summary);
 
     // A draft page, the brief and the to-do list are no part of the website.
-    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' }, { type: 'page.update', pageId: 'pg_soon0001', draft: true }] })).ok).toBe(true);
-    expect((await c.apply({ operations: [{ type: 'brief.update', notes: 'Call the printer on Monday.' }, { type: 'task.add', taskId: 'task_print001', title: 'Call the printer' }] })).ok).toBe(true);
+    expect(
+      (
+        await c.apply({
+          operations: [
+            { type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' },
+            { type: 'page.update', pageId: 'pg_soon0001', draft: true }
+          ]
+        })
+      ).ok
+    ).toBe(true);
+    expect(
+      (
+        await c.apply({
+          operations: [
+            { type: 'brief.update', notes: 'Call the printer on Monday.' },
+            { type: 'task.add', taskId: 'task_print001', title: 'Call the printer' }
+          ]
+        })
+      ).ok
+    ).toBe(true);
     expect(c.snapshot()!.state.tasks?.items).toHaveLength(1);
     expect(c.snapshot()!.unexported).toEqual(summary);
 
@@ -267,7 +321,26 @@ describe('website changes not exported yet (#2137)', () => {
 describe('laterWebsiteEdits', () => {
   const base = (): ProjectState => {
     const s = createStarterState('business', 'Bookshop', false);
-    return { ...s, assets: { ...s.assets, assets: { ...s.assets.assets, a_shop: { id: 'a_shop', name: 'Shop', file: 'static/assets/shop.jpg', mime: 'image/jpeg', bytes: 3, hash: 'h1', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z', copiesPending: true } } } } as ProjectState;
+    return {
+      ...s,
+      assets: {
+        ...s.assets,
+        assets: {
+          ...s.assets.assets,
+          a_shop: {
+            id: 'a_shop',
+            name: 'Shop',
+            file: 'static/assets/shop.jpg',
+            mime: 'image/jpeg',
+            bytes: 3,
+            hash: 'h1',
+            kind: 'image',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            copiesPending: true
+          }
+        }
+      }
+    } as ProjectState;
   };
   const withAsset = (s: ProjectState, id: string, change: Record<string, unknown> | null): ProjectState => {
     const assets = { ...s.assets.assets };
@@ -280,7 +353,9 @@ describe('laterWebsiteEdits', () => {
     const s = base();
     expect(laterWebsiteEdits(s, s)).toBe(false);
     expect(laterWebsiteEdits(s, { ...s, published: { pages: { '/': s.site.homePageId }, entries: {} } })).toBe(false);
-    expect(laterWebsiteEdits(s, { ...s, brief: { schemaVersion: 1, purpose: 'Sell books', audience: 'Readers' } as ProjectState['brief'] })).toBe(false);
+    expect(
+      laterWebsiteEdits(s, { ...s, brief: { schemaVersion: 1, purpose: 'Sell books', audience: 'Readers' } as ProjectState['brief'] })
+    ).toBe(false);
     expect(laterWebsiteEdits(s, { ...s, manifest: { ...s.manifest, workingCopyName: 'Trial' } })).toBe(false);
     // The private to-do list (#2137).
     const { state: tasked } = applyOperations(s, [{ type: 'task.add', taskId: 'task_print001', title: 'Call the printer' }]);
@@ -289,9 +364,28 @@ describe('laterWebsiteEdits', () => {
     // An image's copies, made after it was added.
     const { copiesPending: _pending, ...shop } = s.assets.assets.a_shop;
     void _pending;
-    expect(laterWebsiteEdits(s, withAsset(withAsset(s, 'a_shop', null), 'a_shop', { ...shop, variants: [{ width: 480, file: 'static/assets/shop-480.jpg' }] }))).toBe(false);
+    expect(
+      laterWebsiteEdits(
+        s,
+        withAsset(withAsset(s, 'a_shop', null), 'a_shop', { ...shop, variants: [{ width: 480, file: 'static/assets/shop-480.jpg' }] })
+      )
+    ).toBe(false);
     // An image added to the library and placed nowhere.
-    expect(laterWebsiteEdits(s, withAsset(s, 'a_new', { id: 'a_new', name: 'New', file: 'static/assets/new.jpg', mime: 'image/jpeg', bytes: 3, hash: 'h2', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' }))).toBe(false);
+    expect(
+      laterWebsiteEdits(
+        s,
+        withAsset(s, 'a_new', {
+          id: 'a_new',
+          name: 'New',
+          file: 'static/assets/new.jpg',
+          mime: 'image/jpeg',
+          bytes: 3,
+          hash: 'h2',
+          kind: 'image',
+          createdAt: '2026-01-01T00:00:00.000Z'
+        })
+      )
+    ).toBe(false);
   });
 
   it('sees what a visitor gets: the site, a page, an image given another file', () => {
@@ -305,17 +399,40 @@ describe('laterWebsiteEdits', () => {
 
   it('sees a font added to the library, which the website’s styles offer whether or not anything uses it', () => {
     const s = base();
-    const font = { id: 'a_serif', name: 'Serif Bold', file: 'static/assets/serif-bold.woff2', mime: 'font/woff2', bytes: 3, hash: 'h4', kind: 'font', createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Serif', weight: '700', style: 'normal' } };
+    const font = {
+      id: 'a_serif',
+      name: 'Serif Bold',
+      file: 'static/assets/serif-bold.woff2',
+      mime: 'font/woff2',
+      bytes: 3,
+      hash: 'h4',
+      kind: 'font',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      font: { family: 'Serif', weight: '700', style: 'normal' }
+    };
     expect(laterWebsiteEdits(s, withAsset(s, 'a_serif', font))).toBe(true);
     expect(laterWebsiteEdits(withAsset(s, 'a_serif', font), s)).toBe(true);
   });
 
   it('reads a code component the same when its code comes back last, as it does from its files (#2137)', () => {
     const s = base();
-    const made = { schemaVersion: 1, id: 'cmp_hours', componentId: 'project.hours', kind: 'code', owner: 'project', name: 'Hours', source: '<p>9 to 5</p>', sourcePath: 'src/lib/siteorigin/custom/Hours.svelte', properties: [] } as unknown as ProjectState['components'][string];
+    const made = {
+      schemaVersion: 1,
+      id: 'cmp_hours',
+      componentId: 'project.hours',
+      kind: 'code',
+      owner: 'project',
+      name: 'Hours',
+      source: '<p>9 to 5</p>',
+      sourcePath: 'src/lib/siteorigin/custom/Hours.svelte',
+      properties: []
+    } as unknown as ProjectState['components'][string];
     const { source, ...rest } = made as unknown as Record<string, unknown>;
     const reloaded = { ...rest, source } as unknown as ProjectState['components'][string];
-    const withComponent = (c: ProjectState['components'][string]): ProjectState => ({ ...s, components: { ...s.components, cmp_hours: c } });
+    const withComponent = (c: ProjectState['components'][string]): ProjectState => ({
+      ...s,
+      components: { ...s.components, cmp_hours: c }
+    });
     expect(laterWebsiteEdits(withComponent(made), withComponent(reloaded))).toBe(false);
     expect(laterWebsiteEdits(withComponent(made), withComponent({ ...reloaded, source: '<p>9 to 6</p>' } as typeof made))).toBe(true);
   });
@@ -346,14 +463,18 @@ describe('laterWebsiteEdits', () => {
     expect(laterWebsiteEdits(s, drafted)).toBe(false);
     // The old address sent somewhere else is an edit visitors get.
     const home = s.site.homePageId;
-    expect(laterWebsiteEdits(s, { ...drafted, site: { ...drafted.site, redirects: [{ from: '/old-about/', pageId: home, custom: true }] } })).toBe(true);
+    expect(
+      laterWebsiteEdits(s, { ...drafted, site: { ...drafted.site, redirects: [{ from: '/old-about/', pageId: home, custom: true }] } })
+    ).toBe(true);
   });
 
   it('ignores a draft page edited, and sees one published', () => {
     const s = base();
     const about = Object.values(s.pages).find((p) => p.id !== s.site.homePageId)!;
     const drafted = { ...s, pages: { ...s.pages, [about.id]: { ...about, draft: true } } };
-    expect(laterWebsiteEdits(drafted, { ...drafted, pages: { ...drafted.pages, [about.id]: { ...drafted.pages[about.id], title: 'Later' } } })).toBe(false);
+    expect(
+      laterWebsiteEdits(drafted, { ...drafted, pages: { ...drafted.pages, [about.id]: { ...drafted.pages[about.id], title: 'Later' } } })
+    ).toBe(false);
     expect(laterWebsiteEdits(drafted, s)).toBe(true);
   });
 });
@@ -373,7 +494,11 @@ describe('API endpoints not exported yet (#3052)', () => {
 
     const made = await c.createEndpoint('/api/reservations', 'ts', opening);
     expect(made.ok, JSON.stringify(made)).toBe(true);
-    expect(c.snapshot()!.unexported).toMatchObject({ pages: [], entries: [], shared: [{ kind: 'endpoint', route: '/api/reservations', added: true }] });
+    expect(c.snapshot()!.unexported).toMatchObject({
+      pages: [],
+      entries: [],
+      shared: [{ kind: 'endpoint', route: '/api/reservations', added: true }]
+    });
 
     // Exported with it, nothing is missing; edited after, the endpoint is named as changed.
     const exported = await c.exportStatic('folder');
@@ -395,7 +520,9 @@ describe('API endpoints not exported yet (#3052)', () => {
     partOf(again, 'lifecycle').startRuntime = async () => undefined;
     controllers.push(again);
     expect((await again.trustAndOpen(dir)).ok).toBe(true);
-    await vi.waitFor(() => expect(again.snapshot()?.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations' }] }));
+    await vi.waitFor(() =>
+      expect(again.snapshot()?.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations' }] })
+    );
 
     // Put back as it was exported, nothing is missing; deleted, it is named as removed.
     const back = await again.readEndpoint(reservations, again.openingKey!);
@@ -403,7 +530,10 @@ describe('API endpoints not exported yet (#3052)', () => {
     expect((await again.saveEndpoint(reservations, read.text, back.hash, again.openingKey!)).ok).toBe(true);
     expect(again.snapshot()!.unexported).toBeNull();
     expect((await again.deleteEndpoint(reservations, read.hash, again.openingKey!)).ok).toBe(true);
-    expect(again.snapshot()!.unexported).toMatchObject({ pages: [], shared: [{ kind: 'endpoint', route: '/api/reservations', removed: true }] });
+    expect(again.snapshot()!.unexported).toMatchObject({
+      pages: [],
+      shared: [{ kind: 'endpoint', route: '/api/reservations', removed: true }]
+    });
   });
 
   it('sees an endpoint written outside the app', async () => {
@@ -415,7 +545,10 @@ describe('API endpoints not exported yet (#3052)', () => {
     writeFileSync(join(dir, reservations), handler('Open'));
     // The watch of src/routes tells of it; the editor coming to the front looks again too.
     c.windowFocused();
-    await vi.waitFor(() => expect(c.snapshot()!.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations', added: true }] }), { timeout: 5000 });
+    await vi.waitFor(
+      () => expect(c.snapshot()!.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations', added: true }] }),
+      { timeout: 5000 }
+    );
   });
 
   it('says nothing of an endpoint in a folder the export leaves out', async () => {
@@ -431,7 +564,10 @@ describe('API endpoints not exported yet (#3052)', () => {
     mkdirSync(join(dir, 'src/routes/api/hours'), { recursive: true });
     writeFileSync(join(dir, 'src/routes/api/hours/+server.ts'), handler('9 to 5'));
     c.windowFocused();
-    await vi.waitFor(() => expect(c.snapshot()!.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/hours', added: true }] }), { timeout: 5000 });
+    await vi.waitFor(
+      () => expect(c.snapshot()!.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/hours', added: true }] }),
+      { timeout: 5000 }
+    );
     expect(c.snapshot()!.unexported!.shared).toHaveLength(1);
   });
 
@@ -451,10 +587,16 @@ describe('API endpoints not exported yet (#3052)', () => {
 });
 
 describe('endpoint parts of a website print (#3052)', () => {
-  const print = (...files: Array<[string, string]>) => withEndpoints({}, endpointParts(files.map(([file, hash]) => ({ file, route: file.replace(/^src\/routes|\/\+server\.(ts|js)$/g, ''), hash }))));
+  const print = (...files: Array<[string, string]>) =>
+    withEndpoints(
+      {},
+      endpointParts(files.map(([file, hash]) => ({ file, route: file.replace(/^src\/routes|\/\+server\.(ts|js)$/g, ''), hash })))
+    );
 
   it('says a route whose file changed language as one endpoint changed, and one moved as removed and added', () => {
-    expect(unexportedChanges(print(['src/routes/api/a/+server.ts', 'h1']), print(['src/routes/api/a/+server.js', 'h1']))?.shared).toEqual([{ kind: 'endpoint', route: '/api/a' }]);
+    expect(unexportedChanges(print(['src/routes/api/a/+server.ts', 'h1']), print(['src/routes/api/a/+server.js', 'h1']))?.shared).toEqual([
+      { kind: 'endpoint', route: '/api/a' }
+    ]);
     expect(unexportedChanges(print(['src/routes/api/a/+server.ts', 'h1']), print(['src/routes/api/b/+server.ts', 'h1']))?.shared).toEqual([
       { kind: 'endpoint', route: '/api/a', removed: true },
       { kind: 'endpoint', route: '/api/b', added: true }
@@ -462,18 +604,21 @@ describe('endpoint parts of a website print (#3052)', () => {
     expect(unexportedChanges(print(['src/routes/api/a/+server.ts', 'h1']), print(['src/routes/api/a/+server.ts', 'h1']))).toBeNull();
   });
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reads endpoints as not known when a folder of them cannot be looked in', async () => {
-    const dir = temp('digests');
-    mkdirSync(join(dir, 'src/routes/api/a'), { recursive: true });
-    writeFileSync(join(dir, 'src/routes/api/a/+server.ts'), 'export const GET = () => new Response();');
-    expect(await endpointDigests(dir)).toEqual([{ file: 'src/routes/api/a/+server.ts', route: '/api/a', hash: expect.any(String) }]);
-    const { chmodSync } = await import('node:fs');
-    chmodSync(join(dir, 'src/routes/api'), 0o000);
-    try {
-      expect(await endpointDigests(dir)).toBeNull();
-    } finally {
-      chmodSync(join(dir, 'src/routes/api'), 0o755);
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'reads endpoints as not known when a folder of them cannot be looked in',
+    async () => {
+      const dir = temp('digests');
+      mkdirSync(join(dir, 'src/routes/api/a'), { recursive: true });
+      writeFileSync(join(dir, 'src/routes/api/a/+server.ts'), 'export const GET = () => new Response();');
+      expect(await endpointDigests(dir)).toEqual([{ file: 'src/routes/api/a/+server.ts', route: '/api/a', hash: expect.any(String) }]);
+      const { chmodSync } = await import('node:fs');
+      chmodSync(join(dir, 'src/routes/api'), 0o000);
+      try {
+        expect(await endpointDigests(dir)).toBeNull();
+      } finally {
+        chmodSync(join(dir, 'src/routes/api'), 0o755);
+      }
+      expect(await endpointDigests(temp('none'))).toEqual([]);
     }
-    expect(await endpointDigests(temp('none'))).toEqual([]);
-  });
+  );
 });

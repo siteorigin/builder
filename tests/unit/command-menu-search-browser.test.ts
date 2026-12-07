@@ -62,10 +62,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'command-menu-search', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'command-menu-search',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -78,7 +94,9 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 function withAccentedPages(state: ProjectState): ProjectState {
   const home = state.pages[state.site.homePageId];
   const add = (id: string, title: string, route: string, words?: string) => {
-    const nodes: ProjectState['pages'][string]['nodes'] = words ? { [`n_${id}`]: { id: `n_${id}`, kind: 'text', tag: 'p', rich: true, text: [{ type: 'p', spans: [{ text: words }] }] } } : {};
+    const nodes: ProjectState['pages'][string]['nodes'] = words
+      ? { [`n_${id}`]: { id: `n_${id}`, kind: 'text', tag: 'p', rich: true, text: [{ type: 'p', spans: [{ text: words }] }] } }
+      : {};
     state.pages[id] = { ...structuredClone(home), id, title, route, nodes, rootIds: Object.keys(nodes) };
     state.site.pageOrder.push(id);
   };
@@ -90,7 +108,16 @@ function withAccentedPages(state: ProjectState): ProjectState {
   return state;
 }
 
-type Seen = { modal: { kind: string; tab?: string; section?: string } | null; shareOpen: boolean; rightTab: string; dockOpen: boolean; workspace: string | null; group: string; section: string | null; focused: string | null };
+type Seen = {
+  modal: { kind: string; tab?: string; section?: string } | null;
+  shareOpen: boolean;
+  rightTab: string;
+  dockOpen: boolean;
+  workspace: string | null;
+  group: string;
+  section: string | null;
+  focused: string | null;
+};
 
 describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -108,7 +135,10 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
   }, 180_000);
@@ -146,8 +176,12 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     const app = page.getByRole('group', { name: 'App', exact: true });
     await app.waitFor();
     const rows = (await app.locator('[role="option"] .cmdk-label').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
-    expect(rows).toEqual(expect.arrayContaining(['New project…', 'Open project…', 'Keyboard shortcuts', 'App settings…', 'AI assistant settings…']));
-    const commands = (await page.getByRole('group', { name: 'Commands', exact: true }).locator('[role="option"] .cmdk-label').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
+    expect(rows).toEqual(
+      expect.arrayContaining(['New project…', 'Open project…', 'Keyboard shortcuts', 'App settings…', 'AI assistant settings…'])
+    );
+    const commands = (
+      await page.getByRole('group', { name: 'Commands', exact: true }).locator('[role="option"] .cmdk-label').allTextContents()
+    ).map((t) => t.replace(/\s+/g, ' ').trim());
     expect(commands).toEqual(expect.arrayContaining(['Version history…', 'Save version…']));
     for (const gone of ['Settings…', 'History…', 'Saved versions…']) expect(commands).not.toContain(gone);
     expect(errors).toEqual([]);
@@ -160,7 +194,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     await expect.poll(() => page.getByRole('heading', { name: 'Share a live session' }).isVisible()).toBe(true);
     // Still open frames later, and holding focus: closing the menu did not close it again.
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100))))');
-    expect((await page.evaluate('window.__store()') as Seen).shareOpen).toBe(true);
+    expect(((await page.evaluate('window.__store()')) as Seen).shareOpen).toBe(true);
     expect(await page.evaluate('!!document.querySelector(".share-popover")?.contains(document.activeElement)')).toBe(true);
     expect(errors).toEqual([]);
   });
@@ -171,26 +205,34 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(seen.workspace).toBe('site');
     expect(seen.group).toBe('redirects');
     // A redirect being written takes focus, else Add redirect.
-    await expect.poll(async () => (await page.evaluate('window.__store()')) as Seen).toMatchObject({ section: 'site-redirects', focused: 'site-redirects-add' });
+    await expect
+      .poll(async () => (await page.evaluate('window.__store()')) as Seen)
+      .toMatchObject({ section: 'site-redirects', focused: 'site-redirects-add' });
     expect(errors).toEqual([]);
   });
 
   // Site details' fields are in Site settings (#2894), each reached by its own name or the words people use for it.
-  it.each(['Site settings', 'Multilingual', 'Site name', 'Favicon', 'Public URL', 'Default search description'])('"%s" opens Site settings', async (query) => {
-    const seen = await pick(query);
-    expect(seen.modal).toBeNull();
-    expect(seen.workspace).toBe('site');
-    expect(errors).toEqual([]);
-  });
+  it.each(['Site settings', 'Multilingual', 'Site name', 'Favicon', 'Public URL', 'Default search description'])(
+    '"%s" opens Site settings',
+    async (query) => {
+      const seen = await pick(query);
+      expect(seen.modal).toBeNull();
+      expect(seen.workspace).toBe('site');
+      expect(errors).toEqual([]);
+    }
+  );
 
   // The brief, the handover note and the design lock are in Site settings' Project group (#2897): each row opens it,
   // and its field is focused there (site-settings-destinations-browser), in Content mode too.
-  it.each(['Project brief', 'AI working notes', 'Handover note', 'Lock design'])('"%s" opens Site settings for its field in the Project group', async (query) => {
-    const seen = await pick(query);
-    expect(seen.modal).toBeNull();
-    expect(seen.workspace).toBe('site');
-    expect(errors).toEqual([]);
-  });
+  it.each(['Project brief', 'AI working notes', 'Handover note', 'Lock design'])(
+    '"%s" opens Site settings for its field in the Project group',
+    async (query) => {
+      const seen = await pick(query);
+      expect(seen.modal).toBeNull();
+      expect(seen.workspace).toBe('site');
+      expect(errors).toEqual([]);
+    }
+  );
 
   // Each of the twelve sections is in Site settings (#2896), in the group that holds it.
   it.each([
@@ -232,9 +274,12 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect((await pick(query)).modal).toEqual({ kind: 'settings' });
   });
 
-  it.each(['Keybindings', 'Keyboard shortcuts', 'Cheat sheet'])('"%s" opens Settings on the keyboard shortcuts reference (#2267)', async (query) => {
-    expect((await pick(query)).modal).toEqual({ kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' });
-  });
+  it.each(['Keybindings', 'Keyboard shortcuts', 'Cheat sheet'])(
+    '"%s" opens Settings on the keyboard shortcuts reference (#2267)',
+    async (query) => {
+      expect((await pick(query)).modal).toEqual({ kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' });
+    }
+  );
 
   it('"OpenAI" opens Settings at the AI tab', async () => {
     expect((await pick('OpenAI')).modal).toEqual({ kind: 'settings', tab: 'ai' });
@@ -269,7 +314,9 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
   it('Export opened as usual keeps Client review pages folded', async () => {
     await page.evaluate('window.__reopen()');
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('publish or export');
-    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Publish or export your website');
+    await expect
+      .poll(() => page.locator('[role="option"][aria-selected="true"]').textContent())
+      .toContain('Publish or export your website');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.locator('.client-review-toggle').getAttribute('aria-expanded')).toBe('false');
     expect(errors).toEqual([]);
@@ -279,7 +326,11 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     await page.evaluate('window.__reopen()');
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('zurich');
     const options = page.locator('[role="option"]');
-    await expect.poll(() => options.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Zürich office'), expect.stringContaining('Lunch at the Café Terrace in Zürich')]));
+    await expect
+      .poll(() => options.allTextContents())
+      .toEqual(
+        expect.arrayContaining([expect.stringContaining('Zürich office'), expect.stringContaining('Lunch at the Café Terrace in Zürich')])
+      );
     await expect.poll(() => page.locator('[role="option"] mark').allTextContents()).toContain('Zürich');
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('cafe terrace');
     await expect.poll(() => options.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Café Terrace')]));

@@ -69,7 +69,10 @@ function liveTarget(form) {
   const to = formAttr(form, 'action') && !isNetlify(form) ? targetOf(formAttr(form, 'action')) : '';
   if (!to) return '';
   const u = new URL(to);
-  return u.origin !== location.origin || (Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && u.pathname.startsWith('/api/')) ? to : '';
+  return u.origin !== location.origin ||
+    (Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && u.pathname.startsWith('/api/'))
+    ? to
+    : '';
 }
 
 function hash(text) {
@@ -148,7 +151,14 @@ export function installForms() {
     reply('sending');
     return nativeFetch.call(window, input, init).then(
       // A reply the page may not read (an opaque one) says nothing about whether the message arrived.
-      (response) => (reply(!response.status ? 'unreadable' : response.ok ? 'sent' : 'refused', response.status, response.redirected ? targetOf(response.url) : ''), response),
+      (response) => (
+        reply(
+          !response.status ? 'unreadable' : response.ok ? 'sent' : 'refused',
+          response.status,
+          response.redirected ? targetOf(response.url) : ''
+        ),
+        response
+      ),
       (error) => {
         reply('unreadable');
         throw error;
@@ -209,7 +219,12 @@ export function installForms() {
       reply('sending');
       this.addEventListener(
         'loadend',
-        () => reply(!target.status ? 'unreadable' : target.status < 400 ? 'sent' : 'refused', target.status, target.responseURL && targetOf(target.responseURL) !== test.target ? targetOf(target.responseURL) : ''),
+        () =>
+          reply(
+            !target.status ? 'unreadable' : target.status < 400 ? 'sent' : 'refused',
+            target.status,
+            target.responseURL && targetOf(target.responseURL) !== test.target ? targetOf(target.responseURL) : ''
+          ),
         { once: true }
       );
       return xhrSend.call(this, body);
@@ -250,7 +265,14 @@ export function answersOf(form) {
 const UNREADABLE = Symbol('unreadable');
 /** Whether a request carries any of a submission's answers, in its query or its body. */
 function carriesAnswers(submit, url, body) {
-  if (body === UNREADABLE || body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body) || body instanceof ReadableStream) return true;
+  if (
+    body === UNREADABLE ||
+    body instanceof Blob ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body) ||
+    body instanceof ReadableStream
+  )
+    return true;
   const decode = (text) => {
     try {
       return decodeURIComponent(text.replace(/\+/g, ' '));
@@ -267,7 +289,8 @@ function carriesAnswers(submit, url, body) {
     // Not an address: nothing in it.
   }
   if (typeof body === 'string') text += '\n' + body + '\n' + decode(body);
-  else if (body instanceof URLSearchParams || body instanceof FormData) for (const v of body.values()) if (typeof v === 'string') text += '\n' + v;
+  else if (body instanceof URLSearchParams || body instanceof FormData)
+    for (const v of body.values()) if (typeof v === 'string') text += '\n' + v;
   return submit.answers.some((a) => text.includes(a));
 }
 
@@ -291,7 +314,8 @@ function sendingForm(url, method, body, beacon = false) {
   const recent = bridge.lastSubmit && Date.now() - bridge.lastSubmit.at < SUBMIT_WINDOW ? bridge.lastSubmit : null;
   // A beacon has no reply for the page to read, and one from a form is still dropped.
   if (write && !beacon && bridge.mode === 'preview' && ownApi(to) && (!window.__siteoriginPreview || bridge.canvasFrame)) {
-    const declares = (form) => postsForm(form) && Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && postsTo(form) === to;
+    const declares = (form) =>
+      postsForm(form) && Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && postsTo(form) === to;
     if (recent) return declares(recent.form) ? recent.form : null;
     // With no submission just made, a theme form that sends there still owns the send (its code may have waited).
     return formsOnPage().find(declares) ?? null;
@@ -308,13 +332,29 @@ function sendingForm(url, method, body, beacon = false) {
 /** The confirmed live test this send is, or null: the form and the whole address must be the ones confirmed. */
 function liveFor(form, url) {
   const test = bridge.liveTest;
-  return bridge.mode === 'preview' && test && test.form === form && test.submitted && !test.void && !test.sent && targetOf(url) === test.target ? test : null;
+  return bridge.mode === 'preview' &&
+    test &&
+    test.form === form &&
+    test.submitted &&
+    !test.void &&
+    !test.sent &&
+    targetOf(url) === test.target
+    ? test
+    : null;
 }
 /** Reports on a live test, with where it went and, when the service passed it on, where it ended up. */
 function liveReply(test) {
   test.sent = true;
   return (result, status, redirected) =>
-    send('formResult', { id: test.id, requestId: test.requestId, kind: 'live', result, destination: test.target, ...(status ? { status } : {}), ...(redirected ? { redirected } : {}) });
+    send('formResult', {
+      id: test.id,
+      requestId: test.requestId,
+      kind: 'live',
+      result,
+      destination: test.target,
+      ...(status ? { status } : {}),
+      ...(redirected ? { redirected } : {})
+    });
 }
 
 /** A practice send's reports, while they still describe the page shown. */
@@ -336,7 +376,12 @@ function practise(form, signal) {
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
       report(result);
-      resolve(new Response(JSON.stringify({ ok: result === 'success' }), { status: result === 'success' ? 200 : 503, headers: { 'Content-Type': 'application/json' } }));
+      resolve(
+        new Response(JSON.stringify({ ok: result === 'success' }), {
+          status: result === 'success' ? 200 : 503,
+          headers: { 'Content-Type': 'application/json' }
+        })
+      );
     }, PRACTICE_DELAY);
     signal?.addEventListener('abort', onAbort, { once: true });
   });

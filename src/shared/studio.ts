@@ -100,7 +100,13 @@ export function studioPropSchemas(def: ComponentDefinition): Array<[string, Stud
   const out: Array<[string, StudioPropSchema]> = [];
   for (const [name, schema] of Object.entries(def.properties)) {
     if (!schema || typeof schema !== 'object') continue;
-    if (schema.type === 'boolean' || schema.type === 'number' || schema.type === 'string' || (schema.type === 'enum' && Array.isArray(schema.options) && schema.options.length > 0)) out.push([name, schema]);
+    if (
+      schema.type === 'boolean' ||
+      schema.type === 'number' ||
+      schema.type === 'string' ||
+      (schema.type === 'enum' && Array.isArray(schema.options) && schema.options.length > 0)
+    )
+      out.push([name, schema]);
   }
   return out;
 }
@@ -115,7 +121,12 @@ export function studioChoices(state: ProjectState, def: ComponentDefinition, vie
   // A placement's content is shown as it is saved, so no property values are offered over it.
   if (!view.placement && studioPropSchemas(def).length) out.push('its properties');
   // As the Sample select is offered: a sample that changes some field, the one being shown, or a placement.
-  if (view.sample !== 'defaults' || STUDIO_SAMPLES.some((o) => o.value !== 'defaults' && sampleChanges(def, o.value)) || instancesOf(state, def.id).length) out.push('sample content');
+  if (
+    view.sample !== 'defaults' ||
+    STUDIO_SAMPLES.some((o) => o.value !== 'defaults' && sampleChanges(def, o.value)) ||
+    instancesOf(state, def.id).length
+  )
+    out.push('sample content');
   return out;
 }
 
@@ -127,7 +138,12 @@ export function studioPropFits(schema: StudioPropSchema, v: unknown): v is Studi
     case 'enum':
       return typeof v === 'string' && schema.options.some((o) => o.value === v) && !(schema.required && isEmptyPropValue(schema, v));
     case 'number':
-      return typeof v === 'number' && Number.isFinite(v) && (schema.min === undefined || v >= schema.min) && (schema.max === undefined || v <= schema.max);
+      return (
+        typeof v === 'number' &&
+        Number.isFinite(v) &&
+        (schema.min === undefined || v >= schema.min) &&
+        (schema.max === undefined || v <= schema.max)
+      );
     case 'string':
       if (typeof v !== 'string' || v.length > (schema.maxLength ?? DEFAULT_TEXT_MAX) || (!schema.multiline && /\n/.test(v))) return false;
       if (schema.required && isEmptyPropValue(schema, v)) return false;
@@ -136,7 +152,12 @@ export function studioPropFits(schema: StudioPropSchema, v: unknown): v is Studi
 }
 
 /** What the sample content fills a property with, else its starting value: what the preview shows with nothing tried. */
-export function studioPropBase(def: ComponentDefinition, view: StudioView, name: string, sample = view.placement ? undefined : studioSampleProps(def, view.sample)): unknown {
+export function studioPropBase(
+  def: ComponentDefinition,
+  view: StudioView,
+  name: string,
+  sample = view.placement ? undefined : studioSampleProps(def, view.sample)
+): unknown {
   return sample && Object.hasOwn(sample, name) ? sample[name] : (def.properties[name] as { default?: unknown } | undefined)?.default;
 }
 
@@ -162,7 +183,8 @@ export function studioProps(def: ComponentDefinition, view: StudioView): Record<
 export function previewedState(def: ComponentDefinition, view: StudioView | undefined): Pick<ComponentDefinition, 'state'> {
   if (!view || !def.state) return def;
   const state = { ...def.state };
-  for (const [name, value] of Object.entries(studioStates(def, view))) if (state[name].initial !== value) state[name] = { ...state[name], initial: value } as (typeof state)[string];
+  for (const [name, value] of Object.entries(studioStates(def, view)))
+    if (state[name].initial !== value) state[name] = { ...state[name], initial: value } as (typeof state)[string];
   return { state };
 }
 
@@ -218,11 +240,16 @@ export function studioContentValue(view: StudioView, placements: readonly Studio
  * otherwise still be shown), and a placement is shown over the starting content. Null for a value the select no
  * longer offers.
  */
-export function studioContentChoice(value: string, placements: readonly StudioPlacement[]): Pick<StudioView, 'sample' | 'placement' | 'props'> | null {
+export function studioContentChoice(
+  value: string,
+  placements: readonly StudioPlacement[]
+): Pick<StudioView, 'sample' | 'placement' | 'props'> | null {
   if (isStudioSample(value)) return { sample: value, placement: undefined };
   const p = placements.find((o) => placementOption(o) === value);
   // A placement's content is shown as it is saved, so the property values being tried go with the choice.
-  return p ? { sample: 'defaults', placement: { owner: { kind: p.owner.kind, id: p.owner.id }, nodeId: p.nodeId }, props: undefined } : null;
+  return p
+    ? { sample: 'defaults', placement: { owner: { kind: p.owner.kind, id: p.owner.id }, nodeId: p.nodeId }, props: undefined }
+    : null;
 }
 
 /** The chosen placement's own content, while it is still a placement of `def`; null once it is not (or with none chosen). */
@@ -234,18 +261,30 @@ function chosenContent(state: ProjectState | undefined, def: ComponentDefinition
  * The content the studio fills the component with, as far as it differs from the starting content: the chosen
  * placement's own while it exists (a placement gone since shows the starting content), else the sample's.
  */
-export function studioContent(state: ProjectState | undefined, def: ComponentDefinition, view: StudioView): Record<string, unknown> | undefined {
+export function studioContent(
+  state: ProjectState | undefined,
+  def: ComponentDefinition,
+  view: StudioView
+): Record<string, unknown> | undefined {
   if (!view.placement) return withTried(studioSampleProps(def, view.sample), studioProps(def, view));
   const own = chosenContent(state, def, view);
   if (!own || !state) return undefined;
   // A list connected to a collection, or one that fills itself (a list of posts), holds the rows the
   // preview shows where it is placed, not the ones saved: those are worked out as the page works them out.
-  const computed = Object.entries(def.properties).filter(([name, schema]) => schema.type === 'list' && (schema.feed || (own.listSources && Object.hasOwn(own.listSources, name))));
+  const computed = Object.entries(def.properties).filter(
+    ([name, schema]) => schema.type === 'list' && (schema.feed || (own.listSources && Object.hasOwn(own.listSources, name)))
+  );
   if (!computed.length) return own.props;
   // Only those lists are worked out (the rest keep their starting values here), so a hand-damaged row elsewhere
   // never reaches the resolver; one it still cannot read leaves the saved rows.
   const props = Object.fromEntries(computed.flatMap(([name]) => (Object.hasOwn(own.props, name) ? [[name, own.props[name]]] : [])));
-  const node = { id: '', kind: 'instance' as const, definitionId: def.id, props, ...(own.listSources ? { listSources: own.listSources } : {}) };
+  const node = {
+    id: '',
+    kind: 'instance' as const,
+    definitionId: def.id,
+    props,
+    ...(own.listSources ? { listSources: own.listSources } : {})
+  };
   try {
     const resolved = resolveInstanceProps({ ...def, properties: Object.fromEntries(computed) }, node, { state });
     return { ...own.props, ...Object.fromEntries(computed.map(([name]) => [name, resolved[name]])) };
@@ -255,7 +294,10 @@ export function studioContent(state: ProjectState | undefined, def: ComponentDef
 }
 
 /** Sample content with the property values being tried over it; undefined when neither sets anything. */
-function withTried(sample: Record<string, unknown> | undefined, tried: Record<string, StudioPropValue>): Record<string, unknown> | undefined {
+function withTried(
+  sample: Record<string, unknown> | undefined,
+  tried: Record<string, StudioPropValue>
+): Record<string, unknown> | undefined {
   return Object.keys(tried).length ? { ...sample, ...tried } : sample;
 }
 
@@ -268,11 +310,21 @@ export function studioSpec(def: ComponentDefinition, view: StudioView, styled?: 
   const states = Object.fromEntries(Object.entries(studioStates(def, view)).filter(([name, v]) => declaredState(def, name)?.initial !== v));
   // A placement's content is read by the preview from the project as it is saved, so the request only names it; one
   // gone since is the plain request for the starting content.
-  const placed = view.placement && chosenContent(state, def, view) ? { placement: { owner: { kind: view.placement.owner.kind, id: view.placement.owner.id }, nodeId: view.placement.nodeId } } : null;
+  const placed =
+    view.placement && chosenContent(state, def, view)
+      ? { placement: { owner: { kind: view.placement.owner.kind, id: view.placement.owner.id }, nodeId: view.placement.nodeId } }
+      : null;
   const props = placed || view.placement ? undefined : withTried(studioSampleProps(def, view.sample), studioProps(def, view));
   // The right-to-left table is shown on a page that reads that way, so its columns and alignment turn too.
   const dir = !view.placement && view.sample === 'rtl' && sampleChanges(def, 'rtl') ? { dir: 'rtl' as const } : null;
-  return { definitionId: def.id, ...(Object.keys(variants).length ? { variants } : {}), ...(props ? { props } : {}), ...(placed ?? {}), ...(Object.keys(states).length ? { states } : {}), ...dir };
+  return {
+    definitionId: def.id,
+    ...(Object.keys(variants).length ? { variants } : {}),
+    ...(props ? { props } : {}),
+    ...(placed ?? {}),
+    ...(Object.keys(states).length ? { states } : {}),
+    ...dir
+  };
 }
 
 /** The most frames the board shows at once; the options past it are counted, not shown. */
@@ -312,7 +364,12 @@ export function studioBoard(def: ComponentDefinition, view: StudioView, styled?:
     option,
     label: a.options[option]?.label || option,
     current: option === shown,
-    spec: studioSpec(def, { ...view, variants: { ...view.variants, [axis]: option } }, styled && styled.axis === axis ? null : styled, state)
+    spec: studioSpec(
+      def,
+      { ...view, variants: { ...view.variants, [axis]: option } },
+      styled && styled.axis === axis ? null : styled,
+      state
+    )
   }));
   return { axis, label: a.label || axis, frames, hidden: options.length - frames.length };
 }

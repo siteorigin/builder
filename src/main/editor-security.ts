@@ -27,7 +27,10 @@ export function editorPermissionAllowed(permission: string, asker: PermissionAsk
 }
 
 /** Deny every permission request and check but editorPermissionAllowed's, and every download, in the editor's session. */
-export function hardenEditorSession(ses: Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler' | 'on'>, isEditor: (url: string) => boolean): void {
+export function hardenEditorSession(
+  ses: Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler' | 'on'>,
+  isEditor: (url: string) => boolean
+): void {
   ses.setPermissionRequestHandler((_wc, permission, done, details) => done(editorPermissionAllowed(permission, details, isEditor)));
   ses.setPermissionCheckHandler((_wc, permission, _origin, details) => editorPermissionAllowed(permission, details, isEditor));
   ses.on('will-download', (e) => e.preventDefault());

@@ -6,9 +6,31 @@ import { randomBytes } from 'node:crypto';
 
 /** Each host the live check can publish to: where its token is read from, and the kind of target each way of publishing takes. */
 export const LIVE_HOSTS = [
-  { provider: 'cloudflare', label: 'Cloudflare', tokenVar: 'SITEORIGIN_LIVE_CLOUDFLARE_TOKEN', accountVar: 'SITEORIGIN_LIVE_CLOUDFLARE_ACCOUNT', kinds: { static: 'pages', full: 'worker' }, signInVar: 'SITEORIGIN_LIVE_CLOUDFLARE_SIGNIN', authorizeUrl: 'https://dash.cloudflare.com/oauth2/auth' },
-  { provider: 'netlify', label: 'Netlify', tokenVar: 'SITEORIGIN_LIVE_NETLIFY_TOKEN', accountVar: 'SITEORIGIN_LIVE_NETLIFY_ACCOUNT', kinds: { static: 'site', full: 'site' }, signInVar: 'SITEORIGIN_LIVE_NETLIFY_SIGNIN', authorizeUrl: 'https://app.netlify.com/authorize' },
-  { provider: 'vercel', label: 'Vercel', tokenVar: 'SITEORIGIN_LIVE_VERCEL_TOKEN', accountVar: 'SITEORIGIN_LIVE_VERCEL_ACCOUNT', kinds: { static: 'site', full: 'site' } }
+  {
+    provider: 'cloudflare',
+    label: 'Cloudflare',
+    tokenVar: 'SITEORIGIN_LIVE_CLOUDFLARE_TOKEN',
+    accountVar: 'SITEORIGIN_LIVE_CLOUDFLARE_ACCOUNT',
+    kinds: { static: 'pages', full: 'worker' },
+    signInVar: 'SITEORIGIN_LIVE_CLOUDFLARE_SIGNIN',
+    authorizeUrl: 'https://dash.cloudflare.com/oauth2/auth'
+  },
+  {
+    provider: 'netlify',
+    label: 'Netlify',
+    tokenVar: 'SITEORIGIN_LIVE_NETLIFY_TOKEN',
+    accountVar: 'SITEORIGIN_LIVE_NETLIFY_ACCOUNT',
+    kinds: { static: 'site', full: 'site' },
+    signInVar: 'SITEORIGIN_LIVE_NETLIFY_SIGNIN',
+    authorizeUrl: 'https://app.netlify.com/authorize'
+  },
+  {
+    provider: 'vercel',
+    label: 'Vercel',
+    tokenVar: 'SITEORIGIN_LIVE_VERCEL_TOKEN',
+    accountVar: 'SITEORIGIN_LIVE_VERCEL_ACCOUNT',
+    kinds: { static: 'site', full: 'site' }
+  }
 ];
 
 /** Every token variable, so the app the check launches is given none of them. */
@@ -33,7 +55,10 @@ export const signsIn = (host, env) => !!host.signInVar && env[host.signInVar] ==
  * What a deletion's `result` means for a target that was made. `gone` is taken at its word unless the app made it with a
  * Netlify sign-in and the token deletes it: Netlify may answer 404 to a token that is merely not allowed that site.
  */
-export const confirmedResult = (provider, signedIn, result) => (provider === 'netlify' && signedIn && result === 'gone' ? 'not found with the cleanup token: check at the host that it is deleted' : result);
+export const confirmedResult = (provider, signedIn, result) =>
+  provider === 'netlify' && signedIn && result === 'gone'
+    ? 'not found with the cleanup token: check at the host that it is deleted'
+    : result;
 
 /**
  * A new target's name: lower-case letters, digits and hyphens, starting and ending with one of the first two, and at
@@ -54,7 +79,9 @@ export function redactor(secrets) {
     const encoded = encodeURIComponent(s);
     return [s, encoded, encoded.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()), JSON.stringify(s).slice(1, -1)];
   };
-  const all = [...new Set(secrets.filter((s) => typeof s === 'string' && s.length >= 4).flatMap(forms))].sort((a, b) => b.length - a.length);
+  const all = [...new Set(secrets.filter((s) => typeof s === 'string' && s.length >= 4).flatMap(forms))].sort(
+    (a, b) => b.length - a.length
+  );
   return (text) => {
     let out = String(text);
     for (const s of all) out = out.split(s).join('[token]');
@@ -108,7 +135,11 @@ const discard = (res) => void res.body?.cancel().catch(() => undefined);
  */
 export async function vercelScope(token, accountId, get = fetch) {
   if (accountId.startsWith('team_')) return `?teamId=${encodeURIComponent(accountId)}`;
-  const res = await get(`${API.vercel}/v2/user`, { headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await get(`${API.vercel}/v2/user`, {
+    headers: { authorization: `Bearer ${token}` },
+    redirect: 'error',
+    signal: AbortSignal.timeout(TIMEOUT_MS)
+  });
   if (!res.ok) {
     discard(res);
     throw new Error(`HTTP ${res.status} for the token's user`);
@@ -169,7 +200,11 @@ async function envelope(res) {
  */
 export async function netlifyReaches(token, accountId, get = fetch) {
   try {
-    const res = await get(`${API.netlify}/accounts`, { headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await get(`${API.netlify}/accounts`, {
+      headers: { authorization: `Bearer ${token}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    });
     if (!res.ok) {
       discard(res);
       return false;
@@ -188,14 +223,24 @@ export async function netlifyReaches(token, accountId, get = fetch) {
 export async function deleteTarget(target, token, get = fetch) {
   try {
     const query = target.provider === 'vercel' ? await vercelScope(token, target.accountId, get) : '';
-    const res = await get(deleteUrl(target, query), { method: 'DELETE', headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await get(deleteUrl(target, query), {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${token}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    });
     if (target.provider === 'cloudflare') {
       // A Worker's deletion may answer with no body; anything else says success in its whole envelope.
       if (res.ok) {
         const said = await envelope(res);
-        return said.success || (said.empty && target.kind === 'worker') ? { result: 'deleted' } : { result: 'failed', answer: `HTTP ${res.status} without success` };
+        return said.success || (said.empty && target.kind === 'worker')
+          ? { result: 'deleted' }
+          : { result: 'failed', answer: `HTTP ${res.status} without success` };
       }
-      if (res.status === 404) return (await envelope(res)).codes.some((c) => CLOUDFLARE_MISSING[target.kind]?.has(c)) ? { result: 'gone' } : { result: 'failed', answer: 'HTTP 404' };
+      if (res.status === 404)
+        return (await envelope(res)).codes.some((c) => CLOUDFLARE_MISSING[target.kind]?.has(c))
+          ? { result: 'gone' }
+          : { result: 'failed', answer: 'HTTP 404' };
       discard(res);
       return { result: 'failed', answer: `HTTP ${res.status}` };
     }
@@ -242,7 +287,7 @@ function sameOrigin(location, asked) {
 async function visit(url, get, signal, accept) {
   const ask = async (u) => {
     const res = await get(u, { redirect: 'manual', headers: { accept, 'cache-control': 'no-cache' }, signal });
-    if (REDIRECTS.has(res.status)) return discard(res), { res, body: '', url: u };
+    if (REDIRECTS.has(res.status)) return (discard(res), { res, body: '', url: u });
     const { text, complete } = await readCapped(res);
     return { res, body: text, complete, url: u };
   };
@@ -250,31 +295,60 @@ async function visit(url, get, signal, accept) {
   if (!REDIRECTS.has(first.res.status)) return first;
   const asked = new URL(url);
   const to = sameOrigin(first.res.headers.get('location'), url);
-  if (to && to.pathname !== asked.pathname && trimSlash(to.pathname) === trimSlash(asked.pathname) && to.search === asked.search && !to.hash) return ask(to.href);
+  if (
+    to &&
+    to.pathname !== asked.pathname &&
+    trimSlash(to.pathname) === trimSlash(asked.pathname) &&
+    to.search === asked.search &&
+    !to.hash
+  )
+    return ask(to.href);
   return first;
 }
 
 /** Each check's reading of an answer: `ok`, or what the host answered instead (a fixed description, never its body). */
 export const verdicts = {
   /** A page: HTTP 200 with HTML that has `marker` in it. */
-  page: (marker) => ({ res, body }) => (res.status !== 200 ? (REDIRECTS.has(res.status) ? `HTTP ${res.status} (a redirect)` : `HTTP ${res.status}`) : !html(res) ? 'HTTP 200 without a page' : !body.includes(marker) ? 'a page without its marker' : 'ok'),
+  page:
+    (marker) =>
+    ({ res, body }) =>
+      res.status !== 200
+        ? REDIRECTS.has(res.status)
+          ? `HTTP ${res.status} (a redirect)`
+          : `HTTP ${res.status}`
+        : !html(res)
+          ? 'HTTP 200 without a page'
+          : !body.includes(marker)
+            ? 'a page without its marker'
+            : 'ok',
   /** The site's own not-found page: HTTP 404 with HTML that has `marker` (its heading) in it. */
-  notFound: (marker) => ({ res, body }) => (res.status !== 404 ? `HTTP ${res.status}` : !html(res) ? 'HTTP 404 without a page' : !body.includes(marker) ? "the host's own not-found page" : 'ok'),
+  notFound:
+    (marker) =>
+    ({ res, body }) =>
+      res.status !== 404
+        ? `HTTP ${res.status}`
+        : !html(res)
+          ? 'HTTP 404 without a page'
+          : !body.includes(marker)
+            ? "the host's own not-found page"
+            : 'ok',
   /** JSON whose `value` is `value`; `seen` is given the JSON that passed. */
-  endpoint: (value, seen = () => {}) => ({ res, body, complete }) => {
-    if (res.status !== 200) return `HTTP ${res.status}`;
-    if (!json(res)) return 'HTTP 200 without JSON';
-    let parsed;
-    try {
-      if (complete === false) throw new Error('cut off');
-      parsed = JSON.parse(body);
-    } catch {
-      return 'an answer that is not JSON';
+  endpoint:
+    (value, seen = () => {}) =>
+    ({ res, body, complete }) => {
+      if (res.status !== 200) return `HTTP ${res.status}`;
+      if (!json(res)) return 'HTTP 200 without JSON';
+      let parsed;
+      try {
+        if (complete === false) throw new Error('cut off');
+        parsed = JSON.parse(body);
+      } catch {
+        return 'an answer that is not JSON';
+      }
+      if (parsed?.value !== value) return 'an answer without the variable';
+      seen(parsed);
+      return 'ok';
     }
-    if (parsed?.value !== value) return 'an answer without the variable';
-    seen(parsed);
-    return 'ok';
-  }
 };
 
 /** A permanent redirect (301 or 308) on the same origin to `to`, which answers with a page that has `marker` in it. */
@@ -341,15 +415,17 @@ const says = (got, value) => {
  * `notPage`, one that is no HTML page (a host may answer a missing file with a page). What is wrong is said by the
  * headers' names alone, never their values.
  */
-const headersVerdict = (noindex, notPage = false) => ({ res }) => {
-  if (res.status !== 200) return `HTTP ${res.status}`;
-  if (notPage && html(res)) return 'HTTP 200 with a page';
-  const wrong = BASELINE_HEADERS.filter(([name, value]) => !says(res.headers.get(name), value)).map(([name]) => name);
-  // A host may join the same header from two of its rules: "noindex, noindex" still says it.
-  const robots = (res.headers.get('x-robots-tag') ?? '').split(',').map((v) => v.trim().toLowerCase());
-  if (noindex && !robots.includes('noindex')) wrong.push('X-Robots-Tag');
-  return wrong.length ? `without ${wrong.join(', ')}` : 'ok';
-};
+const headersVerdict =
+  (noindex, notPage = false) =>
+  ({ res }) => {
+    if (res.status !== 200) return `HTTP ${res.status}`;
+    if (notPage && html(res)) return 'HTTP 200 with a page';
+    const wrong = BASELINE_HEADERS.filter(([name, value]) => !says(res.headers.get(name), value)).map(([name]) => name);
+    // A host may join the same header from two of its rules: "noindex, noindex" still says it.
+    const robots = (res.headers.get('x-robots-tag') ?? '').split(',').map((v) => v.trim().toLowerCase());
+    if (noindex && !robots.includes('noindex')) wrong.push('X-Robots-Tag');
+    return wrong.length ? `without ${wrong.join(', ')}` : 'ok';
+  };
 
 /** A Node.js version as process.versions.node has it, or null: nothing else an endpoint says is kept. */
 const nodeVersion = (v) => (typeof v === 'string' && /^v?\d{1,3}\.\d{1,4}\.\d{1,4}$/.test(v) ? v.replace(/^v/, '') : null);
@@ -363,7 +439,11 @@ const nodeVersion = (v) => (typeof v === 'string' && /^v?\d{1,3}\.\d{1,4}\.\d{1,
  * `headers.noindex` (#2956). One time budget covers every check, since a new deployment is reachable a moment after the
  * host confirms it.
  */
-export async function checkLive(base, expect, { fetch: get = fetch, budgetMs = PROBE.budgetMs, attemptMs = PROBE.attemptMs, backoffMs = PROBE.backoffMs } = {}) {
+export async function checkLive(
+  base,
+  expect,
+  { fetch: get = fetch, budgetMs = PROBE.budgetMs, attemptMs = PROBE.attemptMs, backoffMs = PROBE.backoffMs } = {}
+) {
   const origin = new URL(base).origin;
   const deadline = Date.now() + budgetMs;
   const checks = [];
@@ -373,10 +453,20 @@ export async function checkLive(base, expect, { fetch: get = fetch, budgetMs = P
   await run('page', '/', page('/', 'text/html', verdicts.page(expect.pageMarker)));
   const missing = `/siteorigin-live-${randomBytes(6).toString('hex')}/`;
   await run('not-found', missing, page(missing, 'text/html', verdicts.notFound(expect.notFoundMarker)));
-  await run('redirect', expect.redirect.from, (signal) => redirectVerdict(origin + expect.redirect.from, expect.redirect.to, expect.redirect.marker, get, signal));
+  await run('redirect', expect.redirect.from, (signal) =>
+    redirectVerdict(origin + expect.redirect.from, expect.redirect.to, expect.redirect.marker, get, signal)
+  );
   if (expect.endpoint) {
     let answer = null;
-    await run('endpoint', expect.endpoint.path, page(expect.endpoint.path, 'application/json', verdicts.endpoint(expect.endpoint.value, (j) => (answer = j))));
+    await run(
+      'endpoint',
+      expect.endpoint.path,
+      page(
+        expect.endpoint.path,
+        'application/json',
+        verdicts.endpoint(expect.endpoint.value, (j) => (answer = j))
+      )
+    );
     const node = nodeVersion(answer?.node);
     if (node) checks.at(-1).node = node;
   }
@@ -384,7 +474,8 @@ export async function checkLive(base, expect, { fetch: get = fetch, budgetMs = P
   if (expect.headers) {
     const paths = [...(expect.headers.served === false ? [] : ['/', SERVED_FILE]), ...(expect.endpoint ? [expect.endpoint.path] : [])];
     // Each asked for as its own check asks for it: the page as HTML, the manifest as itself, the endpoint as JSON.
-    const accept = (path) => (path === '/' ? 'text/html' : path === SERVED_FILE ? 'application/manifest+json, application/json' : 'application/json');
+    const accept = (path) =>
+      path === '/' ? 'text/html' : path === SERVED_FILE ? 'application/manifest+json, application/json' : 'application/json';
     for (const path of paths) await run('headers', path, page(path, accept(path), headersVerdict(!!expect.headers.noindex, path !== '/')));
   }
   return checks;

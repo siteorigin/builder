@@ -16,7 +16,15 @@ import { EngineError } from '@engine/tree';
 import { packsGeneration } from '@catalogue/index';
 import type { FormRoutingGrant } from '@engine/form-routing';
 import type { FormRoutingGrants } from './form-routing-grants';
-import { adviceValidation, blocksSaving, coreValidation, type CoreValidation, type Diagnostic, introducedDiagnostics, joinValidation } from '@pipeline/validate';
+import {
+  adviceValidation,
+  blocksSaving,
+  coreValidation,
+  type CoreValidation,
+  type Diagnostic,
+  introducedDiagnostics,
+  joinValidation
+} from '@pipeline/validate';
 import { withoutKeptSamples } from '@pipeline/sample-content';
 import { contentModeOn } from '@pipeline/content-mode';
 import { findMissingAssetFiles } from './asset-files';
@@ -50,16 +58,50 @@ export interface CommandsHost {
   readonly activeRun: ActiveRunInfo | null;
   assetCheck: number;
   assetLook: Promise<boolean>;
-  checksOf: (state: ProjectState) => { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates };
+  checksOf: (state: ProjectState) => {
+    core?: CoreValidation;
+    diagnostics?: Diagnostic[];
+    saving?: Diagnostic[];
+    usages?: Record<string, number>;
+    updates?: ThemeUpdates;
+  };
   clipboards: Clipboard[];
   coreOf: (state: ProjectState) => CoreValidation;
-  readonly derived: WeakMap<ProjectState, { packs: number; core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }>;
+  readonly derived: WeakMap<
+    ProjectState,
+    {
+      packs: number;
+      core?: CoreValidation;
+      diagnostics?: Diagnostic[];
+      saving?: Diagnostic[];
+      usages?: Record<string, number>;
+      updates?: ThemeUpdates;
+    }
+  >;
   readonly dir: string;
   diskConflict: (e: DiskConflictError) => NonNullable<ApplyResult['error']>;
   documentDiagnostics: (state: ProjectState) => Diagnostic[];
   keptSamples: { kept: ReadonlySet<string>; fixtures: ReadonlySet<string> };
   local: (...parts: string[]) => string;
-  memo: <K extends 'diagnostics' | 'saving' | 'usages' | 'updates'>(state: ProjectState, key: K, compute: (state: ProjectState) => NonNullable<{ core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }[K]>) => { core?: CoreValidation; diagnostics?: Diagnostic[]; saving?: Diagnostic[]; usages?: Record<string, number>; updates?: ThemeUpdates }[K] & {};
+  memo: <K extends 'diagnostics' | 'saving' | 'usages' | 'updates'>(
+    state: ProjectState,
+    key: K,
+    compute: (state: ProjectState) => NonNullable<
+      {
+        core?: CoreValidation;
+        diagnostics?: Diagnostic[];
+        saving?: Diagnostic[];
+        usages?: Record<string, number>;
+        updates?: ThemeUpdates;
+      }[K]
+    >
+  ) => {
+    core?: CoreValidation;
+    diagnostics?: Diagnostic[];
+    saving?: Diagnostic[];
+    usages?: Record<string, number>;
+    updates?: ThemeUpdates;
+  }[K] & {};
   missingAssets: MissingAssetFiles[];
   missingCode: () => Diagnostic[];
   readonly pending: Map<string, string | null>;
@@ -133,14 +175,22 @@ export function recordPublished(session: CommandsHost, live: ProjectState): Prom
  */
 export function setEditingMode(session: CommandsHost, mode: 'full' | 'content'): Promise<ApplyResult> {
   return session.serialize(async () => {
-    if (session.activeRun) return { ok: false, revision: session.revision, error: { code: 'BUSY', message: 'Stop the AI before changing Content mode.', recoverable: true } };
+    if (session.activeRun)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'BUSY', message: 'Stop the AI before changing Content mode.', recoverable: true }
+      };
     const blocked = await session.writeBlocked();
     if (blocked) return blocked;
     if (contentModeOn(session.state) === (mode === 'content')) return { ok: true, revision: session.revision };
     const { editingMode: _was, ...manifest } = session.state.manifest;
     void _was;
     try {
-      await session.persist({ ...session.state, manifest: mode === 'content' ? { ...manifest, editingMode: 'content' } : manifest }, { label: mode === 'content' ? 'Turn on Content mode' : 'Unlock design editing', history: false, source: 'user' });
+      await session.persist(
+        { ...session.state, manifest: mode === 'content' ? { ...manifest, editingMode: 'content' } : manifest },
+        { label: mode === 'content' ? 'Turn on Content mode' : 'Unlock design editing', history: false, source: 'user' }
+      );
     } catch (e) {
       if (e instanceof DiskConflictError) return { ok: false, revision: session.revision, error: session.diskConflict(e) };
       throw e;
@@ -155,14 +205,26 @@ export function setEditingMode(session: CommandsHost, mode: 'full' | 'content'):
  */
 export function setPublishPostsLive(session: CommandsHost, on: boolean): Promise<ApplyResult> {
   return session.serialize(async () => {
-    if (session.activeRun) return { ok: false, revision: session.revision, error: { code: 'BUSY', message: 'Stop the AI before changing how posts are published.', recoverable: true } };
+    if (session.activeRun)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'BUSY', message: 'Stop the AI before changing how posts are published.', recoverable: true }
+      };
     const blocked = await session.writeBlocked();
     if (blocked) return blocked;
     if (!!session.state.manifest.publishPostsLive === on) return { ok: true, revision: session.revision };
     const { publishPostsLive: _was, ...manifest } = session.state.manifest;
     void _was;
     try {
-      await session.persist({ ...session.state, manifest: on ? { ...manifest, publishPostsLive: true } : manifest }, { label: on ? 'Update the live site when publishing posts' : 'Stop updating the live site when publishing posts', history: false, source: 'user' });
+      await session.persist(
+        { ...session.state, manifest: on ? { ...manifest, publishPostsLive: true } : manifest },
+        {
+          label: on ? 'Update the live site when publishing posts' : 'Stop updating the live site when publishing posts',
+          history: false,
+          source: 'user'
+        }
+      );
     } catch (e) {
       if (e instanceof DiskConflictError) return { ok: false, revision: session.revision, error: session.diskConflict(e) };
       throw e;
@@ -176,7 +238,12 @@ export function setPublishPostsLive(session: CommandsHost, on: boolean): Promise
  * original. `expectedRevision` is the revision the editor showed when Copy was pressed: a change that landed
  * since (another window, a file edited outside the app) could make the copy differ from what was on screen.
  */
-export function copy(session: CommandsHost, pageId: string, nodeId: string | readonly string[], expectedRevision: number): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
+export function copy(
+  session: CommandsHost,
+  pageId: string,
+  nodeId: string | readonly string[],
+  expectedRevision: number
+): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
   // Reads the project and keeps the copy in memory: nothing is written, so no lock claim is needed.
   return session.serialize(async () => {
     if (expectedRevision !== session.revision) return { ok: false, message: 'The project changed while copying. Copy it again.' };
@@ -202,7 +269,12 @@ export function grantFormRouting(session: CommandsHost, reviewId: string): FormR
 }
 
 /** The definitions a batch's `component.import` brought or kept from the theme, as they are in `next`. */
-export function importedComponents(session: CommandsHost, next: ProjectState, ops: EditOperation[], results: Array<Record<string, unknown>>): ComponentDefinition[] {
+export function importedComponents(
+  session: CommandsHost,
+  next: ProjectState,
+  ops: EditOperation[],
+  results: Array<Record<string, unknown>>
+): ComponentDefinition[] {
   const at = ops.findIndex((o) => o.type === 'component.import');
   const ids = (results[at]?.definitionIds as unknown[] | undefined) ?? [];
   return ids.flatMap((id) => (typeof id === 'string' && Object.hasOwn(next.components, id) ? [next.components[id]] : []));
@@ -232,7 +304,8 @@ export function refreshAssetFiles(session: CommandsHost): Promise<boolean> {
 
 /** What this opening's workspace state says of sample content: kept as it is, and placed by the showcase on purpose. */
 export function keepSamples(session: CommandsHost, kept: readonly string[] | undefined, fixtures: readonly string[] | undefined) {
-  const strings = (v: readonly unknown[] | undefined) => new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string'));
+  const strings = (v: readonly unknown[] | undefined) =>
+    new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string'));
   session.keptSamples = { kept: strings(kept), fixtures: strings(fixtures) };
 }
 
@@ -273,8 +346,21 @@ export function documentDiagnostics(session: CommandsHost, state: ProjectState):
 export function missingCode(session: CommandsHost): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const def of Object.values(session.state.components)) {
-    if (def.kind !== 'code' || def.owner !== 'project' || !def.sourcePath || !session.absentSources.has(def.sourcePath) || session.pending.has(def.sourcePath)) continue;
-    out.push({ severity: 'error', code: 'CODE_SOURCE_MISSING', owner: { kind: 'component', id: def.id }, site: def.sourcePath, message: missingCodeMessage(def.name, def.sourcePath) });
+    if (
+      def.kind !== 'code' ||
+      def.owner !== 'project' ||
+      !def.sourcePath ||
+      !session.absentSources.has(def.sourcePath) ||
+      session.pending.has(def.sourcePath)
+    )
+      continue;
+    out.push({
+      severity: 'error',
+      code: 'CODE_SOURCE_MISSING',
+      owner: { kind: 'component', id: def.id },
+      site: def.sourcePath,
+      message: missingCodeMessage(def.name, def.sourcePath)
+    });
   }
   return out;
 }
@@ -300,7 +386,10 @@ export function themeUpdates(session: CommandsHost): ThemeUpdates {
 
 /** Every problem `validateState` finds in `state`, as Project health shows them, worked out once. */
 export function problemsOf(session: CommandsHost, state: ProjectState): Diagnostic[] {
-  return session.memo(state, 'diagnostics', (st) => [...joinValidation(session.coreOf(st), adviceValidation(st, session.validation)), ...browserGlobalDiagnostics(st)]);
+  return session.memo(state, 'diagnostics', (st) => [
+    ...joinValidation(session.coreOf(st), adviceValidation(st, session.validation)),
+    ...browserGlobalDiagnostics(st)
+  ]);
 }
 
 /** Problems that stop a state from being saved. */
@@ -336,7 +425,12 @@ export function carryChecks(session: CommandsHost, from: ProjectState, to: Proje
   const had = session.derived.get(from);
   const updates = had?.packs === packsGeneration() ? had.updates : undefined;
   if (!updates || updates.available.length || updates.kept.length || from.site.themeId !== to.site.themeId) return;
-  if (!changed.every((path) => path === SITE_DOC || path === MANIFEST_FILE || PAGE_DOC.test(path) || collectionPathOf(path)?.entryId !== undefined)) return;
+  if (
+    !changed.every(
+      (path) => path === SITE_DOC || path === MANIFEST_FILE || PAGE_DOC.test(path) || collectionPathOf(path)?.entryId !== undefined
+    )
+  )
+    return;
   session.checksOf(to).updates ??= updates;
 }
 

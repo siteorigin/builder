@@ -79,7 +79,10 @@ export class LineTail {
     const out: string[] = [];
     let next = 0;
     for (const e of all) {
-      if (e.n > next) out.push(next === 0 ? `… ${e.n} earlier line${e.n === 1 ? '' : 's'} omitted` : `… ${e.n - next} line${e.n - next === 1 ? '' : 's'} omitted`);
+      if (e.n > next)
+        out.push(
+          next === 0 ? `… ${e.n} earlier line${e.n === 1 ? '' : 's'} omitted` : `… ${e.n - next} line${e.n - next === 1 ? '' : 's'} omitted`
+        );
       out.push(e.text);
       next = e.n + 1;
     }

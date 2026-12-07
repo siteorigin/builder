@@ -28,11 +28,19 @@ describe('errorComponent', () => {
     const stack = `Hero@http://localhost:5173/@fs/Users/me/Sites/harbour/.siteorigin/cache/dev/src/lib/siteorigin/generated/theme-hero.svelte:8:5`;
     expect(errorComponent([stack], components, DIR)).toBe('theme.hero');
     // Reached through a linked folder: the served copy is still the editor's own.
-    expect(errorComponent([`Hero@http://h/@fs/private/var/x/harbour/.siteorigin/cache/dev/src/lib/siteorigin/generated/theme-hero.svelte:8:5`], components, '/var/x/harbour')).toBe('theme.hero');
+    expect(
+      errorComponent(
+        [`Hero@http://h/@fs/private/var/x/harbour/.siteorigin/cache/dev/src/lib/siteorigin/generated/theme-hero.svelte:8:5`],
+        components,
+        '/var/x/harbour'
+      )
+    ).toBe('theme.hero');
   });
 
   it('names a component shown on its own in Component Studio', () => {
-    expect(errorComponent(['at http://h/.siteorigin/cache/dev/isolated/k1/src/lib/components/PricingCard.svelte:2:1'], components, DIR)).toBe('project.pricing-card');
+    expect(
+      errorComponent(['at http://h/.siteorigin/cache/dev/isolated/k1/src/lib/components/PricingCard.svelte:2:1'], components, DIR)
+    ).toBe('project.pricing-card');
   });
 
   it('takes the frame nearest the throw', () => {
@@ -44,10 +52,14 @@ describe('errorComponent', () => {
 
   it('reads a build error by its absolute path, on macOS and Windows, and a path from the project folder', () => {
     expect(errorComponent([`${DIR}/src/lib/siteorigin/generated/theme-hero.svelte`], components, DIR)).toBe('theme.hero');
-    expect(errorComponent([undefined, 'C:\\Sites\\harbour\\src\\lib\\components\\PricingCard.svelte'], components, 'C:\\Sites\\harbour')).toBe('project.pricing-card');
+    expect(
+      errorComponent([undefined, 'C:\\Sites\\harbour\\src\\lib\\components\\PricingCard.svelte'], components, 'C:\\Sites\\harbour')
+    ).toBe('project.pricing-card');
     expect(errorComponent(['Unexpected token in src/lib/components/PricingCard.svelte:3:4'], components, DIR)).toBe('project.pricing-card');
     // A build error's file, taken whole, in a folder with a space.
-    expect(errorComponent(['/Users/me/Harbour Lane/src/lib/components/PricingCard.svelte:3:4'], components, '/Users/me/Harbour Lane')).toBe('project.pricing-card');
+    expect(errorComponent(['/Users/me/Harbour Lane/src/lib/components/PricingCard.svelte:3:4'], components, '/Users/me/Harbour Lane')).toBe(
+      'project.pricing-card'
+    );
   });
 
   it('never takes a file whose path only ends like a component’s', () => {
@@ -59,7 +71,9 @@ describe('errorComponent', () => {
   });
 
   it('names nothing for the runtime, a page, or a message without a file', () => {
-    expect(errorComponent(['at http://h/src/lib/siteorigin/runtime/Link.svelte:1:1\n at http://h/src/routes/+page.svelte:2:2'], components, DIR)).toBeNull();
+    expect(
+      errorComponent(['at http://h/src/lib/siteorigin/runtime/Link.svelte:1:1\n at http://h/src/routes/+page.svelte:2:2'], components, DIR)
+    ).toBeNull();
     expect(errorComponent(['Cannot read properties of undefined'], components, DIR)).toBeNull();
     expect(errorComponent([], {}, DIR)).toBeNull();
   });
@@ -68,14 +82,29 @@ describe('errorComponent', () => {
 const history = (entries: Array<[string, boolean, number?]>): HistoryInfo => ({
   canUndo: true,
   canRedo: false,
-  entries: entries.map(([id, applied, revision]) => ({ id, label: `Edit ${id}`, source: 'user', time: '', revision: revision ?? 1, applied }))
+  entries: entries.map(([id, applied, revision]) => ({
+    id,
+    label: `Edit ${id}`,
+    source: 'user',
+    time: '',
+    revision: revision ?? 1,
+    applied
+  }))
 });
 
 describe('revertStep', () => {
   const steps = (entries: Array<[string, boolean, number?]>) => appliedSteps(history(entries));
 
   it('offers the one change made since the page worked', () => {
-    expect(revertStep(history([['a', true, 1], ['b', true, 2]]), steps([['a', true, 1]]))).toEqual({ id: 'b', label: 'Edit b', key: 'b@2' });
+    expect(
+      revertStep(
+        history([
+          ['a', true, 1],
+          ['b', true, 2]
+        ]),
+        steps([['a', true, 1]])
+      )
+    ).toEqual({ id: 'b', label: 'Edit b', key: 'b@2' });
   });
 
   it('offers nothing when the page was never seen working (an error there on open)', () => {
@@ -83,30 +112,86 @@ describe('revertStep', () => {
   });
 
   it('offers nothing when no change came since the page last worked', () => {
-    const h = history([['a', true, 1], ['b', true, 2]]);
+    const h = history([
+      ['a', true, 1],
+      ['b', true, 2]
+    ]);
     expect(revertStep(h, appliedSteps(h))).toBeNull();
   });
 
   it('offers nothing when two changes came since, or one was swapped for another', () => {
-    expect(revertStep(history([['a', true, 1], ['b', true, 2], ['c', true, 3]]), steps([['a', true, 1]]))).toBeNull();
+    expect(
+      revertStep(
+        history([
+          ['a', true, 1],
+          ['b', true, 2],
+          ['c', true, 3]
+        ]),
+        steps([['a', true, 1]])
+      )
+    ).toBeNull();
     // Undone and replaced: the page lost one change and gained another.
-    expect(revertStep(history([['a', true, 1], ['c', true, 4]]), steps([['a', true, 1], ['b', true, 2]]))).toBeNull();
+    expect(
+      revertStep(
+        history([
+          ['a', true, 1],
+          ['c', true, 4]
+        ]),
+        steps([
+          ['a', true, 1],
+          ['b', true, 2]
+        ])
+      )
+    ).toBeNull();
     // Every change the page worked with undone, and a new one made: undoing it does not bring that page back.
     expect(revertStep(history([['b', true, 4]]), steps([['a', true, 1]]))).toBeNull();
     // As many steps as before, but not the same ones.
-    expect(revertStep(history([['x', true, 1], ['c', true, 4]]), steps([['a', true, 1]]))).toBeNull();
-    expect(revertStep(history([['a', true, 9], ['c', true, 10]]), steps([['a', true, 1]]))).toBeNull();
+    expect(
+      revertStep(
+        history([
+          ['x', true, 1],
+          ['c', true, 4]
+        ]),
+        steps([['a', true, 1]])
+      )
+    ).toBeNull();
+    expect(
+      revertStep(
+        history([
+          ['a', true, 9],
+          ['c', true, 10]
+        ]),
+        steps([['a', true, 1]])
+      )
+    ).toBeNull();
   });
 
   it('offers nothing after an Undo, and the redone change after a Redo', () => {
-    const both = history([['a', true, 1], ['b', true, 2]]);
-    const undone = history([['a', true, 1], ['b', false, 2]]);
+    const both = history([
+      ['a', true, 1],
+      ['b', true, 2]
+    ]);
+    const undone = history([
+      ['a', true, 1],
+      ['b', false, 2]
+    ]);
     expect(revertStep(undone, appliedSteps(both))).toBeNull();
     expect(revertStep(both, appliedSteps(undone))?.id).toBe('b');
   });
 
   it('offers a step that later edits joined after the page last worked', () => {
-    expect(revertStep(history([['a', true, 1], ['b', true, 5]]), steps([['a', true, 1], ['b', true, 2]]))).toMatchObject({ id: 'b', key: 'b@5' });
+    expect(
+      revertStep(
+        history([
+          ['a', true, 1],
+          ['b', true, 5]
+        ]),
+        steps([
+          ['a', true, 1],
+          ['b', true, 2]
+        ])
+      )
+    ).toMatchObject({ id: 'b', key: 'b@5' });
   });
 
   it('reads steps a full History has let go of since as no change', () => {
@@ -126,11 +211,44 @@ describe('revertStep', () => {
 
 describe('stillNewest', () => {
   it('holds only while the step is History’s newest, as it was', () => {
-    expect(stillNewest(history([['a', true, 1], ['b', true, 5]]), 'b@5')).toBe(true);
+    expect(
+      stillNewest(
+        history([
+          ['a', true, 1],
+          ['b', true, 5]
+        ]),
+        'b@5'
+      )
+    ).toBe(true);
     // Joined by another edit, undone, redone after something else, or followed by a new change.
-    expect(stillNewest(history([['a', true, 1], ['b', true, 6]]), 'b@5')).toBe(false);
-    expect(stillNewest(history([['a', true, 1], ['b', false, 5]]), 'b@5')).toBe(false);
-    expect(stillNewest(history([['a', true, 1], ['b', true, 5], ['c', true, 6]]), 'b@5')).toBe(false);
+    expect(
+      stillNewest(
+        history([
+          ['a', true, 1],
+          ['b', true, 6]
+        ]),
+        'b@5'
+      )
+    ).toBe(false);
+    expect(
+      stillNewest(
+        history([
+          ['a', true, 1],
+          ['b', false, 5]
+        ]),
+        'b@5'
+      )
+    ).toBe(false);
+    expect(
+      stillNewest(
+        history([
+          ['a', true, 1],
+          ['b', true, 5],
+          ['c', true, 6]
+        ]),
+        'b@5'
+      )
+    ).toBe(false);
     expect(stillNewest(history([]), 'b@5')).toBe(false);
   });
 });

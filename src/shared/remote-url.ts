@@ -14,7 +14,8 @@ export const REMOTE_URL_MAX = 2048;
 export type RemoteUrlCheck = { ok: true; url: string; host: string } | { ok: false; message: string };
 
 /** Why a host on this computer or a private network is refused, as the AI and the author read it. */
-export const PRIVATE_HOST_MESSAGE = 'is on this computer or a private network, which the assistant never opens. Only public websites can be inspected.';
+export const PRIVATE_HOST_MESSAGE =
+  'is on this computer or a private network, which the assistant never opens. Only public websites can be inspected.';
 
 /** Top-level names and suffixes used only inside a private network (RFC 6762, RFC 8375, ICANN's .internal, and common practice). */
 const PRIVATE_SUFFIXES = ['localhost', 'local', 'internal', 'lan', 'home.arpa', 'intranet', 'corp'];
@@ -35,9 +36,14 @@ export function checkRemoteUrl(input: string): RemoteUrlCheck {
   try {
     url = new URL(text);
   } catch {
-    return refuse(/^[a-z][a-z\d+.-]*:/i.test(text) ? `“${text.slice(0, 80)}” is not a web address that can be opened.` : 'Give the full address, starting with https://, such as https://example.com.');
+    return refuse(
+      /^[a-z][a-z\d+.-]*:/i.test(text)
+        ? `“${text.slice(0, 80)}” is not a web address that can be opened.`
+        : 'Give the full address, starting with https://, such as https://example.com.'
+    );
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse(`Only http:// and https:// web pages can be opened, not ${url.protocol} addresses.`);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:')
+    return refuse(`Only http:// and https:// web pages can be opened, not ${url.protocol} addresses.`);
   if (url.username || url.password) return refuse('Leave the user name and password out of the address.');
   if (url.port && BLOCKED_PORTS.has(Number(url.port))) return refuse(`Browsers refuse to open web pages on port ${url.port}.`);
   const why = hostRefusal(url.hostname);

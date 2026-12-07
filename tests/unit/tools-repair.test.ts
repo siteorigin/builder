@@ -15,7 +15,23 @@
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,7 +64,13 @@ beforeEach(() => {
   // No cloud drive (unless a test says it left files in the cloud only): the marker is written as on any computer.
   drive.cloudOnly = false;
   drive.asked = [];
-  setCloudFiles({ cloudOnly: async (dir) => (drive.asked.push(dir), drive.cloudOnly), keepLocal: async () => false, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
+  setCloudFiles({
+    cloudOnly: async (dir) => (drive.asked.push(dir), drive.cloudOnly),
+    keepLocal: async () => false,
+    marked: async () => null,
+    cloudOnlyFiles: async () => [],
+    download: async () => true
+  });
   // npm reads no settings of this computer's: none in the home folder, none beside the npm that runs.
   vi.stubEnv('HOME', root);
   vi.stubEnv('npm_config_globalconfig', join(root, 'npmrc-global'));
@@ -92,14 +114,37 @@ const tools = () => ({
 const writePackageFiles = (dependencies: Record<string, string>, here = false) => {
   const at = here ? project : join(root, 'meadow-studio-packages');
   mkdirSync(at, { recursive: true });
-  writeFileSync(join(at, 'package.json'), JSON.stringify({ name: 'meadow-studio', version: '0.0.1', private: true, dependencies }, null, 2));
+  writeFileSync(
+    join(at, 'package.json'),
+    JSON.stringify({ name: 'meadow-studio', version: '0.0.1', private: true, dependencies }, null, 2)
+  );
   if (!here) rmSync(join(at, 'package-lock.json'), { force: true });
-  const made = spawnSync(process.execPath, [npmCli, 'install', '--package-lock-only', '--ignore-scripts', '--offline', '--no-audit', '--no-fund', '--install-strategy=hoisted', `--cache=${join(root, 'lock-cache')}`], {
-    cwd: at,
-    encoding: 'utf8',
-    timeout: 60_000,
-    env: { PATH: process.env.PATH ?? '', HOME: root, npm_config_globalconfig: join(root, 'npmrc-global'), npm_config_userconfig: join(root, 'npmrc-user'), npm_config_update_notifier: 'false' }
-  });
+  const made = spawnSync(
+    process.execPath,
+    [
+      npmCli,
+      'install',
+      '--package-lock-only',
+      '--ignore-scripts',
+      '--offline',
+      '--no-audit',
+      '--no-fund',
+      '--install-strategy=hoisted',
+      `--cache=${join(root, 'lock-cache')}`
+    ],
+    {
+      cwd: at,
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: {
+        PATH: process.env.PATH ?? '',
+        HOME: root,
+        npm_config_globalconfig: join(root, 'npmrc-global'),
+        npm_config_userconfig: join(root, 'npmrc-user'),
+        npm_config_update_notifier: 'false'
+      }
+    }
+  );
   if (made.status !== 0) throw new Error(`npm could not write the lock: ${made.stderr}`);
   if (!here) for (const f of ['package.json', 'package-lock.json']) writeFileSync(join(project, f), readFileSync(join(at, f)));
 };
@@ -259,7 +304,11 @@ describe('website tools set up again at open', () => {
     writePackageFiles({ ...before, helper: 'file:../packages/helper-repacked-1.0.0.tgz' }, true);
     // npm's record names the new bytes, which are not what is installed.
     const helper = (file: string) => JSON.parse(readFileSync(file, 'utf8')).packages['node_modules/helper'];
-    expect(helper(record())).toMatchObject({ version: '1.0.0', resolved: expect.stringContaining('repacked'), integrity: helper(join(project, 'package-lock.json')).integrity });
+    expect(helper(record())).toMatchObject({
+      version: '1.0.0',
+      resolved: expect.stringContaining('repacked'),
+      integrity: helper(join(project, 'package-lock.json')).integrity
+    });
     expect(readFileSync(at('helper/index.js'), 'utf8')).not.toContain('repacked');
     // Nor is the record taken for the tools being set up, with the marker out of date for the new lock (#3434).
     expect(await dependenciesReady(project)).toBe(false);
@@ -271,7 +320,11 @@ describe('website tools set up again at open', () => {
   });
 
   it('set up from nothing, removing nothing through it, tools with a scope’s folder linked elsewhere', async () => {
-    const before = await setUp({ ...tools(), '@acme/widget': pack('@acme/widget', '1.0.0'), '@acme/gadget': pack('@acme/gadget', '1.0.0') });
+    const before = await setUp({
+      ...tools(),
+      '@acme/widget': pack('@acme/widget', '1.0.0'),
+      '@acme/gadget': pack('@acme/gadget', '1.0.0')
+    });
     const nativePackage = hold('native-tool/index.js');
     // The scope's folder is a link to a folder of the project's own, and the lock no longer has one of its packages.
     renameSync(at('@acme'), join(project, 'vendor-acme'));
@@ -311,7 +364,10 @@ describe('website tools set up again at open', () => {
       const own = join(project, 'vendor', name);
       mkdirSync(join(own, 'node_modules', 'tool-dependency'), { recursive: true });
       writeFileSync(join(own, 'package.json'), JSON.stringify({ name, version: '1.0.0', dependencies: { 'tool-dependency': '1.0.0' } }));
-      writeFileSync(join(own, 'node_modules', 'tool-dependency', 'package.json'), JSON.stringify({ name: 'tool-dependency', version: '1.0.0' }));
+      writeFileSync(
+        join(own, 'node_modules', 'tool-dependency', 'package.json'),
+        JSON.stringify({ name: 'tool-dependency', version: '1.0.0' })
+      );
       mkdirSync(dirname(at(name)), { recursive: true });
       symlinkSync(own, at(name), 'dir');
       rmSync(marker());
@@ -325,7 +381,8 @@ describe('website tools set up again at open', () => {
   });
 
   it('set up from nothing tools that would lose a command the lock still has, shared with a package it drops', async () => {
-    const cli = (name: string) => pack(name, '1.0.0', { 'cli.js': `#!/usr/bin/env node\n// ${name}\n` }, { bin: { 'shared-cli': 'cli.js' } });
+    const cli = (name: string) =>
+      pack(name, '1.0.0', { 'cli.js': `#!/usr/bin/env node\n// ${name}\n` }, { bin: { 'shared-cli': 'cli.js' } });
     const before = await setUp({ ...tools(), 'cli-a': cli('cli-a'), 'cli-b': cli('cli-b') });
     const nativePackage = hold('native-tool/index.js');
     // The command is the one package's: the lock drops that one, and keeps the other.
@@ -340,7 +397,8 @@ describe('website tools set up again at open', () => {
   });
 
   it('set up from nothing tools that would gain a command of the same name as one they keep', async () => {
-    const cli = (name: string) => pack(name, '1.0.0', { 'cli.js': `#!/usr/bin/env node\n// ${name}\n` }, { bin: { 'shared-cli': 'cli.js' } });
+    const cli = (name: string) =>
+      pack(name, '1.0.0', { 'cli.js': `#!/usr/bin/env node\n// ${name}\n` }, { bin: { 'shared-cli': 'cli.js' } });
     const before = await setUp({ ...tools(), 'cli-a': cli('cli-a') });
     const nativePackage = hold('native-tool/index.js');
     // npm in place would refuse to link the new package's command over the kept one's (EEXIST).

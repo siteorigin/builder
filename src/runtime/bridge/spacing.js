@@ -31,7 +31,12 @@ export function spacingOf(el) {
     const x = Number.parseFloat(v);
     return Number.isFinite(x) ? x : 0;
   };
-  const sides = (k, suffix = '') => ({ top: n(s[`${k}Top${suffix}`]), right: n(s[`${k}Right${suffix}`]), bottom: n(s[`${k}Bottom${suffix}`]), left: n(s[`${k}Left${suffix}`]) });
+  const sides = (k, suffix = '') => ({
+    top: n(s[`${k}Top${suffix}`]),
+    right: n(s[`${k}Right${suffix}`]),
+    bottom: n(s[`${k}Bottom${suffix}`]),
+    left: n(s[`${k}Left${suffix}`])
+  });
   return { padding: sides('padding'), border: sides('border', 'Width'), margin: sides('margin'), rtl: s.direction === 'rtl' };
 }
 
@@ -83,7 +88,10 @@ function trackSizes(text, max) {
   const t = String(text);
   if (t.length > 4000) return null;
   const out = [];
-  for (const part of t.replace(/\[[^\]]*\]/g, ' ').trim().split(/\s+/)) {
+  for (const part of t
+    .replace(/\[[^\]]*\]/g, ' ')
+    .trim()
+    .split(/\s+/)) {
     if (!part) continue;
     if (!PX.test(part)) return null;
     out.push(Number.parseFloat(part));
@@ -138,8 +146,19 @@ export function layoutReport(el) {
   const flex = /(^|\s|-)flex$/.test(s.display);
   const grid = isGrid(s.display);
   // The content box: inside the border (and a scrollbar on either side), and the padding.
-  const inner = { x: box.x + el.clientLeft + pxOf(s.paddingLeft), y: box.y + el.clientTop + pxOf(s.paddingTop), width: contentWidth(el, s), height: contentHeight(el, s) };
-  const out = { box, inner, kind: flex ? 'flex' : grid ? 'grid' : 'block', rowGap: usedGap(s.rowGap, setHeight(el) ? inner.height : null), columnGap: usedGap(s.columnGap, inner.width) };
+  const inner = {
+    x: box.x + el.clientLeft + pxOf(s.paddingLeft),
+    y: box.y + el.clientTop + pxOf(s.paddingTop),
+    width: contentWidth(el, s),
+    height: contentHeight(el, s)
+  };
+  const out = {
+    box,
+    inner,
+    kind: flex ? 'flex' : grid ? 'grid' : 'block',
+    rowGap: usedGap(s.rowGap, setHeight(el) ? inner.height : null),
+    columnGap: usedGap(s.columnGap, inner.width)
+  };
   const open = s.contentVisibility !== 'hidden';
   if (flex) {
     out.column = s.flexDirection.startsWith('column');
@@ -150,7 +169,10 @@ export function layoutReport(el) {
   } else if (grid) {
     out.cols = (open && trackSizes(s.gridTemplateColumns, 12)) || [];
     out.rows = (open && trackSizes(s.gridTemplateRows, LAYOUT_ITEMS)) || [];
-    const packed = (v) => /^((un)?safe )?(normal|stretch|start|flex-start)$/.test(v) || (v === 'left' && s.direction !== 'rtl') || (v === 'right' && s.direction === 'rtl');
+    const packed = (v) =>
+      /^((un)?safe )?(normal|stretch|start|flex-start)$/.test(v) ||
+      (v === 'left' && s.direction !== 'rtl') ||
+      (v === 'right' && s.direction === 'rtl');
     out.packedCols = packed(s.justifyContent);
     out.packedRows = packed(s.alignContent);
     // Its items, which break the gutters they span across.
@@ -164,7 +186,12 @@ export function layoutReport(el) {
     const basis = contentWidth(parent, ps);
     const pct = PCT.exec(s.maxWidth);
     const max = PX.test(s.maxWidth) ? pxOf(s.maxWidth) : pct ? (Number.parseFloat(pct[1]) / 100) * basis : null;
-    out.width = { centered: autoMargin(el, 'margin-left') && autoMargin(el, 'margin-right'), max, content: s.boxSizing === 'content-box', basis };
+    out.width = {
+      centered: autoMargin(el, 'margin-left') && autoMargin(el, 'margin-right'),
+      max,
+      content: s.boxSizing === 'content-box',
+      basis
+    };
   }
   return out;
 }
@@ -180,7 +207,8 @@ export function layoutReport(el) {
 export function measureSpace(vars, desc, basis) {
   // The box the editor outlines: the first copy that shows, as the spacing report takes it.
   const el = desc && typeof desc.ctx === 'string' && typeof desc.node === 'string' ? findAll(desc).find((e) => rectOf(e)) : null;
-  const fixed = 'display:block;margin:0;border:0;box-sizing:content-box;min-width:0;max-width:none;min-height:0;max-height:none;visibility:hidden;pointer-events:none;';
+  const fixed =
+    'display:block;margin:0;border:0;box-sizing:content-box;min-width:0;max-width:none;min-height:0;max-height:none;visibility:hidden;pointer-events:none;';
   const probe = document.createElement('so-measure');
   probe.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;${fixed}`;
   let host = probe;
@@ -189,7 +217,16 @@ export function measureSpace(vars, desc, basis) {
     probe.style.font = s.font;
     probe.style.lineHeight = s.lineHeight;
     const parent = basis === 'parent' ? layoutParent(el) : null;
-    const width = basis === 'box' ? contentWidth(el, s) : basis === 'boxHeight' ? (setHeight(el) ? contentHeight(el, s) : 0) : parent ? contentWidth(parent) : null;
+    const width =
+      basis === 'box'
+        ? contentWidth(el, s)
+        : basis === 'boxHeight'
+          ? setHeight(el)
+            ? contentHeight(el, s)
+            : 0
+          : parent
+            ? contentWidth(parent)
+            : null;
     if (width !== null) {
       // A box as wide as the one a percentage is taken of, holding the probe.
       host = document.createElement('so-measure');
@@ -222,7 +259,9 @@ const LENGTH_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|\d+(\.\d+)?px|0)$/;
 const SIGNED_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|-?\d+(\.\d+)?px|0)$/;
 const TRACKS_VALUE = /^minmax\(0, \d+(\.\d+)?fr\)( minmax\(0, \d+(\.\d+)?fr\)){1,11}$/;
 const SPACING_PROPS = new Map([
-  ...['padding-block-start', 'padding-block-end', 'padding-inline-start', 'padding-inline-end', 'row-gap', 'column-gap', 'max-width'].map((p) => [p, LENGTH_VALUE]),
+  ...['padding-block-start', 'padding-block-end', 'padding-inline-start', 'padding-inline-end', 'row-gap', 'column-gap', 'max-width'].map(
+    (p) => [p, LENGTH_VALUE]
+  ),
   ['margin-block-start', SIGNED_VALUE],
   ['margin-block-end', SIGNED_VALUE],
   ['grid-template-columns', TRACKS_VALUE]
@@ -236,7 +275,11 @@ export const SPACING_MEDIA = /^\((min|max)-width: \d+(\.\d+)?px\)( and \((min|ma
 function sameShown(a, b) {
   const NUM = /(-?\d*\.?\d+(?:e[+-]?\d+)?)(px)?/gi;
   const parts = (v) => [...v.matchAll(NUM)].map((m) => ({ n: Number(m[1]), px: !!m[2] }));
-  const words = (v) => v.replace(NUM, (_, n, px) => (px ? '#px' : '#')).replace(/\s+/g, ' ').trim();
+  const words = (v) =>
+    v
+      .replace(NUM, (_, n, px) => (px ? '#px' : '#'))
+      .replace(/\s+/g, ' ')
+      .trim();
   const x = parts(a);
   const y = parts(b);
   return words(a) === words(b) && x.length === y.length && x.every((p, i) => Math.abs(p.n - y[i].n) < (p.px ? 0.5 : 1e-6));
@@ -259,8 +302,17 @@ export function clearSpacing(drag) {
 }
 
 export function showSpacing(drag, desc, decls, media) {
-  const list = Array.isArray(decls) ? decls.filter((d) => Array.isArray(d) && SPACING_PROPS.has(d[0]) && typeof d[1] === 'string' && SPACING_PROPS.get(d[0]).test(d[1])) : [];
-  if (!desc || typeof desc.ctx !== 'string' || typeof desc.node !== 'string' || !list.length || (media !== null && media !== undefined && !(typeof media === 'string' && SPACING_MEDIA.test(media)))) return clearSpacing(drag);
+  const list = Array.isArray(decls)
+    ? decls.filter((d) => Array.isArray(d) && SPACING_PROPS.has(d[0]) && typeof d[1] === 'string' && SPACING_PROPS.get(d[0]).test(d[1]))
+    : [];
+  if (
+    !desc ||
+    typeof desc.ctx !== 'string' ||
+    typeof desc.node !== 'string' ||
+    !list.length ||
+    (media !== null && media !== undefined && !(typeof media === 'string' && SPACING_MEDIA.test(media)))
+  )
+    return clearSpacing(drag);
   let p = spacingShown.get(drag);
   if (p?.raf) cancelAnimationFrame(p.raf);
   if (!p) {
@@ -300,10 +352,11 @@ export function settleSpacing(drag) {
   if (bridge.revision > p.until || Date.now() > p.deadline) return clearSpacing(drag);
   if (bridge.revision === p.until) {
     const els = findAll(p.desc);
-    const read = () => els.flatMap((el) => {
-      const s = getComputedStyle(el);
-      return p.props.map((k) => s.getPropertyValue(k));
-    });
+    const read = () =>
+      els.flatMap((el) => {
+        const s = getComputedStyle(el);
+        return p.props.map((k) => s.getPropertyValue(k));
+      });
     const shown = read();
     p.el.textContent = p.still;
     const own = read();

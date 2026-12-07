@@ -98,7 +98,14 @@ function readDefinition(v: unknown): PackagedDefinition | null {
   if (!isRecord(v) || !text(v.id, 200) || !text(v.name, 200) || !text(v.hash, 200)) return null;
   if ((v.owner !== 'theme' && v.owner !== 'project') || (v.kind !== 'managed' && v.kind !== 'code')) return null;
   if (!Array.isArray(v.needs) || v.needs.length > MAX_PACKAGE_DEFINITIONS || !v.needs.every((n) => text(n, 200))) return null;
-  return { id: v.id as string, owner: v.owner, kind: v.kind, name: v.name as string, hash: v.hash as string, needs: [...(v.needs as string[])] };
+  return {
+    id: v.id as string,
+    owner: v.owner,
+    kind: v.kind,
+    name: v.name as string,
+    hash: v.hash as string,
+    needs: [...(v.needs as string[])]
+  };
 }
 
 /** A card read from disk, or null when it is damaged or not one: a hand-edited file never breaks the list. */
@@ -109,7 +116,8 @@ function readCard(raw: string, id: string): Card | null {
   } catch {
     return null;
   }
-  if (!isRecord(c) || c.id !== id || !isDigest(c.digest) || !text(c.name, 80) || !(c.name as string).trim() || !text(c.savedAt, 60)) return null;
+  if (!isRecord(c) || c.id !== id || !isDigest(c.digest) || !text(c.name, 80) || !(c.name as string).trim() || !text(c.savedAt, 60))
+    return null;
   if (c.role !== 'section' && c.role !== 'element') return null;
   if (!Array.isArray(c.definitions) || !c.definitions.length || c.definitions.length > MAX_PACKAGE_DEFINITIONS) return null;
   const definitions = c.definitions.map(readDefinition);
@@ -172,7 +180,8 @@ async function cards(root: string): Promise<Card[]> {
   return out;
 }
 
-const byName = (a: Card, b: Card) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.savedAt.localeCompare(b.savedAt);
+const byName = (a: Card, b: Card) =>
+  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.savedAt.localeCompare(b.savedAt);
 
 /** The saved components, by name. */
 export async function listSaved(root: string): Promise<SavedCard[]> {
@@ -187,7 +196,8 @@ export async function findSaved(root: string, id: string): Promise<SavedCard | n
 }
 
 /** The ID a component saved from a project has, whenever it is saved: saving it again replaces the earlier copy. */
-export const savedIdFor = (projectId: string, definitionId: string): string => `sc_${sha(JSON.stringify([projectId, definitionId])).slice(0, 24)}`;
+export const savedIdFor = (projectId: string, definitionId: string): string =>
+  `sc_${sha(JSON.stringify([projectId, definitionId])).slice(0, 24)}`;
 
 /** What saving a component writes (see saveToLibrary). */
 export interface SaveInput {
@@ -274,7 +284,11 @@ export class SaveCanceled extends Error {
  * then is the old package removed. A card this app couldn't read back is refused before anything is replaced. Says
  * which it was. `stillWanted` is asked as the save's turn comes, before anything is written: false throws SaveCanceled.
  */
-export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () => boolean): Promise<{ card: SavedCard; replaced: boolean }> {
+export function saveToLibrary(
+  root: string,
+  input: SaveInput,
+  stillWanted?: () => boolean
+): Promise<{ card: SavedCard; replaced: boolean }> {
   return serial(async () => {
     if (stillWanted && !stillWanted()) throw new SaveCanceled();
     const id = savedIdFor(input.origin.projectId, input.origin.definitionId);
@@ -283,7 +297,10 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
     if (input.replaces !== undefined && before?.digest !== input.replaces) throw new SaveStale();
     // A name given in the library stays: the package is saved under it.
     const name = before?.renamed ? before.name : input.name;
-    const tags = (Array.isArray(input.tags) ? input.tags : []).filter((t): t is string => typeof t === 'string' && !!t.trim()).slice(0, MAX_SAVED_TAGS).map((t) => t.slice(0, 100));
+    const tags = (Array.isArray(input.tags) ? input.tags : [])
+      .filter((t): t is string => typeof t === 'string' && !!t.trim())
+      .slice(0, MAX_SAVED_TAGS)
+      .map((t) => t.slice(0, 100));
     const pkgText = name === input.name ? input.text : renamePackageText(input.text, name);
     const card: Card = {
       id,
@@ -303,7 +320,8 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
       ...(before?.renamed ? { renamed: true as const } : {})
     };
     const cardText = `${JSON.stringify(card, null, 2)}\n`;
-    if (Buffer.byteLength(cardText) > MAX_CARD_BYTES || !readCard(cardText, id)) throw new Error('it needs more components than one saved component can list.');
+    if (Buffer.byteLength(cardText) > MAX_CARD_BYTES || !readCard(cardText, id))
+      throw new Error('it needs more components than one saved component can list.');
     // Asked again as the first file is written: the earlier copy was read meanwhile.
     if (stillWanted && !stillWanted()) throw new SaveCanceled();
     await atomicWrite(savedPackagePath(root, card), pkgText);
@@ -323,7 +341,13 @@ export function removeSaved(root: string, id: string, digest?: string): Promise<
     const card = await cardOf(root, id);
     if (!card) {
       // A card that is there but can't be read now can't say which copy it names: nothing is taken.
-      if (await fs.lstat(cardPath(root, id)).then(() => true, () => false)) return 'changed';
+      if (
+        await fs.lstat(cardPath(root, id)).then(
+          () => true,
+          () => false
+        )
+      )
+        return 'changed';
       await sweep(root, id, null);
       return 'gone';
     }
@@ -340,10 +364,16 @@ export function removeSaved(root: string, id: string, digest?: string): Promise<
  * remembers the name, so saving it again from its project keeps it. `changed` when the library has another generation
  * now, `gone` when it has none.
  */
-export function renameSaved(root: string, id: string, digest: string, name: string): Promise<{ result: 'renamed'; card: SavedCard } | { result: 'changed' | 'gone' }> {
+export function renameSaved(
+  root: string,
+  id: string,
+  digest: string,
+  name: string
+): Promise<{ result: 'renamed'; card: SavedCard } | { result: 'changed' | 'gone' }> {
   return serial(async () => {
     const n = name.trim();
-    if (!n || n.length > SAVED_NAME_MAX) throw new Error(n ? `Names can be up to ${SAVED_NAME_MAX} characters.` : 'Enter a component name.');
+    if (!n || n.length > SAVED_NAME_MAX)
+      throw new Error(n ? `Names can be up to ${SAVED_NAME_MAX} characters.` : 'Enter a component name.');
     const card = isSavedId(id) ? await cardOf(root, id) : null;
     if (!card || !(await hasPackage(root, card))) return { result: 'gone' as const };
     if (card.digest !== digest) return { result: 'changed' as const };
@@ -353,7 +383,13 @@ export function renameSaved(root: string, id: string, digest: string, name: stri
     if (sha(stored).slice(0, 24) !== card.digest) throw new Error('its saved copy has changed on disk. Save it to your library again.');
     const text = renamePackageText(stored.toString('utf8'), n);
     const pkg = decodeComponentPackage(text);
-    const next: Card = { ...card, digest: sha(text).slice(0, 24), name: n, definitions: packagedDefinitions(pkg.definitions), renamed: true };
+    const next: Card = {
+      ...card,
+      digest: sha(text).slice(0, 24),
+      name: n,
+      definitions: packagedDefinitions(pkg.definitions),
+      renamed: true
+    };
     const cardText = `${JSON.stringify(next, null, 2)}\n`;
     if (Buffer.byteLength(cardText) > MAX_CARD_BYTES || !readCard(cardText, id)) throw new Error('its card could not be written.');
     await atomicWrite(savedPackagePath(root, next), text);
@@ -395,8 +431,16 @@ export const hasSavedThumb = async (root: string, card: Pick<SavedCard, 'id' | '
  * isn't one. Never the shared header or footer: Insert never puts a component there.
  */
 export function readInsertPlace(v: unknown): SavedInsertPlace | null {
-  if (!isRecord(v) || !isRecord(v.owner) || v.owner.kind === 'shell' || (v.parentId !== null && typeof v.parentId !== 'string')) return null;
-  const checked = validateOperation({ type: 'node.insert', owner: v.owner, parentId: v.parentId, slot: v.slot, index: v.index, definitionId: 'saved' });
+  if (!isRecord(v) || !isRecord(v.owner) || v.owner.kind === 'shell' || (v.parentId !== null && typeof v.parentId !== 'string'))
+    return null;
+  const checked = validateOperation({
+    type: 'node.insert',
+    owner: v.owner,
+    parentId: v.parentId,
+    slot: v.slot,
+    index: v.index,
+    definitionId: 'saved'
+  });
   if (!checked.ok || checked.op.type !== 'node.insert') return null;
   const { owner, slot, index } = checked.op;
   return {

@@ -19,7 +19,12 @@ const hide = (s: ProjectState, on = true) => run(s, { type: 'site.update', noind
 function site() {
   const { state } = seoSite();
   // Every file for AI agents on, and one page hidden on its own, to see it kept through the site-wide switch.
-  return run(state, { type: 'site.update', llmsFull: true, markdownMirrors: true }, { type: 'page.create', pageId: 'pg_private', title: 'Private', route: '/private/' }, { type: 'page.update', pageId: 'pg_private', noindex: true });
+  return run(
+    state,
+    { type: 'site.update', llmsFull: true, markdownMirrors: true },
+    { type: 'page.create', pageId: 'pg_private', title: 'Private', route: '/private/' },
+    { type: 'page.update', pageId: 'pg_private', noindex: true }
+  );
 }
 
 const NOINDEX = '<meta name="robots" content="noindex" />';
@@ -51,7 +56,8 @@ describe('site-wide noindex', () => {
     // Open: only the page hidden on its own says noindex, and each listed page points to its Markdown copy.
     for (const [name, path] of Object.entries(PAGES)) expect(before.get(path)!.includes(NOINDEX), name).toBe(name === 'private');
     expect(before.get(PAGES.services)).toContain(MIRROR_LINK);
-    for (const p of ['static/sitemap.xml', 'static/llms.txt', 'static/llms-full.txt', 'static/services/index.html.md']) expect(before.has(p), p).toBe(true);
+    for (const p of ['static/sitemap.xml', 'static/llms.txt', 'static/llms-full.txt', 'static/services/index.html.md'])
+      expect(before.has(p), p).toBe(true);
 
     const files = generateProject(hide(site()));
     for (const [name, path] of Object.entries(PAGES)) {
@@ -72,7 +78,8 @@ describe('site-wide noindex', () => {
     expect(robots).not.toContain('Sitemap:');
     expect(robots).toBe(open.replace(/\n+Sitemap: .*\n/, '\n'));
     // A path the author closed stays closed.
-    const closed = (s: ProjectState) => run(s, { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'allow-all', disallowPaths: ['/private/'] } });
+    const closed = (s: ProjectState) =>
+      run(s, { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'allow-all', disallowPaths: ['/private/'] } });
     expect(generateProject(hide(closed(site()))).get('static/robots.txt')).toContain('Disallow: /studio/private/');
   });
 
@@ -93,13 +100,19 @@ describe('site-wide noindex', () => {
   it('leaves each document judged on its own, so the audit still checks the site as it will be listed, and says the site is hidden', () => {
     const open = site();
     const s = hide(open);
-    for (const subject of [{ kind: 'page', pageId: 'pg_services' }, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' }] as const) {
+    for (const subject of [
+      { kind: 'page', pageId: 'pg_services' },
+      { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' }
+    ] as const) {
       expect(createSeoResolver(s).resolve(subject)).toEqual(createSeoResolver(open).resolve(subject));
     }
     const archive = siteArchives(s)[0];
     expect(archiveMetadata(s, archive)).toEqual(archiveMetadata(open, archive));
     // The audit gains one warning and loses nothing: a launch check still shows while the site is staged.
-    const codes = (x: ProjectState) => runSeoAudit(x).map((f) => f.code).sort();
+    const codes = (x: ProjectState) =>
+      runSeoAudit(x)
+        .map((f) => f.code)
+        .sort();
     // The fixture's blog index has no link to it, and the page hidden on its own is not one search engines would list.
     expect(codes(open)).toContain('SEO_ARCHIVE_UNLINKED');
     expect(codes(s)).toEqual([...codes(open), 'SEO_SITE_NOINDEX'].sort());
@@ -109,7 +122,8 @@ describe('site-wide noindex', () => {
   });
 
   it('tells the editor’s preview why a page is out of search, the sitemap and llms.txt', () => {
-    const line = (s: ProjectState, id: string) => structuredPreview(s, { kind: 'page', pageId: 'pg_services' })!.status.find((l) => l.id === id)!;
+    const line = (s: ProjectState, id: string) =>
+      structuredPreview(s, { kind: 'page', pageId: 'pg_services' })!.status.find((l) => l.id === id)!;
     for (const id of ['search', 'sitemap', 'llms']) expect(line(site(), id).on, id).toBe(true);
     for (const id of ['search', 'sitemap', 'llms']) {
       expect(line(hide(site()), id).on, id).toBe(false);

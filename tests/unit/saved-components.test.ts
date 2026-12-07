@@ -6,7 +6,17 @@
  */
 import { SCHEMA_VERSION } from '@shared/types';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -29,7 +39,13 @@ class FakeWorker extends EventEmitter {
   }
 }
 
-const env = vi.hoisted(() => ({ userData: '', answers: [] as number[], asked: [] as string[], onAsk: null as null | (() => void), open: '' }));
+const env = vi.hoisted(() => ({
+  userData: '',
+  answers: [] as number[],
+  asked: [] as string[],
+  onAsk: null as null | (() => void),
+  open: ''
+}));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -92,24 +108,43 @@ const blank = (name: string, themeId?: string) => {
 async function pricingCard(): Promise<{ s: Session; rootId: string; childId: string }> {
   const s = await ProjectSession.create(tmp('so-lib-src-'), blank('Source'));
   const owner = home(s);
-  const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-  const heading = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'heading', text: 'Pro plan' }] }, { label: 'Fill' })).results![0].nodeId as string;
-  const childId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: heading, name: 'Plan title' }] }, { label: 'Create' })).results![0].definitionId as string;
-  const rootId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Pricing card' }] }, { label: 'Create' })).results![0].definitionId as string;
+  const section = ok(
+    await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+  ).results![0].nodeId as string;
+  const heading = ok(
+    await s.apply(
+      { operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'heading', text: 'Pro plan' }] },
+      { label: 'Fill' }
+    )
+  ).results![0].nodeId as string;
+  const childId = ok(
+    await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: heading, name: 'Plan title' }] }, { label: 'Create' })
+  ).results![0].definitionId as string;
+  const rootId = ok(
+    await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Pricing card' }] }, { label: 'Create' })
+  ).results![0].definitionId as string;
   return { s, rootId, childId };
 }
 
 /** What saving a component writes, as the controller makes it. */
 async function saveInput(s: Session, defId: string) {
   const { text, pkg } = await buildComponentPackage(s.dir, s.state, defId, 'SiteOrigin Builder test');
-  return { text, name: s.state.components[defId].name, role: 'section' as const, definitions: packagedDefinitions(pkg.definitions), from: 'Source', origin: { projectId: s.state.manifest.projectId, definitionId: defId } };
+  return {
+    text,
+    name: s.state.components[defId].name,
+    role: 'section' as const,
+    definitions: packagedDefinitions(pkg.definitions),
+    from: 'Source',
+    origin: { projectId: s.state.manifest.projectId, definitionId: defId }
+  };
 }
 
 /** A stand-in for a thumbnail: what is checked of one is that it is a PNG. */
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('a thumbnail')]);
 
 /** Everything one import-and-place must leave as it was when it is refused, or put back when it is undone. */
-const documents = (s: Session) => structuredClone({ components: s.state.components, tokens: s.state.tokens, assets: s.state.assets, pages: s.state.pages });
+const documents = (s: Session) =>
+  structuredClone({ components: s.state.components, tokens: s.state.tokens, assets: s.state.assets, pages: s.state.pages });
 
 describe('the personal library on disk', () => {
   it('saves, lists by name without reading packages, replaces a component saved again, and removes', async () => {
@@ -129,11 +164,19 @@ describe('the personal library on disk', () => {
     expect((await store.listSaved(root)).map((c) => c.name)).toEqual(['Plan title', 'Pro card']);
     // The package is the file Export writes, read back through the package checks.
     expect(again.card.digest).not.toBe(first.card.digest);
-    expect((await readComponentPackage(store.savedPackagePath(root, again.card))).definitions.find((d) => d.id === rootId)?.name).toBe('Pro card');
+    expect((await readComponentPackage(store.savedPackagePath(root, again.card))).definitions.find((d) => d.id === rootId)?.name).toBe(
+      'Pro card'
+    );
     // Listing reads cards alone, never a package (which may hold megabytes of images).
     const opened: string[] = [];
-    const open = vi.spyOn(fsp, 'open').mockImplementation(((...args: Parameters<typeof fsp.open>) => (opened.push(String(args[0])), openFile(...args))) as typeof fsp.open);
-    const read = vi.spyOn(fsp, 'readFile').mockImplementation(((...args: Parameters<typeof fsp.readFile>) => (opened.push(String(args[0])), readFile(...args))) as typeof fsp.readFile);
+    const open = vi
+      .spyOn(fsp, 'open')
+      .mockImplementation(((...args: Parameters<typeof fsp.open>) => (opened.push(String(args[0])), openFile(...args))) as typeof fsp.open);
+    const read = vi
+      .spyOn(fsp, 'readFile')
+      .mockImplementation(
+        ((...args: Parameters<typeof fsp.readFile>) => (opened.push(String(args[0])), readFile(...args))) as typeof fsp.readFile
+      );
     writeFileSync(store.savedPackagePath(root, title.card), 'not a package');
     expect((await store.listSaved(root)).map((c) => c.name)).toEqual(['Plan title', 'Pro card']);
     open.mockRestore();
@@ -146,7 +189,9 @@ describe('the personal library on disk', () => {
     expect(await store.removeSaved(root, title.card.id)).toBe('gone');
     expect((await store.listSaved(root)).map((c) => c.name)).toEqual(['Pro card']);
     // Only the copy its card names is kept.
-    expect(readdirSync(root).sort()).toEqual([`${again.card.id}.${again.card.digest}.socomponent.json`, `${again.card.id}.card.json`].sort());
+    expect(readdirSync(root).sort()).toEqual(
+      [`${again.card.id}.${again.card.digest}.socomponent.json`, `${again.card.id}.card.json`].sort()
+    );
     await s.close();
   });
 
@@ -187,14 +232,27 @@ describe('the personal library on disk', () => {
     const healthy = (await store.saveToLibrary(root, { ...(await saveInput(s, childId)), role: 'element' })).card;
     const path = join(root, `${card.id}.card.json`);
     const text = readFileSync(path, 'utf8');
-    for (const bad of [{ category: 'nonsense' }, { tags: [1, 2] }, { tags: 'pricing' }, { tags: Array.from({ length: 41 }, (_, i) => `t${i}`) }, { tags: ['x'.repeat(101)] }]) {
+    for (const bad of [
+      { category: 'nonsense' },
+      { tags: [1, 2] },
+      { tags: 'pricing' },
+      { tags: Array.from({ length: 41 }, (_, i) => `t${i}`) },
+      { tags: ['x'.repeat(101)] }
+    ]) {
       writeFileSync(path, JSON.stringify({ ...JSON.parse(text), ...bad }));
-      expect((await store.listSaved(root)).map((c) => c.id), JSON.stringify(bad).slice(0, 60)).toEqual([healthy.id]);
+      expect(
+        (await store.listSaved(root)).map((c) => c.id),
+        JSON.stringify(bad).slice(0, 60)
+      ).toEqual([healthy.id]);
     }
     writeFileSync(path, text);
     expect((await store.listSaved(root)).length).toBe(2);
     // A definition brought in from a package may carry anything: what a card can't hold is left off, and the save stands.
-    const odd = await store.saveToLibrary(join(tmp('so-lib-'), 'saved-components'), { ...(await saveInput(s, rootId)), category: 'nonsense' as never, tags: ['ok', 3, '', 'x'.repeat(150)] as never });
+    const odd = await store.saveToLibrary(join(tmp('so-lib-'), 'saved-components'), {
+      ...(await saveInput(s, rootId)),
+      category: 'nonsense' as never,
+      tags: ['ok', 3, '', 'x'.repeat(150)] as never
+    });
     expect(odd.card.category).toBeUndefined();
     expect(odd.card.tags).toEqual(['ok', 'x'.repeat(100)]);
     await s.close();
@@ -219,12 +277,15 @@ describe('the personal library on disk', () => {
     const stuck = join(root, `${first.id}.${'e'.repeat(24)}.socomponent.json`);
     mkdirSync(join(stuck, 'inside'), { recursive: true });
     const rmFile = fsp.rm.bind(fsp);
-    const rm = vi.spyOn(fsp, 'rm').mockImplementation(((path: Parameters<typeof fsp.rm>[0], o?: Parameters<typeof fsp.rm>[1]) => (String(path) === stuck ? Promise.reject(new Error('EBUSY')) : rmFile(path, o))) as typeof fsp.rm);
+    const rm = vi
+      .spyOn(fsp, 'rm')
+      .mockImplementation(((path: Parameters<typeof fsp.rm>[0], o?: Parameters<typeof fsp.rm>[1]) =>
+        String(path) === stuck ? Promise.reject(new Error('EBUSY')) : rmFile(path, o)) as typeof fsp.rm);
     const next = (await store.saveToLibrary(root, { ...input, name: 'Pricing card 2' })).card;
     rm.mockRestore();
     expect((await store.listSaved(root)).map((c) => [c.name, c.digest])).toEqual([['Pricing card 2', next.digest]]);
     rmSync(stuck, { recursive: true });
-    expect((await store.removeSaved(root, next.id, next.digest))).toBe('removed');
+    expect(await store.removeSaved(root, next.id, next.digest)).toBe('removed');
     expect(readdirSync(root)).toEqual([]);
     // A card that is there but can't be read keeps every copy, whatever a stale menu asks.
     const again = (await store.saveToLibrary(root, input)).card;
@@ -252,7 +313,9 @@ describe('the personal library on disk', () => {
     expect(JSON.parse(readFileSync(store.savedPackagePath(root, renamed), 'utf8'))).toEqual(before);
     expect(renamed.definitions.find((d) => d.id === rootId)?.name).toBe('Gold tier');
     // The old generation is swept; the picture stays with the card.
-    expect(readdirSync(root).sort()).toEqual([`${first.id}.${renamed.digest}.socomponent.json`, `${first.id}.card.json`, `${first.id}.${first.thumb}.png`].sort());
+    expect(readdirSync(root).sort()).toEqual(
+      [`${first.id}.${renamed.digest}.socomponent.json`, `${first.id}.card.json`, `${first.id}.${first.thumb}.png`].sort()
+    );
     expect(await store.readSavedThumb(root, first.id, first.thumb!)).toEqual(PNG);
     // A menu opened before the rename acts on nothing; nor on a component no longer there, nor with a name that can't be one.
     expect(await store.renameSaved(root, first.id, first.digest, 'Silver tier')).toEqual({ result: 'changed' });
@@ -263,7 +326,9 @@ describe('the personal library on disk', () => {
     // Saved again from its project, it keeps the name given in the library, in its package too.
     const again = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
     expect(again).toMatchObject({ name: 'Gold tier', renamed: true });
-    expect((await readComponentPackage(store.savedPackagePath(root, again))).definitions.find((d) => d.id === rootId)?.name).toBe('Gold tier');
+    expect((await readComponentPackage(store.savedPackagePath(root, again))).definitions.find((d) => d.id === rootId)?.name).toBe(
+      'Gold tier'
+    );
     await s.close();
   });
 
@@ -316,12 +381,30 @@ describe('the personal library on disk', () => {
   it('accepts only a plain place to insert at', () => {
     const place: SavedInsertPlace = { owner: { kind: 'page', id: 'p_home' }, parentId: 'n_abc', slot: 'content', index: 2 };
     expect(store.readInsertPlace(place)).toEqual(place);
-    expect(store.readInsertPlace({ owner: { kind: 'page', id: 'p_home' }, parentId: null })).toEqual({ owner: { kind: 'page', id: 'p_home' }, parentId: null });
+    expect(store.readInsertPlace({ owner: { kind: 'page', id: 'p_home' }, parentId: null })).toEqual({
+      owner: { kind: 'page', id: 'p_home' },
+      parentId: null
+    });
     // Any page a project can hold, as an ordinary insert takes it.
-    expect(store.readInsertPlace({ owner: { kind: 'page', id: '-landing' }, parentId: null })).toEqual({ owner: { kind: 'page', id: '-landing' }, parentId: null });
-    expect(store.readInsertPlace({ owner: { kind: 'component', id: 'code.card-abcde' }, parentId: 'n_root' })).toMatchObject({ owner: { kind: 'component', id: 'code.card-abcde' } });
+    expect(store.readInsertPlace({ owner: { kind: 'page', id: '-landing' }, parentId: null })).toEqual({
+      owner: { kind: 'page', id: '-landing' },
+      parentId: null
+    });
+    expect(store.readInsertPlace({ owner: { kind: 'component', id: 'code.card-abcde' }, parentId: 'n_root' })).toMatchObject({
+      owner: { kind: 'component', id: 'code.card-abcde' }
+    });
     // Never the shared header or footer, a reserved name, or anything that isn't a place.
-    for (const bad of [null, {}, { owner: { kind: 'shell', id: 'header' }, parentId: null }, { owner: { kind: 'disk', id: 'x' }, parentId: null }, { owner: { kind: 'page', id: '__proto__' }, parentId: null }, { ...place, index: -1 }, { ...place, index: 1.5 }, { ...place, slot: 4 }, { ...place, parentId: undefined }])
+    for (const bad of [
+      null,
+      {},
+      { owner: { kind: 'shell', id: 'header' }, parentId: null },
+      { owner: { kind: 'disk', id: 'x' }, parentId: null },
+      { owner: { kind: 'page', id: '__proto__' }, parentId: null },
+      { ...place, index: -1 },
+      { ...place, index: 1.5 },
+      { ...place, slot: 4 },
+      { ...place, parentId: undefined }
+    ])
       expect(store.readInsertPlace(bad)).toBeNull();
   });
 });
@@ -330,16 +413,34 @@ describe('whether a saved component brings code', () => {
   it('depends on the project: a theme component the theme there has unchanged is no code of the project’s own', async () => {
     const s = await ProjectSession.create(tmp('so-lib-src-'), blank('Source'));
     const owner = home(s);
-    const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'media.video' }] }, { label: 'Video' }));
-    const withVideo = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Video band' }] }, { label: 'Create' })).results![0].definitionId as string;
-    const badge = ok(await s.apply({ operations: [{ type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' }] }, { label: 'Create', codeAllowed: true })).results![0].definitionId as string;
+    const section = ok(
+      await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+    ).results![0].nodeId as string;
+    ok(
+      await s.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'media.video' }] },
+        { label: 'Video' }
+      )
+    );
+    const withVideo = ok(
+      await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Video band' }] }, { label: 'Create' })
+    ).results![0].definitionId as string;
+    const badge = ok(
+      await s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' }] },
+        { label: 'Create', codeAllowed: true }
+      )
+    ).results![0].definitionId as string;
     const video = packagedDefinitions((await buildComponentPackage(s.dir, s.state, withVideo)).pkg.definitions);
     expect(video.some((d) => d.kind === 'code' && d.owner === 'theme')).toBe(true);
     // The same theme has that video, and the Section around it (both code components): nothing of the project's own.
     // A theme without them gets each as code.
     expect(codeBrought(blank('Same theme'), video)).toEqual([]);
-    expect(codeBrought(blank('Other theme', 'foundation-alt'), video).map((d) => [d.kind, d.id]).sort()).toEqual([
+    expect(
+      codeBrought(blank('Other theme', 'foundation-alt'), video)
+        .map((d) => [d.kind, d.id])
+        .sort()
+    ).toEqual([
       ['code', 'foundation.layout.section'],
       ['code', 'foundation.media.video']
     ]);
@@ -351,8 +452,14 @@ describe('whether a saved component brings code', () => {
 
   it('lists a component that its design places and its dependencies name only once', async () => {
     const { s, rootId, childId } = await pricingCard();
-    const defs = (await buildComponentPackage(s.dir, s.state, rootId)).pkg.definitions.map((d) => (d.id === rootId ? { ...d, dependencies: [childId] } : d));
-    expect(packagedDefinitions(defs).find((d) => d.id === rootId)?.needs.filter((n) => n === childId)).toEqual([childId]);
+    const defs = (await buildComponentPackage(s.dir, s.state, rootId)).pkg.definitions.map((d) =>
+      d.id === rootId ? { ...d, dependencies: [childId] } : d
+    );
+    expect(
+      packagedDefinitions(defs)
+        .find((d) => d.id === rootId)
+        ?.needs.filter((n) => n === childId)
+    ).toEqual([childId]);
     await s.close();
   });
 });
@@ -363,7 +470,13 @@ describe('importing and placing in one change', () => {
     const pkg = await readComponentPackage(path);
     const prepared = await preparePackageImport(dest.dir, dest.state, pkg, { codeAllowed: false });
     prepared.input.place = { ...place, role, nodeId: 'n_placed01' };
-    return dest.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }], ...(revision === undefined ? {} : { expectedRevision: revision }) }, { label: 'Insert', source: 'user', codeAllowed: false, componentImport: prepared.input });
+    return dest.apply(
+      {
+        operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }],
+        ...(revision === undefined ? {} : { expectedRevision: revision })
+      },
+      { label: 'Insert', source: 'user', codeAllowed: false, componentImport: prepared.input }
+    );
   }
 
   it('places a section among the page’s sections and an element in a new section of its own, each undone in one step', async () => {
@@ -412,12 +525,23 @@ describe('importing and placing in one change', () => {
     const prepared = await preparePackageImport(dest.dir, dest.state, pkg, { codeAllowed: false });
     prepared.input.place = { owner, parentId: null, role: 'section', nodeId: 'n_placed01' };
     const ops = [...prepared.assets, { type: 'component.import' as const, importId: prepared.input.id }];
-    const r = ok(await dest.apply({ operations: ops }, { label: 'Insert', source: 'user', codeAllowed: false, componentImport: prepared.input }));
+    const r = ok(
+      await dest.apply({ operations: ops }, { label: 'Insert', source: 'user', codeAllowed: false, componentImport: prepared.input })
+    );
     const title = dest.state.pages[owner.id].title;
-    expect(describeOps(ops, before, dest.state, r.results!)).toEqual([expect.objectContaining({ label: `Inserted the “Pricing card” component from your library on ${title}`, owner, pageId: owner.id, nodeId: 'n_placed01' })]);
+    expect(describeOps(ops, before, dest.state, r.results!)).toEqual([
+      expect.objectContaining({
+        label: `Inserted the “Pricing card” component from your library on ${title}`,
+        owner,
+        pageId: owner.id,
+        nodeId: 'n_placed01'
+      })
+    ]);
     // Without a placement, it was imported, opened in its design.
     const { nodeId: _placed, ...unplaced } = r.results!.at(-1) as Record<string, unknown>;
-    expect(describeOps(ops, before, dest.state, [...r.results!.slice(0, -1), unplaced]).map((c) => c.label)).toEqual(['Imported the “Pricing card” component']);
+    expect(describeOps(ops, before, dest.state, [...r.results!.slice(0, -1), unplaced]).map((c) => c.label)).toEqual([
+      'Imported the “Pricing card” component'
+    ]);
     await dest.close();
   });
 
@@ -431,7 +555,13 @@ describe('importing and placing in one change', () => {
     const revision = dest.revision;
     const gone = await insertInto(dest, store.savedPackagePath(root, card), { owner: home(dest), parentId: 'n_missing' }, 'element');
     expect(gone.ok).toBe(false);
-    const stale = await insertInto(dest, store.savedPackagePath(root, card), { owner: home(dest), parentId: null }, 'section', revision - 1);
+    const stale = await insertInto(
+      dest,
+      store.savedPackagePath(root, card),
+      { owner: home(dest), parentId: null },
+      'section',
+      revision - 1
+    );
     expect(stale.error?.code).toBe('STALE_REVISION');
     expect(documents(dest)).toEqual(before);
     expect(dest.revision).toBe(revision);
@@ -460,7 +590,9 @@ describe('the library through the app (#372)', () => {
     const start = blank('Shop A');
     const owner = { kind: 'page' as const, id: start.site.homePageId };
     const placed = applyOperations(start, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
-    const made = applyOperations(placed.state, [{ type: 'component.createFromNode', owner, nodeId: placed.results[0].nodeId as string, name: 'Price tag' }]);
+    const made = applyOperations(placed.state, [
+      { type: 'component.createFromNode', owner, nodeId: placed.results[0].nodeId as string, name: 'Price tag' }
+    ]);
     const id = made.results[0].definitionId as string;
     const state = structuredClone(made.state);
     state.components[id] = { ...state.components[id], category: 'commerce', tags: ['pricing', 'plans'] };
@@ -474,23 +606,52 @@ describe('the library through the app (#372)', () => {
     env.userData = tmp('so-lib-userdata-');
     await updateSettings({ developerMode: true });
     const properties = { heading: { type: 'string', label: 'Heading', default: 'Hello' } };
-    const made = applyOperations(blank('Studio A'), [{ type: 'component.createCode', name: 'Shore window', source: `<script>\n  let { heading = 'Hello' } = $props();\n</script>\n\n<h3>{heading}</h3>\n`, properties }]);
+    const made = applyOperations(blank('Studio A'), [
+      {
+        type: 'component.createCode',
+        name: 'Shore window',
+        source: `<script>\n  let { heading = 'Hello' } = $props();\n</script>\n\n<h3>{heading}</h3>\n`,
+        properties
+      }
+    ]);
     const id = made.results[0].definitionId as string;
     const a = await opened(await projectFolder(made.state));
     const first = await a.saveComponentToLibrary(id, a.openingKey!);
     expect(first).toMatchObject({ ok: true, name: 'Shore window' });
     const library = join(env.userData, 'saved-components');
-    const files = () => readdirSync(library, { recursive: true }).map(String).sort().map((f) => [f, readFileSync(join(library, f), 'utf8')]);
+    const files = () =>
+      readdirSync(library, { recursive: true })
+        .map(String)
+        .sort()
+        .map((f) => [f, readFileSync(join(library, f), 'utf8')]);
     const before = await store.listSaved(library);
     const kept = files();
     // A helper that imports a code component by the name it has here, which it takes a new one of wherever it lands.
     const dir = a.session!.dir;
     const target = a.session!.state.components[id].sourcePath!.split('/').pop()!;
-    writeFileSync(join(dir, 'src', 'lib', 'shore.ts'), `export { default as Shore } from '#lib/siteorigin/custom/${target}';\nexport const tagline = 'Shore';\n`);
-    ok(await a.session!.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: `<script>\n  import { tagline } from '#lib/shore';\n  let { heading = 'Hello' } = $props();\n</script>\n\n<h3>{heading} {tagline}</h3>\n` }] }, { label: 'Edit', codeAllowed: true }));
+    writeFileSync(
+      join(dir, 'src', 'lib', 'shore.ts'),
+      `export { default as Shore } from '#lib/siteorigin/custom/${target}';\nexport const tagline = 'Shore';\n`
+    );
+    ok(
+      await a.session!.apply(
+        {
+          operations: [
+            {
+              type: 'component.updateSource',
+              definitionId: id,
+              source: `<script>\n  import { tagline } from '#lib/shore';\n  let { heading = 'Hello' } = $props();\n</script>\n\n<h3>{heading} {tagline}</h3>\n`
+            }
+          ]
+        },
+        { label: 'Edit', codeAllowed: true }
+      )
+    );
     const resaved = await a.saveComponentToLibrary(id, a.openingKey!);
     expect(resaved.ok).toBe(false);
-    expect(resaved.message).toMatch(/^“Shore window” was not saved to your library: src\/lib\/shore\.ts imports the code component .*which takes a new name wherever the package lands/);
+    expect(resaved.message).toMatch(
+      /^“Shore window” was not saved to your library: src\/lib\/shore\.ts imports the code component .*which takes a new name wherever the package lands/
+    );
     expect(await store.listSaved(library)).toEqual(before);
     expect(files()).toEqual(kept);
     const file = join(tmp('so-lib-export-'), 'shore.socomponent.json');
@@ -502,13 +663,46 @@ describe('the library through the app (#372)', () => {
     // A package the editor imports takes its helper files away again when it does not land, and keeps them when it does.
     const tide = join(dir, 'src', 'lib', 'tide.ts');
     const handMade = (source: string, helper = "export const tide = 'High';\n") => {
-      const def = { schemaVersion: SCHEMA_VERSION, id: 'code.tide-abcde', componentId: 'project.tide', contractVersion: 1, kind: 'code', owner: 'project', name: 'Tide', description: 'A tide.', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: 'src/lib/siteorigin/custom/Tide-abcde.svelte', license: 'Project' };
+      const def = {
+        schemaVersion: SCHEMA_VERSION,
+        id: 'code.tide-abcde',
+        componentId: 'project.tide',
+        contractVersion: 1,
+        kind: 'code',
+        owner: 'project',
+        name: 'Tide',
+        description: 'A tide.',
+        category: 'custom',
+        tags: [],
+        properties: {},
+        parts: { root: { nodeId: 'root', label: 'Root' } },
+        source,
+        sourcePath: 'src/lib/siteorigin/custom/Tide-abcde.svelte',
+        license: 'Project'
+      };
       const path = join(tmp('so-lib-hand-'), 'tide.socomponent.json');
-      writeFileSync(path, JSON.stringify({ format: 'siteorigin.component', version: 1, projectId: 'tide-studio', rootId: def.id, definitions: [def], tokens: [], images: [], files: [{ path: 'src/lib/tide.ts', text: helper }] }));
+      writeFileSync(
+        path,
+        JSON.stringify({
+          format: 'siteorigin.component',
+          version: 1,
+          projectId: 'tide-studio',
+          rootId: def.id,
+          definitions: [def],
+          tokens: [],
+          images: [],
+          files: [{ path: 'src/lib/tide.ts', text: helper }]
+        })
+      );
       return path;
     };
-    const broken = await a.importComponent(handMade(`<script>\n  import { tide } from '#lib/tide';\n  let x = ;\n</script>\n\n<h3>{tide}</h3>\n`));
-    expect(broken).toMatchObject({ ok: false, message: expect.stringMatching(/^“Tide” was not imported: The code for "Tide" has problems/) });
+    const broken = await a.importComponent(
+      handMade(`<script>\n  import { tide } from '#lib/tide';\n  let x = ;\n</script>\n\n<h3>{tide}</h3>\n`)
+    );
+    expect(broken).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^“Tide” was not imported: The code for "Tide" has problems/)
+    });
     expect(existsSync(tide)).toBe(false);
     const good = `<script>\n  import { tide } from '#lib/tide';\n</script>\n\n<h3>{tide}</h3>\n`;
     const tideId = ok(await a.importComponent(handMade(good))).definitionId!;
@@ -522,7 +716,10 @@ describe('the library through the app (#372)', () => {
     rmSync(tide);
     expect(await a.importComponent(handMade(good))).toMatchObject({ ok: true, reused: true, definitionId: tideId });
     expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
-    expect(await a.importComponent(handMade(good, "export const tide = 'Low';\n"))).toMatchObject({ ok: false, message: expect.stringMatching(/src\/lib\/tide\.ts is already in this project, with other code/) });
+    expect(await a.importComponent(handMade(good, "export const tide = 'Low';\n"))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/src\/lib\/tide\.ts is already in this project, with other code/)
+    });
     expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
     expect(count()).toBe(n);
     await a.close();
@@ -531,7 +728,16 @@ describe('the library through the app (#372)', () => {
   it('asks whether a package updates the component it matches, and does as the author chooses (#2204)', async () => {
     env.userData = tmp('so-lib-userdata-');
     const card = (title: string) =>
-      ({ type: 'component.upsert', name: 'Suite card', insertAs: 'element', properties: { title: { type: 'string', label: 'Title', default: title } }, nodes: [{ kind: 'element', id: 'root', children: ['t'] }, { kind: 'text', id: 't', tag: 'h3', text: { $prop: 'title' } }] }) as never;
+      ({
+        type: 'component.upsert',
+        name: 'Suite card',
+        insertAs: 'element',
+        properties: { title: { type: 'string', label: 'Title', default: title } },
+        nodes: [
+          { kind: 'element', id: 'root', children: ['t'] },
+          { kind: 'text', id: 't', tag: 'h3', text: { $prop: 'title' } }
+        ]
+      }) as never;
     const made = applyOperations(blank('Studio'), [card('Suite')]);
     const sourceId = made.results[0].definitionId as string;
     const a = await opened(await projectFolder(made.state));
@@ -549,8 +755,18 @@ describe('the library through the app (#372)', () => {
       expect(env.asked).toEqual([]);
       const id = first.definitionId!;
       const s = b.session!;
-      const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-      const placed = ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: section, slot: 'content', definitionId: id }] }, { label: 'Place' })).results![0].nodeId as string;
+      const section = ok(
+        await s.apply(
+          { operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'layout.section' }] },
+          { label: 'Insert' }
+        )
+      ).results![0].nodeId as string;
+      const placed = ok(
+        await s.apply(
+          { operations: [{ type: 'node.insert', owner: home(s), parentId: section, slot: 'content', definitionId: id }] },
+          { label: 'Place' }
+        )
+      ).results![0].nodeId as string;
       const count = () => Object.keys(b.session!.state.components).length;
       const n = count();
       const revision = s.revision;
@@ -562,7 +778,8 @@ describe('the library through the app (#372)', () => {
       expect(s.revision).toBe(revision);
       expect(s.historyInfo()).toEqual(entries);
       // Changed here since, the author is asked. Canceled: nothing changes.
-      const describe = async (defId: string, name: string, description: string) => ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: defId, name, description }] }, { label: 'Describe' }));
+      const describe = async (defId: string, name: string, description: string) =>
+        ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: defId, name, description }] }, { label: 'Describe' }));
       await describe(id, 'Suite card', 'Ours now.');
       const changed = s.revision;
       env.answers = [0];
@@ -610,7 +827,17 @@ describe('the library through the app (#372)', () => {
     await updateSettings({ developerMode: true });
     const shoreline = (id: string) => ({
       type: 'asset.add' as const,
-      asset: { id, name: 'Shoreline Display', file: `static/assets/shoreline-${id.replace(/_/g, "-")}-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Shoreline Display', weight: '400', style: 'normal' as const } }
+      asset: {
+        id,
+        name: 'Shoreline Display',
+        file: `static/assets/shoreline-${id.replace(/_/g, '-')}-1a2b3c4d.woff2`,
+        mime: 'font/woff2',
+        bytes: 1000,
+        hash: `hash-${id}`,
+        kind: 'font' as const,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        font: { family: 'Shoreline Display', weight: '400', style: 'normal' as const }
+      }
     });
     const source = `<h3 class="title">Shore window</h3>\n\n<style>\n  .title { font-family: 'Shoreline Display', Menlo, monospace; }\n</style>\n`;
     const made = applyOperations(blank('Studio A'), [shoreline('a_font'), { type: 'component.createCode', name: 'Shore title', source }]);
@@ -618,24 +845,37 @@ describe('the library through the app (#372)', () => {
     const a = await opened(await projectFolder(made.state));
     const file = join(tmp('so-lib-export-'), 'shore.socomponent.json');
     const exported = await a.exportComponent(id, file);
-    expect(exported).toMatchObject({ ok: true, notes: ['The font “Shoreline Display” stays with this project. Send the font file too, to add in Assets → Fonts wherever it is imported.'] });
+    expect(exported).toMatchObject({
+      ok: true,
+      notes: [
+        'The font “Shoreline Display” stays with this project. Send the font file too, to add in Assets → Fonts wherever it is imported.'
+      ]
+    });
     expect(JSON.parse(readFileSync(file, 'utf8')).fonts).toEqual(['Shoreline Display']);
     expect((await a.saveComponentToLibrary(id, a.openingKey!)).notes).toEqual(exported.notes);
     await a.close();
 
     // A project without the font is told, by name, how to bring it back: imported or inserted from the library.
-    const missing = '“Shore title” was made with the font “Shoreline Display”, which this project doesn’t have. Add the font file in Assets → Fonts to use it here.';
+    const missing =
+      '“Shore title” was made with the font “Shoreline Display”, which this project doesn’t have. Add the font file in Assets → Fonts to use it here.';
     const b = await opened(await projectFolder(blank('Studio B')));
     expect(await b.importComponent(file)).toMatchObject({ ok: true, name: 'Shore title', notes: [missing] });
     const saved = (await b.savedComponents(b.openingKey!)).find((c) => c.name === 'Shore title')!;
     const s = b.session!;
     // Its code is asked about, and let in.
     env.answers = [1];
-    expect(await b.insertSavedComponent(saved.id, saved.digest, { owner: home(s), parentId: null }, b.openingKey!, s.revision)).toMatchObject({ ok: true, notes: [missing] });
+    expect(
+      await b.insertSavedComponent(saved.id, saved.digest, { owner: home(s), parentId: null }, b.openingKey!, s.revision)
+    ).toMatchObject({ ok: true, notes: [missing] });
     await b.close();
 
     // One that has it, in another case, is told nothing, while its file is there; with the file gone, it is told.
-    const withFont = applyOperations(blank('Studio C'), [{ ...shoreline('c_font'), asset: { ...shoreline('c_font').asset, font: { family: 'shoreline display', weight: '700', style: 'normal' as const } } }]);
+    const withFont = applyOperations(blank('Studio C'), [
+      {
+        ...shoreline('c_font'),
+        asset: { ...shoreline('c_font').asset, font: { family: 'shoreline display', weight: '700', style: 'normal' as const } }
+      }
+    ]);
     const cDir = await projectFolder(withFont.state);
     const fontFile = join(cDir, withFont.state.assets.assets.c_font.file);
     mkdirSync(join(fontFile, '..'), { recursive: true });
@@ -664,8 +904,12 @@ describe('the library through the app (#372)', () => {
     const [bandId, badgeId] = made.results.map((r) => r.definitionId as string);
     // A band holding the theme's video: code of the theme's, which a project on the same theme already has.
     const vsec = applyOperations(made.state, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
-    const vid = applyOperations(vsec.state, [{ type: 'node.insert', owner: homeA, parentId: vsec.results[0].nodeId as string, slot: 'content', componentId: 'media.video' }]);
-    const withVideo = applyOperations(vid.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: vsec.results[0].nodeId as string, name: 'Video band' }]);
+    const vid = applyOperations(vsec.state, [
+      { type: 'node.insert', owner: homeA, parentId: vsec.results[0].nodeId as string, slot: 'content', componentId: 'media.video' }
+    ]);
+    const withVideo = applyOperations(vid.state, [
+      { type: 'component.createFromNode', owner: homeA, nodeId: vsec.results[0].nodeId as string, name: 'Video band' }
+    ]);
     const videoId = withVideo.results[0].definitionId as string;
     const a = await opened(await projectFolder(withVideo.state));
     const saved = await a.saveComponentToLibrary(bandId, a.openingKey!);
@@ -715,7 +959,23 @@ describe('the library through the app (#372)', () => {
     expect(s.historyInfo().entries.length).toBe(entries + 2);
     // Changed here since, the saved one lands beside it under a name of its own, as an import does (#3468).
     const landed = s.state.components[r.definitionId!];
-    ok(await s.apply({ operations: [{ type: 'node.insert', owner: { kind: 'component', id: landed.id }, parentId: landed.tree!.rootIds[0], slot: 'content', primitive: 'heading', text: 'Changed here' }] }, { label: 'Edit' }));
+    ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'node.insert',
+              owner: { kind: 'component', id: landed.id },
+              parentId: landed.tree!.rootIds[0],
+              slot: 'content',
+              primitive: 'heading',
+              text: 'Changed here'
+            }
+          ]
+        },
+        { label: 'Edit' }
+      )
+    );
     const third = await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision);
     expect(third).toMatchObject({ ok: true, name: 'Feature band 2' });
     expect(third.definitionId).toEqual(expect.any(String));
@@ -725,12 +985,21 @@ describe('the library through the app (#372)', () => {
     expect(Object.keys(s.state.components)).toHaveLength(defs + 1);
     expect(env.asked).toEqual([]);
     // Out of date: the project has moved on since the place was worked out.
-    expect(await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision - 1)).toMatchObject({ ok: false, message: expect.stringMatching(/changed/) });
+    expect(await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision - 1)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/changed/)
+    });
     // Nor a revision the project hasn't reached, even code it would ask about: refused before anything is asked.
-    expect(await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision + 1)).toMatchObject({ ok: false, message: expect.stringMatching(/changed/) });
+    expect(await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision + 1)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/changed/)
+    });
     expect(env.asked).toEqual([]);
     // A copy other than the one listed is never inserted: the list is out of date.
-    expect(await b.insertSavedComponent(band.id, 'f'.repeat(24), place, b.openingKey!, s.revision)).toMatchObject({ ok: false, gone: true });
+    expect(await b.insertSavedComponent(band.id, 'f'.repeat(24), place, b.openingKey!, s.revision)).toMatchObject({
+      ok: false,
+      gone: true
+    });
 
     // Code asks first, every time; Cancel lands nothing.
     const before = s.revision;
@@ -742,7 +1011,10 @@ describe('the library through the app (#372)', () => {
     const root = join(env.userData, 'saved-components');
     const cardFile = join(root, `${badge.id}.card.json`);
     const card = JSON.parse(readFileSync(cardFile, 'utf8'));
-    writeFileSync(cardFile, JSON.stringify({ ...card, definitions: card.definitions.map((d: { kind: string }) => ({ ...d, kind: 'managed' })) }));
+    writeFileSync(
+      cardFile,
+      JSON.stringify({ ...card, definitions: card.definitions.map((d: { kind: string }) => ({ ...d, kind: 'managed' })) })
+    );
     expect((await b.savedComponents(b.openingKey!)).find((c) => c.id === badge.id)?.code).toBe(false);
     env.answers = [1];
     const code = await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision);
@@ -764,7 +1036,10 @@ describe('the library through the app (#372)', () => {
     ok(await s.undo());
     ok(await s.undo());
     expect(Object.hasOwn(s.state.components, code.definitionId!)).toBe(false);
-    expect(await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    expect(await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/Developer mode/)
+    });
     expect(env.asked).toHaveLength(2);
 
     // Gone from the library: the list is out of date.
@@ -778,11 +1053,18 @@ describe('the library through the app (#372)', () => {
     const a0 = blank('Studio A');
     const homeA = { kind: 'page' as const, id: a0.site.homePageId };
     const sec = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
-    const banded = applyOperations(sec.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Band' }]);
+    const banded = applyOperations(sec.state, [
+      { type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Band' }
+    ]);
     const spec = `#lib/${defFile(banded.state.components[banded.results[0].definitionId as string]).replace(/^src\/lib\//, '')}`;
-    const made = applyOperations(banded.state, [{ type: 'component.createCode', name: 'Framed', source: `<script>\n  import Band from '${spec}';\n</script>\n\n<Band />\n` }]);
+    const made = applyOperations(banded.state, [
+      { type: 'component.createCode', name: 'Framed', source: `<script>\n  import Band from '${spec}';\n</script>\n\n<Band />\n` }
+    ]);
     const a = await opened(await projectFolder(made.state));
-    expect(await a.saveComponentToLibrary(made.results[0].definitionId as string, a.openingKey!)).toMatchObject({ ok: true, name: 'Framed' });
+    expect(await a.saveComponentToLibrary(made.results[0].definitionId as string, a.openingKey!)).toMatchObject({
+      ok: true,
+      name: 'Framed'
+    });
     await a.close();
 
     const b = await opened(await projectFolder(blank('Studio B')));
@@ -790,12 +1072,20 @@ describe('the library through the app (#372)', () => {
     const framed = (await b.savedComponents(b.openingKey!)).find((c) => c.name === 'Framed')!;
     env.asked = [];
     env.answers = [1];
-    expect(await b.insertSavedComponent(framed.id, framed.digest, { owner: home(s), parentId: null }, b.openingKey!, s.revision)).toMatchObject({ ok: true, name: 'Framed' });
+    expect(
+      await b.insertSavedComponent(framed.id, framed.digest, { owner: home(s), parentId: null }, b.openingKey!, s.revision)
+    ).toMatchObject({ ok: true, name: 'Framed' });
     expect(env.asked).toEqual(['“Framed” includes code']);
     // Inside Band's design, Framed would render itself there: a copy of its code lands, and the author is asked first.
     const band = Object.values(s.state.components).find((d) => d.name === 'Band')!;
     env.answers = [1];
-    const inside = await b.insertSavedComponent(framed.id, framed.digest, { owner: { kind: 'component', id: band.id }, parentId: band.tree!.rootIds[0], slot: 'content' }, b.openingKey!, s.revision);
+    const inside = await b.insertSavedComponent(
+      framed.id,
+      framed.digest,
+      { owner: { kind: 'component', id: band.id }, parentId: band.tree!.rootIds[0], slot: 'content' },
+      b.openingKey!,
+      s.revision
+    );
     expect(inside).toMatchObject({ ok: true, name: 'Framed 2' });
     expect(env.asked).toEqual(['“Framed” includes code', '“Framed” includes code']);
     await b.close();
@@ -831,7 +1121,12 @@ describe('the library through the app (#372)', () => {
     const def = s.state.components[r.definitionId!];
     expect(def).toMatchObject({ kind: 'managed', owner: 'project' });
     const root = def.tree!.nodes[def.tree!.rootIds[0]];
-    expect(root).toMatchObject({ kind: 'instance', definitionId: 'foundation.cta.banner', props: { heading: 'Book a studio tour' }, overrides: { panel: { phone: { paddingInline: '1rem' } } } });
+    expect(root).toMatchObject({
+      kind: 'instance',
+      definitionId: 'foundation.cta.banner',
+      props: { heading: 'Book a studio tour' },
+      overrides: { panel: { phone: { paddingInline: '1rem' } } }
+    });
     expect(Object.values(s.state.components).filter((d) => d.owner === 'project' && d.kind === 'code')).toEqual([]);
   });
 
@@ -865,7 +1160,10 @@ describe('the library through the app (#372)', () => {
       ['Badge', 'code', true],
       ['Badge band', 'managed', true]
     ]);
-    expect(list.find((c) => c.name === 'Badge band')!.lineage).toEqual({ copyOf: { id: section.id, name: section.name, owner: 'theme' }, ai: true });
+    expect(list.find((c) => c.name === 'Badge band')!.lineage).toEqual({
+      copyOf: { id: section.id, name: section.name, owner: 'theme' },
+      ai: true
+    });
     expect(list.find((c) => c.name === 'Badge')!).not.toHaveProperty('lineage');
 
     // A card that no longer names the component it was saved from among its package's is left out, never guessed at.
@@ -881,7 +1179,9 @@ describe('the library through the app (#372)', () => {
     const a0 = blank('Studio A');
     const homeA = { kind: 'page' as const, id: a0.site.homePageId };
     const sec = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
-    const made = applyOperations(sec.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Hero band' }]);
+    const made = applyOperations(sec.state, [
+      { type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Hero band' }
+    ]);
     const heroId = made.results[0].definitionId as string;
     const a = await opened(await projectFolder(made.state));
     const s = a.session!;
@@ -901,7 +1201,10 @@ describe('the library through the app (#372)', () => {
     // Renamed in the library: listed, inserted and exported under the new name, with its picture.
     expect(await a.renameSavedComponent(hero.id, hero.digest, 'Dark hero')).toEqual({ ok: true, name: 'Dark hero' });
     expect(await a.renameSavedComponent(hero.id, hero.digest, 'Light hero')).toMatchObject({ ok: false, changed: true });
-    expect(await a.renameSavedComponent(hero.id, 'f'.repeat(24), '')).toMatchObject({ ok: false, message: expect.stringMatching(/Enter a component name/) });
+    expect(await a.renameSavedComponent(hero.id, 'f'.repeat(24), '')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/Enter a component name/)
+    });
     [hero] = await a.savedComponents(a.openingKey!);
     expect(hero).toMatchObject({ name: 'Dark hero', thumb: expect.any(String), source: heroId });
 
@@ -911,16 +1214,28 @@ describe('the library through the app (#372)', () => {
     expect(readFileSync(dest)).toEqual(readFileSync(join(env.userData, 'saved-components', `${hero.id}.${hero.digest}.socomponent.json`)));
     expect((await readComponentPackage(dest)).definitions.find((d) => d.id === heroId)?.name).toBe('Dark hero');
     expect(await a.exportSavedComponent(hero.id, 'f'.repeat(24), dest)).toMatchObject({ ok: false, changed: true });
-    expect(await a.exportSavedComponent(hero.id, hero.digest, join(s.dir, 'x.socomponent.json'))).toMatchObject({ ok: false, message: expect.stringMatching(/outside the project/) });
-    expect(await a.exportSavedComponent(hero.id, hero.digest, join(env.userData, 'saved-components', 'x.socomponent.json'))).toMatchObject({ ok: false, message: expect.stringMatching(/outside your library/) });
+    expect(await a.exportSavedComponent(hero.id, hero.digest, join(s.dir, 'x.socomponent.json'))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/outside the project/)
+    });
+    expect(await a.exportSavedComponent(hero.id, hero.digest, join(env.userData, 'saved-components', 'x.socomponent.json'))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/outside your library/)
+    });
     // Closed chooser: nothing said, nothing written.
     expect(await a.exportSavedComponent(hero.id, hero.digest)).toEqual({ ok: false });
     // A package changed on disk since it was saved is neither exported nor renamed as the saved copy.
     const pkgFile = join(env.userData, 'saved-components', `${hero.id}.${hero.digest}.socomponent.json`);
     const good = readFileSync(pkgFile);
     writeFileSync(pkgFile, good.toString('utf8').replace('"Dark hero"', '"Dark hera"'));
-    expect(await a.exportSavedComponent(hero.id, hero.digest, join(tmp('so-lib-out-'), 'x.socomponent.json'))).toMatchObject({ ok: false, changed: true });
-    expect(await a.renameSavedComponent(hero.id, hero.digest, 'Other hero')).toMatchObject({ ok: false, message: expect.stringMatching(/changed on disk/) });
+    expect(await a.exportSavedComponent(hero.id, hero.digest, join(tmp('so-lib-out-'), 'x.socomponent.json'))).toMatchObject({
+      ok: false,
+      changed: true
+    });
+    expect(await a.renameSavedComponent(hero.id, hero.digest, 'Other hero')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/changed on disk/)
+    });
     writeFileSync(pkgFile, good);
 
     // Update in library: the project's component saved over the copy listed, keeping the name given in the library.
@@ -948,11 +1263,15 @@ describe('the library through the app (#372)', () => {
     const a0 = blank('Studio A');
     const homeA = { kind: 'page' as const, id: a0.site.homePageId };
     const sec = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
-    const made = applyOperations(sec.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Hero band' }]);
+    const made = applyOperations(sec.state, [
+      { type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Hero band' }
+    ]);
     const heroId = made.results[0].definitionId as string;
     const a = await opened(await projectFolder(made.state));
     const s = a.session!;
-    const get = vi.spyOn(a.thumbs, 'get').mockResolvedValue({ state: 'ready', key: 'k', url: `data:image/png;base64,${PNG.toString('base64')}` });
+    const get = vi
+      .spyOn(a.thumbs, 'get')
+      .mockResolvedValue({ state: 'ready', key: 'k', url: `data:image/png;base64,${PNG.toString('base64')}` });
     // The library is busy (another change holds its turn) while the author edits the component being saved.
     const root = join(env.userData, 'saved-components');
     mkdirSync(root, { recursive: true });
@@ -1031,14 +1350,28 @@ describe('the library through the app (#372)', () => {
     const entries = s.historyInfo().entries.length;
     const place: SavedInsertPlace = { owner: home(s), parentId: null };
     // The editor's own insert still waits for the assistant; another run's, or a stopped one's, lands nothing.
-    expect(await b.insertSavedComponent(estimator.id, estimator.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/AI is making changes/) });
+    expect(await b.insertSavedComponent(estimator.id, estimator.digest, place, b.openingKey!, s.revision)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/AI is making changes/)
+    });
     const live = () => new AbortController().signal;
-    expect(await lib.insert('run_other', estimator.id, estimator.digest, place, s.revision, live())).toMatchObject({ ok: false, message: 'Canceled' });
-    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await lib.insert('run_other', estimator.id, estimator.digest, place, s.revision, live())).toMatchObject({
+      ok: false,
+      message: 'Canceled'
+    });
+    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, AbortSignal.abort())).toMatchObject({
+      ok: false,
+      message: 'Canceled'
+    });
     // Out of date: refused as stale, for the run to read again.
-    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision - 1, live())).toMatchObject({ ok: false, stale: true });
+    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision - 1, live())).toMatchObject({
+      ok: false,
+      stale: true
+    });
     // A place that cannot take it is refused as such, never as stale.
-    expect(await lib.insert('run_lib', estimator.id, estimator.digest, { owner: place.owner, parentId: 'n_missing' }, s.revision, live())).toMatchObject({ ok: false, rejected: true });
+    expect(
+      await lib.insert('run_lib', estimator.id, estimator.digest, { owner: place.owner, parentId: 'n_missing' }, s.revision, live())
+    ).toMatchObject({ ok: false, rejected: true });
     expect(documents(s)).toEqual(before);
     const r = await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, live());
     expect(r).toMatchObject({ ok: true, name: 'Solar Savings Estimator' });
@@ -1051,15 +1384,24 @@ describe('the library through the app (#372)', () => {
     // Code asks the author first, every time: declined, or stopped while they were asked, nothing lands.
     env.answers = [0];
     const at = s.revision;
-    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/chose not to let the code of “Badge” in/) });
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live())).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/chose not to let the code of “Badge” in/)
+    });
     // Stopped while the author is asked: nothing lands, whatever the answer.
     const stop = new AbortController();
     env.onAsk = () => stop.abort();
     env.answers = [1];
-    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, stop.signal)).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, stop.signal)).toMatchObject({
+      ok: false,
+      message: 'Canceled'
+    });
     env.onAsk = null;
     // A run stopped before anything is asked asks nothing.
-    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, AbortSignal.abort())).toMatchObject({
+      ok: false,
+      message: 'Canceled'
+    });
     expect(env.asked).toEqual(['“Badge” includes code', '“Badge” includes code']);
     expect(s.revision).toBe(at);
     env.answers = [1];
@@ -1084,7 +1426,10 @@ describe('the library through the app (#372)', () => {
     // Without Developer mode, code the project doesn't have is refused before anything is asked.
     expect(await s.beginRun('run_lib_again')).toBeNull();
     running = 'run_lib_again';
-    expect(await lib.insert('run_lib_again', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    expect(await lib.insert('run_lib_again', badge.id, badge.digest, place, s.revision, live())).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/Developer mode/)
+    });
     expect(env.asked).toHaveLength(3);
     await s.abortRun();
     running = null;

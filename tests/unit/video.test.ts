@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { checkVideoUrl, checkVideoValue, isVideoValue, parsePlayerUrl, parseStart, parseVideoUrl, videoAssetPath, videoEmbedUrl, videoWatchUrl, type HostedVideo } from '@shared/video';
+import {
+  checkVideoUrl,
+  checkVideoValue,
+  isVideoValue,
+  parsePlayerUrl,
+  parseStart,
+  parseVideoUrl,
+  videoAssetPath,
+  videoEmbedUrl,
+  videoWatchUrl,
+  type HostedVideo
+} from '@shared/video';
 import type { AssetRecord } from '@shared/types';
 
 const YT = 'dQw4w9WgXcQ';
@@ -118,7 +129,9 @@ describe('video addresses', () => {
   it('builds the player address from the parsed parts only', () => {
     expect(videoEmbedUrl({ provider: 'youtube', id: YT })).toBe(`https://www.youtube-nocookie.com/embed/${YT}`);
     expect(videoEmbedUrl({ provider: 'youtube', id: YT, start: 90 })).toBe(`https://www.youtube-nocookie.com/embed/${YT}?start=90`);
-    expect(videoEmbedUrl({ provider: 'youtube', id: YT, start: 90 }, { autoplay: true })).toBe(`https://www.youtube-nocookie.com/embed/${YT}?autoplay=1&start=90`);
+    expect(videoEmbedUrl({ provider: 'youtube', id: YT, start: 90 }, { autoplay: true })).toBe(
+      `https://www.youtube-nocookie.com/embed/${YT}?autoplay=1&start=90`
+    );
     expect(videoEmbedUrl({ provider: 'vimeo', id: '76979871' })).toBe('https://player.vimeo.com/video/76979871?dnt=1');
     expect(videoEmbedUrl({ provider: 'vimeo', id: '76979871', hash: '1a2b3c4d5e', start: 65 }, { autoplay: true })).toBe(
       'https://player.vimeo.com/video/76979871?h=1a2b3c4d5e&dnt=1&autoplay=1#t=65s'
@@ -131,7 +144,9 @@ describe('video addresses', () => {
   it('links to the video on its host', () => {
     expect(videoWatchUrl({ provider: 'youtube', id: YT, start: 5 })).toBe(`https://www.youtube.com/watch?v=${YT}&t=5s`);
     expect(videoWatchUrl({ provider: 'vimeo', id: '76979871', hash: 'abcdef12' })).toBe('https://vimeo.com/76979871/abcdef12');
-    expect(videoWatchUrl({ provider: 'vimeo', id: '76979871', hash: 'abcdef12', start: 65 })).toBe('https://vimeo.com/76979871/abcdef12#t=65s');
+    expect(videoWatchUrl({ provider: 'vimeo', id: '76979871', hash: 'abcdef12', start: 65 })).toBe(
+      'https://vimeo.com/76979871/abcdef12#t=65s'
+    );
   });
 
   it('says whether an address is empty, supported, or not', () => {
@@ -139,8 +154,14 @@ describe('video addresses', () => {
     expect(checkVideoUrl(undefined)).toEqual({ status: 'empty' });
     expect(checkVideoUrl(' \t ')).toEqual({ status: 'empty' });
     expect(checkVideoUrl(`https://youtu.be/${YT}`)).toMatchObject({ status: 'ok', source: { provider: 'youtube', id: YT } });
-    expect(checkVideoUrl('https://example.com/tour.mp4')).toMatchObject({ status: 'ok', source: { provider: 'file', src: 'https://example.com/tour.mp4', type: 'video/mp4' } });
-    expect(checkVideoUrl('https://example.com/loop.webm')).toMatchObject({ status: 'ok', source: { provider: 'file', type: 'video/webm' } });
+    expect(checkVideoUrl('https://example.com/tour.mp4')).toMatchObject({
+      status: 'ok',
+      source: { provider: 'file', src: 'https://example.com/tour.mp4', type: 'video/mp4' }
+    });
+    expect(checkVideoUrl('https://example.com/loop.webm')).toMatchObject({
+      status: 'ok',
+      source: { provider: 'file', type: 'video/webm' }
+    });
     const bad = checkVideoUrl('https://example.com/tour.html');
     expect(bad.status).toBe('unsupported');
     expect(bad.status === 'unsupported' && bad.message).toMatch(/YouTube or Vimeo video or an MP4 or WebM file/);
@@ -172,7 +193,8 @@ describe('video files (#1899)', () => {
   });
 
   it('keeps a signed address exactly as it was given, query and all', () => {
-    const signed = 'https://bucket.s3.amazonaws.com/demo.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA%2F20261129&X-Amz-Signature=ab%2Fcd&a=1&a=2';
+    const signed =
+      'https://bucket.s3.amazonaws.com/demo.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA%2F20261129&X-Amz-Signature=ab%2Fcd&a=1&a=2';
     expect(parseVideoUrl(signed)).toEqual({ provider: 'file', src: signed, type: 'video/mp4' });
     // Longer than a hosted video's address may be, within a file's limit.
     const long = `https://cdn.example.com/demo.webm?token=${'x'.repeat(4000)}`;
@@ -191,19 +213,49 @@ describe('video files (#1899)', () => {
     // The site's player reads a site path as a file of the site, never as a host's address.
     expect(parsePlayerUrl(`/youtu.be/${YT}/tour.mp4`)).toMatchObject({ provider: 'file', src: `/youtu.be/${YT}/tour.mp4` });
     expect(parsePlayerUrl(`/youtu.be/${YT}`)).toBeNull();
-    for (const refused of ['//cdn.example.com/tour.mp4', '/assets/tour.mov', '/assets/a\u0001.mp4', ' /assets/tour.mp4', '/assets/tour.mp4?x=1']) expect(parsePlayerUrl(refused)).toBeNull();
+    for (const refused of [
+      '//cdn.example.com/tour.mp4',
+      '/assets/tour.mov',
+      '/assets/a\u0001.mp4',
+      ' /assets/tour.mp4',
+      '/assets/tour.mp4?x=1'
+    ])
+      expect(parsePlayerUrl(refused)).toBeNull();
   });
 
-  const video = (over: Partial<AssetRecord> = {}): AssetRecord => ({ id: 'v1', name: 'Studio tour', file: 'static/assets/studio-tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 1000, hash: 'h', kind: 'video', createdAt: '2026-11-29T00:00:00Z', ...over });
+  const video = (over: Partial<AssetRecord> = {}): AssetRecord => ({
+    id: 'v1',
+    name: 'Studio tour',
+    file: 'static/assets/studio-tour-1a2b3c4d.mp4',
+    mime: 'video/mp4',
+    bytes: 1000,
+    hash: 'h',
+    kind: 'video',
+    createdAt: '2026-11-29T00:00:00Z',
+    ...over
+  });
 
   it('reads a video value: a library video by its ID, or an address, never both', () => {
     expect(isVideoValue({ url: '' })).toBe(true);
     expect(isVideoValue({ assetId: 'v1' })).toBe(true);
-    for (const not of [null, '', 'https://x', { assetId: 'v1', url: '' }, { assetId: null }, { url: 1 }, { assetId: 'v1', alt: '' }, []]) expect(isVideoValue(not)).toBe(false);
-    const assets = { v1: video(), p1: { ...video({ id: 'p1', kind: 'image', mime: 'image/png', file: 'static/assets/p-1a2b3c4d.png', name: 'Photo' }) } };
-    expect(checkVideoValue({ assetId: 'v1' }, assets)).toMatchObject({ status: 'ok', source: { provider: 'file', src: '/assets/studio-tour-1a2b3c4d.mp4', type: 'video/mp4' } });
-    expect(checkVideoValue({ assetId: 'gone' }, assets)).toMatchObject({ status: 'unsupported', message: expect.stringMatching(/no longer there/) });
-    expect(checkVideoValue({ assetId: 'p1' }, assets)).toMatchObject({ status: 'unsupported', message: expect.stringMatching(/“Photo” is not a video/) });
+    for (const not of [null, '', 'https://x', { assetId: 'v1', url: '' }, { assetId: null }, { url: 1 }, { assetId: 'v1', alt: '' }, []])
+      expect(isVideoValue(not)).toBe(false);
+    const assets = {
+      v1: video(),
+      p1: { ...video({ id: 'p1', kind: 'image', mime: 'image/png', file: 'static/assets/p-1a2b3c4d.png', name: 'Photo' }) }
+    };
+    expect(checkVideoValue({ assetId: 'v1' }, assets)).toMatchObject({
+      status: 'ok',
+      source: { provider: 'file', src: '/assets/studio-tour-1a2b3c4d.mp4', type: 'video/mp4' }
+    });
+    expect(checkVideoValue({ assetId: 'gone' }, assets)).toMatchObject({
+      status: 'unsupported',
+      message: expect.stringMatching(/no longer there/)
+    });
+    expect(checkVideoValue({ assetId: 'p1' }, assets)).toMatchObject({
+      status: 'unsupported',
+      message: expect.stringMatching(/“Photo” is not a video/)
+    });
     expect(checkVideoValue({ url: `https://youtu.be/${YT}` }, assets)).toMatchObject({ status: 'ok', source: { provider: 'youtube' } });
     expect(checkVideoValue({ url: '' }, assets)).toEqual({ status: 'empty' });
     expect(videoAssetPath(video({ file: 'static/elsewhere/x.mp4' }))).toBeNull();

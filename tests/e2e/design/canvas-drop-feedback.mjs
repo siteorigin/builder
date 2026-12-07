@@ -40,10 +40,11 @@ const moveTo = async (x, y, steps = 12) => {
 };
 
 /** The cursor the window shows at the pointer, as the element under it computes it. */
-const cursorAt = () => win.evaluate(({ x, y }) => {
-  const el = document.elementFromPoint(x, y);
-  return el ? getComputedStyle(el).cursor : null;
-}, pointer);
+const cursorAt = () =>
+  win.evaluate(({ x, y }) => {
+    const el = document.elementFromPoint(x, y);
+    return el ? getComputedStyle(el).cursor : null;
+  }, pointer);
 
 /**
  * Capture a state mid-drag. `check` must be visible at the moment of capture; `zoom` is a selector whose box (padded)
@@ -57,7 +58,11 @@ async function shot(state, check, { themes = BOTH, zoom = null, pad = 70 } = {})
     await win.mouse.move(pointer.x + 1, pointer.y, { steps: 1 });
     await win.mouse.move(pointer.x, pointer.y, { steps: 1 });
     await pause(300);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const canvas = await win.locator('.canvas').boundingBox();
     const path = join(OUT, `${state}--${theme}.png`);
@@ -68,7 +73,11 @@ async function shot(state, check, { themes = BOTH, zoom = null, pad = 70 } = {})
       // The crop takes in the place and, where one shows, the reason hung from it.
       const boxes = [];
       for (const sel of [zoom, '[data-testid="insert-drop-reason"]']) {
-        const one = await win.locator(sel).first().boundingBox().catch(() => null);
+        const one = await win
+          .locator(sel)
+          .first()
+          .boundingBox()
+          .catch(() => null);
         if (one) boxes.push(one);
         else if (sel === zoom) throw new Error(`state "${state}" has no "${zoom}" to zoom on; refusing to write`);
       }
@@ -94,13 +103,17 @@ const panel = win.locator('.side-panel-view:not([hidden])');
 const basicTile = (name) => panel.locator('.insert-tile.basic', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const openInsert = async () => {
-  if (!(await panel.locator('.insert-group[data-group="basics"]').isVisible())) await win.getByRole('button', { name: 'Insert', exact: true }).click();
+  if (!(await panel.locator('.insert-group[data-group="basics"]').isVisible()))
+    await win.getByRole('button', { name: 'Insert', exact: true }).click();
   await panel.locator('.insert-group[data-group="basics"]').waitFor();
 };
 /** A point of a frame element in the window: `fx` across its width and `fy` down its height, scrolled into view. */
@@ -131,7 +144,10 @@ const cancel = async () => {
   await win.keyboard.press('Escape');
   await pause(150);
   await win.mouse.up();
-  await win.locator('.ov-moving').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
+  await win
+    .locator('.ov-moving')
+    .waitFor({ state: 'detached', timeout: 8000 })
+    .catch(() => {});
   await pause(300);
 };
 const clearSelection = async () => {
@@ -146,7 +162,12 @@ const splitDesign = {
   insertAs: 'element',
   properties: {},
   nodes: [
-    { kind: 'element', id: 'root', children: ['mainCol', 'sideCol'], styles: { base: { layout: 'grid', columns: 2, gap: { token: 'space.md' } } } },
+    {
+      kind: 'element',
+      id: 'root',
+      children: ['mainCol', 'sideCol'],
+      styles: { base: { layout: 'grid', columns: 2, gap: { token: 'space.md' } } }
+    },
     { kind: 'element', id: 'mainCol', children: ['main'] },
     { kind: 'slot', id: 'main', slot: 'main' },
     { kind: 'element', id: 'sideCol', children: ['side'] },
@@ -203,7 +224,8 @@ await openInsert();
       if (!on) return;
       const s = document.createElement('style');
       s.id = 'capture-paint';
-      s.textContent = 'main, main > *, main section { background: #1766c0 !important; color: #fff !important; } main h1, main h2, main h3, main p, main a, main span { color: #fff !important; }';
+      s.textContent =
+        'main, main > *, main section { background: #1766c0 !important; color: #fff !important; } main h1, main h2, main h3, main p, main a, main span { color: #fff !important; }';
       html.querySelector('head').append(s);
     }, on);
   await paint(true);
@@ -222,8 +244,13 @@ await openInsert();
 {
   const start = await snapshot();
   const home = start.site.homePageId;
-  const hero = Object.values(start.pages[home].nodes).find((n) => n.kind === 'instance' && start.components[n.definitionId]?.componentId === 'hero.split').id;
-  await apply([{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'image', value: { assetId: null, alt: '' } }], 'Empty the hero image');
+  const hero = Object.values(start.pages[home].nodes).find(
+    (n) => n.kind === 'instance' && start.components[n.definitionId]?.componentId === 'hero.split'
+  ).id;
+  await apply(
+    [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'image', value: { assetId: null, alt: '' } }],
+    'Empty the hero image'
+  );
   const placeholder = frame.locator(`[data-so-ctx$="|${hero}"][data-so-node="media"]`);
   await placeholder.waitFor({ timeout: 15000 });
   await pause(600);
@@ -247,7 +274,12 @@ await openInsert();
       if (!p) continue;
       await moveTo(p.x, p.y, 6);
       await pause(250);
-      if (await win.locator('.ov-moving.ov-placing.idle').isVisible().catch(() => false)) {
+      if (
+        await win
+          .locator('.ov-moving.ov-placing.idle')
+          .isVisible()
+          .catch(() => false)
+      ) {
         idle = true;
         break;
       }
@@ -262,9 +294,15 @@ await openInsert();
   await cancel();
 
   // 6. A Section holding a Split appended to this page, and the picture over its Sidebar, which takes only text.
-  const [{ nodeId: sec }] = await apply([{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, componentId: 'layout.section' }], 'Insert section');
+  const [{ nodeId: sec }] = await apply(
+    [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, componentId: 'layout.section' }],
+    'Insert section'
+  );
   const [{ definitionId: splitDef }] = await apply([splitDesign], 'Create Split');
-  await apply([{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: sec, slot: 'content', definitionId: splitDef }], 'Place Split');
+  await apply(
+    [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: sec, slot: 'content', definitionId: splitDef }],
+    'Place Split'
+  );
   await marker('sidebar').waitFor({ timeout: 30000 });
   await pointIn(marker('sidebar'), 0.5, 0.4);
   await pause(600);
@@ -277,13 +315,19 @@ await openInsert();
 }
 
 // ---- A Section holding a Split: Main takes anything, Sidebar only text ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Corner cafe', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Corner cafe', parentDir: dir, starter: 'blank', sampleImages: false }),
+  sites
+);
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60000 });
 await pause(1500);
 await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
 const pageId = (await snapshot()).site.homePageId;
 const owner = { kind: 'page', id: pageId };
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }], 'Insert section');
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }],
+  'Insert section'
+);
 const [{ definitionId }] = await apply([splitDesign], 'Create Split');
 const [{ nodeId: split }] = await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId }], 'Place Split');
 await marker('main').waitFor({ timeout: 30000 });
@@ -318,7 +362,19 @@ await openInsert();
   await btn.waitFor({ timeout: 30000 });
   await pause(600);
   const grip = win.locator('.ov-chip .grip');
-  for (let i = 0; i < 5 && !/^(Button|Link)/.test((await win.locator('.ov-chip .label').allInnerTexts().catch(() => [])).join(' ')); i++) {
+  for (
+    let i = 0;
+    i < 5 &&
+    !/^(Button|Link)/.test(
+      (
+        await win
+          .locator('.ov-chip .label')
+          .allInnerTexts()
+          .catch(() => [])
+      ).join(' ')
+    );
+    i++
+  ) {
     const p = await pointIn(btn, 0.5, 0.5);
     await win.mouse.click(p.x, p.y);
     await pause(700);

@@ -71,7 +71,12 @@ export function AssetOrderControls({ series, value, onSeries }: { series: AssetS
       <label className="asset-order-label" htmlFor={`${id}-sort`}>
         Sort
       </label>
-      <select id={`${id}-sort`} className="select sm asset-order-sort" value={sort} onChange={(e) => isAssetSort(e.target.value) && setAssetSort(e.target.value)}>
+      <select
+        id={`${id}-sort`}
+        className="select sm asset-order-sort"
+        value={sort}
+        onChange={(e) => isAssetSort(e.target.value) && setAssetSort(e.target.value)}
+      >
         {ASSET_SORTS.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -85,18 +90,23 @@ export function AssetOrderControls({ series, value, onSeries }: { series: AssetS
           </label>
           {/* The whole name when the closed menu has to cut it. */}
           <Tooltip side="right" label={chosen ? `${chosen.label} · ${countWords(chosen.count)}` : undefined} clipped>
-          <select id={`${id}-series`} className={`select sm asset-series${chosen ? ' active' : ''}`} value={value} onChange={(e) => onSeries(e.target.value)}>
-            {/* No series chosen shows every image, series or not; choosing it again clears a series. */}
-            <option value="">All images</option>
-            <optgroup label="Named alike apart from a number">
-              {series.map((s) => (
-                // Whole names and a bare count, so the closed menu shows the name at the narrowest sidebar.
-                <option key={s.key} value={s.key}>
-                  {s.label} ({s.count})
-                </option>
-              ))}
-            </optgroup>
-          </select>
+            <select
+              id={`${id}-series`}
+              className={`select sm asset-series${chosen ? ' active' : ''}`}
+              value={value}
+              onChange={(e) => onSeries(e.target.value)}
+            >
+              {/* No series chosen shows every image, series or not; choosing it again clears a series. */}
+              <option value="">All images</option>
+              <optgroup label="Named alike apart from a number">
+                {series.map((s) => (
+                  // Whole names and a bare count, so the closed menu shows the name at the narrowest sidebar.
+                  <option key={s.key} value={s.key}>
+                    {s.label} ({s.count})
+                  </option>
+                ))}
+              </optgroup>
+            </select>
           </Tooltip>
         </>
       )}

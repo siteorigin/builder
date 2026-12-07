@@ -13,11 +13,15 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://table-jump.test';
 const css = [
   '@layer tokens, reset, base, primitives, layout, components;',
-  ...[...['tokens', 'reset', 'primitives', 'layout'].map((f) => `styles/${f}.css`), 'panels/Inspector.css', 'panels/TableEditor.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  ...[...['tokens', 'reset', 'primitives', 'layout'].map((f) => `styles/${f}.css`), 'panels/Inspector.css', 'panels/TableEditor.css'].map(
+    (f) => readFileSync(resolve('src/renderer/src', f), 'utf8')
+  )
 ].join('\n');
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
-const columns = ['Day', 'Central library', 'Riverside room', 'Children’s desk', 'Step-free entry', 'Quiet desks', 'Hearing loop'].map((label, i) => ({ id: `c${i}`, label }));
+const columns = ['Day', 'Central library', 'Riverside room', 'Children’s desk', 'Step-free entry', 'Quiet desks', 'Hearing loop'].map(
+  (label, i) => ({ id: `c${i}`, label })
+);
 /** Enough rows that the grid scrolls in its own frame, which is what offers the shortcut. */
 const table = { columns, rows: Array.from({ length: 30 }, (_, i) => ({ id: `r${i}`, cells: { c0: `Day ${i + 1}` } })) };
 
@@ -43,13 +47,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'table-jump',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -79,13 +88,24 @@ describe.skipIf(!browserInstalled)('the table’s Columns shortcut in a browser'
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     const jump = page.getByRole('button', { name: 'Go to columns' });
     await jump.focus();
     await page.keyboard.press('Enter');
-    const landed = await page.evaluate<{ focused: string; headBottom: number; headingTop: number; top: number; bottom: number; panelBottom: number; hit: boolean }>(`(() => {
+    const landed = await page.evaluate<{
+      focused: string;
+      headBottom: number;
+      headingTop: number;
+      top: number;
+      bottom: number;
+      panelBottom: number;
+      hit: boolean;
+    }>(`(() => {
       const add = document.activeElement;
       const box = add.getBoundingClientRect();
       const heading = add.closest('.table-editor-heading')?.querySelector('span');

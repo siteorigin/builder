@@ -46,8 +46,20 @@ import productNotFound from './fixtures/shopify/product.not-found.json';
 import singleVariant from './fixtures/shopify/product.single-variant.json';
 import search from './fixtures/shopify/search.json';
 
-const LIVE: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'riverside-studio.myshopify.com', apiVersion: '2026-10' };
-const MOCK: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+const LIVE: ShopifyConnection = {
+  connectionId: 'store',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'riverside-studio.myshopify.com',
+  apiVersion: '2026-10'
+};
+const MOCK: ShopifyConnection = {
+  connectionId: 'demo',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
 const PUBLIC_TOKEN = '0123456789abcdef0123456789abcdef';
 const PRIVATE_TOKEN = 'shpss_SENTINEL_PRIVATE_TOKEN_9f3a';
 const BUYER_IP = '203.0.113.77';
@@ -117,10 +129,12 @@ function fakeFetch(...answers: Answer[]) {
   return { fetch: fetch as unknown as typeof globalThis.fetch, sent, calls: () => fetch.mock.calls.length };
 }
 
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 /** A fixture as the answer to `op` only. */
 const reply = (op: string, body: unknown): Reply => ({ op, answer: json(body) });
-const hang = (signal: AbortSignal) => new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+const hang = (signal: AbortSignal) =>
+  new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
 const noWait = vi.fn(async () => {});
 const client = (answers: Answer[], conn: ShopifyConnection = MOCK, opts: Record<string, unknown> = {}) => {
   const f = fakeFetch(...answers);
@@ -171,7 +185,10 @@ describe('operation documents', () => {
     for (const [name, text] of Object.entries(DOCUMENTS) as Array<[OperationName, string]>) {
       expect(operationName(text), name).toBe(NAMES[name]);
       // Every field, argument, variable and fragment, used and declared alike.
-      expect(validate(schema, parse(text)).map((e) => e.message), name).toEqual([]);
+      expect(
+        validate(schema, parse(text)).map((e) => e.message),
+        name
+      ).toEqual([]);
     }
     const client = createStorefrontClient(MOCK, { fetch: fakeFetch(json({})).fetch });
     expect(Object.keys(client).sort()).toEqual(Object.keys(DOCUMENTS).sort());
@@ -185,7 +202,9 @@ describe('operation documents', () => {
     expect(requestProblems(swap(DOCUMENTS.listProducts, '$first: Int!', '$first: String!'), { first: '3' })).not.toEqual([]);
     expect(requestProblems(swap(DOCUMENTS.getProduct, 'availableForSale', 'inStock'), { handle: 'x' })).not.toEqual([]);
     expect(requestProblems(swap(DOCUMENTS.getCart, '$linesAfter', '$linesBefore'), { cartId: CART_ID })).not.toEqual([]);
-    expect(requestProblems(DOCUMENTS.addLines, { cartId: CART_ID, lines: [{ merchandiseId: 'gid://shopify/ProductVariant/1', quantity: 1.5 }] })).not.toEqual([]);
+    expect(
+      requestProblems(DOCUMENTS.addLines, { cartId: CART_ID, lines: [{ merchandiseId: 'gid://shopify/ProductVariant/1', quantity: 1.5 }] })
+    ).not.toEqual([]);
     expect(requestProblems(DOCUMENTS.listProducts, { first: 3, country: 'Canada' })).not.toEqual([]);
     expect(requestProblems(DOCUMENTS.listProducts, { country: 'CA' })).not.toEqual([]);
     expect(requestProblems(DOCUMENTS.listProducts, { first: 3, country: 'CA', language: 'FR' })).toEqual([]);
@@ -193,7 +212,11 @@ describe('operation documents', () => {
 
   it('notes, in every test, a request Shopify would refuse and a fixture answering another operation', async () => {
     const { fetch } = fakeFetch(reply('GetCart', cartGet));
-    await fetch('https://candles.mock.shop/api', { method: 'POST', headers: {}, body: JSON.stringify({ query: DOCUMENTS.listProducts, variables: { first: 'three' } }) });
+    await fetch('https://candles.mock.shop/api', {
+      method: 'POST',
+      headers: {},
+      body: JSON.stringify({ query: DOCUMENTS.listProducts, variables: { first: 'three' } })
+    });
     const noted = problems.splice(0);
     expect(noted).toHaveLength(2);
     expect(noted[0]).toMatch(/^ListProducts: Variable "\$first"/);
@@ -201,7 +224,11 @@ describe('operation documents', () => {
   });
 
   it('knows the markets Shopify knows', () => {
-    const values = (type: string) => (schema.getType(type) as import('graphql').GraphQLEnumType).getValues().map((v) => v.name).sort();
+    const values = (type: string) =>
+      (schema.getType(type) as import('graphql').GraphQLEnumType)
+        .getValues()
+        .map((v) => v.name)
+        .sort();
     expect([...SHOPIFY_COUNTRIES].sort()).toEqual(values('CountryCode'));
     expect([...SHOPIFY_LANGUAGES].sort()).toEqual(values('LanguageCode'));
   });
@@ -221,7 +248,9 @@ describe('what the shop components ask', () => {
 
   it('asks for one exact combination, and tells a missing one from a missing product', async () => {
     const { c, sent } = client([
-      reply('GetProductVariant', { data: { product: { id: ID, variantBySelectedOptions: { id: 'gid://shopify/ProductVariant/9', availableForSale: false } } } }),
+      reply('GetProductVariant', {
+        data: { product: { id: ID, variantBySelectedOptions: { id: 'gid://shopify/ProductVariant/9', availableForSale: false } } }
+      }),
       reply('GetProductVariant', { data: { product: { id: ID, variantBySelectedOptions: null } } }),
       reply('GetProductVariant', { data: { product: null } })
     ]);
@@ -241,8 +270,18 @@ describe('what the shop components ask', () => {
   });
 
   it('reads a product’s first two variants for a Quick add', async () => {
-    const bought = { id: ID, requiresSellingPlan: false, variants: { nodes: [{ id: 'gid://shopify/ProductVariant/1' }, { id: 'gid://shopify/ProductVariant/2' }], pageInfo: { hasNextPage: true, endCursor: 'x' } } };
-    const { c } = client([reply('GetProductPurchase', { data: { product: bought } }), reply('GetProductPurchase', { data: { product: null } })]);
+    const bought = {
+      id: ID,
+      requiresSellingPlan: false,
+      variants: {
+        nodes: [{ id: 'gid://shopify/ProductVariant/1' }, { id: 'gid://shopify/ProductVariant/2' }],
+        pageInfo: { hasNextPage: true, endCursor: 'x' }
+      }
+    };
+    const { c } = client([
+      reply('GetProductPurchase', { data: { product: bought } }),
+      reply('GetProductPurchase', { data: { product: null } })
+    ]);
     expect((await c.getProductPurchase({ id: ID }))?.variants.nodes).toHaveLength(2);
     expect(DOCUMENTS.getProductPurchase).toMatch(/variants\(first: 2\)/);
     expect(await c.getProductPurchase({ id: ID })).toBeNull();
@@ -269,7 +308,11 @@ describe('requests and answers', () => {
     const query = { first: 3, sortKey: 'TITLE', reverse: true, query: 'candle' } as const;
     const first = await c.listProducts(query);
     expect(first.pageInfo).toEqual({ hasNextPage: true, endCursor: 'fixture-products-after-page-1' });
-    expect(first.nodes.map((p) => p.handle)).toEqual(['deep-orange-soy-candle', 'rust-red-campfire-candle', 'scented-candle-in-earthy-brown-container']);
+    expect(first.nodes.map((p) => p.handle)).toEqual([
+      'deep-orange-soy-candle',
+      'rust-red-campfire-candle',
+      'scented-candle-in-earthy-brown-container'
+    ]);
     expect(first.nodes.every((p) => p.availableForSale && p.featuredImage?.url.startsWith('https://'))).toBe(true);
     const sale = first.nodes[2];
     expect(isSalePrice(sale.priceRange.maxVariantPrice, sale.compareAtPriceRange.maxVariantPrice)).toBe(true);
@@ -277,7 +320,13 @@ describe('requests and answers', () => {
     // The next page is the same request from where the last ended.
     const second = await c.listProducts({ ...query, after: first.pageInfo.endCursor });
     expect(sent[0].body.variables).toEqual({ first: 3, sortKey: 'TITLE', reverse: true, query: 'candle' });
-    expect(sent[1].body.variables).toEqual({ first: 3, after: 'fixture-products-after-page-1', sortKey: 'TITLE', reverse: true, query: 'candle' });
+    expect(sent[1].body.variables).toEqual({
+      first: 3,
+      after: 'fixture-products-after-page-1',
+      sortKey: 'TITLE',
+      reverse: true,
+      query: 'candle'
+    });
     expect(second.pageInfo.hasNextPage).toBe(false);
     const byHandle = new Map(second.nodes.map((p) => [p.handle, p]));
     expect(byHandle.get('artisan-night-lamp')!.featuredImage).toBeNull();
@@ -293,7 +342,10 @@ describe('requests and answers', () => {
     const p = (await c.getProduct({ handle: 'deep-orange-soy-candle', selectedOptions: [{ name: 'Vessel Color', value: 'Sand' }] }))!;
     expect(p.featuredImage?.url).toMatch(/^https:\/\//);
     expect(p.images.nodes).toHaveLength(3);
-    expect(sent[0].body.variables).toEqual({ handle: 'deep-orange-soy-candle', selectedOptions: [{ name: 'Vessel Color', value: 'Sand' }] });
+    expect(sent[0].body.variables).toEqual({
+      handle: 'deep-orange-soy-candle',
+      selectedOptions: [{ name: 'Vessel Color', value: 'Sand' }]
+    });
     expect(p.options.map((o) => [o.name, o.optionValues.map((v) => v.name)])).toEqual([
       ['Vessel Color', ['Sand', 'Charcoal']],
       ['Wax Finish', ['Matte', 'Satin', 'Glazed']]
@@ -334,7 +386,11 @@ describe('requests and answers', () => {
   });
 
   it('lists collections and reads one with its products and filters', async () => {
-    const { c, sent } = client([reply('ListCollections', listCollections), reply('GetCollection', collection), reply('GetCollection', collection)]);
+    const { c, sent } = client([
+      reply('ListCollections', listCollections),
+      reply('GetCollection', collection),
+      reply('GetCollection', collection)
+    ]);
     const list = await c.listCollections({ first: 3, sortKey: 'CREATED_AT' });
     expect(sent[0].body.variables).toEqual({ first: 3, sortKey: 'CREATED_AT' });
     expect(list.nodes.map((x) => x.handle)).toEqual(['earthen-glow-vessels', 'ritual-incense-stations', 'sculptural-stillness']);
@@ -343,7 +399,9 @@ describe('requests and answers', () => {
     expect(sent[1].body.variables).toEqual({ handle: 'earthen-glow-vessels', first: 2, sortKey: 'PRICE' });
     expect(col.handle).toBe('earthen-glow-vessels');
     // The collection's own page asks for its description's HTML, which its template shows (#3555); its lists never do.
-    expect(sent[1].body.query).toMatch(/collection\(handle: \$handle, id: \$id\) \{\s*\.\.\.CollectionSummaryFields\s*descriptionHtml\s*seo\b/);
+    expect(sent[1].body.query).toMatch(
+      /collection\(handle: \$handle, id: \$id\) \{\s*\.\.\.CollectionSummaryFields\s*descriptionHtml\s*seo\b/
+    );
     expect(sent[0].body.query).not.toContain('descriptionHtml');
     expect(col.descriptionHtml).toBe(`<p>${col.description}</p>`);
     expect(col.products.nodes).toHaveLength(2);
@@ -383,7 +441,10 @@ describe('requests and answers', () => {
   });
 
   it('asks in the connection’s market, or the one given, and never for the checkout address', async () => {
-    const { c, sent } = client([reply('ListProducts', productsPage1), reply('CreateCart', cartCreate), reply('GetCheckout', cartCheckoutUrl)], { ...LIVE, market: { country: 'CA', language: 'FR' } });
+    const { c, sent } = client(
+      [reply('ListProducts', productsPage1), reply('CreateCart', cartCreate), reply('GetCheckout', cartCheckoutUrl)],
+      { ...LIVE, market: { country: 'CA', language: 'FR' } }
+    );
     await c.listProducts({ first: 1 });
     await c.createCart({ buyerIdentity: { countryCode: 'CA' } });
     await c.getCheckout(CART_ID);
@@ -396,8 +457,17 @@ describe('requests and answers', () => {
     await other.c.getLocalization();
     expect(other.sent[0].body.variables).toEqual({ country: 'GB', language: 'EN' });
     // A market Shopify would not take is refused before anything is sent.
-    for (const market of [{ country: 'Canada', language: 'EN' }, { country: 'CA', language: 'french' }, { country: 'CA' }, { country: 'UK', language: 'EN' }, { country: 'XX', language: 'EN' }, { country: 'CA', language: 'EN_CA' }]) {
-      expect(() => createStorefrontClient(LIVE, { fetch: other.fetch, market: market as never }), JSON.stringify(market)).toThrow(TypeError);
+    for (const market of [
+      { country: 'Canada', language: 'EN' },
+      { country: 'CA', language: 'french' },
+      { country: 'CA' },
+      { country: 'UK', language: 'EN' },
+      { country: 'XX', language: 'EN' },
+      { country: 'CA', language: 'EN_CA' }
+    ]) {
+      expect(() => createStorefrontClient(LIVE, { fetch: other.fetch, market: market as never }), JSON.stringify(market)).toThrow(
+        TypeError
+      );
     }
     expect(other.calls()).toBe(1);
   });
@@ -422,13 +492,21 @@ describe('carts', () => {
     expect(created.cart!.cost.totalAmount).toEqual({ amount: '25.0', currencyCode: 'USD' });
     expect(created.cart!.lines.nodes.map((l) => l.id)).toEqual([LINE]);
     const added = await c.addLines(id, [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 2 }]);
-    expect([added.cart!.id, added.cart!.totalQuantity, added.cart!.lines.nodes.map((l) => [l.id, l.quantity])]).toEqual([CART_ID, 3, [[LINE, 3]]]);
+    expect([added.cart!.id, added.cart!.totalQuantity, added.cart!.lines.nodes.map((l) => [l.id, l.quantity])]).toEqual([
+      CART_ID,
+      3,
+      [[LINE, 3]]
+    ]);
     const updated = await c.updateLines(id, [{ id: LINE, quantity: 1 }]);
     expect([updated.cart!.totalQuantity, updated.cart!.lines.nodes.map((l) => l.quantity), updated.userErrors]).toEqual([1, [1], []]);
     const identified = await c.setBuyerIdentity(id, { countryCode: 'CA' });
     expect(identified.cart!.buyerIdentity.countryCode).toBe('CA');
     const read = (await c.getCart(id, { linesAfter: 'fixture-cart-lines-end' }))!;
-    expect([read.id, read.buyerIdentity.countryCode, read.lines.pageInfo]).toEqual([CART_ID, 'CA', { hasNextPage: false, endCursor: 'fixture-cart-lines-end' }]);
+    expect([read.id, read.buyerIdentity.countryCode, read.lines.pageInfo]).toEqual([
+      CART_ID,
+      'CA',
+      { hasNextPage: false, endCursor: 'fixture-cart-lines-end' }
+    ]);
     const removed = await c.removeLines(id, [LINE]);
     expect([removed.cart!.totalQuantity, removed.cart!.lines.nodes, removed.userErrors]).toEqual([0, [], []]);
     expect(sent.map((s) => s.body.variables)).toEqual([
@@ -444,7 +522,8 @@ describe('carts', () => {
   it('refuses a quantity Shopify would not take, before sending anything', async () => {
     const { c, calls } = client([reply('AddCartLines', cartLinesAdd)]);
     const line = (quantity: number) => [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity }];
-    for (const q of [1.5, 0, -1, Number.NaN, 2_147_483_648]) await expect(c.addLines(CART_ID, line(q)), String(q)).rejects.toThrow(RangeError);
+    for (const q of [1.5, 0, -1, Number.NaN, 2_147_483_648])
+      await expect(c.addLines(CART_ID, line(q)), String(q)).rejects.toThrow(RangeError);
     await expect(c.createCart({ lines: line(2.5) })).rejects.toThrow(RangeError);
     await expect(c.updateLines(CART_ID, [{ id: 'gid://shopify/CartLine/1', quantity: -1 }])).rejects.toThrow(RangeError);
     expect(calls()).toBe(0);
@@ -458,7 +537,13 @@ describe('carts', () => {
   it('gives back what Shopify refused and warned of with the cart, rather than failing', async () => {
     const { c } = client([reply('AddCartLines', cartLinesAddUserErrors), reply('ApplyCartDiscountCodes', cartDiscountCodes)]);
     const refused = await c.addLines(CART_ID, [{ merchandiseId: 'gid://shopify/ProductVariant/1' }]);
-    expect(refused.userErrors).toEqual([{ code: 'INVALID_MERCHANDISE_LINE', field: ['lines', '0', 'merchandiseId'], message: 'The merchandise with id gid://shopify/ProductVariant/1 does not exist.' }]);
+    expect(refused.userErrors).toEqual([
+      {
+        code: 'INVALID_MERCHANDISE_LINE',
+        field: ['lines', '0', 'merchandiseId'],
+        message: 'The merchandise with id gid://shopify/ProductVariant/1 does not exist.'
+      }
+    ]);
     expect(refused.cart!.totalQuantity).toBe(0);
     const discounted = await c.applyDiscounts(CART_ID, ['NOPE']);
     expect(discounted.cart!.id).toBe(CART_ID);
@@ -474,11 +559,16 @@ describe('carts', () => {
       reply('GetCheckout', cartNotFound),
       reply('GetCheckout', { data: { cart: { checkoutUrl: 'http://candles.hydrogen.mock.shop/checkout' }, shop } }),
       reply('GetCheckout', { data: { cart: { checkoutUrl: 'javascript:alert(1)' }, shop } }),
-      reply('GetCheckout', { data: { cart: { checkoutUrl: 'https://Shop.Example.com/cart/c/1' }, shop: { primaryDomain: { host: 'Shop.Example.com' } } } }),
+      reply('GetCheckout', {
+        data: { cart: { checkoutUrl: 'https://Shop.Example.com/cart/c/1' }, shop: { primaryDomain: { host: 'Shop.Example.com' } } }
+      }),
       reply('GetCheckout', { data: { cart: { checkoutUrl: 'https://shop.example.com/cart/c/1' }, shop: null } })
     ]);
     expect(await c.getCart(CART_ID)).toBeNull();
-    expect(await c.getCheckout(CART_ID)).toEqual({ url: 'https://candles.hydrogen.mock.shop/checkout', primaryDomain: 'candles.hydrogen.mock.shop' });
+    expect(await c.getCheckout(CART_ID)).toEqual({
+      url: 'https://candles.hydrogen.mock.shop/checkout',
+      primaryDomain: 'candles.hydrogen.mock.shop'
+    });
     expect(await c.getCheckout(CART_ID)).toBeNull();
     expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
     expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
@@ -488,10 +578,19 @@ describe('carts', () => {
   });
 
   it('takes an answer without the field Shopify answers in for an invalid one, never for a cart gone or a change made', async () => {
-    const { c, sent } = client([reply('GetCart', { data: {} }), reply('CreateCart', { data: {} }), reply('AddCartLines', { data: { cartLinesAdd: null } }), reply('GetCheckout', { data: { shop: null } })]);
+    const { c, sent } = client([
+      reply('GetCart', { data: {} }),
+      reply('CreateCart', { data: {} }),
+      reply('AddCartLines', { data: { cartLinesAdd: null } }),
+      reply('GetCheckout', { data: { shop: null } })
+    ]);
     expect((await failure(c.getCart(CART_ID))).kind).toBe('invalid-response');
-    expect((await failure(c.createCart({ lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }))).kind).toBe('invalid-response');
-    expect((await failure(c.addLines(CART_ID, [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }]))).kind).toBe('invalid-response');
+    expect((await failure(c.createCart({ lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }))).kind).toBe(
+      'invalid-response'
+    );
+    expect((await failure(c.addLines(CART_ID, [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }]))).kind).toBe(
+      'invalid-response'
+    );
     expect((await failure(c.getCheckout(CART_ID))).kind).toBe('invalid-response');
     // Each was asked once: none is sent again for it.
     expect(sent.map((s) => operationName(s.body.query))).toEqual(['GetCart', 'CreateCart', 'AddCartLines', 'GetCheckout']);
@@ -541,7 +640,11 @@ describe('failures', () => {
       expect([other.kind, other.status]).toEqual(['http', 400]);
     }
     // Longer than the little read: the plain failure, whatever its words.
-    const long = await failure(client([json({ errors: [{ message: 'Online Store channel is locked.' }], padding: 'x'.repeat(5000) }, 400)], LIVE, { retries: 0 }).c.listProducts());
+    const long = await failure(
+      client([json({ errors: [{ message: 'Online Store channel is locked.' }], padding: 'x'.repeat(5000) }, 400)], LIVE, {
+        retries: 0
+      }).c.listProducts()
+    );
     expect(long.kind).toBe('http');
     // A request with the public token is never turned away for the password page: a 400 then is the plain failure.
     const signed = client([json(LOCKED, 400)], { ...LIVE, publicToken: '0123456789abcdef0123456789abcdef' }, { retries: 0 });
@@ -549,7 +652,10 @@ describe('failures', () => {
     // Known however finely Shopify's answer comes in.
     const bytes = new TextEncoder().encode(JSON.stringify(LOCKED));
     let at = 0;
-    const fragmented = new Response(new ReadableStream({ pull: (c) => (at < bytes.length ? c.enqueue(bytes.slice(at, ++at)) : c.close()) }), { status: 400 });
+    const fragmented = new Response(
+      new ReadableStream({ pull: (c) => (at < bytes.length ? c.enqueue(bytes.slice(at, ++at)) : c.close()) }),
+      { status: 400 }
+    );
     expect((await failure(client([fragmented], LIVE, { retries: 0 }).c.listProducts())).kind).toBe('storefront-locked');
     // A body of empty chunks is read a bounded number of times, then let go.
     const empty = new Response(new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(0)) }), { status: 400 });
@@ -557,7 +663,8 @@ describe('failures', () => {
   });
 
   it('never lets a 400’s stalled body hold its failure up to the attempt’s deadline', async () => {
-    const stalled = () => new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"errors":[')) }), { status: 400 });
+    const stalled = () =>
+      new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"errors":[')) }), { status: 400 });
     const started = Date.now();
     const e = await failure(client([stalled()], LIVE, { retries: 0, timeoutMs: 60_000 }).c.listProducts());
     expect([e.kind, e.status]).toEqual(['http', 400]);
@@ -581,13 +688,20 @@ describe('failures', () => {
     const run = async (body: unknown) => failure(client([json(body)], MOCK, { retries: 0 }).c.listProducts());
     const unknown = await run(undefinedField);
     expect([unknown.kind, unknown.retryable, unknown.status]).toEqual(['graphql', false, 200]);
-    expect(unknown.graphqlErrors).toEqual([{ message: "Field 'nameX' doesn't exist on type 'Shop'", code: 'undefinedField', path: ['query Broken', 'shop', 'nameX'] }]);
+    expect(unknown.graphqlErrors).toEqual([
+      { message: "Field 'nameX' doesn't exist on type 'Shop'", code: 'undefinedField', path: ['query Broken', 'shop', 'nameX'] }
+    ]);
     expect(unknown.message).toBe("Shopify ListProducts: Field 'nameX' doesn't exist on type 'Shop'");
     const invalid = await run(invalidVariable);
-    expect([invalid.kind, invalid.message]).toEqual(['graphql', 'Shopify ListProducts: Variable $first of type Int! was provided invalid value']);
+    expect([invalid.kind, invalid.message]).toEqual([
+      'graphql',
+      'Shopify ListProducts: Variable $first of type Int! was provided invalid value'
+    ]);
     const busy = await run(throttled);
     expect([busy.kind, busy.retryable]).toEqual(['throttled', true]);
-    expect((await run({ errors: [{ message: 'Access denied for metafields', extensions: { code: 'ACCESS_DENIED' } }] })).kind).toBe('unauthorized');
+    expect((await run({ errors: [{ message: 'Access denied for metafields', extensions: { code: 'ACCESS_DENIED' } }] })).kind).toBe(
+      'unauthorized'
+    );
     expect((await run({ errors: [{ message: 'Internal error', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] })).kind).toBe('server');
     // Partial data with errors is still a failure: nothing half-read is shown as whole.
     expect((await run({ data: { products: null }, errors: [{ message: 'x' }] })).kind).toBe('graphql');
@@ -606,17 +720,28 @@ describe('failures', () => {
     expect([e.kind, e.status]).toEqual(['network', 302]);
     expect(redirect.calls()).toBe(1);
     // A browser's manual redirect: an opaque answer with no status.
-    const opaque = { type: 'opaqueredirect', status: 0, ok: false, headers: new Headers(), text: async () => '', clone() { return this; } } as unknown as Response;
+    const opaque = {
+      type: 'opaqueredirect',
+      status: 0,
+      ok: false,
+      headers: new Headers(),
+      text: async () => '',
+      clone() {
+        return this;
+      }
+    } as unknown as Response;
     expect((await failure(client([opaque], MOCK, { retries: 0 }).c.listProducts())).kind).toBe('network');
   });
 
   it('classes a dropped connection, a timeout and a cancellation', async () => {
     expect((await failure(client([new TypeError('fetch failed')], MOCK, { retries: 0 }).c.listProducts())).kind).toBe('network');
-    const hang = (signal: AbortSignal) => new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    const hang = (signal: AbortSignal) =>
+      new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
     const slow = await failure(client([hang], MOCK, { retries: 0, timeoutMs: 15 }).c.listProducts());
     expect([slow.kind, slow.retryable]).toEqual(['timeout', true]);
     // A body that stops halfway times out too.
-    const stalled = async (signal: AbortSignal) => ({ ok: true, status: 200, type: 'basic', headers: new Headers(), text: () => hang(signal) }) as unknown as Response;
+    const stalled = async (signal: AbortSignal) =>
+      ({ ok: true, status: 200, type: 'basic', headers: new Headers(), text: () => hang(signal) }) as unknown as Response;
     expect((await failure(client([stalled], MOCK, { retries: 0, timeoutMs: 15 }).c.listProducts())).kind).toBe('timeout');
     const controller = new AbortController();
     const cancelled = client([hang], MOCK);
@@ -635,11 +760,26 @@ describe('failures', () => {
     expect((await failure(client([late], MOCK, { retries: 0, timeoutMs: 15 }).c.listProducts())).kind).toBe('timeout');
     const never = async () => new Promise<Response>(() => {});
     expect((await failure(client([never], MOCK, { retries: 0, timeoutMs: 15 }).c.listProducts())).kind).toBe('timeout');
-    const deaf = async () => ({ ok: true, status: 200, type: 'basic', headers: new Headers(), text: () => new Promise<string>(() => {}) }) as unknown as Response;
+    const deaf = async () =>
+      ({ ok: true, status: 200, type: 'basic', headers: new Headers(), text: () => new Promise<string>(() => {}) }) as unknown as Response;
     expect((await failure(client([deaf], MOCK, { retries: 0, timeoutMs: 15 }).c.listProducts())).kind).toBe('timeout');
     // An answer that comes after the attempt ended is let go unread.
     const cancel = vi.fn(async () => {});
-    const after = async () => new Promise<Response>((resolve) => setTimeout(() => resolve({ ok: true, status: 200, type: 'basic', headers: new Headers(), body: { cancel }, text: async () => '{}' } as unknown as Response), 40));
+    const after = async () =>
+      new Promise<Response>((resolve) =>
+        setTimeout(
+          () =>
+            resolve({
+              ok: true,
+              status: 200,
+              type: 'basic',
+              headers: new Headers(),
+              body: { cancel },
+              text: async () => '{}'
+            } as unknown as Response),
+          40
+        )
+      );
     expect((await failure(client([after], MOCK, { retries: 0, timeoutMs: 15 }).c.listProducts())).kind).toBe('timeout');
     await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
     // A fetch that cancels the caller as it fails leaves no rejection unhandled (Vitest fails the run on one).
@@ -653,8 +793,17 @@ describe('failures', () => {
 
   it('classes a failure by its status alone, letting its body go unread', async () => {
     const cancel = vi.fn(async () => {});
-    const refused = (status: number, headers: Record<string, string> = {}) => async (signal: AbortSignal) =>
-      ({ ok: false, status, type: 'basic', headers: new Headers(headers), body: { cancel }, text: () => hang(signal) }) as unknown as Response;
+    const refused =
+      (status: number, headers: Record<string, string> = {}) =>
+      async (signal: AbortSignal) =>
+        ({
+          ok: false,
+          status,
+          type: 'basic',
+          headers: new Headers(headers),
+          body: { cancel },
+          text: () => hang(signal)
+        }) as unknown as Response;
     const rejected = client([refused(430)], MOCK, { timeoutMs: 15 });
     expect((await failure(rejected.c.listProducts())).kind).toBe('security-rejection');
     expect(rejected.calls()).toBe(1);
@@ -686,11 +835,18 @@ describe('trying again', () => {
   });
 
   it('waits as long as Retry-After asks, up to a limit', async () => {
-    const { c } = client([new Response('', { status: 429, headers: { 'retry-after': '2' } }), new Response('', { status: 429, headers: { 'retry-after': '120' } }), json(productsPage1)]);
+    const { c } = client([
+      new Response('', { status: 429, headers: { 'retry-after': '2' } }),
+      new Response('', { status: 429, headers: { 'retry-after': '120' } }),
+      json(productsPage1)
+    ]);
     await c.listProducts();
     expect(noWait.mock.calls.map((call) => (call as unknown[])[0])).toEqual([2000, 5000]);
     noWait.mockClear();
-    const at = client([new Response('', { status: 503, headers: { 'retry-after': new Date(Date.now() + 4000).toUTCString() } }), json(productsPage1)]);
+    const at = client([
+      new Response('', { status: 503, headers: { 'retry-after': new Date(Date.now() + 4000).toUTCString() } }),
+      json(productsPage1)
+    ]);
     await at.c.listProducts();
     const waited = (noWait.mock.calls[0] as unknown[])[0] as number;
     expect(waited).toBeGreaterThan(2000);
@@ -731,7 +887,10 @@ describe('trying again', () => {
 
   it('stops waiting when cancelled', async () => {
     const controller = new AbortController();
-    const wait = vi.fn((_ms: number, signal?: AbortSignal) => new Promise<void>((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))));
+    const wait = vi.fn(
+      (_ms: number, signal?: AbortSignal) =>
+        new Promise<void>((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason)))
+    );
     const f = fakeFetch(new Response('', { status: 503 }));
     const c = createStorefrontClient(MOCK, { fetch: f.fetch, wait });
     const pending = failure(c.listProducts({ signal: controller.signal }));
@@ -763,9 +922,17 @@ describe('signing in', () => {
 
   it('sends the private token and the buyer’s address from a server', async () => {
     const f = fakeFetch(json(productsPage1));
-    const c = createServerStorefrontClient({ ...LIVE, publicToken: PUBLIC_TOKEN }, { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp: BUYER_IP });
+    const c = createServerStorefrontClient(
+      { ...LIVE, publicToken: PUBLIC_TOKEN },
+      { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp: BUYER_IP }
+    );
     await c.listProducts();
-    expect(f.sent[0].headers).toEqual({ 'Content-Type': 'application/json', Accept: 'application/json', 'Shopify-Storefront-Private-Token': PRIVATE_TOKEN, 'Shopify-Storefront-Buyer-IP': BUYER_IP });
+    expect(f.sent[0].headers).toEqual({
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'Shopify-Storefront-Private-Token': PRIVATE_TOKEN,
+      'Shopify-Storefront-Buyer-IP': BUYER_IP
+    });
     const noIp = fakeFetch(json(productsPage1));
     await createServerStorefrontClient(LIVE, { fetch: noIp.fetch, privateToken: PRIVATE_TOKEN }).listProducts();
     expect(noIp.sent[0].headers).not.toHaveProperty('Shopify-Storefront-Buyer-IP');
@@ -777,12 +944,22 @@ describe('signing in', () => {
 
   it('refuses a private token in a browser, for Mock.shop, or empty, before sending anything', () => {
     const f = fakeFetch(json(productsPage1));
-    expect(() => createServerStorefrontClient(MOCK, { fetch: f.fetch, privateToken: PRIVATE_TOKEN })).toThrow(/Mock\.shop takes no private token/);
+    expect(() => createServerStorefrontClient(MOCK, { fetch: f.fetch, privateToken: PRIVATE_TOKEN })).toThrow(
+      /Mock\.shop takes no private token/
+    );
     expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: '' })).toThrow(/empty/);
     // Sent exactly as matched for redaction: nothing a header would trim or refuse.
-    for (const privateToken of [` ${PRIVATE_TOKEN}`, `${PRIVATE_TOKEN}\t`, 'two words']) expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken }), JSON.stringify(privateToken)).toThrow(/not one run/);
-    for (const buyerIp of ['1.2.3.4\r\nX: y', ` ${BUYER_IP}`, 'localhost', 'dead', '203.0.113.7%en0', 'fe80::1%en0\r\n']) expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp }), JSON.stringify(buyerIp)).toThrow(/not an IP address/);
-    for (const buyerIp of ['2001:db8::7', '::ffff:203.0.113.77', '::1']) expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp }), buyerIp).not.toThrow();
+    for (const privateToken of [` ${PRIVATE_TOKEN}`, `${PRIVATE_TOKEN}\t`, 'two words'])
+      expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken }), JSON.stringify(privateToken)).toThrow(
+        /not one run/
+      );
+    for (const buyerIp of ['1.2.3.4\r\nX: y', ` ${BUYER_IP}`, 'localhost', 'dead', '203.0.113.7%en0', 'fe80::1%en0\r\n'])
+      expect(
+        () => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp }),
+        JSON.stringify(buyerIp)
+      ).toThrow(/not an IP address/);
+    for (const buyerIp of ['2001:db8::7', '::ffff:203.0.113.77', '::1'])
+      expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: PRIVATE_TOKEN, buyerIp }), buyerIp).not.toThrow();
     vi.stubGlobal('document', {});
     try {
       expect(() => createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: PRIVATE_TOKEN })).toThrow(/never in a browser/);
@@ -823,7 +1000,10 @@ describe('signing in', () => {
       { ...LIVE, note: 'anything else' }
     ];
     for (const conn of bad) {
-      for (const make of [() => createStorefrontClient(conn as ShopifyConnection, { fetch: f.fetch }), () => createServerStorefrontClient(conn as ShopifyConnection, { fetch: f.fetch, privateToken: 'shpss_server' })]) {
+      for (const make of [
+        () => createStorefrontClient(conn as ShopifyConnection, { fetch: f.fetch }),
+        () => createServerStorefrontClient(conn as ShopifyConnection, { fetch: f.fetch, privateToken: 'shpss_server' })
+      ]) {
         let thrown: unknown = null;
         try {
           make();
@@ -839,9 +1019,15 @@ describe('signing in', () => {
 
   it('never sends a private token in the public header, even through the transport itself', () => {
     const f = fakeFetch(json(productsPage1));
-    expect(() => storefrontTransport(LIVE, { kind: 'public', token: PRIVATE_TOKEN }, { fetch: f.fetch })).toThrow(/private or Admin API token/);
-    expect(() => storefrontTransport(LIVE, { kind: 'public', token: `shpat_${'0123456789abcdef'.repeat(2)}` }, { fetch: f.fetch })).toThrow(/private or Admin API token/);
-    expect(() => storefrontTransport(LIVE, { kind: 'public', token: 'SHPSS_0123456789ABCDEF' }, { fetch: f.fetch })).toThrow(/private or Admin API token/);
+    expect(() => storefrontTransport(LIVE, { kind: 'public', token: PRIVATE_TOKEN }, { fetch: f.fetch })).toThrow(
+      /private or Admin API token/
+    );
+    expect(() => storefrontTransport(LIVE, { kind: 'public', token: `shpat_${'0123456789abcdef'.repeat(2)}` }, { fetch: f.fetch })).toThrow(
+      /private or Admin API token/
+    );
+    expect(() => storefrontTransport(LIVE, { kind: 'public', token: 'SHPSS_0123456789ABCDEF' }, { fetch: f.fetch })).toThrow(
+      /private or Admin API token/
+    );
     expect(() => storefrontTransport(LIVE, { kind: 'public', token: 'public' }, { fetch: f.fetch })).toThrow(/not one Shopify issues/);
     expect(() => storefrontTransport(LIVE, { kind: 'public', token: PUBLIC_TOKEN }, { fetch: f.fetch })).not.toThrow();
     expect(() => storefrontTransport(MOCK, { kind: 'public', token: 'public' }, { fetch: f.fetch })).not.toThrow();
@@ -863,21 +1049,39 @@ describe('the private token stays private', () => {
   };
 
   it('never repeats it from Shopify’s answer in an error', async () => {
-    const echoed = { errors: [{ message: `Invalid token ${PRIVATE_TOKEN} for buyer ${BUYER_IP}`, path: ['products', PRIVATE_TOKEN], extensions: { code: 'ACCESS_DENIED', token: PRIVATE_TOKEN } }] };
+    const echoed = {
+      errors: [
+        {
+          message: `Invalid token ${PRIVATE_TOKEN} for buyer ${BUYER_IP}`,
+          path: ['products', PRIVATE_TOKEN],
+          extensions: { code: 'ACCESS_DENIED', token: PRIVATE_TOKEN }
+        }
+      ]
+    };
     const e = await failure(server(json(echoed)).c.listProducts());
     expect(e.message).toBe('Shopify ListProducts: access denied: Invalid token [redacted] for buyer [redacted]');
-    expect(e.graphqlErrors).toEqual([{ message: 'Invalid token [redacted] for buyer [redacted]', code: 'ACCESS_DENIED', path: ['products', '[redacted]'] }]);
+    expect(e.graphqlErrors).toEqual([
+      { message: 'Invalid token [redacted] for buyer [redacted]', code: 'ACCESS_DENIED', path: ['products', '[redacted]'] }
+    ]);
     expect(e.cause).toBeUndefined();
     expectClean(e, e.graphqlErrors, e.stack);
   });
 
   it('drops an error code that carries it', async () => {
     const TOKEN = 'shpss_SENTINEL_LETTERS_ONLY';
-    const f = fakeFetch(json({ errors: [{ message: 'Refused', extensions: { code: TOKEN } }, { message: 'Slow down', extensions: { code: `THROTTLED_${TOKEN}` } }] }));
+    const f = fakeFetch(
+      json({
+        errors: [
+          { message: 'Refused', extensions: { code: TOKEN } },
+          { message: 'Slow down', extensions: { code: `THROTTLED_${TOKEN}` } }
+        ]
+      })
+    );
     const c = createServerStorefrontClient(LIVE, { fetch: f.fetch, privateToken: TOKEN, retries: 0 });
     const e = await failure(c.listProducts());
     expect(e.graphqlErrors.map((g) => g.code)).toEqual([null, null]);
-    for (const shown of [JSON.stringify(e.graphqlErrors), inspect(e, { depth: 10, showHidden: true }), e.message]) expect(shown).not.toContain(TOKEN);
+    for (const shown of [JSON.stringify(e.graphqlErrors), inspect(e, { depth: 10, showHidden: true }), e.message])
+      expect(shown).not.toContain(TOKEN);
   });
 
   it('keeps it out of every other failure, the client itself and the logs', async () => {

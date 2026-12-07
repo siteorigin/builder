@@ -27,11 +27,25 @@ const readTileWidth = (text: string) => {
 /** Why a typed tile width can't be saved, or null when it can. */
 function tileWidthProblem(text: string): { message: string } | null {
   const n = readTileWidth(text);
-  return n === undefined || (n >= TILE_SIZE.min && n <= TILE_SIZE.max) ? null : { message: `A tile width is a whole number of pixels from ${TILE_SIZE.min} to ${TILE_SIZE.max}, or empty for Automatic.` };
+  return n === undefined || (n >= TILE_SIZE.min && n <= TILE_SIZE.max)
+    ? null
+    : { message: `A tile width is a whole number of pixels from ${TILE_SIZE.min} to ${TILE_SIZE.max}, or empty for Automatic.` };
 }
 
 /** One tile's width, typed: emptied, the tile takes its own size again. Refused text stays, with the reason under it. */
-function TileWidthInput({ id, className, value, ariaLabel, onSave }: { id: string; className: string; value: number | undefined; ariaLabel: string; onSave: (width: number | undefined) => unknown }) {
+function TileWidthInput({
+  id,
+  className,
+  value,
+  ariaLabel,
+  onSave
+}: {
+  id: string;
+  className: string;
+  value: number | undefined;
+  ariaLabel: string;
+  onSave: (width: number | undefined) => unknown;
+}) {
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = useId();
   return (
@@ -74,7 +88,8 @@ export const SCRIM_PRESETS: Array<{ value: string; label: string }> = [
 export function describeBackgroundImage(v: StyleValue | undefined): string {
   if (!isBackgroundImageValue(v)) return '';
   const preset = SCRIM_PRESETS.find((p) => p.value === v.scrim);
-  const fill = v.size === 'contain' ? 'whole' : v.size === 'tile' ? (v.tileSize === undefined ? 'tiled' : `tiled at ${v.tileSize}px`) : 'filling';
+  const fill =
+    v.size === 'contain' ? 'whole' : v.size === 'tile' ? (v.tileSize === undefined ? 'tiled' : `tiled at ${v.tileSize}px`) : 'filling';
   return ['Picture', fill, v.scrim ? (preset ? preset.label.toLowerCase() : 'with an overlay') : 'no overlay'].join(' · ');
 }
 
@@ -84,7 +99,7 @@ const overlayLayer = (scrim: string) => (/gradient\(/i.test(scrim) ? scrim : `li
 /** The colour a site colour paints, its links followed; undefined for one the site doesn't have (or a loop of links). */
 function siteColor(tokens: TokenDef[], id: string): string | undefined {
   const seen = new Set<string>();
-  for (let cur: string | null = id; cur && !seen.has(cur); ) {
+  for (let cur: string | null = id; cur && !seen.has(cur);) {
     seen.add(cur);
     const t = tokens.find((x) => x.id === cur);
     if (!t || t.group !== 'color') return undefined;
@@ -180,7 +195,11 @@ export function BackgroundImageControl({
   const swatch = paint ? ({ '--overlay': overlayLayer(paint) } as CSSProperties) : undefined;
   // Removing this picture brings back the one under it, when there is one: the action says which.
   // In a container width it may be the previewed size's own ("From Desktop").
-  const backLabel = !isBackgroundImageValue(under) ? 'Remove' : underFrom === 'From the design' || !underFrom?.startsWith('From ') ? 'Use the design' : `Use ${underFrom.slice(5)}`;
+  const backLabel = !isBackgroundImageValue(under)
+    ? 'Remove'
+    : underFrom === 'From the design' || !underFrom?.startsWith('From ')
+      ? 'Use the design'
+      : `Use ${underFrom.slice(5)}`;
   // What a setting changed here reads as: tinted when this value holds it, quiet when it shows through.
   const mark = (set: boolean) => (set ? ' is-set' : ' is-inherited');
   return (
@@ -197,7 +216,12 @@ export function BackgroundImageControl({
       {shown && (
         <div className="style-media-options">
           <label htmlFor={ids.fit}>Fill</label>
-          <select id={ids.fit} className={`select sm grow style-select${mark(!!value?.size)}`} value={shown.size ?? 'cover'} onChange={(e) => write({ ...shown, size: BACKGROUND_SIZES.find((s) => s === e.target.value) })}>
+          <select
+            id={ids.fit}
+            className={`select sm grow style-select${mark(!!value?.size)}`}
+            value={shown.size ?? 'cover'}
+            onChange={(e) => write({ ...shown, size: BACKGROUND_SIZES.find((s) => s === e.target.value) })}
+          >
             <option value="cover">Fill the box (crop)</option>
             <option value="contain">Show the whole picture</option>
             <option value="tile">Tile (repeat)</option>
@@ -293,7 +317,11 @@ export function BackgroundImageControl({
                 ratio={ratio}
                 fit={shown.size ?? 'cover'}
                 backdrop
-                image={asset ? { src: assetUrl(devUrl, asset.file), width: asset.width, height: asset.height, below: [] } : { src: null, below: [], missing: 'This picture is no longer in the library.' }}
+                image={
+                  asset
+                    ? { src: assetUrl(devUrl, asset.file), width: asset.width, height: asset.height, below: [] }
+                    : { src: null, below: [], missing: 'This picture is no longer in the library.' }
+                }
                 onSet={(v, rev) => write({ ...shown, position: v === null ? undefined : String(v) }, rev)}
               />
             </div>

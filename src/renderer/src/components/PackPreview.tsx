@@ -59,7 +59,8 @@ function measure(url: string): Promise<number> {
           for (let x = 0; x < w; x += 2) {
             const i = (y * w + x) * 4;
             // A clear difference from the background, not compression noise.
-            if (Math.abs(px[i] - px[b]) + Math.abs(px[i + 1] - px[b + 1]) + Math.abs(px[i + 2] - px[b + 2]) > 36) return resolve((y + 1) / h);
+            if (Math.abs(px[i] - px[b]) + Math.abs(px[i + 1] - px[b + 1]) + Math.abs(px[i + 2] - px[b + 2]) > 36)
+              return resolve((y + 1) / h);
           }
         // Background all the way up: an empty section.
         resolve(0);

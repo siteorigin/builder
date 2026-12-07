@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage, WARM_SERVER_MODULES, warmRouteModules } from '../../src/runtime/preview-ready';
+import {
+  homeClientModules,
+  PREVIEW_CLIENT_DIRECTORY,
+  previewClientAlias,
+  waitForEndpointRoute,
+  waitForPreviewPage,
+  WARM_SERVER_MODULES,
+  warmRouteModules
+} from '../../src/runtime/preview-ready';
 import { PREVIEW_FIRST_PAGE, PREVIEW_STEP_LIMIT_MS } from '../../src/shared/preview-start';
 
 describe('generated preview client URLs', () => {
@@ -24,12 +32,25 @@ describe('generated preview client URLs', () => {
 
 describe('preview page readiness', () => {
   it('waits until the browser manifest has a loader for every server-rendered node', async () => {
-    const page = '<script>const app = await import("../@fs/site/.svelte-kit/generated/dev/client/app.js"); hydrate({ node_ids: [0, 6] });</script>';
+    const page =
+      '<script>const app = await import("../@fs/site/.svelte-kit/generated/dev/client/app.js"); hydrate({ node_ids: [0, 6] });</script>';
     const oldApp = 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/1.js")];';
     const newApp = 'export const nodes = [() => import("./nodes/0.js?t=123"), () => import("./nodes/6.js?t=456")];';
-    const request = vi.fn().mockImplementation((url: URL) =>
-      Promise.resolve(new Response(url.pathname.endsWith('/app.js') ? (url.search ? newApp : request.mock.calls.filter(([u]) => (u as URL).pathname.endsWith('/app.js')).length === 1 ? oldApp : newApp) : page))
-    );
+    const request = vi
+      .fn()
+      .mockImplementation((url: URL) =>
+        Promise.resolve(
+          new Response(
+            url.pathname.endsWith('/app.js')
+              ? url.search
+                ? newApp
+                : request.mock.calls.filter(([u]) => (u as URL).pathname.endsWith('/app.js')).length === 1
+                  ? oldApp
+                  : newApp
+              : page
+          )
+        )
+      );
     await waitForPreviewPage('http://127.0.0.1:12345', '/about/', request);
     expect(request).toHaveBeenCalledTimes(4);
     expect(request.mock.calls[1][0].pathname).toBe('/@fs/site/.svelte-kit/generated/dev/client/app.js');
@@ -37,7 +58,10 @@ describe('preview page readiness', () => {
   });
 
   it('waits through a temporary server error before exposing the preview', async () => {
-    const request = vi.fn().mockResolvedValueOnce(new Response('Internal Server Error', { status: 500 })).mockResolvedValueOnce(new Response('<h1>Home</h1>', { status: 200 }));
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('Internal Server Error', { status: 500 }))
+      .mockResolvedValueOnce(new Response('<h1>Home</h1>', { status: 200 }));
     await waitForPreviewPage('http://127.0.0.1:12345', '/home/', request);
     expect(request).toHaveBeenCalledTimes(2);
     expect(request.mock.calls[0][0].href).toBe('http://127.0.0.1:12345/home/');
@@ -49,7 +73,8 @@ describe('preview page readiness', () => {
   });
 
   it('waits past a preview error document served with HTTP 200', async () => {
-    const request = vi.fn()
+    const request = vi
+      .fn()
       .mockResolvedValueOnce(new Response('<title>Error 500</title><h1>Internal Error</h1>', { status: 200 }))
       .mockResolvedValueOnce(new Response('<title>Opening hours</title><h1>Opening hours</h1>', { status: 200 }));
     await waitForPreviewPage('http://127.0.0.1:12345', '/blog/opening-times/', request);
@@ -59,17 +84,24 @@ describe('preview page readiness', () => {
 
 describe('a page whose code component threw while it rendered (#1526)', () => {
   it('is served: the page is there, with the component’s note in its place', async () => {
-    const page = '<title>Home</title><section>Hero</section><div data-so-render-error="Cannot read properties of undefined (reading \'nested\')" data-so-error-file="src/lib/Broken.svelte" data-so-editor-only>Broken</div>';
+    const page =
+      '<title>Home</title><section>Hero</section><div data-so-render-error="Cannot read properties of undefined (reading \'nested\')" data-so-error-file="src/lib/Broken.svelte" data-so-editor-only>Broken</div>';
     const request = vi.fn().mockResolvedValue(new Response(page, { status: 500 }));
     await waitForPreviewPage('http://127.0.0.1:12345', '/', request, 0);
     expect(request).toHaveBeenCalledTimes(1);
   });
 
   it('is not the site’s error page, nor any other server error', async () => {
-    const errorPage = vi.fn().mockResolvedValue(new Response('<title>Error 500</title><div data-so-render-error="x">x</div>', { status: 500 }));
+    const errorPage = vi
+      .fn()
+      .mockResolvedValue(new Response('<title>Error 500</title><div data-so-render-error="x">x</div>', { status: 500 }));
     await expect(waitForPreviewPage('http://127.0.0.1:12345', '/', errorPage, 0)).rejects.toThrow('Preview error page');
     // The not-found page, its shared header's component having thrown: an address the preview does not have yet.
-    const notFound = vi.fn().mockResolvedValue(new Response('<title>Page not found</title><div data-so-render-error="x">x</div><section class="so-not-found">', { status: 500 }));
+    const notFound = vi
+      .fn()
+      .mockResolvedValue(
+        new Response('<title>Page not found</title><div data-so-render-error="x">x</div><section class="so-not-found">', { status: 500 })
+      );
     await expect(waitForPreviewPage('http://127.0.0.1:12345', '/', notFound, 0)).rejects.toThrow('HTTP 500');
     for (const status of [404, 503]) {
       const other = vi.fn().mockResolvedValue(new Response('<title>Home</title><div data-so-render-error="x">x</div>', { status }));
@@ -82,16 +114,26 @@ describe('a page whose code component threw while it rendered (#1526)', () => {
 
 describe('a new API endpoint in the preview’s route list (#2234)', () => {
   const answer = (status: number, allow?: string) => new Response(null, { status, headers: allow ? { allow } : {} });
-  const preview = (answers: Response[]) => vi.fn(async () => answers.shift() ?? answer(404)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+  const preview = (answers: Response[]) =>
+    vi.fn(async () => answers.shift() ?? answer(404)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
   const address = 'http://127.0.0.1:12345';
 
   it('takes SvelteKit’s 405 naming the endpoint’s methods at once, never another route’s methods', async () => {
-    const request = preview([answer(404), answer(405, 'GET, HEAD'), answer(405, 'HEAD, POST'), answer(404, 'GET, HEAD, POST'), answer(405, 'GET, HEAD, POST')]);
+    const request = preview([
+      answer(404),
+      answer(405, 'GET, HEAD'),
+      answer(405, 'HEAD, POST'),
+      answer(404, 'GET, HEAD, POST'),
+      answer(405, 'GET, HEAD, POST')
+    ]);
     const started = Date.now();
     expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'POST'], { request, settleMs: 60_000 })).toBe(true);
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(request).toHaveBeenCalledTimes(5);
-    expect(request.mock.calls[0]).toEqual([new URL(`${address}/api/search`), expect.objectContaining({ method: 'OPTIONS', redirect: 'manual' })]);
+    expect(request.mock.calls[0]).toEqual([
+      new URL(`${address}/api/search`),
+      expect.objectContaining({ method: 'OPTIONS', redirect: 'manual' })
+    ]);
   });
 
   it('takes another answer but not found (a hook’s, or the endpoint’s own) only once the route list has had time to change', async () => {
@@ -103,7 +145,9 @@ describe('a new API endpoint in the preview’s route list (#2234)', () => {
     // Not found never counts, however long it has been, and nor does another route's 405 (a catch-all beside it).
     expect(await waitForEndpointRoute(address, '/api/search', ['GET'], { request: preview([]), settleMs: 0, timeoutMs: 250 })).toBe(false);
     const other = vi.fn(async () => answer(405, 'GET, HEAD')) as unknown as typeof fetch;
-    expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'POST'], { request: other, settleMs: 0, timeoutMs: 250 })).toBe(false);
+    expect(await waitForEndpointRoute(address, '/api/search', ['GET', 'POST'], { request: other, settleMs: 0, timeoutMs: 250 })).toBe(
+      false
+    );
   });
 
   it('gives up when the time is up, or as soon as it is told to stop', async () => {
@@ -121,13 +165,18 @@ describe('a new API endpoint in the preview’s route list (#2234)', () => {
 
 describe('the home page’s modules the preview transforms ahead of the canvas', () => {
   const routes = join('/projects', 'Site', '.siteorigin', 'cache', 'dev', 'src', 'routes');
-  const files = new Set(['+layout.svelte', '+page.svelte', 'about/+page.svelte', 'team/people/+page.svelte'].map((f) => join(routes, ...f.split('/'))));
+  const files = new Set(
+    ['+layout.svelte', '+page.svelte', 'about/+page.svelte', 'team/people/+page.svelte'].map((f) => join(routes, ...f.split('/')))
+  );
   const exists = (file: string) => files.has(file);
 
   it('names the root layout and the home page’s own file, as the browser asks for them', () => {
     expect(homeClientModules(routes, '/', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/+page.svelte']);
     expect(homeClientModules(routes, '/about', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/about/+page.svelte']);
-    expect(homeClientModules(routes, '/team/people/', exists)).toEqual(['/src/routes/+layout.svelte', '/src/routes/team/people/+page.svelte']);
+    expect(homeClientModules(routes, '/team/people/', exists)).toEqual([
+      '/src/routes/+layout.svelte',
+      '/src/routes/team/people/+page.svelte'
+    ]);
   });
 
   it('leaves out a page whose file is not in the generated routes', () => {
@@ -147,14 +196,18 @@ describe('a page’s modules compiled for the server ahead of it being opened', 
    * A server whose modules import what `graph` says, recording what is entered in its graph and compiled, in order. It
    * has seen `seen` already (compiled, or `invalidated` since); `fails` do not compile; `slow` take a while.
    */
-  const serverOf = (graph: Record<string, string[]>, { seen = [] as string[], invalidated = [] as string[], fails = [] as string[], slow = [] as string[] } = {}) => {
+  const serverOf = (
+    graph: Record<string, string[]>,
+    { seen = [] as string[], invalidated = [] as string[], fails = [] as string[], slow = [] as string[] } = {}
+  ) => {
     const log: string[] = [];
     const entered = new Set([...seen, ...invalidated]);
     return {
       log,
       compiled: () => log.filter((l) => l.startsWith('compile ')).map((l) => l.slice(8)),
       moduleGraph: {
-        getModuleByUrl: async (url: string) => (entered.has(url) ? { transformResult: invalidated.includes(url) ? null : { deps: graph[url] ?? [] } } : undefined),
+        getModuleByUrl: async (url: string) =>
+          entered.has(url) ? { transformResult: invalidated.includes(url) ? null : { deps: graph[url] ?? [] } } : undefined,
         ensureEntryFromUrl: async (url: string) => void (entered.add(url), log.push(`enter ${url}`))
       },
       transformRequest: async (url: string) => {
@@ -175,20 +228,35 @@ describe('a page’s modules compiled for the server ahead of it being opened', 
       '/src/lib/Team.svelte': ['/src/lib/Person.svelte', '/src/routes/+layout.svelte']
     });
     await warmRouteModules(server, PAGE, always);
-    expect([...server.compiled()].sort()).toEqual([...PAGE, '/src/lib/Header.svelte', '/src/lib/Team.svelte', '/src/lib/Person.svelte'].sort());
+    expect([...server.compiled()].sort()).toEqual(
+      [...PAGE, '/src/lib/Header.svelte', '/src/lib/Team.svelte', '/src/lib/Person.svelte'].sort()
+    );
     for (const url of server.compiled()) expect(server.log.indexOf(`enter ${url}`)).toBeLessThan(server.log.indexOf(`compile ${url}`));
   });
 
   it('compiles only modules the server has never seen, following the imports of those it has, so the runner is never told an old module is current', async () => {
-    const graph = { '/src/routes/+layout.svelte': ['/src/lib/Header.svelte', '/src/lib/Footer.svelte'], '/src/routes/about/+page.svelte': ['/src/lib/Team.svelte'], '/src/lib/Team.svelte': ['/src/lib/Person.svelte'] };
+    const graph = {
+      '/src/routes/+layout.svelte': ['/src/lib/Header.svelte', '/src/lib/Footer.svelte'],
+      '/src/routes/about/+page.svelte': ['/src/lib/Team.svelte'],
+      '/src/lib/Team.svelte': ['/src/lib/Person.svelte']
+    };
     // The layout was compiled for home; the team list changed since it was run there.
-    const server = serverOf(graph, { seen: ['/src/routes/+layout.svelte', '/src/lib/Header.svelte'], invalidated: ['/src/lib/Team.svelte'] });
+    const server = serverOf(graph, {
+      seen: ['/src/routes/+layout.svelte', '/src/lib/Header.svelte'],
+      invalidated: ['/src/lib/Team.svelte']
+    });
     await warmRouteModules(server, PAGE, always);
     expect([...server.compiled()].sort()).toEqual(['/src/lib/Footer.svelte', '/src/routes/about/+page.svelte'].sort());
   });
 
   it('goes on past a module that fails, and waits for every import still compiling', async () => {
-    const server = serverOf({ '/src/routes/about/+page.svelte': ['/src/lib/Broken.svelte', '/src/lib/Slow.svelte'], '/src/lib/Slow.svelte': ['/src/lib/Deep.svelte'] }, { fails: [PAGE[0], '/src/lib/Broken.svelte'], slow: ['/src/lib/Slow.svelte'] });
+    const server = serverOf(
+      {
+        '/src/routes/about/+page.svelte': ['/src/lib/Broken.svelte', '/src/lib/Slow.svelte'],
+        '/src/lib/Slow.svelte': ['/src/lib/Deep.svelte']
+      },
+      { fails: [PAGE[0], '/src/lib/Broken.svelte'], slow: ['/src/lib/Slow.svelte'] }
+    );
     await expect(warmRouteModules(server, PAGE, always)).resolves.toBeUndefined();
     expect(server.compiled()).toContain('/src/lib/Deep.svelte');
   });
@@ -231,7 +299,8 @@ describe('the preview worker’s start', () => {
 });
 
 describe('a preview start’s first page (#3264)', () => {
-  const ask = (request: typeof fetch, timeoutMs: number, options: { requestMs?: number; answeredMs?: number }) => waitForPreviewPage('http://127.0.0.1:12345', '/', request, timeoutMs, options);
+  const ask = (request: typeof fetch, timeoutMs: number, options: { requestMs?: number; answeredMs?: number }) =>
+    waitForPreviewPage('http://127.0.0.1:12345', '/', request, timeoutMs, options);
   /** A server that answers each request after `ms`, unless the request is called off first. */
   const slowServer = (ms: number) =>
     vi.fn(

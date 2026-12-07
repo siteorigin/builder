@@ -62,6 +62,10 @@ describe('copyNpm', () => {
 describe('findLinks', () => {
   it('finds links at any depth, and nothing else', () => {
     const src = fakeNpm();
-    expect(findLinks(src).sort()).toEqual([join(src, 'node_modules', '.bin', 'outside'), join(src, 'node_modules', '.bin', 'semver'), join(src, 'node_modules', 'semver-alias')]);
+    expect(findLinks(src).sort()).toEqual([
+      join(src, 'node_modules', '.bin', 'outside'),
+      join(src, 'node_modules', '.bin', 'semver'),
+      join(src, 'node_modules', 'semver-alias')
+    ]);
   });
 });

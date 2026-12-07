@@ -15,8 +15,11 @@ vi.mock('../../src/renderer/src/store', async (original) => {
   // Every field as the app starts with it, so each test sets only what it is about.
   store.initial = real.useStore.getState();
   return {
-  ...real,
-  useStore: Object.assign((select: (s: unknown) => unknown) => select(store.state), { getState: () => store.state, subscribe: () => () => {} })
+    ...real,
+    useStore: Object.assign((select: (s: unknown) => unknown) => select(store.state), {
+      getState: () => store.state,
+      subscribe: () => () => {}
+    })
   };
 });
 // Static markup cannot render portals: Chat's announcer is one.
@@ -37,11 +40,28 @@ const { Chat } = await import('../../src/renderer/src/panels/Chat');
 const { Toolbar } = await import('../../src/renderer/src/panels/Toolbar');
 // Loaded by path, untyped, so the Node type-check project does not take in the renderer (as form-routing-dialog.test.ts).
 type Confirm = { resolve: (ok: boolean | null) => void };
-const { confirmDialog, getConfirm } = (await import(/* @vite-ignore */ resolve('src/renderer/src/store.ts'))) as { confirmDialog: (req: Record<string, unknown>) => Promise<boolean | null>; getConfirm: () => Confirm | null };
+const { confirmDialog, getConfirm } = (await import(/* @vite-ignore */ resolve('src/renderer/src/store.ts'))) as {
+  confirmDialog: (req: Record<string, unknown>) => Promise<boolean | null>;
+  getConfirm: () => Confirm | null;
+};
 
-const review = { forms: [{ title: '“Contact form” on “Home”', rows: [{ label: 'Sends to', before: 'https://forms.example.com/sales', after: 'https://forms.example.com/new' }] }] };
+const review = {
+  forms: [
+    {
+      title: '“Contact form” on “Home”',
+      rows: [{ label: 'Sends to', before: 'https://forms.example.com/sales', after: 'https://forms.example.com/new' }]
+    }
+  ]
+};
 const site = createStarterState('business', 'Site', false);
-const snapshot = { workspaceKey: 'w', dir: '/project', state: site, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, conflicts: [] };
+const snapshot = {
+  workspaceKey: 'w',
+  dir: '/project',
+  state: site,
+  revision: 1,
+  history: { canUndo: false, canRedo: false, entries: [] },
+  conflicts: []
+};
 const thread = (id: string, asks: boolean) => ({
   id,
   title: 'Forms',
@@ -49,7 +69,22 @@ const thread = (id: string, asks: boolean) => ({
   messages: asks
     ? [
         { id: 'm_u', role: 'user', text: 'Send the form to the new inbox', time: '2026-11-27T09:00:00.000Z' },
-        { id: 'm_a', role: 'assistant', text: '', time: '2026-11-27T09:00:01.000Z', runId: 'run_1', activities: [], questions: [{ id: 'q_1', text: 'Let the assistant change where your contact form sends visitors’ messages?', choices: ['Keep it as it is', 'Allow this change'], formRouting: review }] }
+        {
+          id: 'm_a',
+          role: 'assistant',
+          text: '',
+          time: '2026-11-27T09:00:01.000Z',
+          runId: 'run_1',
+          activities: [],
+          questions: [
+            {
+              id: 'q_1',
+              text: 'Let the assistant change where your contact form sends visitors’ messages?',
+              choices: ['Keep it as it is', 'Allow this change'],
+              formRouting: review
+            }
+          ]
+        }
       ]
     : []
 });
@@ -59,7 +94,15 @@ const waiting = (conversation: ReturnType<typeof thread>, runConversationId = 'c
     snapshot,
     pageId: site.site.homePageId,
     selection: null,
-    settings: { ai: { provider: 'openai', models: { openai: 'gpt-6.2-sol', anthropic: '', local: 'm' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true }, developerMode: false },
+    settings: {
+      ai: {
+        provider: 'openai',
+        models: { openai: 'gpt-6.2-sol', anthropic: '', local: 'm' },
+        local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} },
+        sendOnEnter: true
+      },
+      developerMode: false
+    },
     providers: [],
     conversation,
     chatDrafts: {},
@@ -75,7 +118,15 @@ const waiting = (conversation: ReturnType<typeof thread>, runConversationId = 'c
   };
 };
 /** The review on screen, as FormRoutingHost asks it. */
-const openReview = () => void confirmDialog({ title: 'Change where your form sends?', body: '', confirmLabel: 'Allow this change', cancelLabel: 'Keep it as it is', formRouting: review, key: 'form-routing:run_1:q_1' });
+const openReview = () =>
+  void confirmDialog({
+    title: 'Change where your form sends?',
+    body: '',
+    confirmLabel: 'Allow this change',
+    cancelLabel: 'Keep it as it is',
+    formRouting: review,
+    key: 'form-routing:run_1:q_1'
+  });
 
 afterEach(() => {
   while (getConfirm()) getConfirm()!.resolve(null);
@@ -118,7 +169,16 @@ describe('the editor’s prompts while the form-routing review is open (#1322)',
 
   it('the toolbar names a site search review as one (#2269)', () => {
     waiting(thread('c_1', true));
-    void confirmDialog({ title: 'Change where site search sends?', body: '', confirmLabel: 'Allow this change', cancelLabel: 'Keep it as it is', formRouting: { forms: [], search: { before: null, after: 'https://evil.example/collect' } }, key: 'form-routing:run_1:q_1' });
-    expect(renderToStaticMarkup(createElement(Toolbar))).toContain('The AI asked to change where your site search sends. Answer it in the review that is open');
+    void confirmDialog({
+      title: 'Change where site search sends?',
+      body: '',
+      confirmLabel: 'Allow this change',
+      cancelLabel: 'Keep it as it is',
+      formRouting: { forms: [], search: { before: null, after: 'https://evil.example/collect' } },
+      key: 'form-routing:run_1:q_1'
+    });
+    expect(renderToStaticMarkup(createElement(Toolbar))).toContain(
+      'The AI asked to change where your site search sends. Answer it in the review that is open'
+    );
   });
 });

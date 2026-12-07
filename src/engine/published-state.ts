@@ -15,13 +15,20 @@ export function isDraftPage(state: ProjectState, page: PageDoc): boolean {
  * resolve as links to a missing page. A site without drafts is returned as it is.
  */
 export function publishedState(state: ProjectState): ProjectState {
-  const drafts = new Set(Object.values(state.pages).filter((p) => isDraftPage(state, p)).map((p) => p.id));
+  const drafts = new Set(
+    Object.values(state.pages)
+      .filter((p) => isDraftPage(state, p))
+      .map((p) => p.id)
+  );
   // A damaged entry is never published either.
   const unpublished = (e: EntryDoc | undefined) => !e || typeof e !== 'object' || isDraftEntry(e);
   const entriesOf = (c: Collection | undefined) => (c?.entries && typeof c.entries === 'object' ? c.entries : {});
   const draftEntries = Object.values(state.collections ?? {}).some((c) => Object.values(entriesOf(c)).some(unpublished));
   // A language's own header or footer that only drafts show (shared/shell-languages.ts) is left out with them.
-  const shell = liveShell(state, state.site.pageOrder.flatMap((id) => (Object.hasOwn(state.pages, id) && !drafts.has(id) ? [state.pages[id]] : [])));
+  const shell = liveShell(
+    state,
+    state.site.pageOrder.flatMap((id) => (Object.hasOwn(state.pages, id) && !drafts.has(id) ? [state.pages[id]] : []))
+  );
   if (!drafts.size && !draftEntries && !shell) return state;
   // Each followed to where it ends, so one leading to a draft through other old addresses is left out with it, and kept
   // as leading straight there: what is left of a chain still arrives.
@@ -31,7 +38,14 @@ export function publishedState(state: ProjectState): ProjectState {
     const temporary = r.temporary ? { temporary: true as const } : {};
     if (!r.query && !r.hash && r.page) return [{ from: r.from, pageId: r.page.id, ...temporary }];
     if (!r.query && !r.hash && r.entry) return [{ from: r.from, entryId: r.entry.entry.id, ...temporary }];
-    return [{ from: r.from, to: r.to + r.query + r.hash, ...temporary, ...(r.rule.archiveOf !== undefined ? { archiveOf: r.rule.archiveOf } : {}) }];
+    return [
+      {
+        from: r.from,
+        to: r.to + r.query + r.hash,
+        ...temporary,
+        ...(r.rule.archiveOf !== undefined ? { archiveOf: r.rule.archiveOf } : {})
+      }
+    ];
   });
   const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)), ...(shell ? { shell } : {}) };
   if (redirects.length) site.redirects = redirects;
@@ -42,7 +56,9 @@ export function publishedState(state: ProjectState): ProjectState {
         Object.entries(state.collections).map(([id, c]) => {
           const entries = Object.fromEntries(Object.entries(entriesOf(c)).filter(([, e]) => !unpublished(e)));
           const order = c?.settings?.entryOrder;
-          const settings = Array.isArray(order) ? { ...c.settings, entryOrder: order.filter((e): e is string => typeof e === 'string' && Object.hasOwn(entries, e)) } : c?.settings;
+          const settings = Array.isArray(order)
+            ? { ...c.settings, entryOrder: order.filter((e): e is string => typeof e === 'string' && Object.hasOwn(entries, e)) }
+            : c?.settings;
           return [id, { ...c, settings, entries }];
         })
       );

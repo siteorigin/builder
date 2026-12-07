@@ -86,7 +86,11 @@ async function shot(state, check, themes = THEMES, opts = {}) {
     }
     await pause(200);
     await settled(state);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `components-${state}--${theme}.png`);
     if (opts.full) await win.screenshot({ path });
@@ -116,7 +120,10 @@ const scrollPanel = async (to) => {
   await pause(250);
 };
 const scrollTo = async (selector) => {
-  await panel.locator(selector).first().evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await panel
+    .locator(selector)
+    .first()
+    .evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
   await pause(250);
 };
 const apply = (operations, label) =>
@@ -133,11 +140,15 @@ const snapshot = async () => (await snap()).state;
 const esc = (s) => s.replace(/[()[\].*+?^$|\\]/g, '\\$&');
 /** A card in the tab, by its component's exact name. */
 const card = (name) => panel.locator('.cmp-card', { has: win.locator('strong', { hasText: new RegExp(`^${esc(name)}$`) }) }).first();
-const lineOf = (name) => panel.locator('.cmp-row', { has: win.locator('.cmp-card strong', { hasText: new RegExp(`^${esc(name)}$`) }) }).first();
+const lineOf = (name) =>
+  panel.locator('.cmp-row', { has: win.locator('.cmp-card strong', { hasText: new RegExp(`^${esc(name)}$`) }) }).first();
 
 // ---- A populated project ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -155,13 +166,25 @@ const about = { kind: 'page', id: pages[1] ?? pages[0] };
 const contact = { kind: 'page', id: pages[2] ?? pages[0] };
 
 // A card made from a group, as Create component does, placed on two pages, and a separate copy of one placement.
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }], 'Insert Section');
-const [{ nodeId: stack }] = await apply([{ type: 'node.insert', owner: home, parentId: section, slot: 'content', primitive: 'stack' }], 'Insert Stack');
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }],
+  'Insert Section'
+);
+const [{ nodeId: stack }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: section, slot: 'content', primitive: 'stack' }],
+  'Insert Stack'
+);
 await apply(
   [
     { type: 'node.insert', owner: home, parentId: stack, primitive: 'image' },
     { type: 'node.insert', owner: home, parentId: stack, primitive: 'heading', text: 'Mara Ellison' },
-    { type: 'node.insert', owner: home, parentId: stack, primitive: 'paragraph', text: 'Lead architect. Twelve years of coastal homes and quiet studios.' },
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: stack,
+      primitive: 'paragraph',
+      text: 'Lead architect. Twelve years of coastal homes and quiet studios.'
+    },
     { type: 'node.insert', owner: home, parentId: stack, primitive: 'button', text: 'View projects' }
   ],
   'Fill card'
@@ -184,16 +207,31 @@ try {
 }
 
 // A testimonial band made from a section on Contact, marked as the AI's below.
-const [{ nodeId: quoteSection }] = await apply([{ type: 'node.insert', owner: contact, parentId: null, componentId: 'layout.section' }], 'Insert Section');
-const [{ nodeId: quoteStack }] = await apply([{ type: 'node.insert', owner: contact, parentId: quoteSection, slot: 'content', primitive: 'stack' }], 'Insert Stack');
+const [{ nodeId: quoteSection }] = await apply(
+  [{ type: 'node.insert', owner: contact, parentId: null, componentId: 'layout.section' }],
+  'Insert Section'
+);
+const [{ nodeId: quoteStack }] = await apply(
+  [{ type: 'node.insert', owner: contact, parentId: quoteSection, slot: 'content', primitive: 'stack' }],
+  'Insert Stack'
+);
 await apply(
   [
-    { type: 'node.insert', owner: contact, parentId: quoteStack, primitive: 'paragraph', text: '“They listened, then built exactly the studio we had in mind.”' },
+    {
+      type: 'node.insert',
+      owner: contact,
+      parentId: quoteStack,
+      primitive: 'paragraph',
+      text: '“They listened, then built exactly the studio we had in mind.”'
+    },
     { type: 'node.insert', owner: contact, parentId: quoteStack, primitive: 'heading', text: 'Priya and Tom, Westshore' }
   ],
   'Fill quote'
 );
-await apply([{ type: 'component.createFromNode', owner: contact, nodeId: quoteStack, name: 'Client testimonial strip' }], 'Create component');
+await apply(
+  [{ type: 'component.createFromNode', owner: contact, nodeId: quoteStack, name: 'Client testimonial strip' }],
+  'Create component'
+);
 
 // A code component in the shared footer, with a long name (Developer mode only to make it; off again for the captures).
 await openAppSettings(win);
@@ -202,7 +240,9 @@ await pause(200);
 await win.keyboard.press('Escape');
 await pause(400);
 // A copy of a theme section (code, so in Developer mode), kept in the project, placed nowhere yet: its theme card says the author has a version.
-const hero = Object.values(st.components).find((d) => d.owner === 'theme' && d.componentId === 'hero.split') ?? Object.values(st.components).find((d) => d.owner === 'theme' && d.category === 'hero');
+const hero =
+  Object.values(st.components).find((d) => d.owner === 'theme' && d.componentId === 'hero.split') ??
+  Object.values(st.components).find((d) => d.owner === 'theme' && d.category === 'hero');
 if (hero)
   try {
     await apply([{ type: 'component.fork', definitionId: hero.id }], `Make ${hero.name} a project component`);
@@ -212,11 +252,24 @@ if (hero)
 
 const source =
   '<section class="w"><h2>The monthly letter</h2><p>New projects, quiet studios and the odd floor plan.</p><form><input placeholder="Email address" /><button>Sign up</button></form></section>\n<style>.w{padding:2rem;text-align:center}form{display:flex;gap:.5rem;justify-content:center}</style>\n';
-await apply([{ type: 'component.createCode', name: 'Newsletter signup with monthly archive link', description: 'Collects an email address for the monthly letter.', source }], 'Create newsletter');
+await apply(
+  [
+    {
+      type: 'component.createCode',
+      name: 'Newsletter signup with monthly archive link',
+      description: 'Collects an email address for the monthly letter.',
+      source
+    }
+  ],
+  'Create newsletter'
+);
 st = await snapshot();
 const newsletter = Object.values(st.components).find((d) => d.owner === 'project' && d.name.startsWith('Newsletter signup'));
 try {
-  await apply([{ type: 'node.insert', owner: { kind: 'shell', id: 'footer' }, parentId: null, definitionId: newsletter.id }], 'Insert newsletter');
+  await apply(
+    [{ type: 'node.insert', owner: { kind: 'shell', id: 'footer' }, parentId: null, definitionId: newsletter.id }],
+    'Insert newsletter'
+  );
 } catch (e) {
   console.log('footer placement not made:', String(e).slice(0, 200));
 }
@@ -274,7 +327,13 @@ await openTab();
 await scrollPanel(0);
 await card('Team member card').waitFor({ timeout: 15000 });
 st = await snapshot();
-console.log('own:', Object.values(st.components).filter((d) => d.owner === 'project' && d.category !== 'shell').map((d) => d.name).join(' | '));
+console.log(
+  'own:',
+  Object.values(st.components)
+    .filter((d) => d.owner === 'project' && d.category !== 'shell')
+    .map((d) => d.name)
+    .join(' | ')
+);
 
 // ---- Rest: the tab at its top, then further down ----
 await shot('rest', '.cmp-group[data-group="own"] .cmp-card');
@@ -332,12 +391,21 @@ await pause(250);
 // ---- Copy: a theme component the author has a version of asks which; then the copied state in the header ----
 if (hero) {
   await search(hero.name);
-  const themeRow = panel.locator('.cmp-group[data-group="theme"] .cmp-row', { has: win.locator('.cmp-card strong', { hasText: new RegExp(`^${esc(hero.name)}$`) }) }).first();
+  const themeRow = panel
+    .locator('.cmp-group[data-group="theme"] .cmp-row', {
+      has: win.locator('.cmp-card strong', { hasText: new RegExp(`^${esc(hero.name)}$`) })
+    })
+    .first();
   await themeRow.hover();
   await pause(400);
   await themeRow.getByRole('button', { name: `Copy ${hero.name}`, exact: true }).click({ force: true });
   await pause(400);
-  if (await win.locator('[role="menu"]').isVisible().catch(() => false)) {
+  if (
+    await win
+      .locator('[role="menu"]')
+      .isVisible()
+      .catch(() => false)
+  ) {
     await shot('copy-choose', '[role="menu"]', ['light'], { keepPointer: true });
     await win.keyboard.press('Escape');
     await pause(250);
@@ -378,7 +446,9 @@ const catalogue = panel.locator('.cmp-card[data-source="catalog"]').first();
 await catalogue.scrollIntoViewIfNeeded();
 await catalogue.click();
 await win.getByTestId('component-preview').waitFor();
-await win.waitForFunction(() => !document.querySelector('.cmp-preview-state'), null, { timeout: 30000 }).catch(() => console.log('note: the preview still shows a state card'));
+await win
+  .waitForFunction(() => !document.querySelector('.cmp-preview-state'), null, { timeout: 30000 })
+  .catch(() => console.log('note: the preview still shows a state card'));
 await pause(800);
 await shot('preview', '[data-testid="component-preview"] iframe', THEMES, { full: true });
 // An installed theme component the site uses, for its "where" line.
@@ -389,7 +459,9 @@ const usedTheme = panel.locator('.cmp-group[data-group="theme"] .cmp-card[data-s
 await usedTheme.scrollIntoViewIfNeeded();
 await usedTheme.click();
 await win.getByTestId('component-preview').waitFor();
-await win.waitForFunction(() => !document.querySelector('.cmp-preview-state'), null, { timeout: 30000 }).catch(() => console.log('note: the preview still shows a state card'));
+await win
+  .waitForFunction(() => !document.querySelector('.cmp-preview-state'), null, { timeout: 30000 })
+  .catch(() => console.log('note: the preview still shows a state card'));
 await pause(800);
 await shot('preview-used', '[data-testid="component-preview"] iframe', ['light'], { full: true });
 await win.keyboard.press('Escape');

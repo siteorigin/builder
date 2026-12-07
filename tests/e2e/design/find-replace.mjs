@@ -49,7 +49,10 @@ async function shot(state, checks, { themes = THEMES } = {}) {
     await win.mouse.move(2, 2);
     await pause(350);
     for (const check of [dialog, ...checks]) {
-      const visible = await check.first().isVisible().catch(() => false);
+      const visible = await check
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render ${check}; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -57,7 +60,15 @@ async function shot(state, checks, { themes = THEMES } = {}) {
     const view = win.viewportSize();
     const x = Math.max(0, Math.floor(box.x - 16));
     const y = Math.max(0, Math.floor(box.y - 16));
-    await win.screenshot({ path, clip: { x, y, width: Math.min(view.width - x, Math.ceil(box.width + 32)), height: Math.min(view.height - y, Math.ceil(box.height + 32)) } });
+    await win.screenshot({
+      path,
+      clip: {
+        x,
+        y,
+        width: Math.min(view.width - x, Math.ceil(box.width + 32)),
+        height: Math.min(view.height - y, Math.ceil(box.height + 32))
+      }
+    });
     written.push(path);
     console.log('wrote', path);
   }
@@ -87,11 +98,24 @@ async function startReplace(text) {
 
 // ---- A populated project: the business starter, with a long page title and a long heading ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor', { timeout: 120000 });
 // The page behind the dialog. Find and replace reads the project, not the preview, and the captures show the dialog,
 // so a preview that is slow to load its tools on a busy machine does not hold the run.
-if (!(await frame.locator('h1').first().waitFor({ timeout: 150000 }).then(() => true, () => false))) console.log('the preview did not show the page; capturing the dialog without it');
+if (
+  !(await frame
+    .locator('h1')
+    .first()
+    .waitFor({ timeout: 150000 })
+    .then(
+      () => true,
+      () => false
+    ))
+)
+  console.log('the preview did not show the page; capturing the dialog without it');
 await win.evaluate(async () => {
   const { state } = await window.builder.project.snapshot();
   const about = state.site.pageOrder.find((id) => state.pages[id].title === 'About');
@@ -101,7 +125,14 @@ await win.evaluate(async () => {
     {
       operations: [
         { type: 'page.update', pageId: about, title: 'About the practice, the people behind it and how we work with clients' },
-        { type: 'instance.setProp', owner: { kind: 'page', id: about }, nodeId: hero.id, prop: 'heading', value: 'A small studio with a long view of how homes, workplaces and neighbourhood cafés change over the decades people spend in them' }
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: about },
+          nodeId: hero.id,
+          prop: 'heading',
+          value:
+            'A small studio with a long view of how homes, workplaces and neighbourhood cafés change over the decades people spend in them'
+        }
       ]
     },
     { label: 'Seed long content' }
@@ -120,8 +151,27 @@ await win.evaluate(async () => {
   const r = await window.builder.project.apply(
     {
       operations: [
-        { type: 'entry.create', collectionId: 'posts', entryId: 'en_open0001', title: 'Open studio weekend', publishedAt: '2026-10-02', author: 'Mere Tākao', excerpt: 'Two days in the studio: samples, sketches and tea.', body: ['We opened the studio doors for two days and nearly three hundred people came through.'] },
-        { type: 'entry.create', collectionId: 'posts', entryId: 'en_move0002', title: 'Moving the studio to Harbour Lane', draft: true, publishedAt: '2026-11-20', author: 'Mere Tākao', excerpt: 'Why we left the old warehouse.', body: ['After eight years in the warehouse, the studio moves to Harbour Lane in the new year.'] }
+        {
+          type: 'entry.create',
+          collectionId: 'posts',
+          entryId: 'en_open0001',
+          title: 'Open studio weekend',
+          publishedAt: '2026-10-02',
+          author: 'Mere Tākao',
+          excerpt: 'Two days in the studio: samples, sketches and tea.',
+          body: ['We opened the studio doors for two days and nearly three hundred people came through.']
+        },
+        {
+          type: 'entry.create',
+          collectionId: 'posts',
+          entryId: 'en_move0002',
+          title: 'Moving the studio to Harbour Lane',
+          draft: true,
+          publishedAt: '2026-11-20',
+          author: 'Mere Tākao',
+          excerpt: 'Why we left the old warehouse.',
+          body: ['After eight years in the warehouse, the studio moves to Harbour Lane in the new year.']
+        }
       ]
     },
     { label: 'Seed posts' }
@@ -136,7 +186,11 @@ await open();
 await shot('rest', [findField]);
 
 await open('studio');
-await shot('results', [dialog.locator('mark', { hasText: /studio/i }), dialog.getByText('Header', { exact: true }), dialog.getByText('Footer', { exact: true })]);
+await shot('results', [
+  dialog.locator('mark', { hasText: /studio/i }),
+  dialog.getByText('Header', { exact: true }),
+  dialog.getByText('Footer', { exact: true })
+]);
 
 await open('Studio');
 await dialog.getByLabel('Match case').check();
@@ -158,12 +212,17 @@ await shot('dense', [dialog.locator('mark').nth(20)]);
 // ---- Reviewing a replacement ----
 await open('hello@example.com');
 await startReplace('studio@harbourlane.example');
-await shot('review', [replaceField, dialog.getByText('studio@harbourlane.example').first(), dialog.getByRole('button', { name: /^Replace \d+ match/ })]);
+await shot('review', [
+  replaceField,
+  dialog.getByText('studio@harbourlane.example').first(),
+  dialog.getByRole('button', { name: /^Replace \d+ match/ })
+]);
 
 // Some matches left out.
 const boxes = dialog.locator('input[type="checkbox"]:not(:disabled)').filter({ hasNot: win.locator('[aria-label="Match case"]') });
 const rows = dialog.locator('li input[type="checkbox"]:not(:disabled)');
-if ((await rows.count()) < 3) throw new Error(`expected at least 3 replaceable rows, found ${await rows.count()} (${await boxes.count()} boxes)`);
+if ((await rows.count()) < 3)
+  throw new Error(`expected at least 3 replaceable rows, found ${await rows.count()} (${await boxes.count()} boxes)`);
 await rows.nth(1).uncheck();
 await pause(350);
 await shot('review-partial', [dialog.locator('li input[type="checkbox"]:not(:checked)').first()]);
@@ -193,14 +252,20 @@ await open('hello@example.com');
 await dialog.locator('.modal-foot .btn-primary').click();
 await dialog.getByRole('button', { name: 'remove these words' }).click();
 await pause(400);
-await shot('refused', [dialog.locator('.find-error'), dialog.locator('.find-refused').first(), dialog.getByRole('button', { name: 'Leave out the 3 links' })]);
+await shot('refused', [
+  dialog.locator('.find-error'),
+  dialog.locator('.find-refused').first(),
+  dialog.getByRole('button', { name: 'Leave out the 3 links' })
+]);
 
 // Removing words: the preview says what goes, and the button says Remove.
 await open('Interior design');
 await startReplace('');
 await dialog.getByRole('button', { name: 'remove these words' }).click();
 await pause(400);
-await shot('remove', [dialog.locator('.find-leaves').first(), dialog.getByRole('button', { name: /^Remove \d+ match/ })], { themes: ['light'] });
+await shot('remove', [dialog.locator('.find-leaves').first(), dialog.getByRole('button', { name: /^Remove \d+ match/ })], {
+  themes: ['light']
+});
 
 // A narrow window.
 await win.setViewportSize({ width: 900, height: 640 });
@@ -214,9 +279,16 @@ await pause(300);
 await open('hello@example.com');
 await startReplace('studio@harbourlane.example');
 await dialog.getByRole('button', { name: /^Replace \d+ match/ }).click();
-await dialog.getByRole('status').filter({ hasText: /Replaced \d+ match/ }).waitFor({ timeout: 10000 });
+await dialog
+  .getByRole('status')
+  .filter({ hasText: /Replaced \d+ match/ })
+  .waitFor({ timeout: 10000 });
 await pause(300);
-await shot('replaced', [findField, dialog.getByRole('button', { name: 'Undo' }), dialog.locator('.find-result-change ins', { hasText: 'studio@harbourlane.example' })]);
+await shot('replaced', [
+  findField,
+  dialog.getByRole('button', { name: 'Undo' }),
+  dialog.locator('.find-result-change ins', { hasText: 'studio@harbourlane.example' })
+]);
 
 // Undo from inside the dialog puts every match back, and the review with them, so a typo can be fixed.
 await dialog.getByRole('button', { name: 'Undo' }).click();
@@ -230,7 +302,11 @@ await open('hello@example.com');
 await startReplace('studio@harbourlane.example');
 await rows.nth(1).uncheck();
 await pause(300);
-await dialog.locator('.find-match').first().getByRole('button', { name: /^Open / }).click();
+await dialog
+  .locator('.find-match')
+  .first()
+  .getByRole('button', { name: /^Open / })
+  .click();
 await dialog.waitFor({ state: 'detached', timeout: 5000 });
 await pause(600);
 await win.keyboard.press('ControlOrMeta+Shift+KeyF');

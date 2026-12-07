@@ -14,7 +14,8 @@ import { buildSearchIndex } from '@generator/search';
 import { copy, run, seoSite } from './fixtures/seo-site';
 
 const page = (s: ProjectState, pageId: string) => createSeoResolver(s).resolve({ kind: 'page', pageId })!;
-const post = (s: ProjectState, entryId = 'en_spring', collectionId = 'posts') => createSeoResolver(s).resolve({ kind: 'entry', collectionId, entryId })!;
+const post = (s: ProjectState, entryId = 'en_spring', collectionId = 'posts') =>
+  createSeoResolver(s).resolve({ kind: 'entry', collectionId, entryId })!;
 const sitemapUrls = (s: ProjectState) => [...(generateSitemap(s) ?? '').matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
 const titleIn = (svelte: string) => /<title>\{"([^"]*)"\}<\/title>/.exec(svelte)?.[1];
 
@@ -30,7 +31,15 @@ describe('createSeoResolver', () => {
     const docs = resolver.published();
     expect(docs.map((d) => d.subject)).toEqual(s.site.pageOrder.map((pageId) => ({ kind: 'page', pageId })));
     const meta = resolver.resolve({ kind: 'page', pageId: about })!;
-    expect(meta).toMatchObject({ title: `${s.pages[about].title} · Riverside Studio`, description: 'Pottery by the river.', language: 'en', noindex: false, searchHidden: false, imageSource: 'none', image: undefined });
+    expect(meta).toMatchObject({
+      title: `${s.pages[about].title} · Riverside Studio`,
+      description: 'Pottery by the river.',
+      language: 'en',
+      noindex: false,
+      searchHidden: false,
+      imageSource: 'none',
+      image: undefined
+    });
     // No public URL: no address to list it at, though search engines may still list it where they find it.
     expect(meta).toMatchObject({ url: null, canonical: null, imageUrl: null });
     expect(meta.visibility).toEqual({ website: true, indexable: true, sitemap: false, siteSearch: true, llms: true, jsonLd: false });
@@ -47,7 +56,11 @@ describe('createSeoResolver', () => {
     expect(meta.draft).toBe(true);
     expect(meta.title).toBe('Classes and commissions · Riverside Studio');
     expect(meta.visibility).toEqual({ website: false, indexable: false, sitemap: false, siteSearch: false, llms: false, jsonLd: false });
-    expect(createSeoResolver(s).published().map((d) => d.subject)).not.toContainEqual({ kind: 'page', pageId: services });
+    expect(
+      createSeoResolver(s)
+        .published()
+        .map((d) => d.subject)
+    ).not.toContainEqual({ kind: 'page', pageId: services });
     // The generated outputs agree, and keep the pages that are published.
     expect(sitemapUrls(s)).not.toContain('https://example.com/studio/services/');
     expect(sitemapUrls(s)).toContain('https://example.com/studio/');
@@ -63,7 +76,14 @@ describe('createSeoResolver', () => {
     const { state, services } = seoSite();
     const s = run(state, { type: 'page.update', pageId: services, noindex: true });
     expect(page(s, services)).toMatchObject({ noindex: true, searchHidden: false });
-    expect(page(s, services).visibility).toEqual({ website: true, indexable: false, sitemap: false, siteSearch: true, llms: false, jsonLd: false });
+    expect(page(s, services).visibility).toEqual({
+      website: true,
+      indexable: false,
+      sitemap: false,
+      siteSearch: true,
+      llms: false,
+      jsonLd: false
+    });
     expect(sitemapUrls(s)).not.toContain('https://example.com/studio/services/');
     expect(buildSearchIndex(s).map((e) => e.route)).toContain('/services/');
     // The page is published, asking search engines not to list it.
@@ -78,7 +98,13 @@ describe('createSeoResolver', () => {
     const { state } = seoSite();
     const s = copy(state);
     s.collections.posts.entries.en_spring.seo = { searchHidden: true };
-    expect(post(s)).toMatchObject({ draft: false, searchHidden: true, noindex: false, route: '/blog/spring-pottery-classes/', url: 'https://example.com/studio/blog/spring-pottery-classes/' });
+    expect(post(s)).toMatchObject({
+      draft: false,
+      searchHidden: true,
+      noindex: false,
+      route: '/blog/spring-pottery-classes/',
+      url: 'https://example.com/studio/blog/spring-pottery-classes/'
+    });
     expect(post(s).visibility).toEqual({ website: true, indexable: true, sitemap: true, siteSearch: false, llms: true, jsonLd: true });
     // Without the switch it belongs in site search; with or without it, the website has its page and the sitemap lists it.
     expect(post(state).visibility).toEqual({ website: true, indexable: true, sitemap: true, siteSearch: true, llms: true, jsonLd: true });
@@ -92,7 +118,14 @@ describe('createSeoResolver', () => {
     expect(post(truthy).visibility.siteSearch).toBe(false);
     // A draft entry is on no output; one with a damaged draft flag is a draft, as the website judges it.
     const draft = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true });
-    expect(post(draft).visibility).toEqual({ website: false, indexable: false, sitemap: false, siteSearch: false, llms: false, jsonLd: false });
+    expect(post(draft).visibility).toEqual({
+      website: false,
+      indexable: false,
+      sitemap: false,
+      siteSearch: false,
+      llms: false,
+      jsonLd: false
+    });
     const damaged = copy(state);
     (damaged.collections.posts.entries.en_spring as { draft: unknown }).draft = 'no';
     expect(post(damaged).visibility.website).toBe(false);
@@ -123,7 +156,9 @@ describe('createSeoResolver', () => {
     // Without an excerpt the site's description stands in.
     const bare = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: null });
     expect(post(bare).description).toBe(state.site.description);
-    expect(generateEntry(bare, 'posts', 'en_spring')).toContain(`<meta name="description" content={${JSON.stringify(state.site.description)}} />`);
+    expect(generateEntry(bare, 'posts', 'en_spring')).toContain(
+      `<meta name="description" content={${JSON.stringify(state.site.description)}} />`
+    );
     // A library record without a file (written by hand) gives no image address, and nothing fails.
     const fileless = copy(featured);
     (fileless.assets.assets.img_bowls as { file: unknown }).file = null;
@@ -133,7 +168,12 @@ describe('createSeoResolver', () => {
   it('gives a page the title, description and image its head carries, in its own language', () => {
     const { state, services } = seoSite();
     const meta = page(state, services);
-    expect(meta).toMatchObject({ title: 'Classes and commissions · Riverside Studio', socialTitle: 'Classes and commissions · Riverside Studio', imageSource: 'site', imageId: 'img_share' });
+    expect(meta).toMatchObject({
+      title: 'Classes and commissions · Riverside Studio',
+      socialTitle: 'Classes and commissions · Riverside Studio',
+      imageSource: 'site',
+      imageId: 'img_share'
+    });
     const head = generatePage(state, state.pages[services], {});
     expect(titleIn(head)).toBe(meta.title);
     expect(meta.canonical).toBe('https://example.com/studio/services/');
@@ -150,14 +190,28 @@ describe('createSeoResolver', () => {
 
   it('gives the published entry an address a draft holds by hand, as the website does', () => {
     const { state } = seoSite();
-    let s = run(state, { type: 'entry.create', collectionId: 'posts', entryId: 'en_later', title: 'Summer plans', publishedAt: '2027-06-01' });
+    let s = run(state, {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_later',
+      title: 'Summer plans',
+      publishedAt: '2027-06-01'
+    });
     s = copy(s);
     // The newer draft is first in the collection's order, on the published entry's address.
     s.collections.posts.entries.en_later.slug = 'spring-pottery-classes';
     const resolver = createSeoResolver(s);
-    expect(resolver.resolve({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring' })).toMatchObject({ route: '/blog/spring-pottery-classes/', visibility: { website: true } });
+    expect(resolver.resolve({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring' })).toMatchObject({
+      route: '/blog/spring-pottery-classes/',
+      visibility: { website: true }
+    });
     expect(resolver.resolve({ kind: 'entry', collectionId: 'posts', entryId: 'en_later' })?.visibility.website).toBe(false);
-    expect(resolver.published().filter((d) => d.subject.kind === 'entry').map((d) => (d.subject as { entryId: string }).entryId)).toEqual(['en_spring']);
+    expect(
+      resolver
+        .published()
+        .filter((d) => d.subject.kind === 'entry')
+        .map((d) => (d.subject as { entryId: string }).entryId)
+    ).toEqual(['en_spring']);
   });
 
   it('lists the published documents once each, pages in site order and then entries, and never changes the project', () => {

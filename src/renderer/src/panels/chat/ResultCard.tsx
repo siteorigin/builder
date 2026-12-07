@@ -1,5 +1,21 @@
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowRightLeft, Check, ChevronDown, ChevronRight, CircleHelp, Columns2, ExternalLink, History, KeyRound, Pencil, Play, RefreshCw, RotateCcw, Settings2, TriangleAlert } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Columns2,
+  ExternalLink,
+  History,
+  KeyRound,
+  Pencil,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Settings2,
+  TriangleAlert
+} from 'lucide-react';
 import { type ChatMessage } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../../store';
 import { comparable, openComparison } from '../../lib/theme-rebuild';
@@ -9,7 +25,16 @@ import { isRemoteShell } from '../../lib/remote-session';
 import { turnRecipient } from '../../lib/chatRecipient';
 import { type TurnModel } from '@shared/turn-model';
 import { storedGeneratedFiles } from '@shared/chat-downloads';
-import { canOpen, changeText, checksOf, ownChanges as turnOwnChanges, storedLocations, picturedEntryId, reviewNote, standingNote } from '../../lib/result';
+import {
+  canOpen,
+  changeText,
+  checksOf,
+  ownChanges as turnOwnChanges,
+  storedLocations,
+  picturedEntryId,
+  reviewNote,
+  standingNote
+} from '../../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { TurnPictures } from '../../components/TurnPictures';
@@ -66,16 +91,22 @@ export function ResultCard({
   /** Project history holds the turn's change as undone now, from chat, the toolbar or History alike (issue 276). */
   const reverted = turn.standing === 'undone';
   // Make it my own (#3478): the design the turn kept, shown beside the original while both are still here.
-  const rebuilt = !reverted && r.rebuilt && typeof r.rebuilt.from === 'string' && typeof r.rebuilt.definitionId === 'string' ? r.rebuilt : null;
+  const rebuilt =
+    !reverted && r.rebuilt && typeof r.rebuilt.from === 'string' && typeof r.rebuilt.definitionId === 'string' ? r.rebuilt : null;
   const canCompare = useStore((s) => !!rebuilt && !!s.snapshot && comparable(s.snapshot.state, rebuilt.from, rebuilt.definitionId));
   // Its placements switch to the design from here (#3479), while the original is placed anywhere, the one the request
   // was asked from first: read from the request, and carried into the comparison too.
   // Not for a live session's guest, whose grant may not reach every placement and who can't undo the host's history.
-  const canSwitch = useStore((s) => canCompare && !!rebuilt && !!s.snapshot && !isRemoteShell(s) && instancesOf(s.snapshot.state, rebuilt.from).length > 0);
+  const canSwitch = useStore(
+    (s) => canCompare && !!rebuilt && !!s.snapshot && !isRemoteShell(s) && instancesOf(s.snapshot.state, rebuilt.from).length > 0
+  );
   const startOf = () => {
     const conv = getState().conversation;
     const request = conv?.messages[conv.messages.findIndex((x) => x.id === m.id) - 1];
-    const asked = rebuilt && request?.context?.task === 'rebuild' && request.context.rebuild?.definitionId === rebuilt.from ? request.context.rebuild : undefined;
+    const asked =
+      rebuilt && request?.context?.task === 'rebuild' && request.context.rebuild?.definitionId === rebuilt.from
+        ? request.context.rebuild
+        : undefined;
     return placementRef(asked?.placement);
   };
   const switchFrom = () => rebuilt && openSwitch(rebuilt.from, rebuilt.definitionId, startOf());
@@ -97,8 +128,12 @@ export function ResultCard({
   const repair = latest ? r.repair : undefined;
   // A rejected key, or an account with no credit, is the failed turn's provider's, whatever is chosen now.
   const failedProvider = turnRecipient(m)?.provider;
-  const billingUrl = repair === 'billing' && (failedProvider === 'openai' || failedProvider === 'anthropic') ? PROVIDER_BILLING_URLS[failedProvider] : undefined;
-  const openAiSettings = () => setState({ modal: { kind: 'settings', tab: 'ai', ...(failedProvider ? { provider: failedProvider } : {}) } });
+  const billingUrl =
+    repair === 'billing' && (failedProvider === 'openai' || failedProvider === 'anthropic')
+      ? PROVIDER_BILLING_URLS[failedProvider]
+      : undefined;
+  const openAiSettings = () =>
+    setState({ modal: { kind: 'settings', tab: 'ai', ...(failedProvider ? { provider: failedProvider } : {}) } });
   const { issues, unverified, passes } = checksOf(r);
   const locations = storedLocations(r.locations);
   /** The client review edition the turn captured (#1984), offered to be saved however its changes ended. */
@@ -120,7 +155,15 @@ export function ResultCard({
   ).filter((q): q is { key: string; text: string } => !!q);
   // An older turn that went cleanly and offers nothing to do steps back, so a long thread scans faster: its routine
   // passed checks move into its steps.
-  const settled = !latest && !reverted && (r.status === 'completed' || r.status === 'no-changes') && !r.incomplete && !issues.length && !unverified.length && !undoable && !onContinue;
+  const settled =
+    !latest &&
+    !reverted &&
+    (r.status === 'completed' || r.status === 'no-changes') &&
+    !r.incomplete &&
+    !issues.length &&
+    !unverified.length &&
+    !undoable &&
+    !onContinue;
   // An older stopped or undone turn is history too: it keeps its retry, on the same quiet card.
   const quiet = settled || (!latest && ((failedOrStopped && !repair) || reverted));
   // Passed checks are routine: they are counted on the card's last row and listed with its steps.
@@ -175,7 +218,11 @@ export function ResultCard({
               </div>
             )}
             {/* Whether it can still be continued is about the site now, so it is not tucked away with the old report. */}
-            {note && <p id={reviewId} className="result-standing">{note}</p>}
+            {note && (
+              <p id={reviewId} className="result-standing">
+                {note}
+              </p>
+            )}
             <button className="checks-toggle report-toggle" aria-expanded={showReport} onClick={() => setShowReport(!showReport)}>
               Before the undo
               <ChevronDown aria-hidden="true" />
@@ -183,86 +230,92 @@ export function ResultCard({
           </>
         )}
         {(!reverted || showReport) && (
-        <>
-        <div className="result-summary">
-          <Md text={resultText} />
-        </div>
-        {!reverted && note && <p id={reviewId} className="result-standing">{note}</p>}
-        {locations.length > 0 && <Locations list={locations} />}
-        {issues.length + unverified.length > 0 && (
-          <ul className="checks" aria-label="Checks that need attention">
-            {/* Anything that needs attention comes before the list of changes. */}
-            {issues.map((v, i) => (
-              <li key={`i${i}`} className="issue">
-                <TriangleAlert aria-hidden="true" />
-                <span>
-                  <span className="sr-only">Issue: </span>
-                  {v}
-                </span>
-              </li>
-            ))}
-            {/* A check that could not run says nothing about the site, so it is not counted as a problem or a pass. */}
-            {unverified.map((v, i) => (
-              <li key={`u${i}`} className="unverified">
-                <CircleHelp aria-hidden="true" />
-                <span>
-                  <span className="sr-only">Not checked: </span>
-                  {v}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {r.changes.length > 0 &&
-          !reverted &&
-          (undone && ownChanges.length > 0 ? (
-            <div className="result-section">
-              <span className="result-label">Undone</span>
-              <ul aria-label="Changes that were undone">
-                {ownChanges.map((c, i) => (
-                  <li key={i} className="faint">
-                    {changeText(c).label}
+          <>
+            <div className="result-summary">
+              <Md text={resultText} />
+            </div>
+            {!reverted && note && (
+              <p id={reviewId} className="result-standing">
+                {note}
+              </p>
+            )}
+            {locations.length > 0 && <Locations list={locations} />}
+            {issues.length + unverified.length > 0 && (
+              <ul className="checks" aria-label="Checks that need attention">
+                {/* Anything that needs attention comes before the list of changes. */}
+                {issues.map((v, i) => (
+                  <li key={`i${i}`} className="issue">
+                    <TriangleAlert aria-hidden="true" />
+                    <span>
+                      <span className="sr-only">Issue: </span>
+                      {v}
+                    </span>
+                  </li>
+                ))}
+                {/* A check that could not run says nothing about the site, so it is not counted as a problem or a pass. */}
+                {unverified.map((v, i) => (
+                  <li key={`u${i}`} className="unverified">
+                    <CircleHelp aria-hidden="true" />
+                    <span>
+                      <span className="sr-only">Not checked: </span>
+                      {v}
+                    </span>
                   </li>
                 ))}
               </ul>
-            </div>
-          ) : (
-            <div className="result-section">
-            {/* A conflicted turn kept its changes for the author: they are what to review, so they are labelled that way.
+            )}
+            {r.changes.length > 0 &&
+              !reverted &&
+              (undone && ownChanges.length > 0 ? (
+                <div className="result-section">
+                  <span className="result-label">Undone</span>
+                  <ul aria-label="Changes that were undone">
+                    {ownChanges.map((c, i) => (
+                      <li key={i} className="faint">
+                        {changeText(c).label}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <div className="result-section">
+                  {/* A conflicted turn kept its changes for the author: they are what to review, so they are labelled that way.
                 Every other list is labelled too, so a change that can't be opened still reads as one, not as prose. */}
-            <span className="result-label">{r.status === 'conflicted' ? 'Changes kept' : 'Changes'}</span>
-            <ul className="changes" aria-label={r.status === 'conflicted' ? 'Changes kept for your review' : 'Changes'}>
-              {r.changes.map((c, i) => {
-                const { label, operations } = changeText(c);
-                return (
-                  <li key={i}>
-                    {/* A change that can be shown is a row that goes there, marked with the way; one that can't is its words. */}
-                    {canOpen(c) ? (
-                      <button className="change-link" onClick={() => openChange(c)}>
-                        <span className="change-label">{label}</span>
-                        <ChevronRight className="change-go" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <span className="change-label">{label}</span>
-                    )}
-                    {/* Technical detail: the operations behind the change, for people working on the site's code. */}
-                    {devMode && operations.length > 0 && (
-                      <code className="change-ops">
-                        <span className="sr-only">Operations: </span>
-                        {operations.join(', ')}
-                      </code>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {/* Kept changes with no History entry to review them in are reviewed where they are. */}
-            {r.status === 'conflicted' && !reviewEntry && r.changes.some(canOpen) && <p className="result-hint">Open a change to check it on the page.</p>}
-            </div>
-          ))}
-        {/* The components the turn changed, as they looked before it and after it (#3477). */}
-        {pictured && workspaceKey && <TurnPictures entryId={pictured} workspaceKey={workspaceKey} load={api.project.aiTurnCaptures} />}
-        </>
+                  <span className="result-label">{r.status === 'conflicted' ? 'Changes kept' : 'Changes'}</span>
+                  <ul className="changes" aria-label={r.status === 'conflicted' ? 'Changes kept for your review' : 'Changes'}>
+                    {r.changes.map((c, i) => {
+                      const { label, operations } = changeText(c);
+                      return (
+                        <li key={i}>
+                          {/* A change that can be shown is a row that goes there, marked with the way; one that can't is its words. */}
+                          {canOpen(c) ? (
+                            <button className="change-link" onClick={() => openChange(c)}>
+                              <span className="change-label">{label}</span>
+                              <ChevronRight className="change-go" aria-hidden="true" />
+                            </button>
+                          ) : (
+                            <span className="change-label">{label}</span>
+                          )}
+                          {/* Technical detail: the operations behind the change, for people working on the site's code. */}
+                          {devMode && operations.length > 0 && (
+                            <code className="change-ops">
+                              <span className="sr-only">Operations: </span>
+                              {operations.join(', ')}
+                            </code>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {/* Kept changes with no History entry to review them in are reviewed where they are. */}
+                  {r.status === 'conflicted' && !reviewEntry && r.changes.some(canOpen) && (
+                    <p className="result-hint">Open a change to check it on the page.</p>
+                  )}
+                </div>
+              ))}
+            {/* The components the turn changed, as they looked before it and after it (#3477). */}
+            {pictured && workspaceKey && <TurnPictures entryId={pictured} workspaceKey={workspaceKey} load={api.project.aiTurnCaptures} />}
+          </>
         )}
         {files.length > 0 && <GeneratedFiles files={files} />}
         {children && <div className="result-answers">{children}</div>}
@@ -310,67 +363,79 @@ export function ResultCard({
         )}
       </div>
       {/* A turn the foot already offers to edit and try again puts its request back from there alone. */}
-      {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose && !retryable ? () => void putRequestBack(m, true) : undefined} />}
-      {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
-      {!inlineRetry && ((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
-        <div className="result-foot">
-          {edition && <SaveReviewSheet editionId={edition} />}
-          {canCompare && rebuilt && (
-            <button className="btn btn-sm" data-compare-rebuilt onClick={() => void (openComparison(rebuilt.from, rebuilt.definitionId, startOf()) || toast('The design or the theme component it was made from is no longer here to compare.', 'info'))}>
-              <Columns2 /> Compare with the original
-            </button>
-          )}
-          {canSwitch && rebuilt && (
-            <button className="btn btn-sm" data-switch-rebuilt onClick={switchFrom}>
-              <ArrowRightLeft /> {SWITCH_LABEL}
-            </button>
-          )}
-          {onContinue && (
-            // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
-            <button className="btn btn-sm btn-primary" onClick={onContinue} aria-describedby={continueNote}>
-              <Play /> {continueLabel ?? 'Continue'}
-            </button>
-          )}
-          {repair === 'key' && (
-            <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
-              <KeyRound /> Update API key
-            </button>
-          )}
-          {billingUrl && (
-            <button className="btn btn-sm btn-primary" onClick={() => void api.app.openExternal(billingUrl)}>
-              <ExternalLink /> Open billing
-            </button>
-          )}
-          {repair === 'settings' && (
-            <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
-              <Settings2 /> Open AI settings
-            </button>
-          )}
-          {/* The same request again, once the setup is fixed: nothing to retype. It too is sent at once, so it is read
-              with the same note as Continue. */}
-          {onRetry && (
-            <button className="btn btn-sm" onClick={onRetry} aria-describedby={continueNote}>
-              <RefreshCw /> Try again
-            </button>
-          )}
-          {r.canUndo && undoable && (
-            <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
-              <RotateCcw /> Undo turn
-            </button>
-          )}
-          {/* An earlier turn is reviewed in History: what it changed, what came after it, and the safe way to undo it. */}
-          {reviewEntry && (
-            <button className="btn btn-sm" onClick={() => onReview(reviewEntry)} aria-describedby={note ? reviewId : undefined}>
-              <History /> Review in history
-            </button>
-          )}
-          {retryable && (
-            <button className="btn btn-sm" onClick={() => void retry()}>
-              <Pencil /> Edit and try again
-            </button>
-          )}
-        </div>
+      {latest && r.needs === 'developer-mode' && (
+        <DeveloperModeOffer question={!!r.ask} onRetry={canCompose && !retryable ? () => void putRequestBack(m, true) : undefined} />
       )}
+      {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
+      {!inlineRetry &&
+        ((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
+          <div className="result-foot">
+            {edition && <SaveReviewSheet editionId={edition} />}
+            {canCompare && rebuilt && (
+              <button
+                className="btn btn-sm"
+                data-compare-rebuilt
+                onClick={() =>
+                  void (
+                    openComparison(rebuilt.from, rebuilt.definitionId, startOf()) ||
+                    toast('The design or the theme component it was made from is no longer here to compare.', 'info')
+                  )
+                }
+              >
+                <Columns2 /> Compare with the original
+              </button>
+            )}
+            {canSwitch && rebuilt && (
+              <button className="btn btn-sm" data-switch-rebuilt onClick={switchFrom}>
+                <ArrowRightLeft /> {SWITCH_LABEL}
+              </button>
+            )}
+            {onContinue && (
+              // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
+              <button className="btn btn-sm btn-primary" onClick={onContinue} aria-describedby={continueNote}>
+                <Play /> {continueLabel ?? 'Continue'}
+              </button>
+            )}
+            {repair === 'key' && (
+              <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
+                <KeyRound /> Update API key
+              </button>
+            )}
+            {billingUrl && (
+              <button className="btn btn-sm btn-primary" onClick={() => void api.app.openExternal(billingUrl)}>
+                <ExternalLink /> Open billing
+              </button>
+            )}
+            {repair === 'settings' && (
+              <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
+                <Settings2 /> Open AI settings
+              </button>
+            )}
+            {/* The same request again, once the setup is fixed: nothing to retype. It too is sent at once, so it is read
+              with the same note as Continue. */}
+            {onRetry && (
+              <button className="btn btn-sm" onClick={onRetry} aria-describedby={continueNote}>
+                <RefreshCw /> Try again
+              </button>
+            )}
+            {r.canUndo && undoable && (
+              <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
+                <RotateCcw /> Undo turn
+              </button>
+            )}
+            {/* An earlier turn is reviewed in History: what it changed, what came after it, and the safe way to undo it. */}
+            {reviewEntry && (
+              <button className="btn btn-sm" onClick={() => onReview(reviewEntry)} aria-describedby={note ? reviewId : undefined}>
+                <History /> Review in history
+              </button>
+            )}
+            {retryable && (
+              <button className="btn btn-sm" onClick={() => void retry()}>
+                <Pencil /> Edit and try again
+              </button>
+            )}
+          </div>
+        )}
     </div>
   );
 }

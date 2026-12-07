@@ -10,7 +10,8 @@
 export const SIGNIN_PROVIDERS = ['netlify', 'shopify'] as const;
 export type SignInProvider = (typeof SIGNIN_PROVIDERS)[number];
 
-export const isSignInProvider = (value: unknown): value is SignInProvider => typeof value === 'string' && (SIGNIN_PROVIDERS as readonly string[]).includes(value);
+export const isSignInProvider = (value: unknown): value is SignInProvider =>
+  typeof value === 'string' && (SIGNIN_PROVIDERS as readonly string[]).includes(value);
 
 /** The app's endpoints on the Worker: POST, JSON, never from a browser. */
 export const SIGNIN_START_PATH = '/v1/start';
@@ -29,7 +30,8 @@ export const loopbackCallbackUrl = (provider: SignInProvider, port: number) => `
 export const MIN_LOOPBACK_PORT = 1024;
 export const MAX_LOOPBACK_PORT = 65535;
 
-export const isLoopbackPort = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= MIN_LOOPBACK_PORT && value <= MAX_LOOPBACK_PORT;
+export const isLoopbackPort = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= MIN_LOOPBACK_PORT && value <= MAX_LOOPBACK_PORT;
 
 /** How long an attempt lasts from its start: the browser round trip and the exchange both have to fit in it. */
 export const SIGNIN_ATTEMPT_TTL_MS = 5 * 60 * 1000;
@@ -87,7 +89,8 @@ interface SignInStartFields {
  * POST SIGNIN_START_PATH. A Shopify sign-in names the store by its original myshopify.com host (shopifyShop); its OAuth
  * endpoints are on that host.
  */
-export type SignInStartRequest = (SignInStartFields & { provider: 'netlify' }) | (SignInStartFields & { provider: 'shopify'; shop: string });
+export type SignInStartRequest =
+  (SignInStartFields & { provider: 'netlify' }) | (SignInStartFields & { provider: 'shopify'; shop: string });
 
 export interface SignInStartResponse {
   /** The attempt's `state`; the app checks the one its listener receives against it. */

@@ -32,7 +32,15 @@ export type ContainerScope = (typeof CONTAINER_SCOPES)[number];
 export const isContainerScope = (scope: unknown): scope is ContainerScope => (CONTAINER_SCOPES as readonly unknown[]).includes(scope);
 /** Where a bucket of styles applies: every size (`base`), one screen size, or one width range of the query container. */
 export type StyleScope = ResponsiveScope | ContainerScope;
-export const STYLE_SCOPES = ['base', 'phone', 'tablet', 'desktop', 'cq-narrow', 'cq-medium', 'cq-wide'] as const satisfies readonly StyleScope[];
+export const STYLE_SCOPES = [
+  'base',
+  'phone',
+  'tablet',
+  'desktop',
+  'cq-narrow',
+  'cq-medium',
+  'cq-wide'
+] as const satisfies readonly StyleScope[];
 
 /**
  * Interactive states a style rule can be limited to: `groupHover` (the pointer anywhere over the nearest interaction
@@ -49,7 +57,8 @@ export type StyleState = (typeof STYLE_STATES)[number];
 /** The states that follow the nearest interaction group around an element (see `ElementNode.interactionGroup`). */
 export const GROUP_STYLE_STATES = ['groupHover', 'groupFocus'] as const;
 export type GroupStyleState = (typeof GROUP_STYLE_STATES)[number];
-export const isGroupStyleState = (state: StyleState | undefined | null): state is GroupStyleState => state === 'groupHover' || state === 'groupFocus';
+export const isGroupStyleState = (state: StyleState | undefined | null): state is GroupStyleState =>
+  state === 'groupHover' || state === 'groupFocus';
 /**
  * Where one bucket of styles applies: a size range or container width range, or one of those in one interactive state
  * (`phone:hover`, `cq-narrow:hover`).
@@ -79,7 +88,14 @@ export type StyleTokenRef = { token: string; alpha?: number };
  * top stays readable. Only the `backgroundImage`
  * style property holds one (see shared/background-image.ts); it never names a token.
  */
-export type BackgroundImageValue = { assetId: string; size?: 'cover' | 'contain' | 'tile'; tileSize?: number; position?: string; scrim?: string; token?: never };
+export type BackgroundImageValue = {
+  assetId: string;
+  size?: 'cover' | 'contain' | 'tile';
+  tileSize?: number;
+  position?: string;
+  scrim?: string;
+  token?: never;
+};
 /**
  * A rule in a managed design that follows one of its component's site style properties (`type: "token"`): each
  * placement's chosen token paints it. Only an element of the design's own tree holds one, in its own or an option's
@@ -215,7 +231,15 @@ export function isBinding(v: unknown): v is Binding {
 
 /** A read of an entry field, and nothing else: a value that also names a property or an item field is neither. */
 export function isEntryBinding(v: unknown): v is EntryBinding {
-  return !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { $entry?: unknown }).$entry === 'string' && !Object.hasOwn(v, '$prop') && !Object.hasOwn(v, '$item') && !Object.hasOwn(v, '$state');
+  return (
+    !!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    typeof (v as { $entry?: unknown }).$entry === 'string' &&
+    !Object.hasOwn(v, '$prop') &&
+    !Object.hasOwn(v, '$item') &&
+    !Object.hasOwn(v, '$state')
+  );
 }
 
 /**
@@ -294,16 +318,28 @@ export const isAppearPreset = (v: unknown): v is AppearPreset => typeof v === 's
  */
 export const REVEAL_EDGES = ['bottom', 'top', 'left', 'right'] as const;
 export type RevealEdge = (typeof REVEAL_EDGES)[number];
-export const IMAGE_APPEAR_PRESETS = ['settle', 'reveal', 'reveal-top', 'reveal-left', 'reveal-right', 'reveal-settle', 'reveal-top-settle', 'reveal-left-settle', 'reveal-right-settle'] as const;
+export const IMAGE_APPEAR_PRESETS = [
+  'settle',
+  'reveal',
+  'reveal-top',
+  'reveal-left',
+  'reveal-right',
+  'reveal-settle',
+  'reveal-top-settle',
+  'reveal-left-settle',
+  'reveal-right-settle'
+] as const;
 export type ImageAppearPreset = (typeof IMAGE_APPEAR_PRESETS)[number];
-export const isImageAppearPreset = (v: unknown): v is ImageAppearPreset => typeof v === 'string' && (IMAGE_APPEAR_PRESETS as readonly string[]).includes(v);
+export const isImageAppearPreset = (v: unknown): v is ImageAppearPreset =>
+  typeof v === 'string' && (IMAGE_APPEAR_PRESETS as readonly string[]).includes(v);
 /** A reveal's edge and whether it settles in as it uncovers, or nothing for an entrance that is not a reveal. */
 export function revealParts(preset: unknown): { edge: RevealEdge; settle: boolean } | undefined {
   const m = isImageAppearPreset(preset) ? /^reveal(?:-(top|left|right))?(-settle)?$/.exec(preset) : null;
   return m ? { edge: (m[1] as RevealEdge | undefined) ?? 'bottom', settle: !!m[2] } : undefined;
 }
 /** The reveal preset for an edge, settling in or not. */
-export const revealPreset = (edge: RevealEdge, settle: boolean): ImageAppearPreset => `reveal${edge === 'bottom' ? '' : `-${edge}`}${settle ? '-settle' : ''}` as ImageAppearPreset;
+export const revealPreset = (edge: RevealEdge, settle: boolean): ImageAppearPreset =>
+  `reveal${edge === 'bottom' ? '' : `-${edge}`}${settle ? '-settle' : ''}` as ImageAppearPreset;
 
 /**
  * How a plain-text heading enters the first time it scrolls into view (`TextNode.appear`): `words` brings its words in
@@ -337,7 +373,13 @@ export const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 export const isHeadingTag = (v: unknown): boolean => typeof v === 'string' && (HEADING_TAGS as readonly string[]).includes(v);
 /** Rich text that is one heading block (a heading with a link in it): it fades in whole, never split into words. */
 export function isRichHeading(text: unknown): boolean {
-  return Array.isArray(text) && text.length === 1 && !!text[0] && typeof text[0] === 'object' && isHeadingTag((text[0] as { type?: unknown }).type);
+  return (
+    Array.isArray(text) &&
+    text.length === 1 &&
+    !!text[0] &&
+    typeof text[0] === 'object' &&
+    isHeadingTag((text[0] as { type?: unknown }).type)
+  );
 }
 /**
  * Whether a text node asks to reveal its words or lines: plain text whose tag is a heading, or a choice of tags (which the
@@ -499,7 +541,9 @@ export interface ShopifyBindingProp extends PropBase {
  * property both products or both collections. A list's or an object's fields are compared on their own.
  */
 export const sameValueType = (a: PropSchema | ScalarPropSchema, b: PropSchema | ScalarPropSchema): boolean =>
-  a.type === b.type && (a.type !== 'token' || a.tokenGroup === (b as TokenProp).tokenGroup) && (a.type !== 'shopify' || a.bindingKind === (b as ShopifyBindingProp).bindingKind);
+  a.type === b.type &&
+  (a.type !== 'token' || a.tokenGroup === (b as TokenProp).tokenGroup) &&
+  (a.type !== 'shopify' || a.bindingKind === (b as ShopifyBindingProp).bindingKind);
 export type ScalarPropSchema =
   | StringProp
   | RichTextProp
@@ -642,11 +686,48 @@ export type ListItem = { id: string } & Record<string, unknown>;
 // ---------------------------------------------------------------------------
 
 export const ELEMENT_TAGS = [
-  'div', 'section', 'header', 'footer', 'nav', 'main', 'article', 'aside', 'figure', 'ul', 'ol', 'li',
-  'span', 'blockquote', 'figcaption', 'address', 'dl', 'dt', 'dd', 'details', 'summary', 'p'
+  'div',
+  'section',
+  'header',
+  'footer',
+  'nav',
+  'main',
+  'article',
+  'aside',
+  'figure',
+  'ul',
+  'ol',
+  'li',
+  'span',
+  'blockquote',
+  'figcaption',
+  'address',
+  'dl',
+  'dt',
+  'dd',
+  'details',
+  'summary',
+  'p'
 ] as const;
 export type ElementTag = (typeof ELEMENT_TAGS)[number];
-export const TEXT_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'small', 'strong', 'blockquote', 'div', 'cite', 'dt', 'dd', 'figcaption'] as const;
+export const TEXT_TAGS = [
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'span',
+  'small',
+  'strong',
+  'blockquote',
+  'div',
+  'cite',
+  'dt',
+  'dd',
+  'figcaption'
+] as const;
 export type TextTag = (typeof TEXT_TAGS)[number];
 
 interface NodeBase {
@@ -825,7 +906,8 @@ export interface DividerNode extends NodeBase {
  * while the query finds none (see ListConnection.empty). In a collection's layout, `{ $entry: 'field.<name>' }` repeats
  * the rows of a list field of the entry shown (#2937), each row's elements reading its cells as `{ $item: cell }`.
  */
-export type RepeatSource = { $prop: string } | { $query: CollectionQuery; browse?: true; empty?: string } | { $archive: true } | { $entry: string };
+export type RepeatSource =
+  { $prop: string } | { $query: CollectionQuery; browse?: true; empty?: string } | { $archive: true } | { $entry: string };
 
 /** The list property a repeat shows, or undefined for a collection loop. */
 export function repeatProp(node: { list?: unknown }): string | undefined {
@@ -1019,16 +1101,7 @@ export interface ItemStyles {
   items: Record<string, ResponsiveStyles>;
 }
 
-export type GraphNode =
-  | ElementNode
-  | TextNode
-  | ImageNode
-  | LinkNode
-  | IconNode
-  | DividerNode
-  | RepeatNode
-  | SlotNode
-  | InstanceNode;
+export type GraphNode = ElementNode | TextNode | ImageNode | LinkNode | IconNode | DividerNode | RepeatNode | SlotNode | InstanceNode;
 export type NodeKind = GraphNode['kind'];
 
 /** A tree of nodes owned by a page, the shared shell or a component definition. */
@@ -1078,7 +1151,18 @@ export interface VariantAxis {
 /** Kinds of element a slot can take besides placed components, as stored: a heading and a paragraph are both text. */
 export type SlotPrimitive = 'element' | 'text' | 'image' | 'link' | 'icon' | 'divider';
 export const SLOT_PRIMITIVES: readonly SlotPrimitive[] = ['element', 'text', 'image', 'link', 'icon', 'divider'];
-export const COMPONENT_CATEGORIES: readonly ComponentCategory[] = ['hero', 'content', 'social-proof', 'conversion', 'commerce', 'media', 'layout', 'shell', 'primitive', 'custom'];
+export const COMPONENT_CATEGORIES: readonly ComponentCategory[] = [
+  'hero',
+  'content',
+  'social-proof',
+  'conversion',
+  'commerce',
+  'media',
+  'layout',
+  'shell',
+  'primitive',
+  'custom'
+];
 
 /**
  * A place in a component where each placement puts content of its own. With none of `categories`, `componentIds` and
@@ -1344,7 +1428,8 @@ export interface ComponentDefinition {
   insertAs?: 'section' | 'element';
 }
 
-export type ComponentCategory = 'hero' | 'content' | 'social-proof' | 'conversion' | 'commerce' | 'media' | 'layout' | 'shell' | 'primitive' | 'custom';
+export type ComponentCategory =
+  'hero' | 'content' | 'social-proof' | 'conversion' | 'commerce' | 'media' | 'layout' | 'shell' | 'primitive' | 'custom';
 
 // ---------------------------------------------------------------------------
 // Tokens
@@ -1454,7 +1539,8 @@ export interface PageSeo {
 }
 
 /** Whether a product can be had now, as Schema.org's ItemAvailability names it. */
-export type ProductAvailability = 'InStock' | 'OutOfStock' | 'PreOrder' | 'BackOrder' | 'LimitedAvailability' | 'MadeToOrder' | 'SoldOut' | 'Discontinued';
+export type ProductAvailability =
+  'InStock' | 'OutOfStock' | 'PreOrder' | 'BackOrder' | 'LimitedAvailability' | 'MadeToOrder' | 'SoldOut' | 'Discontinued';
 
 /**
  * The kind of thing a page is and the facts it states, one kind at a time. A fact may be missing while the author
@@ -1465,7 +1551,17 @@ export type PageStructuredData =
   | { type: 'ContactPage' }
   | { type: 'Service'; serviceType?: string; areaServed?: string }
   | { type: 'Product'; price?: string; currency?: string; availability?: ProductAvailability; offerUrl?: string }
-  | { type: 'Event'; startDate?: string; endDate?: string; venue?: string; address?: string; price?: string; currency?: string; availability?: ProductAvailability; offerUrl?: string };
+  | {
+      type: 'Event';
+      startDate?: string;
+      endDate?: string;
+      venue?: string;
+      address?: string;
+      price?: string;
+      currency?: string;
+      availability?: ProductAvailability;
+      offerUrl?: string;
+    };
 
 /** A page's structured type: a plain web page, or one a PageStructuredData record makes it. */
 export type PageStructuredType = 'WebPage' | PageStructuredData['type'];
@@ -1499,10 +1595,23 @@ export interface EntrySeo {
  * The Schema.org entity an entry's page is about (shared/entry-structured-data.ts): an article or a blog posting, a
  * product, a service, an event, a person, a course, a local business, a creative work, or nothing beyond the web page itself.
  */
-export type EntryStructuredType = 'Article' | 'BlogPosting' | 'Product' | 'Service' | 'Event' | 'Person' | 'Course' | 'LocalBusiness' | 'CreativeWork' | 'WebPage';
+export type EntryStructuredType =
+  'Article' | 'BlogPosting' | 'Product' | 'Service' | 'Event' | 'Person' | 'Course' | 'LocalBusiness' | 'CreativeWork' | 'WebPage';
 
 /** A fact an entry states for its entity, read from one of its custom fields. */
-export type EntryStructuredFact = 'price' | 'availability' | 'offerUrl' | 'serviceType' | 'areaServed' | 'startDate' | 'endDate' | 'venue' | 'address' | 'telephone' | 'jobTitle' | 'courseCode';
+export type EntryStructuredFact =
+  | 'price'
+  | 'availability'
+  | 'offerUrl'
+  | 'serviceType'
+  | 'areaServed'
+  | 'startDate'
+  | 'endDate'
+  | 'venue'
+  | 'address'
+  | 'telephone'
+  | 'jobTitle'
+  | 'courseCode';
 
 /**
  * What a collection's entries are for search engines and AI answer engines, and the custom fields that state each
@@ -1522,7 +1631,12 @@ export interface CollectionStructuredData {
    * people's events or a dealer's shops.
    */
   byPublisher?: true;
-  fields?: Partial<Record<Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'CreativeWork' | 'WebPage'>, Partial<Record<EntryStructuredFact, string>>>>;
+  fields?: Partial<
+    Record<
+      Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'CreativeWork' | 'WebPage'>,
+      Partial<Record<EntryStructuredFact, string>>
+    >
+  >;
 }
 
 /** Where a page stands with a newer change to another version of it in another language (PageDoc.translationReview). */
@@ -1810,7 +1924,14 @@ export interface SiteIntegrations {
    * place. `storage` cookies keeps an ID in the visitor's browser (absent: memory, nothing kept); `recordings` and
    * `autocapture` on let the project's own settings record sessions and clicks (absent: off).
    */
-  posthog?: { apiKey: string; region?: 'us' | 'eu'; host?: string; storage?: 'memory' | 'cookies'; recordings?: 'off' | 'on'; autocapture?: 'off' | 'on' };
+  posthog?: {
+    apiKey: string;
+    region?: 'us' | 'eu';
+    host?: string;
+    storage?: 'memory' | 'cookies';
+    recordings?: 'off' | 'on';
+    autocapture?: 'off' | 'on';
+  };
   /**
    * Matomo, by the site ID Matomo gives the website; `host` is its Matomo Cloud address or the author's own Matomo's
    * (https://example.com/matomo); `cookies` on lets it set cookies (absent: off, it runs without them).
@@ -2106,7 +2227,18 @@ export interface HandoverPublication {
 }
 
 /** The site settings a project task can lead to, each opened in Site settings at its field (EditorDestination 'site'). */
-export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'search' | 'crawlerPolicy' | 'redirects';
+export type TaskSiteField =
+  | 'name'
+  | 'description'
+  | 'baseUrl'
+  | 'favicon'
+  | 'socialImage'
+  | 'identity'
+  | 'language'
+  | 'privacyConsent'
+  | 'search'
+  | 'crawlerPolicy'
+  | 'redirects';
 
 /**
  * Where a project task leads in the editor (#1927): a page, a section placed on a page (a node of the page's own
@@ -2230,9 +2362,35 @@ export const MAX_LIST_FIELD_CELLS = 20;
  * other entries, photos, a recording (an episode's audio, which the RSS feed carries as its enclosure: #2207), or a
  * list of rows of such values.
  */
-export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema | AudioProp | ListFieldSchema;
-export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery', 'audio', 'list'] as const;
-export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[] | AudioValue | ListItem[];
+export type CollectionFieldSchema =
+  | StringProp
+  | NumberProp
+  | BooleanProp
+  | EnumProp
+  | ImageProp
+  | LinkProp
+  | RichTextProp
+  | DateFieldSchema
+  | ReferenceFieldSchema
+  | GalleryFieldSchema
+  | AudioProp
+  | ListFieldSchema;
+export const COLLECTION_FIELD_TYPES = [
+  'string',
+  'number',
+  'boolean',
+  'enum',
+  'image',
+  'link',
+  'richtext',
+  'date',
+  'reference',
+  'gallery',
+  'audio',
+  'list'
+] as const;
+export type CollectionFieldValue =
+  string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[] | AudioValue | ListItem[];
 
 /** What a collection holds: dated articles (a blog, news) or structured records (team members, projects, events). */
 export type CollectionKind = 'editorial' | 'structured';
@@ -2614,7 +2772,13 @@ export type EntryImport = ({ kind: 'wordpress'; site: string; postId: string } |
 
 /** Whether `file` is a Markdown file's path in the folder it was imported from: relative, `/`-separated, never leaving it. */
 export function isImportedFile(file: unknown): file is string {
-  return typeof file === 'string' && file.length > 0 && file.length <= 1000 && !/[\\\0]/.test(file) && file.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+  return (
+    typeof file === 'string' &&
+    file.length > 0 &&
+    file.length <= 1000 &&
+    !/[\\\0]/.test(file) &&
+    file.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..')
+  );
 }
 
 /** A collection in memory: its settings and its entries, each stored in a file of its own. */

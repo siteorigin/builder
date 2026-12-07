@@ -40,13 +40,17 @@ async function shot(state, target, themes = BOTH, { before = 12, after = 12, che
     await win.mouse.move(700, 1090);
     await pause(200);
     const el = dock.locator(target).first();
-    if (!(await el.isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${target}"; refusing to write`);
+    if (!(await el.isVisible().catch(() => false)))
+      throw new Error(`state "${state}" (${theme}) did not render "${target}"; refusing to write`);
     if (check && !(await check())) throw new Error(`state "${state}" (${theme}) failed its check; refusing to write`);
     const box = await el.boundingBox();
     const panel = await dock.boundingBox();
     const y = Math.max(panel.y, box.y - before);
     const path = join(OUT, `${state}--${theme}.png`);
-    await win.screenshot({ path, clip: { x: panel.x, y, width: panel.width, height: Math.min(box.y + box.height + after, panel.y + panel.height) - y } });
+    await win.screenshot({
+      path,
+      clip: { x: panel.x, y, width: panel.width, height: Math.min(box.y + box.height + after, panel.y + panel.height) - y }
+    });
     written.push(path);
     console.log('wrote', path);
   }
@@ -72,12 +76,15 @@ const grid = await win.evaluate(async () => {
 });
 const asset = Object.keys((await snapshot()).state.assets.assets).find(Boolean);
 if (!asset) throw new Error('the starter has no sample images');
-const apply = (operations) => win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Capture setup' }), operations);
-const setCard = (property, value, state) => apply([{ type: 'node.setStyle', ...grid, partId: 'card', scope: 'base', ...(state ? { state } : {}), property, value }]);
+const apply = (operations) =>
+  win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Capture setup' }), operations);
+const setCard = (property, value, state) =>
+  apply([{ type: 'node.setStyle', ...grid, partId: 'card', scope: 'base', ...(state ? { state } : {}), property, value }]);
 
 const radios = dock.locator('.style-state-picker [role="radio"]');
 const stateRadio = (name) => dock.locator('.style-state-picker').getByRole('radio', { name: new RegExp(`^${name}`) });
-const sizeRadio = (name) => dock.locator('.style-scope-picker:not(.style-state-picker)').getByRole('radio', { name: new RegExp(`^${name}`) });
+const sizeRadio = (name) =>
+  dock.locator('.style-scope-picker:not(.style-state-picker)').getByRole('radio', { name: new RegExp(`^${name}`) });
 const count = (n) => async () => (await radios.count()) === n;
 
 async function resizeDock(width) {
@@ -117,7 +124,11 @@ await dock.locator(`${bgRow} .style-media-options`).waitFor({ timeout: 15000 });
 await showRow();
 await shot('bg-picture', bgRow, BOTH);
 await setCard('backgroundImage', { assetId: asset, size: 'cover', position: '30% 20%', scrim: 'rgba(0, 0, 0, 0.45)' });
-await win.waitForFunction(() => document.querySelector('.style-row[data-prop="backgroundImage"] select:last-of-type')?.value !== '', null, { timeout: 15000 }).catch(() => {});
+await win
+  .waitForFunction(() => document.querySelector('.style-row[data-prop="backgroundImage"] select:last-of-type')?.value !== '', null, {
+    timeout: 15000
+  })
+  .catch(() => {});
 await showRow();
 await shot('bg-scrim-preset', bgRow, BOTH);
 await setCard('backgroundImage', { assetId: asset, scrim: 'linear-gradient(to bottom, rgba(20, 40, 80, 0.2), rgba(0, 0, 0, 0.8))' });
@@ -147,10 +158,15 @@ const made = await win.evaluate(async () => {
   const node = page.rootIds.map((id) => page.nodes[id]).find((n) => s.state.components[n.definitionId]?.componentId === 'features.grid');
   const def = s.state.components[node.definitionId];
   // A theme design is forked into the project first (the placement moves to the fork), then its card is marked.
-  const forked = await window.builder.project.apply({ operations: [{ type: 'component.fork', definitionId: def.id }] }, { label: 'Own the services grid' });
+  const forked = await window.builder.project.apply(
+    { operations: [{ type: 'component.fork', definitionId: def.id }] },
+    { label: 'Own the services grid' }
+  );
   if (!forked.ok) return JSON.stringify(forked.error ?? forked);
   const id = forked.results?.[0]?.definitionId ?? def.id;
-  const ops = [{ type: 'node.setContent', owner: { kind: 'component', id }, nodeId: def.parts.card.nodeId, field: 'interactionGroup', value: true }];
+  const ops = [
+    { type: 'node.setContent', owner: { kind: 'component', id }, nodeId: def.parts.card.nodeId, field: 'interactionGroup', value: true }
+  ];
   const r = await window.builder.project.apply({ operations: ops }, { label: 'Cards are groups' });
   return r.ok ? null : JSON.stringify(r.error ?? r);
 });
@@ -162,7 +178,9 @@ await expandStyle();
 await dock.locator('.style-scope').scrollIntoViewIfNeeded();
 await shot('states-default', '.style-scope', BOTH, { check: count(7) });
 await stateRadio('Hover').click();
-await win.waitForFunction(() => document.querySelector('.style-scope-note strong')?.textContent?.startsWith('Hover'), null, { timeout: 10000 });
+await win.waitForFunction(() => document.querySelector('.style-scope-note strong')?.textContent?.startsWith('Hover'), null, {
+  timeout: 10000
+});
 // A hover change of its own, so Hover carries the "has its own changes" mark.
 const headingRow = dock.locator('.style-row[data-prop="color"]').first();
 await headingRow.locator('select').first().selectOption('custom');
@@ -185,7 +203,9 @@ await shot('states-default-marked', '.style-scope', LIGHT);
 await stateRadio('Default').focus();
 await win.keyboard.press('ArrowRight');
 await pause(300);
-await shot('states-keyboard', '.style-scope', LIGHT, { check: async () => (await dock.locator('.style-state-picker [data-state="hover"]:focus-visible').count()) === 1 });
+await shot('states-keyboard', '.style-scope', LIGHT, {
+  check: async () => (await dock.locator('.style-state-picker [data-state="hover"]:focus-visible').count()) === 1
+});
 
 // ---- The dock at its narrowest ----
 await resizeDock(300);

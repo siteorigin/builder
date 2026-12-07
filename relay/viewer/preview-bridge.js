@@ -56,7 +56,8 @@
     const owner = OWNER.exec(head);
     const itemPath = items ? items.split(',').map((id) => id.replace(/%(25|2C)/g, (_, c) => (c === '25' ? '%' : ','))) : [];
     const ids = [owner?.[2] ?? '', nodeId, ...instancePath, ...itemPath];
-    if (!owner || ids.some((id) => !id || id.length > MAX_ID) || instancePath.length > MAX_DEPTH || itemPath.length > MAX_DEPTH) return null;
+    if (!owner || ids.some((id) => !id || id.length > MAX_ID) || instancePath.length > MAX_DEPTH || itemPath.length > MAX_DEPTH)
+      return null;
     return { owner: { kind: owner[1], id: owner[2] }, instancePath, nodeId, ...(itemPath.length ? { itemPath } : {}) };
   };
   const share = (n) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
@@ -72,7 +73,8 @@
     if (!cursor) {
       cursor = document.createElement('style');
       // An embed (a video player, a map) would take the click itself, out of the bridge's reach: it points at its box instead.
-      cursor.textContent = 'html[data-siteorigin-pointing], html[data-siteorigin-pointing] * { cursor: crosshair !important; } html[data-siteorigin-pointing] :is(iframe, embed, object) { pointer-events: none !important; }';
+      cursor.textContent =
+        'html[data-siteorigin-pointing], html[data-siteorigin-pointing] * { cursor: crosshair !important; } html[data-siteorigin-pointing] :is(iframe, embed, object) { pointer-events: none !important; }';
       (document.head || document.documentElement).append(cursor);
     }
     document.documentElement.setAttribute('data-siteorigin-pointing', '');
@@ -84,7 +86,8 @@
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick', 'submit']) window.addEventListener(type, swallow, { capture: true, passive: false });
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick', 'submit'])
+    window.addEventListener(type, swallow, { capture: true, passive: false });
   // A touch starting is kept from the page's own handlers, but not from scrolling: a swipe moves the page, a tap points.
   // How far the touch has gone from where it started, at the furthest: a drag that comes back is still a swipe.
   let touchFrom = null;
@@ -116,7 +119,17 @@
     const root = document.documentElement;
     const width = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0, 1);
     const height = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0, 1);
-    window.parent.postMessage({ type: 'siteorigin-live:pointed', id: pointId, path: path(), target: targetOf(target), x: share((x + window.scrollX) / width), y: share((y + window.scrollY) / height) }, viewer);
+    window.parent.postMessage(
+      {
+        type: 'siteorigin-live:pointed',
+        id: pointId,
+        path: path(),
+        target: targetOf(target),
+        x: share((x + window.scrollX) / width),
+        y: share((y + window.scrollY) / height)
+      },
+      viewer
+    );
   };
   window.addEventListener(
     'click',
@@ -168,11 +181,19 @@
   const XLINK = 'http://www.w3.org/1999/xlink';
   const attr = (el, name) => Element.prototype.getAttribute.call(el, name);
   const leavingBy = (event) => {
-    const link = event.composedPath().find((el) => el instanceof Element && (el.localName === 'a' || el.localName === 'area') && (el.hasAttribute('href') || el.hasAttributeNS(XLINK, 'href')));
+    const link = event
+      .composedPath()
+      .find(
+        (el) =>
+          el instanceof Element &&
+          (el.localName === 'a' || el.localName === 'area') &&
+          (el.hasAttribute('href') || el.hasAttributeNS(XLINK, 'href'))
+      );
     if (!link || link.hasAttribute('download')) return null;
     // A new window or tab is the browser's own, and the relay tells it the host isn't connected. The link's own
     // target wins over the page's <base target>; the frame's own name is this frame.
-    const target = (link.hasAttribute('target') ? attr(link, 'target') : (document.querySelector('base[target]')?.getAttribute('target') ?? '')) || '';
+    const target =
+      (link.hasAttribute('target') ? attr(link, 'target') : (document.querySelector('base[target]')?.getAttribute('target') ?? '')) || '';
     if (target && target.toLowerCase() !== '_self' && target !== window.name) return null;
     let url;
     try {
@@ -194,7 +215,17 @@
     'click',
     (event) => {
       // A click with a modifier opens a new window or tab, as a middle click does: the relay tells that the host isn't connected.
-      if (!holding || pointing || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (
+        !holding ||
+        pointing ||
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
       if (leavingBy(event)) hold(event);
     },
     true
@@ -206,7 +237,9 @@
       const form = event.target;
       // A submitter's formmethod, when it has one (an empty one is a GET), overrides the form's own method.
       const by = event.submitter;
-      const method = ((by && by.hasAttribute('formmethod') ? attr(by, 'formmethod') : form instanceof Element ? attr(form, 'method') : '') || '').toLowerCase();
+      const method = (
+        (by && by.hasAttribute('formmethod') ? attr(by, 'formmethod') : form instanceof Element ? attr(form, 'method') : '') || ''
+      ).toLowerCase();
       if (method !== 'dialog') hold(event);
     },
     true

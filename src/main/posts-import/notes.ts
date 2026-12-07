@@ -12,17 +12,28 @@ export function reportNotes(r: HtmlReport): string[] {
   if (r.scripts) out.push(`Removed ${count(r.scripts, 'script', 'scripts')}.`);
   if (r.embeds.length) {
     const where = [...new Set(r.embeds.filter(Boolean))];
-    out.push(`Left out ${count(r.embeds.length, 'embedded frame or player', 'embedded frames and players')}${where.length ? ` (${where.slice(0, 3).join(', ')}${where.length > 3 ? '…' : ''})` : ''}.`);
+    out.push(
+      `Left out ${count(r.embeds.length, 'embedded frame or player', 'embedded frames and players')}${where.length ? ` (${where.slice(0, 3).join(', ')}${where.length > 3 ? '…' : ''})` : ''}.`
+    );
   }
-  if (r.embedLinks) out.push(`Kept ${count(r.embedLinks, 'embedded video or post', 'embedded videos and posts')} as a link to ${r.embedLinks === 1 ? 'it' : 'them'}.`);
+  if (r.embedLinks)
+    out.push(
+      `Kept ${count(r.embedLinks, 'embedded video or post', 'embedded videos and posts')} as a link to ${r.embedLinks === 1 ? 'it' : 'them'}.`
+    );
   if (r.forms) out.push(`Removed ${count(r.forms, 'form', 'forms')}.`);
   if (r.tables) out.push(`${cap(count(r.tables, 'table', 'tables'))} too large for a post’s table became plain lines of text.`);
-  if (r.shortcodes.length) out.push(`Removed the shortcode${r.shortcodes.length === 1 ? '' : 's'} ${r.shortcodes.map((s) => `[${s}]`).join(', ')}.`);
-  if (r.raised) out.push(`${cap(count(r.raised, 'superscript or subscript', 'superscripts and subscripts'))} became ordinary text on the line.`);
-  if (r.struck) out.push(`Kept ${count(r.struck, 'struck-through passage', 'struck-through passages')} as ordinary text, no longer struck through.`);
+  if (r.shortcodes.length)
+    out.push(`Removed the shortcode${r.shortcodes.length === 1 ? '' : 's'} ${r.shortcodes.map((s) => `[${s}]`).join(', ')}.`);
+  if (r.raised)
+    out.push(`${cap(count(r.raised, 'superscript or subscript', 'superscripts and subscripts'))} became ordinary text on the line.`);
+  if (r.struck)
+    out.push(`Kept ${count(r.struck, 'struck-through passage', 'struck-through passages')} as ordinary text, no longer struck through.`);
   if (r.ticked) out.push(`Left out the tick of ${count(r.ticked, 'done task', 'done tasks')}: a check list shows every item alike.`);
   const empty = r.galleries.filter((g) => !g.pictures).length;
-  if (empty) out.push(`Left out ${empty === 1 ? 'a gallery' : `${empty} galleries`}: the export lists no pictures for ${empty === 1 ? 'it' : 'them'}.`);
+  if (empty)
+    out.push(
+      `Left out ${empty === 1 ? 'a gallery' : `${empty} galleries`}: the export lists no pictures for ${empty === 1 ? 'it' : 'them'}.`
+    );
   const short = r.galleries.filter((g) => g.missing);
   if (short.length) {
     // Each picture once, however many of the galleries show it.
@@ -36,12 +47,30 @@ export function reportNotes(r: HtmlReport): string[] {
             ? 'a gallery’s picture'
             : `a gallery’s ${pictures} pictures`
           : `${one} of a gallery’s ${pictures} pictures`;
-    out.push(`Left out ${what}: the export does not include ${missing === 1 ? 'it' : 'them'}. Export All content to bring pictures’ details along.`);
+    out.push(
+      `Left out ${what}: the export does not include ${missing === 1 ? 'it' : 'them'}. Export All content to bring pictures’ details along.`
+    );
   }
-  if (r.galleryOverflow) out.push(`Left out ${count(r.galleryOverflow, 'gallery picture', 'gallery pictures')} past the first ${MAX_POST_GALLERY_PICTURES}: a post brings at most ${MAX_POST_GALLERY_PICTURES} from its galleries.`);
-  if (r.footnotes) out.push(r.footnotes === 1 ? 'Its footnote is under a Footnotes heading, and its number no longer links to it.' : `Its ${r.footnotes} footnotes are a numbered list under a Footnotes heading, and their numbers no longer link to them.`);
-  if (r.lostFootnotes) out.push(r.lostFootnotes === 1 ? 'The text of its footnote was not in the export: its number is left without a note.' : `The text of ${r.lostFootnotes} of its footnotes was not in the export: their numbers are left without notes.`);
-  if (r.inPostLinks) out.push(`${r.inPostLinks === 1 ? 'A link to a place in the post itself (a note number, say) is plain words now' : `${r.inPostLinks} links to places in the post itself (its note numbers, say) are plain words now`}: an imported post can’t link within itself.`);
+  if (r.galleryOverflow)
+    out.push(
+      `Left out ${count(r.galleryOverflow, 'gallery picture', 'gallery pictures')} past the first ${MAX_POST_GALLERY_PICTURES}: a post brings at most ${MAX_POST_GALLERY_PICTURES} from its galleries.`
+    );
+  if (r.footnotes)
+    out.push(
+      r.footnotes === 1
+        ? 'Its footnote is under a Footnotes heading, and its number no longer links to it.'
+        : `Its ${r.footnotes} footnotes are a numbered list under a Footnotes heading, and their numbers no longer link to them.`
+    );
+  if (r.lostFootnotes)
+    out.push(
+      r.lostFootnotes === 1
+        ? 'The text of its footnote was not in the export: its number is left without a note.'
+        : `The text of ${r.lostFootnotes} of its footnotes was not in the export: their numbers are left without notes.`
+    );
+  if (r.inPostLinks)
+    out.push(
+      `${r.inPostLinks === 1 ? 'A link to a place in the post itself (a note number, say) is plain words now' : `${r.inPostLinks} links to places in the post itself (its note numbers, say) are plain words now`}: an imported post can’t link within itself.`
+    );
   if (r.droppedLinks) out.push(`Kept the words of ${count(r.droppedLinks, 'link', 'links')} whose address could not be kept.`);
   return out;
 }
@@ -61,7 +90,9 @@ export function linkNotes() {
       said.add(what);
     },
     list(): string[] {
-      const out = [...found].slice(0, NAMED_LINKS).flatMap(([href, said]) => [...said].map((what) => `The link “${shownHref(href)}” ${what}`));
+      const out = [...found]
+        .slice(0, NAMED_LINKS)
+        .flatMap(([href, said]) => [...said].map((what) => `The link “${shownHref(href)}” ${what}`));
       const rest = found.size - NAMED_LINKS;
       if (rest > 0) out.push(`${rest} more ${rest === 1 ? 'link also needs' : 'links also need'} checking.`);
       return out;
@@ -110,7 +141,15 @@ export function importedPageLink(page: string, href: string, query: string, sect
  * A link to the project's page at `path`, or null when none has that address. It keeps a section ID; a query, or a
  * section that is no ID, is named.
  */
-export function pageLink(path: string, href: string, query: string, section: string, pages: RichPages, newTab: boolean, notes: LinkNotes): LinkValue | null {
+export function pageLink(
+  path: string,
+  href: string,
+  query: string,
+  section: string,
+  pages: RichPages,
+  newTab: boolean,
+  notes: LinkNotes
+): LinkValue | null {
   const whole = linkFromTarget(`${path}${section}`, pages, newTab);
   const page = whole ?? (section ? linkFromTarget(path, pages, newTab) : null);
   if (!page) return null;

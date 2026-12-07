@@ -22,23 +22,46 @@ function nativeTitles(file: string, source: string): string[] {
   const found: string[] = [];
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const buildsDom = /\bdocument\.createElement\(|\.createElementNS\(|\.cloneNode\(|\binnerHTML\b/.test(source);
-  const at = (node: ts.Node, what: string) => found.push(`${file}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}: ${what}`);
-  const objectHasTitle = (o: ts.ObjectLiteralExpression) => o.properties.some((p) => p.name && isTitle(p.name.getText(sf).replace(/^['"]|['"]$/g, '')));
+  const at = (node: ts.Node, what: string) =>
+    found.push(`${file}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}: ${what}`);
+  const objectHasTitle = (o: ts.ObjectLiteralExpression) =>
+    o.properties.some((p) => p.name && isTitle(p.name.getText(sf).replace(/^['"]|['"]$/g, '')));
   const visit = (node: ts.Node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText(sf);
       // A host element is a lowercase name (or has a dash, a custom element); a component, a member access or a namespaced name is not.
       // An iframe's title is its required accessible name, not a tooltip.
       if (/^[a-z][a-z0-9-]*$/.test(tag) && tag !== 'iframe') {
-        const has = node.attributes.properties.some((p) => (ts.isJsxAttribute(p) && isTitle(p.name.getText(sf))) || (ts.isJsxSpreadAttribute(p) && ts.isObjectLiteralExpression(p.expression) && objectHasTitle(p.expression)));
+        const has = node.attributes.properties.some(
+          (p) =>
+            (ts.isJsxAttribute(p) && isTitle(p.name.getText(sf))) ||
+            (ts.isJsxSpreadAttribute(p) && ts.isObjectLiteralExpression(p.expression) && objectHasTitle(p.expression))
+        );
         if (has) at(node, `<${tag}>`);
       }
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression.getText(sf);
       const [first, second] = node.arguments;
       if (/\.setAttribute$/.test(callee) && first && ts.isStringLiteralLike(first) && isTitle(first.text)) at(node, 'setAttribute(title)');
-      if (/(^|\.)createElement$/.test(callee) && first && ts.isStringLiteralLike(first) && first.text !== 'iframe' && /^[a-z]/.test(first.text) && second && ts.isObjectLiteralExpression(second) && objectHasTitle(second)) at(node, `createElement(${first.text}, { title })`);
-    } else if (buildsDom && ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.name.text === 'title' && node.left.expression.getText(sf) !== 'document') {
+      if (
+        /(^|\.)createElement$/.test(callee) &&
+        first &&
+        ts.isStringLiteralLike(first) &&
+        first.text !== 'iframe' &&
+        /^[a-z]/.test(first.text) &&
+        second &&
+        ts.isObjectLiteralExpression(second) &&
+        objectHasTitle(second)
+      )
+        at(node, `createElement(${first.text}, { title })`);
+    } else if (
+      buildsDom &&
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(node.left) &&
+      node.left.name.text === 'title' &&
+      node.left.expression.getText(sf) !== 'document'
+    ) {
       at(node, `${node.left.getText(sf)} =`);
     }
     ts.forEachChild(node, visit);
@@ -65,7 +88,9 @@ describe('no native title on a renderer control (#2967, #2975)', () => {
     expect(nativeTitles('x.tsx', 'const a = <button {...{ title: t }} />;')).toEqual(['x.tsx:1: <button>']);
     expect(nativeTitles('x.ts', "b.setAttribute('title', t);")).toEqual(['x.ts:1: setAttribute(title)']);
     expect(nativeTitles('x.ts', "const b = document.createElement('div'); b.title = t;")).toEqual(['x.ts:1: b.title =']);
-    expect(nativeTitles('x.ts', "h('button', { title: t });\nReact.createElement('button', { title: t });")).toEqual(['x.ts:2: createElement(button, { title })']);
+    expect(nativeTitles('x.ts', "h('button', { title: t });\nReact.createElement('button', { title: t });")).toEqual([
+      'x.ts:2: createElement(button, { title })'
+    ]);
   });
 
   it('allows an iframe title, a component prop and document.title', () => {

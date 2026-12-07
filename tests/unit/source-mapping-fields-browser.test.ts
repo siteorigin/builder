@@ -41,13 +41,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'source-mapping-fields',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -68,174 +73,289 @@ function project(mapping?: Record<string, unknown>): ProjectState {
       collectionId: 'projects',
       name: 'Projects',
       kind: 'structured',
-      fields: { client: { type: 'string', label: 'Client' }, lead: { type: 'reference', label: 'Lead', collection: 'team' }, photos: { type: 'gallery', label: 'Photos' } },
-      taxonomies: { sector: { label: 'Sector', terms: { civic: { label: 'Civic' }, homes: { label: 'Homes' } } }, region: { label: 'Region', terms: {} } }
+      fields: {
+        client: { type: 'string', label: 'Client' },
+        lead: { type: 'reference', label: 'Lead', collection: 'team' },
+        photos: { type: 'gallery', label: 'Photos' }
+      },
+      taxonomies: {
+        sector: { label: 'Sector', terms: { civic: { label: 'Civic' }, homes: { label: 'Homes' } } },
+        region: { label: 'Region', terms: {} }
+      }
     }
   );
-  if (mapping) s = run(s, { type: 'source.upsert', sourceId: 'projects', name: 'Projects source', adapter: 'rest', collectionId: 'projects', config: { url: 'https://api.example.com/projects' }, mapping });
+  if (mapping)
+    s = run(s, {
+      type: 'source.upsert',
+      sourceId: 'projects',
+      name: 'Projects source',
+      adapter: 'rest',
+      collectionId: 'projects',
+      config: { url: 'https://api.example.com/projects' },
+      mapping
+    });
   return s;
 }
 
-describe.skipIf(!browserInstalled)('the mapping of groupings, search settings and fields a sync never fills (#2169)', { timeout: 60_000 }, () => {
-  let browser: Browser;
-  let script = '';
-  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+describe.skipIf(!browserInstalled)(
+  'the mapping of groupings, search settings and fields a sync never fills (#2169)',
+  { timeout: 60_000 },
+  () => {
+    let browser: Browser;
+    let script = '';
+    const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
-  beforeAll(async () => {
-    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
-  }, 120_000);
-  afterAll(async () => {
-    await browser?.close();
-  }, 60_000);
+    beforeAll(async () => {
+      [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+    }, 120_000);
+    afterAll(async () => {
+      await browser?.close();
+    }, 60_000);
 
-  const open = async (state: ProjectState): Promise<{ page: Page; errors: string[] }> => {
-    const page = await browser.newPage();
-    const errors: string[] = [];
-    page.setDefaultTimeout(5_000);
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route(`${SITE}/**`, (route) =>
-      new URL(route.request().url()).pathname === '/app.js'
-        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>` })
-    );
-    await page.goto(`${SITE}/`);
-    return { page, errors };
-  };
+    const open = async (state: ProjectState): Promise<{ page: Page; errors: string[] }> => {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.setDefaultTimeout(5_000);
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.route(`${SITE}/**`, (route) =>
+        new URL(route.request().url()).pathname === '/app.js'
+          ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+          : route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>`
+            })
+      );
+      await page.goto(`${SITE}/`);
+      return { page, errors };
+    };
 
-  it('offers a box for each grouping and search setting, the new text formats, and says which fields a sync never fills', async () => {
-    const { page, errors } = await open(project());
-    for (const name of ['Sector', 'Region', 'Search title', 'Search description', 'Canonical address', 'Hidden from search engines', 'Client']) expect(await page.getByLabel(name, { exact: true }).isEnabled()).toBe(true);
-    const formats = await page.getByLabel('Text is written in').locator('option').allTextContents();
-    expect(formats).toEqual(expect.arrayContaining(['Sanity Portable Text', 'Strapi Blocks']));
-    // Never offered as a box to type in: what a sync does with it is said beside it, and Tab still reaches it.
-    const lead = page.getByLabel('Lead', { exact: true });
-    expect(await lead.isEditable()).toBe(false);
-    await lead.focus();
-    expect(await lead.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
-    expect(await lead.getAttribute('placeholder')).toBe('Not synced');
-    expect(await page.locator(`[id="${await lead.getAttribute('aria-describedby')}"]`).textContent()).toBe('A sync doesn’t fill in links to other entries.');
-    expect(await page.getByLabel('Photos', { exact: true }).isEditable()).toBe(false);
-    // Typed into, a grouping and a search setting are part of what is saved, and the Test shows what they read.
-    await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
-    await page.getByLabel('Sector', { exact: true }).fill('sectors');
-    await page.getByLabel('Hidden from search engines', { exact: true }).fill('hidden');
-    await page.evaluate(
-      (r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]),
-      { ok: true, raw: [{ id: 1, title: 'Library', sectors: ['Civic'], hidden: false }], records: [{ externalId: '1', title: 'Library', terms: { sector: ['civic'] } }], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 }
-    );
-    await page.getByTestId('source-test').click();
-    const row = (name: string) => page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
-    await expect.poll(() => row('Sector').count()).toBe(1);
-    expect(await row('Sector').textContent()).toBe('SectorsectorsCivic');
-    expect(await row('Hidden from search engines').textContent()).toBe('Hidden from search engineshiddenNo');
-    // A field a sync never fills is said to be one, not an empty detail of this entry.
-    expect(await row('Lead').textContent()).toBe('LeadNot readNot synced');
-    // What was tested is the mapping typed.
-    const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
-    expect(tested.map((d) => d.mapping)).toEqual([{ noindex: 'hidden', terms: { sector: 'sectors' } }]);
-    expect(errors).toEqual([]);
-    await page.close();
-  });
+    it('offers a box for each grouping and search setting, the new text formats, and says which fields a sync never fills', async () => {
+      const { page, errors } = await open(project());
+      for (const name of [
+        'Sector',
+        'Region',
+        'Search title',
+        'Search description',
+        'Canonical address',
+        'Hidden from search engines',
+        'Client'
+      ])
+        expect(await page.getByLabel(name, { exact: true }).isEnabled()).toBe(true);
+      const formats = await page.getByLabel('Text is written in').locator('option').allTextContents();
+      expect(formats).toEqual(expect.arrayContaining(['Sanity Portable Text', 'Strapi Blocks']));
+      // Never offered as a box to type in: what a sync does with it is said beside it, and Tab still reaches it.
+      const lead = page.getByLabel('Lead', { exact: true });
+      expect(await lead.isEditable()).toBe(false);
+      await lead.focus();
+      expect(
+        await lead.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)
+      ).toBe(true);
+      expect(await lead.getAttribute('placeholder')).toBe('Not synced');
+      expect(await page.locator(`[id="${await lead.getAttribute('aria-describedby')}"]`).textContent()).toBe(
+        'A sync doesn’t fill in links to other entries.'
+      );
+      expect(await page.getByLabel('Photos', { exact: true }).isEditable()).toBe(false);
+      // Typed into, a grouping and a search setting are part of what is saved, and the Test shows what they read.
+      await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
+      await page.getByLabel('Sector', { exact: true }).fill('sectors');
+      await page.getByLabel('Hidden from search engines', { exact: true }).fill('hidden');
+      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), {
+        ok: true,
+        raw: [{ id: 1, title: 'Library', sectors: ['Civic'], hidden: false }],
+        records: [{ externalId: '1', title: 'Library', terms: { sector: ['civic'] } }],
+        total: 1,
+        created: 1,
+        updated: 0,
+        unchanged: 0,
+        unpublished: 0,
+        removed: 0,
+        kept: 0
+      });
+      await page.getByTestId('source-test').click();
+      const row = (name: string) => page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+      await expect.poll(() => row('Sector').count()).toBe(1);
+      expect(await row('Sector').textContent()).toBe('SectorsectorsCivic');
+      expect(await row('Hidden from search engines').textContent()).toBe('Hidden from search engineshiddenNo');
+      // A field a sync never fills is said to be one, not an empty detail of this entry.
+      expect(await row('Lead').textContent()).toBe('LeadNot readNot synced');
+      // What was tested is the mapping typed.
+      const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
+      expect(tested.map((d) => d.mapping)).toEqual([{ noindex: 'hidden', terms: { sector: 'sectors' } }]);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
 
-  it('starts a script from the collection’s own fields and groupings, and shows their keys and the helpers beside it (#3049)', async () => {
-    const { page, errors } = await open(project());
-    await page.getByRole('radio', { name: 'By a script you write' }).check();
-    const script = await page.locator('.sd-script .cm-content').innerText();
-    expect(script).toContain('client: item.client, // Client (text)');
-    expect(script).toContain('sector: item.sector, // Sector: a list of term IDs');
-    // A field a sync never fills is not offered.
-    expect(script).not.toContain('lead:');
-    const ref = page.getByTestId('source-script-reference');
-    await ref.locator('summary').click();
-    const fields = await ref.getByRole('list', { name: 'Fields, under values' }).innerText();
-    expect(fields).toContain('client Client (text)');
-    expect(fields).toContain('lead Lead (links to entries) A sync doesn’t fill in links to other entries.');
-    expect(await ref.getByRole('list', { name: 'Groupings, under terms' }).innerText()).toContain('sector Sector: civic, homes');
-    const helpers = await ref.getByRole('list', { name: 'Helpers' }).innerText();
-    expect(helpers).toContain('export async function fetchAll(helpers)');
-    expect(helpers).toContain('helpers.fetchJson(');
-    expect(errors).toEqual([]);
-    await page.close();
-  });
+    it('starts a script from the collection’s own fields and groupings, and shows their keys and the helpers beside it (#3049)', async () => {
+      const { page, errors } = await open(project());
+      await page.getByRole('radio', { name: 'By a script you write' }).check();
+      const script = await page.locator('.sd-script .cm-content').innerText();
+      expect(script).toContain('client: item.client, // Client (text)');
+      expect(script).toContain('sector: item.sector, // Sector: a list of term IDs');
+      // A field a sync never fills is not offered.
+      expect(script).not.toContain('lead:');
+      const ref = page.getByTestId('source-script-reference');
+      await ref.locator('summary').click();
+      const fields = await ref.getByRole('list', { name: 'Fields, under values' }).innerText();
+      expect(fields).toContain('client Client (text)');
+      expect(fields).toContain('lead Lead (links to entries) A sync doesn’t fill in links to other entries.');
+      expect(await ref.getByRole('list', { name: 'Groupings, under terms' }).innerText()).toContain('sector Sector: civic, homes');
+      const helpers = await ref.getByRole('list', { name: 'Helpers' }).innerText();
+      expect(helpers).toContain('export async function fetchAll(helpers)');
+      expect(helpers).toContain('helpers.fetchJson(');
+      expect(errors).toEqual([]);
+      await page.close();
+    });
 
-  it('reads a list field’s rows from the list, key and cells typed for it, and shows them in a Test (#2942)', async () => {
-    const s = project();
-    s.collections.projects.settings.fields!.crew = { type: 'list', label: 'Crew', itemLabel: 'Member', fields: { name: { type: 'string', label: 'Name', default: '' }, role: { type: 'string', label: 'Role', default: '' }, type: { type: 'string', label: 'Kind', default: '' } }, default: [] } as never;
-    const { page, errors } = await open(s);
-    await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
-    const list = page.getByLabel('Crew', { exact: true });
-    expect(await list.isEditable()).toBe(true);
-    await list.fill('acf.crew');
-    const said = async () => page.locator(`[id="${await list.getAttribute('aria-describedby')}"]`).textContent();
-    expect(await said()).toBe('Say where at least one cell is read in a row.');
-    await page.getByLabel('Each Member’s key', { exact: true }).fill('key');
-    await page.getByLabel('Member › Name', { exact: true }).fill('full_name');
-    expect(await said()).toMatch(/^The list in each record its rows are made from/);
-    await page.evaluate(
-      (r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]),
-      { ok: true, raw: [{ id: 1, title: 'Library', acf: { crew: [{ key: 'a', full_name: 'Ada' }, { key: 'b', full_name: 'Grace' }] } }], records: [{ externalId: '1', title: 'Library', values: { crew: [{ id: 'i_a', name: 'Ada', role: '', type: 'image' }, { id: 'i_b', name: 'Grace', role: '', type: '' }] } }], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 }
-    );
-    await page.getByTestId('source-test').click();
-    const row = page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name: 'Crew', exact: true }) });
-    await expect.poll(() => row.count()).toBe(1);
-    // A row whose cell is called type is still a row, never a block of text.
-    expect(await row.textContent()).toBe('Crewacf.crewAda, image · Grace (2 rows)');
-    const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
-    expect(tested.map((d) => d.mapping)).toEqual([{ values: { crew: { path: 'acf.crew', rowId: 'key', fields: { name: 'full_name' } } } }]);
-    expect(errors).toEqual([]);
-    await page.close();
-  });
-
-  it('shows a cell saved for a list that no longer has it, so it can be cleared (#2942)', async () => {
-    const s = project({ externalId: 'id', title: 'title', values: { crew: { path: 'acf.crew', rowId: 'key', fields: { name: 'full_name', nickname: 'nick' } } } });
-    s.collections.projects.settings.fields!.crew = { type: 'list', label: 'Crew', itemLabel: 'Member', fields: { name: { type: 'string', label: 'Name', default: '' } }, default: [] } as never;
-    const { page, errors } = await open(s);
-    expect(await page.getByLabel('Member › Name', { exact: true }).inputValue()).toBe('full_name');
-    const stale = page.getByLabel('Crew › nickname (a cell the list no longer has)', { exact: true });
-    expect(await stale.inputValue()).toBe('nick');
-    expect(await page.locator(`[id="${await stale.getAttribute('aria-describedby')}"]`).textContent()).toBe('Clear it, or add it to the list again.');
-    await stale.fill('');
-    expect(await stale.count()).toBe(0);
-    expect(errors).toEqual([]);
-    await page.close();
-  });
-
-  it('keeps a path saved for a field that became one a sync never fills, so it can be cleared', async () => {
-    // Saved while Client held text; its kind changed since: the box keeps what was saved, and says to clear it.
-    const changed = project({ externalId: 'id', title: 'title', values: { client: 'client' } });
-    changed.collections.projects.settings.fields!.client = { type: 'gallery', label: 'Client', default: [] } as never;
-    const { page, errors } = await open(changed);
-    const client = page.getByLabel('Client', { exact: true });
-    expect(await client.isEnabled()).toBe(true);
-    expect(await client.inputValue()).toBe('client');
-    expect(await page.locator(`[id="${await client.getAttribute('aria-describedby')}"]`).textContent()).toBe('A sync doesn’t bring a gallery’s photos in. Clear it.');
-    await client.fill('');
-    expect(await client.isEditable()).toBe(false);
-    expect(errors).toEqual([]);
-    await page.close();
-  });
-  it('leaves Address (slug) out of the sample of a collection with no page for each entry (#3150)', async () => {
-    const result = { ok: true, raw: [{ id: 1, title: 'Library' }], records: [{ externalId: '1', title: 'Library' }], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
-    const sampled = async (pages?: { detail: boolean; archive: boolean }) => {
+    it('reads a list field’s rows from the list, key and cells typed for it, and shows them in a Test (#2942)', async () => {
       const s = project();
-      if (pages) s.collections.projects.settings.pages = pages;
+      s.collections.projects.settings.fields!.crew = {
+        type: 'list',
+        label: 'Crew',
+        itemLabel: 'Member',
+        fields: {
+          name: { type: 'string', label: 'Name', default: '' },
+          role: { type: 'string', label: 'Role', default: '' },
+          type: { type: 'string', label: 'Kind', default: '' }
+        },
+        default: []
+      } as never;
       const { page, errors } = await open(s);
       await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
-      await page.getByLabel('Address (slug)', { exact: true }).fill('slug');
-      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), result);
+      const list = page.getByLabel('Crew', { exact: true });
+      expect(await list.isEditable()).toBe(true);
+      await list.fill('acf.crew');
+      const said = async () => page.locator(`[id="${await list.getAttribute('aria-describedby')}"]`).textContent();
+      expect(await said()).toBe('Say where at least one cell is read in a row.');
+      await page.getByLabel('Each Member’s key', { exact: true }).fill('key');
+      await page.getByLabel('Member › Name', { exact: true }).fill('full_name');
+      expect(await said()).toMatch(/^The list in each record its rows are made from/);
+      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), {
+        ok: true,
+        raw: [
+          {
+            id: 1,
+            title: 'Library',
+            acf: {
+              crew: [
+                { key: 'a', full_name: 'Ada' },
+                { key: 'b', full_name: 'Grace' }
+              ]
+            }
+          }
+        ],
+        records: [
+          {
+            externalId: '1',
+            title: 'Library',
+            values: {
+              crew: [
+                { id: 'i_a', name: 'Ada', role: '', type: 'image' },
+                { id: 'i_b', name: 'Grace', role: '', type: '' }
+              ]
+            }
+          }
+        ],
+        total: 1,
+        created: 1,
+        updated: 0,
+        unchanged: 0,
+        unpublished: 0,
+        removed: 0,
+        kept: 0
+      });
       await page.getByTestId('source-test').click();
-      await expect.poll(() => page.locator('table.sd-entry').count()).toBeGreaterThan(0);
-      const out = { rows: await page.locator('table.sd-entry').first().getByRole('rowheader').allTextContents(), flagged: await page.locator('.sd-fold-note').allTextContents(), errors };
+      const row = page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name: 'Crew', exact: true }) });
+      await expect.poll(() => row.count()).toBe(1);
+      // A row whose cell is called type is still a row, never a block of text.
+      expect(await row.textContent()).toBe('Crewacf.crewAda, image · Grace (2 rows)');
+      const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
+      expect(tested.map((d) => d.mapping)).toEqual([
+        { values: { crew: { path: 'acf.crew', rowId: 'key', fields: { name: 'full_name' } } } }
+      ]);
+      expect(errors).toEqual([]);
       await page.close();
-      return out;
-    };
-    // With entry pages the unread slug is an empty detail; without them it is neither a row nor a warning.
-    const routed = await sampled();
-    expect(routed.rows).toContain('Address (slug)');
-    const listOnly = await sampled({ detail: false, archive: false });
-    expect(listOnly.rows).not.toContain('Address (slug)');
-    expect(listOnly.rows).toContain('Title');
-    expect(listOnly.flagged.join(' ')).not.toMatch(/empty/);
-    expect(listOnly.errors).toEqual([]);
-  });
-});
+    });
+
+    it('shows a cell saved for a list that no longer has it, so it can be cleared (#2942)', async () => {
+      const s = project({
+        externalId: 'id',
+        title: 'title',
+        values: { crew: { path: 'acf.crew', rowId: 'key', fields: { name: 'full_name', nickname: 'nick' } } }
+      });
+      s.collections.projects.settings.fields!.crew = {
+        type: 'list',
+        label: 'Crew',
+        itemLabel: 'Member',
+        fields: { name: { type: 'string', label: 'Name', default: '' } },
+        default: []
+      } as never;
+      const { page, errors } = await open(s);
+      expect(await page.getByLabel('Member › Name', { exact: true }).inputValue()).toBe('full_name');
+      const stale = page.getByLabel('Crew › nickname (a cell the list no longer has)', { exact: true });
+      expect(await stale.inputValue()).toBe('nick');
+      expect(await page.locator(`[id="${await stale.getAttribute('aria-describedby')}"]`).textContent()).toBe(
+        'Clear it, or add it to the list again.'
+      );
+      await stale.fill('');
+      expect(await stale.count()).toBe(0);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    it('keeps a path saved for a field that became one a sync never fills, so it can be cleared', async () => {
+      // Saved while Client held text; its kind changed since: the box keeps what was saved, and says to clear it.
+      const changed = project({ externalId: 'id', title: 'title', values: { client: 'client' } });
+      changed.collections.projects.settings.fields!.client = { type: 'gallery', label: 'Client', default: [] } as never;
+      const { page, errors } = await open(changed);
+      const client = page.getByLabel('Client', { exact: true });
+      expect(await client.isEnabled()).toBe(true);
+      expect(await client.inputValue()).toBe('client');
+      expect(await page.locator(`[id="${await client.getAttribute('aria-describedby')}"]`).textContent()).toBe(
+        'A sync doesn’t bring a gallery’s photos in. Clear it.'
+      );
+      await client.fill('');
+      expect(await client.isEditable()).toBe(false);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+    it('leaves Address (slug) out of the sample of a collection with no page for each entry (#3150)', async () => {
+      const result = {
+        ok: true,
+        raw: [{ id: 1, title: 'Library' }],
+        records: [{ externalId: '1', title: 'Library' }],
+        total: 1,
+        created: 1,
+        updated: 0,
+        unchanged: 0,
+        unpublished: 0,
+        removed: 0,
+        kept: 0
+      };
+      const sampled = async (pages?: { detail: boolean; archive: boolean }) => {
+        const s = project();
+        if (pages) s.collections.projects.settings.pages = pages;
+        const { page, errors } = await open(s);
+        await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/projects');
+        await page.getByLabel('Address (slug)', { exact: true }).fill('slug');
+        await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), result);
+        await page.getByTestId('source-test').click();
+        await expect.poll(() => page.locator('table.sd-entry').count()).toBeGreaterThan(0);
+        const out = {
+          rows: await page.locator('table.sd-entry').first().getByRole('rowheader').allTextContents(),
+          flagged: await page.locator('.sd-fold-note').allTextContents(),
+          errors
+        };
+        await page.close();
+        return out;
+      };
+      // With entry pages the unread slug is an empty detail; without them it is neither a row nor a warning.
+      const routed = await sampled();
+      expect(routed.rows).toContain('Address (slug)');
+      const listOnly = await sampled({ detail: false, archive: false });
+      expect(listOnly.rows).not.toContain('Address (slug)');
+      expect(listOnly.rows).toContain('Title');
+      expect(listOnly.flagged.join(' ')).not.toMatch(/empty/);
+      expect(listOnly.errors).toEqual([]);
+    });
+  }
+);

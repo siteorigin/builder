@@ -30,7 +30,12 @@ const pause = (ms) => win.waitForTimeout(ms);
 const written = [];
 
 // The dialog needs the project, not its preview: the editor is enough, however long the preview takes to start.
-const created = await win.evaluate((o) => window.builder.projects.create(o), { name: 'Riverside Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const created = await win.evaluate((o) => window.builder.projects.create(o), {
+  name: 'Riverside Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 if (!created.ok) throw new Error(`Project creation failed: ${created.message ?? JSON.stringify(created)}`);
 await win.waitForSelector('.editor');
 const apply = async (operations, label) => {
@@ -64,12 +69,24 @@ await apply(
       singularName: 'Project',
       route: '/work/',
       pages: { detail: true, archive: true },
-      taxonomies: { sectors: { label: 'Sectors', terms: { homes: { label: 'Homes' }, civic: { label: 'Civic' } } }, materials: { label: 'Materials', terms: {} } },
+      taxonomies: {
+        sectors: { label: 'Sectors', terms: { homes: { label: 'Homes' }, civic: { label: 'Civic' } } },
+        materials: { label: 'Materials', terms: {} }
+      },
       fields: {
         client: { type: 'string', label: 'Client', description: 'The person or company the project was for.' },
         summary: { type: 'string', label: 'Short summary for the index and search results', multiline: true },
         year: { type: 'number', label: 'Year finished', min: 1990, max: 2040 },
-        sector: { type: 'enum', label: 'Sector', options: [{ value: 'homes', label: 'Homes' }, { value: 'civic', label: 'Civic' }, { value: 'retail', label: 'Retail and hospitality' }], default: 'homes' },
+        sector: {
+          type: 'enum',
+          label: 'Sector',
+          options: [
+            { value: 'homes', label: 'Homes' },
+            { value: 'civic', label: 'Civic' },
+            { value: 'retail', label: 'Retail and hospitality' }
+          ],
+          default: 'homes'
+        },
         lead: { type: 'reference', label: 'Project lead', collection: 'team' },
         facts: {
           type: 'list',
@@ -82,7 +99,14 @@ await apply(
         hero: { type: 'image', label: 'Hero picture' }
       }
     },
-    { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'The Old Mill', draft: false, values: { client: 'Hart Family', year: 2024 } },
+    {
+      type: 'entry.create',
+      collectionId: 'projects',
+      entryId: 'en_mill',
+      title: 'The Old Mill',
+      draft: false,
+      values: { client: 'Hart Family', year: 2024 }
+    },
     // The Business starter has no blog: Posts is the collection a site's articles go in.
     { type: 'collection.create', collectionId: 'posts' }
   ],
@@ -96,7 +120,12 @@ async function clip(sel, margin = 24) {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - margin));
   const y = Math.max(0, Math.floor(box.y - margin));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + margin * 2)), height: Math.min(size.height - y, Math.ceil(box.height + margin * 2)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + margin * 2)),
+    height: Math.min(size.height - y, Math.ceil(box.height + margin * 2))
+  };
 }
 
 /** Capture the dialog in each theme; `check` must be visible inside it at the moment of capture. */
@@ -107,7 +136,14 @@ async function shot(state, check, themes = BOTH) {
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await win.mouse.move(4, 4);
     await pause(300);
-    if (!(await box.locator(check).first().isVisible().catch(() => false))) throw new Error(`"${state}" (${theme}): "${check}" is not on screen; refusing to write`);
+    if (
+      !(await box
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      throw new Error(`"${state}" (${theme}): "${check}" is not on screen; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await clip('.modal') });
     written.push(path);
@@ -117,7 +153,11 @@ async function shot(state, check, themes = BOTH) {
 }
 const body = () => win.locator('.modal .modal-body').last();
 const scrollBody = (to) => body().evaluate((el, to) => (el.scrollTop = to === 'end' ? el.scrollHeight : to), to);
-const scrollTo = (sel) => body().locator(sel).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+const scrollTo = (sel) =>
+  body()
+    .locator(sel)
+    .first()
+    .evaluate((el) => el.scrollIntoView({ block: 'start' }));
 const dismiss = async () => {
   await win.keyboard.press('Escape');
   await pause(250);

@@ -8,7 +8,17 @@ import { selectAndFocus } from './reveal';
  * A slot of a placement, picked by its empty box (#652). It has no settings or styles of its own: what is clicked in
  * Insert, or dragged onto it, goes in it. Its placement's own settings are one click away.
  */
-export function SlotInspector({ label, description, placement, placementName }: { label: string; description?: string; placement: ElementRef; placementName: string }) {
+export function SlotInspector({
+  label,
+  description,
+  placement,
+  placementName
+}: {
+  label: string;
+  description?: string;
+  placement: ElementRef;
+  placementName: string;
+}) {
   return (
     <>
       <Header

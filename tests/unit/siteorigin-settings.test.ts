@@ -8,7 +8,15 @@ import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigi
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { isPackaged: true, getPath: () => env.userData, getVersion: () => '1.0.0' } }));
 
-import { keyValues, loadSettings, providerStatuses, recordSiteOriginCheck, setKey, siteOriginOrigin, updateSettings } from '../../src/main/settings';
+import {
+  keyValues,
+  loadSettings,
+  providerStatuses,
+  recordSiteOriginCheck,
+  setKey,
+  siteOriginOrigin,
+  updateSettings
+} from '../../src/main/settings';
 
 beforeAll(() => {
   env.userData = mkdtempSync(join(tmpdir(), 'so-free-tier-'));
@@ -25,10 +33,23 @@ describe('the free SiteOrigin AI tier in settings', () => {
 
   it('is listed first, always choosable, with its model and what it receives, and no key or billing', async () => {
     const [first, ...rest] = await providerStatuses();
-    expect(first).toEqual({ id: 'siteorigin', label: 'SiteOrigin AI', configured: true, source: null, storage: 'local-file', models: [expect.objectContaining({ id: SITEORIGIN_AI_MODEL.id, label: SITEORIGIN_AI_MODEL.label })], disclosure: SITEORIGIN_AI_DISCLOSURE });
+    expect(first).toEqual({
+      id: 'siteorigin',
+      label: 'SiteOrigin AI',
+      configured: true,
+      source: null,
+      storage: 'local-file',
+      models: [expect.objectContaining({ id: SITEORIGIN_AI_MODEL.id, label: SITEORIGIN_AI_MODEL.label })],
+      disclosure: SITEORIGIN_AI_DISCLOSURE
+    });
     expect(rest.map((p) => p.id)).toEqual(['openai', 'anthropic', 'local']);
     recordSiteOriginCheck({ ok: false, cause: 'quota', message: 'Used up.', resetAt: '2026-12-07T00:00:00.000Z' });
-    expect((await providerStatuses())[0].serviceCheck).toEqual({ ok: false, cause: 'quota', message: 'Used up.', resetAt: '2026-12-07T00:00:00.000Z' });
+    expect((await providerStatuses())[0].serviceCheck).toEqual({
+      ok: false,
+      cause: 'quota',
+      message: 'Used up.',
+      resetAt: '2026-12-07T00:00:00.000Z'
+    });
   });
 
   it('keeps its one model, whatever a change or the settings file asks for', async () => {

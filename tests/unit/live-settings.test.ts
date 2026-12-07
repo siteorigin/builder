@@ -47,7 +47,13 @@ describe('the live relay setting', () => {
   it('refuses an unusable address without touching the one in use or the rest of the change', async () => {
     const { updateSettings, loadSettings } = await freshSettings(null);
     await updateSettings({ liveRelayUrl: 'http://127.0.0.1:8787' });
-    for (const bad of ['ftp://relay.example.com', 'javascript:alert(1)', 'https://relay.example.com/s/abcdefghijkmnpqrstuvwxyz', 'not a url', 42 as unknown as string]) {
+    for (const bad of [
+      'ftp://relay.example.com',
+      'javascript:alert(1)',
+      'https://relay.example.com/s/abcdefghijkmnpqrstuvwxyz',
+      'not a url',
+      42 as unknown as string
+    ]) {
       const s = await updateSettings({ liveRelayUrl: bad, appearance: 'light' });
       expect(s.liveRelayUrl).toBe('http://127.0.0.1:8787');
       expect(s.appearance).toBe('light');

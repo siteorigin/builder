@@ -54,9 +54,18 @@ export function generateSitemap(state: ProjectState): string | null {
   const urls: string[] = [];
   for (const meta of listed) {
     const changed = meta.modified ?? meta.published;
-    const links = (meta.subject.kind === 'page' ? alternates.get(meta.subject.pageId) : meta.subject.kind === 'entry' ? entryLinks(meta.subject.entryId) : undefined) || [];
+    const links =
+      (meta.subject.kind === 'page'
+        ? alternates.get(meta.subject.pageId)
+        : meta.subject.kind === 'entry'
+          ? entryLinks(meta.subject.entryId)
+          : undefined) || [];
     if (links.length) linked = true;
-    const inner = [`<loc>${escapeHtmlAttr(meta.url)}</loc>`, changed ? `<lastmod>${changed}</lastmod>` : '', ...links.map((l) => `\n\t\t<xhtml:link rel="alternate" hreflang="${escapeHtmlAttr(l.language)}" href="${escapeHtmlAttr(l.url)}"/>`)];
+    const inner = [
+      `<loc>${escapeHtmlAttr(meta.url)}</loc>`,
+      changed ? `<lastmod>${changed}</lastmod>` : '',
+      ...links.map((l) => `\n\t\t<xhtml:link rel="alternate" hreflang="${escapeHtmlAttr(l.language)}" href="${escapeHtmlAttr(l.url)}"/>`)
+    ];
     urls.push(`\t<url>${inner.join('')}${links.length ? '\n\t' : ''}</url>`);
   }
   // Then each collection's index and category archives, every page of each.
@@ -65,7 +74,9 @@ export function generateSitemap(state: ProjectState): string | null {
     const { route } = archive;
     const links = !archive.term && archive.page === 1 ? fullLinks(`collection:${archive.collectionId}`) : [];
     if (links.length) linked = true;
-    const inner = links.map((l) => `\n\t\t<xhtml:link rel="alternate" hreflang="${escapeHtmlAttr(l.language)}" href="${escapeHtmlAttr(l.url)}"/>`).join('');
+    const inner = links
+      .map((l) => `\n\t\t<xhtml:link rel="alternate" hreflang="${escapeHtmlAttr(l.language)}" href="${escapeHtmlAttr(l.url)}"/>`)
+      .join('');
     urls.push(`\t<url><loc>${escapeHtmlAttr(base + routeUrl(route))}</loc>${inner}${links.length ? '\n\t' : ''}</url>`);
   }
   const xhtml = linked ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : '';
@@ -77,7 +88,10 @@ export function generateSitemap(state: ProjectState): string | null {
  * (see pageAlternates), at their full addresses, so the two never disagree. Every listed version of a set names the
  * same links, so they are worked out once per set.
  */
-function sitemapAlternates(state: ProjectState, listed: Array<EffectiveSeo & { url: string }>): Map<string, Array<{ language: string; url: string }>> {
+function sitemapAlternates(
+  state: ProjectState,
+  listed: Array<EffectiveSeo & { url: string }>
+): Map<string, Array<{ language: string; url: string }>> {
   const base = publicUrl(state.site);
   const out = new Map<string, Array<{ language: string; url: string }>>();
   if (!base) return out;
@@ -87,7 +101,11 @@ function sitemapAlternates(state: ProjectState, listed: Array<EffectiveSeo & { u
     const page = state.pages[meta.subject.pageId];
     const group = translationGroup(page);
     if (!group) continue;
-    if (!sets.has(group)) sets.set(group, pageAlternates(state, page).map((a) => ({ language: a.language, url: base + routeUrl(a.route) })));
+    if (!sets.has(group))
+      sets.set(
+        group,
+        pageAlternates(state, page).map((a) => ({ language: a.language, url: base + routeUrl(a.route) }))
+      );
     const links = sets.get(group)!;
     if (links.length) out.set(meta.subject.pageId, links);
   }

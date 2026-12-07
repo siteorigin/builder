@@ -74,7 +74,13 @@ const cleanEnv = (home: string): NodeJS.ProcessEnv => ({
 /** Run stock Git with a clean environment; throws with its error output when it fails. */
 export function stockGit(args: string[], opts: { cwd: string; home: string; input?: string }): string {
   if (!STOCK_GIT) throw new Error('No stock Git: CI must have one.');
-  const r = spawnSync(STOCK_GIT, args, { cwd: opts.cwd, encoding: 'utf8', input: opts.input, env: cleanEnv(opts.home), maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(STOCK_GIT, args, {
+    cwd: opts.cwd,
+    encoding: 'utf8',
+    input: opts.input,
+    env: cleanEnv(opts.home),
+    maxBuffer: 64 * 1024 * 1024
+  });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed (${r.status}): ${r.stderr}`);
   return r.stdout;
 }
@@ -85,7 +91,25 @@ function certificate(dir: string): { key: string; cert: string } {
   const cert = join(dir, 'cert.pem');
   const r = spawnSync(
     'openssl',
-    ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'],
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:prime256v1',
+      '-nodes',
+      '-keyout',
+      key,
+      '-out',
+      cert,
+      '-days',
+      '1',
+      '-subj',
+      '/CN=localhost',
+      '-addext',
+      'subjectAltName=DNS:localhost,IP:127.0.0.1'
+    ],
     { encoding: 'utf8' }
   );
   if (r.status !== 0) throw new Error(`openssl could not make a certificate: ${r.stderr}`);
@@ -96,7 +120,13 @@ function certificate(dir: string): { key: string; cert: string } {
  * Start a host whose repository takes pushes from `username` with `password`. `certs` reuses another host's
  * certificate, so one `ca` reaches both.
  */
-export async function startGitHost(opts: { username: string; password: string; certs?: { key: string; cert: string }; signInToPushOnly?: boolean; protocolV0?: boolean }): Promise<GitHost> {
+export async function startGitHost(opts: {
+  username: string;
+  password: string;
+  certs?: { key: string; cert: string };
+  signInToPushOnly?: boolean;
+  protocolV0?: boolean;
+}): Promise<GitHost> {
   const dir = mkdtempSync(join(tmpdir(), 'so-git-host-'));
   try {
     return await serve(dir, opts);
@@ -106,7 +136,10 @@ export async function startGitHost(opts: { username: string; password: string; c
   }
 }
 
-async function serve(dir: string, opts: { username: string; password: string; certs?: { key: string; cert: string }; signInToPushOnly?: boolean; protocolV0?: boolean }): Promise<GitHost> {
+async function serve(
+  dir: string,
+  opts: { username: string; password: string; certs?: { key: string; cert: string }; signInToPushOnly?: boolean; protocolV0?: boolean }
+): Promise<GitHost> {
   const home = join(dir, 'home');
   const root = join(dir, 'repos');
   stockGit(['init', '--quiet', '--bare', join(root, 'site.git')], { cwd: dir, home: dir });
@@ -150,7 +183,13 @@ async function serve(dir: string, opts: { username: string; password: string; ce
   const server: Server = createServer({ key, cert }, (req, res) => {
     const path = req.url ?? '/';
     const authorization = typeof req.headers.authorization === 'string' ? req.headers.authorization : null;
-    const seen: SeenRequest = { method: req.method ?? 'GET', path, authorization, bytes: 0, ...(req.method === 'POST' && path.split('?')[0].endsWith('/git-upload-pack') ? { said: '' } : {}) };
+    const seen: SeenRequest = {
+      method: req.method ?? 'GET',
+      path,
+      authorization,
+      bytes: 0,
+      ...(req.method === 'POST' && path.split('?')[0].endsWith('/git-upload-pack') ? { said: '' } : {})
+    };
     host.requests.push(seen);
     req.on('data', (b: Buffer) => {
       seen.bytes += b.byteLength;

@@ -11,7 +11,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://publish-rollback.test';
-const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/ExportModal.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/ExportModal.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -49,13 +51,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'publish-rollback',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -82,7 +89,10 @@ describe.skipIf(!browserInstalled)('Earlier deployments on the Publish card', { 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -105,8 +115,13 @@ describe.skipIf(!browserInstalled)('Earlier deployments on the Publish card', { 
     const confirm = rows.nth(2).getByTestId('publish-rollback-confirm');
     await confirm.waitFor();
     expect(await confirm.textContent()).toContain('Roll bookshop back');
-    expect(await page.evaluate("document.activeElement?.dataset.testid")).toBe('publish-rollback-confirm-go');
-    expect(await rows.nth(2).getByRole('button', { name: /^Roll back to the deployment from/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(await page.evaluate('document.activeElement?.dataset.testid')).toBe('publish-rollback-confirm-go');
+    expect(
+      await rows
+        .nth(2)
+        .getByRole('button', { name: /^Roll back to the deployment from/ })
+        .getAttribute('aria-expanded')
+    ).toBe('true');
     expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true);
     expect(await page.evaluate('window.rolledBack')).toEqual([]);
     // Don't roll back puts the question away, and starts nothing.
@@ -124,7 +139,10 @@ describe.skipIf(!browserInstalled)('Earlier deployments on the Publish card', { 
     const rows = page.getByTestId('publish-rollback-list').locator('li');
     await expect.poll(() => rows.count()).toBe(3);
     expect(await page.evaluate("[...document.querySelectorAll('[data-live]')].map((r) => r.dataset.deploy)")).toEqual(['dpl_2']);
-    await rows.nth(0).getByRole('button', { name: /^Roll back/ }).click();
+    await rows
+      .nth(0)
+      .getByRole('button', { name: /^Roll back/ })
+      .click();
     await page.getByTestId('publish-rollback-confirm-go').click();
     expect(await page.evaluate('window.rolledBack')).toEqual([['dpl_3', 'dpl_2']]);
   });

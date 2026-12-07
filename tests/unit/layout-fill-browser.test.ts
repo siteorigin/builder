@@ -28,7 +28,10 @@ async function show(main: string, opts: { footer?: boolean; after?: string; wrap
 }
 type Box = { top: number; bottom: number; width: number; height: number };
 /** In-page code is a string: it runs in the page, outside this file's (Node) type checking. */
-const box = (sel: string) => page.evaluate<Box>(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`);
+const box = (sel: string) =>
+  page.evaluate<Box>(
+    `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`
+  );
 const scrollHeight = () => page.evaluate<number>('document.documentElement.scrollHeight');
 
 describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () => {
@@ -41,7 +44,9 @@ describe.skipIf(!browserInstalled)('a short page fills the window (#3768)', () =
   });
 
   it('is written into every site’s site.css, for the screen alone', () => {
-    expect(LAYOUT_FILL_CSS).toMatch(/@media screen \{[\s\S]*main#main ~ :is\(footer, \[role='contentinfo'\]\)[\s\S]*display: flex; flex-direction: column;[\s\S]*min-block-size: 100dvh[\s\S]*flex: 1 0 auto/);
+    expect(LAYOUT_FILL_CSS).toMatch(
+      /@media screen \{[\s\S]*main#main ~ :is\(footer, \[role='contentinfo'\]\)[\s\S]*display: flex; flex-direction: column;[\s\S]*min-block-size: 100dvh[\s\S]*flex: 1 0 auto/
+    );
     expect(generateSiteCss(createStarterState('blank', 'Fill', false))).toContain(LAYOUT_FILL_CSS);
     expect(generateSiteCss(createStarterState('business', 'Fill', false))).toContain(LAYOUT_FILL_CSS);
   });

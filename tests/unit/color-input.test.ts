@@ -19,7 +19,8 @@ describe('colour names', () => {
     expect(namedColorHex('red')).toBe('#ff0000');
     expect(namedColorHex('RebeccaPurple')).toBe('#663399');
     expect(namedColorHex(' grey ')).toBe('#808080');
-    for (const v of ['reddish', 'transparent', 'currentcolor', 'toString', 'constructor', '__proto__', '']) expect(isNamedColor(v), v).toBe(false);
+    for (const v of ['reddish', 'transparent', 'currentcolor', 'toString', 'constructor', '__proto__', ''])
+      expect(isNamedColor(v), v).toBe(false);
   });
 
   it('resolves a name to its colour for the picker and contrast', () => {
@@ -51,9 +52,13 @@ describe('typed colour text', () => {
   it('refuses what is not a colour, saying what to write instead', () => {
     expect(colorFieldProblem('#12')?.message).toMatch(/not a hex color\. Use 3, 4, 6 or 8 hex digits/);
     expect(colorFieldProblem('12345')?.message).toMatch(/not a hex color/);
-    expect(colorFieldProblem('zzz')?.message).toBe('"zzz" is not a color. Use a hex value such as #1c2742, a color name such as red, rgb(), hsl() or oklch().');
+    expect(colorFieldProblem('zzz')?.message).toBe(
+      '"zzz" is not a color. Use a hex value such as #1c2742, a color name such as red, rgb(), hsl() or oklch().'
+    );
     expect(colorFieldProblem('reddish')?.message).toMatch(/not a color/);
-    expect(colorFieldProblem('url(photo.jpg)', 'background')?.message).toBe('Background takes a color or a gradient, not a picture. Add a picture with Background image instead.');
+    expect(colorFieldProblem('url(photo.jpg)', 'background')?.message).toBe(
+      'Background takes a color or a gradient, not a picture. Add a picture with Background image instead.'
+    );
     expect(colorFieldProblem('url(photo.jpg)')?.message).toMatch(/takes a color, not a picture/);
     // Unsafe text in a colour field is still refused, as a colour rather than as "invalid characters".
     expect(colorFieldProblem('red; color: blue')?.message).toMatch(/is not a color/);
@@ -74,7 +79,9 @@ describe('a typed colour through the project', () => {
   it('saves a node colour typed without its #, and a colour name as written', () => {
     const blank = fresh();
     const owner = { kind: 'page' as const, id: blank.site.homePageId };
-    const r = applyOperations(blank, [{ type: 'node.insert', owner, parentId: home(blank).rootIds[0], slot: 'content', primitive: 'grid' }]);
+    const r = applyOperations(blank, [
+      { type: 'node.insert', owner, parentId: home(blank).rootIds[0], slot: 'content', primitive: 'grid' }
+    ]);
     const s = r.state;
     const nodeId = r.results[0].nodeId as string;
     let next = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId, scope: 'base', property: 'background', value: 'ffee00' }]).state;
@@ -84,8 +91,12 @@ describe('a typed colour through the project', () => {
     const css = [...generateProject(next).values()].join('\n');
     expect(css).toContain('background: #ffee00');
     expect(css).toContain('color: Red');
-    expect(() => applyOperations(next, [{ type: 'node.setStyle', owner, nodeId, scope: 'base', property: 'background', value: 'url(x.png)' }])).toThrow(/not a picture/);
-    expect(() => applyOperations(next, [{ type: 'node.setStyle', owner, nodeId, scope: 'base', property: 'color', value: '#12' }])).toThrow(/not a hex color/);
+    expect(() =>
+      applyOperations(next, [{ type: 'node.setStyle', owner, nodeId, scope: 'base', property: 'background', value: 'url(x.png)' }])
+    ).toThrow(/not a picture/);
+    expect(() => applyOperations(next, [{ type: 'node.setStyle', owner, nodeId, scope: 'base', property: 'color', value: '#12' }])).toThrow(
+      /not a hex color/
+    );
   });
 
   it('saves a site colour, light and dark, typed without its # or by name', () => {
@@ -97,7 +108,9 @@ describe('a typed colour through the project', () => {
     s = applyOperations(s, [{ type: 'token.set', tokenId: 'color.brand', value: '00aa11', scheme: 'dark' }]).state;
     expect(s.tokens.darkOverrides?.['color.brand']).toBe('#00aa11');
     expect(() => applyOperations(s, [{ type: 'token.set', tokenId: 'color.brand', value: 'zzz' }])).toThrow(/"zzz" is not a color/);
-    expect(() => applyOperations(s, [{ type: 'token.set', tokenId: 'color.brand', value: 'zzz', scheme: 'dark' }])).toThrow(/"zzz" is not a color/);
+    expect(() => applyOperations(s, [{ type: 'token.set', tokenId: 'color.brand', value: 'zzz', scheme: 'dark' }])).toThrow(
+      /"zzz" is not a color/
+    );
   });
 
   it('creates a custom colour typed without its #', () => {
@@ -129,7 +142,9 @@ describe('review follow-ups', () => {
   });
 
   it('refuses a site colour that is not text', () => {
-    expect(() => applyOperations(fresh(), [{ type: 'token.set', tokenId: 'color.brand', value: ['RebeccaPurple'] as unknown as string }])).toThrow(/is not a color/);
+    expect(() =>
+      applyOperations(fresh(), [{ type: 'token.set', tokenId: 'color.brand', value: ['RebeccaPurple'] as unknown as string }])
+    ).toThrow(/is not a color/);
   });
 
   it('strips a named colour that ends a gradient from the picture layers', () => {

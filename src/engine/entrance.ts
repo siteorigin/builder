@@ -7,7 +7,16 @@
  * only the top-level sections of a page or of a collection's entry or archive layout (#3506): never the shared header
  * or footer, a design's nodes, or anything nested (cards, list items, a section's containers).
  */
-import type { AppearPreset, ComponentDefinition, ElementNode, EntranceEffect, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type {
+  AppearPreset,
+  ComponentDefinition,
+  ElementNode,
+  EntranceEffect,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState
+} from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import { effectiveMotion } from '@catalogue/motion';
 import { EngineError, designEntrance, entranceCapable, getTree } from './tree';

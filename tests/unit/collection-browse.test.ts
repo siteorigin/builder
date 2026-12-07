@@ -18,7 +18,19 @@ import { EngineError } from '@engine/tree';
 import { validateState } from '@pipeline/validate';
 import { RUNTIME_DIR, generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
-import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseControls, browseIndexFile, browseJs, buildBrowseIndex, buildLayoutBrowseIndex, generateBrowseIndex } from '@generator/collection-browse';
+import {
+  BROWSE_ADDRESS_FILE,
+  BROWSE_ADDRESS_JS,
+  BROWSE_COMPONENT_FILE,
+  BROWSE_HELPER_FILE,
+  BROWSE_SVELTE,
+  browseControls,
+  browseIndexFile,
+  browseJs,
+  buildBrowseIndex,
+  buildLayoutBrowseIndex,
+  generateBrowseIndex
+} from '@generator/collection-browse';
 import { archiveFile } from '@generator/archive';
 import { archivePages } from '@shared/archives';
 import { collectionsSummary } from '@agent/context';
@@ -37,30 +49,86 @@ function homes(browse?: Record<string, unknown>): ProjectState {
     fields: {
       price: { type: 'number', label: 'Price' },
       bedrooms: { type: 'number', label: 'Bedrooms' },
-      status: { type: 'enum', label: 'Status', options: [{ value: 'sale', label: 'For sale' }, { value: 'sold', label: 'Sold' }, { value: 'let', label: 'To let' }], default: 'sale' },
+      status: {
+        type: 'enum',
+        label: 'Status',
+        options: [
+          { value: 'sale', label: 'For sale' },
+          { value: 'sold', label: 'Sold' },
+          { value: 'let', label: 'To let' }
+        ],
+        default: 'sale'
+      },
       garden: { type: 'boolean', label: 'Garden' },
       agent: { type: 'string', label: 'Agent' },
       listed: { type: 'date', label: 'Listed' },
-      motive: { type: 'enum', label: 'Seller motive', options: [{ value: 'distressed', label: 'Distressed sale' }, { value: 'normal', label: 'Normal' }], default: 'normal' }
+      motive: {
+        type: 'enum',
+        label: 'Seller motive',
+        options: [
+          { value: 'distressed', label: 'Distressed sale' },
+          { value: 'normal', label: 'Normal' }
+        ],
+        default: 'normal'
+      }
     },
-    taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' }, east: { label: 'East Hills' } } } }
+    taxonomies: {
+      region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' }, east: { label: 'East Hills' } } }
+    }
   } as EditOperation);
-  const entry = (id: string, title: string, day: string, values: Record<string, unknown>, region: string[], extra: Record<string, unknown> = {}): EditOperation =>
-    ({ type: 'entry.create', collectionId: 'homes', entryId: id, title, publishedAt: day, draft: false, values, terms: { region }, ...extra }) as EditOperation;
+  const entry = (
+    id: string,
+    title: string,
+    day: string,
+    values: Record<string, unknown>,
+    region: string[],
+    extra: Record<string, unknown> = {}
+  ): EditOperation =>
+    ({
+      type: 'entry.create',
+      collectionId: 'homes',
+      entryId: id,
+      title,
+      publishedAt: day,
+      draft: false,
+      values,
+      terms: { region },
+      ...extra
+    }) as EditOperation;
   const out = run(
     s,
-    entry('en_cliff', 'Cliff Cottage', '2026-01-01', { price: 450000, bedrooms: 2, status: 'sale', garden: true, agent: 'Zoë', listed: '2026-01-05', motive: 'distressed' }, ['north'], { excerpt: 'Sea views from every room.' }),
+    entry(
+      'en_cliff',
+      'Cliff Cottage',
+      '2026-01-01',
+      { price: 450000, bedrooms: 2, status: 'sale', garden: true, agent: 'Zoë', listed: '2026-01-05', motive: 'distressed' },
+      ['north'],
+      { excerpt: 'Sea views from every room.' }
+    ),
     entry('en_harbour', 'Harbour Loft', '2026-02-01', { price: 320000, bedrooms: 1, status: 'sold', agent: 'Ana' }, ['south']),
     entry('en_dune', 'Dune House', '2026-03-01', { price: 780000, bedrooms: 4, garden: true, listed: '2026-03-02' }, ['north', 'south']),
     entry('en_orchard', 'Orchard Farm', '2026-04-01', { bedrooms: 5, status: 'let', garden: false }, []),
     entry('en_quay', 'Quay Flat', '2026-05-01', { price: 0, bedrooms: 0, agent: 'ben' }, ['south']),
     entry('en_cafe', 'Café Corner', '2026-06-01', { price: 610000, bedrooms: 3, status: 'sale' }, ['north']),
-    { type: 'entry.create', collectionId: 'homes', entryId: 'en_draft', title: 'Secret Draft', publishedAt: '2026-07-01', draft: true, values: { price: 1 }, terms: { region: ['north'] } } as EditOperation
+    {
+      type: 'entry.create',
+      collectionId: 'homes',
+      entryId: 'en_draft',
+      title: 'Secret Draft',
+      publishedAt: '2026-07-01',
+      draft: true,
+      values: { price: 1 },
+      terms: { region: ['north'] }
+    } as EditOperation
   );
   return browse ? run(out, { type: 'collection.update', collectionId: 'homes', browse } as EditOperation) : out;
 }
 
-const FULL = { search: true, filters: ['terms.region', 'field.status', 'field.garden', 'field.price', 'field.bedrooms'], sort: ['field.price', 'publishedAt', 'title', 'field.agent', 'field.listed'] };
+const FULL = {
+  search: true,
+  filters: ['terms.region', 'field.status', 'field.garden', 'field.price', 'field.bedrooms'],
+  sort: ['field.price', 'publishedAt', 'title', 'field.agent', 'field.listed']
+};
 
 function refusal(s: ProjectState, op: EditOperation): string {
   try {
@@ -76,12 +144,22 @@ describe('the browse setting', () => {
   it('keeps what the collection offers, each key once, and removes it with null or with nothing in it', () => {
     const s = homes({ search: true, filters: ['field.price', 'terms.region', 'field.price'], sort: [] });
     expect(s.collections.homes.settings.browse).toEqual({ search: true, filters: ['field.price', 'terms.region'] });
-    expect(run(s, { type: 'collection.update', collectionId: 'homes', browse: null } as EditOperation).collections.homes.settings.browse).toBeUndefined();
-    expect(run(s, { type: 'collection.update', collectionId: 'homes', browse: { search: false } } as EditOperation).collections.homes.settings.browse).toBeUndefined();
+    expect(
+      run(s, { type: 'collection.update', collectionId: 'homes', browse: null } as EditOperation).collections.homes.settings.browse
+    ).toBeUndefined();
+    expect(
+      run(s, { type: 'collection.update', collectionId: 'homes', browse: { search: false } } as EditOperation).collections.homes.settings
+        .browse
+    ).toBeUndefined();
     // A setting given replaces the whole of the one it has.
-    expect(run(s, { type: 'collection.update', collectionId: 'homes', browse: { sort: ['title', 'title'] } } as EditOperation).collections.homes.settings.browse).toEqual({ sort: ['title'] });
+    expect(
+      run(s, { type: 'collection.update', collectionId: 'homes', browse: { sort: ['title', 'title'] } } as EditOperation).collections.homes
+        .settings.browse
+    ).toEqual({ sort: ['title'] });
     // A change of something else keeps it.
-    expect(run(s, { type: 'collection.update', collectionId: 'homes', pageSize: 5 } as EditOperation).collections.homes.settings.browse).toEqual({ search: true, filters: ['field.price', 'terms.region'] });
+    expect(
+      run(s, { type: 'collection.update', collectionId: 'homes', pageSize: 5 } as EditOperation).collections.homes.settings.browse
+    ).toEqual({ search: true, filters: ['field.price', 'terms.region'] });
   });
 
   it('is set when the collection is made, against the fields it is made with', () => {
@@ -94,41 +172,92 @@ describe('the browse setting', () => {
     } as EditOperation);
     expect(s.collections.team.settings.browse).toEqual({ search: true, filters: ['field.senior'], sort: ['title'] });
     // A field it is not made with is refused, and so is the collection.
-    expect(() => run(createStarterState('business', 'Coast Realty', false), { type: 'collection.create', collectionId: 'team', fields: { senior: { type: 'boolean', label: 'Senior' } }, browse: { filters: ['field.senior', 'field.age'] } } as EditOperation)).toThrow(/"field.age" is none of those/);
+    expect(() =>
+      run(createStarterState('business', 'Coast Realty', false), {
+        type: 'collection.create',
+        collectionId: 'team',
+        fields: { senior: { type: 'boolean', label: 'Senior' } },
+        browse: { filters: ['field.senior', 'field.age'] }
+      } as EditOperation)
+    ).toThrow(/"field.age" is none of those/);
   });
 
   it('refuses a filter or sort its fields give no control for, naming the field', () => {
     const s = homes();
-    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.agent'] } } as EditOperation)).toMatch(/filter Homes .*“Agent” is none of those/);
-    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.nope'] } } as EditOperation)).toMatch(/"field.nope" is none of those/);
-    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { sort: ['terms.region'] } } as EditOperation)).toMatch(/sort Homes .*“Region” is none of those/);
-    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { sort: ['field.garden'] } } as EditOperation)).toMatch(/“Garden” is none of those/);
+    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.agent'] } } as EditOperation)).toMatch(
+      /filter Homes .*“Agent” is none of those/
+    );
+    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.nope'] } } as EditOperation)).toMatch(
+      /"field.nope" is none of those/
+    );
+    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { sort: ['terms.region'] } } as EditOperation)).toMatch(
+      /sort Homes .*“Region” is none of those/
+    );
+    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { sort: ['field.garden'] } } as EditOperation)).toMatch(
+      /“Garden” is none of those/
+    );
     // Every key is checked, not only the first.
-    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.price', 'field.agent'] } } as EditOperation)).toMatch(/“Agent” is none of those/);
-    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { sort: ['title', 'field.nope'] } } as EditOperation)).toMatch(/sort Homes .*"field.nope" is none of those/);
+    expect(
+      refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.price', 'field.agent'] } } as EditOperation)
+    ).toMatch(/“Agent” is none of those/);
+    expect(
+      refusal(s, { type: 'collection.update', collectionId: 'homes', browse: { sort: ['title', 'field.nope'] } } as EditOperation)
+    ).toMatch(/sort Homes .*"field.nope" is none of those/);
     // Checked against the fields the same change gives it: one it adds can be chosen, one it removes cannot.
     const fields = structuredClone(s.collections.homes.settings.fields);
-    const added = run(s, { type: 'collection.update', collectionId: 'homes', fields: { ...fields, beds: { type: 'number', label: 'Beds' } }, browse: { filters: ['field.beds'] } } as unknown as EditOperation);
+    const added = run(s, {
+      type: 'collection.update',
+      collectionId: 'homes',
+      fields: { ...fields, beds: { type: 'number', label: 'Beds' } },
+      browse: { filters: ['field.beds'] }
+    } as unknown as EditOperation);
     expect(added.collections.homes.settings.browse).toEqual({ filters: ['field.beds'] });
     const { garden: _garden, ...rest } = fields;
-    expect(refusal(s, { type: 'collection.update', collectionId: 'homes', fields: rest, browse: { filters: ['field.garden'] } } as unknown as EditOperation)).toMatch(/"field.garden" is none of those/);
+    expect(
+      refusal(s, {
+        type: 'collection.update',
+        collectionId: 'homes',
+        fields: rest,
+        browse: { filters: ['field.garden'] }
+      } as unknown as EditOperation)
+    ).toMatch(/"field.garden" is none of those/);
   });
 
   it('drops a filter or sort whose field goes or stops giving that control, and the setting with the last of them', () => {
     let s = homes();
     const fields = structuredClone(s.collections.homes.settings.fields);
-    s = run(s, { type: 'collection.update', collectionId: 'homes', fields: { ...fields, size: { type: 'number', label: 'Size' } } } as unknown as EditOperation);
-    s = run(s, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.size', 'terms.region'], sort: ['field.size', 'title'] } } as EditOperation);
+    s = run(s, {
+      type: 'collection.update',
+      collectionId: 'homes',
+      fields: { ...fields, size: { type: 'number', label: 'Size' } }
+    } as unknown as EditOperation);
+    s = run(s, {
+      type: 'collection.update',
+      collectionId: 'homes',
+      browse: { filters: ['field.size', 'terms.region'], sort: ['field.size', 'title'] }
+    } as EditOperation);
     // Size becomes a choice: still a filter (now its options), no longer a sort.
-    const chosen = run(s, { type: 'collection.update', collectionId: 'homes', fields: { ...fields, size: { type: 'enum', label: 'Size', options: [{ value: 'big', label: 'Big' }], default: 'big' } } } as unknown as EditOperation);
+    const chosen = run(s, {
+      type: 'collection.update',
+      collectionId: 'homes',
+      fields: { ...fields, size: { type: 'enum', label: 'Size', options: [{ value: 'big', label: 'Big' }], default: 'big' } }
+    } as unknown as EditOperation);
     expect(chosen.collections.homes.settings.browse).toEqual({ filters: ['field.size', 'terms.region'], sort: ['title'] });
     // The grouping goes: its filter goes with it.
     const ungrouped = run(s, { type: 'collection.update', collectionId: 'homes', taxonomies: {} } as EditOperation);
     expect(ungrouped.collections.homes.settings.browse).toEqual({ filters: ['field.size'], sort: ['field.size', 'title'] });
     // A browse setting given with the change is checked against the fields it makes.
-    const swapped = run(ungrouped, { type: 'collection.update', collectionId: 'homes', fields, browse: { filters: ['field.status'] } } as unknown as EditOperation);
+    const swapped = run(ungrouped, {
+      type: 'collection.update',
+      collectionId: 'homes',
+      fields,
+      browse: { filters: ['field.status'] }
+    } as unknown as EditOperation);
     expect(swapped.collections.homes.settings.browse).toEqual({ filters: ['field.status'] });
-    const none = run(run(ungrouped, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.size'] } } as EditOperation), { type: 'collection.update', collectionId: 'homes', fields } as unknown as EditOperation);
+    const none = run(
+      run(ungrouped, { type: 'collection.update', collectionId: 'homes', browse: { filters: ['field.size'] } } as EditOperation),
+      { type: 'collection.update', collectionId: 'homes', fields } as unknown as EditOperation
+    );
     expect(none.collections.homes.settings.browse).toBeUndefined();
   });
 
@@ -141,7 +270,9 @@ describe('the browse setting', () => {
     expect(collectionsSummary(designed).find((c) => c.id === 'homes')).not.toHaveProperty('browseOff');
     const layout = designed.collections.homes.settings.archiveTemplate!;
     for (const n of Object.values(layout.nodes)) if (n.kind === 'repeat') delete layout.nodes[n.id];
-    expect(collectionsSummary(designed).find((c) => c.id === 'homes')).toMatchObject({ browseOff: "the index's own design has no loop over the page's entries" });
+    expect(collectionsSummary(designed).find((c) => c.id === 'homes')).toMatchObject({
+      browseOff: "the index's own design has no loop over the page's entries"
+    });
     expect(collectionsSummary(homes()).find((c) => c.id === 'homes')).not.toHaveProperty('browse');
   });
 
@@ -149,10 +280,16 @@ describe('the browse setting', () => {
     const s = homes(FULL);
     s.collections.homes.settings.browse = { filters: ['field.agent', 'terms.region'], sort: ['title'] };
     const problems = validateState(s).filter((d) => d.code === 'COLLECTION_INVALID');
-    expect(problems.map((d) => d.message)).toEqual(['The Homes collection: visitors cannot filter by "field.agent", so its index leaves that out.']);
+    expect(problems.map((d) => d.message)).toEqual([
+      'The Homes collection: visitors cannot filter by "field.agent", so its index leaves that out.'
+    ]);
     expect(browseControls(s, 'homes').filters.map((f) => f.key)).toEqual(['terms.region']);
     s.collections.homes.settings.browse = 'yes' as never;
-    expect(validateState(s).filter((d) => d.code === 'COLLECTION_INVALID').map((d) => d.message)).toEqual(['The Homes collection: its visitor browsing is damaged.']);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'COLLECTION_INVALID')
+        .map((d) => d.message)
+    ).toEqual(['The Homes collection: its visitor browsing is damaged.']);
     expect(generateProject(s).has(`${RUNTIME_DIR}/${BROWSE_HELPER_FILE}`)).toBe(false);
   });
 });
@@ -164,7 +301,15 @@ describe('the browse index', () => {
     expect(rows.map((r) => r.id)).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
     const cliff = rows.find((r) => r.id === 'en_cliff')!;
     // A record's card shows its first facts, never its publication date (#1857); a number as the site writes it.
-    expect(cliff).toMatchObject({ route: '/homes/cliff-cottage/', title: 'Cliff Cottage', excerpt: 'Sea views from every room.', date: '', dateLabel: '', byline: '', image: null });
+    expect(cliff).toMatchObject({
+      route: '/homes/cliff-cottage/',
+      title: 'Cliff Cottage',
+      excerpt: 'Sea views from every room.',
+      date: '',
+      dateLabel: '',
+      byline: '',
+      image: null
+    });
     expect(cliff.facts).toEqual([
       { label: 'Price', value: '450,000' },
       { label: 'Bedrooms', value: '2' },
@@ -178,9 +323,24 @@ describe('the browse index', () => {
       { label: 'Bedrooms', value: '0' },
       { label: 'Status', value: 'For sale' }
     ]);
-    expect(cliff.values).toEqual({ 'terms.region': ['north'], 'field.status': ['sale'], 'field.garden': true, 'field.price': 450000, 'field.bedrooms': 2, publishedAt: '2026-01-01', title: 'Cliff Cottage', 'field.agent': 'Zoë', 'field.listed': '2026-01-05' });
+    expect(cliff.values).toEqual({
+      'terms.region': ['north'],
+      'field.status': ['sale'],
+      'field.garden': true,
+      'field.price': 450000,
+      'field.bedrooms': 2,
+      publishedAt: '2026-01-01',
+      title: 'Cliff Cottage',
+      'field.agent': 'Zoë',
+      'field.listed': '2026-01-05'
+    });
     // Defaults read as the entry's own: no status is the default, no garden is no.
-    expect(rows.find((r) => r.id === 'en_dune')!.values).toMatchObject({ 'field.status': ['sale'], 'field.garden': true, 'field.agent': '', 'field.listed': '2026-03-02' });
+    expect(rows.find((r) => r.id === 'en_dune')!.values).toMatchObject({
+      'field.status': ['sale'],
+      'field.garden': true,
+      'field.agent': '',
+      'field.listed': '2026-03-02'
+    });
     expect(rows.find((r) => r.id === 'en_harbour')!.values).toMatchObject({ 'field.garden': false });
     // No price reads as the field's default, zero, which is a price.
     expect(rows.find((r) => r.id === 'en_orchard')!.values['field.price']).toBe(0);
@@ -195,11 +355,30 @@ describe('the browse index', () => {
     expect(records).not.toContain('{#if entry.date || entry.byline}');
     const posts = run(
       createStarterState('business', 'Coast Realty', false),
-      { type: 'collection.create', collectionId: 'posts', fields: { price: { type: 'string', label: 'Price', default: '' } } } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'posts',
+        fields: { price: { type: 'string', label: 'Price', default: '' } }
+      } as EditOperation,
       { type: 'collection.update', collectionId: 'posts', browse: { search: true } } as EditOperation,
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_hello', title: 'Hello', draft: false, publishedAt: '2026-03-01', author: 'Ana', body: ['Hi.'], values: { price: '£5' } } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_hello',
+        title: 'Hello',
+        draft: false,
+        publishedAt: '2026-03-01',
+        author: 'Ana',
+        body: ['Hi.'],
+        values: { price: '£5' }
+      } as EditOperation
     );
-    expect(buildBrowseIndex(posts, 'posts')[0]).toMatchObject({ date: '2026-03-01', dateLabel: expect.stringContaining('2026'), byline: 'Ana', facts: [] });
+    expect(buildBrowseIndex(posts, 'posts')[0]).toMatchObject({
+      date: '2026-03-01',
+      dateLabel: expect.stringContaining('2026'),
+      byline: 'Ana',
+      facts: []
+    });
     const blog = generateProject(posts).get(archiveFile('/blog/'))!;
     expect(blog).toContain('{#if entry.date || entry.byline}');
     expect(blog).not.toContain('entry.facts');
@@ -229,8 +408,25 @@ describe('the browse index', () => {
     const s = homes({ filters: ['field.status', 'terms.region', 'field.price'] });
     const controls = browseControls(s, 'homes');
     expect(controls.filters).toEqual([
-      { key: 'field.status', kind: 'choice', label: 'Status', options: [{ value: 'sale', label: 'For sale' }, { value: 'sold', label: 'Sold' }, { value: 'let', label: 'To let' }] },
-      { key: 'terms.region', kind: 'choice', label: 'Region', options: [{ value: 'north', label: 'North Coast' }, { value: 'south', label: 'South Bay' }] },
+      {
+        key: 'field.status',
+        kind: 'choice',
+        label: 'Status',
+        options: [
+          { value: 'sale', label: 'For sale' },
+          { value: 'sold', label: 'Sold' },
+          { value: 'let', label: 'To let' }
+        ]
+      },
+      {
+        key: 'terms.region',
+        kind: 'choice',
+        label: 'Region',
+        options: [
+          { value: 'north', label: 'North Coast' },
+          { value: 'south', label: 'South Bay' }
+        ]
+      },
       { key: 'field.price', kind: 'range', label: 'Price' }
     ]);
     // A hand edit that leaves no entry a number (nor the field a default that is one).
@@ -249,7 +445,11 @@ describe('the matching code', () => {
     isActive: (c: unknown) => boolean;
     sharedCriteria: (controls: unknown, search: string) => Record<string, unknown>;
     shareSearch: (controls: unknown, criteria: unknown, search: string) => string;
-    sortChoices: (c: unknown, text: Record<string, string>, fill: (t: string, v: Record<string, string>) => string) => Array<{ value: string; label: string }>;
+    sortChoices: (
+      c: unknown,
+      text: Record<string, string>,
+      fill: (t: string, v: Record<string, string>) => string
+    ) => Array<{ value: string; label: string }>;
   };
   async function helper(): Promise<Helper> {
     const dir = mkdtempSync(join(tmpdir(), 'browse-'));
@@ -289,7 +489,13 @@ describe('the matching code', () => {
 
   it('combines filters: any option picked within one, every filter across them', async () => {
     const h = await helper();
-    expect(ids(h, { choices: { 'terms.region': ['north', 'south'] } })).toEqual(['en_cafe', 'en_quay', 'en_dune', 'en_harbour', 'en_cliff']);
+    expect(ids(h, { choices: { 'terms.region': ['north', 'south'] } })).toEqual([
+      'en_cafe',
+      'en_quay',
+      'en_dune',
+      'en_harbour',
+      'en_cliff'
+    ]);
     expect(ids(h, { choices: { 'terms.region': ['south'], 'field.status': ['sale'] } })).toEqual(['en_quay', 'en_dune']);
     expect(ids(h, { yesno: { 'field.garden': 'yes' } })).toEqual(['en_dune', 'en_cliff']);
     expect(ids(h, { yesno: { 'field.garden': 'no' } })).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_harbour']);
@@ -314,9 +520,23 @@ describe('the matching code', () => {
     expect(ids(h, { sort: 'field.listed:desc' })).toEqual(['en_dune', 'en_cliff', 'en_cafe', 'en_quay', 'en_orchard', 'en_harbour']);
     // Spaces alone are no value either, and go last with the blanks.
     const spaced = entries.map((e) => (e.id === 'en_orchard' ? { ...e, values: { ...e.values, 'field.agent': '   ' } } : e));
-    expect(h.browse(spaced, controls, { ...none, sort: 'field.agent:asc' }, 'en').map((e) => e.id)).toEqual(['en_harbour', 'en_quay', 'en_cliff', 'en_cafe', 'en_orchard', 'en_dune']);
+    expect(h.browse(spaced, controls, { ...none, sort: 'field.agent:asc' }, 'en').map((e) => e.id)).toEqual([
+      'en_harbour',
+      'en_quay',
+      'en_cliff',
+      'en_cafe',
+      'en_orchard',
+      'en_dune'
+    ]);
     // A page language the browser cannot sort by sorts as the browser does, and sorting by a number never asks.
-    expect(h.browse(entries, controls, { ...none, sort: 'title:asc' }, 'en_US').map((e) => e.id)).toEqual(['en_cafe', 'en_cliff', 'en_dune', 'en_harbour', 'en_orchard', 'en_quay']);
+    expect(h.browse(entries, controls, { ...none, sort: 'title:asc' }, 'en_US').map((e) => e.id)).toEqual([
+      'en_cafe',
+      'en_cliff',
+      'en_dune',
+      'en_harbour',
+      'en_orchard',
+      'en_quay'
+    ]);
     expect(h.browse(entries, controls, { ...none, sort: 'field.price:desc' }, 'en_US')[0].id).toBe('en_dune');
     // A sort the page does not offer is the index's order.
     expect(ids(h, { sort: 'field.motive:asc' })).toEqual(entries.map((e) => e.id));
@@ -324,15 +544,33 @@ describe('the matching code', () => {
 
   it('reads the view a shared address names as far as the controls offer it, and writes a view into an address (#1895)', async () => {
     const h = await helper();
-    const view = { query: ' north  coast ', choices: { 'terms.region': ['south', 'north'], 'field.status': [] }, yesno: { 'field.garden': 'no' }, min: { 'field.price': '0', 'field.bedrooms': ' ' }, max: { 'field.price': '8.50' }, sort: 'field.price:desc' };
+    const view = {
+      query: ' north  coast ',
+      choices: { 'terms.region': ['south', 'north'], 'field.status': [] },
+      yesno: { 'field.garden': 'no' },
+      min: { 'field.price': '0', 'field.bedrooms': ' ' },
+      max: { 'field.price': '8.50' },
+      sort: 'field.price:desc'
+    };
     const written = h.shareSearch(controls, view, '?ref=mail&browse.terms.region=old&browse.gone=1');
     // Its other parameters stay; the options follow the controls' order; a number is written as one.
-    expect(written).toBe('?ref=mail&browse.q=north++coast&browse.terms.region=north&browse.terms.region=south&browse.field.garden=no&browse.field.price.min=0&browse.field.price.max=8.5&browse.sort=field.price%3Adesc');
-    expect(h.sharedCriteria(controls, written)).toEqual({ query: 'north  coast', choices: { 'terms.region': ['north', 'south'] }, yesno: { 'field.garden': 'no' }, min: { 'field.price': '0' }, max: { 'field.price': '8.5' }, sort: 'field.price:desc' });
+    expect(written).toBe(
+      '?ref=mail&browse.q=north++coast&browse.terms.region=north&browse.terms.region=south&browse.field.garden=no&browse.field.price.min=0&browse.field.price.max=8.5&browse.sort=field.price%3Adesc'
+    );
+    expect(h.sharedCriteria(controls, written)).toEqual({
+      query: 'north  coast',
+      choices: { 'terms.region': ['north', 'south'] },
+      yesno: { 'field.garden': 'no' },
+      min: { 'field.price': '0' },
+      max: { 'field.price': '8.5' },
+      sort: 'field.price:desc'
+    });
     // A view of nothing leaves the address its own, and an address that names nothing is no view.
     expect(h.shareSearch(controls, { ...none, query: '  ' }, '?browse.q=x')).toBe('');
     // The other parameters stay as they were written.
-    expect(h.shareSearch(controls, { ...none, sort: 'title:asc' }, '?ref=a%20b&flag&mark=~')).toBe('?ref=a%20b&flag&mark=~&browse.sort=title%3Aasc');
+    expect(h.shareSearch(controls, { ...none, sort: 'title:asc' }, '?ref=a%20b&flag&mark=~')).toBe(
+      '?ref=a%20b&flag&mark=~&browse.sort=title%3Aasc'
+    );
     expect(h.shareSearch(controls, none, '?ref=a%20b&flag&browse.q=x&mark=~&?browse.q=keep')).toBe('?ref=a%20b&flag&mark=~&?browse.q=keep');
     // Words on several lines are the words on one, as the search box shows them.
     expect(h.sharedCriteria(controls, '?browse.q=north%0D%0Acoast').query).toBe('north coast');
@@ -340,10 +578,17 @@ describe('the matching code', () => {
     expect(h.sharedCriteria(controls, '')).toEqual(none);
     // Whatever the controls do not offer is left out: an option, a filter, a number that is none, a sort.
     expect(
-      h.sharedCriteria(controls, '?browse.terms.region=nowhere&browse.terms.region=north&browse.terms.region=north&browse.field.garden=maybe&browse.field.price.min=lots&browse.field.price.max=Infinity&browse.field.motive=1&browse.sort=field.motive%3Aasc')
+      h.sharedCriteria(
+        controls,
+        '?browse.terms.region=nowhere&browse.terms.region=north&browse.terms.region=north&browse.field.garden=maybe&browse.field.price.min=lots&browse.field.price.max=Infinity&browse.field.motive=1&browse.sort=field.motive%3Aasc'
+      )
     ).toEqual({ ...none, choices: { 'terms.region': ['north'] } });
     // A number written another way is read as the number field shows it, and a reversed range is kept, to be pointed out.
-    expect(h.sharedCriteria(controls, '?browse.field.price.min=0x10&browse.field.price.max=-1e3')).toEqual({ ...none, min: { 'field.price': '16' }, max: { 'field.price': '-1000' } });
+    expect(h.sharedCriteria(controls, '?browse.field.price.min=0x10&browse.field.price.max=-1e3')).toEqual({
+      ...none,
+      min: { 'field.price': '16' },
+      max: { 'field.price': '-1000' }
+    });
     // Without a search box, words are no part of the view.
     const unsearched = { ...controls, search: false };
     expect(h.sharedCriteria(unsearched, '?browse.q=north')).toEqual(none);
@@ -352,7 +597,17 @@ describe('the matching code', () => {
 
   it('names each sort with the field and its direction', async () => {
     const h = await helper();
-    const text = { browseAscending: 'A to Z', browseDescending: 'Z to A', browseLowest: 'Lowest first', browseHighest: 'Highest first', browseOldest: 'Oldest first', browseNewest: 'Newest first', browseSortOption: '{field}: {order}', browseTitle: 'Title', browseDate: 'Date' };
+    const text = {
+      browseAscending: 'A to Z',
+      browseDescending: 'Z to A',
+      browseLowest: 'Lowest first',
+      browseHighest: 'Highest first',
+      browseOldest: 'Oldest first',
+      browseNewest: 'Newest first',
+      browseSortOption: '{field}: {order}',
+      browseTitle: 'Title',
+      browseDate: 'Date'
+    };
     const fill = (t: string, v: Record<string, string>) => t.replace(/\{(\w+)\}/g, (m, k: string) => v[k] ?? m);
     expect(h.sortChoices(controls, text, fill).map((o) => o.label)).toEqual([
       'Price: Lowest first',
@@ -370,7 +625,8 @@ describe('the matching code', () => {
 });
 
 describe('the index page', () => {
-  const svelteWarnings = (source: string, filename: string) => compile(source, { filename, generate: 'client', runes: true }).warnings.map((w) => `${w.code}: ${w.message}`);
+  const svelteWarnings = (source: string, filename: string) =>
+    compile(source, { filename, generate: 'client', runes: true }).warnings.map((w) => `${w.code}: ${w.message}`);
 
   it('gives the first page of the index the controls, over its own cards and page links, and writes what they load', () => {
     const files = generateProject(publishedState(homes(FULL)));
@@ -418,20 +674,43 @@ describe('the index page', () => {
       expect(svelteWarnings(other, `src/routes${later}+page.svelte`), later).toEqual([]);
     }
     // Nothing the site ships names the Builder's own code.
-    for (const f of [page, index, files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)!, browseJs()]) expect(f).not.toMatch(/@shared|@generator|siteorigin\/cache/);
+    for (const f of [page, index, files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)!, browseJs()])
+      expect(f).not.toMatch(/@shared|@generator|siteorigin\/cache/);
   });
 
   it("keeps every term's archive pages without the index's controls: a category's, a tag's and another grouping's", () => {
     let s = run(homes(FULL), {
       type: 'collection.update',
       collectionId: 'homes',
-      taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' }, east: { label: 'East Hills' } } }, categories: { label: 'Categories', terms: { coastal: { label: 'Coastal' } } }, tags: { label: 'Tags', terms: { views: { label: 'Views' } } } }
+      taxonomies: {
+        region: {
+          label: 'Region',
+          terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' }, east: { label: 'East Hills' } }
+        },
+        categories: { label: 'Categories', terms: { coastal: { label: 'Coastal' } } },
+        tags: { label: 'Tags', terms: { views: { label: 'Views' } } }
+      }
     } as EditOperation);
-    for (const entryId of ['en_cliff', 'en_harbour', 'en_dune']) s = run(s, { type: 'entry.update', collectionId: 'homes', entryId, terms: { categories: ['coastal'], tags: ['views'] } } as EditOperation);
+    for (const entryId of ['en_cliff', 'en_harbour', 'en_dune'])
+      s = run(s, {
+        type: 'entry.update',
+        collectionId: 'homes',
+        entryId,
+        terms: { categories: ['coastal'], tags: ['views'] }
+      } as EditOperation);
     const published = publishedState(s);
     const files = generateProject(published);
     const terms = archivePages(published).filter((p) => p.collectionId === 'homes' && p.term);
-    expect(terms.map((p) => `${p.term!.taxonomy}:${p.page}`).sort()).toEqual(['categories:1', 'categories:2', 'region:1', 'region:1', 'region:2', 'region:2', 'tags:1', 'tags:2']);
+    expect(terms.map((p) => `${p.term!.taxonomy}:${p.page}`).sort()).toEqual([
+      'categories:1',
+      'categories:2',
+      'region:1',
+      'region:1',
+      'region:2',
+      'region:2',
+      'tags:1',
+      'tags:2'
+    ]);
     for (const p of terms) expect(files.get(archiveFile(p.route)), p.route).not.toContain('SoBrowse');
     expect(files.get(archiveFile('/homes/page/2/'))).toContain('<SoBrowse ');
   });
@@ -453,7 +732,9 @@ describe('the index page', () => {
   it('has no controls and no browse files without the setting, or with a design of its own that lists no page entries', () => {
     const plain = generateProject(homes());
     expect(plain.get(archiveFile('/homes/'))).not.toContain('SoBrowse');
-    expect([...plain.keys()].some((f) => f.includes('collection-browse') || f.includes(BROWSE_COMPONENT_FILE) || f.includes('/collections/'))).toBe(false);
+    expect(
+      [...plain.keys()].some((f) => f.includes('collection-browse') || f.includes(BROWSE_COMPONENT_FILE) || f.includes('/collections/'))
+    ).toBe(false);
     const designed = run(homes(FULL), { type: 'collection.update', collectionId: 'homes', archiveTemplate: 'start' } as EditOperation);
     const layout = designed.collections.homes.settings.archiveTemplate!;
     const loop = Object.values(layout.nodes).find((n) => n.kind === 'repeat')!;
@@ -470,11 +751,50 @@ describe('a structured collection with a reference and facts on its cards (#2228
   function workshops(browse: Record<string, unknown>): ProjectState {
     const s = run(
       createStarterState('business', 'Clay Studio', false),
-      { type: 'collection.create', collectionId: 'instructors', name: 'Instructors', kind: 'structured', pages: { detail: false, archive: false }, fields: {} } as EditOperation,
-      { type: 'entry.create', collectionId: 'instructors', entryId: 'en_meiling', title: 'Mei-Ling Zhou', publishedAt: '2026-01-01', draft: false, values: {} } as EditOperation,
-      { type: 'entry.create', collectionId: 'instructors', entryId: 'en_tomr', title: 'Tom Reyes', publishedAt: '2026-01-02', draft: false, values: {} } as EditOperation,
-      { type: 'entry.create', collectionId: 'instructors', entryId: 'en_anas', title: 'Ana Silva', publishedAt: '2026-01-03', draft: false, values: {} } as EditOperation,
-      { type: 'entry.create', collectionId: 'instructors', entryId: 'en_zeddraft', title: 'Zed Draft', publishedAt: '2026-01-04', draft: true, values: {} } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'instructors',
+        name: 'Instructors',
+        kind: 'structured',
+        pages: { detail: false, archive: false },
+        fields: {}
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'instructors',
+        entryId: 'en_meiling',
+        title: 'Mei-Ling Zhou',
+        publishedAt: '2026-01-01',
+        draft: false,
+        values: {}
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'instructors',
+        entryId: 'en_tomr',
+        title: 'Tom Reyes',
+        publishedAt: '2026-01-02',
+        draft: false,
+        values: {}
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'instructors',
+        entryId: 'en_anas',
+        title: 'Ana Silva',
+        publishedAt: '2026-01-03',
+        draft: false,
+        values: {}
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'instructors',
+        entryId: 'en_zeddraft',
+        title: 'Zed Draft',
+        publishedAt: '2026-01-04',
+        draft: true,
+        values: {}
+      } as EditOperation,
       {
         type: 'collection.create',
         collectionId: 'workshops',
@@ -501,7 +821,11 @@ describe('a structured collection with a reference and facts on its cards (#2228
   }
 
   it('shows and finds by only the facts the collection chose for its cards (#2165)', () => {
-    const s = run(workshops({ search: true }), { type: 'collection.update', collectionId: 'workshops', cardFields: ['glaze'] } as EditOperation);
+    const s = run(workshops({ search: true }), {
+      type: 'collection.update',
+      collectionId: 'workshops',
+      cardFields: ['glaze']
+    } as EditOperation);
     const bowls = buildBrowseIndex(publishedState(s), 'workshops').find((r) => r.id === 'en_bowls')!;
     expect(bowls.facts).toEqual([{ label: 'Glaze', value: 'Celadon' }]);
     expect(bowls.text).toContain('Celadon');
@@ -518,8 +842,24 @@ describe('a structured collection with a reference and facts on its cards (#2228
     expect(validateState(s).filter((p) => /brows/i.test(p.message))).toEqual([]);
     // Only the published entries some workshop names, by title in title order: never the draft, though one names it.
     expect(browseControls(s, 'workshops').filters).toEqual([
-      { key: 'field.instructor', kind: 'choice', label: 'Instructor', options: [{ value: 'en_meiling', label: 'Mei-Ling Zhou' }, { value: 'en_tomr', label: 'Tom Reyes' }] },
-      { key: 'field.assistants', kind: 'choice', label: 'Assistants', options: [{ value: 'en_anas', label: 'Ana Silva' }, { value: 'en_tomr', label: 'Tom Reyes' }] }
+      {
+        key: 'field.instructor',
+        kind: 'choice',
+        label: 'Instructor',
+        options: [
+          { value: 'en_meiling', label: 'Mei-Ling Zhou' },
+          { value: 'en_tomr', label: 'Tom Reyes' }
+        ]
+      },
+      {
+        key: 'field.assistants',
+        kind: 'choice',
+        label: 'Assistants',
+        options: [
+          { value: 'en_anas', label: 'Ana Silva' },
+          { value: 'en_tomr', label: 'Tom Reyes' }
+        ]
+      }
     ]);
     // As the website has it, with the draft gone.
     const rows = buildBrowseIndex(publishedState(s), 'workshops');
@@ -552,7 +892,10 @@ describe('a structured collection with a reference and facts on its cards (#2228
       const s = workshops({ filters: ['field.assistants'] });
       s.site.language = language;
       expect(() => generateProject(s)).not.toThrow();
-      expect(browseControls(s, 'workshops').filters[0]).toMatchObject({ key: 'field.assistants', options: [{ label: 'Ana Silva' }, { label: 'Tom Reyes' }] });
+      expect(browseControls(s, 'workshops').filters[0]).toMatchObject({
+        key: 'field.assistants',
+        options: [{ label: 'Ana Silva' }, { label: 'Tom Reyes' }]
+      });
     }
   });
 
@@ -561,7 +904,10 @@ describe('a structured collection with a reference and facts on its cards (#2228
     const fields = s.collections.homes.settings.fields;
     (fields.status as { options: Array<{ value: string; label: string }> }).options.push({ value: '', label: 'Unlisted' });
     s.collections.homes.entries.en_quay.values.status = '';
-    expect(browseControls(s, 'homes').filters[0]).toMatchObject({ key: 'field.status', options: expect.arrayContaining([{ value: '', label: 'Unlisted' }]) });
+    expect(browseControls(s, 'homes').filters[0]).toMatchObject({
+      key: 'field.status',
+      options: expect.arrayContaining([{ value: '', label: 'Unlisted' }])
+    });
     expect(buildBrowseIndex(s, 'homes').find((r) => r.id === 'en_quay')!.values['field.status']).toEqual(['']);
   });
 
@@ -570,10 +916,13 @@ describe('a structured collection with a reference and facts on its cards (#2228
     const dir = mkdtempSync(join(tmpdir(), 'browse-'));
     try {
       writeFileSync(join(dir, 'collection-browse.mjs'), browseJs());
-      const h = (await import(/* @vite-ignore */ pathToFileURL(join(dir, 'collection-browse.mjs')).href)) as { browse: (e: unknown[], c: unknown, q: unknown, l: string) => Array<{ id: string }> };
+      const h = (await import(/* @vite-ignore */ pathToFileURL(join(dir, 'collection-browse.mjs')).href)) as {
+        browse: (e: unknown[], c: unknown, q: unknown, l: string) => Array<{ id: string }>;
+      };
       const entries = buildBrowseIndex(s, 'workshops');
       const controls = browseControls(s, 'workshops');
-      const ids = (c: Record<string, unknown>) => h.browse(entries, controls, { query: '', choices: {}, yesno: {}, min: {}, max: {}, sort: '', ...c }, 'en').map((e) => e.id);
+      const ids = (c: Record<string, unknown>) =>
+        h.browse(entries, controls, { query: '', choices: {}, yesno: {}, min: {}, max: {}, sort: '', ...c }, 'en').map((e) => e.id);
       expect(ids({ query: 'Mei-Ling' })).toEqual(['en_vases', 'en_bowls']);
       expect(ids({ query: 'tenmoku' })).toEqual(['en_mugs']);
       expect(ids({ choices: { 'field.instructor': ['en_tomr'] } })).toEqual(['en_mugs']);
@@ -584,7 +933,8 @@ describe('a structured collection with a reference and facts on its cards (#2228
   });
 
   it('orders ready-made and custom archive browse indexes by entryOrder when set, and by date when unset (#2835)', () => {
-    const parseModule = (source: string) => JSON.parse(source.slice(source.indexOf('['), source.lastIndexOf(']') + 1)) as Array<{ id: string; loops?: unknown[] }>;
+    const parseModule = (source: string) =>
+      JSON.parse(source.slice(source.indexOf('['), source.lastIndexOf(']') + 1)) as Array<{ id: string; loops?: unknown[] }>;
     const chrono = ['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff'];
     const base = homes(FULL);
     // Without entryOrder: newest first by publishedAt.

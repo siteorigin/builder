@@ -14,7 +14,13 @@ import { toolsRun } from '../../src/main/runtime/project-tools';
 const links = vi.hoisted(() => ({ allowed: 0 }));
 vi.mock('../../src/runtime/windows-links', async (real) => {
   const mod = await real<typeof import('../../src/runtime/windows-links')>();
-  return { ...mod, allowLinksWithoutPrivilege: (...a: Parameters<typeof mod.allowLinksWithoutPrivilege>) => (links.allowed++, mod.allowLinksWithoutPrivilege(...a)) };
+  return {
+    ...mod,
+    allowLinksWithoutPrivilege: (...a: Parameters<typeof mod.allowLinksWithoutPrivilege>) => (
+      links.allowed++,
+      mod.allowLinksWithoutPrivilege(...a)
+    )
+  };
 });
 
 const dirs: string[] = [];

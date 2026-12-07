@@ -1,7 +1,45 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
-import type { AiEvent, AppSettings, BackupPasswordAsk, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, ContentImportTarget, Conversation, FormRoutingPrompt, ImportReviewRow, ImportSiteChoice, LiveHostState, LivePresence, LocalWorkspaceState, PostImportKind, PostImportPreview, PostReadProgress, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RetrySaveResult, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
+import type {
+  AiEvent,
+  AppSettings,
+  BackupPasswordAsk,
+  SiteSettingsGroup,
+  EditorOpening,
+  BuilderApi,
+  DamagedProject,
+  ChatContext,
+  ChatCopiedComponent,
+  ChatEditScope,
+  ChatMessage,
+  ChatMode,
+  ContentImportTarget,
+  Conversation,
+  FormRoutingPrompt,
+  ImportReviewRow,
+  ImportSiteChoice,
+  LiveHostState,
+  LivePresence,
+  LocalWorkspaceState,
+  PostImportKind,
+  PostImportPreview,
+  PostReadProgress,
+  PackRefusal,
+  ProjectSnapshot,
+  ProviderId,
+  ProviderStatus,
+  SavedLayout,
+  SettingsPatch,
+  RemoteAi,
+  RemotePresence,
+  RemoteState,
+  RetrySaveResult,
+  RunStatus,
+  RuntimeState,
+  SavedAltReview,
+  SourceSettingsDraft
+} from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
@@ -11,18 +49,61 @@ import { refKey, type ElementRef, type OwnerRef, type ProjectState, type StyleSc
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
-import { activeWorkspace, canvasCovered, panelAfter, panelAfterSeo, rememberPanelBefore, workspaceFor, type CentreWorkspace, type Workspace } from './lib/workspace';
+import {
+  activeWorkspace,
+  canvasCovered,
+  panelAfter,
+  panelAfterSeo,
+  rememberPanelBefore,
+  workspaceFor,
+  type CentreWorkspace,
+  type Workspace
+} from './lib/workspace';
 import { renameLabels, type RenameLabel } from './lib/page-navigation';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
-import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
+import {
+  attachImage,
+  chatStatePatch,
+  draftFor,
+  keepAnswer,
+  imagesFor,
+  withDraft,
+  type ChatDrafts,
+  type ChatImages,
+  type ChatTextFiles
+} from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
 import type { ChatModel } from './lib/chatModel';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
-import { draftCount, HELD_DRAFT, refusedDraftCount, refusedDraftNote, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
+import {
+  draftCount,
+  HELD_DRAFT,
+  refusedDraftCount,
+  refusedDraftNote,
+  registerUnsent,
+  sendTyped,
+  setDraft,
+  trackApply,
+  type ApplyOutcome,
+  type UnsentText
+} from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, tableStep, typedText, whereOf } from '@shared/held';
+import {
+  checkHeld,
+  fieldKey,
+  placeOf,
+  publisherOnlyChange,
+  readFields,
+  sameValue,
+  savedRowName,
+  shownField,
+  tableRowNameEdit,
+  tableStep,
+  typedText,
+  whereOf
+} from '@shared/held';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -80,7 +161,9 @@ export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t)
  * the defaults). The project's arrival sets them (App openSnapshot), and so does a click on its recent card, from the
  * same saved state, so the outline shown between is drawn where the editor will draw (#1758).
  */
-export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiOpen: boolean; viewport: number; zoom: Zoom } => ({
+export const restoreLayout = (
+  saved: SavedLayout
+): { leftTab: LeftTab; leftWidth: number; rightWidth: number; aiOpen: boolean; viewport: number; zoom: Zoom } => ({
   // A sidebar that was closed, or a view this version does not have (a hand-edited file), opens on Pages.
   leftTab: LEFT_TABS.find((t) => t === saved.leftTab) ?? 'pages',
   // Every project opens with its own panel widths (or the defaults), never the last project's: the right side's one
@@ -101,7 +184,77 @@ export interface NotesFocusRequest {
   opening: string;
   target: NotesFocusTarget;
 }
-export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' | 'ai-features' } | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'rebuild-component'; definitionId: string; workspaceKey?: string; /** The change asked for before, put back (Edit and try again). */ change?: string; /** The placement it was asked from, which Switch placements starts with (#3479). */ placement?: { owner: OwnerRef; nodeId: string } } | { kind: 'switch-placements'; /** The theme component whose placements switch. */ from: string; /** The design of the author's own they switch to: the first when not named. */ to?: string; /** The placement the author started from, chosen when the dialog opens. */ start?: { owner: OwnerRef; nodeId: string }; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component'; /** Asked to build one with the AI (the Components tab, #3469): Build with AI is its main action. */ build?: true; /** The name it opens with: what was searched for when nothing matched. */ name?: string } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' | 'updates' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'import'; id: number; opening: string; target: ContentImportTarget; /** What asked for Import, which focus goes back to. */ opener?: HTMLElement | null; /** A backup it opens asking the password of (#3709): Welcome's, read before Import was open. */ password?: BackupPasswordAsk } | { kind: 'import-site'; id: number; opening: string; choice: ImportSiteChoice; /** Where Import was opened, which the site's review imports into (#3710). */ target: ContentImportTarget; /** What opened Import, which focus goes back to. */ opener?: HTMLElement | null } | { kind: 'post-import'; opening: string; preview: PostImportPreview; /** Where Import was opened, which its Import… action opens again (#3695). */ target?: ContentImportTarget; /** What opened Import, which focus goes back to. */ opener?: HTMLElement | null } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable; opener?: HTMLElement | null } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
+export type Modal =
+  | null
+  | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' | 'ai-features' }
+  | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus }
+  | { kind: 'source'; definitionId: string }
+  | { kind: 'code-workspace'; file?: string }
+  | { kind: 'page-source'; pageId: string }
+  | { kind: 'cmdk' }
+  | { kind: 'find'; query?: string; sample?: SampleContactKind }
+  | { kind: 'create-component'; ref: ElementRef }
+  | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string }
+  | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string }
+  | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string }
+  | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string }
+  | { kind: 'rename-component'; definitionId: string }
+  | { kind: 'rename-saved'; id: string; digest: string; name: string }
+  | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string }
+  | {
+      kind: 'rebuild-component';
+      definitionId: string;
+      workspaceKey?: string;
+      /** The change asked for before, put back (Edit and try again). */ change?: string;
+      /** The placement it was asked from, which Switch placements starts with (#3479). */ placement?: { owner: OwnerRef; nodeId: string };
+    }
+  | {
+      kind: 'switch-placements';
+      /** The theme component whose placements switch. */ from: string;
+      /** The design of the author's own they switch to: the first when not named. */ to?: string;
+      /** The placement the author started from, chosen when the dialog opens. */ start?: { owner: OwnerRef; nodeId: string };
+      workspaceKey?: string;
+    }
+  | { kind: 'delete-page'; pageId: string }
+  | { kind: 'set-home'; pageId: string }
+  | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string }
+  | { kind: 'new-code' }
+  | {
+      kind: 'new-component';
+      /** Asked to build one with the AI (the Components tab, #3469): Build with AI is its main action. */ build?: true;
+      /** The name it opens with: what was searched for when nothing matched. */ name?: string;
+    }
+  | { kind: 'edit-definition'; ref: ElementRef }
+  | { kind: 'health'; section?: 'seo' | 'samples' | 'updates' }
+  | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
+  | {
+      kind: 'import';
+      id: number;
+      opening: string;
+      target: ContentImportTarget;
+      /** What asked for Import, which focus goes back to. */ opener?: HTMLElement | null;
+      /** A backup it opens asking the password of (#3709): Welcome's, read before Import was open. */ password?: BackupPasswordAsk;
+    }
+  | {
+      kind: 'import-site';
+      id: number;
+      opening: string;
+      choice: ImportSiteChoice;
+      /** Where Import was opened, which the site's review imports into (#3710). */ target: ContentImportTarget;
+      /** What opened Import, which focus goes back to. */ opener?: HTMLElement | null;
+    }
+  | {
+      kind: 'post-import';
+      opening: string;
+      preview: PostImportPreview;
+      /** Where Import was opened, which its Import… action opens again (#3695). */ target?: ContentImportTarget;
+      /** What opened Import, which focus goes back to. */ opener?: HTMLElement | null;
+    }
+  | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft }
+  | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable; opener?: HTMLElement | null }
+  | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string }
+  | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string }
+  | { kind: 'handover'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
 export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
@@ -254,7 +407,15 @@ export interface Toast {
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
    *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to; `live`
    *  marks an Update live site (#3068), offered only while the store holds it (lib/publish-changes.ts takes it down). */
-  action?: { label: string; run: () => void; undoes?: UndoTarget; stops?: string; opening?: string; copies?: { label: string; text: string }; live?: true };
+  action?: {
+    label: string;
+    run: () => void;
+    undoes?: UndoTarget;
+    stops?: string;
+    opening?: string;
+    copies?: { label: string; text: string };
+    live?: true;
+  };
 }
 
 /** A refusal's details when it has already been explained some other way (a live session's ending kept the text, with
@@ -283,7 +444,15 @@ export interface UndoTarget {
  * and the page and selection it was then, with the names they had, so the draft can still say what it is about once
  * they are gone.
  */
-export type RemoteAiPin = { scope: LiveAiContext['scope']; pageId: string | null; selection: string | null; label: string | null; pageTitle: string | null; where: string | null; shell: boolean };
+export type RemoteAiPin = {
+  scope: LiveAiContext['scope'];
+  pageId: string | null;
+  selection: string | null;
+  label: string | null;
+  pageTitle: string | null;
+  where: string | null;
+  shell: boolean;
+};
 
 /** The request to the host's AI being written in one join (#1841): its words, what they are about, and Edit or Ask. */
 export interface RemoteAiDraft {
@@ -422,7 +591,13 @@ export interface State {
    */
   /** `compare`: a design of the author's own made from it (#3478), shown beside it. */
   /** `start`: the placement Make it my own was asked from, which Switch placements chooses first (#3479). */
-  componentPreview: { opening: string; id: string; variants?: Record<string, string>; compare?: string; start?: { owner: OwnerRef; nodeId: string } } | null;
+  componentPreview: {
+    opening: string;
+    id: string;
+    variants?: Record<string, string>;
+    compare?: string;
+    start?: { owner: OwnerRef; nodeId: string };
+  } | null;
   viewport: number;
   /**
    * The palette the canvas previews on a site with a dark one: the one this computer's setting would show a visitor
@@ -717,7 +892,10 @@ export interface State {
    * (`dir` and `projectId`, as the app's clipboard names it), opened again or not, and one that `travels` (#3475) in
    * any other project too.
    */
-  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1; travels: boolean } | null;
+  copyNote:
+    | { kind: 'element'; opening: string; label: string; count: number }
+    | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1; travels: boolean }
+    | null;
   setState: (p: Partial<State>) => void;
 }
 
@@ -769,7 +947,11 @@ const oneView = (p: Partial<State>): Partial<State> => {
   if (!(('pageId' in p && p.pageId !== s.pageId) || p.definitionMode)) return p;
   // What was selected in the layout goes with it: nothing is ever acted on that the canvas no longer shows.
   const selection = 'selection' in p ? p.selection : s.selection;
-  return { ...p, templateMode: null, ...(selection?.owner.kind === 'template' || selection?.owner.kind === 'archive' ? { selection: null } : {}) };
+  return {
+    ...p,
+    templateMode: null,
+    ...(selection?.owner.kind === 'template' || selection?.owner.kind === 'archive' ? { selection: null } : {})
+  };
 };
 
 const live = create<State>((set) => ({
@@ -937,8 +1119,17 @@ export interface OverlayState {
   empty: FrameEmptyArea | null;
 }
 /** What the page measures besides its outlines, as it is before the page says anything. */
-export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty'> = { spacing: null, slots: [], marks: {}, empty: null };
-const overlay = create<OverlayState>(() => ({ hover: null, rects: { selected: [], hovered: [], revealed: [], headers: [] }, ...NO_MEASURES }));
+export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty'> = {
+  spacing: null,
+  slots: [],
+  marks: {},
+  empty: null
+};
+const overlay = create<OverlayState>(() => ({
+  hover: null,
+  rects: { selected: [], hovered: [], revealed: [], headers: [] },
+  ...NO_MEASURES
+}));
 export const getOverlay = overlay.getState;
 export const setOverlay = (p: Partial<OverlayState>) => overlay.setState(p);
 /** The shape of the selection's first box on the canvas (its width over its height), or null with none to measure: what
@@ -971,7 +1162,8 @@ export function useOverlay<T>(selector: (s: OverlayState) => T): T {
   return useStoreOf(useContext(StoreViewContext)?.overlay ?? overlay, perfOn ? perfSelector(selector) : selector);
 }
 // Each change of the editor's state, for the performance harness (scripts/perf/README.md, the `canvas` scenario).
-if (perfOn) for (const store of [live, overlay] as Array<Pick<StoreApi<unknown>, 'subscribe'>>) store.subscribe(() => perfCount('store.updates'));
+if (perfOn)
+  for (const store of [live, overlay] as Array<Pick<StoreApi<unknown>, 'subscribe'>>) store.subscribe(() => perfCount('store.updates'));
 
 /**
  * The editor's store. As a hook, it is read through the view of the panel the component is in (StoreViewContext);
@@ -981,7 +1173,11 @@ if (perfOn) for (const store of [live, overlay] as Array<Pick<StoreApi<unknown>,
 export const useStore = Object.assign(useStoreView, {
   getState: live.getState,
   // A write straight to the store keeps the workspace in step with the sidebar's list as setState does.
-  setState: ((partial, replace) => live.setState(typeof partial === 'function' ? (st: State) => withWorkspace(partial(st)) : withWorkspace(partial), replace as false)) as typeof live.setState,
+  setState: ((partial, replace) =>
+    live.setState(
+      typeof partial === 'function' ? (st: State) => withWorkspace(partial(st)) : withWorkspace(partial),
+      replace as false
+    )) as typeof live.setState,
   subscribe: live.subscribe,
   getInitialState: live.getInitialState
 });
@@ -1045,16 +1241,25 @@ export interface ShownRun {
  * thread, which shows (and stops, and answers) it there. Whether a request holds the app is `runStatus`, whichever
  * thread it is in.
  */
-export const shownRun = (s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId'>): ShownRun | null =>
-  s.runStatus && s.activeRunId && s.conversation && s.runConversationId === s.conversation.id ? { runId: s.activeRunId, status: s.runStatus, mode: s.runMode ?? 'edit' } : null;
+export const shownRun = (
+  s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId'>
+): ShownRun | null =>
+  s.runStatus && s.activeRunId && s.conversation && s.runConversationId === s.conversation.id
+    ? { runId: s.activeRunId, status: s.runStatus, mode: s.runMode ?? 'edit' }
+    : null;
 
 /**
  * The question the AI waits on is on screen: the dock shows the Chat tab, on the thread that asked. The canvas's notice
  * ("The AI has a question for you", Answer in chat) then has nothing to point at, and leaves.
  */
-export const questionShownInChat = (s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'aiOpen'>): boolean =>
+export const questionShownInChat = (
+  s: Pick<State, 'conversation' | 'runStatus' | 'activeRunId' | 'runMode' | 'runConversationId' | 'aiOpen'>
+): boolean =>
   // The status can arrive before the question's message does: until the card exists, the notice stays.
-  s.runStatus === 'awaiting-input' && s.aiOpen && shownRun(s) !== null && waitingQuestion(s.conversation, s.activeRunId, s.runStatus) !== null;
+  s.runStatus === 'awaiting-input' &&
+  s.aiOpen &&
+  shownRun(s) !== null &&
+  waitingQuestion(s.conversation, s.activeRunId, s.runStatus) !== null;
 
 /** What the Inspector shows its fields for, as it keys them: the selection in the component edited, or with nothing
  *  selected the page, the component or the layout. */
@@ -1097,7 +1302,11 @@ export function whenThemesReady(): Promise<void> {
 
 /** Send an edit to the main process; while timing marks are on, the moment it leaves is marked (src/shared/perf.ts). */
 /** Send an edit; `typed` is what the author typed for it, when it was typed (see sendTyped). */
-function sendEdit(batch: Parameters<BuilderApi['project']['apply']>[0], opts: Parameters<BuilderApi['project']['apply']>[1], typed?: string | null): ReturnType<BuilderApi['project']['apply']> {
+function sendEdit(
+  batch: Parameters<BuilderApi['project']['apply']>[0],
+  opts: Parameters<BuilderApi['project']['apply']>[1],
+  typed?: string | null
+): ReturnType<BuilderApi['project']['apply']> {
   // A colour picked before this edit was made reaches the project before it (lib/pick-gate).
   sendPicksAhead();
   if (perfOn) perfMark('edit.requested', { operations: batch.operations.length, revision: getState().snapshot?.revision ?? null });
@@ -1169,11 +1378,22 @@ type DockAsideState = Pick<State, 'workspace' | 'postView' | 'mode' | 'post' | '
  * A project opening (`fresh`) starts from its own dock, whatever the last one held.
  * Pure, for the tests: `compact` is whether the window holds one side panel.
  */
-export function dockStepsAside(before: DockAsideState, p: Partial<State>, o: { fresh: boolean; layout: boolean; compact: boolean }): Partial<State> {
+export function dockStepsAside(
+  before: DockAsideState,
+  p: Partial<State>,
+  o: { fresh: boolean; layout: boolean; compact: boolean }
+): Partial<State> {
   // Most updates touch neither what the workspace is nor the dock.
   if (!o.fresh && !('workspace' in p || 'postView' in p || 'mode' in p || 'post' in p || 'dockOpen' in p)) return p;
   const at = <K extends keyof DockAsideState>(k: K): DockAsideState[K] => (k in p ? (p as DockAsideState)[k] : before[k]);
-  const after = { workspace: at('workspace'), postView: at('postView'), mode: at('mode'), post: at('post'), dockOpen: at('dockOpen'), aiOpen: at('aiOpen') };
+  const after = {
+    workspace: at('workspace'),
+    postView: at('postView'),
+    mode: at('mode'),
+    post: at('post'),
+    dockOpen: at('dockOpen'),
+    aiOpen: at('aiOpen')
+  };
   const was = !o.fresh && coversCanvas(before);
   const now = coversCanvas(after);
   const asked = 'dockOpen' in p && !o.fresh && !o.layout;
@@ -1232,7 +1452,8 @@ export const setState = (p: Partial<State>) => {
   if (before.focusWriting && !('focusWriting' in p) && !layoutDriven && asksForPanel(p)) p = { ...p, focusWriting: null };
   p = withWorkspace(p);
   // Content left: the way back to where a jump to it began, and what that jump asked of its list, go with it (#3018).
-  if ('workspace' in p && p.workspace !== 'posts' && (before.contentReturn || before.contentRequest) && !('contentReturn' in p)) p = { ...p, contentReturn: null, contentRequest: null };
+  if ('workspace' in p && p.workspace !== 'posts' && (before.contentReturn || before.contentRequest) && !('contentReturn' in p))
+    p = { ...p, contentReturn: null, contentRequest: null };
   const win = typeof window !== 'undefined';
   p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, compact: win && compactSidePanels(window.innerWidth) });
   const one = oneRightPanel(before, p);
@@ -1255,9 +1476,19 @@ export const setState = (p: Partial<State>) => {
 
   // The panel showing as the SEO view or Site settings opens is where leaving it goes back to: the list of a workspace
   // whose list was hidden, Pages for a hidden sidebar, or a project just opened with the view showing.
-  if ((p.workspace === 'seo' || p.workspace === 'site') && (before.workspace !== p.workspace || 'screen' in p)) rememberPanelBefore(p.workspace, 'screen' in p ? 'pages' : (before.leftTab ?? before.workspace ?? 'pages'));
+  if ((p.workspace === 'seo' || p.workspace === 'site') && (before.workspace !== p.workspace || 'screen' in p))
+    rememberPanelBefore(p.workspace, 'screen' in p ? 'pages' : (before.leftTab ?? before.workspace ?? 'pages'));
   // A theme component shown from the Components tab goes as the tab closes or the project changes (#3470).
-  if (before.componentPreview && !('componentPreview' in p) && previewLetGo(before.componentPreview, 'leftTab' in p ? p.leftTab : before.leftTab, 'snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey)) p = { ...p, componentPreview: null };
+  if (
+    before.componentPreview &&
+    !('componentPreview' in p) &&
+    previewLetGo(
+      before.componentPreview,
+      'leftTab' in p ? p.leftTab : before.leftTab,
+      'snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey
+    )
+  )
+    p = { ...p, componentPreview: null };
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
@@ -1269,7 +1500,8 @@ export const setState = (p: Partial<State>) => {
 };
 
 /** Whether a theme component shown from the Components tab is let go of: its tab is not the one open, or its project is not. */
-export const previewLetGo = (preview: { opening: string }, leftTab: LeftTab | null | undefined, opening: string | undefined): boolean => leftTab !== 'components' || opening !== preview.opening;
+export const previewLetGo = (preview: { opening: string }, leftTab: LeftTab | null | undefined, opening: string | undefined): boolean =>
+  leftTab !== 'components' || opening !== preview.opening;
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
 export function leaveSeoView() {
@@ -1285,7 +1517,9 @@ export function leaveSiteSettings() {
 
 /** What is selected on the canvas, by identity: the element, or the layers selected together, whichever of them leads. */
 export const canvasTarget = (selection: ElementRef, layerSet: LayerSet | null): string =>
-  layerSet && layerSet.ids.length > 1 ? [`${layerSet.owner.kind}:${layerSet.owner.id}`, ...[...layerSet.ids].sort()].join('|') : refKey(selection);
+  layerSet && layerSet.ids.length > 1
+    ? [`${layerSet.owner.kind}:${layerSet.owner.id}`, ...[...layerSet.ids].sort()].join('|')
+    : refKey(selection);
 
 /**
  * A selection set aside by allowing the whole site (#2787) narrows again once the author chooses: another element or
@@ -1300,7 +1534,10 @@ function setAsideFollows(p: Partial<State>, narrowed: boolean): Partial<State> {
   const entries = Object.entries(s.chatSetAside);
   if (!entries.length) return p;
   const selection = 'selection' in p ? p.selection : s.selection;
-  const now = ('selection' in p || 'layerSet' in p) && selection ? canvasTarget(selection, ('layerSet' in p ? p.layerSet : s.layerSet) ?? null) : null;
+  const now =
+    ('selection' in p || 'layerSet' in p) && selection
+      ? canvasTarget(selection, ('layerSet' in p ? p.layerSet : s.layerSet) ?? null)
+      : null;
   const shown = narrowed ? (p.conversation ?? s.conversation)?.id : undefined;
   const kept = entries.filter(([id, target]) => id !== shown && (now === null || target === now));
   return kept.length === entries.length ? p : { ...p, chatSetAside: Object.fromEntries(kept) };
@@ -1327,7 +1564,9 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
     ('postPreviewAt' in p && s.postPreviewAt !== null && p.postPreviewAt !== s.postPreviewAt) ||
     ('seoSubject' in p && (p.seoSubject ? seoSubjectKey(p.seoSubject) : null) !== (s.seoSubject ? seoSubjectKey(s.seoSubject) : null)) ||
     // Another panel, or another workspace. Hiding or showing a held workspace's list shows nothing else.
-    ('leftTab' in p && p.leftTab !== s.leftTab && !(s.workspace && ('workspace' in p ? p.workspace : s.workspace) === s.workspace && (p.leftTab === null || s.leftTab === null))) ||
+    ('leftTab' in p &&
+      p.leftTab !== s.leftTab &&
+      !(s.workspace && ('workspace' in p ? p.workspace : s.workspace) === s.workspace && (p.leftTab === null || s.leftTab === null))) ||
     ('workspace' in p && p.workspace !== s.workspace) ||
     ('mode' in p && p.mode !== s.mode) ||
     ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||
@@ -1370,7 +1609,10 @@ function scopeFollows(p: Partial<State>): Partial<State> {
 function selectsAnother(p: Partial<State>, s: State): boolean {
   if (!('selection' in p || 'layerSet' in p)) return false;
   const target = (r: ElementRef | null | undefined, set: LayerSet | null | undefined) => (r ? canvasTarget(r, set ?? null) : null);
-  return target('selection' in p ? p.selection : s.selection, 'layerSet' in p ? p.layerSet : 'selection' in p ? null : s.layerSet) !== target(s.selection, s.layerSet);
+  return (
+    target('selection' in p ? p.selection : s.selection, 'layerSet' in p ? p.layerSet : 'selection' in p ? null : s.layerSet) !==
+    target(s.selection, s.layerSet)
+  );
 }
 
 /** Picks a slot of a placed component as where Insert puts things: the selection, and any layers picked with it, go. */
@@ -1436,7 +1678,13 @@ function saveAltReviews(next: AltReviewRecord[]) {
 
 /** A check as the workspace file keeps it. */
 export function savedAltReview(r: AltReviewRecord): SavedAltReview {
-  return { entryId: r.entryId, assetId: r.assetId, withId: r.withId, review: r.review, ...(r.picture !== undefined ? { picture: r.picture } : {}) };
+  return {
+    entryId: r.entryId,
+    assetId: r.assetId,
+    withId: r.withId,
+    review: r.review,
+    ...(r.picture !== undefined ? { picture: r.picture } : {})
+  };
 }
 
 /**
@@ -1519,7 +1767,10 @@ let historyBusy = false;
 export function projectHistory(action: 'undo' | 'redo') {
   if (historyBusy) return;
   const shown = getState();
-  const guest = action === 'undo' && shown.snapshot ? guestUndo(shown.snapshot.history?.entries ?? [], hasRoom(liveFor(shown.live, shown.snapshot.workspaceKey))) : null;
+  const guest =
+    action === 'undo' && shown.snapshot
+      ? guestUndo(shown.snapshot.history?.entries ?? [], hasRoom(liveFor(shown.live, shown.snapshot.workspaceKey)))
+      : null;
   if (!guest) return sendHistory(action, shown.snapshot);
   const workspaceKey = shown.snapshot!.workspaceKey;
   historyBusy = true;
@@ -1534,7 +1785,16 @@ export function projectHistory(action: 'undo' | 'redo') {
     sendHistory('undo', now, { workspaceKey, entryId: guest.entryId, revision: guest.revision, label: guest.label });
   };
   // A question that could not be asked sends nothing, and never holds Undo and Redo back.
-  void confirmDialog({ title: guest.title, body: guest.body, subject: guest.label, confirmLabel: 'Undo their change', cancelLabel: 'Keep it', tone: 'caution', icon: 'revert', key: GUEST_UNDO_KEY }).then(answered, () => answered(null));
+  void confirmDialog({
+    title: guest.title,
+    body: guest.body,
+    subject: guest.label,
+    confirmLabel: 'Undo their change',
+    cancelLabel: 'Keep it',
+    tone: 'caution',
+    icon: 'revert',
+    key: GUEST_UNDO_KEY
+  }).then(answered, () => answered(null));
 }
 
 /** Names the question an Undo of a guest's change asks (projectHistory). */
@@ -1544,15 +1804,26 @@ const GUEST_UNDO_KEY = 'guest-undo';
  * Send an Undo or Redo (projectHistory), followed until the editor shows it. A guest's change taken back as confirmed
  * is said even when nothing on the page shown changes (an SEO title, say), as long as no notice says so already.
  */
-function sendHistory(action: 'undo' | 'redo', before: ProjectSnapshot | null, confirmed?: { workspaceKey: string; entryId: string; revision: number; label: string }) {
-  const run = trackHistory(() => (action === 'redo' ? api.project.redo() : confirmed ? api.project.undo({ workspaceKey: confirmed.workspaceKey, entryId: confirmed.entryId, revision: confirmed.revision }) : api.project.undo()));
+function sendHistory(
+  action: 'undo' | 'redo',
+  before: ProjectSnapshot | null,
+  confirmed?: { workspaceKey: string; entryId: string; revision: number; label: string }
+) {
+  const run = trackHistory(() =>
+    action === 'redo'
+      ? api.project.redo()
+      : confirmed
+        ? api.project.undo({ workspaceKey: confirmed.workspaceKey, entryId: confirmed.entryId, revision: confirmed.revision })
+        : api.project.undo()
+  );
   historyBusy = true;
   void run.then(
     (r) => {
       if (r && !r.ok && r.error) toast(r.error.message, 'error');
       else if (r?.ok && before)
         void noticeElsewhere(action, r, before).then((said) => {
-          if (!said && confirmed && getState().snapshot?.workspaceKey === confirmed.workspaceKey) historyToast(`Undid “${confirmed.label}”.`);
+          if (!said && confirmed && getState().snapshot?.workspaceKey === confirmed.workspaceKey)
+            historyToast(`Undid “${confirmed.label}”.`);
         });
     },
     (e: unknown) => toast(errorText(e), 'error')
@@ -1578,7 +1849,12 @@ function historyEntryFor(action: 'undo' | 'redo', snap: ProjectSnapshot): string
  * update lost on its way never lets a step go that the editor has not shown, nor holds Undo and Redo back once the
  * editor has caught up.
  */
-function stepShown(action: 'undo' | 'redo', before: ProjectSnapshot | null, run: Promise<ApplyResult | null | undefined>, ms: number): Promise<void> {
+function stepShown(
+  action: 'undo' | 'redo',
+  before: ProjectSnapshot | null,
+  run: Promise<ApplyResult | null | undefined>,
+  ms: number
+): Promise<void> {
   // With no project shown there is nothing to see: the reply is enough.
   if (!before)
     return run.then(
@@ -1611,7 +1887,13 @@ function stepShown(action: 'undo' | 'redo', before: ProjectSnapshot | null, run:
         if (!r?.ok) return finish();
         saved = r.revision;
         if (shown()) return finish();
-        timer = setInterval(() => void Promise.resolve().then(() => api.project.resync()).catch(() => undefined), ms);
+        timer = setInterval(
+          () =>
+            void Promise.resolve()
+              .then(() => api.project.resync())
+              .catch(() => undefined),
+          ms
+        );
       },
       () => finish()
     );
@@ -1674,7 +1956,11 @@ export function stepHistory(entryId: string, direction: 'undo' | 'redo', count: 
  * Undo an AI turn on its own as reviewed in History (issue 164), followed like an Undo. Refused once the project has
  * moved on from the revision the review was worked out at, for the author to look again.
  */
-export function revertAiTurn(entryId: string, reviewed: { revision: number; history: string }, snap: ProjectSnapshot): Promise<ApplyResult> {
+export function revertAiTurn(
+  entryId: string,
+  reviewed: { revision: number; history: string },
+  snap: ProjectSnapshot
+): Promise<ApplyResult> {
   return trackHistory(() => api.project.revertAiTurn(entryId, reviewed, snap.workspaceKey));
 }
 
@@ -1706,7 +1992,10 @@ export function keepUnsentAnswer() {
   // (by a choice, say) or asked in another thread is not the author's to recover here.
   const asking = waitingQuestion(s.conversation, s.activeRunId, s.runStatus);
   const mine = !!s.conversation && !!asking && s.chatAnswer.key === `${asking.runId}:${asking.question.id}`;
-  setState({ chatAnswer: { key: '', text: '' }, ...(mine ? { chatDrafts: keepAnswer(s.chatDrafts, s.conversation!.id, s.chatAnswer.text) } : {}) });
+  setState({
+    chatAnswer: { key: '', text: '' },
+    ...(mine ? { chatDrafts: keepAnswer(s.chatDrafts, s.conversation!.id, s.chatAnswer.text) } : {})
+  });
 }
 
 /** The images attached to the open conversation's unsent message. */
@@ -1725,7 +2014,8 @@ export function attachToChat(opening: string, assetId: string) {
   if (!s.conversation) return toast('The AI conversation is still loading. Try again in a moment.', 'info');
   const r = attachImage(s.chatImages, s.conversation.id, assetId);
   if (r.outcome === 'full') toast('A message can carry up to 4 images. Remove one from the message first.', 'info');
-  else if (r.outcome === 'already') toast(`${(typeof asset.name === 'string' && asset.name.trim()) || 'This image'} is already in your message.`, 'info');
+  else if (r.outcome === 'already')
+    toast(`${(typeof asset.name === 'string' && asset.name.trim()) || 'This image'} is already in your message.`, 'info');
   setState({ chatImages: r.images, aiOpen: true });
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus());
 }
@@ -1737,8 +2027,22 @@ export function persistChatState(s: State, prev: State) {
   const was = keptWithQueue(prev.chatDrafts, prev.chatImages, prev.chatTextFiles, prev.chatQueue, prev.snapshot?.workspaceKey);
   const now = keptWithQueue(s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatQueue, s.snapshot?.workspaceKey);
   const out = chatStatePatch(
-    { key: prev.snapshot?.workspaceKey ?? null, drafts: was.drafts, images: was.images, files: was.files, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
-    { key: s.snapshot?.workspaceKey ?? null, drafts: now.drafts, images: now.images, files: now.files, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
+    {
+      key: prev.snapshot?.workspaceKey ?? null,
+      drafts: was.drafts,
+      images: was.images,
+      files: was.files,
+      conversationId: prev.conversation?.id ?? null,
+      grants: prev.chatSiteGrants
+    },
+    {
+      key: s.snapshot?.workspaceKey ?? null,
+      drafts: now.drafts,
+      images: now.images,
+      files: now.files,
+      conversationId: s.conversation?.id ?? null,
+      grants: s.chatSiteGrants
+    }
   );
   if (out) void api.project.saveLocalState(out.patch, out.key);
 }
@@ -1753,7 +2057,8 @@ export function persistPlaces(s: State, prev: State) {
   const key = s.snapshot?.workspaceKey;
   // The page the author is working on is saved with it: a page a visitor's link opened becomes the one to reopen at
   // once the author works there.
-  if (key && s.pagePlaces !== prev.pagePlaces && key === prev.snapshot?.workspaceKey) void api.project.saveLocalState({ pagePlaces: s.pagePlaces, ...(s.pageId ? { pageId: s.pageId } : {}) }, key);
+  if (key && s.pagePlaces !== prev.pagePlaces && key === prev.snapshot?.workspaceKey)
+    void api.project.saveLocalState({ pagePlaces: s.pagePlaces, ...(s.pageId ? { pageId: s.pageId } : {}) }, key);
 }
 
 /** The readable part of an error from the main process (Electron prefixes rejected IPC calls). */
@@ -1768,7 +2073,12 @@ export function warningsToast(done: 'Saved' | 'Created', warnings: string[], key
   const n = warnings.length;
   if (key) clearWarningsToast(key);
   const head = `${done} with ${n} warning${n === 1 ? '' : 's'}.`;
-  const id = toastWithId(n === 1 ? `${head} ${warnings[0]}` : `${head}\n${warnings.map((w) => `• ${w}`).join('\n')}`, 'info', undefined, true);
+  const id = toastWithId(
+    n === 1 ? `${head} ${warnings[0]}` : `${head}\n${warnings.map((w) => `• ${w}`).join('\n')}`,
+    'info',
+    undefined,
+    true
+  );
   if (key) warningToasts.set(key, id);
 }
 
@@ -1794,9 +2104,16 @@ export function toastWithId(text: string, kind: Toast['kind'] = 'info', action?:
   const id = ++toastId;
   // An error stays until it is dismissed, so one said again takes the earlier one's place instead of stacking. One
   // with an action of its own stays beside it: that action can hold something else (the text for Copy text).
-  const repeats = (t: Toast) => (kind === 'error' || stays) && t.kind === kind && t.text === text && (action ? !!action.stops && t.action?.stops === action.stops : !t.action);
+  const repeats = (t: Toast) =>
+    (kind === 'error' || stays) &&
+    t.kind === kind &&
+    t.text === text &&
+    (action ? !!action.stops && t.action?.stops === action.stops : !t.action);
   setState({
-    toasts: [...getState().toasts.filter((t) => !repeats(t) && !(history && t.history)), { id, text, kind, action, ...(history ? { history } : {}) }],
+    toasts: [
+      ...getState().toasts.filter((t) => !repeats(t) && !(history && t.history)),
+      { id, text, kind, action, ...(history ? { history } : {}) }
+    ],
     ...(history ? { historyRetired: id - 1 } : {})
   });
   if (kind !== 'error' && !stays) setTimeout(() => dismissToast(id), 4000);
@@ -1837,7 +2154,20 @@ let unsentBatch = 0;
 export function keepUnsent(texts: Array<{ label: string; text: string; uncertain?: boolean }>, why: string, project: string): void {
   if (!texts.length) return;
   const batch = ++unsentBatch;
-  setState({ unsentTexts: [...getState().unsentTexts, ...texts.map((t) => ({ id: ++unsentSeq, label: t.label, project, why, text: t.text, ...(t.uncertain ? { uncertain: true } : {}), batch }))] });
+  setState({
+    unsentTexts: [
+      ...getState().unsentTexts,
+      ...texts.map((t) => ({
+        id: ++unsentSeq,
+        label: t.label,
+        project,
+        why,
+        text: t.text,
+        ...(t.uncertain ? { uncertain: true } : {}),
+        batch
+      }))
+    ]
+  });
 }
 /** The guest has finished with a kept text: it goes. */
 export function discardUnsent(id: number): void {
@@ -1954,7 +2284,12 @@ export interface PendingEdit {
  * Apply operations through the shared command service. Returns per-op results or null on failure. With
  * `expectedRevision`, the batch applies only to the project as it was at that revision.
  */
-export async function applyOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number): Promise<Array<Record<string, unknown>> | null> {
+export async function applyOps(
+  operations: EditOperation[],
+  label: string,
+  coalesceKey?: string,
+  expectedRevision?: number
+): Promise<Array<Record<string, unknown>> | null> {
   const r = await commitOps(operations, label, coalesceKey, expectedRevision);
   return r ? (r.results ?? []) : null;
 }
@@ -1964,7 +2299,13 @@ export async function applyOps(operations: EditOperation[], label: string, coale
  * `replanStale`: an edit planned against `expectedRevision` that finds the project has moved on is answered quietly,
  * with the refusal itself (`ok: false`), for the caller to plan again against the project's own copy.
  */
-export async function commitOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number, opts: { replanStale?: boolean; steps?: string[] } = {}): Promise<(ApplyResult & { workspaceKey: string }) | null> {
+export async function commitOps(
+  operations: EditOperation[],
+  label: string,
+  coalesceKey?: string,
+  expectedRevision?: number,
+  opts: { replanStale?: boolean; steps?: string[] } = {}
+): Promise<(ApplyResult & { workspaceKey: string }) | null> {
   // Asked for earlier and checked before it is applied (commitIfUnchanged), whose caller follows it until it lands.
   // Only such an edit is saved as steps (`steps`, one History step per operation: BuilderApi.project.apply).
   if (checked) return applyChecked(checked, operations, label, opts.steps ? { steps: opts.steps } : { coalesceKey }, expectedRevision);
@@ -1977,7 +2318,22 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   const at = activeWorkspace(s);
   // A rename being committed goes with its typed edit, so whichever way that edit is held (now, when main answers
   // that the AI has just started, or because the title changed elsewhere) it carries the rename's offer.
-  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved, tentative: !!draft.tentative, kept: draft.kept } : null;
+  const typed = draft
+    ? {
+        base: draft.base ?? s.snapshot,
+        text: draft.text,
+        seq: ++commitSeq,
+        check: !!draft.check,
+        shown: draft.shown,
+        review: !!draft.review,
+        rename: renaming,
+        control: draft.control,
+        refused: draft.refused,
+        saved: draft.saved,
+        tentative: !!draft.tentative,
+        kept: draft.kept
+      }
+    : null;
   coalesceKey ??= draft?.coalesce;
   if (typed) newestCommit.set(fieldOf(typed.base?.workspaceKey, operations), typed.seq);
   // A tentative edit that cannot be written cleanly waits for the field to be left.
@@ -2027,12 +2383,21 @@ export async function commitOps(operations: EditOperation[], label: string, coal
     }
     // Named by the opening of its project, so a change sent just as that project closes never lands in the next.
     else {
-      const sent = sendEdit(expectedRevision === undefined ? { operations } : { operations, expectedRevision }, { label, coalesceKey, opening: s.snapshot?.workspaceKey }, typed?.text);
+      const sent = sendEdit(
+        expectedRevision === undefined ? { operations } : { operations, expectedRevision },
+        { label, coalesceKey, opening: s.snapshot?.workspaceKey },
+        typed?.text
+      );
       // A choice of the author's (not typed) is followed until it is answered, so a field typed meanwhile can tell
       // the change it made from one made elsewhere (see writeTyped).
-      const gesture = typed ? null : sent.then((a) => {
-        if (a.ok && workspaceKey) recordOwnRevision(workspaceKey, a.revision);
-      }, () => undefined);
+      const gesture = typed
+        ? null
+        : sent.then(
+            (a) => {
+              if (a.ok && workspaceKey) recordOwnRevision(workspaceKey, a.revision);
+            },
+            () => undefined
+          );
       // Only a choice of who publishes the site is waited for: no other save can explain a publisher changed meanwhile.
       const publishing = operations.some((op) => op.type === 'site.update' && op.identity !== undefined);
       const gestures = gesture && publishing && workspaceKey ? (ownGestures.get(workspaceKey) ?? new Set<Promise<unknown>>()) : null;
@@ -2053,9 +2418,17 @@ export async function commitOps(operations: EditOperation[], label: string, coal
     if (!r.ok) {
       // The AI started between the last snapshot and this edit.
       const message =
-        r.error?.code === 'BUSY' ? refuseWhileAiBusy(typed, operations, label) : r.error?.code === 'STALE_REVISION' ? 'The project changed while you were choosing. Choose again.' : (r.error?.message ?? 'That change could not be applied.');
+        r.error?.code === 'BUSY'
+          ? refuseWhileAiBusy(typed, operations, label)
+          : r.error?.code === 'STALE_REVISION'
+            ? 'The project changed while you were choosing. Choose again.'
+            : (r.error?.message ?? 'That change could not be applied.');
       // The field the edit was made in may say why itself (see claimRefusals).
-      const claimed = !!r.error && r.error.code !== 'BUSY' && r.error.code !== 'STALE_REVISION' && !!sink?.({ code: r.error.code, message, details: r.error.details });
+      const claimed =
+        !!r.error &&
+        r.error.code !== 'BUSY' &&
+        r.error.code !== 'STALE_REVISION' &&
+        !!sink?.({ code: r.error.code, message, details: r.error.details });
       // Refused by a live session's host or its pause (#1318): what was typed is offered back to copy, never only dropped.
       const copy = r.error?.code === 'CANCELLED' && typed?.text?.trim() ? copyTextAction(typed.text, label) : undefined;
       if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) {
@@ -2109,9 +2482,11 @@ function saveKind(error: { code: string; details?: unknown } | undefined): HeldS
 }
 /** Said beside an edit main refused until an earlier save is finished (`why`): Retry in Project health, after which the
  *  edit can be saved again from its row (#3840); a reopen never saves it. */
-const blockedNote = (why: string | undefined) => `Not saved: ${why ?? 'nothing more is saved until an earlier save is finished.'} This edit can be saved again once it is.`;
+const blockedNote = (why: string | undefined) =>
+  `Not saved: ${why ?? 'nothing more is saved until an earlier save is finished.'} This edit can be saved again once it is.`;
 /** A refusal's note for a held row: a refusal until reopening says what to do with the text. */
-const heldNote = (error: { code: string; message?: string } | undefined, save: HeldSave) => (save === 'blocked' && error?.code === 'CONFLICT' ? blockedNote(error.message) : (error?.message ?? 'That change could not be saved.'));
+const heldNote = (error: { code: string; message?: string } | undefined, save: HeldSave) =>
+  save === 'blocked' && error?.code === 'CONFLICT' ? blockedNote(error.message) : (error?.message ?? 'That change could not be saved.');
 /** Whether nothing of an edit is lost by leaving the project: saved, or left for reopening to finish (#1435). */
 const keptOnLeave = (r: { ok: boolean; error?: { code: string; details?: unknown } }) => {
   const save = r.ok ? null : saveKind(r.error);
@@ -2122,8 +2497,25 @@ const keptOnLeave = (r: { ok: boolean; error?: { code: string; details?: unknown
  * Keep a typed edit whose save did not reach the project's folder as a held edit, with `note` saying why, so the text
  * can be copied (and tried again, unless the save is `unfinished`). Anything that is not a typed field edit is not kept.
  */
-function keepUnwritten(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null; kept?: KeptDraftRef } | null, operations: EditOperation[], label: string, note: string, save?: HeldSave): ApplyOutcome {
-  const held = typed?.base ? holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', phase: 'failed', note, rename: typed.rename, kept: typed.kept, ...(save ? { save } : {}) }) : null;
+function keepUnwritten(
+  typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null; kept?: KeptDraftRef } | null,
+  operations: EditOperation[],
+  label: string,
+  note: string,
+  save?: HeldSave
+): ApplyOutcome {
+  const held = typed?.base
+    ? holdEdit(typed.base, operations, label, {
+        text: typed.text,
+        seq: typed.seq,
+        cause: 'elsewhere',
+        phase: 'failed',
+        note,
+        rename: typed.rename,
+        kept: typed.kept,
+        ...(save ? { save } : {})
+      })
+    : null;
   // The author has committed the same field since: that commit says what became of the field, not this one.
   return held && held.id === null ? { ok: true } : { ok: false, message: note };
 }
@@ -2133,7 +2525,8 @@ function keepUnwritten(typed: { base: ProjectSnapshot | null; text: string | nul
 const STALE_TRIES = 3;
 const STALE_NOTE = 'The project kept changing while this edit was saving. Try again.';
 /** A refusal's words for the author: a stale revision is said plainly, anything else as main put it. */
-const refusalNote = (error: { code: string; message?: string } | undefined, otherwise: string) => (error?.code === 'STALE_REVISION' ? STALE_NOTE : (error?.message ?? otherwise));
+const refusalNote = (error: { code: string; message?: string } | undefined, otherwise: string) =>
+  error?.code === 'STALE_REVISION' ? STALE_NOTE : (error?.message ?? otherwise);
 
 /** Each opening's typed saves still to finish: the last one's settling, which the next one waits for (see inTurn). */
 const typedTurns = new Map<string, Promise<unknown>>();
@@ -2210,7 +2603,8 @@ function ownSince(opening: string, from: number, to: number): boolean {
 }
 
 /** Whether every field read holds what a save left in it (savedFields). */
-const sameFields = (current: unknown[], saved: unknown[] | null) => !!saved && saved.length === current.length && current.every((v, i) => sameValue(v, saved[i]));
+const sameFields = (current: unknown[], saved: unknown[] | null) =>
+  !!saved && saved.length === current.length && current.every((v, i) => sameValue(v, saved[i]));
 
 /**
  * What the latest typed save of this window's own (lastTypedSave) left in the fields `operations` write, when it is the
@@ -2250,7 +2644,16 @@ function typedGuard(base: ProjectSnapshot | null, operations: EditOperation[]): 
  */
 async function writeTyped(
   guard: { base: ProjectSnapshot; before: unknown[] },
-  typed: { text: string | null; seq: number; shown?: string; review: boolean; rename: PendingRename | null; control?: object; tentative?: boolean; kept?: KeptDraftRef },
+  typed: {
+    text: string | null;
+    seq: number;
+    shown?: string;
+    review: boolean;
+    rename: PendingRename | null;
+    control?: object;
+    tentative?: boolean;
+    kept?: KeptDraftRef;
+  },
   operations: EditOperation[],
   label: string,
   coalesceKey: string | undefined,
@@ -2262,7 +2665,14 @@ async function writeTyped(
   const hold = (opts: Parameters<typeof holdEdit>[3]): { held: true; outcome: ApplyOutcome } => {
     // A tentative edit is never held: the field still has it, and sends it again as it is left.
     if (typed.tentative) return { held: true, outcome: { ok: true } };
-    const held = holdEdit(base, operations, label, { text: typed.text, seq: typed.seq, cause: 'elsewhere', rename: typed.rename, kept: typed.kept, ...opts });
+    const held = holdEdit(base, operations, label, {
+      text: typed.text,
+      seq: typed.seq,
+      cause: 'elsewhere',
+      rename: typed.rename,
+      kept: typed.kept,
+      ...opts
+    });
     // Nothing to hold: the author has committed the same field again since.
     return { held: true, outcome: held && held.id === null ? { ok: true } : { ok: false, message: HELD_MESSAGE } };
   };
@@ -2280,11 +2690,13 @@ async function writeTyped(
   let waited = 0;
   for (let tries = 0; ; tries++) {
     // The project closed (or another opened): sent as it is, for the project to refuse.
-    if (!snap || snap.workspaceKey !== base.workspaceKey) return { held: false, result: await sendEdit({ operations }, { label, coalesceKey, opening: base.workspaceKey }, typed.text) };
+    if (!snap || snap.workspaceKey !== base.workspaceKey)
+      return { held: false, result: await sendEdit({ operations }, { label, coalesceKey, opening: base.workspaceKey }, typed.text) };
     if (snap.revision !== base.revision || typed.review) {
       const check = checkHeld(snap.state, operations, before);
       if (check.kind === 'gone') return hold({ phase: 'gone', note: check.what });
-      const current = check.kind === 'changed' ? check.current : (readFields(snap.state, operations) ?? []).map((r) => (r.found ? r.value : undefined));
+      const current =
+        check.kind === 'changed' ? check.current : (readFields(snap.state, operations) ?? []).map((r) => (r.found ? r.value : undefined));
       // Changed only by the author's own save of this field, which typing began before this window heard of, and
       // nothing since: nothing they did not see is lost.
       // The only change since the base is that save, so nothing else it reads (a route a link names, say) moved.
@@ -2298,12 +2710,19 @@ async function writeTyped(
       const ownOnly =
         own !== undefined &&
         ((own === base.revision + 1 && own === snap.revision) ||
-          (check.kind === 'changed' && own > base.revision && own <= snap.revision && ownSince(base.workspaceKey, base.revision, snap.revision) && sameFields(current, savedFields(field, own, operations))));
+          (check.kind === 'changed' &&
+            own > base.revision &&
+            own <= snap.revision &&
+            ownSince(base.workspaceKey, base.revision, snap.revision) &&
+            sameFields(current, savedFields(field, own, operations))));
       // Tab can start the next cell before this window hears that it saved the row's first cell.
       const rowName = check.kind === 'changed' ? tableRowNameEdit(operations, before, current) : null;
       const rowNameSave = rowName ? ownSaves.get(fieldOf(base.workspaceKey, [rowName])) : undefined;
       const ownRowName =
-        rowName && rowNameSave && rowNameSave.revision > base.revision && rowNameSave.revision <= snap.revision &&
+        rowName &&
+        rowNameSave &&
+        rowNameSave.revision > base.revision &&
+        rowNameSave.revision <= snap.revision &&
         savedRowName(rowNameSave.text, rowName, snap.state);
       // Changed only in who publishes the site, by the author's own choice (Published by, chosen just before typing
       // began, #2156): every save since the base is this window's own, and the fields typed still hold what they did.
@@ -2331,7 +2750,8 @@ async function writeTyped(
         tries--;
         continue;
       }
-      if (typed.review ? !asShown : check.kind === 'changed' && !ownOnly && !ownRowName && !ownPublisher) return hold({ phase: 'changed', current });
+      if (typed.review ? !asShown : check.kind === 'changed' && !ownOnly && !ownRowName && !ownPublisher)
+        return hold({ phase: 'changed', current });
     }
     // Answered once its answer is recorded (ownSaves), so an edit waiting on it reads that.
     let answered!: () => void;
@@ -2345,7 +2765,11 @@ async function writeTyped(
     };
     let r: ApplyResult;
     try {
-      r = await sendEdit({ operations, expectedRevision: expected ?? snap.revision }, { label, coalesceKey, opening: base.workspaceKey }, typed.text);
+      r = await sendEdit(
+        { operations, expectedRevision: expected ?? snap.revision },
+        { label, coalesceKey, opening: base.workspaceKey },
+        typed.text
+      );
     } catch (e) {
       settled();
       throw e;
@@ -2390,11 +2814,18 @@ async function writeTyped(
 
 /** A typed field edit is held for the author to apply once the AI stops; anything else is refused. Returns
  *  what became of it, for a save or a leave that is waiting on it. */
-function refuseWhileAiBusy(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null; kept?: KeptDraftRef } | null, operations: EditOperation[], label: string): string {
-  if (typed?.base && holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename, kept: typed.kept })) return HELD_MESSAGE;
+function refuseWhileAiBusy(
+  typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null; kept?: KeptDraftRef } | null,
+  operations: EditOperation[],
+  label: string
+): string {
+  if (typed?.base && holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename, kept: typed.kept }))
+    return HELD_MESSAGE;
   // With AI features off (#3385) the request is already stopping, its changes being undone: nothing to stop.
   const off = getState().settings?.ai?.enabled === false;
-  const message = off ? 'The AI’s last changes are being undone. Edit again in a moment.' : 'The AI is making changes. Stop it to edit manually.';
+  const message = off
+    ? 'The AI’s last changes are being undone. Edit again in a moment.'
+    : 'The AI is making changes. Stop it to edit manually.';
   // The notice outlives the request, so Stop AI is offered only for a request it can name, never a later one.
   const stops = off ? undefined : getState().snapshot?.aiRunId;
   toast(message, 'error', stops ? { label: 'Stop AI', stops, run: () => void api.ai.stop(stops) } : undefined);
@@ -2416,7 +2847,17 @@ export function holdEdit(
   base: ProjectSnapshot,
   operations: EditOperation[],
   label: string,
-  opts: { text?: string | null; seq?: number; cause?: HeldEdit['cause']; phase?: 'changed' | 'gone' | 'failed'; current?: unknown[]; note?: string; rename?: PendingRename | null; save?: HeldSave; kept?: KeptDraftRef } = {}
+  opts: {
+    text?: string | null;
+    seq?: number;
+    cause?: HeldEdit['cause'];
+    phase?: 'changed' | 'gone' | 'failed';
+    current?: unknown[];
+    note?: string;
+    rename?: PendingRename | null;
+    save?: HeldSave;
+    kept?: KeptDraftRef;
+  } = {}
 ): { id: number | null } | null {
   // A reply that arrives after its project closed has nothing to be held in.
   if (getState().snapshot?.workspaceKey !== base.workspaceKey) return { id: null };
@@ -2465,7 +2906,8 @@ const removeHeld = (id: number) => getState().heldEdits.filter((h) => h.id !== i
 /** Whether two values are the same throughout: a key missing in one is the same as one left undefined in the other. */
 function sameThroughout(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameThroughout(x, b[i]));
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameThroughout(x, b[i]));
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return Object.is(a, b);
   const ao = a as Record<string, unknown>;
   const bo = b as Record<string, unknown>;
@@ -2518,7 +2960,11 @@ async function retryNow(opening: string): Promise<RetrySaveResult> {
   const kept = (h: HeldEdit) => h.workspace === opening && h.phase === 'failed' && (h.save === 'unfinished' || h.save === 'blocked');
   setState({
     heldEdits: getState().heldEdits.flatMap((h) =>
-      !kept(h) ? [h] : project && heldInProject(project, h) ? [] : [{ ...h, save: 'failed' as const, note: 'Not saved yet: saving can go on again now, so this edit can be saved again.' }]
+      !kept(h)
+        ? [h]
+        : project && heldInProject(project, h)
+          ? []
+          : [{ ...h, save: 'failed' as const, note: 'Not saved yet: saving can go on again now, so this edit can be saved again.' }]
     )
   });
   for (const note of r.notes) toast(note);
@@ -2543,7 +2989,14 @@ export function discardHeld(id: number) {
 export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId?: string } = {}): Promise<void> {
   const held = heldById(id);
   // Main refuses every save until Retry (retryUnfinishedSave) or a reopen finishes one that did not finish.
-  if (!held || held.phase === 'applying' || held.save === 'unfinished' || held.save === 'blocked' || (opts.replace && held.phase !== 'changed')) return;
+  if (
+    !held ||
+    held.phase === 'applying' ||
+    held.save === 'unfinished' ||
+    held.save === 'blocked' ||
+    (opts.replace && held.phase !== 'changed')
+  )
+    return;
   const attempt = ++attemptSeq;
   const expected = opts.replace ? held.current! : held.base;
   patchHeld(id, { phase: 'applying', attempt, stopping: !!opts.stopRunId, writing: false, note: undefined, save: undefined });
@@ -2551,7 +3004,8 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
     const h = heldById(id);
     return h && h.attempt === attempt ? h : null;
   };
-  const settle = (patch: Partial<HeldEdit>, extra: Partial<State> = {}) => patchHeld(id, { attempt: undefined, stopping: false, writing: false, ...patch }, extra);
+  const settle = (patch: Partial<HeldEdit>, extra: Partial<State> = {}) =>
+    patchHeld(id, { attempt: undefined, stopping: false, writing: false, ...patch }, extra);
   // How the request this stopped ended; null when it stopped none.
   let run: RunStatus | null = null;
   if (opts.stopRunId) {
@@ -2572,13 +3026,17 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
     // Only a request that ended cleanly (rolled back, or finished before the stop reached it) leaves a
     // project the edit can be checked against. One whose rollback failed or kept changes for review does not.
     if (run !== null && run !== 'cancelled' && run !== 'completed' && run !== 'partial' && run !== 'no-changes')
-      return settle({ phase: 'failed', note: 'The AI request did not end cleanly, so your edit was not applied. Check the page, then try again.' }, { aiOutcome: { run, edit: 'held' } });
+      return settle(
+        { phase: 'failed', note: 'The AI request did not end cleanly, so your edit was not applied. Check the page, then try again.' },
+        { aiOutcome: { run, edit: 'held' } }
+      );
     patchHeld(id, { stopping: false });
   }
   // The toolbar tells how an AI request ended and what became of an edit held for it. An edit held because its
   // field changed somewhere else has nothing to do with the AI: it leaves that alone.
   const aiHeld = held.cause !== 'elsewhere';
-  const outcome = (edit: AiOutcome['edit']): Partial<State> => (aiHeld ? { aiOutcome: { run, ...(run && opts.stopRunId ? { runId: opts.stopRunId } : {}), edit } } : {});
+  const outcome = (edit: AiOutcome['edit']): Partial<State> =>
+    aiHeld ? { aiOutcome: { run, ...(run && opts.stopRunId ? { runId: opts.stopRunId } : {}), edit } } : {};
   for (let tries = 0; ; tries++) {
     let snap: ProjectSnapshot | null;
     try {
@@ -2595,18 +3053,37 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
     if (snap.aiBusy) return settle({ phase: 'waiting', note: 'The AI is working on another request.' });
     const check = checkHeld(snap.state, h.operations, expected);
     if (check.kind === 'gone') return settle({ phase: 'gone', note: check.what }, outcome('held'));
-    if (check.kind === 'changed') return settle({ phase: 'changed', current: check.current, currentText: shownField(h.operations[0], check.current[0]) }, outcome('held'));
+    if (check.kind === 'changed')
+      return settle(
+        { phase: 'changed', current: check.current, currentText: shownField(h.operations[0], check.current[0]) },
+        outcome('held')
+      );
     patchHeld(id, { stopping: false, writing: true });
     setState({ pendingSave: getState().pendingSave + 1 });
-    const writing = sendEdit({ operations: h.operations, expectedRevision: snap.revision }, { label: h.label, opening: h.workspace }, h.text).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED', message: errorText(e), details: undefined } }));
+    const writing = sendEdit(
+      { operations: h.operations, expectedRevision: snap.revision },
+      { label: h.label, opening: h.workspace },
+      h.text
+    ).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED', message: errorText(e), details: undefined } }));
     // Followed like any change on its way, so saving or leaving the project waits for it.
-    trackApply(writing.then((x) => ({ ok: keptOnLeave(x), message: x.error ? refusalNote(x.error, 'That change could not be applied.') : undefined })));
+    trackApply(
+      writing.then((x) => ({
+        ok: keptOnLeave(x),
+        message: x.error ? refusalNote(x.error, 'That change could not be applied.') : undefined
+      }))
+    );
     const r = await writing;
     const pendingSave = Math.max(0, getState().pendingSave - 1);
     // The project closed while the save was on its way.
     if (!live()) return setState({ pendingSave });
     // In one update, so the toolbar goes straight from the AI to "your edit was saved".
-    if (r.ok) return setState({ pendingSave, heldEdits: removeHeld(id), ...outcome('saved'), ...landedRename(id, r.revision, shownField(h.operations[0], expected[0])) });
+    if (r.ok)
+      return setState({
+        pendingSave,
+        heldEdits: removeHeld(id),
+        ...outcome('saved'),
+        ...landedRename(id, r.revision, shownField(h.operations[0], expected[0]))
+      });
     setState({ pendingSave });
     // Something else changed the project between the check and the write: check again.
     if (r.error?.code === 'STALE_REVISION' && tries < 2) {
@@ -2616,7 +3093,13 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
     if (r.error?.code === 'BUSY')
       return getState().snapshot?.aiBusy
         ? settle({ phase: 'waiting', note: 'The AI is working on another request.' })
-        : settle({ phase: 'failed', note: 'The project is still locked by an AI request that did not end cleanly. Reopen the project, then try again.' }, outcome('held'));
+        : settle(
+            {
+              phase: 'failed',
+              note: 'The project is still locked by an AI request that did not end cleanly. Reopen the project, then try again.'
+            },
+            outcome('held')
+          );
     const save = saveKind(r.error);
     // Its documents are in place: nothing is left to hold, though saving did not finish, which is said.
     if (save === 'landed') {
@@ -2647,9 +3130,13 @@ export async function saveHeldNow(id: number): Promise<void> {
   setState({ pendingSave: getState().pendingSave + 1 });
   // Sent as the author made it, with what its fields held then: main checks it against both versions of the project.
   sendPicksAhead();
-  const writing = api.project.saveWhileAsking({ operations: held.operations }, { runId, base: held.base, label: held.label, opening: held.workspace }).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED', message: errorText(e), details: undefined } }));
+  const writing = api.project
+    .saveWhileAsking({ operations: held.operations }, { runId, base: held.base, label: held.label, opening: held.workspace })
+    .catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED', message: errorText(e), details: undefined } }));
   // Followed like any change on its way, so saving or leaving the project waits for it.
-  trackApply(writing.then((x) => ({ ok: keptOnLeave(x), message: x.error ? refusalNote(x.error, 'That change could not be applied.') : undefined })));
+  trackApply(
+    writing.then((x) => ({ ok: keptOnLeave(x), message: x.error ? refusalNote(x.error, 'That change could not be applied.') : undefined }))
+  );
   const r = await writing;
   const pendingSave = Math.max(0, getState().pendingSave - 1);
   // The project closed while the save was on its way.
@@ -2672,7 +3159,16 @@ export async function saveHeldNow(id: number): Promise<void> {
   // The request changed what the edit writes, or made what it is for: saved now, stopping the request would lose its
   // changes to it, so the edit waits for the request to end. Answered or stopped meanwhile, it just waits again.
   const why = ((r.error as { details?: unknown } | undefined)?.details as { held?: unknown } | undefined)?.held;
-  patchHeld(id, { phase: 'waiting', attempt: undefined, writing: false, ...(why ? { waitsForEnd: true, note: r.error?.message } : r.error?.code === 'BUSY' || r.error?.code === 'CANCELLED' ? {} : { note: r.error?.message }) });
+  patchHeld(id, {
+    phase: 'waiting',
+    attempt: undefined,
+    writing: false,
+    ...(why
+      ? { waitsForEnd: true, note: r.error?.message }
+      : r.error?.code === 'BUSY' || r.error?.code === 'CANCELLED'
+        ? {}
+        : { note: r.error?.message })
+  });
 }
 
 /** A rename held while the AI worked is saved now: its offer shows. */
@@ -2707,7 +3203,8 @@ export function renamePage(pageId: string, from: string, title: string): Promise
   }
   return saved.then((r) => {
     const s = getState();
-    if (r?.ok && original !== title && r.workspaceKey === opening && s.snapshot?.workspaceKey === opening && inPageEditor(s)) setState({ renameOffer: { ...offer, revision: r.revision } });
+    if (r?.ok && original !== title && r.workspaceKey === opening && s.snapshot?.workspaceKey === opening && inPageEditor(s))
+      setState({ renameOffer: { ...offer, revision: r.revision } });
   });
 }
 
@@ -2717,21 +3214,47 @@ export function renamePage(pageId: string, from: string, title: string): Promise
  * again, quietly: the picked labels it still has, saying what they said, are updated there, once, while the page
  * still has the name offered. Otherwise the card shows what there is now to choose from. True once they are updated.
  */
-export async function updateRenameLabels(offer: RenameOffer, picked: ReadonlyArray<Pick<RenameLabel, 'key' | 'text' | 'op'>>, revision: number): Promise<boolean> {
+export async function updateRenameLabels(
+  offer: RenameOffer,
+  picked: ReadonlyArray<Pick<RenameLabel, 'key' | 'text' | 'op'>>,
+  revision: number
+): Promise<boolean> {
   if (!picked.length || getState().renameOffer !== offer) return false;
   const label = (n: number) => (n === 1 ? 'Update label to match page title' : 'Update labels to match page title');
   // Followed until it is answered, so saving or leaving the project waits for the second try too.
   let done!: (o: ApplyOutcome) => void;
   trackApply(new Promise<ApplyOutcome>((r) => (done = r)));
   try {
-    let r = await commitOps(picked.map((l) => l.op), label(picked.length), undefined, revision, { replanStale: true });
+    let r = await commitOps(
+      picked.map((l) => l.op),
+      label(picked.length),
+      undefined,
+      revision,
+      { replanStale: true }
+    );
     if (r && !r.ok) {
       const now = await api.project.snapshot().catch(() => null);
-      const page = now && now.workspaceKey === offer.opening && Object.hasOwn(now.state.pages, offer.pageId) ? now.state.pages[offer.pageId] : undefined;
+      const page =
+        now && now.workspaceKey === offer.opening && Object.hasOwn(now.state.pages, offer.pageId)
+          ? now.state.pages[offer.pageId]
+          : undefined;
       const chose = new Map(picked.map((l) => [l.key, l.text]));
       // Renamed again, or a label rewritten meanwhile: not what the author said yes to.
-      const still = now && page?.title === offer.to && getState().renameOffer === offer ? renameLabels(now.state, offer.pageId, offer.also ? [offer.from, offer.also] : offer.from).filter((l) => chose.get(l.key) === l.text) : [];
-      r = still.length ? await commitOps(still.map((l) => l.op), label(still.length), undefined, now!.revision, { replanStale: true }) : null;
+      const still =
+        now && page?.title === offer.to && getState().renameOffer === offer
+          ? renameLabels(now.state, offer.pageId, offer.also ? [offer.from, offer.also] : offer.from).filter(
+              (l) => chose.get(l.key) === l.text
+            )
+          : [];
+      r = still.length
+        ? await commitOps(
+            still.map((l) => l.op),
+            label(still.length),
+            undefined,
+            now!.revision,
+            { replanStale: true }
+          )
+        : null;
     }
     if (!r?.ok) return false;
     if (getState().renameOffer === offer) setState({ renameOffer: null });
@@ -2763,7 +3286,12 @@ useStore.subscribe((s, prev) => {
  */
 export function applyWith(edit: PendingEdit | undefined, operations: EditOperation[], label: string, coalesceKey?: string) {
   if (!edit) return applyOps(operations, label, coalesceKey);
-  return applyOps([...edit.operations, ...operations], label, edit.operations.length || edit.separate ? undefined : coalesceKey, edit.expectedRevision);
+  return applyOps(
+    [...edit.operations, ...operations],
+    label,
+    edit.operations.length || edit.separate ? undefined : coalesceKey,
+    edit.expectedRevision
+  );
 }
 
 /**
@@ -2816,9 +3344,11 @@ export function undoAction(r: { entryId?: string; revision: number; workspaceKey
       const before = getState().snapshot;
       void trackHistory(() => api.project.undoEntry(entryId, workspaceKey)).then(
         (res) => {
-          if (!res.ok) toast(res.error?.message ?? 'That change could not be undone.', 'error', res.error?.code === 'CONFLICT' ? history : undefined);
+          if (!res.ok)
+            toast(res.error?.message ?? 'That change could not be undone.', 'error', res.error?.code === 'CONFLICT' ? history : undefined);
           // Its notice has gone with the click: one on another page by now says where it was undone (#903).
-          else if (before?.workspaceKey === workspaceKey) void noticeElsewhere('undo', res, before, before.history?.entries.find((e) => e.id === entryId)?.label);
+          else if (before?.workspaceKey === workspaceKey)
+            void noticeElsewhere('undo', res, before, before.history?.entries.find((e) => e.id === entryId)?.label);
         },
         () => toast('That change could not be undone.', 'error', history)
       );
@@ -2870,7 +3400,11 @@ let checked: CheckedCommit | null = null;
  * where it began. It takes its turn with the opening's typed saves; `unsent` is what was typed for it, offered back to
  * copy while it waits.
  */
-export function commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts: { checkOnly?: boolean; unsent?: UnsentText } = {}): Promise<CheckedOutcome> {
+export function commitIfUnchanged(
+  base: ProjectSnapshot,
+  commit: () => unknown,
+  opts: { checkOnly?: boolean; unsent?: UnsentText } = {}
+): Promise<CheckedOutcome> {
   const prev = checked;
   const c: CheckedCommit = { base, checkOnly: !!opts.checkOnly, unsent: opts.unsent ?? null, outcome: null };
   checked = c;
@@ -2884,11 +3418,18 @@ export function commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, 
   return c.outcome ?? Promise.resolve({ kind: 'failed', message: 'That change could not be made.' });
 }
 
-function applyChecked(c: CheckedCommit, operations: EditOperation[], label: string, history: { coalesceKey?: string; steps?: string[] }, expectedRevision?: number): Promise<(ApplyResult & { workspaceKey: string }) | null> {
+function applyChecked(
+  c: CheckedCommit,
+  operations: EditOperation[],
+  label: string,
+  history: { coalesceKey?: string; steps?: string[] },
+  expectedRevision?: number
+): Promise<(ApplyResult & { workspaceKey: string }) | null> {
   // One edit per commit: a second one is never applied, checked or not.
   if (c.outcome) return Promise.resolve(null);
   let result: (ApplyResult & { workspaceKey: string }) | null = null;
-  const run = () => checkAndApply(c, operations, label, history, expectedRevision, (r) => (result = { ...r, workspaceKey: c.base.workspaceKey }));
+  const run = () =>
+    checkAndApply(c, operations, label, history, expectedRevision, (r) => (result = { ...r, workspaceKey: c.base.workspaceKey }));
   // Takes its turn with the opening's typed saves (inTurn): a post's text saved as its fields save as the author pauses
   // would otherwise refuse them, or be refused by them, as stale until the tries run out (#3138). A check waits its turn
   // too, so it reads the project as the edits committed before it left it. Text waiting its turn is offered back to copy
@@ -2897,7 +3438,14 @@ function applyChecked(c: CheckedCommit, operations: EditOperation[], label: stri
   return c.outcome.then(() => result);
 }
 
-async function checkAndApply(c: CheckedCommit, operations: EditOperation[], label: string, history: { coalesceKey?: string; steps?: string[] }, expectedRevision: number | undefined, done: (result: ApplyResult) => void): Promise<CheckedOutcome> {
+async function checkAndApply(
+  c: CheckedCommit,
+  operations: EditOperation[],
+  label: string,
+  history: { coalesceKey?: string; steps?: string[] },
+  expectedRevision: number | undefined,
+  done: (result: ApplyResult) => void
+): Promise<CheckedOutcome> {
   const { base } = c;
   const reads = readFields(base.state, operations);
   if (!reads || reads.some((r) => !r.found)) return { kind: 'failed', message: 'That change could not be checked.' };
@@ -2916,7 +3464,7 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
       // Checked on this window's copy: a write it is behind for is refused as stale, and checked again then.
     }
   }
-  for (let tries = 0; ; ) {
+  for (let tries = 0; ;) {
     if (!snap || snap.workspaceKey !== base.workspaceKey) return { kind: 'closed' };
     const check = checkHeld(snap.state, operations, before);
     const where = whereOf(check.kind === 'gone' ? base.state : snap.state, operations[0]);
@@ -2933,7 +3481,11 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
     if (!refusal && c.checkOnly && fresh) return { kind: 'unchanged', where };
     if (!refusal && !c.checkOnly) {
       // Sent with what was typed for it, which a live session's host ending meanwhile offers back (see sendTyped).
-      const r = await sendEdit({ operations, expectedRevision: snap.revision }, { label, ...history, opening: base.workspaceKey }, c.unsent?.text).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED' as const, message: errorText(e) } }));
+      const r = await sendEdit(
+        { operations, expectedRevision: snap.revision },
+        { label, ...history, opening: base.workspaceKey },
+        c.unsent?.text
+      ).catch((e: unknown) => ({ ok: false as const, revision: 0, error: { code: 'FAILED' as const, message: errorText(e) } }));
       if (r.ok) {
         // The author's own save: a typed save in turn after it reads the project's own copy rather than spend a try.
         latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
@@ -2942,7 +3494,12 @@ async function checkAndApply(c: CheckedCommit, operations: EditOperation[], labe
         return { kind: 'applied', where };
       }
       if (r.error?.code === 'BUSY') return { kind: 'busy', message: r.error.message };
-      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2) return { kind: 'failed', message: refusalNote(r.error, 'That change could not be applied.'), ...(r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT' ? { refused: true as const } : {}) };
+      if (r.error?.code !== 'STALE_REVISION' || ++tries > 2)
+        return {
+          kind: 'failed',
+          message: refusalNote(r.error, 'That change could not be applied.'),
+          ...(r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT' ? { refused: true as const } : {})
+        };
     }
     try {
       snap = await api.project.snapshot();
@@ -2985,7 +3542,21 @@ export async function saveSettings(patch: SettingsPatch): Promise<AppSettings> {
     // rest shows what is saved.
     const held = await api.app.getSettings().catch(() => null);
     const shown = getState().settings;
-    if (held && shown) setState({ settings: { ...shown, ai: { ...shown.ai, enabled: held.ai.enabled, provider: held.ai.provider, models: held.ai.models, routing: held.ai.routing, frontier: held.ai.frontier, local: { ...shown.ai.local, baseURL: held.ai.local.baseURL } } } });
+    if (held && shown)
+      setState({
+        settings: {
+          ...shown,
+          ai: {
+            ...shown.ai,
+            enabled: held.ai.enabled,
+            provider: held.ai.provider,
+            models: held.ai.models,
+            routing: held.ai.routing,
+            frontier: held.ai.frontier,
+            local: { ...shown.ai.local, baseURL: held.ai.local.baseURL }
+          }
+        }
+      });
     throw e;
   } finally {
     setState({ settingsSaving: getState().settingsSaving - 1 });
@@ -3045,11 +3616,31 @@ export function applyAiEvent(e: AiEvent) {
     // request can still finish cleanly after Stop is pressed (#1998).
     const stopped = e.status === 'stopping' ? holdQueuedAfter(s.chatQueue, e.runId, 'You stopped the request before it.') : s.chatQueue;
     // A held edit Save now refused because this request changed what it writes no longer waits on it once it has ended.
-    const ended = terminal && !ask && s.heldEdits.some((h) => h.waitsForEnd) ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) } : {};
+    const ended =
+      terminal && !ask && s.heldEdits.some((h) => h.waitsForEnd)
+        ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) }
+        : {};
     setState(
       terminal
-        ? { runStatus: null, activeRunId: null, runMode: null, runConversationId: null, runSaveable: false, runCapturing: false, ...ended, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
-        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing, ...(stopped !== s.chatQueue ? { chatQueue: stopped } : {}) }
+        ? {
+            runStatus: null,
+            activeRunId: null,
+            runMode: null,
+            runConversationId: null,
+            runSaveable: false,
+            runCapturing: false,
+            ...ended,
+            ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } })
+          }
+        : {
+            runStatus: e.status!,
+            activeRunId: e.runId,
+            runMode: ask ? 'ask' : 'edit',
+            runConversationId: detached ? '' : e.conversationId,
+            runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable,
+            runCapturing: !ask && !!e.capturing,
+            ...(stopped !== s.chatQueue ? { chatQueue: stopped } : {})
+          }
     );
     // What the request learned about a local server (it answered, or it is down), or about the free SiteOrigin tier (it
     // answered, or its allowance is used up), is what Chat and Settings show next, whichever model the chat used.
@@ -3076,7 +3667,15 @@ export function applyAiEvent(e: AiEvent) {
     const key = s.snapshot?.workspaceKey;
     const still = () => {
       const now = getState();
-      return !!opening && !!now.snapshot && now.snapshot.workspaceKey === key && now.conversation?.id === e.conversationId && now.activeRunId === e.runId && now.runStatus !== 'stopping' && openingInSite(now.snapshot.state, opening);
+      return (
+        !!opening &&
+        !!now.snapshot &&
+        now.snapshot.workspaceKey === key &&
+        now.conversation?.id === e.conversationId &&
+        now.activeRunId === e.runId &&
+        now.runStatus !== 'stopping' &&
+        openingInSite(now.snapshot.state, opening)
+      );
     };
     if (opening && still()) editorOpener?.(opening, still);
     return;
@@ -3137,7 +3736,12 @@ let showing: { id: string; missed: boolean } | null = null;
  * with what `extra()` gives then, and only while `current()` says the restore that asked is still the latest. `fallback` is shown when
  * it cannot be read. Events for it that arrive meanwhile have nothing to land in, so it is read again once it shows.
  */
-export async function showConversation(fallback: Conversation, opening: string, current: () => boolean, extra: () => Partial<State> = () => ({})): Promise<void> {
+export async function showConversation(
+  fallback: Conversation,
+  opening: string,
+  current: () => boolean,
+  extra: () => Partial<State> = () => ({})
+): Promise<void> {
   const id = fallback.id;
   const mine = { id, missed: false };
   showing = mine;
@@ -3151,7 +3755,17 @@ export async function showConversation(fallback: Conversation, opening: string, 
   // and where it is answered and stopped (#1125).
   const run = read?.conversation.id === id ? read.run : null;
   // A status that arrived while it was read is newer than the one read (the run may have ended meanwhile).
-  const status = run && statusSeen === seen ? { runStatus: run.status, activeRunId: run.runId, runMode: run.mode, runConversationId: run.conversationId, runSaveable: run.mode !== 'ask' && run.status === 'awaiting-input' && !!run.saveable, runCapturing: run.mode !== 'ask' && !!run.capturing } : {};
+  const status =
+    run && statusSeen === seen
+      ? {
+          runStatus: run.status,
+          activeRunId: run.runId,
+          runMode: run.mode,
+          runConversationId: run.conversationId,
+          runSaveable: run.mode !== 'ask' && run.status === 'awaiting-input' && !!run.saveable,
+          runCapturing: run.mode !== 'ask' && !!run.capturing
+        }
+      : {};
   if (run && statusSeen === seen && run.mode !== 'ask') aiEpoch++;
   setState({ conversation: read?.conversation.id === id ? read.conversation : fallback, ...extra(), ...status });
   if (mine.missed) catchUpConversation(id, opening);
@@ -3184,7 +3798,11 @@ export function replaceThread(c: Conversation, extra?: Partial<State>) {
  * with a turn still going is read again as main has it (showConversation): what its request sent while another thread
  * was on screen, or while it opened, lands nowhere, and the request may have ended meanwhile (#1125). True once shown.
  */
-export async function openThread(pick: Promise<Conversation>, opening: string, extra?: (c: Conversation) => Partial<State>): Promise<boolean> {
+export async function openThread(
+  pick: Promise<Conversation>,
+  opening: string,
+  extra?: (c: Conversation) => Partial<State>
+): Promise<boolean> {
   const current = claimNavigation(opening);
   const c = await pick.catch((e: unknown) => {
     if (current()) throw e;
@@ -3193,7 +3811,8 @@ export async function openThread(pick: Promise<Conversation>, opening: string, e
   if (!c || !current()) return false;
   // A read for the thread on screen that is still out is older than this: the thread it was for has been left.
   catchingUp = null;
-  if (c.messages.some((m) => m.role === 'assistant' && !!m.runId && !m.result)) await showConversation(c, opening, current, () => extra?.(c) ?? {});
+  if (c.messages.some((m) => m.role === 'assistant' && !!m.runId && !m.result))
+    await showConversation(c, opening, current, () => extra?.(c) ?? {});
   else setState({ conversation: c, ...extra?.(c) });
   return current();
 }
@@ -3250,7 +3869,11 @@ function catchUpConversation(id: string, opening: string | undefined) {
 // Held edits are unsaved work: saving or leaving the project says so, as it does for any open draft. One whose save did
 // not finish is not lost by leaving: reopening the project finishes it (#1435).
 useStore.subscribe((s, prev) => {
-  if (s.heldEdits !== prev.heldEdits) markDraft(HELD_DRAFT, s.heldEdits.some((h) => h.save !== 'unfinished'));
+  if (s.heldEdits !== prev.heldEdits)
+    markDraft(
+      HELD_DRAFT,
+      s.heldEdits.some((h) => h.save !== 'unfinished')
+    );
 });
 
 // A hover, focus or pressed state is chosen for one element: selecting another, or another page or component, edits
@@ -3258,7 +3881,12 @@ useStore.subscribe((s, prev) => {
 useStore.subscribe((s, prev) => {
   if (!s.styleState) return;
   const key = (r: ElementRef | null) => (r ? refKey(r) : null);
-  if (key(s.selection) !== key(prev.selection) || s.pageId !== prev.pageId || s.definitionMode?.definitionId !== prev.definitionMode?.definitionId || s.templateMode?.collectionId !== prev.templateMode?.collectionId)
+  if (
+    key(s.selection) !== key(prev.selection) ||
+    s.pageId !== prev.pageId ||
+    s.definitionMode?.definitionId !== prev.definitionMode?.definitionId ||
+    s.templateMode?.collectionId !== prev.templateMode?.collectionId
+  )
     useStore.setState({ styleState: null, styleStatePart: null });
 });
 
@@ -3280,11 +3908,28 @@ export function markDraft(key: string, on: boolean, note?: string | null) {
   // A new draft retires any "saved" notice still on screen: it no longer describes what you are typing.
   if (on) {
     const toasts = useStore.getState().toasts;
-    useStore.setState({ savedRetired: toastId, ...(toasts.some((t) => t.kind === 'success') ? { toasts: toasts.filter((t) => t.kind !== 'success') } : {}) });
+    useStore.setState({
+      savedRetired: toastId,
+      ...(toasts.some((t) => t.kind === 'success') ? { toasts: toasts.filter((t) => t.kind !== 'success') } : {})
+    });
   }
 }
 
-export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code' | 'publish' | 'publish-site';
+export type ConfirmIcon =
+  | 'delete'
+  | 'discard'
+  | 'revert'
+  | 'replace'
+  | 'unlock'
+  | 'leave'
+  | 'key'
+  | 'web'
+  | 'email'
+  | 'phone'
+  | 'warning'
+  | 'code'
+  | 'publish'
+  | 'publish-site';
 export interface ConfirmDetail {
   kind: 'lose' | 'risk' | 'keep' | 'undo' | 'final' | 'note';
   text: string;

@@ -38,11 +38,14 @@ const written = [];
 
 /** Size the real window rather than emulating a viewport, so captures keep the display's own pixel density. */
 async function size(w, h) {
-  await app.evaluate(({ BrowserWindow }, [cw, ch]) => {
-    const bw = BrowserWindow.getAllWindows()[0];
-    bw.unmaximize();
-    bw.setContentSize(cw, ch);
-  }, [w, h]);
+  await app.evaluate(
+    ({ BrowserWindow }, [cw, ch]) => {
+      const bw = BrowserWindow.getAllWindows()[0];
+      bw.unmaximize();
+      bw.setContentSize(cw, ch);
+    },
+    [w, h]
+  );
   await pause(700);
   const got = await win.evaluate(() => [innerWidth, innerHeight]);
   if (got[0] !== w || got[1] !== h) throw new Error(`window is ${got.join('x')}, expected ${w}x${h}`);
@@ -109,7 +112,11 @@ async function shot(state, check, { themes = BOTH, area = 'window', pointer = [7
       await win.mouse.move(pointer[0], pointer[1]);
     }
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await region(area) });
@@ -120,7 +127,7 @@ async function shot(state, check, { themes = BOTH, area = 'window', pointer = [7
 }
 
 const escape = async (n = 1) => {
-  for (let i = 0; i < n; i++) await win.keyboard.press('Escape'), await pause(150);
+  for (let i = 0; i < n; i++) (await win.keyboard.press('Escape'), await pause(150));
 };
 const railButton = (name) => win.locator(`.rail [aria-label="${name}"]`);
 const openRail = async (name, open = true) => {
@@ -145,7 +152,10 @@ await size(1440, 900);
 
 // ---- A populated project ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -171,7 +181,8 @@ await shot('shell-assets', '.rail [aria-label="Assets"][aria-pressed="true"]', {
 await openRail('Pages');
 
 // The AI column (#2895), then Site styles.
-if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(500);
 await shot('shell-ai', '.rail-right [data-rail="ai"][aria-pressed="true"]', { themes: ['light'] });
 await dockTab('Site styles').click();
@@ -185,12 +196,14 @@ await railButton('Layers').focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
 await pause(200);
-if (!(await win.evaluate(() => !!document.querySelector('.rail :focus-visible')))) throw new Error('no focus-visible rail button; refusing to write rail-focus');
+if (!(await win.evaluate(() => !!document.querySelector('.rail :focus-visible'))))
+  throw new Error('no focus-visible rail button; refusing to write rail-focus');
 await shot('rail-focus', '.rail :focus-visible', { area: 'rail', pointer: null });
 await dockTab('Inspector').focus();
 await win.keyboard.press('ArrowDown');
 await pause(400);
-if (!(await win.evaluate(() => !!document.querySelector('.rail-right :focus-visible')))) throw new Error('no focus-visible right rail button; refusing to write right-rail-focus');
+if (!(await win.evaluate(() => !!document.querySelector('.rail-right :focus-visible'))))
+  throw new Error('no focus-visible right rail button; refusing to write right-rail-focus');
 await shot('right-rail-focus', '.rail-right :focus-visible', { themes: ['light'], area: 'right-rail', pointer: null });
 await win.evaluate(() => document.activeElement && document.activeElement.blur());
 await pause(300);
@@ -218,14 +231,20 @@ await win.evaluate(() => document.activeElement && document.activeElement.blur()
 await win.mouse.move(720, 620);
 await pause(300);
 // Nothing may still be lit from the steps above, or the grip's resting look would not be what is captured.
-const stuck = await win.evaluate(() => [...document.querySelectorAll('.resizer')].map((r) => `${r.className} hover=${r.matches(':hover')}`).join(' | '));
+const stuck = await win.evaluate(() =>
+  [...document.querySelectorAll('.resizer')].map((r) => `${r.className} hover=${r.matches(':hover')}`).join(' | ')
+);
 if (/dragging|hover=true/.test(stuck)) throw new Error(`a seam is still lit before grip-rest: ${stuck}`);
 await shot('grip-rest', '.seam.left .split-grip', { area: 'grip' });
 {
   const g = await win.locator('.seam.left .split-grip').boundingBox();
   await win.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
   await pause(400);
-  await shot('grip-hover', '.seam.left .split-grip:hover', { themes: ['light'], area: 'grip', pointer: [g.x + g.width / 2, g.y + g.height / 2] });
+  await shot('grip-hover', '.seam.left .split-grip:hover', {
+    themes: ['light'],
+    area: 'grip',
+    pointer: [g.x + g.width / 2, g.y + g.height / 2]
+  });
   await win.mouse.click(g.x + g.width / 2, g.y + g.height / 2);
   await pause(400);
   await shot('grip-menu', '.menu', { themes: ['light'], area: 'split-menu', pointer: null });

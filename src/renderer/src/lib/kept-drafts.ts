@@ -52,7 +52,14 @@ export function keptRefusal(draft: KeptDraft | undefined): 'long' | 'check' | nu
  * is over the limit or was refused as such, else as refused by the check. Settled text (saved, put back, its place gone)
  * is dropped. Either only by the control that keeps it (`mine`): a newer control of the same place has taken it up.
  */
-export function keptOnLeave(f: { open: boolean; gone: boolean; over: boolean; tooLong: boolean; checked: boolean; mine: boolean }): 'long' | 'check' | 'drop' | null {
+export function keptOnLeave(f: {
+  open: boolean;
+  gone: boolean;
+  over: boolean;
+  tooLong: boolean;
+  checked: boolean;
+  mine: boolean;
+}): 'long' | 'check' | 'drop' | null {
   if (!f.mine) return null;
   if (f.open && !f.gone && (f.over || f.tooLong)) return 'long';
   if (f.open && !f.gone && f.checked) return 'check';
@@ -78,7 +85,9 @@ export function pruneKeptDrafts(): Array<[string, KeptDraft]> {
 
 /** The text kept for fields of one opening of a project (see keptField), with each field's name. */
 export function keptDraftsIn(workspaceKey: string): Array<{ field: string; name: string; text: string }> {
-  return [...kept].filter(([field]) => field.startsWith(`${workspaceKey}|`)).map(([field, draft]) => ({ field, name: draft.name ?? '', text: draft.text }));
+  return [...kept]
+    .filter(([field]) => field.startsWith(`${workspaceKey}|`))
+    .map(([field, draft]) => ({ field, name: draft.name ?? '', text: draft.text }));
 }
 
 /** Forget every kept text (the project closed). Returns the fields that had one, so their drafts can be closed. */
@@ -124,11 +133,15 @@ export function goneReport(name: string): string {
 export function notSentReport(why: string, uncertain = false): string {
   const reason = why.trim().replace(/^\p{Lu}/u, (c) => c.toLowerCase());
   const said = `${reason}${/[.!?]$/.test(reason) ? '' : '.'}`;
-  return uncertain ? `Not confirmed: ${said} It was on its way, so the host may have it. Copy it to keep it.` : `Not sent: ${said} Copy it to keep it.`;
+  return uncertain
+    ? `Not confirmed: ${said} It was on its way, so the host may have it. Copy it to keep it.`
+    : `Not sent: ${said} Copy it to keep it.`;
 }
 
 /** Why a field's text was refused, as leaving the project or saving reports it; `words` as for limitNote. */
 export function tooLongReport(name: string, length: number, limit: number, words?: string): string {
   const what = name ? `What you typed in ${name}` : 'Something you typed';
-  return words ? `${what} has not been saved. ${words}` : `${what} is ${grouped(length)} characters, longer than the ${grouped(limit)} allowed, so it has not been saved.`;
+  return words
+    ? `${what} has not been saved. ${words}`
+    : `${what} is ${grouped(length)} characters, longer than the ${grouped(limit)} allowed, so it has not been saved.`;
 }

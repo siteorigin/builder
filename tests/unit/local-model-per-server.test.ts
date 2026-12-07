@@ -60,18 +60,32 @@ describe('the local model, per server', () => {
   });
 
   it('keeps the model saved before choices were per server, for the server saved with it', async () => {
-    writeFileSync(join(env.userData, 'settings.json'), JSON.stringify({ settings: { ai: { provider: 'local', models: { local: 'studio-a' }, local: { baseURL: `${A}/`, allowRemote: false, toolMode: 'auto' } } } }));
+    writeFileSync(
+      join(env.userData, 'settings.json'),
+      JSON.stringify({
+        settings: {
+          ai: { provider: 'local', models: { local: 'studio-a' }, local: { baseURL: `${A}/`, allowRemote: false, toolMode: 'auto' } }
+        }
+      })
+    );
     const m = await settingsModule();
     const { ai } = (await m.loadSettings()).settings;
     expect(ai.local.modelsByServer).toEqual({ [A]: 'studio-a' });
     expect(ai.models.local).toBe('studio-a');
     await m.updateSettings({ ai: { local: { baseURL: B } } });
     expect((await m.localEndpoint()).model).toBe('');
-    expect(JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')).settings.ai.local.modelsByServer).toEqual({ [A]: 'studio-a' });
+    expect(JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')).settings.ai.local.modelsByServer).toEqual({
+      [A]: 'studio-a'
+    });
   });
 
   it('reads per-server choices from disk under their normalized address, and drops ones that are not text', async () => {
-    writeFileSync(join(env.userData, 'settings.json'), JSON.stringify({ settings: { ai: { models: { local: 'old' }, local: { baseURL: A, modelsByServer: { [`${A}/`]: 'studio-a', [B]: 7 } } } } }));
+    writeFileSync(
+      join(env.userData, 'settings.json'),
+      JSON.stringify({
+        settings: { ai: { models: { local: 'old' }, local: { baseURL: A, modelsByServer: { [`${A}/`]: 'studio-a', [B]: 7 } } } }
+      })
+    );
     const m = await settingsModule();
     expect((await m.loadSettings()).settings.ai.local.modelsByServer).toEqual({ [A]: 'studio-a' });
     expect((await m.localEndpoint()).model).toBe('studio-a');
@@ -148,7 +162,10 @@ describe('the last check of a local server', () => {
     // A request that read the old key before it was replaced records nothing, though it finishes afterwards.
     const readWithOldKey = m.localCheckEpoch();
     await m.setKey('local', 'newer-key');
-    m.localCheckRecorder({ baseURL: A, model: '' }, readWithOldKey)({ ok: false, stage: 'chat', message: 'The local server rejected the API key.' });
+    m.localCheckRecorder(
+      { baseURL: A, model: '' },
+      readWithOldKey
+    )({ ok: false, stage: 'chat', message: 'The local server rejected the API key.' });
     expect((await localStatus(m)).check).toBeUndefined();
     m.localCheckRecorder({ baseURL: A, model: '' })({ ok: true });
     expect((await localStatus(m)).check).toEqual({ ok: true });

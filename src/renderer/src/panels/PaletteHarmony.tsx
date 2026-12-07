@@ -5,7 +5,16 @@ import type { EditOperation } from '@shared/ops';
 import type { PaletteScheme } from '@shared/color-scheme';
 import { relativeLuminance, type ContrastPair } from '@shared/contrast';
 import { parseColor } from '@shared/color';
-import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, harmonizePalette, paletteChanges, paletteSeed, type PaletteMood, type PaletteRole } from '@shared/palette';
+import {
+  PALETTE_MOODS,
+  PALETTE_MOOD_INFO,
+  darkPins,
+  harmonizePalette,
+  paletteChanges,
+  paletteSeed,
+  type PaletteMood,
+  type PaletteRole
+} from '@shared/palette';
 import { commitOps, toast, undoAction } from '../store';
 import { ChoiceField } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
@@ -58,17 +67,30 @@ export function PaletteHarmony({
   const uid = useId();
   const seed = useMemo(() => paletteSeed(tokens), [tokens]);
   // Opens on the mood the site already uses, if it uses one, so the panel does not offer to replace it with Neutral.
-  const [mood, setMood] = useState<PaletteMood>(() => (seed && PALETTE_MOODS.find((m) => !paletteChanges(tokens, harmonizePalette({ brand: seed, mood: m, tokens, pairs }).values).length)) || 'neutral');
+  const [mood, setMood] = useState<PaletteMood>(
+    () =>
+      (seed &&
+        PALETTE_MOODS.find((m) => !paletteChanges(tokens, harmonizePalette({ brand: seed, mood: m, tokens, pairs }).values).length)) ||
+      'neutral'
+  );
   const group = useRef<HTMLDivElement>(null);
   // "Show light colors" goes with the click: focus lands on the mood chosen, where the palette is made.
   const showLight = () => {
     onShowLight();
     // Without a brand there is no mood to land on: then the switch's Light colors, which did it.
-    requestAnimationFrame(() => (group.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? group.current?.parentElement?.querySelector<HTMLElement>('.ss-palette-editing [role="radio"][aria-checked="true"]'))?.focus());
+    requestAnimationFrame(() =>
+      (
+        group.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+        group.current?.parentElement?.querySelector<HTMLElement>('.ss-palette-editing [role="radio"][aria-checked="true"]')
+      )?.focus()
+    );
   };
   // Measured with the plain parser, as the AI's palette is: the browser would read a colour in the editor's own scheme
   // (a light-dark() one), not the site's, so a colour only it can read stays unknown and holds the palette back.
-  const palette = useMemo(() => (seed && shown === 'light' ? harmonizePalette({ brand: seed, mood, tokens, pairs }) : null), [seed, shown, mood, tokens, pairs]);
+  const palette = useMemo(
+    () => (seed && shown === 'light' ? harmonizePalette({ brand: seed, mood, tokens, pairs }) : null),
+    [seed, shown, mood, tokens, pairs]
+  );
   const label = (
     // The fold it sits in shows these words; the group keeps them as its name.
     <div className="sr-only" id={`${uid}-label`}>
@@ -101,13 +123,30 @@ export function PaletteHarmony({
   const changes = paletteChanges(tokens, v);
   const ops: EditOperation[] = changes.map(([tokenId, value]) => ({ type: 'token.set', tokenId, value }));
   // A dark palette visitors see keeps the colours it took from the light ones, so no pair there changes under them.
-  if (dark !== null) ops.push(...darkPins(tokens, dark, changes.map(([id]) => id)).map(([tokenId, value]): EditOperation => ({ type: 'token.set', tokenId, value, scheme: 'dark' })));
+  if (dark !== null)
+    ops.push(
+      ...darkPins(
+        tokens,
+        dark,
+        changes.map(([id]) => id)
+      ).map(([tokenId, value]): EditOperation => ({ type: 'token.set', tokenId, value, scheme: 'dark' }))
+    );
   const name = PALETTE_MOOD_INFO[mood].label;
   const held = unreadable.length > 0;
   const inUse = !changes.length;
   const apply = () => {
     if (held || inUse) return;
-    void commitOps(ops, `Use the ${name.toLowerCase()} palette from the brand`, undefined, revision).then((r) => r?.ok && toast(dark !== null ? `Your light colors now use the ${name.toLowerCase()} palette.` : `Your site now uses the ${name.toLowerCase()} palette.`, 'info', undoAction(r)));
+    void commitOps(ops, `Use the ${name.toLowerCase()} palette from the brand`, undefined, revision).then(
+      (r) =>
+        r?.ok &&
+        toast(
+          dark !== null
+            ? `Your light colors now use the ${name.toLowerCase()} palette.`
+            : `Your site now uses the ${name.toLowerCase()} palette.`,
+          'info',
+          undoAction(r)
+        )
+    );
   };
   const chips = SHOWN.filter(([id]) => v[id]);
   const lighter = palette.adjusted && luminance(palette.brand) > luminance(palette.requested);
@@ -122,7 +161,11 @@ export function PaletteHarmony({
         value={mood}
         options={PALETTE_MOODS.map((m) => ({ value: m, label: PALETTE_MOOD_INFO[m].label }))}
         onChange={setMood}
-        hint={palette.page === 'dark' ? `${name} on dark backgrounds: with this brand, the theme’s colors are readable only on dark ones.` : PALETTE_MOOD_INFO[mood].description}
+        hint={
+          palette.page === 'dark'
+            ? `${name} on dark backgrounds: with this brand, the theme’s colors are readable only on dark ones.`
+            : PALETTE_MOOD_INFO[mood].description
+        }
       />
       <div className="ss-harmony-sample">
         <div className="ss-harmony-caption" aria-hidden="true">
@@ -168,12 +211,18 @@ export function PaletteHarmony({
         ) : measured ? (
           <li className="pass">
             <CircleCheck aria-hidden="true" />
-            <span>{unknown ? `Every color pair in this preview that can be checked is readable; ${unknown === 1 ? 'one can’t' : `${unknown} can’t`} be checked.` : 'Every color pair in this preview is readable.'}</span>
+            <span>
+              {unknown
+                ? `Every color pair in this preview that can be checked is readable; ${unknown === 1 ? 'one can’t' : `${unknown} can’t`} be checked.`
+                : 'Every color pair in this preview is readable.'}
+            </span>
           </li>
         ) : (
           <li>
             <CircleHelp aria-hidden="true" />
-            <span>{palette.results.length ? 'No color pair in this preview can be checked.' : 'This theme sets no color pairs to check.'}</span>
+            <span>
+              {palette.results.length ? 'No color pair in this preview can be checked.' : 'This theme sets no color pairs to check.'}
+            </span>
           </li>
         )}
         {dark !== null && !inUse && !held && (
@@ -186,36 +235,46 @@ export function PaletteHarmony({
           <li>
             <Info aria-hidden="true" />
             <span>
-              Brand becomes {lighter ? 'lighter' : 'darker'}, <span className="ss-harmony-hex">{palette.brand}</span>, so links stay readable.
+              Brand becomes {lighter ? 'lighter' : 'darker'}, <span className="ss-harmony-hex">{palette.brand}</span>, so links stay
+              readable.
             </span>
           </li>
         )}
       </ul>
       <div className="ss-harmony-apply">
         {/* Held or in use, it stays focusable (aria-disabled), so focus is not lost on use and its reason is read with it. */}
-        <button className="btn btn-sm" aria-disabled={held || inUse || undefined} aria-describedby={held ? `${uid}-held` : `${uid}-apply-note`} onClick={apply}>
+        <button
+          className="btn btn-sm"
+          aria-disabled={held || inUse || undefined}
+          aria-describedby={held ? `${uid}-held` : `${uid}-apply-note`}
+          onClick={apply}
+        >
           Use the {name.toLowerCase()} palette
         </button>
         {/* Held, the reason above describes the button; a promise to replace colors would contradict it. */}
         {!held && (
           <span className="ss-palette-note" id={`${uid}-apply-note`}>
-            {inUse ? (dark !== null ? 'Your light colors use this palette.' : 'Your site uses this palette.') : `Replaces your ${dark !== null ? 'light ' : ''}colors. You can undo this.`}
+            {inUse
+              ? dark !== null
+                ? 'Your light colors use this palette.'
+                : 'Your site uses this palette.'
+              : `Replaces your ${dark !== null ? 'light ' : ''}colors. You can undo this.`}
           </span>
         )}
       </div>
       {/* The colour by colour list is for checking, after the decision: the preview, the verdict and the button come first. */}
       <Disclosure className="ss-harmony-each" summary="Colors in this palette">
-          <ul className="ss-harmony-chips" aria-label="Proposed colors">
-            {chips.map(([id, chip]) => (
-              <Tooltip key={id} state={v[id]}>
-                <li data-role={id} data-value={v[id]}>
-                  <span className="ss-chip" style={{ background: v[id] }} aria-hidden="true" />
-                  {chip}
-                  <span className="sr-only"> {v[id]}</span>
-                </li>
-              </Tooltip>
-            ))}
-          </ul>
+        <ul className="ss-harmony-chips" aria-label="Proposed colors">
+          {chips.map(([id, chip]) => (
+            <Tooltip key={id} state={v[id]}>
+              <li data-role={id} data-value={v[id]}>
+                <span className="ss-chip" style={{ background: v[id] }} aria-hidden="true" />
+                {chip}
+                <span className="sr-only"> {v[id]}</span>
+              </li>
+            </Tooltip>
+          ))}
+        </ul>
       </Disclosure>
     </div>
   );

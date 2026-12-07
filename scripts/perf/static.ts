@@ -63,7 +63,14 @@ export function specifiers(source: string): { imports: string[]; requires: strin
   let ast: AstNode | null = null;
   for (const sourceType of ['module', 'script'] as const) {
     try {
-      ast = parse(source, { ecmaVersion: 'latest', sourceType, allowHashBang: true, allowReturnOutsideFunction: true, allowImportExportEverywhere: true, allowAwaitOutsideFunction: true }) as unknown as AstNode;
+      ast = parse(source, {
+        ecmaVersion: 'latest',
+        sourceType,
+        allowHashBang: true,
+        allowReturnOutsideFunction: true,
+        allowImportExportEverywhere: true,
+        allowAwaitOutsideFunction: true
+      }) as unknown as AstNode;
       break;
     } catch {
       // Tried as the other kind of source, then read by pattern.
@@ -75,7 +82,10 @@ export function specifiers(source: string): { imports: string[]; requires: strin
   }
   const imports: string[] = [];
   const requires: string[] = [];
-  const literal = (n: unknown) => (n && typeof n === 'object' && (n as AstNode).type === 'Literal' && typeof (n as AstNode).value === 'string' ? ((n as AstNode).value as string) : null);
+  const literal = (n: unknown) =>
+    n && typeof n === 'object' && (n as AstNode).type === 'Literal' && typeof (n as AstNode).value === 'string'
+      ? ((n as AstNode).value as string)
+      : null;
   const stack: unknown[] = [ast];
   while (stack.length) {
     const v = stack.pop();
@@ -88,7 +98,13 @@ export function specifiers(source: string): { imports: string[]; requires: strin
     if (n.type === 'ImportDeclaration' || ((n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration') && n.source)) {
       const spec = literal(n.source);
       if (spec !== null) imports.push(spec);
-    } else if (n.type === 'CallExpression' && (n.callee as AstNode | undefined)?.type === 'Identifier' && (n.callee as AstNode).name === 'require' && Array.isArray(n.arguments) && n.arguments.length === 1) {
+    } else if (
+      n.type === 'CallExpression' &&
+      (n.callee as AstNode | undefined)?.type === 'Identifier' &&
+      (n.callee as AstNode).name === 'require' &&
+      Array.isArray(n.arguments) &&
+      n.arguments.length === 1
+    ) {
       const spec = literal(n.arguments[0]);
       if (spec !== null) requires.push(spec);
     }
@@ -146,7 +162,8 @@ export function resolveExports(exports: unknown, subpath: string, conditions: st
     const pre = key.slice(0, at);
     const post = key.slice(at + 1);
     if (!subpath.startsWith(pre) || !subpath.endsWith(post) || subpath.length < pre.length + post.length) continue;
-    if (!best || pre.length > best.pre.length || (pre.length === best.pre.length && key.length > best.key.length)) best = { key, pre, post };
+    if (!best || pre.length > best.pre.length || (pre.length === best.pre.length && key.length > best.key.length))
+      best = { key, pre, post };
   }
   return best ? exportTarget(map[best.key], conditions, subpath.slice(best.pre.length, subpath.length - best.post.length)) : null;
 }
@@ -213,11 +230,12 @@ export function packageClosure(files: string[], unresolved: Set<string> = new Se
     for (const spec of imports) if (!isBuiltin(spec)) todo.push({ from: file, spec, how: 'import' });
     for (const spec of requires) if (!isBuiltin(spec)) todo.push({ from: file, spec, how: 'require' });
   };
-  for (const f of files) if (/\.(m|c)?js$/.test(f)) {
-    const { imports, requires } = specifiers(readFileSync(f, 'utf8'));
-    for (const spec of imports) if (!isBuiltin(spec) && !isRelative(spec)) todo.push({ from: f, spec, how: 'import' });
-    for (const spec of requires) if (!isBuiltin(spec) && !isRelative(spec)) todo.push({ from: f, spec, how: 'require' });
-  }
+  for (const f of files)
+    if (/\.(m|c)?js$/.test(f)) {
+      const { imports, requires } = specifiers(readFileSync(f, 'utf8'));
+      for (const spec of imports) if (!isBuiltin(spec) && !isRelative(spec)) todo.push({ from: f, spec, how: 'import' });
+      for (const spec of requires) if (!isBuiltin(spec) && !isRelative(spec)) todo.push({ from: f, spec, how: 'require' });
+    }
   const out: Record<string, StaticPackage> = {};
   while (todo.length && seen.size < 50_000) {
     const { from, spec, how } = todo.pop()!;
@@ -272,9 +290,19 @@ export function analyzeBuild(outDir: string): StaticReport {
     'renderer.style': row(outDir, styles),
     'renderer.later': row(outDir, later),
     main: row(outDir, mainEntry),
-    preload: row(outDir, localClosure(readdirSync(join(outDir, 'preload')).filter((f) => /\.(m|c)?js$/.test(f)).map((f) => join(outDir, 'preload', f)), unresolved))
+    preload: row(
+      outDir,
+      localClosure(
+        readdirSync(join(outDir, 'preload'))
+          .filter((f) => /\.(m|c)?js$/.test(f))
+          .map((f) => join(outDir, 'preload', f)),
+        unresolved
+      )
+    )
   };
-  for (const f of readdirSync(mainDir).sort()) if (f !== 'index.js' && f.endsWith('.js')) rows[`worker.${basename(f, extname(f))}`] = row(outDir, localClosure([join(mainDir, f)], unresolved));
+  for (const f of readdirSync(mainDir).sort())
+    if (f !== 'index.js' && f.endsWith('.js'))
+      rows[`worker.${basename(f, extname(f))}`] = row(outDir, localClosure([join(mainDir, f)], unresolved));
   const packages = packageClosure(mainEntry, unresolved);
   return { schemaVersion: 1, rows, packages, unresolved: [...unresolved].sort() };
 }
@@ -285,7 +313,8 @@ export function pageAssets(dir: string, html: string): { scripts: string[]; styl
   const styles: string[] = [];
   for (const tag of html.matchAll(/<(script|link)\b([^>]*)>/gi)) {
     const attrs: Record<string, string> = {};
-    for (const a of tag[2].matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) attrs[a[1].toLowerCase()] = a[2] ?? a[3] ?? a[4];
+    for (const a of tag[2].matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g))
+      attrs[a[1].toLowerCase()] = a[2] ?? a[3] ?? a[4];
     const kind = tag[1].toLowerCase();
     const rel = (attrs.rel ?? '').toLowerCase().split(/\s+/);
     const url = kind === 'script' ? attrs.src : attrs.href;
@@ -301,27 +330,52 @@ export function pageAssets(dir: string, html: string): { scripts: string[]; styl
 
 /** The report beside its baseline: one table of rows, one of the packages that differ. */
 export function staticTables(base: StaticReport | null, now: StaticReport): string {
-  const d = (a: number | undefined, b: number) => (a === undefined ? 'new' : b === a ? '0' : `${b > a ? '+' : '−'}${formatValue(Math.abs(b - a), 'bytes')}`);
+  const d = (a: number | undefined, b: number) =>
+    a === undefined ? 'new' : b === a ? '0' : `${b > a ? '+' : '−'}${formatValue(Math.abs(b - a), 'bytes')}`;
   const rows = Object.entries(now.rows).map(([name, r]) => {
     const b = base?.rows[name];
-    return [name, formatValue(r.raw, 'bytes'), b ? formatValue(b.raw, 'bytes') : '–', d(b?.raw, r.raw), formatValue(r.gzip, 'bytes'), b ? formatValue(b.gzip, 'bytes') : '–', d(b?.gzip, r.gzip)];
+    return [
+      name,
+      formatValue(r.raw, 'bytes'),
+      b ? formatValue(b.raw, 'bytes') : '–',
+      d(b?.raw, r.raw),
+      formatValue(r.gzip, 'bytes'),
+      b ? formatValue(b.gzip, 'bytes') : '–',
+      d(b?.gzip, r.gzip)
+    ];
   });
-  for (const name of Object.keys(base?.rows ?? {})) if (!now.rows[name]) rows.push([name, '–', formatValue(base!.rows[name].raw, 'bytes'), 'gone', '–', formatValue(base!.rows[name].gzip, 'bytes'), 'gone']);
+  for (const name of Object.keys(base?.rows ?? {}))
+    if (!now.rows[name])
+      rows.push([name, '–', formatValue(base!.rows[name].raw, 'bytes'), 'gone', '–', formatValue(base!.rows[name].gzip, 'bytes'), 'gone']);
   const packages = [...new Set([...Object.keys(base?.packages ?? {}), ...Object.keys(now.packages)])].sort();
   const changed = packages.flatMap((name) => {
     const a = base?.packages[name];
     const b = now.packages[name];
     if (a && b && a.bytes === b.bytes && a.version === b.version) return [];
-    return [[name, b?.version ?? a!.version, b ? formatValue(b.bytes, 'bytes') : '–', a ? formatValue(a.bytes, 'bytes') : '–', !a ? 'added' : !b ? 'removed' : a.version !== b.version ? `${a.version} → ${b.version}` : d(a.bytes, b.bytes)]];
+    return [
+      [
+        name,
+        b?.version ?? a!.version,
+        b ? formatValue(b.bytes, 'bytes') : '–',
+        a ? formatValue(a.bytes, 'bytes') : '–',
+        !a ? 'added' : !b ? 'removed' : a.version !== b.version ? `${a.version} → ${b.version}` : d(a.bytes, b.bytes)
+      ]
+    ];
   });
   const total = (r: StaticReport | null) => Object.values(r?.packages ?? {}).reduce((n, p) => n + p.bytes, 0);
   const summary =
     `Main entry's static dependency closure: ${Object.keys(now.packages).length} packages, ${formatValue(total(now), 'bytes')}${base ? ` (baseline ${Object.keys(base.packages).length}, ${formatValue(total(base), 'bytes')})` : ''}` +
-    (now.unresolved?.length ? `\n${now.unresolved.length} static load(s) could not be followed: ${now.unresolved.slice(0, 8).join(', ')}${now.unresolved.length > 8 ? ', …' : ''}` : '');
+    (now.unresolved?.length
+      ? `\n${now.unresolved.length} static load(s) could not be followed: ${now.unresolved.slice(0, 8).join(', ')}${now.unresolved.length > 8 ? ', …' : ''}`
+      : '');
   return [
     table(['output', 'raw', 'baseline', 'Δ raw', 'gzip', 'baseline', 'Δ gzip'], rows),
     summary,
-    changed.length ? table(['package', 'version', 'bytes', 'baseline', 'change'], changed) : base ? 'No package differs from the baseline.' : 'No baseline yet: run with --update-baseline to record one.',
+    changed.length
+      ? table(['package', 'version', 'bytes', 'baseline', 'change'], changed)
+      : base
+        ? 'No package differs from the baseline.'
+        : 'No baseline yet: run with --update-baseline to record one.',
     'Every package: run with --json <file>.'
   ].join('\n\n');
 }
@@ -330,7 +384,13 @@ export const BASELINE = resolve(import.meta.dirname, 'baseline', 'static.json');
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const { parseArgs } = await import('node:util');
-  const { values } = parseArgs({ options: { app: { type: 'string', default: resolve(import.meta.dirname, '../..') }, 'update-baseline': { type: 'boolean', default: false }, json: { type: 'string' } } });
+  const { values } = parseArgs({
+    options: {
+      app: { type: 'string', default: resolve(import.meta.dirname, '../..') },
+      'update-baseline': { type: 'boolean', default: false },
+      json: { type: 'string' }
+    }
+  });
   const outDir = join(resolve(values.app), 'out');
   if (!existsSync(join(outDir, 'main', 'index.js'))) throw new Error(`There is no built app at ${outDir}: run \`npm run build\` first.`);
   const report = analyzeBuild(outDir);
@@ -339,7 +399,10 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   if (values.json) writeFileSync(values.json, JSON.stringify(report, null, 2) + '\n');
   if (values['update-baseline']) {
     // The baseline keeps sizes, not the hashed file names, which change with every build.
-    const kept: StaticReport = { ...report, rows: Object.fromEntries(Object.entries(report.rows).map(([k, r]) => [k, { ...r, files: [] }])) };
+    const kept: StaticReport = {
+      ...report,
+      rows: Object.fromEntries(Object.entries(report.rows).map(([k, r]) => [k, { ...r, files: [] }]))
+    };
     writeFileSync(BASELINE, JSON.stringify(kept, null, 2) + '\n');
     console.log(`\nBaseline written to ${relative(process.cwd(), BASELINE)}.`);
   }

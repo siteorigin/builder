@@ -24,7 +24,10 @@ interface State {
  */
 export function failureDetail(error: Error, where?: string): string | undefined {
   if (!error.message) return undefined;
-  const stack = error.stack && error.stack.includes(error.message) ? error.stack : `${error.name}: ${error.message}${error.stack ? `\n${error.stack}` : ''}`;
+  const stack =
+    error.stack && error.stack.includes(error.message)
+      ? error.stack
+      : `${error.name}: ${error.message}${error.stack ? `\n${error.stack}` : ''}`;
   return where?.trim() ? `${stack}\n\nIn the editor:${where.replace(/\n\s*$/, '')}` : stack;
 }
 
@@ -104,8 +107,13 @@ export class RenderFailure extends Component<Props, State> {
       >
         {onCloseProject ? (
           <>
-            <p className="failure-safe">Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.</p>
-            <p>Reload the editor to go back to your project. If it stops again, copy the details and report the problem before you close the project.</p>
+            <p className="failure-safe">
+              Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.
+            </p>
+            <p>
+              Reload the editor to go back to your project. If it stops again, copy the details and report the problem before you close the
+              project.
+            </p>
           </>
         ) : (
           <>

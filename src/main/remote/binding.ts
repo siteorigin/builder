@@ -62,7 +62,8 @@ const isOid = (v: unknown): v is Oid => typeof v === 'string' && OID_RE.test(v);
 const isTime = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
 /** An opaque name of a provider's: one line, short, printable. */
 // eslint-disable-next-line no-control-regex
-export const opaqueOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256 && !/[\u0000-\u001f\u007f]/.test(v);
+export const opaqueOk = (v: unknown): v is string =>
+  typeof v === 'string' && v.length > 0 && v.length <= 256 && !/[\u0000-\u001f\u007f]/.test(v);
 
 function urlOk(v: unknown): v is string {
   try {
@@ -73,16 +74,32 @@ function urlOk(v: unknown): v is string {
 }
 
 export function receiptOk(r: unknown): r is DeploymentReceipt {
-  return isRecord(r) && isOid(r.commit) && (['building', 'live', 'failed'] as unknown[]).includes(r.status) && (r.id === null || opaqueOk(r.id)) && isTime(r.at);
+  return (
+    isRecord(r) &&
+    isOid(r.commit) &&
+    (['building', 'live', 'failed'] as unknown[]).includes(r.status) &&
+    (r.id === null || opaqueOk(r.id)) &&
+    isTime(r.at)
+  );
 }
 
 /** Whether `v` is a remote state as the app writes it. */
 function stateOk(v: unknown): v is RemoteState {
   if (!isRecord(v)) return false;
   const b = v.binding;
-  if (!isRecord(b) || typeof b.id !== 'string' || !BINDING_ID_RE.test(b.id) || !PROVIDERS.includes(b.provider as string) || !urlOk(b.url) || !publishBranchOk(b.branch) || !(b.site === null || opaqueOk(b.site))) return false;
+  if (
+    !isRecord(b) ||
+    typeof b.id !== 'string' ||
+    !BINDING_ID_RE.test(b.id) ||
+    !PROVIDERS.includes(b.provider as string) ||
+    !urlOk(b.url) ||
+    !publishBranchOk(b.branch) ||
+    !(b.site === null || opaqueOk(b.site))
+  )
+    return false;
   const c = v.content;
-  if (c !== null && !(isRecord(c) && (c.prepared === null || isOid(c.prepared)) && typeof c.changed === 'boolean' && isTime(c.at))) return false;
+  if (c !== null && !(isRecord(c) && (c.prepared === null || isOid(c.prepared)) && typeof c.changed === 'boolean' && isTime(c.at)))
+    return false;
   const a = v.acknowledged;
   if (a !== null && !(isRecord(a) && isOid(a.commit) && isTime(a.at))) return false;
   return v.receipt === null || receiptOk(v.receipt);
@@ -92,7 +109,9 @@ function stateOk(v: unknown): v is RemoteState {
 export async function readRemoteState(dir: string): Promise<RemoteState | null> {
   // Never through a link out of the project: `.siteorigin` made a link elsewhere is refused.
   const path = remotePath(dir);
-  const st = await fs.lstat(path).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
+  const st = await fs
+    .lstat(path)
+    .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
   if (!st) return null;
   const damaged = () => new RemoteStateError('Where this project is published to could not be read. Connect it to its host again.');
   if (!st.isFile() || st.size > MAX_BYTES) throw damaged();

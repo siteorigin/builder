@@ -56,7 +56,12 @@ function fileUrl(file: unknown): string | null {
 
 /** The longhands that paint the element's background image from its variables, or `own` (what its `background` paints) without one. */
 export function paintDecls(own = 'none'): string[] {
-  return [`background-image: var(${BG_VARS.image}, ${own})`, `background-size: var(${BG_VARS.size}, auto)`, `background-position: var(${BG_VARS.position}, 0% 0%)`, `background-repeat: var(${BG_VARS.repeat}, repeat)`];
+  return [
+    `background-image: var(${BG_VARS.image}, ${own})`,
+    `background-size: var(${BG_VARS.size}, auto)`,
+    `background-position: var(${BG_VARS.position}, 0% 0%)`,
+    `background-repeat: var(${BG_VARS.repeat}, repeat)`
+  ];
 }
 
 /** The variables unset, so the element paints only a picture its own rules give it. */
@@ -86,7 +91,8 @@ function candidates(asset: AssetRecord): Candidate[] {
     if (copyMime(v?.file) !== asset.mime) continue;
     const url = fileUrl(v?.file);
     // A damaged copy is left out; the original still shows.
-    if (url && typeof v.width === 'number' && Number.isInteger(v.width) && v.width > 0 && v.width < width && !out.has(v.width)) out.set(v.width, url);
+    if (url && typeof v.width === 'number' && Number.isInteger(v.width) && v.width > 0 && v.width < width && !out.has(v.width))
+      out.set(v.width, url);
   }
   return [...out].sort(([a], [b]) => a - b).map(([w, url]) => ({ url, width: w }));
 }
@@ -110,7 +116,10 @@ function imageFor(asset: AssetRecord, original: string, span?: number): string {
 }
 
 /** What a background image paints with, from the library: the record and the original's address, or null when nothing can be painted. */
-function resolve(raw: StyleValue, assets: Record<string, AssetRecord>): { value: BackgroundImageValue; asset: AssetRecord; original: string } | null {
+function resolve(
+  raw: StyleValue,
+  assets: Record<string, AssetRecord>
+): { value: BackgroundImageValue; asset: AssetRecord; original: string } | null {
   // Read again here: a hand-edited document never reached validation.
   if (backgroundImageError(raw, isScrim)) return null;
   const value = raw as BackgroundImageValue;
@@ -137,7 +146,11 @@ const spanFor = (value: BackgroundImageValue, span: number | undefined) => (valu
  * the one it declares, or else its viewBox's (see imageInfo).
  */
 function tileGeometry(value: BackgroundImageValue, asset: AssetRecord): string {
-  const width = value.tileSize ?? (asset.mime === 'image/svg+xml' && typeof asset.width === 'number' && Number.isFinite(asset.width) && asset.width > 0 ? asset.width : undefined);
+  const width =
+    value.tileSize ??
+    (asset.mime === 'image/svg+xml' && typeof asset.width === 'number' && Number.isFinite(asset.width) && asset.width > 0
+      ? asset.width
+      : undefined);
   return width === undefined ? 'auto' : `${width}px auto`;
 }
 
@@ -176,7 +189,12 @@ const fills = (value: BackgroundImageValue) => value.size !== 'tile' && value.si
  * the box only while its moving layer is not shown, and gives that layer the picture alone and where it lies; any other
  * leaves the layer empty and is painted by the box, still.
  */
-function parallaxDecls(r: NonNullable<ReturnType<typeof resolve>>, screen: number | undefined, files: Map<string, string> | undefined, all: string): string[] {
+function parallaxDecls(
+  r: NonNullable<ReturnType<typeof resolve>>,
+  screen: number | undefined,
+  files: Map<string, string> | undefined,
+  all: string
+): string[] {
   if (!fills(r.value)) return [`${BG_VARS.image}: ${all}`, `${PARALLAX_BG_VARS.image}: none`, `${PARALLAX_BG_VARS.scrim}: none`];
   const scrim = typeof r.value.scrim === 'string' && r.value.scrim.trim() !== '';
   return [
@@ -193,16 +211,31 @@ function parallaxDecls(r: NonNullable<ReturnType<typeof resolve>>, screen: numbe
  * the original). Nothing for a value that does not name a library image's file, a scrim outside its grammar, or a
  * hand-edited shape.
  */
-export function backgroundImageDecls(raw: StyleValue, assets: Record<string, AssetRecord>, span?: number, files?: Map<string, string>, parallax = false): string[] {
+export function backgroundImageDecls(
+  raw: StyleValue,
+  assets: Record<string, AssetRecord>,
+  span?: number,
+  files?: Map<string, string>,
+  parallax = false
+): string[] {
   const r = resolve(raw, assets);
   if (!r) return [];
   const scrim = typeof r.value.scrim === 'string' && r.value.scrim.trim() !== '';
   const own = placement(r.value, r.asset);
   // The scrim covers the whole box once, over the picture, whether the picture fills it, repeats or neither.
-  const geometry = scrim ? { size: `100% 100%, ${own.size}`, position: `center, ${own.position}`, repeat: `no-repeat, ${own.repeat}` } : own;
+  const geometry = scrim
+    ? { size: `100% 100%, ${own.size}`, position: `center, ${own.position}`, repeat: `no-repeat, ${own.repeat}` }
+    : own;
   const all = layers(r, span, files);
   const image = parallax ? parallaxDecls(r, span, files, all) : [`${BG_VARS.image}: ${all}`];
-  return [...(scrim ? [`${SCRIM_VAR}: ${scrimLayer(r.value.scrim!.trim())}`] : []), ...image, `${BG_VARS.size}: ${geometry.size}`, `${BG_VARS.position}: ${geometry.position}`, `${BG_VARS.repeat}: ${geometry.repeat}`, ...paintDecls()];
+  return [
+    ...(scrim ? [`${SCRIM_VAR}: ${scrimLayer(r.value.scrim!.trim())}`] : []),
+    ...image,
+    `${BG_VARS.size}: ${geometry.size}`,
+    `${BG_VARS.position}: ${geometry.position}`,
+    `${BG_VARS.repeat}: ${geometry.repeat}`,
+    ...paintDecls()
+  ];
 }
 
 /**
@@ -210,7 +243,13 @@ export function backgroundImageDecls(raw: StyleValue, assets: Record<string, Ass
  * sets, so the original is fetched only where a screen needs it. Written even when the size takes the original, so a
  * rule for every size that wins over another's keeps winning at each size. Null for a value that paints nothing.
  */
-export function backgroundImageAt(raw: StyleValue, assets: Record<string, AssetRecord>, span: number, files?: Map<string, string>, parallax = false): string[] | null {
+export function backgroundImageAt(
+  raw: StyleValue,
+  assets: Record<string, AssetRecord>,
+  span: number,
+  files?: Map<string, string>,
+  parallax = false
+): string[] | null {
   const r = resolve(raw, assets);
   if (!r) return null;
   const all = layers(r, span, files);

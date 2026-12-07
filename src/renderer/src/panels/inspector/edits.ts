@@ -10,7 +10,14 @@ import { pickImagesField, planChoice, pickOperations } from '../../lib/gallery-p
 function listOps(owner: OwnerRef, nodeId: string, prop: string, op: Exclude<ListOp, { kind: 'pick' }>): EditOperation {
   switch (op.kind) {
     case 'insert':
-      return { type: 'instance.listInsert', owner, nodeId, prop, ...(op.item ? { item: op.item } : {}), ...(op.index !== undefined ? { index: op.index } : {}) };
+      return {
+        type: 'instance.listInsert',
+        owner,
+        nodeId,
+        prop,
+        ...(op.item ? { item: op.item } : {}),
+        ...(op.index !== undefined ? { index: op.index } : {})
+      };
     case 'remove':
       return { type: 'instance.listRemove', owner, nodeId, prop, itemId: op.itemId };
     case 'move':
@@ -58,7 +65,12 @@ export const rowAlive = (owner: OwnerRef, nodeId: string, prop: string, itemId: 
   if (!s || node?.kind !== 'instance') return false;
   const schema = s.components[node.definitionId]?.properties[prop];
   const list = node.props[prop] ?? schema?.default;
-  return schema?.type === 'list' && Object.hasOwn(schema.fields, field) && Array.isArray(list) && list.some((x) => (x as ListItem | null)?.id === itemId);
+  return (
+    schema?.type === 'list' &&
+    Object.hasOwn(schema.fields, field) &&
+    Array.isArray(list) &&
+    list.some((x) => (x as ListItem | null)?.id === itemId)
+  );
 };
 
 /**
@@ -67,7 +79,12 @@ export const rowAlive = (owner: OwnerRef, nodeId: string, prop: string, itemId: 
  * anything that lands in between refuses it and the picker stays open with the choice. Resolves to the rows it
  * added and how many it replaced, or null when nothing changed.
  */
-async function applyPicks(owner: OwnerRef, nodeId: string, prop: string, op: Extract<ListOp, { kind: 'pick' }>): Promise<{ added: string[]; replaced: number } | null> {
+async function applyPicks(
+  owner: OwnerRef,
+  nodeId: string,
+  prop: string,
+  op: Extract<ListOp, { kind: 'pick' }>
+): Promise<{ added: string[]; replaced: number } | null> {
   const snap = getState().snapshot;
   const node = snap ? treeFor(snap.state, owner)?.nodes[nodeId] : undefined;
   if (!snap || node?.kind !== 'instance') return null;
@@ -84,11 +101,21 @@ async function applyPicks(owner: OwnerRef, nodeId: string, prop: string, op: Ext
   const ops = pickOperations(owner, nodeId, prop, plan.steps);
   const results = await applyOps(ops, plan.label, undefined, snap.revision);
   if (!results) return null;
-  const added = ops.flatMap((o, i) => (o.type === 'instance.listInsert' && typeof results[i]?.itemId === 'string' ? [results[i].itemId as string] : []));
+  const added = ops.flatMap((o, i) =>
+    o.type === 'instance.listInsert' && typeof results[i]?.itemId === 'string' ? [results[i].itemId as string] : []
+  );
   return { added, replaced: plan.steps.filter((st) => st.kind === 'remove').length };
 }
 
-export function applyListOp(owner: OwnerRef, nodeId: string, prop: string, op: ListOp, label: string, coalesceKey?: string, everywhere = false) {
+export function applyListOp(
+  owner: OwnerRef,
+  nodeId: string,
+  prop: string,
+  op: ListOp,
+  label: string,
+  coalesceKey?: string,
+  everywhere = false
+) {
   if (op.kind === 'pick') return applyPicks(owner, nodeId, prop, op);
   if (op.kind === 'repair') return applyOps([listOps(owner, nodeId, prop, op)], op.label, undefined, op.revision);
   // History and Undo name the row and what was done to it; `label` is the fallback when the project can't say.
@@ -100,7 +127,12 @@ export function applyListOp(owner: OwnerRef, nodeId: string, prop: string, op: L
       if (r?.ok && op.title) toast(`Removed ${op.title}.`, 'info', undoAction(r));
       return r ? (r.results ?? []) : null;
     });
-  return applyWith(op.kind === 'field' ? op.edit : undefined, [listOps(owner, nodeId, prop, op)], named, op.kind === 'field' ? coalesceKey : undefined);
+  return applyWith(
+    op.kind === 'field' ? op.edit : undefined,
+    [listOps(owner, nodeId, prop, op)],
+    named,
+    op.kind === 'field' ? coalesceKey : undefined
+  );
 }
 
 /**
@@ -109,6 +141,11 @@ export function applyListOp(owner: OwnerRef, nodeId: string, prop: string, op: L
  */
 export function applyTableEdit(owner: OwnerRef, nodeId: string, prop: string, edit: TableEdit, label: string): Promise<boolean> {
   const at = `${owner.kind}:${owner.id}:${nodeId}:${prop}`;
-  const coalesceKey = edit.action === 'setCell' ? `${at}:${edit.rowId}:${edit.columnId}` : edit.action === 'renameColumn' ? `${at}:column:${edit.columnId}` : undefined;
+  const coalesceKey =
+    edit.action === 'setCell'
+      ? `${at}:${edit.rowId}:${edit.columnId}`
+      : edit.action === 'renameColumn'
+        ? `${at}:column:${edit.columnId}`
+        : undefined;
   return applyOps([{ type: 'instance.editTable', owner, nodeId, prop, ...edit }], label, coalesceKey).then((r) => r !== null);
 }

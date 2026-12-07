@@ -15,7 +15,8 @@ import { postAt } from './posts';
 import { canCarryOn, resultAsSaid, turnState, type TurnHistory } from '@shared/turns';
 
 /** Checks that need attention, read from the wording of results stored before checks carried a status. */
-const ISSUE = /wider than the screen|overflows its box|(?<!no )horizontal overflow detected|issues? remains?|could(?: not|n['’]t) (?:run|check)|^stopped at /i;
+const ISSUE =
+  /wider than the screen|overflows its box|(?<!no )horizontal overflow detected|issues? remains?|could(?: not|n['’]t) (?:run|check)|^stopped at /i;
 
 /** Each check's text by status: stored with newer results, read from the wording of older ones. */
 export function checksOf(r: Pick<NonNullable<ChatMessage['result']>, 'checks' | 'validation'>) {
@@ -50,7 +51,8 @@ export function answerOnly(r: NonNullable<ChatMessage['result']>, offers: boolea
 }
 
 /** A layout owner: a collection's entry layout or its index layout. */
-const isLayout = (o: OwnerRef | undefined): o is OwnerRef & { kind: 'template' | 'archive' } => o?.kind === 'template' || o?.kind === 'archive';
+const isLayout = (o: OwnerRef | undefined): o is OwnerRef & { kind: 'template' | 'archive' } =>
+  o?.kind === 'template' || o?.kind === 'archive';
 
 /**
  * A change can be shown when it names a page, an element of the shared header or footer, a collection's layout, a
@@ -58,7 +60,11 @@ const isLayout = (o: OwnerRef | undefined): o is OwnerRef & { kind: 'template' |
  */
 export const canOpen = (c: ChatChange) =>
   !!c.view ||
-  !!c.pageId || (c.owner?.kind === 'shell' && !!c.nodeId) || isLayout(c.owner) || (c.owner?.kind === 'component' && !!c.definitionId) || !!c.collectionId;
+  !!c.pageId ||
+  (c.owner?.kind === 'shell' && !!c.nodeId) ||
+  isLayout(c.owner) ||
+  (c.owner?.kind === 'component' && !!c.definitionId) ||
+  !!c.collectionId;
 
 export type ChangeTarget =
   | { error: string }
@@ -94,12 +100,22 @@ function viewTarget(state: ProjectState, v: ChatChangeView): ChangeTarget {
   const section = at ?? (v.section === 'tok-buttons' && !buttons.radius && !buttons.text ? 'tok-basics' : v.section);
   const dark = v.scheme === 'dark' && hasDarkPalette(state.tokens);
   if (v.scheme === 'dark' && !dark) notes.push('The site no longer has a dark palette.');
-  const view: ChatChangeView = { kind: 'siteStyles', section, ...(at ? { tokenId: v.tokenId } : {}), ...(dark ? { scheme: 'dark' as const } : {}) };
+  const view: ChatChangeView = {
+    kind: 'siteStyles',
+    section,
+    ...(at ? { tokenId: v.tokenId } : {}),
+    ...(dark ? { scheme: 'dark' as const } : {})
+  };
   return notes.length ? { view, note: notes.join(' ') } : { view };
 }
 
 /** The element a change names, when it is still in that tree; else a note that it has gone. */
-function elementIn(state: ProjectState, owner: OwnerRef, nodeId: string | undefined, where: string): { selection: ElementRef | null; note?: string } {
+function elementIn(
+  state: ProjectState,
+  owner: OwnerRef,
+  nodeId: string | undefined,
+  where: string
+): { selection: ElementRef | null; note?: string } {
   if (!nodeId) return { selection: null };
   const ref: ElementRef = { owner, instancePath: [], nodeId };
   let exists = false;
@@ -127,8 +143,15 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
     const name = `the “${settings?.name ?? owner.id}” ${owner.kind === 'archive' ? 'index layout' : 'entry layout'}`;
     // A layout shows only while its collection has pages to show it on: an index for the index layout (see
     // showArchiveLayout), entry pages for the entry layout (as Content's Edit layout).
-    const there = !!settings && (owner.kind === 'template' ? !!settings.template && hasDetailPages(settings) : !!settings.archiveTemplate && hasArchivePages(settings));
-    if (!there) return { error: settings ? `${name[0].toUpperCase()}${name.slice(1)} is no longer in the site.` : 'That collection is no longer in the site.' };
+    const there =
+      !!settings &&
+      (owner.kind === 'template'
+        ? !!settings.template && hasDetailPages(settings)
+        : !!settings.archiveTemplate && hasArchivePages(settings));
+    if (!there)
+      return {
+        error: settings ? `${name[0].toUpperCase()}${name.slice(1)} is no longer in the site.` : 'That collection is no longer in the site.'
+      };
     return { owner, ...elementIn(state, owner, c.nodeId, name) };
   }
   if (!c.pageId && c.owner?.kind === 'component' && c.definitionId) {
@@ -145,7 +168,12 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
   }
   const owner = c.pageId ? { kind: 'page' as const, id: c.pageId } : c.owner?.kind === 'shell' ? c.owner : null;
   if (!owner) return null;
-  const pageId = owner.kind === 'page' ? (state.pages[owner.id] ? owner.id : undefined) : pageShowing(state, owner.id, currentPageId, c.nodeId || undefined);
+  const pageId =
+    owner.kind === 'page'
+      ? state.pages[owner.id]
+        ? owner.id
+        : undefined
+      : pageShowing(state, owner.id, currentPageId, c.nodeId || undefined);
   if (!pageId) return { error: owner.kind === 'page' ? 'That page is no longer in the site.' : `No page shows ${partName(owner.id)}.` };
   if (!c.nodeId) return { pageId, selection: null };
   const ref: ElementRef = { owner, instancePath: [], nodeId: c.nodeId };
@@ -156,7 +184,11 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
     exists = false;
   }
   if (exists) return { pageId, selection: ref };
-  return { pageId, selection: null, note: `That element is no longer on ${owner.kind === 'page' ? state.pages[pageId].title : `the shared ${owner.id}`}. Showing the page instead.` };
+  return {
+    pageId,
+    selection: null,
+    note: `That element is no longer on ${owner.kind === 'page' ? state.pages[pageId].title : `the shared ${owner.id}`}. Showing the page instead.`
+  };
 }
 
 /** The located places of a result read back from disk: anything malformed is left out, never shown broken. */
@@ -176,7 +208,11 @@ export function storedLocations(list: unknown): FieldLocation[] {
  * looks like it. A page's or the shared header's or footer's field opens on a page (the one being viewed when it shows
  * it); anything else opens where the editor edits it.
  */
-export function locationTarget(state: ProjectState, currentPageId: string | null, l: FieldLocation): { pageId: string; selection: ElementRef } | { destination: LocatedDestination } | { error: string } {
+export function locationTarget(
+  state: ProjectState,
+  currentPageId: string | null,
+  l: FieldLocation
+): { pageId: string; selection: ElementRef } | { destination: LocatedDestination } | { error: string } {
   const d = l.destination;
   const gone = (message: string) => ({ error: `${l.path.at(-1) ?? 'That field'} can no longer be opened. ${message}` });
   if (d.kind === 'prop' && (d.owner.kind === 'page' || d.owner.kind === 'shell')) {
@@ -203,7 +239,8 @@ export function ownChanges(changes: ChatChange[]): ChatChange[] {
  */
 export function resumableId(messages: ChatMessage[], history?: TurnHistory | null): string | undefined {
   const last = messages.at(-1);
-  if (last?.role !== 'assistant' || !last.result?.incomplete || (last.result.status !== 'partial' && last.result.status !== 'no-changes')) return undefined;
+  if (last?.role !== 'assistant' || !last.result?.incomplete || (last.result.status !== 'partial' && last.result.status !== 'no-changes'))
+    return undefined;
   return canCarryOn(turnState(last, history)) ? last.id : undefined;
 }
 
@@ -211,20 +248,28 @@ export function resumableId(messages: ChatMessage[], history?: TurnHistory | nul
  * What a card says about where its turn's change stands, beyond its heading, when that changes what can be done
  * with it: a turn undone once by an earlier version, or an unfinished one that can no longer be continued.
  */
-export function standingNote(m: Pick<ChatMessage, 'runId' | 'result' | 'text'>, history: TurnHistory | null | undefined, last = true): string | undefined {
+export function standingNote(
+  m: Pick<ChatMessage, 'runId' | 'result' | 'text'>,
+  history: TurnHistory | null | undefined,
+  last = true
+): string | undefined {
   const turn = turnState(m, history);
   if (!turn) return undefined;
   const unfinished = !!turn.result.incomplete && turn.result.canUndo && !canCarryOn(turn);
   // Only the conversation's last turn is ever continued: an earlier one gets no word on continuing.
   const again = last ? ' This request can no longer be continued: send it again to start over.' : '';
-  if (turn.undoneEarlier) return `These changes were undone once. History no longer shows whether they were redone since.${unfinished ? again : ''}`;
+  if (turn.undoneEarlier)
+    return `These changes were undone once. History no longer shows whether they were redone since.${unfinished ? again : ''}`;
   if (!unfinished) return undefined;
   if (turn.standing === 'undone') {
     if (!last) return undefined;
     // Taken back on its own by a later step (issue 164): undoing that step puts them back.
-    if (history?.entries.some((e) => e.applied && e.revertsRunId === m.runId)) return 'These changes were reverted, so this request can only be continued once that revert is undone.';
+    if (history?.entries.some((e) => e.applied && e.revertsRunId === m.runId))
+      return 'These changes were reverted, so this request can only be continued once that revert is undone.';
     const redoable = !!history?.entries.some((e) => e.runId === m.runId && !e.applied);
-    return redoable ? 'These changes were undone, so this request can only be continued once they are redone.' : `These changes were undone.${again}`;
+    return redoable
+      ? 'These changes were undone, so this request can only be continued once they are redone.'
+      : `These changes were undone.${again}`;
   }
   return `History no longer shows whether these changes are in the site.${again}`;
 }
@@ -237,14 +282,20 @@ export function standingNote(m: Pick<ChatMessage, 'runId' | 'result' | 'text'>, 
 export function undoableId(messages: ChatMessage[], history: (TurnHistory & { canUndo: boolean }) | null | undefined): string | undefined {
   if (!history?.canUndo) return undefined;
   const top = [...history.entries].reverse().find((e) => e.applied)?.runId;
-  return top ? messages.find((m) => m.role === 'assistant' && m.runId === top && !!m.result && resultAsSaid(m.result, m.text).result.canUndo)?.id : undefined;
+  return top
+    ? messages.find((m) => m.role === 'assistant' && m.runId === top && !!m.result && resultAsSaid(m.result, m.text).result.canUndo)?.id
+    : undefined;
 }
 
 /**
  * The History step an AI turn's card offers to review there (issue 164): the turn's own step, while History still
  * holds it, on every card that does not offer Undo turn. A turn that changed nothing has none.
  */
-export function reviewEntryId(m: Pick<ChatMessage, 'role' | 'runId' | 'result' | 'text'>, history: { entries: ReadonlyArray<{ id: string; runId?: string }> } | null | undefined, undoable: boolean): string | undefined {
+export function reviewEntryId(
+  m: Pick<ChatMessage, 'role' | 'runId' | 'result' | 'text'>,
+  history: { entries: ReadonlyArray<{ id: string; runId?: string }> } | null | undefined,
+  undoable: boolean
+): string | undefined {
   if (undoable || m.role !== 'assistant' || !m.runId || !m.result || !resultAsSaid(m.result, m.text).result.canUndo) return undefined;
   return history?.entries.find((e) => e.runId === m.runId)?.id;
 }
@@ -253,7 +304,10 @@ export function reviewEntryId(m: Pick<ChatMessage, 'role' | 'runId' | 'result' |
  * The History step whose components a result card pictures before and after its turn (#3477): the turn's own AI step,
  * when it changed components in place. Whether the card also offers Undo turn or Review in history changes nothing.
  */
-export function picturedEntryId(m: Pick<ChatMessage, 'role' | 'runId'>, history: { entries: ReadonlyArray<{ id: string; source: string; runId?: string; components?: number }> } | null | undefined): string | undefined {
+export function picturedEntryId(
+  m: Pick<ChatMessage, 'role' | 'runId'>,
+  history: { entries: ReadonlyArray<{ id: string; source: string; runId?: string; components?: number }> } | null | undefined
+): string | undefined {
   if (m.role !== 'assistant' || !m.runId) return undefined;
   return history?.entries.find((e) => e.source === 'ai' && e.runId === m.runId && !!e.components)?.id;
 }
@@ -262,7 +316,12 @@ export function picturedEntryId(m: Pick<ChatMessage, 'role' | 'runId'>, history:
  * Why the latest card no longer offers Undo turn, when its turn is in the site but later changes came after it: the
  * card says so beside Review in history, so the button going is never a mystery (issue 164).
  */
-export function reviewNote(m: Pick<ChatMessage, 'runId' | 'result' | 'text'>, history: TurnHistory | null | undefined, latest: boolean, reviewable: boolean): string | undefined {
+export function reviewNote(
+  m: Pick<ChatMessage, 'runId' | 'result' | 'text'>,
+  history: TurnHistory | null | undefined,
+  latest: boolean,
+  reviewable: boolean
+): string | undefined {
   if (!latest || !reviewable || turnState(m, history)?.standing !== 'applied') return undefined;
   return 'Changes were made after this turn, so it can no longer be undone from here. Review it in History to see what undoing it would take back.';
 }
@@ -275,7 +334,9 @@ export function reviewNote(m: Pick<ChatMessage, 'runId' | 'result' | 'text'>, hi
  */
 export function retryableId(messages: ChatMessage[]): string | undefined {
   const last = messages.at(-1);
-  return last?.role === 'assistant' && !last.guest && last.result?.status === 'failed' && (!!last.result.repair || !!last.result.resend) ? last.id : undefined;
+  return last?.role === 'assistant' && !last.guest && last.result?.status === 'failed' && (!!last.result.repair || !!last.result.resend)
+    ? last.id
+    : undefined;
 }
 
 /**
@@ -283,20 +344,41 @@ export function retryableId(messages: ChatMessage[]): string | undefined {
  * project as it is now. When its page or selected element has gone, nothing is guessed (another page, or a
  * selection dropped so the request reaches the whole site): the user chooses where to carry on and does `next`.
  */
-export function continueContext(user: ChatMessage | undefined, state: ProjectState, viewport: number, next = 'send "Continue"'): { ctx: ChatContext } | { error: string } {
+export function continueContext(
+  user: ChatMessage | undefined,
+  state: ProjectState,
+  viewport: number,
+  next = 'send "Continue"'
+): { ctx: ChatContext } | { error: string } {
   const choose = `Choose what to change, then ${next}.`;
   if (user?.role !== 'user') return { error: choose };
   const ctx = user.context;
   // Requests saved before messages carried a context were about the whole site.
-  if (!ctx) return { ctx: { pageId: state.site.homePageId, pageTitle: state.pages[state.site.homePageId]?.title ?? '', selection: null, selectionLabel: null, viewport } };
+  if (!ctx)
+    return {
+      ctx: {
+        pageId: state.site.homePageId,
+        pageTitle: state.pages[state.site.homePageId]?.title ?? '',
+        selection: null,
+        selectionLabel: null,
+        viewport
+      }
+    };
   // A request about a post carries on with that post, whichever one is open now, while its collection still has it.
   let repairedPost: ChatContext['post'] | undefined;
   if (ctx.post !== undefined) {
     const post = ctx.post as unknown as Record<string, unknown> | null;
-    const ok = !!post && typeof post === 'object' && typeof post.collectionId === 'string' && typeof post.entryId === 'string' && typeof post.title === 'string';
+    const ok =
+      !!post &&
+      typeof post === 'object' &&
+      typeof post.collectionId === 'string' &&
+      typeof post.entryId === 'string' &&
+      typeof post.title === 'string';
     if (!ok || !postAt(state, { collectionId: post.collectionId as string, entryId: post.entryId as string })) {
       const noun = inSentence(postEntryNoun(post, state));
-      return { error: `${ok ? `The ${noun} “${postTitle(post.title)}”` : `That ${noun}`} is no longer in the site. Open ${withArticle(noun)}, then ${next}.` };
+      return {
+        error: `${ok ? `The ${noun} “${postTitle(post.title)}”` : `That ${noun}`} is no longer in the site. Open ${withArticle(noun)}, then ${next}.`
+      };
     }
     // A malformed optional noun on a live entry is repaired from the live collection so resend succeeds.
     if (post.noun !== undefined && typeof post.noun !== 'string') {
@@ -310,8 +392,15 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
     const t = ctx.template as unknown as Record<string, unknown> | null;
     const ok = !!t && typeof t === 'object' && typeof t.collectionId === 'string' && typeof t.name === 'string';
     // The same check as trying it again: an index layout counts while the collection has an index to show it on.
-    const there = ok && !!keepTemplateValid(state, { collectionId: t.collectionId as string, entryId: typeof t.entryId === 'string' ? t.entryId : null, ...(t.archive === true ? { archive: true as const } : {}) });
-    if (!there) return { error: `${ok ? `The ${layoutName(t)}` : 'That layout'} is no longer in the site. Open a layout or page, then ${next}.` };
+    const there =
+      ok &&
+      !!keepTemplateValid(state, {
+        collectionId: t.collectionId as string,
+        entryId: typeof t.entryId === 'string' ? t.entryId : null,
+        ...(t.archive === true ? { archive: true as const } : {})
+      });
+    if (!there)
+      return { error: `${ok ? `The ${layoutName(t)}` : 'That layout'} is no longer in the site. Open a layout or page, then ${next}.` };
   }
   const pageOk = !!ctx.pageId && Object.hasOwn(state.pages, ctx.pageId);
   // A request about a component edited everywhere carries on with that component, wherever it was shown.
@@ -322,7 +411,8 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
   if (ctx.post !== undefined || ctx.template !== undefined || ctx.seo !== undefined) {
     if (!pageOk) page = { pageId: state.site.homePageId, pageTitle: state.pages[state.site.homePageId]?.title ?? '' };
   } else if (componentId) {
-    if (!targetableDesign(state, componentId)) return { error: `${ctx.component?.name || ctx.selectionLabel || 'That component'} is no longer in the site. ${choose}` };
+    if (!targetableDesign(state, componentId))
+      return { error: `${ctx.component?.name || ctx.selectionLabel || 'That component'} is no longer in the site. ${choose}` };
     // The page only showed it, so another one does as well.
     if (!pageOk) page = { pageId: state.site.homePageId, pageTitle: state.pages[state.site.homePageId]?.title ?? '' };
   } else if (!pageOk) return { error: `${ctx.pageTitle || 'That page'} is no longer in the site. ${choose}` };
@@ -338,16 +428,27 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
   }
   // So are the layers selected together with it (#2064): never carried on about only those still there.
   // One moved away from the others is no longer one of them either.
-  if (ctx.additionalSelections !== undefined && (!ctx.selection || !Array.isArray(ctx.additionalSelections) || ctx.additionalSelections.some((r) => !safeExists(state, r)) || restoredGroup(state, ctx.selection, ctx.additionalSelections) === 'gone'))
+  if (
+    ctx.additionalSelections !== undefined &&
+    (!ctx.selection ||
+      !Array.isArray(ctx.additionalSelections) ||
+      ctx.additionalSelections.some((r) => !safeExists(state, r)) ||
+      restoredGroup(state, ctx.selection, ctx.additionalSelections) === 'gone')
+  )
     return { error: `One of the selected layers is no longer where it was. ${choose}` };
   // The images, documents and fonts the request was about go with it; one removed since cannot.
-  const kept = (id: string) => Object.hasOwn(state.assets.assets, id) && (state.assets.assets[id]?.kind === 'image' || state.assets.assets[id]?.kind === 'document' || state.assets.assets[id]?.kind === 'font');
+  const kept = (id: string) =>
+    Object.hasOwn(state.assets.assets, id) &&
+    (state.assets.assets[id]?.kind === 'image' || state.assets.assets[id]?.kind === 'document' || state.assets.assets[id]?.kind === 'font');
   const gone = (Array.isArray(ctx.assetIds) ? ctx.assetIds : []).filter((id) => typeof id !== 'string' || !kept(id));
   if (gone.length) {
     const ref = user.images?.find((i) => i.assetId === gone[0]);
     if (ref?.kind === 'font') return { error: `The font “${ref.name}” is no longer in Assets. Attach the files you want, then ${next}.` };
-    if (ref?.kind === 'document') return { error: `The document “${ref.name}” is no longer in Assets. Attach the files you want, then ${next}.` };
-    return { error: `${ref?.name ? `The image “${ref.name}”` : 'An image attached to that request'} is no longer in Assets. Attach the images you want, then ${next}.` };
+    if (ref?.kind === 'document')
+      return { error: `The document “${ref.name}” is no longer in Assets. Attach the files you want, then ${next}.` };
+    return {
+      error: `${ref?.name ? `The image “${ref.name}”` : 'An image attached to that request'} is no longer in Assets. Attach the images you want, then ${next}.`
+    };
   }
   return { ctx: { ...structuredClone(ctx), ...page, ...(repairedPost ? { post: repairedPost } : {}) } };
 }
@@ -362,5 +463,7 @@ const safeExists = (state: ProjectState, ref: ElementRef) => {
 
 /** Whether a summary already says the site was left alone, in any of the wordings the run or the chat uses. */
 export function saysUnchanged(summary: string): boolean {
-  return /restored|unchanged|not changed|no changes|nothing (?:in|on) (?:the|your) (?:site|project)(?: was| has been) changed|nothing (?:was|has been) changed/i.test(summary);
+  return /restored|unchanged|not changed|no changes|nothing (?:in|on) (?:the|your) (?:site|project)(?: was| has been) changed|nothing (?:was|has been) changed/i.test(
+    summary
+  );
 }

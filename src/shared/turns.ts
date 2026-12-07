@@ -4,7 +4,10 @@ import type { ChatMessage, HistoryInfo } from './api';
 type TurnResult = NonNullable<ChatMessage['result']>;
 
 /** The part of History a turn's standing is read from. */
-export type TurnHistory = { entries: ReadonlyArray<Pick<HistoryInfo['entries'][number], 'runId' | 'applied' | 'revertsRunId'>>; droppedRuns?: HistoryInfo['droppedRuns'] };
+export type TurnHistory = {
+  entries: ReadonlyArray<Pick<HistoryInfo['entries'][number], 'runId' | 'applied' | 'revertsRunId'>>;
+  droppedRuns?: HistoryInfo['droppedRuns'];
+};
 
 /** Applied: the change is in the site. Undone: it is not. Unknown: History has no record of the turn's step. */
 export type TurnStanding = 'applied' | 'undone' | 'unknown';
@@ -19,7 +22,14 @@ const UNDONE_MARK = ' (Undone.)';
  * mark was only ever added to the summary, so one the turn's own `text` says too is the assistant's words.
  */
 export function resultAsSaid(r: TurnResult, text?: string): { result: TurnResult; undoneOnce: boolean } {
-  if (r.status !== 'completed' || r.canUndo !== false || typeof r.summary !== 'string' || !r.summary.endsWith(UNDONE_MARK) || (!!text && text === r.summary)) return { result: r, undoneOnce: false };
+  if (
+    r.status !== 'completed' ||
+    r.canUndo !== false ||
+    typeof r.summary !== 'string' ||
+    !r.summary.endsWith(UNDONE_MARK) ||
+    (!!text && text === r.summary)
+  )
+    return { result: r, undoneOnce: false };
   return { result: { ...r, summary: r.summary.slice(0, -UNDONE_MARK.length), canUndo: true }, undoneOnce: true };
 }
 
@@ -30,7 +40,8 @@ export function resultAsSaid(r: TurnResult, text?: string): { result: TurnResult
 export function runStanding(runId: string | undefined, history: TurnHistory | null | undefined): TurnStanding {
   if (!runId || !history) return 'unknown';
   if (history.entries.some((e) => e.applied && e.revertsRunId === runId)) return 'undone';
-  for (let i = history.entries.length - 1; i >= 0; i--) if (history.entries[i].runId === runId) return history.entries[i].applied ? 'applied' : 'undone';
+  for (let i = history.entries.length - 1; i >= 0; i--)
+    if (history.entries[i].runId === runId) return history.entries[i].applied ? 'applied' : 'undone';
   const dropped = history.droppedRuns && Object.hasOwn(history.droppedRuns, runId) ? history.droppedRuns[runId] : undefined;
   return dropped === 'applied' || dropped === 'undone' ? dropped : 'unknown';
 }
@@ -59,7 +70,10 @@ export function turnState(m: Pick<ChatMessage, 'runId' | 'result' | 'text'>, his
  * What the app said about an unfinished turn's changes when it ended: that they are kept and the request can be
  * continued. Both stop holding once the turn is undone, or once History no longer shows whether it is.
  */
-const KEPT_CLAIMS = [' The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.', ' The changes made so far are checked and kept. Press Continue, or reply "continue", to finish it.'];
+const KEPT_CLAIMS = [
+  ' The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.',
+  ' The changes made so far are checked and kept. Press Continue, or reply "continue", to finish it.'
+];
 
 /**
  * A turn's summary as it still holds: an unfinished turn that changed the site and cannot be carried on from loses

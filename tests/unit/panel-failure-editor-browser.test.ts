@@ -16,7 +16,13 @@ const SITE = 'http://panel-failure-editor.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 /** The panels the test can make fail: each component's file and its exported name. */
-const PANELS: Record<string, string> = { Inspector: 'panels/Inspector.tsx', SiteStyles: 'panels/SiteStyles.tsx', LayersPanel: 'panels/LayersPanel.tsx', Canvas: 'panels/Canvas.tsx', Chat: 'panels/Chat.tsx' };
+const PANELS: Record<string, string> = {
+  Inspector: 'panels/Inspector.tsx',
+  SiteStyles: 'panels/SiteStyles.tsx',
+  LayersPanel: 'panels/LayersPanel.tsx',
+  Canvas: 'panels/Canvas.tsx',
+  Chat: 'panels/Chat.tsx'
+};
 
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
@@ -57,10 +63,19 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
-      { name: 'panel-failure-editor', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) },
+      {
+        name: 'panel-failure-editor',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      },
       {
         name: 'panel-failure-throws',
         enforce: 'pre',
@@ -73,7 +88,12 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         }
       }
     ],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -140,8 +160,12 @@ describe.skipIf(!browserInstalled)('a panel of the real editor that fails while 
     expect(await p.locator('.canvas-holder > *').count()).toBeGreaterThan(0);
     // The sidebar still answers its rail: Layers opens, built and working, beside the failed Inspector.
     await p.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name: 'Layers', exact: true }).click();
-    await expect.poll(() => p.evaluate("window.__store.getState().leftTab")).toBe('layers');
-    await expect.poll(() => p.locator('#editor-sidebar .side-panel-view:not([hidden])').locator('[role="tree"], [role="treeitem"], [role="tab"]').count()).toBeGreaterThan(0);
+    await expect.poll(() => p.evaluate('window.__store.getState().leftTab')).toBe('layers');
+    await expect
+      .poll(() =>
+        p.locator('#editor-sidebar .side-panel-view:not([hidden])').locator('[role="tree"], [role="treeitem"], [role="tab"]').count()
+      )
+      .toBeGreaterThan(0);
     expect(await p.locator('#editor-sidebar .panel-failure').count()).toBe(0);
     expect(await inspector.isVisible()).toBe(true);
 
@@ -185,14 +209,18 @@ describe.skipIf(!browserInstalled)('a panel of the real editor that fails while 
     expect(await p.locator('#dock-panel-inspect .panel-failure').count()).toBe(0);
     expect(await p.locator('#editor-sidebar .side-panel-view:not([hidden])').innerText()).toContain('Home');
     // It takes the canvas's width between the sidebar and the dock, not just the width of its words.
-    const [card, sidebar, dock] = await Promise.all([failure(p, 'Canvas'), p.locator('#editor-sidebar'), p.locator('#editor-dock')].map((l) => l.boundingBox()));
+    const [card, sidebar, dock] = await Promise.all(
+      [failure(p, 'Canvas'), p.locator('#editor-sidebar'), p.locator('#editor-dock')].map((l) => l.boundingBox())
+    );
     expect(card!.x).toBeGreaterThanOrEqual(sidebar!.x + sidebar!.width);
     expect(card!.x + card!.width).toBeGreaterThan(dock!.x - 40);
     // The keyboard's way between the panes stops at its way back.
     const reached: string[] = [];
     for (let i = 0; i < 6; i++) {
       await p.evaluate('window.__cycle(1)');
-      reached.push((await p.evaluate("document.activeElement.closest('.canvas-holder') ? document.activeElement.textContent : ''")) as string);
+      reached.push(
+        (await p.evaluate("document.activeElement.closest('.canvas-holder') ? document.activeElement.textContent : ''")) as string
+      );
     }
     expect(reached.filter(Boolean)[0]).toContain('Technical details');
   });

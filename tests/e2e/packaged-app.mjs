@@ -31,7 +31,11 @@ const fuseTarget = (root, inside) => (process.platform === 'darwin' ? root : joi
 /** The shipped app's fuses are build/fuses.cjs's, and on macOS and Windows its embedded app.asar hash matches. */
 export async function assertHardened(executablePath) {
   const { root, inside } = shippedIn(executablePath);
-  assert.deepEqual(await packagedProblems(fuseTarget(root, inside), process.platform), [], 'the packaged app carries its fuses and app.asar hash');
+  assert.deepEqual(
+    await packagedProblems(fuseTarget(root, inside), process.platform),
+    [],
+    'the packaged app carries its fuses and app.asar hash'
+  );
 }
 
 /**
@@ -43,7 +47,10 @@ export async function startShipped(executablePath, { args = [], env, timeoutMs =
   let stderr = '';
   try {
     const endpoint = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`the shipped app opened no DevTools port within ${timeoutMs / 1000}s: ${stderr.slice(-2000)}`)), timeoutMs);
+      const timer = setTimeout(
+        () => reject(new Error(`the shipped app opened no DevTools port within ${timeoutMs / 1000}s: ${stderr.slice(-2000)}`)),
+        timeoutMs
+      );
       child.stderr.on('data', (d) => {
         stderr += d;
         // The whole line: a chunk can end part way through the address.
@@ -53,7 +60,10 @@ export async function startShipped(executablePath, { args = [], env, timeoutMs =
           resolve(found[1]);
         }
       });
-      child.once('exit', (code, signal) => (clearTimeout(timer), reject(new Error(`the shipped app exited (${code ?? signal}): ${stderr.slice(-2000)}`))));
+      child.once(
+        'exit',
+        (code, signal) => (clearTimeout(timer), reject(new Error(`the shipped app exited (${code ?? signal}): ${stderr.slice(-2000)}`)))
+      );
       child.once('error', (e) => (clearTimeout(timer), reject(e)));
     });
     const browser = await chromium.connectOverCDP(endpoint);
@@ -96,7 +106,11 @@ export async function inspectableCopy(executablePath, dir) {
   // ditto keeps a bundle's links, modes and extended attributes as codesign expects them.
   if (process.platform === 'darwin') execFileSync('/usr/bin/ditto', [root, copy]);
   else cpSync(root, copy, { recursive: true, verbatimSymlinks: true });
-  await flipFuses(fuseTarget(copy, inside), { version: FuseVersion.V1, [FuseV1Options.EnableNodeCliInspectArguments]: true, resetAdHocDarwinSignature: process.platform === 'darwin' });
+  await flipFuses(fuseTarget(copy, inside), {
+    version: FuseVersion.V1,
+    [FuseV1Options.EnableNodeCliInspectArguments]: true,
+    resetAdHocDarwinSignature: process.platform === 'darwin'
+  });
   if (process.platform === 'darwin') execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', copy]);
   return join(copy, inside);
 }

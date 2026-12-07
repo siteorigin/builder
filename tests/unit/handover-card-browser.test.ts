@@ -56,13 +56,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'handover-card',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -100,7 +105,10 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};window.__dialog = ${!!opts.dialog};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};window.__dialog = ${!!opts.dialog};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.getByLabel('Handover note').waitFor();
@@ -146,7 +154,9 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
     await page.getByRole('button', { name: /Start editing/ }).click();
     expect(await modal()).toBeNull();
-    expect(await page.evaluate('(({ mode, leftTab, rightTab, dockOpen }) => ({ mode, leftTab, rightTab, dockOpen }))(window.store.getState())')).toEqual({ mode: 'edit', leftTab: 'pages', rightTab: 'inspect', dockOpen: true });
+    expect(
+      await page.evaluate('(({ mode, leftTab, rightTab, dockOpen }) => ({ mode, leftTab, rightTab, dockOpen }))(window.store.getState())')
+    ).toEqual({ mode: 'edit', leftTab: 'pages', rightTab: 'inspect', dockOpen: true });
     // Escape dismisses it too.
     await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
     await expect.poll(() => dialog().count()).toBe(1);
@@ -155,7 +165,13 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
   });
 
   it('says where the site is published in the app’s own words, and leads to Publish to web, not Export (#3070)', async () => {
-    const published = { provider: 'netlify' as const, kind: 'site' as const, siteName: 'harbour-pottery', accountName: 'Harbour Team', url: 'https://harbour-pottery.netlify.app/' };
+    const published = {
+      provider: 'netlify' as const,
+      kind: 'site' as const,
+      siteName: 'harbour-pottery',
+      accountName: 'Harbour Team',
+      url: 'https://harbour-pottery.netlify.app/'
+    };
     const state = { ...fresh(), handover: { schemaVersion: SCHEMA_VERSION, note: NOTE, published } };
     await open(state);
     await expect.poll(() => dialog().count()).toBe(1);
@@ -170,13 +186,21 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await publish.click();
     expect(await modal()).toEqual({ kind: 'export', tab: 'publish' });
     // Without an address, it names the site.
-    await page.evaluate(`window.store.setState((s) => ({ modal: { kind: 'handover', opening: 'w1' }, snapshot: { ...s.snapshot, state: { ...s.snapshot.state, handover: { ...s.snapshot.state.handover, published: { provider: 'netlify', kind: 'site', siteName: 'harbour-pottery' } } } } }))`);
+    await page.evaluate(
+      `window.store.setState((s) => ({ modal: { kind: 'handover', opening: 'w1' }, snapshot: { ...s.snapshot, state: { ...s.snapshot.state, handover: { ...s.snapshot.state.handover, published: { provider: 'netlify', kind: 'site', siteName: 'harbour-pottery' } } } } }))`
+    );
     expect(await page.getByRole('button', { name: /^Publish/ }).innerText()).toMatch(/^Publish\s*To harbour-pottery$/);
     // A web server is not connected but entered.
-    await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, handover: { ...s.snapshot.state.handover, published: { provider: 'web-server', kind: 'folder', siteName: 'deploy@books.example:public_html' } } } } }))`);
-    expect(await page.getByTestId('handover-published').innerText()).toContain('To publish there, choose Publish, then Web server, and enter that server’s details.');
+    await page.evaluate(
+      `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, handover: { ...s.snapshot.state.handover, published: { provider: 'web-server', kind: 'folder', siteName: 'deploy@books.example:public_html' } } } } }))`
+    );
+    expect(await page.getByTestId('handover-published').innerText()).toContain(
+      'To publish there, choose Publish, then Web server, and enter that server’s details.'
+    );
     // Opened read-only, it waits, as Export does.
-    await page.evaluate("window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    await page.evaluate(
+      "window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))"
+    );
     expect(await page.getByRole('button', { name: /^Publish/ }).isDisabled()).toBe(true);
   });
 
@@ -209,7 +233,9 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
   it('keeps Start editing and Export from a project opened read-only, and the note and AI settings within reach', async () => {
     const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
     await open(state);
-    await page.evaluate("window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))");
+    await page.evaluate(
+      "window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))"
+    );
     expect(await page.getByRole('button', { name: /Start editing/ }).isDisabled()).toBe(true);
     expect(await page.getByRole('button', { name: /Export the site/ }).isDisabled()).toBe(true);
     expect(await page.getByRole('button', { name: /Connect an AI provider/ }).isDisabled()).toBe(false);
@@ -225,7 +251,10 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};window.__dialog = false;</script><script>window.__join = true;</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};window.__dialog = false;</script><script>window.__join = true;</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.getByLabel('Handover note').waitFor();

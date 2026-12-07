@@ -50,12 +50,15 @@ const setTheme = async (theme) => {
 
 /** Scroll the panel so `sel` sits `offset` pixels below its top edge, clear of the sticky header. */
 const scrollToEl = async (sel, offset = 150) => {
-  const top = await win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, SCROLLER, offset]);
+  const top = await win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, SCROLLER, offset]
+  );
   await win.evaluate(([scr, t]) => (document.querySelector(scr).scrollTop = t), [SCROLLER, top]);
 };
 
@@ -66,11 +69,18 @@ async function shot(state, check, { themes = THEMES, at = SCHEMES, offset } = {}
     await scrollToEl(at, offset);
     await win.mouse.move(2, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const b = await win.locator('.dock').boundingBox();
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -95,16 +105,25 @@ async function chooseMode(mode) {
   }
 }
 const choosePalette = async (name) => {
-  await win.locator(`${SCHEMES} button`, { hasText: new RegExp(`^\\s*${name}( colors)?\\s*$`) }).first().click();
+  await win
+    .locator(`${SCHEMES} button`, { hasText: new RegExp(`^\\s*${name}( colors)?\\s*$`) })
+    .first()
+    .click();
   await pause(600);
 };
 const chooseMood = async (name) => {
-  await win.locator(`${HARMONY} button`, { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click();
+  await win
+    .locator(`${HARMONY} button`, { hasText: new RegExp(`^\\s*${name}\\s*$`) })
+    .first()
+    .click();
   await pause(400);
 };
 
 // ---- A populated business site, open in the editor, at Site styles → Colors ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -125,7 +144,8 @@ await shot('adjusted', HARMONY, { at: HARMONY, offset: 110 });
 // The site's own verdict goes to the first pair that is hard to read, opened at its contrast details.
 await win.locator(`${SCHEMES} .ss-verdict.fail .link-btn`).first().click();
 await pause(700);
-if (!(await win.evaluate(() => !!document.activeElement?.closest('.ss-contrast-block')))) throw new Error('"Show the first" did not land on contrast details');
+if (!(await win.evaluate(() => !!document.activeElement?.closest('.ss-contrast-block'))))
+  throw new Error('"Show the first" did not land on contrast details');
 await shot('jump', `${PANEL} .ss-color.open .ss-contrast-block`, { themes: ['light'], at: `${PANEL} .ss-color.open`, offset: 160 });
 
 // ---- The palette used: what it says, and the button once the palette is in use ----

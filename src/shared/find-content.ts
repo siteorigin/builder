@@ -6,7 +6,20 @@
 import { RSS_HREF } from '@shared/rss-files';
 import { storefrontPath } from '@shared/storefront/routes';
 import type { EditorDestination } from '@shared/api';
-import type { ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, PageDoc, ProjectState, RichListType, RichSpan, RichText } from '@shared/types';
+import type {
+  ElementRef,
+  GraphNode,
+  InstanceNode,
+  LinkValue,
+  ListItem,
+  NodeTree,
+  OwnerRef,
+  PageDoc,
+  ProjectState,
+  RichListType,
+  RichSpan,
+  RichText
+} from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
 import { archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
@@ -22,7 +35,15 @@ import { pageShowing, pagesShowing } from '@shared/page-shell';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
 import { publishedState } from '@engine/published-state';
-import { collectionHasBody, entryRoute, findEntry, hasArchivePages, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
+import {
+  collectionHasBody,
+  entryRoute,
+  findEntry,
+  hasArchivePages,
+  hasDetailPages,
+  isSyncedCollection,
+  orderedEntries
+} from '@shared/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, type IdentityPatch } from '@shared/site-identity';
@@ -107,7 +128,16 @@ export interface ContentField {
    * `problem`: why an entry's text is found but never written back from here (see textProblem); `unreadable` when the
    * writer cannot show it either, so it is read-only in the editor.
    */
-  entry?: { collectionId: string; entryId: string; field: EntryField; /** For `field: 'value'`: the custom field's name. */ valueName?: string; draft: boolean; synced: boolean; problem?: string; unreadable?: boolean };
+  entry?: {
+    collectionId: string;
+    entryId: string;
+    field: EntryField;
+    /** For `field: 'value'`: the custom field's name. */ valueName?: string;
+    draft: boolean;
+    synced: boolean;
+    problem?: string;
+    unreadable?: boolean;
+  };
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
   destination?: EditorDestination;
@@ -186,7 +216,8 @@ const termRoute = (state: ProjectState, id: string, term: NonNullable<LinkValue[
   if (!routes) termRoutes.set(state, (routes = termArchiveRoutes(archivePages(state))));
   return own(routes, termArchiveKey(id, term));
 };
-const isLink = (v: unknown): v is LinkValue => !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
+const isLink = (v: unknown): v is LinkValue =>
+  !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
 const sameLink = (a: LinkValue | undefined, b: LinkValue | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const oneLine = (t: string) => t.replace(/\s+/g, ' ');
 /** A line break inside rich text, shown where text is shown on one line, so a change that only adds or removes one shows. */
@@ -248,9 +279,13 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
   }
   if (!s.itemId && s.field !== undefined && schema.type === 'object') {
     const field = own(schema.fields, s.field);
-    return { label: field ? `${schema.label} ${field.label.toLowerCase()}` : schema.label, plainAs: field?.type === 'richtext' ? field.plainAs : undefined };
+    return {
+      label: field ? `${schema.label} ${field.label.toLowerCase()}` : schema.label,
+      plainAs: field?.type === 'richtext' ? field.plainAs : undefined
+    };
   }
-  if (!s.itemId || schema.type !== 'list' || node.kind !== 'instance') return { label: schema.label, plainAs: schema.type === 'richtext' ? schema.plainAs : undefined };
+  if (!s.itemId || schema.type !== 'list' || node.kind !== 'instance')
+    return { label: schema.label, plainAs: schema.type === 'richtext' ? schema.plainAs : undefined };
   const items = listItems(node, s.prop, schema.default);
   const i = items.findIndex((x) => x?.id === s.itemId);
   const titled = i >= 0 ? items[i][schema.titleField ?? 'label'] : undefined;
@@ -258,7 +293,10 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
   const line = typeof titled === 'string' ? oneLine(titled.trim()) : '';
   const title = !line ? `${schema.itemLabel} ${i + 1}` : line.length > 40 ? `${line.slice(0, 40).replace(/\s+\S*$/, '')}…` : line;
   const field = s.field ? own(schema.fields, s.field) : undefined;
-  return { label: `${schema.label} › ${title} › ${field?.label ?? s.field}`, plainAs: field?.type === 'richtext' ? field.plainAs : undefined };
+  return {
+    label: `${schema.label} › ${title} › ${field?.label ?? s.field}`,
+    plainAs: field?.type === 'richtext' ? field.plainAs : undefined
+  };
 }
 
 /**
@@ -271,8 +309,32 @@ export function contentFields(state: ProjectState): ContentField[] {
 }
 
 /** A setting's field: plain text, changed by a site or page edit and opened where it is set by hand. */
-function settingField(key: unknown[], owner: SiteOwner | OwnerRef, nodeId: string, value: unknown, where: string, section: string, label: string, setting: ContentSetting, destination: EditorDestination): ContentField {
-  return { key: JSON.stringify(key), owner, nodeId, kind: 'text', value, rich: false, richLinks: false, direct: false, where, section, label, setting, destination };
+function settingField(
+  key: unknown[],
+  owner: SiteOwner | OwnerRef,
+  nodeId: string,
+  value: unknown,
+  where: string,
+  section: string,
+  label: string,
+  setting: ContentSetting,
+  destination: EditorDestination
+): ContentField {
+  return {
+    key: JSON.stringify(key),
+    owner,
+    nodeId,
+    kind: 'text',
+    value,
+    rich: false,
+    richLinks: false,
+    direct: false,
+    where,
+    section,
+    label,
+    setting,
+    destination
+  };
 }
 
 /**
@@ -285,7 +347,21 @@ function siteFields(state: ProjectState): ContentField[] {
     ['name', state.site.name, 'Site name'],
     ['description', state.site.description, 'Default search description']
   ];
-  const site = fields.filter(([, value]) => typeof value === 'string' && value.trim()).map(([field, value, label]) => settingField(['site', 'site', field], owner, 'site', value, 'Site details', 'Site details', label, { kind: 'site', field }, { kind: 'site', field }));
+  const site = fields
+    .filter(([, value]) => typeof value === 'string' && value.trim())
+    .map(([field, value, label]) =>
+      settingField(
+        ['site', 'site', field],
+        owner,
+        'site',
+        value,
+        'Site details',
+        'Site details',
+        label,
+        { kind: 'site', field },
+        { kind: 'site', field }
+      )
+    );
   return [...site, ...identityFields(state, owner)];
 }
 
@@ -308,7 +384,18 @@ function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
   const identity = raw as Partial<Record<string, unknown>>;
   const destination: EditorDestination = { kind: 'site', field: 'identity' };
-  const field = (name: IdentityTextField, value: unknown, label: string) => settingField(['site', 'identity', name], owner, 'site', value, 'Site details', 'Published by', label, { kind: 'identity', field: name }, destination);
+  const field = (name: IdentityTextField, value: unknown, label: string) =>
+    settingField(
+      ['site', 'identity', name],
+      owner,
+      'site',
+      value,
+      'Site details',
+      'Published by',
+      label,
+      { kind: 'identity', field: name },
+      destination
+    );
   const out: ContentField[] = [];
   for (const [name, label] of IDENTITY_TEXT) {
     const value = identity[name];
@@ -317,11 +404,13 @@ function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
   // One line written by hand as text, not a list, is published as the list of it.
   for (const [name, label] of IDENTITY_LISTS) {
     const stored = identity[name];
-    const lines: unknown[] = identity.kind !== 'LocalBusiness' ? [] : Array.isArray(stored) ? stored : typeof stored === 'string' ? [stored] : [];
+    const lines: unknown[] =
+      identity.kind !== 'LocalBusiness' ? [] : Array.isArray(stored) ? stored : typeof stored === 'string' ? [stored] : [];
     if (lines.some((v) => typeof v === 'string' && v.trim())) out.push(field(name, lines, label));
   }
   // The note said with the hours, which another kind of publisher does not publish either.
-  if (identity.kind === 'LocalBusiness' && typeof identity.hoursNote === 'string' && identity.hoursNote.trim()) out.push(field('hoursNote', identity.hoursNote, 'Hours note'));
+  if (identity.kind === 'LocalBusiness' && typeof identity.hoursNote === 'string' && identity.hoursNote.trim())
+    out.push(field('hoursNote', identity.hoursNote, 'Hours note'));
   return out;
 }
 
@@ -334,7 +423,19 @@ function pageSeoFields(state: ProjectState, id: string): ContentField[] {
   ];
   return fields
     .filter(([, value]) => typeof value === 'string' && value.trim())
-    .map(([field, value, label, seoField]) => settingField(['page', id, 'seo', field], { kind: 'page', id }, id, value!, page.title, 'Search & sharing', label, { kind: 'page', pageId: id, field }, { kind: 'pageSeo', pageId: id, field: seoField }));
+    .map(([field, value, label, seoField]) =>
+      settingField(
+        ['page', id, 'seo', field],
+        { kind: 'page', id },
+        id,
+        value!,
+        page.title,
+        'Search & sharing',
+        label,
+        { kind: 'page', pageId: id, field },
+        { kind: 'pageSeo', pageId: id, field: seoField }
+      )
+    );
 }
 
 /** A tree whose fields pageFields lists: a page, the shared header or footer, or a collection's layout. */
@@ -357,16 +458,25 @@ function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
   const headerPages = pagesShowing(state, 'header').length;
   const footerPages = pagesShowing(state, 'footer').length;
   const trees: FieldTree[] = [];
-  if (headerPages) trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, where: 'Header', shared: headerPages });
+  if (headerPages)
+    trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, where: 'Header', shared: headerPages });
   for (const id of pages) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], where: state.pages[id].title });
-  if (footerPages) trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, where: 'Footer', shared: footerPages });
+  if (footerPages)
+    trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, where: 'Footer', shared: footerPages });
   // Each collection's shared layouts: every entry's page, and the index and category archives the website has for it.
   // The sample-contact audit leaves them out: it reads what published pages show, and these show only with published entries.
   for (const id of layouts ? Object.keys(state.collections ?? {}).sort() : []) {
     const { settings } = state.collections[id];
-    const layout = (tree: unknown): tree is NodeTree => !!tree && typeof tree === 'object' && !!(tree as NodeTree).nodes && typeof (tree as NodeTree).nodes === 'object' && Array.isArray((tree as NodeTree).rootIds);
-    if (hasDetailPages(settings) && layout(settings.template)) trees.push({ owner: { kind: 'template', id }, tree: settings.template, where: `${settings.name} layout` });
-    if (hasArchivePages(settings) && layout(settings.archiveTemplate)) trees.push({ owner: { kind: 'archive', id }, tree: settings.archiveTemplate, where: `${settings.name} archive layout` });
+    const layout = (tree: unknown): tree is NodeTree =>
+      !!tree &&
+      typeof tree === 'object' &&
+      !!(tree as NodeTree).nodes &&
+      typeof (tree as NodeTree).nodes === 'object' &&
+      Array.isArray((tree as NodeTree).rootIds);
+    if (hasDetailPages(settings) && layout(settings.template))
+      trees.push({ owner: { kind: 'template', id }, tree: settings.template, where: `${settings.name} layout` });
+    if (hasArchivePages(settings) && layout(settings.archiveTemplate))
+      trees.push({ owner: { kind: 'archive', id }, tree: settings.archiveTemplate, where: `${settings.name} archive layout` });
   }
   return trees;
 }
@@ -398,14 +508,24 @@ function treeFields(state: ProjectState, { owner, tree, where, shared }: FieldTr
       section: root ? displayName(state, root) : where,
       label,
       // A layout is no page of its own: it opens in the collection's layout, on the element.
-      ...(owner.kind === 'template' || owner.kind === 'archive' ? { destination: { kind: 'element' as const, owner, nodeId: c.nodeId } } : {})
+      ...(owner.kind === 'template' || owner.kind === 'archive'
+        ? { destination: { kind: 'element' as const, owner, nodeId: c.nodeId } }
+        : {})
     });
   }
   if (seo && owner.kind === 'page') out.push(...pageSeoFields(state, owner.id));
   return out;
 }
 
-const ENTRY_LABELS: Record<EntryField, string> = { title: 'Title', author: 'Author', excerpt: 'Excerpt', body: 'Text', seoTitle: 'Search title', seoDescription: 'Search description', value: 'Field' };
+const ENTRY_LABELS: Record<EntryField, string> = {
+  title: 'Title',
+  author: 'Author',
+  excerpt: 'Excerpt',
+  body: 'Text',
+  seoTitle: 'Search title',
+  seoDescription: 'Search description',
+  value: 'Field'
+};
 
 /**
  * The title, excerpt, text and own search title and description of every collection entry, collection by collection in the order their entries are listed.
@@ -415,7 +535,9 @@ const ENTRY_LABELS: Record<EntryField, string> = { title: 'Title', author: 'Auth
 function entryFields(state: ProjectState): ContentField[] {
   const out: ContentField[] = [];
   // By name, as the Content panel lists them.
-  const collections = Object.values(state.collections ?? {}).sort((a, b) => a.settings.name.localeCompare(b.settings.name) || a.settings.id.localeCompare(b.settings.id));
+  const collections = Object.values(state.collections ?? {}).sort(
+    (a, b) => a.settings.name.localeCompare(b.settings.name) || a.settings.id.localeCompare(b.settings.id)
+  );
   for (const c of collections) {
     const synced = isSyncedCollection(c.settings);
     // Search settings belong to an entry's own page: without detail pages nothing shows them, and the writer hides them.
@@ -437,7 +559,12 @@ function entryFields(state: ProjectState): ContentField[] {
       for (const [field, value] of fields) {
         // The text is rich, as a page's is: its words, formatting and links, read and changed block by block.
         const rich = field === 'body';
-        if (rich ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim()) : typeof value !== 'string' || !value.trim()) continue;
+        if (
+          rich
+            ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim())
+            : typeof value !== 'string' || !value.trim()
+        )
+          continue;
         const held = rich ? textProblem(state, value) : null;
         out.push({
           key: JSON.stringify(['entry', c.settings.id, e.id, 'text', field]),
@@ -451,7 +578,14 @@ function entryFields(state: ProjectState): ContentField[] {
           where: (typeof e.title === 'string' && e.title.trim()) || 'Untitled entry',
           section: c.settings.name,
           label: ENTRY_LABELS[field],
-          entry: { collectionId: c.settings.id, entryId: e.id, field, draft: e.draft !== false, synced, ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {}) }
+          entry: {
+            collectionId: c.settings.id,
+            entryId: e.id,
+            field,
+            draft: e.draft !== false,
+            synced,
+            ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {})
+          }
         });
       }
       // Its custom fields: the words of a text or rich text field and the destination of a link field, in the order the collection lists them.
@@ -462,7 +596,14 @@ function entryFields(state: ProjectState): ContentField[] {
         const value: unknown = stored === undefined ? schema.default : stored;
         const isLinkField = schema.type === 'link';
         const rich = schema.type === 'richtext';
-        if (isLinkField ? !isLink(value) : rich ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim()) : typeof value !== 'string' || !value.trim()) continue;
+        if (
+          isLinkField
+            ? !isLink(value)
+            : rich
+              ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim())
+              : typeof value !== 'string' || !value.trim()
+        )
+          continue;
         const held = rich ? textProblem(state, value) : null;
         out.push({
           key: JSON.stringify(['entry', c.settings.id, e.id, 'value', name]),
@@ -477,7 +618,15 @@ function entryFields(state: ProjectState): ContentField[] {
           where: (typeof e.title === 'string' && e.title.trim()) || 'Untitled entry',
           section: c.settings.name,
           label: schema.label || name,
-          entry: { collectionId: c.settings.id, entryId: e.id, field: 'value', valueName: name, draft: e.draft !== false, synced, ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {}) }
+          entry: {
+            collectionId: c.settings.id,
+            entryId: e.id,
+            field: 'value',
+            valueName: name,
+            draft: e.draft !== false,
+            synced,
+            ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {})
+          }
         });
       }
     }
@@ -497,7 +646,8 @@ function textProblem(state: ProjectState, body: unknown): { problem: string; unr
   try {
     if (JSON.stringify(toRichText(body)) !== JSON.stringify(body)) return changed;
     // A picture the entry edit refuses (no longer in the library) would fail the whole batch, other matches and all.
-    for (const b of body as RichText) if (isImageBlock(b)) normalizeImage({ assetId: b.assetId, alt: b.alt ?? '' }, state, 'A picture in this text');
+    for (const b of body as RichText)
+      if (isImageBlock(b)) normalizeImage({ assetId: b.assetId, alt: b.alt ?? '' }, state, 'A picture in this text');
   } catch (e) {
     return { problem: `${plainError(e)} Change it in the writer.` };
   }
@@ -582,36 +732,79 @@ function linkPart(state: ProjectState, link: LinkValue, path: string): Part | nu
       // A link to a page that is gone goes nowhere: the site shows only its words.
       const page = own(state.pages, link.target);
       if (!page) return null;
-      return { path, kind: 'link', text: page.route + (link.anchor ? `#${link.anchor}` : ''), blocked: 'This goes to a page of the site. Choose another page for it in the inspector.' };
+      return {
+        path,
+        kind: 'link',
+        text: page.route + (link.anchor ? `#${link.anchor}` : ''),
+        blocked: 'This goes to a page of the site. Choose another page for it in the inspector.'
+      };
     }
     case 'entry': {
       // Found by the entry's address, while it has one; the entry is chosen in the inspector (or a post's writer).
       const found = findEntry(state, link.target);
       const route = found && entryRoute(found.collection, found.entry);
-      return route ? { path, kind: 'link', text: route + (link.query ?? ''), blocked: 'This goes to an entry of the site. Choose another destination for it in the inspector.' } : null;
+      return route
+        ? {
+            path,
+            kind: 'link',
+            text: route + (link.query ?? ''),
+            blocked: 'This goes to an entry of the site. Choose another destination for it in the inspector.'
+          }
+        : null;
     }
     case 'collection': {
       // A term's archive by its address, while the website has it (#3140).
       if (link.term) {
         const route = termRoute(state, link.target, link.term);
-        return route ? { path, kind: 'link', text: route, blocked: 'This goes to the archive of one of a collection’s categories, tags or other terms. Choose another destination for it in the inspector.' } : null;
+        return route
+          ? {
+              path,
+              kind: 'link',
+              text: route,
+              blocked:
+                'This goes to the archive of one of a collection’s categories, tags or other terms. Choose another destination for it in the inspector.'
+            }
+          : null;
       }
       // Found by the index's address, while the website has one; the collection is chosen in the inspector.
       const route = indexRoute(state, link.target);
-      return route ? { path, kind: 'link', text: route, blocked: 'This goes to a collection’s index. Choose another destination for it in the inspector.' } : null;
+      return route
+        ? {
+            path,
+            kind: 'link',
+            text: route,
+            blocked: 'This goes to a collection’s index. Choose another destination for it in the inspector.'
+          }
+        : null;
     }
     case 'document': {
       // Found by the file visitors download; the link itself names the document, which is chosen in the inspector.
       const doc = own(state.assets.assets, link.target);
       const text = doc?.kind === 'document' ? [doc.originalName, doc.name].find((t) => typeof t === 'string' && t.trim()) : undefined;
       if (!text) return null;
-      return { path, kind: 'link', text, blocked: 'This downloads a document from Assets. Choose another document for it in the inspector, or give the document a new file in Assets.' };
+      return {
+        path,
+        kind: 'link',
+        text,
+        blocked:
+          'This downloads a document from Assets. Choose another document for it in the inspector, or give the document a new file in Assets.'
+      };
     }
     case 'feed':
       // Found by the feed's address, which is always the same (#3139).
-      return { path, kind: 'link', text: RSS_HREF, blocked: 'This goes to the site’s RSS feed. Choose another destination for it in the inspector.' };
+      return {
+        path,
+        kind: 'link',
+        text: RSS_HREF,
+        blocked: 'This goes to the site’s RSS feed. Choose another destination for it in the inspector.'
+      };
     case 'storefront':
-      return { path, kind: 'link', text: storefrontPath(link.target) ?? link.target, blocked: 'This goes to the Shopify storefront. Choose another destination for it in the inspector.' };
+      return {
+        path,
+        kind: 'link',
+        text: storefrontPath(link.target) ?? link.target,
+        blocked: 'This goes to the Shopify storefront. Choose another destination for it in the inspector.'
+      };
     default:
       return null;
   }
@@ -667,7 +860,8 @@ function richOf(f: ContentField): RichText {
 
 /** The runs of a field that search reads. */
 /** A list of lines (the publisher's opening periods), each searched on its own, so no match runs from one into the next. */
-const hoursParts = (lines: unknown[]): Part[] => lines.flatMap((text, i): Part[] => (typeof text === 'string' && text.trim() ? [{ path: `h${i}`, kind: 'text', text }] : []));
+const hoursParts = (lines: unknown[]): Part[] =>
+  lines.flatMap((text, i): Part[] => (typeof text === 'string' && text.trim() ? [{ path: `h${i}`, kind: 'text', text }] : []));
 /**
  * A plain text or address as the chosen matches would literally leave it; undefined for rich text. For a list of lines
  * (opening periods), the whole list, each line's end marked and one left empty gone, as the edit stores it.
@@ -676,17 +870,31 @@ export function literalResult(m: ContentMatch, chosen: ContentMatch[], replaceme
   const v = m.field.value as { type?: string; target?: unknown } | string | unknown[];
   const splice = (text: string, part: string) => {
     let out = text;
-    for (const x of chosen.filter((c) => c.field.key === m.field.key && c.part === part).sort((a, b) => b.start - a.start)) out = out.slice(0, x.start) + replacement + out.slice(x.end);
+    for (const x of chosen.filter((c) => c.field.key === m.field.key && c.part === part).sort((a, b) => b.start - a.start))
+      out = out.slice(0, x.start) + replacement + out.slice(x.end);
     return out;
   };
   if (m.field.rich) return undefined;
-  if (Array.isArray(v)) return /^h\d+$/.test(m.part) ? shownLines(v.flatMap((line, i) => (typeof line === 'string' ? splice(line, `h${i}`).split(/\r?\n/) : [line]))) : undefined;
-  const text = m.part === 't' && typeof v === 'string' ? v : m.part === 'l' && typeof v === 'object' && typeof v?.target === 'string' ? (v.type === 'anchor' ? `#${v.target}` : v.target) : undefined;
+  if (Array.isArray(v))
+    return /^h\d+$/.test(m.part)
+      ? shownLines(v.flatMap((line, i) => (typeof line === 'string' ? splice(line, `h${i}`).split(/\r?\n/) : [line])))
+      : undefined;
+  const text =
+    m.part === 't' && typeof v === 'string'
+      ? v
+      : m.part === 'l' && typeof v === 'object' && typeof v?.target === 'string'
+        ? v.type === 'anchor'
+          ? `#${v.target}`
+          : v.target
+        : undefined;
   return text === undefined ? undefined : splice(text, m.part);
 }
 
 /** A list of lines as the review shows it, each line's end marked. */
-const shownLines = (lines: unknown[]) => hoursParts(lines).map((p) => shownText(p.text)).join(' / ');
+const shownLines = (lines: unknown[]) =>
+  hoursParts(lines)
+    .map((p) => shownText(p.text))
+    .join(' / ');
 
 function partsOf(state: ProjectState, f: ContentField): Part[] {
   if (f.kind === 'link') {
@@ -698,7 +906,9 @@ function partsOf(state: ProjectState, f: ContentField): Part[] {
   const parts: Part[] = [];
   richOf(f).forEach((b, block) => {
     // A picture between paragraphs (an article's) holds no words of its own to find.
-    const runs: Array<{ spans: RichSpan[]; item: number | undefined }> = isTextBlock(b) ? [{ spans: b.spans, item: undefined }] : spanRuns(b).map((spans, item) => ({ spans, item }));
+    const runs: Array<{ spans: RichSpan[]; item: number | undefined }> = isTextBlock(b)
+      ? [{ spans: b.spans, item: undefined }]
+      : spanRuns(b).map((spans, item) => ({ spans, item }));
     for (const { spans, item } of runs) {
       const path = item === undefined ? `b${block}` : `b${block}.${item}`;
       parts.push({ path, kind: 'text', text: spans.map((s) => s.text).join(''), block, item, spans });
@@ -784,15 +994,21 @@ function crossesLink(spans: RichSpan[], start: number, end: number): boolean {
 function partBlocked(part: Part, start: number, end: number): string | undefined {
   if (part.blocked) return part.blocked;
   if (part.offset && start < part.offset) return 'Change the # of a section link in the inspector.';
-  if (part.kind === 'text' && part.spans && crossesLink(part.spans, start, end)) return 'Part of this is a link and part is not. Change it in the inspector.';
+  if (part.kind === 'text' && part.spans && crossesLink(part.spans, start, end))
+    return 'Part of this is a link and part is not. Change it in the inspector.';
   return undefined;
 }
 
 function blockedReason(f: ContentField, part: Part, start: number, end: number): string | undefined {
   if (f.setting) return undefined;
-  if (f.entry?.synced) return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
+  if (f.entry?.synced)
+    return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
   // An entry's text is changed in the post writer, not the inspector.
-  if (f.entry) return f.entry.problem ?? (f.rich || f.kind === 'link' ? partBlocked(part, start, end)?.replace('in the inspector', 'in the writer') : undefined);
+  if (f.entry)
+    return (
+      f.entry.problem ??
+      (f.rich || f.kind === 'link' ? partBlocked(part, start, end)?.replace('in the inspector', 'in the writer') : undefined)
+    );
   if (f.computed) return 'This is shown from a collection entry. Change a post’s title, date, author or excerpt in Content.';
   if (!f.source) return 'This is part of a component’s design. Open it to change it everywhere, or to make this placement its own.';
   if (f.custom) return 'This belongs to a custom code component, which may use it as a setting. Change it in the inspector.';
@@ -803,7 +1019,12 @@ function blockedReason(f: ContentField, part: Part, start: number, end: number):
  * Every match of `query` in the site's content: visible words and destinations, each with the words around it.
  * Matches inside one field never overlap. `fields` lets a caller reuse one listing for several searches.
  */
-export function findContent(state: ProjectState, query: string, opts: FindOptions = {}, fields: ContentField[] = contentFields(state)): ContentMatch[] {
+export function findContent(
+  state: ProjectState,
+  query: string,
+  opts: FindOptions = {},
+  fields: ContentField[] = contentFields(state)
+): ContentMatch[] {
   const search = contentSearch(query, opts);
   if (!search || (opts.limit ?? 1) <= 0) return [];
   const out: ContentMatch[] = [];
@@ -870,10 +1091,15 @@ function writerAt(f: ContentField, part: Part, start: number, end: number): Entr
 function joinedReason(kind: SampleContactKind, text: string, start: number, end: number): string | undefined {
   const before = text.slice(0, start);
   const after = text.slice(end);
-  if (kind === 'email' && (/[!#$%&'*/=?^`{|}~@]$/.test(before) || /^["']?@/.test(after))) return 'This address runs into other characters, so it may be someone else’s. Check it in the inspector.';
-  if (kind === 'address' && (/[\p{L}\p{N}]\s*\p{Pd}+\s*$/u.test(before) || /^\s*\p{Pd}+\s*[\p{L}\p{N}]/u.test(after))) return 'This address runs into another name, so it may be a different place. Check it in the inspector.';
-  const joined = /[\p{L}_]$/u.test(before) || /^[\p{L}_]|^[\s()./\p{Pd}]*\d/u.test(after) || (text[start] !== '+' && /\d[\s()./\p{Pd}]*$/u.test(before));
-  return kind === 'phone' && joined ? 'This number runs into other digits, so it may be a different number. Check it in the inspector.' : undefined;
+  if (kind === 'email' && (/[!#$%&'*/=?^`{|}~@]$/.test(before) || /^["']?@/.test(after)))
+    return 'This address runs into other characters, so it may be someone else’s. Check it in the inspector.';
+  if (kind === 'address' && (/[\p{L}\p{N}]\s*\p{Pd}+\s*$/u.test(before) || /^\s*\p{Pd}+\s*[\p{L}\p{N}]/u.test(after)))
+    return 'This address runs into another name, so it may be a different place. Check it in the inspector.';
+  const joined =
+    /[\p{L}_]$/u.test(before) || /^[\p{L}_]|^[\s()./\p{Pd}]*\d/u.test(after) || (text[start] !== '+' && /\d[\s()./\p{Pd}]*$/u.test(before));
+  return kind === 'phone' && joined
+    ? 'This number runs into other digits, so it may be a different number. Check it in the inspector.'
+    : undefined;
 }
 
 /** Whether a number dials the sample: its digits, as a telephone link sends them, with or without the leading +. */
@@ -905,7 +1131,8 @@ function sampleInLink(kind: SampleContactKind, type: 'email' | 'tel', target: st
     } catch {
       // Left as written.
     }
-    if (new RegExp(SAMPLE_PATTERNS.email.source, 'iu').test(query)) out.push([to.length, target.length, 'This link copies the sample address in too. Change it in the inspector.']);
+    if (new RegExp(SAMPLE_PATTERNS.email.source, 'iu').test(query))
+      out.push([to.length, target.length, 'This link copies the sample address in too. Change it in the inspector.']);
     return out;
   }
   // Read as the site dials it, so a bracketed trunk zero ("+1 (0)555 0134") still dials the sample.
@@ -938,7 +1165,12 @@ export type SampleIdentityField = 'email' | 'telephone' | 'address';
 const IDENTITY_FIELD: Record<SampleContactKind, SampleIdentityField> = { email: 'email', phone: 'telephone', address: 'address' };
 
 /** An address as written, with its spacing and case set aside: "12 harbor lane,millbrook". */
-const plainAddress = (t: string) => t.trim().toLowerCase().replace(/\s*,\s*/g, ',').replace(/\s+/g, ' ');
+const plainAddress = (t: string) =>
+  t
+    .trim()
+    .toLowerCase()
+    .replace(/\s*,\s*/g, ',')
+    .replace(/\s+/g, ' ');
 
 /**
  * Whether the site's publisher still gives the sample detail of this kind: its email or address is the sample's (in
@@ -948,7 +1180,9 @@ function identityHolds(state: ProjectState, kind: SampleContactKind): boolean {
   const value: unknown = state.site.identity?.[IDENTITY_FIELD[kind]];
   if (typeof value !== 'string' || !value.trim()) return false;
   if (kind === 'phone') return dialsSample(dialString(value));
-  return kind === 'email' ? value.trim().toLowerCase() === SAMPLE_CONTACT.email : plainAddress(value) === plainAddress(SAMPLE_CONTACT.address);
+  return kind === 'email'
+    ? value.trim().toLowerCase() === SAMPLE_CONTACT.email
+    : plainAddress(value) === plainAddress(SAMPLE_CONTACT.address);
 }
 
 /**
@@ -1022,12 +1256,19 @@ export function sameSurroundings(prev: ProjectState, next: ProjectState): boolea
   for (const k of keys) if (k !== 'pages' && prev[k] !== next[k]) return false;
   const ids = Object.keys(prev.pages);
   if (ids.length !== Object.keys(next.pages).length) return false;
-  return ids.every((id) => Object.hasOwn(next.pages, id) && (prev.pages[id] === next.pages[id] || pageSettings(prev.pages[id]) === pageSettings(next.pages[id])));
+  return ids.every(
+    (id) =>
+      Object.hasOwn(next.pages, id) && (prev.pages[id] === next.pages[id] || pageSettings(prev.pages[id]) === pageSettings(next.pages[id]))
+  );
 }
 
 /** The sample details one tree of the published state shows, one list for each in SAMPLE_CONTACT_VALUES' order. */
 function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: number; footer: number }): ContentMatch[][] {
-  const fields = treeFields(live, t, false).map((f) => (f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer') ? { ...f, sharedPages: reach[f.owner.id] } : f));
+  const fields = treeFields(live, t, false).map((f) =>
+    f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer')
+      ? { ...f, sharedPages: reach[f.owner.id] }
+      : f
+  );
   // The fields read for the scan, for the performance harness: work that follows what changed.
   walkCount('walk.sampleContactFields', fields.length);
   const parts = fields.map((f) => partsOf(live, f));
@@ -1037,7 +1278,8 @@ function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: nu
       for (const part of parts[i]) {
         if (part.kind === 'link') {
           const type = linkKind(f, part);
-          for (const [start, end, held] of type ? sampleInLink(sample.kind, type, part.text) : []) matches.push(matchAt(f, part, start, end, held));
+          for (const [start, end, held] of type ? sampleInLink(sample.kind, type, part.text) : [])
+            matches.push(matchAt(f, part, start, end, held));
           continue;
         }
         for (const m of part.text.matchAll(SAMPLE_PATTERNS[sample.kind])) {
@@ -1125,7 +1367,12 @@ function linkedRuns(spans: RichSpan[]): number[][] {
 const spansText = (spans: RichSpan[]) => shownText(breaksShown(spans.map((s) => s.text).join('')));
 
 /** The field's next value with the chosen matches replaced, and what that changes in words. */
-function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[], replacement: string): { value: unknown; changes: ContentChange[]; ids: string[]; error?: string } | null {
+function replaceIn(
+  state: ProjectState,
+  f: ContentField,
+  matches: ContentMatch[],
+  replacement: string
+): { value: unknown; changes: ContentChange[]; ids: string[]; error?: string } | null {
   const parts = new Map(partsOf(state, f).map((p) => [p.path, p]));
   const byPart = new Map<string, ContentMatch[]>();
   for (const m of matches) {
@@ -1143,7 +1390,11 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     const text = spliceText(part.text, ms, replacement);
     const next: LinkValue = { ...f.value, target: text.slice(part.offset ?? 0) };
     if (sameLink(next, f.value)) return null;
-    return { value: next, changes: [{ field: f, kind: 'link', before: describeLink(state, f.value), after: describeLink(state, next) }], ids: ms.map((m) => m.id) };
+    return {
+      value: next,
+      changes: [{ field: f, kind: 'link', before: describeLink(state, f.value), after: describeLink(state, next) }],
+      ids: ms.map((m) => m.id)
+    };
   }
   if (!f.rich && Array.isArray(f.value)) {
     const lines = f.value;
@@ -1153,14 +1404,22 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
       return ms && typeof line === 'string' ? spliceText(line, ms, replacement).split(/\r?\n/) : [line];
     });
     if (JSON.stringify(next) === JSON.stringify(lines)) return null;
-    return { value: next, changes: [{ field: f, kind: 'text', before: shownLines(lines), after: shownLines(next) }], ids: [...byPart.values()].flat().map((m) => m.id) };
+    return {
+      value: next,
+      changes: [{ field: f, kind: 'text', before: shownLines(lines), after: shownLines(next) }],
+      ids: [...byPart.values()].flat().map((m) => m.id)
+    };
   }
   if (!f.rich) {
     const ms = byPart.get('t');
     if (typeof f.value !== 'string' || !ms) return null;
     const next = spliceText(f.value, ms, replacement);
     if (next === f.value) return null;
-    return { value: next, changes: [{ field: f, kind: 'text', before: shownText(f.value), after: shownText(next) }], ids: ms.map((m) => m.id) };
+    return {
+      value: next,
+      changes: [{ field: f, kind: 'text', before: shownText(f.value), after: shownText(next) }],
+      ids: ms.map((m) => m.id)
+    };
   }
   const blocks = structuredClone(richOf(f));
   const spansAt = (p: Part): RichSpan[] => {
@@ -1190,7 +1449,13 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     // The links as they were, before any destination above changed: two links made the same are still two.
     const runs = linkedRuns(part.spans!);
     for (const m of [...ms].sort((a, b) => b.start - a.start)) spliceSpans(spans, m.start, m.end, replacement);
-    if (runs.some((r) => !r.some((i) => spans[i].text.trim()))) return { value: f.value, changes: [], ids: [], error: `Replacing “${ms[0].match}” would remove a link from ${f.label} on ${f.where}. Leave that match out, or change it in the ${f.entry ? 'writer' : 'inspector'}.` };
+    if (runs.some((r) => !r.some((i) => spans[i].text.trim())))
+      return {
+        value: f.value,
+        changes: [],
+        ids: [],
+        error: `Replacing “${ms[0].match}” would remove a link from ${f.label} on ${f.where}. Leave that match out, or change it in the ${f.entry ? 'writer' : 'inspector'}.`
+      };
     // Compared as the project stores them: formatting and a non-breaking space are changes too.
     if (JSON.stringify(cleanSpans(structuredClone(spans))) !== JSON.stringify(cleanSpans(was))) {
       changes.push({ field: f, kind: 'text', before: spansText(was), after: spansText(spans) });
@@ -1227,8 +1492,18 @@ function shownBy(state: ProjectState, fields: ContentField[]): Map<string, { fie
   for (const f of fields) {
     const parts = partsOf(state, f);
     // One destination per linked run of each paragraph or list item, as search reads them.
-    const links = f.kind === 'link' ? [describeLink(state, f.value)] : parts.filter((p) => p.kind === 'link' && p.spans && p.span !== undefined).map((p) => describeLink(state, p.spans![p.span!].link));
-    out.set(f.key, { field: f, text: parts.filter((p) => p.kind === 'text').map((p) => shownText(p.text)).join(' / '), links: links.sort() });
+    const links =
+      f.kind === 'link'
+        ? [describeLink(state, f.value)]
+        : parts.filter((p) => p.kind === 'link' && p.spans && p.span !== undefined).map((p) => describeLink(state, p.spans![p.span!].link));
+    out.set(f.key, {
+      field: f,
+      text: parts
+        .filter((p) => p.kind === 'text')
+        .map((p) => shownText(p.text))
+        .join(' / '),
+      links: links.sort()
+    });
   }
   return out;
 }
@@ -1266,9 +1541,18 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const replacedBy = new Map<string, string[]>();
   // One patch per list item, so its fields (and a kept link) are set together.
   const patches = new Map<string, { owner: OwnerRef; nodeId: string; prop: string; itemId: string; value: Record<string, unknown> }>();
-  const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<Exclude<EntryField, 'body' | 'value'>, string>> & { body?: RichText }; values?: Record<string, unknown> }>();
+  const entryEdits = new Map<
+    string,
+    {
+      collectionId: string;
+      entryId: string;
+      value: Partial<Record<Exclude<EntryField, 'body' | 'value'>, string>> & { body?: RichText };
+      values?: Record<string, unknown>;
+    }
+  >();
   const siteEdit: { name?: string; description?: string } = {};
-  const identityEdit: Partial<Record<Exclude<IdentityTextField, IdentityListField>, string>> & Partial<Record<IdentityListField, unknown[]>> = {};
+  const identityEdit: Partial<Record<Exclude<IdentityTextField, IdentityListField>, string>> &
+    Partial<Record<IdentityListField, unknown[]>> = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
   for (const ms of groups.values()) {
     const f = ms[0].field;
@@ -1287,8 +1571,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       else if (st.kind === 'identity') {
         if (isIdentityList(st.field)) identityEdit[st.field] = next.value as unknown[];
         else identityEdit[st.field] = next.value as string;
-      }
-      else pageEdits.set(st.pageId, { ...pageEdits.get(st.pageId), [st.field]: next.value as string });
+      } else pageEdits.set(st.pageId, { ...pageEdits.get(st.pageId), [st.field]: next.value as string });
     } else if (owner.kind === 'entry') {
       // One edit per entry, so its title, excerpt and text change together.
       const { collectionId, entryId, field } = f.entry!;
@@ -1301,15 +1584,41 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     } else if (!s || owner.kind === 'site') continue;
     else if (s.kind === 'node') operations.push({ type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: next.value });
     // A table's column name and cell, each changed by its own IDs: the rest of the table stays as it is.
-    else if (s.kind === 'tableColumn') operations.push({ type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'renameColumn', columnId: s.columnId, value: next.value as string });
+    else if (s.kind === 'tableColumn')
+      operations.push({
+        type: 'instance.editTable',
+        owner,
+        nodeId: f.nodeId,
+        prop: s.prop,
+        action: 'renameColumn',
+        columnId: s.columnId,
+        value: next.value as string
+      });
     else if (s.kind === 'tableCell') {
       // A cell is one paragraph: emptied, it holds nothing.
       const [block] = next.value as RichText;
       const spans = block && isTextBlock(block) ? block.spans : [];
-      operations.push({ type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'setCell', rowId: s.rowId, columnId: s.columnId, value: spans });
+      operations.push({
+        type: 'instance.editTable',
+        owner,
+        nodeId: f.nodeId,
+        prop: s.prop,
+        action: 'setCell',
+        rowId: s.rowId,
+        columnId: s.columnId,
+        value: spans
+      });
     }
     // One field of an object property is replaced alone; the object's other fields stay as they are.
-    else if (!s.itemId || !s.field) operations.push({ type: 'instance.setProp', owner, nodeId: f.nodeId, prop: s.prop, ...(!s.itemId && s.field !== undefined ? { field: s.field } : {}), value: next.value });
+    else if (!s.itemId || !s.field)
+      operations.push({
+        type: 'instance.setProp',
+        owner,
+        nodeId: f.nodeId,
+        prop: s.prop,
+        ...(!s.itemId && s.field !== undefined ? { field: s.field } : {}),
+        value: next.value
+      });
     else {
       const k = JSON.stringify([owner.kind, owner.id, f.nodeId, s.prop, s.itemId]);
       const patch = patches.get(k) ?? { owner, nodeId: f.nodeId, prop: s.prop, itemId: s.itemId, value: {} };
@@ -1322,19 +1631,27 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     planned.delete(key);
     for (let i = changes.length - 1; i >= 0; i--) if (changes[i].field.key === key) changes.splice(i, 1);
   };
-  const tooLong = (what: string, max: number) => `Replacing would make ${what} longer than ${max} characters. Use shorter words, or leave that match out.`;
+  const tooLong = (what: string, max: number) =>
+    `Replacing would make ${what} longer than ${max} characters. Use shorter words, or leave that match out.`;
   // The site first: renaming it carries the new name into the header and footer that show it, and a header given the
   // new name before the rename would be taken for a label of the author's own, which no later rename changes.
   const site: { name?: string; description?: string } = {};
   if (siteEdit.name !== undefined) {
     const name = siteNameText(siteEdit.name);
-    if (!name) return { operations: [], changes: [], error: 'Replacing would leave the site without a name. Use other words, or leave that match out.', skipped };
+    if (!name)
+      return {
+        operations: [],
+        changes: [],
+        error: 'Replacing would leave the site without a name. Use other words, or leave that match out.',
+        skipped
+      };
     if (name.length > SITE_NAME_MAX) return { operations: [], changes: [], error: tooLong('the site name', SITE_NAME_MAX), skipped };
     if (name !== state.site.name) site.name = name;
     else unplanned(JSON.stringify(['site', 'site', 'name']));
   }
   if (siteEdit.description !== undefined) {
-    if (siteEdit.description.length > TEXT_LIMITS.siteDescription) return { operations: [], changes: [], error: tooLong('the site’s default description', TEXT_LIMITS.siteDescription), skipped };
+    if (siteEdit.description.length > TEXT_LIMITS.siteDescription)
+      return { operations: [], changes: [], error: tooLong('the site’s default description', TEXT_LIMITS.siteDescription), skipped };
     // Spaces alone are no description: pages without their own then have none, as the review says.
     site.description = siteEdit.description.trim() ? siteEdit.description : '';
   }
@@ -1365,9 +1682,17 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   if (Object.keys(identity).length && Object.keys(site).length && asStored.ok) {
     const was = detailTexts(state.site);
     const now = detailTexts({ ...state.site, identity: asStored.value });
-    const texts = [state.site.name, site.name, state.site.description, site.description].filter((t): t is string => typeof t === 'string' && !!t.trim());
+    const texts = [state.site.name, site.name, state.site.description, site.description].filter(
+      (t): t is string => typeof t === 'string' && !!t.trim()
+    );
     const clash = BUSINESS_DETAILS.find((d) => was[d] !== now[d] && texts.some((t) => [was[d], now[d]].some((v) => !!v && says(d, t, v))));
-    if (clash) return { operations: [], changes: [], error: `Replacing would change the site’s name or description and its ${DETAIL_NAMES[clash]} together while they read the same, so the header and footer could follow the wrong one. Replace them one at a time.`, skipped };
+    if (clash)
+      return {
+        operations: [],
+        changes: [],
+        error: `Replacing would change the site’s name or description and its ${DETAIL_NAMES[clash]} together while they read the same, so the header and footer could follow the wrong one. Replace them one at a time.`,
+        skipped
+      };
   }
   // The publisher's details change before the site's name, so a header a rename gives the new name is never read as
   // an old detail the details' change carries on.
@@ -1399,31 +1724,70 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   }
   for (const [pageId, edit] of pageEdits) {
     const name = `“${clipped(state.pages[pageId]?.title ?? 'the page')}”`;
-    if ((edit.seoTitle?.length ?? 0) > TEXT_LIMITS.seoTitle) return { operations: [], changes: [], error: tooLong(`the search title of ${name}`, TEXT_LIMITS.seoTitle), skipped };
-    if ((edit.description?.length ?? 0) > TEXT_LIMITS.pageDescription) return { operations: [], changes: [], error: tooLong(`the search description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
+    if ((edit.seoTitle?.length ?? 0) > TEXT_LIMITS.seoTitle)
+      return { operations: [], changes: [], error: tooLong(`the search title of ${name}`, TEXT_LIMITS.seoTitle), skipped };
+    if ((edit.description?.length ?? 0) > TEXT_LIMITS.pageDescription)
+      return { operations: [], changes: [], error: tooLong(`the search description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
     // Spaces alone are no search text: left empty, the page's default shows, as the review says.
     const blank = (v: string | undefined) => (v !== undefined && !v.trim() ? '' : v);
-    operations.push({ type: 'page.update', pageId, ...(edit.seoTitle !== undefined ? { seoTitle: blank(edit.seoTitle) } : {}), ...(edit.description !== undefined ? { description: blank(edit.description) } : {}) });
+    operations.push({
+      type: 'page.update',
+      pageId,
+      ...(edit.seoTitle !== undefined ? { seoTitle: blank(edit.seoTitle) } : {}),
+      ...(edit.description !== undefined ? { description: blank(edit.description) } : {})
+    });
   }
   for (const e of entryEdits.values()) {
     const entry = own(state.collections ?? {}, e.collectionId)?.entries[e.entryId];
     const name = `“${clipped(entry?.title ?? 'the entry')}”`;
     // As the entry edit stores them: trimmed, and an excerpt left empty removed.
-    const edit: { title?: string; author?: string | null; excerpt?: string | null; body?: RichText; seoTitle?: string; description?: string; values?: Record<string, unknown> } = {};
+    const edit: {
+      title?: string;
+      author?: string | null;
+      excerpt?: string | null;
+      body?: RichText;
+      seoTitle?: string;
+      description?: string;
+      values?: Record<string, unknown>;
+    } = {};
     if (e.value.title !== undefined) {
       const title = e.value.title.trim();
-      if (!title) return { operations: [], changes: [], error: `Replacing would leave ${name} without a title. Use other words, or leave that match out.`, skipped };
-      if (title.length > ENTRY_TITLE_MAX) return { operations: [], changes: [], error: `Replacing would make the title of ${name} longer than ${ENTRY_TITLE_MAX} characters. Use shorter words, or leave that match out.`, skipped };
+      if (!title)
+        return {
+          operations: [],
+          changes: [],
+          error: `Replacing would leave ${name} without a title. Use other words, or leave that match out.`,
+          skipped
+        };
+      if (title.length > ENTRY_TITLE_MAX)
+        return {
+          operations: [],
+          changes: [],
+          error: `Replacing would make the title of ${name} longer than ${ENTRY_TITLE_MAX} characters. Use shorter words, or leave that match out.`,
+          skipped
+        };
       if (title !== entry?.title) edit.title = title;
     }
     if (e.value.author !== undefined) {
       const author = e.value.author.trim();
-      if (author.length > ENTRY_AUTHOR_MAX) return { operations: [], changes: [], error: `Replacing would make the author of ${name} longer than ${ENTRY_AUTHOR_MAX} characters. Use shorter words, or leave that match out.`, skipped };
+      if (author.length > ENTRY_AUTHOR_MAX)
+        return {
+          operations: [],
+          changes: [],
+          error: `Replacing would make the author of ${name} longer than ${ENTRY_AUTHOR_MAX} characters. Use shorter words, or leave that match out.`,
+          skipped
+        };
       if (author !== (entry?.author ?? '')) edit.author = author || null;
     }
     if (e.value.excerpt !== undefined) {
       const excerpt = e.value.excerpt.trim();
-      if (excerpt.length > ENTRY_EXCERPT_MAX) return { operations: [], changes: [], error: `Replacing would make the excerpt of ${name} longer than ${ENTRY_EXCERPT_MAX} characters. Use shorter words, or leave that match out.`, skipped };
+      if (excerpt.length > ENTRY_EXCERPT_MAX)
+        return {
+          operations: [],
+          changes: [],
+          error: `Replacing would make the excerpt of ${name} longer than ${ENTRY_EXCERPT_MAX} characters. Use shorter words, or leave that match out.`,
+          skipped
+        };
       if (excerpt !== (entry?.excerpt ?? '')) edit.excerpt = excerpt || null;
     }
     // Its text, as the replacement left it (the edit tidies it as the writer's save does).
@@ -1432,19 +1796,29 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     // Trimmed, as the entry edit stores them.
     if (e.value.seoTitle !== undefined) {
       const seoTitle = e.value.seoTitle.trim();
-      if (seoTitle.length > TEXT_LIMITS.seoTitle) return { operations: [], changes: [], error: tooLong(`the search title of ${name}`, TEXT_LIMITS.seoTitle), skipped };
+      if (seoTitle.length > TEXT_LIMITS.seoTitle)
+        return { operations: [], changes: [], error: tooLong(`the search title of ${name}`, TEXT_LIMITS.seoTitle), skipped };
       if (seoTitle !== (entry?.seo?.title ?? '')) edit.seoTitle = seoTitle;
     }
     if (e.value.seoDescription !== undefined) {
       const description = e.value.seoDescription.trim();
-      if (description.length > TEXT_LIMITS.pageDescription) return { operations: [], changes: [], error: tooLong(`the search description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
+      if (description.length > TEXT_LIMITS.pageDescription)
+        return { operations: [], changes: [], error: tooLong(`the search description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
       if (description !== (entry?.seo?.description ?? '')) edit.description = description;
     }
     // Its custom fields, as each field's value is stored.
     if (e.values) edit.values = e.values;
-    const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = { title: 'title', author: 'author', excerpt: 'excerpt', body: 'body', seoTitle: 'seoTitle', seoDescription: 'description' };
+    const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = {
+      title: 'title',
+      author: 'author',
+      excerpt: 'excerpt',
+      body: 'body',
+      seoTitle: 'seoTitle',
+      seoDescription: 'description'
+    };
     for (const field of ['title', 'author', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
-      if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field])) unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', field]));
+      if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field]))
+        unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', field]));
     }
     if (Object.keys(edit).length) operations.push({ type: 'entry.update', collectionId: e.collectionId, entryId: e.entryId, ...edit });
   }
@@ -1472,7 +1846,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (b && JSON.stringify(b.field.value) === JSON.stringify(c.field.value)) return [];
     // A setting left empty is still there: the site shows its default in its place.
     // The site's own description is that default: pages without one of their own then have none.
-    const cleared = c.field.setting?.kind === 'site' || c.field.setting?.kind === 'identity' ? 'Empty' : c.field.setting || (c.field.entry && c.field.entry.field.startsWith('seo')) ? 'Empty: the default shows' : 'Not shown';
+    const cleared =
+      c.field.setting?.kind === 'site' || c.field.setting?.kind === 'identity'
+        ? 'Empty'
+        : c.field.setting || (c.field.entry && c.field.entry.field.startsWith('seo'))
+          ? 'Empty: the default shows'
+          : 'Not shown';
     const after = c.kind === 'link' ? (b?.links[0] ?? 'No link') : b ? b.text : cleared;
     // Spaces a page collapses still change what is stored: say so rather than show two equal lines.
     return [{ ...c, after: after === c.before ? `${after} (spacing changed)` : after }];
@@ -1483,8 +1862,16 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     const a = was.get(key);
     const b = now.get(key);
     const field = (b ?? a)!.field;
-    if ((a?.text ?? '') !== (b?.text ?? '')) reviewed.push({ field, kind: 'text', before: a ? a.text : 'Not shown', after: b ? b.text : 'Not shown', knockOn: true });
-    if (JSON.stringify(a?.links ?? []) !== JSON.stringify(b?.links ?? [])) reviewed.push({ field, kind: 'link', before: a?.links.join(', ') || 'No link', after: b?.links.join(', ') || 'No link', knockOn: true });
+    if ((a?.text ?? '') !== (b?.text ?? ''))
+      reviewed.push({ field, kind: 'text', before: a ? a.text : 'Not shown', after: b ? b.text : 'Not shown', knockOn: true });
+    if (JSON.stringify(a?.links ?? []) !== JSON.stringify(b?.links ?? []))
+      reviewed.push({
+        field,
+        kind: 'link',
+        before: a?.links.join(', ') || 'No link',
+        after: b?.links.join(', ') || 'No link',
+        knockOn: true
+      });
   }
   const notice = renameNotice(state, after);
   // Counted by the fields the project stores differently: one it reads back as it was changes none of its matches.
@@ -1540,13 +1927,19 @@ export interface ContentTarget {
 export function contentTarget(state: ProjectState, field: ContentField, currentPageId: string | null): ContentTarget | null {
   // An entry's fields open in the post writer instead (see entryTarget), and a setting where it is set (its destination).
   if (field.owner.kind === 'entry' || field.owner.kind === 'site' || field.setting) return null;
-  const pageId = field.owner.kind === 'page' ? (own(state.pages, field.owner.id) ? field.owner.id : undefined) : pageShowing(state, field.owner.id, currentPageId, field.nodeId);
+  const pageId =
+    field.owner.kind === 'page'
+      ? own(state.pages, field.owner.id)
+        ? field.owner.id
+        : undefined
+      : pageShowing(state, field.owner.id, currentPageId, field.nodeId);
   const tree = treeOf(state, field.owner);
   const node: GraphNode | undefined = tree && own(tree.nodes, field.nodeId);
   if (!pageId || !node) return null;
   const s = field.source;
   const selection: ElementRef = { owner: field.owner, instancePath: [], nodeId: field.nodeId };
-  if (s?.kind === 'node' || node.kind !== 'instance') return { pageId, selection, section: 'prim-content', ...(s?.kind === 'node' ? { focus: s.field } : {}) };
+  if (s?.kind === 'node' || node.kind !== 'instance')
+    return { pageId, selection, section: 'prim-content', ...(s?.kind === 'node' ? { focus: s.field } : {}) };
   // A part of a section placed here shows its own content in the inspector (for the one list item it was found in).
   const def = own(state.components, node.definitionId);
   if (field.direct && field.defNodeId && def?.tree && own(def.tree.nodes, field.defNodeId)) {
@@ -1560,7 +1953,14 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
   }
   if (!s) return { pageId, selection, section: 'content' };
   // A table's cells and column names are in its table field: the cell's row opens at the cell, a column's name is focused.
-  if (s.kind === 'tableColumn' || s.kind === 'tableCell') return { pageId, selection, section: 'content', focus: s.prop, table: { prop: s.prop, columnId: s.columnId, ...(s.kind === 'tableCell' ? { rowId: s.rowId } : {}) } };
+  if (s.kind === 'tableColumn' || s.kind === 'tableCell')
+    return {
+      pageId,
+      selection,
+      section: 'content',
+      focus: s.prop,
+      table: { prop: s.prop, columnId: s.columnId, ...(s.kind === 'tableCell' ? { rowId: s.rowId } : {}) }
+    };
   if (!s.itemId) return { pageId, selection, section: 'content', focus: s.prop };
   return { pageId, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
 }
@@ -1569,12 +1969,22 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
 export const entryTextAt = (m: ContentMatch): EntryTextAt | undefined => m.writer;
 
 /** Where an entry's title, excerpt or text opens: the entry in the writer, at that field. Null when the entry has gone. */
-export function entryTarget(state: ProjectState, field: ContentField): { collectionId: string; entryId: string; field: Exclude<EntryField, 'value'>; valueName?: string } | null {
+export function entryTarget(
+  state: ProjectState,
+  field: ContentField
+): { collectionId: string; entryId: string; field: Exclude<EntryField, 'value'>; valueName?: string } | null {
   const e = field.entry;
   if (!e) return null;
   const c = own(state.collections ?? {}, e.collectionId);
   // A custom field is found by its name (`valueName`) once its entry is open.
-  return c && own(c.entries, e.entryId) ? { collectionId: e.collectionId, entryId: e.entryId, field: e.field === 'value' ? 'body' : e.field, ...(e.valueName ? { valueName: e.valueName } : {}) } : null;
+  return c && own(c.entries, e.entryId)
+    ? {
+        collectionId: e.collectionId,
+        entryId: e.entryId,
+        field: e.field === 'value' ? 'body' : e.field,
+        ...(e.valueName ? { valueName: e.valueName } : {})
+      }
+    : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1604,7 +2014,12 @@ export function placedSections(state: ProjectState): PlacedSection[] {
       if (top || n.kind === 'instance') {
         const def = n.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
         const name = displayName(state, n);
-        out.push({ label: `${name} · ${where}`, terms: [name, def?.name ?? '', where].join(' '), pageId, ref: { owner, instancePath: [], nodeId: id } });
+        out.push({
+          label: `${name} · ${where}`,
+          terms: [name, def?.name ?? '', where].join(' '),
+          pageId,
+          ref: { owner, instancePath: [], nodeId: id }
+        });
       }
       for (const cl of childLists(n)) for (const c of cl.ids) visit(c, false);
     };

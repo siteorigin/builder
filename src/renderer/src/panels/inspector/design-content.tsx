@@ -1,5 +1,15 @@
 import { useId, Fragment } from 'react';
-import type { ProjectState, ComponentDefinition, GraphNode, ListProp, LinkValue, ImageValue, ElementNode, TextNode, ScalarPropSchema } from '@shared/types';
+import type {
+  ProjectState,
+  ComponentDefinition,
+  GraphNode,
+  ListProp,
+  LinkValue,
+  ImageValue,
+  ElementNode,
+  TextNode,
+  ScalarPropSchema
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../../components/RichTextField';
@@ -23,29 +33,60 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
   const fields = designContent(def, node);
   const tag = designTag(def, node);
   // A tag each placement chooses, through whatever property: it can be made the design's own again.
-  const tagBinding = (node.kind === 'element' || (node.kind === 'text' && !node.rich)) && isBinding(node.tag) && '$prop' in node.tag ? node.tag : null;
+  const tagBinding =
+    (node.kind === 'element' || (node.kind === 'text' && !node.rich)) && isBinding(node.tag) && '$prop' in node.tag ? node.tag : null;
   if (!fields.length && !tag && !tagBinding && node.kind !== 'divider' && !carouselOffered(node)) return null;
   const kind = elementKind(node).name;
-  const set = (f: DesignContent, label: string) => (v: unknown, edit?: PendingEdit) => void applyWith(edit, [designContentOp(def, node.id, f.field, v)], label, `${def.id}:${node.id}:${f.field}`);
+  const set = (f: DesignContent, label: string) => (v: unknown, edit?: PendingEdit) =>
+    void applyWith(edit, [designContentOp(def, node.id, f.field, v)], label, `${def.id}:${node.id}:${f.field}`);
   // The node in its design, for History: "Heading in the Pricing card design".
   const here = refTo({ kind: 'component', id: def.id }, node.id);
   // The design's own tag, or the default of the choice each placement makes: either way the node's tag edit.
-  const setTag = (v: unknown, edit?: PendingEdit) => void applyWith(edit, [{ type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: node.id, field: 'tag', value: v }], fieldLabel(state, 'tag', here, true), `${def.id}:${node.id}:tag`);
+  const setTag = (v: unknown, edit?: PendingEdit) =>
+    void applyWith(
+      edit,
+      [{ type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: node.id, field: 'tag', value: v }],
+      fieldLabel(state, 'tag', here, true),
+      `${def.id}:${node.id}:tag`
+    );
   const items = fields.filter((f): f is Extract<DesignContent, { source: 'item' }> => f.source === 'item');
   const list = items[0]?.list ? (def.properties[items[0].list] as ListProp | undefined) : undefined;
   const sources = new Set([...fields.map((f) => f.source), ...(tag ? [tag.source] : [])]);
   // A divider's shape is the design's own: the same in every placement.
-  const scope = sources.size > 1 ? undefined : sources.has('design') || (!sources.size && node.kind === 'divider') ? 'Same in every placement' : sources.has('default') ? 'Filled in on each placement' : `Each ${list?.itemLabel.toLowerCase() ?? 'item'}`;
+  const scope =
+    sources.size > 1
+      ? undefined
+      : sources.has('design') || (!sources.size && node.kind === 'divider')
+        ? 'Same in every placement'
+        : sources.has('default')
+          ? 'Filled in on each placement'
+          : `Each ${list?.itemLabel.toLowerCase() ?? 'item'}`;
   return (
     <Section title="Content" id="def-content" level={LEVEL} scope={scope}>
-      {tag?.source === 'design' && <TagField state={state} owner={{ kind: 'component', id: def.id }} node={tag.node} onChange={(v) => setTag(v)} hint={sources.size > 1 ? 'Same in every placement.' : undefined} />}
-      {tag?.source === 'default' && <DefaultField state={state} def={def} prop={tag.prop} schema={tag.schema} label="Default tag" onChange={setTag} />}
+      {tag?.source === 'design' && (
+        <TagField
+          state={state}
+          owner={{ kind: 'component', id: def.id }}
+          node={tag.node}
+          onChange={(v) => setTag(v)}
+          hint={sources.size > 1 ? 'Same in every placement.' : undefined}
+        />
+      )}
+      {tag?.source === 'default' && (
+        <DefaultField state={state} def={def} prop={tag.prop} schema={tag.schema} label="Default tag" onChange={setTag} />
+      )}
       {tagBinding && <TagBindingControl key={`${tagBinding.$prop}:${tagBinding.field ?? ''}`} def={def} node={node} binding={tagBinding} />}
       {carouselOffered(node) && <CarouselSwitch state={state} owner={{ kind: 'component', id: def.id }} node={node} />}
       {node.kind === 'divider' && (
         <DividerShapeFields
           node={node}
-          onChange={(field, v) => void applyOps([{ type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: node.id, field, value: v }], fieldLabel(state, field, here, true), `${def.id}:${node.id}:${field}`)}
+          onChange={(field, v) =>
+            void applyOps(
+              [{ type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: node.id, field, value: v }],
+              fieldLabel(state, field, here, true),
+              `${def.id}:${node.id}:${field}`
+            )
+          }
         />
       )}
       {fields.map((f) => {
@@ -60,7 +101,8 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
       })}
       {items.length > 0 && (
         <p className="muted insp-note">
-          Each {list?.itemLabel.toLowerCase() ?? 'item'} has its own {listJoin(items.map((f) => FIELD_NAME[f.field]))}. Change {items.length === 1 ? 'it' : 'them'} in the {list?.label.toLowerCase() ?? 'items'} list of each placement.
+          Each {list?.itemLabel.toLowerCase() ?? 'item'} has its own {listJoin(items.map((f) => FIELD_NAME[f.field]))}. Change{' '}
+          {items.length === 1 ? 'it' : 'them'} in the {list?.label.toLowerCase() ?? 'items'} list of each placement.
         </p>
       )}
     </Section>
@@ -68,7 +110,20 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
 
   /** The editor of one field: its property's default, or the value fixed in the design. */
   function editor(f: Exclude<DesignContent, { source: 'item' }>) {
-    if (f.source === 'default') return <DefaultField key={f.field} state={state} def={def} prop={f.prop} part={f.part} schema={f.schema} label={f.field === 'label' ? `${kind} text` : undefined} content={f.field} onChange={set(f, `Edit ${f.schema.label} default in the ${def.name} design`)} />;
+    if (f.source === 'default')
+      return (
+        <DefaultField
+          key={f.field}
+          state={state}
+          def={def}
+          prop={f.prop}
+          part={f.part}
+          schema={f.schema}
+          label={f.field === 'label' ? `${kind} text` : undefined}
+          content={f.field}
+          onChange={set(f, `Edit ${f.schema.label} default in the ${def.name} design`)}
+        />
+      );
     const hint = sources.size > 1 ? 'Same in every placement.' : undefined;
     switch (f.field) {
       case 'text':
@@ -76,15 +131,37 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
           <div key={f.field} data-field="text">
             {/* The node's place in its design: what is typed here is kept for a crash (#3838). */}
             <FieldHome root={`component:${def.id}:${node.id}`} alive={nodeAlive({ kind: 'component', id: def.id }, node.id)}>
-            {node.kind === 'text' && node.rich ? (
-              <Field label="Text" hint={hint} controlId={`${def.id}-${node.id}-text`}>
-                <RichTextField id={`${def.id}-${node.id}-text`} describedBy={hint ? `${def.id}-${node.id}-text-note` : undefined} value={richTextToMarkdown(toRichText(f.value), state.pages)} onCommit={(v, edit) => void applyWith(edit, [designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} pages={state.pages} />
-              </Field>
-            ) : (
-              <Field label="Text" hint={hint}>
-                <DraftInput prose multiline rows={2} recover={`component:${def.id}:${node.id}|text`} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
-              </Field>
-            )}
+              {node.kind === 'text' && node.rich ? (
+                <Field label="Text" hint={hint} controlId={`${def.id}-${node.id}-text`}>
+                  <RichTextField
+                    id={`${def.id}-${node.id}-text`}
+                    describedBy={hint ? `${def.id}-${node.id}-text-note` : undefined}
+                    value={richTextToMarkdown(toRichText(f.value), state.pages)}
+                    onCommit={(v, edit) =>
+                      void applyWith(
+                        edit,
+                        [designContentOp(def, node.id, 'text', v)],
+                        editLabel(state, 'Edit', here),
+                        `${def.id}:${node.id}:text`
+                      )
+                    }
+                    pages={state.pages}
+                  />
+                </Field>
+              ) : (
+                <Field label="Text" hint={hint}>
+                  <DraftInput
+                    prose
+                    multiline
+                    rows={2}
+                    recover={`component:${def.id}:${node.id}|text`}
+                    value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')}
+                    onCommit={(v) =>
+                      void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)
+                    }
+                  />
+                </Field>
+              )}
             </FieldHome>
           </div>
         );
@@ -92,7 +169,16 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
         return (
           <div key={f.field} data-field="label">
             <Field label={`${kind} text`} hint={hint}>
-              <DraftInput prose wrap className="input input-wrap" recover={`component:${def.id}:${node.id}|label`} value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
+              <DraftInput
+                prose
+                wrap
+                className="input input-wrap"
+                recover={`component:${def.id}:${node.id}|label`}
+                value={String(f.value ?? '')}
+                onCommit={(v) =>
+                  void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)
+                }
+              />
             </Field>
           </div>
         );
@@ -103,7 +189,14 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
             <label className="field-label" id={`${node.id}-def-dest`} htmlFor={`${node.id}-def-link-kind`}>
               Link
             </label>
-            <LinkEditor value={f.value as LinkValue} onChange={set(f, fieldLabel(state, 'link', here, true))} state={state} label={kind} kindId={`${node.id}-def-link-kind`} everywhere />
+            <LinkEditor
+              value={f.value as LinkValue}
+              onChange={set(f, fieldLabel(state, 'link', here, true))}
+              state={state}
+              label={kind}
+              kindId={`${node.id}-def-link-kind`}
+              everywhere
+            />
             {hint && <div className="field-hint">{hint}</div>}
           </div>
         );
@@ -132,7 +225,10 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
  * The tag of a container or plain text in a component's design, and who owns it: fixed in the design, or the default
  * of the choice it is bound to (each placement chooses its own). A tag each list item sets is changed with the list.
  */
-function designTag(def: ComponentDefinition, node: GraphNode): { source: 'design'; node: ElementNode | TextNode } | { source: 'default'; prop: string; schema: ScalarPropSchema } | null {
+function designTag(
+  def: ComponentDefinition,
+  node: GraphNode
+): { source: 'design'; node: ElementNode | TextNode } | { source: 'default'; prop: string; schema: ScalarPropSchema } | null {
   if (node.kind !== 'element' && !(node.kind === 'text' && !node.rich)) return null;
   if (!isBinding(node.tag)) return { source: 'design', node };
   if (!('$prop' in node.tag)) return null;
@@ -140,4 +236,5 @@ function designTag(def: ComponentDefinition, node: GraphNode): { source: 'design
   return schema?.type === 'enum' ? { source: 'default', prop: node.tag.$prop, schema } : null;
 }
 
-const listJoin = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const listJoin = (items: string[]) =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;

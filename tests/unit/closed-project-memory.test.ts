@@ -96,16 +96,28 @@ describe('a closed project', () => {
     const dir = await makeProject();
     const s = await attach(c, dir);
     const home = s.state.site.homePageId;
-    for (const seoTitle of ['Fresh bread daily', 'Bread and cake']) expect((await c.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle }] })).ok).toBe(true);
+    for (const seoTitle of ['Fresh bread daily', 'Bread and cake'])
+      expect((await c.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle }] })).ok).toBe(true);
     expect((await c.saveVersion('Before the rush', c.snapshot()!.workspaceKey)).ok).toBe(true);
     // A conflict: an AI request cancelled after the home page's file was changed outside the app meanwhile.
     expect(await s.beginRun('run_held')).toBeNull();
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'By the AI' }] }, { label: 'AI', source: 'ai', runId: 'run_held', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: home, seoTitle: 'By the AI' }] },
+          { label: 'AI', source: 'ai', runId: 'run_held', history: false }
+        )
+      ).ok
+    ).toBe(true);
     const file = join(dir, 'siteorigin', 'pages', `${home}.json`);
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), title: 'Edited by hand' }, null, 2));
     expect((await s.abortRun()).restored).toBe(false);
     const before = c.snapshot()!;
-    expect([before.history.entries.length > 1, !!before.versions?.list.some((v) => v.name === 'Before the rush'), before.conflicts.length]).toEqual([true, true, 1]);
+    expect([
+      before.history.entries.length > 1,
+      !!before.versions?.list.some((v) => v.name === 'Before the rush'),
+      before.conflicts.length
+    ]).toEqual([true, true, 1]);
     expect(await c.closeProject()).toEqual({ ok: true });
     await attach(c, dir);
     const after = c.snapshot()!;

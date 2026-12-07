@@ -54,22 +54,27 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     await browser?.close();
   });
 
-  const settle = () => page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
+  const settle = () =>
+    page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
   const send = async (type: string, payload: unknown) => {
     await page.evaluate(`window.post(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
     await settle();
   };
   const inFrame = <T>(code: string) => page.evaluate<T>(`(() => { const win = frames[0]; const doc = win.document; ${code} })()`);
-  const css = (id: string, prop: string) => inFrame<string>(`return getComputedStyle(doc.getElementById(${JSON.stringify(id)})).getPropertyValue(${JSON.stringify(prop)});`);
+  const css = (id: string, prop: string) =>
+    inFrame<string>(`return getComputedStyle(doc.getElementById(${JSON.stringify(id)})).getPropertyValue(${JSON.stringify(prop)});`);
   const inline = (id: string) => inFrame<string>(`return doc.getElementById(${JSON.stringify(id)}).getAttribute('style') ?? '';`);
   /** The picks on the page: their stylesheets, and the elements they mark. */
-  const shown = () => inFrame<number>(`return doc.querySelectorAll('style[data-so-style-preview]').length + doc.querySelectorAll('[data-so-sp]').length;`);
-  const show = (id: string, seq: number, p: string, decls: Array<[string, string]>, media = WIDE) => send('stylePreview', { id, seq, desc: part(p), decls, media });
+  const shown = () =>
+    inFrame<number>(`return doc.querySelectorAll('style[data-so-style-preview]').length + doc.querySelectorAll('[data-so-sp]').length;`);
+  const show = (id: string, seq: number, p: string, decls: Array<[string, string]>, media = WIDE) =>
+    send('stylePreview', { id, seq, desc: part(p), decls, media });
   let revision = 0;
 
   beforeEach(async () => {
     await send('mode', { mode: 'edit' });
-    for (const id of ['a', 'b']) for (let seq = 0; seq < 40; seq++) await page.evaluate(`window.post('stylePreview', { id: '${id}', seq: ${seq}, clear: true })`);
+    for (const id of ['a', 'b'])
+      for (let seq = 0; seq < 40; seq++) await page.evaluate(`window.post('stylePreview', { id: '${id}', seq: ${seq}, clear: true })`);
     await inFrame(`doc.getElementById('site').textContent = '';`);
     await settle();
     revision += 10;
@@ -89,7 +94,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     // The page has the revision but not yet its stylesheet: the pick stays rather than show the old colour.
     expect(await css('h', 'color')).toBe('rgb(0, 0, 255)');
     expect(await shown()).toBe(2);
-    await inFrame(`doc.getElementById('site').textContent = '.so-part--heading.so-part--heading.so-part--heading{color:var(--so-color-accent) !important}';`);
+    await inFrame(
+      `doc.getElementById('site').textContent = '.so-part--heading.so-part--heading.so-part--heading{color:var(--so-color-accent) !important}';`
+    );
     await settle();
     expect(await shown()).toBe(0);
     expect(await css('h', 'color')).toBe('rgb(0, 0, 255)');
@@ -98,7 +105,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
   it('wins over the part’s saved value however the stylesheets are ordered, and loses to what beats the saved rule', async () => {
     await show('a', 1, 'heading', [['color', 'rgb(255, 0, 0)']]);
     // The part's old saved colour, its stylesheet put in after the pick's (a page's stylesheet replaced meanwhile).
-    await inFrame(`const s = doc.createElement('style'); s.id = 'late'; s.textContent = '.so-part--heading.so-part--heading.so-part--heading{color:rgb(0, 128, 0) !important}'; doc.head.appendChild(s);`);
+    await inFrame(
+      `const s = doc.createElement('style'); s.id = 'late'; s.textContent = '.so-part--heading.so-part--heading.so-part--heading{color:rgb(0, 128, 0) !important}'; doc.head.appendChild(s);`
+    );
     await settle();
     expect(await css('h', 'color')).toBe('rgb(255, 0, 0)');
     // A rule stronger than the saved one wins over both, as it will over the save.
@@ -114,13 +123,20 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     await send('stylePreview', { id: 'a', seq: 1, clear: true });
     expect(await inline('p')).toBe('color: rgb(9, 9, 9)');
     expect(await css('p', 'color')).toBe('rgb(9, 9, 9)');
-    await show('b', 1, 'heading', [['font-size', 'var(--so-text-h3-size)'], ['text-transform', 'var(--so-text-h3-transform, none)'], ['letter-spacing', '0.1em']]);
+    await show('b', 1, 'heading', [
+      ['font-size', 'var(--so-text-h3-size)'],
+      ['text-transform', 'var(--so-text-h3-transform, none)'],
+      ['letter-spacing', '0.1em']
+    ]);
     expect(await css('h', 'font-size')).toBe('30px');
     expect(await css('h', 'letter-spacing')).toBe('3px');
   });
 
   it('takes two picks of one part off in either order without either leaving anything behind', async () => {
-    await show('a', 1, 'heading', [['font-size', '30px'], ['line-height', '40px']]);
+    await show('a', 1, 'heading', [
+      ['font-size', '30px'],
+      ['line-height', '40px']
+    ]);
     await show('b', 1, 'heading', [['font-size', '50px']]);
     expect(await css('h', 'font-size')).toBe('50px');
     await send('stylePreview', { id: 'b', seq: 1, clear: true });
@@ -201,7 +217,14 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
   });
 
   it('shows nothing of a pick for a page the frame has since left', async () => {
-    await send('stylePreview', { id: 'a', seq: 1, desc: part('heading'), decls: [['color', 'rgb(255, 0, 0)']], media: WIDE, navigationId: 'gone.1' });
+    await send('stylePreview', {
+      id: 'a',
+      seq: 1,
+      desc: part('heading'),
+      decls: [['color', 'rgb(255, 0, 0)']],
+      media: WIDE,
+      navigationId: 'gone.1'
+    });
     expect(await shown()).toBe(0);
   });
 
@@ -214,10 +237,14 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
       }
     })()`);
     await settle();
-    await page.evaluate(`window.port1.postMessage({ id: 'a', seq: 1, desc: ${JSON.stringify(part('heading'))}, decls: [['color', 'rgb(255, 0, 0)']], media: '${WIDE}' })`);
+    await page.evaluate(
+      `window.port1.postMessage({ id: 'a', seq: 1, desc: ${JSON.stringify(part('heading'))}, decls: [['color', 'rgb(255, 0, 0)']], media: '${WIDE}' })`
+    );
     await settle();
     expect(await shown()).toBe(0);
-    await page.evaluate(`window.port2.postMessage({ id: 'a', seq: 2, desc: ${JSON.stringify(part('heading'))}, decls: [['color', 'rgb(255, 0, 0)']], media: '${WIDE}' })`);
+    await page.evaluate(
+      `window.port2.postMessage({ id: 'a', seq: 2, desc: ${JSON.stringify(part('heading'))}, decls: [['color', 'rgb(255, 0, 0)']], media: '${WIDE}' })`
+    );
     await settle();
     expect(await css('h', 'color')).toBe('rgb(255, 0, 0)');
     await page.evaluate(`window.port2.postMessage({ id: 'a', seq: 2, clear: true })`);

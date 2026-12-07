@@ -30,7 +30,8 @@ export function parseMarketText(text: unknown): ShopifyMarket | null {
 }
 
 /** Whether two markets are the same one; never for a missing one. */
-export const sameMarket = (a: ShopifyMarket | null | undefined, b: ShopifyMarket | null | undefined): boolean => !!a && !!b && a.country === b.country && a.language === b.language;
+export const sameMarket = (a: ShopifyMarket | null | undefined, b: ShopifyMarket | null | undefined): boolean =>
+  !!a && !!b && a.country === b.country && a.language === b.language;
 
 /** The market a request's cookies (`document.cookie`, or a Cookie header) keep under `name`, or null for none that is one. */
 export function marketFromCookies(cookies: string | null | undefined, name: string): ShopifyMarket | null {
@@ -57,15 +58,24 @@ export function countryLanguages(localization: Localization, country: string): L
 }
 
 /** The country of the store's `localization` by its code, or null when the store does not sell there. */
-export const countryOf = (localization: Localization, country: string): CountryInfo | null => localization.availableCountries.find((c) => c.isoCode === country) ?? null;
+export const countryOf = (localization: Localization, country: string): CountryInfo | null =>
+  localization.availableCountries.find((c) => c.isoCode === country) ?? null;
 
 /**
  * The market the store sells in that comes closest to `wanted`: its country when the store sells there, else
  * `fallback`'s (the site's own market), else the one Shopify answered in; and its language when that country is offered
  * in it, else `fallback`'s, else the country's own default, else its first.
  */
-export function marketWithin(localization: Localization, wanted: Partial<ShopifyMarket> | null | undefined, fallback?: ShopifyMarket | null): ShopifyMarket {
-  const country = (wanted?.country && countryOf(localization, wanted.country)) || (fallback && countryOf(localization, fallback.country)) || countryOf(localization, localization.country.isoCode) || localization.country;
+export function marketWithin(
+  localization: Localization,
+  wanted: Partial<ShopifyMarket> | null | undefined,
+  fallback?: ShopifyMarket | null
+): ShopifyMarket {
+  const country =
+    (wanted?.country && countryOf(localization, wanted.country)) ||
+    (fallback && countryOf(localization, fallback.country)) ||
+    countryOf(localization, localization.country.isoCode) ||
+    localization.country;
   const languages = country.availableLanguages?.length ? country.availableLanguages : [localization.language];
   const offered = (code: string | undefined | null) => languages.find((l) => l.isoCode === code);
   const language = offered(wanted?.language) ?? offered(fallback?.language) ?? offered(country.defaultLanguage?.isoCode) ?? languages[0];
@@ -74,7 +84,8 @@ export function marketWithin(localization: Localization, wanted: Partial<Shopify
 
 /** Whether the store offers the buyer a choice: more than one country, or more than one language in one. */
 export const offersMarkets = (localization: Localization | null | undefined): boolean =>
-  !!localization && (localization.availableCountries.length > 1 || localization.availableCountries.some((c) => (c.availableLanguages?.length ?? 0) > 1));
+  !!localization &&
+  (localization.availableCountries.length > 1 || localization.availableCountries.some((c) => (c.availableLanguages?.length ?? 0) > 1));
 
 /** What moving a cart to another market did to it, as the buyer is told. */
 export interface MarketCartChanges {
@@ -89,7 +100,8 @@ export interface MarketCartChanges {
 }
 
 /** A line as the buyer reads its name: its product, and its variant when it has one. */
-export const lineName = (line: Pick<CartLineView, 'productTitle' | 'variantTitle'>): string => (line.variantTitle ? `${line.productTitle} (${line.variantTitle})` : line.productTitle);
+export const lineName = (line: Pick<CartLineView, 'productTitle' | 'variantTitle'>): string =>
+  line.variantTitle ? `${line.productTitle} (${line.variantTitle})` : line.productTitle;
 
 /**
  * What changed in the cart between `before` and `after`, Shopify's answers from either side of the move: each line is
@@ -98,7 +110,10 @@ export const lineName = (line: Pick<CartLineView, 'productTitle' | 'variantTitle
  * price change: the currency is told once.
  */
 export function marketCartChanges(before: CartView, after: CartView): MarketCartChanges {
-  const currency = isMoney(before.total) && isMoney(after.total) && before.total.currencyCode !== after.total.currencyCode ? after.total.currencyCode : null;
+  const currency =
+    isMoney(before.total) && isMoney(after.total) && before.total.currencyCode !== after.total.currencyCode
+      ? after.total.currencyCode
+      : null;
   const only = (lines: CartLineView[], variant: string) => {
     const found = lines.filter((l) => l.merchandiseId === variant);
     return found.length === 1 ? found[0] : null;
@@ -109,7 +124,9 @@ export function marketCartChanges(before: CartView, after: CartView): MarketCart
   // A variant's one line in a part of the cart may be one of several in the whole of it.
   const whole = before.complete && after.complete;
   for (const was of before.lines) {
-    const now = after.lines.find((l) => l.id === was.id) ?? (whole && only(before.lines, was.merchandiseId) ? only(after.lines, was.merchandiseId) : null);
+    const now =
+      after.lines.find((l) => l.id === was.id) ??
+      (whole && only(before.lines, was.merchandiseId) ? only(after.lines, was.merchandiseId) : null);
     if (!now) {
       // Gone from a cart read whole, its variant with it: Shopify took it out. Lines it cannot tell apart are not gone.
       if (after.complete && !after.lines.some((l) => l.merchandiseId === was.merchandiseId)) unavailable.add(lineName(was));
@@ -120,7 +137,13 @@ export function marketCartChanges(before: CartView, after: CartView): MarketCart
       unavailable.add(lineName(now));
       zeroed.push(now.id);
     } else if (was.availableForSale && !now.availableForSale) unavailable.add(lineName(now));
-    else if (isMoney(was.price) && isMoney(now.price) && was.price.currencyCode === now.price.currencyCode && compareMoney(was.price, now.price) !== 0) repriced.add(lineName(now));
+    else if (
+      isMoney(was.price) &&
+      isMoney(now.price) &&
+      was.price.currencyCode === now.price.currencyCode &&
+      compareMoney(was.price, now.price) !== 0
+    )
+      repriced.add(lineName(now));
   }
   return { currency, unavailable: [...unavailable], repriced: [...repriced], zeroed };
 }

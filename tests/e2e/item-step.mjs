@@ -36,7 +36,10 @@ async function selectedIs(i, { part = title, inspector = true } = {}) {
     assert.ok(box && want, 'the selection and the part are both on screen');
     const mid = (b) => [b.x + b.width / 2, b.y + b.height / 2];
     const [[bx, by], [wx, wy]] = [mid(box), mid(want)];
-    assert.ok(Math.abs(bx - wx) < 12 && Math.abs(by - wy) < 12, `the outline is on ${TITLES[i]} (outline at ${bx},${by}; title at ${wx},${wy})`);
+    assert.ok(
+      Math.abs(bx - wx) < 12 && Math.abs(by - wy) < 12,
+      `the outline is on ${TITLES[i]} (outline at ${bx},${by}; title at ${wx},${wy})`
+    );
   });
   await eventually(async () => assert.equal(await position(), `${i + 1} of 3`, 'the chip says which card'));
   if (inspector) await eventually(async () => assert.match(await inspectorPos(), new RegExp(`${i + 1} of 3`), 'and so does the Inspector'));
@@ -84,15 +87,29 @@ await selectedIs(1);
 step('Previous scrolls a card out of sight back into view, with the Inspector closed');
 // The Inspector reveals its item on the page too: closed, only the selection's own scroll can bring the card back.
 await win.locator('.rail-right [data-rail="inspect"]').click();
-await eventually(async () => assert.equal(await chip.getByRole('button', { name: 'Inspect', exact: true }).count(), 1, 'the Inspector is closed: the chip offers the way back'));
+await eventually(async () =>
+  assert.equal(
+    await chip.getByRole('button', { name: 'Inspect', exact: true }).count(),
+    1,
+    'the Inspector is closed: the chip offers the way back'
+  )
+);
 await frame.locator('html').evaluate(() => window.scrollTo(0, 0));
 await eventually(async () => {
-  const r = await title(0).evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom, h: innerHeight }));
+  const r = await title(0).evaluate((el) => ({
+    top: el.getBoundingClientRect().top,
+    bottom: el.getBoundingClientRect().bottom,
+    h: innerHeight
+  }));
   assert.ok(r.bottom <= 0 || r.top >= r.h, `the first card is wholly out of sight (${JSON.stringify(r)})`);
 });
 await prev.click();
 await eventually(async () => {
-  const r = await title(0).evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom, h: innerHeight }));
+  const r = await title(0).evaluate((el) => ({
+    top: el.getBoundingClientRect().top,
+    bottom: el.getBoundingClientRect().bottom,
+    h: innerHeight
+  }));
   assert.ok(r.top >= 0 && r.bottom <= r.h, `the first card is scrolled into view (${JSON.stringify(r)})`);
 });
 await selectedIs(0, { inspector: false });
@@ -109,17 +126,41 @@ step('a part some cards hide is stepped over');
 const where = await win.evaluate(async () => {
   const s = await window.builder.project.snapshot();
   const pageId = s.state.site.homePageId;
-  const made = await window.builder.project.apply({ operations: [{ type: 'component.upsert', name: 'Steppable cards',
-    properties: { items: { type: 'list', label: 'Cards', itemLabel: 'Card', fields: {
-      linkLabel: { type: 'string', label: 'Link label', default: '' }
-    }, default: [{ id: 'step-1', linkLabel: '' }, { id: 'step-2', linkLabel: '' }, { id: 'step-3', linkLabel: '' }] } },
-    nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['cards'] },
-      { kind: 'repeat', id: 'cards', list: 'items', children: ['card'] },
-      { kind: 'element', id: 'card', tag: 'article', children: ['link'] },
-      { kind: 'text', id: 'link', name: 'Link', tag: 'span', text: { $item: 'linkLabel' }, when: { $item: 'linkLabel' } }]
-  }], label: 'Make steppable cards' });
+  const made = await window.builder.project.apply({
+    operations: [
+      {
+        type: 'component.upsert',
+        name: 'Steppable cards',
+        properties: {
+          items: {
+            type: 'list',
+            label: 'Cards',
+            itemLabel: 'Card',
+            fields: {
+              linkLabel: { type: 'string', label: 'Link label', default: '' }
+            },
+            default: [
+              { id: 'step-1', linkLabel: '' },
+              { id: 'step-2', linkLabel: '' },
+              { id: 'step-3', linkLabel: '' }
+            ]
+          }
+        },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'section', children: ['cards'] },
+          { kind: 'repeat', id: 'cards', list: 'items', children: ['card'] },
+          { kind: 'element', id: 'card', tag: 'article', children: ['link'] },
+          { kind: 'text', id: 'link', name: 'Link', tag: 'span', text: { $item: 'linkLabel' }, when: { $item: 'linkLabel' } }
+        ]
+      }
+    ],
+    label: 'Make steppable cards'
+  });
   if (!made.ok) throw new Error(made.error?.message);
-  const placed = await window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: null, definitionId: made.results[0].definitionId }], label: 'Place steppable cards' });
+  const placed = await window.builder.project.apply({
+    operations: [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: null, definitionId: made.results[0].definitionId }],
+    label: 'Place steppable cards'
+  });
   if (!placed.ok) throw new Error(placed.error?.message);
   return { pageId, gridId: placed.results[0].nodeId };
 });
@@ -128,7 +169,17 @@ const linkItems = await win.evaluate(async (id) => {
   return s.state.pages[s.state.site.homePageId].nodes[id].props.items;
 }, where.gridId);
 const label = async (i, value) => {
-  const operations = [{ type: 'instance.setProp', owner: { kind: 'page', id: where.pageId }, nodeId: where.gridId, prop: 'items', itemId: linkItems[i].id, field: 'linkLabel', value }];
+  const operations = [
+    {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: where.pageId },
+      nodeId: where.gridId,
+      prop: 'items',
+      itemId: linkItems[i].id,
+      field: 'linkLabel',
+      value
+    }
+  ];
   const r = await win.evaluate((operations) => window.builder.project.apply({ operations, label: 'Link label' }), operations);
   assert.equal(r.ok, true, r.error?.message);
 };

@@ -37,7 +37,12 @@ async function dialogClip() {
   const view = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 20));
   const y = Math.max(0, Math.floor(box.y - 20));
-  return { x, y, width: Math.min(view.width - x, Math.ceil(box.width + 40)), height: Math.min(view.height - y, Math.ceil(box.height + 40)) };
+  return {
+    x,
+    y,
+    width: Math.min(view.width - x, Math.ceil(box.width + 40)),
+    height: Math.min(view.height - y, Math.ceil(box.height + 40))
+  };
 }
 
 /**
@@ -50,9 +55,17 @@ async function shot(state, check, { themes = BOTH, area = 'dialog', absent, keep
     await pause(300);
     if (!keepFocus) await win.mouse.move(4, 4);
     await pause(200);
-    const visible = await win.locator(check).first().waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .waitFor({ state: 'visible', timeout: 8000 })
+      .then(
+        () => true,
+        () => false
+      );
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
-    if (absent && (await win.locator(absent).count()) > 0 && (await win.locator(absent).first().isVisible())) throw new Error(`state "${state}" (${theme}) still shows "${absent}"; refusing to write`);
+    if (absent && (await win.locator(absent).count()) > 0 && (await win.locator(absent).first().isVisible()))
+      throw new Error(`state "${state}" (${theme}) still shows "${absent}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(area === 'dialog' ? { clip: await dialogClip() } : {}) });
     written.push(path);
@@ -116,7 +129,11 @@ await openSettingsAi();
 await shot('settings-ai-on', '.modal .settings-panel:not([hidden])');
 
 // ---- Settings: AI on, Anthropic set up as the author does it, which makes it the one in use ----
-await win.locator('.modal [role="tab"], .modal [role="radio"], .modal button').filter({ hasText: /^\s*Anthropic\s*$/ }).first().click();
+await win
+  .locator('.modal [role="tab"], .modal [role="radio"], .modal button')
+  .filter({ hasText: /^\s*Anthropic\s*$/ })
+  .first()
+  .click();
 await pause(400);
 await win.locator('#settings-api-key').fill(PLACEHOLDER_KEY);
 await win.locator('#settings-api-key').press('Enter');

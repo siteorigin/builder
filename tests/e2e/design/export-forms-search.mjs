@@ -33,17 +33,24 @@ const ORIGIN = `http://localhost:${PORT}`;
 
 // The site's tools are kept between runs; everything else is generated afresh.
 const tools = existsSync(join(SITE, 'node_modules', '@sveltejs', 'kit', 'package.json'));
-if (existsSync(SITE)) for (const name of readdirSync(SITE)) if (name !== 'node_modules') rmSync(join(SITE, name), { recursive: true, force: true });
+if (existsSync(SITE))
+  for (const name of readdirSync(SITE)) if (name !== 'node_modules') rmSync(join(SITE, name), { recursive: true, force: true });
 mkdirSync(SITE, { recursive: true });
 cpSync(join(ROOT, 'templates/sveltekit-brochure/files'), SITE, { recursive: true });
-const gen = spawnSync('npx', ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/design/export-forms-search-site.ts', SITE], { cwd: ROOT, stdio: 'inherit' });
+const gen = spawnSync('npx', ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/design/export-forms-search-site.ts', SITE], {
+  cwd: ROOT,
+  stdio: 'inherit'
+});
 if (gen.status !== 0) throw new Error('the site did not generate');
 if (!tools) {
   const ci = spawnSync('npm', ['ci', '--prefer-offline', '--no-audit', '--no-fund'], { cwd: SITE, stdio: 'inherit' });
   if (ci.status !== 0) throw new Error('the site tools did not install');
 }
 
-const server = spawn(join(SITE, 'node_modules/.bin/vite'), ['dev', '--port', String(PORT), '--strictPort'], { cwd: SITE, stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(join(SITE, 'node_modules/.bin/vite'), ['dev', '--port', String(PORT), '--strictPort'], {
+  cwd: SITE,
+  stdio: ['ignore', 'pipe', 'pipe']
+});
 let serverLog = '';
 server.stdout.on('data', (d) => (serverLog += d));
 server.stderr.on('data', (d) => (serverLog += d));
@@ -51,7 +58,13 @@ const stop = () => server.exitCode === null && server.kill();
 process.on('exit', stop);
 for (let i = 0; ; i++) {
   if (server.exitCode !== null) throw new Error(`the site's server stopped:\n${serverLog}`);
-  if (await fetch(ORIGIN).then((r) => r.ok, () => false)) break;
+  if (
+    await fetch(ORIGIN).then(
+      (r) => r.ok,
+      () => false
+    )
+  )
+    break;
   if (i > 240) throw new Error(`the site's server never answered:\n${serverLog}`);
   await new Promise((r) => setTimeout(r, 250));
 }
@@ -87,7 +100,14 @@ async function open(path, width = 1280) {
 /** Capture one element once `check` (a locator) is visible inside it. */
 async function shot(name, target, check) {
   await target.page().waitForTimeout(250);
-  if (check && !(await check.first().isVisible().catch(() => false))) throw new Error(`state "${name}" did not render its check; refusing to write`);
+  if (
+    check &&
+    !(await check
+      .first()
+      .isVisible()
+      .catch(() => false))
+  )
+    throw new Error(`state "${name}" did not render its check; refusing to write`);
   if (!(await target.isVisible())) throw new Error(`state "${name}" has nothing to capture`);
   const path = join(OUT, `${name}.png`);
   await target.screenshot({ path, animations: 'disabled', caret: 'hide' });
@@ -100,7 +120,9 @@ async function fill(form) {
   await form.getByLabel('Email').fill('aroha@example.com');
   await form.getByLabel('Phone').fill('021 555 0142');
   await form.getByLabel('Built-in joinery').check();
-  await form.getByLabel('Message').fill('We are after floor-to-ceiling shelves either side of a fireplace, in oak if possible. The room is in a 1920s villa.');
+  await form
+    .getByLabel('Message')
+    .fill('We are after floor-to-ceiling shelves either side of a fireplace, in oak if possible. The room is in a 1920s villa.');
 }
 
 // ---- Contact form ----
@@ -165,7 +187,10 @@ for (const tone of ['default', 'muted', 'inverse']) {
   const page = await open('/signup/');
   const tones = ['default', 'muted', 'inverse'];
   for (const [i, tone] of tones.entries()) {
-    const split = page.locator('main > *').filter({ has: page.locator('.so-form') }).nth(i);
+    const split = page
+      .locator('main > *')
+      .filter({ has: page.locator('.so-form') })
+      .nth(i);
     await split.scrollIntoViewIfNeeded();
     const card = split.locator('.so-form');
     await shot(`signup-rest--${tone}`, split, card.getByLabel('Email'));

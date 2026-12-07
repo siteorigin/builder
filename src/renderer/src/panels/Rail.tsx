@@ -66,7 +66,13 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
               {g.tabs.map((t) => (
                 // Beside the rail, past its edge, never over the next button.
                 // The open view's button says that pressing it again puts the sidebar away.
-                <Tooltip key={t.id} label={t.label} state={leftTab === t.id && railPress(getState(), t.id).leftTab === null ? 'Press again to hide' : undefined} side="right" offset={RAIL_TIP_OFFSET}>
+                <Tooltip
+                  key={t.id}
+                  label={t.label}
+                  state={leftTab === t.id && railPress(getState(), t.id).leftTab === null ? 'Press again to hide' : undefined}
+                  side="right"
+                  offset={RAIL_TIP_OFFSET}
+                >
                   <button
                     data-rail={t.id}
                     className="icon-btn"

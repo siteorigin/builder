@@ -62,15 +62,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'pages-folding', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'pages-folding',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the Pages panel did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -94,20 +113,25 @@ const row = (p: Page, title: string) => p.locator(`.pages-list [data-page="${idO
 const focused = (p: Page) => p.evaluate<string>(`document.activeElement?.querySelector('.page-title')?.textContent ?? ''`);
 const currentPage = (p: Page) => p.evaluate<string>(`window.store.getState().pageId`);
 const setRoute = (p: Page, title: string, route: string) =>
-  p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf(title))}: { ...s.snapshot.state.pages[${json(idOf(title))}], route: ${json(route)} } } } } }))`);
+  p.evaluate(
+    `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf(title))}: { ...s.snapshot.state.pages[${json(idOf(title))}], route: ${json(route)} } } } } }))`
+  );
 const bulk = async (p: Page, name: 'Expand all' | 'Collapse all') => {
   await p.getByRole('button', { name: 'Pages options' }).click();
   await p.getByRole('menuitem', { name }).click();
   await expect.poll(() => p.getByRole('menu').count()).toBe(0);
 };
 const setOrder = (p: Page, order: string[]) =>
-  p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(order.map(idOf))} } } } }))`);
+  p.evaluate(
+    `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(order.map(idOf))} } } } }))`
+  );
 // Saved with About's pages after Contact, and Diary away from Hannah.
 const APART = ['Home', 'About', 'Contact', 'Hannah', 'Marcus', 'Journal', 'Diary'];
 const go = (p: Page, title: string) => p.evaluate(`window.selectPage(${json(idOf(title))})`);
 
 /** Whether a page's row is wholly within what the panel's scroller shows. */
-const inView = (id: string) => `(() => { const row = document.querySelector('.pages-list [data-page="${id}"]'); const port = row.closest('.panel-body').getBoundingClientRect(); const box = row.getBoundingClientRect(); return box.top >= port.top - 1 && box.bottom <= port.bottom + 1; })()`;
+const inView = (id: string) =>
+  `(() => { const row = document.querySelector('.pages-list [data-page="${id}"]'); const port = row.closest('.panel-body').getBoundingClientRect(); const box = row.getBoundingClientRect(); return box.top >= port.top - 1 && box.bottom <= port.bottom + 1; })()`;
 /** Each row's two lines and where its fold and icon are. */
 interface Measured {
   text: number;
@@ -184,7 +208,8 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       const at = (name) => r.getAttribute(name) ?? '-';
       return [r.querySelector('.page-title').textContent, at('role'), at('aria-level'), at('aria-posinset') + '/' + at('aria-setsize'), at('aria-expanded'), ...(at('aria-selected') === 'true' ? ['selected'] : at('aria-selected') === 'false' ? [] : ['no-selection-state'])].join(' ');
     })`);
-  const descriptions = (p: Page) => p.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [data-page]')].map((r) => r.getAttribute('aria-description'))`);
+  const descriptions = (p: Page) =>
+    p.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [data-page]')].map((r) => r.getAttribute('aria-description'))`);
 
   it('is a tree whose pages report their level, place among their siblings, branch state and selection', () =>
     withPanel(async (page) => {
@@ -198,7 +223,15 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         'Journal treeitem 1 4/4 -'
       ]);
       // What the semantics say is not said again in text.
-      expect(await descriptions(page)).toEqual(['/', '/about/', '/about/hannah/', '/about/hannah/diary/', '/about/marcus/', '/contact/', '/journal/']);
+      expect(await descriptions(page)).toEqual([
+        '/',
+        '/about/',
+        '/about/hannah/',
+        '/about/hannah/diary/',
+        '/about/marcus/',
+        '/contact/',
+        '/journal/'
+      ]);
       expect(await page.locator('.pages-list').getAttribute('aria-description')).not.toMatch(/arrows?|collapse|jump/i);
       // As the browser computes them for assistive technology.
       const tree = page.getByRole('tree', { name: 'Pages' });
@@ -208,7 +241,12 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await tree.getByRole('treeitem', { selected: true }).getAttribute('aria-label')).toBe('Home, home page');
       await row(page, 'About').focus();
       await page.keyboard.press('ArrowLeft');
-      expect(await semantics(page)).toEqual(['Home treeitem 1 1/4 - selected', 'About treeitem 1 2/4 false', 'Contact treeitem 1 3/4 -', 'Journal treeitem 1 4/4 -']);
+      expect(await semantics(page)).toEqual([
+        'Home treeitem 1 1/4 - selected',
+        'About treeitem 1 2/4 false',
+        'Contact treeitem 1 3/4 -',
+        'Journal treeitem 1 4/4 -'
+      ]);
       expect(await tree.getByRole('treeitem', { expanded: false }).count()).toBe(1);
       expect(await row(page, 'About').getAttribute('aria-description')).toBe('/about/, 3 subpages');
       // The fold button repeats the row's own state, so only the row reports it.
@@ -266,7 +304,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
   it('never gives the fold button focus: a click on it leaves the row as the last thing focused', () =>
     withPanel(async (page) => {
       // What F6 comes back to is whatever focus last arrived on (lib/pane-cycle), which cannot be a hidden button.
-      await page.evaluate(`window.arrived = []; document.addEventListener('focusin', (e) => window.arrived.push(e.target.dataset.page ?? e.target.className))`);
+      await page.evaluate(
+        `window.arrived = []; document.addEventListener('focusin', (e) => window.arrived.push(e.target.dataset.page ?? e.target.className))`
+      );
       await row(page, 'About').locator('.page-fold').click();
       expect(await page.evaluate(`window.arrived`)).toEqual([idOf('About')]);
       expect(await focused(page)).toBe('About');
@@ -306,7 +346,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
   it('finds folded pages, and leaves them folded when the find goes', () =>
     withPanel(async (page) => {
       await row(page, 'About').locator('.page-fold').click();
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, pg_extra: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], id: 'pg_extra', title: 'Extra', route: '/extra/' } }, site: { ...s.snapshot.state.site, pageOrder: [...s.snapshot.state.site.pageOrder, 'pg_extra'] } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, pg_extra: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], id: 'pg_extra', title: 'Extra', route: '/extra/' } }, site: { ...s.snapshot.state.site, pageOrder: [...s.snapshot.state.site.pageOrder, 'pg_extra'] } } } }))`
+      );
       const find = page.getByLabel('Find a page by title or address');
       await find.fill('diary');
       // What is found keeps its place in the outline, under the sections it sits in, shown open as context (#3019).
@@ -316,14 +358,21 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await semantics(page)).toEqual(['About treeitem 1 1/1 true', 'Hannah treeitem 2 1/1 true', 'Diary treeitem 3 1/1 -']);
       expect(await row(page, 'Diary').getAttribute('aria-keyshortcuts')).toBe('F2 Shift+F10');
       await find.fill('about');
-      expect(await semantics(page)).toEqual(['About treeitem 1 1/1 true', 'Hannah treeitem 2 1/2 true', 'Diary treeitem 3 1/1 -', 'Marcus treeitem 2 2/2 -']);
+      expect(await semantics(page)).toEqual([
+        'About treeitem 1 1/1 true',
+        'Hannah treeitem 2 1/2 true',
+        'Diary treeitem 3 1/1 -',
+        'Marcus treeitem 2 2/2 -'
+      ]);
       expect(await matched(page)).toEqual(['About', 'Hannah', 'Diary', 'Marcus']);
       // By its address alone.
       await find.fill('/hannah/diary');
       expect(await matched(page)).toEqual(['Diary']);
       await find.fill('');
       expect(await titles(page)).toEqual([...ABOUT_FOLDED, 'Extra']);
-      expect(await row(page, 'Contact').getAttribute('aria-keyshortcuts')).toMatch(/^F2 Shift\+F10 Shift\+(Meta|Control)\+ArrowUp Shift\+(Meta|Control)\+ArrowDown$/);
+      expect(await row(page, 'Contact').getAttribute('aria-keyshortcuts')).toMatch(
+        /^F2 Shift\+F10 Shift\+(Meta|Control)\+ArrowUp Shift\+(Meta|Control)\+ArrowDown$/
+      );
     }));
 
   it('offers find at a small page count, focused by Ctrl+F from the list, and Escape clears it back to the list', () =>
@@ -343,7 +392,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await titles(page)).toEqual(listed);
       expect(await page.evaluate(`document.activeElement?.closest('[data-page]') !== null`)).toBe(true);
       // With a single page there is nothing to find among.
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: [s.snapshot.state.site.homePageId] } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: [s.snapshot.state.site.homePageId] } } } }))`
+      );
       expect(await find.count()).toBe(0);
     }));
 
@@ -394,7 +445,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await go(page, 'Journal');
       await row(page, 'About').locator('.page-fold').click();
       // Listed after Contact, so it joins About's block only once it is moved up beside Marcus too.
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], route: '/about/journal/' } }, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf))} } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], route: '/about/journal/' } }, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf))} } } } }))`
+      );
       await row(page, 'Journal').waitFor();
       expect(await titles(page)).toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact']);
     }));
@@ -403,7 +456,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
     withPanel(async (page) => {
       await row(page, 'About').locator('.page-fold').click();
       await row(page, 'Journal').focus();
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], route: '/about/journal/' } }, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf))} } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], route: '/about/journal/' } }, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf))} } } } }))`
+      );
       await expect.poll(() => focused(page)).toBe('About');
       expect(await titles(page)).toEqual(ABOUT_FOLDED.filter((t) => t !== 'Journal'));
     }));
@@ -413,7 +468,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await go(page, 'Journal');
       await row(page, 'About').locator('.page-fold').click();
       await row(page, 'Journal').focus();
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], route: '/about/journal/' } }, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf))} } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], route: '/about/journal/' } }, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf))} } } } }))`
+      );
       await row(page, 'Journal').waitFor();
       await page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
       expect(await focused(page)).toBe('Journal');
@@ -433,10 +490,18 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
 
   it('draws, folds and moves a project saved with subpages listed apart under their parents (#2717)', () =>
     withPanel(async (page) => {
-      const moves = () => page.evaluate<string[][]>(`window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`);
+      const moves = () =>
+        page.evaluate<string[][]>(
+          `window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`
+        );
       await setOrder(page, APART);
       await expect.poll(() => titles(page)).toEqual(listed);
-      expect((await semantics(page)).slice(1, 5)).toEqual(['About treeitem 1 2/4 true', 'Hannah treeitem 2 1/2 true', 'Diary treeitem 3 1/1 -', 'Marcus treeitem 2 2/2 -']);
+      expect((await semantics(page)).slice(1, 5)).toEqual([
+        'About treeitem 1 2/4 true',
+        'Hannah treeitem 2 1/2 true',
+        'Diary treeitem 3 1/1 -',
+        'Marcus treeitem 2 2/2 -'
+      ]);
       expect(await row(page, 'Hannah').getAttribute('aria-description')).toBe('/about/hannah/');
       expect(await page.locator('.pages-list').innerText()).not.toMatch(/listed apart/i);
       expect(await page.locator('.pages-list [title*="apart" i]').count()).toBe(0);
@@ -465,7 +530,10 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
 
   it('drags folded pages, finds and reveals through folds, in a project saved with subpages listed apart (#2717)', () =>
     withPanel(async (page) => {
-      const moves = () => page.evaluate<string[][]>(`window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`);
+      const moves = () =>
+        page.evaluate<string[][]>(
+          `window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`
+        );
       await setOrder(page, APART);
       await row(page, 'Hannah').locator('.page-fold').click();
       await row(page, 'About').locator('.page-fold').click();
@@ -488,7 +556,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       // The folded About itself takes everything under it with it.
       await setOrder(page, APART);
       await row(page, 'About').dragTo(row(page, 'Journal'), { targetPosition: under });
-      await expect.poll(async () => (await moves()).at(-1)).toEqual(['Home', 'Contact', 'Journal', 'About', 'Hannah', 'Diary', 'Marcus'].map(idOf));
+      await expect
+        .poll(async () => (await moves()).at(-1))
+        .toEqual(['Home', 'Contact', 'Journal', 'About', 'Hannah', 'Diary', 'Marcus'].map(idOf));
     }));
 
   it('marks a drop only among a page’s siblings, at their depth', () =>
@@ -511,15 +581,26 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
   it('shortens a subpage’s address under its parent whatever its case', () =>
     withPanel(async (page) => {
       await setRoute(page, 'Marcus', '/About/marcus/');
-      await expect.poll(async () => (await row(page, 'Marcus').locator('.page-route').textContent())?.replace(/\u200e/g, '')).toBe('…/marcus/');
+      await expect
+        .poll(async () => (await row(page, 'Marcus').locator('.page-route').textContent())?.replace(/\u200e/g, ''))
+        .toBe('…/marcus/');
     }));
 
   // Marcus's folder has no page, so it is under About until a Team page takes it in. Journal is saved after every page
   // of About, and Diary after Marcus.
   const ADDING = ['Home', 'About', 'Contact', 'Hannah', 'Marcus', 'Diary', 'Journal'];
-  const added = (p: Page) => p.evaluate<{ route: string; afterPageId: string }>(`(({ route, afterPageId }) => ({ route, afterPageId }))(window.calls.at(-1).operations[0])`);
+  const added = (p: Page) =>
+    p.evaluate<{ route: string; afterPageId: string }>(
+      `(({ route, afterPageId }) => ({ route, afterPageId }))(window.calls.at(-1).operations[0])`
+    );
   for (const [title, route, note, after, case_] of [
-    ['Pricing', '/about/pricing/', 'Listed after Marcus, last in About', 'Marcus', 'after the last subpage, not a page deeper in an earlier one saved later'],
+    [
+      'Pricing',
+      '/about/pricing/',
+      'Listed after Marcus, last in About',
+      'Marcus',
+      'after the last subpage, not a page deeper in an earlier one saved later'
+    ],
     ['Team', '/about/team/', 'Listed after Diary, last in About', 'Diary', 'after the last subpage its address does not take in']
   ])
     it(`adds a page inside, in a project saved with subpages listed apart, ${case_} (#2717)`, () =>
@@ -598,7 +679,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await row(page, 'About').locator('.page-fold').click();
       expect(await titles(page)).toEqual(ABOUT_FOLDED);
       // A sidebar too short for the whole list: the row brought back is scrolled into view.
-      await page.evaluate(`document.getElementById('editor-sidebar').style.height = '200px'; document.querySelector('.pages-panel .panel-body').scrollTop = 0`);
+      await page.evaluate(
+        `document.getElementById('editor-sidebar').style.height = '200px'; document.querySelector('.pages-panel .panel-body').scrollTop = 0`
+      );
       await bulk(page, 'Collapse all');
       expect(await titles(page)).toEqual(listed);
       expect(await currentPage(page)).toBe(idOf('Diary'));
@@ -618,13 +701,17 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
 
   it('offers the bulk folds only while some page has subpages, on a project that cannot be changed too', () =>
     withPanel(async (page) => {
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Open elsewhere', canUnlock: false } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Open elsewhere', canUnlock: false } } }))`
+      );
       await bulk(page, 'Collapse all');
       expect(await titles(page)).toEqual(ABOUT_FOLDED);
       await bulk(page, 'Expand all');
       expect(await titles(page)).toEqual(listed);
       // No page under another: nothing to fold, and nothing else to offer here.
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Contact'].map(idOf))} } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Contact'].map(idOf))} } } } }))`
+      );
       await expect.poll(() => page.locator('.pages-head-options').count()).toBe(0);
     }));
 
@@ -632,8 +719,17 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
     withPanel(async (page) => {
       await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
       // Marcus carries every mark a row can: a draft, behind its translation, with a long title and address.
-      const dressed = { title: 'A very long article title that cannot fit on one line of the sidebar', route: '/about/a-very-long-address-for-one-article/', draft: true, language: 'de', translationGroup: 'tg_one', translationReview: { [idOf('Contact')]: 'pending' } };
-      await page.evaluate(`window.store.setState((s) => { const pages = s.snapshot.state.pages; return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...pages, ${json(idOf('Marcus'))}: { ...pages[${json(idOf('Marcus'))}], ...${json(dressed)} }, ${json(idOf('Contact'))}: { ...pages[${json(idOf('Contact'))}], translationGroup: 'tg_one' } }} } }; })`);
+      const dressed = {
+        title: 'A very long article title that cannot fit on one line of the sidebar',
+        route: '/about/a-very-long-address-for-one-article/',
+        draft: true,
+        language: 'de',
+        translationGroup: 'tg_one',
+        translationReview: { [idOf('Contact')]: 'pending' }
+      };
+      await page.evaluate(
+        `window.store.setState((s) => { const pages = s.snapshot.state.pages; return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...pages, ${json(idOf('Marcus'))}: { ...pages[${json(idOf('Marcus'))}], ...${json(dressed)} }, ${json(idOf('Contact'))}: { ...pages[${json(idOf('Contact'))}], translationGroup: 'tg_one' } }} } }; })`
+      );
       const marcus = row(page, 'Marcus');
       await marcus.locator('.page-review').waitFor();
       const measure = () => page.evaluate<Measured[]>(MEASURE_ROWS);
@@ -682,7 +778,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
         for (const r of at) if (r.fold !== null) expect(r.fold, JSON.stringify(r)).toBeLessThanOrEqual(r.icon + 0.5);
         return page.locator('.pages-list .page-row:has(.page-fold) .page-title').allTextContents();
       };
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, pg_extra: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], id: 'pg_extra', title: 'Extra', route: '/extra/' } }, site: { ...s.snapshot.state.site, pageOrder: [...s.snapshot.state.site.pageOrder, 'pg_extra'] } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, pg_extra: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], id: 'pg_extra', title: 'Extra', route: '/extra/' } }, site: { ...s.snapshot.state.site, pageOrder: [...s.snapshot.state.site.pageOrder, 'pg_extra'] } } } }))`
+      );
       await page.getByLabel('Find a page by title or address').fill('very long address');
       expect((await marcus.locator('.page-route').boundingBox())!.height).toBeGreaterThan(20);
       expect(await foldsAt()).toEqual(['About']);
@@ -697,7 +795,15 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
       // Where each part's text sits, and whether either part is cut.
       const parts = (title: string) =>
-        page.evaluate<{ dirEnd: number; leafStart: number; dirCut: boolean; leafCut: boolean; leafWidth: number; dirWidth: number; overflow: boolean }>(`(() => {
+        page.evaluate<{
+          dirEnd: number;
+          leafStart: number;
+          dirCut: boolean;
+          leafCut: boolean;
+          leafWidth: number;
+          dirWidth: number;
+          overflow: boolean;
+        }>(`(() => {
           const el = document.querySelector('[data-page="${idOf(title)}"]');
           const text = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
           const dir = el.querySelector('.page-route-dir'), leaf = el.querySelector('.page-route-leaf'), meta = el.querySelector('.page-meta');
@@ -706,7 +812,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.evaluate('document.fonts.ready');
       for (const route of ['/en/visit/', '/fr/visite/', '/ar/visit/', '/en/contact/', '/il/fill/']) {
         await setRoute(page, 'Journal', route);
-        await expect.poll(async () => (await row(page, 'Journal').locator('.page-route').textContent())?.replace(/\u200e/g, '')).toBe(route);
+        await expect
+          .poll(async () => (await row(page, 'Journal').locator('.page-route').textContent())?.replace(/\u200e/g, ''))
+          .toBe(route);
         const at = await parts('Journal');
         expect(at.dirCut, route).toBe(false);
         expect(at.leafCut, route).toBe(false);
@@ -736,7 +844,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       // Crowded by a draft badge, a short folder and a long page segment keep their ellipsis in view and leave the
       // badge on the line.
       const crowded = { route: '/fr/a-page-whose-own-segment-is-far-too-long-for-any-sidebar-line/', draft: true };
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], ...${json(crowded)} } } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], ...${json(crowded)} } } } } }))`
+      );
       const journal = row(page, 'Journal');
       await journal.locator('.page-draft').waitFor();
       long = await parts('Journal');
@@ -758,7 +868,10 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
 
   it('moves a folded page, by keys and by a drop beside another, with everything under it', () =>
     withPanel(async (page) => {
-      const moves = () => page.evaluate<string[][]>(`window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`);
+      const moves = () =>
+        page.evaluate<string[][]>(
+          `window.calls.flatMap((c) => c.operations).filter((o) => o.type === 'page.reorder').map((o) => o.pageIds)`
+        );
       const expected = ['Home', 'Contact', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal'].map(idOf);
       await row(page, 'About').locator('.page-fold').click();
       await row(page, 'About').focus();
@@ -769,7 +882,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       // Contact, now above the folded About, dropped on its lower half goes after the pages folded under it.
       const box = (await row(page, 'About').boundingBox())!;
       await row(page, 'Contact').dragTo(row(page, 'About'), { targetPosition: { x: 60, y: box.height - 4 } });
-      await expect.poll(async () => (await moves()).at(-1)).toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Contact', 'Journal'].map(idOf));
+      await expect
+        .poll(async () => (await moves()).at(-1))
+        .toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Contact', 'Journal'].map(idOf));
       await expect.poll(() => titles(page)).toEqual(ABOUT_FOLDED);
     }));
 });

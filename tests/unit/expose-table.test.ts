@@ -19,7 +19,10 @@ import { exposableTable, exposeTableProperty, suggestedTableLabel } from '../../
 import { tableDefaultOp } from '../../src/renderer/src/lib/default-table';
 
 const RATES: TableValue = {
-  columns: [{ id: 'col_item', label: 'Item' }, { id: 'col_fee', label: 'Fee', align: 'end' }],
+  columns: [
+    { id: 'col_item', label: 'Item' },
+    { id: 'col_fee', label: 'Fee', align: 'end' }
+  ],
   rows: [{ id: 'row_a', cells: { col_item: [{ text: 'Consultation' }], col_fee: [{ text: '$350' }] } }]
 };
 
@@ -41,7 +44,13 @@ function designWithTable(table?: TableValue) {
   const { definitionId: design, rootNodeId } = created.results[0] as { definitionId: string; rootNodeId: string };
   const comp: OwnerRef = { kind: 'component', id: design };
   const built = applyOperations(created.state, [
-    { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table', props: { rowHeaders: true, ...(table ? { table } : {}) } }
+    {
+      type: 'node.insert',
+      owner: comp,
+      parentId: rootNodeId,
+      componentId: 'block.table',
+      props: { rowHeaders: true, ...(table ? { table } : {}) }
+    }
   ] as EditOperation[]);
   const tableNode = built.results[0].nodeId as string;
   const home: OwnerRef = { kind: 'page', id: s0.site.homePageId };
@@ -71,8 +80,16 @@ describe('Expose a placed table as a property (#3455)', () => {
     expect(h.node(s).props.table).toEqual({ $prop: 'rates' });
     expect(h.node(s).props.rowHeaders).toBe(true);
     // Every placement shows what it showed before, now through the design's own property: none has a table of its own.
-    for (const p of Object.values(s.pages[h.home.id].nodes)) if (p.kind === 'instance' && p.definitionId === h.design) expect(Object.hasOwn(p.props, 'rates')).toBe(false);
-    expect(tableOccurrences(s).filter((o) => o.owner.kind === 'page').map((o) => [o.prop, o.value])).toEqual([['rates', RATES], ['rates', RATES]]);
+    for (const p of Object.values(s.pages[h.home.id].nodes))
+      if (p.kind === 'instance' && p.definitionId === h.design) expect(Object.hasOwn(p.props, 'rates')).toBe(false);
+    expect(
+      tableOccurrences(s)
+        .filter((o) => o.owner.kind === 'page')
+        .map((o) => [o.prop, o.value])
+    ).toEqual([
+      ['rates', RATES],
+      ['rates', RATES]
+    ]);
     // It cannot be exposed twice.
     expect(exposableTable(s, h.def(s), h.node(s), 'table')).toBeNull();
     expect(exposeTableProperty(s, h.def(s), h.node(s), 'table', 'Rates')).toBeNull();
@@ -82,14 +99,32 @@ describe('Expose a placed table as a property (#3455)', () => {
     const h = designWithTable(RATES);
     const s = apply(h.s, exposeTableProperty(h.s, h.def(h.s), h.node(h.s), 'table', 'Rates')!.operations);
     // An edit sent to the bound child is refused, as before.
-    const bound = () => applyOperations(s, [{ type: 'instance.editTable', owner: { kind: 'component', id: h.design }, nodeId: h.tableNode, prop: 'table', action: 'setCell', rowId: 'row_a', columnId: 'col_fee', value: [{ text: '$400' }] } as EditOperation]);
+    const bound = () =>
+      applyOperations(s, [
+        {
+          type: 'instance.editTable',
+          owner: { kind: 'component', id: h.design },
+          nodeId: h.tableNode,
+          prop: 'table',
+          action: 'setCell',
+          rowId: 'row_a',
+          columnId: 'col_fee',
+          value: [{ text: '$400' }]
+        } as EditOperation
+      ]);
     expect(bound).toThrow(EngineError);
     expect(bound).toThrow(/enclosing component.s "Rates" property/);
     // Studio's editor for a bound table edits the owning property's default by row and column ID.
-    const t = apply(s, [tableDefaultOp(h.design, 'rates', { action: 'setCell', rowId: 'row_a', columnId: 'col_fee', value: [{ text: '$400' }] })]);
+    const t = apply(s, [
+      tableDefaultOp(h.design, 'rates', { action: 'setCell', rowId: 'row_a', columnId: 'col_fee', value: [{ text: '$400' }] })
+    ]);
     expect((h.def(t).properties.rates.default as TableValue).rows[0].cells.col_fee).toEqual([{ text: '$400' }]);
     expect(h.node(t).props.table).toEqual({ $prop: 'rates' });
-    expect(tableOccurrences(t).filter((o) => o.owner.kind === 'page').map((o) => o.value.rows[0].cells.col_fee)).toEqual([[{ text: '$400' }], [{ text: '$400' }]]);
+    expect(
+      tableOccurrences(t)
+        .filter((o) => o.owner.kind === 'page')
+        .map((o) => o.value.rows[0].cells.col_fee)
+    ).toEqual([[{ text: '$400' }], [{ text: '$400' }]]);
   });
 
   it('keeps the block’s sample table marked as sample content while the placement still shows it', () => {
@@ -104,10 +139,15 @@ describe('Expose a placed table as a property (#3455)', () => {
     expect(h.def(s).properties[plan.prop]).toMatchObject({ type: 'table', published: true, sampleDefault: true, default: block.default });
     expect(h.node(s).props.table).toEqual({ $prop: plan.prop });
     // A placement that holds no table of its own shows the block's sample too.
-    const reset = apply(h.s, [{ type: 'instance.resetProp', owner: { kind: 'component', id: h.design }, nodeId: h.tableNode, prop: 'table' }]);
+    const reset = apply(h.s, [
+      { type: 'instance.resetProp', owner: { kind: 'component', id: h.design }, nodeId: h.tableNode, prop: 'table' }
+    ]);
     expect(Object.hasOwn(h.node(reset).props, 'table')).toBe(false);
     const fromReset = exposeTableProperty(reset, h.def(reset), h.node(reset), 'table', '')!;
-    expect(h.def(apply(reset, fromReset.operations)).properties[fromReset.prop]).toMatchObject({ sampleDefault: true, default: block.default });
+    expect(h.def(apply(reset, fromReset.operations)).properties[fromReset.prop]).toMatchObject({
+      sampleDefault: true,
+      default: block.default
+    });
   });
 
   it('marks nothing as sample content once the placement’s table is the author’s own, or the block’s is not sample', () => {
@@ -138,7 +178,10 @@ describe('Expose a placed table as a property (#3455)', () => {
     const h = designWithTable(RATES);
     const blockId = h.node(h.s).definitionId;
     const required = structuredClone(h.s);
-    required.components[blockId].properties.table = { ...required.components[blockId].properties.table, required: true } as typeof required.components[string]['properties'][string];
+    required.components[blockId].properties.table = {
+      ...required.components[blockId].properties.table,
+      required: true
+    } as (typeof required.components)[string]['properties'][string];
     const plan = exposeTableProperty(required, h.def(required), h.node(required), 'table', 'Rates')!;
     const s = apply(required, plan.operations);
     expect(h.def(s).properties.rates).toMatchObject({ type: 'table', required: true, default: RATES });
@@ -164,7 +207,9 @@ describe('Expose a placed table as a property (#3455)', () => {
     expect(plan.prop).toBe('table2');
     expect(h.def(apply(named, plan.operations)).properties.table2.label).toBe('Table 2');
     // A name the design already has under another label is never taken over.
-    const taken = apply(h.s, [{ type: 'component.setPropSchema', definitionId: h.design, prop: 'rates', schema: { type: 'string', label: 'Fee note', default: '' } }]);
+    const taken = apply(h.s, [
+      { type: 'component.setPropSchema', definitionId: h.design, prop: 'rates', schema: { type: 'string', label: 'Fee note', default: '' } }
+    ]);
     const again = exposeTableProperty(taken, h.def(taken), h.node(taken), 'table', 'Rates')!;
     expect(again.prop).toBe('rates2');
     const after = apply(taken, again.operations);
@@ -178,7 +223,8 @@ describe('Expose a placed table as a property (#3455)', () => {
     expect(exposableTable(h.s, def, h.node(h.s), 'rowHeaders')).toBeNull();
     expect(exposableTable(h.s, def, def.tree!.nodes[def.tree!.rootIds[0]], 'table')).toBeNull();
     const room = structuredClone(h.s);
-    for (let i = Object.keys(h.def(room).properties).length; i < 59; i++) room.components[h.design].properties[`extra${i}`] = { type: 'string', label: `Extra ${i}`, default: '' };
+    for (let i = Object.keys(h.def(room).properties).length; i < 59; i++)
+      room.components[h.design].properties[`extra${i}`] = { type: 'string', label: `Extra ${i}`, default: '' };
     expect(Object.keys(h.def(room).properties)).toHaveLength(59);
     expect(errors(apply(room, exposeTableProperty(room, h.def(room), h.node(room), 'table', 'Rates')!.operations))).toEqual([]);
     const full = structuredClone(h.s);

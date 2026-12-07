@@ -165,7 +165,16 @@ describe('where a carousel is', () => {
   });
 
   it('shows the control that has focus inside a slide wider than the list, rather than the slide’s start', () => {
-    const m = { rtl: false, at: 0, size: 400, max: 1600, slides: [{ start: 0, size: 1000 }, { start: 1000, size: 1000 }] };
+    const m = {
+      rtl: false,
+      at: 0,
+      size: 400,
+      max: 1600,
+      slides: [
+        { start: 0, size: 1000 },
+        { start: 1000, size: 1000 }
+      ]
+    };
     // A link near the far end of the first slide: its slide’s start would leave it out of view, and its own start is
     // past where the slide stops, which would snap on to the next slide. The list shows the slide's end.
     expect(g.reveal(m, m.slides[0], { start: 900, size: 80 })).toBe(600);
@@ -196,7 +205,16 @@ describe('where a carousel is', () => {
   });
 
   it('counts the slide that shows most when none shows by half, as one wider than the list', () => {
-    const wide = (at: number) => ({ rtl: false, at, size: 400, max: 1600, slides: [{ start: 0, size: 1000 }, { start: 1000, size: 1000 }] });
+    const wide = (at: number) => ({
+      rtl: false,
+      at,
+      size: 400,
+      max: 1600,
+      slides: [
+        { start: 0, size: 1000 },
+        { start: 1000, size: 1000 }
+      ]
+    });
     expect(g.view(wide(300))).toMatchObject({ first: 0, last: 0 });
     // 50px of the first and 350px of the second: neither half shows, the second shows most.
     expect(g.view(wide(950))).toMatchObject({ first: 1, last: 1 });
@@ -209,7 +227,10 @@ describe('where a carousel is', () => {
     const left = 102;
     const right = left + 600;
     const pos = (i: number) => i * 220;
-    const box = (i: number, w = 200) => (direction === 'ltr' ? { left: left + pos(i) - scrollLeft, right: left + pos(i) - scrollLeft + w, width: w } : { left: right - pos(i) - scrollLeft - w, right: right - pos(i) - scrollLeft, width: w });
+    const box = (i: number, w = 200) =>
+      direction === 'ltr'
+        ? { left: left + pos(i) - scrollLeft, right: left + pos(i) - scrollLeft + w, width: w }
+        : { left: right - pos(i) - scrollLeft - w, right: right - pos(i) - scrollLeft, width: w };
     return {
       clientLeft: 2,
       clientWidth: 600,
@@ -217,7 +238,12 @@ describe('where a carousel is', () => {
       scrollLeft,
       offsetWidth: 604,
       getBoundingClientRect: () => ({ left: 100, right: 704, width: 604 }),
-      children: [{ getBoundingClientRect: () => box(0) }, { getBoundingClientRect: () => box(1) }, { getBoundingClientRect: () => box(2) }, { getBoundingClientRect: () => box(3, 0) }]
+      children: [
+        { getBoundingClientRect: () => box(0) },
+        { getBoundingClientRect: () => box(1) },
+        { getBoundingClientRect: () => box(2) },
+        { getBoundingClientRect: () => box(3, 0) }
+      ]
     };
   };
 
@@ -230,7 +256,12 @@ describe('where a carousel is', () => {
       expect(g.place(list, list.children[1]), direction).toEqual(g.measure(list).slides[1]);
       // A link 50px wide 30px into the second slide, from the side the list starts on.
       const slide = list.children[1].getBoundingClientRect();
-      const link = { getBoundingClientRect: () => (direction === 'ltr' ? { left: slide.left + 30, right: slide.left + 80, width: 50 } : { left: slide.right - 80, right: slide.right - 30, width: 50 }) };
+      const link = {
+        getBoundingClientRect: () =>
+          direction === 'ltr'
+            ? { left: slide.left + 30, right: slide.left + 80, width: 50 }
+            : { left: slide.right - 80, right: slide.right - 30, width: 50 }
+      };
       expect(g.place(list, link), direction).toEqual({ start: 250, size: 50 });
     }
   });
@@ -239,8 +270,26 @@ describe('where a carousel is', () => {
     vi.stubGlobal('getComputedStyle', () => ({ direction: 'ltr' }));
     // Laid out 600px wide with three 200px slides 20px apart, scrolled 100px, and drawn at half that size at x 50.
     const half = (x: number, w: number) => ({ getBoundingClientRect: () => ({ left: x, right: x + w, width: w }) });
-    const list = { clientLeft: 0, clientWidth: 600, scrollWidth: 640, scrollLeft: 100, offsetWidth: 600, getBoundingClientRect: () => ({ left: 50, right: 350, width: 300 }), children: [half(0, 100), half(110, 100), half(220, 100)] };
-    expect(g.measure(list)).toEqual({ rtl: false, at: 100, size: 600, max: 40, slides: [{ start: 0, size: 200 }, { start: 220, size: 200 }, { start: 440, size: 200 }] });
+    const list = {
+      clientLeft: 0,
+      clientWidth: 600,
+      scrollWidth: 640,
+      scrollLeft: 100,
+      offsetWidth: 600,
+      getBoundingClientRect: () => ({ left: 50, right: 350, width: 300 }),
+      children: [half(0, 100), half(110, 100), half(220, 100)]
+    };
+    expect(g.measure(list)).toEqual({
+      rtl: false,
+      at: 100,
+      size: 600,
+      max: 40,
+      slides: [
+        { start: 0, size: 200 },
+        { start: 220, size: 200 },
+        { start: 440, size: 200 }
+      ]
+    });
   });
 
   it('measures from the side a list starts on, left to right or right to left', () => {
@@ -273,7 +322,11 @@ describe('the carousel helper', () => {
 
   it('carries no editor code, and imports only its own geometry and the site’s wording', () => {
     for (const source of [CAROUSEL_SVELTE, CAROUSEL_JS]) expect(source).not.toMatch(/data-so-|__siteorigin|siteorigin/i);
-    expect([...CAROUSEL_SVELTE.matchAll(/import .* from '([^']+)'/g)].map((m) => m[1])).toEqual(['svelte', './carousel.js', './visitor-text.js']);
+    expect([...CAROUSEL_SVELTE.matchAll(/import .* from '([^']+)'/g)].map((m) => m[1])).toEqual([
+      'svelte',
+      './carousel.js',
+      './visitor-text.js'
+    ]);
     expect(CAROUSEL_JS).not.toMatch(/^import /m);
   });
 
@@ -288,7 +341,9 @@ describe('the carousel helper', () => {
   });
 
   it('steps at once for a visitor who asks for reduced motion, asking at each step', () => {
-    expect(CAROUSEL_SVELTE).toMatch(/function go\(dir\) \{[\s\S]*matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches[\s\S]*behavior: reduce \? 'instant' : 'smooth'/);
+    expect(CAROUSEL_SVELTE).toMatch(
+      /function go\(dir\) \{[\s\S]*matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches[\s\S]*behavior: reduce \? 'instant' : 'smooth'/
+    );
   });
 
   it('shows its buttons only once its script runs, and disables neither so focus stays on them at the ends', () => {
@@ -301,7 +356,9 @@ describe('the carousel helper', () => {
   it('prints every slide in a stack, without its buttons, unless the design hides the list', () => {
     const print = CAROUSEL_SVELTE.slice(CAROUSEL_SVELTE.indexOf('@media print'));
     // The row wraps, one slide to a line, without changing its display, which a design that hides the list sets.
-    expect(print).toMatch(/:global\(:where\(\.so-carousel__list\)\) \{[^}]*flex-wrap: wrap !important;[^}]*overflow: visible !important;[^}]*scroll-snap-type: none;/);
+    expect(print).toMatch(
+      /:global\(:where\(\.so-carousel__list\)\) \{[^}]*flex-wrap: wrap !important;[^}]*overflow: visible !important;[^}]*scroll-snap-type: none;/
+    );
     expect(print).not.toMatch(/:global\(:where\(\.so-carousel__list\)\) \{[^}]*display:/);
     expect(print).toMatch(/:global\(:where\(\.so-carousel__list\) > \*\) \{\s*width: 100% !important;/);
     expect(print).toMatch(/\.so-carousel__controls \{\s*display: none !important;/);
@@ -321,7 +378,12 @@ describe('the Carousel section', () => {
   const contact = (s: ProjectState) => Object.values(s.pages).find((p) => p.route === '/contact/')!;
   const SLIDES = [
     { id: 's1', image: { assetId: null, alt: '' }, caption: 'Measuring the room', link: { type: 'none', target: '' } },
-    { id: 's2', image: { assetId: null, alt: '' }, caption: 'Choosing the finishes', link: { type: 'url', target: 'https://example.com/finishes' } },
+    {
+      id: 's2',
+      image: { assetId: null, alt: '' },
+      caption: 'Choosing the finishes',
+      link: { type: 'url', target: 'https://example.com/finishes' }
+    },
     { id: 's3', image: { assetId: null, alt: '' }, caption: '', link: { type: 'none', target: '' } }
   ];
 
@@ -329,7 +391,9 @@ describe('the Carousel section', () => {
     const s0 = fresh();
     const page = contact(s0);
     const owner = { kind: 'page' as const, id: page.id };
-    const r = applyOperations(s0, [{ type: 'node.insert', owner, componentId: 'media.carousel', index: 1, ...(Object.keys(props).length ? { props } : {}) }]);
+    const r = applyOperations(s0, [
+      { type: 'node.insert', owner, componentId: 'media.carousel', index: 1, ...(Object.keys(props).length ? { props } : {}) }
+    ]);
     const nodeId = r.results[0].nodeId as string;
     return { s: r.state, owner, nodeId, node: r.state.pages[page.id].nodes[nodeId] as InstanceNode };
   }
@@ -339,7 +403,11 @@ describe('the Carousel section', () => {
     expect(entry).toBeDefined();
     expect(CATEGORY_LABELS[entry.category]).toBe('Media');
     expect(entry.axes.layout).toEqual(['default', 'two-columns', 'one-column']);
-    for (const q of ['carousel', 'slider', 'slideshow', 'product tour', 'case study']) expect(searchCatalogue('foundation', q).map((e) => e.componentId), q).toContain('media.carousel');
+    for (const q of ['carousel', 'slider', 'slideshow', 'product tour', 'case study'])
+      expect(
+        searchCatalogue('foundation', q).map((e) => e.componentId),
+        q
+      ).toContain('media.carousel');
     expect(catalogueEntries('foundation-alt').some((e) => e.componentId === 'media.carousel')).toBe(true);
   });
 
@@ -353,14 +421,24 @@ describe('the Carousel section', () => {
 
   it('keeps its slides, their links and how many show at once when edited and when the theme is switched', () => {
     const { s, owner, nodeId } = placed({ slides: SLIDES });
-    const captioned = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'slides', value: SLIDES.map((x, i) => (i === 2 ? { ...x, caption: 'Fitting day' } : x)) }]).state;
+    const captioned = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId,
+        prop: 'slides',
+        value: SLIDES.map((x, i) => (i === 2 ? { ...x, caption: 'Fitting day' } : x))
+      }
+    ]).state;
     const two = applyOperations(captioned, [{ type: 'instance.setVariant', owner, nodeId, axis: 'layout', variant: 'two-columns' }]).state;
     expect(() => applyOperations(two, [{ type: 'instance.setVariant', owner, nodeId, axis: 'layout', variant: 'four-columns' }])).toThrow();
     const alt = applyOperations(two, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
     const node = alt.pages[owner.id].nodes[nodeId] as InstanceNode;
     expect(alt.components[node.definitionId].provenance?.pack).toBe('foundation-alt');
     expect(node.variants?.layout).toBe('two-columns');
-    expect((node.props.slides as { id: string; caption: string; link: { type: string } }[]).map((x) => [x.id, x.caption, x.link.type])).toEqual([
+    expect(
+      (node.props.slides as { id: string; caption: string; link: { type: string } }[]).map((x) => [x.id, x.caption, x.link.type])
+    ).toEqual([
       ['s1', 'Measuring the room', 'none'],
       ['s2', 'Choosing the finishes', 'url'],
       ['s3', 'Fitting day', 'none']
@@ -377,7 +455,9 @@ describe('the Carousel section', () => {
     const source = clean.get(defFile(def))!;
     expect(source).toContain("import SoCarousel from '../runtime/Carousel.svelte';");
     // The list keeps its own classes and is named by the heading; its slides repeat inside it, each one a list item.
-    expect(source).toMatch(/<SoCarousel\s+class="[^"]*__track[^"]*"\s+aria-label=\{has\(heading\) \? heading : undefined\}\s*>\s*\{#each[^}]*\}\s*<li\b/);
+    expect(source).toMatch(
+      /<SoCarousel\s+class="[^"]*__track[^"]*"\s+aria-label=\{has\(heading\) \? heading : undefined\}\s*>\s*\{#each[^}]*\}\s*<li\b/
+    );
     // The theme's code as it ships; the page hands it nothing of the editor's, so its editor hooks render nothing.
     expect(source).toBe(def.source);
     const page = clean.get('src/routes/contact/+page.svelte')!;
@@ -396,7 +476,9 @@ describe('the Carousel section', () => {
     const source = clean.get(defFile(def))!;
     expect(source).toContain('import SoCarousel from "../runtime/Carousel.svelte";');
     // The list keeps its own classes and is named by the heading; its slides repeat inside it, each one a list item.
-    expect(source).toMatch(/<SoCarousel\s+class=\{[^}]*__track[^}]*\}\s+aria-label=\{has\(heading\) \? heading : undefined\}\s*>\s*\{#each[^}]*\}\s*<li\b/);
+    expect(source).toMatch(
+      /<SoCarousel\s+class=\{[^}]*__track[^}]*\}\s+aria-label=\{has\(heading\) \? heading : undefined\}\s*>\s*\{#each[^}]*\}\s*<li\b/
+    );
     expect(source).not.toContain('data-so-');
     // In the editor the list carries what finds it, and each slide its item.
     const dev = generateProject(r.state, { instrument: true }).get(defFile(def))!;
@@ -413,7 +495,14 @@ describe('the Carousel section', () => {
 });
 
 describe('what may be a carousel', () => {
-  const track = (over: Partial<ElementNode> = {}): ElementNode => ({ id: 't', kind: 'element', tag: 'ul', children: [], carousel: true, ...over });
+  const track = (over: Partial<ElementNode> = {}): ElementNode => ({
+    id: 't',
+    kind: 'element',
+    tag: 'ul',
+    children: [],
+    carousel: true,
+    ...over
+  });
 
   it('is a plain bulleted list that is not itself a link', () => {
     expect(isCarouselTrack(track())).toBe(true);
@@ -444,7 +533,9 @@ describe('what may be a carousel', () => {
     expect(div).toHaveLength(1);
     expect(div[0]).toMatchObject({ severity: 'error', nodeId: 'track' });
     expect(div[0].message).toMatch(/“Slides” is marked as a carousel, which only a bulleted list \(ul\) that is not itself a link can be/);
-    expect(carouselErrors(ownCopy((t) => ((t.nodes.track as ElementNode).link = { type: 'url', target: 'https://example.com' })))).toHaveLength(1);
+    expect(
+      carouselErrors(ownCopy((t) => ((t.nodes.track as ElementNode).link = { type: 'url', target: 'https://example.com' })))
+    ).toHaveLength(1);
     expect(carouselErrors(ownCopy((t) => ((t.nodes.track as ElementNode).tag = { $prop: 'headingLevel' } as never)))).toHaveLength(1);
     expect(carouselErrors(ownCopy((t) => ((t.nodes.track as { carousel: unknown }).carousel = 'yes')))).toHaveLength(1);
     expect(carouselErrors(ownCopy((t) => ((t.nodes.track as { carousel: unknown }).carousel = false)))).toHaveLength(1);
@@ -457,7 +548,11 @@ describe('what may be a carousel', () => {
       (t.nodes.inner as ElementNode).link = { type: 'url', target: 'https://example.com' };
       delete t.nodes.track.name;
     });
-    expect(validateState(unnamed).filter((d) => d.code === 'CARD_LINK_INTERACTIVE' && d.nodeId === 'inner').map((d) => d.message)).toEqual([expect.stringMatching(/a carousel with Previous and Next buttons sits inside a card/)]);
+    expect(
+      validateState(unnamed)
+        .filter((d) => d.code === 'CARD_LINK_INTERACTIVE' && d.nodeId === 'inner')
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/a carousel with Previous and Next buttons sits inside a card/)]);
     const s = ownCopy((t) => ((t.nodes.inner as ElementNode).link = { type: 'url', target: 'https://example.com' }));
     const cards = validateState(s).filter((d) => d.code === 'CARD_LINK_INTERACTIVE' && d.nodeId === 'inner');
     expect(cards.map((d) => d.message)).toEqual([expect.stringMatching(/the “Slides” element sits inside a card that links somewhere/)]);
@@ -492,7 +587,10 @@ describe('turning a list into a carousel (node.setContent "carousel")', () => {
 
   it('turns it on only for a bulleted list that is not itself a link, and only by true or false', () => {
     const { s, owner } = seed();
-    for (const nodeId of ['inner', 'slide-card', 'caption']) expect(() => applyOperations(s, [set(nodeId, true, owner)]), nodeId).toThrow(/Only a bulleted list \(ul\) that is not itself a link can be a carousel/);
+    for (const nodeId of ['inner', 'slide-card', 'caption'])
+      expect(() => applyOperations(s, [set(nodeId, true, owner)]), nodeId).toThrow(
+        /Only a bulleted list \(ul\) that is not itself a link can be a carousel/
+      );
     const linked = structuredClone(s);
     (linked.components[owner.id].tree!.nodes.track as ElementNode).link = { type: 'url', target: 'https://example.com' };
     delete (linked.components[owner.id].tree!.nodes.track as ElementNode).carousel;
@@ -500,7 +598,8 @@ describe('turning a list into a carousel (node.setContent "carousel")', () => {
     const opens = structuredClone(linked);
     Object.assign(opens.components[owner.id].tree!.nodes.track, { link: undefined, action: 'image' });
     expect(() => applyOperations(opens, [set('track', true, owner)])).toThrow(/not itself a link/);
-    for (const value of ['yes', null, 1]) expect(() => applyOperations(s, [set('track', value, owner)])).toThrow(/carousel is true or false/);
+    for (const value of ['yes', null, 1])
+      expect(() => applyOperations(s, [set('track', value, owner)])).toThrow(/carousel is true or false/);
   });
 
   it('takes the mark off a node that can no longer be one, so it can be repaired', () => {
@@ -515,10 +614,13 @@ describe('turning a list into a carousel (node.setContent "carousel")', () => {
     const { s, owner } = seed();
     const retag: EditOperation = { type: 'node.setContent', owner, nodeId: 'track', field: 'tag', value: 'ol' };
     // What the project's save refuses: a problem the edit brings in.
-    const introduced = (ops: EditOperation[]) => introducedDiagnostics(validateState(s), validateState(applyOperations(s, ops).state)).map((d) => d.code);
+    const introduced = (ops: EditOperation[]) =>
+      introducedDiagnostics(validateState(s), validateState(applyOperations(s, ops).state)).map((d) => d.code);
     expect(introduced([retag])).toContain('CAROUSEL_INVALID');
     expect(introduced([set('track', false, owner), retag])).not.toContain('CAROUSEL_INVALID');
-    expect((applyOperations(s, [set('track', false, owner), retag]).state.components[owner.id].tree!.nodes.track as ElementNode).tag).toBe('ol');
+    expect((applyOperations(s, [set('track', false, owner), retag]).state.components[owner.id].tree!.nodes.track as ElementNode).tag).toBe(
+      'ol'
+    );
   });
 
   it('counts a newly broken carousel even beside one that already reads the same', () => {
@@ -528,12 +630,18 @@ describe('turning a list into a carousel (node.setContent "carousel")', () => {
     nodes.other = { id: 'other', kind: 'element', tag: 'div', children: [], carousel: true } as ElementNode;
     (nodes.inner as ElementNode).children.push('other');
     const after = applyOperations(s, [{ type: 'node.setContent', owner, nodeId: 'track', field: 'tag', value: 'ol' }]).state;
-    expect(introducedDiagnostics(validateState(s), validateState(after)).filter((d) => d.code === 'CAROUSEL_INVALID').map((d) => d.nodeId)).toEqual(['track']);
+    expect(
+      introducedDiagnostics(validateState(s), validateState(after))
+        .filter((d) => d.code === 'CAROUSEL_INVALID')
+        .map((d) => d.nodeId)
+    ).toEqual(['track']);
   });
 
   it('is turned off before the list can be ungrouped, which the refusal says first', () => {
     const { s, owner } = seed();
-    expect(() => applyOperations(s, [{ type: 'node.unwrap', owner, nodeIds: ['track'] }])).toThrow(/is a carousel, so it can’t be ungrouped\. Turn the carousel off first/);
+    expect(() => applyOperations(s, [{ type: 'node.unwrap', owner, nodeIds: ['track'] }])).toThrow(
+      /is a carousel, so it can’t be ungrouped\. Turn the carousel off first/
+    );
   });
 
   it('is a content field the focused design tool offers on a list, or on a node left with the mark', () => {

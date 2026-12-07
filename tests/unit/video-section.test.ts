@@ -17,7 +17,16 @@ import { defFile } from '@shared/component-paths';
 import { headingOutline, renderedContent } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from '@generator/video';
-import { isVideoPlayerUrl, parsePlayerUrl, parseVideoUrl, videoEmbedUrl, videoFieldNotes, videoWatchUrl, type HostedVideo, type VideoSource } from '@shared/video';
+import {
+  isVideoPlayerUrl,
+  parsePlayerUrl,
+  parseVideoUrl,
+  videoEmbedUrl,
+  videoFieldNotes,
+  videoWatchUrl,
+  type HostedVideo,
+  type VideoSource
+} from '@shared/video';
 import type { AssetRecord } from '@shared/types';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { playerFrameAllowed, type FrameView } from '../../src/main/player-frames';
@@ -110,7 +119,10 @@ describe('the site’s copy of the address reader', () => {
   });
 
   it('names the same hosts and players', () => {
-    expect(site.VIDEO_PROVIDERS).toEqual({ youtube: { name: 'YouTube', player: 'https://www.youtube-nocookie.com' }, vimeo: { name: 'Vimeo', player: 'https://player.vimeo.com' } });
+    expect(site.VIDEO_PROVIDERS).toEqual({
+      youtube: { name: 'YouTube', player: 'https://www.youtube-nocookie.com' },
+      vimeo: { name: 'Vimeo', player: 'https://player.vimeo.com' }
+    });
   });
 
   it('imports nothing and carries no editor code', () => {
@@ -188,7 +200,12 @@ describe('frames that may load a player', () => {
     expect(playerFrameAllowed(PLAYER, frame('', preview, { detached: true }), editor, DEV)).toBe(false);
     expect(playerFrameAllowed(PLAYER, frame('', preview, { isDestroyed: () => true }), editor, DEV)).toBe(false);
     expect(playerFrameAllowed(PLAYER, frame('', frame(DEV, editor, { detached: true })), editor, DEV)).toBe(false);
-    const broken = { url: '', get parent(): FrameView { throw new Error('Frame disposed'); } };
+    const broken = {
+      url: '',
+      get parent(): FrameView {
+        throw new Error('Frame disposed');
+      }
+    };
     expect(playerFrameAllowed(PLAYER, broken, editor, DEV)).toBe(false);
   });
 });
@@ -196,7 +213,8 @@ describe('frames that may load a player', () => {
 describe('the player helper', () => {
   it('compiles for the browser and the server, for visitors and for the editor', () => {
     for (const instrument of [false, true])
-      for (const generate of ['client', 'server'] as const) expect(() => compile(videoPlayerSvelte(instrument), { filename: VIDEO_PLAYER_FILE, generate, runes: true })).not.toThrow();
+      for (const generate of ['client', 'server'] as const)
+        expect(() => compile(videoPlayerSvelte(instrument), { filename: VIDEO_PLAYER_FILE, generate, runes: true })).not.toThrow();
   });
 
   it('keeps editor code out of the visitors’ copy', () => {
@@ -205,7 +223,9 @@ describe('the player helper', () => {
     const dev = videoPlayerSvelte(true);
     // Edit and the moment before the editor takes over the page never play; Edit drops a playing video, and a video
     // file there is inert, so a click on it selects the section.
-    expect(dev).toContain("const previewing = () => !document.documentElement.hasAttribute('data-so-editing') && !!(window.__siteoriginBridge || window.__siteoriginLiveViewer);");
+    expect(dev).toContain(
+      "const previewing = () => !document.documentElement.hasAttribute('data-so-editing') && !!(window.__siteoriginBridge || window.__siteoriginLiveViewer);"
+    );
     expect(dev).toMatch(/if \(!previewing\(\)\) return;/);
     expect(dev).toMatch(/attributeFilter: \['data-so-editing', 'data-so-bridge'\]/);
     expect(dev).toMatch(/<video[\s\S]*inert=\{!live\}/);
@@ -236,7 +256,9 @@ describe('the Video section', () => {
     const s0 = fresh();
     const page = contact(s0);
     const owner = { kind: 'page' as const, id: page.id };
-    const r = applyOperations(s0, [{ type: 'node.insert', owner, componentId: 'media.video', index: 1, ...(Object.keys(props).length ? { props } : {}) }]);
+    const r = applyOperations(s0, [
+      { type: 'node.insert', owner, componentId: 'media.video', index: 1, ...(Object.keys(props).length ? { props } : {}) }
+    ]);
     const nodeId = r.results[0].nodeId as string;
     return { s: r.state, owner, nodeId, node: r.state.pages[page.id].nodes[nodeId] as InstanceNode };
   }
@@ -248,8 +270,17 @@ describe('the Video section', () => {
     // Insert keeps a section when every word of the search is in its name, description, tags or category.
     const hay = `${entry.name} ${entry.description} ${entry.tags.join(' ')} ${CATEGORY_LABELS[entry.category]} section`.toLowerCase();
     for (const q of ['video', 'YouTube', 'embed', 'Vimeo', 'studio tour']) {
-      expect(q.toLowerCase().split(/\s+/).every((w) => hay.includes(w)), q).toBe(true);
-      expect(searchCatalogue('foundation', q).map((e) => e.componentId), q).toContain('media.video');
+      expect(
+        q
+          .toLowerCase()
+          .split(/\s+/)
+          .every((w) => hay.includes(w)),
+        q
+      ).toBe(true);
+      expect(
+        searchCatalogue('foundation', q).map((e) => e.componentId),
+        q
+      ).toContain('media.video');
     }
     expect(catalogueEntries('foundation-alt').some((e) => e.componentId === 'media.video')).toBe(true);
   });
@@ -260,9 +291,15 @@ describe('the Video section', () => {
     expect(def.description).toMatch(/player loads only when a visitor presses Play/);
     expect(def.description).toMatch(/MP4 or WebM file from Assets or the web/);
     expect(def.properties.url).toMatchObject({ type: 'video', default: { url: '' } });
-    expect((def.properties.url as { description?: string }).description).toMatch(/YouTube or Vimeo.*MP4 or WebM.*loads from that site only when a visitor presses Play/);
+    expect((def.properties.url as { description?: string }).description).toMatch(
+      /YouTube or Vimeo.*MP4 or WebM.*loads from that site only when a visitor presses Play/
+    );
     expect(def.properties.poster).toMatchObject({ type: 'image', default: { assetId: null, alt: '', decorative: true } });
-    expect(def.properties.playback).toMatchObject({ type: 'enum', default: 'controls', options: [{ value: 'controls' }, { value: 'loop' }] });
+    expect(def.properties.playback).toMatchObject({
+      type: 'enum',
+      default: 'controls',
+      options: [{ value: 'controls' }, { value: 'loop' }]
+    });
   });
 
   it('is placed after the chosen section with an empty title and address, and each is edited on its own', () => {
@@ -272,13 +309,18 @@ describe('the Video section', () => {
     expect(node.props.url).toEqual({ url: '' });
     const titled = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'title', value: 'Tour of our studio' }]).state;
     const both = applyOperations(titled, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: TOUR } }]).state;
-    expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props).toMatchObject({ heading: 'Take a look around', title: 'Tour of our studio' });
+    expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props).toMatchObject({
+      heading: 'Take a look around',
+      title: 'Tour of our studio'
+    });
     expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props.url).toEqual({ url: TOUR });
   });
 
   it('keeps an address it cannot play, so the author can correct it', () => {
     const { s, owner, nodeId } = placed();
-    const odd = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: 'https://example.com/tour.html' } }]).state;
+    const odd = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: 'https://example.com/tour.html' } }
+    ]).state;
     expect((odd.pages[owner.id].nodes[nodeId] as InstanceNode).props.url).toEqual({ url: 'https://example.com/tour.html' });
   });
 
@@ -323,10 +365,14 @@ describe('the Video section', () => {
     expect(shown.some((c) => c.source && 'prop' in c.source && c.source.prop === 'url')).toBe(false);
     expect(shown.every((c) => !c.custom)).toBe(true);
     // An address it cannot play shows no Play button, so its title is not on the page.
-    const odd = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: 'https://example.com/tour.html' }]).state;
+    const odd = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId, prop: 'url', value: 'https://example.com/tour.html' }
+    ]).state;
     expect(pageText(odd, contact(odd))).not.toContain('Tour of our studio');
     // Nor is a video file's: it names the browser's own player for screen readers, unseen.
-    const file = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: 'https://media.example.com/tour.mp4' } }]).state;
+    const file = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: 'https://media.example.com/tour.mp4' } }
+    ]).state;
     expect(pageText(file, contact(file))).toContain('Take a tour');
     expect(pageText(file, contact(file))).not.toContain('Tour of our studio');
   });
@@ -347,7 +393,16 @@ describe('the Video section', () => {
 });
 
 describe('what the inspector says at a video’s fields', () => {
-  const tour: AssetRecord = { id: 'v1', name: 'Studio tour', file: 'static/assets/studio-tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 1000, hash: 'h', kind: 'video', createdAt: '2026-11-29T00:00:00Z' };
+  const tour: AssetRecord = {
+    id: 'v1',
+    name: 'Studio tour',
+    file: 'static/assets/studio-tour-1a2b3c4d.mp4',
+    mime: 'video/mp4',
+    bytes: 1000,
+    hash: 'h',
+    kind: 'video',
+    createdAt: '2026-11-29T00:00:00Z'
+  };
   const assets = { v1: tour };
 
   it('says nothing more while there is no video', () => {
@@ -360,7 +415,9 @@ describe('what the inspector says at a video’s fields', () => {
     const notes = videoFieldNotes({ url: { url: 'https://example.com/tour.html' }, title: 'Tour' }, assets);
     expect(notes.url?.error).toMatch(/isn’t a YouTube or Vimeo video or an MP4 or WebM file.*Visitors see no video until then/);
     expect(notes.title).toBeUndefined();
-    expect(videoFieldNotes({ url: { assetId: 'gone' }, title: 'Tour' }, assets).url?.error).toMatch(/no longer there.*Visitors see no video until then/);
+    expect(videoFieldNotes({ url: { assetId: 'gone' }, title: 'Tour' }, assets).url?.error).toMatch(
+      /no longer there.*Visitors see no video until then/
+    );
   });
 
   it('says where a playable video loads from, and asks for a title when it has none', () => {
@@ -378,7 +435,11 @@ describe('what the inspector says at a video’s fields', () => {
     const file = videoFieldNotes({ url: { url: 'https://media.example.com/tour.mp4?sig=1' }, title: '' }, assets);
     expect(file.url?.hint).toMatch(/video file, played in the site’s own player\. Visitors’ browsers load it from media\.example\.com\./);
     expect(file.title?.error).toMatch(/Add a title.*Screen readers announce it/);
-    expect(videoFieldNotes({ url: { assetId: 'v1' }, title: 'Tour' }, assets)).toEqual({ url: { hint: '“Studio tour” from Assets, played in the site’s own player.' } });
-    expect(videoFieldNotes({ url: { assetId: 'v1' }, title: ' ' }, assets).title?.error).toMatch(/Screen readers announce it as the video’s name/);
+    expect(videoFieldNotes({ url: { assetId: 'v1' }, title: 'Tour' }, assets)).toEqual({
+      url: { hint: '“Studio tour” from Assets, played in the site’s own player.' }
+    });
+    expect(videoFieldNotes({ url: { assetId: 'v1' }, title: ' ' }, assets).title?.error).toMatch(
+      /Screen readers announce it as the video’s name/
+    );
   });
 });

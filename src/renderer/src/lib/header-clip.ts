@@ -39,7 +39,11 @@ export function headerClip(headers: AddBox[], origin: { left: number; top: numbe
   if (!area.length) return undefined;
   const n = (v: number) => String(Math.round(v * 100) / 100);
   // Past every hole, however far down a long page the box is: a hole outside the plane would be filled instead.
-  const far = 100000 + Math.ceil(Math.max(...area.flatMap((r) => [Math.abs(r.left), Math.abs(r.top), Math.abs(r.left + r.width), Math.abs(r.top + r.height)])));
+  const far =
+    100000 +
+    Math.ceil(
+      Math.max(...area.flatMap((r) => [Math.abs(r.left), Math.abs(r.top), Math.abs(r.left + r.width), Math.abs(r.top + r.height)]))
+    );
   // The whole plane, with each part of the headers cut out of it: the parts never overlap, so evenodd leaves each out.
   const holes = area.map((r) => `M${n(r.left)} ${n(r.top)}H${n(r.left + r.width)}V${n(r.top + r.height)}H${n(r.left)}Z`).join('');
   return `path(evenodd, "M${-far} ${-far}H${far}V${far}H${-far}Z${holes}")`;
@@ -56,7 +60,11 @@ const crosses = (left: number, width: number, top: number, bottom: number, heade
 export function shownTop(b: AddBox, headers: AddBox[]): number {
   let y = Math.max(b.top, 0);
   let ahead = headers.filter((r) => r.left < b.left + b.width && r.left + r.width > b.left);
-  for (let over = ahead.filter((r) => r.top <= y && r.top + r.height > y); over.length; over = ahead.filter((r) => r.top <= y && r.top + r.height > y)) {
+  for (
+    let over = ahead.filter((r) => r.top <= y && r.top + r.height > y);
+    over.length;
+    over = ahead.filter((r) => r.top <= y && r.top + r.height > y)
+  ) {
     y = Math.max(...over.map((r) => r.top + r.height));
     ahead = ahead.filter((r) => !over.includes(r));
   }

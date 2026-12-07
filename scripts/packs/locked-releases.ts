@@ -9,7 +9,15 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { BUNDLED_PACKS, PACK_ID_RE, PACK_MANIFEST, type AuthoredPack, type StaticHtmlCheck, type StaticHtmlRow, type ThemePack } from '@catalogue/pack';
+import {
+  BUNDLED_PACKS,
+  PACK_ID_RE,
+  PACK_MANIFEST,
+  type AuthoredPack,
+  type StaticHtmlCheck,
+  type StaticHtmlRow,
+  type ThemePack
+} from '@catalogue/pack';
 import { sha256Hex } from '@shared/sha256';
 import { codeAxisProps } from '@shared/variants';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
@@ -94,8 +102,16 @@ export interface LockedRelease {
 }
 
 /** The committed releases of these bundled packs, each in the folder its kind lives in, with its declared plain-HTML checks. */
-export const lockedReleases = (packs: readonly { id: string; devOnly: boolean }[], checks: Readonly<Record<string, Readonly<Record<string, StaticHtmlCheck>>>> = STATIC_HTML_CHECKS): readonly LockedRelease[] =>
-  packs.map(({ id, devOnly }) => ({ id, devOnly, dir: devOnly ? 'resources/packs-dev' : 'resources/packs', staticHtml: Object.hasOwn(checks, id) ? checks[id] : {} }));
+export const lockedReleases = (
+  packs: readonly { id: string; devOnly: boolean }[],
+  checks: Readonly<Record<string, Readonly<Record<string, StaticHtmlCheck>>>> = STATIC_HTML_CHECKS
+): readonly LockedRelease[] =>
+  packs.map(({ id, devOnly }) => ({
+    id,
+    devOnly,
+    dir: devOnly ? 'resources/packs-dev' : 'resources/packs',
+    staticHtml: Object.hasOwn(checks, id) ? checks[id] : {}
+  }));
 
 /**
  * Each committed release, one per bundled pack, in BUNDLED_PACKS' order. Paths here are repository paths, written with
@@ -123,14 +139,18 @@ export function readLock(root: string, releases: readonly LockedRelease[] = LOCK
   const file = join(root, LOCK_FILE);
   if (!existsSync(file)) throw new Error(`${LOCK_FILE} is missing.`);
   const lock = JSON.parse(readFileSync(file, 'utf8')) as PackLock;
-  if (typeof lock?.builderThemesCommit !== 'string' || !COMMIT.test(lock.builderThemesCommit)) throw new Error(`${LOCK_FILE} names no builder-themes commit.`);
+  if (typeof lock?.builderThemesCommit !== 'string' || !COMMIT.test(lock.builderThemesCommit))
+    throw new Error(`${LOCK_FILE} names no builder-themes commit.`);
   const ids = Object.keys(lock.packs ?? {}).sort();
   const expected = releases.map((r) => r.id).sort();
-  if (ids.length !== expected.length || ids.some((id, i) => id !== expected[i])) throw new Error(`${LOCK_FILE} must pin exactly ${expected.join(', ')} (it pins ${ids.join(', ') || 'nothing'}).`);
+  if (ids.length !== expected.length || ids.some((id, i) => id !== expected[i]))
+    throw new Error(`${LOCK_FILE} must pin exactly ${expected.join(', ')} (it pins ${ids.join(', ') || 'nothing'}).`);
   for (const id of ids) {
     const p = lock.packs[id];
-    if (typeof p?.version !== 'string' || !p.version || typeof p.digest !== 'string' || !SHA256.test(p.digest)) throw new Error(`${LOCK_FILE}: ${id} needs a version and a SHA-256 digest.`);
-    if (!isStaticHtmlRecord(p.staticHtml)) throw new Error(`${LOCK_FILE}: ${id} needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
+    if (typeof p?.version !== 'string' || !p.version || typeof p.digest !== 'string' || !SHA256.test(p.digest))
+      throw new Error(`${LOCK_FILE}: ${id} needs a version and a SHA-256 digest.`);
+    if (!isStaticHtmlRecord(p.staticHtml))
+      throw new Error(`${LOCK_FILE}: ${id} needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
   }
   return lock;
 }
@@ -139,7 +159,13 @@ export function readLock(root: string, releases: readonly LockedRelease[] = LOCK
 function isStaticHtmlRecord(rows: unknown): rows is Record<string, StaticHtmlRow> {
   const row = (r: unknown) => {
     const { check, shipped, unmarked } = (r && typeof r === 'object' ? r : {}) as Partial<StaticHtmlRow>;
-    return CHECKS.includes(check!) && typeof shipped === 'string' && SHA256.test(shipped) && typeof unmarked === 'string' && SHA256.test(unmarked);
+    return (
+      CHECKS.includes(check!) &&
+      typeof shipped === 'string' &&
+      SHA256.test(shipped) &&
+      typeof unmarked === 'string' &&
+      SHA256.test(unmarked)
+    );
   };
   return !!rows && typeof rows === 'object' && !Array.isArray(rows) && Object.values(rows).every(row);
 }
@@ -149,7 +175,9 @@ export function lockJson(lock: PackLock, releases: readonly LockedRelease[] = LO
   const packs = Object.fromEntries(
     releases.map(({ id }) => {
       const { version, digest, staticHtml } = lock.packs[id];
-      const rows = Object.fromEntries(Object.entries(staticHtml).map(([componentId, r]) => [componentId, { check: r.check, shipped: r.shipped, unmarked: r.unmarked }]));
+      const rows = Object.fromEntries(
+        Object.entries(staticHtml).map(([componentId, r]) => [componentId, { check: r.check, shipped: r.shipped, unmarked: r.unmarked }])
+      );
       return [id, { version, digest, staticHtml: rows }];
     })
   );
@@ -161,7 +189,10 @@ export function lockJson(lock: PackLock, releases: readonly LockedRelease[] = LO
  * the SHA-256 of its code as the release ships it and without the editor's markers, in the order declared. A declared
  * component the release does not ship as code is a problem, never a row.
  */
-export async function staticHtmlRecord(pack: ThemePack, declared: LockedRelease['staticHtml']): Promise<{ record: Record<string, StaticHtmlRow>; problems: string[] }> {
+export async function staticHtmlRecord(
+  pack: ThemePack,
+  declared: LockedRelease['staticHtml']
+): Promise<{ record: Record<string, StaticHtmlRow>; problems: string[] }> {
   const record: Record<string, StaticHtmlRow> = {};
   const problems: string[] = [];
   for (const [componentId, check] of Object.entries(declared)) {
@@ -172,12 +203,23 @@ export async function staticHtmlRecord(pack: ThemePack, declared: LockedRelease[
     }
     // The placement checks read Foundation's contracts: a header's notice and sticking and its phone menu's markup,
     // a logo strip's layout passed as `variant_layout`. Code with another contract can only be a `static` check.
-    if (check === 'header' && !(Object.hasOwn(def.properties, 'notice') && Object.hasOwn(def.properties, 'sticky') && HEADER_MARKUP.every((m) => m.test(markupOf(def.source!))))) {
-      problems.push(`${pack.id}'s ${componentId} is not a header the plain-HTML header check reads (a notice, sticking, and the so-header markup HEADER_MENU_SCRIPT selects).`);
+    if (
+      check === 'header' &&
+      !(
+        Object.hasOwn(def.properties, 'notice') &&
+        Object.hasOwn(def.properties, 'sticky') &&
+        HEADER_MARKUP.every((m) => m.test(markupOf(def.source!)))
+      )
+    ) {
+      problems.push(
+        `${pack.id}'s ${componentId} is not a header the plain-HTML header check reads (a notice, sticking, and the so-header markup HEADER_MENU_SCRIPT selects).`
+      );
       continue;
     }
     if (check === 'ticker' && !tickerAxis(def)) {
-      problems.push(`${pack.id}'s ${componentId} is not a strip the plain-HTML ticker check reads (a layout axis of wrap and ticker passed as variant_layout).`);
+      problems.push(
+        `${pack.id}'s ${componentId} is not a strip the plain-HTML ticker check reads (a layout axis of wrap and ticker passed as variant_layout).`
+      );
       continue;
     }
     record[componentId] = { check, shipped: sha256Hex(def.source), unmarked: sha256Hex(await withoutCodeMarkers(def.source)) };
@@ -192,7 +234,11 @@ export async function staticHtmlRecord(pack: ThemePack, declared: LockedRelease[
  * its declaration. A theme with a release whose record the lock does not hold, or a lock that does not read, gives no
  * proof of what was checked, so each of its rows counts as changed.
  */
-export function changedStaticHtml(previous: unknown, staged: Readonly<Record<string, Record<string, StaticHtmlRow>>>, shipped: ReadonlySet<string>): string[] {
+export function changedStaticHtml(
+  previous: unknown,
+  staged: Readonly<Record<string, Record<string, StaticHtmlRow>>>,
+  shipped: ReadonlySet<string>
+): string[] {
   const packs: unknown = previous && typeof previous === 'object' ? (previous as { packs?: unknown }).packs : undefined;
   const readable = !!packs && typeof packs === 'object' && !Array.isArray(packs);
   const out: string[] = [];
@@ -216,25 +262,39 @@ export function changedStaticHtml(previous: unknown, staged: Readonly<Record<str
 }
 
 /** The markup of Foundation's header that HEADER_MENU_SCRIPT (src/generator/static-pages.ts) selects. */
-const HEADER_MARKUP = ['', '__menu', '__nav', '__notice', '__sub', '__search'].map((part) => new RegExp(`["'\`\\s]so-header${part}["'\`\\s]`));
+const HEADER_MARKUP = ['', '__menu', '__nav', '__notice', '__sub', '__search'].map(
+  (part) => new RegExp(`["'\`\\s]so-header${part}["'\`\\s]`)
+);
 /** A component's markup: its source without its script and style blocks, where a class name can be only a selector. */
 const markupOf = (source: string) => source.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
 
 /** Whether a component's layout is the Logo strip's: an axis of `wrap` and `ticker`, passed as `variant_layout` (tickerLayout). */
 function tickerAxis(def: ThemePack['components'][number]): boolean {
-  return codeAxisProps(def).some(([axis, prop]) => prop === 'variant_layout' && Object.keys(def.variantAxes?.[axis]?.options ?? {}).sort().join() === 'ticker,wrap');
+  return codeAxisProps(def).some(
+    ([axis, prop]) =>
+      prop === 'variant_layout' &&
+      Object.keys(def.variantAxes?.[axis]?.options ?? {})
+        .sort()
+        .join() === 'ticker,wrap'
+  );
 }
 
 /** How a recorded plain-HTML record differs from the one a release gives, one line per component. */
-export function staticHtmlDifferences(where: string, recorded: Record<string, StaticHtmlRow>, actual: Record<string, StaticHtmlRow>): string[] {
+export function staticHtmlDifferences(
+  where: string,
+  recorded: Record<string, StaticHtmlRow>,
+  actual: Record<string, StaticHtmlRow>
+): string[] {
   const out: string[] = [];
   for (const id of new Set([...Object.keys(actual), ...Object.keys(recorded)])) {
     const want = Object.hasOwn(recorded, id) ? recorded[id] : undefined;
     const got = Object.hasOwn(actual, id) ? actual[id] : undefined;
     if (!want) out.push(`${LOCK_FILE} records no plain-HTML check of ${where}'s ${id}.`);
     else if (!got) out.push(`${LOCK_FILE} records a plain-HTML check of ${where}'s ${id}, which LOCKED_RELEASES does not declare.`);
-    else if (want.check !== got.check) out.push(`${LOCK_FILE} records ${where}'s ${id} as a ${want.check} check; LOCKED_RELEASES declares ${got.check}.`);
-    else if (want.shipped !== got.shipped || want.unmarked !== got.unmarked) out.push(`${where}'s ${id} is not the code ${LOCK_FILE} records as checked for plain HTML.`);
+    else if (want.check !== got.check)
+      out.push(`${LOCK_FILE} records ${where}'s ${id} as a ${want.check} check; LOCKED_RELEASES declares ${got.check}.`);
+    else if (want.shipped !== got.shipped || want.unmarked !== got.unmarked)
+      out.push(`${where}'s ${id} is not the code ${LOCK_FILE} records as checked for plain HTML.`);
   }
   return out;
 }
@@ -250,7 +310,8 @@ export function missingPreviews(pack: ThemePack): string[] {
     const p = pack.previews?.[def.componentId];
     if (!p?.default) out.push(def.componentId);
     for (const [axis, a] of Object.entries(def.variantAxes ?? {}))
-      for (const option of Object.keys(a.options)) if (option !== a.default && !p?.variants?.[axis]?.[option]) out.push(`${def.componentId} ${axis}=${option}`);
+      for (const option of Object.keys(a.options))
+        if (option !== a.default && !p?.variants?.[axis]?.[option]) out.push(`${def.componentId} ${axis}=${option}`);
   }
   return out;
 }
@@ -295,7 +356,10 @@ export async function committedReleaseProblems(root: string, releases: readonly 
     const { record, problems: undeclared } = await staticHtmlRecord(pack, r.staticHtml);
     problems.push(...undeclared.map((p) => `${where}: ${p}`), ...staticHtmlDifferences(where, want.staticHtml, record));
     const missing = missingPreviews(pack);
-    if (missing.length) problems.push(`${where} has no thumbnail for ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.`);
+    if (missing.length)
+      problems.push(
+        `${where} has no thumbnail for ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.`
+      );
   }
   return problems;
 }
@@ -334,10 +398,15 @@ export async function refreshReleases(
   // Checked before anything is written: an ID names the folder a release is staged in and replaces.
   for (const list of [ids, expected]) {
     const bad = list.filter((id, i) => typeof id !== 'string' || !PACK_ID_RE.test(id) || list.indexOf(id) !== i);
-    if (bad.length) throw new Error(`The bundled theme IDs ${bad.map((id) => JSON.stringify(id)).join(', ')} are not valid pack IDs, or are listed twice.`);
+    if (bad.length)
+      throw new Error(
+        `The bundled theme IDs ${bad.map((id) => JSON.stringify(id)).join(', ')} are not valid pack IDs, or are listed twice.`
+      );
   }
   if ([...ids].sort().join() !== [...expected].sort().join())
-    throw new Error(`builder-themes bundles ${ids.join(', ') || 'nothing'}; this repository locks ${expected.join(', ')}. Declare each bundled theme in BUNDLED_PACKS (src/catalogue/pack.ts), and build from a builder-themes commit whose BUNDLED_THEMES lists exactly those.`);
+    throw new Error(
+      `builder-themes bundles ${ids.join(', ') || 'nothing'}; this repository locks ${expected.join(', ')}. Declare each bundled theme in BUNDLED_PACKS (src/catalogue/pack.ts), and build from a builder-themes commit whose BUNDLED_THEMES lists exactly those.`
+    );
   // The releases committed before this refresh (in the working tree, or in git though taken out of it): their records
   // must be in the lock, or nothing proves what was checked.
   const committedRelease = (path: string) => {
@@ -348,7 +417,11 @@ export async function refreshReleases(
       return false;
     }
   };
-  const shipped = new Set(releases.filter((r) => existsSync(join(root, r.dir, r.id, PACK_MANIFEST)) || committedRelease(`${r.dir}/${r.id}/${PACK_MANIFEST}`)).map((r) => r.id));
+  const shipped = new Set(
+    releases
+      .filter((r) => existsSync(join(root, r.dir, r.id, PACK_MANIFEST)) || committedRelease(`${r.dir}/${r.id}/${PACK_MANIFEST}`))
+      .map((r) => r.id)
+  );
   const staged: Array<StagedRelease & { dir: string; staticHtml: Record<string, StaticHtmlRow> }> = [];
   let changed: string[] = [];
   // Staging left by an earlier run that stopped (whose process ID this one now has) is not this run's.
@@ -356,7 +429,10 @@ export async function refreshReleases(
   try {
     for (const r of releases) {
       const authored = themes.find((t) => t.id === r.id)!;
-      if (Boolean(authored.devOnly) !== r.devOnly) throw new Error(`builder-themes' ${r.id} ${r.devOnly ? 'must' : 'must not'} be a development fixture, as BUNDLED_PACKS declares it.`);
+      if (Boolean(authored.devOnly) !== r.devOnly)
+        throw new Error(
+          `builder-themes' ${r.id} ${r.devOnly ? 'must' : 'must not'} be a development fixture, as BUNDLED_PACKS declares it.`
+        );
       const dir = join(root, r.dir);
       const s = await stage(authored, dir);
       const entry = { ...s, dir, staticHtml: {} as Record<string, StaticHtmlRow> };
@@ -373,9 +449,13 @@ export async function refreshReleases(
       RELEASE_FOLDERS.map((folder) => ({ dir: join(root, folder, STAGING), source: 'bundled' as const })),
       releases.map((r) => r.id)
     );
-    if (together.refused.length) throw new Error(`The bundled releases do not load together: ${together.refused.map((f) => `${f.packId ?? f.dir}: ${f.reason}`).join(' ')}`);
+    if (together.refused.length)
+      throw new Error(
+        `The bundled releases do not load together: ${together.refused.map((f) => `${f.packId ?? f.dir}: ${f.reason}`).join(' ')}`
+      );
     const loadedIds = together.packs.map((p) => p.pack.id);
-    if (loadedIds.join() !== expected.join()) throw new Error(`The bundled releases load together as ${loadedIds.join(', ') || 'nothing'}, not as ${expected.join(', ')}.`);
+    if (loadedIds.join() !== expected.join())
+      throw new Error(`The bundled releases load together as ${loadedIds.join(', ') || 'nothing'}, not as ${expected.join(', ')}.`);
     // Checked code that changed is looked at again before it counts: each changed component must be accepted by name.
     changed = changedStaticHtml(previousLock(root), Object.fromEntries(staged.map((s) => [s.pack.id, s.staticHtml])), shipped);
     const unaccepted = changed.filter((id) => !acceptedStaticHtml.has(id));
@@ -441,7 +521,11 @@ const isCheckout = (dir: string) => existsSync(join(dir, 'themes', 'bundled.ts')
 /** The first worktree git lists for this checkout, its main one; null outside git. */
 function mainWorktree(root: string): string | null {
   try {
-    const out = execFileSync('git', ['worktree', 'list', '--porcelain', '-z'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync('git', ['worktree', 'list', '--porcelain', '-z'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
     const first = out.split('\0').find((l) => l.startsWith('worktree '));
     return first ? first.slice('worktree '.length) : null;
   } catch {
@@ -458,11 +542,15 @@ export function findCheckout(root: string, env: NodeJS.ProcessEnv = process.env)
   const named = env[CHECKOUT_ENV]?.trim();
   if (named) {
     const dir = isAbsolute(named) ? named : resolve(root, named);
-    if (!isCheckout(dir)) throw new Error(`${CHECKOUT_ENV} names ${dir}, which is not a builder-themes checkout (it has no themes/bundled.ts).`);
+    if (!isCheckout(dir))
+      throw new Error(`${CHECKOUT_ENV} names ${dir}, which is not a builder-themes checkout (it has no themes/bundled.ts).`);
     return dir;
   }
   const main = mainWorktree(root);
-  for (const dir of ['builder-themes', 'BuilderThemes'].flatMap((name) => [join(root, '..', name), ...(main ? [join(dirname(main), name)] : [])])) {
+  for (const dir of ['builder-themes', 'BuilderThemes'].flatMap((name) => [
+    join(root, '..', name),
+    ...(main ? [join(dirname(main), name)] : [])
+  ])) {
     if (isCheckout(dir)) return resolve(dir);
   }
   return null;

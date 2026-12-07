@@ -12,7 +12,34 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { afterSend, afterSendMessage, attachableRef, attachImage, attachImages, isDroppedDocument, isDroppedFont, chatStatePatch, droppedImagesNote, isFileDrag, lastSentText, pastedImageFiles, cleanDrafts, cleanImages, draftFor, imagesFor, moveDraft, moveImages, restorePlan, unsentDrafts, withDraft, withImages, cleanGrants, type PastedData, type ChatDrafts, type ChatImages } from '../../src/renderer/src/lib/chatDrafts';
+import {
+  afterSend,
+  afterSendMessage,
+  attachableRef,
+  attachImage,
+  attachImages,
+  isDroppedDocument,
+  isDroppedFont,
+  chatStatePatch,
+  droppedImagesNote,
+  isFileDrag,
+  lastSentText,
+  pastedImageFiles,
+  cleanDrafts,
+  cleanImages,
+  draftFor,
+  imagesFor,
+  moveDraft,
+  moveImages,
+  restorePlan,
+  unsentDrafts,
+  withDraft,
+  withImages,
+  cleanGrants,
+  type PastedData,
+  type ChatDrafts,
+  type ChatImages
+} from '../../src/renderer/src/lib/chatDrafts';
 
 describe('drafts per conversation', () => {
   it('a new conversation starts empty, and returning to the first restores its draft', () => {
@@ -56,7 +83,12 @@ describe('drafts per conversation', () => {
   it('offers drafts of new conversations that were left unsent, and moves one into the conversation that resumes it', () => {
     const drafts = { c_saved: 'Saved thread draft', c_left: 'Rewrite the hero', c_open: 'Typing here', c_blank: '  ' };
     expect(unsentDrafts(drafts, ['c_saved'], 'c_open')).toEqual([{ id: 'c_left', text: 'Rewrite the hero' }]);
-    expect(moveDraft(drafts, 'c_left', 'c_resumed')).toEqual({ c_saved: 'Saved thread draft', c_open: 'Typing here', c_blank: '  ', c_resumed: 'Rewrite the hero' });
+    expect(moveDraft(drafts, 'c_left', 'c_resumed')).toEqual({
+      c_saved: 'Saved thread draft',
+      c_open: 'Typing here',
+      c_blank: '  ',
+      c_resumed: 'Rewrite the hero'
+    });
     expect(moveDraft(drafts, 'c_missing', 'c_resumed')).toBe(drafts);
     expect(moveDraft(drafts, 'c_left', 'c_left')).toBe(drafts);
   });
@@ -88,8 +120,14 @@ describe('saving the composer state', () => {
   it('saves edits and conversation switches to the project they happened in', () => {
     const drafts = { c_a: 'Hi' };
     expect(chatStatePatch(st('/a#1', {}, 'c_a'), st('/a#1', drafts, 'c_a'))).toEqual({ key: '/a#1', patch: { chatDrafts: drafts } });
-    expect(chatStatePatch(st('/a#1', drafts, 'c_a'), st('/a#1', drafts, 'c_b'))).toEqual({ key: '/a#1', patch: { chatConversation: 'c_b' } });
-    expect(chatStatePatch(st('/a#1', {}, 'c_a'), st('/a#1', drafts, 'c_b'))).toEqual({ key: '/a#1', patch: { chatDrafts: drafts, chatConversation: 'c_b' } });
+    expect(chatStatePatch(st('/a#1', drafts, 'c_a'), st('/a#1', drafts, 'c_b'))).toEqual({
+      key: '/a#1',
+      patch: { chatConversation: 'c_b' }
+    });
+    expect(chatStatePatch(st('/a#1', {}, 'c_a'), st('/a#1', drafts, 'c_b'))).toEqual({
+      key: '/a#1',
+      patch: { chatDrafts: drafts, chatConversation: 'c_b' }
+    });
     expect(chatStatePatch(st('/a#1', drafts, 'c_a'), st('/a#1', drafts, 'c_a'))).toBeNull();
     // No conversation shown (yet) is not a switch to remember.
     expect(chatStatePatch(st('/a#1', drafts, 'c_a'), st('/a#1', drafts, null))).toBeNull();
@@ -121,7 +159,10 @@ describe('saving the composer state', () => {
     expect(chatStatePatch(st('/kloof#1', {}, 'c_k'), st('/kloof#3', kloof, null))).toBeNull();
     // 灯台's conversation arriving is a switch within 灯台.
     const lighthouse: ChatDrafts = {};
-    expect(chatStatePatch(st('/lighthouse#2', lighthouse, null), st('/lighthouse#2', lighthouse, 'c_l'))).toEqual({ key: '/lighthouse#2', patch: { chatConversation: 'c_l' } });
+    expect(chatStatePatch(st('/lighthouse#2', lighthouse, null), st('/lighthouse#2', lighthouse, 'c_l'))).toEqual({
+      key: '/lighthouse#2',
+      patch: { chatConversation: 'c_l' }
+    });
   });
 });
 
@@ -130,7 +171,14 @@ class GatedAdapter implements AgentModelAdapter {
   release!: () => void;
   private gate = new Promise<void>((r) => (this.release = r));
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 };
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    };
   }
   async *streamTurn(): AsyncIterable<ModelEvent> {
     await this.gate;
@@ -143,7 +191,7 @@ class GatedAdapter implements AgentModelAdapter {
  * count of short sleeps: a run, and the save after it, take as long as a loaded runner makes them.
  */
 async function until(ok: () => boolean, ms = 20_000) {
-  for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+  for (const end = Date.now() + ms; !ok() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
   expect(ok()).toBe(true);
 }
 
@@ -169,7 +217,13 @@ async function setup() {
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: () => undefined
   });
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const chatDir = join(dir, '.siteorigin', 'sessions', 'chat');
   // Finished, and its transcript written (that happens just after the assistant counts as idle).
   const settle = async () => {
@@ -178,7 +232,9 @@ async function setup() {
     expect(orch.busy).toBe(false);
     const file = join(chatDir, `${orch.conversation!.id}.json`);
     const sent = orch.conversation!.messages.filter((m) => m.role === 'user').length;
-    const saved = () => existsSync(file) && (JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').length === sent;
+    const saved = () =>
+      existsSync(file) &&
+      (JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').length === sent;
     await until(saved);
     expect(saved()).toBe(true);
   };
@@ -213,7 +269,10 @@ describe('conversations in the assistant', () => {
     const open = orch.conversation!;
     // The file still holds the first turn only, as while the finished request is being written.
     writeFileSync(join(chatDir, `${open.id}.json`), JSON.stringify({ ...open, messages: open.messages.slice(0, 2) }));
-    expect((await orch.openConversation(open.id)).messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual(['First request', 'Second request']);
+    expect((await orch.openConversation(open.id)).messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual([
+      'First request',
+      'Second request'
+    ]);
     await settle();
   });
 
@@ -262,7 +321,11 @@ describe('conversations in the assistant', () => {
     await until(() => existsSync(file));
     // The run's messages were saved to its own conversation, and the earlier one kept its own.
     expect((JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.map((m) => m.role)).toEqual(['user', 'assistant']);
-    expect((JSON.parse(readFileSync(join(chatDir, `${earlier}.json`), 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual(['Earlier request']);
+    expect(
+      (JSON.parse(readFileSync(join(chatDir, `${earlier}.json`), 'utf8')) as Conversation).messages
+        .filter((m) => m.role === 'user')
+        .map((m) => m.text)
+    ).toEqual(['Earlier request']);
     // The next message goes on in the thread it was returned to.
     expect(orch.conversation).toBe(running);
   });
@@ -294,7 +357,9 @@ describe('conversations in the assistant', () => {
     await until(() => !orch.busy);
     const file = join(chatDir, `${running.id}.json`);
     await until(() => existsSync(file));
-    expect((JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual(['Running request']);
+    expect((JSON.parse(readFileSync(file, 'utf8')) as Conversation).messages.filter((m) => m.role === 'user').map((m) => m.text)).toEqual([
+      'Running request'
+    ]);
     expect((await orch.readConversation(earlier)).run).toBeNull();
   });
 
@@ -340,7 +405,11 @@ describe('conversations in the assistant', () => {
       expect(existsSync(join(chatDir, `${asking.id}.json`))).toBe(false);
       // Still listed, read and opened as it is in memory, its answer in it.
       expect((await orch.loadConversations()).list.map((c) => c.id)).toContain(asking.id);
-      expect((await orch.readConversation(asking.id)).conversation.messages.at(-1)).toMatchObject({ role: 'assistant', text: 'Done.', result: { status: 'no-changes' } });
+      expect((await orch.readConversation(asking.id)).conversation.messages.at(-1)).toMatchObject({
+        role: 'assistant',
+        text: 'Done.',
+        result: { status: 'no-changes' }
+      });
       const back = await orch.openConversation(asking.id);
       expect(back).toBe(asking);
       expect(back.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
@@ -376,7 +445,10 @@ describe('conversations in the assistant', () => {
 
   it('a rename that waited its turn while a request started in another thread still writes the unsaved thread whole', async () => {
     const { orch, ctx, adapter, chatDir } = await setup();
-    const o = orch as unknown as { writeConversation: (...a: unknown[]) => Promise<void>; queueFileChange: (c: () => Promise<unknown>) => Promise<unknown> };
+    const o = orch as unknown as {
+      writeConversation: (...a: unknown[]) => Promise<void>;
+      queueFileChange: (c: () => Promise<unknown>) => Promise<unknown>;
+    };
     const real = o.writeConversation.bind(orch);
     let fail = true;
     o.writeConversation = async (...a: unknown[]) => {
@@ -529,15 +601,26 @@ describe('images attached to an unsent message (#12)', () => {
   it('takes the sent images out of the message, and clears its text only while it is what was sent', () => {
     const drafts: ChatDrafts = { c_one: 'Use this photo', c_two: 'Other' };
     const images: ChatImages = { c_one: ['a_hodln13r'], c_two: ['a_yca1j3rh'] };
-    expect(afterSendMessage(drafts, images, 'c_one', 'Use this photo', ['a_hodln13r'])).toEqual({ drafts: { c_two: 'Other' }, images: { c_two: ['a_yca1j3rh'] } });
+    expect(afterSendMessage(drafts, images, 'c_one', 'Use this photo', ['a_hodln13r'])).toEqual({
+      drafts: { c_two: 'Other' },
+      images: { c_two: ['a_yca1j3rh'] }
+    });
     // A new request typed while this one started stays, without the image that already went.
-    expect(afterSendMessage({ ...drafts, c_one: 'Now the footer' }, images, 'c_one', 'Use this photo', ['a_hodln13r'])).toEqual({ drafts: { ...drafts, c_one: 'Now the footer' }, images: { c_two: ['a_yca1j3rh'] } });
+    expect(afterSendMessage({ ...drafts, c_one: 'Now the footer' }, images, 'c_one', 'Use this photo', ['a_hodln13r'])).toEqual({
+      drafts: { ...drafts, c_one: 'Now the footer' },
+      images: { c_two: ['a_yca1j3rh'] }
+    });
     // An image attached meanwhile stays for the next message; the sent one and the sent text go.
-    expect(afterSendMessage(drafts, { ...images, c_one: ['a_hodln13r', 'a_yca1j3rh'] }, 'c_one', 'Use this photo', ['a_hodln13r'])).toEqual({ drafts: { c_two: 'Other' }, images: { c_one: ['a_yca1j3rh'], c_two: ['a_yca1j3rh'] } });
+    expect(afterSendMessage(drafts, { ...images, c_one: ['a_hodln13r', 'a_yca1j3rh'] }, 'c_one', 'Use this photo', ['a_hodln13r'])).toEqual(
+      { drafts: { c_two: 'Other' }, images: { c_one: ['a_yca1j3rh'], c_two: ['a_yca1j3rh'] } }
+    );
     // Every image that went is taken out, wherever it sits now.
     expect(afterSendMessage({}, { c_one: ['a_2', 'a_new', 'a_1'] }, 'c_one', '', ['a_1', 'a_2']).images).toEqual({ c_one: ['a_new'] });
     // One image swapped for another meanwhile: the new one stays.
-    expect(afterSendMessage(drafts, { ...images, c_one: ['a_kitchen1'] }, 'c_one', 'Use this photo', ['a_hodln13r']).images).toEqual({ c_one: ['a_kitchen1'], c_two: ['a_yca1j3rh'] });
+    expect(afterSendMessage(drafts, { ...images, c_one: ['a_kitchen1'] }, 'c_one', 'Use this photo', ['a_hodln13r']).images).toEqual({
+      c_one: ['a_kitchen1'],
+      c_two: ['a_yca1j3rh']
+    });
     // A message sent without images clears its text as before, and leaves the images alone.
     const plain = afterSendMessage({ c_one: 'Hi' }, { c_two: ['a_1'] }, 'c_one', 'Hi', []);
     expect(plain).toEqual({ drafts: {}, images: { c_two: ['a_1'] } });
@@ -559,13 +642,24 @@ describe('images attached to an unsent message (#12)', () => {
   });
 
   it('saves with the drafts, and reads back only clean lists', () => {
-    expect(cleanImages({ c_one: ['a_1', 'a_1', 7, '', 'a_2', 'a_3', 'a_4', 'a_5'], c_two: ['a_9'], 'not-a-conversation': ['a_1'], c_three: 'a_1', c_four: [] })).toEqual({ c_one: ['a_1', 'a_2', 'a_3', 'a_4'], c_two: ['a_9'] });
+    expect(
+      cleanImages({
+        c_one: ['a_1', 'a_1', 7, '', 'a_2', 'a_3', 'a_4', 'a_5'],
+        c_two: ['a_9'],
+        'not-a-conversation': ['a_1'],
+        c_three: 'a_1',
+        c_four: []
+      })
+    ).toEqual({ c_one: ['a_1', 'a_2', 'a_3', 'a_4'], c_two: ['a_9'] });
     expect(cleanImages(null)).toEqual({});
     expect(cleanImages(['a_1'])).toEqual({});
     const prev = { key: 'k1', drafts: {}, images: {}, conversationId: 'c_one' };
     expect(chatStatePatch(prev, { ...prev, images: { c_one: ['a_1'] } })).toEqual({ key: 'k1', patch: { chatImages: { c_one: ['a_1'] } } });
     // Taking the last image out is saved too.
-    expect(chatStatePatch({ ...prev, images: { c_one: ['a_1'] } }, { ...prev, images: {} })).toEqual({ key: 'k1', patch: { chatImages: {} } });
+    expect(chatStatePatch({ ...prev, images: { c_one: ['a_1'] } }, { ...prev, images: {} })).toEqual({
+      key: 'k1',
+      patch: { chatImages: {} }
+    });
     // Another opening, or no change, saves nothing.
     expect(chatStatePatch(prev, { ...prev, key: 'k2', images: { c_one: ['a_1'] } })).toBeNull();
     expect(chatStatePatch(prev, prev)).toBeNull();
@@ -578,7 +672,9 @@ describe('image files dropped on the composer (#679)', () => {
     const r = attachImages(images, 'c_home', ['a_ana', 'a_kiln', 'a_bo', 'a_ana', 'a_cy', 'a_di']);
     expect(imagesFor(r.images, 'c_home')).toEqual(['a_kiln', 'a_ana', 'a_bo', 'a_cy']);
     expect(r).toMatchObject({ added: ['a_ana', 'a_bo', 'a_cy'], already: 1, full: 1 });
-    expect(droppedImagesNote({ added: r.added.length, already: r.already, full: r.full })).toBe('Attached 3 images to your message. They are in Assets too. 1 image is already in your message. 1 image is in Assets but not in your message: a message carries at most 4 images.');
+    expect(droppedImagesNote({ added: r.added.length, already: r.already, full: r.full })).toBe(
+      'Attached 3 images to your message. They are in Assets too. 1 image is already in your message. 1 image is in Assets but not in your message: a message carries at most 4 images.'
+    );
     // Another conversation's draft is never touched, and nothing to attach changes nothing.
     images = r.images;
     const other = attachImages(images, 'c_other', ['a_ana']).images;
@@ -589,27 +685,60 @@ describe('image files dropped on the composer (#679)', () => {
   });
 
   it('imports a dropped PDF, Office file or ZIP as a document, and nothing else (#1924)', () => {
-    for (const ext of ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'zip']) expect(isDroppedDocument(`/Users/me/Downloads/Price list.${ext}`), ext).toBe(true);
+    for (const ext of ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'zip'])
+      expect(isDroppedDocument(`/Users/me/Downloads/Price list.${ext}`), ext).toBe(true);
     expect(isDroppedDocument('C:\\Users\\me\\GUIDE.PDF')).toBe(true);
     // Text files are documents in Assets, but a drop of one is not taken for one; pictures and fonts are not documents.
-    for (const name of ['notes.txt', 'prices.csv', 'photo.png', 'IMG_4821.HEIC', 'brand.ttf', 'archive.pdf.exe', 'pdf']) expect(isDroppedDocument(`/tmp/${name}`), name).toBe(false);
+    for (const name of ['notes.txt', 'prices.csv', 'photo.png', 'IMG_4821.HEIC', 'brand.ttf', 'archive.pdf.exe', 'pdf'])
+      expect(isDroppedDocument(`/tmp/${name}`), name).toBe(false);
   });
 
   it('takes a dropped .woff2, .woff, .ttf or .otf for a font, whatever its case (#2021)', () => {
     for (const ext of ['woff2', 'woff', 'ttf', 'otf', 'OTF']) expect(isDroppedFont(`/Users/me/Fonts/Brand Sans.${ext}`), ext).toBe(true);
-    for (const name of ['photo.png', 'guide.pdf', 'notes.txt', 'font.ttf.exe', 'woff2']) expect(isDroppedFont(`/tmp/${name}`), name).toBe(false);
+    for (const name of ['photo.png', 'guide.pdf', 'notes.txt', 'font.ttf.exe', 'woff2'])
+      expect(isDroppedFont(`/tmp/${name}`), name).toBe(false);
   });
 
   it('names a library image, document or font file as a message attaches it (#1924, #2021)', () => {
     const record = { file: 'static/assets/x', bytes: 1, hash: 'h', createdAt: '2026-01-01T00:00:00Z' };
-    expect(attachableRef({ ...record, id: 'a_pic', name: ' Hero ', mime: 'image/jpeg', kind: 'image' })).toEqual({ assetId: 'a_pic', name: 'Hero' });
-    expect(attachableRef({ ...record, id: 'a_doc', name: 'Guide', mime: 'application/pdf', kind: 'document', originalName: 'Guide 2026.pdf' })).toEqual({ assetId: 'a_doc', name: 'Guide', kind: 'document', format: 'PDF' });
-    expect(attachableRef({ ...record, id: 'a_xls', name: '', mime: 'application/octet-stream', kind: 'document', file: 'static/assets/prices.xlsx' })).toEqual({ assetId: 'a_xls', name: 'Untitled document', kind: 'document', format: 'Excel spreadsheet' });
-    expect(attachableRef({ ...record, id: 'a_font', name: 'Brand', mime: 'font/woff2', kind: 'font', font: { family: 'Brand Sans', weight: '700', style: 'normal' } })).toEqual({ assetId: 'a_font', name: 'Brand', kind: 'font', format: 'Brand Sans' });
-    expect(attachableRef({ ...record, id: 'a_font2', name: '', mime: 'font/woff2', kind: 'font' })).toEqual({ assetId: 'a_font2', name: 'Untitled font', kind: 'font', format: undefined });
+    expect(attachableRef({ ...record, id: 'a_pic', name: ' Hero ', mime: 'image/jpeg', kind: 'image' })).toEqual({
+      assetId: 'a_pic',
+      name: 'Hero'
+    });
+    expect(
+      attachableRef({ ...record, id: 'a_doc', name: 'Guide', mime: 'application/pdf', kind: 'document', originalName: 'Guide 2026.pdf' })
+    ).toEqual({ assetId: 'a_doc', name: 'Guide', kind: 'document', format: 'PDF' });
+    expect(
+      attachableRef({
+        ...record,
+        id: 'a_xls',
+        name: '',
+        mime: 'application/octet-stream',
+        kind: 'document',
+        file: 'static/assets/prices.xlsx'
+      })
+    ).toEqual({ assetId: 'a_xls', name: 'Untitled document', kind: 'document', format: 'Excel spreadsheet' });
+    expect(
+      attachableRef({
+        ...record,
+        id: 'a_font',
+        name: 'Brand',
+        mime: 'font/woff2',
+        kind: 'font',
+        font: { family: 'Brand Sans', weight: '700', style: 'normal' }
+      })
+    ).toEqual({ assetId: 'a_font', name: 'Brand', kind: 'font', format: 'Brand Sans' });
+    expect(attachableRef({ ...record, id: 'a_font2', name: '', mime: 'font/woff2', kind: 'font' })).toEqual({
+      assetId: 'a_font2',
+      name: 'Untitled font',
+      kind: 'font',
+      format: undefined
+    });
     expect(attachableRef(undefined)).toBeNull();
     // Dropped files with a document among them are files, not images.
-    expect(droppedImagesNote({ added: 2, already: 0, full: 1 }, 'file')).toBe('Attached 2 files to your message. They are in Assets too. 1 file is in Assets but not in your message: a message carries at most 4 images, documents and fonts.');
+    expect(droppedImagesNote({ added: 2, already: 0, full: 1 }, 'file')).toBe(
+      'Attached 2 files to your message. They are in Assets too. 1 file is in Assets but not in your message: a message carries at most 4 images, documents and fonts.'
+    );
   });
 
   it('takes only a drag of files from the desktop', () => {
@@ -663,7 +792,16 @@ describe('images pasted into the composer (#1410)', () => {
     expect(pastedImageFiles(clip({ files: [shot, file('notes.txt', 'text/plain')] }))).toEqual([shot]);
     // The same picture listed as an item too is taken once.
     expect(pastedImageFiles(clip({ files: [shot], items: [{ kind: 'file', type: 'image/png', file: shot }] }))).toEqual([shot]);
-    expect(pastedImageFiles(clip({ items: [{ kind: 'string', type: 'text/html' }, { kind: 'file', type: 'image/jpeg', file: shot }] }))).toEqual([shot]);
+    expect(
+      pastedImageFiles(
+        clip({
+          items: [
+            { kind: 'string', type: 'text/html' },
+            { kind: 'file', type: 'image/jpeg', file: shot }
+          ]
+        })
+      )
+    ).toEqual([shot]);
   });
 
   it('leaves text to paste as text, even with a picture of it beside', () => {

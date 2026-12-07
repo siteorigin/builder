@@ -59,8 +59,23 @@ const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 await apply(
   [
-    { type: 'collection.create', collectionId: 'projects', kind: 'structured', singularName: 'Project', route: '/work/', pages: { detail: true, archive: true }, fields: { client: { type: 'string', label: 'Client' } } },
-    { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'The Old Mill', draft: false, values: { client: 'Hart Family' } },
+    {
+      type: 'collection.create',
+      collectionId: 'projects',
+      kind: 'structured',
+      singularName: 'Project',
+      route: '/work/',
+      pages: { detail: true, archive: true },
+      fields: { client: { type: 'string', label: 'Client' } }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'projects',
+      entryId: 'en_mill',
+      title: 'The Old Mill',
+      draft: false,
+      values: { client: 'Hart Family' }
+    },
     {
       type: 'collection.create',
       collectionId: 'team',
@@ -73,17 +88,56 @@ await apply(
         role: { type: 'string', label: 'Role', description: 'Their job title, as it appears on business cards.' },
         bio: { type: 'string', label: 'Short biography', multiline: true },
         years: { type: 'number', label: 'Years with the studio', min: 0, max: 60 },
-        office: { type: 'enum', label: 'Office', options: [{ value: 'london', label: 'London' }, { value: 'leeds', label: 'Leeds' }, { value: 'bristol', label: 'Bristol' }], default: 'london' },
+        office: {
+          type: 'enum',
+          label: 'Office',
+          options: [
+            { value: 'london', label: 'London' },
+            { value: 'leeds', label: 'Leeds' },
+            { value: 'bristol', label: 'Bristol' }
+          ],
+          default: 'london'
+        },
         senior: { type: 'boolean', label: 'Senior' },
         lead: { type: 'reference', label: 'Lead on', collection: 'projects' }
       }
     },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect', years: 12, senior: true } },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_okafor', title: 'Ben Okafor', draft: false, values: { role: 'Engineer', years: 4 } },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_patel', title: 'Dev Patel', draft: false, values: { role: 'Architect', years: 7 } },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_ruiz',
+      title: 'Ana Ruiz',
+      draft: false,
+      values: { role: 'Architect', years: 12, senior: true }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_okafor',
+      title: 'Ben Okafor',
+      draft: false,
+      values: { role: 'Engineer', years: 4 }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_patel',
+      title: 'Dev Patel',
+      draft: false,
+      values: { role: 'Architect', years: 7 }
+    },
     { type: 'collection.create', collectionId: 'posts' },
     // Only an empty collection can be connected to a source.
-    { type: 'collection.create', collectionId: 'staff', name: 'Staff directory', kind: 'structured', singularName: 'Person', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role' }, office: { type: 'string', label: 'Office' } } }
+    {
+      type: 'collection.create',
+      collectionId: 'staff',
+      name: 'Staff directory',
+      kind: 'structured',
+      singularName: 'Person',
+      hasBody: false,
+      pages: { detail: false, archive: false },
+      fields: { role: { type: 'string', label: 'Role' }, office: { type: 'string', label: 'Office' } }
+    }
   ],
   'Collections for the capture'
 );
@@ -98,7 +152,20 @@ await apply(
       owner: home,
       nodeId: gridId,
       prop: 'people',
-      source: { query: { collectionId: 'team', where: [{ field: 'field.role', op: 'eq', value: 'Architect' }, { field: 'field.years', op: 'gte', value: 5 }, { field: 'field.senior', op: 'eq', value: true }, { field: 'field.office', op: 'in', value: ['london', 'leeds'] }], sort: [{ field: 'title', direction: 'desc' }], limit: 6 }, fields: { name: 'title', role: 'field.role', bio: 'field.bio' } }
+      source: {
+        query: {
+          collectionId: 'team',
+          where: [
+            { field: 'field.role', op: 'eq', value: 'Architect' },
+            { field: 'field.years', op: 'gte', value: 5 },
+            { field: 'field.senior', op: 'eq', value: true },
+            { field: 'field.office', op: 'in', value: ['london', 'leeds'] }
+          ],
+          sort: [{ field: 'title', direction: 'desc' }],
+          limit: 6
+        },
+        fields: { name: 'title', role: 'field.role', bio: 'field.bio' }
+      }
     }
   ],
   'Team grid from Team'
@@ -111,7 +178,12 @@ async function clip(sel, margin = 24) {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - margin));
   const y = Math.max(0, Math.floor(box.y - margin));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + margin * 2)), height: Math.min(size.height - y, Math.ceil(box.height + margin * 2)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + margin * 2)),
+    height: Math.min(size.height - y, Math.ceil(box.height + margin * 2))
+  };
 }
 
 /** Capture `within` (the dialog by default) in each theme; `check` must be visible inside it at the moment of capture. */
@@ -125,8 +197,22 @@ async function shot(state, check, { themes = BOTH, within = '.modal' } = {}) {
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await win.mouse.move(4, 4);
     await pause(300);
-    if (!(await box.locator(check).first().isVisible().catch(() => false))) await win.screenshot({ path: join(OUT, `FAILED-${state}.png`) });
-    if (!(await box.locator(check).first().isVisible().catch(() => false))) throw new Error(`"${state}" (${theme}): "${check}" is not on screen; refusing to write`);
+    if (
+      !(await box
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      await win.screenshot({ path: join(OUT, `FAILED-${state}.png`) });
+    if (
+      !(await box
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      throw new Error(`"${state}" (${theme}): "${check}" is not on screen; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await clip(within) });
     written.push(path);
@@ -136,7 +222,11 @@ async function shot(state, check, { themes = BOTH, within = '.modal' } = {}) {
 }
 const body = () => win.locator('.modal .modal-body').last();
 const scrollBody = (to) => body().evaluate((el, to) => (el.scrollTop = to === 'end' ? el.scrollHeight : to), to);
-const scrollTo = (sel) => body().locator(sel).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+const scrollTo = (sel) =>
+  body()
+    .locator(sel)
+    .first()
+    .evaluate((el) => el.scrollIntoView({ block: 'start' }));
 const dismiss = async () => {
   await win.keyboard.press('Escape');
   await pause(250);
@@ -174,7 +264,10 @@ await pause(300);
 await scrollBody('end');
 await shot('schema-new-field', 'text=Groupings');
 // The collection changed while the dialog was open: Save is refused in the dialog, which offers to show it as it is now.
-await apply([{ type: 'entry.create', collectionId: 'team', entryId: 'en_leemia', title: 'Mia Lee', draft: false, values: { role: 'Designer' } }], 'An entry added meanwhile');
+await apply(
+  [{ type: 'entry.create', collectionId: 'team', entryId: 'en_leemia', title: 'Mia Lee', draft: false, values: { role: 'Designer' } }],
+  'An entry added meanwhile'
+);
 await win.locator('[data-testid="schema-save"]').click();
 await pause(300);
 await shot('schema-error', '[role="alert"]', { themes: LIGHT });
@@ -192,19 +285,28 @@ await pause(300);
 await shot('source-new', '[data-testid="source-test"]');
 const dialog = () => win.locator('.modal').last();
 await dialog().getByLabel('Address', { exact: true }).fill(`${API}/team`);
-if (!(await dialog().getByLabel('Headers 1 name').count())) await dialog().getByRole('button', { name: /^Add a header|^Add$/ }).first().click();
+if (!(await dialog().getByLabel('Headers 1 name').count()))
+  await dialog()
+    .getByRole('button', { name: /^Add a header|^Add$/ })
+    .first()
+    .click();
 await dialog().getByLabel('Headers 1 name').fill('Authorization');
 await dialog().getByLabel('Headers 1 value').fill('Bearer ${secret:api-token}');
 await dialog().getByLabel('Where the records are in a reply').fill('data.items');
 await pause(300);
-await dialog().getByLabel('Value of the secret api-token').evaluate((el) => el.closest('.sd-secret').scrollIntoView({ block: 'center' }));
+await dialog()
+  .getByLabel('Value of the secret api-token')
+  .evaluate((el) => el.closest('.sd-secret').scrollIntoView({ block: 'center' }));
 await pause(200);
 await shot('source-filled', '.sd-secret .badge.amber');
 await dialog().getByLabel('Value of the secret api-token').fill('sk_live_capture');
 await dialog().getByRole('button', { name: 'Keep on this computer' }).click();
 await pause(600);
 // Where each detail is read from, for the records this API sends.
-for (const [label, path] of [['Title', 'name'], ['Role', 'role']]) {
+for (const [label, path] of [
+  ['Title', 'name'],
+  ['Role', 'role']
+]) {
   const input = dialog().getByLabel(label, { exact: true });
   if (await input.count()) await input.first().fill(path);
 }
@@ -217,9 +319,14 @@ await win.locator('[data-testid="source-test"]').click();
 await dialog().locator('[data-testid="source-status"] .field-error').waitFor({ timeout: 30000 });
 await pause(400);
 await shot('source-error', '[data-testid="source-status"] .field-error');
-await dialog().getByRole('radio', { name: /script/i }).click();
+await dialog()
+  .getByRole('radio', { name: /script/i })
+  .click();
 await pause(300);
-await body().locator('textarea').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+await body()
+  .locator('textarea')
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await pause(200);
 await shot('source-converter', 'textarea', { themes: LIGHT });
 await dialog().getByLabel('Kind of source').selectOption('sanity');
@@ -239,7 +346,10 @@ await openInspector(win);
 const panel = '#dock-panel-inspect';
 const listSource = win.locator(`${panel} [data-list-source="people"]`).first();
 await listSource.waitFor({ timeout: 15000 });
-await listSource.locator('.cq-map-row').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+await listSource
+  .locator('.cq-map-row')
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await pause(400);
 await shot('inspector-list-mapping', '[data-list-source="people"] .cq-map-row', { within: panel });
 await listSource.locator('.cq').evaluate((el) => {
@@ -251,7 +361,10 @@ await pause(300);
 await shot('inspector-list', '[data-list-source="people"]', { within: panel });
 await listSource.getByRole('radio', { name: 'Its own items' }).click();
 await pause(500);
-await win.locator(`${panel} [data-list-source="people"]`).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await win
+  .locator(`${panel} [data-list-source="people"]`)
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'start' }));
 await shot('inspector-list-own', '[data-list-source="people"]', { within: panel, themes: LIGHT });
 
 st = (await snapshot()).state;

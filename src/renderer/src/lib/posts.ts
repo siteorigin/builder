@@ -5,7 +5,17 @@
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
+import {
+  POSTS_COLLECTION_ID,
+  collectionHasBody,
+  collectionKind,
+  entryRoute,
+  hasDetailPages,
+  isSyncedCollection,
+  keptPublishedAddresses,
+  orderedEntries,
+  siteEntries
+} from '@shared/collections';
 import { newId } from '@shared/ids';
 import { listFieldRows } from '@shared/list-field';
 import { formatCalendarDate, isCalendarDate } from '@shared/dates';
@@ -96,7 +106,11 @@ export function postsCollection(state: ProjectState, wanted?: string | null): Co
  * render. The list's head, the toolbar, the Inspector, the composer and the writer all name this one, so the window
  * gives one answer to which collection is in front.
  */
-export function listedCollection(state: ProjectState, listed: string | null | undefined, post: PostRef | null | undefined): Collection | undefined {
+export function listedCollection(
+  state: ProjectState,
+  listed: string | null | undefined,
+  post: PostRef | null | undefined
+): Collection | undefined {
   const all = state.collections ?? {};
   return postsCollection(state, post && Object.hasOwn(all, post.collectionId) ? post.collectionId : listed);
 }
@@ -114,7 +128,12 @@ export function postAt(state: ProjectState, ref: PostRef | null | undefined): En
  * the sidebar shows. Null while neither is: the editor shows its page. The toolbar and the Inspector speak of the post
  * meanwhile, never of the page under the writer, so nothing changed there lands on that page.
  */
-export function postWorkspace(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): 'write' | 'preview' | null {
+export function postWorkspace(s: {
+  workspace: string | null;
+  postView: 'write' | 'preview';
+  mode: 'edit' | 'preview';
+  post: PostRef | null;
+}): 'write' | 'preview' | null {
   if (s.workspace === 'posts' && s.postView === 'write') return 'write';
   return s.postView === 'preview' && s.mode === 'preview' && s.post ? 'preview' : null;
 }
@@ -125,7 +144,10 @@ export function postWorkspace(s: { workspace: string | null; postView: 'write' |
  * ends once a mode is chosen, the post is previewed some other way or another opening starts, and once the writer is
  * left with Preview still on it is undone (Edit comes back), since no preview began.
  */
-export function waitingPreview(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; workspaceKey: string | undefined }, askedIn: string | undefined): 'waits' | 'ends' | 'undone' {
+export function waitingPreview(
+  s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; workspaceKey: string | undefined },
+  askedIn: string | undefined
+): 'waits' | 'ends' | 'undone' {
   if (s.workspaceKey !== askedIn || s.mode !== 'preview' || s.postView !== 'write') return 'ends';
   return s.workspace === 'posts' ? 'waits' : 'undone';
 }
@@ -136,11 +158,26 @@ export function waitingPreview(s: { workspace: string | null; postView: 'write' 
  * post is still on its way). That is another post, a page of the site, or an address that is neither (an old one, the
  * not-found page).
  */
-export type PostShown = { kind: 'post'; ref: PostRef | null; title: string; draft: boolean } | { kind: 'page'; pageId: string } | { kind: 'address'; path: string };
+export type PostShown =
+  | { kind: 'post'; ref: PostRef | null; title: string; draft: boolean }
+  | { kind: 'page'; pageId: string }
+  | { kind: 'address'; path: string };
 
-const named = (ref: PostRef, e: EntryDoc): PostShown => ({ kind: 'post', ref, title: typeof e.title === 'string' && e.title ? e.title : 'Untitled', draft: e.draft !== false });
+const named = (ref: PostRef, e: EntryDoc): PostShown => ({
+  kind: 'post',
+  ref,
+  title: typeof e.title === 'string' && e.title ? e.title : 'Untitled',
+  draft: e.draft !== false
+});
 
-export function postShown(state: ProjectState, workspace: 'write' | 'preview', post: PostRef | null, at: string | null, listed: string | null = null, index = false): PostShown {
+export function postShown(
+  state: ProjectState,
+  workspace: 'write' | 'preview',
+  post: PostRef | null,
+  at: string | null,
+  listed: string | null = null,
+  index = false
+): PostShown {
   if (workspace === 'preview' && at !== null) {
     // As the canvas resolves an address (lib/template-view viewAt): an entry's page first, then the site's pages.
     const same = (route: string) => route === at || route === `${at}/`;
@@ -156,7 +193,6 @@ export function postShown(state: ProjectState, workspace: 'write' | 'preview', p
   const collection = index ? undefined : listedCollection(state, listed, post);
   return { kind: 'post', ref: null, title: collection ? collection.settings.name : 'Content', draft: false };
 }
-
 
 /** Whether a post is filed under a term of a grouping. */
 export function filedUnder(e: EntryDoc, g: PostGrouping): boolean {
@@ -263,13 +299,20 @@ function valueWords(field: CollectionFieldSchema, v: unknown, collections: Recor
     case 'list': {
       // The words of each row's cells, as each cell's own kind is found (a row's cells it leaves out read their defaults).
       if (!field.fields || typeof field.fields !== 'object') return [];
-      return listFieldRows(field, v).flatMap((row) => Object.entries(field.fields).flatMap(([k, cell]) => (cell && typeof cell === 'object' && cell.type !== 'boolean' ? valueWords(cell, row[k], collections) : [])));
+      return listFieldRows(field, v).flatMap((row) =>
+        Object.entries(field.fields).flatMap(([k, cell]) =>
+          cell && typeof cell === 'object' && cell.type !== 'boolean' ? valueWords(cell, row[k], collections) : []
+        )
+      );
     }
     case 'reference': {
       // The entries it names, by their titles as they are now.
-      const target = typeof field.collection === 'string' && Object.hasOwn(collections, field.collection) ? collections[field.collection] : undefined;
+      const target =
+        typeof field.collection === 'string' && Object.hasOwn(collections, field.collection) ? collections[field.collection] : undefined;
       const ids = Array.isArray(v) ? v : [v];
-      return target ? ids.flatMap((id) => (typeof id === 'string' && Object.hasOwn(target.entries, id) ? str(target.entries[id]?.title) : [])) : [];
+      return target
+        ? ids.flatMap((id) => (typeof id === 'string' && Object.hasOwn(target.entries, id) ? str(target.entries[id]?.title) : []))
+        : [];
     }
     default:
       return [];
@@ -277,12 +320,18 @@ function valueWords(field: CollectionFieldSchema, v: unknown, collections: Recor
 }
 
 /** Where `q` (folded, not empty) is found in a post beyond its title, address, byline and excerpt: its text, its terms, then its field values. */
-function deepMatch(collection: Collection, e: EntryDoc, q: string, collections: Record<string, Collection>): { field: PostField; text: string; label?: string } | undefined {
+function deepMatch(
+  collection: Collection,
+  e: EntryDoc,
+  q: string,
+  collections: Record<string, Collection>
+): { field: PostField; text: string; label?: string } | undefined {
   if (Array.isArray(e.body)) {
     const text = around(richSearchable(e.body), q);
     if (text !== undefined) return { field: 'body', text };
   }
-  const taxonomies = collection.settings.taxonomies && typeof collection.settings.taxonomies === 'object' ? collection.settings.taxonomies : {};
+  const taxonomies =
+    collection.settings.taxonomies && typeof collection.settings.taxonomies === 'object' ? collection.settings.taxonomies : {};
   const terms = e.terms && typeof e.terms === 'object' ? e.terms : {};
   for (const [tax, t] of Object.entries(taxonomies)) {
     const ids: unknown = Object.hasOwn(terms, tax) ? terms[tax] : undefined;
@@ -321,12 +370,23 @@ export function postCounts(collection: Collection): Record<PostStatus, number> {
  * ignoring case and accents) and `filter`, in `sort`'s order. Ties keep the collection's own order, so rows never trade
  * places on their own. `collections` are the project's, for the titles of the entries a reference field names.
  */
-export function postRows(collection: Collection, query: string, sort: PostSort, filter: PostFilter = {}, collections: Record<string, Collection> = {}): PostRow[] {
+export function postRows(
+  collection: Collection,
+  query: string,
+  sort: PostSort,
+  filter: PostFilter = {},
+  collections: Record<string, Collection> = {}
+): PostRow[] {
   const q = words(query.trim());
   const ordered = orderedEntries(collection).filter((e) => !!e && typeof e === 'object' && kept(e, filter));
   const rank = new Map(ordered.map((e, i) => [e.id, i]));
   // The address as the writer shows it ("/blog/winter-hours/"), so a pasted address finds its post.
-  const fields = (e: EntryDoc): Record<(typeof POST_FIELDS)[number], unknown> => ({ title: e.title, route: entryRoute(collection, e) ?? e.slug, author: e.author, excerpt: e.excerpt });
+  const fields = (e: EntryDoc): Record<(typeof POST_FIELDS)[number], unknown> => ({
+    title: e.title,
+    route: entryRoute(collection, e) ?? e.slug,
+    author: e.author,
+    excerpt: e.excerpt
+  });
   const matchOf = (e: EntryDoc): { field: PostField; text: string; label?: string } | undefined => {
     const f = fields(e);
     const k = POST_FIELDS.find((k) => words(f[k]).includes(q));
@@ -380,13 +440,20 @@ export function postSummaries(state: ProjectState, collection: Collection, ids: 
   const { settings } = collection;
   const read =
     settings.cardFields === undefined
-      ? { ...collection, settings: { ...settings, fields: Object.fromEntries(Object.entries(settings.fields ?? {}).filter(([, f]) => f?.type !== 'reference')) } }
+      ? {
+          ...collection,
+          settings: {
+            ...settings,
+            fields: Object.fromEntries(Object.entries(settings.fields ?? {}).filter(([, f]) => f?.type !== 'reference'))
+          }
+        }
       : collection;
   for (const id of ids) {
     const entry = Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined;
     if (!entry || typeof entry !== 'object') continue;
     const facts = recordFacts(state, read, entry);
-    if (facts.length) out.set(id, { text: facts.map((f) => f.value).join(' · '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') });
+    if (facts.length)
+      out.set(id, { text: facts.map((f) => f.value).join(' · '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') });
   }
   return out;
 }
@@ -430,12 +497,23 @@ export function duplicatePostOps(state: ProjectState, ref: PostRef): { ops: Edit
     ...(e.excerpt ? { excerpt: e.excerpt } : {}),
     ...(e.featuredImage ? { featuredImage: e.featuredImage } : {}),
     // Its own words for the picture, never the library's suggestion, which the copy follows as the post does.
-    ...(e.featuredImage && typeof e.featuredImageAlt === 'string' && e.featuredImageAlt.trim() && e.featuredImageAlt.length <= TEXT_LIMITS.imageAlt ? { featuredImageAlt: e.featuredImageAlt } : {}),
+    ...(e.featuredImage &&
+    typeof e.featuredImageAlt === 'string' &&
+    e.featuredImageAlt.trim() &&
+    e.featuredImageAlt.length <= TEXT_LIMITS.imageAlt
+      ? { featuredImageAlt: e.featuredImageAlt }
+      : {}),
     ...(e.featuredImage && e.featuredImageDecorative === true ? { featuredImageDecorative: true } : {}),
     // Only what the copy can be made with: a description over the limit or an image gone from the library (written
     // by hand) would refuse the whole copy, so it starts without them.
-    ...(typeof seo.description === 'string' && seo.description.trim() && seo.description.length <= TEXT_LIMITS.pageDescription ? { description: seo.description } : {}),
-    ...(typeof seo.socialImage === 'string' && Object.hasOwn(state.assets.assets, seo.socialImage) && state.assets.assets[seo.socialImage].kind === 'image' ? { socialImage: seo.socialImage } : {}),
+    ...(typeof seo.description === 'string' && seo.description.trim() && seo.description.length <= TEXT_LIMITS.pageDescription
+      ? { description: seo.description }
+      : {}),
+    ...(typeof seo.socialImage === 'string' &&
+    Object.hasOwn(state.assets.assets, seo.socialImage) &&
+    state.assets.assets[seo.socialImage].kind === 'image'
+      ? { socialImage: seo.socialImage }
+      : {}),
     ...(seo.noindex === true ? { noindex: true } : {}),
     ...(seo.searchHidden === true ? { searchHidden: true } : {})
   };
@@ -476,8 +554,21 @@ export interface WebsiteUpdate {
 }
 export function websiteUpdate(site?: string | null): WebsiteUpdate {
   const schedule = 'A future date doesn’t schedule publishing.';
-  if (!site) return { from: 'the next time you publish the site', at: 'the next time you publish the site', inNext: 'in the next site publish', lands: 'is included the next time you publish the site', schedule };
-  return { from: `the next time you publish to ${site}`, at: `the next time you publish to ${site}`, inNext: `in the next publish to ${site}`, lands: `goes live the next time you publish to ${site}`, schedule };
+  if (!site)
+    return {
+      from: 'the next time you publish the site',
+      at: 'the next time you publish the site',
+      inNext: 'in the next site publish',
+      lands: 'is included the next time you publish the site',
+      schedule
+    };
+  return {
+    from: `the next time you publish to ${site}`,
+    at: `the next time you publish to ${site}`,
+    inNext: `in the next publish to ${site}`,
+    lands: `goes live the next time you publish to ${site}`,
+    schedule
+  };
 }
 
 /**
@@ -486,7 +577,8 @@ export function websiteUpdate(site?: string | null): WebsiteUpdate {
  * publish (`queued`: never on the site; `waiting`: on it, but not as it is now), going out in a publish under way, live
  * as it is, or, with no host to ask, in the last website published from this computer as it is (`published`).
  */
-export type PostLive = 'draft' | 'draft-unknown' | 'still-live' | 'removing' | 'queued' | 'waiting' | 'publishing' | 'live' | 'published' | 'unknown';
+export type PostLive =
+  'draft' | 'draft-unknown' | 'still-live' | 'removing' | 'queued' | 'waiting' | 'publishing' | 'live' | 'published' | 'unknown';
 
 /**
  * `status` is the project's publish status; `unexported` what changed since the last website export from this computer
@@ -494,7 +586,20 @@ export type PostLive = 'draft' | 'draft-unknown' | 'still-live' | 'removing' | '
  * the post as it is (the writer leaves out one edited since it started). A host whose last delivery isn't described
  * entry by entry says nothing of the post it can't back (`unknown`), and a Git repository is judged as a whole.
  */
-export function postLive(entryId: string, draft: boolean, status: { by?: 'host' | 'git'; state?: 'live' | 'changes' | 'never'; hostTarget?: { state: 'live' | 'changes' | 'never'; entries?: Record<string, 'new' | 'changed' | 'removed'> } } | null | undefined, unexported: { entries: Array<{ id: string }> } | null | undefined, running: boolean): PostLive {
+export function postLive(
+  entryId: string,
+  draft: boolean,
+  status:
+    | {
+        by?: 'host' | 'git';
+        state?: 'live' | 'changes' | 'never';
+        hostTarget?: { state: 'live' | 'changes' | 'never'; entries?: Record<string, 'new' | 'changed' | 'removed'> };
+      }
+    | null
+    | undefined,
+  unexported: { entries: Array<{ id: string }> } | null | undefined,
+  running: boolean
+): PostLive {
   const host = status?.hostTarget;
   if (draft) {
     // Published there before, with no record of what that delivery held: whether it is still there can't be said.
@@ -529,14 +634,17 @@ export const POST_LIVE_WORDS: Record<PostLive, string> = {
 export function postLiveDetail(at: PostLive, noun: string, site?: string | null, live = false): string {
   const where = site ? `on ${site}` : 'on the website';
   const next = websiteUpdate(site).at;
-  if (at === 'draft') return `Only in the project: the website leaves it out. ${live ? `Publish the ${noun} and site` : 'Add it to the next publish'} when it’s ready.`;
-  if (at === 'draft-unknown') return `A draft here, but whether ${site ?? 'the website'} still has it can’t be told from the last publish. If it was live, it comes off ${next}.`;
+  if (at === 'draft')
+    return `Only in the project: the website leaves it out. ${live ? `Publish the ${noun} and site` : 'Add it to the next publish'} when it’s ready.`;
+  if (at === 'draft-unknown')
+    return `A draft here, but whether ${site ?? 'the website'} still has it can’t be told from the last publish. If it was live, it comes off ${next}.`;
   // The site named once: "…on harbour-lane.netlify.app until the next time you publish".
   const again = site ? 'the next time you publish' : next;
   if (at === 'still-live') return `Moved to drafts, but still ${where} until ${again}.`;
   if (at === 'removing') return `Coming off ${where} with the publish under way.`;
   if (at === 'queued') return `Added: it ${websiteUpdate(site).lands}.`;
-  if (at === 'unknown') return `Whether ${site ?? 'the website'} has this ${noun} as it is can’t be told from the last publish. It goes out as it is ${next}.`;
+  if (at === 'unknown')
+    return `Whether ${site ?? 'the website'} has this ${noun} as it is can’t be told from the last publish. It goes out as it is ${next}.`;
   if (at === 'waiting') return `Live ${where}, as it was. Your changes since go live ${again}.`;
   if (at === 'publishing') return `Going live ${where} with the publish under way.`;
   if (at === 'live') return `Live ${where} as it is here.`;
@@ -547,7 +655,13 @@ export function postLiveDetail(at: PostLive, noun: string, site?: string | null,
  * What the Publication date of an entry already on the website says when it is after `today` (#1317): moving the date
  * ahead holds nothing back. Null for a draft, which Publish asks about itself, and for a date today or earlier.
  */
-export function futureDateWarning(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, language: string | undefined, today: string, site?: string | null): string | null {
+export function futureDateWarning(
+  entry: Pick<EntryDoc, 'draft' | 'publishedAt'>,
+  noun: string,
+  language: string | undefined,
+  today: string,
+  site?: string | null
+): string | null {
   if (entry.draft !== false || !isFutureDay(entry.publishedAt, today)) return null;
   return `This ${noun} isn’t a draft, so it is still ${websiteUpdate(site).inNext}, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
 }
@@ -567,7 +681,14 @@ export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, 
  * so a post published now is included in the next export, or the next update of `site` when it publishes to a host
  * (#3068). Null for a post dated today or earlier, or without a valid date.
  */
-export function futurePublishQuestion(publishedAt: unknown, noun: string, language: string | undefined, today: string, site?: string | null, live = false): FuturePublishQuestion | null {
+export function futurePublishQuestion(
+  publishedAt: unknown,
+  noun: string,
+  language: string | undefined,
+  today: string,
+  site?: string | null,
+  live = false
+): FuturePublishQuestion | null {
   if (!isFutureDay(publishedAt, today)) return null;
   const day = formatCalendarDate(publishedAt, language);
   const { inNext } = websiteUpdate(site);
@@ -620,16 +741,29 @@ export interface PublishReviewQuestion {
  * library. A picture no longer in the library is Project Health's to say. Empty search settings are not said: the
  * website fills them in from the title and excerpt. Records (a structured collection) are reviewed for nothing.
  */
-export function publishFindings(state: ProjectState, collection: Collection, entry: EntryDoc, noun = 'post'): Array<{ kind: 'risk' | 'note'; text: string }> {
+export function publishFindings(
+  state: ProjectState,
+  collection: Collection,
+  entry: EntryDoc,
+  noun = 'post'
+): Array<{ kind: 'risk' | 'note'; text: string }> {
   if (collectionKind(collection.settings) !== 'editorial') return [];
   const out: Array<{ kind: 'risk' | 'note'; text: string }> = [];
   // The section named as its heading reads ("Case study details"), so the eye finds it behind the dialog.
   const details = `${noun.charAt(0).toUpperCase()}${noun.slice(1)} details`;
   const body = collectionHasBody(collection.settings) && Array.isArray(entry.body) ? entry.body : [];
   const undescribed = bodyImageProblems(state, body, '', { kind: 'entry', id: entry.id }).filter((d) => d.code === 'ALT_MISSING').length;
-  if (undescribed) out.push({ kind: 'risk', text: `Accessibility: ${undescribed === 1 ? '1 picture in the text has no description' : `${undescribed} pictures in the text have no description`}. Describe ${undescribed === 1 ? 'it' : 'each'}, or mark ${undescribed === 1 ? 'it' : 'them'} decorative.` });
+  if (undescribed)
+    out.push({
+      kind: 'risk',
+      text: `Accessibility: ${undescribed === 1 ? '1 picture in the text has no description' : `${undescribed} pictures in the text have no description`}. Describe ${undescribed === 1 ? 'it' : 'each'}, or mark ${undescribed === 1 ? 'it' : 'them'} decorative.`
+    });
   const featured = featuredPicture(state, entry);
-  if (featured.assetId && !featured.decorative && !featured.alt.trim()) out.push({ kind: 'risk', text: `Accessibility: the featured image has no description. Describe it in ${details}, or mark it decorative.` });
+  if (featured.assetId && !featured.decorative && !featured.alt.trim())
+    out.push({
+      kind: 'risk',
+      text: `Accessibility: the featured image has no description. Describe it in ${details}, or mark it decorative.`
+    });
   // Where each shows: an entry with no page of its own is never a search result or a shared link.
   // Where each shows: an entry with no page of its own is never a search result or a shared link, and its own search
   // text or sharing image stands in their place there.
@@ -637,8 +771,13 @@ export function publishFindings(state: ProjectState, collection: Collection, ent
   const seo = entry.seo && typeof entry.seo === 'object' ? entry.seo : {};
   const ownWords = typeof seo.description === 'string' && !!seo.description.trim();
   const searched = paged && !ownWords && !(seo.noindex && seo.searchHidden);
-  if (!(typeof entry.excerpt === 'string' && entry.excerpt.trim())) out.push({ kind: 'note', text: `Optional: add an excerpt in ${details} to show in lists${searched ? ' and search results' : ''}.` });
-  if (!entry.featuredImage) out.push({ kind: 'note', text: `Optional: add a featured image in ${details} to show in lists${paged && !seo.socialImage ? ' and shared links' : ''}.` });
+  if (!(typeof entry.excerpt === 'string' && entry.excerpt.trim()))
+    out.push({ kind: 'note', text: `Optional: add an excerpt in ${details} to show in lists${searched ? ' and search results' : ''}.` });
+  if (!entry.featuredImage)
+    out.push({
+      kind: 'note',
+      text: `Optional: add a featured image in ${details} to show in lists${paged && !seo.socialImage ? ' and shared links' : ''}.`
+    });
   return out;
 }
 
@@ -647,12 +786,25 @@ export function publishFindings(state: ProjectState, collection: Collection, ent
  * `today` folded in as one more line, so the author answers once. A date ahead alone asks `futurePublishQuestion` as it
  * always has; nothing to say publishes at once (null). The answers mean what `futurePublishChoice` says.
  */
-export function publishReview(state: ProjectState, collection: Collection, entry: EntryDoc, noun: string, language: string | undefined, today: string, site?: string | null, live = false): PublishReviewQuestion | FuturePublishQuestion | null {
+export function publishReview(
+  state: ProjectState,
+  collection: Collection,
+  entry: EntryDoc,
+  noun: string,
+  language: string | undefined,
+  today: string,
+  site?: string | null,
+  live = false
+): PublishReviewQuestion | FuturePublishQuestion | null {
   const future = futurePublishQuestion(entry.publishedAt, noun, language, today, site, live);
   const findings = publishFindings(state, collection, entry, noun);
   if (!findings.length) return future;
   const details: PublishReviewQuestion['details'] = [];
-  if (future) details.push({ kind: 'risk', text: `It is dated ${future.subject}, which has not come yet. A future date doesn’t schedule publishing.` });
+  if (future)
+    details.push({
+      kind: 'risk',
+      text: `It is dated ${future.subject}, which has not come yet. A future date doesn’t schedule publishing.`
+    });
   details.push(...findings);
   // Said as strongly as what it holds: a risk (a future date, a picture with no description) asks to check it and to
   // go ahead anyway; suggestions alone are a note, and the action keeps the bar's name for it. Keep as draft says the
@@ -699,7 +851,15 @@ function keptAddressesOf(state: ProjectState): unknown[] {
 export function deleteHolds(
   state: ProjectState,
   ref: PostRef
-): { links: number; linkedFrom: string[]; kept: number; references: number; referencedFrom: string[]; synced: string | null; choices: DeleteChoice[] } {
+): {
+  links: number;
+  linkedFrom: string[];
+  kept: number;
+  references: number;
+  referencedFrom: string[];
+  synced: string | null;
+  choices: DeleteChoice[];
+} {
   const uses = entryLinkUses(state, ref.entryId);
   const kept: unknown = keptAddressesOf(state);
   const keptN = Array.isArray(kept) ? kept.filter((r) => (r as { entryId?: unknown })?.entryId === ref.entryId).length : 0;
@@ -714,13 +874,30 @@ export function deleteHolds(
     const pageless = !!from && !hasDetailPages(from.settings);
     choices = from
       ? orderedEntries(from)
-          .filter((x) => x.id !== ref.entryId && (!visitors || ((x.draft === false || pageless) && canReplaceEntry(from, { collection: from, entry: x }, true))))
-          .map((x): DeleteChoice => ({ kind: 'entry', id: x.id, label: x.draft === false ? x.title : `${x.title} (draft)`, group: from.settings.name }))
+          .filter(
+            (x) =>
+              x.id !== ref.entryId &&
+              (!visitors || ((x.draft === false || pageless) && canReplaceEntry(from, { collection: from, entry: x }, true)))
+          )
+          .map((x): DeleteChoice => ({
+            kind: 'entry',
+            id: x.id,
+            label: x.draft === false ? x.title : `${x.title} (draft)`,
+            group: from.settings.name
+          }))
       : [];
   } else {
     const { pages, groups } = deleteDestinations(state, ref);
-    const choice = (value: string, label: string, group: string): DeleteChoice => ({ kind: value.startsWith('page:') ? 'page' : 'entry', id: value.slice(value.indexOf(':') + 1), label, group });
-    choices = [...pages.map((p) => choice(p.value, p.label, 'Pages')), ...groups.flatMap((g) => g.entries.map((x) => choice(x.value, x.label, g.name)))];
+    const choice = (value: string, label: string, group: string): DeleteChoice => ({
+      kind: value.startsWith('page:') ? 'page' : 'entry',
+      id: value.slice(value.indexOf(':') + 1),
+      label,
+      group
+    });
+    choices = [
+      ...pages.map((p) => choice(p.value, p.label, 'Pages')),
+      ...groups.flatMap((g) => g.entries.map((x) => choice(x.value, x.label, g.name)))
+    ];
   }
   const syncedLink = uses.find((u) => u.owner.kind === 'entry' && isSyncedCollection(all[u.owner.collectionId]?.settings));
   const syncedRef = refs.find((r) => isSyncedCollection(r.collection.settings));
@@ -747,7 +924,9 @@ export function deleteAsksWhere(state: ProjectState, ref: PostRef): boolean {
  */
 export function deleteFingerprint(state: ProjectState, ref: PostRef): string {
   const kept: unknown = keptAddressesOf(state);
-  const addresses = Array.isArray(kept) ? kept.filter((r) => (r as { entryId?: unknown })?.entryId === ref.entryId).map((r) => String((r as { from?: unknown }).from)) : [];
+  const addresses = Array.isArray(kept)
+    ? kept.filter((r) => (r as { entryId?: unknown })?.entryId === ref.entryId).map((r) => String((r as { from?: unknown }).from))
+    : [];
   const links = entryLinkUses(state, ref.entryId).map((u) => `${JSON.stringify(u.owner)}:${u.where}:${u.label}`);
   const refs = entryReferenceUses(state, ref.entryId).map((r) => `${r.collection.settings.id}:${r.entry.id}:${r.field}`);
   return JSON.stringify([links.sort(), addresses.sort(), refs.sort()]);
@@ -758,7 +937,13 @@ export function deleteFingerprint(state: ProjectState, ref: PostRef): string {
  * clicked, in the order the list shows them, in place of what was picked; Cmd/Ctrl adds the row or takes it out. An
  * anchor no longer shown starts the range at the row clicked.
  */
-export function pickRows(shown: readonly string[], picked: ReadonlySet<string>, anchor: string | null, id: string, how: 'range' | 'toggle'): Set<string> {
+export function pickRows(
+  shown: readonly string[],
+  picked: ReadonlySet<string>,
+  anchor: string | null,
+  id: string,
+  how: 'range' | 'toggle'
+): Set<string> {
   if (how === 'toggle') {
     const next = new Set(picked);
     if (next.has(id)) next.delete(id);
@@ -776,23 +961,34 @@ export function pickRows(shown: readonly string[], picked: ReadonlySet<string>, 
 function pickedEntries(state: ProjectState, collectionId: string, ids: readonly string[]): EntryDoc[] {
   const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   if (!c || isSyncedCollection(c.settings)) return [];
-  return [...new Set(ids)].flatMap((id) => (Object.hasOwn(c.entries, id) && c.entries[id] && typeof c.entries[id] === 'object' ? [c.entries[id]] : []));
+  return [...new Set(ids)].flatMap((id) =>
+    Object.hasOwn(c.entries, id) && c.entries[id] && typeof c.entries[id] === 'object' ? [c.entries[id]] : []
+  );
 }
 
 /**
  * Publishing the picked entries, or moving them to drafts, as one change: only those not already so. `future` names
  * the drafts dated after `today`, which Publish asks about first (#1115).
  */
-export function bulkStatusOps(state: ProjectState, collectionId: string, ids: readonly string[], draft: boolean, today = ''): { ops: EditOperation[]; future: Array<{ id: string; title: string; date: string }> } {
+export function bulkStatusOps(
+  state: ProjectState,
+  collectionId: string,
+  ids: readonly string[],
+  draft: boolean,
+  today = ''
+): { ops: EditOperation[]; future: Array<{ id: string; title: string; date: string }> } {
   const changing = pickedEntries(state, collectionId, ids).filter((e) => (e.draft !== false) !== draft);
   return {
     ops: changing.map((e) => ({ type: 'entry.update', collectionId, entryId: e.id, draft })),
-    future: draft ? [] : changing.flatMap((e) => (isFutureDay(e.publishedAt, today) ? [{ id: e.id, title: e.title, date: e.publishedAt }] : []))
+    future: draft
+      ? []
+      : changing.flatMap((e) => (isFutureDay(e.publishedAt, today) ? [{ id: e.id, title: e.title, date: e.publishedAt }] : []))
   };
 }
 
 /** What changing one entry's Publication date from the list comes to: the change to send, or why none can be made. */
-export type DateChangePlan = { ok: true; ops: EditOperation[]; unchanged: boolean } | { ok: false; kind: 'invalid' | 'gone'; reason: string };
+export type DateChangePlan =
+  { ok: true; ops: EditOperation[]; unchanged: boolean } | { ok: false; kind: 'invalid' | 'gone'; reason: string };
 
 /**
  * Changing one entry's Publication date from the list (#3031), the date only. `openedWith` is the date the dialog
@@ -803,11 +999,21 @@ export function changeDatePlan(state: ProjectState, ref: PostRef, openedWith: st
   if (!isCalendarDate(next)) return { ok: false, kind: 'invalid', reason: `Enter the date as a real day, such as 2026-12-31.` };
   const c = Object.hasOwn(state.collections ?? {}, ref.collectionId) ? state.collections[ref.collectionId] : undefined;
   if (!c) return { ok: false, kind: 'gone', reason: `The collection is no longer in the project, so the ${noun}’s date was not changed.` };
-  if (isSyncedCollection(c.settings)) return { ok: false, kind: 'gone', reason: `The ${noun} comes from a synced source, so its date was not changed.` };
+  if (isSyncedCollection(c.settings))
+    return { ok: false, kind: 'gone', reason: `The ${noun} comes from a synced source, so its date was not changed.` };
   const e = Object.hasOwn(c.entries, ref.entryId) ? c.entries[ref.entryId] : undefined;
   if (!e) return { ok: false, kind: 'gone', reason: `The ${noun} was deleted meanwhile, so its date was not changed.` };
-  if (e.publishedAt !== openedWith) return { ok: false, kind: 'gone', reason: `The ${noun}’s date changed meanwhile, so it was not changed again. Open Change date… to see the new one.` };
-  return { ok: true, unchanged: next === e.publishedAt, ops: next === e.publishedAt ? [] : [{ type: 'entry.update', collectionId: ref.collectionId, entryId: ref.entryId, publishedAt: next }] };
+  if (e.publishedAt !== openedWith)
+    return {
+      ok: false,
+      kind: 'gone',
+      reason: `The ${noun}’s date changed meanwhile, so it was not changed again. Open Change date… to see the new one.`
+    };
+  return {
+    ok: true,
+    unchanged: next === e.publishedAt,
+    ops: next === e.publishedAt ? [] : [{ type: 'entry.update', collectionId: ref.collectionId, entryId: ref.entryId, publishedAt: next }]
+  };
 }
 
 /** The most terms of one grouping an entry can be filed under (the operation's limit). */
@@ -827,7 +1033,12 @@ export interface TermChange {
  * change nothing. `full` names the entries that would be filed under more terms of one grouping than an entry can
  * hold; they are left as they are, and the caller says so rather than sending a change that leaves them out.
  */
-export function bulkTermOps(state: ProjectState, collectionId: string, ids: readonly string[], changes: readonly TermChange[]): { ops: EditOperation[]; full: string[] } {
+export function bulkTermOps(
+  state: ProjectState,
+  collectionId: string,
+  ids: readonly string[],
+  changes: readonly TermChange[]
+): { ops: EditOperation[]; full: string[] } {
   const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const termsIn = (tax: string) => {
     const t = c?.settings.taxonomies && Object.hasOwn(c.settings.taxonomies, tax) ? c.settings.taxonomies[tax] : undefined;
@@ -868,13 +1079,18 @@ export function bulkTermOps(state: ProjectState, collectionId: string, ids: read
  * turn, so two naming each other would refuse the whole change. One pass over the project for all of them, however
  * many are picked.
  */
-export function bulkDeletePlan(state: ProjectState, collectionId: string, ids: readonly string[]): { ops: EditOperation[]; free: Array<{ id: string; title: string }>; held: Array<{ id: string; title: string }> } {
+export function bulkDeletePlan(
+  state: ProjectState,
+  collectionId: string,
+  ids: readonly string[]
+): { ops: EditOperation[]; free: Array<{ id: string; title: string }>; held: Array<{ id: string; title: string }> } {
   const entries = pickedEntries(state, collectionId, ids);
   const set = new Set(entries.map((e) => e.id));
   const holds = new Set<string>();
   for (const u of entryLinkUses(state, set)) holds.add(u.link.target);
   const kept: unknown = keptAddressesOf(state);
-  if (Array.isArray(kept)) for (const r of kept) if (typeof (r as { entryId?: unknown })?.entryId === 'string') holds.add((r as { entryId: string }).entryId);
+  if (Array.isArray(kept))
+    for (const r of kept) if (typeof (r as { entryId?: unknown })?.entryId === 'string') holds.add((r as { entryId: string }).entryId);
   for (const r of entryReferenceUses(state, set)) {
     const v: unknown = r.entry.values?.[r.field];
     for (const id of Array.isArray(v) ? v : [v]) if (typeof id === 'string') holds.add(id);
@@ -890,7 +1106,9 @@ export function bulkDeletePlan(state: ProjectState, collectionId: string, ids: r
   };
   for (const e of entries) linksIn(e, e.id);
   for (const c of Object.values(state.collections ?? {})) {
-    const refs = Object.entries(c.settings?.fields ?? {}).filter(([, f]) => f?.type === 'reference').map(([name]) => name);
+    const refs = Object.entries(c.settings?.fields ?? {})
+      .filter(([, f]) => f?.type === 'reference')
+      .map(([name]) => name);
     if (!refs.length) continue;
     for (const e of Object.values(c.entries)) {
       if (!set.has(e.id)) continue;
@@ -902,5 +1120,9 @@ export function bulkDeletePlan(state: ProjectState, collectionId: string, ids: r
   }
   const row = (e: EntryDoc) => ({ id: e.id, title: e.title });
   const free = entries.filter((e) => !holds.has(e.id)).map(row);
-  return { ops: free.map((f) => ({ type: 'entry.remove', collectionId, entryId: f.id })), free, held: entries.filter((e) => holds.has(e.id)).map(row) };
+  return {
+    ops: free.map((f) => ({ type: 'entry.remove', collectionId, entryId: f.id })),
+    free,
+    held: entries.filter((e) => holds.has(e.id)).map(row)
+  };
 }

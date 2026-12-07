@@ -31,10 +31,13 @@ const GATE = "data-appear={imageEntrance === 'settle' ? 'settle' : undefined}";
 function business() {
   const s = createStarterState('business', 'Settle Studio', false);
   const home = s.pages[s.site.homePageId];
-  const gallery = home.rootIds.map((id) => home.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'media.gallery')!;
+  const gallery = home.rootIds
+    .map((id) => home.nodes[id] as InstanceNode)
+    .find((n) => s.components[n.definitionId]?.componentId === 'media.gallery')!;
   return { s, gallery, def: s.components[gallery.definitionId] };
 }
-const settle = (s: ProjectState, nodeId: string, value: unknown = 'settle'): ProjectState => apply(s, [{ type: 'instance.setProp', owner: owner(s), nodeId, prop: 'imageEntrance', value }]);
+const settle = (s: ProjectState, nodeId: string, value: unknown = 'settle'): ProjectState =>
+  apply(s, [{ type: 'instance.setProp', owner: owner(s), nodeId, prop: 'imageEntrance', value }]);
 
 /** Whether the generated site has its entrances: the observer, its start in the layout, its rules and the framing image helper. */
 function entrances(files: Map<string, string>): boolean {
@@ -48,7 +51,14 @@ function entrances(files: Map<string, string>): boolean {
 describe("Foundation's Gallery image entrance", () => {
   it('offers the Image entrance as a property, None by default, which the AI reads with the component', () => {
     const { def } = business();
-    expect(def.properties.imageEntrance).toMatchObject({ type: 'enum', default: 'none', options: [{ value: 'none', label: 'None' }, { value: 'settle', label: 'Settle in' }] });
+    expect(def.properties.imageEntrance).toMatchObject({
+      type: 'enum',
+      default: 'none',
+      options: [
+        { value: 'none', label: 'None' },
+        { value: 'settle', label: 'Settle in' }
+      ]
+    });
     const detail = componentDetail(def) as { description?: string; properties: Record<string, unknown> };
     expect(detail.properties.imageEntrance).toMatchObject({ type: 'enum', options: ['none', 'settle'] });
     expect(detail.description).toMatch(/settle in as they scroll into view/);
@@ -98,14 +108,24 @@ describe("Foundation's Gallery image entrance", () => {
 
   it('treats a gate on a name the component does not declare as an entrance its markup always shows', () => {
     const { s, def } = business();
-    const edited: ComponentDefinition = { ...def, source: def.source!.replace(GATE, "data-appear={look === 'settle' ? 'settle' : undefined}") };
+    const edited: ComponentDefinition = {
+      ...def,
+      source: def.source!.replace(GATE, "data-appear={look === 'settle' ? 'settle' : undefined}")
+    };
     s.components[def.id] = edited;
     expect(usesAppear(s)).toBe(true);
   });
 
   it('counts a gate in code another component’s code places, whose props nothing here reads', () => {
     const { s, def, gallery } = business();
-    const outer: ComponentDefinition = { ...def, id: 'cmp_outer', componentId: 'project.outer', properties: {}, source: '<script>import G from "./g.svelte";</script>\n<G />', dependencies: [def.id] };
+    const outer: ComponentDefinition = {
+      ...def,
+      id: 'cmp_outer',
+      componentId: 'project.outer',
+      properties: {},
+      source: '<script>import G from "./g.svelte";</script>\n<G />',
+      dependencies: [def.id]
+    };
     s.components[outer.id] = outer;
     const home = s.pages[s.site.homePageId];
     home.rootIds = home.rootIds.filter((id) => id !== gallery.id);
@@ -121,20 +141,33 @@ describe("Foundation's Gallery image entrance", () => {
 
   it('counts code that passes settle to what it places, recorded as a dependency or not', () => {
     const { s, def } = business();
-    const outer: ComponentDefinition = { ...def, id: 'cmp_outer', componentId: 'project.outer', properties: {}, source: '<script>import G from "./g.svelte";</script>\n<G imageEntrance="settle" />', dependencies: undefined };
+    const outer: ComponentDefinition = {
+      ...def,
+      id: 'cmp_outer',
+      componentId: 'project.outer',
+      properties: {},
+      source: '<script>import G from "./g.svelte";</script>\n<G imageEntrance="settle" />',
+      dependencies: undefined
+    };
     s.components[outer.id] = outer;
     const home = s.pages[s.site.homePageId];
     home.nodes.n_outer = { id: 'n_outer', kind: 'instance', definitionId: outer.id, props: {} } as InstanceNode;
     home.rootIds.push('n_outer');
     expect(usesAppear(s)).toBe(true);
     // Only comparing with it passes nothing.
-    s.components[outer.id] = { ...outer, source: "<script>let { look = 'none' } = $props();</script>\n<p>{look === 'settle' ? 'yes' : 'no'}</p>" };
+    s.components[outer.id] = {
+      ...outer,
+      source: "<script>let { look = 'none' } = $props();</script>\n<p>{look === 'settle' ? 'yes' : 'no'}</p>"
+    };
     expect(usesAppear(s)).toBe(false);
   });
 
   it('reads an empty placement value as the property’s default, as the page passes it', () => {
     const { s, def, gallery } = business();
-    s.components[def.id] = { ...def, properties: { ...def.properties, imageEntrance: { ...def.properties.imageEntrance, default: 'settle' } as never } };
+    s.components[def.id] = {
+      ...def,
+      properties: { ...def.properties, imageEntrance: { ...def.properties.imageEntrance, default: 'settle' } as never }
+    };
     const props = (s.pages[s.site.homePageId].nodes[gallery.id] as InstanceNode).props;
     // Placed with the default it had, none.
     expect(usesAppear(s)).toBe(false);
@@ -151,7 +184,12 @@ describe("Foundation's Gallery image entrance", () => {
     const { s, gallery } = business();
     const on = settle(s, gallery.id);
     const off = settle(on, gallery.id, 'none');
-    for (const [state, want] of [[s, false], [on, true], [off, false], [on, true]] as const) {
+    for (const [state, want] of [
+      [s, false],
+      [on, true],
+      [off, false],
+      [on, true]
+    ] as const) {
       const files = generateProject(state, {}, cache);
       expect(entrances(files)).toBe(want);
       expect(files).toEqual(generateProject(state));

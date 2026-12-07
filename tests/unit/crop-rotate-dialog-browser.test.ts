@@ -17,7 +17,9 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://crop-dialog.test';
 const DEV = 'http://preview.crop-dialog.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/CropRotateDialog.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/CropRotateDialog.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
 /** A 1 × 1 PNG, for the picture the dialog loads: the dialog draws it at the size the library records. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 
@@ -46,13 +48,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'crop-dialog',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -99,11 +106,17 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     errors = [];
     loaded = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.route(`${DEV}/**`, (route) => (loaded.push(new URL(route.request().url()).pathname), route.fulfill({ contentType: 'image/png', body: PNG })));
+    await page.route(
+      `${DEV}/**`,
+      (route) => (loaded.push(new URL(route.request().url()).pathname), route.fulfill({ contentType: 'image/png', body: PNG }))
+    );
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -242,7 +255,24 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
   });
 
   it('starts from an image’s edit, made of its source, and restores the original', async () => {
-    const edited = photo({ file: 'static/assets/team-5e6f7a8b.jpg', hash: '2'.repeat(64), width: 200, height: 100, edit: { rotate: 90, crop: { x: 10, y: 20, width: 200, height: 100 }, source: { file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 40_000, hash: '1'.repeat(64), width: 400, height: 300 } } });
+    const edited = photo({
+      file: 'static/assets/team-5e6f7a8b.jpg',
+      hash: '2'.repeat(64),
+      width: 200,
+      height: 100,
+      edit: {
+        rotate: 90,
+        crop: { x: 10, y: 20, width: 200, height: 100 },
+        source: {
+          file: 'static/assets/team-1a2b3c4d.jpg',
+          mime: 'image/jpeg',
+          bytes: 40_000,
+          hash: '1'.repeat(64),
+          width: 400,
+          height: 300
+        }
+      }
+    });
     await open(edited);
     // The source is shown, never the edited picture.
     expect(loaded).toEqual(['/assets/team-1a2b3c4d.jpg']);

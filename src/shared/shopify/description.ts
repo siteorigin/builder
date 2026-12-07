@@ -22,17 +22,95 @@ export interface DescriptionElement {
 
 /** What is kept, and what it is kept as. A description's headings sit under the product's own title. */
 const KEEP: Readonly<Record<string, string>> = Object.freeze({
-  p: 'p', h1: 'h3', h2: 'h3', h3: 'h3', h4: 'h4', h5: 'h5', h6: 'h6', ul: 'ul', ol: 'ol', li: 'li', dl: 'dl', dt: 'dt', dd: 'dd',
-  strong: 'strong', b: 'strong', em: 'em', i: 'em', u: 'u', s: 's', del: 's', sub: 'sub', sup: 'sup', small: 'small', code: 'code', pre: 'pre',
-  blockquote: 'blockquote', br: 'br', hr: 'hr', a: 'a', table: 'table', thead: 'thead', tbody: 'tbody', tfoot: 'tfoot', tr: 'tr', th: 'th', td: 'td', caption: 'caption'
+  p: 'p',
+  h1: 'h3',
+  h2: 'h3',
+  h3: 'h3',
+  h4: 'h4',
+  h5: 'h5',
+  h6: 'h6',
+  ul: 'ul',
+  ol: 'ol',
+  li: 'li',
+  dl: 'dl',
+  dt: 'dt',
+  dd: 'dd',
+  strong: 'strong',
+  b: 'strong',
+  em: 'em',
+  i: 'em',
+  u: 'u',
+  s: 's',
+  del: 's',
+  sub: 'sub',
+  sup: 'sup',
+  small: 'small',
+  code: 'code',
+  pre: 'pre',
+  blockquote: 'blockquote',
+  br: 'br',
+  hr: 'hr',
+  a: 'a',
+  table: 'table',
+  thead: 'thead',
+  tbody: 'tbody',
+  tfoot: 'tfoot',
+  tr: 'tr',
+  th: 'th',
+  td: 'td',
+  caption: 'caption'
 });
 /** Dropped with everything inside. */
-const DROP = new Set(['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'template', 'noscript', 'noembed', 'noframes', 'form', 'select', 'textarea', 'button', 'title', 'head', 'xmp', 'plaintext', 'video', 'audio', 'canvas', 'applet', 'frameset', 'dialog']);
+const DROP = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'svg',
+  'math',
+  'template',
+  'noscript',
+  'noembed',
+  'noframes',
+  'form',
+  'select',
+  'textarea',
+  'button',
+  'title',
+  'head',
+  'xmp',
+  'plaintext',
+  'video',
+  'audio',
+  'canvas',
+  'applet',
+  'frameset',
+  'dialog'
+]);
 /** Elements whose text is never markup: they end only at their own closing tag. */
 const RAW = new Set(['script', 'style', 'iframe', 'noembed', 'noframes', 'noscript', 'textarea', 'title', 'xmp', 'plaintext']);
 const VOID = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'base', 'area', 'col', 'embed', 'source', 'track', 'wbr', 'param']);
 /** Elements a paragraph ends before. */
-const ENDS_P = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'dl', 'blockquote', 'pre', 'table', 'hr', 'div', 'section', 'article']);
+const ENDS_P = new Set([
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'dl',
+  'blockquote',
+  'pre',
+  'table',
+  'hr',
+  'div',
+  'section',
+  'article'
+]);
 /** Elements that end an open one of the same kind, within the nearest of these. */
 const ENDS_SIBLING: Readonly<Record<string, { ends: string[]; within: string[] }>> = {
   li: { ends: ['li'], within: ['ul', 'ol'] },
@@ -43,15 +121,68 @@ const ENDS_SIBLING: Readonly<Record<string, { ends: string[]; within: string[] }
   th: { ends: ['td', 'th'], within: ['tr', 'table'] }
 };
 /** What each part of a table or list may sit in; elsewhere its content is kept without it. */
-const NEEDS: Readonly<Record<string, string[]>> = { li: ['ul', 'ol'], dt: ['dl'], dd: ['dl'], tr: ['table', 'thead', 'tbody', 'tfoot'], td: ['tr'], th: ['tr'], thead: ['table'], tbody: ['table'], tfoot: ['table'], caption: ['table'] };
+const NEEDS: Readonly<Record<string, string[]>> = {
+  li: ['ul', 'ol'],
+  dt: ['dl'],
+  dd: ['dl'],
+  tr: ['table', 'thead', 'tbody', 'tfoot'],
+  td: ['tr'],
+  th: ['tr'],
+  thead: ['table'],
+  tbody: ['table'],
+  tfoot: ['table'],
+  caption: ['table']
+};
 
 const MAX_HTML = 200_000;
 const MAX_ELEMENTS = 10_000;
 const MAX_DEPTH = 40;
 
 const ENTITIES: Readonly<Record<string, string>> = Object.freeze({
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', copy: '©', reg: '®', trade: '™', hellip: '…', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
-  bull: '•', middot: '·', deg: '°', times: '×', frac12: '½', frac14: '¼', frac34: '¾', euro: '€', pound: '£', yen: '¥', cent: '¢', laquo: '«', raquo: '»', eacute: 'é', egrave: 'è', agrave: 'à', ccedil: 'ç', ouml: 'ö', uuml: 'ü', auml: 'ä', szlig: 'ß', ntilde: 'ñ', zwnj: '\u200c', zwj: '\u200d', shy: '\u00ad', tab: '\t', newline: '\n', colon: ':'
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: '\u00a0',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  bull: '•',
+  middot: '·',
+  deg: '°',
+  times: '×',
+  frac12: '½',
+  frac14: '¼',
+  frac34: '¾',
+  euro: '€',
+  pound: '£',
+  yen: '¥',
+  cent: '¢',
+  laquo: '«',
+  raquo: '»',
+  eacute: 'é',
+  egrave: 'è',
+  agrave: 'à',
+  ccedil: 'ç',
+  ouml: 'ö',
+  uuml: 'ü',
+  auml: 'ä',
+  szlig: 'ß',
+  ntilde: 'ñ',
+  zwnj: '\u200c',
+  zwj: '\u200d',
+  shy: '\u00ad',
+  tab: '\t',
+  newline: '\n',
+  colon: ':'
 });
 
 function decode(text: string): string {
@@ -61,7 +192,11 @@ function decode(text: string): string {
       const lower = name.toLowerCase();
       if (!Object.hasOwn(ENTITIES, lower)) return whole;
       // `&AMP;` is `&amp;`, and `&Eacute;` the capital of `&eacute;`; no other spelling is an entity.
-      return name === name.toUpperCase() ? ENTITIES[lower] : name.slice(1) === lower.slice(1) && /^\p{Ll}$/u.test(ENTITIES[lower]) ? ENTITIES[lower].toUpperCase() : whole;
+      return name === name.toUpperCase()
+        ? ENTITIES[lower]
+        : name.slice(1) === lower.slice(1) && /^\p{Ll}$/u.test(ENTITIES[lower])
+          ? ENTITIES[lower].toUpperCase()
+          : whole;
     }
     const n = hex ? parseInt(hex, 16) : Number(dec);
     return n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? '\ufffd' : String.fromCodePoint(n);

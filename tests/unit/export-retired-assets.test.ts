@@ -20,7 +20,11 @@ vi.mock('electron', () => ({
 }));
 /** Every file under `dir`, as forward-slash paths relative to it. */
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')) : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+    : [];
 // The website build, without SvelteKit: Home rendered on the server from the staged copy's own files, and static/
 // copied beside it as the static adapter copies it. A prerendered route that links to a file the copy lacks fails the
 // build, as SvelteKit's prerender does.
@@ -44,7 +48,12 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     return { ok: true, logs: [] };
   }
 }));
-vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+vi.mock('../../src/main/runtime/stage', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/stage')>()),
+  KeptTools: class {
+    take = async () => ({ keep: async () => undefined });
+  }
+}));
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
@@ -84,9 +93,15 @@ async function projectWithOldEditions() {
   const retired = doc('guide', 'Draft edition.');
   const drafted = doc('winter-list', 'Winter list.');
   // A deleted picture, as the importer names one: by eight hash characters, whatever its bytes.
-  const pictured = { rel: 'static/assets/old-shopfront-1a2b3c4d.svg', text: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><title>Old shopfront</title></svg>\n' };
+  const pictured = {
+    rel: 'static/assets/old-shopfront-1a2b3c4d.svg',
+    text: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><title>Old shopfront</title></svg>\n'
+  };
   const blank = createStarterState('blank', 'Bookshop', false);
-  const state = applyOperations(blank, [{ type: 'page.create', pageId: 'pg_winter01', title: `Winter ${drafted.rel.split('/').pop()}`, route: '/winter/' }, { type: 'page.update', pageId: 'pg_winter01', draft: true }]).state;
+  const state = applyOperations(blank, [
+    { type: 'page.create', pageId: 'pg_winter01', title: `Winter ${drafted.rel.split('/').pop()}`, route: '/winter/' },
+    { type: 'page.update', pageId: 'pg_winter01', draft: true }
+  ]).state;
   state.site.baseUrl = 'https://books.example';
   const dir = temp('project');
   await (await ProjectSession.create(dir, state)).close();
@@ -96,7 +111,10 @@ async function projectWithOldEditions() {
     writeFileSync(join(dir, rel), text);
   };
   for (const d of [archived, routed, retired, drafted, pictured]) put(d.rel, d.text);
-  put('static/archive-notes.html', `<!doctype html><p><a href="assets/${archived.rel.split('/').pop()}">First edition</a><img src="assets/${pictured.rel.split('/').pop()}" alt="" /></p>\n`);
+  put(
+    'static/archive-notes.html',
+    `<!doctype html><p><a href="assets/${archived.rel.split('/').pop()}">First edition</a><img src="assets/${pictured.rel.split('/').pop()}" alt="" /></p>\n`
+  );
   put('src/routes/archive/+page.svelte', `<a href="/${routed.rel.slice('static/'.length)}">Old prices</a>\n`);
   const c = new Controller(() => null);
   c.send = () => undefined;

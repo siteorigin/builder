@@ -11,7 +11,16 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { getTheme } from '@catalogue/index';
-import { FONTS_DIR, RUNTIME_DIR, SITE_HANDLE, SITE_HANDLE_FILE, generateProject, generateSiteHandle, packFileCopies, preloadFontFiles } from '@generator/index';
+import {
+  FONTS_DIR,
+  RUNTIME_DIR,
+  SITE_HANDLE,
+  SITE_HANDLE_FILE,
+  generateProject,
+  generateSiteHandle,
+  packFileCopies,
+  preloadFontFiles
+} from '@generator/index';
 import { NOT_FOUND_JS } from '@generator/runtime-files';
 import { GenerationCache } from '@generator/cache';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
@@ -40,10 +49,18 @@ async function resolveOptions(hookSource: string, routeId: string): Promise<Reso
   writeFileSync(join(dir, 'env.mjs'), 'export const building = true;\nexport const dev = false;\n');
   writeFileSync(join(dir, 'not-found.mjs'), NOT_FOUND_JS);
   const hook = join(dir, 'hooks.server.mjs');
-  writeFileSync(hook, hookSource.replace("'$app/env'", JSON.stringify(join(dir, 'env.mjs'))).replace("'./not-found.js'", JSON.stringify(join(dir, 'not-found.mjs'))));
+  writeFileSync(
+    hook,
+    hookSource
+      .replace("'$app/env'", JSON.stringify(join(dir, 'env.mjs')))
+      .replace("'./not-found.js'", JSON.stringify(join(dir, 'not-found.mjs')))
+  );
   const handle = (await import(/* @vite-ignore */ hook))[SITE_HANDLE];
   let seen: ResolveOptions | undefined;
-  handle({ event: { route: { id: routeId }, url: new URL(`http://sveltekit-prerender${routeId}`) }, resolve: (_e: unknown, o?: ResolveOptions) => ((seen = o), '') });
+  handle({
+    event: { route: { id: routeId }, url: new URL(`http://sveltekit-prerender${routeId}`) },
+    resolve: (_e: unknown, o?: ResolveOptions) => ((seen = o), '')
+  });
   return seen;
 }
 
@@ -65,10 +82,24 @@ describe('font preloads', () => {
       expect(preload!({ type: 'js', path: '/_app/immutable/entry/start.js' })).toBe(true);
       expect(preload!({ type: 'css', path: '/_app/immutable/assets/0.css' })).toBe(true);
       expect(preload!({ type: 'font', path: '/_app/immutable/assets/inter-latin-wght-normal.Ab12.woff2', filename: INTER })).toBe(true);
-      expect(preload!({ type: 'font', path: '/_app/immutable/assets/fraunces-latin-wght-normal.Cd34.woff2', filename: FRAUNCES })).toBe(true);
+      expect(preload!({ type: 'font', path: '/_app/immutable/assets/fraunces-latin-wght-normal.Cd34.woff2', filename: FRAUNCES })).toBe(
+        true
+      );
       // Other scripts and italic faces load when the page needs them, as before.
-      expect(preload!({ type: 'font', path: '/_app/immutable/assets/inter-latin-ext-wght-normal.Ef56.woff2', filename: `${FONTS_DIR}/inter-latin-ext-wght-normal.woff2` })).toBe(false);
-      expect(preload!({ type: 'font', path: '/_app/immutable/assets/inter-latin-wght-italic.Gh78.woff2', filename: `${FONTS_DIR}/inter-latin-wght-italic.woff2` })).toBe(false);
+      expect(
+        preload!({
+          type: 'font',
+          path: '/_app/immutable/assets/inter-latin-ext-wght-normal.Ef56.woff2',
+          filename: `${FONTS_DIR}/inter-latin-ext-wght-normal.woff2`
+        })
+      ).toBe(false);
+      expect(
+        preload!({
+          type: 'font',
+          path: '/_app/immutable/assets/inter-latin-wght-italic.Gh78.woff2',
+          filename: `${FONTS_DIR}/inter-latin-wght-italic.woff2`
+        })
+      ).toBe(false);
       expect(preload!({ type: 'asset', path: '/_app/immutable/assets/x.png' })).toBe(false);
     }
     // The not-found page keeps what makes it work at any address.
@@ -109,7 +140,11 @@ describe('font preloads', () => {
   });
 
   it('follow the fonts the author chose: the body font, then the headings’', () => {
-    const s = run(fresh(), { type: 'token.set', tokenId: 'font.body', value: stack('Lora') } as EditOperation, { type: 'token.set', tokenId: 'font.display', value: stack('Playfair Display') } as EditOperation);
+    const s = run(
+      fresh(),
+      { type: 'token.set', tokenId: 'font.body', value: stack('Lora') } as EditOperation,
+      { type: 'token.set', tokenId: 'font.display', value: stack('Playfair Display') } as EditOperation
+    );
     expect(preloadFontFiles(s)).toEqual([`${FONTS_DIR}/lora-latin-wght-normal.woff2`, PLAYFAIR]);
   });
 
@@ -120,7 +155,9 @@ describe('font preloads', () => {
     const main = run(fresh(), { type: 'token.set', tokenId: 'text.h1', value: { family: 'Playfair Display' } } as EditOperation);
     expect(preloadFontFiles(main)).toEqual([INTER]);
     // Both set in it again: it is named.
-    expect(preloadFontFiles(run(main, { type: 'token.set', tokenId: 'text.display', value: { family: 'Playfair Display' } } as EditOperation))).toEqual([INTER, PLAYFAIR]);
+    expect(
+      preloadFontFiles(run(main, { type: 'token.set', tokenId: 'text.display', value: { family: 'Playfair Display' } } as EditOperation))
+    ).toEqual([INTER, PLAYFAIR]);
   });
 
   it('take body text’s family from the body font, which the page’s body is set in', () => {
@@ -136,18 +173,37 @@ describe('font preloads', () => {
 
   it('take a family’s one upright face for a weight it does not draw, which the browser draws from the nearest', () => {
     // Playfair Display's one file draws 400 to 900: a lighter heading is drawn from it at 400.
-    const s = run(fresh(), { type: 'token.set', tokenId: 'font.display', value: stack('Playfair Display') } as EditOperation, { type: 'token.set', tokenId: 'text.h1', value: { weight: 300 } } as EditOperation, { type: 'token.set', tokenId: 'text.display', value: { weight: 300 } } as EditOperation);
+    const s = run(
+      fresh(),
+      { type: 'token.set', tokenId: 'font.display', value: stack('Playfair Display') } as EditOperation,
+      { type: 'token.set', tokenId: 'text.h1', value: { weight: 300 } } as EditOperation,
+      { type: 'token.set', tokenId: 'text.display', value: { weight: 300 } } as EditOperation
+    );
     expect(preloadFontFiles(s)).toEqual([INTER, PLAYFAIR]);
   });
 
   it('skip a family the project’s own font files may stand in for', () => {
     const s = fresh();
-    s.assets.assets['f1'] = { id: 'f1', name: 'Inter', file: 'static/assets/inter-aaaaaaaa.woff2', mime: 'font/woff2', bytes: 1, hash: 'x', kind: 'font', createdAt: '', font: { family: 'Inter Variable', weight: '400', style: 'normal' } };
+    s.assets.assets['f1'] = {
+      id: 'f1',
+      name: 'Inter',
+      file: 'static/assets/inter-aaaaaaaa.woff2',
+      mime: 'font/woff2',
+      bytes: 1,
+      hash: 'x',
+      kind: 'font',
+      createdAt: '',
+      font: { family: 'Inter Variable', weight: '400', style: 'normal' }
+    };
     expect(preloadFontFiles(s)).toEqual([FRAUNCES]);
   });
 
   it('leave the server hook as it was while the site shows only system fonts', async () => {
-    const s = run(fresh(), { type: 'token.set', tokenId: 'font.body', value: 'system-ui, sans-serif' } as EditOperation, { type: 'token.set', tokenId: 'font.display', value: 'Georgia, serif' } as EditOperation);
+    const s = run(
+      fresh(),
+      { type: 'token.set', tokenId: 'font.body', value: 'system-ui, sans-serif' } as EditOperation,
+      { type: 'token.set', tokenId: 'font.display', value: 'Georgia, serif' } as EditOperation
+    );
     expect(preloadFontFiles(s)).toEqual([]);
     const hook = generateSiteHandle(s);
     expect(hook).not.toContain('preload');

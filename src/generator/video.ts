@@ -281,7 +281,7 @@ export function videoPlayerSvelte(instrument = false): string {
 		if (playing && playing !== src) playing = '';
 	});
 	async function play() {
-		${instrument ? "// Only Preview plays: in Edit, and before the editor has taken over the page, a press selects the section.\n\t\tif (!previewing()) return;\n\t\t" : ''}playing = src;
+		${instrument ? '// Only Preview plays: in Edit, and before the editor has taken over the page, a press selects the section.\n\t\tif (!previewing()) return;\n\t\t' : ''}playing = src;
 		await tick();
 		frame?.focus();
 	}

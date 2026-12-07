@@ -15,7 +15,8 @@ export const isThemeCode = (def: ComponentDefinition): boolean => def.owner === 
  * The component a Duplicate dialog copies: the project's own, or an entry of the site's theme the project hasn't placed
  * yet, which the copy installs with it (component.duplicate).
  */
-export const copySource = (state: ProjectState, definitionId: string): ComponentDefinition | undefined => themeDefinition(state, definitionId);
+export const copySource = (state: ProjectState, definitionId: string): ComponentDefinition | undefined =>
+  themeDefinition(state, definitionId);
 
 /** What a copy of `def` needs that the editor lacks, said in place of the dialog's form; null when nothing. */
 export function copyNeedsDeveloperMode(def: ComponentDefinition, developerMode: boolean): string | null {
@@ -31,12 +32,22 @@ export const openDeveloperMode = () => setState({ modal: { kind: 'settings', tab
  * is still the one open in the same project: a dialog the author moved on from closes nothing and opens nothing.
  * Returns whether it opened.
  */
-export async function openCodeCopy(copyId: string | undefined, made: { revision: number; workspaceKey: string }, from: { modal: unknown; workspaceKey?: string }): Promise<boolean> {
+export async function openCodeCopy(
+  copyId: string | undefined,
+  made: { revision: number; workspaceKey: string },
+  from: { modal: unknown; workspaceKey?: string }
+): Promise<boolean> {
   if (!copyId) return false;
   await shownAt(made.revision, made.workspaceKey);
   const now = getState();
   const copy = now.snapshot && Object.hasOwn(now.snapshot.state.components, copyId) ? now.snapshot.state.components[copyId] : undefined;
-  if (copy?.kind !== 'code' || now.modal !== from.modal || now.snapshot?.workspaceKey !== from.workspaceKey || now.snapshot?.workspaceKey !== made.workspaceKey) return false;
+  if (
+    copy?.kind !== 'code' ||
+    now.modal !== from.modal ||
+    now.snapshot?.workspaceKey !== from.workspaceKey ||
+    now.snapshot?.workspaceKey !== made.workspaceKey
+  )
+    return false;
   setState({ modal: { kind: 'source', definitionId: copyId } });
   return true;
 }

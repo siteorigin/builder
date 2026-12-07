@@ -1,6 +1,17 @@
 import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -84,7 +95,10 @@ describe('canonical conflicts (spec 18.5)', () => {
     const site = read(dir, SITE);
     site.name = 'Same name';
     write(dir, SITE, site);
-    const r = await s.apply({ operations: [{ type: 'site.update', name: 'Same name' }] }, { label: 'AI', source: 'ai', runId: 'run_e', history: false });
+    const r = await s.apply(
+      { operations: [{ type: 'site.update', name: 'Same name' }] },
+      { label: 'AI', source: 'ai', runId: 'run_e', history: false }
+    );
     expect(r.error?.code).toBe('CONFLICT');
     await s.abortRun();
     expect(read(dir, SITE).name).toBe('Same name');
@@ -156,9 +170,15 @@ describe('canonical conflicts (spec 18.5)', () => {
   it('treats a file still holding an earlier batch of the run as the run’s own work (marker crash window)', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_b');
-    await s.apply({ operations: [{ type: 'site.update', name: 'Batch one' }] }, { label: 'AI', source: 'ai', runId: 'run_b', history: false });
+    await s.apply(
+      { operations: [{ type: 'site.update', name: 'Batch one' }] },
+      { label: 'AI', source: 'ai', runId: 'run_b', history: false }
+    );
     const batchOne = readFileSync(join(dir, SITE), 'utf8');
-    await s.apply({ operations: [{ type: 'site.update', name: 'Batch two' }] }, { label: 'AI', source: 'ai', runId: 'run_b', history: false });
+    await s.apply(
+      { operations: [{ type: 'site.update', name: 'Batch two' }] },
+      { label: 'AI', source: 'ai', runId: 'run_b', history: false }
+    );
     // Crash after the marker named batch two but before batch two reached the file.
     writeFileSync(join(dir, SITE), batchOne);
     await s.releaseLock();
@@ -187,7 +207,14 @@ describe('canonical conflicts (spec 18.5)', () => {
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(pageAfter)}.json`), pageAfter);
     writeFileSync(
       join(dir, '.siteorigin/journal.json'),
-      JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: SITE, blob: sha(siteAfter), before: sha(siteBefore) }, { path: pagePath, blob: sha(pageAfter), before: null }], deletes: [] })
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        writes: [
+          { path: SITE, blob: sha(siteAfter), before: sha(siteBefore) },
+          { path: pagePath, blob: sha(pageAfter), before: null }
+        ],
+        deletes: []
+      })
     );
     const again = await reopen(dir);
     // The documents in use are the whole batch; the external site.json waits for a decision.
@@ -203,7 +230,10 @@ describe('canonical conflicts (spec 18.5)', () => {
   it('recovers a run whose document was deleted outside the app, instead of refusing to open', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_c');
-    await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_c', history: false });
+    await s.apply(
+      { operations: [{ type: 'site.update', name: 'AI name' }] },
+      { label: 'AI', source: 'ai', runId: 'run_c', history: false }
+    );
     rmSync(join(dir, SITE));
     await s.releaseLock();
     const again = await reopen(dir);
@@ -265,7 +295,10 @@ describe('project lock', () => {
   it('honours a fresh lock from another computer, and offers an unlock', async () => {
     const { dir, s } = await make();
     await s.close();
-    writeFileSync(lockFile(dir), JSON.stringify({ pid: 1, host: 'studio-imac.local', instance: 'other', started: new Date().toISOString() }));
+    writeFileSync(
+      lockFile(dir),
+      JSON.stringify({ pid: 1, host: 'studio-imac.local', instance: 'other', started: new Date().toISOString() })
+    );
     const err = await ProjectSession.open(dir, 'me').catch((e) => e);
     expect(err).toBeInstanceOf(ProjectLockedError);
     expect(err.owner.host).toBe('studio-imac.local');
@@ -316,7 +349,10 @@ describe('project lock', () => {
     const { dir, s } = await make();
     await s.close();
     // The owner's clock is hours behind this one: by its own reckoning it refreshed the lock just now.
-    writeFileSync(lockFile(dir), JSON.stringify({ pid: 1, host: 'studio-imac.local', instance: 'other', token: 'abc123', started: new Date().toISOString() }));
+    writeFileSync(
+      lockFile(dir),
+      JSON.stringify({ pid: 1, host: 'studio-imac.local', instance: 'other', token: 'abc123', started: new Date().toISOString() })
+    );
     age(dir, 3 * 3600_000);
     expect(await ProjectSession.open(dir, 'me').catch((e) => e)).toBeInstanceOf(ProjectLockedError);
     // Its heartbeat keeps changing the time (still hours behind): it stays live however long this app waits.
@@ -568,28 +604,33 @@ describe('history retention and garbage collection (spec 18.4)', () => {
     expect((await s.undo()).ok).toBe(true);
   });
 
-  it('acknowledges an edit that lets History’s oldest step go before sweeping what that step kept, and sweeps it a moment later (#962)', { timeout: 120_000 }, async () => {
-    const { dir, s } = await make();
-    const first = `${sha(readFileSync(join(dir, SITE), 'utf8'))}.json`;
-    s.sweepDelayMs = 0;
-    for (let i = 1; i <= HISTORY_LIMIT; i++) expect((await s.apply({ operations: [{ type: 'site.update', name: `Name ${i}` }] }, { label: `Edit ${i}` })).ok).toBe(true);
-    // Any sweep the edits so far made due has run: History is full, and its oldest step still needs the first version.
-    await s.collectGarbage();
-    expect(s.historyInfo().entries).toHaveLength(HISTORY_LIMIT);
-    expect(blobs(dir)).toContain(first);
-    s.sweepDelayMs = 50;
-    const swept = vi.spyOn(s as unknown as { collectGarbageNow: () => Promise<void> }, 'collectGarbageNow');
-    expect((await s.apply({ operations: [{ type: 'site.update', name: 'One more' }] }, { label: 'One more' })).ok).toBe(true);
-    // The step that went was the only one that needed the first version: it is swept, but not before the edit returned.
-    expect(s.historyInfo().entries).toHaveLength(HISTORY_LIMIT);
-    expect(swept).not.toHaveBeenCalled();
-    expect(blobs(dir)).toContain(first);
-    await vi.waitFor(() => expect(blobs(dir)).not.toContain(first), { timeout: 5000 });
-    expect(swept).toHaveBeenCalledTimes(1);
-    // Everything History still holds can be undone.
-    expect((await s.undo()).ok).toBe(true);
-    expect(s.state.site.name).toBe(`Name ${HISTORY_LIMIT}`);
-  });
+  it(
+    'acknowledges an edit that lets History’s oldest step go before sweeping what that step kept, and sweeps it a moment later (#962)',
+    { timeout: 120_000 },
+    async () => {
+      const { dir, s } = await make();
+      const first = `${sha(readFileSync(join(dir, SITE), 'utf8'))}.json`;
+      s.sweepDelayMs = 0;
+      for (let i = 1; i <= HISTORY_LIMIT; i++)
+        expect((await s.apply({ operations: [{ type: 'site.update', name: `Name ${i}` }] }, { label: `Edit ${i}` })).ok).toBe(true);
+      // Any sweep the edits so far made due has run: History is full, and its oldest step still needs the first version.
+      await s.collectGarbage();
+      expect(s.historyInfo().entries).toHaveLength(HISTORY_LIMIT);
+      expect(blobs(dir)).toContain(first);
+      s.sweepDelayMs = 50;
+      const swept = vi.spyOn(s as unknown as { collectGarbageNow: () => Promise<void> }, 'collectGarbageNow');
+      expect((await s.apply({ operations: [{ type: 'site.update', name: 'One more' }] }, { label: 'One more' })).ok).toBe(true);
+      // The step that went was the only one that needed the first version: it is swept, but not before the edit returned.
+      expect(s.historyInfo().entries).toHaveLength(HISTORY_LIMIT);
+      expect(swept).not.toHaveBeenCalled();
+      expect(blobs(dir)).toContain(first);
+      await vi.waitFor(() => expect(blobs(dir)).not.toContain(first), { timeout: 5000 });
+      expect(swept).toHaveBeenCalledTimes(1);
+      // Everything History still holds can be undone.
+      expect((await s.undo()).ok).toBe(true);
+      expect(s.state.site.name).toBe(`Name ${HISTORY_LIMIT}`);
+    }
+  );
 
   it('schedules one sweep for saves that each make it due, and runs none once the project is closed (#962)', async () => {
     const { s } = await make();
@@ -614,7 +655,8 @@ describe('history retention and garbage collection (spec 18.4)', () => {
   it('prunes the oldest groups past the byte cap', async () => {
     const { dir, s } = await make();
     // An edit to site.json alone: a rename also changes the manifest (#2755).
-    for (let i = 0; i < 6; i++) await s.apply({ operations: [{ type: 'site.update', description: `Description ${i}` }] }, { label: `Edit ${i}` });
+    for (let i = 0; i < 6; i++)
+      await s.apply({ operations: [{ type: 'site.update', description: `Description ${i}` }] }, { label: `Edit ${i}` });
     expect(s.historyInfo().entries.length).toBe(6);
     const siteBytes = readFileSync(join(dir, SITE)).length;
     // Room for about two groups (each holds a before and an after copy of site.json).
@@ -647,8 +689,18 @@ describe('history retention and garbage collection (spec 18.4)', () => {
     for (const f of files) writeFileSync(join(dir, 'static/assets', f), 'jpeg');
     writeFileSync(join(dir, 'static/assets', 'hand-placed.png'), 'png');
     const asset: AssetRecord = {
-      id: 'a_photo', name: 'Photo', file: 'static/assets/photo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 4, hash: '1a2b3c4d', kind: 'image', createdAt: new Date().toISOString(),
-      variants: [{ width: 480, file: 'static/assets/photo-1a2b3c4d-480w.jpg' }, { width: 960, file: 'static/assets/photo-1a2b3c4d-960w.jpg' }]
+      id: 'a_photo',
+      name: 'Photo',
+      file: 'static/assets/photo-1a2b3c4d.jpg',
+      mime: 'image/jpeg',
+      bytes: 4,
+      hash: '1a2b3c4d',
+      kind: 'image',
+      createdAt: new Date().toISOString(),
+      variants: [
+        { width: 480, file: 'static/assets/photo-1a2b3c4d-480w.jpg' },
+        { width: 960, file: 'static/assets/photo-1a2b3c4d-960w.jpg' }
+      ]
     };
     expect((await s.apply({ operations: [{ type: 'asset.add', asset }] }, { label: 'Import image' })).ok).toBe(true);
     expect((await s.apply({ operations: [{ type: 'asset.remove', assetId: 'a_photo' }] }, { label: 'Remove image' })).ok).toBe(true);
@@ -682,7 +734,12 @@ describe('external edits against problems the project already has (#205)', () =>
     bind(start.pages[start.site.homePageId] as never, 'n_old');
     const s = await ProjectSession.create(dir, start);
     open.push(s);
-    expect(s.diagnostics().filter((d) => d.code === 'BINDING_SCOPE').map((d) => d.nodeId)).toEqual(['n_old']);
+    expect(
+      s
+        .diagnostics()
+        .filter((d) => d.code === 'BINDING_SCOPE')
+        .map((d) => d.nodeId)
+    ).toEqual(['n_old']);
     // Unrelated: the problem stays as it was, so the change is kept.
     const site = read(dir, SITE);
     site.description = 'Edited in another editor';
@@ -769,7 +826,8 @@ describe('comparing conflict versions and saved copies (#82)', () => {
   it('refuses to settle a file that is not in conflict, and a second choice once the first has settled it (#1856)', async () => {
     const { s } = await generatedConflict();
     for (const path of ['__proto__', 'constructor', SITE])
-      for (const choice of ['keep', 'restore'] as const) expect(await s.resolveConflict(path, choice)).toEqual({ ok: false, message: 'That file is no longer in conflict.' });
+      for (const choice of ['keep', 'restore'] as const)
+        expect(await s.resolveConflict(path, choice)).toEqual({ ok: false, message: 'That file is no longer in conflict.' });
     expect(s.conflicts).toEqual([expect.objectContaining({ path: HOME })]);
     // Two clicks queued on the same conflict: the first settles it, the second is told so, and one copy is kept.
     const [first, second] = await Promise.all([s.resolveConflict(HOME, 'restore'), s.resolveConflict(HOME, 'restore')]);
@@ -790,14 +848,20 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     expect(compared.builder).not.toEqual(compared.disk);
     expect(await restored.s.resolveConflict(SITE, 'restore')).toEqual({ ok: true });
     // An AI run's conflict also keeps the version the run attempted (#739).
-    expect(restored.s.savedCopies).toEqual([expect.objectContaining({ path: SITE, kind: 'canonical', side: 'external' }), expect.objectContaining({ path: SITE, kind: 'canonical', side: 'attempted' })]);
+    expect(restored.s.savedCopies).toEqual([
+      expect.objectContaining({ path: SITE, kind: 'canonical', side: 'external' }),
+      expect.objectContaining({ path: SITE, kind: 'canonical', side: 'attempted' })
+    ]);
     expect(readFileSync(join(restored.dir, restored.s.savedCopies[0].file), 'utf8')).toBe(external);
 
     const kept = await runWithExternalEdit();
     await kept.s.abortRun();
     const builder = (await kept.s.compareConflict(SITE)).builder;
     expect(await kept.s.resolveConflict(SITE, 'keep')).toEqual({ ok: true });
-    expect(kept.s.savedCopies).toEqual([expect.objectContaining({ path: SITE, kind: 'canonical', side: 'builder' }), expect.objectContaining({ path: SITE, kind: 'canonical', side: 'attempted' })]);
+    expect(kept.s.savedCopies).toEqual([
+      expect.objectContaining({ path: SITE, kind: 'canonical', side: 'builder' }),
+      expect.objectContaining({ path: SITE, kind: 'canonical', side: 'attempted' })
+    ]);
     expect(await kept.s.readSavedCopy(kept.s.savedCopies[0].id)).toEqual({ ok: true, content: builder });
   });
 
@@ -819,7 +883,14 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     await s.resolveConflict(HOME, 'restore');
     // The same file edited by hand again, and put back again: a second copy, never written over the first.
     writeFileSync(join(dir, HOME), '<h1>Second hand edit</h1>\n');
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: s.state.site.pageOrder[1], title: 'About again' }] }, { label: 'Rename' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: s.state.site.pageOrder[1], title: 'About again' }] },
+          { label: 'Rename' }
+        )
+      ).ok
+    ).toBe(true);
     await s.resolveConflict(HOME, 'restore');
     const [second, first] = s.savedCopies;
     expect(second.file).not.toBe(first.file);
@@ -940,7 +1011,11 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     await s.resolveConflict(HOME, 'restore');
     expect(s.savedCopies).toHaveLength(1);
     expect(JSON.parse(readFileSync(list, 'utf8')).copies).toHaveLength(1);
-    expect(readdirSync(join(dir, '.siteorigin/recovery')).some((f) => /^copies-unreadable-\d+\.json$/.test(f) && readFileSync(join(dir, '.siteorigin/recovery', f), 'utf8') === '{ broken')).toBe(true);
+    expect(
+      readdirSync(join(dir, '.siteorigin/recovery')).some(
+        (f) => /^copies-unreadable-\d+\.json$/.test(f) && readFileSync(join(dir, '.siteorigin/recovery', f), 'utf8') === '{ broken'
+      )
+    ).toBe(true);
   });
 
   it('lists saved copies when the project is open read-only, and ignores entries that lead outside the recovery folder', async () => {
@@ -988,7 +1063,10 @@ describe('the version an AI run attempted, when it rolled back around a conflict
   it('shows the latest version the run saved, not an earlier batch', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_b');
-    for (const name of ['First batch', 'Second batch']) expect((await s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'AI', source: 'ai', runId: 'run_b', history: false })).ok).toBe(true);
+    for (const name of ['First batch', 'Second batch'])
+      expect(
+        (await s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'AI', source: 'ai', runId: 'run_b', history: false })).ok
+      ).toBe(true);
     const site = read(dir, SITE);
     site.description = 'Edited in another editor';
     write(dir, SITE, site);
@@ -1016,7 +1094,14 @@ describe('the version an AI run attempted, when it rolled back around a conflict
     const aboutPath = `siteorigin/pages/${about}.json`;
     const original = readFileSync(join(dir, aboutPath), 'utf8');
     await s.beginRun('run_d');
-    expect((await s.apply({ operations: [{ type: 'page.remove', pageId: about }] }, { label: 'AI', source: 'ai', runId: 'run_d', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.remove', pageId: about }] },
+          { label: 'AI', source: 'ai', runId: 'run_d', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(existsSync(join(dir, aboutPath))).toBe(false);
     // Put back by hand, with an edit, while the run is still going.
     writeFileSync(join(dir, aboutPath), original.replace('"title"', '"note": "by hand",\n  "title"'));
@@ -1026,7 +1111,10 @@ describe('the version an AI run attempted, when it rolled back around a conflict
     expect(removed.builder).toEqual({ state: 'text', text: original });
     // A removal is listed with no file to keep, and still is after reopening.
     expect(await s.resolveConflict(aboutPath, 'restore')).toEqual({ ok: true });
-    expect(s.savedCopies).toEqual([expect.objectContaining({ path: aboutPath, side: 'external' }), expect.objectContaining({ path: aboutPath, side: 'attempted', removed: true })]);
+    expect(s.savedCopies).toEqual([
+      expect.objectContaining({ path: aboutPath, side: 'external' }),
+      expect.objectContaining({ path: aboutPath, side: 'attempted', removed: true })
+    ]);
     const removal = s.savedCopies[1];
     expect(existsSync(join(dir, removal.file))).toBe(false);
     expect(await s.readSavedCopy(removal.id)).toEqual({ ok: true, content: { state: 'missing' } });
@@ -1041,7 +1129,14 @@ describe('the version an AI run attempted, when it rolled back around a conflict
     const sparePath = `siteorigin/pages/${spare}.json`;
     const original = readFileSync(join(dir, sparePath), 'utf8');
     await s.beginRun('run_r');
-    expect((await s.apply({ operations: [{ type: 'page.remove', pageId: spare }] }, { label: 'AI', source: 'ai', runId: 'run_r', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.remove', pageId: spare }] },
+          { label: 'AI', source: 'ai', runId: 'run_r', history: false }
+        )
+      ).ok
+    ).toBe(true);
     writeFileSync(join(dir, sparePath), original.replace('"title"', '"note": "by hand",\n  "title"'));
     const again = await reopen(dir);
     const compared = await again.compareConflict(sparePath);
@@ -1171,14 +1266,23 @@ describe('the version an AI run attempted, when it rolled back around a conflict
   it('recovers the latest attempted version after a crash between two batches', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_c');
-    expect((await s.apply({ operations: [{ type: 'site.update', name: 'First batch' }] }, { label: 'AI', source: 'ai', runId: 'run_c', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'First batch' }] },
+          { label: 'AI', source: 'ai', runId: 'run_c', history: false }
+        )
+      ).ok
+    ).toBe(true);
     // The second batch is recorded in the run's marker, then the app dies before it is saved.
     const real = fsp.rename.bind(fsp);
     vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
       if (String(to).endsWith('journal.json')) throw Object.assign(new Error('injected crash'), { code: 'EIO' });
       return real(from, to);
     });
-    await s.apply({ operations: [{ type: 'site.update', name: 'Second batch' }] }, { label: 'AI', source: 'ai', runId: 'run_c', history: false }).catch(() => undefined);
+    await s
+      .apply({ operations: [{ type: 'site.update', name: 'Second batch' }] }, { label: 'AI', source: 'ai', runId: 'run_c', history: false })
+      .catch(() => undefined);
     vi.restoreAllMocks();
     const site = read(dir, SITE);
     expect(site.name).toBe('First batch');
@@ -1246,7 +1350,14 @@ describe('the version an AI run attempted, when it rolled back around a conflict
     const site = JSON.parse(readFileSync(sitePath, 'utf8'));
     const content = toJson({ ...site, name: 'Saved by the app' });
     writeFileSync(join(other.dir, '.siteorigin/history/blobs', `${sha(content)}.json`), content);
-    writeFileSync(join(other.dir, '.siteorigin/journal.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: SITE, blob: sha(content), before: sha(readFileSync(sitePath, 'utf8')) }], deletes: [] }));
+    writeFileSync(
+      join(other.dir, '.siteorigin/journal.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        writes: [{ path: SITE, blob: sha(content), before: sha(readFileSync(sitePath, 'utf8')) }],
+        deletes: []
+      })
+    );
     write(other.dir, SITE, { ...site, description: 'Edited by hand' });
     const again = await reopen(other.dir);
     expect(again.conflicts).toEqual([expect.objectContaining({ path: SITE, kind: 'canonical' })]);
@@ -1268,13 +1379,26 @@ describe('converting a design’s edited file to a code component (#737)', () =>
     properties: { heading: P.str('Heading', 'Calm, considered rooms') },
     parts: { root: { nodeId: 'root', label: 'Hero' }, heading: { nodeId: 'heading', label: 'Heading' } },
     variantAxes: {
-      tone: { label: 'Tone', default: 'default', options: { default: { label: 'Default' }, inverse: { label: 'Dark', styles: { root: { base: { background: tok('color.inverse'), color: tok('color.on-inverse') } } } } } }
+      tone: {
+        label: 'Tone',
+        default: 'default',
+        options: {
+          default: { label: 'Default' },
+          inverse: { label: 'Dark', styles: { root: { base: { background: tok('color.inverse'), color: tok('color.on-inverse') } } } }
+        }
+      }
     },
-    build: (b) => b.el('root', 'section', { name: 'Hero', styles: { base: { paddingBlock: tok('space.3xl') } } }, [b.text('heading', 'h1', prop('heading'), { name: 'Heading' })])
+    build: (b) =>
+      b.el('root', 'section', { name: 'Hero', styles: { base: { paddingBlock: tok('space.3xl') } } }, [
+        b.text('heading', 'h1', prop('heading'), { name: 'Heading' })
+      ])
   };
   const HERO = foundationDesign(HERO_SPEC).id;
   const HERO_FILE = defFile(foundationDesign(HERO_SPEC));
-  const placements = (st: ProjectSession['state'], defId: string) => instancesOf(st, defId).map((u) => `${u.owner.kind}:${u.owner.id}/${u.node.id}`).sort();
+  const placements = (st: ProjectSession['state'], defId: string) =>
+    instancesOf(st, defId)
+      .map((u) => `${u.owner.kind}:${u.owner.id}/${u.node.id}`)
+      .sort();
 
   /** The business starter with the hero as the project's own design, placed first on Home. */
   async function makeWithHero() {
@@ -1301,7 +1425,19 @@ describe('converting a design’s edited file to a code component (#737)', () =>
       expect(r.ok, JSON.stringify(r.error)).toBe(true);
       return r;
     };
-    await ok([{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, definitionId: HERO, props: { heading: 'About hero' }, variants: { tone: 'inverse' } }], 'Place');
+    await ok(
+      [
+        {
+          type: 'node.insert',
+          owner: { kind: 'page', id: about },
+          parentId: null,
+          definitionId: HERO,
+          props: { heading: 'About hero' },
+          variants: { tone: 'inverse' }
+        }
+      ],
+      'Place'
+    );
     const made = await ok([{ type: 'component.create', name: 'Landing block' }], 'Create');
     const design = made.results![0].definitionId as string;
     const root = s.state.components[design].tree!.rootIds[0];
@@ -1325,13 +1461,21 @@ describe('converting a design’s edited file to a code component (#737)', () =>
   it('makes the edited file a code component every placement uses, keeps the design for its styles and clears the conflict', async () => {
     const { dir, s, generated, edited, before } = await editedHero();
     expect(edited).not.toBe(generated);
-    expect(s.conflicts).toEqual([{ path: HERO_FILE, kind: 'generated', reason: expect.stringMatching(/edited outside/), convert: { definitionId: HERO } }]);
+    expect(s.conflicts).toEqual([
+      { path: HERO_FILE, kind: 'generated', reason: expect.stringMatching(/edited outside/), convert: { definitionId: HERO } }
+    ]);
     const steps = historySteps(s);
     const r = await s.resolveConflict(HERO_FILE, 'convert', { codeAllowed: true, expect: sha(edited) });
     expect(r).toEqual({ ok: true, definitionId: expect.any(String) });
     const code = s.state.components[r.definitionId!];
     const hero = s.state.components[HERO];
-    expect(code).toMatchObject({ kind: 'code', owner: 'project', generatedFrom: HERO, componentId: hero.componentId, provenance: expect.objectContaining({ forkedFrom: HERO }) });
+    expect(code).toMatchObject({
+      kind: 'code',
+      owner: 'project',
+      generatedFrom: HERO,
+      componentId: hero.componentId,
+      provenance: expect.objectContaining({ forkedFrom: HERO })
+    });
     expect(code.sourcePath).toMatch(/^src\/lib\/siteorigin\/custom\/[A-Za-z0-9_-]+\.svelte$/);
     // The edited file byte for byte, but for the one import the new folder needs.
     expect(code.source).toBe(edited.replace('"./foundation-cta-banner.svelte"', '"../generated/foundation-cta-banner.svelte"'));
@@ -1344,7 +1488,9 @@ describe('converting a design’s edited file to a code component (#737)', () =>
     // Every placement moved, the About hero with its own heading and tone; the design is placed nowhere now.
     expect(placements(s.state, r.definitionId!)).toEqual(before);
     expect(placements(s.state, HERO)).toEqual([]);
-    const aboutHero = instancesOf(s.state, r.definitionId!).find((u) => u.owner.kind === 'page' && u.owner.id === s.state.site.pageOrder[1])!.node;
+    const aboutHero = instancesOf(s.state, r.definitionId!).find(
+      (u) => u.owner.kind === 'page' && u.owner.id === s.state.site.pageOrder[1]
+    )!.node;
     expect(aboutHero).toMatchObject({ props: { heading: 'About hero' }, variants: { tone: 'inverse' } });
     // The design's file is Builder's again and the edited one is kept.
     expect(readFileSync(join(dir, HERO_FILE), 'utf8')).toBe(generated);
@@ -1352,7 +1498,9 @@ describe('converting a design’s edited file to a code component (#737)', () =>
     expect(s.savedCopies).toEqual([expect.objectContaining({ path: HERO_FILE, kind: 'generated', side: 'external' })]);
     expect(readFileSync(join(dir, s.savedCopies[0].file), 'utf8')).toBe(edited);
     // The design's rules, which the file's classes name, are still in the shared stylesheet; the pages use the code.
-    expect(readFileSync(join(dir, 'src/lib/siteorigin/styles/components.css'), 'utf8')).toContain(`.${nodeClass(s.state.components[HERO], 'root')}`);
+    expect(readFileSync(join(dir, 'src/lib/siteorigin/styles/components.css'), 'utf8')).toContain(
+      `.${nodeClass(s.state.components[HERO], 'root')}`
+    );
     const home = readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8');
     expect(home).toContain(`"${code.sourcePath!.replace('src/', '../')}"`);
     expect(home).not.toContain(HERO_FILE.split('/').pop());
@@ -1460,13 +1608,20 @@ describe('converting a design’s edited file to a code component (#737)', () =>
     // History and the revision cannot take their places once the documents and generated files have.
     vi.spyOn(s as unknown as { finishSave: () => Promise<unknown> }, 'finishSave').mockRejectedValueOnce(new Error('disk went away'));
     const r = await s.resolveConflict(HERO_FILE, 'convert', { codeAllowed: true });
-    expect(r).toEqual({ ok: false, message: expect.stringMatching(/could not be finished: disk went away Choose Retry in Project health, or close and reopen the project/) });
+    expect(r).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /could not be finished: disk went away Choose Retry in Project health, or close and reopen the project/
+      )
+    });
     expect(Object.values(s.state.components).some((d) => d.generatedFrom === HERO)).toBe(true);
   });
 
   it('leaves the edited file in place, still in conflict, when the conversion cannot be saved', async () => {
     const { dir, s, edited } = await editedHero();
-    const persist = vi.spyOn(s as unknown as { persist: () => Promise<unknown> }, 'persist').mockRejectedValueOnce(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+    const persist = vi
+      .spyOn(s as unknown as { persist: () => Promise<unknown> }, 'persist')
+      .mockRejectedValueOnce(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
     const r = await s.resolveConflict(HERO_FILE, 'convert', { codeAllowed: true });
     expect(persist).toHaveBeenCalledTimes(1);
     expect(r).toEqual({ ok: false, message: expect.stringMatching(/could not be saved, so nothing was converted/) });

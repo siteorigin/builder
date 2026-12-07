@@ -29,7 +29,6 @@ const APP_NAME = 'SiteOrigin Builder';
 /** The longest name a working copy takes. */
 export const MAX_COPY_NAME = 80;
 
-
 /** The folder a project gets when its name has nothing a folder name can keep ("🌸🌸", "..."). */
 export const FALLBACK_FOLDER = 'website';
 

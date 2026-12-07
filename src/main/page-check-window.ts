@@ -38,7 +38,13 @@ export function createPageChecker(): PageChecker {
   let disposals = 0;
   const stopped = (): PageCheck => ({ status: 'unchecked', detail: 'The check was stopped.' });
 
-  const check = async (url: string, signal?: AbortSignal, measureUntil?: number, status?: number, cookie?: PageCheckCookie): Promise<PageCheck> => {
+  const check = async (
+    url: string,
+    signal?: AbortSignal,
+    measureUntil?: number,
+    status?: number,
+    cookie?: PageCheckCookie
+  ): Promise<PageCheck> => {
     if (signal?.aborted) return stopped();
     const generation = disposals;
     const lane = free.pop() ?? made++;
@@ -48,26 +54,54 @@ export function createPageChecker(): PageChecker {
     // own frames run in the page's process, where the guard does.
     const origin = new URL(url).origin;
     // Nor does the check count as a visit to the site's analytics (quietRequest, as every hidden window has it).
-    ses.webRequest.onBeforeRequest((details, done) => done({ cancel: quietRequest(details.url, details.resourceType) || (details.resourceType === 'subFrame' && !details.url.startsWith(`${origin}/`)) }));
-    const cleared = await within(ses.clearStorageData().then(() => true, () => false), false);
-    if (!cleared) return { status: 'unchecked', detail: 'What an earlier page stored could not be cleared, so the page would not be opened as a first visit.' };
+    ses.webRequest.onBeforeRequest((details, done) =>
+      done({
+        cancel:
+          quietRequest(details.url, details.resourceType) || (details.resourceType === 'subFrame' && !details.url.startsWith(`${origin}/`))
+      })
+    );
+    const cleared = await within(
+      ses.clearStorageData().then(
+        () => true,
+        () => false
+      ),
+      false
+    );
+    if (!cleared)
+      return {
+        status: 'unchecked',
+        detail: 'What an earlier page stored could not be cleared, so the page would not be opened as a first visit.'
+      };
     // Set once the session is empty, so the page is a first visit of a visitor who gave the password; cleared with
     // the rest before the next check takes the session.
     if (cookie) {
-      const set = await within(ses.cookies.set({ url: origin, name: cookie.name, value: cookie.value, path: cookie.path, httpOnly: true, sameSite: 'lax' }).then(() => true, () => false), false);
-      if (!set) return { status: 'unchecked', detail: 'The password’s session could not be set, so the page could not be opened behind it.' };
+      const set = await within(
+        ses.cookies.set({ url: origin, name: cookie.name, value: cookie.value, path: cookie.path, httpOnly: true, sameSite: 'lax' }).then(
+          () => true,
+          () => false
+        ),
+        false
+      );
+      if (!set)
+        return { status: 'unchecked', detail: 'The password’s session could not be set, so the page could not be opened behind it.' };
     }
     try {
       // Called off, or the windows disposed of (the editor closed), meanwhile: no window is made for it.
       if (signal?.aborted || generation !== disposals) return stopped();
-      const done = await inHiddenPage({ session: ses, width: WIDTH, signal, open }, (page, gone) => checkBuiltPage(page, url, { signal: gone, measureUntil, ...(status === undefined ? {} : { status }) }));
+      const done = await inHiddenPage({ session: ses, width: WIDTH, signal, open }, (page, gone) =>
+        checkBuiltPage(page, url, { signal: gone, measureUntil, ...(status === undefined ? {} : { status }) })
+      );
       if (done.ok) {
-        if (done.value.status === 'unchecked' && done.lost && !signal?.aborted) return { status: 'unchecked', detail: 'The page stopped responding.' };
+        if (done.value.status === 'unchecked' && done.lost && !signal?.aborted)
+          return { status: 'unchecked', detail: 'The page stopped responding.' };
         return done.value;
       }
       if (signal?.aborted) return stopped();
       if (done.why === 'not-opened') return { status: 'unchecked', detail: 'The window to check the page in did not open.' };
-      return { status: 'unchecked', detail: `The page could not be checked: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
+      return {
+        status: 'unchecked',
+        detail: `The page could not be checked: ${done.error instanceof Error ? done.error.message : String(done.error)}`
+      };
     } finally {
       free.push(lane);
     }

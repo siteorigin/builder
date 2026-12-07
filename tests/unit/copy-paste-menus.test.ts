@@ -16,9 +16,11 @@ let pending: Promise<unknown> = Promise.resolve();
 const track = <T>(p: Promise<T>) => ((pending = p), p);
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) => track(session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh)),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
+      track(session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh)),
     undo: () => track(session.undo().then(refresh)),
-    copy: (pageId: string, nodeId: string | string[], rev: number, key?: string) => (key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' })),
+    copy: (pageId: string, nodeId: string | string[], rev: number, key?: string) =>
+      key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' }),
     saveLocalState: async () => {}
   },
   ai: { stop: async () => {} },
@@ -51,9 +53,18 @@ interface Item {
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 // Each test loads the editor's modules afresh, so nothing copied in one reaches the next.
-let actions: { selectPage: (pageId: string) => void; insert: (spec: { primitive: string }, label: string, tile?: unknown) => Promise<unknown>;
+let actions: {
+  selectPage: (pageId: string) => void;
+  insert: (spec: { primitive: string }, label: string, tile?: unknown) => Promise<unknown>;
   insertionPoint: (role: 'element') => unknown;
-  insertHere: (spec: { primitive: string }, name: string, role: 'element', at: unknown, snap: ProjectSnapshot, tile?: unknown) => Promise<boolean>;
+  insertHere: (
+    spec: { primitive: string },
+    name: string,
+    role: 'element',
+    at: unknown,
+    snap: ProjectSnapshot,
+    tile?: unknown
+  ) => Promise<boolean>;
 };
 let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
 let clipboard: {
@@ -74,7 +85,16 @@ const getState = () => store.getState();
 const setState = (p: Partial<EditorState>) => store.setState(p);
 
 function refresh<T>(r: T): T {
-  setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -102,8 +122,12 @@ const homeId = () => session.state.site.homePageId;
 const contactId = () => session.state.site.pageOrder.find((id) => session.state.pages[id].title === 'Contact')!;
 const home: () => OwnerRef = () => ({ kind: 'page', id: homeId() });
 const ref = (owner: OwnerRef, nodeId: string): ElementRef => ({ owner, instancePath: [], nodeId });
-const sectionOf = (componentId: string, pageId = homeId()) => session.state.pages[pageId].rootIds.find((id) => session.state.components[(session.state.pages[pageId].nodes[id] as InstanceNode).definitionId]?.componentId === componentId)!;
-const componentIdOf = (pageId: string, nodeId: string) => session.state.components[(session.state.pages[pageId].nodes[nodeId] as InstanceNode).definitionId].componentId;
+const sectionOf = (componentId: string, pageId = homeId()) =>
+  session.state.pages[pageId].rootIds.find(
+    (id) => session.state.components[(session.state.pages[pageId].nodes[id] as InstanceNode).definitionId]?.componentId === componentId
+  )!;
+const componentIdOf = (pageId: string, nodeId: string) =>
+  session.state.components[(session.state.pages[pageId].nodes[nodeId] as InstanceNode).definitionId].componentId;
 const entries = () => session.historyInfo().entries.filter((e) => e.applied).length;
 const lastToast = () => getState().toasts.at(-1);
 
@@ -220,7 +244,10 @@ describe('Copy and Paste in the menus', () => {
     setState({ selection: ref(home(), gallery) });
     await chooseCopy();
     // A second copy against a revision the project has moved past is refused: Paste still pastes the Gallery.
-    setState({ selection: ref(home(), sectionOf('testimonials.grid')), snapshot: { ...getState().snapshot!, revision: session.revision - 1 } });
+    setState({
+      selection: ref(home(), sectionOf('testimonials.grid')),
+      snapshot: { ...getState().snapshot!, revision: session.revision - 1 }
+    });
     clipboard.copySelection();
     await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/changed while copying/) }));
     expect(clipboard.copiedHere()).toMatchObject({ label: 'Gallery' });
@@ -325,14 +352,16 @@ describe('Paste in a component edited everywhere', () => {
     const tree = () => session.state.components[definitionId].tree!;
     return { definitionId, owner, tree, root: tree().rootIds[0] };
   }
-  const enter = (definitionId: string) => setState({ definitionMode: { definitionId, returnPageId: homeId() }, pageId: homeId(), selection: null, layerSet: null });
+  const enter = (definitionId: string) =>
+    setState({ definitionMode: { definitionId, returnPageId: homeId() }, pageId: homeId(), selection: null, layerSet: null });
   const childrenOf = (tree: () => { nodes: Record<string, unknown> }, id: string) => {
     const n = tree().nodes[id] as { kind: string; children?: string[]; slots?: Record<string, string[]> };
     return n.kind === 'element' ? n.children! : Object.values(n.slots ?? {}).flat();
   };
 
   /** The node that holds `id` in the component's design. */
-  const parentOf = (tree: () => { nodes: Record<string, unknown> }, id: string) => Object.keys(tree().nodes).find((p) => childrenOf(tree, p).includes(id) && (tree().nodes[p] as { kind: string }).kind !== 'text');
+  const parentOf = (tree: () => { nodes: Record<string, unknown> }, id: string) =>
+    Object.keys(tree().nodes).find((p) => childrenOf(tree, p).includes(id) && (tree().nodes[p] as { kind: string }).kind !== 'text');
 
   it('pastes a copied section inside the component’s root when nothing is selected, and selects it as the component’s own', async () => {
     const edit = await editEverywhere();
@@ -413,7 +442,15 @@ describe('Paste in a component edited everywhere', () => {
       {
         operations: [
           { type: 'node.insert', newNodeId: 'n_holder', owner: home(), parentId: null, index: 0, componentId: 'layout.section' },
-          { type: 'node.insert', newNodeId: 'n_title', owner: home(), parentId: 'n_holder', slot: 'content', primitive: 'heading', text: 'Title' },
+          {
+            type: 'node.insert',
+            newNodeId: 'n_title',
+            owner: home(),
+            parentId: 'n_holder',
+            slot: 'content',
+            primitive: 'heading',
+            text: 'Title'
+          },
           { type: 'component.createFromNode', owner: home(), nodeId: 'n_title', name: 'Just a title' }
         ]
       },
@@ -426,14 +463,18 @@ describe('Paste in a component edited everywhere', () => {
     enter(definitionId);
     const sent = vi.spyOn(session, 'apply');
     clipboard.pasteFromMenu();
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/no container to hold Gallery/) }));
+    await vi.waitFor(() =>
+      expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/no container to hold Gallery/) })
+    );
     expect(sent).not.toHaveBeenCalled();
   });
 
   it('refuses a paste that would make the component contain itself, and says why', async () => {
     const edit = await editEverywhere();
     // The page's own hero placement is now this project component: pasted into itself it would contain itself.
-    const hero = Object.values(session.state.pages[homeId()].nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === edit.definitionId)!;
+    const hero = Object.values(session.state.pages[homeId()].nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === edit.definitionId
+    )!;
     setState({ selection: ref(home(), hero.id) });
     await chooseCopy();
     enter(edit.definitionId);
@@ -457,7 +498,9 @@ describe('Paste in a component edited everywhere', () => {
 describe('which controls let ⌘C and ⌘V through to the editor', () => {
   const body: Control = {};
   /** A control that sits inside the named containers, as the DOM's `closest` would answer. */
-  const inside = (...selectors: string[]): Control => ({ closest: (list: string) => (selectors.some((s) => list.split(', ').includes(s)) ? {} : null) });
+  const inside = (...selectors: string[]): Control => ({
+    closest: (list: string) => (selectors.some((s) => list.split(', ').includes(s)) ? {} : null)
+  });
   const switcher = inside('.toolbar');
   const pageSettings = inside('.insp-body', '.dock');
   const layers = inside('.layers-tree');
@@ -465,33 +508,43 @@ describe('which controls let ⌘C and ⌘V through to the editor', () => {
   const pagesTree = inside('[role="tree"]', '.pages-list');
 
   it('lets ⌘V through from any control, so a page just picked in the switcher or the command menu takes the paste', () => {
-    for (const control of [body, switcher, pageSettings, layers, pagesTree, inside('.canvas'), inside('.assets')]) expect(clipKeys.clipKeyIsEditors('paste', control, body)).toBe(true);
+    for (const control of [body, switcher, pageSettings, layers, pagesTree, inside('.canvas'), inside('.assets')])
+      expect(clipKeys.clipKeyIsEditors('paste', control, body)).toBe(true);
     expect(clipKeys.clipKeyIsEditors('paste', null, body)).toBe(true);
   });
 
   it('keeps ⌘C to the page, Layers, the Pages list, the chip and the selection’s own heading', () => {
-    for (const control of [body, layers, inside('.canvas'), inside('.ov-chip'), pagesTree, inside('.insp-head')]) expect(clipKeys.clipKeyIsEditors('copy', control, body)).toBe(true);
-    for (const control of [switcher, pageSettings, inside('.assets'), null]) expect(clipKeys.clipKeyIsEditors('copy', control, body)).toBe(false);
+    for (const control of [body, layers, inside('.canvas'), inside('.ov-chip'), pagesTree, inside('.insp-head')])
+      expect(clipKeys.clipKeyIsEditors('copy', control, body)).toBe(true);
+    for (const control of [switcher, pageSettings, inside('.assets'), null])
+      expect(clipKeys.clipKeyIsEditors('copy', control, body)).toBe(false);
   });
 
   it('keeps Delete to the page, Layers and the chip', () => {
-    for (const control of [body, layers, inside('.canvas'), inside('.ov-chip')]) expect(clipKeys.deleteKeyIsEditors(control, body, {})).toBe(true);
-    for (const control of [switcher, pageSettings, inside('.assets'), pagesTree, inside('.insp-head'), null]) expect(clipKeys.deleteKeyIsEditors(control, body, {})).toBe(false);
+    for (const control of [body, layers, inside('.canvas'), inside('.ov-chip')])
+      expect(clipKeys.deleteKeyIsEditors(control, body, {})).toBe(true);
+    for (const control of [switcher, pageSettings, inside('.assets'), pagesTree, inside('.insp-head'), null])
+      expect(clipKeys.deleteKeyIsEditors(control, body, {})).toBe(false);
   });
 
   // Focus stays on the Insert tile, with what it inserted selected (#898).
   it('gives ⌘C and Delete to the tile that inserted the selection, while that stays selected', () => {
     const [tile, otherTile] = [inside('.insert-body'), inside('.insert-body')];
     const [inserted, other] = [{ nodeId: 'n_new' }, { nodeId: 'n_new' }];
-    const takes = (control: Control, selection: unknown) => [clipKeys.clipKeyIsEditors('copy', control, body, selection), clipKeys.deleteKeyIsEditors(control, body, selection)];
+    const takes = (control: Control, selection: unknown) => [
+      clipKeys.clipKeyIsEditors('copy', control, body, selection),
+      clipKeys.deleteKeyIsEditors(control, body, selection)
+    ];
     expect(takes(tile, inserted)).toEqual([false, false]);
     clipKeys.claimForInsert(tile, inserted);
     expect(takes(tile, inserted)).toEqual([true, true]);
     expect(clipKeys.deleteKeyIsEditors(tile, body, inserted, true)).toBe(false);
     // Nor from anywhere else (#3356): a part deleted from a section leaves that section selected.
-    for (const control of [body, layers, inside('.canvas'), inside('.ov-chip')]) expect(clipKeys.deleteKeyIsEditors(control, body, inserted, true)).toBe(false);
+    for (const control of [body, layers, inside('.canvas'), inside('.ov-chip')])
+      expect(clipKeys.deleteKeyIsEditors(control, body, inserted, true)).toBe(false);
     // The claim widens nothing else: the Inspector's heading and the Pages list still take no Delete.
-    for (const control of [inside('.insp-head'), inside('.pages-list'), switcher]) expect(clipKeys.deleteKeyIsEditors(control, body, inserted)).toBe(false);
+    for (const control of [inside('.insp-head'), inside('.pages-list'), switcher])
+      expect(clipKeys.deleteKeyIsEditors(control, body, inserted)).toBe(false);
     expect(takes(otherTile, inserted)).toEqual([false, false]);
     expect(takes(tile, other)).toEqual([false, false]);
     expect(takes(tile, null)).toEqual([false, false]);

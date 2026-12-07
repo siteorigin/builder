@@ -69,7 +69,8 @@ const ONLY_HEAD = 'Head code holds only <meta>, <link>, <script> and <style> ele
 
 /** Why an element other than the four cannot be in head markup. */
 function elementRefusal(name: string): string {
-  if (name === 'html' || name === 'head' || name === 'body') return `Head code holds what goes inside <head>, without the <${name}> tag itself.`;
+  if (name === 'html' || name === 'head' || name === 'body')
+    return `Head code holds what goes inside <head>, without the <${name}> tag itself.`;
   if (name === 'title') return 'Each page’s <title> comes from its title and SEO settings, not head code.';
   if (name === 'base') return 'A <base> element would change where every link on the site leads.';
   if (name === 'noscript') return '<noscript> is not supported in head code. Leave it out: the script beside it does the work.';
@@ -94,7 +95,8 @@ interface HeadElement {
 }
 
 function readHead(src: string, elements?: HeadElement[]): void {
-  if (src.length > HEAD_CODE_MAX) throw new Refusal(`Head code can be at most ${HEAD_CODE_MAX.toLocaleString('en')} characters long.`, HEAD_CODE_MAX);
+  if (src.length > HEAD_CODE_MAX)
+    throw new Refusal(`Head code can be at most ${HEAD_CODE_MAX.toLocaleString('en')} characters long.`, HEAD_CODE_MAX);
   const nul = src.indexOf('\u0000');
   if (nul >= 0) throw new Refusal('Head code cannot hold a NUL character.', nul);
   const placeholder = src.search(/%sveltekit\./i);
@@ -126,16 +128,25 @@ function readHead(src: string, elements?: HeadElement[]): void {
       const name = /^<\/([a-zA-Z][a-zA-Z0-9-]*)/.exec(src.slice(i))?.[1];
       throw new Refusal(name ? `</${name.toLowerCase()}> closes nothing.` : 'An end tag needs a name.', i);
     }
-    if (c === '<' && (src[i + 1] === '!' || src[i + 1] === '?')) throw new Refusal(`Head code cannot hold a doctype or other declaration. ${ONLY_HEAD}`, i);
+    if (c === '<' && (src[i + 1] === '!' || src[i + 1] === '?'))
+      throw new Refusal(`Head code cannot hold a doctype or other declaration. ${ONLY_HEAD}`, i);
     // A script that writes "</script>" in a string ends there, and the rest of it reads as text.
-    if (lastRaw) throw new Refusal(`Text follows </${lastRaw}>. A <${lastRaw}> ends at the first “</${lastRaw}” in it, even inside a string: write it as “<\\/${lastRaw}” there.`, i);
+    if (lastRaw)
+      throw new Refusal(
+        `Text follows </${lastRaw}>. A <${lastRaw}> ends at the first “</${lastRaw}” in it, even inside a string: write it as “<\\/${lastRaw}” there.`,
+        i
+      );
     throw new Refusal(`Text cannot go in the head. ${ONLY_HEAD}`, i);
   }
 }
 
 /** An attribute value as the browser reads it: its numeric character references (&#112;, &#x70;) and &amp; decoded. */
 function decodedAttr(v: string): string {
-  return v.replace(/&#(?:x([0-9a-f]+)|(\d+));?/gi, (_, hex: string | undefined, dec: string | undefined) => String.fromCodePoint(Math.min(parseInt(hex ?? dec!, hex ? 16 : 10), 0x10ffff))).replace(/&amp;/gi, '&');
+  return v
+    .replace(/&#(?:x([0-9a-f]+)|(\d+));?/gi, (_, hex: string | undefined, dec: string | undefined) =>
+      String.fromCodePoint(Math.min(parseInt(hex ?? dec!, hex ? 16 : 10), 0x10ffff))
+    )
+    .replace(/&amp;/gi, '&');
 }
 
 /** The rest of a line, if nothing but space: what follows a comment that stands on a line of its own. */
@@ -149,7 +160,7 @@ export function headCodeWithoutComments(text: string): string {
   if (headCodeProblem(text)) return text;
   let out = '';
   let from = 0;
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     if (text.startsWith('<!--', i)) {
       const end = readComment(text, i);
       // A comment on a line of its own goes with its line.
@@ -216,7 +227,11 @@ function waitsForConsent(el: HeadElement): boolean {
   // An event handler runs code, which can report a visit (onload="navigator.sendBeacon(…)"); the one a stylesheet
   // loaded without blocking the page uses only swaps itself in, so that stylesheet loads at once.
   const handlers = [...attrs.keys()].filter((k) => k.startsWith('on'));
-  if (handlers.length && !(name === 'link' && handlers.length === 1 && handlers[0] === 'onload' && STYLESHEET_SWAP.test(attr('onload').replace(/\s+/g, '')))) return true;
+  if (
+    handlers.length &&
+    !(name === 'link' && handlers.length === 1 && handlers[0] === 'onload' && STYLESHEET_SWAP.test(attr('onload').replace(/\s+/g, '')))
+  )
+    return true;
   // Only structured data and import maps load at once: every other script waits, whatever its type (one spelt with a
   // character reference, text&sol;javascript, is read by the browser and not here; a web bundle fetches its source).
   if (name === 'script') return !DATA_TYPES.has(attr('type'));
@@ -233,14 +248,19 @@ function waitsForConsent(el: HeadElement): boolean {
 }
 
 /** An attribute of a head element as the checks compare it: decoded, trimmed, in lower case. */
-const comparedAttr = ({ attrs }: HeadElement, name: string) => decodedAttr(attrs.get(name) ?? '').trim().toLowerCase();
+const comparedAttr = ({ attrs }: HeadElement, name: string) =>
+  decodedAttr(attrs.get(name) ?? '')
+    .trim()
+    .toLowerCase();
 
 /** Whether a held element may style the page, so its place among the head's styles matters. */
 function mayStyle(el: HeadElement): boolean {
   if (el.name !== 'link') return el.name === 'style';
   const rel = comparedAttr(el, 'rel');
   // A handler can make any link a stylesheet (this.rel='stylesheet').
-  return el.attrs.has('onload') || rel.includes('&') || rel.split(/[\t\n\f\r ]+/).includes('stylesheet') || comparedAttr(el, 'as') === 'style';
+  return (
+    el.attrs.has('onload') || rel.includes('&') || rel.split(/[\t\n\f\r ]+/).includes('stylesheet') || comparedAttr(el, 'as') === 'style'
+  );
 }
 
 /** The name of the <meta> that keeps a held stylesheet's place, and the attribute on the held element that names it. */
@@ -277,7 +297,8 @@ export function headCodeByConsent(text: string): { now: string; waits: string } 
 /** Reads a comment at `i`, giving the index after it. A comment HTML reads as empty would end Svelte's {@html} early. */
 function readComment(src: string, i: number): number {
   const start = i + 4;
-  if (src.startsWith('>', start) || src.startsWith('->', start)) throw new Refusal('This comment closes as soon as it opens: write it as <!-- text -->.', i);
+  if (src.startsWith('>', start) || src.startsWith('->', start))
+    throw new Refusal('This comment closes as soon as it opens: write it as <!-- text -->.', i);
   const end = src.indexOf('-->', start);
   if (end < 0) throw new Refusal('This comment is never closed with -->.', i);
   const body = src.slice(start, end);
@@ -316,7 +337,8 @@ function readElement(src: string, i: number): { end: number; name: string; raw: 
     const nameAt = i;
     while (i < src.length && !WS.test(src[i]) && !'/>='.includes(src[i])) i++;
     const attr = src.slice(nameAt, i).toLowerCase();
-    if (!attr || /["'<\u0000-\u001f\u007f]/.test(attr)) throw new Refusal(`This <${name}> tag has an attribute name it cannot have.`, nameAt);
+    if (!attr || /["'<\u0000-\u001f\u007f]/.test(attr))
+      throw new Refusal(`This <${name}> tag has an attribute name it cannot have.`, nameAt);
     if (attrs.has(attr)) throw new Refusal(`This <${name}> tag names its ${attr} attribute twice.`, nameAt);
     while (i < src.length && WS.test(src[i])) i++;
     let value = '';
@@ -329,7 +351,8 @@ function readElement(src: string, i: number): { end: number; name: string; raw: 
         if (close < 0) throw new Refusal(`The value of ${attr} is never closed with its ${q}.`, i);
         value = src.slice(i + 1, close);
         i = close + 1;
-        if (i < src.length && !WS.test(src[i]) && src[i] !== '>' && src[i] !== '/') throw new Refusal(`Attributes need a space between them.`, i);
+        if (i < src.length && !WS.test(src[i]) && src[i] !== '>' && src[i] !== '/')
+          throw new Refusal(`Attributes need a space between them.`, i);
       } else {
         const valueAt = i;
         while (i < src.length && !WS.test(src[i]) && src[i] !== '>') i++;
@@ -342,8 +365,14 @@ function readElement(src: string, i: number): { end: number; name: string; raw: 
   }
   if (name === 'meta') {
     if (attrs.has('charset')) throw new Refusal('The website already says its character set (UTF-8).', at);
-    if (attrs.has('http-equiv')) throw new Refusal('A <meta http-equiv> stands in for a header the host sends: set it in the host’s settings instead.', at);
-    if (decodedAttr(attrs.get('name') ?? '').trim().toLowerCase() === 'viewport') throw new Refusal('The website already sets the viewport, for its layouts at every size.', at);
+    if (attrs.has('http-equiv'))
+      throw new Refusal('A <meta http-equiv> stands in for a header the host sends: set it in the host’s settings instead.', at);
+    if (
+      decodedAttr(attrs.get('name') ?? '')
+        .trim()
+        .toLowerCase() === 'viewport'
+    )
+      throw new Refusal('The website already sets the viewport, for its layouts at every size.', at);
   }
   if (VOID.has(name)) return { end: i, name, raw: false, attrs };
   if (selfClosed) throw new Refusal(`<${name}/> does not close in HTML: write <${name}></${name}>.`, at);
@@ -367,14 +396,52 @@ function readElement(src: string, i: number): { end: number; name: string; raw: 
 // ---------------------------------------------------------------------------
 
 /** At-rules whose block holds declarations (and, in @page, its margin boxes), not rules. */
-const DECLARATION_BLOCKS = new Set(['font-face', 'font-feature-values', 'page', 'property', 'counter-style', 'font-palette-values', 'view-transition', 'position-try', 'top-left-corner', 'top-left', 'top-center', 'top-right', 'top-right-corner', 'bottom-left-corner', 'bottom-left', 'bottom-center', 'bottom-right', 'bottom-right-corner', 'left-top', 'left-middle', 'left-bottom', 'right-top', 'right-middle', 'right-bottom']);
+const DECLARATION_BLOCKS = new Set([
+  'font-face',
+  'font-feature-values',
+  'page',
+  'property',
+  'counter-style',
+  'font-palette-values',
+  'view-transition',
+  'position-try',
+  'top-left-corner',
+  'top-left',
+  'top-center',
+  'top-right',
+  'top-right-corner',
+  'bottom-left-corner',
+  'bottom-left',
+  'bottom-center',
+  'bottom-right',
+  'bottom-right-corner',
+  'left-top',
+  'left-middle',
+  'left-bottom',
+  'right-top',
+  'right-middle',
+  'right-bottom'
+]);
 const KEYFRAMES = new Set(['keyframes', '-webkit-keyframes', '-moz-keyframes', '-o-keyframes']);
 /** Pseudo-classes whose argument is a selector list, checked as one (`has` takes relative selectors). */
-const SELECTOR_ARGS = new Set(['is', 'where', 'not', 'has', 'matches', '-webkit-any', '-moz-any', 'host', 'host-context', 'slotted', 'cue']);
+const SELECTOR_ARGS = new Set([
+  'is',
+  'where',
+  'not',
+  'has',
+  'matches',
+  '-webkit-any',
+  '-moz-any',
+  'host',
+  'host-context',
+  'slotted',
+  'cue'
+]);
 
 /** Why each at-rule the build moves (or loses) is left out, wherever its name appears. */
 const HOISTED: Record<string, string> = {
-  import: '@import is not supported here, even in a string or comment: add the stylesheet to the head code as <link rel="stylesheet" href="…">.',
+  import:
+    '@import is not supported here, even in a string or comment: add the stylesheet to the head code as <link rel="stylesheet" href="…">.',
   charset: 'The site’s CSS is UTF-8 already: leave out @charset, even in a string or comment.',
   namespace: '@namespace is not supported here, even in a string or comment: it would be lost where the build joins the site’s stylesheets.'
 };
@@ -390,7 +457,8 @@ type Block = 'rules' | 'mixed' | 'declarations' | 'keyframes';
  */
 export function globalCssProblem(text: string): CodeProblem | null {
   return checked(text, () => {
-    if (text.length > GLOBAL_CSS_MAX) throw new Refusal(`The site’s CSS can be at most ${GLOBAL_CSS_MAX.toLocaleString('en')} characters long.`, GLOBAL_CSS_MAX);
+    if (text.length > GLOBAL_CSS_MAX)
+      throw new Refusal(`The site’s CSS can be at most ${GLOBAL_CSS_MAX.toLocaleString('en')} characters long.`, GLOBAL_CSS_MAX);
     const marker = text.search(VITE_MARKER);
     if (marker >= 0) throw new Refusal(VITE_MARKER_TEXT('the site’s CSS'), marker);
     // A source map comment names a map the build then reads, and stops at when it cannot.
@@ -491,8 +559,7 @@ class CssReader {
         // The build's minifier reads brackets by recursion, natively: nested deep enough, it crashes the build.
         if (open.length >= MAX_DEPTH) this.fail(`Brackets can nest at most ${MAX_DEPTH} deep.`, j);
         open.push([pairs[c], j]);
-      }
-      else if (c === ')' || c === ']' || (braces && c === '}')) {
+      } else if (c === ')' || c === ']' || (braces && c === '}')) {
         const top = open.pop();
         if (!top || top[0] !== c) this.fail(`This “${c}” closes nothing.`, j);
       } else if (c === '{' || c === '}') {
@@ -547,7 +614,8 @@ class CssReader {
         this.atRule(kind);
         continue;
       }
-      if (s.startsWith('<!--', this.i) || s.startsWith('-->', this.i)) this.fail('HTML comment marks cannot be in CSS: write comments as /* … */.');
+      if (s.startsWith('<!--', this.i) || s.startsWith('-->', this.i))
+        this.fail('HTML comment marks cannot be in CSS: write comments as /* … */.');
       if (kind === 'keyframes') {
         this.rule('keyframes');
         continue;
@@ -577,8 +645,12 @@ class CssReader {
     const prelude = s.slice(at, stop);
     if (s[stop] !== '{') {
       const what = prelude.trim().slice(0, 40);
-      if (where === 'top' && /^[-a-zA-Z]+\s*:/.test(what)) this.fail(`“${what}” is a declaration with no rule around it: write it inside selector { … }.`, at);
-      this.fail(stop >= s.length ? `“${what}” needs a { block } after it.` : `“${what}” needs a { block } before this “${s[stop]}”.`, stop >= s.length ? at : stop);
+      if (where === 'top' && /^[-a-zA-Z]+\s*:/.test(what))
+        this.fail(`“${what}” is a declaration with no rule around it: write it inside selector { … }.`, at);
+      this.fail(
+        stop >= s.length ? `“${what}” needs a { block } after it.` : `“${what}” needs a { block } before this “${s[stop]}”.`,
+        stop >= s.length ? at : stop
+      );
     }
     if (where === 'keyframes') keyframeSelectors(this, prelude, at);
     else selectorList(this, prelude, at, where === 'nested');
@@ -594,7 +666,8 @@ class CssReader {
     const name = AT_NAME.exec(s)?.[1]?.toLowerCase();
     if (!name) this.fail('An at-rule needs a name after its @.');
     if (s[at + name.length + 1] === '\\') this.fail('An at-rule’s name cannot hold an escape.');
-    if (name === 'import') this.fail('@import is not supported here: add the stylesheet to the head code as <link rel="stylesheet" href="…">.');
+    if (name === 'import')
+      this.fail('@import is not supported here: add the stylesheet to the head code as <link rel="stylesheet" href="…">.');
     if (kind === 'keyframes') this.fail('Keyframes hold only from, to and percentages.');
     this.i = at + name.length + 1;
     const stop = this.scan('{;}');
@@ -607,7 +680,13 @@ class CssReader {
     }
     this.i = stop + 1;
     if (s[stop] === ';') return;
-    const inner: Block = KEYFRAMES.has(name) ? 'keyframes' : DECLARATION_BLOCKS.has(name) || kind === 'declarations' ? 'declarations' : kind === 'rules' ? 'rules' : 'mixed';
+    const inner: Block = KEYFRAMES.has(name)
+      ? 'keyframes'
+      : DECLARATION_BLOCKS.has(name) || kind === 'declarations'
+        ? 'declarations'
+        : kind === 'rules'
+          ? 'rules'
+          : 'mixed';
     this.items(inner, stop);
   }
 
@@ -679,7 +758,8 @@ function scanValue(value: string): ScannedValue {
       let k = j + 1;
       while (k < value.length && value[k] !== c) k += value[k] === '\\' ? 2 : 1;
       const inside = fns[fns.length - 1];
-      if (inside === 'url' || inside === 'image-set' || inside === '-webkit-image-set') addresses.push({ target: value.slice(j + 1, k), at: j, set: inside !== 'url' });
+      if (inside === 'url' || inside === 'image-set' || inside === '-webkit-image-set')
+        addresses.push({ target: value.slice(j + 1, k), at: j, set: inside !== 'url' });
       const to = Math.min(k + 1, value.length);
       blank(j, to);
       j = to;
@@ -725,19 +805,26 @@ function checkValue(r: CssReader, value: string, at: number, custom: boolean): v
     }
   }
   const bang = masked.indexOf('!');
-  if (bang >= 0 && !/^\s*important\s*$/i.test(masked.slice(bang + 1))) r.fail('A “!” in a value can only be the !important at its end.', at + bang);
+  if (bang >= 0 && !/^\s*important\s*$/i.test(masked.slice(bang + 1)))
+    r.fail('A “!” in a value can only be the !important at its end.', at + bang);
   checkAddresses(r, addresses, at);
 }
 
 /** Each address points somewhere every page can load it from. */
 function checkAddresses(r: CssReader, addresses: ScannedValue['addresses'], at: number): void {
-  for (const a of addresses) if (a.escaped) r.fail('A function’s name cannot hold an escape.', at + a.at);
-  else if (!usableUrl(a.target)) r.fail(a.set ? `“${a.target.slice(0, 60)}” in image-set() ${urlNeeds(a.target)}` : `url(${a.target.slice(0, 60)}) ${urlNeeds(a.target)}`, at + a.at);
+  for (const a of addresses)
+    if (a.escaped) r.fail('A function’s name cannot hold an escape.', at + a.at);
+    else if (!usableUrl(a.target))
+      r.fail(
+        a.set ? `“${a.target.slice(0, 60)}” in image-set() ${urlNeeds(a.target)}` : `url(${a.target.slice(0, 60)}) ${urlNeeds(a.target)}`,
+        at + a.at
+      );
 }
 
 /** What an address the website cannot use needs instead: an http:// one only its https://, any other a usable form. */
 const urlNeeds = (target: string) => (/^http:\/\//i.test(target.trim()) ? URL_NEEDS_HTTPS : URL_NEEDS);
-const URL_NEEDS = 'needs a full https:// address, a data: URL or a path from the site’s root (/…): a relative path would break from pages at other addresses.';
+const URL_NEEDS =
+  'needs a full https:// address, a data: URL or a path from the site’s root (/…): a relative path would break from pages at other addresses.';
 const URL_NEEDS_HTTPS = 'needs an https:// address: browsers block or upgrade http:// files on a website served over https://.';
 
 const usableUrl = (target: string) => /^(https:\/\/[^/\\\s?#:@]|data:|\/|#)/i.test(target.trim()) && !/[\\]/.test(target);
@@ -746,7 +833,8 @@ const usableUrl = (target: string) => /^(https:\/\/[^/\\\s?#:@]|data:|\/|#)/i.te
 function keyframeSelectors(r: CssReader, prelude: string, at: number): void {
   for (const part of splitList(r, prelude, at)) {
     const offset = part.text.replace(/\/\*[\s\S]*?\*\//g, ' ').trim();
-    if (!/^(from|to|(?:(?:entry|exit|cover|contain|entry-crossing|exit-crossing)\s+)?[+]?(\d+(\.\d+)?|\.\d+)%)$/i.test(offset)) r.fail(`“${offset.slice(0, 40)}” is not a keyframe: use from, to or a percentage.`, part.at);
+    if (!/^(from|to|(?:(?:entry|exit|cover|contain|entry-crossing|exit-crossing)\s+)?[+]?(\d+(\.\d+)?|\.\d+)%)$/i.test(offset))
+      r.fail(`“${offset.slice(0, 40)}” is not a keyframe: use from, to or a percentage.`, part.at);
   }
 }
 
@@ -917,8 +1005,14 @@ function identEnd(text: string, k: number): number {
   let e = k;
   if (text[e] === '-') e++;
   if (text[e] === '-') e++;
-  if (!(IDENT_START.test(text[e] ?? '') || (text[e] === '\\' && !/[\n\r\f]/.test(text[e + 1] ?? '\n')) || (e > k + 1 && IDENT_CHAR.test(text[e] ?? '')))) return k;
-  while (e < text.length && (IDENT_CHAR.test(text[e]) || (text[e] === '\\' && !/[\n\r\f]/.test(text[e + 1] ?? '\n')))) e = text[e] === '\\' ? escapeEnd(text, e) : e + 1;
+  if (!(
+    IDENT_START.test(text[e] ?? '') ||
+    (text[e] === '\\' && !/[\n\r\f]/.test(text[e + 1] ?? '\n')) ||
+    (e > k + 1 && IDENT_CHAR.test(text[e] ?? ''))
+  ))
+    return k;
+  while (e < text.length && (IDENT_CHAR.test(text[e]) || (text[e] === '\\' && !/[\n\r\f]/.test(text[e + 1] ?? '\n'))))
+    e = text[e] === '\\' ? escapeEnd(text, e) : e + 1;
   return e;
 }
 

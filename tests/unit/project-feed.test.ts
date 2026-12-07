@@ -98,7 +98,12 @@ describe('project feed', () => {
     expect(edit.change.base).toBe(first.change.seq);
     expectExactly(edit.got, snapshotOf(b, { revision: 2 }));
     // Only the home page went: no other document, no key order, and none of the snapshot's fields.
-    expect(edit.change).toEqual({ seq: edit.change.seq, base: first.change.seq, revision: 2, state: { sub: { pages: { set: { [a.site.homePageId]: b.pages[a.site.homePageId] } } } } });
+    expect(edit.change).toEqual({
+      seq: edit.change.seq,
+      base: first.change.seq,
+      revision: 2,
+      state: { sub: { pages: { set: { [a.site.homePageId]: b.pages[a.site.homePageId] } } } }
+    });
     expect(bytes(edit.change)).toBeLessThan(bytes(snapshotOf(b)) / 4);
   });
 
@@ -137,8 +142,20 @@ describe('project feed', () => {
     const a = start();
     const before = p.send(snapshotOf(a)).got!;
     // Worked out again for each message, equal to what was sent before: not sent.
-    const busy = p.send(snapshotOf(a, { runtime: { state: 'starting' }, aiBusy: true, aiRunId: 'run_1', history: { canUndo: false, canRedo: false, entries: [] } }));
-    expect(busy.change).toEqual({ seq: busy.change.seq, base: busy.change.base, revision: 1, fields: { runtime: { state: 'starting' }, aiBusy: true, aiRunId: 'run_1' } });
+    const busy = p.send(
+      snapshotOf(a, {
+        runtime: { state: 'starting' },
+        aiBusy: true,
+        aiRunId: 'run_1',
+        history: { canUndo: false, canRedo: false, entries: [] }
+      })
+    );
+    expect(busy.change).toEqual({
+      seq: busy.change.seq,
+      base: busy.change.base,
+      revision: 1,
+      fields: { runtime: { state: 'starting' }, aiBusy: true, aiRunId: 'run_1' }
+    });
     expect(busy.got!.state).toBe(before.state);
     expect(busy.got!.history).toBe(before.history);
     expectExactly(busy.got, snapshotOf(a, { runtime: { state: 'starting' }, aiBusy: true, aiRunId: 'run_1' }));
@@ -193,7 +210,12 @@ describe('project feed', () => {
     const a = start();
     p.send(snapshotOf(a));
     const updates = { definitions: [] } as unknown as ProjectSnapshot['themeUpdates'];
-    for (const extra of [{ themeUpdates: updates }, { themeUpdates: undefined }, { saveFailure: { kind: 'failed', message: 'Disk full' } }, {}] as Array<Partial<ProjectSnapshot>>) {
+    for (const extra of [
+      { themeUpdates: updates },
+      { themeUpdates: undefined },
+      { saveFailure: { kind: 'failed', message: 'Disk full' } },
+      {}
+    ] as Array<Partial<ProjectSnapshot>>) {
       const want = snapshotOf(a, extra);
       expectExactly(p.send(want).got, want);
     }
@@ -216,7 +238,14 @@ describe('project feed', () => {
     expectExactly(pushed.got, snapshotOf(a, { conflicts }));
     // A property there but undefined is not the same as one that is not there, nor NaN null, nor -0 0.
     const history = (extra: object) => ({ canUndo: true, canRedo: false, entries: [], ...extra }) as ProjectSnapshot['history'];
-    for (const h of [history({}), history({ undoLabel: undefined }), history({ undoLabel: '\u0000undefined' }), history({ undoLabel: undefined }), history({ undoLabel: 'Edit' }), history({})]) {
+    for (const h of [
+      history({}),
+      history({ undoLabel: undefined }),
+      history({ undoLabel: '\u0000undefined' }),
+      history({ undoLabel: undefined }),
+      history({ undoLabel: 'Edit' }),
+      history({})
+    ]) {
       const got = p.send(snapshotOf(a, { conflicts, history: h })).got!;
       expect(Object.keys(got.history)).toEqual(Object.keys(h));
       expect(got.history).toEqual(h);
@@ -230,9 +259,31 @@ describe('project feed', () => {
   it('sends a long list or record by what changed in it, keeping the rest in the editor', () => {
     const p = pair();
     const a = start();
-    const diag = (i: number, message = `Problem ${i} on a page that has a fairly long description of what is wrong`) => ({ severity: 'warning', code: 'COMPONENT_UNBOUND_CONTENT', message, owner: { kind: 'page', id: `pg_${i}` } }) as ProjectSnapshot['diagnostics'][number];
-    const entry = (i: number, applied = true) => ({ id: `h_${i}`, label: `Edit ${i}`, source: 'user', time: 1_700_000_000_000 + i, revision: i, applied, runId: undefined }) as unknown as ProjectSnapshot['history']['entries'][number];
-    const history = (n: number, extra: object = {}) => ({ canUndo: true, canRedo: false, undoLabel: `Edit ${n - 1}`, entries: Array.from({ length: n }, (_, i) => entry(i)), ...extra }) as ProjectSnapshot['history'];
+    const diag = (i: number, message = `Problem ${i} on a page that has a fairly long description of what is wrong`) =>
+      ({
+        severity: 'warning',
+        code: 'COMPONENT_UNBOUND_CONTENT',
+        message,
+        owner: { kind: 'page', id: `pg_${i}` }
+      }) as ProjectSnapshot['diagnostics'][number];
+    const entry = (i: number, applied = true) =>
+      ({
+        id: `h_${i}`,
+        label: `Edit ${i}`,
+        source: 'user',
+        time: 1_700_000_000_000 + i,
+        revision: i,
+        applied,
+        runId: undefined
+      }) as unknown as ProjectSnapshot['history']['entries'][number];
+    const history = (n: number, extra: object = {}) =>
+      ({
+        canUndo: true,
+        canRedo: false,
+        undoLabel: `Edit ${n - 1}`,
+        entries: Array.from({ length: n }, (_, i) => entry(i)),
+        ...extra
+      }) as ProjectSnapshot['history'];
     const diagnostics = Array.from({ length: 60 }, (_, i) => diag(i));
     const first = p.send(snapshotOf(a, { diagnostics, history: history(100) })).got!;
 
@@ -245,7 +296,10 @@ describe('project feed', () => {
     expectExactly(got, want);
     const patch = change as Extract<ProjectChange, { base: number }>;
     expect(patch.fields).toBeUndefined();
-    expect(patch.parts?.diagnostics).toEqual({ list: [...Array.from({ length: 10 }, (_, i) => i), -1, ...Array.from({ length: 48 }, (_, i) => i + 12), -1], add: [diag(10, 'Changed'), diag(99)] });
+    expect(patch.parts?.diagnostics).toEqual({
+      list: [...Array.from({ length: 10 }, (_, i) => i), -1, ...Array.from({ length: 48 }, (_, i) => i + 12), -1],
+      add: [diag(10, 'Changed'), diag(99)]
+    });
     expect(patch.parts?.history).toMatchObject({ members: { set: { undoLabel: 'Edit 100' }, parts: { entries: { add: [entry(100)] } } } });
     expect(bytes(change)).toBeLessThan(bytes(want.diagnostics) / 10);
     // The items kept are the very objects the editor held.
@@ -259,7 +313,9 @@ describe('project feed', () => {
     undone.entries[99] = entry(100, false);
     const u = p.send(snapshotOf(a, { diagnostics: fewer, history: { ...undone, canUndo: true, canRedo: true } }));
     expectExactly(u.got, snapshotOf(a, { diagnostics: fewer, history: { ...undone, canUndo: true, canRedo: true } }));
-    expect((u.change as Extract<ProjectChange, { base: number }>).parts?.history).toMatchObject({ members: { set: { canRedo: true }, parts: { entries: { add: [entry(100, false)] } } } });
+    expect((u.change as Extract<ProjectChange, { base: number }>).parts?.history).toMatchObject({
+      members: { set: { canRedo: true }, parts: { entries: { add: [entry(100, false)] } } }
+    });
 
     // A list that is mostly new, or no longer a list, goes whole.
     const fresh = Array.from({ length: 60 }, (_, i) => diag(i + 200));
@@ -280,11 +336,18 @@ describe('project feed', () => {
     expect(t.got!.diagnostics[30]).not.toBe(held.diagnostics[0]);
 
     // A long record whose members come, go and move.
-    const drafts = (keys: string[]) => ({ chatDrafts: Object.fromEntries(keys.map((k) => [k, `A draft for ${k} `.repeat(40)])), pageId: 'pg_1', zoom: 1 }) as ProjectSnapshot['localState'];
+    const drafts = (keys: string[]) =>
+      ({
+        chatDrafts: Object.fromEntries(keys.map((k) => [k, `A draft for ${k} `.repeat(40)])),
+        pageId: 'pg_1',
+        zoom: 1
+      }) as ProjectSnapshot['localState'];
     const r0 = p.send(snapshotOf(a, { diagnostics: [...doubled, diag(1)], history: undone, localState: drafts(['c1', 'c2', 'c3']) })).got!;
     const moved2 = { zoom: 2, chatDrafts: r0.localState.chatDrafts, pageId: 'pg_1', leftTab: 'layers' } as ProjectSnapshot['localState'];
     const r1 = p.send(snapshotOf(a, { diagnostics: [...doubled, diag(1)], history: undone, localState: moved2 }));
-    expect((r1.change as Extract<ProjectChange, { base: number }>).parts?.localState).toEqual({ members: { set: { zoom: 2, leftTab: 'layers' }, keys: ['zoom', 'chatDrafts', 'pageId', 'leftTab'] } });
+    expect((r1.change as Extract<ProjectChange, { base: number }>).parts?.localState).toEqual({
+      members: { set: { zoom: 2, leftTab: 'layers' }, keys: ['zoom', 'chatDrafts', 'pageId', 'leftTab'] }
+    });
     expect(Object.keys(r1.got!.localState)).toEqual(['zoom', 'chatDrafts', 'pageId', 'leftTab']);
     expect(r1.got!.localState.chatDrafts).toBe(r0.localState.chatDrafts);
     expectExactly(r1.got, snapshotOf(a, { diagnostics: [...doubled, diag(1)], history: undone, localState: moved2 }));
@@ -294,13 +357,19 @@ describe('project feed', () => {
     const p = pair();
     const a = start();
     const page = Object.values(a.pages)[0];
-    const withOdd = frozen({ ...a, pages: { ...a.pages, toString: { ...page, id: 'toString' }, ['__proto__']: { ...page, id: '__proto__' } } as ProjectState['pages'] });
+    const withOdd = frozen({
+      ...a,
+      pages: { ...a.pages, toString: { ...page, id: 'toString' }, ['__proto__']: { ...page, id: '__proto__' } } as ProjectState['pages']
+    });
     p.send(snapshotOf(a));
     const got = p.send(snapshotOf(withOdd, { revision: 2 })).got!;
     expect(Object.keys(got.state.pages)).toEqual(Object.keys(withOdd.pages));
     expect(Object.getPrototypeOf(got.state.pages)).toBe(Object.prototype);
     expect(got.state.pages['__proto__' as string].id).toBe('__proto__');
-    const renamed = frozen({ ...withOdd, pages: { ...withOdd.pages, toString: { ...page, id: 'toString', title: 'Renamed' } } as ProjectState['pages'] });
+    const renamed = frozen({
+      ...withOdd,
+      pages: { ...withOdd.pages, toString: { ...page, id: 'toString', title: 'Renamed' } } as ProjectState['pages']
+    });
     const sent = p.send(snapshotOf(renamed, { revision: 3 }));
     const again = sent.got!;
     expect(again.state.pages['toString' as string].title).toBe('Renamed');
@@ -346,9 +415,23 @@ describe('project feed', () => {
     for (const id of otherComponents) expect(c1.got!.state.components[id]).toBe(before.state.components[id]);
     // The posts in another order: their keys go, no post with them.
     const ids = Object.keys(b.collections.posts.entries);
-    const reordered = frozen({ ...b, collections: { ...b.collections, posts: { ...b.collections.posts, entries: Object.fromEntries([...ids].reverse().map((id) => [id, b.collections.posts.entries[id]])) } } });
+    const reordered = frozen({
+      ...b,
+      collections: {
+        ...b.collections,
+        posts: {
+          ...b.collections.posts,
+          entries: Object.fromEntries([...ids].reverse().map((id) => [id, b.collections.posts.entries[id]]))
+        }
+      }
+    });
     const c2 = p.send(snapshotOf(reordered, { revision: 3 }));
-    expect(c2.change).toEqual({ seq: c2.change.seq, base: c1.change.seq, revision: 3, state: { sub: { collections: { sub: { posts: { sub: { entries: { keys: [...ids].reverse() } } } } } } } });
+    expect(c2.change).toEqual({
+      seq: c2.change.seq,
+      base: c1.change.seq,
+      revision: 3,
+      state: { sub: { collections: { sub: { posts: { sub: { entries: { keys: [...ids].reverse() } } } } } } }
+    });
     expect(Object.keys(c2.got!.state.collections.posts.entries)).toEqual([...ids].reverse());
     // A new state object of the very same documents: no state at all.
     const same = frozen({ ...reordered, pages: { ...reordered.pages } });
@@ -679,7 +762,13 @@ describe('a state rebuilt from document texts', async () => {
     expect(same.collections.posts).toBe(a.collections.posts);
     // A managed design as its author's DSL writes it in memory holds fields that are undefined, which its file leaves
     // out: it is not the value rebuilt from that file, so it is not kept.
-    const design = foundationDesign({ componentId: 'test.banner', name: 'Banner', properties: {}, parts: {}, build: (t) => t.el('root', 'section', {}, []) });
+    const design = foundationDesign({
+      componentId: 'test.banner',
+      name: 'Banner',
+      properties: {},
+      parts: {},
+      build: (t) => t.el('root', 'section', {}, [])
+    });
     const installed = frozen({ ...start(), components: { ...start().components, [design.id]: design } });
     const fresh = reread(installed);
     const kept = shareUnchanged(installed, stateToDocs(installed), fresh, stateToDocs(frozen(fresh)));
@@ -693,7 +782,14 @@ describe('a state rebuilt from document texts', async () => {
     const base = opened();
     const [pid, other] = Object.keys(base.pages).filter((id) => id !== base.site.homePageId);
     // A number too large to store reads as null; a field holding undefined is stored as none.
-    const a = frozen({ ...base, pages: { ...base.pages, [pid]: { ...base.pages[pid], navLabel: Infinity as unknown as string }, [other]: { ...base.pages[other], navLabel: undefined } } });
+    const a = frozen({
+      ...base,
+      pages: {
+        ...base.pages,
+        [pid]: { ...base.pages[pid], navLabel: Infinity as unknown as string },
+        [other]: { ...base.pages[other], navLabel: undefined }
+      }
+    });
     const rebuilt = reread(a);
     const shared = shareUnchanged(a, stateToDocs(a), rebuilt, stateToDocs(frozen(rebuilt)));
     expect(shared.pages[pid]).toBe(rebuilt.pages[pid]);
@@ -705,7 +801,15 @@ describe('a state rebuilt from document texts', async () => {
 
   it('keeps a source by its settings and its converter’s file, and takes a converter that changed', () => {
     const base = opened();
-    const crew = { schemaVersion: 1, id: 'crew', name: 'Crew', adapter: 'rest', collectionId: 'posts', config: { url: 'https://example.com/crew' }, converter: { file: 'converter.mjs', code: 'export default (r) => r;' } };
+    const crew = {
+      schemaVersion: 1,
+      id: 'crew',
+      name: 'Crew',
+      adapter: 'rest',
+      collectionId: 'posts',
+      config: { url: 'https://example.com/crew' },
+      converter: { file: 'converter.mjs', code: 'export default (r) => r;' }
+    };
     const a = frozen(reread({ ...base, sources: { crew } } as unknown as ProjectState));
     // A page edit rebuilt from the texts: the source is the project's own.
     const rebuilt = reread(run(a, setText(a, 'Rebuilt')));
@@ -715,7 +819,9 @@ describe('a state rebuilt from document texts', async () => {
     // Only its converter changed (its settings file reads the same): the source is the one rebuilt.
     const code = 'export default (r) => ({ ...r });';
     const changed = reread({ ...a, sources: { crew: { ...a.sources!.crew, converter: { file: 'converter.mjs', code } } } });
-    expect(stateToDocs(frozen(changed)).get('siteorigin/sources/crew/source.json')).toBe(stateToDocs(a).get('siteorigin/sources/crew/source.json'));
+    expect(stateToDocs(frozen(changed)).get('siteorigin/sources/crew/source.json')).toBe(
+      stateToDocs(a).get('siteorigin/sources/crew/source.json')
+    );
     const taken = shareUnchanged(a, stateToDocs(a), changed, stateToDocs(frozen(changed)));
     expect(taken.sources!.crew).toBe(changed.sources!.crew);
     expect(taken.sources!.crew.converter!.code).toBe(code);

@@ -13,7 +13,8 @@ export const aiFeaturesOn = (s: { settings?: Pick<AppSettings, 'ai'> | null }): 
  * nothing is said before it is known.
  */
 export const aiUnconnected = (providers: ProviderStatus[], chosen?: ProviderId | null): boolean =>
-  providers.length > 0 && !providers.some((p) => p.configured && (p.id === 'siteorigin' ? chosen === 'siteorigin' : p.id !== 'local' || p.check?.ok !== false));
+  providers.length > 0 &&
+  !providers.some((p) => p.configured && (p.id === 'siteorigin' ? chosen === 'siteorigin' : p.id !== 'local' || p.check?.ok !== false));
 
 /** Said beside an AI action while no provider is connected, so a form is not filled in before that is found out. */
 export const NO_PROVIDER_NOTE = 'No AI provider is connected yet. Connect one in Settings and the AI can do this.';

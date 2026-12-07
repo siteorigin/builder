@@ -12,15 +12,22 @@ await createProject(win, { name: 'Readable Rooms', parentDir: join(WORK, 'sites'
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const READABILITY = ['low-contrast', 'overlap', 'clipped-text', 'small-tap-target', 'contrast-unverified'];
 /** The page measured at phone width, as inspect_layout measures it; the preview is given time to catch up first. */
 const inspect = async () => {
-  const report = await withTimeout(win.evaluate(([id]) => window.builderTest.inspectLayout(id, 390), [pageId]), 90000, 'Layout inspection');
+  const report = await withTimeout(
+    win.evaluate(([id]) => window.builderTest.inspectLayout(id, 390), [pageId]),
+    90000,
+    'Layout inspection'
+  );
   assert.ok(report && !report.error, `the inspection ran: ${JSON.stringify(report)}`);
   return report;
 };
@@ -48,19 +55,42 @@ const owner = { kind: 'page', id: pageId };
 try {
   step('a page with a card grid, a grid of panels, a short story box and a button');
   const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner, componentId: 'layout.section' }], 'Insert section');
-  const [{ nodeId: stack }] = await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }], 'Insert stack');
+  const [{ nodeId: stack }] = await apply(
+    [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }],
+    'Insert stack'
+  );
   await apply([{ type: 'node.insert', owner, parentId: stack, primitive: 'heading', text: 'Readable rooms' }], 'Insert heading');
   const [{ nodeId: storyBox }] = await apply([{ type: 'node.insert', owner, parentId: stack, primitive: 'container' }], 'Insert story box');
-  await apply([{ type: 'node.insert', owner, parentId: storyBox, primitive: 'paragraph', text: 'Every room starts with a walk through it at different times of day, so the plan follows the light and the way the household really lives, from breakfast to the last lamp at night.' }], 'Insert story');
+  await apply(
+    [
+      {
+        type: 'node.insert',
+        owner,
+        parentId: storyBox,
+        primitive: 'paragraph',
+        text: 'Every room starts with a walk through it at different times of day, so the plan follows the light and the way the household really lives, from breakfast to the last lamp at night.'
+      }
+    ],
+    'Insert story'
+  );
   const [{ nodeId: panels }] = await apply([{ type: 'node.insert', owner, parentId: stack, primitive: 'grid' }], 'Insert panel grid');
   const [{ nodeId: wide }] = await apply([{ type: 'node.insert', owner, parentId: panels, primitive: 'container' }], 'Insert wide panel');
   await apply([{ type: 'node.insert', owner, parentId: wide, primitive: 'paragraph', text: 'Wide panel' }], 'Insert wide text');
   const [{ nodeId: next }] = await apply([{ type: 'node.insert', owner, parentId: panels, primitive: 'container' }], 'Insert next panel');
   await apply([{ type: 'node.insert', owner, parentId: next, primitive: 'paragraph', text: 'Next panel' }], 'Insert next text');
-  const [{ nodeId: button }] = await apply([{ type: 'node.insert', owner, parentId: stack, primitive: 'button', text: 'Go' }], 'Insert button');
+  const [{ nodeId: button }] = await apply(
+    [{ type: 'node.insert', owner, parentId: stack, primitive: 'button', text: 'Go' }],
+    'Insert button'
+  );
   // A button with nowhere to go is shown only while editing: visitors (and the inspection) never see it.
-  await apply([{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'page', target: pageId } }], 'Link the button');
-  const [{ nodeId: grid }] = await apply([{ type: 'node.insert', owner, parentId: stack, componentId: 'features.grid' }], 'Insert features');
+  await apply(
+    [{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'page', target: pageId } }],
+    'Link the button'
+  );
+  const [{ nodeId: grid }] = await apply(
+    [{ type: 'node.insert', owner, parentId: stack, componentId: 'features.grid' }],
+    'Insert features'
+  );
   const cards = (await snapshot()).pages[pageId].nodes[grid].props.items;
   assert.ok(cards?.length >= 2, 'the features grid has cards');
   const card = cards[1].id;
@@ -72,12 +102,24 @@ try {
   step('without the shell, the page itself starts readable');
   await apply([{ type: 'page.update', pageId, showHeader: false, showFooter: false }], 'Hide the shell');
   const baseline = await inspectUntil((r) => assert.deepEqual(findings(r), []), 'the page without its shell is clean');
-  for (const [name, c] of Object.entries(baseline.checks)) assert.deepEqual([c.failed, c.unverified, c.incomplete], [0, 0, undefined], `${name} starts clean:\n${summary(baseline)}`);
-  assert.ok(baseline.checks.contrast.checked > 3 && baseline.checks.tapTargets.checked >= 1, `the checks measured the page:\n${summary(baseline)}`);
+  for (const [name, c] of Object.entries(baseline.checks))
+    assert.deepEqual([c.failed, c.unverified, c.incomplete], [0, 0, undefined], `${name} starts clean:\n${summary(baseline)}`);
+  assert.ok(
+    baseline.checks.contrast.checked > 3 && baseline.checks.tapTargets.checked >= 1,
+    `the checks measured the page:\n${summary(baseline)}`
+  );
   const ours = findings;
 
   step('each defect is reported on the element to change');
-  const style = (nodeId, property, value, extra = {}) => ({ type: 'node.setStyle', owner, nodeId, scope: 'phone', property, value, ...extra });
+  const style = (nodeId, property, value, extra = {}) => ({
+    type: 'node.setStyle',
+    owner,
+    nodeId,
+    scope: 'phone',
+    property,
+    value,
+    ...extra
+  });
   await apply(
     [
       style(grid, 'color', '#d9d9d9', { partId: 'cardTitle', itemId: card }),
@@ -91,13 +133,29 @@ try {
     ],
     'Break the page'
   );
-  const broken = await inspectUntil((r) => assert.deepEqual(ours(r).map((i) => i.kind).sort(), ['clipped-text', 'low-contrast', 'overlap', 'small-tap-target']), 'every defect reported');
+  const broken = await inspectUntil(
+    (r) =>
+      assert.deepEqual(
+        ours(r)
+          .map((i) => i.kind)
+          .sort(),
+        ['clipped-text', 'low-contrast', 'overlap', 'small-tap-target']
+      ),
+    'every defect reported'
+  );
   const one = (kind) => ours(broken).find((i) => i.kind === kind);
   // The second card's title, as node.setStyle addresses it: the placement, its part and that one card.
   assert.deepEqual(one('low-contrast').ref, { owner, nodeId: grid, partId: 'cardTitle', itemId: card }, summary(broken));
   assert.ok(one('low-contrast').ratio < 4.5);
   assert.deepEqual(one('clipped-text').ref, { owner, nodeId: storyBox }, summary(broken));
-  assert.deepEqual([one('overlap').ref, one('overlap').with.ref], [{ owner, nodeId: wide }, { owner, nodeId: next }], summary(broken));
+  assert.deepEqual(
+    [one('overlap').ref, one('overlap').with.ref],
+    [
+      { owner, nodeId: wide },
+      { owner, nodeId: next }
+    ],
+    summary(broken)
+  );
   assert.deepEqual(one('small-tap-target').ref, { owner, nodeId: button }, summary(broken));
   assert.deepEqual(
     Object.fromEntries(Object.entries(broken.checks).map(([k, c]) => [k, c.failed])),
@@ -106,13 +164,30 @@ try {
   );
 
   step('fixed through the references it gave, the page reports nothing again');
-  const fix = (f, property) => ({ type: 'node.setStyle', owner: f.ref.owner, nodeId: f.ref.nodeId, ...(f.ref.partId ? { partId: f.ref.partId } : {}), ...(f.ref.itemId ? { itemId: f.ref.itemId } : {}), scope: 'phone', property, value: null });
+  const fix = (f, property) => ({
+    type: 'node.setStyle',
+    owner: f.ref.owner,
+    nodeId: f.ref.nodeId,
+    ...(f.ref.partId ? { partId: f.ref.partId } : {}),
+    ...(f.ref.itemId ? { itemId: f.ref.itemId } : {}),
+    scope: 'phone',
+    property,
+    value: null
+  });
   await apply(
-    [fix(one('low-contrast'), 'color'), fix(one('clipped-text'), 'height'), fix(one('clipped-text'), 'overflow'), fix(one('overlap'), 'width'), fix(one('small-tap-target'), 'height'), fix(one('small-tap-target'), 'minHeight')],
+    [
+      fix(one('low-contrast'), 'color'),
+      fix(one('clipped-text'), 'height'),
+      fix(one('clipped-text'), 'overflow'),
+      fix(one('overlap'), 'width'),
+      fix(one('small-tap-target'), 'height'),
+      fix(one('small-tap-target'), 'minHeight')
+    ],
     'Fix the page'
   );
   const fixed = await inspectUntil((r) => assert.deepEqual(findings(r), []), 'the fixed page is clean');
-  for (const [name, c] of Object.entries(fixed.checks)) assert.deepEqual([c.failed, c.unverified, c.incomplete], [0, 0, undefined], `${name} is clean again:\n${summary(fixed)}`);
+  for (const [name, c] of Object.entries(fixed.checks))
+    assert.deepEqual([c.failed, c.unverified, c.incomplete], [0, 0, undefined], `${name} is clean again:\n${summary(fixed)}`);
 
   assert.deepEqual(errors, [], 'no page errors');
 } finally {

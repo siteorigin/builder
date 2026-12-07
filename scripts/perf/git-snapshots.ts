@@ -37,7 +37,8 @@ interface Trial {
 /** Bytes of every file under a folder. */
 function bytesUnder(dir: string): number {
   let n = 0;
-  for (const e of readdirSync(dir, { recursive: true, withFileTypes: true })) if (e.isFile()) n += statSync(join(e.parentPath, e.name)).size;
+  for (const e of readdirSync(dir, { recursive: true, withFileTypes: true }))
+    if (e.isFile()) n += statSync(join(e.parentPath, e.name)).size;
   return n;
 }
 
@@ -87,7 +88,13 @@ async function trial(dir: string, files: FileInput[]): Promise<Trial> {
   const afterFirst = bytesUnder(gitdir);
   t = performance.now();
   const tree2 = await repo.writeFiles(files);
-  const second = await repo.writeCommit({ tree: tree2, parents: [first], author: APP, committer: { ...APP, timestamp: APP.timestamp + 60 }, message: 'Same files\n' });
+  const second = await repo.writeCommit({
+    tree: tree2,
+    parents: [first],
+    author: APP,
+    committer: { ...APP, timestamp: APP.timestamp + 60 },
+    message: 'Same files\n'
+  });
   await repo.advanceRef(VERSIONS_BRANCH, second, first);
   const unchangedMs = performance.now() - t;
   return {
@@ -105,7 +112,10 @@ async function trial(dir: string, files: FileInput[]): Promise<Trial> {
 /** A trial in a fresh process, as the Git worker would run it, sent the file map as the worker is. */
 function trialInChild(dir: string, files: FileInput[]): Promise<Trial> {
   return new Promise((done, fail) => {
-    const child = fork(import.meta.filename, ['--child', dir], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'], serialization: 'advanced' });
+    const child = fork(import.meta.filename, ['--child', dir], {
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+      serialization: 'advanced'
+    });
     child.once('message', (m: { ready?: true; trial?: Trial; error?: string }) => {
       if (!m.ready) return fail(new Error('the trial did not start'));
       child.send({ files });
@@ -125,7 +135,9 @@ const median = (xs: number[]) => {
 };
 
 async function main() {
-  const { values } = parseArgs({ options: { child: { type: 'string' }, fixture: { type: 'string' }, trials: { type: 'string' }, out: { type: 'string' } } });
+  const { values } = parseArgs({
+    options: { child: { type: 'string' }, fixture: { type: 'string' }, trials: { type: 'string' }, out: { type: 'string' } }
+  });
   if (values.child) {
     const dir = values.child;
     process.once('message', async ({ files }: { files: FileInput[] }) => {
@@ -142,8 +154,16 @@ async function main() {
   if (!fixtures.every((f) => f === 'starter' || f === 'media')) throw new Error(`--fixture is starter or media, not ${values.fixture}`);
   const trials = Number(values.trials ?? 3);
   if (!Number.isInteger(trials) || trials < 1) throw new Error(`--trials is a whole number of 1 or more, not ${values.trials}`);
-  const results: Record<string, unknown> = { platform: `${process.platform}-${process.arch}`, node: process.version, at: new Date().toISOString(), fixtures: {} };
-  const rows: string[] = ['| Fixture | Files | Input | First snapshot | Unchanged snapshot | Peak RSS (at start) | Repository after first | Growth, unchanged |', '|---|---|---|---|---|---|---|---|'];
+  const results: Record<string, unknown> = {
+    platform: `${process.platform}-${process.arch}`,
+    node: process.version,
+    at: new Date().toISOString(),
+    fixtures: {}
+  };
+  const rows: string[] = [
+    '| Fixture | Files | Input | First snapshot | Unchanged snapshot | Peak RSS (at start) | Repository after first | Growth, unchanged |',
+    '|---|---|---|---|---|---|---|---|'
+  ];
   for (const fixture of fixtures) {
     const work = mkdtempSync(join(tmpdir(), `so-perf-git-${fixture}-`));
     try {
@@ -155,7 +175,9 @@ async function main() {
       }
       (results.fixtures as Record<string, unknown>)[fixture] = { files: files.length, inputBytes, trials: runs };
       const m = (k: keyof Trial) => median(runs.map((r) => r[k] as number));
-      rows.push(`| ${fixture} | ${files.length} | ${fmtMiB(inputBytes)} | ${fmtMs(m('firstMs'))} | ${fmtMs(m('unchangedMs'))} | ${fmtMiB(m('peakRssBytes'))} (${fmtMiB(m('baselineRssBytes'))}) | ${fmtMiB(m('repoBytesAfterFirst'))} | ${(m('repoGrowthUnchanged') / 1024).toFixed(1)} KiB |`);
+      rows.push(
+        `| ${fixture} | ${files.length} | ${fmtMiB(inputBytes)} | ${fmtMs(m('firstMs'))} | ${fmtMs(m('unchangedMs'))} | ${fmtMiB(m('peakRssBytes'))} (${fmtMiB(m('baselineRssBytes'))}) | ${fmtMiB(m('repoBytesAfterFirst'))} | ${(m('repoGrowthUnchanged') / 1024).toFixed(1)} KiB |`
+      );
       if (!runs.every((r) => r.sameTree)) throw new Error(`${fixture}: the same files made a different tree`);
     } finally {
       rmSync(work, { recursive: true, force: true });
@@ -164,7 +186,9 @@ async function main() {
   const out = resolve(values.out ?? join('.tmp', 'perf', `git-snapshots-${Date.now()}.json`));
   mkdirSync(join(out, '..'), { recursive: true });
   writeFileSync(out, JSON.stringify(results, null, 2) + '\n');
-  console.log(`Medians of ${trials} trials each (${results.platform}, Node ${process.version}):\n\n${rows.join('\n')}\n\nWritten to ${out}`);
+  console.log(
+    `Medians of ${trials} trials each (${results.platform}, Node ${process.version}):\n\n${rows.join('\n')}\n\nWritten to ${out}`
+  );
 }
 
 await main();

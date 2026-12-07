@@ -31,7 +31,20 @@ export interface HistoryContext {
 }
 
 /** Input types that take typing, and so have a text history of their own. */
-const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'datetime-local', 'month', 'time', 'week']);
+const TEXT_INPUT_TYPES = new Set([
+  'text',
+  'search',
+  'email',
+  'url',
+  'tel',
+  'password',
+  'number',
+  'date',
+  'datetime-local',
+  'month',
+  'time',
+  'week'
+]);
 
 /**
  * Classify the focused element (`document.activeElement`, or a key's target). Only controls that take typing
@@ -41,10 +54,23 @@ const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'pass
  * it clears itself when a message is sent and keeps focus, so Undo there is the project's, as it is everywhere else
  * that takes no typing. With text in it, Undo stays with the text.
  */
-export function focusedSurface(el: { tagName: string; type?: string; value?: string; dataset?: Record<string, string | undefined>; isContentEditable?: boolean; closest?: (selector: string) => unknown } | null | undefined): FocusedSurface {
+export function focusedSurface(
+  el:
+    | {
+        tagName: string;
+        type?: string;
+        value?: string;
+        dataset?: Record<string, string | undefined>;
+        isContentEditable?: boolean;
+        closest?: (selector: string) => unknown;
+      }
+    | null
+    | undefined
+): FocusedSurface {
   if (!el) return 'other';
   if ((el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && el.dataset?.emptyHistory === 'project' && el.value === '') return 'other';
-  if (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(el.type ?? 'text'))) return 'text';
+  if (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(el.type ?? 'text')))
+    return 'text';
   // A theme component shown from the Components tab (#3470) in a frame of its own: the author's to scroll and try.
   if (el.tagName === 'IFRAME') return el.closest?.('.frame-box') ? 'canvas' : el.closest?.('.cmp-preview-frame') ? 'component' : 'frame';
   return 'other';

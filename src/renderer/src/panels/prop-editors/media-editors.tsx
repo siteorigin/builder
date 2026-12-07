@@ -23,7 +23,35 @@ import { assetArrived } from '../../lib/import-review';
  * the list offers (a command is never an option in it). `top` offers the top of the page (no section); without it an
  * empty value asks for a choice.
  */
-export function SectionPicker({ state, pageId, value, onPick, label, top, shared, id, invalid, describedBy, onTyping, note, always }: { state: ProjectState; pageId: string | null | undefined; value: string; onPick: (anchor: string, edit?: PendingEdit) => void; label: string; top?: boolean; shared?: ShellPart; id?: string; invalid?: boolean; describedBy?: string; onTyping?: (typing: boolean) => void; /** What the saved link does, said under an ID that can't be used, and while typing with `always`. */ note?: string; always?: boolean }) {
+export function SectionPicker({
+  state,
+  pageId,
+  value,
+  onPick,
+  label,
+  top,
+  shared,
+  id,
+  invalid,
+  describedBy,
+  onTyping,
+  note,
+  always
+}: {
+  state: ProjectState;
+  pageId: string | null | undefined;
+  value: string;
+  onPick: (anchor: string, edit?: PendingEdit) => void;
+  label: string;
+  top?: boolean;
+  shared?: ShellPart;
+  id?: string;
+  invalid?: boolean;
+  describedBy?: string;
+  onTyping?: (typing: boolean) => void;
+  /** What the saved link does, said under an ID that can't be used, and while typing with `always`. */ note?: string;
+  always?: boolean;
+}) {
   const [typing, setTypingState] = useState(false);
   const setTyping = (on: boolean) => {
     setTypingState(on);
@@ -49,7 +77,8 @@ export function SectionPicker({ state, pageId, value, onPick, label, top, shared
   // IDs all of those pages have will work there, and choosing one never gives a section on one page a new ID.
   const { ids, options } = sectionOptions(state, pageId, shared);
   // A section that is gone (or was typed in) stays visible until another is chosen.
-  if (value && !options.some((o) => o.value === `#${value}`)) options.push({ value: `#${value}`, text: ids.has(value) ? `#${value}` : `#${value} (not found)` });
+  if (value && !options.some((o) => o.value === `#${value}`))
+    options.push({ value: `#${value}`, text: ids.has(value) ? `#${value}` : `#${value} (not found)` });
   // Leaving the typed ID (a commit, Escape or a plain blur) goes back to the list.
   const backToList = (refocus: boolean) => {
     setTyping(false);
@@ -64,7 +93,11 @@ export function SectionPicker({ state, pageId, value, onPick, label, top, shared
     if (!/^[A-Za-z]/.test(a)) return 'An ID has to start with a letter.';
     if (a.length > 61) return 'That ID is too long: use 61 characters or fewer.';
     const bad = a.match(/[^\w-]/)?.[0];
-    return !bad ? '' : bad === ' ' ? 'An ID can’t have spaces: use hyphens between words.' : `An ID can’t use “${bad}”: use letters, numbers, hyphens or underscores.`;
+    return !bad
+      ? ''
+      : bad === ' '
+        ? 'An ID can’t have spaces: use hyphens between words.'
+        : `An ID can’t use “${bad}”: use letters, numbers, hyphens or underscores.`;
   };
   if (typing)
     return (
@@ -104,7 +137,9 @@ export function SectionPicker({ state, pageId, value, onPick, label, top, shared
           id={id}
           value={value}
           ariaLabel={label}
-          aria-describedby={[problem ? problemId : '', problem ? '' : hintId, note && (problem || always) ? noteId : '', describedBy ?? ''].filter(Boolean).join(' ')}
+          aria-describedby={[problem ? problemId : '', problem ? '' : hintId, note && (problem || always) ? noteId : '', describedBy ?? '']
+            .filter(Boolean)
+            .join(' ')}
           aria-invalid={!!problem || undefined}
           placeholder={top ? 'Empty for the top of the page' : 'pricing'}
           autoFocus
@@ -155,12 +190,21 @@ export function SectionPicker({ state, pageId, value, onPick, label, top, shared
           onChange={(e) => {
             const v = e.target.value;
             // A pick from the list holds only for the project it was shown from: an undo in flight could remove the ID.
-            if (!v.startsWith(SECTION_NODE)) return onPick(v.replace(/^#/, ''), v ? { operations: [], expectedRevision: revision } : undefined);
+            if (!v.startsWith(SECTION_NODE))
+              return onPick(v.replace(/^#/, ''), v ? { operations: [], expectedRevision: revision } : undefined);
             const plan = page ? planSectionPick(state, page.id, v.slice(SECTION_NODE.length)) : null;
             if (plan) onPick(plan.anchor, { operations: plan.operations, expectedRevision: revision });
           }}
         >
-          {top ? <option value="">Top of page</option> : !value && <option value="" disabled>Choose a section…</option>}
+          {top ? (
+            <option value="">Top of page</option>
+          ) : (
+            !value && (
+              <option value="" disabled>
+                Choose a section…
+              </option>
+            )
+          )}
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.text}
@@ -170,7 +214,12 @@ export function SectionPicker({ state, pageId, value, onPick, label, top, shared
       </CutTip>
       {/* A rare way in, so it takes a glyph's width and leaves the section's name the room to be read. */}
       <Tooltip label="Type a section ID">
-        <button type="button" className="btn btn-sm insp-link-id" aria-label={`Type an ID for ${label.toLowerCase()}`} onClick={() => setTyping(true)}>
+        <button
+          type="button"
+          className="btn btn-sm insp-link-id"
+          aria-label={`Type an ID for ${label.toLowerCase()}`}
+          onClick={() => setTyping(true)}
+        >
           <Hash aria-hidden="true" />
         </button>
       </Tooltip>
@@ -182,13 +231,34 @@ export function SectionPicker({ state, pageId, value, onPick, label, top, shared
  * A link's document: one from the library, or one imported here, which the link then goes to. An import that
  * finishes after the link moved on (another selection, an undo, another project) changes nothing.
  */
-export function DocumentPicker({ state, value, label, importFor, onPick, details, invalid, describedBy, id }: { state: ProjectState; value: string; label: string; importFor: string; onPick: (id: string) => void; details?: ReactNode; invalid?: boolean; describedBy?: string; id?: string }) {
+export function DocumentPicker({
+  state,
+  value,
+  label,
+  importFor,
+  onPick,
+  details,
+  invalid,
+  describedBy,
+  id
+}: {
+  state: ProjectState;
+  value: string;
+  label: string;
+  importFor: string;
+  onPick: (id: string) => void;
+  details?: ReactNode;
+  invalid?: boolean;
+  describedBy?: string;
+  id?: string;
+}) {
   const [importing, setImporting] = useState(false);
   const turn = useRef(0);
   useEffect(() => () => void turn.current++, []);
   useEffect(() => void turn.current++, [value]);
   // A recording or video a link downloads (an imported post's, #3876) is listed with the documents while it is chosen.
-  const chosen = value && Object.hasOwn(state.assets.assets, value) && isLinkedFile(state.assets.assets[value]) ? state.assets.assets[value] : undefined;
+  const chosen =
+    value && Object.hasOwn(state.assets.assets, value) && isLinkedFile(state.assets.assets[value]) ? state.assets.assets[value] : undefined;
   const library = libraryDocuments(state);
   const docs = chosen && !library.some((d) => d.id === chosen.id) ? [...library, chosen] : library;
   const labels = documentLabels(docs);
@@ -200,7 +270,9 @@ export function DocumentPicker({ state, value, label, importFor, onPick, details
     const selection = JSON.stringify(at.selection ?? null);
     setImporting(true);
     try {
-      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'document').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The document couldn’t be added: ${e.message}` }));
+      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project
+        .importAssets(undefined, 'document')
+        .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The document couldn’t be added: ${e.message}` }));
       const said = [r.note, r.message].filter(Boolean).join(' ');
       if (said) toast(said, r.message && !r.ok ? 'error' : 'info');
       const id = r.assetIds[0];
@@ -243,9 +315,19 @@ export function DocumentPicker({ state, value, label, importFor, onPick, details
         </select>
       </CutTip>
       {details}
-      {!docs.length && !value && <p className="insp-link-file">Import a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file for visitors to download.</p>}
+      {!docs.length && !value && (
+        <p className="insp-link-file">
+          Import a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file for visitors to download.
+        </p>
+      )}
       {/* Importing links the new document here as well as adding it to Assets, and the button says so. */}
-      <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import and link a document for ${importFor}`} onClick={() => void importOne()}>
+      <button
+        type="button"
+        className="btn btn-sm insp-link-import"
+        disabled={importing}
+        aria-label={`Import and link a document for ${importFor}`}
+        onClick={() => void importOne()}
+      >
         <FilePlus />
         {importing ? 'Importing…' : 'Import and link…'}
       </button>
@@ -265,12 +347,33 @@ const VIDEO_MISSING = '\u0000missing';
  * one replaces the other, so a value never holds both. An import that finishes after the field moved on (another
  * selection, an undo, another project) changes nothing.
  */
-export function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, required }: { value: unknown; onChange: (v: unknown) => unknown; state: ProjectState; label: string; id?: string; describedBy?: string; invalid?: boolean; required?: boolean }) {
+export function VideoEditor({
+  value,
+  onChange,
+  state,
+  label,
+  id,
+  describedBy,
+  invalid,
+  required
+}: {
+  value: unknown;
+  onChange: (v: unknown) => unknown;
+  state: ProjectState;
+  label: string;
+  id?: string;
+  describedBy?: string;
+  invalid?: boolean;
+  required?: boolean;
+}) {
   const videos = libraryVideos(state);
   const labels = videoLabels(videos);
   const assetId = videoAssetId(value);
   const address = videoAddress(value);
-  const chosen = assetId !== undefined && Object.hasOwn(state.assets.assets, assetId) && isLibraryVideo(state.assets.assets[assetId]) ? state.assets.assets[assetId] : undefined;
+  const chosen =
+    assetId !== undefined && Object.hasOwn(state.assets.assets, assetId) && isLibraryVideo(state.assets.assets[assetId])
+      ? state.assets.assets[assetId]
+      : undefined;
   // Moving from a library video to an address waits for the address, as a link's new kind waits for its destination:
   // nothing is saved until one is typed, so a required video is never refused for a moment with none.
   const [addressing, setAddressing] = useState(false);
@@ -306,7 +409,9 @@ export function VideoEditor({ value, onChange, state, label, id, describedBy, in
     const selection = JSON.stringify(at.selection ?? null);
     setImporting(true);
     try {
-      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'video').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The video couldn’t be added: ${e.message}` }));
+      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project
+        .importAssets(undefined, 'video')
+        .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The video couldn’t be added: ${e.message}` }));
       const said = [r.note, r.message].filter(Boolean).join(' ');
       if (said) toast(said, r.message && !r.ok ? 'error' : 'info');
       const added = r.assetIds[0];
@@ -378,7 +483,13 @@ export function VideoEditor({ value, onChange, state, label, id, describedBy, in
       )}
       {chosen && !addressing && <p className="insp-link-file">{videoDetails(chosen)}</p>}
       {/* Importing plays the new video here as well as adding it to Assets, and the button says so. */}
-      <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a video for ${label}`} onClick={() => void importOne()}>
+      <button
+        type="button"
+        className="btn btn-sm insp-link-import"
+        disabled={importing}
+        aria-label={`Import a video for ${label}`}
+        onClick={() => void importOne()}
+      >
         <FilePlus />
         {importing ? 'Importing…' : 'Import a video…'}
       </button>
@@ -391,12 +502,31 @@ export function VideoEditor({ value, onChange, state, label, id, describedBy, in
  * address of one on the web. Choosing one replaces the other; "No recording" clears it. An import that finishes after
  * the field moved on (another selection, another project) changes nothing.
  */
-export function AudioEditor({ value, onChange, state, title, id, describedBy, invalid }: { value: unknown; onChange: (v: unknown) => unknown; state: ProjectState; title: string; id?: string; describedBy?: string; invalid?: boolean }) {
+export function AudioEditor({
+  value,
+  onChange,
+  state,
+  title,
+  id,
+  describedBy,
+  invalid
+}: {
+  value: unknown;
+  onChange: (v: unknown) => unknown;
+  state: ProjectState;
+  title: string;
+  id?: string;
+  describedBy?: string;
+  invalid?: boolean;
+}) {
   const recordings = libraryAudio(state);
   const labels = documentLabels(recordings, audioName);
   const v = isAudioValue(value) ? value : { url: '' };
   const assetId = 'assetId' in v ? v.assetId : '';
-  const chosen = assetId && Object.hasOwn(state.assets.assets, assetId) && isLibraryAudio(state.assets.assets[assetId]) ? state.assets.assets[assetId] : undefined;
+  const chosen =
+    assetId && Object.hasOwn(state.assets.assets, assetId) && isLibraryAudio(state.assets.assets[assetId])
+      ? state.assets.assets[assetId]
+      : undefined;
   const url = 'url' in v ? v.url : '';
   // "Web address" is a choice of its own until an address is typed: an empty one is no recording yet. A recording or
   // an address arriving (an undo, another selection) ends it.
@@ -423,7 +553,9 @@ export function AudioEditor({ value, onChange, state, title, id, describedBy, in
     const selection = JSON.stringify(at.selection ?? null);
     setImporting(true);
     try {
-      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'audio').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The recording couldn’t be added: ${e.message}` }));
+      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project
+        .importAssets(undefined, 'audio')
+        .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The recording couldn’t be added: ${e.message}` }));
       const said = [r.note, r.message].filter(Boolean).join(' ');
       if (said) toast(said, r.message && !r.ok ? 'error' : 'info');
       const added = r.assetIds[0];
@@ -498,9 +630,17 @@ export function AudioEditor({ value, onChange, state, title, id, describedBy, in
           {problem}
         </div>
       )}
-      {!recordings.length && mode === 'none' && <p className="insp-link-file">Import an MP3, M4A, Ogg, Opus or WAV recording, or paste the https:// address of one.</p>}
+      {!recordings.length && mode === 'none' && (
+        <p className="insp-link-file">Import an MP3, M4A, Ogg, Opus or WAV recording, or paste the https:// address of one.</p>
+      )}
       {/* Importing plays the new recording here as well as adding it to Assets, and the button says so. */}
-      <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a recording for ${title}`} onClick={() => void importOne()}>
+      <button
+        type="button"
+        className="btn btn-sm insp-link-import"
+        disabled={importing}
+        aria-label={`Import a recording for ${title}`}
+        onClick={() => void importOne()}
+      >
         <FilePlus />
         {importing ? 'Importing…' : 'Import recording…'}
       </button>

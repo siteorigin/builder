@@ -8,21 +8,32 @@ const HEADER = box(0, 0, 1000, 80);
 
 describe('the headers’ area', () => {
   it('covers two overlapping header boxes once, so the clip leaves out their shared part too', () => {
-    expect(headerArea([box(0, 0, 1000, 80), box(0, 60, 400, 40)])).toEqual([box(0, 0, 1000, 60), box(0, 60, 1000, 20), box(0, 80, 400, 20)]);
+    expect(headerArea([box(0, 0, 1000, 80), box(0, 60, 400, 40)])).toEqual([
+      box(0, 0, 1000, 60),
+      box(0, 60, 1000, 20),
+      box(0, 80, 400, 20)
+    ]);
     expect(headerArea([box(0, 0, 100, 10), box(50, 0, 100, 10), box(300, 0, 10, 10)])).toEqual([box(0, 0, 150, 10), box(300, 0, 10, 10)]);
     expect(headerArea([box(0, 0, 0, 10)])).toEqual([]);
     // Given in any order, between pixels.
-    expect(headerArea([box(300, 0, 10, 10.25), box(50, 0, 100, 10.25), box(0, 0, 100, 10.25)])).toEqual([box(0, 0, 150, 10.25), box(300, 0, 10, 10.25)]);
+    expect(headerArea([box(300, 0, 10, 10.25), box(50, 0, 100, 10.25), box(0, 0, 100, 10.25)])).toEqual([
+      box(0, 0, 150, 10.25),
+      box(300, 0, 10, 10.25)
+    ]);
   });
 
   it('cuts the header out of a box’s clip, in the box’s own pixels, and clips nothing without one', () => {
-    expect(headerClip([HEADER], { left: 40, top: -30 })).toBe('path(evenodd, "M-100960 -100960H100960V100960H-100960ZM-40 30H960V110H-40Z")');
+    expect(headerClip([HEADER], { left: 40, top: -30 })).toBe(
+      'path(evenodd, "M-100960 -100960H100960V100960H-100960ZM-40 30H960V110H-40Z")'
+    );
     expect(headerClip([box(0, 0, 1000, 80.25)])).toBe('path(evenodd, "M-101000 -101000H101000V101000H-101000ZM0 0H1000V80.25H0Z")');
     expect(headerClip([])).toBeUndefined();
   });
 
   it('keeps the plane past a header far down a long page, so the header is still left out', () => {
-    expect(headerClip([HEADER], { left: 0, top: -150000 })).toBe('path(evenodd, "M-250080 -250080H250080V250080H-250080ZM0 150000H1000V150080H0Z")');
+    expect(headerClip([HEADER], { left: 0, top: -150000 })).toBe(
+      'path(evenodd, "M-250080 -250080H250080V250080H-250080ZM0 150000H1000V150080H0Z")'
+    );
   });
 
   it('knows the header’s own elements, at any depth of placement, from the page’s', () => {

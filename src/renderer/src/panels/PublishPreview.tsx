@@ -69,7 +69,8 @@ export function PublishPreview({
           </span>
           {binding.provider === 'vercel' && (
             <span className="faint" data-testid="publish-preview-vercel">
-              Vercel may ask visitors to sign in before they see a preview, under the project’s Deployment Protection. To share it with someone without a Vercel account, use Share on the deployment at Vercel.
+              Vercel may ask visitors to sign in before they see a preview, under the project’s Deployment Protection. To share it with
+              someone without a Vercel account, use Share on the deployment at Vercel.
             </span>
           )}
           <span className="publish-receipt-actions">
@@ -79,13 +80,32 @@ export function PublishPreview({
             <button type="button" className="btn" aria-describedby={urlId} onClick={() => void copy(preview.url)}>
               <Copy size={13} aria-hidden /> Copy address
             </button>
-            <button type="button" className="btn" data-testid="publish-preview-promote" aria-describedby={noteId} aria-disabled={off || undefined} onClick={() => !off && onPromote(preview.deployId)}>
+            <button
+              type="button"
+              className="btn"
+              data-testid="publish-preview-promote"
+              aria-describedby={noteId}
+              aria-disabled={off || undefined}
+              onClick={() => !off && onPromote(preview.deployId)}
+            >
               Publish preview live
             </button>
-            <button type="button" className="btn" data-testid="publish-preview-again" aria-disabled={newOff || undefined} onClick={() => !newOff && onPreview()}>
+            <button
+              type="button"
+              className="btn"
+              data-testid="publish-preview-again"
+              aria-disabled={newOff || undefined}
+              onClick={() => !newOff && onPreview()}
+            >
               New preview
             </button>
-            <button type="button" className="btn" data-testid="publish-preview-discard" aria-disabled={discardOff || undefined} onClick={() => !discardOff && onDiscard(preview.deployId)}>
+            <button
+              type="button"
+              className="btn"
+              data-testid="publish-preview-discard"
+              aria-disabled={discardOff || undefined}
+              onClick={() => !discardOff && onDiscard(preview.deployId)}
+            >
               {discarding ? 'Discarding…' : 'Discard preview'}
             </button>
             <span className="faint publish-receipt-copied" role="status">
@@ -95,8 +115,17 @@ export function PublishPreview({
         </div>
       ) : (
         <p className="publish-preview-offer" data-testid="publish-preview-offer">
-          <span id={noteId}>Publish a preview to check the website at an address of its own on {host}, or share it for sign-off, before it goes live.</span>
-          <button type="button" className="btn" data-testid="publish-preview-go" aria-describedby={noteId} aria-disabled={newOff || undefined} onClick={() => !newOff && onPreview()}>
+          <span id={noteId}>
+            Publish a preview to check the website at an address of its own on {host}, or share it for sign-off, before it goes live.
+          </span>
+          <button
+            type="button"
+            className="btn"
+            data-testid="publish-preview-go"
+            aria-describedby={noteId}
+            aria-disabled={newOff || undefined}
+            onClick={() => !newOff && onPreview()}
+          >
             Publish preview
           </button>
         </p>

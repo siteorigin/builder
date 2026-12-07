@@ -34,20 +34,54 @@ function project(): { state: ProjectState; table: { nodeId: string; prop: string
   home.rootIds.push(table.id);
   const def = s.components[(table as InstanceNode).definitionId];
   const prop = Object.keys(def.properties).find((k) => def.properties[k].type === 'table')!;
-  const value = ((table as InstanceNode).props[prop] ?? def.properties[prop].default) as { rows: Array<{ id: string }>; columns: Array<{ id: string }> };
+  const value = ((table as InstanceNode).props[prop] ?? def.properties[prop].default) as {
+    rows: Array<{ id: string }>;
+    columns: Array<{ id: string }>;
+  };
   const rowId = value.rows.at(-1)!.id;
   const columnId = value.columns[0].id;
-  const body: RichText = [{ type: 'p', spans: [{ text: 'Visit ' }, { text: NAME, strong: true }, { text: ' or ' }, { text: 'call us', link: { type: 'url', target: 'https://teststudio.example/' } }, { text: '.' }] }];
+  const body: RichText = [
+    {
+      type: 'p',
+      spans: [
+        { text: 'Visit ' },
+        { text: NAME, strong: true },
+        { text: ' or ' },
+        { text: 'call us', link: { type: 'url', target: 'https://teststudio.example/' } },
+        { text: '.' }
+      ]
+    }
+  ];
   s = applyOperations(s, [
-    { type: 'instance.editTable', owner: { kind: 'page', id: home.id }, nodeId: table.id, prop, action: 'setCell', rowId, columnId, value: [{ text: `Ask ${NAME} first` }] },
+    {
+      type: 'instance.editTable',
+      owner: { kind: 'page', id: home.id },
+      nodeId: table.id,
+      prop,
+      action: 'setCell',
+      rowId,
+      columnId,
+      value: [{ text: `Ask ${NAME} first` }]
+    },
     { type: 'collection.create', collectionId: 'posts', name: 'Posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_news', title: `${NAME} news`, author: `${NAME} staff`, excerpt: `${NAME} and ${NAME} again.`, body }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_news',
+      title: `${NAME} news`,
+      author: `${NAME} staff`,
+      excerpt: `${NAME} and ${NAME} again.`,
+      body
+    }
   ] as EditOperation[]).state;
   return { state: s, table: { nodeId: table.id, prop, rowId, columnId } };
 }
 
 /** A tool host over a real project session, limited to `authority` as the orchestrator limits a run. */
-async function hostFor(state: ProjectState, authority: Authority = { kind: 'site' }): Promise<{ session: ProjectSession; host: ToolHost; applied: EditOperation[][] }> {
+async function hostFor(
+  state: ProjectState,
+  authority: Authority = { kind: 'site' }
+): Promise<{ session: ProjectSession; host: ToolHost; applied: EditOperation[][] }> {
   const dir = mkdtempSync(join(tmpdir(), 'so-content-tools-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, state);
@@ -64,7 +98,10 @@ async function hostFor(state: ProjectState, authority: Authority = { kind: 'site
       applied.push(operations);
       const refused = checkAuthority(session.state, operations, authority, grants);
       if (refused) return { ok: false, revision: session.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
-      return session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}) });
+      return session.apply(
+        { operations, expectedRevision },
+        { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}) }
+      );
     }
   };
   return { session, host, applied };
@@ -120,9 +157,20 @@ describe('search_site_content', () => {
     expect(hits).toHaveLength(total);
     expect(new Set(hits.map((h) => h.id)).size).toBe(total);
     expect(hits.find((h) => h.label === 'Site name' && h.setting)).toMatchObject({ setting: { kind: 'site', field: 'name' }, match: NAME });
-    expect(hits.find((h) => h.owner?.kind === 'shell' && h.owner.id === 'header')).toMatchObject({ nodeId: expect.any(String), match: NAME });
+    expect(hits.find((h) => h.owner?.kind === 'shell' && h.owner.id === 'header')).toMatchObject({
+      nodeId: expect.any(String),
+      match: NAME
+    });
     // A cell of a table the page summary would cut short, by its row and column.
-    expect(hits.find((h) => h.rowId)).toMatchObject({ owner: { kind: 'page', id: state.site.homePageId }, nodeId: table.nodeId, prop: table.prop, rowId: table.rowId, columnId: table.columnId, before: 'Ask ', after: ' first' });
+    expect(hits.find((h) => h.rowId)).toMatchObject({
+      owner: { kind: 'page', id: state.site.homePageId },
+      nodeId: table.nodeId,
+      prop: table.prop,
+      rowId: table.rowId,
+      columnId: table.columnId,
+      before: 'Ask ',
+      after: ' first'
+    });
     expect(hits.filter((h) => h.entry).map((h) => h.entry)).toEqual([
       { collectionId: 'posts', entryId: 'en_news', field: 'title' },
       { collectionId: 'posts', entryId: 'en_news', field: 'author' },
@@ -131,15 +179,28 @@ describe('search_site_content', () => {
       { collectionId: 'posts', entryId: 'en_news', field: 'body' }
     ]);
     // Home shows the site's default description, edited in Site details (#2160); About has a search description of its own.
-    expect(hits.find((h) => h.label === 'Default search description' && h.setting)).toMatchObject({ setting: { kind: 'site', field: 'description' } });
+    expect(hits.find((h) => h.label === 'Default search description' && h.setting)).toMatchObject({
+      setting: { kind: 'site', field: 'description' }
+    });
     const about = state.site.pageOrder.find((id) => state.pages[id].route === '/about/');
-    expect(hits.find((h) => h.label === 'Search description' && h.setting?.kind === 'page')).toMatchObject({ setting: { kind: 'page', pageId: about, field: 'description' } });
+    expect(hits.find((h) => h.label === 'Search description' && h.setting?.kind === 'page')).toMatchObject({
+      setting: { kind: 'page', pageId: about, field: 'description' }
+    });
   });
 
   it('keeps a page of long matches inside one result, going on from the last it returned', async () => {
     let { state } = project();
     const long = `${'\\'.repeat(60)} ${NAME} ${'\\'.repeat(120)}`;
-    state = applyOperations(state, Array.from({ length: 45 }, (_, i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_long${i}`, title: `${'Long title '.repeat(15)}${i}`, excerpt: long })) as EditOperation[]).state;
+    state = applyOperations(
+      state,
+      Array.from({ length: 45 }, (_, i) => ({
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: `en_long${i}`,
+        title: `${'Long title '.repeat(15)}${i}`,
+        excerpt: long
+      })) as EditOperation[]
+    ).state;
     const { host } = await hostFor(state);
     const out = await call(host, 'search_site_content', { query: NAME, limit: 40 });
     expect(JSON.stringify(out).length).toBeLessThan(MAX_RESULT_CHARS);
@@ -173,19 +234,35 @@ describe('replace_site_text', () => {
     // Two matches in the excerpt are one changed field.
     expect(out.fieldsChanged).toBeLessThan(total);
     expect(out.notReplaced).toBe(0);
-    expect(out.changed.find((c: { entry?: { field: string } }) => c.entry?.field === 'excerpt')).toMatchObject({ entry: { collectionId: 'posts', entryId: 'en_news', field: 'excerpt' }, after: 'North Studio and North Studio again.' });
+    expect(out.changed.find((c: { entry?: { field: string } }) => c.entry?.field === 'excerpt')).toMatchObject({
+      entry: { collectionId: 'posts', entryId: 'en_news', field: 'excerpt' },
+      after: 'North Studio and North Studio again.'
+    });
     expect(out.changed.length).toBe(out.fieldsChanged);
     expect(findContent(session.state, NAME)).toEqual([]);
     const s = session.state;
     expect(s.site.name).toBe('North Studio');
-    const cell = (s.pages[s.site.homePageId].nodes[table.nodeId] as InstanceNode).props[table.prop] as { cells: Record<string, Record<string, unknown>> };
+    const cell = (s.pages[s.site.homePageId].nodes[table.nodeId] as InstanceNode).props[table.prop] as {
+      cells: Record<string, Record<string, unknown>>;
+    };
     expect(JSON.stringify(cell)).toContain('Ask North Studio first');
     // The post's words change with their bold, and its link stays where it was.
     const entry = s.collections.posts.entries.en_news;
     expect(entry.title).toBe('North Studio news');
     expect(entry.author).toBe('North Studio staff');
     expect(entry.excerpt).toBe('North Studio and North Studio again.');
-    expect(entry.body).toEqual([{ type: 'p', spans: [{ text: 'Visit ' }, { text: 'North Studio', strong: true }, { text: ' or ' }, { text: 'call us', link: { type: 'url', target: 'https://teststudio.example/' } }, { text: '.' }] }]);
+    expect(entry.body).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'Visit ' },
+          { text: 'North Studio', strong: true },
+          { text: ' or ' },
+          { text: 'call us', link: { type: 'url', target: 'https://teststudio.example/' } },
+          { text: '.' }
+        ]
+      }
+    ]);
     // One step back puts everything back.
     await session.undo();
     expect(findContent(session.state, NAME)).toHaveLength(total);
@@ -219,7 +296,12 @@ describe('replace_site_text', () => {
     expect(cell).toMatch(/Ask\s+first/);
     expect(cell).not.toContain(NAME);
     expect(out.notReplacedExamples.length).toBeGreaterThan(0);
-    expect(out.notReplacedExamples).toContainEqual(expect.objectContaining({ setting: { kind: 'site', field: 'name' }, reason: expect.stringMatching(/^Outside what this request may change: /) }));
+    expect(out.notReplacedExamples).toContainEqual(
+      expect.objectContaining({
+        setting: { kind: 'site', field: 'name' },
+        reason: expect.stringMatching(/^Outside what this request may change: /)
+      })
+    );
     expect(out.notReplacedExamples).toContainEqual(expect.objectContaining({ owner: { kind: 'shell', id: 'header' } }));
     expect(s.site.name).toBe(NAME);
     expect(s.collections.posts.entries.en_news.title).toBe(`${NAME} news`);
@@ -231,15 +313,29 @@ describe('replace_site_text', () => {
 
   it('names a Published by match as the site’s, and leaves it to a run that may change the site (#2172)', async () => {
     const { state } = project();
-    const s0 = applyOperations(state, [{ type: 'site.update', identity: { kind: 'LocalBusiness', email: 'hello@teststudio.example', openingHours: ['Mo-Fr 09:00-17:00'] } }]).state;
+    const s0 = applyOperations(state, [
+      { type: 'site.update', identity: { kind: 'LocalBusiness', email: 'hello@teststudio.example', openingHours: ['Mo-Fr 09:00-17:00'] } }
+    ]).state;
     const pageId = s0.site.homePageId;
     const page = await hostFor(s0, { kind: 'page', pageId, label: 'the Home page' });
     const kept = await call(page.host, 'replace_site_text', { query: 'teststudio.example', replacement: 'north.example' });
-    expect(kept.notReplacedExamples).toContainEqual(expect.objectContaining({ setting: { kind: 'identity', field: 'email' }, reason: expect.stringMatching(/^Outside what this request may change: /) }));
+    expect(kept.notReplacedExamples).toContainEqual(
+      expect.objectContaining({
+        setting: { kind: 'identity', field: 'email' },
+        reason: expect.stringMatching(/^Outside what this request may change: /)
+      })
+    );
     expect(page.session.state.site.identity?.email).toBe('hello@teststudio.example');
     const site = await hostFor(s0);
     const hit = (await call(site.host, 'search_site_content', { query: '17:00' })).hits;
-    expect(hit).toEqual([expect.objectContaining({ where: 'Site details', section: 'Published by', label: 'Opening hours', setting: { kind: 'identity', field: 'openingHours' } })]);
+    expect(hit).toEqual([
+      expect.objectContaining({
+        where: 'Site details',
+        section: 'Published by',
+        label: 'Opening hours',
+        setting: { kind: 'identity', field: 'openingHours' }
+      })
+    ]);
     const out = await call(site.host, 'replace_site_text', { query: '17:00', replacement: '18:00' });
     expect(out.replaced).toBe(1);
     expect(site.session.state.site.identity?.openingHours).toEqual(['Mo-Fr 09:00-18:00']);
@@ -248,8 +344,14 @@ describe('replace_site_text', () => {
   it('keeps a selection-limited run to the selected section', async () => {
     const { state } = project();
     const pageId = state.site.homePageId;
-    const section = findContent(state, NAME).find((m) => m.field.owner.kind === 'page' && m.field.owner.id === pageId && m.field.source)!.field.nodeId;
-    const { session, host } = await hostFor(state, { kind: 'selection', owner: { kind: 'page', id: pageId }, nodeId: section, label: 'the selected section' });
+    const section = findContent(state, NAME).find((m) => m.field.owner.kind === 'page' && m.field.owner.id === pageId && m.field.source)!
+      .field.nodeId;
+    const { session, host } = await hostFor(state, {
+      kind: 'selection',
+      owner: { kind: 'page', id: pageId },
+      nodeId: section,
+      label: 'the selected section'
+    });
     const out = await call(host, 'replace_site_text', { query: NAME, replacement: 'North Studio' });
     expect(out.ok, JSON.stringify(out).slice(0, 400)).toBe(true);
     expect(out.replaced).toBe(1);
@@ -263,13 +365,28 @@ describe('replace_site_text', () => {
     const search = await call(host, 'search_site_content', { query: NAME, limit: 40 });
     const title = search.hits.find((h: { entry?: { field: string } }) => h.entry?.field === 'title');
     // Ids name places at the search's revision, so they come with it.
-    const bare = await executeTool('replace_site_text', JSON.stringify({ query: NAME, replacement: 'North Studio', matchIds: [title.id] }), host, 'c0');
+    const bare = await executeTool(
+      'replace_site_text',
+      JSON.stringify({ query: NAME, replacement: 'North Studio', matchIds: [title.id] }),
+      host,
+      'c0'
+    );
     expect((bare.content as { error?: { code: string } }).error?.code).toBe('INVALID_ARGUMENT');
-    const out = await call(host, 'replace_site_text', { query: NAME, replacement: 'North Studio', matchIds: [title.id], expectedRevision: session.revision });
+    const out = await call(host, 'replace_site_text', {
+      query: NAME,
+      replacement: 'North Studio',
+      matchIds: [title.id],
+      expectedRevision: session.revision
+    });
     expect(out.replaced).toBe(1);
     expect(session.state.collections.posts.entries.en_news.title).toBe('North Studio news');
     expect(session.state.site.name).toBe(NAME);
-    const bad = await executeTool('replace_site_text', JSON.stringify({ query: NAME, replacement: 'X', matchIds: ['nope'], expectedRevision: session.revision }), host, 'c2');
+    const bad = await executeTool(
+      'replace_site_text',
+      JSON.stringify({ query: NAME, replacement: 'X', matchIds: ['nope'], expectedRevision: session.revision }),
+      host,
+      'c2'
+    );
     expect(bad.ok).toBe(false);
     expect((bad.content as { error: { code: string } }).error.code).toBe('INVALID_ARGUMENT');
   });
@@ -278,7 +395,12 @@ describe('replace_site_text', () => {
     const { state } = project();
     const { session, host, applied } = await hostFor(state);
     const out = await call(host, 'replace_site_text', { query: 'test studio', replacement: NAME });
-    expect(out).toMatchObject({ ok: true, replaced: 0, total: findContent(state, NAME).length, notReplaced: findContent(state, NAME).length });
+    expect(out).toMatchObject({
+      ok: true,
+      replaced: 0,
+      total: findContent(state, NAME).length,
+      notReplaced: findContent(state, NAME).length
+    });
     expect(out.notReplacedExamples[0].reason).toBe('Already reads as the replacement.');
     expect(applied).toHaveLength(0);
     expect(session.state).toEqual(state);
@@ -286,11 +408,22 @@ describe('replace_site_text', () => {
 
   it('refuses a word that matches more often than one replacement changes', async () => {
     let { state } = project();
-    state = applyOperations(state, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_many', title: 'Many', body: [{ type: 'p', spans: [{ text: 'zq '.repeat(MAX_REPLACE_MATCHES + 1) }] }] }] as EditOperation[]).state;
+    state = applyOperations(state, [
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_many',
+        title: 'Many',
+        body: [{ type: 'p', spans: [{ text: 'zq '.repeat(MAX_REPLACE_MATCHES + 1) }] }]
+      }
+    ] as EditOperation[]).state;
     const { host, applied } = await hostFor(state);
     expect(findContent(state, 'zq')).toHaveLength(MAX_REPLACE_MATCHES + 1);
     const out = await executeTool('replace_site_text', JSON.stringify({ query: 'zq', replacement: 'q' }), host, 'c1');
-    expect((out.content as { error: { code: string; message: string } }).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining(`${MAX_REPLACE_MATCHES + 1} times`) });
+    expect((out.content as { error: { code: string; message: string } }).error).toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      message: expect.stringContaining(`${MAX_REPLACE_MATCHES + 1} times`)
+    });
     expect(applied).toHaveLength(0);
     // Counted within what the run may change: a page run is not held up by the post's matches.
     const page = await hostFor(state, { kind: 'page', pageId: state.site.homePageId, label: 'the Home page' });
@@ -301,7 +434,12 @@ describe('replace_site_text', () => {
   it('refuses a stale revision without changing anything', async () => {
     const { state } = project();
     const { session, host, applied } = await hostFor(state);
-    const out = await executeTool('replace_site_text', JSON.stringify({ query: NAME, replacement: 'North', expectedRevision: session.revision - 1 }), host, 'c1');
+    const out = await executeTool(
+      'replace_site_text',
+      JSON.stringify({ query: NAME, replacement: 'North', expectedRevision: session.revision - 1 }),
+      host,
+      'c1'
+    );
     expect(out.ok).toBe(false);
     expect((out.content as { error: { code: string } }).error.code).toBe('STALE_REVISION');
     expect(applied).toHaveLength(0);
@@ -315,9 +453,13 @@ describe('the replace grant', () => {
   it('lets through exactly the batch it was given, and nothing added or changed', () => {
     expect(collectionGrantRefusal(ops, { kind: 'textReplace', operations: ops }, state.collections)).toBeNull();
     const appended: EditOperation[] = [...ops, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_news' }];
-    expect(collectionGrantRefusal(appended, { kind: 'textReplace', operations: ops }, state.collections)).toMatch(/only the edits it planned/);
+    expect(collectionGrantRefusal(appended, { kind: 'textReplace', operations: ops }, state.collections)).toMatch(
+      /only the edits it planned/
+    );
     const altered: EditOperation[] = [{ ...ops[0], title: 'Other' } as EditOperation];
-    expect(collectionGrantRefusal(altered, { kind: 'textReplace', operations: ops }, state.collections)).toMatch(/only the edits it planned/);
+    expect(collectionGrantRefusal(altered, { kind: 'textReplace', operations: ops }, state.collections)).toMatch(
+      /only the edits it planned/
+    );
   });
 
   it('never changes an entry’s address or a collection, even in the batch it was given', () => {
@@ -334,10 +476,23 @@ describe('the replace grant', () => {
 describe('which runs are offered the tools', () => {
   const state = project().state;
   const names = (opts: Partial<Parameters<typeof toolsForRun>[0]>, small = false) =>
-    toolsForRun({ state, selection: null, capabilities: small ? { toolCalling: 'constrained-json', contextWindowTokens: 32_000 } : { toolCalling: 'native', contextWindowTokens: 400_000 }, codeEnabled: false, definitionOps: false, ...opts }).tools.map((t) => t.name);
+    toolsForRun({
+      state,
+      selection: null,
+      capabilities: small
+        ? { toolCalling: 'constrained-json', contextWindowTokens: 32_000 }
+        : { toolCalling: 'native', contextWindowTokens: 400_000 },
+      codeEnabled: false,
+      definitionOps: false,
+      ...opts
+    }).tools.map((t) => t.name);
 
   it('a question searches and never replaces; an edit of the site, a page or a selection that asks for them does both', () => {
-    const selection = selectionTarget({ owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: state.pages[state.site.homePageId].rootIds[0] });
+    const selection = selectionTarget({
+      owner: { kind: 'page', id: state.site.homePageId },
+      instancePath: [],
+      nodeId: state.pages[state.site.homePageId].rootIds[0]
+    });
     for (const small of [false, true]) {
       // Every model's window keeps them for a request that asks to find or replace words.
       const asked = { contentRequest: true };
@@ -351,8 +506,26 @@ describe('which runs are offered the tools', () => {
   });
 
   it('knows a request to find or change words wherever they are', () => {
-    for (const t of ['Where does our old phone number appear?', 'Rename Acme Widget to Acme Gadget everywhere', 'Replace “Test Studio” with “North Studio”', 'Update all mentions of the address', 'find every page that says spring sale', 'Change our phone number to 555 0199', "We're now called North Studio", 'update the email address to hi@north.example', 'Swap ‘Acme’ for ‘North Studio’', 'Where is ‘Old Name’ used?'])
+    for (const t of [
+      'Where does our old phone number appear?',
+      'Rename Acme Widget to Acme Gadget everywhere',
+      'Replace “Test Studio” with “North Studio”',
+      'Update all mentions of the address',
+      'find every page that says spring sale',
+      'Change our phone number to 555 0199',
+      "We're now called North Studio",
+      'update the email address to hi@north.example',
+      'Swap ‘Acme’ for ‘North Studio’',
+      'Where is ‘Old Name’ used?'
+    ])
       expect(asksToFindText(t), t).toBe(true);
-    for (const t of ['Make the hero heading bigger', 'Add a pricing section', 'Change the button color to green', 'Align the cards across the grid', 'Move it where the image is']) expect(asksToFindText(t), t).toBe(false);
+    for (const t of [
+      'Make the hero heading bigger',
+      'Add a pricing section',
+      'Change the button color to green',
+      'Align the cards across the grid',
+      'Move it where the image is'
+    ])
+      expect(asksToFindText(t), t).toBe(false);
   });
 });

@@ -16,7 +16,15 @@ import { defFile } from '@shared/component-paths';
 import { GenerationCache } from '@generator/cache';
 import { archiveMetadata } from '@generator/seo-metadata';
 import { archivePages } from '@shared/archives';
-import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, buildSearchIndex, pageText, usesSiteSearch, type SearchEntry } from '@generator/search';
+import {
+  SEARCH_HELPER_FILE,
+  SEARCH_INDEX_FILE,
+  SEARCH_JS,
+  buildSearchIndex,
+  pageText,
+  usesSiteSearch,
+  type SearchEntry
+} from '@generator/search';
 import { readField } from '@shared/held';
 import { describeOps } from '@agent/report';
 import type { EditOperation } from '@shared/ops';
@@ -42,7 +50,11 @@ const TEXT_SECTION: DesignSpec = {
   name: 'Text',
   properties: { heading: P.str('Heading', 'Heading'), body: P.rich('Text', []) },
   parts: { root: { nodeId: 'root', label: 'Text' } },
-  build: (b) => b.el('root', 'section', { name: 'Text' }, [b.text('heading', 'h2', prop('heading'), { name: 'Heading' }), b.rich('body', prop('body'), { name: 'Text' })])
+  build: (b) =>
+    b.el('root', 'section', { name: 'Text' }, [
+      b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
+      b.rich('body', prop('body'), { name: 'Text' })
+    ])
 };
 
 /**
@@ -62,7 +74,12 @@ function project(s: ProjectState, n: number, tail = `Commissioned as piece ${n}.
   }
   return apply(s, [
     { type: 'page.create', pageId: id, title: `Workshop commission ${n}`, route: `/portfolio/workshop-commission-${n}/` },
-    { type: 'node.insert', owner: { kind: 'page', id }, ...placed, props: { heading: `Commission ${n}`, body: `${filler}\n\n${tail}` } } as EditOperation
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id },
+      ...placed,
+      props: { heading: `Commission ${n}`, body: `${filler}\n\n${tail}` }
+    } as EditOperation
   ]);
 }
 
@@ -72,7 +89,14 @@ afterAll(() => {
 });
 
 /** The search code and an index as the exported site has them, imported as modules. */
-async function runtime(index: string, helper = SEARCH_JS): Promise<{ loadPages: () => Promise<SearchEntry[]>; searchPages: (pages: unknown, query: string, limit?: number) => Found; searchWords: (q: string) => string[] }> {
+async function runtime(
+  index: string,
+  helper = SEARCH_JS
+): Promise<{
+  loadPages: () => Promise<SearchEntry[]>;
+  searchPages: (pages: unknown, query: string, limit?: number) => Found;
+  searchWords: (q: string) => string[];
+}> {
   const dir = mkdtempSync(join(tmpdir(), 'so-search-'));
   dirs.push(dir);
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
@@ -118,7 +142,9 @@ describe('site search files', () => {
 
   it('keep working for a copy of the component made unique', () => {
     const s = withSearch();
-    const node = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'site.search') as InstanceNode;
+    const node = Object.values(s.pages[s.site.homePageId].nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'site.search'
+    ) as InstanceNode;
     const after = apply(s, [{ type: 'component.makeUnique', owner: home(s), nodeId: node.id, name: 'Project finder' }]);
     const copy = Object.values(after.components).find((d) => d.owner === 'project' && d.kind === 'code')!;
     expect(copy.sourcePath).toMatch(/^src\/lib\/siteorigin\/custom\//);
@@ -141,13 +167,16 @@ describe('site search files', () => {
     const s = withSearch();
     const def = Object.values(s.components).find((d) => d.componentId === 'site.search')!;
     const source = generateProject(s).get(defFile(def))!;
-    for (const generate of ['server', 'client'] as const) expect(compile(source, { filename: 'SiteSearch.svelte', generate, runes: true }).warnings.map((w) => w.code)).toEqual([]);
+    for (const generate of ['server', 'client'] as const)
+      expect(compile(source, { filename: 'SiteSearch.svelte', generate, runes: true }).warnings.map((w) => w.code)).toEqual([]);
   });
 
   it('carry no editor code into the website', () => {
     expect(SEARCH_JS).not.toMatch(/data-so-|__so|siteorigin-bridge|builderTest/);
     // Nothing but the index it generates beside it.
-    expect([...SEARCH_JS.matchAll(/import\(['"]([^'"]+)['"]\)|from ['"]([^'"]+)['"]/g)].map((m) => m[1] ?? m[2])).toEqual([`./${SEARCH_INDEX_FILE}`]);
+    expect([...SEARCH_JS.matchAll(/import\(['"]([^'"]+)['"]\)|from ['"]([^'"]+)['"]/g)].map((m) => m[1] ?? m[2])).toEqual([
+      `./${SEARCH_INDEX_FILE}`
+    ]);
   });
 
   it('is found by searching Insert for "search"', () => {
@@ -187,7 +216,11 @@ describe('site search index', () => {
     const header = generateProject(s).get('src/routes/+layout.svelte')!;
     expect(header).toContain('Test Studio');
     // The footer's text is on every page; the home page's index entry does not repeat it.
-    const footerText = pageText(s, { ...s.pages[s.site.homePageId], nodes: s.site.shell.footer.nodes, rootIds: s.site.shell.footer.rootIds });
+    const footerText = pageText(s, {
+      ...s.pages[s.site.homePageId],
+      nodes: s.site.shell.footer.nodes,
+      rootIds: s.site.shell.footer.rootIds
+    });
     for (const line of footerText.split('\n').filter((l) => l.length > 12)) expect(homeEntry.text).not.toContain(line);
     // The search section's heading is words on the page (#1341); its box's own label, buttons and messages are not.
     expect(homeEntry.text).toContain('Search this site');
@@ -276,7 +309,17 @@ describe('site search index', () => {
   it('follows the page order', () => {
     let s = withSearch();
     for (const n of [1, 2, 3]) s = project(s, n);
-    s = apply(s, [{ type: 'page.reorder', pageIds: [s.site.homePageId, 'pg_project3', 'pg_project1', ...s.site.pageOrder.filter((id) => id !== s.site.homePageId && !['pg_project3', 'pg_project1'].includes(id))] }]);
+    s = apply(s, [
+      {
+        type: 'page.reorder',
+        pageIds: [
+          s.site.homePageId,
+          'pg_project3',
+          'pg_project1',
+          ...s.site.pageOrder.filter((id) => id !== s.site.homePageId && !['pg_project3', 'pg_project1'].includes(id))
+        ]
+      }
+    ]);
     const routes = buildSearchIndex(s).map((e) => e.route);
     expect(routes.indexOf('/portfolio/workshop-commission-3/')).toBeLessThan(routes.indexOf('/portfolio/workshop-commission-1/'));
     expect(routes).toEqual(s.site.pageOrder.map((id) => s.pages[id].route));
@@ -310,7 +353,13 @@ describe('site search index', () => {
     }
     // A hidden container hides what is inside it.
     const page = s.pages.pg_project1;
-    page.nodes.n_box = { id: 'n_box', kind: 'element', tag: 'div', children: ['n_tucked'], styles: { base: { hidden: true } } } as GraphNode;
+    page.nodes.n_box = {
+      id: 'n_box',
+      kind: 'element',
+      tag: 'div',
+      children: ['n_tucked'],
+      styles: { base: { hidden: true } }
+    } as GraphNode;
     page.nodes.n_tucked = { id: 'n_tucked', kind: 'text', tag: 'p', text: 'Tucked away inside.' } as GraphNode;
     page.rootIds.push('n_box');
     expect(text('pg_project1')).not.toContain('Tucked away');
@@ -332,7 +381,9 @@ describe('site search index', () => {
     const index = buildSearchIndex(s);
     expect(index.find((e) => e.route === '/portfolio/workshop-commission-1/')).toMatchObject({ title: 'Bench' });
     expect(index.find((e) => e.route === '/portfolio/workshop-commission-1/')!.alias).toBeUndefined();
-    expect(index.find((e) => e.route === '/portfolio/workshop-commission-2/')).toMatchObject({ title: '/portfolio/workshop-commission-2/' });
+    expect(index.find((e) => e.route === '/portfolio/workshop-commission-2/')).toMatchObject({
+      title: '/portfolio/workshop-commission-2/'
+    });
     // A switch the Inspector shows as on hides the page, whatever the document wrote.
     expect(index.some((e) => e.route === '/portfolio/workshop-commission-3/')).toBe(false);
     expect(() => generateProject(s)).not.toThrow();
@@ -378,13 +429,18 @@ describe('site search index', () => {
     // A publication carries the sections with the editor's markers taken out of their code: they show the same.
     const { withoutCodeMarkers } = await import('../../src/main/codecheck');
     const published = structuredClone(s);
-    for (const def of Object.values(published.components)) if (def.kind === 'code' && typeof def.source === 'string') def.source = await withoutCodeMarkers(def.source);
+    for (const def of Object.values(published.components))
+      if (def.kind === 'code' && typeof def.source === 'string') def.source = await withoutCodeMarkers(def.source);
     expect(buildSearchIndex(published).find((e) => e.route === '/')!.text).toBe(homeText);
     // A button that goes nowhere is no part of the site.
     expect(homeText.split('\n')).not.toContain('Book a session');
     // Prices the comparison's placement hides at every size are not found; its plans' names still are.
-    const compare = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && s.components[(n as InstanceNode).definitionId]?.componentId === 'pricing.compare')!;
-    const noPrices = apply(s, [{ type: 'node.setStyle', owner: home(s), nodeId: compare.id, partId: 'price', scope: 'base', property: 'hidden', value: true }]);
+    const compare = Object.values(s.pages[s.site.homePageId].nodes).find(
+      (n) => n.kind === 'instance' && s.components[(n as InstanceNode).definitionId]?.componentId === 'pricing.compare'
+    )!;
+    const noPrices = apply(s, [
+      { type: 'node.setStyle', owner: home(s), nodeId: compare.id, partId: 'price', scope: 'base', property: 'hidden', value: true }
+    ]);
     const priced = pageText(noPrices, noPrices.pages[noPrices.site.homePageId]).split('\n');
     expect(priced).toContain('Consultation');
     expect(priced).not.toContain('$350');
@@ -398,12 +454,26 @@ describe('site search index', () => {
       properties: { before: P.str('Before', 'Design before'), after: P.str('After', 'Design after') },
       parts: { root: { nodeId: 'root', label: 'Wrap' } },
       slots: { body: { label: 'Body' } },
-      build: (b) => b.el('root', 'section', { name: 'Wrap' }, [b.text('before', 'p', prop('before')), b.slot('body', 'body'), b.text('after', 'p', prop('after'))])
+      build: (b) =>
+        b.el('root', 'section', { name: 'Wrap' }, [
+          b.text('before', 'p', prop('before')),
+          b.slot('body', 'body'),
+          b.text('after', 'p', prop('after'))
+        ])
     } as DesignSpec;
     const def = foundationDesign(spec);
     projectDesign((s = structuredClone(s)), spec);
     const r = applyOperations(s, [{ type: 'node.insert', owner: home(s), definitionId: def.id } as EditOperation]);
-    s = apply(r.state, [{ type: 'node.insert', owner: home(s), parentId: r.results[0].nodeId, slot: 'body', primitive: 'paragraph', text: 'Page slot words' } as EditOperation]);
+    s = apply(r.state, [
+      {
+        type: 'node.insert',
+        owner: home(s),
+        parentId: r.results[0].nodeId,
+        slot: 'body',
+        primitive: 'paragraph',
+        text: 'Page slot words'
+      } as EditOperation
+    ]);
     const text = pageText(s, s.pages[s.site.homePageId]);
     expect(text).toContain('Page slot words');
     const at = ['Design before', 'Page slot words', 'Design after'].map((w) => text.indexOf(w));
@@ -415,9 +485,17 @@ describe('site search index', () => {
     const base = withSearch();
     const s = apply(base, [{ type: 'node.insert', owner: home(base), componentId: 'data.table' } as EditOperation]);
     const page = s.pages[s.site.homePageId];
-    const table = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.components[(n as InstanceNode).definitionId]?.componentId === 'data.table') as InstanceNode;
+    const table = Object.values(page.nodes).find(
+      (n) => n.kind === 'instance' && s.components[(n as InstanceNode).definitionId]?.componentId === 'data.table'
+    ) as InstanceNode;
     const columns = Array.from({ length: 12 }, (_, c) => ({ id: `c${c}`, label: `Column ${c}` }));
-    table.props.table = { columns, rows: Array.from({ length: 15000 }, (_, r) => ({ id: `r${r}`, cells: Object.fromEntries(columns.map((c) => [c.id, `Cell ${r}-${c.id}`])) })) };
+    table.props.table = {
+      columns,
+      rows: Array.from({ length: 15000 }, (_, r) => ({
+        id: `r${r}`,
+        cells: Object.fromEntries(columns.map((c) => [c.id, `Cell ${r}-${c.id}`]))
+      }))
+    };
     const text = pageText(s, page);
     expect(text).toContain('Cell 14999-c11');
     expect(text.indexOf('Column 0')).toBeLessThan(text.indexOf('Cell 0-c0'));
@@ -478,7 +556,14 @@ describe('site search as the website runs it', () => {
 
   it('ignores accents and marks the words as written', async () => {
     const { searchPages } = await runtime('export default [];');
-    const pages = [{ route: '/menu/', title: 'Café menu', description: 'Crème brûlée and Smørrebrød.', text: 'Our naïve cafe serves crème brûlée every day.' }];
+    const pages = [
+      {
+        route: '/menu/',
+        title: 'Café menu',
+        description: 'Crème brûlée and Smørrebrød.',
+        text: 'Our naïve cafe serves crème brûlée every day.'
+      }
+    ];
     expect(searchPages(pages, 'cafe').results.map((r) => r.route)).toEqual(['/menu/']);
     expect(marked(searchPages(pages, 'cafe').results[0].title)).toEqual(['Café']);
     const found = searchPages(pages, 'CREME brulee');
@@ -538,7 +623,8 @@ describe('site search as the website runs it', () => {
 
   it('splits a word typed without spaces only when it is not found as typed, and only into telling words (#2213)', async () => {
     const { searchPages } = await runtime('export default [];');
-    const routes = (q: string, ...pages: Array<{ route: string; title: string; text: string }>) => searchPages(pages, q).results.map((r) => r.route);
+    const routes = (q: string, ...pages: Array<{ route: string; title: string; text: string }>) =>
+      searchPages(pages, q).results.map((r) => r.route);
     const page = (route: string, text: string, title = '案内') => ({ route, title, text });
     // The page with the words as typed comes first, even after one whose title has them apart and so scores higher.
     const apart = page('/apart/', '', '小児科の予約と診療時間');
@@ -561,7 +647,8 @@ describe('site search as the website runs it', () => {
     expect(routes('犬健康診断予約', cat, dog)).toEqual(['/dog/', '/cat/']);
     expect(marked(searchPages([dog], '犬健康診断予約').results[0].title)).toContain('犬');
     // Punctuation only parts the words.
-    for (const q of ['診療時間、予約', '診療時間予約？', '小児科・予約']) expect(routes(q, page('/p/', '小児科の診療時間とWeb予約')), q).toEqual(['/p/']);
+    for (const q of ['診療時間、予約', '診療時間予約？', '小児科・予約'])
+      expect(routes(q, page('/p/', '小児科の診療時間とWeb予約')), q).toEqual(['/p/']);
     // Half-width katakana is split as the full-width letters are.
     expect(routes('ｶﾞｲﾄﾞ予約', page('/h/', '', 'ガイドの予約'))).toEqual(['/h/']);
   });
@@ -681,14 +768,27 @@ describe('site search as the website runs it', () => {
     expect(searchPages(pages, 'walnut table').results.map((r) => r.route)).toEqual(['/phrase/', '/scattered/']);
     expect(searchPages(pages, 'leeds bench').results.map((r) => r.route)).toEqual(['/split/']);
     // The title a visitor reads outranks a browser title that says the same.
-    expect(searchPages(pages, 'walnut').results.slice(0, 2).map((r) => r.route)).toEqual(['/walnut/', '/named/']);
+    expect(
+      searchPages(pages, 'walnut')
+        .results.slice(0, 2)
+        .map((r) => r.route)
+    ).toEqual(['/walnut/', '/named/']);
     expect(searchPages(pages, '\u0301').total).toBe(0);
   });
 
   it('shows the description, or how the page starts, when only the title matched', async () => {
     const { searchPages } = await runtime('export default [];');
-    expect(read(searchPages([{ route: '/a/', title: 'Kitchens', description: 'Fitted in oak.', text: 'Our work.' }], 'kitchens').results[0].excerpt)).toBe('Fitted in oak.');
-    expect(read(searchPages([{ route: '/a/', title: 'Kitchens', description: 'Fitted kitchens in oak.', text: 'Our work.' }], 'kitchens').results[0].excerpt)).toBe('Fitted kitchens in oak.');
+    expect(
+      read(
+        searchPages([{ route: '/a/', title: 'Kitchens', description: 'Fitted in oak.', text: 'Our work.' }], 'kitchens').results[0].excerpt
+      )
+    ).toBe('Fitted in oak.');
+    expect(
+      read(
+        searchPages([{ route: '/a/', title: 'Kitchens', description: 'Fitted kitchens in oak.', text: 'Our work.' }], 'kitchens').results[0]
+          .excerpt
+      )
+    ).toBe('Fitted kitchens in oak.');
     expect(read(searchPages([{ route: '/a/', title: 'Kitchens', text: 'Our work.' }], 'kitchens').results[0].excerpt)).toBe('Our work.');
     expect(searchPages([{ route: '/a/', title: 'Kitchens', text: '' }], 'kitchens').results[0].excerpt).toEqual([]);
   });
@@ -698,18 +798,54 @@ describe('records in site search', () => {
   const FIELDS = {
     price: { type: 'number', label: 'Guide price', default: 0 },
     region: { type: 'string', label: 'Region', default: '' },
-    status: { type: 'enum', label: 'Sale', default: 'open', options: [{ value: 'open', label: 'Open market' }, { value: 'offmarket', label: 'Private Sale' }] },
+    status: {
+      type: 'enum',
+      label: 'Sale',
+      default: 'open',
+      options: [
+        { value: 'open', label: 'Open market' },
+        { value: 'offmarket', label: 'Private Sale' }
+      ]
+    },
     reserve: { type: 'string', label: 'Reserve', default: '' }
   };
   /** A Properties collection of records with two listings: Son Vida, in the category Mallorca and tagged Coastal, and a cottage with no region. */
   function listings(): ProjectState {
     const s = apply(withSearch(), [
-      { type: 'collection.create', collectionId: 'properties', name: 'Properties', kind: 'structured', hasBody: true, pages: { detail: true, archive: true }, route: '/properties/' } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'properties',
+        name: 'Properties',
+        kind: 'structured',
+        hasBody: true,
+        pages: { detail: true, archive: true },
+        route: '/properties/'
+      } as EditOperation,
       { type: 'collection.update', collectionId: 'properties', fields: structuredClone(FIELDS) as never } as EditOperation,
       { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'categories', label: 'Mallorca', termId: 'mallorca' },
       { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'tags', label: 'Coastal', termId: 'coastal' },
-      { type: 'entry.create', collectionId: 'properties', entryId: 'en_sonvida', title: 'Son Vida estate', draft: false, publishedAt: '2026-10-20', excerpt: 'A finca above Palma.', body: ['Terraced gardens.'], terms: { categories: ['mallorca'], tags: ['coastal'] }, values: { price: 8400000, region: 'Serra de Tramuntana', status: 'offmarket', reserve: 'Quietly 7,900,000' } } as EditOperation,
-      { type: 'entry.create', collectionId: 'properties', entryId: 'en_lighthouse', title: 'Lighthouse cottage', draft: false, publishedAt: '2026-10-19', excerpt: 'A keeper\u2019s cottage on the Lizard.', values: { price: 650000 } } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'properties',
+        entryId: 'en_sonvida',
+        title: 'Son Vida estate',
+        draft: false,
+        publishedAt: '2026-10-20',
+        excerpt: 'A finca above Palma.',
+        body: ['Terraced gardens.'],
+        terms: { categories: ['mallorca'], tags: ['coastal'] },
+        values: { price: 8400000, region: 'Serra de Tramuntana', status: 'offmarket', reserve: 'Quietly 7,900,000' }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'properties',
+        entryId: 'en_lighthouse',
+        title: 'Lighthouse cottage',
+        draft: false,
+        publishedAt: '2026-10-19',
+        excerpt: 'A keeper\u2019s cottage on the Lizard.',
+        values: { price: 650000 }
+      } as EditOperation
     ]);
     // The author takes the reserve off the listing's page.
     const t = s.collections.properties.settings.template;
@@ -722,7 +858,8 @@ describe('records in site search', () => {
     const s = listings();
     const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
     const pages = await loadPages();
-    for (const q of ['8,400,000', 'Private Sale', 'Mallorca', 'Tramuntana', 'Guide price 8,400,000']) expect(routes(searchPages(pages, q)), q).toEqual(['/properties/son-vida-estate/']);
+    for (const q of ['8,400,000', 'Private Sale', 'Mallorca', 'Tramuntana', 'Guide price 8,400,000'])
+      expect(routes(searchPages(pages, q)), q).toEqual(['/properties/son-vida-estate/']);
     expect(routes(searchPages(pages, '650,000'))).toEqual(['/properties/lighthouse-cottage/']);
     // A row whose condition does not hold leaves its own words off the page too: the cottage has no region.
     expect(routes(searchPages(pages, 'Region')).filter((r) => r.startsWith('/properties/'))).toEqual(['/properties/son-vida-estate/']);
@@ -759,9 +896,18 @@ describe('records in site search', () => {
   it('finds a record by its terms in every grouping, listed once, whether or not its layout shows them (#1791)', async () => {
     const s0 = listings();
     let s = apply(s0, [
-      { type: 'collection.update', collectionId: 'properties', taxonomies: { ...structuredClone(s0.collections.properties.settings.taxonomies), region: { label: 'Cruising regions' } } } as EditOperation,
+      {
+        type: 'collection.update',
+        collectionId: 'properties',
+        taxonomies: { ...structuredClone(s0.collections.properties.settings.taxonomies), region: { label: 'Cruising regions' } }
+      } as EditOperation,
       { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'region', label: 'Nordic & Arctic', termId: 'nordic' },
-      { type: 'entry.update', collectionId: 'properties', entryId: 'en_sonvida', terms: { categories: ['mallorca'], tags: ['coastal'], region: ['nordic'] } } as EditOperation
+      {
+        type: 'entry.update',
+        collectionId: 'properties',
+        entryId: 'en_sonvida',
+        terms: { categories: ['mallorca'], tags: ['coastal'], region: ['nordic'] }
+      } as EditOperation
     ]);
     // The author takes the tags off the listing's page; the region was added after the layout was edited, so it never showed.
     const tags = Object.values(s.collections.properties.settings.template.nodes).find((n) => n.name === 'Tags')!;
@@ -781,25 +927,70 @@ describe('records in site search', () => {
       { type: 'node.insert', owner, parentId, newNodeId: 'n_region', primitive: 'paragraph', text: '' },
       { type: 'node.setBinding', owner, nodeId: 'n_region', field: 'text', binding: { $entry: 'terms.region' } }
     ] as EditOperation[]);
-    expect(buildSearchIndex(s).find((e) => e.route === '/properties/son-vida-estate/')!.text.match(/Nordic/g)).toHaveLength(1);
+    expect(
+      buildSearchIndex(s)
+        .find((e) => e.route === '/properties/son-vida-estate/')!
+        .text.match(/Nordic/g)
+    ).toHaveLength(1);
   });
 
   it('finds an article by its categories and tags (#1791)', async () => {
     const s = apply(withSearch(), [
-      { type: 'collection.create', collectionId: 'journal', name: 'Journal', pages: { detail: true, archive: true }, route: '/journal/' } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        pages: { detail: true, archive: true },
+        route: '/journal/'
+      } as EditOperation,
       { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'categories', label: 'Joinery', termId: 'joinery' },
       { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Walnut', termId: 'walnut' },
       { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Oak', termId: 'oak' },
-      { type: 'entry.create', collectionId: 'journal', entryId: 'en_table', title: 'A dining table', draft: false, publishedAt: '2026-10-20', excerpt: 'Ten seats.', body: ['Made over a winter.'], terms: { categories: ['joinery'], tags: ['walnut', 'oak'] } } as EditOperation,
-      { type: 'entry.create', collectionId: 'journal', entryId: 'en_stool', title: 'A stool', draft: false, publishedAt: '2026-10-19', excerpt: 'Three legs.', body: ['Turned on a lathe.'] } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'journal',
+        entryId: 'en_table',
+        title: 'A dining table',
+        draft: false,
+        publishedAt: '2026-10-20',
+        excerpt: 'Ten seats.',
+        body: ['Made over a winter.'],
+        terms: { categories: ['joinery'], tags: ['walnut', 'oak'] }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'journal',
+        entryId: 'en_stool',
+        title: 'A stool',
+        draft: false,
+        publishedAt: '2026-10-19',
+        excerpt: 'Three legs.',
+        body: ['Turned on a lathe.']
+      } as EditOperation
     ]);
     const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
     const pages = await loadPages();
-    for (const q of ['Joinery', 'Walnut', 'Oak']) expect(routes(searchPages(pages, q)).filter((r) => r.startsWith('/journal/')), q).toEqual(['/journal/a-dining-table/']);
+    for (const q of ['Joinery', 'Walnut', 'Oak'])
+      expect(
+        routes(searchPages(pages, q)).filter((r) => r.startsWith('/journal/')),
+        q
+      ).toEqual(['/journal/a-dining-table/']);
     const index = buildSearchIndex(s);
-    expect(index.find((e) => e.route === '/journal/a-dining-table/')!.text.split('\n')).toEqual(['Ten seats.', 'Made over a winter.', 'October 20, 2026', '1 min read', 'Joinery', 'Walnut, Oak']);
+    expect(index.find((e) => e.route === '/journal/a-dining-table/')!.text.split('\n')).toEqual([
+      'Ten seats.',
+      'Made over a winter.',
+      'October 20, 2026',
+      '1 min read',
+      'Joinery',
+      'Walnut, Oak'
+    ]);
     // An article in no category or tag is found by its own words alone.
-    expect(index.find((e) => e.route === '/journal/a-stool/')!.text.split('\n')).toEqual(['Three legs.', 'Turned on a lathe.', 'October 19, 2026', '1 min read']);
+    expect(index.find((e) => e.route === '/journal/a-stool/')!.text.split('\n')).toEqual([
+      'Three legs.',
+      'Turned on a lathe.',
+      'October 19, 2026',
+      '1 min read'
+    ]);
   });
 
   it('finds a record by a grouping once its layout places it', async () => {
@@ -819,7 +1010,16 @@ describe('records in site search', () => {
 
   it('follows a renamed category in a cached run', () => {
     const s = listings();
-    const renamed = apply(s, [{ type: 'collection.renameTerm', collectionId: 'properties', taxonomyId: 'categories', termId: 'mallorca', label: 'Majorca', newTermId: 'mallorca' } as EditOperation]);
+    const renamed = apply(s, [
+      {
+        type: 'collection.renameTerm',
+        collectionId: 'properties',
+        taxonomyId: 'categories',
+        termId: 'mallorca',
+        label: 'Majorca',
+        newTermId: 'mallorca'
+      } as EditOperation
+    ]);
     const cache = new GenerationCache();
     expect(generateProject(s, {}, cache).get(INDEX)).toContain('Mallorca');
     const warm = generateProject(renamed, {}, cache).get(INDEX)!;
@@ -835,22 +1035,41 @@ describe('Hide from site search setting', () => {
     const s = apply(start, [{ type: 'page.update', pageId: start.site.homePageId, searchHidden: true }]);
     const read = readField(s, { type: 'page.update', pageId: s.site.homePageId, searchHidden: false });
     expect(read).toEqual({ found: true, value: { searchHidden: true } });
-    expect(readField(start, { type: 'page.update', pageId: start.site.homePageId, searchHidden: true })).toEqual({ found: true, value: { searchHidden: undefined } });
+    expect(readField(start, { type: 'page.update', pageId: start.site.homePageId, searchHidden: true })).toEqual({
+      found: true,
+      value: { searchHidden: undefined }
+    });
   });
 
   it('is named apart from search engines when the assistant changes it', () => {
     const start = fresh();
     const ops: EditOperation[] = [{ type: 'page.update', pageId: start.site.homePageId, searchHidden: true, noindex: true }];
     const r = applyOperations(start, ops);
-    expect(describeOps(ops, start, r.state, r.results).map((c) => c.label)).toEqual(['Changed the search visibility and site search visibility of page Home']);
+    expect(describeOps(ops, start, r.state, r.results).map((c) => c.label)).toEqual([
+      'Changed the search visibility and site search visibility of page Home'
+    ]);
   });
 });
 
 describe('collection landing pages in site search (#1842)', () => {
   const observations = (s: ProjectState = withSearch()) =>
     apply(s, [
-      { type: 'collection.create', collectionId: 'observations', name: 'Estuary observations', kind: 'structured', pages: { detail: true, archive: true }, route: '/observations/' } as EditOperation,
-      { type: 'entry.create', collectionId: 'observations', entryId: 'en_bird', title: 'Rarest shorebird this season', draft: false, publishedAt: '2026-10-20' } as EditOperation
+      {
+        type: 'collection.create',
+        collectionId: 'observations',
+        name: 'Estuary observations',
+        kind: 'structured',
+        pages: { detail: true, archive: true },
+        route: '/observations/'
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'observations',
+        entryId: 'en_bird',
+        title: 'Rarest shorebird this season',
+        draft: false,
+        publishedAt: '2026-10-20'
+      } as EditOperation
     ]);
 
   it('finds a published collection’s landing page by its exact title', async () => {
@@ -865,29 +1084,74 @@ describe('collection landing pages in site search (#1842)', () => {
       { type: 'collection.update', collectionId: 'observations', description: 'Counts from the mudflats.', pageSize: 1 } as EditOperation,
       { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'categories', label: 'Waders', termId: 'waders' },
       { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'tags', label: 'Winter', termId: 'winter' },
-      { type: 'entry.create', collectionId: 'observations', entryId: 'en_hidden', title: 'Nesting site', draft: false, publishedAt: '2026-10-21', terms: { categories: ['waders'], tags: ['winter'] } } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'observations',
+        entryId: 'en_hidden',
+        title: 'Nesting site',
+        draft: false,
+        publishedAt: '2026-10-21',
+        terms: { categories: ['waders'], tags: ['winter'] }
+      } as EditOperation,
       { type: 'entry.update', collectionId: 'observations', entryId: 'en_hidden', searchHidden: true } as EditOperation
     ]);
     s = apply(s, [{ type: 'site.update', description: 'A trust that watches the river.' } as EditOperation]);
     const index = buildSearchIndex(s);
-    expect(index.filter((e) => e.route.startsWith('/observations/')).map((e) => e.route)).toEqual(['/observations/', '/observations/rarest-shorebird-this-season/']);
-    expect(index.find((e) => e.route === '/observations/')).toEqual({ route: '/observations/', title: 'Estuary observations', language: 'en', dir: 'ltr', description: 'Counts from the mudflats.', text: '' });
+    expect(index.filter((e) => e.route.startsWith('/observations/')).map((e) => e.route)).toEqual([
+      '/observations/',
+      '/observations/rarest-shorebird-this-season/'
+    ]);
+    expect(index.find((e) => e.route === '/observations/')).toEqual({
+      route: '/observations/',
+      title: 'Estuary observations',
+      language: 'en',
+      dir: 'ltr',
+      description: 'Counts from the mudflats.',
+      text: ''
+    });
     // Without a description of its own it has none: the site's, which its search engine listing borrows, is not its words.
     const plain = apply(s, [{ type: 'collection.update', collectionId: 'observations', description: '' } as EditOperation]);
-    expect(buildSearchIndex(plain).find((e) => e.route === '/observations/')).toEqual({ route: '/observations/', title: 'Estuary observations', language: 'en', dir: 'ltr', text: '' });
+    expect(buildSearchIndex(plain).find((e) => e.route === '/observations/')).toEqual({
+      route: '/observations/',
+      title: 'Estuary observations',
+      language: 'en',
+      dir: 'ltr',
+      text: ''
+    });
   });
 
   it('follows the collection’s address, keeps an empty index and leaves out a collection without one', () => {
     const s = observations();
-    const found = (state: ProjectState) => buildSearchIndex(state).filter((e) => e.title === 'Estuary observations').map((e) => e.route);
-    expect(found(apply(s, [{ type: 'collection.update', collectionId: 'observations', route: '/sightings/' } as EditOperation]))).toEqual(['/sightings/']);
-    expect(found(apply(s, [{ type: 'entry.update', collectionId: 'observations', entryId: 'en_bird', draft: true } as EditOperation]))).toEqual(['/observations/']);
-    expect(found(apply(s, [{ type: 'collection.update', collectionId: 'observations', pages: { detail: true, archive: false } } as EditOperation]))).toEqual([]);
-    expect(found(apply(s, [{ type: 'entry.remove', collectionId: 'observations', entryId: 'en_bird' } as EditOperation]))).toEqual(['/observations/']);
+    const found = (state: ProjectState) =>
+      buildSearchIndex(state)
+        .filter((e) => e.title === 'Estuary observations')
+        .map((e) => e.route);
+    expect(found(apply(s, [{ type: 'collection.update', collectionId: 'observations', route: '/sightings/' } as EditOperation]))).toEqual([
+      '/sightings/'
+    ]);
+    expect(
+      found(apply(s, [{ type: 'entry.update', collectionId: 'observations', entryId: 'en_bird', draft: true } as EditOperation]))
+    ).toEqual(['/observations/']);
+    expect(
+      found(
+        apply(s, [{ type: 'collection.update', collectionId: 'observations', pages: { detail: true, archive: false } } as EditOperation])
+      )
+    ).toEqual([]);
+    expect(found(apply(s, [{ type: 'entry.remove', collectionId: 'observations', entryId: 'en_bird' } as EditOperation]))).toEqual([
+      '/observations/'
+    ]);
   });
 
   it('lists the landing pages by collection ID, after the pages and before the entries', () => {
-    const s = apply(observations(), [{ type: 'collection.create', collectionId: 'journal', name: 'Journal', pages: { detail: true, archive: true }, route: '/journal/' } as EditOperation]);
+    const s = apply(observations(), [
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        pages: { detail: true, archive: true },
+        route: '/journal/'
+      } as EditOperation
+    ]);
     const after = buildSearchIndex(s).slice(s.site.pageOrder.length);
     expect(after.map((e) => e.route)).toEqual(['/journal/', '/observations/', '/observations/rarest-shorebird-this-season/']);
   });
@@ -896,8 +1160,23 @@ describe('collection landing pages in site search (#1842)', () => {
     const s = apply(observations(), [
       { type: 'collection.update', collectionId: 'observations', pageSize: 1 } as EditOperation,
       { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'categories', label: 'Waders', termId: 'waders' },
-      { type: 'entry.create', collectionId: 'observations', entryId: 'en_wader', title: 'A dunlin', draft: false, publishedAt: '2026-10-21', terms: { categories: ['waders'] } } as EditOperation,
-      { type: 'entry.create', collectionId: 'observations', entryId: 'en_knot', title: 'A knot', draft: false, publishedAt: '2026-10-19' } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'observations',
+        entryId: 'en_wader',
+        title: 'A dunlin',
+        draft: false,
+        publishedAt: '2026-10-21',
+        terms: { categories: ['waders'] }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'observations',
+        entryId: 'en_knot',
+        title: 'A knot',
+        draft: false,
+        publishedAt: '2026-10-19'
+      } as EditOperation
     ]);
     expect(archivePages(s).map((a) => [a.route, archiveMetadata(s, a).visibility.siteSearch])).toEqual([
       ['/observations/', true],
@@ -912,13 +1191,35 @@ describe('tables and layout words on collection routes (#3442)', () => {
   /** A collection of `kind` with one published entry, and Site search on the home page. */
   const records = (kind: 'structured' | 'posts') =>
     apply(withSearch(), [
-      { type: 'collection.create', collectionId: 'classes', name: 'Classes', ...(kind === 'structured' ? { kind } : {}), pages: { detail: true, archive: true }, route: '/classes/' } as EditOperation,
-      { type: 'entry.create', collectionId: 'classes', entryId: 'en_wheel', title: 'Wheel class', draft: false, publishedAt: '2026-10-20' } as EditOperation
+      {
+        type: 'collection.create',
+        collectionId: 'classes',
+        name: 'Classes',
+        ...(kind === 'structured' ? { kind } : {}),
+        pages: { detail: true, archive: true },
+        route: '/classes/'
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'classes',
+        entryId: 'en_wheel',
+        title: 'Wheel class',
+        draft: false,
+        publishedAt: '2026-10-20'
+      } as EditOperation
     ]);
-  const table = (word: string) => ({ columns: [{ id: 'col_a', label: `${word} heading` }], rows: [{ id: 'row_a', cells: { col_a: `${word} cell` } }] });
+  const table = (word: string) => ({
+    columns: [{ id: 'col_a', label: `${word} heading` }],
+    rows: [{ id: 'row_a', cells: { col_a: `${word} cell` } }]
+  });
   const insert = (s: ProjectState, kind: 'template' | 'archive', word: string) =>
-    apply(s, [{ type: 'node.insert', owner: { kind, id: 'classes' }, componentId: 'data.table', props: { table: table(word) } } as EditOperation]);
-  const textAt = (s: ProjectState, route: string) => buildSearchIndex(s).find((e) => e.route === route)!.text.split('\n');
+    apply(s, [
+      { type: 'node.insert', owner: { kind, id: 'classes' }, componentId: 'data.table', props: { table: table(word) } } as EditOperation
+    ]);
+  const textAt = (s: ProjectState, route: string) =>
+    buildSearchIndex(s)
+      .find((e) => e.route === route)!
+      .text.split('\n');
   const routes = (found: Found) => found.results.map((r) => r.route);
 
   it.each(['structured', 'posts'] as const)('finds the cells of a Data table in the layout of a %s collection', async (kind) => {
@@ -929,7 +1230,11 @@ describe('tables and layout words on collection routes (#3442)', () => {
   });
 
   it('finds the cells of a Data table in an index’s own layout', async () => {
-    const s = insert(apply(records('structured'), [{ type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation]), 'archive', 'Stoneware');
+    const s = insert(
+      apply(records('structured'), [{ type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation]),
+      'archive',
+      'Stoneware'
+    );
     expect(textAt(s, '/classes/')).toEqual(expect.arrayContaining(['Stoneware heading', 'Stoneware cell']));
     const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
     expect(routes(searchPages(await loadPages(), 'Stoneware cell'))).toEqual(['/classes/']);
@@ -937,34 +1242,71 @@ describe('tables and layout words on collection routes (#3442)', () => {
 
   it('reads a table of any size in a layout', () => {
     const s = structuredClone(insert(records('structured'), 'template', 'Porcelain'));
-    const placed = Object.values(s.collections.classes.settings.template.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'data.table') as InstanceNode;
+    const placed = Object.values(s.collections.classes.settings.template.nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'data.table'
+    ) as InstanceNode;
     const columns = Array.from({ length: 12 }, (_, c) => ({ id: `col_${c}`, label: `Column ${c}` }));
-    placed.props.table = { columns, rows: Array.from({ length: 15000 }, (_, r) => ({ id: `row_${r}`, cells: Object.fromEntries(columns.map((c) => [c.id, `Cell ${r}-${c.id}`])) })) };
+    placed.props.table = {
+      columns,
+      rows: Array.from({ length: 15000 }, (_, r) => ({
+        id: `row_${r}`,
+        cells: Object.fromEntries(columns.map((c) => [c.id, `Cell ${r}-${c.id}`]))
+      }))
+    };
     expect(textAt(s, '/classes/wheel-class/')).toContain('Cell 14999-col_11');
   });
 
   it('leaves out a table hidden at every size', () => {
-    let s = insert(insert(apply(records('structured'), [{ type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation]), 'template', 'Porcelain'), 'archive', 'Stoneware');
+    let s = insert(
+      insert(
+        apply(records('structured'), [{ type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation]),
+        'template',
+        'Porcelain'
+      ),
+      'archive',
+      'Stoneware'
+    );
     s = structuredClone(s);
     const settings = s.collections.classes.settings;
     for (const tree of [settings.template, settings.archiveTemplate!])
       for (const n of Object.values(tree.nodes))
-        if (n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'data.table') n.overrides = { root: { base: { hidden: true } } };
+        if (n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'data.table')
+          n.overrides = { root: { base: { hidden: true } } };
     expect(textAt(s, '/classes/wheel-class/').join()).not.toContain('Porcelain');
     expect(textAt(s, '/classes/').join()).not.toContain('Stoneware');
   });
 
   it('never finds a neighbour by a section that shows its title', () => {
     let s = apply(records('structured'), [
-      { type: 'entry.create', collectionId: 'classes', entryId: 'en_glaze', title: 'Glaze mixing', draft: false, publishedAt: '2026-10-21' } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'classes',
+        entryId: 'en_glaze',
+        title: 'Glaze mixing',
+        draft: false,
+        publishedAt: '2026-10-21'
+      } as EditOperation,
       { type: 'entry.update', collectionId: 'classes', entryId: 'en_glaze', searchHidden: true } as EditOperation,
-      { type: 'entry.create', collectionId: 'classes', entryId: 'en_kiln', title: 'Kiln firing', draft: false, publishedAt: '2026-10-19' } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'classes',
+        entryId: 'en_kiln',
+        title: 'Kiln firing',
+        draft: false,
+        publishedAt: '2026-10-19'
+      } as EditOperation,
       { type: 'entry.update', collectionId: 'classes', entryId: 'en_kiln', searchHidden: true } as EditOperation,
-      { type: 'node.insert', owner: { kind: 'template', id: 'classes' }, componentId: 'cta.banner', props: { lead: 'Beside the next class' } } as EditOperation
+      {
+        type: 'node.insert',
+        owner: { kind: 'template', id: 'classes' },
+        componentId: 'cta.banner',
+        props: { lead: 'Beside the next class' }
+      } as EditOperation
     ]);
     s = structuredClone(s);
     for (const n of Object.values(s.collections.classes.settings.template.nodes))
-      if (n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'cta.banner') Object.assign(n.props, { eyebrow: { $entry: 'prevEntry.title' }, heading: { $entry: 'nextEntry.title' } });
+      if (n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'cta.banner')
+        Object.assign(n.props, { eyebrow: { $entry: 'prevEntry.title' }, heading: { $entry: 'nextEntry.title' } });
     const text = textAt(s, '/classes/wheel-class/');
     expect(text).toContain('Beside the next class');
     expect(text.join()).not.toContain('Kiln firing');
@@ -974,7 +1316,12 @@ describe('tables and layout words on collection routes (#3442)', () => {
   it('leaves the posts a section of an index’s layout lists to their own results', () => {
     const s = apply(records('posts'), [
       { type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation,
-      { type: 'node.insert', owner: { kind: 'archive', id: 'classes' }, componentId: 'blog.posts', props: { heading: 'From the studio' } } as EditOperation
+      {
+        type: 'node.insert',
+        owner: { kind: 'archive', id: 'classes' },
+        componentId: 'blog.posts',
+        props: { heading: 'From the studio' }
+      } as EditOperation
     ]);
     const text = textAt(s, '/classes/');
     expect(text).toContain('From the studio');
@@ -985,10 +1332,25 @@ describe('tables and layout words on collection routes (#3442)', () => {
   it('leaves the rows a price list on an index’s layout reads from its collection to their own results', () => {
     let s = apply(records('structured'), [
       { type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation,
-      { type: 'node.insert', owner: { kind: 'archive', id: 'classes' }, componentId: 'pricing.menu', props: { heading: 'Our fees' } } as EditOperation
+      {
+        type: 'node.insert',
+        owner: { kind: 'archive', id: 'classes' },
+        componentId: 'pricing.menu',
+        props: { heading: 'Our fees' }
+      } as EditOperation
     ]);
-    const menu = Object.values(s.collections.classes.settings.archiveTemplate!.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'pricing.menu')!;
-    s = apply(s, [{ type: 'instance.setListSource', owner: { kind: 'archive', id: 'classes' }, nodeId: menu.id, prop: 'items', source: { query: { collectionId: 'classes' }, fields: { name: 'title' } } } as EditOperation]);
+    const menu = Object.values(s.collections.classes.settings.archiveTemplate!.nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'pricing.menu'
+    )!;
+    s = apply(s, [
+      {
+        type: 'instance.setListSource',
+        owner: { kind: 'archive', id: 'classes' },
+        nodeId: menu.id,
+        prop: 'items',
+        source: { query: { collectionId: 'classes' }, fields: { name: 'title' } }
+      } as EditOperation
+    ]);
     const text = textAt(s, '/classes/');
     expect(text).toContain('Our fees');
     expect(text.join()).not.toContain('Wheel class');

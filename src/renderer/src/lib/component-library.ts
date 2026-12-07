@@ -43,7 +43,9 @@ export interface ComponentUsage {
 /** Where a component the project has is used: its placements, or the code that needs it when it has none. */
 export function usageOf(st: ProjectState, definitionId: string, places = placesOf(st, definitionId)): ComponentUsage {
   const count = places.reduce((n, p) => n + p.nodeIds.length, 0);
-  const named = places.map((p) => (p.owner.kind === 'shell' ? `Shared ${p.label.toLowerCase()}` : p.owner.kind === 'component' ? `In ${p.label}` : p.label));
+  const named = places.map((p) =>
+    p.owner.kind === 'shell' ? `Shared ${p.label.toLowerCase()}` : p.owner.kind === 'component' ? `In ${p.label}` : p.label
+  );
   // The row's version is short and never cut mid-list: "Footer", "Home +1".
   const brief = places.map((p, i) => (p.owner.kind === 'shell' ? p.label : named[i]));
   const where = brief.length > 1 ? `${brief[0]} +${brief.length - 1}` : (brief[0] ?? '');
@@ -105,7 +107,8 @@ export interface LibraryInput {
   sources?: readonly LibrarySource[];
 }
 
-const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+const byName = (a: { name: string }, b: { name: string }) =>
+  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
 /** Which group a definition the project has belongs to. */
 export function sourceOf(def: ComponentDefinition): InstalledEntry['source'] {
@@ -117,7 +120,10 @@ export function sourceOf(def: ComponentDefinition): InstalledEntry['source'] {
  * What placesOf finds of each definition in one state, and the usage and reach worked out from it, each only once
  * asked for: Insert asks again on every keystroke, and a caller that only lists names never walks the trees.
  */
-const placed = new WeakMap<ProjectState, Map<string, { places: ReturnType<typeof placesOf>; usage?: ComponentUsage; reach?: ReturnType<typeof reachOf> }>>();
+const placed = new WeakMap<
+  ProjectState,
+  Map<string, { places: ReturnType<typeof placesOf>; usage?: ComponentUsage; reach?: ReturnType<typeof reachOf> }>
+>();
 function placementsOf(st: ProjectState, id: string) {
   let known = placed.get(st);
   if (!known) placed.set(st, (known = new Map()));
@@ -129,7 +135,13 @@ function placementsOf(st: ProjectState, id: string) {
 function installed(st: ProjectState, def: ComponentDefinition, updates: ThemeUpdates | undefined): InstalledEntry {
   const kept = def.owner === 'theme' ? updates?.kept.find((k) => k.id === def.id) : undefined;
   const update: ComponentUpdate | undefined =
-    def.owner !== 'theme' || !updates ? undefined : updates.available.some((u) => u.id === def.id) ? { status: 'available' } : kept ? { status: 'kept', reason: kept.reason } : { status: 'current' };
+    def.owner !== 'theme' || !updates
+      ? undefined
+      : updates.available.some((u) => u.id === def.id)
+        ? { status: 'available' }
+        : kept
+          ? { status: 'kept', reason: kept.reason }
+          : { status: 'current' };
   return {
     key: `def:${def.id}`,
     source: sourceOf(def),
@@ -161,13 +173,34 @@ export function componentLibrary(st: ProjectState, input: LibraryInput = {}): Li
   const defs = Object.values(st.components)
     .filter((d) => want.has(sourceOf(d)))
     .sort(byName);
-  const out: LibraryEntry[] = (['own', 'shell', 'theme'] as const).flatMap((source) => defs.filter((d) => sourceOf(d) === source).map((d) => installed(st, d, input.updates)));
+  const out: LibraryEntry[] = (['own', 'shell', 'theme'] as const).flatMap((source) =>
+    defs.filter((d) => sourceOf(d) === source).map((d) => installed(st, d, input.updates))
+  );
   // The site's own theme only: one that isn't installed here (the project opens read-only) has no catalogue to offer.
   if (want.has('catalog'))
-    for (const def of (findTheme(st.site.themeId)?.components ?? []).filter((c) => c.category !== 'shell' && !Object.hasOwn(st.components, c.id)).sort(byName))
-      out.push({ key: `theme:${def.id}`, source: 'catalog', name: def.name, description: def.description ?? '', kind: def.kind, def, lineage: {} });
+    for (const def of (findTheme(st.site.themeId)?.components ?? [])
+      .filter((c) => c.category !== 'shell' && !Object.hasOwn(st.components, c.id))
+      .sort(byName))
+      out.push({
+        key: `theme:${def.id}`,
+        source: 'catalog',
+        name: def.name,
+        description: def.description ?? '',
+        kind: def.kind,
+        def,
+        lineage: {}
+      });
   if (want.has('saved'))
-    for (const saved of input.saved ?? []) out.push({ key: `saved:${saved.id}`, source: 'saved', name: saved.name, description: saved.description ?? '', kind: saved.kind, saved, lineage: saved.lineage ?? {} });
+    for (const saved of input.saved ?? [])
+      out.push({
+        key: `saved:${saved.id}`,
+        source: 'saved',
+        name: saved.name,
+        description: saved.description ?? '',
+        kind: saved.kind,
+        saved,
+        lineage: saved.lineage ?? {}
+      });
   return out;
 }
 
@@ -180,7 +213,12 @@ export interface LibraryFilter {
 }
 
 export function filterLibrary<E extends LibraryEntry>(entries: readonly E[], f: LibraryFilter): E[] {
-  return entries.filter((e) => (!f.sources || f.sources.includes(e.source)) && (!f.kinds || f.kinds.includes(e.kind)) && (!f.usage || f.usage.includes('usage' in e ? e.usage.status : 'unused')));
+  return entries.filter(
+    (e) =>
+      (!f.sources || f.sources.includes(e.source)) &&
+      (!f.kinds || f.kinds.includes(e.kind)) &&
+      (!f.usage || f.usage.includes('usage' in e ? e.usage.status : 'unused'))
+  );
 }
 
 /** A row of the library as a list shows it: an entry, and whether it sits one step in, under the one it was copied from. */
@@ -197,11 +235,17 @@ export interface LibraryRow<E extends LibraryEntry = LibraryEntry> {
  * can be further back than the one its lineage names, when that one is not listed.
  */
 export function forkFamilies<E extends LibraryEntry>(entries: readonly E[], st: ProjectState): LibraryRow<E>[] {
-  const listed = new Map(entries.filter((e) => e.source !== 'catalog' && e.source !== 'saved').map((e) => [(e as InstalledEntry).def.id, e]));
+  const listed = new Map(
+    entries.filter((e) => e.source !== 'catalog' && e.source !== 'saved').map((e) => [(e as InstalledEntry).def.id, e])
+  );
   const parentOf = (e: E) => {
     if (e.source === 'catalog' || e.source === 'saved') return undefined;
     const seen = new Set<string>();
-    for (let f = (e as InstalledEntry).def.provenance?.forkedFrom; f && !seen.has(f); f = Object.hasOwn(st.components, f) ? st.components[f].provenance?.forkedFrom : undefined) {
+    for (
+      let f = (e as InstalledEntry).def.provenance?.forkedFrom;
+      f && !seen.has(f);
+      f = Object.hasOwn(st.components, f) ? st.components[f].provenance?.forkedFrom : undefined
+    ) {
       if (listed.get(f)?.source === e.source) return f;
       seen.add(f);
     }

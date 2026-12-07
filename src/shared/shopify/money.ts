@@ -70,7 +70,13 @@ export function addMoney(...amounts: MoneyV2[]): MoneyV2 {
   if (!amounts.length) throw new RangeError('No amounts to add');
   for (const m of amounts) sameCurrency(amounts[0], m);
   const scale = scaleOf(...amounts.map((m) => m.amount));
-  return { amount: decimal(amounts.reduce((sum, m) => sum + units(m.amount, scale), 0n), scale), currencyCode: amounts[0].currencyCode };
+  return {
+    amount: decimal(
+      amounts.reduce((sum, m) => sum + units(m.amount, scale), 0n),
+      scale
+    ),
+    currencyCode: amounts[0].currencyCode
+  };
 }
 
 /** An amount times a whole quantity, exactly (a line's price for its quantity, when Shopify has not given its cost). */

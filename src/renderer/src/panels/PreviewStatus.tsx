@@ -58,7 +58,23 @@ export function openLayers() {
  * a stopped preview and a stopped editor read as the same kind of event. It is a labelled group, not a live region:
  * the status bar and the canvas say each change once, in their own always-present announcers.
  */
-export function StatusCard({ mark, title, children, detail, help, actions, testId }: { mark: ReactNode; title: string; children: ReactNode; detail?: ReactNode; help?: ReactNode; actions?: ReactNode; testId?: string }) {
+export function StatusCard({
+  mark,
+  title,
+  children,
+  detail,
+  help,
+  actions,
+  testId
+}: {
+  mark: ReactNode;
+  title: string;
+  children: ReactNode;
+  detail?: ReactNode;
+  help?: ReactNode;
+  actions?: ReactNode;
+  testId?: string;
+}) {
   const id = useId();
   return (
     <section className="status-card" aria-labelledby={`${id}-title`} data-testid={testId}>
@@ -165,14 +181,22 @@ function Stopped({ message, detail }: { message: string; detail?: string }) {
           {/* Always there, so a screen reader hears it when it fills; said where the person is looking. The report
               itself sits after it, outside, so only the sentence is read out. */}
           <div className="status-card-note" role="status">
-            {fallback?.kind === 'copy' && <p>The details couldn’t be copied automatically. They’re selected below: press {/Mac/.test(navigator.platform) ? '⌘C' : 'Ctrl+C'} to copy them.</p>}
+            {fallback?.kind === 'copy' && (
+              <p>
+                The details couldn’t be copied automatically. They’re selected below: press{' '}
+                {/Mac/.test(navigator.platform) ? '⌘C' : 'Ctrl+C'} to copy them.
+              </p>
+            )}
             {fallback?.kind === 'report' && (
               <p>
-                The report page couldn’t be opened. You can report the problem at <span className="status-card-path">{REPORT_URL.replace(/^https:\/\//, '')}</span>
+                The report page couldn’t be opened. You can report the problem at{' '}
+                <span className="status-card-path">{REPORT_URL.replace(/^https:\/\//, '')}</span>
               </p>
             )}
           </div>
-          {fallback?.kind === 'copy' && <textarea ref={report} className="status-card-report" readOnly aria-label="Details to copy" value={fallback.text} />}
+          {fallback?.kind === 'copy' && (
+            <textarea ref={report} className="status-card-report" readOnly aria-label="Details to copy" value={fallback.text} />
+          )}
         </>
       }
       help={<StoppedHelp title={title} detail={text} onFallback={setFallback} />}
@@ -219,7 +243,8 @@ export function useSlowWait(runtime: RuntimeState): boolean {
   // One that takes over from a start no process spoke for yet is the same wait.
   const attempt = runtime.state === 'starting' ? runtime.attempt : undefined;
   const timed = useRef<{ attempt?: number; wait: number }>({ wait: 0 });
-  if (attempt !== undefined && attempt !== timed.current.attempt) timed.current = { attempt, wait: timed.current.attempt === undefined ? timed.current.wait : timed.current.wait + 1 };
+  if (attempt !== undefined && attempt !== timed.current.attempt)
+    timed.current = { attempt, wait: timed.current.attempt === undefined ? timed.current.wait : timed.current.wait + 1 };
   const waiting = kind && `${kind}:${timed.current.wait}`;
   const [slowFor, setSlowFor] = useState<typeof waiting>(null);
   useEffect(() => {
@@ -280,7 +305,15 @@ function StartSteps({ steps }: { steps: PreviewStartMark[] }) {
 /** On its way: setting up the tools, then starting. A wait that runs past what it usually takes says so, once. While a
  *  project's first page is outlined on the canvas (Canvas), a start that has not run long shows nothing of its own. A
  *  start its process speaks for lists its steps, and once it runs long can be restarted at once (#3264). */
-function Waiting({ runtime, slow, outlined }: { runtime: Extract<RuntimeState, { state: 'preparing' | 'starting' }>; slow: boolean; outlined: boolean }) {
+function Waiting({
+  runtime,
+  slow,
+  outlined
+}: {
+  runtime: Extract<RuntimeState, { state: 'preparing' | 'starting' }>;
+  slow: boolean;
+  outlined: boolean;
+}) {
   const preparing = runtime.state === 'preparing';
   const safe = useSafeLine();
   const later = 'This is taking longer than usual.';
@@ -292,7 +325,7 @@ function Waiting({ runtime, slow, outlined }: { runtime: Extract<RuntimeState, {
   const attempt = runtime.state === 'starting' ? runtime.attempt : undefined;
   const steps = runtime.state === 'starting' && runtime.steps?.length ? runtime.steps : null;
   return (
-      <StatusCard
+    <StatusCard
       testId={preparing ? 'preview-preparing' : 'preview-starting'}
       mark={<Working />}
       title={copying ? 'Preparing the preview' : preparing ? 'Setting up website tools' : 'Starting preview'}
@@ -315,7 +348,7 @@ function Waiting({ runtime, slow, outlined }: { runtime: Extract<RuntimeState, {
       {preparing && slow && <p>{later}</p>}
       {steps && <StartSteps steps={steps} />}
       {slow && <p className="status-card-safe">{safe}</p>}
-      </StatusCard>
+    </StatusCard>
   );
 }
 
@@ -331,7 +364,9 @@ export function PreviewStatus({ runtime, slow, outlined = false }: { runtime: Ru
       {/* Mounted with the status whatever it shows (the outline, a card, nothing yet), so a wait running long is
           announced when it does, from a preview not started yet, a start, or setting up the tools. */}
       <p className="sr-only" role="status">
-        {slow && (preparing || runtime.state === 'starting') ? `${copying ? 'Preparing the preview' : preparing ? 'Setting up website tools' : 'Starting the preview'} is taking longer than usual.` : ''}
+        {slow && (preparing || runtime.state === 'starting')
+          ? `${copying ? 'Preparing the preview' : preparing ? 'Setting up website tools' : 'Starting the preview'} is taking longer than usual.`
+          : ''}
       </p>
     </>
   );

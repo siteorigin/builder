@@ -33,7 +33,15 @@ function everything(): ProjectState {
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring', publishedAt: '2026-03-02', draft: false },
     { type: 'collection.create', collectionId: 'team', name: 'Team' },
-    { type: 'source.upsert', sourceId: 'crew', name: 'Crew API', adapter: 'rest', collectionId: 'team', config: { url: 'http://127.0.0.1:1/v1/crew', itemsPath: 'data' }, mapping: { externalId: 'id', title: 'name' } }
+    {
+      type: 'source.upsert',
+      sourceId: 'crew',
+      name: 'Crew API',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: 'http://127.0.0.1:1/v1/crew', itemsPath: 'data' },
+      mapping: { externalId: 'id', title: 'name' }
+    }
   ] as EditOperation[]).state;
 }
 
@@ -67,7 +75,8 @@ function tree(dir: string): Record<string, string> {
   return out;
 }
 
-const refusal = (path: string, found: number) => `${path} is in format ${found}, from ${found > SCHEMA_VERSION ? 'a newer' : 'an older'} version of SiteOrigin Builder. This version reads only format ${SCHEMA_VERSION}.`;
+const refusal = (path: string, found: number) =>
+  `${path} is in format ${found}, from ${found > SCHEMA_VERSION ? 'a newer' : 'an older'} version of SiteOrigin Builder. This version reads only format ${SCHEMA_VERSION}.`;
 /** Store `body` where the app keeps versions, and name it. */
 function blob(dir: string, body: string): string {
   const hash = sha(body);
@@ -76,7 +85,11 @@ function blob(dir: string, body: string): string {
   return hash;
 }
 /** A journal write putting `body` in place of what `rel` holds now. */
-const journalWrite = (dir: string, rel: string, body: string) => ({ path: rel, blob: blob(dir, body), before: sha(readFileSync(join(dir, rel), 'utf8')) });
+const journalWrite = (dir: string, rel: string, body: string) => ({
+  path: rel,
+  blob: blob(dir, body),
+  before: sha(readFileSync(join(dir, rel), 'utf8'))
+});
 const noRunner = (() => {
   throw new Error('No source is read.');
 }) as never;
@@ -84,17 +97,40 @@ const noRunner = (() => {
 function pendingSync(dir: string, rel: string, data: string) {
   mkdirSync(join(dir, PENDING_DIR), { recursive: true });
   writeFileSync(join(dir, PENDING_DIR, '0'), data);
-  writeFileSync(join(dir, PENDING_DIR, 'plan.json'), JSON.stringify([{ rel, staged: '0', sha: createHash('sha256').update(data).digest('hex') }]));
+  writeFileSync(
+    join(dir, PENDING_DIR, 'plan.json'),
+    JSON.stringify([{ rel, staged: '0', sha: createHash('sha256').update(data).digest('hex') }])
+  );
 }
 const HOME = (dir: string) => `siteorigin/pages/${read(dir, 'siteorigin/site.json').homePageId}.json`;
 
 describe('a project of another document format', () => {
   it('is refused for any one of its documents, older or newer, with nothing written', async () => {
     const dir = await project();
-    const stored = Object.keys(tree(dir)).filter((p) => p === 'siteorigin.project.json' || (p.startsWith('siteorigin/') && p.endsWith('.json') && p !== 'siteorigin/generated-manifest.json'));
+    const stored = Object.keys(tree(dir)).filter(
+      (p) =>
+        p === 'siteorigin.project.json' ||
+        (p.startsWith('siteorigin/') && p.endsWith('.json') && p !== 'siteorigin/generated-manifest.json')
+    );
     // Every kind there is: the manifest, the five site documents, pages, components, collections, entries, sources.
-    for (const kind of ['siteorigin.project.json', 'siteorigin/site.json', 'siteorigin/tokens.json', 'siteorigin/assets.json', 'siteorigin/theme-lock.json', 'siteorigin/brief.json', 'siteorigin/tasks.json', 'siteorigin/collections/posts/collection.json', 'siteorigin/collections/posts/entries/en_spring.json', 'siteorigin/sources/crew/source.json']) expect(stored, kind).toContain(kind);
-    const samples = [...stored.filter((p) => !p.startsWith('siteorigin/pages/') && !p.startsWith('siteorigin/components/')), HOME(dir), stored.find((p) => p.startsWith('siteorigin/components/'))!];
+    for (const kind of [
+      'siteorigin.project.json',
+      'siteorigin/site.json',
+      'siteorigin/tokens.json',
+      'siteorigin/assets.json',
+      'siteorigin/theme-lock.json',
+      'siteorigin/brief.json',
+      'siteorigin/tasks.json',
+      'siteorigin/collections/posts/collection.json',
+      'siteorigin/collections/posts/entries/en_spring.json',
+      'siteorigin/sources/crew/source.json'
+    ])
+      expect(stored, kind).toContain(kind);
+    const samples = [
+      ...stored.filter((p) => !p.startsWith('siteorigin/pages/') && !p.startsWith('siteorigin/components/')),
+      HOME(dir),
+      stored.find((p) => p.startsWith('siteorigin/components/'))!
+    ];
     for (const [i, rel] of samples.entries()) {
       const original = readFileSync(join(dir, rel), 'utf8');
       const found = i % 2 ? SCHEMA_VERSION + 1 : SCHEMA_VERSION - 1;
@@ -104,7 +140,9 @@ describe('a project of another document format', () => {
       const before = tree(dir);
       await expect(ProjectSession.open(dir, 'app'), rel).rejects.toThrow(refusal(rel, found));
       // Not even for inspection, and not by the plain read.
-      await expect(ProjectSession.openReadOnly(dir, { reason: 'Locked elsewhere.', canUnlock: true }), rel).rejects.toThrow(refusal(rel, found));
+      await expect(ProjectSession.openReadOnly(dir, { reason: 'Locked elsewhere.', canUnlock: true }), rel).rejects.toThrow(
+        refusal(rel, found)
+      );
       await expect(readState(dir), rel).rejects.toThrow(refusal(rel, found));
       expect(tree(dir), rel).toEqual(before);
       writeFileSync(join(dir, rel), original);
@@ -162,7 +200,11 @@ describe('a project of another document format', () => {
   it('leaves a save another app left after the first look, and writes none of it', async () => {
     const dir = await project();
     const site = readFileSync(join(dir, 'siteorigin/site.json'), 'utf8');
-    const journal = { schemaVersion: SCHEMA_VERSION - 1, writes: [journalWrite(dir, 'siteorigin/site.json', toJson({ ...JSON.parse(site), name: 'Replayed' }))], deletes: [] };
+    const journal = {
+      schemaVersion: SCHEMA_VERSION - 1,
+      writes: [journalWrite(dir, 'siteorigin/site.json', toJson({ ...JSON.parse(site), name: 'Replayed' }))],
+      deletes: []
+    };
     const proto = ProjectSession.prototype as unknown as { recoverJournal: () => Promise<void> };
     const recover = proto.recoverJournal;
     vi.spyOn(proto, 'recoverJournal').mockImplementation(async function (this: ProjectSession) {
@@ -179,9 +221,14 @@ describe('a project of another document format', () => {
     const rel = HOME(dir);
     const [site, page] = ['siteorigin/site.json', rel].map((p) => readFileSync(join(dir, p), 'utf8'));
     mkdirSync(join(dir, '.siteorigin'), { recursive: true });
-    const writes = [journalWrite(dir, 'siteorigin/site.json', toJson({ ...JSON.parse(site), name: 'Replayed' })), journalWrite(dir, rel, toJson({ ...JSON.parse(page), schemaVersion: SCHEMA_VERSION - 1 }))];
+    const writes = [
+      journalWrite(dir, 'siteorigin/site.json', toJson({ ...JSON.parse(site), name: 'Replayed' })),
+      journalWrite(dir, rel, toJson({ ...JSON.parse(page), schemaVersion: SCHEMA_VERSION - 1 }))
+    ];
     write(dir, '.siteorigin/journal.json', { schemaVersion: SCHEMA_VERSION, writes, deletes: [] });
-    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(new RegExp(`unfinished save of ${rel} is in format ${SCHEMA_VERSION - 1}`));
+    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(
+      new RegExp(`unfinished save of ${rel} is in format ${SCHEMA_VERSION - 1}`)
+    );
     expect(['siteorigin/site.json', rel].map((p) => readFileSync(join(dir, p), 'utf8'))).toEqual([site, page]);
     expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(true);
   });
@@ -195,7 +242,12 @@ describe('a project of another document format', () => {
     const history = readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8');
     const site = read(dir, 'siteorigin/site.json');
     const writes = [journalWrite(dir, 'siteorigin/site.json', toJson({ ...site, name: 'Replayed' }))];
-    write(dir, '.siteorigin/journal.json', { schemaVersion: SCHEMA_VERSION, writes, deletes: [], history: { schemaVersion: SCHEMA_VERSION - 1, entries: [], cursor: 0 } });
+    write(dir, '.siteorigin/journal.json', {
+      schemaVersion: SCHEMA_VERSION,
+      writes,
+      deletes: [],
+      history: { schemaVersion: SCHEMA_VERSION - 1, entries: [], cursor: 0 }
+    });
     const s = await session(dir, 'again');
     expect(s.state.site.name).toBe('Replayed');
     expect(JSON.parse(readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8')).entries).toEqual(JSON.parse(history).entries);
@@ -239,7 +291,9 @@ describe('a project of another document format', () => {
     write(dir, '.siteorigin/sessions/active-run.json', { id: 'run1', paths: { [rel]: { before: blob, after: null, written: [null] } } });
     rmSync(join(dir, rel));
     const before = tree(dir);
-    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(new RegExp(`unfinished AI change to ${rel} is in format ${SCHEMA_VERSION - 1}`));
+    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(
+      new RegExp(`unfinished AI change to ${rel} is in format ${SCHEMA_VERSION - 1}`)
+    );
     expect(existsSync(join(dir, rel))).toBe(false);
     expect(tree(dir)).toEqual(before);
   });
@@ -257,7 +311,9 @@ describe('a project of another document format', () => {
       rmSync(join(dir, rel));
       return recover.call(this);
     });
-    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(new RegExp(`unfinished AI change to ${rel} is in format ${SCHEMA_VERSION - 1}`));
+    await expect(ProjectSession.open(dir, 'app')).rejects.toThrow(
+      new RegExp(`unfinished AI change to ${rel} is in format ${SCHEMA_VERSION - 1}`)
+    );
     expect(existsSync(join(dir, rel))).toBe(false);
   });
 
@@ -297,7 +353,9 @@ describe('a project of another document format', () => {
     const rel = 'siteorigin/collections/posts/entries/en_spring.json';
     pendingSync(dir, rel, toJson({ ...read(dir, rel), schemaVersion: SCHEMA_VERSION - 1 }));
     const before = tree(dir);
-    await expect(syncProject(dir, { env: {}, runner: noRunner })).rejects.toThrow(new RegExp(`${rel} of a sync that was cut short is in format ${SCHEMA_VERSION - 1}`));
+    await expect(syncProject(dir, { env: {}, runner: noRunner })).rejects.toThrow(
+      new RegExp(`${rel} of a sync that was cut short is in format ${SCHEMA_VERSION - 1}`)
+    );
     expect(tree(dir)).toEqual(before);
   });
 });

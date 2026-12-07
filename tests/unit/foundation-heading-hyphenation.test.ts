@@ -37,7 +37,9 @@ describe.each(RELEASES)('%s', (file) => {
   it('turns automatic hyphenation off on headings in WebKit, after the rule that asks for it (issue #1844)', () => {
     const css = baseCss(file);
     const rule = css.search(/(^|\n)h1, h2, h3, h4, h5, h6 \{[^}]*hyphens: auto;/);
-    const webkitOnly = css.search(/@supports \(-webkit-hyphenate-limit-before: 5\) \{\s*h1, h2, h3, h4, h5, h6 \{ -webkit-hyphens: manual; hyphens: manual; \}/);
+    const webkitOnly = css.search(
+      /@supports \(-webkit-hyphenate-limit-before: 5\) \{\s*h1, h2, h3, h4, h5, h6 \{ -webkit-hyphens: manual; hyphens: manual; \}/
+    );
     expect(rule).toBeGreaterThanOrEqual(0);
     expect(webkitOnly).toBeGreaterThan(rule);
   });
@@ -65,7 +67,7 @@ describe.skipIf(!browserInstalled)('a long German heading word in a narrow colum
         body { margin: 0; font-family: Arial, sans-serif; }
         h1 { box-sizing: border-box; width: ${width}px; margin: 0 16px; font-size: 44px; line-height: 1.1; font-weight: 700; }
         ${extra}
-      </style></head><body><h1>${word} für das Mündungsgebiet.</h1></body></html>`,
+      </style></head><body><h1>${word} für das Mündungsgebiet.</h1></body></html>`
     );
     // A script string: the test files are type-checked without the DOM library.
     return page.evaluate<Layout>(`((word) => {
@@ -159,7 +161,7 @@ describe.skipIf(!webkitInstalled)('a long German heading word in a column narrow
         body { margin: 0; font-family: Georgia, 'Times New Roman', serif; }
         h1 { box-sizing: border-box; width: 160px; margin: 0 16px; font-size: 72px; line-height: 1.1; }
         ${extra}
-      </style></head><body><h1>${word} und Abendkasse</h1></body></html>`,
+      </style></head><body><h1>${word} und Abendkasse</h1></body></html>`
     );
     return page.evaluate<Layout>(`(() => {
       const h1 = document.querySelector('h1');

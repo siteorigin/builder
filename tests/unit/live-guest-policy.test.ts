@@ -15,12 +15,19 @@ import { LIVE_GUEST_HEADER, liveGuestPlugin } from '../../src/runtime/policy';
 
 type Bypass = (this: unknown, req: unknown, res: unknown, opts: unknown) => unknown;
 type Rule = { target?: string; changeOrigin?: boolean; bypass?: Bypass; configure?: (proxy: unknown, opts: Rule) => void };
-type Middleware = (req: { headers: Record<string, string>; url?: string }, res: { statusCode: number; setHeader(n: string, v: string): unknown; end(b?: string): unknown }, next: () => void) => void;
+type Middleware = (
+  req: { headers: Record<string, string>; url?: string },
+  res: { statusCode: number; setHeader(n: string, v: string): unknown; end(b?: string): unknown },
+  next: () => void
+) => void;
 
 /** The plugin applied to a server with these rules: the rules as Vite then reads them, and the middleware it adds. */
 function applied(proxy?: Record<string, string | Rule | undefined>) {
   const uses: Middleware[] = [];
-  liveGuestPlugin().configureServer({ config: { server: { proxy: proxy as never } }, middlewares: { use: (fn) => uses.push(fn as never) } });
+  liveGuestPlugin().configureServer({
+    config: { server: { proxy: proxy as never } },
+    middlewares: { use: (fn) => uses.push(fn as never) }
+  });
   return { rules: (proxy ?? {}) as Record<string, Rule | undefined>, uses };
 }
 const req = (guest: boolean, url = '/api/x') => ({ url, headers: guest ? { [LIVE_GUEST_HEADER]: '1' } : ({} as Record<string, string>) });
@@ -69,7 +76,9 @@ describe('the live guest guard on each proxy rule', () => {
   });
 
   it('guards a bypass a rule’s own configure sets, and stops a guest’s request about to be sent on', async () => {
-    const { rules } = applied({ '/api': { target: 'http://localhost:3000', configure: (_proxy, opts) => void (opts.bypass = () => undefined) } });
+    const { rules } = applied({
+      '/api': { target: 'http://localhost:3000', configure: (_proxy, opts) => void (opts.bypass = () => undefined) }
+    });
     const listeners: Array<(proxyReq: { destroy(): void }, r: unknown) => void> = [];
     const opts = { ...rules['/api']! };
     rules['/api']!.configure!({ on: (_e: string, fn: never) => listeners.push(fn) }, opts);
@@ -102,7 +111,10 @@ describe('the response a guest is sent in place of one holding the host’s sock
   /** A guest's (or the editor's) request through the plugin, answered with these arguments to `end`. */
   function answer(guest: boolean, type: string, args: unknown[], opts: { length?: boolean; sent?: boolean } = {}): Sent {
     const uses: Middleware[] = [];
-    liveGuestPlugin().configureServer({ config: { webSocketToken: token, server: {} }, middlewares: { use: (fn: Middleware) => uses.push(fn) } } as never);
+    liveGuestPlugin().configureServer({
+      config: { webSocketToken: token, server: {} },
+      middlewares: { use: (fn: Middleware) => uses.push(fn) }
+    } as never);
     const headers: Record<string, unknown> = { 'content-type': type, etag: 'W/"host"' };
     if (opts.length) headers['content-length'] = '999';
     const sent: Sent = { args: [], headers };
@@ -121,7 +133,9 @@ describe('the response a guest is sent in place of one holding the host’s sock
   const text = (sent: Sent) => Buffer.from(sent.args[0] as Buffer).toString('utf8');
 
   it('strips the token and its source map from a script, and gives it a socket that tries nothing', () => {
-    const sent = answer(true, 'application/ecmascript', [`const wsToken = "${token}"; // é\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(token).toString('base64')}`]);
+    const sent = answer(true, 'application/ecmascript', [
+      `const wsToken = "${token}"; // é\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(token).toString('base64')}`
+    ]);
     expect(text(sent)).not.toContain(token);
     expect(text(sent)).not.toContain('sourceMappingURL');
     expect(text(sent).split('\n', 1)[0]).toMatch(/^const WebSocket = class \{.*\bOPEN = 1;.*\breadyState = 1;/);
@@ -197,7 +211,11 @@ describe('a real preview server with proxy rules', () => {
       },
       plugins: [
         // The project's own middleware, rewriting a local address into a proxied one before Vite forwards it.
-        { name: 'rewrites', configureServer: (server) => void server.middlewares.use((r, _res, next) => ((r.url = r.url === '/shortcut' ? '/api/secret' : r.url), next())) },
+        {
+          name: 'rewrites',
+          configureServer: (server) =>
+            void server.middlewares.use((r, _res, next) => ((r.url = r.url === '/shortcut' ? '/api/secret' : r.url), next()))
+        },
         liveGuestPlugin()
       ]
     });

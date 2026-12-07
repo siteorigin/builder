@@ -27,7 +27,8 @@ export function nodeServerLayoutProblem(build: StagedServerBuild): string | null
   if (stray !== undefined) return `${stray} is a file for visitors outside ${NODE_SERVER_SERVED_DIRS.join('/ and ')}/`;
   const exposed = [...server.files, ...config.files].find((f) => NODE_SERVER_SERVED_DIRS.includes(top(f)));
   if (exposed !== undefined) return `${exposed} is server code where visitors are served files`;
-  if (server.entries.length !== 1 || webServerStartupFile(server.entries[0]) === null || !server.files.includes(server.entries[0])) return 'it doesn’t name the one file that starts it';
+  if (server.entries.length !== 1 || webServerStartupFile(server.entries[0]) === null || !server.files.includes(server.entries[0]))
+    return 'it doesn’t name the one file that starts it';
   if (!config.files.includes('package.json')) return 'it has no package.json';
   return null;
 }

@@ -22,13 +22,25 @@ const isReviewState = (v: unknown): v is TranslationReviewState => v === 'pendin
 export function reviewRecords(page: Pick<PageDoc, 'translationReview'>): Record<string, TranslationReviewState> {
   const raw: unknown = page.translationReview;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((e): e is [string, TranslationReviewState] => isReviewState(e[1])));
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).filter((e): e is [string, TranslationReviewState] => isReviewState(e[1]))
+  );
 }
 
 /** Whether `otherId` is another version of `page`: another page of the project in the same translation group. */
-export function isTranslationOf(state: Pick<ProjectState, 'pages'>, page: Pick<PageDoc, 'id' | 'translationGroup'>, otherId: string): boolean {
+export function isTranslationOf(
+  state: Pick<ProjectState, 'pages'>,
+  page: Pick<PageDoc, 'id' | 'translationGroup'>,
+  otherId: string
+): boolean {
   const group = translationGroup(page);
-  return !!group && otherId !== page.id && Object.hasOwn(state.pages, otherId) && !!state.pages[otherId] && translationGroup(state.pages[otherId]) === group;
+  return (
+    !!group &&
+    otherId !== page.id &&
+    Object.hasOwn(state.pages, otherId) &&
+    !!state.pages[otherId] &&
+    translationGroup(state.pages[otherId]) === group
+  );
 }
 
 /**

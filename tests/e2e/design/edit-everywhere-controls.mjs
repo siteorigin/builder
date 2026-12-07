@@ -51,7 +51,11 @@ async function shot(state, texts, { themes = THEMES, clip, keepFocus = false } =
     if (!keepFocus) await win.mouse.move(2, 2);
     await pause(350);
     for (const text of [].concat(texts)) {
-      const visible = await inspector.getByText(text, { exact: false }).first().isVisible().catch(() => false);
+      const visible = await inspector
+        .getByText(text, { exact: false })
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${text}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -94,7 +98,10 @@ const apply = (operations, label) =>
 /** Open a section (scrolling it into view) by its ID. */
 const openSection = async (id) => {
   for (let i = 0; i < 2; i++) {
-    await win.evaluate((sid) => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: sid, scroll: false } })), id);
+    await win.evaluate(
+      (sid) => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: sid, scroll: false } })),
+      id
+    );
     await pause(300);
   }
 };
@@ -102,7 +109,10 @@ const scrollTop = () => win.evaluate(() => document.querySelector('#dock-panel-i
 
 // ---- A project with a populated component placed twice ----
 const sites = join(WORK, 'sites');
-const res = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+const res = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'blank', sampleImages: false }),
+  sites
+);
 if (!res.ok) throw new Error(`project creation failed: ${res.message}`);
 await win.waitForSelector('.editor');
 const frame = win.frameLocator('.frame-box iframe');
@@ -132,23 +142,79 @@ const [made] = await apply(
         spare: { type: 'number', label: 'Seats included', default: 5 }
       },
       nodes: [
-        { kind: 'element', id: 'root', tag: 'section', children: ['badge', 'heading', 'intro', 'tabs', 'monthly', 'annual', 'features', 'actions', 'termsButton', 'drawer'] },
+        {
+          kind: 'element',
+          id: 'root',
+          tag: 'section',
+          children: ['badge', 'heading', 'intro', 'tabs', 'monthly', 'annual', 'features', 'actions', 'termsButton', 'drawer']
+        },
         { kind: 'text', id: 'badge', name: 'Badge', text: 'New', when: { $prop: 'showBadge' } },
         { kind: 'text', id: 'heading', name: 'Heading', tag: 'h2', text: { $prop: 'heading' } },
         { kind: 'text', id: 'intro', name: 'Introduction', text: { $prop: 'intro' } },
         { kind: 'element', id: 'tabs', name: 'Tabs', children: ['monthlyTab', 'annualTab', 'nextTab'] },
-        { kind: 'link', id: 'monthlyTab', name: 'Monthly button', link: none, label: 'Monthly', appearance: 'secondary', stateAction: { state: 'billing', op: 'set', value: 'monthly' } },
-        { kind: 'link', id: 'annualTab', name: 'Annual button', link: none, label: 'Annual', appearance: 'secondary', stateAction: { state: 'billing', op: 'set', value: 'annual' } },
-        { kind: 'link', id: 'nextTab', name: 'Next plan button', link: none, label: 'Next', appearance: 'text', stateAction: { state: 'billing', op: 'next', wrap: true } },
-        { kind: 'element', id: 'monthly', name: 'Monthly panel', children: ['monthlyText'], when: { ref: { $state: 'billing' }, eq: 'monthly' } },
+        {
+          kind: 'link',
+          id: 'monthlyTab',
+          name: 'Monthly button',
+          link: none,
+          label: 'Monthly',
+          appearance: 'secondary',
+          stateAction: { state: 'billing', op: 'set', value: 'monthly' }
+        },
+        {
+          kind: 'link',
+          id: 'annualTab',
+          name: 'Annual button',
+          link: none,
+          label: 'Annual',
+          appearance: 'secondary',
+          stateAction: { state: 'billing', op: 'set', value: 'annual' }
+        },
+        {
+          kind: 'link',
+          id: 'nextTab',
+          name: 'Next plan button',
+          link: none,
+          label: 'Next',
+          appearance: 'text',
+          stateAction: { state: 'billing', op: 'next', wrap: true }
+        },
+        {
+          kind: 'element',
+          id: 'monthly',
+          name: 'Monthly panel',
+          children: ['monthlyText'],
+          when: { ref: { $state: 'billing' }, eq: 'monthly' }
+        },
         { kind: 'text', id: 'monthlyText', name: 'Monthly price', text: '$12 a month' },
-        { kind: 'element', id: 'annual', name: 'Annual panel', children: ['annualText'], when: { ref: { $state: 'billing' }, eq: 'annual' } },
+        {
+          kind: 'element',
+          id: 'annual',
+          name: 'Annual panel',
+          children: ['annualText'],
+          when: { ref: { $state: 'billing' }, eq: 'annual' }
+        },
         { kind: 'text', id: 'annualText', name: 'Annual price', text: '$120 a year' },
         { kind: 'repeat', id: 'features', name: 'Feature list', list: 'features', children: ['featureTitle'] },
         { kind: 'text', id: 'featureTitle', name: 'Feature title', text: { $item: 'title' } },
         { kind: 'slot', id: 'actions', slot: 'actions' },
-        { kind: 'link', id: 'termsButton', name: 'Terms button', link: none, label: 'Terms', appearance: 'link', stateAction: { state: 'termsOpen', op: 'toggle' } },
-        { kind: 'element', id: 'drawer', name: 'Terms drawer', children: ['drawerText'], when: { $state: 'termsOpen' }, overlay: 'drawer-end' },
+        {
+          kind: 'link',
+          id: 'termsButton',
+          name: 'Terms button',
+          link: none,
+          label: 'Terms',
+          appearance: 'link',
+          stateAction: { state: 'termsOpen', op: 'toggle' }
+        },
+        {
+          kind: 'element',
+          id: 'drawer',
+          name: 'Terms drawer',
+          children: ['drawerText'],
+          when: { $state: 'termsOpen' },
+          overlay: 'drawer-end'
+        },
         { kind: 'text', id: 'drawerText', name: 'Terms', text: 'Cancel any time.' }
       ],
       parts: { heading: { nodeId: 'heading', label: 'Heading' } },
@@ -156,11 +222,27 @@ const [made] = await apply(
         actions: { label: 'Buttons', description: 'The calls to action under the prices.', primitives: ['link'], max: 2 }
       },
       variantAxes: {
-        tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark', styles: { root: { background: '#1b2433' } } }, brand: { label: 'Brand' } } },
+        tone: {
+          label: 'Tone',
+          default: 'light',
+          options: {
+            light: { label: 'Light' },
+            dark: { label: 'Dark', styles: { root: { background: '#1b2433' } } },
+            brand: { label: 'Brand' }
+          }
+        },
         width: { label: 'Width', options: { narrow: { label: 'Narrow' }, wide: { label: 'Wide' } } }
       },
       state: {
-        billing: { type: 'enum', label: 'Billing', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }, { value: 'lifetime', label: 'Lifetime' }] },
+        billing: {
+          type: 'enum',
+          label: 'Billing',
+          options: [
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'annual', label: 'Annual' },
+            { value: 'lifetime', label: 'Lifetime' }
+          ]
+        },
         termsOpen: { type: 'boolean', label: 'Terms open' }
       }
     }
@@ -168,14 +250,27 @@ const [made] = await apply(
   'Make Pricing panel'
 );
 const defId = made.definitionId;
-const pageId = (await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId));
+const pageId = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId);
 const owner = { kind: 'page', id: pageId };
 await apply([{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId }], 'Place it');
 const [second] = await apply([{ type: 'node.insert', owner, parentId: null, index: 1, definitionId: defId }], 'Place it again');
 // The second placement has no heading, so making Heading required has a placement to report.
 await apply([{ type: 'instance.setProp', owner, nodeId: second.nodeId, prop: 'heading', value: '' }], 'Clear the second heading');
 // An empty component, for the sections' empty states.
-const [bare] = await apply([{ type: 'component.upsert', name: 'Plain note', properties: {}, nodes: [{ kind: 'element', id: 'root', children: ['body'] }, { kind: 'text', id: 'body', name: 'Body', text: 'A short note.' }] }], 'Make Plain note');
+const [bare] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Plain note',
+      properties: {},
+      nodes: [
+        { kind: 'element', id: 'root', children: ['body'] },
+        { kind: 'text', id: 'body', name: 'Body', text: 'A short note.' }
+      ]
+    }
+  ],
+  'Make Plain note'
+);
 
 // ---- Open the component in Component Studio ----
 async function openStudio(name, id) {
@@ -184,17 +279,25 @@ async function openStudio(name, id) {
   await win.locator('.cmdk').waitFor();
   await win.keyboard.type(`${name} studio`);
   await win.locator('.cmdk [role="option"]', { hasText: 'in Component Studio' }).first().click();
-  await win.locator('.mode-band').filter({ hasText: `${name} in Component Studio` }).waitFor({ timeout: 30000 });
-  await frame.locator(`[data-so-ctx="preview:${id}|preview"] [data-so-node="root"], [data-so-ctx="preview:${id}|preview"][data-so-node="root"]`).first().waitFor({ timeout: 60000 });
+  await win
+    .locator('.mode-band')
+    .filter({ hasText: `${name} in Component Studio` })
+    .waitFor({ timeout: 30000 });
+  await frame
+    .locator(`[data-so-ctx="preview:${id}|preview"] [data-so-node="root"], [data-so-ctx="preview:${id}|preview"][data-so-node="root"]`)
+    .first()
+    .waitFor({ timeout: 60000 });
   await pause(1200);
 }
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 async function selectNode(id, nodeId) {
   await openRail('Layers');
   const row = win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${id}"][data-node="${nodeId}"]`).first();
-  if (!(await row.isVisible().catch(() => false))) await frame.locator(`[data-so-ctx="preview:${id}|preview"] [data-so-node="${nodeId}"]`).first().dispatchEvent('click');
+  if (!(await row.isVisible().catch(() => false)))
+    await frame.locator(`[data-so-ctx="preview:${id}|preview"] [data-so-node="${nodeId}"]`).first().dispatchEvent('click');
   else await row.click();
   for (let i = 0; i < 40 && (await row.getAttribute('aria-selected').catch(() => null)) !== 'true'; i++) await pause(250);
   if ((await row.getAttribute('aria-selected')) !== 'true') throw new Error(`could not select ${nodeId}`);
@@ -209,7 +312,11 @@ async function selectNode(id, nodeId) {
 await openStudio('Plain note', bare.definitionId);
 await selectNode(bare.definitionId, 'root');
 await shot('root-empty', ['Properties', 'Slots', 'Variants', 'UI state'], { clip: ['Properties', 'Slots', 'Variants', 'UI state'] });
-await win.getByRole('button', { name: 'Done editing' }).first().click().catch(() => {});
+await win
+  .getByRole('button', { name: 'Done editing' })
+  .first()
+  .click()
+  .catch(() => {});
 await pause(800);
 
 // ---- The populated component's root ----
@@ -268,7 +375,9 @@ await shot('button-when-clicked', ['When clicked', 'Conditions'], { clip: ['When
 await selectNode(defId, 'drawer');
 await openSection('def-entrance');
 await scrollTop();
-await shot('container-drawer', ['On each placement', 'Dialog or drawer'], { clip: ['On each placement', 'Slots', 'Conditions', 'Dialog or drawer', 'Entrance'] });
+await shot('container-drawer', ['On each placement', 'Dialog or drawer'], {
+  clip: ['On each placement', 'Slots', 'Conditions', 'Dialog or drawer', 'Entrance']
+});
 
 // ---- The heading, a styled part ----
 await selectNode(defId, 'heading');

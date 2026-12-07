@@ -57,7 +57,11 @@ const nextChooser = (after, timeout = 30000) =>
 /** The window is the editor's, never shown, and still the one bound. */
 async function expectHiddenWindow(generation, nativeId, what) {
   const info = await ok('window.info', undefined, { expectWindow: generation });
-  assert.deepEqual([info.generation, info.nativeId, info.visible, info.focused], [generation, nativeId, false, false], `${what}: the same hidden window`);
+  assert.deepEqual(
+    [info.generation, info.nativeId, info.visible, info.focused],
+    [generation, nativeId, false, false],
+    `${what}: the same hidden window`
+  );
   return info;
 }
 
@@ -66,10 +70,13 @@ try {
   const started = await session.start({ fixture: 'welcome' });
   const { paths } = started.session;
   assert.equal(started.app.desktopFixtures, true, 'the app answers its native choosers from the session');
-  for (const k of ['imports', 'exports']) assert.ok(existsSync(paths[k]) && paths[k].startsWith(paths.root), `the session has its own ${k} folder`);
+  for (const k of ['imports', 'exports'])
+    assert.ok(existsSync(paths[k]) && paths[k].startsWith(paths.root), `the session has its own ${k} folder`);
   const kinds = Object.fromEntries(started.capabilities.map((c) => [c.op, c.kind]));
   assert.deepEqual(
-    ['menu.list', 'menu.invoke', 'desktop.setAnswers', 'desktop.events', 'files.stageImport', 'files.list', 'window.close'].map((op) => kinds[op]),
+    ['menu.list', 'menu.invoke', 'desktop.setAnswers', 'desktop.events', 'files.stageImport', 'files.list', 'window.close'].map(
+      (op) => kinds[op]
+    ),
     ['observe', 'act', 'fixture', 'observe', 'fixture', 'observe', 'act'],
     'answering a chooser prepares state; choosing a menu item or closing the window is what a person does'
   );
@@ -77,13 +84,22 @@ try {
   const win1 = { generation: first.generation, nativeId: first.nativeId };
   // The development build answers its test-only handlers; a packaged build has none (packaged.mjs checks that).
   assert.equal(started.app.packaged, false);
-  assert.equal(typeof (await page().evaluate(() => window.builderTest.thumbCaptures())), 'number', 'a development build answers builderTest');
+  assert.equal(
+    typeof (await page().evaluate(() => window.builderTest.thumbCaptures())),
+    'number',
+    'a development build answers builderTest'
+  );
 
   step('the File menu is discovered with each item’s state, and a disabled item is not chosen');
   let menu = (await ok('menu.list')).items;
   const file = (label) => findMenuNode(menu, ['File', label]);
   assert.deepEqual(
-    ['New Project…', 'Open Project…', 'Publish…', 'Export…', 'Close Project'].map((l) => [l, file(l)?.enabled, file(l)?.invokable, file(l)?.accelerator]),
+    ['New Project…', 'Open Project…', 'Publish…', 'Export…', 'Close Project'].map((l) => [
+      l,
+      file(l)?.enabled,
+      file(l)?.invokable,
+      file(l)?.accelerator
+    ]),
     [
       ['New Project…', true, true, 'CmdOrCtrl+Shift+N'],
       ['Open Project…', true, true, 'CmdOrCtrl+O'],
@@ -102,11 +118,18 @@ try {
   const openUnanswered = await ok('menu.invoke', { path: ['File', 'Open Project…'] });
   assert.deepEqual([openUnanswered.window, openUnanswered.status], [win1.nativeId, 'dispatched']);
   const unanswered = await nextChooser(mark);
-  assert.deepEqual([unanswered.dialog, unanswered.outcome, unanswered.answer, unanswered.window], ['open', 'unanswered', null, win1.nativeId]);
+  assert.deepEqual(
+    [unanswered.dialog, unanswered.outcome, unanswered.answer, unanswered.window],
+    ['open', 'unanswered', null, win1.nativeId]
+  );
   assert.equal(unanswered.title, 'Open a SiteOrigin Builder project');
   assert.match(unanswered.reason, /No answer was set/);
   const menuEvent = (await eventsAfter(mark)).find((e) => e.type === 'menu');
-  assert.deepEqual([menuEvent.path, menuEvent.request, menuEvent.seq < unanswered.seq], [['File', 'Open Project…'], openUnanswered.request, true], 'the record says which menu item came first, and who chose it');
+  assert.deepEqual(
+    [menuEvent.path, menuEvent.request, menuEvent.seq < unanswered.seq],
+    [['File', 'Open Project…'], openUnanswered.request, true],
+    'the record says which menu item came first, and who chose it'
+  );
   assert.equal(await page().locator('.welcome').count(), 1, 'Welcome is still shown');
   await expectHiddenWindow(win1.generation, win1.nativeId, 'after an unanswered chooser');
 
@@ -119,9 +142,15 @@ try {
     const cancel = await answer([{ dialog: 'open', cancel: true }]);
     await open();
     const cancelled = await nextChooser(mark);
-    assert.deepEqual([cancelled.outcome, cancelled.answer, cancelled.request, cancelled.window], ['cancelled', cancel.ids[0], cancel.request, win1.nativeId], `${where}: the record names the answer and the request that set it`);
+    assert.deepEqual(
+      [cancelled.outcome, cancelled.answer, cancelled.request, cancelled.window],
+      ['cancelled', cancel.ids[0], cancel.request, win1.nativeId],
+      `${where}: the record names the answer and the request that set it`
+    );
     // Opening ends once the chooser is closed: Welcome is back, with nothing to trust and no error.
-    await eventually(async () => assert.equal(await page().locator('.welcome-action[aria-busy="true"]').count(), 0, `${where}: opening finished`));
+    await eventually(async () =>
+      assert.equal(await page().locator('.welcome-action[aria-busy="true"]').count(), 0, `${where}: opening finished`)
+    );
     assert.equal(await page().locator('.welcome').count(), 1, `${where}: Welcome is still shown`);
     assert.equal(await page().getByRole('dialog').count(), 0, `${where}: nothing is offered to trust`);
     assert.equal(await page().locator('.toast.error').count(), 0, `${where}: a cancelled chooser is no error`);
@@ -131,15 +160,26 @@ try {
   step('a project is created from Welcome in a folder chosen in the native chooser');
   mark = await cursor();
   const where = await answer([{ dialog: 'open', title: 'Choose where to create the project', selection: 'folder', paths: ['workspace'] }]);
-  await page().getByRole('button', { name: /^New project…/ }).click();
+  await page()
+    .getByRole('button', { name: /^New project…/ })
+    .click();
   const newProject = page().getByRole('dialog', { name: 'New project' });
   await newProject.waitFor();
   await newProject.getByLabel('Project name').fill('Harbour Bakery');
   await newProject.getByRole('radio', { name: 'Blank site' }).click();
   await newProject.getByRole('button', { name: 'Choose…' }).click();
   const chosenFolder = await nextChooser(mark);
-  assert.deepEqual([chosenFolder.outcome, chosenFolder.answer, chosenFolder.selection, chosenFolder.result.paths], ['chosen', where.ids[0], 'folder', [paths.workspace]]);
-  await eventually(async () => assert.match(await newProject.locator('#new-project-path').innerText(), /workspace[^]*harbour-bakery/, 'the form shows the chosen folder'));
+  assert.deepEqual(
+    [chosenFolder.outcome, chosenFolder.answer, chosenFolder.selection, chosenFolder.result.paths],
+    ['chosen', where.ids[0], 'folder', [paths.workspace]]
+  );
+  await eventually(async () =>
+    assert.match(
+      await newProject.locator('#new-project-path').innerText(),
+      /workspace[^]*harbour-bakery/,
+      'the form shows the chosen folder'
+    )
+  );
   await newProject.getByRole('button', { name: 'Create project' }).click();
   await page().waitForSelector('.editor', { timeout: 180000 });
   const bakery = join(paths.workspace, 'harbour-bakery');
@@ -148,7 +188,11 @@ try {
   await eventually(async () => assert.equal(await openDir(), bakery, 'it is the project open'), 30000);
   await expectHiddenWindow(win1.generation, win1.nativeId, 'with the project open');
   menu = (await ok('menu.list')).items;
-  assert.deepEqual([file('Export…').enabled, file('Close Project').enabled], [true, true], 'Export and Close Project are offered with a project open');
+  assert.deepEqual(
+    [file('Export…').enabled, file('Close Project').enabled],
+    [true, true],
+    'Export and Close Project are offered with a project open'
+  );
 
   step('an image staged in the session’s imports folder is added through Assets');
   const staged = await ok('files.stageImport', { name: 'harbour-front.jpg', sample: 'hero.jpg' });
@@ -159,8 +203,14 @@ try {
   if ((await assetsTab.getAttribute('aria-pressed')) !== 'true') await assetsTab.click();
   await page().locator('.asset-add, .asset-drop').first().click();
   const imported = await nextChooser(mark);
-  assert.deepEqual([imported.outcome, imported.answer, imported.selection, imported.result.paths], ['chosen', pick.ids[0], 'files', [staged.path]]);
-  assert.ok(imported.filters.some((f) => f.extensions.includes('jpg')), 'the chooser offers JPEG files');
+  assert.deepEqual(
+    [imported.outcome, imported.answer, imported.selection, imported.result.paths],
+    ['chosen', pick.ids[0], 'files', [staged.path]]
+  );
+  assert.ok(
+    imported.filters.some((f) => f.extensions.includes('jpg')),
+    'the chooser offers JPEG files'
+  );
   const asset = await eventually(async () => {
     const images = Object.values((await snapshot()).state.assets.assets).filter((a) => a.kind === 'image');
     assert.equal(images.length, 1, 'one image is in the library');
@@ -179,7 +229,11 @@ try {
     await ok('menu.invoke', { path: ['File', 'Export…'] });
     await modal.waitFor();
     // File > Export… opens the Publish dialog on Export files (#2497).
-    assert.equal(await modal.getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected'), 'true', 'Export… opens on Export files');
+    assert.equal(
+      await modal.getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected'),
+      'true',
+      'Export… opens on Export files'
+    );
     await modal.getByRole('radio', { name: 'ZIP file', exact: true }).click();
     await modal.getByRole('button', { name: /^Editable project/ }).click();
   };
@@ -189,7 +243,10 @@ try {
   await exportSourceZip();
   await modal.getByRole('status').filter({ hasText: 'Source project exported as a ZIP file.' }).waitFor({ timeout: 120000 });
   const saved = await nextChooser(mark);
-  assert.deepEqual([saved.dialog, saved.outcome, saved.answer, saved.result.path, saved.title], ['save', 'chosen', save.ids[0], zip, 'Export source project as a ZIP file']);
+  assert.deepEqual(
+    [saved.dialog, saved.outcome, saved.answer, saved.result.path, saved.title],
+    ['save', 'chosen', save.ids[0], zip, 'Export source project as a ZIP file']
+  );
   const listed = (await ok('files.list')).entries;
   assert.deepEqual(
     listed.map((e) => [e.name, e.type]),
@@ -200,8 +257,14 @@ try {
   const unzip = spawnSync('unzip', ['-Z1', zip], { encoding: 'utf8' });
   if (unzip.status === 0) {
     const names = unzip.stdout.split('\n');
-    assert.ok(names.some((f) => /(^|\/)siteorigin\.project\.json$/.test(f)), 'the ZIP file holds the project manifest');
-    assert.ok(names.some((f) => f.endsWith('harbour-front.jpg') || f.includes(asset.file.split('/').pop())), 'and the imported image');
+    assert.ok(
+      names.some((f) => /(^|\/)siteorigin\.project\.json$/.test(f)),
+      'the ZIP file holds the project manifest'
+    );
+    assert.ok(
+      names.some((f) => f.endsWith('harbour-front.jpg') || f.includes(asset.file.split('/').pop())),
+      'and the imported image'
+    );
   } else console.log('(no unzip here: the ZIP file’s contents are not listed)');
   const history = modal.getByRole('region', { name: 'Recent exports' });
   assert.ok((await history.getByRole('listitem').first().innerText()).includes(zip), 'the dialog lists where it went');
@@ -243,7 +306,11 @@ try {
   // One row per destination: the export that replaced it takes its place.
   assert.equal(await history.getByRole('listitem').count(), 1, 'the destination is listed once');
   assert.ok((await history.getByRole('listitem').first().innerText()).includes(zip), 'for the ZIP file');
-  assert.deepEqual((await ok('files.list')).entries.map((e) => e.name), ['harbour-bakery-source.zip'], 'still one ZIP file');
+  assert.deepEqual(
+    (await ok('files.list')).entries.map((e) => e.name),
+    ['harbour-bakery-source.zip'],
+    'still one ZIP file'
+  );
   await closeExport();
 
   step('File > Open Project… opens the ZIP file into a chosen folder; its trust is declined, and the project open stays');
@@ -302,14 +369,21 @@ try {
     ],
     'the choosers shown, in order, and how each was answered'
   );
-  assert.ok(record.entries.filter((e) => e.type === 'chooser').every((c) => c.window === win1.nativeId), 'each over the editor window');
+  assert.ok(
+    record.entries.filter((e) => e.type === 'chooser').every((c) => c.window === win1.nativeId),
+    'each over the editor window'
+  );
 
   step('File > Close Project returns to Welcome in the same window');
   await ok('menu.invoke', { path: ['File', 'Close Project'] });
   await page().waitForSelector('.welcome', { timeout: 30000 });
   await expectHiddenWindow(win1.generation, win1.nativeId, 'after Close Project');
   menu = (await ok('menu.list')).items;
-  assert.deepEqual([file('Export…').enabled, file('Close Project').enabled], [false, false], 'Export and Close Project are withdrawn again');
+  assert.deepEqual(
+    [file('Export…').enabled, file('Close Project').enabled],
+    [false, false],
+    'Export and Close Project are withdrawn again'
+  );
 
   if (isMac) {
     step('macOS: the window closes and the app keeps running; File > Open Project… brings a new window and opens the project in it');
@@ -331,14 +405,21 @@ try {
     await eventually(async () => assert.equal(await openDir(), bakery, 'the project is open in the new window'), 60000);
     await expectHiddenWindow(win2.generation, win2.nativeId, 'the reopened window');
     const reopened = await nextChooser(mark);
-    assert.deepEqual([reopened.outcome, reopened.answer, reopened.window], ['chosen', reopen.ids[0], win2.nativeId], 'its chooser was shown over the new window');
+    assert.deepEqual(
+      [reopened.outcome, reopened.answer, reopened.window],
+      ['chosen', reopen.ids[0], win2.nativeId],
+      'its chooser was shown over the new window'
+    );
     // Closing the window takes the answers left for it.
     const leftover = await answer([{ dialog: 'open', cancel: true }]);
     await ok('window.close', undefined, { expectWindow: win2.generation });
     await eventually(async () => {
       const ev = await ok('desktop.events', { after: mark });
       assert.deepEqual(ev.pending, [], 'no answer waits for a window that went');
-      assert.ok(ev.entries.some((e) => e.type === 'answers' && e.change === 'expired' && e.answers.includes(leftover.ids[0])), 'they expired with it');
+      assert.ok(
+        ev.entries.some((e) => e.type === 'answers' && e.change === 'expired' && e.answers.includes(leftover.ids[0])),
+        'they expired with it'
+      );
     }, 30000);
   } else {
     step('the last window closing quits the app');

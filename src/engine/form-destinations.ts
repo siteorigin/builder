@@ -14,7 +14,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 /** A setting's value as text to compare, `undefined` included. */
 export const routingText = (value: unknown) => (value === undefined ? 'undefined' : JSON.stringify(value));
 /** A design's default for one of its properties, or undefined when it has no such property. */
-export const propDefault = (def: ComponentDefinition | undefined, prop: string): unknown => (def && Object.hasOwn(def.properties, prop) ? (def.properties[prop] as { default?: unknown }).default : undefined);
+export const propDefault = (def: ComponentDefinition | undefined, prop: string): unknown =>
+  def && Object.hasOwn(def.properties, prop) ? (def.properties[prop] as { default?: unknown }).default : undefined;
 /** The values (as routingText) that send a form nowhere: a setting left empty. */
 export const EMPTY_ROUTING = new Set(['undefined', 'null', '""']);
 
@@ -43,13 +44,14 @@ export function formDestinationProps(state: ProjectState): Map<string, Set<strin
     out.set(d.id, set.add(prop));
     return true;
   };
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const d of defs) {
       if (d.kind === 'code') {
         // A form's own code reads its settings; any other code that places one (even one with a setting's name) may
         // pass it any of its properties.
-        if (!sendsFormMessages(d) && [...out.keys()].some((id) => id !== d.id && codeImports(state, d, id))) for (const prop of Object.keys(d.properties)) changed = protect(d, prop) || changed;
+        if (!sendsFormMessages(d) && [...out.keys()].some((id) => id !== d.id && codeImports(state, d, id)))
+          for (const prop of Object.keys(d.properties)) changed = protect(d, prop) || changed;
         continue;
       }
       for (const n of Object.values(d.tree?.nodes ?? {})) {

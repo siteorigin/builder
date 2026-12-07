@@ -59,14 +59,19 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'redirect-form',
         enforce: 'pre',
         // Stylesheets are left out (the page loads the shared ones); a module merely named *.css.ts is code.
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -101,8 +106,14 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : new URL(route.request().url()).pathname === '/states.js'
-        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: `window.before = ${JSON.stringify(before)};\nwindow.after = ${JSON.stringify(after)};` })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script src="/states.js"></script><script>${BRIDGE}</script><script src="/app.js"></script>` })
+          ? route.fulfill({
+              contentType: 'text/javascript; charset=utf-8',
+              body: `window.before = ${JSON.stringify(before)};\nwindow.after = ${JSON.stringify(after)};`
+            })
+          : route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script src="/states.js"></script><script>${BRIDGE}</script><script src="/app.js"></script>`
+            })
     );
     await page.goto(`${SITE}/`);
   });
@@ -150,14 +161,24 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     }, state);
     const row = page.locator('[data-from="/old-studio/"]');
     await row.waitFor();
-    expect(await row.locator('.so-redirect-main').innerText()).toMatch(/About \/about\/\s+Added by you · Permanent \(301\)\s+Draft “Studio rewrite” takes it over once published$/);
+    expect(await row.locator('.so-redirect-main').innerText()).toMatch(
+      /About \/about\/\s+Added by you · Permanent \(301\)\s+Draft “Studio rewrite” takes it over once published$/
+    );
   });
 
   it('says an old address to a term archive only a draft is filed under waits for a published post there (#2784)', async () => {
     const ops: EditOperation[] = [
       { type: 'collection.create', collectionId: 'posts' },
       { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', publishedAt: '2026-04-02', draft: true, terms: { categories: ['internal'] } },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_soon',
+        title: 'Coming soon',
+        publishedAt: '2026-04-02',
+        draft: true,
+        terms: { categories: ['internal'] }
+      },
       { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' },
       { type: 'redirect.add', from: '/category/gone/', to: '/blog/category/gone/' }
     ];
@@ -172,7 +193,9 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     const state = ops.reduce((s, op) => applyOperations(s, [op]).state, before);
     await show(state);
     const text = (from: string) => page.locator(`[data-from="${from}"] .so-redirect-main`).innerText();
-    expect(await text('/category/internal/')).toMatch(/Added by you · Permanent \(301\) · not exported until a post is published in \/blog\/category\/internal\/$/);
+    expect(await text('/category/internal/')).toMatch(
+      /Added by you · Permanent \(301\) · not exported until a post is published in \/blog\/category\/internal\/$/
+    );
     expect(await text('/category/gone/')).not.toMatch(/not exported until/);
     await show(applyOperations(state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_soon', draft: false }]).state);
     await expect.poll(() => text('/category/internal/')).not.toMatch(/not exported until/);
@@ -186,7 +209,9 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await page.getByRole('radio', { name: 'Temporary (302)' }).check();
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await expect.poll(saves).toBe(1);
-    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([{ type: 'redirect.add', from: '/annual-gpu-plans/', to: '/pricing/?term=annual', temporary: true }]);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([
+      { type: 'redirect.add', from: '/annual-gpu-plans/', to: '/pricing/?term=annual', temporary: true }
+    ]);
     await page.evaluate('window.answer()');
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await page.getByRole('textbox', { name: 'Old address' }).fill('/b/');
@@ -210,7 +235,9 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     expect(await page.getByRole('radio', { name: 'Temporary (302)' }).isChecked()).toBe(true);
     await page.getByRole('button', { name: 'Save' }).click();
     await expect.poll(saves).toBe(1);
-    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([{ type: 'redirect.update', from: '/latest/', to: '/about/', temporary: true }]);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([
+      { type: 'redirect.update', from: '/latest/', to: '/about/', temporary: true }
+    ]);
   });
 
   it('closes once its own add is answered', async () => {

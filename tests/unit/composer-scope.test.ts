@@ -16,7 +16,10 @@ interface EditorState {
   toasts: unknown[];
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { getState, setState } = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
+const { getState, setState } = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState>) => void;
+};
 
 const ref = (nodeId: string): ElementRef => ({ owner: { kind: 'page', id: 'pg_home' }, instancePath: [], nodeId });
 const scope = () => getState().chatContextEnabled.scope;

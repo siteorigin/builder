@@ -15,10 +15,16 @@ export function readableState(state: ProjectState): ProjectState {
   const collections = Object.entries(state.collections ?? {});
   const keptCollections = collections.filter(([, c]) => isRecord(c) && isRecord(c.settings) && isRecord(c.entries));
   const damagedEntries = keptCollections.some(([, c]) => Object.values(c.entries).some((e) => !isRecord(e)));
-  if (keptPages.length === pages.length && keptCollections.length === collections.length && !damagedEntries && state.collections) return state;
+  if (keptPages.length === pages.length && keptCollections.length === collections.length && !damagedEntries && state.collections)
+    return state;
   return {
     ...state,
     pages: Object.fromEntries(keptPages),
-    collections: Object.fromEntries(keptCollections.map(([id, c]) => [id, { ...c, entries: Object.fromEntries(Object.entries(c.entries).filter(([, e]) => isRecord(e))) }]))
+    collections: Object.fromEntries(
+      keptCollections.map(([id, c]) => [
+        id,
+        { ...c, entries: Object.fromEntries(Object.entries(c.entries).filter(([, e]) => isRecord(e))) }
+      ])
+    )
   };
 }

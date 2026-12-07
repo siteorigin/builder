@@ -6,7 +6,29 @@ import { closeIcons, unknownIconMessage } from '@shared/icon-suggest';
 import { iconSvelte } from '@generator/runtime-files';
 import { ICON_GROUPS, ICON_ORDER, iconName, searchIcons } from '../../src/renderer/src/lib/icon-search';
 
-const PLATFORMS = ['instagram', 'facebook', 'linkedin', 'youtube', 'github', 'x-twitter', 'tiktok', 'bluesky', 'threads', 'mastodon', 'discord', 'whatsapp', 'pinterest', 'spotify', 'apple-podcasts', 'substack', 'vimeo', 'dribbble', 'behance', 'telegram', 'rss'];
+const PLATFORMS = [
+  'instagram',
+  'facebook',
+  'linkedin',
+  'youtube',
+  'github',
+  'x-twitter',
+  'tiktok',
+  'bluesky',
+  'threads',
+  'mastodon',
+  'discord',
+  'whatsapp',
+  'pinterest',
+  'spotify',
+  'apple-podcasts',
+  'substack',
+  'vimeo',
+  'dribbble',
+  'behance',
+  'telegram',
+  'rss'
+];
 
 describe('icon catalogue', () => {
   it('has a mark for every platform the issue names, and keeps X the brand apart from x the cross', () => {
@@ -49,8 +71,17 @@ describe('icon catalogue', () => {
           expect(['string', 'number'], k).toContain(typeof v);
         }
     // Each shape has the geometry it is drawn from.
-    const needs: Record<string, string[]> = { path: ['d'], polygon: ['points'], polyline: ['points'], circle: ['r'], ellipse: ['rx', 'ry'], line: ['x1', 'x2', 'y1', 'y2'], rect: ['width', 'height'] };
-    for (const [k, nodes] of Object.entries(ICONS)) for (const [tag, attrs] of nodes) for (const a of needs[tag] ?? []) expect(attrs[a], `${k} ${tag} ${a}`).toBeTruthy();
+    const needs: Record<string, string[]> = {
+      path: ['d'],
+      polygon: ['points'],
+      polyline: ['points'],
+      circle: ['r'],
+      ellipse: ['rx', 'ry'],
+      line: ['x1', 'x2', 'y1', 'y2'],
+      rect: ['width', 'height']
+    };
+    for (const [k, nodes] of Object.entries(ICONS))
+      for (const [tag, attrs] of nodes) for (const a of needs[tag] ?? []) expect(attrs[a], `${k} ${tag} ${a}`).toBeTruthy();
   });
 });
 

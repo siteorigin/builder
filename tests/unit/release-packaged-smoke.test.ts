@@ -6,7 +6,15 @@ import { describe, expect, it } from 'vitest';
 import macosText from '../../.github/workflows/release-macos.yml?raw';
 import windowsText from '../../.github/workflows/release-windows.yml?raw';
 
-type Step = { name?: string; id?: string; run?: string; uses?: string; if?: string; 'continue-on-error'?: unknown; with?: Record<string, unknown> };
+type Step = {
+  name?: string;
+  id?: string;
+  run?: string;
+  uses?: string;
+  if?: string;
+  'continue-on-error'?: unknown;
+  with?: Record<string, unknown>;
+};
 type Job = { needs?: string | string[]; if?: string; 'continue-on-error'?: unknown; steps: Step[] };
 type Workflow = { jobs: Record<string, Job> };
 
@@ -66,7 +74,8 @@ describe.each(Object.entries(workflows))('the %s release workflow', (_os, { work
   it('publishes only from a run whose build, and so whose smoke test, passed', () => {
     expect(workflow.jobs.publish).toBeDefined();
     expect(upstream(workflow, 'publish').has('build')).toBe(true);
-    for (const name of ['publish', ...upstream(workflow, 'publish')]) expect(workflow.jobs[name].if ?? '').not.toMatch(/always\(\)|failure\(\)|cancelled\(\)|success\(\)\s*\|\|/);
+    for (const name of ['publish', ...upstream(workflow, 'publish')])
+      expect(workflow.jobs[name].if ?? '').not.toMatch(/always\(\)|failure\(\)|cancelled\(\)|success\(\)\s*\|\|/);
   });
 
   it('publishes the artifact the smoke-tested build uploaded, never the smoke test’s evidence', () => {
@@ -77,7 +86,11 @@ describe.each(Object.entries(workflows))('the %s release workflow', (_os, { work
     const evidence = String(uploads.find(([s]) => !upload.test(String(s.with?.name ?? '')))?.[0].with?.name);
     if (assemble) {
       // A shell-style pattern: only `*` is special in the one the workflow uses.
-      const pattern = new RegExp(`^${String(collected).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+      const pattern = new RegExp(
+        `^${String(collected)
+          .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+          .replace(/\*/g, '.*')}$`
+      );
       expect(release.every(([s]) => pattern.test(String(s.with?.name)))).toBe(true);
       expect(pattern.test(evidence)).toBe(false);
       expect(assemble.steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))?.with?.name).toBe(published);
@@ -91,6 +104,8 @@ describe.each(Object.entries(workflows))('the %s release workflow', (_os, { work
 describe('the macOS smoke test', () => {
   it('runs the app each architecture built, from the folder electron-builder writes it to', () => {
     const step = macos.jobs.build.steps.find((s) => s.run?.trim() === 'npm run test:packaged') as Step & { env?: Record<string, string> };
-    expect(step.env?.APP_BIN).toBe("dist/${{ matrix.arch == 'arm64' && 'mac-arm64' || 'mac' }}/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder");
+    expect(step.env?.APP_BIN).toBe(
+      "dist/${{ matrix.arch == 'arm64' && 'mac-arm64' || 'mac' }}/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder"
+    );
   });
 });

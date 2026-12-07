@@ -7,7 +7,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDesktopFixtures, DESKTOP_FIXTURES } from '../../src/main/headless-desktop';
-import { findMenuNode, inMain, invokeMenuInMain, listSessionFolder, menuTreeInMain, resolveAnswer, resolveSessionPath, stageImport } from '../driver/desktop.ts';
+import {
+  findMenuNode,
+  inMain,
+  invokeMenuInMain,
+  listSessionFolder,
+  menuTreeInMain,
+  resolveAnswer,
+  resolveSessionPath,
+  stageImport
+} from '../driver/desktop.ts';
 import type { Area } from '../driver/desktop.ts';
 import type { Failure, Reply, Success } from '../driver/protocol.ts';
 import { REPO_ROOT, Session } from '../driver/session.ts';
@@ -18,7 +27,11 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 /** A session's folders, with a few files, and a folder of the caller's beside them. */
 function folders() {
   const root = mkdtempSync(join(scratch, 'root-'));
-  const areas: Record<Area, string> = { imports: join(root, 'imports'), exports: join(root, 'exports'), workspace: join(root, 'workspace') };
+  const areas: Record<Area, string> = {
+    imports: join(root, 'imports'),
+    exports: join(root, 'exports'),
+    workspace: join(root, 'workspace')
+  };
   for (const d of Object.values(areas)) mkdirSync(d, { recursive: true });
   mkdirSync(join(root, 'profile'));
   writeFileSync(join(root, 'profile', 'api-keys.json'), '{}');
@@ -33,7 +46,17 @@ function folders() {
 function fakeMenu() {
   const clicks: { label: string; args: unknown[] }[] = [];
   const item = (o: Record<string, unknown>) => {
-    const it: Record<string, unknown> = { type: 'normal', enabled: true, visible: true, checked: false, label: '', role: undefined, id: '', accelerator: undefined, ...o };
+    const it: Record<string, unknown> = {
+      type: 'normal',
+      enabled: true,
+      visible: true,
+      checked: false,
+      label: '',
+      role: undefined,
+      id: '',
+      accelerator: undefined,
+      ...o
+    };
     it.click = (...args: unknown[]) => clicks.push({ label: String(it.label), args });
     return it;
   };
@@ -55,14 +78,22 @@ function fakeMenu() {
       item({
         label: 'Edit',
         type: 'submenu',
-        submenu: sub([item({ label: 'Undo', id: 'edit-undo' }), item({ label: 'Secret', visible: false }), item({ label: 'Cut', role: 'cut' }), item({ label: 'Twice' }), item({ label: 'Twice' }), item({ label: 'Smart quotes', type: 'checkbox', checked: true })])
+        submenu: sub([
+          item({ label: 'Undo', id: 'edit-undo' }),
+          item({ label: 'Secret', visible: false }),
+          item({ label: 'Cut', role: 'cut' }),
+          item({ label: 'Twice' }),
+          item({ label: 'Twice' }),
+          item({ label: 'Smart quotes', type: 'checkbox', checked: true })
+        ])
       }),
       item({ label: 'Window', type: 'submenu', enabled: false, submenu: sub([item({ label: 'Minimize' })]) })
     ]
   };
   const windows = new Map<number, { id: number; webContents: { id: number; getURL: () => string }; isDestroyed: () => boolean }>();
   const destroyed = new Set<number>();
-  const addWindow = (id: number, url = 'app://editor/index.html') => windows.set(id, { id, webContents: { id: id * 10, getURL: () => url }, isDestroyed: () => destroyed.has(id) });
+  const addWindow = (id: number, url = 'app://editor/index.html') =>
+    windows.set(id, { id, webContents: { id: id * 10, getURL: () => url }, isDestroyed: () => destroyed.has(id) });
   const electron = {
     Menu: { getApplicationMenu: () => menu },
     BrowserWindow: { fromId: (id: number) => windows.get(id) ?? null, getAllWindows: () => [...windows.values()] }
@@ -107,11 +138,22 @@ describe('the application menu', () => {
     const d = createDesktopFixtures();
     (globalThis as Record<symbol, unknown>)[DESKTOP_FIXTURES] = d.fixtures;
     try {
-      const done = invokeMenuInMain(electron, { paths: [['File', 'New Project…'], ['File', 'Open Project…']], window: 3, request: 'r1' });
+      const done = invokeMenuInMain(electron, {
+        paths: [
+          ['File', 'New Project…'],
+          ['File', 'Open Project…']
+        ],
+        window: 3,
+        request: 'r1'
+      });
       expect(done.map((x) => x.path.at(-1))).toEqual(['New Project…', 'Open Project…']);
       expect(clicks.map((c) => c.label)).toEqual(['New Project…', 'Open Project…']);
       // The instance's own click: (event, window, webContents), with no keys held.
-      expect(clicks[0].args).toEqual([{ triggeredByAccelerator: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }, expect.objectContaining({ id: 3 }), expect.objectContaining({ id: 30 })]);
+      expect(clicks[0].args).toEqual([
+        { triggeredByAccelerator: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false },
+        expect.objectContaining({ id: 3 }),
+        expect.objectContaining({ id: 30 })
+      ]);
       const menus = d.fixtures.events().entries.filter((e) => e.type === 'menu');
       expect(menus.map((e) => e.type === 'menu' && [e.path.join(' > '), e.window, e.request, e.seq])).toEqual([
         ['File > New Project…', 3, 'r1', done[0].seq],
@@ -136,11 +178,24 @@ describe('the application menu', () => {
       [['File', 'New Project…', 'More'], /^\[not-found\] File > New Project… has no submenu/]
     ];
     withFixtures((d) => {
-      for (const [path, message] of refused) expect(() => invokeMenuInMain(electron, { paths: [path], window: 3, request: null })).toThrow(message);
+      for (const [path, message] of refused)
+        expect(() => invokeMenuInMain(electron, { paths: [path], window: 3, request: null })).toThrow(message);
       // Items chosen in one turn stop at the first refused.
-      expect(() => invokeMenuInMain(electron, { paths: [['File', 'Export…'], ['File', 'New Project…']], window: 3, request: null })).toThrow(/disabled/);
+      expect(() =>
+        invokeMenuInMain(electron, {
+          paths: [
+            ['File', 'Export…'],
+            ['File', 'New Project…']
+          ],
+          window: 3,
+          request: null
+        })
+      ).toThrow(/disabled/);
       expect(clicks).toEqual([]);
-      expect(d.fixtures.events().entries.filter((e) => e.type === 'menu'), 'nothing refused is recorded as chosen').toEqual([]);
+      expect(
+        d.fixtures.events().entries.filter((e) => e.type === 'menu'),
+        'nothing refused is recorded as chosen'
+      ).toEqual([]);
     });
   });
 
@@ -154,16 +209,29 @@ describe('the application menu', () => {
       clicks.push({ label: 'New Project…', args: [] });
       open.enabled = false;
     };
-    expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…'], ['File', 'Open Project…']], window: 3, request: null })).toThrow(/^\[disabled\] File > Open Project…/);
+    expect(() =>
+      invokeMenuInMain(electron, {
+        paths: [
+          ['File', 'New Project…'],
+          ['File', 'Open Project…']
+        ],
+        window: 3,
+        request: null
+      })
+    ).toThrow(/^\[disabled\] File > Open Project…/);
     expect(clicks.map((c) => c.label)).toEqual(['New Project…']);
   });
 
   it('chooses for no window only while none is open, and never for one that went', () => {
     const { electron, clicks, addWindow, windows, destroyed } = fakeMenu();
-    expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: 3, request: null })).toThrow(/^\[window-closed\] Editor window 3 is gone/);
+    expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: 3, request: null })).toThrow(
+      /^\[window-closed\] Editor window 3 is gone/
+    );
     addWindow(3);
     destroyed.add(3);
-    expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: 3, request: null })).toThrow(/^\[window-closed\] Editor window 3 is gone/);
+    expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: 3, request: null })).toThrow(
+      /^\[window-closed\] Editor window 3 is gone/
+    );
     windows.clear();
     invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: null, request: null });
     expect(clicks[0].args.slice(1)).toEqual([undefined, undefined]);
@@ -171,7 +239,9 @@ describe('the application menu', () => {
     addWindow(5, 'about:blank');
     invokeMenuInMain(electron, { paths: [['File', 'Open Project…']], window: null, request: null });
     addWindow(4);
-    expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: null, request: null })).toThrow(/^\[window-open\]/);
+    expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: null, request: null })).toThrow(
+      /^\[window-open\]/
+    );
     windows.clear();
     expect(clicks.map((c) => c.label)).toEqual(['New Project…', 'Open Project…']);
   });
@@ -181,7 +251,9 @@ describe('the application menu', () => {
     addWindow(6, '');
     withFixtures((d) => {
       d.windows.opened(6);
-      expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: null, request: null })).toThrow(/^\[window-open\]/);
+      expect(() => invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: null, request: null })).toThrow(
+        /^\[window-open\]/
+      );
       d.windows.gone(6, { closed: true });
       invokeMenuInMain(electron, { paths: [['File', 'New Project…']], window: null, request: null });
     });
@@ -192,9 +264,22 @@ describe('the application menu', () => {
 describe('failures from the main process', () => {
   const failing = (message: string) => ({ evaluate: async () => Promise.reject(new Error(message)) }) as any;
   it('read the reason an *InMain function gave, behind Playwright’s prefixes only', async () => {
-    await expect(inMain(failing('electronApplication.evaluate: Error: [disabled] File > Export… is disabled.'), () => null, undefined)).rejects.toMatchObject({ code: 'OP_FAILED', retryable: false, message: 'File > Export… is disabled.', details: { reason: 'disabled' } });
-    await expect(inMain(failing('Error: [window-open] An editor window is open.'), () => null, undefined)).rejects.toMatchObject({ code: 'OP_FAILED', retryable: true });
-    await expect(inMain(failing('[window-closed] Editor window 3 is gone.'), () => null, undefined)).rejects.toMatchObject({ code: 'WINDOW_CLOSED', retryable: true });
+    await expect(
+      inMain(failing('electronApplication.evaluate: Error: [disabled] File > Export… is disabled.'), () => null, undefined)
+    ).rejects.toMatchObject({
+      code: 'OP_FAILED',
+      retryable: false,
+      message: 'File > Export… is disabled.',
+      details: { reason: 'disabled' }
+    });
+    await expect(inMain(failing('Error: [window-open] An editor window is open.'), () => null, undefined)).rejects.toMatchObject({
+      code: 'OP_FAILED',
+      retryable: true
+    });
+    await expect(inMain(failing('[window-closed] Editor window 3 is gone.'), () => null, undefined)).rejects.toMatchObject({
+      code: 'WINDOW_CLOSED',
+      retryable: true
+    });
   });
 
   it('pass anything else on as it was, a bracket inside it notwithstanding', async () => {
@@ -208,8 +293,12 @@ describe('session paths', () => {
     const { root, areas } = folders();
     expect(await resolveSessionPath(areas, 'exports/site.zip', ['exports'])).toBe(join(areas.exports, 'site.zip'));
     expect(await resolveSessionPath(areas, 'workspace', ['workspace'])).toBe(areas.workspace);
-    expect(await resolveSessionPath(areas, 'workspace/SiteOrigin/bakery', ['exports', 'workspace'])).toBe(join(areas.workspace, 'SiteOrigin', 'bakery'));
-    expect(await resolveSessionPath(areas, join(areas.exports, 'new', 'site.zip'), ['exports'])).toBe(join(areas.exports, 'new', 'site.zip'));
+    expect(await resolveSessionPath(areas, 'workspace/SiteOrigin/bakery', ['exports', 'workspace'])).toBe(
+      join(areas.workspace, 'SiteOrigin', 'bakery')
+    );
+    expect(await resolveSessionPath(areas, join(areas.exports, 'new', 'site.zip'), ['exports'])).toBe(
+      join(areas.exports, 'new', 'site.zip')
+    );
     symlinkSync(areas.workspace, join(areas.exports, 'to-workspace'));
     expect(await resolveSessionPath(areas, 'exports/to-workspace/x.zip', ['exports', 'workspace'])).toBe(join(areas.workspace, 'x.zip'));
     void root;
@@ -235,24 +324,38 @@ describe('session paths', () => {
       ['', ['exports']],
       [42, ['exports']]
     ];
-    for (const [input, allowed] of refused) await expect(resolveSessionPath(areas, input, allowed), String(input)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    for (const [input, allowed] of refused)
+      await expect(resolveSessionPath(areas, input, allowed), String(input)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
   it('a session folder replaced by a link since the session made it leads nowhere allowed', async () => {
     const { areas, outside } = folders();
     rmSync(areas.exports, { recursive: true });
     symlinkSync(outside, areas.exports);
-    for (const input of ['exports/secret.txt', 'exports', join(areas.exports, 'new.zip')]) await expect(resolveSessionPath(areas, input, ['exports']), input).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    for (const input of ['exports/secret.txt', 'exports', join(areas.exports, 'new.zip')])
+      await expect(resolveSessionPath(areas, input, ['exports']), input).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     await expect(listSessionFolder(areas, 'exports')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
   it('resolves the paths an answer names, for what its chooser does: open reads, save writes only into exports', async () => {
     const { areas } = folders();
     const open = ['imports', 'exports', 'workspace'].map((k) => areas[k as Area]);
-    expect(await resolveAnswer(areas, { dialog: 'open', paths: ['exports/site.zip', 'workspace'] })).toEqual({ dialog: 'open', paths: [join(areas.exports, 'site.zip'), areas.workspace], within: open });
-    expect(await resolveAnswer(areas, { dialog: 'save', path: 'exports/out.zip', overwrite: 'replace' })).toEqual({ dialog: 'save', path: join(areas.exports, 'out.zip'), overwrite: 'replace', within: [areas.exports] });
-    for (const path of ['imports/out.zip', 'workspace/SiteOrigin/bakery/siteorigin.project.json', 'workspace/copy']) await expect(resolveAnswer(areas, { dialog: 'save', path }), path).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    await expect(resolveAnswer(areas, { dialog: 'open', paths: ['imports'], within: ['/'] })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(await resolveAnswer(areas, { dialog: 'open', paths: ['exports/site.zip', 'workspace'] })).toEqual({
+      dialog: 'open',
+      paths: [join(areas.exports, 'site.zip'), areas.workspace],
+      within: open
+    });
+    expect(await resolveAnswer(areas, { dialog: 'save', path: 'exports/out.zip', overwrite: 'replace' })).toEqual({
+      dialog: 'save',
+      path: join(areas.exports, 'out.zip'),
+      overwrite: 'replace',
+      within: [areas.exports]
+    });
+    for (const path of ['imports/out.zip', 'workspace/SiteOrigin/bakery/siteorigin.project.json', 'workspace/copy'])
+      await expect(resolveAnswer(areas, { dialog: 'save', path }), path).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(resolveAnswer(areas, { dialog: 'open', paths: ['imports'], within: ['/'] })).rejects.toMatchObject({
+      code: 'BAD_REQUEST'
+    });
     expect(await resolveAnswer(areas, { dialog: 'message', button: 'OK' })).toEqual({ dialog: 'message', button: 'OK' });
   });
 });
@@ -261,11 +364,25 @@ describe('session files', () => {
   it('stages a sample image under a new name, never over a file', async () => {
     const { areas } = folders();
     const staged = await stageImport(REPO_ROOT, areas.imports, { name: 'harbour.jpg', sample: 'hero.jpg' });
-    expect(staged).toMatchObject({ path: join(areas.imports, 'harbour.jpg'), logical: 'imports/harbour.jpg', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(staged).toMatchObject({
+      path: join(areas.imports, 'harbour.jpg'),
+      logical: 'imports/harbour.jpg',
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/)
+    });
     expect(readFileSync(staged.path)).toEqual(readFileSync(join(REPO_ROOT, 'tests', 'fixtures', 'sample-photos', 'hero.jpg')));
-    await expect(stageImport(REPO_ROOT, areas.imports, { name: 'harbour.jpg', sample: 'studio.jpg' })).rejects.toMatchObject({ code: 'OP_FAILED', details: { reason: 'exists' } });
+    await expect(stageImport(REPO_ROOT, areas.imports, { name: 'harbour.jpg', sample: 'studio.jpg' })).rejects.toMatchObject({
+      code: 'OP_FAILED',
+      details: { reason: 'exists' }
+    });
     expect(readFileSync(staged.path)).toEqual(readFileSync(join(REPO_ROOT, 'tests', 'fixtures', 'sample-photos', 'hero.jpg')));
-    for (const args of [{ name: '../x.jpg', sample: 'hero.jpg' }, { name: 'a\\b.jpg', sample: 'hero.jpg' }, { name: 'x.png', sample: 'hero.jpg' }, { sample: 'nope.jpg' }, { name: '.hidden.jpg', sample: 'hero.jpg' }, { sample: 'hero.jpg', from: '/etc/passwd' }])
+    for (const args of [
+      { name: '../x.jpg', sample: 'hero.jpg' },
+      { name: 'a\\b.jpg', sample: 'hero.jpg' },
+      { name: 'x.png', sample: 'hero.jpg' },
+      { sample: 'nope.jpg' },
+      { name: '.hidden.jpg', sample: 'hero.jpg' },
+      { sample: 'hero.jpg', from: '/etc/passwd' }
+    ])
       await expect(stageImport(REPO_ROOT, areas.imports, args), JSON.stringify(args)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(existsSync(join(areas.imports, 'x.png'))).toBe(false);
   });
@@ -274,7 +391,10 @@ describe('session files', () => {
     const { areas, outside } = folders();
     rmSync(areas.imports, { recursive: true });
     symlinkSync(outside, areas.imports);
-    await expect(stageImport(REPO_ROOT, areas.imports, { name: 'x.jpg', sample: 'hero.jpg' })).rejects.toMatchObject({ code: 'OP_FAILED', details: { reason: 'moved' } });
+    await expect(stageImport(REPO_ROOT, areas.imports, { name: 'x.jpg', sample: 'hero.jpg' })).rejects.toMatchObject({
+      code: 'OP_FAILED',
+      details: { reason: 'moved' }
+    });
     expect(existsSync(join(outside, 'x.jpg'))).toBe(false);
   });
 
@@ -288,14 +408,23 @@ describe('session files', () => {
         { name: 'site.zip', path: join(areas.exports, 'site.zip'), type: 'file', bytes: 3 }
       ]
     });
-    await expect(listSessionFolder(areas, 'exports/site.zip')).rejects.toMatchObject({ code: 'OP_FAILED', details: { reason: 'not-a-folder' } });
+    await expect(listSessionFolder(areas, 'exports/site.zip')).rejects.toMatchObject({
+      code: 'OP_FAILED',
+      details: { reason: 'not-a-folder' }
+    });
     await expect(listSessionFolder(areas, 'profile')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 });
 
 describe('the session’s desktop operations', () => {
   let n = 0;
-  const req = (op: string, args?: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ v: 1, id: `d${++n}`, op, ...(args ? { args } : {}), ...extra });
+  const req = (op: string, args?: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    v: 1,
+    id: `d${++n}`,
+    op,
+    ...(args ? { args } : {}),
+    ...extra
+  });
   const ok = <T>(r: Reply): T => {
     if (!r.ok) throw new Error(`${r.op} failed: ${r.error.code} ${r.error.message}`);
     return (r as Success<T>).result;
@@ -313,7 +442,17 @@ describe('the session’s desktop operations', () => {
     const s = new Session({ appRoot: REPO_ROOT });
     const any = s as any;
     any.state = 'ready';
-    s.paths = { root, profile: join(root, 'profile'), workspace: areas.workspace, projects: join(areas.workspace, 'SiteOrigin'), imports: areas.imports, exports: areas.exports, home: join(root, 'home'), tmp: join(root, 'tmp'), artifacts: join(root, 'artifacts') };
+    s.paths = {
+      root,
+      profile: join(root, 'profile'),
+      workspace: areas.workspace,
+      projects: join(areas.workspace, 'SiteOrigin'),
+      imports: areas.imports,
+      exports: areas.exports,
+      home: join(root, 'home'),
+      tmp: join(root, 'tmp'),
+      artifacts: join(root, 'artifacts')
+    };
     s.app = {
       evaluate: async (fn: (electron: unknown, arg: unknown) => unknown, arg: unknown) => {
         (globalThis as Record<symbol, unknown>)[DESKTOP_FIXTURES] = desktop.fixtures;
@@ -330,17 +469,35 @@ describe('the session’s desktop operations', () => {
 
   it('sets answers by session path, and refuses a malformed one or one outside the session', async () => {
     const { s, desktop, areas } = started();
-    const set = ok<{ answers: string[] }>(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'open', paths: ['exports/site.zip'] }, { dialog: 'save', path: 'exports/out.zip' }] })));
+    const set = ok<{ answers: string[] }>(
+      await s.call(
+        req('desktop.setAnswers', {
+          answers: [
+            { dialog: 'open', paths: ['exports/site.zip'] },
+            { dialog: 'save', path: 'exports/out.zip' }
+          ]
+        })
+      )
+    );
     expect(set.answers).toHaveLength(2);
     expect(desktop.fixtures.events().pending.map((a) => [a.paths ?? a.path, a.request])).toEqual([
       [[join(areas.exports, 'site.zip')], 'd1'],
       [join(areas.exports, 'out.zip'), 'd1']
     ]);
-    expect(err(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'open', paths: ['profile/api-keys.json'] }] })))).toMatchObject({ code: 'BAD_REQUEST' });
-    expect(err(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'save', button: 'OK' }] })))).toMatchObject({ code: 'BAD_REQUEST', message: 'Answer 1: "button" is the label of a button, for a message chooser.' });
+    expect(err(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'open', paths: ['profile/api-keys.json'] }] })))).toMatchObject(
+      { code: 'BAD_REQUEST' }
+    );
+    expect(err(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'save', button: 'OK' }] })))).toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'Answer 1: "button" is the label of a button, for a message chooser.'
+    });
     // A malformed answer is the client's mistake, however it is worded.
-    expect(err(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'open', cancel: true, '[window-closed] x': 1 }] })))).toMatchObject({ code: 'BAD_REQUEST', retryable: false });
-    expect(err(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'save', path: 'workspace/copy' }] })))).toMatchObject({ code: 'BAD_REQUEST' });
+    expect(
+      err(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'open', cancel: true, '[window-closed] x': 1 }] })))
+    ).toMatchObject({ code: 'BAD_REQUEST', retryable: false });
+    expect(err(await s.call(req('desktop.setAnswers', { answers: [{ dialog: 'save', path: 'workspace/copy' }] })))).toMatchObject({
+      code: 'BAD_REQUEST'
+    });
     expect(err(await s.call(req('desktop.setAnswers', { answers: 'all' })))).toMatchObject({ code: 'BAD_REQUEST' });
     expect(err(await s.call(req('desktop.setAnswers', { answers: [], extra: 1 })))).toMatchObject({ code: 'BAD_REQUEST' });
     // Refusals changed nothing.
@@ -356,7 +513,9 @@ describe('the session’s desktop operations', () => {
     expect(first.entries.map((e: any) => [e.type, e.outcome])).toEqual([['chooser', 'unanswered']]);
     expect(ok<any>(await s.call(req('desktop.events', { after: first.next }))).entries).toEqual([]);
     await desktop.dialog.showOpenDialog({ id: 1 }, { title: 'Open again', properties: ['openFile'] });
-    expect(ok<any>(await s.call(req('desktop.events', { after: first.next, limit: 1 }))).entries.map((e: any) => e.title)).toEqual(['Open again']);
+    expect(ok<any>(await s.call(req('desktop.events', { after: first.next, limit: 1 }))).entries.map((e: any) => e.title)).toEqual([
+      'Open again'
+    ]);
     expect(ok<any>(await s.call(req('desktop.events', { limit: 1 }))).entries.map((e: any) => e.title)).toEqual(['Open']);
     expect(err(await s.call(req('desktop.events', { after: -1 })))).toMatchObject({ code: 'BAD_REQUEST' });
     expect(err(await s.call(req('desktop.events', { limit: 0 })))).toMatchObject({ code: 'BAD_REQUEST' });
@@ -369,12 +528,22 @@ describe('the session’s desktop operations', () => {
     const done = ok<any>(await s.call(req('menu.invoke', { path: ['File', 'New Project…'] })));
     expect(done).toMatchObject({ path: ['File', 'New Project…'], window: null, status: 'dispatched' });
     expect(fake.clicks.map((c) => c.label)).toEqual(['New Project…']);
-    expect(err(await s.call(req('menu.invoke', { path: ['File', 'Export…'] })))).toMatchObject({ code: 'OP_FAILED', retryable: false, details: { reason: 'disabled' } });
+    expect(err(await s.call(req('menu.invoke', { path: ['File', 'Export…'] })))).toMatchObject({
+      code: 'OP_FAILED',
+      retryable: false,
+      details: { reason: 'disabled' }
+    });
     expect(err(await s.call(req('menu.invoke', { path: 'File' })))).toMatchObject({ code: 'BAD_REQUEST' });
     // A window named that is not there.
-    expect(err(await s.call(req('menu.invoke', { path: ['File', 'New Project…'] }, { expectWindow: 1 })))).toMatchObject({ code: 'WINDOW_CLOSED' });
+    expect(err(await s.call(req('menu.invoke', { path: ['File', 'New Project…'] }, { expectWindow: 1 })))).toMatchObject({
+      code: 'WINDOW_CLOSED'
+    });
     fake.addWindow(9);
-    expect(err(await s.call(req('menu.invoke', { path: ['File', 'New Project…'] })))).toMatchObject({ code: 'OP_FAILED', retryable: true, details: { reason: 'window-open' } });
+    expect(err(await s.call(req('menu.invoke', { path: ['File', 'New Project…'] })))).toMatchObject({
+      code: 'OP_FAILED',
+      retryable: true,
+      details: { reason: 'window-open' }
+    });
     expect(fake.clicks).toHaveLength(1);
   });
 
@@ -389,6 +558,15 @@ describe('the session’s desktop operations', () => {
 
   it('needs a started session', async () => {
     const s = new Session({ appRoot: REPO_ROOT });
-    for (const op of ['window.close', 'menu.list', 'menu.invoke', 'desktop.setAnswers', 'desktop.events', 'files.stageImport', 'files.list']) expect(err(await s.call(req(op))).code, op).toBe('NOT_STARTED');
+    for (const op of [
+      'window.close',
+      'menu.list',
+      'menu.invoke',
+      'desktop.setAnswers',
+      'desktop.events',
+      'files.stageImport',
+      'files.list'
+    ])
+      expect(err(await s.call(req(op))).code, op).toBe('NOT_STARTED');
   });
 });

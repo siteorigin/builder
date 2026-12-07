@@ -9,7 +9,17 @@ import { SwitchRow } from '../components/ui';
 import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
 
 /** `disabled`: held by the caller, as Export holds it while an export copies the project, so what is copied is what the switch says. */
-export function ContentModeSetting({ hint = CONTENT_MODE_HINT, disabled = false, label = 'Content mode', id }: { hint?: string; disabled?: boolean; label?: string; id?: string }) {
+export function ContentModeSetting({
+  hint = CONTENT_MODE_HINT,
+  disabled = false,
+  label = 'Content mode',
+  id
+}: {
+  hint?: string;
+  disabled?: boolean;
+  label?: string;
+  id?: string;
+}) {
   const on = useStore((s) => contentMode(s.snapshot));
   const shown = useStore((s) => canSetContentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't be saved: the switch waits rather than failing.
@@ -24,5 +34,7 @@ export function ContentModeSetting({ hint = CONTENT_MODE_HINT, disabled = false,
       setBusy(false);
     }
   };
-  return <SwitchRow checked={on} onChange={(next) => void change(next)} label={label} hint={hint} id={id} disabled={busy || held || disabled} />;
+  return (
+    <SwitchRow checked={on} onChange={(next) => void change(next)} label={label} hint={hint} id={id} disabled={busy || held || disabled} />
+  );
 }

@@ -22,10 +22,34 @@ import { foundationAs, restorePacks } from './fixtures/packs';
 type Handler = (payload: unknown) => void;
 const handlers = new Map<string, Set<Handler>>();
 const emit = (channel: string, payload: unknown) => handlers.get(channel)?.forEach((h) => h(payload));
-const calls = { localApply: 0, remoteApply: [] as unknown[], closes: 0, joins: [] as unknown[], leaves: 0, snapshots: [] as string[], presence: [] as unknown[], notes: [] as unknown[], localNotes: 0 };
+const calls = {
+  localApply: 0,
+  remoteApply: [] as unknown[],
+  closes: 0,
+  joins: [] as unknown[],
+  leaves: 0,
+  snapshots: [] as string[],
+  presence: [] as unknown[],
+  notes: [] as unknown[],
+  localNotes: 0
+};
 /** Holds the host's answer to the next notes read, while set. */
 let notesHeld: Promise<unknown> | null = null;
-const NOTES = { notes: [{ id: 'n1', text: 'Swap this photo', authorName: 'Ann', authorRole: 'viewer', createdAt: 1, pageId: 'p_home', target: null, resolved: false }], guestNotes: true };
+const NOTES = {
+  notes: [
+    {
+      id: 'n1',
+      text: 'Swap this photo',
+      authorName: 'Ann',
+      authorRole: 'viewer',
+      createdAt: 1,
+      pageId: 'p_home',
+      target: null,
+      resolved: false
+    }
+  ],
+  guestNotes: true
+};
 let closeAnswer = { ok: true };
 /** What the main process says the join is, when the editor asks. */
 let remoteStateAnswer: RemoteState = { phase: 'idle', ended: null };
@@ -36,7 +60,15 @@ let remoteSnapshot: LiveProjectSnapshot | null = null;
 
 const state = createStarterState('business', 'Acme', false);
 const home = state.site.homePageId;
-const live = (revision: number, extra: Partial<LiveProjectSnapshot> = {}): LiveProjectSnapshot => ({ revision, state: state as never, readOnly: false, aiBusy: false, runtime: { state: 'ready' }, copyEditable: {}, ...extra });
+const live = (revision: number, extra: Partial<LiveProjectSnapshot> = {}): LiveProjectSnapshot => ({
+  revision,
+  state: state as never,
+  readOnly: false,
+  aiBusy: false,
+  runtime: { state: 'ready' },
+  copyEditable: {},
+  ...extra
+});
 const admitted = (extra: Partial<Extract<RemoteState, { phase: 'admitted' }>> = {}): Extract<RemoteState, { phase: 'admitted' }> => ({
   phase: 'admitted',
   joinId: 'join-1',
@@ -91,7 +123,13 @@ let pending: Loaded;
 beforeAll(async () => {
   // Leaving settles what is being typed (lib/leave.ts), which looks for the focused field.
   (globalThis as unknown as { HTMLElement: unknown }).HTMLElement ??= class {};
-  (globalThis as unknown as { document: unknown }).document = { activeElement: null, body: null, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] };
+  (globalThis as unknown as { document: unknown }).document = {
+    activeElement: null,
+    body: null,
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
   (globalThis as unknown as { window: unknown }).window = {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
@@ -195,7 +233,18 @@ afterEach(() => {
   remoteSnapshot = null;
   remoteStateAnswer = { phase: 'idle', ended: null };
   remoteApplyAnswer = APPLIED;
-  store.setState({ toasts: [], snapshot: null, remote: { phase: 'idle', ended: null }, remotePresence: null, remoteAi: null, selection: null, pageId: null, notes: null, heldEdits: [], unsentTexts: [] });
+  store.setState({
+    toasts: [],
+    snapshot: null,
+    remote: { phase: 'idle', ended: null },
+    remotePresence: null,
+    remoteAi: null,
+    selection: null,
+    pageId: null,
+    notes: null,
+    heldEdits: [],
+    unsentTexts: []
+  });
 });
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -204,7 +253,10 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 function listen() {
   const changed: ProjectSnapshot[] = [];
   let closed = 0;
-  offs.push(store.api.on('project:changed', (s: ProjectSnapshot) => void changed.push(s)), store.api.on('project:closed', () => void closed++));
+  offs.push(
+    store.api.on('project:changed', (s: ProjectSnapshot) => void changed.push(s)),
+    store.api.on('project:closed', () => void closed++)
+  );
   return { changed, closed: () => closed };
 }
 
@@ -224,7 +276,12 @@ async function shown(extra: Partial<Extract<RemoteState, { phase: 'admitted' }>>
 describe('the transport', () => {
   it('routes each call when it is made, so a method kept before the switch reaches the project shown now', async () => {
     let localCalls = 0;
-    const local = { platform: 'test', project: { apply: async () => ++localCalls }, app: { info: async () => 'local app' }, on: () => () => undefined } as unknown as BuilderApi;
+    const local = {
+      platform: 'test',
+      project: { apply: async () => ++localCalls },
+      app: { info: async () => 'local app' },
+      on: () => () => undefined
+    } as unknown as BuilderApi;
     const t = transports.createTransport(() => local);
     const kept = t.api.project;
     const { apply } = t.api.project;
@@ -256,15 +313,20 @@ describe('the transport', () => {
     t.use(null);
     // A bridge without one (or with something that is not one) reads as no zoom.
     expect(transports.createTransport(() => ({ on: () => () => undefined }) as unknown as BuilderApi).api.zoomFactor()).toBe(1);
-    expect(transports.createTransport(() => ({ zoomFactor: {}, on: () => () => undefined }) as unknown as BuilderApi).api.zoomFactor()).toBe(1);
+    expect(
+      transports.createTransport(() => ({ zoomFactor: {}, on: () => () => undefined }) as unknown as BuilderApi).api.zoomFactor()
+    ).toBe(1);
   });
 
   it('delivers the shown project’s events only, and this computer’s own events always', () => {
     const listeners = new Map<string, Set<Handler>>();
-    const local = { on: (ch: string, cb: Handler) => (listeners.set(ch, new Set([...(listeners.get(ch) ?? []), cb])), () => listeners.get(ch)!.delete(cb)) } as unknown as BuilderApi;
+    const local = {
+      on: (ch: string, cb: Handler) => (listeners.set(ch, new Set([...(listeners.get(ch) ?? []), cb])), () => listeners.get(ch)!.delete(cb))
+    } as unknown as BuilderApi;
     // This computer's project comes as the main process sends it: here, each one whole (shared/project-feed.ts).
     let seq = 0;
-    const fire = (ch: string, p: unknown) => listeners.get(ch)?.forEach((cb) => cb(ch === 'project:changed' ? { seq: ++seq, base: null, revision: seq, snapshot: p } : p));
+    const fire = (ch: string, p: unknown) =>
+      listeners.get(ch)?.forEach((cb) => cb(ch === 'project:changed' ? { seq: ++seq, base: null, revision: seq, snapshot: p } : p));
     const t = transports.createTransport(() => local);
     const got: unknown[] = [];
     const menus: unknown[] = [];
@@ -358,7 +420,23 @@ describe('pinned notes in the remote shell (#770)', () => {
       return Promise.resolve({ notes: [], guestNotes: true });
     };
     try {
-      const snap = (workspaceKey: string) => ({ dir: '/p', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'stopped' }, workspaceKey }) as never;
+      const snap = (workspaceKey: string) =>
+        ({
+          dir: '/p',
+          state,
+          revision: 1,
+          history: { canUndo: false, canRedo: false, entries: [] },
+          diagnostics: [],
+          recoveryNotes: [],
+          aiBusy: false,
+          assetUsage: {},
+          missingAssets: [],
+          conflicts: [],
+          localState: {},
+          recentExports: [],
+          runtime: { state: 'stopped' },
+          workspaceKey
+        }) as never;
       store.setState({ snapshot: snap('open-a') });
       offs.push(notesFeed.followNotes());
       // Open the popover after followNotes has subscribed to open-a so the switch below exercises a real opening change.
@@ -385,19 +463,35 @@ describe('pinned notes in the remote shell (#770)', () => {
 describe('the host’s project as the editor shows it', () => {
   it('is editable by a collaborator, with nothing of the host’s own history, folder or AI', () => {
     const snap = snapshots.remoteSnapshot(admitted(), live(7));
-    expect(snap).toMatchObject({ dir: '', revision: 7, readOnly: null, aiBusy: false, workspaceKey: 'remote:join-1', history: { canUndo: false, canRedo: false, entries: [] }, conflicts: [], runtime: { state: 'ready', url: 'http://127.0.0.1:4555' } });
+    expect(snap).toMatchObject({
+      dir: '',
+      revision: 7,
+      readOnly: null,
+      aiBusy: false,
+      workspaceKey: 'remote:join-1',
+      history: { canUndo: false, canRedo: false, entries: [] },
+      conflicts: [],
+      runtime: { state: 'ready', url: 'http://127.0.0.1:4555' }
+    });
     expect(snapshots.isRemoteOpening(snap.workspaceKey)).toBe(true);
   });
 
   it('shows Project health as the host found it for the documents it shares (#1797)', () => {
     const host = createStarterState('showcase', 'Harbour', false);
     const found = validateState(host);
-    const shared = liveSnapshot({ state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: found }, ['/Users/ann/Sites/harbour', '/Users/ann']);
+    const shared = liveSnapshot(
+      { state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: found },
+      ['/Users/ann/Sites/harbour', '/Users/ann']
+    );
     // What only the code guests are never sent shows: an empty picture, a form that goes nowhere.
     for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) {
       const snap = snapshots.remoteSnapshot(admitted({ role }), shared);
       expect(snap.diagnostics).toEqual(found);
-      for (const code of ['IMAGE_UNFILLED', 'FORM_UNCONNECTED']) expect(snap.diagnostics.some((d: { code: string }) => d.code === code), code).toBe(true);
+      for (const code of ['IMAGE_UNFILLED', 'FORM_UNCONNECTED'])
+        expect(
+          snap.diagnostics.some((d: { code: string }) => d.code === code),
+          code
+        ).toBe(true);
     }
     // Sent without them (too large for one frame with them): Project health says so, never "No problems".
     expect(snapshots.remoteSnapshot(admitted(), live(7)).diagnostics).toEqual(snapshots.HEALTH_WITHHELD);
@@ -412,7 +506,15 @@ describe('the host’s project as the editor shows it', () => {
     const id = Object.keys(host.components).find((k) => host.components[k].componentId === 'layout.section')!;
     const bundled = host.components[id];
     expect(bundled.source).toEqual(expect.any(String));
-    const shared = (shipped: Record<string, string>) => JSON.parse(JSON.stringify(liveSnapshot({ state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped, diagnostics: [] }, ['/Users/ann/Sites/shared', '/Users/ann']))) as LiveProjectSnapshot;
+    const shared = (shipped: Record<string, string>) =>
+      JSON.parse(
+        JSON.stringify(
+          liveSnapshot(
+            { state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped, diagnostics: [] },
+            ['/Users/ann/Sites/shared', '/Users/ann']
+          )
+        )
+      ) as LiveProjectSnapshot;
     const hashes = shippedHashes(host);
     expect(Object.keys(hashes)).toContain(id);
     const sent = shared(hashes);
@@ -422,7 +524,8 @@ describe('the host’s project as the editor shows it', () => {
     expect(snap.state.components[id]).toEqual(bundled);
     expect(snapshots.remoteSnapshot(admitted({ role: 'copy-editor' }), sent).state).toBe(snap.state);
     // Not vouched for, or with another hash (another release, or a copy the host changed): as sent.
-    for (const other of [{}, { [id]: 'sha256:0' }]) expect(snapshots.remoteSnapshot(admitted(), shared(other)).state.components[id]).not.toHaveProperty('source');
+    for (const other of [{}, { [id]: 'sha256:0' }])
+      expect(snapshots.remoteSnapshot(admitted(), shared(other)).state.components[id]).not.toHaveProperty('source');
 
     // The host's project arriving before this app's catalogue shows again once the catalogue has arrived.
     try {
@@ -449,7 +552,15 @@ describe('the host’s project as the editor shows it', () => {
       const bento = structuredClone(acme.components[0]);
       const host = { ...createStarterState('blank', 'Shared', false) };
       host.components = { ...host.components, [bento.id]: bento };
-      const shared = (shipped: Record<string, string>) => JSON.parse(JSON.stringify(liveSnapshot({ state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped, diagnostics: [] }, ['/Users/ann/Sites/shared', '/Users/ann']))) as LiveProjectSnapshot;
+      const shared = (shipped: Record<string, string>) =>
+        JSON.parse(
+          JSON.stringify(
+            liveSnapshot(
+              { state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped, diagnostics: [] },
+              ['/Users/ann/Sites/shared', '/Users/ann']
+            )
+          )
+        ) as LiveProjectSnapshot;
       const hashes = shippedHashes(host);
       expect(Object.keys(hashes)).toContain(bento.id);
       const sent = shared(hashes);
@@ -461,7 +572,11 @@ describe('the host’s project as the editor shows it', () => {
       expect(snap.state.components[bento.id]).toBe(findTheme('acme')!.components[0]);
       expect(bundledClippedPictures(snap.state.components[bento.id])).toEqual(['featuredImage', 'cardImage']);
       // Another release of it, or a copy the host changed: as sent.
-      expect(snapshots.remoteSnapshot(admitted(), shared({ [bento.id]: definitionHash({ ...bento, name: 'Bento (mine)' }) })).state.components[bento.id]).not.toHaveProperty('source');
+      expect(
+        snapshots.remoteSnapshot(admitted(), shared({ [bento.id]: definitionHash({ ...bento, name: 'Bento (mine)' }) })).state.components[
+          bento.id
+        ]
+      ).not.toHaveProperty('source');
       host.components[bento.id] = { ...bento, name: 'Bento (mine)' };
       expect(shippedHashes(host)).not.toHaveProperty(bento.id);
     } finally {
@@ -470,7 +585,8 @@ describe('the host’s project as the editor shows it', () => {
   });
 
   it('is read-only, saying why, whenever the guest cannot edit it now', () => {
-    const reason = (remote: Partial<Extract<RemoteState, { phase: 'admitted' }>>, l: Partial<LiveProjectSnapshot> = {}) => snapshots.remoteSnapshot(admitted(remote), live(7, l)).readOnly?.reason;
+    const reason = (remote: Partial<Extract<RemoteState, { phase: 'admitted' }>>, l: Partial<LiveProjectSnapshot> = {}) =>
+      snapshots.remoteSnapshot(admitted(remote), live(7, l)).readOnly?.reason;
     expect(reason({ role: 'viewer' })).toMatch(/as a viewer/);
     expect(reason({ hostConnected: false })).toMatch(/host is reconnecting/);
     expect(reason({ reconnecting: true })).toMatch(/connection to the live session dropped/);
@@ -484,8 +600,13 @@ describe('the host’s project as the editor shows it', () => {
 
   it('is read-only to a copy editor but for the words and pictures the host grants, paused whenever anyone’s editing is (#1318)', () => {
     const grant = { [Object.keys(state.components)[0]]: ['heading'] };
-    const readOnly = (remote: Partial<Extract<RemoteState, { phase: 'admitted' }>>, l: Partial<LiveProjectSnapshot> = {}) => snapshots.remoteSnapshot(admitted({ role: 'copy-editor', ...remote }), live(7, { copyEditable: grant, ...l })).readOnly;
-    expect(readOnly({})).toEqual({ reason: expect.stringMatching(/copy editor.*words and pictures/), canUnlock: false, copyOnly: { props: grant, paused: false } });
+    const readOnly = (remote: Partial<Extract<RemoteState, { phase: 'admitted' }>>, l: Partial<LiveProjectSnapshot> = {}) =>
+      snapshots.remoteSnapshot(admitted({ role: 'copy-editor', ...remote }), live(7, { copyEditable: grant, ...l })).readOnly;
+    expect(readOnly({})).toEqual({
+      reason: expect.stringMatching(/copy editor.*words and pictures/),
+      canUnlock: false,
+      copyOnly: { props: grant, paused: false }
+    });
     for (const [remote, l, why] of [
       [{ hostConnected: false }, {}, /host is reconnecting/],
       [{ reconnecting: true }, {}, /connection to the live session dropped/],
@@ -493,14 +614,23 @@ describe('the host’s project as the editor shows it', () => {
       [{}, { readOnly: true }, /open read-only/],
       [{}, { aiBusy: true }, /AI is making changes/]
     ] as const)
-      expect(readOnly(remote, l), why.source).toEqual({ reason: expect.stringMatching(why), canUnlock: false, copyOnly: { props: grant, paused: true } });
+      expect(readOnly(remote, l), why.source).toEqual({
+        reason: expect.stringMatching(why),
+        canUnlock: false,
+        copyOnly: { props: grant, paused: true }
+      });
     // Nobody else is given a grant.
-    expect(snapshots.remoteSnapshot(admitted({ role: 'viewer' }), live(7, { copyEditable: grant })).readOnly).not.toHaveProperty('copyOnly');
+    expect(snapshots.remoteSnapshot(admitted({ role: 'viewer' }), live(7, { copyEditable: grant })).readOnly).not.toHaveProperty(
+      'copyOnly'
+    );
   });
 
   it('shows the preview only once the host’s is running and the cookie is in place', () => {
     expect(snapshots.remoteRuntime(admitted({ previewUrl: null }))).toEqual({ state: 'starting' });
-    expect(snapshots.remoteRuntime(admitted({ previewUrl: null, previewProblem: 'Could not open' }))).toEqual({ state: 'error', message: 'Could not open' });
+    expect(snapshots.remoteRuntime(admitted({ previewUrl: null, previewProblem: 'Could not open' }))).toEqual({
+      state: 'error',
+      message: 'Could not open'
+    });
     // A grant that could not be renewed is never shown as the page of the one before it.
     expect(snapshots.remoteRuntime(admitted({ previewProblem: 'Could not open' }))).toEqual({ state: 'error', message: 'Could not open' });
     expect(snapshots.remoteRuntime(admitted({ hostRuntime: 'starting' }))).toEqual({ state: 'starting' });
@@ -509,12 +639,28 @@ describe('the host’s project as the editor shows it', () => {
   });
 
   it('reads the host’s answers as the editor reads an edit’s result', () => {
-    expect(snapshots.remoteApplyResult({ ok: true, revision: 8, results: [{ pageId: 'p' }] }, 7)).toEqual({ ok: true, revision: 8, results: [{ pageId: 'p' }] });
-    expect(snapshots.remoteApplyResult({ ok: false, error: { code: 'STALE_REVISION', message: 'Moved on', recoverable: true } }, 7)).toEqual({ ok: false, revision: 7, error: { code: 'STALE_REVISION', message: 'Moved on', recoverable: true } });
+    expect(snapshots.remoteApplyResult({ ok: true, revision: 8, results: [{ pageId: 'p' }] }, 7)).toEqual({
+      ok: true,
+      revision: 8,
+      results: [{ pageId: 'p' }]
+    });
+    expect(
+      snapshots.remoteApplyResult({ ok: false, error: { code: 'STALE_REVISION', message: 'Moved on', recoverable: true } }, 7)
+    ).toEqual({ ok: false, revision: 7, error: { code: 'STALE_REVISION', message: 'Moved on', recoverable: true } });
     // A refusal of a live session's own, or the host busy with its AI, is a change not made, in its words: never an AI
     // the guest could stop, nor a conflict that would read this computer's files again.
-    for (const code of ['PERMISSION_DENIED', 'BUSY', 'EXPIRED', 'UNAVAILABLE'] as const) expect(snapshots.remoteToolError({ code, message: 'No', recoverable: true })).toEqual({ code: 'CANCELLED', message: 'No', recoverable: true });
-    expect(snapshots.remoteToolError({ code: 'VALIDATION_FAILED', message: 'Bad', recoverable: false, operationIndex: 2 })).toEqual({ code: 'VALIDATION_FAILED', message: 'Bad', recoverable: false, operationIndex: 2 });
+    for (const code of ['PERMISSION_DENIED', 'BUSY', 'EXPIRED', 'UNAVAILABLE'] as const)
+      expect(snapshots.remoteToolError({ code, message: 'No', recoverable: true })).toEqual({
+        code: 'CANCELLED',
+        message: 'No',
+        recoverable: true
+      });
+    expect(snapshots.remoteToolError({ code: 'VALIDATION_FAILED', message: 'Bad', recoverable: false, operationIndex: 2 })).toEqual({
+      code: 'VALIDATION_FAILED',
+      message: 'Bad',
+      recoverable: false,
+      operationIndex: 2
+    });
   });
 });
 
@@ -528,17 +674,30 @@ describe('following the session', () => {
     expect(session.isRemoteShell(store.getState())).toBe(true);
     // An edit is answered once the editor holds the project that has it, as a local one is, so what it made can be selected.
     let answered = false;
-    const applying = store.api.project.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Hi' }], expectedRevision: 7 }, { label: 'Rename page', opening: 'remote:join-1' }).then((r: unknown) => ((answered = true), r));
+    const applying = store.api.project
+      .apply(
+        { operations: [{ type: 'page.update', pageId: home, title: 'Hi' }], expectedRevision: 7 },
+        { label: 'Rename page', opening: 'remote:join-1' }
+      )
+      .then((r: unknown) => ((answered = true), r));
     await flush();
     expect(answered).toBe(false);
     emit('remote:changed', { joinId: 'join-1', snapshot: live(8) });
     const result = await applying;
     expect(result).toEqual({ ok: true, revision: 8, results: [{ nodeId: 'n-new' }] });
     expect(events.changed.at(-1)?.revision).toBe(8);
-    expect(calls.remoteApply).toEqual([{ joinId: 'join-1', batch: { operations: [{ type: 'page.update', pageId: home, title: 'Hi' }], expectedRevision: 7, label: 'Rename page' } }]);
+    expect(calls.remoteApply).toEqual([
+      {
+        joinId: 'join-1',
+        batch: { operations: [{ type: 'page.update', pageId: home, title: 'Hi' }], expectedRevision: 7, label: 'Rename page' }
+      }
+    ]);
     expect(calls.localApply).toBe(0);
     // An edit made in another opening (this computer's project, a join that ended) is refused here.
-    expect(await store.api.project.apply({ operations: [] }, { opening: '/sites/acme#1' })).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(await store.api.project.apply({ operations: [] }, { opening: '/sites/acme#1' })).toMatchObject({
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH' }
+    });
     // What the editor asks of every project is answered with nothing to show; the host's alone is refused.
     expect(await store.api.project.flush()).toBe(true);
     await expect(store.api.project.saveLocalState({}, 'remote:join-1')).resolves.toBeUndefined();
@@ -578,7 +737,12 @@ describe('following the session', () => {
     emit('remote:state', admitted({ previewRevision: 6 }));
     expect(session.loadedRevision(store.getState())).toBe(6);
     // Locally, the editor's own revision.
-    expect(session.loadedRevision({ snapshot: { revision: 4, workspaceKey: '/sites/acme#1' } as ProjectSnapshot, remote: admitted({ previewRevision: 9 }) })).toBe(4);
+    expect(
+      session.loadedRevision({
+        snapshot: { revision: 4, workspaceKey: '/sites/acme#1' } as ProjectSnapshot,
+        remote: admitted({ previewRevision: 9 })
+      })
+    ).toBe(4);
   });
 
   it('lets the canvas open another of the host’s pages, with no preview here to check its route on first (#1529)', async () => {
@@ -592,7 +756,10 @@ describe('following the session', () => {
 
   it('never answers an edit as made once its join has ended while it waited for the project', async () => {
     await shown();
-    const applying = store.api.project.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Hi' }] }, { opening: 'remote:join-1' });
+    const applying = store.api.project.apply(
+      { operations: [{ type: 'page.update', pageId: home, title: 'Hi' }] },
+      { opening: 'remote:join-1' }
+    );
     await flush();
     session.applyRemoteState({ phase: 'idle', ended: { reason: 'kicked', message: 'The host removed you from the live session.' } });
     expect(await applying).toMatchObject({ ok: false, error: { code: 'CANCELLED' } });
@@ -603,7 +770,10 @@ describe('following the session', () => {
     remoteApplyAnswer = { ok: false, error: { code: 'STALE_REVISION', message: 'Moved on', recoverable: true } };
     remoteSnapshot = live(9);
     const asked = calls.snapshots.length;
-    expect(await store.api.project.apply({ operations: [] }, { opening: 'remote:join-1' })).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(await store.api.project.apply({ operations: [] }, { opening: 'remote:join-1' })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
     expect(calls.snapshots.length).toBe(asked + 1);
     expect((await store.api.project.snapshot())?.revision).toBe(9);
   });
@@ -612,7 +782,9 @@ describe('following the session', () => {
     const owner = { kind: 'page' as const, id: home };
     const placed = Object.values(state.pages[home].nodes).find((n) => n.kind === 'instance')!;
     if (placed.kind !== 'instance') throw new Error('no placement');
-    const prop = Object.keys(state.components[placed.definitionId].properties).find((p) => state.components[placed.definitionId].properties[p].type === 'string')!;
+    const prop = Object.keys(state.components[placed.definitionId].properties).find(
+      (p) => state.components[placed.definitionId].properties[p].type === 'string'
+    )!;
     const copyEditable = { [placed.definitionId]: [prop] };
     await shown({ role: 'copy-editor' }, live(7, { copyEditable }));
     offs.push(...session.followRemote());
@@ -625,30 +797,56 @@ describe('following the session', () => {
     calls.remoteApply.length = 0;
     // A layout change beside it, or a property the host did not grant: the whole batch refused here, naming the one.
     const other = Object.keys(state.components[placed.definitionId].properties).find((p) => p !== prop) ?? 'nope';
-    expect(await store.api.project.apply({ operations: [reword, { type: 'node.remove', owner, nodeId: placed.id }] }, { opening: 'remote:join-1' })).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/cannot make "node.remove"/), details: { operationIndex: 1 } } });
-    expect(await store.api.project.apply({ operations: [{ ...reword, prop: other }] }, { opening: 'remote:join-1' })).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/Only the host/) } });
+    expect(
+      await store.api.project.apply(
+        { operations: [reword, { type: 'node.remove', owner, nodeId: placed.id }] },
+        { opening: 'remote:join-1' }
+      )
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', message: expect.stringMatching(/cannot make "node.remove"/), details: { operationIndex: 1 } }
+    });
+    expect(await store.api.project.apply({ operations: [{ ...reword, prop: other }] }, { opening: 'remote:join-1' })).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', message: expect.stringMatching(/Only the host/) }
+    });
     // A property the host no longer grants (its design changed) is refused at once.
     emit('remote:changed', { joinId: 'join-1', snapshot: live(9, { copyEditable: { [placed.definitionId]: [other] } }) });
-    expect(await store.api.project.apply({ operations: [reword] }, { opening: 'remote:join-1' })).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/Only the host/) } });
+    expect(await store.api.project.apply({ operations: [reword] }, { opening: 'remote:join-1' })).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', message: expect.stringMatching(/Only the host/) }
+    });
     // Paused (the host's AI at work), or made a viewer: nothing goes, and the reason says why.
     emit('remote:changed', { joinId: 'join-1', snapshot: live(10, { copyEditable, aiBusy: true }) });
-    expect(await store.api.project.apply({ operations: [reword] }, { opening: 'remote:join-1' })).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/AI is making changes/) } });
+    expect(await store.api.project.apply({ operations: [reword] }, { opening: 'remote:join-1' })).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', message: expect.stringMatching(/AI is making changes/) }
+    });
     emit('remote:changed', { joinId: 'join-1', snapshot: live(11, { copyEditable }) });
     emit('remote:state', admitted({ role: 'viewer' }));
-    expect(await store.api.project.apply({ operations: [reword] }, { opening: 'remote:join-1' })).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/as a viewer/) } });
+    expect(await store.api.project.apply({ operations: [reword] }, { opening: 'remote:join-1' })).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', message: expect.stringMatching(/as a viewer/) }
+    });
     expect(calls.remoteApply).toEqual([]);
   });
 
   it('offers back what a copy editor typed when it is refused, on the page or in the Inspector (#1318)', async () => {
     const actions = await import(/* @vite-ignore */ PATHS.actions);
     const owner = { kind: 'page' as const, id: home };
-    const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, index: 0, primitive: 'paragraph', text: 'Opening hours vary.' }]);
+    const r = applyOperations(state, [
+      { type: 'node.insert', owner, parentId: null, index: 0, primitive: 'paragraph', text: 'Opening hours vary.' }
+    ]);
     const paragraph = r.results[0].nodeId as string;
     // Editing paused as the edit is made: the host's AI started.
     await shown({ role: 'copy-editor' }, live(7, { state: r.state as never, aiBusy: true }));
     const lastToast = () => store.getState().toasts.at(-1);
     expect(await actions.commitText({ owner, instancePath: [], nodeId: paragraph }, 'Open every day.')).toBe('restore');
-    expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/AI is making changes/), action: { label: 'Copy text', copies: { text: 'Open every day.' } } });
+    expect(lastToast()).toMatchObject({
+      kind: 'error',
+      text: expect.stringMatching(/AI is making changes/),
+      action: { label: 'Copy text', copies: { text: 'Open every day.' } }
+    });
     const op = { type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Open on Sundays.' };
     await store.commitDraft(store.getState().snapshot, () => store.commitOps([op], 'Edit text'), 'Open on Sundays.');
     expect(lastToast()).toMatchObject({ kind: 'error', action: { label: 'Copy text', copies: { text: 'Open on Sundays.' } } });
@@ -659,7 +857,10 @@ describe('following the session', () => {
     remoteSnapshot = null;
     session.applyRemoteState(admitted({ role: 'copy-editor' }));
     await flush();
-    const result = await store.api.project.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Hi' }] }, { opening: 'remote:join-1' });
+    const result = await store.api.project.apply(
+      { operations: [{ type: 'page.update', pageId: home, title: 'Hi' }] },
+      { opening: 'remote:join-1' }
+    );
     expect(result).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/on its way/) } });
     expect(calls.remoteApply).toEqual([]);
   });
@@ -667,7 +868,9 @@ describe('following the session', () => {
   it('lets a copy editor type on the page only into a page’s own text, and not while editing is paused (#1318)', async () => {
     const actions = await import(/* @vite-ignore */ PATHS.actions);
     const owner = { kind: 'page' as const, id: home };
-    const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, index: 0, primitive: 'paragraph', text: 'Opening hours vary.' }]);
+    const r = applyOperations(state, [
+      { type: 'node.insert', owner, parentId: null, index: 0, primitive: 'paragraph', text: 'Opening hours vary.' }
+    ]);
     const paragraph = r.results[0].nodeId as string;
     const placed = r.state.pages[home].rootIds.find((id) => r.state.pages[home].nodes[id].kind === 'instance')!;
     const at = (nodeId: string, instancePath: string[] = []) => ({ owner, instancePath, nodeId });
@@ -677,7 +880,9 @@ describe('following the session', () => {
     await shown({ role: 'copy-editor' }, live(7, { state: r.state as never }));
     expect(actions.canInlineEdit(at(paragraph))).toBe(true);
     // Text inside a placed section is its copy, changed in the Inspector; code's marked text is never typed over here.
-    const inner = Object.keys(r.state.components[(r.state.pages[home].nodes[placed] as { definitionId: string }).definitionId].tree?.nodes ?? {})[0];
+    const inner = Object.keys(
+      r.state.components[(r.state.pages[home].nodes[placed] as { definitionId: string }).definitionId].tree?.nodes ?? {}
+    )[0];
     if (inner) expect(actions.canInlineEdit(at(inner, [placed]))).toBe(false);
     expect(actions.canInlineEditCode({ owner, instancePath: [], nodeId: placed, prop: 'heading' } as never)).toBe(false);
     await shown({ role: 'copy-editor' }, live(7, { state: r.state as never, aiBusy: true }));
@@ -694,19 +899,28 @@ describe('following the session', () => {
     const heading = { owner, nodeId: faq, prop: 'heading', rich: false, label: 'Heading' };
     const question = { owner, nodeId: faq, prop: 'items', itemId: item, field: 'question', rich: false, label: 'Question' };
     // Granted the heading and each item's question, not its answer.
-    await shown({ role: 'copy-editor' }, live(7, { state: r.state as never, copyEditable: { [node.definitionId]: ['heading', 'items.question'] } }));
+    await shown(
+      { role: 'copy-editor' },
+      live(7, { state: r.state as never, copyEditable: { [node.definitionId]: ['heading', 'items.question'] } })
+    );
     expect(actions.canInlineEditCode(heading)).toBe(true);
     expect(actions.canInlineEditCode(question)).toBe(true);
     expect(actions.canInlineEditCode({ ...question, field: 'answer', label: 'Answer' })).toBe(false);
     expect(actions.canInlineEditCode({ ...heading, prop: 'lead', label: 'Supporting text' })).toBe(false);
     // Nor while editing is paused.
-    await shown({ role: 'copy-editor' }, live(7, { state: r.state as never, aiBusy: true, copyEditable: { [node.definitionId]: ['heading', 'items.question'] } }));
+    await shown(
+      { role: 'copy-editor' },
+      live(7, { state: r.state as never, aiBusy: true, copyEditable: { [node.definitionId]: ['heading', 'items.question'] } })
+    );
     expect(actions.canInlineEditCode(heading)).toBe(false);
   });
 
   it('refuses an edit while editing is paused, whatever asked for it, without asking the host', async () => {
     await shown({ role: 'viewer' });
-    const result = await store.api.project.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Hi' }] }, { opening: 'remote:join-1' });
+    const result = await store.api.project.apply(
+      { operations: [{ type: 'page.update', pageId: home, title: 'Hi' }] },
+      { opening: 'remote:join-1' }
+    );
     expect(result).toMatchObject({ ok: false, error: { code: 'CANCELLED', message: expect.stringMatching(/as a viewer/) } });
     expect(calls.remoteApply).toEqual([]);
   });
@@ -746,12 +960,16 @@ describe('following the session', () => {
     expect(calls.closes).toBe(2);
     expect(calls.joins).toEqual([{ inviteLink: 'http://relay.localhost:8787/s/abcdefghijkmnpqrstuvwxyz', displayName: 'Sarah' }]);
     // Called off while the project closed: no request reaches the host.
-    expect(await session.joinLive('http://relay.localhost:8787/s/abcdefghijkmnpqrstuvwxyz', 'Sarah', () => false)).toMatchObject({ ok: false });
+    expect(await session.joinLive('http://relay.localhost:8787/s/abcdefghijkmnpqrstuvwxyz', 'Sarah', () => false)).toMatchObject({
+      ok: false
+    });
     expect(calls.joins).toHaveLength(1);
     // Called off while the request went out: the place is given up again.
     store.setState({ snapshot: null });
     let asks = 0;
-    expect(await session.joinLive('http://relay.localhost:8787/s/abcdefghijkmnpqrstuvwxyz', 'Sarah', () => ++asks < 2)).toMatchObject({ ok: false });
+    expect(await session.joinLive('http://relay.localhost:8787/s/abcdefghijkmnpqrstuvwxyz', 'Sarah', () => ++asks < 2)).toMatchObject({
+      ok: false
+    });
     expect(calls.joins).toHaveLength(2);
     expect(calls.leaves).toBe(1);
   });
@@ -775,14 +993,44 @@ describe('following the session', () => {
 
 describe('text the guest typed when the session ends without them (#1462)', () => {
   const HOST_ENDED = { reason: 'ended', message: 'The host ended the live session.' } as const;
-  const kept = () => store.getState().unsentTexts.map((u: { label: string; text: string; project: string; why: string; uncertain?: boolean }) => ({ label: u.label, text: u.text, project: u.project, why: u.why, ...(u.uncertain ? { uncertain: true } : {}) }));
+  const kept = () =>
+    store.getState().unsentTexts.map((u: { label: string; text: string; project: string; why: string; uncertain?: boolean }) => ({
+      label: u.label,
+      text: u.text,
+      project: u.project,
+      why: u.why,
+      ...(u.uncertain ? { uncertain: true } : {})
+    }));
 
   it('keeps a held edit, a field being typed in and a Copy text offer to copy, with why, in place of the notice', async () => {
     await shown();
-    const off = pending.registerUnsent(() => ({ key: 'field-1', label: 'Edit Eyebrow in Split hero on Home', text: 'Open Saturdays 9 till 1' }));
+    const off = pending.registerUnsent(() => ({
+      key: 'field-1',
+      label: 'Edit Eyebrow in Split hero on Home',
+      text: 'Open Saturdays 9 till 1'
+    }));
     offs.push(off);
-    store.setState({ heldEdits: [{ id: 1, key: 'k', workspace: 'remote:join-1', operations: [], label: 'Edit Heading in Split hero on Home', base: [], place: 'Home', text: 'Bring your radios', phase: 'changed', seq: 1 }] });
-    store.toast('What you were typing was not saved, because the field went away.', 'error', store.copyTextAction('A line about valves', 'Edit Text'));
+    store.setState({
+      heldEdits: [
+        {
+          id: 1,
+          key: 'k',
+          workspace: 'remote:join-1',
+          operations: [],
+          label: 'Edit Heading in Split hero on Home',
+          base: [],
+          place: 'Home',
+          text: 'Bring your radios',
+          phase: 'changed',
+          seq: 1
+        }
+      ]
+    });
+    store.toast(
+      'What you were typing was not saved, because the field went away.',
+      'error',
+      store.copyTextAction('A line about valves', 'Edit Text')
+    );
     session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
     expect(kept()).toEqual([
       { label: 'Edit Heading in Split hero on Home', text: 'Bring your radios', project: 'Acme', why: HOST_ENDED.message },
@@ -813,11 +1061,27 @@ describe('text the guest typed when the session ends without them (#1462)', () =
     let answer: (r: unknown) => void = () => undefined;
     remoteApplyAnswer = new Promise((r) => (answer = r));
     // Handed over as typed text, as a typed commit is (store's sendEdit); a toggle or a drag carries none.
-    const applying = pending.sendTyped('Repairs while you wait', () => store.api.project.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Repairs while you wait' }] }, { opening: 'remote:join-1', label: 'Rename Home' }));
-    const toggled = store.api.project.apply({ operations: [{ type: 'page.update', pageId: home, noindex: true }] }, { opening: 'remote:join-1', label: 'Hide Home from search' });
+    const applying = pending.sendTyped('Repairs while you wait', () =>
+      store.api.project.apply(
+        { operations: [{ type: 'page.update', pageId: home, title: 'Repairs while you wait' }] },
+        { opening: 'remote:join-1', label: 'Rename Home' }
+      )
+    );
+    const toggled = store.api.project.apply(
+      { operations: [{ type: 'page.update', pageId: home, noindex: true }] },
+      { opening: 'remote:join-1', label: 'Hide Home from search' }
+    );
     await flush();
     session.applyRemoteState({ phase: 'idle', ended: { reason: 'expired-guest', message: 'Your access to the live session has ended.' } });
-    expect(kept()).toEqual([{ label: 'Rename Home', text: 'Repairs while you wait', project: 'Acme', why: 'Your access to the live session has ended.', uncertain: true }]);
+    expect(kept()).toEqual([
+      {
+        label: 'Rename Home',
+        text: 'Repairs while you wait',
+        project: 'Acme',
+        why: 'Your access to the live session has ended.',
+        uncertain: true
+      }
+    ]);
     answer({ ok: false, error: { code: 'CANCELLED', message: 'The live session ended.', recoverable: false } });
     void toggled;
     // Its late answer carries that it has been said already, so no notice repeats the card.
@@ -841,7 +1105,9 @@ describe('text the guest typed when the session ends without them (#1462)', () =
 
   it('says a request to the host’s AI on its way may have reached the host, and keeps words written since apart (#1841)', async () => {
     await shown();
-    store.setState({ remoteAiDraft: { joinId: 'join-1', text: 'Also make it red', pinned: null, mode: 'edit', sending: 'Make the heading bigger' } });
+    store.setState({
+      remoteAiDraft: { joinId: 'join-1', text: 'Also make it red', pinned: null, mode: 'edit', sending: 'Make the heading bigger' }
+    });
     session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
     expect(kept()).toEqual([
       { label: 'AI request', text: 'Make the heading bigger', project: 'Acme', why: HOST_ENDED.message, uncertain: true },
@@ -850,9 +1116,13 @@ describe('text the guest typed when the session ends without them (#1462)', () =
     // The words being sent, still in the box, count once.
     store.setState({ unsentTexts: [] });
     await shown();
-    store.setState({ remoteAiDraft: { joinId: 'join-1', text: 'Make the heading bigger', pinned: null, mode: 'edit', sending: 'Make the heading bigger' } });
+    store.setState({
+      remoteAiDraft: { joinId: 'join-1', text: 'Make the heading bigger', pinned: null, mode: 'edit', sending: 'Make the heading bigger' }
+    });
     session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
-    expect(kept()).toEqual([{ label: 'AI request', text: 'Make the heading bigger', project: 'Acme', why: HOST_ENDED.message, uncertain: true }]);
+    expect(kept()).toEqual([
+      { label: 'AI request', text: 'Make the heading bigger', project: 'Acme', why: HOST_ENDED.message, uncertain: true }
+    ]);
   });
 
   it('keeps nothing when the guest chose to leave, and only the notice when nothing was typed', async () => {
@@ -879,7 +1149,9 @@ describe('presence', () => {
     offs.push(session.syncRemotePresence());
     store.setState({ selection: headline(), viewport: 1024 });
     await new Promise((r) => setTimeout(r, session.REMOTE_PRESENCE_DELAY_MS + 30));
-    expect(calls.presence).toEqual([{ joinId: 'join-1', presence: { pageId: home, viewportWidth: 1024, selection: headline(), previewPath: '/' } }]);
+    expect(calls.presence).toEqual([
+      { joinId: 'join-1', presence: { pageId: home, viewportWidth: 1024, selection: headline(), previewPath: '/' } }
+    ]);
     store.setState({ remote: admitted({ role: 'viewer' }) });
     store.setState({ selection: null });
     await new Promise((r) => setTimeout(r, session.REMOTE_PRESENCE_DELAY_MS + 30));
@@ -888,9 +1160,35 @@ describe('presence', () => {
 
   it('shares a selection only on the page shown, or its header and footer', () => {
     const ref = headline();
-    const hostAt = liveHost.hostPresenceOf({ ...store.getState(), snapshot: { state } as ProjectSnapshot, pageId: home, selection: ref, definitionMode: null, templateMode: null, leftTab: 'pages', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, viewport: 1280 });
+    const hostAt = liveHost.hostPresenceOf({
+      ...store.getState(),
+      snapshot: { state } as ProjectSnapshot,
+      pageId: home,
+      selection: ref,
+      definitionMode: null,
+      templateMode: null,
+      leftTab: 'pages',
+      postView: 'write',
+      mode: 'edit',
+      post: null,
+      postPreviewAt: null,
+      viewport: 1280
+    });
     expect(hostAt.selection).toEqual(ref);
-    const elsewhere = liveHost.hostPresenceOf({ ...store.getState(), snapshot: { state } as ProjectSnapshot, pageId: home, selection: { ...ref, owner: { kind: 'page', id: 'another-page' } }, definitionMode: null, templateMode: null, leftTab: 'pages', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, viewport: 1280 });
+    const elsewhere = liveHost.hostPresenceOf({
+      ...store.getState(),
+      snapshot: { state } as ProjectSnapshot,
+      pageId: home,
+      selection: { ...ref, owner: { kind: 'page', id: 'another-page' } },
+      definitionMode: null,
+      templateMode: null,
+      leftTab: 'pages',
+      postView: 'write',
+      mode: 'edit',
+      post: null,
+      postPreviewAt: null,
+      viewport: 1280
+    });
     expect(elsewhere.selection).toBeNull();
   });
 
@@ -903,7 +1201,12 @@ describe('presence', () => {
         { guestId: 'g-3', displayName: 'Ann', role: 'viewer', colorSlot: 3, connected: true }
       ]
     });
-    const lines = view.presenceLines(state, remote, { joinId: 'join-1', host: { ...at, selection: null }, guests: { 'g-1': at, 'g-2': at, 'g-3': at }, activity: {} });
+    const lines = view.presenceLines(state, remote, {
+      joinId: 'join-1',
+      host: { ...at, selection: null },
+      guests: { 'g-1': at, 'g-2': at, 'g-3': at },
+      activity: {}
+    });
     expect(lines.map((l: { who: string; pageId: string | null }) => [l.who, l.pageId])).toEqual([
       ['Host', home],
       ['Tom', home]
@@ -922,8 +1225,15 @@ describe('presence', () => {
       { guestId: 'g-3', displayName: 'Ann', role: 'viewer' as const, colorSlot: 7, connected: true },
       { guestId: 'g-5', displayName: 'Cy', role: 'copy-editor' as const, colorSlot: 8, connected: true }
     ];
-    const roster = view.remoteRoster(state, admitted({ participants }), { joinId: 'join-1', host: at, guests: { 'g-2': at }, activity: {} });
-    expect(roster.map((l: { who: string; where: string; pageId: string | null; watching: boolean }) => [l.who, l.where, l.pageId, l.watching])).toEqual([
+    const roster = view.remoteRoster(state, admitted({ participants }), {
+      joinId: 'join-1',
+      host: at,
+      guests: { 'g-2': at },
+      activity: {}
+    });
+    expect(
+      roster.map((l: { who: string; where: string; pageId: string | null; watching: boolean }) => [l.who, l.where, l.pageId, l.watching])
+    ).toEqual([
       ['Host', state.pages[home].title, home, false],
       ['Tom', state.pages[home].title, home, false],
       ['Lee', 'Location not known yet', null, false],
@@ -932,7 +1242,11 @@ describe('presence', () => {
       ['Cy', 'Editing copy', null, true]
     ]);
     // A host that is away is not counted as here; presence from another join says nothing about where anyone is.
-    expect(view.remoteRoster(state, admitted({ participants, hostConnected: false }), { joinId: 'join-0', host: at, guests: {}, activity: {} }).map((l: { who: string; where: string }) => [l.who, l.where])).toEqual([
+    expect(
+      view
+        .remoteRoster(state, admitted({ participants, hostConnected: false }), { joinId: 'join-0', host: at, guests: {}, activity: {} })
+        .map((l: { who: string; where: string }) => [l.who, l.where])
+    ).toEqual([
       ['Tom', 'Location not known yet'],
       ['Lee', 'Location not known yet'],
       ['Ann', 'Watching'],
@@ -944,7 +1258,11 @@ describe('presence', () => {
     const now = 1_000_000;
     const remote = admitted({ sessionExpiresAt: now + 90 * 60_000, guestExpiresAt: now + 30 * 60_000 });
     expect(view.remoteLeftMs(remote, now)).toBe(30 * 60_000);
-    expect(view.remotePill(remote, now)).toMatchObject({ kind: 'live', text: 'Collaborator · 30m left', label: 'Connected to Acme as Collaborator, 30 minutes left' });
+    expect(view.remotePill(remote, now)).toMatchObject({
+      kind: 'live',
+      text: 'Collaborator · 30m left',
+      label: 'Connected to Acme as Collaborator, 30 minutes left'
+    });
     expect(view.remotePill(admitted({ role: 'viewer', sessionExpiresAt: now + 60_000 }), now).text).toBe('Viewer · 1m left');
     expect(view.remotePill(admitted({ hostConnected: false }), now).kind).toBe('away');
     expect(view.remotePill(admitted({ reconnecting: true }), now).kind).toBe('reconnecting');
@@ -952,7 +1270,13 @@ describe('presence', () => {
 });
 
 describe('the host’s AI (#769)', () => {
-  const ai = (joinId: string, extra: Record<string, unknown> = {}) => ({ joinId, access: { allowed: true, turnsLeft: 2 }, turns: [], activeRunId: null, ...extra });
+  const ai = (joinId: string, extra: Record<string, unknown> = {}) => ({
+    joinId,
+    access: { allowed: true, turnsLeft: 2 },
+    turns: [],
+    activeRunId: null,
+    ...extra
+  });
 
   it('gives a collaborator the AI column, and a viewer or copy editor never', () => {
     // The AI is a column of its own (#2895), apart from the right panel's views.
@@ -980,19 +1304,122 @@ describe('the host’s AI (#769)', () => {
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
     for (const kind of ['cmdk', 'health', 'settings', 'find']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
-    for (const kind of ['export', 'history', 'code-workspace', 'new-component', 'import-review', 'source', 'page-source', 'edit-definition', 'rename-component']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(false);
+    for (const kind of [
+      'export',
+      'history',
+      'code-workspace',
+      'new-component',
+      'import-review',
+      'source',
+      'page-source',
+      'edit-definition',
+      'rename-component'
+    ])
+      expect(session.REMOTE_MODALS.has(kind), kind).toBe(false);
   });
 
   it('offers each guest only the Command Menu’s commands its role reaches (#1853)', () => {
     const offered = (role: string, writable: boolean, ids: string[]) => ids.filter((id) => session.guestCommand(id, role, writable));
-    const ALL = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close', 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components', 'panel:posts', 'panel:assets', 'panel:seo', 'undo', 'redo', 'copy', 'paste', 'export', 'history', 'save-version', 'brief', 'newcomponent', 'studio:c1', 'newproject', 'openproject', 'getstarted', 'code-workspace', 'client-review', 'share'];
-    const EVERY_GUEST = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close'];
-    expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components', 'panel:posts', 'panel:seo']);
+    const ALL = [
+      'page:p_home',
+      'find',
+      'preview',
+      'edit',
+      'desktop',
+      'tablet',
+      'phone',
+      'outline',
+      'sidebar',
+      'dock',
+      'settings',
+      'health',
+      'close',
+      'styles',
+      'redirects',
+      'ai',
+      'newpage',
+      'ins:e:heading',
+      'panel:pages',
+      'panel:layers',
+      'panel:insert',
+      'panel:components',
+      'panel:posts',
+      'panel:assets',
+      'panel:seo',
+      'undo',
+      'redo',
+      'copy',
+      'paste',
+      'export',
+      'history',
+      'save-version',
+      'brief',
+      'newcomponent',
+      'studio:c1',
+      'newproject',
+      'openproject',
+      'getstarted',
+      'code-workspace',
+      'client-review',
+      'share'
+    ];
+    const EVERY_GUEST = [
+      'page:p_home',
+      'find',
+      'preview',
+      'edit',
+      'desktop',
+      'tablet',
+      'phone',
+      'outline',
+      'sidebar',
+      'dock',
+      'settings',
+      'health',
+      'close'
+    ];
+    expect(offered('collaborator', true, ALL)).toEqual([
+      ...EVERY_GUEST,
+      'styles',
+      'redirects',
+      'ai',
+      'newpage',
+      'ins:e:heading',
+      'panel:pages',
+      'panel:layers',
+      'panel:insert',
+      'panel:components',
+      'panel:posts',
+      'panel:seo'
+    ]);
     // Site styles' site sections go where Site styles goes (#1858).
-    expect(offered('collaborator', true, ['site-languages', 'site-code', 'settings-ai'])).toEqual(['site-languages', 'site-code', 'settings-ai']);
+    expect(offered('collaborator', true, ['site-languages', 'site-code', 'settings-ai'])).toEqual([
+      'site-languages',
+      'site-code',
+      'settings-ai'
+    ]);
     // Paused, a collaborator adds and inserts nothing, but keeps its views.
-    expect(offered('collaborator', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components', 'panel:posts', 'panel:seo']);
-    expect(offered('viewer', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:components']);
+    expect(offered('collaborator', false, ALL)).toEqual([
+      ...EVERY_GUEST,
+      'styles',
+      'redirects',
+      'ai',
+      'panel:pages',
+      'panel:layers',
+      'panel:insert',
+      'panel:components',
+      'panel:posts',
+      'panel:seo'
+    ]);
+    expect(offered('viewer', false, ALL)).toEqual([
+      ...EVERY_GUEST,
+      'styles',
+      'redirects',
+      'panel:pages',
+      'panel:layers',
+      'panel:insert',
+      'panel:components'
+    ]);
     expect(offered('copy-editor', false, ALL)).toEqual([...EVERY_GUEST, 'panel:pages', 'panel:layers', 'panel:posts', 'panel:seo']);
   });
 
@@ -1008,27 +1435,61 @@ describe('the host’s AI (#769)', () => {
     const page = { kind: 'page', id: home };
     const reaches = (dest: unknown, role = 'collaborator', st = state) => session.guestReaches(dest, role, st);
     // Site styles: a collaborator and a viewer have it; a copy editor does not.
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'site', field: 'description' }, r))).toEqual([true, true, false]);
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'colors', scheme: 'light' }, r))).toEqual([true, true, false]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'site', field: 'description' }, r))).toEqual([
+      true,
+      true,
+      false
+    ]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'colors', scheme: 'light' }, r))).toEqual([
+      true,
+      true,
+      false
+    ]);
     // A page's Search & sharing settings are in the Inspector, a copy editor's with its search title and description
     // alone (#2187).
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'pageSeo', pageId: home, field: 'title' }, r))).toEqual([true, true, true]);
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'pageSeo', pageId: home, field: 'noindex' }, r))).toEqual([true, true, false]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'pageSeo', pageId: home, field: 'title' }, r))).toEqual([
+      true,
+      true,
+      true
+    ]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'pageSeo', pageId: home, field: 'noindex' }, r))).toEqual([
+      true,
+      true,
+      false
+    ]);
     expect(reaches({ kind: 'pageSeo', pageId: 'p_gone', field: 'title' })).toBe(false);
     // An entry's words and search text are in the writer, for a role with the Content view (#2187), in a collection
     // kept in the project; its canonical address and type are the host's. Components' and collections' layouts are too.
-    const blog = (settings: Record<string, unknown> = {}) => ({ ...state, collections: { blog: { settings: { id: 'blog', name: 'Blog', ...settings }, entries: { e1: { id: 'e1', title: 'Hello' } } } } }) as unknown as typeof state;
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, r, blog()))).toEqual([true, false, true]);
+    const blog = (settings: Record<string, unknown> = {}) =>
+      ({
+        ...state,
+        collections: { blog: { settings: { id: 'blog', name: 'Blog', ...settings }, entries: { e1: { id: 'e1', title: 'Hello' } } } }
+      }) as unknown as typeof state;
+    expect(
+      ['collaborator', 'viewer', 'copy-editor'].map((r) =>
+        reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, r, blog())
+      )
+    ).toEqual([true, false, true]);
     expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'canonical' }, 'collaborator', blog())).toBe(false);
-    expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, 'collaborator', blog({ sourceId: 'src_1' }))).toBe(false);
+    expect(
+      reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, 'collaborator', blog({ sourceId: 'src_1' }))
+    ).toBe(false);
     expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' })).toBe(false);
     expect(reaches({ kind: 'element', owner: { kind: 'component', id: 'c1' }, nodeId: 'n1' })).toBe(false);
     expect(reaches({ kind: 'element', owner: { kind: 'template', id: 'blog' }, nodeId: 'n1' })).toBe(false);
     // An element on a page, or in a shared part a page shows, for every role; a field or form setting there is shown
     // to a copy editor on the page instead.
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'element', owner: footer, nodeId: 'n1' }, r))).toEqual([true, true, true]);
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'prop', owner: page, nodeId: 'n1', prop: 'text' }, r))).toEqual([true, true, false]);
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'form', owner: page, nodeId: 'n1', setting: 'connection' }, r))).toEqual([true, true, false]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'element', owner: footer, nodeId: 'n1' }, r))).toEqual([
+      true,
+      true,
+      true
+    ]);
+    expect(
+      ['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'prop', owner: page, nodeId: 'n1', prop: 'text' }, r))
+    ).toEqual([true, true, false]);
+    expect(
+      ['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'form', owner: page, nodeId: 'n1', setting: 'connection' }, r))
+    ).toEqual([true, true, false]);
     // A footer no page shows only a collection's layout could show: never offered.
     const noFooter = structuredClone(state);
     for (const p of Object.values(noFooter.pages) as Array<{ showFooter?: boolean }>) p.showFooter = false;
@@ -1059,11 +1520,43 @@ describe('the host’s AI (#769)', () => {
     offs.push(...session.followRemote());
     emit('remote:ai', ai('join-0'));
     expect(store.getState().remoteAi).toBeNull();
-    emit('remote:ai', ai('join-1', { activeRunId: 'run-1', turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'awaiting-input', activities: [], question: { id: 'q1', text: 'Which?', choices: [] }, result: null }] }));
+    emit(
+      'remote:ai',
+      ai('join-1', {
+        activeRunId: 'run-1',
+        turns: [
+          {
+            runId: 'run-1',
+            request: 'Bigger',
+            reply: '',
+            status: 'awaiting-input',
+            activities: [],
+            question: { id: 'q1', text: 'Which?', choices: [] },
+            result: null
+          }
+        ]
+      })
+    );
     expect(store.getState().remoteAi).toMatchObject({ joinId: 'join-1', activeRunId: 'run-1' });
     // The AI tab's mark follows this guest's own request on the host.
     expect(session.remoteRunStatus(store.getState())).toBe('awaiting-input');
-    emit('remote:ai', ai('join-1', { activeRunId: null, turns: [{ runId: 'run-1', request: 'Bigger', reply: 'Done', status: 'completed', activities: [], question: null, result: { status: 'completed', summary: 'Done', changes: [] } }] }));
+    emit(
+      'remote:ai',
+      ai('join-1', {
+        activeRunId: null,
+        turns: [
+          {
+            runId: 'run-1',
+            request: 'Bigger',
+            reply: 'Done',
+            status: 'completed',
+            activities: [],
+            question: null,
+            result: { status: 'completed', summary: 'Done', changes: [] }
+          }
+        ]
+      })
+    );
     expect(session.remoteRunStatus(store.getState())).toBeNull();
     session.applyRemoteState({ phase: 'idle', ended: null });
     expect(store.getState().remoteAi).toBeNull();
@@ -1077,7 +1570,21 @@ describe('the host’s AI (#769)', () => {
     const render = () => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(RemoteChat)));
     expect(render()).toContain('AI editing is off');
     expect(render()).not.toContain('Your request to the host’s AI');
-    store.setState({ remoteAi: ai('join-1', { turns: [{ runId: 'run-1', request: 'Make the heading bigger', reply: 'Made it bigger.', status: 'completed', activities: [], question: null, result: { status: 'completed', summary: 'Made it bigger.', changes: [{ label: 'Heading size' }] } }] }) });
+    store.setState({
+      remoteAi: ai('join-1', {
+        turns: [
+          {
+            runId: 'run-1',
+            request: 'Make the heading bigger',
+            reply: 'Made it bigger.',
+            status: 'completed',
+            activities: [],
+            question: null,
+            result: { status: 'completed', summary: 'Made it bigger.', changes: [{ label: 'Heading size' }] }
+          }
+        ]
+      })
+    });
     const html = render();
     expect(html).toContain('Runs on the host’s AI');
     expect(html).toContain('2 requests left');
@@ -1096,17 +1603,40 @@ describe('the host’s AI (#769)', () => {
   describe('Search & sharing in the Inspector (#1854)', () => {
     const about = Object.keys(state.pages).find((id) => id !== home)!;
     const toAbout = { mode: 'edit', scope: 'page', pageId: about, text: 'Improve the search title and meta description of the About page' };
-    const reset = () => store.setState({ remoteAiDraft: null, leftTab: 'pages', rightTab: 'inspect', modal: null, conversation: null, runStatus: null, toasts: [] });
+    const reset = () =>
+      store.setState({
+        remoteAiDraft: null,
+        leftTab: 'pages',
+        rightTab: 'inspect',
+        modal: null,
+        conversation: null,
+        runStatus: null,
+        toasts: []
+      });
     const toasts = () => store.getState().toasts.map((t: { text: string }) => t.text);
-    const running = () => ai('join-1', { activeRunId: 'run-1', turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'running', activities: [], question: null, result: null }] });
+    const running = () =>
+      ai('join-1', {
+        activeRunId: 'run-1',
+        turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'running', activities: [], question: null, result: null }]
+      });
     afterEach(() => store.setState({ leftTab: 'pages', rightTab: 'inspect', remoteAiDraft: null }));
 
     it('offers neither Write with AI to a guest with no AI view, nor AI to a collaborator not allowed it, and the SEO view to the editing roles (#2187, #3109)', async () => {
       const { SeoInlineActions, SeoFieldAiAction } = await import(/* @vite-ignore */ PATHS.seoPreview);
       const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
-      const within = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, el));
+      const within = (el: ReturnType<typeof createElement>) =>
+        renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, el));
       const render = () => within(createElement(SeoInlineActions, { subject: { kind: 'page', pageId: home } }));
-      const field = (shown?: string) => within(createElement(SeoFieldAiAction, { state, subject: { kind: 'page', pageId: home }, field: 'description', shown, ai: { typed: {}, from: 'inline' } }));
+      const field = (shown?: string) =>
+        within(
+          createElement(SeoFieldAiAction, {
+            state,
+            subject: { kind: 'page', pageId: home },
+            field: 'description',
+            shown,
+            ai: { typed: {}, from: 'inline' }
+          })
+        );
       for (const role of ['viewer', 'copy-editor'] as const) {
         await shown({ role });
         store.setState({ remoteAi: ai('join-1') });
@@ -1127,8 +1657,12 @@ describe('the host’s AI (#769)', () => {
       expect(field()).toBe('');
       store.setState({ remoteAi: ai('join-1') });
       // Named for its field, and for what the field shows: its default, or the author's own text.
-      expect(field()).toMatch(/<button type="button" class="link-btn seo-field-ai" aria-label="Write with AI: Description" aria-description="Opens the AI panel[^"]*"><svg[\s\S]*?<\/svg> Write with AI<\/button>/);
-      expect(field('Our studio in Leeds')).toMatch(/aria-label="Improve with AI: Description"[^>]*><svg[\s\S]*?<\/svg> Improve with AI<\/button>/);
+      expect(field()).toMatch(
+        /<button type="button" class="link-btn seo-field-ai" aria-label="Write with AI: Description" aria-description="Opens the AI panel[^"]*"><svg[\s\S]*?<\/svg> Write with AI<\/button>/
+      );
+      expect(field('Our studio in Leeds')).toMatch(
+        /aria-label="Improve with AI: Description"[^>]*><svg[\s\S]*?<\/svg> Improve with AI<\/button>/
+      );
       // The SEO view's way in has no AI of its own any more.
       expect(render()).not.toMatch(/with AI/);
       // Its own request still running on the host, or none left, it waits, saying why.
@@ -1164,7 +1698,13 @@ describe('the host’s AI (#769)', () => {
       const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
       const nodeId = Object.keys(state.pages[about].nodes)[0];
       // From Preview, with a dialog open, the dock closed and an element of the About page selected when it was last shown.
-      store.setState({ remoteAi: ai('join-1'), mode: 'preview', modal: 'find', dockOpen: false, pagePlaces: { [about]: { owner: { kind: 'page', id: about }, instancePath: [], nodeId } } });
+      store.setState({
+        remoteAi: ai('join-1'),
+        mode: 'preview',
+        modal: 'find',
+        dockOpen: false,
+        pagePlaces: { [about]: { owner: { kind: 'page', id: about }, instancePath: [], nodeId } }
+      });
       expect(await actions.openSeoChat(toAbout)).toBe(true);
       expect(toasts()).toEqual([]);
       expect(store.getState()).toMatchObject({ aiOpen: true, mode: 'edit', modal: null, pageId: about, selection: null });
@@ -1172,7 +1712,20 @@ describe('the host’s AI (#769)', () => {
       const html = renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(RemoteChat)));
       expect(html).toMatch(new RegExp(`<textarea[^>]*aria-label="Your request to the host’s AI"[^>]*>${toAbout.text}</textarea>`));
       expect(html).not.toContain('You’ve moved');
-      expect(store.getState().remoteAiDraft).toEqual({ joinId: 'join-1', text: toAbout.text, mode: 'edit', pinned: { scope: 'page', pageId: about, selection: null, label: null, pageTitle: state.pages[about].title, where: null, shell: false } });
+      expect(store.getState().remoteAiDraft).toEqual({
+        joinId: 'join-1',
+        text: toAbout.text,
+        mode: 'edit',
+        pinned: {
+          scope: 'page',
+          pageId: about,
+          selection: null,
+          label: null,
+          pageTitle: state.pages[about].title,
+          where: null,
+          shell: false
+        }
+      });
       // A whole-site edit starts from the page shown; a question is about the page and changes nothing.
       store.setState({ remoteAiDraft: null, pageId: home });
       expect(await actions.openSeoChat({ mode: 'edit', scope: 'site', text: 'Fix the site' })).toBe(true);
@@ -1180,9 +1733,16 @@ describe('the host’s AI (#769)', () => {
       expect(store.getState().pageId).toBe(home);
       store.setState({ remoteAiDraft: null });
       expect(await actions.openSeoChat({ mode: 'ask', text: 'Suggest a title' })).toBe(true);
-      expect(store.getState().remoteAiDraft).toMatchObject({ mode: 'ask', text: 'Suggest a title', pinned: { scope: 'page', pageId: home } });
+      expect(store.getState().remoteAiDraft).toMatchObject({
+        mode: 'ask',
+        text: 'Suggest a title',
+        pinned: { scope: 'page', pageId: home }
+      });
       // Blank words, or a draft of an earlier join, are nothing being written here.
-      for (const draft of [{ joinId: 'join-1', text: '  ', pinned: null, mode: 'edit' }, { joinId: 'join-0', text: 'Old words', pinned: null, mode: 'edit' }]) {
+      for (const draft of [
+        { joinId: 'join-1', text: '  ', pinned: null, mode: 'edit' },
+        { joinId: 'join-0', text: 'Old words', pinned: null, mode: 'edit' }
+      ]) {
         store.setState({ remoteAiDraft: draft });
         expect(await actions.openSeoChat({ mode: 'ask', text: 'Suggest a title' })).toBe(true);
         expect(store.getState().remoteAiDraft).toMatchObject({ joinId: 'join-1', text: 'Suggest a title' });
@@ -1227,6 +1787,13 @@ describe('the host’s AI (#769)', () => {
 
   it('never routes the host’s conversations or this computer’s AI runs to the host', async () => {
     await shown();
-    for (const call of [() => store.api.ai.send('Hi', {}), () => store.api.ai.conversations(), () => store.api.ai.undoTurn('run-1'), () => store.api.ai.stop('run-1'), () => store.api.ai.answer('run-1', 'q1', 'Yes')]) await expect(call()).rejects.toBeInstanceOf(transports.HostOnlyError);
+    for (const call of [
+      () => store.api.ai.send('Hi', {}),
+      () => store.api.ai.conversations(),
+      () => store.api.ai.undoTurn('run-1'),
+      () => store.api.ai.stop('run-1'),
+      () => store.api.ai.answer('run-1', 'q1', 'Yes')
+    ])
+      await expect(call()).rejects.toBeInstanceOf(transports.HostOnlyError);
   });
 });

@@ -46,7 +46,8 @@ export interface Scene {
   preview: { doc: string; viewport: { width: number; height: number }; scroll: XY } | null;
 }
 
-export type ObservationStale = 'unknown' | 'superseded' | 'acted' | 'expired' | 'window' | 'project' | 'document' | 'viewport' | 'zoom' | 'moved' | 'scrolled';
+export type ObservationStale =
+  'unknown' | 'superseded' | 'acted' | 'expired' | 'window' | 'project' | 'document' | 'viewport' | 'zoom' | 'moved' | 'scrolled';
 
 export interface ShotRecord {
   token: string;
@@ -110,15 +111,39 @@ const sameXY = (a: XY, b: XY, tol = 0.5) => near(a.x, b.x, tol) && near(a.y, b.y
 /** What changed between a screenshot's scene and now, most fundamental first; null when nothing did. */
 export function sceneChange(was: Scene, now: Scene): ObservationStale | null {
   if (was.editor.opening !== now.editor.opening) return 'project';
-  if (was.editor.doc !== now.editor.doc || !!was.preview !== !!now.preview || (was.preview && now.preview && was.preview.doc !== now.preview.doc)) return 'document';
-  if (was.editor.viewport.width !== now.editor.viewport.width || was.editor.viewport.height !== now.editor.viewport.height || was.editor.dpr !== now.editor.dpr) return 'viewport';
+  if (
+    was.editor.doc !== now.editor.doc ||
+    !!was.preview !== !!now.preview ||
+    (was.preview && now.preview && was.preview.doc !== now.preview.doc)
+  )
+    return 'document';
+  if (
+    was.editor.viewport.width !== now.editor.viewport.width ||
+    was.editor.viewport.height !== now.editor.viewport.height ||
+    was.editor.dpr !== now.editor.dpr
+  )
+    return 'viewport';
   if (!!was.frame !== !!now.frame) return 'document';
   if (was.frame && now.frame) {
-    if (!near(was.frame.scale.x, now.frame.scale.x, 1e-4) || !near(was.frame.scale.y, now.frame.scale.y, 1e-4) || was.frame.offsetWidth !== now.frame.offsetWidth || was.frame.offsetHeight !== now.frame.offsetHeight) return 'zoom';
-    if (!sameXY(was.frame.origin, now.frame.origin) || !near(was.frame.width, now.frame.width) || !near(was.frame.height, now.frame.height)) return 'moved';
+    if (
+      !near(was.frame.scale.x, now.frame.scale.x, 1e-4) ||
+      !near(was.frame.scale.y, now.frame.scale.y, 1e-4) ||
+      was.frame.offsetWidth !== now.frame.offsetWidth ||
+      was.frame.offsetHeight !== now.frame.offsetHeight
+    )
+      return 'zoom';
+    if (!sameXY(was.frame.origin, now.frame.origin) || !near(was.frame.width, now.frame.width) || !near(was.frame.height, now.frame.height))
+      return 'moved';
   }
   if (!sameXY(was.editor.scroll, now.editor.scroll)) return 'moved';
-  if (was.preview && now.preview && (!sameXY(was.preview.scroll, now.preview.scroll) || was.preview.viewport.width !== now.preview.viewport.width || was.preview.viewport.height !== now.preview.viewport.height)) return 'scrolled';
+  if (
+    was.preview &&
+    now.preview &&
+    (!sameXY(was.preview.scroll, now.preview.scroll) ||
+      was.preview.viewport.width !== now.preview.viewport.width ||
+      was.preview.viewport.height !== now.preview.viewport.height)
+  )
+    return 'scrolled';
   return null;
 }
 
@@ -163,7 +188,12 @@ function sceneIn(a: { token: string | null; selector: string | null; key: string
       }
     };
     visit(d);
-    Object.defineProperty(w, Symbol.for(a.key), { value: { token: a.token, boxes, list }, configurable: true, enumerable: false, writable: false });
+    Object.defineProperty(w, Symbol.for(a.key), {
+      value: { token: a.token, boxes, list },
+      configurable: true,
+      enumerable: false,
+      writable: false
+    });
   }
   const iframe = a.selector ? d.querySelector(a.selector) : null;
   let frame = null;
@@ -179,7 +209,10 @@ function sceneIn(a: { token: string | null; selector: string | null; key: string
       height: r.height,
       offsetWidth: iframe.offsetWidth as number,
       offsetHeight: iframe.offsetHeight as number,
-      origin: { x: r.x + (iframe.clientLeft + parseFloat(cs.paddingLeft || '0')) * sx, y: r.y + (iframe.clientTop + parseFloat(cs.paddingTop || '0')) * sy },
+      origin: {
+        x: r.x + (iframe.clientLeft + parseFloat(cs.paddingLeft || '0')) * sx,
+        y: r.y + (iframe.clientTop + parseFloat(cs.paddingTop || '0')) * sy
+      },
       scale: { x: sx, y: sy }
     };
   }
@@ -199,9 +232,16 @@ function sceneIn(a: { token: string | null; selector: string | null; key: string
  * document cannot be read counts as none.
  */
 export async function readScene(page: Page, preview: Frame | null, selector: string, token: string | null = null): Promise<Scene> {
-  const [editor, page2] = await Promise.all([page.evaluate(sceneIn, { token, selector, key: SHOT_KEY }), preview ? preview.evaluate(sceneIn, { token, selector: null, key: SHOT_KEY }).catch(() => null) : Promise.resolve(null)]);
+  const [editor, page2] = await Promise.all([
+    page.evaluate(sceneIn, { token, selector, key: SHOT_KEY }),
+    preview ? preview.evaluate(sceneIn, { token, selector: null, key: SHOT_KEY }).catch(() => null) : Promise.resolve(null)
+  ]);
   const { frame, ...e } = editor;
-  return { editor: { doc: e.doc, opening: e.opening, viewport: e.viewport, dpr: e.dpr, scroll: e.scroll }, frame: frame as FrameGeometry | null, preview: page2 ? { doc: page2.doc, viewport: page2.viewport, scroll: page2.scroll } : null };
+  return {
+    editor: { doc: e.doc, opening: e.opening, viewport: e.viewport, dpr: e.dpr, scroll: e.scroll },
+    frame: frame as FrameGeometry | null,
+    preview: page2 ? { doc: page2.doc, viewport: page2.viewport, scroll: page2.scroll } : null
+  };
 }
 
 export type Witness = 'ok' | 'new' | 'moved' | 'superseded';

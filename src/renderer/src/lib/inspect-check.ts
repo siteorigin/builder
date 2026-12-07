@@ -22,7 +22,10 @@ const MAX_SOURCES = 200;
 
 /** The address each image on the measured load was given, or null when the load cannot be compared. */
 function sourcesOf(r: Report | null): string[] | null {
-  const list = r && !r.error && Array.isArray(r.images?.sources) ? (r.images.sources as unknown[]).filter((s): s is string => typeof s === 'string') : null;
+  const list =
+    r && !r.error && Array.isArray(r.images?.sources)
+      ? (r.images.sources as unknown[]).filter((s): s is string => typeof s === 'string')
+      : null;
   return list && list.length < MAX_SOURCES ? list : null;
 }
 const fileOf = (state: ProjectState, assetId: string) => {
@@ -63,7 +66,12 @@ export function measuredTree(state: ProjectState | undefined, key: string): Meas
   }
   const { collection, entry, route } = found;
   const id = collection.settings.id;
-  return { route, ctx: `template:${id}`, tree: materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id)), parts: [...SHELL_PARTS] };
+  return {
+    route,
+    ctx: `template:${id}`,
+    tree: materializeTemplate(state, collection, entry, entryNeighbours(state, id, entry.id)),
+    parts: [...SHELL_PARTS]
+  };
 }
 
 /**

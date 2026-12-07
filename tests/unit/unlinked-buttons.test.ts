@@ -36,9 +36,18 @@ function place(s: ProjectState, def: ComponentDefinition, props: Record<string, 
 function withPricing(design = false) {
   const s = fresh();
   const def = design ? pricingDesign(s) : s.components[installComponent(s, 'pricing.plans')];
-  const plans = (def.properties.plans as { default: Array<Record<string, unknown>> }).default.map((p) => ({ ...p, actionLink: { type: 'none', target: '' } }));
+  const plans = (def.properties.plans as { default: Array<Record<string, unknown>> }).default.map((p) => ({
+    ...p,
+    actionLink: { type: 'none', target: '' }
+  }));
   const pricing = place(s, def, { plans });
-  const button: LinkNode = { id: 'n_standalone', kind: 'link', link: { type: 'none', target: '' }, label: 'Call us today', appearance: 'primary' };
+  const button: LinkNode = {
+    id: 'n_standalone',
+    kind: 'link',
+    link: { type: 'none', target: '' },
+    label: 'Call us today',
+    appearance: 'primary'
+  };
   home(s).nodes[button.id] = button;
   home(s).rootIds.push(button.id);
   return { s, pricing: pricing as InstanceNode, button };
@@ -47,7 +56,9 @@ function withPricing(design = false) {
 /** Give one pricing card a destination, keeping the other cards as they are. */
 function linkPlan(s: ProjectState, pricing: InstanceNode, index: number, link: unknown) {
   const def = s.components[pricing.definitionId];
-  const plans = structuredClone((pricing.props.plans ?? (def.properties.plans as { default: unknown[] }).default) as Array<Record<string, unknown>>);
+  const plans = structuredClone(
+    (pricing.props.plans ?? (def.properties.plans as { default: unknown[] }).default) as Array<Record<string, unknown>>
+  );
   plans[index] = { ...plans[index], actionLink: link };
   pricing.props.plans = plans;
 }
@@ -70,19 +81,30 @@ async function renderSite(s: ProjectState, opts: { instrument?: boolean } = {}):
   const dir = mkdtempSync(join(resolve('.tmp'), 'unlinked-'));
   roots.push(dir);
   const paths = join(dir, 'app-paths.js');
-  writeFileSync(paths, 'export const resolve = (p) => "/studio" + p; export const asset = (p) => "/studio/" + p; export const base = "/studio";\n');
+  writeFileSync(
+    paths,
+    'export const resolve = (p) => "/studio" + p; export const asset = (p) => "/studio/" + p; export const base = "/studio";\n'
+  );
   // Navigation callbacks never run while rendering on the server.
   const navigation = join(dir, 'app-navigation.js');
-  writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const snapshot = () => {};\n');
+  writeFileSync(
+    navigation,
+    'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const snapshot = () => {};\n'
+  );
   const state = join(dir, 'app-state.js');
-  writeFileSync(state, 'export const page = { url: new URL("https://example.com/studio/"), status: 200, error: null, params: {}, data: {}, route: { id: "/" } };\n');
+  writeFileSync(
+    state,
+    'export const page = { url: new URL("https://example.com/studio/"), status: 200, error: null, params: {}, data: {}, route: { id: "/" } };\n'
+  );
   for (const [path, source] of generateProject(s, opts)) {
     if (!path.startsWith('src/') || !/\.(svelte|js|ts)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
     const code = path.endsWith('.svelte')
       ? compile(source, { filename: path, generate: 'server', runes: true }).js.code
-      : path.endsWith('.svelte.js') ? compileModule(source, { filename: path, generate: 'server' }).js.code : source;
+      : path.endsWith('.svelte.js')
+        ? compileModule(source, { filename: path, generate: 'server' }).js.code
+        : source;
     writeFileSync(
       out,
       code
@@ -108,7 +130,10 @@ const fromPricing = (html: string) => html.slice(html.indexOf('<section class="p
 /** The Business starter with a split hero on Home after its own sections, its buttons going to Contact and About. */
 function withHero(s = fresh()) {
   const def = heroDesign(s);
-  const hero = place(s, def, { primaryLink: { type: 'page', target: pageNamed(s, 'Contact').id }, secondaryLink: { type: 'page', target: pageNamed(s, 'About').id } });
+  const hero = place(s, def, {
+    primaryLink: { type: 'page', target: pageNamed(s, 'Contact').id },
+    secondaryLink: { type: 'page', target: pageNamed(s, 'About').id }
+  });
   return { s, hero, heroDef: def };
 }
 
@@ -154,7 +179,9 @@ describe('buttons without a destination in visitor output', () => {
     expect(start).toMatch(new RegExp(`^<a\\b[^>]*href="/studio${about.route}"[^>]*class="[^"]*so-btn so-btn--primary`));
     expect(start).not.toMatch(/target=|rel=/);
     expect(elementWith(html, 'Talk to us')).toMatch(/^<a\b[^>]*href="mailto:hello@example\.com"/);
-    expect(elementWith(html, 'Call us today')).toMatch(/^<a\b[^>]*href="https:\/\/example\.com\/book"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+    expect(elementWith(html, 'Call us today')).toMatch(
+      /^<a\b[^>]*href="https:\/\/example\.com\/book"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/
+    );
     // Only the card still without a destination is left out.
     expect(html).not.toContain('Book a visit');
   });
@@ -179,13 +206,17 @@ describe('a fresh starter', () => {
       const render = await renderSite(s, { instrument: true });
       const found: string[] = [];
       for (const file of files)
-        for (const m of (await render(file)).matchAll(/<(\w+)\b[^>]*data-so-unlinked[^>]*>([\s\S]*?)<\/\1>/g)) found.push(`${file}: ${m[2].replace(/<[^>]*>/g, '').trim()}`);
+        for (const m of (await render(file)).matchAll(/<(\w+)\b[^>]*data-so-unlinked[^>]*>([\s\S]*?)<\/\1>/g))
+          found.push(`${file}: ${m[2].replace(/<[^>]*>/g, '').trim()}`);
       expect(found).toEqual([]);
     });
 
   it('keeps the showcase’s buttons where they go, and gives one without words no destination', () => {
     const s = createStarterState('showcase', 'Test Studio', false);
-    const placedProps = (id: string) => Object.values(s.pages).flatMap((p) => Object.values(p.nodes)).find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId].componentId === id)!.props;
+    const placedProps = (id: string) =>
+      Object.values(s.pages)
+        .flatMap((p) => Object.values(p.nodes))
+        .find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId].componentId === id)!.props;
     // Foundation ships no button with words and nowhere to go (a kit sets a button's words with its link), so the
     // comparison table's plans show no button and the showcase gives none of them a page. A design's button with words
     // and no destination going to another page is checked in showcase-starter.test.ts.
@@ -197,12 +228,18 @@ describe('a fresh starter', () => {
     // The plans that come with a destination keep it.
     for (const id of ['pricing.plans', 'pricing.toggle']) {
       const plans = placedProps(id).plans as Array<{ actionLink: { type: string } }>;
-      expect(plans.map((p) => p.actionLink.type), id).toEqual(plans.map(() => 'email'));
+      expect(
+        plans.map((p) => p.actionLink.type),
+        id
+      ).toEqual(plans.map(() => 'email'));
     }
     // Rows without a button's words stay as they are: facts, contact details and the footer's address lead nowhere.
     for (const id of ['block.facts', 'contact.details']) {
       const rows = placedProps(id).items as Array<{ label: string; link: { type: string } }>;
-      expect(rows.filter((r) => r.link.type === 'page'), id).toEqual([]);
+      expect(
+        rows.filter((r) => r.link.type === 'page'),
+        id
+      ).toEqual([]);
     }
   });
 
@@ -234,7 +271,9 @@ describe('buttons without a destination in the editor preview', () => {
       expect(el).toMatch(/title="[^"]*no link[^"]*"/i);
     }
     // Each card's button carries its own item, so a click selects that card.
-    const items = [...html.matchAll(/data-so-unlinked=""[^>]*data-so-items="([^"]+)"|data-so-items="([^"]+)"[^>]*data-so-unlinked=""/g)].map((m) => m[1] ?? m[2]);
+    const items = [
+      ...html.matchAll(/data-so-unlinked=""[^>]*data-so-items="([^"]+)"|data-so-items="([^"]+)"[^>]*data-so-unlinked=""/g)
+    ].map((m) => m[1] ?? m[2]);
     expect(items).toHaveLength(2);
     expect(new Set(items).size).toBe(2);
     expect(elementWith(html, 'Start a project')).toMatch(new RegExp(`^<a\\b[^>]*href="/studio${about.route}"`));
@@ -246,7 +285,13 @@ describe('buttons without a destination in the editor preview', () => {
       const dir = mkdtempSync(join(resolve('.tmp'), 'unlinked-link-'));
       roots.push(dir);
       writeFileSync(join(dir, 'paths.js'), 'export const resolve = (p) => p;\n');
-      writeFileSync(join(dir, 'Link.js'), compile(source, { filename: 'Link.svelte', generate: 'server', runes: true }).js.code.replace(/(["'])\$app\/paths\1/g, "'./paths.js'"));
+      writeFileSync(
+        join(dir, 'Link.js'),
+        compile(source, { filename: 'Link.svelte', generate: 'server', runes: true }).js.code.replace(
+          /(["'])\$app\/paths\1/g,
+          "'./paths.js'"
+        )
+      );
       return (await import(/* @vite-ignore */ join(dir, 'Link.js'))).default as Component<Record<string, unknown>>;
     };
     mkdirSync(resolve('.tmp'), { recursive: true });
@@ -258,7 +303,10 @@ describe('buttons without a destination in the editor preview', () => {
     }
     // A button the code gives a click handler is an action, not a missing link: a real button for visitors too.
     for (const Link of [dev, clean]) {
-      const action = (props: Record<string, unknown>) => /<button\b[^>]*>/.exec(render(Link, { props: { link: null, appearance: 'primary', class: 'x', onclick: () => undefined, ...props } }).body)?.[0] ?? '';
+      const action = (props: Record<string, unknown>) =>
+        /<button\b[^>]*>/.exec(
+          render(Link, { props: { link: null, appearance: 'primary', class: 'x', onclick: () => undefined, ...props } }).body
+        )?.[0] ?? '';
       expect(action({})).toContain('class="so-btn so-btn--primary x"');
       expect(action({})).toContain('type="button"');
       expect(action({})).not.toContain('data-so-unlinked');
@@ -269,7 +317,8 @@ describe('buttons without a destination in the editor preview', () => {
       // Code that gives a text link or a plain link a click handler keeps the text it always had; a control (a design's
       // button that changes what its component shows) is a real button whatever it looks like.
       for (const appearance of ['link', 'plain']) {
-        const shown = (props: Record<string, unknown>) => render(Link, { props: { link: null, appearance, onclick: () => undefined, ...props } }).body;
+        const shown = (props: Record<string, unknown>) =>
+          render(Link, { props: { link: null, appearance, onclick: () => undefined, ...props } }).body;
         expect(shown({})).not.toContain('<button');
         expect(shown({ control: true })).not.toContain('<button');
         expect(shown({ so_control: true })).toMatch(/<button\b[^>]*type="button"/);
@@ -312,12 +361,25 @@ describe('finding buttons without a destination', () => {
     hero.props.secondaryLink = { type: 'none', target: '' };
     // The label is the placement's own, so the design's default changing below leaves it showing (#2831).
     hero.props.secondaryLabel = 'About the studio';
-    expect(unlinkedAt(s, owner, hero.id)).toEqual([{ nodeId: hero.id, label: 'About the studio', defNodeId: 'secondary', link: { prop: 'secondaryLink' }, hide: { prop: 'secondaryLabel' } }]);
+    expect(unlinkedAt(s, owner, hero.id)).toEqual([
+      {
+        nodeId: hero.id,
+        label: 'About the studio',
+        defNodeId: 'secondary',
+        link: { prop: 'secondaryLink' },
+        hide: { prop: 'secondaryLabel' }
+      }
+    ]);
     expect(unlinkedAt(s, owner, button.id)).toEqual([{ nodeId: button.id, label: 'Call us today' }]);
     expect(unlinkedNote(unlinkedAt(s, owner, button.id)[0])).not.toContain('hide');
     // A label that cannot be empty, or that is not the button's condition, is no way to hide it.
     const heroDef = s.components[hero.definitionId];
-    heroDef.properties.secondaryLabel = { type: 'enum', label: 'Secondary label', default: 'About the studio', options: [{ value: 'About the studio', label: 'About' }] };
+    heroDef.properties.secondaryLabel = {
+      type: 'enum',
+      label: 'Secondary label',
+      default: 'About the studio',
+      options: [{ value: 'About the studio', label: 'About' }]
+    };
     expect(unlinkedAt(s, owner, hero.id)[0].hide).toBeUndefined();
     heroDef.properties.secondaryLabel = { type: 'string', label: 'Secondary label', default: '' };
     (heroDef.tree!.nodes['secondary'] as LinkNode).when = { $prop: 'heading' };
@@ -338,7 +400,10 @@ describe('finding buttons without a destination', () => {
     expect(found).toEqual({ nodeId: placed.id, label: 'Inner go', defNodeId: 'primary' });
     // The banner's own button, with the same field names, still points at the banner's fields.
     (placed as InstanceNode).props.primaryLink = { type: 'none', target: '' };
-    expect(unlinkedAt(s, { kind: 'page', id: s.site.homePageId }, placed.id).find((b) => b.label !== 'Inner go')).toMatchObject({ link: { prop: 'primaryLink' }, hide: { prop: 'primaryLabel' } });
+    expect(unlinkedAt(s, { kind: 'page', id: s.site.homePageId }, placed.id).find((b) => b.label !== 'Inner go')).toMatchObject({
+      link: { prop: 'primaryLink' },
+      hide: { prop: 'primaryLabel' }
+    });
   });
 
   it('follows a component inside a design back to the placement field its bindings read', () => {
@@ -354,7 +419,9 @@ describe('finding buttons without a destination', () => {
     const placed = Object.values(home(s).nodes).find((n) => n.kind === 'instance' && n.definitionId === banner.id) as InstanceNode;
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     placed.props.innerLabel = 'Forwarded';
-    expect(unlinkedAt(s, owner, placed.id).filter((b) => b.label === 'Forwarded')).toEqual([{ nodeId: placed.id, label: 'Forwarded', defNodeId: 'primary', link: { prop: 'innerLink' }, hide: { prop: 'innerLabel' } }]);
+    expect(unlinkedAt(s, owner, placed.id).filter((b) => b.label === 'Forwarded')).toEqual([
+      { nodeId: placed.id, label: 'Forwarded', defNodeId: 'primary', link: { prop: 'innerLink' }, hide: { prop: 'innerLabel' } }
+    ]);
     // Once the banner's own working button shows the same label, clearing it would hide that one too.
     (inner.props as Record<string, unknown>).primaryLabel = { $prop: 'primaryLabel' };
     const shared = unlinkedAt(s, owner, placed.id).find((b) => b.defNodeId === 'primary' && b.link?.prop === 'innerLink');
@@ -382,9 +449,22 @@ describe('finding buttons without a destination', () => {
     const { s, pricing } = withPricing(true);
     const def = s.components[pricing.definitionId];
     const none = { type: 'none', target: '' };
-    def.properties.extras = { type: 'list', label: 'Extras', itemLabel: 'Extra', fields: { label: { type: 'string', label: 'Label', default: '' }, link: { type: 'link', label: 'Link', default: none } }, default: [] } as never;
+    def.properties.extras = {
+      type: 'list',
+      label: 'Extras',
+      itemLabel: 'Extra',
+      fields: { label: { type: 'string', label: 'Label', default: '' }, link: { type: 'link', label: 'Link', default: none } },
+      default: []
+    } as never;
     pricing.props.extras = [{ id: 'x1', label: 'Add-on', link: none }];
-    def.tree!.nodes['extra-link'] = { id: 'extra-link', kind: 'link', link: { $item: 'link' }, label: { $item: 'label' }, appearance: 'secondary', when: { $item: 'label' } } as LinkNode;
+    def.tree!.nodes['extra-link'] = {
+      id: 'extra-link',
+      kind: 'link',
+      link: { $item: 'link' },
+      label: { $item: 'label' },
+      appearance: 'secondary',
+      when: { $item: 'label' }
+    } as LinkNode;
     def.tree!.nodes['extra-items'] = { id: 'extra-items', kind: 'repeat', list: { $prop: 'extras' }, children: ['extra-link'] };
     (def.tree!.nodes['plan'] as { children: string[] }).children.push('extra-items');
     const found = unlinkedAt(s, { kind: 'page', id: s.site.homePageId }, pricing.id).filter((b) => b.defNodeId === 'extra-link');
@@ -397,7 +477,9 @@ describe('finding buttons without a destination', () => {
     const s = fresh();
     const section = sectionDesign(s);
     const slotNode = Object.values(section.tree!.nodes).find((n) => n.kind === 'slot')!;
-    const holder = Object.values(section.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as { children: string[] };
+    const holder = Object.values(section.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as {
+      children: string[];
+    };
     section.tree!.nodes['slot-again'] = { ...slotNode, id: 'slot-again' };
     holder.children.push('slot-again');
     const { banner } = withBanner(s);
@@ -422,10 +504,18 @@ describe('finding buttons without a destination', () => {
     const s = fresh();
     const section = sectionDesign(s);
     const slotNode = Object.values(section.tree!.nodes).find((n) => n.kind === 'slot') as { id: string; slot: string };
-    const holder = Object.values(section.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as { children: string[] };
+    const holder = Object.values(section.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as {
+      children: string[];
+    };
     section.tree!.nodes['slot-b'] = { ...slotNode, id: 'slot-b', slot: 'b' } as never;
     holder.children.push('slot-b');
-    const button: LinkNode = { id: 'n_deep_button', kind: 'link', link: { type: 'none', target: '' }, label: 'Deep', appearance: 'primary' };
+    const button: LinkNode = {
+      id: 'n_deep_button',
+      kind: 'link',
+      link: { type: 'none', target: '' },
+      label: 'Deep',
+      appearance: 'primary'
+    };
     home(s).nodes[button.id] = button;
     let inner = button.id;
     for (let i = 0; i < 12; i++) {
@@ -445,7 +535,9 @@ describe('finding buttons without a destination', () => {
     const s = fresh();
     const section = sectionDesign(s);
     const slotNode = Object.values(section.tree!.nodes).find((n) => n.kind === 'slot')!;
-    const holder = Object.values(section.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as { children: string[] };
+    const holder = Object.values(section.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as {
+      children: string[];
+    };
     section.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: {}, default: [{ id: 'r1' }, { id: 'r2' }] } as never;
     section.tree!.nodes['rows'] = { id: 'rows', kind: 'repeat', list: { $prop: 'rows' }, children: [slotNode.id] };
     holder.children = holder.children.map((c) => (c === slotNode.id ? 'rows' : c));
@@ -476,7 +568,9 @@ describe('finding buttons without a destination', () => {
     def.properties.sharedLink = { type: 'link', label: 'Shared link', default: { type: 'none', target: '' } };
     action.link = { $prop: 'sharedLink' };
     let found = unlinkedAt(s, owner, pricing.id);
-    expect(found.map((b) => [b.itemPath, b.link, b.hide])).toEqual(ids.map((id) => [[id], { prop: 'sharedLink' }, { prop: 'plans', itemId: id, field: 'actionLabel' }]));
+    expect(found.map((b) => [b.itemPath, b.link, b.hide])).toEqual(
+      ids.map((id) => [[id], { prop: 'sharedLink' }, { prop: 'plans', itemId: id, field: 'actionLabel' }])
+    );
     expect(hideAt(unlinkedField(found, 'sharedLink'))).toBeUndefined();
     // One label shared by every card: clearing it would hide every card's button, so no Hide.
     action.link = { $item: 'actionLink' };
@@ -488,11 +582,22 @@ describe('finding buttons without a destination', () => {
     expect(found.every((b) => b.link && !b.hide)).toBe(true);
     expect(hideAt(unlinkedField(found, 'plans', ids[0], 'actionLink'), ids[0])).toBeUndefined();
     // A label that cannot be empty.
-    def.properties.sharedLabel = { type: 'enum', label: 'Shared label', default: 'Book', options: [{ value: 'Book', label: 'Book' }, { value: 'Enquire', label: 'Enquire' }] };
+    def.properties.sharedLabel = {
+      type: 'enum',
+      label: 'Shared label',
+      default: 'Book',
+      options: [
+        { value: 'Book', label: 'Book' },
+        { value: 'Enquire', label: 'Enquire' }
+      ]
+    };
     action.label = { $item: 'actionLabel' };
     action.when = { $item: 'actionLabel' };
     expect(unlinkedAt(s, owner, pricing.id).every((b) => b.hide)).toBe(true);
-    def.properties.plans = { ...(def.properties.plans as object), fields: { ...(def.properties.plans as { fields: object }).fields, actionLabel: def.properties.sharedLabel } } as never;
+    def.properties.plans = {
+      ...(def.properties.plans as object),
+      fields: { ...(def.properties.plans as { fields: object }).fields, actionLabel: def.properties.sharedLabel }
+    } as never;
     expect(unlinkedAt(s, owner, pricing.id).some((b) => b.hide)).toBe(false);
   });
 
@@ -514,7 +619,17 @@ describe('fixing a button without a destination', () => {
     expect(unlinkedAt(s, owner, pricing.id).map((b) => b.label)).toEqual(['Start a project', 'Talk to us']);
     const about = pageNamed(s, 'About');
     const to = second.link!;
-    s = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: pricing.id, prop: to.prop, itemId: to.itemId!, field: to.field!, value: { type: 'page', target: about.id } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: pricing.id,
+        prop: to.prop,
+        itemId: to.itemId!,
+        field: to.field!,
+        value: { type: 'page', target: about.id }
+      }
+    ]).state;
     expect(unlinkedAt(s, owner, pricing.id).map((b) => b.label)).toEqual(['Talk to us']);
     const after = (s.pages[s.site.homePageId].nodes[pricing.id] as InstanceNode).props.plans as Array<Record<string, unknown>>;
     const before = pricing.props.plans as Array<Record<string, unknown>>;
@@ -532,9 +647,23 @@ describe('fixing a button without a destination', () => {
     const design = JSON.stringify(start.components[pricing.definitionId].properties.plans);
     let s = applyOperations(start, [hideButtonOp(owner, pricing.id, first.hide!)]).state;
     const to = second.link!;
-    s = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: pricing.id, prop: to.prop, itemId: to.itemId!, field: to.field!, value: { type: 'page', target: pageNamed(s, 'About').id } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: pricing.id,
+        prop: to.prop,
+        itemId: to.itemId!,
+        field: to.field!,
+        value: { type: 'page', target: pageNamed(s, 'About').id }
+      }
+    ]).state;
     expect(unlinkedAt(s, owner, pricing.id).map((b) => b.label)).toEqual(['Talk to us']);
-    expect(((s.pages[s.site.homePageId].nodes[pricing.id] as InstanceNode).props.plans as Array<{ id: string }>).map((p) => p.id)).toEqual(['item-1', 'item-2', 'item-3']);
+    expect(((s.pages[s.site.homePageId].nodes[pricing.id] as InstanceNode).props.plans as Array<{ id: string }>).map((p) => p.id)).toEqual([
+      'item-1',
+      'item-2',
+      'item-3'
+    ]);
     // The design's own list is untouched.
     expect(JSON.stringify(s.components[pricing.definitionId].properties.plans)).toBe(design);
   });
@@ -542,7 +671,9 @@ describe('fixing a button without a destination', () => {
   it('hides a section’s own button by clearing its label', () => {
     const { s: s0, hero } = withHero();
     const owner = { kind: 'page' as const, id: s0.site.homePageId };
-    const s1 = applyOperations(s0, [{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'secondaryLink', value: { type: 'none', target: '' } }]).state;
+    const s1 = applyOperations(s0, [
+      { type: 'instance.setProp', owner, nodeId: hero.id, prop: 'secondaryLink', value: { type: 'none', target: '' } }
+    ]).state;
     const [found] = unlinkedAt(s1, owner, hero.id);
     const s2 = applyOperations(s1, [hideButtonOp(owner, hero.id, found.hide!)]).state;
     expect(unlinkedAt(s2, owner, hero.id)).toEqual([]);
@@ -551,21 +682,30 @@ describe('fixing a button without a destination', () => {
 });
 
 describe('reporting buttons without a destination', () => {
-  const unlinked = (s: ProjectState) => validateState(s).filter((d) => d.code === 'BUTTON_UNLINKED').map((d) => d.message);
+  const unlinked = (s: ProjectState) =>
+    validateState(s)
+      .filter((d) => d.code === 'BUTTON_UNLINKED')
+      .map((d) => d.message);
 
   it('says visitors will not see the button', () => {
     // The Pricing built in the editor (fixtures/unlinked-buttons-designs.ts): the release's is code (the Release gap
     // test below).
     const { s } = withPricing(true);
-    expect(unlinked(s)).toEqual(expect.arrayContaining([expect.stringContaining('the “Book a session” button has no link, so visitors won’t see it')]));
+    expect(unlinked(s)).toEqual(
+      expect.arrayContaining([expect.stringContaining('the “Book a session” button has no link, so visitors won’t see it')])
+    );
   });
 
   it('says visitors will not see a button of the page’s own beside the shipped theme’s Pricing', () => {
-    expect(unlinked(withPricing().s)).toEqual(expect.arrayContaining([expect.stringContaining('the “Call us today” button has no link, so visitors won’t see it')]));
+    expect(unlinked(withPricing().s)).toEqual(
+      expect.arrayContaining([expect.stringContaining('the “Call us today” button has no link, so visitors won’t see it')])
+    );
   });
 
   it('says visitors will not see a button of the shipped theme’s Pricing', () => {
-    expect(unlinked(withPricing().s)).toEqual(expect.arrayContaining([expect.stringContaining('the “Book a visit” button has no link, so visitors won’t see it')]));
+    expect(unlinked(withPricing().s)).toEqual(
+      expect.arrayContaining([expect.stringContaining('the “Book a visit” button has no link, so visitors won’t see it')])
+    );
   });
 
   it('reports a shipped Centered hero’s labelled buttons with no destination, as the Inspector and export notes do', () => {
@@ -588,7 +728,10 @@ describe('reporting buttons without a destination', () => {
       { nodeId: hero.id, label: 'Book a Private Consultation', link: { prop: 'primaryLink' }, hide: { prop: 'primaryLabel' } },
       { nodeId: hero.id, label: 'See our work', link: { prop: 'secondaryLink' }, hide: { prop: 'secondaryLabel' } }
     ]);
-    expect(unlinkedButtonWarnings(s).filter((w) => w.includes('Centered hero'))).toEqual(['Home · Centered hero: “Book a Private Consultation”', 'Home · Centered hero: “See our work”']);
+    expect(unlinkedButtonWarnings(s).filter((w) => w.includes('Centered hero'))).toEqual([
+      'Home · Centered hero: “Book a Private Consultation”',
+      'Home · Centered hero: “See our work”'
+    ]);
     // Hiding clears the label the shipped code shows the button for, and the finding goes with it.
     const found = unlinkedAt(s, owner, hero.id);
     const s1 = applyOperations(s, [hideButtonOp(owner, hero.id, unlinkedField(found, 'primaryLink')!.hide!)]).state;
@@ -606,7 +749,14 @@ describe('reporting buttons without a destination', () => {
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const found = unlinkedAt(s, owner, pricing.id);
     const plans = pricing.props.plans as Array<{ id: string; actionLabel: string }>;
-    expect(found.map((b) => [b.label, b.link, b.hide, b.itemPath])).toEqual(plans.map((p) => [p.actionLabel, { prop: 'plans', itemId: p.id, field: 'actionLink' }, { prop: 'plans', itemId: p.id, field: 'actionLabel' }, [p.id]]));
+    expect(found.map((b) => [b.label, b.link, b.hide, b.itemPath])).toEqual(
+      plans.map((p) => [
+        p.actionLabel,
+        { prop: 'plans', itemId: p.id, field: 'actionLink' },
+        { prop: 'plans', itemId: p.id, field: 'actionLabel' },
+        [p.id]
+      ])
+    );
     const first = hideAt(unlinkedField(found, 'plans', plans[0].id, 'actionLink'), plans[0].id)!;
     const s1 = applyOperations(s, [hideButtonOp(owner, pricing.id, first.hide!)]).state;
     expect(unlinkedAt(s1, owner, pricing.id).map((b) => b.link?.itemId)).toEqual(plans.slice(1).map((p) => p.id));
@@ -623,7 +773,12 @@ describe('reporting buttons without a destination', () => {
     // Given words and no destination, each is a button with nowhere to go.
     const words: Record<string, string> = { planOne: 'Book a session', planTwo: 'Start a project', planThree: 'Talk to us' };
     for (const name of Object.keys(words)) compare.props[name] = { ...plan(name), actionLabel: words[name] };
-    expect(unlinkedAt(s, owner, compare.id).map((b) => [b.link, b.hide])).toEqual(['planOne', 'planTwo', 'planThree'].map((plan) => [{ prop: plan, field: 'actionLink' }, { prop: plan, field: 'actionLabel' }]));
+    expect(unlinkedAt(s, owner, compare.id).map((b) => [b.link, b.hide])).toEqual(
+      ['planOne', 'planTwo', 'planThree'].map((plan) => [
+        { prop: plan, field: 'actionLink' },
+        { prop: plan, field: 'actionLabel' }
+      ])
+    );
     expect(unlinked(s)).toHaveLength(3);
     compare.props.planOne = { ...plan('planOne'), actionLabel: words.planOne, actionLink: { type: 'email', target: 'hello@example.com' } };
     compare.props.planThree = { ...plan('planThree'), actionLabel: words.planThree, name: '' };
@@ -632,7 +787,10 @@ describe('reporting buttons without a destination', () => {
 
   it('leaves out a shipped Feature card with words and no destination, which shows no button at all', () => {
     const s = fresh();
-    const card = place(s, s.components[installComponent(s, 'block.feature')], { linkLabel: 'Read more', link: { type: 'none', target: '' } });
+    const card = place(s, s.components[installComponent(s, 'block.feature')], {
+      linkLabel: 'Read more',
+      link: { type: 'none', target: '' }
+    });
     expect(unlinkedAt(s, { kind: 'page', id: s.site.homePageId }, card.id)).toEqual([]);
   });
 
@@ -657,13 +815,22 @@ describe('reporting buttons without a destination', () => {
     linkPlan(s, pricing, 0, { type: 'page', target: pageNamed(s, 'About').id });
     linkPlan(s, pricing, 1, { type: 'page', target: pageNamed(s, 'About').id });
     linkPlan(s, pricing, 2, { type: 'page', target: pageNamed(s, 'About').id });
-    expect(unlinkedButtonWarnings(s)).toEqual(['A button has no link, so it was left out of the site. Choose where it goes in the editor, or hide it:', 'Home: “Call us today”']);
+    expect(unlinkedButtonWarnings(s)).toEqual([
+      'A button has no link, so it was left out of the site. Choose where it goes in the editor, or hide it:',
+      'Home: “Call us today”'
+    ]);
   });
 
   it('sums up a long list', () => {
     const { s } = withPricing(true);
     for (let i = 0; i < 6; i++) {
-      const b: LinkNode = { id: `n_more${i}`, kind: 'link', link: { type: 'none', target: '' }, label: `More ${i}`, appearance: 'secondary' };
+      const b: LinkNode = {
+        id: `n_more${i}`,
+        kind: 'link',
+        link: { type: 'none', target: '' },
+        label: `More ${i}`,
+        appearance: 'secondary'
+      };
       home(s).nodes[b.id] = b;
       home(s).rootIds.push(b.id);
     }
@@ -711,9 +878,14 @@ describe('header menu links without a destination (#208)', () => {
 
   it('says so in Project health, on the header', () => {
     const s = fresh();
-    headerOf(s).props.links = [{ id: 'i1', label: 'About', link: about(s) }, { id: 'i2', label: 'Soon', link: none }];
+    headerOf(s).props.links = [
+      { id: 'i1', label: 'About', link: about(s) },
+      { id: 'i2', label: 'Soon', link: none }
+    ];
     const found = validateState(s).filter((d) => d.code === 'MENU_LINK_UNLINKED');
-    expect(found).toEqual([expect.objectContaining({ severity: 'warning', owner: { kind: 'shell', id: 'header' }, nodeId: headerOf(s).id })]);
+    expect(found).toEqual([
+      expect.objectContaining({ severity: 'warning', owner: { kind: 'shell', id: 'header' }, nodeId: headerOf(s).id })
+    ]);
     expect(found[0].message).toMatch(/the “Soon” menu link has no destination/);
     // It is not a button left out of the site.
     expect(validateState(s).filter((d) => d.code === 'BUTTON_UNLINKED')).toEqual([]);
@@ -721,7 +893,10 @@ describe('header menu links without a destination (#208)', () => {
 
   it('warns on export about each one, and not when no page shows the header', () => {
     const s = fresh();
-    headerOf(s).props.links = [{ id: 'i1', label: 'Soon', link: none }, { id: 'i2', label: 'Later', link: none }];
+    headerOf(s).props.links = [
+      { id: 'i1', label: 'Soon', link: none },
+      { id: 'i2', label: 'Later', link: none }
+    ];
     expect(unlinkedMenuLinkWarnings(s)).toEqual([
       '2 menu links have no destination, so they go nowhere. Choose where each one goes in the editor, or remove it from the menu:',
       'Header: “Soon”',
@@ -729,7 +904,10 @@ describe('header menu links without a destination (#208)', () => {
     ]);
     expect(unlinkedButtonWarnings(s)).toEqual([]);
     headerOf(s).props.links = [{ id: 'i1', label: 'Soon', link: none }];
-    const one = ['A menu link has no destination, so it goes nowhere. Choose where it goes in the editor, or remove it from the menu:', 'Header: “Soon”'];
+    const one = [
+      'A menu link has no destination, so it goes nowhere. Choose where it goes in the editor, or remove it from the menu:',
+      'Header: “Soon”'
+    ];
     expect(unlinkedMenuLinkWarnings(s)).toEqual(one);
     // One page showing the header is enough; with none, nothing visitors see goes nowhere.
     const [first, ...rest] = s.site.pageOrder;
@@ -738,7 +916,10 @@ describe('header menu links without a destination (#208)', () => {
     s.pages[first].showHeader = false;
     expect(unlinkedMenuLinkWarnings(s)).toEqual([]);
     // A collection's index (#397) shows the header too, before anything in it is published, and so does a published entry.
-    const drafted = applyOperations(s, [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon' }]).state;
+    const drafted = applyOperations(s, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon' }
+    ]).state;
     expect(unlinkedMenuLinkWarnings(drafted)).toEqual(one);
     const published = applyOperations(drafted, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_soon', draft: false }]).state;
     expect(unlinkedMenuLinkWarnings(published)).toEqual(one);
@@ -749,7 +930,16 @@ describe('header menu links without a destination (#208)', () => {
     const headerDef = s.components[headerOf(s).definitionId];
     const { banner } = withBanner(s);
     // The banner's design shows a header for each of its two rows.
-    banner.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [{ id: 'r1', label: 'One' }, { id: 'r2', label: 'Two' }] } as never;
+    banner.properties.rows = {
+      type: 'list',
+      label: 'Rows',
+      itemLabel: 'Row',
+      fields: { label: { type: 'string', label: 'Label', default: '' } },
+      default: [
+        { id: 'r1', label: 'One' },
+        { id: 'r2', label: 'Two' }
+      ]
+    } as never;
     const inner = makeInstance(headerDef, { links: [{ id: 'soon', label: 'Soon', link: none }] });
     banner.tree!.nodes[inner.id] = inner;
     banner.tree!.nodes.rows = { id: 'rows', kind: 'repeat', list: { $prop: 'rows' }, children: [inner.id] } as never;

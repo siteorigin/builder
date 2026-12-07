@@ -1,11 +1,54 @@
 import './Editor.css';
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode
+} from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
-import { Check, ClipboardCopy, Component, LockOpen, MessageCircleQuestion, NotebookPen, Settings, ShieldCheck, Sparkles, SquareDashed } from 'lucide-react';
+import {
+  Check,
+  ClipboardCopy,
+  Component,
+  LockOpen,
+  MessageCircleQuestion,
+  NotebookPen,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  SquareDashed
+} from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { DialogHandoff, openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, leaveSiteSettings, projectHistory, RIGHT_TABS, saveLocal, setState, toast, toggleRightPanel, toggleSidebar, useStore, aiOpenAsked, layoutChange, layoutDrivenNow, type LeftTab, type RightTab, type State } from './store';
+import {
+  api,
+  applyOps,
+  dismissToast,
+  toastWithId,
+  errorText,
+  getState,
+  KEYBOARD_SHORTCUTS,
+  leaveSeoView,
+  leaveSiteSettings,
+  projectHistory,
+  RIGHT_TABS,
+  saveLocal,
+  setState,
+  toast,
+  toggleRightPanel,
+  toggleSidebar,
+  useStore,
+  aiOpenAsked,
+  layoutChange,
+  layoutDrivenNow,
+  type LeftTab,
+  type RightTab,
+  type State
+} from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
@@ -52,7 +95,21 @@ import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
 import './panels/PropSchemaEditor.css';
 import './panels/CodeWorkspace.css';
-import { CreateComponentModal, DeletePageModal, DuplicateComponentModal, EditDefinitionModal, HistoryModal, MakeUniqueModal, NewComponentModal, RebuildComponentModal, RenameComponentModal, RenameSavedModal, SetHomeModal, SwapComponentModal, SwitchPlacementsModal } from './panels/Dialogs';
+import {
+  CreateComponentModal,
+  DeletePageModal,
+  DuplicateComponentModal,
+  EditDefinitionModal,
+  HistoryModal,
+  MakeUniqueModal,
+  NewComponentModal,
+  RebuildComponentModal,
+  RenameComponentModal,
+  RenameSavedModal,
+  SetHomeModal,
+  SwapComponentModal,
+  SwitchPlacementsModal
+} from './panels/Dialogs';
 import { RemovalReviewModal } from './panels/RemovalReview';
 import { RepeatAsListModal } from './panels/RepeatAsList';
 import { TurnIntoSlotModal } from './panels/TurnIntoSlot';
@@ -66,7 +123,22 @@ import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { REDESIGN_EVENT } from './lib/redesign';
 import { showProjectTasks } from './lib/project-tasks';
-import { importIntoSite, askAiAbout, askAiAboutComponent, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
+import {
+  importIntoSite,
+  askAiAbout,
+  askAiAboutComponent,
+  deleteLayers,
+  duplicateLayers,
+  leaveLayout,
+  leaveStudioToEdit,
+  moveLayers,
+  openComponentStudio,
+  planLayers,
+  setMode,
+  setStudioView,
+  ungroupLayers,
+  wrapLayers
+} from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copyComponent, copySelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
@@ -74,14 +146,37 @@ import { focusedSurface } from './lib/history';
 import { visitorStepKey } from '@shared/preview-keys';
 import { useTransitionAnnouncement } from './lib/announce';
 import { useAiRunMark } from './lib/ai-run-mark';
-import { PANEL_DEFAULTS, PANEL_LIMITS, RAIL_WIDTH, compactSidePanels, fitPanels, panelMax, resizePanel, type PanelPrefs, type PanelSide } from './lib/layout';
+import {
+  PANEL_DEFAULTS,
+  PANEL_LIMITS,
+  RAIL_WIDTH,
+  compactSidePanels,
+  fitPanels,
+  panelMax,
+  resizePanel,
+  type PanelPrefs,
+  type PanelSide
+} from './lib/layout';
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
 import { aiFeaturesOn } from './lib/ai-features';
-import { admittedRemote, confirmLeaveLive, guestViewRefused, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, aiChatOffered, editWithAiOffered, remoteAiOffered, remoteLeftTabs, remoteRightTabs, showsRemote } from './lib/remote-session';
+import {
+  admittedRemote,
+  confirmLeaveLive,
+  guestViewRefused,
+  isRemoteShell,
+  LOCAL_PROJECT_COMMANDS,
+  REMOTE_MODALS,
+  aiChatOffered,
+  editWithAiOffered,
+  remoteAiOffered,
+  remoteLeftTabs,
+  remoteRightTabs,
+  showsRemote
+} from './lib/remote-session';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
@@ -104,7 +199,9 @@ function leaveDefinitionMode() {
   const card = d.studio ? cardToReturnTo(d.definitionId) : null;
   if (d.studio) leaveStudioToEdit();
   else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
-  requestAnimationFrame(() => ((card?.isConnected ? card : null) ?? document.querySelector<HTMLElement>('.toolbar button.toolbar-page'))?.focus());
+  requestAnimationFrame(() =>
+    ((card?.isConnected ? card : null) ?? document.querySelector<HTMLElement>('.toolbar button.toolbar-page'))?.focus()
+  );
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -252,7 +349,9 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     else if (s.selection?.slot !== undefined) setState({ selection: withoutSlot(s.selection) });
     else if (s.selection?.instancePath.length) {
       const sel = s.selection;
-      setState({ selection: { owner: sel.owner, instancePath: sel.instancePath.slice(0, -1), nodeId: sel.instancePath[sel.instancePath.length - 1] } });
+      setState({
+        selection: { owner: sel.owner, instancePath: sel.instancePath.slice(0, -1), nodeId: sel.instancePath[sel.instancePath.length - 1] }
+      });
     } else if (s.selection) setState({ selection: null });
     // While Component Studio previews, Escape is the visitor's (it closes the component's drawer or dialog): it never
     // ends the studio.
@@ -300,7 +399,10 @@ const SPLIT: Record<SeamSide, { label: string; panel: string; hide: string; grip
 };
 
 /** What closes each panel. */
-const CLOSED = { left: { leftTab: null }, right: { dockOpen: false }, ai: { aiOpen: false } } as const satisfies Record<SeamSide, Partial<State>>;
+const CLOSED = { left: { leftTab: null }, right: { dockOpen: false }, ai: { aiOpen: false } } as const satisfies Record<
+  SeamSide,
+  Partial<State>
+>;
 
 /**
  * A panel's seam: a splitter (WAI-ARIA APG window splitter) and its visible grip, drawn on the edge between the
@@ -318,7 +420,15 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
   // `drawn` is the width the drag last left the panel at: if anything else changes it mid-drag (the other
   // panel toggled, the window resized, another project opened), the drag ends rather than jump from a
   // stale starting point. `moved` is set once the pointer has travelled far enough to be a drag at all.
-  const drag = useRef<{ pointer: number; x: number; from: number; drawn: number; moved: boolean; changed: boolean; opening: string | undefined } | null>(null);
+  const drag = useRef<{
+    pointer: number;
+    x: number;
+    from: number;
+    drawn: number;
+    moved: boolean;
+    changed: boolean;
+    opening: string | undefined;
+  } | null>(null);
   // A press on the grip that became a drag must not also open the menu on its click.
   const dragged = useRef(false);
   const splitter = useRef<HTMLDivElement>(null);
@@ -391,7 +501,8 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
       requestAnimationFrame(() => {
         const a = document.activeElement;
         // The AI column's seam goes with the column: its rail button takes focus instead.
-        if (!a || a === document.body || (a as HTMLElement).offsetParent === null) (splitter.current ?? (side === 'ai' ? document.querySelector<HTMLElement>('.rail-right [data-rail="ai"]') : null))?.focus();
+        if (!a || a === document.body || (a as HTMLElement).offsetParent === null)
+          (splitter.current ?? (side === 'ai' ? document.querySelector<HTMLElement>('.rail-right [data-rail="ai"]') : null))?.focus();
       })
     );
   };
@@ -400,11 +511,31 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
     const preferred = getState()[WIDTH_KEY[panel]];
     return [
       { heading: `Width: ${w} px` },
-      { label: 'Narrower', onSelect: () => step(w - 40), disabled: w <= PANEL_LIMITS[panel].min, description: w <= PANEL_LIMITS[panel].min ? 'This is as narrow as it goes.' : undefined },
-      { label: 'Wider', onSelect: () => step(w + 40), disabled: w >= max, description: w >= max ? 'This is as wide as the window allows.' : undefined },
-      { label: 'Default width', hint: `${PANEL_DEFAULTS[panel]} px`, onSelect: reset, disabled: preferred === PANEL_DEFAULTS[panel], description: preferred === PANEL_DEFAULTS[panel] ? 'It is at the default width now.' : undefined },
+      {
+        label: 'Narrower',
+        onSelect: () => step(w - 40),
+        disabled: w <= PANEL_LIMITS[panel].min,
+        description: w <= PANEL_LIMITS[panel].min ? 'This is as narrow as it goes.' : undefined
+      },
+      {
+        label: 'Wider',
+        onSelect: () => step(w + 40),
+        disabled: w >= max,
+        description: w >= max ? 'This is as wide as the window allows.' : undefined
+      },
+      {
+        label: 'Default width',
+        hint: `${PANEL_DEFAULTS[panel]} px`,
+        onSelect: reset,
+        disabled: preferred === PANEL_DEFAULTS[panel],
+        description: preferred === PANEL_DEFAULTS[panel] ? 'It is at the default width now.' : undefined
+      },
       { separator: true },
-      { label: SPLIT[side].hide, shortcut: side === 'ai' ? shortcutKeys(askAiHint()) : shortcutKeys(side === 'left' ? '⌘\\' : '⇧⌘\\'), onSelect: hide }
+      {
+        label: SPLIT[side].hide,
+        shortcut: side === 'ai' ? shortcutKeys(askAiHint()) : shortcutKeys(side === 'left' ? '⌘\\' : '⇧⌘\\'),
+        onSelect: hide
+      }
     ];
   };
   /** The width menu at a point: a right-click on the seam, or Shift+F10 / the context menu key. */
@@ -433,7 +564,15 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
       document.body.classList.add(`splitting-${side}`);
       dragged.current = false;
       const from = drawn();
-      drag.current = { pointer: e.pointerId, x: e.clientX, from, drawn: from, moved: false, changed: false, opening: getState().snapshot?.workspaceKey };
+      drag.current = {
+        pointer: e.pointerId,
+        x: e.clientX,
+        from,
+        drawn: from,
+        moved: false,
+        changed: false,
+        opening: getState().snapshot?.workspaceKey
+      };
     },
     onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
       const d = drag.current;
@@ -466,11 +605,23 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
   useEffect(() => () => document.body.classList.remove(`splitting-${side}`), [side]);
   return (
     // The AI column's seam is drawn as the right panel's is: on its left edge, facing the canvas.
-    <div className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`} style={side === 'left' ? { left: at } : { right: at }}>
+    <div
+      className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`}
+      style={side === 'left' ? { left: at } : { right: at }}
+    >
       {/* To the side, over the canvas, level with its grip at the top and clear of the grip's button: the seam runs the
           pane's whole height, so a bubble above or below it would stand off the window, and one at its middle far from
           the grip. */}
-      <Tooltip side={side === 'left' ? 'right' : 'left'} align="start" offset={18} state={collapsed ? 'Hidden. Press Enter to show it.' : 'Drag to resize. Double-click for the default width, or right-click for more.\nFrom the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'}>
+      <Tooltip
+        side={side === 'left' ? 'right' : 'left'}
+        align="start"
+        offset={18}
+        state={
+          collapsed
+            ? 'Hidden. Press Enter to show it.'
+            : 'Drag to resize. Double-click for the default width, or right-click for more.\nFrom the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'
+        }
+      >
         <div
           ref={splitter}
           className={`resizer${lit ? ' dragging' : ''}`}
@@ -506,12 +657,21 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
               return openMenu(r.left + r.width / 2, r.top + 48, e.currentTarget);
             }
             const w = drawn();
-            const next = e.key === 'ArrowRight' ? w + 16 * outward : e.key === 'ArrowLeft' ? w - 16 * outward : e.key === 'Home' ? PANEL_LIMITS[panel].min : e.key === 'End' ? max : null;
+            const next =
+              e.key === 'ArrowRight'
+                ? w + 16 * outward
+                : e.key === 'ArrowLeft'
+                  ? w - 16 * outward
+                  : e.key === 'Home'
+                    ? PANEL_LIMITS[panel].min
+                    : e.key === 'End'
+                      ? max
+                      : null;
             if (next === null) return;
             e.preventDefault();
             step(next);
           }}
-          />
+        />
       </Tooltip>
       {/* The seam's visible handle, level with the panel heads, where the preview's own width grips never are:
           drag it like the splitter, or click it for the width menu (a pointer that cannot drag). The keyboard has
@@ -597,7 +757,11 @@ export function Editor() {
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
   const leftTabs = offeredTabs(remoteShell ? remoteLeft : null, contentOn);
-  const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : contentOn ? RIGHT_TABS.filter((t) => t !== 'styles') : RIGHT_TABS;
+  const rightTabs = remoteShell
+    ? RIGHT_TABS.filter((t) => remoteTabs.has(t))
+    : contentOn
+      ? RIGHT_TABS.filter((t) => t !== 'styles')
+      : RIGHT_TABS;
   // A component copied before the editor last loaded is still the app's to paste (#3467).
   useEffect(() => restoreHeldCopy(), []);
   // A view or dialog of the host's alone, asked for some other way (a command, a shortcut), gives way at once.
@@ -615,7 +779,19 @@ export function Editor() {
     // went to, and stays.
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
-  }, [remoteShell, remoteTabs, remoteLeft, leftTab, heldWorkspace, rightTab, aiOpen, storedModal, definitionModeOn, templateModeOn, editMode]);
+  }, [
+    remoteShell,
+    remoteTabs,
+    remoteLeft,
+    leftTab,
+    heldWorkspace,
+    rightTab,
+    aiOpen,
+    storedModal,
+    definitionModeOn,
+    templateModeOn,
+    editMode
+  ]);
   // So do the views that only change the design in Content mode, however they were asked for: a design edited
   // everywhere and a collection's layout are left too.
   useEffect(() => {
@@ -651,7 +827,8 @@ export function Editor() {
       const from = beforeZoom.current;
       beforeZoom.current = null;
       // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
-      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace) setState({ leftTab: from.leftTab, focusWriting: s.focusWriting });
+      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace)
+        setState({ leftTab: from.leftTab, focusWriting: s.focusWriting });
       return;
     }
     if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;
@@ -695,7 +872,9 @@ export function Editor() {
   const leaving = useStore((s) => s.leaving);
   // New project, or a project to trust, chosen from here: asked over this project, which stays open until the new
   // one has opened (#80).
-  const [switching, setSwitching] = useState<null | { kind: 'new'; redesign?: boolean } | { kind: 'duplicate' } | ({ kind: 'trust' } & TrustRequest)>(null);
+  const [switching, setSwitching] = useState<
+    null | { kind: 'new'; redesign?: boolean } | { kind: 'duplicate' } | ({ kind: 'trust' } & TrustRequest)
+  >(null);
   // A project being opened from here takes no second Open or New project until it has answered: its reply (a
   // trust prompt, the switch itself) must not land over a dialog started meanwhile.
   const openingProject = useRef(false);
@@ -757,7 +936,10 @@ export function Editor() {
       if (mod && e.altKey && e.key.toLowerCase() === 'g') return;
       // Back and Forward through the visitor's journey in Preview, as a browser's keys do, outside text fields and
       // never for a key a control already used (a panel divider takes Alt+Left and Alt+Right to resize).
-      const dir = visitorStepKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }, api.platform === 'darwin');
+      const dir = visitorStepKey(
+        { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey },
+        api.platform === 'darwin'
+      );
       if (dir && getState().mode === 'preview' && !canvasCovered(activeWorkspace(getState())) && !isTyping(e) && !e.defaultPrevented) {
         e.preventDefault();
         if (!getState().leaving) stepVisitor(dir);
@@ -765,7 +947,13 @@ export function Editor() {
       }
       // Undo and Redo from a control without text history of its own (a select, a checkbox, the empty chat composer) undo
       // the project. Never a key an input method is composing with: that text is the field's.
-      const history = mod && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase()) && !e.isComposing && e.keyCode !== 229 && focusedSurface(e.target as HTMLElement) !== 'text';
+      const history =
+        mod &&
+        !e.altKey &&
+        ['z', 'y'].includes(e.key.toLowerCase()) &&
+        !e.isComposing &&
+        e.keyCode !== 229 &&
+        focusedSurface(e.target as HTMLElement) !== 'text';
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
       // Escape in a checkbox or other button-like input (or Site settings' closed select, whose open list keeps the key) is
@@ -776,7 +964,15 @@ export function Editor() {
       // putting its saved text back, a popover or menu (above), a dialog (above), an input method. With nothing focused
       // (a field's Escape leaves it), it is the writer's too: everything else is out of sight.
       const target = e.target as Element | null;
-      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && !getState().modal && focusWritingShown(getState()) && (target === document.body || target?.closest?.('.post-writer-holder'))) {
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !e.isComposing &&
+        e.keyCode !== 229 &&
+        !getState().modal &&
+        focusWritingShown(getState()) &&
+        (target === document.body || target?.closest?.('.post-writer-holder'))
+      ) {
         e.preventDefault();
         holdingWriterPlace(() => setState({ focusWriting: null }));
         return;
@@ -784,32 +980,80 @@ export function Editor() {
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
       // Nor in the closed axis picker of Component Studio's board, which it closes, or the variant pickers of a theme
       // component shown from the Components tab (#3470), which it closes too.
-      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"], [data-testid="component-preview"]'));
+      const typing =
+        isTyping(e) &&
+        !(
+          e.key === 'Escape' &&
+          (getState().workspace === 'seo' || getState().workspace === 'site') &&
+          ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) ||
+            (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))
+        ) &&
+        !(
+          e.key === 'Escape' &&
+          e.target instanceof HTMLSelectElement &&
+          !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"], [data-testid="component-preview"]')
+        );
       // On Component Studio's board, the selection under it is out of sight: nothing but Escape, Undo and Redo and the
       // editor-wide shortcuts acts from there (no Delete, move or paste on a layer it covers).
-      if ((e.target as Element | null)?.closest?.('[data-testid="studio-board"]') && e.key !== 'Escape' && !history && !askAi && !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase()))) return;
+      if (
+        (e.target as Element | null)?.closest?.('[data-testid="studio-board"]') &&
+        e.key !== 'Escape' &&
+        !history &&
+        !askAi &&
+        !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase()))
+      )
+        return;
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
-      if (mod && e.key === '/' && !askAi && (e.defaultPrevented || e.altKey || (e.target as Element | null)?.closest?.('.cm-editor'))) return;
-      if (typing && !history && !askAi && !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase())) && !(mod && e.shiftKey && e.key.toLowerCase() === 'f')) return;
+      if (mod && e.key === '/' && !askAi && (e.defaultPrevented || e.altKey || (e.target as Element | null)?.closest?.('.cm-editor')))
+        return;
+      if (
+        typing &&
+        !history &&
+        !askAi &&
+        !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase())) &&
+        !(mod && e.shiftKey && e.key.toLowerCase() === 'f')
+      )
+        return;
       // Delete removes the canvas selection only from the canvas, Layers or the Insert tile that just made it, never
       // from a button or row in another panel (an Assets tile, a page row) (lib/clip-keys).
-      if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && !deleteKeyIsEditors(e.target as HTMLElement, document.body, getState().selection, e.repeat)) return;
+      if (
+        !mod &&
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        !deleteKeyIsEditors(e.target as HTMLElement, document.body, getState().selection, e.repeat)
+      )
+        return;
       // Copy and paste of sections and elements: Copy only from the page, Layers, the selection's own controls and that
       // Insert tile, Paste from any control that takes no typing.
-      if (mod && !askAi && ['c', 'v'].includes(e.key.toLowerCase()) && !clipKeyIsEditors(e.key.toLowerCase() === 'c' ? 'copy' : 'paste', e.target as HTMLElement, document.body, getState().selection)) return;
+      if (
+        mod &&
+        !askAi &&
+        ['c', 'v'].includes(e.key.toLowerCase()) &&
+        !clipKeyIsEditors(e.key.toLowerCase() === 'c' ? 'copy' : 'paste', e.target as HTMLElement, document.body, getState().selection)
+      )
+        return;
       if (handleShortcut(e.key, mod, e.shiftKey, askAi)) e.preventDefault();
     };
     const onCmd = (e: Event) => {
       if (openDialogs.length || openMenus.count || getState().leaving) return;
       const cmd = (e as CustomEvent).detail;
-      if (openingProject.current && (cmd === 'open-project' || cmd === 'open-project-folder' || cmd === 'new-project' || cmd === 'duplicate-project' || cmd === 'import' || cmd === 'settings')) return;
+      if (
+        openingProject.current &&
+        (cmd === 'open-project' ||
+          cmd === 'open-project-folder' ||
+          cmd === 'new-project' ||
+          cmd === 'duplicate-project' ||
+          cmd === 'import' ||
+          cmd === 'settings')
+      )
+        return;
       // The host's project, as a guest in its live session (#766): nothing of this computer's opens over it, and
       // closing it is leaving the session.
       if (showsRemote()) {
         if (cmd === 'close-project') void confirmLeaveLive();
-        else if (LOCAL_PROJECT_COMMANDS.has(cmd)) toast('Leave the live session first: a project of your own opens once you have left.', 'info');
+        else if (LOCAL_PROJECT_COMMANDS.has(cmd))
+          toast('Leave the live session first: a project of your own opens once you have left.', 'info');
         else if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
         return;
       }
@@ -823,7 +1067,8 @@ export function Editor() {
       if (cmd === 'close-project') void closeProject();
       // Switching projects from the editor uses the same New project and Trust dialogs as Welcome, shown over
       // this project: cancelling them, or a project that cannot be made or opened, leaves it as it is.
-      if (cmd === 'open-project' || cmd === 'open-project-folder') openProject(undefined, cmd === 'open-project-folder' ? { folder: true } : undefined);
+      if (cmd === 'open-project' || cmd === 'open-project-folder')
+        openProject(undefined, cmd === 'open-project-folder' ? { folder: true } : undefined);
       if (cmd === 'new-project') {
         perfMark('newProject.requested', { from: 'menu' });
         setSwitching({ kind: 'new' });
@@ -887,7 +1132,11 @@ export function Editor() {
   // An outside edit of a code component refused for its errors is told as it happens, once, and its notice goes when
   // the file is put right (#1533). Project health and the component's source editor keep saying so meanwhile.
   // Kept as JSON, so each new snapshot (a fresh array over IPC) does not toast the same refusals again.
-  const refusedSources = useStore((s) => JSON.stringify((s.snapshot?.diagnostics ?? []).filter((d) => d.code === EXTERNAL_SOURCE_REFUSED && d.severity === 'error').map((d) => d.message)));
+  const refusedSources = useStore((s) =>
+    JSON.stringify(
+      (s.snapshot?.diagnostics ?? []).filter((d) => d.code === EXTERNAL_SOURCE_REFUSED && d.severity === 'error').map((d) => d.message)
+    )
+  );
   const refusalToasts = useRef(new Map<string, number>());
   useEffect(() => {
     const now = new Set(JSON.parse(refusedSources) as string[]);
@@ -902,7 +1151,8 @@ export function Editor() {
       if (s.leftTab !== prev.leftTab || s.rightTab !== prev.rightTab) saveLocal({ leftTab: s.leftTab ?? undefined, rightTab: s.rightTab });
       // Over this computer's own project: a guest's column is the session's, not the project's.
       // Only the author's own choice: never the column given way for another panel, or for want of room.
-      if (s.aiOpen !== prev.aiOpen && aiOpenAsked() && !layoutDrivenNow() && s.screen === 'editor' && !isRemoteShell(s)) saveLocal({ aiOpen: s.aiOpen });
+      if (s.aiOpen !== prev.aiOpen && aiOpenAsked() && !layoutDrivenNow() && s.screen === 'editor' && !isRemoteShell(s))
+        saveLocal({ aiOpen: s.aiOpen });
     });
     return unsub;
   }, []);
@@ -914,51 +1164,55 @@ export function Editor() {
     // change it asked for. Leaving the writer, choosing a mode or opening another project meanwhile ends it.
     let pending: { askedIn: string | undefined } | null = null;
     return useStore.subscribe((s, prev) => {
-        const fate = pending ? waitingPreview({ ...s, workspaceKey: s.snapshot?.workspaceKey }, pending.askedIn) : null;
-        if (fate && fate !== 'waits') {
+      const fate = pending ? waitingPreview({ ...s, workspaceKey: s.snapshot?.workspaceKey }, pending.askedIn) : null;
+      if (fate && fate !== 'waits') {
+        pending = null;
+        // The writer left (another panel, the SEO view) before the post's preview began: the mode it asked for goes back
+        // to Edit at once, so the page shows as it was and the writer comes back with Edit. Decided from the state
+        // alone, so an update made inside another (a panel closing in a small window) never loses it.
+        if (fate === 'undone') return setMode('edit');
+      }
+      // Where the last preview's visitor went is not where the next one starts: the post is on its way again.
+      if (s.postView !== prev.postView && s.postPreviewAt !== null) setState({ postPreviewAt: null });
+      if (prev.postView === 'preview' && s.postView === 'write') {
+        if (s.mode === 'preview') setMode('edit');
+        showEditedPage();
+      } else if (s.postView === 'preview' && prev.mode === 'preview' && s.mode === 'edit') setState({ postView: 'write' });
+      // Preview chosen in the toolbar while writing: the post open is what is previewed, once what was typed is saved.
+      else if (prev.mode === 'edit' && s.mode === 'preview' && s.workspace === 'posts' && s.postView === 'write') {
+        if (!s.post) return setState({ postView: 'preview' });
+        // The writer stays until what it holds is saved: text that could not be stays in view, with its note.
+        const asked = s.post;
+        const request = (pending = { askedIn: s.snapshot?.workspaceKey });
+        void saveOpenPost().then((saved) => {
+          // Ended meanwhile: whatever the author did since is theirs.
+          if (pending !== request) return;
           pending = null;
-          // The writer left (another panel, the SEO view) before the post's preview began: the mode it asked for goes back
-          // to Edit at once, so the page shows as it was and the writer comes back with Edit. Decided from the state
-          // alone, so an update made inside another (a panel closing in a small window) never loses it.
-          if (fate === 'undone') return setMode('edit');
-        }
-        // Where the last preview's visitor went is not where the next one starts: the post is on its way again.
-        if (s.postView !== prev.postView && s.postPreviewAt !== null) setState({ postPreviewAt: null });
-        if (prev.postView === 'preview' && s.postView === 'write') {
-          if (s.mode === 'preview') setMode('edit');
-          showEditedPage();
-        } else if (s.postView === 'preview' && prev.mode === 'preview' && s.mode === 'edit') setState({ postView: 'write' });
-        // Preview chosen in the toolbar while writing: the post open is what is previewed, once what was typed is saved.
-        else if (prev.mode === 'edit' && s.mode === 'preview' && s.workspace === 'posts' && s.postView === 'write') {
-          if (!s.post) return setState({ postView: 'preview' });
-          // The writer stays until what it holds is saved: text that could not be stays in view, with its note.
-          const asked = s.post;
-          const request = (pending = { askedIn: s.snapshot?.workspaceKey });
-          void saveOpenPost().then((saved) => {
-            // Ended meanwhile: whatever the author did since is theirs.
-            if (pending !== request) return;
-            pending = null;
-            const now = getState();
-            if (now.mode !== 'preview' || now.workspace !== 'posts' || now.postView !== 'write') return;
-            // Another post opened while this one saved: the preview was this one's, and the other's text may not be saved.
-            if (now.post?.collectionId !== asked.collectionId || now.post?.entryId !== asked.entryId) return setMode('edit');
-            if (!saved) {
-              setMode('edit');
-              return toast(`Part of the ${entryNounLower(now.snapshot?.state.collections[asked.collectionId])} is not saved yet, so the preview would not show it. See the note above its text.`, 'error');
-            }
-            const c = now.post && now.snapshot?.state.collections[now.post.collectionId];
-            const e = c && now.post && Object.hasOwn(c.entries, now.post.entryId) ? c.entries[now.post.entryId] : undefined;
-            const route = c && e ? entryRoute(c, e) : undefined;
-            // A record with no page of its own (#675) has nothing to preview: the writer stays.
-            if (c && e && route === undefined) {
-              setMode('edit');
-              return toast(`“${e.title}” has no page of its own: it shows wherever a list of ${inSentence(c.settings.name)} does.`, 'info');
-            }
-            setState({ postView: 'preview' });
-            // Unless the preview ended meanwhile (a page chosen): the canvas stays on that page, which the editor names.
-            if (e && route !== undefined) requestAnimationFrame(() => getState().postView === 'preview' && getState().post?.entryId === e.id && visitAddress(route));
-          });
-        }
+          const now = getState();
+          if (now.mode !== 'preview' || now.workspace !== 'posts' || now.postView !== 'write') return;
+          // Another post opened while this one saved: the preview was this one's, and the other's text may not be saved.
+          if (now.post?.collectionId !== asked.collectionId || now.post?.entryId !== asked.entryId) return setMode('edit');
+          if (!saved) {
+            setMode('edit');
+            return toast(
+              `Part of the ${entryNounLower(now.snapshot?.state.collections[asked.collectionId])} is not saved yet, so the preview would not show it. See the note above its text.`,
+              'error'
+            );
+          }
+          const c = now.post && now.snapshot?.state.collections[now.post.collectionId];
+          const e = c && now.post && Object.hasOwn(c.entries, now.post.entryId) ? c.entries[now.post.entryId] : undefined;
+          const route = c && e ? entryRoute(c, e) : undefined;
+          // A record with no page of its own (#675) has nothing to preview: the writer stays.
+          if (c && e && route === undefined) {
+            setMode('edit');
+            return toast(`“${e.title}” has no page of its own: it shows wherever a list of ${inSentence(c.settings.name)} does.`, 'info');
+          }
+          setState({ postView: 'preview' });
+          // Unless the preview ended meanwhile (a page chosen): the canvas stays on that page, which the editor names.
+          if (e && route !== undefined)
+            requestAnimationFrame(() => getState().postView === 'preview' && getState().post?.entryId === e.id && visitAddress(route));
+        });
+      }
     });
   }, []);
 
@@ -972,9 +1226,11 @@ export function Editor() {
       useStore.subscribe((s, prev) => {
         const a = document.activeElement;
         const label = LEFT_TABS.find((t) => t.id === prev.leftTab)?.label;
-        if (prev.leftTab && !s.leftTab && label && a?.closest('.side-panel')) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail:not(.rail-right) [aria-label="${label}"]`)?.focus());
+        if (prev.leftTab && !s.leftTab && label && a?.closest('.side-panel'))
+          requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail:not(.rail-right) [aria-label="${label}"]`)?.focus());
         const hidden = shownDockView(prev);
-        if (hidden && !s.dockOpen && !s.aiOpen && !s.dockSteppedAside && a?.closest('.dock')) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail-right [data-rail="${hidden}"]`)?.focus());
+        if (hidden && !s.dockOpen && !s.aiOpen && !s.dockSteppedAside && a?.closest('.dock'))
+          requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rail-right [data-rail="${hidden}"]`)?.focus());
         // The dock stepped aside for a workspace (#2899) around the focused control, as one of its own links opened it, or
         // while a dialog that opened it has focus (the command menu), whose opener it may hide: focus goes to the
         // workspace, never the toolbar or nowhere, unless the workspace or the dialog puts it somewhere itself. Two
@@ -992,13 +1248,15 @@ export function Editor() {
           );
         }
         if (s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey) beforeAi.current = null;
-        if (!prev.aiOpen && s.aiOpen) beforeAi.current = a instanceof HTMLElement && a !== document.body && !a.closest('#editor-ai') ? a : null;
+        if (!prev.aiOpen && s.aiOpen)
+          beforeAi.current = a instanceof HTMLElement && a !== document.body && !a.closest('#editor-ai') ? a : null;
         // The dock put away around the focused control: focus goes to the AI that took its place, unless whatever
         // opened it puts focus there itself (the message box).
         if (prev.dockOpen && !s.dockOpen && s.aiOpen && a?.closest('.dock'))
           requestAnimationFrame(() => {
             const now = document.activeElement;
-            if (!now || now === document.body || !canFocus(now)) document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus();
+            if (!now || now === document.body || !canFocus(now))
+              document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus();
           });
         if (prev.aiOpen && !s.aiOpen) {
           const back = beforeAi.current;
@@ -1037,17 +1295,29 @@ export function Editor() {
   const definitionMode = useStore((s) => s.definitionMode);
   const defining = seoing || siteSetting ? null : definitionMode;
   // The page row is outlined only while the page itself is what the inspector shows, on screen.
-  const pageInspected = useStore((s) => s.mode === 'edit' && !s.selection && !s.definitionMode && s.dockOpen && s.rightTab === 'inspect' && !activeWorkspace(s));
-  const defName = useStore((s) => (s.definitionMode ? s.snapshot?.state.components[s.definitionMode.definitionId]?.name ?? 'component' : null));
+  const pageInspected = useStore(
+    (s) => s.mode === 'edit' && !s.selection && !s.definitionMode && s.dockOpen && s.rightTab === 'inspect' && !activeWorkspace(s)
+  );
+  const defName = useStore((s) =>
+    s.definitionMode ? (s.snapshot?.state.components[s.definitionMode.definitionId]?.name ?? 'component') : null
+  );
   // Where the component is used, by page name, bounded so the band stays one line: "Home and About", "4 pages".
   const defPlaces = useStore((s) => {
     if (!s.definitionMode || !s.snapshot) return '';
     const names = [...new Set(instancesOf(s.snapshot.state, s.definitionMode.definitionId).map((u) => u.label))];
-    return names.length > 3 ? `${names.length} pages` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+    return names.length > 3
+      ? `${names.length} pages`
+      : names.length > 1
+        ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+        : (names[0] ?? '');
   });
-  const defUses = useStore((s) => (s.definitionMode && s.snapshot ? instancesOf(s.snapshot.state, s.definitionMode.definitionId).length : 0));
+  const defUses = useStore((s) =>
+    s.definitionMode && s.snapshot ? instancesOf(s.snapshot.state, s.definitionMode.definitionId).length : 0
+  );
   // A storefront template shows on the store's pages without being placed on any (#3219).
-  const defTemplate = useStore((s) => (s.definitionMode && s.snapshot ? templateKindOf(s.snapshot.state, s.definitionMode.definitionId) : null));
+  const defTemplate = useStore((s) =>
+    s.definitionMode && s.snapshot ? templateKindOf(s.snapshot.state, s.definitionMode.definitionId) : null
+  );
   const defInfo = defName ? { name: defName, uses: defUses, places: defPlaces, template: defTemplate } : null;
   // Component Studio shows the component on its own (see lib/studio); a project component edited on a page can open there.
   const studio = useStore((s) => !!s.definitionMode?.studio);
@@ -1056,13 +1326,20 @@ export function Editor() {
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const projectReadOnly = useStore((s) => !!s.snapshot?.readOnly);
   const doneRef = useRef<HTMLButtonElement>(null);
-  const studied = useStore((s) => (s.definitionMode && s.snapshot && Object.hasOwn(s.snapshot.state.components, s.definitionMode.definitionId) ? s.snapshot.state.components[s.definitionMode.definitionId] : undefined));
+  const studied = useStore((s) =>
+    s.definitionMode && s.snapshot && Object.hasOwn(s.snapshot.state.components, s.definitionMode.definitionId)
+      ? s.snapshot.state.components[s.definitionMode.definitionId]
+      : undefined
+  );
   // Entering and leaving the mode is announced from a region that is always mounted, so it is heard.
   // Keyed on the view too, so opening the same component in Component Studio is heard.
   const modeKey = defName ? `${studio ? 'studio' : 'everywhere'}\u0000${defName}` : null;
   const modeAnnouncement = useTransitionAnnouncement(modeKey, (prev, next) => {
     const [view, name] = (next ?? prev ?? '').split('\u0000');
-    if (next) return view === 'studio' ? `${name} in Component Studio. Design changes apply everywhere; the preview choices change only what you see.` : `Editing ${name} everywhere. Design changes apply wherever it is used.`;
+    if (next)
+      return view === 'studio'
+        ? `${name} in Component Studio. Design changes apply everywhere; the preview choices change only what you see.`
+        : `Editing ${name} everywhere. Design changes apply wherever it is used.`;
     return prev ? `Finished editing ${name} everywhere` : null;
   });
   // The right panel's views (#2965): the right rail names and switches them, and each has its own one header.
@@ -1098,10 +1375,17 @@ export function Editor() {
   };
 
   return (
-    <div className={`editor${defining ? ' defining' : ''}${pageInspected ? '' : ' page-quiet'}${leftTab ? '' : ' no-sidebar'}${dockOpen || aiShown ? '' : ' no-right'}`} inert={leaving || undefined}>
+    <div
+      className={`editor${defining ? ' defining' : ''}${pageInspected ? '' : ' page-quiet'}${leftTab ? '' : ' no-sidebar'}${dockOpen || aiShown ? '' : ' no-right'}`}
+      inert={leaving || undefined}
+    >
       <Toolbar />
       {defining && defInfo && (
-        <div className={`mode-band${studio ? ' studio' : ''}`} role="region" aria-label={studio ? `${defInfo.name} in Component Studio` : `Editing ${defInfo.name} everywhere`}>
+        <div
+          className={`mode-band${studio ? ' studio' : ''}`}
+          role="region"
+          aria-label={studio ? `${defInfo.name} in Component Studio` : `Editing ${defInfo.name} everywhere`}
+        >
           <p className="mode-band-text">
             <Component aria-hidden="true" />
             <strong>{studio ? `${defInfo.name} in Component Studio` : `Editing ${defInfo.name} everywhere`}</strong>
@@ -1110,10 +1394,10 @@ export function Editor() {
               {defInfo.template
                 ? `Design changes reach every ${defInfo.template} page of the store.`
                 : defInfo.uses === 0
-                ? 'Not placed anywhere yet. Design changes reach wherever you add it.'
-                : defInfo.uses === 1
-                  ? `Design changes reach its one placement, on ${defInfo.places}. It keeps its own text.`
-                  : `Design changes reach all ${defInfo.uses} placements, on ${defInfo.places}. Each keeps its own text.`}
+                  ? 'Not placed anywhere yet. Design changes reach wherever you add it.'
+                  : defInfo.uses === 1
+                    ? `Design changes reach its one placement, on ${defInfo.places}. It keeps its own text.`
+                    : `Design changes reach all ${defInfo.uses} placements, on ${defInfo.places}. Each keeps its own text.`}
             </span>
           </p>
           {!studio && studied?.owner === 'project' && (
@@ -1132,8 +1416,15 @@ export function Editor() {
           )}
           {/* A code component's source is the AI's to change only in Developer mode, as on its card. */}
           {studio && studied?.owner === 'project' && (studied.kind === 'managed' || devMode) && askComponent && (
-            <Tooltip state={projectReadOnly ? 'Not while the project is read-only' : 'Ask the AI to change this component, wherever it is used'}>
-              <button className="btn btn-sm mode-band-ai" data-mode-band-ai disabled={projectReadOnly} onClick={() => askAiAboutComponent(studied.id)}>
+            <Tooltip
+              state={projectReadOnly ? 'Not while the project is read-only' : 'Ask the AI to change this component, wherever it is used'}
+            >
+              <button
+                className="btn btn-sm mode-band-ai"
+                data-mode-band-ai
+                disabled={projectReadOnly}
+                onClick={() => askAiAboutComponent(studied.id)}
+              >
                 <Sparkles aria-hidden="true" />
                 Edit with AI
               </button>
@@ -1141,16 +1432,35 @@ export function Editor() {
           )}
           {/* The component itself, for a Paste to add another placement of it (#3473). The header and footer say why not. */}
           {studied && !isRemoteShell(getState()) && (
-            <Tooltip state={studied.category === 'shell' ? 'The header and footer are shared by every page that shows them, so they aren’t copied.' : 'Then paste it on any page to add another placement'}>
-              <button className="btn btn-sm mode-band-copy" aria-disabled={studied.category === 'shell' || undefined} onClick={() => studied.category !== 'shell' && void copyComponent(studied.id)}>
+            <Tooltip
+              state={
+                studied.category === 'shell'
+                  ? 'The header and footer are shared by every page that shows them, so they aren’t copied.'
+                  : 'Then paste it on any page to add another placement'
+              }
+            >
+              <button
+                className="btn btn-sm mode-band-copy"
+                aria-disabled={studied.category === 'shell' || undefined}
+                onClick={() => studied.category !== 'shell' && void copyComponent(studied.id)}
+              >
                 <ClipboardCopy aria-hidden="true" />
                 Copy
               </button>
             </Tooltip>
           )}
           {/* In Component Studio's Preview, Escape is the visitor's and does not finish. */}
-          <Tooltip state={studio && !editMode ? 'Finish editing everywhere.' : 'Finish editing everywhere. Esc also finishes once nothing is selected.'}>
-            <button ref={doneRef} className="btn btn-sm mode-band-done" aria-keyshortcuts={studio && !editMode ? undefined : 'Escape'} onClick={leaveDefinitionMode}>
+          <Tooltip
+            state={
+              studio && !editMode ? 'Finish editing everywhere.' : 'Finish editing everywhere. Esc also finishes once nothing is selected.'
+            }
+          >
+            <button
+              ref={doneRef}
+              className="btn btn-sm mode-band-done"
+              aria-keyshortcuts={studio && !editMode ? undefined : 'Escape'}
+              onClick={leaveDefinitionMode}
+            >
               <Check aria-hidden="true" />
               Done editing
             </button>
@@ -1166,7 +1476,13 @@ export function Editor() {
             <strong>Content mode</strong>
             <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
           </p>
-          <Tooltip state={contentHeld ? 'Not while the project is read-only or the AI is working on it' : 'Change the site’s styles, sections and layout again'}>
+          <Tooltip
+            state={
+              contentHeld
+                ? 'Not while the project is read-only or the AI is working on it'
+                : 'Change the site’s styles, sections and layout again'
+            }
+          >
             <button className="btn btn-sm mode-band-studio" disabled={contentHeld} onClick={() => void setContentMode(false)}>
               <LockOpen aria-hidden="true" />
               Unlock design editing
@@ -1183,7 +1499,12 @@ export function Editor() {
         {/* Each view is built the first time it shows, and stays mounted while hidden from then on, so a search,
             expanded layers or scroll position survive switching; it is held while hidden, so it does no work for what
             it cannot show (lib/hideable). */}
-        <aside id="editor-sidebar" className={`side-panel${shown.left < 250 ? ' narrow' : ''}`} style={{ width: shown.left, display: leftTab ? undefined : 'none' }} aria-label="Sidebar">
+        <aside
+          id="editor-sidebar"
+          className={`side-panel${shown.left < 250 ? ' narrow' : ''}`}
+          style={{ width: shown.left, display: leftTab ? undefined : 'none' }}
+          aria-label="Sidebar"
+        >
           {leftTabs.map(({ id: t, label }) => (
             <div key={t} className="side-panel-view" hidden={leftTab !== t}>
               {/* Each view fails on its own (#3887): the others, the canvas and the right side carry on. */}
@@ -1208,17 +1529,33 @@ export function Editor() {
             </div>
           ))}
         </aside>
-        <Seam side="left" width={shown.left} max={panelMax('left', windowWidth, prefs)} at={RAIL_WIDTH + shown.left} restore={() => setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })} />
+        <Seam
+          side="left"
+          width={shown.left}
+          max={panelMax('left', windowWidth, prefs)}
+          at={RAIL_WIDTH + shown.left}
+          restore={() => setState({ leftTab: getState().workspace ?? (workspaceFor(lastLeftTab.current) ? 'pages' : lastLeftTab.current) })}
+        />
         {/* While a post is being written, or the SEO view or Site settings is open, the canvas stays loaded under it, as it was. */}
         <div className="canvas-holder" inert={covered || undefined}>
           <PanelFailure name="Canvas" resetKey={opening}>
             <Canvas />
           </PanelFailure>
         </div>
-        <div className="post-writer-holder" tabIndex={-1} style={focusing ? { left: 0, right: 0 } : { left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!writing}>
+        <div
+          className="post-writer-holder"
+          tabIndex={-1}
+          style={focusing ? { left: 0, right: 0 } : { left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }}
+          hidden={!writing}
+        >
           {timedPanel('postWriter', <PostWriter hidden={!writing} />)}
         </div>
-        <div className="seo-view-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!seoing}>
+        <div
+          className="seo-view-holder"
+          tabIndex={-1}
+          style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }}
+          hidden={!seoing}
+        >
           {timedPanel(
             'seoView',
             // Built only where the sidebar offers SEO: a guest's request for it (refused, put back to Pages) builds nothing.
@@ -1227,7 +1564,12 @@ export function Editor() {
             </ShownOnce>
           )}
         </div>
-        <div className="site-settings-holder" tabIndex={-1} style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }} hidden={!siteSetting}>
+        <div
+          className="site-settings-holder"
+          tabIndex={-1}
+          style={{ left: RAIL_WIDTH + shown.left, right: RAIL_WIDTH + shown.right }}
+          hidden={!siteSetting}
+        >
           {timedPanel(
             'siteSettings',
             // Built only where the sidebar offers it: a request a guest or Content mode refuses builds nothing, and one built
@@ -1241,12 +1583,31 @@ export function Editor() {
         </div>
         {/* The right side's one seam, whichever of the AI, the Inspector and Site styles shows (#3008): kept mounted, so
             Enter hides the view and Enter again brings the same one back, with focus staying on the seam. */}
-        <Seam key="right" side={rightSeam} width={shown.right} max={panelMax('right', windowWidth, prefs)} at={RAIL_WIDTH + shown.right} restore={() => setState(rightSeam === 'ai' ? { aiOpen: true } : { dockOpen: true })} />
-        <aside id="editor-dock" className="dock" style={{ width: shown.right, display: dockOpen ? undefined : 'none' }} aria-label="Right panel">
+        <Seam
+          key="right"
+          side={rightSeam}
+          width={shown.right}
+          max={panelMax('right', windowWidth, prefs)}
+          at={RAIL_WIDTH + shown.right}
+          restore={() => setState(rightSeam === 'ai' ? { aiOpen: true } : { dockOpen: true })}
+        />
+        <aside
+          id="editor-dock"
+          className="dock"
+          style={{ width: shown.right, display: dockOpen ? undefined : 'none' }}
+          aria-label="Right panel"
+        >
           {/* Every dock panel is built the first time it shows, and each stays mounted from then on, so the inspector
               keeps its state while hidden. The right rail switches them (#2965). */}
           {rightTabs.map((v) => (
-            <div key={v} id={`dock-panel-${v}`} className="dock-panel" role="region" aria-label={dockViews[v].label} hidden={dockView !== v}>
+            <div
+              key={v}
+              id={`dock-panel-${v}`}
+              className="dock-panel"
+              role="region"
+              aria-label={dockViews[v].label}
+              hidden={dockView !== v}
+            >
               {/* The column's one head, the same for every view (the AI's below): its name, level with the sidebar's. */}
               <div className="col-head">
                 <h2 className="col-title" tabIndex={-1}>
@@ -1263,7 +1624,12 @@ export function Editor() {
                 hidden: it announces a run's progress, which can start while it is hidden, and its conversation, draft
                 and waiting question are all there when it shows again. In the remote shell the AI is the host's, asked
                 for this collaborator's own requests (#769). */}
-            <aside id="editor-ai" className="ai-column" style={{ width: shown.right, display: aiShown ? undefined : 'none' }} aria-label="AI">
+            <aside
+              id="editor-ai"
+              className="ai-column"
+              style={{ width: shown.right, display: aiShown ? undefined : 'none' }}
+              aria-label="AI"
+            >
               <div className="ai-column-head col-head">
                 <h2 className="ai-column-title col-title" tabIndex={-1}>
                   AI
@@ -1271,7 +1637,11 @@ export function Editor() {
                 {/* The run's state in words beside the name, with its mark: the rail's mark says it while the column is hidden. */}
                 {aiRun && (
                   <span className={`col-status${aiRun.phase === 'asking' ? ' asking' : ''}`}>
-                    {aiRun.phase === 'asking' ? <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" /> : <span className="ai-run-mark" aria-hidden="true" />}
+                    {aiRun.phase === 'asking' ? (
+                      <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" />
+                    ) : (
+                      <span className="ai-run-mark" aria-hidden="true" />
+                    )}
                     {aiRun.label}
                   </span>
                 )}
@@ -1281,12 +1651,22 @@ export function Editor() {
                 {!remoteShell && (
                   <>
                     <Tooltip label="Working notes" state="What the AI reads about this project on every request">
-                      <button type="button" className="icon-btn sm ai-notes" aria-label="Working notes" onClick={() => void openProjectSettings('notes')}>
+                      <button
+                        type="button"
+                        className="icon-btn sm ai-notes"
+                        aria-label="Working notes"
+                        onClick={() => void openProjectSettings('notes')}
+                      >
                         <NotebookPen />
                       </button>
                     </Tooltip>
                     <Tooltip label="AI settings">
-                      <button type="button" className="icon-btn sm ai-settings" aria-label="AI settings" onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}>
+                      <button
+                        type="button"
+                        className="icon-btn sm ai-settings"
+                        aria-label="AI settings"
+                        onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}
+                      >
                         <Settings />
                       </button>
                     </Tooltip>
@@ -1321,23 +1701,50 @@ export function Editor() {
       {modal?.kind === 'repeat-as-list' && <RepeatAsListModal target={modal.ref} workspaceKey={modal.workspaceKey} />}
       {modal?.kind === 'turn-into-slot' && <TurnIntoSlotModal target={modal.ref} workspaceKey={modal.workspaceKey} />}
       {modal?.kind === 'make-unique' && <MakeUniqueModal owner={modal.owner} nodeId={modal.nodeId} definitionId={modal.definitionId} />}
-      {modal?.kind === 'swap-component' && <SwapComponentModal owner={modal.owner} nodeId={modal.nodeId} definitionId={modal.definitionId} />}
+      {modal?.kind === 'swap-component' && (
+        <SwapComponentModal owner={modal.owner} nodeId={modal.nodeId} definitionId={modal.definitionId} />
+      )}
       {modal?.kind === 'rename-component' && <RenameComponentModal definitionId={modal.definitionId} />}
       {modal?.kind === 'rename-saved' && <RenameSavedModal entry={modal} />}
       {modal?.kind === 'duplicate-component' && <DuplicateComponentModal definitionId={modal.definitionId} openedIn={modal.workspaceKey} />}
-      {modal?.kind === 'rebuild-component' && <RebuildComponentModal definitionId={modal.definitionId} openedIn={modal.workspaceKey} change={modal.change} placement={modal.placement} />}
-      {modal?.kind === 'switch-placements' && <SwitchPlacementsModal from={modal.from} to={modal.to} start={modal.start} openedIn={modal.workspaceKey} />}
+      {modal?.kind === 'rebuild-component' && (
+        <RebuildComponentModal
+          definitionId={modal.definitionId}
+          openedIn={modal.workspaceKey}
+          change={modal.change}
+          placement={modal.placement}
+        />
+      )}
+      {modal?.kind === 'switch-placements' && (
+        <SwitchPlacementsModal from={modal.from} to={modal.to} start={modal.start} openedIn={modal.workspaceKey} />
+      )}
       {modal?.kind === 'delete-page' && <DeletePageModal pageId={modal.pageId} />}
       {modal?.kind === 'set-home' && <SetHomeModal pageId={modal.pageId} />}
       {modal?.kind === 'edit-definition' && <EditDefinitionModal target={modal.ref} />}
       {modal?.kind === 'history' && <HistoryModal />}
       {modal?.kind === 'health' && <HealthModal />}
       {modal?.kind === 'import-review' && <ImportReviewModal key={modal.id} id={modal.id} rows={modal.rows} />}
-      {modal?.kind === 'import' && <ImportDialog key={modal.id} id={modal.id} opening={modal.opening} target={modal.target} opener={modal.opener} password={modal.password} />}
+      {modal?.kind === 'import' && (
+        <ImportDialog
+          key={modal.id}
+          id={modal.id}
+          opening={modal.opening}
+          target={modal.target}
+          opener={modal.opener}
+          password={modal.password}
+        />
+      )}
       {/* A review, or a network backup's choice of site (#3710), that takes Import's place gives focus back to what opened Import, without an entrance of its own. */}
       {modal?.kind === 'import-site' && (
         <DialogHandoff.Provider value={modal.opener ?? null}>
-          <ImportSiteDialog key={modal.id} id={modal.id} opening={modal.opening} choice={modal.choice} target={modal.target} opener={modal.opener} />
+          <ImportSiteDialog
+            key={modal.id}
+            id={modal.id}
+            opening={modal.opening}
+            choice={modal.choice}
+            target={modal.target}
+            opener={modal.opener}
+          />
         </DialogHandoff.Provider>
       )}
       {modal?.kind === 'post-import' && (
@@ -1350,9 +1757,24 @@ export function Editor() {
           <RecordImportDialog key={modal.id} collectionId={modal.collectionId} opening={modal.opening} table={modal.table} />
         </DialogHandoff.Provider>
       )}
-      {modal?.kind === 'source-settings' && <SourceDialog key={`${modal.opening}:${modal.collectionId}`} collectionId={modal.collectionId} opening={modal.opening} draft={modal.draft} onClose={() => setState({ modal: null })} />}
+      {modal?.kind === 'source-settings' && (
+        <SourceDialog
+          key={`${modal.opening}:${modal.collectionId}`}
+          collectionId={modal.collectionId}
+          opening={modal.opening}
+          draft={modal.draft}
+          onClose={() => setState({ modal: null })}
+        />
+      )}
       {modal?.kind === 'paste-style' && <PasteStyleModal targets={modal.refs} label={modal.label} opening={modal.opening} />}
-      {modal?.kind === 'removal-review' && <RemovalReviewModal key={`${modal.opening}:${modal.definitionId}:${modal.slot ?? ''}`} opening={modal.opening} definitionId={modal.definitionId} slot={modal.slot} />}
+      {modal?.kind === 'removal-review' && (
+        <RemovalReviewModal
+          key={`${modal.opening}:${modal.definitionId}:${modal.slot ?? ''}`}
+          opening={modal.opening}
+          definitionId={modal.definitionId}
+          slot={modal.slot}
+        />
+      )}
       {switching?.kind === 'new' && <NewProjectModal redesign={switching.redesign} onClose={() => setSwitching(null)} />}
       {switching?.kind === 'duplicate' && (
         <DuplicateProjectModal
@@ -1367,4 +1789,3 @@ export function Editor() {
     </div>
   );
 }
-

@@ -5,15 +5,53 @@
  * set of styles per element that cascades the same. Slot content moves into place. Components placed inside the
  * design stay placements, given the values and styles they were shown with.
  */
-import type { ComponentDefinition, DetachedFrom, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, StyleValue, TextNode, TokenProp } from '@shared/types';
-import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, isAppearDelay, isAppearFrom, isAppearPreset, isBinding, isBindingRef, slotChildren, slotFallback, stateInitial } from '@shared/types';
+import type {
+  ComponentDefinition,
+  DetachedFrom,
+  ElementNode,
+  GraphNode,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  PropSchema,
+  ResponsiveStyles,
+  StyleValue,
+  TextNode,
+  TokenProp
+} from '@shared/types';
+import {
+  repeatProp,
+  ELEMENT_ACTIONS,
+  ELEMENT_TAGS,
+  ICON_POSITIONS,
+  TEXT_TAGS,
+  isAppearDelay,
+  isAppearFrom,
+  isAppearPreset,
+  isBinding,
+  isBindingRef,
+  slotChildren,
+  slotFallback,
+  stateInitial
+} from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import type { Op } from '@shared/ops';
 import { newId } from '@shared/ids';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { isCalendarDate } from '@shared/dates';
 import { COPYRIGHT_PROP, shownCopyright } from '@shared/site-name';
-import { containerVisibilityKept, flattenContainers, flattenStates, flattenStyles, hasStylePropRef, isStylePropRef, linkOf, styleBindingProblem, type StyleLayer } from '@shared/styles';
+import {
+  containerVisibilityKept,
+  flattenContainers,
+  flattenStates,
+  flattenStyles,
+  hasStylePropRef,
+  isStylePropRef,
+  linkOf,
+  styleBindingProblem,
+  type StyleLayer
+} from '@shared/styles';
 import { groupLookup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { designLayers, selectedVariants } from '@shared/variants';
 import { liveItemStyles } from '@shared/item-styles';
@@ -21,7 +59,17 @@ import { keepWeakerHides, naturalDisplay } from '@engine/design-styles';
 import { nodeAxes } from '@shared/component-names';
 import { defKey } from '@shared/component-paths';
 import { effectiveProps, evaluate, filterShowsAt, rendersIn, type Scope } from '@generator/checks';
-import { anchorsInUse, entranceCapable, entranceModifiers, fail, findParent, getNode, getTree, settledRoot, subtreeIds } from '@engine/tree';
+import {
+  anchorsInUse,
+  entranceCapable,
+  entranceModifiers,
+  fail,
+  findParent,
+  getNode,
+  getTree,
+  settledRoot,
+  subtreeIds
+} from '@engine/tree';
 import { slotLandingProblem } from '@engine/slots';
 import { loopMembers, readsItem, showsCollection } from '@engine/collection-sources';
 import { repeatFilterProblem, wordsCapable } from '@engine/schema';
@@ -43,7 +91,15 @@ function withObjectFields(def: ComponentDefinition, props: Record<string, unknow
     // A value that is not an object (none stored, or a hand edit) shows the object's defaults.
     const stored = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
     const fallback = schema.default && typeof schema.default === 'object' ? schema.default : {};
-    out[name] = { ...stored, ...Object.fromEntries(Object.entries(schema.fields).map(([k, f]) => [k, Object.hasOwn(stored, k) ? stored[k] : Object.hasOwn(fallback, k) ? fallback[k] : f.default])) };
+    out[name] = {
+      ...stored,
+      ...Object.fromEntries(
+        Object.entries(schema.fields).map(([k, f]) => [
+          k,
+          Object.hasOwn(stored, k) ? stored[k] : Object.hasOwn(fallback, k) ? fallback[k] : f.default
+        ])
+      )
+    };
   }
   return out;
 }
@@ -59,34 +115,62 @@ export interface At {
  * Replace a page's placement of a managed component with the elements it renders. `copy` copies a subtree of the page
  * under fresh IDs (for slot content the design shows more than once).
  */
-export function detachInstance(state: ProjectState, op: Op<'component.detachInstance'>, copy: (tree: NodeTree, nodeId: string) => string): { nodeId: string; label: string } {
-  if (op.owner.kind === 'shell') fail('The header and footer are shared by every page, so their components cannot be detached. Use Make unique to change one on its own.');
-  if (op.owner.kind !== 'page') fail('A component inside another component’s design cannot be detached. Detach the component that contains it where it is placed on a page.');
+export function detachInstance(
+  state: ProjectState,
+  op: Op<'component.detachInstance'>,
+  copy: (tree: NodeTree, nodeId: string) => string
+): { nodeId: string; label: string } {
+  if (op.owner.kind === 'shell')
+    fail(
+      'The header and footer are shared by every page, so their components cannot be detached. Use Make unique to change one on its own.'
+    );
+  if (op.owner.kind !== 'page')
+    fail(
+      'A component inside another component’s design cannot be detached. Detach the component that contains it where it is placed on a page.'
+    );
   const tree = getTree(state, op.owner);
   const inst = getNode(tree, op.nodeId);
   if (inst.kind !== 'instance') fail(`Node "${op.nodeId}" is not a component placement.`);
   const def = own(state.components, inst.definitionId) ?? fail(`Missing definition "${inst.definitionId}".`);
   const label = inst.name ?? def.name;
-  if (def.kind !== 'managed' || !def.tree) fail(`“${label}” is a code component: its markup is in its source, so it cannot be detached into elements.`);
+  if (def.kind !== 'managed' || !def.tree)
+    fail(`“${label}” is a code component: its markup is in its source, so it cannot be detached into elements.`);
   // Elements on a page have no UI state: they would only ever show where it starts, and its buttons would change nothing.
   // Its cards would become fixed links to posts, which only a post's own text can hold for now.
   if (Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries'))
-    fail(`“${label}” lists posts that come and go with their collection, so it cannot be detached into elements. Use Make unique to change its design on this page alone.`);
+    fail(
+      `“${label}” lists posts that come and go with their collection, so it cannot be detached into elements. Use Make unique to change its design on this page alone.`
+    );
   // Nor a list showing a collection's entries, which come and go with it: detached, it would freeze to its own items.
   const connected = Object.keys(inst.listSources ?? {}).find((p) => def.properties[p]?.type === 'list');
-  if (connected !== undefined) fail(`“${label}” shows a collection’s entries in its ${def.properties[connected].label.toLowerCase()}, which come and go with the collection, so it cannot be detached into elements. Show its own items first, or use Make unique to change its design on this page alone.`);
+  if (connected !== undefined)
+    fail(
+      `“${label}” shows a collection’s entries in its ${def.properties[connected].label.toLowerCase()}, which come and go with the collection, so it cannot be detached into elements. Show its own items first, or use Make unique to change its design on this page alone.`
+    );
   // A collection loop in its design (or in a design placed inside it) repeats entries the same way.
-  if (showsCollection(state, def)) fail(`“${label}” shows a collection’s entries in its design, which come and go with the collection, so it cannot be detached into elements. Use Make unique to change its design on this page alone.`);
+  if (showsCollection(state, def))
+    fail(
+      `“${label}” shows a collection’s entries in its design, which come and go with the collection, so it cannot be detached into elements. Use Make unique to change its design on this page alone.`
+    );
   // A placement repeated by a page's collection loop shows each entry's fields: detached, every row would show one.
-  if (loopMembers(tree).has(inst.id) && readsItem(inst)) fail(`“${label}” shows each entry’s fields in the list it is repeated in, which elements detached from it would not keep. Unbind them first, or use Make unique to change its design on this page alone.`);
-  if (Object.keys(def.state ?? {}).length) fail(`“${label}” has UI state its buttons change, which elements on a page would not keep. Remove its UI state first.`);
+  if (loopMembers(tree).has(inst.id) && readsItem(inst))
+    fail(
+      `“${label}” shows each entry’s fields in the list it is repeated in, which elements detached from it would not keep. Unbind them first, or use Make unique to change its design on this page alone.`
+    );
+  if (Object.keys(def.state ?? {}).length)
+    fail(`“${label}” has UI state its buttons change, which elements on a page would not keep. Remove its UI state first.`);
   // Nor can they filter themselves: a list whose category buttons show here would lose them.
   const placedScope: Scope = { props: withObjectFields(def, effectiveProps(state, def, inst, { props: {} })) };
-  const filtering = Object.values(def.tree.nodes).find((n) => n?.kind === 'repeat' && n.filter !== undefined && !repeatFilterProblem(def, n) && filterShowsAt(state, def, n, placedScope));
+  const filtering = Object.values(def.tree.nodes).find(
+    (n) => n?.kind === 'repeat' && n.filter !== undefined && !repeatFilterProblem(def, n) && filterShowsAt(state, def, n, placedScope)
+  );
   if (filtering?.kind === 'repeat')
-    fail(`“${label}” filters its items by category here, which elements on a page would not keep. ${filtering.filter!.when ? 'Turn its filter off' : 'Give its items one category between them, or none,'} first.`);
+    fail(
+      `“${label}” filters its items by category here, which elements on a page would not keep. ${filtering.filter!.when ? 'Turn its filter off' : 'Give its items one category between them, or none,'} first.`
+    );
   const design = def.tree;
-  if (!settledRoot(design)) fail(`“${label}” has no single element at the top of its design, so it cannot be detached. Fix its design first.`);
+  if (!settledRoot(design))
+    fail(`“${label}” has no single element at the top of its design, so it cannot be detached. Fix its design first.`);
   const parent = findParent(tree, op.nodeId) ?? fail('This placement is not on the page.');
   const rootId = design.rootIds[0];
   const anchors = anchorsInUse(state, op.owner, op.nodeId);
@@ -109,10 +193,15 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   // An object shows its defaults for fields the placement stores none for, in what it renders and what it decides.
   const props = withObjectFields(def, effectiveProps(state, def, inst, { props: {} }));
   const roots = emit(rootId, { scope: { props }, items: {}, repeats: [] });
-  if (!roots.length) fail(`“${label}” shows nothing with its current settings, so there is nothing to detach. Delete it instead, or change its settings first.`);
+  if (!roots.length)
+    fail(
+      `“${label}” shows nothing with its current settings, so there is nothing to detach. Delete it instead, or change its settings first.`
+    );
   for (const slot of Object.keys(inst.slots ?? {})) {
     if (slotChildren(inst, slot).length && !slotUses.has(slot))
-      fail(`“${label}” has content in its ${def.slots?.[slot]?.label ?? slot} that its current settings do not show. Move or remove that content first, so detaching keeps everything on the page.`);
+      fail(
+        `“${label}” has content in its ${def.slots?.[slot]?.label ?? slot} that its current settings do not show. Move or remove that content first, so detaching keeps everything on the page.`
+      );
   }
   const top = added.find((n) => n.id === roots[0])!;
   if (rootAnchor) top.anchor = rootAnchor;
@@ -126,7 +215,12 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   // So do its lift direction and wait, each where what replaces it takes one.
   const from = isAppearFrom(inst.appearFrom) ? inst.appearFrom : undefined;
   const delay = isAppearDelay(inst.appearDelay) ? inst.appearDelay : undefined;
-  const takes = top.kind === 'element' ? { from: true, delay: true } : top.kind === 'instance' ? entranceModifiers(state, own(state.components, top.definitionId)) : { from: false, delay: top.kind === 'text' };
+  const takes =
+    top.kind === 'element'
+      ? { from: true, delay: true }
+      : top.kind === 'instance'
+        ? entranceModifiers(state, own(state.components, top.definitionId))
+        : { from: false, delay: top.kind === 'text' };
   if (from && takes.from) (top as ElementNode | InstanceNode).appearFrom = from;
   if (delay !== undefined && takes.delay) (top as ElementNode | InstanceNode | TextNode).appearDelay = delay;
   // A choice of tags resolved to body text (a placement's paragraph) leaves no reveal behind on it.
@@ -143,7 +237,14 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   // In another placement's slot, the elements must be what that slot takes.
   const holder = parent.slot !== undefined && parent.parentId ? tree.nodes[parent.parentId] : undefined;
   if (holder?.kind === 'instance') {
-    const problem = slotLandingProblem(state, tree, holder, parent.slot!, roots, slotChildren(holder, parent.slot!).length - roots.length + 1);
+    const problem = slotLandingProblem(
+      state,
+      tree,
+      holder,
+      parent.slot!,
+      roots,
+      slotChildren(holder, parent.slot!).length - roots.length + 1
+    );
     if (problem) fail(`${problem} Detaching “${label}” there would leave elements of its own. Move it out of that slot first.`);
   }
   return { nodeId: top.id, label };
@@ -154,7 +255,12 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
  * token the placement chose (or the property's default), so the copy keeps following later edits to that token. One
  * the generator writes nothing for (a property gone or of another group) is left out here too.
  */
-function withChosenTokens(def: ComponentDefinition, node: GraphNode | undefined, rs: ResponsiveStyles | undefined, props: Record<string, unknown>): ResponsiveStyles | undefined {
+function withChosenTokens(
+  def: ComponentDefinition,
+  node: GraphNode | undefined,
+  rs: ResponsiveStyles | undefined,
+  props: Record<string, unknown>
+): ResponsiveStyles | undefined {
   if (!rs || !hasStylePropRef(rs)) return rs;
   const out: Record<string, unknown> = {};
   for (const [key, rules] of Object.entries(rs)) {
@@ -224,23 +330,34 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
   const overrideParts = Object.keys(inst.overrides ?? {}).sort();
   const itemParts = Object.keys(inst.itemOverrides ?? {}).sort();
   const slotUses = new Map<string, number>();
-  const tooMuch = (): never => fail(`“${label}” has more custom CSS on one element, across its design, options and placement, than one element can hold. Shorten some of it first.`);
+  const tooMuch = (): never =>
+    fail(
+      `“${label}” has more custom CSS on one element, across its design, options and placement, than one element can hold. Shorten some of it first.`
+    );
   // State rules one element's own cannot reproduce: refused rather than detached into something that looks different.
   const states = (layers: StyleLayer[], link: boolean, beneath = 0): ResponsiveStyles =>
     flattenStates(layers, { beneath, link }) ??
-    fail(`“${label}” has hover, selected, focus or pressed styles that its design, options and placement combine in a way one element’s styles cannot show exactly. Set each in one place (its design or this placement), as a whole property, first.`);
+    fail(
+      `“${label}” has hover, selected, focus or pressed styles that its design, options and placement combine in a way one element’s styles cannot show exactly. Set each in one place (its design or this placement), as a whole property, first.`
+    );
   /** The container ranges' rules the layers fold into, beside `rest` (what the other folds made): only where one element shows them as the layers did. */
   const containers = (layers: StyleLayer[], rest: ResponsiveStyles, beneath = 0): ResponsiveStyles => {
     const folded = flattenContainers(layers, { beneath });
     if (folded && containerVisibilityKept(layers, { ...rest, ...folded }, beneath)) return folded;
-    fail(`“${label}” has styles for the width of the container around it that its design, options and placement combine with other styles in a way one element’s styles cannot show exactly. Set each property in one place (its design or this placement) first.`);
+    fail(
+      `“${label}” has styles for the width of the container around it that its design, options and placement combine with other styles in a way one element’s styles cannot show exactly. Set each property in one place (its design or this placement) first.`
+    );
   };
   const added: GraphNode[] = [];
   // Names the galleries this detach makes, so each stays its own viewer group, apart from any other on the page.
   const groups = newId('g');
   // Rules of one class count from different components' designs: the one whose block comes later in the stylesheet
   // wins at every size (the generator writes each design's rules, media blocks included, in turn, in ID order).
-  const defOrder = new Map(Object.values(state.components).sort((a, b) => a.id.localeCompare(b.id)).map((d, i) => [d.id, i]));
+  const defOrder = new Map(
+    Object.values(state.components)
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((d, i) => [d.id, i])
+  );
   const tie = (defId: string) => (defOrder.get(defId) ?? 0) / (defOrder.size + 1) / 10;
 
   // Group states no interaction group could show here stay unshown: on the page, a group around the placement would
@@ -268,9 +385,16 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
     }
     if (n.kind !== 'instance') return;
     const d = own(state.components, n.definitionId);
-    for (const pid of Object.keys(n.overrides ?? {})) if (!partInInteractionGroup(d, pid, placed, groupLookups)) n.overrides![pid] = withoutGroupStates(n.overrides![pid])!;
+    for (const pid of Object.keys(n.overrides ?? {}))
+      if (!partInInteractionGroup(d, pid, placed, groupLookups)) n.overrides![pid] = withoutGroupStates(n.overrides![pid])!;
     for (const [pid, entry] of Object.entries(n.itemOverrides ?? {}))
-      if (entry && typeof entry === 'object' && entry.items && typeof entry.items === 'object' && !partInInteractionGroup(d, pid, placed, groupLookups))
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        entry.items &&
+        typeof entry.items === 'object' &&
+        !partInInteractionGroup(d, pid, placed, groupLookups)
+      )
         for (const item of Object.keys(entry.items)) entry.items[item] = withoutGroupStates(entry.items[item])!;
   };
 
@@ -280,18 +404,29 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
     const designed = design.map((l) => l.styles);
     const live = designGroup(nodeId) !== null;
     const node = own(def.tree.nodes, nodeId);
-    const layers: StyleLayer[] = design.map((l) => ({ ...l, styles: shownHere(withChosenTokens(def, node, l.styles, at.scope.props), live), strength: l.strength + (boost ? tie(def.id) : 0) }));
+    const layers: StyleLayer[] = design.map((l) => ({
+      ...l,
+      styles: shownHere(withChosenTokens(def, node, l.styles, at.scope.props), live),
+      strength: l.strength + (boost ? tie(def.id) : 0)
+    }));
     // Each shared change is two override classes, in the site stylesheet after every component's: it beats any
     // option's rule at every size. One item's own styles carry one class more. A part that is a placed component
     // takes two classes more than either.
-    for (const pid of overrideParts) if (partNode(pid) === nodeId) layers.push({ styles: shownHere(inst.overrides![pid], partLive(pid)), strength: 3 + boost, wideColumns: true, unhides: designed });
+    for (const pid of overrideParts)
+      if (partNode(pid) === nodeId)
+        layers.push({ styles: shownHere(inst.overrides![pid], partLive(pid)), strength: 3 + boost, wideColumns: true, unhides: designed });
     for (const pid of itemParts) {
       if (partNode(pid) !== nodeId) continue;
       const entry = liveItemStyles(def, inst, pid);
       const item = entry ? at.items[entry.list] : undefined;
       const mine = entry && item !== undefined ? own(entry.items, item) : undefined;
       if (!mine || typeof mine !== 'object') continue;
-      layers.push({ styles: shownHere(keepWeakerHides(def, inst, pid, mine), partLive(pid)), strength: 4 + boost, wideColumns: true, unhides: [...designed, own(inst.overrides, pid)] });
+      layers.push({
+        styles: shownHere(keepWeakerHides(def, inst, pid, mine), partLive(pid)),
+        strength: 4 + boost,
+        wideColumns: true,
+        unhides: [...designed, own(inst.overrides, pid)]
+      });
     }
     return layers;
   };
@@ -302,7 +437,8 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
    */
   const value = (v: unknown, at: At) => {
     const got = evaluate(v, at.scope);
-    if (got === undefined && isBinding(v) && '$prop' in v && v.field !== undefined) return clone(propBindingSchema(def.properties, v)?.default);
+    if (got === undefined && isBinding(v) && '$prop' in v && v.field !== undefined)
+      return clone(propBindingSchema(def.properties, v)?.default);
     return clone(got);
   };
 
@@ -314,7 +450,12 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
       const tag = allowed.has(n.tag) ? n.tag : plain;
       return { tags: [tag], tag };
     }
-    const schema: PropSchema | undefined = '$prop' in n.tag ? propBindingSchema(def.properties, n.tag) : '$item' in n.tag ? (own(at.scope.fields, n.tag.$item) as PropSchema | undefined) : undefined;
+    const schema: PropSchema | undefined =
+      '$prop' in n.tag
+        ? propBindingSchema(def.properties, n.tag)
+        : '$item' in n.tag
+          ? (own(at.scope.fields, n.tag.$item) as PropSchema | undefined)
+          : undefined;
     const options = schema?.type === 'enum' ? schema.options.map((o) => o.value).filter((o) => allowed.has(o)) : [];
     const fallback = schema?.type === 'enum' && options.includes(schema.default) ? schema.default : (options[0] ?? plain);
     const v = value(n.tag, at);
@@ -323,7 +464,14 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
   const tagOf = (n: GraphNode & { kind: 'text' | 'element' }, at: At): string => tagsOf(n, at).tag;
 
   /** Words as a plain text node shows them: stored blocks as their plain text. */
-  const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : Array.isArray(v) ? richTextToPlain(toRichText(v)) : '');
+  const text = (v: unknown) =>
+    typeof v === 'string'
+      ? v
+      : typeof v === 'number' || typeof v === 'boolean'
+        ? String(v)
+        : Array.isArray(v)
+          ? richTextToPlain(toRichText(v))
+          : '';
 
   /**
    * The name a design's navigation landmark takes from its first child, a heading (the generator's
@@ -383,7 +531,12 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
         n.tag = tagOf(n, at) as typeof n.tag;
         const v = value(n.text, at);
         // A copyright line's `{year}` is read only from the property: as ordinary text it says the year it is now.
-        const copyright = isBinding(n.text) && '$prop' in n.text && n.text.$prop === COPYRIGHT_PROP && n.text.field === undefined && def.properties[COPYRIGHT_PROP]?.type === 'string';
+        const copyright =
+          isBinding(n.text) &&
+          '$prop' in n.text &&
+          n.text.$prop === COPYRIGHT_PROP &&
+          n.text.field === undefined &&
+          def.properties[COPYRIGHT_PROP]?.type === 'string';
         n.text = n.rich ? toRichText(v) : copyright ? shownCopyright(text(v)) : text(v);
         if (n.datetime !== undefined) {
           const date = text(value(n.datetime, at)).trim();
@@ -422,14 +575,18 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
         break;
     }
     const layers = layersFor(src.id, at, 0);
-    const flat = { ...flattenStyles(layers, { link: src.kind === 'link', shownDisplay: () => naturalDisplay(src), tooMuch }), ...states(layers, src.kind === 'link') };
+    const flat = {
+      ...flattenStyles(layers, { link: src.kind === 'link', shownDisplay: () => naturalDisplay(src), tooMuch }),
+      ...states(layers, src.kind === 'link')
+    };
     const styles = { ...flat, ...containers(layers, flat) };
     // Values of their own, never the layers' objects: a later change to one (a picture replaced here) leaves the design alone.
     if (Object.keys(styles).length) n.styles = structuredClone(styles);
     const from = provenance(src);
     // An action repeated in a list moved through the viewer with the list's other items (in each outer item apart).
     const list = at.repeats.at(-1);
-    if (n.kind === 'element' && n.action !== undefined && list) from.group = [groups, list.id, ...at.repeats.slice(0, -1).map((r) => r.item)].join('|');
+    if (n.kind === 'element' && n.action !== undefined && list)
+      from.group = [groups, list.id, ...at.repeats.slice(0, -1).map((r) => r.item)].join('|');
     else delete from.group;
     n.detachedFrom = from;
     keepAnchor(n, src);
@@ -472,17 +629,31 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
         code = true;
         break;
       }
-      const chosen = Object.fromEntries(Object.entries(placed.variants ?? {}).map(([axis, v]) => [axis, isBindingRef(v) ? String(evaluate(v, scope) ?? '') : v]));
+      const chosen = Object.fromEntries(
+        Object.entries(placed.variants ?? {}).map(([axis, v]) => [axis, isBindingRef(v) ? String(evaluate(v, scope) ?? '') : v])
+      );
       const r: string = d.tree.rootIds[0];
       const next: GraphNode | undefined = own(d.tree.nodes, r);
       // Group states no group shows stay out: the generator writes none for them, so they win nothing here either.
       const rootGrouped = lookupIn(d)(r) !== null;
       // The values this placement gives the design: its rules that follow a property show the token chosen here.
       const given = withObjectFields(d, effectiveProps(state, d, placed, scope));
-      const level: StyleLayer[] = designLayers(d, r, chosen).map((l) => ({ ...l, styles: shownHere(withChosenTokens(d, next, l.styles, given), rootGrouped), strength: l.strength + tie(d.id) }));
+      const level: StyleLayer[] = designLayers(d, r, chosen).map((l) => ({
+        ...l,
+        styles: shownHere(withChosenTokens(d, next, l.styles, given), rootGrouped),
+        strength: l.strength + tie(d.id)
+      }));
       levels.push(level);
       if (next?.kind === 'instance' && next.overrides?.root)
-        level.push({ styles: shownHere(next.overrides.root, partInInteractionGroup(own(state.components, next.definitionId), 'root', rootGrouped, groupLookups)), strength: 3 + tie(d.id), wideColumns: true, unhides: [] });
+        level.push({
+          styles: shownHere(
+            next.overrides.root,
+            partInInteractionGroup(own(state.components, next.definitionId), 'root', rootGrouped, groupLookups)
+          ),
+          strength: 3 + tie(d.id),
+          wideColumns: true,
+          unhides: []
+        });
       // An option bound to the design's UI state shows the one it starts at, as the generated site does.
       scope = { props: given, ...(d.state ? { ui: Object.fromEntries(Object.keys(d.state).map((k) => [k, stateInitial(d, k)])) } : {}) };
       node = next;
@@ -511,7 +682,8 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
       const variants: Record<string, string> = {};
       for (const [axis, v] of Object.entries(src.variants)) {
         const picked = isBinding(v) ? evaluate(v, at.scope) : v;
-        if (typeof picked === 'string' && inner?.variantAxes?.[axis] && Object.hasOwn(inner.variantAxes[axis].options, picked)) variants[axis] = picked;
+        if (typeof picked === 'string' && inner?.variantAxes?.[axis] && Object.hasOwn(inner.variantAxes[axis].options, picked))
+          variants[axis] = picked;
       }
       if (Object.keys(variants).length) n.variants = variants;
       else delete n.variants;
@@ -525,7 +697,9 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
           // empty slot out of it (only this placement's own slot handed on, as it is, gives it nothing). Left empty on the
           // page, that would show.
           if (given.length && !shown.length && !(given.length === 1 && handsOn(given[0])) && showsOwn(inner, slot))
-            fail(`“${label}” would show what “${inner!.name}” shows in its empty “${inner!.slots?.[slot]?.label ?? slot}” slot once detached, where the content its design puts there is hidden now. Change its settings first.`);
+            fail(
+              `“${label}” would show what “${inner!.name}” shows in its empty “${inner!.slots?.[slot]?.label ?? slot}” slot once detached, where the content its design puts there is hidden now. Change its settings first.`
+            );
           return [slot, shown];
         })
       );
@@ -538,8 +712,19 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
     // Its overrides in the design followed a group of the design around it, or none: one with none stays unshown on
     // the page, where a group around the placement would reach it.
     const placedHere = designGroup(src.id) !== null;
-    const shownPart = (pid: string, styles: ResponsiveStyles | undefined) => shownHere(styles, partInInteractionGroup(inner, pid, placedHere, groupLookups));
-    const nested: StyleLayer[] = src.overrides?.root ? [{ styles: shownPart('root', src.overrides.root), strength: 3 + tie(def.id), wideColumns: true, unhides: beneath.map((l) => l.styles), marks: chain.code }] : [];
+    const shownPart = (pid: string, styles: ResponsiveStyles | undefined) =>
+      shownHere(styles, partInInteractionGroup(inner, pid, placedHere, groupLookups));
+    const nested: StyleLayer[] = src.overrides?.root
+      ? [
+          {
+            styles: shownPart('root', src.overrides.root),
+            strength: 3 + tie(def.id),
+            wideColumns: true,
+            unhides: beneath.map((l) => l.styles),
+            marks: chain.code
+          }
+        ]
+      : [];
     const layers = [...beneath, ...layersFor(src.id, at, 1), ...nested];
     const innerRoot = inner?.kind === 'managed' ? inner.tree?.rootIds[0] : undefined;
     const root = flattenStyles(layers, {
@@ -598,7 +783,14 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
       return Object.keys(x.slots ?? {}).some((k) => {
         const ids = slotChildren(x, k);
         const only = ids.length === 1 ? own(nodes, ids[0]) : undefined;
-        return only?.kind === 'slot' && only.slot === slot && !slotFallback(only).length && !only.when && !only.unless && showsOwn(own(state.components, x.definitionId), k, depth + 1);
+        return (
+          only?.kind === 'slot' &&
+          only.slot === slot &&
+          !slotFallback(only).length &&
+          !only.when &&
+          !only.unless &&
+          showsOwn(own(state.components, x.definitionId), k, depth + 1)
+        );
       });
     });
     ownShown.set(key, shown);
@@ -617,7 +809,11 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
         const fields = schema?.type === 'list' ? schema.fields : undefined;
         return (Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : []).flatMap((item) => {
           const id = String(item?.id ?? '');
-          const inner: At = { scope: { ...at.scope, item, fields }, items: { ...at.items, [list]: id }, repeats: [...at.repeats, { id: src.id, item: id }] };
+          const inner: At = {
+            scope: { ...at.scope, item, fields },
+            items: { ...at.items, [list]: id },
+            repeats: [...at.repeats, { id: src.id, item: id }]
+          };
           return src.children.flatMap((c) => emit(c, inner));
         });
       }

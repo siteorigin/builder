@@ -14,7 +14,8 @@ const menu = win.getByRole('menu');
 const dialog = win.getByRole('dialog', { name: 'Repeat as list' });
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
-const history = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
+const history = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
 const apply = (operations, label) =>
   win.evaluate(
     async ([operations, label]) => {
@@ -39,7 +40,10 @@ const editMenu = (id) =>
 
 step('a Feature cards component whose grid holds one static card, placed twice on Home');
 const pageId = (await snapshot()).site.homePageId;
-const [{ definitionId: defId, rootNodeId: root }] = await apply([{ type: 'component.create', name: 'Feature cards' }], 'Create Feature cards');
+const [{ definitionId: defId, rootNodeId: root }] = await apply(
+  [{ type: 'component.create', name: 'Feature cards' }],
+  'Create Feature cards'
+);
 const design = { kind: 'component', id: defId };
 const [grid, card, icon, title, body, button] = ['n_grid0001', 'n_card0001', 'n_icon0001', 'n_title001', 'n_body0001', 'n_button01'];
 await apply(
@@ -63,7 +67,8 @@ const placements = async () => {
 };
 const [first, second] = await placements();
 /** How many cards the page shows in each placement, read from the preview. */
-const cardsShown = () => Promise.all([first, second].map((id) => frame.locator(`[data-so-ctx$="|${id}"] [data-so-node="${card}"]`).count()));
+const cardsShown = () =>
+  Promise.all([first, second].map((id) => frame.locator(`[data-so-ctx$="|${id}"] [data-so-node="${card}"]`).count()));
 await eventually(async () => assert.deepEqual(await cardsShown(), [1, 1], 'each placement shows its one card'), 30000);
 const definition = async () => JSON.stringify((await snapshot()).components[defId]);
 const pageDoc = async () => JSON.stringify((await snapshot()).pages[pageId]);
@@ -71,23 +76,36 @@ const staticDesign = await definition();
 const staticPage = await pageDoc();
 
 step('Edit everywhere opens the design');
-if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator(`.layers-tree [data-node="${first}"]`).click();
 await openInspector(win);
 const componentSection = inspector.getByRole('button', { name: /^Component\b/ });
 await componentSection.waitFor();
 if ((await componentSection.getAttribute('aria-expanded')) === 'false') await componentSection.click();
 await win.locator('#dock-panel-inspect [data-section="component"]').getByRole('button', { name: 'Edit everywhere…', exact: true }).click();
-await win.getByRole('dialog').getByRole('button', { name: /^Edit (everywhere|design)$/ }).click();
+await win
+  .getByRole('dialog')
+  .getByRole('button', { name: /^Edit (everywhere|design)$/ })
+  .click();
 await win.locator('.mode-band').waitFor();
 const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
 // The canvas picks what a click lands on, so the click is sent to the card itself; Layers then shows its row.
 const cardOnPage = frame.locator(`[data-so-ctx$="|${first}"] [data-so-node="${card}"]`).first();
 // Sent again while the card isn't selected: a click that lands while the preview bridge settles is dropped.
-await eventually(async () => {
-  if ((await row(card).getAttribute('aria-selected', { timeout: 500 }).catch(() => null)) !== 'true') await cardOnPage.dispatchEvent('click');
-  assert.equal(await row(card).getAttribute('aria-selected'), 'true', 'the card of the design is selected');
-}, 20000, 500);
+await eventually(
+  async () => {
+    if (
+      (await row(card)
+        .getAttribute('aria-selected', { timeout: 500 })
+        .catch(() => null)) !== 'true'
+    )
+      await cardOnPage.dispatchEvent('click');
+    assert.equal(await row(card).getAttribute('aria-selected'), 'true', 'the card of the design is selected');
+  },
+  20000,
+  500
+);
 
 step('the inspector’s menu offers Repeat as list…, and Cancel changes nothing');
 await inspector.getByRole('button', { name: /^More actions for / }).click();
@@ -95,7 +113,11 @@ await menu.getByRole('menuitem', { name: 'Repeat as list…' }).click();
 await dialog.waitFor();
 assert.equal(await dialog.getByLabel('List name').inputValue(), 'Cards', 'the list is named after the card');
 const details = await dialog.locator('.authoring-details').innerText();
-assert.match(details, /Each item has its own icon, title, description, button label and button link\./, `the dialog says what each item holds: ${details}`);
+assert.match(
+  details,
+  /Each item has its own icon, title, description, button label and button link\./,
+  `the dialog says what each item holds: ${details}`
+);
 assert.match(details, /Every placement starts with 3 items, each a copy of this one\./);
 await dialog.getByRole('button', { name: 'Cancel' }).click();
 await dialog.waitFor({ state: 'detached' });
@@ -179,11 +201,25 @@ await field.fill('Friendly support');
 await field.press('Tab');
 const defaults = async () => (await snapshot()).components[defId].properties.features.default.map((it) => it.title);
 const titles = async (id) => (await snapshot()).pages[pageId].nodes[id].props.features.map((it) => it.title);
-await eventually(async () => assert.deepEqual(await titles(first), ['Fast setup', 'Friendly support', 'Fast setup'], 'the second card of this placement changed'));
+await eventually(async () =>
+  assert.deepEqual(await titles(first), ['Fast setup', 'Friendly support', 'Fast setup'], 'the second card of this placement changed')
+);
 assert.deepEqual(await titles(second), ['Fast setup', 'Fast setup', 'Fast setup'], 'the other placement keeps its own cards');
 assert.deepEqual(await defaults(), ['Fast setup', 'Fast setup', 'Fast setup'], 'and the design’s starting cards stay as they were');
-await eventually(async () => assert.equal(await frame.locator(`[data-so-ctx$="|${first}"]`).getByText('Friendly support', { exact: true }).count(), 1, 'the page shows the edit'), 20000);
-assert.equal(await frame.locator(`[data-so-ctx$="|${second}"]`).getByText('Friendly support', { exact: true }).count(), 0, 'and only in that placement');
+await eventually(
+  async () =>
+    assert.equal(
+      await frame.locator(`[data-so-ctx$="|${first}"]`).getByText('Friendly support', { exact: true }).count(),
+      1,
+      'the page shows the edit'
+    ),
+  20000
+);
+assert.equal(
+  await frame.locator(`[data-so-ctx$="|${second}"]`).getByText('Friendly support', { exact: true }).count(),
+  0,
+  'and only in that placement'
+);
 await win.screenshot({ path: join(SHOTS, 'repeat-as-list-edited.png') });
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

@@ -34,7 +34,9 @@ describe('the author suggested from Git settings', () => {
     expect(userFromConfig('[user]\n\tname = Ann \\"Q\\" O\\\\Neil\n')).toEqual({ name: 'Ann "Q" O\\Neil' });
     expect(userFromConfig('')).toEqual({});
     // A subsection is another section, whatever comes after it; a line continued with a backslash is one value.
-    expect(userFromConfig('[user]\n\temail = a@example.com\n[user "work"]\n\temail = work@example.com\n')).toEqual({ email: 'a@example.com' });
+    expect(userFromConfig('[user]\n\temail = a@example.com\n[user "work"]\n\temail = work@example.com\n')).toEqual({
+      email: 'a@example.com'
+    });
     expect(userFromConfig('[user]\n\tname = Jane \\\nCitizen\n')).toEqual({ name: 'Jane Citizen' });
   });
 
@@ -48,7 +50,10 @@ describe('the author suggested from Git settings', () => {
     expect(await gitConfigAuthor(home, { XDG_CONFIG_HOME: join(home, 'elsewhere') })).toEqual({ email: 'home@example.com' });
     mkdirSync(join(home, 'moved', 'git'), { recursive: true });
     writeFileSync(join(home, 'moved', 'git', 'config'), '[user]\n\tname = Moved Name\n');
-    expect(await gitConfigAuthor(home, { XDG_CONFIG_HOME: join(home, 'moved') })).toEqual({ name: 'Moved Name', email: 'home@example.com' });
+    expect(await gitConfigAuthor(home, { XDG_CONFIG_HOME: join(home, 'moved') })).toEqual({
+      name: 'Moved Name',
+      email: 'home@example.com'
+    });
     writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Bad <name>\n\temail = not an address\n');
     expect(await gitConfigAuthor(home, { XDG_CONFIG_HOME: join(home, 'elsewhere') })).toEqual({});
     rmSync(home, { recursive: true, force: true });
@@ -58,15 +63,35 @@ describe('the author suggested from Git settings', () => {
 
 describe('an author’s name and address', () => {
   it('takes a name and one address, provider noreply and plus addresses included, trimmed', () => {
-    expect(checkedAuthor({ name: '  Jane Citizen ', email: ' 12345+jane@users.noreply.github.com ' })).toEqual({ name: 'Jane Citizen', email: '12345+jane@users.noreply.github.com' });
+    expect(checkedAuthor({ name: '  Jane Citizen ', email: ' 12345+jane@users.noreply.github.com ' })).toEqual({
+      name: 'Jane Citizen',
+      email: '12345+jane@users.noreply.github.com'
+    });
     expect(authorNameProblem('Zoë Ñúñez')).toBeNull();
     expect(authorEmailProblem('jane@localhost')).toBeNull();
     expect(authorEmailProblem('jane.doe@studio.example')).toBeNull();
   });
 
   it('refuses what would break a commit’s header, or is not one address, without saying it back', () => {
-    for (const name of ['', '   ', 'a<b', 'a>b', 'line\nbreak', 'nul\0', 'sep ', 'x'.repeat(257), 42]) expect(authorNameProblem(name), JSON.stringify(name)).not.toBeNull();
-    for (const email of ['', 'jane', 'jane@', '@example.com', 'a@b@c', 'jane doe@example.com', '<jane@example.com>', 'jane@example.com\n', 'jane@example.com,', 'a@x.com;b@y.com', 'jane@.example.com', 'jane@example.com.', `${'x'.repeat(250)}@e.co`, null]) expect(authorEmailProblem(email), JSON.stringify(email)).not.toBeNull();
+    for (const name of ['', '   ', 'a<b', 'a>b', 'line\nbreak', 'nul\0', 'sep ', 'x'.repeat(257), 42])
+      expect(authorNameProblem(name), JSON.stringify(name)).not.toBeNull();
+    for (const email of [
+      '',
+      'jane',
+      'jane@',
+      '@example.com',
+      'a@b@c',
+      'jane doe@example.com',
+      '<jane@example.com>',
+      'jane@example.com\n',
+      'jane@example.com,',
+      'a@x.com;b@y.com',
+      'jane@.example.com',
+      'jane@example.com.',
+      `${'x'.repeat(250)}@e.co`,
+      null
+    ])
+      expect(authorEmailProblem(email), JSON.stringify(email)).not.toBeNull();
     expect(authorEmailProblem('secret-token x@y')).toMatch(/^Give one email address/);
     expect(authorEmailProblem('secret-token x@y')).not.toContain('secret-token');
     expect(authorNameProblem('secret-token <x>')).not.toContain('secret-token');

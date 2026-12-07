@@ -34,11 +34,17 @@ export const VIA_SHOWN = 10;
  * an address of the site sends visitors on with; another site's `to` is whole. `temporary` is true when the redirect,
  * or any it leads through, is.
  */
-export type LiveRedirect = { from: string; to: string; query: string; hash: string; temporary: boolean; title: string; rule: SiteRedirect; via: string[]; hops: number } & (
-  | { page: PageDoc; entry?: undefined }
-  | { entry: SiteEntry; page?: undefined }
-  | { page?: undefined; entry?: undefined }
-);
+export type LiveRedirect = {
+  from: string;
+  to: string;
+  query: string;
+  hash: string;
+  temporary: boolean;
+  title: string;
+  rule: SiteRedirect;
+  via: string[];
+  hops: number;
+} & ({ page: PageDoc; entry?: undefined } | { entry: SiteEntry; page?: undefined } | { page?: undefined; entry?: undefined });
 
 /**
  * Why an old address sends visitors nowhere, or not straight there: it leads to itself (`self`), into a loop of old
@@ -108,7 +114,8 @@ function suffixProblem(query: string, hash: string): string | null {
   if (query === '?') return 'Nothing follows the “?”. Write the query after it, such as ?term=annual, or remove it.';
   if (hash === '#') return 'Nothing follows the “#”. Write the section’s name after it, such as #pricing, or remove it.';
   const rest = query + hash;
-  if (/[\s\u0000-\u001f\u007f\\<>"'`]/.test(rest)) return 'What follows “?” or “#” cannot hold spaces, quotes, “<”, “>” or backslashes. Write a space as %20.';
+  if (/[\s\u0000-\u001f\u007f\\<>"'`]/.test(rest))
+    return 'What follows “?” or “#” cannot hold spaces, quotes, “<”, “>” or backslashes. Write a space as %20.';
   if (/%(?![0-9a-f]{2})/i.test(rest)) return 'A “%” after “?” or “#” must start an escape, such as %20. Write a percent sign as %25.';
   let decoded = rest;
   try {
@@ -116,9 +123,11 @@ function suffixProblem(query: string, hash: string): string | null {
   } catch {
     return 'What follows “?” or “#” has an escape that spells no character.';
   }
-  if (/[:*()$]/.test(rest + decoded)) return 'What follows “?” or “#” cannot hold ":", "*", "(", ")" or "$", which the website’s host reads as part of a rule.';
+  if (/[:*()$]/.test(rest + decoded))
+    return 'What follows “?” or “#” cannot hold ":", "*", "(", ")" or "$", which the website’s host reads as part of a rule.';
   // Each on its own: along a chain one redirect's query joins another's section (see publishedState), which must pass too.
-  if ([encodedSuffix(query, ''), encodedSuffix('', hash)].some((part) => new TextEncoder().encode(part).length > MAX_EXTERNAL_BYTES)) return 'The query or section is too long. Shorten it.';
+  if ([encodedSuffix(query, ''), encodedSuffix('', hash)].some((part) => new TextEncoder().encode(part).length > MAX_EXTERNAL_BYTES))
+    return 'The query or section is too long. Shorten it.';
   return null;
 }
 
@@ -152,7 +161,8 @@ export function externalRedirectProblem(to: string): string | null {
   } catch {
     // An address that does not decode is left to the host as it is.
   }
-  if (/[:*()$]/.test(rest + decoded)) return 'That address cannot hold ":", "*", "(", ")" or "$" after the site name, which the website’s host reads as part of a rule. Choose another.';
+  if (/[:*()$]/.test(rest + decoded))
+    return 'That address cannot hold ":", "*", "(", ")" or "$" after the site name, which the website’s host reads as part of a rule. Choose another.';
   return null;
 }
 
@@ -164,7 +174,14 @@ function routeTargetProblem(to: string): string | null {
   if (to === '/') return null;
   if (!to.startsWith('/') || !to.endsWith('/')) return validateRoute(to);
   const segments = to.slice(1, -1).split('/');
-  return segments.length <= 4 ? validateRoute(to) : (validateRoute(`/${segments.slice(0, 4).join('/')}/`) ?? segments.slice(4).map(validateSegment).find((e) => e !== null) ?? null);
+  return segments.length <= 4
+    ? validateRoute(to)
+    : (validateRoute(`/${segments.slice(0, 4).join('/')}/`) ??
+        segments
+          .slice(4)
+          .map(validateSegment)
+          .find((e) => e !== null) ??
+        null);
 }
 
 /**
@@ -190,7 +207,9 @@ export function redirectSourceProblem(from: string): string | null {
 export function libraryFileAt(state: Partial<Pick<ProjectState, 'assets'>>, address: string): AssetRecord | undefined {
   if (!/^\/assets\//i.test(address)) return undefined;
   const at = `static${address}`.toLowerCase();
-  return Object.values(state.assets?.assets ?? {}).find((a) => [a?.file, ...(a?.variants ?? []).map((v) => v.file)].some((f) => typeof f === 'string' && f.toLowerCase() === at));
+  return Object.values(state.assets?.assets ?? {}).find((a) =>
+    [a?.file, ...(a?.variants ?? []).map((v) => v.file)].some((f) => typeof f === 'string' && f.toLowerCase() === at)
+  );
 }
 
 /** The most parts an old address has: a collection's at its deepest (three) and a category archive's later page under it (four more). */
@@ -204,7 +223,18 @@ export const MAX_SOURCE_BYTES = 512;
 
 /** Where a redirect leads, followed to the end. */
 type Outcome =
-  | { ok: true; to: string; query: string; hash: string; temporary: boolean; title: string; via: string[]; hops: number; page?: PageDoc; entry?: SiteEntry }
+  | {
+      ok: true;
+      to: string;
+      query: string;
+      hash: string;
+      temporary: boolean;
+      title: string;
+      via: string[];
+      hops: number;
+      page?: PageDoc;
+      entry?: SiteEntry;
+    }
   | { ok: false; kind: 'self' | 'invalid' }
   | { ok: false; kind: 'loop'; cycle: string[] }
   | { ok: false; kind: 'missing' | 'pending'; to: string };
@@ -254,13 +284,18 @@ export type RedirectView = 'preview' | 'website';
  * collection's archive page, which is what the website has there. Drafts are places like any other here: the website
  * leaves out the redirects that end at one (see publishedState). In the `website` view a draft page wins no route.
  */
-export function resolveRedirects(state: ProjectState, view: RedirectView = 'preview'): { live: LiveRedirect[]; problems: RedirectProblem[] } {
+export function resolveRedirects(
+  state: ProjectState,
+  view: RedirectView = 'preview'
+): { live: LiveRedirect[]; problems: RedirectProblem[] } {
   const list = redirectRecords(state);
   if (!list.length) return { live: [], problems: [] };
   const draftPage = (p: PageDoc) => p.draft === true && p.id !== state.site.homePageId;
   // The pages holding their addresses, and in the website's view the drafts apart, where visitors are never sent.
   const holders = view === 'website' ? Object.values(state.pages).filter((p) => !draftPage(p)) : Object.values(state.pages);
-  const draftAt = new Map(view === 'website' ? Object.values(state.pages).flatMap((p) => (draftPage(p) ? [[p.route.toLowerCase(), p] as const] : [])) : []);
+  const draftAt = new Map(
+    view === 'website' ? Object.values(state.pages).flatMap((p) => (draftPage(p) ? [[p.route.toLowerCase(), p] as const] : [])) : []
+  );
   // An entry a draft page's address hid (a hand-edited clash) has its page on the website.
   const entries = siteEntries(view === 'website' ? { ...state, pages: Object.fromEntries(holders.map((p) => [p.id, p])) } : state);
   const entryById = new Map(entries.map((e) => [e.entry.id, e]));
@@ -270,10 +305,17 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
   // pages never depend on redirects to other addresses, so working them out here never comes back round.
   let archives: Map<string, { route: string; title: string }> | undefined;
   // Only an address under a collection's own can be one of its archive pages: any other never needs them worked out.
-  const prefixes = Object.values(state.collections ?? {}).flatMap((c) => (typeof c?.settings?.route === 'string' ? [c.settings.route.toLowerCase()] : []));
+  const prefixes = Object.values(state.collections ?? {}).flatMap((c) =>
+    typeof c?.settings?.route === 'string' ? [c.settings.route.toLowerCase()] : []
+  );
   const archiveAt = (key: string) => {
     if (!prefixes.some((p) => key.startsWith(p))) return undefined;
-    archives ??= new Map(archivePages(state).map((p) => [p.route.toLowerCase(), { route: p.route, title: state.collections[p.collectionId]?.settings?.name ?? p.route }]));
+    archives ??= new Map(
+      archivePages(state).map((p) => [
+        p.route.toLowerCase(),
+        { route: p.route, title: state.collections[p.collectionId]?.settings?.name ?? p.route }
+      ])
+    );
     return archives.get(key);
   };
   // A term's archive that waits for a published post, worked out only when a redirect leads nowhere else.
@@ -295,7 +337,8 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
   const step = (key: string): Outcome | { next: string } => {
     const r = rules.get(key)!;
     const own = { query: '', hash: '', temporary: r.temporary === true, via: [], hops: 0 };
-    if (r.pageId !== undefined) return { ok: true, ...own, to: state.pages[r.pageId].route, title: state.pages[r.pageId].title, page: state.pages[r.pageId] };
+    if (r.pageId !== undefined)
+      return { ok: true, ...own, to: state.pages[r.pageId].route, title: state.pages[r.pageId].title, page: state.pages[r.pageId] };
     if (r.entryId !== undefined) {
       const entry = entryById.get(r.entryId)!;
       return { ok: true, ...own, to: entry.route, title: entry.entry.title, entry };
@@ -309,7 +352,10 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     const at = path.toLowerCase();
     if (at === key) return { ok: false, kind: 'self' };
     // The site's feed is a file no old address can be (it is reserved), so the way ends there, once there is one.
-    if (path === RSS_HREF) return (feed ??= siteFeedGap(state) === null) ? { ok: true, ...own, to: RSS_HREF, title: 'RSS feed' } : { ok: false, kind: 'pending', to };
+    if (path === RSS_HREF)
+      return (feed ??= siteFeedGap(state) === null)
+        ? { ok: true, ...own, to: RSS_HREF, title: 'RSS feed' }
+        : { ok: false, kind: 'pending', to };
     const page = pageAt.get(at);
     const entry = entryAt.get(at);
     // A draft at an archive page's address is kept back, and the archive page is what the website has there.
@@ -322,7 +368,9 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     const draft = draftAt.get(at);
     if (draft) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
     // A term's archive the collection will have once a post filed under it is published (a draft's, from an import).
-    return r.archiveOf !== undefined && (awaited ??= termArchiveAwaiter(state))(r.archiveOf, at) ? { ok: false, kind: 'pending', to } : { ok: false, kind: 'missing', to };
+    return r.archiveOf !== undefined && (awaited ??= termArchiveAwaiter(state))(r.archiveOf, at)
+      ? { ok: false, kind: 'pending', to }
+      : { ok: false, kind: 'missing', to };
   };
   const outcomes = new Map<string, Outcome>();
   const from = (key: string) => rules.get(key)!.from;
@@ -363,7 +411,13 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
       const next = rules.get(key)!;
       key = walk[i];
       // Only the first few are named, so a chain however long takes as little room per address.
-      end = end.ok ? { ...end, ...carried(rules.get(key)!, end), via: [hop, ...end.via.slice(0, VIA_SHOWN - 1)], hops: end.hops + 1 } : end.kind === 'loop' || end.kind === 'missing' || end.kind === 'pending' ? end : end.kind === 'self' ? { ok: false, kind: 'loop', cycle: [hop] } : { ok: false, kind: 'missing', to: next.to! };
+      end = end.ok
+        ? { ...end, ...carried(rules.get(key)!, end), via: [hop, ...end.via.slice(0, VIA_SHOWN - 1)], hops: end.hops + 1 }
+        : end.kind === 'loop' || end.kind === 'missing' || end.kind === 'pending'
+          ? end
+          : end.kind === 'self'
+            ? { ok: false, kind: 'loop', cycle: [hop] }
+            : { ok: false, kind: 'missing', to: next.to! };
       outcomes.set(key, end);
     }
     return end;
@@ -374,11 +428,35 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     const o = follow(key);
     const source = rule.from;
     if (!o.ok) {
-      problems.push(o.kind === 'loop' ? { kind: 'loop', from: source, cycle: o.cycle } : o.kind === 'missing' || o.kind === 'pending' ? { kind: o.kind, from: source, to: o.to } : { kind: o.kind, from: source });
+      problems.push(
+        o.kind === 'loop'
+          ? { kind: 'loop', from: source, cycle: o.cycle }
+          : o.kind === 'missing' || o.kind === 'pending'
+            ? { kind: o.kind, from: source, to: o.to }
+            : { kind: o.kind, from: source }
+      );
       continue;
     }
-    if (o.hops) problems.push({ kind: 'chain', from: source, via: o.via, hops: o.hops, to: o.to + o.query + o.hash, ...(o.temporary ? { temporary: true as const } : {}) });
-    const base = { from: source, to: o.to, query: o.query, hash: o.hash, temporary: o.temporary, title: o.title, rule, via: o.via, hops: o.hops };
+    if (o.hops)
+      problems.push({
+        kind: 'chain',
+        from: source,
+        via: o.via,
+        hops: o.hops,
+        to: o.to + o.query + o.hash,
+        ...(o.temporary ? { temporary: true as const } : {})
+      });
+    const base = {
+      from: source,
+      to: o.to,
+      query: o.query,
+      hash: o.hash,
+      temporary: o.temporary,
+      title: o.title,
+      rule,
+      via: o.via,
+      hops: o.hops
+    };
     live.push(o.page ? { ...base, page: o.page } : o.entry ? { ...base, entry: o.entry } : base);
   }
   return { live, problems };

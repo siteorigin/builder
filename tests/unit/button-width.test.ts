@@ -34,7 +34,13 @@ function page() {
     return { state: r.state, id: r.results.at(-1)?.nodeId as string };
   };
   // A button with nowhere to go is left out of the site, so each one links to the page itself.
-  const link = (nodeId: string): Op => ({ type: 'node.setContent', owner, nodeId, field: 'link', value: { type: 'page', target: owner.id } });
+  const link = (nodeId: string): Op => ({
+    type: 'node.setContent',
+    owner,
+    nodeId,
+    field: 'link',
+    value: { type: 'page', target: owner.id }
+  });
   let r = run(base, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
   const section = r.id;
   r = run(r.state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'button', text: DIRECT }]);
@@ -60,7 +66,8 @@ function sheets(s: ProjectState) {
 }
 const nodeClass = (id: string) => `so-n-${id}`;
 /** The declarations of a node's own rules, at every size. */
-const ownRules = (site: string, id: string) => [...site.matchAll(new RegExp(`\\.${nodeClass(id)}\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]).join('\n');
+const ownRules = (site: string, id: string) =>
+  [...site.matchAll(new RegExp(`\\.${nodeClass(id)}\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]).join('\n');
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 describe('the default width of a button', () => {
@@ -113,7 +120,9 @@ async function renderHome(s: ProjectState): Promise<{ head: string; body: string
     if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
-    const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true, css: 'injected' }).js.code : source;
+    const code = path.endsWith('.svelte')
+      ? compile(source, { filename: path, generate: 'server', runes: true, css: 'injected' }).js.code
+      : source;
     writeFileSync(
       out,
       code

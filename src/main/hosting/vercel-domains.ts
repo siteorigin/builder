@@ -41,13 +41,21 @@ export function projectDomain(v: unknown): ProjectDomain | null {
     const at = c.domain.trim().toLowerCase().replace(/\.$/, '');
     return /^[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$/.test(at) && at.includes('.') ? [{ type: 'TXT', name: at, value: c.value }] : [];
   });
-  return { name, apex: typeof v.apexName === 'string' ? (hostingDomainName(v.apexName) ?? null) : null, verified: v.verified === true, production: !(v.redirect || v.gitBranch || v.customEnvironmentId), challenges };
+  return {
+    name,
+    apex: typeof v.apexName === 'string' ? (hostingDomainName(v.apexName) ?? null) : null,
+    verified: v.verified === true,
+    production: !(v.redirect || v.gitBranch || v.customEnvironmentId),
+    challenges
+  };
 }
 
 /** The first recommended value of rank 1 (or the lowest rank) in a list of `{ rank, value }`. */
 function recommended(list: unknown, take: (value: unknown) => string | null): string | null {
   if (!Array.isArray(list)) return null;
-  const ranked = list.filter(isRecord).sort((a, b) => (typeof a.rank === 'number' ? a.rank : 99) - (typeof b.rank === 'number' ? b.rank : 99));
+  const ranked = list
+    .filter(isRecord)
+    .sort((a, b) => (typeof a.rank === 'number' ? a.rank : 99) - (typeof b.rank === 'number' ? b.rank : 99));
   for (const r of ranked) {
     const got = take(r.value);
     if (got) return got;
@@ -59,7 +67,9 @@ function recommended(list: unknown, take: (value: unknown) => string | null): st
 export function routingRecord(name: string, apex: boolean, config: unknown): HostingDnsRecord {
   const said = isRecord(config) ? config : {};
   if (apex) {
-    const address = recommended(said.recommendedIPv4, (v) => (typeof v === 'string' ? v : Array.isArray(v) ? (v.find((a) => typeof a === 'string') ?? null) : null));
+    const address = recommended(said.recommendedIPv4, (v) =>
+      typeof v === 'string' ? v : Array.isArray(v) ? (v.find((a) => typeof a === 'string') ?? null) : null
+    );
     return { type: 'A', name, value: address ?? VERCEL_APEX_ADDRESS };
   }
   const target = recommended(said.recommendedCNAME, (v) => (typeof v === 'string' ? v : null));
@@ -67,7 +77,8 @@ export function routingRecord(name: string, apex: boolean, config: unknown): Hos
 }
 
 /** Whether the config answer says where the name's DNS points, or null when it does not say. */
-export const misconfigured = (config: unknown): boolean | null => (isRecord(config) && typeof config.misconfigured === 'boolean' ? config.misconfigured : null);
+export const misconfigured = (config: unknown): boolean | null =>
+  isRecord(config) && typeof config.misconfigured === 'boolean' ? config.misconfigured : null;
 
 /**
  * A domain the project has, as far on as Vercel says: waiting for its ownership record, or for its DNS; then, once the
@@ -85,7 +96,12 @@ export function describeDomain(d: ProjectDomain, apex: boolean, config: unknown,
 
 /** A domain whose DNS could not be read: what is known of it, with no records of Vercel's own to name. */
 export function unreadDomain(d: ProjectDomain): HostingDomain {
-  return { name: d.name, status: d.verified ? 'verifying' : 'waiting-dns', records: d.verified ? [] : d.challenges, needsManagedDns: false };
+  return {
+    name: d.name,
+    status: d.verified ? 'verifying' : 'waiting-dns',
+    records: d.verified ? [] : d.challenges,
+    needsManagedDns: false
+  };
 }
 
 /**

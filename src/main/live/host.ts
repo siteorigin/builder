@@ -1,17 +1,102 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { turnQuestions, type AiEvent, type ChatMessage, type LiveActivity, type LiveAiGrant, type LiveCommandResult, type LiveHostState, type LiveJoinRequest, type LivePresence, type LiveRun, type LiveSpotlight, type LiveStartResult, type RunStatus } from '@shared/api';
+import {
+  turnQuestions,
+  type AiEvent,
+  type ChatMessage,
+  type LiveActivity,
+  type LiveAiGrant,
+  type LiveCommandResult,
+  type LiveHostState,
+  type LiveJoinRequest,
+  type LivePresence,
+  type LiveRun,
+  type LiveSpotlight,
+  type LiveStartResult,
+  type RunStatus
+} from '@shared/api';
 import type { RunDelegation } from '@agent/orchestrator';
-import { LIVE_AI_REPLY_MAX, LIVE_AI_TERMINAL, LIVE_AI_TURN_LIMIT_MAX, liveAiAbout, liveAiSetupFailure, liveAiTurn, NO_AI_ACCESS, scrubPrivateAddresses, type LiveAiAbout, type LiveAiAccess, type LiveAiAnswerValue, type LiveAiContext, type LiveAiTurn, type LiveAiTurnEvent } from '@shared/live/ai';
+import {
+  LIVE_AI_REPLY_MAX,
+  LIVE_AI_TERMINAL,
+  LIVE_AI_TURN_LIMIT_MAX,
+  liveAiAbout,
+  liveAiSetupFailure,
+  liveAiTurn,
+  NO_AI_ACCESS,
+  scrubPrivateAddresses,
+  type LiveAiAbout,
+  type LiveAiAccess,
+  type LiveAiAnswerValue,
+  type LiveAiContext,
+  type LiveAiTurn,
+  type LiveAiTurnEvent
+} from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
-import { checkGuestExpiry, checkSessionExpiry, guestAccessEndsAt, isExpired, isSessionDuration, type SessionDuration } from '@shared/live/expiry';
-import { GUEST_ID_RE, GUEST_ROLES, leastRole, LIVE_PROTOCOL_VERSION, MAX_ID_LENGTH, MAX_MESSAGE_LENGTH, MAX_SNAPSHOT_BYTES, narrower, PROJECT_NAME_MAX, type GuestRole } from '@shared/live/limits';
-import { encodeFrame, LIVE_UNDONE_LABEL_MAX, normalizeDisplayName, parseFrame, type ElementTarget, type FrameError, type LiveHistoryUndone, type Frame, type HostToRelay, type Participant, type Presence, type RpcError } from '@shared/live/messages';
-import { HOST_PATH_PLACEHOLDER, hostPathTail, scrubHostPaths, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot, type LiveSnapshotChunk, smallerSnapshots } from '@shared/live/snapshot';
-import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, GUEST_NOTE_REFILL_MS, NOTE_KEPT, NOTES_CHANGED, type GuestNotes, type LiveNotes, type NoteDraft } from '@shared/live/notes';
-import { formatInviteLink, HOST_SOCKET_PATH, RELAY_URL_ENV, relaySocketUrl, roomSocketPath, type ResolvedRelayUrl } from '@shared/live/relay-url';
+import {
+  checkGuestExpiry,
+  checkSessionExpiry,
+  guestAccessEndsAt,
+  isExpired,
+  isSessionDuration,
+  type SessionDuration
+} from '@shared/live/expiry';
+import {
+  GUEST_ID_RE,
+  GUEST_ROLES,
+  leastRole,
+  LIVE_PROTOCOL_VERSION,
+  MAX_ID_LENGTH,
+  MAX_MESSAGE_LENGTH,
+  MAX_SNAPSHOT_BYTES,
+  narrower,
+  PROJECT_NAME_MAX,
+  type GuestRole
+} from '@shared/live/limits';
+import {
+  encodeFrame,
+  LIVE_UNDONE_LABEL_MAX,
+  normalizeDisplayName,
+  parseFrame,
+  type ElementTarget,
+  type FrameError,
+  type LiveHistoryUndone,
+  type Frame,
+  type HostToRelay,
+  type Participant,
+  type Presence,
+  type RpcError
+} from '@shared/live/messages';
+import {
+  HOST_PATH_PLACEHOLDER,
+  hostPathTail,
+  scrubHostPaths,
+  type LiveApplyResult,
+  type LiveProjectChanged,
+  type LiveProjectSnapshot,
+  type LiveSnapshotChunk,
+  smallerSnapshots
+} from '@shared/live/snapshot';
+import {
+  GUEST_NOTE_BURST,
+  GUEST_NOTE_LIMIT,
+  GUEST_NOTE_REFILL_MS,
+  NOTE_KEPT,
+  NOTES_CHANGED,
+  type GuestNotes,
+  type LiveNotes,
+  type NoteDraft
+} from '@shared/live/notes';
+import {
+  formatInviteLink,
+  HOST_SOCKET_PATH,
+  RELAY_URL_ENV,
+  relaySocketUrl,
+  roomSocketPath,
+  type ResolvedRelayUrl
+} from '@shared/live/relay-url';
 import { PreviewProxy, type LoopbackPreview } from './preview-proxy';
 import { snapshotChunks } from './snapshot-chunks';
 
@@ -37,7 +122,12 @@ import { snapshotChunks } from './snapshot-chunks';
  */
 export interface LiveHostAi {
   /** Start a collaborator's request in the opening named; resolves once it runs (with its ID) or was refused. */
-  send(opening: string, text: string, context: LiveAiContext, delegation: RunDelegation): Promise<{ ok: boolean; runId?: string; message?: string }>;
+  send(
+    opening: string,
+    text: string,
+    context: LiveAiContext,
+    delegation: RunDelegation
+  ): Promise<{ ok: boolean; runId?: string; message?: string }>;
   /** Stop the request with this ID, if it is the one running; resolves once it has ended. */
   stop(runId: string): Promise<unknown>;
   /** Answer the question the request is waiting on; false when it is not waiting on that one. */
@@ -198,14 +288,29 @@ export function editTarget(batch: unknown): ElementTarget | null | undefined {
   if (!Array.isArray(operations) || !operations.length) return null;
   type Op = { type?: unknown; owner?: { kind?: unknown; id?: unknown }; nodeId?: unknown; toOwner?: unknown };
   // A copy or a duplicate names the element it was made from, which it leaves as it was: anywhere in the batch.
-  if ((operations as Op[]).some((op) => !!op && typeof op === 'object' && (op.toOwner !== undefined || (typeof op.type === 'string' && /\.(copy|duplicate)$/.test(op.type))))) return undefined;
+  if (
+    (operations as Op[]).some(
+      (op) =>
+        !!op && typeof op === 'object' && (op.toOwner !== undefined || (typeof op.type === 'string' && /\.(copy|duplicate)$/.test(op.type)))
+    )
+  )
+    return undefined;
   let target: ElementTarget | null = null;
   for (const op of operations as Op[]) {
     if (!op || typeof op !== 'object') return null;
     const kind = op?.owner?.kind;
     const id = op?.owner?.id;
     const nodeId = op?.nodeId;
-    if ((kind !== 'page' && kind !== 'shell') || typeof id !== 'string' || typeof nodeId !== 'string' || !id || !nodeId || id.length > MAX_ID_LENGTH || nodeId.length > MAX_ID_LENGTH) return null;
+    if (
+      (kind !== 'page' && kind !== 'shell') ||
+      typeof id !== 'string' ||
+      typeof nodeId !== 'string' ||
+      !id ||
+      !nodeId ||
+      id.length > MAX_ID_LENGTH ||
+      nodeId.length > MAX_ID_LENGTH
+    )
+      return null;
     if (target && (target.owner.kind !== kind || target.owner.id !== id || target.nodeId !== nodeId)) return null;
     target = { owner: { kind, id }, instancePath: [], nodeId };
   }
@@ -430,8 +535,8 @@ const isTime = (value: unknown): value is number => typeof value === 'number' &&
 /** The relay's time now, from its clock as last read. */
 const relayNow = (room: Room) => Math.round(room.relayAt + (performance.now() - room.monoAt));
 /** The AI requests a guest has left of the host's limit; null when there is none. */
-const turnsLeft = (grant: Grant): number | null => (grant.ai.turnLimit === null ? null : Math.max(0, grant.ai.turnLimit - grant.ai.turnsUsed));
-
+const turnsLeft = (grant: Grant): number | null =>
+  grant.ai.turnLimit === null ? null : Math.max(0, grant.ai.turnLimit - grant.ai.turnsUsed);
 
 export class LiveHostManager {
   private run: Run | null = null;
@@ -459,7 +564,8 @@ export class LiveHostManager {
     const run = this.run;
     if (!run) return { phase: 'idle', lastError: this.lastEnded };
     const identity = { workspaceKey: run.workspaceKey, runId: run.runId };
-    if (run.phase === 'starting' || run.phase === 'stopping' || !run.room) return { ...identity, phase: run.phase === 'stopping' ? 'stopping' : 'starting' };
+    if (run.phase === 'starting' || run.phase === 'stopping' || !run.room)
+      return { ...identity, phase: run.phase === 'stopping' ? 'stopping' : 'starting' };
     const room = run.room;
     return {
       ...identity,
@@ -476,7 +582,9 @@ export class LiveHostManager {
       participants: room.participants.map((p) => ({ ...p })),
       previewReady: this.servingPreview(run) !== null,
       lastError: run.lastError,
-      ai: Object.fromEntries([...run.grants].map(([guestId, g]) => [guestId, { allowed: g.ai.allowed, turnLimit: g.ai.turnLimit, turnsUsed: g.ai.turnsUsed }]))
+      ai: Object.fromEntries(
+        [...run.grants].map(([guestId, g]) => [guestId, { allowed: g.ai.allowed, turnLimit: g.ai.turnLimit, turnsUsed: g.ai.turnsUsed }])
+      )
     };
   }
 
@@ -502,7 +610,8 @@ export class LiveHostManager {
    */
   start(opts: unknown): Promise<LiveStartResult> {
     const { opening: key, duration } = (opts ?? {}) as { opening?: unknown; duration?: unknown };
-    if (typeof key !== 'string' || !isSessionDuration(duration)) return Promise.resolve({ ok: false, message: 'Choose how long the live session lasts.' });
+    if (typeof key !== 'string' || !isSessionDuration(duration))
+      return Promise.resolve({ ok: false, message: 'Choose how long the live session lasts.' });
     if (this.run) return Promise.resolve({ ok: false, message: 'A live session is already running.' });
     const opening = this.ctx.opening();
     if (!opening || opening.workspaceKey !== key) return Promise.resolve({ ok: false, message: 'That project is no longer open.' });
@@ -564,7 +673,11 @@ export class LiveHostManager {
     try {
       const relay = await this.ctx.relay();
       if (!this.current(run)) return;
-      if (!relay.ok) return this.finish(run, `The live session relay’s address is not usable (set in ${relay.source === 'env' ? RELAY_URL_ENV : 'Settings'}): ${relay.message}`);
+      if (!relay.ok)
+        return this.finish(
+          run,
+          `The live session relay’s address is not usable (set in ${relay.source === 'env' ? RELAY_URL_ENV : 'Settings'}): ${relay.message}`
+        );
       run.relayUrl = relay.url;
       run.keys = await generateHostKeyPair();
       if (!this.current(run)) return;
@@ -622,7 +735,8 @@ export class LiveHostManager {
       const deadline = setTimeout(done, this.timings.stopMs);
       const stopBy = performance.now() + this.timings.stopMs;
       // The next try comes after a moment, never after the time left to end the room.
-      const again = () => (retry = setTimeout(attempt, Math.min(this.timings.backoffBaseMs, Math.max(0, (stopBy - performance.now()) / 2))));
+      const again = () =>
+        (retry = setTimeout(attempt, Math.min(this.timings.backoffBaseMs, Math.max(0, (stopBy - performance.now()) / 2))));
       const attempt = () => {
         retry = null;
         if (settled) return;
@@ -711,10 +825,22 @@ export class LiveHostManager {
       else if (run.phase !== 'stopping') this.reconnectLater(run);
       return null;
     }
-    const conn: Connection = { run, socket, kind, stage: 'opening', proxy: null, timer: null, closed: false, ending: false, held: null, onClosed: [] };
+    const conn: Connection = {
+      run,
+      socket,
+      kind,
+      stage: 'opening',
+      proxy: null,
+      timer: null,
+      closed: false,
+      ending: false,
+      held: null,
+      onClosed: []
+    };
     run.conn = conn;
     // A reconnect never runs past the time left for taking the room back.
-    const left = kind === 'reclaim' && run.phase !== 'stopping' && run.giveUpAt !== null ? Math.max(0, run.giveUpAt - performance.now()) : Infinity;
+    const left =
+      kind === 'reclaim' && run.phase !== 'stopping' && run.giveUpAt !== null ? Math.max(0, run.giveUpAt - performance.now()) : Infinity;
     conn.timer = setTimeout(() => this.lost(conn, null), Math.min(this.timings.handshakeMs, left));
     socket.addEventListener('open', () => this.onOpen(conn));
     socket.addEventListener('message', (event) => void this.onMessage(conn, event.data));
@@ -731,7 +857,13 @@ export class LiveHostManager {
       // Stopped while connecting: no room is asked for.
       if (run.phase === 'stopping') return this.lost(conn, null);
       conn.stage = 'creating';
-      this.sendOn(conn, { type: 'room:create', version: LIVE_PROTOCOL_VERSION, publicKey: run.keys!.publicKey, duration: run.duration, projectName: run.projectName });
+      this.sendOn(conn, {
+        type: 'room:create',
+        version: LIVE_PROTOCOL_VERSION,
+        publicKey: run.keys!.publicKey,
+        duration: run.duration,
+        projectName: run.projectName
+      });
     } else {
       conn.stage = 'reclaiming';
       this.sendOn(conn, { type: 'host:reconnect', version: LIVE_PROTOCOL_VERSION, roomId: run.room!.roomId });
@@ -778,7 +910,8 @@ export class LiveHostManager {
         return this.onSpotlight(conn, frame);
       case 'protocol:error':
         // Proving itself with a key the room was not made with, or for a room that has changed, never comes right.
-        if (frame.code === 'AUTH_FAILED' && conn.stage !== 'host') return this.lost(conn, LIVE_CLOSE_CODES.POLICY, 'The relay did not accept this computer as the live session’s host.');
+        if (frame.code === 'AUTH_FAILED' && conn.stage !== 'host')
+          return this.lost(conn, LIVE_CLOSE_CODES.POLICY, 'The relay did not accept this computer as the live session’s host.');
         run.lastError = frame.message;
         if (conn.stage === 'host' && run.phase !== 'stopping') this.publish();
         return;
@@ -802,7 +935,13 @@ export class LiveHostManager {
 
   /** The room as the relay says it is now. An extension it has confirmed no longer counts as asked for. */
   private roomFacts(run: Run, frame: { startedAt: number; expiresAt: number; locked: boolean; now: number }): void {
-    Object.assign(run.room!, { startedAt: frame.startedAt, expiresAt: frame.expiresAt, locked: frame.locked, relayAt: frame.now, monoAt: performance.now() });
+    Object.assign(run.room!, {
+      startedAt: frame.startedAt,
+      expiresAt: frame.expiresAt,
+      locked: frame.locked,
+      relayAt: frame.now,
+      monoAt: performance.now()
+    });
     if (run.asked && frame.expiresAt >= run.asked.expiresAt) run.asked = null;
   }
 
@@ -817,7 +956,17 @@ export class LiveHostManager {
       } catch {
         return this.lost(conn, null);
       }
-      run.room = { roomId: frame.roomId, inviteUrl, participants: [], startedAt: 0, expiresAt: 0, locked: false, hostGraceMs: frame.hostGraceMs, relayAt: 0, monoAt: 0 };
+      run.room = {
+        roomId: frame.roomId,
+        inviteUrl,
+        participants: [],
+        startedAt: 0,
+        expiresAt: 0,
+        locked: false,
+        hostGraceMs: frame.hostGraceMs,
+        relayAt: 0,
+        monoAt: 0
+      };
     }
     this.roomFacts(run, frame);
     run.room!.hostGraceMs = frame.hostGraceMs;
@@ -899,7 +1048,14 @@ export class LiveHostManager {
   private announce(run: Run): void {
     const waiting = run.room!.participants.filter((p) => p.status === 'pending');
     for (const guest of waiting)
-      if (!run.announced.has(guest.guestId)) this.ctx.emit('live:request', { workspaceKey: run.workspaceKey, runId: run.runId, roomId: run.room!.roomId, guestId: guest.guestId, displayName: guest.displayName });
+      if (!run.announced.has(guest.guestId))
+        this.ctx.emit('live:request', {
+          workspaceKey: run.workspaceKey,
+          runId: run.runId,
+          roomId: run.room!.roomId,
+          guestId: guest.guestId,
+          displayName: guest.displayName
+        });
     run.announced = new Set(waiting.map((g) => g.guestId));
   }
 
@@ -960,20 +1116,22 @@ export class LiveHostManager {
     // would reach past it, and otherwise when the backoff says.
     const wait = first && backoff >= left ? left / 2 : Math.min(backoff, left);
     run.attempt++;
-    run.retryTimer = setTimeout(
-      () => {
-        run.retryTimer = null;
-        if (run.phase !== 'reconnecting' && run.phase !== 'starting') return;
-        if (run.giveUpAt !== null && performance.now() >= run.giveUpAt) return this.giveUp(run);
-        if (this.current(run)) this.connect(run, 'reclaim');
-      },
-      wait
-    );
+    run.retryTimer = setTimeout(() => {
+      run.retryTimer = null;
+      if (run.phase !== 'reconnecting' && run.phase !== 'starting') return;
+      if (run.giveUpAt !== null && performance.now() >= run.giveUpAt) return this.giveUp(run);
+      if (this.current(run)) this.connect(run, 'reclaim');
+    }, wait);
   }
 
   private giveUp(run: Run): void {
     const room = run.room!;
-    this.finish(run, relayNow(room) >= room.expiresAt ? 'The live session reached its end.' : 'The live session lost its connection to the relay and could not get it back.');
+    this.finish(
+      run,
+      relayNow(room) >= room.expiresAt
+        ? 'The live session reached its end.'
+        : 'The live session lost its connection to the relay and could not get it back.'
+    );
   }
 
   /** The relay ends the session at its end; should it not say so, the host lets it go a little after. */
@@ -981,10 +1139,13 @@ export class LiveHostManager {
     if (run.expiryTimer) clearTimeout(run.expiryTimer);
     const room = run.room!;
     const wait = room.expiresAt - relayNow(room) + this.timings.expiryGraceMs;
-    run.expiryTimer = setTimeout(() => {
-      run.expiryTimer = null;
-      if (this.run === run && !run.ended && run.phase !== 'stopping') this.finish(run, 'The live session reached its end.');
-    }, Math.max(0, wait));
+    run.expiryTimer = setTimeout(
+      () => {
+        run.expiryTimer = null;
+        if (this.run === run && !run.ended && run.phase !== 'stopping') this.finish(run, 'The live session reached its end.');
+      },
+      Math.max(0, wait)
+    );
   }
 
   /** Send a frame on a connection that is open; false when it is not, or the frame cannot be sent. */
@@ -998,7 +1159,8 @@ export class LiveHostManager {
       const encoded = encodeFrame('host-to-relay', frame);
       if (!encoded.ok) {
         // A preview answer the relay would refuse stops that request rather than leaving it waiting.
-        if (frame.type.startsWith('preview:response')) this.sendOn(conn, { type: 'preview:abort', requestId: (frame as { requestId: string }).requestId, code: 'INVALID_RESPONSE' });
+        if (frame.type.startsWith('preview:response'))
+          this.sendOn(conn, { type: 'preview:abort', requestId: (frame as { requestId: string }).requestId, code: 'INVALID_RESPONSE' });
         return false;
       }
       text = encoded.frame;
@@ -1056,7 +1218,8 @@ export class LiveHostManager {
   projectChanged(revision?: number): void {
     const run = this.run;
     if (!run || run.phase === 'stopping') return;
-    if (typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0) run.publishedRevision = Math.max(run.publishedRevision ?? 0, revision);
+    if (typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0)
+      run.publishedRevision = Math.max(run.publishedRevision ?? 0, revision);
     this.scheduleReload(run);
   }
 
@@ -1102,7 +1265,14 @@ export class LiveHostManager {
     switch (frame.type) {
       case 'guest:admit':
         // AI is never part of letting a guest in: the host turns it on for a collaborator afterwards, if at all.
-        run.grants.set(frame.guestId, { role: frame.role, guestExpiresAt: frame.guestExpiresAt, unconfirmed: [], generation: 0, id: randomUUID(), ai: { allowed: false, turnLimit: null, turnsUsed: 0, generation: 0 } });
+        run.grants.set(frame.guestId, {
+          role: frame.role,
+          guestExpiresAt: frame.guestExpiresAt,
+          unconfirmed: [],
+          generation: 0,
+          id: randomUUID(),
+          ai: { allowed: false, turnLimit: null, turnsUsed: 0, generation: 0 }
+        });
         return;
       case 'guest:set-role': {
         const grant = run.grants.get(frame.guestId);
@@ -1115,7 +1285,8 @@ export class LiveHostManager {
           this.dropPresence(run, frame.guestId, { keepSpotlight: true });
           // Only a collaborator has AI, and one made a collaborator again has none until the host turns it on again.
           const as = frame.role === 'viewer' ? 'a viewer' : 'a copy editor';
-          if (this.revokeAi(run, frame.guestId, `The host made you ${as}, so this request was stopped.`)) this.sendAccess(run, frame.guestId);
+          if (this.revokeAi(run, frame.guestId, `The host made you ${as}, so this request was stopped.`))
+            this.sendAccess(run, frame.guestId);
         }
         return;
       }
@@ -1177,7 +1348,11 @@ export class LiveHostManager {
         if (grant.guestExpiresAt !== p.guestExpiresAt) {
           // Until the relay confirms it, the guest is held to the earlier of the two (grantOf); one already past ends it.
           const until = checkGuestExpiry(grant.guestExpiresAt, room.expiresAt, now);
-          resend(until.ok ? { type: 'guest:set-expiry', guestId: p.guestId, guestExpiresAt: until.expiresAt } : { type: 'guest:kick', guestId: p.guestId });
+          resend(
+            until.ok
+              ? { type: 'guest:set-expiry', guestId: p.guestId, guestExpiresAt: until.expiresAt }
+              : { type: 'guest:kick', guestId: p.guestId }
+          );
         }
       }
     }
@@ -1202,9 +1377,11 @@ export class LiveHostManager {
     const room = run.room;
     const p = room?.participants.find((x) => x.guestId === guestId);
     const grant = run.grants.get(guestId);
-    if (!room || p?.status !== 'admitted' || !grant || run.kicked.has(guestId)) return { code: 'PERMISSION_DENIED', message: 'You are not in this live session.', recoverable: false };
+    if (!room || p?.status !== 'admitted' || !grant || run.kicked.has(guestId))
+      return { code: 'PERMISSION_DENIED', message: 'You are not in this live session.', recoverable: false };
     const ends = Math.min(guestAccessEndsAt(p.guestExpiresAt, room.expiresAt), guestAccessEndsAt(grant.guestExpiresAt, room.expiresAt));
-    if (isExpired(ends - GRANT_CLOCK_MARGIN_MS, relayNow(room))) return { code: 'EXPIRED', message: 'Your access to this live session has ended.', recoverable: false };
+    if (isExpired(ends - GRANT_CLOCK_MARGIN_MS, relayNow(room)))
+      return { code: 'EXPIRED', message: 'Your access to this live session has ended.', recoverable: false };
     return { role: leastRole(p.role, grant.role, ...grant.unconfirmed), displayName: p.displayName, generation: grant.generation };
   }
 
@@ -1232,16 +1409,20 @@ export class LiveHostManager {
   private onCall(conn: Connection, frame: Frame<'relay-to-host', 'rpc:request'>): void {
     const run = conn.run;
     const answer = (result: { ok: true; result: unknown } | { ok: false; error: RpcError }) => this.answer(conn, frame, result);
-    const refuse = (code: RpcError['code'], message: string, recoverable: boolean) => answer({ ok: false, error: { code, message, recoverable } });
-    if (conn.stage !== 'host' || run.phase !== 'active' || !this.current(run)) return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
+    const refuse = (code: RpcError['code'], message: string, recoverable: boolean) =>
+      answer({ ok: false, error: { code, message, recoverable } });
+    if (conn.stage !== 'host' || run.phase !== 'active' || !this.current(run))
+      return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
     const grant = this.grantOf(run, frame.guestId);
     if ('code' in grant) return answer({ ok: false, error: grant });
     const call = checkRpcRequest(grant.role, frame.method, frame.args);
     if (!call.ok) return answer(call);
     if (conn.socket.bufferedAmount > RPC_BACKLOG_BYTES) return refuse('BUSY', 'The host is busy sending. Try again shortly.', true);
     if (call.value.method.startsWith('notes.')) return this.onNoteCall(conn, frame, grant, call.value);
-    if (!this.ctx.guestSnapshot || !this.ctx.applyGuest) return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
-    if (call.value.method === 'ai.send' || call.value.method === 'ai.stop' || call.value.method === 'ai.answer') return this.onAiCall(conn, frame.guestId, grant, call.value, answer);
+    if (!this.ctx.guestSnapshot || !this.ctx.applyGuest)
+      return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
+    if (call.value.method === 'ai.send' || call.value.method === 'ai.stop' || call.value.method === 'ai.answer')
+      return this.onAiCall(conn, frame.guestId, grant, call.value, answer);
     if (call.value.method === 'project.snapshot') {
       if (!this.spendRead(run, frame.guestId)) return refuse('BUSY', 'Too many requests for the project. Try again shortly.', true);
       const snapshot = this.ctx.guestSnapshot(run.workspaceKey);
@@ -1251,7 +1432,12 @@ export class LiveHostManager {
       const result = (shared: LiveProjectSnapshot) => (previewRevision === null ? shared : { ...shared, previewRevision });
       // In parts when too large for one frame (#3888); without Project health's findings, then the sections vouched for,
       // when they would not fit with the documents even so, as they are sent.
-      this.answer(conn, frame, { ok: true, result: result(snapshot) }, smallerSnapshots(snapshot).map((smaller) => ({ ok: true as const, result: result(smaller) })));
+      this.answer(
+        conn,
+        frame,
+        { ok: true, result: result(snapshot) },
+        smallerSnapshots(snapshot).map((smaller) => ({ ok: true as const, result: result(smaller) }))
+      );
       // A guest asks for the project on joining and on coming back: whatever it missed of its AI access and its last
       // request meanwhile, it is told again.
       return this.resyncAi(run, frame.guestId);
@@ -1266,24 +1452,39 @@ export class LiveHostManager {
     // collaborator made a copy editor), or out of time since it asked (even one given its role back since) lands
     // nothing, and so does an edit whose connection dropped.
     const check = (): RpcError | null => {
-      if (this.run !== run || run.phase !== 'active' || run.conn !== conn || conn.closed) return { code: 'UNAVAILABLE', message: 'The live session’s connection dropped before your edit was made.', recoverable: true };
+      if (this.run !== run || run.phase !== 'active' || run.conn !== conn || conn.closed)
+        return { code: 'UNAVAILABLE', message: 'The live session’s connection dropped before your edit was made.', recoverable: true };
       const now = this.grantOf(run, guestId);
       if ('code' in now) return now;
-      if (now.generation !== generation || narrower(now.role, role)) return { code: 'PERMISSION_DENIED', message: 'The host changed your access before your edit was made.', recoverable: false };
+      if (now.generation !== generation || narrower(now.role, role))
+        return { code: 'PERMISSION_DENIED', message: 'The host changed your access before your edit was made.', recoverable: false };
       return null;
     };
     void this.ctx
-      .applyGuest(run.workspaceKey, { guestId, grantId: run.grants.get(guestId)?.id, displayName: grant.displayName, role, check }, (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0])
+      .applyGuest(
+        run.workspaceKey,
+        { guestId, grantId: run.grants.get(guestId)?.id, displayName: grant.displayName, role, check },
+        (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0]
+      )
       // A failure the editor did not turn into a refusal may have come after the edit was saved: the guest is told it
       // cannot know, rather than that nothing changed, so it reads the project before trying again.
-      .catch((): LiveApplyResult => ({ ok: false, error: { code: 'INTERNAL', message: 'The host could not confirm whether your edit was saved. Fetch the project before trying again.', recoverable: false } }))
+      .catch((): LiveApplyResult => ({
+        ok: false,
+        error: {
+          code: 'INTERNAL',
+          message: 'The host could not confirm whether your edit was saved. Fetch the project before trying again.',
+          recoverable: false
+        }
+      }))
       .then((result) => {
         const left = (run.edits.get(guestId) ?? 1) - 1;
         if (left > 0) run.edits.set(guestId, left);
         else run.edits.delete(guestId);
         // Shown as editing only for an edit that was made, by a guest still a collaborator on this connection.
         if (result.ok && check() === null) this.edited(run, conn, guestId, call.value.args[0]);
-        answer(result.ok ? { ok: true, result: { revision: result.revision, results: result.results } } : { ok: false, error: result.error });
+        answer(
+          result.ok ? { ok: true, result: { revision: result.revision, results: result.results } } : { ok: false, error: result.error }
+        );
       });
   }
 
@@ -1297,32 +1498,48 @@ export class LiveHostManager {
    * one is held to Allow guest notes, a burst and a count for the session; every change is asked again as its turn comes
    * and just before it is written, so a guest removed, out of time or made a viewer since it asked changes nothing.
    */
-  private onNoteCall(conn: Connection, frame: Frame<'relay-to-host', 'rpc:request'>, grant: { role: GuestRole; displayName: string; generation: number }, call: LiveCall): void {
+  private onNoteCall(
+    conn: Connection,
+    frame: Frame<'relay-to-host', 'rpc:request'>,
+    grant: { role: GuestRole; displayName: string; generation: number },
+    call: LiveCall
+  ): void {
     const run = conn.run;
     const { guestId } = frame;
     const answer = (result: { ok: true; result: unknown } | { ok: false; error: RpcError }) => this.answer(conn, frame, result);
-    const refuse = (code: RpcError['code'], message: string, recoverable: boolean) => answer({ ok: false, error: { code, message, recoverable } });
+    const refuse = (code: RpcError['code'], message: string, recoverable: boolean) =>
+      answer({ ok: false, error: { code, message, recoverable } });
     const notes = this.ctx.notes;
     if (!notes) return refuse('UNAVAILABLE', 'The host’s notes are not available right now.', true);
-    if (call.method === 'notes.list' && !spend(run.noteReads, guestId, GUEST_NOTE_READ_BURST, GUEST_NOTE_READ_REFILL_MS)) return refuse('BUSY', 'Too many requests for the notes. Try again shortly.', true);
+    if (call.method === 'notes.list' && !spend(run.noteReads, guestId, GUEST_NOTE_READ_BURST, GUEST_NOTE_READ_REFILL_MS))
+      return refuse('BUSY', 'Too many requests for the notes. Try again shortly.', true);
     const waiting = run.noteCalls.get(guestId) ?? 0;
     if (waiting >= MAX_GUEST_NOTE_CALLS) return refuse('BUSY', 'Your earlier notes are still being saved. Try again shortly.', true);
     const adding = call.method === 'notes.add';
     if (adding) {
       if (!run.guestNotes) return refuse('PERMISSION_DENIED', 'The host has turned off notes from guests.', false);
-      if ((run.notesLeft.get(guestId) ?? 0) >= GUEST_NOTE_LIMIT) return refuse('PERMISSION_DENIED', `You have left ${GUEST_NOTE_LIMIT} notes, as many as one person can in a live session.`, false);
-      if (!spend(run.noteWrites, guestId, GUEST_NOTE_BURST, GUEST_NOTE_REFILL_MS)) return refuse('BUSY', 'You are leaving notes very quickly. Wait a few seconds, then try again.', true);
+      if ((run.notesLeft.get(guestId) ?? 0) >= GUEST_NOTE_LIMIT)
+        return refuse('PERMISSION_DENIED', `You have left ${GUEST_NOTE_LIMIT} notes, as many as one person can in a live session.`, false);
+      if (!spend(run.noteWrites, guestId, GUEST_NOTE_BURST, GUEST_NOTE_REFILL_MS))
+        return refuse('BUSY', 'You are leaving notes very quickly. Wait a few seconds, then try again.', true);
       // Counted now, so notes sent together cannot pass the count between them; given back if it is not kept.
       run.notesLeft.set(guestId, (run.notesLeft.get(guestId) ?? 0) + 1);
     }
     run.noteCalls.set(guestId, waiting + 1);
     const { generation } = grant;
     const check = (): RpcError | null => {
-      if (this.run !== run || run.phase !== 'active' || run.conn !== conn || conn.closed) return { code: 'UNAVAILABLE', message: 'The live session’s connection dropped before your note was saved.', recoverable: true };
+      if (this.run !== run || run.phase !== 'active' || run.conn !== conn || conn.closed)
+        return { code: 'UNAVAILABLE', message: 'The live session’s connection dropped before your note was saved.', recoverable: true };
       const now = this.grantOf(run, guestId);
       if ('code' in now) return now;
-      if (adding && !run.guestNotes) return { code: 'PERMISSION_DENIED', message: 'The host has turned off notes from guests.', recoverable: false };
-      if (!adding && call.method !== 'notes.list' && (now.role !== 'collaborator' || now.generation !== generation)) return { code: 'PERMISSION_DENIED', message: 'The host changed your access before your change to the notes was saved.', recoverable: false };
+      if (adding && !run.guestNotes)
+        return { code: 'PERMISSION_DENIED', message: 'The host has turned off notes from guests.', recoverable: false };
+      if (!adding && call.method !== 'notes.list' && (now.role !== 'collaborator' || now.generation !== generation))
+        return {
+          code: 'PERMISSION_DENIED',
+          message: 'The host changed your access before your change to the notes was saved.',
+          recoverable: false
+        };
       return null;
     };
     const opening = run.workspaceKey;
@@ -1335,7 +1552,14 @@ export class LiveHostManager {
             ? notes.resolve(opening, call.args[0], call.args[1], check)
             : notes.delete(opening, (call as Extract<LiveCall, { method: 'notes.delete' }>).args[0], check);
     void asked
-      .catch((): LiveNotesAnswer => ({ ok: false, error: { code: 'INTERNAL', message: 'The host could not confirm whether the notes changed. Look at them again before trying again.', recoverable: false } }))
+      .catch((): LiveNotesAnswer => ({
+        ok: false,
+        error: {
+          code: 'INTERNAL',
+          message: 'The host could not confirm whether the notes changed. Look at them again before trying again.',
+          recoverable: false
+        }
+      }))
       .then((result) => {
         const left = (run.noteCalls.get(guestId) ?? 1) - 1;
         if (left > 0) run.noteCalls.set(guestId, left);
@@ -1345,7 +1569,11 @@ export class LiveHostManager {
           if (n > 0) run.notesLeft.set(guestId, n);
           else run.notesLeft.delete(guestId);
         }
-        answer(result.ok ? { ok: true, result: call.method === 'notes.list' ? { ...result.notes, guestNotes: run.guestNotes } : NOTE_KEPT } : { ok: false, error: result.error });
+        answer(
+          result.ok
+            ? { ok: true, result: call.method === 'notes.list' ? { ...result.notes, guestNotes: run.guestNotes } : NOTE_KEPT }
+            : { ok: false, error: result.error }
+        );
       });
   }
 
@@ -1366,7 +1594,8 @@ export class LiveHostManager {
     const granted = listed.filter((p) => !('code' in this.grantOf(run, p.guestId)));
     if (!granted.length) return;
     const to: Array<string | undefined> = granted.length === listed.length ? [undefined] : granted.map((p) => p.guestId);
-    for (const guestId of to) this.sendOn(conn, { type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED, ...(guestId ? { guestId } : {}) });
+    for (const guestId of to)
+      this.sendOn(conn, { type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED, ...(guestId ? { guestId } : {}) });
   }
 
   /**
@@ -1383,7 +1612,9 @@ export class LiveHostManager {
     // As a guest is sent the host's AI text: an AI step's name may end part way through a path of this computer's,
     // with an ellipsis after it that would hide that end.
     const cut = label.endsWith('…');
-    const payload: LiveHistoryUndone = { label: (this.reply(cut ? label.slice(0, -1) : label, true) + (cut ? '…' : '')).slice(0, LIVE_UNDONE_LABEL_MAX) };
+    const payload: LiveHistoryUndone = {
+      label: (this.reply(cut ? label.slice(0, -1) : label, true) + (cut ? '…' : '')).slice(0, LIVE_UNDONE_LABEL_MAX)
+    };
     return this.sendOn(conn, { type: 'rpc:event', event: 'history:undone', guestId, payload });
   }
 
@@ -1405,10 +1636,18 @@ export class LiveHostManager {
    * same request, and the guest's call waits for the last; any other result too large for one frame, or a snapshot too
    * large even in parts, is refused as that, so the guest is never left waiting.
    */
-  private answer(conn: Connection, frame: Frame<'relay-to-host', 'rpc:request'>, result: { ok: true; result: unknown } | { ok: false; error: RpcError }, smaller: ReadonlyArray<{ ok: true; result: unknown }> = []): void {
+  private answer(
+    conn: Connection,
+    frame: Frame<'relay-to-host', 'rpc:request'>,
+    result: { ok: true; result: unknown } | { ok: false; error: RpcError },
+    smaller: ReadonlyArray<{ ok: true; result: unknown }> = []
+  ): void {
     if (conn.closed || conn.run.conn !== conn) return;
     const head = { type: 'rpc:response', guestId: frame.guestId, requestId: frame.requestId, method: frame.method } as const;
-    const encoded = encodeFrame('host-to-relay', result.ok ? { ...head, ok: true, result: result.result } : { ...head, ok: false, error: result.error });
+    const encoded = encodeFrame(
+      'host-to-relay',
+      result.ok ? { ...head, ok: true, result: result.result } : { ...head, ok: false, error: result.error }
+    );
     if (encoded.ok) return void this.write(conn, encoded.frame);
     // In parts, or a shorter answer that says enough, when the whole one is too large for a frame: the first that fits,
     // whole or in parts.
@@ -1418,13 +1657,21 @@ export class LiveHostManager {
         if (shorter.ok) return void this.write(conn, shorter.frame);
         const { revision, previewRevision } = (short.result ?? {}) as { revision?: unknown; previewRevision?: unknown };
         // The project within the same limit as a change sent to every guest, its preview's revision on top.
-        const limit = MAX_SNAPSHOT_BYTES - PREVIEW_REVISION_ROOM_BYTES + (previewRevision === undefined ? 0 : `,"previewRevision":${JSON.stringify(previewRevision)}`.length);
-        const chunks = frame.method === 'project.snapshot' && typeof revision === 'number' ? snapshotChunks(short.result, revision, limit) : null;
+        const limit =
+          MAX_SNAPSHOT_BYTES -
+          PREVIEW_REVISION_ROOM_BYTES +
+          (previewRevision === undefined ? 0 : `,"previewRevision":${JSON.stringify(previewRevision)}`.length);
+        const chunks =
+          frame.method === 'project.snapshot' && typeof revision === 'number' ? snapshotChunks(short.result, revision, limit) : null;
         if (!chunks) continue;
         // A guest asking again and again for a large project waits its turn rather than piling it up on the socket:
         // reckoned from the parts' data, before any frame is made of them.
         if (conn.socket.bufferedAmount + chunks.reduce((n, chunk) => n + chunk.data.length + PART_FRAME_ROOM_BYTES, 0) > RPC_BACKLOG_BYTES)
-          return void this.sendOn(conn, { ...head, ok: false, error: { code: 'BUSY', message: 'The host is busy sending. Try again shortly.', recoverable: true } });
+          return void this.sendOn(conn, {
+            ...head,
+            ok: false,
+            error: { code: 'BUSY', message: 'The host is busy sending. Try again shortly.', recoverable: true }
+          });
         const parts = this.partFrames(chunks, (chunk) => ({ ...head, ok: true, result: chunk }));
         if (!parts) continue;
         for (const part of parts) if (!this.write(conn, part)) return;
@@ -1435,7 +1682,9 @@ export class LiveHostManager {
     const made = result.ok && frame.method === 'project.apply' ? (result.result as { revision?: unknown }).revision : undefined;
     if (typeof made === 'number' && this.sendOn(conn, { ...head, ok: true, result: { revision: made, results: [] } })) return;
     const error: RpcError =
-      encoded.error.code === 'TOO_LARGE' ? { code: 'TOO_LARGE', message: 'The host’s project is too large to share in a live session.', recoverable: false } : { code: 'INTERNAL', message: 'The host could not send its answer.', recoverable: false };
+      encoded.error.code === 'TOO_LARGE'
+        ? { code: 'TOO_LARGE', message: 'The host’s project is too large to share in a live session.', recoverable: false }
+        : { code: 'INTERNAL', message: 'The host could not send its answer.', recoverable: false };
     this.sendOn(conn, { ...head, ok: false, error });
   }
 
@@ -1477,7 +1726,14 @@ export class LiveHostManager {
    * it changed when that is one element of a page or its header or footer.
    */
   private edited(run: Run, conn: Connection, guestId: string, batch: unknown): void {
-    if (this.run !== run || run.phase !== 'active' || run.conn !== conn || !this.collaborator(run, guestId) || !this.connected(run, guestId)) return;
+    if (
+      this.run !== run ||
+      run.phase !== 'active' ||
+      run.conn !== conn ||
+      !this.collaborator(run, guestId) ||
+      !this.connected(run, guestId)
+    )
+      return;
     const target = editTarget(batch);
     if (target === undefined) return;
     run.activity.set(guestId, { seq: ++markSeq, target, until: performance.now() + this.timings.activityMs });
@@ -1492,26 +1748,41 @@ export class LiveHostManager {
     run.marksTimer = null;
     const due = Math.min(...[...run.spotlights.values(), ...run.activity.values()].map((m) => m.until));
     if (!Number.isFinite(due)) return;
-    run.marksTimer = setTimeout(() => {
-      run.marksTimer = null;
-      if (this.run !== run || run.ended) return;
-      const now = performance.now();
-      let changed = false;
-      for (const marks of [run.spotlights, run.activity]) for (const [guestId, mark] of marks) if (mark.until <= now) changed = marks.delete(guestId) || changed;
-      if (changed) this.publishPresence(run);
-      this.armMarks(run);
-    }, Math.max(0, due - performance.now()));
+    run.marksTimer = setTimeout(
+      () => {
+        run.marksTimer = null;
+        if (this.run !== run || run.ended) return;
+        const now = performance.now();
+        let changed = false;
+        for (const marks of [run.spotlights, run.activity])
+          for (const [guestId, mark] of marks) if (mark.until <= now) changed = marks.delete(guestId) || changed;
+        if (changed) this.publishPresence(run);
+        this.armMarks(run);
+      },
+      Math.max(0, due - performance.now())
+    );
   }
 
   /** Stop showing a guest: where it is, its edits, and (unless it may still point) its spotlight. */
   private dropPresence(run: Run, guestId: string, options: { keepSpotlight?: boolean } = {}): void {
-    const dropped = [run.presence.delete(guestId), run.activity.delete(guestId), !options.keepSpotlight && run.spotlights.delete(guestId)].some(Boolean);
+    const dropped = [
+      run.presence.delete(guestId),
+      run.activity.delete(guestId),
+      !options.keepSpotlight && run.spotlights.delete(guestId)
+    ].some(Boolean);
     if (dropped) this.publishPresence(run);
   }
 
   private publishPresence(run: Run): void {
-    const shown = <T extends { until: number }>(marks: Map<string, T>) => Object.fromEntries([...marks].map(([guestId, { until: _until, ...mark }]) => [guestId, mark]));
-    this.ctx.emit('live:presence', { workspaceKey: run.workspaceKey, runId: run.runId, guests: Object.fromEntries(run.presence), spotlights: shown(run.spotlights), activity: shown(run.activity) });
+    const shown = <T extends { until: number }>(marks: Map<string, T>) =>
+      Object.fromEntries([...marks].map(([guestId, { until: _until, ...mark }]) => [guestId, mark]));
+    this.ctx.emit('live:presence', {
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: Object.fromEntries(run.presence),
+      spotlights: shown(run.spotlights),
+      activity: shown(run.activity)
+    });
   }
 
   /**
@@ -1570,7 +1841,8 @@ export class LiveHostManager {
       }
       return sent;
     };
-    if (snapshot.runtime.state !== run.sentRuntime && send('runtime:status', snapshot.runtime) === true) run.sentRuntime = snapshot.runtime.state;
+    if (snapshot.runtime.state !== run.sentRuntime && send('runtime:status', snapshot.runtime) === true)
+      run.sentRuntime = snapshot.runtime.state;
     const tooLarge = (sent: boolean | FrameError) => typeof sent === 'object' && sent.code === 'TOO_LARGE';
     let sent: boolean | FrameError = true;
     // Whole when it fits in one frame, else in parts, one event each and all of them to each guest in turn (#3888).
@@ -1609,7 +1881,8 @@ export class LiveHostManager {
     call: Extract<LiveCall, { method: 'ai.send' | 'ai.stop' | 'ai.answer' }>,
     answer: (result: { ok: true; result: unknown } | { ok: false; error: RpcError }) => void
   ): void {
-    const refuse = (code: RpcError['code'], message: string, recoverable: boolean) => answer({ ok: false, error: { code, message, recoverable } });
+    const refuse = (code: RpcError['code'], message: string, recoverable: boolean) =>
+      answer({ ok: false, error: { code, message, recoverable } });
     const run = conn.run;
     const ai = this.ai;
     const held = run.grants.get(guestId);
@@ -1617,7 +1890,8 @@ export class LiveHostManager {
     if (call.method !== 'ai.send') {
       const [runId] = call.args;
       const mine = run.delegated;
-      if (!mine || mine.ended || mine.runId !== runId || mine.guestId !== guestId || mine.grant !== held) return refuse('INVALID_ARGUMENT', 'That AI request is not running.', false);
+      if (!mine || mine.ended || mine.runId !== runId || mine.guestId !== guestId || mine.grant !== held)
+        return refuse('INVALID_ARGUMENT', 'That AI request is not running.', false);
       // Answered at once: the request's end, rolled back, reaches the guest as its turn does.
       if (call.method === 'ai.stop') {
         void ai.stop(runId).catch(() => undefined);
@@ -1636,13 +1910,21 @@ export class LiveHostManager {
     // Whether the request may still run, or change the project: the same session, the same admission, still a
     // collaborator, and AI still allowed, none of it taken away since it was asked for (even if given back since).
     const stillAllowed = (): RpcError | null => {
-      if (this.run !== run || run.ended || run.phase === 'stopping') return { code: 'UNAVAILABLE', message: 'The live session has ended.', recoverable: false };
+      if (this.run !== run || run.ended || run.phase === 'stopping')
+        return { code: 'UNAVAILABLE', message: 'The live session has ended.', recoverable: false };
       // While the relay is out of reach, the host cannot know the guest is still there; and a request asked for on a
       // connection since let go (or closing) never runs, even once the room is taken back.
-      if (run.phase !== 'active' || run.conn !== conn || conn.closed || conn.socket.readyState !== OPEN) return { code: 'UNAVAILABLE', message: 'The host’s connection to the live session dropped.', recoverable: true };
+      if (run.phase !== 'active' || run.conn !== conn || conn.closed || conn.socket.readyState !== OPEN)
+        return { code: 'UNAVAILABLE', message: 'The host’s connection to the live session dropped.', recoverable: true };
       const now = this.grantOf(run, guestId);
       if ('code' in now) return now;
-      if (now.role !== 'collaborator' || now.generation !== generation || run.grants.get(guestId) !== held || !held.ai.allowed || held.ai.generation !== aiGeneration)
+      if (
+        now.role !== 'collaborator' ||
+        now.generation !== generation ||
+        run.grants.get(guestId) !== held ||
+        !held.ai.allowed ||
+        held.ai.generation !== aiGeneration
+      )
         return { code: 'PERMISSION_DENIED', message: 'The host changed your access to its AI.', recoverable: false };
       return null;
     };
@@ -1652,7 +1934,11 @@ export class LiveHostManager {
       guestName: grant.displayName,
       grantId: held.id,
       accept: (runId) => {
-        refusal = stillAllowed() ?? (turnsLeft(held) === 0 ? { code: 'PERMISSION_DENIED', message: 'You have made all the AI requests the host allowed.', recoverable: false } : null);
+        refusal =
+          stillAllowed() ??
+          (turnsLeft(held) === 0
+            ? { code: 'PERMISSION_DENIED', message: 'You have made all the AI requests the host allowed.', recoverable: false }
+            : null);
         if (refusal) return refusal.message;
         held.ai.turnsUsed++;
         // Telling the guest can find the connection gone (a backlog it gives up on): then the request never starts,
@@ -1664,7 +1950,18 @@ export class LiveHostManager {
           refusal = after ?? { code: 'UNAVAILABLE', message: 'The host’s connection to the live session dropped.', recoverable: true };
           return refusal.message;
         }
-        run.delegated = { runId, guestId, grant: held, ask: context.mode === 'ask', about: this.aboutOf(run, context), request: text, message: null, status: null, sentReply: '', ended: false };
+        run.delegated = {
+          runId,
+          guestId,
+          grant: held,
+          ask: context.mode === 'ask',
+          about: this.aboutOf(run, context),
+          request: text,
+          message: null,
+          status: null,
+          sentReply: '',
+          ended: false
+        };
         this.publish();
         return null;
       },
@@ -1680,7 +1977,11 @@ export class LiveHostManager {
       .then((sent) => {
         run.aiSending.delete(guestId);
         if (sent.ok && sent.runId) return answer({ ok: true, result: { runId: sent.runId } });
-        const error: RpcError = refusal ?? { code: 'UNAVAILABLE', message: this.scrub(sent.message ?? 'The host’s AI could not take the request.').slice(0, MAX_MESSAGE_LENGTH), recoverable: true };
+        const error: RpcError = refusal ?? {
+          code: 'UNAVAILABLE',
+          message: this.scrub(sent.message ?? 'The host’s AI could not take the request.').slice(0, MAX_MESSAGE_LENGTH),
+          recoverable: true
+        };
         answer({ ok: false, error });
       });
   }
@@ -1694,7 +1995,9 @@ export class LiveHostManager {
       scope: context.scope,
       page,
       ...(context.scope === 'selection' && context.selectionLabel ? { selection: context.selectionLabel } : {}),
-      ...(context.scope === 'selection' && owner?.kind === 'shell' && (owner.id === 'header' || owner.id === 'footer') ? { shell: owner.id } : {})
+      ...(context.scope === 'selection' && owner?.kind === 'shell' && (owner.id === 'header' || owner.id === 'footer')
+        ? { shell: owner.id }
+        : {})
     };
   }
 
@@ -1752,7 +2055,20 @@ export class LiveHostManager {
     const last = run.lastTurns.get(mine.guestId);
     // One that has already ended keeps how it ended.
     if (last?.runId === mine.runId && last.result) return;
-    const base: LiveAiTurn = last?.runId === mine.runId ? last : { runId: mine.runId, ...(mine.ask ? { ask: true as const } : {}), about: liveAiAbout(mine.about, (t, max) => this.scrub(t).slice(0, max)), request: this.scrub(mine.request), reply: '', status: null, activities: [], question: null, result: null };
+    const base: LiveAiTurn =
+      last?.runId === mine.runId
+        ? last
+        : {
+            runId: mine.runId,
+            ...(mine.ask ? { ask: true as const } : {}),
+            about: liveAiAbout(mine.about, (t, max) => this.scrub(t).slice(0, max)),
+            request: this.scrub(mine.request),
+            reply: '',
+            status: null,
+            activities: [],
+            question: null,
+            result: null
+          };
     const ended: LiveAiTurn = { ...base, status: 'cancelled', question: null, result: { status: 'cancelled', summary: why, changes: [] } };
     run.lastTurns.set(mine.guestId, ended);
     this.sendTurnEvent(run, mine.guestId, { kind: 'turn', turn: ended });
@@ -1852,7 +2168,15 @@ export class LiveHostManager {
     if (last?.runId === mine.runId) run.lastTurns.set(mine.guestId, { ...last, reply });
     if (reply === mine.sentReply) return;
     if (!reply.startsWith(mine.sentReply)) return this.sendTurn(run, mine);
-    if (this.sendTurnEvent(run, mine.guestId, { kind: 'text', runId: mine.runId, at: mine.sentReply.length, text: reply.slice(mine.sentReply.length) })) mine.sentReply = reply;
+    if (
+      this.sendTurnEvent(run, mine.guestId, {
+        kind: 'text',
+        runId: mine.runId,
+        at: mine.sentReply.length,
+        text: reply.slice(mine.sentReply.length)
+      })
+    )
+      mine.sentReply = reply;
   }
 
   /**
@@ -1863,7 +2187,13 @@ export class LiveHostManager {
     const run = this.matching(value);
     if (!run || run.phase === 'stopping' || !run.room) return { ok: false, message: 'That live session has ended.' };
     const { allowed, turnLimit } = (options && typeof options === 'object' ? options : {}) as { allowed?: unknown; turnLimit?: unknown };
-    if (typeof allowed !== 'boolean' || !(turnLimit === null || (Number.isSafeInteger(turnLimit) && (turnLimit as number) >= 0 && (turnLimit as number) <= LIVE_AI_TURN_LIMIT_MAX)))
+    if (
+      typeof allowed !== 'boolean' ||
+      !(
+        turnLimit === null ||
+        (Number.isSafeInteger(turnLimit) && (turnLimit as number) >= 0 && (turnLimit as number) <= LIVE_AI_TURN_LIMIT_MAX)
+      )
+    )
       return { ok: false, message: 'Say whether the guest may use AI, and how many requests it may make.' };
     const guest = this.guest(run.room, guestId);
     if (typeof guest === 'string') return { ok: false, message: guest };
@@ -1872,7 +2202,8 @@ export class LiveHostManager {
     if (allowed) {
       if (run.phase !== 'active') return { ok: false, message: 'The live session is reconnecting to the relay. Try again in a moment.' };
       if (!this.ai) return { ok: false, message: 'AI isn’t available on this computer.' };
-      if (!this.collaborator(run, guest.guestId)) return { ok: false, message: 'Only a collaborator can use AI. Make them a collaborator first.' };
+      if (!this.collaborator(run, guest.guestId))
+        return { ok: false, message: 'Only a collaborator can use AI. Make them a collaborator first.' };
     }
     grant.ai.turnLimit = turnLimit as number | null;
     if (allowed) grant.ai.allowed = true;
@@ -1889,11 +2220,22 @@ export class LiveHostManager {
    * Check a command against the room as the relay last confirmed it and send it. The relay checks it again; what it
    * refuses arrives as `lastError`, and what it accepts as the next roster or room state.
    */
-  private command(value: unknown, build: (run: Run, room: Room, now: number) => HostToRelay | string, sent?: (run: Run, frame: HostToRelay) => void): LiveCommandResult {
+  private command(
+    value: unknown,
+    build: (run: Run, room: Room, now: number) => HostToRelay | string,
+    sent?: (run: Run, frame: HostToRelay) => void
+  ): LiveCommandResult {
     const run = this.matching(value);
     if (!run) return { ok: false, message: 'That live session has ended.' };
     const conn = run.conn;
-    if (run.phase !== 'active' || !run.room || !conn || conn.stage !== 'host') return { ok: false, message: run.phase === 'reconnecting' ? 'The live session is reconnecting to the relay. Try again in a moment.' : 'The live session is not running.' };
+    if (run.phase !== 'active' || !run.room || !conn || conn.stage !== 'host')
+      return {
+        ok: false,
+        message:
+          run.phase === 'reconnecting'
+            ? 'The live session is reconnecting to the relay. Try again in a moment.'
+            : 'The live session is not running.'
+      };
     const frame = build(run, run.room, relayNow(run.room));
     if (typeof frame === 'string') return { ok: false, message: frame };
     if (!this.sendOn(conn, frame)) return { ok: false, message: 'The live session’s connection to the relay is down.' };

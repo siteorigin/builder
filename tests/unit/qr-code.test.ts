@@ -25,7 +25,8 @@ describe('qrPath (#3526)', () => {
     expect(filled(d, size)).toEqual(want.data);
     // Nothing in the quiet zone.
     const grid = filled(d, size);
-    for (let i = 0; i < size; i++) for (const j of [0, 1, 2, 3, size - 4, size - 3, size - 2, size - 1]) expect(grid[i][j] || grid[j][i]).toBe(false);
+    for (let i = 0; i < size; i++)
+      for (const j of [0, 1, 2, 3, size - 4, size - 3, size - 2, size - 1]) expect(grid[i][j] || grid[j][i]).toBe(false);
     // The top-left finder pattern starts just inside it: a dark 7×7 ring.
     for (let i = 0; i < 7; i++) {
       expect(grid[4][4 + i]).toBe(true);

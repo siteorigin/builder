@@ -31,7 +31,12 @@ let leaveSeoView: () => void;
 let activeWorkspace: (s: Shown) => string | null;
 let waitingPreview: (s: Shown & { workspaceKey: string }, askedIn: string) => string;
 let guestViewRefused: (s: { leftTab: string | null; workspace: string | null }, role: string | null) => boolean;
-const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
+const win = {
+  builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } },
+  innerWidth: 1600,
+  addEventListener: () => {},
+  removeEventListener: () => {}
+};
 
 beforeAll(async () => {
   // The renderer modules read the preload bridge at import time.
@@ -51,7 +56,19 @@ const centre = () => activeWorkspace(getState());
 
 beforeEach(() => {
   win.innerWidth = 1600;
-  setState({ modal: null, leaving: false, mode: 'edit', post: null, postView: 'write', seoSubject: null, leftTab: 'pages', dockOpen: true, rightTab: 'inspect', definitionMode: null, templateMode: null });
+  setState({
+    modal: null,
+    leaving: false,
+    mode: 'edit',
+    post: null,
+    postView: 'write',
+    seoSubject: null,
+    leftTab: 'pages',
+    dockOpen: true,
+    rightTab: 'inspect',
+    definitionMode: null,
+    templateMode: null
+  });
 });
 
 describe('the SEO view through the sidebar’s changes', () => {
@@ -176,7 +193,13 @@ describe('the right panel brought forward in a one-panel window', () => {
         setState(enter);
         expect(getState()).toMatchObject({ leftTab: enter.leftTab, dockOpen: false, aiOpen: false });
         setState(panel === 'ai' ? { aiOpen: true } : { dockOpen: true, rightTab: 'inspect' });
-        expect(getState()).toMatchObject({ leftTab: null, dockOpen: panel === 'dock', aiOpen: panel === 'ai', rightTab: 'inspect', workspace: enter.leftTab });
+        expect(getState()).toMatchObject({
+          leftTab: null,
+          dockOpen: panel === 'dock',
+          aiOpen: panel === 'ai',
+          rightTab: 'inspect',
+          workspace: enter.leftTab
+        });
         expect(centre()).toBe(shown);
         // Its list brought back gives it the room again: the right panel goes, the workspace stays.
         sidebarKey();

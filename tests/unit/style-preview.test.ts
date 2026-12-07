@@ -5,18 +5,47 @@ import { applyOperations } from '@pipeline/apply';
 import { generateSiteCss } from '@generator/index';
 import { overrideClass } from '@shared/component-names';
 import { MEDIA_QUERIES } from '@shared/styles';
-import { endPick, handOverShown, pickRef, previewPick, setStylePreviewSink, stylePreviewDecls, type StylePick } from '../../src/renderer/src/lib/style-preview';
+import {
+  endPick,
+  handOverShown,
+  pickRef,
+  previewPick,
+  setStylePreviewSink,
+  stylePreviewDecls,
+  type StylePick
+} from '../../src/renderer/src/lib/style-preview';
 
 function heroPage() {
   const state = createStarterState('business', 'Preview', false);
-  const page = Object.values(state.pages).find((p) => Object.values(p.nodes).some((n) => n.kind === 'instance' && n.definitionId === 'foundation.hero.split'))!;
+  const page = Object.values(state.pages).find((p) =>
+    Object.values(p.nodes).some((n) => n.kind === 'instance' && n.definitionId === 'foundation.hero.split')
+  )!;
   const hero = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.hero.split') as InstanceNode;
   return { state, owner: { kind: 'page', id: page.id } as OwnerRef, hero };
 }
 
-const pick = (state: ProjectState, owner: OwnerRef, nodeId: string, more: Partial<StylePick> = {}): StylePick => ({ state, owner, nodeId, partId: 'heading', scope: 'base', property: 'color', value: { token: 'color.accent' }, size: 'desktop', ...more });
+const pick = (state: ProjectState, owner: OwnerRef, nodeId: string, more: Partial<StylePick> = {}): StylePick => ({
+  state,
+  owner,
+  nodeId,
+  partId: 'heading',
+  scope: 'base',
+  property: 'color',
+  value: { token: 'color.accent' },
+  size: 'desktop',
+  ...more
+});
 
-function setStyle(state: ProjectState, owner: OwnerRef, nodeId: string, property: string, value: StyleValue | null, scope: StyleScope = 'base', partId = 'heading', extra: object = {}) {
+function setStyle(
+  state: ProjectState,
+  owner: OwnerRef,
+  nodeId: string,
+  property: string,
+  value: StyleValue | null,
+  scope: StyleScope = 'base',
+  partId = 'heading',
+  extra: object = {}
+) {
   return applyOperations(state, [{ type: 'node.setStyle', owner, nodeId, partId, scope, property, value, ...extra }]).state;
 }
 
@@ -78,7 +107,9 @@ describe('style preview: the declarations a pick shows before its save', () => {
     // A hex colour is shown as the save stores it, with its #.
     expect(stylePreviewDecls(pick(state, owner, hero.id, { value: 'ff0000' }))).toEqual([['color', '#ff0000']]);
     // A text style writes all six of its outputs.
-    expect(stylePreviewDecls(pick(state, owner, hero.id, { property: 'textStyle', value: { token: 'text.h3' } }))?.map(([k]) => k)).toEqual(['font-family', 'font-size', 'line-height', 'font-weight', 'letter-spacing', 'text-transform']);
+    expect(stylePreviewDecls(pick(state, owner, hero.id, { property: 'textStyle', value: { token: 'text.h3' } }))?.map(([k]) => k)).toEqual(
+      ['font-family', 'font-size', 'line-height', 'font-weight', 'letter-spacing', 'text-transform']
+    );
   });
 
   it('shows nothing early that the save could show differently', () => {
@@ -96,7 +127,9 @@ describe('style preview: the declarations a pick shows before its save', () => {
     expect(stylePreviewDecls({ ...base, partId: 'root' })).toBeNull();
     expect(stylePreviewDecls({ ...base, partId: 'nope' })).toBeNull();
     expect(stylePreviewDecls({ ...base, nodeId: 'missing' })).toBeNull();
-    const managed = Object.values(state.pages[owner.id].nodes).find((n) => n.kind === 'instance' && state.components[n.definitionId]?.kind !== 'code');
+    const managed = Object.values(state.pages[owner.id].nodes).find(
+      (n) => n.kind === 'instance' && state.components[n.definitionId]?.kind !== 'code'
+    );
     if (managed) expect(stylePreviewDecls({ ...base, nodeId: managed.id })).toBeNull();
     // Another size than the one shown, or a container width.
     expect(stylePreviewDecls({ ...base, scope: 'phone' })).toBeNull();
@@ -130,23 +163,43 @@ describe('style preview: the declarations a pick shows before its save', () => {
 
   it('shows nothing early that the component’s own code marks important, or a design converted to code', () => {
     const { state, owner, hero } = heroPage();
-    const withSource = (source: string): ProjectState => ({ ...state, components: { ...state.components, [hero.definitionId]: { ...state.components[hero.definitionId], source } } });
+    const withSource = (source: string): ProjectState => ({
+      ...state,
+      components: { ...state.components, [hero.definitionId]: { ...state.components[hero.definitionId], source } }
+    });
     const def = state.components[hero.definitionId];
     expect(stylePreviewDecls(pick(withSource(`${def.source}\n<style>.x{color:red !important}</style>`), owner, hero.id))).toBeNull();
-    expect(stylePreviewDecls(pick(withSource(`${def.source}\n<style>.x{font:12px serif !important}</style>`), owner, hero.id, { property: 'fontSize', value: '2rem' }))).toBeNull();
+    expect(
+      stylePreviewDecls(
+        pick(withSource(`${def.source}\n<style>.x{font:12px serif !important}</style>`), owner, hero.id, {
+          property: 'fontSize',
+          value: '2rem'
+        })
+      )
+    ).toBeNull();
     expect(stylePreviewDecls(pick(withSource(`${def.source}\n<p style:color|important={c}>x</p>`), owner, hero.id))).toBeNull();
     // An important background says nothing of the text's colour.
-    expect(stylePreviewDecls(pick(withSource(`${def.source}\n<style>.x{background:red !important}</style>`), owner, hero.id))).not.toBeNull();
+    expect(
+      stylePreviewDecls(pick(withSource(`${def.source}\n<style>.x{background:red !important}</style>`), owner, hero.id))
+    ).not.toBeNull();
     // A design's own parts, converted to code, keep the design's rules.
     const design = { ...def, id: 'design.hero', kind: 'managed', tree: { nodes: {}, rootIds: [] } } as unknown as ComponentDefinition;
-    const converted: ProjectState = { ...state, components: { ...state.components, [design.id]: design, [hero.definitionId]: { ...def, generatedFrom: design.id } } };
+    const converted: ProjectState = {
+      ...state,
+      components: { ...state.components, [design.id]: design, [hero.definitionId]: { ...def, generatedFrom: design.id } }
+    };
     expect(stylePreviewDecls(pick(converted, owner, hero.id))).toBeNull();
   });
 
   it('finds the placement’s part on the page', () => {
     const { state, owner, hero } = heroPage();
     const def = state.components[hero.definitionId];
-    expect(pickRef(owner, hero.id, 'heading', state)).toEqual({ owner, instancePath: [hero.id], nodeId: def.parts.heading.nodeId, partId: 'heading' });
+    expect(pickRef(owner, hero.id, 'heading', state)).toEqual({
+      owner,
+      instancePath: [hero.id],
+      nodeId: def.parts.heading.nodeId,
+      partId: 'heading'
+    });
     expect(pickRef(owner, hero.id, 'nope', state)).toBeNull();
   });
 });
@@ -209,7 +262,17 @@ describe('style preview: handed to its save', () => {
     const media = '(min-width: 1024px)';
     const transform = previewPick('t', ref, [['text-transform', 'uppercase']], media)!;
     // A text style writes text-transform too: which wins is the stylesheet's order, the generator's to say.
-    expect(previewPick('s', ref, [['font-size', '30px'], ['text-transform', 'none']], media)).toBeNull();
+    expect(
+      previewPick(
+        's',
+        ref,
+        [
+          ['font-size', '30px'],
+          ['text-transform', 'none']
+        ],
+        media
+      )
+    ).toBeNull();
     // A colour writes nothing the transform does.
     expect(previewPick('c', ref, [['color', 'red']], media)).not.toBeNull();
     // Another part is another matter.
@@ -217,7 +280,17 @@ describe('style preview: handed to its save', () => {
     // Once the transform's save is answered, the project has it and eligibility judges the text style.
     transform({ ok: true, revision: 4 });
     await new Promise((r) => setTimeout(r));
-    expect(previewPick('s', ref, [['font-size', '30px'], ['text-transform', 'none']], media)).not.toBeNull();
+    expect(
+      previewPick(
+        's',
+        ref,
+        [
+          ['font-size', '30px'],
+          ['text-transform', 'none']
+        ],
+        media
+      )
+    ).not.toBeNull();
     expect(calls.filter((x) => x[0] === 'show').length).toBe(4);
     setStylePreviewSink(null);
   });

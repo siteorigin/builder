@@ -2,7 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { FETCH_TIMEOUT_MS, findMetadataFiles, releaseFolderEntries, verifyAllFiles, verifyFileUrl, verifyRelease, verifyWithRetries } from '../../scripts/release/verify-r2-uploads';
+import {
+  FETCH_TIMEOUT_MS,
+  findMetadataFiles,
+  releaseFolderEntries,
+  verifyAllFiles,
+  verifyFileUrl,
+  verifyRelease,
+  verifyWithRetries
+} from '../../scripts/release/verify-r2-uploads';
 import {
   compareMetadata,
   fetchRemoteMetadata,
@@ -30,7 +38,10 @@ const MAC_METADATA =
 
 /** A HEAD response: a status and, unless null, a Content-Length. */
 function headResponse({ status = 200, contentLength = 100 as number | string | null }) {
-  return { status, headers: { get: (name: string) => (name.toLowerCase() === 'content-length' && contentLength != null ? String(contentLength) : null) } };
+  return {
+    status,
+    headers: { get: (name: string) => (name.toLowerCase() === 'content-length' && contentLength != null ? String(contentLength) : null) }
+  };
 }
 
 /** A GET response for a metadata file. */
@@ -45,7 +56,10 @@ describe('verifyFileUrl', () => {
   it('passes a 200 with the listed size, from a HEAD request to the published URL', async () => {
     const fetch = vi.fn().mockResolvedValue(headResponse({}));
     expect(await verifyFileUrl(entry, { fetch, publishUrl })).toBeNull();
-    expect(fetch).toHaveBeenCalledWith('https://x.example/r/siteorigin-builder-1.0.0-mac-x64.zip', expect.objectContaining({ method: 'HEAD', redirect: 'follow' }));
+    expect(fetch).toHaveBeenCalledWith(
+      'https://x.example/r/siteorigin-builder-1.0.0-mac-x64.zip',
+      expect.objectContaining({ method: 'HEAD', redirect: 'follow' })
+    );
   });
 
   it('checks an absolute url as it is', async () => {
@@ -56,7 +70,9 @@ describe('verifyFileUrl', () => {
 
   it('fails a 404, naming the URL', async () => {
     const fetch = vi.fn().mockResolvedValue(headResponse({ status: 404 }));
-    expect(await verifyFileUrl(entry, { fetch, publishUrl })).toBe('expected HTTP 200 for https://x.example/r/siteorigin-builder-1.0.0-mac-x64.zip, got 404');
+    expect(await verifyFileUrl(entry, { fetch, publishUrl })).toBe(
+      'expected HTTP 200 for https://x.example/r/siteorigin-builder-1.0.0-mac-x64.zip, got 404'
+    );
   });
 
   it('fails a size that differs from the listed one', async () => {
@@ -143,10 +159,20 @@ describe('the per-request deadline', () => {
   it('surfaces a timed-out installer as a failure from verifyAllFiles', async () => {
     const dir = await tempDir();
     const yml = join(dir, 'latest-mac.yml');
-    await writeFile(yml, 'version: 1.0.0\nfiles:\n  - url: stalled.zip\n    sha512: aaa\n    size: 100\npath: stalled.zip\nsha512: aaa\nreleaseDate: 2026-01-01\n');
+    await writeFile(
+      yml,
+      'version: 1.0.0\nfiles:\n  - url: stalled.zip\n    sha512: aaa\n    size: 100\npath: stalled.zip\nsha512: aaa\nreleaseDate: 2026-01-01\n'
+    );
     vi.useFakeTimers();
     const { fetch } = stalledFetch();
-    const pending = verifyAllFiles({ metadataFiles: [yml], publishUrl, fetch, sleep: vi.fn().mockResolvedValue(undefined), timeoutMs: 50, log: vi.fn() });
+    const pending = verifyAllFiles({
+      metadataFiles: [yml],
+      publishUrl,
+      fetch,
+      sleep: vi.fn().mockResolvedValue(undefined),
+      timeoutMs: 50,
+      log: vi.fn()
+    });
     for (let i = 0; i < 3; i++) await vi.advanceTimersByTimeAsync(50);
     const failures = await pending;
     expect(failures).toHaveLength(1);
@@ -207,8 +233,13 @@ describe('verifyWithRetries', () => {
 describe('findMetadataFiles', () => {
   it('finds the macOS, Linux and Windows (no suffix) files, ignoring installers', async () => {
     const dir = await tempDir();
-    for (const name of ['latest.yml', 'latest-linux.yml', 'latest-mac.yml', 'siteorigin-builder-1.0.0-mac-x64.zip']) await writeFile(join(dir, name), 'x: 1');
-    expect(await findMetadataFiles(dir, 'latest')).toEqual([join(dir, 'latest-mac.yml'), join(dir, 'latest-linux.yml'), join(dir, 'latest.yml')]);
+    for (const name of ['latest.yml', 'latest-linux.yml', 'latest-mac.yml', 'siteorigin-builder-1.0.0-mac-x64.zip'])
+      await writeFile(join(dir, name), 'x: 1');
+    expect(await findMetadataFiles(dir, 'latest')).toEqual([
+      join(dir, 'latest-mac.yml'),
+      join(dir, 'latest-linux.yml'),
+      join(dir, 'latest.yml')
+    ]);
   });
 
   it('matches the channel exactly', async () => {
@@ -242,7 +273,10 @@ describe('verifyAllFiles', () => {
       macYml,
       'version: 1.0.0\nfiles:\n  - url: mac-x64.zip\n    sha512: aaa\n    size: 100\n  - url: mac-arm64.zip\n    sha512: bbb\n    size: 200\npath: mac-x64.zip\nsha512: aaa\nreleaseDate: 2026-01-01\n'
     );
-    await writeFile(linuxYml, 'version: 1.0.0\nfiles:\n  - url: linux.AppImage\n    sha512: ccc\n    size: 300\npath: linux.AppImage\nsha512: ccc\nreleaseDate: 2026-01-01\n');
+    await writeFile(
+      linuxYml,
+      'version: 1.0.0\nfiles:\n  - url: linux.AppImage\n    sha512: ccc\n    size: 300\npath: linux.AppImage\nsha512: ccc\nreleaseDate: 2026-01-01\n'
+    );
     const fetch = vi.fn().mockImplementation(async (url: string) => {
       if (url.endsWith('mac-x64.zip')) return headResponse({});
       if (url.endsWith('mac-arm64.zip')) return headResponse({ status: 404 });
@@ -251,7 +285,13 @@ describe('verifyAllFiles', () => {
     });
     const log = vi.fn();
 
-    const failures = await verifyAllFiles({ metadataFiles: [macYml, linuxYml], publishUrl, fetch, sleep: vi.fn().mockResolvedValue(undefined), log });
+    const failures = await verifyAllFiles({
+      metadataFiles: [macYml, linuxYml],
+      publishUrl,
+      fetch,
+      sleep: vi.fn().mockResolvedValue(undefined),
+      log
+    });
 
     expect(failures).toHaveLength(2);
     expect(failures[0]).toEqual({ filePath: macYml, message: expect.stringContaining('404') });
@@ -272,7 +312,10 @@ describe('verifyAllFiles', () => {
   it('reports an entry with no url or a size that is not finite as invalid', async () => {
     const dir = await tempDir();
     const yml = join(dir, 'latest-mac.yml');
-    await writeFile(yml, 'version: 1.0.0\nfiles:\n  - url: mac.zip\n    sha512: aaa\n    size: .nan\n  - sha512: bbb\n    size: 10\npath: mac.zip\nsha512: aaa\n');
+    await writeFile(
+      yml,
+      'version: 1.0.0\nfiles:\n  - url: mac.zip\n    sha512: aaa\n    size: .nan\n  - sha512: bbb\n    size: 10\npath: mac.zip\nsha512: aaa\n'
+    );
     const fetch = vi.fn();
     const failures = await verifyAllFiles({ metadataFiles: [yml], publishUrl, fetch, sleep: vi.fn(), log: () => {} });
     expect(failures).toHaveLength(2);
@@ -338,19 +381,38 @@ describe('verifyRelease', () => {
 
   it('passes when the listed zip and the unlisted DMG are both served at full size, checking each once', async () => {
     const fetch = served({ 'siteorigin-builder-1.0.0-mac-x64.zip': 100, 'siteorigin-builder-1.0.0-mac-x64.dmg': 300 });
-    expect(await verifyRelease({ releaseDir: await macRelease(), prefix: 'latest', publishUrl, fetch, sleep: async () => {}, log: () => {} })).toEqual([]);
-    expect(fetch.mock.calls.map((c) => basename(String(c[0]))).sort()).toEqual(['siteorigin-builder-1.0.0-mac-x64.dmg', 'siteorigin-builder-1.0.0-mac-x64.zip']);
+    expect(
+      await verifyRelease({ releaseDir: await macRelease(), prefix: 'latest', publishUrl, fetch, sleep: async () => {}, log: () => {} })
+    ).toEqual([]);
+    expect(fetch.mock.calls.map((c) => basename(String(c[0]))).sort()).toEqual([
+      'siteorigin-builder-1.0.0-mac-x64.dmg',
+      'siteorigin-builder-1.0.0-mac-x64.zip'
+    ]);
   });
 
   it('fails when a DMG the feed does not list is missing from the download domain', async () => {
     const fetch = served({ 'siteorigin-builder-1.0.0-mac-x64.zip': 100 });
-    const failures = await verifyRelease({ releaseDir: await macRelease(), prefix: 'latest', publishUrl, fetch, sleep: async () => {}, log: () => {} });
+    const failures = await verifyRelease({
+      releaseDir: await macRelease(),
+      prefix: 'latest',
+      publishUrl,
+      fetch,
+      sleep: async () => {},
+      log: () => {}
+    });
     expect(failures.map((f) => f.message)).toEqual([`expected HTTP 200 for ${publishUrl}siteorigin-builder-1.0.0-mac-x64.dmg, got 404`]);
   });
 
   it('fails when the DMG is served truncated', async () => {
     const fetch = served({ 'siteorigin-builder-1.0.0-mac-x64.zip': 100, 'siteorigin-builder-1.0.0-mac-x64.dmg': 299 });
-    const failures = await verifyRelease({ releaseDir: await macRelease(), prefix: 'latest', publishUrl, fetch, sleep: async () => {}, log: () => {} });
+    const failures = await verifyRelease({
+      releaseDir: await macRelease(),
+      prefix: 'latest',
+      publishUrl,
+      fetch,
+      sleep: async () => {},
+      log: () => {}
+    });
     expect(failures.map((f) => f.message)).toEqual([expect.stringContaining('Content-Length mismatch')]);
   });
 
@@ -479,12 +541,18 @@ describe('compareMetadata', () => {
 
   it('finds a version, path or sha512 mismatch', () => {
     expect(compareMetadata(local, { ...structuredClone(local), version: '2.0.0' })).toBe('version mismatch: local=1.0.0, remote=2.0.0');
-    expect(compareMetadata(local, { ...structuredClone(local), path: 'other.zip' })).toBe('path mismatch: local=mac-x64.zip, remote=other.zip');
-    expect(compareMetadata(local, { ...structuredClone(local), sha512: 'xxx' })).toBe('sha512 mismatch for primary artifact (path=mac-x64.zip)');
+    expect(compareMetadata(local, { ...structuredClone(local), path: 'other.zip' })).toBe(
+      'path mismatch: local=mac-x64.zip, remote=other.zip'
+    );
+    expect(compareMetadata(local, { ...structuredClone(local), sha512: 'xxx' })).toBe(
+      'sha512 mismatch for primary artifact (path=mac-x64.zip)'
+    );
   });
 
   it('finds a files list of a different length, or one that is not a list', () => {
-    expect(compareMetadata(local, { ...structuredClone(local), files: [local.files[0]] })).toBe('files[] length mismatch: local=2, remote=1');
+    expect(compareMetadata(local, { ...structuredClone(local), files: [local.files[0]] })).toBe(
+      'files[] length mismatch: local=2, remote=1'
+    );
     expect(compareMetadata(local, { ...structuredClone(local), files: 'not-an-array' })).toBe('remote files[] is not an array');
   });
 
@@ -508,8 +576,12 @@ describe('compareMetadata', () => {
   });
 
   it('finds a file entry that is null or not an object', () => {
-    expect(compareMetadata(local, { ...structuredClone(local), files: [local.files[0], null] })).toBe('files[1]: remote entry is not an object');
-    expect(compareMetadata(local, { ...structuredClone(local), files: ['not-an-object', local.files[1]] })).toBe('files[0]: remote entry is not an object');
+    expect(compareMetadata(local, { ...structuredClone(local), files: [local.files[0], null] })).toBe(
+      'files[1]: remote entry is not an object'
+    );
+    expect(compareMetadata(local, { ...structuredClone(local), files: ['not-an-object', local.files[1]] })).toBe(
+      'files[0]: remote entry is not an object'
+    );
   });
 });
 
@@ -521,7 +593,10 @@ describe('verifyMetadataOnce', () => {
     await writeFile(join(dir, 'latest-mac.yml'), MAC_METADATA);
     const fetch = vi.fn().mockResolvedValue(bodyResponse({ body: MAC_METADATA }));
     expect(await verifyMetadataOnce('latest-mac.yml', publishUrl, dir, fetch)).toEqual({ ok: true });
-    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/downloads\.siteorigin\.com\/releases\/latest-mac\.yml\?t=\d+$/), expect.anything());
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/^https:\/\/downloads\.siteorigin\.com\/releases\/latest-mac\.yml\?t=\d+$/),
+      expect.anything()
+    );
   });
 
   it('fails permanently when the local file is missing', async () => {
@@ -537,14 +612,23 @@ describe('verifyMetadataOnce', () => {
     await writeFile(join(dir, 'latest-mac.yml'), MAC_METADATA);
     const fetch = vi.fn().mockResolvedValue(bodyResponse({ body: MAC_METADATA.replace('version: 1.0.0', 'version: 2.0.0') }));
     const result = await verifyMetadataOnce('latest-mac.yml', publishUrl, dir, fetch);
-    expect(result).toMatchObject({ ok: false, transient: false, error: expect.stringContaining('content mismatch for https://downloads.siteorigin.com/releases/latest-mac.yml: version mismatch') });
+    expect(result).toMatchObject({
+      ok: false,
+      transient: false,
+      error: expect.stringContaining('content mismatch for https://downloads.siteorigin.com/releases/latest-mac.yml: version mismatch')
+    });
   });
 
   it('fails transiently on a non-200 or a network error', async () => {
     const dir = await tempDir();
     await writeFile(join(dir, 'latest-mac.yml'), MAC_METADATA);
-    expect(await verifyMetadataOnce('latest-mac.yml', publishUrl, dir, vi.fn().mockResolvedValue(bodyResponse({ status: 503 })))).toMatchObject({ ok: false, transient: true });
-    expect(await verifyMetadataOnce('latest-mac.yml', publishUrl, dir, vi.fn().mockRejectedValue(new Error('ECONNRESET')))).toMatchObject({ ok: false, transient: true });
+    expect(
+      await verifyMetadataOnce('latest-mac.yml', publishUrl, dir, vi.fn().mockResolvedValue(bodyResponse({ status: 503 })))
+    ).toMatchObject({ ok: false, transient: true });
+    expect(await verifyMetadataOnce('latest-mac.yml', publishUrl, dir, vi.fn().mockRejectedValue(new Error('ECONNRESET')))).toMatchObject({
+      ok: false,
+      transient: true
+    });
   });
 
   it('fails permanently on a served file that is not YAML', async () => {
@@ -568,7 +652,9 @@ describe('verifyMetadataWithRetries', () => {
     const fetch = vi.fn().mockResolvedValue(bodyResponse({ body: MAC_METADATA }));
     const sleep = vi.fn().mockResolvedValue(undefined);
     const log = vi.fn();
-    expect(await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await releaseDir(), fetch, sleep, log })).toBeNull();
+    expect(
+      await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await releaseDir(), fetch, sleep, log })
+    ).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith('[verify-metadata] https://x.example/r/latest-mac.yml verified (attempt 1)');
@@ -581,7 +667,16 @@ describe('verifyMetadataWithRetries', () => {
       .mockResolvedValueOnce(bodyResponse({ status: 404 }))
       .mockResolvedValueOnce(bodyResponse({ body: MAC_METADATA }));
     const sleep = vi.fn().mockResolvedValue(undefined);
-    expect(await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await releaseDir(), fetch, sleep, log: vi.fn() })).toBeNull();
+    expect(
+      await verifyMetadataWithRetries({
+        filename: 'latest-mac.yml',
+        publishUrl,
+        releaseDir: await releaseDir(),
+        fetch,
+        sleep,
+        log: vi.fn()
+      })
+    ).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(sleep.mock.calls).toEqual([[5000], [10000]]);
   });
@@ -589,31 +684,69 @@ describe('verifyMetadataWithRetries', () => {
   it('returns the last error once every attempt has failed', async () => {
     const fetch = vi.fn().mockResolvedValue(bodyResponse({ status: 404 }));
     const sleep = vi.fn().mockResolvedValue(undefined);
-    expect(await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await releaseDir(), fetch, sleep, log: vi.fn() })).toContain('404');
+    expect(
+      await verifyMetadataWithRetries({
+        filename: 'latest-mac.yml',
+        publishUrl,
+        releaseDir: await releaseDir(),
+        fetch,
+        sleep,
+        log: vi.fn()
+      })
+    ).toContain('404');
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(sleep).toHaveBeenCalledTimes(2);
   });
 
   it('retries a network error', async () => {
-    const fetch = vi.fn().mockRejectedValueOnce(new Error('ECONNRESET')).mockResolvedValueOnce(bodyResponse({ body: MAC_METADATA }));
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('ECONNRESET'))
+      .mockResolvedValueOnce(bodyResponse({ body: MAC_METADATA }));
     const sleep = vi.fn().mockResolvedValue(undefined);
-    expect(await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await releaseDir(), fetch, sleep, log: vi.fn() })).toBeNull();
+    expect(
+      await verifyMetadataWithRetries({
+        filename: 'latest-mac.yml',
+        publishUrl,
+        releaseDir: await releaseDir(),
+        fetch,
+        sleep,
+        log: vi.fn()
+      })
+    ).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('respects a custom maxAttempts and baseDelayMs', async () => {
     const fetch = vi.fn().mockResolvedValue(bodyResponse({ status: 404 }));
     const sleep = vi.fn().mockResolvedValue(undefined);
-    await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await releaseDir(), fetch, sleep, maxAttempts: 4, baseDelayMs: 100, log: vi.fn() });
+    await verifyMetadataWithRetries({
+      filename: 'latest-mac.yml',
+      publishUrl,
+      releaseDir: await releaseDir(),
+      fetch,
+      sleep,
+      maxAttempts: 4,
+      baseDelayMs: 100,
+      log: vi.fn()
+    });
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(sleep.mock.calls).toEqual([[100], [200], [400]]);
   });
 
   it('refuses a maxAttempts below 1', async () => {
     const fetch = vi.fn();
-    expect(await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await releaseDir(), fetch, sleep: vi.fn(), maxAttempts: 0, log: vi.fn() })).toBe(
-      'maxAttempts must be >= 1, got 0'
-    );
+    expect(
+      await verifyMetadataWithRetries({
+        filename: 'latest-mac.yml',
+        publishUrl,
+        releaseDir: await releaseDir(),
+        fetch,
+        sleep: vi.fn(),
+        maxAttempts: 0,
+        log: vi.fn()
+      })
+    ).toBe('maxAttempts must be >= 1, got 0');
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -621,7 +754,14 @@ describe('verifyMetadataWithRetries', () => {
     const fetch = vi.fn();
     const sleep = vi.fn().mockResolvedValue(undefined);
     const log = vi.fn();
-    const error = await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await tempDir(), fetch, sleep, log });
+    const error = await verifyMetadataWithRetries({
+      filename: 'latest-mac.yml',
+      publishUrl,
+      releaseDir: await tempDir(),
+      fetch,
+      sleep,
+      log
+    });
     expect(error).toContain('failed to read local metadata');
     expect(fetch).not.toHaveBeenCalled();
     expect(sleep).not.toHaveBeenCalled();
@@ -632,7 +772,14 @@ describe('verifyMetadataWithRetries', () => {
     const fetch = vi.fn().mockResolvedValue(bodyResponse({ body: MAC_METADATA.replace('version: 1.0.0', 'version: 2.0.0') }));
     const sleep = vi.fn().mockResolvedValue(undefined);
     const log = vi.fn();
-    const error = await verifyMetadataWithRetries({ filename: 'latest-mac.yml', publishUrl, releaseDir: await releaseDir(), fetch, sleep, log });
+    const error = await verifyMetadataWithRetries({
+      filename: 'latest-mac.yml',
+      publishUrl,
+      releaseDir: await releaseDir(),
+      fetch,
+      sleep,
+      log
+    });
     expect(error).toContain('version mismatch');
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();

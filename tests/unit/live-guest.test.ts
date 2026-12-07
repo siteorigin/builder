@@ -55,7 +55,15 @@ class FakeSocket {
 }
 
 const state = createStarterState('business', 'Acme', false);
-const snapshotAt = (revision: number, extra: Partial<LiveProjectSnapshot> = {}): LiveProjectSnapshot => ({ revision, state: state as never, readOnly: false, aiBusy: false, runtime: { state: 'ready' }, copyEditable: {}, ...extra });
+const snapshotAt = (revision: number, extra: Partial<LiveProjectSnapshot> = {}): LiveProjectSnapshot => ({
+  revision,
+  state: state as never,
+  readOnly: false,
+  aiBusy: false,
+  runtime: { state: 'ready' },
+  copyEditable: {},
+  ...extra
+});
 
 const managers: LiveGuestManager[] = [];
 afterEach(() => {
@@ -73,7 +81,10 @@ function guest(timings: Partial<LiveGuestTimings> = {}) {
   const undone: unknown[] = [];
   const redeemed: Array<{ origin: string; ticket: string }> = [];
   const preview = { started: 0, closed: 0, targets: [] as unknown[] };
-  let redeemAnswer: (ticket: string) => Promise<{ ok: true; cookie: string } | { ok: false; message: string }> = async (ticket) => ({ ok: true, cookie: `so_preview=${ticket}` });
+  let redeemAnswer: (ticket: string) => Promise<{ ok: true; cookie: string } | { ok: false; message: string }> = async (ticket) => ({
+    ok: true,
+    cookie: `so_preview=${ticket}`
+  });
   const manager = new LiveGuestManager(
     {
       emit: (channel: string, payload: unknown) => {
@@ -142,7 +153,17 @@ const until = async (check: () => unknown, what: string) => {
 };
 
 const pending = { type: 'guest:status', status: 'pending', guestId: 'g-1', resumeToken: 'resume-token-0123456789abcd' };
-const admitted = (extra: Record<string, unknown> = {}) => ({ type: 'guest:status', status: 'admitted', guestId: 'g-1', role: 'collaborator', guestExpiresAt: null, sessionExpiresAt: Date.now() + 3_600_000, projectName: 'Acme Bakery', now: Date.now(), ...extra });
+const admitted = (extra: Record<string, unknown> = {}) => ({
+  type: 'guest:status',
+  status: 'admitted',
+  guestId: 'g-1',
+  role: 'collaborator',
+  guestExpiresAt: null,
+  sessionExpiresAt: Date.now() + 3_600_000,
+  projectName: 'Acme Bakery',
+  now: Date.now(),
+  ...extra
+});
 
 /** Join, and be let straight in as `role`, answering the first snapshot with revision 3. */
 async function inRoom(g: ReturnType<typeof guest>, role: GuestRole = 'collaborator') {
@@ -185,11 +206,19 @@ describe('joining', () => {
   it('is let in: the ticket is redeemed on the room’s preview origin, the preview is reachable, and the host’s project arrives', async () => {
     const g = guest();
     const joinId = await inRoom(g);
-    expect(g.redeemed).toEqual([{ origin: expect.stringMatching(/^http:\/\/p-[a-z0-9]+\.relay\.localhost:8787$/), ticket: 'ticket-0123456789abcdef' }]);
+    expect(g.redeemed).toEqual([
+      { origin: expect.stringMatching(/^http:\/\/p-[a-z0-9]+\.relay\.localhost:8787$/), ticket: 'ticket-0123456789abcdef' }
+    ]);
     expect(g.preview.targets).toEqual([{ origin: g.redeemed[0].origin, cookie: 'so_preview=ticket-0123456789abcdef' }]);
     expect(g.access.at(-1)).toEqual({ url: 'http://127.0.0.1:4555', header: 'x-siteorigin-remote-preview', secret: 'local-secret' });
     expect(g.changed.map((c) => [c.joinId, c.snapshot.revision])).toEqual([[joinId, 3]]);
-    expect(g.manager.state).toMatchObject({ phase: 'admitted', role: 'collaborator', projectName: 'Acme Bakery', previewUrl: 'http://127.0.0.1:4555', hostRuntime: 'ready' });
+    expect(g.manager.state).toMatchObject({
+      phase: 'admitted',
+      role: 'collaborator',
+      projectName: 'Acme Bakery',
+      previewUrl: 'http://127.0.0.1:4555',
+      hostRuntime: 'ready'
+    });
     expect(await g.manager.snapshot(joinId)).toMatchObject({ revision: 3 });
     expect(await g.manager.snapshot('another-join')).toBeNull();
   });
@@ -230,8 +259,10 @@ describe('a project too large for one frame, in parts (#3888)', () => {
   const bigAt = (revision: number) => snapshotAt(revision, { copyEditable: { hero: ['é'.repeat(600 * 1024)] } });
   const partsOf = (value: LiveProjectSnapshot & { previewRevision?: number }) => snapshotChunks(value, value.revision)!;
   const asks = (g: ReturnType<typeof guest>) => g.socket().sent.filter((f) => f.type === 'rpc:request' && f.method === 'project.snapshot');
-  const answer = (g: ReturnType<typeof guest>, requestId: unknown, result: unknown) => g.socket().receive({ type: 'rpc:response', requestId, method: 'project.snapshot', ok: true, result });
-  const change = (g: ReturnType<typeof guest>, payload: unknown) => g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload });
+  const answer = (g: ReturnType<typeof guest>, requestId: unknown, result: unknown) =>
+    g.socket().receive({ type: 'rpc:response', requestId, method: 'project.snapshot', ok: true, result });
+  const change = (g: ReturnType<typeof guest>, payload: unknown) =>
+    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload });
 
   it('opens a project the host answers with in parts, and takes a change sent in parts', async () => {
     const g = guest();
@@ -322,7 +353,13 @@ describe('a project too large for one frame, in parts (#3888)', () => {
     answer(g, asks(g)[0].requestId, b);
     // The relay saying the guest is too far behind, in place of a part, answers it too.
     answer(g, asks(g)[1].requestId, a);
-    g.socket().receive({ type: 'rpc:response', requestId: asks(g)[1].requestId, method: 'project.snapshot', ok: false, error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: asks(g)[1].requestId,
+      method: 'project.snapshot',
+      ok: false,
+      error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true }
+    });
     await until(() => asks(g).length === 3, 'the third request');
     // Begun with a later part: refused at once.
     answer(g, asks(g)[2].requestId, b);
@@ -338,7 +375,13 @@ describe('a project too large for one frame, in parts (#3888)', () => {
     // The relay held back the whole answer from a connection too far behind: asked again, as no change may follow.
     change(g, { kind: 'missed' });
     expect(asks(g)).toHaveLength(2);
-    g.socket().receive({ type: 'rpc:response', requestId: asks(g)[1].requestId, method: 'project.snapshot', ok: false, error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: asks(g)[1].requestId,
+      method: 'project.snapshot',
+      ok: false,
+      error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true }
+    });
     await until(() => asks(g).length === 3, 'the project asked for again');
     answer(g, asks(g)[2].requestId, snapshotAt(4));
     await flush();
@@ -405,11 +448,21 @@ describe('editing the host’s project', () => {
   it('sends a collaborator’s edit as the host expects it and gives back what the host made', async () => {
     const g = guest();
     const joinId = await inRoom(g);
-    const batch = { operations: [{ type: 'page.update', pageId: state.site.homePageId, title: 'Welcome' }], expectedRevision: 3, label: 'Rename page' };
+    const batch = {
+      operations: [{ type: 'page.update', pageId: state.site.homePageId, title: 'Welcome' }],
+      expectedRevision: 3,
+      label: 'Rename page'
+    };
     const result = g.manager.apply(joinId, batch);
     const ask = g.socket().last('rpc:request')!;
     expect(ask).toMatchObject({ method: 'project.apply', args: [batch] });
-    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.apply', ok: true, result: { revision: 4, results: [{}] } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: ask.requestId,
+      method: 'project.apply',
+      ok: true,
+      result: { revision: 4, results: [{}] }
+    });
     expect(await result).toEqual({ ok: true, revision: 4, results: [{}] });
   });
 
@@ -429,11 +482,21 @@ describe('editing the host’s project', () => {
     const g = guest();
     const joinId = await inRoom(g, 'copy-editor');
     expect(g.manager.state).toMatchObject({ phase: 'admitted', role: 'copy-editor' });
-    const batch = { operations: [{ type: 'node.setContent', owner: { kind: 'page', id: state.site.homePageId }, nodeId: 'n_title', field: 'text', value: 'Welcome' }] };
+    const batch = {
+      operations: [
+        { type: 'node.setContent', owner: { kind: 'page', id: state.site.homePageId }, nodeId: 'n_title', field: 'text', value: 'Welcome' }
+      ]
+    };
     const result = g.manager.apply(joinId, batch);
     const ask = g.socket().last('rpc:request')!;
     expect(ask).toMatchObject({ method: 'project.apply', args: [batch] });
-    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.apply', ok: true, result: { revision: 4, results: [] } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: ask.requestId,
+      method: 'project.apply',
+      ok: true,
+      result: { revision: 4, results: [] }
+    });
     expect(await result).toEqual({ ok: true, revision: 4, results: [] });
     g.socket().receive(admitted({ role: 'viewer' }));
     const sent = g.socket().sent.length;
@@ -460,7 +523,8 @@ describe('a change of the guest’s the host undid (#2192)', () => {
     const g = guest();
     const joinId = await inRoom(g);
     g.socket().receive({ type: 'rpc:event', event: 'history:undone', payload: { label: '  Rename Home  ' } });
-    for (const payload of [null, {}, { label: 7 }, { label: '   ' }]) g.socket().receive({ type: 'rpc:event', event: 'history:undone', payload });
+    for (const payload of [null, {}, { label: 7 }, { label: '   ' }])
+      g.socket().receive({ type: 'rpc:event', event: 'history:undone', payload });
     g.socket().receive({ type: 'rpc:event', event: 'history:undone', payload: { label: 'x'.repeat(500) } });
     expect(g.undone).toEqual([
       { joinId, label: 'Rename Home' },
@@ -471,7 +535,16 @@ describe('a change of the guest’s the host undid (#2192)', () => {
 
 describe('the host’s AI (#769)', () => {
   const PAGE = { scope: 'page', pageId: 'pg_home', selection: null, viewport: 1280 };
-  const turn = (runId: string, extra: Record<string, unknown> = {}) => ({ runId, request: 'Make it bigger', reply: '', status: 'running', activities: [], question: null, result: null, ...extra });
+  const turn = (runId: string, extra: Record<string, unknown> = {}) => ({
+    runId,
+    request: 'Make it bigger',
+    reply: '',
+    status: 'running',
+    activities: [],
+    question: null,
+    result: null,
+    ...extra
+  });
   const aiEvent = (event: 'ai:access' | 'ai:turn', payload: unknown) => ({ type: 'rpc:event', event, payload });
 
   it('starts with no AI, and asks the host nothing until the host allows it', async () => {
@@ -517,7 +590,8 @@ describe('the host’s AI (#769)', () => {
     expect(await answering).toBe(true);
     // An offered picture goes by its ID alone, whatever else the panel passed; anything else is never sent (#2029).
     const before = g.socket().sent.length;
-    for (const bad of [null, 3, {}, { assetId: '' }, { assetId: 7 }]) expect(await g.manager.aiAnswer(joinId, 'run-1', 'q1', bad)).toBe(false);
+    for (const bad of [null, 3, {}, { assetId: '' }, { assetId: 7 }])
+      expect(await g.manager.aiAnswer(joinId, 'run-1', 'q1', bad)).toBe(false);
     expect(g.socket().sent).toHaveLength(before);
     const picking = g.manager.aiAnswer(joinId, 'run-1', 'q1', { assetId: 'img-2', name: 'Hero', src: 'file:///x' });
     const picked = g.socket().last('rpc:request')!;
@@ -531,7 +605,12 @@ describe('the host’s AI (#769)', () => {
     g.socket().receive({ type: 'rpc:response', requestId: stop.requestId, method: 'ai.stop', ok: true, result: { stopped: true } });
     expect(await stopping).toBe(true);
     // Its end: nothing of it running any more.
-    g.socket().receive(aiEvent('ai:turn', { kind: 'turn', turn: turn('run-1', { status: 'cancelled', result: { status: 'cancelled', summary: 'Stopped.', changes: [] } }) }));
+    g.socket().receive(
+      aiEvent('ai:turn', {
+        kind: 'turn',
+        turn: turn('run-1', { status: 'cancelled', result: { status: 'cancelled', summary: 'Stopped.', changes: [] } })
+      })
+    );
     expect(g.manager.ai(joinId)).toMatchObject({ activeRunId: null, turns: [{ runId: 'run-1', result: { status: 'cancelled' } }] });
     // Anything that is not a turn is never taken for one.
     g.socket().receive(aiEvent('ai:turn', { kind: 'turn', turn: { runId: 'run-2' } }));
@@ -544,16 +623,30 @@ describe('the host’s AI (#769)', () => {
     g.socket().receive(aiEvent('ai:access', { allowed: true, turnsLeft: null }));
     const sending = g.manager.aiSend(joinId, 'Make it bigger', PAGE);
     const ask = g.socket().last('rpc:request')!;
-    g.socket().receive(aiEvent('ai:turn', { kind: 'turn', turn: turn('run-1', { status: 'completed', result: { status: 'completed', summary: 'Done.', changes: [] } }) }));
+    g.socket().receive(
+      aiEvent('ai:turn', {
+        kind: 'turn',
+        turn: turn('run-1', { status: 'completed', result: { status: 'completed', summary: 'Done.', changes: [] } })
+      })
+    );
     g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'ai.send', ok: true, result: { runId: 'run-1' } });
     expect(await sending).toEqual({ ok: true, runId: 'run-1' });
     expect(g.manager.ai(joinId)?.activeRunId).toBeNull();
     // A late word of a request that has ended never opens it again.
     g.socket().receive(aiEvent('ai:turn', { kind: 'turn', turn: turn('run-1') }));
     g.socket().receive(aiEvent('ai:turn', { kind: 'text', runId: 'run-1', at: 0, text: 'late' }));
-    expect(g.manager.ai(joinId)).toMatchObject({ activeRunId: null, turns: [{ runId: 'run-1', reply: '', result: { status: 'completed' } }] });
+    expect(g.manager.ai(joinId)).toMatchObject({
+      activeRunId: null,
+      turns: [{ runId: 'run-1', reply: '', result: { status: 'completed' } }]
+    });
     // And it keeps only its newest requests.
-    for (let i = 2; i < 60; i++) g.socket().receive(aiEvent('ai:turn', { kind: 'turn', turn: turn(`run-${i}`, { status: 'completed', result: { status: 'completed', summary: 'Done.', changes: [] } }) }));
+    for (let i = 2; i < 60; i++)
+      g.socket().receive(
+        aiEvent('ai:turn', {
+          kind: 'turn',
+          turn: turn(`run-${i}`, { status: 'completed', result: { status: 'completed', summary: 'Done.', changes: [] } })
+        })
+      );
     expect(g.manager.ai(joinId)?.turns).toHaveLength(50);
     expect(g.manager.ai(joinId)?.turns.at(-1)?.runId).toBe('run-59');
   });
@@ -565,7 +658,11 @@ describe('the host’s AI (#769)', () => {
     g.socket().receive(aiEvent('ai:turn', { kind: 'turn', turn: turn('run-1') }));
     expect(g.manager.ai(joinId)?.activeRunId).toBe('run-1');
     g.socket().receive(admitted({ role: 'viewer' }));
-    expect(g.manager.ai(joinId)).toMatchObject({ access: { allowed: false }, activeRunId: null, turns: [{ runId: 'run-1', result: { status: 'cancelled' } }] });
+    expect(g.manager.ai(joinId)).toMatchObject({
+      access: { allowed: false },
+      activeRunId: null,
+      turns: [{ runId: 'run-1', result: { status: 'cancelled' } }]
+    });
     expect(await g.manager.aiSend(joinId, 'Hi', PAGE)).toMatchObject({ ok: false });
     await g.manager.leave();
     expect(g.manager.ai(joinId)).toBeNull();
@@ -580,7 +677,12 @@ describe('keeping its place', () => {
     expect(g.manager.state).toMatchObject({ phase: 'admitted', reconnecting: true });
     await until(() => g.sockets.length === 2, 'the reconnect');
     g.sockets[1].open();
-    expect(g.sockets[1].sent[0]).toEqual({ type: 'guest:join', version: 3, displayName: 'Sarah Lee', resumeToken: 'resume-token-0123456789abcd' });
+    expect(g.sockets[1].sent[0]).toEqual({
+      type: 'guest:join',
+      version: 3,
+      displayName: 'Sarah Lee',
+      resumeToken: 'resume-token-0123456789abcd'
+    });
     g.sockets[1].receive(admitted({ previewTicket: 'ticket-after-the-drop-01' }));
     expect(g.manager.state).toMatchObject({ phase: 'admitted', reconnecting: false });
     expect(g.sockets[1].last('rpc:request')).toMatchObject({ method: 'project.snapshot' });
@@ -743,24 +845,68 @@ describe('what the review found (#766)', () => {
     const ask = g.socket().last('rpc:request')!;
     g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.snapshot', ok: true, result: { revision: 4 } });
     expect(await edit).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
-    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(8), state: {} } } });
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'project:changed',
+      payload: { kind: 'snapshot', snapshot: { ...snapshotAt(8), state: {} } }
+    });
     const noHome = { ...state, pages: { ...state.pages, [state.site.homePageId]: null } };
-    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(9), state: noHome } } });
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'project:changed',
+      payload: { kind: 'snapshot', snapshot: { ...snapshotAt(9), state: noHome } }
+    });
     // Nor one that does not say, as lists of property names, what a copy editor may change (#1318).
-    for (const copyEditable of [undefined, ['heading'], { hero: 'heading' }, { hero: [1] }, { hero: ['heading'], card: [null] }]) g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), copyEditable } } });
+    for (const copyEditable of [undefined, ['heading'], { hero: 'heading' }, { hero: [1] }, { hero: ['heading'], card: [null] }])
+      g.socket().receive({
+        type: 'rpc:event',
+        event: 'project:changed',
+        payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), copyEditable } }
+      });
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3]);
-    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: snapshotAt(11, { copyEditable: { hero: ['heading'] } }) } });
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'project:changed',
+      payload: { kind: 'snapshot', snapshot: snapshotAt(11, { copyEditable: { hero: ['heading'] } }) }
+    });
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 11]);
   });
 
   it('shows the host’s Project health findings it can read, and the documents whatever the rest say (#1797)', async () => {
     const g = guest();
     await inRoom(g);
-    const finding = { severity: 'warning', code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n1', site: 'n1|image', entryId: 'e1' };
+    const finding = {
+      severity: 'warning',
+      code: 'IMAGE_UNFILLED',
+      message: 'Home: an empty picture.',
+      owner: { kind: 'page', id: 'pg_home' },
+      nodeId: 'n1',
+      site: 'n1|image',
+      entryId: 'e1'
+    };
     const bare = { severity: 'error', code: 'PAGE_EMPTY', message: 'About is empty.' };
-    const unreadable = [null, 'x', { ...finding, severity: 'fatal' }, { ...finding, code: 4 }, { ...finding, message: 7 }, { ...finding, owner: 'pg_home' }, { ...finding, owner: { kind: 'page' } }, { ...finding, nodeId: 3 }, { ...finding, site: null }, { ...finding, entryId: 9 }];
-    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), diagnostics: [finding, ...unreadable, bare] } } });
-    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(11), diagnostics: { 0: finding } } } });
+    const unreadable = [
+      null,
+      'x',
+      { ...finding, severity: 'fatal' },
+      { ...finding, code: 4 },
+      { ...finding, message: 7 },
+      { ...finding, owner: 'pg_home' },
+      { ...finding, owner: { kind: 'page' } },
+      { ...finding, nodeId: 3 },
+      { ...finding, site: null },
+      { ...finding, entryId: 9 }
+    ];
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'project:changed',
+      payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), diagnostics: [finding, ...unreadable, bare] } }
+    });
+    g.socket().receive({
+      type: 'rpc:event',
+      event: 'project:changed',
+      payload: { kind: 'snapshot', snapshot: { ...snapshotAt(11), diagnostics: { 0: finding } } }
+    });
     await until(() => g.changed.some((c) => c.snapshot.revision === 11), 'the snapshots');
     const at = (revision: number) => g.changed.find((c) => c.snapshot.revision === revision)!.snapshot;
     expect(at(10).diagnostics).toEqual([finding, bare]);
@@ -776,8 +922,19 @@ describe('what the review found (#766)', () => {
     const g = guest();
     await inRoom(g);
     const shipped = { 'foundation.layout.section': 'sha256:abc' };
-    const unreadable: unknown[] = [['sha256:abc'], 'sha256:abc', { 'foundation.layout.section': 7 }, { ...shipped, 'foundation.layout.split': 7 }, null];
-    for (const [i, bad] of [shipped, ...unreadable].entries()) g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(20 + i), shipped: bad } } });
+    const unreadable: unknown[] = [
+      ['sha256:abc'],
+      'sha256:abc',
+      { 'foundation.layout.section': 7 },
+      { ...shipped, 'foundation.layout.split': 7 },
+      null
+    ];
+    for (const [i, bad] of [shipped, ...unreadable].entries())
+      g.socket().receive({
+        type: 'rpc:event',
+        event: 'project:changed',
+        payload: { kind: 'snapshot', snapshot: { ...snapshotAt(20 + i), shipped: bad } }
+      });
     await until(() => g.changed.some((c) => c.snapshot.revision === 20 + unreadable.length), 'the snapshots');
     const at = (revision: number) => g.changed.find((c) => c.snapshot.revision === revision)!.snapshot;
     expect(at(20).shipped).toEqual(shipped);
@@ -803,7 +960,13 @@ describe('what the review found (#766)', () => {
     await joined;
     g.socket().receive(admitted({ previewTicket: 'ticket-0123456789abcdef' }));
     const ask = g.socket().last('rpc:request')!;
-    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.snapshot', ok: true, result: { ...snapshotAt(3), previewRevision: 2 } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: ask.requestId,
+      method: 'project.snapshot',
+      ok: true,
+      result: { ...snapshotAt(3), previewRevision: 2 }
+    });
     await flush();
     expect(g.manager.state).toMatchObject({ previewRevision: 2 });
     // What the editor is given is the snapshot itself.
@@ -825,7 +988,13 @@ describe('what the review found (#766)', () => {
     await joined;
     g.socket().receive(admitted());
     const ask = g.socket().last('rpc:request')!;
-    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.snapshot', ok: false, error: { code: 'UNAVAILABLE', message: 'Not now', recoverable: true } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: ask.requestId,
+      method: 'project.snapshot',
+      ok: false,
+      error: { code: 'UNAVAILABLE', message: 'Not now', recoverable: true }
+    });
     await until(() => g.socket().last('rpc:request')!.requestId !== ask.requestId, 'the second ask');
     const again = g.socket().last('rpc:request')!;
     g.socket().receive({ type: 'rpc:response', requestId: again.requestId, method: 'project.snapshot', ok: true, result: snapshotAt(3) });
@@ -847,7 +1016,13 @@ describe('what the review found (#766)', () => {
     expect(g.changed).toEqual([]);
     const joinId = (g.manager.state as { joinId: string }).joinId;
     const reading = g.manager.snapshot(joinId);
-    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.snapshot', ok: true, result: { ...snapshotAt(4), previewRevision: 4 } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: ask.requestId,
+      method: 'project.snapshot',
+      ok: true,
+      result: { ...snapshotAt(4), previewRevision: 4 }
+    });
     expect(await reading).toMatchObject({ revision: 5 });
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([5]);
     expect(g.manager.state).toMatchObject({ previewRevision: 4 });
@@ -855,7 +1030,13 @@ describe('what the review found (#766)', () => {
     const reloads = g.reloads.length;
     g.manager.snapshot(joinId, true);
     const again = g.socket().last('rpc:request')!;
-    g.socket().receive({ type: 'rpc:response', requestId: again.requestId, method: 'project.snapshot', ok: true, result: { ...snapshotAt(6), previewRevision: 6 } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: again.requestId,
+      method: 'project.snapshot',
+      ok: true,
+      result: { ...snapshotAt(6), previewRevision: 6 }
+    });
     await until(() => g.reloads.length > reloads, 'the reload');
     expect(g.reloads.at(-1)).toEqual({ joinId, revision: 6 });
   });
@@ -869,7 +1050,13 @@ describe('what the review found (#766)', () => {
     await joined;
     g.socket().receive(admitted());
     const ask = g.socket().last('rpc:request')!;
-    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.snapshot', ok: false, error: { code: 'TOO_LARGE', message: 'Too large', recoverable: false } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: ask.requestId,
+      method: 'project.snapshot',
+      ok: false,
+      error: { code: 'TOO_LARGE', message: 'Too large', recoverable: false }
+    });
     await flush();
     expect(g.manager.state).toMatchObject({ tooLarge: true });
     // The host's project shrinks: its next change is pushed, and the guest asks for it whole.
@@ -886,7 +1073,13 @@ describe('what the review found (#766)', () => {
     const joinId = await inRoom(g);
     const fresh = g.manager.snapshot(joinId, true);
     const ask = g.socket().last('rpc:request')!;
-    g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.snapshot', ok: false, error: { code: 'TOO_LARGE', message: 'Too large', recoverable: false } });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: ask.requestId,
+      method: 'project.snapshot',
+      ok: false,
+      error: { code: 'TOO_LARGE', message: 'Too large', recoverable: false }
+    });
     expect(await fresh).toBeNull();
   });
 
@@ -915,7 +1108,12 @@ describe('presence', () => {
     const before = g.socket().sent.length;
     g.manager.presence(joinId, { ...presence, viewportWidth: 800 });
     await new Promise((r) => setTimeout(r, 20));
-    expect(g.socket().sent.slice(before).filter((f) => f.type === 'presence:update')).toHaveLength(0);
+    expect(
+      g
+        .socket()
+        .sent.slice(before)
+        .filter((f) => f.type === 'presence:update')
+    ).toHaveLength(0);
     // Not a presence the relay would take: refused here.
     expect(g.manager.presence(joinId, { ...presence, viewportWidth: 5 })).toBe(false);
   });
@@ -926,7 +1124,12 @@ describe('presence', () => {
     g.socket().receive({ type: 'presence:changed', participant: { kind: 'host' }, presence });
     g.socket().receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g-2' }, presence });
     expect(g.presence.at(-1)).toEqual({ joinId, host: presence, guests: { 'g-2': presence }, activity: {} });
-    g.socket().receive({ type: 'room:roster', participants: [{ guestId: 'g-2', displayName: 'Tom', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 1, connected: true }] });
+    g.socket().receive({
+      type: 'room:roster',
+      participants: [
+        { guestId: 'g-2', displayName: 'Tom', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 1, connected: true }
+      ]
+    });
     expect(g.presence.at(-1)).toEqual({ joinId, host: presence, guests: {}, activity: {} });
     expect(g.manager.state).toMatchObject({ participants: [{ guestId: 'g-2', displayName: 'Tom', role: 'viewer' }] });
   });
@@ -935,14 +1138,36 @@ describe('presence', () => {
 describe('who is where, in color (#768)', () => {
   const presence = { pageId: state.site.homePageId, viewportWidth: 1280, selection: null, previewPath: '/' };
   const target = { owner: { kind: 'page' as const, id: state.site.homePageId }, instancePath: [], nodeId: 'n_title' };
-  const tom = (over: Record<string, unknown> = {}) => ({ guestId: 'g-2', displayName: 'Tom', status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 1, connected: true, ...over });
-  const me = { guestId: 'g-1', displayName: 'Sarah Lee', status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true };
+  const tom = (over: Record<string, unknown> = {}) => ({
+    guestId: 'g-2',
+    displayName: 'Tom',
+    status: 'admitted',
+    role: 'collaborator',
+    guestExpiresAt: null,
+    colorSlot: 1,
+    connected: true,
+    ...over
+  });
+  const me = {
+    guestId: 'g-1',
+    displayName: 'Sarah Lee',
+    status: 'admitted',
+    role: 'collaborator',
+    guestExpiresAt: null,
+    colorSlot: 0,
+    connected: true
+  };
 
   it('lists each participant with its palette place and whether it is connected', async () => {
     const g = guest();
     await inRoom(g);
     g.socket().receive({ type: 'room:roster', participants: [me, tom({ connected: false })] });
-    expect(g.manager.state).toMatchObject({ participants: [{ guestId: 'g-1', colorSlot: 0, connected: true }, { guestId: 'g-2', colorSlot: 1, connected: false }] });
+    expect(g.manager.state).toMatchObject({
+      participants: [
+        { guestId: 'g-1', colorSlot: 0, connected: true },
+        { guestId: 'g-2', colorSlot: 1, connected: false }
+      ]
+    });
   });
 
   it('stops showing a collaborator whose connection dropped', async () => {
@@ -959,13 +1184,24 @@ describe('who is where, in color (#768)', () => {
   it('shows another collaborator’s edit for a while, and none of a viewer, of itself or of one not connected', async () => {
     const g = guest({ activityMs: 40 });
     const joinId = await inRoom(g);
-    g.socket().receive({ type: 'room:roster', participants: [me, tom(), tom({ guestId: 'g-3', displayName: 'Ann', role: 'viewer', colorSlot: 2 }), tom({ guestId: 'g-4', displayName: 'Lee', colorSlot: 3, connected: false })] });
+    g.socket().receive({
+      type: 'room:roster',
+      participants: [
+        me,
+        tom(),
+        tom({ guestId: 'g-3', displayName: 'Ann', role: 'viewer', colorSlot: 2 }),
+        tom({ guestId: 'g-4', displayName: 'Lee', colorSlot: 3, connected: false })
+      ]
+    });
     const shown = g.presence.length;
     for (const guestId of ['g-1', 'g-3', 'g-4', 'g-9']) g.socket().receive({ type: 'activity:edited', guestId, target });
     expect(g.presence.length).toBe(shown);
     g.socket().receive({ type: 'activity:edited', guestId: 'g-2', target: null });
     expect(g.presence.at(-1)).toEqual({ joinId, host: null, guests: {}, activity: { 'g-2': { seq: expect.any(Number), target: null } } });
-    await until(() => Object.keys((g.presence.at(-1) as { activity: object }).activity).length === 0 && g.presence.at(-1), 'the edit’s cue to go');
+    await until(
+      () => Object.keys((g.presence.at(-1) as { activity: object }).activity).length === 0 && g.presence.at(-1),
+      'the edit’s cue to go'
+    );
   });
 
   it('shows a viewer nobody’s edits: none once it is made one, and none that arrive after', async () => {

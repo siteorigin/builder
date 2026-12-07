@@ -62,7 +62,17 @@ async function setTheme(theme) {
 }
 const waitThumbs = async (scope) => {
   await win
-    .waitForFunction((s) => [...document.querySelectorAll(`${s} img`)].filter((i) => { const r = i.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight; }).every((i) => i.complete && i.naturalWidth > 0), scope, { timeout: 30000 })
+    .waitForFunction(
+      (s) =>
+        [...document.querySelectorAll(`${s} img`)]
+          .filter((i) => {
+            const r = i.getBoundingClientRect();
+            return r.height > 0 && r.top < innerHeight;
+          })
+          .every((i) => i.complete && i.naturalWidth > 0),
+      scope,
+      { timeout: 30000 }
+    )
     .catch(() => {});
   await pause(400);
 };
@@ -75,15 +85,24 @@ async function menus(state, scope) {
     const out = [`row text: ${JSON.stringify(row.innerText)}`];
     for (const sel of row.querySelectorAll('select')) {
       const name = sel.labels?.[0]?.innerText || sel.getAttribute('aria-label');
-      out.push(`select "${name}" (aria-label=${JSON.stringify(sel.getAttribute('aria-label'))}, title=${JSON.stringify(sel.title)}) value=${JSON.stringify(sel.value)}`);
+      out.push(
+        `select "${name}" (aria-label=${JSON.stringify(sel.getAttribute('aria-label'))}, title=${JSON.stringify(sel.title)}) value=${JSON.stringify(sel.value)}`
+      );
       for (const node of sel.children) {
         if (node.tagName === 'OPTGROUP') {
           out.push(`  [group] ${node.label}`);
-          for (const o of node.children) out.push(`    ${o.selected ? '*' : ' '} ${JSON.stringify(o.textContent)}${o.title ? ` title=${JSON.stringify(o.title)}` : ''}`);
-        } else out.push(`  ${node.selected ? '*' : ' '} ${JSON.stringify(node.textContent)}${node.title ? ` title=${JSON.stringify(node.title)}` : ''}`);
+          for (const o of node.children)
+            out.push(`    ${o.selected ? '*' : ' '} ${JSON.stringify(o.textContent)}${o.title ? ` title=${JSON.stringify(o.title)}` : ''}`);
+        } else
+          out.push(
+            `  ${node.selected ? '*' : ' '} ${JSON.stringify(node.textContent)}${node.title ? ` title=${JSON.stringify(node.title)}` : ''}`
+          );
       }
     }
-    for (const b of row.querySelectorAll('button')) out.push(`button ${JSON.stringify(b.innerText)} aria-label=${JSON.stringify(b.getAttribute('aria-label'))} title=${JSON.stringify(b.title)}`);
+    for (const b of row.querySelectorAll('button'))
+      out.push(
+        `button ${JSON.stringify(b.innerText)} aria-label=${JSON.stringify(b.getAttribute('aria-label'))} title=${JSON.stringify(b.title)}`
+      );
     const status = root.querySelector('[role="status"]');
     if (status) out.push(`status: ${JSON.stringify(status.innerText)}`);
     return out.join('\n');
@@ -96,10 +115,16 @@ async function shot(state, target, check, { themes = THEMES, scope } = {}) {
     await setTheme(theme);
     await win.mouse.move(700, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
-      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`);
+      throw new Error(
+        `state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`
+      );
     }
     const path = join(OUT, `order-${state}--${theme}.png`);
     await win.locator(target).first().screenshot({ path });
@@ -111,7 +136,10 @@ async function shot(state, target, check, { themes = THEMES, scope } = {}) {
 }
 
 // ---- The Business starter, then the fixtures through the real import seam ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1200);
@@ -163,11 +191,16 @@ await pause(500);
 const snap = await win.evaluate(() => window.builder.project.snapshot());
 let galleryImage;
 for (const p of Object.values(snap.state.pages))
-  for (const n of Object.values(p.nodes)) if (!galleryImage && n.kind === 'instance' && snap.state.components[n.definitionId]?.componentId === 'media.gallery') galleryImage = n.props.images[0].image.assetId;
+  for (const n of Object.values(p.nodes))
+    if (!galleryImage && n.kind === 'instance' && snap.state.components[n.definitionId]?.componentId === 'media.gallery')
+      galleryImage = n.props.images[0].image.assetId;
 if (!galleryImage) throw new Error('the starter has no gallery to open the picker on');
 await win.locator(`[data-asset="${galleryImage}"]`).click();
 await win.locator('.asset-detail').waitFor();
-await win.locator('.asset-use', { hasText: /gallery/i }).first().click();
+await win
+  .locator('.asset-use', { hasText: /gallery/i })
+  .first()
+  .click();
 await win.locator('.insp-pick-open').first().click();
 const picker = '.insp-pick-many';
 await win.locator(picker).waitFor({ timeout: 10000 });
@@ -188,10 +221,16 @@ await pause(300);
 await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
 const card = win.locator('#dock-panel-inspect .insp-image').first();
 await card.waitFor({ timeout: 30000 });
-await card.getByRole('button', { name: /^(Change|Choose)/ }).first().click();
+await card
+  .getByRole('button', { name: /^(Change|Choose)/ })
+  .first()
+  .click();
 const pop = '.insp-image-pop';
 await win.locator(pop).first().waitFor({ timeout: 10000 });
-await win.locator(pop).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await win
+  .locator(pop)
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'start' }));
 await pause(600);
 await waitThumbs(pop);
 await shot('browser-rest', 'aside.dock', `${pop} .asset-order`, { scope: pop });

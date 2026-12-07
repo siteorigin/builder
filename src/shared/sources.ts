@@ -4,7 +4,16 @@
  * never hold a credential: a credential is named (`{ "$secret": "team-read" }`) and its value is kept in the user's
  * own `source-secrets.json`, outside the project (see main/sources/secrets.ts).
  */
-import { MAX_LIST_FIELD_CELLS, type ProjectState, type SourceConfig, type SourceDoc, type SourceListMapping, type SourceMapping, type SourcePagination, type SourceRemoval } from './types';
+import {
+  MAX_LIST_FIELD_CELLS,
+  type ProjectState,
+  type SourceConfig,
+  type SourceDoc,
+  type SourceListMapping,
+  type SourceMapping,
+  type SourcePagination,
+  type SourceRemoval
+} from './types';
 import type { SourceDroppedLinks } from './api';
 import { isCollectionId, isTermId } from './collections';
 import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
@@ -37,7 +46,8 @@ function quotedTitle(t: string): string {
 export function droppedLinksText(d: SourceDroppedLinks): string {
   const one = d.count === 1;
   const links = one ? 'a link' : `${d.count} links`;
-  if (!d.records) return `The converter read ${links} with no address an entry can keep, so any entry given ${one ? 'it keeps only its' : 'them keeps only their'} words. Change ${one ? 'it' : 'them'} at the source or in the converter if ${one ? 'it' : 'they'} should go somewhere.`;
+  if (!d.records)
+    return `The converter read ${links} with no address an entry can keep, so any entry given ${one ? 'it keeps only its' : 'them keeps only their'} words. Change ${one ? 'it' : 'them'} at the source or in the converter if ${one ? 'it' : 'they'} should go somewhere.`;
   const titles = d.titles.map(quotedTitle);
   const more = d.records - titles.length;
   const names = !titles.length ? [d.records === 1 ? 'a record' : `${d.records} records`] : more > 0 ? [...titles, `${more} more`] : titles;
@@ -50,7 +60,8 @@ export const isAdapterId = (id: unknown): id is string => typeof id === 'string'
 
 /** A secret's name, and a credential slot's: a letter, then letters, numbers, hyphens and underscores. */
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-export const isSecretName = (name: unknown): name is string => typeof name === 'string' && NAME_RE.test(name) && !(name in Object.prototype);
+export const isSecretName = (name: unknown): name is string =>
+  typeof name === 'string' && NAME_RE.test(name) && !(name in Object.prototype);
 
 /**
  * The environment variable a secret is read from where the project's sources sync outside the app (`npm run sync`),
@@ -60,7 +71,9 @@ export const secretEnvName = (name: string) => name.toUpperCase().replace(/-/g, 
 
 /** A setting that names a secret instead of holding its value: exactly `{ "$secret": "<name>" }`. */
 export function isSecretRef(v: unknown): v is { $secret: string } {
-  return !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && isSecretName((v as { $secret?: unknown }).$secret);
+  return (
+    !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && isSecretName((v as { $secret?: unknown }).$secret)
+  );
 }
 
 /** Every string a source's settings send that may name a secret with `${secret:NAME}`: header, query, body and variable values. */
@@ -152,14 +165,34 @@ export interface AdapterSpec {
 }
 
 export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.freeze({
-  rest: { label: 'REST / JSON API', keys: ['url', 'method', 'headers', 'query', 'body', 'itemsPath', 'pagination'], required: ['url'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
-  graphql: { label: 'GraphQL API', keys: ['url', 'headers', 'graphql', 'variables', 'operationName', 'itemsPath', 'pagination'], required: ['url', 'graphql'], credentials: {}, defaults: { externalId: 'id', title: 'title', slug: 'slug' } },
+  rest: {
+    label: 'REST / JSON API',
+    keys: ['url', 'method', 'headers', 'query', 'body', 'itemsPath', 'pagination'],
+    required: ['url'],
+    credentials: {},
+    defaults: { externalId: 'id', title: 'title', slug: 'slug' }
+  },
+  graphql: {
+    label: 'GraphQL API',
+    keys: ['url', 'headers', 'graphql', 'variables', 'operationName', 'itemsPath', 'pagination'],
+    required: ['url', 'graphql'],
+    credentials: {},
+    defaults: { externalId: 'id', title: 'title', slug: 'slug' }
+  },
   contentful: {
     label: 'Contentful',
     keys: ['spaceId', 'environment', 'contentType'],
     required: ['spaceId', 'contentType'],
     credentials: { token: 'required' },
-    defaults: { externalId: 'sys.id', title: 'fields.title', slug: 'fields.slug', publishedAt: 'sys.createdAt', updatedAt: 'sys.updatedAt', body: 'fields.body', bodyFormat: 'contentful' }
+    defaults: {
+      externalId: 'sys.id',
+      title: 'fields.title',
+      slug: 'fields.slug',
+      publishedAt: 'sys.createdAt',
+      updatedAt: 'sys.updatedAt',
+      body: 'fields.body',
+      bodyFormat: 'contentful'
+    }
   },
   sanity: {
     label: 'Sanity',
@@ -169,13 +202,32 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
     defaults: { externalId: '_id', title: 'title', slug: 'slug.current', publishedAt: '_createdAt', updatedAt: '_updatedAt' }
   },
   // Strapi 5's documentId is a record's own across its versions; Strapi 4 has only its number. Each is read as `$key`.
-  strapi: { label: 'Strapi', keys: ['url', 'resource'], required: ['url', 'resource'], credentials: { token: 'optional' }, defaults: { externalId: '$key', title: 'title', slug: 'slug', publishedAt: 'publishedAt', updatedAt: 'updatedAt' } },
+  strapi: {
+    label: 'Strapi',
+    keys: ['url', 'resource'],
+    required: ['url', 'resource'],
+    credentials: { token: 'optional' },
+    defaults: { externalId: '$key', title: 'title', slug: 'slug', publishedAt: 'publishedAt', updatedAt: 'updatedAt' }
+  },
   wordpress: {
     label: 'WordPress',
     keys: ['url', 'resource'],
     required: ['url'],
     credentials: {},
-    defaults: { externalId: 'id', title: 'title', slug: 'slug', publishedAt: 'date', updatedAt: 'modified', draft: 'draft', excerpt: 'excerpt', author: 'author', featuredImageUrl: 'featuredImage.url', featuredImageAlt: 'featuredImage.alt', body: 'content', bodyFormat: 'html' }
+    defaults: {
+      externalId: 'id',
+      title: 'title',
+      slug: 'slug',
+      publishedAt: 'date',
+      updatedAt: 'modified',
+      draft: 'draft',
+      excerpt: 'excerpt',
+      author: 'author',
+      featuredImageUrl: 'featuredImage.url',
+      featuredImageAlt: 'featuredImage.alt',
+      body: 'content',
+      bodyFormat: 'html'
+    }
   }
 });
 
@@ -189,7 +241,26 @@ export function effectiveMapping(adapter: string, mapping: SourceMapping | undef
 export const isBuiltInAdapter = (adapter: unknown): boolean => typeof adapter === 'string' && Object.hasOwn(SOURCE_ADAPTERS, adapter);
 
 /** The words in a header, query or JSON name that carry a credential, whose value must name a secret instead of holding one. */
-const SENSITIVE_WORDS = new Set(['key', 'apikey', 'token', 'secret', 'password', 'passwd', 'pass', 'pwd', 'auth', 'authorization', 'session', 'cookie', 'signature', 'sig', 'credential', 'credentials', 'bearer', 'jwt']);
+const SENSITIVE_WORDS = new Set([
+  'key',
+  'apikey',
+  'token',
+  'secret',
+  'password',
+  'passwd',
+  'pass',
+  'pwd',
+  'auth',
+  'authorization',
+  'session',
+  'cookie',
+  'signature',
+  'sig',
+  'credential',
+  'credentials',
+  'bearer',
+  'jwt'
+]);
 
 /** Whether a name carries a credential, by its words: `X-API-Key`, `access_token`, `apiKey`, but never `keyword`. */
 export function isSensitiveName(name: string): boolean {
@@ -205,9 +276,35 @@ const SENSITIVE_NAME = { test: isSensitiveName };
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
 const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
-const MAPPING_KEYS = new Set(['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImageUrl', 'featuredImageAlt', 'body', 'bodyFormat', 'seoTitle', 'description', 'canonical', 'noindex', 'values', 'terms']);
+const MAPPING_KEYS = new Set([
+  'externalId',
+  'title',
+  'slug',
+  'publishedAt',
+  'updatedAt',
+  'draft',
+  'author',
+  'excerpt',
+  'featuredImageUrl',
+  'featuredImageAlt',
+  'body',
+  'bodyFormat',
+  'seoTitle',
+  'description',
+  'canonical',
+  'noindex',
+  'values',
+  'terms'
+]);
 /** What a source's text can be written in, as a mapping names it. */
-export const BODY_FORMATS: ReadonlyArray<NonNullable<SourceMapping['bodyFormat']>> = ['text', 'html', 'markdown', 'contentful', 'portabletext', 'strapi-blocks'];
+export const BODY_FORMATS: ReadonlyArray<NonNullable<SourceMapping['bodyFormat']>> = [
+  'text',
+  'html',
+  'markdown',
+  'contentful',
+  'portabletext',
+  'strapi-blocks'
+];
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -224,7 +321,8 @@ export function sourceUrlProblem(url: unknown): string | null {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'its address is not a web address.';
   if (u.username || u.password) return 'its address signs in: name a secret in a header instead.';
   if (u.hash) return 'its address has a # part, which a server never reads.';
-  for (const [k] of u.searchParams) if (SENSITIVE_NAME.test(k)) return `its address carries a credential (${k.slice(0, 40)}): name a secret in its query values instead.`;
+  for (const [k] of u.searchParams)
+    if (SENSITIVE_NAME.test(k)) return `its address carries a credential (${k.slice(0, 40)}): name a secret in its query values instead.`;
   return null;
 }
 
@@ -235,7 +333,8 @@ export function sourceUrlProblem(url: unknown): string | null {
  * to write a scheme word: an API key header such as X-API-Key takes the bare key.
  */
 function sentValueProblem(name: string, value: unknown, header: boolean): string | null {
-  if (typeof value !== 'string' || value.length > 4000 || /[\r\n\0]/.test(value)) return `the value of ${name.slice(0, 40)} is not one line of text.`;
+  if (typeof value !== 'string' || value.length > 4000 || /[\r\n\0]/.test(value))
+    return `the value of ${name.slice(0, 40)} is not one line of text.`;
   const template = secretTemplateProblem(value);
   if (template) return template;
   // A header's name is read in any case, so `X-aPi-kEy` is the API key header its lowercase spelling is.
@@ -271,15 +370,19 @@ function sentJsonProblem(v: unknown, depth = 0, under: string | null = null): st
   // A value under a name that carries a credential, at any depth and in a list too, names a secret: never a number
   // or text of its own.
   if (under === null || v === null || typeof v === 'boolean') return null;
-  return typeof v === 'string' ? sentValueProblem(under, v, false) : `${under.slice(0, 40)} carries a credential, so its value must name a secret: "\${secret:NAME}". Keep the value itself as a secret.`;
+  return typeof v === 'string'
+    ? sentValueProblem(under, v, false)
+    : `${under.slice(0, 40)} carries a credential, so its value must name a secret: "\${secret:NAME}". Keep the value itself as a secret.`;
 }
 
 function sentMapProblem(v: unknown, what: string, header: boolean): string | null {
   if (v === undefined) return null;
   if (!isPlain(v) || Object.keys(v).length > 30) return `its ${what} are damaged or too many.`;
   for (const [k, x] of Object.entries(v)) {
-    if (header ? !HEADER_NAME.test(k) : !k || k.length > 100) return `one of its ${what} has a name a ${header ? 'header' : 'query parameter'} cannot have.`;
-    if (header && /^(host|content-length|transfer-encoding|connection)$/i.test(k)) return `its ${what} set ${k}, which the app sets itself.`;
+    if (header ? !HEADER_NAME.test(k) : !k || k.length > 100)
+      return `one of its ${what} has a name a ${header ? 'header' : 'query parameter'} cannot have.`;
+    if (header && /^(host|content-length|transfer-encoding|connection)$/i.test(k))
+      return `its ${what} set ${k}, which the app sets itself.`;
     const p = sentValueProblem(k, x, header);
     if (p) return p;
   }
@@ -295,7 +398,8 @@ export function graphqlReadProblem(doc: unknown): string | null {
   // Comments and strings say nothing about what it does: read as GraphQL reads them, one after another.
   const bare = graphqlCode(doc);
   if (bare === null) return 'its GraphQL query has a string that never ends.';
-  if (/\b(mutation|subscription)\b/.test(bare)) return 'its GraphQL query changes or watches data. A source only reads, so it may only ask a query.';
+  if (/\b(mutation|subscription)\b/.test(bare))
+    return 'its GraphQL query changes or watches data. A source only reads, so it may only ask a query.';
   if (!/^\s*(\{|query\b|fragment\b)/.test(bare)) return 'its GraphQL query does not start with a query.';
   return null;
 }
@@ -303,7 +407,7 @@ export function graphqlReadProblem(doc: unknown): string | null {
 /** A GraphQL document without its comments and strings (each string left as ""), or null when one never ends. */
 function graphqlCode(doc: string): string | null {
   let out = '';
-  for (let i = 0; i < doc.length; ) {
+  for (let i = 0; i < doc.length;) {
     const c = doc[i];
     if (c === '#') {
       while (i < doc.length && doc[i] !== '\n' && doc[i] !== '\r') i++;
@@ -338,7 +442,7 @@ function graphqlCode(doc: string): string | null {
  */
 function graphqlOperation(code: string, name: string | undefined): { ok: true; text: string } | { ok: false; problem: string } {
   const ops: { name: string | null; text: string }[] = [];
-  for (let i = 0; i < code.length; ) {
+  for (let i = 0; i < code.length;) {
     if (/[\s,]/.test(code[i])) {
       i++;
       continue;
@@ -370,8 +474,16 @@ function graphqlOperation(code: string, name: string | undefined): { ok: true; t
     if (head?.[1] !== 'fragment') ops.push({ name: head?.[2] ?? null, text });
   }
   // A nameless operation must be a document's only one, as a server reads it.
-  if (ops.length > 1 && ops.some((o) => o.name === null)) return { ok: false, problem: 'its GraphQL query has a nameless operation beside others: name each one, and the one that reads the records (operationName).' };
-  if (name === undefined) return ops.length > 1 ? { ok: false, problem: 'its GraphQL query has several operations: name the one that reads the records (operationName).' } : { ok: true, text: ops[0]?.text ?? code };
+  if (ops.length > 1 && ops.some((o) => o.name === null))
+    return {
+      ok: false,
+      problem:
+        'its GraphQL query has a nameless operation beside others: name each one, and the one that reads the records (operationName).'
+    };
+  if (name === undefined)
+    return ops.length > 1
+      ? { ok: false, problem: 'its GraphQL query has several operations: name the one that reads the records (operationName).' }
+      : { ok: true, text: ops[0]?.text ?? code };
   const op = ops.find((o) => o.name === name);
   return op ? { ok: true, text: op.text } : { ok: false, problem: `its GraphQL query has no operation named ${name.slice(0, 40)}.` };
 }
@@ -386,17 +498,28 @@ function paginationProblem(p: unknown): string | null {
     case 'none':
       return keys([]) ? null : 'its pages have a setting no kind of page takes.';
     case 'page':
-      return keys(['param', 'sizeParam', 'size', 'start']) && param(p.param) && (p.sizeParam === undefined || param(p.sizeParam)) && int(p.size, 1, 1000) && (p.start === undefined || int(p.start, 0, 1_000_000))
+      return keys(['param', 'sizeParam', 'size', 'start']) &&
+        param(p.param) &&
+        (p.sizeParam === undefined || param(p.sizeParam)) &&
+        int(p.size, 1, 1000) &&
+        (p.start === undefined || int(p.start, 0, 1_000_000))
         ? null
         : 'its pages by number need the parameter they are asked by and how many each holds (1 to 1000).';
     case 'offset':
-      return keys(['param', 'limitParam', 'limit']) && param(p.param) && (p.limitParam === undefined || param(p.limitParam)) && int(p.limit, 1, 1000)
+      return keys(['param', 'limitParam', 'limit']) &&
+        param(p.param) &&
+        (p.limitParam === undefined || param(p.limitParam)) &&
+        int(p.limit, 1, 1000)
         ? null
         : 'its pages by offset need the parameter they are asked by and how many each holds (1 to 1000).';
     case 'cursor':
-      return keys(['param', 'cursorPath']) && param(p.param) && isPath(p.cursorPath) ? null : 'its pages by cursor need the parameter they are asked by and where each reply gives the next cursor.';
+      return keys(['param', 'cursorPath']) && param(p.param) && isPath(p.cursorPath)
+        ? null
+        : 'its pages by cursor need the parameter they are asked by and where each reply gives the next cursor.';
     case 'nextLink':
-      return keys(['path']) && (p.path === undefined || isPath(p.path)) ? null : 'its pages by link need where each reply gives the next page’s address.';
+      return keys(['path']) && (p.path === undefined || isPath(p.path))
+        ? null
+        : 'its pages by link need where each reply gives the next page’s address.';
     default:
       return 'its pages are not none, page, offset, cursor or nextLink.';
   }
@@ -405,18 +528,24 @@ function paginationProblem(p: unknown): string | null {
 /** What is wrong with a kind of source's own settings, or null. */
 function adapterConfigProblem(adapter: string, config: Record<string, unknown>): string | null {
   const spec = SOURCE_ADAPTERS[adapter];
-  for (const k of Object.keys(config)) if (k !== 'credentials' && !spec.keys.includes(k)) return `its settings have one a ${spec.label} source does not take (${k.slice(0, 40)}).`;
+  for (const k of Object.keys(config))
+    if (k !== 'credentials' && !spec.keys.includes(k))
+      return `its settings have one a ${spec.label} source does not take (${k.slice(0, 40)}).`;
   for (const k of spec.required) if (config[k] === undefined || config[k] === '') return `its settings need ${k}.`;
   const creds = (config.credentials ?? {}) as Record<string, unknown>;
-  for (const slot of Object.keys(creds)) if (!Object.hasOwn(spec.credentials, slot)) return `it names a credential a ${spec.label} source does not sign in with.`;
-  for (const [slot, need] of Object.entries(spec.credentials)) if (need === 'required' && !Object.hasOwn(creds, slot)) return `it needs a secret to sign in with (${slot}).`;
+  for (const slot of Object.keys(creds))
+    if (!Object.hasOwn(spec.credentials, slot)) return `it names a credential a ${spec.label} source does not sign in with.`;
+  for (const [slot, need] of Object.entries(spec.credentials))
+    if (need === 'required' && !Object.hasOwn(creds, slot)) return `it needs a secret to sign in with (${slot}).`;
   if (config.url !== undefined) {
     const p = sourceUrlProblem(config.url);
     if (p) return p;
   }
-  if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST') return 'it is asked with neither GET nor POST. A source only reads.';
+  if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST')
+    return 'it is asked with neither GET nor POST. A source only reads.';
   if (config.body !== undefined) {
-    if (typeof config.body !== 'string' || config.body.length > 20_000 || config.method !== 'POST') return 'what it sends is not text sent with POST.';
+    if (typeof config.body !== 'string' || config.body.length > 20_000 || config.method !== 'POST')
+      return 'what it sends is not text sent with POST.';
     const t = secretTemplateProblem(config.body);
     if (t) return t;
     let sent: unknown = undefined;
@@ -435,14 +564,16 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
   if (pages) return pages;
   if (adapter === 'graphql' && config.pagination !== undefined) {
     const p = config.pagination as SourcePagination;
-    if (p.type !== 'none' && p.type !== 'cursor') return 'its pages are not none or cursor: a GraphQL query is paged by the cursor each reply gives.';
+    if (p.type !== 'none' && p.type !== 'cursor')
+      return 'its pages are not none or cursor: a GraphQL query is paged by the cursor each reply gives.';
     if (p.type === 'cursor' && !GRAPHQL_NAME.test(p.param)) return 'its cursor variable is not a GraphQL name, such as after.';
   }
   if (config.graphql !== undefined) {
     const g = graphqlReadProblem(config.graphql);
     if (g) return g;
   }
-  if (config.operationName !== undefined && (typeof config.operationName !== 'string' || !GRAPHQL_NAME.test(config.operationName))) return 'its GraphQL operation name is not a GraphQL name, such as AllPosts.';
+  if (config.operationName !== undefined && (typeof config.operationName !== 'string' || !GRAPHQL_NAME.test(config.operationName)))
+    return 'its GraphQL operation name is not a GraphQL name, such as AllPosts.';
   if (adapter === 'graphql' && typeof config.graphql === 'string') {
     // The operation the server runs: the one named, else the document's only one. Its comments and strings say nothing.
     const run = graphqlOperation(graphqlCode(config.graphql) ?? '', config.operationName as string | undefined);
@@ -451,10 +582,12 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     // the operation run declares it, whatever another in the document does. Its spaces and commas are nothing
     // (`$ after , : String`).
     const p = config.pagination as SourcePagination | undefined;
-    if (p?.type === 'cursor' && !new RegExp(`\\$[\\s,]*${p.param}(?![_0-9A-Za-z])[\\s,]*:`).test(run.text)) return `its query never declares the cursor variable $${p.param}.`;
+    if (p?.type === 'cursor' && !new RegExp(`\\$[\\s,]*${p.param}(?![_0-9A-Za-z])[\\s,]*:`).test(run.text))
+      return `its query never declares the cursor variable $${p.param}.`;
   }
   if (config.variables !== undefined) {
-    if (!isPlain(config.variables) || JSON.stringify(config.variables).length > 20_000) return 'its GraphQL variables are damaged or too long.';
+    if (!isPlain(config.variables) || JSON.stringify(config.variables).length > 20_000)
+      return 'its GraphQL variables are damaged or too long.';
     for (const v of templatedValues({ variables: config.variables })) {
       const p = secretTemplateProblem(v);
       if (p) return p;
@@ -463,8 +596,10 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     if (p) return p;
   }
   for (const k of ['spaceId', 'environment', 'contentType', 'projectId', 'dataset', 'resource'] as const)
-    if (config[k] !== undefined && (typeof config[k] !== 'string' || !ID_RE.test(config[k] as string))) return `its ${k} is not a name of letters, numbers, dots, hyphens and underscores.`;
-  if (config.groq !== undefined && (typeof config.groq !== 'string' || !config.groq.trim() || config.groq.length > 20_000)) return 'its GROQ query is missing or too long.';
+    if (config[k] !== undefined && (typeof config[k] !== 'string' || !ID_RE.test(config[k] as string)))
+      return `its ${k} is not a name of letters, numbers, dots, hyphens and underscores.`;
+  if (config.groq !== undefined && (typeof config.groq !== 'string' || !config.groq.trim() || config.groq.length > 20_000))
+    return 'its GROQ query is missing or too long.';
   return null;
 }
 
@@ -499,16 +634,21 @@ const LIST_MAPPING_KEYS = new Set(['path', 'rowId', 'fields']);
 
 /** What is wrong with where list field `f`'s rows are read from (SourceListMapping), or null. */
 function listMappingProblem(f: string, m: Record<string, unknown>): string | null {
-  for (const k of Object.keys(m)) if (!LIST_MAPPING_KEYS.has(k)) return `where its ${f} field’s rows are read from names one no list has (${k.slice(0, 40)}).`;
+  for (const k of Object.keys(m))
+    if (!LIST_MAPPING_KEYS.has(k)) return `where its ${f} field’s rows are read from names one no list has (${k.slice(0, 40)}).`;
   if (!isPath(m.path)) return `where its ${f} field’s rows are read from is not a path ("acf.team_members").`;
-  if (m.rowId !== undefined && !isItemPath(m.rowId)) return `where its ${f} field’s rows’ keys are read from is not a path ("id"), or . for the item itself.`;
-  if (!isPlain(m.fields) || !Object.keys(m.fields).length || Object.keys(m.fields).length > MAX_LIST_FIELD_CELLS) return `where its ${f} field’s cells are read from is damaged: name one to ${MAX_LIST_FIELD_CELLS} cells.`;
+  if (m.rowId !== undefined && !isItemPath(m.rowId))
+    return `where its ${f} field’s rows’ keys are read from is not a path ("id"), or . for the item itself.`;
+  if (!isPlain(m.fields) || !Object.keys(m.fields).length || Object.keys(m.fields).length > MAX_LIST_FIELD_CELLS)
+    return `where its ${f} field’s cells are read from is damaged: name one to ${MAX_LIST_FIELD_CELLS} cells.`;
   for (const [cell, path] of Object.entries(m.fields)) {
-    if (!FIELD_NAME.test(cell) || cell in Object.prototype || cell === 'id') return `one of its ${f} field’s cells has a name no cell can have.`;
+    if (!FIELD_NAME.test(cell) || cell in Object.prototype || cell === 'id')
+      return `one of its ${f} field’s cells has a name no cell can have.`;
     if (!isItemPath(path)) return `where its ${f} field’s ${cell} is read from is not a path ("name"), or . for the item itself.`;
   }
   // An item that is its own key is a word or number, which has no cells to read inside it.
-  if (m.rowId === ITEM_PATH && Object.values(m.fields).some((p) => p !== ITEM_PATH)) return `its ${f} field’s rows are keyed by the item itself, so each cell is read at . too.`;
+  if (m.rowId === ITEM_PATH && Object.values(m.fields).some((p) => p !== ITEM_PATH))
+    return `its ${f} field’s rows are keyed by the item itself, so each cell is read at . too.`;
   return null;
 }
 
@@ -522,7 +662,14 @@ export const isListMapping = (v: unknown): v is SourceListMapping => isPlain(v);
  */
 function cleanListMapping(m: Record<string, unknown>): unknown[] {
   const { path, rowId, fields, ...rest } = m;
-  if (typeof path !== 'string' || !isPlain(fields) || Object.values(fields).some((p) => typeof p !== 'string') || (rowId !== undefined && typeof rowId !== 'string') || Object.keys(rest).length) return [m];
+  if (
+    typeof path !== 'string' ||
+    !isPlain(fields) ||
+    Object.values(fields).some((p) => typeof p !== 'string') ||
+    (rowId !== undefined && typeof rowId !== 'string') ||
+    Object.keys(rest).length
+  )
+    return [m];
   const cells = Object.fromEntries(Object.entries(fields as Record<string, string>).flatMap(([c, p]) => (p.trim() ? [[c, p.trim()]] : [])));
   if (!path.trim() || !Object.keys(cells).length) return [];
   return [{ path: path.trim(), ...(typeof rowId === 'string' && rowId.trim() ? { rowId: rowId.trim() } : {}), fields: cells }];
@@ -531,11 +678,22 @@ function cleanListMapping(m: Record<string, unknown>): unknown[] {
 /** A mapping as a source keeps it: only the details it reads, each path trimmed. A list's rows read from nowhere, or with no cell read, are not read. */
 export function cleanMapping(m: SourceMapping): SourceMapping {
   const out: Record<string, unknown> = {};
-  const trimmed = (paths: Record<string, unknown>) => Object.fromEntries(Object.entries(paths ?? {}).flatMap(([f, p]) => (typeof p === 'string' && p.trim() ? [[f, p.trim()]] : [])));
+  const trimmed = (paths: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(paths ?? {}).flatMap(([f, p]) => (typeof p === 'string' && p.trim() ? [[f, p.trim()]] : [])));
   for (const [k, v] of Object.entries(m)) {
     if (k === 'values') {
       // Own keys whatever they are named, so a field called "__proto__" reaches mappingProblem rather than nothing.
-      const paths = Object.fromEntries(Object.entries((v as Record<string, unknown>) ?? {}).flatMap(([f, p]): Array<[string, unknown]> => (typeof p === 'string' ? (p.trim() ? [[f, p.trim()]] : []) : isListMapping(p) ? cleanListMapping(p as unknown as Record<string, unknown>).map((m): [string, unknown] => [f, m]) : [])));
+      const paths = Object.fromEntries(
+        Object.entries((v as Record<string, unknown>) ?? {}).flatMap(([f, p]): Array<[string, unknown]> =>
+          typeof p === 'string'
+            ? p.trim()
+              ? [[f, p.trim()]]
+              : []
+            : isListMapping(p)
+              ? cleanListMapping(p as unknown as Record<string, unknown>).map((m): [string, unknown] => [f, m])
+              : []
+        )
+      );
       if (Object.keys(paths).length) out[k] = paths;
     } else if (k === 'terms') {
       const paths = trimmed(v as Record<string, unknown>);
@@ -554,25 +712,30 @@ export function cleanMapping(m: SourceMapping): SourceMapping {
 export function sourceDocProblem(doc: unknown, folder?: string): string | null {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'it is not a source’s settings.';
   const d = doc as Record<string, unknown>;
-  if (!isSourceId(d.id) || (folder !== undefined && d.id !== folder)) return folder !== undefined ? `its id is not "${folder}", its folder’s name.` : 'its id is not a lowercase name.';
+  if (!isSourceId(d.id) || (folder !== undefined && d.id !== folder))
+    return folder !== undefined ? `its id is not "${folder}", its folder’s name.` : 'its id is not a lowercase name.';
   for (const k of Object.keys(d)) if (!SOURCE_DOC_KEYS.has(k)) return 'it has a setting no source takes.';
   if (typeof d.schemaVersion !== 'number') return 'it has no schema version.';
   if (typeof d.name !== 'string' || !d.name.trim() || d.name.length > MAX_SOURCE_NAME) return 'its name is missing or too long.';
   if (!isAdapterId(d.adapter)) return 'it names no kind of source.';
   if (!isCollectionId(d.collectionId)) return 'it names no collection to sync into.';
-  if (d.removal !== undefined && !SOURCE_REMOVALS.includes(d.removal as SourceRemoval)) return `what happens to an entry the source no longer has is not ${SOURCE_REMOVALS.join(', ')}.`;
+  if (d.removal !== undefined && !SOURCE_REMOVALS.includes(d.removal as SourceRemoval))
+    return `what happens to an entry the source no longer has is not ${SOURCE_REMOVALS.join(', ')}.`;
   const config = d.config;
   if (!config || typeof config !== 'object' || Array.isArray(config)) return 'its settings are damaged.';
   // A kind the app does not read itself (one a later version adds) keeps only its credentials, and fails its sync.
-  if (!isBuiltInAdapter(d.adapter)) for (const k of Object.keys(config)) if (k !== 'credentials') return 'its settings have one no source takes.';
+  if (!isBuiltInAdapter(d.adapter))
+    for (const k of Object.keys(config)) if (k !== 'credentials') return 'its settings have one no source takes.';
   if (d.mapping !== undefined) {
     const p = mappingProblem(d.mapping);
     if (p) return p;
   }
   if (d.converter !== undefined) {
     const c = d.converter as Record<string, unknown>;
-    if (!isPlain(c) || c.file !== CONVERTER_FILE || Object.keys(c).some((k) => k !== 'file' && k !== 'code')) return `its converter is not ${CONVERTER_FILE}.`;
-    if (c.code !== undefined && (typeof c.code !== 'string' || c.code.length > MAX_CONVERTER)) return `its converter is longer than ${MAX_CONVERTER} characters.`;
+    if (!isPlain(c) || c.file !== CONVERTER_FILE || Object.keys(c).some((k) => k !== 'file' && k !== 'code'))
+      return `its converter is not ${CONVERTER_FILE}.`;
+    if (c.code !== undefined && (typeof c.code !== 'string' || c.code.length > MAX_CONVERTER))
+      return `its converter is longer than ${MAX_CONVERTER} characters.`;
     if (d.mapping !== undefined) return 'it has both a converter and a mapping: its records are put in shape by one of them.';
   }
   const creds = (config as { credentials?: unknown }).credentials;
@@ -584,7 +747,8 @@ export function sourceDocProblem(doc: unknown, folder?: string): string | null {
       if (!isSecretName(slot)) return 'one of its credentials has a name a credential cannot have.';
       // The value itself, whatever its shape, is never kept here.
       // Nor is the slot's name quoted: a credential pasted in the wrong place may be the name.
-      if (!isSecretRef(ref)) return 'one of its credentials holds a value instead of naming a secret. Keep the value as a secret, and name it here with { "$secret": "<name>" }.';
+      if (!isSecretRef(ref))
+        return 'one of its credentials holds a value instead of naming a secret. Keep the value as a secret, and name it here with { "$secret": "<name>" }.';
     }
   }
   return isBuiltInAdapter(d.adapter) ? adapterConfigProblem(d.adapter as string, config as Record<string, unknown>) : null;
@@ -619,7 +783,14 @@ export const MIN_SECRET_LENGTH = 4;
 /** A source's settings as one text, whatever order their keys are in: what tells one version of them from another. */
 export function sourceFingerprint(doc: SourceDoc | null | undefined): string {
   const canonical = (v: unknown): string =>
-    Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v ?? null);
+    Array.isArray(v)
+      ? `[${v.map(canonical).join(',')}]`
+      : v && typeof v === 'object'
+        ? `{${Object.keys(v)
+            .sort()
+            .map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`)
+            .join(',')}}`
+        : JSON.stringify(v ?? null);
   return canonical(doc ?? null);
 }
 
@@ -637,7 +808,10 @@ export interface SourceWriteGrant {
 
 /** How a source's records are put in shape, as one piece of text: its converter's code, or its mapping. */
 export const sourceConversionKey = (d: { converter?: unknown; mapping?: unknown }): string =>
-  sourceFingerprint({ converter: typeof d.converter === 'string' ? d.converter : (d.converter as { code?: unknown } | undefined)?.code ?? null, mapping: d.mapping ?? null } as unknown as SourceDoc);
+  sourceFingerprint({
+    converter: typeof d.converter === 'string' ? d.converter : ((d.converter as { code?: unknown } | undefined)?.code ?? null),
+    mapping: d.mapping ?? null
+  } as unknown as SourceDoc);
 
 /**
  * Why a sync failed, in a sentence the collection's note keeps after the toast is gone (#1859), by the failure's code.
@@ -662,13 +836,17 @@ export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
 };
 
 /** The code a failed sync is kept under: its own when SOURCE_SYNC_FAILURES has words for it, else `failed`. */
-export const sourceSyncFailureCode = (code: string | undefined): string => (code && Object.hasOwn(SOURCE_SYNC_FAILURES, code) ? code : 'failed');
+export const sourceSyncFailureCode = (code: string | undefined): string =>
+  code && Object.hasOwn(SOURCE_SYNC_FAILURES, code) ? code : 'failed';
 
 /** The source collection `collectionId` is synced from, or the one saved for it before its first sync. */
 export function sourceOfCollection(state: ProjectState, collectionId: string): SourceDoc | undefined {
   const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const sources = Object.values(state.sources ?? {});
-  return (c?.settings.sourceId ? sources.find((s) => s.id === c.settings.sourceId) : undefined) ?? sources.find((s) => s.collectionId === collectionId);
+  return (
+    (c?.settings.sourceId ? sources.find((s) => s.id === c.settings.sourceId) : undefined) ??
+    sources.find((s) => s.collectionId === collectionId)
+  );
 }
 
 /** A source ID for a new source of collection `collectionId`: the collection's own, numbered past any other source's. */
@@ -696,7 +874,11 @@ export function sourceSendingKey(doc: Pick<SourceDoc, 'adapter' | 'config'> & { 
 
 /** Text from a source's settings as a question shows it: one line, nothing a terminal acts on, cut at a character. */
 function shown(v: unknown, max = 2600): string {
-  const chars = Array.from(String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ').trim());
+  const chars = Array.from(
+    String(v ?? '')
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ')
+      .trim()
+  );
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
 }
 
@@ -746,7 +928,12 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
     case 'strapi':
       return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `api/${c.resource ?? ''}`)) };
     case 'contentful':
-      return { host: 'cdn.contentful.com', where: shown(`cdn.contentful.com, space ${c.spaceId ?? ''}, environment ${c.environment ?? 'master'}, content type ${c.contentType ?? ''}`) };
+      return {
+        host: 'cdn.contentful.com',
+        where: shown(
+          `cdn.contentful.com, space ${c.spaceId ?? ''}, environment ${c.environment ?? 'master'}, content type ${c.contentType ?? ''}`
+        )
+      };
     case 'sanity': {
       const host = `${c.projectId ?? ''}.${c.credentials?.token ? 'api' : 'apicdn'}.sanity.io`;
       return { host: shown(host, 80), where: shown(`${host}, dataset ${c.dataset ?? ''}`) };
@@ -783,9 +970,13 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
  * What changes in what a source sends (#1964), between its saved settings and others, as the author is told: each part
  * of a request that differs, a header or query parameter by its name (its value may name a secret, never hold one).
  */
-export function sourceRequestChanges(before: Pick<SourceDoc, 'adapter' | 'config'> & { converter?: unknown }, after: Pick<SourceDoc, 'adapter' | 'config'> & { converter?: unknown }): string[] {
+export function sourceRequestChanges(
+  before: Pick<SourceDoc, 'adapter' | 'config'> & { converter?: unknown },
+  after: Pick<SourceDoc, 'adapter' | 'config'> & { converter?: unknown }
+): string[] {
   if (before.adapter !== after.adapter) return [`its kind, from ${shown(before.adapter, 40)} to ${shown(after.adapter, 40)}`];
-  const code = (d: { converter?: unknown }) => (typeof d.converter === 'string' ? d.converter : ((d.converter as { code?: unknown } | undefined)?.code ?? null));
+  const code = (d: { converter?: unknown }) =>
+    typeof d.converter === 'string' ? d.converter : ((d.converter as { code?: unknown } | undefined)?.code ?? null);
   const at = (d: typeof before, k: (typeof REQUEST_PARTS)[number][0]) => (k === 'converter' ? code(d) : (d.config ?? {})[k]);
   const out: string[] = [];
   for (const [k, label] of REQUEST_PARTS) {

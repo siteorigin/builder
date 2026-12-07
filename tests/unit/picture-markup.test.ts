@@ -34,7 +34,10 @@ const KITCHEN = sampleAssetId('foundation', 'kitchen');
  * A library picture as the importer records it: copies in its own format at `smaller`, and a WebP and (when `avif`)
  * an AVIF set at those widths and its full width, each copy's format its file's extension.
  */
-function picture(id: string, opts: { mime?: string; width?: number; smaller?: number[]; modern?: Array<'webp' | 'avif'> } = {}): AssetRecord {
+function picture(
+  id: string,
+  opts: { mime?: string; width?: number; smaller?: number[]; modern?: Array<'webp' | 'avif'> } = {}
+): AssetRecord {
   const mime = opts.mime ?? 'image/jpeg';
   const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' }[mime]!;
   const width = opts.width ?? 2000;
@@ -46,7 +49,19 @@ function picture(id: string, opts: { mime?: string; width?: number; smaller?: nu
     if (w < width) variants.push({ width: w, file: `${stem}-${w}w.${ext}` });
     for (const m of ['webp', 'avif'] as const) if (modern.includes(m)) variants.push({ width: w, file: `${stem}-${w}w.${m}` });
   }
-  return { id, name: id, file: `${stem}.${ext}`, mime, bytes: 1000, width, height: width / 2, hash: id, kind: 'image', variants, createdAt: '2026-01-01T00:00:00.000Z' };
+  return {
+    id,
+    name: id,
+    file: `${stem}.${ext}`,
+    mime,
+    bytes: 1000,
+    width,
+    height: width / 2,
+    hash: id,
+    kind: 'image',
+    variants,
+    createdAt: '2026-01-01T00:00:00.000Z'
+  };
 }
 
 /** The Business starter, its hero showing `asset`. */
@@ -67,7 +82,11 @@ function managedHero(s: ProjectState): ProjectState {
   managedFoundation(s, ['hero.split']);
   const hero = homeOf(s).nodes[homeOf(s).rootIds[0]] as InstanceNode;
   const def = s.components[hero.definitionId];
-  expect([def.componentId, def.kind, def.tree?.nodes.media]).toEqual(['hero.split', 'managed', expect.objectContaining({ kind: 'image', image: { $prop: 'image' } })]);
+  expect([def.componentId, def.kind, def.tree?.nodes.media]).toEqual([
+    'hero.split',
+    'managed',
+    expect.objectContaining({ kind: 'image', image: { $prop: 'image' } })
+  ]);
   return s;
 }
 
@@ -77,7 +96,10 @@ async function renderHome(s: ProjectState, file = 'src/routes/+page.svelte'): Pr
   const dir = mkdtempSync(join(resolve('.tmp'), 'picture-'));
   roots.push(dir);
   const paths = join(dir, 'app-paths.js');
-  writeFileSync(paths, 'export const resolve = (p) => "/studio" + p; export const asset = (p) => "/studio/" + p; export const base = "/studio";\n');
+  writeFileSync(
+    paths,
+    'export const resolve = (p) => "/studio" + p; export const asset = (p) => "/studio/" + p; export const base = "/studio";\n'
+  );
   const navigation = join(dir, 'app-navigation.js');
   writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {};\n');
   for (const [path, source] of generateProject(s)) {
@@ -107,7 +129,8 @@ function attrs(tag: string): Record<string, string> {
 describe('a library image’s sets', () => {
   it('offers a JPEG’s own copies to its <img>, and its AVIF and WebP sets, best first, to a <picture>', () => {
     const sets = pictureSets(picture('hero'));
-    const set = (ext: string, widths: number[]) => widths.map((w) => `/assets/hero-1a2b3c4d${w === 2000 && ext === 'jpg' ? '' : `-${w}w`}.${ext} ${w}w`).join(', ');
+    const set = (ext: string, widths: number[]) =>
+      widths.map((w) => `/assets/hero-1a2b3c4d${w === 2000 && ext === 'jpg' ? '' : `-${w}w`}.${ext} ${w}w`).join(', ');
     expect(sets).toEqual({
       srcset: set('jpg', [160, 480, 960, 1440, 2000]),
       sources: [
@@ -118,27 +141,51 @@ describe('a library image’s sets', () => {
     // Listed in any order, a width twice, or a width no browser reads or wider than the picture: the same sets.
     const shuffled = picture('hero');
     shuffled.variants = [...shuffled.variants!].reverse();
-    shuffled.variants.push({ width: 480, file: 'static/assets/other-1a2b3c4d-480w.avif' }, { width: 700.5, file: 'static/assets/hero-1a2b3c4d-700w.avif' }, { width: 2400, file: 'static/assets/hero-1a2b3c4d-2400w.webp' });
+    shuffled.variants.push(
+      { width: 480, file: 'static/assets/other-1a2b3c4d-480w.avif' },
+      { width: 700.5, file: 'static/assets/hero-1a2b3c4d-700w.avif' },
+      { width: 2400, file: 'static/assets/hero-1a2b3c4d-2400w.webp' }
+    );
     expect(pictureSets(shuffled)).toEqual(sets);
   });
 
   it('gives an image imported before WebP and AVIF copies the srcset it always had, and no <picture>', () => {
-    const old: AssetRecord = { ...picture('old'), variants: [160, 480, 960, 1440].map((w) => ({ width: w, file: `static/assets/old-1a2b3c4d-${w}w.jpg` })) };
-    const before = [...old.variants!.map((v) => `/${v.file.replace(/^static\//, '')} ${v.width}w`), `/${old.file.replace(/^static\//, '')} ${old.width}w`].join(', ');
+    const old: AssetRecord = {
+      ...picture('old'),
+      variants: [160, 480, 960, 1440].map((w) => ({ width: w, file: `static/assets/old-1a2b3c4d-${w}w.jpg` }))
+    };
+    const before = [
+      ...old.variants!.map((v) => `/${v.file.replace(/^static\//, '')} ${v.width}w`),
+      `/${old.file.replace(/^static\//, '')} ${old.width}w`
+    ].join(', ');
     expect(pictureSets(old)).toEqual({ srcset: before, sources: [] });
     const s = site(old);
-    expect(resolveImage({ assetId: HERO, alt: 'Old' }, { state: s })).toEqual({ src: '/assets/old-1a2b3c4d.jpg', alt: 'Old', width: 2000, height: 1000, srcset: before });
+    expect(resolveImage({ assetId: HERO, alt: 'Old' }, { state: s })).toEqual({
+      src: '/assets/old-1a2b3c4d.jpg',
+      alt: 'Old',
+      width: 2000,
+      height: 1000,
+      srcset: before
+    });
   });
 
   it('offers a WebP’s own copies to its <img> and only its AVIF set before them; an AVIF’s own set first, then its WebP one', () => {
     const webp = pictureSets(picture('w', { mime: 'image/webp', width: 1600 }));
-    expect(webp.srcset).toBe('/assets/w-1a2b3c4d-160w.webp 160w, /assets/w-1a2b3c4d-480w.webp 480w, /assets/w-1a2b3c4d-960w.webp 960w, /assets/w-1a2b3c4d.webp 1600w');
+    expect(webp.srcset).toBe(
+      '/assets/w-1a2b3c4d-160w.webp 160w, /assets/w-1a2b3c4d-480w.webp 480w, /assets/w-1a2b3c4d-960w.webp 960w, /assets/w-1a2b3c4d.webp 1600w'
+    );
     expect(webp.sources.map((x) => x.type)).toEqual(['image/avif']);
     const avif = pictureSets(picture('a', { mime: 'image/avif', width: 1600 }));
-    expect(avif.srcset).toBe('/assets/a-1a2b3c4d-160w.avif 160w, /assets/a-1a2b3c4d-480w.avif 480w, /assets/a-1a2b3c4d-960w.avif 960w, /assets/a-1a2b3c4d.avif 1600w');
+    expect(avif.srcset).toBe(
+      '/assets/a-1a2b3c4d-160w.avif 160w, /assets/a-1a2b3c4d-480w.avif 480w, /assets/a-1a2b3c4d-960w.avif 960w, /assets/a-1a2b3c4d.avif 1600w'
+    );
     expect(avif.sources).toEqual([
       { type: 'image/avif', srcset: avif.srcset },
-      { type: 'image/webp', srcset: '/assets/a-1a2b3c4d-160w.webp 160w, /assets/a-1a2b3c4d-480w.webp 480w, /assets/a-1a2b3c4d-960w.webp 960w, /assets/a-1a2b3c4d-1600w.webp 1600w' }
+      {
+        type: 'image/webp',
+        srcset:
+          '/assets/a-1a2b3c4d-160w.webp 160w, /assets/a-1a2b3c4d-480w.webp 480w, /assets/a-1a2b3c4d-960w.webp 960w, /assets/a-1a2b3c4d-1600w.webp 1600w'
+      }
     ]);
     // An AVIF whose WebP set was not made offers its own set to its <img> alone.
     expect(pictureSets(picture('a', { mime: 'image/avif', width: 1600, modern: [] })).sources).toEqual([]);
@@ -158,7 +205,11 @@ describe('the image a page renders', () => {
   const heroPicture = (body: string) => {
     const pic = body.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/)?.[0];
     expect(pic).toBeDefined();
-    return { pic: pic!, sources: [...pic!.matchAll(/<source\b[^>]*>/g)].map((m) => attrs(m[0])), img: attrs(pic!.match(/<img\b[^>]*>/)![0]) };
+    return {
+      pic: pic!,
+      sources: [...pic!.matchAll(/<source\b[^>]*>/g)].map((m) => attrs(m[0])),
+      img: attrs(pic!.match(/<img\b[^>]*>/)![0])
+    };
   };
 
   it('is a <picture> with typed sources and the <img> it always was, each source sized as the <img> is', async () => {
@@ -175,7 +226,10 @@ describe('the image a page renders', () => {
     const img = attrs(pic!.match(/<img\b[^>]*>/)![0]);
     expect(img).toMatchObject({
       src: '/studio/assets/hero-1a2b3c4d.jpg',
-      srcset: [160, 480, 960, 1440].map((w) => `/studio/assets/hero-1a2b3c4d-${w}w.jpg ${w}w`).concat('/studio/assets/hero-1a2b3c4d.jpg 2000w').join(', '),
+      srcset: [160, 480, 960, 1440]
+        .map((w) => `/studio/assets/hero-1a2b3c4d-${w}w.jpg ${w}w`)
+        .concat('/studio/assets/hero-1a2b3c4d.jpg 2000w')
+        .join(', '),
       alt: 'A bright living room with oak furniture and linen curtains',
       width: '2000',
       height: '1000',
@@ -201,16 +255,22 @@ describe('the image a page renders', () => {
   });
 
   it('stays a bare <img> for an image with copies in its own format only', async () => {
-    const old: AssetRecord = { ...picture('old'), variants: [480, 960].map((w) => ({ width: w, file: `static/assets/old-1a2b3c4d-${w}w.jpg` })) };
+    const old: AssetRecord = {
+      ...picture('old'),
+      variants: [480, 960].map((w) => ({ width: w, file: `static/assets/old-1a2b3c4d-${w}w.jpg` }))
+    };
     const { body } = await renderHome(site(old));
     expect(body).not.toContain('<picture');
-    expect(body).toContain('<img src="/studio/assets/old-1a2b3c4d.jpg" srcset="/studio/assets/old-1a2b3c4d-480w.jpg 480w, /studio/assets/old-1a2b3c4d-960w.jpg 960w, /studio/assets/old-1a2b3c4d.jpg 2000w"');
+    expect(body).toContain(
+      '<img src="/studio/assets/old-1a2b3c4d.jpg" srcset="/studio/assets/old-1a2b3c4d-480w.jpg 480w, /studio/assets/old-1a2b3c4d-960w.jpg 960w, /studio/assets/old-1a2b3c4d.jpg 2000w"'
+    );
   });
 });
 
 describe('the hero’s preload', () => {
   /** The head's image preload links. */
-  const preloads = (head: string) => [...head.matchAll(/<link\b[^>]*rel="preload"[^>]*>/g)].map((m) => attrs(m[0])).filter((l) => l.as === 'image');
+  const preloads = (head: string) =>
+    [...head.matchAll(/<link\b[^>]*rel="preload"[^>]*>/g)].map((m) => attrs(m[0])).filter((l) => l.as === 'image');
 
   /** The first source of the page's first <picture>. */
   const firstSource = (body: string) => attrs(body.match(/<picture\b[^>]*>\s*<source\b[^>]*>/)![0].replace(/^<picture\b[^>]*>\s*/, ''));
@@ -219,7 +279,9 @@ describe('the hero’s preload', () => {
     const { head, body } = await renderHome(managedHero(site(picture('hero'))));
     const first = firstSource(body);
     expect(first.srcset).toContain('/studio/assets/hero-1a2b3c4d-160w.avif 160w');
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
+    ]);
     // Asked for once, before anything else the page's head says (the title, which Svelte writes on its own, aside).
     expect(head.indexOf('rel="preload"')).toBeLessThan(head.indexOf('name="description"'));
   });
@@ -228,7 +290,9 @@ describe('the hero’s preload', () => {
     const { head, body } = await renderHome(site(picture('hero')));
     const first = firstSource(body);
     expect(first.sizes).toBe('(min-width: 1024px) 54vw, 100vw');
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
+    ]);
   });
 
   /**
@@ -236,7 +300,18 @@ describe('the hero’s preload', () => {
    * as `Pic`), placed on the page itself, in a slot the page fills of the first section's design (`slot`), or in that
    * design's own tree (`tree`), which then hands it the page's `so_eager`. `after` puts another picture after it there.
    */
-  const codeHero = (markup: string, opts: { asset?: AssetRecord | null; wrap?: 'slot' | 'tree'; after?: boolean; script?: string; imports?: string; ownFlag?: boolean; slotted?: boolean } = {}) => {
+  const codeHero = (
+    markup: string,
+    opts: {
+      asset?: AssetRecord | null;
+      wrap?: 'slot' | 'tree';
+      after?: boolean;
+      script?: string;
+      imports?: string;
+      ownFlag?: boolean;
+      slotted?: boolean;
+    } = {}
+  ) => {
     const s = site(opts.asset === undefined ? picture('hero') : opts.asset);
     s.assets.assets.a_other = { ...picture('other'), id: 'a_other' };
     const script = opts.script ?? `let { photo = null, so_eager = false, open = false, size = '50vw', class: className = '' } = $props();`;
@@ -253,7 +328,10 @@ describe('the hero’s preload', () => {
       tags: [],
       icon: 'component',
       // A property of its own named `so_eager` is the placement's to set: the page never hands it the flag.
-      properties: { photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } }, ...(opts.ownFlag ? { so_eager: { type: 'boolean', label: 'Eager', default: false } } : {}) },
+      properties: {
+        photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } },
+        ...(opts.ownFlag ? { so_eager: { type: 'boolean', label: 'Eager', default: false } } : {})
+      },
       parts: { root: { nodeId: 'root', label: 'Root' } },
       source: `<script>\n\timport Pic from '../runtime/Image.svelte';\n\t${opts.imports ?? "import { thumbnail } from '../runtime/util.js';"}\n\t${script}\n</script>\n\n<section class="code-hero">\n\t${markup}\n</section>\n`,
       sourcePath: 'src/lib/siteorigin/custom/CodeHero.svelte',
@@ -262,17 +340,48 @@ describe('the hero’s preload', () => {
     } as unknown as (typeof s.components)[string];
     s.components[def.id] = def;
     const home = homeOf(s);
-    const code = { id: 'code', kind: 'instance', definitionId: def.id, props: { photo: { assetId: HERO, alt: 'Ours' } }, ...(opts.slotted ? { slots: { body: ['inside'] } } : {}) } as InstanceNode;
+    const code = {
+      id: 'code',
+      kind: 'instance',
+      definitionId: def.id,
+      props: { photo: { assetId: HERO, alt: 'Ours' } },
+      ...(opts.slotted ? { slots: { body: ['inside'] } } : {})
+    } as InstanceNode;
     // Content given to its slot, which its markup never shows.
     if (opts.slotted) home.nodes.inside = { id: 'inside', kind: 'image', image: { assetId: 'a_other', alt: 'Inside' } };
     const other = { id: 'other', kind: 'image', image: { assetId: 'a_other', alt: 'Other' } } as (typeof home.nodes)[string];
     if (opts.wrap) {
       // The first section's own design: its content, then what the page puts in its slot.
-      const nodes: Record<string, unknown> = { root: { id: 'root', kind: 'element', tag: 'section', children: [...(opts.wrap === 'tree' ? ['code'] : []), ...(opts.after ? ['other'] : []), 'body'] }, body: { id: 'body', kind: 'slot', slot: 'body' } };
+      const nodes: Record<string, unknown> = {
+        root: {
+          id: 'root',
+          kind: 'element',
+          tag: 'section',
+          children: [...(opts.wrap === 'tree' ? ['code'] : []), ...(opts.after ? ['other'] : []), 'body']
+        },
+        body: { id: 'body', kind: 'slot', slot: 'body' }
+      };
       if (opts.wrap === 'tree') nodes.code = code;
       if (opts.after) nodes.other = other;
-      s.components['project.band'] = { ...def, id: 'project.band', componentId: 'project.band', kind: 'managed', name: 'Band', properties: {}, slots: { body: { label: 'Body' } }, tree: { rootIds: ['root'], nodes }, source: undefined, sourcePath: undefined } as unknown as (typeof s.components)[string];
-      home.nodes.band = { id: 'band', kind: 'instance', definitionId: 'project.band', props: {}, slots: { body: opts.wrap === 'slot' ? ['code'] : [] } } as InstanceNode;
+      s.components['project.band'] = {
+        ...def,
+        id: 'project.band',
+        componentId: 'project.band',
+        kind: 'managed',
+        name: 'Band',
+        properties: {},
+        slots: { body: { label: 'Body' } },
+        tree: { rootIds: ['root'], nodes },
+        source: undefined,
+        sourcePath: undefined
+      } as unknown as (typeof s.components)[string];
+      home.nodes.band = {
+        id: 'band',
+        kind: 'instance',
+        definitionId: 'project.band',
+        props: {},
+        slots: { body: opts.wrap === 'slot' ? ['code'] : [] }
+      } as InstanceNode;
       if (opts.wrap === 'slot') home.nodes.code = code;
       home.rootIds = ['band', ...home.rootIds];
     } else {
@@ -289,12 +398,16 @@ describe('the hero’s preload', () => {
   };
 
   it('asks for the picture a project’s code hero loads eagerly, at the sizes its markup writes', async () => {
-    const { head, body } = await renderHome(codeHero('<Pic image={photo} eager={true} sizes="(min-width: 1120px) 1080px, 100vw" class="code-hero__media" />'));
+    const { head, body } = await renderHome(
+      codeHero('<Pic image={photo} eager={true} sizes="(min-width: 1120px) 1080px, 100vw" class="code-hero__media" />')
+    );
     const { source, img } = codePicture(body);
     expect(img).toMatchObject({ loading: 'eager', fetchpriority: 'high' });
     expect(source.sizes).toBe('(min-width: 1120px) 1080px, 100vw');
     expect(source.srcset).toContain('/studio/assets/hero-1a2b3c4d-160w.avif 160w');
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: source.srcset, imagesizes: source.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: source.srcset, imagesizes: source.sizes }
+    ]);
     // The flag the page hands it, on the page and through the first section's design; the runtime's own sizes when it
     // writes none; its thumbnail; a copy with settings added; and placed in a slot of the first section's design.
     for (const [markup, wrap, thumbnail] of [
@@ -307,7 +420,9 @@ describe('the hero’s preload', () => {
       const pic = codePicture(shown.body);
       expect(pic.img, markup).toMatchObject({ loading: 'eager', fetchpriority: 'high' });
       expect(pic.source.srcset.includes('2000w'), markup).toBe(!thumbnail);
-      expect(preloads(shown.head), markup).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: pic.source.srcset, imagesizes: '100vw' }]);
+      expect(preloads(shown.head), markup).toEqual([
+        { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: pic.source.srcset, imagesizes: '100vw' }
+      ]);
     }
   });
 
@@ -348,19 +463,41 @@ describe('the hero’s preload', () => {
       expect(preloads((await renderHome(codeHero('<Pic image={photo} eager={so_eager} />', { script }))).head), script).toEqual([]);
     }
     // A helper that only says it is the runtime's thumbnail; a flag the page never hands it, its own property instead.
-    expect(preloads((await renderHome(codeHero('<Pic image={thumbnail(photo)} eager />', { imports: "import { has as thumbnail } from '../runtime/util.js';" }))).head)).toEqual([]);
+    expect(
+      preloads(
+        (
+          await renderHome(
+            codeHero('<Pic image={thumbnail(photo)} eager />', { imports: "import { has as thumbnail } from '../runtime/util.js';" })
+          )
+        ).head
+      )
+    ).toEqual([]);
     const own = await renderHome(codeHero('<Pic image={photo} eager={so_eager} />', { ownFlag: true }));
     expect(codePicture(own.body).img.loading).toBe('lazy');
     expect(preloads(own.head)).toEqual([]);
     // Nor the content of its slots, which only its markup places; nor anything after code the head cannot read in the
     // same section; nor for a code hero with no picture chosen.
-    expect(preloads((await renderHome(codeHero('<Pic image={photo} eager sizes={size} />', { wrap: 'tree', after: true }))).head)).toEqual([]);
+    expect(preloads((await renderHome(codeHero('<Pic image={photo} eager sizes={size} />', { wrap: 'tree', after: true }))).head)).toEqual(
+      []
+    );
     expect(preloads((await renderHome(codeHero('<Pic image={photo} sizes="50vw" />', { slotted: true }))).head)).toEqual([]);
     // A picture of its own, which the browser loads eagerly, before the section's next one.
     expect(preloads((await renderHome(codeHero('<img src="/studio/x.jpg" alt="" />', { wrap: 'tree', after: true }))).head)).toEqual([]);
-    expect(preloads((await renderHome(codeHero('<!-- <img src="/studio/x.jpg" alt="" /> -->', { wrap: 'tree', after: true }))).head)).toHaveLength(1);
+    expect(
+      preloads((await renderHome(codeHero('<!-- <img src="/studio/x.jpg" alt="" /> -->', { wrap: 'tree', after: true }))).head)
+    ).toHaveLength(1);
     // A property destructured from something else before the component's own.
-    expect(preloads((await renderHome(codeHero('<Pic image={photo} eager />', { script: `let { photo, other } = { photo: null, other: 1 }\n\tlet { so_eager = false } = $props();` }))).head)).toEqual([]);
+    expect(
+      preloads(
+        (
+          await renderHome(
+            codeHero('<Pic image={photo} eager />', {
+              script: `let { photo, other } = { photo: null, other: 1 }\n\tlet { so_eager = false } = $props();`
+            })
+          )
+        ).head
+      )
+    ).toEqual([]);
     expect(preloads((await renderHome(codeHero('<Pic image={photo} eager />', { asset: null }))).head)).toEqual([]);
   });
 
@@ -368,16 +505,25 @@ describe('the hero’s preload', () => {
     const { head, body } = await renderHome(codeHero('<Pic image={photo} sizes="50vw" />', { wrap: 'tree', after: true }));
     const other = [...body.matchAll(/<picture\b[^>]*>[\s\S]*?<\/picture>/g)].map((m) => m[0]).find((p) => p.includes('alt="Other"'))!;
     const first = attrs(other.match(/<source\b[^>]*>/)![0]);
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
+    ]);
   });
 
   it('asks for the <img>’s own set, untyped, for an image with copies in its own format only, and its file for one with none', async () => {
-    const old: AssetRecord = { ...picture('old'), variants: [480, 960].map((w) => ({ width: w, file: `static/assets/old-1a2b3c4d-${w}w.jpg` })) };
+    const old: AssetRecord = {
+      ...picture('old'),
+      variants: [480, 960].map((w) => ({ width: w, file: `static/assets/old-1a2b3c4d-${w}w.jpg` }))
+    };
     const { head, body } = await renderHome(managedHero(site(old)));
     const img = attrs(body.match(/<img\b[^>]*old-1a2b3c4d[^>]*>/)![0]);
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', imagesrcset: img.srcset, imagesizes: img.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', imagesrcset: img.srcset, imagesizes: img.sizes }
+    ]);
     const single: AssetRecord = { ...picture('single'), variants: undefined };
-    expect(preloads((await renderHome(managedHero(site(single)))).head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', href: '/studio/assets/single-1a2b3c4d.jpg' }]);
+    expect(preloads((await renderHome(managedHero(site(single)))).head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', href: '/studio/assets/single-1a2b3c4d.jpg' }
+    ]);
   });
 
   it('asks for nothing when the first section shows no picture, or shows it only further down the page', async () => {
@@ -399,7 +545,10 @@ describe('the hero’s preload', () => {
     const s = site(picture('hero'));
     s.assets.assets[DINING] = { ...picture('dining'), id: DINING };
     const about = aboutOf(s);
-    expect(about.rootIds.map((id) => s.components[(about.nodes[id] as InstanceNode).definitionId].componentId).slice(0, 2)).toEqual(['intro.page', 'content.media']);
+    expect(about.rootIds.map((id) => s.components[(about.nodes[id] as InstanceNode).definitionId].componentId).slice(0, 2)).toEqual([
+      'intro.page',
+      'content.media'
+    ]);
     return s;
   };
 
@@ -412,7 +561,9 @@ describe('the hero’s preload', () => {
     const first = attrs(pic.match(/<source\b[^>]*>/)![0]);
     expect(first.srcset).toContain('/studio/assets/dining-1a2b3c4d-160w.avif 160w');
     expect(first.sizes).toBe('(min-width: 1280px) 640px, (min-width: 1024px) 50vw, 100vw');
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
+    ]);
   });
 
   it('looks only one section past a Page introduction, and only past that one', async () => {
@@ -435,11 +586,22 @@ describe('the hero’s preload', () => {
     const s = site(picture('hero'));
     s.assets.assets.a_other = { ...picture('other'), id: 'a_other' };
     const home = homeOf(s);
-    home.nodes.box = { id: 'box', kind: 'element', tag: 'div', children: ['empty', 'hidden', 'veil', 'shown'] } as (typeof home.nodes)[string];
+    home.nodes.box = {
+      id: 'box',
+      kind: 'element',
+      tag: 'div',
+      children: ['empty', 'hidden', 'veil', 'shown']
+    } as (typeof home.nodes)[string];
     home.nodes.empty = { id: 'empty', kind: 'image', image: { assetId: null, alt: '' } };
     home.nodes.hidden = { id: 'hidden', kind: 'image', image: { assetId: 'a_other', alt: '' }, styles: { base: { hidden: true } } };
     // Hidden by what is around it, at every size: by itself on phones, by its container everywhere else.
-    home.nodes.veil = { id: 'veil', kind: 'element', tag: 'div', children: ['under'], styles: { base: { hidden: true } } } as (typeof home.nodes)[string];
+    home.nodes.veil = {
+      id: 'veil',
+      kind: 'element',
+      tag: 'div',
+      children: ['under'],
+      styles: { base: { hidden: true } }
+    } as (typeof home.nodes)[string];
     home.nodes.under = { id: 'under', kind: 'image', image: { assetId: 'a_other', alt: '' }, styles: { phone: { hidden: true } } };
     home.nodes.shown = { id: 'shown', kind: 'image', image: { assetId: HERO, alt: 'Ours' } };
     home.rootIds = ['box', ...home.rootIds];
@@ -457,7 +619,8 @@ describe('the hero’s preload', () => {
       name: 'Gallery',
       properties: { images: P.list('Images', 'Image', { image: P.image('Image') }, []) },
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.repeat('each', 'images', [b.el('photo', 'figure', {}, [b.image('media', item('image'))])])])
+      build: (b) =>
+        b.el('root', 'section', {}, [b.repeat('each', 'images', [b.el('photo', 'figure', {}, [b.image('media', item('image'))])])])
     });
     const gallery = makeInstance(def, { images: [1, 2, 3].map((i) => ({ id: `g${i}`, image: { assetId: HERO, alt: '' } as ImageValue })) });
     home.nodes[gallery.id] = gallery;
@@ -473,7 +636,9 @@ describe('the hero’s preload', () => {
     page.rootIds = ['pic', ...page.rootIds];
     const { head, body } = await renderHome(own);
     const first = attrs(body.match(/<picture\b[^>]*>\s*<source\b[^>]*>/)![0].replace(/^<picture\b[^>]*>\s*/, ''));
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
+    ]);
   });
 
   it('asks for a picture the page gives a design that shows it inside its list, which the page loads eagerly', async () => {
@@ -488,22 +653,52 @@ describe('the hero’s preload', () => {
         media: { id: 'media', kind: 'slot', slot: 'media' }
       }
     };
-    s.components['project.rows'] = { schemaVersion: 2, id: 'project.rows', componentId: 'project.rows', contractVersion: 1, kind: 'managed', owner: 'project', name: 'Rows', description: '', category: 'custom', tags: [], icon: 'component', properties: { items: { type: 'list', label: 'Items', fields: {}, default: [] } }, parts: { root: { nodeId: 'root', label: 'Root' } }, slots: { media: { label: 'Media' } }, tree, provenance: { createdBy: 'user' }, license: 'Project' } as unknown as (typeof s.components)[string];
+    s.components['project.rows'] = {
+      schemaVersion: 2,
+      id: 'project.rows',
+      componentId: 'project.rows',
+      contractVersion: 1,
+      kind: 'managed',
+      owner: 'project',
+      name: 'Rows',
+      description: '',
+      category: 'custom',
+      tags: [],
+      icon: 'component',
+      properties: { items: { type: 'list', label: 'Items', fields: {}, default: [] } },
+      parts: { root: { nodeId: 'root', label: 'Root' } },
+      slots: { media: { label: 'Media' } },
+      tree,
+      provenance: { createdBy: 'user' },
+      license: 'Project'
+    } as unknown as (typeof s.components)[string];
     const home = homeOf(s);
-    home.nodes.rows = { id: 'rows', kind: 'instance', definitionId: 'project.rows', props: { items: [{ id: 'r1' }] }, slots: { media: ['slotted'] } } as InstanceNode;
+    home.nodes.rows = {
+      id: 'rows',
+      kind: 'instance',
+      definitionId: 'project.rows',
+      props: { items: [{ id: 'r1' }] },
+      slots: { media: ['slotted'] }
+    } as InstanceNode;
     home.nodes.slotted = { id: 'slotted', kind: 'image', image: { assetId: HERO, alt: 'Slotted' } };
     home.rootIds = ['rows', ...home.rootIds.filter((id) => id !== 'rows')];
     const { head, body } = await renderHome(s);
     const pic = body.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/)![0];
     expect(attrs(pic.match(/<img\b[^>]*>/)![0])).toMatchObject({ alt: 'Slotted', loading: 'eager' });
     const first = attrs(pic.match(/<source\b[^>]*>/)![0]);
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
+    ]);
   });
 
   it('asks for an entry’s featured picture where its layout shows it first, and nothing for an entry without one', () => {
     const { state } = seoSite();
     state.assets.assets.img_bowls = { ...picture('bowls'), id: 'img_bowls' };
-    const page = generateEntry(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImage: 'img_bowls' }), 'posts', 'en_spring');
+    const page = generateEntry(
+      run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImage: 'img_bowls' }),
+      'posts',
+      'en_spring'
+    );
     const head = page.slice(page.indexOf('<svelte:head>'), page.indexOf('</svelte:head>'));
     expect(page.match(/rel="preload"/g)).toHaveLength(1);
     const link = head.match(/<link rel="preload" as="image"[^\n]*/)?.[0];
@@ -513,8 +708,16 @@ describe('the hero’s preload', () => {
     expect(shown).not.toBeNull();
     const avif = (JSON.parse(shown![1]) as { sources: Array<{ type: string; srcset: string }> }).sources[0];
     expect(avif.type).toBe('image/avif');
-    const asked = avif.srcset.split(', ').map((c) => { const [path, w] = c.split(' '); return `so_asset(${JSON.stringify(path.slice(1))}) + " ${w}"`; }).join(', ');
-    expect(link).toBe(`<link rel="preload" as="image" fetchpriority="high" type="image/avif" imagesrcset={[${asked}].join(', ')} imagesizes="${shown![2]}" />`);
+    const asked = avif.srcset
+      .split(', ')
+      .map((c) => {
+        const [path, w] = c.split(' ');
+        return `so_asset(${JSON.stringify(path.slice(1))}) + " ${w}"`;
+      })
+      .join(', ');
+    expect(link).toBe(
+      `<link rel="preload" as="image" fetchpriority="high" type="image/avif" imagesrcset={[${asked}].join(', ')} imagesizes="${shown![2]}" />`
+    );
     expect(page).toContain(`import { asset as so_asset } from '$app/paths';`);
     expect(generateEntry(state, 'posts', 'en_spring')).not.toContain('rel="preload"');
   });
@@ -530,7 +733,9 @@ describe('the hero’s preload', () => {
     expect(body).toContain('<a href="/studio/assets/hero-1a2b3c4d.jpg"');
     const first = attrs(body.match(/<picture\b[^>]*>\s*<source\b[^>]*>/)![0].replace(/^<picture\b[^>]*>\s*/, ''));
     expect(first.srcset).not.toContain('2000w');
-    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
+    ]);
     // A card holding two pictures opens the first one that shows, which the page works out as it renders: nothing is
     // asked for, not even an ordinary picture after it.
     home.nodes.card = { ...home.nodes.card, children: ['pic', 'pic2'] } as (typeof home.nodes)[string];
@@ -548,7 +753,14 @@ describe('the hero’s preload', () => {
     const kitchen = body.slice(body.indexOf('<a href="/studio/assets/kitchen-1a2b3c4d.jpg"'));
     const pic = kitchen.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/)![0];
     expect(pic).not.toMatch(/2000w/);
-    expect([...pic.matchAll(/<source\b[^>]*>/g)].map((m) => [attrs(m[0]).type, attrs(m[0]).srcset.split(', ').map((c) => c.split(' ')[1])])).toEqual([
+    expect(
+      [...pic.matchAll(/<source\b[^>]*>/g)].map((m) => [
+        attrs(m[0]).type,
+        attrs(m[0])
+          .srcset.split(', ')
+          .map((c) => c.split(' ')[1])
+      ])
+    ).toEqual([
       ['image/avif', ['160w', '480w', '960w', '1440w']],
       ['image/webp', ['160w', '480w', '960w', '1440w']]
     ]);
@@ -563,7 +775,9 @@ describe('the hero’s preload', () => {
     const page = files.get(pageFile(homeOf(site(null))))!;
     expect(page).toContain(`import { asset as so_asset } from '$app/paths';`);
     // Straight after the title.
-    expect(page).toMatch(/<svelte:head>\n\t<title>[^\n]*<\/title>\n\t<link rel="preload" as="image" fetchpriority="high" type="image\/avif" imagesrcset=\{\[so_asset\("assets\/hero-1a2b3c4d-160w\.avif"\) \+ " 160w", /);
+    expect(page).toMatch(
+      /<svelte:head>\n\t<title>[^\n]*<\/title>\n\t<link rel="preload" as="image" fetchpriority="high" type="image\/avif" imagesrcset=\{\[so_asset\("assets\/hero-1a2b3c4d-160w\.avif"\) \+ " 160w", /
+    );
     expect(generateProject(site(null)).get(pageFile(homeOf(site(null))))).not.toContain('so_asset');
   });
 });

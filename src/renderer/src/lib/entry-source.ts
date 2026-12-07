@@ -4,7 +4,17 @@
  * shown for, so the author can go from the section to Content's list of that collection or to the entry in its writer,
  * and Content's Back can find the same card again. Pure, over the project; lib/collection-jumps makes the jumps.
  */
-import type { Collection, ComponentDefinition, ElementRef, EntryDoc, InstanceNode, NodeTree, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import type {
+  Collection,
+  ComponentDefinition,
+  ElementRef,
+  EntryDoc,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  RepeatNode
+} from '@shared/types';
 import { isBinding, isCollectionLoop, repeatProp } from '@shared/types';
 import { archivePages } from '@shared/archives';
 import { normalizeConnection } from '@shared/collection-rows';
@@ -42,11 +52,14 @@ export interface EntryAt {
   entry: EntryDoc;
 }
 
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
+  rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
 
 /** Where a placement in `owner`'s tree runs its queries: a layout's own collection is the current one, on `sample`. */
 function placeOf(owner: OwnerRef, sample: string | null = null): LoopPlace {
-  return owner.kind === 'template' || owner.kind === 'archive' ? { entry: { collectionId: owner.id, entryId: owner.kind === 'template' ? (sample ?? '') : '' } } : {};
+  return owner.kind === 'template' || owner.kind === 'archive'
+    ? { entry: { collectionId: owner.id, entryId: owner.kind === 'template' ? (sample ?? '') : '' } }
+    : {};
 }
 
 /**
@@ -54,7 +67,12 @@ function placeOf(owner: OwnerRef, sample: string | null = null): LoopPlace {
  * collection" is a layout's own). Undefined while the list shows its own items, or shows a collection the project no
  * longer has (its source problem says so).
  */
-export function listSourceCollection(state: ProjectState, owner: OwnerRef, node: Pick<InstanceNode, 'listSources'>, prop: string): Collection | undefined {
+export function listSourceCollection(
+  state: ProjectState,
+  owner: OwnerRef,
+  node: Pick<InstanceNode, 'listSources'>,
+  prop: string
+): Collection | undefined {
   const raw = own(node.listSources, prop);
   const connection = raw === undefined ? null : normalizeConnection(raw);
   return connection ? queryCollectionOf(state, owner, connection.query) : undefined;
@@ -71,7 +89,14 @@ export function sectionSources(state: ProjectState, owner: OwnerRef, node: Insta
 }
 
 /** The entry `itemId` names in a placement's list connected to a collection, while the list shows it. */
-function shownIn(state: ProjectState, owner: OwnerRef, at: { node: InstanceNode; def: ComponentDefinition }, prop: string, itemId: string, place: LoopPlace): EntryAt | null {
+function shownIn(
+  state: ProjectState,
+  owner: OwnerRef,
+  at: { node: InstanceNode; def: ComponentDefinition },
+  prop: string,
+  itemId: string,
+  place: LoopPlace
+): EntryAt | null {
   const collection = listSourceCollection(state, owner, at.node, prop);
   const entry = collection ? own(collection.entries, itemId) : undefined;
   if (!collection || !entry) return null;
@@ -86,7 +111,11 @@ function firstIndexPage(state: ProjectState, owner: OwnerRef): readonly string[]
   if (owner.kind !== 'archive') return undefined;
   // Worked out once for each state of the project: every archive page of the site is, to find the one.
   let firsts = firstIndexPages.get(state);
-  if (!firsts) firstIndexPages.set(state, (firsts = new Map(archivePages(state).flatMap((p) => (!p.term && p.page === 1 ? [[p.collectionId, p.entryIds] as const] : [])))));
+  if (!firsts)
+    firstIndexPages.set(
+      state,
+      (firsts = new Map(archivePages(state).flatMap((p) => (!p.term && p.page === 1 ? [[p.collectionId, p.entryIds] as const] : []))))
+    );
   return firsts.get(owner.id);
 }
 const firstIndexPages = new WeakMap<ProjectState, Map<string, readonly string[]>>();
@@ -146,12 +175,14 @@ export function entryAt(state: ProjectState, ref: ElementRef | null | undefined,
     if (!isCollectionLoop(loop)) return k >= 0 ? listed(k, repeatProp(loop)) : null;
     const list = loop.list as Record<string, unknown>;
     // An index layout's loop lists the entries of the index page shown: the first, in the editor.
-    if (Object.hasOwn(list, '$archive')) return found(loopCollection(state, ref.owner, loop), (id) => !!firstIndexPage(state, ref.owner)?.includes(id));
+    if (Object.hasOwn(list, '$archive'))
+      return found(loopCollection(state, ref.owner, loop), (id) => !!firstIndexPage(state, ref.owner)?.includes(id));
     return found(loopCollection(state, ref.owner, loop), (id) => loopEntries(state, loop, place).entries.some((e) => e.id === id));
   };
   // A code component has no tree: its part names the list it repeats over.
   const r = resolveRef(state, ref);
-  if (!r.node && r.def?.kind === 'code' && r.instance && ref.partId && ref.instancePath.length) return listed(ref.instancePath.length - 1, repeatedPartList(r.def, ref.partId));
+  if (!r.node && r.def?.kind === 'code' && r.instance && ref.partId && ref.instancePath.length)
+    return listed(ref.instancePath.length - 1, repeatedPartList(r.def, ref.partId));
   // From the element outwards, through each placement around it: the first repeat met is the one its item is of.
   let nodeId = ref.nodeId;
   for (let k = ref.instancePath.length; k >= 0; k--) {
@@ -170,7 +201,11 @@ export function entryAt(state: ProjectState, ref: ElementRef | null | undefined,
  * person), when that list is connected to a collection and still shows it: for text the component marks without a part
  * of its own to select (#3018). Null otherwise.
  */
-export function codeTextEntry(state: ProjectState, d: Pick<BridgeDesc, 'ctx' | 'node' | 'bind'>, sample: string | null = null): EntryAt | null {
+export function codeTextEntry(
+  state: ProjectState,
+  d: Pick<BridgeDesc, 'ctx' | 'node' | 'bind'>,
+  sample: string | null = null
+): EntryAt | null {
   const p = typeof d.bind === 'string' ? parseCtx(d.ctx) : null;
   const marked = p && !p.path.length ? parseCodeText(d.bind!) : null;
   if (!p || !marked || marked.itemId === undefined) return null;
@@ -196,7 +231,12 @@ export function sectionOf(state: ProjectState, ref: ElementRef): ElementRef {
  * What Content's Back selects (#3018): the card the jump began on while it still shows the same entry, else the
  * section, else nothing. `sample` is the entry the layout is shown on now, when Back returns to one.
  */
-export function returnTarget(state: ProjectState, back: ContentReturn, sample: string | null = back.view.kind === 'layout' ? back.view.entryId : null): ElementRef | null {
-  if (back.item && refExists(state, back.item.ref) && entryAt(state, back.item.ref, sample)?.entry.id === back.item.entryId) return back.item.ref;
+export function returnTarget(
+  state: ProjectState,
+  back: ContentReturn,
+  sample: string | null = back.view.kind === 'layout' ? back.view.entryId : null
+): ElementRef | null {
+  if (back.item && refExists(state, back.item.ref) && entryAt(state, back.item.ref, sample)?.entry.id === back.item.entryId)
+    return back.item.ref;
   return refExists(state, back.section) ? back.section : null;
 }

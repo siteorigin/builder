@@ -6,9 +6,24 @@ import { findRemoval, restoreRemoval, sameValue } from '@engine/restore';
 const el = (id: string, children: string[] = []) => ({ id, kind: 'element', tag: 'div', children });
 const inst = (id: string, slots: Record<string, string[]>) => ({ id, kind: 'instance', definitionId: 'def', props: {}, slots });
 // Page documents carry their settings beside the tree, as the Browser title in `seo`.
-const tree = (rootIds: string[], nodes: Array<{ id: string }>) => ({ seo: {}, rootIds, nodes: Object.fromEntries(nodes.map((n) => [n.id, n])) }) as unknown as NodeTree & { seo: { title?: string } };
+const tree = (rootIds: string[], nodes: Array<{ id: string }>) =>
+  ({ seo: {}, rootIds, nodes: Object.fromEntries(nodes.map((n) => [n.id, n])) }) as unknown as NodeTree & { seo: { title?: string } };
 const base = () =>
-  tree(['s1', 's2', 's3', 's4'], [el('s1'), el('s2', ['c']), el('c', ['h', 'p']), el('h'), el('p'), el('s3'), inst('s4', { aside: ['z'], content: ['x', 'y'] }), el('x'), el('y'), el('z')]);
+  tree(
+    ['s1', 's2', 's3', 's4'],
+    [
+      el('s1'),
+      el('s2', ['c']),
+      el('c', ['h', 'p']),
+      el('h'),
+      el('p'),
+      el('s3'),
+      inst('s4', { aside: ['z'], content: ['x', 'y'] }),
+      el('x'),
+      el('y'),
+      el('z')
+    ]
+  );
 
 /** `t` with one subtree removed, as node.remove leaves it. */
 function without(t: NodeTree, id: string, ids: string[]) {
@@ -27,7 +42,14 @@ const childrenOf = (t: NodeTree, id: string) => (t.nodes[id] as unknown as { chi
 describe('finding a removal between two versions', () => {
   it('names the subtree, its list and its neighbours', () => {
     const b = base();
-    expect(findRemoval(b, without(b, 's2', ['s2', 'c', 'h', 'p']))).toEqual({ rootId: 's2', ids: ['s2', 'c', 'h', 'p'], parentId: null, slot: undefined, left: ['s1'], right: ['s3', 's4'] });
+    expect(findRemoval(b, without(b, 's2', ['s2', 'c', 'h', 'p']))).toEqual({
+      rootId: 's2',
+      ids: ['s2', 'c', 'h', 'p'],
+      parentId: null,
+      slot: undefined,
+      left: ['s1'],
+      right: ['s3', 's4']
+    });
     expect(findRemoval(b, without(b, 'x', ['x']))).toMatchObject({ rootId: 'x', parentId: 's4', slot: 'content', left: [], right: ['y'] });
     expect(findRemoval(b, without(b, 's4', ['s4', 'x', 'y', 'z']))).toMatchObject({ left: ['s3', 's2', 's1'], right: [] });
   });
@@ -35,7 +57,9 @@ describe('finding a removal between two versions', () => {
   it('finds and restores a node whose ID is also an object property name', () => {
     for (const id of ['toString', '__proto__']) {
       // As JSON.parse reads a hand-edited document: every key is the object's own.
-      const b = JSON.parse(`{"seo":{},"rootIds":["s1","${id}"],"nodes":{"s1":${JSON.stringify(el('s1'))},"${id}":${JSON.stringify(el(id))}}}`) as NodeTree;
+      const b = JSON.parse(
+        `{"seo":{},"rootIds":["s1","${id}"],"nodes":{"s1":${JSON.stringify(el('s1'))},"${id}":${JSON.stringify(el(id))}}}`
+      ) as NodeTree;
       const a = JSON.parse(`{"seo":{},"rootIds":["s1"],"nodes":{"s1":${JSON.stringify(el('s1'))}}}`) as NodeTree;
       const removal = findRemoval(b, a);
       expect(removal?.rootId).toBe(id);
@@ -69,7 +93,11 @@ describe('restoring a removal', () => {
   };
 
   it('puts a section back between its neighbours, with its content, keeping later edits elsewhere', () => {
-    const { b, current, r } = removeAndRestore('s2', ['s2', 'c', 'h', 'p'], (t) => ((t.nodes.s3 as unknown as { name: string }).name = 'Edited'));
+    const { b, current, r } = removeAndRestore(
+      's2',
+      ['s2', 'c', 'h', 'p'],
+      (t) => ((t.nodes.s3 as unknown as { name: string }).name = 'Edited')
+    );
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(rootsOf(r.tree)).toEqual(['s1', 's2', 's3', 's4']);
@@ -83,7 +111,10 @@ describe('restoring a removal', () => {
     const nested = removeAndRestore('h', ['h'], () => {});
     expect(nested.r.ok && childrenOf(nested.r.tree, 'c')).toEqual(['h', 'p']);
     const slotted = removeAndRestore('y', ['y'], () => {});
-    expect(slotted.r.ok && (slotted.r.tree.nodes.s4 as unknown as { slots: Record<string, string[]> }).slots).toEqual({ aside: ['z'], content: ['x', 'y'] });
+    expect(slotted.r.ok && (slotted.r.tree.nodes.s4 as unknown as { slots: Record<string, string[]> }).slots).toEqual({
+      aside: ['z'],
+      content: ['x', 'y']
+    });
   });
 
   it('uses the nearest neighbour still there when the next one has gone too', () => {
@@ -121,7 +152,11 @@ describe('restoring a removal', () => {
       t.nodes.c = el('c') as never;
     });
     expect(taken.r).toEqual({ ok: false, reason: 'Part of it is back on the page already.' });
-    const slotGone = removeAndRestore('y', ['y'], (t) => delete (t.nodes.s4 as unknown as { slots: Record<string, string[]> }).slots.content);
+    const slotGone = removeAndRestore(
+      'y',
+      ['y'],
+      (t) => delete (t.nodes.s4 as unknown as { slots: Record<string, string[]> }).slots.content
+    );
     expect(slotGone.r).toEqual({ ok: false, reason: 'What it was inside has changed.' });
     // A neighbour moved into the gap is no clue to the order, whatever an earlier version says.
     const movedIn = removeAndRestore('s2', ['s2', 'c', 'h', 'p'], (t) => (t.rootIds = ['s1', 's4', 's3']), [base()]);
@@ -152,7 +187,10 @@ describe('restoring a removal', () => {
     };
     const version = (order: string[]) => tree(order, [...Object.values(base().nodes), el('m'), el('n')] as Array<{ id: string }>);
     // The first version shows n before m, which is not how they stand now, so the second one decides.
-    const r = removeAndRestore('s2', ['s2', 'c', 'h', 'p'], arrive, [version(['s1', 'n', 's2', 'm', 's3', 's4']), version(['s1', 'm', 's2', 'n', 's3', 's4'])]);
+    const r = removeAndRestore('s2', ['s2', 'c', 'h', 'p'], arrive, [
+      version(['s1', 'n', 's2', 'm', 's3', 's4']),
+      version(['s1', 'm', 's2', 'n', 's3', 's4'])
+    ]);
     expect(r.r.ok && rootsOf(r.r.tree)).toEqual(['s1', 'm', 's2', 'n', 's3', 's4']);
     const none = removeAndRestore('s2', ['s2', 'c', 'h', 'p'], arrive, [version(['s1', 'n', 's2', 'm', 's3', 's4'])]);
     expect(none.r).toMatchObject({ ok: false, gap: true });

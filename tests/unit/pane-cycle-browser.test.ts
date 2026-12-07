@@ -47,12 +47,17 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     plugins: [
       {
         name: 'pane-cycle',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -80,7 +85,9 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
-      new URL(route.request().url()).pathname === '/app.js' ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script }) : route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE })
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE })
     );
     await page.goto(`${SITE}/`);
   });
@@ -117,13 +124,17 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     await page.locator('#rail-layers').focus();
     expect(await walk('F6', 1)).toEqual(['canvas']);
     // Still there with both right-side panels closed, on the button focus last left in it.
-    await page.evaluate(`document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'`);
+    await page.evaluate(
+      `document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'`
+    );
     await page.locator('#canvas').focus();
     expect(await walk('F6', 1)).toEqual(['rail-ai']);
   });
 
   it('lands on the right panel’s shown view, never on one hidden behind it', async () => {
-    await page.evaluate(`document.getElementById('dock-panel-inspect').hidden = true; document.getElementById('dock-panel-styles').hidden = false`);
+    await page.evaluate(
+      `document.getElementById('dock-panel-inspect').hidden = true; document.getElementById('dock-panel-styles').hidden = false`
+    );
     await page.locator('#canvas').focus();
     expect(await walk('F6', 1)).toEqual(['styles-jump']);
   });
@@ -156,27 +167,37 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
   });
 
   it('passes over a closed right panel, a hidden AI column and a hidden sidebar, keeping the rails', async () => {
-    await page.evaluate(`document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'; document.getElementById('editor-sidebar').style.display = 'none'`);
+    await page.evaluate(
+      `document.getElementById('editor-dock').style.display = 'none'; document.getElementById('editor-ai').style.display = 'none'; document.getElementById('editor-sidebar').style.display = 'none'`
+    );
     await page.locator('#page').focus();
     expect(await walk('F6', 4)).toEqual(['rail-layers', 'canvas', 'rail-inspect', 'page']);
   });
 
   it('lands in the post writer while it covers the canvas, never on the inert canvas under it', async () => {
     await page.locator('#canvas').focus();
-    await page.evaluate(`document.querySelector('.canvas-holder').inert = true; document.querySelector('.post-writer-holder').hidden = false`);
+    await page.evaluate(
+      `document.querySelector('.canvas-holder').inert = true; document.querySelector('.post-writer-holder').hidden = false`
+    );
     await page.locator('#row').focus();
     expect(await walk('F6', 1)).toEqual(['writer']);
-    await page.evaluate(`document.querySelector('.post-writer-holder').hidden = true; document.querySelector('.seo-view-holder').hidden = false`);
+    await page.evaluate(
+      `document.querySelector('.post-writer-holder').hidden = true; document.querySelector('.seo-view-holder').hidden = false`
+    );
     await page.locator('#row').focus();
     expect(await walk('F6', 1)).toEqual(['seo']);
   });
 
   it('lands on the post writer itself when it has nothing to focus (no post open)', async () => {
-    await page.evaluate(`document.getElementById('writer').remove(); document.querySelector('.canvas-holder').inert = true; document.querySelector('.post-writer-holder').hidden = false`);
+    await page.evaluate(
+      `document.getElementById('writer').remove(); document.querySelector('.canvas-holder').inert = true; document.querySelector('.post-writer-holder').hidden = false`
+    );
     await page.locator('#row').focus();
     expect(await walk('F6', 2)).toEqual(['writer-view', 'insp-more']);
     // A post opened in it since: F6 lands on its text, not on the view it landed on before.
-    await page.evaluate(`const t = document.createElement('textarea'); t.id = 'writer'; document.querySelector('.post-writer-holder').append(t)`);
+    await page.evaluate(
+      `const t = document.createElement('textarea'); t.id = 'writer'; document.querySelector('.post-writer-holder').append(t)`
+    );
     expect(await walk('Shift+F6', 1)).toEqual(['writer']);
   });
 
@@ -192,13 +213,17 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
   });
 
   it('passes over a pane whose stop will not take focus, and lands on the right panel’s or the AI column’s heading when it has no control', async () => {
-    await page.evaluate(`for (const id of ['insp-more', 'styles-jump', 'field', 'chat', 'ai-notes', 'rail-ai', 'rail-inspect']) document.getElementById(id).disabled = true`);
+    await page.evaluate(
+      `for (const id of ['insp-more', 'styles-jump', 'field', 'chat', 'ai-notes', 'rail-ai', 'rail-inspect']) document.getElementById(id).disabled = true`
+    );
     await page.locator('#canvas').focus();
     expect(await walk('F6', 3)).toEqual(['insp-title', 'ai-title', 'page']);
   });
 
   it('visits the right panel’s line saying there is nothing to inspect when it has neither a control nor a heading', async () => {
-    await page.evaluate(`document.getElementById('dock-panel-inspect').innerHTML = '<p class="insp-workspace-note" tabindex="-1" id="insp-note">Nothing to inspect in the SEO view.</p>'`);
+    await page.evaluate(
+      `document.getElementById('dock-panel-inspect').innerHTML = '<p class="insp-workspace-note" tabindex="-1" id="insp-note">Nothing to inspect in the SEO view.</p>'`
+    );
     await page.locator('#canvas').focus();
     expect(await walk('F6', 1)).toEqual(['insp-note']);
   });

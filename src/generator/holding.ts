@@ -75,9 +75,23 @@ export function holdingState(live: ProjectState): ProjectState {
     ...site
   } = live.site;
   // Hidden from search engines as the holding modes say, on unless the author turned it off; Public's is the project's.
-  const held: SiteDoc = { ...site, pageOrder: [homeId], shell: { header: EMPTY, footer: EMPTY }, llmsTxt: false, ...(holdingNoindex(live.site) ? { noindex: true } : {}) };
+  const held: SiteDoc = {
+    ...site,
+    pageOrder: [homeId],
+    shell: { header: EMPTY, footer: EMPTY },
+    llmsTxt: false,
+    ...(holdingNoindex(live.site) ? { noindex: true } : {})
+  };
   const { brief: _brief, tasks: _tasks, handover: _handover, published: _published, ...rest } = live;
-  const projected: Marked = { ...rest, site: held, pages: { [homeId]: page }, collections: {}, components: {}, [HOLDING]: true, [LOGO]: holdingLogo(live) };
+  const projected: Marked = {
+    ...rest,
+    site: held,
+    pages: { [homeId]: page },
+    collections: {},
+    components: {},
+    [HOLDING]: true,
+    [LOGO]: holdingLogo(live)
+  };
   projections.set(live, projected);
   return projected;
 }
@@ -113,12 +127,15 @@ function holdingBody(state: ProjectState, logo: ReturnType<typeof holdingLogo>):
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean);
-  const img = logo ? `\n\t\t<img class="so-holding__logo" src={so_asset(${js(logo.file.replace(/^static\//, ''))})} alt={${js(logo.alt)}}${logo.width ? ` width="${logo.width}"` : ''}${logo.height ? ` height="${logo.height}"` : ''} />` : '';
+  const img = logo
+    ? `\n\t\t<img class="so-holding__logo" src={so_asset(${js(logo.file.replace(/^static\//, ''))})} alt={${js(logo.alt)}}${logo.width ? ` width="${logo.width}"` : ''}${logo.height ? ` height="${logo.height}"` : ''} />`
+    : '';
   // A single line break is kept as one inside its paragraph.
-  const para = (p: string) => `\n\t\t<p class="so-holding__message">${p
-    .split('\n')
-    .map((line) => `{${js(line.trim())}}`)
-    .join('<br />')}</p>`;
+  const para = (p: string) =>
+    `\n\t\t<p class="so-holding__message">${p
+      .split('\n')
+      .map((line) => `{${js(line.trim())}}`)
+      .join('<br />')}</p>`;
   return `<section class="so-holding">
 	<div class="so-container so-holding__inner">${img}
 		<h1 class="so-holding__title">{${js(title)}}</h1>${paragraphs.map(para).join('')}
@@ -189,5 +206,9 @@ export function generateHoldingPage(state: ProjectState, at: 'home' | 'missing')
     ...(at === 'missing' || siteNoindex(state.site) ? ['\t<meta name="robots" content="noindex" />'] : [])
   ];
   const script = logo ? `<script>\n\timport { asset as so_asset } from '$app/paths';\n</script>\n\n` : '';
-  return HEADER_NOTE('siteorigin/site.json') + script + `<svelte:head>\n${head.join('\n')}\n</svelte:head>\n\n${holdingBody(state, logo)}\n\n${HOLDING_CSS}`;
+  return (
+    HEADER_NOTE('siteorigin/site.json') +
+    script +
+    `<svelte:head>\n${head.join('\n')}\n</svelte:head>\n\n${holdingBody(state, logo)}\n\n${HOLDING_CSS}`
+  );
 }

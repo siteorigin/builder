@@ -27,7 +27,9 @@ export interface TokenRefSite {
 }
 
 const refOf = (v: unknown): string | null =>
-  v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string }).token : null;
+  v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { token?: unknown }).token === 'string'
+    ? (v as { token: string }).token
+    : null;
 
 /**
  * What replaces a style's link, at the strength the link painted: another token at the same strength, or the
@@ -87,7 +89,14 @@ export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site:
   if (dark && typeof dark === 'object')
     for (const id of Object.keys(dark)) {
       const ref = refOf(dark[id]);
-      if (ref) fn(ref, { label: 'Site styles (dark colors)', kind: 'token', tokenId: id, scheme: 'dark', replace: (next) => (dark[id] = next as never) });
+      if (ref)
+        fn(ref, {
+          label: 'Site styles (dark colors)',
+          kind: 'token',
+          tokenId: id,
+          scheme: 'dark',
+          replace: (next) => (dark[id] = next as never)
+        });
     }
   forEachTokenPropRef(state, (id, site) => fn(id, { label: site.label, kind: 'prop', replace: site.replace }));
 }
@@ -109,7 +118,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * object's token field included) and the defaults of the project's own definitions. Theme-owned defaults are fixed
  * data. A value bound to an enclosing component's property holds no token of its own.
  */
-export function forEachTokenPropRef(state: ProjectState, fn: (tokenId: string, site: TokenPropSite) => void, opts: { themeDesigns?: boolean; trees?: Array<{ owner: OwnerRef; tree: NodeTree; label: string }>; defaults?: boolean } = {}) {
+export function forEachTokenPropRef(
+  state: ProjectState,
+  fn: (tokenId: string, site: TokenPropSite) => void,
+  opts: { themeDesigns?: boolean; trees?: Array<{ owner: OwnerRef; tree: NodeTree; label: string }>; defaults?: boolean } = {}
+) {
   const visit = (schema: PropSchema, holder: Record<string, unknown>, key: string, owner: OwnerRef, label: string, nodeId?: string) => {
     const v = holder[key];
     if (v === undefined || isBinding(v)) return;
@@ -130,7 +143,8 @@ export function forEachTokenPropRef(state: ProjectState, fn: (tokenId: string, s
     if (!opts.themeDesigns && t.owner.kind === 'component' && state.components[t.owner.id]?.owner !== 'project') continue;
     for (const n of Object.values(t.tree.nodes)) {
       if (n.kind !== 'instance' || !Object.hasOwn(state.components, n.definitionId)) continue;
-      for (const [k, schema] of Object.entries(state.components[n.definitionId].properties ?? {})) if (Object.hasOwn(n.props, k)) visit(schema, n.props, k, t.owner, t.label, n.id);
+      for (const [k, schema] of Object.entries(state.components[n.definitionId].properties ?? {}))
+        if (Object.hasOwn(n.props, k)) visit(schema, n.props, k, t.owner, t.label, n.id);
     }
   }
   if (opts.defaults === false) return;
@@ -140,7 +154,9 @@ export function forEachTokenPropRef(state: ProjectState, fn: (tokenId: string, s
     for (const schema of Object.values(def.properties ?? {})) {
       visit(schema, schema as unknown as Record<string, unknown>, 'default', owner, def.name);
       // A list's or object's token field has a default of its own, which new items start with.
-      if (schema.type === 'list' || schema.type === 'object') for (const f of Object.values(schema.fields)) if (f.type === 'token') visit(f, f as unknown as Record<string, unknown>, 'default', owner, def.name);
+      if (schema.type === 'list' || schema.type === 'object')
+        for (const f of Object.values(schema.fields))
+          if (f.type === 'token') visit(f, f as unknown as Record<string, unknown>, 'default', owner, def.name);
     }
   }
 }
@@ -177,10 +193,12 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   const add = (place: string, text: unknown, tokenId?: string) => {
     if (typeof text === 'string' && /var\(/i.test(text)) out.push({ place, text, ...(tokenId ? { tokenId } : {}) });
   };
-  for (const d of Object.values(state.components)) if (d.owner === 'project' && d.kind === 'code') add(`the source of "${d.name}"`, d.source);
+  for (const d of Object.values(state.components))
+    if (d.owner === 'project' && d.kind === 'code') add(`the source of "${d.name}"`, d.source);
   const styles = (rs: unknown, place: string) => {
     // A background image's scrim is CSS text too, inside the picture's value.
-    for (const sc of Object.values((rs ?? {}) as Record<string, Record<string, unknown>>)) for (const x of Object.values(sc ?? {})) add(place, isBackgroundImageValue(x) ? x.scrim : x);
+    for (const sc of Object.values((rs ?? {}) as Record<string, Record<string, unknown>>))
+      for (const x of Object.values(sc ?? {})) add(place, isBackgroundImageValue(x) ? x.scrim : x);
   };
   for (const t of allTrees(state)) {
     if (t.owner.kind === 'component') {
@@ -195,7 +213,8 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
     }
   }
   const labels = new Map(declaredTokens(state).map((t) => [t.id, t.label]));
-  for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((c) => [c.id, c.value] as const)]) add(`the site style "${labels.get(id) ?? id}"`, v, id);
+  for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((c) => [c.id, c.value] as const)])
+    add(`the site style "${labels.get(id) ?? id}"`, v, id);
   // The dark palette's colours too, kept while it is turned off, so turning it back on finds nothing missing.
   for (const [id, v] of Object.entries(state.tokens.darkOverrides ?? {})) add(`the dark palette's "${labels.get(id) ?? id}"`, v, id);
   add("the site's custom CSS", state.site.globalCss);
@@ -233,17 +252,20 @@ export interface TokenUsePlaces {
  */
 export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces> {
   const uses = new Map<string, TokenUsePlaces>();
-  const at = (id: string) => uses.get(id) ?? uses.set(id, { pages: new Map(), shared: new Map(), components: new Map(), styles: new Map(), dark: new Map() }).get(id)!;
+  const at = (id: string) =>
+    uses.get(id) ??
+    uses.set(id, { pages: new Map(), shared: new Map(), components: new Map(), styles: new Map(), dark: new Map() }).get(id)!;
   const markFor = (owner: OwnerRef, label: string) => (id: string) => {
     if (owner.kind === 'page') at(id).pages.set(owner.id, label);
     else if (owner.kind === 'component') at(id).components.set(owner.id, label);
     else at(id).shared.set(`${owner.kind}:${owner.id}`, label);
   };
   const scan = (styles: unknown, mark: (id: string) => void) => {
-    for (const scope of Object.values((styles ?? {}) as Record<string, Record<string, unknown>>)) for (const v of Object.values(scope ?? {})) {
-      const ref = refOf(v);
-      if (ref) mark(ref);
-    }
+    for (const scope of Object.values((styles ?? {}) as Record<string, Record<string, unknown>>))
+      for (const v of Object.values(scope ?? {})) {
+        const ref = refOf(v);
+        if (ref) mark(ref);
+      }
   };
   for (const t of allTrees(state)) {
     const mark = markFor(t.owner, t.label);
@@ -329,7 +351,11 @@ export function findTokenCycleIn(state: ProjectState, scheme: 'light' | 'dark'):
 }
 
 /** A token's value after following its links, in one palette. */
-export function resolvedTokenValue(state: ProjectState, tokenId: string, scheme: 'light' | 'dark' = 'light'): TokenDef['value'] | undefined {
+export function resolvedTokenValue(
+  state: ProjectState,
+  tokenId: string,
+  scheme: 'light' | 'dark' = 'light'
+): TokenDef['value'] | undefined {
   const tokens = effectiveTokens(state, scheme);
   let v = tokens.find((t) => t.id === tokenId)?.value;
   const seen = new Set([tokenId]);

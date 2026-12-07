@@ -17,7 +17,16 @@ const src = (path: string) => JSON.stringify(resolve('src', path));
 /** Earlier turns in the conversation: the request and reply of each. */
 const TURNS = 20;
 /** The local server, set up: what the editor shows and what main answers when it is asked again after a run. */
-const PROVIDERS = JSON.stringify([{ id: 'local', label: 'Local model', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'test-model', label: 'Test model' }] }]);
+const PROVIDERS = JSON.stringify([
+  {
+    id: 'local',
+    label: 'Local model',
+    configured: true,
+    source: 'stored',
+    storage: 'local-file',
+    models: [{ id: 'test-model', label: 'Test model' }]
+  }
+]);
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -58,44 +67,44 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
   '  }),',
   // The run asks a question of its own making: choices, with or without a line on what each entails (#2537).
-  "  askWith: (question) => flushSync(() => {",
+  '  askWith: (question) => flushSync(() => {',
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), questions: [{ id: 'q1', ...question }] } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
   '  }),',
   // Another thread on screen while the running request, filed in this one, asks its question here.
-  "  elsewhere: () => flushSync(() => {",
+  '  elsewhere: () => flushSync(() => {',
   // Main's copy of the run's thread, as opening it answers: its turn asks its question.
-  "    const live = useStore.getState().conversation;",
+  '    const live = useStore.getState().conversation;',
   "    if (live.id === 'c_r') window.liveConv = { ...live, messages: [...live.messages.slice(0, -1), { ...live.messages.at(-1), questions: [{ id: 'q1', text: 'Which page should it go on?', choices: [] }] }] };",
   "    useStore.setState({ conversation: { id: 'c_other', title: 'Other', createdAt: time, messages: [] } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
   '  }),',
   // The live turn ends with an answer that says the request needs Developer mode (#1329).
-  "  blocked: () => flushSync(() => {",
+  '  blocked: () => flushSync(() => {',
   "    const text = 'A working calculator needs Developer mode, which is off. You can turn it on in Settings > General.';",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [], canUndo: false, ask: true, needs: 'developer-mode' } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' });",
   '  }),',
   // A photo in the project's library, which the answer box can answer a question with (#1968).
-  "  library: () => flushSync(() => {",
-  "    const snap = useStore.getState().snapshot;",
+  '  library: () => flushSync(() => {',
+  '    const snap = useStore.getState().snapshot;',
   "    const photo = { id: 'a_photo1', name: 'Mateo portrait', file: 'static/assets/mateo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image', createdAt: time };",
   "    const added = { ...photo, id: 'a_new1', name: 'Pasted image', hash: 'h2' };",
-  "    useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, a_photo1: photo, a_new1: added } } } } });",
+  '    useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, a_photo1: photo, a_new1: added } } } } });',
   '  }),',
-  "  chatImages: () => useStore.getState().chatImages,",
+  '  chatImages: () => useStore.getState().chatImages,',
   // The live turn, an edit, captures the client review edition it queued (#1984), then ends with it captured.
-  "  capturing: () => flushSync(() => {",
+  '  capturing: () => flushSync(() => {',
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'running', tool: 'review_capture' }] } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'validating', mode: 'edit', capturing: true });",
   '  }),',
-  "  captured: () => flushSync(() => {",
+  '  captured: () => flushSync(() => {',
   "    const text = 'The client review edition is captured.';",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'done', tool: 'review_capture' }], result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [{ status: 'pass', text: 'Captured a client review edition of Home at Desktop and Phone. Captured 2 pictures.' }], canUndo: false, reviewEdition: { editionId: '2026-11-29T10-00-00Z-0a1b2c3d', createdAt: '2026-11-29T10:00:00.000Z', captured: 2, total: 2 } } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'edit' });",
   '  }),',
   // The live turn ends Partly done: it kept a change and says the rest needs Developer mode (#2049).
-  "  partlyDone: () => flushSync(() => {",
+  '  partlyDone: () => flushSync(() => {',
   "    const text = 'Turned on Fathom Analytics. The head code and custom CSS need Developer mode, which is off.';",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'partial', summary: text, changes: [{ label: 'Turned on Fathom Analytics' }], validation: [], checks: [], canUndo: false, needs: 'developer-mode' } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'partial', mode: 'edit' });",
@@ -106,42 +115,42 @@ const ENTRY = [
   // The live turn names the model it went to, as main sends it once the model is set up.
   "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' } } })),",
   "  stopping: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'stopping', mode: 'ask' })),",
-  "  queued: () => useStore.getState().chatQueue.c_r ?? null,",
-  "  queueAll: () => useStore.getState().chatQueue,",
+  '  queued: () => useStore.getState().chatQueue.c_r ?? null,',
+  '  queueAll: () => useStore.getState().chatQueue,',
   // The next message's model, as Settings choose it.
-  "  model: (id) => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, ai: { ...useStore.getState().settings.ai, models: { local: id } } } })),",
+  '  model: (id) => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, ai: { ...useStore.getState().settings.ai, models: { local: id } } } })),',
   // A request handed over from elsewhere in the editor (Build with AI).
   "  hand: () => flushSync(() => useStore.setState({ chatRequest: { id: 'req1', text: 'Build a card', context: { pageId: window.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 }, workspaceKey: 'w' } })),",
   // The run made a file to save (#1926): as a question's answer, or with a change on an edit's card.
-  "  madeFile: (edit) => flushSync(() => {",
+  '  madeFile: (edit) => flushSync(() => {',
   "    const text = edit ? 'Renamed the site, and made a launch checklist.' : 'Here is a CSV of every page.';",
   "    const files = edit ? [{ id: 'gf_check1', name: 'checklist.md', format: 'md', bytes: 620 }] : [{ id: 'gf_seo1', name: 'seo.csv', format: 'csv', bytes: 2048 }];",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: edit ? 'completed' : 'no-changes', summary: text, changes: edit ? [{ label: 'Renamed the site' }] : [], validation: [], checks: [], canUndo: !!edit, ...(edit ? {} : { ask: true }), files } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: edit ? 'completed' : 'no-changes', mode: edit ? 'edit' : 'ask' });",
   '  }),',
   // The live turn ends having changed a component in place: History holds its step, which main pictures (#3477).
-  "  pictured: (pic) => flushSync(() => {",
+  '  pictured: (pic) => flushSync(() => {',
   "    const text = 'Restyled the card.';",
   "    window.answers['project.aiTurnCaptures'] = { state: 'found', entryId: 'h_live', runId: 'run_live', captures: [{ definitionId: 'c_card', name: 'Card', state: 'ready', before: pic, after: pic }] };",
-  "    const snap = useStore.getState().snapshot;",
+  '    const snap = useStore.getState().snapshot;',
   "    useStore.setState({ snapshot: { ...snap, revision: 2, history: { canUndo: true, canRedo: false, undoLabel: 'AI: Restyle the card', entries: [{ id: 'h_live', label: 'AI: Restyle the card', source: 'ai', time, revision: 2, applied: true, runId: 'run_live', components: 1 }] } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'completed', summary: text, changes: [{ label: 'Restyled the card' }], validation: [], checks: [], canUndo: true } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'completed', mode: 'edit' });",
   '  }),',
-  "  modal: () => useStore.getState().modal,",
-  "  chatMode: () => useStore.getState().chatMode,",
-  "  scope: () => useStore.getState().chatContextEnabled.scope,",
-  "  developerMode: () => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, developerMode: true } })),",
-  "  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),",
+  '  modal: () => useStore.getState().modal,',
+  '  chatMode: () => useStore.getState().chatMode,',
+  '  scope: () => useStore.getState().chatContextEnabled.scope,',
+  '  developerMode: () => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, developerMode: true } })),',
+  '  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),',
   // The app's own question, as the dialog host shows it, and the answer given to it.
-  "  confirming: () => getConfirm()?.title ?? null,",
-  "  confirm: (ok) => getConfirm()?.resolve(ok),",
-  "  confirms: () => pendingConfirms().length,",
-  "  toasts: () => useStore.getState().toasts.map((t) => t.text),",
-  "  shown: () => useStore.getState().conversation?.id,",
+  '  confirming: () => getConfirm()?.title ?? null,',
+  '  confirm: (ok) => getConfirm()?.resolve(ok),',
+  '  confirms: () => pendingConfirms().length,',
+  '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
+  '  shown: () => useStore.getState().conversation?.id,',
   // A request started from elsewhere (a live session guest) while the chat is idle.
   "  busy: () => flushSync(() => useStore.setState({ runStatus: 'running', activeRunId: 'run_guest', runConversationId: 'c_r' })),",
-  "  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null })),",
+  '  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null })),',
   '};'
 ].join('\n');
 
@@ -166,13 +175,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'chat-renders',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -206,11 +220,17 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     // A project as the editor has it open; made here, where the theme packs are loaded.
-    await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), createStarterState('blank', 'Renders', false) as unknown);
+    await page.evaluate(
+      (state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state),
+      createStarterState('blank', 'Renders', false) as unknown
+    );
     await page.locator('[data-message-id="m_live"]').waitFor();
   });
   afterEach(async () => {
@@ -229,7 +249,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // One render per piece, of the message that changed: none of the 41 others.
     let at = 0;
     for (const [i, piece] of ['Here is', ' what I', ' found.'].entries()) {
-      await page.evaluate(([p, a]) => (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(p as string, a === 0 ? undefined : (a as number)), [piece, at]);
+      await page.evaluate(
+        ([p, a]) =>
+          (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(
+            p as string,
+            a === 0 ? undefined : (a as number)
+          ),
+        [piece, at]
+      );
       at += piece.length;
       expect(await live()).toContain('Here is what I found.'.slice(0, at));
       expect((await renders()) - before).toBe(i + 1);
@@ -252,14 +279,19 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       'First line<br>',
       'Second line'
     ].join('\n');
-    await page.evaluate(([summary]) => (globalThis as unknown as { so: { result(r: Record<string, unknown>): void } }).so.result({ summary }), [reply]);
+    await page.evaluate(
+      ([summary]) => (globalThis as unknown as { so: { result(r: Record<string, unknown>): void } }).so.result({ summary }),
+      [reply]
+    );
     const turn = page.locator('[data-message-id="m_live"]');
     await turn.locator('table').waitFor();
     expect(await turn.locator('thead th').first().locator('br').count()).toBe(1);
     expect(await turn.locator('thead th').first().innerText()).toBe('Page\nName');
     const cells = turn.locator('tbody td');
     expect(await cells.nth(1).locator('br').count()).toBe(1);
-    expect(await cells.nth(1).innerText()).toBe('Le samedi, uniquement sur rendez-vous.\nLes visites scolaires nécessitent un rendez-vous.');
+    expect(await cells.nth(1).innerText()).toBe(
+      'Le samedi, uniquement sur rendez-vous.\nLes visites scolaires nécessitent un rendez-vous.'
+    );
     expect(await cells.nth(3).locator('br').count()).toBe(2);
     expect(await cells.nth(3).innerText()).toBe('en-hero.png\n“Studio banner.”\nReady');
     // Spaces around `<br>` in a table cell do not indent the second line under the shipped stylesheet.
@@ -286,7 +318,11 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // whole on one line (`.whole`), and that must still preserve its spaces: `pre`, never `nowrap`.
     expect(await cells.nth(9).locator('code').innerText()).toBe("grep -F 'A  B' roster.txt");
     expect(await cells.nth(9).locator('code').getAttribute('class')).toBe('whole');
-    expect(await page.evaluate<string>(`getComputedStyle(document.querySelectorAll('[data-message-id="m_live"] tbody td')[9].querySelector('code')).whiteSpace`)).toBe('pre');
+    expect(
+      await page.evaluate<string>(
+        `getComputedStyle(document.querySelectorAll('[data-message-id="m_live"] tbody td')[9].querySelector('code')).whiteSpace`
+      )
+    ).toBe('pre');
     expect(await cells.nth(11).locator('br').count()).toBe(0);
     expect(await cells.nth(11).locator('code').innerText()).toBe('<br>');
     expect(await cells.nth(11).locator('b').count()).toBe(0);
@@ -298,7 +334,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
 
   it('keeps streamed backtick-wrapped <br> as literal code once its closing backtick arrives (#2849)', async () => {
     const stream = (piece: string, at: number) =>
-      page.evaluate(([p, a]) => (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(p as string, a === 0 ? undefined : (a as number)), [piece, at]);
+      page.evaluate(
+        ([p, a]) =>
+          (globalThis as unknown as { so: { stream(t: string, at?: number): void } }).so.stream(
+            p as string,
+            a === 0 ? undefined : (a as number)
+          ),
+        [piece, at]
+      );
     const cell = page.locator('[data-message-id="m_live"] tbody td').first();
     // Chunk 1: unclosed tag inside an open backtick stays literal with no break.
     const c1 = '| Tag |\n| --- |\n| `<br';
@@ -348,11 +391,15 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // An edit's card offers its file beside its change.
     await page.evaluate('so.madeFile(true)');
     await live.locator('.result-body').getByRole('button', { name: 'Save checklist.md…' }).waitFor();
-    expect(await live.getByRole('list', { name: 'Files to save' }).getByRole('listitem').innerText()).toMatch(/checklist\.md\s+Markdown · 620 bytes/);
+    expect(await live.getByRole('list', { name: 'Files to save' }).getByRole('listitem').innerText()).toMatch(
+      /checklist\.md\s+Markdown · 620 bytes/
+    );
   });
 
   it('shows the components a turn changed before and after it on its card, beside Undo turn (#3477)', async () => {
-    const pic = await page.evaluate<string>(`(() => { const c = document.createElement('canvas'); c.width = 40; c.height = 20; return c.toDataURL('image/png'); })()`);
+    const pic = await page.evaluate<string>(
+      `(() => { const c = document.createElement('canvas'); c.width = 40; c.height = 20; return c.toDataURL('image/png'); })()`
+    );
     await page.evaluate(`so.pictured(${JSON.stringify(pic)})`);
     const live = page.locator('[data-message-id="m_live"]');
     const pictures = live.getByRole('group', { name: 'Components before and after this turn' });
@@ -400,7 +447,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('grows the composer as text is added and shrinks it as text goes, measuring it afresh only once it has grown', async () => {
     await page.evaluate('so.done()');
     // The composer's own sizing rules (the bundle leaves the stylesheets out).
-    await page.addStyleTag({ content: '.composer textarea { display: block; box-sizing: border-box; width: 320px; min-height: 56px; max-height: 240px; overflow-y: auto; padding: 10px 12px 4px; border: 0; font: 14px/1.45 sans-serif; resize: none; }' });
+    await page.addStyleTag({
+      content:
+        '.composer textarea { display: block; box-sizing: border-box; width: 320px; min-height: 56px; max-height: 240px; overflow-y: auto; padding: 10px 12px 4px; border: 0; font: 14px/1.45 sans-serif; resize: none; }'
+    });
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
     await box.click();
     await box.pressSequentially('A');
@@ -414,7 +464,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(one.fits).toBe(true);
     // Each time the box's size is set (a reset to measure it is one more), while it is at its least height: text added
     // or taken away there leaves it as it is.
-    await page.evaluate("window.styleSets = 0; new MutationObserver((r) => (window.styleSets += r.length)).observe(document.querySelector('.composer textarea'), { attributes: true, attributeFilter: ['style'] })");
+    await page.evaluate(
+      "window.styleSets = 0; new MutationObserver((r) => (window.styleSets += r.length)).observe(document.querySelector('.composer textarea'), { attributes: true, attributeFilter: ['style'] })"
+    );
     await box.pressSequentially(' short line');
     for (let i = 0; i < 5; i++) await box.press('Backspace');
     expect(await page.evaluate<number>('styleSets')).toBe(0);
@@ -531,9 +583,13 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // The button is named by its label alone, the answer it sends; its line describes it, to sight and to a screen reader.
     const described = card.getByRole('button', { name: 'A Collection', exact: true });
     expect(await described.locator('.choice-label').innerText()).toBe('A Collection');
-    expect(await described.locator('.choice-description').innerText()).toBe('One shared template; each case study is an entry you fill in.');
+    expect(await described.locator('.choice-description').innerText()).toBe(
+      'One shared template; each case study is an entry you fill in.'
+    );
     const describedBy = await described.getAttribute('aria-describedby');
-    expect(await page.evaluate(`document.getElementById(${JSON.stringify(describedBy)})?.textContent`)).toBe('One shared template; each case study is an entry you fill in.');
+    expect(await page.evaluate(`document.getElementById(${JSON.stringify(describedBy)})?.textContent`)).toBe(
+      'One shared template; each case study is an entry you fill in.'
+    );
     // A plain choice beside it stays one line, with nothing describing it.
     const plain = card.getByRole('button', { name: 'Not sure yet', exact: true });
     expect(await plain.getAttribute('aria-describedby')).toBeNull();
@@ -548,7 +604,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   });
 
   it('answers a described choice with its label in one click (#2537)', async () => {
-    await page.evaluate(`so.askWith(${JSON.stringify({ text: 'Which URL structure?', choices: ['/work/name', '/name'], choiceDescriptions: ['Grouped under one address.', 'Each at the top level.'] })})`);
+    await page.evaluate(
+      `so.askWith(${JSON.stringify({ text: 'Which URL structure?', choices: ['/work/name', '/name'], choiceDescriptions: ['Grouped under one address.', 'Each at the top level.'] })})`
+    );
     await page.locator('.question-card').getByRole('button', { name: '/name', exact: true }).click();
     await page.waitForFunction("so.calls('ai.answer').length === 1");
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([['run_live', 'q1', '/name']]);
@@ -571,10 +629,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('offers the billing page, not a rewrite of the request, when the account has no credit (#3388)', async () => {
     // The run has ended, so the composer would otherwise take the request back.
     await page.evaluate("so.ended('failed')");
-    await page.evaluate("so.result({ status: 'failed', ask: false, repair: 'billing', summary: 'The AI request failed: no remaining credit.' }, { provider: 'openai', id: 'gpt-a', label: 'GPT A' })");
+    await page.evaluate(
+      "so.result({ status: 'failed', ask: false, repair: 'billing', summary: 'The AI request failed: no remaining credit.' }, { provider: 'openai', id: 'gpt-a', label: 'GPT A' })"
+    );
     const card = page.locator('[data-message-id="m_live"] .result-card');
     await card.getByRole('button', { name: 'Open billing' }).click();
-    expect(await page.evaluate("calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1][0])")).toEqual(['https://platform.openai.com/settings/organization/billing/overview']);
+    expect(await page.evaluate("calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1][0])")).toEqual([
+      'https://platform.openai.com/settings/organization/billing/overview'
+    ]);
     expect(await card.getByRole('button', { name: /Edit and try again|Update API key/ }).count()).toBe(0);
   });
 
@@ -640,7 +702,12 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   });
 
   it('offers nothing under a collaborator’s waiting question, whose request never gets code (#1329)', async () => {
-    await page.evaluate(() => (globalThis as unknown as { so: { ask(t: string, g?: string): void } }).so.ask('A working calculator needs Developer mode. Build a static version instead?', 'Ann'));
+    await page.evaluate(() =>
+      (globalThis as unknown as { so: { ask(t: string, g?: string): void } }).so.ask(
+        'A working calculator needs Developer mode. Build a static version instead?',
+        'Ann'
+      )
+    );
     await page.locator('.question-card').waitFor();
     expect(await page.locator('.question-card .developer-mode-offer').count()).toBe(0);
   });
@@ -691,7 +758,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await paste(true)).toBe(true);
     await page.waitForFunction("so.calls('project.releasePastedImages').length > 0");
     // Each call's arguments: the pictures, by type and bytes.
-    const staged = await page.evaluate<Array<[Array<{ type: string; bytes: Record<string, number> }>]>>("so.calls('project.stagePastedImages')");
+    const staged = await page.evaluate<Array<[Array<{ type: string; bytes: Record<string, number> }>]>>(
+      "so.calls('project.stagePastedImages')"
+    );
     expect(staged).toHaveLength(1);
     expect(staged[0][0].map((f) => f.type)).toEqual(['image/png']);
     expect(Object.values(staged[0][0][0].bytes)).toEqual([0x89, 0x50, 0x4e, 0x47]);
@@ -716,7 +785,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // A library choice puts the caret back in the answer box once the menu closes.
     await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Your answer'");
     // A picture pasted into the answer box is imported for that question and answers it, never joining the next message.
-    await page.evaluate(`Object.assign(window.answers, { 'project.reviewImport': { paths: ['/tmp/paste/Pasted image.png'], rows: [] }, 'project.importAssets': { ok: true, assetIds: ['a_new1'] } })`);
+    await page.evaluate(
+      `Object.assign(window.answers, { 'project.reviewImport': { paths: ['/tmp/paste/Pasted image.png'], rows: [] }, 'project.importAssets': { ok: true, assetIds: ['a_new1'] } })`
+    );
     const prevented = await page.evaluate<boolean>(`(() => {
       const data = new DataTransfer();
       data.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png', { type: 'image/png' }));
@@ -767,7 +838,13 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.evaluate('so.result({})');
       await expect.poll(sends).toHaveLength(1);
       const [text, ctx, conversationId, recipient] = (await sends())[0] as [string, { mode?: string; pageTitle: string }, string, unknown];
-      expect([text, ctx.mode, ctx.pageTitle, conversationId, recipient]).toEqual(['Now the footer', 'ask', 'Home', 'c_r', { provider: 'local', model: 'test-model', localServer: 'http://127.0.0.1:9/v1' }]);
+      expect([text, ctx.mode, ctx.pageTitle, conversationId, recipient]).toEqual([
+        'Now the footer',
+        'ask',
+        'Home',
+        'c_r',
+        { provider: 'local', model: 'test-model', localServer: 'http://127.0.0.1:9/v1' }
+      ]);
       await card().waitFor({ state: 'detached' });
       expect(await page.evaluate('so.queued()')).toBeNull();
       // Sent once, whatever renders after it.

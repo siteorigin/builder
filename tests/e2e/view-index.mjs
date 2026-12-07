@@ -10,10 +10,12 @@ const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Index Studio', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 const framePath = () => frame.locator('html').evaluate(() => location.pathname);
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const pill = win.getByRole('group', { name: 'Preview', exact: true });
 const emptyCard = win.locator('#canvas-empty-title');
@@ -24,8 +26,26 @@ await win.locator('.post-writer [data-starter="posts"]').click();
 await eventually(async () => assert.ok((await snapshot()).state.collections?.posts, 'the blog is in the project'), 20000);
 const r = await apply(
   [
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_first01', title: 'First light', publishedAt: '2026-01-10', draft: false, excerpt: 'The first post.', body: ['One.'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_second01', title: 'Second firing', publishedAt: '2026-02-10', draft: false, excerpt: 'The second post.', body: ['Two.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_first01',
+      title: 'First light',
+      publishedAt: '2026-01-10',
+      draft: false,
+      excerpt: 'The first post.',
+      body: ['One.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_second01',
+      title: 'Second firing',
+      publishedAt: '2026-02-10',
+      draft: false,
+      excerpt: 'The second post.',
+      body: ['Two.']
+    }
   ],
   'Publish two posts'
 );
@@ -46,17 +66,32 @@ await eventually(async () => {
 
 step('View index opens the blog index in Preview');
 await openRail('Pages');
-await win.locator('.pages-collection').filter({ has: win.getByTestId('edit-layout-posts') }).getByRole('button', { name: /Index settings/ }).click();
+await win
+  .locator('.pages-collection')
+  .filter({ has: win.getByTestId('edit-layout-posts') })
+  .getByRole('button', { name: /Index settings/ })
+  .click();
 await win.getByTestId('view-index-posts').click();
 await pill.waitFor();
 await eventually(async () => assert.equal(await framePath(), index, 'the frame is on the blog index'), 30000);
-await eventually(async () => assert.equal(await frame.getByText('Second firing').count() > 0, true, `the index lists the posts: ${(await frame.locator('body').innerText()).slice(0, 300)}`), 20000);
+await eventually(
+  async () =>
+    assert.equal(
+      (await frame.getByText('Second firing').count()) > 0,
+      true,
+      `the index lists the posts: ${(await frame.locator('body').innerText()).slice(0, 300)}`
+    ),
+  20000
+);
 await win.screenshot({ path: join(SHOTS, 'view-index-preview.png') });
 
 step('Back to editing shows Home again, not the index under its name');
 await pill.getByRole('button', { name: 'Back to editing' }).click();
 await eventually(async () => assert.equal(await framePath(), home.route, 'the canvas is back on Home'), 30000);
-await eventually(async () => assert.equal(await frame.getByText('Second firing').count(), 0, 'the blog list is gone from the canvas'), 20000);
+await eventually(
+  async () => assert.equal(await frame.getByText('Second firing').count(), 0, 'the blog list is gone from the canvas'),
+  20000
+);
 assert.match(await win.locator('.toolbar-page .page').innerText(), new RegExp(home.title), 'the toolbar names Home');
 await emptyCard.waitFor({ timeout: 20000 });
 await win.screenshot({ path: join(SHOTS, 'view-index-edit.png') });
@@ -64,21 +99,36 @@ await win.screenshot({ path: join(SHOTS, 'view-index-edit.png') });
 step('Preview after it starts on Home');
 await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await pill.waitFor();
-await eventually(async () => assert.equal(await pill.locator('output').innerText(), home.route, 'the pill shows Home\'s address'), 15000);
+await eventually(async () => assert.equal(await pill.locator('output').innerText(), home.route, "the pill shows Home's address"), 15000);
 assert.equal(await framePath(), home.route, 'the frame stays on Home');
 await pill.getByRole('button', { name: 'Back to editing' }).click();
 await eventually(async () => assert.equal(await framePath(), home.route, 'the canvas stays on Home'), 15000);
 
 step('a document the page opens on its own after Edit began goes back to Home');
 // As a visitor's link that loads in full just as the author goes back to editing.
-await eventually(async () => assert.equal(await frame.locator('html').evaluate((html) => html.hasAttribute('data-so-editing')), true, 'the page is in Edit'), 15000);
+await eventually(
+  async () =>
+    assert.equal(await frame.locator('html').evaluate((html) => html.hasAttribute('data-so-editing')), true, 'the page is in Edit'),
+  15000
+);
 await frame.locator('html').evaluate((html, to) => {
   window.soLeftHome = true;
   location.assign(to);
 }, index);
 // A document other than the one that left: the index loaded, and the canvas went back from it.
-await eventually(async () => assert.deepEqual(await frame.locator('html').evaluate((html) => [location.pathname, !!window.soLeftHome, html.hasAttribute('data-so-editing')]), [home.route, false, true], 'the canvas is back on Home, after the index loaded'), 30000);
-await eventually(async () => assert.equal(await frame.getByText('Second firing').count(), 0, 'the blog list is gone from the canvas'), 20000);
+await eventually(
+  async () =>
+    assert.deepEqual(
+      await frame.locator('html').evaluate((html) => [location.pathname, !!window.soLeftHome, html.hasAttribute('data-so-editing')]),
+      [home.route, false, true],
+      'the canvas is back on Home, after the index loaded'
+    ),
+  30000
+);
+await eventually(
+  async () => assert.equal(await frame.getByText('Second firing').count(), 0, 'the blog list is gone from the canvas'),
+  20000
+);
 await emptyCard.waitFor({ timeout: 20000 });
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

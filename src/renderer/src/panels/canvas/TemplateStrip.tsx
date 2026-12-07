@@ -13,9 +13,11 @@ import { entryNounLower } from '@shared/content';
 import { sampleEntries, type TemplateMode } from '@shared/template-view';
 
 /** What a collection's layout is called on the canvas: "Journal layout", "Journal index layout". */
-export const layoutTitle = (state: ProjectState, mode: TemplateMode) => `${state.collections[mode.collectionId]?.settings.name ?? 'Collection'} ${mode.archive ? 'index layout' : 'layout'}`;
+export const layoutTitle = (state: ProjectState, mode: TemplateMode) =>
+  `${state.collections[mode.collectionId]?.settings.name ?? 'Collection'} ${mode.archive ? 'index layout' : 'layout'}`;
 /** Who an edit to it reaches. */
-export const layoutScope = (state: ProjectState, mode: TemplateMode) => (mode.archive ? 'Applies to every page of the index' : `Applies to every ${entryNounLower(state.collections[mode.collectionId])}`);
+export const layoutScope = (state: ProjectState, mode: TemplateMode) =>
+  mode.archive ? 'Applies to every page of the index' : `Applies to every ${entryNounLower(state.collections[mode.collectionId])}`;
 
 /**
  * The band over the canvas while a collection's layout is edited, a row of its own above the strip (so the selection's
@@ -25,7 +27,19 @@ export const layoutScope = (state: ProjectState, mode: TemplateMode) => (mode.ar
  * the controls go, the picker narrows to its floor, and then the collection's name is cut; who an edit reaches and Done
  * stay whole (Canvas.css).
  */
-export function TemplateStrip({ state, mode, width, left, opening }: { state: ProjectState; mode: TemplateMode; width: number; left: number; opening: boolean }) {
+export function TemplateStrip({
+  state,
+  mode,
+  width,
+  left,
+  opening
+}: {
+  state: ProjectState;
+  mode: TemplateMode;
+  width: number;
+  left: number;
+  opening: boolean;
+}) {
   const collection = state.collections[mode.collectionId];
   const samples = sampleEntries(state, mode.collectionId);
   if (!collection) return null;
@@ -34,7 +48,14 @@ export function TemplateStrip({ state, mode, width, left, opening }: { state: Pr
   const entryText = (e: (typeof samples)[number]) => `${e.draft !== false ? 'Draft · ' : ''}${e.title || e.slug}`;
   const busy = <span className="template-strip-busy">{opening && <Spinner decorative />}</span>;
   return (
-    <div className="template-strip" style={{ width, left: left - width / 2 }} role="group" aria-label={`Editing the ${layoutTitle(state, mode)}`} aria-busy={opening || undefined} data-testid="template-strip">
+    <div
+      className="template-strip"
+      style={{ width, left: left - width / 2 }}
+      role="group"
+      aria-label={`Editing the ${layoutTitle(state, mode)}`}
+      aria-busy={opening || undefined}
+      data-testid="template-strip"
+    >
       <div className="template-strip-row">
         <LayoutTemplate className="template-strip-mark" aria-hidden="true" />
         <span className="template-strip-text">
@@ -143,7 +164,11 @@ export function TemplateNoEntries({ state, mode, readOnly }: { state: ProjectSta
         }
       >
         {/* Read-only, nothing can be added: the layout can still be looked through in Layers. */}
-        <p>{readOnly ? 'A layout is shown on one of the collection’s entries, and it has none yet. You can look through the layout in Layers.' : 'A layout is shown on one of the collection’s entries. Add the first one to see it here, or edit the layout in Layers now.'}</p>
+        <p>
+          {readOnly
+            ? 'A layout is shown on one of the collection’s entries, and it has none yet. You can look through the layout in Layers.'
+            : 'A layout is shown on one of the collection’s entries. Add the first one to see it here, or edit the layout in Layers now.'}
+        </p>
       </StatusCard>
     </div>
   );

@@ -24,8 +24,25 @@ const hosted = (id: 'openai' | 'anthropic', configured: boolean): ProviderStatus
   models: id === 'openai' ? [{ id: 'gpt-a', label: 'GPT A' }] : [{ id: 'claude-a', label: 'Claude A' }]
 });
 // The free SiteOrigin AI tier (#3865): always listed, choosable with nothing set up, and not a provider set up by the author.
-const free = (serviceCheck?: ProviderStatus['serviceCheck']): ProviderStatus => ({ id: 'siteorigin', label: 'SiteOrigin AI', configured: true, source: null, storage: 'local-file', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }], disclosure: 'SiteOrigin receives your messages.', ...(serviceCheck ? { serviceCheck } : {}) });
-const local = (check?: ProviderStatus['check']): ProviderStatus => ({ id: 'local', label: 'Local model', configured: true, source: null, storage: 'local-file', models: [], ...(check ? { check } : {}) });
+const free = (serviceCheck?: ProviderStatus['serviceCheck']): ProviderStatus => ({
+  id: 'siteorigin',
+  label: 'SiteOrigin AI',
+  configured: true,
+  source: null,
+  storage: 'local-file',
+  models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }],
+  disclosure: 'SiteOrigin receives your messages.',
+  ...(serviceCheck ? { serviceCheck } : {})
+});
+const local = (check?: ProviderStatus['check']): ProviderStatus => ({
+  id: 'local',
+  label: 'Local model',
+  configured: true,
+  source: null,
+  storage: 'local-file',
+  models: [],
+  ...(check ? { check } : {})
+});
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -95,13 +112,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'settings-provider-activation',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -129,7 +151,19 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await browser?.close();
   }, 60_000);
 
-  const mount = async (providers: ProviderStatus[], provider: 'openai' | 'anthropic' | 'local' | null, viewed?: 'openai' | 'anthropic' | 'local', before?: string, opts: { enabled?: boolean; baseURL?: string; toolMode?: string; holdFirst?: boolean; localModels?: { ok: boolean; models: string[]; message?: string; server?: string } } = {}) => {
+  const mount = async (
+    providers: ProviderStatus[],
+    provider: 'openai' | 'anthropic' | 'local' | null,
+    viewed?: 'openai' | 'anthropic' | 'local',
+    before?: string,
+    opts: {
+      enabled?: boolean;
+      baseURL?: string;
+      toolMode?: string;
+      holdFirst?: boolean;
+      localModels?: { ok: boolean; models: string[]; message?: string; server?: string };
+    } = {}
+  ) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -137,11 +171,19 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     if (before) await page.evaluate(before);
-    await page.evaluate(([list, p, v, on]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(list, p, v, on), [providers, provider, viewed ?? null, opts] as unknown[]);
+    await page.evaluate(([list, p, v, on]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(list, p, v, on), [
+      providers,
+      provider,
+      viewed ?? null,
+      opts
+    ] as unknown[]);
   };
   const providerWrites = () =>
     page.evaluate(() =>
@@ -159,9 +201,14 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   const shareProblem = () => page.evaluate('so.shareProblem()');
   const enabled = () => page.evaluate('so.enabled()');
   const open = () => page.evaluate('so.open()');
-  const asked = (method: string) => page.evaluate((m) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === m).length, method);
+  const asked = (method: string) =>
+    page.evaluate((m) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === m).length, method);
   const connect = () => page.getByRole('button', { name: /^(Connect|Try again)$/ }).click();
-  const configured = (id: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { providers: ProviderStatus[] } }).bridge.providers.find((x) => x.id === p)?.configured, id);
+  const configured = (id: string) =>
+    page.evaluate(
+      (p) => (globalThis as unknown as { bridge: { providers: ProviderStatus[] } }).bridge.providers.find((x) => x.id === p)?.configured,
+      id
+    );
 
   beforeEach(() => {
     errors = [];
@@ -216,7 +263,10 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   // Opened with nothing set up (Connect a provider in an empty AI panel), the page starts on the default's setup, with the
   // Default model row after the providers: a first visit has nothing to choose there yet (#3772).
-  const expanded = () => page.evaluate<string[]>(`[...document.querySelectorAll('.settings-provider-toggle[aria-expanded="true"]')].map((b) => b.closest('[data-provider]')?.getAttribute('data-provider'))`);
+  const expanded = () =>
+    page.evaluate<string[]>(
+      `[...document.querySelectorAll('.settings-provider-toggle[aria-expanded="true"]')].map((b) => b.closest('[data-provider]')?.getAttribute('data-provider'))`
+    );
   // Whether the providers come before the Default model row; null while either is missing.
   const providersFirst = () =>
     page.evaluate<boolean | null>(`(() => {
@@ -224,7 +274,8 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
       const row = document.querySelector('#settings-default-model-select');
       return list && row ? !!(list.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) : null;
     })()`);
-  const setProviders = (list: ProviderStatus[]) => page.evaluate((l) => (globalThis as unknown as { so: { setProviders(p: unknown): void } }).so.setProviders(l), list);
+  const setProviders = (list: ProviderStatus[]) =>
+    page.evaluate((l) => (globalThis as unknown as { so: { setProviders(p: unknown): void } }).so.setProviders(l), list);
   const unset = (p: ProviderStatus): ProviderStatus => ({ ...p, configured: false });
   const nothingSetUp = () => [free(), hosted('openai', false), hosted('anthropic', false), unset(local())];
 
@@ -263,7 +314,10 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('leaves saved keys that can’t be read to their own repair, opening nothing by itself (#3772)', async () => {
-    await mount([free(), { ...hosted('openai', false), keysProblem: 'Your saved keys are locked.' }, hosted('anthropic', false), unset(local())], 'openai');
+    await mount(
+      [free(), { ...hosted('openai', false), keysProblem: 'Your saved keys are locked.' }, hosted('anthropic', false), unset(local())],
+      'openai'
+    );
     await toggle('openai').filter({ hasText: 'Key can’t be read' }).waitFor();
     expect(await expanded()).toEqual([]);
   });
@@ -280,8 +334,18 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   // A local server set up at a valid address may be all there is to choose: its models are waited for (#3772).
   const HELD_LISTING = "window.bridge.answers['ai.localModels'] = () => new Promise((r) => (window.bridge.list = r))";
-  const held = () => page.waitForFunction(() => typeof (globalThis as unknown as { bridge: { list?: unknown } }).bridge.list === 'function');
-  const answerListing = (models: string[]) => page.evaluate((m) => (globalThis as unknown as { bridge: { list(a: unknown): void } }).bridge.list({ ok: true, models: m, server: 'http://127.0.0.1:9/v1' }), models);
+  const held = () =>
+    page.waitForFunction(() => typeof (globalThis as unknown as { bridge: { list?: unknown } }).bridge.list === 'function');
+  const answerListing = (models: string[]) =>
+    page.evaluate(
+      (m) =>
+        (globalThis as unknown as { bridge: { list(a: unknown): void } }).bridge.list({
+          ok: true,
+          models: m,
+          server: 'http://127.0.0.1:9/v1'
+        }),
+      models
+    );
 
   it('opens nothing while a set-up local server is still listing, and nothing once it lists models (#3772)', async () => {
     await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
@@ -365,7 +429,10 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await providerWrites()).toEqual([]);
 
     await page.evaluate("bridge.test = { ok: true, message: 'Connected. first-model answered a test chat request.' }");
-    await page.locator('.settings-status').getByRole('button', { name: /Test connection|Try again/ }).click();
+    await page
+      .locator('.settings-status')
+      .getByRole('button', { name: /Test connection|Try again/ })
+      .click();
     await expect.poll(provider).toBe('local');
     expect(await providerWrites()).toEqual(['local']);
     await expect.poll(defaultChoice).toBe('Automatic');
@@ -386,7 +453,9 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await defaultRow().filter({ hasText: 'Anthropic’s account needs credit, so new chats can’t start.' }).waitFor();
     await toggle('anthropic').filter({ hasText: 'Needs credit' }).waitFor();
     await status.getByRole('button', { name: /^Open billing/ }).click();
-    const opened = await page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1]));
+    const opened = await page.evaluate(() =>
+      (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1])
+    );
     expect(opened).toEqual(['https://platform.claude.com/settings/billing']);
 
     await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a replied.' }");
@@ -408,7 +477,9 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await configured('anthropic')).toBe(false);
     expect(await asked('ai.setKey')).toBe(0);
 
-    await page.evaluate("bridge.connect = { ok: false, reason: 'offline', message: 'Could not reach the provider. Check your network connection.' }");
+    await page.evaluate(
+      "bridge.connect = { ok: false, reason: 'offline', message: 'Could not reach the provider. Check your network connection.' }"
+    );
     await connect();
     await page.getByRole('button', { name: 'Save anyway', exact: true }).click();
     await defaultOption('Claude A').waitFor({ state: 'attached' });
@@ -425,7 +496,13 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await page.evaluate("document.querySelector('details.settings-advanced').open = true");
     await page.locator('#settings-api-key').fill('local-server-key-0123456789');
     await page.getByRole('button', { name: 'Save key', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === 'ai.setKey').length)).toBe(1);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === 'ai.setKey').length
+        )
+      )
+      .toBe(1);
     await page.locator('#settings-api-key').waitFor({ state: 'detached' });
     expect(await providerWrites()).toEqual([]);
   });
@@ -456,28 +533,48 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   describe('a local server that does not answer (#3769)', () => {
     const DEFAULT_URL = 'http://127.0.0.1:8080/v1';
-    const offline = (server: string) => ({ ok: false, models: [], server, message: `Could not connect to the local model server at ${server}.` });
+    const offline = (server: string) => ({
+      ok: false,
+      models: [],
+      server,
+      message: `Could not connect to the local model server at ${server}.`
+    });
     const said = () => page.locator('.settings-providers [role="status"]').textContent();
 
     it('is not set up yet at the untouched default on a first run, not one that stopped answering', async () => {
-      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: offline(DEFAULT_URL) });
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, {
+        baseURL: DEFAULT_URL,
+        toolMode: 'auto',
+        localModels: offline(DEFAULT_URL)
+      });
       await expect.poll(said).toBe('Local model: Not set up.');
       expect(await toggle('local').textContent()).toContain('Not set up');
       expect(await toggle('local').textContent()).not.toContain('Not answering');
     });
 
     it('is not answering once it is the provider in use', async () => {
-      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: offline(DEFAULT_URL) });
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local', 'openai', undefined, {
+        baseURL: DEFAULT_URL,
+        toolMode: 'auto',
+        localModels: offline(DEFAULT_URL)
+      });
       await expect.poll(said).toBe('Local model: Not answering.');
     });
 
     it('is not answering at an address the user saved', async () => {
-      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { toolMode: 'auto', localModels: offline('http://127.0.0.1:9/v1') });
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, {
+        toolMode: 'auto',
+        localModels: offline('http://127.0.0.1:9/v1')
+      });
       await expect.poll(said).toBe('Local model: Not answering.');
     });
 
     it('lists the models of a server already running at the default', async () => {
-      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: { ok: true, models: ['first-model'], server: DEFAULT_URL } });
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, {
+        baseURL: DEFAULT_URL,
+        toolMode: 'auto',
+        localModels: { ok: true, models: ['first-model'], server: DEFAULT_URL }
+      });
       await expect.poll(said).toBe('Local model: 1 model.');
     });
   });
@@ -527,9 +624,16 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   it('drops a connection test that started before AI features were turned off (#3385)', async () => {
     await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
-    await page.evaluate("bridge.test = new Promise((r) => (bridge.release = r)); 0");
-    await page.locator('.settings-status').getByRole('button', { name: /Test connection|Try again/ }).click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.some((c) => c[0] === 'ai.testProvider'))).toBe(true);
+    await page.evaluate('bridge.test = new Promise((r) => (bridge.release = r)); 0');
+    await page
+      .locator('.settings-status')
+      .getByRole('button', { name: /Test connection|Try again/ })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.some((c) => c[0] === 'ai.testProvider'))
+      )
+      .toBe(true);
     await page.getByRole('switch', { name: 'AI features' }).click();
     await expect.poll(enabled).toBe(false);
     await page.evaluate("bridge.release({ ok: true, message: 'Connected. first-model answered a test chat request.' })");
@@ -545,7 +649,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   it('drops a Connect that AI features stopped, and keeps the key typed for when they are back (#3385, #3387)', async () => {
     await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
-    await page.evaluate("bridge.connect = new Promise((r) => (bridge.release = r)); 0");
+    await page.evaluate('bridge.connect = new Promise((r) => (bridge.release = r)); 0');
     await page.locator('#settings-api-key').fill(KEY);
     await connect();
     await expect.poll(() => asked('ai.connect')).toBe(1);

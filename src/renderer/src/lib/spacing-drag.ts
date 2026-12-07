@@ -49,7 +49,15 @@ export const GRIP_HALF = 12;
  * visible page's size on screen), a grip that would stand out past the page's edge (a full-width section with no
  * side padding) is kept inside it, so it can still be reached.
  */
-export function paddingGripAt(box: { left: number; top: number; width: number; height: number }, border: Record<SpacingSide, number>, padding: Record<SpacingSide, number>, side: SpacingSide, z: number, from?: number, frame?: { width: number; height: number }): { x: number; y: number } {
+export function paddingGripAt(
+  box: { left: number; top: number; width: number; height: number },
+  border: Record<SpacingSide, number>,
+  padding: Record<SpacingSide, number>,
+  side: SpacingSide,
+  z: number,
+  from?: number,
+  frame?: { width: number; height: number }
+): { x: number; y: number } {
   const midX = box.left + box.width / 2;
   const midY = box.top + box.height / 2;
   // From the box's outer edge inwards, for a padding of `pad`: the middle of its band, kept clear of the content.
@@ -59,7 +67,8 @@ export function paddingGripAt(box: { left: number; top: number; width: number; h
   // then: it moves with that edge, as the pointer does, and never onto the content.
   const depth = from === undefined ? depthAt(padding[side]) : inner - ((border[side] + from) * z - depthAt(from));
   // Kept inside the page only where the box's own edge is on it: an edge scrolled out of view keeps its grip with it.
-  const inside = (v: number, edge: number, size: number | undefined) => (size === undefined || edge < 0 || edge > size ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF)));
+  const inside = (v: number, edge: number, size: number | undefined) =>
+    size === undefined || edge < 0 || edge > size ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF));
   const right = box.left + box.width;
   const bottom = box.top + box.height;
   if (side === 'top') return { x: midX, y: inside(box.top + depth, box.top, frame?.height) };
@@ -106,7 +115,8 @@ export const onScreen = (px: number, zoom: number) => px * (finite(zoom) && zoom
 /** The spacing stops in size order, without a stop within half a pixel of one already kept (the earlier one stays). */
 export function spaceScale(stops: SpaceStop[]): SpaceStop[] {
   const kept: SpaceStop[] = [];
-  for (const s of stops.filter((x) => finite(x.px) && x.px > 0).sort((a, b) => a.px - b.px)) if (!kept.length || s.px - kept[kept.length - 1].px >= 0.5) kept.push(s);
+  for (const s of stops.filter((x) => finite(x.px) && x.px > 0).sort((a, b) => a.px - b.px))
+    if (!kept.length || s.px - kept[kept.length - 1].px >= 0.5) kept.push(s);
   return kept;
 }
 
@@ -146,7 +156,12 @@ export function dragLabel(v: DragValue): string {
  * the page measured them, or `names` until it has) and its size, or the size alone when it is set in pixels or its
  * setting is not known. A size is never named after a site style it only happens to match.
  */
-export function restLabel(stored: StyleValue | undefined, px: number, stops: SpaceStop[], names: Array<{ token: string; label: string }> = []): string {
+export function restLabel(
+  stored: StyleValue | undefined,
+  px: number,
+  stops: SpaceStop[],
+  names: Array<{ token: string; label: string }> = []
+): string {
   const token = typeof stored === 'object' && stored !== null && typeof stored.token === 'string' ? stored.token : null;
   const measured = token ? stops.find((s) => s.token === token) : undefined;
   const named = measured ?? (token ? names.find((n) => n.token === token) : undefined);
@@ -165,7 +180,12 @@ export function groupTokens(state: ProjectState, group: TokenGroup): Array<{ tok
 }
 
 /** What a group's scale is made of: a scale measured for one value of this is stale once it changes. */
-export const groupSignature = (state: ProjectState, group: TokenGroup) => JSON.stringify(effectiveTokens(state).filter((t) => t.group === group).map((t) => [t.id, t.value]));
+export const groupSignature = (state: ProjectState, group: TokenGroup) =>
+  JSON.stringify(
+    effectiveTokens(state)
+      .filter((t) => t.group === group)
+      .map((t) => [t.id, t.value])
+  );
 
 /** The spacing site styles a drag snaps to, with the CSS variable the page holds each one's size in. */
 export const spaceTokens = (state: ProjectState) => groupTokens(state, 'space');
@@ -208,11 +228,22 @@ export function spacingTarget(state: ProjectState, ref: ElementRef, reach: Reach
   if (!t) return null;
   // Something picked in one copy of a list (a card, or an article a computed list shows) is styled for every copy.
   const inList = !!ref.itemPath?.length;
-  if (!t.partId) return ref.instancePath.length === 0 && t.nodeId === ref.nodeId ? { owner: t.owner, nodeId: t.nodeId, styles: t.styles, offered: t.offered, everyItem: inList } : null;
-  const base: SpacingTarget = { owner: t.owner, nodeId: t.nodeId, partId: t.partId, styles: t.styles, offered: t.offered, everyItem: inList };
+  if (!t.partId)
+    return ref.instancePath.length === 0 && t.nodeId === ref.nodeId
+      ? { owner: t.owner, nodeId: t.nodeId, styles: t.styles, offered: t.offered, everyItem: inList }
+      : null;
+  const base: SpacingTarget = {
+    owner: t.owner,
+    nodeId: t.nodeId,
+    partId: t.partId,
+    styles: t.styles,
+    offered: t.offered,
+    everyItem: inList
+  };
   if (t.itemId) return { ...base, itemId: t.itemId, everyItem: false };
   const inst = treeFor(state, t.owner)?.nodes[t.nodeId];
-  const def = inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+  const def =
+    inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
   if (inst?.kind !== 'instance' || !def || !repeatedPartList(def, t.partId)) return base;
   const items = liveItemStyles(def, inst, t.partId)?.items;
   return { ...base, everyItem: true, ...(items ? { items: { ...items } } : {}) };
@@ -227,29 +258,41 @@ export interface HandlePlan {
 }
 
 /** One scope's rules in a set of styles (none when it has none). */
-export const rulesAt = (styles: ResponsiveStyles | undefined, scope: ResponsiveScope): Record<string, StyleValue> => (styles && Object.hasOwn(styles, scope) ? styles[scope] : undefined) ?? {};
+export const rulesAt = (styles: ResponsiveStyles | undefined, scope: ResponsiveScope): Record<string, StyleValue> =>
+  (styles && Object.hasOwn(styles, scope) ? styles[scope] : undefined) ?? {};
 const at = rulesAt;
 
 /** The CSS properties Custom CSS can set one side's padding or margin with: the shorthand, its axis, and the side's
  *  logical name (physical names such as padding-top are not written there). */
 function cssNames(box: SpacingBox, side: SpacingSide, rtl: boolean): string[] {
   const axis = side === 'top' || side === 'bottom' ? 'block' : 'inline';
-  const logical = side === 'top' ? 'block-start' : side === 'bottom' ? 'block-end' : (side === 'left') !== rtl ? 'inline-start' : 'inline-end';
+  const logical =
+    side === 'top' ? 'block-start' : side === 'bottom' ? 'block-end' : (side === 'left') !== rtl ? 'inline-start' : 'inline-end';
   return [box, `${box}-${axis}`, `${box}-${logical}`];
 }
 
 /** Whether Custom CSS sets one of these properties: it is written after the named styles, so it wins. */
-export const customSets = (css: StyleValue | undefined, names: string[]) => typeof css === 'string' && css.split(';').some((d) => names.includes(d.split(':')[0].trim().toLowerCase()));
+export const customSets = (css: StyleValue | undefined, names: string[]) =>
+  typeof css === 'string' && css.split(';').some((d) => names.includes(d.split(':')[0].trim().toLowerCase()));
 
 /** Whether one set of rules gives a side a value of its own: by its edge, its pair or Custom CSS. */
-export const setsSide = (rules: Record<string, StyleValue>, edge: string, pair: string | null, names: string[]) => rules[edge] !== undefined || (!!pair && rules[pair] !== undefined) || customSets(rules.customCss, names);
+export const setsSide = (rules: Record<string, StyleValue>, edge: string, pair: string | null, names: string[]) =>
+  rules[edge] !== undefined || (!!pair && rules[pair] !== undefined) || customSets(rules.customCss, names);
 
 /**
  * Whether a value written at `scope` would be beaten on one side at the previewed size: by that size's own value
  * for the side, by Custom CSS in the same rule, or within one scope by the side's own value over a pair being
  * written.
  */
-export function beaten(styles: ResponsiveStyles | undefined, scope: ResponsiveScope, shown: Size, edge: string, pair: string | null, writes: string, names: string[]): boolean {
+export function beaten(
+  styles: ResponsiveStyles | undefined,
+  scope: ResponsiveScope,
+  shown: Size,
+  edge: string,
+  pair: string | null,
+  writes: string,
+  names: string[]
+): boolean {
   if (scope === 'base' && setsSide(at(styles, shown), edge, pair, names)) return true;
   // A container width's value beats every screen size wherever that width holds, which the canvas cannot tell here.
   if (CONTAINER_SCOPES.some((c) => setsSide(styles?.[c] ?? {}, edge, pair, names))) return true;
@@ -271,10 +314,15 @@ export function planHandle(h: SpacingHandle, target: SpacingTarget, scope: Respo
   const sides: SpacingSide[] = [h.side];
   if (property === h.pair) {
     const other = handleAt(h.box, OPPOSITE[h.side]);
-    if (!beaten(target.styles, scope, shown, edgeOf(other, rtl), h.pair, property, cssNames(h.box, other.side, rtl))) sides.push(other.side);
+    if (!beaten(target.styles, scope, shown, edgeOf(other, rtl), h.pair, property, cssNames(h.box, other.side, rtl)))
+      sides.push(other.side);
   }
   const cardKeeps = (own: ResponsiveStyles) =>
-    sides.some((side) => [at(own, 'base'), at(own, shown), ...CONTAINER_SCOPES.map((c) => own?.[c] ?? {})].some((r) => setsSide(r, edgeOf(handleAt(h.box, side), rtl), h.pair, cssNames(h.box, side, rtl))));
+    sides.some((side) =>
+      [at(own, 'base'), at(own, shown), ...CONTAINER_SCOPES.map((c) => own?.[c] ?? {})].some((r) =>
+        setsSide(r, edgeOf(handleAt(h.box, side), rtl), h.pair, cssNames(h.box, side, rtl))
+      )
+    );
   if (target.everyItem && target.items && Object.values(target.items).some(cardKeeps)) return null;
   return { handle: h, property, label: STYLE_PROP_MAP[property]?.label ?? property, sides };
 }
@@ -286,19 +334,26 @@ export const previewMedia = (scope: ResponsiveScope): string | null => (scope ==
 
 /** The CSS a preview gives the dragged box: each side that moves, as the stylesheet names it, set to the value. */
 export function previewDecls(plan: HandlePlan, value: StyleValue, rtl: boolean): Array<[string, string]> {
-  const css = typeof value === 'object' && value !== null ? (typeof value.token === 'string' ? `var(${tokenVar(value.token)})` : '') : String(value);
+  const css =
+    typeof value === 'object' && value !== null ? (typeof value.token === 'string' ? `var(${tokenVar(value.token)})` : '') : String(value);
   const box = plan.handle.box;
   return plan.sides.map((side) => {
-    const prop = side === 'top' ? `${box}-block-start` : side === 'bottom' ? `${box}-block-end` : `${box}-inline-${(side === 'left') !== rtl ? 'start' : 'end'}`;
+    const prop =
+      side === 'top'
+        ? `${box}-block-start`
+        : side === 'bottom'
+          ? `${box}-block-end`
+          : `${box}-inline-${(side === 'left') !== rtl ? 'start' : 'end'}`;
     return [prop, css];
   });
 }
 
 /** The value a target holds for a property at a scope now. */
-export const storedSpacing = (target: SpacingTarget, scope: ResponsiveScope, property: string): StyleValue | undefined => at(target.styles, scope)[property];
+export const storedSpacing = (target: SpacingTarget, scope: ResponsiveScope, property: string): StyleValue | undefined =>
+  at(target.styles, scope)[property];
 
-
-export const sameStyleValue = (a: StyleValue | undefined, b: StyleValue | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+export const sameStyleValue = (a: StyleValue | undefined, b: StyleValue | undefined) =>
+  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** The one edit a drag saves. */
 export function spacingOp(target: SpacingTarget, scope: ResponsiveScope, property: string, value: StyleValue): EditOperation {

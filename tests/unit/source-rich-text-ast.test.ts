@@ -67,7 +67,11 @@ const STRAPI = [
   },
   { type: 'quote', children: [{ type: 'text', text: 'Patience.' }] },
   { type: 'code', language: 'js', children: [{ type: 'text', text: 'plant(beans)\n  .water()' }] },
-  { type: 'image', image: { url: 'https://cms.example/uploads/bed.jpg', alternativeText: 'A raised bed', caption: 'Our bed' }, children: [{ type: 'text', text: '' }] },
+  {
+    type: 'image',
+    image: { url: 'https://cms.example/uploads/bed.jpg', alternativeText: 'A raised bed', caption: 'Our bed' },
+    children: [{ type: 'text', text: '' }]
+  },
   { type: 'heading', level: 3, children: [{ type: 'text', text: 'Later' }] }
 ];
 
@@ -101,8 +105,17 @@ describe('Portable Text', () => {
   });
 
   it('reads a relative link from the page it was shown on', () => {
-    const doc = [{ _type: 'block', style: 'normal', markDefs: [{ _key: 'x', _type: 'link', href: '/visit/' }], children: [{ _type: 'span', text: 'Visit', marks: ['x'] }] }];
-    expect(portableText(doc, { base: 'https://old.example/blog/post/', dropped: 0 })).toEqual([{ type: 'p', spans: [{ text: 'Visit', link: { type: 'url', target: 'https://old.example/visit/' } }] }]);
+    const doc = [
+      {
+        _type: 'block',
+        style: 'normal',
+        markDefs: [{ _key: 'x', _type: 'link', href: '/visit/' }],
+        children: [{ _type: 'span', text: 'Visit', marks: ['x'] }]
+      }
+    ];
+    expect(portableText(doc, { base: 'https://old.example/blog/post/', dropped: 0 })).toEqual([
+      { type: 'p', spans: [{ text: 'Visit', link: { type: 'url', target: 'https://old.example/visit/' } }] }
+    ]);
   });
 
   it('counts a link it cannot keep once, however many runs of text it marks, and an annotation that is no link never', () => {
@@ -180,7 +193,11 @@ describe('Strapi Blocks', () => {
 describe('what the CMSs send', () => {
   it('keeps a Strapi Blocks link where the site sends it, making only a file’s address whole', () => {
     const flat = flattenStrapi(
-      { body: [{ type: 'paragraph', children: [{ type: 'link', url: '/about', children: [{ type: 'text', text: 'About' }] }] }], cover: { url: '/uploads/a.jpg' }, cta: { type: 'link', url: '/files/menu.pdf' } },
+      {
+        body: [{ type: 'paragraph', children: [{ type: 'link', url: '/about', children: [{ type: 'text', text: 'About' }] }] }],
+        cover: { url: '/uploads/a.jpg' },
+        cta: { type: 'link', url: '/files/menu.pdf' }
+      },
       'https://cms.example'
     ) as { body: Array<{ children: Array<{ url: string }> }>; cover: { url: string }; cta: { url: string } };
     expect(flat.body[0].children[0].url).toBe('/about');
@@ -195,11 +212,22 @@ describe('what the CMSs send', () => {
 
   it('gives a Sanity picture named by its asset its address on Sanity’s CDN', () => {
     const doc = sanityImageUrls(
-      { mainImage: { asset: { _ref: 'image-abc123-800x600-jpg', _type: 'reference' } }, body: [{ _type: 'image', asset: { _ref: 'image-def456-10x20-png' } }, { _type: 'image', asset: { _ref: 'file-xyz-pdf' } }, { _type: 'image', asset: { _ref: 'image-a-1x1-jpg', url: 'https://given.example/a.jpg' } }] },
+      {
+        mainImage: { asset: { _ref: 'image-abc123-800x600-jpg', _type: 'reference' } },
+        body: [
+          { _type: 'image', asset: { _ref: 'image-def456-10x20-png' } },
+          { _type: 'image', asset: { _ref: 'file-xyz-pdf' } },
+          { _type: 'image', asset: { _ref: 'image-a-1x1-jpg', url: 'https://given.example/a.jpg' } }
+        ]
+      },
       { projectId: 'p1', dataset: 'production' }
     ) as { mainImage: { asset: { url: string } }; body: Array<{ asset: { url?: string } }> };
     expect(doc.mainImage.asset.url).toBe('https://cdn.sanity.io/images/p1/production/abc123-800x600.jpg');
-    expect(doc.body.map((b) => b.asset.url)).toEqual(['https://cdn.sanity.io/images/p1/production/def456-10x20.png', undefined, 'https://given.example/a.jpg']);
+    expect(doc.body.map((b) => b.asset.url)).toEqual([
+      'https://cdn.sanity.io/images/p1/production/def456-10x20.png',
+      undefined,
+      'https://given.example/a.jpg'
+    ]);
     // A detail named "__proto__" stays one of the document's own.
     const odd = sanityImageUrls(JSON.parse('{"__proto__": {"x": 1}, "title": "A"}'), { projectId: 'p1', dataset: 'production' }) as object;
     expect(Object.hasOwn(odd, '__proto__')).toBe(true);
@@ -209,9 +237,20 @@ describe('what the CMSs send', () => {
   it('gives a WordPress post’s terms by grouping, its own included, and what Yoast tells search engines', () => {
     const view = wordpressView({
       id: 1,
-      _embedded: { 'wp:term': [[{ taxonomy: 'category', name: 'News' }], [{ taxonomy: 'post_tag', name: 'Beans' }], [{ taxonomy: 'genre', name: 'Mystery' }]] },
+      _embedded: {
+        'wp:term': [
+          [{ taxonomy: 'category', name: 'News' }],
+          [{ taxonomy: 'post_tag', name: 'Beans' }],
+          [{ taxonomy: 'genre', name: 'Mystery' }]
+        ]
+      },
       yoast_head_json: { title: 'Beans | Site', robots: { index: 'noindex' } }
     });
-    expect(view).toMatchObject({ categories: ['News'], tags: ['Beans'], terms: { category: ['News'], post_tag: ['Beans'], genre: ['Mystery'] }, yoast: { title: 'Beans | Site', robots: { index: 'noindex' } } });
+    expect(view).toMatchObject({
+      categories: ['News'],
+      tags: ['Beans'],
+      terms: { category: ['News'], post_tag: ['Beans'], genre: ['Mystery'] },
+      yoast: { title: 'Beans | Site', robots: { index: 'noindex' } }
+    });
   });
 });

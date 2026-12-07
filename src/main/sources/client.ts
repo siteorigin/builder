@@ -7,7 +7,21 @@
 import { redactSecrets } from './redact';
 import { isSourceReply } from './reply-preview';
 import type { SourceReply } from '@shared/api';
-import { isDroppedLinks, MAX_DETAIL, MAX_IMAGE_BYTES, MAX_IMAGES_BYTES, MAX_RECORDS, recordProblem, SAMPLE_SIZE, type DroppedLinks, type NormalizedRecord, type SyncFailure, type SyncImage, type SyncReply, type SyncRequest } from './protocol';
+import {
+  isDroppedLinks,
+  MAX_DETAIL,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES_BYTES,
+  MAX_RECORDS,
+  recordProblem,
+  SAMPLE_SIZE,
+  type DroppedLinks,
+  type NormalizedRecord,
+  type SyncFailure,
+  type SyncImage,
+  type SyncReply,
+  type SyncRequest
+} from './protocol';
 
 /**
  * A picture as a reply may give it: its size within a picture's limit and, for a sync with a spool, no bytes (its file
@@ -122,7 +136,11 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
         const refuse = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply) => {
           let message: string;
           try {
-            message = syncFailureMessage(name, code, typeof detail === 'string' && detail ? redactSecrets(detail, secrets).slice(0, MAX_DETAIL) : undefined);
+            message = syncFailureMessage(
+              name,
+              code,
+              typeof detail === 'string' && detail ? redactSecrets(detail, secrets).slice(0, MAX_DETAIL) : undefined
+            );
           } catch {
             message = syncFailureMessage(name, code);
           }
@@ -147,7 +165,8 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           end(w);
           settle();
         };
-        const fail = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply) => finish(() => refuse(code, detail, raw, reply));
+        const fail = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply) =>
+          finish(() => refuse(code, detail, raw, reply));
         const timer = setTimeout(() => fail('timeout'), own ?? timeoutMs);
         live.set(w, fail);
         signal?.addEventListener('abort', onAbort, { once: true });
@@ -162,10 +181,16 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
               !areSyncImages(m.images, request.spool !== undefined) ||
               (m.raw !== undefined && (!Array.isArray(m.raw) || m.raw.length > SAMPLE_SIZE)) ||
               // An inspection is only ever the records as sent and how many there are: never one that reads as a sync of none.
-              (inspected && (m.records.length || m.images.length || !Array.isArray(m.raw) || !Number.isSafeInteger(m.total) || (m.total as number) < m.raw.length)) ||
+              (inspected &&
+                (m.records.length ||
+                  m.images.length ||
+                  !Array.isArray(m.raw) ||
+                  !Number.isSafeInteger(m.total) ||
+                  (m.total as number) < m.raw.length)) ||
               (!inspected && m.total !== undefined) ||
               // Only records read into entries have links that were dropped.
-              (m.droppedLinks !== undefined && (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string')))
+              (m.droppedLinks !== undefined &&
+                (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string')))
             )
               fail('invalid');
             else
@@ -175,11 +200,12 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                   images: m.images,
                   ...(m.raw ? { raw: m.raw } : {}),
                   ...(inspected ? { total: m.total } : {}),
-                  ...(m.droppedLinks ? { droppedLinks: { count: m.droppedLinks.count, records: m.droppedLinks.records, first: [...m.droppedLinks.first] } } : {})
+                  ...(m.droppedLinks
+                    ? { droppedLinks: { count: m.droppedLinks.count, records: m.droppedLinks.records, first: [...m.droppedLinks.first] } }
+                    : {})
                 })
               );
-          }
-          else if (m.ok === false && typeof m.code === 'string' && Object.hasOwn(REASONS, m.code))
+          } else if (m.ok === false && typeof m.code === 'string' && Object.hasOwn(REASONS, m.code))
             // Only a sample shows the records as sent, and never more of them than a passing one would.
             fail(
               m.code,

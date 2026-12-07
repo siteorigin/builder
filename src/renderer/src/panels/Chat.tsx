@@ -1,24 +1,145 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleHelp, Clock, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Paperclip, Pencil, Plus, Search, Settings2, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
-import { choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type ProviderId } from '@shared/api';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  CircleAlert,
+  CircleHelp,
+  Clock,
+  Component,
+  Cpu,
+  FileText,
+  Globe,
+  History,
+  ImagePlus,
+  Info,
+  KeyRound,
+  LayoutTemplate,
+  MessageCircleQuestionMark,
+  MousePointerClick,
+  PanelBottom,
+  PanelTop,
+  Paperclip,
+  Pencil,
+  Plus,
+  Search,
+  Settings2,
+  Sparkles,
+  Square,
+  Trash2,
+  TriangleAlert
+} from 'lucide-react';
+import {
+  choiceDescription,
+  codeModeOff,
+  turnQuestions,
+  grantsWider,
+  type ChatContext,
+  type ChatEditScope,
+  type ChatImageRef,
+  type ChatMessage,
+  type ConversationSummary,
+  type ProviderId
+} from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import { type ProjectState } from '@shared/types';
 import { refLabel } from '@shared/model';
 import { setAiFeatures } from '../lib/ai-switch';
-import { api, canvasTarget, getState, layoutChange, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, openThread, openRunThread, replaceThread } from '../store';
-import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
-import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
+import {
+  api,
+  canvasTarget,
+  getState,
+  layoutChange,
+  refreshProviders,
+  saveLocal,
+  saveSettings,
+  sendPicksAhead,
+  setState,
+  shownRun,
+  toast,
+  useStore,
+  confirmDialog,
+  selectChatDraft,
+  selectChatImages,
+  setChatDraft,
+  openThread,
+  openRunThread,
+  replaceThread
+} from '../store';
+import {
+  afterSendMessage,
+  afterSendTextFiles,
+  attachableRef,
+  attachImage,
+  draftFor,
+  imagesFor,
+  MAX_CHAT_IMAGES,
+  lastSentText,
+  moveDraft,
+  moveImages,
+  moveTextFiles,
+  textFilesFor,
+  unsentDrafts,
+  withDraft,
+  withImages,
+  withTextFiles
+} from '../lib/chatDrafts';
+import {
+  importAnswerImage,
+  importIntoChat,
+  importPastedAnswerImage,
+  importPastedIntoChat,
+  isFileDrag,
+  pastedImageFiles,
+  retargetDrops
+} from '../lib/chat-drop';
 import { chatNotice, modelLines, nextRecipient, recipientText, sameRecipient, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@shared/turn-model';
 import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
-import { carryPick, chatAi, chatModelFor, defaultChatModel, defaultPatch, pickFor, ROUTED_CHAT, sameChatModel, storedPick, storePick, type ChatModel } from '../lib/chatModel';
+import {
+  carryPick,
+  chatAi,
+  chatModelFor,
+  defaultChatModel,
+  defaultPatch,
+  pickFor,
+  ROUTED_CHAT,
+  sameChatModel,
+  storedPick,
+  storePick,
+  type ChatModel
+} from '../lib/chatModel';
 import { newId } from '@shared/ids';
-import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, routingFrontier, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
+import {
+  holdQueuedAfter,
+  queuedContext,
+  queuedFor,
+  queuedStep,
+  queuedTarget,
+  routingFrontier,
+  sameDestination,
+  updateQueued,
+  withQueued,
+  type QueuedMessage
+} from '../lib/chatQueue';
 import { componentReachText } from '../lib/component-reach';
-import { chatContextFor, codeDesign, composerScope, editScope, layoutName, seoChatView, seoViewName, targetKey, grantedScope, starterScope, untouchedSite, withGrant } from '../lib/chatTarget';
+import {
+  chatContextFor,
+  codeDesign,
+  composerScope,
+  editScope,
+  layoutName,
+  seoChatView,
+  seoViewName,
+  targetKey,
+  grantedScope,
+  starterScope,
+  untouchedSite,
+  withGrant
+} from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '@shared/chatSuggestions';
 import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
@@ -32,7 +153,17 @@ import { seoDocument } from '../lib/seo-view';
 import { saveOpenPost } from '../lib/post-draft';
 import { continueContext, resumableId, retryableId, reviewEntryId, undoableId as undoableTurn } from '../lib/result';
 import { SAYS_DEVELOPER_MODE } from '@pipeline/developer-mode';
-import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, offeredImages, questionHint, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
+import {
+  chatBusy,
+  clearRefusal,
+  composerAction,
+  imageLabels,
+  isClearCommand,
+  offeredImages,
+  questionHint,
+  waitingQuestion,
+  type WaitingQuestion
+} from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { composerKeyHint } from '../lib/shortcut-keys';
 import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../lib/chatCopiedComponent';
@@ -43,13 +174,30 @@ import { requestRoutingReview } from '../lib/formRoutingReview';
 import { perfOn, perfWork } from '../lib/perf';
 import { DisclosureMark, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { AttachCopyOffer, CopiedComponentChip, ImageChips, ImageChoices, MissingImageChoices, TextFileChips } from '../components/ChatImages';
+import {
+  AttachCopyOffer,
+  CopiedComponentChip,
+  ImageChips,
+  ImageChoices,
+  MissingImageChoices,
+  TextFileChips
+} from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { ConversationsModal } from './Conversations';
 import { activityHint, runLabel } from '../lib/conversations';
-import { type TurnActions, requestBefore, PHASE, outcome, checkCounts, summaryOf, currentStep, StripParts, previousUser } from './chat/turn';
+import {
+  type TurnActions,
+  requestBefore,
+  PHASE,
+  outcome,
+  checkCounts,
+  summaryOf,
+  currentStep,
+  StripParts,
+  previousUser
+} from './chat/turn';
 import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion } from './chat/layout';
 import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
@@ -173,7 +321,14 @@ export function Chat() {
   const turnActions = useRef<TurnActions | null>(null);
   const onUndoTurn = useCallback((runId: string) => void turnActions.current?.undoTurn(runId), []);
   const onReviewTurn = useCallback((entryId: string) => turnActions.current?.reviewTurn(entryId), []);
-  const onContinueTurn = useCallback((id: string) => turnActions.current?.continueRequest(requestBefore(turnActions.current.msgs, id), turnActions.current.msgs.find((m) => m.id === id)), []);
+  const onContinueTurn = useCallback(
+    (id: string) =>
+      turnActions.current?.continueRequest(
+        requestBefore(turnActions.current.msgs, id),
+        turnActions.current.msgs.find((m) => m.id === id)
+      ),
+    []
+  );
   const onRetryTurn = useCallback((id: string) => turnActions.current?.retryRequest(requestBefore(turnActions.current.msgs, id)), []);
   // Scrolled back far enough that the latest turn is out of sight: offer the way back.
   const [away, setAway] = useState(false);
@@ -217,14 +372,19 @@ export function Chat() {
   /** The paid model routing could send this chat's next message to, which a queued message holds for if it changes. */
   const paidFrontier = settings ? routingFrontier(settings.ai, providers) : null;
   const defaultModel = settings ? defaultChatModel(settings.ai) : null;
-  const chatSettings = useMemo(() => (settings && chatModel ? chatAi(settings.ai, chatModel) : undefined), [settings, chatModel?.provider, chatModel?.id]);
+  const chatSettings = useMemo(
+    () => (settings && chatModel ? chatAi(settings.ai, chatModel) : undefined),
+    [settings, chatModel?.provider, chatModel?.id]
+  );
   const provider = providers.find((p) => p.id === chatSettings?.provider);
   const configured = !!provider?.configured;
   /**
    * A local address is available to try. Only a successful check makes it a connected alternative, and the free
    * SiteOrigin tier, offered to everyone, counts only once it has answered (#3865): until then it is offered itself.
    */
-  const anyConnected = providers.some((p) => p.configured && (p.id === 'local' ? p.check?.ok : p.id === 'siteorigin' ? p.serviceCheck?.ok : true));
+  const anyConnected = providers.some(
+    (p) => p.configured && (p.id === 'local' ? p.check?.ok : p.id === 'siteorigin' ? p.serviceCheck?.ok : true)
+  );
   const freeTier = providers.find((p) => p.id === 'siteorigin');
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
@@ -275,7 +435,13 @@ export function Chat() {
     sizeToFit(ta);
   });
   /** The last `@` menu worked out, kept while nothing it depends on changes (the arrows only move its highlight). */
-  const mentionMemo = useRef<{ state: ProjectState | null; query: string; pageId: string | null; text: string; rows: MentionOption[] }>({ state: null, query: '', pageId: null, text: '', rows: [] });
+  const mentionMemo = useRef<{ state: ProjectState | null; query: string; pageId: string | null; text: string; rows: MentionOption[] }>({
+    state: null,
+    query: '',
+    pageId: null,
+    text: '',
+    rows: []
+  });
   const answering = useRef<string | null>(null);
   /** When the last typed answer went in: an Enter right after it never sends the message that comes back. */
   const answeredAt = useRef(0);
@@ -290,7 +456,8 @@ export function Chat() {
   const pending = running || !!(working && !working.result);
   // With no local model chosen, the server's first model takes the next message: asked whenever it may have changed
   // (another conversation, a finished run, coming back to the app), so a server that now runs another model is a switch.
-  const autoLocal = configured && provider?.id === 'local' && !chatSettings?.models.local?.trim() ? (settings?.ai.local.baseURL ?? '') : null;
+  const autoLocal =
+    configured && provider?.id === 'local' && !chatSettings?.models.local?.trim() ? (settings?.ai.local.baseURL ?? '') : null;
   const [serverModel, setServerModel] = useState<{ baseURL: string; id: string | null } | null>(null);
   /** Both questions about the server are asked again when Settings closes: a saved key can change what it answers. */
   const settingsOpen = useStore((s) => s.modal?.kind === 'settings');
@@ -321,11 +488,17 @@ export function Chat() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLocal, conversation?.id, running, settingsOpen]);
-  const next = nextRecipient(provider, chatSettings?.models, autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null, settings ? localServerKey(settings.ai.local.baseURL) : null);
+  const next = nextRecipient(
+    provider,
+    chatSettings?.models,
+    autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null,
+    settings ? localServerKey(settings.ai.local.baseURL) : null
+  );
   // The context that model's server reports, for the length warning. Asked apart from the model, so a server slow to
   // say never holds up the recipient.
   const contextModel = (configured && provider?.id === 'local' && next?.id) || '';
-  const contextKey = contextModel && settings ? JSON.stringify([settings.ai.local.baseURL, contextModel, settings.ai.local.allowRemote]) : null;
+  const contextKey =
+    contextModel && settings ? JSON.stringify([settings.ai.local.baseURL, contextModel, settings.ai.local.allowRemote]) : null;
   const [serverContext, setServerContext] = useState<{ key: string; window: number | null } | null>(null);
   const localBaseURL = settings?.ai.local.baseURL;
   useEffect(() => {
@@ -419,7 +592,8 @@ export function Chat() {
 
   /** Open History at an earlier turn's step, with what it changed and what came after it (issue 164). */
   // Only in the opening it was asked in: a review left open across a reopen never acts on another opening.
-  const reviewTurn = (entryId: string) => setState({ modal: { kind: 'history', entryId, review: true, opening: getState().snapshot?.workspaceKey } });
+  const reviewTurn = (entryId: string) =>
+    setState({ modal: { kind: 'history', entryId, review: true, opening: getState().snapshot?.workspaceKey } });
 
   /** Undo a turn, then say so: the card shows it as undone once project history reports it. */
   const undoTurn = async (runId: string) => {
@@ -459,18 +633,37 @@ export function Chat() {
       trackedRun.current = activeRunId;
       if (runStatus === 'awaiting-input') {
         // Announced once per question, when it arrives; the composer is already where it is answered.
-        if (asking && askingKey) sayOnce(`${askingKey}:asked`, `The AI needs your answer to continue: ${asking.question.text}${asking.question.widen ? ` ${widenNote(conversation, asking.question, asking.messageId)}` : ''}`);
-      } else if (runStatus === 'stopping') sayOnce(`${activeRunId}:stopping`, runMode === 'ask' ? 'Stopping the question.' : capturing ? 'Stopping the review edition capture. The changes are kept.' : 'Stopping the AI. Its changes are being undone.');
+        if (asking && askingKey)
+          sayOnce(
+            `${askingKey}:asked`,
+            `The AI needs your answer to continue: ${asking.question.text}${asking.question.widen ? ` ${widenNote(conversation, asking.question, asking.messageId)}` : ''}`
+          );
+      } else if (runStatus === 'stopping')
+        sayOnce(
+          `${activeRunId}:stopping`,
+          runMode === 'ask'
+            ? 'Stopping the question.'
+            : capturing
+              ? 'Stopping the review edition capture. The changes are kept.'
+              : 'Stopping the AI. Its changes are being undone.'
+        );
       else {
         // The step the strip names, if one is under way: said once each, in the strip's words.
         const step = [...(working?.activities ?? [])].reverse().find((a) => a.status === 'running');
         const stepKey = step ? `${activeRunId}:step:${step.id}` : '';
-        if ((runStatus === 'preparing' || runStatus === 'running') && workingUser?.context && !announced.current.has(`${activeRunId}:start`)) {
+        if (
+          (runStatus === 'preparing' || runStatus === 'running') &&
+          workingUser?.context &&
+          !announced.current.has(`${activeRunId}:start`)
+        ) {
           // Said once the request has arrived, so it names what the AI may change, in the words the strip uses, with the
           // step already under way. A question reads the site and cannot change it, so it is never said to be working on
           // anything.
           if (stepKey) announced.current.add(stepKey);
-          sayOnce(`${activeRunId}:start`, `${runMode === 'ask' ? 'AI started reading the site.' : `AI started working on ${scopeOf(workingUser.context, getState().snapshot?.state)}.`}${step ? ` ${step.label}.` : ''}`);
+          sayOnce(
+            `${activeRunId}:start`,
+            `${runMode === 'ask' ? 'AI started reading the site.' : `AI started working on ${scopeOf(workingUser.context, getState().snapshot?.state)}.`}${step ? ` ${step.label}.` : ''}`
+          );
         } else if (runStatus === 'validating' || runStatus === 'repairing') {
           // Checking and repairing are phases the author may be waiting on, so each is said when it first starts, with
           // its step unless the step only repeats the phase's words.
@@ -485,14 +678,17 @@ export function Chat() {
           else if (stepKey) sayOnce(stepKey, `${step!.label}.`);
         } else if (stepKey && announced.current.has(`${activeRunId}:start`)) sayOnce(stepKey, `${step!.label}.`);
         // An edit that has started and reports no step yet is thinking, which the strip now says, so it is said once.
-        else if (!stepKey && runStatus === 'running' && runMode !== 'ask' && announced.current.has(`${activeRunId}:start`)) sayOnce(`${activeRunId}:thinking`, `${PHASE.running}.`);
+        else if (!stepKey && runStatus === 'running' && runMode !== 'ask' && announced.current.has(`${activeRunId}:start`))
+          sayOnce(`${activeRunId}:thinking`, `${PHASE.running}.`);
       }
       // Each announcement stays until the next one replaces it: clearing it on the next update could cut it off.
     }
     const run = trackedRun.current;
-    const done = run && !announced.current.has(`${run}:done`) ? msgs.find((m) => m.role === 'assistant' && m.runId === run && m.result) : undefined;
+    const done =
+      run && !announced.current.has(`${run}:done`) ? msgs.find((m) => m.role === 'assistant' && m.runId === run && m.result) : undefined;
     // The outcome, with the same check counts the card shows beside it.
-    if (done?.result) sayOnce(`${run}:done`, `${[outcome(done.result).label, ...checkCounts(done.result)].join(', ')}. ${summaryOf(done.result)}`);
+    if (done?.result)
+      sayOnce(`${run}:done`, `${[outcome(done.result).label, ...checkCounts(done.result)].join(', ')}. ${summaryOf(done.result)}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runStatus, activeRunId, conversation, capturing]);
 
@@ -517,7 +713,8 @@ export function Chat() {
   const widenedHere = useRef<string | null>(null);
   const widenedTo = useRef<object | null>(null);
   // A starter's widening, and putting it back, are not the author choosing: they leave a set-aside selection so (#2787).
-  const setScope = (to: ChatEditScope) => setState({ chatContextEnabled: { ...getState().chatContextEnabled, scope: to }, chatSetAside: getState().chatSetAside });
+  const setScope = (to: ChatEditScope) =>
+    setState({ chatContextEnabled: { ...getState().chatContextEnabled, scope: to }, chatSetAside: getState().chatSetAside });
   const widen = () => {
     setScope('site');
     widenedTo.current = getState().chatContextEnabled;
@@ -596,7 +793,12 @@ export function Chat() {
     definitionMode: workspace ? null : definitionMode,
     writer: workspace === 'write',
     seo: seoView,
-    post: seoChosen?.kind === 'entry' ? { collectionId: seoChosen.collectionId, entryId: seoChosen.entryId } : shownPost?.kind === 'post' ? shownPost.ref : null,
+    post:
+      seoChosen?.kind === 'entry'
+        ? { collectionId: seoChosen.collectionId, entryId: seoChosen.entryId }
+        : shownPost?.kind === 'post'
+          ? shownPost.ref
+          : null,
     template: workspace ? null : templateMode
   });
   const { page, component } = scope;
@@ -611,12 +813,21 @@ export function Chat() {
   const granted = !askMode && !!conversation && Object.hasOwn(siteGrants, conversation.id);
   // This page chosen from the menu in another conversation, or here before the Yes, gives way to the grant.
   const pick = pagePick.current;
-  const pickYields = granted && !!conversation && !!pick && pick.setting === ctxChosen && ctxChosen.scope === 'page' && (pick.conversationId !== conversation.id || (grantedAt.current.get(conversation.id) ?? -1) > pick.order);
+  const pickYields =
+    granted &&
+    !!conversation &&
+    !!pick &&
+    pick.setting === ctxChosen &&
+    ctxChosen.scope === 'page' &&
+    (pick.conversationId !== conversation.id || (grantedAt.current.get(conversation.id) ?? -1) > pick.order);
   // A site still as its starter made it (#3842): its first edit with nothing selected starts from the whole site, as
   // the chip shows before it is sent. A page chosen in the SEO view is what the request is about there. Worked out only
   // while that is in question: the site is read whole for it.
-  const starterSite = !askMode && !granted && workspace !== 'seo' && ctxChosen.scope === 'selection' && !scope.selection && untouchedSite(st);
-  const grantScope = granted ? grantedScope(scope, pickYields ? 'selection' : ctxChosen.scope, true, !!conversation && Object.hasOwn(setAside, conversation.id)) : starterScope(scope, ctxChosen.scope, starterSite);
+  const starterSite =
+    !askMode && !granted && workspace !== 'seo' && ctxChosen.scope === 'selection' && !scope.selection && untouchedSite(st);
+  const grantScope = granted
+    ? grantedScope(scope, pickYields ? 'selection' : ctxChosen.scope, true, !!conversation && Object.hasOwn(setAside, conversation.id))
+    : starterScope(scope, ctxChosen.scope, starterSite);
   const ctxOn = grantScope === ctxChosen.scope ? ctxChosen : { ...ctxChosen, scope: grantScope };
   /** How far the next message goes, as the composer sends it: the selection only while something is selected. */
   const chosen = editScope(scope, ctxOn.scope);
@@ -626,7 +837,23 @@ export function Chat() {
   const localModel = configured && provider?.id === 'local';
   const headroom =
     localModel && !asking && settings
-      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && (wide || (toSelection && !!scope.additionalSelections) || (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)))), pageOnly: !askMode && !wide && chosen === 'page' && !component && !scope.post && !scope.template })
+      ? headroomWarning({
+          draft,
+          history: replayed,
+          contextWindow: settings.ai.local.contextWindow,
+          model: contextModel,
+          reportedWindow,
+          toolMode: settings.ai.local.toolMode,
+          pageTools:
+            !askMode &&
+            (wide ||
+              (toSelection && !!scope.additionalSelections) ||
+              (!component &&
+                !scope.post &&
+                !scope.template &&
+                !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)))),
+          pageOnly: !askMode && !wide && chosen === 'page' && !component && !scope.post && !scope.template
+        })
       : null;
   // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
@@ -640,20 +867,37 @@ export function Chat() {
   const suggestions: Array<{ text: string; kind: string }> = !chatShown
     ? shownStarters.current
     : (shownStarters.current = !fresh
-    ? []
-    : (workspaceStarters({ state: st, scope, ask: askMode, toSelection, developerMode: !!settings?.developerMode, seoFindings: scope.seo ? seoFindingsOf(st) : undefined, entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined }) ??
-      (askMode
-      ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
-        page
-        ? [
-            selLabel && toSelection && !scope.additionalSelections ? `Where do I change the ${sel} in the Inspector?` : `What can I change on the “${page.title}” page, and where?`,
-            `Which parts of the “${page.title}” page are shared with other pages?`
-          ].map((text) => ({ text, kind: 'ask' }))
-        : []
-      : // Starters are about the page or one element: layers selected together have none of their own (#2064).
-        toSelection && scope.additionalSelections
         ? []
-        : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
+        : (workspaceStarters({
+            state: st,
+            scope,
+            ask: askMode,
+            toSelection,
+            developerMode: !!settings?.developerMode,
+            seoFindings: scope.seo ? seoFindingsOf(st) : undefined,
+            entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined
+          }) ??
+          (askMode
+            ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
+              page
+              ? [
+                  selLabel && toSelection && !scope.additionalSelections
+                    ? `Where do I change the ${sel} in the Inspector?`
+                    : `What can I change on the “${page.title}” page, and where?`,
+                  `Which parts of the “${page.title}” page are shared with other pages?`
+                ].map((text) => ({ text, kind: 'ask' }))
+              : []
+            : // Starters are about the page or one element: layers selected together have none of their own (#2064).
+              toSelection && scope.additionalSelections
+              ? []
+              : chatSuggestions({
+                  state: st,
+                  assetUsage: snap.assetUsage,
+                  pageId: page?.id ?? null,
+                  selection: workspace ? null : selection,
+                  context: { page: ctxOn.page, selection: toSelection },
+                  seoFindings: seoFindingsOf(st)
+                }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question
   // says its current step, or "Reading the site" as the dock tab and the canvas say it; that it changes nothing is said
@@ -675,11 +919,24 @@ export function Chat() {
   const widened = !!working && turnQuestions(working).some((q) => grantsWider(q, q?.answered));
   // The run's scope is named as it stood when it was sent, so a rename or a removal meanwhile cannot rewrite it.
   if (activeRunId && workingUser?.context && frozenScope.current.run !== activeRunId)
-    frozenScope.current = { run: activeRunId, text: scopeOf(workingUser.context, st), from: openFrom(workingUser.context, st) ?? workingUser.context.pageTitle ?? '' };
+    frozenScope.current = {
+      run: activeRunId,
+      text: scopeOf(workingUser.context, st),
+      from: openFrom(workingUser.context, st) ?? workingUser.context.pageTitle ?? ''
+    };
   const sentScope = activeRunId && frozenScope.current.run === activeRunId ? frozenScope.current.text : '';
   // Widened from an entry or a layout, the strip names it, never the page behind it.
-  const sentFrom = activeRunId && frozenScope.current.run === activeRunId ? frozenScope.current.from : workingUser?.context ? (openFrom(workingUser.context, st) ?? workingUser.context.pageTitle) : '';
-  const sentText = workingUser?.context ? (widened && sentFrom ? `Whole site · from ${sentFrom}` : sentScope || scopeOf(workingUser.context, st)) : '';
+  const sentFrom =
+    activeRunId && frozenScope.current.run === activeRunId
+      ? frozenScope.current.from
+      : workingUser?.context
+        ? (openFrom(workingUser.context, st) ?? workingUser.context.pageTitle)
+        : '';
+  const sentText = workingUser?.context
+    ? widened && sentFrom
+      ? `Whole site · from ${sentFrom}`
+      : sentScope || scopeOf(workingUser.context, st)
+    : '';
   // A question changes nothing, which its line says first, as its message's caption does.
   const stripDetail = sentText && askRun ? `Read only · ${sentText}` : sentText;
   // How far an edit reaches, in the composer chip's house hues and with its icon, never in colour alone: amber and the
@@ -687,10 +944,24 @@ export function Chat() {
   // panel's mark for the shared header or footer. Read from the request as it was sent (and the widening allowed
   // since), never from its words: a page may be called anything.
   const sentCtx = workingUser?.context;
-  const sentWhole = !!sentCtx && (widened || (sentCtx.mode !== 'ask' && sentCtx.scope === 'site' && !sentCtx.selection) || (sentCtx.mode !== 'ask' && !sentCtx.selectionLabel && typeof sentCtx.component?.name !== 'string' && !(sentCtx.post && typeof sentCtx.post === 'object') && !(sentCtx.template && typeof sentCtx.template === 'object') && !!sentCtx.pageTitle && sentCtx.scope !== 'page'));
+  const sentWhole =
+    !!sentCtx &&
+    (widened ||
+      (sentCtx.mode !== 'ask' && sentCtx.scope === 'site' && !sentCtx.selection) ||
+      (sentCtx.mode !== 'ask' &&
+        !sentCtx.selectionLabel &&
+        typeof sentCtx.component?.name !== 'string' &&
+        !(sentCtx.post && typeof sentCtx.post === 'object') &&
+        !(sentCtx.template && typeof sentCtx.template === 'object') &&
+        !!sentCtx.pageTitle &&
+        sentCtx.scope !== 'page'));
   // As scopeOf names it: only an element it can name is said to be in the shared header or footer.
-  const sentShell = sentCtx?.selection?.owner?.kind === 'shell' && (sentCtx.selectionLabel || sentCtx.selection.instancePath?.length) ? sentCtx.selection.owner.id : null;
-  const stripReach = askRun || !sentText ? null : sentWhole ? 'site' : typeof sentCtx?.component?.name === 'string' ? 'def' : sentShell ? 'shared' : null;
+  const sentShell =
+    sentCtx?.selection?.owner?.kind === 'shell' && (sentCtx.selectionLabel || sentCtx.selection.instancePath?.length)
+      ? sentCtx.selection.owner.id
+      : null;
+  const stripReach =
+    askRun || !sentText ? null : sentWhole ? 'site' : typeof sentCtx?.component?.name === 'string' ? 'def' : sentShell ? 'shared' : null;
   // The running turn's model is said in the strip where it differs from the composer's next one, and while a question
   // waits, when the composer's answer box has no model to show; otherwise the composer names both, and the model menu
   // says what the running request went to.
@@ -698,7 +969,13 @@ export function Chat() {
   const runModelShown = !!inFlight && (!next || routed || !sameRecipient(inFlight, next) || !!asking);
   // The footnote under a waiting question's answers, when there is something the answers and the composer do not say.
   const askingHint = asking
-    ? [questionHint(asking.question, reviewing), answerElsewhere && inFlight ? `Your answer goes to ${turnModelText(inFlight)}, which asked.` : '', draft.trim() || images.length || textFiles.length ? 'Your unsent message is kept for afterwards.' : ''].filter(Boolean).join(' ')
+    ? [
+        questionHint(asking.question, reviewing),
+        answerElsewhere && inFlight ? `Your answer goes to ${turnModelText(inFlight)}, which asked.` : '',
+        draft.trim() || images.length || textFiles.length ? 'Your unsent message is kept for afterwards.' : ''
+      ]
+        .filter(Boolean)
+        .join(' ')
     : '';
   // A question waiting in the card below: the strip steps back to status lines over it (another thread's strip never does).
   const stripAsking = waiting && !!asking;
@@ -706,7 +983,19 @@ export function Chat() {
     <span className={`run-target${stripReach ? ` ${stripReach}` : ''}`}>
       <StripParts
         text={stripDetail}
-        lead={stripReach === 'site' ? <Globe aria-hidden="true" /> : stripReach === 'def' ? <Component aria-hidden="true" /> : stripReach === 'shared' ? sentShell === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : null}
+        lead={
+          stripReach === 'site' ? (
+            <Globe aria-hidden="true" />
+          ) : stripReach === 'def' ? (
+            <Component aria-hidden="true" />
+          ) : stripReach === 'shared' ? (
+            sentShell === 'footer' ? (
+              <PanelBottom aria-hidden="true" />
+            ) : (
+              <PanelTop aria-hidden="true" />
+            )
+          ) : null
+        }
       />
     </span>
   ) : null;
@@ -736,10 +1025,18 @@ export function Chat() {
     if (!conversation) return;
     const all = getState().chatImages;
     const now = imagesFor(all, conversation.id);
-    if (now.includes(id)) setState({ chatImages: withImages(all, conversation.id, now.filter((x) => x !== id)) });
+    if (now.includes(id))
+      setState({
+        chatImages: withImages(
+          all,
+          conversation.id,
+          now.filter((x) => x !== id)
+        )
+      });
     else {
       const r = attachImage(all, conversation.id, id);
-      if (r.outcome === 'full') toast(`A message can carry up to ${MAX_CHAT_IMAGES} images and documents. Remove one from the message first.`, 'info');
+      if (r.outcome === 'full')
+        toast(`A message can carry up to ${MAX_CHAT_IMAGES} images and documents. Remove one from the message first.`, 'info');
       else setState({ chatImages: r.images });
     }
     focusComposer();
@@ -750,7 +1047,13 @@ export function Chat() {
     setDroppingCount((n) => n + 1);
     void attachTextFilesToChat(() => api.ai.chooseTextFiles(), conversation.id)
       // The composer is focused for them only while it shows their message, and nothing else has taken focus.
-      .then(({ added, to }) => added && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer())
+      .then(
+        ({ added, to }) =>
+          added &&
+          to === getState().conversation?.id &&
+          (document.activeElement === document.body || document.activeElement === taRef.current) &&
+          focusComposer()
+      )
       .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
   };
   const addImages = (el: HTMLElement, focusLast = false) => {
@@ -758,13 +1061,23 @@ export function Chat() {
       el,
       [
         { heading: 'Add to your message' },
-        { label: 'Text files…', icon: <FileText />, description: 'Markdown, text, CSV, TSV or JSON for the AI to read', onSelect: chooseTextFiles },
+        {
+          label: 'Text files…',
+          icon: <FileText />,
+          description: 'Markdown, text, CSV, TSV or JSON for the AI to read',
+          onSelect: chooseTextFiles
+        },
         ...(attachable.length
           ? [
               { separator: true },
               { heading: 'From Assets' },
               // Two with the same name are told apart by their IDs, as the message names them; a document says what it is.
-              ...imageLabels(attachable).map((i) => ({ label: i.kind === 'document' ? `${i.label} (${i.format})` : i.label, checked: images.includes(i.assetId), toggle: true, onSelect: () => toggleImage(i.assetId) }))
+              ...imageLabels(attachable).map((i) => ({
+                label: i.kind === 'document' ? `${i.label} (${i.format})` : i.label,
+                checked: images.includes(i.assetId),
+                toggle: true,
+                onSelect: () => toggleImage(i.assetId)
+              }))
             ]
           : []),
         { separator: true },
@@ -780,7 +1093,8 @@ export function Chat() {
    * Whether `q` can be answered with an image added now, from the computer: never a live-session guest's, whose request
    * the host's own files never reach (Orchestrator.admitAnswerImage). A library image still answers it.
    */
-  const takesNewImage = (q: WaitingQuestion | null): q is WaitingQuestion => takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest;
+  const takesNewImage = (q: WaitingQuestion | null): q is WaitingQuestion =>
+    takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest;
   /** Whether `q` is still the question the AI waits on, unanswered, in the project it was asked in. */
   const stillAsked = (q: WaitingQuestion, opening: string | undefined) => () => {
     const s = getState();
@@ -789,13 +1103,19 @@ export function Chat() {
     if (!opening || s.snapshot?.workspaceKey !== opening || s.activeRunId !== q.runId || s.runStatus !== 'awaiting-input') return false;
     // With its thread on screen, the question shown must be this one; with another thread open, main decides (it refuses
     // an answer to any question but the one waiting), so a switch of thread never drops the image.
-    return s.conversation?.id !== s.runConversationId || waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id;
+    return (
+      s.conversation?.id !== s.runConversationId ||
+      waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id
+    );
   };
   /**
    * Answer `q` with an image added just now (#1968): dropped, pasted or chosen with the app's chooser, imported into
    * Assets beside the request that waits, then given as the answer while that question still waits.
    */
-  const answerWithNewImage = (q: WaitingQuestion, add: (target: { runId: string; questionId: string }, still: () => boolean) => Promise<string | null>) => {
+  const answerWithNewImage = (
+    q: WaitingQuestion,
+    add: (target: { runId: string; questionId: string }, still: () => boolean) => Promise<string | null>
+  ) => {
     const still = stillAsked(q, getState().snapshot?.workspaceKey);
     // Never counted as a file being added to the next message: one abandoned for another answer holds nothing up.
     void add({ runId: q.runId, questionId: q.question.id }, still).then((id) => {
@@ -819,7 +1139,14 @@ export function Chat() {
           }
         })),
         ...(library.length && takesNewImage(q) ? [{ separator: true as const }] : []),
-        ...(takesNewImage(q) ? [{ label: 'Add an image from your computer…', onSelect: () => answerWithNewImage(q, (target, still) => importAnswerImage(undefined, target, still)) }] : [])
+        ...(takesNewImage(q)
+          ? [
+              {
+                label: 'Add an image from your computer…',
+                onSelect: () => answerWithNewImage(q, (target, still) => importAnswerImage(undefined, target, still))
+              }
+            ]
+          : [])
       ],
       'Answer with an image',
       { focusLast, above: true }
@@ -832,7 +1159,16 @@ export function Chat() {
   /** What the next message may change (Edit) or is about (Ask), shown as one chip whose menu holds the other choices.
    *  An element inside a placed component is limited by that component, or the part of it selected (agent/scope.ts),
    *  so it is named by it. A question changes nothing, so it is about the selection or the page, never "the whole site". */
-  type ScopeChoice = { value: ChatEditScope | 'wide'; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string; keepWhere?: boolean };
+  type ScopeChoice = {
+    value: ChatEditScope | 'wide';
+    label: string;
+    description: string;
+    icon: ReactNode;
+    title: string;
+    chip: string;
+    where?: string;
+    keepWhere?: boolean;
+  };
   // An edit is limited by the containing placement; a question is about the element itself.
   const selName = askMode ? selLabel : (boundary ?? selLabel);
   // Layers selected together (#2064): the chip names them as Layers does ("3 sections"), and its title by the one
@@ -850,49 +1186,204 @@ export function Chat() {
   const seoName = seoViewName(scope.seo);
   const emptyTitle = seoName
     ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
-    : listedNow && !isReadOnlyCollection(listedNow) ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first` : `Whole site · ${emptyChip}`;
+    : listedNow && !isReadOnlyCollection(listedNow)
+      ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first`
+      : `Whole site · ${emptyChip}`;
   // With a post, a layout or a component's design open, an edit keeps to it unless the author chooses the whole site
   // (#1961): what is open stays what "this" means. A question changes nothing, so it is never offered.
-  const openName = scope.post ? `the ${openNoun} “${scope.post.title || 'Untitled'}”` : scope.template ? `the ${layoutName(scope.template)}` : component ? component.name : '';
-  const wholeFrom: ScopeChoice[] = askMode || !openKey ? [] : [{ value: 'wide', label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: `Whole site · from ${openName}`, chip: 'Whole site', where: `from ${openName}` }];
+  const openName = scope.post
+    ? `the ${openNoun} “${scope.post.title || 'Untitled'}”`
+    : scope.template
+      ? `the ${layoutName(scope.template)}`
+      : component
+        ? component.name
+        : '';
+  const wholeFrom: ScopeChoice[] =
+    askMode || !openKey
+      ? []
+      : [
+          {
+            value: 'wide',
+            label: 'Whole site',
+            description: 'Any page, the header and footer, styles and collections',
+            icon: <Globe />,
+            title: `Whole site · from ${openName}`,
+            chip: 'Whole site',
+            where: `from ${openName}`
+          }
+        ];
   const scopeOptions: ScopeChoice[] = scope.post
     ? // A post is what the message is about by default. The AI asks before changing more.
-      [{ value: 'page' as const, label: `This ${openNoun}`, description: askMode ? `The ${openNoun} you have open` : 'Its words and details', icon: <Pencil />, title: askMode ? `The ${openNoun} “${scope.post.title}”` : `Only the ${openNoun} “${scope.post.title}”`, chip: scope.post.title, where: `this ${openNoun}`, keepWhere: true }, ...wholeFrom]
-    : scope.empty
-    ? // The writer with no post open shows no page: a change reaches the whole site, never the page out of sight under
-      // the writer (#895, #1424), and a question reads the site.
-      [askMode ? { value: 'page' as const, label: 'Whole site', description: 'Its entries and pages', icon: <Globe />, title: seoName ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}` : 'The whole site', chip: 'Whole site', ...(seoName ? { where: seoName } : {}) } : { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: emptyTitle, chip: 'Whole site', where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open') }]
-    : scope.template
-    ? // So is a collection's layout: every entry's page shown through it, never the page behind it.
-      [{ value: 'page' as const, label: 'This layout', description: askMode ? 'The layout you have open' : 'Every entry shown through it', icon: <LayoutTemplate />, title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`, chip: layoutName(scope.template), where: scope.template.archive ? 'the index' : 'every entry', keepWhere: true }, ...wholeFrom]
-    : component
-    ? [
-        ...(selLabel ? [{ value: 'selection' as const, label: selLabel, description: more ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho}, in ${component.name}` : `Only ${groupWho}, in ${component.name} everywhere it is used`, chip: selLabel, where: `${component.name} everywhere` }] : []),
-        // The chip says how far a change to the design reaches, as the studio's band does (#3471).
-        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: componentReach },
+      [
+        {
+          value: 'page' as const,
+          label: `This ${openNoun}`,
+          description: askMode ? `The ${openNoun} you have open` : 'Its words and details',
+          icon: <Pencil />,
+          title: askMode ? `The ${openNoun} “${scope.post.title}”` : `Only the ${openNoun} “${scope.post.title}”`,
+          chip: scope.post.title,
+          where: `this ${openNoun}`,
+          keepWhere: true
+        },
         ...wholeFrom
       ]
-    : page
-      ? [
-          ...(selLabel && selName
-            ? [{ value: 'selection' as const, label: selName, description: more ? (askMode ? 'The selected layers' : 'Only these layers') : askMode ? 'The selected element' : partOnly ? 'Only this part of the component' : boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho} on ${page.title}` : partOnly ? `Only ${boundary}` : scope.selection?.instancePath.length ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}` : `Only ${groupWho}`, chip: selName, where: page.title }]
-            : []),
-          { value: 'page' as const, label: 'This page', description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`, icon: <FileText />, title: `This page · ${page.title}`, chip: page.title },
-          ...(askMode ? [] : [{ value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }])
+    : scope.empty
+      ? // The writer with no post open shows no page: a change reaches the whole site, never the page out of sight under
+        // the writer (#895, #1424), and a question reads the site.
+        [
+          askMode
+            ? {
+                value: 'page' as const,
+                label: 'Whole site',
+                description: 'Its entries and pages',
+                icon: <Globe />,
+                title: seoName
+                  ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}`
+                  : 'The whole site',
+                chip: 'Whole site',
+                ...(seoName ? { where: seoName } : {})
+              }
+            : {
+                value: 'site' as const,
+                label: 'Whole site',
+                description: 'Any page, the header and footer, styles and collections',
+                icon: <Globe />,
+                title: emptyTitle,
+                chip: 'Whole site',
+                where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open')
+              }
         ]
-      : [];
-  const scopeValue: ScopeChoice['value'] = wide ? 'wide' : scope.empty ? (askMode ? 'page' : 'site') : component ? (toSelection ? 'selection' : 'site') : askMode && chosen === 'site' ? 'page' : chosen;
+      : scope.template
+        ? // So is a collection's layout: every entry's page shown through it, never the page behind it.
+          [
+            {
+              value: 'page' as const,
+              label: 'This layout',
+              description: askMode ? 'The layout you have open' : 'Every entry shown through it',
+              icon: <LayoutTemplate />,
+              title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`,
+              chip: layoutName(scope.template),
+              where: scope.template.archive ? 'the index' : 'every entry',
+              keepWhere: true
+            },
+            ...wholeFrom
+          ]
+        : component
+          ? [
+              ...(selLabel
+                ? [
+                    {
+                      value: 'selection' as const,
+                      label: selLabel,
+                      description: more ? 'Only these layers' : 'Only this element',
+                      icon: <MousePointerClick />,
+                      title: askMode ? `${groupWho}, in ${component.name}` : `Only ${groupWho}, in ${component.name} everywhere it is used`,
+                      chip: selLabel,
+                      where: `${component.name} everywhere`
+                    }
+                  ]
+                : []),
+              // The chip says how far a change to the design reaches, as the studio's band does (#3471).
+              {
+                value: 'site' as const,
+                label: `All of ${component.name}`,
+                description: 'Everywhere it is used',
+                icon: <Component />,
+                title: askMode
+                  ? `${component.name}, the component you are editing everywhere`
+                  : `All of ${component.name}, everywhere it is used`,
+                chip: component.name,
+                where: componentReach
+              },
+              ...wholeFrom
+            ]
+          : page
+            ? [
+                ...(selLabel && selName
+                  ? [
+                      {
+                        value: 'selection' as const,
+                        label: selName,
+                        description: more
+                          ? askMode
+                            ? 'The selected layers'
+                            : 'Only these layers'
+                          : askMode
+                            ? 'The selected element'
+                            : partOnly
+                              ? 'Only this part of the component'
+                              : boundary
+                                ? `The component that holds ${selLabel}`
+                                : 'Only this element',
+                        icon: <MousePointerClick />,
+                        title: askMode
+                          ? `${groupWho} on ${page.title}`
+                          : partOnly
+                            ? `Only ${boundary}`
+                            : scope.selection?.instancePath.length
+                              ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}`
+                              : `Only ${groupWho}`,
+                        chip: selName,
+                        where: page.title
+                      }
+                    ]
+                  : []),
+                {
+                  value: 'page' as const,
+                  label: 'This page',
+                  description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`,
+                  icon: <FileText />,
+                  title: `This page · ${page.title}`,
+                  chip: page.title
+                },
+                ...(askMode
+                  ? []
+                  : [
+                      {
+                        value: 'site' as const,
+                        label: 'Whole site',
+                        description: 'Any page, the header and footer, and styles',
+                        icon: <Globe />,
+                        title: `Whole site · from ${page.title}`,
+                        chip: 'Whole site',
+                        where: `from ${page.title}`
+                      }
+                    ])
+              ]
+            : [];
+  const scopeValue: ScopeChoice['value'] = wide
+    ? 'wide'
+    : scope.empty
+      ? askMode
+        ? 'page'
+        : 'site'
+      : component
+        ? toSelection
+          ? 'selection'
+          : 'site'
+        : askMode && chosen === 'site'
+          ? 'page'
+          : chosen;
   const found = scopeOptions.find((o) => o.value === scopeValue) ?? scopeOptions[0] ?? null;
   // A selection in the shared header or footer reaches every page, so the chip says so in words, not only in green.
-  const shell = !component && found?.value === 'selection' && scope.selection?.owner.kind === 'shell' ? (scope.selection.owner.id === 'footer' ? 'shared footer' : 'shared header') : null;
-  const scopeNow = found && shell ? { ...found, where: shell, title: askMode ? `${found.title}, in the ${shell}` : `${found.title}, in the ${shell} on every page` } : found;
+  const shell =
+    !component && found?.value === 'selection' && scope.selection?.owner.kind === 'shell'
+      ? scope.selection.owner.id === 'footer'
+        ? 'shared footer'
+        : 'shared header'
+      : null;
+  const scopeNow =
+    found && shell
+      ? { ...found, where: shell, title: askMode ? `${found.title}, in the ${shell}` : `${found.title}, in the ${shell} on every page` }
+      : found;
   // A question changes nothing, so what it is about is shown, not chosen: the element or page the next edit would
   // start from (switch to Edit to change it). Ask never rewrites the Edit choice.
   const scopeChoices = askMode ? (scopeNow ? [scopeNow] : []) : scopeOptions;
   // The chip says how far an edit reaches in the house hues: plum for a component edited everywhere, amber for the
   // whole site, green for the shared header or footer. A question changes nothing, so it stays neutral.
   const keepWhere = scopeNow?.keepWhere && !shell ? ' keep-where' : '';
-  const scopeTone = askMode || !scopeNow ? '' : wide ? ' site' : component ? ' def' : scopeNow.value === 'site' ? ' site' : shell ? ' shared' : '';
+  const scopeTone =
+    askMode || !scopeNow ? '' : wide ? ' site' : component ? ' def' : scopeNow.value === 'site' ? ' site' : shell ? ' shared' : '';
   // The target leads the chip; the page it starts from is context, so when the two don't fit beside Edit or Ask the page
   // goes as a whole word rather than as a stub, and the chip keeps hugging its words. A reach whose second word says
   // what it means (the shared header, a component everywhere, a post) keeps it and shrinks instead.
@@ -919,36 +1410,50 @@ export function Chat() {
   }, [dropWhere, whereDroppable, targetRowWidth, scopeNow?.chip, scopeNow?.where, askMode]);
   const whereShown = scopeNow?.where && !(whereDroppable && dropWhere) ? scopeNow.where : '';
   /** The chip's name: its visible words first, then the full sentence of what it allows. */
-  const scopeName = scopeNow ? `${askMode ? 'Your question is about' : 'What the AI may change'}: ${scopeNow.chip}${scopeNow.where ? ` · ${scopeNow.where}` : ''}` : '';
+  const scopeName = scopeNow
+    ? `${askMode ? 'Your question is about' : 'What the AI may change'}: ${scopeNow.chip}${scopeNow.where ? ` · ${scopeNow.where}` : ''}`
+    : '';
   const openScopeMenu = (el: HTMLElement, focusLast = false) =>
     scopeMenu.openAt(
       el,
       [
         { heading: askMode ? 'Your question is about' : 'What the AI may change' },
-        ...scopeOptions.map((o) => ({ label: o.label, description: o.description, ariaLabel: o.title, icon: o.icon, checked: o.value === scopeNow?.value, onSelect: () => {
-          // Whole site for what is open, or back to it: the page's own choice and the conversation's grant stay as they are.
-          if (o.value === 'wide' || scope.post || scope.template) {
-            setState({ chatTargetSite: o.value === 'wide' ? openKey : null });
+        ...scopeOptions.map((o) => ({
+          label: o.label,
+          description: o.description,
+          ariaLabel: o.title,
+          icon: o.icon,
+          checked: o.value === scopeNow?.value,
+          onSelect: () => {
+            // Whole site for what is open, or back to it: the page's own choice and the conversation's grant stay as they are.
+            if (o.value === 'wide' || scope.post || scope.template) {
+              setState({ chatTargetSite: o.value === 'wide' ? openKey : null });
+              focusComposer();
+              return;
+            }
+            if (conversation) starterWidened.current.delete(conversation.id);
+            widenedHere.current = null;
+            setAnnounce((said) => (said === WIDENED_SAY ? '' : said));
+            // Choosing the page by hand narrows a conversation that allowed the whole site, for good (#1412): the one shown
+            // when it is chosen, which a menu left open across a switch may not have been opened on.
+            const now = getState();
+            const here = now.conversation;
+            const grants = now.chatSiteGrants;
+            const narrows = o.value === 'page' && !!here;
+            if (narrows) narrowings.current.set(here.id, (narrowings.current.get(here.id) ?? 0) + 1);
+            const narrowed = narrows ? withoutKey(grants, here.id) : grants;
+            const setting = { ...now.chatContextEnabled, scope: o.value };
+            pagePick.current = narrows ? { setting, conversationId: here.id, order: ++order.current } : null;
+            // The grant's end takes what it set aside with it, so a later one starts from what stands then (#2787).
+            setState({
+              chatContextEnabled: setting,
+              chatTargetSite: null,
+              ...(narrowed !== grants ? { chatSiteGrants: narrowed } : {}),
+              ...(narrows ? { chatSetAside: withoutKey(now.chatSetAside, here.id) } : {})
+            });
             focusComposer();
-            return;
           }
-          if (conversation) starterWidened.current.delete(conversation.id);
-          widenedHere.current = null;
-          setAnnounce((said) => (said === WIDENED_SAY ? '' : said));
-          // Choosing the page by hand narrows a conversation that allowed the whole site, for good (#1412): the one shown
-          // when it is chosen, which a menu left open across a switch may not have been opened on.
-          const now = getState();
-          const here = now.conversation;
-          const grants = now.chatSiteGrants;
-          const narrows = o.value === 'page' && !!here;
-          if (narrows) narrowings.current.set(here.id, (narrowings.current.get(here.id) ?? 0) + 1);
-          const narrowed = narrows ? withoutKey(grants, here.id) : grants;
-          const setting = { ...now.chatContextEnabled, scope: o.value };
-          pagePick.current = narrows ? { setting, conversationId: here.id, order: ++order.current } : null;
-          // The grant's end takes what it set aside with it, so a later one starts from what stands then (#2787).
-          setState({ chatContextEnabled: setting, chatTargetSite: null, ...(narrowed !== grants ? { chatSiteGrants: narrowed } : {}), ...(narrows ? { chatSetAside: withoutKey(now.chatSetAside, here.id) } : {}) });
-          focusComposer();
-        } }))
+        }))
       ],
       askMode ? 'Your question is about' : 'What the AI may change',
       { focusLast, above: true }
@@ -963,7 +1468,13 @@ export function Chat() {
       el,
       [
         { label: 'Edit', description: 'Makes the changes you describe', icon: <Pencil />, checked: !askMode, onSelect: () => pick('edit') },
-        { label: 'Ask', description: 'Answers without changing anything', icon: <MessageCircleQuestionMark />, checked: askMode, onSelect: () => pick('ask') }
+        {
+          label: 'Ask',
+          description: 'Answers without changing anything',
+          icon: <MessageCircleQuestionMark />,
+          checked: askMode,
+          onSelect: () => pick('ask')
+        }
       ],
       'What your next message does',
       { focusLast, above: true }
@@ -976,7 +1487,11 @@ export function Chat() {
    */
   const turnAiOff = () =>
     void setAiFeatures(false).then((saved) => {
-      if (saved) toast('AI features are off. Turn them back on in App settings › AI assistant.', 'info', { label: 'Undo', run: () => void setAiFeatures(true).then((on) => on && layoutChange({ aiOpen: true, dockOpen: false })) });
+      if (saved)
+        toast('AI features are off. Turn them back on in App settings › AI assistant.', 'info', {
+          label: 'Undo',
+          run: () => void setAiFeatures(true).then((on) => on && layoutChange({ aiOpen: true, dockOpen: false }))
+        });
     });
   /** Settings at one provider's setup: its key, or the local server. */
   const openProviderSettings = (p: ProviderId) => setState({ modal: { kind: 'settings', tab: 'ai', provider: p } });
@@ -988,7 +1503,11 @@ export function Chat() {
   const chooseModel = (row: Extract<ModelPickerRow, { kind: 'model' }>, first?: string) => {
     const now = getState();
     if (!now.conversation || !now.settings) return;
-    const pick: ChatModel = { provider: row.provider, id: row.id, ...(row.provider === 'local' ? { localServer: localServerKey(now.settings.ai.local.baseURL) } : {}) };
+    const pick: ChatModel = {
+      provider: row.provider,
+      id: row.id,
+      ...(row.provider === 'local' ? { localServer: localServerKey(now.settings.ai.local.baseURL) } : {})
+    };
     setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
     storePick(now.conversation.id, pick);
     // The composer's own answer from the server may be older than the list just shown: the next message names this one.
@@ -1033,60 +1552,90 @@ export function Chat() {
   const pickerSource = useRef({ providers, ai: chatSettings, chatModel, defaultModel, localListing, sending, inFlight });
   pickerSource.current = { providers, ai: chatSettings, chatModel, defaultModel, localListing, sending, inFlight };
   const modelItems = () => {
-    const { providers: list, ai, chatModel: mine, defaultModel: def, localListing: local, sending: busy, inFlight: running } = pickerSource.current;
+    const {
+      providers: list,
+      ai,
+      chatModel: mine,
+      defaultModel: def,
+      localListing: local,
+      sending: busy,
+      inFlight: running
+    } = pickerSource.current;
     if (!ai) return [];
     // The model the running request went to, which may differ from the next message's: a fact, not a choice.
-    const thisRequest: MenuItem[] = running ? [{ heading: 'This request' }, { id: 'running', label: turnModelText(running), info: true }, { separator: true }] : [];
+    const thisRequest: MenuItem[] = running
+      ? [{ heading: 'This request' }, { id: 'running', label: turnModelText(running), info: true }, { separator: true }]
+      : [];
     const rows = modelPickerRows(list, ai, local, !!mine?.routed);
-    const isDefault = (row: Extract<ModelPickerRow, { kind: 'model' | 'routing' }>) => !!def && (row.kind === 'routing' ? !!def.routed : sameChatModel({ provider: row.provider, id: row.id }, def));
+    const isDefault = (row: Extract<ModelPickerRow, { kind: 'model' | 'routing' }>) =>
+      !!def && (row.kind === 'routing' ? !!def.routed : sameChatModel({ provider: row.provider, id: row.id }, def));
     // A provider that can't take a message is one row under its own heading after the ones that can, named once, with
     // the step that sets it up in the words Settings' Providers list uses (#3393).
     const unready = new Set(rows.filter((r) => r.kind === 'setup').map((r) => r.provider));
     const setup: MenuItem[] = rows
       .filter((r): r is Extract<ModelPickerRow, { kind: 'setup' }> => r.kind === 'setup')
-      .map((row) => ({ id: `s-${row.provider}`, label: row.label, description: row.reason, action: row.action, ariaLabel: `${row.label}, ${row.reason}: ${row.action}`, onSelect: () => openProviderSettings(row.provider) }));
-    const items: MenuItem[] = rows.filter((r) => r.kind !== 'setup' && !(r.kind === 'heading' && unready.has(r.provider))).map((row): MenuItem => {
-      // Automatic (#3866): this chat's requests each go to the tier that suits them.
-      if (row.kind === 'routing')
+      .map((row) => ({
+        id: `s-${row.provider}`,
+        label: row.label,
+        description: row.reason,
+        action: row.action,
+        ariaLabel: `${row.label}, ${row.reason}: ${row.action}`,
+        onSelect: () => openProviderSettings(row.provider)
+      }));
+    const items: MenuItem[] = rows
+      .filter((r) => r.kind !== 'setup' && !(r.kind === 'heading' && unready.has(r.provider)))
+      .map((row): MenuItem => {
+        // Automatic (#3866): this chat's requests each go to the tier that suits them.
+        if (row.kind === 'routing')
+          return {
+            id: 'routing',
+            label: row.label,
+            description: row.description,
+            ariaLabel: `${row.label}: ${row.description}${isDefault(row) ? ', the default for new chats' : ''}`,
+            badge: isDefault(row) ? 'Default' : undefined,
+            checked: row.checked,
+            disabled: busy || undefined,
+            onSelect: () => {
+              chooseRouting();
+              focusComposer();
+            }
+          };
+        if (row.kind === 'heading') return { id: `h-${row.provider}`, heading: row.label };
+        if (row.kind === 'info') return { id: `i-${row.provider}`, label: row.label, info: true };
+        if (row.kind === 'setup') return { id: `s-${row.provider}`, label: row.label };
         return {
-          id: 'routing',
+          id: `m-${row.provider}-${row.id ?? ''}`,
           label: row.label,
           description: row.description,
-          ariaLabel: `${row.label}: ${row.description}${isDefault(row) ? ', the default for new chats' : ''}`,
+          ariaLabel: `${row.label}, ${providerLabel(row.provider, row.provider === 'local' ? localServerKey(ai.local.baseURL) : null)}${isDefault(row) ? ', the default for new chats' : ''}`,
+          // The model new chats start with is named, so this chat's own model is told apart from it.
           badge: isDefault(row) ? 'Default' : undefined,
           checked: row.checked,
-          disabled: busy || undefined,
+          // The message being sent names the model it was written for; a choice waits until it has gone. A model the
+          // server no longer lists stays shown while it is this chat's, but can't be chosen again.
+          disabled: busy || row.description === 'Not listed by the server now' || undefined,
           onSelect: () => {
-            chooseRouting();
+            void chooseModel(row, local.state === 'listed' ? local.models[0] : undefined);
             focusComposer();
           }
         };
-      if (row.kind === 'heading') return { id: `h-${row.provider}`, heading: row.label };
-      if (row.kind === 'info') return { id: `i-${row.provider}`, label: row.label, info: true };
-      if (row.kind === 'setup') return { id: `s-${row.provider}`, label: row.label };
-      return {
-        id: `m-${row.provider}-${row.id ?? ''}`,
-        label: row.label,
-        description: row.description,
-        ariaLabel: `${row.label}, ${providerLabel(row.provider, row.provider === 'local' ? localServerKey(ai.local.baseURL) : null)}${isDefault(row) ? ', the default for new chats' : ''}`,
-        // The model new chats start with is named, so this chat's own model is told apart from it.
-        badge: isDefault(row) ? 'Default' : undefined,
-        checked: row.checked,
-        // The message being sent names the model it was written for; a choice waits until it has gone. A model the
-        // server no longer lists stays shown while it is this chat's, but can't be chosen again.
-        disabled: busy || row.description === 'Not listed by the server now' || undefined,
-        onSelect: () => {
-          void chooseModel(row, local.state === 'listed' ? local.models[0] : undefined);
-          focusComposer();
-        }
-      };
-    });
+      });
     // A pick here is this chat's alone: the menu says so, and offers to make this chat's model the default.
-    const chosen = rows.find((r): r is Extract<ModelPickerRow, { kind: 'model' | 'routing' }> => (r.kind === 'model' || r.kind === 'routing') && r.checked);
+    const chosen = rows.find(
+      (r): r is Extract<ModelPickerRow, { kind: 'model' | 'routing' }> => (r.kind === 'model' || r.kind === 'routing') && r.checked
+    );
     // A model the server no longer lists can stay this chat's, but is not made anyone else's.
     const promote: MenuItem[] =
       mine && chosen && !isDefault(chosen) && chosen.description !== 'Not listed by the server now'
-        ? [{ id: 'make-default', label: chosen.kind === 'routing' ? 'Make Automatic the default' : `Make ${chosen.label} the default`, description: 'New chats start with it', disabled: busy || undefined, onSelect: () => void makeDefault(mine, chosen.kind === 'routing' ? 'Automatic routing' : chosen.label) }]
+        ? [
+            {
+              id: 'make-default',
+              label: chosen.kind === 'routing' ? 'Make Automatic the default' : `Make ${chosen.label} the default`,
+              description: 'New chats start with it',
+              disabled: busy || undefined,
+              onSelect: () => void makeDefault(mine, chosen.kind === 'routing' ? 'Automatic routing' : chosen.label)
+            }
+          ]
         : [];
     // What a pick changes is said before the choices: this chat alone.
     const scope: MenuItem = { id: 'scope', label: 'Your pick changes this chat only.', info: true };
@@ -1105,7 +1654,9 @@ export function Chat() {
     const seq = ++listingSeq.current;
     setLocalListing({ state: 'loading' });
     void api.ai.localModels().then(
-      (r) => seq === listingSeq.current && setLocalListing({ state: 'listed', ok: r.ok, models: r.models, server: r.server, message: r.message }),
+      (r) =>
+        seq === listingSeq.current &&
+        setLocalListing({ state: 'listed', ok: r.ok, models: r.models, server: r.server, message: r.message }),
       () => seq === listingSeq.current && setLocalListing({ state: 'listed', ok: false, models: [] })
     );
   };
@@ -1148,27 +1699,38 @@ export function Chat() {
   );
   // A routed chat (#3866) is named Automatic: routing chooses each request's model, which its turn then says.
   const modelButton = next ? (
-    <Tooltip label="Change this chat’s model" state={routed ? 'This chat: Automatic. Each request goes to the model that suits it.' : `This chat: ${recipientText({ ...next, label: fullModelId(next) ?? next.label })}`}>
-    <button
-      type="button"
-      className="btn btn-sm btn-ghost composer-model"
-      aria-label={`${pending && runModelShown ? 'Next: ' : 'This chat: '}${routed ? 'Automatic' : next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change this chat’s model`}
-      {...modelMenu.triggerProps()}
-      onClick={(e) => openModelMenu(e.currentTarget)}
-      onKeyDown={(e) => {
-        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        e.preventDefault();
-        openModelMenu(e.currentTarget, e.key === 'ArrowUp');
-      }}
+    <Tooltip
+      label="Change this chat’s model"
+      state={
+        routed
+          ? 'This chat: Automatic. Each request goes to the model that suits it.'
+          : `This chat: ${recipientText({ ...next, label: fullModelId(next) ?? next.label })}`
+      }
     >
-      <span className="label">
-        {/* Shown while the run strip names the running turn's model, so the two are told apart. */}
-        {pending && runModelShown ? 'Next: ' : ''}
-        {/* A server on another machine says so even where the model alone has the room. */}
-        {routed ? 'Automatic' : next.id ? `${remoteServerHost(next.localServer) ? 'Remote · ' : ''}${next.label}` : providerLabel(next.provider, next.localServer)}
-      </span>
-      <ChevronDown className="caret" aria-hidden="true" />
-    </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost composer-model"
+        aria-label={`${pending && runModelShown ? 'Next: ' : 'This chat: '}${routed ? 'Automatic' : next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change this chat’s model`}
+        {...modelMenu.triggerProps()}
+        onClick={(e) => openModelMenu(e.currentTarget)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+          e.preventDefault();
+          openModelMenu(e.currentTarget, e.key === 'ArrowUp');
+        }}
+      >
+        <span className="label">
+          {/* Shown while the run strip names the running turn's model, so the two are told apart. */}
+          {pending && runModelShown ? 'Next: ' : ''}
+          {/* A server on another machine says so even where the model alone has the room. */}
+          {routed
+            ? 'Automatic'
+            : next.id
+              ? `${remoteServerHost(next.localServer) ? 'Remote · ' : ''}${next.label}`
+              : providerLabel(next.provider, next.localServer)}
+        </span>
+        <ChevronDown className="caret" aria-hidden="true" />
+      </button>
     </Tooltip>
   ) : null;
   const focusComposer = () => requestAnimationFrame(() => taRef.current?.focus());
@@ -1188,13 +1750,33 @@ export function Chat() {
     if (chatFocus) draftFirstOrigin.current = draftFirstHere;
     draftFirstOrigin.current ??= draftFirstHere;
     if (hasText) draftHadText.current = true;
-    if (draftFirstResets({ forced: draftFirst, pending: !!chatFocus, origin: draftFirstOrigin.current, here: draftFirstHere, chatShown: aiOpen, hadText: draftHadText.current, hasText })) setDraftFirst(false);
+    if (
+      draftFirstResets({
+        forced: draftFirst,
+        pending: !!chatFocus,
+        origin: draftFirstOrigin.current,
+        here: draftFirstHere,
+        chatShown: aiOpen,
+        hadText: draftHadText.current,
+        hasText
+      })
+    )
+      setDraftFirst(false);
   }, [draftFirst, draft, chatFocus, draftFirstHere, aiOpen]);
   // Write with AI's request for the message box, once the box is ready (see writePageWithAi and chatFocusStep).
   useLayoutEffect(() => {
     if (!chatFocus) return;
     const ta = taRef.current;
-    const step = chatFocusStep(chatFocus, { now: Date.now(), workspaceKey: snap?.workspaceKey, pageId, chatShown: aiOpen, box: !!ta, boxForced: draftFirst, configured, asking: !!asking });
+    const step = chatFocusStep(chatFocus, {
+      now: Date.now(),
+      workspaceKey: snap?.workspaceKey,
+      pageId,
+      chatShown: aiOpen,
+      box: !!ta,
+      boxForced: draftFirst,
+      configured,
+      asking: !!asking
+    });
     if (step === 'drop') return void setState({ chatFocus: null });
     if (step === 'show-box') return setDraftFirst(true);
     if (step === 'wait' || !ta) return;
@@ -1237,7 +1819,9 @@ export function Chat() {
     // narrowed it, or left the project, while the answer was on its way. A guest's turn widens that turn alone.
     const asked = getState().conversation;
     const grant =
-      asked && grantsWider(q.question, typeof value === 'string' ? value.trim() : null) && !asked.messages.find((m) => m.id === q.messageId)?.guest
+      asked &&
+      grantsWider(q.question, typeof value === 'string' ? value.trim() : null) &&
+      !asked.messages.find((m) => m.id === q.messageId)?.guest
         ? { workspaceKey: getState().snapshot?.workspaceKey, conversationId: asked.id, at: narrowings.current.get(asked.id) ?? 0 }
         : null;
     // What is selected as it is allowed does not narrow the next edits (#2787). Noted before the answer goes, so
@@ -1245,11 +1829,25 @@ export function Chat() {
     // Previewing, what stands is what Edit will select again.
     const { selection: picked, layerSet: pickedLayers, mode, previewReturn } = getState();
     const back = mode === 'preview' ? previewReturn : null;
-    const standing = !grant ? null : picked ? canvasTarget(picked, pickedLayers) : back ? canvasTarget(back.ref, back.layers ?? null) : null;
-    const noted = grant && Object.hasOwn(getState().chatSetAside, grant.conversationId) ? getState().chatSetAside[grant.conversationId] : null;
+    const standing = !grant
+      ? null
+      : picked
+        ? canvasTarget(picked, pickedLayers)
+        : back
+          ? canvasTarget(back.ref, back.layers ?? null)
+          : null;
+    const noted =
+      grant && Object.hasOwn(getState().chatSetAside, grant.conversationId) ? getState().chatSetAside[grant.conversationId] : null;
     if (grant && standing) setState({ chatSetAside: { ...getState().chatSetAside, [grant.conversationId]: standing } });
-    const ok = await api.ai.answer(q.runId, q.question.id, typeof value === 'string' ? value.trim() : { assetId: value.assetId }).catch(() => false);
-    if (ok && grant && grant.at === (narrowings.current.get(grant.conversationId) ?? 0) && getState().snapshot?.workspaceKey === grant.workspaceKey) {
+    const ok = await api.ai
+      .answer(q.runId, q.question.id, typeof value === 'string' ? value.trim() : { assetId: value.assetId })
+      .catch(() => false);
+    if (
+      ok &&
+      grant &&
+      grant.at === (narrowings.current.get(grant.conversationId) ?? 0) &&
+      getState().snapshot?.workspaceKey === grant.workspaceKey
+    ) {
       // Later than This page chosen before it in the same conversation, so that choice gives way (see pagePick).
       grantedAt.current.set(grant.conversationId, ++order.current);
       setState({ chatSiteGrants: { ...getState().chatSiteGrants, [grant.conversationId]: true } });
@@ -1257,21 +1855,24 @@ export function Chat() {
     if (!ok) {
       // A refused answer puts back what an earlier Yes noted, unless the author has chosen again meanwhile.
       const aside = getState().chatSetAside;
-      if (grant && standing && aside[grant.conversationId] === standing) setState({ chatSetAside: noted === null ? withoutKey(aside, grant.conversationId) : { ...aside, [grant.conversationId]: noted } });
+      if (grant && standing && aside[grant.conversationId] === standing)
+        setState({ chatSetAside: noted === null ? withoutKey(aside, grant.conversationId) : { ...aside, [grant.conversationId]: noted } });
       if (answering.current === key) {
         answering.current = null;
         answeredAt.current = 0;
       }
       // Refused while the same question still waits (the app could not deliver it): say so, and keep the text.
       const s = getState();
-      if (waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id) toast('Your answer could not be sent. Try again.', 'error');
+      if (waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id)
+        toast('Your answer could not be sent. Try again.', 'error');
       return;
     }
     // The typed answer is sent: clear it, unless more was typed meanwhile (that question is answered either way).
     if (typed) setAnswerBox((b) => (b.key === key ? { key, text: '' } : b));
     // Acknowledged only while the run is still going, so it never replaces the outcome if that arrived first.
     const after = getState();
-    if (!after.conversation?.messages.some((x) => x.runId === q.runId && x.result) && !announced.current.has(`${q.runId}:done`)) sayOnce(`${key}:answered`, 'Answer sent. The AI is continuing.');
+    if (!after.conversation?.messages.some((x) => x.runId === q.runId && x.result) && !announced.current.has(`${q.runId}:done`))
+      sayOnce(`${key}:answered`, 'Answer sent. The AI is continuing.');
   };
 
   /** `context` replaces the editor's own (and its images), for a message that continues an earlier request. True once
@@ -1342,7 +1943,8 @@ export function Chat() {
     // Image and document files dropped on the composer are still being added: an edit started now would miss them, and would hold the
     // project while their records are saved (#679). Continue and Try again wait for them too.
     // A question asked now would go without them too; only one put back with its own images (Try again) need not wait.
-    if (dropping && !(context && context.mode === 'ask')) return (toast('The dropped files are still being added. Send once they show under your message.', 'info'), false);
+    if (dropping && !(context && context.mode === 'ask'))
+      return (toast('The dropped files are still being added. Send once they show under your message.', 'info'), false);
     if (!context && isAttachingCopy()) return (toast(ATTACHING_COPY, 'info'), false);
     // A code component open in Component Studio is edited through its source, which only Developer mode lets the AI
     // change (#1410): without it the draft stays, and says how. A question changes nothing, so it is still asked.
@@ -1353,12 +1955,30 @@ export function Chat() {
     // A message names up to MAX_MENTIONS items with `@` (#1999): more is refused here, with the message kept, rather than
     // some of them going without their IDs.
     const named = context ? [] : messageMentions(text);
-    if (named.length > MAX_MENTIONS) return (toast(`A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and send again.`, 'info'), false);
+    if (named.length > MAX_MENTIONS)
+      return (
+        toast(
+          `A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and send again.`,
+          'info'
+        ),
+        false
+      );
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
-    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, copiedComponent: attachedCopy, ask: askMode, wide });
+    const ctx: ChatContext =
+      context ??
+      chatContextFor(st, scope, {
+        enabled: ctxOn,
+        viewport,
+        assetIds: images,
+        textFiles,
+        mentions: named,
+        copiedComponent: attachedCopy,
+        ask: askMode,
+        wide
+      });
     // Keep focus in the composer: the Send button is about to be disabled. A queued message sent by itself leaves focus
     // where the author has it.
     if (!opts?.keepFocus) taRef.current?.focus();
@@ -1368,17 +1988,39 @@ export function Chat() {
     // saved stays in the writer with its note, and the message stays here.
     // Only the writer of the post the message is about: Continue for another post never waits on this one.
     // The SEO view can choose the post the writer holds out of sight: its text is saved first too (#700).
-    if (ctx.post && (workspace === 'write' || workspace === 'seo') && openPostRef?.collectionId === ctx.post.collectionId && openPostRef.entryId === ctx.post.entryId) {
+    if (
+      ctx.post &&
+      (workspace === 'write' || workspace === 'seo') &&
+      openPostRef?.collectionId === ctx.post.collectionId &&
+      openPostRef.entryId === ctx.post.entryId
+    ) {
       const saved = await saveOpenPost().catch(() => false);
       if (!saved) {
         setSending(false);
-        return (toast(`Part of the ${entryNounLower(st.collections[ctx.post.collectionId])} is not saved yet, so the AI would not see it. See the note above its text.`, 'error'), false);
+        return (
+          toast(
+            `Part of the ${entryNounLower(st.collections[ctx.post.collectionId])} is not saved yet, so the AI would not see it. See the note above its text.`,
+            'error'
+          ),
+          false
+        );
       }
       // The conversation's model may have been changed while the post was saved: this message names the one before.
       const now = getState();
-      const nowModel = now.settings ? chatModelFor(now.settings.ai, now.providers, now.conversation?.id === conversationId ? now.conversation.messages : conversation.messages, pickFor(now.chatModels, conversationId)) : null;
+      const nowModel = now.settings
+        ? chatModelFor(
+            now.settings.ai,
+            now.providers,
+            now.conversation?.id === conversationId ? now.conversation.messages : conversation.messages,
+            pickFor(now.chatModels, conversationId)
+          )
+        : null;
       // So may the frontier model a routed chat's message could go to (#3866).
-      if (now.settingsSaving || !sameChatModel(nowModel, chatModel) || (routed && (now.settings ? routingFrontier(now.settings.ai, now.providers) : null) !== paidFrontier)) {
+      if (
+        now.settingsSaving ||
+        !sameChatModel(nowModel, chatModel) ||
+        (routed && (now.settings ? routingFrontier(now.settings.ai, now.providers) : null) !== paidFrontier)
+      ) {
         setSending(false);
         return (toast('The AI model changed while your message waited. Check the model under the box and send again.', 'info'), false);
       }
@@ -1390,7 +2032,22 @@ export function Chat() {
     sendPicksAhead();
     try {
       // A chat that routes automatically names no one model (#3866): routing chooses where each request goes.
-      r = await api.ai.send(text.trim(), ctx, conversationId, next ? (routed ? { provider: next.provider, model: next.id, routed: true as const } : { provider: next.provider, model: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {}) }) : undefined);
+      r = await api.ai.send(
+        text.trim(),
+        ctx,
+        conversationId,
+        next
+          ? routed
+            ? { provider: next.provider, model: next.id, routed: true as const }
+            : {
+                provider: next.provider,
+                model: next.id,
+                ...(next.provider === 'local'
+                  ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) }
+                  : {})
+              }
+          : undefined
+      );
     } catch (e) {
       // A send that never got an answer leaves the composer usable, as a refused one does.
       r = { ok: false, message: e instanceof Error && e.message ? e.message : 'Could not start the request.' };
@@ -1403,9 +2060,14 @@ export function Chat() {
     const s = getState();
     if (s.snapshot?.workspaceKey !== opening) return true;
     const after = afterSendMessage(s.chatDrafts, s.chatImages, conversationId, text, ctx.assetIds ?? []);
-    const files = afterSendTextFiles(s.chatTextFiles, conversationId, (ctx.textFiles ?? []).map((f) => f.id));
+    const files = afterSendTextFiles(
+      s.chatTextFiles,
+      conversationId,
+      (ctx.textFiles ?? []).map((f) => f.id)
+    );
     const copies = afterSendCopy(s.chatCopiedComponent, conversationId, ctx.copiedComponent);
-    if (after.drafts === s.chatDrafts && after.images === s.chatImages && files === s.chatTextFiles && copies === s.chatCopiedComponent) return true;
+    if (after.drafts === s.chatDrafts && after.images === s.chatImages && files === s.chatTextFiles && copies === s.chatCopiedComponent)
+      return true;
     setState({ chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files, chatCopiedComponent: copies });
     if (after.drafts !== s.chatDrafts && taRef.current && s.conversation?.id === conversationId) taRef.current.style.height = '';
     return true;
@@ -1419,10 +2081,19 @@ export function Chat() {
   });
   /** Where the next message goes now, as a queued one records it: one queued for elsewhere waits for the author. */
   const destination = useMemo<QueuedMessage['recipient']>(
-    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}), ...(routed ? { routed: true as const, frontier: paidFrontier } : {}) } : null),
+    () =>
+      configured && next
+        ? {
+            provider: next.provider,
+            id: next.id,
+            ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}),
+            ...(routed ? { routed: true as const, frontier: paidFrontier } : {})
+          }
+        : null,
     [configured, next?.provider, next?.id, settings?.ai.local.baseURL, routed, paidFrontier]
   );
-  const changeQueued = (q: QueuedMessage, change: Partial<QueuedMessage> | null) => setState({ chatQueue: updateQueued(getState().chatQueue, q.conversationId, q.id, change) });
+  const changeQueued = (q: QueuedMessage, change: Partial<QueuedMessage> | null) =>
+    setState({ chatQueue: updateQueued(getState().chatQueue, q.conversationId, q.id, change) });
   const STOPPED = 'You stopped the request before it.';
   /** Queue what the composer holds, with its mode, target, reach, images and text files as they are now. */
   const queueDraft = () => {
@@ -1438,20 +2109,57 @@ export function Chat() {
     if (code && !getState().settings?.developerMode) return void toast(codeModeOff(code.name), 'info');
     // The items it names with `@` go with it as a sent message's do (#1999), within the same limit.
     const named = messageMentions(draft);
-    if (named.length > MAX_MENTIONS) return void toast(`A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and queue it again.`, 'info');
-    const ctx = chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, copiedComponent: attachedCopy, ask: askMode, wide });
+    if (named.length > MAX_MENTIONS)
+      return void toast(
+        `A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and queue it again.`,
+        'info'
+      );
+    const ctx = chatContextFor(st, scope, {
+      enabled: ctxOn,
+      viewport,
+      assetIds: images,
+      textFiles,
+      mentions: named,
+      copiedComponent: attachedCopy,
+      ask: askMode,
+      wide
+    });
     const s = getState();
     // Questions the request asked before this was written were already seen: only a later one holds it.
     const asked = working ? turnQuestions(working).length : 0;
     // Queued behind a request already being stopped, it is the author's to send once they see how it ended.
     const stopping = s.runStatus === 'stopping' && s.activeRunId === activeRunId;
-    const item: QueuedMessage = { id: newId('queued'), workspaceKey: snap.workspaceKey, conversationId: conversation.id, afterRunId: activeRunId, asked, text: draft, context: ctx, recipient: destination, ...(stopping ? { held: STOPPED } : {}) };
+    const item: QueuedMessage = {
+      id: newId('queued'),
+      workspaceKey: snap.workspaceKey,
+      conversationId: conversation.id,
+      afterRunId: activeRunId,
+      asked,
+      text: draft,
+      context: ctx,
+      recipient: destination,
+      ...(stopping ? { held: STOPPED } : {})
+    };
     // The message, its images and its files leave the box together, as a sent one does.
     const after = afterSendMessage(s.chatDrafts, s.chatImages, conversation.id, draft, ctx.assetIds ?? []);
-    const files = afterSendTextFiles(s.chatTextFiles, conversation.id, (ctx.textFiles ?? []).map((f) => f.id));
-    setState({ chatQueue: withQueued(s.chatQueue, conversation.id, item), chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files, chatCopiedComponent: afterSendCopy(s.chatCopiedComponent, conversation.id, ctx.copiedComponent) });
+    const files = afterSendTextFiles(
+      s.chatTextFiles,
+      conversation.id,
+      (ctx.textFiles ?? []).map((f) => f.id)
+    );
+    setState({
+      chatQueue: withQueued(s.chatQueue, conversation.id, item),
+      chatDrafts: after.drafts,
+      chatImages: after.images,
+      chatTextFiles: files,
+      chatCopiedComponent: afterSendCopy(s.chatCopiedComponent, conversation.id, ctx.copiedComponent)
+    });
     if (taRef.current) taRef.current.style.height = '';
-    setAnnounce(stopping ? 'Queued. It waits for you, as the request before it is stopping.' : 'Queued. It is sent if the current request finishes without a problem.');
+    setAnnounce(
+      stopping
+        ? 'Queued. It waits for you, as the request before it is stopping.'
+        : 'Queued. It is sent if the current request finishes without a problem.'
+    );
   };
   /**
    * Stop a request. A follow-up queued behind it is held from the press: the request may finish cleanly before main
@@ -1497,7 +2205,11 @@ export function Chat() {
   const editQueued = async (q: QueuedMessage) => {
     // Nothing sends or cancels it while it goes back; a hold that arrives meanwhile stays with it.
     changeQueued(q, { editing: true });
-    const back = await putBackRequest(q.conversationId, { text: q.text, context: q.context }, 'Your queued message goes back into the message box, so you can change it and send it again.').catch(() => false);
+    const back = await putBackRequest(
+      q.conversationId,
+      { text: q.text, context: q.context },
+      'Your queued message goes back into the message box, so you can change it and send it again.'
+    ).catch(() => false);
     changeQueued(q, back ? null : { editing: false });
   };
   const cancelQueued = (q: QueuedMessage) => {
@@ -1513,7 +2225,8 @@ export function Chat() {
     queueThread.current = conversation?.id;
     if (!left || left === conversation?.id) return;
     const q = queuedFor(getState().chatQueue, left);
-    if (q && !q.held && !q.sending) setState({ chatQueue: updateQueued(getState().chatQueue, left, q.id, { held: 'You left this conversation before it was sent.' }) });
+    if (q && !q.held && !q.sending)
+      setState({ chatQueue: updateQueued(getState().chatQueue, left, q.id, { held: 'You left this conversation before it was sent.' }) });
   }, [conversation?.id]);
   // The turn of the request it waits for, as this conversation shows it: its questions and its result decide.
   const queuedTurn = queued ? msgs.find((m) => m.role === 'assistant' && m.runId === queued.afterRunId) : undefined;
@@ -1529,7 +2242,8 @@ export function Chat() {
     // It goes on its own only where it was meant to go when it was queued, and to a model known to have this
     // conversation's messages, as a handed request does.
     if (!destination) return holdQueued(queued, 'The AI is not set up. Connect a provider, then send it.');
-    if (!sameDestination(queued, destination) || !!chatNotice(msgs, next, routed) || (msgs.length > 0 && next?.id == null)) return holdQueued(queued, 'Your next message goes to another model now. Check the model under the box, then send it.');
+    if (!sameDestination(queued, destination) || !!chatNotice(msgs, next, routed) || (msgs.length > 0 && next?.id == null))
+      return holdQueued(queued, 'Your next message goes to another model now. Check the model under the box, then send it.');
     sendQueued(queued, true);
     // `send` reads the state it needs when it runs; `next` is compared by what it names.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1570,7 +2284,11 @@ export function Chat() {
   /** Whether Continue carries a turn on across the whole site: its request was allowed it, or was during the turn and
    *  this conversation still allows it, as `continueRequest` decides. */
   const continuesSite = (turn: ChatMessage, user?: ChatMessage) =>
-    reachesSite(user) || (!turn.guest && turnQuestions(turn).some((q) => grantsWider(q, q?.answered)) && !!conversation && Object.hasOwn(siteGrants, conversation.id));
+    reachesSite(user) ||
+    (!turn.guest &&
+      turnQuestions(turn).some((q) => grantsWider(q, q?.answered)) &&
+      !!conversation &&
+      Object.hasOwn(siteGrants, conversation.id));
   /** Carry on with an unfinished request, with that request's own page and selection, leaving the draft alone. */
   const continueRequest = (user: ChatMessage | undefined, turn?: ChatMessage) => {
     // A page or selection request that was allowed the whole site part way through goes on from it, while its
@@ -1606,7 +2324,12 @@ export function Chat() {
   const opening = snap.workspaceKey;
   const stillOpen = () => getState().snapshot?.workspaceKey === opening;
   // Only the latest switch shows, and a thread whose request is still going is shown as main has it (openThread).
-  const show = (pending: Promise<NonNullable<typeof conversation>>, unsent?: (c: NonNullable<typeof conversation>) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles' | 'chatModels'>) =>
+  const show = (
+    pending: Promise<NonNullable<typeof conversation>>,
+    unsent?: (
+      c: NonNullable<typeof conversation>
+    ) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles' | 'chatModels'>
+  ) =>
     void openThread(pending, opening, unsent).then(
       (shown) => shown && focusComposer(),
       (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
@@ -1637,7 +2360,14 @@ export function Chat() {
     if (!listed || !stillOpen()) return;
     const { list } = listed;
     // A new conversation left before anything was sent is not saved, so its draft is offered here instead.
-    const unsent = unsentDrafts(getState().chatDrafts, list.map((c) => c.id), getState().conversation?.id, getState().chatImages, getState().chatTextFiles, getState().chatCopiedComponent);
+    const unsent = unsentDrafts(
+      getState().chatDrafts,
+      list.map((c) => c.id),
+      getState().conversation?.id,
+      getState().chatImages,
+      getState().chatTextFiles,
+      getState().chatCopiedComponent
+    );
     if (!list.length && !unsent.length) return toast('No earlier conversations yet.', 'info');
     const now = new Date();
     historyRun.current = `${getState().runStatus ?? ''}:${getState().runConversationId ?? ''}`;
@@ -1647,16 +2377,70 @@ export function Chat() {
         ...(unsent.length
           ? [
               { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({ label: plainMentions(d.text).trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id), chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, d.id, c.id), chatModels: carryPick(getState().chatModels, d.id, c.id) })) }))
+              ...unsent.map((d) => ({
+                label:
+                  plainMentions(d.text).trim().split('\n')[0].slice(0, 60) ||
+                  `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`,
+                hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft',
+                onSelect: () =>
+                  show(
+                    api.ai.newConversation(),
+                    (c) => (
+                      moveWidened(d.id, c.id),
+                      {
+                        chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id),
+                        chatImages: moveImages(getState().chatImages, d.id, c.id),
+                        chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id),
+                        chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, d.id, c.id),
+                        chatModels: carryPick(getState().chatModels, d.id, c.id)
+                      }
+                    )
+                  )
+              }))
             ]
           : []),
         // Listed by their latest activity, so a conversation continued today is near the top.
-        ...(list.length ? [{ heading: 'Recent conversations' }, ...list.map((c) => ({ label: c.title, hint: [runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId }), activityHint(c.updatedAt, now)].filter(Boolean).join(' · '), checked: c.id === conversation?.id, onSelect: () => show(api.ai.openConversation(c.id)) }))] : []),
+        ...(list.length
+          ? [
+              { heading: 'Recent conversations' },
+              ...list.map((c) => ({
+                label: c.title,
+                hint: [
+                  runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId }),
+                  activityHint(c.updatedAt, now)
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                checked: c.id === conversation?.id,
+                onSelect: () => show(api.ai.openConversation(c.id))
+              }))
+            ]
+          : []),
         { separator: true },
-        ...(list.length ? [{ label: 'Find, rename or delete…', icon: <Search />, onSelect: () => stillOpen() && setManaging({ opening, list }) }] : []),
+        ...(list.length
+          ? [{ label: 'Find, rename or delete…', icon: <Search />, onSelect: () => stillOpen() && setManaging({ opening, list }) }]
+          : []),
         // Unsent drafts belong to the conversations being removed, so they go with them.
         // A request saves its own thread when it ends, which would bring a cleared conversation back.
-        { label: 'Clear history…', icon: <Trash2 />, danger: true, disabled: !!getState().runStatus, ...(getState().runStatus ? { description: 'Available when the AI finishes.' } : {}), onSelect: () => void confirmDialog({ title: 'Clear AI conversation history?', body: 'Every AI conversation in this project is deleted, including this one and any message you haven’t sent yet.', details: [{ kind: 'keep', text: 'Changes the AI made to your site stay, and you can still undo them.' }, { kind: 'final', text: 'Deleted conversations can’t be brought back.' }], confirmLabel: 'Clear history', tone: 'danger', icon: 'delete' }).then((ok) => ok === true && stillOpen() && !getState().runStatus && clearHistory()) }
+        {
+          label: 'Clear history…',
+          icon: <Trash2 />,
+          danger: true,
+          disabled: !!getState().runStatus,
+          ...(getState().runStatus ? { description: 'Available when the AI finishes.' } : {}),
+          onSelect: () =>
+            void confirmDialog({
+              title: 'Clear AI conversation history?',
+              body: 'Every AI conversation in this project is deleted, including this one and any message you haven’t sent yet.',
+              details: [
+                { kind: 'keep', text: 'Changes the AI made to your site stay, and you can still undo them.' },
+                { kind: 'final', text: 'Deleted conversations can’t be brought back.' }
+              ],
+              confirmLabel: 'Clear history',
+              tone: 'danger',
+              icon: 'delete'
+            }).then((ok) => ok === true && stillOpen() && !getState().runStatus && clearHistory())
+        }
       ],
       'Conversations'
     );
@@ -1717,9 +2501,24 @@ export function Chat() {
     const from = conversation.id;
     // The model the warning named goes along with the message, unless it is the one a new chat starts with anyway.
     const ai = getState().settings?.ai;
-    const carried: ChatModel | null = chatModel && !sameChatModel(chatModel, defaultModel) ? { ...chatModel, ...(chatModel.provider === 'local' && ai ? { localServer: localServerKey(ai.local.baseURL) } : {}) } : null;
+    const carried: ChatModel | null =
+      chatModel && !sameChatModel(chatModel, defaultModel)
+        ? { ...chatModel, ...(chatModel.provider === 'local' && ai ? { localServer: localServerKey(ai.local.baseURL) } : {}) }
+        : null;
     const opened = api.ai.newConversation().finally(() => (freshing.current = false));
-    show(opened, (c) => (moveWidened(from, c.id), { chatDrafts: moveDraft(getState().chatDrafts, from, c.id), chatImages: moveImages(getState().chatImages, from, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id), chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, from, c.id), chatModels: carryPick(getState().chatModels, from, c.id, carried) }));
+    show(
+      opened,
+      (c) => (
+        moveWidened(from, c.id),
+        {
+          chatDrafts: moveDraft(getState().chatDrafts, from, c.id),
+          chatImages: moveImages(getState().chatImages, from, c.id),
+          chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id),
+          chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, from, c.id),
+          chatModels: carryPick(getState().chatModels, from, c.id, carried)
+        }
+      )
+    );
   };
 
   /**
@@ -1734,7 +2533,13 @@ export function Chat() {
     const refusal = () => {
       const s = getState();
       const shown = s.conversation;
-      return clearRefusal({ ...composerNow.current, loaded: !!shown, running: !!s.runStatus, waiting: !!waitingQuestion(shown, s.activeRunId, s.runStatus), messages: shown?.messages.length ?? 0 });
+      return clearRefusal({
+        ...composerNow.current,
+        loaded: !!shown,
+        running: !!s.runStatus,
+        waiting: !!waitingQuestion(shown, s.activeRunId, s.runStatus),
+        messages: shown?.messages.length ?? 0
+      });
     };
     if (clearing.current) return;
     const why = refusal();
@@ -1769,7 +2574,6 @@ export function Chat() {
       clearing.current = false;
     }
   };
-
 
   // What leaves this computer with a message. A server that is not this computer already says where content goes,
   // in its own warning above the box, so the note does not say it twice.
@@ -1816,7 +2620,10 @@ export function Chat() {
     // its height. While its question waits in the card below, the strip steps back to plain status lines over the
     // card: the pause and Stop on one row, what it may change and the model it went to on the next, so the card's
     // question is the first thing read and only the card is a box.
-    <div className={`run-strip${waiting ? ' waiting' : ''}${stripAsking ? ' asking' : ''}${runStatus === 'stopping' ? ' stopping' : ''}${runModelShown ? ' with-model' : ''}`} data-run-id={activeRunId ?? undefined}>
+    <div
+      className={`run-strip${waiting ? ' waiting' : ''}${stripAsking ? ' asking' : ''}${runStatus === 'stopping' ? ' stopping' : ''}${runModelShown ? ' with-model' : ''}`}
+      data-run-id={activeRunId ?? undefined}
+    >
       {/* The one live indicator: it turns while the AI works and stops when it waits on you. Stopping starts it
           afresh, so its few last turns are counted from the press. */}
       <span className="run-icon" aria-hidden="true">
@@ -1845,7 +2652,15 @@ export function Chat() {
         </span>
       ) : (
         <span className="run-actions">
-          <Tooltip state={runMode === 'ask' ? 'Stops this question' : capturing ? 'Stops capturing the client review edition; the changes are kept' : 'Stops this request and undoes its changes'}>
+          <Tooltip
+            state={
+              runMode === 'ask'
+                ? 'Stops this question'
+                : capturing
+                  ? 'Stops capturing the client review edition; the changes are kept'
+                  : 'Stops this request and undoes its changes'
+            }
+          >
             <button
               className="btn btn-sm btn-ghost run-stop"
               onClick={() => {
@@ -1873,12 +2688,23 @@ export function Chat() {
           {/* Switching waits for the project's own conversation to load, for a message being sent, and for Clear
               history. A request goes on in its own thread meanwhile. */}
           <Tooltip label="Earlier conversations">
-            <button className="icon-btn sm" aria-label="Earlier conversations" {...menu.triggerProps()} onClick={(e) => void openHistory(e.currentTarget)} disabled={clearingHistory || sending || !conversation}>
+            <button
+              className="icon-btn sm"
+              aria-label="Earlier conversations"
+              {...menu.triggerProps()}
+              onClick={(e) => void openHistory(e.currentTarget)}
+              disabled={clearingHistory || sending || !conversation}
+            >
               <History />
             </button>
           </Tooltip>
           <Tooltip label="New conversation">
-            <button className="icon-btn sm" aria-label="New conversation" disabled={clearingHistory || sending || !conversation || msgs.length === 0 || !configured} onClick={() => show(api.ai.newConversation())}>
+            <button
+              className="icon-btn sm"
+              aria-label="New conversation"
+              disabled={clearingHistory || sending || !conversation || msgs.length === 0 || !configured}
+              onClick={() => show(api.ai.newConversation())}
+            >
               <Plus />
             </button>
           </Tooltip>
@@ -1896,268 +2722,332 @@ export function Chat() {
         />
       )}
       <div className="chat-body">
-      <div
-        className="chat-log"
-        ref={logRef}
-        role="log"
-        aria-label="AI conversation"
-        // The thread, message and run each piece belongs to, for a test to tell them apart (tests/driver/assistant.ts).
-        data-conversation-id={conversation?.id}
-        // With turns in it, a Tab stop, so the conversation scrolls from the keyboard (arrows, Page Up and Down); empty,
-        // it holds nothing to read.
-        tabIndex={msgs.length ? 0 : -1}
-        // Scrolling by hand during a jump ends it, so the way back can show again.
-        onWheel={() => (jumping.current = false)}
-        onPointerDown={() => (jumping.current = false)}
-        // Busy while the AI works, so its updates are read once they settle rather than piece by piece. A pause for a
-        // question is not busy: the author is the one to act, and the question and its answer box sit outside the log.
-        aria-busy={chatBusy(runHere, waiting)}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          const below = el.scrollHeight - el.scrollTop - el.clientHeight;
-          // One line decides both: at the end, new output follows; scrolled back past it, the reader stays put and
-          // Jump to latest appears.
-          nearBottom.current = below < FOLLOW_PX;
-          // A smooth jump passes through positions above the end; the button stays gone until it lands.
-          if (jumping.current && below < FOLLOW_PX) jumping.current = false;
-          if (!jumping.current) setAway(below >= FOLLOW_PX);
-        }}
-      >
-        {msgs.length === 0 && (
-          // Quiet on purpose: it sits beside the user's own site. It starts at the top of the log, where the first
-          // request will land, so nothing jumps when one is sent.
-          // Once the composer is there, what leaves the computer sits at the foot, just above the box it is about, in
-          // every state: ready, typing (the starters step aside), Ask, and a draft written before a provider is connected.
-          // Without one, it follows the way to connect.
-          <div className={`chat-empty${configured || draftFirst ? ' composing' : ''}`}>
-            {/* A local model that failed its check leads with the problem, not with what the panel could do. */}
-            {!notReady && (
-            <div className="chat-empty-head">
-              <h3>
-                {!configured ? (anyConnected && !draftFirst ? 'Choose another model' : 'Connect an AI provider') : askMode ? 'Ask how your site works' : 'Describe a change to your site'}
-              </h3>
-              <p>{!configured ? (anyConnected && !draftFirst ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.` : 'Then describe a change, or ask how your site works.') : askMode ? 'The AI answers without changing anything.' : 'You can undo anything the AI changes, like your own edits.'}</p>
-            </div>
-            )}
-            {!configured ? (
-              <div className="chat-connect-start">
-                {/* Another provider may be set up already: switching to it is the way on, and leads; Settings follows. */}
-                {!draftFirst && anyConnected ? (
-                  <>
-                    {connectedModelButton(true)}
-                    <button className="btn" onClick={openSettings}>
-                      <KeyRound /> Connect a provider
-                    </button>
-                  </>
-                ) : freeTier ? (
-                  // The free tier needs nothing set up, so it leads, with what it receives said before it is chosen (#3865).
-                  <>
-                    <button className="btn btn-primary" aria-describedby={freeTier.serviceCheck?.ok === false ? 'chat-free-tier-problem chat-free-tier-note' : 'chat-free-tier-note'} onClick={useFreeTier}>
-                      <Sparkles /> Use free SiteOrigin AI
-                    </button>
-                    <button className="btn" onClick={openSettings}>
-                      <KeyRound /> Connect a provider
-                    </button>
-                    {/* What it showed last, such as a used-up allowance, is said before it is chosen again. */}
-                    {freeTier.serviceCheck?.ok === false && (
-                      <p className="chat-free-tier-note" id="chat-free-tier-problem">
-                        <CircleAlert aria-hidden="true" /> {freeTier.serviceCheck.message}
-                      </p>
-                    )}
-                    <p className="chat-free-tier-note" id="chat-free-tier-note">
-                      {freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE}
-                    </p>
-                  </>
-                ) : (
-                  <button className="btn btn-primary" onClick={openSettings}>
-                    <KeyRound /> Connect a provider
-                  </button>
-                )}
-                {/* Nothing connected yet: what the AI could do here, and what connecting costs, said plainly (#3773). */}
-                {!anyConnected && !draftFirst && (
-                  <div className="chat-unconfigured-info">
-                    {suggestions.length > 0 && (
-                      <>
-                        <p className="chat-examples-label" id="chat-examples-label">
-                          Once connected, you could ask for things like
-                        </p>
-                        <ul className="chat-examples" aria-labelledby="chat-examples-label">
-                          {suggestions.slice(0, 3).map((s) => (
-                            <li key={s.text}>{s.text}</li>
-                          ))}
-                        </ul>
-                      </>
-                    )}
-                    <p className="chat-byok-note">
-                      {freeTier ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin.' : 'Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin.'} Every change the AI makes can be undone in one click.
-                    </p>
-                  </div>
-                )}
-                {/* Nothing connected yet: someone who means to work without AI can say so here. */}
-                {!anyConnected && (
-                  <p className="chat-off-choice">
-                    Working without AI?{' '}
-                    <button type="button" className="link-btn" onClick={turnAiOff}>
-                      Turn off AI features
-                    </button>
+        <div
+          className="chat-log"
+          ref={logRef}
+          role="log"
+          aria-label="AI conversation"
+          // The thread, message and run each piece belongs to, for a test to tell them apart (tests/driver/assistant.ts).
+          data-conversation-id={conversation?.id}
+          // With turns in it, a Tab stop, so the conversation scrolls from the keyboard (arrows, Page Up and Down); empty,
+          // it holds nothing to read.
+          tabIndex={msgs.length ? 0 : -1}
+          // Scrolling by hand during a jump ends it, so the way back can show again.
+          onWheel={() => (jumping.current = false)}
+          onPointerDown={() => (jumping.current = false)}
+          // Busy while the AI works, so its updates are read once they settle rather than piece by piece. A pause for a
+          // question is not busy: the author is the one to act, and the question and its answer box sit outside the log.
+          aria-busy={chatBusy(runHere, waiting)}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+            // One line decides both: at the end, new output follows; scrolled back past it, the reader stays put and
+            // Jump to latest appears.
+            nearBottom.current = below < FOLLOW_PX;
+            // A smooth jump passes through positions above the end; the button stays gone until it lands.
+            if (jumping.current && below < FOLLOW_PX) jumping.current = false;
+            if (!jumping.current) setAway(below >= FOLLOW_PX);
+          }}
+        >
+          {msgs.length === 0 && (
+            // Quiet on purpose: it sits beside the user's own site. It starts at the top of the log, where the first
+            // request will land, so nothing jumps when one is sent.
+            // Once the composer is there, what leaves the computer sits at the foot, just above the box it is about, in
+            // every state: ready, typing (the starters step aside), Ask, and a draft written before a provider is connected.
+            // Without one, it follows the way to connect.
+            <div className={`chat-empty${configured || draftFirst ? ' composing' : ''}`}>
+              {/* A local model that failed its check leads with the problem, not with what the panel could do. */}
+              {!notReady && (
+                <div className="chat-empty-head">
+                  <h3>
+                    {!configured
+                      ? anyConnected && !draftFirst
+                        ? 'Choose another model'
+                        : 'Connect an AI provider'
+                      : askMode
+                        ? 'Ask how your site works'
+                        : 'Describe a change to your site'}
+                  </h3>
+                  <p>
+                    {!configured
+                      ? anyConnected && !draftFirst
+                        ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
+                        : 'Then describe a change, or ask how your site works.'
+                      : askMode
+                        ? 'The AI answers without changing anything.'
+                        : 'You can undo anything the AI changes, like your own edits.'}
                   </p>
-                )}
-              </div>
-            ) : notReady ? (
-              <div className="chat-not-ready" role="status">
-                <div className="scope-note danger">
-                  <CircleAlert />
-                  <span>
-                    <strong>{notReady.stage === 'chat' ? `Your ${remoteHost ? 'remote' : 'local'} model did not answer.` : `Can't use your ${remoteHost ? 'remote' : 'local'} model server.`}</strong> {notReady.message}
-                  </span>
                 </div>
-                <button className="btn btn-primary" onClick={openSettings}>
-                  <Settings2 /> Open AI settings
-                </button>
-              </div>
-            ) : (
-              // Starters prefill an empty composer; once you have written something they step aside rather than replace it.
-              conversation &&
-              suggestions.length > 0 && (
-                <div className="suggestions" role="group" aria-labelledby="chat-starters-label">
-                  {/* Says what a starter does, since many chats send one at a click: here it only fills the box. */}
-                  <p className="suggestions-label" id="chat-starters-label">
-                    Choose one to fill the message box
-                  </p>
-                  {suggestions.slice(0, 3).map((s, i) => {
-                    // A starter that will widen the chip says so on its card, before it is pressed.
-                    const widensNow = starterWidens(s.kind) && chosen !== 'site';
-                    return (
-                    <button
-                      key={s.text}
-                      className="suggestion"
-                      data-kind={s.kind}
-                      aria-describedby={widensNow ? `chat-starter-${i}-scope` : undefined}
-                      onClick={() => {
-                        // A starter about another page, a new page or the whole site needs more than this page, so it
-                        // widens the chip to Whole site, where the change shows before anything is sent.
-                        if (widensNow) {
-                          starterWidened.current.set(conversation.id, ctxChosen.scope);
-                          widenedHere.current = conversation.id;
-                          widen();
-                          setAnnounce(WIDENED_SAY);
+              )}
+              {!configured ? (
+                <div className="chat-connect-start">
+                  {/* Another provider may be set up already: switching to it is the way on, and leads; Settings follows. */}
+                  {!draftFirst && anyConnected ? (
+                    <>
+                      {connectedModelButton(true)}
+                      <button className="btn" onClick={openSettings}>
+                        <KeyRound /> Connect a provider
+                      </button>
+                    </>
+                  ) : freeTier ? (
+                    // The free tier needs nothing set up, so it leads, with what it receives said before it is chosen (#3865).
+                    <>
+                      <button
+                        className="btn btn-primary"
+                        aria-describedby={
+                          freeTier.serviceCheck?.ok === false ? 'chat-free-tier-problem chat-free-tier-note' : 'chat-free-tier-note'
                         }
-                        setChatDraft(conversation.id, s.text);
-                        requestAnimationFrame(() => {
-                          sizeToFit(taRef.current);
-                          taRef.current?.focus();
-                        });
-                      }}
-                    >
-                      {/* What the starter works on, in the scope chip's own glyph: the page, the element, or the whole site
-                          for one that widens the chip. */}
-                      {starterWidens(s.kind) ? <Globe aria-hidden="true" /> : s.kind === 'selection' ? <MousePointerClick aria-hidden="true" /> : s.kind === 'page' ? <FileText aria-hidden="true" /> : (scopeNow?.icon ?? <FileText aria-hidden="true" />)}
-                      <span className="suggestion-body">
-                        <span className="suggestion-text">{s.text}</span>
-                        {/* Its description, not part of its name: the button is named by what it fills in. */}
-                        {widensNow && (
-                          <span className="suggestion-scope" id={`chat-starter-${i}-scope`} aria-hidden="true">
-                            Switches to Whole site
-                          </span>
-                        )}
-                      </span>
+                        onClick={useFreeTier}
+                      >
+                        <Sparkles /> Use free SiteOrigin AI
+                      </button>
+                      <button className="btn" onClick={openSettings}>
+                        <KeyRound /> Connect a provider
+                      </button>
+                      {/* What it showed last, such as a used-up allowance, is said before it is chosen again. */}
+                      {freeTier.serviceCheck?.ok === false && (
+                        <p className="chat-free-tier-note" id="chat-free-tier-problem">
+                          <CircleAlert aria-hidden="true" /> {freeTier.serviceCheck.message}
+                        </p>
+                      )}
+                      <p className="chat-free-tier-note" id="chat-free-tier-note">
+                        {freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE}
+                      </p>
+                    </>
+                  ) : (
+                    <button className="btn btn-primary" onClick={openSettings}>
+                      <KeyRound /> Connect a provider
                     </button>
-                    );
-                  })}
+                  )}
+                  {/* Nothing connected yet: what the AI could do here, and what connecting costs, said plainly (#3773). */}
+                  {!anyConnected && !draftFirst && (
+                    <div className="chat-unconfigured-info">
+                      {suggestions.length > 0 && (
+                        <>
+                          <p className="chat-examples-label" id="chat-examples-label">
+                            Once connected, you could ask for things like
+                          </p>
+                          <ul className="chat-examples" aria-labelledby="chat-examples-label">
+                            {suggestions.slice(0, 3).map((s) => (
+                              <li key={s.text}>{s.text}</li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                      <p className="chat-byok-note">
+                        {freeTier
+                          ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin.'
+                          : 'Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin.'}{' '}
+                        Every change the AI makes can be undone in one click.
+                      </p>
+                    </div>
+                  )}
+                  {/* Nothing connected yet: someone who means to work without AI can say so here. */}
+                  {!anyConnected && (
+                    <p className="chat-off-choice">
+                      Working without AI?{' '}
+                      <button type="button" className="link-btn" onClick={turnAiOff}>
+                        Turn off AI features
+                      </button>
+                    </p>
+                  )}
                 </div>
-              )
-            )}
-            {/* What leaves the computer, before the first message: where the page goes on its own line, then what is
+              ) : notReady ? (
+                <div className="chat-not-ready" role="status">
+                  <div className="scope-note danger">
+                    <CircleAlert />
+                    <span>
+                      <strong>
+                        {notReady.stage === 'chat'
+                          ? `Your ${remoteHost ? 'remote' : 'local'} model did not answer.`
+                          : `Can't use your ${remoteHost ? 'remote' : 'local'} model server.`}
+                      </strong>{' '}
+                      {notReady.message}
+                    </span>
+                  </div>
+                  <button className="btn btn-primary" onClick={openSettings}>
+                    <Settings2 /> Open AI settings
+                  </button>
+                </div>
+              ) : (
+                // Starters prefill an empty composer; once you have written something they step aside rather than replace it.
+                conversation &&
+                suggestions.length > 0 && (
+                  <div className="suggestions" role="group" aria-labelledby="chat-starters-label">
+                    {/* Says what a starter does, since many chats send one at a click: here it only fills the box. */}
+                    <p className="suggestions-label" id="chat-starters-label">
+                      Choose one to fill the message box
+                    </p>
+                    {suggestions.slice(0, 3).map((s, i) => {
+                      // A starter that will widen the chip says so on its card, before it is pressed.
+                      const widensNow = starterWidens(s.kind) && chosen !== 'site';
+                      return (
+                        <button
+                          key={s.text}
+                          className="suggestion"
+                          data-kind={s.kind}
+                          aria-describedby={widensNow ? `chat-starter-${i}-scope` : undefined}
+                          onClick={() => {
+                            // A starter about another page, a new page or the whole site needs more than this page, so it
+                            // widens the chip to Whole site, where the change shows before anything is sent.
+                            if (widensNow) {
+                              starterWidened.current.set(conversation.id, ctxChosen.scope);
+                              widenedHere.current = conversation.id;
+                              widen();
+                              setAnnounce(WIDENED_SAY);
+                            }
+                            setChatDraft(conversation.id, s.text);
+                            requestAnimationFrame(() => {
+                              sizeToFit(taRef.current);
+                              taRef.current?.focus();
+                            });
+                          }}
+                        >
+                          {/* What the starter works on, in the scope chip's own glyph: the page, the element, or the whole site
+                          for one that widens the chip. */}
+                          {starterWidens(s.kind) ? (
+                            <Globe aria-hidden="true" />
+                          ) : s.kind === 'selection' ? (
+                            <MousePointerClick aria-hidden="true" />
+                          ) : s.kind === 'page' ? (
+                            <FileText aria-hidden="true" />
+                          ) : (
+                            (scopeNow?.icon ?? <FileText aria-hidden="true" />)
+                          )}
+                          <span className="suggestion-body">
+                            <span className="suggestion-text">{s.text}</span>
+                            {/* Its description, not part of its name: the button is named by what it fills in. */}
+                            {widensNow && (
+                              <span className="suggestion-scope" id={`chat-starter-${i}-scope`} aria-hidden="true">
+                                Switches to Whole site
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )
+              )}
+              {/* What leaves the computer, before the first message: where the page goes on its own line, then what is
                 sent of files and images behind the house fold, one fact a line. Each line leads with its glyph in one
                 column, so the fold reads as a control of its own, never as a heading for the line above it. */}
-            <div className="chat-privacy">
-              {privacyLead && (
-                <p className="chat-privacy-lead" id={`${headroomId}-privacy`}>
-                  <Info aria-hidden="true" />
-                  <span>{privacyLead}</span>
-                </p>
-              )}
-              <button
-                className="disclosure-trigger chat-privacy-toggle"
-                aria-expanded={privacyOpen}
-                aria-controls={privacyId}
-                onClick={() => {
-                  setPrivacyOpen(!privacyOpen);
-                  // Opened at the foot of a short log, the facts may land under its edge: they are brought into view.
-                  if (!privacyOpen) requestAnimationFrame(() => document.getElementById(privacyId)?.scrollIntoView({ block: 'nearest' }));
-                }}
-              >
-                <DisclosureMark />
-                What happens to files and images
-              </button>
-              <ul id={privacyId} className="chat-privacy-more" hidden={!privacyOpen}>
-                {AI_ATTACHMENT_FACTS.map((f) => (
-                  <li key={f.what}>
-                    <strong>{f.what}</strong> {f.sent}
-                  </li>
-                ))}
-              </ul>
+              <div className="chat-privacy">
+                {privacyLead && (
+                  <p className="chat-privacy-lead" id={`${headroomId}-privacy`}>
+                    <Info aria-hidden="true" />
+                    <span>{privacyLead}</span>
+                  </p>
+                )}
+                <button
+                  className="disclosure-trigger chat-privacy-toggle"
+                  aria-expanded={privacyOpen}
+                  aria-controls={privacyId}
+                  onClick={() => {
+                    setPrivacyOpen(!privacyOpen);
+                    // Opened at the foot of a short log, the facts may land under its edge: they are brought into view.
+                    if (!privacyOpen) requestAnimationFrame(() => document.getElementById(privacyId)?.scrollIntoView({ block: 'nearest' }));
+                  }}
+                >
+                  <DisclosureMark />
+                  What happens to files and images
+                </button>
+                <ul id={privacyId} className="chat-privacy-more" hidden={!privacyOpen}>
+                  {AI_ATTACHMENT_FACTS.map((f) => (
+                    <li key={f.what}>
+                      <strong>{f.what}</strong> {f.sent}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
+          )}
+          {msgs.map((m, i) =>
+            m.role === 'user' ? (
+              <UserMessage key={m.id} m={m} previous={previousRequest[i]} />
+            ) : (
+              <AssistantMessage
+                key={m.id}
+                m={m}
+                modelChanged={modelShown.has(m.id)}
+                live={m.runId === activeRunId && runHere}
+                awaiting={waiting}
+                undoable={m.id === undoableId}
+                reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
+                latest={i === msgs.length - 1}
+                // Edit and try again puts a request back in the box, which waits until the current run is over.
+                canCompose={configured && !pending && !sending}
+                asking={asking}
+                onUndo={onUndoTurn}
+                onReview={onReviewTurn}
+                continueNote={configured && notice ? noticeId : undefined}
+                onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
+                // Continue sends the request it carries on with that request's own reach: said on the button when it is
+                // the whole site and the composer, beside it, now says less.
+                continueLabel={
+                  m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i))
+                    ? 'Continue whole-site edit'
+                    : undefined
+                }
+                onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
+              />
+            )
+          )}
+        </div>
+        {/* Its own row under the log rather than over it, so it never covers the turn being read. */}
+        {away && msgs.length > 0 && (
+          <div className="chat-jump-row">
+            <button className="chat-jump" onClick={jumpToLatest}>
+              <ArrowDown aria-hidden="true" /> Jump to latest
+            </button>
           </div>
         )}
-        {msgs.map((m, i) =>
-          m.role === 'user' ? (
-            <UserMessage key={m.id} m={m} previous={previousRequest[i]} />
-          ) : (
-            <AssistantMessage
-              key={m.id}
-              m={m}
-              modelChanged={modelShown.has(m.id)}
-              live={m.runId === activeRunId && runHere}
-              awaiting={waiting}
-              undoable={m.id === undoableId}
-              reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
-              latest={i === msgs.length - 1}
-              // Edit and try again puts a request back in the box, which waits until the current run is over.
-              canCompose={configured && !pending && !sending}
-              asking={asking}
-              onUndo={onUndoTurn}
-              onReview={onReviewTurn}
-              continueNote={configured && notice ? noticeId : undefined}
-              onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
-              // Continue sends the request it carries on with that request's own reach: said on the button when it is
-              // the whole site and the composer, beside it, now says less.
-              continueLabel={m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i)) ? 'Continue whole-site edit' : undefined}
-              onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
-            />
-          )
-        )}
-      </div>
-      {/* Its own row under the log rather than over it, so it never covers the turn being read. */}
-      {away && msgs.length > 0 && (
-        <div className="chat-jump-row">
-          <button className="chat-jump" onClick={jumpToLatest}>
-            <ArrowDown aria-hidden="true" /> Jump to latest
-          </button>
-        </div>
-      )}
       </div>
       {running && !runHere && (
         // Another thread's request goes on in the background: its question is answered there, so Answer goes back to
         // it, and Stop stops that request by its ID and goes back to it too, where its outcome shows (#1125). It is laid
         // out as this thread's strip is: what it is doing on the first row, its actions under it at the row's end.
-        <div className={`run-strip elsewhere${anyRunStatus === 'awaiting-input' ? ' waiting' : ''}${anyRunStatus === 'stopping' ? ' stopping' : ''}`} data-elsewhere-run-id={anyRunId ?? undefined}>
+        <div
+          className={`run-strip elsewhere${anyRunStatus === 'awaiting-input' ? ' waiting' : ''}${anyRunStatus === 'stopping' ? ' stopping' : ''}`}
+          data-elsewhere-run-id={anyRunId ?? undefined}
+        >
           <span className="run-icon" aria-hidden="true">
-            {anyRunStatus === 'awaiting-input' ? <CircleHelp /> : <Spinner key={anyRunStatus === 'stopping' ? 'stopping' : 'working'} decorative />}
+            {anyRunStatus === 'awaiting-input' ? (
+              <CircleHelp />
+            ) : (
+              <Spinner key={anyRunStatus === 'stopping' ? 'stopping' : 'working'} decorative />
+            )}
           </span>
           <span className="run-phase" role="status">
-            {anyRunStatus === 'awaiting-input' ? (reviewing ? 'The AI is waiting on the review that is open' : 'The AI needs your answer in another conversation') : anyRunStatus === 'stopping' ? 'Stopping in another conversation' : 'Working in another conversation'}
+            {anyRunStatus === 'awaiting-input'
+              ? reviewing
+                ? 'The AI is waiting on the review that is open'
+                : 'The AI needs your answer in another conversation'
+              : anyRunStatus === 'stopping'
+                ? 'Stopping in another conversation'
+                : 'Working in another conversation'}
           </span>
           <span className="run-actions">
             {/* Not while the form-routing review is open over the chat: that question is answered there (#1322). */}
             {runThreadId && !(anyRunStatus === 'awaiting-input' && reviewing) && (
               // The one filled action is the answer it waits for; going there otherwise is quiet, like Stop.
-              <button className={`btn btn-sm ${anyRunStatus === 'awaiting-input' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => toRunThread()}>
+              <button
+                className={`btn btn-sm ${anyRunStatus === 'awaiting-input' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => toRunThread()}
+              >
                 {anyRunStatus === 'awaiting-input' ? 'Answer' : 'Go to conversation'}
               </button>
             )}
             {anyRunStatus !== 'stopping' && (
-              <Tooltip state={anyRunMode === 'ask' ? 'Stops that question' : capturing ? 'Stops capturing the client review edition; the changes are kept' : 'Stops that request and undoes its changes'}>
+              <Tooltip
+                state={
+                  anyRunMode === 'ask'
+                    ? 'Stops that question'
+                    : capturing
+                      ? 'Stops capturing the client review edition; the changes are kept'
+                      : 'Stops that request and undoes its changes'
+                }
+              >
                 <button
                   className="btn btn-sm btn-ghost run-stop"
                   onClick={() => {
@@ -2167,7 +3057,8 @@ export function Chat() {
                     toRunThread(id);
                   }}
                 >
-                  <Square fill="currentColor" aria-hidden="true" /> {anyRunMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
+                  <Square fill="currentColor" aria-hidden="true" />{' '}
+                  {anyRunMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
                 </button>
               </Tooltip>
             )}
@@ -2216,14 +3107,26 @@ export function Chat() {
             <span className="queued-target">{queuedTarget(queued.context)}</span>
             <span className="queued-actions">
               {queued.held && (
-                <Tooltip state={running || aiBusy ? 'Available when the current request finishes' : !queueIdle ? 'Available in a moment' : undefined}>
-                  <button className="link" disabled={!queueIdle || !configured || !!queued.sending || !!queued.editing} onClick={() => sendQueued(queued, false)}>
+                <Tooltip
+                  state={
+                    running || aiBusy ? 'Available when the current request finishes' : !queueIdle ? 'Available in a moment' : undefined
+                  }
+                >
+                  <button
+                    className="link"
+                    disabled={!queueIdle || !configured || !!queued.sending || !!queued.editing}
+                    onClick={() => sendQueued(queued, false)}
+                  >
                     Send now
                   </button>
                 </Tooltip>
               )}
               <Tooltip state={asking ? 'Answer the question first' : undefined}>
-                <button className="link" disabled={!!queued.sending || !!queued.editing || !!asking} onClick={() => void editQueued(queued)}>
+                <button
+                  className="link"
+                  disabled={!!queued.sending || !!queued.editing || !!asking}
+                  onClick={() => void editQueued(queued)}
+                >
                   Edit
                 </button>
               </Tooltip>
@@ -2285,7 +3188,15 @@ export function Chat() {
       {/* Shown whenever a question waits, even if the provider was changed meanwhile: the run still needs it. */}
       {asking && (
         // The question waiting for an answer sits by the composer, which answers it; a choice answers it in one click.
-        <div className="question-card" role="group" aria-labelledby="ai-question-text" onScroll={markScrolled} data-run-id={asking.runId} data-message-id={asking.messageId} data-question-id={asking.question.id}>
+        <div
+          className="question-card"
+          role="group"
+          aria-labelledby="ai-question-text"
+          onScroll={markScrolled}
+          data-run-id={asking.runId}
+          data-message-id={asking.messageId}
+          data-question-id={asking.question.id}
+        >
           <div className="question-text" id="ai-question-text" ref={measureQuestion}>
             {asking.question.text}
           </div>
@@ -2302,7 +3213,9 @@ export function Chat() {
             </p>
           )}
           {/* A collaborator's request never gets code, whatever the host's setting, so only the user's own offers it. */}
-          {!msgs.find((m) => m.id === asking.messageId)?.guest && SAYS_DEVELOPER_MODE.test(asking.question.text) && <DeveloperModeOffer waiting />}
+          {!msgs.find((m) => m.id === asking.messageId)?.guest && SAYS_DEVELOPER_MODE.test(asking.question.text) && (
+            <DeveloperModeOffer waiting />
+          )}
           {/* The app's question about where forms send is answered in its own dialog, which shows each address before
               and after (#1130); the card opens it again. A long list scrolls the card under its pinned question. */}
           {asking.question.formRouting ? (
@@ -2311,46 +3224,51 @@ export function Chat() {
                 <QuestionChoice label="Review changes" onChoose={() => requestRoutingReview()} />
               </div>
             </div>
-          ) : (offeredImages(asking.question).length > 0 || asking.question.choices.length > 0) && (
-            <div className="question-options">
-              {offeredImages(asking.question).length > 0 && (
-                <ImageChoices
-                  key={askingKey}
-                  images={offeredImages(asking.question)}
-                  onChoose={(img) => {
-                    void answer(asking, img, false);
-                    focusComposer();
-                  }}
-                />
-              )}
-              {asking.question.choices.length > 0 && (
-                <div className="choices">
-                  {/* A widening question's first choice allows it. It is listed after the answer that keeps the
+          ) : (
+            (offeredImages(asking.question).length > 0 || asking.question.choices.length > 0) && (
+              <div className="question-options">
+                {offeredImages(asking.question).length > 0 && (
+                  <ImageChoices
+                    key={askingKey}
+                    images={offeredImages(asking.question)}
+                    onChoose={(img) => {
+                      void answer(asking, img, false);
+                      focusComposer();
+                    }}
+                  />
+                )}
+                {asking.question.choices.length > 0 && (
+                  <div className="choices">
+                    {/* A widening question's first choice allows it. It is listed after the answer that keeps the
                       request where it was, so the quickest click never widens it, and it carries the site-wide
                       globe of the note above it. The answers sent are the choices as asked. */}
-                  {(asking.question.widen ? asking.question.choices.map((c, i) => ({ c, i })).reverse() : asking.question.choices.map((c, i) => ({ c, i }))).map(({ c, i }) => {
-                    const widens = !!asking.question.widen && i === 0;
-                    const keeps = !!asking.question.widen && i === asking.question.choices.length - 1;
-                    // A described choice answers with its label alone (#2537).
-                    return (
-                      <QuestionChoice
-                        key={`${i}:${c}`}
-                        label={c}
-                        description={asking.question.widen ? null : choiceDescription(asking.question, i)}
-                        widens={widens}
-                        keeps={keeps}
-                        scopeId={asking.question.widen && !keeps ? 'ai-question-scope' : undefined}
-                        onChoose={() => {
-                          void answer(asking, c, false);
-                          focusComposer();
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-              <MissingImageChoices images={offeredImages(asking.question)} />
-            </div>
+                    {(asking.question.widen
+                      ? asking.question.choices.map((c, i) => ({ c, i })).reverse()
+                      : asking.question.choices.map((c, i) => ({ c, i }))
+                    ).map(({ c, i }) => {
+                      const widens = !!asking.question.widen && i === 0;
+                      const keeps = !!asking.question.widen && i === asking.question.choices.length - 1;
+                      // A described choice answers with its label alone (#2537).
+                      return (
+                        <QuestionChoice
+                          key={`${i}:${c}`}
+                          label={c}
+                          description={asking.question.widen ? null : choiceDescription(asking.question, i)}
+                          widens={widens}
+                          keeps={keeps}
+                          scopeId={asking.question.widen && !keeps ? 'ai-question-scope' : undefined}
+                          onChoose={() => {
+                            void answer(asking, c, false);
+                            focusComposer();
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+                <MissingImageChoices images={offeredImages(asking.question)} />
+              </div>
+            )
           )}
           {/* What else to know about answering, after the answers as a footnote: a typed "yes" allows a wider change, who
               the answer goes to, the unsent message kept. The answers and the composer already say how to answer. */}
@@ -2402,7 +3320,13 @@ export function Chat() {
             fileDepth.current = 0;
             setFileOver(false);
             if (!conversation) return;
-            if (asking && !takesNewImage(asking)) return void toast(takesImage(asking) ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.' : 'Answer the question first. Files can go with your next message.', 'info');
+            if (asking && !takesNewImage(asking))
+              return void toast(
+                takesImage(asking)
+                  ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.'
+                  : 'Answer the question first. Files can go with your next message.',
+                'info'
+              );
             // While a question waits, one image file dropped here answers it (#1968).
             if (asking) {
               const dropped = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
@@ -2412,7 +3336,11 @@ export function Chat() {
             const { texts, others } = splitDrop([...e.dataTransfer.files]);
             const paths = others.map((f) => api.pathForFile(f)).filter(Boolean);
             // The composer is focused for what was added only while it shows their message, and nothing else has focus.
-            const refocus = (added: number, to: string | null) => added && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer();
+            const refocus = (added: number, to: string | null) =>
+              added &&
+              to === getState().conversation?.id &&
+              (document.activeElement === document.body || document.activeElement === taRef.current) &&
+              focusComposer();
             if (texts.length) {
               setDroppingCount((n) => n + 1);
               void attachTextFilesToChat(() => readDroppedTextFiles(texts), conversation.id)
@@ -2453,56 +3381,66 @@ export function Chat() {
           {!asking && (
             <div className="composer-target" ref={targetRowRef}>
               {/* Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away. */}
-              <Tooltip label="Change mode" state={askMode ? 'Ask is a read-only question: the AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}>
-              <button
-                type="button"
-                className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
-                aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
-                {...modeMenu.triggerProps()}
-                onClick={(e) => openModeMenu(e.currentTarget)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                  e.preventDefault();
-                  openModeMenu(e.currentTarget, e.key === 'ArrowUp');
-                }}
+              <Tooltip
+                label="Change mode"
+                state={
+                  askMode
+                    ? 'Ask is a read-only question: the AI reads the site and changes nothing.'
+                    : 'Edit: the AI makes the changes you describe.'
+                }
               >
-                {askMode ? <MessageCircleQuestionMark /> : <Pencil />}
-                {askMode ? 'Ask' : 'Edit'}
-                <ChevronDown className="caret" aria-hidden="true" />
-              </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
+                  aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
+                  {...modeMenu.triggerProps()}
+                  onClick={(e) => openModeMenu(e.currentTarget)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                    e.preventDefault();
+                    openModeMenu(e.currentTarget, e.key === 'ArrowUp');
+                  }}
+                >
+                  {askMode ? <MessageCircleQuestionMark /> : <Pencil />}
+                  {askMode ? 'Ask' : 'Edit'}
+                  <ChevronDown className="caret" aria-hidden="true" />
+                </button>
               </Tooltip>
               {scopeNow && (
                 <>
-                {scopeChoices.length > 1 ? (
-                  <Tooltip label={askMode ? 'Change what the question is about' : 'Change what the AI may change'} state={scopeNow.title}>
-                  <button
-                    type="button"
-                    className={`chip scope-chip${scopeTone}${keepWhere}`}
-                    aria-label={scopeName}
-                    {...scopeMenu.triggerProps()}
-                    onClick={(e) => openScopeMenu(e.currentTarget)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                      e.preventDefault();
-                      openScopeMenu(e.currentTarget, e.key === 'ArrowUp');
-                    }}
-                  >
-                    {scopeNow.icon}
-                    <span className="scope-label ellipsis">{scopeNow.chip}</span>
-                    {whereShown && <span className="scope-where ellipsis">{whereShown}</span>}
-                    <ChevronDown className="caret" aria-hidden="true" />
-                  </button>
-                  </Tooltip>
-                ) : (
-                  <Tooltip state={scopeNow.title}>
-                    <span id={scope.empty && !askMode ? `${headroomId}-scope` : undefined} className={`chip scope-chip${scopeTone}${keepWhere}`}>
-                      <span className="sr-only">{askMode ? 'Your question is about: ' : 'What the AI may change: '}</span>
-                      {scopeNow.icon}
-                      <span className="scope-label ellipsis">{scopeNow.chip}</span>
-                      {whereShown && <span className="scope-where ellipsis">{whereShown}</span>}
-                    </span>
-                  </Tooltip>
-                )}
+                  {scopeChoices.length > 1 ? (
+                    <Tooltip label={askMode ? 'Change what the question is about' : 'Change what the AI may change'} state={scopeNow.title}>
+                      <button
+                        type="button"
+                        className={`chip scope-chip${scopeTone}${keepWhere}`}
+                        aria-label={scopeName}
+                        {...scopeMenu.triggerProps()}
+                        onClick={(e) => openScopeMenu(e.currentTarget)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                          e.preventDefault();
+                          openScopeMenu(e.currentTarget, e.key === 'ArrowUp');
+                        }}
+                      >
+                        {scopeNow.icon}
+                        <span className="scope-label ellipsis">{scopeNow.chip}</span>
+                        {whereShown && <span className="scope-where ellipsis">{whereShown}</span>}
+                        <ChevronDown className="caret" aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                  ) : (
+                    <Tooltip state={scopeNow.title}>
+                      <span
+                        id={scope.empty && !askMode ? `${headroomId}-scope` : undefined}
+                        className={`chip scope-chip${scopeTone}${keepWhere}`}
+                      >
+                        <span className="sr-only">{askMode ? 'Your question is about: ' : 'What the AI may change: '}</span>
+                        {scopeNow.icon}
+                        <span className="scope-label ellipsis">{scopeNow.chip}</span>
+                        {whereShown && <span className="scope-where ellipsis">{whereShown}</span>}
+                      </span>
+                    </Tooltip>
+                  )}
                 </>
               )}
             </div>
@@ -2511,7 +3449,13 @@ export function Chat() {
               rows around it show them. */}
           {!asking && (
             <span id={`${headroomId}-sends`} className="sr-only">
-              {[askMode ? 'Ask, read only' : 'Edit', scopeName.replace(/^[^:]*: /, ''), next ? (routed ? 'Automatic routing' : next.id ? next.label : providerLabel(next.provider, next.localServer)) : ''].filter(Boolean).join(', ')}
+              {[
+                askMode ? 'Ask, read only' : 'Edit',
+                scopeName.replace(/^[^:]*: /, ''),
+                next ? (routed ? 'Automatic routing' : next.id ? next.label : providerLabel(next.provider, next.localServer)) : ''
+              ]
+                .filter(Boolean)
+                .join(', ')}
             </span>
           )}
           <textarea
@@ -2536,7 +3480,19 @@ export function Chat() {
                         : 'What would you like to change?'
             }
             aria-label={asking ? 'Your answer' : 'Message'}
-            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}` : [`${headroomId}-sends`, `${headroomId}-keys`, headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : '', msgs.length === 0 && privacyLead ? `${headroomId}-privacy` : ''].filter(Boolean).join(' ')}
+            aria-describedby={
+              asking
+                ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}`
+                : [
+                    `${headroomId}-sends`,
+                    `${headroomId}-keys`,
+                    headroom ? headroomId : '',
+                    scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : '',
+                    msgs.length === 0 && privacyLead ? `${headroomId}-privacy` : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+            }
             rows={1}
             // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
             aria-autocomplete={asking ? undefined : 'list'}
@@ -2547,7 +3503,9 @@ export function Chat() {
               setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null);
             }}
             onBlur={() => setBoxFocused(false)}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null)}
+            onSelect={(e) =>
+              setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null)
+            }
             // Until the project's conversation has loaded, there is no thread to write in.
             readOnly={!conversation}
             // Each keystroke timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
@@ -2558,11 +3516,23 @@ export function Chat() {
               const files = pastedImageFiles(e.clipboardData);
               if (!files.length || !conversation) return;
               e.preventDefault();
-              if (asking && !takesNewImage(asking)) return void toast(takesImage(asking) ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.' : 'Answer the question first. Images can go with your next message.', 'info');
+              if (asking && !takesNewImage(asking))
+                return void toast(
+                  takesImage(asking)
+                    ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.'
+                    : 'Answer the question first. Images can go with your next message.',
+                  'info'
+                );
               if (asking) return answerWithNewImage(asking, (target, still) => importPastedAnswerImage(files, target, still));
               setDroppingCount((n) => n + 1);
               void importPastedIntoChat(files, conversation.id)
-                .then(({ ids, to }) => ids.length && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer())
+                .then(
+                  ({ ids, to }) =>
+                    ids.length &&
+                    to === getState().conversation?.id &&
+                    (document.activeElement === document.body || document.activeElement === taRef.current) &&
+                    focusComposer()
+                )
                 .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
             }}
             onKeyDown={(e) => {
@@ -2578,7 +3548,10 @@ export function Chat() {
                 if (mentionRows.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey) {
                   e.preventDefault();
                   const last = mentionRows.length - 1;
-                  setMentionActive({ key: mentionKey, i: e.key === 'ArrowDown' ? (mentionAt >= last ? 0 : mentionAt + 1) : mentionAt <= 0 ? last : mentionAt - 1 });
+                  setMentionActive({
+                    key: mentionKey,
+                    i: e.key === 'ArrowDown' ? (mentionAt >= last ? 0 : mentionAt + 1) : mentionAt <= 0 ? last : mentionAt - 1
+                  });
                   return;
                 }
                 if (mentionRows.length && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
@@ -2589,7 +3562,17 @@ export function Chat() {
               }
               // ArrowUp in an empty box brings back the last message sent in this conversation, to edit and send again
               // (#1410). Its images and target stay as the composer has them now.
-              if (e.key === 'ArrowUp' && !asking && conversation && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !isImeComposing(e) && e.currentTarget.value === '') {
+              if (
+                e.key === 'ArrowUp' &&
+                !asking &&
+                conversation &&
+                !e.shiftKey &&
+                !e.altKey &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !isImeComposing(e) &&
+                e.currentTarget.value === ''
+              ) {
                 const last = lastSentText(conversation.messages);
                 if (last === null) return;
                 e.preventDefault();
@@ -2605,18 +3588,30 @@ export function Chat() {
                 return;
               }
               const sendOnEnter = getState().settings?.ai.sendOnEnter ?? true;
-              if (e.key === 'Enter' && !isImeComposing(e) && (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey) && (configured || asking)) {
+              if (
+                e.key === 'Enter' &&
+                !isImeComposing(e) &&
+                (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey) &&
+                (configured || asking)
+              ) {
                 e.preventDefault();
                 // A held-down Enter submits once; and the message that comes back after an answer is never sent
                 // by an Enter meant for the answer.
                 if (e.repeat) return;
                 // An empty box sends nothing; a waiting question takes the text as its answer.
-                const action = composerAction({ text: composerText, waiting: !!asking || waiting, running, queue: runHere, sinceAnswerMs: Date.now() - answeredAt.current });
+                const action = composerAction({
+                  text: composerText,
+                  waiting: !!asking || waiting,
+                  running,
+                  queue: runHere,
+                  sinceAnswerMs: Date.now() - answeredAt.current
+                });
                 if (action === 'answer') {
                   // The run waits on a question that has not shown yet: the text is neither an answer nor a follow-up.
                   if (asking) void answer(asking, composerText, true);
                 } else if (action === 'queue') queueDraft();
-                else if (action === 'hold') toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
+                else if (action === 'hold')
+                  toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
                 else if (action === 'send') void send();
                 else if (action === 'clear') void clearCommand();
               }
@@ -2630,12 +3625,20 @@ export function Chat() {
               <ImageChips
                 images={images.map((id) => {
                   const ref = Object.hasOwn(st.assets.assets, id) ? attachableRef(st.assets.assets[id]) : null;
-                  return ref ? { ...ref, name: (typeof st.assets.assets[id].name === 'string' && st.assets.assets[id].name.trim()) || id } : { assetId: id, name: id };
+                  return ref
+                    ? { ...ref, name: (typeof st.assets.assets[id].name === 'string' && st.assets.assets[id].name.trim()) || id }
+                    : { assetId: id, name: id };
                 })}
                 label="Images and documents in your next message"
                 onRemove={(id) => {
                   if (!conversation) return;
-                  setState({ chatImages: withImages(getState().chatImages, conversation.id, imagesFor(getState().chatImages, conversation.id).filter((x) => x !== id)) });
+                  setState({
+                    chatImages: withImages(
+                      getState().chatImages,
+                      conversation.id,
+                      imagesFor(getState().chatImages, conversation.id).filter((x) => x !== id)
+                    )
+                  });
                   focusComposer();
                 }}
               />
@@ -2644,7 +3647,13 @@ export function Chat() {
                 label="Text files in your next message"
                 onRemove={(id) => {
                   if (!conversation) return;
-                  setState({ chatTextFiles: withTextFiles(getState().chatTextFiles, conversation.id, textFilesFor(getState().chatTextFiles, conversation.id).filter((f) => f.id !== id)) });
+                  setState({
+                    chatTextFiles: withTextFiles(
+                      getState().chatTextFiles,
+                      conversation.id,
+                      textFilesFor(getState().chatTextFiles, conversation.id).filter((f) => f.id !== id)
+                    )
+                  });
                   focusComposer();
                 }}
               />
@@ -2672,12 +3681,21 @@ export function Chat() {
                       attachingCopyStarted();
                       void confirmedComponentCopy()
                         .finally(attachingCopyEnded)
-                        .then((copy) => {
-                        // Nor into a conversation left while the Copy was being taken (a message waits for it to settle).
-                        if (!copy || copy.definitionId !== offered || getState().snapshot?.workspaceKey !== opening || getState().conversation?.id !== conversation.id) return;
-                        setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
-                        setAnnounce(`${copy.label} is attached to your message.`);
-                      }, () => undefined);
+                        .then(
+                          (copy) => {
+                            // Nor into a conversation left while the Copy was being taken (a message waits for it to settle).
+                            if (
+                              !copy ||
+                              copy.definitionId !== offered ||
+                              getState().snapshot?.workspaceKey !== opening ||
+                              getState().conversation?.id !== conversation.id
+                            )
+                              return;
+                            setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
+                            setAnnounce(`${copy.label} is attached to your message.`);
+                          },
+                          () => undefined
+                        );
                       focusComposer();
                     }}
                   />
@@ -2694,38 +3712,50 @@ export function Chat() {
               <span className="grow" />
             ) : (
               <span className="composer-keys" id={`${headroomId}-keys`}>
-                <span>{configured ? composerKeyHint(api.platform, sendOnEnter, runHere ? (queued || waiting ? null : 'queue') : running ? null : 'send') : null}</span>
+                <span>
+                  {configured
+                    ? composerKeyHint(api.platform, sendOnEnter, runHere ? (queued || waiting ? null : 'queue') : running ? null : 'send')
+                    : null}
+                </span>
               </span>
             )}
             {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
               // While a question waits, an image answers it (#1968): one from the library, or one added from the computer.
               <Tooltip label="Answer with an image">
-              <button type="button" className="icon-btn sm composer-attach" aria-label="Answer with an image" {...attachMenu.triggerProps()}
-                onClick={(e) => answerImages(e.currentTarget, asking)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                  e.preventDefault();
-                  answerImages(e.currentTarget, asking, e.key === 'ArrowUp');
-                }}
-              >
-                <ImagePlus />
-              </button>
+                <button
+                  type="button"
+                  className="icon-btn sm composer-attach"
+                  aria-label="Answer with an image"
+                  {...attachMenu.triggerProps()}
+                  onClick={(e) => answerImages(e.currentTarget, asking)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                    e.preventDefault();
+                    answerImages(e.currentTarget, asking, e.key === 'ArrowUp');
+                  }}
+                >
+                  <ImagePlus />
+                </button>
               </Tooltip>
             )}
             {!asking && (
               // Text files from this computer (#1925), and library images and documents in one click, by name and ID;
               // Assets is a click further for browsing.
               <Tooltip label="Attach files" state="Text files, or images and documents from Assets">
-              <button type="button" className="icon-btn sm composer-attach" aria-label="Attach files" {...attachMenu.triggerProps()}
-                onClick={(e) => addImages(e.currentTarget)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                  e.preventDefault();
-                  addImages(e.currentTarget, e.key === 'ArrowUp');
-                }}
-              >
-                <Paperclip />
-              </button>
+                <button
+                  type="button"
+                  className="icon-btn sm composer-attach"
+                  aria-label="Attach files"
+                  {...attachMenu.triggerProps()}
+                  onClick={(e) => addImages(e.currentTarget)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                    e.preventDefault();
+                    addImages(e.currentTarget, e.key === 'ArrowUp');
+                  }}
+                >
+                  <Paperclip />
+                </button>
               </Tooltip>
             )}
             {asking ? (
@@ -2746,8 +3776,20 @@ export function Chat() {
               </Tooltip>
             ) : runHere ? (
               // While this conversation's request runs, the message is queued to go after it (#1998).
-              <Tooltip state={queued ? 'A follow-up is already queued' : dropping ? 'Available once the dropped files are added' : 'Sends when this request finishes'}>
-                <button className="send-btn queue-btn" disabled={!draft.trim() || sending || waiting || dropping || !!queued} onClick={(e) => e.detail <= 1 && queueDraft()}>
+              <Tooltip
+                state={
+                  queued
+                    ? 'A follow-up is already queued'
+                    : dropping
+                      ? 'Available once the dropped files are added'
+                      : 'Sends when this request finishes'
+                }
+              >
+                <button
+                  className="send-btn queue-btn"
+                  disabled={!draft.trim() || sending || waiting || dropping || !!queued}
+                  onClick={(e) => e.detail <= 1 && queueDraft()}
+                >
                   <Clock aria-hidden="true" /> Queue
                 </button>
               </Tooltip>
@@ -2757,7 +3799,12 @@ export function Chat() {
               </button>
             ) : (
               <Tooltip label="Send" state={running ? 'You can send once the request in the other conversation finishes' : undefined}>
-                <button className="send-btn" disabled={running || !draft.trim() || sending || switching} aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'} onClick={(e) => e.detail <= 1 && void send()}>
+                <button
+                  className="send-btn"
+                  disabled={running || !draft.trim() || sending || switching}
+                  aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'}
+                  onClick={(e) => e.detail <= 1 && void send()}
+                >
                   <ArrowUp />
                 </button>
               </Tooltip>
@@ -2765,31 +3812,29 @@ export function Chat() {
           </div>
         </div>
       ) : null}
-      {!configured && !asking && (
-        msgs.length > 0 && (
-          <div className="chat-connect">
-            {!draftFirst && anyConnected ? (
-              <>
-                <span>{provider?.label ?? 'This chat’s provider'} isn’t set up. Choose another model for this chat, or set it up again.</span>
-                <span className="chat-connect-actions">
-                  {connectedModelButton(true, true)}
-                  <button className="btn btn-sm" onClick={() => (provider ? openProviderSettings(provider.id) : openSettings())}>
-                    <KeyRound /> {provider ? `Reconnect ${provider.label}` : 'Connect'}
-                  </button>
-                </span>
-              </>
-            ) : (
-              <>
-                <span>Connect an AI provider to continue this conversation.</span>
-                <span className="chat-connect-actions">
-                  <button className="btn btn-sm btn-primary" onClick={openSettings}>
-                    <KeyRound /> Connect
-                  </button>
-                </span>
-              </>
-            )}
-          </div>
-        )
+      {!configured && !asking && msgs.length > 0 && (
+        <div className="chat-connect">
+          {!draftFirst && anyConnected ? (
+            <>
+              <span>{provider?.label ?? 'This chat’s provider'} isn’t set up. Choose another model for this chat, or set it up again.</span>
+              <span className="chat-connect-actions">
+                {connectedModelButton(true, true)}
+                <button className="btn btn-sm" onClick={() => (provider ? openProviderSettings(provider.id) : openSettings())}>
+                  <KeyRound /> {provider ? `Reconnect ${provider.label}` : 'Connect'}
+                </button>
+              </span>
+            </>
+          ) : (
+            <>
+              <span>Connect an AI provider to continue this conversation.</span>
+              <span className="chat-connect-actions">
+                <button className="btn btn-sm btn-primary" onClick={openSettings}>
+                  <KeyRound /> Connect
+                </button>
+              </span>
+            </>
+          )}
+        </div>
       )}
       {menu.node}
       {attachMenu.node}

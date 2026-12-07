@@ -38,7 +38,10 @@ export interface Transport {
 }
 
 /** The platform's fetch, or a stand-in in tests. */
-export type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string; redirect: 'manual'; signal: AbortSignal; credentials: 'omit' }) => Promise<Response>;
+export type Fetch = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string; redirect: 'manual'; signal: AbortSignal; credentials: 'omit' }
+) => Promise<Response>;
 
 /** Why `url` is not one the transport asks, or null: the origin its source names, with nobody signed in by the address. */
 function addressProblem(url: string, origin: string): string | null {
@@ -105,7 +108,14 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
       if (signal.aborted) throw new AdapterError('failed', 'the sync was stopped');
       const headers: Record<string, string> = { accept: 'application/json', ...(init.headers ?? {}) };
       if (method === 'POST' && init.body !== undefined) headers['content-type'] ??= 'application/json';
-      res = await doFetch(address, { method, headers, ...(method === 'POST' && init.body !== undefined ? { body: init.body } : {}), redirect: 'manual', signal, credentials: 'omit' }).catch(() => {
+      res = await doFetch(address, {
+        method,
+        headers,
+        ...(method === 'POST' && init.body !== undefined ? { body: init.body } : {}),
+        redirect: 'manual',
+        signal,
+        credentials: 'omit'
+      }).catch(() => {
         throw new AdapterError('network');
       });
       const next = REDIRECTS.has(res.status) ? res.headers.get('location') : null;

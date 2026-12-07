@@ -81,7 +81,8 @@ async function started() {
   return { state: new URL(authorizeUrl).searchParams.get('state')!, code: `code-${randomBytes(12).toString('hex')}` };
 }
 
-const atWorker = (query: () => Promise<string> | string) => async (page: Page) => (await page.goto(`${workerUrl}/callback/netlify?${await query()}`))!;
+const atWorker = (query: () => Promise<string> | string) => async (page: Page) =>
+  (await page.goto(`${workerUrl}/callback/netlify?${await query()}`))!;
 
 const scenes = (): Scene[] => [
   { name: 'loopback-received-cloudflare', status: 200, open: loopback('Cloudflare', (s) => `code=the-code&state=${s}`) },
@@ -95,7 +96,12 @@ const scenes = (): Scene[] => [
     status: 400,
     open: atWorker(async () => {
       const { state: s, code } = await started();
-      await (await fetch(`${workerUrl}/callback/netlify?code=${code}&state=${s}`, { redirect: 'manual', headers: { 'cf-connecting-ip': address() } })).arrayBuffer();
+      await (
+        await fetch(`${workerUrl}/callback/netlify?code=${code}&state=${s}`, {
+          redirect: 'manual',
+          headers: { 'cf-connecting-ip': address() }
+        })
+      ).arrayBuffer();
       return `code=${code}&state=${s}`;
     })
   },
@@ -127,12 +133,20 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of the sign-in pages
     for (const scene of chosen) {
       for (const [width, device] of Object.entries(WIDTHS)) {
         for (const theme of THEMES) {
-          const context = await browser.newContext({ ...device, colorScheme: theme, reducedMotion: 'reduce', extraHTTPHeaders: { 'cf-connecting-ip': address() } });
+          const context = await browser.newContext({
+            ...device,
+            colorScheme: theme,
+            reducedMotion: 'reduce',
+            extraHTTPHeaders: { 'cf-connecting-ip': address() }
+          });
           const page = await context.newPage();
           const errors: string[] = [];
           page.on('pageerror', (error) => errors.push(error.message));
           // A refused stylesheet or image is an error; the browser's note that the page itself answered 4xx is not.
-          page.on('console', (message) => message.type() === 'error' && !message.text().startsWith('Failed to load resource') && errors.push(message.text()));
+          page.on(
+            'console',
+            (message) => message.type() === 'error' && !message.text().startsWith('Failed to load resource') && errors.push(message.text())
+          );
           const answer = await scene.open(page);
           await page.waitForLoadState('load');
           await page.waitForTimeout(150);

@@ -24,7 +24,10 @@ describe('reading a Markdown post’s template tags', () => {
   it('turns a Hugo figure written without a space into its picture, never leaving braces behind', async () => {
     const source = await readMarkdownFolder(
       mdFolder({
-        'trip/index.md': dated('Trip', 'Before.\n{{<figure src="elephant.jpg" alt="Sunset" title="Evening" caption="Last light">}}\nAfter.\n\n{{< figure src=`elephant.jpg` >}}\n\n{{% figure src="elephant.jpg" alt="Again" %}}'),
+        'trip/index.md': dated(
+          'Trip',
+          'Before.\n{{<figure src="elephant.jpg" alt="Sunset" title="Evening" caption="Last light">}}\nAfter.\n\n{{< figure src=`elephant.jpg` >}}\n\n{{% figure src="elephant.jpg" alt="Again" %}}'
+        ),
         'trip/elephant.jpg': 'jpg'
       }),
       {}
@@ -37,7 +40,9 @@ describe('reading a Markdown post’s template tags', () => {
       { type: 'image', assetId: 'm1', alt: '' },
       { type: 'image', assetId: 'm1', alt: 'Again' }
     ]);
-    expect(source.media).toEqual([{ key: 'm1', ref: 'elephant.jpg', path: expect.stringMatching(/[/\\]trip[/\\]elephant\.jpg$/), stamp: expect.any(String) }]);
+    expect(source.media).toEqual([
+      { key: 'm1', ref: 'elephant.jpg', path: expect.stringMatching(/[/\\]trip[/\\]elephant\.jpg$/), stamp: expect.any(String) }
+    ]);
     expect(post.notes).toEqual([]);
   });
 
@@ -62,7 +67,15 @@ describe('reading a Markdown post’s template tags', () => {
       '{{< gist spf13 7896402 >}}'
     ].join('\n');
     const source = await readMarkdownFolder(
-      mdFolder({ 'first.md': dated('First', body), 'winter.md': dated('Winter', 'Cold.'), 'spring/index.md': dated('Spring', 'Warm.'), '2019-03-01-old.md': dated('Old', 'Old.'), 'a/twin.md': dated('Twin A', 'A.'), 'b/twin.md': dated('Twin B', 'B.'), 'blog.md': dated('Blog', 'Blog.') }),
+      mdFolder({
+        'first.md': dated('First', body),
+        'winter.md': dated('Winter', 'Cold.'),
+        'spring/index.md': dated('Spring', 'Warm.'),
+        '2019-03-01-old.md': dated('Old', 'Old.'),
+        'a/twin.md': dated('Twin A', 'A.'),
+        'b/twin.md': dated('Twin B', 'B.'),
+        'blog.md': dated('Blog', 'Blog.')
+      }),
       {}
     );
     const first = source.posts.find((p) => p.title === 'First')!;
@@ -82,8 +95,18 @@ describe('reading a Markdown post’s template tags', () => {
       { type: 'pre', spans: [{ text: 'fmt.Println("{% endhighlight %}"){{% /highlight %}}' }], lang: 'go' }
     ]);
     expect(first.body).toContainEqual({ type: 'p', spans: [{ text: 'after it.' }] });
-    expect(first.body).toContainEqual({ type: 'p', spans: [{ text: 'Not by name: plain, section, twin, ' }, { text: 'same address', link: { type: 'entry', target: 'post:md:spring/index.md' } }, { text: ' as this.' }] });
-    expect(first.notes).toEqual(['Kept 2 embedded videos and posts as a link to them.', 'Kept the words of 4 links whose address could not be kept.']);
+    expect(first.body).toContainEqual({
+      type: 'p',
+      spans: [
+        { text: 'Not by name: plain, section, twin, ' },
+        { text: 'same address', link: { type: 'entry', target: 'post:md:spring/index.md' } },
+        { text: ' as this.' }
+      ]
+    });
+    expect(first.notes).toEqual([
+      'Kept 2 embedded videos and posts as a link to them.',
+      'Kept the words of 4 links whose address could not be kept.'
+    ]);
   });
 
   it('removes and names the tags it can’t keep, keeping the words a pair wraps', async () => {
@@ -127,7 +150,10 @@ describe('reading a Markdown post’s template tags', () => {
 
 describe('a Markdown post titled by its first heading', () => {
   it('reads the heading’s tags too', async () => {
-    const source = await readMarkdownFolder(mdFolder({ 'trip.md': '# Trip {{<figure src="a.jpg">}} {% include credit.html %}\n\nText.' }), {});
+    const source = await readMarkdownFolder(
+      mdFolder({ 'trip.md': '# Trip {{<figure src="a.jpg">}} {% include credit.html %}\n\nText.' }),
+      {}
+    );
     const [post] = source.posts;
     expect(post.title).toBe('Trip');
     expect(post.notes[0]).toBe('Removed the template tag {% include %}: the site’s generator filled it in, and an imported post can’t.');
@@ -141,14 +167,20 @@ describe('a Markdown post titled by its first heading', () => {
     expect(performance.now() - started).toBeLessThan(2000);
     expect(source.posts[0].title).toMatch(/^Title\s+continued$/);
     // An empty heading before a long run of blank lines is no heading, read once; a heading ends at any line break.
-    const blank = await readMarkdownFolder(mdFolder({ 'blank.md': `#  ${'\n'.repeat(200_000)}Text.`, 'sep.md': '# Title\u2028Body words.' }), {});
+    const blank = await readMarkdownFolder(
+      mdFolder({ 'blank.md': `#  ${'\n'.repeat(200_000)}Text.`, 'sep.md': '# Title\u2028Body words.' }),
+      {}
+    );
     expect(performance.now() - started).toBeLessThan(4000);
     expect(blank.posts.map((p) => p.title)).toEqual(['blank', 'Title']);
   });
 
   it('is titled by its name when its heading is only tags, and keeps its first paragraph', async () => {
     const source = await readMarkdownFolder(mdFolder({ 'trip-notes.md': '# {% include title.html %}\n\nThe opening paragraph.' }), {});
-    expect([source.posts[0].title, source.posts[0].body]).toEqual(['trip notes', [{ type: 'p', spans: [{ text: 'The opening paragraph.' }] }]]);
+    expect([source.posts[0].title, source.posts[0].body]).toEqual([
+      'trip notes',
+      [{ type: 'p', spans: [{ text: 'The opening paragraph.' }] }]
+    ]);
   });
 });
 
@@ -195,25 +227,40 @@ describe('readTemplates', () => {
     const md = 'By {{ name }}, {{ .Params.x }} and {{ "a" | upcase }}; JSON {"a": {"b": 1}} and {{}}.';
     expect(readTemplates(md)).toMatchObject({ text: md, removed: [] });
     // Hugo's `{{%` is no Liquid, nor is Liquid shown in code; a site variable is the generator's either way.
-    expect(readTemplates('{{% notice %}}\nBy {{ name }} for {{ site.title }}.\n{{% /notice %}}\n\n```\n{% include x %}\n```')).toMatchObject({
+    expect(
+      readTemplates('{{% notice %}}\nBy {{ name }} for {{ site.title }}.\n{{% /notice %}}\n\n```\n{% include x %}\n```')
+    ).toMatchObject({
       text: '\nBy {{ name }} for .\n\n\n```\n{% include x %}\n```',
       removed: ['{{< notice >}}', '{{ site.title }}']
     });
   });
 
   it('reads a post as Liquid by its tags outside code, a highlight read as code among them', () => {
-    expect(readTemplates('Use `{% include x %}` literally. Keep {{ name }}.').text).toBe('Use `{% include x %}` literally. Keep {{ name }}.');
+    expect(readTemplates('Use `{% include x %}` literally. Keep {{ name }}.').text).toBe(
+      'Use `{% include x %}` literally. Keep {{ name }}.'
+    );
     expect(readTemplates('{`sample`% include menu %} and {{ name }}.').text).toBe('{`sample`% include menu %} and {{ name }}.');
-    expect(readTemplates('{% highlight js %}\nx\n{% endhighlight %}\n\nBy {{ name }}.')).toMatchObject({ text: '```js\nx\n```\n\nBy .', removed: ['{{ name }}'] });
+    expect(readTemplates('{% highlight js %}\nx\n{% endhighlight %}\n\nBy {{ name }}.')).toMatchObject({
+      text: '```js\nx\n```\n\nBy .',
+      removed: ['{{ name }}']
+    });
   });
 
   it('keeps reading one kind of highlight when another never closes', () => {
-    expect(readTemplates('{{< highlight go >}}\n\n{{% highlight js %}}\nconst v = "<hr>";\n{{% /highlight %}}').text).toBe('\n\n```js\nconst v = "<hr>";\n```');
+    expect(readTemplates('{{< highlight go >}}\n\n{{% highlight js %}}\nconst v = "<hr>";\n{{% /highlight %}}').text).toBe(
+      '\n\n```js\nconst v = "<hr>";\n```'
+    );
   });
 
   it('looks for a post’s file among the posts, never a page’s, and reads a path address filter', () => {
-    const ref = (path: string) => ({ 'winter.md': '../winter.md', 'release.v2.md': 'release.v2.md' })[path] ?? (path.endsWith('.html.md') ? null : 'wrong.md');
-    expect(readTemplates('[Help]({% link /help.html %}) [W]({{< ref "winter" >}}) [R]({{< ref "release.v2" >}}) [A]({{ "/a/" | absolute_url }})', ref).text).toBe('[Help](/help.html) [W](../winter.md) [R](release.v2.md) [A](/a/)');
+    const ref = (path: string) =>
+      ({ 'winter.md': '../winter.md', 'release.v2.md': 'release.v2.md' })[path] ?? (path.endsWith('.html.md') ? null : 'wrong.md');
+    expect(
+      readTemplates(
+        '[Help]({% link /help.html %}) [W]({{< ref "winter" >}}) [R]({{< ref "release.v2" >}}) [A]({{ "/a/" | absolute_url }})',
+        ref
+      ).text
+    ).toBe('[Help](/help.html) [W](../winter.md) [R](release.v2.md) [A](/a/)');
   });
 
   it('takes a figure with words after it on its line, however far, for one in a line of text', () => {
@@ -223,22 +270,41 @@ describe('readTemplates', () => {
   });
 
   it('leaves a list whole around a figure indented in it, and reads tags in a list item’s indented lines', () => {
-    const read = readTemplates('1. Start\n   {{< figure src="photo.jpg" alt="Diagram" >}}\n2. Next\n\n  - Item\n\n    {% include nested %}\n\n- Item\nlazy words\n\n    {% include lazy %}\n\n> ~~~liquid\n{% include menu %}\n> ~~~');
-    expect(read.text).toBe('1. Start\n   Diagram\n2. Next\n\n  - Item\n\n    \n\n- Item\nlazy words\n\n    \n\n> ~~~liquid\n{% include menu %}\n> ~~~');
+    const read = readTemplates(
+      '1. Start\n   {{< figure src="photo.jpg" alt="Diagram" >}}\n2. Next\n\n  - Item\n\n    {% include nested %}\n\n- Item\nlazy words\n\n    {% include lazy %}\n\n> ~~~liquid\n{% include menu %}\n> ~~~'
+    );
+    expect(read.text).toBe(
+      '1. Start\n   Diagram\n2. Next\n\n  - Item\n\n    \n\n- Item\nlazy words\n\n    \n\n> ~~~liquid\n{% include menu %}\n> ~~~'
+    );
     expect(read.figuresLeftOut).toEqual(['photo.jpg']);
     expect(read.removed).toEqual(['{% include %}']);
   });
 
   it('reads a post of many unclosed tags at once', () => {
     const started = performance.now();
-    for (const md of ['{% highlight js %}\n'.repeat(16000), `{{< highlight${' '.repeat(100_000)}X`, '{{< '.repeat(100_000), '{{<"'.repeat(50_000), '`'.repeat(1) + ' x `` '.repeat(50_000), '{% raw %}'.repeat(50_000), `${'{{< figure src="a.jpg" >}}'.repeat(20_000)}`, `${'{% highlight js %}x{% endhighlight %}'.repeat(29_000)}${' '.repeat(1_000_000)}`, '{{< highlight go >}}\n'.repeat(16000), `{{<${' '.repeat(200)}\n`.repeat(5000)])
+    for (const md of [
+      '{% highlight js %}\n'.repeat(16000),
+      `{{< highlight${' '.repeat(100_000)}X`,
+      '{{< '.repeat(100_000),
+      '{{<"'.repeat(50_000),
+      '`'.repeat(1) + ' x `` '.repeat(50_000),
+      '{% raw %}'.repeat(50_000),
+      `${'{{< figure src="a.jpg" >}}'.repeat(20_000)}`,
+      `${'{% highlight js %}x{% endhighlight %}'.repeat(29_000)}${' '.repeat(1_000_000)}`,
+      '{{< highlight go >}}\n'.repeat(16000),
+      `{{<${' '.repeat(200)}\n`.repeat(5000)
+    ])
       readTemplates(md);
     expect(performance.now() - started).toBeLessThan(3000);
   });
 
   it('reads a tag over several lines, with its closing marks inside quotes, and leaves an unclosed one as written', () => {
-    const read = readTemplates('{{< figure\n  src="a.jpg"\n  caption="x >}} y"\n>}}\n\n{{< notice\n\nKeep this.\n\n{{<figure src="b.jpg">}}\n\nText {% endraw {{< \n\nKeep me. >}}');
-    expect(read.text).toBe('\n<figure><img src="a.jpg" alt=""><figcaption>x &gt;}} y</figcaption></figure>\n\n\n{{< notice\n\nKeep this.\n\n\n<figure><img src="b.jpg" alt=""></figure>\n\n\nText {% endraw {{< \n\nKeep me. >}}');
+    const read = readTemplates(
+      '{{< figure\n  src="a.jpg"\n  caption="x >}} y"\n>}}\n\n{{< notice\n\nKeep this.\n\n{{<figure src="b.jpg">}}\n\nText {% endraw {{< \n\nKeep me. >}}'
+    );
+    expect(read.text).toBe(
+      '\n<figure><img src="a.jpg" alt=""><figcaption>x &gt;}} y</figcaption></figure>\n\n\n{{< notice\n\nKeep this.\n\n\n<figure><img src="b.jpg" alt=""></figure>\n\n\nText {% endraw {{< \n\nKeep me. >}}'
+    );
   });
 
   it('names an unclosed highlight and reads on', () => {

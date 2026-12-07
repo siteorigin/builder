@@ -60,15 +60,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'switch-placements', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'switch-placements',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the dialog did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { timeout: 60_000 }, () => {
@@ -98,7 +117,10 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     page = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => void (m.type() === 'error' && /Maximum update depth|getSnapshot should be cached/.test(m.text()) && errors.push(m.text())));
+    page.on(
+      'console',
+      (m) => void (m.type() === 'error' && /Maximum update depth|getSnapshot should be cached/.test(m.text()) && errors.push(m.text()))
+    );
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
@@ -113,21 +135,47 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
   };
   type Store = { store: { setState: (p: unknown) => void; getState: () => Record<string, unknown> } };
   const write = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as Store).store.setState(p), patch);
-  const stored = <T,>(key: string) => page.evaluate((k) => (globalThis as unknown as Store).store.getState()[k], key) as Promise<T>;
+  const stored = <T>(key: string) => page.evaluate((k) => (globalThis as unknown as Store).store.getState()[k], key) as Promise<T>;
   const applied = () => page.evaluate<Array<[{ operations: unknown[]; expectedRevision?: number }, { label: string }]>>('window.__applied');
   const dialog = () => page.getByTestId('switch-placements-dialog');
-  const row = (owner: { kind: string; id: string }, nodeId: string) => dialog().locator(`[data-switch-row="${owner.kind}:${owner.id}:${nodeId}"]`);
+  const row = (owner: { kind: string; id: string }, nodeId: string) =>
+    dialog().locator(`[data-switch-row="${owner.kind}:${owner.id}:${nodeId}"]`);
   const confirm = () => page.locator('[data-switch-confirm]');
 
   it('switches the placement Make it my own was asked from, from its card, listing what it can’t carry over', async () => {
     await load();
     // The request, as the Inspector sent it, and the card of the run that kept the design.
-    const request = { id: 'u1', role: 'user', text: 'Make “Call to action” my own.', time: new Date(0).toISOString(), context: { task: 'rebuild', rebuild: { definitionId: cta, name: 'Call to action', placement: { owner: home, nodeId: homeNode } } } };
-    const card = { id: 'm1', role: 'assistant', text: 'Built it.', time: new Date(0).toISOString(), runId: 'r1', result: { status: 'completed', summary: 'Built it.', changes: [], validation: [], canUndo: true, rebuilt: { from: cta, definitionId: mine } } };
+    const request = {
+      id: 'u1',
+      role: 'user',
+      text: 'Make “Call to action” my own.',
+      time: new Date(0).toISOString(),
+      context: { task: 'rebuild', rebuild: { definitionId: cta, name: 'Call to action', placement: { owner: home, nodeId: homeNode } } }
+    };
+    const card = {
+      id: 'm1',
+      role: 'assistant',
+      text: 'Built it.',
+      time: new Date(0).toISOString(),
+      runId: 'r1',
+      result: {
+        status: 'completed',
+        summary: 'Built it.',
+        changes: [],
+        validation: [],
+        canUndo: true,
+        rebuilt: { from: cta, definitionId: mine }
+      }
+    };
     await write({ conversation: { id: 'c1', title: 'Chat', messages: [request, card] }, testCard: card });
     await page.locator('[data-switch-rebuilt]').click();
     await dialog().waitFor();
-    expect(await stored<{ to?: string }>('modal')).toMatchObject({ kind: 'switch-placements', from: cta, to: mine, start: { owner: home, nodeId: homeNode } });
+    expect(await stored<{ to?: string }>('modal')).toMatchObject({
+      kind: 'switch-placements',
+      from: cta,
+      to: mine,
+      start: { owner: home, nodeId: homeNode }
+    });
     expect(await row(home, homeNode).locator('input').isChecked()).toBe(true);
     expect(await row(about, aboutNode).locator('input').isChecked()).toBe(false);
     expect(await row(home, homeNode).textContent()).toContain('Drops Eyebrow');
@@ -139,13 +187,19 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     await confirm().click();
     await expect.poll(() => stored<unknown>('modal')).toBeNull();
     const [[batch, opts]] = await applied();
-    expect(batch).toEqual({ operations: [{ type: 'instance.swapComponent', owner: home, nodeId: homeNode, definitionId: mine, allowDrops: true }], expectedRevision: 1 });
+    expect(batch).toEqual({
+      operations: [{ type: 'instance.swapComponent', owner: home, nodeId: homeNode, definitionId: mine, allowDrops: true }],
+      expectedRevision: 1
+    });
     expect(opts.label).toBe('Switch 1 placement to My call to action');
   });
 
   it('switches every placement in one batch with Switch everywhere, which names how far it reaches', async () => {
     await load();
-    await page.evaluate(([from, to]) => (globalThis as unknown as { openSwitch: (f: string, t: string) => void }).openSwitch(from, to), [cta, mine]);
+    await page.evaluate(
+      ([from, to]) => (globalThis as unknown as { openSwitch: (f: string, t: string) => void }).openSwitch(from, to),
+      [cta, mine]
+    );
     await dialog().waitFor();
     // Nothing was started from: nothing is chosen, and nothing can be switched yet.
     expect(await dialog().locator('input:checked').count()).toBe(0);
@@ -169,7 +223,10 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     const locked = structuredClone(state);
     placed(locked, about, cta).locked = true;
     await load(locked);
-    await page.evaluate(([from, to]) => (globalThis as unknown as { openSwitch: (f: string, t: string) => void }).openSwitch(from, to), [cta, mine]);
+    await page.evaluate(
+      ([from, to]) => (globalThis as unknown as { openSwitch: (f: string, t: string) => void }).openSwitch(from, to),
+      [cta, mine]
+    );
     await dialog().waitFor();
     const input = row(about, aboutNode).locator('input');
     expect(await input.isDisabled()).toBe(true);
@@ -184,7 +241,14 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
 
   it('lets go of a chosen placement that no longer shows the original, and says so', async () => {
     await load();
-    await page.evaluate(([from, to, owner, nodeId]) => (globalThis as unknown as { openSwitch: (f: string, t: string, s: unknown) => void }).openSwitch(from as string, to as string, { owner, nodeId }), [cta, mine, home, homeNode] as const);
+    await page.evaluate(
+      ([from, to, owner, nodeId]) =>
+        (globalThis as unknown as { openSwitch: (f: string, t: string, s: unknown) => void }).openSwitch(from as string, to as string, {
+          owner,
+          nodeId
+        }),
+      [cta, mine, home, homeNode] as const
+    );
     await dialog().waitFor();
     expect(await row(home, homeNode).locator('input').isChecked()).toBe(true);
     // Switched meanwhile (the AI, another window): it is no longer offered, and the confirm can't send it.
@@ -196,12 +260,22 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
     }, moved);
     await expect.poll(() => row(home, homeNode).count()).toBe(0);
     expect(await confirm().isDisabled()).toBe(true);
-    expect(await page.getByRole('status').allTextContents()).toContain('1 placement you chose changed while this was open, so it was let go of. Choose again.');
+    expect(await page.getByRole('status').allTextContents()).toContain(
+      '1 placement you chose changed while this was open, so it was let go of. Choose again.'
+    );
   });
 
   /** Open the dialog for the call to action, with `start` chosen. */
   const open = (start?: { owner: { kind: string; id: string }; nodeId: string }, to = mine) =>
-    page.evaluate(([f, t, st]) => (globalThis as unknown as { openSwitch: (f: string, t: string, s: unknown) => void }).openSwitch(f as string, t as string, st ?? undefined), [cta, to, start ?? null] as const);
+    page.evaluate(
+      ([f, t, st]) =>
+        (globalThis as unknown as { openSwitch: (f: string, t: string, s: unknown) => void }).openSwitch(
+          f as string,
+          t as string,
+          st ?? undefined
+        ),
+      [cta, to, start ?? null] as const
+    );
   const replace = (st: ProjectState, revision: number) =>
     page.evaluate(
       ([next, rev]) => {
@@ -251,7 +325,19 @@ describe.skipIf(!browserInstalled)('Switch placements in the editor (#3479)', { 
   });
 
   it('goes on with another design of the author’s when the one chosen is removed', async () => {
-    const r = applyOperations(state, [{ type: 'component.upsert', name: 'Second call to action', insertAs: 'section', rebuiltFrom: cta, properties: { heading: { type: 'string', label: 'Heading', default: 'Hi' } }, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['h'] }, { kind: 'text', id: 'h', tag: 'h2', text: { $prop: 'heading' } }] } as unknown as EditOperation]);
+    const r = applyOperations(state, [
+      {
+        type: 'component.upsert',
+        name: 'Second call to action',
+        insertAs: 'section',
+        rebuiltFrom: cta,
+        properties: { heading: { type: 'string', label: 'Heading', default: 'Hi' } },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'section', children: ['h'] },
+          { kind: 'text', id: 'h', tag: 'h2', text: { $prop: 'heading' } }
+        ]
+      } as unknown as EditOperation
+    ]);
     await load(r.state);
     await open({ owner: home, nodeId: homeNode });
     await dialog().waitFor();

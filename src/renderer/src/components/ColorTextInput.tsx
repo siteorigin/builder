@@ -63,7 +63,13 @@ export function ColorTextInput({
         <div className={`field-error${errorClassName ? ` ${errorClassName}` : ''}`} id={problemId} role="alert">
           {problem}{' '}
           <span className="field-saved">
-            Not saved.{value && <> The saved {propId === 'background' ? 'value' : 'color'} is still <bdi>{value}</bdi>.</>}
+            Not saved.
+            {value && (
+              <>
+                {' '}
+                The saved {propId === 'background' ? 'value' : 'color'} is still <bdi>{value}</bdi>.
+              </>
+            )}
           </span>
         </div>
       )}

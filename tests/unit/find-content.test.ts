@@ -9,7 +9,20 @@ import { FOUNDATION_OBJECT_TEXT, missingSectionLinks, renderedContent, shippedCo
 import { labelKeyFor } from '@shared/component-props';
 import { pageText } from '@generator/search';
 import { findTheme } from '@catalogue/index';
-import { contentFields, contentSearch, contentTarget, entryTarget, entryTextAt, findContent, placedSections, planReplace, sampleContactMatches, sampleScan, sectionMatches, type ContentMatch } from '@shared/find-content';
+import {
+  contentFields,
+  contentSearch,
+  contentTarget,
+  entryTarget,
+  entryTextAt,
+  findContent,
+  placedSections,
+  planReplace,
+  sampleContactMatches,
+  sampleScan,
+  sectionMatches,
+  type ContentMatch
+} from '@shared/find-content';
 import { entryRoute } from '@shared/collections';
 import { ProjectSession } from '../../src/main/project/session';
 import { P, item as dslItem, prop } from '@catalogue/dsl';
@@ -28,8 +41,11 @@ afterAll(() => restorePacks());
 const pageAt = (s: ProjectState, route: string) => s.site.pageOrder.map((id) => s.pages[id]).find((p) => p.route === route)!;
 const footerOf = (s: ProjectState) => s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
 const instanceOf = (s: ProjectState, componentId: string, pageId: string) =>
-  Object.values(s.pages[pageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId) as InstanceNode;
-const item = (inst: InstanceNode, prop: string, label: string) => (inst.props[prop] as ListItem[]).find((x) => Object.values(x).includes(label))!;
+  Object.values(s.pages[pageId].nodes).find(
+    (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId
+  ) as InstanceNode;
+const item = (inst: InstanceNode, prop: string, label: string) =>
+  (inst.props[prop] as ListItem[]).find((x) => Object.values(x).includes(label))!;
 const only = (ms: ContentMatch[], label: string) => ms.filter((m) => m.field.label === label);
 const apply = (s: ProjectState, ms: ContentMatch[], replacement: string) => {
   const plan = planReplace(s, ms, replacement);
@@ -63,7 +79,9 @@ describe('finding content', () => {
     ]);
     // The footer is one shared field shown on every page that uses it; the page's copy is its own.
     expect(ms.filter((m) => m.field.where === 'Footer').every((m) => m.field.sharedPages === 3)).toBe(true);
-    expect(ms.filter((m) => m.field.where === 'Contact').every((m) => m.field.sharedPages === undefined && m.field.owner.id === contact.id)).toBe(true);
+    expect(
+      ms.filter((m) => m.field.where === 'Contact').every((m) => m.field.sharedPages === undefined && m.field.owner.id === contact.id)
+    ).toBe(true);
     expect(ms[0]).toMatchObject({ before: '', match: 'hello@example.com', after: '' });
 
     // A page without the shared header does not count for it, and still counts for the footer it keeps.
@@ -96,22 +114,54 @@ describe('finding content', () => {
     expect((after.components[def.id].properties.contact as { default: ListItem[] }).default).toEqual(defaults);
 
     // A contact form's service settings are not words on the page.
-    const form = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', submitLabel: 'Send message' } }]).state;
+    const form = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: pageAt(s, '/contact/').id },
+        componentId: 'contact.form',
+        props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', submitLabel: 'Send message' }
+      }
+    ]).state;
     expect(findContent(form, 'formspree')).toEqual([]);
     expect(findContent(form, 'Send message').map((m) => m.field.label)).toEqual(['Button label']);
     // Left empty, as a form is placed, the button says the site's visitor text, which is no placement's copy (#2325).
-    const stock = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, componentId: 'contact.form' }]).state;
+    const stock = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, componentId: 'contact.form' }
+    ]).state;
     expect(findContent(stock, 'Send message')).toEqual([]);
   });
 
   it('lists only the words and destinations visitors see from the shipped code components', () => {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
-    const added = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'contact.form', props: { provider: 'web3forms', accessKey: 'abc-123', formName: 'enquiries' } }]);
+    const added = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: contact.id },
+        componentId: 'contact.form',
+        props: { provider: 'web3forms', accessKey: 'abc-123', formName: 'enquiries' }
+      }
+    ]);
     const st = added.state;
     const named = (owner: string, nodeId: string) =>
-      [...new Set(contentFields(st).filter((f) => f.owner.id === owner && f.nodeId === nodeId).map((f) => (f.source?.kind === 'prop' ? [f.source.prop, f.source.field].filter(Boolean).join('.') : '?')))].sort();
-    expect(named(contact.id, added.results[0].nodeId as string)).toEqual(['errorMessage', 'eyebrow', 'fields.label', 'fields.placeholder', 'heading', 'lead', 'privacyNotice', 'submitLabel', 'successMessage']);
+      [
+        ...new Set(
+          contentFields(st)
+            .filter((f) => f.owner.id === owner && f.nodeId === nodeId)
+            .map((f) => (f.source?.kind === 'prop' ? [f.source.prop, f.source.field].filter(Boolean).join('.') : '?'))
+        )
+      ].sort();
+    expect(named(contact.id, added.results[0].nodeId as string)).toEqual([
+      'errorMessage',
+      'eyebrow',
+      'fields.label',
+      'fields.placeholder',
+      'heading',
+      'lead',
+      'privacyNotice',
+      'submitLabel',
+      'successMessage'
+    ]);
     const header = st.site.shell.header.rootIds[0];
     expect(st.components[(st.site.shell.header.nodes[header] as InstanceNode).definitionId].kind).toBe('code');
     expect(named('header', header).every((k) => ['siteName', 'links.label', 'links.link', 'ctaLabel', 'ctaLink'].includes(k))).toBe(true);
@@ -121,7 +171,14 @@ describe('finding content', () => {
     const tableId = table.results[0].nodeId as string;
     const tableFields = contentFields(table.state).filter((f) => f.owner.id === contact.id && f.nodeId === tableId);
     // Its column names and cells are its words too, each by its own IDs (issue #1901).
-    expect([...new Set(tableFields.map((f) => (f.source?.kind === 'prop' ? f.source.prop : (f.source?.kind ?? '?'))))].sort()).toEqual(['caption', 'eyebrow', 'heading', 'lead', 'tableCell', 'tableColumn']);
+    expect([...new Set(tableFields.map((f) => (f.source?.kind === 'prop' ? f.source.prop : (f.source?.kind ?? '?'))))].sort()).toEqual([
+      'caption',
+      'eyebrow',
+      'heading',
+      'lead',
+      'tableCell',
+      'tableColumn'
+    ]);
     expect(tableFields.filter((f) => f.source?.kind === 'tableColumn').map((f) => f.value)).toEqual(['Day', 'Workshop', 'Start time']);
     expect(tableFields.filter((f) => f.source?.kind === 'tableCell')).toHaveLength(9);
     expect(new Set(tableFields.map((f) => f.key)).size).toBe(tableFields.length);
@@ -136,34 +193,63 @@ describe('finding content', () => {
       const r = applyOperations(s0, [{ type: 'node.insert', owner, componentId: 'data.table' }]);
       return { s: r.state, owner, nodeId: r.results[0].nodeId as string, contact };
     };
-    const tableOf = (s: ProjectState, pageId: string, nodeId: string) => (s.pages[pageId].nodes[nodeId] as InstanceNode).props.table as { columns: Array<{ id: string; label: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> };
+    const tableOf = (s: ProjectState, pageId: string, nodeId: string) =>
+      (s.pages[pageId].nodes[nodeId] as InstanceNode).props.table as {
+        columns: Array<{ id: string; label: string }>;
+        rows: Array<{ id: string; cells: Record<string, unknown> }>;
+      };
 
     it('finds and replaces words in a column name and in cells, each by its own IDs, as one undoable batch', () => {
       const { s, nodeId, contact } = withTable();
       const ms = findContent(s, 'Start').filter((m) => m.field.nodeId === nodeId);
       expect(ms.map((m) => m.field.label)).toEqual(['Table › Column name › Start time']);
       const cells = findContent(s, 'ing').filter((m) => m.field.nodeId === nodeId);
-      expect(cells.map((m) => m.field.label)).toEqual(['Table › Workshop › Monday · Wheel throwing', 'Table › Workshop › Wednesday · Hand building', 'Table › Workshop › Saturday · Glazing']);
+      expect(cells.map((m) => m.field.label)).toEqual([
+        'Table › Workshop › Monday · Wheel throwing',
+        'Table › Workshop › Wednesday · Hand building',
+        'Table › Workshop › Saturday · Glazing'
+      ]);
       const { plan, after } = apply(s, [...ms, ...cells.slice(0, 2)], 'X');
-      expect(plan.operations.map((op) => (op.type === 'instance.editTable' ? [op.action, op.rowId ?? null, op.columnId] : op.type))).toEqual([
+      expect(
+        plan.operations.map((op) => (op.type === 'instance.editTable' ? [op.action, op.rowId ?? null, op.columnId] : op.type))
+      ).toEqual([
         ['renameColumn', null, 'col_time'],
         ['setCell', 'row_1', 'col_workshop'],
         ['setCell', 'row_2', 'col_workshop']
       ]);
       const t = tableOf(after, contact.id, nodeId);
       expect(t.columns[2].label).toBe('X time');
-      expect(t.rows.map((r) => r.cells.col_workshop)).toEqual([[{ text: 'Wheel throwX' }], [{ text: 'Hand buildX' }], [{ text: 'Glazing' }]]);
+      expect(t.rows.map((r) => r.cells.col_workshop)).toEqual([
+        [{ text: 'Wheel throwX' }],
+        [{ text: 'Hand buildX' }],
+        [{ text: 'Glazing' }]
+      ]);
       expect(t.rows[0].cells.col_day).toEqual([{ text: 'Monday' }]);
     });
 
     it('keeps a cell’s marks and links, never reads the replacement as marks, and refuses removing a link', () => {
       const { s: s0, owner, nodeId, contact } = withTable();
-      const s = applyOperations(s0, [{ type: 'instance.editTable', owner, nodeId, prop: 'table', action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '**Wheel** throwing, [book now](/about/)' }]).state;
+      const s = applyOperations(s0, [
+        {
+          type: 'instance.editTable',
+          owner,
+          nodeId,
+          prop: 'table',
+          action: 'setCell',
+          rowId: 'row_1',
+          columnId: 'col_workshop',
+          value: '**Wheel** throwing, [book now](/about/)'
+        }
+      ]).state;
       const book = findContent(s, 'book').filter((m) => m.field.nodeId === nodeId && m.kind === 'text');
       expect(book).toHaveLength(1);
       const { after } = apply(s, book, 'Book [VIP]');
       const about = pageAt(s, '/about/').id;
-      expect(tableOf(after, contact.id, nodeId).rows[0].cells.col_workshop).toEqual([{ text: 'Wheel', strong: true }, { text: ' throwing, ' }, { text: 'Book [VIP] now', link: { type: 'page', target: about } }]);
+      expect(tableOf(after, contact.id, nodeId).rows[0].cells.col_workshop).toEqual([
+        { text: 'Wheel', strong: true },
+        { text: ' throwing, ' },
+        { text: 'Book [VIP] now', link: { type: 'page', target: about } }
+      ]);
       // A cell's link is a destination Find lists too, by the page it goes to.
       expect(findContent(s, '/about/').some((m) => m.field.nodeId === nodeId && m.kind === 'link')).toBe(true);
       // Replacing all of a link's words would remove the link: refused, as in any rich text.
@@ -172,13 +258,24 @@ describe('finding content', () => {
       // A cell emptied by a replacement holds nothing; a column name emptied is refused, as the editor refuses it.
       const glazing = findContent(s, 'Glazing').filter((m) => m.field.nodeId === nodeId);
       expect(tableOf(apply(s, glazing, '').after, contact.id, nodeId).rows[2].cells.col_workshop).toEqual([]);
-      expect(planReplace(s, findContent(s, 'Day').filter((m) => m.field.nodeId === nodeId && m.field.source?.kind === 'tableColumn'), '').error).toContain('needs a name');
+      expect(
+        planReplace(
+          s,
+          findContent(s, 'Day').filter((m) => m.field.nodeId === nodeId && m.field.source?.kind === 'tableColumn'),
+          ''
+        ).error
+      ).toContain('needs a name');
     });
 
     it('opens a match on the table field of its section', () => {
       const { s, nodeId, contact } = withTable();
       const [m] = findContent(s, 'Glazing').filter((x) => x.field.nodeId === nodeId);
-      expect(contentTarget(s, m.field, contact.id)).toMatchObject({ pageId: contact.id, section: 'content', focus: 'table', table: { prop: 'table', rowId: 'row_3', columnId: 'col_workshop' } });
+      expect(contentTarget(s, m.field, contact.id)).toMatchObject({
+        pageId: contact.id,
+        section: 'content',
+        focus: 'table',
+        table: { prop: 'table', rowId: 'row_3', columnId: 'col_workshop' }
+      });
       const [name] = findContent(s, 'Start time').filter((x) => x.field.nodeId === nodeId);
       expect(contentTarget(s, name.field, contact.id)?.table).toEqual({ prop: 'table', columnId: 'col_time' });
     });
@@ -186,7 +283,14 @@ describe('finding content', () => {
     it('is in the words site search reads, once, in the table’s order', () => {
       const { s, contact } = withTable();
       const text = pageText(s, s.pages[contact.id]);
-      expect(text.split('\n').filter((l) => ['Day', 'Workshop', 'Start time', 'Monday', 'Wheel throwing', '10:00'].includes(l))).toEqual(['Day', 'Workshop', 'Start time', 'Monday', 'Wheel throwing', '10:00']);
+      expect(text.split('\n').filter((l) => ['Day', 'Workshop', 'Start time', 'Monday', 'Wheel throwing', '10:00'].includes(l))).toEqual([
+        'Day',
+        'Workshop',
+        'Start time',
+        'Monday',
+        'Wheel throwing',
+        '10:00'
+      ]);
     });
   });
 
@@ -215,7 +319,13 @@ describe('finding content', () => {
 
     // A link to a page that is gone goes nowhere: its words are found, its old target is not.
     const page = pageAt(s, '/about/');
-    page.nodes.n_gone = { id: 'n_gone', kind: 'link', label: 'Old offer', link: { type: 'page', target: 'pg_gone' }, appearance: 'link' } as GraphNode;
+    page.nodes.n_gone = {
+      id: 'n_gone',
+      kind: 'link',
+      label: 'Old offer',
+      link: { type: 'page', target: 'pg_gone' },
+      appearance: 'link'
+    } as GraphNode;
     page.rootIds.push('n_gone');
     expect(findContent(s, 'pg_gone')).toEqual([]);
     expect(findContent(s, 'Old offer').map((m) => m.field.label)).toEqual(['Button label']);
@@ -226,7 +336,11 @@ describe('finding content', () => {
     const contact = pageAt(s, '/contact/');
     const found = placedSections(s).filter((x) => sectionMatches(x, 'contact details'));
     expect(found.map((x) => [x.label, x.pageId])).toEqual([['Contact details · Contact', contact.id]]);
-    expect(found[0].ref).toEqual({ owner: { kind: 'page', id: contact.id }, instancePath: [], nodeId: instanceOf(s, 'contact.details', contact.id).id });
+    expect(found[0].ref).toEqual({
+      owner: { kind: 'page', id: contact.id },
+      instancePath: [],
+      nodeId: instanceOf(s, 'contact.details', contact.id).id
+    });
     expect(placedSections(s).find((x) => sectionMatches(x, 'footer'))?.pageId).toBeNull();
   });
 
@@ -234,8 +348,18 @@ describe('finding content', () => {
     const s = designed();
     const contact = pageAt(s, '/contact/');
     const details = instanceOf(s, 'contact.details', contact.id);
-    const next = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: details.id, prop: 'actionLink', value: { type: 'none', target: '' } }]).state;
-    const shown = renderedContent(next, next.pages[contact.id]).filter((c) => c.source?.kind === 'prop' && ['actionLabel', 'actionLink'].includes(c.source.prop));
+    const next = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contact.id },
+        nodeId: details.id,
+        prop: 'actionLink',
+        value: { type: 'none', target: '' }
+      }
+    ]).state;
+    const shown = renderedContent(next, next.pages[contact.id]).filter(
+      (c) => c.source?.kind === 'prop' && ['actionLabel', 'actionLink'].includes(c.source.prop)
+    );
     expect(shown).toEqual([]);
   });
 
@@ -244,8 +368,18 @@ describe('finding content', () => {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
     const details = instanceOf(s, 'contact.details', contact.id);
-    const next = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: details.id, prop: 'actionLink', value: { type: 'none', target: '' } }]).state;
-    const shown = renderedContent(next, next.pages[contact.id]).filter((c) => c.source?.kind === 'prop' && ['actionLabel', 'actionLink'].includes(c.source.prop));
+    const next = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contact.id },
+        nodeId: details.id,
+        prop: 'actionLink',
+        value: { type: 'none', target: '' }
+      }
+    ]).state;
+    const shown = renderedContent(next, next.pages[contact.id]).filter(
+      (c) => c.source?.kind === 'prop' && ['actionLabel', 'actionLink'].includes(c.source.prop)
+    );
     expect(shown).toEqual([]);
   });
 });
@@ -268,10 +402,15 @@ describe('replacing content', () => {
     const textOnly = apply(s, text, 'books@example.org');
     const email = item(instanceOf(textOnly.after, 'contact.details', contact.id), 'items', 'Email');
     expect(email).toMatchObject({ value: 'books@example.org', link: { type: 'email', target: 'hello@example.com' } });
-    expect(textOnly.plan.changes.map((c) => [c.kind, c.before, c.after, !!c.knockOn])).toEqual([['text', 'hello@example.com', 'books@example.org', false]]);
+    expect(textOnly.plan.changes.map((c) => [c.kind, c.before, c.after, !!c.knockOn])).toEqual([
+      ['text', 'hello@example.com', 'books@example.org', false]
+    ]);
 
     const both = apply(s, [...text, ...link], 'books@example.org');
-    expect(item(instanceOf(both.after, 'contact.details', contact.id), 'items', 'Email')).toMatchObject({ value: 'books@example.org', link: { type: 'email', target: 'books@example.org' } });
+    expect(item(instanceOf(both.after, 'contact.details', contact.id), 'items', 'Email')).toMatchObject({
+      value: 'books@example.org',
+      link: { type: 'email', target: 'books@example.org' }
+    });
     expect(both.plan.operations).toHaveLength(1);
     expect(both.plan.changes.map((c) => [c.kind, c.before, c.after])).toEqual([
       ['text', 'hello@example.com', 'books@example.org'],
@@ -284,14 +423,28 @@ describe('replacing content', () => {
     const contact = pageAt(s, '/contact/');
     const details = instanceOf(s, 'contact.details', contact.id);
     const start = applyOperations(s, [
-      { type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: details.id, prop: 'actionLabel', value: 'Ask the studio' },
-      { type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: details.id, prop: 'actionLink', value: { type: 'email', target: 'hello@example.com?subject=Reading%20group', newTab: true } }
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contact.id },
+        nodeId: details.id,
+        prop: 'actionLabel',
+        value: 'Ask the studio'
+      },
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contact.id },
+        nodeId: details.id,
+        prop: 'actionLink',
+        value: { type: 'email', target: 'hello@example.com?subject=Reading%20group', newTab: true }
+      }
     ]).state;
     const { plan, after } = apply(start, only(findContent(start, 'hello@example.com'), 'Action link'), 'books@example.org');
     const placed = instanceOf(after, 'contact.details', contact.id);
     expect(placed.props.actionLabel).toBe('Ask the studio');
     expect(placed.props.actionLink).toEqual({ type: 'email', target: 'books@example.org?subject=Reading%20group', newTab: true });
-    expect(plan.changes.map((c) => [c.field.label, c.kind, c.before, c.after])).toEqual([['Action link', 'link', 'Email hello@example.com?subject=Reading%20group', 'Email books@example.org?subject=Reading%20group']]);
+    expect(plan.changes.map((c) => [c.field.label, c.kind, c.before, c.after])).toEqual([
+      ['Action link', 'link', 'Email hello@example.com?subject=Reading%20group', 'Email books@example.org?subject=Reading%20group']
+    ]);
   });
 
   it('finds words without their accents unless Match case is on, and replaces exactly the words as written (#2296)', () => {
@@ -317,7 +470,9 @@ describe('replacing content', () => {
     expect(find('\u0301')).toEqual([]);
     // Replacing the first takes its accent along and leaves the other spelling alone.
     const { after } = apply(s, [cafes[0]], 'Bistro');
-    expect(after.pages[page.id].nodes.n_rich_para).toMatchObject({ text: [{ type: 'p', spans: [{ text: '🌿 Bistro / Café in Zürich!' }] }] });
+    expect(after.pages[page.id].nodes.n_rich_para).toMatchObject({
+      text: [{ type: 'p', spans: [{ text: '🌿 Bistro / Café in Zürich!' }] }]
+    });
   });
 
   it('never matches inside what one character folds to, and goes on to the next match (#2296)', () => {
@@ -350,13 +505,26 @@ describe('replacing content', () => {
     const { s, page } = withParagraph([{ type: 'p', spans: [{ text: 'Reading group: the reading group meets.' }] }]);
     const ms = findContent(s, 'reading group');
     const { after } = apply(s, [ms[1]], '$& club');
-    expect(after.pages[page.id].nodes.n_rich_para).toMatchObject({ text: [{ type: 'p', spans: [{ text: 'Reading group: the $& club meets.' }] }] });
+    expect(after.pages[page.id].nodes.n_rich_para).toMatchObject({
+      text: [{ type: 'p', spans: [{ text: 'Reading group: the $& club meets.' }] }]
+    });
   });
 
   it('replaces rich text across bold and italic, refuses across a link’s edge, and changes an inline link’s destination without its words', () => {
     const link: LinkValue = { type: 'email', target: 'books@example.org' };
     const { s, page } = withParagraph([
-      { type: 'p', spans: [{ text: 'Join the ' }, { text: 'Reading', strong: true }, { text: ' ' }, { text: 'group', link }, { text: ' or ' }, { text: 'write to us', link: { type: 'url', target: 'https://example.org/books' } }, { text: '.' }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Join the ' },
+          { text: 'Reading', strong: true },
+          { text: ' ' },
+          { text: 'group', link },
+          { text: ' or ' },
+          { text: 'write to us', link: { type: 'url', target: 'https://example.org/books' } },
+          { text: '.' }
+        ]
+      },
       { type: 'ul', items: [[{ text: 'Reading ' }, { text: 'nights', em: true }, { text: ' on Tuesday' }]] }
     ]);
     // "Reading group" is partly a link: found, but not replaceable here.
@@ -376,10 +544,14 @@ describe('replacing content', () => {
     const dest = findContent(s, 'books@example.org');
     expect(dest.map((m) => [m.kind, m.blocked])).toEqual([['link', undefined]]);
     const moved = apply(s, dest, 'events@example.org');
-    const spans = ((moved.after.pages[page.id].nodes.n_rich_para as { text: RichText }).text[0] as { spans: Array<{ text: string; link?: LinkValue }> }).spans;
+    const spans = (
+      (moved.after.pages[page.id].nodes.n_rich_para as { text: RichText }).text[0] as { spans: Array<{ text: string; link?: LinkValue }> }
+    ).spans;
     expect(spans.find((x) => x.text === 'group')?.link).toEqual({ type: 'email', target: 'events@example.org' });
     expect(spans.find((x) => x.text === 'write to us')?.link).toEqual({ type: 'url', target: 'https://example.org/books' });
-    expect(moved.plan.changes.map((c) => [c.kind, c.before, c.after])).toEqual([['link', 'Email books@example.org', 'Email events@example.org']]);
+    expect(moved.plan.changes.map((c) => [c.kind, c.before, c.after])).toEqual([
+      ['link', 'Email books@example.org', 'Email events@example.org']
+    ]);
 
     // Words and a destination in the same text change together in one edit.
     const words = findContent(s, 'Join the');
@@ -430,7 +602,18 @@ describe('replacing content', () => {
 describe('what replacing keeps safe', () => {
   it('refuses to empty one link even when another run of the same text keeps a different link', () => {
     const one: LinkValue = { type: 'url', target: 'https://example.org/one' };
-    const { s } = withParagraph([{ type: 'p', spans: [{ text: 'A', link: one }, { text: 'X', strong: true, link: one }, { text: 'B', link: one }, { text: ' and ' }, { text: 'X', link: { type: 'url', target: 'https://example.org/two' } }] }]);
+    const { s } = withParagraph([
+      {
+        type: 'p',
+        spans: [
+          { text: 'A', link: one },
+          { text: 'X', strong: true, link: one },
+          { text: 'B', link: one },
+          { text: ' and ' },
+          { text: 'X', link: { type: 'url', target: 'https://example.org/two' } }
+        ]
+      }
+    ]);
     const ms = findContent(s, 'X', { matchCase: true }).filter((m) => m.kind === 'text');
     expect(ms).toHaveLength(2);
     expect(planReplace(s, ms, '').error).toMatch(/would remove a link/);
@@ -443,7 +626,9 @@ describe('what replacing keeps safe', () => {
     const books = findContent(s, 'Book').filter((m) => m.field.nodeId === 'n_rich_para');
     expect(books.map((m) => m.match)).toEqual(['Book', 'book']);
     const { after, plan } = apply(s, books, 'Book');
-    expect((after.pages[page.id].nodes.n_rich_para as { text: RichText }).text).toEqual([{ type: 'p', spans: [{ text: 'Bo', strong: true }, { text: 'ok club and Book night, 10 kg' }] }]);
+    expect((after.pages[page.id].nodes.n_rich_para as { text: RichText }).text).toEqual([
+      { type: 'p', spans: [{ text: 'Bo', strong: true }, { text: 'ok club and Book night, 10 kg' }] }
+    ]);
     expect(plan.changes).toHaveLength(1);
     // A replacement that starts in bold stays bold.
     const bold = apply(s, findContent(s, 'Book club'), 'Reading circle').after.pages[page.id].nodes.n_rich_para as { text: RichText };
@@ -458,14 +643,28 @@ describe('what replacing keeps safe', () => {
     const { s, page } = withParagraph([{ type: 'p', spans: [{ text: 'Harbour Lane\n12 Quay Street' }] }]);
     const found = findContent(s, 'Lane 12').filter((m) => m.field.nodeId === 'n_rich_para');
     expect(found.map((m) => m.match)).toEqual(['Lane ↵ 12']);
-    expect(findContent(s, 'Lane').filter((m) => m.field.nodeId === 'n_rich_para').map((m) => m.after)).toEqual([' ↵ 12 Quay Street']);
+    expect(
+      findContent(s, 'Lane')
+        .filter((m) => m.field.nodeId === 'n_rich_para')
+        .map((m) => m.after)
+    ).toEqual([' ↵ 12 Quay Street']);
     const { after, plan } = apply(s, found, 'Lane 12');
-    expect((after.pages[page.id].nodes.n_rich_para as { text: RichText }).text).toEqual([{ type: 'p', spans: [{ text: 'Harbour Lane 12 Quay Street' }] }]);
+    expect((after.pages[page.id].nodes.n_rich_para as { text: RichText }).text).toEqual([
+      { type: 'p', spans: [{ text: 'Harbour Lane 12 Quay Street' }] }
+    ]);
     expect(plan.changes.map((c) => [c.before, c.after])).toEqual([['Harbour Lane ↵ 12 Quay Street', 'Harbour Lane 12 Quay Street']]);
   });
 
   it('refuses to remove a link whose destination the same edit makes equal to its neighbour’s', () => {
-    const { s } = withParagraph([{ type: 'p', spans: [{ text: 'Offers', link: { type: 'url', target: 'https://example.org/salecopy' } }, { text: 'copy', link: { type: 'url', target: 'https://example.org/sale' } }] }]);
+    const { s } = withParagraph([
+      {
+        type: 'p',
+        spans: [
+          { text: 'Offers', link: { type: 'url', target: 'https://example.org/salecopy' } },
+          { text: 'copy', link: { type: 'url', target: 'https://example.org/sale' } }
+        ]
+      }
+    ]);
     const ms = findContent(s, 'copy').filter((m) => m.field.nodeId === 'n_rich_para');
     expect(ms.map((m) => m.kind).sort()).toEqual(['link', 'text']);
     expect(planReplace(s, ms, '').error).toMatch(/would remove a link/);
@@ -483,7 +682,11 @@ describe('what replacing keeps safe', () => {
     expect(spaced.operations).toHaveLength(1);
     expect(spaced.changes.map((c) => [c.before, c.after])).toEqual([['Full price', 'Full price (spacing changed)']]);
     // A section link's # is not part of what is stored.
-    const anchor = planReplace(s, findContent(s, 'foo').filter((m) => m.kind === 'link'), '#bar');
+    const anchor = planReplace(
+      s,
+      findContent(s, 'foo').filter((m) => m.kind === 'link'),
+      '#bar'
+    );
     expect(anchor.changes.map((c) => [c.kind, c.before, c.after])).toEqual([['link', '#foo on the same page', '#bar on the same page']]);
   });
 
@@ -493,7 +696,13 @@ describe('what replacing keeps safe', () => {
     const details = instanceOf(s, 'contact.details', contact.id);
     const start = applyOperations(s, [
       { type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: details.id, prop: 'actionLabel', value: 'sale' },
-      { type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: details.id, prop: 'actionLink', value: { type: 'url', target: 'https://example.org/sale' } }
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contact.id },
+        nodeId: details.id,
+        prop: 'actionLink',
+        value: { type: 'url', target: 'https://example.org/sale' }
+      }
     ]).state;
     const plan = planReplace(start, findContent(start, 'sale'), '');
     expect(plan.error).toBeUndefined();
@@ -507,7 +716,14 @@ describe('what replacing keeps safe', () => {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
     const owner = { kind: 'page' as const, id: contact.id };
-    const added = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'contact.form', props: { provider: 'netlify', formName: 'enquiries', submitLabel: 'Send message' } }]);
+    const added = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner,
+        componentId: 'contact.form',
+        props: { provider: 'netlify', formName: 'enquiries', submitLabel: 'Send message' }
+      }
+    ]);
     const formId = added.results[0].nodeId as string;
     const unique = applyOperations(added.state, [{ type: 'component.makeUnique', owner, nodeId: formId, name: 'Booking form' }]).state;
     expect(unique.components[(unique.pages[contact.id].nodes[formId] as InstanceNode).definitionId].owner).toBe('project');
@@ -518,7 +734,14 @@ describe('what replacing keeps safe', () => {
     expect(send.map((m) => [m.field.label, !!m.blocked])).toEqual([['Button label', true]]);
     expect(planReplace(unique, send, 'Book')).toMatchObject({ operations: [], skipped: 1 });
 
-    const custom = applyOperations(unique, [{ type: 'component.createCode', name: 'Booking widget', source: '<script>let { apiUrl = "" } = $props();</script><p>Book</p>', properties: { apiUrl: { type: 'string', label: 'API address', default: 'https://booking.example.org/api' } } }]);
+    const custom = applyOperations(unique, [
+      {
+        type: 'component.createCode',
+        name: 'Booking widget',
+        source: '<script>let { apiUrl = "" } = $props();</script><p>Book</p>',
+        properties: { apiUrl: { type: 'string', label: 'API address', default: 'https://booking.example.org/api' } }
+      }
+    ]);
     const defId = custom.results[0].definitionId as string;
     const placed = applyOperations(custom.state, [{ type: 'node.insert', owner, definitionId: defId }]);
     const m = findContent(placed.state, 'booking.example.org');
@@ -546,14 +769,22 @@ describe('what replacing keeps safe', () => {
       description: '',
       category: 'custom',
       tags: [],
-      properties: { address: { type: 'string', label: 'Address', default: 'https://forms.example.org/f/abc' }, fields: structuredClone(formDef.properties.fields) },
+      properties: {
+        address: { type: 'string', label: 'Address', default: 'https://forms.example.org/f/abc' },
+        fields: structuredClone(formDef.properties.fields)
+      },
       parts: {},
       tree: {
         rootIds: ['w_root'],
         nodes: {
           w_root: { id: 'w_root', kind: 'element', tag: 'section', children: ['w_text', 'w_form'] },
           w_text: { id: 'w_text', kind: 'text', tag: 'p', text: { $prop: 'address' } },
-          w_form: { id: 'w_form', kind: 'instance', definitionId: formDef.id, props: { provider: 'endpoint', endpoint: { $prop: 'address' }, fields: { $prop: 'fields' } } }
+          w_form: {
+            id: 'w_form',
+            kind: 'instance',
+            definitionId: formDef.id,
+            props: { provider: 'endpoint', endpoint: { $prop: 'address' }, fields: { $prop: 'fields' } }
+          }
         }
       }
     };
@@ -572,21 +803,43 @@ describe('what replacing keeps safe', () => {
     const once = applyOperations(s, [{ type: 'component.makeUnique', owner: header, nodeId, name: 'Shop header' }]).state;
     const twice = applyOperations(once, [{ type: 'component.makeUnique', owner: header, nodeId, name: 'Sale header' }]).state;
     expect(twice.components[(twice.site.shell.header.nodes[nodeId] as InstanceNode).definitionId].provenance?.forkedFrom).toMatch(/^proj/);
-    expect(findContent(twice, 'Test Studio').filter((m) => m.field.where === 'Header').map((m) => [m.field.label, !!m.blocked])).toEqual([['Site name', false]]);
+    expect(
+      findContent(twice, 'Test Studio')
+        .filter((m) => m.field.where === 'Header')
+        .map((m) => [m.field.label, !!m.blocked])
+    ).toEqual([['Site name', false]]);
   });
 
   it('lists the header’s name and action only while visitors see them', () => {
     const s = fresh();
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-    s.assets.assets.logo1 = { id: 'logo1', name: 'Logo', file: 'static/assets/logo1.png', mime: 'image/png', bytes: 10, hash: 'x', kind: 'image', createdAt: '2026-01-01T00:00:00Z' };
-    Object.assign(header.props, { logo: { assetId: 'logo1', alt: 'Test Studio' }, showSiteName: false, ctaLabel: 'Book now', ctaLink: { type: 'none', target: '' } });
+    s.assets.assets.logo1 = {
+      id: 'logo1',
+      name: 'Logo',
+      file: 'static/assets/logo1.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'x',
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00Z'
+    };
+    Object.assign(header.props, {
+      logo: { assetId: 'logo1', alt: 'Test Studio' },
+      showSiteName: false,
+      ctaLabel: 'Book now',
+      ctaLink: { type: 'none', target: '' }
+    });
     expect(findContent(s, 'Book now')).toEqual([]);
     expect(findContent(s, 'Test Studio').filter((m) => m.field.where === 'Header')).toEqual([]);
     header.props.ctaLink = { type: 'email', target: 'books@example.org' };
     header.props.showSiteName = true;
     expect(findContent(s, 'Book now').map((m) => m.field.label)).toEqual(['Action label']);
     expect(findContent(s, 'books@example.org').map((m) => m.field.label)).toEqual(['Action link']);
-    expect(findContent(s, 'Test Studio').filter((m) => m.field.where === 'Header').map((m) => m.field.label)).toEqual(['Site name']);
+    expect(
+      findContent(s, 'Test Studio')
+        .filter((m) => m.field.where === 'Header')
+        .map((m) => m.field.label)
+    ).toEqual(['Site name']);
     // The header shows its action for any label at all, even a space: its destination is still there to find.
     header.props.ctaLabel = ' ';
     expect(findContent(s, 'books@example.org').map((m) => m.field.label)).toEqual(['Action link']);
@@ -622,7 +875,11 @@ describe('what replacing keeps safe', () => {
     const s = fresh();
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
     const contact = pageAt(s, '/contact/');
-    Object.assign(header.props, { notice: 'Studio closed on Friday', noticeLabel: 'Directions', noticeLink: { type: 'page', target: contact.id, anchor: 'no-such-section' } });
+    Object.assign(header.props, {
+      notice: 'Studio closed on Friday',
+      noticeLabel: 'Directions',
+      noticeLink: { type: 'page', target: contact.id, anchor: 'no-such-section' }
+    });
     expect(missingSectionLinks(s).map((i) => [i.owner.id, i.label])).toEqual([['header', 'Directions']]);
     // A header made unique keeps the header's code, so the same rules hold for its copy.
     const owner = { kind: 'shell' as const, id: 'header' };
@@ -645,7 +902,11 @@ describe('what replacing keeps safe', () => {
     const form = added.state.pages[contact.id].nodes[formId] as InstanceNode;
     const phone = (form.props.fields as ListItem[]).find((f) => f.label === 'Phone')!;
     phone.name = '';
-    const { after } = apply(added.state, findContent(added.state, 'Phone').filter((m) => m.field.label === 'Fields › Phone › Label'), 'Telephone');
+    const { after } = apply(
+      added.state,
+      findContent(added.state, 'Phone').filter((m) => m.field.label === 'Fields › Phone › Label'),
+      'Telephone'
+    );
     const fields = (after.pages[contact.id].nodes[formId] as InstanceNode).props.fields as ListItem[];
     expect(fields.find((f) => f.id === phone.id)).toMatchObject({ label: 'Telephone', name: 'phone' });
   });
@@ -662,7 +923,11 @@ describe('opening a match', () => {
     expect(target.pageId).toBe(s.site.homePageId);
     // Foundation's footer is code: the placement is selected, and the item's field opened in its list.
     expect(target.selection).toEqual({ owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: footer.id });
-    expect(target.reveal).toEqual({ prop: 'contact', itemId: m.field.source?.kind === 'prop' ? m.field.source.itemId : '', field: 'label' });
+    expect(target.reveal).toEqual({
+      prop: 'contact',
+      itemId: m.field.source?.kind === 'prop' ? m.field.source.itemId : '',
+      field: 'label'
+    });
     expect(contentTarget(s, m.field, pageAt(s, '/contact/').id)!.pageId).toBe(pageAt(s, '/contact/').id);
     // A page that hides only the header still shows the footer, so its items open there.
     s.pages[about.id].showFooter = true;
@@ -678,16 +943,29 @@ describe('opening a match', () => {
       name: 'Contact strip',
       properties: {
         siteName: P.str('Site name', 'Strip Studio'),
-        contact: P.list('Contact links', 'Contact link', { label: P.str('Label', ''), link: P.link('Destination') }, [{ label: 'strip@example.com', link: { type: 'email', target: 'strip@example.com' } }])
+        contact: P.list('Contact links', 'Contact link', { label: P.str('Label', ''), link: P.link('Destination') }, [
+          { label: 'strip@example.com', link: { type: 'email', target: 'strip@example.com' } }
+        ])
       },
       parts: { brand: { nodeId: 'name', label: 'Site name', styleControls: ['textStyle'] } },
-      build: (b) => b.el('root', 'footer', {}, [b.text('name', 'p', prop('siteName')), b.el('list', 'ul', {}, [b.repeat('each', 'contact', [b.el('entry', 'li', {}, [b.link('contact-link', dslItem('link'), dslItem('label'), 'plain')])])])])
+      build: (b) =>
+        b.el('root', 'footer', {}, [
+          b.text('name', 'p', prop('siteName')),
+          b.el('list', 'ul', {}, [
+            b.repeat('each', 'contact', [b.el('entry', 'li', {}, [b.link('contact-link', dslItem('link'), dslItem('label'), 'plain')])])
+          ])
+        ])
     });
     const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: about.id }, definitionId: design.id }]);
     const st = placed.state;
     const nodeId = placed.results[0].nodeId as string;
     const m = findContent(st, 'strip@example.com').find((x) => x.kind === 'text')!;
-    expect(contentTarget(st, m.field, null)!.selection).toMatchObject({ owner: { kind: 'page', id: about.id }, instancePath: [nodeId], nodeId: m.field.defNodeId, itemPath: [m.field.source?.kind === 'prop' ? m.field.source.itemId : ''] });
+    expect(contentTarget(st, m.field, null)!.selection).toMatchObject({
+      owner: { kind: 'page', id: about.id },
+      instancePath: [nodeId],
+      nodeId: m.field.defNodeId,
+      itemPath: [m.field.source?.kind === 'prop' ? m.field.source.itemId : '']
+    });
     // A part the component declares is selected as that part, with the field it shows focused.
     const name = findContent(st, 'Strip Studio').find((x) => x.field.label === 'Site name')!;
     const at = contentTarget(st, name.field, null)!;
@@ -698,10 +976,17 @@ describe('opening a match', () => {
   it('opens a code component’s field by selecting the placement and naming the field to open', () => {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
-    const added = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'contact.form', props: { submitLabel: 'Send message' } }]);
+    const added = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'contact.form', props: { submitLabel: 'Send message' } }
+    ]);
     const m = findContent(added.state, 'Send message')[0];
     const formId = added.results[0].nodeId as string;
-    expect(contentTarget(added.state, m.field, null)).toEqual({ pageId: contact.id, selection: { owner: { kind: 'page', id: contact.id }, instancePath: [], nodeId: formId }, section: 'content', focus: 'submitLabel' });
+    expect(contentTarget(added.state, m.field, null)).toEqual({
+      pageId: contact.id,
+      selection: { owner: { kind: 'page', id: contact.id }, instancePath: [], nodeId: formId },
+      section: 'content',
+      focus: 'submitLabel'
+    });
     // A list item's field is opened in its list: the property, the item and the field.
     const phone = findContent(added.state, 'Phone').find((x) => x.field.label === 'Fields › Phone › Label')!;
     const item = phone.field.source?.kind === 'prop' ? phone.field.source.itemId : undefined;
@@ -720,7 +1005,18 @@ describe('opening a match', () => {
 
 describe('the release’s own sections (#1341)', () => {
   const home = (s: ProjectState) => s.pages[s.site.homePageId];
-  const SECTIONS = ['Split hero', 'Logo strip', 'Services grid', 'Content with image', 'Statistics', 'Gallery', 'Testimonials', 'Call to action', 'Team', 'FAQ'];
+  const SECTIONS = [
+    'Split hero',
+    'Logo strip',
+    'Services grid',
+    'Content with image',
+    'Statistics',
+    'Gallery',
+    'Testimonials',
+    'Call to action',
+    'Team',
+    'FAQ'
+  ];
   /** A section of the release placed at the end of Home, and its placement as placed. */
   const insert = (s: ProjectState, componentId: string, props: Record<string, unknown> = {}) => {
     const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId, props }]);
@@ -736,7 +1032,9 @@ describe('the release’s own sections (#1341)', () => {
     expect(fields.filter((f) => f.custom).map((f) => `${f.section} › ${f.label}`)).toEqual([]);
     expect(fields.filter((f) => f.label === 'Primary button link' && f.kind === 'link').map((f) => f.section)).toEqual(['Split hero']);
     // Content with image's points and its button, which its own rule reads.
-    expect(fields.filter((f) => f.section === 'Content with image' && f.where === 'Home').map((f) => f.label)).toEqual(expect.arrayContaining(['Points › A two-hour first visit at a fixed fee › Point', 'Button label', 'Button link']));
+    expect(fields.filter((f) => f.section === 'Content with image' && f.where === 'Home').map((f) => f.label)).toEqual(
+      expect.arrayContaining(['Points › A two-hour first visit at a fixed fee › Point', 'Button label', 'Button link'])
+    );
 
     const hero = instanceOf(s, 'hero.split', home(s).id);
     const grid = instanceOf(s, 'features.grid', home(s).id);
@@ -764,7 +1062,9 @@ describe('the release’s own sections (#1341)', () => {
     expect(findContent(s, 'Calm, considered spaces').map((m) => [m.field.section, m.blocked])).toEqual([['Split hero', undefined]]);
     // Each marker must still name text the project's own copy shows: rich text it is given as paragraphs is not typed over.
     def.properties.lead = { type: 'richtext', label: 'Supporting text', default: [] } as PropSchema;
-    const lead = renderedContent(s, home(s)).filter((c) => c.source?.kind === 'prop' && c.source.prop === 'lead' && c.nodeId === instanceOf(s, 'hero.split', home(s).id).id);
+    const lead = renderedContent(s, home(s)).filter(
+      (c) => c.source?.kind === 'prop' && c.source.prop === 'lead' && c.nodeId === instanceOf(s, 'hero.split', home(s).id).id
+    );
     expect(lead.map((c) => c.custom)).toEqual([true]);
   });
 
@@ -773,11 +1073,23 @@ describe('the release’s own sections (#1341)', () => {
     const owner = { kind: 'page' as const, id: home(starter).id };
     const cta = instanceOf(starter, 'cta.banner', home(starter).id);
     // A text link with words and no destination yet (the starter's own banner has no words for one).
-    const s = applyOperations(starter, [{ type: 'instance.setProp', owner, nodeId: cta.id, prop: 'secondaryLabel', value: 'See our packages' }]).state;
+    const s = applyOperations(starter, [
+      { type: 'instance.setProp', owner, nodeId: cta.id, prop: 'secondaryLabel', value: 'See our packages' }
+    ]).state;
     expect(findContent(s, 'See our packages')).toEqual([]);
-    const linked = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: cta.id, prop: 'secondaryLink', value: { type: 'url', target: 'https://example.org/packages' } }]).state;
+    const linked = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: cta.id,
+        prop: 'secondaryLink',
+        value: { type: 'url', target: 'https://example.org/packages' }
+      }
+    ]).state;
     expect(labels(linked, 'See our packages')).toEqual([['Text link label', undefined]]);
-    expect(findContent(linked, 'example.org/packages').map((m) => [m.field.label, m.kind, m.blocked])).toEqual([['Text link destination', 'link', undefined]]);
+    expect(findContent(linked, 'example.org/packages').map((m) => [m.field.label, m.kind, m.blocked])).toEqual([
+      ['Text link destination', 'link', undefined]
+    ]);
 
     const grid = instanceOf(s, 'features.grid', home(s).id);
     const cards = structuredClone(grid.props.items as ListItem[]);
@@ -791,9 +1103,17 @@ describe('the release’s own sections (#1341)', () => {
 
     // Content with image's button shows only with words as well as somewhere to go.
     const media = instanceOf(s, 'content.media', home(s).id);
-    expect(findContent(s, 'Meet the team').filter((m) => m.field.section === 'Content with image').map((m) => [m.field.label, m.blocked])).toEqual([['Button label', undefined]]);
+    expect(
+      findContent(s, 'Meet the team')
+        .filter((m) => m.field.section === 'Content with image')
+        .map((m) => [m.field.label, m.blocked])
+    ).toEqual([['Button label', undefined]]);
     const unlabelled = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: media.id, prop: 'actionLabel', value: '' }]).state;
-    expect(renderedContent(unlabelled, home(unlabelled)).filter((c) => c.nodeId === media.id && c.source?.kind === 'prop' && ['actionLabel', 'actionLink'].includes(c.source.prop))).toEqual([]);
+    expect(
+      renderedContent(unlabelled, home(unlabelled)).filter(
+        (c) => c.nodeId === media.id && c.source?.kind === 'prop' && ['actionLabel', 'actionLink'].includes(c.source.prop)
+      )
+    ).toEqual([]);
   });
 
   it('leaves out marked words a section shows only in some states', () => {
@@ -814,7 +1134,10 @@ describe('the release’s own sections (#1341)', () => {
     // The third plan, and its label with it, shows only while it has a name.
     compare.node.variants = { ...compare.node.variants, highlight: 'three' };
     expect(findContent(compare.s, 'Best value')).toHaveLength(1);
-    compare.node.props.planThree = { ...(compare.s.components[compare.node.definitionId].properties.planThree as { default: object }).default, name: '' };
+    compare.node.props.planThree = {
+      ...(compare.s.components[compare.node.definitionId].properties.planThree as { default: object }).default,
+      name: ''
+    };
     expect(findContent(compare.s, 'Best value')).toEqual([]);
     // A testimonial's initials show only without a portrait.
     const quote = insert(fresh(), 'block.testimonial', { initials: 'QZ' });
@@ -827,7 +1150,10 @@ describe('the release’s own sections (#1341)', () => {
   it('finds and replaces the words a section keeps in an object property, as it does a list item’s (#1776)', () => {
     const bento = insert(fresh(), 'features.bento');
     const featured = (bento.s.components[bento.node.definitionId].properties.featured as { default: Record<string, unknown> }).default;
-    const items = structuredClone((bento.node.props.items ?? (bento.s.components[bento.node.definitionId].properties.items as { default: ListItem[] }).default) as ListItem[]);
+    const items = structuredClone(
+      (bento.node.props.items ??
+        (bento.s.components[bento.node.definitionId].properties.items as { default: ListItem[] }).default) as ListItem[]
+    );
     items[0].title = 'ORIONBENTO Standard Card';
     bento.node.props.items = items;
     bento.node.props.featured = { ...featured, title: 'ORIONBENTO Featured', description: 'ORIONBENTO copy' };
@@ -838,7 +1164,11 @@ describe('the release’s own sections (#1341)', () => {
     ]);
     const { after } = apply(bento.s, findContent(bento.s, 'ORIONBENTO Featured'), 'Studio');
     // One field of the object changes; its other fields stay as they are.
-    expect(instanceOf(after, 'features.bento', home(after).id).props.featured).toEqual({ ...featured, title: 'Studio', description: 'ORIONBENTO copy' });
+    expect(instanceOf(after, 'features.bento', home(after).id).props.featured).toEqual({
+      ...featured,
+      title: 'Studio',
+      description: 'ORIONBENTO copy'
+    });
 
     const compare = insert(fresh(), 'pricing.compare');
     const plan = (compare.s.components[compare.node.definitionId].properties.planOne as { default: Record<string, unknown> }).default;
@@ -866,9 +1196,15 @@ describe('the release’s own sections (#1341)', () => {
     expect(siteLinks(bento.s).filter((l) => l.nodeId === bento.node.id)).toEqual([]);
     bento.node.props.featured = { ...featured, linkLabel: 'ORIONLINK', link: going };
     expect(labels(bento.s, 'ORIONLINK')).toEqual([['Featured card link label', undefined]]);
-    expect(findContent(bento.s, 'example.org/featured').map((m) => [m.field.label, m.kind, m.blocked])).toEqual([['Featured card link', 'link', undefined]]);
+    expect(findContent(bento.s, 'example.org/featured').map((m) => [m.field.label, m.kind, m.blocked])).toEqual([
+      ['Featured card link', 'link', undefined]
+    ]);
     // The site's own list of links names it by the label beside it.
-    expect(siteLinks(bento.s).filter((l) => l.nodeId === bento.node.id).map((l) => [l.label, l.link])).toEqual([['ORIONLINK', going]]);
+    expect(
+      siteLinks(bento.s)
+        .filter((l) => l.nodeId === bento.node.id)
+        .map((l) => [l.label, l.link])
+    ).toEqual([['ORIONLINK', going]]);
 
     // A plan's action shows as a button with somewhere to go, and the third plan's not at all without a name.
     const compare = insert(fresh(), 'pricing.compare');
@@ -876,7 +1212,11 @@ describe('the release’s own sections (#1341)', () => {
     const quote = { type: 'url', target: 'https://example.org/quote' };
     compare.node.props.planThree = { ...third, actionLabel: 'ORIONQUOTE', actionLink: quote };
     expect(labels(compare.s, 'ORIONQUOTE')).toEqual([['Third plan action label', undefined]]);
-    expect(siteLinks(compare.s).filter((l) => l.nodeId === compare.node.id).map((l) => l.label)).toEqual(['ORIONQUOTE']);
+    expect(
+      siteLinks(compare.s)
+        .filter((l) => l.nodeId === compare.node.id)
+        .map((l) => l.label)
+    ).toEqual(['ORIONQUOTE']);
     compare.node.props.planThree = { ...third, name: ' ', actionLabel: 'ORIONQUOTE', actionLink: quote };
     expect(findContent(compare.s, 'ORIONQUOTE')).toEqual([]);
     expect(findContent(compare.s, 'example.org/quote')).toEqual([]);
@@ -890,19 +1230,39 @@ describe('the release’s own sections (#1341)', () => {
     const design = projectDesign(s, {
       componentId: 'project.highlight',
       name: 'Highlight',
-      properties: { card: { type: 'object', label: 'Card', fields: (bento.properties.featured as { fields: Record<string, PropSchema> }).fields, default: { ...featured, title: 'ORIONCARD design' } } as PropSchema },
+      properties: {
+        card: {
+          type: 'object',
+          label: 'Card',
+          fields: (bento.properties.featured as { fields: Record<string, PropSchema> }).fields,
+          default: { ...featured, title: 'ORIONCARD design' }
+        } as PropSchema
+      },
       parts: { root: { nodeId: 'root', label: 'Highlight' } },
       build: (b) => b.el('root', 'section', { name: 'Highlight' }, [])
     });
-    design.tree!.nodes.whole = { id: 'whole', kind: 'instance', definitionId: bento.id, props: { featured: { $prop: 'card' } } } as InstanceNode;
-    design.tree!.nodes.fixed = { id: 'fixed', kind: 'instance', definitionId: bento.id, props: { featured: { ...featured, title: 'ORIONFIXED' } } } as InstanceNode;
+    design.tree!.nodes.whole = {
+      id: 'whole',
+      kind: 'instance',
+      definitionId: bento.id,
+      props: { featured: { $prop: 'card' } }
+    } as InstanceNode;
+    design.tree!.nodes.fixed = {
+      id: 'fixed',
+      kind: 'instance',
+      definitionId: bento.id,
+      props: { featured: { ...featured, title: 'ORIONFIXED' } }
+    } as InstanceNode;
     (design.tree!.nodes.root as { children: string[] }).children.push('whole', 'fixed');
     const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: design.id }]);
     const node = placed.results[0].nodeId as string;
     const card = findContent(placed.state, 'ORIONCARD');
     expect(card.map((m) => [m.field.source, m.blocked])).toEqual([[{ kind: 'prop', prop: 'card', field: 'title' }, undefined]]);
     const { after } = apply(placed.state, card, 'Studio');
-    expect((after.pages[s.site.homePageId].nodes[node] as InstanceNode).props.card).toMatchObject({ title: 'Studio design', description: featured.description });
+    expect((after.pages[s.site.homePageId].nodes[node] as InstanceNode).props.card).toMatchObject({
+      title: 'Studio design',
+      description: featured.description
+    });
     // Words the design itself writes into its section are no field of the placement.
     expect(findContent(placed.state, 'ORIONFIXED').map((m) => m.field.source)).toEqual([undefined]);
   });
@@ -939,7 +1299,12 @@ describe('the release’s own sections (#1341)', () => {
           // As written, or through the snippet that sets a clock range in it apart, which shows the same words (#3184).
           const words = new RegExp(`>\\{(?:${ref}\\??\\.${field}|@render prose\\(${ref}\\??\\.${field}\\))\\}<`);
           expect(words.test(source), `${pack} ${path} shown as words`).toBe(true);
-          if (link) expect(source, `${pack} ${path} a button's`).toMatch(new RegExp(`\\{#if has\\(${ref}\\??\\.${field}\\)\\}\\s*<SoLink link=\\{${ref}\\.${link}\\} appearance="(?:text|secondary|primary)"[^>]*>\\{${ref}\\.${field}\\}</SoLink>`));
+          if (link)
+            expect(source, `${pack} ${path} a button's`).toMatch(
+              new RegExp(
+                `\\{#if has\\(${ref}\\??\\.${field}\\)\\}\\s*<SoLink link=\\{${ref}\\.${link}\\} appearance="(?:text|secondary|primary)"[^>]*>\\{${ref}\\.${field}\\}</SoLink>`
+              )
+            );
         }
       }
     }
@@ -952,11 +1317,19 @@ describe('the release’s own sections (#1341)', () => {
     const design = projectDesign(s, {
       componentId: 'project.showcase',
       name: 'Showcase',
-      properties: { frame: { type: 'enum', label: 'Frame', default: 'window', options: options.map((value) => ({ value, label: value })) } },
+      properties: {
+        frame: { type: 'enum', label: 'Frame', default: 'window', options: options.map((value) => ({ value, label: value })) }
+      },
       parts: { root: { nodeId: 'root', label: 'Showcase' } },
       build: (b) => b.el('root', 'section', { name: 'Showcase' }, [])
     });
-    design.tree!.nodes.shot = { id: 'shot', kind: 'instance', definitionId: hero.id, props: { frameTitle: 'Quarterly report' }, variants: { frame: { $prop: 'frame' } } } as InstanceNode;
+    design.tree!.nodes.shot = {
+      id: 'shot',
+      kind: 'instance',
+      definitionId: hero.id,
+      props: { frameTitle: 'Quarterly report' },
+      variants: { frame: { $prop: 'frame' } }
+    } as InstanceNode;
     (design.tree!.nodes.root as { children: string[] }).children.push('shot');
     const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: design.id }]);
     const node = placed.state.pages[s.site.homePageId].nodes[placed.results[0].nodeId as string] as InstanceNode;
@@ -980,10 +1353,21 @@ describe('the release’s own sections (#1341)', () => {
       parts: { root: { nodeId: 'root', label: 'Pair' } },
       build: (b) => b.el('root', 'section', { name: 'Pair' }, [])
     });
-    for (const [id, frame] of [['open', 'window'], ['bare', plain]])
-      design.tree!.nodes[id] = { id, kind: 'instance', definitionId: hero.id, props: { frameTitle: { $prop: 'title' } }, variants: { frame } } as InstanceNode;
+    for (const [id, frame] of [
+      ['open', 'window'],
+      ['bare', plain]
+    ])
+      design.tree!.nodes[id] = {
+        id,
+        kind: 'instance',
+        definitionId: hero.id,
+        props: { frameTitle: { $prop: 'title' } },
+        variants: { frame }
+      } as InstanceNode;
     (design.tree!.nodes.root as { children: string[] }).children.push('open', 'bare');
-    const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: design.id }]).state;
+    const placed = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: design.id }
+    ]).state;
     // Words a hero leaves out are no setting of it: the title the other shows is still the placement's to change.
     expect(labels(placed, 'Quarterly report')).toEqual([['Title', undefined]]);
     expect(pageText(placed, home(placed))).toContain('Quarterly report');
@@ -998,13 +1382,28 @@ describe('the release’s own sections (#1341)', () => {
       componentId: 'project.shots',
       name: 'Shots',
       properties: {
-        shots: { type: 'list', label: 'Shots', itemLabel: 'Shot', fields: { title: { type: 'string', label: 'Title', default: '' }, frame: { type: 'enum', label: 'Frame', default: plain, options: options.map((value) => ({ value, label: value })) } }, default: [] } as PropSchema
+        shots: {
+          type: 'list',
+          label: 'Shots',
+          itemLabel: 'Shot',
+          fields: {
+            title: { type: 'string', label: 'Title', default: '' },
+            frame: { type: 'enum', label: 'Frame', default: plain, options: options.map((value) => ({ value, label: value })) }
+          },
+          default: []
+        } as PropSchema
       },
       parts: { root: { nodeId: 'root', label: 'Shots' } },
       build: (b) => b.el('root', 'section', { name: 'Shots' }, [])
     });
     design.tree!.nodes.each = { id: 'each', kind: 'repeat', list: { $prop: 'shots' }, children: ['shot'] } as GraphNode;
-    design.tree!.nodes.shot = { id: 'shot', kind: 'instance', definitionId: hero.id, props: { frameTitle: { $item: 'title' } }, variants: { frame: { $item: 'frame' } } } as InstanceNode;
+    design.tree!.nodes.shot = {
+      id: 'shot',
+      kind: 'instance',
+      definitionId: hero.id,
+      props: { frameTitle: { $item: 'title' } },
+      variants: { frame: { $item: 'frame' } }
+    } as InstanceNode;
     (design.tree!.nodes.root as { children: string[] }).children.push('each');
     const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: design.id }]);
     const node = placed.state.pages[s.site.homePageId].nodes[placed.results[0].nodeId as string] as InstanceNode;
@@ -1021,7 +1420,9 @@ describe('the release’s own sections (#1341)', () => {
     const s = fresh();
     const owner = { kind: 'page' as const, id: home(s).id };
     // The billing switch's words are not marked for typing over: what the code does with them is up to its markup.
-    const toggle = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'pricing.toggle', props: { monthlyLabel: 'Paid monthly' } }]).state;
+    const toggle = applyOperations(s, [
+      { type: 'node.insert', owner, componentId: 'pricing.toggle', props: { monthlyLabel: 'Paid monthly' } }
+    ]).state;
     expect(findContent(toggle, 'Paid monthly').map((m) => m.blocked)).toEqual([expect.stringMatching(/custom code component/)]);
     // A copy keeps the code, which is the project's own from then on.
     const hero = instanceOf(s, 'hero.split', home(s).id);
@@ -1031,7 +1432,13 @@ describe('the release’s own sections (#1341)', () => {
     // bundle is its author's (tests/unit/bundled-theme-content.test.ts).
     const other = designed();
     const otherHero = other.components[instanceOf(other, 'hero.split', home(other).id).definitionId];
-    expect([otherHero.kind, otherHero.owner, otherHero.provenance?.pack, findTheme(FIND_THEME)!.source, /data-so-text/.test(findTheme(FIND_THEME)!.components.find((c) => c.componentId === 'hero.split')!.source ?? '')]).toEqual(['code', 'theme', FIND_THEME, 'bundled', true]);
+    expect([
+      otherHero.kind,
+      otherHero.owner,
+      otherHero.provenance?.pack,
+      findTheme(FIND_THEME)!.source,
+      /data-so-text/.test(findTheme(FIND_THEME)!.components.find((c) => c.componentId === 'hero.split')!.source ?? '')
+    ]).toEqual(['code', 'theme', FIND_THEME, 'bundled', true]);
     expect(findContent(other, 'Calm, considered spaces').map((m) => [m.field.label, m.blocked])).toEqual([['Heading', undefined]]);
   });
 
@@ -1042,15 +1449,19 @@ describe('the release’s own sections (#1341)', () => {
     /** The tag a marker sits in: from its `<` to its `>`, passing over any inside an attribute's braces. */
     const tagAt = (source: string, at: number) => {
       let start = at;
-      for (let depth = 0; start > 0 && !(source[start] === '<' && depth === 0); start--) depth += source[start] === '}' ? 1 : source[start] === '{' ? -1 : 0;
+      for (let depth = 0; start > 0 && !(source[start] === '<' && depth === 0); start--)
+        depth += source[start] === '}' ? 1 : source[start] === '{' ? -1 : 0;
       let end = at;
-      for (let depth = 0; end < source.length && !(source[end] === '>' && depth === 0); end++) depth += source[end] === '{' ? 1 : source[end] === '}' ? -1 : 0;
+      for (let depth = 0; end < source.length && !(source[end] === '>' && depth === 0); end++)
+        depth += source[end] === '{' ? 1 : source[end] === '}' ? -1 : 0;
       return source.slice(start, end + 1);
     };
     const s = fresh();
     const checked: string[] = [];
     // The sections read from their markup: the rest have rules of their own (shippedCodeShows).
-    for (const def of ['foundation', 'foundation-alt'].flatMap((id) => findTheme(id)!.components).filter((d) => d.kind === 'code' && !shippedCode(s, d))) {
+    for (const def of ['foundation', 'foundation-alt']
+      .flatMap((id) => findTheme(id)!.components)
+      .filter((d) => d.kind === 'code' && !shippedCode(s, d))) {
       const source = def.source ?? '';
       for (const m of source.matchAll(/data-so-text\s*=\s*\{\s*\w+\?\.\(\s*(['"`])([^'"`]+)\1/g)) {
         const [prop, field] = m[2].split('.');
@@ -1062,9 +1473,13 @@ describe('the release’s own sections (#1341)', () => {
         const appearance = /\sappearance=(?:"([^"]*)"|\{\s*(?:[\w.!]+\s*\?\s*'([^']*)'\s*:\s*'([^']*)'|'([^']*)')\s*\})/.exec(tag);
         // Or a value the section derives as one of two (`const secondaryAppearance = $derived(… ? 'secondary' : 'primary')`).
         const named = /\sappearance=\{\s*(\w+)\s*\}/.exec(tag)?.[1];
-        const derived = named ? new RegExp(`const ${named} = \\$derived\\([^;]*\\?\\s*'([^']*)'\\s*:\\s*'([^']*)'\\s*\\);`).exec(source) : null;
+        const derived = named
+          ? new RegExp(`const ${named} = \\$derived\\([^;]*\\?\\s*'([^']*)'\\s*:\\s*'([^']*)'\\s*\\);`).exec(source)
+          : null;
         const shown = appearance ? appearance.slice(1).filter((a) => a !== undefined) : derived ? derived.slice(1) : [];
-        const binds = field ? new RegExp(`\\slink=\\{\\s*\\w+\\.${link}\\s*\\}`).test(tag) : new RegExp(`\\slink=\\{\\s*${link}\\s*\\}`).test(tag) || (link === 'link' && /\s\{\s*link\s*\}/.test(tag));
+        const binds = field
+          ? new RegExp(`\\slink=\\{\\s*\\w+\\.${link}\\s*\\}`).test(tag)
+          : new RegExp(`\\slink=\\{\\s*${link}\\s*\\}`).test(tag) || (link === 'link' && /\s\{\s*link\s*\}/.test(tag));
         expect({
           section: def.componentId,
           label: m[2],
@@ -1076,7 +1491,14 @@ describe('the release’s own sections (#1341)', () => {
         checked.push(`${def.componentId} ${m[2]}`);
       }
     }
-    expect(checked).toEqual(expect.arrayContaining(['hero.split primaryLabel', 'features.grid items.linkLabel', 'cta.banner secondaryLabel', 'block.feature linkLabel']));
+    expect(checked).toEqual(
+      expect.arrayContaining([
+        'hero.split primaryLabel',
+        'features.grid items.linkLabel',
+        'cta.banner secondaryLabel',
+        'block.feature linkLabel'
+      ])
+    );
   });
 });
 
@@ -1108,7 +1530,11 @@ describe('the starter’s sample contact details (#15)', () => {
       ['Footer', 'Contact details › +1 555 0134 › Destination', 'link', '+15550134']
     ]);
     // The header's call to action goes to the Contact page, not to a sample address.
-    expect(sampleContactMatches(s).flatMap((g) => g.matches).some((m) => m.field.where === 'Header')).toBe(false);
+    expect(
+      sampleContactMatches(s)
+        .flatMap((g) => g.matches)
+        .some((m) => m.field.where === 'Header')
+    ).toBe(false);
   });
 
   it('leaves out a blank site, which starts with no sample details', () => {
@@ -1122,11 +1548,15 @@ describe('the starter’s sample contact details (#15)', () => {
         spans: [
           // A link that starts the paragraph is found like any other, and keeps its subject when it is replaced.
           { text: 'Email us', link: { type: 'email', target: 'hello@example.com?subject=Hi' } },
-          { text: ' or write to Hello@Example.com, call +1\u00a0555-0134 (24 hours) or + 1 555 0134, or visit 12 Harbor  Lane,Millbrook. ' },
+          {
+            text: ' or write to Hello@Example.com, call +1\u00a0555-0134 (24 hours) or + 1 555 0134, or visit 12 Harbor  Lane,Millbrook. '
+          },
           // Someone else's, never found: a longer mailbox or domain, a longer number.
           { text: 'Not myhello@example.com, hello@example.com.au or +1 555 01345. ' },
           // Perhaps someone else's: found, so none goes out unreviewed, but changed only in the inspector.
-          { text: "Maybe o'hello@example.com, 'hello@example.com', ops@hello@example.com, +1 555 0134 24/7, +1 555 0134-5, +1 555\u20130134 -5, +44 (20) 1555 0134, +44 (20) / 1555\u20130134, +44 20/1555 0134, 12 Harbor Lane, Millbrook\u2011East or 12 Harbor Lane, Millbrook--East. " },
+          {
+            text: "Maybe o'hello@example.com, 'hello@example.com', ops@hello@example.com, +1 555 0134 24/7, +1 555 0134-5, +1 555\u20130134 -5, +44 (20) 1555 0134, +44 (20) / 1555\u20130134, +44 20/1555 0134, 12 Harbor Lane, Millbrook\u2011East or 12 Harbor Lane, Millbrook--East. "
+          },
           { text: 'Also +1 555 0134 (567), Call+1 555 0134, 12 Harbor Lane, Millbrook\u2013 East and "hello@example.com"@company.org. ' },
           { text: 'Directions', link: { type: 'url', target: 'https://maps.example.org/?q=+15550134' } },
           { text: ' or ' },
@@ -1169,16 +1599,26 @@ describe('the starter’s sample contact details (#15)', () => {
     ]);
 
     const mid = apply(s, on('email'), 'studio@kloof.example').after;
-    const after = apply(mid, group(mid, 'phone').filter((m) => m.field.where === 'About'), '+27 21 555 0199').after;
-    const spans = (after.pages[pageAt(after, '/about/').id].nodes.n_rich_para as { text: RichText }).text[0] as { spans: Array<{ text: string; link?: LinkValue }> };
+    const after = apply(
+      mid,
+      group(mid, 'phone').filter((m) => m.field.where === 'About'),
+      '+27 21 555 0199'
+    ).after;
+    const spans = (after.pages[pageAt(after, '/about/').id].nodes.n_rich_para as { text: RichText }).text[0] as {
+      spans: Array<{ text: string; link?: LinkValue }>;
+    };
     expect(spans.spans[0]).toEqual({ text: 'Email us', link: { type: 'email', target: 'studio@kloof.example?subject=Hi' } });
     expect(spans.spans.at(-1)).toEqual({ text: 'the front desk', link: { type: 'email', target: 'studio@kloof.example' } });
     const words = spans.spans.map((x) => x.text).join('');
     expect(words).toContain('write to studio@kloof.example, call +1\u00a0555-0134 (24 hours) or +27 21 555 0199, or visit');
     expect(words).toContain('Not myhello@example.com, hello@example.com.au or +1 555 01345.');
     // What was held is as it was.
-    expect(words).toContain("Maybe o'hello@example.com, 'hello@example.com', ops@hello@example.com, +1 555 0134 24/7, +1 555 0134-5, +1 555\u20130134 -5, +44 (20) 1555 0134, +44 (20) / 1555\u20130134, +44 20/1555 0134, 12 Harbor Lane, Millbrook\u2011East or 12 Harbor Lane, Millbrook--East.");
-    expect(words).toContain('Also +1 555 0134 (567), Call+1 555 0134, 12 Harbor Lane, Millbrook\u2013 East and "hello@example.com"@company.org.');
+    expect(words).toContain(
+      "Maybe o'hello@example.com, 'hello@example.com', ops@hello@example.com, +1 555 0134 24/7, +1 555 0134-5, +1 555\u20130134 -5, +44 (20) 1555 0134, +44 (20) / 1555\u20130134, +44 20/1555 0134, 12 Harbor Lane, Millbrook\u2011East or 12 Harbor Lane, Millbrook--East."
+    );
+    expect(words).toContain(
+      'Also +1 555 0134 (567), Call+1 555 0134, 12 Harbor Lane, Millbrook\u2013 East and "hello@example.com"@company.org.'
+    );
   });
 
   it('finds the sample among the recipients of an email link, and leaves that link to the inspector', () => {
@@ -1213,7 +1653,14 @@ describe('the starter’s sample contact details (#15)', () => {
       ['Contact details › Call › Destination', '+1 (0)555 0134']
     ]);
     const after = apply(s, links, '+27 21 555 0199').after;
-    expect((footerOf(after).props.contact as ListItem[]).map((i) => (i.link as LinkValue).target)).toEqual(['+27 21 555 0199', '+27 21 555 0199', '+1 555 0134-5', '+44 20 1555 0134', '+27 21 555 0199', '+1 555 (0)0134']);
+    expect((footerOf(after).props.contact as ListItem[]).map((i) => (i.link as LinkValue).target)).toEqual([
+      '+27 21 555 0199',
+      '+27 21 555 0199',
+      '+1 555 0134-5',
+      '+44 20 1555 0134',
+      '+27 21 555 0199',
+      '+1 555 (0)0134'
+    ]);
   });
 
   it('counts what the published website shows: not a draft, and the shared footer only while a published page shows it', () => {
@@ -1228,7 +1675,11 @@ describe('the starter’s sample contact details (#15)', () => {
     expect(footer.map((m) => m.field.where)).toEqual(['Footer', 'Footer']);
     // One edit to the shared footer changes the draft that shows it too, and says so, as Find does.
     expect(footer.every((m) => m.field.sharedPages === 2)).toBe(true);
-    expect(footer.map((m) => m.field)).toEqual(findContent(s, 'hello@example.com').filter((m) => m.field.where === 'Footer').map((m) => m.field));
+    expect(footer.map((m) => m.field)).toEqual(
+      findContent(s, 'hello@example.com')
+        .filter((m) => m.field.where === 'Footer')
+        .map((m) => m.field)
+    );
     for (const p of Object.values(s.pages)) if (p.id !== contact.id) p.showFooter = false;
     expect(sampleContactMatches(s)).toEqual([]);
   });
@@ -1237,9 +1688,18 @@ describe('the starter’s sample contact details (#15)', () => {
     const s = fresh();
     const home = s.pages[s.site.homePageId];
     const about = pageAt(s, '/about/');
-    home.nodes.n_mail_btn = { id: 'n_mail_btn', kind: 'link', label: 'hello@example.com', link: { type: 'page', target: about.id }, appearance: 'primary' };
+    home.nodes.n_mail_btn = {
+      id: 'n_mail_btn',
+      kind: 'link',
+      label: 'hello@example.com',
+      link: { type: 'page', target: about.id },
+      appearance: 'primary'
+    };
     home.rootIds.push('n_mail_btn');
-    const onHome = () => group(s, 'email').filter((m) => m.field.owner.id === home.id).map((m) => m.field.label);
+    const onHome = () =>
+      group(s, 'email')
+        .filter((m) => m.field.owner.id === home.id)
+        .map((m) => m.field.label);
     expect(onHome()).toEqual(['Button label']);
     about.draft = true;
     expect(onHome()).toEqual([]);
@@ -1250,7 +1710,13 @@ describe('the starter’s sample contact details (#15)', () => {
     const home = s.pages[s.site.homePageId];
     const about = pageAt(s, '/about/');
     // A button on Home to About, labelled with the sample address: shown while About is published.
-    home.nodes.n_mail_btn = { id: 'n_mail_btn', kind: 'link', label: 'hello@example.com', link: { type: 'page', target: about.id }, appearance: 'primary' };
+    home.nodes.n_mail_btn = {
+      id: 'n_mail_btn',
+      kind: 'link',
+      label: 'hello@example.com',
+      link: { type: 'page', target: about.id },
+      appearance: 'primary'
+    };
     home.rootIds.push('n_mail_btn');
     const scan = sampleScan();
     const same = (state: ProjectState) => {
@@ -1258,17 +1724,34 @@ describe('the starter’s sample contact details (#15)', () => {
       expect(carried).toEqual(sampleContactMatches(state));
       return carried;
     };
-    const footerEmails = (groups: ReturnType<typeof sampleContactMatches>) => groups.find((g) => g.kind === 'email')!.matches.filter((m) => m.field.where === 'Footer');
+    const footerEmails = (groups: ReturnType<typeof sampleContactMatches>) =>
+      groups.find((g) => g.kind === 'email')!.matches.filter((m) => m.field.where === 'Footer');
     const before = same(s);
-    const onHome = (groups: ReturnType<typeof sampleContactMatches>) => groups.flatMap((g) => g.matches).filter((m) => m.field.owner.id === home.id).map((m) => m.match);
+    const onHome = (groups: ReturnType<typeof sampleContactMatches>) =>
+      groups
+        .flatMap((g) => g.matches)
+        .filter((m) => m.field.owner.id === home.id)
+        .map((m) => m.match);
     expect(onHome(before)).toEqual(['hello@example.com']);
     // An edit of Contact's content: Contact is read again, and the shared footer's matches are the very ones found before.
-    const contact = Object.values(pageAt(s, '/contact/').nodes).find((n): n is InstanceNode => n.kind === 'instance' && Object.values(n.props).some((v) => typeof v === 'string'))!;
+    const contact = Object.values(pageAt(s, '/contact/').nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && Object.values(n.props).some((v) => typeof v === 'string')
+    )!;
     const textProp = Object.entries(contact.props).find(([, v]) => typeof v === 'string')![0];
-    s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, nodeId: contact.id, prop: textProp, value: 'Write to hello@example.com' }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: pageAt(s, '/contact/').id },
+        nodeId: contact.id,
+        prop: textProp,
+        value: 'Write to hello@example.com'
+      }
+    ]).state;
     const edited = same(s);
     expect(footerEmails(edited)[0]).toBe(footerEmails(before)[0]);
-    expect(edited.find((g) => g.kind === 'email')!.matches.some((m) => m.field.nodeId === contact.id && m.match === 'hello@example.com')).toBe(true);
+    expect(
+      edited.find((g) => g.kind === 'email')!.matches.some((m) => m.field.nodeId === contact.id && m.match === 'hello@example.com')
+    ).toBe(true);
     // About's settings changing (a draft) changes what Home shows without Home changing: every page is read again.
     s = applyOperations(s, [{ type: 'page.update', pageId: about.id, draft: true }]).state;
     expect(onHome(same(s))).toEqual([]);
@@ -1282,7 +1765,15 @@ describe('the starter’s sample contact details (#15)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date(Date.now() + 86_400_000));
-      s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, nodeId: contact.id, prop: textProp, value: 'Write to us' }]).state;
+      s = applyOperations(s, [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: pageAt(s, '/contact/').id },
+          nodeId: contact.id,
+          prop: textProp,
+          value: 'Write to us'
+        }
+      ]).state;
       expect(footerEmails(same(s))[0]).not.toBe(footerEmails(renamed)[0]);
     } finally {
       vi.useRealTimers();
@@ -1310,7 +1801,15 @@ describe('the starter’s sample contact details (#15)', () => {
 function withEntries(): ProjectState {
   return applyOperations(fresh(), [
     { type: 'collection.create', collectionId: 'posts', name: 'Posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_launch', title: 'Launching Acme Kilns', excerpt: 'Acme Kilns opens its doors.', draft: false, publishedAt: '2026-01-02' },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_launch',
+      title: 'Launching Acme Kilns',
+      excerpt: 'Acme Kilns opens its doors.',
+      draft: false,
+      publishedAt: '2026-01-02'
+    },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_plans', title: 'Plans for Acme', publishedAt: '2026-01-01' },
     { type: 'collection.create', collectionId: 'work', name: 'Archive of work', kind: 'structured' },
     { type: 'entry.create', collectionId: 'work', entryId: 'en_vase', title: 'A vase', excerpt: 'Thrown for Acme.', draft: false }
@@ -1327,7 +1826,9 @@ function withSyncedWork(): ProjectState {
 
 describe('collection entries (#1121)', () => {
   it('finds and replaces an entry’s author byline, keeping the rest of the byline', () => {
-    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', author: 'Jo Quill' }]).state;
+    const s = applyOperations(withEntries(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', author: 'Jo Quill' }
+    ]).state;
     const found = findContent(s, 'quill').filter((m) => m.field.entry?.field === 'author');
     expect(found.map((m) => [m.field.label, m.field.where])).toEqual([['Author', 'Launching Acme Kilns']]);
     const { plan, after } = apply(s, findContent(s, 'quill'), 'Sam Reed');
@@ -1355,7 +1856,11 @@ describe('collection entries (#1121)', () => {
     expect(entries.find((m) => m.field.where === 'Plans for Acme')!.field.entry).toMatchObject({ draft: true, synced: false });
     expect(entries.find((m) => m.field.where === 'Launching Acme Kilns')!.field.entry).toMatchObject({ draft: false });
     // An entry with no excerpt has only its title to search.
-    expect(contentFields(s).filter((f) => f.entry?.entryId === 'en_plans').map((f) => f.label)).toEqual(['Title']);
+    expect(
+      contentFields(s)
+        .filter((f) => f.entry?.entryId === 'en_plans')
+        .map((f) => f.label)
+    ).toEqual(['Title']);
   });
 
   it('replaces in pages and entries in one batch, with one edit per entry, and finds none left', () => {
@@ -1368,7 +1873,13 @@ describe('collection entries (#1121)', () => {
     const edits = plan.operations.filter((o) => o.type === 'entry.update');
     expect(edits).toEqual([
       { type: 'entry.update', collectionId: 'work', entryId: 'en_vase', excerpt: 'Thrown for Birch.' },
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', title: 'Launching Birch Kilns', excerpt: 'Birch Kilns opens its doors.' },
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_launch',
+        title: 'Launching Birch Kilns',
+        excerpt: 'Birch Kilns opens its doors.'
+      },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', title: 'Plans for Birch' }
     ]);
     expect(plan.operations.some((o) => o.type === 'node.setContent' && o.nodeId === 'n_acme')).toBe(true);
@@ -1379,7 +1890,11 @@ describe('collection entries (#1121)', () => {
       ['Plans for Acme', 'Plans for Birch']
     ]);
     expect(findContent(after, 'acme')).toEqual([]);
-    expect(after.collections.posts.entries.en_launch).toMatchObject({ title: 'Launching Birch Kilns', excerpt: 'Birch Kilns opens its doors.', draft: false });
+    expect(after.collections.posts.entries.en_launch).toMatchObject({
+      title: 'Launching Birch Kilns',
+      excerpt: 'Birch Kilns opens its doors.',
+      draft: false
+    });
     expect(after.pages[page.id].nodes.n_acme).toMatchObject({ text: 'Birch makes kilns.' });
   });
 
@@ -1395,7 +1910,10 @@ describe('collection entries (#1121)', () => {
     expect(ms.filter((m) => m.field.entry?.collectionId === 'posts').every((m) => !m.blocked)).toBe(true);
     const { plan, after } = apply(s, ms, 'Birch');
     expect(plan.skipped).toBe(2);
-    expect(plan.operations.filter((o) => o.type === 'entry.update').map((o) => (o as { collectionId: string }).collectionId)).toEqual(['posts', 'posts']);
+    expect(plan.operations.filter((o) => o.type === 'entry.update').map((o) => (o as { collectionId: string }).collectionId)).toEqual([
+      'posts',
+      'posts'
+    ]);
     expect(after.collections.work.entries.en_vase).toEqual(s.collections.work.entries.en_vase);
     // Chosen alone, they change nothing.
     expect(planReplace(s, synced, 'Birch')).toMatchObject({ operations: [], skipped: 2 });
@@ -1410,10 +1928,20 @@ describe('collection entries (#1121)', () => {
     expect(ms.map((m) => m.field.label)).toContain('Title');
     for (const replacement of ['', '   ']) {
       const plan = planReplace(s, ms, replacement);
-      expect(plan).toMatchObject({ operations: [], changes: [], error: 'Replacing would leave “A vase” without a title. Use other words, or leave that match out.' });
+      expect(plan).toMatchObject({
+        operations: [],
+        changes: [],
+        error: 'Replacing would leave “A vase” without a title. Use other words, or leave that match out.'
+      });
     }
     // Leaving the title out, the rest still changes.
-    expect(apply(s, ms.filter((m) => !m.field.entry), '').plan.operations).toHaveLength(1);
+    expect(
+      apply(
+        s,
+        ms.filter((m) => !m.field.entry),
+        ''
+      ).plan.operations
+    ).toHaveLength(1);
     // Emptying an excerpt removes it, and the review says it is no longer shown.
     const excerpt = findContent(s, 'thrown for acme.').find((m) => m.field.label === 'Excerpt')!;
     const cleared = apply(s, [excerpt], '  ');
@@ -1426,13 +1954,21 @@ describe('collection entries (#1121)', () => {
     const s = withEntries();
     const [title] = findContent(s, 'a vase');
     expect(planReplace(s, [title], 'v'.repeat(200)).error).toBeUndefined();
-    expect(planReplace(s, [title], 'v'.repeat(201))).toMatchObject({ operations: [], error: expect.stringMatching(/title of “A vase” longer than 200 characters/) });
+    expect(planReplace(s, [title], 'v'.repeat(201))).toMatchObject({
+      operations: [],
+      error: expect.stringMatching(/title of “A vase” longer than 200 characters/)
+    });
     // Measured as it is stored, without the spaces around it.
-    expect(planReplace(s, [title], ` ${'v'.repeat(200)} `)).toMatchObject({ operations: [{ type: 'entry.update', title: 'v'.repeat(200) }] });
+    expect(planReplace(s, [title], ` ${'v'.repeat(200)} `)).toMatchObject({
+      operations: [{ type: 'entry.update', title: 'v'.repeat(200) }]
+    });
     const excerpt = findContent(s, 'thrown').find((m) => m.field.entry)!;
     const fill = 'x'.repeat(320 - 'Thrown for Acme.'.length + 'Thrown'.length);
     expect(planReplace(s, [excerpt], fill).error).toBeUndefined();
-    expect(planReplace(s, [excerpt], `${fill}x`)).toMatchObject({ operations: [], error: expect.stringMatching(/excerpt of “A vase” longer than 320 characters/) });
+    expect(planReplace(s, [excerpt], `${fill}x`)).toMatchObject({
+      operations: [],
+      error: expect.stringMatching(/excerpt of “A vase” longer than 320 characters/)
+    });
   });
 
   it('changes nothing for a replacement that reads as the entry already stores it', () => {
@@ -1443,7 +1979,9 @@ describe('collection entries (#1121)', () => {
     const twice = applyOperations(s, [{ type: 'entry.update', collectionId: 'work', entryId: 'en_vase', title: 'Acme and Acme' }]).state;
     const both = findContent(twice, 'acme').filter((m) => m.field.entry?.entryId === 'en_vase' && m.field.label === 'Title');
     expect(both).toHaveLength(2);
-    expect(planReplace(twice, both, 'Birch').operations).toEqual([{ type: 'entry.update', collectionId: 'work', entryId: 'en_vase', title: 'Birch and Birch' }]);
+    expect(planReplace(twice, both, 'Birch').operations).toEqual([
+      { type: 'entry.update', collectionId: 'work', entryId: 'en_vase', title: 'Birch and Birch' }
+    ]);
   });
 
   it('lists each entry once, in the collection’s chosen order', () => {
@@ -1452,11 +1990,22 @@ describe('collection entries (#1121)', () => {
     s.collections.posts.settings.entryOrder = ['en_plans', 'en_launch', 'en_plans'];
     const titles = findContent(s, 'acme').filter((m) => m.field.entry?.collectionId === 'posts' && m.field.label === 'Title');
     expect(titles.map((m) => m.field.where)).toEqual(['Plans for Acme', 'Launching Acme Kilns']);
-    expect(planReplace(s, titles, 'Birch').operations.map((o) => (o as { title?: string }).title)).toEqual(['Plans for Birch', 'Launching Birch Kilns']);
+    expect(planReplace(s, titles, 'Birch').operations.map((o) => (o as { title?: string }).title)).toEqual([
+      'Plans for Birch',
+      'Launching Birch Kilns'
+    ]);
   });
 
   it('keeps entries out of the review of the starter’s sample contact details', () => {
-    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', title: 'Mail hello@example.com', excerpt: 'Write to hello@example.com.' }]).state;
+    const s = applyOperations(withEntries(), [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_launch',
+        title: 'Mail hello@example.com',
+        excerpt: 'Write to hello@example.com.'
+      }
+    ]).state;
     expect(findContent(s, 'hello@example.com').some((m) => m.field.entry)).toBe(true);
     const email = sampleContactMatches(s).find((g) => g.kind === 'email')!;
     expect(email.matches.some((m) => m.field.entry)).toBe(false);
@@ -1464,7 +2013,15 @@ describe('collection entries (#1121)', () => {
 
   it('finds words in entry text, drafts too, and replaces them keeping their formatting and links (#1850)', () => {
     const s = applyOperations(withEntries(), [
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: ['Read the **Driftglass Register 476** at [the Driftglass pier](https://example.com/driftglass).', '- Driftglass Register 476 entries'] },
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_launch',
+        body: [
+          'Read the **Driftglass Register 476** at [the Driftglass pier](https://example.com/driftglass).',
+          '- Driftglass Register 476 entries'
+        ]
+      },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'A draft about Driftglass Register 476.' }
     ]).state;
     const ms = findContent(s, 'driftglass register 476');
@@ -1481,24 +2038,44 @@ describe('collection entries (#1121)', () => {
       ['entry.update', 'en_launch'],
       ['entry.update', 'en_plans']
     ]);
-    expect(plan.changes.filter((c) => !c.knockOn).map((c) => c.after)).toEqual(['Read the Tide Log 9 at the Driftglass pier.', 'Tide Log 9 entries', 'A draft about Tide Log 9.']);
+    expect(plan.changes.filter((c) => !c.knockOn).map((c) => c.after)).toEqual([
+      'Read the Tide Log 9 at the Driftglass pier.',
+      'Tide Log 9 entries',
+      'A draft about Tide Log 9.'
+    ]);
     expect(findContent(after, 'driftglass register 476')).toEqual([]);
     // The bold and the link stay as they were.
-    const [para] = after.collections.posts.entries.en_launch.body as Array<{ spans: Array<{ text: string; strong?: boolean; link?: LinkValue }> }>;
+    const [para] = after.collections.posts.entries.en_launch.body as Array<{
+      spans: Array<{ text: string; strong?: boolean; link?: LinkValue }>;
+    }>;
     expect(para.spans.find((sp) => sp.text === 'Tide Log 9')).toMatchObject({ strong: true });
-    expect(para.spans.find((sp) => sp.text === 'the Driftglass pier')?.link).toMatchObject({ type: 'url', target: 'https://example.com/driftglass' });
+    expect(para.spans.find((sp) => sp.text === 'the Driftglass pier')?.link).toMatchObject({
+      type: 'url',
+      target: 'https://example.com/driftglass'
+    });
     // A title and its text change in one edit.
     const withTitle = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'Acme plans.' }]).state;
-    expect(findContent(s, 'acme').filter((m) => m.field.entry?.entryId === 'en_plans').map((m) => m.field.label)).toEqual(['Title']);
+    expect(
+      findContent(s, 'acme')
+        .filter((m) => m.field.entry?.entryId === 'en_plans')
+        .map((m) => m.field.label)
+    ).toEqual(['Title']);
     const titleAndBody = findContent(withTitle, 'acme').filter((m) => m.field.entry?.entryId === 'en_plans');
     expect(titleAndBody.map((m) => m.field.label)).toEqual(['Title', 'Text']);
-    expect(planReplace(withTitle, titleAndBody, 'Birch').operations).toMatchObject([{ type: 'entry.update', entryId: 'en_plans', title: 'Plans for Birch', body: [{ spans: [{ text: 'Birch plans.' }] }] }]);
+    expect(planReplace(withTitle, titleAndBody, 'Birch').operations).toMatchObject([
+      { type: 'entry.update', entryId: 'en_plans', title: 'Plans for Birch', body: [{ spans: [{ text: 'Birch plans.' }] }] }
+    ]);
   });
 
   it('lists text a synced entry or a link edge holds as found, with why it is changed elsewhere (#1850)', () => {
     const s = structuredClone(
       applyOperations(withEntries(), [
-        { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'See the [Driftglass](https://example.com/) Register today.' },
+        {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_launch',
+          body: 'See the [Driftglass](https://example.com/) Register today.'
+        },
         { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'Driftglass Register, synced.' }
       ]).state
     );
@@ -1517,7 +2094,10 @@ describe('collection entries (#1121)', () => {
   it('finds text the writer cannot show, but never writes it back (#1850)', () => {
     const s = structuredClone(withEntries());
     // A hand edit left a block the writer cannot read: writing the text back would lose it.
-    s.collections.posts.entries.en_launch.body = [{ type: 'p', spans: [{ text: 'Driftglass Register notes.' }] }, { type: 'mystery', words: 'Kept' }] as unknown as RichText;
+    s.collections.posts.entries.en_launch.body = [
+      { type: 'p', spans: [{ text: 'Driftglass Register notes.' }] },
+      { type: 'mystery', words: 'Kept' }
+    ] as unknown as RichText;
     const [m] = findContent(s, 'driftglass register');
     expect(m.field.label).toBe('Text');
     expect(m.blocked).toMatch(/holds something the writer cannot show/);
@@ -1525,10 +2105,15 @@ describe('collection entries (#1121)', () => {
   });
 
   it('finds where links in entry text go to another entry, chosen in the writer (#1850)', () => {
-    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Read [our plans](entry:en_plans).' }]).state;
+    const s = applyOperations(withEntries(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Read [our plans](entry:en_plans).' }
+    ]).state;
     const route = s.collections.posts.entries.en_plans.slug;
     const [link] = findContent(s, route);
-    expect(link).toMatchObject({ kind: 'link', blocked: 'This goes to an entry of the site. Choose another destination for it in the writer.' });
+    expect(link).toMatchObject({
+      kind: 'link',
+      blocked: 'This goes to an entry of the site. Choose another destination for it in the writer.'
+    });
     expect(link.field.entry?.entryId).toBe('en_launch');
     // The words of the link still change, and it still goes to the entry.
     const { after } = apply(s, findContent(s, 'our plans'), 'the plan');
@@ -1539,9 +2124,15 @@ describe('collection entries (#1121)', () => {
   it('never writes back text that reading would tidy, and still finds words beside a damaged span (#1850)', () => {
     const s = structuredClone(withEntries());
     // A picture with no file the writer shows, but reading the text would drop it (and its caption) on the way back.
-    s.collections.posts.entries.en_launch.body = [{ type: 'p', spans: [{ text: 'Driftglass Register notes.' }] }, { type: 'image', assetId: '', caption: 'Kept' }] as unknown as RichText;
+    s.collections.posts.entries.en_launch.body = [
+      { type: 'p', spans: [{ text: 'Driftglass Register notes.' }] },
+      { type: 'image', assetId: '', caption: 'Kept' }
+    ] as unknown as RichText;
     // Damaged words in one paragraph hide neither another paragraph's words nor where its links go.
-    s.collections.posts.entries.en_plans.body = [{ type: 'p', spans: [{ text: 5 }] }, { type: 'ul', items: [[{ text: 'A Driftglass Register', link: { type: 'url', target: 'https://example.com/held' } }]] }] as unknown as RichText;
+    s.collections.posts.entries.en_plans.body = [
+      { type: 'p', spans: [{ text: 5 }] },
+      { type: 'ul', items: [[{ text: 'A Driftglass Register', link: { type: 'url', target: 'https://example.com/held' } }]] }
+    ] as unknown as RichText;
     const ms = findContent(s, 'driftglass register');
     expect(ms.map((m) => [m.field.where, m.blocked])).toEqual([
       ['Launching Acme Kilns', 'Replacing here would change more of this text than the match. Change it in the writer.'],
@@ -1558,9 +2149,16 @@ describe('collection entries (#1121)', () => {
   });
 
   it('holds text the entry edit would refuse, so the rest of the batch still replaces (#1850)', () => {
-    const s = structuredClone(applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'Driftglass Register, fine.' }]).state);
+    const s = structuredClone(
+      applyOperations(withEntries(), [
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'Driftglass Register, fine.' }
+      ]).state
+    );
     // A picture no longer in the library: the edit refuses the whole text.
-    s.collections.posts.entries.en_launch.body = [{ type: 'p', spans: [{ text: 'Driftglass Register notes.' }] }, { type: 'image', assetId: 'as_gone', alt: 'Gone' }] as unknown as RichText;
+    s.collections.posts.entries.en_launch.body = [
+      { type: 'p', spans: [{ text: 'Driftglass Register notes.' }] },
+      { type: 'image', assetId: 'as_gone', alt: 'Gone' }
+    ] as unknown as RichText;
     const ms = findContent(s, 'driftglass register');
     expect(ms.map((m) => m.field.where)).toEqual(['Launching Acme Kilns', 'Plans for Acme']);
     expect(ms[0].blocked).toMatch(/Change it in the writer\.$/);
@@ -1571,14 +2169,38 @@ describe('collection entries (#1121)', () => {
   });
 
   it('opens a match in entry text at its words, by paragraph or list item (#1850)', () => {
-    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: ['Intro.', '- one', '- Two Driftglass [link](https://example.com/driftglass)'] }]).state;
+    const s = applyOperations(withEntries(), [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_launch',
+        body: ['Intro.', '- one', '- Two Driftglass [link](https://example.com/driftglass)']
+      }
+    ]).state;
     const [words, dest] = [findContent(s, 'driftglass')[0], findContent(s, 'example.com/driftglass')[0]];
     expect(entryTextAt(words)).toEqual({ block: 1, item: 1, start: 4, end: 14, words: 'Driftglass' });
     // A destination opens at the words it is linked from.
     expect(entryTextAt(dest)).toEqual({ block: 1, item: 1, start: 15, end: 19, words: 'link' });
     // A link over several formatted spans opens at all of its words.
     const walk: LinkValue = { type: 'url', target: 'https://example.com/walk' };
-    const formatted = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: [{ type: 'p', spans: [{ text: 'Walk the ' }, { text: 'sea', link: walk }, { text: 'glass', strong: true, link: walk }, { text: ' path today.' }] }] }]).state;
+    const formatted = applyOperations(s, [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_launch',
+        body: [
+          {
+            type: 'p',
+            spans: [
+              { text: 'Walk the ' },
+              { text: 'sea', link: walk },
+              { text: 'glass', strong: true, link: walk },
+              { text: ' path today.' }
+            ]
+          }
+        ]
+      }
+    ]).state;
     expect(entryTextAt(findContent(formatted, 'example.com/walk')[0])).toEqual({ block: 0, start: 9, end: 17, words: 'seaglass' });
     // A title opens at the field, not at words.
     expect(entryTarget(s, findContent(s, 'launching')[0].field)).toMatchObject({ field: 'title' });
@@ -1586,13 +2208,22 @@ describe('collection entries (#1121)', () => {
   });
 
   it('changes where a link in entry text goes, keeping its words (#1850)', () => {
-    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'See [the pier](https://old.example.com/pier).' }]).state;
+    const s = applyOperations(withEntries(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'See [the pier](https://old.example.com/pier).' }
+    ]).state;
     const { after } = apply(s, findContent(s, 'old.example.com'), 'new.example.com');
-    expect(after.collections.posts.entries.en_launch.body).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'the pier', link: { type: 'url', target: 'https://new.example.com/pier' } }, { text: '.' }] }]);
+    expect(after.collections.posts.entries.en_launch.body).toEqual([
+      {
+        type: 'p',
+        spans: [{ text: 'See ' }, { text: 'the pier', link: { type: 'url', target: 'https://new.example.com/pier' } }, { text: '.' }]
+      }
+    ]);
   });
 
   it('finds an entry link by the whole address visitors use, its query too (#1850)', () => {
-    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Read [our plans](entry:en_plans).' }]).state;
+    const s = applyOperations(withEntries(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Read [our plans](entry:en_plans).' }
+    ]).state;
     const link = structuredClone(s);
     const [para] = link.collections.posts.entries.en_launch.body as Array<{ spans: Array<{ link?: LinkValue }> }>;
     para.spans.find((sp) => sp.link)!.link!.query = '?from=home';
@@ -1601,13 +2232,21 @@ describe('collection entries (#1121)', () => {
   });
 
   it('finds entry text in a collection without entry pages (#1850)', () => {
-    const s = structuredClone(applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Unpaged Driftglass words.' }]).state);
+    const s = structuredClone(
+      applyOperations(withEntries(), [
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Unpaged Driftglass words.' }
+      ]).state
+    );
     s.collections.posts.settings.pages = { detail: false, archive: false };
     expect(findContent(s, 'unpaged driftglass').map((m) => m.field.label)).toEqual(['Text']);
   });
 
   it('leaves out the text of entries whose collection shows none (#1850)', () => {
-    const s = structuredClone(applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Hidden Driftglass words.' }]).state);
+    const s = structuredClone(
+      applyOperations(withEntries(), [
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Hidden Driftglass words.' }
+      ]).state
+    );
     expect(findContent(s, 'hidden driftglass')).toHaveLength(1);
     s.collections.posts.settings.hasBody = false;
     expect(findContent(s, 'hidden driftglass')).toEqual([]);
@@ -1638,10 +2277,19 @@ describe('replacing in a session', () => {
     const plan = planReplace(session.state, findContent(session.state, 'hello@example.com'), 'books@example.org');
     expect(plan.error).toBeUndefined();
     expect(plan.operations.length).toBeGreaterThan(1);
-    const r = await session.apply({ operations: plan.operations, expectedRevision: session.revision }, { label: 'Replace “hello@example.com”' });
+    const r = await session.apply(
+      { operations: plan.operations, expectedRevision: session.revision },
+      { label: 'Replace “hello@example.com”' }
+    );
     expect(r.ok).toBe(true);
     expect(findContent(session.state, 'hello@example.com')).toEqual([]);
-    expect(findContent(session.state, 'books@example.org').map((m) => m.field.where)).toEqual(['Contact', 'Contact', 'Contact', 'Footer', 'Footer']);
+    expect(findContent(session.state, 'books@example.org').map((m) => m.field.where)).toEqual([
+      'Contact',
+      'Contact',
+      'Contact',
+      'Footer',
+      'Footer'
+    ]);
     const done = keep(session.state);
     await session.undo();
     expect(keep(session.state)).toEqual(before);
@@ -1704,7 +2352,10 @@ describe('structured records and collection layouts (#1906)', () => {
     };
     c.settings.template.nodes.n_cta = { id: 'n_cta', kind: 'text', tag: 'p', text: 'Call the LegacyBrand Showroom.' };
     c.settings.template.rootIds.push('n_cta');
-    c.settings.archiveTemplate = { rootIds: ['n_idx'], nodes: { n_idx: { id: 'n_idx', kind: 'text', tag: 'p', text: 'All LegacyBrand Showroom dealers.' } } };
+    c.settings.archiveTemplate = {
+      rootIds: ['n_idx'],
+      nodes: { n_idx: { id: 'n_idx', kind: 'text', tag: 'p', text: 'All LegacyBrand Showroom dealers.' } }
+    };
     return s;
   }
 
@@ -1727,8 +2378,18 @@ describe('structured records and collection layouts (#1906)', () => {
     const s = withDealers();
     const ms = findContent(s, 'legacybrand showroom').filter((m) => m.field.owner.kind === 'template' || m.field.owner.kind === 'archive');
     expect(ms.map((m) => [m.field.owner.kind, m.field.where, m.field.destination, m.blocked])).toEqual([
-      ['template', 'Authorized Dealers layout', { kind: 'element', owner: { kind: 'template', id: 'dealers' }, nodeId: 'n_cta' }, undefined],
-      ['archive', 'Authorized Dealers archive layout', { kind: 'element', owner: { kind: 'archive', id: 'dealers' }, nodeId: 'n_idx' }, undefined]
+      [
+        'template',
+        'Authorized Dealers layout',
+        { kind: 'element', owner: { kind: 'template', id: 'dealers' }, nodeId: 'n_cta' },
+        undefined
+      ],
+      [
+        'archive',
+        'Authorized Dealers archive layout',
+        { kind: 'element', owner: { kind: 'archive', id: 'dealers' }, nodeId: 'n_idx' },
+        undefined
+      ]
     ]);
     // A collection with no pages shows its layouts nowhere.
     s.collections.dealers.settings.pages = { detail: false, archive: false };
@@ -1739,10 +2400,19 @@ describe('structured records and collection layouts (#1906)', () => {
     const s = withDealers();
     const { plan, after } = apply(s, findContent(s, 'legacybrand'), 'Modern');
     expect(plan.operations.filter((o) => o.type === 'entry.update')).toHaveLength(1);
-    expect(plan.operations.filter((o) => o.type === 'node.setContent').map((o) => (o as { owner: { kind: string } }).owner.kind).sort()).toEqual(['archive', 'template']);
+    expect(
+      plan.operations
+        .filter((o) => o.type === 'node.setContent')
+        .map((o) => (o as { owner: { kind: string } }).owner.kind)
+        .sort()
+    ).toEqual(['archive', 'template']);
     const e = after.collections.dealers.entries.en_north;
     // The search is case-insensitive, so the address keeps its own spelling around the replaced words.
-    expect(e.values).toMatchObject({ showroom: 'Modern Showroom, 1 High St', site: { type: 'url', target: 'https://Modern.example/showroom' }, seats: 12 });
+    expect(e.values).toMatchObject({
+      showroom: 'Modern Showroom, 1 High St',
+      site: { type: 'url', target: 'https://Modern.example/showroom' },
+      seats: 12
+    });
     expect(JSON.stringify(e.values.notes)).toContain('Visit the Modern Showroom today.');
     expect(after.collections.dealers.settings.template.nodes.n_cta).toMatchObject({ text: 'Call the Modern Showroom.' });
     expect(after.collections.dealers.settings.archiveTemplate!.nodes.n_idx).toMatchObject({ text: 'All Modern Showroom dealers.' });
@@ -1768,7 +2438,12 @@ describe('structured records and collection layouts (#1906)', () => {
 
   it('leaves collection layouts out of the sample-contact audit, which reads what published pages show', () => {
     const s = withDealers();
-    s.collections.dealers.settings.template.nodes.n_cta = { id: 'n_cta', kind: 'text', tag: 'p', text: 'Write to hello@example.com.' } as GraphNode;
+    s.collections.dealers.settings.template.nodes.n_cta = {
+      id: 'n_cta',
+      kind: 'text',
+      tag: 'p',
+      text: 'Write to hello@example.com.'
+    } as GraphNode;
     const before = sampleContactMatches(fresh());
     const withLayout = sampleContactMatches(s);
     expect(withLayout.flatMap((g) => g.matches).filter((m) => m.field.owner.kind === 'template')).toEqual([]);

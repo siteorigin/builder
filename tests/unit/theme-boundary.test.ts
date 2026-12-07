@@ -9,7 +9,18 @@ import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
 
 const ROOT = resolve(__dirname, '../..');
-const CORE = ['src/agent', 'src/engine', 'src/generator', 'src/main', 'src/pipeline', 'src/preload', 'src/renderer', 'src/runtime', 'src/shared', 'scripts'];
+const CORE = [
+  'src/agent',
+  'src/engine',
+  'src/generator',
+  'src/main',
+  'src/pipeline',
+  'src/preload',
+  'src/renderer',
+  'src/runtime',
+  'src/shared',
+  'scripts'
+];
 /** Every folder of the catalogue would be a theme; the files there are the pack format and what assembles the packs. */
 const FOLDERS = readdirSync(join(ROOT, 'src/catalogue'), { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
@@ -42,7 +53,10 @@ function imported(file: string, text: string): string[] {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) name(node.moduleSpecifier);
     else if (ts.isExternalModuleReference(node)) name(node.expression);
     else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) name(node.argument.literal);
-    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require')))
+    else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+    )
       name(node.arguments[0]);
     ts.forEachChild(node, visit);
   };

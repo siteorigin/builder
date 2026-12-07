@@ -8,7 +8,16 @@
 import { basename } from 'node:path';
 import { POST_READ_PHASES, type PostReadProgress } from '@shared/api';
 import type { RichPages } from '@shared/richtext';
-import { BackupLocked, MAX_NETWORK_SITES, type KnownPosts, type NetworkRead, type SourceKind, type SourcePost, type WordPressBackup, type ZipExport } from './source';
+import {
+  BackupLocked,
+  MAX_NETWORK_SITES,
+  type KnownPosts,
+  type NetworkRead,
+  type SourceKind,
+  type SourcePost,
+  type WordPressBackup,
+  type ZipExport
+} from './source';
 import { isOfferedSites } from './network';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
@@ -53,7 +62,8 @@ export type ReadProgress = PostReadProgress;
 const PHASES: ReadonlySet<string> = new Set<string>(POST_READ_PHASES);
 const stepOf = (p: ReadProgress) => POST_READ_PHASES.indexOf(p.phase);
 /** Whether `p` moves on from `last`: a later step, or more of the same one. Going back to a step is never moving on. */
-export const movesOn = (p: ReadProgress, last: ReadProgress | null) => !last || stepOf(p) > stepOf(last) || (p.phase === last.phase && p.done > last.done);
+export const movesOn = (p: ReadProgress, last: ReadProgress | null) =>
+  !last || stepOf(p) > stepOf(last) || (p.phase === last.phase && p.done > last.done);
 const count = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 /** A report as the reader may send it, or null for anything else. */
 function progressOf(p: unknown): ReadProgress | null {
@@ -88,7 +98,11 @@ export const PROGRESS_EVERY_MS = 250;
  * begun, so a reader that reports from a tight loop costs nothing much (#3691). A report that does not move on is
  * never sent.
  */
-export function throttledProgress(send: (progress: ReadProgress) => void, now: () => number = () => performance.now(), everyMs = PROGRESS_EVERY_MS): (progress: ReadProgress) => void {
+export function throttledProgress(
+  send: (progress: ReadProgress) => void,
+  now: () => number = () => performance.now(),
+  everyMs = PROGRESS_EVERY_MS
+): (progress: ReadProgress) => void {
   let last: ReadProgress | null = null;
   let at = 0;
   return (p) => {
@@ -136,12 +150,23 @@ export interface SourceReader {
    * is kept, or converted again from what was kept (#3699). A backup of a WordPress network with no site chosen gives its
    * sites instead (#3710). Rejects with a reason the author can read.
    */
-  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean, postTypes?: string[], opts?: ReadOptions): Promise<WordPressRead | NetworkRead>;
+  read(
+    kind: SourceKind,
+    path: string,
+    pages: RichPages,
+    known?: KnownPosts,
+    withPages?: boolean,
+    postTypes?: string[],
+    opts?: ReadOptions
+  ): Promise<WordPressRead | NetworkRead>;
   /** End every read in progress; each rejects with ReadStopped. */
   stop(): void;
 }
 
-export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: number; onStats?: (stats: ReadStats) => void } = {}): SourceReader {
+export function createSourceReader(
+  spawn: () => ReaderHandle,
+  opts: { idleMs?: number; onStats?: (stats: ReadStats) => void } = {}
+): SourceReader {
   const idleMs = opts.idleMs ?? READ_IDLE_MS;
   const live = new Map<ReaderHandle, () => void>();
   let ids = 0;
@@ -192,7 +217,10 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
         // Ended only once the reader has not moved on for `idleMs`: each step forward starts the wait again. The same
         // report said again, or an earlier step, is not a step on, so a reader stuck in a loop that keeps saying either
         // is still ended.
-        const stuck = () => fail(`${name} stopped being read: the reader made no progress for ${Math.round(idleMs / 1000)} seconds, so it was ended. The file may be damaged.`);
+        const stuck = () =>
+          fail(
+            `${name} stopped being read: the reader made no progress for ${Math.round(idleMs / 1000)} seconds, so it was ended. The file may be damaged.`
+          );
         let timer = setTimeout(stuck, idleMs);
         const alive = () => {
           clearTimeout(timer);
@@ -228,13 +256,28 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
             // A network's sites (#3710), only from a backup read with none chosen, and only as a list the main process takes.
             const sites = m.sites.map(({ id, name, address, main }) => ({ id, name, address, ...(main ? { main } : {}) }));
             finish(() => resolve({ sites }), !!opts.onStats);
-          } else if (!m.ok && (m.locked === 'required' || m.locked === 'incorrect')) finish(() => reject(new BackupLocked(m.locked === 'incorrect')));
+          } else if (!m.ok && (m.locked === 'required' || m.locked === 'incorrect'))
+            finish(() => reject(new BackupLocked(m.locked === 'incorrect')));
           else fail(m.ok ? `${name} could not be read.` : m.error);
         });
         w.on('exit', () => fail(`${name} could not be read: the reader stopped. It may be damaged, or larger than an import can read.`));
         w.on('error', () => fail(`${name} could not be read: the reader stopped.`));
         try {
-          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump: true } : {}), ...(backup ? { backup } : {}), ...(password !== undefined && backup ? { password } : {}), ...(opts.onStats ? { stats: true } : {}) });
+          w.postMessage({
+            id,
+            kind,
+            path,
+            pages,
+            ...(known ? { known } : {}),
+            ...(withPages ? { withPages: true } : {}),
+            ...(postTypes ? { postTypes } : {}),
+            ...(keeping ? { keeping } : {}),
+            ...(zip ? { zip } : {}),
+            ...(dump ? { dump: true } : {}),
+            ...(backup ? { backup } : {}),
+            ...(password !== undefined && backup ? { password } : {}),
+            ...(opts.onStats ? { stats: true } : {})
+          });
         } catch {
           fail(`${name} could not be read: the reader did not start.`);
         }

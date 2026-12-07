@@ -9,7 +9,19 @@ import { EventEmitter } from 'node:events';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -26,9 +38,22 @@ const { createStarterState } = await import('@catalogue/starters');
 const { createSyncRunner } = await import('../../src/main/sources/client');
 const { runSync } = await import('../../src/main/sources/run');
 const { ADAPTERS } = await import('../../src/main/sources/adapters');
-const { commitWrites, finishPending, PENDING_DIR, readSyncTheme, secretEnvName, secretsFromEnv, syncProject, SyncCliError } = await import('../../src/main/sources/standalone');
+const { commitWrites, finishPending, PENDING_DIR, readSyncTheme, secretEnvName, secretsFromEnv, syncProject, SyncCliError } =
+  await import('../../src/main/sources/standalone');
 const { holdDraftAssets } = await import('../../src/main/project/draft-assets');
-const { copyProjectSource, editedGeneratedFile, finishExportedSource, isGeneratedReadme, leaveOutDrafts, projectReadme, SYNC_COMMAND, SYNC_SCRIPT, SYNC_THEME, writeExportedSources, writeSyncScript } = await import('../../src/main/export');
+const {
+  copyProjectSource,
+  editedGeneratedFile,
+  finishExportedSource,
+  isGeneratedReadme,
+  leaveOutDrafts,
+  projectReadme,
+  SYNC_COMMAND,
+  SYNC_SCRIPT,
+  SYNC_THEME,
+  writeExportedSources,
+  writeSyncScript
+} = await import('../../src/main/export');
 const { generateProject } = await import('@generator/index');
 const { publishedState } = await import('@engine/published-state');
 const { buildSyncCli, syncPacks } = await import('../../scripts/sync-cli');
@@ -70,16 +95,35 @@ async function api(people: () => unknown[]) {
   return { origin: `http://127.0.0.1:${(s.address() as { port: number }).port}`, seen };
 }
 
-const person = (id: string, name: string, role: string, photo?: string) => ({ id, name, role, joined: '2026-03-04', ...(photo ? { photo } : {}) });
+const person = (id: string, name: string, role: string, photo?: string) => ({
+  id,
+  name,
+  role,
+  joined: '2026-03-04',
+  ...(photo ? { photo } : {})
+});
 
 /** A project with a Team collection synced from the API by a mapping that names its token, written and closed. */
-async function project(origin: string, removal?: 'remove', mapping: Record<string, unknown> = {}, site: Record<string, unknown> = {}): Promise<string> {
+async function project(
+  origin: string,
+  removal?: 'remove',
+  mapping: Record<string, unknown> = {},
+  site: Record<string, unknown> = {}
+): Promise<string> {
   const dir = temp('so-sync-cli-');
   const s = await ProjectSession.create(dir, createStarterState('business', 'Crew', false));
   const r = await s.apply(
     {
       operations: [
-        { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: true }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } },
+        {
+          type: 'collection.create',
+          collectionId: 'team',
+          name: 'Team',
+          kind: 'structured',
+          pages: { detail: true, archive: true },
+          route: '/team/',
+          fields: { role: { type: 'string', label: 'Role', default: '' } }
+        },
         {
           type: 'source.upsert',
           sourceId: 'crew',
@@ -87,7 +131,14 @@ async function project(origin: string, removal?: 'remove', mapping: Record<strin
           adapter: 'rest',
           collectionId: 'team',
           config: { url: `${origin}/v1/people`, itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } },
-          mapping: { externalId: 'id', title: 'name', publishedAt: 'joined', featuredImageUrl: 'photo', values: { role: 'role' }, ...mapping },
+          mapping: {
+            externalId: 'id',
+            title: 'name',
+            publishedAt: 'joined',
+            featuredImageUrl: 'photo',
+            values: { role: 'role' },
+            ...mapping
+          },
           ...(removal ? { removal } : {})
         },
         ...(Object.keys(site).length ? [{ type: 'site.update', ...site }] : [])
@@ -102,12 +153,18 @@ async function project(origin: string, removal?: 'remove', mapping: Record<strin
 
 /** The sync worker, run in this process, with every picture the same small PNG. */
 async function inline() {
-  const png = await sharp({ create: { width: 6, height: 4, channels: 3, background: { r: 10, g: 120, b: 200 } } }).png().toBuffer();
+  const png = await sharp({ create: { width: 6, height: 4, channels: 3, background: { r: 10, g: 120, b: 200 } } })
+    .png()
+    .toBuffer();
   const fetched: string[] = [];
   const spawn = (): SyncHandle => {
     const e = new EventEmitter();
     return {
-      postMessage: (m: SyncRequest) => void runSync(m, { adapters: ADAPTERS, fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array(png), mime: 'image/png' }) }).then((reply: SyncReply) => e.emit('message', reply)),
+      postMessage: (m: SyncRequest) =>
+        void runSync(m, {
+          adapters: ADAPTERS,
+          fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array(png), mime: 'image/png' })
+        }).then((reply: SyncReply) => e.emit('message', reply)),
       on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
       kill: () => true
     } as unknown as SyncHandle;
@@ -127,20 +184,31 @@ const now = () => new Date('2026-11-26T09:00:00Z');
 describe('syncing a project without the app', () => {
   it('writes the entries, their collection and their pictures, then nothing more while the source is unchanged', async () => {
     // Two addresses, the same picture: the library takes it once.
-    let people = [person('1', 'Ana Ruiz', 'Architect', 'https://images.example.test/ana.png'), person('2', 'Ben Okafor', 'Engineer', 'https://cdn.example.test/ben.png')];
+    let people = [
+      person('1', 'Ana Ruiz', 'Architect', 'https://images.example.test/ana.png'),
+      person('2', 'Ben Okafor', 'Engineer', 'https://cdn.example.test/ben.png')
+    ];
     const server = await api(() => people);
     const dir = await project(server.origin);
     const generated = fileTimes(dir, 'src');
     const { runner, fetched } = await inline();
     const lines: string[] = [];
-    expect(await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) })).toEqual([{ sourceId: 'crew', created: 2, updated: 0, removed: 0, unpublished: 0, images: 1 }]);
+    expect(await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) })).toEqual([
+      { sourceId: 'crew', created: 2, updated: 0, removed: 0, unpublished: 0, images: 1 }
+    ]);
     expect(lines).toEqual(['Crew API: 2 added, 0 updated, 0 made drafts, 0 removed, 0 unchanged, 1 new pictures.']);
     expect(fetched.sort()).toEqual(['https://cdn.example.test/ben.png', 'https://images.example.test/ana.png']);
     // Read back as the app reads the project: attached, each entry saying where it came from, the picture in the library.
     const state = await readState(dir);
     expect(state.collections.team.settings.sourceId).toBe('crew');
     const ana = Object.values(state.collections.team.entries).find((e) => e.title === 'Ana Ruiz')!;
-    expect(ana).toMatchObject({ slug: 'ana-ruiz', publishedAt: '2026-03-04', draft: false, values: { role: 'Architect' }, source: { sourceId: 'crew', externalId: '1', syncedAt: now().toISOString() } });
+    expect(ana).toMatchObject({
+      slug: 'ana-ruiz',
+      publishedAt: '2026-03-04',
+      draft: false,
+      values: { role: 'Architect' },
+      source: { sourceId: 'crew', externalId: '1', syncedAt: now().toISOString() }
+    });
     const picture = state.assets.assets[ana.featuredImage!];
     expect(picture).toMatchObject({ kind: 'image', mime: 'image/png', width: 6, height: 4, copiesPending: true });
     expect(picture.file).toMatch(/^static\/assets\/ana-[0-9a-f]{8}\.png$/);
@@ -150,34 +218,75 @@ describe('syncing a project without the app', () => {
     expect(Object.values(state.assets.assets).filter((a) => a.mime === 'image/png' && a.hash === picture.hash)).toHaveLength(1);
     // No secret anywhere in the project, and the generated site written again for the entries it now has (#2125): their
     // pages added, nothing else of it touched.
-    for (const f of readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile())) expect(readFileSync(join(f.parentPath, f.name)).includes(SECRET), f.name).toBe(false);
+    for (const f of readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()))
+      expect(readFileSync(join(f.parentPath, f.name)).includes(SECRET), f.name).toBe(false);
     const regenerated = fileTimes(dir, 'src');
-    expect(regenerated.filter((f) => !generated.includes(f)).map((f) => f.split('@')[0].replace(/\\/g, '/'))).toEqual(expect.arrayContaining(['/src/routes/team/ana-ruiz/+page.svelte', '/src/routes/team/ben-okafor/+page.svelte']));
-    expect(generated.filter((f) => !regenerated.includes(f)).every((f) => regenerated.some((g) => g.split('@')[0] === f.split('@')[0]))).toBe(true);
+    expect(regenerated.filter((f) => !generated.includes(f)).map((f) => f.split('@')[0].replace(/\\/g, '/'))).toEqual(
+      expect.arrayContaining(['/src/routes/team/ana-ruiz/+page.svelte', '/src/routes/team/ben-okafor/+page.svelte'])
+    );
+    expect(
+      generated.filter((f) => !regenerated.includes(f)).every((f) => regenerated.some((g) => g.split('@')[0] === f.split('@')[0]))
+    ).toBe(true);
     expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
     // Unchanged: no file is written again.
     const synced = fileTimes(dir);
-    expect(await syncProject(dir, { env, runner, now: () => new Date('2026-11-27T09:00:00Z') })).toEqual([{ sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }]);
+    expect(await syncProject(dir, { env, runner, now: () => new Date('2026-11-27T09:00:00Z') })).toEqual([
+      { sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }
+    ]);
     expect(fileTimes(dir)).toEqual(synced);
     // A record gone and one renamed: the gone one is made a draft (the source's removal setting), the renamed one keeps its file name and ID.
     people = [person('2', 'Ben O.', 'Engineer', 'https://cdn.example.test/ben.png')];
-    expect(await syncProject(dir, { env, runner, now })).toEqual([{ sourceId: 'crew', created: 0, updated: 1, removed: 0, unpublished: 1, images: 0 }]);
+    expect(await syncProject(dir, { env, runner, now })).toEqual([
+      { sourceId: 'crew', created: 0, updated: 1, removed: 0, unpublished: 1, images: 0 }
+    ]);
     const after = await readState(dir);
-    expect(Object.values(after.collections.team.entries).map((e) => [e.title, e.draft]).sort()).toEqual([
+    expect(
+      Object.values(after.collections.team.entries)
+        .map((e) => [e.title, e.draft])
+        .sort()
+    ).toEqual([
       ['Ana Ruiz', true],
       ['Ben O.', false]
     ]);
   });
 
   it('reads a list field’s rows by its mapping, their pictures into the library, then nothing more while unchanged (#2942)', async () => {
-    const people = [{ id: '1', name: 'Ana Ruiz', joined: '2026-03-04', skills: [{ key: 's1', label: 'Drawing', icon: { url: 'https://cdn.example.test/pen.png' } }, { key: 's2', label: 'Models' }] }];
+    const people = [
+      {
+        id: '1',
+        name: 'Ana Ruiz',
+        joined: '2026-03-04',
+        skills: [
+          { key: 's1', label: 'Drawing', icon: { url: 'https://cdn.example.test/pen.png' } },
+          { key: 's2', label: 'Models' }
+        ]
+      }
+    ];
     const server = await api(() => people);
     const dir = temp('so-sync-cli-list-');
     const s = await ProjectSession.create(dir, createStarterState('business', 'Crew', false));
     const r = await s.apply(
       {
         operations: [
-          { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: true }, route: '/team/', fields: { skills: { type: 'list', label: 'Skills', itemLabel: 'Skill', fields: { label: { type: 'string', label: 'Label', default: '' }, icon: { type: 'image', label: 'Icon', default: { assetId: null, alt: '' } } } } } },
+          {
+            type: 'collection.create',
+            collectionId: 'team',
+            name: 'Team',
+            kind: 'structured',
+            pages: { detail: true, archive: true },
+            route: '/team/',
+            fields: {
+              skills: {
+                type: 'list',
+                label: 'Skills',
+                itemLabel: 'Skill',
+                fields: {
+                  label: { type: 'string', label: 'Label', default: '' },
+                  icon: { type: 'image', label: 'Icon', default: { assetId: null, alt: '' } }
+                }
+              }
+            }
+          },
           {
             type: 'source.upsert',
             sourceId: 'crew',
@@ -185,7 +294,12 @@ describe('syncing a project without the app', () => {
             adapter: 'rest',
             collectionId: 'team',
             config: { url: `${server.origin}/v1/people`, itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } },
-            mapping: { externalId: 'id', title: 'name', publishedAt: 'joined', values: { skills: { path: 'skills', rowId: 'key', fields: { label: 'label', icon: 'icon' } } } }
+            mapping: {
+              externalId: 'id',
+              title: 'name',
+              publishedAt: 'joined',
+              values: { skills: { path: 'skills', rowId: 'key', fields: { label: 'label', icon: 'icon' } } }
+            }
           }
         ] as EditOperation[]
       },
@@ -194,7 +308,9 @@ describe('syncing a project without the app', () => {
     expect(r.error?.message).toBeUndefined();
     await s.close();
     const { runner, fetched } = await inline();
-    expect(await syncProject(dir, { env, runner, now })).toEqual([{ sourceId: 'crew', created: 1, updated: 0, removed: 0, unpublished: 0, images: 1 }]);
+    expect(await syncProject(dir, { env, runner, now })).toEqual([
+      { sourceId: 'crew', created: 1, updated: 0, removed: 0, unpublished: 0, images: 1 }
+    ]);
     expect(fetched).toEqual(['https://cdn.example.test/pen.png']);
     const state = await readState(dir);
     const ana = Object.values(state.collections.team.entries)[0];
@@ -204,22 +320,30 @@ describe('syncing a project without the app', () => {
     expect(skills[1].icon.assetId).toBeNull();
     expect(existsSync(join(dir, state.assets.assets[skills[0].icon.assetId!].file))).toBe(true);
     const synced = fileTimes(dir);
-    expect(await syncProject(dir, { env, runner, now: () => new Date('2026-11-27T09:00:00Z') })).toEqual([{ sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }]);
+    expect(await syncProject(dir, { env, runner, now: () => new Date('2026-11-27T09:00:00Z') })).toEqual([
+      { sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }
+    ]);
     expect(fileTimes(dir)).toEqual(synced);
     expect(fetched).toEqual(['https://cdn.example.test/pen.png']);
     // The rows moved in the source: the same rows, by their keys, in the new order.
     people[0].skills.reverse();
-    expect(await syncProject(dir, { env, runner, now })).toEqual([{ sourceId: 'crew', created: 0, updated: 1, removed: 0, unpublished: 0, images: 0 }]);
+    expect(await syncProject(dir, { env, runner, now })).toEqual([
+      { sourceId: 'crew', created: 0, updated: 1, removed: 0, unpublished: 0, images: 0 }
+    ]);
     const moved = Object.values((await readState(dir)).collections.team.entries)[0].values.skills as Array<{ id: string }>;
     expect(moved.map((k) => k.id)).toEqual([skills[1].id, skills[0].id]);
   });
 
   it('says which records have links that kept only their words, on every sync until the source puts them right (#1426)', async () => {
     let href = '/work/';
-    const server = await api(() => [{ ...person('1', 'Ana Ruiz', 'Architect'), bio: `<p>See <a href="${href}">her work</a>.</p>` }, person('2', 'Ben Okafor', 'Engineer')]);
+    const server = await api(() => [
+      { ...person('1', 'Ana Ruiz', 'Architect'), bio: `<p>See <a href="${href}">her work</a>.</p>` },
+      person('2', 'Ben Okafor', 'Engineer')
+    ]);
     const dir = await project(server.origin, undefined, { body: 'bio', bodyFormat: 'html' });
     const { runner } = await inline();
-    const dropped = 'Crew API: A link keeps only its words, with no address an entry can keep (in “Ana Ruiz”). Change it at the source if it should go somewhere.';
+    const dropped =
+      'Crew API: A link keeps only its words, with no address an entry can keep (in “Ana Ruiz”). Change it at the source if it should go somewhere.';
     const lines: string[] = [];
     await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) });
     expect(lines).toEqual([dropped, 'Crew API: 2 added, 0 updated, 0 made drafts, 0 removed, 0 unchanged, 0 new pictures.']);
@@ -238,14 +362,20 @@ describe('syncing a project without the app', () => {
     const dir = await project(server.origin);
     const { runner } = await inline();
     const before = fileTimes(dir);
-    await expect(syncProject(dir, { env: {}, runner, now })).rejects.toThrow('Set CREW_TOKEN to the secret the project\'s sources sign in with, then sync again.');
+    await expect(syncProject(dir, { env: {}, runner, now })).rejects.toThrow(
+      "Set CREW_TOKEN to the secret the project's sources sign in with, then sync again."
+    );
     expect(server.seen).toEqual([]);
-    await expect(syncProject(dir, { env: { CREW_TOKEN: 'tok-wrong-0000' }, runner, now })).rejects.toThrow(/“Crew API” was not synced: the source refused its credentials/);
+    await expect(syncProject(dir, { env: { CREW_TOKEN: 'tok-wrong-0000' }, runner, now })).rejects.toThrow(
+      /“Crew API” was not synced: the source refused its credentials/
+    );
     expect(fileTimes(dir)).toEqual(before);
     expect(secretEnvName('contentful-token')).toBe('CONTENTFUL_TOKEN');
     const named = (n: string) => ({ config: { headers: { Authorization: `Bearer \${secret:${n}}` } } }) as never;
     expect(() => secretsFromEnv([named('crew-token')], { CREW_TOKEN: 'ab' })).toThrow('CREW_TOKEN is shorter than any secret can be.');
-    expect(() => secretsFromEnv([named('crew-token'), named('CREW_TOKEN')], { CREW_TOKEN: SECRET })).toThrow(/are both read from CREW_TOKEN/);
+    expect(() => secretsFromEnv([named('crew-token'), named('CREW_TOKEN')], { CREW_TOKEN: SECRET })).toThrow(
+      /are both read from CREW_TOKEN/
+    );
   });
 
   it('writes nothing, documents or pages, when a later source fails after an earlier one was read (#2125)', async () => {
@@ -255,8 +385,24 @@ describe('syncing a project without the app', () => {
     const r = await s.apply(
       {
         operations: [
-          { type: 'collection.create', collectionId: 'zoo', name: 'Zoo', kind: 'structured', pages: { detail: true, archive: true }, route: '/zoo/', fields: {} },
-          { type: 'source.upsert', sourceId: 'zoo', name: 'Zoo API', adapter: 'rest', collectionId: 'zoo', config: { url: 'http://127.0.0.1:1/v1/animals', itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } }, mapping: { externalId: 'id', title: 'name' } }
+          {
+            type: 'collection.create',
+            collectionId: 'zoo',
+            name: 'Zoo',
+            kind: 'structured',
+            pages: { detail: true, archive: true },
+            route: '/zoo/',
+            fields: {}
+          },
+          {
+            type: 'source.upsert',
+            sourceId: 'zoo',
+            name: 'Zoo API',
+            adapter: 'rest',
+            collectionId: 'zoo',
+            config: { url: 'http://127.0.0.1:1/v1/animals', itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } },
+            mapping: { externalId: 'id', title: 'name' }
+          }
         ] as EditOperation[]
       },
       { label: 'Connect' }
@@ -292,18 +438,28 @@ describe('syncing a project without the app', () => {
     const scratch = temp('so-sync-plan-');
     cpSync(dir, scratch, { recursive: true });
     await syncProject(scratch, { env, runner, now });
-    const entries = readdirSync(join(scratch, 'siteorigin/collections/team/entries')).map((f) => `siteorigin/collections/team/entries/${f}`);
-    const writes = [...entries, 'siteorigin/collections/team/collection.json'].map((rel) => ({ rel, data: readFileSync(join(scratch, rel), 'utf8') }));
+    const entries = readdirSync(join(scratch, 'siteorigin/collections/team/entries')).map(
+      (f) => `siteorigin/collections/team/entries/${f}`
+    );
+    const writes = [...entries, 'siteorigin/collections/team/collection.json'].map((rel) => ({
+      rel,
+      data: readFileSync(join(scratch, rel), 'utf8')
+    }));
     const pending = join(dir, PENDING_DIR);
     mkdirSync(pending, { recursive: true });
     writes.forEach((w, i) => i > 0 && writeFileSync(join(pending, String(i)), w.data));
-    writeFileSync(join(pending, 'plan.json'), JSON.stringify(writes.map((w, i) => ({ rel: w.rel, staged: String(i), sha: createHash('sha256').update(w.data).digest('hex') }))));
+    writeFileSync(
+      join(pending, 'plan.json'),
+      JSON.stringify(writes.map((w, i) => ({ rel: w.rel, staged: String(i), sha: createHash('sha256').update(w.data).digest('hex') })))
+    );
     mkdirSync(join(dir, 'siteorigin/collections/team/entries'), { recursive: true });
     writeFileSync(join(dir, writes[0].rel), writes[0].data);
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/collections/team/collection.json'), 'utf8')).sourceId).toBeUndefined();
     // The next sync puts the rest in place first, so the collection is the source's again and nothing is refused.
     const lines: string[] = [];
-    expect(await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) })).toEqual([{ sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }]);
+    expect(await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) })).toEqual([
+      { sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }
+    ]);
     expect(lines[0]).toBe('Finished the files of a sync that was cut short.');
     expect((await readState(dir)).collections.team.settings.sourceId).toBe('crew');
     expect(await finishPending(dir)).toBe(false);
@@ -318,7 +474,9 @@ describe('syncing a project without the app', () => {
     const files = () => readdirSync(join(dir, 'siteorigin/collections/team/entries')).sort();
     expect(files()).toHaveLength(2);
     people = [person('2', 'Ben Okafor', 'Engineer')];
-    expect(await syncProject(dir, { env, runner, now })).toEqual([{ sourceId: 'crew', created: 0, updated: 0, removed: 1, unpublished: 0, images: 0 }]);
+    expect(await syncProject(dir, { env, runner, now })).toEqual([
+      { sourceId: 'crew', created: 0, updated: 0, removed: 1, unpublished: 0, images: 0 }
+    ]);
     expect(files()).toHaveLength(1);
     expect(Object.values((await readState(dir)).collections.team.entries).map((e) => e.title)).toEqual(['Ben Okafor']);
   });
@@ -332,8 +490,23 @@ describe('syncing a project without the app', () => {
     const r = await s.apply(
       {
         operations: [
-          { type: 'collection.create', collectionId: 'guests', name: 'Guests', kind: 'structured', pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role', default: '' } } },
-          { type: 'source.upsert', sourceId: 'guests', name: 'Guests API', adapter: 'rest', collectionId: 'guests', config: { url: `${server.origin}/v1/guests`, itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } }, mapping: { externalId: 'id', title: 'name', featuredImageUrl: 'photo', values: { role: 'role' } } }
+          {
+            type: 'collection.create',
+            collectionId: 'guests',
+            name: 'Guests',
+            kind: 'structured',
+            pages: { detail: false, archive: false },
+            fields: { role: { type: 'string', label: 'Role', default: '' } }
+          },
+          {
+            type: 'source.upsert',
+            sourceId: 'guests',
+            name: 'Guests API',
+            adapter: 'rest',
+            collectionId: 'guests',
+            config: { url: `${server.origin}/v1/guests`, itemsPath: 'data', headers: { Authorization: 'Bearer ${secret:crew-token}' } },
+            mapping: { externalId: 'id', title: 'name', featuredImageUrl: 'photo', values: { role: 'role' } }
+          }
         ] as EditOperation[]
       },
       { label: 'Guests' }
@@ -354,7 +527,9 @@ describe('syncing a project without the app', () => {
   it('never brings in a picture whose compressed text holds the secret it was sent', async () => {
     const server = await api(() => [person('1', 'Ana Ruiz', 'Architect', 'https://images.example.test/ana.png')]);
     const dir = await project(server.origin);
-    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: { r: 1, g: 2, b: 3 } } }).png().toBuffer();
+    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: { r: 1, g: 2, b: 3 } } })
+      .png()
+      .toBuffer();
     // A zTXt chunk (keyword, NUL, method 0, deflated text) just before IEND.
     const body = Buffer.concat([Buffer.from('Comment\0\0', 'latin1'), deflateSync(Buffer.from(`token=${SECRET}`))]);
     const type = Buffer.from('zTXt', 'latin1');
@@ -365,7 +540,10 @@ describe('syncing a project without the app', () => {
     const spawn = (): SyncHandle => {
       const e = new EventEmitter();
       return {
-        postMessage: (m: SyncRequest) => void runSync(m, { adapters: ADAPTERS, fetchImage: async () => ({ bytes: new Uint8Array(marked), mime: 'image/png' }) }).then((reply: SyncReply) => e.emit('message', reply)),
+        postMessage: (m: SyncRequest) =>
+          void runSync(m, { adapters: ADAPTERS, fetchImage: async () => ({ bytes: new Uint8Array(marked), mime: 'image/png' }) }).then(
+            (reply: SyncReply) => e.emit('message', reply)
+          ),
         on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
         kill: () => true
       } as unknown as SyncHandle;
@@ -384,7 +562,10 @@ describe('syncing a project without the app', () => {
     // A step that would take a required document away, or move a file from outside the staging folder.
     writeFileSync(join(pending, 'plan.json'), JSON.stringify([{ rel: 'siteorigin/site.json', staged: null }]));
     await expect(finishPending(dir)).rejects.toThrow(/are damaged/);
-    writeFileSync(join(pending, 'plan.json'), JSON.stringify([{ rel: 'siteorigin/site.json', staged: '../../../elsewhere', sha: 'a'.repeat(64) }]));
+    writeFileSync(
+      join(pending, 'plan.json'),
+      JSON.stringify([{ rel: 'siteorigin/site.json', staged: '../../../elsewhere', sha: 'a'.repeat(64) }])
+    );
     await expect(finishPending(dir)).rejects.toThrow(/are damaged/);
     // Neither staged nor in place: the sync is not called finished.
     writeFileSync(join(pending, 'plan.json'), JSON.stringify([{ rel: 'siteorigin/assets.json', staged: '0', sha: 'b'.repeat(64) }]));
@@ -392,10 +573,13 @@ describe('syncing a project without the app', () => {
     // In place, but not the file the plan names: not finished either, and nothing before it moved.
     writeFileSync(join(dir, 'siteorigin/assets.json'), '{"other":true}');
     writeFileSync(join(pending, '0'), '{"staged":true}');
-    writeFileSync(join(pending, 'plan.json'), JSON.stringify([
-      { rel: 'siteorigin/site.json', staged: '0', sha: createHash('sha256').update('{"staged":true}').digest('hex') },
-      { rel: 'siteorigin/assets.json', staged: '1', sha: 'c'.repeat(64) }
-    ]));
+    writeFileSync(
+      join(pending, 'plan.json'),
+      JSON.stringify([
+        { rel: 'siteorigin/site.json', staged: '0', sha: createHash('sha256').update('{"staged":true}').digest('hex') },
+        { rel: 'siteorigin/assets.json', staged: '1', sha: 'c'.repeat(64) }
+      ])
+    );
     await expect(finishPending(dir)).rejects.toThrow(/damaged/);
     // A staged copy that is not the file the plan names, or a place that is a folder: refused before anything moves.
     writeFileSync(join(pending, '1'), '{"assets":"other"}');
@@ -410,13 +594,22 @@ describe('syncing a project without the app', () => {
   it('refuses to write outside the documents and the library', async () => {
     const dir = temp('so-sync-paths-');
     await expect(commitWrites(dir, [{ rel: 'package.json', data: '{}' }])).rejects.toThrow('A sync never writes package.json.');
-    await expect(commitWrites(dir, [{ rel: 'siteorigin/collections/team/entries/../../../../x.json', data: '{}' }])).rejects.toThrow(/never writes/);
-    await expect(commitWrites(dir, [{ rel: 'siteorigin/site.json', data: null }])).rejects.toThrow('A sync never takes away siteorigin/site.json.');
+    await expect(commitWrites(dir, [{ rel: 'siteorigin/collections/team/entries/../../../../x.json', data: '{}' }])).rejects.toThrow(
+      /never writes/
+    );
+    await expect(commitWrites(dir, [{ rel: 'siteorigin/site.json', data: null }])).rejects.toThrow(
+      'A sync never takes away siteorigin/site.json.'
+    );
     // The website's generated files, by plain paths only, and never the library's pictures as one of them (#2125).
     await expect(commitWrites(dir, [{ rel: 'src/routes/../../package.json', data: '{}' }])).rejects.toThrow(/never writes/);
-    await expect(commitWrites(dir, [{ rel: 'static/assets/ana-01234567.png', data: null }])).rejects.toThrow('A sync never takes away static/assets/ana-01234567.png.');
+    await expect(commitWrites(dir, [{ rel: 'static/assets/ana-01234567.png', data: null }])).rejects.toThrow(
+      'A sync never takes away static/assets/ana-01234567.png.'
+    );
     await expect(commitWrites(dir, [{ rel: 'src/routes\\x.svelte', data: '' }])).rejects.toThrow(/never writes/);
-    await commitWrites(dir, [{ rel: 'src/routes/team/ana/+page.svelte', data: '<h1>Ana</h1>' }, { rel: 'siteorigin/generated-manifest.json', data: '{}' }]);
+    await commitWrites(dir, [
+      { rel: 'src/routes/team/ana/+page.svelte', data: '<h1>Ana</h1>' },
+      { rel: 'siteorigin/generated-manifest.json', data: '{}' }
+    ]);
     expect(readFileSync(join(dir, 'src/routes/team/ana/+page.svelte'), 'utf8')).toBe('<h1>Ana</h1>');
     // Taken away with its route's folder, as far as the folders it leaves empty.
     await commitWrites(dir, [{ rel: 'src/routes/team/ana/+page.svelte', data: null }]);
@@ -425,7 +618,9 @@ describe('syncing a project without the app', () => {
     const outside = temp('so-sync-outside-');
     mkdirSync(join(dir, 'siteorigin/collections/team'), { recursive: true });
     symlinkSync(outside, join(dir, 'siteorigin/collections/team/entries'));
-    await expect(commitWrites(dir, [{ rel: 'siteorigin/collections/team/entries/en_x.json', data: '{}' }])).rejects.toThrow(/link that leads out of the project/);
+    await expect(commitWrites(dir, [{ rel: 'siteorigin/collections/team/entries/en_x.json', data: '{}' }])).rejects.toThrow(
+      /link that leads out of the project/
+    );
     expect(readdirSync(outside)).toEqual([]);
     // Nor a file that is itself a link.
     writeFileSync(join(outside, 'site.json'), 'theirs');
@@ -452,13 +647,23 @@ describe('an exported project with sources', () => {
   /** Every generated file the published site has, against what the folder holds and its manifest lists. */
   function expectPublished(dest: string, state: ProjectState) {
     const want = generateProject(publishedState(state), { instrument: false });
-    const manifest = JSON.parse(readFileSync(join(dest, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> };
+    const manifest = JSON.parse(readFileSync(join(dest, 'siteorigin/generated-manifest.json'), 'utf8')) as {
+      files: Record<string, string>;
+    };
     for (const [rel, text] of want) {
       expect(readFileSync(join(dest, rel), 'utf8'), rel).toBe(text);
       expect(manifest.files[rel], rel).toBe(createHash('sha256').update(text).digest('hex'));
     }
     // Nothing listed that the site no longer makes, beyond the theme's font copies.
-    expect(Object.keys(manifest.files).filter((rel) => !want.has(rel) && !rel.startsWith('src/lib/siteorigin/fonts/') && !rel.startsWith('static/icons/') && !/^static\/[^/]+\.(?:png|ico)$/.test(rel))).toEqual([]);
+    expect(
+      Object.keys(manifest.files).filter(
+        (rel) =>
+          !want.has(rel) &&
+          !rel.startsWith('src/lib/siteorigin/fonts/') &&
+          !rel.startsWith('static/icons/') &&
+          !/^static\/[^/]+\.(?:png|ico)$/.test(rel)
+      )
+    ).toEqual([]);
   }
 
   it('writes the pages, archives, sitemap and agent files of the synced entries, as the app would (#2125)', async () => {
@@ -523,7 +728,9 @@ describe('an exported project with sources', () => {
     const lines: string[] = [];
     await syncProject(dest, { env, runner, now, log: (l) => lines.push(l) });
     expect(readFileSync(join(dest, 'static/llms.txt'), 'utf8')).toBe('# Mine\n');
-    expect(lines).toContain('static/llms.txt is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.');
+    expect(lines).toContain(
+      'static/llms.txt is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.'
+    );
     expect(existsSync(join(dest, 'src/routes/team/ana-ruiz/+page.svelte'))).toBe(true);
     expect(JSON.parse(readFileSync(manifestPath, 'utf8')).files['static/llms.txt']).toBeUndefined();
   });
@@ -536,7 +743,9 @@ describe('an exported project with sources', () => {
     writeFileSync(join(dest, 'static/team/ana-ruiz'), 'mine');
     const { runner } = await inline();
     const before = fileTimes(dest);
-    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow('static/team/ana-ruiz/index.html.md cannot be written (a file is where one of its folders goes), so nothing was synced.');
+    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow(
+      'static/team/ana-ruiz/index.html.md cannot be written (a file is where one of its folders goes), so nothing was synced.'
+    );
     expect(fileTimes(dest)).toEqual(before);
     expect(existsSync(join(dest, PENDING_DIR))).toBe(false);
   });
@@ -549,7 +758,9 @@ describe('an exported project with sources', () => {
     writeFileSync(sitePath, JSON.stringify({ ...JSON.parse(readFileSync(sitePath, 'utf8')), themeId: 'acme' }));
     const { runner } = await inline();
     const before = fileTimes(dest);
-    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow(/does not carry the project's theme \(acme\), so nothing was synced/);
+    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow(
+      /does not carry the project's theme \(acme\), so nothing was synced/
+    );
     expect(fileTimes(dest)).toEqual(before);
   });
 
@@ -582,13 +793,24 @@ describe('an exported project with sources', () => {
       await writeSyncScript(dest, {} as ProjectState, null);
       expect(readFileSync(join(dest, SYNC_THEME), 'utf8')).toBe('{"theme":{}}');
       expect(await readSyncTheme(dest)).toBeUndefined();
-      writeFileSync(join(dest, SYNC_THEME), JSON.stringify({ about: 'Generated by SiteOrigin Builder. Do not edit: exporting the project again writes it again.' }));
+      writeFileSync(
+        join(dest, SYNC_THEME),
+        JSON.stringify({ about: 'Generated by SiteOrigin Builder. Do not edit: exporting the project again writes it again.' })
+      );
       expect(await readSyncTheme(dest)).toBeUndefined();
       writeFileSync(join(dest, SYNC_THEME), '');
       expect(await readSyncTheme(dest)).toBeUndefined();
       // This app's, damaged.
-      writeFileSync(join(dest, SYNC_THEME), JSON.stringify({ note: 'Generated by SiteOrigin Builder. Do not edit: exporting the project again writes it again.', theme: { id: 'acme' } }));
-      await expect(readSyncTheme(dest)).rejects.toThrow('scripts/sync-theme.json is damaged, so nothing was synced. Export the project from SiteOrigin Builder again.');
+      writeFileSync(
+        join(dest, SYNC_THEME),
+        JSON.stringify({
+          note: 'Generated by SiteOrigin Builder. Do not edit: exporting the project again writes it again.',
+          theme: { id: 'acme' }
+        })
+      );
+      await expect(readSyncTheme(dest)).rejects.toThrow(
+        'scripts/sync-theme.json is damaged, so nothing was synced. Export the project from SiteOrigin Builder again.'
+      );
       // A development release of a theme of its own (#3781) is carried as an installed one is; one of Foundation is not.
       rmSync(join(dest, SYNC_THEME));
       registerPacks([...shipped, { ...acme, source: 'dev' as const }]);
@@ -653,7 +875,14 @@ describe('an exported project with sources', () => {
     mkdirSync(join(dir, 'src/routes'), { recursive: true });
     writeFileSync(join(dir, 'src/routes/x.svelte'), 'edited since');
     named.length = 0;
-    await commitWrites(dir, [{ rel: 'src/routes/x.svelte', data: 'new', was: hash('generated') }, { rel: 'src/routes/y.svelte', data: 'y', was: null }], (rel) => named.push(rel));
+    await commitWrites(
+      dir,
+      [
+        { rel: 'src/routes/x.svelte', data: 'new', was: hash('generated') },
+        { rel: 'src/routes/y.svelte', data: 'y', was: null }
+      ],
+      (rel) => named.push(rel)
+    );
     expect(readFileSync(join(dir, 'src/routes/x.svelte'), 'utf8')).toBe('edited since');
     expect(readFileSync(join(dir, 'src/routes/y.svelte'), 'utf8')).toBe('y');
     expect(named).toEqual(['src/routes/x.svelte']);
@@ -666,7 +895,13 @@ describe('an exported project with sources', () => {
     // One that landed and was then taken away before the plan was finished is left for the app; the rest lands.
     mkdirSync(join(dir, PENDING_DIR), { recursive: true });
     writeFileSync(join(dir, PENDING_DIR, '1'), 'z');
-    writeFileSync(join(dir, PENDING_DIR, 'plan.json'), JSON.stringify([{ rel: 'src/routes/gone.svelte', staged: '0', sha: hash('g'), was: null }, { rel: 'src/routes/z.svelte', staged: '1', sha: hash('z'), was: null }]));
+    writeFileSync(
+      join(dir, PENDING_DIR, 'plan.json'),
+      JSON.stringify([
+        { rel: 'src/routes/gone.svelte', staged: '0', sha: hash('g'), was: null },
+        { rel: 'src/routes/z.svelte', staged: '1', sha: hash('z'), was: null }
+      ])
+    );
     named.length = 0;
     expect(await finishPending(dir, (rel) => named.push(rel))).toBe(true);
     expect(named).toEqual(['src/routes/gone.svelte']);
@@ -700,13 +935,16 @@ describe('an exported project with sources', () => {
     expect(cli.length).toBeLessThan(6_000_000);
   });
 
-  it('takes the shipped releases in the app\'s order, and refuses a release folder that holds another pack', () => {
+  it("takes the shipped releases in the app's order, and refuses a release folder that holds another pack", () => {
     const dir = temp('so-sync-packs-');
     cpSync(join(process.cwd(), 'resources', 'packs', 'foundation'), join(dir, 'foundation'), { recursive: true });
     expect(syncPacks(dir).map((p) => p.id)).toEqual(['foundation']);
     // Another pack whose name sorts first still follows Foundation, as the app ranks them: Foundation stays the default.
     mkdirSync(join(dir, 'aardvark'));
-    writeFileSync(join(dir, 'aardvark', 'pack.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, 'foundation', 'pack.json'), 'utf8')), id: 'aardvark' }));
+    writeFileSync(
+      join(dir, 'aardvark', 'pack.json'),
+      JSON.stringify({ ...JSON.parse(readFileSync(join(dir, 'foundation', 'pack.json'), 'utf8')), id: 'aardvark' })
+    );
     expect(syncPacks(dir).map((p) => p.id)).toEqual(['foundation', 'aardvark']);
     rmSync(join(dir, 'aardvark'), { recursive: true });
     mkdirSync(join(dir, 'aardvark'));
@@ -734,8 +972,11 @@ describe('an exported project with sources', () => {
     const generated = fileTimes(dest, 'src');
     const run = (vars: Record<string, string>) =>
       new Promise<{ code: number; out: string }>((done) =>
-        execFile(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', '--silent', 'sync'], { cwd: dest, env: { ...process.env, ...vars }, shell: process.platform === 'win32' }, (e, stdout, stderr) =>
-          done({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out: `${stdout}${stderr}` })
+        execFile(
+          process.platform === 'win32' ? 'npm.cmd' : 'npm',
+          ['run', '--silent', 'sync'],
+          { cwd: dest, env: { ...process.env, ...vars }, shell: process.platform === 'win32' },
+          (e, stdout, stderr) => done({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out: `${stdout}${stderr}` })
         )
       );
     const missing = await run({ CREW_TOKEN: '' });
@@ -745,7 +986,11 @@ describe('an exported project with sources', () => {
     expect(ok, ok.out).toMatchObject({ code: 0 });
     expect(ok.out).toContain('Crew API: 2 added');
     const state = await readState(dest);
-    expect(Object.values(state.collections.team.entries).map((e) => [e.title, e.values.role]).sort()).toEqual([
+    expect(
+      Object.values(state.collections.team.entries)
+        .map((e) => [e.title, e.values.role])
+        .sort()
+    ).toEqual([
       ['Ana Ruiz', 'Architect'],
       ['Ben Okafor', 'Engineer']
     ]);
@@ -767,7 +1012,9 @@ describe('an exported project with sources', () => {
     expect(await writeSyncScript(dest, none, null)).toBe(false);
     expect(existsSync(join(dest, SYNC_SCRIPT))).toBe(false);
     expect(JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8')).scripts.sync).toBeUndefined();
-    expect(readFileSync(join(dest, 'package.json'), 'utf8')).toBe(readFileSync(join(process.cwd(), 'templates/sveltekit-brochure/files/package.json'), 'utf8'));
+    expect(readFileSync(join(dest, 'package.json'), 'utf8')).toBe(
+      readFileSync(join(process.cwd(), 'templates/sveltekit-brochure/files/package.json'), 'utf8')
+    );
     mkdirSync(join(dest, 'scripts'));
     writeFileSync(join(dest, SYNC_SCRIPT), 'console.log("mine")\n');
     expect(await writeSyncScript(dest, withSources, '// Generated by SiteOrigin Builder. x\n')).toBe(false);

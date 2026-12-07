@@ -21,14 +21,37 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 const ORIGIN = 'https://studio.test';
 
 /** Two pictures of different shapes: a wide one and a tall one. */
-const asset = (id: string, width: number, height: number): AssetRecord => ({ id, name: id, file: `static/assets/${id}.svg`, mime: 'image/svg+xml', bytes: 10, width, height, hash: id, kind: 'image', createdAt: '2026-01-01' }) as AssetRecord;
+const asset = (id: string, width: number, height: number): AssetRecord =>
+  ({
+    id,
+    name: id,
+    file: `static/assets/${id}.svg`,
+    mime: 'image/svg+xml',
+    bytes: 10,
+    width,
+    height,
+    hash: id,
+    kind: 'image',
+    createdAt: '2026-01-01'
+  }) as AssetRecord;
 
 function blog(preset: ArchivePreset, language = 'en-GB'): ProjectState {
   const start = createStarterState('business', 'Riverside Studio', false);
   start.site.language = language;
   for (const a of [asset('a_wide', 1200, 600), asset('a_tall', 600, 900)]) start.assets.assets[a.id] = a;
   const posts = ['Alpha', 'Bravo', 'Charlie', 'Delta'].map(
-    (title, i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_${title.toLowerCase()}`, title, publishedAt: `2026-0${i + 1}-01`, draft: false, body: [`${title}.`], excerpt: `${title} in short.`, featuredImage: i % 2 ? 'a_tall' : 'a_wide' }) as EditOperation
+    (title, i) =>
+      ({
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: `en_${title.toLowerCase()}`,
+        title,
+        publishedAt: `2026-0${i + 1}-01`,
+        draft: false,
+        body: [`${title}.`],
+        excerpt: `${title} in short.`,
+        featuredImage: i % 2 ? 'a_tall' : 'a_wide'
+      }) as EditOperation
   );
   return run(start, { type: 'collection.create', collectionId: 'posts', archivePreset: preset } as EditOperation, ...posts);
 }
@@ -54,19 +77,30 @@ async function render(state: ProjectState): Promise<string> {
           return src.has(id) ? id : null;
         },
         load(id) {
-          if (id === '\0entry') return "import { render } from 'svelte/server'; import Page from '\0site/src/routes/blog/+page.svelte'; export const page = () => render(Page);";
+          if (id === '\0entry')
+            return "import { render } from 'svelte/server'; import Page from '\0site/src/routes/blog/+page.svelte'; export const page = () => render(Page);";
           if (id === '\0$app/paths') return 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;';
           const text = src.get(id);
           if (text === undefined) return null;
-          return { code: id.endsWith('.svelte') ? compile(text, { filename: id.slice(1), generate: 'server', css: 'injected' }).js.code : text, moduleType: 'js' };
+          return {
+            code: id.endsWith('.svelte') ? compile(text, { filename: id.slice(1), generate: 'server', css: 'injected' }).js.code : text,
+            moduleType: 'js'
+          };
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The index did not bundle');
-  const { page } = (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(chunk.code).toString('base64')}`)) as { page: () => { head: string; body: string } };
+  const { page } = (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(chunk.code).toString('base64')}`)) as {
+    page: () => { head: string; body: string };
+  };
   const { head, body } = page();
   return `<!doctype html><html><head><meta charset="utf-8">${head}<style>body{margin:0}img{max-width:100%}.so-container{padding-inline:16px}</style></head><body dir="${state.site.language.startsWith('ar') ? 'rtl' : 'ltr'}">${body}</body></html>`;
 }
@@ -90,7 +124,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the index layouts in a 
       const name = new URL(route.request().url()).pathname;
       const size = name.includes('a_tall') ? [600, 900] : [1200, 600];
       return name.endsWith('.svg')
-        ? route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${size[0]}" height="${size[1]}"/>` })
+        ? route.fulfill({
+            contentType: 'image/svg+xml',
+            body: `<svg xmlns="http://www.w3.org/2000/svg" width="${size[0]}" height="${size[1]}"/>`
+          })
         : route.fulfill({ contentType: 'text/html', body: html });
     });
   }, 60_000);
@@ -119,20 +156,24 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the index layouts in a 
     ['image-left', 'ar', ['left', 'left', 'left', 'left']],
     ['image-right', 'ar', ['right', 'right', 'right', 'right']],
     ['alternating', 'ar', ['right', 'left', 'right', 'left']]
-  ] as const)('puts the picture of %s (%s) beside the text on a wide screen, and on top on a phone', async (layout, language, expected) => {
-    await show({ layout }, 1200, language);
-    expect(await sides()).toEqual(expected);
-    for (const p of await posts()) expect(p.title.y).toBeLessThan(p.image.y + p.image.height);
-    // Still side by side on a tablet.
-    await page.setViewportSize({ width: 800, height: 900 });
-    expect(await sides()).toEqual(expected);
-    for (const p of await posts()) expect(p.title.y).toBeLessThan(p.image.y + p.image.height);
-    await page.setViewportSize({ width: 390, height: 800 });
-    for (const p of await posts()) {
-      expect(p.title.y).toBeGreaterThan(p.image.y + p.image.height);
-      expect(p.image.width).toBeGreaterThan(p.card.width - 2);
-    }
-  }, 60_000);
+  ] as const)(
+    'puts the picture of %s (%s) beside the text on a wide screen, and on top on a phone',
+    async (layout, language, expected) => {
+      await show({ layout }, 1200, language);
+      expect(await sides()).toEqual(expected);
+      for (const p of await posts()) expect(p.title.y).toBeLessThan(p.image.y + p.image.height);
+      // Still side by side on a tablet.
+      await page.setViewportSize({ width: 800, height: 900 });
+      expect(await sides()).toEqual(expected);
+      for (const p of await posts()) expect(p.title.y).toBeLessThan(p.image.y + p.image.height);
+      await page.setViewportSize({ width: 390, height: 800 });
+      for (const p of await posts()) {
+        expect(p.title.y).toBeGreaterThan(p.image.y + p.image.height);
+        expect(p.image.width).toBeGreaterThan(p.card.width - 2);
+      }
+    },
+    60_000
+  );
 
   it('lays Grid in the columns chosen, every picture one shape', async () => {
     await show({ layout: 'grid', columns: 4, imageShape: '1/1' }, 1400);

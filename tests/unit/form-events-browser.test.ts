@@ -33,12 +33,15 @@ const ALL = {
 };
 
 function site(integrations: Partial<Record<IntegrationId, Record<string, string>>>, privacyConsent = false): ProjectState {
-  return applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', integrations, ...(privacyConsent ? { privacyConsent: true } : {}) }]).state;
+  return applyOperations(createStarterState('blank', 'Riverside Studio', false), [
+    { type: 'site.update', integrations, ...(privacyConsent ? { privacyConsent: true } : {}) }
+  ]).state;
 }
 
 /** The layout's banner markup, in English, as the consent test draws it. */
 const words = builtInVisitorText('en') as Record<string, string>;
-const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+const plain = (svelte: string) =>
+  svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
 const page = (head: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.calls = [];</script>\n${head}</head><body>\n${plain(CONSENT_BANNER)}\n<main id="main"><h1>Riverside</h1></main>\n${plain(CONSENT_SETTINGS)}</body></html>`;
 
@@ -101,13 +104,19 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head) }));
-    await context.route(/^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com)\//, async (route) => {
-      if (delay) await new Promise((done) => setTimeout(done, delay));
-      const body = SCRIPTS[route.request().url()];
-      await (body === undefined ? route.abort() : route.fulfill({ contentType: 'text/javascript', body }));
-    });
+    await context.route(
+      /^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com)\//,
+      async (route) => {
+        if (delay) await new Promise((done) => setTimeout(done, delay));
+        const body = SCRIPTS[route.request().url()];
+        await (body === undefined ? route.abort() : route.fulfill({ contentType: 'text/javascript', body }));
+      }
+    );
     // Anything the stand-ins do not answer (a report) never leaves.
-    await context.route(/^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com)/, (route) => route.abort());
+    await context.route(
+      /^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com)/,
+      (route) => route.abort()
+    );
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
 
@@ -206,7 +215,9 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     const head = publishedHead(site({ umami: ALL.umami }));
     await open(head);
     // Run again, as a second copy of the head would: still one listener.
-    await tab.evaluate(`(() => { const s = document.createElement('script'); s.textContent = ${JSON.stringify(formEventsScript(site({ umami: ALL.umami }).site).replace(/^<script>|<\/script>$/g, ''))}; document.head.append(s); })()`);
+    await tab.evaluate(
+      `(() => { const s = document.createElement('script'); s.textContent = ${JSON.stringify(formEventsScript(site({ umami: ALL.umami }).site).replace(/^<script>|<\/script>$/g, ''))}; document.head.append(s); })()`
+    );
     expect(await sent('contact')).toBe(1);
     expect(await calls()).toEqual([['umami', 'Form submitted', { form: 'contact' }]]);
   });

@@ -4,12 +4,40 @@
  * or preview ever carries.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnv, resolveConfig } from 'vite';
-import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, isPublicEnvName, LOCAL_ENV_FILE, readEnvNames, setDotenv } from '@shared/endpoint-env';
-import { changeEndpointVariable, publicEnvAlias, readEndpointEnvironment, readLocalEnvValue, readPublicEnvValues } from '../../src/main/project/endpoint-env';
+import {
+  dotenvNames,
+  ENV_DECLARATIONS,
+  ENV_DECLARATIONS_FILE,
+  ENV_NAMES_FILE,
+  envNameProblem,
+  envValueProblem,
+  isPublicEnvName,
+  LOCAL_ENV_FILE,
+  readEnvNames,
+  setDotenv
+} from '@shared/endpoint-env';
+import {
+  changeEndpointVariable,
+  publicEnvAlias,
+  readEndpointEnvironment,
+  readLocalEnvValue,
+  readPublicEnvValues
+} from '../../src/main/project/endpoint-env';
 import { copyProjectSource } from '../../src/main/export';
 import { snapshotPlace } from '../../src/main/project/snapshot-inventory';
 import { isPrivateFileName } from '../../src/main/project/private-files';
@@ -27,7 +55,21 @@ const open = async (w: () => Promise<void>) => (await w(), true);
 describe('a variable’s name and value', () => {
   it('is a name a shell and SvelteKit take, and not one the server or JavaScript keeps', () => {
     for (const n of ['SEARCH_API_KEY', '_private', 'key2', 'PUBLIC_MAP_KEY', 'PUBLIC_API_BASE']) expect(envNameProblem(n), n).toBeNull();
-    for (const n of ['2KEY', 'MY-KEY', 'MY KEY', '', 'PORT', 'origin', 'NODE_ENV', 'class', 'eval', 'arguments', '__proto__', 'x'.repeat(129)]) expect(envNameProblem(n), n).not.toBeNull();
+    for (const n of [
+      '2KEY',
+      'MY-KEY',
+      'MY KEY',
+      '',
+      'PORT',
+      'origin',
+      'NODE_ENV',
+      'class',
+      'eval',
+      'arguments',
+      '__proto__',
+      'x'.repeat(129)
+    ])
+      expect(envNameProblem(n), n).not.toBeNull();
     // Vite sends its own prefix's values to the browser with any module that reads import.meta.env.
     expect(envNameProblem('VITE_SERVICE_TOKEN')).toContain('VITE_');
     expect(envNameProblem('vite_token')).toContain('VITE_');
@@ -44,7 +86,19 @@ describe('a variable’s name and value', () => {
 
   it('is written to .env so Vite reads back exactly what was typed, leaving the file’s other lines as they were', () => {
     const dir = temp();
-    const values = ['plain', 'with space', 'sk_live$abc${HOME}', "it's", 'say "hi" $x', `it's "both"`, 'a#b', 'back\\slash', 'tab\there', '=leading', ''];
+    const values = [
+      'plain',
+      'with space',
+      'sk_live$abc${HOME}',
+      "it's",
+      'say "hi" $x',
+      `it's "both"`,
+      'a#b',
+      'back\\slash',
+      'tab\there',
+      '=leading',
+      ''
+    ];
     let text = '# keys for local testing\nOTHER=1\n\nexport KEPT="kept value"\n';
     values.forEach((v, i) => (text = setDotenv(text, `V${i}`, v)));
     writeFileSync(join(dir, '.env'), text);
@@ -57,7 +111,19 @@ describe('a variable’s name and value', () => {
 
   it('is read back for the main process as Vite reads it, to send to the host (#2522), and none for a name .env does not set', async () => {
     const dir = temp();
-    const values = ['plain', 'with space', 'sk_live$abc${HOME}', "it's", 'say "hi" $x', `it's "both"`, 'a#b', 'back\\slash', 'tab\there', '=leading', ''];
+    const values = [
+      'plain',
+      'with space',
+      'sk_live$abc${HOME}',
+      "it's",
+      'say "hi" $x',
+      `it's "both"`,
+      'a#b',
+      'back\\slash',
+      'tab\there',
+      '=leading',
+      ''
+    ];
     let text = '# keys\nexport KEPT="kept value"\n';
     values.forEach((v, i) => (text = setDotenv(text, `V${i}`, v)));
     writeFileSync(join(dir, '.env'), text);
@@ -97,8 +163,13 @@ describe('a variable’s name and value', () => {
     rmSync(join(dir, LOCAL_ENV_FILE), { recursive: true });
     // No .env: every public one is missing.
     expect(await readPublicEnvValues(dir, ['PUBLIC_A', 'CRM_KEY', 'PUBLIC_A'])).toEqual({ values: {}, missing: ['PUBLIC_A'] });
-    writeFileSync(join(dir, LOCAL_ENV_FILE), "CRM_KEY=sk_live\nPUBLIC_A=https://api.example.com/v1\nPUBLIC_COST='cost\\$10'\nPUBLIC_EMPTY=\nPUBLIC_REF=${CRM_KEY}\nPUBLIC_UNASKED=x\n");
-    expect(await readPublicEnvValues(dir, ['CRM_KEY', 'PUBLIC_A', 'PUBLIC_COST', 'PUBLIC_EMPTY', 'PUBLIC_REF', 'PUBLIC_GONE', 'public_a'])).toEqual({
+    writeFileSync(
+      join(dir, LOCAL_ENV_FILE),
+      "CRM_KEY=sk_live\nPUBLIC_A=https://api.example.com/v1\nPUBLIC_COST='cost\\$10'\nPUBLIC_EMPTY=\nPUBLIC_REF=${CRM_KEY}\nPUBLIC_UNASKED=x\n"
+    );
+    expect(
+      await readPublicEnvValues(dir, ['CRM_KEY', 'PUBLIC_A', 'PUBLIC_COST', 'PUBLIC_EMPTY', 'PUBLIC_REF', 'PUBLIC_GONE', 'public_a'])
+    ).toEqual({
       values: { PUBLIC_A: 'https://api.example.com/v1', PUBLIC_COST: 'cost$10', PUBLIC_EMPTY: '' },
       missing: ['PUBLIC_REF', 'PUBLIC_GONE']
     });
@@ -148,7 +219,11 @@ describe('the project’s environment', () => {
   it('declares a variable for SvelteKit and keeps its value in a private .env, saying only whether it has one', async () => {
     const dir = temp();
     const r = await changeEndpointVariable(dir, { name: 'SEARCH_KEY', declare: true, value: 'sk_live_123' }, open);
-    expect(r).toEqual({ ok: true, changed: true, environment: { variables: [{ name: 'SEARCH_KEY', local: true, declared: true }], declarations: 'managed' } });
+    expect(r).toEqual({
+      ok: true,
+      changed: true,
+      environment: { variables: [{ name: 'SEARCH_KEY', local: true, declared: true }], declarations: 'managed' }
+    });
     expect(JSON.stringify(r)).not.toContain('sk_live_123');
     expect(JSON.parse(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8'))).toEqual(['SEARCH_KEY']);
     expect(readFileSync(join(dir, ENV_DECLARATIONS_FILE), 'utf8')).toBe(ENV_DECLARATIONS);
@@ -159,7 +234,16 @@ describe('the project’s environment', () => {
     // A second variable, declared with no value here, and a value cleared.
     await changeEndpointVariable(dir, { name: 'MAIL_TOKEN', declare: true }, open);
     const cleared = await changeEndpointVariable(dir, { name: 'SEARCH_KEY', value: null }, open);
-    expect(cleared).toMatchObject({ ok: true, changed: true, environment: { variables: [{ name: 'SEARCH_KEY', local: false, declared: true }, { name: 'MAIL_TOKEN', local: false, declared: true }] } });
+    expect(cleared).toMatchObject({
+      ok: true,
+      changed: true,
+      environment: {
+        variables: [
+          { name: 'SEARCH_KEY', local: false, declared: true },
+          { name: 'MAIL_TOKEN', local: false, declared: true }
+        ]
+      }
+    });
     expect(existsSync(join(dir, LOCAL_ENV_FILE))).toBe(false);
     expect(await changeEndpointVariable(dir, { name: 'MAIL_TOKEN', declare: true }, open)).toMatchObject({ ok: true, changed: false });
   });
@@ -168,7 +252,16 @@ describe('the project’s environment', () => {
     const dir = temp();
     await changeEndpointVariable(dir, { name: 'CRM_KEY', declare: true }, open);
     const r = await changeEndpointVariable(dir, { name: 'PUBLIC_MAP_KEY', declare: true, value: 'pk_123' }, open);
-    expect(r).toMatchObject({ ok: true, changed: true, environment: { variables: [{ name: 'CRM_KEY', declared: true, local: false }, { name: 'PUBLIC_MAP_KEY', declared: true, local: true }] } });
+    expect(r).toMatchObject({
+      ok: true,
+      changed: true,
+      environment: {
+        variables: [
+          { name: 'CRM_KEY', declared: true, local: false },
+          { name: 'PUBLIC_MAP_KEY', declared: true, local: true }
+        ]
+      }
+    });
     expect(readEnvNames(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8'))).toEqual(['CRM_KEY', 'PUBLIC_MAP_KEY']);
     // The src/env.js written, run as SvelteKit runs it, with its two imports given.
     const text = readFileSync(join(dir, ENV_DECLARATIONS_FILE), 'utf8');
@@ -219,15 +312,22 @@ describe('the project’s environment', () => {
       const dir = temp();
       mkdirSync(join(dir, own, '..'), { recursive: true });
       writeFileSync(join(dir, own), 'export const variables = {};\n');
-      expect(await changeEndpointVariable(dir, { name: 'TOKEN', declare: true }, open)).toMatchObject({ ok: true, environment: { declarations: 'own' } });
+      expect(await changeEndpointVariable(dir, { name: 'TOKEN', declare: true }, open)).toMatchObject({
+        ok: true,
+        environment: { declarations: 'own' }
+      });
       expect(existsSync(join(dir, ENV_DECLARATIONS_FILE)), own).toBe(false);
     }
   });
 
   it('keeps .env within what it can read back', async () => {
     const dir = temp();
-    for (let i = 0; i < 127; i++) expect((await changeEndpointVariable(dir, { name: `K${i}`, value: 'v'.repeat(8192) }, open)).ok, `K${i}`).toBe(true);
-    expect(await changeEndpointVariable(dir, { name: 'ONE_MORE', value: 'v'.repeat(8192) }, open)).toMatchObject({ ok: false, message: expect.stringContaining('larger than') });
+    for (let i = 0; i < 127; i++)
+      expect((await changeEndpointVariable(dir, { name: `K${i}`, value: 'v'.repeat(8192) }, open)).ok, `K${i}`).toBe(true);
+    expect(await changeEndpointVariable(dir, { name: 'ONE_MORE', value: 'v'.repeat(8192) }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('larger than')
+    });
     // A .env grown past what it can read refuses a removal whole too.
     const big = temp();
     await changeEndpointVariable(big, { name: 'KEEP', declare: true }, open);
@@ -235,7 +335,9 @@ describe('the project’s environment', () => {
     expect(await changeEndpointVariable(big, { name: 'KEEP', declare: false, value: null }, open)).toMatchObject({ ok: false });
     expect(JSON.parse(readFileSync(join(big, ENV_NAMES_FILE), 'utf8'))).toEqual(['KEEP']);
     // Refused whole: not declared either.
-    expect(await changeEndpointVariable(dir, { name: 'ONE_MORE', declare: true, value: 'v'.repeat(8192) }, open)).toMatchObject({ ok: false });
+    expect(await changeEndpointVariable(dir, { name: 'ONE_MORE', declare: true, value: 'v'.repeat(8192) }, open)).toMatchObject({
+      ok: false
+    });
     expect(existsSync(join(dir, ENV_NAMES_FILE))).toBe(false);
     expect((await readEndpointEnvironment(dir)).variables.length).toBe(127);
   });
@@ -249,7 +351,10 @@ describe('the project’s environment', () => {
     const elsewhere = temp();
     writeFileSync(join(elsewhere, 'secrets'), 'X=1\n');
     symlinkSync(join(elsewhere, 'secrets'), join(dir, LOCAL_ENV_FILE));
-    expect(await changeEndpointVariable(dir, { name: 'OK', value: 'v' }, open)).toMatchObject({ ok: false, message: expect.stringContaining('.env') });
+    expect(await changeEndpointVariable(dir, { name: 'OK', value: 'v' }, open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('.env')
+    });
     expect(readFileSync(join(elsewhere, 'secrets'), 'utf8')).toBe('X=1\n');
   });
 
@@ -258,14 +363,39 @@ describe('the project’s environment', () => {
     const config = await resolveConfig({ configFile: false, root: dir, logLevel: 'silent', server: { fs: previewFsPolicy(dir) } }, 'serve');
     const deny = (config as unknown as { fsDenyGlob: (p: string) => boolean }).fsDenyGlob;
     // Nor a server's build for a host (#2523), whose server code has the values built in.
-    for (const f of ['.env', '.env.development.local', '.env.a1b2c3.tmp', '.svelte-kit/generated/dev/env/config.js', '.svelte-kit/generated/dev/env/private/server.js', 'kit-cache/generated/dev/env/config.js', '.svelte-kit/generated/build/env/config.js', '.vercel/output/functions/x.func/index.js', '.netlify/v1/server/index.js', '.svelte-kit/cloudflare/worker/server/index.js', '.wrangler/deploy/config.json'])
+    for (const f of [
+      '.env',
+      '.env.development.local',
+      '.env.a1b2c3.tmp',
+      '.svelte-kit/generated/dev/env/config.js',
+      '.svelte-kit/generated/dev/env/private/server.js',
+      'kit-cache/generated/dev/env/config.js',
+      '.svelte-kit/generated/build/env/config.js',
+      '.vercel/output/functions/x.func/index.js',
+      '.netlify/v1/server/index.js',
+      '.svelte-kit/cloudflare/worker/server/index.js',
+      '.wrangler/deploy/config.json'
+    ])
       expect(deny(`${dir}/${f}`), f).toBe(true);
-    for (const f of ['.svelte-kit/generated/dev/env/public/client.js', 'src/env.js', 'src/env-names.json', 'src/routes/api/search/+server.ts']) expect(deny(`${dir}/${f}`), f).toBe(false);
+    for (const f of [
+      '.svelte-kit/generated/dev/env/public/client.js',
+      'src/env.js',
+      'src/env-names.json',
+      'src/routes/api/search/+server.ts'
+    ])
+      expect(deny(`${dir}/${f}`), f).toBe(false);
   });
 
   it('leaves SvelteKit’s generated environment out of a copy of the project, wherever its output folder is', async () => {
     const dir = temp();
-    for (const f of ['kit-cache/generated/dev/env/config.js', 'kit-cache/generated/dev/env/private/server.js', 'kit-cache/generated/dev/env/service-worker.js', 'kit-cache/generated/client/app.js', 'src/routes/+page.svelte', 'src/lib/generated/build/env/schema.js']) {
+    for (const f of [
+      'kit-cache/generated/dev/env/config.js',
+      'kit-cache/generated/dev/env/private/server.js',
+      'kit-cache/generated/dev/env/service-worker.js',
+      'kit-cache/generated/client/app.js',
+      'src/routes/+page.svelte',
+      'src/lib/generated/build/env/schema.js'
+    ]) {
       mkdirSync(join(dir, f, '..'), { recursive: true });
       writeFileSync(join(dir, f), 'x');
     }
@@ -302,8 +432,16 @@ describe('the project’s environment', () => {
 
   it('is not watched by the dev server at the project’s top, which the editor restarts for itself', () => {
     const ignored = unwatched('/work/site', 'darwin');
-    for (const p of ['/work/site/.env', '/work/site/.env.local', '/work/site/.env.development.local', '/work/site/.env.a1b2.tmp']) expect(ignored(p), p).toBe(true);
-    for (const p of ['/work/site/src/.env', '/work/site/src/env.js', '/work/site/src/env-names.json', '/work/site/.envrc-notes/x', '/work/site/environment.js']) expect(ignored(p), p).toBe(false);
+    for (const p of ['/work/site/.env', '/work/site/.env.local', '/work/site/.env.development.local', '/work/site/.env.a1b2.tmp'])
+      expect(ignored(p), p).toBe(true);
+    for (const p of [
+      '/work/site/src/.env',
+      '/work/site/src/env.js',
+      '/work/site/src/env-names.json',
+      '/work/site/.envrc-notes/x',
+      '/work/site/environment.js'
+    ])
+      expect(ignored(p), p).toBe(false);
     expect(unwatched('C:\\Users\\Ana\\site', 'win32')('C:/Users/Ana/site/.ENV')).toBe(true);
   });
 
@@ -338,7 +476,8 @@ describe('the project’s environment', () => {
       const label = JSON.stringify(files);
       expect(await publicEnvAlias(dir, 'CMS_TOKEN'), label).toBe(alias);
       // As the preview itself reads them: wherever the value reaches a public variable, one is found.
-      if (Object.values(loadEnv('development', dir, ['VITE_', 'PUBLIC_'])).some((v) => v.includes(MARK))) expect(alias, label).not.toBeNull();
+      if (Object.values(loadEnv('development', dir, ['VITE_', 'PUBLIC_'])).some((v) => v.includes(MARK)))
+        expect(alias, label).not.toBeNull();
     }
     // A long chain written backwards is followed once, not scanned again for each link.
     const long = temp();

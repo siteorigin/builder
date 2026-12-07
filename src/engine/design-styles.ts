@@ -11,13 +11,24 @@ import { axesOf, selectedVariantStyles } from '@shared/variants';
 export function naturalDisplay(node: GraphNode | undefined): string {
   // A picture entering is its frame, which lays the picture out as a flex box (see SoImage).
   if (node?.kind === 'image' && isImageAppearPreset(node.appear)) return 'flex';
-  return node?.kind === 'image' || node?.kind === 'icon' ? 'block' : node?.kind === 'link' ? (node.appearance === 'link' || node.appearance === 'plain' ? 'inline' : 'inline-flex') : 'revert';
+  return node?.kind === 'image' || node?.kind === 'icon'
+    ? 'block'
+    : node?.kind === 'link'
+      ? node.appearance === 'link' || node.appearance === 'plain'
+        ? 'inline'
+        : 'inline-flex'
+      : 'revert';
 }
 /** Whether a design, or a placement in it, sets a background image anywhere. */
 export function designHasMedia(def: ComponentDefinition): boolean {
   const tree = def.tree;
   if (!tree) return false;
-  return Object.values(tree.nodes).some((n) => hasBackgroundImage(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some((o) => hasBackgroundImage(o)))) || axesOf(def).some(([, a]) => Object.values(a.options).some((o) => Object.values(o.styles ?? {}).some((st) => hasBackgroundImage(st))));
+  return (
+    Object.values(tree.nodes).some(
+      (n) => hasBackgroundImage(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some((o) => hasBackgroundImage(o)))
+    ) ||
+    axesOf(def).some(([, a]) => Object.values(a.options).some((o) => Object.values(o.styles ?? {}).some((st) => hasBackgroundImage(st))))
+  );
 }
 /**
  * An item's own rule is stronger than the part's design and shared rules, so a display it sets (its layout) would
@@ -26,7 +37,9 @@ export function designHasMedia(def: ComponentDefinition): boolean {
  */
 export function keepWeakerHides(def: ComponentDefinition, inst: InstanceNode, partId: string, own: ResponsiveStyles): ResponsiveStyles {
   const nodeId = def.parts[partId].nodeId;
-  const layers = [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(Boolean) as ResponsiveStyles[];
+  const layers = [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(
+    Boolean
+  ) as ResponsiveStyles[];
   // What the weaker rules end on in a range, in cascade order: a hide, or a display that shows the part. Hides are
   // read folded, as the stylesheet writes them (see resolveVisibility); an explicit show writes a display of its own
   // (see unhider), and so does a layout. Within one rule visibility has the last word.
@@ -43,8 +56,19 @@ export function keepWeakerHides(def: ComponentDefinition, inst: InstanceNode, pa
   };
   // An item that sets no display of its own shows wherever the weaker rules show the part. Where they lay it out by the
   // container's width, a hide for a whole screen size would hide it where the rest are shown: it is left to them.
-  const writesDisplay = (rs: ResponsiveStyles | undefined) => Object.entries(rs ?? {}).some(([k, r]) => !parseStyleScopeKey(k)?.state && !!r && typeof r === 'object' && (r.layout !== undefined || r.hidden === false || customDisplay(r.customCss) !== undefined));
-  if (!writesDisplay(own) && layers.some((l) => CONTAINER_SCOPES.some((c) => l[c]?.layout !== undefined || customDisplay(l[c]?.customCss) !== undefined))) return own;
+  const writesDisplay = (rs: ResponsiveStyles | undefined) =>
+    Object.entries(rs ?? {}).some(
+      ([k, r]) =>
+        !parseStyleScopeKey(k)?.state &&
+        !!r &&
+        typeof r === 'object' &&
+        (r.layout !== undefined || r.hidden === false || customDisplay(r.customCss) !== undefined)
+    );
+  if (
+    !writesDisplay(own) &&
+    layers.some((l) => CONTAINER_SCOPES.some((c) => l[c]?.layout !== undefined || customDisplay(l[c]?.customCss) !== undefined))
+  )
+    return own;
   let out = own;
   for (const range of ['phone', 'tablet', 'desktop'] as const) {
     if (!hiddenAt(range) || own.base?.hidden !== undefined || own[range]?.hidden !== undefined) continue;

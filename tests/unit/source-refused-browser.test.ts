@@ -25,7 +25,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'source', definitionId: window.__id }, settings: { ai: {} }, providers: [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: window.__diagnostics } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(SourceModal, { definitionId: window.__id })));",
   // The file put right: the refusal goes, as the next snapshot brings it; or the refusal changes.
-  "window.__settle = (diagnostics = []) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics } })));"
+  'window.__settle = (diagnostics = []) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics } })));'
 ].join('\n');
 
 /**
@@ -53,10 +53,26 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'source-refused', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'source-refused',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the source editor did not bundle');
@@ -69,7 +85,9 @@ describe.skipIf(!browserInstalled)('the source editor of a component whose outsi
   let page: Page;
   let errors: string[];
   const source = '<p>Hello</p>\n';
-  const { state } = applyOperations(createStarterState('blank', 'Test Studio', false), [{ type: 'component.createCode', name: 'Greeting', source }]);
+  const { state } = applyOperations(createStarterState('blank', 'Test Studio', false), [
+    { type: 'component.createCode', name: 'Greeting', source }
+  ]);
   const def = Object.values(state.components).find((d) => d.name === 'Greeting')!;
   const path = def.sourcePath!;
   const message = `The edited code for "Greeting" has problems, so it was not loaded (${path}, line 3): Unexpected token`;
@@ -93,8 +111,12 @@ describe.skipIf(!browserInstalled)('the source editor of a component whose outsi
     page.on('pageerror', (e) => errors.push(e.message));
     const globals = `window.__project = ${json(state)}; window.__id = ${json(def.id)}; window.__diagnostics = ${json(diagnostics)}; window.__source = ${json({ source, hash: sourceHash(source), path, editable: true })};`;
     await page.route(`${SITE}/**`, (route) => {
-      if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}${globals}</script><script src="/app.js"></script>` });
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}${globals}</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
     await page.locator('.cm-content').waitFor();
@@ -106,7 +128,9 @@ describe.skipIf(!browserInstalled)('the source editor of a component whose outsi
     await notice.waitFor();
     expect(await notice.textContent()).toContain(message);
     expect(await notice.textContent()).toContain('This is the last version that loaded.');
-    expect(await page.locator('.code-foot-note').textContent()).toBe('Showing the last version that loaded. Saving waits until the file on disk is fixed.');
+    expect(await page.locator('.code-foot-note').textContent()).toBe(
+      'Showing the last version that loaded. Saving waits until the file on disk is fixed.'
+    );
     await notice.getByRole('button', { name: 'Show file' }).click();
     expect(await page.evaluate('window.__revealed')).toEqual([`/projects/site/${path}`]);
     // An edit made here waits too: it is based on the version that loaded, and saving it would write over the file.
@@ -127,11 +151,17 @@ describe.skipIf(!browserInstalled)('the source editor of a component whose outsi
   });
 
   it('says a fixed file waits on the others refused with it', async () => {
-    const held = { ...refusal, severity: 'warning', message: `The edited code for "Greeting" (${path}) has not loaded yet: it waits, because other edited code has problems.` };
+    const held = {
+      ...refusal,
+      severity: 'warning',
+      message: `The edited code for "Greeting" (${path}) has not loaded yet: it waits, because other edited code has problems.`
+    };
     await open([held]);
     const notice = page.getByRole('alert').filter({ hasText: 'The file on disk has an edit that is waiting to load.' });
     await notice.waitFor();
     expect(await notice.textContent()).toContain(held.message);
-    expect(await page.locator('.code-foot-note').textContent()).toBe('Showing the last version that loaded. Saving waits until the file on disk loads.');
+    expect(await page.locator('.code-foot-note').textContent()).toBe(
+      'Showing the last version that loaded. Saving waits until the file on disk loads.'
+    );
   });
 });

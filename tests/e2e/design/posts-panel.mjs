@@ -71,7 +71,11 @@ async function shot(state, check, themes = BOTH, { full = false, keepPointer = f
     if (hover) await hover.hover();
     else if (!keepPointer) await win.mouse.move(900, 880);
     await pause(150);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await panelClip() }) });
@@ -89,7 +93,10 @@ const apply = async (operations, label) => {
 
 // ---- Project: the business starter with a blog of fourteen posts ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -100,7 +107,13 @@ await pause(400);
 await shot('no-collection', '.post-writer [data-starter="posts"]', LIGHT, { full: true });
 
 const posts = [
-  ['Choosing paint for a north-facing room', '2026-10-02', false, 'Mere Tane', 'Cool light flattens warm whites; here is what we reach for instead.'],
+  [
+    'Choosing paint for a north-facing room',
+    '2026-10-02',
+    false,
+    'Mere Tane',
+    'Cool light flattens warm whites; here is what we reach for instead.'
+  ],
   ['We’re opening a Wellington studio', '2026-11-18', true, 'Sam Okafor', 'A second studio on Cuba Street, opening in the new year.'],
   ['Kōwhai Street apartment: before and after', '2026-09-14', false, 'Mere Tane', 'A 1970s two-bedroom opened up around its kitchen.'],
   ['Five fabrics that survive a family', '2026-08-30', false, 'Ana Lima', 'Performance linens, wool bouclé and the rest of our shortlist.'],
@@ -110,7 +123,13 @@ const posts = [
   ['Draft: winter colour forecast', '2026-11-20', true, 'Ana Lima', 'Ochre, plum and a very dark green.'],
   ['Harbourside café refit', '2026-02-07', false, 'Sam Okafor', 'Forty seats, one weekend, no closure.'],
   ['Small bathrooms, big tiles', '2026-01-19', false, 'Mere Tane', 'Why fewer grout lines make a room feel larger.'],
-  ['A guide to sustainable timber finishes for floors, decks and joinery', '2025-12-02', false, 'Ana Lima', 'Oils, waxes and water-based lacquers compared.'],
+  [
+    'A guide to sustainable timber finishes for floors, decks and joinery',
+    '2025-12-02',
+    false,
+    'Ana Lima',
+    'Oils, waxes and water-based lacquers compared.'
+  ],
   ['Our year in projects', '2025-11-28', false, 'Sam Okafor', 'Twenty-two homes, three cafés and one boat.'],
   ['Studio holiday hours', '2025-12-15', false, 'Mere Tane', 'Closed from the 23rd, back on the 6th.'],
   ['Choosing a kitchen benchtop', '2025-10-09', false, 'Ana Lima', 'Stone, timber, steel and composite, side by side.']
@@ -118,13 +137,28 @@ const posts = [
 await apply(
   [
     { type: 'collection.create', collectionId: 'posts' },
-    ...posts.map(([title, publishedAt, draft, author, excerpt], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post${String(i).padStart(2, '0')}`, title, publishedAt, draft, author, excerpt, body: [excerpt] }))
+    ...posts.map(([title, publishedAt, draft, author, excerpt], i) => ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: `en_post${String(i).padStart(2, '0')}`,
+      title,
+      publishedAt,
+      draft,
+      author,
+      excerpt,
+      body: [excerpt]
+    }))
   ],
   'Start the blog'
 );
 // Two categories, so the category filter sits beside the status filter.
 await apply(
-  ['Renovations', 'Studio news'].map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label })),
+  ['Renovations', 'Studio news'].map((label) => ({
+    type: 'collection.createTerm',
+    collectionId: 'posts',
+    taxonomyId: 'categories',
+    label
+  })),
   'Add categories'
 );
 await pause(800);
@@ -165,14 +199,22 @@ await shot('hover', '.posts-panel [data-post]', LIGHT, { hover: row('Five fabric
 // A row's context menu (right-click).
 await row('Lighting a hallway').click({ button: 'right' });
 await pause(300);
-if (await win.locator('.menu').isVisible().catch(() => false)) {
+if (
+  await win
+    .locator('.menu')
+    .isVisible()
+    .catch(() => false)
+) {
   await shot('row-menu', '.menu', BOTH, { keepPointer: true });
   await win.keyboard.press('Escape');
   await pause(200);
 } else skip('row-menu', 'right-click opens no menu');
 
 // The new-post form, with a typed title.
-await panel.getByRole('button', { name: /New post/ }).first().click();
+await panel
+  .getByRole('button', { name: /New post/ })
+  .first()
+  .click();
 await pause(300);
 await win.keyboard.type('Winter planting for courtyards');
 await pause(300);
@@ -274,6 +316,8 @@ await app.close();
 rmSync(WORK, { recursive: true, force: true });
 
 const count = readdirSync(OUT).filter((f) => f.endsWith('.png')).length;
-console.log(`posts panel capture: ${written.length} written, ${count} PNGs in ${OUT}${skipped.length ? `; skipped ${skipped.join(', ')}` : ''}`);
+console.log(
+  `posts panel capture: ${written.length} written, ${count} PNGs in ${OUT}${skipped.length ? `; skipped ${skipped.join(', ')}` : ''}`
+);
 if (errors.length) console.log('page errors:\n' + errors.join('\n'));
 if (count < written.length) throw new Error('fewer PNGs on disk than captures written');

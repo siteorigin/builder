@@ -68,7 +68,8 @@ export const TOKEN_TYPES: Array<[TokenGroup, string]> = [
 ];
 /** An entry of the Type list: a property type, or a token property of one group. */
 export type TypeChoice = PropType | `token:${TokenGroup}`;
-export const typeChoice = (schema: Record<string, unknown>): TypeChoice => (schema.type === 'token' ? `token:${schema.tokenGroup as TokenGroup}` : (schema.type as PropType));
+export const typeChoice = (schema: Record<string, unknown>): TypeChoice =>
+  schema.type === 'token' ? `token:${schema.tokenGroup as TokenGroup}` : (schema.type as PropType);
 /** A list item's fields are single values: no lists or tables inside one, but several choices can be. */
 const ITEM_TYPES: Array<[PropType, string]> = [...TYPES.filter(([t]) => t !== 'list' && t !== 'table'), ['choices', 'Multiple choice']];
 /** The most item fields a list can have. */
@@ -79,9 +80,14 @@ export const MAX_ITEM_FIELDS = 20;
  * type is offered for each group in `groups` (those the site has tokens of), and for the row's own group.
  */
 export function typeOptions(type: TypeChoice, inList: boolean, groups: ReadonlySet<TokenGroup> = new Set()): Array<[TypeChoice, string]> {
-  const tokens = TOKEN_TYPES.filter(([g]) => groups.has(g) || type === `token:${g}`).map(([g, label]): [TypeChoice, string] => [`token:${g}`, label]);
+  const tokens = TOKEN_TYPES.filter(([g]) => groups.has(g) || type === `token:${g}`).map(([g, label]): [TypeChoice, string] => [
+    `token:${g}`,
+    label
+  ]);
   const types: Array<[TypeChoice, string]> = [...(inList ? ITEM_TYPES : TYPES), ...tokens];
-  return types.some(([t]) => t === type) ? types : [[type, type === 'choices' ? 'Multiple choice' : type === 'shopify' ? 'Shopify product or collection' : type], ...types];
+  return types.some(([t]) => t === type)
+    ? types
+    : [[type, type === 'choices' ? 'Multiple choice' : type === 'shopify' ? 'Shopify product or collection' : type], ...types];
 }
 
 let rowSeq = 0;
@@ -90,7 +96,8 @@ export const rowKey = () => `r${++rowSeq}`;
 function toRow(name: string, raw: unknown, stored: boolean): SchemaRow {
   const schema = structuredClone(raw) as Record<string, unknown>;
   const row: SchemaRow = { key: rowKey(), name, ...(stored ? { orig: name } : {}), schema };
-  if (schema.type === 'list') row.fields = Object.entries((schema.fields ?? {}) as Record<string, unknown>).map(([k, f]) => toRow(k, f, stored));
+  if (schema.type === 'list')
+    row.fields = Object.entries((schema.fields ?? {}) as Record<string, unknown>).map(([k, f]) => toRow(k, f, stored));
   return row;
 }
 
@@ -159,7 +166,8 @@ function fieldProblems(row: SchemaRow, at: string): string[] {
   }
   const teaser = listSettings(row).pageTeaser as Record<string, string> | undefined;
   for (const what of ['link', 'title'])
-    if (teaser && !seen.has(teaser[what])) out.push(`${at}: its items show pages, using the field "${teaser[what]}" as the ${what}. Keep that field as it was, or revert.`);
+    if (teaser && !seen.has(teaser[what]))
+      out.push(`${at}: its items show pages, using the field "${teaser[what]}" as the ${what}. Keep that field as it was, or revert.`);
   return out;
 }
 
@@ -196,7 +204,11 @@ export function retype(row: SchemaRow, choice: TypeChoice, tokens: ReadonlyArray
     const first = tokens.find((t) => t.group === group);
     if (first) schema.default = { token: first.id };
   }
-  if (type === 'enum') schema.options = [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }];
+  if (type === 'enum')
+    schema.options = [
+      { value: 'one', label: 'One' },
+      { value: 'two', label: 'Two' }
+    ];
   // A new table starts from the engine's starter grid, which is sample content: shown checked, as it will be saved.
   if (type === 'table') schema.sampleDefault = true;
   const next: SchemaRow = { key: row.key, name: row.name, ...(row.orig !== undefined ? { orig: row.orig } : {}), schema };
@@ -215,8 +227,13 @@ type Items = Array<Record<string, unknown>>;
 
 /** Whether a default item's value still fits a field: a choice still offered, a number still in range. */
 function fits(field: Record<string, unknown>, v: unknown): boolean {
-  if (field.type === 'enum') return Array.isArray(field.options) && field.options.some((o: unknown) => (typeof o === 'string' ? o : (o as { value?: unknown })?.value) === v);
-  if (field.type === 'number' && typeof v === 'number') return !(typeof field.min === 'number' && v < field.min) && !(typeof field.max === 'number' && v > field.max);
+  if (field.type === 'enum')
+    return (
+      Array.isArray(field.options) &&
+      field.options.some((o: unknown) => (typeof o === 'string' ? o : (o as { value?: unknown })?.value) === v)
+    );
+  if (field.type === 'number' && typeof v === 'number')
+    return !(typeof field.min === 'number' && v < field.min) && !(typeof field.max === 'number' && v > field.max);
   return true;
 }
 
@@ -231,7 +248,16 @@ function listSettings(row: SchemaRow): Record<string, unknown> {
   const fields = row.fields ?? [];
   const now = (name: unknown) => {
     // A token field that takes another group is retyped: no stored token of the old group fits it.
-    const f = typeof name === 'string' ? fields.find((x) => x.orig === name && Object.hasOwn(stored, name) && stored[name].type === x.schema.type && stored[name].tokenGroup === x.schema.tokenGroup) : undefined;
+    const f =
+      typeof name === 'string'
+        ? fields.find(
+            (x) =>
+              x.orig === name &&
+              Object.hasOwn(stored, name) &&
+              stored[name].type === x.schema.type &&
+              stored[name].tokenGroup === x.schema.tokenGroup
+          )
+        : undefined;
     return f?.name.trim();
   };
   const out: Record<string, unknown> = {};
@@ -240,7 +266,8 @@ function listSettings(row: SchemaRow): Record<string, unknown> {
   if (row.schema.pageTeaser && typeof row.schema.pageTeaser === 'object') {
     const teaser: Record<string, unknown> = {};
     // The link and title must stay: one that is gone keeps its old name, for schemaProblems to explain.
-    for (const [k, v] of Object.entries(row.schema.pageTeaser as Record<string, unknown>)) teaser[k] = now(v) ?? (k === 'link' || k === 'title' ? v : undefined);
+    for (const [k, v] of Object.entries(row.schema.pageTeaser as Record<string, unknown>))
+      teaser[k] = now(v) ?? (k === 'link' || k === 'title' ? v : undefined);
     for (const k of Object.keys(teaser)) if (teaser[k] === undefined) delete teaser[k];
     out.pageTeaser = teaser;
   }
@@ -248,14 +275,21 @@ function listSettings(row: SchemaRow): Record<string, unknown> {
   if (!Array.isArray(items)) return out;
   // Fields that are all as stored, holding values that all still fit, keep the default items exactly as stored.
   const same = fields.length === Object.keys(stored).length && fields.every((f) => f.orig === f.name.trim() && now(f.orig) !== undefined);
-  if (same && (items as Items).every((item) => !!item && fields.every((f) => !Object.hasOwn(item, f.name.trim()) || fits(f.schema, item[f.name.trim()])))) out.default = items;
+  if (
+    same &&
+    (items as Items).every(
+      (item) => !!item && fields.every((f) => !Object.hasOwn(item, f.name.trim()) || fits(f.schema, item[f.name.trim()]))
+    )
+  )
+    out.default = items;
   else
     out.default = (items as Items).map((item) => {
       if (!item || typeof item !== 'object') return item;
       const next: Record<string, unknown> = Object.hasOwn(item, 'id') ? { id: item.id } : {};
       for (const f of fields) {
         const from = f.orig;
-        if (from !== undefined && now(from) !== undefined && Object.hasOwn(item, from) && fits(f.schema, item[from])) next[f.name.trim()] = item[from];
+        if (from !== undefined && now(from) !== undefined && Object.hasOwn(item, from) && fits(f.schema, item[from]))
+          next[f.name.trim()] = item[from];
       }
       return next;
     });
@@ -272,7 +306,10 @@ export function addItemField(row: SchemaRow): SchemaRow {
   const used = new Set(fields.map((f) => f.name.trim()));
   let n = fields.length + 1;
   while (used.has(`field${n}`)) n++;
-  return { ...row, fields: [...fields, { key: rowKey(), name: `field${n}`, schema: { type: 'string', label: `Field ${n}`, default: '' } }] };
+  return {
+    ...row,
+    fields: [...fields, { key: rowKey(), name: `field${n}`, schema: { type: 'string', label: `Field ${n}`, default: '' } }]
+  };
 }
 
 export function removeItemField(row: SchemaRow, index: number): SchemaRow {
@@ -293,7 +330,10 @@ export function renameNote(row: SchemaRow): string | null {
   return `Renamed from “${row.orig}”. Placements keep their content; update the source to read ${name}.`;
 }
 
-export const optionsText = (o: unknown) => (Array.isArray(o) ? o.map((x: { value: string; label: string }) => (x.label && x.label !== x.value ? `${x.value} | ${x.label}` : x.value)).join('\n') : '');
+export const optionsText = (o: unknown) =>
+  Array.isArray(o)
+    ? o.map((x: { value: string; label: string }) => (x.label && x.label !== x.value ? `${x.value} | ${x.label}` : x.value)).join('\n')
+    : '';
 export const parseOptions = (s: string) =>
   s
     .split('\n')
@@ -342,7 +382,8 @@ export function labelFromCodeName(name: string): string {
   return words[0].toUpperCase() + words.slice(1);
 }
 
-const isPrimitive = (v: unknown): v is string | number | boolean => typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean';
+const isPrimitive = (v: unknown): v is string | number | boolean =>
+  typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean';
 
 /**
  * Whether a property takes `value` as its default as it is: the same kind, a number in its range, and text within
@@ -350,7 +391,8 @@ const isPrimitive = (v: unknown): v is string | number | boolean => typeof v ===
  */
 function takesDefault(schema: Record<string, unknown>, value: string | number | boolean): boolean {
   if (schema.type !== typeof value) return false;
-  if (typeof value === 'number') return !(typeof schema.min === 'number' && value < schema.min) && !(typeof schema.max === 'number' && value > schema.max);
+  if (typeof value === 'number')
+    return !(typeof schema.min === 'number' && value < schema.min) && !(typeof schema.max === 'number' && value > schema.max);
   if (typeof value !== 'string') return true;
   const max = typeof schema.maxLength === 'number' ? schema.maxLength : DEFAULT_TEXT_MAX;
   return value.length <= max && !(schema.required && !value.trim()) && (!!schema.multiline || !/\n/.test(value));
@@ -372,7 +414,8 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
     const value = written?.value;
     const row = byName.get(name);
     if (row) {
-      if (isPrimitive(value) && row.schema.default !== value && takesDefault(row.schema, value)) out.defaults.push({ name, was: row.schema.default, value, ...(written?.at ? { at: written.at } : {}) });
+      if (isPrimitive(value) && row.schema.default !== value && takesDefault(row.schema, value))
+        out.defaults.push({ name, was: row.schema.default, value, ...(written?.at ? { at: written.at } : {}) });
       continue;
     }
     try {
@@ -381,7 +424,11 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
       out.invalid.push(name);
       continue;
     }
-    const schema: Record<string, unknown> = { type: isPrimitive(value) ? typeof value : 'string', label: labelFromCodeName(name), default: isPrimitive(value) ? value : '' };
+    const schema: Record<string, unknown> = {
+      type: isPrimitive(value) ? typeof value : 'string',
+      label: labelFromCodeName(name),
+      default: isPrimitive(value) ? value : ''
+    };
     if (typeof value === 'string' && /\n/.test(value)) schema.multiline = true;
     if ((written || computed) && !(isPrimitive(value) && takesDefault(schema, value))) out.manual.push(name);
     else out.add.push({ name, schema });
@@ -399,17 +446,24 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
  * its new one in the saved code. A default the property cannot take as it is stays for Declare from code to report.
  * `saved` is the stored schema the rows were made from. The same rows when nothing moves.
  */
-export function sourceDefaults(rows: SchemaRow[], saved: Record<string, unknown>, before: CodePropsTaken | null | undefined, after: CodePropsTaken | null | undefined): SchemaRow[] {
+export function sourceDefaults(
+  rows: SchemaRow[],
+  saved: Record<string, unknown>,
+  before: CodePropsTaken | null | undefined,
+  after: CodePropsTaken | null | undefined
+): SchemaRow[] {
   if (!before || !after) return rows;
   const names = rows.map((r) => r.name.trim());
   if (new Set(names).size !== names.length) return rows;
-  const literals = (taken: CodePropsTaken) => new Map(taken.props.flatMap((p) => (isPrimitive(p.default?.value) ? [[p.name, p.default!.value] as const] : [])));
+  const literals = (taken: CodePropsTaken) =>
+    new Map(taken.props.flatMap((p) => (isPrimitive(p.default?.value) ? [[p.name, p.default!.value] as const] : [])));
   const was = literals(before);
   const now = literals(after);
   const moved = new Map<string, string | number | boolean>();
   for (const row of rows) {
     const name = row.name.trim();
-    const stored = row.orig !== undefined && Object.hasOwn(saved, row.orig) ? (saved[row.orig] as { default?: unknown } | undefined) : undefined;
+    const stored =
+      row.orig !== undefined && Object.hasOwn(saved, row.orig) ? (saved[row.orig] as { default?: unknown } | undefined) : undefined;
     const old = row.orig === undefined ? undefined : was.get(row.orig);
     const value = now.get(name);
     if (!stored || old === undefined || value === undefined || old === value) continue;
@@ -421,13 +475,17 @@ export function sourceDefaults(rows: SchemaRow[], saved: Record<string, unknown>
 
 /** Whether a property takes a literal the code writes as its default: as Declare from code would, or one of its choices. */
 function takesLiteral(schema: Record<string, unknown>, value: string | number | boolean): boolean {
-  if (schema.type === 'enum') return Array.isArray(schema.options) && (schema.options as Array<{ value?: unknown }>).some((o) => o?.value === value);
+  if (schema.type === 'enum')
+    return Array.isArray(schema.options) && (schema.options as Array<{ value?: unknown }>).some((o) => o?.value === value);
   // A date takes a calendar date (YYYY-MM-DD) or nothing; other text would be refused, and the save with it.
   if (schema.format === 'date' && typeof value === 'string' && value !== '' && !isCalendarDate(value)) return false;
   return takesDefault(schema, value);
 }
 
-const isCalendarDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+const isCalendarDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+  new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
 /**
  * Declare from the code what `sync` found: the defaults it writes, then the properties it adds after those there
@@ -435,7 +493,9 @@ const isCalendarDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !
  */
 export function declareFromCode(rows: SchemaRow[], sync: CodePropsSync, drop: string[] = []): SchemaRow[] {
   const defaults = new Map(sync.defaults.map((d) => [d.name, d.value]));
-  const next = rows.filter((r) => !drop.includes(r.key)).map((r) => (defaults.has(r.name.trim()) ? { ...r, schema: { ...r.schema, default: defaults.get(r.name.trim()) } } : r));
+  const next = rows
+    .filter((r) => !drop.includes(r.key))
+    .map((r) => (defaults.has(r.name.trim()) ? { ...r, schema: { ...r.schema, default: defaults.get(r.name.trim()) } } : r));
   return [...next, ...sync.add.map((a): SchemaRow => ({ key: rowKey(), name: a.name, schema: structuredClone(a.schema) }))];
 }
 
@@ -445,14 +505,26 @@ export function declareFromCode(rows: SchemaRow[], sync: CodePropsSync, drop: st
  * and the property takes its own default (in its range, one of its choices), whether or not it could take the code's.
  * Nothing while two properties share a code name. `source` is the code the check read, which the offsets are in.
  */
-export function defaultsForCode(rows: SchemaRow[], taken: CodePropsTaken, source: string): Array<{ name: string; value: string | number | boolean; code: unknown; at: [number, number] }> {
+export function defaultsForCode(
+  rows: SchemaRow[],
+  taken: CodePropsTaken,
+  source: string
+): Array<{ name: string; value: string | number | boolean; code: unknown; at: [number, number] }> {
   const names = rows.map((r) => r.name.trim());
   if (new Set(names).size !== names.length) return [];
   const byName = new Map(rows.map((r) => [r.name.trim(), r]));
   return taken.props.flatMap(({ name, default: written }) => {
     const row = byName.get(name);
     const value = row?.schema.default;
-    if (!row || !written?.at || !isPrimitive(value) || !isPrimitive(written.value) || typeof value !== typeof written.value || value === written.value) return [];
+    if (
+      !row ||
+      !written?.at ||
+      !isPrimitive(value) ||
+      !isPrimitive(written.value) ||
+      typeof value !== typeof written.value ||
+      value === written.value
+    )
+      return [];
     const [start, end] = written.at;
     if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= source.length)) return [];
     // An icon's default is an icon's name, which the code is handed as text.
@@ -487,7 +559,8 @@ export function writeDefaultsToCode(source: string, defaults: ReturnType<typeof 
 function codeLiteral(value: string | number | boolean, written: string): string | null {
   if (typeof value === 'boolean') return written === 'true' || written === 'false' ? String(value) : null;
   // A number as written (`2`, `-2`, `- 2`), never one with a comment inside it to keep.
-  if (typeof value === 'number') return /^-?\s*(?:\d|\.\d)[\w.+-]*$/.test(written) && Number.isFinite(value) ? String(Object.is(value, -0) ? 0 : value) : null;
+  if (typeof value === 'number')
+    return /^-?\s*(?:\d|\.\d)[\w.+-]*$/.test(written) && Number.isFinite(value) ? String(Object.is(value, -0) ? 0 : value) : null;
   const quote = written[0];
   if (!['"', "'", '`'].includes(quote) || written[written.length - 1] !== quote || written.length < 2) return null;
   // Never a closing script tag inside the component's script.
@@ -527,7 +600,11 @@ export function unsavedDefaults(rows: SchemaRow[], saved: Record<string, unknown
  * saved that differ from the saved default and that the saved property takes as a value, as the preview checks them
  * (a number past a range widened in the same edit, or a choice added, waits for the save). Null when there are none.
  */
-export function previewDefaults(def: ComponentDefinition, state: ProjectState, defaults: Record<string, unknown> | undefined): Record<string, unknown> | null {
+export function previewDefaults(
+  def: ComponentDefinition,
+  state: ProjectState,
+  defaults: Record<string, unknown> | undefined
+): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(defaults ?? {})) {
     const saved = Object.hasOwn(def.properties, name) ? def.properties[name] : undefined;
@@ -551,5 +628,10 @@ export function removeProperties(rows: SchemaRow[], names: string[]): SchemaRow[
 /** Whether a row is one of a new component's starter properties as the dialog began with it, never edited. */
 export function starterUntouched(row: SchemaRow): boolean {
   const name = row.name.trim();
-  return !row.drafts && row.orig === undefined && Object.hasOwn(CODE_STARTER_PROPERTIES, name) && JSON.stringify(schemaOf(row)) === JSON.stringify(CODE_STARTER_PROPERTIES[name as keyof typeof CODE_STARTER_PROPERTIES]);
+  return (
+    !row.drafts &&
+    row.orig === undefined &&
+    Object.hasOwn(CODE_STARTER_PROPERTIES, name) &&
+    JSON.stringify(schemaOf(row)) === JSON.stringify(CODE_STARTER_PROPERTIES[name as keyof typeof CODE_STARTER_PROPERTIES])
+  );
 }

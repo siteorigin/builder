@@ -1,6 +1,33 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+  type PointerEvent
+} from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowRight, CircleAlert, Folder, FolderOpen, FolderX, Import, Moon, PanelsTopLeft, Pin, Plus, Search, Settings, Sun, Users, Wrench, X } from 'lucide-react';
+import {
+  ArrowRight,
+  CircleAlert,
+  Folder,
+  FolderOpen,
+  FolderX,
+  Import,
+  Moon,
+  PanelsTopLeft,
+  Pin,
+  Plus,
+  Search,
+  Settings,
+  Sun,
+  Users,
+  Wrench,
+  X
+} from 'lucide-react';
 import type { RecentProject, TrustRequest, WordPressStart } from '@shared/api';
 import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
 import { nearbyOffer } from './lib/nearby-project';
@@ -49,7 +76,15 @@ export function AppearanceToggle({ disabled = false }: { disabled?: boolean }) {
   };
   return (
     <Tooltip label={dark ? 'Switch to light' : 'Switch to dark'}>
-      <button type="button" className="icon-btn appearance-toggle no-drag" role="switch" aria-checked={dark} aria-label="Dark appearance" disabled={disabled} onClick={() => void toggle()}>
+      <button
+        type="button"
+        className="icon-btn appearance-toggle no-drag"
+        role="switch"
+        aria-checked={dark}
+        aria-label="Dark appearance"
+        disabled={disabled}
+        onClick={() => void toggle()}
+      >
         {dark ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
       </button>
     </Tooltip>
@@ -72,7 +107,11 @@ function timeAgo(iso: string): string {
   if (days === 1) return 'yesterday';
   if (days < 7) return `${days} days ago`;
   // The year only when it is not this one: a column of dates reads by day and month.
-  return then.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(then.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return then.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(then.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+  });
 }
 
 /** A time standing on its own, as in the rows' date column: "Yesterday", "Just now". */
@@ -183,7 +222,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // The recent project the pointer or keyboard focus has come to rest on, whose preview starts before it is opened (#1767).
   const intent = useRef<RecentPreviewIntent | null>(null);
   useEffect(() => {
-    const reading = new RecentPreviewIntent((dir) => void Promise.resolve().then(() => api.projects.warm(dir)).catch(() => undefined));
+    const reading = new RecentPreviewIntent(
+      (dir) =>
+        void Promise.resolve()
+          .then(() => api.projects.warm(dir))
+          .catch(() => undefined)
+    );
     intent.current = reading;
     // Another app brought forward with the pointer left on a card: Welcome is left, whatever the pointer says.
     const away = () => reading.leave();
@@ -221,7 +265,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // Welcome (App), which says so for screen readers. Welcome stays mounted under it, so a trust prompt or a failure
   // brings it back as it was, focus included.
   const openingRecent = recents?.find((r) => r.dir === opening);
-  const openingNote = covered ? '' : openingRecent ? `${openingRecent.missing ? 'Finding' : 'Opening'} ${openingRecent.name}…` : opening && opening !== WORDPRESS_CHOOSER ? 'Opening a project…' : '';
+  const openingNote = covered
+    ? ''
+    : openingRecent
+      ? `${openingRecent.missing ? 'Finding' : 'Opening'} ${openingRecent.name}…`
+      : opening && opening !== WORDPRESS_CHOOSER
+        ? 'Opening a project…'
+        : '';
   const refresh = (early: EarlyRecents | null = null) => {
     const read = ++reads.current;
     // Returned, so a change can say which reading shows it. The first, at launch, was asked for before Welcome mounted:
@@ -299,7 +349,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     if (moved === null || recents === null || shownRead.current < focusRead.current) return;
     focusAfterPin.current = null;
     // Its card is drawn anew in the other group: focus follows it there, unless the author has moved on meanwhile.
-    if (!document.activeElement || document.activeElement === document.body) cardOf(moved)?.parentElement?.querySelector<HTMLElement>('.pin')?.focus();
+    if (!document.activeElement || document.activeElement === document.body)
+      cardOf(moved)?.parentElement?.querySelector<HTMLElement>('.pin')?.focus();
   }, [recents]);
 
   const open = async (dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean }) => {
@@ -314,7 +365,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     intent.current?.opening();
     // The editor's code loads while the main process opens the project, so it is here when the project is.
     void loadEditor().catch(() => undefined);
-    returnFocus.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     setOpening(dir ?? opts?.replaces ?? (opts?.folder ? 'folder-dialog' : 'dialog'));
     // A recent project opened from its card goes straight to the editor's outline, in this same frame. An open that
     // starts with a chooser (Open project…, a folder, Find folder…) keeps Welcome until a project arrives.
@@ -334,7 +386,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // Nothing is opened before the themes are in, or at all when there are none (the page then says so).
       await whenThemesReady();
       // Restored from a saved version (#3837), it opens as this did, for the same missing entry if any.
-      const sayDamaged = damagedReply(undefined, (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces }));
+      const sayDamaged = damagedReply(
+        undefined,
+        (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces })
+      );
       const r = await api.projects.open(dir, opts);
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
@@ -342,7 +397,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       else if (!r.ok && r.wordpress) setCreating({ wordpress: r.wordpress });
       else if (!r.ok && r.damaged) sayDamaged(r.damaged);
       // A folder beside a project offers that project (#1433), still for the missing entry it was chosen for, if any.
-      else if (!r.ok && r.message) toast(r.message, 'error', nearbyOffer(r.nearby, (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces })));
+      else if (!r.ok && r.message)
+        toast(
+          r.message,
+          'error',
+          nearbyOffer(r.nearby, (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces }))
+        );
     } catch (e) {
       // Whatever went wrong, the author sees it and can choose another project straight away.
       toast(`Could not open the project: ${errorText(e)}`, 'error');
@@ -368,7 +428,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const shown = groups ? [...(latestProject ? [latestProject] : []), ...groups.pinned, ...groups.recent] : null;
   // A short list is set in a narrower column, in the upper third of the pane rather than along its top edge, and one
   // project narrower still. Decided on the first reading for the whole visit, so removing a project never moves the rest.
-  if (recents && recents.length > 0 && sparse.current === null) sparse.current = recents.length === 1 ? 'one' : recents.length <= 3 ? 'few' : 'many';
+  if (recents && recents.length > 0 && sparse.current === null)
+    sparse.current = recents.length === 1 ? 'one' : recents.length <= 3 ? 'few' : 'many';
   // Once shown, the filter stays for this visit while there are projects, so removing one can never take away the
   // field that has focus or leave a list filtered with no way to clear it.
   if (recents && recents.length > FILTER_FROM) filterSeen.current = true;
@@ -382,10 +443,22 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // With matches, it also says what Enter would do from the field, as the ↵ on the first result shows it.
   const first = filtering ? shown?.[0] : undefined;
   const firstTwin = !!first && (recents ?? []).some((x) => x !== first && x.name === first.name);
-  const enterNote = first ? ` Enter ${first.missing ? 'finds the folder of' : 'opens'} ${first.name}${firstTwin ? ` (${labels.get(first.dir) ?? first.dir})` : ''}.` : '';
-  const filterNote = filtering ? (shown?.length === 0 ? 'No projects match' : (shown?.length === 1 ? '1 project matches.' : `${shown?.length} projects match.`) + enterNote) : cleared && recents ? `Showing all ${countOf(recents.length)}` : '';
+  const enterNote = first
+    ? ` Enter ${first.missing ? 'finds the folder of' : 'opens'} ${first.name}${firstTwin ? ` (${labels.get(first.dir) ?? first.dir})` : ''}.`
+    : '';
+  const filterNote = filtering
+    ? shown?.length === 0
+      ? 'No projects match'
+      : (shown?.length === 1 ? '1 project matches.' : `${shown?.length} projects match.`) + enterNote
+    : cleared && recents
+      ? `Showing all ${countOf(recents.length)}`
+      : '';
   // A card filtered out or removed under a pointer that has not moved is left, as if the pointer had moved off it.
-  const warmable = shown?.filter((r) => !r.missing).map((r) => r.dir).join('\0') ?? '';
+  const warmable =
+    shown
+      ?.filter((r) => !r.missing)
+      .map((r) => r.dir)
+      .join('\0') ?? '';
   useEffect(() => {
     intent.current?.shown(new Set(warmable ? warmable.split('\0') : []));
   }, [warmable]);
@@ -404,7 +477,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     intent.current?.pointer(warmCard(e.target), e.clientX, e.clientY);
   };
   // Only focus the keyboard brought: a click's focus comes with the click itself.
-  const focusOn = (e: FocusEvent<HTMLElement>) => intent.current?.focus(e.target instanceof HTMLElement && e.target.matches(':focus-visible') ? warmCard(e.target) : null);
+  const focusOn = (e: FocusEvent<HTMLElement>) =>
+    intent.current?.focus(e.target instanceof HTMLElement && e.target.matches(':focus-visible') ? warmCard(e.target) : null);
   const focusOff = (e: FocusEvent<HTMLElement>) => {
     if (!warmCard(e.relatedTarget)) intent.current?.focus(null);
   };
@@ -456,7 +530,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     focusRead.current = Infinity;
     try {
       // A project removed meanwhile is not on the list to pin.
-      if (await api.projects.pinRecent(r.dir, pinned)) toast(pinned ? `${r.name} is pinned. It stays on this list however many other projects you open.` : `${r.name} is no longer pinned.`);
+      if (await api.projects.pinRecent(r.dir, pinned))
+        toast(
+          pinned ? `${r.name} is pinned. It stays on this list however many other projects you open.` : `${r.name} is no longer pinned.`
+        );
     } catch (e) {
       toast(`Could not ${pinned ? 'pin' : 'unpin'} ${r.name}: ${errorText(e)}`, 'error');
     } finally {
@@ -487,130 +564,169 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // The result Enter in the filter opens: the first one shown.
     const enterTarget = !!filtering && filterFocused && !opening && shown?.[0]?.dir === r.dir;
     return (
-      <li key={r.dir} className={`recent-item${r.missing ? ' missing' : ''}${isLatest ? ' latest' : ''}${icon ? ' has-icon' : ''}${enterTarget ? ' enter-target' : ''}`}>
+      <li
+        key={r.dir}
+        className={`recent-item${r.missing ? ' missing' : ''}${isLatest ? ' latest' : ''}${icon ? ' has-icon' : ''}${enterTarget ? ' enter-target' : ''}`}
+      >
         {/* A missing project's card finds it: the picker opens, and the same project found elsewhere takes over this entry (#217). */}
         <Tooltip label={r.name} state={r.description ? `${r.description} · ${r.dir}` : r.dir} side="top">
-        <button className="recent-card" data-dir={r.dir} data-warm={r.missing ? undefined : r.dir} disabled={!!opening} aria-busy={busy || undefined} aria-describedby={descId} onClick={() => void (r.missing ? open(undefined, { folder: true, replaces: r.dir }) : open(r.dir))}>
-          {isLatest ? (
-            // The newest project leads with its site: the first screen of its first page as it was last left. With no
-            // picture kept the place shows a plain page, and a folder that has gone shows as one. The place is kept the
-            // same size throughout, and stays empty while the picture is asked for, so nothing moves as it arrives.
-            <span
-              className={`recent-thumb recent-preview${shot ? ' shot' : ''}${tall ? ' tall' : ''}`}
-              style={tall ? ({ '--shot-aspect': aspect } as CSSProperties) : undefined}
-              aria-hidden="true"
-            >
-              {shot ? (
-                <img key={shot} src={shot} alt="" draggable={false} decoding="async" onError={() => setBrokenPicture(shot)} />
-              ) : busy ? null : r.missing ? (
-                <FolderX className="glyph" />
-              ) : picture.state === 'pending' ? null : (
-                <PanelsTopLeft className="glyph" />
-              )}
-              {busy && (
-                <span className="recent-preview-busy">
+          <button
+            className="recent-card"
+            data-dir={r.dir}
+            data-warm={r.missing ? undefined : r.dir}
+            disabled={!!opening}
+            aria-busy={busy || undefined}
+            aria-describedby={descId}
+            onClick={() => void (r.missing ? open(undefined, { folder: true, replaces: r.dir }) : open(r.dir))}
+          >
+            {isLatest ? (
+              // The newest project leads with its site: the first screen of its first page as it was last left. With no
+              // picture kept the place shows a plain page, and a folder that has gone shows as one. The place is kept the
+              // same size throughout, and stays empty while the picture is asked for, so nothing moves as it arrives.
+              <span
+                className={`recent-thumb recent-preview${shot ? ' shot' : ''}${tall ? ' tall' : ''}`}
+                style={tall ? ({ '--shot-aspect': aspect } as CSSProperties) : undefined}
+                aria-hidden="true"
+              >
+                {shot ? (
+                  <img key={shot} src={shot} alt="" draggable={false} decoding="async" onError={() => setBrokenPicture(shot)} />
+                ) : busy ? null : r.missing ? (
+                  <FolderX className="glyph" />
+                ) : picture.state === 'pending' ? null : (
+                  <PanelsTopLeft className="glyph" />
+                )}
+                {busy && (
+                  <span className="recent-preview-busy">
+                    <Spinner decorative />
+                  </span>
+                )}
+              </span>
+            ) : (
+              // The site's own icon, as its visitors' phones show it; its initials while it has none, or its folder is gone.
+              <span className="recent-thumb" aria-hidden="true">
+                {busy ? (
                   <Spinner decorative />
+                ) : icon ? (
+                  <img src={icon} alt="" draggable={false} onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))} />
+                ) : (
+                  initials(r.name)
+                )}
+              </span>
+            )}
+            <span className="recent-meta">
+              {/* The site's own icon beside its name, from the first frame, whether its picture comes or not. */}
+              {isLatest && icon ? (
+                <span className="recent-title">
+                  <img
+                    className="recent-favicon"
+                    src={icon}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))}
+                  />
+                  <strong>{r.name}</strong>
+                </span>
+              ) : (
+                <strong>{r.name}</strong>
+              )}
+              {/* The project brief's description (#518): the author's own words for what the project is, cut short to fit. */}
+              {r.description && (
+                <span className="desc" id={descId} aria-hidden="true">
+                  {r.description}
+                </span>
+              )}
+              {/* The path alone, without a folder glyph: `~/` or a volume already says it is a folder, and the name, brief and
+                path then share one left edge. */}
+              <span className="where">
+                {r.missing ? (
+                  // A missing project shows its own folder over up to two lines: that is the one to look for.
+                  <>
+                    <span className="path-full" aria-hidden="true">
+                      {pathBreaks(compactPath(where, twins, 64))}
+                    </span>
+                    <span className="sr-only">{r.dir}</span>
+                  </>
+                ) : (
+                  <>
+                    {/* Shortened at whole folders; past even that, clipped from the start, so the folder itself stays. */}
+                    <span className="ellipsis" style={{ direction: 'rtl', textAlign: 'left' }}>
+                      <bdi aria-hidden="true">{compactPath(where, twins, isLatest ? 84 : 78)}</bdi>
+                    </span>
+                    <span className="sr-only">{r.dir}</span>
+                  </>
+                )}
+              </span>
+              {/* The newest project says when it was last opened on a line of its own under its folder, missing or not: that is
+                why it leads, and a line of its own never moves with the length of the path. */}
+              {isLatest && (
+                <span className={`when${busy && !r.missing ? ' busy' : ''}`}>
+                  {busy && !r.missing ? 'Opening…' : `Last opened ${when}`}
+                </span>
+              )}
+              {r.missing && (
+                <span className="recent-status">
+                  {busy ? (
+                    <span className="busy">Finding folder…</span>
+                  ) : (
+                    <>
+                      <span className="label">
+                        <CircleAlert aria-hidden="true" /> Folder not found
+                      </span>
+                      {/* Beside the warning it answers, on the newest project's card as on every row. */}
+                      <span className="find">Find folder…</span>
+                    </>
+                  )}
                 </span>
               )}
             </span>
-          ) : (
-            // The site's own icon, as its visitors' phones show it; its initials while it has none, or its folder is gone.
-            <span className="recent-thumb" aria-hidden="true">
-              {busy ? <Spinner decorative /> : icon ? <img src={icon} alt="" draggable={false} onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))} /> : initials(r.name)}
-            </span>
-          )}
-          <span className="recent-meta">
-            {/* The site's own icon beside its name, from the first frame, whether its picture comes or not. */}
-            {isLatest && icon ? (
-              <span className="recent-title">
-                <img className="recent-favicon" src={icon} alt="" aria-hidden="true" draggable={false} onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))} />
-                <strong>{r.name}</strong>
-              </span>
-            ) : (
-              <strong>{r.name}</strong>
-            )}
-            {/* The project brief's description (#518): the author's own words for what the project is, cut short to fit. */}
-            {r.description && (
-              <span className="desc" id={descId} aria-hidden="true">
-                {r.description}
-              </span>
-            )}
-            {/* The path alone, without a folder glyph: `~/` or a volume already says it is a folder, and the name, brief and
-                path then share one left edge. */}
-            <span className="where">
-              {r.missing ? (
-                // A missing project shows its own folder over up to two lines: that is the one to look for.
-                <>
-                  <span className="path-full" aria-hidden="true">
-                    {pathBreaks(compactPath(where, twins, 64))}
-                  </span>
-                  <span className="sr-only">{r.dir}</span>
-                </>
-              ) : (
-                <>
-                  {/* Shortened at whole folders; past even that, clipped from the start, so the folder itself stays. */}
-                  <span className="ellipsis" style={{ direction: 'rtl', textAlign: 'left' }}>
-                    <bdi aria-hidden="true">{compactPath(where, twins, isLatest ? 84 : 78)}</bdi>
-                  </span>
-                  <span className="sr-only">{r.dir}</span>
-                </>
-              )}
-            </span>
-            {/* The newest project says when it was last opened on a line of its own under its folder, missing or not: that is
-                why it leads, and a line of its own never moves with the length of the path. */}
-            {isLatest && <span className={`when${busy && !r.missing ? ' busy' : ''}`}>{busy && !r.missing ? 'Opening…' : `Last opened ${when}`}</span>}
-            {r.missing && (
-              <span className="recent-status">
-                {busy ? (
-                  <span className="busy">Finding folder…</span>
+            {/* The rows' dates line up in a column of their own, so a list is read by name down one edge and by time down the other. */}
+            {!isLatest && (
+              <span className={`when${busy && !r.missing ? ' busy' : ''}`}>
+                {busy && !r.missing ? (
+                  'Opening…'
                 ) : (
                   <>
-                    <span className="label">
-                      <CircleAlert aria-hidden="true" /> Folder not found
-                    </span>
-                    {/* Beside the warning it answers, on the newest project's card as on every row. */}
-                    <span className="find">Find folder…</span>
+                    {enterTarget && (
+                      <kbd className="kbd recent-enter" aria-hidden="true">
+                        ↵
+                      </kbd>
+                    )}
+                    <span className="sr-only">Opened </span>
+                    {sentence(when)}
                   </>
                 )}
               </span>
             )}
-          </span>
-          {/* The rows' dates line up in a column of their own, so a list is read by name down one edge and by time down the other. */}
-          {!isLatest && (
-            <span className={`when${busy && !r.missing ? ' busy' : ''}`}>
-              {busy && !r.missing ? (
-                'Opening…'
-              ) : (
-                <>
-                  {enterTarget && (
-                    <kbd className="kbd recent-enter" aria-hidden="true">
-                      ↵
-                    </kbd>
-                  )}
-                  <span className="sr-only">Opened </span>
-                  {sentence(when)}
-                </>
-              )}
-            </span>
-          )}
-          {/* The whole card opens the project; under the pointer or focus its end shows a quiet arrow that says so, never a
+            {/* The whole card opens the project; under the pointer or focus its end shows a quiet arrow that says so, never a
               second button. A missing project's card finds its folder instead, which its Find folder… says beside the warning. */}
-          {isLatest && !busy && !r.missing && (
-            <span className="recent-go" aria-hidden="true">
-              <ArrowRight />
-            </span>
-          )}
-        </button>
+            {isLatest && !busy && !r.missing && (
+              <span className="recent-go" aria-hidden="true">
+                <ArrowRight />
+              </span>
+            )}
+          </button>
         </Tooltip>
         <span className="recent-tools">
           {/* Pinned, a project stays listed above the rest however many others are opened after it (#259). */}
           <Tooltip label={r.pinned ? 'Unpin' : 'Pin'}>
-            <button className="icon-btn pin" aria-label={twin ? `Pin ${r.name} (${where})` : `Pin ${r.name}`} aria-pressed={r.pinned === true} disabled={!!opening} onClick={() => void pinProject(r)}>
+            <button
+              className="icon-btn pin"
+              aria-label={twin ? `Pin ${r.name} (${where})` : `Pin ${r.name}`}
+              aria-pressed={r.pinned === true}
+              disabled={!!opening}
+              onClick={() => void pinProject(r)}
+            >
               <Pin />
             </button>
           </Tooltip>
           <Tooltip label="Remove from list" state={r.missing ? undefined : 'The folder is not deleted.'}>
-            <button className="icon-btn remove" aria-label={twin ? `Remove ${r.name} (${where}) from recent projects` : `Remove ${r.name} from recent projects`} disabled={!!opening} onClick={() => void removeProject(r)}>
+            <button
+              className="icon-btn remove"
+              aria-label={twin ? `Remove ${r.name} (${where}) from recent projects` : `Remove ${r.name} from recent projects`}
+              disabled={!!opening}
+              onClick={() => void removeProject(r)}
+            >
               <X />
             </button>
           </Tooltip>
@@ -626,7 +742,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const startFromWordPress = async () => {
     if (openingRef.current) return;
     openingRef.current = true;
-    returnFocus.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     setOpening(WORDPRESS_CHOOSER);
     let chosen: WordPressStart | null = null;
     try {
@@ -645,7 +762,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     const back = returnFocus.current;
     const wordpress = chosen;
     requestAnimationFrame(() => {
-      if (back?.isConnected && openDialogs.length === 0 && (document.activeElement === document.body || !document.activeElement)) back.focus();
+      if (back?.isConnected && openDialogs.length === 0 && (document.activeElement === document.body || !document.activeElement))
+        back.focus();
       if (wordpress) setCreating({ wordpress });
     });
   };
@@ -713,7 +831,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             </span>
           </button>
           {/* A new project from a WordPress site's export (#3698), opening on its import review. */}
-          <button className="action-card welcome-action secondary" disabled={!!opening} aria-busy={opening === WORDPRESS_CHOOSER || undefined} onClick={() => void startFromWordPress()}>
+          <button
+            className="action-card welcome-action secondary"
+            disabled={!!opening}
+            aria-busy={opening === WORDPRESS_CHOOSER || undefined}
+            onClick={() => void startFromWordPress()}
+          >
             <span className="ico">{opening === WORDPRESS_CHOOSER ? <Spinner decorative /> : <Import size={18} />}</span>
             <span className="grow">
               <strong>Start from a WordPress site…</strong>
@@ -721,7 +844,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             </span>
           </button>
           {/* One project opens at a time: a second open while one is on its way would not close the first. */}
-          <button className="action-card welcome-action secondary" disabled={!!opening} aria-busy={opening === 'dialog' || undefined} aria-keyshortcuts={keys.open.aria} onClick={() => void open()}>
+          <button
+            className="action-card welcome-action secondary"
+            disabled={!!opening}
+            aria-busy={opening === 'dialog' || undefined}
+            aria-keyshortcuts={keys.open.aria}
+            onClick={() => void open()}
+          >
             <span className="ico">{opening === 'dialog' ? <Spinner decorative /> : <FolderOpen size={18} />}</span>
             <span className="grow">
               <span className="title">
@@ -730,12 +859,19 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   {keys.open.label}
                 </kbd>
               </span>
-              <span>{opening === 'dialog' ? 'Opening…' : pickerTakesFolders ? 'A project folder or ZIP file' : 'A project file or ZIP file'}</span>
+              <span>
+                {opening === 'dialog' ? 'Opening…' : pickerTakesFolders ? 'A project folder or ZIP file' : 'A project file or ZIP file'}
+              </span>
             </span>
           </button>
           {/* Windows and Linux pickers take files or folders, not both: a project folder has its own. */}
           {!pickerTakesFolders && (
-            <button className="action-card welcome-action secondary" disabled={!!opening} aria-busy={opening === 'folder-dialog' || undefined} onClick={() => void open(undefined, { folder: true })}>
+            <button
+              className="action-card welcome-action secondary"
+              disabled={!!opening}
+              aria-busy={opening === 'folder-dialog' || undefined}
+              onClick={() => void open(undefined, { folder: true })}
+            >
               <span className="ico">{opening === 'folder-dialog' ? <Spinner decorative /> : <Folder size={18} />}</span>
               <span className="grow">
                 <strong>Open project folder…</strong>
@@ -744,7 +880,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             </button>
           )}
           {/* Another computer's project, edited with its host over a live session (#766): nothing is opened here. */}
-          <button className="action-card welcome-action secondary join-live-action" disabled={!!opening} onClick={() => setState({ joinOpen: true })}>
+          <button
+            className="action-card welcome-action secondary join-live-action"
+            disabled={!!opening}
+            onClick={() => setState({ joinOpen: true })}
+          >
             <span className="ico">
               <Users size={18} />
             </span>
@@ -757,10 +897,16 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         <div className="spacer" />
         {devThemeDirs.length > 0 && (
           // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the shipped themes.
-          <button type="button" className="welcome-dev-themes no-drag" disabled={!!opening} onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}>
+          <button
+            type="button"
+            className="welcome-dev-themes no-drag"
+            disabled={!!opening}
+            onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}
+          >
             <Wrench className="welcome-packs-icon" aria-hidden="true" />
             <span>
-              <strong>Development themes</strong> are read from {devThemeDirs.join(', ')}. A release there takes the place of the theme that comes with SiteOrigin Builder under its ID.
+              <strong>Development themes</strong> are read from {devThemeDirs.join(', ')}. A release there takes the place of the theme that
+              comes with SiteOrigin Builder under its ID.
             </span>
           </button>
         )}
@@ -799,7 +945,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <section className="empty-state welcome-hero" aria-labelledby="welcome-hero-title">
             <div className="hero-copy">
               <h2 id="welcome-hero-title">Make your first website</h2>
-              <p className="hero-pitch">Start with a ready-made site and edit it right on the page. No code needed. The site is yours&nbsp;to&nbsp;keep.</p>
+              <p className="hero-pitch">
+                Start with a ready-made site and edit it right on the page. No code needed. The site is yours&nbsp;to&nbsp;keep.
+              </p>
               <button
                 className="btn btn-primary btn-lg"
                 disabled={!!opening}
@@ -818,16 +966,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             {/* A space after each title, so a screen reader does not run the title into the words after it. */}
             <ol className="first-steps">
               <li>
-                <b>Pick a starter</b>{' '}
-                Pages, sections and sample images, all in place.
+                <b>Pick a starter</b> Pages, sections and sample images, all in place.
               </li>
               <li>
-                <b>Click to edit</b>{' '}
-                Change any text, image or color by clicking it.
+                <b>Click to edit</b> Change any text, image or color by clicking it.
               </li>
               <li>
-                <b>Export your site</b>{' '}
-                A folder of files you own, ready for any web host.
+                <b>Export your site</b> A folder of files you own, ready for any web host.
               </li>
             </ol>
           </section>
@@ -835,58 +980,58 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <section className="recents" aria-labelledby="recents-title">
             <header className="welcome-head">
               <div className="recent-column">
-              <div>
-                <h2 id="recents-title">Recent projects</h2>
-                <p className="muted">{filtering ? `${shown.length} of ${countOf(recents.length)}` : 'Pick up where you left off.'}</p>
-              </div>
-              {showFilter && (
-                <div className="recent-filter">
-                  <Search aria-hidden="true" />
-                  <input
-                    ref={filterInput}
-                    className="input"
-                    type="search"
-                    value={filter}
-                    placeholder="Filter by name, folder or description"
-                    aria-label="Filter recent projects"
-                    spellCheck={false}
-                    disabled={!!opening}
-                    onChange={(e) => {
-                      // Emptying the field by typing brings the whole list back too, and says so.
-                      setCleared(filter.trim() !== '' && e.target.value.trim() === '');
-                      setFilter(e.target.value);
-                    }}
-                    onFocus={() => setFilterFocused(true)}
-                    onBlur={() => setFilterFocused(false)}
-                    onKeyDown={(e) => {
-                      // Keys that finish composing a character (Japanese, Chinese, accents) are the input method's.
-                      if (e.nativeEvent.isComposing) return;
-                      if (e.key === 'Escape' && filter) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        clearFilter();
-                      }
-                      // Enter opens the best match, as a quick-open field does; Down moves into the results.
-                      const first = filtering ? shown?.[0] : undefined;
-                      if (e.key === 'Enter' && first && !opening) {
-                        e.preventDefault();
-                        void (first.missing ? open(undefined, { folder: true, replaces: first.dir }) : open(first.dir));
-                      }
-                      if (e.key === 'ArrowDown' && shown?.length) {
-                        e.preventDefault();
-                        results.current?.querySelector<HTMLElement>('.recent-card')?.focus();
-                      }
-                    }}
-                  />
-                  {filter && (
-                    <Tooltip label="Clear filter">
-                      <button className="icon-btn sm clear" aria-label="Clear filter" disabled={!!opening} onClick={clearFilter}>
-                        <X />
-                      </button>
-                    </Tooltip>
-                  )}
+                <div>
+                  <h2 id="recents-title">Recent projects</h2>
+                  <p className="muted">{filtering ? `${shown.length} of ${countOf(recents.length)}` : 'Pick up where you left off.'}</p>
                 </div>
-              )}
+                {showFilter && (
+                  <div className="recent-filter">
+                    <Search aria-hidden="true" />
+                    <input
+                      ref={filterInput}
+                      className="input"
+                      type="search"
+                      value={filter}
+                      placeholder="Filter by name, folder or description"
+                      aria-label="Filter recent projects"
+                      spellCheck={false}
+                      disabled={!!opening}
+                      onChange={(e) => {
+                        // Emptying the field by typing brings the whole list back too, and says so.
+                        setCleared(filter.trim() !== '' && e.target.value.trim() === '');
+                        setFilter(e.target.value);
+                      }}
+                      onFocus={() => setFilterFocused(true)}
+                      onBlur={() => setFilterFocused(false)}
+                      onKeyDown={(e) => {
+                        // Keys that finish composing a character (Japanese, Chinese, accents) are the input method's.
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === 'Escape' && filter) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          clearFilter();
+                        }
+                        // Enter opens the best match, as a quick-open field does; Down moves into the results.
+                        const first = filtering ? shown?.[0] : undefined;
+                        if (e.key === 'Enter' && first && !opening) {
+                          e.preventDefault();
+                          void (first.missing ? open(undefined, { folder: true, replaces: first.dir }) : open(first.dir));
+                        }
+                        if (e.key === 'ArrowDown' && shown?.length) {
+                          e.preventDefault();
+                          results.current?.querySelector<HTMLElement>('.recent-card')?.focus();
+                        }
+                      }}
+                    />
+                    {filter && (
+                      <Tooltip label="Clear filter">
+                        <button className="icon-btn sm clear" aria-label="Clear filter" disabled={!!opening} onClick={clearFilter}>
+                          <X />
+                        </button>
+                      </Tooltip>
+                    )}
+                  </div>
+                )}
               </div>
             </header>
             {showFilter && (
@@ -895,51 +1040,60 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               </p>
             )}
             {/* Up and Down move between projects, as in a list; Up from the first goes back to the filter. */}
-            <div ref={results} className="recent-scroll scroll" onScroll={(e) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0)} onKeyDown={moveBetweenCards} onPointerMove={pointAt} onPointerLeave={() => intent.current?.pointer(null)} onFocus={focusOn} onBlur={focusOff}>
-            <div className="recent-column">
-            {shown.length === 0 ? (
-              <div className="recent-none">
-                <p>
-                  No recent projects match <q>{filter.trim()}</q>.
-                </p>
-                <button className="btn btn-sm" disabled={!!opening} onClick={clearFilter}>
-                  Clear filter
-                </button>
-              </div>
-            ) : (
-              <>
-                {latestProject && (
-                  <ul className="recent-grid recent-continue" aria-label="Last opened project">
-                    {card(latestProject)}
-                  </ul>
-                )}
-                {groups.pinned.length > 0 && (
-                  <section className="recent-group" aria-labelledby="recent-pinned">
-                    <h3 id="recent-pinned" className="recent-group-title">
-                      Pinned
-                    </h3>
-                    <ul className="recent-grid" aria-label="Pinned projects">
-                      {groups.pinned.map(card)}
-                    </ul>
-                  </section>
-                )}
-                {/* Always in the same place, titled once pinned projects are shown: a first pin or a last unpin never
-                    redraws the other cards, so focus stays wherever the author has it. */}
-                {groups.recent.length > 0 && (
-                  <section className="recent-group" aria-labelledby={groups.pinned.length > 0 ? 'recent-others' : undefined}>
-                    {groups.pinned.length > 0 && (
-                      <h3 id="recent-others" className="recent-group-title">
-                        Recent
-                      </h3>
+            <div
+              ref={results}
+              className="recent-scroll scroll"
+              onScroll={(e) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0)}
+              onKeyDown={moveBetweenCards}
+              onPointerMove={pointAt}
+              onPointerLeave={() => intent.current?.pointer(null)}
+              onFocus={focusOn}
+              onBlur={focusOff}
+            >
+              <div className="recent-column">
+                {shown.length === 0 ? (
+                  <div className="recent-none">
+                    <p>
+                      No recent projects match <q>{filter.trim()}</q>.
+                    </p>
+                    <button className="btn btn-sm" disabled={!!opening} onClick={clearFilter}>
+                      Clear filter
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {latestProject && (
+                      <ul className="recent-grid recent-continue" aria-label="Last opened project">
+                        {card(latestProject)}
+                      </ul>
                     )}
-                    <ul className="recent-grid" aria-label="Recent projects">
-                      {groups.recent.map(card)}
-                    </ul>
-                  </section>
+                    {groups.pinned.length > 0 && (
+                      <section className="recent-group" aria-labelledby="recent-pinned">
+                        <h3 id="recent-pinned" className="recent-group-title">
+                          Pinned
+                        </h3>
+                        <ul className="recent-grid" aria-label="Pinned projects">
+                          {groups.pinned.map(card)}
+                        </ul>
+                      </section>
+                    )}
+                    {/* Always in the same place, titled once pinned projects are shown: a first pin or a last unpin never
+                    redraws the other cards, so focus stays wherever the author has it. */}
+                    {groups.recent.length > 0 && (
+                      <section className="recent-group" aria-labelledby={groups.pinned.length > 0 ? 'recent-others' : undefined}>
+                        {groups.pinned.length > 0 && (
+                          <h3 id="recent-others" className="recent-group-title">
+                            Recent
+                          </h3>
+                        )}
+                        <ul className="recent-grid" aria-label="Recent projects">
+                          {groups.recent.map(card)}
+                        </ul>
+                      </section>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-            </div>
+              </div>
             </div>
           </section>
         )}
@@ -960,9 +1114,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           </div>
         </div>
       )}
-      {trust && !covered && (
-        <TrustProjectModal project={trust} onClose={() => setTrust(null)} />
-      )}
+      {trust && !covered && <TrustProjectModal project={trust} onClose={() => setTrust(null)} />}
       {modal?.kind === 'settings' && !covered && <SettingsModal />}
     </div>
   );
@@ -997,7 +1149,8 @@ function SiteSketch() {
               <div className="sketch-selected">
                 <span className="sketch-tag">Heading</span>
                 <span className="sketch-h1">
-                  Calm, considered spaces for everyday life<i className="sketch-caret" />
+                  Calm, considered spaces for everyday life
+                  <i className="sketch-caret" />
                 </span>
                 <svg className="sketch-pointer" viewBox="0 0 16 22">
                   <path d="M1.5 1.5v16.2l4.1-4 2.7 6.3 3-1.3-2.7-6.2h5.9z" />

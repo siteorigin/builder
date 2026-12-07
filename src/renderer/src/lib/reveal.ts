@@ -84,7 +84,8 @@ export function revealTarget(state: ProjectState, item: RevealedItem, ctx: strin
   if (!nodes.length) return null;
   const depthOf = (id: string) => {
     let n = 0;
-    for (let p = findParent(tree, id)?.parentId, guard = 0; p && guard < 50; p = findParent(tree, p)?.parentId, guard++) if (tree.nodes[p]?.kind === 'repeat') n++;
+    for (let p = findParent(tree, id)?.parentId, guard = 0; p && guard < 50; p = findParent(tree, p)?.parentId, guard++)
+      if (tree.nodes[p]?.kind === 'repeat') n++;
     return n;
   };
   // Shallowest first, so a node inside two repeats of the list keeps the depth of the nearer one. No prototype: a
@@ -95,13 +96,22 @@ export function revealTarget(state: ProjectState, item: RevealedItem, ctx: strin
   }
   // Escaped as the preview writes item IDs, so the bridge compares like with like.
   const target: RevealTarget = { ctx, list: item.list, items: encodeItemId(item.itemId), nodes, within };
-  const fields = def.properties[item.list]?.type === 'list' ? (def.properties[item.list] as { fields: Record<string, { type: string }> }).fields : {};
+  const fields =
+    def.properties[item.list]?.type === 'list' ? (def.properties[item.list] as { fields: Record<string, { type: string }> }).fields : {};
   // Only plain text is shown as typed: rich text and links are rendered by components of their own.
   const textNodes = (field: string) =>
     fields[field]?.type !== 'string'
       ? []
       : Object.values(tree.nodes)
-          .filter((n) => n.kind === 'text' && !n.rich && isBinding(n.text) && '$item' in n.text && n.text.$item === field && enclosingRepeatProp(def, n.id) === item.list)
+          .filter(
+            (n) =>
+              n.kind === 'text' &&
+              !n.rich &&
+              isBinding(n.text) &&
+              '$item' in n.text &&
+              n.text.$item === field &&
+              enclosingRepeatProp(def, n.id) === item.list
+          )
           .map((n) => n.id);
   const draft = item.draft;
   if (draft && draft.text.length <= MAX_DRAFT_CHARS) {

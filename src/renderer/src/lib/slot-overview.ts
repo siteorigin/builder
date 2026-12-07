@@ -44,7 +44,8 @@ export function slotTitle(def: ComponentDefinition | undefined, slot: string): s
 }
 
 /** What a slot's contract says, in the words Edit everywhere's own Slots section uses. */
-const contractWords = (state: ProjectState, d: SlotDef): string => (d.max === 0 ? slotLimitWords(d) : `Takes ${slotAccepts(d, state)} · ${slotLimitWords(d)}`);
+const contractWords = (state: ProjectState, d: SlotDef): string =>
+  d.max === 0 ? slotLimitWords(d) : `Takes ${slotAccepts(d, state)} · ${slotLimitWords(d)}`;
 
 function closedWords(state: ProjectState, d: SlotDef, count: number): string | null {
   if (d.max === 0 || slotAccepts(d, state) === 'nothing') return 'This slot takes no content.';
@@ -64,12 +65,38 @@ export function slotOverviews(state: ProjectState, owner: OwnerRef, node: Instan
     const children = slotChildren(node, slot).filter((id) => Object.hasOwn(tree.nodes, id));
     const shared = heldAlone(tree, children) ? null : SHARED;
     const problem = slotDeclProblem(decl);
-    if (problem) return { slot, label: slot, description: '', contract: '', children, count: children.length, max: undefined, closed: null, damaged: `The slot “${slot}” ${problem}.`, shared };
+    if (problem)
+      return {
+        slot,
+        label: slot,
+        description: '',
+        contract: '',
+        children,
+        count: children.length,
+        max: undefined,
+        closed: null,
+        damaged: `The slot “${slot}” ${problem}.`,
+        shared
+      };
     const count = slotFill(state, tree, children, decl).count;
     // A value that is no list shows nothing, and adding to it would write over it.
-    const damaged = node.slots && Object.hasOwn(node.slots, slot) && !Array.isArray(node.slots[slot]) ? `What “${decl.label}” holds is damaged.` : null;
-    const closed = closedWords(state, decl, count) ?? (shown && !shown.has(slot) ? 'This component doesn’t show this slot here, so nothing added to it would appear.' : null);
-    return { slot, label: decl.label, description: decl.description ?? '', contract: contractWords(state, decl), children, count, max: decl.max, closed, damaged, shared };
+    const damaged =
+      node.slots && Object.hasOwn(node.slots, slot) && !Array.isArray(node.slots[slot]) ? `What “${decl.label}” holds is damaged.` : null;
+    const closed =
+      closedWords(state, decl, count) ??
+      (shown && !shown.has(slot) ? 'This component doesn’t show this slot here, so nothing added to it would appear.' : null);
+    return {
+      slot,
+      label: decl.label,
+      description: decl.description ?? '',
+      contract: contractWords(state, decl),
+      children,
+      count,
+      max: decl.max,
+      closed,
+      damaged,
+      shared
+    };
   });
 }
 
@@ -78,7 +105,13 @@ export function slotOverviews(state: ProjectState, owner: OwnerRef, node: Instan
  * fallback of a slot the placement fills or in a list with nothing in it, or hands to a component placed in it that,
  * as placed there, shows no such slot. Null for code, which renders its slots as it likes.
  */
-function slotsShownBy(state: ProjectState, def: ComponentDefinition, node: InstanceNode, tree: NodeTree, within: ReadonlySet<string> = new Set()): Set<string> | null {
+function slotsShownBy(
+  state: ProjectState,
+  def: ComponentDefinition,
+  node: InstanceNode,
+  tree: NodeTree,
+  within: ReadonlySet<string> = new Set()
+): Set<string> | null {
   if (def.kind !== 'managed' || !def.tree) return null;
   const design = def.tree;
   const inside = new Set(within).add(def.id);
@@ -100,17 +133,21 @@ function heldAlone(tree: NodeTree, ids: readonly string[]): boolean {
 }
 
 /** "Empty", "1 item", "3 items". A slot that can show any number says so. */
-export const slotCountWords = (count: number): string => (!Number.isFinite(count) ? 'Any number of items' : count === 0 ? 'Empty' : items(count));
+export const slotCountWords = (count: number): string =>
+  !Number.isFinite(count) ? 'Any number of items' : count === 0 ? 'Empty' : items(count);
 
 /** What a slot holds against its limit, as its name's tally says it: "Empty", "1 of 2", "3 items". */
-export const slotTally = (count: number, max: number | undefined): string => (count === 0 || !Number.isFinite(count) || max === undefined || max <= 0 ? slotCountWords(count) : `${count} of ${max}`);
+export const slotTally = (count: number, max: number | undefined): string =>
+  count === 0 || !Number.isFinite(count) || max === undefined || max <= 0 ? slotCountWords(count) : `${count} of ${max}`;
 
 /**
  * Why a slot's content can't be moved out of a placement in `owner`, or null. The editor neither moves nor deletes
  * anything in the shared header or footer, so what was moved out of a slot there could not be taken away again.
  */
 export const moveOutRefusal = (owner: OwnerRef): string | null =>
-  owner.kind === 'shell' ? `Content can’t be moved around in the shared ${owner.id === 'footer' ? 'footer' : 'header'}. Clear removes it.` : null;
+  owner.kind === 'shell'
+    ? `Content can’t be moved around in the shared ${owner.id === 'footer' ? 'footer' : 'header'}. Clear removes it.`
+    : null;
 
 /** The operations that delete what a placement's slot holds, as one change. None when it holds nothing. */
 export function clearSlotOps(state: ProjectState, owner: OwnerRef, nodeId: string, slot: string): EditOperation[] {
@@ -129,7 +166,14 @@ export function moveOutOps(state: ProjectState, owner: OwnerRef, nodeId: string,
   const at = tree ? findParent(tree, nodeId) : null;
   const held = slotContent(state, owner, nodeId, slot);
   if (!tree || !at || !held.length || moveOutRefusal(owner)) return [];
-  const move = (id: string, parentId: string | null, into: string | undefined, index: number): EditOperation => ({ type: 'node.move', owner, nodeId: id, parentId, ...(into !== undefined ? { slot: into } : {}), index });
+  const move = (id: string, parentId: string | null, into: string | undefined, index: number): EditOperation => ({
+    type: 'node.move',
+    owner,
+    nodeId: id,
+    parentId,
+    ...(into !== undefined ? { slot: into } : {}),
+    index
+  });
   if (owner.kind !== 'page' || at.parentId !== null) return held.map((id, i) => move(id, at.parentId, at.slot, at.index + 1 + i));
   const ops: EditOperation[] = [];
   let index = at.index + 1;

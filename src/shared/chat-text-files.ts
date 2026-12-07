@@ -76,7 +76,10 @@ export function textFileName(path: string): string {
 export function decodeTextFile(name: string, bytes: Uint8Array, size = bytes.byteLength): { text: string } | { error: string } {
   const shown = fileBaseName(name) || 'The file';
   if (!isTextFileName(name)) return { error: `“${shown}” can’t be attached: only Markdown, text, CSV, TSV and JSON files can be.` };
-  if (size > MAX_TEXT_FILE_BYTES || bytes.byteLength > MAX_TEXT_FILE_BYTES) return { error: `“${shown}” is ${kib(Math.max(size, bytes.byteLength))}, more than the ${kib(MAX_TEXT_FILE_BYTES)} a file can be. Attach a shorter copy.` };
+  if (size > MAX_TEXT_FILE_BYTES || bytes.byteLength > MAX_TEXT_FILE_BYTES)
+    return {
+      error: `“${shown}” is ${kib(Math.max(size, bytes.byteLength))}, more than the ${kib(MAX_TEXT_FILE_BYTES)} a file can be. Attach a shorter copy.`
+    };
   if (!bytes.byteLength) return { error: `“${shown}” is empty.` };
   let text: string;
   try {
@@ -97,9 +100,17 @@ export const filesBytes = (files: readonly ChatTextFile[]): number => files.redu
 export function readTextFile(raw: unknown): ChatTextFile | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const f = raw as Record<string, unknown>;
-  if (typeof f.id !== 'string' || !/^tf_[a-z0-9]{1,32}$/.test(f.id) || typeof f.name !== 'string' || typeof f.text !== 'string') return null;
+  if (typeof f.id !== 'string' || !/^tf_[a-z0-9]{1,32}$/.test(f.id) || typeof f.name !== 'string' || typeof f.text !== 'string')
+    return null;
   const name = textFileName(f.name);
-  if (!isTextFileName(name) || !f.text.trim() || textBytes(f.text) > MAX_TEXT_FILE_BYTES || BINARY.test(f.text) || LONE_SURROGATE.test(f.text)) return null;
+  if (
+    !isTextFileName(name) ||
+    !f.text.trim() ||
+    textBytes(f.text) > MAX_TEXT_FILE_BYTES ||
+    BINARY.test(f.text) ||
+    LONE_SURROGATE.test(f.text)
+  )
+    return null;
   return { id: f.id, name, text: f.text };
 }
 
@@ -118,12 +129,19 @@ export function checkTextFiles(raw: unknown): { files: ChatTextFile[] } | { erro
     if (files.some((x) => x.id === file.id)) return { error: 'The same text file is attached twice. Remove one and send again.' };
     files.push(file);
   }
-  if (filesBytes(files) > MAX_TEXT_MESSAGE_BYTES) return { error: `The attached text files come to more than the ${kib(MAX_TEXT_MESSAGE_BYTES)} a message can carry. Remove a file or attach a shorter copy.` };
+  if (filesBytes(files) > MAX_TEXT_MESSAGE_BYTES)
+    return {
+      error: `The attached text files come to more than the ${kib(MAX_TEXT_MESSAGE_BYTES)} a message can carry. Remove a file or attach a shorter copy.`
+    };
   return { files };
 }
 
 /** Why a file can't join a message that already holds `held`: it is there already, or there is no room. Null when it fits. */
-export function textFileRoom(held: readonly ChatTextFile[], file: Pick<ChatTextFile, 'name' | 'text'>, draftBytes = 0): 'already' | 'full' | 'message-size' | 'draft-size' | null {
+export function textFileRoom(
+  held: readonly ChatTextFile[],
+  file: Pick<ChatTextFile, 'name' | 'text'>,
+  draftBytes = 0
+): 'already' | 'full' | 'message-size' | 'draft-size' | null {
   if (held.some((f) => f.name === file.name && f.text === file.text)) return 'already';
   if (held.length >= MAX_TEXT_FILES) return 'full';
   const size = textBytes(file.text);

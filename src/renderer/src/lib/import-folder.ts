@@ -1,4 +1,5 @@
-const segments = (path: string) => (/^([A-Za-z]:)?\\|^\\\\/.test(path) ? path.split(/[\\/]/) : path.split('/')).filter(Boolean).slice(0, -1);
+const segments = (path: string) =>
+  (/^([A-Za-z]:)?\\|^\\\\/.test(path) ? path.split(/[\\/]/) : path.split('/')).filter(Boolean).slice(0, -1);
 
 /**
  * The folder each file comes from, as its last two folders ("Trips/Shoreline"), the thing that tells same-named, same-sized
@@ -14,7 +15,11 @@ export function fromFolders(paths: string[]): string[] {
     paths.forEach((_, i) => seen.set(label(i), [...(seen.get(label(i)) ?? []), i]));
     for (const group of seen.values()) {
       if (group.length < 2) continue;
-      for (const i of group) if (depth[i] < parts[i].length) { depth[i]++; grown = true; }
+      for (const i of group)
+        if (depth[i] < parts[i].length) {
+          depth[i]++;
+          grown = true;
+        }
     }
     if (!grown) break;
   }

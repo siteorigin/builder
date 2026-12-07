@@ -38,7 +38,9 @@ const pad = (i: number, width: number) => String(i).padStart(width, '0');
 /** A value longer than any column is wide, with nowhere to wrap: printed, it breaks rather than running off the sheet. */
 const LONG = 'https://orders.example/warehouse/northern-distribution/requested-window/0000000001';
 /** Each cell's own marker, unique across the table (one cell holds the long value instead). */
-const CELLS = Array.from({ length: ROWS }, (_, r) => HEADERS.map((_, c) => (r === 7 && c === 5 ? LONG : `r${pad(r + 1, 2)}c${pad(c + 1, 2)}`)));
+const CELLS = Array.from({ length: ROWS }, (_, r) =>
+  HEADERS.map((_, c) => (r === 7 && c === 5 ? LONG : `r${pad(r + 1, 2)}c${pad(c + 1, 2)}`))
+);
 
 function exportedSite() {
   const s = createStarterState('business', 'Table Studio', false);
@@ -48,7 +50,10 @@ function exportedSite() {
     id: `row_${r}`,
     cells: Object.fromEntries(columns.map((col, c) => [col.id, CELLS[r][c]]))
   }));
-  const node: InstanceNode = makeInstance(s.components[installComponent(s, 'data.table')], { table: { columns, rows }, caption: 'Open orders' });
+  const node: InstanceNode = makeInstance(s.components[installComponent(s, 'data.table')], {
+    table: { columns, rows },
+    caption: 'Open orders'
+  });
   home.nodes[node.id] = node;
   home.rootIds = [node.id];
   return generateProject(s);
@@ -86,31 +91,41 @@ describe.runIf(CAN_PRINT)('printing a wide Data table in chromium', () => {
   it.each([
     ['portrait', false],
     ['landscape', true]
-  ] as Array<[string, boolean]>)('prints every column on A4 %s, before and after the table is scrolled sideways', async (_label, landscape) => {
-    const page = await open();
-    try {
-      // On screen at a laptop's width the table is wider than its region, which scrolls.
-      const overflow = (await page.evaluate(`(() => { const el = ${REGION}; return el.scrollWidth - el.clientWidth; })()`)) as number;
-      expect(overflow).toBeGreaterThan(362);
-      for (const scroll of [0, 362]) {
-        await page.evaluate(`${REGION}.scrollLeft = ${scroll}`);
-        expect(await scrolled(page)).toBe(scroll);
-        const sheets = pdfPages(await page.pdf({ format: 'A4', landscape, margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' } })).map(squash);
-        // Chromium can insert typographic hyphens when wrapping words, depending on the system's dictionary.
-        const text = sheets.join('').replaceAll('\u2010', '');
-        const missing = [...HEADERS, ...CELLS.flat()].filter((value) => !text.includes(squash(value)));
-        expect(missing, `scrolled ${scroll}px`).toEqual([]);
-        // Every sheet the rows continue on starts with the column names again.
-        const withRows = sheets.filter((sheet) => CELLS.some((row) => sheet.includes(row[0])));
-        expect(withRows.length, `scrolled ${scroll}px`).toBeGreaterThan(1);
-        for (const sheet of withRows) expect(HEADERS.filter((h) => !sheet.includes(squash(h))), `scrolled ${scroll}px`).toEqual([]);
+  ] as Array<[string, boolean]>)(
+    'prints every column on A4 %s, before and after the table is scrolled sideways',
+    async (_label, landscape) => {
+      const page = await open();
+      try {
+        // On screen at a laptop's width the table is wider than its region, which scrolls.
+        const overflow = (await page.evaluate(`(() => { const el = ${REGION}; return el.scrollWidth - el.clientWidth; })()`)) as number;
+        expect(overflow).toBeGreaterThan(362);
+        for (const scroll of [0, 362]) {
+          await page.evaluate(`${REGION}.scrollLeft = ${scroll}`);
+          expect(await scrolled(page)).toBe(scroll);
+          const sheets = pdfPages(
+            await page.pdf({ format: 'A4', landscape, margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' } })
+          ).map(squash);
+          // Chromium can insert typographic hyphens when wrapping words, depending on the system's dictionary.
+          const text = sheets.join('').replaceAll('\u2010', '');
+          const missing = [...HEADERS, ...CELLS.flat()].filter((value) => !text.includes(squash(value)));
+          expect(missing, `scrolled ${scroll}px`).toEqual([]);
+          // Every sheet the rows continue on starts with the column names again.
+          const withRows = sheets.filter((sheet) => CELLS.some((row) => sheet.includes(row[0])));
+          expect(withRows.length, `scrolled ${scroll}px`).toBeGreaterThan(1);
+          for (const sheet of withRows)
+            expect(
+              HEADERS.filter((h) => !sheet.includes(squash(h))),
+              `scrolled ${scroll}px`
+            ).toEqual([]);
+        }
+        // Back on screen, the region is where the visitor left it.
+        expect(await scrolled(page)).toBe(362);
+      } finally {
+        await page.close();
       }
-      // Back on screen, the region is where the visitor left it.
-      expect(await scrolled(page)).toBe(362);
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
+    },
+    60_000
+  );
 
   it('lays every cell out inside the sheet’s width under print media, with nothing scrolled out of view', async () => {
     const page = await open();

@@ -4,7 +4,8 @@ import { basename } from 'node:path';
 import type { ChosenTableFile } from '@shared/api';
 import { MAX_TABLE_FILE_BYTES } from '@shared/table-paste';
 
-export type TextFile = { ok: true; text: string } | { ok: false; problem: 'unreadable'; why: string } | { ok: false; problem: 'large' | 'encoding' };
+export type TextFile =
+  { ok: true; text: string } | { ok: false; problem: 'unreadable'; why: string } | { ok: false; problem: 'large' | 'encoding' };
 
 /** The text of the file at `path`, of at most `max` bytes: UTF-8, or UTF-16 when it says so (a spreadsheet's Unicode text). */
 export async function readTextFile(path: string, max: number): Promise<TextFile> {
@@ -22,7 +23,11 @@ export async function readTextFile(path: string, max: number): Promise<TextFile>
     }
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return { ok: false, problem: 'unreadable', why: code === 'EISDIR' ? 'it is a folder' : code === 'ENOENT' ? 'it is no longer there' : (e as Error).message };
+    return {
+      ok: false,
+      problem: 'unreadable',
+      why: code === 'EISDIR' ? 'it is a folder' : code === 'ENOENT' ? 'it is no longer there' : (e as Error).message
+    };
   }
   if (bytes.length > max) return { ok: false, problem: 'large' };
   try {
@@ -39,6 +44,10 @@ export async function readTableFile(path: string): Promise<ChosenTableFile> {
   const read = await readTextFile(path, MAX_TABLE_FILE_BYTES);
   if (read.ok) return { ok: true, name, text: read.text };
   if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
-  if (read.problem === 'large') return { ok: false, message: `${name} is larger than ${MAX_TABLE_FILE_BYTES / 1024 / 1024} MB, far more than a table holds. Keep only the rows to import.` };
+  if (read.problem === 'large')
+    return {
+      ok: false,
+      message: `${name} is larger than ${MAX_TABLE_FILE_BYTES / 1024 / 1024} MB, far more than a table holds. Keep only the rows to import.`
+    };
   return { ok: false, message: `${name} isn’t saved as UTF-8 text. In the spreadsheet, save it as “CSV UTF-8”, then choose it again.` };
 }

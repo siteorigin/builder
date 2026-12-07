@@ -5,7 +5,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const shownLocal = { baseURL: 'http://127.0.0.1:8080/v1', allowRemote: true, toolMode: 'auto', contextWindow: null, modelsByServer: {} };
-const held = { ai: { provider: 'local', models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: 'qwen' }, routing: 'automatic', frontier: 'anthropic', local: { ...shownLocal, baseURL: 'http://10.0.0.5:8080/v1' } } };
+const held = {
+  ai: {
+    provider: 'local',
+    models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: 'qwen' },
+    routing: 'automatic',
+    frontier: 'anthropic',
+    local: { ...shownLocal, baseURL: 'http://10.0.0.5:8080/v1' }
+  }
+};
 vi.stubGlobal('window', {
   builder: {
     platform: 'test',
@@ -23,7 +31,17 @@ const store = (await load('../../src/renderer/src/store')) as {
 
 describe('a settings save that fails', () => {
   it('takes the local server main holds, along with the provider and model', async () => {
-    store.setState({ settings: { ai: { provider: 'openai', models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: '' }, routing: 'fixed', frontier: null, local: shownLocal } } });
+    store.setState({
+      settings: {
+        ai: {
+          provider: 'openai',
+          models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: '' },
+          routing: 'fixed',
+          frontier: null,
+          local: shownLocal
+        }
+      }
+    });
     await expect(store.saveSettings({ ai: { local: { baseURL: 'http://10.0.0.5:8080/v1' } } })).rejects.toThrow('disk full');
     const { ai } = store.getState().settings;
     expect(ai.provider).toBe('local');

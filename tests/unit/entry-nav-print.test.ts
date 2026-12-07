@@ -29,13 +29,38 @@ function blog(theme: string): ProjectState {
     { type: 'theme.apply', themeId: theme },
     { type: 'site.update', baseUrl: 'https://example.com' },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter workshop', publishedAt: '2026-01-12', draft: false, body: ['Bring an apron.'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_middle', title: 'Glazing evenings', publishedAt: '2026-02-01', draft: false, body: [BODY] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2026-03-02', draft: false, body: ['Twenty new makers.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      title: 'Winter workshop',
+      publishedAt: '2026-01-12',
+      draft: false,
+      body: ['Bring an apron.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_middle',
+      title: 'Glazing evenings',
+      publishedAt: '2026-02-01',
+      draft: false,
+      body: [BODY]
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2026-03-02',
+      draft: false,
+      body: ['Twenty new makers.']
+    }
   ]).state;
 }
 
-const named = (s: ProjectState, name: string) => Object.values(s.collections.posts.settings.template.nodes).find((n) => n.name === name) as GraphNode;
+const named = (s: ProjectState, name: string) =>
+  Object.values(s.collections.posts.settings.template.nodes).find((n) => n.name === name) as GraphNode;
 
 const NOTE = 'More posts on the studio journal page.';
 const CARD = 'Read the next post';
@@ -98,22 +123,28 @@ describe.runIf(CAN_PRINT)('printing an entry’s previous and next links in chro
       return { prev: seen(link(${JSON.stringify(PREV)})), next: seen(link(${JSON.stringify(NEXT)})), nav: seen(document.querySelector('nav[aria-label]')) };
     })()`);
 
-  it.each(['foundation', 'foundation-alt'])('leaves the links and their nav out of a printed post, keeping the post (%s)', async (theme) => {
-    const page = await open(await entryPage(blog(theme), `entry-nav-print-${theme}-`));
-    try {
-      expect(await shown(page)).toEqual({ prev: true, next: true, nav: true });
-      await page.emulateMedia({ media: 'print' });
-      expect(await shown(page)).toEqual({ prev: false, next: false, nav: false });
-      await page.emulateMedia({ media: null });
-      const text = squash(pdfPages(await page.pdf({ format: 'A4', margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' } })).join('\n'));
-      expect(text).toContain(squash('Glazing evenings'));
-      expect(text).toContain(squash(BODY));
-      expect(text).not.toContain(squash(PREV));
-      expect(text).not.toContain(squash(NEXT));
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
+  it.each(['foundation', 'foundation-alt'])(
+    'leaves the links and their nav out of a printed post, keeping the post (%s)',
+    async (theme) => {
+      const page = await open(await entryPage(blog(theme), `entry-nav-print-${theme}-`));
+      try {
+        expect(await shown(page)).toEqual({ prev: true, next: true, nav: true });
+        await page.emulateMedia({ media: 'print' });
+        expect(await shown(page)).toEqual({ prev: false, next: false, nav: false });
+        await page.emulateMedia({ media: null });
+        const text = squash(
+          pdfPages(await page.pdf({ format: 'A4', margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' } })).join('\n')
+        );
+        expect(text).toContain(squash('Glazing evenings'));
+        expect(text).toContain(squash(BODY));
+        expect(text).not.toContain(squash(PREV));
+        expect(text).not.toContain(squash(NEXT));
+      } finally {
+        await page.close();
+      }
+    },
+    60_000
+  );
 
   it('leaves the links and a card to the next post out of print wherever the author put them, keeping a note of theirs in the nav', async () => {
     const page = await open(await entryPage(moved('foundation'), 'entry-nav-print-moved-'));
@@ -138,8 +169,12 @@ describe.runIf(CAN_PRINT)('printing an entry’s previous and next links in chro
     const page = await open(await entryPage(moved('foundation'), 'entry-nav-print-last-', 'winter-workshop'));
     try {
       const card = () =>
-        page.evaluate<boolean>(`[...document.querySelectorAll('p')].some((p) => p.textContent.trim() === ${JSON.stringify(CARD)} && p.checkVisibility({ visibilityProperty: true }) && p.getBoundingClientRect().height > 0)`);
-      expect(await page.evaluate(`[...document.querySelectorAll('a')].some((a) => a.textContent.includes(${JSON.stringify(CARD)}))`)).toBe(false);
+        page.evaluate<boolean>(
+          `[...document.querySelectorAll('p')].some((p) => p.textContent.trim() === ${JSON.stringify(CARD)} && p.checkVisibility({ visibilityProperty: true }) && p.getBoundingClientRect().height > 0)`
+        );
+      expect(await page.evaluate(`[...document.querySelectorAll('a')].some((a) => a.textContent.includes(${JSON.stringify(CARD)}))`)).toBe(
+        false
+      );
       expect(await card()).toBe(true);
       await page.emulateMedia({ media: 'print' });
       expect(await card()).toBe(true);

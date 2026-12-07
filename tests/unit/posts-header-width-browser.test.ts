@@ -71,7 +71,11 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -81,7 +85,12 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         load: (id) => (id === '\0entry' ? ENTRY : null)
       }
     ],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -152,7 +161,12 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
   async function mount(state: ProjectState, collection: string | null, width: number) {
     await page.evaluate(
       ([state, usage, collection, width]) =>
-        (globalThis as unknown as { mount(s: unknown, u: unknown, c: string | null, w: number): void }).mount(state, usage, collection, width),
+        (globalThis as unknown as { mount(s: unknown, u: unknown, c: string | null, w: number): void }).mount(
+          state,
+          usage,
+          collection,
+          width
+        ),
       [state as unknown, assetUsages(state), collection, width] as const
     );
   }
@@ -191,7 +205,11 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       const p = panel as unknown as El;
       const el = p.querySelector('.panel-head')!;
       const cs = (node: El) =>
-        (globalThis as unknown as { getComputedStyle(e: unknown): { display: string; fontSize: string; textOverflow: string; overflowX: string } }).getComputedStyle(node);
+        (
+          globalThis as unknown as {
+            getComputedStyle(e: unknown): { display: string; fontSize: string; textOverflow: string; overflowX: string };
+          }
+        ).getComputedStyle(node);
       const hr = el.getBoundingClientRect();
       // Two lines: ‹ Content in the ruled band, then the collection's title with New and its options.
       const titleWrap = el.querySelector('.posts-head-main h3')!;
@@ -324,7 +342,17 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
 
   it('shows short labels in full at 320px, ellipsizes 80-char nouns above 280px, and grows longer titles up to 420px', async () => {
     // With a post in it: an empty collection offers its first post in its body, not its head.
-    await mount(run(multiCollection('Committee', 'committee member'), { type: 'entry.create', collectionId: 'posts', entryId: 'en_post', title: 'Hello', draft: false } as EditOperation), 'posts', 320);
+    await mount(
+      run(multiCollection('Committee', 'committee member'), {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_post',
+        title: 'Hello',
+        draft: false
+      } as EditOperation),
+      'posts',
+      320
+    );
     const postsAt320 = await measureHeader();
     expect(postsAt320.headOverflow).toBe(false);
     expect(postsAt320.titleCut).toBe(false);
@@ -414,8 +442,13 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
         querySelector(s: string): { getBoundingClientRect(): { width: number } } | null;
       };
       const label = el.querySelector('.posts-head-menu .posts-head-label');
-      const display = label ? (globalThis as unknown as { getComputedStyle(e: unknown): { display: string } }).getComputedStyle(label).display : 'none';
-      return { overflow: el.scrollWidth > el.clientWidth + 1, labelVisible: !!label && display !== 'none' && label.getBoundingClientRect().width > 0 };
+      const display = label
+        ? (globalThis as unknown as { getComputedStyle(e: unknown): { display: string } }).getComputedStyle(label).display
+        : 'none';
+      return {
+        overflow: el.scrollWidth > el.clientWidth + 1,
+        labelVisible: !!label && display !== 'none' && label.getBoundingClientRect().width > 0
+      };
     });
     expect(importAt260).toEqual({ overflow: false, labelVisible: true });
 

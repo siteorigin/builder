@@ -56,7 +56,10 @@ function taggedSite() {
     {
       type: 'collection.update',
       collectionId: 'posts',
-      taxonomies: { categories: { label: 'Categories', terms: { classes: { label: 'Classes' }, news: { label: 'News' } } }, tags: { label: 'Tags', terms: { wheel: { label: 'Wheel, throwing' }, glaze: { label: 'Glazing' } } } }
+      taxonomies: {
+        categories: { label: 'Categories', terms: { classes: { label: 'Classes' }, news: { label: 'News' } } },
+        tags: { label: 'Tags', terms: { wheel: { label: 'Wheel, throwing' }, glaze: { label: 'Glazing' } } }
+      }
     },
     updatePost({ author: 'Ana Ruiz', updatedAt: '2027-03-10', terms: { categories: ['classes', 'news'], tags: ['wheel', 'glaze'] } })
   );
@@ -86,17 +89,28 @@ describe('the shared helpers', () => {
       `https://example.com/${'界'.repeat(225)}`
     ])
       expect(checkCanonicalUrl(bad).ok, bad).toBe(false);
-    expect(checkCanonicalUrl(`https://example.com/${'界'.repeat(10)}`)).toEqual({ ok: true, url: `https://example.com/${encodeURIComponent('界'.repeat(10))}` });
+    expect(checkCanonicalUrl(`https://example.com/${'界'.repeat(10)}`)).toEqual({
+      ok: true,
+      url: `https://example.com/${encodeURIComponent('界'.repeat(10))}`
+    });
     // A stored value is used only when it is one.
     expect(storedCanonical('https://example.com/a')).toBe('https://example.com/a');
     for (const bad of [undefined, '', 42, 'example.com/a']) expect(storedCanonical(bad)).toBeNull();
   });
 
   it('writes a language as an Open Graph locale, and a handle as twitter:site names it', () => {
-    expect(['en', 'en-AU', 'fr', 'pt-BR', 'zh-Hant', 'es-419'].map(ogLocale)).toEqual(['en_US', 'en_AU', 'fr_FR', 'pt_BR', 'zh_TW', 'es_ES']);
+    expect(['en', 'en-AU', 'fr', 'pt-BR', 'zh-Hant', 'es-419'].map(ogLocale)).toEqual([
+      'en_US',
+      'en_AU',
+      'fr_FR',
+      'pt_BR',
+      'zh_TW',
+      'es_ES'
+    ]);
     expect(ogLocale('not a code')).toBeNull();
     expect(['@studio', 'studio', ' @River_Side '].map(twitterHandle)).toEqual(['@studio', '@studio', '@River_Side']);
-    for (const bad of [undefined, '', '@', 'two words', '@much_too_long_a_handle', 'https://x.com/studio']) expect(twitterHandle(bad)).toBeNull();
+    for (const bad of [undefined, '', '@', 'two words', '@much_too_long_a_handle', 'https://x.com/studio'])
+      expect(twitterHandle(bad)).toBeNull();
   });
 });
 
@@ -106,8 +120,25 @@ describe('an entry’s search settings', () => {
     // Entries stored before the settings existed have none, and an edit that sets none adds none.
     expect(entryOf(state).seo).toBeUndefined();
     expect(entryOf(run(state, updatePost({ excerpt: 'New words.' }))).seo).toBeUndefined();
-    const s = run(state, updatePost({ seoTitle: '  Spring classes at Riverside  ', description: ' Six weeks at the wheel. ', socialImage: 'img_bowls', canonical: 'HTTPS://Journal.example/spring/', noindex: true, searchHidden: true }));
-    expect(entryOf(s).seo).toEqual({ title: 'Spring classes at Riverside', description: 'Six weeks at the wheel.', socialImage: 'img_bowls', canonical: 'https://journal.example/spring/', noindex: true, searchHidden: true });
+    const s = run(
+      state,
+      updatePost({
+        seoTitle: '  Spring classes at Riverside  ',
+        description: ' Six weeks at the wheel. ',
+        socialImage: 'img_bowls',
+        canonical: 'HTTPS://Journal.example/spring/',
+        noindex: true,
+        searchHidden: true
+      })
+    );
+    expect(entryOf(s).seo).toEqual({
+      title: 'Spring classes at Riverside',
+      description: 'Six weeks at the wheel.',
+      socialImage: 'img_bowls',
+      canonical: 'https://journal.example/spring/',
+      noindex: true,
+      searchHidden: true
+    });
     // One setting changes without touching the others.
     const one = run(s, updatePost({ seoTitle: 'Spring at the wheel' }));
     expect(entryOf(one).seo).toEqual({ ...entryOf(s).seo, title: 'Spring at the wheel' });
@@ -116,10 +147,20 @@ describe('an entry’s search settings', () => {
     expect(entryOf(run(s, updatePost({ noindex: false }))).seo).toEqual(rest);
     const { searchHidden: _hidden, ...kept } = entryOf(s).seo!;
     expect(entryOf(run(s, updatePost({ searchHidden: false }))).seo).toEqual(kept);
-    const cleared = run(s, updatePost({ seoTitle: '', description: '  ', socialImage: null, canonical: '', noindex: false, searchHidden: false }));
+    const cleared = run(
+      s,
+      updatePost({ seoTitle: '', description: '  ', socialImage: null, canonical: '', noindex: false, searchHidden: false })
+    );
     expect(entryOf(cleared)).not.toHaveProperty('seo');
     // A new entry can be made with them.
-    const made = run(state, { type: 'entry.create', collectionId: 'posts', entryId: 'en_new', title: 'New', seoTitle: 'New at the studio', noindex: true });
+    const made = run(state, {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_new',
+      title: 'New',
+      seoTitle: 'New at the studio',
+      noindex: true
+    });
     expect(made.collections.posts.entries.en_new.seo).toEqual({ title: 'New at the studio', noindex: true });
   });
 
@@ -141,18 +182,46 @@ describe('an entry’s search settings', () => {
     const session = await ProjectSession.create(dir, seoSite().state);
     try {
       const ok = async (p: Promise<{ ok: boolean; error?: { message: string } }>) => expect((await p).error?.message).toBeUndefined();
-      await ok(session.apply({ operations: [updatePost({ seoTitle: 'Spring at Riverside', canonical: 'https://journal.example/spring/', noindex: true, updatedAt: '2027-03-09' })] }, { label: 'Change post search settings' }));
-      expect(entryOf(session.state)).toMatchObject({ updatedAt: '2027-03-09', seo: { title: 'Spring at Riverside', canonical: 'https://journal.example/spring/', noindex: true } });
+      await ok(
+        session.apply(
+          {
+            operations: [
+              updatePost({
+                seoTitle: 'Spring at Riverside',
+                canonical: 'https://journal.example/spring/',
+                noindex: true,
+                updatedAt: '2027-03-09'
+              })
+            ]
+          },
+          { label: 'Change post search settings' }
+        )
+      );
+      expect(entryOf(session.state)).toMatchObject({
+        updatedAt: '2027-03-09',
+        seo: { title: 'Spring at Riverside', canonical: 'https://journal.example/spring/', noindex: true }
+      });
       await ok(session.undo());
       expect(entryOf(session.state).seo).toBeUndefined();
       expect(entryOf(session.state).updatedAt).toBeUndefined();
       await ok(session.redo());
-      expect(entryOf(session.state)).toMatchObject({ updatedAt: '2027-03-09', seo: { title: 'Spring at Riverside', canonical: 'https://journal.example/spring/', noindex: true } });
-      expect(entryOf(session.state).seo).toEqual({ title: 'Spring at Riverside', canonical: 'https://journal.example/spring/', noindex: true });
+      expect(entryOf(session.state)).toMatchObject({
+        updatedAt: '2027-03-09',
+        seo: { title: 'Spring at Riverside', canonical: 'https://journal.example/spring/', noindex: true }
+      });
+      expect(entryOf(session.state).seo).toEqual({
+        title: 'Spring at Riverside',
+        canonical: 'https://journal.example/spring/',
+        noindex: true
+      });
       await session.close();
       const again = await ProjectSession.open(dir, 'reopen');
       expect(entryOf(again.state).updatedAt).toBe('2027-03-09');
-      expect(entryOf(again.state).seo).toEqual({ title: 'Spring at Riverside', canonical: 'https://journal.example/spring/', noindex: true });
+      expect(entryOf(again.state).seo).toEqual({
+        title: 'Spring at Riverside',
+        canonical: 'https://journal.example/spring/',
+        noindex: true
+      });
       await again.close();
     } finally {
       await session.close().catch(() => undefined);
@@ -179,26 +248,81 @@ describe('an entry’s search settings', () => {
     const { state, services } = seoSite();
     const s = run(
       state,
-      updatePost({ seoTitle: 'T', description: 'D', socialImage: 'img_bowls', canonical: 'https://a.example/', noindex: true, searchHidden: true, updatedAt: '2027-01-02' }),
+      updatePost({
+        seoTitle: 'T',
+        description: 'D',
+        socialImage: 'img_bowls',
+        canonical: 'https://a.example/',
+        noindex: true,
+        searchHidden: true,
+        updatedAt: '2027-01-02'
+      }),
       { type: 'page.update', pageId: services, canonical: 'https://b.example/', updatedAt: '2027-01-03' }
     );
     const read = (op: EditOperation) => readFields(s, [op])![0];
-    expect(read(updatePost({ seoTitle: 'x', description: 'x', socialImage: 'x', canonical: 'x', noindex: false, searchHidden: false, updatedAt: null }))).toEqual({
+    expect(
+      read(
+        updatePost({
+          seoTitle: 'x',
+          description: 'x',
+          socialImage: 'x',
+          canonical: 'x',
+          noindex: false,
+          searchHidden: false,
+          updatedAt: null
+        })
+      )
+    ).toEqual({
       found: true,
-      value: { seoTitle: 'T', description: 'D', socialImage: 'img_bowls', canonical: 'https://a.example/', noindex: true, searchHidden: true, updatedAt: '2027-01-02' }
+      value: {
+        seoTitle: 'T',
+        description: 'D',
+        socialImage: 'img_bowls',
+        canonical: 'https://a.example/',
+        noindex: true,
+        searchHidden: true,
+        updatedAt: '2027-01-02'
+      }
     });
-    expect(read({ type: 'page.update', pageId: services, canonical: 'x', updatedAt: null })).toEqual({ found: true, value: { canonical: 'https://b.example/', updatedAt: '2027-01-03' } });
+    expect(read({ type: 'page.update', pageId: services, canonical: 'x', updatedAt: null })).toEqual({
+      found: true,
+      value: { canonical: 'https://b.example/', updatedAt: '2027-01-03' }
+    });
     // One field at a time, as the writer sends them.
-    for (const [key, value] of Object.entries({ description: 'D', socialImage: 'img_bowls', canonical: 'https://a.example/', noindex: true, searchHidden: true }))
-      expect(read(updatePost({ [key]: key === 'socialImage' ? null : key === 'noindex' || key === 'searchHidden' ? false : '' }))).toEqual({ found: true, value: { [key]: value } });
+    for (const [key, value] of Object.entries({
+      description: 'D',
+      socialImage: 'img_bowls',
+      canonical: 'https://a.example/',
+      noindex: true,
+      searchHidden: true
+    }))
+      expect(read(updatePost({ [key]: key === 'socialImage' ? null : key === 'noindex' || key === 'searchHidden' ? false : '' }))).toEqual({
+        found: true,
+        value: { [key]: value }
+      });
   });
 
   it('carries a post’s search description, sharing image and switches to its copy, but not what names the original', () => {
     const { state } = seoSite();
-    const s = run(state, updatePost({ seoTitle: 'Spring', description: 'Six weeks.', socialImage: 'img_bowls', canonical: 'https://journal.example/spring/', noindex: true, searchHidden: true }));
+    const s = run(
+      state,
+      updatePost({
+        seoTitle: 'Spring',
+        description: 'Six weeks.',
+        socialImage: 'img_bowls',
+        canonical: 'https://journal.example/spring/',
+        noindex: true,
+        searchHidden: true
+      })
+    );
     const plan = duplicatePostOps(s, POST)!;
     const copied = run(s, ...plan.ops);
-    expect(copied.collections.posts.entries[plan.ref.entryId].seo).toEqual({ description: 'Six weeks.', socialImage: 'img_bowls', noindex: true, searchHidden: true });
+    expect(copied.collections.posts.entries[plan.ref.entryId].seo).toEqual({
+      description: 'Six weeks.',
+      socialImage: 'img_bowls',
+      noindex: true,
+      searchHidden: true
+    });
     // What the copy could not be made with (written by hand) is left out, rather than refusing the copy.
     const odd = copy(s);
     entryOf(odd).seo = { ...entryOf(odd).seo, socialImage: 'img_gone', description: 'x'.repeat(400) };
@@ -249,9 +373,25 @@ describe('an entry’s generated page', () => {
     const withImage = copy(state);
     withImage.assets.assets.img_cups = image('img_cups', { altSuggestion: 'Cups drying on a rack' });
     withImage.site.twitterSite = 'riverside';
-    const set = run(withImage, updatePost({ seoTitle: 'Learn to throw this spring', description: 'Six weeks at the wheel, from clay to glaze.', socialImage: 'img_cups', canonical: 'https://journal.example/spring/' }));
+    const set = run(
+      withImage,
+      updatePost({
+        seoTitle: 'Learn to throw this spring',
+        description: 'Six weeks at the wheel, from clay to glaze.',
+        socialImage: 'img_cups',
+        canonical: 'https://journal.example/spring/'
+      })
+    );
     const meta = post(set);
-    expect(meta).toMatchObject({ title: 'Learn to throw this spring', socialTitle: 'Learn to throw this spring', description: 'Six weeks at the wheel, from clay to glaze.', imageId: 'img_cups', imageSource: 'own', canonical: 'https://journal.example/spring/', url: SPRING });
+    expect(meta).toMatchObject({
+      title: 'Learn to throw this spring',
+      socialTitle: 'Learn to throw this spring',
+      description: 'Six weeks at the wheel, from clay to glaze.',
+      imageId: 'img_cups',
+      imageSource: 'own',
+      canonical: 'https://journal.example/spring/',
+      url: SPRING
+    });
     const head = headOf(generateEntry(set, 'posts', 'en_spring'));
     expect(head).toContain('<title>{"Learn to throw this spring"}</title>');
     expect(head).toContain('<meta property="og:title" content={"Learn to throw this spring"} />');
@@ -268,13 +408,26 @@ describe('an entry’s generated page', () => {
     expect(sitemapUrls(set)).not.toContain(SPRING);
     expect(meta.visibility).toMatchObject({ website: true, indexable: true, sitemap: false, jsonLd: true });
     // A canonical URL that names the post's own address is no copy, however it is spelled.
-    for (const own of [SPRING, SPRING.slice(0, -1), SPRING.replace('spring', '%73pring')]) expect(sitemapUrls(run(set, updatePost({ canonical: own }))), own).toContain(SPRING);
+    for (const own of [SPRING, SPRING.slice(0, -1), SPRING.replace('spring', '%73pring')])
+      expect(sitemapUrls(run(set, updatePost({ canonical: own }))), own).toContain(SPRING);
     // Another address on the same site is one, an escaped "/" being part of a segment and not a separator.
-    for (const other of ['https://example.com/studio/blog/', 'https://example.com/studio%2Fblog/spring-pottery-classes/', `${SPRING}/`, `${SPRING}?page=2`])
+    for (const other of [
+      'https://example.com/studio/blog/',
+      'https://example.com/studio%2Fblog/spring-pottery-classes/',
+      `${SPRING}/`,
+      `${SPRING}?page=2`
+    ])
       expect(sitemapUrls(run(set, updatePost({ canonical: other }))), other).not.toContain(SPRING);
     // Cleared, each falls back again: the entry's title, its excerpt, its featured image before the site's.
     const back = run(set, updatePost({ seoTitle: '', description: '', socialImage: null, canonical: '', featuredImage: 'img_bowls' }));
-    expect(post(back)).toMatchObject({ title: 'Spring pottery classes · Riverside Studio', socialTitle: 'Spring pottery classes', description: entryOf(state).excerpt, imageId: 'img_bowls', imageSource: 'featured', canonical: SPRING });
+    expect(post(back)).toMatchObject({
+      title: 'Spring pottery classes · Riverside Studio',
+      socialTitle: 'Spring pottery classes',
+      description: entryOf(state).excerpt,
+      imageId: 'img_bowls',
+      imageSource: 'featured',
+      canonical: SPRING
+    });
   });
 
   it('keeps an own sharing image gone from the library as no image, rather than quietly sharing another', () => {
@@ -285,7 +438,9 @@ describe('an entry’s generated page', () => {
     const head = headOf(generateEntry(s, 'posts', 'en_spring'));
     expect(head.filter((l) => /og:image|twitter:image/.test(l))).toEqual([]);
     expect(head).toContain('<meta name="twitter:card" content="summary" />');
-    expect(collectionDiagnostics(s, new Map()).filter((d) => d.site === 'socialImage')).toEqual([expect.objectContaining({ severity: 'warning', code: 'ASSET_MISSING', owner: { kind: 'entry', id: 'en_spring' } })]);
+    expect(collectionDiagnostics(s, new Map()).filter((d) => d.site === 'socialImage')).toEqual([
+      expect.objectContaining({ severity: 'warning', code: 'ASSET_MISSING', owner: { kind: 'entry', id: 'en_spring' } })
+    ]);
   });
 
   it('asks search engines not to list a noindex post and leaves it out of every indexable output, while it stays published', () => {
@@ -303,17 +458,25 @@ describe('an entry’s generated page', () => {
     // An audit judges only what search engines may list: a too-short title on a noindex post is nobody's business.
     const short = run(state, updatePost({ seoTitle: 'Spring' }));
     expect(runSeoAudit(short).some((f) => f.code === 'SEO_TITLE_LENGTH' && f.owner?.id === 'en_spring')).toBe(true);
-    expect(runSeoAudit(run(short, updatePost({ noindex: true }))).some((f) => f.code === 'SEO_TITLE_LENGTH' && f.owner?.id === 'en_spring')).toBe(false);
+    expect(
+      runSeoAudit(run(short, updatePost({ noindex: true }))).some((f) => f.code === 'SEO_TITLE_LENGTH' && f.owner?.id === 'en_spring')
+    ).toBe(false);
   });
 
   it('sends an audit finding about a post’s own search title or description to that field', () => {
     const { state } = seoSite();
-    const where = (s: ProjectState, code: string) => runSeoAudit(s).find((f) => f.code === code && f.owner?.id === 'en_spring')?.destination;
+    const where = (s: ProjectState, code: string) =>
+      runSeoAudit(s).find((f) => f.code === code && f.owner?.id === 'en_spring')?.destination;
     const own = run(state, updatePost({ seoTitle: 'Spring', description: 'Too short.' }));
     expect(where(own, 'SEO_TITLE_LENGTH')).toEqual({ kind: 'entry', ...POST, field: 'seoTitle' });
     expect(where(own, 'SEO_DESCRIPTION_LENGTH')).toEqual({ kind: 'entry', ...POST, field: 'seoDescription' });
     // Without its own, the post's title and excerpt are what search engines see, and where the fix is.
-    const plain = run(state, { type: 'entry.update', ...POST, title: 'Spring pottery classes for complete beginners and returning students', excerpt: 'Too short.' });
+    const plain = run(state, {
+      type: 'entry.update',
+      ...POST,
+      title: 'Spring pottery classes for complete beginners and returning students',
+      excerpt: 'Too short.'
+    });
     expect(where(plain, 'SEO_TITLE_LENGTH')).toEqual({ kind: 'entry', ...POST, field: 'title' });
     expect(where(plain, 'SEO_DESCRIPTION_LENGTH')).toEqual({ kind: 'entry', ...POST, field: 'excerpt' });
   });
@@ -340,7 +503,19 @@ describe('an entry’s generated page', () => {
     expect(generateProject(s).get('static/sitemap.xml')).not.toContain(SPRING);
     expect(generateProject(s).get('static/llms.txt')).not.toContain(SPRING);
     // A post that shows no picture from the library is not made again when the library changes.
-    s = run(s, { type: 'site.update', socialImage: null }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_plain', title: 'Opening hours', publishedAt: '2027-01-05', draft: false, body: ['Open every day but Monday.'] });
+    s = run(
+      s,
+      { type: 'site.update', socialImage: null },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_plain',
+        title: 'Opening hours',
+        publishedAt: '2027-01-05',
+        draft: false,
+        body: ['Open every day but Monday.']
+      }
+    );
     check();
     s = copy(s);
     s.assets.assets.img_new = image('img_new');
@@ -356,7 +531,9 @@ describe('an entry’s generated page', () => {
     expect(assetUsages(base).img_cups).toBeUndefined();
     const s = run(base, updatePost({ socialImage: 'img_cups' }));
     expect(assetUsages(s).img_cups).toBe(1);
-    expect(entryImageUses(s, 'img_cups')).toEqual([{ target: null, entry: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring pottery classes', field: 'sharing' } }]);
+    expect(entryImageUses(s, 'img_cups')).toEqual([
+      { target: null, entry: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring pottery classes', field: 'sharing' } }
+    ]);
     expect(refused(s, [{ type: 'asset.remove', assetId: 'img_cups' }])).toMatch(/used 1 time/);
     // Once the post goes back to its default, the image can go.
     expect(run(s, updatePost({ socialImage: null }), { type: 'asset.remove', assetId: 'img_cups' }).assets.assets.img_cups).toBeUndefined();
@@ -380,13 +557,19 @@ describe('a page’s canonical URL, revision date and complete tags', () => {
     const cleared = run(s, { type: 'page.update', pageId: services, canonical: '' });
     expect(cleared.pages[services].seo).not.toHaveProperty('canonical');
     expect(sitemapUrls(cleared)).toContain('https://example.com/studio/services/');
-    expect(headOf(generatePage(cleared, cleared.pages[services], {}))).toContain('<link rel="canonical" href={"https://example.com/studio/services/"} />');
+    expect(headOf(generatePage(cleared, cleared.pages[services], {}))).toContain(
+      '<link rel="canonical" href={"https://example.com/studio/services/"} />'
+    );
     expect(refused(state, [{ type: 'page.update', pageId: services, canonical: '/classes/' }])).toMatch(/full address/);
   });
 
   it('writes a canonical URL even without a public URL, and nothing that needs one', () => {
     const { state, services } = seoSite();
-    const s = run(state, { type: 'site.update', baseUrl: '' }, { type: 'page.update', pageId: services, canonical: 'https://partner.example/classes/' });
+    const s = run(
+      state,
+      { type: 'site.update', baseUrl: '' },
+      { type: 'page.update', pageId: services, canonical: 'https://partner.example/classes/' }
+    );
     const head = headOf(generatePage(s, s.pages[services], {}));
     expect(head).toContain('<link rel="canonical" href={"https://partner.example/classes/"} />');
     expect(head).toContain('<meta property="og:url" content={"https://partner.example/classes/"} />');
@@ -417,14 +600,32 @@ describe('a page’s canonical URL, revision date and complete tags', () => {
 
   it('names each page’s locale, and on a page with versions in other languages, theirs', () => {
     const { state, home } = seoSite();
-    const s = run(state, { type: 'page.create', pageId: 'pg_fr', title: 'Accueil', route: '/fr/' }, { type: 'page.update', pageId: 'pg_fr', language: 'fr', linkTranslationTo: home }, { type: 'page.create', pageId: 'pg_au', title: 'G’day', route: '/au/' }, { type: 'page.update', pageId: 'pg_au', language: 'en-AU', linkTranslationTo: home });
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_fr', title: 'Accueil', route: '/fr/' },
+      { type: 'page.update', pageId: 'pg_fr', language: 'fr', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_au', title: 'G’day', route: '/au/' },
+      { type: 'page.update', pageId: 'pg_au', language: 'en-AU', linkTranslationTo: home }
+    );
     const locales = (pageId: string) => headOf(generatePage(s, s.pages[pageId], {})).filter((l) => l.includes('og:locale'));
-    expect(locales(home)).toEqual(['<meta property="og:locale" content="en_US" />', '<meta property="og:locale:alternate" content="fr_FR" />', '<meta property="og:locale:alternate" content="en_AU" />']);
-    expect(locales('pg_fr')).toEqual(['<meta property="og:locale" content="fr_FR" />', '<meta property="og:locale:alternate" content="en_US" />', '<meta property="og:locale:alternate" content="en_AU" />']);
+    expect(locales(home)).toEqual([
+      '<meta property="og:locale" content="en_US" />',
+      '<meta property="og:locale:alternate" content="fr_FR" />',
+      '<meta property="og:locale:alternate" content="en_AU" />'
+    ]);
+    expect(locales('pg_fr')).toEqual([
+      '<meta property="og:locale" content="fr_FR" />',
+      '<meta property="og:locale:alternate" content="en_US" />',
+      '<meta property="og:locale:alternate" content="en_AU" />'
+    ]);
     // A page without versions names its own alone.
     expect(locales('pg_services')).toEqual(['<meta property="og:locale" content="en_US" />']);
     // Versions whose languages share one Open Graph locale name it once.
-    const both = run(s, { type: 'page.create', pageId: 'pg_frfr', title: 'Accueil (France)', route: '/fr-fr/' }, { type: 'page.update', pageId: 'pg_frfr', language: 'fr-FR', linkTranslationTo: home });
+    const both = run(
+      s,
+      { type: 'page.create', pageId: 'pg_frfr', title: 'Accueil (France)', route: '/fr-fr/' },
+      { type: 'page.update', pageId: 'pg_frfr', language: 'fr-FR', linkTranslationTo: home }
+    );
     expect(headOf(generatePage(both, both.pages[home], {})).filter((l) => l.includes('og:locale'))).toEqual([
       '<meta property="og:locale" content="en_US" />',
       '<meta property="og:locale:alternate" content="fr_FR" />',
@@ -438,9 +639,15 @@ describe('a page’s canonical URL, revision date and complete tags', () => {
     s.pages[services].seo.canonical = 'partner.example/classes';
     s.pages[services].updatedAt = 'last week';
     entryOf(s).seo = { canonical: 'not a url', noindex: true };
-    const codes = validateState(s).filter((d) => d.owner?.id === services).map((d) => d.code);
+    const codes = validateState(s)
+      .filter((d) => d.owner?.id === services)
+      .map((d) => d.code);
     expect(codes).toEqual(expect.arrayContaining(['CANONICAL_INVALID', 'PAGE_DATE_INVALID']));
-    expect(collectionDiagnostics(s, new Map()).filter((d) => d.owner?.id === 'en_spring').map((d) => d.code)).toContain('CANONICAL_INVALID');
+    expect(
+      collectionDiagnostics(s, new Map())
+        .filter((d) => d.owner?.id === 'en_spring')
+        .map((d) => d.code)
+    ).toContain('CANONICAL_INVALID');
     expect(createSeoResolver(s).resolve({ kind: 'page', pageId: services })!.canonical).toBe('https://example.com/studio/services/');
     expect(post(s).canonical).toBe(SPRING);
     expect(generateSitemap(s)).toContain('<loc>https://example.com/studio/services/</loc></url>');

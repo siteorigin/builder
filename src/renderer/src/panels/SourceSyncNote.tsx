@@ -8,7 +8,9 @@ import { syncCountsText } from '../lib/sources';
 /** A sync's time, as this computer writes dates, kept machine-readable. */
 export function SyncTime({ at }: { at: string }) {
   const d = new Date(at);
-  return <time dateTime={at}>{Number.isNaN(d.getTime()) ? at : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>;
+  return (
+    <time dateTime={at}>{Number.isNaN(d.getTime()) ? at : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>
+  );
 }
 
 /**
@@ -46,7 +48,9 @@ export function SourceSyncNote({
     return (
       <div className="posts-source-note">
         <Plug aria-hidden="true" />
-        <span className="posts-source-text">The source these entries were synced from is no longer in the project. Detach the collection to edit them here.</span>
+        <span className="posts-source-text">
+          The source these entries were synced from is no longer in the project. Detach the collection to edit them here.
+        </span>
       </div>
     );
   const failure = status?.lastFailure;
@@ -62,7 +66,8 @@ export function SourceSyncNote({
       <div className="posts-source-note is-failed" data-testid="source-sync-failed">
         <AlertTriangle aria-hidden="true" />
         <span className="posts-source-text">
-          {attached ? 'The last sync' : 'The first sync'} from {name ?? 'its source'} failed on <SyncTime at={failure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}{' '}
+          {attached ? 'The last sync' : 'The first sync'} from {name ?? 'its source'} failed on <SyncTime at={failure.at} />.{' '}
+          {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}{' '}
           {success ? (
             <>
               The last sync that succeeded was on <SyncTime at={success} />

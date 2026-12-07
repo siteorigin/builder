@@ -76,15 +76,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'pages-options', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'pages-options',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the Pages panel did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -93,21 +112,35 @@ const headerMenuId = shellMenus(state, 'header')[0].node.id;
 /** A Spanish home page, with a header of its own in Spanish. */
 const added = applyOperations(state, [{ type: 'page.create', title: 'Inicio', route: '/es/' }]);
 const spanishPage = added.results[0].pageId as string;
-const bilingual = applyOperations(added.state, [{ type: 'page.update', pageId: spanishPage, language: 'es', linkTranslationTo: state.site.homePageId }, { type: 'shell.localize', part: 'header', language: 'es' }]).state;
+const bilingual = applyOperations(added.state, [
+  { type: 'page.update', pageId: spanishPage, language: 'es', linkTranslationTo: state.site.homePageId },
+  { type: 'shell.localize', part: 'header', language: 'es' }
+]).state;
 const [englishMenu, spanishMenu] = shellMenus(bilingual, 'header').map((m) => m.node.id);
 /** A header with something in it, but no menu. */
 const BOX = { id: 'n_box', kind: 'element' as const, tag: 'div', children: [] };
-const noHeaderMenu = { ...state, site: { ...state.site, shell: { ...state.site.shell, header: { rootIds: [BOX.id], nodes: { [BOX.id]: BOX } } } } } as ProjectState;
+const noHeaderMenu = {
+  ...state,
+  site: { ...state.site, shell: { ...state.site.shell, header: { rootIds: [BOX.id], nodes: { [BOX.id]: BOX } } } }
+} as ProjectState;
 /** Stands in for the Inspector's links list, which Edit header menu… focuses. */
-const LINKS = '<div id="dock-panel-inspect"><div data-list="links"><div class="list-editor-head"><button class="title">First link</button></div></div></div>';
+const LINKS =
+  '<div id="dock-panel-inspect"><div data-list="links"><div class="list-editor-head"><button class="title">First link</button></div></div></div>';
 
 const IMPORT = /^Import…/;
 const options = (p: Page) => p.getByRole('button', { name: 'Pages options' });
 const headerItem = (p: Page) => p.getByRole('menuitem', { name: /^Edit header menu…/ });
 const onLinks = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.closest('[data-list="links"]')`);
-const editing = (p: Page) => p.evaluate('(({ selection, rightTab, dockOpen, modal }) => ({ selection, rightTab, dockOpen, modal }))(window.store.getState())');
-const EDITING = { selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: headerMenuId }, rightTab: 'inspect', dockOpen: true, modal: null };
-const shown = (p: Page) => p.evaluate<[string, string | undefined]>('[window.store.getState().pageId, window.store.getState().selection?.nodeId]');
+const editing = (p: Page) =>
+  p.evaluate('(({ selection, rightTab, dockOpen, modal }) => ({ selection, rightTab, dockOpen, modal }))(window.store.getState())');
+const EDITING = {
+  selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: headerMenuId },
+  rightTab: 'inspect',
+  dockOpen: true,
+  modal: null
+};
+const shown = (p: Page) =>
+  p.evaluate<[string, string | undefined]>('[window.store.getState().pageId, window.store.getState().selection?.nodeId]');
 const elsewhere = (p: Page) => p.evaluate("window.store.setState({ rightTab: 'styles', dockOpen: false, selection: null })");
 const openCommands = (p: Page) => p.evaluate("window.store.setState({ modal: { kind: 'cmdk' } })");
 const search = (p: Page) => p.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
@@ -119,10 +152,12 @@ const chooseFolder = (p: Page) => importDialog(p).getByRole('button', { name: 'C
 const PAGES = { collectionId: null, pages: true };
 const reads = (p: Page) => p.evaluate<unknown[][]>('window.reads');
 /** The focused menu item's words (the menu itself holds the same words while no item has focus yet). */
-const focusedItem = (p: Page) => p.evaluate<string>(`document.activeElement?.getAttribute('role') === 'menuitem' ? document.activeElement.textContent : ''`);
+const focusedItem = (p: Page) =>
+  p.evaluate<string>(`document.activeElement?.getAttribute('role') === 'menuitem' ? document.activeElement.textContent : ''`);
 /** Focus is on the options button itself (its menu has the same name). */
 const onButton = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.matches('button.pages-head-options')`);
-const setReadOnly = (p: Page, readOnly: { reason: string; canUnlock: boolean } | null) => p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${JSON.stringify(readOnly)} } }))`);
+const setReadOnly = (p: Page, readOnly: { reason: string; canUnlock: boolean } | null) =>
+  p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${JSON.stringify(readOnly)} } }))`);
 const anyImport = (p: Page) => p.getByText(IMPORT).count();
 
 interface Head {
@@ -396,7 +431,11 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
 
   it('has only the title, Add page and its options in the header', () =>
     withPanel(async (page) => {
-      expect(await page.evaluate(`[...document.querySelectorAll('.pages-panel .panel-head > *')].map((e) => e.getAttribute('aria-label') ?? e.textContent.trim())`)).toEqual(['Pages', 'Add page', 'Pages options']);
+      expect(
+        await page.evaluate(
+          `[...document.querySelectorAll('.pages-panel .panel-head > *')].map((e) => e.getAttribute('aria-label') ?? e.textContent.trim())`
+        )
+      ).toEqual(['Pages', 'Add page', 'Pages options']);
     }));
 
   it('offers no import where the project cannot be imported into, and nothing over a read-only one', () =>
@@ -413,7 +452,9 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       await setReadOnly(page, null);
       expect(await options(page).count()).toBe(1);
       // A collaborator in a live session edits the header menu, but cannot import.
-      await page.evaluate(`window.store.setState((s) => ({ remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator', previewRevision: null }, snapshot: { ...s.snapshot, workspaceKey: 'remote:j1' } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator', previewRevision: null }, snapshot: { ...s.snapshot, workspaceKey: 'remote:j1' } }))`
+      );
       await options(page).click();
       await headerItem(page).waitFor();
       expect(await anyImport(page)).toBe(0);

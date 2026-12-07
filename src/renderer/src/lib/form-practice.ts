@@ -59,7 +59,16 @@ export function formsOf(value: unknown): PreviewForm[] {
     // An address too long to show whole is shown cut short, and never offered for a live test: the author would confirm
     // an address they could not read, and the page would refuse the shortened one.
     const destination = whole.slice(0, MAX_DESTINATION);
-    return [{ id, label: str(r.label, 80), place: r.place === 'header' || r.place === 'footer' ? r.place : 'page', service, destination, live: r.live === true && !!destination && destination === whole }];
+    return [
+      {
+        id,
+        label: str(r.label, 80),
+        place: r.place === 'header' || r.place === 'footer' ? r.place : 'page',
+        service,
+        destination,
+        live: r.live === true && !!destination && destination === whole
+      }
+    ];
   });
 }
 
@@ -72,7 +81,15 @@ export function formSendOf(p: Record<string, unknown>): FormSend | null {
   const status = typeof p.status === 'number' && Number.isInteger(p.status) && p.status >= 100 && p.status < 600 ? p.status : undefined;
   // A reply from the service is the only way a live test is sent or refused.
   if ((result === 'sent' || result === 'refused') && status === undefined) return null;
-  return { id, requestId: str(p.requestId, 100) || undefined, kind, result, status, destination: str(p.destination, 2000) || undefined, redirected: str(p.redirected, 2000) || undefined };
+  return {
+    id,
+    requestId: str(p.requestId, 100) || undefined,
+    kind,
+    result,
+    status,
+    destination: str(p.destination, 2000) || undefined,
+    redirected: str(p.redirected, 2000) || undefined
+  };
 }
 
 /** An address as the author reads it: host, path and query, without the scheme. */
@@ -194,7 +211,8 @@ export function formSendNote(send: FormSend, form?: PreviewForm, named?: string,
 }
 
 /** Where the service passed a real test on to, when it did. */
-const passedOn = (send: FormSend, site?: SiteAddress) => (send.redirected ? `, which passed it on to ${testDestination(send.redirected, site)}` : '');
+const passedOn = (send: FormSend, site?: SiteAddress) =>
+  send.redirected ? `, which passed it on to ${testDestination(send.redirected, site)}` : '';
 
 /** Whether a send's report is the last word on it, rather than one saying it has started. */
 export const sendSettled = (send: FormSend) => send.result !== 'sending';

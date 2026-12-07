@@ -54,7 +54,8 @@ async function region(name) {
   const bottom = Math.ceil(bar.y + bar.height);
   if (name === 'top') return { x: 0, y: 0, width: vp.width, height: Math.min(vp.height, bottom + 56) };
   // A menu open under the bar's centre or end.
-  if (name === 'menu') return { x: Math.round(vp.width / 2 - 200), y: 0, width: Math.round(vp.width / 2 + 200), height: Math.min(vp.height, bottom + 340) };
+  if (name === 'menu')
+    return { x: Math.round(vp.width / 2 - 200), y: 0, width: Math.round(vp.width / 2 + 200), height: Math.min(vp.height, bottom + 340) };
   throw new Error(`unknown region ${name}`);
 }
 
@@ -65,7 +66,11 @@ async function shot(state, check, { themes = BOTH, area = 'top', keepPointer = f
     // Park the pointer on the empty foot of the icon rail, away from every toolbar control.
     if (!keepPointer) await win.mouse.move(24, win.viewportSize().height - 60);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await region(area) });
@@ -76,7 +81,7 @@ async function shot(state, check, { themes = BOTH, area = 'top', keepPointer = f
 }
 
 const escape = async (n = 1) => {
-  for (let i = 0; i < n; i++) await win.keyboard.press('Escape'), await pause(150);
+  for (let i = 0; i < n; i++) (await win.keyboard.press('Escape'), await pause(150));
 };
 const width = async (w) => {
   await win.setViewportSize({ width: w, height: H });
@@ -98,7 +103,10 @@ const apply = (operations, label) =>
 
 // ---- A populated project, just opened: nothing to undo or redo ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);

@@ -31,7 +31,13 @@ export interface LocalModelProfile {
 }
 
 /** Any model without its own entry: grammar-constrained JSON, which does not depend on its chat template. */
-export const DEFAULT_LOCAL_PROFILE: LocalModelProfile = { toolCalling: 'constrained-json', contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW, maxOutput: 8192, temperature: 0.2, prompt: 'full' };
+export const DEFAULT_LOCAL_PROFILE: LocalModelProfile = {
+  toolCalling: 'constrained-json',
+  contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW,
+  maxOutput: 8192,
+  temperature: 0.2,
+  prompt: 'full'
+};
 
 /** Per-model overrides, first match wins. A model the app ships with is added here as one entry. */
 export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<LocalModelProfile> }> = [
@@ -60,7 +66,8 @@ export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<Local
  * and only its `</think>` shows where the answer begins. Qwen3-Coder and Qwen3's 2507 instruct models do not reason. Only
  * the last part of a path counts, as for the profiles.
  */
-const THINKS_IN_PROMPT = /(?<![a-z0-9])(?:qwen[-_]?3(?![0-9])(?![-_]?coder)(?![^\\/]*instruct[-_]?2507)|qwq|deepseek[-_]?r1(?![0-9]))(?![^\\/]*[\\/])/i;
+const THINKS_IN_PROMPT =
+  /(?<![a-z0-9])(?:qwen[-_]?3(?![0-9])(?![-_]?coder)(?![^\\/]*instruct[-_]?2507)|qwq|deepseek[-_]?r1(?![0-9]))(?![^\\/]*[\\/])/i;
 
 export function thinksInPrompt(id: string): boolean {
   return THINKS_IN_PROMPT.test(id);
@@ -74,7 +81,11 @@ export function localModelProfile(id: string, profiles = LOCAL_MODEL_PROFILES): 
  * The context a run on a local model plans against: the smaller of what the author set and what the server reported,
  * and the profile's size when neither is known (`known` false: it is only assumed).
  */
-export function localWindow(configured: number | null | undefined, reported: number | null | undefined, profile: Pick<LocalModelProfile, 'contextWindow'>): { tokens: number; known: boolean } {
+export function localWindow(
+  configured: number | null | undefined,
+  reported: number | null | undefined,
+  profile: Pick<LocalModelProfile, 'contextWindow'>
+): { tokens: number; known: boolean } {
   const sizes = [configured, reported].filter((n): n is number => typeof n === 'number');
   return sizes.length ? { tokens: Math.min(...sizes), known: true } : { tokens: profile.contextWindow, known: false };
 }

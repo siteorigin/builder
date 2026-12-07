@@ -72,7 +72,16 @@ describe('Write with AI', () => {
 
 describe('the request for the message box', () => {
   const req: ChatFocusRequest = { workspaceKey: 'opening#1', pageId: 'pg_about', at: 1000 };
-  const ready = { now: 1200, workspaceKey: 'opening#1', pageId: 'pg_about', chatShown: true, box: true, boxForced: false, configured: true, asking: false };
+  const ready = {
+    now: 1200,
+    workspaceKey: 'opening#1',
+    pageId: 'pg_about',
+    chatShown: true,
+    box: true,
+    boxForced: false,
+    configured: true,
+    asking: false
+  };
 
   it('focuses the box as soon as it shows', () => {
     expect(chatFocusStep(req, ready)).toBe('focus');

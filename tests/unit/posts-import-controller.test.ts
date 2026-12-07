@@ -3,7 +3,21 @@
  * project, skipping them changes nothing, and the author's choice to update them reaches the import, as one change.
  * An import into Posts brings the export's pages too (#1847).
  */
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -28,7 +42,9 @@ const env = vi.hoisted(() => ({
    * The test source's members, each with its version now, and how the import used them: how often it was opened and
    * closed, what it read, and a read a test holds until it lets it go.
    */
-  opened: undefined as undefined | { members: Map<string, { bytes: Buffer; version: string }>; opens: number; reads: string[]; closed: number; holdRead?: Promise<void> }
+  opened: undefined as
+    | undefined
+    | { members: Map<string, { bytes: Buffer; version: string }>; opens: number; reads: string[]; closed: number; holdRead?: Promise<void> }
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -46,7 +62,15 @@ vi.mock('../../src/main/posts-import/process', async () => {
   const { readDuplicator } = await import('../../src/main/posts-import/duplicator-read');
   const { ReadStopped } = await import('../../src/main/posts-import/client');
   type Options = import('../../src/main/posts-import/client').ReadOptions;
-  const read = async (kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
+  const read = async (
+    kind: string,
+    file: string,
+    pages: never,
+    known: never,
+    withPages?: boolean,
+    postTypes?: string[],
+    opts: Options = {}
+  ) => {
     env.withPages.push(!!withPages);
     env.postTypes.push(postTypes);
     const { keeping } = opts;
@@ -62,13 +86,31 @@ vi.mock('../../src/main/posts-import/process', async () => {
       });
     }
     // Sent from the reader's process, as plain data; a source that is not a folder keeps a site that is never read.
-    if (env.source) return { ...(structuredClone(await env.source()) as object), ...(keeping && 'keep' in keeping ? { kept: { bytes: 1, sha256: '0'.repeat(64) } } : {}) };
+    if (env.source)
+      return {
+        ...(structuredClone(await env.source()) as object),
+        ...(keeping && 'keep' in keeping ? { kept: { bytes: 1, sha256: '0'.repeat(64) } } : {})
+      };
     // As the reader's process reads a folder (worker.ts).
     if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
     // A WordPress database dump (#3701), or a backup of the whole site (#3704), read by its own reader as the reader's process does.
     const kept = from ?? (keeping && 'keep' in keeping ? keeping : undefined);
     if (opts.backup) {
-      const read = structuredClone(await readDuplicator(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.backup.stamp, opts.backup.site, opts.password));
+      const read = structuredClone(
+        await readDuplicator(
+          file,
+          pages,
+          undefined,
+          known,
+          withPages,
+          postTypes,
+          undefined,
+          kept,
+          opts.backup.stamp,
+          opts.backup.site,
+          opts.password
+        )
+      );
       return env.forge ? env.forge(read as { pictures?: Record<string, unknown> }) : read;
     }
     if (opts.dump) return structuredClone(await readWordPressDump(file, pages, undefined, known, withPages, postTypes, undefined, kept));
@@ -135,7 +177,11 @@ afterEach(async () => {
 async function exportFolder(): Promise<string> {
   const dir = temp('wp');
   cpSync(join(FIXTURES, 'wordpress'), dir, { recursive: true });
-  const files: Array<[string, number]> = [['uploads/2019/03/snow.jpg', 40], ['uploads/2019/03/loaf.jpg', 120], ['uploads/2019/04/tart.png', 200]];
+  const files: Array<[string, number]> = [
+    ['uploads/2019/03/snow.jpg', 40],
+    ['uploads/2019/03/loaf.jpg', 120],
+    ['uploads/2019/04/tart.png', 200]
+  ];
   for (const [f, red] of files) {
     mkdirSync(join(dir, f, '..'), { recursive: true });
     const img = sharp({ create: { width: 16, height: 16, channels: 3, background: { r: red, g: 80, b: 60 } } });
@@ -178,7 +224,10 @@ describe('naming an imported picture', { timeout: 60_000 }, () => {
 });
 
 describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
-  const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+  const jpeg = (r: number) =>
+    sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } })
+      .jpeg()
+      .toBuffer();
 
   // Saved as Duplicator's ZIP file, or as its own archive format (.daf, #3707) in globs of 64 KB.
   for (const format of ['zip', 'daf'] as const)
@@ -189,17 +238,36 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
       const dir = temp('backup');
       const name = `riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.${format}`;
       const file = join(dir, name);
-      const f = { layout: 'foldered', perTable: true, prefix: 'bkr_', pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) } } as const;
+      const f = {
+        layout: 'foldered',
+        perTable: true,
+        prefix: 'bkr_',
+        pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) }
+      } as const;
       writeFileSync(file, format === 'zip' ? await duplicatorZip(f) : duplicatorDaf(f, { globSize: 64 * 1024 }));
       const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
       if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
       const p = r.preview;
       expect(p).toMatchObject({ kind: 'wordpress', pictures: 2 });
       expect(p.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Summer loaf']);
-      expect(p.missing).toEqual([{ post: 'Gone', ref: 'https://riverside.example/wp-content/uploads/2026/03/missing.jpg', problem: 'it is not in the backup', notFound: true }]);
+      expect(p.missing).toEqual([
+        {
+          post: 'Gone',
+          ref: 'https://riverside.example/wp-content/uploads/2026/03/missing.jpg',
+          problem: 'it is not in the backup',
+          notFound: true
+        }
+      ]);
       // Nothing of the description's keys, salts or passwords, nor the database's private rows, is kept anywhere: not in
       // the review, what it keeps of the site, the project, or anything else the app writes.
-      const written = () => dirs.filter((d) => d !== dir).flatMap((root) => readdirSync(root, { withFileTypes: true, recursive: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)));
+      const written = () =>
+        dirs
+          .filter((d) => d !== dir)
+          .flatMap((root) =>
+            readdirSync(root, { withFileTypes: true, recursive: true })
+              .filter((e) => e.isFile())
+              .map((e) => join(e.parentPath, e.name))
+          );
       const leaks = () => written().flatMap((f) => secretsIn(readFileSync(f)).map((secret) => `${f}: ${secret}`));
       // What the review keeps of the site is among them, and nothing is written beside the backup.
       expect(written().some((f) => f.includes('post-reviews'))).toBe(true);
@@ -224,7 +292,9 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
       expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
       const loaf = posts(c).find((e) => e.title === 'Summer loaf')!;
       expect(loaf.featuredImage).toBe(assets.find((a) => a.originalName === 'snow.jpg')!.id);
-      expect(loaf.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: assets.find((a) => a.originalName === 'loaf.jpg')!.id }));
+      expect(loaf.body).toContainEqual(
+        expect.objectContaining({ type: 'image', assetId: assets.find((a) => a.originalName === 'loaf.jpg')!.id })
+      );
 
       expect(secretsIn(JSON.stringify(c.snapshot()!.state))).toEqual([]);
       expect(leaks()).toEqual([]);
@@ -240,10 +310,14 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     writeFileSync(file, await duplicatorZip({ network: { subsites: [] } }));
     expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({
       ok: false,
-      message: '“network_archive.zip” is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read. Make the backup again with the latest Duplicator, or in WordPress choose Tools → Export on the site to import, then import the file it saves.'
+      message:
+        '“network_archive.zip” is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read. Make the backup again with the latest Duplicator, or in WordPress choose Tools → Export on the site to import, then import the file it saves.'
     });
     writeFileSync(file, await duplicatorZip({ encrypted: true }));
-    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({ ok: false, message: expect.stringMatching(/^“network_archive\.zip” is a Duplicator backup protected by a password in a way Import can’t open\./) });
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^“network_archive\.zip” is a Duplicator backup protected by a password in a way Import can’t open\./)
+    });
 
     writeFileSync(file, await duplicatorZip({ pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120) } }));
     const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
@@ -251,7 +325,10 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     // Made again in its place before the import: its pictures are not read from a file the review never saw.
     writeFileSync(file, await duplicatorZip({ pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(30) } }));
     // Nor read again for other post types: the review stands on the file it read.
-    expect(await c.refreshPostImport(r.preview.id, key(), ['post'])).toEqual({ ok: false, message: 'network_archive.zip changed after it was chosen. Choose Import… again.' });
+    expect(await c.refreshPostImport(r.preview.id, key(), ['post'])).toEqual({
+      ok: false,
+      message: 'network_archive.zip changed after it was chosen. Choose Import… again.'
+    });
     const done = await c.commitPostImport(r.preview.id, key(), false);
     expect(done).toMatchObject({ ok: true, imported: 2 });
     expect(Object.values(c.snapshot()!.state.assets.assets)).toEqual([]);
@@ -265,12 +342,24 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     const dir = temp('backup');
     const file = join(dir, 'riverside.daf');
     writeFileSync(file, duplicatorDaf({}, { password: 'Rye' }));
-    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({ ok: false, password: { id: expect.any(String), name: 'riverside.daf', wrong: false } });
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({
+      ok: false,
+      password: { id: expect.any(String), name: 'riverside.daf', wrong: false }
+    });
     // One whose password's hash isn't one Duplicator writes is damaged.
     writeFileSync(file, duplicatorDaf({}, { passwordHash: '$6$rounds=50000$abcdefgh$hash' }));
-    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({ ok: false, message: '“riverside.daf” is a Duplicator backup that is damaged, so it can’t be read. Download or copy the backup again, then try again.' });
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({
+      ok: false,
+      message:
+        '“riverside.daf” is a Duplicator backup that is damaged, so it can’t be read. Download or copy the backup again, then try again.'
+    });
     writeFileSync(file, dupArchive([{ name: 'notes/readme.txt', data: Buffer.from('notes') }]));
-    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({ ok: false, message: expect.stringMatching(/^“riverside\.daf” is an archive in Duplicator’s own format \(\.daf\) that holds no backup of a WordPress site\./) });
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(
+        /^“riverside\.daf” is an archive in Duplicator’s own format \(\.daf\) that holds no backup of a WordPress site\./
+      )
+    });
 
     // A picture whose glob is damaged is found by its header and refused only as the import reads it.
     const pictures = { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) };
@@ -306,18 +395,31 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
 describe('importing a Duplicator backup protected by a password (#3711)', { timeout: 60_000 }, () => {
   const PASSWORD = 'PW-sentinel-Rye✓';
   const WRONG = 'WRONG-sentinel-pw';
-  const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+  const jpeg = (r: number) =>
+    sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } })
+      .jpeg()
+      .toBuffer();
   /** Every file under `dir`, and what it holds. */
   const filesIn = (dir: string): Array<[string, Buffer]> =>
-    !existsSync(dir) ? [] : readdirSync(dir, { recursive: true, encoding: 'utf8' }).flatMap((f) => (statSync(join(dir, f)).isFile() ? [[f, readFileSync(join(dir, f))] as [string, Buffer]] : []));
-  const holds = (bytes: Buffer, secret: string) => bytes.includes(Buffer.from(secret, 'utf8')) || bytes.includes(Buffer.from(secret, 'utf16le'));
+    !existsSync(dir)
+      ? []
+      : readdirSync(dir, { recursive: true, encoding: 'utf8' }).flatMap((f) =>
+          statSync(join(dir, f)).isFile() ? [[f, readFileSync(join(dir, f))] as [string, Buffer]] : []
+        );
+  const holds = (bytes: Buffer, secret: string) =>
+    bytes.includes(Buffer.from(secret, 'utf8')) || bytes.includes(Buffer.from(secret, 'utf16le'));
 
   /** The backup, protected by PASSWORD, as Duplicator saves it: its ZIP file (WinZip AES-256) or its DupArchive. */
   const protectedBackup = async (format: 'zip' | 'daf', f: import('./duplicator-fixture').DuplicatorFixture = {}) => {
     const { duplicatorDaf, duplicatorZip } = await import('./duplicator-fixture');
     const pictures = { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) };
     const file = join(temp('backup'), `riverside_archive.${format}`);
-    writeFileSync(file, format === 'zip' ? await duplicatorZip({ layout: 'foldered', perTable: true, pictures, password: PASSWORD, ...f }) : duplicatorDaf({ layout: 'foldered', perTable: true, pictures, ...f }, { password: PASSWORD }));
+    writeFileSync(
+      file,
+      format === 'zip'
+        ? await duplicatorZip({ layout: 'foldered', perTable: true, pictures, password: PASSWORD, ...f })
+        : duplicatorDaf({ layout: 'foldered', perTable: true, pictures, ...f }, { password: PASSWORD })
+    );
     return file;
   };
 
@@ -326,7 +428,8 @@ describe('importing a Duplicator backup protected by a password (#3711)', { time
       const c = await open();
       const key = () => c.snapshot()!.workspaceKey;
       const said: unknown[] = [];
-      for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => void said.push(a));
+      for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const)
+        vi.spyOn(console, level).mockImplementation((...a: unknown[]) => void said.push(a));
       try {
         const file = await protectedBackup(format);
         const name = `riverside_archive.${format}`;
@@ -356,7 +459,8 @@ describe('importing a Duplicator backup protected by a password (#3711)', { time
         for (const secret of [PASSWORD, WRONG]) {
           expect(answered).not.toContain(secret);
           expect(JSON.stringify(said)).not.toContain(secret);
-          for (const [f, bytes] of [...filesIn(env.userData), ...filesIn(c.snapshot()!.dir)]) expect(holds(bytes, secret), `${f} holds ${secret}`).toBe(false);
+          for (const [f, bytes] of [...filesIn(env.userData), ...filesIn(c.snapshot()!.dir)])
+            expect(holds(bytes, secret), `${f} holds ${secret}`).toBe(false);
         }
       } finally {
         vi.restoreAllMocks();
@@ -377,14 +481,20 @@ describe('importing a Duplicator backup protected by a password (#3711)', { time
     ];
     for (const forge of forged) {
       env.forge = (read) => ({ ...read, pictures: forge(read.pictures!) });
-      expect(await c.reviewContentImport(key(), { collectionId: null }, { path: plain })).toEqual({ ok: false, message: expect.stringMatching(/could not be read\.$/) });
+      expect(await c.reviewContentImport(key(), { collectionId: null }, { path: plain })).toEqual({
+        ok: false,
+        message: expect.stringMatching(/could not be read\.$/)
+      });
     }
     // A protected backup's, read with its password, without saying it is protected: its pictures would be read without it.
     const file = await protectedBackup('zip');
     env.forge = (read) => ({ ...read, pictures: Object.fromEntries(Object.entries(read.pictures!).filter(([k]) => k !== 'encrypted')) });
     const asked = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
     if (asked.ok || !asked.password) throw new Error('no password asked');
-    expect(await c.unlockBackup(key(), asked.password.id, PASSWORD)).toEqual({ ok: false, message: expect.stringMatching(/could not be read\.$/) });
+    expect(await c.unlockBackup(key(), asked.password.id, PASSWORD)).toEqual({
+      ok: false,
+      message: expect.stringMatching(/could not be read\.$/)
+    });
     env.forge = undefined;
     expect(await c.reviewContentImport(key(), { collectionId: null }, { path: plain })).toMatchObject({ ok: true, kind: 'posts' });
   });
@@ -403,7 +513,14 @@ describe('importing a Duplicator backup protected by a password (#3711)', { time
     // A review of an unprotected backup has no password to let go of, and is imported as ever.
     const { duplicatorZip } = await import('./duplicator-fixture');
     const plain = join(temp('backup'), 'plain_archive.zip');
-    writeFileSync(plain, await duplicatorZip({ layout: 'foldered', perTable: true, pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) } }));
+    writeFileSync(
+      plain,
+      await duplicatorZip({
+        layout: 'foldered',
+        perTable: true,
+        pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) }
+      })
+    );
     const open2 = await c.reviewContentImport(key(), { collectionId: null }, { path: plain });
     if (!open2.ok || open2.kind !== 'posts') throw new Error(`not reviewed: ${JSON.stringify(open2)}`);
     c.dropBackupPasswords();
@@ -413,7 +530,11 @@ describe('importing a Duplicator backup protected by a password (#3711)', { time
   it('opens a protected backup of a WordPress network with its password, then reads the site chosen with it', async () => {
     const c = await open();
     const key = () => c.snapshot()!.workspaceKey;
-    const asked = await c.reviewContentImport(key(), { collectionId: null }, { path: await protectedBackup('zip', { layout: 'hashed', perTable: false, network: {} }) });
+    const asked = await c.reviewContentImport(
+      key(),
+      { collectionId: null },
+      { path: await protectedBackup('zip', { layout: 'hashed', perTable: false, network: {} }) }
+    );
     if (asked.ok || !asked.password) throw new Error(`no password asked: ${JSON.stringify(asked)}`);
     const sites = await c.unlockBackup(key(), asked.password.id, PASSWORD);
     if (!sites.ok || sites.kind !== 'sites') throw new Error(`no sites offered: ${JSON.stringify(sites)}`);
@@ -424,7 +545,10 @@ describe('importing a Duplicator backup protected by a password (#3711)', { time
 });
 
 describe('a backup of a WordPress network: one site chosen, then reviewed and imported alone (#3710)', { timeout: 60_000 }, () => {
-  const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+  const jpeg = (r: number) =>
+    sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } })
+      .jpeg()
+      .toBuffer();
   /** The choice a network's backup is waiting on, if any: none once it is let go of. */
   const waiting = (c: InstanceType<typeof Controller>) => partOf<{ siteChoice: unknown }>(c, 'posts').siteChoice;
   /**
@@ -434,7 +558,17 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
   async function networkBackup(subsites?: unknown): Promise<string> {
     const { duplicatorZip } = await import('./duplicator-fixture');
     const file = join(temp('network'), 'network_archive.zip');
-    writeFileSync(file, await duplicatorZip({ network: subsites ? { subsites } : {}, pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40), 'wp-content/uploads/sites/2/2026/03/loaf.jpg': await jpeg(200) } }));
+    writeFileSync(
+      file,
+      await duplicatorZip({
+        network: subsites ? { subsites } : {},
+        pictures: {
+          'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120),
+          'wp-content/uploads/2026/03/snow.jpg': await jpeg(40),
+          'wp-content/uploads/sites/2/2026/03/loaf.jpg': await jpeg(200)
+        }
+      })
+    );
     return file;
   }
   const sites = async (c: InstanceType<typeof Controller>, file: string) => {
@@ -459,10 +593,16 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
       ]
     });
     // Nothing of the backup is kept until a site of it is read.
-    const kept = () => readdirSync(env.userData, { withFileTypes: true, recursive: true }).filter((e) => e.isFile() && join(e.parentPath, e.name).includes('post-reviews'));
+    const kept = () =>
+      readdirSync(env.userData, { withFileTypes: true, recursive: true }).filter(
+        (e) => e.isFile() && join(e.parentPath, e.name).includes('post-reviews')
+      );
     expect(kept()).toEqual([]);
     // Only a site it offers, of this choice.
-    expect(await c.chooseImportSite(key(), choice.id, '3')).toEqual({ ok: false, message: 'That site can’t be imported. Choose Import… again.' });
+    expect(await c.chooseImportSite(key(), choice.id, '3')).toEqual({
+      ok: false,
+      message: 'That site can’t be imported. Choose Import… again.'
+    });
     expect(await c.chooseImportSite(key(), 'another', '2')).toEqual(GONE);
     expect(await c.chooseImportSite('another-project', choice.id, '2')).toMatchObject({ ok: false });
 
@@ -483,10 +623,16 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
     expect(again.preview).toMatchObject({ pictures: 1 });
 
     expect(await c.commitPostImport(again.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
-    expect(posts(c).map((e) => e.title).sort()).toEqual(['Gone', 'Soup of the day']);
+    expect(
+      posts(c)
+        .map((e) => e.title)
+        .sort()
+    ).toEqual(['Gone', 'Soup of the day']);
     const assets = Object.values(c.snapshot()!.state.assets.assets);
     expect(assets.map((a) => a.originalName)).toEqual(['loaf.jpg']);
-    expect(posts(c).find((e) => e.title === 'Soup of the day')!.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: assets[0].id }));
+    expect(posts(c).find((e) => e.title === 'Soup of the day')!.body).toContainEqual(
+      expect.objectContaining({ type: 'image', assetId: assets[0].id })
+    );
 
     // The same site again is recognised as the one already imported; the main site is another import, of its own posts.
     const kitchen = await c.chooseImportSite(key(), (await sites(c, file)).id, '2');
@@ -516,14 +662,22 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
     const replaced = await sites(c, file);
     const newer = await sites(c, file);
     expect(await c.chooseImportSite(key(), replaced.id, '2')).toEqual(GONE);
-    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: join(temp('nothing'), 'missing.xml') })).toMatchObject({ ok: false });
-    expect(await c.chooseImportSite(key(), newer.id, '2')).toEqual({ ok: false, message: 'Another import has begun since. Choose Import… again.' });
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: join(temp('nothing'), 'missing.xml') })).toMatchObject({
+      ok: false
+    });
+    expect(await c.chooseImportSite(key(), newer.id, '2')).toEqual({
+      ok: false,
+      message: 'Another import has begun since. Choose Import… again.'
+    });
 
     // A site that can't be read says why, and the choice stays for another.
     const { KITCHEN } = await import('./duplicator-fixture');
     const listed = (id: number, home: string) => ({ id, blogname: `Site ${id}`, fullHomeUrl: home, fullSiteUrl: home });
     const choice = await sites(c, await networkBackup([listed(2, KITCHEN), listed(3, 'https://riverside.example/gone')]));
-    expect(await c.chooseImportSite(key(), choice.id, '3')).toMatchObject({ ok: false, message: expect.stringContaining('holds no WordPress tables named with the prefix "wp_3_"') });
+    expect(await c.chooseImportSite(key(), choice.id, '3')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('holds no WordPress tables named with the prefix "wp_3_"')
+    });
     const kitchen = await c.chooseImportSite(key(), choice.id, '2');
     expect(kitchen).toMatchObject({ ok: true, kind: 'posts' });
     expect(waiting(c)).toBeNull();
@@ -600,7 +754,10 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
     env.hold = () => new Promise<void>((resolve) => (release = resolve));
     const first = c.chooseImportSite(key(), unnamed.id, '2', '');
     await vi.waitFor(() => expect(release).toBeDefined());
-    expect(await c.chooseImportSite(key(), unnamed.id, '1')).toEqual({ ok: false, message: 'A site of this backup is already being read.' });
+    expect(await c.chooseImportSite(key(), unnamed.id, '1')).toEqual({
+      ok: false,
+      message: 'A site of this backup is already being read.'
+    });
     env.hold = undefined;
     release!();
     expect(await first).toMatchObject({ ok: true, kind: 'posts' });
@@ -617,39 +774,97 @@ describe('a backup of a WordPress network: one site chosen, then reviewed and im
 });
 
 describe('pictures from somewhere other than a folder (#3692)', { timeout: 60_000 }, () => {
-  const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+  const jpeg = (r: number) =>
+    sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } })
+      .jpeg()
+      .toBuffer();
   /** A WordPress site read from a backup: its members are looked up as an archive's would be, none a file on this computer. */
-  const backup = (posts: (image: (ref: string, alt: string) => { type: 'image'; assetId: string; alt: string }, key: (ref: string) => string) => unknown[]) => async () => {
-    const lookup = {
-      place: 'the backup',
-      restore: 'add it in Assets',
-      origin: { kind: 'test', place: 'the backup' } as never,
-      find: async (segs: string[]) => {
-        const member = env.opened!.members.get(segs.join('/'));
-        return member ? { path: segs.join('/'), stamp: member.version } : null;
-      }
+  const backup =
+    (
+      posts: (
+        image: (ref: string, alt: string) => { type: 'image'; assetId: string; alt: string },
+        key: (ref: string) => string
+      ) => unknown[]
+    ) =>
+    async () => {
+      const lookup = {
+        place: 'the backup',
+        restore: 'add it in Assets',
+        origin: { kind: 'test', place: 'the backup' } as never,
+        find: async (segs: string[]) => {
+          const member = env.opened!.members.get(segs.join('/'));
+          return member ? { path: segs.join('/'), stamp: member.version } : null;
+        }
+      };
+      const media = new MediaTable(lookup, 'https://riverside.example', true);
+      const read = posts(
+        (ref, alt) => ({ type: 'image' as const, assetId: media.key(ref), alt }),
+        (ref) => media.key(ref)
+      );
+      await media.resolve();
+      return {
+        kind: 'wordpress',
+        label: 'site.wpress',
+        pictures: lookup.origin,
+        site: 'https://riverside.example',
+        siteKey: 'https://riverside.example',
+        posts: read,
+        media: media.items,
+        skipped: []
+      };
     };
-    const media = new MediaTable(lookup, 'https://riverside.example', true);
-    const read = posts((ref, alt) => ({ type: 'image' as const, assetId: media.key(ref), alt }), (ref) => media.key(ref));
-    await media.resolve();
-    return { kind: 'wordpress', label: 'site.wpress', pictures: lookup.origin, site: 'https://riverside.example', siteKey: 'https://riverside.example', posts: read, media: media.items, skipped: [] };
-  };
-  const post = (key: string, title: string, body: unknown[], featured?: string) => ({ key, postId: key.slice(3), from: title, title, slug: title.toLowerCase(), date: '2020-01-01', draft: false, categories: [], tags: [], notes: [], body, ...(featured ? { featured } : {}) });
+  const post = (key: string, title: string, body: unknown[], featured?: string) => ({
+    key,
+    postId: key.slice(3),
+    from: title,
+    title,
+    slug: title.toLowerCase(),
+    date: '2020-01-01',
+    draft: false,
+    categories: [],
+    tags: [],
+    notes: [],
+    body,
+    ...(featured ? { featured } : {})
+  });
   const upload = (name: string) => `https://riverside.example/wp-content/uploads/2020/01/${name}`;
 
   it('reviews and imports a source’s pictures from where it keeps them, saying in its own words where a missing one was looked for', async () => {
     const c = await open();
     const loaf = 'wp-content/uploads/2020/01/loaf.jpg';
     const snow = 'wp-content/uploads/2020/01/snow.jpg';
-    env.opened = { members: new Map([[loaf, { bytes: await jpeg(120), version: 'crc-1' }], [snow, { bytes: await jpeg(40), version: 'crc-2' }]]), opens: 0, reads: [], closed: 0 };
+    env.opened = {
+      members: new Map([
+        [loaf, { bytes: await jpeg(120), version: 'crc-1' }],
+        [snow, { bytes: await jpeg(40), version: 'crc-2' }]
+      ]),
+      opens: 0,
+      reads: [],
+      closed: 0
+    };
     env.source = backup((image, key) => [
-      post('wp:1', 'Bread', [image(upload('loaf-300x200.jpg'), 'A loaf'), image('/wp-content/uploads/2020/01/gone.jpg', 'Gone'), image('http://127.0.0.1:8080/wp-content/uploads/2020/01/local.jpg', 'Local'), image(upload('snow.jpg'), 'Snow')], key(upload('loaf.jpg')))
+      post(
+        'wp:1',
+        'Bread',
+        [
+          image(upload('loaf-300x200.jpg'), 'A loaf'),
+          image('/wp-content/uploads/2020/01/gone.jpg', 'Gone'),
+          image('http://127.0.0.1:8080/wp-content/uploads/2020/01/local.jpg', 'Local'),
+          image(upload('snow.jpg'), 'Snow')
+        ],
+        key(upload('loaf.jpg'))
+      )
     ]);
     const p = await review(c, '/nowhere/site.wpress');
     expect(p.pictures).toBe(2);
     expect(p.missing).toEqual([
       { post: 'Bread', ref: '/wp-content/uploads/2020/01/gone.jpg', problem: 'it is not in the backup', notFound: true },
-      { post: 'Bread', ref: 'http://127.0.0.1:8080/wp-content/uploads/2020/01/local.jpg', problem: 'it is not in the backup, and its old address (127.0.0.1:8080) is on this computer or the local network, which is never downloaded from: add it in Assets' }
+      {
+        post: 'Bread',
+        ref: 'http://127.0.0.1:8080/wp-content/uploads/2020/01/local.jpg',
+        problem:
+          'it is not in the backup, and its old address (127.0.0.1:8080) is on this computer or the local network, which is never downloaded from: add it in Assets'
+      }
     ]);
     expect(p.posts[0].notes).toContain('A picture it shows was not found in the backup, so it was left out.');
     // Nothing is opened until the author imports.
@@ -679,7 +894,11 @@ describe('pictures from somewhere other than a folder (#3692)', { timeout: 60_00
     // The backup still has it, as another version.
     env.opened.members.set(member, { bytes: await jpeg(10), version: 'crc-new' });
     const r = await c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
-    expect(r).toMatchObject({ ok: true, imported: 1, notes: [{ file: 'a.jpg', posts: ['A'], reason: 'it is not the picture the review found in the backup.' }] });
+    expect(r).toMatchObject({
+      ok: true,
+      imported: 1,
+      notes: [{ file: 'a.jpg', posts: ['A'], reason: 'it is not the picture the review found in the backup.' }]
+    });
     expect([env.opened.opens, env.opened.reads, env.opened.closed]).toEqual([1, [member], 1]);
     expect(Object.keys(c.snapshot()!.state.assets.assets)).toHaveLength(0);
   });
@@ -689,7 +908,16 @@ describe('pictures from somewhere other than a folder (#3692)', { timeout: 60_00
     const a = 'wp-content/uploads/2020/01/a.jpg';
     const b = 'wp-content/uploads/2020/01/b.jpg';
     let release!: () => void;
-    env.opened = { members: new Map([[a, { bytes: await jpeg(200), version: 'a' }], [b, { bytes: await jpeg(100), version: 'b' }]]), opens: 0, reads: [], closed: 0, holdRead: new Promise((r) => (release = r)) };
+    env.opened = {
+      members: new Map([
+        [a, { bytes: await jpeg(200), version: 'a' }],
+        [b, { bytes: await jpeg(100), version: 'b' }]
+      ]),
+      opens: 0,
+      reads: [],
+      closed: 0,
+      holdRead: new Promise((r) => (release = r))
+    };
     env.source = backup((image) => [post('wp:1', 'A', [image(upload('a.jpg'), 'A'), image(upload('b.jpg'), 'B')])]);
     const p = await review(c, '/nowhere/site.wpress');
     const committing = c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
@@ -711,7 +939,12 @@ describe('a folder’s picture changed after the review (#3692)', { timeout: 60_
     expect(p.pictures).toBe(3);
     // Another picture put in its place, under the same name.
     const other = join(dir, 'other.jpg');
-    writeFileSync(other, await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 0, g: 0, b: 255 } } }).jpeg().toBuffer());
+    writeFileSync(
+      other,
+      await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 0, g: 0, b: 255 } } })
+        .jpeg()
+        .toBuffer()
+    );
     renameSync(other, join(dir, 'uploads/2019/03/snow.jpg'));
     const r = await c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
     expect(r).toMatchObject({ ok: true, imported: 3, notes: [{ file: 'snow.jpg', reason: 'it changed after the review.' }] });
@@ -728,7 +961,15 @@ describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () 
   };
   /** What a review says it brings, whatever it was read from. */
   const brings = (p: PostImportPreview) => ({
-    posts: p.posts.map(({ title, route, draft, pictures, categories, tags, redirectFrom }) => ({ title, route, draft, pictures, categories, tags, redirectFrom })),
+    posts: p.posts.map(({ title, route, draft, pictures, categories, tags, redirectFrom }) => ({
+      title,
+      route,
+      draft,
+      pictures,
+      categories,
+      tags,
+      redirectFrom
+    })),
     pages: p.pages.map(({ title, route, draft, oldPath }) => ({ title, route, draft, oldPath })),
     pictures: p.pictures,
     missing: p.missing.map((m) => m.ref),
@@ -738,67 +979,94 @@ describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () 
   it.each([
     ['site.sql', false],
     ['site.sql.gz', true]
-  ] as const)('imports %s as its export is imported, its pictures from the uploads beside it, and updates it when imported again', async (name, gzipped) => {
-    // The same site's export, imported into a project of its own: what the dump must bring.
-    const fromExport = brings(await reviewed(await open(), join(await exportFolder(), 'export.xml')));
-    expect(fromExport.posts).toHaveLength(3);
+  ] as const)(
+    'imports %s as its export is imported, its pictures from the uploads beside it, and updates it when imported again',
+    async (name, gzipped) => {
+      // The same site's export, imported into a project of its own: what the dump must bring.
+      const fromExport = brings(await reviewed(await open(), join(await exportFolder(), 'export.xml')));
+      expect(fromExport.posts).toHaveLength(3);
 
-    const c = await open();
-    const key = () => c.snapshot()!.workspaceKey;
-    const dir = await exportFolder();
-    const sql = dumpOfExport(join(dir, 'export.xml'));
-    rmSync(join(dir, 'export.xml'));
-    // Its pictures in a copy of the site's wp-content beside it, or its uploads folder alone.
-    if (gzipped) {
-      mkdirSync(join(dir, 'wp-content'));
-      renameSync(join(dir, 'uploads'), join(dir, 'wp-content', 'uploads'));
+      const c = await open();
+      const key = () => c.snapshot()!.workspaceKey;
+      const dir = await exportFolder();
+      const sql = dumpOfExport(join(dir, 'export.xml'));
+      rmSync(join(dir, 'export.xml'));
+      // Its pictures in a copy of the site's wp-content beside it, or its uploads folder alone.
+      if (gzipped) {
+        mkdirSync(join(dir, 'wp-content'));
+        renameSync(join(dir, 'uploads'), join(dir, 'wp-content', 'uploads'));
+      }
+      const file = join(dir, name);
+      writeFileSync(file, gzipped ? gzipSync(sql) : sql);
+
+      const first = await reviewed(c, file);
+      expect(first).toMatchObject({
+        kind: 'wordpress',
+        dump: true,
+        source: name,
+        site: 'https://riverside.example',
+        existing: 0,
+        problems: []
+      });
+      expect(brings(first)).toEqual(fromExport);
+      // A choice made in the review converts the site its first read kept, never reading the dump again, and is still the dump's.
+      const chosen = await c.refreshPostImport(first.id, key(), ['post']);
+      if (!chosen.ok) throw new Error(chosen.message ?? 'no review');
+      expect(chosen.preview).toMatchObject({ kind: 'wordpress', dump: true, source: name });
+      expect(brings(chosen.preview)).toEqual(fromExport);
+      // Every picture found beside it comes in; the one the old site no longer has is said, as for the export.
+      expect(await c.commitPostImport(chosen.preview.id, key(), false)).toMatchObject({
+        ok: true,
+        imported: 3,
+        importedPages: 1,
+        pictureIssues: [{ kind: 'post', title: 'Summer plans' }]
+      });
+      const assets = Object.values(c.snapshot()!.state.assets.assets)
+        .map((a) => a.originalName)
+        .sort();
+      expect(assets).toEqual(['loaf.jpg', 'snow.jpg', 'tart.png']);
+      const before = posts(c);
+
+      // The site dumped again later, a post retitled since: every post and page is known by its site and ID, and
+      // updating them changes them in place, never adding more.
+      const later = join(dir, gzipped ? 'later.sql.gz' : 'later.sql');
+      const retitled = sql.replace("'Winter workshop &amp; tasting'", "'Winter workshop, revised'");
+      expect(retitled).not.toBe(sql);
+      writeFileSync(later, gzipped ? gzipSync(retitled) : retitled);
+      const again = await reviewed(c, later);
+      expect(again).toMatchObject({ dump: true, existing: 3, pictures: 0, problems: [], update: { posts: 3, pages: 1, problems: [] } });
+      expect(await c.commitPostImport(again.id, key(), false, 'update')).toMatchObject({
+        ok: true,
+        imported: 0,
+        updated: 3,
+        importedPages: 0,
+        updatedPages: 1
+      });
+      const after = posts(c);
+      expect(after.map((e) => e.id).sort()).toEqual(before.map((e) => e.id).sort());
+      const winter = before.find((e) => e.title.startsWith('Winter'))!;
+      expect(after.find((e) => e.id === winter.id)?.title).toBe('Winter workshop, revised');
+      expect(Object.keys(c.snapshot()!.state.assets.assets)).toHaveLength(3);
+      // A dump's choices are made from the site its first read kept, read once (#3699).
+      expect(env.exportReads).toBe(3);
     }
-    const file = join(dir, name);
-    writeFileSync(file, gzipped ? gzipSync(sql) : sql);
-
-    const first = await reviewed(c, file);
-    expect(first).toMatchObject({ kind: 'wordpress', dump: true, source: name, site: 'https://riverside.example', existing: 0, problems: [] });
-    expect(brings(first)).toEqual(fromExport);
-    // A choice made in the review converts the site its first read kept, never reading the dump again, and is still the dump's.
-    const chosen = await c.refreshPostImport(first.id, key(), ['post']);
-    if (!chosen.ok) throw new Error(chosen.message ?? 'no review');
-    expect(chosen.preview).toMatchObject({ kind: 'wordpress', dump: true, source: name });
-    expect(brings(chosen.preview)).toEqual(fromExport);
-    // Every picture found beside it comes in; the one the old site no longer has is said, as for the export.
-    expect(await c.commitPostImport(chosen.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3, importedPages: 1, pictureIssues: [{ kind: 'post', title: 'Summer plans' }] });
-    const assets = Object.values(c.snapshot()!.state.assets.assets).map((a) => a.originalName).sort();
-    expect(assets).toEqual(['loaf.jpg', 'snow.jpg', 'tart.png']);
-    const before = posts(c);
-
-    // The site dumped again later, a post retitled since: every post and page is known by its site and ID, and
-    // updating them changes them in place, never adding more.
-    const later = join(dir, gzipped ? 'later.sql.gz' : 'later.sql');
-    const retitled = sql.replace("'Winter workshop &amp; tasting'", "'Winter workshop, revised'");
-    expect(retitled).not.toBe(sql);
-    writeFileSync(later, gzipped ? gzipSync(retitled) : retitled);
-    const again = await reviewed(c, later);
-    expect(again).toMatchObject({ dump: true, existing: 3, pictures: 0, problems: [], update: { posts: 3, pages: 1, problems: [] } });
-    expect(await c.commitPostImport(again.id, key(), false, 'update')).toMatchObject({ ok: true, imported: 0, updated: 3, importedPages: 0, updatedPages: 1 });
-    const after = posts(c);
-    expect(after.map((e) => e.id).sort()).toEqual(before.map((e) => e.id).sort());
-    const winter = before.find((e) => e.title.startsWith('Winter'))!;
-    expect(after.find((e) => e.id === winter.id)?.title).toBe('Winter workshop, revised');
-    expect(Object.keys(c.snapshot()!.state.assets.assets)).toHaveLength(3);
-    // A dump's choices are made from the site its first read kept, read once (#3699).
-    expect(env.exportReads).toBe(3);
-  });
+  );
 
   it('says when a dump is not of a WordPress site, or holds more than one', async () => {
     const c = await open();
     const dir = temp('dumps');
     const key = c.snapshot()!.workspaceKey;
     writeFileSync(join(dir, 'shop.sql'), '-- MySQL dump 10.13\nCREATE TABLE `orders` (`id` int);\nINSERT INTO `orders` VALUES (1);\n');
-    expect(await c.reviewContentImport(key, { collectionId: null }, { path: join(dir, 'shop.sql') })).toEqual({ ok: false, message: 'shop.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.' });
+    expect(await c.reviewContentImport(key, { collectionId: null }, { path: join(dir, 'shop.sql') })).toEqual({
+      ok: false,
+      message: 'shop.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.'
+    });
     const site = dumpOfExport(join(FIXTURES, 'wordpress', 'export.xml'));
     writeFileSync(join(dir, 'two.sql.gz'), gzipSync(site + site.replaceAll('`wp_', '`blog_')));
     expect(await c.reviewContentImport(key, { collectionId: null }, { path: join(dir, 'two.sql.gz') })).toEqual({
       ok: false,
-      message: 'two.sql.gz holds more than one WordPress site (“wp_” and “blog_”). Import reads one site at a time: make a dump of the one site’s tables, then import that.'
+      message:
+        'two.sql.gz holds more than one WordPress site (“wp_” and “blog_”). Import reads one site at a time: make a dump of the one site’s tables, then import that.'
     });
   });
 });
@@ -819,7 +1087,16 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     // The same export again: every post is known, and skipping them is no change at all.
     const again = await review(c, file);
     expect(again).toMatchObject({ existing: 3, pictures: 0, problems: [], update: { posts: 3, problems: [] } });
-    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 });
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({
+      ok: true,
+      imported: 0,
+      updated: 0,
+      importedPages: 0,
+      updatedPages: 0,
+      pages: [],
+      pictureIssues: [],
+      redirects: 0
+    });
     expect(c.snapshot()!.revision).toBe(revision);
     expect(posts(c)).toEqual(before);
 
@@ -853,7 +1130,9 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const first = await review(c, file);
     await c.commitPostImport(first.id, key(), false);
     // Winter, already here, now brings more tags than the collection may hold; a new post brings none.
-    const tags = Array.from({ length: 205 }, (_, i) => `<category domain="post_tag" nicename="t${i}"><![CDATA[Tag ${i}]]></category>`).join('');
+    const tags = Array.from({ length: 205 }, (_, i) => `<category domain="post_tag" nicename="t${i}"><![CDATA[Tag ${i}]]></category>`).join(
+      ''
+    );
     const later = readFileSync(file, 'utf8')
       .replace('<wp:post_id>12</wp:post_id>', `<wp:post_id>12</wp:post_id>${tags}`)
       .replace(
@@ -864,7 +1143,10 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const p = await review(c, join(dir, 'later.xml'));
     expect(p.problems).toEqual([]);
     expect(p.update?.problems[0]).toMatch(/it can have at most 200/);
-    expect(await c.commitPostImport(p.id, key(), false, 'update')).toMatchObject({ ok: false, message: expect.stringMatching(/at most 200/) });
+    expect(await c.commitPostImport(p.id, key(), false, 'update')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/at most 200/)
+    });
     // That review is spent: a fresh one imports the new post alone.
     const again = await review(c, join(dir, 'later.xml'));
     expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 1, updated: 0 });
@@ -907,7 +1189,18 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect((await c.stepHistory(r.entryId!, 'undo', { revision: r.revision }, key())).ok).toBe(true);
     expect(Object.keys(c.snapshot()!.state.pages)).toEqual(pagesBefore);
     // Into another collection, the export's posts alone come, and its pages are named as left out.
-    const notices = await c.apply({ operations: [{ type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', route: '/notices/', pages: { detail: true, archive: true } }] });
+    const notices = await c.apply({
+      operations: [
+        {
+          type: 'collection.create',
+          collectionId: 'notices',
+          name: 'Notices',
+          kind: 'editorial',
+          route: '/notices/',
+          pages: { detail: true, archive: true }
+        }
+      ]
+    });
     expect(notices.ok).toBe(true);
     const into = await c.reviewPostImport('wordpress', key(), 'notices', file);
     if (!into.ok) throw new Error(into.message);
@@ -919,7 +1212,19 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
   it('imports an export of pages alone into a project whose Posts can’t take posts, leaving Posts as it is (#1847)', async () => {
     const c = await open();
     const key = () => c.snapshot()!.workspaceKey;
-    const made = await c.apply({ operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', route: '/blog/', hasBody: false, pages: { detail: true, archive: true } }] });
+    const made = await c.apply({
+      operations: [
+        {
+          type: 'collection.create',
+          collectionId: 'posts',
+          name: 'Posts',
+          kind: 'editorial',
+          route: '/blog/',
+          hasBody: false,
+          pages: { detail: true, archive: true }
+        }
+      ]
+    });
     expect(made.ok, made.error?.message).toBe(true);
     const settings = c.snapshot()!.state.collections.posts.settings;
     const dir = temp('pages');
@@ -940,7 +1245,12 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const key = () => c.snapshot()!.workspaceKey;
     const dir = temp('page-pictures');
     mkdirSync(join(dir, 'wp-content/uploads/2020/01'), { recursive: true });
-    writeFileSync(join(dir, 'wp-content/uploads/2020/01/shop.jpg'), await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 80, b: 60 } } }).jpeg().toBuffer());
+    writeFileSync(
+      join(dir, 'wp-content/uploads/2020/01/shop.jpg'),
+      await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 80, b: 60 } } })
+        .jpeg()
+        .toBuffer()
+    );
     // Named as a picture, but not one: found for the review, refused by the library when importing.
     writeFileSync(join(dir, 'wp-content/uploads/2020/01/broken.jpg'), 'not a picture');
     const up = (f: string) => `https://old.example/wp-content/uploads/2020/01/${f}`;
@@ -949,7 +1259,14 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
       `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version><item><title>Visit</title><link>https://old.example/visit/</link><content:encoded><![CDATA[<p>Find us.</p><figure><img src="${up('shop.jpg')}" alt="Shop"><figcaption>Our shop</figcaption></figure><img src="${up('broken.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>9</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type><wp:postmeta><wp:meta_key>_yoast_wpseo_opengraph-image</wp:meta_key><wp:meta_value>${up('shop.jpg')}</wp:meta_value></wp:postmeta></item><item><title>Visit</title><link>https://old.example/about-shop/</link><content:encoded><![CDATA[<p>Us.</p><img src="${up('broken-300x200.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>10</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type></item></channel></rss>`
     );
     const p = await review(c, join(dir, 'export.xml'));
-    expect([p.problems, p.pictures, p.pages.map((x) => [x.route, x.notes])]).toEqual([[], 2, [['/visit/', []], ['/about-shop/', []]]]);
+    expect([p.problems, p.pictures, p.pages.map((x) => [x.route, x.notes])]).toEqual([
+      [],
+      2,
+      [
+        ['/visit/', []],
+        ['/about-shop/', []]
+      ]
+    ]);
     const r = await c.commitPostImport(p.id, key(), false);
     // One file two references name is one picture not added, with both places.
     expect(r).toMatchObject({ ok: true, importedPages: 2 });
@@ -965,9 +1282,13 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const visit = Object.values(state.pages).find((x) => x.route === '/visit/')!;
     const shop = Object.values(state.assets.assets).find((a) => a.originalName === 'shop.jpg')!;
     expect(visit.seo.socialImage).toBe(shop.id);
-    const gallery = visit.rootIds.map((id) => visit.nodes[id]).find((n) => n.kind === 'instance' && state.components[n.definitionId].componentId === 'media.gallery');
+    const gallery = visit.rootIds
+      .map((id) => visit.nodes[id])
+      .find((n) => n.kind === 'instance' && state.components[n.definitionId].componentId === 'media.gallery');
     // Only the picture the library took.
-    expect((gallery as unknown as { props: { images: unknown[] } }).props.images).toMatchObject([{ image: { assetId: shop.id, alt: 'Shop' }, caption: 'Our shop' }]);
+    expect((gallery as unknown as { props: { images: unknown[] } }).props.images).toMatchObject([
+      { image: { assetId: shop.id, alt: 'Shop' }, caption: 'Our shop' }
+    ]);
   });
 });
 
@@ -978,9 +1299,15 @@ describe('an export past an import’s limits (#3652)', { timeout: 180_000 }, ()
     const dir = temp('big');
     const item = (id: number, type: 'post' | 'page') =>
       `<item><title>${type} ${id}</title><link>https://big.example/${type}-${id}/</link><content:encoded><![CDATA[<p>Text ${id}.</p>]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_date>2020-01-01 09:00:00</wp:post_date><wp:post_name>${type}-${id}</wp:post_name><wp:status>publish</wp:status><wp:post_type>${type}</wp:post_type></item>`;
-    const items = [...Array.from({ length: 1101 }, (_, i) => item(i + 1, 'post')), ...Array.from({ length: 212 }, (_, i) => item(5001 + i, 'page'))];
+    const items = [
+      ...Array.from({ length: 1101 }, (_, i) => item(i + 1, 'post')),
+      ...Array.from({ length: 212 }, (_, i) => item(5001 + i, 'page'))
+    ];
     const file = join(dir, 'export.xml');
-    writeFileSync(file, `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://big.example</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`);
+    writeFileSync(
+      file,
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://big.example</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`
+    );
 
     const first = await review(c, file);
     expect([first.posts.length, first.pages.length, first.existing]).toEqual([1000, 200, 0]);
@@ -996,7 +1323,13 @@ describe('an export past an import’s limits (#3652)', { timeout: 180_000 }, ()
     expect(again.posts.filter((p) => !p.existing).map((p) => p.title)).toEqual(Array.from({ length: 101 }, (_, i) => `post ${1001 + i}`));
     expect(again.pages.filter((p) => !p.existing).map((p) => p.title)).toEqual(Array.from({ length: 12 }, (_, i) => `page ${5201 + i}`));
     expect(again.skipped).toEqual([]);
-    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 101, updated: 0, importedPages: 12, updatedPages: 0 });
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({
+      ok: true,
+      imported: 101,
+      updated: 0,
+      importedPages: 12,
+      updatedPages: 0
+    });
     expect(posts(c)).toHaveLength(1101);
     expect(Object.values(c.snapshot()!.state.pages).filter((p) => p.title.startsWith('page '))).toHaveLength(212);
   });
@@ -1012,7 +1345,9 @@ describe('an export past an import’s limits (#3652)', { timeout: 180_000 }, ()
       return r.preview;
     };
     const first = await read();
-    expect(first.skipped).toEqual(['1 more post: an import brings at most 1,000 new ones. Import the same folder again afterwards to bring the rest.']);
+    expect(first.skipped).toEqual([
+      '1 more post: an import brings at most 1,000 new ones. Import the same folder again afterwards to bring the rest.'
+    ]);
     expect(await c.commitPostImport(first.id, key(), false)).toMatchObject({ ok: true, imported: 1000 });
     const again = await read();
     expect([again.existing, again.skipped, again.posts.filter((p) => !p.existing).map((p) => p.title)]).toEqual([1000, [], ['Post 1001']]);
@@ -1028,11 +1363,28 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     const file = join(dir, 'export.xml');
     const item = (id: number, title: string, slug: string) =>
       `<item><title><![CDATA[${title}]]></title><link>https://riverside.example/portfolio/${slug}/</link><content:encoded><![CDATA[<p>${title}.</p>]]></content:encoded><category domain="portfolio_category" nicename="cakes"><![CDATA[Cakes]]></category><wp:post_id>${id}</wp:post_id><wp:post_date><![CDATA[2020-02-01 09:00:00]]></wp:post_date><wp:post_name><![CDATA[${slug}]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_type><![CDATA[portfolio]]></wp:post_type></item>`;
-    writeFileSync(file, readFileSync(file, 'utf8').replace('</channel>', `${item(40, 'Wedding cake', 'wedding-cake')}${item(41, 'Birthday cake', 'birthday-cake')}</channel>`));
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace(
+        '</channel>',
+        `${item(40, 'Wedding cake', 'wedding-cake')}${item(41, 'Birthday cake', 'birthday-cake')}</channel>`
+      )
+    );
     return file;
   }
   async function portfolioCollection(c: InstanceType<typeof Controller>) {
-    const made = await c.apply({ operations: [{ type: 'collection.create', collectionId: 'work', name: 'Work', kind: 'editorial', route: '/work/', pages: { detail: true, archive: true } }] });
+    const made = await c.apply({
+      operations: [
+        {
+          type: 'collection.create',
+          collectionId: 'work',
+          name: 'Work',
+          kind: 'editorial',
+          route: '/work/',
+          pages: { detail: true, archive: true }
+        }
+      ]
+    });
     expect(made.ok, made.error?.message).toBe(true);
   }
 
@@ -1052,7 +1404,10 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     // A type the review never offered, and a review that is not this one, are refused.
     expect(await c.refreshPostImport(r.preview.id, key(), ['page'])).toEqual({ ok: false, message: 'Those post types can’t be imported.' });
     expect(await c.refreshPostImport('another', key(), ['portfolio'])).toMatchObject({ ok: false });
-    expect(await c.refreshPostImport(r.preview.id, key(), ['tribe_events'])).toEqual({ ok: false, message: 'Those post types can’t be imported.' });
+    expect(await c.refreshPostImport(r.preview.id, key(), ['tribe_events'])).toEqual({
+      ok: false,
+      message: 'Those post types can’t be imported.'
+    });
     expect(env.postTypes).toEqual([undefined]);
 
     const again = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
@@ -1084,9 +1439,16 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     await portfolioCollection(c);
     const key = () => c.snapshot()!.workspaceKey;
     const file = await withPortfolio();
-    const meta = (k: string, v: string) => `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
+    const meta = (k: string, v: string) =>
+      `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
     let n = 0;
-    writeFileSync(file, readFileSync(file, 'utf8').replace(/<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g, (m) => `${meta('tiers', String(++n + 1))}${meta('_edit_lock', '1')}${m}`));
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace(
+        /<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g,
+        (m) => `${meta('tiers', String(++n + 1))}${meta('_edit_lock', '1')}${m}`
+      )
+    );
     const r = await c.reviewPostImport('wordpress', key(), 'work', file);
     if (!r.ok) throw new Error(r.message);
     const types = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
@@ -1094,8 +1456,14 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     expect(types.preview.customFields).toEqual([{ key: 'tiers', name: 'tiers', label: 'Tiers', type: 'number', count: 2, chosen: false }]);
 
     // A field the review never offered is refused, and the review stays.
-    expect(await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['_edit_lock'])).toEqual({ ok: false, message: 'Those custom fields can’t be imported.' });
-    expect(await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['flavour'])).toEqual({ ok: false, message: 'Those custom fields can’t be imported.' });
+    expect(await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['_edit_lock'])).toEqual({
+      ok: false,
+      message: 'Those custom fields can’t be imported.'
+    });
+    expect(await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['flavour'])).toEqual({
+      ok: false,
+      message: 'Those custom fields can’t be imported.'
+    });
     // Ticked, then read for posts, which have none of it, and back: the tick stays. An empty choice unticks it.
     const tickedOnce = await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['tiers']);
     if (!tickedOnce.ok) throw new Error(tickedOnce.message);
@@ -1121,7 +1489,11 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
     const work = c.snapshot()!.state.collections.work;
     expect(work.settings.fields?.tiers).toMatchObject({ type: 'number', label: 'Tiers' });
-    expect(Object.values(work.entries).map((e) => [e.title, e.values]).sort()).toEqual([
+    expect(
+      Object.values(work.entries)
+        .map((e) => [e.title, e.values])
+        .sort()
+    ).toEqual([
       ['Birthday cake', { tiers: 3 }],
       ['Wedding cake', { tiers: 2 }]
     ]);
@@ -1153,10 +1525,19 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     const swapping = c.refreshPostImport(kept.preview.id, key(), ['portfolio']);
     await vi.waitFor(() => expect(on).toBeTypeOf('function'));
     env.hold = undefined;
-    expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({ ok: false, message: expect.stringMatching(/being updated/) });
+    expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/being updated/)
+    });
     // A second read of it meanwhile is refused, and leaves the first holding it.
-    expect(await c.refreshPostImport(kept.preview.id, key(), ['post'])).toEqual({ ok: false, message: 'The review is already being updated.' });
-    expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({ ok: false, message: expect.stringMatching(/being updated/) });
+    expect(await c.refreshPostImport(kept.preview.id, key(), ['post'])).toEqual({
+      ok: false,
+      message: 'The review is already being updated.'
+    });
+    expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/being updated/)
+    });
     on();
     const swapped = await swapping;
     if (!swapped.ok) throw new Error(swapped.message);
@@ -1208,7 +1589,11 @@ describe('a long read (#3691)', { timeout: 60_000 }, () => {
     const next = await c.reviewPostImport('wordpress', key, null, file, 'read-2');
     if (!next.ok) throw new Error(next.message);
     // Once read, it says its review is being prepared; nothing more of the cancelled read is said.
-    expect(sent.filter((e) => e.requestId === 'read-2').map((e) => e.progress)).toEqual([{ phase: 'file', done: 0 }, { phase: 'parse', done: 1, total: 2 }, null]);
+    expect(sent.filter((e) => e.requestId === 'read-2').map((e) => e.progress)).toEqual([
+      { phase: 'file', done: 0 },
+      { phase: 'parse', done: 1, total: 2 },
+      null
+    ]);
     expect(sent.filter((e) => e.requestId === 'read-1')).toHaveLength(2);
     expect(await c.commitPostImport(next.preview.id, key, false)).toMatchObject({ ok: true, imported: 3 });
   });
@@ -1252,13 +1637,20 @@ describe('a long read (#3691)', { timeout: 60_000 }, () => {
 
 describe('a review reads its export once (#3699)', { timeout: 60_000 }, () => {
   /** The folders of the sites reviews kept. */
-  const kept = () => (existsSync(join(env.userData, 'post-reviews')) ? readdirSync(join(env.userData, 'post-reviews')).filter((n) => n.startsWith('read-')) : []);
+  const kept = () =>
+    existsSync(join(env.userData, 'post-reviews'))
+      ? readdirSync(join(env.userData, 'post-reviews')).filter((n) => n.startsWith('read-'))
+      : [];
   /** The bakery's export with a portfolio, and its old front page beside the About page a starter page can give way to. */
   async function bakery(): Promise<string> {
     const file = join(await exportFolder(), 'export.xml');
     const item = (id: number, title: string, slug: string, type: string, link: string) =>
       `<item><title><![CDATA[${title}]]></title><link>${link}</link><content:encoded><![CDATA[<p>${title}.</p>]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_date><![CDATA[2020-02-01 09:00:00]]></wp:post_date><wp:post_name><![CDATA[${slug}]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_type><![CDATA[${type}]]></wp:post_type></item>`;
-    const extra = [item(40, 'Wedding cake', 'wedding-cake', 'portfolio', 'https://riverside.example/portfolio/wedding-cake/'), item(41, 'Birthday cake', 'birthday-cake', 'portfolio', 'https://riverside.example/portfolio/birthday-cake/'), item(60, 'Welcome', 'home', 'page', 'https://riverside.example/')];
+    const extra = [
+      item(40, 'Wedding cake', 'wedding-cake', 'portfolio', 'https://riverside.example/portfolio/wedding-cake/'),
+      item(41, 'Birthday cake', 'birthday-cake', 'portfolio', 'https://riverside.example/portfolio/birthday-cake/'),
+      item(60, 'Welcome', 'home', 'page', 'https://riverside.example/')
+    ];
     writeFileSync(file, readFileSync(file, 'utf8').replace('</channel>', `${extra.join('')}</channel>`));
     return file;
   }
@@ -1293,7 +1685,14 @@ describe('a review reads its export once (#3699)', { timeout: 60_000 }, () => {
     const shown = await choose();
     expect(env.exportReads).toBe(1);
     // Each choice took: the types read, the front page on Home or not, the starter page given way to or not.
-    expect(shown.map((p) => [p.postTypes!.filter((t) => t.chosen).map((t) => t.type), p.posts.length, p.frontPage!.into, p.starterPages!.filter((x) => x.into).length])).toEqual([
+    expect(
+      shown.map((p) => [
+        p.postTypes!.filter((t) => t.chosen).map((t) => t.type),
+        p.posts.length,
+        p.frontPage!.into,
+        p.starterPages!.filter((x) => x.into).length
+      ])
+    ).toEqual([
       [['post'], 3, false, 0],
       [['post', 'portfolio'], 5, false, 0],
       [['portfolio'], 2, true, 0],
@@ -1377,7 +1776,10 @@ describe('a review reads its export once (#3699)', { timeout: 60_000 }, () => {
     const c = await open();
     const file = join(temp('notes'), 'notes.xml');
     writeFileSync(file, '<notes><note>Hello</note></notes>');
-    expect(await c.reviewPostImport('wordpress', c.snapshot()!.workspaceKey, null, file)).toMatchObject({ ok: false, message: expect.stringMatching(/not a WordPress export/) });
+    expect(await c.reviewPostImport('wordpress', c.snapshot()!.workspaceKey, null, file)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/not a WordPress export/)
+    });
     await vi.waitFor(() => expect(kept()).toEqual([]));
     expect(existsSync(join(env.userData, 'post-reviews'))).toBe(true);
   });
@@ -1414,8 +1816,18 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     };
     return { asked, fetchImage };
   };
-  const picture = async () => ({ mime: 'image/jpeg', bytes: new Uint8Array(await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 200, b: 60 } } }).jpeg().toBuffer()) });
-  const kept = () => (existsSync(join(env.userData, 'post-reviews')) ? readdirSync(join(env.userData, 'post-reviews')).filter((n) => n.startsWith('media-')) : []);
+  const picture = async () => ({
+    mime: 'image/jpeg',
+    bytes: new Uint8Array(
+      await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 200, b: 60 } } })
+        .jpeg()
+        .toBuffer()
+    )
+  });
+  const kept = () =>
+    existsSync(join(env.userData, 'post-reviews'))
+      ? readdirSync(join(env.userData, 'post-reviews')).filter((n) => n.startsWith('media-'))
+      : [];
 
   it('asks the web for nothing until the author chooses to, then imports the pictures downloaded into Assets', async () => {
     const c = await open();
@@ -1423,7 +1835,11 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     c.postMediaFetch = fetchImage;
     const key = () => c.snapshot()!.workspaceKey;
     const first = await review(c, join(await exportFolder(), 'export.xml'));
-    expect(first).toMatchObject({ pictures: 3, missing: [{ ref: MISSING, problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 } });
+    expect(first).toMatchObject({
+      pictures: 3,
+      missing: [{ ref: MISSING, problem: 'it is not in the chosen folder' }],
+      downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 }
+    });
     // Reading the export again for its post types asks nothing either.
     const again = await c.refreshPostImport(first.id, key(), ['post']);
     if (!again.ok) throw new Error(again.message);
@@ -1432,7 +1848,11 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     const r = await c.refreshPostImport(again.preview.id, key(), ['post'], 'skip');
     if (!r.ok) throw new Error(r.message);
     expect(asked).toEqual([MISSING]);
-    expect(r.preview).toMatchObject({ pictures: 4, missing: [], downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 0 } });
+    expect(r.preview).toMatchObject({
+      pictures: 4,
+      missing: [],
+      downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 1, failed: 0 }
+    });
     expect(kept()).toHaveLength(1);
     // Read again after downloading, the picture is still the one downloaded: it is not asked for again.
     const types = await c.refreshPostImport(r.preview.id, key(), ['post']);
@@ -1461,9 +1881,18 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     const first = await review(c, join(await exportFolder(), 'export.xml'));
     const r = await c.refreshPostImport(first.id, key(), ['post'], 'skip');
     if (!r.ok) throw new Error(r.message);
-    expect(r.preview).toMatchObject({ pictures: 3, missing: [{ post: 'Summer plans', ref: MISSING, problem: 'it could not be downloaded: riverside.example answered 404' }], downloads: { offered: 0, downloaded: 0, failed: 1 } });
-    expect(r.preview.posts.find((p) => p.title === 'Summer plans')!.notes).toContain(`A picture it shows (${MISSING}) was left out: it could not be downloaded: riverside.example answered 404.`);
-    expect(await c.refreshPostImport(r.preview.id, key(), ['post'], 'skip')).toEqual({ ok: false, message: 'There are no pictures to download from the old site.' });
+    expect(r.preview).toMatchObject({
+      pictures: 3,
+      missing: [{ post: 'Summer plans', ref: MISSING, problem: 'it could not be downloaded: riverside.example answered 404' }],
+      downloads: { offered: 0, downloaded: 0, failed: 1 }
+    });
+    expect(r.preview.posts.find((p) => p.title === 'Summer plans')!.notes).toContain(
+      `A picture it shows (${MISSING}) was left out: it could not be downloaded: riverside.example answered 404.`
+    );
+    expect(await c.refreshPostImport(r.preview.id, key(), ['post'], 'skip')).toEqual({
+      ok: false,
+      message: 'There are no pictures to download from the old site.'
+    });
     expect(asked).toEqual([MISSING]);
     expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
   });
@@ -1497,7 +1926,10 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     const dir = await exportFolder();
     const first = await review(c, join(dir, 'export.xml'));
     // The export now names another picture where the offered one was: the review plans from what it read.
-    writeFileSync(join(dir, 'export.xml'), readFileSync(join(dir, 'export.xml'), 'utf8').replace('2019/05/missing.jpg', '2019/05/other.jpg'));
+    writeFileSync(
+      join(dir, 'export.xml'),
+      readFileSync(join(dir, 'export.xml'), 'utf8').replace('2019/05/missing.jpg', '2019/05/other.jpg')
+    );
     const r = await c.refreshPostImport(first.id, key(), ['post'], 'skip');
     if (!r.ok) throw new Error(r.message);
     expect(asked).toEqual([MISSING]);
@@ -1545,7 +1977,9 @@ describe('a picture over what an import takes (#3651)', { timeout: 60_000 }, () 
   it('says its size and how to bring it, in the review and in the post’s note, where it was said to be missing', async () => {
     const c = await open();
     const preview = await review(c, join(await big(68), 'export.xml'));
-    expect(preview.missing).toMatchObject([{ ref: MISSING, problem: 'it is 68 MB, and an import takes pictures up to 25 MB: make it smaller, then add it in Assets' }]);
+    expect(preview.missing).toMatchObject([
+      { ref: MISSING, problem: 'it is 68 MB, and an import takes pictures up to 25 MB: make it smaller, then add it in Assets' }
+    ]);
     expect(preview.downloads?.offered ?? 0).toBe(0);
     expect(preview.posts.find((p) => p.title === 'Summer plans')!.notes.join(' ')).toContain('it is 68 MB');
     expect(JSON.stringify(preview)).not.toContain('not in the chosen folder');
@@ -1562,7 +1996,12 @@ describe('a picture over what an import takes (#3651)', { timeout: 60_000 }, () 
     const dir = await big(30);
     const xml = join(dir, 'export.xml');
     writeFileSync(xml, readFileSync(xml, 'utf8').replaceAll('/missing.jpg', '/missing-1024x768.jpg'));
-    writeFileSync(join(dir, 'uploads/2019/05/missing-1024x768.jpg'), await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 1, g: 2, b: 3 } } }).jpeg().toBuffer());
+    writeFileSync(
+      join(dir, 'uploads/2019/05/missing-1024x768.jpg'),
+      await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 1, g: 2, b: 3 } } })
+        .jpeg()
+        .toBuffer()
+    );
     const preview = await review(c, join(dir, 'export.xml'));
     expect(preview.missing).toEqual([]);
   });
@@ -1574,7 +2013,11 @@ describe('a WordPress export packed in a ZIP file with its uploads (#3702)', { t
     return (png ? img.png() : img.jpeg()).toBuffer();
   };
   /** Every file under `dir`, by its path from it. */
-  const tree = (dir: string): string[] => (readdirSync(dir, { recursive: true, withFileTypes: true }) as import('node:fs').Dirent[]).filter((d) => d.isFile()).map((d) => join(d.parentPath, d.name).slice(dir.length + 1)).sort();
+  const tree = (dir: string): string[] =>
+    (readdirSync(dir, { recursive: true, withFileTypes: true }) as import('node:fs').Dirent[])
+      .filter((d) => d.isFile())
+      .map((d) => join(d.parentPath, d.name).slice(dir.length + 1))
+      .sort();
   const reviews = () => (existsSync(join(env.userData, 'post-reviews')) ? readdirSync(join(env.userData, 'post-reviews')) : []);
   /**
    * The bakery's export with two portfolio items, inside one folder of a ZIP file with its uploads: the loaf only as
@@ -1583,7 +2026,10 @@ describe('a WordPress export packed in a ZIP file with its uploads (#3702)', { t
   async function bakeryZip(): Promise<{ dir: string; file: string }> {
     const item = (id: number, title: string, slug: string) =>
       `<item><title><![CDATA[${title}]]></title><link>https://riverside.example/portfolio/${slug}/</link><content:encoded><![CDATA[<p>${title}.</p><img src="https://riverside.example/wp-content/uploads/2019/03/snow.jpg" alt="Snow">]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_date><![CDATA[2020-02-01 09:00:00]]></wp:post_date><wp:post_name><![CDATA[${slug}]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_type><![CDATA[portfolio]]></wp:post_type></item>`;
-    const xml = readFileSync(join(FIXTURES, 'wordpress', 'export.xml'), 'utf8').replace('</channel>', `${item(40, 'Wedding cake', 'wedding-cake')}${item(41, 'Birthday cake', 'birthday-cake')}</channel>`);
+    const xml = readFileSync(join(FIXTURES, 'wordpress', 'export.xml'), 'utf8').replace(
+      '</channel>',
+      `${item(40, 'Wedding cake', 'wedding-cake')}${item(41, 'Birthday cake', 'birthday-cake')}</channel>`
+    );
     const dir = temp('zip');
     const file = join(dir, 'riverside.zip');
     writeFileSync(
@@ -1615,7 +2061,14 @@ describe('a WordPress export packed in a ZIP file with its uploads (#3702)', { t
     ]);
     // Its pictures came from the ZIP file: the loaf from its resized copy, the one not in it named as not in it.
     expect(first.pictures).toBe(3);
-    expect(first.missing).toEqual([{ post: 'Summer plans', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the ZIP file', notFound: true }]);
+    expect(first.missing).toEqual([
+      {
+        post: 'Summer plans',
+        ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg',
+        problem: 'it is not in the ZIP file',
+        notFound: true
+      }
+    ]);
     expect(first.downloads).toMatchObject({ offered: 1, hosts: ['riverside.example'] });
 
     // Read again with the portfolio chosen too: from what the first read kept, its pictures found in the ZIP file again.
@@ -1632,7 +2085,9 @@ describe('a WordPress export packed in a ZIP file with its uploads (#3702)', { t
     const assets = Object.values(c.snapshot()!.state.assets.assets);
     expect(assets.map((a) => a.originalName)).toEqual(expect.arrayContaining(['loaf-300x200.jpg', 'snow.jpg', 'tart.png']));
     const bread = posts(c).find((e) => e.title === 'Winter workshop & tasting')!;
-    expect(bread.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: assets.find((a) => a.originalName === 'loaf-300x200.jpg')!.id }));
+    expect(bread.body).toContainEqual(
+      expect.objectContaining({ type: 'image', assetId: assets.find((a) => a.originalName === 'loaf-300x200.jpg')!.id })
+    );
 
     // Nothing was unpacked: the ZIP file is alone in its folder, the project holds only what an import writes, and
     // the review's own files are gone.
@@ -1652,7 +2107,10 @@ describe('a WordPress export packed in a ZIP file with its uploads (#3702)', { t
     const bytes = readFileSync(file);
     rmSync(file);
     writeFileSync(file, bytes);
-    expect(await c.refreshPostImport(r.preview.id, key(), ['post', 'portfolio'])).toEqual({ ok: false, message: 'riverside.zip changed after it was read. Choose Import… again.' });
+    expect(await c.refreshPostImport(r.preview.id, key(), ['post', 'portfolio'])).toEqual({
+      ok: false,
+      message: 'riverside.zip changed after it was read. Choose Import… again.'
+    });
     // The review stands, and imports its posts; its pictures are not taken from a file the review never saw.
     const done = await c.commitPostImport(r.preview.id, key(), false);
     expect(done).toMatchObject({ ok: true, imported: 3 });
@@ -1675,11 +2133,17 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     const dir = temp('wp-files');
     const body = `<p>Our <a href="${UP}/menu.pdf">menu</a>, a <a href="${UP}/talk.mp3">talk</a> and the <a href="${UP}/setup.exe">installer</a>.</p><p><img src="${UP}/logo.svg" alt="Logo"></p>`;
     const item = `<wp:post_id>1</wp:post_id><wp:post_type>post</wp:post_type><title><![CDATA[Menus]]></title><link><![CDATA[${SITE}/2024/05/menus/]]></link><wp:status><![CDATA[publish]]></wp:status><wp:post_date><![CDATA[2024-05-01 00:00:00]]></wp:post_date><content:encoded><![CDATA[${body}]]></content:encoded>`;
-    writeFileSync(join(dir, 'export.xml'), `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version><item>${item}</item></channel></rss>`);
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version><item>${item}</item></channel></rss>`
+    );
     mkdirSync(join(dir, 'uploads', '2024', '05'), { recursive: true });
     writeFileSync(join(dir, 'uploads', '2024', '05', 'menu.pdf'), PDF);
     // Drawn with what no site image may hold: the library keeps it rebuilt without it.
-    writeFileSync(join(dir, 'uploads', '2024', '05', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><metadata>made in an editor</metadata><rect width="8" height="8" fill="#c00"/></svg>');
+    writeFileSync(
+      join(dir, 'uploads', '2024', '05', 'logo.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><metadata>made in an editor</metadata><rect width="8" height="8" fill="#c00"/></svg>'
+    );
     return join(dir, 'export.xml');
   };
   const linksOf = (body: unknown) => JSON.stringify(body).match(/"link":\{[^}]*\}/g) ?? [];
@@ -1721,7 +2185,11 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     expect(readFileSync(join(c.snapshot()!.dir, menu.file)).equals(PDF)).toBe(true);
     expect(readFileSync(join(c.snapshot()!.dir, added.find((a) => a.kind === 'image')!.file), 'utf8')).not.toContain('metadata');
     const entry = posts(c)[0];
-    expect(linksOf(entry.body)).toEqual([`"link":{"type":"document","target":"${menu.id}"}`, `"link":{"type":"document","target":"${talk.id}"}`, `"link":{"type":"url","target":"${UP}/setup.exe"}`]);
+    expect(linksOf(entry.body)).toEqual([
+      `"link":{"type":"document","target":"${menu.id}"}`,
+      `"link":{"type":"document","target":"${talk.id}"}`,
+      `"link":{"type":"url","target":"${UP}/setup.exe"}`
+    ]);
   });
 
   it('says a file the library refuses at import, and its link keeps the old address', async () => {
@@ -1745,7 +2213,18 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     expect(first.files).toBe(1);
     const before = new Set(Object.keys(c.snapshot()!.state.assets.assets));
     const done = await c.commitPostImport(first.id, c.snapshot()!.workspaceKey, false);
-    expect(done).toMatchObject({ ok: true, imported: 1, notes: [{ file: 'menu.pdf', posts: ['Menus'], linked: true, reason: expect.stringMatching(/^it is not a PDF, although its name says it is/) }] });
+    expect(done).toMatchObject({
+      ok: true,
+      imported: 1,
+      notes: [
+        {
+          file: 'menu.pdf',
+          posts: ['Menus'],
+          linked: true,
+          reason: expect.stringMatching(/^it is not a PDF, although its name says it is/)
+        }
+      ]
+    });
     expect(Object.values(c.snapshot()!.state.assets.assets).filter((a) => !before.has(a.id) && a.kind === 'document')).toEqual([]);
     expect(linksOf(posts(c)[0].body)[0]).toBe(`"link":{"type":"url","target":"${UP}/menu.pdf"}`);
   });
@@ -1757,11 +2236,34 @@ describe('a WordPress site’s own settings, from its database (#3705)', { timeo
     const dir = temp('dump');
     const loaf = join(dir, 'uploads/2019/03/loaf.jpg');
     mkdirSync(join(loaf, '..'), { recursive: true });
-    writeFileSync(loaf, await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 120, g: 80, b: 60 } } }).jpeg().toBuffer());
+    writeFileSync(
+      loaf,
+      await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 120, g: 80, b: 60 } } })
+        .jpeg()
+        .toBuffer()
+    );
     const q = (v: string | number) => (typeof v === 'number' ? String(v) : `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`);
     const table = (name: string, columns: string[], rows: Array<Array<string | number>>) =>
       `CREATE TABLE \`wp_${name}\` (\n${columns.map((c) => `  \`${c}\` longtext NOT NULL`).join(',\n')}\n);\nINSERT INTO \`wp_${name}\` VALUES ${rows.map((r) => `(${r.map(q).join(',')})`).join(',')};\n`;
-    const post = (id: number, type: string, slug: string, title: string, content = '', mime = '') => [id, 1, '2019-03-01 10:00:00', '2019-03-01 10:00:00', content, title, '', type === 'attachment' ? 'inherit' : 'publish', '', slug, '2019-03-01 10:00:00', '2019-03-01 10:00:00', 0, `https://riverside.example/?p=${id}`, 0, type, mime];
+    const post = (id: number, type: string, slug: string, title: string, content = '', mime = '') => [
+      id,
+      1,
+      '2019-03-01 10:00:00',
+      '2019-03-01 10:00:00',
+      content,
+      title,
+      '',
+      type === 'attachment' ? 'inherit' : 'publish',
+      '',
+      slug,
+      '2019-03-01 10:00:00',
+      '2019-03-01 10:00:00',
+      0,
+      `https://riverside.example/?p=${id}`,
+      0,
+      type,
+      mime
+    ];
     const settings = new Map<string, string>([
       ['siteurl', 'https://riverside.example'],
       ['home', 'https://riverside.example'],
@@ -1777,12 +2279,38 @@ describe('a WordPress site’s own settings, from its database (#3705)', { timeo
       ...options
     ]);
     const sql = [
-      table('options', ['option_id', 'option_name', 'option_value', 'autoload'], [...settings].map(([k, v], i) => [i + 1, k, v, 'yes'])),
-      table('posts', ['ID', 'post_author', 'post_date', 'post_date_gmt', 'post_content', 'post_title', 'post_excerpt', 'post_status', 'post_password', 'post_name', 'post_modified', 'post_modified_gmt', 'post_parent', 'guid', 'menu_order', 'post_type', 'post_mime_type'], [
-        post(5, 'attachment', 'loaf', 'Loaf', '', 'image/jpeg'),
-        post(10, 'post', 'winter-workshop', 'Winter workshop', '<p>Join us.</p>'),
-        post(22, 'page', 'home', 'Welcome', '<p>Come and see us.</p>')
-      ]),
+      table(
+        'options',
+        ['option_id', 'option_name', 'option_value', 'autoload'],
+        [...settings].map(([k, v], i) => [i + 1, k, v, 'yes'])
+      ),
+      table(
+        'posts',
+        [
+          'ID',
+          'post_author',
+          'post_date',
+          'post_date_gmt',
+          'post_content',
+          'post_title',
+          'post_excerpt',
+          'post_status',
+          'post_password',
+          'post_name',
+          'post_modified',
+          'post_modified_gmt',
+          'post_parent',
+          'guid',
+          'menu_order',
+          'post_type',
+          'post_mime_type'
+        ],
+        [
+          post(5, 'attachment', 'loaf', 'Loaf', '', 'image/jpeg'),
+          post(10, 'post', 'winter-workshop', 'Winter workshop', '<p>Join us.</p>'),
+          post(22, 'page', 'home', 'Welcome', '<p>Come and see us.</p>')
+        ]
+      ),
       table('postmeta', ['meta_id', 'post_id', 'meta_key', 'meta_value'], [[1, 5, '_wp_attached_file', '2019/03/loaf.jpg']])
     ].join('\n');
     const file = join(dir, 'site.sql');
@@ -1815,7 +2343,9 @@ describe('a WordPress site’s own settings, from its database (#3705)', { timeo
     ]);
     expect([p.content, p.frontPage?.title]).toEqual([true, 'Welcome']);
     // Leaving out the tagline, and putting the old front page on Home, from what the review read.
-    const chosen = await c.refreshPostImport(p.id, key(), ['post'], undefined, true, [], undefined, { settings: ['name', 'language', 'icon', 'logo'] });
+    const chosen = await c.refreshPostImport(p.id, key(), ['post'], undefined, true, [], undefined, {
+      settings: ['name', 'language', 'icon', 'logo']
+    });
     if (!chosen.ok) throw new Error(chosen.message);
     expect(chosen.preview.settings?.map((x) => x.chosen)).toEqual([true, false, true, true, true]);
     const r = await c.commitPostImport(chosen.preview.id, key(), false);
@@ -1835,7 +2365,12 @@ describe('a WordPress site’s own settings, from its database (#3705)', { timeo
     const again = await review(c, file);
     const alone = await c.refreshPostImport(again.id, key(), ['post'], undefined, false, [], undefined, { content: false });
     if (!alone.ok) throw new Error(alone.message);
-    expect([alone.preview.content, alone.preview.posts.length, alone.preview.pages.length, alone.preview.collection.create]).toEqual([false, 0, 0, false]);
+    expect([alone.preview.content, alone.preview.posts.length, alone.preview.pages.length, alone.preview.collection.create]).toEqual([
+      false,
+      0,
+      0,
+      false
+    ]);
     expect(alone.preview.skipped[0]).toBe('A post and a page: only the site’s settings are chosen for this import.');
     const only = await c.commitPostImport(alone.preview.id, key(), false);
     expect(only).toMatchObject({ ok: true, imported: 0, importedPages: 0 });

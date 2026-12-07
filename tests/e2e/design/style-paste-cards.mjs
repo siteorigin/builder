@@ -47,7 +47,11 @@ async function shot(state, checks, { themes = THEMES, root = dialog } = {}) {
     await win.mouse.move(2, 880);
     await pause(350);
     for (const check of [].concat(checks)) {
-      const visible = await root.locator(check).first().isVisible().catch(() => false);
+      const visible = await root
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -59,7 +63,10 @@ async function shot(state, checks, { themes = THEMES, root = dialog } = {}) {
 }
 
 // ---- A populated project ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Northbridge Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Northbridge Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
@@ -76,7 +83,16 @@ if (!grid || !media) throw new Error('the business starter has no Services grid 
 const items = grid.props.items;
 if (!Array.isArray(items) || items.length < 3) throw new Error('Services grid has fewer than 3 cards');
 const owner = { kind: 'page', id: pageId };
-const set = (nodeId, partId, scope, property, value, itemId) => ({ type: 'node.setStyle', owner, nodeId, partId, ...(itemId ? { itemId } : {}), scope, property, value });
+const set = (nodeId, partId, scope, property, value, itemId) => ({
+  type: 'node.setStyle',
+  owner,
+  nodeId,
+  partId,
+  ...(itemId ? { itemId } : {}),
+  scope,
+  property,
+  value
+});
 async function apply(ops, label) {
   for (const op of ops) {
     const r = await win.evaluate(([o, l]) => window.builder.project.apply({ operations: [o] }, { label: l }), [op, label]);
@@ -120,21 +136,41 @@ await pause(300);
 
 // ---- Card 1 picked on the page ----
 const cards = frame.locator('li.features__card');
-const fills = () => cards.evaluateAll((els) => els.map((el) => `${getComputedStyle(el).backgroundColor} r=${getComputedStyle(el).borderTopLeftRadius}`));
+const fills = () =>
+  cards.evaluateAll((els) => els.map((el) => `${getComputedStyle(el).backgroundColor} r=${getComputedStyle(el).borderTopLeftRadius}`));
 const reach = inspector.getByRole('radiogroup', { name: /style which cards/ });
 await openInspector(win);
 const pickCard = async (i) => {
   for (let tries = 0; tries < 20; tries++) {
-    await cards.nth(i).scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-    await cards.nth(i).dispatchEvent('click').catch(() => {});
-    if (await reach.waitFor({ timeout: 1500 }).then(() => true, () => false)) return;
+    await cards
+      .nth(i)
+      .scrollIntoViewIfNeeded({ timeout: 3000 })
+      .catch(() => {});
+    await cards
+      .nth(i)
+      .dispatchEvent('click')
+      .catch(() => {});
+    if (
+      await reach.waitFor({ timeout: 1500 }).then(
+        () => true,
+        () => false
+      )
+    )
+      return;
   }
-  const head = await inspector.locator('.insp-head').first().innerText().catch(() => '(no inspector head)');
+  const head = await inspector
+    .locator('.insp-head')
+    .first()
+    .innerText()
+    .catch(() => '(no inspector head)');
   await win.screenshot({ path: join(OUT, `failed-pick-card-${i + 1}.fail.png`) });
   throw new Error(`card ${i + 1} did not open with an Apply to choice; the Inspector shows: ${head.replace(/\s+/g, ' ')}`);
 };
 const openPaste = async () => {
-  await inspector.getByRole('button', { name: /^More actions for Card/ }).first().click();
+  await inspector
+    .getByRole('button', { name: /^More actions for Card/ })
+    .first()
+    .click();
   await win.getByRole('menuitem', { name: /Paste style/ }).click();
   await dialog.waitFor();
   await pause(500);
@@ -150,7 +186,9 @@ const pasteAndShow = async (state, pasted) => {
   await pause(500);
   const now = await fills();
   console.log(`${state}: card fills`, JSON.stringify(now));
-  const wrong = pasted.flatMap((yes, i) => ((now[i].startsWith('rgb(253, 230, 138)') === yes) ? [] : [`card ${i + 1} ${yes ? 'did not take' : 'took'} the paste`]));
+  const wrong = pasted.flatMap((yes, i) =>
+    now[i].startsWith('rgb(253, 230, 138)') === yes ? [] : [`card ${i + 1} ${yes ? 'did not take' : 'took'} the paste`]
+  );
   if (wrong.length) throw new Error(`state "${state}": ${wrong.join(', ')}; refusing to write`);
   await shot(state, ['.toast', '.insp-head'], { root: win.locator('body'), themes: ['light'] });
   // Undo the paste, so the next state starts from the fixture.
@@ -179,11 +217,20 @@ await pasteAndShow('pasted-all-cards', [true, false, true]);
 
 // ---- The card part picked in Layers, no one card chosen ----
 // Layers is still open from the copy: the rail button would close it.
-if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible().catch(() => false))) await win.locator('.rail [aria-label="Layers"]').click();
+if (
+  !(await win
+    .locator('[role="tree"][aria-label="Layers"]')
+    .first()
+    .isVisible()
+    .catch(() => false))
+)
+  await win.locator('.rail [aria-label="Layers"]').click();
 await pause(400);
 const cardRow = win.locator('[role="tree"][aria-label="Layers"] .layer-part[data-name="Card"]').first();
 if (!(await cardRow.count())) {
-  const labels = await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  const labels = await win
+    .locator('[role="tree"][aria-label="Layers"] [role="treeitem"]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
   throw new Error(`no Card part row in Layers: ${labels.join(' | ')}`);
 }
 await cardRow.scrollIntoViewIfNeeded();
@@ -203,13 +250,19 @@ await openPaste();
 await apply([{ type: 'instance.listRemove', owner, nodeId: grid.id, prop: 'items', itemId: items[0].id }], 'Remove the card');
 await dialog.locator('.paste-gone').waitFor();
 await pause(500);
-console.log('card gone: focus on', JSON.stringify(await win.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.getAttribute('aria-label'))));
+console.log(
+  'card gone: focus on',
+  JSON.stringify(
+    await win.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.getAttribute('aria-label'))
+  )
+);
 await shot('review-card-gone', ['.paste-gone'], { themes: ['light'] });
 // An Undo that brings the card back leaves the review ended: Close is still the one way on.
 await win.evaluate(() => window.builder.project.undo());
 await pause(1000);
 const footer = await dialog.locator('.modal-foot button, footer button').allInnerTexts();
-if (!(await dialog.locator('.paste-gone').isVisible()) || footer.join('|') !== 'Close') throw new Error(`the review came back after the card did: footer ${JSON.stringify(footer)}`);
+if (!(await dialog.locator('.paste-gone').isVisible()) || footer.join('|') !== 'Close')
+  throw new Error(`the review came back after the card did: footer ${JSON.stringify(footer)}`);
 await win.keyboard.press('Escape');
 await dialog.waitFor({ state: 'detached' });
 

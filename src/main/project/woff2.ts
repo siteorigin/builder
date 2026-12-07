@@ -60,8 +60,16 @@ export function sfntKind(buf: Buffer): 'truetype' | 'opentype' | 'collection' | 
  */
 export async function sfntToWoff2(buf: Buffer): Promise<Buffer> {
   const kind = sfntKind(buf);
-  if (kind === 'collection') throw new DesktopFontError('it is a font collection, which holds several fonts in one file. Export each font in it as a TTF or OTF file of its own, then add those.');
-  if (kind !== 'truetype' && kind !== 'opentype') throw new DesktopFontError(buf.length ? 'it is not a TrueType or OpenType font, although its name says it is. Choose the font file from the font’s download again.' : 'the file is empty. Choose the original file, or download the font again.');
+  if (kind === 'collection')
+    throw new DesktopFontError(
+      'it is a font collection, which holds several fonts in one file. Export each font in it as a TTF or OTF file of its own, then add those.'
+    );
+  if (kind !== 'truetype' && kind !== 'opentype')
+    throw new DesktopFontError(
+      buf.length
+        ? 'it is not a TrueType or OpenType font, although its name says it is. Choose the font file from the font’s download again.'
+        : 'the file is empty. Choose the original file, or download the font again.'
+    );
   const damaged = () => new DesktopFontError('it is damaged: its font tables cannot be read. Download the font again.');
   if (buf.length < 12) throw damaged();
   const n = buf.readUInt16BE(4);
@@ -84,7 +92,10 @@ export async function sfntToWoff2(buf: Buffer): Promise<Buffer> {
   if (tables.reduce((s, t) => s + t.data.length, 0) > MAX_TABLE_BYTES) throw new DesktopFontError('it is too large once unpacked.');
   const missing = REQUIRED_TABLES.filter((t) => !seen.has(t));
   if (!seen.has('glyf') && !seen.has('CFF ') && !seen.has('CFF2')) missing.push(kind === 'opentype' ? 'CFF' : 'glyf');
-  if (missing.length) throw new DesktopFontError(`it is missing font data browsers need (${missing.map((t) => t.trim()).join(', ')}). Use a WOFF2 or WOFF version of it from the font’s maker.`);
+  if (missing.length)
+    throw new DesktopFontError(
+      `it is missing font data browsers need (${missing.map((t) => t.trim()).join(', ')}). Use a WOFF2 or WOFF version of it from the font’s maker.`
+    );
   // As a WOFF2 encoder must, the head table says the font has been through a lossless conversion (flags bit 11); its
   // whole-font checksum, which no longer holds, is left for the browser to work out again as it rebuilds the font.
   const head = tables.find((t) => t.tag === 'head');
@@ -108,12 +119,19 @@ export async function sfntToWoff2(buf: Buffer): Promise<Buffer> {
   const stream = Buffer.concat(tables.map((t) => t.data));
   const quality = stream.length > BEST_QUALITY_MAX ? 9 : 11;
   const compressed = await brotliCompressAsync(stream, {
-    params: { [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_FONT, [constants.BROTLI_PARAM_QUALITY]: quality, [constants.BROTLI_PARAM_SIZE_HINT]: stream.length }
+    params: {
+      [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_FONT,
+      [constants.BROTLI_PARAM_QUALITY]: quality,
+      [constants.BROTLI_PARAM_SIZE_HINT]: stream.length
+    }
   });
   const length = round4(48 + directory.length + compressed.length);
   const sfntSize = 12 + 16 * tables.length + tables.reduce((s, t) => s + round4(t.data.length), 0);
   // Chromium compares the unpacked table stream with the whole file's length.
-  if (stream.length > length * MAX_RATIO) throw new DesktopFontError('it compresses so far that browsers would refuse its web font version, which usually means it is mostly empty glyphs. Use a WOFF2 or WOFF version of it from the font’s maker.');
+  if (stream.length > length * MAX_RATIO)
+    throw new DesktopFontError(
+      'it compresses so far that browsers would refuse its web font version, which usually means it is mostly empty glyphs. Use a WOFF2 or WOFF version of it from the font’s maker.'
+    );
   const header = Buffer.alloc(48);
   header.write('wOF2', 0, 'latin1');
   // An old Mac TrueType font says 'true': the web knows its outlines as 0x00010000.

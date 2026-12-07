@@ -108,7 +108,15 @@ function injectDenial(target: string, access: DeniedAccess): () => void {
         const arg = args[i];
         if (typeof arg !== 'string' && !Buffer.isBuffer(arg)) continue;
         const p = resolve(String(arg));
-        if (deniedAt(method, i, p, args)) return Promise.reject(Object.assign(new Error(`EPERM: operation not permitted, ${method} '${p}'`), { code: 'EPERM', errno: -4048, syscall: method, path: p }));
+        if (deniedAt(method, i, p, args))
+          return Promise.reject(
+            Object.assign(new Error(`EPERM: operation not permitted, ${method} '${p}'`), {
+              code: 'EPERM',
+              errno: -4048,
+              syscall: method,
+              path: p
+            })
+          );
       }
       return real.apply(this, args);
     };

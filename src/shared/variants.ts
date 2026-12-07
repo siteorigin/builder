@@ -2,7 +2,16 @@
  * Named variant axes. A definition offers independent choices (tone, layout, ...), and a placement picks one
  * option on each, so tone and layout combine instead of multiplying into "dark-two-columns" style variants.
  */
-import type { BindingRef, ComponentDefinition, InstanceNode, NodeTree, ProjectState, ResponsiveStyles, VariantAxis, VariantDef } from './types';
+import type {
+  BindingRef,
+  ComponentDefinition,
+  InstanceNode,
+  NodeTree,
+  ProjectState,
+  ResponsiveStyles,
+  VariantAxis,
+  VariantDef
+} from './types';
 import { isBindingRef, isStateRef, stateInitial } from './types';
 import { cascadeStyles, type StyleLayer } from './styles';
 
@@ -32,7 +41,13 @@ const AXIS_PROP = /^[A-Za-z][A-Za-z0-9_]{0,59}$/;
  * Names every code placement already passes for itself (`class`, a slot's `slot_<name>`, the `so_` plumbing), Svelte
  * keeps, or every object has (`toString`), which an omitted prop would still read.
  */
-const placementOwn = (prop: string) => prop === 'class' || prop === 'children' || prop === 'slot' || prop.startsWith('so_') || prop.startsWith('slot_') || prop in Object.prototype;
+const placementOwn = (prop: string) =>
+  prop === 'class' ||
+  prop === 'children' ||
+  prop === 'slot' ||
+  prop.startsWith('so_') ||
+  prop.startsWith('slot_') ||
+  prop in Object.prototype;
 
 /** What can be wrong with the property a code component's axis arrives in. */
 export type CodeAxisProblemKind = 'missing' | 'name' | 'reserved' | 'property' | 'duplicate';
@@ -42,7 +57,9 @@ export type CodeAxisProblemKind = 'missing' | 'name' | 'reserved' | 'property' |
  * none, a name no property could have, one a placement already passes for itself, one of the component's own
  * properties, or one an earlier axis takes. Only usable axes count (see axesOf); managed components take none.
  */
-export function codeAxisProblems(def: Pick<ComponentDefinition, 'kind' | 'variantAxes' | 'properties'>): Array<{ axis: string; kind: CodeAxisProblemKind; message: string }> {
+export function codeAxisProblems(
+  def: Pick<ComponentDefinition, 'kind' | 'variantAxes' | 'properties'>
+): Array<{ axis: string; kind: CodeAxisProblemKind; message: string }> {
   if (def.kind !== 'code') return [];
   const out: Array<{ axis: string; kind: CodeAxisProblemKind; message: string }> = [];
   const taken = new Map<string, string>();
@@ -76,7 +93,9 @@ export function codeAxisProps(def: Pick<ComponentDefinition, 'kind' | 'variantAx
 
 /** Whether every axis and option ID in the document is one the generator can use. */
 export function variantIdsValid(def: Pick<ComponentDefinition, 'variantAxes'>): boolean {
-  return Object.entries(def.variantAxes ?? {}).every(([axis, a]) => AXIS_ID.test(axis) && Object.keys(a?.options ?? {}).every((id) => OPTION_ID.test(id)));
+  return Object.entries(def.variantAxes ?? {}).every(
+    ([axis, a]) => AXIS_ID.test(axis) && Object.keys(a?.options ?? {}).every((id) => OPTION_ID.test(id))
+  );
 }
 
 /** Every option of every axis. */
@@ -85,7 +104,10 @@ export function variantOptions(def: Pick<ComponentDefinition, 'variantAxes'>): A
 }
 
 /** What a placement shows on each axis: its own choice where that is a real option, otherwise the axis default. */
-export function selectedVariants(def: Pick<ComponentDefinition, 'variantAxes'>, chosen: InstanceNode['variants']): Record<string, string | BindingRef> {
+export function selectedVariants(
+  def: Pick<ComponentDefinition, 'variantAxes'>,
+  chosen: InstanceNode['variants']
+): Record<string, string | BindingRef> {
   const out: Record<string, string | BindingRef> = {};
   for (const [axis, a] of axesOf(def)) {
     const v = chosen && Object.hasOwn(chosen, axis) ? chosen[axis] : undefined;
@@ -98,7 +120,10 @@ export function selectedVariants(def: Pick<ComponentDefinition, 'variantAxes'>, 
  * A placement's choices with each axis bound to its design's UI state (`owner`, the design it is placed in) replaced
  * by the option the state starts at, which is what the generated site shows. Other bound axes stay bound.
  */
-export function startingVariants(chosen: InstanceNode['variants'], owner: Pick<ComponentDefinition, 'state'> | undefined): InstanceNode['variants'] {
+export function startingVariants(
+  chosen: InstanceNode['variants'],
+  owner: Pick<ComponentDefinition, 'state'> | undefined
+): InstanceNode['variants'] {
   if (!chosen || !owner?.state) return chosen;
   let out = chosen;
   for (const [axis, v] of Object.entries(chosen)) {
@@ -109,7 +134,11 @@ export function startingVariants(chosen: InstanceNode['variants'], owner: Pick<C
 }
 
 /** The style rules the selected options set on one node, in axis order. A bound axis counts as its default. */
-export function selectedVariantStyles(def: Pick<ComponentDefinition, 'variantAxes'>, chosen: InstanceNode['variants'], nodeId: string): ResponsiveStyles[] {
+export function selectedVariantStyles(
+  def: Pick<ComponentDefinition, 'variantAxes'>,
+  chosen: InstanceNode['variants'],
+  nodeId: string
+): ResponsiveStyles[] {
   const selected = selectedVariants(def, chosen);
   const out: ResponsiveStyles[] = [];
   for (const [axis, a] of axesOf(def)) {
@@ -125,12 +154,20 @@ export function selectedVariantStyles(def: Pick<ComponentDefinition, 'variantAxe
  * styles, cascaded as the generated stylesheet does (a variant rule carries one more class than a node rule, so it
  * wins at every size). A placement's own changes come on top of this.
  */
-export function designStyles(def: Pick<ComponentDefinition, 'variantAxes' | 'tree'>, nodeId: string, chosen: InstanceNode['variants']): ResponsiveStyles {
+export function designStyles(
+  def: Pick<ComponentDefinition, 'variantAxes' | 'tree'>,
+  nodeId: string,
+  chosen: InstanceNode['variants']
+): ResponsiveStyles {
   return cascadeStyles(designLayers(def, nodeId, chosen));
 }
 
 /** The style layers `designStyles` cascades, weakest first, for callers that add stronger layers on top. */
-export function designLayers(def: Pick<ComponentDefinition, 'variantAxes' | 'tree'>, nodeId: string, chosen: InstanceNode['variants']): StyleLayer[] {
+export function designLayers(
+  def: Pick<ComponentDefinition, 'variantAxes' | 'tree'>,
+  nodeId: string,
+  chosen: InstanceNode['variants']
+): StyleLayer[] {
   const own = def.tree?.nodes[nodeId]?.styles;
   const selected = selectedVariants(def, chosen);
   const axes = axesOf(def);
@@ -148,7 +185,11 @@ export function designLayers(def: Pick<ComponentDefinition, 'variantAxes' | 'tre
 }
 
 function describe(def: ComponentDefinition): string {
-  return axesOf(def).map(([axis, a]) => `${axis}: ${Object.keys(a.options).join(', ')}`).join('; ') || 'none';
+  return (
+    axesOf(def)
+      .map(([axis, a]) => `${axis}: ${Object.keys(a.options).join(', ')}`)
+      .join('; ') || 'none'
+  );
 }
 
 /**
@@ -164,7 +205,8 @@ export function findVariant(def: ComponentDefinition, id: string, axis?: string)
   }
   const matches = axesOf(def).filter(([, a]) => Object.hasOwn(a.options, id));
   if (!matches.length) return { error: `"${def.name}" has no variant "${id}". Variants: ${describe(def)}.` };
-  if (matches.length > 1 && id !== 'default') return { error: `"${id}" is on several variant axes of "${def.name}" (${matches.map(([a]) => a).join(', ')}). Name the axis.` };
+  if (matches.length > 1 && id !== 'default')
+    return { error: `"${id}" is on several variant axes of "${def.name}" (${matches.map(([a]) => a).join(', ')}). Name the axis.` };
   return { axis: matches[0][0], id };
 }
 
@@ -174,11 +216,13 @@ function placingTrees(state: ProjectState): Map<string, { label: string; tree: N
   out.set('shell:header', { label: 'The header', tree: state.site.shell.header });
   out.set('shell:footer', { label: 'The footer', tree: state.site.shell.footer });
   for (const page of Object.values(state.pages)) out.set(`page:${page.id}`, { label: `The “${page.title}” page`, tree: page });
-  for (const def of Object.values(state.components)) if (def.tree) out.set(`component:${def.id}`, { label: `“${def.name}”`, tree: def.tree });
+  for (const def of Object.values(state.components))
+    if (def.tree) out.set(`component:${def.id}`, { label: `“${def.name}”`, tree: def.tree });
   return out;
 }
 
-const offers = (def: ComponentDefinition | undefined, axis: string, option: string) => !!def && axesOf(def).some(([a, x]) => a === axis && Object.hasOwn(x.options, option));
+const offers = (def: ComponentDefinition | undefined, axis: string, option: string) =>
+  !!def && axesOf(def).some(([a, x]) => a === axis && Object.hasOwn(x.options, option));
 
 /**
  * Choices that a change of definitions alone leaves naming nothing: a placement keeps its own option, which its
@@ -199,7 +243,9 @@ export function choicesLost(before: ProjectState, after: ProjectState): string[]
       for (const [axis, option] of Object.entries(node.variants)) {
         if (typeof option !== 'string' || !Object.hasOwn(prev.variants, axis) || prev.variants[axis] !== option) continue;
         if (offers(before.components[node.definitionId], axis, option) && !offers(def, axis, option))
-          out.push(`${label} uses the ${axis} “${option}” of “${def?.name ?? node.definitionId}”, which the changed component no longer has.`);
+          out.push(
+            `${label} uses the ${axis} “${option}” of “${def?.name ?? node.definitionId}”, which the changed component no longer has.`
+          );
       }
     }
   }

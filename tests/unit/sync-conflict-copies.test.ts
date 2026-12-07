@@ -17,7 +17,9 @@ import type { CloudCopy } from '@shared/api';
 
 // The renderer's own module, loaded as the renderer's: this test is compiled with the main process's files.
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { cloudCopySubject } = (await load('../../src/renderer/src/lib/cloud-copies')) as { cloudCopySubject: (state: ProjectState, copy: CloudCopy) => string };
+const { cloudCopySubject } = (await load('../../src/renderer/src/lib/cloud-copies')) as {
+  cloudCopySubject: (state: ProjectState, copy: CloudCopy) => string;
+};
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -103,20 +105,26 @@ describe('a conflict copy of an entry', () => {
 });
 
 describe('a conflict copy of a folder', () => {
-  it.each([['blog 2'], ['blog (conflicted copy)'], ['blog-laptop']])('opens with the collection when its folder was copied as "%s"', async (copyName) => {
-    const { dir, state } = project();
-    cpSync(join(dir, 'siteorigin/collections/blog'), join(dir, 'siteorigin/collections', copyName), { recursive: true });
-    const { state: opened } = await readProject(dir);
-    expect(Object.keys(opened.collections)).toEqual(['blog']);
-    expect(opened.collections.blog.entries[ENTRY].title).toBe(state.collections.blog.entries[ENTRY].title);
-  });
+  it.each([['blog 2'], ['blog (conflicted copy)'], ['blog-laptop']])(
+    'opens with the collection when its folder was copied as "%s"',
+    async (copyName) => {
+      const { dir, state } = project();
+      cpSync(join(dir, 'siteorigin/collections/blog'), join(dir, 'siteorigin/collections', copyName), { recursive: true });
+      const { state: opened } = await readProject(dir);
+      expect(Object.keys(opened.collections)).toEqual(['blog']);
+      expect(opened.collections.blog.entries[ENTRY].title).toBe(state.collections.blog.entries[ENTRY].title);
+    }
+  );
 
-  it.each([[' 2'], [' (conflicted copy)'], ['-LAPTOP']])('opens with the component when its folder was copied with "%s"', async (suffix) => {
-    const { dir, state, component } = project();
-    cpSync(join(dir, 'siteorigin/components', component), join(dir, 'siteorigin/components', component + suffix), { recursive: true });
-    const { state: opened } = await readProject(dir);
-    expect(Object.keys(opened.components).sort()).toEqual(Object.keys(state.components).sort());
-  });
+  it.each([[' 2'], [' (conflicted copy)'], ['-LAPTOP']])(
+    'opens with the component when its folder was copied with "%s"',
+    async (suffix) => {
+      const { dir, state, component } = project();
+      cpSync(join(dir, 'siteorigin/components', component), join(dir, 'siteorigin/components', component + suffix), { recursive: true });
+      const { state: opened } = await readProject(dir);
+      expect(Object.keys(opened.components).sort()).toEqual(Object.keys(state.components).sort());
+    }
+  );
 });
 
 describe('what the reader reports', () => {
@@ -132,12 +140,18 @@ describe('what the reader reports', () => {
     const { state: opened, cloudCopies } = await readProject(dir);
     expect(opened.pages[`${home}-LAPTOP`]?.title).toBe('Laptop');
     expect(cloudCopies).toHaveLength(4);
-    expect(cloudCopies).toEqual(expect.arrayContaining([
-      { path: `siteorigin/pages/${home} (conflicted copy).json`, original: `siteorigin/pages/${home}.json`, kind: 'page' },
-      { path: `siteorigin/components/${component} 2`, original: `siteorigin/components/${component}`, kind: 'component' },
-      { path: 'siteorigin/collections/blog (1)', original: 'siteorigin/collections/blog', kind: 'collection' },
-      { path: `siteorigin/collections/blog/entries/${ENTRY} 2.json`, original: `siteorigin/collections/blog/entries/${ENTRY}.json`, kind: 'entry' }
-    ]));
+    expect(cloudCopies).toEqual(
+      expect.arrayContaining([
+        { path: `siteorigin/pages/${home} (conflicted copy).json`, original: `siteorigin/pages/${home}.json`, kind: 'page' },
+        { path: `siteorigin/components/${component} 2`, original: `siteorigin/components/${component}`, kind: 'component' },
+        { path: 'siteorigin/collections/blog (1)', original: 'siteorigin/collections/blog', kind: 'collection' },
+        {
+          path: `siteorigin/collections/blog/entries/${ENTRY} 2.json`,
+          original: `siteorigin/collections/blog/entries/${ENTRY}.json`,
+          kind: 'entry'
+        }
+      ])
+    );
   });
 
   it('takes an entry copy as one of its own collection, even when an entry of another has its ID', async () => {
@@ -146,14 +160,26 @@ describe('what the reader reports', () => {
     write(dir, `siteorigin/collections/news/entries/${ENTRY} 2.json`, read(dir, `siteorigin/collections/blog/entries/${ENTRY}.json`));
     const { state, cloudCopies } = await readProject(dir);
     expect(Object.keys(state.collections.news.entries)).toEqual([]);
-    expect(cloudCopies).toEqual([{ path: `siteorigin/collections/news/entries/${ENTRY} 2.json`, original: `siteorigin/collections/news/entries/${ENTRY}.json`, kind: 'entry', originalMissing: true }]);
+    expect(cloudCopies).toEqual([
+      {
+        path: `siteorigin/collections/news/entries/${ENTRY} 2.json`,
+        original: `siteorigin/collections/news/entries/${ENTRY}.json`,
+        kind: 'entry',
+        originalMissing: true
+      }
+    ]);
   });
 
-  it.each([['gone (conflicted copy).json'], ['gone-LAPTOP.json'], ['gone 2.json']])('still opens once the original of a copy named %s has gone, listing it as such', async (name) => {
-    const { dir, state, home } = project();
-    write(dir, `siteorigin/pages/${name}`, JSON.stringify({ ...state.pages[home], id: 'gone' }));
-    expect((await readProject(dir)).cloudCopies).toEqual([{ path: `siteorigin/pages/${name}`, original: 'siteorigin/pages/gone.json', kind: 'page', originalMissing: true }]);
-  });
+  it.each([['gone (conflicted copy).json'], ['gone-LAPTOP.json'], ['gone 2.json']])(
+    'still opens once the original of a copy named %s has gone, listing it as such',
+    async (name) => {
+      const { dir, state, home } = project();
+      write(dir, `siteorigin/pages/${name}`, JSON.stringify({ ...state.pages[home], id: 'gone' }));
+      expect((await readProject(dir)).cloudCopies).toEqual([
+        { path: `siteorigin/pages/${name}`, original: 'siteorigin/pages/gone.json', kind: 'page', originalMissing: true }
+      ]);
+    }
+  );
 
   it('lists a copied collection folder named like a collection, whatever its entries folder holds', async () => {
     const { dir } = project();
@@ -162,7 +188,9 @@ describe('what the reader reports', () => {
     write(dir, 'siteorigin/collections/blog-laptop/entries', 'not a folder');
     const { state, cloudCopies } = await readProject(dir);
     expect(Object.keys(state.collections)).toEqual(['blog']);
-    expect(cloudCopies).toEqual([{ path: 'siteorigin/collections/blog-laptop', original: 'siteorigin/collections/blog', kind: 'collection' }]);
+    expect(cloudCopies).toEqual([
+      { path: 'siteorigin/collections/blog-laptop', original: 'siteorigin/collections/blog', kind: 'collection' }
+    ]);
   });
 
   it('reads no copy from a saved version, which holds only the documents it names', async () => {
@@ -206,7 +234,12 @@ describe('settling a copy in Project health', () => {
   it('compares the original as the project holds it with the copy as it is on disk', async () => {
     const { dir, s, original, copy } = await opened();
     const r = await s.compareCloudCopy(copy);
-    expect(r).toEqual({ ok: true, original: { state: 'text', text: s.heldDocs.get(original) }, copy: { state: 'text', text: read(dir, copy) }, token: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(r).toEqual({
+      ok: true,
+      original: { state: 'text', text: s.heldDocs.get(original) },
+      copy: { state: 'text', text: read(dir, copy) },
+      token: expect.stringMatching(/^[0-9a-f]{64}$/)
+    });
     expect((await s.compareCloudCopy('siteorigin/pages/nothing.json')).ok).toBe(false);
   });
 
@@ -216,7 +249,11 @@ describe('settling a copy in Project health', () => {
     const before = s.state;
     const revision = s.revision;
     const r = await s.resolveCloudCopy(copy, 'original', await compared(s, copy));
-    expect(r).toEqual({ ok: true, saved: 0, movedTo: expect.stringMatching(/^\.siteorigin\/recovery\/cloud-copies\/\d+-[0-9a-f]+-.+\(conflicted copy\)\.json$/) });
+    expect(r).toEqual({
+      ok: true,
+      saved: 0,
+      movedTo: expect.stringMatching(/^\.siteorigin\/recovery\/cloud-copies\/\d+-[0-9a-f]+-.+\(conflicted copy\)\.json$/)
+    });
     expect(existsSync(join(dir, copy))).toBe(false);
     expect(read(dir, r.movedTo!)).toBe(text);
     expect(s.state).toBe(before);
@@ -231,7 +268,10 @@ describe('settling a copy in Project health', () => {
     expect(again.state.pages[home].title).toBe(before.pages[home].title);
   });
 
-  it.each([['Dropbox', (id: string) => `${id} (conflicted copy).json`], ['OneDrive', (id: string) => `${id}-LAPTOP.json`]])(
+  it.each([
+    ['Dropbox', (id: string) => `${id} (conflicted copy).json`],
+    ['OneDrive', (id: string) => `${id}-LAPTOP.json`]
+  ])(
     'keeps a %s copy: its page is the project’s, as a step Undo takes back, with the original under Saved copies',
     async (_drive, name) => {
       const { dir, s, home, original, copy } = await opened(name);
@@ -287,7 +327,12 @@ describe('settling a copy in Project health', () => {
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
     sessions.push(again);
-    expect(again.cloudCopies).toContainEqual({ path: copy, original: `siteorigin/pages/${menu.id}.json`, kind: 'page', originalMissing: true });
+    expect(again.cloudCopies).toContainEqual({
+      path: copy,
+      original: `siteorigin/pages/${menu.id}.json`,
+      kind: 'page',
+      originalMissing: true
+    });
     expect(await again.compareCloudCopy(copy)).toMatchObject({ ok: true, original: { state: 'missing' } });
     expect(await again.resolveCloudCopy(copy, 'original')).toMatchObject({ ok: true });
     expect(existsSync(join(dir, copy))).toBe(false);
@@ -337,12 +382,26 @@ describe('settling a copy in Project health', () => {
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
     sessions.push(again);
-    expect(again.cloudCopies).toContainEqual({ path: copy, original: `siteorigin/pages/${menu.id}.json`, kind: 'page', originalMissing: true });
+    expect(again.cloudCopies).toContainEqual({
+      path: copy,
+      original: `siteorigin/pages/${menu.id}.json`,
+      kind: 'page',
+      originalMissing: true
+    });
   });
 
   it('keeps a copied collection whole: its settings and entries, entries it lacks removed, as one step Undo takes back', async () => {
     const { dir, s } = await opened();
-    await s.apply({ operations: [{ type: 'collection.create', collectionId: 'blog' }, { type: 'entry.create', collectionId: 'blog', entryId: 'en_first', title: 'First', publishedAt: '2026-01-01', draft: false }, { type: 'entry.create', collectionId: 'blog', entryId: 'en_second', title: 'Second', publishedAt: '2026-01-02', draft: false }] }, { label: 'Blog' });
+    await s.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'blog' },
+          { type: 'entry.create', collectionId: 'blog', entryId: 'en_first', title: 'First', publishedAt: '2026-01-01', draft: false },
+          { type: 'entry.create', collectionId: 'blog', entryId: 'en_second', title: 'Second', publishedAt: '2026-01-02', draft: false }
+        ]
+      },
+      { label: 'Blog' }
+    );
     cpSync(join(dir, 'siteorigin/collections/blog'), join(dir, 'siteorigin/collections/blog 2'), { recursive: true });
     const first = 'siteorigin/collections/blog 2/entries/en_first.json';
     write(dir, first, read(dir, first).replace('"First"', '"First, from the laptop"'));
@@ -350,7 +409,11 @@ describe('settling a copy in Project health', () => {
     // What Windows adds to a folder it shows is no part of the copy.
     write(dir, 'siteorigin/collections/blog 2/desktop.ini', '[.ShellClassInfo]');
     await s.reloadChanged(['siteorigin/collections/blog 2/collection.json']);
-    expect(s.cloudCopies).toContainEqual({ path: 'siteorigin/collections/blog 2', original: 'siteorigin/collections/blog', kind: 'collection' });
+    expect(s.cloudCopies).toContainEqual({
+      path: 'siteorigin/collections/blog 2',
+      original: 'siteorigin/collections/blog',
+      kind: 'collection'
+    });
     const view = await s.compareCloudCopy('siteorigin/collections/blog 2');
     expect(view.original?.state === 'text' && view.original.text).toContain('── entries/en_second.json ──');
     const r = await s.resolveCloudCopy('siteorigin/collections/blog 2', 'copy', await compared(s, 'siteorigin/collections/blog 2'));
@@ -368,11 +431,22 @@ describe('settling a copy in Project health', () => {
     const id = Object.keys(s.state.components).find((c) => s.state.components[c].kind === 'code' && !s.state.components[c].sourcePath)!;
     const source = s.state.components[id].source;
     const def = JSON.parse(read(dir, `siteorigin/components/${id}/component.json`));
-    write(dir, `siteorigin/components/${id} 2/component.json`, JSON.stringify({ ...def, source: '<div>\n  <p>Hello</p>\n  {broken\n</div>\n' }));
+    write(
+      dir,
+      `siteorigin/components/${id} 2/component.json`,
+      JSON.stringify({ ...def, source: '<div>\n  <p>Hello</p>\n  {broken\n</div>\n' })
+    );
     await s.reloadChanged([`siteorigin/components/${id} 2/component.json`]);
-    expect(s.cloudCopies).toContainEqual({ path: `siteorigin/components/${id} 2`, original: `siteorigin/components/${id}`, kind: 'component' });
+    expect(s.cloudCopies).toContainEqual({
+      path: `siteorigin/components/${id} 2`,
+      original: `siteorigin/components/${id}`,
+      kind: 'component'
+    });
     const r = await s.resolveCloudCopy(`siteorigin/components/${id} 2`, 'copy');
-    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/^The copy was not kept: The edited code for ".+" has problems, so it was not loaded/) });
+    expect(r).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^The copy was not kept: The edited code for ".+" has problems, so it was not loaded/)
+    });
     expect(s.state.components[id].source).toBe(source);
     expect(s.savedCopies).toEqual([]);
     expect(existsSync(join(dir, `siteorigin/components/${id} 2`))).toBe(true);
@@ -380,11 +454,23 @@ describe('settling a copy in Project health', () => {
 
   it('refuses a copied folder it cannot read whole, never taking its documents as removed', async () => {
     const { dir, s } = await opened();
-    await s.apply({ operations: [{ type: 'collection.create', collectionId: 'blog' }, { type: 'entry.create', collectionId: 'blog', entryId: 'en_first', title: 'First', publishedAt: '2026-01-01', draft: false }] }, { label: 'Blog' });
-    for (const [name, entries] of [['blog 2', 'link'], ['blog-laptop', 'file']] as const) {
+    await s.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'blog' },
+          { type: 'entry.create', collectionId: 'blog', entryId: 'en_first', title: 'First', publishedAt: '2026-01-01', draft: false }
+        ]
+      },
+      { label: 'Blog' }
+    );
+    for (const [name, entries] of [
+      ['blog 2', 'link'],
+      ['blog-laptop', 'file']
+    ] as const) {
       mkdirSync(join(dir, 'siteorigin/collections', name));
       cpSync(join(dir, 'siteorigin/collections/blog/collection.json'), join(dir, 'siteorigin/collections', name, 'collection.json'));
-      if (entries === 'link') symlinkSync(join(dir, 'siteorigin/collections/blog/entries'), join(dir, 'siteorigin/collections', name, 'entries'));
+      if (entries === 'link')
+        symlinkSync(join(dir, 'siteorigin/collections/blog/entries'), join(dir, 'siteorigin/collections', name, 'entries'));
       else write(dir, `siteorigin/collections/${name}/entries`, 'not a folder');
       await s.reloadChanged([`siteorigin/collections/${name}/collection.json`]);
       const r = await s.resolveCloudCopy(`siteorigin/collections/${name}`, 'copy');
@@ -411,11 +497,21 @@ describe('settling a copy in Project health', () => {
 describe('naming a copy in Project health', () => {
   it('names it by what its original holds, or as gone when the original is', () => {
     const { state, home, component } = project();
-    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/pages/${home}.json`, kind: 'page' })).toBe(`${state.pages[home].title} page`);
-    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/components/${component}`, kind: 'component' })).toBe(`${state.components[component].name} component`);
-    expect(cloudCopySubject(state, { path: 'x', original: 'siteorigin/collections/blog', kind: 'collection' })).toBe(`${state.collections.blog.settings.name} collection`);
-    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/collections/blog/entries/${ENTRY}.json`, kind: 'entry' })).toBe(`“Hello” in ${state.collections.blog.settings.name}`);
-    expect(cloudCopySubject(state, { path: 'x', original: 'siteorigin/pages/gone.json', kind: 'page', originalMissing: true })).toBe('Page no longer in the project');
+    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/pages/${home}.json`, kind: 'page' })).toBe(
+      `${state.pages[home].title} page`
+    );
+    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/components/${component}`, kind: 'component' })).toBe(
+      `${state.components[component].name} component`
+    );
+    expect(cloudCopySubject(state, { path: 'x', original: 'siteorigin/collections/blog', kind: 'collection' })).toBe(
+      `${state.collections.blog.settings.name} collection`
+    );
+    expect(cloudCopySubject(state, { path: 'x', original: `siteorigin/collections/blog/entries/${ENTRY}.json`, kind: 'entry' })).toBe(
+      `“Hello” in ${state.collections.blog.settings.name}`
+    );
+    expect(cloudCopySubject(state, { path: 'x', original: 'siteorigin/pages/gone.json', kind: 'page', originalMissing: true })).toBe(
+      'Page no longer in the project'
+    );
   });
 });
 

@@ -12,7 +12,8 @@ vi.mock('@generator/structured-data', async (original) => {
   return {
     ...real,
     documentGraph: (...args: Parameters<typeof real.documentGraph>) => {
-      if (failing.on) throw new Error('Graph contributor 2 added https://example.com/studio/#webpage, which the graph already has: extend it instead.');
+      if (failing.on)
+        throw new Error('Graph contributor 2 added https://example.com/studio/#webpage, which the graph already has: extend it instead.');
       return real.documentGraph(...args);
     }
   };

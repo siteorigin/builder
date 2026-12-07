@@ -81,7 +81,8 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
   });
 
   /** Waits two frames in the page, so a command's effects and the next outline report have landed. */
-  const settle = () => page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
+  const settle = () =>
+    page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
   const send = async (type: string, payload: unknown) => {
     await page.evaluate(`window.post(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
     await settle();
@@ -89,9 +90,13 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
   const inFrame = <T>(code: string) => page.evaluate<T>(`(() => { const win = frames[0]; const doc = win.document; ${code} })()`);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const lastReply = (type: string) => page.evaluate<any>(`window.replies.filter((m) => m.type === ${JSON.stringify(type)}).pop()?.payload`);
-  const tracks = () => inFrame<number[]>(`return getComputedStyle(doc.getElementById('grid')).gridTemplateColumns.split(' ').map((v) => Math.round(parseFloat(v)));`);
+  const tracks = () =>
+    inFrame<number[]>(
+      `return getComputedStyle(doc.getElementById('grid')).gridTemplateColumns.split(' ').map((v) => Math.round(parseFloat(v)));`
+    );
   const previews = () => inFrame<number>(`return doc.querySelectorAll('style[data-so-spacing]').length;`);
-  const preview = (drag: string, node: string, decls: Array<[string, string]>, media: string | null = null) => send('spacingPreview', { drag, desc: sel(node), media, decls });
+  const preview = (drag: string, node: string, decls: Array<[string, string]>, media: string | null = null) =>
+    send('spacingPreview', { drag, desc: sel(node), media, decls });
 
   beforeEach(async () => {
     await send('spacingPreview', { drag: 'd', clear: true });
@@ -113,7 +118,12 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
   it('reports a grid\u2019s items in flow, so a gutter an item spans across is drawn only where it shows (#1478)', async () => {
     await send('track', { selected: sel('span'), hovered: null });
     const layout = layoutOf((await lastReply('rects')).spacing.layout)!;
-    const at = (r: { x: number; y: number; width: number; height: number }) => ({ x: Math.round(r.x - layout.box.x), y: Math.round(r.y - layout.box.y), width: Math.round(r.width), height: Math.round(r.height) });
+    const at = (r: { x: number; y: number; width: number; height: number }) => ({
+      x: Math.round(r.x - layout.box.x),
+      y: Math.round(r.y - layout.box.y),
+      width: Math.round(r.width),
+      height: Math.round(r.height)
+    });
     expect(layout.items.map(at)).toEqual([
       { x: 0, y: 0, width: 210, height: 40 },
       { x: 0, y: 50, width: 100, height: 40 },
@@ -153,12 +163,24 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     await preview('d', 'grid', [['grid-template-columns', 'repeat(3, 1fr)']]);
     expect(await previews()).toBe(0);
     expect(await tracks()).toEqual([188, 188, 376]);
-    await preview('d', 'grid', [['max-width', 'var(--so-container-half)'], ['column-gap', '0']]);
-    expect(await inFrame<string[]>(`const s = getComputedStyle(doc.getElementById('grid')); return [s.maxWidth, s.columnGap];`)).toEqual(['50%', '0px']);
+    await preview('d', 'grid', [
+      ['max-width', 'var(--so-container-half)'],
+      ['column-gap', '0']
+    ]);
+    expect(await inFrame<string[]>(`const s = getComputedStyle(doc.getElementById('grid')); return [s.maxWidth, s.columnGap];`)).toEqual([
+      '50%',
+      '0px'
+    ]);
     await preview('d', 'row', [['column-gap', '-4px']]);
     expect(await previews()).toBe(0);
-    await preview('d', 'row', [['row-gap', '12px'], ['margin-block-start', '-4px']]);
-    expect(await inFrame<string[]>(`const s = getComputedStyle(doc.getElementById('row')); return [s.rowGap, s.marginTop];`)).toEqual(['12px', '-4px']);
+    await preview('d', 'row', [
+      ['row-gap', '12px'],
+      ['margin-block-start', '-4px']
+    ]);
+    expect(await inFrame<string[]>(`const s = getComputedStyle(doc.getElementById('row')); return [s.rowGap, s.marginTop];`)).toEqual([
+      '12px',
+      '-4px'
+    ]);
   });
 
   it('keeps a column preview until the page’s stylesheet shows every column, not only the first', async () => {
@@ -202,7 +224,12 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     // The stack's items touch: the page gave the gap no room.
     expect(layout.items.map((r: { y: number }) => Math.round(r.y - layout.box.y))).toEqual([0, 100]);
     // A percentage style is worth nothing as its row gap, so it is no stop to snap to.
-    await send('measureSpace', { requestId: 'tall', vars: ['--so-container-half', '--so-space-lg'], desc: sel('tall'), basis: 'boxHeight' });
+    await send('measureSpace', {
+      requestId: 'tall',
+      vars: ['--so-container-half', '--so-space-lg'],
+      desc: sel('tall'),
+      basis: 'boxHeight'
+    });
     expect((await lastReply('spaceMeasured')).px).toEqual([0, 24]);
     // A percentage height inside a box as tall as its content is no set height either.
     await send('track', { selected: sel('half'), hovered: null });
@@ -228,7 +255,9 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
   });
 
   it('measures in a box of its own, whatever the page\u2019s rules say, and never inside the page\u2019s body', async () => {
-    await inFrame(`win.__bodyChanges = 0; win.__watch = new win.MutationObserver((r) => (win.__bodyChanges += r.length)); win.__watch.observe(doc.body, { childList: true, subtree: true });`);
+    await inFrame(
+      `win.__bodyChanges = 0; win.__watch = new win.MutationObserver((r) => (win.__bodyChanges += r.length)); win.__watch.observe(doc.body, { childList: true, subtree: true });`
+    );
     await send('measureSpace', { requestId: 'iso', vars: ['--so-container-half'], desc: sel('grid'), basis: 'parent' });
     expect((await lastReply('spaceMeasured')).px).toEqual([500]);
     expect(await inFrame<number>(`win.__watch.disconnect(); return win.__bodyChanges;`)).toBe(0);
@@ -258,7 +287,10 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
       win.__orig = orig;
       win.Element.prototype.getBoundingClientRect = function () { win.__reads.set(this, (win.__reads.get(this) || 0) + 1); return orig.call(this); };
     `);
-    const readsOf = (selector: string) => inFrame<number>(`return [...doc.querySelectorAll(${JSON.stringify(selector)})].reduce((n, el) => n + (win.__reads.get(el) || 0), 0);`);
+    const readsOf = (selector: string) =>
+      inFrame<number>(
+        `return [...doc.querySelectorAll(${JSON.stringify(selector)})].reduce((n, el) => n + (win.__reads.get(el) || 0), 0);`
+      );
     try {
       await send('track', { selected: sel('row'), hovered: sel('grid') });
       expect(await readsOf('#row > span')).toBeGreaterThan(0);

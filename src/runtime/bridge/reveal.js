@@ -40,7 +40,10 @@ function validReveal(t) {
   };
   const within = t && typeof t === 'object' ? depths(t.within) : null;
   if (!within || !str(t.ctx) || !str(t.list) || !t.items || !str(t.items) || !strs(t.nodes)) return null;
-  const text = t.text && strs(t.text.nodes) && typeof t.text.value === 'string' && t.text.value.length <= MAX_TEXT_CHARS ? { nodes: t.text.nodes, value: t.text.value } : null;
+  const text =
+    t.text && strs(t.text.nodes) && typeof t.text.value === 'string' && t.text.value.length <= MAX_TEXT_CHARS
+      ? { nodes: t.text.nodes, value: t.text.value }
+      : null;
   return { ctx: t.ctx, list: t.list, items: t.items, nodes: t.nodes, within, text, restore: strs(t.restore) ? t.restore : [] };
 }
 export function setReveal(target) {
@@ -54,14 +57,18 @@ export function setReveal(target) {
     revealSide = null;
     bridge.revealDeclined = new Set();
     revealUnfiltered = 0;
-  } else if (bridge.reveal && bridge.reveal.text && !(before && before.text && before.text.value === bridge.reveal.text.value)) revealTyped = true;
+  } else if (bridge.reveal && bridge.reveal.text && !(before && before.text && before.text.value === bridge.reveal.text.value))
+    revealTyped = true;
   reconcileReveal();
   scheduleRects();
 }
 export function setTyped(t) {
   const str = (v) => typeof v === 'string' && v.length <= 2000;
   const value = t && typeof t.value === 'string' && t.value.length <= MAX_TEXT_CHARS ? t.value : null;
-  bridge.typed = t && str(t.ctx) && str(t.node) && str(t.bind) && t.bind ? { ctx: t.ctx, node: t.node, items: str(t.items) ? t.items : '', bind: t.bind, value, restore: !!t.restore } : null;
+  bridge.typed =
+    t && str(t.ctx) && str(t.node) && str(t.bind) && t.bind
+      ? { ctx: t.ctx, node: t.node, items: str(t.items) ? t.items : '', bind: t.bind, value, restore: !!t.restore }
+      : null;
   reconcileReveal();
   // Typing that has ended is dealt with: nothing more is looked for, and what is still shown settles by itself.
   if (bridge.typed && bridge.typed.value === null) bridge.typed = null;
@@ -69,7 +76,9 @@ export function setTyped(t) {
 }
 /** Where a disclosure is on the page: its placement, node and item, or the element itself when it has none. */
 export function occurrence(d) {
-  return d.hasAttribute('data-so-node') ? [d.getAttribute('data-so-ctx'), d.getAttribute('data-so-node'), d.getAttribute('data-so-items') || ''].join('\n') : d;
+  return d.hasAttribute('data-so-node')
+    ? [d.getAttribute('data-so-ctx'), d.getAttribute('data-so-node'), d.getAttribute('data-so-items') || ''].join('\n')
+    : d;
 }
 /** Every disclosure an element sits in, its own included. */
 function disclosuresOf(el) {
@@ -127,7 +136,10 @@ export function reconcileReveal() {
   const shown = new Map();
   if (bridge.reveal && bridge.reveal.text) for (const el of textEls) shown.set(el, bridge.reveal.text.value);
   if (bridge.typed && bridge.typed.value !== null) for (const el of typedEls) shown.set(el, bridge.typed.value);
-  showDrafts(shown, [...(bridge.reveal ? ofNodes(els, bridge.reveal.restore) : []), ...(bridge.typed && bridge.typed.restore ? typedEls : [])]);
+  showDrafts(shown, [
+    ...(bridge.reveal ? ofNodes(els, bridge.reveal.restore) : []),
+    ...(bridge.typed && bridge.typed.restore ? typedEls : [])
+  ]);
   unfilter(roots);
   placeReveal(roots);
 }
@@ -177,7 +189,8 @@ export function placeReveal(roots = revealRoots()) {
       revealSide = side ? { list: side, at: offsetAlong(side, el) } : null;
       const target = side || el;
       const r = target.getBoundingClientRect();
-      if (!edited && (r.top < 60 || r.bottom > innerHeight - 20)) scrollShown(target, r.height > innerHeight - 80 ? 'start' : 'center', instant ? 'instant' : 'smooth');
+      if (!edited && (r.top < 60 || r.bottom > innerHeight - 20))
+        scrollShown(target, r.height > innerHeight - 80 ? 'start' : 'center', instant ? 'instant' : 'smooth');
     }
   } else if (bridge.reveal) {
     const el = roots.find((r) => !isSeparator(r) && rectOf(r));
@@ -290,7 +303,9 @@ export function restoreDraft(el) {
 }
 /** What the page has put in an element showing typed text, beside it: its anchors and blank text aside. */
 function freshContent(el, d) {
-  return [...el.childNodes].filter((n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE && (n.nodeType !== Node.TEXT_NODE || /\S/.test(n.nodeValue)));
+  return [...el.childNodes].filter(
+    (n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE && (n.nodeType !== Node.TEXT_NODE || /\S/.test(n.nodeValue))
+  );
 }
 /** The page's own text for an element showing typed text. */
 function pageText(el, d) {

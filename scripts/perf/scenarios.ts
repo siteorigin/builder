@@ -11,7 +11,19 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { _electron as electron } from 'playwright';
 import type { CDPSession, ElectronApplication, FrameLocator, Locator, Page } from 'playwright';
@@ -24,13 +36,36 @@ import type { PerfAttrs, PerfRecord } from '../../src/shared/perf';
 import type { ProjectState } from '../../src/shared/types';
 import { FONTS_DIR, generateProject, STYLES_DIR } from '../../src/generator/index';
 import type { ChatMessage, Conversation } from '../../src/shared/api';
-import { DONE, envelopeReply, MockOpenAIServer, sseChunk, textReply, toolCallReply, type MockReply } from '../../tests/unit/mock-openai-server';
+import {
+  DONE,
+  envelopeReply,
+  MockOpenAIServer,
+  sseChunk,
+  textReply,
+  toolCallReply,
+  type MockReply
+} from '../../tests/unit/mock-openai-server';
 import { createStarterState, themeSamples } from '../../src/catalogue/starters';
 import { projectFolderName } from '../../src/shared/project-name';
 import { fixturePng, ROOT, type FixtureSpec } from './fixtures';
 import { isAssetSort, sortAssets } from '../../src/shared/asset-order';
 import { electronSource, growthMetrics, readingMetrics, type MemoryProbe, type MemoryReading } from './memory';
-import { GALLERY_COUNT, galleryPhotos, type GalleryPhoto, LIBRARY_COUNT, libraryPhotos, PHOTO_COUNT, PHOTO_HEIGHT, PHOTO_WIDTH, photoSpec, scenarioHeicPhotos, scenarioPhotos, SYNC_PHOTO_COUNT, syncPhotoName, syncPhotos } from './photos';
+import {
+  GALLERY_COUNT,
+  galleryPhotos,
+  type GalleryPhoto,
+  LIBRARY_COUNT,
+  libraryPhotos,
+  PHOTO_COUNT,
+  PHOTO_HEIGHT,
+  PHOTO_WIDTH,
+  photoSpec,
+  scenarioHeicPhotos,
+  scenarioPhotos,
+  SYNC_PHOTO_COUNT,
+  syncPhotoName,
+  syncPhotos
+} from './photos';
 import { atRevision, Collector, counter, delta, forScenario, inProc, median, type Measured, type Trace } from './results';
 import { WP_DRAFTS, WP_MENU_ITEMS, WP_PAGES, WP_PICTURES, WP_POSTS, wordpressExport, wpPost } from './wordpress';
 import { ATTACHED_PX, readFrame, summarizeOffsets, type FrameReading, type Pixels, type ReadingGeometry } from './outline';
@@ -66,7 +101,8 @@ export function findHeading(doc: unknown, id?: string): { id: string; heading: s
     const v = stack.pop();
     if (!v || typeof v !== 'object') continue;
     const node = v as { id?: unknown; props?: { heading?: unknown } };
-    if (typeof node.id === 'string' && typeof node.props?.heading === 'string' && (id === undefined || node.id === id)) return { id: node.id, heading: node.props.heading };
+    if (typeof node.id === 'string' && typeof node.props?.heading === 'string' && (id === undefined || node.id === id))
+      return { id: node.id, heading: node.props.heading };
     const children = Array.isArray(v) ? v : Object.values(v);
     for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
   }
@@ -143,7 +179,9 @@ export interface Scenario {
 type EditorPage = { builder: BuilderApi };
 /** The little of the DOM the chat scenario reads inside `win.waitForFunction`, typed the same way. */
 type DomElement = { textContent: string | null; querySelector(selector: string): DomElement | null };
-type DomPage = { document: { querySelector(selector: string): DomElement | null; querySelectorAll(selector: string): Iterable<DomElement> } };
+type DomPage = {
+  document: { querySelector(selector: string): DomElement | null; querySelectorAll(selector: string): Iterable<DomElement> };
+};
 
 /** The preview frame of the canvas. */
 const preview = (win: Page): FrameLocator => win.frameLocator('.frame-box iframe');
@@ -159,7 +197,12 @@ const WORKSPACE_SAVE_WAIT_MS = 1000;
 /** The bytes `sent` snapshots carried; a snapshot whose size could not be told leaves the total missing, never short. */
 function bytesSent(m: Collector, name: string, sent: PerfRecord[]) {
   if (sent.some((r) => typeof r.attrs?.bytes !== 'number')) m.need(`${name} (a snapshot whose size could not be told)`, undefined);
-  else m.count(name, sent.reduce((n, r) => n + (r.attrs!.bytes as number), 0), 'bytes');
+  else
+    m.count(
+      name,
+      sent.reduce((n, r) => n + (r.attrs!.bytes as number), 0),
+      'bytes'
+    );
 }
 
 /** React commits between two editor marks; missing when the editor said it could not count them (never a false zero). */
@@ -174,7 +217,8 @@ function commits(m: Collector, trace: Trace, name: string, from: PerfRecord | un
  */
 function entryWalks(m: Collector, name: string, from: PerfRecord | undefined, to: PerfRecord | undefined) {
   if (!from || !to) return;
-  if (from.c?.['collections.siteEntries'] === undefined || to.c?.['collections.siteEntries'] === undefined) m.need(`${name} (the editor never counted its walks of every entry)`, undefined);
+  if (from.c?.['collections.siteEntries'] === undefined || to.c?.['collections.siteEntries'] === undefined)
+    m.need(`${name} (the editor never counted its walks of every entry)`, undefined);
   else m.count(name, counter(to, 'collections.siteEntries') - counter(from, 'collections.siteEntries'));
 }
 
@@ -217,7 +261,10 @@ function rendererWork(m: Collector, name: (metric: string) => string, from: Perf
   gained('selectorRuns', 'store.selectorRuns');
   for (const [metric, c] of RENDERER_WALKS) gained(metric, c);
   for (const [metric, c] of RENDERER_WALK_TIMES) gained(metric, c, true);
-  m.ms(name('walkMs'), RENDERER_WALK_TIMES.reduce((n, [, c]) => n + counter(to, c) - counter(from, c), 0));
+  m.ms(
+    name('walkMs'),
+    RENDERER_WALK_TIMES.reduce((n, [, c]) => n + counter(to, c) - counter(from, c), 0)
+  );
 }
 
 /** The longest main-process stall in [from, to], 0 when there was none. */
@@ -241,25 +288,56 @@ export const launch: Scenario = {
     await card.first().waitFor({ timeout: 30_000 });
     expect(await card.first().isEnabled(), 'the fixture’s recent-project card is not enabled');
     expect(await win.locator('.welcome-action').first().isEnabled(), 'New project is not enabled');
-    expect((await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot())) === null, 'a project is open at launch');
+    expect(
+      (await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot())) === null,
+      'a project is open at launch'
+    );
     const shown = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()));
     expect(!shown, 'a window was shown: the run must stay headless');
     // Welcome can be ready before the theme packs are verified and their catalogue has arrived: what is measured waits
     // for those too.
-    await ctx.waitTrace((t) => ['launch.recentsShown', 'launch.firstInteractive', 'launch.loadPacks', 'launch.catalogueReceived'].every((name) => !!t.first(name)), 15_000);
+    await ctx.waitTrace(
+      (t) =>
+        ['launch.recentsShown', 'launch.firstInteractive', 'launch.loadPacks', 'launch.catalogueReceived'].every((name) => !!t.first(name)),
+      15_000
+    );
     // Welcome is still the screen once the themes are in: a catalogue that failed or held none replaces it.
     expect(await win.locator('.welcome').isVisible(), 'Welcome did not stay once the theme catalogue arrived');
   },
   measure(trace) {
     const m = new Collector();
     const start = m.need('launch.processStart', trace.first('launch.processStart'));
-    for (const name of ['launch.mainLoaded', 'launch.appReady', 'launch.windowCreated', 'launch.readyToShow', 'launch.firstRender', 'launch.firstInteractive', 'launch.recentsShown']) m.since(name, start, m.need(name, trace.first(name)));
+    for (const name of [
+      'launch.mainLoaded',
+      'launch.appReady',
+      'launch.windowCreated',
+      'launch.readyToShow',
+      'launch.firstRender',
+      'launch.firstInteractive',
+      'launch.recentsShown'
+    ])
+      m.since(name, start, m.need(name, trace.first(name)));
     // The editor's page and script, from the window being made: its page starting, parsed, the script's first line
     // running (load and compile done), every module it imports up front evaluated, and the theme catalogue arriving.
     const editor = (name: string) => m.need(name, trace.first(name, inProc('renderer')));
-    for (const name of ['launch.pageStart', 'launch.pageParsed', 'launch.scriptStart', 'launch.scriptEvaluated', 'launch.catalogueReceived']) m.since(name, start, editor(name));
-    m.since('launch.scriptCompile', trace.first('launch.pageParsed', inProc('renderer')), trace.first('launch.scriptStart', inProc('renderer')));
-    m.since('launch.scriptEvaluate', trace.first('launch.scriptStart', inProc('renderer')), trace.first('launch.scriptEvaluated', inProc('renderer')));
+    for (const name of [
+      'launch.pageStart',
+      'launch.pageParsed',
+      'launch.scriptStart',
+      'launch.scriptEvaluated',
+      'launch.catalogueReceived'
+    ])
+      m.since(name, start, editor(name));
+    m.since(
+      'launch.scriptCompile',
+      trace.first('launch.pageParsed', inProc('renderer')),
+      trace.first('launch.scriptStart', inProc('renderer'))
+    );
+    m.since(
+      'launch.scriptEvaluate',
+      trace.first('launch.scriptStart', inProc('renderer')),
+      trace.first('launch.scriptEvaluated', inProc('renderer'))
+    );
     const made = trace.first('launch.windowCreated');
     m.since('launch.windowToFirstRender', made, trace.first('launch.firstRender'));
     // An interactive Welcome that lists its recent projects: the later of the two.
@@ -284,7 +362,8 @@ export const launch: Scenario = {
 export const open: Scenario = {
   name: 'open',
   after: 'launch',
-  description: 'Open the fixture from its recent-project card on Welcome, through the page kept from its last opening shown in the canvas, to the canvas bridge reporting the home page ready to edit.',
+  description:
+    'Open the fixture from its recent-project card on Welcome, through the page kept from its last opening shown in the canvas, to the canvas bridge reporting the home page ready to edit.',
   async run(ctx) {
     const { fixture } = ctx;
     // A person's project has been left alone a while: freshly copied files are read in full, so they settle first.
@@ -296,7 +375,9 @@ export const open: Scenario = {
     await ctx.waitTrace((t) => !!t.first('canvas.ready', homeReady(fixture), forScenarioStart(t, 'open')), 15_000);
     await sleep(ctx.settleMs);
     await ctx.mark('scenario.end', { scenario: 'open' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('open', 'renderer')) && !!t.first('scenario.end', forScenario('open', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('open', 'renderer')) && !!t.first('scenario.end', forScenario('open', 'main'))
+    );
   },
   measure(trace, fixture) {
     const m = new Collector();
@@ -316,21 +397,35 @@ export const open: Scenario = {
     const endMain = m.need('scenario.end (main)', end);
     m.span('open.controller', controllerOpen);
     m.span('open.session', session);
-    for (const phase of ['formatCheck', 'lock', 'prepare', 'recover', 'read', 'localState', 'validate']) m.span(`open.session.${phase}`, span(`session.open.${phase}`));
+    for (const phase of ['formatCheck', 'lock', 'prepare', 'recover', 'read', 'localState', 'validate'])
+      m.span(`open.session.${phase}`, span(`session.open.${phase}`));
     // The open's own publication (never a new project's first, `initial`), wherever it runs: inside session.open or
     // after it, before the canvas is ready.
-    const publish = m.need('session.publish', trace.first('session.publish', (r) => r.proc === 'main' && r.attrs?.initial === false, at, ready?.t));
+    const publish = m.need(
+      'session.publish',
+      trace.first('session.publish', (r) => r.proc === 'main' && r.attrs?.initial === false, at, ready?.t)
+    );
     m.span('open.publish', publish);
     // The open's sweep of history blobs and unused assets, wherever it runs, until the scenario ends.
     const sweep = m.need('session.sweep', trace.first('session.sweep', inProc('main'), at, endMain?.t));
     m.span('open.sweep', sweep);
     // Both of its generations, the website's and the preview's: a sum missing one would look faster than it is.
-    const variant = (v: string) => trace.all('session.generate', (r) => r.proc === 'main' && r.attrs?.variant === v, publish ? publish.t - (publish.ms ?? 0) : Infinity, publish?.t);
+    const variant = (v: string) =>
+      trace.all(
+        'session.generate',
+        (r) => r.proc === 'main' && r.attrs?.variant === v,
+        publish ? publish.t - (publish.ms ?? 0) : Infinity,
+        publish?.t
+      );
     const clean = variant('clean');
     const dev = variant('dev');
     if (publish && !clean.length) m.need('session.generate (clean)', undefined);
     if (publish && !dev.length) m.need('session.generate (dev)', undefined);
-    if (clean.length && dev.length) m.ms('open.generate', [...clean, ...dev].reduce((n, r) => n + (r.ms ?? NaN), 0));
+    if (clean.length && dev.length)
+      m.ms(
+        'open.generate',
+        [...clean, ...dev].reduce((n, r) => n + (r.ms ?? NaN), 0)
+      );
     m.span('open.attach', attach);
     const assetCheck = span('controller.assetCheck');
     m.span('open.assetCheck', assetCheck);
@@ -338,14 +433,22 @@ export const open: Scenario = {
     const firstSent = m.need('controller.snapshotSent', trace.first('controller.snapshotSent', inProc('main'), at));
     m.since('open.firstSnapshotSent', req, firstSent);
     // What the editor's first snapshot waited for: each of these that ended before it was sent.
-    const before = (name: string, r?: (x: PerfRecord) => boolean) => trace.all(name, (x) => x.proc === 'main' && (!r || r(x)), at, firstSent?.t ?? -Infinity).length;
+    const before = (name: string, r?: (x: PerfRecord) => boolean) =>
+      trace.all(name, (x) => x.proc === 'main' && (!r || r(x)), at, firstSent?.t ?? -Infinity).length;
     m.count('open.generationsBeforeSnapshot', before('session.generate'));
     m.count('open.sweepsBeforeSnapshot', before('session.sweep'));
     m.count('open.assetChecksBeforeSnapshot', before('controller.assetCheck'));
     // The editor's code loaded and evaluated, which the click asks for while the main process opens the project: the
     // launch's first, as each iteration is a launch of its own (negative were it loaded before the click).
     m.since('open.editorEvaluated', req, m.need('editor.evaluated', trace.first('editor.evaluated', inProc('renderer'))));
-    m.since('open.editorShown', req, m.need('renderer.commit (editor)', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at)));
+    m.since(
+      'open.editorShown',
+      req,
+      m.need(
+        'renderer.commit (editor)',
+        trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at)
+      )
+    );
     // The page as it last rendered, kept from the fixture's last opening, drawn in the canvas while its preview starts
     // (#1766): no later than the editor, on a fixture opened before.
     m.since('open.keptPageShown', req, m.need('canvas.keptPageShown', trace.first('canvas.keptPageShown', inProc('renderer'), at)));
@@ -355,7 +458,11 @@ export const open: Scenario = {
     if (forked && req) m.count('open.warmTaken', forked.t < req.t ? 1 : 0);
     m.since('open.canvasReady', req, ready);
     // What the author watches as "Starting preview": the editor shown to the page ready to edit in its canvas.
-    m.since('open.editorToCanvasReady', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at), ready);
+    m.since(
+      'open.editorToCanvasReady',
+      trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at),
+      ready
+    );
     // Everything the main process counted from the click to the scenario's end, so work moved after the editor
     // appears (a publication, a sweep) is still counted.
     const startMain = m.need('scenario.start (main)', trace.first('scenario.start', forScenario('open', 'main')));
@@ -389,14 +496,28 @@ export const open: Scenario = {
  * that answer and `ready`. Each is timed from `req`: one that came before it (a server started when the project was
  * pointed at, with `from` the pointing) is negative. Returns that process's fork.
  */
-function previewStart(m: Collector, trace: Trace, prefix: string, req: PerfRecord | undefined, from: number, ready: PerfRecord | undefined): PerfRecord | undefined {
+function previewStart(
+  m: Collector,
+  trace: Trace,
+  prefix: string,
+  req: PerfRecord | undefined,
+  from: number,
+  ready: PerfRecord | undefined
+): PerfRecord | undefined {
   if (!ready) return;
   const listening = m.need('runtime.ready', trace.all('runtime.ready', inProc('main'), from, ready.t).at(-1));
   if (!listening) return;
   const worker = listening.attrs?.worker;
   const ofWorker = (r: PerfRecord) => r.proc === 'main' && worker !== undefined && r.attrs?.worker === worker;
   const at = (name: string) => m.need(name, trace.first(name, ofWorker, from));
-  const [forked, started, loaded, created, asked, answered] = ['runtime.forked', 'runtime.started', 'runtime.viteLoaded', 'runtime.serverCreated', 'runtime.firstRequest', 'runtime.firstResponse'].map(at);
+  const [forked, started, loaded, created, asked, answered] = [
+    'runtime.forked',
+    'runtime.started',
+    'runtime.viteLoaded',
+    'runtime.serverCreated',
+    'runtime.firstRequest',
+    'runtime.firstResponse'
+  ].map(at);
   m.since(`${prefix}.runtimeForked`, req, forked);
   m.since(`${prefix}.runtimeStarted`, req, started);
   m.since(`${prefix}.runtimeViteLoaded`, req, loaded);
@@ -417,7 +538,9 @@ function previewStart(m: Collector, trace: Trace, prefix: string, req: PerfRecor
 async function openFromWelcome(ctx: ScenarioContext, leadMs = 0, dir?: string): Promise<void> {
   const { win, fixture } = ctx;
   // A copy of the fixture shares its title: its card is told apart by the folder it opens.
-  const card = dir ? win.locator(`.recent-card[data-warm=${JSON.stringify(dir)}]`) : win.locator('.recent-card', { hasText: fixture.spec.title }).first();
+  const card = dir
+    ? win.locator(`.recent-card[data-warm=${JSON.stringify(dir)}]`)
+    : win.locator('.recent-card', { hasText: fixture.spec.title }).first();
   if (leadMs > 0) {
     // Marked first, so the mark is in the trace before anything the pointing starts, however long marking takes.
     await ctx.mark('open.pointed', { scenario: 'open', leadMs });
@@ -440,10 +563,22 @@ async function checkOpened(ctx: ScenarioContext, dir = ctx.projectDir): Promise<
   expect(snap, 'no project is open');
   expect(!snap.readOnly, `the project opened read-only: ${snap.readOnly?.reason ?? ''}`);
   expect(snap.dir === dir, `another project opened: ${snap.dir}`);
-  const facts = { pages: Object.keys(snap.state.pages).length, entries: Object.values(snap.state.collections ?? {}).reduce((n, c) => n + Object.keys((c as { entries?: object }).entries ?? {}).length, 0), assets: Object.keys(snap.state.assets.assets).length, projectComponents: Object.values(snap.state.components).filter((c) => c.owner === 'project').length };
-  for (const k of ['pages', 'entries', 'assets', 'projectComponents'] as const) expect(facts[k] === fixture[k], `the project opened with ${facts[k]} ${k}, not ${fixture[k]}`);
+  const facts = {
+    pages: Object.keys(snap.state.pages).length,
+    entries: Object.values(snap.state.collections ?? {}).reduce(
+      (n, c) => n + Object.keys((c as { entries?: object }).entries ?? {}).length,
+      0
+    ),
+    assets: Object.keys(snap.state.assets.assets).length,
+    projectComponents: Object.values(snap.state.components).filter((c) => c.owner === 'project').length
+  };
+  for (const k of ['pages', 'entries', 'assets', 'projectComponents'] as const)
+    expect(facts[k] === fixture[k], `the project opened with ${facts[k]} ${k}, not ${fixture[k]}`);
   expect(snap.state.site.homePageId === fixture.homePageId, 'the project opened with another home page');
-  expect(findHeading(snap.state.pages[fixture.homePageId], fixture.heroId)?.heading === fixture.heading, 'the home hero opened with another heading');
+  expect(
+    findHeading(snap.state.pages[fixture.homePageId], fixture.heroId)?.heading === fixture.heading,
+    'the home hero opened with another heading'
+  );
 }
 
 /** When a scenario's start mark reached the trace from the editor; Infinity before it has. */
@@ -482,10 +617,15 @@ export const switchProject: Scenario = {
     // The folder chooser File > Open Project… shows is answered through the app's chooser fixtures
     // (src/main/headless-desktop.ts), never by patching the dialog. Inline: the runner's compiler wraps named inner
     // functions in a helper the main process does not have, so the driver's own *InMain functions cannot be sent.
-    const answered = await app.evaluate((_electron, paths) => {
-      const fixtures = (globalThis as Record<symbol, { editor: number | null; setAnswers(a: unknown[], o: { request: null }): string[] } | undefined>)[Symbol.for('siteorigin.desktopFixtures')];
-      return fixtures && fixtures.editor !== null ? fixtures.setAnswers([{ dialog: 'open', paths }], { request: null }).length : 0;
-    }, [other]);
+    const answered = await app.evaluate(
+      (_electron, paths) => {
+        const fixtures = (
+          globalThis as Record<symbol, { editor: number | null; setAnswers(a: unknown[], o: { request: null }): string[] } | undefined>
+        )[Symbol.for('siteorigin.desktopFixtures')];
+        return fixtures && fixtures.editor !== null ? fixtures.setAnswers([{ dialog: 'open', paths }], { request: null }).length : 0;
+      },
+      [other]
+    );
     expect(answered === 1, 'the app answers no choosers, or has no editor window: it was not launched by a test');
     await ctx.mark('scenario.start', { scenario: 'switch' });
     // Chosen as the menu bar chooses it: the item's own click, for the editor window (never focused: it is headless).
@@ -494,7 +634,17 @@ export const switchProject: Scenario = {
       const win = typeof id === 'number' ? BrowserWindow.fromId(id) : null;
       const item = Menu.getApplicationMenu()?.getMenuItemById('open-project');
       if (!win || !item || !item.enabled || item.label !== 'Open Project…') return false;
-      item.click({ triggeredByAccelerator: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false } as unknown as Electron.KeyboardEvent, win, win.webContents);
+      item.click(
+        {
+          triggeredByAccelerator: false,
+          shiftKey: false,
+          ctrlKey: false,
+          altKey: false,
+          metaKey: false
+        } as unknown as Electron.KeyboardEvent,
+        win,
+        win.webContents
+      );
       return true;
     });
     expect(chosen, 'File > Open Project… is not there to choose, or is disabled');
@@ -513,9 +663,21 @@ export const switchProject: Scenario = {
     snap = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
     expect(snap?.dir === other, `another project is open after the switch: ${snap?.dir ?? 'none'}`);
     expect(!snap.readOnly, `the second project opened read-only: ${snap.readOnly?.reason ?? ''}`);
-    const facts = { pages: Object.keys(snap.state.pages).length, entries: Object.values(snap.state.collections ?? {}).reduce((n, c) => n + Object.keys((c as { entries?: object }).entries ?? {}).length, 0), assets: Object.keys(snap.state.assets.assets).length, projectComponents: Object.values(snap.state.components).filter((c) => c.owner === 'project').length };
-    for (const k of ['pages', 'entries', 'assets', 'projectComponents'] as const) expect(facts[k] === fixture[k], `the second project opened with ${facts[k]} ${k}, not ${fixture[k]}`);
-    expect(findHeading(snap.state.pages[fixture.homePageId], fixture.heroId)?.heading === fixture.heading, 'the second project’s home hero opened with another heading');
+    const facts = {
+      pages: Object.keys(snap.state.pages).length,
+      entries: Object.values(snap.state.collections ?? {}).reduce(
+        (n, c) => n + Object.keys((c as { entries?: object }).entries ?? {}).length,
+        0
+      ),
+      assets: Object.keys(snap.state.assets.assets).length,
+      projectComponents: Object.values(snap.state.components).filter((c) => c.owner === 'project').length
+    };
+    for (const k of ['pages', 'entries', 'assets', 'projectComponents'] as const)
+      expect(facts[k] === fixture[k], `the second project opened with ${facts[k]} ${k}, not ${fixture[k]}`);
+    expect(
+      findHeading(snap.state.pages[fixture.homePageId], fixture.heroId)?.heading === fixture.heading,
+      'the second project’s home hero opened with another heading'
+    );
     // The first project's preview server always stops, and its lock goes with it.
     const left = await ctx.waitTrace((t) => !!oldWorkerExited(t, fixture), SWITCH_LEFT_MS);
     expect(oldWorkerExited(left, fixture), 'the first project’s preview server was never stopped');
@@ -525,7 +687,9 @@ export const switchProject: Scenario = {
     expect(existsSync(lockFile(other)), 'the second project is not locked');
     await sleep(ctx.settleMs);
     await ctx.mark('scenario.end', { scenario: 'switch' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('switch', 'renderer')) && !!t.first('scenario.end', forScenario('switch', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('switch', 'renderer')) && !!t.first('scenario.end', forScenario('switch', 'main'))
+    );
   },
   measure(trace, fixture) {
     const m = new Collector();
@@ -553,7 +717,9 @@ export const switchProject: Scenario = {
 function oldWorkerExited(t: Trace, fixture: FixtureFacts): PerfRecord | undefined {
   const shown = t.first('canvas.ready', homeReady(fixture), forScenarioStart(t, 'open'));
   const listening = shown && t.all('runtime.ready', inProc('main'), -Infinity, shown.t).at(-1);
-  return listening ? t.first('runtime.exited', (r) => r.proc === 'main' && r.attrs?.worker === listening.attrs?.worker, shown.t) : undefined;
+  return listening
+    ? t.first('runtime.exited', (r) => r.proc === 'main' && r.attrs?.worker === listening.attrs?.worker, shown.t)
+    : undefined;
 }
 
 /**
@@ -588,13 +754,24 @@ function generation(m: Collector, trace: Trace, prefix: string, from: number, to
   const dev = variant('session.generate', 'dev');
   if (!clean.length) m.need('session.generate (clean)', undefined);
   if (!dev.length) m.need('session.generate (dev)', undefined);
-  if (clean.length && dev.length) m.ms(`${prefix}.generate`, [...clean, ...dev].reduce((n, r) => n + (r.ms ?? NaN), 0));
+  if (clean.length && dev.length)
+    m.ms(
+      `${prefix}.generate`,
+      [...clean, ...dev].reduce((n, r) => n + (r.ms ?? NaN), 0)
+    );
   const checks = [...variant('session.generateCheck', 'clean'), ...variant('session.generateCheck', 'dev')];
-  if (!checks.some((r) => r.attrs?.variant === 'clean') || !checks.some((r) => r.attrs?.variant === 'dev')) m.need('session.generateCheck (both variants)', undefined);
+  if (!checks.some((r) => r.attrs?.variant === 'clean') || !checks.some((r) => r.attrs?.variant === 'dev'))
+    m.need('session.generateCheck (both variants)', undefined);
   else {
-    m.ms(`${prefix}.generateCheck`, checks.reduce((n, r) => n + (typeof r.attrs?.ms === 'number' ? r.attrs.ms : NaN), 0));
+    m.ms(
+      `${prefix}.generateCheck`,
+      checks.reduce((n, r) => n + (typeof r.attrs?.ms === 'number' ? r.attrs.ms : NaN), 0)
+    );
     const sum = (attr: string) => checks.reduce((n, r) => n + (typeof r.attrs?.[attr] === 'number' ? (r.attrs[attr] as number) : NaN), 0);
-    for (const [metric, attr] of [['generateLooked', 'looked'], ['generateDerived', 'derived']] as const) {
+    for (const [metric, attr] of [
+      ['generateLooked', 'looked'],
+      ['generateDerived', 'derived']
+    ] as const) {
       const n = sum(attr);
       if (Number.isFinite(n)) m.count(`${prefix}.${metric}`, n);
       else m.need(`session.generateCheck (${attr})`, undefined);
@@ -610,7 +787,12 @@ export const EDITED_HEADING = 'Benchmark heading';
  * a scenario's own. Each scenario types its own text, so none leaves the page another one will make (whose version
  * History would then hold already).
  */
-async function editHeroHeading(ctx: ScenarioContext, scenario: string, text: string, check?: (after: ProjectSnapshot, target: number) => void) {
+async function editHeroHeading(
+  ctx: ScenarioContext,
+  scenario: string,
+  text: string,
+  check?: (after: ProjectSnapshot, target: number) => void
+) {
   const { win, fixture } = ctx;
   const heading = `${text} ${ctx.iteration}`;
   const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
@@ -634,14 +816,22 @@ async function editHeroHeading(ctx: ScenarioContext, scenario: string, text: str
   await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(target)), 30_000);
   const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
   expect(after && after.revision === target, `the edit left the project at revision ${after?.revision}, not ${target}`);
-  expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading, 'the project does not hold the new heading on the home hero');
+  expect(
+    findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading,
+    'the project does not hold the new heading on the home hero'
+  );
   const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
   const saved = existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null;
-  expect(findHeading(saved, fixture.heroId)?.heading === heading, 'the home page’s document on disk does not hold the new heading on the home hero');
+  expect(
+    findHeading(saved, fixture.heroId)?.heading === heading,
+    'the home page’s document on disk does not hold the new heading on the home hero'
+  );
   check?.(after, target);
   await sleep(ctx.settleMs);
   await ctx.mark('scenario.end', { scenario });
-  await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main')));
+  await ctx.waitTrace(
+    (t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main'))
+  );
 }
 
 /** The project-wide checks an edit's main process works out (#966), with the record kinds they are read from. */
@@ -665,7 +855,14 @@ const BATCH_CHECKS = [
  * moved later is still counted. Each is a time and how many times it was worked out: a check the edit no longer needs
  * is 0 of both, never missing.
  */
-function checkMetrics(m: Collector, trace: Trace, name: (metric: string) => string, at: number, until: number, end: PerfRecord | undefined) {
+function checkMetrics(
+  m: Collector,
+  trace: Trace,
+  name: (metric: string) => string,
+  at: number,
+  until: number,
+  end: PerfRecord | undefined
+) {
   const to = end?.t ?? -Infinity;
   const sum = (rs: PerfRecord[]) => rs.reduce((n, r) => n + (r.ms ?? NaN), 0);
   const parts: number[] = [];
@@ -681,9 +878,16 @@ function checkMetrics(m: Collector, trace: Trace, name: (metric: string) => stri
   for (const [metric, span] of BATCH_CHECKS) m.ms(name(metric), sum(trace.all(span, inProc('main'), at, until)));
   // Every operation's sweep of item styles that departed with their items, a walk of every page's tree.
   add('itemStyles', trace.all('apply.itemStyles', inProc('main'), at, until));
-  for (const [metric, check] of SESSION_CHECKS) add(metric, trace.all('session.check', (r) => r.proc === 'main' && r.attrs?.check === check, at, to));
+  for (const [metric, check] of SESSION_CHECKS)
+    add(
+      metric,
+      trace.all('session.check', (r) => r.proc === 'main' && r.attrs?.check === check, at, to)
+    );
   add('versionsInfo', trace.all('session.versionsInfo', inProc('main'), at, to));
-  m.ms(name('checks'), parts.reduce((n, v) => n + v, 0));
+  m.ms(
+    name('checks'),
+    parts.reduce((n, v) => n + v, 0)
+  );
   const snapshots = trace.all('controller.snapshot', inProc('main'), at, to);
   m.ms(name('snapshotBuild'), sum(snapshots));
   m.count(name('snapshotBuilds'), snapshots.length);
@@ -710,7 +914,8 @@ const PREVIEW_COUNTS = [
 ] as const;
 function previewCounts(m: Collector, name: (metric: string) => string, from: PerfRecord | undefined, to: PerfRecord | undefined) {
   if (!from || !to) return;
-  if (to.c?.['preview.watchEvents'] === undefined) return void m.need(`${name('previewWatchEvents')} (the preview never counted its watcher's events)`, undefined);
+  if (to.c?.['preview.watchEvents'] === undefined)
+    return void m.need(`${name('previewWatchEvents')} (the preview never counted its watcher's events)`, undefined);
   for (const [metric, c] of PREVIEW_COUNTS) m.count(name(metric), counter(to, c) - counter(from, c));
   m.ms(name('previewCatchUp'), counter(to, 'preview.catchUpMs') - counter(from, 'preview.catchUpMs'));
 }
@@ -792,7 +997,10 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   // every sweep until the scenario ends, so a sweep moved later is still seen, never taken for one that was dropped.
   const awaited = trace.all('session.sweep', inProc('main'), at, changed?.t ?? -Infinity);
   m.count(name('sweepsAwaited'), awaited.length);
-  m.ms(name('sweepAwaited'), awaited.reduce((n, r) => n + (r.ms ?? NaN), 0));
+  m.ms(
+    name('sweepAwaited'),
+    awaited.reduce((n, r) => n + (r.ms ?? NaN), 0)
+  );
   m.count(name('sweeps'), trace.all('session.sweep', inProc('main'), at, endMain?.t ?? -Infinity).length);
   const sent = trace.all('controller.snapshotSent', inProc('main'), at, endMain?.t);
   m.count(name('snapshotsSent'), sent.length);
@@ -850,7 +1058,10 @@ export const edits: Scenario = {
     const madeIn = (rev: number) => (r: PerfRecord) => r.proc === 'main' && r.attrs?.revision === rev && r.attrs?.ok === true;
     /** Once edit `k` is saved, until the file watch goes off (for it, or a save before it the system told of late). */
     const watchAfter = async (k: number) => {
-      const saved = (await ctx.waitTrace((t) => !!t.first('controller.apply', madeIn(before.revision + k)), 60_000)).first('controller.apply', madeIn(before.revision + k));
+      const saved = (await ctx.waitTrace((t) => !!t.first('controller.apply', madeIn(before.revision + k)), 60_000)).first(
+        'controller.apply',
+        madeIn(before.revision + k)
+      );
       expect(saved, `edit ${k} of ${EDITS} was not saved`);
       await ctx.waitTrace((t) => !!t.first('controller.watchFired', inProc('main'), saved.t), WATCH_WAIT_MS);
     };
@@ -868,10 +1079,16 @@ export const edits: Scenario = {
     await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(target)), 30_000);
     const after = await snapshot();
     expect(after && after.revision === target, `the ${EDITS} edits left the project at revision ${after?.revision}, not ${target}`);
-    expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === last, 'the project does not hold the last heading on the home hero');
+    expect(
+      findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === last,
+      'the project does not hold the last heading on the home hero'
+    );
     const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
     const text = existsSync(doc) ? readFileSync(doc, 'utf8') : '';
-    expect(findHeading(text ? (JSON.parse(text) as unknown) : null, fixture.heroId)?.heading === last, 'the home page’s document on disk does not hold the last heading on the home hero');
+    expect(
+      findHeading(text ? (JSON.parse(text) as unknown) : null, fixture.heroId)?.heading === last,
+      'the home page’s document on disk does not hold the last heading on the home hero'
+    );
     // A reload the last save sets off is counted with the edits.
     await sleep(ctx.settleMs);
     await ctx.mark('edits.outside', { scenario: 'edits', revision: target });
@@ -887,16 +1104,30 @@ export const edits: Scenario = {
       writeFileSync(saving, parts.join(JSON.stringify(outside)));
       renameSync(saving, doc);
       if (taken(await ctx.waitTrace(taken, OUTSIDE_WAIT_MS))) break;
-      expect(saves < OUTSIDE_SAVES, `the change made outside the app was not taken, saved ${saves} times ${OUTSIDE_WAIT_MS / 1000} s apart`);
+      expect(
+        saves < OUTSIDE_SAVES,
+        `the change made outside the app was not taken, saved ${saves} times ${OUTSIDE_WAIT_MS / 1000} s apart`
+      );
     }
     await preview(win).getByRole('heading', { name: outside, exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
     await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(target + 1)), 30_000);
     const now = await snapshot();
-    expect(now && now.revision === target + 1, `the change made outside the app left the project at revision ${now?.revision}, not ${target + 1}`);
-    expect(findHeading(now.state.pages[fixture.homePageId], fixture.heroId)?.heading === outside, 'the project does not hold the heading changed outside the app');
-    expect(now.history.canUndo && now.history.undoLabel === 'External change', `the change made outside the app is not the step Undo takes back (${now.history.undoLabel ?? 'nothing to undo'})`);
+    expect(
+      now && now.revision === target + 1,
+      `the change made outside the app left the project at revision ${now?.revision}, not ${target + 1}`
+    );
+    expect(
+      findHeading(now.state.pages[fixture.homePageId], fixture.heroId)?.heading === outside,
+      'the project does not hold the heading changed outside the app'
+    );
+    expect(
+      now.history.canUndo && now.history.undoLabel === 'External change',
+      `the change made outside the app is not the step Undo takes back (${now.history.undoLabel ?? 'nothing to undo'})`
+    );
     await ctx.mark('scenario.end', { scenario: 'edits' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('edits', 'renderer')) && !!t.first('scenario.end', forScenario('edits', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('edits', 'renderer')) && !!t.first('scenario.end', forScenario('edits', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -922,11 +1153,16 @@ export const edits: Scenario = {
       // An edit's wait for its turn: its time in the main process less its own work once its turn came.
       const waits = applies.map((a) => a.whole - a.own);
       m.ms('edits.queueWait', median(waits.slice(1)));
-      m.ms('edits.queueWaitTotal', waits.reduce((n, w) => n + w, 0));
+      m.ms(
+        'edits.queueWaitTotal',
+        waits.reduce((n, w) => n + w, 0)
+      );
       m.ms('edits.apply', median(applies.map((a) => a.whole)));
       m.ms('edits.sessionApply', median(applies.map((a) => a.own)));
     }
-    const sentAt = trace.all('edit.requested', inProc('renderer'), startRenderer?.t ?? Infinity, outRenderer?.t ?? -Infinity).map((r) => r.t);
+    const sentAt = trace
+      .all('edit.requested', inProc('renderer'), startRenderer?.t ?? Infinity, outRenderer?.t ?? -Infinity)
+      .map((r) => r.t);
     if (startRenderer && outRenderer && sentAt.length !== EDITS) m.need(`${EDITS} edit.requested (there were ${sentAt.length})`, undefined);
     else if (sentAt.length) m.ms('edits.sendGap', median(sentAt.slice(1).map((t, i) => t - sentAt[i])));
     m.count('edits.reloadFromDisk', trace.all('session.reloadFromDisk', inProc('main'), from, to).length);
@@ -950,24 +1186,50 @@ export const edits: Scenario = {
     if (startMain && outMain && holds.length !== EDITS) m.need(`${EDITS} runtime.hold (there were ${holds.length})`, undefined);
     else if (holds.length) {
       m.ms('edits.holdWait', median(holds.map((h) => h.ms ?? NaN)));
-      m.ms('edits.holdWaitTotal', holds.reduce((n, h) => n + (h.ms ?? NaN), 0));
+      m.ms(
+        'edits.holdWaitTotal',
+        holds.reduce((n, h) => n + (h.ms ?? NaN), 0)
+      );
       m.count('edits.holdTimeouts', holds.filter((h) => h.attrs?.acked === false).length);
     }
     previewCounts(m, (metric) => `edits.${metric}`, startMain, outMain);
     // The last edit, from being sent to the canvas showing it, and how many of the edits' revisions the canvas showed.
     if (typeof target === 'number') {
       const lastSent = trace.all('edit.requested', inProc('renderer'), startRenderer?.t ?? Infinity, outRenderer?.t ?? -Infinity).at(-1);
-      m.since('edits.lastApplied', lastSent, m.need('canvas.revisionApplied (the last edit)', trace.first('canvas.revisionApplied', atRevision(target), lastSent?.t ?? Infinity)));
-      const shown = new Set(trace.all('canvas.revisionApplied', (r) => typeof r.attrs?.revision === 'number' && r.attrs.revision > target - EDITS && r.attrs.revision <= target, from, to).map((r) => r.attrs!.revision));
+      m.since(
+        'edits.lastApplied',
+        lastSent,
+        m.need('canvas.revisionApplied (the last edit)', trace.first('canvas.revisionApplied', atRevision(target), lastSent?.t ?? Infinity))
+      );
+      const shown = new Set(
+        trace
+          .all(
+            'canvas.revisionApplied',
+            (r) => typeof r.attrs?.revision === 'number' && r.attrs.revision > target - EDITS && r.attrs.revision <= target,
+            from,
+            to
+          )
+          .map((r) => r.attrs!.revision)
+      );
       m.count('edits.revisionsShown', shown.size);
     }
     // The change made outside the app, from the watch going off for it (when the system tells of a change is its own
     // affair) to the editor and the canvas being sent and showing it.
     const outRev = typeof target === 'number' ? target + 1 : NaN;
-    const sentOut = m.need('controller.snapshotSent (the change made outside)', trace.first('controller.snapshotSent', atRevision(outRev), to));
-    const fired = m.need('controller.watchFired (for the change made outside)', trace.all('controller.watchFired', inProc('main'), to, sentOut?.t ?? -Infinity).at(-1));
+    const sentOut = m.need(
+      'controller.snapshotSent (the change made outside)',
+      trace.first('controller.snapshotSent', atRevision(outRev), to)
+    );
+    const fired = m.need(
+      'controller.watchFired (for the change made outside)',
+      trace.all('controller.watchFired', inProc('main'), to, sentOut?.t ?? -Infinity).at(-1)
+    );
     m.since('edits.outsideSent', fired, sentOut);
-    m.since('edits.outsideApplied', fired, m.need('canvas.revisionApplied (the change made outside)', trace.first('canvas.revisionApplied', atRevision(outRev), to)));
+    m.since(
+      'edits.outsideApplied',
+      fired,
+      m.need('canvas.revisionApplied (the change made outside)', trace.first('canvas.revisionApplied', atRevision(outRev), to))
+    );
     m.count('edits.outsideReloads', trace.all('session.reloadFromDisk', inProc('main'), to, endMain?.t ?? -Infinity).length);
     return m;
   }
@@ -987,11 +1249,20 @@ const KEPT_LAST_MS = 30_000;
 export const keptHeading = (iteration: number, k: number) => `Kept heading ${iteration}.${k}`;
 
 /** The picture kept of the project at `dir` (src/main/kept-page-store.ts), as its files are in the profile. */
-async function keptRecordOf(ctx: ScenarioContext, dir: string): Promise<{ record: { page?: { token?: string; route?: string }; inputs?: Record<string, { hash?: string }> } | null; picture: Buffer | null }> {
+async function keptRecordOf(
+  ctx: ScenarioContext,
+  dir: string
+): Promise<{
+  record: { page?: { token?: string; route?: string }; inputs?: Record<string, { hash?: string }> } | null;
+  picture: Buffer | null;
+}> {
   const userData = await ctx.app.evaluate(({ app }) => app.getPath('userData'));
   const key = createHash('sha256').update(`kept-page\n${dir}`).digest('hex').slice(0, 40);
   const at = (ext: string) => join(userData, 'kept-pages', `${key}.${ext}`);
-  return { record: existsSync(at('json')) ? (JSON.parse(readFileSync(at('json'), 'utf8')) as never) : null, picture: existsSync(at('pic')) ? readFileSync(at('pic')) : null };
+  return {
+    record: existsSync(at('json')) ? (JSON.parse(readFileSync(at('json'), 'utf8')) as never) : null,
+    picture: existsSync(at('pic')) ? readFileSync(at('pic')) : null
+  };
 }
 
 /**
@@ -1007,25 +1278,39 @@ async function keptEditRun(ctx: ScenarioContext, field: Locator, before: number,
     await field.fill(heading);
     await win.keyboard.press('Tab');
     await preview(win).getByRole('heading', { name: heading, exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
-    const shown = (t: Trace) => t.first('canvas.revisionApplied', atRevision(before + k)) ?? t.first('canvas.ready', (r) => homeReady(fixture)(r) && r.attrs?.revision === before + k);
+    const shown = (t: Trace) =>
+      t.first('canvas.revisionApplied', atRevision(before + k)) ??
+      t.first('canvas.ready', (r) => homeReady(fixture)(r) && r.attrs?.revision === before + k);
     expect(shown(await ctx.waitTrace((t) => !!shown(t), 30_000)), `the canvas never reported edit ${k} applied`);
     await sleep(KEPT_PAUSE_MS);
   }
   const target = before + KEPT_EDITS;
   await mark('keptEdits.edited', { scenario: 'keptEdits', revision: target });
   const kept = (t: Trace) => t.first('kept.kept', atRevision(target)) ?? t.first('kept.current', atRevision(target));
-  expect(kept(await ctx.waitTrace((t) => !!kept(t), KEPT_LAST_MS)), `no picture of the page at revision ${target} was kept within ${KEPT_LAST_MS / 1000} s of the last edit`);
+  expect(
+    kept(await ctx.waitTrace((t) => !!kept(t), KEPT_LAST_MS)),
+    `no picture of the page at revision ${target} was kept within ${KEPT_LAST_MS / 1000} s of the last edit`
+  );
   const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
   expect(after && after.revision === target, `the edits left the project at revision ${after?.revision}, not ${target}`);
   const last = keptHeading(ctx.iteration, KEPT_EDITS);
-  expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === last, 'the project does not hold the last heading on the home hero');
+  expect(
+    findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === last,
+    'the project does not hold the last heading on the home hero'
+  );
   const rel = `siteorigin/pages/${fixture.homePageId}.json`;
   const doc = readFileSync(join(ctx.projectDir, ...rel.split('/')));
-  expect(findHeading(JSON.parse(doc.toString('utf8')) as unknown, fixture.heroId)?.heading === last, 'the home page’s document on disk does not hold the last heading on the home hero');
+  expect(
+    findHeading(JSON.parse(doc.toString('utf8')) as unknown, fixture.heroId)?.heading === last,
+    'the home page’s document on disk does not hold the last heading on the home hero'
+  );
   const { record, picture } = await keptRecordOf(ctx, ctx.projectDir);
   expect(record && picture, 'no picture is kept for the project');
   expect(record.page?.route === fixture.homeRoute, `the picture kept is of ${record.page?.route}, not the home page`);
-  expect(record.inputs?.[rel]?.hash === createHash('sha256').update(doc).digest('hex'), 'the picture kept is not of the home page’s document as it is on disk');
+  expect(
+    record.inputs?.[rel]?.hash === createHash('sha256').update(doc).digest('hex'),
+    'the picture kept is not of the home page’s document as it is on disk'
+  );
   expect(record.page?.token === createHash('sha256').update(picture).digest('hex'), 'the picture kept is not the one its record names');
 }
 
@@ -1063,7 +1348,9 @@ export const keptEdits: Scenario = {
     await keptEditRun(ctx, field, before.revision, (name, attrs) => ctx.mark(name, attrs));
     await sleep(ctx.settleMs);
     await ctx.mark('scenario.end', { scenario: 'keptEdits' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('keptEdits', 'renderer')) && !!t.first('scenario.end', forScenario('keptEdits', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('keptEdits', 'renderer')) && !!t.first('scenario.end', forScenario('keptEdits', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -1098,12 +1385,26 @@ export const keptEdits: Scenario = {
     m.ms(name('shoot'), shoots.length ? median(shoots.map((t) => t.ms ?? NaN)) : 0);
     const inputs = trace.all('kept.inputs', inProc('main'), from, to);
     m.ms(name('inputs'), inputs.length ? median(inputs.map((t) => t.ms ?? NaN)) : 0);
-    m.ms(name('takeTotal'), takes.reduce((n, t) => n + (t.ms ?? NaN), 0));
+    m.ms(
+      name('takeTotal'),
+      takes.reduce((n, t) => n + (t.ms ?? NaN), 0)
+    );
     // The picture of the page as the edits left it, from the last edit showing on the canvas.
     if (edited && typeof target !== 'number') m.need('keptEdits.edited (with the revision the edits left)', undefined);
     const rev = typeof target === 'number' ? target : NaN;
-    const lastShown = m.need('canvas.revisionApplied (the last edit)', trace.first('canvas.revisionApplied', atRevision(rev)) ?? trace.first('canvas.ready', (r) => r.proc === 'renderer' && r.attrs?.revision === rev));
-    m.since(name('lastKept'), lastShown, m.need('kept.kept (the last edit)', trace.first('kept.kept', atRevision(rev), from, to) ?? trace.first('kept.current', atRevision(rev), from, to)));
+    const lastShown = m.need(
+      'canvas.revisionApplied (the last edit)',
+      trace.first('canvas.revisionApplied', atRevision(rev)) ??
+        trace.first('canvas.ready', (r) => r.proc === 'renderer' && r.attrs?.revision === rev)
+    );
+    m.since(
+      name('lastKept'),
+      lastShown,
+      m.need(
+        'kept.kept (the last edit)',
+        trace.first('kept.kept', atRevision(rev), from, to) ?? trace.first('kept.current', atRevision(rev), from, to)
+      )
+    );
     // Each edit from being sent to the canvas showing it: the edits must not wait on the pictures.
     const sent = trace.all('edit.requested', inProc('renderer'), from, edited?.t ?? -Infinity);
     if (start && edited && sent.length !== KEPT_EDITS) m.need(`${KEPT_EDITS} edit.requested (there were ${sent.length})`, undefined);
@@ -1114,7 +1415,10 @@ export const keptEdits: Scenario = {
     if (sent.length) m.ms(name('previewApplied'), median(applied.map((t, i) => t - sent[i].t)));
     const stalls = trace.all('main.stall', inProc('main'), from, to);
     m.count(name('mainStalls'), stalls.length);
-    m.ms(name('mainStallTotal'), stalls.reduce((n, s) => n + (s.ms ?? 0), 0));
+    m.ms(
+      name('mainStallTotal'),
+      stalls.reduce((n, s) => n + (s.ms ?? 0), 0)
+    );
     m.ms(name('mainStallMax'), stallMax(trace, start, end));
     return m;
   }
@@ -1156,7 +1460,12 @@ export const keptEditsMemory: Scenario = {
   },
   measure(_trace, _fixture, readings = []) {
     const m = new Collector();
-    for (const [label, kind] of KEPT_MEMORY_READINGS) readingMetrics(m, label, readings.find((r) => r.label === label && r.kind === kind));
+    for (const [label, kind] of KEPT_MEMORY_READINGS)
+      readingMetrics(
+        m,
+        label,
+        readings.find((r) => r.label === label && r.kind === kind)
+      );
     return m;
   }
 };
@@ -1177,7 +1486,8 @@ export function batchTargets(state: ProjectState, pageId: string): Array<{ nodeI
   for (const node of Object.values(state.pages[pageId]?.nodes ?? {})) {
     if (node.kind !== 'instance') continue;
     const props = state.components[node.definitionId]?.properties ?? {};
-    for (const [prop, value] of Object.entries(node.props)) if (typeof value === 'string' && props[prop]?.type === 'string') out.push({ nodeId: node.id, prop });
+    for (const [prop, value] of Object.entries(node.props))
+      if (typeof value === 'string' && props[prop]?.type === 'string') out.push({ nodeId: node.id, prop });
   }
   return out;
 }
@@ -1186,7 +1496,11 @@ export function batchTargets(state: ProjectState, pageId: string): Array<{ nodeI
  * The batch: BATCH_OPERATIONS `instance.setProp` operations over the page's text properties in turn (one set twice
  * keeps its later text), and the text each property holds once it has landed, by `nodeId:prop`.
  */
-export function batchOperations(state: ProjectState, pageId: string, iteration: number | string): { operations: Array<Record<string, unknown>>; final: Map<string, string> } {
+export function batchOperations(
+  state: ProjectState,
+  pageId: string,
+  iteration: number | string
+): { operations: Array<Record<string, unknown>>; final: Map<string, string> } {
   const targets = batchTargets(state, pageId);
   const operations: Array<Record<string, unknown>> = [];
   const final = new Map<string, string>();
@@ -1211,13 +1525,24 @@ function holdsBatch(page: unknown, final: Map<string, string>): boolean {
 export const batch: Scenario = {
   name: 'batch',
   after: 'open',
-  description: 'In the AI panel, in Edit mode on the home page, ask for a change the scripted model makes as one apply_operations call of 30 operations, and wait for the preview to show it and the request to end.',
+  description:
+    'In the AI panel, in Edit mode on the home page, ask for a change the scripted model makes as one apply_operations call of 30 operations, and wait for the preview to show it and the request to end.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const server = await new MockOpenAIServer().start();
     try {
       // The scripted model, in native tool mode; untimed, as is the reload that takes the setting.
-      await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 } } } as never), server.baseURL);
+      await win.evaluate(
+        (url) =>
+          (globalThis as unknown as EditorPage).builder.app.setSettings({
+            ai: {
+              provider: 'local',
+              models: { local: 'test-model' },
+              local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 }
+            }
+          } as never),
+        server.baseURL
+      );
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
@@ -1231,12 +1556,25 @@ export const batch: Scenario = {
       }
       const before = await snapshotOf(win);
       expect(before, 'no project is open');
-      await win.getByRole('button', { name: /^What the AI may change: / }).first().click();
-      await win.getByRole('menuitemradio', { name: /^This page/ }).or(win.getByRole('menuitem', { name: /^This page/ })).first().click();
+      await win
+        .getByRole('button', { name: /^What the AI may change: / })
+        .first()
+        .click();
+      await win
+        .getByRole('menuitemradio', { name: /^This page/ })
+        .or(win.getByRole('menuitem', { name: /^This page/ }))
+        .first()
+        .click();
       const title = before.state.pages[fixture.homePageId].title;
-      expect(await win.getByRole('button', { name: `What the AI may change: ${title}`, exact: true }).count(), 'the request is not limited to the home page');
+      expect(
+        await win.getByRole('button', { name: `What the AI may change: ${title}`, exact: true }).count(),
+        'the request is not limited to the home page'
+      );
       const { operations, final } = batchOperations(before.state, fixture.homePageId, ctx.iteration);
-      expect(operations.length === BATCH_OPERATIONS && final.size > BATCH_OPERATIONS / 2, `the home page has ${final.size} text properties to rewrite, too few for a batch of ${BATCH_OPERATIONS}`);
+      expect(
+        operations.length === BATCH_OPERATIONS && final.size > BATCH_OPERATIONS / 2,
+        `the home page has ${final.size} text properties to rewrite, too few for a batch of ${BATCH_OPERATIONS}`
+      );
       const heroHeading = final.get(`${fixture.heroId}:heading`);
       expect(heroHeading, 'the batch does not rewrite the home hero’s heading');
       server.script(toolCallReply('apply_operations', { expectedRevision: before.revision, operations }));
@@ -1250,21 +1588,34 @@ export const batch: Scenario = {
       await win.waitForFunction(
         (reply) => {
           const doc = (globalThis as unknown as DomPage).document;
-          return !doc.querySelector('.run-strip') && ([...doc.querySelectorAll('.chat-log .msg-ai')].at(-1)?.textContent ?? '').includes(reply);
+          return (
+            !doc.querySelector('.run-strip') && ([...doc.querySelectorAll('.chat-log .msg-ai')].at(-1)?.textContent ?? '').includes(reply)
+          );
         },
         BATCH_REPLY,
         { timeout: 120_000 }
       );
       const after = await snapshotOf(win);
-      expect(after && after.revision === before.revision + 1, `the request left the project at revision ${after?.revision}, not ${before.revision + 1}`);
-      expect(holdsBatch(after.state.pages[fixture.homePageId], final), 'the project does not hold every text the batch wrote on the home page');
+      expect(
+        after && after.revision === before.revision + 1,
+        `the request left the project at revision ${after?.revision}, not ${before.revision + 1}`
+      );
+      expect(
+        holdsBatch(after.state.pages[fixture.homePageId], final),
+        'the project does not hold every text the batch wrote on the home page'
+      );
       const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
-      expect(holdsBatch(existsSync(doc) ? JSON.parse(readFileSync(doc, 'utf8')) : null, final), 'the home page’s document on disk does not hold every text the batch wrote');
+      expect(
+        holdsBatch(existsSync(doc) ? JSON.parse(readFileSync(doc, 'utf8')) : null, final),
+        'the home page’s document on disk does not hold every text the batch wrote'
+      );
       const applied = await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(after.revision)), 30_000);
       expect(applied.first('canvas.revisionApplied', atRevision(after.revision)), 'the canvas never reported the batch applied');
       await sleep(ctx.settleMs);
       await ctx.mark('scenario.end', { scenario: 'batch' });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('batch', 'renderer')) && !!t.first('scenario.end', forScenario('batch', 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario('batch', 'renderer')) && !!t.first('scenario.end', forScenario('batch', 'main'))
+      );
     } finally {
       await server.stop();
     }
@@ -1277,14 +1628,23 @@ export const batch: Scenario = {
     const to = end?.t ?? -Infinity;
     m.span('batch.beginRun', m.need('session.beginRun', trace.first('session.beginRun', inProc('main'), from, to)));
     // The batch's own apply: the one that moved the project.
-    const applied = m.need('session.apply (the batch)', trace.first('session.apply', (r) => r.proc === 'main' && r.attrs?.ok === true, from, to));
+    const applied = m.need(
+      'session.apply (the batch)',
+      trace.first('session.apply', (r) => r.proc === 'main' && r.attrs?.ok === true, from, to)
+    );
     const start = applied ? applied.t - (applied.ms ?? 0) : Infinity;
     const until = applied?.t ?? -Infinity;
     const inApply = (name: string) => m.need(name, trace.first(name, inProc('main'), start, until));
     // What the run checks before it hands the batch to the project: Developer mode's copies and the request's reach.
-    const checks = [...trace.all('agent.devModeCheck', inProc('main'), from, start), ...trace.all('agent.authorityCheck', inProc('main'), from, start)];
+    const checks = [
+      ...trace.all('agent.devModeCheck', inProc('main'), from, start),
+      ...trace.all('agent.authorityCheck', inProc('main'), from, start)
+    ];
     m.need('agent.authorityCheck', trace.first('agent.authorityCheck', inProc('main'), from, start));
-    m.ms('batch.checks', checks.reduce((n, r) => n + (r.ms ?? NaN), 0));
+    m.ms(
+      'batch.checks',
+      checks.reduce((n, r) => n + (r.ms ?? NaN), 0)
+    );
     m.span('batch.sessionApply', applied);
     m.span('batch.applyOperations', inApply('session.applyOperations'));
     m.span('batch.validate', inApply('session.validateState'));
@@ -1295,7 +1655,10 @@ export const batch: Scenario = {
     // The run's recovery marker, written as it starts and again with each batch: every document hashed each time.
     const markers = trace.all('session.runMarker', inProc('main'), from, to);
     m.need('session.runMarker', markers[0]);
-    m.ms('batch.runMarker', markers.reduce((n, r) => n + (r.ms ?? NaN), 0));
+    m.ms(
+      'batch.runMarker',
+      markers.reduce((n, r) => n + (r.ms ?? NaN), 0)
+    );
     m.count('batch.runMarkers', markers.length);
     m.count('batch.runDocsHashed', counter(end, 'run.docsHashed') - counter(begin, 'run.docsHashed'));
     m.count('batch.docsCopied', delta(applied, 'apply.docsCopied'));
@@ -1320,7 +1683,20 @@ export const batch: Scenario = {
 
 /** The editor's panels, as its counters name them (src/renderer/src/lib/perf-panels.tsx): the sidebar's six views, the
  *  post writer and SEO view that cover the canvas, and the dock's four. */
-export const PANELS = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo', 'postWriter', 'seoView', 'chat', 'inspect', 'styles', 'project'] as const;
+export const PANELS = [
+  'pages',
+  'posts',
+  'layers',
+  'insert',
+  'assets',
+  'seo',
+  'postWriter',
+  'seoView',
+  'chat',
+  'inspect',
+  'styles',
+  'project'
+] as const;
 /** The one panel on screen in each of `panels`' windows: the dock's Project view for the click (so the Inspector is
  *  hidden too), the Inspector for the edit, which is made there. */
 export const SHOWN_PANELS = { click: 'project', edit: 'inspect' } as const;
@@ -1368,9 +1744,16 @@ const PANEL_HOLDERS = '#editor-sidebar .side-panel-view, #editor-dock > .dock-pa
 type PanelHolder = { firstElementChild: Record<string, unknown> | null };
 /** Tags each panel's content, so `panelsKept` can tell the same elements from new copies; whether each had content. */
 const tagPanels = (win: Page): Promise<boolean[]> =>
-  win.locator(PANEL_HOLDERS).evaluateAll((els) => els.map((el) => !!(el as unknown as PanelHolder).firstElementChild && ((el as unknown as PanelHolder).firstElementChild!.__perfKept = true)));
+  win
+    .locator(PANEL_HOLDERS)
+    .evaluateAll((els) =>
+      els.map(
+        (el) => !!(el as unknown as PanelHolder).firstElementChild && ((el as unknown as PanelHolder).firstElementChild!.__perfKept = true)
+      )
+    );
 /** Whether each panel's content is still the element `tagPanels` tagged. */
-const panelsKept = (win: Page): Promise<boolean[]> => win.locator(PANEL_HOLDERS).evaluateAll((els) => els.map((el) => (el as unknown as PanelHolder).firstElementChild?.__perfKept === true));
+const panelsKept = (win: Page): Promise<boolean[]> =>
+  win.locator(PANEL_HOLDERS).evaluateAll((els) => els.map((el) => (el as unknown as PanelHolder).firstElementChild?.__perfKept === true));
 
 /**
  * The two windows `panels` times, for `scenario`: from `scenario.start`, a click on the home hero on the canvas (the
@@ -1384,14 +1767,20 @@ async function clickThenEdit(ctx: ScenarioContext, scenario: string, before: Pro
   // A click on the canvas selects the hero, as the canvas's selection toolbar shows.
   await preview(win).getByRole('heading', { name: shownHeading, exact: true, level: 1 }).first().click();
   await heroChip(win).waitFor({ timeout: 30_000 });
-  await ctx.waitTrace((t) => !!t.first('renderer.selectionCommit', (r) => r.attrs?.selected === true, forScenarioStart(t, scenario)), 15_000);
+  await ctx.waitTrace(
+    (t) => !!t.first('renderer.selectionCommit', (r) => r.attrs?.selected === true, forScenarioStart(t, scenario)),
+    15_000
+  );
   await sleep(ctx.settleMs);
   await ctx.mark('scenario.phase', { scenario, phase: 'clicked' });
   // Not timed: the Inspector, hidden through the click, shows the hero as soon as it is shown again.
   await showRailView(win, 'inspect');
   await win.locator('#dock-panel-inspect').waitFor({ state: 'visible', timeout: 15_000 });
   const named = (await inspectorName(win).first().textContent())?.trim();
-  expect(named === HERO_NAME, `the Inspector, shown again, names ${named ? `“${named}”` : 'nothing'}, not the ${HERO_NAME} the canvas selected`);
+  expect(
+    named === HERO_NAME,
+    `the Inspector, shown again, names ${named ? `“${named}”` : 'nothing'}, not the ${HERO_NAME} the canvas selected`
+  );
   await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
   await ctx.mark('scenario.phase', { scenario, phase: 'edit' });
   // One property changed in the Inspector, to the preview showing it.
@@ -1404,13 +1793,21 @@ async function clickThenEdit(ctx: ScenarioContext, scenario: string, before: Pro
   await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(target)), 30_000);
   const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
   expect(after && after.revision === target, `the edit left the project at revision ${after?.revision}, not ${target}`);
-  expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading, 'the project does not hold the new heading on the home hero');
+  expect(
+    findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading,
+    'the project does not hold the new heading on the home hero'
+  );
   const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
   const saved = existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null;
-  expect(findHeading(saved, fixture.heroId)?.heading === heading, 'the home page’s document on disk does not hold the new heading on the home hero');
+  expect(
+    findHeading(saved, fixture.heroId)?.heading === heading,
+    'the home page’s document on disk does not hold the new heading on the home hero'
+  );
   await sleep(ctx.settleMs);
   await ctx.mark('scenario.end', { scenario });
-  await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main')));
+  await ctx.waitTrace(
+    (t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main'))
+  );
 }
 
 /** `clickThenEdit`'s metrics, named `<scenario>.click.*` and `<scenario>.edit.*`, and its window marks. */
@@ -1422,7 +1819,10 @@ function measureClickThenEdit(trace: Trace, scenario: string) {
   const end = m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario(scenario, 'renderer')));
   // The click: from the canvas telling the editor of it to the commit that shows the selection.
   const select = m.need('canvas.select', trace.first('canvas.select', inProc('renderer'), begin?.t ?? Infinity, clicked?.t));
-  const shown = m.need('renderer.selectionCommit', trace.first('renderer.selectionCommit', (r) => r.proc === 'renderer' && r.attrs?.selected === true, select?.t ?? Infinity, clicked?.t));
+  const shown = m.need(
+    'renderer.selectionCommit',
+    trace.first('renderer.selectionCommit', (r) => r.proc === 'renderer' && r.attrs?.selected === true, select?.t ?? Infinity, clicked?.t)
+  );
   m.since(`${scenario}.click.commit`, select, shown);
   perPanel(m, `${scenario}.click`, SHOWN_PANELS.click, begin, clicked);
   commits(m, trace, `${scenario}.click.rendererCommits`, begin, clicked);
@@ -1436,15 +1836,26 @@ function measureClickThenEdit(trace: Trace, scenario: string) {
   m.since(`${scenario}.edit.rendererCommit`, req, committed);
   perPanel(m, `${scenario}.edit`, SHOWN_PANELS.edit, editing, end);
   commits(m, trace, `${scenario}.edit.rendererCommits`, editing, end);
-  return { m, windows: { click: [begin, clicked], edit: [editing, end] } as Record<'click' | 'edit', [PerfRecord | undefined, PerfRecord | undefined]> };
+  return {
+    m,
+    windows: { click: [begin, clicked], edit: [editing, end] } as Record<'click' | 'edit', [PerfRecord | undefined, PerfRecord | undefined]>
+  };
 }
 
 /** The sidebar's views and the dock's, each as its rail button chooses it (the right rail's for the dock, #2965), in the order `showEveryPanel` shows them. */
 const EVERY_PANEL = [
-  ...(['posts', 'layers', 'insert', 'assets', 'seo', 'pages'] as const).map((id) => ({ id, trigger: `.rail [data-rail="${id}"]`, shown: id === 'seo' ? '.seo-view-holder:not([hidden]) .seo-view' : '#editor-sidebar .side-panel-view:not([hidden]) > *' })),
+  ...(['posts', 'layers', 'insert', 'assets', 'seo', 'pages'] as const).map((id) => ({
+    id,
+    trigger: `.rail [data-rail="${id}"]`,
+    shown: id === 'seo' ? '.seo-view-holder:not([hidden]) .seo-view' : '#editor-sidebar .side-panel-view:not([hidden]) > *'
+  })),
   // The AI has a column of its own (#2895), shown by the right rail's AI button.
   { id: 'chat' as const, trigger: '.rail-right [data-rail="ai"]', shown: '#editor-ai .ai-column-body > *' },
-  ...(['inspect', 'styles', 'project'] as const).map((id) => ({ id, trigger: `.rail-right [data-rail="${id}"]`, shown: `#dock-panel-${id}:not([hidden]) > *` }))
+  ...(['inspect', 'styles', 'project'] as const).map((id) => ({
+    id,
+    trigger: `.rail-right [data-rail="${id}"]`,
+    shown: `#dock-panel-${id}:not([hidden]) > *`
+  }))
 ];
 
 /**
@@ -1467,7 +1878,8 @@ async function showEveryPanel(ctx: ScenarioContext): Promise<void> {
 export const panels: Scenario = {
   name: 'panels',
   after: 'open',
-  description: 'With every panel hidden but the dock’s Project view, click the home hero on the canvas; then, with the Inspector shown, change its Heading there.',
+  description:
+    'With every panel hidden but the dock’s Project view, click the home hero on the canvas; then, with the Inspector shown, change its Heading there.',
   async run(ctx) {
     const { win } = ctx;
     // Its own heading, never the one another scenario in the chain (edit) may have left.
@@ -1489,13 +1901,19 @@ export const panels: Scenario = {
     // Hidden, not gone: every panel's content is in the page, and stays the same elements through the scenario (each is
     // tagged here and looked for afterwards), so a panel shown again has what it had, not a new copy.
     const views = await tagPanels(win);
-    expect(views.length >= 10 && views.every(Boolean), `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`);
+    expect(
+      views.length >= 10 && views.every(Boolean),
+      `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`
+    );
     // Choosing the panels saves the workspace 300 ms later: that save lands before the click, not in it.
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await clickThenEdit(ctx, 'panels', before, heading);
     // After the window: the panels hidden through it are still there, and Layers, shown again, is up to date at once.
     const still = await panelsKept(win);
-    expect(still.length === views.length && still.every(Boolean), `${still.filter((x) => !x).length} of the panels were replaced or left the page while hidden`);
+    expect(
+      still.length === views.length && still.every(Boolean),
+      `${still.filter((x) => !x).length} of the panels were replaced or left the page while hidden`
+    );
     await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
     await win.locator('#editor-sidebar').waitFor({ state: 'visible', timeout: 15_000 });
     const chosen = await win.locator('#editor-sidebar').getByRole('treeitem', { name: HERO_NAME, selected: true }).count();
@@ -1524,14 +1942,25 @@ type Tagged = { __perfKept?: boolean };
 export const panelsInUse: Scenario = {
   name: 'panelsInUse',
   after: 'open',
-  description: 'As panels, with each panel holding work: a post open in the writer, that post chosen in the SEO view, and an AI provider connected (the scripted model) with starters offered, every one of them hidden.',
+  description:
+    'As panels, with each panel holding work: a post open in the writer, that post chosen in the SEO view, and an AI provider connected (the scripted model) with starters offered, every one of them hidden.',
   async run(ctx) {
     const { win } = ctx;
     const heading = `Panels in use heading ${ctx.iteration}`;
     const server = await new MockOpenAIServer().start();
     try {
       // Not timed: the scripted model connected (no live provider; nothing is sent to it), and the reload that takes it.
-      await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 } } } as never), server.baseURL);
+      await win.evaluate(
+        (url) =>
+          (globalThis as unknown as EditorPage).builder.app.setSettings({
+            ai: {
+              provider: 'local',
+              models: { local: 'test-model' },
+              local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 }
+            }
+          } as never),
+        server.baseURL
+      );
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
@@ -1540,10 +1969,30 @@ export const panelsInUse: Scenario = {
       // A post to write: the fixture's first, or one made for it when the fixture has none.
       let snap = await snapshotOf(win);
       expect(snap, 'no project is open');
-      const posts = Object.hasOwn(snap.state.collections, IN_USE_POST.collectionId) ? Object.keys(snap.state.collections[IN_USE_POST.collectionId].entries).sort() : [];
+      const posts = Object.hasOwn(snap.state.collections, IN_USE_POST.collectionId)
+        ? Object.keys(snap.state.collections[IN_USE_POST.collectionId].entries).sort()
+        : [];
       if (!posts.length) {
         const made = await win.evaluate(
-          (p) => (globalThis as unknown as EditorPage).builder.project.apply({ operations: [...(p.collection ? [] : [{ type: 'collection.create', collectionId: p.collectionId }]), { type: 'entry.create', collectionId: p.collectionId, entryId: p.entryId, title: p.title, publishedAt: '2024-01-02', draft: false, excerpt: 'A post for the benchmark.', body: ['A post for the benchmark.'] }] as never }, { label: 'Benchmark post' }),
+          (p) =>
+            (globalThis as unknown as EditorPage).builder.project.apply(
+              {
+                operations: [
+                  ...(p.collection ? [] : [{ type: 'collection.create', collectionId: p.collectionId }]),
+                  {
+                    type: 'entry.create',
+                    collectionId: p.collectionId,
+                    entryId: p.entryId,
+                    title: p.title,
+                    publishedAt: '2024-01-02',
+                    draft: false,
+                    excerpt: 'A post for the benchmark.',
+                    body: ['A post for the benchmark.']
+                  }
+                ] as never
+              },
+              { label: 'Benchmark post' }
+            ),
           { ...IN_USE_POST, collection: Object.hasOwn(snap.state.collections, IN_USE_POST.collectionId) }
         );
         expect((made as { ok?: boolean }).ok !== false, `the benchmark's post could not be made: ${JSON.stringify(made).slice(0, 300)}`);
@@ -1589,29 +2038,54 @@ export const panelsInUse: Scenario = {
       expect(before, 'no project is open');
       // Hidden, not gone: the panels, the writer's title and the SEO view's document stay the same elements throughout.
       const views = await tagPanels(win);
-      expect(views.length >= 10 && views.every(Boolean), `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`);
+      expect(
+        views.length >= 10 && views.every(Boolean),
+        `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`
+      );
       await writerTitle(win).evaluate((el) => void ((el as unknown as Tagged).__perfKept = true));
       await seoDoc(win, key).evaluate((el) => void ((el as unknown as Tagged).__perfKept = true));
       await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
       await clickThenEdit(ctx, 'panelsInUse', before, heading);
       // After the windows: everything hidden through them is still there.
       const still = await panelsKept(win);
-      expect(still.length === views.length && still.every(Boolean), `${still.filter((x) => !x).length} of the panels were replaced or left the page while hidden`);
-      expect(await writerTitle(win).evaluate((el) => (el as unknown as Tagged).__perfKept === true), 'the writer was replaced while hidden');
-      expect(await seoDoc(win, key).evaluate((el) => (el as unknown as Tagged).__perfKept === true), 'the SEO view’s document was replaced while hidden');
+      expect(
+        still.length === views.length && still.every(Boolean),
+        `${still.filter((x) => !x).length} of the panels were replaced or left the page while hidden`
+      );
+      expect(
+        await writerTitle(win).evaluate((el) => (el as unknown as Tagged).__perfKept === true),
+        'the writer was replaced while hidden'
+      );
+      expect(
+        await seoDoc(win, key).evaluate((el) => (el as unknown as Tagged).__perfKept === true),
+        'the SEO view’s document was replaced while hidden'
+      );
       // The AI panel, shown again, offers starters for the hero the click selected while it was hidden, at once.
       await showAi(win);
       const starters = await win.locator('#editor-ai .suggestion').allTextContents();
-      expect(starters.some((t) => t.toLowerCase().includes(HERO_NAME.toLowerCase())), `the AI panel, shown again, offers ${starters.length ? starters.map((t) => `“${t.trim()}”`).join(', ') : 'no starters'}, none about the ${HERO_NAME} selected`);
+      expect(
+        starters.some((t) => t.toLowerCase().includes(HERO_NAME.toLowerCase())),
+        `the AI panel, shown again, offers ${starters.length ? starters.map((t) => `“${t.trim()}”`).join(', ') : 'no starters'}, none about the ${HERO_NAME} selected`
+      );
       // The post renamed while the writer and the SEO view are hidden: each, shown again, has the new title at once.
       const renamed = `${postTitle} (renamed ${ctx.iteration})`;
-      const r = await win.evaluate((a) => (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'entry.update', collectionId: a.collectionId, entryId: a.entryId, title: a.title }] as never }, { label: 'Benchmark rename' }), { ...post, title: renamed });
+      const r = await win.evaluate(
+        (a) =>
+          (globalThis as unknown as EditorPage).builder.project.apply(
+            { operations: [{ type: 'entry.update', collectionId: a.collectionId, entryId: a.entryId, title: a.title }] as never },
+            { label: 'Benchmark rename' }
+          ),
+        { ...post, title: renamed }
+      );
       expect((r as { ok?: boolean }).ok !== false, `the post could not be renamed: ${JSON.stringify(r).slice(0, 300)}`);
       await ctx.waitTrace((t) => !!t.first('renderer.commit', atRevision(before.revision + 2)), 30_000);
       await win.locator('.rail [data-rail="seo"]').click();
       await win.locator('.seo-view-holder').waitFor({ state: 'visible', timeout: 15_000 });
       const seoTitle = (await win.locator('.seo-view .seo-bar .seo-title').first().textContent())?.trim();
-      expect(seoTitle === renamed, `the SEO view, shown again, names ${seoTitle ? `“${seoTitle}”` : 'nothing'}, not the renamed post “${renamed}”`);
+      expect(
+        seoTitle === renamed,
+        `the SEO view, shown again, names ${seoTitle ? `“${seoTitle}”` : 'nothing'}, not the renamed post “${renamed}”`
+      );
       await win.locator('.rail [data-rail="posts"]').click();
       await win.locator('.post-writer-holder').waitFor({ state: 'visible', timeout: 15_000 });
       const written = await writerTitle(win).inputValue();
@@ -1648,10 +2122,18 @@ const SHOWN_VIEW = '#editor-sidebar .side-panel-view:not([hidden])';
  * guidance rather than the page, and leaving it is work of its own.
  */
 export const FIRST_SHOW = [
-  { id: 'posts', trigger: '.rail [data-rail="posts"]', ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty, .post-writer-holder:not([hidden]) .content-start` },
+  {
+    id: 'posts',
+    trigger: '.rail [data-rail="posts"]',
+    ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty, .post-writer-holder:not([hidden]) .content-start`
+  },
   { id: 'layers', trigger: '.rail [data-rail="layers"]', ready: `${SHOWN_VIEW} .layers-tree [role="treeitem"]` },
   { id: 'insert', trigger: '.rail [data-rail="insert"]', ready: `${SHOWN_VIEW} .insert-body .insert-tile` },
-  { id: 'assets', trigger: '.rail [data-rail="assets"]', ready: `${SHOWN_VIEW} .asset-host .asset-grid [data-asset], ${SHOWN_VIEW} .asset-host .asset-body-empty` },
+  {
+    id: 'assets',
+    trigger: '.rail [data-rail="assets"]',
+    ready: `${SHOWN_VIEW} .asset-host .asset-grid [data-asset], ${SHOWN_VIEW} .asset-host .asset-body-empty`
+  },
   { id: 'inspect', trigger: '.rail-right [data-rail="inspect"]', ready: '#dock-panel-inspect:not([hidden]) .panel-body.insp' },
   { id: 'styles', trigger: '.rail-right [data-rail="styles"]', ready: '#dock-panel-styles:not([hidden]) .panel-body.ss' },
   { id: 'project', trigger: '.rail-right [data-rail="project"]', ready: '#dock-panel-project:not([hidden]) .brief' },
@@ -1696,19 +2178,33 @@ const watchFirstShow = (trigger: string, ready: string) => `(() => {
  * shows changes (the SEO view's guidance while that is in front), but a new status line is a new Inspector.
  */
 const firstShowHolder = (id: (typeof FIRST_SHOW)[number]['id']) =>
-  id === 'seo' ? '.seo-view-holder .seo-view' : id === 'inspect' ? '#dock-panel-inspect #insp-announce' : id === 'styles' || id === 'project' ? `#dock-panel-${id} > *` : `${SHOWN_VIEW} > *`;
+  id === 'seo'
+    ? '.seo-view-holder .seo-view'
+    : id === 'inspect'
+      ? '#dock-panel-inspect #insp-announce'
+      : id === 'styles' || id === 'project'
+        ? `#dock-panel-${id} > *`
+        : `${SHOWN_VIEW} > *`;
 
 export const firstShow: Scenario = {
   name: 'firstShow',
   after: 'open',
-  description: 'With the project just opened on its default panels (Pages, the Inspector and the AI column), show each other panel of the sidebar and the dock for the first time, from the click to its content laid out; then each again, kept as it was.',
+  description:
+    'With the project just opened on its default panels (Pages, the Inspector and the AI column), show each other panel of the sidebar and the dock for the first time, from the click to its content laid out; then each again, kept as it was.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const snap = await snapshotOf(win);
     expect(snap, 'no project is open');
     // The opening's own panels, as a project opens on them by default: every other one is shown here for the first time.
-    expect((await win.locator('.rail [data-rail="pages"]').getAttribute('aria-pressed')) === 'true', 'the project did not open on Pages in the sidebar');
-    expect((await win.locator('#editor-dock').isVisible()) && (await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed')) === 'true', 'the project did not open on the Inspector in the dock');
+    expect(
+      (await win.locator('.rail [data-rail="pages"]').getAttribute('aria-pressed')) === 'true',
+      'the project did not open on Pages in the sidebar'
+    );
+    expect(
+      (await win.locator('#editor-dock').isVisible()) &&
+        (await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed')) === 'true',
+      'the project did not open on the Inspector in the dock'
+    );
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await ctx.mark('scenario.start', { scenario: 'firstShow' });
     let postsScroll = 0;
@@ -1721,31 +2217,55 @@ export const firstShow: Scenario = {
       await win.evaluate(watchFirstShow(p.trigger, p.ready));
       await ctx.mark('firstShow.panel', { scenario: 'firstShow', panel: p.id, edge: 'start' });
       await win.locator(p.trigger).first().click();
-      await win.waitForFunction(() => (globalThis as unknown as { __perfFirstShow: { readyAt: number | null } }).__perfFirstShow.readyAt !== null, undefined, { timeout: 30_000, polling: 50 });
+      await win.waitForFunction(
+        () => (globalThis as unknown as { __perfFirstShow: { readyAt: number | null } }).__perfFirstShow.readyAt !== null,
+        undefined,
+        { timeout: 30_000, polling: 50 }
+      );
       const seen = (await win.evaluate('globalThis.__perfFirstShow.stop()')) as { clickAt: number | null; readyAt: number | null };
       await sleep(FIRST_SHOW_SETTLE_MS);
-      await ctx.mark('firstShow.panel', { scenario: 'firstShow', panel: p.id, edge: 'end', ms: seen.clickAt !== null && seen.readyAt !== null ? seen.readyAt - seen.clickAt : -1 });
+      await ctx.mark('firstShow.panel', {
+        scenario: 'firstShow',
+        panel: p.id,
+        edge: 'end',
+        ms: seen.clickAt !== null && seen.readyAt !== null ? seen.readyAt - seen.clickAt : -1
+      });
       // Shown with what it is for: the project's posts, the home page's layers, the catalogue, the library, the site's
       // pages in the SEO overview, the page in the Inspector, Site styles, the brief.
       const view = win.locator(p.ready).first();
-      if (p.id === 'posts' && fixture.entries) expect(await win.locator(`${SHOWN_VIEW} [role="option"][data-post]`).count(), 'Posts, shown, lists none of the project’s posts');
-      if (p.id === 'layers') expect(await win.locator('#editor-sidebar').getByRole('treeitem', { name: HERO_NAME }).count(), `Layers, shown, does not list the home page’s ${HERO_NAME}`);
-      if (p.id === 'assets' && fixture.assets) expect(await win.locator(ASSET_TILES).count(), 'Assets, shown, shows none of the library’s images');
+      if (p.id === 'posts' && fixture.entries)
+        expect(await win.locator(`${SHOWN_VIEW} [role="option"][data-post]`).count(), 'Posts, shown, lists none of the project’s posts');
+      if (p.id === 'layers')
+        expect(
+          await win.locator('#editor-sidebar').getByRole('treeitem', { name: HERO_NAME }).count(),
+          `Layers, shown, does not list the home page’s ${HERO_NAME}`
+        );
+      if (p.id === 'assets' && fixture.assets)
+        expect(await win.locator(ASSET_TILES).count(), 'Assets, shown, shows none of the library’s images');
       if (p.id === 'seo') {
         const rows = await win.locator('.seo-view [data-seo-row^="page:"]').count();
         expect(rows === fixture.pages, `the SEO view, shown, lists ${rows} pages, not the project’s ${fixture.pages}`);
-        expect(await win.locator(`.seo-view [data-seo-row="page:${fixture.homePageId}"]`).count(), 'the SEO view, shown, does not list the home page');
+        expect(
+          await win.locator(`.seo-view [data-seo-row="page:${fixture.homePageId}"]`).count(),
+          'the SEO view, shown, does not list the home page'
+        );
       }
       expect(await view.isVisible(), `the ${p.id} panel, shown, is not on screen`);
       // Tagged, so the same content is looked for when it is shown again.
-      await win.locator(firstShowHolder(p.id)).first().evaluate((el, id) => void ((el as unknown as { __perfKept?: string }).__perfKept = id), p.id);
+      await win
+        .locator(firstShowHolder(p.id))
+        .first()
+        .evaluate((el, id) => void ((el as unknown as { __perfKept?: string }).__perfKept = id), p.id);
       if (p.id === 'insert') await win.locator(FIRST_SHOW_SEARCH_FIELD).first().fill(FIRST_SHOW_SEARCH);
       if (p.id === 'posts') {
-        postsScroll = await win.locator(POSTS_BODY).first().evaluate((el, y) => {
-          const e = el as unknown as { scrollTop: number };
-          e.scrollTop = y;
-          return e.scrollTop;
-        }, FIRST_SHOW_SCROLL);
+        postsScroll = await win
+          .locator(POSTS_BODY)
+          .first()
+          .evaluate((el, y) => {
+            const e = el as unknown as { scrollTop: number };
+            e.scrollTop = y;
+            return e.scrollTop;
+          }, FIRST_SHOW_SCROLL);
         // A list long enough to scroll (every fixture with posts) is left part of the way down.
         if (fixture.entries >= 50) expect(postsScroll > 0, 'the Posts list did not scroll');
       }
@@ -1755,29 +2275,51 @@ export const firstShow: Scenario = {
       await sleep(WORKSPACE_SAVE_WAIT_MS);
     }
     await ctx.mark('scenario.end', { scenario: 'firstShow' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('firstShow', 'renderer')) && !!t.first('scenario.end', forScenario('firstShow', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('firstShow', 'renderer')) && !!t.first('scenario.end', forScenario('firstShow', 'main'))
+    );
     // Untimed: each panel shown again is the content it had, with Insert's search and the Posts list's scroll kept.
     for (const p of FIRST_SHOW) {
       // A right rail button whose view already shows is left alone: pressing it would hide the view (#2965).
-      if (!(p.trigger.startsWith('.rail-right') && (await win.locator(p.trigger).first().getAttribute('aria-pressed')) === 'true')) await win.locator(p.trigger).first().click();
+      if (!(p.trigger.startsWith('.rail-right') && (await win.locator(p.trigger).first().getAttribute('aria-pressed')) === 'true'))
+        await win.locator(p.trigger).first().click();
       // Chosen (its rail button pressed), and its content in the page.
       await win.locator(`${p.trigger}[aria-pressed="true"]`).first().waitFor({ timeout: 15_000 });
       await win.locator(firstShowHolder(p.id)).first().waitFor({ state: 'attached', timeout: 15_000 });
-      const kept = await win.locator(firstShowHolder(p.id)).first().evaluate((el) => (el as unknown as { __perfKept?: string }).__perfKept ?? null);
-      expect(kept === p.id, `the ${p.id} panel, shown again, is ${kept ? `the ${kept} panel’s content` : 'new content'}, not what it showed before`);
+      const kept = await win
+        .locator(firstShowHolder(p.id))
+        .first()
+        .evaluate((el) => (el as unknown as { __perfKept?: string }).__perfKept ?? null);
+      expect(
+        kept === p.id,
+        `the ${p.id} panel, shown again, is ${kept ? `the ${kept} panel’s content` : 'new content'}, not what it showed before`
+      );
       if (p.id === 'insert') {
         const q = await win.locator(FIRST_SHOW_SEARCH_FIELD).first().inputValue();
         expect(q === FIRST_SHOW_SEARCH, `Insert, shown again, searches for “${q}”, not “${FIRST_SHOW_SEARCH}”`);
       }
       if (p.id === 'posts') {
-        const top = await win.locator(POSTS_BODY).first().evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
-        expect(Math.abs(top - postsScroll) <= 1, `the Posts list, shown again, is scrolled to ${top} px, not the ${postsScroll} px it was left at`);
+        const top = await win
+          .locator(POSTS_BODY)
+          .first()
+          .evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop);
+        expect(
+          Math.abs(top - postsScroll) <= 1,
+          `the Posts list, shown again, is scrolled to ${top} px, not the ${postsScroll} px it was left at`
+        );
       }
     }
   },
   measure(trace) {
     const m = new Collector();
-    const at = (id: string, edge: 'start' | 'end') => m.need(`firstShow.panel ${id} ${edge}`, trace.first('firstShow.panel', (r) => r.proc === 'renderer' && r.attrs?.scenario === 'firstShow' && r.attrs?.panel === id && r.attrs?.edge === edge));
+    const at = (id: string, edge: 'start' | 'end') =>
+      m.need(
+        `firstShow.panel ${id} ${edge}`,
+        trace.first(
+          'firstShow.panel',
+          (r) => r.proc === 'renderer' && r.attrs?.scenario === 'firstShow' && r.attrs?.panel === id && r.attrs?.edge === edge
+        )
+      );
     let total = 0;
     for (const p of FIRST_SHOW) {
       const start = at(p.id, 'start');
@@ -1857,17 +2399,28 @@ export function layersPage(size: number): LayersPage {
     add(id(s, 'o'), null, 'container');
     add(id(s, 'i'), id(s, 'o'), 'container');
     add(id(s, 'h'), id(s, 'i'), 'heading', `Section ${s + 1}: what we make for the people we work with`);
-    add(id(s, 'p'), id(s, 'i'), 'paragraph', `Every project in section ${s + 1} starts with a conversation about what you need, and ends with something you can use every day.`);
+    add(
+      id(s, 'p'),
+      id(s, 'i'),
+      'paragraph',
+      `Every project in section ${s + 1} starts with a conversation about what you need, and ends with something you can use every day.`
+    );
     add(id(s, 'r'), id(s, 'i'), 'row');
     for (let c = 1; c <= LAYERS_CARDS; c++) {
       add(id(s, `c${c}`), id(s, 'r'), 'stack');
       add(id(s, `c${c}h`), id(s, `c${c}`), 'heading', `Card ${c} of section ${s + 1}`);
-      add(id(s, `c${c}p`), id(s, `c${c}`), 'paragraph', `A short description of what card ${c} offers, long enough to be cut short in Layers.`);
+      add(
+        id(s, `c${c}p`),
+        id(s, `c${c}`),
+        'paragraph',
+        `A short description of what card ${c} offers, long enough to be cut short in Layers.`
+      );
       add(id(s, `c${c}s`), id(s, `c${c}`), 'stack');
       add(id(s, `c${c}b`), id(s, `c${c}s`), 'button', `Read more about card ${c}`);
     }
   }
-  const hide = (nodeId: string, scope: string) => operations.push({ type: 'node.setStyle', owner, nodeId, scope, property: 'hidden', value: true });
+  const hide = (nodeId: string, scope: string) =>
+    operations.push({ type: 'node.setStyle', owner, nodeId, scope, property: 'hidden', value: true });
   hide(id(1, 'i'), 'base');
   hide(id(3, 'c1'), 'phone');
   const at = (f: number) => Math.min(sections - 1, Math.round(f * sections));
@@ -1879,7 +2432,15 @@ export function layersPage(size: number): LayersPage {
     parents,
     order,
     hidden: order.slice(from, from + LAYERS_SECTION - 1),
-    clicks: [id(at(0.15), 'c2b'), id(at(0.9), 'o'), id(at(0.35), 'c3p'), id(at(0.7), 'r'), id(at(0.5), 'c4'), id(at(0.25), 'i'), id(at(0.6), 'o')],
+    clicks: [
+      id(at(0.15), 'c2b'),
+      id(at(0.9), 'o'),
+      id(at(0.35), 'c3p'),
+      id(at(0.7), 'r'),
+      id(at(0.5), 'c4'),
+      id(at(0.25), 'i'),
+      id(at(0.6), 'o')
+    ],
     hides: id(at(0.45), 'o'),
     operations
   };
@@ -1978,12 +2539,21 @@ const listed = (ids: string[]) => (ids.length > 4 ? `${ids.slice(0, 4).join(', '
  * holding it, and exactly `hidden` dimmed as hidden in this preview, the ones a layer above hides saying so.
  */
 function checkLayersRows(page: LayersPage, got: LayersRows, selected: string, hidden: string[], what: string) {
-  expect(got.rows.length === page.size && got.rows.every((n, i) => n === page.order[i]), `${what}: Layers lists ${got.rows.length} rows of the ${page.title} page, not its ${page.size} layers in order`);
+  expect(
+    got.rows.length === page.size && got.rows.every((n, i) => n === page.order[i]),
+    `${what}: Layers lists ${got.rows.length} rows of the ${page.title} page, not its ${page.size} layers in order`
+  );
   expect(got.closed === 0, `${what}: ${got.closed} branches of Layers are closed`);
-  expect(got.selected.length === 1 && got.selected[0] === selected, `${what}: Layers shows ${listed(got.selected)} selected, not ${selected}`);
+  expect(
+    got.selected.length === 1 && got.selected[0] === selected,
+    `${what}: Layers shows ${listed(got.selected)} selected, not ${selected}`
+  );
   const up = layersAncestors(page, selected);
   expect(sameIds(got.within, up), `${what}: Layers marks ${listed(got.within)} as holding the selection, not its containers ${listed(up)}`);
-  expect(sameIds(got.hidden, hidden), `${what}: Layers shows ${got.hidden.length} rows hidden in this preview (${listed(got.hidden)}), not ${hidden.length}`);
+  expect(
+    sameIds(got.hidden, hidden),
+    `${what}: Layers shows ${got.hidden.length} rows hidden in this preview (${listed(got.hidden)}), not ${hidden.length}`
+  );
   const below = hidden.filter((n) => layersAncestors(page, n).some((a) => hidden.includes(a)));
   expect(sameIds(got.hiddenBy, below), `${what}: ${got.hiddenBy.length} rows say a layer above hides them, not ${below.length}`);
 }
@@ -1992,14 +2562,23 @@ function checkLayersRows(page: LayersPage, got: LayersRows, selected: string, hi
 const atLayersSample =
   (size: number, kind: LayersKind, i: number, edge: 'start' | 'end', attempt?: number) =>
   (r: PerfRecord): boolean =>
-    r.proc === 'renderer' && r.attrs?.scenario === 'layers' && r.attrs?.size === size && r.attrs?.kind === kind && r.attrs?.i === i && r.attrs?.edge === edge && (attempt === undefined || r.attrs?.attempt === attempt);
+    r.proc === 'renderer' &&
+    r.attrs?.scenario === 'layers' &&
+    r.attrs?.size === size &&
+    r.attrs?.kind === kind &&
+    r.attrs?.i === i &&
+    r.attrs?.edge === edge &&
+    (attempt === undefined || r.attrs?.attempt === attempt);
 
 /** A sample's window in its last attempt, the one measured. */
 export function layersWindow(t: Trace, size: number, kind: LayersKind, i: number): { start?: PerfRecord; end?: PerfRecord } {
   const starts = t.all('layers.sample', atLayersSample(size, kind, i, 'start'));
   if (!starts.length) return {};
   const attempt = Math.max(...starts.map((r) => (typeof r.attrs?.attempt === 'number' ? r.attrs.attempt : 0)));
-  return { start: starts.find((r) => r.attrs?.attempt === attempt), end: t.first('layers.sample', atLayersSample(size, kind, i, 'end', attempt)) };
+  return {
+    start: starts.find((r) => r.attrs?.attempt === attempt),
+    end: t.first('layers.sample', atLayersSample(size, kind, i, 'end', attempt))
+  };
 }
 
 /**
@@ -2066,7 +2645,8 @@ async function openEveryBranch(win: Page) {
 export const layers: Scenario = {
   name: 'layers',
   after: 'open',
-  description: 'On pages of 300 and 1,000 layers with every branch open in Layers, click rows, step through them with the arrow keys, and hide a section from its row’s eye and show it again.',
+  description:
+    'On pages of 300 and 1,000 layers with every branch open in Layers, click rows, step through them with the arrow keys, and hide a section from its row’s eye and show it again.',
   deadlineMs: 10 * 60_000,
   async run(ctx) {
     const { win } = ctx;
@@ -2075,7 +2655,10 @@ export const layers: Scenario = {
     // Not timed: the pages, each made in one change, and the input watch.
     const pages = LAYERS_SIZES.map(layersPage);
     for (const page of pages) {
-      const r = await win.evaluate(async (a) => (globalThis as unknown as EditorPage).builder.project.apply({ operations: a.operations as never, label: a.label }), { operations: page.operations, label: `Make ${page.title}` });
+      const r = await win.evaluate(
+        async (a) => (globalThis as unknown as EditorPage).builder.project.apply({ operations: a.operations as never, label: a.label }),
+        { operations: page.operations, label: `Make ${page.title}` }
+      );
       expect(r.ok, `making the ${page.title} page failed: ${r.error?.message ?? 'no reason given'}`);
       await ctx.waitTrace((t) => !!t.first('renderer.commit', atRevision(r.revision)), 30_000);
     }
@@ -2110,7 +2693,13 @@ export const layers: Scenario = {
        * LAYERS_SETTLE_MS more. A window the project's being read from disk, or another project snapshot, lands in (an
        * edit's own is its one) is done again from where it started, `undo` putting that back first.
        */
-      const sample = async (kind: LayersKind, i: number, act: () => Promise<void>, done: (t: Trace, from: number) => boolean, undo: () => Promise<void>) => {
+      const sample = async (
+        kind: LayersKind,
+        i: number,
+        act: () => Promise<void>,
+        done: (t: Trace, from: number) => boolean,
+        undo: () => Promise<void>
+      ) => {
         for (let attempt = 1; ; attempt++) {
           const at = { scenario: 'layers', size: page.size, kind, i, attempt };
           await ctx.mark('layers.sample', { ...at, edge: 'start', rows: shown.all });
@@ -2127,17 +2716,25 @@ export const layers: Scenario = {
           expect(s && e, `the ${page.title} ${kind} ${i + 1} window was never marked`);
           const snapshots = t.all('renderer.snapshotReceived', inProc('renderer'), s.t, e.t).length;
           if (!t.first('session.reloadFromDisk', inProc('main'), s.t, e.t) && snapshots === (kind === 'edit' ? 1 : 0)) return;
-          if (attempt >= LAYERS_TRIES) throw new Error(`the project was read from disk during the ${page.title} ${kind} ${i + 1} ${LAYERS_TRIES} times (its files kept changing on disk)`);
+          if (attempt >= LAYERS_TRIES)
+            throw new Error(
+              `the project was read from disk during the ${page.title} ${kind} ${i + 1} ${LAYERS_TRIES} times (its files kept changing on disk)`
+            );
           await undo();
           await sleep(QUIET_MS);
         }
       };
       const selectionShown = (kind: LayersKind) => (t: Trace, from: number) => {
         const input = t.first('layers.input', (r) => r.proc === 'renderer' && r.attrs?.kind === kind, from);
-        return !!input && !!t.first('renderer.selectionCommit', (r) => r.proc === 'renderer' && r.attrs?.selected === true, input.t) && !!t.first('layers.painted', (r) => r.proc === 'renderer' && r.attrs?.kind === kind, input.t);
+        return (
+          !!input &&
+          !!t.first('renderer.selectionCommit', (r) => r.proc === 'renderer' && r.attrs?.selected === true, input.t) &&
+          !!t.first('layers.painted', (r) => r.proc === 'renderer' && r.attrs?.kind === kind, input.t)
+        );
       };
       /** Put a row in Layers' view: it may not be drawn (only the rows near the view are, #3889). */
-      const showRow = async (nodeId: string) => expect((await win.evaluate(LAYERS_SHOW_ROW(nodeId))) === true, `Layers has no row for ${nodeId}`);
+      const showRow = async (nodeId: string) =>
+        expect((await win.evaluate(LAYERS_SHOW_ROW(nodeId))) === true, `Layers has no row for ${nodeId}`);
       /** Select a row by a click, untimed, as the way back for a sample done again. */
       const clickRow = async (nodeId: string) => {
         await showRow(nodeId);
@@ -2224,15 +2821,24 @@ export const layers: Scenario = {
           }
         );
         const after = await editor();
-        expect(after && after.revision > revision, `the ${page.title} eye left the project at revision ${after?.revision}, not past ${revision}`);
-        const styles = (after.state.pages[page.pageId]?.nodes[page.hides] as { styles?: { base?: { hidden?: unknown } } } | undefined)?.styles;
-        expect((styles?.base?.hidden === true) === hiding, `the project ${hiding ? 'does not hide' : 'still hides'} the ${page.title} section the eye ${hiding ? 'hid' : 'showed'}`);
+        expect(
+          after && after.revision > revision,
+          `the ${page.title} eye left the project at revision ${after?.revision}, not past ${revision}`
+        );
+        const styles = (after.state.pages[page.pageId]?.nodes[page.hides] as { styles?: { base?: { hidden?: unknown } } } | undefined)
+          ?.styles;
+        expect(
+          (styles?.base?.hidden === true) === hiding,
+          `the project ${hiding ? 'does not hide' : 'still hides'} the ${page.title} section the eye ${hiding ? 'hid' : 'showed'}`
+        );
         hidden = hiding ? [...page.hidden, ...section] : page.hidden;
         checkLayersRows(page, await layersRows(win, page.pageId), selected, hidden, `${page.title} ${hiding ? 'hide' : 'show'}`);
       }
     }
     await ctx.mark('scenario.end', { scenario: 'layers' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('layers', 'renderer')) && !!t.first('scenario.end', forScenario('layers', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('layers', 'renderer')) && !!t.first('scenario.end', forScenario('layers', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -2244,7 +2850,17 @@ export const layers: Scenario = {
       const p = `layers.at${size}`;
       let rows: unknown;
       for (const kind of LAYERS_KINDS) {
-        const got: Record<string, number[]> = { commitMs: [], paintMs: [], layersMs: [], rowRenders: [], renders: [], layersRenders: [], commits: [], findParent: [], subtreeIds: [] };
+        const got: Record<string, number[]> = {
+          commitMs: [],
+          paintMs: [],
+          layersMs: [],
+          rowRenders: [],
+          renders: [],
+          layersRenders: [],
+          commits: [],
+          findParent: [],
+          subtreeIds: []
+        };
         for (let i = 0; i < LAYERS_SAMPLES[kind]; i++) {
           const what = `${p} ${kind} ${i + 1}`;
           const w = layersWindow(trace, size, kind, i);
@@ -2256,13 +2872,27 @@ export const layers: Scenario = {
             // From the editor receiving the edited project to the commit that shows it.
             const req = m.need(`edit.requested (${what})`, trace.first('edit.requested', inProc('renderer'), s.t, e.t));
             const target = typeof req?.attrs?.revision === 'number' ? req.attrs.revision + 1 : NaN;
-            const received = m.need(`renderer.snapshotReceived (${what})`, trace.first('renderer.snapshotReceived', (r) => r.proc === 'renderer' && r.attrs?.revision === target, req?.t ?? Infinity, e.t));
-            const committed = m.need(`renderer.commit (${what})`, trace.first('renderer.commit', (r) => r.proc === 'renderer' && r.attrs?.revision === target, received?.t ?? Infinity, e.t));
+            const received = m.need(
+              `renderer.snapshotReceived (${what})`,
+              trace.first(
+                'renderer.snapshotReceived',
+                (r) => r.proc === 'renderer' && r.attrs?.revision === target,
+                req?.t ?? Infinity,
+                e.t
+              )
+            );
+            const committed = m.need(
+              `renderer.commit (${what})`,
+              trace.first('renderer.commit', (r) => r.proc === 'renderer' && r.attrs?.revision === target, received?.t ?? Infinity, e.t)
+            );
             if (received && committed) got.commitMs.push(committed.t - received.t);
           } else {
             // From the click or key, as the event happened, to the commit that shows the selection and the frame after it.
             const input = m.need(`layers.input (${what})`, trace.first('layers.input', byKind(kind), s.t, e.t));
-            const shown = m.need(`renderer.selectionCommit (${what})`, trace.first('renderer.selectionCommit', (r) => r.proc === 'renderer' && r.attrs?.selected === true, input?.t ?? Infinity, e.t));
+            const shown = m.need(
+              `renderer.selectionCommit (${what})`,
+              trace.first('renderer.selectionCommit', (r) => r.proc === 'renderer' && r.attrs?.selected === true, input?.t ?? Infinity, e.t)
+            );
             const painted = m.need(`layers.painted (${what})`, trace.first('layers.painted', byKind(kind), input?.t ?? Infinity, e.t));
             if (input && shown) got.commitMs.push(shown.t - input.t);
             if (input && painted) got.paintMs.push(painted.t - input.t);
@@ -2284,7 +2914,8 @@ export const layers: Scenario = {
         m.ms(`${k}.commitMs`, median(got.commitMs));
         if (kind !== 'edit') m.ms(`${k}.paintMs`, median(got.paintMs));
         m.ms(`${k}.layersMs`, median(got.layersMs));
-        for (const name of ['rowRenders', 'layersRenders', 'renders', 'commits', 'findParent', 'subtreeIds']) if (got[name].length) m.count(`${k}.${name}`, median(got[name]));
+        for (const name of ['rowRenders', 'layersRenders', 'renders', 'commits', 'findParent', 'subtreeIds'])
+          if (got[name].length) m.count(`${k}.${name}`, median(got[name]));
       }
       if (typeof rows === 'number') m.count(`${p}.rows`, rows);
     }
@@ -2328,7 +2959,12 @@ export function chatReply(key: string): string {
     '',
     'Most of your pages already open with a strong image, but a few start with text alone. A hero image sets the tone before anyone reads a word, so these are worth fixing first:',
     '',
-    ...pages.slice(0, 5).map((p, i) => `${i + 1}. **${p}**: the opening section has a heading and a short paragraph, but no image. A photo of ${['your team at work', 'the studio itself', 'a finished project', 'a happy client', 'the people behind the work'][i]} would suit it, cropped wide so the heading stays readable.`),
+    ...pages
+      .slice(0, 5)
+      .map(
+        (p, i) =>
+          `${i + 1}. **${p}**: the opening section has a heading and a short paragraph, but no image. A photo of ${['your team at work', 'the studio itself', 'a finished project', 'a happy client', 'the people behind the work'][i]} would suit it, cropped wide so the heading stays readable.`
+      ),
     '',
     'Here is how the pages compare today:',
     '',
@@ -2357,7 +2993,16 @@ export function chatSeed(c: (typeof CHAT_CASES)[number], fixture: FixtureFacts):
   for (let turn = 0; messages.length < c.earlier; turn++) {
     const ask = turn % 2 === 0;
     const runId = `run_seed${turn}`;
-    messages.push({ id: `m_${c.key}u${turn}`, role: 'user', text: ask ? `Question ${turn + 1}: what does the ${['header', 'footer', 'hero', 'pricing table'][turn % 4]} say on the home page, and is it clear enough for a new visitor?` : `Edit ${turn + 1}: make the ${['header', 'footer', 'hero', 'pricing table'][turn % 4]} heading shorter and friendlier.`, time: at(turn * 2), context: { ...context, ...(ask ? { mode: 'ask' as const } : { scope: 'page' as const }) }, runId });
+    messages.push({
+      id: `m_${c.key}u${turn}`,
+      role: 'user',
+      text: ask
+        ? `Question ${turn + 1}: what does the ${['header', 'footer', 'hero', 'pricing table'][turn % 4]} say on the home page, and is it clear enough for a new visitor?`
+        : `Edit ${turn + 1}: make the ${['header', 'footer', 'hero', 'pricing table'][turn % 4]} heading shorter and friendlier.`,
+      time: at(turn * 2),
+      context: { ...context, ...(ask ? { mode: 'ask' as const } : { scope: 'page' as const }) },
+      runId
+    });
     const summary = ask
       ? `The ${['header', 'footer', 'hero', 'pricing table'][turn % 4]} reads well. It says **what you do** in one line and names the city, which helps local visitors.\n\nTwo small things could help:\n\n- The second sentence repeats the first. Cutting it keeps the focus on the heading.\n- The button says "Learn more". "See our work" tells people where it goes.\n\nNothing on your site was changed.`
       : `Shortened the heading to "Good design, made simple" and kept its style. The rest of the section is as it was.`;
@@ -2370,9 +3015,22 @@ export function chatSeed(c: (typeof CHAT_CASES)[number], fixture: FixtureFacts):
       model: { provider: 'local', id: 'test-model', label: 'test-model' },
       activities: [
         { id: `a_${turn}_1`, label: 'Read the Home page', status: 'done', tool: 'read_page' },
-        { id: `a_${turn}_2`, label: ask ? 'Looked at the section' : 'Changed the heading', status: 'done', tool: ask ? 'read_page' : 'update_selected_props' }
+        {
+          id: `a_${turn}_2`,
+          label: ask ? 'Looked at the section' : 'Changed the heading',
+          status: 'done',
+          tool: ask ? 'read_page' : 'update_selected_props'
+        }
       ],
-      result: { status: ask ? 'no-changes' : 'completed', summary, changes: ask ? [] : [{ label: 'Home → Split hero: Heading', pageId: fixture.homePageId, nodeId: fixture.heroId }], validation: [], checks: [], canUndo: false, ...(ask ? { ask: true } : {}) }
+      result: {
+        status: ask ? 'no-changes' : 'completed',
+        summary,
+        changes: ask ? [] : [{ label: 'Home → Split hero: Heading', pageId: fixture.homePageId, nodeId: fixture.heroId }],
+        validation: [],
+        checks: [],
+        canUndo: false,
+        ...(ask ? { ask: true } : {})
+      }
     } as ChatMessage);
   }
   return { id: c.id, title: c.title, named: true, createdAt: at(0), messages: messages.slice(0, c.earlier) };
@@ -2392,7 +3050,9 @@ const CHAT_WORK = [
   ['taskMs', 'TaskDuration', 'TaskMs', 'ms']
 ] as const;
 
-async function pageWork(send: (method: 'Performance.getMetrics') => Promise<{ metrics: Array<{ name: string; value: number }> }>): Promise<PerfAttrs> {
+async function pageWork(
+  send: (method: 'Performance.getMetrics') => Promise<{ metrics: Array<{ name: string; value: number }> }>
+): Promise<PerfAttrs> {
   const { metrics } = await send('Performance.getMetrics');
   const of = new Map(metrics.map((x) => [x.name, x.value]));
   const attrs: PerfAttrs = {};
@@ -2430,7 +3090,17 @@ export const chat: Scenario = {
     try {
       // The scripted model, in native tool mode so its text streams as it comes; untimed, as are the seeded
       // conversations (stored where the app keeps them, a folder it does not watch) and the reload that takes the setting.
-      await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 } } } as never), server.baseURL);
+      await win.evaluate(
+        (url) =>
+          (globalThis as unknown as EditorPage).builder.app.setSettings({
+            ai: {
+              provider: 'local',
+              models: { local: 'test-model' },
+              local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 }
+            }
+          } as never),
+        server.baseURL
+      );
       const chatDir = join(ctx.projectDir, '.siteorigin', 'sessions', 'chat');
       mkdirSync(chatDir, { recursive: true });
       for (const c of CHAT_CASES) writeFileSync(join(chatDir, `${c.id}.json`), JSON.stringify(chatSeed(c, fixture)));
@@ -2447,14 +3117,25 @@ export const chat: Scenario = {
       for (const c of CHAT_CASES) {
         // Open the conversation from Earlier conversations, as a person does, and ask rather than edit.
         await win.getByRole('button', { name: 'Earlier conversations', exact: true }).click();
-        await win.getByRole('menuitemradio', { name: new RegExp(`^${c.title}`) }).or(win.getByRole('menuitem', { name: new RegExp(`^${c.title}`) })).first().click();
-        await win.waitForFunction((n) => [...(globalThis as unknown as DomPage).document.querySelectorAll('.chat-log [data-message-id]')].length === n, c.earlier, { timeout: 30_000 });
+        await win
+          .getByRole('menuitemradio', { name: new RegExp(`^${c.title}`) })
+          .or(win.getByRole('menuitem', { name: new RegExp(`^${c.title}`) }))
+          .first()
+          .click();
+        await win.waitForFunction(
+          (n) => [...(globalThis as unknown as DomPage).document.querySelectorAll('.chat-log [data-message-id]')].length === n,
+          c.earlier,
+          { timeout: 30_000 }
+        );
         const mode = win.getByRole('button', { name: /^What your next message does: Edit/ });
         if (await mode.count()) {
           await mode.first().click();
           await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
         }
-        expect((await composer(win).getAttribute('placeholder')) === 'What would you like to know?', 'the composer is not asking a question');
+        expect(
+          (await composer(win).getAttribute('placeholder')) === 'What would you like to know?',
+          'the composer is not asking a question'
+        );
         await composer(win).click();
         // Opening a conversation and choosing the mode save the workspace 300 ms later: that lands before typing starts.
         await sleep(WORKSPACE_SAVE_WAIT_MS);
@@ -2490,7 +3171,10 @@ export const chat: Scenario = {
         await win.waitForFunction(
           ({ last }) => {
             const doc = (globalThis as unknown as DomPage).document;
-            return !doc.querySelector('.run-strip') && ([...doc.querySelectorAll('.chat-log .msg-ai')].at(-1)?.querySelector('.reply-text')?.textContent ?? '').includes(last);
+            return (
+              !doc.querySelector('.run-strip') &&
+              ([...doc.querySelectorAll('.chat-log .msg-ai')].at(-1)?.querySelector('.reply-text')?.textContent ?? '').includes(last)
+            );
           },
           { last },
           { timeout: 60_000 }
@@ -2509,18 +3193,33 @@ export const chat: Scenario = {
           }
         };
         const conv = await saved();
-        expect(conv?.messages.length === c.earlier + 2, `the conversation was saved with ${conv?.messages.length} messages, not ${c.earlier + 2}`);
-        expect(conv.id === c.id && conv.messages.slice(0, c.earlier).every((m, i) => m.id === `m_${c.key}${i % 2 ? 'a' : 'u'}${i >> 1}`), 'the conversation was saved without its earlier messages');
+        expect(
+          conv?.messages.length === c.earlier + 2,
+          `the conversation was saved with ${conv?.messages.length} messages, not ${c.earlier + 2}`
+        );
+        expect(
+          conv.id === c.id && conv.messages.slice(0, c.earlier).every((m, i) => m.id === `m_${c.key}${i % 2 ? 'a' : 'u'}${i >> 1}`),
+          'the conversation was saved without its earlier messages'
+        );
         const [asked, answered] = conv.messages.slice(-2);
         expect(asked.role === 'user' && asked.text === CHAT_TYPED, 'the saved request is not what was typed');
-        expect(answered.role === 'assistant' && answered.result?.summary.trim() === reply.trim() && answered.text.trim() === reply.trim(), 'the saved answer is not the reply that streamed');
-        const ids = await chatLog(win).locator('[data-message-id]').evaluateAll((els) => els.slice(-2).map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.messageId));
+        expect(
+          answered.role === 'assistant' && answered.result?.summary.trim() === reply.trim() && answered.text.trim() === reply.trim(),
+          'the saved answer is not the reply that streamed'
+        );
+        const ids = await chatLog(win)
+          .locator('[data-message-id]')
+          .evaluateAll((els) =>
+            els.slice(-2).map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.messageId)
+          );
         expect(ids[0] === asked.id && ids[1] === answered.id, 'the log does not show the request and answer that were saved');
         await sleep(ctx.settleMs);
         await ctx.mark('chat.streamEnd', { at: c.key, ...(await work()) });
       }
       await ctx.mark('scenario.end', { scenario: 'chat' });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('chat', 'renderer')) && !!t.first('scenario.end', forScenario('chat', 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario('chat', 'renderer')) && !!t.first('scenario.end', forScenario('chat', 'main'))
+      );
     } finally {
       await cdp?.detach().catch(() => undefined);
       await server.stop();
@@ -2529,7 +3228,11 @@ export const chat: Scenario = {
   measure(trace) {
     const m = new Collector();
     for (const c of CHAT_CASES) {
-      const mark = (name: string, proc: 'main' | 'renderer') => m.need(`${name} (${c.key}, ${proc})`, trace.first(name, (r) => r.proc === proc && r.attrs?.at === c.key));
+      const mark = (name: string, proc: 'main' | 'renderer') =>
+        m.need(
+          `${name} (${c.key}, ${proc})`,
+          trace.first(name, (r) => r.proc === proc && r.attrs?.at === c.key)
+        );
       const p = `chat.${c.key}`;
       // Typing: every keystroke's update, React's render and commit included; what rendered while it was typed.
       const typeStart = mark('chat.typeStart', 'renderer');
@@ -2554,7 +3257,8 @@ export const chat: Scenario = {
       const sent = mainStart && mainEnd ? counter(mainEnd, 'ipc.aiEvent.sends') - counter(mainStart, 'ipc.aiEvent.sends') : NaN;
       if (mainStart && mainEnd) {
         m.count(`${p}.events`, sent);
-        if (counter(mainEnd, 'ipc.aiEvent.unsized') !== counter(mainStart, 'ipc.aiEvent.unsized')) m.need(`${p}.eventBytes (an event whose size could not be told)`, undefined);
+        if (counter(mainEnd, 'ipc.aiEvent.unsized') !== counter(mainStart, 'ipc.aiEvent.unsized'))
+          m.need(`${p}.eventBytes (an event whose size could not be told)`, undefined);
         else m.count(`${p}.eventBytes`, counter(mainEnd, 'ipc.aiEvent.bytes') - counter(mainStart, 'ipc.aiEvent.bytes'), 'bytes');
         m.ms(`${p}.mainStallMax`, stallMax(trace, mainStart, mainEnd));
       }
@@ -2563,11 +3267,15 @@ export const chat: Scenario = {
       if (streamStart && streamEnd) {
         const events = trace.all('chat.aiEvent', inProc('renderer'), streamStart.t, streamEnd.t);
         // The editor handles every event main sent for the reply: fewer is a trace that lost some.
-        if (!events.length || (Number.isFinite(sent) && events.length !== sent)) m.need(`chat.aiEvent spans (${c.key}: ${events.length} of ${sent} sent)`, undefined);
+        if (!events.length || (Number.isFinite(sent) && events.length !== sent))
+          m.need(`chat.aiEvent spans (${c.key}: ${events.length} of ${sent} sent)`, undefined);
         else {
           m.count(`${p}.eventsHandled`, events.length);
           m.ms(`${p}.eventMs`, median(events.map((e) => e.ms ?? NaN)));
-          m.ms(`${p}.eventMsTotal`, events.reduce((n, e) => n + (e.ms ?? NaN), 0));
+          m.ms(
+            `${p}.eventMsTotal`,
+            events.reduce((n, e) => n + (e.ms ?? NaN), 0)
+          );
           // Until the editor had handled the reply's last event.
           m.ms(`${p}.replyMs`, events.at(-1)!.t - streamStart.t);
         }
@@ -2600,7 +3308,8 @@ export const AI_EDIT_CASES = [
 const AI_EDIT_TURNS = 2;
 
 /** The Svelte files the website has for `state`, by path: every one a build check looks at, whether it compiles it again or not. */
-const svelteFiles = (state: ProjectState) => new Map([...generateProject(state, { instrument: false })].filter(([p]) => p.endsWith('.svelte')));
+const svelteFiles = (state: ProjectState) =>
+  new Map([...generateProject(state, { instrument: false })].filter(([p]) => p.endsWith('.svelte')));
 
 /** The composer's scope chip, inside `win.waitForFunction`. */
 type ScopeChip = DomElement & { getAttribute(name: string): string | null };
@@ -2614,7 +3323,17 @@ export const aiEdit: Scenario = {
     const server = await new MockOpenAIServer().start();
     try {
       // The scripted model, answering as the driver's does (constrained JSON); untimed, with the reload that takes it.
-      await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: url, allowRemote: false, toolMode: 'constrained-json', contextWindow: 131_072 } } } as never), server.baseURL);
+      await win.evaluate(
+        (url) =>
+          (globalThis as unknown as EditorPage).builder.app.setSettings({
+            ai: {
+              provider: 'local',
+              models: { local: 'test-model' },
+              local: { baseURL: url, allowRemote: false, toolMode: 'constrained-json', contextWindow: 131_072 }
+            }
+          } as never),
+        server.baseURL
+      );
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
@@ -2650,7 +3369,10 @@ export const aiEdit: Scenario = {
         const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
         expect(before, 'no project is open');
         const asked = posts().length;
-        server.script(envelopeReply('update_selected_props', { props: { heading: c.heading } }, 'Changing the heading'), envelopeReply('finish', { message: c.done }));
+        server.script(
+          envelopeReply('update_selected_props', { props: { heading: c.heading } }, 'Changing the heading'),
+          envelopeReply('finish', { message: c.done })
+        );
         await composer(win).fill(`Make the hero heading say “${c.heading}”`);
         await ctx.mark('aiEdit.send', { at: c.key });
         await composer(win).press('Enter');
@@ -2658,7 +3380,9 @@ export const aiEdit: Scenario = {
         await win.waitForFunction(
           (done) => {
             const doc = (globalThis as unknown as DomPage).document;
-            return !doc.querySelector('.run-strip') && ([...doc.querySelectorAll('.chat-log .msg-ai')].at(-1)?.textContent ?? '').includes(done);
+            return (
+              !doc.querySelector('.run-strip') && ([...doc.querySelectorAll('.chat-log .msg-ai')].at(-1)?.textContent ?? '').includes(done)
+            );
           },
           c.done,
           { timeout: 120_000 }
@@ -2670,19 +3394,34 @@ export const aiEdit: Scenario = {
         // The run finished as a completed change whose checks, the build's among them, passed.
         const { active } = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.ai.conversations());
         const reply = active.messages.at(-1);
-        expect(reply?.role === 'assistant' && reply.result?.status === 'completed', `the request ended ${reply?.result?.status ?? 'without a result'}, not completed`);
+        expect(
+          reply?.role === 'assistant' && reply.result?.status === 'completed',
+          `the request ended ${reply?.result?.status ?? 'without a result'}, not completed`
+        );
         const checks = reply.result!.checks ?? [];
         expect(reply.result!.summary.includes(c.done), 'the reply is not the scripted model’s summary');
-        expect(checks.some((k) => k.status === 'pass' && /build/.test(k.text)), 'the result does not say the build was checked');
+        expect(
+          checks.some((k) => k.status === 'pass' && /build/.test(k.text)),
+          'the result does not say the build was checked'
+        );
         expect(!checks.some((k) => k.status !== 'pass' && /build/.test(k.text)), 'the result reports a build problem');
         // The change is in the project, on disk and in the preview.
         await preview(win).getByRole('heading', { name: c.heading, exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
         const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
-        expect(after && after.revision > before.revision, `the request left the project at revision ${after?.revision}, from ${before.revision}`);
-        expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === c.heading, 'the project does not hold the new heading on the home hero');
+        expect(
+          after && after.revision > before.revision,
+          `the request left the project at revision ${after?.revision}, from ${before.revision}`
+        );
+        expect(
+          findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === c.heading,
+          'the project does not hold the new heading on the home hero'
+        );
         const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
         const saved = existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null;
-        expect(findHeading(saved, fixture.heroId)?.heading === c.heading, 'the home page’s document on disk does not hold the new heading on the home hero');
+        expect(
+          findHeading(saved, fixture.heroId)?.heading === c.heading,
+          'the home page’s document on disk does not hold the new heading on the home hero'
+        );
         await sleep(ctx.settleMs);
         await ctx.mark('aiEdit.end', { at: c.key });
         // Every build check of the run looked at every Svelte file the website has, before the change and after it,
@@ -2699,12 +3438,21 @@ export const aiEdit: Scenario = {
         const from = t.first('aiEdit.send', atKey)?.t ?? Infinity;
         const builds = t.all('ai.compile', inProc('main'), from, t.first('aiEdit.end', atKey)?.t);
         expect(builds.length >= 2, `the request checked the build ${builds.length} times, not before and after its change`);
-        for (const b of builds) expect(delta(b, 'compile.files') === files, `a build check looked at ${delta(b, 'compile.files')} of the website's ${files} Svelte files`);
+        for (const b of builds)
+          expect(
+            delta(b, 'compile.files') === files,
+            `a build check looked at ${delta(b, 'compile.files')} of the website's ${files} Svelte files`
+          );
         const compiledAfter = builds.slice(1).reduce((n, b) => n + delta(b, 'compile.svelte'), 0);
-        expect(compiledAfter >= 2 * changed, `the checks after the change compiled ${compiledAfter} times, fewer than both builds of the ${changed} Svelte files it changed`);
+        expect(
+          compiledAfter >= 2 * changed,
+          `the checks after the change compiled ${compiledAfter} times, fewer than both builds of the ${changed} Svelte files it changed`
+        );
       }
       await ctx.mark('scenario.end', { scenario: 'aiEdit' });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('aiEdit', 'renderer')) && !!t.first('scenario.end', forScenario('aiEdit', 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario('aiEdit', 'renderer')) && !!t.first('scenario.end', forScenario('aiEdit', 'main'))
+      );
     } finally {
       await server.stop();
     }
@@ -2713,8 +3461,14 @@ export const aiEdit: Scenario = {
     const m = new Collector();
     for (const c of AI_EDIT_CASES) {
       const p = `aiEdit.${c.key}`;
-      const begin = m.need(`aiEdit.send (${c.key}, main)`, trace.first('aiEdit.send', (r) => r.proc === 'main' && r.attrs?.at === c.key));
-      const end = m.need(`aiEdit.end (${c.key}, main)`, trace.first('aiEdit.end', (r) => r.proc === 'main' && r.attrs?.at === c.key));
+      const begin = m.need(
+        `aiEdit.send (${c.key}, main)`,
+        trace.first('aiEdit.send', (r) => r.proc === 'main' && r.attrs?.at === c.key)
+      );
+      const end = m.need(
+        `aiEdit.end (${c.key}, main)`,
+        trace.first('aiEdit.end', (r) => r.proc === 'main' && r.attrs?.at === c.key)
+      );
       if (!begin || !end) continue;
       const within = (name: string, from: number) => m.need(`${name} (${c.key})`, trace.first(name, inProc('main'), from, end.t));
       const sent = within('ai.send', begin.t);
@@ -2725,7 +3479,10 @@ export const aiEdit: Scenario = {
       if (!runEnd || !model || !adapter) continue;
       // The compile before the first model turn is the run's starting build; those after it, its checks.
       const compiles = trace.all('ai.compile', inProc('main'), sent.t, runEnd.t);
-      const startCompile = m.need(`ai.compile before the first model turn (${c.key})`, compiles.find((r) => r.t <= model.t));
+      const startCompile = m.need(
+        `ai.compile before the first model turn (${c.key})`,
+        compiles.find((r) => r.t <= model.t)
+      );
       const checks = compiles.filter((r) => r.t > model.t);
       if (!checks.length) m.need(`ai.compile after the first model turn (${c.key})`, undefined);
       // Send to the first model turn, in its phases: the adapter prepared, the run set up (the project taken), the
@@ -2739,8 +3496,14 @@ export const aiEdit: Scenario = {
         m.count(`${p}.startFiles`, delta(startCompile, 'compile.files'));
         m.count(`${p}.startCompiled`, delta(startCompile, 'compile.svelte'));
       }
-      m.ms(`${p}.checkCompile`, checks.reduce((n, r) => n + (r.ms ?? NaN), 0));
-      m.count(`${p}.checkCompiled`, checks.reduce((n, r) => n + delta(r, 'compile.svelte'), 0));
+      m.ms(
+        `${p}.checkCompile`,
+        checks.reduce((n, r) => n + (r.ms ?? NaN), 0)
+      );
+      m.count(
+        `${p}.checkCompiled`,
+        checks.reduce((n, r) => n + delta(r, 'compile.svelte'), 0)
+      );
       m.count(`${p}.compiles`, compiles.length);
       m.count(`${p}.modelTurns`, trace.all('ai.modelRequest', inProc('main'), sent.t, runEnd.t).length);
       m.since(`${p}.runMs`, sent, runEnd);
@@ -2763,7 +3526,13 @@ function filesUnder(dir: string, base = ''): string[] {
 }
 
 /** Text as an HTML page shows it, for the few character references Svelte writes. */
-const htmlText = (html: string) => html.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const htmlText = (html: string) =>
+  html
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 
 /** Markup and code only the editor's preview carries (controller.ts's own checks look for the same). */
 const EDITOR_ONLY = /data-so-(ctx|node|part)|siteorigin-bridge/;
@@ -2775,7 +3544,10 @@ const startOf = (r: PerfRecord | undefined) => (r && typeof r.ms === 'number' ? 
 const exportsFolder = (ctx: ScenarioContext) => join(dirname(ctx.projectDir), 'exports');
 
 /** The Export dialog open on Website files, the card ready and the folder chooser answered with `parent`. */
-async function websiteExportReady(ctx: ScenarioContext, parent: string): Promise<{ modal: Locator; card: Locator; before: NonNullable<Snapshot>; earlier: Set<string> }> {
+async function websiteExportReady(
+  ctx: ScenarioContext,
+  parent: string
+): Promise<{ modal: Locator; card: Locator; before: NonNullable<Snapshot>; earlier: Set<string> }> {
   const { win, app } = ctx;
   const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
   expect(before, 'no project is open');
@@ -2785,7 +3557,7 @@ async function websiteExportReady(ctx: ScenarioContext, parent: string): Promise
   await modal.getByRole('tab', { name: 'Export files' }).click();
   const card = modal.getByRole('button', { name: /Website files, ready to upload/ });
   await card.waitFor({ timeout: 30_000 });
-  for (let end = Date.now() + 30_000; (await card.getAttribute('aria-disabled')) === 'true'; ) {
+  for (let end = Date.now() + 30_000; (await card.getAttribute('aria-disabled')) === 'true';) {
     expect(Date.now() < end, 'the Website files card never became available');
     await sleep(100);
   }
@@ -2807,11 +3579,25 @@ async function websiteExportResult(modal: Locator): Promise<Locator> {
  * website folder in `parent`, made from the revision it started on, and the folder holds a page for every page and
  * entry, the home hero's `heading`, and nothing of the editor's. Returns the folder's files and bytes.
  */
-async function checkWebsiteExport(ctx: ScenarioContext, result: Locator, before: NonNullable<Snapshot>, earlier: Set<string>, parent: string, heading = ctx.fixture.heading): Promise<{ files: number; bytes: number }> {
+async function checkWebsiteExport(
+  ctx: ScenarioContext,
+  result: Locator,
+  before: NonNullable<Snapshot>,
+  earlier: Set<string>,
+  parent: string,
+  heading = ctx.fixture.heading
+): Promise<{ files: number; bytes: number }> {
   const { win, fixture } = ctx;
   const said = (await result.innerText()).trim();
-  expect((await result.getAttribute('role')) === 'status' && said.startsWith(`Exported ${fixture.pages} pages`), `the export did not finish: ${said.split('\n')[0]}`);
-  if (fixture.entries) expect(said.includes(`${fixture.entries} entries`), `the export did not publish the fixture's ${fixture.entries} entries: ${said.split('\n')[0]}`);
+  expect(
+    (await result.getAttribute('role')) === 'status' && said.startsWith(`Exported ${fixture.pages} pages`),
+    `the export did not finish: ${said.split('\n')[0]}`
+  );
+  if (fixture.entries)
+    expect(
+      said.includes(`${fixture.entries} entries`),
+      `the export did not publish the fixture's ${fixture.entries} entries: ${said.split('\n')[0]}`
+    );
   const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
   expect(after, 'no project is open');
   const made = after.recentExports[0];
@@ -2823,9 +3609,15 @@ async function checkWebsiteExport(ctx: ScenarioContext, result: Locator, before:
   expect(existsSync(made.path), 'the exported folder is not there');
   const files = filesUnder(made.path);
   const pagesBuilt = files.filter((f) => f === 'index.html' || f.endsWith('/index.html')).length;
-  expect(pagesBuilt >= fixture.pages + fixture.entries, `the website has ${pagesBuilt} pages, fewer than the fixture's ${fixture.pages} pages and ${fixture.entries} entries`);
+  expect(
+    pagesBuilt >= fixture.pages + fixture.entries,
+    `the website has ${pagesBuilt} pages, fewer than the fixture's ${fixture.pages} pages and ${fixture.entries} entries`
+  );
   const home = join(made.path, 'index.html');
-  expect(existsSync(home) && htmlText(readFileSync(home, 'utf8')).includes(heading), 'the exported home page does not show the home hero’s heading');
+  expect(
+    existsSync(home) && htmlText(readFileSync(home, 'utf8')).includes(heading),
+    'the exported home page does not show the home hero’s heading'
+  );
   let bytes = 0;
   for (const f of files) {
     expect(!/(^|\/)(node_modules|\.siteorigin|\.svelte-kit)(\/|$)/.test(f), `the website carries ${f}`);
@@ -2851,7 +3643,10 @@ function exportScenario(name: 'export' | 'exportAgain', after: 'open' | 'export'
   return {
     name,
     after,
-    description: after === 'open' ? 'Export the website as a folder from the Export dialog, to the dialog saying it is done.' : 'Export the website again with nothing changed, into a second folder.',
+    description:
+      after === 'open'
+        ? 'Export the website as a folder from the Export dialog, to the dialog saying it is done.'
+        : 'Export the website again with nothing changed, into a second folder.',
     async run(ctx) {
       const parent = exportsFolder(ctx);
       if (name === 'export') {
@@ -2868,7 +3663,9 @@ function exportScenario(name: 'export' | 'exportAgain', after: 'open' | 'export'
       await ctx.mark('export.output', { scenario: name, files, bytes });
       await sleep(ctx.settleMs);
       await ctx.mark('scenario.end', { scenario: name });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main'))
+      );
       await closeExportDialog(modal);
     },
     measure(trace) {
@@ -2876,7 +3673,10 @@ function exportScenario(name: 'export' | 'exportAgain', after: 'open' | 'export'
       const begin = m.need('scenario.start (main)', trace.first('scenario.start', forScenario(name, 'main')));
       const end = m.need('scenario.end (main)', trace.first('scenario.end', forScenario(name, 'main'), begin?.t));
       // This scenario's own export: never the one before or after it in the chain.
-      const total = m.need('controller.exportStatic', trace.first('controller.exportStatic', inProc('main'), begin?.t ?? Infinity, end?.t ?? -Infinity));
+      const total = m.need(
+        'controller.exportStatic',
+        trace.first('controller.exportStatic', inProc('main'), begin?.t ?? Infinity, end?.t ?? -Infinity)
+      );
       const from = startOf(total) ?? Infinity;
       const to = total?.t ?? -Infinity;
       const span = (n: string) => m.need(n, trace.first(n, inProc('main'), from, to));
@@ -2922,7 +3722,10 @@ function exportScenario(name: 'export' | 'exportAgain', after: 'open' | 'export'
         m.count(`${name}.outputFiles`, Number(output.attrs?.files));
         m.count(`${name}.outputBytes`, Number(output.attrs?.bytes), 'bytes');
       }
-      m.ms(`${name}.mainStallMax`, total ? Math.max(0, ...trace.all('main.stall', inProc('main'), from, to).map((r) => r.ms ?? 0)) : undefined);
+      m.ms(
+        `${name}.mainStallMax`,
+        total ? Math.max(0, ...trace.all('main.stall', inProc('main'), from, to).map((r) => r.ms ?? 0)) : undefined
+      );
       return m;
     }
   };
@@ -2941,7 +3744,13 @@ export const exportAgain = exportScenario('exportAgain', 'export');
 /** The fake host's token: long enough to be one of the secrets every published file is searched for. */
 const PUBLISH_TOKEN = 'netlify-perf-token-0123456789abcdef';
 /** The fake host's site, and the address it serves it at. */
-const PUBLISH_SITE = { id: 'site-perf', name: 'perf-site', accountId: 'acc-perf', kind: 'site', url: 'https://perf-site.netlify.app/' } as const;
+const PUBLISH_SITE = {
+  id: 'site-perf',
+  name: 'perf-site',
+  accountId: 'acc-perf',
+  kind: 'site',
+  url: 'https://perf-site.netlify.app/'
+} as const;
 /** How many times `publishStatus` brings the editor window to the front. */
 export const PUBLISH_STATUS_FOCUSES = 10;
 /** The gap between them: past the 500 ms the controller waits before it reads the publishing state again. */
@@ -2969,7 +3778,16 @@ interface FakeHostSeen {
 const fakeHostSeen = (app: ElectronApplication): Promise<FakeHostSeen> =>
   app.evaluate(() => {
     const h = (globalThis as unknown as { __perfHost: FakeHostSeen }).__perfHost;
-    return { deploys: h.deploys, uploads: h.uploads, uploadBytes: h.uploadBytes, listed: h.listed, listedBytes: h.listedBytes, pages: h.pages, home: h.home, liveAsks: h.liveAsks };
+    return {
+      deploys: h.deploys,
+      uploads: h.uploads,
+      uploadBytes: h.uploadBytes,
+      listed: h.listed,
+      listedBytes: h.listedBytes,
+      pages: h.pages,
+      home: h.home,
+      liveAsks: h.liveAsks
+    };
   });
 
 /**
@@ -2992,9 +3810,23 @@ async function installFakeHost(ctx: ScenarioContext): Promise<void> {
     };
     if (!hook) throw new Error('the hosting test hook is not installed: the app was not launched for a test');
     const have = new Set<string>();
-    const host = { deploys: 0, uploads: 0, uploadBytes: 0, listed: 0, listedBytes: 0, pages: 0, home: null as string | null, liveAsks: 0, live: null as null | { deployId: string; deployedAt: string; url: string } };
+    const host = {
+      deploys: 0,
+      uploads: 0,
+      uploadBytes: 0,
+      listed: 0,
+      listedBytes: 0,
+      pages: 0,
+      home: null as string | null,
+      liveAsks: 0,
+      live: null as null | { deployId: string; deployedAt: string; url: string }
+    };
     (globalThis as unknown as { __perfHost: typeof host }).__perfHost = host;
-    hook.smokeFetch(async (url: string) => (new URL(url).pathname === '/' ? new Response('<!doctype html><title>Perf</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })));
+    hook.smokeFetch(async (url: string) =>
+      new URL(url).pathname === '/'
+        ? new Response('<!doctype html><title>Perf</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })
+        : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })
+    );
     const account = { id: site.accountId, name: 'Perf' };
     hook.use('netlify', {
       capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } },
@@ -3032,16 +3864,37 @@ async function installFakeHost(ctx: ScenarioContext): Promise<void> {
 /** The fake host connected and chosen as the site the project publishes its static site to, its address the Public URL. */
 async function bindFakeHost(ctx: ScenarioContext): Promise<void> {
   const { win } = ctx;
-  const connected = await win.evaluate((token) => (globalThis as unknown as EditorPage).builder.project.hostingConnect('netlify', token), PUBLISH_TOKEN);
+  const connected = await win.evaluate(
+    (token) => (globalThis as unknown as EditorPage).builder.project.hostingConnect('netlify', token),
+    PUBLISH_TOKEN
+  );
   if (!connected.ok) throw new Error(`the fake host did not connect: ${connected.message}`);
-  const bound = await win.evaluate((site) => (globalThis as unknown as EditorPage).builder.project.hostingSetBinding({ provider: 'netlify', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode: 'static' }), PUBLISH_SITE);
+  const bound = await win.evaluate(
+    (site) =>
+      (globalThis as unknown as EditorPage).builder.project.hostingSetBinding({
+        provider: 'netlify',
+        accountId: site.accountId,
+        kind: 'site',
+        siteId: site.id,
+        siteName: site.name,
+        mode: 'static'
+      }),
+    PUBLISH_SITE
+  );
   if (!bound.ok) throw new Error(`the fake host's site was not chosen: ${bound.message}`);
   // The site's address as its Public URL, as the dialog sets it on a first publish (#2641).
   const baseUrl = PUBLISH_SITE.url.replace(/\/$/, '');
-  const applied = await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'site.update', baseUrl: url }] as never }, { label: 'Public URL' }), baseUrl);
+  const applied = await win.evaluate(
+    (url) =>
+      (globalThis as unknown as EditorPage).builder.project.apply(
+        { operations: [{ type: 'site.update', baseUrl: url }] as never },
+        { label: 'Public URL' }
+      ),
+    baseUrl
+  );
   if (!applied.ok) throw new Error(`the Public URL was not set: ${'message' in applied ? applied.message : ''}`);
   const button = win.locator('.toolbar').getByTestId('publish-button');
-  for (let end = Date.now() + 30_000; (await button.getAttribute('data-one-click')) !== 'true'; ) {
+  for (let end = Date.now() + 30_000; (await button.getAttribute('data-one-click')) !== 'true';) {
     if (Date.now() > end) throw new Error('the toolbar never offered to publish to the fake host in one click');
     await sleep(100);
   }
@@ -3050,7 +3903,7 @@ async function bindFakeHost(ctx: ScenarioContext): Promise<void> {
 /** The toolbar's publishing state (#2649), once it reads `state`; false when it does not within `ms`. */
 async function publishStateIs(win: Page, state: string, ms: number): Promise<boolean> {
   const chip = win.locator('.toolbar').getByTestId('publish-state');
-  for (let end = Date.now() + ms; ; ) {
+  for (let end = Date.now() + ms; ;) {
     if ((await chip.count()) && (await chip.getAttribute('data-state')) === state) return true;
     if (Date.now() > end) return false;
     await sleep(100);
@@ -3059,7 +3912,10 @@ async function publishStateIs(win: Page, state: string, ms: number): Promise<boo
 
 /** The checks every publish's website passes at the host: a page for every page and entry, and the home hero's heading. */
 function checkPublished(fixture: FixtureFacts, seen: FakeHostSeen) {
-  expect(seen.pages >= fixture.pages + fixture.entries, `the host was given ${seen.pages} pages, fewer than the fixture's ${fixture.pages} pages and ${fixture.entries} entries`);
+  expect(
+    seen.pages >= fixture.pages + fixture.entries,
+    `the host was given ${seen.pages} pages, fewer than the fixture's ${fixture.pages} pages and ${fixture.entries} entries`
+  );
 }
 
 /**
@@ -3107,7 +3963,7 @@ function publishScenario(name: 'publish' | 'publishAgain', after: 'open' | 'publ
       }
       const want = name === 'publish' ? 'live' : 'up-to-date';
       let outcome: string | null = null;
-      for (let end = Date.now() + SCENARIO_PUBLISH_MS; ; ) {
+      for (let end = Date.now() + SCENARIO_PUBLISH_MS; ;) {
         outcome = (await done.count()) ? await done.first().getAttribute('data-outcome') : null;
         if (outcome && outcome !== 'busy' && outcome !== 'running') break;
         if (Date.now() > end) break;
@@ -3119,25 +3975,48 @@ function publishScenario(name: 'publish' | 'publishAgain', after: 'open' | 'publ
         done = win.getByRole('dialog', { name: 'Publish your website' }).getByTestId('publish-outcome');
         await done.waitFor({ timeout: 15_000 }).catch(() => undefined);
         const more = done.getByRole('button', { name: /details/i });
-        if (await more.count()) await more.first().click().catch(() => undefined);
+        if (await more.count())
+          await more
+            .first()
+            .click()
+            .catch(() => undefined);
       }
-      expect(outcome === want, `the publish ended ${outcome ?? 'without an outcome'}, not ${want}: ${outcome ? (await done.first().innerText()).replace(/\s+/g, ' ').slice(0, 1500) : ''}`);
+      expect(
+        outcome === want,
+        `the publish ended ${outcome ?? 'without an outcome'}, not ${want}: ${outcome ? (await done.first().innerText()).replace(/\s+/g, ' ').slice(0, 1500) : ''}`
+      );
       const seen = await fakeHostSeen(app);
       checkPublished(fixture, seen);
       if (name === 'publish') {
         expect(seen.deploys === before.deploys + 1, `the host made ${seen.deploys - before.deploys} deployments, not one`);
         // A first publish to this host: every content is new to it, so it asked for every file it was listed.
-        expect(seen.uploads - before.uploads > 0 && seen.uploads - before.uploads <= seen.listed, `the host read ${seen.uploads - before.uploads} files of the ${seen.listed} it was given`);
-        expect(seen.home !== null && htmlText(seen.home).includes(fixture.heading), 'the home page the host was given does not show the home hero’s heading');
+        expect(
+          seen.uploads - before.uploads > 0 && seen.uploads - before.uploads <= seen.listed,
+          `the host read ${seen.uploads - before.uploads} files of the ${seen.listed} it was given`
+        );
+        expect(
+          seen.home !== null && htmlText(seen.home).includes(fixture.heading),
+          'the home page the host was given does not show the home hero’s heading'
+        );
         expect(await publishStateIs(win, 'live', 30_000), 'the toolbar does not say the site is live');
       } else {
-        expect(seen.deploys === before.deploys && seen.uploads === before.uploads, 'the host was sent the website again, which it already serves');
+        expect(
+          seen.deploys === before.deploys && seen.uploads === before.uploads,
+          'the host was sent the website again, which it already serves'
+        );
         expect(seen.liveAsks > before.liveAsks, 'the host was never asked what it serves');
       }
-      await ctx.mark('publish.output', { scenario: name, files: seen.listed, bytes: seen.listedBytes, uploads: seen.uploads - before.uploads });
+      await ctx.mark('publish.output', {
+        scenario: name,
+        files: seen.listed,
+        bytes: seen.listedBytes,
+        uploads: seen.uploads - before.uploads
+      });
       await sleep(ctx.settleMs);
       await ctx.mark('scenario.end', { scenario: name });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main'))
+      );
       if (name === 'publish') {
         await win.keyboard.press('Escape');
         await done.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
@@ -3151,7 +4030,10 @@ function publishScenario(name: 'publish' | 'publishAgain', after: 'open' | 'publ
       const begin = m.need('scenario.start (main)', trace.first('scenario.start', forScenario(name, 'main')));
       const end = m.need('scenario.end (main)', trace.first('scenario.end', forScenario(name, 'main'), begin?.t));
       // This scenario's own publish: never the one before or after it in the chain.
-      const total = m.need('controller.hostingPublish', trace.first('controller.hostingPublish', inProc('main'), begin?.t ?? Infinity, end?.t ?? -Infinity));
+      const total = m.need(
+        'controller.hostingPublish',
+        trace.first('controller.hostingPublish', inProc('main'), begin?.t ?? Infinity, end?.t ?? -Infinity)
+      );
       const from = startOf(total) ?? Infinity;
       const to = total?.t ?? -Infinity;
       const span = (n: string) => m.need(n, trace.first(n, inProc('main'), from, to));
@@ -3214,7 +4096,8 @@ export const publishStatus: Scenario = {
     expect(await publishStateIs(win, 'live', 30_000), 'the toolbar does not say the site is live before the focuses');
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await ctx.mark('scenario.start', { scenario: name });
-    const reads = (t: Trace) => t.all('publishing.read', inProc('main'), t.first('scenario.start', forScenario(name, 'main'))?.t ?? Infinity).length;
+    const reads = (t: Trace) =>
+      t.all('publishing.read', inProc('main'), t.first('scenario.start', forScenario(name, 'main'))?.t ?? Infinity).length;
     for (let i = 0; i < PUBLISH_STATUS_FOCUSES; i++) {
       await app.evaluate(({ BrowserWindow }) => {
         const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed());
@@ -3225,11 +4108,17 @@ export const publishStatus: Scenario = {
       await sleep(PUBLISH_STATUS_GAP_MS);
     }
     await ctx.mark('scenario.end', { scenario: name });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main'))
+    );
     expect(await publishStateIs(win, 'live', 5_000), 'the toolbar no longer says the site is live, with nothing changed');
     // A public file of the author's own, added outside the app: the website it would publish changed.
     writeFileSync(join(projectDir, 'static', 'perf-note.txt'), `Added outside the app, iteration ${ctx.iteration}.\n`);
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => !x.isDestroyed())?.emit('focus'));
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((x) => !x.isDestroyed())
+        ?.emit('focus')
+    );
     expect(await publishStateIs(win, 'changes', 15_000), 'a public file added outside the app did not show as a change to publish');
   },
   measure(trace) {
@@ -3242,7 +4131,8 @@ export const publishStatus: Scenario = {
     const reads = trace.all('publishing.read', inProc('main'), from, to);
     const authored = trace.all('publishing.authored', inProc('main'), from, to);
     if (reads.length !== PUBLISH_STATUS_FOCUSES) m.need(`${PUBLISH_STATUS_FOCUSES} publishing.read spans`, undefined);
-    if (authored.length !== PUBLISH_STATUS_FOCUSES || authored.some((r) => r.attrs?.asked !== true)) m.need(`${PUBLISH_STATUS_FOCUSES} publishing.authored spans that looked at the files`, undefined);
+    if (authored.length !== PUBLISH_STATUS_FOCUSES || authored.some((r) => r.attrs?.asked !== true))
+      m.need(`${PUBLISH_STATUS_FOCUSES} publishing.authored spans that looked at the files`, undefined);
     const per = (rs: PerfRecord[], counter: string) => rs.reduce((n, r) => n + delta(r, counter), 0) / Math.max(1, rs.length);
     m.ms(`${name}.read`, reads.length ? median(reads.map((r) => r.ms ?? 0)) : undefined);
     m.ms(`${name}.authored`, authored.length ? median(authored.map((r) => r.ms ?? 0)) : undefined);
@@ -3256,7 +4146,10 @@ export const publishStatus: Scenario = {
       m.count(`${name}.stats`, counter(end, 'files.stats') - counter(begin, 'files.stats'));
       m.count(`${name}.filesRead`, counter(end, 'files.read') - counter(begin, 'files.read'));
     }
-    m.ms(`${name}.mainStallMax`, begin && end ? Math.max(0, ...trace.all('main.stall', inProc('main'), from, to).map((r) => r.ms ?? 0)) : undefined);
+    m.ms(
+      `${name}.mainStallMax`,
+      begin && end ? Math.max(0, ...trace.all('main.stall', inProc('main'), from, to).map((r) => r.ms ?? 0)) : undefined
+    );
     return m;
   }
 };
@@ -3323,23 +4216,37 @@ export const memory: Scenario = {
     /** The canvas reporting the edit `n` applied: the preview can show a heading before its bridge says so. */
     const applied = async (n: number) => {
       // Applied in place, or by a full reload of the preview, whose new page reports itself ready at that revision.
-      const shown = (x: Trace) => x.first('canvas.revisionApplied', atRevision(before.revision + n)) ?? x.first('canvas.ready', (r) => homeReady(fixture)(r) && r.attrs?.revision === before.revision + n);
+      const shown = (x: Trace) =>
+        x.first('canvas.revisionApplied', atRevision(before.revision + n)) ??
+        x.first('canvas.ready', (r) => homeReady(fixture)(r) && r.attrs?.revision === before.revision + n);
       expect(shown(await ctx.waitTrace((x) => !!shown(x), 30_000)), `the canvas never reported edit ${n} applied`);
     };
     for (let i = 1; i <= MEMORY_EDITS; i++) {
       await field.fill(heading(i));
       await win.keyboard.press('Tab');
-      await preview(win).getByRole('heading', { name: heading(i), exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
+      await preview(win)
+        .getByRole('heading', { name: heading(i), exact: true, level: 1 })
+        .first()
+        .waitFor({ timeout: 60_000 });
       await applied(i);
       if (i === 1) await probe.rest('edit1');
       else await sleep(EDIT_PACE_MS);
     }
     const after = await snapshotOf(win);
-    expect(after && after.revision === before.revision + MEMORY_EDITS, `the edits left the project at revision ${after?.revision}, not ${before.revision + MEMORY_EDITS}`);
-    expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading(MEMORY_EDITS), 'the project does not hold the last heading on the home hero');
+    expect(
+      after && after.revision === before.revision + MEMORY_EDITS,
+      `the edits left the project at revision ${after?.revision}, not ${before.revision + MEMORY_EDITS}`
+    );
+    expect(
+      findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading(MEMORY_EDITS),
+      'the project does not hold the last heading on the home hero'
+    );
     const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
     const saved = existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null;
-    expect(findHeading(saved, fixture.heroId)?.heading === heading(MEMORY_EDITS), 'the home page’s document on disk does not hold the last heading on the home hero');
+    expect(
+      findHeading(saved, fixture.heroId)?.heading === heading(MEMORY_EDITS),
+      'the home page’s document on disk does not hold the last heading on the home hero'
+    );
     await probe.rest(`edit${MEMORY_EDITS}`);
     const closed = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.projects.close());
     expect(closed.ok, 'the project did not close');
@@ -3385,7 +4292,10 @@ export const reopen: Scenario = {
         const asked = t.all('open.requested', inProc('renderer'));
         return asked.length === cycle ? t.first('canvas.ready', homeReady(fixture), asked[cycle - 1].t) : undefined;
       };
-      expect(ready(await ctx.waitTrace((t) => !!ready(t), 15_000)), `the canvas never reported the home page ready to edit in open ${cycle}`);
+      expect(
+        ready(await ctx.waitTrace((t) => !!ready(t), 15_000)),
+        `the canvas never reported the home page ready to edit in open ${cycle}`
+      );
       await checkOpened(ctx);
       if (cycle === 1) await probe.rest('canvas');
       const closed = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.projects.close());
@@ -3435,7 +4345,13 @@ export const QUICK_REOPEN_GAP_MS = 2000;
 const QUICK_REOPEN_PAGES = 2;
 
 /** The name the canvas gives its preview frame (the opening's session), or null with none. */
-const canvasFrameName = (win: Page) => win.evaluate(() => (globalThis as unknown as { document: { querySelector(s: string): { getAttribute(n: string): string | null } | null } }).document.querySelector('.frame-box iframe')?.getAttribute('name') ?? null);
+const canvasFrameName = (win: Page) =>
+  win.evaluate(
+    () =>
+      (globalThis as unknown as { document: { querySelector(s: string): { getAttribute(n: string): string | null } | null } }).document
+        .querySelector('.frame-box iframe')
+        ?.getAttribute('name') ?? null
+  );
 
 /** The preview frame's renderer as the main process sees it: its pid, or null with no preview frame. */
 async function previewPid(ctx: ScenarioContext): Promise<number | null> {
@@ -3481,12 +4397,19 @@ export const quickReopen: Scenario = {
     const wait = ctx.restoredAt + FILES_SETTLE_MS - Date.now();
     if (wait > 0) await sleep(wait);
     const frame = preview(win);
-    const shownPath = () => frame.locator('html').evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
+    const shownPath = () =>
+      frame.locator('html').evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
     const showPage = async (id: string, route: string, what: string) => {
       await win.locator(`[data-page="${id}"]`).first().click();
       // The canvas goes to another page inside its frame, as a visitor's link does.
-      for (const until = Date.now() + 30_000; (await shownPath().catch(() => '')) !== route; await sleep(50)) expect(Date.now() < until, `the canvas never showed ${what} (${route})`);
-      await shows(frame.locator('html[data-so-editing]'), `the canvas showed ${what} (${route}) without its page being editable`, 30_000, 'attached');
+      for (const until = Date.now() + 30_000; (await shownPath().catch(() => '')) !== route; await sleep(50))
+        expect(Date.now() < until, `the canvas never showed ${what} (${route})`);
+      await shows(
+        frame.locator('html[data-so-editing]'),
+        `the canvas showed ${what} (${route}) without its page being editable`,
+        30_000,
+        'attached'
+      );
     };
     /** As a person looks around an open project: other pages, home again, Preview and back to Edit. */
     const lookAround = async (open: number) => {
@@ -3494,15 +4417,34 @@ export const quickReopen: Scenario = {
       expect(snap, `no project is open in open ${open}`);
       const pagesRail = win.locator('.rail button[data-rail="pages"]');
       if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.click();
-      const others = snap.state.site.pageOrder.filter((id) => id !== fixture.homePageId && snap.state.pages[id]).slice(0, QUICK_REOPEN_PAGES);
-      expect(others.length === QUICK_REOPEN_PAGES, `the ${fixture.spec.name} fixture has ${others.length} pages besides home, not ${QUICK_REOPEN_PAGES}`);
+      const others = snap.state.site.pageOrder
+        .filter((id) => id !== fixture.homePageId && snap.state.pages[id])
+        .slice(0, QUICK_REOPEN_PAGES);
+      expect(
+        others.length === QUICK_REOPEN_PAGES,
+        `the ${fixture.spec.name} fixture has ${others.length} pages besides home, not ${QUICK_REOPEN_PAGES}`
+      );
       for (const id of others) await showPage(id, snap.state.pages[id].route, snap.state.pages[id].title);
       await showPage(fixture.homePageId, fixture.homeRoute, 'the home page');
       await win.getByRole('radio', { name: 'Preview', exact: true }).first().click();
-      await shows(frame.locator('html:not([data-so-editing])'), `the canvas never left editing for Preview in open ${open}`, 30_000, 'attached');
+      await shows(
+        frame.locator('html:not([data-so-editing])'),
+        `the canvas never left editing for Preview in open ${open}`,
+        30_000,
+        'attached'
+      );
       await win.getByRole('radio', { name: 'Edit', exact: true }).first().click();
-      await shows(frame.locator('html[data-so-editing]'), `the canvas never came back to editing from Preview in open ${open}`, 30_000, 'attached');
-      await shows(frame.getByRole('heading', { name: fixture.heading, exact: true, level: 1 }), `the home hero's heading is not in the preview after looking around in open ${open}`, 30_000);
+      await shows(
+        frame.locator('html[data-so-editing]'),
+        `the canvas never came back to editing from Preview in open ${open}`,
+        30_000,
+        'attached'
+      );
+      await shows(
+        frame.getByRole('heading', { name: fixture.heading, exact: true, level: 1 }),
+        `the home hero's heading is not in the preview after looking around in open ${open}`,
+        30_000
+      );
     };
     const readCanvas = async (label: string) => {
       await probe.rest(label);
@@ -3520,7 +4462,10 @@ export const quickReopen: Scenario = {
         const asked = t.all('open.requested', inProc('renderer'));
         return asked.length === open + 1 ? t.first('canvas.ready', homeReady(fixture), asked[open].t) : undefined;
       };
-      expect(ready(await ctx.waitTrace((t) => !!ready(t), 30_000)), `the canvas never reported the home page ready to edit in open ${open + 1}`);
+      expect(
+        ready(await ctx.waitTrace((t) => !!ready(t), 30_000)),
+        `the canvas never reported the home page ready to edit in open ${open + 1}`
+      );
       await checkOpened(ctx);
       await ctx.mark('quickReopen.opened', { scenario: 'quickReopen', open, previewPid: (await previewPid(ctx)) ?? -1 });
       await lookAround(open + 1);
@@ -3543,7 +4488,11 @@ export const quickReopen: Scenario = {
     for (const label of QUICK_REOPEN_READINGS) readingMetrics(m, label, reading(label));
     for (const [name, from, to] of QUICK_REOPEN_GROWTHS) growthMetrics(m, name, reading(from), reading(to));
     // What the preview's renderer holds at each reading on the canvas, as it says itself.
-    const counters = (label: string) => m.need(`quickReopen.preview ${label}`, trace.first('quickReopen.preview', (r) => forScenario('quickReopen', 'main')(r) && r.attrs?.label === label));
+    const counters = (label: string) =>
+      m.need(
+        `quickReopen.preview ${label}`,
+        trace.first('quickReopen.preview', (r) => forScenario('quickReopen', 'main')(r) && r.attrs?.label === label)
+      );
     for (const label of QUICK_REOPEN_CANVASES) {
       const c = counters(label);
       if (!c) continue;
@@ -3593,7 +4542,12 @@ export const WELCOME_REOPENS = 32;
 export const WELCOME_REOPEN_CLOSES = [1, 30, 31, 32] as const;
 /** The readings `welcomeReopens` takes, in order, all at rest: Welcome before the first open, the canvas of each copy's
  *  first open (the project still open), and Welcome after each of the closes above. */
-export const WELCOME_REOPEN_READINGS: readonly string[] = ['welcome', 'canvas1', 'canvas2', ...WELCOME_REOPEN_CLOSES.map((n) => `closed${n}`)];
+export const WELCOME_REOPEN_READINGS: readonly string[] = [
+  'welcome',
+  'canvas1',
+  'canvas2',
+  ...WELCOME_REOPEN_CLOSES.map((n) => `closed${n}`)
+];
 /** What its growths compare. */
 export const WELCOME_REOPEN_GROWTHS = [
   ['firstClose', 'welcome', 'closed1'],
@@ -3610,7 +4564,9 @@ export const WELCOME_RSS_AFTER_MS = 16_000;
 async function editorRenderer(ctx: ScenarioContext): Promise<{ pid: number; workingSet: number } | null> {
   const editorUrl = ctx.win.url().split('#')[0];
   return ctx.app.evaluate(({ app, BrowserWindow }, url) => {
-    const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.getURL().split('#')[0] === url);
+    const win = BrowserWindow.getAllWindows().find(
+      (w) => !w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.getURL().split('#')[0] === url
+    );
     if (!win) return null;
     const pid = win.webContents.getOSProcessId();
     const metric = app.getAppMetrics().find((m) => m.pid === pid);
@@ -3636,7 +4592,10 @@ export const welcomeReopens: Scenario = {
     expect(first, 'the editor window has no renderer to read');
     const sameEditor = async (when: string) => {
       const now = await editorRenderer(ctx);
-      expect(now && now.pid === first.pid, `the editor's renderer is not the one it was at launch ${when} (${first.pid}, now ${now?.pid ?? 'none'})`);
+      expect(
+        now && now.pid === first.pid,
+        `the editor's renderer is not the one it was at launch ${when} (${first.pid}, now ${now?.pid ?? 'none'})`
+      );
       return now;
     };
     await probe.rest('welcome');
@@ -3651,7 +4610,10 @@ export const welcomeReopens: Scenario = {
         const asked = t.all('open.requested', inProc('renderer'));
         return asked.length === cycle ? t.first('canvas.ready', homeReady(fixture), asked[cycle - 1].t) : undefined;
       };
-      expect(ready(await ctx.waitTrace((t) => !!ready(t), 15_000)), `the canvas never reported the home page ready to edit in open ${cycle}`);
+      expect(
+        ready(await ctx.waitTrace((t) => !!ready(t), 15_000)),
+        `the canvas never reported the home page ready to edit in open ${cycle}`
+      );
       await checkOpened(ctx, dir);
       if (cycle <= 2) await probe.rest(`canvas${cycle}`);
       const closed = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.projects.close());
@@ -3664,7 +4626,10 @@ export const welcomeReopens: Scenario = {
         await sleep(Math.max(0, closedAt + WELCOME_RSS_AFTER_MS - Date.now()));
         const editor = await sameEditor(`after close ${cycle}`);
         // A figure the system could not give (Electron reports 0 then) is no reading: never a resident set of nothing.
-        expect(Number.isFinite(editor.workingSet) && editor.workingSet > 0, `the editor's resident set could not be read after close ${cycle}`);
+        expect(
+          Number.isFinite(editor.workingSet) && editor.workingSet > 0,
+          `the editor's resident set could not be read after close ${cycle}`
+        );
         await ctx.mark('welcomeReopens.editorWorkingSet', { scenario: 'welcomeReopens', close: cycle, bytes: editor.workingSet });
       }
       // Welcome is left at least as long after every close, read or not: never a run of reopens made at once (that is
@@ -3684,8 +4649,12 @@ export const welcomeReopens: Scenario = {
     const resident = new Map<number, number>();
     for (const close of WELCOME_REOPEN_CLOSES) {
       const what = `welcomeReopens.editorWorkingSet (close ${close})`;
-      const mark = trace.first('welcomeReopens.editorWorkingSet', (r) => forScenario('welcomeReopens', 'main')(r) && r.attrs?.close === close);
-      const bytes = typeof mark?.attrs?.bytes === 'number' && Number.isFinite(mark.attrs.bytes) && mark.attrs.bytes > 0 ? mark.attrs.bytes : undefined;
+      const mark = trace.first(
+        'welcomeReopens.editorWorkingSet',
+        (r) => forScenario('welcomeReopens', 'main')(r) && r.attrs?.close === close
+      );
+      const bytes =
+        typeof mark?.attrs?.bytes === 'number' && Number.isFinite(mark.attrs.bytes) && mark.attrs.bytes > 0 ? mark.attrs.bytes : undefined;
       if (bytes === undefined) {
         m.need(what, undefined);
         continue;
@@ -3731,7 +4700,8 @@ export const exportMemory: Scenario = {
   after: 'open',
   memory: true,
   deadlineMs: 15 * 60_000,
-  description: 'The memory of every process of the app at rest on the canvas, at its peak while the website is exported as a folder from the Export dialog, and at rest again 20 s after the export finished, with an edit shown in the preview straight after it.',
+  description:
+    'The memory of every process of the app at rest on the canvas, at its peak while the website is exported as a folder from the Export dialog, and at rest again 20 s after the export finished, with an edit shown in the preview straight after it.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const probe = ctx.memory;
@@ -3748,9 +4718,19 @@ export const exportMemory: Scenario = {
     const change = async (text: string, revision: number) => {
       await field.fill(text);
       await win.keyboard.press('Tab');
-      const shown = await preview(win).getByRole('heading', { name: text, exact: true, level: 1 }).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      const shown = await preview(win)
+        .getByRole('heading', { name: text, exact: true, level: 1 })
+        .first()
+        .waitFor({ timeout: 60_000 })
+        .then(
+          () => true,
+          () => false
+        );
       expect(shown, `the preview never showed the heading “${text}”`);
-      expect(appliedAt(fixture, revision)(await ctx.waitTrace((t) => !!appliedAt(fixture, revision)(t), 30_000)), `the canvas never reported revision ${revision} applied`);
+      expect(
+        appliedAt(fixture, revision)(await ctx.waitTrace((t) => !!appliedAt(fixture, revision)(t), 30_000)),
+        `the canvas never reported revision ${revision} applied`
+      );
     };
     const start = await snapshotOf(win);
     expect(start, 'no project is open');
@@ -3760,7 +4740,10 @@ export const exportMemory: Scenario = {
     rmSync(parent, { recursive: true, force: true });
     mkdirSync(parent, { recursive: true });
     const { modal, card, before, earlier } = await websiteExportReady(ctx, parent);
-    expect(before.revision === start.revision + 1, `the edit before the export left the project at revision ${before.revision}, not ${start.revision + 1}`);
+    expect(
+      before.revision === start.revision + 1,
+      `the edit before the export left the project at revision ${before.revision}, not ${start.revision + 1}`
+    );
     // Opening the dialog may set off a workspace save: it lands before the export starts, not in it.
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await ctx.mark('scenario.start', { scenario: 'exportMemory' });
@@ -3779,13 +4762,22 @@ export const exportMemory: Scenario = {
     await ctx.mark('exportMemory.edit', { scenario: 'exportMemory', revision: exported.revision });
     await change(exportMemoryHeading(ctx.iteration, 1), exported.revision + 1);
     const after = await snapshotOf(win);
-    expect(after && after.revision === exported.revision + 1, `the edit after the export left the project at revision ${after?.revision}, not ${exported.revision + 1}`);
-    expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === exportMemoryHeading(ctx.iteration, 1), 'the project does not hold the heading changed after the export');
+    expect(
+      after && after.revision === exported.revision + 1,
+      `the edit after the export left the project at revision ${after?.revision}, not ${exported.revision + 1}`
+    );
+    expect(
+      findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === exportMemoryHeading(ctx.iteration, 1),
+      'the project does not hold the heading changed after the export'
+    );
     const wait = finished + EXPORTED_AFTER_MS - Date.now();
     if (wait > 0) await sleep(wait);
     await probe.rest('exported');
     await ctx.mark('scenario.end', { scenario: 'exportMemory' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('exportMemory', 'renderer')) && !!t.first('scenario.end', forScenario('exportMemory', 'main')));
+    await ctx.waitTrace(
+      (t) =>
+        !!t.first('scenario.end', forScenario('exportMemory', 'renderer')) && !!t.first('scenario.end', forScenario('exportMemory', 'main'))
+    );
   },
   measure(trace, fixture, readings = []) {
     const m = new Collector();
@@ -3795,11 +4787,20 @@ export const exportMemory: Scenario = {
     const begin = m.need('scenario.start (main)', trace.first('scenario.start', forScenario('exportMemory', 'main')));
     const end = m.need('scenario.end (main)', trace.first('scenario.end', forScenario('exportMemory', 'main'), begin?.t));
     // This scenario's own export, and its production build.
-    const total = m.need('controller.exportStatic', trace.first('controller.exportStatic', inProc('main'), begin?.t ?? Infinity, end?.t ?? -Infinity));
+    const total = m.need(
+      'controller.exportStatic',
+      trace.first('controller.exportStatic', inProc('main'), begin?.t ?? Infinity, end?.t ?? -Infinity)
+    );
     m.span('exportMemory.total', total);
-    m.span('exportMemory.build', m.need('export.build', trace.first('export.build', inProc('main'), startOf(total) ?? Infinity, total?.t ?? -Infinity)));
+    m.span(
+      'exportMemory.build',
+      m.need('export.build', trace.first('export.build', inProc('main'), startOf(total) ?? Infinity, total?.t ?? -Infinity))
+    );
     // The edit straight after the export, from the editor sending it to the canvas reporting it applied.
-    const asked = m.need('exportMemory.edit (renderer)', trace.first('exportMemory.edit', forScenario('exportMemory', 'renderer'), total?.t ?? Infinity));
+    const asked = m.need(
+      'exportMemory.edit (renderer)',
+      trace.first('exportMemory.edit', forScenario('exportMemory', 'renderer'), total?.t ?? Infinity)
+    );
     const req = m.need('edit.requested (after the export)', trace.first('edit.requested', inProc('renderer'), asked?.t ?? Infinity));
     const target = typeof asked?.attrs?.revision === 'number' ? asked.attrs.revision + 1 : NaN;
     const shown = m.need('canvas.revisionApplied (after the export)', asked ? appliedAt(fixture, target, asked.t)(trace) : undefined);
@@ -3834,7 +4835,8 @@ async function closeEditorWindow(ctx: ScenarioContext): Promise<void> {
   await gone;
   const deadline = Date.now() + 15_000;
   let left = -1;
-  while (Date.now() < deadline && (left = await ctx.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) > 0) await sleep(100);
+  while (Date.now() < deadline && (left = await ctx.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) > 0)
+    await sleep(100);
   expect(left === 0, `${left} windows are still open after the editor's was closed`);
 }
 
@@ -3852,7 +4854,12 @@ async function reopenEditorWindow(ctx: ScenarioContext): Promise<void> {
 async function lockHeldBy(ctx: ScenarioContext, pid: number): Promise<void> {
   const file = lockFile(ctx.projectDir);
   const lock = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { pid?: unknown }) : null;
-  expect(lock?.pid === pid, lock ? `the project's lock names another process (${String(lock.pid)}) with no window open` : 'the project is not locked with no window open');
+  expect(
+    lock?.pid === pid,
+    lock
+      ? `the project's lock names another process (${String(lock.pid)}) with no window open`
+      : 'the project is not locked with no window open'
+  );
 }
 
 /** Where the editor is: the selection as the canvas holds it (its page and element), and the name the Inspector gives it. */
@@ -3877,7 +4884,11 @@ function otherPage(snap: NonNullable<Snapshot>, fixture: FixtureFacts): { id: st
 const pageReady =
   (route: string, revision?: unknown) =>
   (r: PerfRecord): boolean =>
-    r.proc === 'renderer' && r.attrs?.mode === 'edit' && r.attrs?.studio === false && r.attrs?.path === route && (revision === undefined || r.attrs?.revision === revision);
+    r.proc === 'renderer' &&
+    r.attrs?.mode === 'edit' &&
+    r.attrs?.studio === false &&
+    r.attrs?.path === route &&
+    (revision === undefined || r.attrs?.revision === revision);
 
 export const noWindow: Scenario = {
   name: 'noWindow',
@@ -3889,7 +4900,8 @@ export const noWindow: Scenario = {
     const { fixture } = ctx;
     const probe = ctx.memory;
     if (!probe) throw new Error('the noWindow scenario was run without a memory probe');
-    if (process.platform !== 'darwin') throw new Error('the noWindow scenario needs macOS: elsewhere the last window closing quits the app');
+    if (process.platform !== 'darwin')
+      throw new Error('the noWindow scenario needs macOS: elsewhere the last window closing quits the app');
     await probe.rest('welcome');
     // Opened as `open` opens it, after the files have settled, to the canvas reporting the home page ready to edit.
     const wait = ctx.restoredAt + FILES_SETTLE_MS - Date.now();
@@ -3948,13 +4960,19 @@ export const noWindow: Scenario = {
       const asked = t.first('noWindow.reopen', forScenario('noWindow', 'main'));
       return asked ? t.first('canvas.ready', pageReady(page.route, before.revision), asked.t) : undefined;
     };
-    expect(reopened(await ctx.waitTrace((t) => !!reopened(t), 60_000)), `the canvas in the window brought up again never reported ${page.route} ready to edit`);
+    expect(
+      reopened(await ctx.waitTrace((t) => !!reopened(t), 60_000)),
+      `the canvas in the window brought up again never reported ${page.route} ready to edit`
+    );
     const back = await snapshotOf(ctx.win);
-    expect(back && back.dir === before.dir && back.revision === before.revision, `the window brought up again shows ${back ? `${back.dir} at revision ${back.revision}` : 'no project'}, not the project at revision ${before.revision}`);
+    expect(
+      back && back.dir === before.dir && back.revision === before.revision,
+      `the window brought up again shows ${back ? `${back.dir} at revision ${back.revision}` : 'no project'}, not the project at revision ${before.revision}`
+    );
     expect(back.workspaceKey === before.workspaceKey, 'the window brought up again shows another opening of the project');
     // The same selection, on the same page, and the Inspector naming it.
     let now = await placeOf(ctx.win);
-    for (const until = Date.now() + 30_000; Date.now() < until && (now.selected !== place.selected || now.named !== place.named); ) {
+    for (const until = Date.now() + 30_000; Date.now() < until && (now.selected !== place.selected || now.named !== place.named);) {
       await sleep(250);
       now = await placeOf(ctx.win);
     }
@@ -3991,24 +5009,35 @@ export const noWindow: Scenario = {
     };
     for (;;) {
       await save();
-      const mark = (await ctx.waitTrace((t) => !!t.first('noWindow.outsideSave', (r) => r.proc === 'main' && r.attrs?.save === saves), 10_000)).first('noWindow.outsideSave', (r) => r.proc === 'main' && r.attrs?.save === saves);
+      const mark = (
+        await ctx.waitTrace((t) => !!t.first('noWindow.outsideSave', (r) => r.proc === 'main' && r.attrs?.save === saves), 10_000)
+      ).first('noWindow.outsideSave', (r) => r.proc === 'main' && r.attrs?.save === saves);
       const t = await ctx.waitTrace((x) => !!takenIn(x), NO_WINDOW_OUTSIDE_WAIT_MS);
       if (takenIn(t)) break;
-      expect(!(mark && t.first('controller.watchFired', inProc('main'), mark.t)), 'the file watch went off for the change made outside the app with no window, but the change was not taken');
+      expect(
+        !(mark && t.first('controller.watchFired', inProc('main'), mark.t)),
+        'the file watch went off for the change made outside the app with no window, but the change was not taken'
+      );
       if (saves >= OUTSIDE_SAVES) break;
     }
     const takenWithoutWindow = !!takenIn(await ctx.waitTrace(() => true, 0));
     await lockHeldBy(ctx, pid);
     await reopenEditorWindow(ctx);
     const holds = async () => findHeading((await snapshotOf(ctx.win))?.state.pages[page.id], target.id)?.heading === outside;
-    for (const until = Date.now() + NO_WINDOW_OUTSIDE_WAIT_MS; Date.now() < until && !(await holds()); ) await sleep(250);
+    for (const until = Date.now() + NO_WINDOW_OUTSIDE_WAIT_MS; Date.now() < until && !(await holds());) await sleep(250);
     expect(await holds(), `the change made outside the app with no window was not taken, saved ${saves} times`);
     // How many saves it took (one, unless the system lost word of it), and whether it was taken with no window.
     await ctx.mark('noWindow.outsideTaken', { scenario: 'noWindow', saves, withoutWindow: takenWithoutWindow });
     await preview(ctx.win).getByText(outside, { exact: true }).first().waitFor({ timeout: 60_000 });
     const after = await snapshotOf(ctx.win);
-    expect(after && after.revision === before.revision + 1, `the change made outside the app left the project at revision ${after?.revision}, not ${before.revision + 1}`);
-    expect(after.history.undoLabel === 'External change', `the change made outside the app is not the step Undo takes back (${after.history.undoLabel ?? 'nothing to undo'})`);
+    expect(
+      after && after.revision === before.revision + 1,
+      `the change made outside the app left the project at revision ${after?.revision}, not ${before.revision + 1}`
+    );
+    expect(
+      after.history.undoLabel === 'External change',
+      `the change made outside the app is not the step Undo takes back (${after.history.undoLabel ?? 'nothing to undo'})`
+    );
   },
   measure(trace, _fixture, readings = []) {
     const m = new Collector();
@@ -4028,9 +5057,23 @@ export const noWindow: Scenario = {
     const route = asked.attrs?.route;
     if (typeof route !== 'string') m.need('noWindow.reopen (with the page it was left on)', undefined);
     const to = shown?.t ?? Infinity;
-    const ready = m.need('canvas.ready (window brought up again)', typeof route === 'string' ? trace.first('canvas.ready', pageReady(route, revision), asked.t, to) : undefined);
-    m.since('noWindow.reopen.windowCreated', asked, m.need('launch.windowCreated (window brought up again)', trace.first('launch.windowCreated', inProc('main'), asked.t, to)));
-    m.since('noWindow.reopen.editorShown', asked, m.need('renderer.commit (editor, window brought up again)', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', asked.t, to)));
+    const ready = m.need(
+      'canvas.ready (window brought up again)',
+      typeof route === 'string' ? trace.first('canvas.ready', pageReady(route, revision), asked.t, to) : undefined
+    );
+    m.since(
+      'noWindow.reopen.windowCreated',
+      asked,
+      m.need('launch.windowCreated (window brought up again)', trace.first('launch.windowCreated', inProc('main'), asked.t, to))
+    );
+    m.since(
+      'noWindow.reopen.editorShown',
+      asked,
+      m.need(
+        'renderer.commit (editor, window brought up again)',
+        trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', asked.t, to)
+      )
+    );
     m.since('noWindow.reopen.canvasReady', asked, ready);
     const forked = trace.first('runtime.forked', inProc('main'), asked.t, ready?.t);
     m.count('noWindow.reopen.previewStarts', trace.all('runtime.forked', inProc('main'), asked.t, ready?.t).length);
@@ -4055,7 +5098,10 @@ export const PANEL_EDITS = 30;
  *  (the post writer, the SEO view): each is put away again by its own button, and stays hidden from then on, since a
  *  change of what covers the canvas draws every hidden panel afresh. */
 export const PANEL_SIDE_VIEWS = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo'] as const;
-const COVERING_VIEWS: Partial<Record<(typeof PANEL_SIDE_VIEWS)[number], string>> = { posts: '.post-writer-holder', seo: '.seo-view-holder' };
+const COVERING_VIEWS: Partial<Record<(typeof PANEL_SIDE_VIEWS)[number], string>> = {
+  posts: '.post-writer-holder',
+  seo: '.seo-view-holder'
+};
 /** The sidebar's views shown in turn, one before each edit, the rest hidden at the revision each was last shown at. */
 export const PANEL_SIDE_TURNS = PANEL_SIDE_VIEWS.filter((v) => !COVERING_VIEWS[v]);
 /** The dock's views `memoryPanels` shows in turn, one before each edit, which is made in the Inspector. */
@@ -4111,8 +5157,15 @@ async function markHeld(ctx: ScenarioContext, label: string): Promise<void> {
     for (let attempt = 1; attempt <= 3; attempt++) {
       const before = await win.evaluate(() => (globalThis as unknown as HeldHooks).__siteoriginPerf?.handed?.() ?? -1);
       await cdp.send('HeapProfiler.collectGarbage');
-      await win.evaluate((a) => (globalThis as unknown as HeldHooks).__siteoriginPerf?.held?.({ scenario: 'memoryPanels', label: a.label, attempt: a.attempt }), { label, attempt });
-      const mark = (await ctx.waitTrace((t) => !!t.first('editor.held', heldAt(label, attempt)), 10_000)).first('editor.held', heldAt(label, attempt));
+      await win.evaluate(
+        (a) =>
+          (globalThis as unknown as HeldHooks).__siteoriginPerf?.held?.({ scenario: 'memoryPanels', label: a.label, attempt: a.attempt }),
+        { label, attempt }
+      );
+      const mark = (await ctx.waitTrace((t) => !!t.first('editor.held', heldAt(label, attempt)), 10_000)).first(
+        'editor.held',
+        heldAt(label, attempt)
+      );
       if (!mark || mark.attrs?.handed === before) return;
     }
   } finally {
@@ -4122,7 +5175,10 @@ async function markHeld(ctx: ScenarioContext, label: string): Promise<void> {
 const heldAt =
   (label: string, attempt?: number) =>
   (r: PerfRecord): boolean =>
-    r.proc === 'renderer' && r.attrs?.scenario === 'memoryPanels' && r.attrs?.label === label && (attempt === undefined || r.attrs?.attempt === attempt);
+    r.proc === 'renderer' &&
+    r.attrs?.scenario === 'memoryPanels' &&
+    r.attrs?.label === label &&
+    (attempt === undefined || r.attrs?.attempt === attempt);
 
 export const memoryPanels: Scenario = {
   name: 'memoryPanels',
@@ -4163,17 +5219,29 @@ export const memoryPanels: Scenario = {
     await showDockView(win, 'inspect');
     const field = win.getByRole('textbox', { name: 'Heading', exact: true }).first();
     /** Whether the Inspector shows the hero's Heading (within 15 s): a panel shown again that is not up to date has none. */
-    const headingShown = () => field.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    const headingShown = () =>
+      field.waitFor({ timeout: 15_000 }).then(
+        () => true,
+        () => false
+      );
     expect(await headingShown(), `the Inspector, shown with the ${HERO_NAME} chosen in Layers, has no Heading`);
     // Hidden, not gone: every view's content stays the same elements through the edits.
     const views = await tagPanels(win);
-    expect(views.length >= 10 && views.every(Boolean), `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`);
+    expect(
+      views.length >= 10 && views.every(Boolean),
+      `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`
+    );
     await sleep(WORKSPACE_SAVE_WAIT_MS);
     await probe.rest('edit0');
     await markHeld(ctx, 'edit0');
-    const heading = (i: number) => (i === 0 ? (findHeading(before.state.pages[fixture.homePageId], fixture.heroId)?.heading ?? fixture.heading) : `Panels memory heading ${ctx.iteration}.${i}`);
+    const heading = (i: number) =>
+      i === 0
+        ? (findHeading(before.state.pages[fixture.homePageId], fixture.heroId)?.heading ?? fixture.heading)
+        : `Panels memory heading ${ctx.iteration}.${i}`;
     const applied = async (n: number) => {
-      const shown = (x: Trace) => x.first('canvas.revisionApplied', atRevision(before.revision + n)) ?? x.first('canvas.ready', (r) => homeReady(fixture)(r) && r.attrs?.revision === before.revision + n);
+      const shown = (x: Trace) =>
+        x.first('canvas.revisionApplied', atRevision(before.revision + n)) ??
+        x.first('canvas.ready', (r) => homeReady(fixture)(r) && r.attrs?.revision === before.revision + n);
       expect(shown(await ctx.waitTrace((x) => !!shown(x), 30_000)), `the canvas never reported edit ${n} applied`);
     };
     /** A step of edit `i`, named in what it throws. */
@@ -4195,23 +5263,41 @@ export const memoryPanels: Scenario = {
       await step(i, 'showing the Inspector again', () => showDockView(win, 'inspect'));
       expect(await headingShown(), `the Inspector, shown again before edit ${i}, has no Heading`);
       const named = (await inspectorName(win).first().textContent())?.trim();
-      expect(named === HERO_NAME, `the Inspector, shown again before edit ${i}, names ${named ? `“${named}”` : 'nothing'}, not the ${HERO_NAME}`);
+      expect(
+        named === HERO_NAME,
+        `the Inspector, shown again before edit ${i}, names ${named ? `“${named}”` : 'nothing'}, not the ${HERO_NAME}`
+      );
       const was = await field.inputValue();
       expect(was === heading(i - 1), `the Inspector, shown again before edit ${i}, shows the Heading “${was}”, not “${heading(i - 1)}”`);
       await field.fill(heading(i));
       await win.keyboard.press('Tab');
-      await preview(win).getByRole('heading', { name: heading(i), exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
+      await preview(win)
+        .getByRole('heading', { name: heading(i), exact: true, level: 1 })
+        .first()
+        .waitFor({ timeout: 60_000 });
       await applied(i);
       await sleep(EDIT_PACE_MS);
     }
     const after = await snapshotOf(win);
-    expect(after && after.revision === before.revision + PANEL_EDITS, `the edits left the project at revision ${after?.revision}, not ${before.revision + PANEL_EDITS}`);
-    expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading(PANEL_EDITS), 'the project does not hold the last heading on the home hero');
+    expect(
+      after && after.revision === before.revision + PANEL_EDITS,
+      `the edits left the project at revision ${after?.revision}, not ${before.revision + PANEL_EDITS}`
+    );
+    expect(
+      findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading(PANEL_EDITS),
+      'the project does not hold the last heading on the home hero'
+    );
     const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
     const saved = existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null;
-    expect(findHeading(saved, fixture.heroId)?.heading === heading(PANEL_EDITS), 'the home page’s document on disk does not hold the last heading on the home hero');
+    expect(
+      findHeading(saved, fixture.heroId)?.heading === heading(PANEL_EDITS),
+      'the home page’s document on disk does not hold the last heading on the home hero'
+    );
     const still = await panelsKept(win);
-    expect(still.length === views.length && still.every(Boolean), `${still.filter((x) => !x).length} of the panels were replaced or left the page while hidden`);
+    expect(
+      still.length === views.length && still.every(Boolean),
+      `${still.filter((x) => !x).length} of the panels were replaced or left the page while hidden`
+    );
     await sleep(WORKSPACE_SAVE_WAIT_MS);
     await probe.rest(`edit${PANEL_EDITS}`);
     await markHeld(ctx, `edit${PANEL_EDITS}`);
@@ -4223,14 +5309,21 @@ export const memoryPanels: Scenario = {
     let back: string | undefined;
     for (let i = 0; i < 100 && back === undefined; i++) {
       const now = await snapshotOf(win);
-      if (now && now.revision > before.revision + PANEL_EDITS) back = findHeading(now.state.pages[fixture.homePageId], fixture.heroId)?.heading;
+      if (now && now.revision > before.revision + PANEL_EDITS)
+        back = findHeading(now.state.pages[fixture.homePageId], fixture.heroId)?.heading;
       else await sleep(100);
     }
-    expect(back !== undefined && back !== heading(PANEL_EDITS), `the undo put ${back === undefined ? 'nothing' : 'the same heading'} back on the ${HERO_NAME}`);
+    expect(
+      back !== undefined && back !== heading(PANEL_EDITS),
+      `the undo put ${back === undefined ? 'nothing' : 'the same heading'} back on the ${HERO_NAME}`
+    );
     await preview(win).getByRole('heading', { name: back, exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
     await showDockView(win, 'inspect');
     const undone = (await field.isVisible()) ? await field.inputValue() : null;
-    expect(undone === back, `the Inspector, shown again after an undo while it was hidden, shows the Heading ${undone === null ? 'not at all' : `“${undone}”`}, not “${back}”`);
+    expect(
+      undone === back,
+      `the Inspector, shown again after an undo while it was hidden, shows the Heading ${undone === null ? 'not at all' : `“${undone}”`}, not “${back}”`
+    );
     await showSideView(win, 'pages');
     for (let i = 0; i < 4 && (await heroChip(win).count()); i++) await win.keyboard.press('Escape');
     expect(!(await heroChip(win).count()), `the ${HERO_NAME} is still selected after Escape`);
@@ -4276,7 +5369,12 @@ export const BROWSE_GROWTHS = [
 ] as const;
 
 /** Wait for `what` to be on the page (or gone): a check of the scenario's, failing with `message` when it is not. */
-async function shows(what: Locator, message: string, timeout = 15_000, state: 'visible' | 'attached' | 'detached' = 'visible'): Promise<void> {
+async function shows(
+  what: Locator,
+  message: string,
+  timeout = 15_000,
+  state: 'visible' | 'attached' | 'detached' = 'visible'
+): Promise<void> {
   const ok = await what
     .first()
     .waitFor({ state, timeout })
@@ -4287,7 +5385,10 @@ async function shows(what: Locator, message: string, timeout = 15_000, state: 'v
 
 /** The fixture's own pages (`/fixture-NNN/`) in their order, each with its address and the card it places (if any). */
 export function fixturePages(state: ProjectState): Array<{ id: string; route: string; title: string; card: string | null }> {
-  const cardOf = (n: number) => (Object.values(state.components).some((d) => d.owner === 'project' && d.name === `Fixture card ${String(n).padStart(2, '0')}`) ? `Card ${String(n).padStart(2, '0')}` : null);
+  const cardOf = (n: number) =>
+    Object.values(state.components).some((d) => d.owner === 'project' && d.name === `Fixture card ${String(n).padStart(2, '0')}`)
+      ? `Card ${String(n).padStart(2, '0')}`
+      : null;
   return state.site.pageOrder
     .map((id) => state.pages[id])
     .filter((p) => p && /^\/fixture-\d{3}\/$/.test(p.route))
@@ -4322,15 +5423,20 @@ export const memoryBrowse: Scenario = {
     const snap = await snapshotOf(win);
     expect(snap, 'no project is open');
     const pages = fixturePages(snap.state).slice(0, BROWSE_PAGES);
-    expect(pages.length === BROWSE_PAGES && pages.every((p) => p.card), `the ${fixture.spec.name} fixture has ${pages.length} pages of its own with a card, not ${BROWSE_PAGES}: memoryBrowse needs the large fixture`);
+    expect(
+      pages.length === BROWSE_PAGES && pages.every((p) => p.card),
+      `the ${fixture.spec.name} fixture has ${pages.length} pages of its own with a card, not ${BROWSE_PAGES}: memoryBrowse needs the large fixture`
+    );
     const pagesRail = win.locator('.rail button[data-rail="pages"]');
     if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.click();
     const frame = preview(win);
-    const shownPath = () => frame.locator('html').evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
+    const shownPath = () =>
+      frame.locator('html').evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
     for (const page of pages) {
       await win.locator(`[data-page="${page.id}"]`).first().click();
       // The canvas goes to another page inside its frame, as a visitor's link does: no new page load to report ready.
-      for (const until = Date.now() + 60_000; (await shownPath().catch(() => '')) !== page.route; await sleep(50)) expect(Date.now() < until, `the canvas never showed ${page.title} (${page.route})`);
+      for (const until = Date.now() + 60_000; (await shownPath().catch(() => '')) !== page.route; await sleep(50))
+        expect(Date.now() < until, `the canvas never showed ${page.title} (${page.route})`);
       await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30_000 });
       await frame.getByRole('heading', { name: page.card!, exact: true, level: 3 }).first().waitFor({ timeout: 30_000 });
     }
@@ -4340,7 +5446,9 @@ export const memoryBrowse: Scenario = {
     // the preview beside the panel shows that component. Insert photographs the tiles in view meanwhile.
     const insert = win.locator('.rail button[data-rail="insert"]');
     if ((await insert.getAttribute('aria-pressed')) !== 'true') await insert.click();
-    await win.locator('#editor-sidebar button.insert-more', { hasText: `Show all ${fixture.projectComponents} components` }).click({ timeout: 15_000 });
+    await win
+      .locator('#editor-sidebar button.insert-more', { hasText: `Show all ${fixture.projectComponents} components` })
+      .click({ timeout: 15_000 });
     // The tiles in view photographed first, each from a component preview of its own.
     await thumbsShown(win, fixture.projectComponents, 'opening Insert');
     await thumbsQuiet(ctx, 'opening Insert');
@@ -4351,17 +5459,37 @@ export const memoryBrowse: Scenario = {
     expect(cards.length === BROWSE_PREVIEWS, `the fixture has ${cards.length} cards to preview, not ${BROWSE_PREVIEWS}`);
     const peek = win.locator('.insert-peek.lib');
     for (const card of cards) {
-      const tile = win.locator('#editor-sidebar button.insert-tile.project[data-kind="component"]').filter({ has: win.locator(`[data-definition-id="${card.id}"]`) }).first();
+      const tile = win
+        .locator('#editor-sidebar button.insert-tile.project[data-kind="component"]')
+        .filter({ has: win.locator(`[data-definition-id="${card.id}"]`) })
+        .first();
       await tile.scrollIntoViewIfNeeded();
       await tile.hover();
-      await shows(peek.locator('.insert-peek-name strong', { hasText: card.name }), `resting on ${card.name} in Insert opened no preview of it`);
+      await shows(
+        peek.locator('.insert-peek-name strong', { hasText: card.name }),
+        `resting on ${card.name} in Insert opened no preview of it`
+      );
       // The preview's own page, served by the dev server, with the component mounted on it and showing its heading. The
       // editor's sizing of it afterwards (data-preview-state) is not waited for: it can miss the frame's answers and
       // give up, which says nothing of what the server did.
       const shot = win.frameLocator('.insert-peek.lib iframe');
-      const mounted = () => shot.locator('html').evaluate(() => (globalThis as unknown as { __siteoriginPreview?: { mounted?: boolean } }).__siteoriginPreview?.mounted === true, undefined, { timeout: 1000 }).catch(() => false);
-      for (const until = Date.now() + 30_000; !(await mounted()); await sleep(100)) expect(Date.now() < until, `the live preview of ${card.name} never mounted it`);
-      await shows(shot.locator('h3', { hasText: `Card ${card.name.slice(-2)}` }), `the live preview of ${card.name} does not show its heading`, 15_000, 'attached');
+      const mounted = () =>
+        shot
+          .locator('html')
+          .evaluate(
+            () => (globalThis as unknown as { __siteoriginPreview?: { mounted?: boolean } }).__siteoriginPreview?.mounted === true,
+            undefined,
+            { timeout: 1000 }
+          )
+          .catch(() => false);
+      for (const until = Date.now() + 30_000; !(await mounted()); await sleep(100))
+        expect(Date.now() < until, `the live preview of ${card.name} never mounted it`);
+      await shows(
+        shot.locator('h3', { hasText: `Card ${card.name.slice(-2)}` }),
+        `the live preview of ${card.name} does not show its heading`,
+        15_000,
+        'attached'
+      );
     }
     // Pointer away, the last preview closes (and is released); Insert closed once its thumbnails are drawn.
     await win.mouse.move(2, 2);
@@ -4370,7 +5498,10 @@ export const memoryBrowse: Scenario = {
     await insert.click();
     await thumbsQuiet(ctx, 'after the component previews');
     const after = await snapshotOf(win);
-    expect(after && after.revision === snap.revision, `looking around changed the project: revision ${after?.revision}, not ${snap.revision}`);
+    expect(
+      after && after.revision === snap.revision,
+      `looking around changed the project: revision ${after?.revision}, not ${snap.revision}`
+    );
     await probe.rest('previews');
   },
   measure(_trace, _fixture, readings = []) {
@@ -4414,12 +5545,22 @@ async function prepareBatchRequest(ctx: ScenarioContext, server: MockOpenAIServe
   const title = before.state.pages[fixture.homePageId].title;
   const limited = win.getByRole('button', { name: `What the AI may change: ${title}`, exact: true });
   if (!(await limited.count())) {
-    await win.getByRole('button', { name: /^What the AI may change: / }).first().click();
-    await win.getByRole('menuitemradio', { name: /^This page/ }).or(win.getByRole('menuitem', { name: /^This page/ })).first().click();
+    await win
+      .getByRole('button', { name: /^What the AI may change: / })
+      .first()
+      .click();
+    await win
+      .getByRole('menuitemradio', { name: /^This page/ })
+      .or(win.getByRole('menuitem', { name: /^This page/ }))
+      .first()
+      .click();
   }
   expect(await limited.count(), `request ${n} is not limited to the home page`);
   const { operations, final } = batchOperations(before.state, fixture.homePageId, `${ctx.iteration}-${n}`);
-  expect(operations.length === BATCH_OPERATIONS && final.size > BATCH_OPERATIONS / 2, `the home page has ${final.size} text properties to rewrite, too few for a batch of ${BATCH_OPERATIONS}`);
+  expect(
+    operations.length === BATCH_OPERATIONS && final.size > BATCH_OPERATIONS / 2,
+    `the home page has ${final.size} text properties to rewrite, too few for a batch of ${BATCH_OPERATIONS}`
+  );
   const heading = final.get(`${fixture.heroId}:heading`);
   expect(heading, 'the batch does not rewrite the home hero’s heading');
   server.script(toolCallReply('apply_operations', { expectedRevision: before.revision, operations }));
@@ -4454,10 +5595,19 @@ async function sendBatchRequest(ctx: ScenarioContext, req: BatchRequest) {
 async function checkBatchRequest(ctx: ScenarioContext, req: BatchRequest) {
   const { win, fixture } = ctx;
   const after = await snapshotOf(win);
-  expect(after && after.revision === req.before.revision + 1, `request ${req.n} left the project at revision ${after?.revision}, not ${req.before.revision + 1}`);
-  expect(holdsBatch(after.state.pages[fixture.homePageId], req.final), `the project does not hold every text request ${req.n} wrote on the home page`);
+  expect(
+    after && after.revision === req.before.revision + 1,
+    `request ${req.n} left the project at revision ${after?.revision}, not ${req.before.revision + 1}`
+  );
+  expect(
+    holdsBatch(after.state.pages[fixture.homePageId], req.final),
+    `the project does not hold every text request ${req.n} wrote on the home page`
+  );
   const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
-  expect(holdsBatch(existsSync(doc) ? JSON.parse(readFileSync(doc, 'utf8')) : null, req.final), `the home page’s document on disk does not hold every text request ${req.n} wrote`);
+  expect(
+    holdsBatch(existsSync(doc) ? JSON.parse(readFileSync(doc, 'utf8')) : null, req.final),
+    `the home page’s document on disk does not hold every text request ${req.n} wrote`
+  );
   const applied = await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(after.revision)), 30_000);
   expect(applied.first('canvas.revisionApplied', atRevision(after.revision)), `the canvas never reported request ${req.n} applied`);
 }
@@ -4480,7 +5630,17 @@ export const aiMemory: Scenario = {
     const server = await new MockOpenAIServer().start();
     try {
       // The scripted model, in native tool mode (no live provider), and the reload that takes the setting.
-      await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 } } } as never), server.baseURL);
+      await win.evaluate(
+        (url) =>
+          (globalThis as unknown as EditorPage).builder.app.setSettings({
+            ai: {
+              provider: 'local',
+              models: { local: 'test-model' },
+              local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 }
+            }
+          } as never),
+        server.baseURL
+      );
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
@@ -4499,8 +5659,14 @@ export const aiMemory: Scenario = {
         await checkBatchRequest(ctx, req);
       }
       const after = await snapshotOf(win);
-      expect(after && after.revision === start.revision + AI_MEMORY_RUNS, `the requests left the project at revision ${after?.revision}, not ${start.revision + AI_MEMORY_RUNS}`);
-      expect(server.requests.length >= 2 * AI_MEMORY_RUNS, `the scripted model was asked ${server.requests.length} times for ${AI_MEMORY_RUNS} requests of two turns each`);
+      expect(
+        after && after.revision === start.revision + AI_MEMORY_RUNS,
+        `the requests left the project at revision ${after?.revision}, not ${start.revision + AI_MEMORY_RUNS}`
+      );
+      expect(
+        server.requests.length >= 2 * AI_MEMORY_RUNS,
+        `the scripted model was asked ${server.requests.length} times for ${AI_MEMORY_RUNS} requests of two turns each`
+      );
       await probe.rest(`aiDone${AI_MEMORY_RUNS}`);
     } finally {
       await server.stop();
@@ -4530,7 +5696,10 @@ export const EMPTY_PAGE = `data:text/html;charset=utf-8,${encodeURIComponent('<!
  * mock keychain, src/main/index.ts; a hidden window kept at full speed, headless-desktop.ts), so the two differ only in
  * what the app does. The app's own memory choices (#1043) are its own and not here.
  */
-export const emptyAppSwitches = (platform: NodeJS.Platform = process.platform): string[] => ['use-mock-keychain', ...headlessSwitches(platform)];
+export const emptyAppSwitches = (platform: NodeJS.Platform = process.platform): string[] => [
+  'use-mock-keychain',
+  ...headlessSwitches(platform)
+];
 
 /**
  * The empty app's main script: Electron with those switches, its profile in `userData`, kept out of the Dock (as a
@@ -4561,7 +5730,17 @@ export const EMPTY_QUIT_MS = 30_000;
 
 /** The empty app's own folders inside `dir`: its profile, and the home and temp folders the app's launches get too. */
 function emptyPaths(dir: string) {
-  const p = { root: dir, profile: join(dir, 'profile'), workspace: join(dir, 'documents'), projects: join(dir, 'documents', 'SiteOrigin'), imports: join(dir, 'imports'), exports: join(dir, 'exports'), home: join(dir, 'home'), tmp: join(dir, 'tmp'), artifacts: join(dir, 'artifacts') };
+  const p = {
+    root: dir,
+    profile: join(dir, 'profile'),
+    workspace: join(dir, 'documents'),
+    projects: join(dir, 'documents', 'SiteOrigin'),
+    imports: join(dir, 'imports'),
+    exports: join(dir, 'exports'),
+    home: join(dir, 'home'),
+    tmp: join(dir, 'tmp'),
+    artifacts: join(dir, 'artifacts')
+  };
   for (const d of [p.home, p.tmp]) mkdirSync(d, { recursive: true });
   return p;
 }
@@ -4585,7 +5764,8 @@ async function launchEmptyApp(): Promise<{ app: ElectronApplication; win: Page; 
     app = await electron.launch({ args: ['.'], cwd: dir, env: sessionEnv(paths), timeout: EMPTY_LAUNCH_MS });
     pid = app.process().pid ?? 0;
     root = pid ? (await processTable()).filter((p) => p.pid === pid) : [];
-    if (!pid || !root.length) throw new Error('the empty Electron window’s process could not be read, so it could not be told apart from others when it ends');
+    if (!pid || !root.length)
+      throw new Error('the empty Electron window’s process could not be read, so it could not be told apart from others when it ends');
     const launched = app;
     const win = await withDeadline(
       (async () => {
@@ -4643,15 +5823,26 @@ async function checkWelcome(ctx: ScenarioContext) {
     const b = button.first();
     expect((await b.isVisible()) && (await b.isEnabled()), `${label} is not on Welcome, enabled`);
   }
-  expect((await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot())) === null, 'a project is open on Welcome');
-  expect(!(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()))), 'a window was shown: the run must stay headless');
+  expect(
+    (await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot())) === null,
+    'a project is open on Welcome'
+  );
+  expect(
+    !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()))),
+    'a window was shown: the run must stay headless'
+  );
 }
 
 /** The empty app as launched: one window, never shown, on the empty page, whose page Playwright has looked into as the
  *  app's checks look into Welcome (so its injected scripts are in both pages). */
 async function checkEmpty(app: ElectronApplication, win: Page) {
-  const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), url: w.webContents.getURL() })));
-  expect(windows.length === 1 && windows[0].url === EMPTY_PAGE && (await win.title()) === 'Empty', 'the empty Electron app does not have exactly one window on its empty page');
+  const windows = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), url: w.webContents.getURL() }))
+  );
+  expect(
+    windows.length === 1 && windows[0].url === EMPTY_PAGE && (await win.title()) === 'Empty',
+    'the empty Electron app does not have exactly one window on its empty page'
+  );
   expect(!windows[0].visible, 'the empty Electron window was shown: the run must stay headless');
   await win.locator('body').first().waitFor({ state: 'attached', timeout: 10_000 });
   expect((await win.locator('body').count()) === 1, 'the empty Electron window has no page');
@@ -4662,7 +5853,8 @@ export const welcome: Scenario = {
   after: 'launch',
   memory: true,
   deadlineMs: 8 * 60_000,
-  description: 'The memory of every process of the app at rest on a fresh Welcome, beside an empty Electron window’s (Electron’s floor on this machine) read the same way, and the difference: the part that is the app’s own.',
+  description:
+    'The memory of every process of the app at rest on a fresh Welcome, beside an empty Electron window’s (Electron’s floor on this machine) read the same way, and the difference: the part that is the app’s own.',
   async run(ctx) {
     const probe = ctx.memory;
     if (!probe) throw new Error('the welcome scenario was run without a memory probe');
@@ -4675,7 +5867,15 @@ export const welcome: Scenario = {
     const seen: ProcessEntry[] = [...empty.root];
     try {
       await withDeadline(checkEmpty(empty.app, empty.win), EMPTY_LAUNCH_MS, 'the empty Electron window’s check');
-      await withDeadline(probe.control('empty', electronSource(empty.app, () => empty.win), seen), EMPTY_READING_MS, 'the empty Electron window’s reading');
+      await withDeadline(
+        probe.control(
+          'empty',
+          electronSource(empty.app, () => empty.win),
+          seen
+        ),
+        EMPTY_READING_MS,
+        'the empty Electron window’s reading'
+      );
       await withDeadline(checkEmpty(empty.app, empty.win), EMPTY_LAUNCH_MS, 'the empty Electron window’s check');
     } finally {
       await closeEmptyApp(empty.app, empty.pid, seen, empty.dir);
@@ -4749,7 +5949,13 @@ export function framesOf(times: number[], long: number[], periodMs: number): Fra
     longest = Math.max(longest, dt);
     dropped += Math.max(0, Math.round(dt / periodMs) - 1);
   }
-  return { frames: times.length, droppedFrames: dropped, longestFrameMs: longest, longTasks: long.length, longTaskMs: long.reduce((n, d) => n + d, 0) };
+  return {
+    frames: times.length,
+    droppedFrames: dropped,
+    longestFrameMs: longest,
+    longTasks: long.length,
+    longTaskMs: long.reduce((n, d) => n + d, 0)
+  };
 }
 async function framesSeen(win: Page, periodMs: number): Promise<FramesSeen> {
   const { times, long } = (await win.evaluate(STOP_FRAMES)) as { times: number[]; long: number[] };
@@ -4783,9 +5989,22 @@ async function settledScroll(frame: FrameLocator): Promise<number> {
 type ChainAt = { point: { x: number; y: number } } | { heading: string };
 async function chainBoxes(frame: FrameLocator, at: ChainAt): Promise<Box[]> {
   return frame.locator('html').evaluate((_html, at) => {
-    type El = { getAttribute(n: string): string | null; hasAttribute(n: string): boolean; parentElement: El | null; textContent: string | null; getBoundingClientRect(): Box };
-    const doc = (globalThis as unknown as { document: { elementFromPoint(x: number, y: number): El | null; querySelectorAll(s: string): Iterable<El> } }).document;
-    let el: El | null = 'point' in at ? doc.elementFromPoint(at.point.x, at.point.y) : ([...doc.querySelectorAll('h1')].find((h) => h.textContent?.trim() === at.heading) ?? null);
+    type El = {
+      getAttribute(n: string): string | null;
+      hasAttribute(n: string): boolean;
+      parentElement: El | null;
+      textContent: string | null;
+      getBoundingClientRect(): Box;
+    };
+    const doc = (
+      globalThis as unknown as {
+        document: { elementFromPoint(x: number, y: number): El | null; querySelectorAll(s: string): Iterable<El> };
+      }
+    ).document;
+    let el: El | null =
+      'point' in at
+        ? doc.elementFromPoint(at.point.x, at.point.y)
+        : ([...doc.querySelectorAll('h1')].find((h) => h.textContent?.trim() === at.heading) ?? null);
     const out: Box[] = [];
     for (; el; el = el.parentElement) {
       if (!el.hasAttribute('data-so-node')) continue;
@@ -4803,7 +6022,12 @@ function outlines(drawn: Box, boxes: Box[], frame: Box, z: number): boolean {
     [0, 6].some((pad) => {
       const x = frame.x + b.x * z - pad;
       const y = frame.y + b.y * z - pad;
-      return Math.abs(drawn.x - x) <= OUTLINE_SLACK && Math.abs(drawn.y - y) <= OUTLINE_SLACK && Math.abs(drawn.width - (b.width * z + pad * 2)) <= OUTLINE_SLACK * 2 && Math.abs(drawn.height - (b.height * z + pad * 2)) <= OUTLINE_SLACK * 2;
+      return (
+        Math.abs(drawn.x - x) <= OUTLINE_SLACK &&
+        Math.abs(drawn.y - y) <= OUTLINE_SLACK &&
+        Math.abs(drawn.width - (b.width * z + pad * 2)) <= OUTLINE_SLACK * 2 &&
+        Math.abs(drawn.height - (b.height * z + pad * 2)) <= OUTLINE_SLACK * 2
+      );
     })
   );
 }
@@ -4820,13 +6044,18 @@ const INPUT_MS = 5_000;
 const input = (p: Promise<void>, what: string) => withDeadline(p, INPUT_MS, what);
 
 /** The preview loaded a page, or the project was read again from disk, between two times. */
-const reloadedIn = (t: Trace, from: number, to: number) => !!t.first('canvas.ready', inProc('renderer'), from, to) || !!t.first('session.reloadFromDisk', inProc('main'), from, to);
+const reloadedIn = (t: Trace, from: number, to: number) =>
+  !!t.first('canvas.ready', inProc('renderer'), from, to) || !!t.first('session.reloadFromDisk', inProc('main'), from, to);
 
 /** The editor's mark for one edge of one of `canvas`' windows, in one attempt (any attempt without one). */
 const atWindow =
   (window: string, edge: 'start' | 'end', attempt?: number) =>
   (r: PerfRecord): boolean =>
-    r.proc === 'renderer' && r.attrs?.scenario === 'canvas' && r.attrs?.window === window && r.attrs?.edge === edge && (attempt === undefined || r.attrs?.attempt === attempt);
+    r.proc === 'renderer' &&
+    r.attrs?.scenario === 'canvas' &&
+    r.attrs?.window === window &&
+    r.attrs?.edge === edge &&
+    (attempt === undefined || r.attrs?.attempt === attempt);
 /** The window's mark in its last attempt: the one measured. */
 function lastWindow(t: Trace, window: string, edge: 'start' | 'end'): PerfRecord | undefined {
   const all = t.all('canvas.window', atWindow(window, edge));
@@ -4858,7 +6087,8 @@ async function undisturbed(ctx: ScenarioContext, what: string, body: (attempt: n
       if (failed) throw failed;
       return;
     }
-    if (attempt >= WINDOW_TRIES) throw new Error(`the preview reloaded during ${what} ${WINDOW_TRIES} times (the project’s files kept changing on disk)`);
+    if (attempt >= WINDOW_TRIES)
+      throw new Error(`the preview reloaded during ${what} ${WINDOW_TRIES} times (the project’s files kept changing on disk)`);
     await settledAgain(ctx);
   }
 }
@@ -4869,7 +6099,9 @@ async function inWindow(ctx: ScenarioContext, window: (typeof CANVAS_WINDOWS)[nu
   await undisturbed(ctx, `the ${window}`, async (attempt) => {
     // From the page's top every time: a page loaded again can come back where it was scrolled to.
     const frame = preview(ctx.win);
-    await frame.locator('html').evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
+    await frame
+      .locator('html')
+      .evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
     expect((await settledScroll(frame)) === 0, `the page would not go back to its top before the ${window}`);
     await sleep(500);
     await watchFrames(ctx.win);
@@ -4885,7 +6117,8 @@ async function inWindow(ctx: ScenarioContext, window: (typeof CANVAS_WINDOWS)[nu
 export const canvas: Scenario = {
   name: 'canvas',
   after: 'open',
-  description: 'With the home hero selected, scroll the home page down and back with the wheel, then sweep the pointer across it, and check the outlines sit on what they outline.',
+  description:
+    'With the home hero selected, scroll the home page down and back with the wheel, then sweep the pointer across it, and check the outlines sit on what they outline.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
@@ -4903,7 +6136,11 @@ export const canvas: Scenario = {
     const box = await win.locator('.frame-box iframe').boundingBox();
     expect(box, 'the preview frame has no box');
     const view = await frame.locator('html').evaluate(() => {
-      const g = globalThis as unknown as { innerWidth: number; innerHeight: number; document: { documentElement: { scrollHeight: number } } };
+      const g = globalThis as unknown as {
+        innerWidth: number;
+        innerHeight: number;
+        document: { documentElement: { scrollHeight: number } };
+      };
       return { width: g.innerWidth, height: g.innerHeight, scrollable: g.document.documentElement.scrollHeight - g.innerHeight };
     });
     const z = box.width / view.width;
@@ -4950,18 +6187,26 @@ export const canvas: Scenario = {
       for (const [x0, y0, x1, y1] of legs)
         for (let i = 0; i <= SWEEP_STEPS; i++) {
           const f = i / SWEEP_STEPS;
-          await input(win.mouse.move(shown.x + shown.width * (x0 + (x1 - x0) * f), shown.y + shown.height * (y0 + (y1 - y0) * f)), 'a pointer move');
+          await input(
+            win.mouse.move(shown.x + shown.width * (x0 + (x1 - x0) * f), shown.y + shown.height * (y0 + (y1 - y0) * f)),
+            'a pointer move'
+          );
           await sleep(STEP_MS);
         }
       await sleep(300);
     });
-    await ctx.waitTrace((t) => !!t.first('canvas.hoverOutlined', inProc('renderer'), lastWindow(t, 'sweep', 'start')?.t ?? Infinity), 5_000);
+    await ctx.waitTrace(
+      (t) => !!t.first('canvas.hoverOutlined', inProc('renderer'), lastWindow(t, 'sweep', 'start')?.t ?? Infinity),
+      5_000
+    );
 
     // Not timed: scrolled part of the way down from the page's top, the selection's outline sits on the hero, half out of
     // view, and the hover's on an element of another of the page's sections under the pointer. From the top each time: a
     // page loaded again can come back where it was scrolled to.
     await undisturbed(ctx, 'the outlines’ check', async () => {
-      await frame.locator('html').evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
+      await frame
+        .locator('html')
+        .evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
       await input(win.mouse.move(shown.x + shown.width * 0.3, shown.y + shown.height / 2), 'a pointer move');
       const top = await settledScroll(frame);
       for (let i = 0; i < 5; i++) {
@@ -4971,18 +6216,38 @@ export const canvas: Scenario = {
       const at = await settledScroll(frame);
       expect(at > top, 'the page did not scroll before the outlines were checked');
       const spot = await frame.locator('html').evaluate((_html, heading) => {
-        type El = { contains(o: El): boolean; textContent: string | null; closest(s: string): El | null; parentElement: El | null; getBoundingClientRect(): Box };
-        const g = globalThis as unknown as { innerWidth: number; innerHeight: number; document: { querySelectorAll(s: string): Iterable<El> }; getComputedStyle(el: El): { position: string } };
+        type El = {
+          contains(o: El): boolean;
+          textContent: string | null;
+          closest(s: string): El | null;
+          parentElement: El | null;
+          getBoundingClientRect(): Box;
+        };
+        const g = globalThis as unknown as {
+          innerWidth: number;
+          innerHeight: number;
+          document: { querySelectorAll(s: string): Iterable<El> };
+          getComputedStyle(el: El): { position: string };
+        };
         const h1 = [...g.document.querySelectorAll('h1')].find((h) => h.textContent?.trim() === heading);
         const section = h1?.closest('section') ?? null;
         // In the page's own content (not the shared header or footer), and in nothing pinned to the view while it scrolls.
         for (const el of g.document.querySelectorAll('main [data-so-node]')) {
           if (section && (section.contains(el) || el.contains(section))) continue;
           let pinned = false;
-          for (let up: El | null = el; up && !pinned; up = up.parentElement) pinned = ['fixed', 'sticky'].includes(g.getComputedStyle(up).position);
+          for (let up: El | null = el; up && !pinned; up = up.parentElement)
+            pinned = ['fixed', 'sticky'].includes(g.getComputedStyle(up).position);
           if (pinned) continue;
           const r = el.getBoundingClientRect();
-          if (r.width >= 40 && r.height >= 20 && r.y >= 10 && r.y + r.height <= g.innerHeight - 10 && r.x >= 0 && r.x + r.width <= g.innerWidth) return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          if (
+            r.width >= 40 &&
+            r.height >= 20 &&
+            r.y >= 10 &&
+            r.y + r.height <= g.innerHeight - 10 &&
+            r.x >= 0 &&
+            r.x + r.width <= g.innerWidth
+          )
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         }
         return null;
       }, shownHeading);
@@ -4991,12 +6256,20 @@ export const canvas: Scenario = {
       await win.locator('.ov-hover').first().waitFor({ timeout: 10_000 });
       await sleep(500);
       const selected = await win.locator('.ov-selected').first().boundingBox();
-      expect(selected && outlines(selected, await chainBoxes(frame, { heading: shownHeading }), box, z), `the selection’s outline (${JSON.stringify(selected)}) is not on the ${HERO_NAME} after the scroll`);
+      expect(
+        selected && outlines(selected, await chainBoxes(frame, { heading: shownHeading }), box, z),
+        `the selection’s outline (${JSON.stringify(selected)}) is not on the ${HERO_NAME} after the scroll`
+      );
       const hovered = await win.locator('.ov-hover').first().boundingBox();
-      expect(hovered && outlines(hovered, await chainBoxes(frame, { point: spot }), box, z), `the hover’s outline (${JSON.stringify(hovered)}) is not on what the pointer is over`);
+      expect(
+        hovered && outlines(hovered, await chainBoxes(frame, { point: spot }), box, z),
+        `the hover’s outline (${JSON.stringify(hovered)}) is not on what the pointer is over`
+      );
     });
     await ctx.mark('scenario.end', { scenario: 'canvas' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('canvas', 'renderer')) && !!t.first('scenario.end', forScenario('canvas', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('canvas', 'renderer')) && !!t.first('scenario.end', forScenario('canvas', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -5007,7 +6280,10 @@ export const canvas: Scenario = {
     for (const w of CANVAS_WINDOWS) {
       // The last attempt: any before it had a reload during it, and was done again.
       const start = m.need(`canvas.window ${w} start`, lastWindow(trace, w, 'start'));
-      const end = m.need(`canvas.window ${w} end`, start && trace.first('canvas.window', atWindow(w, 'end', start.attrs?.attempt as number)));
+      const end = m.need(
+        `canvas.window ${w} end`,
+        start && trace.first('canvas.window', atWindow(w, 'end', start.attrs?.attempt as number))
+      );
       if (!start || !end) continue;
       const p = `canvas.${w}`;
       const gained = (name: string) => counter(end, name) - counter(start, name);
@@ -5020,7 +6296,8 @@ export const canvas: Scenario = {
       if (trackless(start) || trackless(end)) m.need(`${p}.renders (the editor did not count component renders)`, undefined);
       else m.count(`${p}.renders`, gained('react.renders'));
       // The editor's state changed, and the selectors of its store hooks that ran for that or in a render.
-      if (end.c?.['store.updates'] === undefined || end.c?.['store.selectorRuns'] === undefined) m.need(`${p}.storeUpdates, .selectorRuns (the editor did not count its store's updates and selectors)`, undefined);
+      if (end.c?.['store.updates'] === undefined || end.c?.['store.selectorRuns'] === undefined)
+        m.need(`${p}.storeUpdates, .selectorRuns (the editor did not count its store's updates and selectors)`, undefined);
       else {
         m.count(`${p}.storeUpdates`, gained('store.updates'));
         m.count(`${p}.selectorRuns`, gained('store.selectorRuns'));
@@ -5031,14 +6308,21 @@ export const canvas: Scenario = {
       if (!reports.length) m.need(`${p}: the page's reports (canvas.rects, canvas.hover spans)`, undefined);
       else {
         m.ms(`${p}.reportMs`, median(reports.map((r) => r.ms ?? NaN)));
-        m.ms(`${p}.reportMsTotal`, reports.reduce((n, r) => n + (r.ms ?? NaN), 0));
+        m.ms(
+          `${p}.reportMsTotal`,
+          reports.reduce((n, r) => n + (r.ms ?? NaN), 0)
+        );
       }
       // The page's own time measuring where its outlines are, for each report of them it posted.
       const pageMs = rectSpans.map((r) => r.attrs?.pageMs);
-      if (!rectSpans.length || pageMs.some((v) => typeof v !== 'number')) m.need(`${p}.pageMeasureMs (a report of the outlines without the page's time measuring them)`, undefined);
+      if (!rectSpans.length || pageMs.some((v) => typeof v !== 'number'))
+        m.need(`${p}.pageMeasureMs (a report of the outlines without the page's time measuring them)`, undefined);
       else {
         m.ms(`${p}.pageMeasureMs`, median(pageMs as number[]));
-        m.ms(`${p}.pageMeasureMsTotal`, (pageMs as number[]).reduce((n, v) => n + v, 0));
+        m.ms(
+          `${p}.pageMeasureMsTotal`,
+          (pageMs as number[]).reduce((n, v) => n + v, 0)
+        );
       }
       for (const k of ['frames', 'droppedFrames', 'longTasks'] as const) {
         const v = end.attrs?.[k];
@@ -5047,7 +6331,8 @@ export const canvas: Scenario = {
       }
       // A watch that saw fewer than half the frames the window should have had stalled: its dropped frames say nothing.
       const frames = end.attrs?.frames;
-      if (typeof frames === 'number' && typeof period === 'number' && frames < (end.t - start.t) / period / 2) m.need(`${p}.frames (the frame watch saw ${frames} frames in ${Math.round(end.t - start.t)} ms)`, undefined);
+      if (typeof frames === 'number' && typeof period === 'number' && frames < (end.t - start.t) / period / 2)
+        m.need(`${p}.frames (the frame watch saw ${frames} frames in ${Math.round(end.t - start.t)} ms)`, undefined);
       for (const k of ['longTaskMs', 'longestFrameMs'] as const) {
         const v = end.attrs?.[k];
         if (typeof v === 'number') m.ms(`${p}.${k}`, v);
@@ -5061,7 +6346,8 @@ export const canvas: Scenario = {
       const outlined = trace.all('canvas.hoverOutlined', inProc('renderer'), sweepStart.t, sweepEnd.t);
       const waits = outlined.map((r) => r.t - (typeof r.attrs?.movedAt === 'number' ? r.attrs.movedAt : NaN));
       if (!outlined.length) m.need('canvas.hoverOutlined (no hover outlined in the sweep)', undefined);
-      else if (waits.some((w) => !Number.isFinite(w))) m.need('canvas.hoverOutlined (a hover without the time the pointer moved)', undefined);
+      else if (waits.some((w) => !Number.isFinite(w)))
+        m.need('canvas.hoverOutlined (a hover without the time the pointer moved)', undefined);
       else {
         m.count('canvas.sweep.hoversOutlined', outlined.length);
         m.ms('canvas.sweep.hoverOutlineMs', median(waits));
@@ -5099,7 +6385,10 @@ const MARKERS_ID = 'so-perf-outline-markers';
 const atOutline =
   (edge: string, attempt?: number) =>
   (r: PerfRecord): boolean =>
-    r.proc === 'renderer' && r.attrs?.scenario === 'outlineScroll' && r.attrs?.edge === edge && (attempt === undefined || r.attrs?.attempt === attempt);
+    r.proc === 'renderer' &&
+    r.attrs?.scenario === 'outlineScroll' &&
+    r.attrs?.edge === edge &&
+    (attempt === undefined || r.attrs?.attempt === attempt);
 
 /** The frames of the editor's window as Chromium composited them, from a CDP screencast, until `stop`. */
 async function screencast(win: Page) {
@@ -5129,7 +6418,8 @@ async function pixelsOf(png: string): Promise<Pixels> {
 export const outlineScroll: Scenario = {
   name: 'outlineScroll',
   after: 'open',
-  description: 'With the home hero selected, scroll the home page down and back with the wheel, and read off the frames Chromium drew how far the selection outline is from the hero while the page moves.',
+  description:
+    'With the home hero selected, scroll the home page down and back with the wheel, and read off the frames Chromium drew how far the selection outline is from the hero while the page moves.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
@@ -5168,21 +6458,42 @@ export const outlineScroll: Scenario = {
     let heroBox: { x: number; y: number; width: number; height: number } | null = null;
     await undisturbed(ctx, 'the scroll', async (attempt) => {
       // From the page's top every time: a page loaded again can come back where it was scrolled to.
-      await frame.locator('html').evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
+      await frame
+        .locator('html')
+        .evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
       expect((await settledScroll(frame)) === 0, 'the page would not go back to its top before the scroll');
       // The hero's box as the page lays it out, and the markers put in the page below its bottom edge.
       const hero = await frame.locator('html').evaluate(
         (_html, a) => {
           type Rect = { x: number; y: number; width: number; height: number; top: number; bottom: number };
-          type El = { getBoundingClientRect(): Rect; style: { cssText: string; top: string }; appendChild(c: El): void; remove(): void; id: string; firstElementChild: El | null; children: Iterable<El> };
-          const g = globalThis as unknown as { innerWidth: number; scrollX: number; scrollY: number; getComputedStyle(e: El): { display: string }; document: { querySelectorAll(s: string): Iterable<El>; getElementById(id: string): El | null; createElement(t: string): El; documentElement: El } };
+          type El = {
+            getBoundingClientRect(): Rect;
+            style: { cssText: string; top: string };
+            appendChild(c: El): void;
+            remove(): void;
+            id: string;
+            firstElementChild: El | null;
+            children: Iterable<El>;
+          };
+          const g = globalThis as unknown as {
+            innerWidth: number;
+            scrollX: number;
+            scrollY: number;
+            getComputedStyle(e: El): { display: string };
+            document: {
+              querySelectorAll(s: string): Iterable<El>;
+              getElementById(id: string): El | null;
+              createElement(t: string): El;
+              documentElement: El;
+            };
+          };
           const d = g.document;
           // As the bridge measures what it outlines (rectOf): an element laid out as its children is their box. A
           // loop, not a named helper: the scripts' compiler wraps those in a function the page does not have.
           const found = [...d.querySelectorAll(`[data-so-node="${a.id}"]`)]
             .map((e) => {
               const b = { x: Infinity, y: Infinity, right: -Infinity, bottom: -Infinity };
-              for (const stack = [e]; stack.length; ) {
+              for (const stack = [e]; stack.length;) {
                 const c = stack.pop()!;
                 if (g.getComputedStyle(c).display === 'contents') {
                   stack.push(...c.children);
@@ -5203,7 +6514,8 @@ export const outlineScroll: Scenario = {
           d.getElementById(a.host)?.remove();
           const host = d.createElement('div');
           host.id = a.host;
-          host.style.cssText = 'all: initial; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none;';
+          host.style.cssText =
+            'all: initial; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none;';
           for (const m of a.markers) {
             const mark = d.createElement('div');
             mark.style.cssText = `all: initial; position: absolute; left: ${m.x * g.innerWidth - 4 + g.scrollX}px; top: ${r.bottom + m.below + g.scrollY}px; width: 8px; height: 30px; background: rgb(255, 0, 255);`;
@@ -5222,9 +6534,15 @@ export const outlineScroll: Scenario = {
       try {
         // The hero's bottom edge stays in view the whole way, with the markers below it.
         const edge = hero.bottom * z;
-        expect(edge - travel >= 12 && edge + (Math.max(...OUTLINE_MARKERS.map((m) => m.below)) + 30) * z <= shownHeight, `the ${HERO_NAME}'s bottom edge, ${Math.round(edge)}px down the frame, does not stay in view through a ${travel}px scroll`);
+        expect(
+          edge - travel >= 12 && edge + (Math.max(...OUTLINE_MARKERS.map((m) => m.below)) + 30) * z <= shownHeight,
+          `the ${HERO_NAME}'s bottom edge, ${Math.round(edge)}px down the frame, does not stay in view through a ${travel}px scroll`
+        );
         const inHero = (share: number) => hero.x <= share * view.width && share * view.width <= hero.x + hero.width;
-        expect(inHero(OUTLINE_COLUMN) && OUTLINE_MARKERS.every((m) => inHero(m.x)), `the ${HERO_NAME} does not span the columns the outline and markers are read in`);
+        expect(
+          inHero(OUTLINE_COLUMN) && OUTLINE_MARKERS.every((m) => inHero(m.x)),
+          `the ${HERO_NAME} does not span the columns the outline and markers are read in`
+        );
         const geo: ReadingGeometry = {
           dpr: editor.dpr,
           outlineX: box.x + OUTLINE_COLUMN * box.width,
@@ -5236,7 +6554,8 @@ export const outlineScroll: Scenario = {
         let readings: FrameReading[];
         try {
           // A frame at rest first: the screencast sends one at once, then one for each frame drawn.
-          for (const until = Date.now() + 5000; !cast.shots.length; await sleep(20)) expect(Date.now() < until, 'the screencast sent no frame');
+          for (const until = Date.now() + 5000; !cast.shots.length; await sleep(20))
+            expect(Date.now() < until, 'the screencast sent no frame');
           await sleep(300);
           const from = cast.shots.length - 1;
           await ctx.mark('outlineScroll.window', { scenario: 'outlineScroll', edge: 'start', attempt });
@@ -5254,7 +6573,10 @@ export const outlineScroll: Scenario = {
           await sleep(500);
           await ctx.mark('outlineScroll.window', { scenario: 'outlineScroll', edge: 'end', attempt });
           const pageTravel = travel / z;
-          expect(down >= pageTravel * 0.75, `the wheel scrolled the page from its top to ${down}px, short of the ${Math.round(pageTravel)}px its notches go`);
+          expect(
+            down >= pageTravel * 0.75,
+            `the wheel scrolled the page from its top to ${down}px, short of the ${Math.round(pageTravel)}px its notches go`
+          );
           expect(down - up >= pageTravel * 0.75, `the wheel brought the page back from ${down}px only to ${up}px`);
           // In the order drawn, which the screencast's delivery need not keep.
           const shots = cast.shots.slice(from).sort((a, b) => a.t - b.t);
@@ -5266,25 +6588,47 @@ export const outlineScroll: Scenario = {
         const read = summarizeOffsets(readings, periodMs);
         // Every frame shows the outline and the hero's edge: an outline hidden while the page moves trails nothing,
         // and is not an outline that kept up.
-        expect(read.unread === 0, `in ${read.unread} of the ${read.frames} frames drawn the outline or the ${HERO_NAME}'s edge could not be found`);
+        expect(
+          read.unread === 0,
+          `in ${read.unread} of the ${read.frames} frames drawn the outline or the ${HERO_NAME}'s edge could not be found`
+        );
         expect(read.moving >= 10, `only ${read.moving} of the ${read.frames} frames drawn showed the page moving`);
-        expect(Math.abs(read.restBefore) <= ATTACHED_PX, `before the scroll the outline is ${read.restBefore.toFixed(1)}px from the ${HERO_NAME}'s edge`);
-        expect(Math.abs(read.restAfter) <= ATTACHED_PX, `once the scroll stopped the outline is ${read.restAfter.toFixed(1)}px from the ${HERO_NAME}'s edge`);
+        expect(
+          Math.abs(read.restBefore) <= ATTACHED_PX,
+          `before the scroll the outline is ${read.restBefore.toFixed(1)}px from the ${HERO_NAME}'s edge`
+        );
+        expect(
+          Math.abs(read.restAfter) <= ATTACHED_PX,
+          `once the scroll stopped the outline is ${read.restAfter.toFixed(1)}px from the ${HERO_NAME}'s edge`
+        );
         await ctx.mark('outlineScroll.read', { scenario: 'outlineScroll', edge: 'read', attempt, ...read });
       } finally {
         await frame
           .locator('html')
-          .evaluate((_html, id) => (globalThis as unknown as { document: { getElementById(id: string): { remove(): void } | null } }).document.getElementById(id)?.remove(), MARKERS_ID)
+          .evaluate(
+            (_html, id) =>
+              (globalThis as unknown as { document: { getElementById(id: string): { remove(): void } | null } }).document
+                .getElementById(id)
+                ?.remove(),
+            MARKERS_ID
+          )
           .catch(() => undefined);
       }
     });
     // At rest the selection's outline, Add buttons and spacing handles are where they were: on the hero.
     expect(await heroChip(win).count(), `the ${HERO_NAME} is no longer selected after the scroll`);
     const selected = await win.locator('.ov-selected').first().boundingBox();
-    expect(selected && heroBox && outlines(selected, [heroBox], box, z), `the selection’s outline (${JSON.stringify(selected)}) is not on the ${HERO_NAME} (${JSON.stringify(heroBox)}) after the scroll`);
+    expect(
+      selected && heroBox && outlines(selected, [heroBox], box, z),
+      `the selection’s outline (${JSON.stringify(selected)}) is not on the ${HERO_NAME} (${JSON.stringify(heroBox)}) after the scroll`
+    );
     expect(await win.locator('[data-testid="canvas-add"]').count(), 'the selection has no Add buttons after the scroll');
     await ctx.mark('scenario.end', { scenario: 'outlineScroll' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('outlineScroll', 'renderer')) && !!t.first('scenario.end', forScenario('outlineScroll', 'main')));
+    await ctx.waitTrace(
+      (t) =>
+        !!t.first('scenario.end', forScenario('outlineScroll', 'renderer')) &&
+        !!t.first('scenario.end', forScenario('outlineScroll', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -5295,7 +6639,10 @@ export const outlineScroll: Scenario = {
     // The last attempt: any before it had a reload during it, and was done again.
     const starts = trace.all('outlineScroll.window', atOutline('start'));
     const attempt = Math.max(...starts.map((r) => (typeof r.attrs?.attempt === 'number' ? r.attrs.attempt : 0)));
-    const start = m.need('outlineScroll.window start', starts.find((r) => r.attrs?.attempt === attempt));
+    const start = m.need(
+      'outlineScroll.window start',
+      starts.find((r) => r.attrs?.attempt === attempt)
+    );
     const end = m.need('outlineScroll.window end', start && trace.first('outlineScroll.window', atOutline('end', attempt)));
     const read = m.need('outlineScroll.read', start && trace.first('outlineScroll.read', atOutline('read', attempt)));
     if (start && end) {
@@ -5332,7 +6679,16 @@ const WEB_EDGE = 2560;
 const SCENARIO_IMPORT_MS = 240_000;
 
 /** A library record as the scenario reads it from the snapshot. */
-type ImportedRecord = { id: string; name: string; file: string; mime: string; kind: string; width?: number; height?: number; variants?: Array<{ width: number; file: string }> };
+type ImportedRecord = {
+  id: string;
+  name: string;
+  file: string;
+  mime: string;
+  kind: string;
+  width?: number;
+  height?: number;
+  variants?: Array<{ width: number; file: string }>;
+};
 
 /**
  * The copies a web-sized copy of `w` × `h` is given: JPEG at each smaller width, WebP at those and its full width, and
@@ -5352,8 +6708,11 @@ export function copiesProblem(rec: ImportedRecord): string | null {
     if (!(ext in got)) return `a copy in another format (${v.file})`;
     got[ext].push(v.width);
   }
-  for (const ext of ['jpg', 'webp'] as const) if (got[ext].join(',') !== want[ext].join(',')) return `${ext} copies at ${got[ext].join(', ') || 'no widths'}, not ${want[ext].join(', ')}`;
-  if (got.avif.length && got.avif.join(',') !== want.avif.join(',')) return `AVIF copies at ${got.avif.join(', ')}, not ${want.avif.join(', ')} or none`;
+  for (const ext of ['jpg', 'webp'] as const)
+    if (got[ext].join(',') !== want[ext].join(','))
+      return `${ext} copies at ${got[ext].join(', ') || 'no widths'}, not ${want[ext].join(', ')}`;
+  if (got.avif.length && got.avif.join(',') !== want.avif.join(','))
+    return `AVIF copies at ${got.avif.join(', ')}, not ${want.avif.join(', ')} or none`;
   return null;
 }
 
@@ -5382,7 +6741,8 @@ function photoImport(mode: PhotoImportMode): Scenario {
   const name = PHOTO_IMPORT_NAMES[mode];
   const description = {
     web: 'Add 20 photos of 12 megapixels in Assets, confirming the import review as it opens, until each is in the library with every copy.',
-    originals: 'Add 20 photos of 12 megapixels in Assets, unticking every web-sized copy in the import review so each original is kept, until each is in the library with every copy.',
+    originals:
+      'Add 20 photos of 12 megapixels in Assets, unticking every web-sized copy in the import review so each original is kept, until each is in the library with every copy.',
     heic: 'Add 20 HEIC photos of 12 megapixels in Assets, confirming the import review that converts them, until each is in the library with every copy.'
   }[mode];
   return {
@@ -5393,7 +6753,10 @@ function photoImport(mode: PhotoImportMode): Scenario {
       const { win, app } = ctx;
       // Drawn (and for HEIC, converted) once per machine, before anything is timed.
       const photos = mode === 'heic' ? await scenarioHeicPhotos() : await scenarioPhotos();
-      const sources = mode === 'originals' ? new Map(photos.files.map((f) => [f.split('/').pop()!, createHash('sha256').update(readFileSync(f)).digest('hex')])) : null;
+      const sources =
+        mode === 'originals'
+          ? new Map(photos.files.map((f) => [f.split('/').pop()!, createHash('sha256').update(readFileSync(f)).digest('hex')]))
+          : null;
       const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
       expect(before, 'no project is open');
       const had = new Set(Object.keys(before.state.assets.assets));
@@ -5404,10 +6767,17 @@ function photoImport(mode: PhotoImportMode): Scenario {
       const back = win.locator('#editor-sidebar .asset-detail .asset-back');
       if (await back.count()) await back.first().click();
       // The panel's own button, or the empty library's when it has no images yet.
-      const add = win.locator('#editor-sidebar').getByRole('button', { name: /Add images/ }).first();
+      const add = win
+        .locator('#editor-sidebar')
+        .getByRole('button', { name: /Add images/ })
+        .first();
       await add.waitFor({ timeout: 15_000 });
       expect(await add.isEnabled(), 'Add images is not enabled');
-      const answer: DesktopCall = { op: 'setAnswers', answers: [{ dialog: 'open', selection: 'files', paths: photos.files }], request: null };
+      const answer: DesktopCall = {
+        op: 'setAnswers',
+        answers: [{ dialog: 'open', selection: 'files', paths: photos.files }],
+        request: null
+      };
       const set = (await app.evaluate(desktopInMain, answer)) as { error?: string };
       if (set.error) throw new Error(`The file chooser could not be answered: ${set.error}`);
       // Showing the view saves the workspace 300 ms later: that lands before the import starts, not in it.
@@ -5417,19 +6787,27 @@ function photoImport(mode: PhotoImportMode): Scenario {
       // The review opens for photos this large: each JPEG offered a web-sized copy and checked for one, each HEIC to convert.
       const confirm = win.getByTestId('import-review-add');
       await confirm.waitFor({ timeout: 60_000 });
-      expect((await confirm.innerText()).trim() === `Add ${PHOTO_COUNT} files to Assets`, `the import review offers “${(await confirm.innerText()).trim()}”, not all ${PHOTO_COUNT} photos`);
+      expect(
+        (await confirm.innerText()).trim() === `Add ${PHOTO_COUNT} files to Assets`,
+        `the import review offers “${(await confirm.innerText()).trim()}”, not all ${PHOTO_COUNT} photos`
+      );
       const copies = win.locator('.modal input[type="checkbox"]');
       if (mode === 'heic') {
         const converted = await win.locator('.modal [data-testid="import-review-row"].convert').count();
         expect(converted === PHOTO_COUNT, `the import review converts ${converted} photos, not ${PHOTO_COUNT}`);
         expect((await copies.count()) === 0, `the import review offers ${await copies.count()} web-sized copies of HEIC photos`);
       } else {
-        expect((await copies.count()) === PHOTO_COUNT, `the import review offers ${await copies.count()} web-sized copies, not ${PHOTO_COUNT}`);
-        for (let i = 0; i < PHOTO_COUNT; i++) expect(await copies.nth(i).isChecked(), `the import review does not offer photo ${i + 1} as a web-sized copy`);
+        expect(
+          (await copies.count()) === PHOTO_COUNT,
+          `the import review offers ${await copies.count()} web-sized copies, not ${PHOTO_COUNT}`
+        );
+        for (let i = 0; i < PHOTO_COUNT; i++)
+          expect(await copies.nth(i).isChecked(), `the import review does not offer photo ${i + 1} as a web-sized copy`);
         // Each original kept: every web-sized copy unticked, as a person does one by one.
         if (mode === 'originals') {
           for (let i = 0; i < PHOTO_COUNT; i++) await copies.nth(i).uncheck();
-          for (let i = 0; i < PHOTO_COUNT; i++) expect(!(await copies.nth(i).isChecked()), `photo ${i + 1} is still to be added as a web-sized copy`);
+          for (let i = 0; i < PHOTO_COUNT; i++)
+            expect(!(await copies.nth(i).isChecked()), `photo ${i + 1} is still to be added as a web-sized copy`);
         }
       }
       await confirm.click();
@@ -5466,12 +6844,18 @@ function photoImport(mode: PhotoImportMode): Scenario {
         const rec = byName.get(named);
         expect(rec, `no image named “${named}” was added`);
         const [w, h] = storedPhotoSize(mode, spec.turned);
-        expect(rec.kind === 'image' && rec.mime === 'image/jpeg' && rec.width === w && rec.height === h, `${named} was added as a ${rec.width} × ${rec.height} ${rec.mime}, not a ${w} × ${h} ${mode === 'originals' ? 'original' : 'web-sized'} JPEG`);
+        expect(
+          rec.kind === 'image' && rec.mime === 'image/jpeg' && rec.width === w && rec.height === h,
+          `${named} was added as a ${rec.width} × ${rec.height} ${rec.mime}, not a ${w} × ${h} ${mode === 'originals' ? 'original' : 'web-sized'} JPEG`
+        );
         // A kept original is the very file chosen; a web-sized copy is checked as its copies are.
         if (sources) {
           const at = join(ctx.projectDir, rec.file);
           expect(existsSync(at), `${rec.file} is not in the project`);
-          expect(createHash('sha256').update(readFileSync(at)).digest('hex') === sources.get(spec.name), `${rec.file} is not the original ${spec.name}`);
+          expect(
+            createHash('sha256').update(readFileSync(at)).digest('hex') === sources.get(spec.name),
+            `${rec.file} is not the original ${spec.name}`
+          );
         }
         // Every file on disk, each the size and format its record says.
         for (const f of [...(sources ? [] : [{ file: rec.file, width: w }]), ...(rec.variants ?? [])]) {
@@ -5479,12 +6863,20 @@ function photoImport(mode: PhotoImportMode): Scenario {
           expect(existsSync(at), `${f.file} is not in the project`);
           const meta = await sharp(at).metadata();
           const ext = f.file.split('.').pop();
-          expect(meta.width === f.width && (meta.autoOrient?.width ?? meta.width) === f.width, `${f.file} is ${meta.width} wide, not ${f.width}`);
+          expect(
+            meta.width === f.width && (meta.autoOrient?.width ?? meta.width) === f.width,
+            `${f.file} is ${meta.width} wide, not ${f.width}`
+          );
           expect({ jpg: 'jpeg', webp: 'webp', avif: 'heif' }[ext ?? ''] === meta.format, `${f.file} is ${meta.format}`);
           // Upright: a portrait photo's copies are portrait too.
-          if (meta.height) expect(spec.turned ? meta.height > meta.width! : meta.height < meta.width!, `${f.file} is not turned the way the photo is shown`);
+          if (meta.height)
+            expect(
+              spec.turned ? meta.height > meta.width! : meta.height < meta.width!,
+              `${f.file} is not turned the way the photo is shown`
+            );
           // The modern copies carry the photo's credits, which an export cannot add to them.
-          if (spec.credited && (ext === 'webp' || ext === 'avif')) expect(meta.exif?.includes('Ana Field'), `${f.file} does not carry the photo’s credits`);
+          if (spec.credited && (ext === 'webp' || ext === 'avif'))
+            expect(meta.exif?.includes('Ana Field'), `${f.file} does not carry the photo’s credits`);
         }
       }
       // Shown from the preview, as the canvas and Assets show them: each original and its smallest copy load.
@@ -5494,14 +6886,27 @@ function photoImport(mode: PhotoImportMode): Scenario {
       const urls = added.flatMap((a) => [a.file, a.variants![0].file].map((f) => `${devUrl}/${f.replace(/^static\//, '')}`));
       type Img = { naturalWidth: number; onload: (() => void) | null; onerror: (() => void) | null; src: string };
       const widths = await win.evaluate(
-        (list) => Promise.all(list.map((src) => new Promise<number>((resolve) => { const img = new (globalThis as unknown as { Image: new () => Img }).Image(); img.onload = () => resolve(img.naturalWidth); img.onerror = () => resolve(0); img.src = src; }))),
+        (list) =>
+          Promise.all(
+            list.map(
+              (src) =>
+                new Promise<number>((resolve) => {
+                  const img = new (globalThis as unknown as { Image: new () => Img }).Image();
+                  img.onload = () => resolve(img.naturalWidth);
+                  img.onerror = () => resolve(0);
+                  img.src = src;
+                })
+            )
+          ),
         urls
       );
       const unshown = widths.filter((x) => !x).length;
       expect(!unshown, `${unshown} of the ${urls.length} files the preview should serve did not load`);
       await sleep(ctx.settleMs);
       await ctx.mark('scenario.end', { scenario: name });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main'))
+      );
     },
     measure(trace) {
       const m = new Collector();
@@ -5512,10 +6917,17 @@ function photoImport(mode: PhotoImportMode): Scenario {
       const at = req?.t ?? Infinity;
       const done = m.need('import.done', trace.first('import.done', forScenario(name, 'renderer'), at));
       const revision = typeof done?.attrs?.revision === 'number' ? done.attrs.revision : NaN;
-      const shown = m.need('renderer.commit (the import)', trace.first('renderer.commit', (r) => r.proc === 'renderer' && r.attrs?.revision === revision, at));
+      const shown = m.need(
+        'renderer.commit (the import)',
+        trace.first('renderer.commit', (r) => r.proc === 'renderer' && r.attrs?.revision === revision, at)
+      );
       // The first commit to show any of the photos: with them all arriving together, the same one.
       const from0 = typeof req?.attrs?.revision === 'number' ? req.attrs.revision : NaN;
-      const first = trace.first('renderer.commit', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision > from0, at);
+      const first = trace.first(
+        'renderer.commit',
+        (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision > from0,
+        at
+      );
       m.span(`${p}.review`, m.need('controller.reviewImport', trace.first('controller.reviewImport', inProc('main'), from, at)));
       m.since(`${p}.total`, req, shown);
       m.since(`${p}.firstShown`, req, m.need('renderer.commit (the first photos)', first));
@@ -5540,7 +6952,8 @@ function photoImport(mode: PhotoImportMode): Scenario {
       const webs = mode === 'originals' ? 0 : PHOTO_COUNT;
       const web = webs ? kind('web') : [];
       const copies = kind('variants').filter((r) => num(r, 'encodes') > 0);
-      if (web.length !== webs || copies.length !== PHOTO_COUNT) m.need(`media.request marks (${web.length} web-sized and ${copies.length} copies of ${PHOTO_COUNT} photos)`, undefined);
+      if (web.length !== webs || copies.length !== PHOTO_COUNT)
+        m.need(`media.request marks (${web.length} web-sized and ${copies.length} copies of ${PHOTO_COUNT} photos)`, undefined);
       else {
         const med = (list: PerfRecord[], k: string) => median(list.map((r) => num(r, k)));
         if (webs) {
@@ -5553,19 +6966,36 @@ function photoImport(mode: PhotoImportMode): Scenario {
         for (const f of ['jpeg', 'webp', 'avif']) m.ms(`${p}.image.${f}Ms`, med(copies, `${f}Ms`));
       }
       m.count(`${p}.workerRequests`, asked.length);
-      m.count(`${p}.decodes`, asked.reduce((n, r) => n + num(r, 'decodes'), 0));
-      m.count(`${p}.encodes`, asked.reduce((n, r) => n + num(r, 'encodes'), 0));
+      m.count(
+        `${p}.decodes`,
+        asked.reduce((n, r) => n + num(r, 'decodes'), 0)
+      );
+      m.count(
+        `${p}.encodes`,
+        asked.reduce((n, r) => n + num(r, 'encodes'), 0)
+      );
       // Each worker's CPU from the first request it was given to the last it answered (requests that overlap share it),
       // and its peak memory; added up over the workers.
       const workers = new Map<unknown, { from: number; to: number; peak: number }>();
       for (const r of asked) {
         const w = workers.get(r.attrs?.worker) ?? { from: Infinity, to: -Infinity, peak: 0 };
-        workers.set(r.attrs?.worker, { from: Math.min(w.from, num(r, 'cpuStart')), to: Math.max(w.to, num(r, 'cpuEnd')), peak: Math.max(w.peak, num(r, 'peakRss')) });
+        workers.set(r.attrs?.worker, {
+          from: Math.min(w.from, num(r, 'cpuStart')),
+          to: Math.max(w.to, num(r, 'cpuEnd')),
+          peak: Math.max(w.peak, num(r, 'peakRss'))
+        });
       }
-      m.ms(`${p}.workerCpuMs`, [...workers.values()].reduce((n, w) => n + (w.to - w.from), 0));
+      m.ms(
+        `${p}.workerCpuMs`,
+        [...workers.values()].reduce((n, w) => n + (w.to - w.from), 0)
+      );
       const peaks = new Map([...workers].map(([k, w]) => [k, w.peak]));
       m.count(`${p}.workers`, peaks.size);
-      m.count(`${p}.workerPeakRss`, [...peaks.values()].reduce((n, v) => n + v, 0), 'bytes');
+      m.count(
+        `${p}.workerPeakRss`,
+        [...peaks.values()].reduce((n, v) => n + v, 0),
+        'bytes'
+      );
       m.count(`${p}.fileWrites`, delta(whole, 'fs.writes'));
       m.count(`${p}.durableWrites`, delta(whole, 'fs.durableWrites'));
       m.count(`${p}.fsyncs`, delta(whole, 'fs.fsyncs'));
@@ -5597,7 +7027,14 @@ export const CMDK_KEY_GAP_MS = 100;
 
 /** The command menu's rows, in order, as the listbox shows them: each option's id (which names its result) and text. */
 async function menuRows(win: Page): Promise<string[]> {
-  return win.locator('.cmdk-list [role="option"]').evaluateAll((els) => els.map((el) => `${(el as unknown as { id: string }).id.replace(/^.*?-(?=[a-z])/, '')} ${(el as unknown as { textContent: string | null }).textContent ?? ''}`));
+  return win
+    .locator('.cmdk-list [role="option"]')
+    .evaluateAll((els) =>
+      els.map(
+        (el) =>
+          `${(el as unknown as { id: string }).id.replace(/^.*?-(?=[a-z])/, '')} ${(el as unknown as { textContent: string | null }).textContent ?? ''}`
+      )
+    );
 }
 
 /** The results mark for a search of `chars` characters, from `from` on. */
@@ -5611,7 +7048,9 @@ export const cmdk: Scenario = {
     const { win } = ctx;
     // Nothing else open, and the editor's own page taking keys (not the preview's frame).
     for (let i = 0; i < 3 && (await win.locator('.overlay-backdrop').count()); i++) await win.keyboard.press('Escape');
-    await win.evaluate(() => (globalThis as unknown as { document: { activeElement: { blur?(): void } | null } }).document.activeElement?.blur?.());
+    await win.evaluate(() =>
+      (globalThis as unknown as { document: { activeElement: { blur?(): void } | null } }).document.activeElement?.blur?.()
+    );
     const periodMs = await framePeriod(win);
     expect(Number.isFinite(periodMs) && periodMs > 0, 'the editor drew no frames at rest');
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
@@ -5620,7 +7059,10 @@ export const cmdk: Scenario = {
     const input = win.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
     await input.waitFor({ timeout: 15_000 });
     await ctx.waitTrace((t) => !!t.first('cmdk.painted', inProc('renderer'), forScenarioStart(t, 'cmdk')), 15_000);
-    expect(await input.evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement), 'the command menu’s search does not have the focus');
+    expect(
+      await input.evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement),
+      'the command menu’s search does not have the focus'
+    );
     await sleep(500);
     await watchFrames(win);
     await ctx.mark('cmdk.typeStart', { scenario: 'cmdk' });
@@ -5629,13 +7071,19 @@ export const cmdk: Scenario = {
       await sleep(CMDK_KEY_GAP_MS);
     }
     // Until the results for the whole search are listed, then the frames' watch stops.
-    await ctx.waitTrace((t) => !!t.first('cmdk.results', resultsFor(CMDK_QUERY.length), t.first('cmdk.typeStart', inProc('renderer'))?.t ?? Infinity), 15_000);
+    await ctx.waitTrace(
+      (t) => !!t.first('cmdk.results', resultsFor(CMDK_QUERY.length), t.first('cmdk.typeStart', inProc('renderer'))?.t ?? Infinity),
+      15_000
+    );
     await sleep(500);
     await ctx.mark('cmdk.typeEnd', { scenario: 'cmdk', ...(await framesSeen(win, periodMs)) });
     expect((await input.inputValue()) === CMDK_QUERY, `the search holds “${await input.inputValue()}”, not what was typed`);
     const typed = await menuRows(win);
     // The search finds a page, sections placed on the site and the site's words, each listed.
-    expect(typed.some((r) => r.startsWith('page_3a')), `typing “${CMDK_QUERY}” lists no page`);
+    expect(
+      typed.some((r) => r.startsWith('page_3a')),
+      `typing “${CMDK_QUERY}” lists no page`
+    );
     // As many sections as the menu lists before Show more, and as many of the site's words as it previews: the search
     // matches more of both on the large fixture.
     const sections = typed.filter((r) => /^sec_3a\d/.test(r)).length;
@@ -5643,14 +7091,19 @@ export const cmdk: Scenario = {
     expect(sections >= 6, `typing “${CMDK_QUERY}” lists ${sections} sections on the site, not the 6 it lists before Show more`);
     expect(words >= 5, `typing “${CMDK_QUERY}” lists ${words} of the site’s words, not the 5 it previews`);
     await ctx.mark('scenario.end', { scenario: 'cmdk' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('cmdk', 'renderer')) && !!t.first('scenario.end', forScenario('cmdk', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('cmdk', 'renderer')) && !!t.first('scenario.end', forScenario('cmdk', 'main'))
+    );
     // Not timed: the same search entered at once lists the same rows in the same order, so what was typed a key at a
     // time was not left behind on an earlier search.
     await input.fill('');
     await input.fill(CMDK_QUERY);
     await sleep(1000);
     const pasted = await menuRows(win);
-    expect(JSON.stringify(pasted) === JSON.stringify(typed), `the search typed a key at a time lists ${typed.length} rows that differ from the ${pasted.length} the same search entered at once lists`);
+    expect(
+      JSON.stringify(pasted) === JSON.stringify(typed),
+      `the search typed a key at a time lists ${typed.length} rows that differ from the ${pasted.length} the same search entered at once lists`
+    );
     await win.keyboard.press('Escape');
     await win.locator('.cmdk').waitFor({ state: 'detached', timeout: 15_000 });
   },
@@ -5671,7 +7124,10 @@ export const cmdk: Scenario = {
     else {
       m.count('cmdk.keystrokes', keys.length);
       m.ms('cmdk.keyMs', median(keys.map((k) => k.ms ?? NaN)));
-      m.ms('cmdk.keyMsTotal', keys.reduce((n, k) => n + (k.ms ?? NaN), 0));
+      m.ms(
+        'cmdk.keyMsTotal',
+        keys.reduce((n, k) => n + (k.ms ?? NaN), 0)
+      );
       // From each key to the commit that lists its search's results, which can come after the key's own.
       const waits = keys.map((k) => {
         const chars = k.attrs?.chars as number;
@@ -5685,7 +7141,10 @@ export const cmdk: Scenario = {
         m.ms('cmdk.lastResultsMs', waits[waits.length - 1]);
       }
     }
-    const last = m.need('cmdk.results (the whole search)', trace.all('cmdk.results', resultsFor(CMDK_QUERY.length), typeStart.t, typeEnd.t).at(-1));
+    const last = m.need(
+      'cmdk.results (the whole search)',
+      trace.all('cmdk.results', resultsFor(CMDK_QUERY.length), typeStart.t, typeEnd.t).at(-1)
+    );
     if (last) {
       m.count('cmdk.rows', Number(last.attrs?.rows));
       m.count('cmdk.contentRows', Number(last.attrs?.content));
@@ -5729,10 +7188,15 @@ const POSTS_LIST = '#editor-sidebar .posts-panel [role="listbox"]';
 const POSTS_ROWS = `${POSTS_LIST} [role="option"][data-post]`;
 const POSTS_FIND_FIELD = '#editor-sidebar .posts-panel input[aria-label^="Find "]';
 const postBody = (win: Page) => win.locator('.post-writer .post-body[contenteditable="true"]');
-type PostsDom = { document: { activeElement: unknown; querySelectorAll(s: string): ArrayLike<{ getAttribute(n: string): string | null }> } };
+type PostsDom = {
+  document: { activeElement: unknown; querySelectorAll(s: string): ArrayLike<{ getAttribute(n: string): string | null }> };
+};
 
 /** The rows the Posts list holds, in order, by post. */
-const listedPosts = (win: Page): Promise<string[]> => win.locator(POSTS_ROWS).evaluateAll((els) => els.map((el) => (el as unknown as { getAttribute(n: string): string | null }).getAttribute('data-post') ?? ''));
+const listedPosts = (win: Page): Promise<string[]> =>
+  win
+    .locator(POSTS_ROWS)
+    .evaluateAll((els) => els.map((el) => (el as unknown as { getAttribute(n: string): string | null }).getAttribute('data-post') ?? ''));
 
 /** Until the Posts list holds `count` rows, the first of them `first`. */
 const listedUntil = (win: Page, count: number, first: string) =>
@@ -5763,7 +7227,11 @@ const focused = (el: unknown) => el === (globalThis as unknown as PostsDom).docu
 /** A sort chosen from the list's options menu, by its label. */
 async function sortPostsBy(win: Page, label: string) {
   await win.getByTestId(`collection-options-${POSTS_COLLECTION}`).click();
-  const item = win.getByRole('menuitemradio', { name: label, exact: true }).or(win.getByRole('menuitemcheckbox', { name: label, exact: true })).or(win.getByRole('menuitem', { name: label, exact: true })).first();
+  const item = win
+    .getByRole('menuitemradio', { name: label, exact: true })
+    .or(win.getByRole('menuitemcheckbox', { name: label, exact: true }))
+    .or(win.getByRole('menuitem', { name: label, exact: true }))
+    .first();
   await item.waitFor({ timeout: 15_000 });
   return item;
 }
@@ -5777,7 +7245,9 @@ export const posts: Scenario = {
     const snap = () => win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
     const first = await snap();
     expect(first, 'no project is open');
-    const have = Object.hasOwn(first.state.collections, POSTS_COLLECTION) ? Object.keys(first.state.collections[POSTS_COLLECTION].entries).length : 0;
+    const have = Object.hasOwn(first.state.collections, POSTS_COLLECTION)
+      ? Object.keys(first.state.collections[POSTS_COLLECTION].entries).length
+      : 0;
     expect(have === POSTS_COUNT, `the fixture has ${have} posts, not the ${POSTS_COUNT} this scenario measures: run it on large`);
     const newest = Array.from({ length: POSTS_COUNT }, (_, i) => `en_fx${String(POSTS_COUNT - i).padStart(4, '0')}`);
     for (let i = 0; i < 3 && (await win.locator('.overlay-backdrop').count()); i++) await win.keyboard.press('Escape');
@@ -5788,7 +7258,10 @@ export const posts: Scenario = {
     await win.locator('.rail [data-rail="posts"]').click();
     await win.locator(POSTS_ROWS).first().waitFor({ timeout: 15_000 });
     const listed = await listedPosts(win);
-    expect(JSON.stringify(listed) === JSON.stringify(newest), `the Posts list holds ${listed.length} rows starting ${listed.slice(0, 2).join(', ')}, not the ${POSTS_COUNT} posts newest first`);
+    expect(
+      JSON.stringify(listed) === JSON.stringify(newest),
+      `the Posts list holds ${listed.length} rows starting ${listed.slice(0, 2).join(', ')}, not the ${POSTS_COUNT} posts newest first`
+    );
     const cdp = await win.context().newCDPSession(win);
     try {
       await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
@@ -5807,7 +7280,10 @@ export const posts: Scenario = {
       await edge('edit', 'start');
       const refused = await win.evaluate(
         async ([pageId, nodeId, text]) => {
-          const r = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value: text }] }, { label: 'Benchmark edit' });
+          const r = await (globalThis as unknown as EditorPage).builder.project.apply(
+            { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value: text }] },
+            { label: 'Benchmark edit' }
+          );
           return r.ok ? null : (r.error?.message ?? 'no reason given');
         },
         [ctx.fixture.homePageId, ctx.fixture.heroId, heading] as const
@@ -5817,7 +7293,10 @@ export const posts: Scenario = {
       await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(target)), 30_000);
       await sleep(ctx.settleMs);
       await edge('edit', 'end', { revision: target });
-      expect(findHeading((await snap())!.state.pages[ctx.fixture.homePageId], ctx.fixture.heroId)?.heading === heading, 'the project does not hold the edit made with the list shown');
+      expect(
+        findHeading((await snap())!.state.pages[ctx.fixture.homePageId], ctx.fixture.heroId)?.heading === heading,
+        'the project does not hold the edit made with the list shown'
+      );
       expect(JSON.stringify(await listedPosts(win)) === JSON.stringify(newest), 'the Posts list changed with an edit on the canvas');
 
       // The find typed a key at a time, until the list holds what it finds.
@@ -5830,22 +7309,33 @@ export const posts: Scenario = {
         await win.keyboard.type(ch);
         await sleep(POSTS_KEY_GAP_MS);
       }
-      await ctx.waitTrace((t) => !!t.first('posts.listed', (r) => r.proc === 'renderer' && r.attrs?.chars === POSTS_FIND.length, findFrom), 15_000);
+      await ctx.waitTrace(
+        (t) => !!t.first('posts.listed', (r) => r.proc === 'renderer' && r.attrs?.chars === POSTS_FIND.length, findFrom),
+        15_000
+      );
       await sleep(500);
       await edge('find', 'end');
       expect((await find.inputValue()) === POSTS_FIND, `the find holds “${await find.inputValue()}”, not what was typed`);
       expect(await find.evaluate(focused), 'the find lost the focus while typing');
       const want = postsFound(POSTS_COUNT, POSTS_FIND);
       const typedRows = await listedPosts(win);
-      expect(JSON.stringify(typedRows) === JSON.stringify(want), `typing “${POSTS_FIND}” lists ${typedRows.length} posts (${typedRows.slice(0, 3).join(', ')}…), not the ${want.length} that hold it`);
+      expect(
+        JSON.stringify(typedRows) === JSON.stringify(want),
+        `typing “${POSTS_FIND}” lists ${typedRows.length} posts (${typedRows.slice(0, 3).join(', ')}…), not the ${want.length} that hold it`
+      );
       // Not timed: the same find entered at once lists the same rows; then the find is cleared.
       await find.fill('');
       await find.fill(POSTS_FIND);
       await sleep(500);
-      expect(JSON.stringify(await listedPosts(win)) === JSON.stringify(typedRows), 'the find typed a key at a time lists other rows than the same find entered at once');
+      expect(
+        JSON.stringify(await listedPosts(win)) === JSON.stringify(typedRows),
+        'the find typed a key at a time lists other rows than the same find entered at once'
+      );
       await find.fill('');
       await listedUntil(win, POSTS_COUNT, newest[0]);
-      await win.evaluate(() => (globalThis as unknown as { document: { activeElement: { blur?(): void } | null } }).document.activeElement?.blur?.());
+      await win.evaluate(() =>
+        (globalThis as unknown as { document: { activeElement: { blur?(): void } | null } }).document.activeElement?.blur?.()
+      );
 
       // Sorted by title from the list's options, until the list is in that order.
       const byTitle = await sortPostsBy(win, 'Title');
@@ -5856,7 +7346,10 @@ export const posts: Scenario = {
       await listedUntil(win, POSTS_COUNT, oldest[0]);
       await sleep(500);
       await edge('sort', 'end');
-      expect(JSON.stringify(await listedPosts(win)) === JSON.stringify(oldest), 'sorted by title, the list is not in its posts’ title order');
+      expect(
+        JSON.stringify(await listedPosts(win)) === JSON.stringify(oldest),
+        'sorted by title, the list is not in its posts’ title order'
+      );
       // Not timed: back to newest first.
       await (await sortPostsBy(win, 'Newest first')).click();
       await listedUntil(win, POSTS_COUNT, newest[0]);
@@ -5870,7 +7363,10 @@ export const posts: Scenario = {
       // The caret at the very end of the text, however its last line wraps.
       await body.evaluate((el) => {
         type Sel = { removeAllRanges(): void; addRange(r: unknown): void };
-        const g = globalThis as unknown as { document: { createRange(): { selectNodeContents(n: unknown): void; collapse(start: boolean): void } }; getSelection(): Sel };
+        const g = globalThis as unknown as {
+          document: { createRange(): { selectNodeContents(n: unknown): void; collapse(start: boolean): void } };
+          getSelection(): Sel;
+        };
         const range = g.document.createRange();
         range.selectNodeContents(el);
         range.collapse(false);
@@ -5906,7 +7402,9 @@ export const posts: Scenario = {
       expect(saved.revision === unsaved.revision + 1, `the typing was saved in ${saved.revision - unsaved.revision} changes, not one`);
       expect(JSON.stringify(await listedPosts(win)) === JSON.stringify(newest), 'the Posts list changed with the post’s text saved');
       await ctx.mark('scenario.end', { scenario: 'posts' });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('posts', 'renderer')) && !!t.first('scenario.end', forScenario('posts', 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario('posts', 'renderer')) && !!t.first('scenario.end', forScenario('posts', 'main'))
+      );
     } finally {
       await cdp.detach().catch(() => undefined);
     }
@@ -5953,8 +7451,18 @@ export const posts: Scenario = {
       }
       if (w === 'edit') {
         const revision = end.attrs?.revision as number;
-        const received = m.need('renderer.snapshotReceived (the edit)', trace.first('renderer.snapshotReceived', atRevision(revision), start.t, end.t));
-        m.since('posts.edit.commitMs', received, m.need('renderer.commit (the edit)', trace.first('renderer.commit', (r) => r.proc === 'renderer' && r.attrs?.revision === revision, received?.t ?? Infinity, end.t)));
+        const received = m.need(
+          'renderer.snapshotReceived (the edit)',
+          trace.first('renderer.snapshotReceived', atRevision(revision), start.t, end.t)
+        );
+        m.since(
+          'posts.edit.commitMs',
+          received,
+          m.need(
+            'renderer.commit (the edit)',
+            trace.first('renderer.commit', (r) => r.proc === 'renderer' && r.attrs?.revision === revision, received?.t ?? Infinity, end.t)
+          )
+        );
       }
       if (w === 'find' || w === 'type') {
         const name = w === 'find' ? 'posts.findKey' : 'post.keystroke';
@@ -5964,12 +7472,18 @@ export const posts: Scenario = {
         else {
           m.count(`${q}.keystrokes`, keys.length);
           m.ms(`${q}.keyMs`, median(keys.map((k) => k.ms ?? NaN)));
-          m.ms(`${q}.keyMsTotal`, keys.reduce((n, k) => n + (k.ms ?? NaN), 0));
+          m.ms(
+            `${q}.keyMsTotal`,
+            keys.reduce((n, k) => n + (k.ms ?? NaN), 0)
+          );
           if (w === 'find') {
             // From the last key to the commit listing what the whole find holds, which may come after the key's own.
             const last = keys[keys.length - 1];
             const lastStart = last.t - (last.ms ?? NaN);
-            const shown = m.need('posts.listed (the whole find)', trace.first('posts.listed', (r) => r.proc === 'renderer' && r.attrs?.chars === POSTS_FIND.length, lastStart, end.t));
+            const shown = m.need(
+              'posts.listed (the whole find)',
+              trace.first('posts.listed', (r) => r.proc === 'renderer' && r.attrs?.chars === POSTS_FIND.length, lastStart, end.t)
+            );
             if (shown) {
               m.ms('posts.find.lastResultsMs', shown.t - lastStart);
               m.count('posts.find.rowsFound', Number(shown.attrs?.rows));
@@ -5977,7 +7491,15 @@ export const posts: Scenario = {
           }
         }
       }
-      if (w === 'sort') m.since('posts.sort.ms', start, m.need('posts.listed (sorted by title)', trace.first('posts.listed', (r) => r.proc === 'renderer' && r.attrs?.sort === 'title', start.t, end.t)));
+      if (w === 'sort')
+        m.since(
+          'posts.sort.ms',
+          start,
+          m.need(
+            'posts.listed (sorted by title)',
+            trace.first('posts.listed', (r) => r.proc === 'renderer' && r.attrs?.sort === 'title', start.t, end.t)
+          )
+        );
       if (w === 'save') m.count('posts.save.revisions', Number(end.attrs?.revisions));
     }
     if (rendersCounted) m.count('posts.renders', renders);
@@ -6043,17 +7565,27 @@ export const pageSwitch: Scenario = {
       expect((await row.getAttribute('aria-selected')) === 'true', `step ${step}: the page clicked is not the one chosen in the list`);
       const frame = preview(win);
       await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 15_000 });
-      const at2 = await frame.locator('html').evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
+      const at2 = await frame
+        .locator('html')
+        .evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
       expect(at2.replace(/\/$/, '') === route.replace(/\/$/, ''), `step ${step}: the preview is at ${at2}, not ${route}`);
       const heading = findHeading(doc)?.heading;
-      if (heading) await frame.getByText(heading, { exact: true }).first().waitFor({ timeout: 15_000 }).catch(() => {
-        throw new PredicateError(`step ${step}: the preview of ${route} does not show its heading “${heading}”`);
-      });
+      if (heading)
+        await frame
+          .getByText(heading, { exact: true })
+          .first()
+          .waitFor({ timeout: 15_000 })
+          .catch(() => {
+            throw new PredicateError(`step ${step}: the preview of ${route} does not show its heading “${heading}”`);
+          });
       // Work the switch set off afterwards (the workspace's save of the page chosen) lands before the next.
       await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     }
     await ctx.mark('scenario.end', { scenario: 'pageSwitch' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('pageSwitch', 'renderer')) && !!t.first('scenario.end', forScenario('pageSwitch', 'main')));
+    await ctx.waitTrace(
+      (t) =>
+        !!t.first('scenario.end', forScenario('pageSwitch', 'renderer')) && !!t.first('scenario.end', forScenario('pageSwitch', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -6080,7 +7612,10 @@ export const pageSwitch: Scenario = {
       const asked = m.need(`canvas.pageAsked (${where})`, trace.first('canvas.pageAsked', forRoute, step.t, until));
       const navigate = m.need(`canvas.pageNavigate (${where})`, trace.first('canvas.pageNavigate', forRoute, step.t, until));
       const ready = m.need(`canvas.pageReady (${where})`, trace.first('canvas.pageReady', pageReadyAt(route), step.t, until));
-      const published = m.need(`preview.routePublished (${where})`, trace.first('preview.routePublished', inProc('main'), mainFrom, mainUntil));
+      const published = m.need(
+        `preview.routePublished (${where})`,
+        trace.first('preview.routePublished', inProc('main'), mainFrom, mainUntil)
+      );
       const served = m.need(`preview.routeServed (${where})`, trace.first('preview.routeServed', inProc('main'), mainFrom, mainUntil));
       if (!clicked || !selected || !asked || !navigate || !ready || !published || !served) continue;
       if (trace.first('perf.reactCommitsUncounted')) {
@@ -6120,7 +7655,11 @@ export const pageSwitch: Scenario = {
         // Counts are totals over the kind's switches; times the mean of them (the longest stall, the longest).
         if (COUNTS.has(key)) {
           if (values.some((v) => !Number.isFinite(v))) m.need(`${name} (a switch whose count could not be told)`, undefined);
-          else m.count(name, values.reduce((n, v) => n + v, 0));
+          else
+            m.count(
+              name,
+              values.reduce((n, v) => n + v, 0)
+            );
         } else if (key === 'mainStallMax') m.ms(name, Math.max(...values));
         else m.ms(name, values.reduce((n, v) => n + v, 0) / values.length);
       }
@@ -6151,7 +7690,22 @@ export function grownImages(from: number, to: number): Array<{ record: Record<st
     const bytes = fixturePng(i);
     const n = String(i).padStart(3, '0');
     const file = `static/assets/fixture-${n}.png`;
-    out.push({ file, bytes, record: { id: `img-${n}`, name: `Fixture image ${n}`, file, mime: 'image/png', bytes: bytes.length, width: 96, height: 72, hash: createHash('sha256').update(bytes).digest('hex'), kind: 'image', createdAt: ASSET_GROWN_AT } });
+    out.push({
+      file,
+      bytes,
+      record: {
+        id: `img-${n}`,
+        name: `Fixture image ${n}`,
+        file,
+        mime: 'image/png',
+        bytes: bytes.length,
+        width: 96,
+        height: 72,
+        hash: createHash('sha256').update(bytes).digest('hex'),
+        kind: 'image',
+        createdAt: ASSET_GROWN_AT
+      }
+    });
   }
   return out;
 }
@@ -6201,7 +7755,9 @@ async function picturesHeld(win: Page): Promise<{ pictures: number; pictureBytes
     let pictures = 0;
     let pictureBytes = 0;
     type Img = { complete: boolean; naturalWidth: number; naturalHeight: number };
-    for (const img of (globalThis as unknown as { document: { querySelectorAll(s: string): Iterable<Img> } }).document.querySelectorAll(`${sel} .asset-grid img`)) {
+    for (const img of (globalThis as unknown as { document: { querySelectorAll(s: string): Iterable<Img> } }).document.querySelectorAll(
+      `${sel} .asset-grid img`
+    )) {
       if (!img.complete || !img.naturalWidth) continue;
       pictures++;
       pictureBytes += img.naturalWidth * img.naturalHeight * 4;
@@ -6217,7 +7773,12 @@ async function picturesHeld(win: Page): Promise<{ pictures: number; pictureBytes
  * them all there does; one that skips, repeats or reorders an image, or shows none, does not.
  */
 async function walkGrid(win: Page, ids: string[]): Promise<{ seen: number; stops: number; broken: string | null; unseen: string | null }> {
-  return (await win.evaluate(`(${WALK_GRID})(${JSON.stringify(ASSET_BODY)}, ${JSON.stringify(ids)})`)) as { seen: number; stops: number; broken: string | null; unseen: string | null };
+  return (await win.evaluate(`(${WALK_GRID})(${JSON.stringify(ASSET_BODY)}, ${JSON.stringify(ids)})`)) as {
+    seen: number;
+    stops: number;
+    broken: string | null;
+    unseen: string | null;
+  };
 }
 /** The walk, run in the editor's page. Source text, as the frame watch is. */
 const WALK_GRID = `async (sel, order) => {
@@ -6275,7 +7836,9 @@ async function pickerPicturesHeld(win: Page, root: string): Promise<{ pictures: 
     let pictures = 0;
     let pictureBytes = 0;
     type Img = { complete: boolean; naturalWidth: number; naturalHeight: number };
-    for (const img of (globalThis as unknown as { document: { querySelectorAll(s: string): Iterable<Img> } }).document.querySelectorAll(`${sel} .insp-pick-grid img`)) {
+    for (const img of (globalThis as unknown as { document: { querySelectorAll(s: string): Iterable<Img> } }).document.querySelectorAll(
+      `${sel} .insp-pick-grid img`
+    )) {
       if (!img.complete || !img.naturalWidth) continue;
       pictures++;
       pictureBytes += img.naturalWidth * img.naturalHeight * 4;
@@ -6292,8 +7855,14 @@ async function pickerPicturesHeld(win: Page, root: string): Promise<{ pictures: 
  */
 const pickerPictured = (sel: string): boolean => {
   type Box = { top: number; bottom: number; height: number };
-  type El = { getBoundingClientRect(): Box; querySelector(s: string): (El & { complete?: boolean; naturalWidth?: number }) | null; querySelectorAll(s: string): Iterable<El> };
-  const grid = (globalThis as unknown as { document: { querySelector(s: string): El | null } }).document.querySelector(`${sel} .insp-pick-grid`);
+  type El = {
+    getBoundingClientRect(): Box;
+    querySelector(s: string): (El & { complete?: boolean; naturalWidth?: number }) | null;
+    querySelectorAll(s: string): Iterable<El>;
+  };
+  const grid = (globalThis as unknown as { document: { querySelector(s: string): El | null } }).document.querySelector(
+    `${sel} .insp-pick-grid`
+  );
   if (!grid) return false;
   const box = grid.getBoundingClientRect();
   let seen = 0;
@@ -6313,8 +7882,17 @@ const pickerPictured = (sel: string): boolean => {
  * is scrolled to its top and to its end. A function with no functions inside it (see pickerPictured).
  */
 const pickerView = (sel: string): { first: string | null; last: string | null; top: boolean; end: boolean; scrollTop: number } => {
-  type El = { scrollTop: number; scrollHeight: number; clientHeight: number; getBoundingClientRect(): { top: number; bottom: number }; getAttribute(n: string): string | null; querySelectorAll(s: string): Iterable<El> };
-  const grid = (globalThis as unknown as { document: { querySelector(s: string): El | null } }).document.querySelector(`${sel} .insp-pick-grid`);
+  type El = {
+    scrollTop: number;
+    scrollHeight: number;
+    clientHeight: number;
+    getBoundingClientRect(): { top: number; bottom: number };
+    getAttribute(n: string): string | null;
+    querySelectorAll(s: string): Iterable<El>;
+  };
+  const grid = (globalThis as unknown as { document: { querySelector(s: string): El | null } }).document.querySelector(
+    `${sel} .insp-pick-grid`
+  );
   if (!grid) return { first: null, last: null, top: false, end: false, scrollTop: -1 };
   const box = grid.getBoundingClientRect();
   let first: string | null = null;
@@ -6325,15 +7903,24 @@ const pickerView = (sel: string): { first: string | null; last: string | null; t
     first ??= o.getAttribute('title');
     last = o.getAttribute('title');
   }
-  return { first, last, top: grid.scrollTop <= 1, end: grid.scrollTop >= grid.scrollHeight - grid.clientHeight - 1, scrollTop: Math.round(grid.scrollTop) };
+  return {
+    first,
+    last,
+    top: grid.scrollTop <= 1,
+    end: grid.scrollTop >= grid.scrollHeight - grid.clientHeight - 1,
+    scrollTop: Math.round(grid.scrollTop)
+  };
 };
 
 /** The grid's scroll position and how far it can go. */
 const gridScroll = (win: Page) =>
-  win.locator(ASSET_BODY).first().evaluate((el) => {
-    const b = el as unknown as { scrollTop: number; scrollHeight: number; clientHeight: number };
-    return { top: b.scrollTop, max: b.scrollHeight - b.clientHeight };
-  });
+  win
+    .locator(ASSET_BODY)
+    .first()
+    .evaluate((el) => {
+      const b = el as unknown as { scrollTop: number; scrollHeight: number; clientHeight: number };
+      return { top: b.scrollTop, max: b.scrollHeight - b.clientHeight };
+    });
 
 /** The Assets view hidden behind Pages, so showing it again is what is measured. */
 async function hideAssets(win: Page) {
@@ -6343,7 +7930,13 @@ async function hideAssets(win: Page) {
 }
 
 /** Which tile has the focus. */
-const focusedTile = (win: Page) => win.evaluate(() => (globalThis as unknown as { document: { activeElement: { getAttribute(n: string): string | null } | null } }).document.activeElement?.getAttribute('data-asset') ?? null);
+const focusedTile = (win: Page) =>
+  win.evaluate(
+    () =>
+      (
+        globalThis as unknown as { document: { activeElement: { getAttribute(n: string): string | null } | null } }
+      ).document.activeElement?.getAttribute('data-asset') ?? null
+  );
 
 const atAssets =
   (at: string, window: string, edge: 'start' | 'end') =>
@@ -6353,15 +7946,21 @@ const atAssets =
 export const assets: Scenario = {
   name: 'assets',
   after: 'open',
-  description: 'In Assets, show the grid of the fixture’s 300 images, take an edit with it shown, scroll it to its end, and walk it with the keyboard; then grow the library to 1,000 images (untimed) and do the same. Run it on large.',
+  description:
+    'In Assets, show the grid of the fixture’s 300 images, take an edit with it shown, scroll it to its end, and walk it with the keyboard; then grow the library to 1,000 images (untimed) and do the same. Run it on large.',
   async run(ctx) {
     const { win } = ctx;
     const snap = () => win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
     const first = await snap();
     expect(first, 'no project is open');
     const own = Object.values(first.state.assets.assets).filter((a) => a.kind === 'image').length;
-    expect(own === ASSET_LIBRARIES[0].images, `the fixture has ${own} images, not the ${ASSET_LIBRARIES[0].images} this scenario measures first: run it on large`);
-    const sort = await win.evaluate(() => (globalThis as unknown as { localStorage: { getItem(k: string): string | null } }).localStorage.getItem('siteorigin.assetSort'));
+    expect(
+      own === ASSET_LIBRARIES[0].images,
+      `the fixture has ${own} images, not the ${ASSET_LIBRARIES[0].images} this scenario measures first: run it on large`
+    );
+    const sort = await win.evaluate(() =>
+      (globalThis as unknown as { localStorage: { getItem(k: string): string | null } }).localStorage.getItem('siteorigin.assetSort')
+    );
     await settledAgain(ctx);
     const periodMs = await framePeriod(win);
     expect(Number.isFinite(periodMs) && periodMs > 0, 'the editor drew no frames at rest');
@@ -6379,10 +7978,16 @@ export const assets: Scenario = {
           mkdirSync(dirname(join(ctx.projectDir, g.file)), { recursive: true });
           writeFileSync(join(ctx.projectDir, g.file), g.bytes);
         }
-        const refused = await win.evaluate(async (records) => {
-          const r = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: records.map((asset) => ({ type: 'asset.add', asset })) } as never, { label: 'Benchmark images' });
-          return r.ok ? null : (r.error?.message ?? 'no reason given');
-        }, grown.map((g) => g.record));
+        const refused = await win.evaluate(
+          async (records) => {
+            const r = await (globalThis as unknown as EditorPage).builder.project.apply(
+              { operations: records.map((asset) => ({ type: 'asset.add', asset })) } as never,
+              { label: 'Benchmark images' }
+            );
+            return r.ok ? null : (r.error?.message ?? 'no reason given');
+          },
+          grown.map((g) => g.record)
+        );
         expect(refused === null, `adding the benchmark's images was refused: ${refused}`);
         await settledAgain(ctx);
       }
@@ -6399,11 +8004,33 @@ export const assets: Scenario = {
       await watchFrames(win);
       await ctx.mark('assets.window', { scenario: 'assets', at, window: 'show', edge: 'start' });
       await win.locator('.rail [data-rail="assets"]').click();
-      await win.waitForFunction(() => (globalThis as unknown as { __perfShow: { picturedAt: number | null } }).__perfShow.picturedAt !== null, undefined, { timeout: 30_000, polling: 100 });
-      const shown = (await win.evaluate('globalThis.__perfShow.stop()')) as { clickAt: number | null; laidOutAt: number | null; picturedAt: number | null; inView: number };
-      await ctx.mark('assets.window', { scenario: 'assets', at, window: 'show', edge: 'end', ...(await framesSeen(win, periodMs)), showMs: shown.clickAt !== null && shown.laidOutAt !== null ? shown.laidOutAt - shown.clickAt : -1, picturesMs: shown.clickAt !== null && shown.picturedAt !== null ? shown.picturedAt - shown.clickAt : -1, inView: shown.inView, tiles: await win.locator(ASSET_TILES).count() });
+      await win.waitForFunction(
+        () => (globalThis as unknown as { __perfShow: { picturedAt: number | null } }).__perfShow.picturedAt !== null,
+        undefined,
+        { timeout: 30_000, polling: 100 }
+      );
+      const shown = (await win.evaluate('globalThis.__perfShow.stop()')) as {
+        clickAt: number | null;
+        laidOutAt: number | null;
+        picturedAt: number | null;
+        inView: number;
+      };
+      await ctx.mark('assets.window', {
+        scenario: 'assets',
+        at,
+        window: 'show',
+        edge: 'end',
+        ...(await framesSeen(win, periodMs)),
+        showMs: shown.clickAt !== null && shown.laidOutAt !== null ? shown.laidOutAt - shown.clickAt : -1,
+        picturesMs: shown.clickAt !== null && shown.picturedAt !== null ? shown.picturedAt - shown.clickAt : -1,
+        inView: shown.inView,
+        tiles: await win.locator(ASSET_TILES).count()
+      });
       expect(shown.inView > 0, 'the grid showed no tiles in view');
-      expect((await win.locator(ASSET_TILES).first().getAttribute('data-asset')) === order[0], 'the grid does not start with the first image in its order');
+      expect(
+        (await win.locator(ASSET_TILES).first().getAttribute('data-asset')) === order[0],
+        'the grid does not start with the first image in its order'
+      );
 
       // An edit elsewhere with the grid shown: the project the editor receives is drawn again.
       await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
@@ -6412,7 +8039,10 @@ export const assets: Scenario = {
       const heading = `Assets heading ${ctx.iteration} ${at}`;
       const refused = await win.evaluate(
         async ([pageId, nodeId, text]) => {
-          const r = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value: text }] }, { label: 'Benchmark edit' });
+          const r = await (globalThis as unknown as EditorPage).builder.project.apply(
+            { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value: text }] },
+            { label: 'Benchmark edit' }
+          );
           return r.ok ? null : (r.error?.message ?? 'no reason given');
         },
         [ctx.fixture.homePageId, ctx.fixture.heroId, heading] as const
@@ -6422,7 +8052,10 @@ export const assets: Scenario = {
       await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(target)), 30_000);
       await sleep(ctx.settleMs);
       await ctx.mark('assets.window', { scenario: 'assets', at, window: 'edit', edge: 'end', revision: target });
-      expect(findHeading((await snap())!.state.pages[ctx.fixture.homePageId], ctx.fixture.heroId)?.heading === heading, 'the project does not hold the edit made with the grid shown');
+      expect(
+        findHeading((await snap())!.state.pages[ctx.fixture.homePageId], ctx.fixture.heroId)?.heading === heading,
+        'the project does not hold the edit made with the grid shown'
+      );
 
       // Scrolled with the wheel from the grid's top to its end.
       const body = await win.locator(ASSET_BODY).first().boundingBox();
@@ -6440,13 +8073,30 @@ export const assets: Scenario = {
         await sleep(STEP_MS);
         pos = await gridScroll(win);
       }
-      await ctx.mark('assets.window', { scenario: 'assets', at, window: 'scroll', edge: 'end', notches, ...(await framesSeen(win, periodMs)) });
-      expect(pos.top >= pos.max - 1, `the wheel took the grid ${Math.round(pos.top)} of its ${Math.round(pos.max)}px in ${notches} notches`);
+      await ctx.mark('assets.window', {
+        scenario: 'assets',
+        at,
+        window: 'scroll',
+        edge: 'end',
+        notches,
+        ...(await framesSeen(win, periodMs))
+      });
+      expect(
+        pos.top >= pos.max - 1,
+        `the wheel took the grid ${Math.round(pos.top)} of its ${Math.round(pos.max)}px in ${notches} notches`
+      );
       // At its end, the last image is there, showing its picture once it has loaded.
       await sleep(1000);
       const lastTile = win.locator(`${ASSET_BODY} .asset-grid [data-asset="${order[order.length - 1]}"]`);
       expect(await lastTile.count(), 'the grid’s end does not show the last image');
-      const lastShown = await lastTile.locator('img').evaluate((img) => (img as unknown as { complete: boolean; naturalWidth: number }).complete && (img as unknown as { naturalWidth: number }).naturalWidth > 0).catch(() => false);
+      const lastShown = await lastTile
+        .locator('img')
+        .evaluate(
+          (img) =>
+            (img as unknown as { complete: boolean; naturalWidth: number }).complete &&
+            (img as unknown as { naturalWidth: number }).naturalWidth > 0
+        )
+        .catch(() => false);
       expect(lastShown, 'the grid’s last image does not show its picture');
       const held = await picturesHeld(win);
       await ctx.mark('assets.held', { scenario: 'assets', at, ...held });
@@ -6455,10 +8105,16 @@ export const assets: Scenario = {
       // Not timed: the grid shows the whole library, in its order, from its top to its end.
       const walked = await walkGrid(win, order);
       expect(!walked.broken, `walking the grid: ${walked.broken}`);
-      expect(walked.seen === lib.images && !walked.unseen, `walking the grid in ${walked.stops} stops showed ${walked.seen} of the library's ${lib.images} images (not ${walked.unseen})`);
+      expect(
+        walked.seen === lib.images && !walked.unseen,
+        `walking the grid in ${walked.stops} stops showed ${walked.seen} of the library's ${lib.images} images (not ${walked.unseen})`
+      );
 
       // Not timed: the keyboard walks the whole grid (End, Home, arrows) and Enter opens the image focused.
-      await win.locator(ASSET_BODY).first().evaluate((el) => ((el as unknown as { scrollTop: number }).scrollTop = 0));
+      await win
+        .locator(ASSET_BODY)
+        .first()
+        .evaluate((el) => ((el as unknown as { scrollTop: number }).scrollTop = 0));
       await sleep(300);
       await win.locator(ASSET_TILES).first().focus();
       expect((await focusedTile(win)) === order[0], 'the first tile would not take the focus');
@@ -6468,7 +8124,13 @@ export const assets: Scenario = {
       expect((await focusedTile(win)) === order[0], `Home moved the focus to ${await focusedTile(win)}, not the first image`);
       await win.keyboard.press('ArrowRight');
       expect((await focusedTile(win)) === order[1], 'ArrowRight did not move the focus to the second image');
-      const cols = await win.locator(ASSET_TILES).evaluateAll((els) => els.filter((e) => (e as unknown as { offsetTop: number }).offsetTop === (els[0] as unknown as { offsetTop: number }).offsetTop).length);
+      const cols = await win
+        .locator(ASSET_TILES)
+        .evaluateAll(
+          (els) =>
+            els.filter((e) => (e as unknown as { offsetTop: number }).offsetTop === (els[0] as unknown as { offsetTop: number }).offsetTop)
+              .length
+        );
       await win.keyboard.press('ArrowDown');
       expect((await focusedTile(win)) === order[1 + cols], `ArrowDown did not move the focus one row (${cols} images) down`);
       await win.keyboard.press('Enter');
@@ -6490,10 +8152,20 @@ export const assets: Scenario = {
       for (const pk of ASSET_PICKERS) {
         const tiles = `${pk.root} .insp-pick-grid [role="option"]`;
         // The right panel's view on screen, if any: read at once, as the AI may have put the panel away.
-        const dockTab = (await win.evaluate(`document.querySelector('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]')?.getAttribute('data-rail') ?? null`)) as string | null;
+        const dockTab = (await win.evaluate(
+          `document.querySelector('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]')?.getAttribute('data-rail') ?? null`
+        )) as string | null;
         // In the middle of the page's view, clear of the shared header that stays on top of it.
-        const section = preview(win).getByRole('heading', { name: pk.key === 'imagePicker' ? hero : GALLERY_HEADING, exact: true, level: pk.key === 'imagePicker' ? 1 : 2 }).first();
-        await section.evaluate((h) => (h as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center', behavior: 'instant' }));
+        const section = preview(win)
+          .getByRole('heading', {
+            name: pk.key === 'imagePicker' ? hero : GALLERY_HEADING,
+            exact: true,
+            level: pk.key === 'imagePicker' ? 1 : 2
+          })
+          .first();
+        await section.evaluate((h) =>
+          (h as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center', behavior: 'instant' })
+        );
         // Clicked where it now is: the click's own scroll would put it back under the header.
         const where = await section.boundingBox();
         expect(where, `the ${pk.label}'s section heading has no box on the page`);
@@ -6509,7 +8181,10 @@ export const assets: Scenario = {
         await win.waitForFunction(pickerPictured, pk.root, { timeout: 30_000, polling: 'raf' });
         await ctx.mark('assets.window', { scenario: 'assets', at, window: pk.key, edge: 'end', tiles: await win.locator(tiles).count() });
         const atTop = await win.evaluate(pickerView, pk.root);
-        expect(atTop.top && (atTop.first ?? '').startsWith(names[0]), `the ${pk.label} opens on “${atTop.first}” at ${atTop.scrollTop}px, not ${names[0]} at its top`);
+        expect(
+          atTop.top && (atTop.first ?? '').startsWith(names[0]),
+          `the ${pk.label} opens on “${atTop.first}” at ${atTop.scrollTop}px, not ${names[0]} at its top`
+        );
         const grid = win.locator(`${pk.root} .insp-pick-grid`).first();
         for (let i = 0; i < ASSET_NOTCHES_MAX; i++) {
           const end = await grid.evaluate((el) => {
@@ -6523,7 +8198,10 @@ export const assets: Scenario = {
         await sleep(1000);
         await win.waitForFunction(pickerPictured, pk.root, { timeout: 30_000, polling: 'raf' });
         const atEnd = await win.evaluate(pickerView, pk.root);
-        expect(atEnd.end && (atEnd.last ?? '').startsWith(names[names.length - 1]), `the ${pk.label} ends with “${atEnd.last}” at ${atEnd.scrollTop}px, not ${names[names.length - 1]} at its end`);
+        expect(
+          atEnd.end && (atEnd.last ?? '').startsWith(names[names.length - 1]),
+          `the ${pk.label} ends with “${atEnd.last}” at ${atEnd.scrollTop}px, not ${names[names.length - 1]} at its end`
+        );
         await ctx.mark('assets.pickerHeld', { scenario: 'assets', at, picker: pk.key, ...(await pickerPicturesHeld(win, pk.root)) });
         await win.locator(tiles).last().focus();
         await win.keyboard.press('Escape');
@@ -6534,14 +8212,17 @@ export const assets: Scenario = {
       }
     }
     await ctx.mark('scenario.end', { scenario: 'assets' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('assets', 'renderer')) && !!t.first('scenario.end', forScenario('assets', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('assets', 'renderer')) && !!t.first('scenario.end', forScenario('assets', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
     m.need('scenario.start (renderer)', trace.first('scenario.start', forScenario('assets', 'renderer')));
     for (const { key: at } of ASSET_LIBRARIES) {
       const p = `assets.${at}`;
-      const edge = (w: string, e: 'start' | 'end') => m.need(`assets.window ${at} ${w} ${e}`, trace.first('assets.window', atAssets(at, w, e)));
+      const edge = (w: string, e: 'start' | 'end') =>
+        m.need(`assets.window ${at} ${w} ${e}`, trace.first('assets.window', atAssets(at, w, e)));
       const gained = (from: PerfRecord, to: PerfRecord, name: string) => counter(to, name) - counter(from, name);
       for (const w of ASSET_WINDOWS) {
         const start = edge(w, 'start');
@@ -6558,8 +8239,18 @@ export const assets: Scenario = {
         commits(m, trace, `${q}.rendererCommits`, start, end);
         if (w === 'edit') {
           const revision = end.attrs?.revision as number;
-          const received = m.need(`renderer.snapshotReceived (${at})`, trace.first('renderer.snapshotReceived', atRevision(revision), start.t, end.t));
-          m.since(`${q}.commitMs`, received, m.need(`renderer.commit (${at})`, trace.first('renderer.commit', (r) => r.proc === 'renderer' && r.attrs?.revision === revision, received?.t ?? Infinity, end.t)));
+          const received = m.need(
+            `renderer.snapshotReceived (${at})`,
+            trace.first('renderer.snapshotReceived', atRevision(revision), start.t, end.t)
+          );
+          m.since(
+            `${q}.commitMs`,
+            received,
+            m.need(
+              `renderer.commit (${at})`,
+              trace.first('renderer.commit', (r) => r.proc === 'renderer' && r.attrs?.revision === revision, received?.t ?? Infinity, end.t)
+            )
+          );
           continue;
         }
         for (const k of ['frames', 'droppedFrames', 'longTasks'] as const) {
@@ -6585,7 +8276,10 @@ export const assets: Scenario = {
           m.count(`${q}.notches`, Number(end.attrs?.notches));
         }
       }
-      const held = m.need(`assets.held ${at}`, trace.first('assets.held', (r) => r.proc === 'renderer' && r.attrs?.scenario === 'assets' && r.attrs?.at === at));
+      const held = m.need(
+        `assets.held ${at}`,
+        trace.first('assets.held', (r) => r.proc === 'renderer' && r.attrs?.scenario === 'assets' && r.attrs?.at === at)
+      );
       if (held) {
         m.count(`${p}.picturesHeld`, Number(held.attrs?.pictures));
         m.count(`${p}.pictureBytes`, Number(held.attrs?.pictureBytes), 'bytes');
@@ -6601,7 +8295,13 @@ export const assets: Scenario = {
           commits(m, trace, `${q}.rendererCommits`, start, end);
           m.count(`${q}.tiles`, Number(end.attrs?.tiles));
         }
-        const held = m.need(`assets.pickerHeld ${at} ${pk}`, trace.first('assets.pickerHeld', (r) => r.proc === 'renderer' && r.attrs?.scenario === 'assets' && r.attrs?.at === at && r.attrs?.picker === pk));
+        const held = m.need(
+          `assets.pickerHeld ${at} ${pk}`,
+          trace.first(
+            'assets.pickerHeld',
+            (r) => r.proc === 'renderer' && r.attrs?.scenario === 'assets' && r.attrs?.at === at && r.attrs?.picker === pk
+          )
+        );
         if (held) {
           m.count(`${q}.picturesHeld`, Number(held.attrs?.pictures));
           m.count(`${q}.pictureBytes`, Number(held.attrs?.pictureBytes), 'bytes');
@@ -6623,7 +8323,11 @@ const CREATE_MS = 240_000;
 export const CREATED_NAMES = { create: 'Perf created', createAgain: 'Perf created again' } as const;
 
 /** A lock entry npm installs on this computer: optional packages bound to another OS or CPU are skipped (npm ci). */
-export function installsHere(entry: { os?: string[]; cpu?: string[]; libc?: string[]; link?: boolean }, platform: string = process.platform, arch: string = process.arch): boolean {
+export function installsHere(
+  entry: { os?: string[]; cpu?: string[]; libc?: string[]; link?: boolean },
+  platform: string = process.platform,
+  arch: string = process.arch
+): boolean {
   if (entry.link) return false;
   const fits = (list: string[] | undefined, value: string) => {
     if (!list?.length) return true;
@@ -6653,7 +8357,11 @@ interface LockEntry {
  * (optional and required peers too), each found as Node finds it from where it is needed, leaving out the optional
  * ones made for another OS or CPU and anything only they need.
  */
-export function installedPackages(packages: Record<string, LockEntry>, platform: string = process.platform, arch: string = process.arch): string[] {
+export function installedPackages(
+  packages: Record<string, LockEntry>,
+  platform: string = process.platform,
+  arch: string = process.arch
+): string[] {
   const found = new Set<string>();
   const needs = (e: LockEntry, root: boolean) => [
     ...Object.keys(e.dependencies ?? {}),
@@ -6712,9 +8420,15 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
     const state = createStarterState('business', projectName, true);
     const home = state.pages[state.site.homePageId];
     // The library gets one record per sample image the app ships, made as each is imported (controller.ts).
-    return { pages: Object.keys(state.pages).length, assets: Object.keys(state.assets.assets).filter((id) => themeSamples(state.site.themeId).some((a) => a.id === id)).length, homeRoute: home.route, heading: findHeading(home)?.heading ?? '' };
+    return {
+      pages: Object.keys(state.pages).length,
+      assets: Object.keys(state.assets.assets).filter((id) => themeSamples(state.site.themeId).some((a) => a.id === id)).length,
+      homeRoute: home.route,
+      heading: findHeading(home)?.heading ?? ''
+    };
   };
-  const createdHomeReady = (route: string) => (r: PerfRecord) => r.proc === 'renderer' && r.attrs?.mode === 'edit' && r.attrs?.studio === false && r.attrs?.path === route;
+  const createdHomeReady = (route: string) => (r: PerfRecord) =>
+    r.proc === 'renderer' && r.attrs?.mode === 'edit' && r.attrs?.studio === false && r.attrs?.path === route;
   return {
     name,
     after,
@@ -6745,17 +8459,23 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       await dialog.waitFor({ timeout: 30_000 });
       // Create waits for the check of the website tools; it must find every one of them on this computer.
       const tools = dialog.locator('#new-project-tools');
-      for (let end = Date.now() + 60_000; (await tools.getAttribute('data-tools')) === 'checking'; ) {
+      for (let end = Date.now() + 60_000; (await tools.getAttribute('data-tools')) === 'checking';) {
         expect(Date.now() < end, 'the New project dialog never finished checking the website tools');
         await sleep(25);
       }
       const said = await tools.getAttribute('data-tools');
-      expect(said === 'local', `the New project dialog says the website tools are ${said}, not on this computer: the profile's npm cache does not hold the starter's packages`);
-      expect((await dialog.getByRole('radio', { name: /Business/ }).getAttribute('aria-checked')) === 'true', 'the Business starter is not the one chosen');
+      expect(
+        said === 'local',
+        `the New project dialog says the website tools are ${said}, not on this computer: the profile's npm cache does not hold the starter's packages`
+      );
+      expect(
+        (await dialog.getByRole('radio', { name: /Business/ }).getAttribute('aria-checked')) === 'true',
+        'the Business starter is not the one chosen'
+      );
       expect(await dialog.getByRole('switch', { name: 'Include sample images' }).isChecked(), 'sample images are not included');
       await dialog.getByLabel('Project name').fill(projectName);
       const create = dialog.getByRole('button', { name: 'Create project' });
-      for (let end = Date.now() + 30_000; !(await create.isEnabled()); ) {
+      for (let end = Date.now() + 30_000; !(await create.isEnabled());) {
         expect(Date.now() < end, 'Create project never became available');
         await sleep(25);
       }
@@ -6767,7 +8487,10 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       while (Date.now() < deadline) {
         snap = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
         if (snap && snap.dir === real()) break;
-        const problem = await dialog.locator('#new-project-error').textContent({ timeout: 50 }).catch(() => null);
+        const problem = await dialog
+          .locator('#new-project-error')
+          .textContent({ timeout: 50 })
+          .catch(() => null);
         expect(!problem, `the project was not created: ${problem}`);
         await sleep(50);
       }
@@ -6777,13 +8500,23 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       const assets = Object.keys(snap.state.assets.assets).length;
       expect(pages === want.pages, `the new project has ${pages} pages, not the starter's ${want.pages}`);
       expect(assets === want.assets, `the new project has ${assets} images, not the starter's ${want.assets} samples`);
-      expect(findHeading(snap.state.pages[snap.state.site.homePageId])?.heading === want.heading, 'the new project’s home hero has another heading');
-      const t = await ctx.waitTrace((t) => !!t.first('canvas.ready', createdHomeReady(want.homeRoute), forScenarioStart(t, name)), CREATE_MS);
-      expect(t.first('canvas.ready', createdHomeReady(want.homeRoute), forScenarioStart(t, name)), 'the canvas never reported the new project’s home page ready to edit');
+      expect(
+        findHeading(snap.state.pages[snap.state.site.homePageId])?.heading === want.heading,
+        'the new project’s home hero has another heading'
+      );
+      const t = await ctx.waitTrace(
+        (t) => !!t.first('canvas.ready', createdHomeReady(want.homeRoute), forScenarioStart(t, name)),
+        CREATE_MS
+      );
+      expect(
+        t.first('canvas.ready', createdHomeReady(want.homeRoute), forScenarioStart(t, name)),
+        'the canvas never reported the new project’s home page ready to edit'
+      );
       await preview(win).getByRole('heading', { name: want.heading, exact: true, level: 1 }).first().waitFor({ timeout: 30_000 });
       // Its sample images are files of its own, and its website tools a whole install npm made, there for good: the
       // shared store's for its lock (#3826), which its node_modules links to, or one of its own.
-      for (const a of Object.values(snap.state.assets.assets)) expect(existsSync(join(dir, a.file)), `the sample image ${a.file} is not in the new project`);
+      for (const a of Object.values(snap.state.assets.assets))
+        expect(existsSync(join(dir, a.file)), `the sample image ${a.file} is not in the new project`);
       const missing = missingPackages(dir);
       expect(!missing.length, `the new project's node_modules lacks ${missing.length} locked packages (${missing.slice(0, 3).join(', ')})`);
       const modules = installedModules(dir);
@@ -6791,15 +8524,23 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       expect(existsSync(hidden), 'the new project’s website tools have no lock of their own (npm’s hidden lockfile)');
       if (modules === join(real(), 'node_modules')) {
         const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string };
-        expect((JSON.parse(readFileSync(hidden, 'utf8')) as { name?: string }).name === pkg.name, 'the new project’s node_modules was installed for another package');
+        expect(
+          (JSON.parse(readFileSync(hidden, 'utf8')) as { name?: string }).name === pkg.name,
+          'the new project’s node_modules was installed for another package'
+        );
         expect(existsSync(join(dir, '.siteorigin', 'cache', 'deps.json')), 'the new project does not record its website tools as set up');
       } else {
         const store = realpathSync(join(await ctx.app.evaluate(({ app }) => app.getPath('userData')), 'website-tools'));
-        expect(modules.startsWith(store + sep), `the new project’s node_modules links to ${modules}, neither its own nor the shared store’s`);
+        expect(
+          modules.startsWith(store + sep),
+          `the new project’s node_modules links to ${modules}, neither its own nor the shared store’s`
+        );
       }
       await sleep(ctx.settleMs);
       await ctx.mark('scenario.end', { scenario: name });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main'))
+      );
     },
     measure(trace) {
       const m = new Collector();
@@ -6837,12 +8578,22 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       m.span(`${name}.publish.icons`, inPublish('session.publish.icons'));
       m.span(`${name}.publish.write`, inPublish('session.publish.write'));
       // Both of the first publication's generations, the website's and the preview's.
-      const variant = (v: string) => trace.all('session.generate', (r) => r.proc === 'main' && r.attrs?.variant === v, startOf(session) ?? Infinity, session?.t ?? -Infinity);
+      const variant = (v: string) =>
+        trace.all(
+          'session.generate',
+          (r) => r.proc === 'main' && r.attrs?.variant === v,
+          startOf(session) ?? Infinity,
+          session?.t ?? -Infinity
+        );
       const clean = variant('clean');
       const dev = variant('dev');
       if (!clean.length) m.need('session.generate (clean)', undefined);
       if (!dev.length) m.need('session.generate (dev)', undefined);
-      if (clean.length && dev.length) m.ms(`${name}.generate`, [...clean, ...dev].reduce((n, r) => n + (r.ms ?? NaN), 0));
+      if (clean.length && dev.length)
+        m.ms(
+          `${name}.generate`,
+          [...clean, ...dev].reduce((n, r) => n + (r.ms ?? NaN), 0)
+        );
       m.span(`${name}.session.localState`, inside('session.create.localState'));
       m.span(`${name}.lock`, inside('create.lock'));
       m.span(`${name}.trust`, inside('create.trust'));
@@ -6861,10 +8612,18 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       if (!stored.length || !stored.every((r) => r.attrs?.installed === false || r.attrs?.shipped === true)) {
         const checks = within('tools.check');
         if (!checks.length) m.need('tools.check', undefined);
-        else m.ms(`${name}.tools.check`, checks.reduce((n, r) => n + (r.ms ?? NaN), 0));
+        else
+          m.ms(
+            `${name}.tools.check`,
+            checks.reduce((n, r) => n + (r.ms ?? NaN), 0)
+          );
         const npm = within('tools.npm');
         if (!npm.length) m.need('tools.npm', undefined);
-        else m.ms(`${name}.tools.npm`, npm.reduce((n, r) => n + (r.ms ?? NaN), 0));
+        else
+          m.ms(
+            `${name}.tools.npm`,
+            npm.reduce((n, r) => n + (r.ms ?? NaN), 0)
+          );
         const marker = within('tools.marker')[0];
         if (stored.length) {
           if (marker) m.span(`${name}.tools.marker`, marker);
@@ -6874,7 +8633,14 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       m.span(`${name}.attach`, inside('controller.attach'));
       m.span(`${name}.startRuntime`, after('controller.startRuntime'));
       const ready = m.need('canvas.ready', trace.first('canvas.ready', createdHomeReady(want.homeRoute), at, to));
-      m.since(`${name}.editorShown`, req, m.need('renderer.commit (editor)', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at, to)));
+      m.since(
+        `${name}.editorShown`,
+        req,
+        m.need(
+          'renderer.commit (editor)',
+          trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at, to)
+        )
+      );
       previewStart(m, trace, name, req, at, ready);
       // The headline: Create pressed, to the new project's home page ready to edit.
       m.since(`${name}.canvasReady`, req, ready);
@@ -6917,7 +8683,10 @@ const DRAG_MIN_SCROLL = 300;
 const atDrag =
   (edge: 'start' | 'end', attempt?: number) =>
   (r: PerfRecord): boolean =>
-    r.proc === 'renderer' && r.attrs?.scenario === 'drag' && r.attrs?.edge === edge && (attempt === undefined || r.attrs?.attempt === attempt);
+    r.proc === 'renderer' &&
+    r.attrs?.scenario === 'drag' &&
+    r.attrs?.edge === edge &&
+    (attempt === undefined || r.attrs?.attempt === attempt);
 
 /** The page's sections, by ID, from the project the editor holds. */
 const homeRoots = async (win: Page, pageId: string): Promise<{ revision: number; roots: string[]; names: string[] }> => {
@@ -6930,7 +8699,8 @@ const homeRoots = async (win: Page, pageId: string): Promise<{ revision: number;
 export const drag: Scenario = {
   name: 'drag',
   after: 'open',
-  description: 'Pick up the home hero by its grip, hold it in the band along the canvas’s bottom edge while the page scrolls, then let it go in the middle of the canvas, and check it moved where the drop line said.',
+  description:
+    'Pick up the home hero by its grip, hold it in the band along the canvas’s bottom edge while the page scrolls, then let it go in the middle of the canvas, and check it moved where the drop line said.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const before = await snapshotOf(win);
@@ -6940,7 +8710,9 @@ export const drag: Scenario = {
     const selectHero = () =>
       undisturbed(ctx, 'selecting the hero', async () => {
         for (let i = 0; i < 4 && (await heroChip(win).count()); i++) await win.keyboard.press('Escape');
-        await frame.locator('html').evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
+        await frame
+          .locator('html')
+          .evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
         await frame.getByRole('heading', { name: shownHeading, exact: true, level: 1 }).first().click({ timeout: 15_000 });
         await heroChip(win).waitFor({ timeout: 15_000 });
       });
@@ -6958,7 +8730,9 @@ export const drag: Scenario = {
       const from = was.roots.indexOf(fixture.heroId);
       expect(from >= 0, 'the home hero is not one of the home page’s sections');
       expect(await heroChip(win).count(), `the ${HERO_NAME} is not selected before the drag`);
-      await frame.locator('html').evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
+      await frame
+        .locator('html')
+        .evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
       expect((await settledScroll(frame)) === 0, 'the page would not go back to its top before the drag');
       await sleep(500);
       const grip = await win.locator('.ov-chip [aria-label="Drag to move"]').boundingBox();
@@ -6969,7 +8743,8 @@ export const drag: Scenario = {
       const x = w.x + w.width / 2;
       const top = Math.max(v.y, w.y);
       const bottom = Math.min(v.y + v.height, w.y + w.height);
-      const path = (x0: number, y0: number, x1: number, y1: number, n: number) => Array.from({ length: n }, (_, i) => ({ x: x0 + ((x1 - x0) * (i + 1)) / n, y: y0 + ((y1 - y0) * (i + 1)) / n }));
+      const path = (x0: number, y0: number, x1: number, y1: number, n: number) =>
+        Array.from({ length: n }, (_, i) => ({ x: x0 + ((x1 - x0) * (i + 1)) / n, y: y0 + ((y1 - y0) * (i + 1)) / n }));
       const edgeY = bottom - DRAG_EDGE_INSET;
       const scrollY = () => frame.locator('html').evaluate(() => (globalThis as unknown as { scrollY: number }).scrollY);
       const moves = async (list: Array<{ x: number; y: number }>) => {
@@ -6986,17 +8761,27 @@ export const drag: Scenario = {
       try {
         await input(win.mouse.down(), 'the press on the grip');
         pressed = true;
-        await moves([...path(grip.x + grip.width / 2, grip.y + grip.height / 2, x, top + 200, DRAG_MOVES.down), ...path(x, top + 200, x, edgeY, DRAG_MOVES.toEdge)]);
+        await moves([
+          ...path(grip.x + grip.width / 2, grip.y + grip.height / 2, x, top + 200, DRAG_MOVES.down),
+          ...path(x, top + 200, x, edgeY, DRAG_MOVES.toEdge)
+        ]);
         // Scrolled while held in the band, not only on the way into it.
         const atEdge = await scrollY();
         await moves(Array.from({ length: DRAG_MOVES.hold }, (_, i) => ({ x: x + (i % 2 ? 1 : -1), y: edgeY })));
         const held = (await scrollY()) - atEdge;
-        expect(held >= DRAG_MIN_SCROLL, `held in the band along the bottom edge, the page scrolled ${held}px, short of ${DRAG_MIN_SCROLL}px`);
+        expect(
+          held >= DRAG_MIN_SCROLL,
+          `held in the band along the bottom edge, the page scrolled ${held}px, short of ${DRAG_MIN_SCROLL}px`
+        );
         await moves(path(x, edgeY, x, (top + bottom) / 2, DRAG_MOVES.back));
         // Long enough for the lists measured where the page now shows to land: the release then drops by them.
         await sleep(400);
         const label = (await win.locator('[data-testid="insert-drop-label"] .what').first().textContent({ timeout: 5_000 })) ?? '';
-        const line = await win.locator('[data-testid="insert-drop-line"]').first().boundingBox({ timeout: 5_000 }).catch(() => null);
+        const line = await win
+          .locator('[data-testid="insert-drop-line"]')
+          .first()
+          .boundingBox({ timeout: 5_000 })
+          .catch(() => null);
         const scrolled = await scrollY();
         shown = { label: label.trim(), line, scrolled };
         released.at = Date.now();
@@ -7012,9 +8797,15 @@ export const drag: Scenario = {
       }
       // The page scrolled under the held pointer, the line showed where the drop goes, inside what the canvas shows, and
       // the release moved the hero there, as one change.
-      expect(shown.scrolled >= DRAG_MIN_SCROLL, `held at the bottom edge, the page scrolled ${shown.scrolled}px, short of ${DRAG_MIN_SCROLL}px`);
+      expect(
+        shown.scrolled >= DRAG_MIN_SCROLL,
+        `held at the bottom edge, the page scrolled ${shown.scrolled}px, short of ${DRAG_MIN_SCROLL}px`
+      );
       expect(shown.line, 'no drop line showed where the drag was let go');
-      expect(shown.line.y >= top - 1 && shown.line.y + shown.line.height <= bottom + 1, `the drop line (${Math.round(shown.line.y)}) was outside the canvas (${Math.round(top)}–${Math.round(bottom)})`);
+      expect(
+        shown.line.y >= top - 1 && shown.line.y + shown.line.height <= bottom + 1,
+        `the drop line (${Math.round(shown.line.y)}) was outside the canvas (${Math.round(top)}–${Math.round(bottom)})`
+      );
       const lead = `${HERO_NAME} after `;
       expect(shown.label.startsWith(lead), `the drag said “${shown.label}” as it was let go, not where the ${HERO_NAME} would go`);
       let now = was;
@@ -7025,7 +8816,10 @@ export const drag: Scenario = {
       expect(now.revision === was.revision + 1, `the drop left the project at revision ${now.revision}, not ${was.revision + 1}`);
       const to = now.roots.indexOf(fixture.heroId);
       expect(to >= from + 2, `the ${HERO_NAME} went from section ${from + 1} to ${to + 1}, not down the page where the scroll took it`);
-      expect(now.names[to - 1] === shown.label.slice(lead.length), `the ${HERO_NAME} landed after ${now.names[to - 1]}, not after ${shown.label.slice(lead.length)} as the drag said`);
+      expect(
+        now.names[to - 1] === shown.label.slice(lead.length),
+        `the ${HERO_NAME} landed after ${now.names[to - 1]}, not after ${shown.label.slice(lead.length)} as the drag said`
+      );
       const others = (roots: string[]) => roots.filter((id) => id !== fixture.heroId).join();
       expect(others(now.roots) === others(was.roots), 'the drop moved or changed other sections of the home page');
     };
@@ -7045,7 +8839,8 @@ export const drag: Scenario = {
         if (failed) throw failed;
         break;
       }
-      if (attempt >= WINDOW_TRIES) throw new Error(`the preview reloaded during the drag ${WINDOW_TRIES} times (the project’s files kept changing on disk)`);
+      if (attempt >= WINDOW_TRIES)
+        throw new Error(`the preview reloaded during the drag ${WINDOW_TRIES} times (the project’s files kept changing on disk)`);
       await settledAgain(ctx);
       if ((await homeRoots(win, fixture.homePageId)).roots.join() !== initial.roots.join()) {
         await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.undo());
@@ -7059,7 +8854,9 @@ export const drag: Scenario = {
     }
     await sleep(ctx.settleMs);
     await ctx.mark('scenario.end', { scenario: 'drag' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('drag', 'renderer')) && !!t.first('scenario.end', forScenario('drag', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('drag', 'renderer')) && !!t.first('scenario.end', forScenario('drag', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -7070,7 +8867,10 @@ export const drag: Scenario = {
     // The last attempt: any before it had a reload during it, and was done again.
     const starts = trace.all('drag.window', atDrag('start'));
     const lastAttempt = Math.max(...starts.map((r) => (typeof r.attrs?.attempt === 'number' ? r.attrs.attempt : 0)));
-    const start = m.need('drag.window start', starts.find((r) => (typeof r.attrs?.attempt === 'number' ? r.attrs.attempt : 0) === lastAttempt));
+    const start = m.need(
+      'drag.window start',
+      starts.find((r) => (typeof r.attrs?.attempt === 'number' ? r.attrs.attempt : 0) === lastAttempt)
+    );
     const end = m.need('drag.window end', start && trace.first('drag.window', atDrag('end', start.attrs?.attempt as number)));
     if (!start || !end) return m;
     const gained = (name: string) => counter(end, name) - counter(start, name);
@@ -7093,7 +8893,8 @@ export const drag: Scenario = {
       else m.need(`drag.${k} (the frame watch)`, undefined);
     }
     const frames = end.attrs?.frames;
-    if (typeof frames === 'number' && typeof period === 'number' && frames < (end.t - start.t) / period / 2) m.need(`drag.frames (the frame watch saw ${frames} frames in ${Math.round(end.t - start.t)} ms)`, undefined);
+    if (typeof frames === 'number' && typeof period === 'number' && frames < (end.t - start.t) / period / 2)
+      m.need(`drag.frames (the frame watch saw ${frames} frames in ${Math.round(end.t - start.t)} ms)`, undefined);
     // The editor's mean frame time over the drag: what a dropped frame or a long one adds to the period.
     if (typeof frames === 'number' && frames > 0) m.ms('drag.frameMs', (end.t - start.t) / frames);
     for (const k of ['longTaskMs', 'longestFrameMs'] as const) {
@@ -7132,7 +8933,10 @@ const rgbOf = (hex: string) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt
 const atColour =
   (point: 'start' | 'release' | 'settled', attempt?: number, proc: 'main' | 'renderer' = 'renderer') =>
   (r: PerfRecord): boolean =>
-    r.proc === proc && r.attrs?.scenario === 'colour' && r.attrs?.point === point && (attempt === undefined || r.attrs?.attempt === attempt);
+    r.proc === proc &&
+    r.attrs?.scenario === 'colour' &&
+    r.attrs?.point === point &&
+    (attempt === undefined || r.attrs?.attempt === attempt);
 
 /** The most spans of `spans` running at once. */
 export function deepest(spans: PerfRecord[]): number {
@@ -7153,7 +8957,8 @@ const BRAND = 'color.brand';
 export const colour: Scenario = {
   name: 'colour',
   after: 'open',
-  description: 'In Site styles, drag the Brand color’s native picker around the hue circle and let go, until the preview shows the last color picked; check it is saved as one step that one undo takes back.',
+  description:
+    'In Site styles, drag the Brand color’s native picker around the hue circle and let go, until the preview shows the last color picked; check it is saved as one step that one undo takes back.',
   async run(ctx) {
     const { win, projectDir } = ctx;
     const frame = preview(win);
@@ -7161,11 +8966,19 @@ export const colour: Scenario = {
     const last = path[path.length - 1];
     if (!(await win.locator('#editor-dock').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
     // Site styles from the right rail (#2965), left alone when it already shows: pressing it then would hide it.
-    if ((await win.locator('.rail-right [data-rail="styles"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="styles"]').click();
+    if ((await win.locator('.rail-right [data-rail="styles"]').getAttribute('aria-pressed')) !== 'true')
+      await win.locator('.rail-right [data-rail="styles"]').click();
     const section = win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: 'Basics' }) });
     const picker = section.locator('[data-ss-row]').first().locator('input[type="color"]');
     await picker.waitFor({ timeout: 15_000 });
-    const cta = () => frame.locator('.so-btn--primary').first().evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundColor: string } }).getComputedStyle(el).backgroundColor);
+    const cta = () =>
+      frame
+        .locator('.so-btn--primary')
+        .first()
+        .evaluate(
+          (el) =>
+            (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundColor: string } }).getComputedStyle(el).backgroundColor
+        );
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await settledAgain(ctx);
     await ctx.mark('scenario.start', { scenario: 'colour' });
@@ -7192,7 +9005,9 @@ export const colour: Scenario = {
         await sleep(STEP_MS);
       }
       await input(
-        picker.evaluate((el) => void (el as unknown as { dispatchEvent(e: Event): boolean }).dispatchEvent(new Event('change', { bubbles: true }))),
+        picker.evaluate(
+          (el) => void (el as unknown as { dispatchEvent(e: Event): boolean }).dispatchEvent(new Event('change', { bubbles: true }))
+        ),
         'the picker let go'
       );
       await ctx.mark('colour.window', { scenario: 'colour', point: 'release', attempt });
@@ -7202,39 +9017,62 @@ export const colour: Scenario = {
       for (;;) {
         const s = await snapshotOf(win);
         expect(s, 'the project closed during the colour drag');
-        const saving = (await win.locator('.toolbar .save-state').innerText().catch(() => '')) !== 'Saved';
+        const saving =
+          (await win
+            .locator('.toolbar .save-state')
+            .innerText()
+            .catch(() => '')) !== 'Saved';
         if (!saving && s.revision === at && s.state.tokens.overrides[BRAND] === last && (await cta()) === rgbOf(last)) break;
         at = s.revision;
-        expect(Date.now() < deadline, `two minutes after the picker was let go, the project holds ${String(s.state.tokens.overrides[BRAND])} at revision ${s.revision}, not ${last}`);
+        expect(
+          Date.now() < deadline,
+          `two minutes after the picker was let go, the project holds ${String(s.state.tokens.overrides[BRAND])} at revision ${s.revision}, not ${last}`
+        );
         await sleep(100);
       }
       await ctx.mark('colour.window', { scenario: 'colour', point: 'settled', attempt, revision: at });
       const after = await snapshotOf(win);
       expect(after, 'the project closed during the colour drag');
-      expect(after.state.tokens.overrides[BRAND] === last, `the project holds ${String(after.state.tokens.overrides[BRAND])}, not the last color picked (${last})`);
+      expect(
+        after.state.tokens.overrides[BRAND] === last,
+        `the project holds ${String(after.state.tokens.overrides[BRAND])}, not the last color picked (${last})`
+      );
       expect((await picker.inputValue()) === last, `the picker shows ${await picker.inputValue()}, not the last color picked (${last})`);
-      const onDisk = JSON.parse(readFileSync(join(projectDir, 'siteorigin', 'tokens.json'), 'utf8')) as { overrides?: Record<string, unknown> };
+      const onDisk = JSON.parse(readFileSync(join(projectDir, 'siteorigin', 'tokens.json'), 'utf8')) as {
+        overrides?: Record<string, unknown>;
+      };
       expect(onDisk.overrides?.[BRAND] === last, `tokens.json on disk holds ${String(onDisk.overrides?.[BRAND])}, not ${last}`);
-      expect(after.history.entries.length === wasSteps + 1, `the drag made ${after.history.entries.length - wasSteps} steps in History, not one`);
+      expect(
+        after.history.entries.length === wasSteps + 1,
+        `the drag made ${after.history.entries.length - wasSteps} steps in History, not one`
+      );
       // Not timed: one undo takes the whole drag back, in the project and on the page.
       await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.undo());
       for (let i = 0; ; i++) {
         const s = await snapshotOf(win);
         expect(s, 'the project closed after the colour drag');
         if (s.state.tokens.overrides[BRAND] === wasValue && (await cta()) === wasPaint) break;
-        expect(i < 300, `one undo left ${String(s.state.tokens.overrides[BRAND])} and the preview at ${await cta()}, not the color before the drag (${String(wasValue)}, ${wasPaint})`);
+        expect(
+          i < 300,
+          `one undo left ${String(s.state.tokens.overrides[BRAND])} and the preview at ${await cta()}, not the color before the drag (${String(wasValue)}, ${wasPaint})`
+        );
         await sleep(100);
       }
     })(1);
     await sleep(ctx.settleMs);
     await ctx.mark('scenario.end', { scenario: 'colour' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('colour', 'renderer')) && !!t.first('scenario.end', forScenario('colour', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('colour', 'renderer')) && !!t.first('scenario.end', forScenario('colour', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
     const starts = trace.all('colour.window', atColour('start'));
     const lastAttempt = Math.max(...starts.map((r) => (typeof r.attrs?.attempt === 'number' ? r.attrs.attempt : 0)));
-    const start = m.need('colour.window start', starts.find((r) => (typeof r.attrs?.attempt === 'number' ? r.attrs.attempt : 0) === lastAttempt));
+    const start = m.need(
+      'colour.window start',
+      starts.find((r) => (typeof r.attrs?.attempt === 'number' ? r.attrs.attempt : 0) === lastAttempt)
+    );
     const attempt = start?.attrs?.attempt as number;
     const release = m.need('colour.window release', start && trace.first('colour.window', atColour('release', attempt)));
     const settled = m.need('colour.window settled', start && trace.first('colour.window', atColour('settled', attempt)));
@@ -7247,17 +9085,26 @@ export const colour: Scenario = {
     m.count('colour.applies', applies.length);
     const during = applies.filter((r) => r.t - (r.ms ?? 0) <= release.t).length;
     // The page follows the picker while it is held: a drag saved only once let go shows nothing as it is dragged.
-    if (applies.length && !during) m.need('controller.apply begun before the picker was let go (the drag was saved only once it ended)', undefined);
+    if (applies.length && !during)
+      m.need('controller.apply begun before the picker was let go (the drag was saved only once it ended)', undefined);
     m.count('colour.appliesPerSecond', Math.round((during / ((release.t - start.t) / 1000)) * 10) / 10);
     m.count('colour.queueDeepest', deepest(applies));
     // The main process's own counters across the window: the edits overlap, and each span's would count the others'.
     const mainStart = m.need('colour.window start (main)', trace.first('colour.window', atColour('start', attempt, 'main')));
     const mainSettled = m.need('colour.window settled (main)', trace.first('colour.window', atColour('settled', attempt, 'main')));
-    for (const [name, c] of [['durableWrites', 'fs.durableWrites'], ['fsyncs', 'fs.fsyncs'], ['fileWrites', 'fs.writes']] as const) if (mainStart && mainSettled) m.count(`colour.${name}`, counter(mainSettled, c) - counter(mainStart, c));
+    for (const [name, c] of [
+      ['durableWrites', 'fs.durableWrites'],
+      ['fsyncs', 'fs.fsyncs'],
+      ['fileWrites', 'fs.writes']
+    ] as const)
+      if (mainStart && mainSettled) m.count(`colour.${name}`, counter(mainSettled, c) - counter(mainStart, c));
     const lastApply = applies[applies.length - 1];
     if (lastApply) m.ms('colour.lastSaveMs', Math.max(0, lastApply.t - release.t));
     // From the picker let go to the preview showing the project as it settled.
-    const shown = m.need('canvas.revisionApplied (the settled revision)', typeof revision === 'number' ? trace.first('canvas.revisionApplied', atRevision(revision), start.t) : undefined);
+    const shown = m.need(
+      'canvas.revisionApplied (the settled revision)',
+      typeof revision === 'number' ? trace.first('canvas.revisionApplied', atRevision(revision), start.t) : undefined
+    );
     if (shown) m.ms('colour.settleMs', Math.max(0, shown.t - release.t));
     m.count('colour.previewUpdates', trace.all('canvas.revisionApplied', inProc('renderer'), start.t, settled.t).length);
     const sent = trace.all('controller.snapshotSent', inProc('main'), start.t, settled.t);
@@ -7283,7 +9130,12 @@ export const TYPE_KEY_MS = 100;
  */
 export const STYLE_PICKS = [
   { metric: 'colour', prop: 'color', option: 'token:color.accent', reads: ['color'] },
-  { metric: 'textStyle', prop: 'textStyle', option: 'token:text.h3', reads: ['fontSize', 'fontFamily', 'lineHeight', 'fontWeight', 'letterSpacing', 'textTransform'] }
+  {
+    metric: 'textStyle',
+    prop: 'textStyle',
+    option: 'token:text.h3',
+    reads: ['fontSize', 'fontFamily', 'lineHeight', 'fontWeight', 'letterSpacing', 'textTransform']
+  }
 ] as const;
 /** The parts of `inspectorPreview`, in the order it does them. */
 export const PREVIEW_PARTS = ['type', ...STYLE_PICKS.map((p) => p.metric)] as const;
@@ -7367,7 +9219,15 @@ const WATCH_INSPECTOR_INPUT = `(() => {
 
 /** Mark in the editor at a time of its own (the frame's clock is the same epoch clock: src/shared/perf.ts). */
 async function markAt(win: Page, name: string, attrs: PerfAttrs, at: number) {
-  await win.evaluate((a) => (globalThis as unknown as { __siteoriginPerf?: { mark(n: string, at?: PerfAttrs, t?: number): void } }).__siteoriginPerf?.mark(a.name, a.attrs, a.at), { name, attrs, at });
+  await win.evaluate(
+    (a) =>
+      (globalThis as unknown as { __siteoriginPerf?: { mark(n: string, at?: PerfAttrs, t?: number): void } }).__siteoriginPerf?.mark(
+        a.name,
+        a.attrs,
+        a.at
+      ),
+    { name, attrs, at }
+  );
 }
 
 /** The site style a node's part follows for `prop` at All sizes (`overrides[part].base[prop].token`), if any. */
@@ -7379,7 +9239,9 @@ export function partStyle(doc: unknown, nodeId: string, part: string, prop: stri
     const node = v as { id?: unknown; overrides?: Record<string, { base?: Record<string, unknown> }> };
     if (node.id === nodeId && node.overrides) {
       const value = node.overrides[part]?.base?.[prop];
-      return value && typeof value === 'object' && typeof (value as { token?: unknown }).token === 'string' ? (value as { token: string }).token : undefined;
+      return value && typeof value === 'object' && typeof (value as { token?: unknown }).token === 'string'
+        ? (value as { token: string }).token
+        : undefined;
     }
     for (const child of Array.isArray(v) ? v : Object.values(v)) stack.push(child);
   }
@@ -7442,22 +9304,37 @@ export const inspectorPreview: Scenario = {
     const typedRevision = before.revision + 1;
     await frame.locator(sel).filter({ hasText: heading }).first().waitFor({ timeout: 60_000 });
     const typed = await landed(typedRevision, 'typing the heading');
-    expect(findHeading(typed.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading, 'the project does not hold the typed heading on the home hero');
+    expect(
+      findHeading(typed.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading,
+      'the project does not hold the typed heading on the home hero'
+    );
     const doc = join(projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
-    expect(findHeading(JSON.parse(readFileSync(doc, 'utf8')) as unknown, fixture.heroId)?.heading === heading, 'the home page’s document on disk does not hold the typed heading');
+    expect(
+      findHeading(JSON.parse(readFileSync(doc, 'utf8')) as unknown, fixture.heroId)?.heading === heading,
+      'the home page’s document on disk does not hold the typed heading'
+    );
     await sleep(500);
     const typeSamples = await watched();
     // Never anything but the heading as it was or part of what was typed, ending on what was saved: a preview of the
     // typing that showed something else, or stayed after the save, would be seen here.
     const full = shownText(heading);
-    for (const s of typeSamples) expect(s.text === was.text || (s.text.length > 0 && full.startsWith(s.text)), `the preview showed “${s.text.slice(0, 40)}” while “${full}” was typed`);
+    for (const s of typeSamples)
+      expect(
+        s.text === was.text || (s.text.length > 0 && full.startsWith(s.text)),
+        `the preview showed “${s.text.slice(0, 40)}” while “${full}” was typed`
+      );
     // Typing only adds: once the frame shows what was typed, it never goes back to less of it, or to the old heading.
     typeSamples.forEach((s, i) => {
       const before = typeSamples[i - 1];
-      if (before && before.text !== was.text) expect(s.text !== was.text && s.text.length >= before.text.length, `the preview went back from “${before.text.slice(0, 40)}” to “${s.text.slice(0, 40)}” while “${full}” was typed`);
+      if (before && before.text !== was.text)
+        expect(
+          s.text !== was.text && s.text.length >= before.text.length,
+          `the preview went back from “${before.text.slice(0, 40)}” to “${s.text.slice(0, 40)}” while “${full}” was typed`
+        );
     });
     expect(typeSamples.length > 0 && typeSamples[typeSamples.length - 1].text === full, 'the preview did not end on the saved heading');
-    for (const s of typeSamples) await markAt(win, 'inspectorPreview.frame', { part: 'type', shows: s.text === was.text ? 0 : s.text.length }, s.t);
+    for (const s of typeSamples)
+      await markAt(win, 'inspectorPreview.frame', { part: 'type', shows: s.text === was.text ? 0 : s.text.length }, s.t);
     await ctx.mark('inspectorPreview.part', { part: 'type', revision: typedRevision });
 
     // Styles: the Heading part's controls, each set to a site style it does not show.
@@ -7480,35 +9357,61 @@ export const inspectorPreview: Scenario = {
       revision++;
       const after = await landed(revision, `setting the heading’s ${pick.metric}`);
       const token = pick.option.slice('token:'.length);
-      expect(partStyle(after.state.pages[fixture.homePageId], fixture.heroId, 'heading', pick.prop) === token, `the project does not hold ${token} as the hero’s heading ${pick.metric}`);
-      expect(partStyle(JSON.parse(readFileSync(doc, 'utf8')) as unknown, fixture.heroId, 'heading', pick.prop) === token, `the home page’s document on disk does not hold ${token} as the hero’s heading ${pick.metric}`);
+      expect(
+        partStyle(after.state.pages[fixture.homePageId], fixture.heroId, 'heading', pick.prop) === token,
+        `the project does not hold ${token} as the hero’s heading ${pick.metric}`
+      );
+      expect(
+        partStyle(JSON.parse(readFileSync(doc, 'utf8')) as unknown, fixture.heroId, 'heading', pick.prop) === token,
+        `the home page’s document on disk does not hold ${token} as the hero’s heading ${pick.metric}`
+      );
       // The saved value is read from the page's own stylesheet: any style the editor showed before the save has gone by
       // then (or the save never replaced it), and the frame is watched a while after, so a step back would be seen.
       const overlay = () => frame.locator('style[data-so-style-preview], [data-so-sp]').count();
-      for (const until = Date.now() + 3000; (await overlay()) && Date.now() < until; ) await sleep(50);
-      expect((await overlay()) === 0, `the style shown before the save of the heading’s ${pick.metric} is still on the page 3 s after the save`);
+      for (const until = Date.now() + 3000; (await overlay()) && Date.now() < until;) await sleep(50);
+      expect(
+        (await overlay()) === 0,
+        `the style shown before the save of the heading’s ${pick.metric} is still on the page 3 s after the save`
+      );
       await sleep(300);
       const samples = await watched();
       const read = (s: Omit<HeadingSample, 't'>) => pick.reads.map((k) => s[k]).join('|');
-      const settled = (await frame.locator(sel).first().evaluate((el, reads) => {
-        const s = (globalThis as unknown as { getComputedStyle(e: unknown): Record<string, string> }).getComputedStyle(el);
-        return reads.map((k) => s[k]).join('|');
-      }, [...pick.reads])) as string;
+      const settled = (await frame
+        .locator(sel)
+        .first()
+        .evaluate(
+          (el, reads) => {
+            const s = (globalThis as unknown as { getComputedStyle(e: unknown): Record<string, string> }).getComputedStyle(el);
+            return reads.map((k) => s[k]).join('|');
+          },
+          [...pick.reads]
+        )) as string;
       expect(settled !== read(from), `the preview’s heading still shows the ${pick.metric} it had before (${settled})`);
       // Only ever the value before and the value saved: a preview of the change that showed anything else, or a value
       // the save then replaced, would be seen here.
       const relevant = samples.filter((s, i) => read(s) !== (i ? read(samples[i - 1]) : read(from)));
-      for (const s of relevant) expect(read(s) === read(from) || read(s) === settled, `the preview showed ${read(s)} for the heading’s ${pick.metric}, neither ${read(from)} nor the saved ${settled}`);
+      for (const s of relevant)
+        expect(
+          read(s) === read(from) || read(s) === settled,
+          `the preview showed ${read(s)} for the heading’s ${pick.metric}, neither ${read(from)} nor the saved ${settled}`
+        );
       // Once the frame shows the change it never goes back to the value before: a preview that stepped aside before the
       // save was shown would be seen here.
       const firstNew = relevant.findIndex((s) => read(s) === settled);
-      expect(firstNew < 0 || relevant.slice(firstNew).every((s) => read(s) === settled), `the preview went back to ${read(from)} for the heading’s ${pick.metric} after showing ${settled}`);
+      expect(
+        firstNew < 0 || relevant.slice(firstNew).every((s) => read(s) === settled),
+        `the preview went back to ${read(from)} for the heading’s ${pick.metric} after showing ${settled}`
+      );
       for (const s of relevant) await markAt(win, 'inspectorPreview.frame', { part: pick.metric, shows: read(s) === settled ? 1 : 0 }, s.t);
       await ctx.mark('inspectorPreview.part', { part: pick.metric, revision });
     }
     await sleep(ctx.settleMs);
     await ctx.mark('scenario.end', { scenario: 'inspectorPreview' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('inspectorPreview', 'renderer')) && !!t.first('scenario.end', forScenario('inspectorPreview', 'main')));
+    await ctx.waitTrace(
+      (t) =>
+        !!t.first('scenario.end', forScenario('inspectorPreview', 'renderer')) &&
+        !!t.first('scenario.end', forScenario('inspectorPreview', 'main'))
+    );
   },
   measure: (trace) => measureInspectorPreview(trace)
 };
@@ -7519,16 +9422,26 @@ export function measureInspectorPreview(trace: Trace): Collector {
   const start = m.need('scenario.start (renderer)', trace.first('scenario.start', forScenario('inspectorPreview', 'renderer')));
   const end = m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario('inspectorPreview', 'renderer')));
   if (!start || !end) return m;
-  const ofPart = (name: string, part: string) => trace.all(name, (r) => r.proc === 'renderer' && r.attrs?.part === part).sort((a, b) => a.t - b.t);
-  const partMark = (part: string) => m.need(`inspectorPreview.part ${part}`, trace.first('inspectorPreview.part', (r) => r.proc === 'renderer' && r.attrs?.part === part, start.t));
+  const ofPart = (name: string, part: string) =>
+    trace.all(name, (r) => r.proc === 'renderer' && r.attrs?.part === part).sort((a, b) => a.t - b.t);
+  const partMark = (part: string) =>
+    m.need(
+      `inspectorPreview.part ${part}`,
+      trace.first('inspectorPreview.part', (r) => r.proc === 'renderer' && r.attrs?.part === part, start.t)
+    );
   /** The end of the first frame at or after `from` that showed at least `shows`. */
-  const shownAfter = (frames: PerfRecord[], from: PerfRecord, shows: number) => frames.find((f) => f.t >= from.t && typeof f.attrs?.shows === 'number' && f.attrs.shows >= shows);
-  const savedAt = (revision: unknown, from: PerfRecord) => (typeof revision === 'number' ? trace.first('canvas.revisionApplied', atRevision(revision), from.t) : undefined);
+  const shownAfter = (frames: PerfRecord[], from: PerfRecord, shows: number) =>
+    frames.find((f) => f.t >= from.t && typeof f.attrs?.shows === 'number' && f.attrs.shows >= shows);
+  const savedAt = (revision: unknown, from: PerfRecord) =>
+    typeof revision === 'number' ? trace.first('canvas.revisionApplied', atRevision(revision), from.t) : undefined;
 
   // Typing: each key to the frame first drawn with the text typed up to it.
   const inputs = ofPart('inspectorPreview.input', 'type');
   const keys = inputs.filter((r) => r.attrs?.kind === 'key').sort((a, b) => (a.attrs!.i as number) - (b.attrs!.i as number));
-  const tab = m.need('inspectorPreview.input tab', inputs.find((r) => r.attrs?.kind === 'tab'));
+  const tab = m.need(
+    'inspectorPreview.input tab',
+    inputs.find((r) => r.attrs?.kind === 'tab')
+  );
   const typedFrames = ofPart('inspectorPreview.frame', 'type');
   const typedPart = partMark('type');
   if (!keys.length) m.need('inspectorPreview.input key', undefined);
@@ -7543,12 +9456,17 @@ export function measureInspectorPreview(trace: Trace): Collector {
     m.ms('inspectorPreview.typeLastKeyShown', lags[lags.length - 1]);
   }
   if (tab && typedPart) {
-    m.since('inspectorPreview.typeSaved', tab, m.need('canvas.revisionApplied (the typed heading)', savedAt(typedPart.attrs?.revision, tab)));
+    m.since(
+      'inspectorPreview.typeSaved',
+      tab,
+      m.need('canvas.revisionApplied (the typed heading)', savedAt(typedPart.attrs?.revision, tab))
+    );
     const first = keys[0];
     if (first) {
       // What each key cost the editor, from the first key to the field being left.
       const per = (n: number) => Math.round((n / keys.length) * 10) / 10;
-      if (trace.first('perf.reactCommitsUncounted')) m.need('inspectorPreview.typeCommitsPerKey (the editor could not count React commits)', undefined);
+      if (trace.first('perf.reactCommitsUncounted'))
+        m.need('inspectorPreview.typeCommitsPerKey (the editor could not count React commits)', undefined);
       else m.count('inspectorPreview.typeCommitsPerKey', per(counter(tab, 'react.commits') - counter(first, 'react.commits')));
       m.count('inspectorPreview.typeCanvasRendersPerKey', per(counter(tab, 'canvas.renders') - counter(first, 'canvas.renders')));
       m.count('inspectorPreview.typeSelectorRunsPerKey', per(counter(tab, 'store.selectorRuns') - counter(first, 'store.selectorRuns')));
@@ -7558,11 +9476,22 @@ export function measureInspectorPreview(trace: Trace): Collector {
 
   // Styles: each change to the frame first drawn with the value saved, and to the preview showing the save.
   for (const pick of STYLE_PICKS) {
-    const input = m.need(`inspectorPreview.input ${pick.metric}`, ofPart('inspectorPreview.input', pick.metric).find((r) => r.attrs?.kind === 'style'));
+    const input = m.need(
+      `inspectorPreview.input ${pick.metric}`,
+      ofPart('inspectorPreview.input', pick.metric).find((r) => r.attrs?.kind === 'style')
+    );
     const part = partMark(pick.metric);
     if (!input || !part) continue;
-    m.since(`inspectorPreview.${pick.metric}Shown`, input, m.need(`inspectorPreview.frame showing the ${pick.metric}`, shownAfter(ofPart('inspectorPreview.frame', pick.metric), input, 1)));
-    m.since(`inspectorPreview.${pick.metric}Saved`, input, m.need(`canvas.revisionApplied (the ${pick.metric})`, savedAt(part.attrs?.revision, input)));
+    m.since(
+      `inspectorPreview.${pick.metric}Shown`,
+      input,
+      m.need(`inspectorPreview.frame showing the ${pick.metric}`, shownAfter(ofPart('inspectorPreview.frame', pick.metric), input, 1))
+    );
+    m.since(
+      `inspectorPreview.${pick.metric}Saved`,
+      input,
+      m.need(`canvas.revisionApplied (the ${pick.metric})`, savedAt(part.attrs?.revision, input))
+    );
   }
   m.ms('inspectorPreview.mainStallMax', stallMax(trace, start, end));
   return m;
@@ -7589,7 +9518,14 @@ export const editFullHistory: Scenario = {
       async ([pageId, nodeId, steps, text]) => {
         const project = (globalThis as unknown as EditorPage).builder.project;
         for (let i = 1; i <= steps; i++) {
-          const r = await project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value: `${text} ${i}` }] }, { label: 'Benchmark filler' });
+          const r = await project.apply(
+            {
+              operations: [
+                { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value: `${text} ${i}` }
+              ]
+            },
+            { label: 'Benchmark filler' }
+          );
           if (!r.ok) return `filler edit ${i} was refused: ${r.error?.message ?? 'no reason given'}`;
         }
         return null;
@@ -7599,13 +9535,22 @@ export const editFullHistory: Scenario = {
     expect(failed === null, failed ?? '');
     const filled = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
     const steps = filled?.history.entries ?? [];
-    expect(steps.length === HISTORY_LIMIT && steps.every((e) => e.applied), `History holds ${steps.length} steps before the edit, not ${HISTORY_LIMIT} applied ones`);
-    await preview(win).getByRole('heading', { name: `${FILLER_HEADING} ${HISTORY_LIMIT}`, exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
+    expect(
+      steps.length === HISTORY_LIMIT && steps.every((e) => e.applied),
+      `History holds ${steps.length} steps before the edit, not ${HISTORY_LIMIT} applied ones`
+    );
+    await preview(win)
+      .getByRole('heading', { name: `${FILLER_HEADING} ${HISTORY_LIMIT}`, exact: true, level: 1 })
+      .first()
+      .waitFor({ timeout: 60_000 });
     const oldest = steps[0].id;
     await editHeroHeading(ctx, 'editFullHistory', FULL_HISTORY_HEADING, (after, target) => {
       const entries = after.history.entries;
       expect(entries.length === HISTORY_LIMIT, `History holds ${entries.length} steps after the edit, not ${HISTORY_LIMIT}`);
-      expect(entries[entries.length - 1]?.revision === target && entries[entries.length - 1]?.applied, 'the edit is not History’s last applied step');
+      expect(
+        entries[entries.length - 1]?.revision === target && entries[entries.length - 1]?.applied,
+        'the edit is not History’s last applied step'
+      );
       expect(!entries.some((e) => e.id === oldest), 'History kept its oldest step past its limit');
     });
   },
@@ -7619,7 +9564,11 @@ export const editFullHistory: Scenario = {
 /** The favicon `editBranded` gives the site: a picture of the size a person picks for one, its file where an import puts it. */
 export const BRANDED_FAVICON = { id: 'img-perf-favicon', file: 'static/assets/perf-favicon.png', size: 256 } as const;
 /** The heading font it chooses: a theme font the Business starter does not use, so choosing it copies its files into the project. */
-export const BRANDED_FONT = { tokenId: 'font.display', value: "'Lora Variable', 'Lora', Georgia, 'Times New Roman', serif", face: /^lora-/ } as const;
+export const BRANDED_FONT = {
+  tokenId: 'font.display',
+  value: "'Lora Variable', 'Lora', Georgia, 'Times New Roman', serif",
+  face: /^lora-/
+} as const;
 /** How old the favicon's file is before the font is chosen: older than a save trusts a file's timestamps for (ProjectSession.settleMs). */
 const FAVICON_AGE_MS = 3500;
 const BRANDED_HEADING = 'Branded heading';
@@ -7634,7 +9583,8 @@ export function namedFaces(css: string, face: RegExp): string[] {
 export const editBranded: Scenario = {
   name: 'editBranded',
   after: 'open',
-  description: 'Give the site a favicon and, once its file has settled, a theme font for headings it did not use (untimed); then change the home hero’s Heading in the Inspector and wait for the preview to show it: the save right after one that copied a font in, on a site with its own icons.',
+  description:
+    'Give the site a favicon and, once its file has settled, a theme font for headings it did not use (untimed); then change the home hero’s Heading in the Inspector and wait for the preview to show it: the save right after one that copied a font in, on a site with its own icons.',
   async run(ctx) {
     const { win, projectDir } = ctx;
     const snap = () => win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
@@ -7659,8 +9609,25 @@ export const editBranded: Scenario = {
     mkdirSync(dirname(at(BRANDED_FAVICON.file)), { recursive: true });
     writeFileSync(at(BRANDED_FAVICON.file), picture);
     const writtenAt = Date.now();
-    const record = { id: BRANDED_FAVICON.id, name: 'Benchmark favicon', file: BRANDED_FAVICON.file, mime: 'image/png', bytes: picture.length, width: BRANDED_FAVICON.size, height: BRANDED_FAVICON.size, hash: createHash('sha256').update(picture).digest('hex'), kind: 'image', createdAt: ASSET_GROWN_AT };
-    await apply([{ type: 'asset.add', asset: record }, { type: 'site.update', favicon: BRANDED_FAVICON.id }], 'Benchmark favicon');
+    const record = {
+      id: BRANDED_FAVICON.id,
+      name: 'Benchmark favicon',
+      file: BRANDED_FAVICON.file,
+      mime: 'image/png',
+      bytes: picture.length,
+      width: BRANDED_FAVICON.size,
+      height: BRANDED_FAVICON.size,
+      hash: createHash('sha256').update(picture).digest('hex'),
+      kind: 'image',
+      createdAt: ASSET_GROWN_AT
+    };
+    await apply(
+      [
+        { type: 'asset.add', asset: record },
+        { type: 'site.update', favicon: BRANDED_FAVICON.id }
+      ],
+      'Benchmark favicon'
+    );
     let drawn: Array<Buffer | null> = [];
     for (let i = 0; i < 120; i++) {
       drawn = DRAWN_ICONS.map(bytesAt);
@@ -7689,7 +9656,8 @@ export const editBranded: Scenario = {
     }
     await editHeroHeading(ctx, 'editBranded', BRANDED_HEADING, (after) => {
       expect(after.state.site.favicon === BRANDED_FAVICON.id, 'the site lost its favicon');
-      for (const [f, bytes] of copied) expect(bytesAt(`${FONTS_DIR}/${f}`)?.equals(bytes), `the heading font’s face ${f} in the project changed with the edit`);
+      for (const [f, bytes] of copied)
+        expect(bytesAt(`${FONTS_DIR}/${f}`)?.equals(bytes), `the heading font’s face ${f} in the project changed with the edit`);
       for (const [k, rel] of DRAWN_ICONS.entries()) expect(bytesAt(rel)?.equals(drawn[k]!), `the site’s icon ${rel} changed with the edit`);
     });
   },
@@ -7725,7 +9693,11 @@ export const HISTORY_EDIT_LABEL = 'Benchmark history edit';
 export const HISTORY_HEADING = 'History heading';
 
 /** The phase mark that ends each window (the next one starts at it, or at `scenario.end` for the last). */
-const HISTORY_PHASES: Record<HistoryWindow, [start: string, end: string]> = { undo: ['undo', 'undone'], redo: ['redo', 'redone'], restore: ['restore', 'restored'] };
+const HISTORY_PHASES: Record<HistoryWindow, [start: string, end: string]> = {
+  undo: ['undo', 'undone'],
+  redo: ['redo', 'redone'],
+  restore: ['restore', 'restored']
+};
 
 /**
  * Take a step back and forward, and put a saved version back (#967): what each change sends the editor and costs it to
@@ -7737,7 +9709,8 @@ const HISTORY_PHASES: Record<HistoryWindow, [start: string, end: string]> = { un
 export const history: Scenario = {
   name: 'history',
   after: 'open',
-  description: 'Save a version and change the home hero’s Heading (untimed); then Undo, Redo, and restore the version from History, each to the preview showing it.',
+  description:
+    'Save a version and change the home hero’s Heading (untimed); then Undo, Redo, and restore the version from History, each to the preview showing it.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const scenario = 'history';
@@ -7747,10 +9720,17 @@ export const history: Scenario = {
     expect(first, 'no project is open');
     const original = findHeading(first.state.pages[fixture.homePageId], fixture.heroId)?.heading;
     expect(typeof original === 'string' && original !== heading, 'the home hero has no heading to change');
-    const saved = await win.evaluate(([name, key]) => (globalThis as unknown as EditorPage).builder.project.saveVersion(name, key), [HISTORY_VERSION, first.workspaceKey ?? ''] as const);
+    const saved = await win.evaluate(([name, key]) => (globalThis as unknown as EditorPage).builder.project.saveVersion(name, key), [
+      HISTORY_VERSION,
+      first.workspaceKey ?? ''
+    ] as const);
     expect(saved.ok, `the version could not be saved: ${saved.message ?? 'no reason given'}`);
     const edited = await win.evaluate(
-      ([pageId, nodeId, value, label]) => (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value }] }, { label }),
+      ([pageId, nodeId, value, label]) =>
+        (globalThis as unknown as EditorPage).builder.project.apply(
+          { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value }] },
+          { label }
+        ),
       [fixture.homePageId, fixture.heroId, heading, HISTORY_EDIT_LABEL] as const
     );
     expect(edited.ok, `the edit was refused: ${edited.error?.message ?? 'no reason given'}`);
@@ -7770,7 +9750,10 @@ export const history: Scenario = {
       await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(target)), 30_000);
       const now = await snapshot();
       expect(now && now.revision === target, `${what} left the project at revision ${now?.revision}, not ${target}`);
-      expect(findHeading(now.state.pages[fixture.homePageId], fixture.heroId)?.heading === want, `after ${what} the project does not hold “${want}” on the home hero`);
+      expect(
+        findHeading(now.state.pages[fixture.homePageId], fixture.heroId)?.heading === want,
+        `after ${what} the project does not hold “${want}” on the home hero`
+      );
       const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
       const disk = existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null;
       expect(findHeading(disk, fixture.heroId)?.heading === want, `after ${what} the home page’s document on disk does not hold “${want}”`);
@@ -7806,24 +9789,46 @@ export const history: Scenario = {
     const ready = await dialog
       .locator('[data-testid="restore-version"]:enabled')
       .waitFor({ timeout: 30_000 })
-      .then(() => true, () => false);
-    expect(ready, `the version could not be restored: ${(await dialog.getByTestId('version-review').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)}`);
+      .then(
+        () => true,
+        () => false
+      );
+    expect(
+      ready,
+      `the version could not be restored: ${(
+        await dialog
+          .getByTestId('version-review')
+          .innerText()
+          .catch(() => '')
+      )
+        .replace(/\s+/g, ' ')
+        .slice(0, 300)}`
+    );
     await sleep(ctx.settleMs);
     await ctx.mark('scenario.phase', { scenario, phase: 'restore', target: base + 3 });
     await dialog.getByTestId('restore-version').click();
     await dialog.waitFor({ state: 'detached', timeout: 60_000 });
     const after = await landed('restoring the version', base + 3, original!);
     const versions = after.versions?.list ?? [];
-    expect(versions.some((v) => v.name === HISTORY_VERSION) && versions.some((v) => v.auto), 'restoring did not keep the work it replaced as a version of its own');
+    expect(
+      versions.some((v) => v.name === HISTORY_VERSION) && versions.some((v) => v.auto),
+      'restoring did not keep the work it replaced as a version of its own'
+    );
     await sleep(ctx.settleMs);
     await ctx.mark('scenario.phase', { scenario, phase: 'restored' });
     await ctx.mark('scenario.end', { scenario });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
     const scenario = 'history';
-    const phase = (name: string, proc: 'main' | 'renderer') => m.need(`scenario.phase ${name} (${proc})`, trace.first('scenario.phase', (r) => r.proc === proc && r.attrs?.scenario === scenario && r.attrs?.phase === name));
+    const phase = (name: string, proc: 'main' | 'renderer') =>
+      m.need(
+        `scenario.phase ${name} (${proc})`,
+        trace.first('scenario.phase', (r) => r.proc === proc && r.attrs?.scenario === scenario && r.attrs?.phase === name)
+      );
     for (const w of HISTORY_WINDOWS) {
       const name = (metric: string) => `${scenario}.${w}.${metric}`;
       const [open, close] = HISTORY_PHASES[w];
@@ -7835,9 +9840,15 @@ export const history: Scenario = {
       const at = fromMain?.t ?? Infinity;
       const changed = m.need(`session.changed (${w})`, trace.first('session.changed', atRevision(target), at, toMain?.t));
       const sentAt = m.need(`controller.snapshotSent (${w})`, trace.first('controller.snapshotSent', atRevision(target), at, toMain?.t));
-      const received = m.need(`renderer.snapshotReceived (${w})`, trace.first('renderer.snapshotReceived', atRevision(target), from?.t ?? Infinity, to?.t));
+      const received = m.need(
+        `renderer.snapshotReceived (${w})`,
+        trace.first('renderer.snapshotReceived', atRevision(target), from?.t ?? Infinity, to?.t)
+      );
       const committed = m.need(`renderer.commit (${w})`, trace.first('renderer.commit', atRevision(target), from?.t ?? Infinity, to?.t));
-      const shown = m.need(`canvas.revisionApplied (${w})`, trace.first('canvas.revisionApplied', atRevision(target), from?.t ?? Infinity, to?.t));
+      const shown = m.need(
+        `canvas.revisionApplied (${w})`,
+        trace.first('canvas.revisionApplied', atRevision(target), from?.t ?? Infinity, to?.t)
+      );
       m.since(name('changed'), from, changed);
       m.since(name('changedToSent'), changed, sentAt);
       m.since(name('sentToReceived'), sentAt, received);
@@ -7880,12 +9891,14 @@ const VERSIONS_COUNTERS: Array<[metric: string, counter: string, unit: 'count' |
   ['objectStats', 'versions.objectStats', 'count'],
   ['durableWrites', 'fs.durableWrites', 'count']
 ];
-const atVersionsPhase = (window: string, edge: 'start' | 'end', proc: 'main' | 'renderer') => (r: PerfRecord) => r.proc === proc && r.attrs?.scenario === 'versions' && r.attrs?.window === window && r.attrs?.edge === edge;
+const atVersionsPhase = (window: string, edge: 'start' | 'end', proc: 'main' | 'renderer') => (r: PerfRecord) =>
+  r.proc === proc && r.attrs?.scenario === 'versions' && r.attrs?.window === window && r.attrs?.edge === edge;
 
 /** Bytes of every file under a folder (links not followed). */
 function bytesUnder(dir: string): number {
   let n = 0;
-  for (const e of readdirSync(dir, { recursive: true, withFileTypes: true })) if (e.isFile()) n += statSync(join(e.parentPath, e.name)).size;
+  for (const e of readdirSync(dir, { recursive: true, withFileTypes: true }))
+    if (e.isFile()) n += statSync(join(e.parentPath, e.name)).size;
   return n;
 }
 
@@ -7926,14 +9939,27 @@ export const versionsScenario: Scenario = {
       if ('error' in r) throw new PredicateError(`${label} was refused: ${r.error}`);
       return r.revision as number;
     };
-    const heading = (value: string) => apply([{ type: 'instance.setProp', owner: { kind: 'page', id: fixture.homePageId }, nodeId: fixture.heroId, prop: 'heading', value }], 'Benchmark versions edit');
+    const heading = (value: string) =>
+      apply(
+        [{ type: 'instance.setProp', owner: { kind: 'page', id: fixture.homePageId }, nodeId: fixture.heroId, prop: 'heading', value }],
+        'Benchmark versions edit'
+      );
     const save = async (name: string) => {
-      const r = await win.evaluate(([n, k]) => (globalThis as unknown as EditorPage).builder.project.saveVersion(n, k), [name, key] as const);
+      const r = await win.evaluate(([n, k]) => (globalThis as unknown as EditorPage).builder.project.saveVersion(n, k), [
+        name,
+        key
+      ] as const);
       expect(r.ok && r.id, `the version “${name}” could not be saved: ${r.message ?? 'no reason given'}`);
       return r.id;
     };
-    const setGit = (on: boolean) => win.evaluate((v) => (globalThis as unknown as EditorPage).builder.app.setSettings({ gitSnapshots: v } as never), on);
-    const rows = () => (JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'versions', 'versions.json'), 'utf8')) as { versions: Array<{ id: string; name: string; media: Record<string, string | null>; git?: { commit: string } }> }).versions;
+    const setGit = (on: boolean) =>
+      win.evaluate((v) => (globalThis as unknown as EditorPage).builder.app.setSettings({ gitSnapshots: v } as never), on);
+    const rows = () =>
+      (
+        JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'versions', 'versions.json'), 'utf8')) as {
+          versions: Array<{ id: string; name: string; media: Record<string, string | null>; git?: { commit: string } }>;
+        }
+      ).versions;
     // A photo rewritten in place (the same file, the same size, other bytes), then left as long as a person's are.
     const rewrite = async (file: string) => {
       const bytes = readFileSync(at(file));
@@ -7951,7 +9977,10 @@ export const versionsScenario: Scenario = {
         expect(row.media[file] === sha(bytes), `the version holds ${file} as ${row.media[file]}, not as it is on disk`);
         if (git) {
           const oid = blobOid(bytes);
-          expect(existsSync(join(projectDir, '.siteorigin', 'versions.git', 'objects', oid.slice(0, 2), oid.slice(2))), `the version history has no object of ${file} as it is on disk`);
+          expect(
+            existsSync(join(projectDir, '.siteorigin', 'versions.git', 'objects', oid.slice(0, 2), oid.slice(2))),
+            `the version history has no object of ${file} as it is on disk`
+          );
         }
       }
     };
@@ -7962,9 +9991,23 @@ export const versionsScenario: Scenario = {
       mkdirSync(dirname(at(p.file)), { recursive: true });
       writeFileSync(at(p.file), p.bytes);
       const [w, h] = p.turned ? [PHOTO_HEIGHT, PHOTO_WIDTH] : [PHOTO_WIDTH, PHOTO_HEIGHT];
-      return { id: libraryPhotoId(n + 1), name: p.name, file: p.file, mime: 'image/jpeg', bytes: p.bytes.length, width: w, height: h, hash: sha(p.bytes), kind: 'image', createdAt: PHOTO_READS_ADDED_AT };
+      return {
+        id: libraryPhotoId(n + 1),
+        name: p.name,
+        file: p.file,
+        mime: 'image/jpeg',
+        bytes: p.bytes.length,
+        width: w,
+        height: h,
+        hash: sha(p.bytes),
+        kind: 'image',
+        createdAt: PHOTO_READS_ADDED_AT
+      };
     });
-    await apply(records.map((asset) => ({ type: 'asset.add', asset })), 'Benchmark library photos');
+    await apply(
+      records.map((asset) => ({ type: 'asset.add', asset })),
+      'Benchmark library photos'
+    );
     const photos = library.photos.map((p) => p.file);
     await sleep(FILES_SETTLE_MS);
     await setGit(false);
@@ -8014,9 +10057,14 @@ export const versionsScenario: Scenario = {
     expect(info && !info.problem, `the saved versions could not be read after the reopen: ${info?.problem ?? 'none listed'}`);
     expect(info.list.length === listed, `the reopened project lists ${info.list.length} versions, not ${listed}`);
     const history = bytesUnder(join(projectDir, '.siteorigin', 'versions.git'));
-    expect(info.historyBytes === history, `the reopened project says its version history takes ${info.historyBytes} bytes, not the ${history} it takes on disk`);
+    expect(
+      info.historyBytes === history,
+      `the reopened project says its version history takes ${info.historyBytes} bytes, not the ${history} it takes on disk`
+    );
     await ctx.mark('scenario.end', { scenario });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -8026,9 +10074,15 @@ export const versionsScenario: Scenario = {
       const fromMain = m.need(`versions.window ${w} start (main)`, trace.first('versions.window', atVersionsPhase(w, 'start', 'main')));
       const toMain = m.need(`versions.window ${w} end (main)`, trace.first('versions.window', atVersionsPhase(w, 'end', 'main')));
       m.since(`versions.${w}.ms`, from, to);
-      if (fromMain && toMain) for (const [metric, name, unit] of VERSIONS_COUNTERS) m.count(`versions.${w}.${metric}`, counter(toMain, name) - counter(fromMain, name), unit);
+      if (fromMain && toMain)
+        for (const [metric, name, unit] of VERSIONS_COUNTERS)
+          m.count(`versions.${w}.${metric}`, counter(toMain, name) - counter(fromMain, name), unit);
       m.ms(`versions.${w}.mainStallMax`, stallMax(trace, fromMain, toMain));
-      if (w === 'reopen') m.span('versions.reopen.load', m.need('versions.load (reopen)', trace.first('versions.load', inProc('main'), fromMain?.t ?? Infinity, toMain?.t)));
+      if (w === 'reopen')
+        m.span(
+          'versions.reopen.load',
+          m.need('versions.load (reopen)', trace.first('versions.load', inProc('main'), fromMain?.t ?? Infinity, toMain?.t))
+        );
       if (w === 'saveGit') {
         const within = (name: string) => m.need(`${name} (saveGit)`, trace.first(name, inProc('main'), fromMain?.t ?? Infinity, toMain?.t));
         m.span('versions.saveGit.capture', within('versions.capture'));
@@ -8090,7 +10144,10 @@ export function toolCallsReply(calls: Array<{ id: string; name: string; args: un
   return {
     frames: [
       sseChunk({ role: 'assistant', content: null }),
-      ...calls.flatMap((c, index) => [sseChunk({ tool_calls: [{ index, id: c.id, type: 'function', function: { name: c.name, arguments: '' } }] }), sseChunk({ tool_calls: [{ index, function: { arguments: JSON.stringify(c.args) } }] })]),
+      ...calls.flatMap((c, index) => [
+        sseChunk({ tool_calls: [{ index, id: c.id, type: 'function', function: { name: c.name, arguments: '' } }] }),
+        sseChunk({ tool_calls: [{ index, function: { arguments: JSON.stringify(c.args) } }] })
+      ]),
       sseChunk({}, 'tool_calls'),
       DONE
     ]
@@ -8150,13 +10207,37 @@ export function aiMeasurements(trace: Trace, from: number, to: number): AiMeasur
     const first = at(loads, 1);
     const second = at(loads, 2);
     if (!first) return null;
-    out.push({ start, end: r.t, ok: r.attrs?.ok === true, revision: typeof r.attrs?.revision === 'number' ? r.attrs.revision : NaN, answered: at(done, loads.length)?.t ?? NaN, settleMs: first.t - start, loadMs, measureMs, waitImagesMs: waits.images, waitFontsMs: waits.fonts, waitFrameMs: waits.frame, retried: !!second, retryWaitMs: second ? second.t - (at(done, 1)?.t ?? NaN) : 0 });
+    out.push({
+      start,
+      end: r.t,
+      ok: r.attrs?.ok === true,
+      revision: typeof r.attrs?.revision === 'number' ? r.attrs.revision : NaN,
+      answered: at(done, loads.length)?.t ?? NaN,
+      settleMs: first.t - start,
+      loadMs,
+      measureMs,
+      waitImagesMs: waits.images,
+      waitFontsMs: waits.fonts,
+      waitFrameMs: waits.frame,
+      retried: !!second,
+      retryWaitMs: second ? second.t - (at(done, 1)?.t ?? NaN) : 0
+    });
   }
   return out;
 }
 
 /** A run's measurements, and those made by its page checks the model asked for, before its batch landed and at its finish. */
-export function aiPhases(trace: Trace, run: PerfRecord): { all: AiMeasurement[]; tool: AiMeasurement[]; baseline: AiMeasurement[]; final: AiMeasurement[]; baselines: PerfRecord[]; finals: PerfRecord[] } | null {
+export function aiPhases(
+  trace: Trace,
+  run: PerfRecord
+): {
+  all: AiMeasurement[];
+  tool: AiMeasurement[];
+  baseline: AiMeasurement[];
+  final: AiMeasurement[];
+  baselines: PerfRecord[];
+  finals: PerfRecord[];
+} | null {
   const from = run.t - (run.ms ?? NaN);
   const all = aiMeasurements(trace, from, run.t);
   if (!all) return null;
@@ -8164,7 +10245,14 @@ export function aiPhases(trace: Trace, run: PerfRecord): { all: AiMeasurement[];
   const baselines = trace.all('ai.baselines', inProc('main'), from, run.t);
   const finals = trace.all('ai.finalCheck', inProc('main'), from, run.t);
   const inspectTools = trace.all('ai.tool', (r) => r.proc === 'main' && r.attrs?.tool === 'inspect_layout', from, run.t);
-  return { all, tool: all.filter(within(inspectTools)), baseline: all.filter(within(baselines)), final: all.filter(within(finals)), baselines, finals };
+  return {
+    all,
+    tool: all.filter(within(inspectTools)),
+    baseline: all.filter(within(baselines)),
+    final: all.filter(within(finals)),
+    baselines,
+    finals
+  };
 }
 
 /** How long at least one of these stretches was under way: overlapping ones count once. */
@@ -8193,14 +10281,25 @@ function savedRun(chatDir: string, request: string): ChatMessage | null {
 export const ai: Scenario = {
   name: 'ai',
   after: 'open',
-  description: 'Ask the assistant (a scripted model) for a site-wide change: one turn of reads and page checks together, one batch of changes, and the preview check before it finishes.',
+  description:
+    'Ask the assistant (a scripted model) for a site-wide change: one turn of reads and page checks together, one batch of changes, and the preview check before it finishes.',
   deadlineMs: AI_RUN_MS + 60_000,
   async run(ctx) {
     const { win } = ctx;
     const server = await new MockOpenAIServer().start();
     try {
       // The scripted model in native tool mode, which may ask for several calls at once; set untimed, as the reload is.
-      await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 } } } as never), server.baseURL);
+      await win.evaluate(
+        (url) =>
+          (globalThis as unknown as EditorPage).builder.app.setSettings({
+            ai: {
+              provider: 'local',
+              models: { local: 'test-model' },
+              local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 }
+            }
+          } as never),
+        server.baseURL
+      );
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
@@ -8212,8 +10311,15 @@ export const ai: Scenario = {
         await ask.first().click();
         await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
       }
-      await win.getByRole('button', { name: /^What the AI may change:/ }).first().click();
-      await win.getByRole('menuitemradio', { name: /^Whole site/ }).or(win.getByRole('menuitem', { name: /^Whole site/ })).first().click();
+      await win
+        .getByRole('button', { name: /^What the AI may change:/ })
+        .first()
+        .click();
+      await win
+        .getByRole('menuitemradio', { name: /^Whole site/ })
+        .or(win.getByRole('menuitem', { name: /^Whole site/ }))
+        .first()
+        .click();
       await expectChip(win);
       const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
       expect(before, 'no project is open');
@@ -8224,7 +10330,14 @@ export const ai: Scenario = {
       await sleep(WORKSPACE_SAVE_WAIT_MS);
       // Reads and page checks in one response, then one batch of changes, then the answer.
       server.script(
-        toolCallsReply([...plan.edited.map((e, i) => ({ id: `call_read${i}`, name: 'read_page', args: { pageId: e.pageId } })), ...plan.edited.map((e, i) => ({ id: `call_inspect${i}`, name: 'inspect_layout', args: { pageId: e.pageId, viewport: 'desktop' } }))]),
+        toolCallsReply([
+          ...plan.edited.map((e, i) => ({ id: `call_read${i}`, name: 'read_page', args: { pageId: e.pageId } })),
+          ...plan.edited.map((e, i) => ({
+            id: `call_inspect${i}`,
+            name: 'inspect_layout',
+            args: { pageId: e.pageId, viewport: 'desktop' }
+          }))
+        ]),
         toolCallReply('apply_operations', { expectedRevision: before.revision, operations: plan.operations }, { id: 'call_apply' }),
         textReply('The brand colour is deeper, and those pages open with their first section twice and a sharper heading.')
       );
@@ -8233,8 +10346,13 @@ export const ai: Scenario = {
       await ctx.mark('scenario.start', { scenario: 'ai' });
       await ctx.mark('ai.requested');
       await win.keyboard.press('Enter');
-      await win.waitForFunction(() => !!(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, { timeout: 30_000 });
-      await win.waitForFunction(() => !(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, { timeout: AI_RUN_MS, polling: 100 });
+      await win.waitForFunction(() => !!(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, {
+        timeout: 30_000
+      });
+      await win.waitForFunction(() => !(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, {
+        timeout: AI_RUN_MS,
+        polling: 100
+      });
       await ctx.mark('ai.finished');
       // The run did its job: finished, its batch landed whole, in the project, on disk and in the preview.
       const chatDir = join(ctx.projectDir, '.siteorigin', 'sessions', 'chat');
@@ -8252,17 +10370,29 @@ export const ai: Scenario = {
       const unchecked = (result.checks ?? []).filter((c) => /could not|couldn.t|not caught up/i.test(c.text));
       expect(!unchecked.length, `the preview check did not run on every page: ${unchecked.map((c) => c.text).join(' ')}`);
       const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
-      expect(after && after.revision === before.revision + 1, `the run left the project at revision ${after?.revision}, not ${before.revision + 1}`);
-      expect((after.state.tokens.overrides as Record<string, unknown>)['color.brand'] === AI_BRAND, 'the project does not hold the new brand colour');
+      expect(
+        after && after.revision === before.revision + 1,
+        `the run left the project at revision ${after?.revision}, not ${before.revision + 1}`
+      );
+      expect(
+        (after.state.tokens.overrides as Record<string, unknown>)['color.brand'] === AI_BRAND,
+        'the project does not hold the new brand colour'
+      );
       const tokensDoc = join(ctx.projectDir, 'siteorigin', 'tokens.json');
-      expect(existsSync(tokensDoc) && readFileSync(tokensDoc, 'utf8').includes(AI_BRAND), 'the tokens document on disk does not hold the new brand colour');
+      expect(
+        existsSync(tokensDoc) && readFileSync(tokensDoc, 'utf8').includes(AI_BRAND),
+        'the tokens document on disk does not hold the new brand colour'
+      );
       for (const e of plan.edited) {
         const page = after.state.pages[e.pageId];
         expect(page.rootIds.length === before.state.pages[e.pageId].rootIds.length + 1, `${e.title} does not have its first section twice`);
         expect(findHeading(page, e.nodeId)?.heading === aiHeading(e.heading), `${e.title} does not hold its new heading`);
         const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${e.pageId}.json`);
         const saved = existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null;
-        expect(findHeading(saved, e.nodeId)?.heading === aiHeading(e.heading), `${e.title}’s document on disk does not hold its new heading`);
+        expect(
+          findHeading(saved, e.nodeId)?.heading === aiHeading(e.heading),
+          `${e.title}’s document on disk does not hold its new heading`
+        );
       }
       const home = plan.edited.find((e) => e.pageId === before.state.site.homePageId);
       if (home) await preview(win).getByText(aiHeading(home.heading), { exact: true }).first().waitFor({ timeout: 30_000 });
@@ -8280,16 +10410,23 @@ export const ai: Scenario = {
       expect(!failed, `${failed} of ${phases.all.length} measurements of the preview did not answer`);
       const [edited, named] = [plan.edited.length, plan.named.length];
       const want = { tool: edited, baseline: edited + 2 * named, final: edited + named };
-      for (const k of ['tool', 'baseline', 'final'] as const) expect(phases[k].length === want[k], `the run made ${phases[k].length} ${k} measurements, not ${want[k]}`);
+      for (const k of ['tool', 'baseline', 'final'] as const)
+        expect(phases[k].length === want[k], `the run made ${phases[k].length} ${k} measurements, not ${want[k]}`);
       // No page checked after the change answered before the preview had it: a check that read the page from before
       // the edit and came back at once would be fast and wrong.
       const landed = before.revision + 1;
-      const published = t.first('runtime.published', (r) => r.proc === 'main' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= landed, run.t - (run.ms ?? 0));
+      const published = t.first(
+        'runtime.published',
+        (r) => r.proc === 'main' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= landed,
+        run.t - (run.ms ?? 0)
+      );
       const early = phases.all.filter((m) => m.revision >= landed && !(published && m.answered >= published.t));
       expect(!early.length, `${early.length} measurements after the change answered before the preview published it`);
       await sleep(ctx.settleMs);
       await ctx.mark('scenario.end', { scenario: 'ai' });
-      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('ai', 'renderer')) && !!t.first('scenario.end', forScenario('ai', 'main')));
+      await ctx.waitTrace(
+        (t) => !!t.first('scenario.end', forScenario('ai', 'renderer')) && !!t.first('scenario.end', forScenario('ai', 'main'))
+      );
     } finally {
       await server.stop();
     }
@@ -8316,7 +10453,10 @@ export const ai: Scenario = {
     m.count('ai.finalMeasurements', phases.final.length);
     m.count('ai.retries', all.filter((x) => x.retried).length);
     const sum = (f: (x: AiMeasurement) => number) => all.reduce((n, x) => n + f(x), 0);
-    m.ms('ai.measureMsSum', sum((x) => x.end - x.start));
+    m.ms(
+      'ai.measureMsSum',
+      sum((x) => x.end - x.start)
+    );
     const wall = coveredMs(all);
     m.ms('ai.measureWallMs', wall);
     if (typeof run.ms === 'number' && run.ms > 0) m.share('ai.measureShare', wall / run.ms);
@@ -8326,19 +10466,43 @@ export const ai: Scenario = {
     m.ms('ai.waitImagesMs', median(all.map((x) => x.waitImagesMs)));
     m.ms('ai.waitFontsMs', median(all.map((x) => x.waitFontsMs)));
     m.ms('ai.waitFrameMs', median(all.map((x) => x.waitFrameMs)));
-    m.ms('ai.settleMsTotal', sum((x) => x.settleMs));
-    m.ms('ai.loadMsTotal', sum((x) => x.loadMs));
-    m.ms('ai.measureMsTotal', sum((x) => x.measureMs));
-    m.ms('ai.retryWaitMsTotal', sum((x) => x.retryWaitMs));
-    m.ms('ai.baselinesMs', baselines.reduce((n, s) => n + (s.ms ?? NaN), 0));
-    m.ms('ai.finalCheckMs', finals.reduce((n, s) => n + (s.ms ?? NaN), 0));
+    m.ms(
+      'ai.settleMsTotal',
+      sum((x) => x.settleMs)
+    );
+    m.ms(
+      'ai.loadMsTotal',
+      sum((x) => x.loadMs)
+    );
+    m.ms(
+      'ai.measureMsTotal',
+      sum((x) => x.measureMs)
+    );
+    m.ms(
+      'ai.retryWaitMsTotal',
+      sum((x) => x.retryWaitMs)
+    );
+    m.ms(
+      'ai.baselinesMs',
+      baselines.reduce((n, s) => n + (s.ms ?? NaN), 0)
+    );
+    m.ms(
+      'ai.finalCheckMs',
+      finals.reduce((n, s) => n + (s.ms ?? NaN), 0)
+    );
     // The turn whose response asked for several reads and page checks at once: how long it took, and its calls added up.
-    const turn = m.need('ai.turnTools (the turn of reads)', trace.all('ai.turnTools', inProc('main'), from, run.t).find((r) => typeof r.attrs?.reads === 'number' && r.attrs.reads > 1));
+    const turn = m.need(
+      'ai.turnTools (the turn of reads)',
+      trace.all('ai.turnTools', inProc('main'), from, run.t).find((r) => typeof r.attrs?.reads === 'number' && r.attrs.reads > 1)
+    );
     if (turn) {
       m.span('ai.readTurnMs', turn);
       const calls = trace.all('ai.tool', (r) => r.proc === 'main' && r.attrs?.turn === turn.attrs?.turn, from, run.t);
       m.count('ai.readTurnCalls', calls.length);
-      m.ms('ai.readTurnCallMsSum', calls.reduce((n, c) => n + (c.ms ?? NaN), 0));
+      m.ms(
+        'ai.readTurnCallMsSum',
+        calls.reduce((n, c) => n + (c.ms ?? NaN), 0)
+      );
     }
     m.ms('ai.mainStallMax', stallMax(trace, req, run));
     return m;
@@ -8390,12 +10554,25 @@ interface ThumbTile {
 function thumbTiles(win: Page, pictures = false): Promise<ThumbTile[]> {
   return win.evaluate((pictures) => {
     type Rect = { top: number; bottom: number; left: number; right: number; width: number; height: number };
-    type El = { getBoundingClientRect(): Rect; parentElement: El | null; getAttribute(n: string): string | null; querySelector(s: string): (El & { complete: boolean; naturalWidth: number; currentSrc: string }) | null; scrollHeight: number; clientHeight: number };
-    const g = globalThis as unknown as { document: { querySelectorAll(s: string): Iterable<El> }; getComputedStyle(e: El): { overflowY: string }; innerWidth: number; innerHeight: number };
+    type El = {
+      getBoundingClientRect(): Rect;
+      parentElement: El | null;
+      getAttribute(n: string): string | null;
+      querySelector(s: string): (El & { complete: boolean; naturalWidth: number; currentSrc: string }) | null;
+      scrollHeight: number;
+      clientHeight: number;
+    };
+    const g = globalThis as unknown as {
+      document: { querySelectorAll(s: string): Iterable<El> };
+      getComputedStyle(e: El): { overflowY: string };
+      innerWidth: number;
+      innerHeight: number;
+    };
     // No named functions in here: the script's compiler would wrap them in a helper the page does not have.
     return [...g.document.querySelectorAll('#editor-sidebar [data-definition-id]')].map((el) => {
       let scroller: El | null = null;
-      for (let at = el.parentElement; at && !scroller; at = at.parentElement) if (/(auto|scroll)/.test(g.getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) scroller = at;
+      for (let at = el.parentElement; at && !scroller; at = at.parentElement)
+        if (/(auto|scroll)/.test(g.getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) scroller = at;
       const r = el.getBoundingClientRect();
       const box = scroller?.getBoundingClientRect() ?? { top: 0, bottom: g.innerHeight, left: 0, right: g.innerWidth };
       const top = Math.max(r.top, box.top, 0);
@@ -8424,7 +10601,10 @@ async function thumbsShown(win: Page, count: number, what: string): Promise<Thum
     const broken = seen.find((t) => t.state === 'failed');
     expect(!broken, `${what}: the thumbnail of ${broken?.id} could not be drawn`);
     if (tiles.length === count && seen.length && seen.every((t) => t.state === 'ready' && t.shown)) return tiles;
-    expect(Date.now() < deadline, `${what}: after ${THUMBS_WINDOW_MS / 1000} s, ${tiles.length} tiles of ${count}, ${seen.filter((t) => t.shown).length} of the ${seen.length} in view with a picture`);
+    expect(
+      Date.now() < deadline,
+      `${what}: after ${THUMBS_WINDOW_MS / 1000} s, ${tiles.length} tiles of ${count}, ${seen.filter((t) => t.shown).length} of the ${seen.length} in view with a picture`
+    );
     await sleep(16);
   }
 }
@@ -8441,7 +10621,10 @@ async function thumbsQuiet(ctx: ScenarioContext, what: string, from = Date.now()
     const shot = main('thumbs.capture');
     const last = Math.max(from, ...[asked, answered, started, shot].map((rs) => rs[rs.length - 1]?.t ?? 0));
     if (asked.length === answered.length && started.length === shot.length && Date.now() - last >= THUMBS_QUIET_MS) return;
-    expect(Date.now() < deadline, `${what}: the thumbnails were still being drawn after ${THUMBS_WINDOW_MS / 1000} s (${asked.length - answered.length} asked for, ${started.length - shot.length} being photographed)`);
+    expect(
+      Date.now() < deadline,
+      `${what}: the thumbnails were still being drawn after ${THUMBS_WINDOW_MS / 1000} s (${asked.length - answered.length} asked for, ${started.length - shot.length} being photographed)`
+    );
     await sleep(250);
   }
 }
@@ -8468,11 +10651,15 @@ async function thumbsCurrent(win: Page, what: string) {
 export const thumbs: Scenario = {
   name: 'thumbs',
   after: 'open',
-  description: 'Open Insert and show all of Your components until every tile in view has its thumbnail (from cold); with it open, change the home hero’s Heading, then the brand colour, each until the thumbnails go quiet; then scroll the panel to its end until the tiles there have theirs.',
+  description:
+    'Open Insert and show all of Your components until every tile in view has its thumbnail (from cold); with it open, change the home hero’s Heading, then the brand colour, each until the thumbnails go quiet; then scroll the panel to its end until the tiles there have theirs.',
   async run(ctx) {
     const { win, app, fixture } = ctx;
     const count = fixture.projectComponents;
-    expect(count > 4, `the ${fixture.spec.name} fixture has ${count} project components: thumbs needs more than Insert shows before Show all (run it on large)`);
+    expect(
+      count > 4,
+      `the ${fixture.spec.name} fixture has ${count} project components: thumbs needs more than Insert shows before Show all (run it on large)`
+    );
     const before = await snapshotOf(win);
     expect(before, 'no project is open');
     // A window shown or focused while thumbnails are drawn, counted from here on.
@@ -8498,21 +10685,41 @@ export const thumbs: Scenario = {
     expect(card?.tree?.rootIds[0], `the fixture has no ${THUMBS_BRAND_CARD} to paint on the brand colour`);
     const unpainted = await win.evaluate(
       async ([id, nodeId]) => {
-        const r = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'node.setStyle', owner: { kind: 'component', id }, nodeId, scope: 'base', property: 'background', value: { token: 'color.brand' } }] }, { label: 'Benchmark brand card' });
+        const r = await (globalThis as unknown as EditorPage).builder.project.apply(
+          {
+            operations: [
+              {
+                type: 'node.setStyle',
+                owner: { kind: 'component', id },
+                nodeId,
+                scope: 'base',
+                property: 'background',
+                value: { token: 'color.brand' }
+              }
+            ]
+          },
+          { label: 'Benchmark brand card' }
+        );
         return r.ok ? null : (r.error?.message ?? 'no reason given');
       },
       [card.id, card.tree.rootIds[0]] as const
     );
     expect(unpainted === null, `painting ${THUMBS_BRAND_CARD} on the brand colour was refused: ${unpainted}`);
     const tiles0 = await thumbTiles(win);
-    expect(tiles0.every((t) => t.state !== 'ready'), 'a thumbnail was already drawn before Insert was opened');
+    expect(
+      tiles0.every((t) => t.state !== 'ready'),
+      'a thumbnail was already drawn before Insert was opened'
+    );
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await thumbsQuiet(ctx, 'before Insert was opened');
     // From cold: nothing asked for in this launch, and nothing in the project's thumbnail cache.
     const early = await ctx.waitTrace(() => true, 0);
     expect(!early.first('thumbs.asked'), 'a thumbnail was asked for before Insert was opened');
     const cache = join(ctx.projectDir, '.siteorigin', 'cache', 'thumbs');
-    expect(!existsSync(cache) || !readdirSync(cache).some((n) => n.endsWith('.png')), 'the project’s thumbnail cache is not empty before Insert was opened');
+    expect(
+      !existsSync(cache) || !readdirSync(cache).some((n) => n.endsWith('.png')),
+      'the project’s thumbnail cache is not empty before Insert was opened'
+    );
     await ctx.mark('scenario.start', { scenario: 'thumbs' });
 
     // fill: Insert opened and every component shown, until each tile in view has its picture; then until quiet.
@@ -8535,7 +10742,10 @@ export const thumbs: Scenario = {
     await ctx.mark('thumbs.window', { scenario: 'thumbs', point: 'edit' });
     const refused = await win.evaluate(
       async ([pageId, nodeId, value]) => {
-        const r = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value }] }, { label: 'Benchmark heading' });
+        const r = await (globalThis as unknown as EditorPage).builder.project.apply(
+          { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value }] },
+          { label: 'Benchmark heading' }
+        );
         return r.ok ? null : (r.error?.message ?? 'no reason given');
       },
       [fixture.homePageId, fixture.heroId, heading] as const
@@ -8546,25 +10756,45 @@ export const thumbs: Scenario = {
     await thumbsQuiet(ctx, 'the heading edit', editAt);
     await ctx.mark('thumbs.window', { scenario: 'thumbs', point: 'edited' });
     const edited = await snapshotOf(win);
-    expect(edited && edited.revision === atEdit.revision + 1, `the heading edit left the project at revision ${edited?.revision}, not ${atEdit.revision + 1}`);
+    expect(
+      edited && edited.revision === atEdit.revision + 1,
+      `the heading edit left the project at revision ${edited?.revision}, not ${atEdit.revision + 1}`
+    );
     const doc = join(ctx.projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
-    expect(findHeading(existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null, fixture.heroId)?.heading === heading, 'the home page’s document on disk does not hold the new heading');
+    expect(
+      findHeading(existsSync(doc) ? (JSON.parse(readFileSync(doc, 'utf8')) as unknown) : null, fixture.heroId)?.heading === heading,
+      'the home page’s document on disk does not hold the new heading'
+    );
     await thumbsCurrent(win, 'after the heading edit');
     await thumbsQuiet(ctx, 'after the heading edit');
 
     // colour: one change of the brand colour, until the thumbnails go quiet; every tile in view then shows the brand.
     const brand = edited.state.tokens.overrides[BRAND] === THUMBS_BRAND ? '#7a1f5c' : THUMBS_BRAND;
-    const brandPicture = () => win.locator(`#editor-sidebar [data-definition-id="${card.id}"] img`).getAttribute('src', { timeout: 5_000 }).catch(() => null);
+    const brandPicture = () =>
+      win
+        .locator(`#editor-sidebar [data-definition-id="${card.id}"] img`)
+        .getAttribute('src', { timeout: 5_000 })
+        .catch(() => null);
     const brandTile = (await thumbTiles(win)).find((t) => t.id === card.id);
     expect(brandTile?.inView && brandTile.shown, `${THUMBS_BRAND_CARD} is not in view with its picture before the colour change`);
     const wasPainted = await brandPicture();
-    const cta = () => preview(win).locator('.so-btn--primary').first().evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundColor: string } }).getComputedStyle(el).backgroundColor);
+    const cta = () =>
+      preview(win)
+        .locator('.so-btn--primary')
+        .first()
+        .evaluate(
+          (el) =>
+            (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundColor: string } }).getComputedStyle(el).backgroundColor
+        );
     expect((await cta()) !== rgbOf(brand), `the preview already shows ${brand} before the colour change`);
     const colourAt = Date.now();
     await ctx.mark('thumbs.window', { scenario: 'thumbs', point: 'colour' });
     const notSet = await win.evaluate(
       async ([tokenId, value]) => {
-        const r = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'token.set', tokenId, value }] }, { label: 'Benchmark brand' });
+        const r = await (globalThis as unknown as EditorPage).builder.project.apply(
+          { operations: [{ type: 'token.set', tokenId, value }] },
+          { label: 'Benchmark brand' }
+        );
         return r.ok ? null : (r.error?.message ?? 'no reason given');
       },
       [BRAND, brand] as const
@@ -8575,14 +10805,20 @@ export const thumbs: Scenario = {
       await sleep(100);
     }
     // The card on the brand colour is drawn again (the window lasts until it is, then until quiet).
-    for (const until = Date.now() + THUMBS_WINDOW_MS; [wasPainted, null].includes(await brandPicture()); ) {
-      expect(Date.now() < until, `${THUMBS_BRAND_CARD}, painted on the brand colour, still shows its picture from before the colour change`);
+    for (const until = Date.now() + THUMBS_WINDOW_MS; [wasPainted, null].includes(await brandPicture());) {
+      expect(
+        Date.now() < until,
+        `${THUMBS_BRAND_CARD}, painted on the brand colour, still shows its picture from before the colour change`
+      );
       await sleep(16);
     }
     await thumbsQuiet(ctx, 'the colour change', colourAt);
     await ctx.mark('thumbs.window', { scenario: 'thumbs', point: 'coloured' });
     const coloured = await snapshotOf(win);
-    expect(coloured && coloured.revision === edited.revision + 1 && coloured.state.tokens.overrides[BRAND] === brand, `the colour change left the project at revision ${coloured?.revision} with ${String(coloured?.state.tokens.overrides[BRAND])}`);
+    expect(
+      coloured && coloured.revision === edited.revision + 1 && coloured.state.tokens.overrides[BRAND] === brand,
+      `the colour change left the project at revision ${coloured?.revision} with ${String(coloured?.state.tokens.overrides[BRAND])}`
+    );
     await thumbsShown(win, count, 'after the colour change');
     await thumbsCurrent(win, 'after the colour change');
     await thumbsQuiet(ctx, 'after the colour change');
@@ -8591,9 +10827,15 @@ export const thumbs: Scenario = {
     // there has its picture; then until quiet.
     const scrollAt = Date.now();
     await ctx.mark('thumbs.window', { scenario: 'thumbs', point: 'scroll' });
-    await win.locator('#editor-sidebar [data-definition-id]').last().evaluate((el) => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'end', behavior: 'instant' }));
+    await win
+      .locator('#editor-sidebar [data-definition-id]')
+      .last()
+      .evaluate((el) => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'end', behavior: 'instant' }));
     const atEnd = await thumbsShown(win, count, 'scrolling Insert');
-    expect(atEnd.some((t) => t.inView && !filled.find((f) => f.id === t.id)?.inView), 'scrolling Insert brought no tile into view that was not in view before');
+    expect(
+      atEnd.some((t) => t.inView && !filled.find((f) => f.id === t.id)?.inView),
+      'scrolling Insert brought no tile into view that was not in view before'
+    );
     expect(atEnd[atEnd.length - 1]?.inView, 'scrolled to the last component, its tile is not in view');
     await ctx.mark('thumbs.window', { scenario: 'thumbs', point: 'scrolled', inView: atEnd.filter((t) => t.inView).length });
     await thumbsQuiet(ctx, 'scrolling Insert', scrollAt);
@@ -8601,10 +10843,18 @@ export const thumbs: Scenario = {
     await thumbsCurrent(win, 'after scrolling Insert');
 
     await sleep(ctx.settleMs);
-    const windows = await app.evaluate(({ BrowserWindow }) => ({ ...(globalThis as unknown as { __perfThumbWindows: { shown: number; focused: number } }).__perfThumbWindows, visible: BrowserWindow.getAllWindows().filter((w) => w.isVisible()).length }));
-    expect(!windows.shown && !windows.focused && !windows.visible, `a window was shown (${windows.shown}) or focused (${windows.focused}) while thumbnails were drawn, or is visible (${windows.visible})`);
+    const windows = await app.evaluate(({ BrowserWindow }) => ({
+      ...(globalThis as unknown as { __perfThumbWindows: { shown: number; focused: number } }).__perfThumbWindows,
+      visible: BrowserWindow.getAllWindows().filter((w) => w.isVisible()).length
+    }));
+    expect(
+      !windows.shown && !windows.focused && !windows.visible,
+      `a window was shown (${windows.shown}) or focused (${windows.focused}) while thumbnails were drawn, or is visible (${windows.visible})`
+    );
     await ctx.mark('scenario.end', { scenario: 'thumbs' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('thumbs', 'renderer')) && !!t.first('scenario.end', forScenario('thumbs', 'main')));
+    await ctx.waitTrace(
+      (t) => !!t.first('scenario.end', forScenario('thumbs', 'renderer')) && !!t.first('scenario.end', forScenario('thumbs', 'main'))
+    );
   },
   measure(trace) {
     const m = new Collector();
@@ -8625,13 +10875,17 @@ export const thumbs: Scenario = {
       const shots = trace.all('thumbs.capture', inProc('main'), start.t, end.t);
       const gained = (c: string) => counter(end, c) - counter(start, c);
       // Insert filled from cold asks for pictures and photographs them: a build that reports none did not mark them.
-      if (w.name === 'fill' && (!asked.length || !gained('thumbs.captures'))) m.need('thumbs.asked and thumbs.captures (none while Insert filled from cold)', undefined);
+      if (w.name === 'fill' && (!asked.length || !gained('thumbs.captures')))
+        m.need('thumbs.asked and thumbs.captures (none while Insert filled from cold)', undefined);
       m.count(name('requests'), asked.length);
       m.count(name('components'), new Set(asked.map((r) => r.attrs?.definitionId)).size);
       m.count(name('bytes'), gained('thumbs.bytes'), 'bytes');
       m.count(name('pictures'), answered.filter((r) => r.attrs?.picture === true).length);
       m.count(name('captures'), gained('thumbs.captures'));
-      m.ms(name('captureMs'), shots.reduce((n, r) => n + (r.ms ?? NaN), 0));
+      m.ms(
+        name('captureMs'),
+        shots.reduce((n, r) => n + (r.ms ?? NaN), 0)
+      );
       m.count(name('keys'), gained('thumbs.keys'));
       m.count(name('brands'), gained('thumbs.brands'));
       m.ms(name('keyMs'), gained('thumbs.keyMs'));
@@ -8639,9 +10893,16 @@ export const thumbs: Scenario = {
       const prepares = trace.all('thumbs.prepare', inProc('main'), start.t, end.t);
       const generated = trace.all('componentPreview.generate', inProc('main'), start.t, end.t);
       // A photograph is of a preview made for it: a build that marks photographs but none of that did not mark it.
-      if (gained('thumbs.captures') > 0 && (!prepares.length || !generated.length)) m.need(`thumbs.prepare and componentPreview.generate (none in ${w.name}, which took photographs)`, undefined);
-      m.ms(name('prepareMs'), prepares.reduce((n, r) => n + (r.ms ?? NaN), 0));
-      m.ms(name('generateMs'), generated.reduce((n, r) => n + (r.ms ?? NaN), 0));
+      if (gained('thumbs.captures') > 0 && (!prepares.length || !generated.length))
+        m.need(`thumbs.prepare and componentPreview.generate (none in ${w.name}, which took photographs)`, undefined);
+      m.ms(
+        name('prepareMs'),
+        prepares.reduce((n, r) => n + (r.ms ?? NaN), 0)
+      );
+      m.ms(
+        name('generateMs'),
+        generated.reduce((n, r) => n + (r.ms ?? NaN), 0)
+      );
       m.count(name('previewFiles'), gained('componentPreview.files'));
       m.count(name('previewBytes'), gained('componentPreview.bytes'), 'bytes');
       // How long the thumbnails kept the main process working after the window began: to the last of them.
@@ -8691,7 +10952,19 @@ const two = (i: number) => String(i).padStart(2, '0');
 
 /** A gallery photo's library record, as an import of it records it (with its copies), from the bytes of its file. */
 export function galleryRecord(p: GalleryPhoto, i: number, bytes: Buffer): Record<string, unknown> {
-  return { id: `img-gallery-${two(i)}`, name: p.name, file: p.file, mime: 'image/jpeg', bytes: bytes.length, width: p.width, height: p.height, hash: createHash('sha256').update(bytes).digest('hex'), kind: 'image', variants: p.variants, createdAt: GALLERY_ADDED_AT };
+  return {
+    id: `img-gallery-${two(i)}`,
+    name: p.name,
+    file: p.file,
+    mime: 'image/jpeg',
+    bytes: bytes.length,
+    width: p.width,
+    height: p.height,
+    hash: createHash('sha256').update(bytes).digest('hex'),
+    kind: 'image',
+    variants: p.variants,
+    createdAt: GALLERY_ADDED_AT
+  };
 }
 
 /** Gallery photo `i`'s component's ID: the same in every launch, so what a check reports of it is too. */
@@ -8728,15 +11001,25 @@ export function galleryPlacements(definitions: string[]): Array<Record<string, u
 /** The canvas reporting a page of the site ready to edit (not a component preview, nor Preview mode). */
 const canvasPageReady = (r: PerfRecord): boolean => r.proc === 'renderer' && r.attrs?.mode === 'edit' && r.attrs?.studio === false;
 
-const atPreviewImages = (window: string, edge: 'start' | 'end') => (r: PerfRecord) => r.proc === 'renderer' && r.attrs?.scenario === 'previewImages' && r.attrs?.window === window && r.attrs?.edge === edge;
+const atPreviewImages = (window: string, edge: 'start' | 'end') => (r: PerfRecord) =>
+  r.proc === 'renderer' && r.attrs?.scenario === 'previewImages' && r.attrs?.window === window && r.attrs?.edge === edge;
 
 /** The gallery's pictures the canvas's page has, by the address each was given, and those loaded. */
 async function galleryShown(win: Page): Promise<{ images: number; loaded: number }> {
   return preview(win)
     .locator('img')
     .evaluateAll((els) => {
-      const mine = els.filter((e) => ((e as unknown as { getAttribute(n: string): string | null }).getAttribute('src') ?? '').includes('/assets/gallery-'));
-      return { images: mine.length, loaded: mine.filter((e) => (e as unknown as { complete: boolean; naturalWidth: number }).complete && (e as unknown as { naturalWidth: number }).naturalWidth > 0).length };
+      const mine = els.filter((e) =>
+        ((e as unknown as { getAttribute(n: string): string | null }).getAttribute('src') ?? '').includes('/assets/gallery-')
+      );
+      return {
+        images: mine.length,
+        loaded: mine.filter(
+          (e) =>
+            (e as unknown as { complete: boolean; naturalWidth: number }).complete &&
+            (e as unknown as { naturalWidth: number }).naturalWidth > 0
+        ).length
+      };
     });
 }
 
@@ -8745,7 +11028,14 @@ async function pointAt(win: Page, tile: ReturnType<Page['locator']>) {
   await tile.scrollIntoViewIfNeeded();
   let box = await tile.boundingBox();
   for (let n = 0; n < 20; n++) {
-    await win.evaluate(() => new Promise<void>((done) => (globalThis as unknown as { requestAnimationFrame(f: () => void): void }).requestAnimationFrame(() => (globalThis as unknown as { requestAnimationFrame(f: () => void): void }).requestAnimationFrame(() => done()))));
+    await win.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          (globalThis as unknown as { requestAnimationFrame(f: () => void): void }).requestAnimationFrame(() =>
+            (globalThis as unknown as { requestAnimationFrame(f: () => void): void }).requestAnimationFrame(() => done())
+          )
+        )
+    );
     const again = await tile.boundingBox();
     if (box && again && box.y === again.y && box.x === again.x) break;
     box = again;
@@ -8754,7 +11044,10 @@ async function pointAt(win: Page, tile: ReturnType<Page['locator']>) {
 }
 
 /** How far the canvas's page is scrolled: a window that scrolled it drew more of the gallery there than at rest. */
-const canvasScroll = (win: Page): Promise<number> => preview(win).locator('html').evaluate(() => Math.round((globalThis as unknown as { scrollY: number }).scrollY));
+const canvasScroll = (win: Page): Promise<number> =>
+  preview(win)
+    .locator('html')
+    .evaluate(() => Math.round((globalThis as unknown as { scrollY: number }).scrollY));
 
 /** The last result the model was given for a call of `tool`, as the scripted server received it (its text, and as read). */
 function toolResult(server: MockOpenAIServer, tool: string): { text: string; value: unknown } | undefined {
@@ -8784,14 +11077,28 @@ const COMPONENT_WIDTHS = [390, 1280];
  * measurement found it (livePreview.measured, by session). `measured` counts the measurements (a component check
  * measures both widths in one frame); `pictures` and `pixels` add up what each held.
  */
-export function windowPictures(trace: Trace, window: (typeof PREVIEW_IMAGE_WINDOWS)[number], from: number, to: number): { measured: number; pictures: number; pixels: number } | null {
-  const marks = window === 'layout' ? trace.all('inspect.done', inProc('renderer'), from, to) : window === 'component' ? trace.all('componentPreview.measured', inProc('renderer'), from, to) : trace.all('livePreview.measured', inProc('renderer'), from, to);
+export function windowPictures(
+  trace: Trace,
+  window: (typeof PREVIEW_IMAGE_WINDOWS)[number],
+  from: number,
+  to: number
+): { measured: number; pictures: number; pixels: number } | null {
+  const marks =
+    window === 'layout'
+      ? trace.all('inspect.done', inProc('renderer'), from, to)
+      : window === 'component'
+        ? trace.all('componentPreview.measured', inProc('renderer'), from, to)
+        : trace.all('livePreview.measured', inProc('renderer'), from, to);
   if (window === 'insert' && marks.some((r) => typeof r.attrs?.session !== 'string')) return null;
   const counted = window === 'insert' ? [...new Map(marks.map((r) => [r.attrs!.session as string, r])).values()] : marks;
   if (!counted.length || counted.some((r) => typeof r.attrs?.pictures !== 'number' || typeof r.attrs?.pixels !== 'number')) return null;
   if (window === 'insert' && counted.length !== GALLERY_COUNT) return null;
   if (window === 'component' && !COMPONENT_WIDTHS.every((w) => counted.some((r) => r.attrs?.width === w))) return null;
-  return { measured: counted.length, pictures: counted.reduce((n, r) => n + (r.attrs!.pictures as number), 0), pixels: counted.reduce((n, r) => n + (r.attrs!.pixels as number), 0) };
+  return {
+    measured: counted.length,
+    pictures: counted.reduce((n, r) => n + (r.attrs!.pictures as number), 0),
+    pixels: counted.reduce((n, r) => n + (r.attrs!.pixels as number), 0)
+  };
 }
 
 export const previewImages: Scenario = {
@@ -8819,24 +11126,47 @@ export const previewImages: Scenario = {
     const apply = (operations: Array<Record<string, unknown>>, label: string) =>
       win.evaluate(
         async (a) => {
-          const r = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: a.operations } as never, { label: a.label });
-          return r.ok ? { revision: r.revision, results: (r.results ?? []).map((x) => (typeof x.definitionId === 'string' ? x.definitionId : null)) } : { error: r.error?.message ?? 'no reason given' };
+          const r = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: a.operations } as never, {
+            label: a.label
+          });
+          return r.ok
+            ? { revision: r.revision, results: (r.results ?? []).map((x) => (typeof x.definitionId === 'string' ? x.definitionId : null)) }
+            : { error: r.error?.message ?? 'no reason given' };
         },
         { operations, label }
       );
-    const made = await apply([...records.map((asset) => ({ type: 'asset.add', asset })), ...gallery.photos.map((_, n) => galleryComponent(n + 1))], 'Benchmark gallery photos');
+    const made = await apply(
+      [...records.map((asset) => ({ type: 'asset.add', asset })), ...gallery.photos.map((_, n) => galleryComponent(n + 1))],
+      'Benchmark gallery photos'
+    );
     expect(!('error' in made), `adding the gallery's photos and components was refused: ${'error' in made ? made.error : ''}`);
     const definitions = made.results.slice(records.length);
-    expect(definitions.length === GALLERY_COUNT && definitions.every((d, n) => d === galleryDefinitionId(n + 1)), 'the gallery’s components were not all made');
+    expect(
+      definitions.length === GALLERY_COUNT && definitions.every((d, n) => d === galleryDefinitionId(n + 1)),
+      'the gallery’s components were not all made'
+    );
     const placed = await apply(galleryPlacements(definitions as string[]), 'Benchmark gallery page');
     expect(!('error' in placed), `making the gallery page was refused: ${'error' in placed ? placed.error : ''}`);
     await ctx.waitTrace((t) => !!t.first('renderer.commit', atRevision(placed.revision)), 30_000);
     const server = await new MockOpenAIServer().start();
     try {
       // The scripted model in native tool mode, as `ai` sets it, and the window reloaded to take it.
-      await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 } } } as never), server.baseURL);
+      await win.evaluate(
+        (url) =>
+          (globalThis as unknown as EditorPage).builder.app.setSettings({
+            ai: {
+              provider: 'local',
+              models: { local: 'test-model' },
+              local: { baseURL: url, allowRemote: false, toolMode: 'native', contextWindow: 131_072 }
+            }
+          } as never),
+        server.baseURL
+      );
       await ctx.mark('previewImages.open', { scenario: 'previewImages' });
-      const opened = (await ctx.waitTrace((t) => !!t.first('previewImages.open', inProc('main')), 15_000)).first('previewImages.open', inProc('main'));
+      const opened = (await ctx.waitTrace((t) => !!t.first('previewImages.open', inProc('main')), 15_000)).first(
+        'previewImages.open',
+        inProc('main')
+      );
       await win.reload();
       await win.locator('.editor').waitFor({ timeout: 60_000 });
       await preview(win).locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60_000 });
@@ -8848,9 +11178,14 @@ export const previewImages: Scenario = {
       // The canvas's page ready after the reload, then on the gallery (a page opened in the canvas is navigated to in
       // the same page, which says so as `navigated`, not `ready`).
       const ready = await ctx.waitTrace((t) => !!t.first('canvas.ready', canvasPageReady, opened?.t ?? Infinity), 60_000);
-      expect(ready.first('canvas.ready', canvasPageReady, opened?.t ?? Infinity), 'the canvas never reported a page ready after the reload');
+      expect(
+        ready.first('canvas.ready', canvasPageReady, opened?.t ?? Infinity),
+        'the canvas never reported a page ready after the reload'
+      );
       await preview(win).getByRole('heading', { name: 'Photo 01', exact: true }).first().waitFor({ timeout: 30_000 });
-      const at = await preview(win).locator('html').evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
+      const at = await preview(win)
+        .locator('html')
+        .evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
       expect(at === GALLERY_PAGE.route, `the canvas shows ${at}, not the gallery page`);
       const deadline = Date.now() + 30_000;
       let shown = await galleryShown(win);
@@ -8868,8 +11203,15 @@ export const previewImages: Scenario = {
         await ask.first().click();
         await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
       }
-      await win.getByRole('button', { name: /^What the AI may change:/ }).first().click();
-      await win.getByRole('menuitemradio', { name: /^Whole site/ }).or(win.getByRole('menuitem', { name: /^Whole site/ })).first().click();
+      await win
+        .getByRole('button', { name: /^What the AI may change:/ })
+        .first()
+        .click();
+      await win
+        .getByRole('menuitemradio', { name: /^Whole site/ })
+        .or(win.getByRole('menuitem', { name: /^Whole site/ }))
+        .first()
+        .click();
       await expectChip(win);
       await sleep(WORKSPACE_SAVE_WAIT_MS);
       await ctx.mark('scenario.start', { scenario: 'previewImages' });
@@ -8886,8 +11228,13 @@ export const previewImages: Scenario = {
         await ctx.mark('previewImages.window', { scenario: 'previewImages', window: label, edge: 'start' });
         await probe.peak(label, async () => {
           await win.keyboard.press('Enter');
-          await win.waitForFunction(() => !!(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, { timeout: 30_000 });
-          await win.waitForFunction(() => !(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, { timeout: AI_RUN_MS, polling: 100 });
+          await win.waitForFunction(() => !!(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, {
+            timeout: 30_000
+          });
+          await win.waitForFunction(() => !(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, {
+            timeout: AI_RUN_MS,
+            polling: 100
+          });
         });
         await ctx.mark('previewImages.window', { scenario: 'previewImages', window: label, edge: 'end', canvasY: await canvasScroll(win) });
         const end = Date.now() + 15_000;
@@ -8915,32 +11262,72 @@ export const previewImages: Scenario = {
       await sleep(WORKSPACE_SAVE_WAIT_MS);
       await probe.peak('chat', async () => {
         await win.keyboard.press('Enter');
-        await win.waitForFunction(() => !!(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, { timeout: 30_000 });
-        await win.waitForFunction(() => !(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, { timeout: AI_RUN_MS, polling: 100 });
+        await win.waitForFunction(() => !!(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, {
+          timeout: 30_000
+        });
+        await win.waitForFunction(() => !(globalThis as unknown as DomPage).document.querySelector('.run-strip'), undefined, {
+          timeout: AI_RUN_MS,
+          polling: 100
+        });
       });
       const answered = server.requests.filter((q) => q.method === 'POST').length - askedBefore;
       expect(answered === 1, `the control turn asked the model ${answered} times, not once`);
       await probe.rest('chatted');
 
       // The layout of the gallery page at desktop width: every photo on it loaded, none failed.
-      const layout = await request('layout', `Check how the ${GALLERY_PAGE.title} page lays out at desktop width.`, { id: 'call_layout', name: 'inspect_layout', args: { pageId: GALLERY_PAGE.pageId, viewport: 'desktop' } });
-      const report = layout.value.report as { error?: unknown; path?: unknown; documentHeight?: unknown; images?: { total?: unknown; loaded?: unknown; failed?: unknown } } | undefined;
-      expect(layout.value.ok === true && report && !report.error, `the layout check could not run: ${String(report?.error ?? layout.value.error)}`);
+      const layout = await request('layout', `Check how the ${GALLERY_PAGE.title} page lays out at desktop width.`, {
+        id: 'call_layout',
+        name: 'inspect_layout',
+        args: { pageId: GALLERY_PAGE.pageId, viewport: 'desktop' }
+      });
+      const report = layout.value.report as
+        | { error?: unknown; path?: unknown; documentHeight?: unknown; images?: { total?: unknown; loaded?: unknown; failed?: unknown } }
+        | undefined;
+      expect(
+        layout.value.ok === true && report && !report.error,
+        `the layout check could not run: ${String(report?.error ?? layout.value.error)}`
+      );
       expect(report.path === GALLERY_PAGE.route, `the layout check measured ${String(report.path)}, not the gallery page`);
-      expect(report.images?.total === GALLERY_COUNT && report.images.loaded === GALLERY_COUNT && report.images.failed === 0, `the layout check found ${String(report.images?.loaded)} of ${String(report.images?.total)} images loaded and ${String(report.images?.failed)} failed, not all ${GALLERY_COUNT} loaded`);
+      expect(
+        report.images?.total === GALLERY_COUNT && report.images.loaded === GALLERY_COUNT && report.images.failed === 0,
+        `the layout check found ${String(report.images?.loaded)} of ${String(report.images?.total)} images loaded and ${String(report.images?.failed)} failed, not all ${GALLERY_COUNT} loaded`
+      );
       // What the check reported, as a number per report: the same page measured the same way reports the same.
-      await ctx.mark('previewImages.checked', { scenario: 'previewImages', window: 'layout', digest: digestOf(JSON.stringify(report)), height: typeof report.documentHeight === 'number' ? report.documentHeight : -1 });
+      await ctx.mark('previewImages.checked', {
+        scenario: 'previewImages',
+        window: 'layout',
+        digest: digestOf(JSON.stringify(report)),
+        height: typeof report.documentHeight === 'number' ? report.documentHeight : -1
+      });
       // At rest between the two checks, so each peak starts from where the app rests (the GPU process lets go of a
       // frame's pictures some seconds after the frame goes).
       await probe.rest('laidOut');
       // The first photo component, in every case inspect_component measures.
-      const component = await request('component', 'Check the Gallery photo 01 component on phones and desktops.', { id: 'call_component', name: 'inspect_component', args: { definitionId: definitions[0] } });
-      expect(component.value.ok !== false && !component.value.error, `the component check could not run: ${String(component.value.error ?? component.text.slice(0, 300))}`);
+      const component = await request('component', 'Check the Gallery photo 01 component on phones and desktops.', {
+        id: 'call_component',
+        name: 'inspect_component',
+        args: { definitionId: definitions[0] }
+      });
+      expect(
+        component.value.ok !== false && !component.value.error,
+        `the component check could not run: ${String(component.value.error ?? component.text.slice(0, 300))}`
+      );
       // Of the first photo's component, whole: every case measured in this call, none failed, nothing left unchecked.
       const cases = component.value.cases;
-      expect(component.value.definitionId === definitions[0], `the component check measured ${String(component.value.definitionId)}, not ${definitions[0]}`);
-      expect(Array.isArray(cases) && cases.length > 0 && !component.value.incomplete && !component.value.failed && !component.value.next, `the component check was not whole: ${component.text.slice(0, 300)}`);
-      await ctx.mark('previewImages.checked', { scenario: 'previewImages', window: 'component', digest: digestOf(component.text), height: -1 });
+      expect(
+        component.value.definitionId === definitions[0],
+        `the component check measured ${String(component.value.definitionId)}, not ${definitions[0]}`
+      );
+      expect(
+        Array.isArray(cases) && cases.length > 0 && !component.value.incomplete && !component.value.failed && !component.value.next,
+        `the component check was not whole: ${component.text.slice(0, 300)}`
+      );
+      await ctx.mark('previewImages.checked', {
+        scenario: 'previewImages',
+        window: 'component',
+        digest: digestOf(component.text),
+        height: -1
+      });
       await probe.rest('inspected');
 
       // Insert opened on Your components, all shown, and left until their thumbnails are drawn (not measured). The
@@ -8995,7 +11382,12 @@ export const previewImages: Scenario = {
           await pointAt(win, tile);
           // A scroll Insert takes after the pointer came onto the tile closes the preview it opened (onBodyScroll): the
           // pointer leaves and comes back once, as a person's would.
-          if (!(await peek.waitFor({ timeout: 5_000 }).then(() => true, () => false))) {
+          if (
+            !(await peek.waitFor({ timeout: 5_000 }).then(
+              () => true,
+              () => false
+            ))
+          ) {
             await win.mouse.move(2, 2);
             await win.locator('.insert-peek').waitFor({ state: 'detached', timeout: 15_000 });
             await pointAt(win, tile);
@@ -9003,7 +11395,12 @@ export const previewImages: Scenario = {
           // A live preview whose page never says it is ready (the app's, about one in 150 on a busy Mac) is shown again
           // once, the pointer leaving and coming back: counted, so a build that needs it more shows it.
           const live = peek.locator('.insert-live[data-preview-state="ready"]');
-          if (!(await live.waitFor({ timeout: 25_000 }).then(() => true, () => false))) {
+          if (
+            !(await live.waitFor({ timeout: 25_000 }).then(
+              () => true,
+              () => false
+            ))
+          ) {
             retried++;
             await win.mouse.move(2, 2);
             await win.locator('.insert-peek').waitFor({ state: 'detached', timeout: 15_000 });
@@ -9015,15 +11412,36 @@ export const previewImages: Scenario = {
             .frameLocator('iframe')
             .locator(`img[src*="/gallery-${two(i)}-"]`)
             .first()
-            .evaluate((img) => (img as unknown as { complete: boolean; naturalWidth: number }).complete && (img as unknown as { naturalWidth: number }).naturalWidth > 0, undefined, { timeout: 5_000 })
+            .evaluate(
+              (img) =>
+                (img as unknown as { complete: boolean; naturalWidth: number }).complete &&
+                (img as unknown as { naturalWidth: number }).naturalWidth > 0,
+              undefined,
+              { timeout: 5_000 }
+            )
             .catch(() => false);
           expect(shows, `the live preview of Gallery photo ${two(i)} does not show its photo`);
         }
       });
-      await ctx.mark('previewImages.window', { scenario: 'previewImages', window: 'insert', edge: 'end', canvasY: await canvasScroll(win), retried });
-      const walked = await ctx.waitTrace((t) => !!t.first('previewImages.window', (r) => r.proc === 'main' && r.attrs?.window === 'insert' && r.attrs?.edge === 'end'), 15_000);
-      const walkStart = walked.first('previewImages.window', (r) => r.proc === 'main' && r.attrs?.window === 'insert' && r.attrs?.edge === 'start');
-      const walkEnd = walked.first('previewImages.window', (r) => r.proc === 'main' && r.attrs?.window === 'insert' && r.attrs?.edge === 'end');
+      await ctx.mark('previewImages.window', {
+        scenario: 'previewImages',
+        window: 'insert',
+        edge: 'end',
+        canvasY: await canvasScroll(win),
+        retried
+      });
+      const walked = await ctx.waitTrace(
+        (t) => !!t.first('previewImages.window', (r) => r.proc === 'main' && r.attrs?.window === 'insert' && r.attrs?.edge === 'end'),
+        15_000
+      );
+      const walkStart = walked.first(
+        'previewImages.window',
+        (r) => r.proc === 'main' && r.attrs?.window === 'insert' && r.attrs?.edge === 'start'
+      );
+      const walkEnd = walked.first(
+        'previewImages.window',
+        (r) => r.proc === 'main' && r.attrs?.window === 'insert' && r.attrs?.edge === 'end'
+      );
       const redrawn = walked.all('thumbs.asked', inProc('main'), walkStart?.t ?? 0, walkEnd?.t ?? Infinity).length;
       expect(walkStart && walkEnd && !redrawn, `the walk through the live previews asked for ${redrawn} thumbnails`);
       // The pointer off the panel, the last preview gone, then at rest once nothing of the previews is left.
@@ -9033,7 +11451,10 @@ export const previewImages: Scenario = {
       await probe.rest('peeked');
       // Nothing changed the project: every check measured, no check edited.
       const after = await snapshotOf(win);
-      expect(after && after.revision === placed.revision, `the checks left the project at revision ${after?.revision}, not ${placed.revision}`);
+      expect(
+        after && after.revision === placed.revision,
+        `the checks left the project at revision ${after?.revision}, not ${placed.revision}`
+      );
       await ctx.mark('scenario.end', { scenario: 'previewImages' });
       await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('previewImages', 'renderer')));
     } finally {
@@ -9047,7 +11468,8 @@ export const previewImages: Scenario = {
     growthMetrics(m, 'inspect', reading('gallery'), reading('inspected'));
     growthMetrics(m, 'previews', reading('hovered'), reading('peeked'));
     // What each window's frames cost over its control's peak: `memory.layoutOverChat.growth.*` and so on.
-    for (const [w, control] of PREVIEW_IMAGE_CONTROLS) growthMetrics(m, `${w}Over${control[0].toUpperCase()}${control.slice(1)}`, reading(control, 'peak'), reading(w, 'peak'));
+    for (const [w, control] of PREVIEW_IMAGE_CONTROLS)
+      growthMetrics(m, `${w}Over${control[0].toUpperCase()}${control.slice(1)}`, reading(control, 'peak'), reading(w, 'peak'));
     for (const w of PREVIEW_IMAGE_WINDOWS) {
       const start = m.need(`previewImages.window ${w} start`, trace.first('previewImages.window', atPreviewImages(w, 'start')));
       const end = m.need(`previewImages.window ${w} end`, trace.first('previewImages.window', atPreviewImages(w, 'end')));
@@ -9066,7 +11488,10 @@ export const previewImages: Scenario = {
     }
     // The assistant's two checks reported what they did before: their reports' digests, and the page's height.
     for (const w of ['layout', 'component'] as const) {
-      const checked = m.need(`previewImages.checked ${w}`, trace.first('previewImages.checked', (r) => r.proc === 'renderer' && r.attrs?.window === w));
+      const checked = m.need(
+        `previewImages.checked ${w}`,
+        trace.first('previewImages.checked', (r) => r.proc === 'renderer' && r.attrs?.window === w)
+      );
       if (!checked) continue;
       m.count(`checks.${w}.digest`, checked.attrs!.digest as number);
       if (w === 'layout') m.count('checks.layout.documentHeight', checked.attrs!.height as number);
@@ -9102,7 +11527,11 @@ async function choosePostsImport(ctx: ScenarioContext, file: string): Promise<vo
   // The head's Import… while there is no collection yet; the collection's options menu once there is.
   const head = panel.getByTestId('posts-import');
   if (await head.isVisible()) await head.click();
-  else await panel.getByRole('button', { name: / options$/ }).first().click();
+  else
+    await panel
+      .getByRole('button', { name: / options$/ })
+      .first()
+      .click();
   await win.getByRole('menuitem', { name: /WordPress export/ }).click();
 }
 
@@ -9110,7 +11539,9 @@ async function choosePostsImport(ctx: ScenarioContext, file: string): Promise<vo
 async function checkPostsReview(ctx: ScenarioContext, created: boolean): Promise<number> {
   const modal = ctx.win.locator('.modal');
   // The export's pages come with its posts (#1847), each at its own old address.
-  await modal.getByRole('heading', { name: `Import ${WP_POSTS.toLocaleString('en-US')} posts and ${WP_PAGES} pages`, exact: true }).waitFor({ timeout: POSTS_REVIEW_MS });
+  await modal
+    .getByRole('heading', { name: `Import ${WP_POSTS.toLocaleString('en-US')} posts and ${WP_PAGES} pages`, exact: true })
+    .waitFor({ timeout: POSTS_REVIEW_MS });
   const summary = await modal.locator('.import-summary').innerText();
   const facts = [
     new RegExp(`Posts\\s+${(WP_POSTS - WP_DRAFTS).toLocaleString('en-US')} published · ${WP_DRAFTS} drafts`),
@@ -9121,7 +11552,8 @@ async function checkPostsReview(ctx: ScenarioContext, created: boolean): Promise
     new RegExp(`Old addresses\\s+${(WP_POSTS - WP_DRAFTS + WP_PAGES).toLocaleString('en-US')} keep working`),
     new RegExp(`${WP_MENU_ITEMS} menu items: only posts and pages are imported\\.`)
   ];
-  for (const fact of facts) expect(fact.test(summary), `the review does not say ${fact.source}: ${summary.replace(/\s+/g, ' ').slice(0, 400)}`);
+  for (const fact of facts)
+    expect(fact.test(summary), `the review does not say ${fact.source}: ${summary.replace(/\s+/g, ' ').slice(0, 400)}`);
   expect(!summary.includes('missing'), 'the review says pictures are missing');
   expect(!(await modal.getByTestId('post-import-problems').count()), 'the review says the posts can’t be imported');
   return digestOf(await modal.innerText());
@@ -9137,10 +11569,13 @@ export function importedPostsDigest(before: ProjectState, after: ProjectState): 
   const entries = Object.values(after.collections.posts?.entries ?? {}).filter((e) => !had.has(e.id));
   const slugs = new Map(entries.map((e) => [e.id, e.slug]));
   const hashes = new Map(Object.values(after.assets.assets).map((a) => [a.id, a.hash]));
-  const canon = (v: unknown): unknown => (typeof v === 'string' ? (slugs.has(v) ? `entry:${slugs.get(v)}` : hashes.has(v) ? `asset:${hashes.get(v)}` : v) : v);
+  const canon = (v: unknown): unknown =>
+    typeof v === 'string' ? (slugs.has(v) ? `entry:${slugs.get(v)}` : hashes.has(v) ? `asset:${hashes.get(v)}` : v) : v;
   const posts = entries.map(({ id: _id, ...e }) => e).sort((a, b) => a.slug.localeCompare(b.slug));
   const redirects = (after.site.redirects ?? []).filter((r) => !!r.entryId && slugs.has(r.entryId));
-  return digestOf(JSON.stringify({ posts, redirects, taxonomies: after.collections.posts?.settings.taxonomies ?? null }, (_k, v: unknown) => canon(v)));
+  return digestOf(
+    JSON.stringify({ posts, redirects, taxonomies: after.collections.posts?.settings.taxonomies ?? null }, (_k, v: unknown) => canon(v))
+  );
 }
 
 export const postsImport: Scenario = {
@@ -9205,13 +11640,25 @@ export const postsImport: Scenario = {
     const added = Object.values(after.state.collections.posts?.entries ?? {}).filter((e) => !before.state.collections.posts?.entries[e.id]);
     expect(added.length === WP_POSTS, `the import added ${added.length} posts, not ${WP_POSTS} (the collection had ${had})`);
     expect(after.revision === before.revision + 1, `the import moved the project ${after.revision - before.revision} revisions, not one`);
-    expect(after.history.entries.filter((e) => e.applied).at(-1)?.label === `Import ${WP_POSTS} posts and ${WP_PAGES} pages`, 'the import is not the last step in History');
+    expect(
+      after.history.entries.filter((e) => e.applied).at(-1)?.label === `Import ${WP_POSTS} posts and ${WP_PAGES} pages`,
+      'the import is not the last step in History'
+    );
     const pageRoutes = Object.values(after.state.pages).map((p) => p.route);
-    expect(Array.from({ length: WP_PAGES }, (_, i) => `/page-${i + 1}/`).every((r) => pageRoutes.includes(r)), `the import did not make the export's ${WP_PAGES} pages at their old addresses`);
-    expect(added.filter((e) => e.draft).length === WP_DRAFTS, `the import added ${added.filter((e) => e.draft).length} drafts, not ${WP_DRAFTS}`);
+    expect(
+      Array.from({ length: WP_PAGES }, (_, i) => `/page-${i + 1}/`).every((r) => pageRoutes.includes(r)),
+      `the import did not make the export's ${WP_PAGES} pages at their old addresses`
+    );
+    expect(
+      added.filter((e) => e.draft).length === WP_DRAFTS,
+      `the import added ${added.filter((e) => e.draft).length} drafts, not ${WP_DRAFTS}`
+    );
     const pictures = Object.keys(after.state.assets.assets).length - Object.keys(before.state.assets.assets).length;
     expect(pictures === WP_PICTURES, `the import added ${pictures} pictures, not ${WP_PICTURES}`);
-    expect((after.state.site.redirects ?? []).length - (before.state.site.redirects ?? []).length === WP_POSTS - WP_DRAFTS, 'the import did not keep every published post’s old address');
+    expect(
+      (after.state.site.redirects ?? []).length - (before.state.site.redirects ?? []).length === WP_POSTS - WP_DRAFTS,
+      'the import did not keep every published post’s old address'
+    );
     // Each post's text whole, its picture in it, on disk as in the project.
     const sample = wpPost(4);
     const entry = added.find((e) => e.slug === sample.slug);
@@ -9253,7 +11700,10 @@ export const postsImport: Scenario = {
     if (readSpan && review) m.ms('postsImport.afterReadMs', (review.ms ?? 0) - (readSpan.ms ?? 0));
     m.ms('postsImport.reviewStallMax', stallMax(trace, read, reviewed));
     m.count('postsImport.reviewDigest', Number(reviewed.attrs?.digest));
-    const committed = m.need('controller.commitPostImport', trace.first('controller.commitPostImport', inProc('main'), commit.t, imported.t));
+    const committed = m.need(
+      'controller.commitPostImport',
+      trace.first('controller.commitPostImport', inProc('main'), commit.t, imported.t)
+    );
     m.span('postsImport.commitMs', committed);
     m.ms('postsImport.commitStallMax', stallMax(trace, commit, imported));
     m.count('postsImport.importedDigest', Number(imported.attrs?.digest));
@@ -9285,10 +11735,12 @@ export function offeredSize(turned: boolean): string {
   return turned ? `${short} × ${WEB_EDGE}` : `${WEB_EDGE} × ${short}`;
 }
 
-const atPhotoReads = (window: string, edge: 'start' | 'end', proc: 'main' | 'renderer') => (r: PerfRecord) => r.proc === proc && r.attrs?.scenario === 'photoReads' && r.attrs?.window === window && r.attrs?.edge === edge;
+const atPhotoReads = (window: string, edge: 'start' | 'end', proc: 'main' | 'renderer') => (r: PerfRecord) =>
+  r.proc === proc && r.attrs?.scenario === 'photoReads' && r.attrs?.window === window && r.attrs?.edge === edge;
 
 /** The spans of `name` in the main process that ended in [from, to]. */
-const mainSpans = (trace: Trace, name: string, from: PerfRecord | undefined, to: PerfRecord | undefined) => (from && to ? trace.all(name, inProc('main'), from.t, to.t) : []);
+const mainSpans = (trace: Trace, name: string, from: PerfRecord | undefined, to: PerfRecord | undefined) =>
+  from && to ? trace.all(name, inProc('main'), from.t, to.t) : [];
 
 /**
  * Whole photos read for small answers (#1046): a library of 20 photos of 12 megapixels kept as they were taken, half
@@ -9335,13 +11787,42 @@ export const photoReads: Scenario = {
       mkdirSync(dirname(at(p.file)), { recursive: true });
       writeFileSync(at(p.file), p.bytes);
       const [w, h] = p.turned ? [PHOTO_HEIGHT, PHOTO_WIDTH] : [PHOTO_WIDTH, PHOTO_HEIGHT];
-      records.push({ id: libraryPhotoId(n + 1), name: p.name, file: p.file, mime: 'image/jpeg', bytes: p.bytes.length, width: w, height: h, hash: sha(p.bytes), kind: 'image', createdAt: PHOTO_READS_ADDED_AT });
+      records.push({
+        id: libraryPhotoId(n + 1),
+        name: p.name,
+        file: p.file,
+        mime: 'image/jpeg',
+        bytes: p.bytes.length,
+        width: w,
+        height: h,
+        hash: sha(p.bytes),
+        kind: 'image',
+        createdAt: PHOTO_READS_ADDED_AT
+      });
     }
     writeFileSync(at(library.favicon.file), library.favicon.bytes);
     const faviconAt = Date.now();
     const monogram = DRAWN_ICONS.map((rel) => (existsSync(at(rel)) ? readFileSync(at(rel)) : null));
-    const favicon = { id: LARGE_FAVICON_ID, name: 'Large favicon', file: library.favicon.file, mime: 'image/jpeg', bytes: library.favicon.bytes.length, width: PHOTO_WIDTH, height: PHOTO_HEIGHT, hash: sha(library.favicon.bytes), kind: 'image', createdAt: PHOTO_READS_ADDED_AT };
-    await apply([...records.map((asset) => ({ type: 'asset.add', asset })), { type: 'asset.add', asset: favicon }, { type: 'site.update', favicon: LARGE_FAVICON_ID }], 'Benchmark library photos');
+    const favicon = {
+      id: LARGE_FAVICON_ID,
+      name: 'Large favicon',
+      file: library.favicon.file,
+      mime: 'image/jpeg',
+      bytes: library.favicon.bytes.length,
+      width: PHOTO_WIDTH,
+      height: PHOTO_HEIGHT,
+      hash: sha(library.favicon.bytes),
+      kind: 'image',
+      createdAt: PHOTO_READS_ADDED_AT
+    };
+    await apply(
+      [
+        ...records.map((asset) => ({ type: 'asset.add', asset })),
+        { type: 'asset.add', asset: favicon },
+        { type: 'site.update', favicon: LARGE_FAVICON_ID }
+      ],
+      'Benchmark library photos'
+    );
     let drawn: Array<Buffer | null> = [];
     for (let i = 0; i < 240; i++) {
       drawn = DRAWN_ICONS.map((rel) => (existsSync(at(rel)) ? readFileSync(at(rel)) : null));
@@ -9353,7 +11834,18 @@ export const photoReads: Scenario = {
     // The save the window measures is not the first since the favicon settled: that one reads it once, as any save
     // does after its file has been written.
     await sleep(Math.max(0, faviconAt + FILES_SETTLE_MS - Date.now()));
-    const primed = await apply([{ type: 'instance.setProp', owner: { kind: 'page', id: ctx.fixture.homePageId }, nodeId: ctx.fixture.heroId, prop: 'heading', value: `Library heading ${ctx.iteration}` }], 'Benchmark first save');
+    const primed = await apply(
+      [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: ctx.fixture.homePageId },
+          nodeId: ctx.fixture.heroId,
+          prop: 'heading',
+          value: `Library heading ${ctx.iteration}`
+        }
+      ],
+      'Benchmark first save'
+    );
     await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(primed)), 30_000);
     await settledAgain(ctx);
     // Assets shown on its images, as each window that uses it starts.
@@ -9394,19 +11886,31 @@ export const photoReads: Scenario = {
         await offer.waitFor({ timeout: 60_000 }).catch(() => undefined);
         const note = ((await win.getByTestId('asset-large-note').textContent()) ?? '').replace(/\s+/g, ' ');
         expect(await offer.count(), `${p.name}'s details offer no web-sized copy: “${note}”`);
-        expect(note.includes(`A web-sized copy (JPEG · ${offeredSize(p.turned)}) keeps it light.`), `${p.name}'s details do not offer a ${offeredSize(p.turned)} JPEG: “${note}”`);
+        expect(
+          note.includes(`A web-sized copy (JPEG · ${offeredSize(p.turned)}) keeps it light.`),
+          `${p.name}'s details do not offer a ${offeredSize(p.turned)} JPEG: “${note}”`
+        );
         for (let i = 0; i < 300 && (await traceCount('controller.photoMetadata', 'select')) < n + 1; i++) await sleep(100);
-        expect((await traceCount('controller.photoMetadata', 'select')) === n + 1, `the main process answered ${await traceCount('controller.photoMetadata', 'select')} questions about photos' metadata, not ${n + 1}`);
+        expect(
+          (await traceCount('controller.photoMetadata', 'select')) === n + 1,
+          `the main process answered ${await traceCount('controller.photoMetadata', 'select')} questions about photos' metadata, not ${n + 1}`
+        );
         const located = win.getByTestId('asset-location-note');
         if (p.located) await located.waitFor({ timeout: 15_000 }).catch(() => undefined);
         else await sleep(100);
-        expect((await located.count()) === (p.located ? 1 : 0), `${p.name}'s details ${p.located ? 'do not say' : 'say'} it records where it was taken`);
+        expect(
+          (await located.count()) === (p.located ? 1 : 0),
+          `${p.name}'s details ${p.located ? 'do not say' : 'say'} it records where it was taken`
+        );
         await win.locator('#editor-sidebar .asset-detail .asset-back').click();
         await search.waitFor({ timeout: 15_000 });
       }
       await search.fill('');
     });
-    expect((await traceCount('controller.webCopyPlan', 'select')) >= LIBRARY_COUNT, `the main process weighed ${await traceCount('controller.webCopyPlan', 'select')} web-sized copies, not ${LIBRARY_COUNT}`);
+    expect(
+      (await traceCount('controller.webCopyPlan', 'select')) >= LIBRARY_COUNT,
+      `the main process weighed ${await traceCount('controller.webCopyPlan', 'select')} web-sized copies, not ${LIBRARY_COUNT}`
+    );
 
     // save: the home hero's Heading changed in the Inspector, until the preview shows it; the site keeps its icons.
     const heading = `Photo reads heading ${ctx.iteration}`;
@@ -9426,20 +11930,37 @@ export const photoReads: Scenario = {
       await sleep(ctx.settleMs);
     });
     const saved = (await snapshotOf(win))!;
-    expect(saved.revision === beforeSave.revision + 1, `the edit left the project at revision ${saved.revision}, not ${beforeSave.revision + 1}`);
-    expect(findHeading(saved.state.pages[ctx.fixture.homePageId], ctx.fixture.heroId)?.heading === heading, 'the project does not hold the new heading');
+    expect(
+      saved.revision === beforeSave.revision + 1,
+      `the edit left the project at revision ${saved.revision}, not ${beforeSave.revision + 1}`
+    );
+    expect(
+      findHeading(saved.state.pages[ctx.fixture.homePageId], ctx.fixture.heroId)?.heading === heading,
+      'the project does not hold the new heading'
+    );
     const doc = join(projectDir, 'siteorigin', 'pages', `${ctx.fixture.homePageId}.json`);
-    expect(findHeading(JSON.parse(readFileSync(doc, 'utf8')), ctx.fixture.heroId)?.heading === heading, 'the home page’s document on disk does not hold the new heading');
+    expect(
+      findHeading(JSON.parse(readFileSync(doc, 'utf8')), ctx.fixture.heroId)?.heading === heading,
+      'the home page’s document on disk does not hold the new heading'
+    );
     expect(saved.state.site.favicon === LARGE_FAVICON_ID, 'the site lost its favicon');
-    for (const [k, rel] of DRAWN_ICONS.entries()) expect(existsSync(at(rel)) && readFileSync(at(rel)).equals(drawn[k]!), `the site’s icon ${rel} changed with the edit`);
+    for (const [k, rel] of DRAWN_ICONS.entries())
+      expect(existsSync(at(rel)) && readFileSync(at(rel)).equals(drawn[k]!), `the site’s icon ${rel} changed with the edit`);
 
     // heic: one HEIC photo added in Assets, the review confirmed, until it is in the library with its copies.
     await showSidebar(win, 'Assets');
     const back = win.locator('#editor-sidebar .asset-detail .asset-back');
     if (await back.count()) await back.first().click();
-    const add = win.locator('#editor-sidebar').getByRole('button', { name: /Add images/ }).first();
+    const add = win
+      .locator('#editor-sidebar')
+      .getByRole('button', { name: /Add images/ })
+      .first();
     await add.waitFor({ timeout: 15_000 });
-    const set = (await app.evaluate(desktopInMain, { op: 'setAnswers', answers: [{ dialog: 'open', selection: 'files', paths: [heic] }], request: null } satisfies DesktopCall)) as { error?: string };
+    const set = (await app.evaluate(desktopInMain, {
+      op: 'setAnswers',
+      answers: [{ dialog: 'open', selection: 'files', paths: [heic] }],
+      request: null
+    } satisfies DesktopCall)) as { error?: string };
     if (set.error) throw new Error(`The file chooser could not be answered: ${set.error}`);
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     const had = new Set(Object.keys((await snapshotOf(win))!.state.assets.assets));
@@ -9448,7 +11969,10 @@ export const photoReads: Scenario = {
       await add.click();
       const confirm = win.getByTestId('import-review-add');
       await confirm.waitFor({ timeout: 60_000 });
-      expect((await win.locator('.modal [data-testid="import-review-row"].convert').count()) === 1, 'the import review does not convert the HEIC photo');
+      expect(
+        (await win.locator('.modal [data-testid="import-review-row"].convert').count()) === 1,
+        'the import review does not convert the HEIC photo'
+      );
       await confirm.click();
       const deadline = Date.now() + SCENARIO_IMPORT_MS;
       while (Date.now() < deadline) {
@@ -9462,7 +11986,10 @@ export const photoReads: Scenario = {
     expect(added.length === 1, `${added.length} images reached the library from one HEIC photo`);
     const [w, h] = storedPhotoSize('heic', photoSpec(1).turned);
     const rec = added[0];
-    expect(rec.mime === 'image/jpeg' && rec.width === w && rec.height === h, `the HEIC photo was added as a ${rec.width} × ${rec.height} ${rec.mime}, not a ${w} × ${h} JPEG`);
+    expect(
+      rec.mime === 'image/jpeg' && rec.width === w && rec.height === h,
+      `the HEIC photo was added as a ${rec.width} × ${rec.height} ${rec.mime}, not a ${w} × ${h} JPEG`
+    );
     const problem = copiesProblem(rec);
     expect(!problem, `the HEIC photo has ${problem}`);
     for (const f of [{ file: rec.file, width: w }, ...(rec.variants ?? [])]) {
@@ -9475,11 +12002,16 @@ export const photoReads: Scenario = {
     const key = (await snapshotOf(win))!.workspaceKey ?? '';
     let id: string | undefined;
     await windowed('version', 'versioned', async () => {
-      const r = await win.evaluate(([name, k]) => (globalThis as unknown as EditorPage).builder.project.saveVersion(name, k), [PHOTO_READS_VERSION, key] as const);
+      const r = await win.evaluate(([name, k]) => (globalThis as unknown as EditorPage).builder.project.saveVersion(name, k), [
+        PHOTO_READS_VERSION,
+        key
+      ] as const);
       expect(r.ok && r.id, `saving a version failed: ${r.message ?? 'no reason given'}`);
       id = r.id;
     });
-    const list = JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'versions', 'versions.json'), 'utf8')) as { versions: Array<{ id: string; name: string; media: Record<string, string | null> }> };
+    const list = JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'versions', 'versions.json'), 'utf8')) as {
+      versions: Array<{ id: string; name: string; media: Record<string, string | null> }>;
+    };
     const version = list.versions.find((v) => v.id === id);
     expect(version && version.name === PHOTO_READS_VERSION, 'the saved version is not in the list');
     for (const f of [...library.photos.map((p) => p.file), library.favicon.file, rec.file]) {
@@ -9489,7 +12021,10 @@ export const photoReads: Scenario = {
       expect(existsSync(object) && sha(readFileSync(object)) === want, `the saved version's copy of ${f} is not the file on disk`);
     }
     await ctx.mark('scenario.end', { scenario: 'photoReads' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('photoReads', 'renderer')) && !!t.first('scenario.end', forScenario('photoReads', 'main')));
+    await ctx.waitTrace(
+      (t) =>
+        !!t.first('scenario.end', forScenario('photoReads', 'renderer')) && !!t.first('scenario.end', forScenario('photoReads', 'main'))
+    );
   },
   measure(trace, _fixture, readings = []) {
     const m = new Collector();
@@ -9512,10 +12047,19 @@ export const photoReads: Scenario = {
       m.count(`${p}.hashedBytes`, counter(end, 'files.hashedBytes') - counter(start, 'files.hashedBytes'), 'bytes');
       const asked = mainSpans(trace, 'media.request', start, end);
       m.count(`${p}.workerRequests`, asked.length);
-      m.count(`${p}.workerDecodes`, asked.reduce((n, r) => n + (typeof r.attrs?.decodes === 'number' ? r.attrs.decodes : 0), 0));
+      m.count(
+        `${p}.workerDecodes`,
+        asked.reduce((n, r) => n + (typeof r.attrs?.decodes === 'number' ? r.attrs.decodes : 0), 0)
+      );
       // What the worker read from files it was given by path; a build whose worker never says is missing, never a zero.
-      if (asked.some((r) => typeof r.attrs?.readBytes !== 'number')) m.need(`${p}.workerReadBytes (a worker request that did not say what it read)`, undefined);
-      else m.count(`${p}.workerReadBytes`, asked.reduce((n, r) => n + (r.attrs!.readBytes as number), 0), 'bytes');
+      if (asked.some((r) => typeof r.attrs?.readBytes !== 'number'))
+        m.need(`${p}.workerReadBytes (a worker request that did not say what it read)`, undefined);
+      else
+        m.count(
+          `${p}.workerReadBytes`,
+          asked.reduce((n, r) => n + (r.attrs!.readBytes as number), 0),
+          'bytes'
+        );
       if (start && end) m.ms(`${p}.ms`, end.t - start.t);
       m.ms(`${p}.mainStallMax`, stallMax(trace, start, end));
     }
@@ -9524,7 +12068,8 @@ export const photoReads: Scenario = {
     const sEnd = trace.first('photoReads.window', atPhotoReads('select', 'end', 'main'));
     const metadata = mainSpans(trace, 'controller.photoMetadata', sStart, sEnd);
     const plans = mainSpans(trace, 'controller.webCopyPlan', sStart, sEnd);
-    if (metadata.length < LIBRARY_COUNT || plans.length < LIBRARY_COUNT) m.need(`controller.photoMetadata and webCopyPlan spans (${metadata.length} and ${plans.length} of ${LIBRARY_COUNT})`, undefined);
+    if (metadata.length < LIBRARY_COUNT || plans.length < LIBRARY_COUNT)
+      m.need(`controller.photoMetadata and webCopyPlan spans (${metadata.length} and ${plans.length} of ${LIBRARY_COUNT})`, undefined);
     m.count('photoReads.select.metadataAnswers', metadata.length);
     m.count('photoReads.select.planAnswers', plans.length);
     m.count('photoReads.select.located', metadata.filter((r) => r.attrs?.location === true).length);
@@ -9537,7 +12082,10 @@ export const photoReads: Scenario = {
 /** The composer's chip says the next edit may change the whole site. */
 async function expectChip(win: Page) {
   const chip = win.getByRole('button', { name: /^What the AI may change: Whole site/ });
-  await chip.first().waitFor({ timeout: 5_000 }).catch(() => undefined);
+  await chip
+    .first()
+    .waitFor({ timeout: 5_000 })
+    .catch(() => undefined);
   expect(await chip.count(), 'the composer does not say the request may change the whole site');
 }
 
@@ -9568,10 +12116,18 @@ const SYNC_CHUNK_MS = 16;
 /** Record `i` (from 1) as the source's server sends it. */
 const syncRecord = (i: number) => {
   const n = String(i).padStart(2, '0');
-  return { id: `photo-${n}`, title: `Benchmark photo ${n}`, slug: `benchmark-photo-${n}`, image: { url: `http://${SYNC_PICTURE_HOST}/photos/${syncPhotoName(i)}`, alt: `Benchmark photo ${n}` } };
+  return {
+    id: `photo-${n}`,
+    title: `Benchmark photo ${n}`,
+    slug: `benchmark-photo-${n}`,
+    image: { url: `http://${SYNC_PICTURE_HOST}/photos/${syncPhotoName(i)}`, alt: `Benchmark photo ${n}` }
+  };
 };
 /** What the library calls picture `i`: its file's name, as a sync names a picture the source gives no name (sync.ts pictureName). */
-export const syncPictureName = (i: number) => syncPhotoName(i).replace(/\.jpg$/, '').replace(/-/g, ' ');
+export const syncPictureName = (i: number) =>
+  syncPhotoName(i)
+    .replace(/\.jpg$/, '')
+    .replace(/-/g, ' ');
 
 /** What the source's server was asked. */
 interface SourceServed {
@@ -9588,7 +12144,10 @@ interface SourceServed {
  * The source's server, on loopback: its records at /records to a request bearing `token`, and its pictures at
  * /photos/<name>, paced as a fast connection sends them. Records only ever name pictures at SYNC_PICTURE_HOST.
  */
-async function sourceServer(token: string, pictures: ReadonlyMap<string, Buffer>): Promise<{ port: number; url: string; served: SourceServed; close(): Promise<void> }> {
+async function sourceServer(
+  token: string,
+  pictures: ReadonlyMap<string, Buffer>
+): Promise<{ port: number; url: string; served: SourceServed; close(): Promise<void> }> {
   const served: SourceServed = { records: 0, signed: 0, pictures: new Map(), pictureBytes: 0, credentialed: 0 };
   const records = JSON.stringify(Array.from({ length: SYNC_PHOTO_COUNT }, (_, n) => syncRecord(n + 1)));
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
@@ -9664,7 +12223,9 @@ export const sourceSync: Scenario = {
     try {
       await ctx.app.evaluate(
         (_electron, a) => {
-          const hosts = (globalThis as unknown as Record<symbol, { set(host: string, port: number | null): void } | undefined>)[Symbol.for('siteorigin.sourceTestHosts')];
+          const hosts = (globalThis as unknown as Record<symbol, { set(host: string, port: number | null): void } | undefined>)[
+            Symbol.for('siteorigin.sourceTestHosts')
+          ];
           if (!hosts) throw new Error('this build has no test picture hosts (src/main/sources/test-hosts.ts)');
           hosts.set(a.host, a.port);
         },
@@ -9672,11 +12233,28 @@ export const sourceSync: Scenario = {
       );
       const opening = before.workspaceKey;
       const made = await win.evaluate(
-        (a) => (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'collection.create', collectionId: a.collection, name: 'Benchmark photos', kind: 'structured', pages: { detail: false, archive: false } }] } as never, { label: 'Benchmark collection' }),
+        (a) =>
+          (globalThis as unknown as EditorPage).builder.project.apply(
+            {
+              operations: [
+                {
+                  type: 'collection.create',
+                  collectionId: a.collection,
+                  name: 'Benchmark photos',
+                  kind: 'structured',
+                  pages: { detail: false, archive: false }
+                }
+              ]
+            } as never,
+            { label: 'Benchmark collection' }
+          ),
         { collection: SYNC_COLLECTION }
       );
       expect(made.ok, `the collection was not made: ${made.error?.message ?? ''}`);
-      const secret = await win.evaluate((a) => (globalThis as unknown as EditorPage).builder.project.setSourceSecret(a.name, a.value, a.opening), { name: SYNC_SECRET, value: token, opening });
+      const secret = await win.evaluate(
+        (a) => (globalThis as unknown as EditorPage).builder.project.setSourceSecret(a.name, a.value, a.opening),
+        { name: SYNC_SECRET, value: token, opening }
+      );
       expect(secret.ok, `the source's secret was not kept: ${secret.message ?? ''}`);
       const draft = {
         sourceId: SYNC_SOURCE,
@@ -9686,31 +12264,58 @@ export const sourceSync: Scenario = {
         config: { url: server.url, headers: { Authorization: `Bearer \${secret:${SYNC_SECRET}}` } },
         mapping: { featuredImageUrl: 'image.url', featuredImageAlt: 'image.alt' }
       };
-      const saved = await win.evaluate((a) => (globalThis as unknown as EditorPage).builder.project.saveSource(a.draft as never, a.opening, null), { draft, opening });
+      const saved = await win.evaluate(
+        (a) => (globalThis as unknown as EditorPage).builder.project.saveSource(a.draft as never, a.opening, null),
+        { draft, opening }
+      );
       expect(saved.ok, `the source was not saved: ${'message' in saved ? saved.message : ''}`);
       await ctx.waitTrace((t) => !!t.first('renderer.commit', atRevision(saved.revision)), 30_000);
       const fetched = () => server.served.pictures.size;
       const asked = () => [server.served.records, server.served.signed];
       expect(fetched() === 0, 'testing the source fetched a picture');
-      expect(asked().join() === '1,1', `testing the source asked for its records ${server.served.records} times (${server.served.signed} signed in), not once, signed in`);
+      expect(
+        asked().join() === '1,1',
+        `testing the source asked for its records ${server.served.records} times (${server.served.signed} signed in), not once, signed in`
+      );
       const had = new Set(Object.keys(before.state.assets.assets));
       await probe.rest('ready');
-      const result = await probe.peak('sync', () => win.evaluate((a) => (globalThis as unknown as EditorPage).builder.project.syncSource(a.source, a.opening), { source: SYNC_SOURCE, opening }));
+      const result = await probe.peak('sync', () =>
+        win.evaluate((a) => (globalThis as unknown as EditorPage).builder.project.syncSource(a.source, a.opening), {
+          source: SYNC_SOURCE,
+          opening
+        })
+      );
       const peak = probe.readings.at(-1);
       await probe.rest('synced');
       // The sync brought in every record and every picture, once each, and the worker that fetched them was seen.
       expect(result.ok, `the sync failed: ${'message' in result ? result.message : ''}`);
-      expect(result.created === SYNC_PHOTO_COUNT && result.updated === 0 && result.removed === 0 && result.images === SYNC_PHOTO_COUNT, `the sync made ${result.created} entries and ${result.images} images, not ${SYNC_PHOTO_COUNT} of each`);
+      expect(
+        result.created === SYNC_PHOTO_COUNT && result.updated === 0 && result.removed === 0 && result.images === SYNC_PHOTO_COUNT,
+        `the sync made ${result.created} entries and ${result.images} images, not ${SYNC_PHOTO_COUNT} of each`
+      );
       expect(peak?.label === 'sync' && (peak.roles.sourceSync?.processes ?? 0) >= 1, 'the sync worker was never seen while the sync ran');
-      expect(server.served.signed === 2 && server.served.records === 2, `the records were asked for ${server.served.records} times (${server.served.signed} signed in), not twice (the test and the sync), signed in`);
-      expect(fetched() === SYNC_PHOTO_COUNT && [...server.served.pictures.values()].every((n) => n === 1), 'not every picture was fetched exactly once');
+      expect(
+        server.served.signed === 2 && server.served.records === 2,
+        `the records were asked for ${server.served.records} times (${server.served.signed} signed in), not twice (the test and the sync), signed in`
+      );
+      expect(
+        fetched() === SYNC_PHOTO_COUNT && [...server.served.pictures.values()].every((n) => n === 1),
+        'not every picture was fetched exactly once'
+      );
       expect(server.served.credentialed === 0, 'a picture was asked for with the source’s credential');
       const after = await snapshotOf(win);
-      expect(after && after.revision === saved.revision + 1, `the sync left the project at revision ${after?.revision}, not one past ${saved.revision}`);
+      expect(
+        after && after.revision === saved.revision + 1,
+        `the sync left the project at revision ${after?.revision}, not one past ${saved.revision}`
+      );
       const entries = Object.values(after.state.collections[SYNC_COLLECTION]?.entries ?? {});
       expect(entries.length === SYNC_PHOTO_COUNT, `the collection holds ${entries.length} entries, not ${SYNC_PHOTO_COUNT}`);
       // Each entry shows its own photo: the library image named after its file, holding the very bytes served, on disk.
-      const library = JSON.parse(readFileSync(join(ctx.projectDir, 'siteorigin', 'assets.json'), 'utf8')) as { assets: Record<string, { id: string; name: string; file: string; hash: string; bytes: number }> | Array<{ id: string; name: string; file: string; hash: string; bytes: number }> };
+      const library = JSON.parse(readFileSync(join(ctx.projectDir, 'siteorigin', 'assets.json'), 'utf8')) as {
+        assets:
+          | Record<string, { id: string; name: string; file: string; hash: string; bytes: number }>
+          | Array<{ id: string; name: string; file: string; hash: string; bytes: number }>;
+      };
       const onDisk = Array.isArray(library.assets) ? library.assets : Object.values(library.assets);
       for (let i = 1; i <= SYNC_PHOTO_COUNT; i++) {
         const record = syncRecord(i);
@@ -9719,23 +12324,41 @@ export const sourceSync: Scenario = {
         const asset = entry.featuredImage ? after.state.assets.assets[entry.featuredImage] : undefined;
         const served = bytes.get(syncPhotoName(i))!;
         expect(asset && asset.name === syncPictureName(i), `${record.id}'s entry does not show the library image “${syncPictureName(i)}”`);
-        expect(asset.hash === createHash('sha256').update(served).digest('hex') && asset.bytes === served.length, `${record.id}'s library image is not the picture served`);
+        expect(
+          asset.hash === createHash('sha256').update(served).digest('hex') && asset.bytes === served.length,
+          `${record.id}'s library image is not the picture served`
+        );
         const file = join(ctx.projectDir, asset.file);
-        expect(existsSync(file) && createHash('sha256').update(readFileSync(file)).digest('hex') === asset.hash, `${record.id}'s picture is not on disk as served`);
-        expect(onDisk.some((a) => a.id === asset.id), `${record.id}'s library image is not in assets.json`);
+        expect(
+          existsSync(file) && createHash('sha256').update(readFileSync(file)).digest('hex') === asset.hash,
+          `${record.id}'s picture is not on disk as served`
+        );
+        expect(
+          onDisk.some((a) => a.id === asset.id),
+          `${record.id}'s library image is not in assets.json`
+        );
       }
       // The sync added these images and no other, each with every responsive copy an import of its size makes, on disk.
       const added = onDisk.filter((a) => !had.has(a.id));
       const shown = new Set(entries.map((e) => e.featuredImage));
-      expect(added.length === SYNC_PHOTO_COUNT && added.every((a) => shown.has(a.id)), `the sync added ${added.length} library images, not the ${SYNC_PHOTO_COUNT} its entries show`);
+      expect(
+        added.length === SYNC_PHOTO_COUNT && added.every((a) => shown.has(a.id)),
+        `the sync added ${added.length} library images, not the ${SYNC_PHOTO_COUNT} its entries show`
+      );
       for (const a of added) {
         const record = after.state.assets.assets[a.id];
         const wrong = record.width === PHOTO_WIDTH ? copiesProblem(record) : `it is ${record.width} pixels wide, not ${PHOTO_WIDTH}`;
         expect(!wrong, `“${record.name}” was not given its responsive copies: ${wrong}`);
-        expect((record.variants ?? []).every((v) => existsSync(join(ctx.projectDir, v.file))), `a responsive copy of “${record.name}” is not on disk`);
+        expect(
+          (record.variants ?? []).every((v) => existsSync(join(ctx.projectDir, v.file))),
+          `a responsive copy of “${record.name}” is not on disk`
+        );
       }
       // In the order the records are: the library lists the new images as the sync added them.
-      expect(added.map((a) => a.name).join('\n') === Array.from({ length: SYNC_PHOTO_COUNT }, (_, n) => syncPictureName(n + 1)).join('\n'), 'the library does not list the synced images in the records’ order');
+      expect(
+        added.map((a) => a.name).join('\n') === Array.from({ length: SYNC_PHOTO_COUNT }, (_, n) => syncPictureName(n + 1)).join('\n'),
+        'the library does not list the synced images in the records’ order'
+      );
       await ctx.mark('sourceSync.served', {
         scenario: 'sourceSync',
         pictures: [...server.served.pictures.values()].reduce((a, b) => a + b, 0),
@@ -9747,7 +12370,13 @@ export const sourceSync: Scenario = {
       await ctx.waitTrace((t) => !!t.first('sourceSync.served', inProc('main')), 15_000);
     } finally {
       await ctx.app
-        .evaluate((_electron, host) => (globalThis as unknown as Record<symbol, { set(host: string, port: number | null): void } | undefined>)[Symbol.for('siteorigin.sourceTestHosts')]?.set(host, null), SYNC_PICTURE_HOST)
+        .evaluate(
+          (_electron, host) =>
+            (globalThis as unknown as Record<symbol, { set(host: string, port: number | null): void } | undefined>)[
+              Symbol.for('siteorigin.sourceTestHosts')
+            ]?.set(host, null),
+          SYNC_PICTURE_HOST
+        )
         .catch(() => undefined);
       await server.close();
     }
@@ -9759,7 +12388,10 @@ export const sourceSync: Scenario = {
     // What the sync added at its peak over the app at rest before it, and what it left once done.
     growthMetrics(m, 'sync', reading('ready'), reading('sync', 'peak'));
     growthMetrics(m, 'synced', reading('ready'), reading('synced'));
-    const span = m.need('source.sync', trace.first('source.sync', (r) => r.kind === 'span' && r.proc === 'main'));
+    const span = m.need(
+      'source.sync',
+      trace.first('source.sync', (r) => r.kind === 'span' && r.proc === 'main')
+    );
     m.span('sourceSync.ms', span);
     const number = (r: PerfRecord | undefined, key: string): number | undefined => {
       const v = r?.attrs?.[key];
@@ -9815,11 +12447,17 @@ async function studioFetches(win: Page, since: number): Promise<{ requests: numb
   return preview(win)
     .locator('html')
     .evaluate((_, from) => {
-      const p = (globalThis as unknown as { performance: { timeOrigin: number; getEntriesByType(t: string): { name: string; startTime: number; transferSize: number }[] } }).performance;
+      const p = (
+        globalThis as unknown as {
+          performance: { timeOrigin: number; getEntriesByType(t: string): { name: string; startTime: number; transferSize: number }[] };
+        }
+      ).performance;
       const rs = p.getEntriesByType('resource').filter((r) => p.timeOrigin + r.startTime >= from);
       return {
         requests: rs.length,
-        previewRequests: rs.filter((r) => r.name.includes('/.siteorigin/cache/dev/isolated/') || r.name.includes('siteorigin-component-preview')).length,
+        previewRequests: rs.filter(
+          (r) => r.name.includes('/.siteorigin/cache/dev/isolated/') || r.name.includes('siteorigin-component-preview')
+        ).length,
         cachedRequests: rs.filter((r) => r.transferSize === 0).length
       };
     }, since);
@@ -9838,12 +12476,18 @@ async function studioStep(ctx: ScenarioContext, step: StudioStep, act: () => Pro
   await ctx.mark('studioEdit.step', { scenario: 'studioEdit', step, phase: 'start' });
   const since = Date.now();
   await act();
-  for (const end = Date.now() + 60_000; !(await shows().catch(() => false)); ) {
+  for (const end = Date.now() + 60_000; !(await shows().catch(() => false));) {
     expect(Date.now() < end, `the studio's preview did not show the ${step} edit within 60 s`);
     await sleep(25);
   }
-  const t = await ctx.waitTrace((tr) => !!tr.first('studio.shown', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target), 30_000);
-  expect(t.first('studio.shown', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target), `the studio never said it shows revision ${target} after the ${step} edit`);
+  const t = await ctx.waitTrace(
+    (tr) => !!tr.first('studio.shown', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target),
+    30_000
+  );
+  expect(
+    t.first('studio.shown', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target),
+    `the studio never said it shows revision ${target} after the ${step} edit`
+  );
   const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
   expect(after && after.revision === target, `the ${step} edit left the project at revision ${after?.revision}, not ${target}`);
   const fetched = await studioFetches(win, since);
@@ -9859,7 +12503,11 @@ export const studioEdit: Scenario = {
   async run(ctx) {
     const { win, projectDir } = ctx;
     // Not timed: the component is made and opened in the studio, and its heading picked in the preview.
-    const made = await win.evaluate((operations) => (globalThis as unknown as EditorPage).builder.project.apply({ operations } as never, { label: 'Make benchmark card' }), studioCardOps());
+    const made = await win.evaluate(
+      (operations) =>
+        (globalThis as unknown as EditorPage).builder.project.apply({ operations } as never, { label: 'Make benchmark card' }),
+      studioCardOps()
+    );
     expect(made.ok, `the benchmark card could not be made: ${JSON.stringify(made).slice(0, 300)}`);
     const definitionId = (made as { results?: { definitionId?: string }[] }).results?.[0]?.definitionId;
     expect(typeof definitionId === 'string', 'making the benchmark card returned no component');
@@ -9867,13 +12515,19 @@ export const studioEdit: Scenario = {
     const input = win.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
     await input.waitFor({ timeout: 15_000 });
     await input.fill(`Open ${STUDIO_CARD} in Component Studio`);
-    await win.getByRole('option', { name: new RegExp(`Open ${STUDIO_CARD} in Component Studio`) }).first().waitFor({ timeout: 15_000 });
+    await win
+      .getByRole('option', { name: new RegExp(`Open ${STUDIO_CARD} in Component Studio`) })
+      .first()
+      .waitFor({ timeout: 15_000 });
     await win.keyboard.press('Enter');
     // The studio's frame, showing the component on its own (not the page it replaces), with its heading.
     await win.locator('.frame-box iframe[src*="/__siteorigin/component/"]').first().waitFor({ timeout: 60_000 });
     await preview(win).getByRole('heading', { name: STUDIO_HEADING, exact: true }).first().waitFor({ timeout: 60_000 });
     const heading = preview(win).locator('h2').first();
-    expect((await heading.textContent())?.trim() === STUDIO_HEADING, `the studio shows “${await heading.textContent()}”, not the card’s heading`);
+    expect(
+      (await heading.textContent())?.trim() === STUDIO_HEADING,
+      `the studio shows “${await heading.textContent()}”, not the card’s heading`
+    );
     await showRailView(win, 'inspect');
     const field = win.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Heading', exact: true }).first();
     // A pick made a moment before the studio's frame takes picks selects nothing: picked again until the Inspector has it.
@@ -9902,7 +12556,10 @@ export const studioEdit: Scenario = {
     );
     const def = one.state.components[definitionId!] as { properties: Record<string, { default?: unknown }> } | undefined;
     expect(def?.properties.heading?.default === text, 'the project does not hold the new starting content');
-    expect((JSON.parse(doc() || '{}') as { properties?: Record<string, { default?: unknown }> }).properties?.heading?.default === text, 'the component’s document on disk does not hold the new starting content');
+    expect(
+      (JSON.parse(doc() || '{}') as { properties?: Record<string, { default?: unknown }> }).properties?.heading?.default === text,
+      'the component’s document on disk does not hold the new starting content'
+    );
 
     // A style of the heading, for every placement.
     const align = win.locator('#dock-panel-inspect').getByRole('combobox', { name: 'Alignment', exact: true }).first();
@@ -9911,13 +12568,21 @@ export const studioEdit: Scenario = {
       ctx,
       'style',
       () => align.selectOption({ label: 'Center' }).then(() => undefined),
-      async () => (await heading.evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { textAlign: string } }).getComputedStyle(el).textAlign, undefined, { timeout: 1000 })) === 'center'
+      async () =>
+        (await heading.evaluate(
+          (el) => (globalThis as unknown as { getComputedStyle(e: unknown): { textAlign: string } }).getComputedStyle(el).textAlign,
+          undefined,
+          { timeout: 1000 }
+        )) === 'center'
     );
     expect(JSON.stringify(two.state.components[definitionId!]).includes('center'), 'the project does not hold the heading’s new alignment');
     expect(doc().includes('center'), 'the component’s document on disk does not hold the heading’s new alignment');
     expect((await heading.textContent())?.trim() === text, 'the studio no longer shows the starting content after the style edit');
     await ctx.mark('scenario.end', { scenario: 'studioEdit' });
-    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('studioEdit', 'renderer')) && !!t.first('scenario.end', forScenario('studioEdit', 'main')));
+    await ctx.waitTrace(
+      (t) =>
+        !!t.first('scenario.end', forScenario('studioEdit', 'renderer')) && !!t.first('scenario.end', forScenario('studioEdit', 'main'))
+    );
   },
   measure: (trace) => measureStudioEdit(trace)
 };
@@ -9927,17 +12592,22 @@ export function measureStudioEdit(trace: Trace): Collector {
   const m = new Collector();
   for (const step of STUDIO_STEPS) {
     const name = (metric: string) => `studioEdit.${step}.${metric}`;
-    const at = (phase: string, proc: 'main' | 'renderer') => trace.first('studioEdit.step', (r) => r.proc === proc && r.attrs?.step === step && r.attrs?.phase === phase);
+    const at = (phase: string, proc: 'main' | 'renderer') =>
+      trace.first('studioEdit.step', (r) => r.proc === proc && r.attrs?.step === step && r.attrs?.phase === phase);
     const start = m.need(`studioEdit.step ${step} start`, at('start', 'renderer'));
     const end = m.need(`studioEdit.step ${step} end`, at('end', 'renderer'));
     const startMain = m.need(`studioEdit.step ${step} start (main)`, at('start', 'main'));
     const endMain = m.need(`studioEdit.step ${step} end (main)`, at('end', 'main'));
-    const req = m.need(`edit.requested (${step})`, trace.first('edit.requested', inProc('renderer'), start?.t ?? Infinity, end?.t ?? -Infinity));
+    const req = m.need(
+      `edit.requested (${step})`,
+      trace.first('edit.requested', inProc('renderer'), start?.t ?? Infinity, end?.t ?? -Infinity)
+    );
     const target = typeof req?.attrs?.revision === 'number' ? req.attrs.revision + 1 : NaN;
     const from = req?.t ?? Infinity;
     const until = end?.t ?? -Infinity;
     // The first of each of the studio's steps for the edit's revision or a later one.
-    const studio = (mark: string) => trace.first(mark, (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target, from, until);
+    const studio = (mark: string) =>
+      trace.first(mark, (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target, from, until);
     const applied = m.need(`controller.apply (${step})`, trace.first('controller.apply', atRevision(target), from));
     const changed = m.need(`session.changed (${step})`, trace.first('session.changed', atRevision(target), from));
     const asked = m.need(`studio.asked (${step})`, studio('studio.asked'));
@@ -9981,7 +12651,62 @@ export function measureStudioEdit(trace: Trace): Collector {
   return m;
 }
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, keptEdits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, inspectorPreview, thumbs, exportSite, exportAgain, publishSite, publishAgain, publishStatus, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads, keptEditsMemory, studioEdit];
+export const SCENARIOS: Scenario[] = [
+  launch,
+  open,
+  firstShow,
+  edit,
+  editFullHistory,
+  edits,
+  keptEdits,
+  batch,
+  panels,
+  panelsInUse,
+  layers,
+  chat,
+  aiEdit,
+  ai,
+  canvas,
+  outlineScroll,
+  drag,
+  colour,
+  inspectorPreview,
+  thumbs,
+  exportSite,
+  exportAgain,
+  publishSite,
+  publishAgain,
+  publishStatus,
+  cmdk,
+  pageSwitch,
+  posts,
+  assets,
+  importPhotos,
+  importOriginals,
+  importHeic,
+  history,
+  versionsScenario,
+  editBranded,
+  switchProject,
+  create,
+  createAgain,
+  memory,
+  welcome,
+  previewImages,
+  memoryPanels,
+  noWindow,
+  reopen,
+  quickReopen,
+  welcomeReopens,
+  memoryBrowse,
+  aiMemory,
+  sourceSync,
+  exportMemory,
+  postsImport,
+  photoReads,
+  keptEditsMemory,
+  studioEdit
+];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS
@@ -9993,11 +12718,18 @@ export function chainFor(names: string[]): Scenario[] {
   const wanted = new Set<string>();
   const memoryAsked = names.filter((n) => byName.get(n)?.memory);
   if (memoryAsked.length && memoryAsked.length !== names.length && names.every((n) => byName.has(n)))
-    throw new Error(`Memory scenarios (${memoryAsked.join(', ')}) are run on their own: their waits and garbage collections would change the numbers of ${names.filter((n) => !memoryAsked.includes(n)).join(', ')}. Run them in a separate perf:run.`);
-  if (new Set(memoryAsked).size > 1) throw new Error(`Memory scenarios (${[...new Set(memoryAsked)].join(', ')}) are run one at a time: each opens the fixture as the warm-up left it, which the one before would have changed. Run each in a perf:run of its own.`);
+    throw new Error(
+      `Memory scenarios (${memoryAsked.join(', ')}) are run on their own: their waits and garbage collections would change the numbers of ${names.filter((n) => !memoryAsked.includes(n)).join(', ')}. Run them in a separate perf:run.`
+    );
+  if (new Set(memoryAsked).size > 1)
+    throw new Error(
+      `Memory scenarios (${[...new Set(memoryAsked)].join(', ')}) are run one at a time: each opens the fixture as the warm-up left it, which the one before would have changed. Run each in a perf:run of its own.`
+    );
   const tours = names.filter((n) => (PANEL_TOURS as readonly string[]).includes(n));
   if (names.includes('thumbs') && tours.length)
-    throw new Error(`thumbs needs a launch in which no thumbnail was asked for, and ${tours.join(', ')} show${tours.length === 1 ? 's' : ''} Insert, which asks for them. Run thumbs in a separate perf:run.`);
+    throw new Error(
+      `thumbs needs a launch in which no thumbnail was asked for, and ${tours.join(', ')} show${tours.length === 1 ? 's' : ''} Insert, which asks for them. Run thumbs in a separate perf:run.`
+    );
   for (const name of names) {
     let s = byName.get(name);
     if (!s) throw new Error(`Unknown scenario "${name}". Scenarios: ${SCENARIOS.map((x) => x.name).join(', ')}.`);
@@ -10013,7 +12745,12 @@ export function chainFor(names: string[]): Scenario[] {
 export async function withDeadline<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
-    return await Promise.race([promise, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} did not finish within ${Math.round(ms / 1000)}s`)), ms)))]);
+    return await Promise.race([
+      promise,
+      new Promise<never>(
+        (_, reject) => (timer = setTimeout(() => reject(new Error(`${what} did not finish within ${Math.round(ms / 1000)}s`)), ms))
+      )
+    ]);
   } finally {
     clearTimeout(timer);
   }
@@ -10033,12 +12770,21 @@ export interface ChainOutcome {
  * failed) stops the chain: the ones after it are not run, and say why. One whose trace lacks a mark it measures fails
  * on its own, and the chain goes on, since the app is where the next scenario expects it.
  */
-export async function runChain(chain: Scenario[], ctx: ScenarioContext, readTrace: () => Promise<Trace>, deadlineMs: number): Promise<ChainOutcome[]> {
+export async function runChain(
+  chain: Scenario[],
+  ctx: ScenarioContext,
+  readTrace: () => Promise<Trace>,
+  deadlineMs: number
+): Promise<ChainOutcome[]> {
   const out: ChainOutcome[] = [];
   let blocked: { stage: string; message: string } | null = null;
   for (const s of chain) {
     if (blocked) {
-      out.push({ scenario: s.name, ok: false, error: { stage: blocked.stage, message: `not run: ${blocked.stage} failed (${blocked.message})` } });
+      out.push({
+        scenario: s.name,
+        ok: false,
+        error: { stage: blocked.stage, message: `not run: ${blocked.stage} failed (${blocked.message})` }
+      });
       continue;
     }
     const from = ctx.memory?.readings.length ?? 0;
@@ -10055,11 +12801,22 @@ export async function runChain(chain: Scenario[], ctx: ScenarioContext, readTrac
     }
     const trace = await readTrace();
     if (trace.incomplete) {
-      out.push({ scenario: s.name, ok: false, error: { stage: s.name, message: 'the trace has a line that could not be read' }, ...taken() });
+      out.push({
+        scenario: s.name,
+        ok: false,
+        error: { stage: s.name, message: 'the trace has a line that could not be read' },
+        ...taken()
+      });
       continue;
     }
     const m = s.measure(trace, ctx.fixture, ctx.memory?.readings.slice(from) ?? []);
-    if (m.missing.length) out.push({ scenario: s.name, ok: false, error: { stage: s.name, message: `missing from the trace: ${m.missing.join(', ')}` }, ...taken() });
+    if (m.missing.length)
+      out.push({
+        scenario: s.name,
+        ok: false,
+        error: { stage: s.name, message: `missing from the trace: ${m.missing.join(', ')}` },
+        ...taken()
+      });
     else out.push({ scenario: s.name, ok: true, metrics: m.metrics, ...taken() });
   }
   return out;

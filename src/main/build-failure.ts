@@ -47,13 +47,18 @@ function rootPattern(path: string): RegExp | null {
   const segment = (p: string) => {
     // A URL's escapes are read in either case (%2F and %2f are the same character).
     const lower = (t: string) => t.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
-    const forms = [...new Set([p, encodeURI(p), encodeURIComponent(p), lower(encodeURI(p)), lower(encodeURIComponent(p))])].sort((a, b) => b.length - a.length);
+    const forms = [...new Set([p, encodeURI(p), encodeURIComponent(p), lower(encodeURI(p)), lower(encodeURIComponent(p))])].sort(
+      (a, b) => b.length - a.length
+    );
     return forms.length === 1 ? escapeRegExp(p) : `(?:${forms.map(escapeRegExp).join('|')})`;
   };
   const windows = /^[a-z]:$/i.test(parts[0]) || path.includes('\\');
   // After the folder: the end, a separator, or something that ends a path in a message.
   const after = `(?=$|[\\\\/\\s'"\`()<>|:;,*?#\\[\\]{}])`;
-  return new RegExp(`(?<![\\w.@+~%\\\\/-])${parts.map(segment).join('[\\\\/]+')}${after}((?:[\\\\/][^\\s'"\`()<>|:;,*?#]*)?)`, windows ? 'gi' : 'g');
+  return new RegExp(
+    `(?<![\\w.@+~%\\\\/-])${parts.map(segment).join('[\\\\/]+')}${after}((?:[\\\\/][^\\s'"\`()<>|:;,*?#]*)?)`,
+    windows ? 'gi' : 'g'
+  );
 }
 
 /**
@@ -85,7 +90,14 @@ const clip = (t: string, max: number) => (t.length > max ? `${t.slice(0, max)}�
 
 /** A page's title as the headline and report show it: a title can be any length, and is the author's own text. */
 export const pageTitle = (page: PageDoc) => clip(page.title.replace(/\s+/g, ' ').trim(), 80);
-const firstLine = (t: string, max = 300) => clip(t.split('\n').find((l) => l.trim())?.trim() ?? '', max);
+const firstLine = (t: string, max = 300) =>
+  clip(
+    t
+      .split('\n')
+      .find((l) => l.trim())
+      ?.trim() ?? '',
+    max
+  );
 
 /** A message that only says the build failed, and nothing about why. */
 const GENERIC = /^(?:(?:\w*Error:\s*)?(?:prerendering failed|build failed|the (?:production )?build failed)\.?)$/i;
@@ -96,7 +108,8 @@ const GENERIC = /^(?:(?:\w*Error:\s*)?(?:prerendering failed|build failed|the (?
  */
 const BOILERPLATE = /^(?:To suppress or handle this error\b|Failed to prerender\s+\S+$|prerender_\w+$)/i;
 /** A printed line that reads as trouble but is not an exception. Warnings come after errors. */
-const ERROR_WORD = /\b[A-Za-z]*Error\b|\b(?:failed|cannot|can't|could not|unexpected|not found|is not defined|is not a function|invalid|refused|exception|fatal|segmentation fault|out of memory|killed|aborted|core dumped)\b/i;
+const ERROR_WORD =
+  /\b[A-Za-z]*Error\b|\b(?:failed|cannot|can't|could not|unexpected|not found|is not defined|is not a function|invalid|refused|exception|fatal|segmentation fault|out of memory|killed|aborted|core dumped)\b/i;
 const WARNING = /^\s*(?:\(!\)|warn(?:ing)?\b|\[warn\])/i;
 const STACK_FRAME = /^\s*at\s/;
 const OMISSION = /^… \d+ (?:earlier )?lines? omitted$/;
@@ -106,8 +119,14 @@ const OMISSION = /^… \d+ (?:earlier )?lines? omitted$/;
  * failed requests (a 4xx or 5xx status), then the missing-section notice and "prerendering /x". A request that
  * succeeded is never the route that failed. Only the first two outrank where an error says it was raised.
  */
-const FAILED_ROUTE: RegExp[][] = [[/\bFailed to prerender\s+['"`]?(\/[^\s,;)'"`]*)/i], [/^\s*(?:[A-Za-z_$][\w$.]*Error:\s*)?\[?[45]\d\d\]?\s+(?:(?:GET|HEAD|POST)\s+)?(\/[^\s,;)'"`]*)/]];
-const PROGRESS_ROUTE: RegExp[] = [/\bexists on (\/[^\s,;)'"`]*)/, /\b(?:prerender(?:ing|ed)?|render(?:ing|ed)?)\s+(?:of\s+)?(?:the\s+)?(?:route\s+|page\s+)?['"`]?(\/[^\s,;)'"`]*)/i];
+const FAILED_ROUTE: RegExp[][] = [
+  [/\bFailed to prerender\s+['"`]?(\/[^\s,;)'"`]*)/i],
+  [/^\s*(?:[A-Za-z_$][\w$.]*Error:\s*)?\[?[45]\d\d\]?\s+(?:(?:GET|HEAD|POST)\s+)?(\/[^\s,;)'"`]*)/]
+];
+const PROGRESS_ROUTE: RegExp[] = [
+  /\bexists on (\/[^\s,;)'"`]*)/,
+  /\b(?:prerender(?:ing|ed)?|render(?:ing|ed)?)\s+(?:of\s+)?(?:the\s+)?(?:route\s+|page\s+)?['"`]?(\/[^\s,;)'"`]*)/i
+];
 const routeIn = (lines: string[], res: RegExp[]) => {
   for (const l of lines) {
     const hit = res.map((re) => re.exec(l)?.[1]).find(Boolean);
@@ -120,7 +139,8 @@ const routeIn = (lines: string[], res: RegExp[]) => {
  * A source file of the project's own a line names, with its line number: `<project>/src/lib/Hero.svelte:12:3`. Either
  * slash: on Windows a stack names it relative to the project, with backslashes (`at src\lib\Hero.svelte:12:3`).
  */
-const SOURCE_FILE = /(?:^|[\s(['"`])(?:<project>[\\/])?(src[\\/][^\s:()'"`<>?]+?\.(?:svelte|[cm]?[jt]sx?|css|scss|html))(?![\w.$/\\-])(?::(\d+))?/;
+const SOURCE_FILE =
+  /(?:^|[\s(['"`])(?:<project>[\\/])?(src[\\/][^\s:()'"`<>?]+?\.(?:svelte|[cm]?[jt]sx?|css|scss|html))(?![\w.$/\\-])(?::(\d+))?/;
 /** The file a SOURCE_FILE match names, in forward slashes, as the project names its files. */
 const fileOf = (hit: RegExpExecArray) => hit[1].replace(/\\/g, '/');
 const sourceFile = (t: string | undefined) => (t ? SOURCE_FILE.exec(` ${t}`) : null);
@@ -150,14 +170,18 @@ export function layoutForRoute(state: ProjectState, route: string): ExportLayout
   const entry = siteEntries(state).find((e) => !isDraftEntry(e.entry) && sameRoute(e.route, route));
   if (entry) return { collectionId: entry.collection.settings.id, entryId: entry.entry.id };
   const archive = archivePages(state).find((a) => sameRoute(a.route, route));
-  return archive && state.collections[archive.collectionId]?.settings.archiveTemplate ? { collectionId: archive.collectionId, archive: true } : undefined;
+  return archive && state.collections[archive.collectionId]?.settings.archiveTemplate
+    ? { collectionId: archive.collectionId, archive: true }
+    : undefined;
 }
 
-const pageForFile = (state: ProjectState, file: string): PageDoc | undefined => Object.values(state.pages).find((p) => pageFile(p) === file);
+const pageForFile = (state: ProjectState, file: string): PageDoc | undefined =>
+  Object.values(state.pages).find((p) => pageFile(p) === file);
 
 /** The project route of the published entry's or index page's own route file, as the generator names it (#1852). */
 const generatedRouteForFile = (state: ProjectState, file: string): string | undefined =>
-  siteEntries(state).find((e) => !isDraftEntry(e.entry) && entryFile(e.route) === file)?.route ?? archivePages(state).find((a) => archiveFile(a.route) === file)?.route;
+  siteEntries(state).find((e) => !isDraftEntry(e.entry) && entryFile(e.route) === file)?.route ??
+  archivePages(state).find((a) => archiveFile(a.route) === file)?.route;
 
 /** An error as the first thing worth reading about it: `TypeError: x is not a function`. */
 function errorLine(e: BuildErrorInfo, max = 300): string {
@@ -179,9 +203,17 @@ function causeLine(e: BuildErrorInfo): string {
 
 function describeError(e: BuildErrorInfo, indent = ''): string[] {
   const out = [`${indent}${errorLine(e, Infinity)}`];
-  const rest = e.message.split('\n').filter((l) => l.trim()).slice(1);
+  const rest = e.message
+    .split('\n')
+    .filter((l) => l.trim())
+    .slice(1);
   for (const l of rest) out.push(`${indent}  ${l}`);
-  const facts = [e.code && `code ${e.code}`, e.plugin && `plugin ${e.plugin}`, e.id && `module ${e.id}`, e.loc && `at ${[e.loc.file, e.loc.line, e.loc.column].filter((v) => v !== undefined).join(':')}`].filter(Boolean);
+  const facts = [
+    e.code && `code ${e.code}`,
+    e.plugin && `plugin ${e.plugin}`,
+    e.id && `module ${e.id}`,
+    e.loc && `at ${[e.loc.file, e.loc.line, e.loc.column].filter((v) => v !== undefined).join(':')}`
+  ].filter(Boolean);
   if (facts.length) out.push(`${indent}  ${facts.join(', ')}`);
   if (e.frame) out.push(...e.frame.split('\n').map((l) => `${indent}  ${l}`));
   if (e.stack) {
@@ -291,11 +323,16 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
   const specific = [...chain].reverse().find((e) => !GENERIC.test(firstLine(e.message)));
   const printed = lines.filter((l) => !STACK_FRAME.test(l) && !GENERIC.test(l.trim()) && !BOILERPLATE.test(l.trim()));
   const strong = printed.filter((l) => STRONG_ERROR.test(l) && !WARNING.test(l));
-  const found = [...strong.filter((l) => !REQUEST_LINE.test(l)), ...printed.filter((l) => ERROR_WORD.test(l) && !STRONG_ERROR.test(l) && !WARNING.test(l))];
+  const found = [
+    ...strong.filter((l) => !REQUEST_LINE.test(l)),
+    ...printed.filter((l) => ERROR_WORD.test(l) && !STRONG_ERROR.test(l) && !WARNING.test(l))
+  ];
   const causes: string[] = [];
   if (specific) causes.push(causeLine(specific));
   const add = (pool: string[]) => {
-    const fresh = pool.map((l) => firstLine(l)).filter((text, i, all) => all.indexOf(text) === i && !causes.some((c) => c.includes(text) || text.includes(c)));
+    const fresh = pool
+      .map((l) => firstLine(l))
+      .filter((text, i, all) => all.indexOf(text) === i && !causes.some((c) => c.includes(text) || text.includes(c)));
     // When there are more than fit, the first ones and the last one: the failure that began it and the one that ended it.
     const room = 4 - causes.length;
     causes.push(...(fresh.length > room && room > 1 ? [...fresh.slice(0, room - 1), fresh[fresh.length - 1]] : fresh.slice(0, room)));
@@ -321,8 +358,13 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
     }
   }
   if (!file) {
-    const frames = [...chain].reverse().flatMap((e) => (e.stack ?? '').split('\n')).filter((l) => STACK_FRAME.test(l));
-    const hit = [...frames, ...text.filter((l) => STACK_FRAME.test(l))].map((l) => SOURCE_FILE.exec(l)).find(Boolean) ?? text.map((l) => SOURCE_FILE.exec(l)).find(Boolean);
+    const frames = [...chain]
+      .reverse()
+      .flatMap((e) => (e.stack ?? '').split('\n'))
+      .filter((l) => STACK_FRAME.test(l));
+    const hit =
+      [...frames, ...text.filter((l) => STACK_FRAME.test(l))].map((l) => SOURCE_FILE.exec(l)).find(Boolean) ??
+      text.map((l) => SOURCE_FILE.exec(l)).find(Boolean);
     if (hit) {
       file = fileOf(hit);
       line = hit[2] ? Number(hit[2]) : undefined;
@@ -341,7 +383,11 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
   page ??= generated ? undefined : route ? pageForRoute(state, route) : file ? pageForFile(state, file) : undefined;
   if (page && !route) route = page.route;
   // The route a page was not found at may be a collection's: read before the route is clipped for show.
-  const layout = generated ? layoutForRoute(state, generated) : !page && route ? layoutForRoute(state, projectRoute(state, route)) : undefined;
+  const layout = generated
+    ? layoutForRoute(state, generated)
+    : !page && route
+      ? layoutForRoute(state, projectRoute(state, route))
+      : undefined;
   const componentName = file ? Object.values(state.components).find((c) => defFile(c) === file)?.name : undefined;
   // Names and paths are the project's own text, of any length: the headline and report show a bounded form.
   const component = componentName === undefined ? undefined : clip(componentName.replace(/\s+/g, ' ').trim(), 80);
@@ -368,7 +414,9 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
     const fixed = [...head, ...body].join('\n');
     const printedBlock = lines.length ? printedLines(lines, Math.max(REPORT_LIMIT - fixed.length - 120, 0)) : [];
     const cut = printedBlock.some((l) => OMISSION.test(l));
-    const output = printedBlock.length ? ['', `Build output${cut ? ' (the lines that matter most)' : ''}:`, ...printedBlock.map((l) => `  ${l}`)] : [];
+    const output = printedBlock.length
+      ? ['', `Build output${cut ? ' (the lines that matter most)' : ''}:`, ...printedBlock.map((l) => `  ${l}`)]
+      : [];
     const whole = [fixed, ...output].join('\n');
     return whole.length > REPORT_LIMIT ? `${whole.slice(0, REPORT_LIMIT)}\n… (the rest of the report is left out)` : whole;
   };

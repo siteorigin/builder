@@ -28,7 +28,12 @@ describe('the variables of a GraphQL source as typed', () => {
   });
 
   it('asks for an object when the JSON is some other value', () => {
-    for (const text of ['[1]', 'null', '  42', '"first"']) expect(variablesProblem(text)).toMatchObject({ line: 1, at: text.length - text.trimStart().length, text: 'The variables are a JSON object: { "first": 50 }.' });
+    for (const text of ['[1]', 'null', '  42', '"first"'])
+      expect(variablesProblem(text)).toMatchObject({
+        line: 1,
+        at: text.length - text.trimStart().length,
+        text: 'The variables are a JSON object: { "first": 50 }.'
+      });
   });
 });
 
@@ -43,7 +48,18 @@ describe('a GraphQL query in its editor', () => {
 
   it('tells its keywords, names, variables, strings and comments apart', () => {
     const seen = tokens('query People($first: Int = 10) { # the team\n  people(first: $first, note: "a { b") { id } }');
-    expect(seen).toEqual(expect.arrayContaining(['keyword:query', 'typeName:People', 'variableName.special:$first', 'typeName:Int', 'number:10', 'comment:# the team', 'propertyName:people', 'string:"a { b"']));
+    expect(seen).toEqual(
+      expect.arrayContaining([
+        'keyword:query',
+        'typeName:People',
+        'variableName.special:$first',
+        'typeName:Int',
+        'number:10',
+        'comment:# the team',
+        'propertyName:people',
+        'string:"a { b"'
+      ])
+    );
   });
 
   it('reads a block string across lines as one string, braces and all', () => {

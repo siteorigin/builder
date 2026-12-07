@@ -101,7 +101,9 @@ export function installCommands() {
         if (bridge.pendingScroll && !sameDesc(bridge.pendingScroll.desc, bridge.selected)) bridge.pendingScroll = null;
         if (bridge.shownHold && !sameDesc(bridge.shownHold.desc, bridge.selected)) bridge.shownHold = null;
         if (m.payload.hovered !== undefined) bridge.hovered = m.payload.hovered;
-        bridge.trackedSlots = Array.isArray(m.payload.slots) ? m.payload.slots.filter((d) => d && typeof d.slot === 'string').slice(0, 50) : [];
+        bridge.trackedSlots = Array.isArray(m.payload.slots)
+          ? m.payload.slots.filter((d) => d && typeof d.slot === 'string').slice(0, 50)
+          : [];
         const marksWere = bridge.trackedMarks;
         bridge.trackedMarks = marksOf(m.payload.marks);
         bridge.timeRects = m.payload.timed === true;
@@ -111,8 +113,14 @@ export function installCommands() {
         // outline in its next frame, not the one after, and it keeps up with the pointer. The next frame measures again
         // either way, after what the page itself does in it (a component moving what the pointer reached), and reports
         // only what that changed.
-        const hoverOnly = !sameDesc(was.hovered, bridge.hovered) && sameDesc(was.selected, bridge.selected) && was.slots.length === bridge.trackedSlots.length && was.slots.every((d, i) => sameDesc(d, bridge.trackedSlots[i])) && sameMarks(marksWere, bridge.trackedMarks);
-        if (hoverOnly && !bridge.revealDirty && !bridge.revealPlace && !bridge.pendingScroll && !bridge.shownHold && !bridge.keepHold) sendRects();
+        const hoverOnly =
+          !sameDesc(was.hovered, bridge.hovered) &&
+          sameDesc(was.selected, bridge.selected) &&
+          was.slots.length === bridge.trackedSlots.length &&
+          was.slots.every((d, i) => sameDesc(d, bridge.trackedSlots[i])) &&
+          sameMarks(marksWere, bridge.trackedMarks);
+        if (hoverOnly && !bridge.revealDirty && !bridge.revealPlace && !bridge.pendingScroll && !bridge.shownHold && !bridge.keepHold)
+          sendRects();
         scheduleRects();
         break;
       }
@@ -147,7 +155,8 @@ export function installCommands() {
         stopShowing();
         const wanted = bridge.mode === 'edit' && desc && typeof desc.ctx === 'string' && typeof desc.node === 'string';
         if (wanted && after > bridge.revision) bridge.pendingScroll = { desc, show, until: performance.now() + REVISION_WAIT_MS, after };
-        else if (!scrollToDesc(desc, show) && wanted) bridge.pendingScroll = { desc, show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
+        else if (!scrollToDesc(desc, show) && wanted)
+          bridge.pendingScroll = { desc, show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
         break;
       }
       case 'navigate': {
@@ -211,7 +220,16 @@ export function installCommands() {
         break;
       case 'beginTextEdit':
         setChrome(m.payload);
-        beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly, m.payload.within, m.payload.keep, m.payload.seed);
+        beginTextEdit(
+          m.payload.desc,
+          m.payload.editId,
+          m.payload.hit,
+          m.payload.rich,
+          m.payload.copyOnly,
+          m.payload.within,
+          m.payload.keep,
+          m.payload.seed
+        );
         break;
       case 'chromeScale':
         setChrome(m.payload);
@@ -252,7 +270,8 @@ export function installCommands() {
             noteChanged();
           } else if (c) {
             // A later edit of the element began from this text: what that one puts back is what was saved before.
-            for (const later of committed.values()) if (later !== c && later.el === c.el && later.original === c.left) later.original = c.original;
+            for (const later of committed.values())
+              if (later !== c && later.el === c.el && later.original === c.left) later.original = c.original;
           }
           committed.delete(m.payload.editId);
         }
@@ -289,24 +308,27 @@ export function installCommands() {
         // Each box with its CSS order, which can lay siblings out in another order than the document's (and whether its
         // container orders its items at all), and whether more than one copy of it shows (content a component repeats):
         // the box is only the first copy's.
-        send('measured', { requestId: m.payload.requestId, rects: descs.map((d) => {
-          const all = findAll(d);
-          // Measured where it first shows: a copy hidden at this width (one a component shows only on phones) is
-          // skipped, so content a component shows in one place at a time is found where it is.
-          const boxes = all.map(rectOf);
-          const first = boxes.findIndex(Boolean);
-          if (first < 0) return null;
-          const el = all[first];
-          const r = boxes[first];
-          const shown = boxes.filter(Boolean).length;
-          const laid = layoutItem(el);
-          const own = ownOrder(laid.item);
-          const out = { ...r, order: laid.ordered ? own : 0 };
-          if (laid.ordered) out.ordered = true;
-          if (own !== out.order) out.cssOrder = own;
-          if (shown > 1) out.many = true;
-          return out;
-        }) });
+        send('measured', {
+          requestId: m.payload.requestId,
+          rects: descs.map((d) => {
+            const all = findAll(d);
+            // Measured where it first shows: a copy hidden at this width (one a component shows only on phones) is
+            // skipped, so content a component shows in one place at a time is found where it is.
+            const boxes = all.map(rectOf);
+            const first = boxes.findIndex(Boolean);
+            if (first < 0) return null;
+            const el = all[first];
+            const r = boxes[first];
+            const shown = boxes.filter(Boolean).length;
+            const laid = layoutItem(el);
+            const own = ownOrder(laid.item);
+            const out = { ...r, order: laid.ordered ? own : 0 };
+            if (laid.ordered) out.ordered = true;
+            if (own !== out.order) out.cssOrder = own;
+            if (shown > 1) out.many = true;
+            return out;
+          })
+        });
         break;
       }
       // What is at a point of the page while the editor drags something over it (the frame takes no pointer then): the
@@ -331,9 +353,20 @@ export function installCommands() {
           // SoImage's picture is its <img> (or placeholder), also when a <picture> around it with other formats is hit.
           const so = pic.tagName === 'PICTURE' ? pic.querySelector('img.so-img') || pic : pic;
           // An address longer than any library file's (an inline picture) is cut short: it names no file either way.
-          picture = { rect: rectOf(pic), src: ((img && img.getAttribute('src')) || '').slice(0, 1000), own: own.length === 1 && own[0] === so, inside: own.includes(so) };
+          picture = {
+            rect: rectOf(pic),
+            src: ((img && img.getAttribute('src')) || '').slice(0, 1000),
+            own: own.length === 1 && own[0] === so,
+            inside: own.includes(so)
+          };
         }
-        send('pointed', { requestId: m.payload.requestId, chain: hit ? chainFrom(hit) : [], rect: el ? rectOf(el) : null, picture, scroll: [window.scrollX, window.scrollY] });
+        send('pointed', {
+          requestId: m.payload.requestId,
+          chain: hit ? chainFrom(hit) : [],
+          rect: el ? rectOf(el) : null,
+          picture,
+          scroll: [window.scrollX, window.scrollY]
+        });
         break;
       }
       case 'measureSpace': {
@@ -387,17 +420,28 @@ export function installCommands() {
           const waited = await settled(started + 4000, m.payload.animations === true);
           // The page's sections, as the editor lists them, when it asks for the notes on their rhythm.
           const ids = Array.isArray(m.payload.rootIds) ? m.payload.rootIds.filter((id) => typeof id === 'string') : null;
-          const page = typeof m.payload.ctx === 'string' && /^(page|template|archive):/.test(m.payload.ctx) && ids ? { ctx: m.payload.ctx, rootIds: ids } : null;
+          const page =
+            typeof m.payload.ctx === 'string' && /^(page|template|archive):/.test(m.payload.ctx) && ids
+              ? { ctx: m.payload.ctx, rootIds: ids }
+              : null;
           // Elements asked for by the editor (inspect_layout with refs), as descriptors in the order asked.
           const targets = Array.isArray(m.payload.targets) ? m.payload.targets.slice(0, 20) : undefined;
           // Element IDs whose findings alone are listed (validate_project narrowed to them).
           const focus = Array.isArray(m.payload.focus) ? m.payload.focus.filter((id) => typeof id === 'string') : undefined;
-          report = await inspect(Math.min(Date.now() + 2500, started + 6000), started + 7000, { readability: m.payload.readability === true, gaps: m.payload.gaps === true, page, ...(targets ? { targets } : {}), ...(focus ? { focus } : {}) });
+          report = await inspect(Math.min(Date.now() + 2500, started + 6000), started + 7000, {
+            readability: m.payload.readability === true,
+            gaps: m.payload.gaps === true,
+            page,
+            ...(targets ? { targets } : {}),
+            ...(focus ? { focus } : {})
+          });
           // The device setting the page read while it was measured: on a site with a dark palette, the palette it showed
           // (the editor sets it on the frame), so a check never reports colours it did not measure.
-          if (report && typeof report === 'object' && !report.error) report.colorScheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          if (report && typeof report === 'object' && !report.error)
+            report.colorScheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           // Measured as for a visitor who asks for reduced motion (the author's Reduced motion, or this computer's), said.
-          if (report && typeof report === 'object' && !report.error && matchMedia('(prefers-reduced-motion: reduce)').matches) report.reducedMotion = true;
+          if (report && typeof report === 'object' && !report.error && matchMedia('(prefers-reduced-motion: reduce)').matches)
+            report.reducedMotion = true;
           // How long the page took to settle, and the pictures it then held, when the editor asks (its timing marks).
           if (m.payload.timing === true && report && typeof report === 'object') {
             report.settled = waited;
@@ -433,7 +477,10 @@ export function installCommands() {
       // The state the Inspector edits, shown on the selected element; a state of null clears it.
       case 'forceState': {
         const p = m.payload || {};
-        const next = bridge.mode === 'edit' && FORCE_STATES.includes(p.state) && p.desc ? { state: p.state, desc: p.desc, part: typeof p.part === 'string' && p.part ? p.part : null } : null;
+        const next =
+          bridge.mode === 'edit' && FORCE_STATES.includes(p.state) && p.desc
+            ? { state: p.state, desc: p.desc, part: typeof p.part === 'string' && p.part ? p.part : null }
+            : null;
         setForced(next);
         break;
       }

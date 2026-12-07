@@ -24,7 +24,12 @@ export function firstPagePlugin(marked: boolean, report: (asked: number, answere
       if (!marked) return;
       server.middlewares.use((req, res, next) => {
         const dest = req.headers['sec-fetch-dest'];
-        if (!answered && req.method === 'GET' && (dest === 'iframe' || dest === 'document') && String(req.headers.accept ?? '').includes('text/html')) {
+        if (
+          !answered &&
+          req.method === 'GET' &&
+          (dest === 'iframe' || dest === 'document') &&
+          String(req.headers.accept ?? '').includes('text/html')
+        ) {
           const asked = now();
           res.once('finish', () => {
             if (answered) return;

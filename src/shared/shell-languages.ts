@@ -9,13 +9,15 @@ import { isLanguageCode, languageKey } from './languages';
  */
 
 /** The language a top-level node of the shared header or footer is marked with, or undefined for none. */
-export const shellLanguage = (node: GraphNode | undefined): string | undefined => (node && typeof node.language === 'string' && node.language ? node.language : undefined);
+export const shellLanguage = (node: GraphNode | undefined): string | undefined =>
+  node && typeof node.language === 'string' && node.language ? node.language : undefined;
 
 /** A language mark as it is kept: the code in lower case, as visitor text keys its languages. */
 export const shellLanguageMark = (code: string): string => code.trim().toLowerCase();
 
 /** Whether `value` can be kept as a language mark: a language code, in lower case. */
-export const isShellLanguageMark = (value: unknown): value is string => typeof value === 'string' && isLanguageCode(value) && value === value.toLowerCase();
+export const isShellLanguageMark = (value: unknown): value is string =>
+  typeof value === 'string' && isLanguageCode(value) && value === value.toLowerCase();
 
 /** The languages a part's top-level nodes are marked with, each once, sorted. */
 export function shellLanguages(tree: NodeTree): string[] {

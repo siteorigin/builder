@@ -13,7 +13,12 @@ const { WORK, SHOTS, cleanup } = scratch('carousel');
 const { app, win, errors } = await launch(WORK);
 let browser;
 try {
-  const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+  const frame = await createProject(win, {
+    name: 'Harbour Lane Studio',
+    parentDir: join(WORK, 'sites'),
+    starter: 'business',
+    sampleImages: true
+  });
   const snapshot = async () => (await win.evaluate(() => window.builder.project.snapshot())).state;
   const apply = async (operations, label) => {
     const r = await win.evaluate(([operations, label]) => window.builder.project.apply({ operations }, { label }), [operations, label]);
@@ -25,9 +30,14 @@ try {
   const s0 = await snapshot();
   const home = s0.site.homePageId;
   const about = Object.values(s0.pages).find((p) => p.route === '/about/').id;
-  const carouselsOn = (s) => Object.values(s.pages[home].nodes).filter((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.carousel');
+  const carouselsOn = (s) =>
+    Object.values(s.pages[home].nodes).filter(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.carousel'
+    );
   await win.getByRole('button', { name: 'Insert', exact: true }).click();
-  const media = win.locator('.side-panel-view:not([hidden]) .insert-group[data-kind="section"]', { has: win.locator('.insert-head', { hasText: /^Media$/ }) });
+  const media = win.locator('.side-panel-view:not([hidden]) .insert-group[data-kind="section"]', {
+    has: win.locator('.insert-head', { hasText: /^Media$/ })
+  });
   await media.locator('.insert-tile.section', { has: win.locator('strong', { hasText: /^Carousel$/ }) }).click();
   await eventually(async () => assert.equal(carouselsOn(await snapshot()).length, 1, 'one Carousel is on Home'));
   const placed = carouselsOn(await snapshot())[0];
@@ -60,33 +70,75 @@ try {
     ['two-columns', 'Two at a time'],
     ['one-column', 'One at a time']
   ]) {
-    const [{ nodeId }] = await apply([{ type: 'node.insert', owner, componentId: 'media.carousel', index: 1, props: { heading, slides: SLIDES } }], heading);
+    const [{ nodeId }] = await apply(
+      [{ type: 'node.insert', owner, componentId: 'media.carousel', index: 1, props: { heading, slides: SLIDES } }],
+      heading
+    );
     await apply([{ type: 'instance.setVariant', owner, nodeId, axis: 'layout', variant: layout }], `${heading} layout`);
   }
 
   // The shipped Carousel is code. The inspector's list reveal edits a managed design, so exercise that editor
   // behavior with a small scrollable list while keeping the shipped Carousel for the exported visitor checks.
-  const [{ definitionId: editableDef }] = await apply([{ type: 'component.upsert', name: 'Editable carousel',
-    properties: { slides: { type: 'list', label: 'Slides', itemLabel: 'Slide', fields: { caption: { type: 'string', label: 'Caption', default: '' } },
-      default: SLIDES.map(({ id, caption }) => ({ id, caption })) } },
-    nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['heading', 'track'] },
-      { kind: 'text', id: 'heading', tag: 'h2', text: 'Editable slides' },
-      { kind: 'element', id: 'track', tag: 'ul', styles: { base: { customCss: 'display:flex;overflow-x:auto;overflow-y:hidden;width:min(100%, 600px);' } }, children: ['repeat'] },
-      { kind: 'repeat', id: 'repeat', list: 'slides', children: ['slide'] },
-      { kind: 'element', id: 'slide', tag: 'li', styles: { base: { customCss: 'flex:0 0 240px;min-height:120px;padding:16px;' } }, children: ['caption'] },
-      { kind: 'text', id: 'caption', tag: 'p', text: { $item: 'caption' } }] }], 'Make editable carousel');
-  const [{ nodeId: editable }] = await apply([{ type: 'node.insert', owner, parentId: null, definitionId: editableDef }], 'Place editable carousel');
+  const [{ definitionId: editableDef }] = await apply(
+    [
+      {
+        type: 'component.upsert',
+        name: 'Editable carousel',
+        properties: {
+          slides: {
+            type: 'list',
+            label: 'Slides',
+            itemLabel: 'Slide',
+            fields: { caption: { type: 'string', label: 'Caption', default: '' } },
+            default: SLIDES.map(({ id, caption }) => ({ id, caption }))
+          }
+        },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'section', children: ['heading', 'track'] },
+          { kind: 'text', id: 'heading', tag: 'h2', text: 'Editable slides' },
+          {
+            kind: 'element',
+            id: 'track',
+            tag: 'ul',
+            styles: { base: { customCss: 'display:flex;overflow-x:auto;overflow-y:hidden;width:min(100%, 600px);' } },
+            children: ['repeat']
+          },
+          { kind: 'repeat', id: 'repeat', list: 'slides', children: ['slide'] },
+          {
+            kind: 'element',
+            id: 'slide',
+            tag: 'li',
+            styles: { base: { customCss: 'flex:0 0 240px;min-height:120px;padding:16px;' } },
+            children: ['caption']
+          },
+          { kind: 'text', id: 'caption', tag: 'p', text: { $item: 'caption' } }
+        ]
+      }
+    ],
+    'Make editable carousel'
+  );
+  const [{ nodeId: editable }] = await apply(
+    [{ type: 'node.insert', owner, parentId: null, definitionId: editableDef }],
+    'Place editable carousel'
+  );
 
   step('opening a slide in the inspector brings it into view in its list on the canvas');
   const track = frame.locator(`[data-so-ctx="page:${home}|${editable}"][data-so-node="track"]`);
   await track.waitFor({ timeout: 30000 });
   const slideShows = (id) =>
-    track.evaluate((ul, index) => {
-      const li = ul.querySelectorAll('li')[index];
-      const r = li.getBoundingClientRect();
-      const t = ul.getBoundingClientRect();
-      return { scrollLeft: ul.scrollLeft, inList: r.left >= t.left - 1 && r.right <= t.right + 1, inFrame: r.top >= 0 && r.bottom <= innerHeight };
-    }, SLIDES.findIndex((slide) => slide.id === id));
+    track.evaluate(
+      (ul, index) => {
+        const li = ul.querySelectorAll('li')[index];
+        const r = li.getBoundingClientRect();
+        const t = ul.getBoundingClientRect();
+        return {
+          scrollLeft: ul.scrollLeft,
+          inList: r.left >= t.left - 1 && r.right <= t.right + 1,
+          inFrame: r.top >= 0 && r.bottom <= innerHeight
+        };
+      },
+      SLIDES.findIndex((slide) => slide.id === id)
+    );
   await eventually(async () => {
     const initial = await slideShows('s5');
     assert.equal(initial.scrollLeft, 0, 'the track starts at its first slide');
@@ -109,12 +161,19 @@ try {
   const caption = list.locator('.list-editor-body:not([hidden])').getByLabel('Caption', { exact: true });
   await caption.click();
   await caption.fill('Fitting day');
-  await eventually(async () => assert.equal(await track.locator('li').nth(4).locator('p').innerText(), 'Fitting day', 'the typed caption shows on the slide'));
+  await eventually(async () =>
+    assert.equal(await track.locator('li').nth(4).locator('p').innerText(), 'Fitting day', 'the typed caption shows on the slide')
+  );
   await caption.press('Escape');
-  await eventually(async () => assert.equal(await track.locator('li').nth(4).locator('p').innerText(), 'Slide 5', 'Escape gives the slide its saved caption back'));
+  await eventually(async () =>
+    assert.equal(await track.locator('li').nth(4).locator('p').innerText(), 'Slide 5', 'Escape gives the slide its saved caption back')
+  );
   await win.getByRole('radio', { name: 'Phone', exact: true }).click();
   await eventually(async () => assert.equal(await track.evaluate(() => innerWidth), 390, 'the canvas is a phone’s width'), 15000);
-  await eventually(async () => assert.equal((await slideShows('s5')).inList, true, 'at phone width the fifth slide is brought back into its list'), 15000);
+  await eventually(
+    async () => assert.equal((await slideShows('s5')).inList, true, 'at phone width the fifth slide is brought back into its list'),
+    15000
+  );
   await rows.nth(0).click();
   await eventually(async () => assert.equal((await slideShows('s1')).inList, true, 'opening the first slide scrolls its list back'), 15000);
   await win.getByRole('radio', { name: 'Desktop', exact: true }).click();
@@ -125,21 +184,30 @@ try {
   await app.evaluate(({ dialog }, parent) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [parent] });
   }, exportsDir);
-  const src = await withTimeout(win.evaluate(() => window.builder.project.exportSource()), 120000, 'Source export');
+  const src = await withTimeout(
+    win.evaluate(() => window.builder.project.exportSource()),
+    120000,
+    'Source export'
+  );
   assert.equal(src.ok, true, `source export succeeds: ${src.message}`);
   // The developer's copy carries the carousel helper and the code it imports, with nothing of the editor's.
   for (const file of ['Carousel.svelte', 'carousel.js']) {
     const code = readFileSync(join(src.path, 'src/lib/siteorigin/runtime', file), 'utf8');
     assert.ok(code.length > 0 && !/data-so-|__siteorigin/.test(code), `the source export carries a clean ${file}`);
   }
-  const stat = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Static export');
+  const stat = await withTimeout(
+    win.evaluate(() => window.builder.project.exportStatic()),
+    300000,
+    'Static export'
+  );
   assert.equal(stat.ok, true, `static export succeeds: ${stat.message} ${stat.warnings?.join(' ')}`);
   assert.ok(stat.previewUrl, 'the export starts a preview');
   const url = stat.previewUrl;
 
   browser = await chromium.launch({ headless: true });
   /** The carousel under this heading on the exported Home page. */
-  const carouselOf = (page, heading) => page.locator('section', { has: page.getByRole('heading', { name: heading, exact: true }) }).locator('.so-carousel');
+  const carouselOf = (page, heading) =>
+    page.locator('section', { has: page.getByRole('heading', { name: heading, exact: true }) }).locator('.so-carousel');
   /** Where the list is scrolled to, the slides showing whole, and whether the page is wider than the screen. */
   const where = (c) =>
     c.locator('ul').evaluate((ul) => {
@@ -173,7 +241,9 @@ try {
     // The buttons appear once the page's script has run.
     await next.waitFor({ timeout: 15000 });
     // And the list, measured to scroll, becomes a tab stop (#2334).
-    await eventually(async () => assert.equal(await c.locator('ul').getAttribute('tabindex'), '0', `${label}: the list that scrolls can be reached by keyboard`));
+    await eventually(async () =>
+      assert.equal(await c.locator('ul').getAttribute('tabindex'), '0', `${label}: the list that scrolls can be reached by keyboard`)
+    );
     assert.equal(await c.locator('li').count(), 5, `${label}: five slides`);
     const perView = label === 'desktop' ? 3 : 1;
     const says = (first) => (perView === 1 ? `Slide ${first} of 5` : `Slides ${first}–${first + perView - 1} of 5`);
@@ -203,7 +273,9 @@ try {
     if (last - 1 >= 3) {
       // Two presses before the first step arrives move two slides.
       await prev.evaluate((b) => (b.click(), b.click()));
-      await eventually(async () => assert.equal(await status.innerText(), says(last - 3), `${label}: two quick presses of Previous go back two slides`));
+      await eventually(async () =>
+        assert.equal(await status.innerText(), says(last - 3), `${label}: two quick presses of Previous go back two slides`)
+      );
     }
 
     // The arrow keys, Home and End on the focused list.
@@ -226,7 +298,15 @@ try {
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.wheel(450, 0);
       await eventually(async () => assert.ok((await where(c)).scrollLeft > 0, `${label}: a sideways trackpad scroll moves the list`));
-      await eventually(async () => assert.match(await status.innerText(), /^Slides [2-3]–[4-5] of 5$/, `${label}: and the count follows (${await status.innerText()})`), 5000);
+      await eventually(
+        async () =>
+          assert.match(
+            await status.innerText(),
+            /^Slides [2-3]–[4-5] of 5$/,
+            `${label}: and the count follows (${await status.innerText()})`
+          ),
+        5000
+      );
     } else {
       // A swipe to the left moves on a slide: a finger put down, moved, rested and lifted. Made of touch events, as
       // Chromium's synthesized touch scroll gesture never scrolls on Windows (the page gets pointer moves and no touch
@@ -241,7 +321,10 @@ try {
       }
       await page.waitForTimeout(200);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await eventually(async () => assert.equal(await status.innerText(), 'Slide 2 of 5', `${label}: a swipe shows the second slide`), 5000);
+      await eventually(
+        async () => assert.equal(await status.innerText(), 'Slide 2 of 5', `${label}: a swipe shows the second slide`),
+        5000
+      );
       await eventually(async () => assert.deepEqual((await where(c)).showing, [2], `${label}: and it settles on it`));
     }
     await ul.focus();
@@ -280,10 +363,11 @@ try {
     await c.scrollIntoViewIfNeeded();
     await c.getByRole('button', { name: 'Next', exact: true }).waitFor({ timeout: 15000 });
     /** Presses Next and reads where the list is in the same moment, before any frame is drawn. */
-    const stepNow = () => c.locator('ul').evaluate((ul) => {
-      ul.parentElement.querySelector('.so-carousel__controls button:last-of-type').click();
-      return ul.scrollLeft;
-    });
+    const stepNow = () =>
+      c.locator('ul').evaluate((ul) => {
+        ul.parentElement.querySelector('.so-carousel__controls button:last-of-type').click();
+        return ul.scrollLeft;
+      });
     assert.equal(await stepNow(), 0, 'without the setting the step glides: nothing has moved yet');
     await eventually(async () => assert.equal(await c.getByRole('status').innerText(), 'Slides 2–4 of 5', 'and it arrives'));
     await c.locator('ul').evaluate((ul) => ul.scrollTo({ left: 0, behavior: 'instant' }));
@@ -310,14 +394,29 @@ try {
         display: s.display,
         wrap: s.flexWrap,
         overflowX: s.overflowX,
-        visible: [el, ul, ...ul.children].every((x) => getComputedStyle(x).visibility === 'visible' && x.getBoundingClientRect().height > 0),
+        visible: [el, ul, ...ul.children].every(
+          (x) => getComputedStyle(x).visibility === 'visible' && x.getBoundingClientRect().height > 0
+        ),
         visibleControls: [...el.querySelectorAll('.so-carousel__controls')].filter((x) => x.getClientRects().length > 0).length,
         stacked: boxes.every((b, i) => i === 0 || (b.top >= boxes[i - 1].bottom - 1 && Math.abs(b.left - boxes[0].left) < 1)),
         full: boxes.every((b) => Math.abs(b.width - ul.getBoundingClientRect().width) < 1),
         overflow: document.documentElement.scrollWidth - innerWidth
       };
     });
-    assert.deepEqual(printed, { display: 'flex', wrap: 'wrap', overflowX: 'visible', visible: true, visibleControls: 0, stacked: true, full: true, overflow: printed.overflow }, 'every slide prints, stacked, as wide as the column, without buttons');
+    assert.deepEqual(
+      printed,
+      {
+        display: 'flex',
+        wrap: 'wrap',
+        overflowX: 'visible',
+        visible: true,
+        visibleControls: 0,
+        stacked: true,
+        full: true,
+        overflow: printed.overflow
+      },
+      'every slide prints, stacked, as wide as the column, without buttons'
+    );
     assert.ok(printed.overflow <= 0, 'and the printed page is no wider than the sheet');
     await context.close();
   }
@@ -352,10 +451,17 @@ try {
             sideways: list.scrollWidth - list.clientWidth > 1 || document.documentElement.scrollWidth > innerWidth
           };
         });
-        assert.deepEqual(laid, { slides: 5, rows: width >= 1024 ? 2 : width >= 768 ? 3 : 5, sideways: false }, `${at}: every slide shows, in rows`);
+        assert.deepEqual(
+          laid,
+          { slides: 5, rows: width >= 1024 ? 2 : width >= 768 ? 3 : 5, sideways: false },
+          `${at}: every slide shows, in rows`
+        );
         // The one linked slide, reached by the keyboard from either side: Shift+Tab from after it, Tab from before it.
         const link = c.locator('li').nth(1).locator('a');
-        for (const [away, back] of [['Tab', 'Shift+Tab'], ['Shift+Tab', 'Tab']]) {
+        for (const [away, back] of [
+          ['Tab', 'Shift+Tab'],
+          ['Shift+Tab', 'Tab']
+        ]) {
           await link.focus();
           await page.keyboard.press(away);
           // Out of sight, so the keyboard's own scroll is what brings it back.
@@ -365,7 +471,10 @@ try {
           // The page may glide to it, so wait for it to arrive.
           await eventually(async () => {
             const [l, t] = await Promise.all([link.boundingBox(), ul.boundingBox()]);
-            assert.ok(l.x >= t.x - 1 && l.x + l.width <= t.x + t.width + 1 && l.y >= -1 && l.y + l.height <= 845, `${at}: ${back} shows the whole slide ${JSON.stringify([l, t])}`);
+            assert.ok(
+              l.x >= t.x - 1 && l.x + l.width <= t.x + t.width + 1 && l.y >= -1 && l.y + l.height <= 845,
+              `${at}: ${back} shows the whole slide ${JSON.stringify([l, t])}`
+            );
           });
         }
       }

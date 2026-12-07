@@ -13,7 +13,16 @@ import { openRegularFile } from '../regular-file';
 import { isSystemClutter } from '../unzip';
 import { isDupArchive, readDupArchive } from '../dup-archive';
 import { readZipArchive, type IndexProgress, type ZipArchive, type ZipMember, type ZipSource } from '../zip-members';
-import { WpressKey, WpressTooLarge, fileSource, readWpressMember, wpressMemberAt, wpressMemberSize, type WpressMember, type WpressSource } from '../wpress';
+import {
+  WpressKey,
+  WpressTooLarge,
+  fileSource,
+  readWpressMember,
+  wpressMemberAt,
+  wpressMemberSize,
+  type WpressMember,
+  type WpressSource
+} from '../wpress';
 import { archiveStamp, containedFile, fileStamp, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
 import type { NetworkPlace } from './wordpress-site';
@@ -29,13 +38,15 @@ export interface PictureWording {
 /** A folder's wording: the export or the Markdown posts are in it, and pictures can be copied beside them. */
 export const FOLDER_WORDING: PictureWording = {
   place: 'the chosen folder',
-  restore: 'copy it into the chosen folder at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets'
+  restore:
+    'copy it into the chosen folder at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets'
 };
 
 /** A ZIP file's wording (#3702): the export came in it, and a picture missing from it can be added to it. */
 export const ZIP_WORDING: PictureWording = {
   place: 'the ZIP file',
-  restore: 'add it to the ZIP file at the path its address names (a WordPress site’s uploads folder can go there whole) and import the ZIP file again, or add it in Assets'
+  restore:
+    'add it to the ZIP file at the path its address names (a WordPress site’s uploads folder can go there whole) and import the ZIP file again, or add it in Assets'
 };
 
 /**
@@ -129,11 +140,22 @@ async function readStart(source: ZipSource, length: number): Promise<Buffer> {
  */
 export async function openImportZip(
   file: string,
-  opts: { stamp?: string; changed?: string; signal?: AbortSignal; onIndex?: IndexProgress; dupArchive?: 'index' | 'locate'; password?: string } = {}
+  opts: {
+    stamp?: string;
+    changed?: string;
+    signal?: AbortSignal;
+    onIndex?: IndexProgress;
+    dupArchive?: 'index' | 'locate';
+    password?: string;
+  } = {}
 ): Promise<{ archive: ZipArchive; stamp: string }> {
   const { handle, stat } = await openRegularFile(file);
   // Closed by the archive, and by its reading when that fails.
-  const source: ZipSource = { size: stat.size, read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead, close: () => handle.close() };
+  const source: ZipSource = {
+    size: stat.size,
+    read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead,
+    close: () => handle.close()
+  };
   let stamp: string;
   let daf = false;
   try {
@@ -145,7 +167,9 @@ export async function openImportZip(
     throw e;
   }
   const password = opts.password === undefined ? {} : { password: opts.password };
-  const archive = daf ? await readDupArchive(source, { signal: opts.signal, onIndex: opts.onIndex, locate: opts.dupArchive === 'locate', ...password }) : await readZipArchive(source, { signal: opts.signal, onIndex: opts.onIndex, ...password });
+  const archive = daf
+    ? await readDupArchive(source, { signal: opts.signal, onIndex: opts.onIndex, locate: opts.dupArchive === 'locate', ...password })
+    : await readZipArchive(source, { signal: opts.signal, onIndex: opts.onIndex, ...password });
   return { archive, stamp };
 }
 
@@ -206,7 +230,8 @@ export function zipUploadsPrefix(archive: ZipArchive, exportMember: string): str
     const parts = m.path.split('/');
     for (const depth of [0, 1]) {
       const rest = parts.slice(depth);
-      if ((rest[0] === 'uploads' && rest.length > 1) || (rest[0] === 'wp-content' && rest[1] === 'uploads' && rest.length > 2)) holders.add(depth ? `${parts[0]}/` : '');
+      if ((rest[0] === 'uploads' && rest.length > 1) || (rest[0] === 'wp-content' && rest[1] === 'uploads' && rest.length > 2))
+        holders.add(depth ? `${parts[0]}/` : '');
     }
   }
   if (holders.has(parent)) return parent;
@@ -221,7 +246,12 @@ export function zipUploadsPrefix(archive: ZipArchive, exportMember: string): str
  */
 export async function zipReader(origin: ZipOrigin, password?: string): Promise<PictureReader> {
   if (origin.encrypted && password === undefined) throw new Error('the backup’s password is no longer known. Choose Import… again.');
-  const { archive } = await openImportZip(origin.file, { stamp: origin.stamp, changed: `${origin.place} changed after the review.`, dupArchive: 'locate', ...(origin.encrypted ? { password } : {}) });
+  const { archive } = await openImportZip(origin.file, {
+    stamp: origin.stamp,
+    changed: `${origin.place} changed after the review.`,
+    dupArchive: 'locate',
+    ...(origin.encrypted ? { password } : {})
+  });
   return {
     async read(path, stamp, maxBytes) {
       // Where the review found it, as its stamp says (memberStamp): a DupArchive is found by it.
@@ -254,7 +284,8 @@ export function networkScoped(lookup: PictureLookup, place: NetworkPlace, conten
   const mine = (segments: string[]) => {
     // Whose folder it is in, when a site's: the first mark of one, as the site's own address would name it.
     for (let i = 0; i + 1 < segments.length; i++) {
-      if ((segments[i] === 'sites' || segments[i] === 'blogs.dir') && /^\d+$/.test(segments[i + 1])) return segments[i + 1].replace(/^0+(?=\d)/, '') === place.id;
+      if ((segments[i] === 'sites' || segments[i] === 'blogs.dir') && /^\d+$/.test(segments[i + 1]))
+        return segments[i + 1].replace(/^0+(?=\d)/, '') === place.id;
     }
     if (place.main) return true;
     // Unmarked, in the network's own uploads: the main site's.
@@ -264,8 +295,15 @@ export function networkScoped(lookup: PictureLookup, place: NetworkPlace, conten
   return {
     ...lookup,
     find: (segments, maxBytes) => (mine(segments) ? lookup.find(segments, maxBytes) : Promise.resolve(null)),
-    ...(lookup.oversize ? { oversize: (segments: string[], maxBytes: number) => (mine(segments) ? lookup.oversize!(segments, maxBytes) : Promise.resolve(null)) } : {}),
-    ...(lookup.unreadable ? { unreadable: (segments: string[]) => (mine(segments) ? lookup.unreadable!(segments) : Promise.resolve(null)) } : {})
+    ...(lookup.oversize
+      ? {
+          oversize: (segments: string[], maxBytes: number) =>
+            mine(segments) ? lookup.oversize!(segments, maxBytes) : Promise.resolve(null)
+        }
+      : {}),
+    ...(lookup.unreadable
+      ? { unreadable: (segments: string[]) => (mine(segments) ? lookup.unreadable!(segments) : Promise.resolve(null)) }
+      : {})
   };
 }
 
@@ -275,7 +313,9 @@ type WpressOrigin = Extract<PictureOrigin, { kind: 'wpress' }>;
  * Whether a `.wpress` backup's member at `name` is one a picture may be (#3703): under `uploads/`, or an old network's
  * `blogs.dir/` (#3710), each segment a plain name.
  */
-export const isWpressPicturePath = (name: string) => (name.startsWith('uploads/') || name.startsWith('blogs.dir/')) && name.split('/').every((s) => s !== '' && s !== '.' && s !== '..' && !/[\\\0]/.test(s));
+export const isWpressPicturePath = (name: string) =>
+  (name.startsWith('uploads/') || name.startsWith('blogs.dir/')) &&
+  name.split('/').every((s) => s !== '' && s !== '.' && s !== '..' && !/[\\\0]/.test(s));
 
 /** What a `.wpress` backup's member was when the review found it: where its header is, its size and its CRC-32. */
 const wpressMemberStamp = (m: WpressMember) => `${m.offset}:${m.size}:${m.crc ?? ''}`;
@@ -287,8 +327,14 @@ const wpressMemberStamp = (m: WpressMember) => `${m.offset}:${m.size}:${m.crc ??
  * the review looks): a picture that compresses well can be too large however little it takes in the backup. In an
  * encrypted one (#3709) it is opened with `key` to tell.
  */
-export function wpressLookup(members: ReadonlyMap<string, WpressMember>, origin: WpressOrigin, source: WpressSource, key?: WpressKey): PictureLookup {
-  const member = (segments: string[]) => (segments[0] === 'uploads' || segments[0] === 'blogs.dir' ? members.get(segments.join('/')) : undefined);
+export function wpressLookup(
+  members: ReadonlyMap<string, WpressMember>,
+  origin: WpressOrigin,
+  source: WpressSource,
+  key?: WpressKey
+): PictureLookup {
+  const member = (segments: string[]) =>
+    segments[0] === 'uploads' || segments[0] === 'blogs.dir' ? members.get(segments.join('/')) : undefined;
   const sizes = new Map<string, Promise<number | null>>();
   /** The members whose chunks can't be read, as sizing them found. */
   const damaged = new Set<string>();

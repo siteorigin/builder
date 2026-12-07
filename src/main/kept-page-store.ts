@@ -11,7 +11,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { KEPT_MAX_BYTES, readKeptFrame, readKeptPageInfo, readKeptPlace, sameKeptFrame, type KeptFrame, type KeptPageInfo, type KeptPlace } from '@shared/kept-page';
+import {
+  KEPT_MAX_BYTES,
+  readKeptFrame,
+  readKeptPageInfo,
+  readKeptPlace,
+  sameKeptFrame,
+  type KeptFrame,
+  type KeptPageInfo,
+  type KeptPlace
+} from '@shared/kept-page';
 import { readKeptInputs, type KeptInputs } from './kept-page-inputs';
 
 export interface KeptRecord {
@@ -54,7 +63,15 @@ function readRecord(text: string, dir: string): KeptRecord | null {
   const r = v as Record<string, unknown>;
   const page = readKeptPageInfo(r.page);
   const inputs = readKeptInputs(r.inputs);
-  if (r.dir !== dir || !page || !inputs || (r.format !== 'png' && r.format !== 'jpeg') || typeof r.build !== 'string' || typeof r.fingerprint !== 'string') return null;
+  if (
+    r.dir !== dir ||
+    !page ||
+    !inputs ||
+    (r.format !== 'png' && r.format !== 'jpeg') ||
+    typeof r.build !== 'string' ||
+    typeof r.fingerprint !== 'string'
+  )
+    return null;
   return { dir, page, format: r.format, build: r.build, fingerprint: r.fingerprint, inputs };
 }
 
@@ -92,7 +109,13 @@ export class KeptPageStore {
     }
     // The page's remembered element, kept apart since it changes with every selection: only as measured in the frame
     // pictured (its page, at its size and pixel ratio, in its scheme).
-    const p = await fs.readFile(place, 'utf8').then((t) => JSON.parse(t) as { frame?: unknown; place?: unknown }, () => null).catch(() => null);
+    const p = await fs
+      .readFile(place, 'utf8')
+      .then(
+        (t) => JSON.parse(t) as { frame?: unknown; place?: unknown },
+        () => null
+      )
+      .catch(() => null);
     const measured = p ? readKeptFrame(p.frame) : null;
     const known = p && measured && sameKeptFrame(measured, r.page) ? readKeptPlace(p.place) : null;
     return known ? { ...r, page: { ...r.page, place: known } } : { ...r, page: { ...r.page, place: undefined } };
@@ -123,7 +146,8 @@ export class KeptPageStore {
   /** Keep `picture` for `record.dir`, in place of what was kept for it, then remove the oldest beyond the limits. */
   write(record: KeptRecord, picture: Buffer, place?: KeptPlace): Promise<void> {
     return this.serial(async () => {
-      if (picture.length > KEPT_MAX_BYTES || sha(picture) !== record.page.token) throw new Error('The picture is not the one its record names.');
+      if (picture.length > KEPT_MAX_BYTES || sha(picture) !== record.page.token)
+        throw new Error('The picture is not the one its record names.');
       // Its place is kept on its own (writePlace), never in the record.
       const { place: _place, ...page } = record.page;
       void _place;
@@ -183,7 +207,8 @@ export class KeptPageStore {
   private async sweep() {
     if (this.swept) return;
     this.swept = true;
-    for (const name of await fs.readdir(this.root).catch(() => [] as string[])) if (/\.tmp\.(pic|json|place)$/.test(name)) await fs.rm(join(this.root, name), { force: true });
+    for (const name of await fs.readdir(this.root).catch(() => [] as string[]))
+      if (/\.tmp\.(pic|json|place)$/.test(name)) await fs.rm(join(this.root, name), { force: true });
   }
 
   /** The least recently used projects' pictures beyond the limits, never `keep`'s, and pictures with no record. */
@@ -192,7 +217,9 @@ export class KeptPageStore {
     const records = new Set(names.filter((n) => n.endsWith('.json') && KEY.test(n.slice(0, -5))).map((n) => n.slice(0, -5)));
     const entries: Array<{ key: string; used: number; bytes: number }> = [];
     // A place whose record has gone.
-    for (const name of names) if (name.endsWith('.place') && KEY.test(name.slice(0, -6)) && !records.has(name.slice(0, -6))) await fs.rm(join(this.root, name), { force: true });
+    for (const name of names)
+      if (name.endsWith('.place') && KEY.test(name.slice(0, -6)) && !records.has(name.slice(0, -6)))
+        await fs.rm(join(this.root, name), { force: true });
     for (const name of names) {
       const key = name.slice(0, -4);
       if (!name.endsWith('.pic') || !KEY.test(key)) continue;
@@ -201,7 +228,11 @@ export class KeptPageStore {
         await fs.rm(join(this.root, name), { force: true });
         continue;
       }
-      const [pic, rec, place] = await Promise.all([fs.stat(join(this.root, name)).catch(() => null), fs.stat(join(this.root, `${key}.json`)).catch(() => null), fs.stat(join(this.root, `${key}.place`)).catch(() => null)]);
+      const [pic, rec, place] = await Promise.all([
+        fs.stat(join(this.root, name)).catch(() => null),
+        fs.stat(join(this.root, `${key}.json`)).catch(() => null),
+        fs.stat(join(this.root, `${key}.place`)).catch(() => null)
+      ]);
       if (!pic || !rec) continue;
       entries.push({ key, used: rec.mtimeMs, bytes: pic.size + rec.size + (place?.size ?? 0) });
     }

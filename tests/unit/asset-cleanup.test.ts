@@ -47,7 +47,11 @@ const face = (id: string, family: string): AssetRecord => ({
 });
 const remove = (assetId: string): EditOperation => ({ type: 'asset.remove', assetId });
 /** A font file removed with the author's choice for its family's uses. */
-const removeFont = (assetId: string, fontUses: Extract<EditOperation, { type: 'asset.remove' }>['fontUses']): EditOperation => ({ type: 'asset.remove', assetId, fontUses });
+const removeFont = (assetId: string, fontUses: Extract<EditOperation, { type: 'asset.remove' }>['fontUses']): EditOperation => ({
+  type: 'asset.remove',
+  assetId,
+  fontUses
+});
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `img${String(i).padStart(2, '0')}`);
 
 /** An image node inside a new section at the top of a page. */
@@ -57,7 +61,11 @@ function placeImage(s: ProjectState, pageId: string, assetId: string) {
   const section = sec.results[0].nodeId as string;
   const img = applyOperations(sec.state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'image' }]);
   const nodeId = img.results[0].nodeId as string;
-  return { s: applyOperations(img.state, [{ type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId, alt: 'A room' } }]).state, section, nodeId };
+  return {
+    s: applyOperations(img.state, [{ type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId, alt: 'A room' } }]).state,
+    section,
+    nodeId
+  };
 }
 
 /**
@@ -66,7 +74,10 @@ function placeImage(s: ProjectState, pageId: string, assetId: string) {
  */
 function site() {
   let s = createStarterState('business', 'Portfolio', false);
-  s = applyOperations(s, ids(40).map((id) => ({ type: 'asset.add' as const, asset: image(id) }))).state;
+  s = applyOperations(
+    s,
+    ids(40).map((id) => ({ type: 'asset.add' as const, asset: image(id) }))
+  ).state;
   const [homeId, aboutId, contactId] = s.site.pageOrder;
   const home = placeImage(s, homeId, 'img00');
   const about = placeImage(home.s, aboutId, 'img01');
@@ -120,22 +131,37 @@ describe('removing many assets in one batch', () => {
   it('refuses the whole cleanup when it includes an image in use anywhere on the site', () => {
     const { s } = site();
     for (const used of USED) {
-      rejects(() => applyOperations(s, [...UNUSED.map(remove), remove(used)]), /^Operation 37 \(asset\.remove\): This image is used 1 time\. /);
-      rejects(() => applyOperations(s, [remove(used), ...UNUSED.map(remove)]), /^Operation 1 \(asset\.remove\): This image is used 1 time\. /);
+      rejects(
+        () => applyOperations(s, [...UNUSED.map(remove), remove(used)]),
+        /^Operation 37 \(asset\.remove\): This image is used 1 time\. /
+      );
+      rejects(
+        () => applyOperations(s, [remove(used), ...UNUSED.map(remove)]),
+        /^Operation 1 \(asset\.remove\): This image is used 1 time\. /
+      );
     }
     expect(Object.keys(s.assets.assets)).toHaveLength(40);
   });
 
   it('counts the uses again after an edit in the same batch moves them', () => {
     const { s, aboutId, homeImage, aboutSection } = site();
-    const homeImageAsset = (st: ProjectState) => (st.pages[st.site.homePageId].nodes[homeImage] as { image?: { assetId?: string } }).image?.assetId;
+    const homeImageAsset = (st: ProjectState) =>
+      (st.pages[st.site.homePageId].nodes[homeImage] as { image?: { assetId?: string } }).image?.assetId;
 
     // An unused image that a replacement puts on the page stays protected for the rest of the batch.
-    rejects(() => applyOperations(s, [remove('img10'), { type: 'asset.replace', assetId: 'img00', withAssetId: 'img11' }, remove('img11')]), /^Operation 3 \(asset\.remove\): This image is used 1 time\. /);
+    rejects(
+      () => applyOperations(s, [remove('img10'), { type: 'asset.replace', assetId: 'img00', withAssetId: 'img11' }, remove('img11')]),
+      /^Operation 3 \(asset\.remove\): This image is used 1 time\. /
+    );
 
     // The image it replaced can go.
     scans.mockClear();
-    const replaced = applyOperations(s, [remove('img10'), { type: 'asset.replace', assetId: 'img00', withAssetId: 'img11' }, remove('img00'), remove('img12')]).state;
+    const replaced = applyOperations(s, [
+      remove('img10'),
+      { type: 'asset.replace', assetId: 'img00', withAssetId: 'img11' },
+      remove('img00'),
+      remove('img12')
+    ]).state;
     expect(replaced.assets.assets.img00).toBeUndefined();
     expect(replaced.assets.assets.img11).toBeDefined();
     expect(homeImageAsset(replaced)).toBe('img11');
@@ -154,11 +180,20 @@ describe('removing many assets in one batch', () => {
     expect(Object.keys(freed.assets.assets).filter((id) => USED.includes(id))).toEqual(['img00']);
 
     // A favicon or site social image set in the batch protects the image it names.
-    rejects(() => applyOperations(s, [remove('img10'), { type: 'site.update', favicon: 'img11' }, remove('img11')]), /^Operation 3 \(asset\.remove\): This image is used 1 time\. /);
-    rejects(() => applyOperations(s, [remove('img10'), { type: 'site.update', socialImage: 'img11' }, remove('img11')]), /^Operation 3 \(asset\.remove\): This image is used 1 time\. /);
+    rejects(
+      () => applyOperations(s, [remove('img10'), { type: 'site.update', favicon: 'img11' }, remove('img11')]),
+      /^Operation 3 \(asset\.remove\): This image is used 1 time\. /
+    );
+    rejects(
+      () => applyOperations(s, [remove('img10'), { type: 'site.update', socialImage: 'img11' }, remove('img11')]),
+      /^Operation 3 \(asset\.remove\): This image is used 1 time\. /
+    );
 
     // A duplicated page shows the image a second time.
-    rejects(() => applyOperations(s, [remove('img10'), { type: 'page.duplicate', pageId: aboutId }, remove('img01')]), /^Operation 3 \(asset\.remove\): This image is used 2 times\. /);
+    rejects(
+      () => applyOperations(s, [remove('img10'), { type: 'page.duplicate', pageId: aboutId }, remove('img01')]),
+      /^Operation 3 \(asset\.remove\): This image is used 2 times\. /
+    );
   });
 
   it('keeps every face of a family in use until the author chooses for its uses, whatever case the faces name it in', () => {
@@ -170,23 +205,42 @@ describe('removing many assets in one batch', () => {
       { type: 'token.set', tokenId: 'font.display', value: fonts.importedFontStack('Brand Sans') }
     ]).state;
     // Even with another face left, a face of the family in use goes only with a choice; an unused family's goes freely.
-    rejects(() => applyOperations(s, [remove('img10'), remove('f3'), remove('f1')]), /^Operation 3 \(asset\.remove\): This font is used 1 time\. /);
+    rejects(
+      () => applyOperations(s, [remove('img10'), remove('f3'), remove('f1')]),
+      /^Operation 3 \(asset\.remove\): This font is used 1 time\. /
+    );
     const kept = applyOperations(s, [remove('img10'), removeFont('f1', 'keep'), remove('f3')]).state;
     expect(kept.assets.assets.f2).toBeDefined();
     expect(kept.assets.assets.f1 ?? kept.assets.assets.f3).toBeUndefined();
     // The last one cannot be kept on no files.
-    rejects(() => applyOperations(s, [remove('img10'), removeFont('f1', 'keep'), removeFont('f2', 'keep')]), /^Operation 3 \(asset\.remove\): This font is used 1 time, and it is the last file of brand sans\./);
+    rejects(
+      () => applyOperations(s, [remove('img10'), removeFont('f1', 'keep'), removeFont('f2', 'keep')]),
+      /^Operation 3 \(asset\.remove\): This font is used 1 time, and it is the last file of brand sans\./
+    );
     // Once the style stops naming the family, both faces can go.
-    const done = applyOperations(s, [{ type: 'token.set', tokenId: 'font.display', value: 'system-ui, sans-serif' }, remove('f1'), remove('f2'), remove('img10')]).state;
+    const done = applyOperations(s, [
+      { type: 'token.set', tokenId: 'font.display', value: 'system-ui, sans-serif' },
+      remove('f1'),
+      remove('f2'),
+      remove('img10')
+    ]).state;
     expect(done.assets.assets.f1 ?? done.assets.assets.f2).toBeUndefined();
   });
 
   it('counts a font a code component names, even when a removal already counted before the component was added', () => {
     const s = applyOperations(site().s, [{ type: 'asset.add', asset: face('f1', 'Brand Sans') }]).state;
-    const code: EditOperation = { type: 'component.createCode', name: 'Banner', source: "<h2>Hi</h2>\n<style>h2 { font-family: 'Brand Sans', serif; }</style>", properties: {} };
+    const code: EditOperation = {
+      type: 'component.createCode',
+      name: 'Banner',
+      source: "<h2>Hi</h2>\n<style>h2 { font-family: 'Brand Sans', serif; }</style>",
+      properties: {}
+    };
     // The first removal counts every use; the component added after it must still be seen by the one that follows.
     rejects(() => applyOperations(s, [remove('img10'), code, remove('f1')]), /^Operation 3 \(asset\.remove\): This font is used 1 time\. /);
-    rejects(() => applyOperations(applyOperations(s, [code]).state, [remove('img10'), remove('f1')]), /^Operation 2 \(asset\.remove\): This font is used 1 time\. /);
+    rejects(
+      () => applyOperations(applyOperations(s, [code]).state, [remove('img10'), remove('f1')]),
+      /^Operation 2 \(asset\.remove\): This font is used 1 time\. /
+    );
     // Without the component, the font can go.
     expect(applyOperations(s, [remove('img10'), remove('f1')]).state.assets.assets.f1).toBeUndefined();
   });
@@ -198,7 +252,10 @@ describe('removing many assets in one batch', () => {
     ]).state;
     s.assets.assets.broken = { ...face('broken', 'Brand Sans'), file: 'static/assets/broken.exe' };
     rejects(() => applyOperations(s, [remove('img10'), remove('f1')]), /^Operation 2 \(asset\.remove\): This font is used 1 time\. /);
-    rejects(() => applyOperations(s, [remove('img10'), remove('broken'), remove('f1')]), /^Operation 3 \(asset\.remove\): This font is used 1 time\. /);
+    rejects(
+      () => applyOperations(s, [remove('img10'), remove('broken'), remove('f1')]),
+      /^Operation 3 \(asset\.remove\): This font is used 1 time\. /
+    );
     // Nor as a file the family could be kept on.
     rejects(() => applyOperations(s, [removeFont('f1', 'keep')]), /last file of Brand Sans/);
   });
@@ -244,7 +301,10 @@ describe('a bulk cleanup in the editor', () => {
     // A cleanup that reaches a used image changes nothing at all.
     const before = { revision: session.revision, history: session.historyInfo(), assets: structuredClone(session.state.assets) };
     const refused = await session.apply({ operations: [remove('img10'), remove('img01')] }, { label: 'Remove 2 unused images' });
-    expect(refused).toMatchObject({ ok: false, error: { message: expect.stringMatching(/^Operation 2 \(asset\.remove\): This image is used 1 time/) } });
+    expect(refused).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/^Operation 2 \(asset\.remove\): This image is used 1 time/) }
+    });
     expect({ revision: session.revision, history: session.historyInfo(), assets: session.state.assets }).toEqual(before);
   });
 });

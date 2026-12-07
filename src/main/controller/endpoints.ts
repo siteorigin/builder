@@ -15,11 +15,34 @@ import { createAgentEndpoints, staticExportEndpoints } from '../project/agent-en
 import { waitForEndpointRoute } from '../../runtime/preview-ready';
 import { loadSettings } from '../settings';
 import { loopbackPreview } from '../live/preview-proxy';
-import { createEndpoint, deleteEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from '../project/endpoints';
-import { changeEndpointVariable, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readPublicEnvValues, type EnvChange } from '../project/endpoint-env';
+import {
+  createEndpoint,
+  deleteEndpoint,
+  listEndpoints,
+  readEndpoint,
+  saveEndpoint,
+  type EndpointDelete,
+  type EndpointWrite
+} from '../project/endpoints';
+import {
+  changeEndpointVariable,
+  localEnvOverride,
+  publicEnvAlias,
+  readDeclaredEnvNames,
+  readEndpointEnvironment,
+  readPublicEnvValues,
+  type EnvChange
+} from '../project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from '../runtime/endpoint-request';
 import { endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
-import { envLinkProblem, envNameProblem, isPublicEnvName, type EndpointEnvironment, type EndpointVariableChange, type PublicEnvResult } from '@shared/endpoint-env';
+import {
+  envLinkProblem,
+  envNameProblem,
+  isPublicEnvName,
+  type EndpointEnvironment,
+  type EndpointVariableChange,
+  type PublicEnvResult
+} from '@shared/endpoint-env';
 import type { ControllerContext, Coordinators } from './context';
 
 /** The open project's API endpoints, their environment and its source secrets. */
@@ -51,9 +74,11 @@ export class EndpointCoordinator {
   /** The open project, when the Endpoints panel may use it in the opening `opening`; else why not. */
   async endpointsSession(opening: unknown, opts: { write?: boolean } = {}): Promise<{ s: ProjectSession } | { message: string }> {
     const s = this.context.session;
-    const current = () => this.context.session === s && !this.context.closing && typeof opening === 'string' && opening === this.context.workspaceKey;
+    const current = () =>
+      this.context.session === s && !this.context.closing && typeof opening === 'string' && opening === this.context.workspaceKey;
     if (!s || !current()) return { message: 'No project is open.' };
-    if (!(await loadSettings()).settings.developerMode) return { message: 'API endpoints are custom code, which needs Developer mode. Turn it on in Settings.' };
+    if (!(await loadSettings()).settings.developerMode)
+      return { message: 'API endpoints are custom code, which needs Developer mode. Turn it on in Settings.' };
     if (!current()) return { message: 'No project is open.' };
     if (opts.write && s.readOnly) return { message: s.readOnly.reason };
     return { s };
@@ -67,12 +92,16 @@ export class EndpointCoordinator {
    * it has one (#2798), the other server code the Publish dialog picks a site with a server for. The generated hook every
    * site has is not one.
    */
-  async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
+  async staticExportEndpoints(
+    opening: unknown
+  ): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
     const s = this.context.session;
-    if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey) return { ok: false, message: 'No project is open.' };
+    if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey)
+      return { ok: false, message: 'No project is open.' };
     try {
       const found = await staticExportEndpoints(s.dir);
-      if (this.context.session !== s || this.context.closing || opening !== this.context.workspaceKey) return { ok: false, message: 'No project is open.' };
+      if (this.context.session !== s || this.context.closing || opening !== this.context.workspaceKey)
+        return { ok: false, message: 'No project is open.' };
       const hook = s.ownServerHook();
       return { ok: true, ...found, ...(hook ? { hook } : {}) };
     } catch (e) {
@@ -87,13 +116,15 @@ export class EndpointCoordinator {
    */
   async publicEnv(opening: unknown): Promise<PublicEnvResult> {
     const s = this.context.session;
-    if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey) return { ok: false, message: 'No project is open.' };
+    if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey)
+      return { ok: false, message: 'No project is open.' };
     // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, built with none of them.
     if (holdingMode(s.state.site) !== null) return { ok: true, variables: [] };
     try {
       const names = (await readDeclaredEnvNames(s.dir)).filter(isPublicEnvName);
       const { missing } = await readPublicEnvValues(s.dir, names);
-      if (this.context.session !== s || this.context.closing || opening !== this.context.workspaceKey) return { ok: false, message: 'No project is open.' };
+      if (this.context.session !== s || this.context.closing || opening !== this.context.workspaceKey)
+        return { ok: false, message: 'No project is open.' };
       return { ok: true, variables: names.map((name) => ({ name, local: !missing.includes(name) })) };
     } catch (e) {
       return { ok: false, message: `The site’s public variables could not be read. ${e instanceof Error ? e.message : ''}`.trim() };
@@ -131,7 +162,8 @@ export class EndpointCoordinator {
   async createEndpoint(route: unknown, language: unknown, opening: unknown): Promise<EndpointWrite> {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
-    if (typeof route !== 'string' || (language !== 'ts' && language !== 'js')) return { ok: false, message: 'Give the endpoint an address and a language.' };
+    if (typeof route !== 'string' || (language !== 'ts' && language !== 'js'))
+      return { ok: false, message: 'Give the endpoint an address and a language.' };
     const probe = newEndpointParams(route).length ? endpointProbe(route, await listEndpoints(at.s.dir).catch(() => null)) : route;
     return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence), probe);
   }
@@ -154,7 +186,12 @@ export class EndpointCoordinator {
    * request answers 404). A preview of a private copy brings the copy up to date instead. A new endpoint's `route` is
    * waited for too, as SvelteKit adds a route to its list a moment after Vite has the file.
    */
-  private async landEndpoint<T extends EndpointWrite | EndpointDelete>(s: ProjectSession, files: string[], write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<T>, route?: string): Promise<T> {
+  private async landEndpoint<T extends EndpointWrite | EndpointDelete>(
+    s: ProjectSession,
+    files: string[],
+    write: (fence: (write: () => Promise<void>) => Promise<boolean>) => Promise<T>,
+    route?: string
+  ): Promise<T> {
     const fence = this.context.writeFence(s);
     let release: ((files: string[]) => void) | null = null;
     let r: T | null = null;
@@ -184,10 +221,21 @@ export class EndpointCoordinator {
       await this.context.stageSync.catch(() => undefined);
     } else this.context.notifyPreview(s.revision);
     const dev = this.context.dev;
-    if (!(await this.context.previewPublished(s.revision, 10_000)) || !route || !('endpoint' in r) || this.context.session !== s || this.context.dev !== dev || dev?.status.state !== 'ready') return r;
+    if (
+      !(await this.context.previewPublished(s.revision, 10_000)) ||
+      !route ||
+      !('endpoint' in r) ||
+      this.context.session !== s ||
+      this.context.dev !== dev ||
+      dev?.status.state !== 'ready'
+    )
+      return r;
     const at = dev.url;
     const preview = loopbackPreview(at);
-    if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route, r.endpoint.methods, { live: () => this.context.session === s && this.context.dev === dev && dev.url === at && !this.context.closing });
+    if (preview)
+      await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route, r.endpoint.methods, {
+        live: () => this.context.session === s && this.context.dev === dev && dev.url === at && !this.context.closing
+      });
     return r;
   }
 
@@ -209,7 +257,9 @@ export class EndpointCoordinator {
       this.endpointRequest = job;
       try {
         const answer = await sendEndpointRequest(`http://127.0.0.1:${preview.port}`, req as EndpointRequest, { signal: job.signal });
-        return this.context.session === at.s && opening === this.context.workspaceKey ? answer : { ok: false, message: 'The project was closed before the answer came.' };
+        return this.context.session === at.s && opening === this.context.workspaceKey
+          ? answer
+          : { ok: false, message: 'The project was closed before the answer came.' };
       } finally {
         if (this.endpointRequest === job) this.endpointRequest = null;
       }
@@ -251,9 +301,12 @@ export class EndpointCoordinator {
       if (copied && (await readEndpointEnvironment(s.dir)).declarations === 'own')
         return `This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether ${env}’s value is sent to browsers, so "${secret}" is not given to ${env} from here. Give ${env} its value in the Endpoints panel.`;
       const over = await localEnvOverride(s.dir, env);
-      if (over) return `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.`;
+      if (over)
+        return `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.`;
       const alias = await publicEnvAlias(s.dir, env);
-      return alias ? `${alias} is made from ${env}, and a public variable’s value is sent to browsers, so "${secret}" is not given to ${env}.` : null;
+      return alias
+        ? `${alias} is made from ${env}, and a public variable’s value is sent to browsers, so "${secret}" is not given to ${env}.`
+        : null;
     } catch (e) {
       return `The files that could set ${env} could not be read, so "${secret}" cannot share it: ${(e as Error).message}`;
     }
@@ -268,7 +321,13 @@ export class EndpointCoordinator {
       .secrets.entries(s.state.manifest.projectId)
       .catch(() => null);
     if (!entries) return environment;
-    return { ...environment, sourceSecrets: { own: entries.filter((e) => e.env === undefined).map((e) => e.name), linked: entries.flatMap((e) => (e.env === undefined ? [] : [{ name: e.name, env: e.env }])) } };
+    return {
+      ...environment,
+      sourceSecrets: {
+        own: entries.filter((e) => e.env === undefined).map((e) => e.name),
+        linked: entries.flatMap((e) => (e.env === undefined ? [] : [{ name: e.name, env: e.env }]))
+      }
+    };
   }
 
   /**
@@ -277,7 +336,10 @@ export class EndpointCoordinator {
    * is that source secret's own (#3045), never sent through the editor, and the secret is then linked to the variable,
    * so the credential is kept once, in .env, and changing it here changes what the source signs in with too.
    */
-  async changeEndpointVariable(change: unknown, opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+  async changeEndpointVariable(
+    change: unknown,
+    opening: unknown
+  ): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     const { fromSourceSecret: from, ...rest } = (change && typeof change === 'object' ? change : {}) as EndpointVariableChange;
@@ -304,18 +366,34 @@ export class EndpointCoordinator {
     }
     // Refused before anything is written: shared with a variable the preview reads from elsewhere, the secret could
     // not sign in with it, and its own value would be gone.
-    const over = typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from, true) : null;
+    const over =
+      typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from, true) : null;
     if (over) return { ok: false, message: over };
     // Added as a new variable, it never replaces the value of one already there, which the panel may not have shown yet:
     // checked as .env is written, so two added at once cannot both.
-    const r = await changeEndpointVariable(at.s.dir, { ...rest, value }, this.context.writeFence(at.s), rest.declare === true ? { ifUnset: `${rest.name} already has a value here: give it ${from}’s value with its Change value instead.` } : {});
+    const r = await changeEndpointVariable(
+      at.s.dir,
+      { ...rest, value },
+      this.context.writeFence(at.s),
+      rest.declare === true
+        ? { ifUnset: `${rest.name} already has a value here: give it ${from}’s value with its Change value instead.` }
+        : {}
+    );
     if (!r.ok) return r;
     if (r.changed) this.restartForEnvironment(at.s);
-    const partly = (why: string) => ({ ok: false as const, message: `${rest.name} has the value of "${from}" now, but "${from}" was not linked to it, so it keeps its own copy: ${why}` });
+    const partly = (why: string) => ({
+      ok: false as const,
+      message: `${rest.name} has the value of "${from}" now, but "${from}" was not linked to it, so it keeps its own copy: ${why}`
+    });
     try {
       // Linked only while it still holds the value copied and the project is still open, both checked as the link is
       // written: a value saved meanwhile is kept, and a project closed meanwhile is left as it was.
-      await secrets.set(projectId, from, { env: rest.name }, { expected: value, still: () => this.context.session === at.s && !this.context.closing });
+      await secrets.set(
+        projectId,
+        from,
+        { env: rest.name },
+        { expected: value, still: () => this.context.session === at.s && !this.context.closing }
+      );
     } catch (e) {
       return partly((e as Error).message);
     }
@@ -326,7 +404,9 @@ export class EndpointCoordinator {
    * Start the preview again so its server reads the environment as it is now: after .env was changed outside the app,
    * which the dev server does not watch. Says what the panel shows of it.
    */
-  async reloadEndpointEnvironment(opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+  async reloadEndpointEnvironment(
+    opening: unknown
+  ): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
     const at = await this.endpointsSession(opening);
     if ('message' in at) return { ok: false, message: at.message };
     this.restartForEnvironment(at.s);
@@ -359,7 +439,8 @@ export class EndpointCoordinator {
     if (!s || s !== session || this.context.closing) return null;
     const opening = this.context.workspaceKey;
     const epoch = this.peers.code.codeEpoch;
-    const current = () => this.context.session === s && !this.context.closing && this.context.workspaceKey === opening && this.peers.code.codeEpoch === epoch;
+    const current = () =>
+      this.context.session === s && !this.context.closing && this.context.workspaceKey === opening && this.peers.code.codeEpoch === epoch;
     return createAgentEndpoints({
       session: s,
       runId,
@@ -367,7 +448,8 @@ export class EndpointCoordinator {
       blocked: async (write) => {
         if (signal.aborted) return 'Canceled';
         if (!current()) return 'The project was closed.';
-        if (!(await loadSettings()).settings.developerMode) return 'API endpoints are custom code, which needs Developer mode, and it was turned off. Tell the author.';
+        if (!(await loadSettings()).settings.developerMode)
+          return 'API endpoints are custom code, which needs Developer mode, and it was turned off. Tell the author.';
         if (!current()) return 'The project was closed.';
         if (write && s.readOnly) return s.readOnly.reason;
         return null;
@@ -400,7 +482,8 @@ export class EndpointCoordinator {
       const secrets = sourceStores(s).secrets;
       // A secret linked to an endpoint variable has its value there (#3045): a new one changes the variable, so the
       // source and the endpoints keep signing in with the same credential.
-      const env = typeof value === 'string' ? (await secrets.entries(s.state.manifest.projectId)).find((e) => e.name === name)?.env : undefined;
+      const env =
+        typeof value === 'string' ? (await secrets.entries(s.state.manifest.projectId)).find((e) => e.name === name)?.env : undefined;
       if (env !== undefined && typeof value === 'string') {
         const v = value.trim();
         if (v.length < MIN_SECRET_LENGTH) return { ok: false, message: `A secret is at least ${MIN_SECRET_LENGTH} characters.` };
@@ -421,7 +504,9 @@ export class EndpointCoordinator {
    * it cannot; and the variables a secret can be linked to: those .env gives a value, while Developer mode is on and the
    * project can be changed (null otherwise). Never a value.
    */
-  async sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }> {
+  async sourceSecretLinks(
+    opening: string
+  ): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }> {
     const s = this.context.session;
     if (!s || opening !== this.context.workspaceKey || this.context.closing) return { links: [], variables: null };
     const entries = await sourceStores(s)
@@ -480,5 +565,4 @@ export class EndpointCoordinator {
     this.endpointRequest?.abort();
     for (const job of this.endpointRequestsNamed.values()) job.abort();
   }
-
 }

@@ -39,14 +39,32 @@ async function shot(state, check, themes = LIGHT, { keepPointer = false } = {}) 
     await setTheme(theme);
     if (!keepPointer) await win.mouse.move(900, 880);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path });
     written.push(path);
-    const head = await panel.locator('.panel-head').first().innerText().catch(() => '');
-    const place = await win.locator('.toolbar-page').innerText().catch(() => '');
-    console.log('wrote', path, '| head:', JSON.stringify(head.replace(/\s+/g, ' ').trim()), '| toolbar:', JSON.stringify(place.replace(/\s+/g, ' ').trim()));
+    const head = await panel
+      .locator('.panel-head')
+      .first()
+      .innerText()
+      .catch(() => '');
+    const place = await win
+      .locator('.toolbar-page')
+      .innerText()
+      .catch(() => '');
+    console.log(
+      'wrote',
+      path,
+      '| head:',
+      JSON.stringify(head.replace(/\s+/g, ' ').trim()),
+      '| toolbar:',
+      JSON.stringify(place.replace(/\s+/g, ' ').trim())
+    );
   }
   await setTheme('light');
 }
@@ -61,7 +79,11 @@ async function showCollection(name) {
   await win.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
   await pause(600);
 }
-const openRow = (title) => panel.locator('[data-post]', { hasText: title }).first().click({ position: { x: 48, y: 12 } });
+const openRow = (title) =>
+  panel
+    .locator('[data-post]', { hasText: title })
+    .first()
+    .click({ position: { x: 48, y: 12 } });
 
 try {
   // Appearance follows the system, whose scheme each capture emulates.
@@ -82,15 +104,36 @@ try {
   await panel.locator('.posts-empty').waitFor({ timeout: 15000 });
   await shot('renamed-empty', '.posts-panel .posts-empty');
   // Its composer: with nothing to open yet, the chip points to the first essay.
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await win.locator('.composer .scope-chip').waitFor({ timeout: 10000 });
   await shot('renamed-empty-ai', '.composer .scope-chip');
   await openInspector(win);
 
   await apply(
     [
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_essay01', title: 'On living with fewer, better things', publishedAt: '2026-10-18', draft: false, author: 'Rosa Finch', excerpt: 'What a decade of clients taught us about keeping less.', body: ['What a decade of clients taught us about keeping less.'] },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_essay02', title: 'The case for a north-facing kitchen', publishedAt: '2026-09-02', draft: true, author: 'Theo Montclair', excerpt: 'Even light all day, and no glare at the bench.', body: ['Even light all day, and no glare at the bench.'] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_essay01',
+        title: 'On living with fewer, better things',
+        publishedAt: '2026-10-18',
+        draft: false,
+        author: 'Rosa Finch',
+        excerpt: 'What a decade of clients taught us about keeping less.',
+        body: ['What a decade of clients taught us about keeping less.']
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_essay02',
+        title: 'The case for a north-facing kitchen',
+        publishedAt: '2026-09-02',
+        draft: true,
+        author: 'Theo Montclair',
+        excerpt: 'Even light all day, and no glare at the bench.',
+        body: ['Even light all day, and no glare at the bench.']
+      }
     ],
     'Write two essays'
   );
@@ -104,7 +147,12 @@ try {
       { type: 'entry.create', collectionId: 'advisors', entryId: 'en_adv01', title: 'Rosa Finch' },
       { type: 'entry.create', collectionId: 'advisors', entryId: 'en_adv02', title: 'Theo Montclair' },
       { type: 'collection.create', collectionId: 'properties', name: 'Properties', singularName: 'Property', kind: 'structured' },
-      ...['14 Harbour Lane', 'The Old Mill', 'Kōwhai Terrace', 'Wharf Street loft'].map((title, i) => ({ type: 'entry.create', collectionId: 'properties', entryId: `en_prop0${i}`, title }))
+      ...['14 Harbour Lane', 'The Old Mill', 'Kōwhai Terrace', 'Wharf Street loft'].map((title, i) => ({
+        type: 'entry.create',
+        collectionId: 'properties',
+        entryId: `en_prop0${i}`,
+        title
+      }))
     ],
     'Add Advisors and Properties'
   );
@@ -138,7 +186,10 @@ try {
   await shot('renamed-open', '.posts-panel [data-post][aria-selected="true"]');
 
   // A long name, with nothing open (choosing another collection lets go of the open essay).
-  await apply([{ type: 'collection.update', collectionId: 'posts', name: 'Field notes from the studio floor', singularName: 'Field note' }], 'Rename the journal');
+  await apply(
+    [{ type: 'collection.update', collectionId: 'posts', name: 'Field notes from the studio floor', singularName: 'Field note' }],
+    'Rename the journal'
+  );
   await showCollection('Advisors');
   await showCollection('Field notes');
   await shot('long-name', '.posts-panel [data-post]');
@@ -152,7 +203,8 @@ try {
 
   // The AI composer, with nothing open: its target chip for the renamed blog, then for another collection.
   await apply([{ type: 'collection.update', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }], 'Name it Journal again');
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await win.locator('.composer').waitFor({ timeout: 10000 });
   await pause(400);
   await shot('renamed-ai', '.composer .scope-chip');

@@ -39,13 +39,26 @@ function site() {
   const home: OwnerRef = { kind: 'page', id: start.site.homePageId };
   const made = run(start, [CARD]);
   const id = made.results[0].definitionId as string;
-  const plan = createSlotOps(made.state, made.state.components[id], 'Buttons', slotInsertAt(made.state, id, ref({ kind: 'component', id }, 'body'))!)!;
+  const plan = createSlotOps(
+    made.state,
+    made.state.components[id],
+    'Buttons',
+    slotInsertAt(made.state, id, ref({ kind: 'component', id }, 'body'))!
+  )!;
   let s = run(made.state, plan.operations).state;
   const section = run(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
   s = section.state;
   const sectionId = section.results[0].nodeId as string;
   const placed = run(s, [{ type: 'node.insert', owner: home, parentId: sectionId, slot: 'content', definitionId: id }]);
-  return { s: placed.state, id, home, section: sectionId, card: placed.results[0].nodeId as string, slot: plan.slot, def: (st: ProjectState): ComponentDefinition => st.components[id] };
+  return {
+    s: placed.state,
+    id,
+    home,
+    section: sectionId,
+    card: placed.results[0].nodeId as string,
+    slot: plan.slot,
+    def: (st: ProjectState): ComponentDefinition => st.components[id]
+  };
 }
 
 /** Put a paragraph in a placement's Buttons slot. */
@@ -69,7 +82,9 @@ describe('the placements a removal review lists (#663)', () => {
     const onAbout = run(s, [{ type: 'node.insert', owner: aboutPage, parentId: null, definitionId: c.id }]);
     s = onAbout.state;
     // And inside another component's design.
-    const wrap = run(s, [{ ...CARD, name: 'Offer wrap', nodes: [{ kind: 'element', id: 'root', tag: 'div', children: [] }] } as EditOperation]);
+    const wrap = run(s, [
+      { ...CARD, name: 'Offer wrap', nodes: [{ kind: 'element', id: 'root', tag: 'div', children: [] }] } as EditOperation
+    ]);
     s = wrap.state;
     const wrapId = wrap.results[0].definitionId as string;
     const inWrap = run(s, [{ type: 'node.insert', owner: { kind: 'component', id: wrapId }, parentId: 'root', definitionId: c.id }]);
@@ -90,7 +105,13 @@ describe('the placements a removal review lists (#663)', () => {
   it('lists what keeps a component from being deleted: each placement and the code that needs it', () => {
     const c = site();
     const s = structuredClone(c.s);
-    s.components.cd_ticker = { id: 'cd_ticker', name: 'Ticker', kind: 'code', owner: 'project', dependencies: [c.id] } as unknown as ComponentDefinition;
+    s.components.cd_ticker = {
+      id: 'cd_ticker',
+      name: 'Ticker',
+      kind: 'code',
+      owner: 'project',
+      dependencies: [c.id]
+    } as unknown as ComponentDefinition;
     const review = componentRemovalReview(s, c.id);
     expect(review.rows).toEqual([{ owner: c.home, nodeId: c.card, place: 'Home' }]);
     expect(review.dependents.map((d) => d.name)).toEqual(['Ticker']);
@@ -102,7 +123,9 @@ describe('removing a slot with what placements hold in it (#663)', () => {
   it('removes the content and the slot in one change, which the engine otherwise refuses', () => {
     const c = site();
     const { s, nodeId: words } = fill(c.s, c.home, c.card, 'Book your place');
-    expect(() => run(s, [removeSlotOp(c.def(s), c.slot)])).toThrow(/The "Buttons" slot has content in 1 place \(Home\)\. Move or remove it first\./);
+    expect(() => run(s, [removeSlotOp(c.def(s), c.slot)])).toThrow(
+      /The "Buttons" slot has content in 1 place \(Home\)\. Move or remove it first\./
+    );
     const plan = planSlotRemoval(s, c.id, c.slot)!;
     expect(plan.problem).toBeUndefined();
     expect(plan.rows).toEqual([{ owner: c.home, nodeId: c.card, place: 'Home' }]);
@@ -157,7 +180,9 @@ describe('removing a slot with what placements hold in it (#663)', () => {
 
   it('removes what a placement inside another design holds there, where it is', () => {
     const c = site();
-    const wrap = run(c.s, [{ ...CARD, name: 'Offer wrap', nodes: [{ kind: 'element', id: 'root', tag: 'div', children: [] }] } as EditOperation]);
+    const wrap = run(c.s, [
+      { ...CARD, name: 'Offer wrap', nodes: [{ kind: 'element', id: 'root', tag: 'div', children: [] }] } as EditOperation
+    ]);
     const wrapId = wrap.results[0].definitionId as string;
     const design: OwnerRef = { kind: 'component', id: wrapId };
     const inWrap = run(wrap.state, [{ type: 'node.insert', owner: design, parentId: 'root', definitionId: c.id }]);
@@ -174,7 +199,9 @@ describe('removing a slot with what placements hold in it (#663)', () => {
   /** Offer wrap, whose design holds a card that shows Offer wrap's own Extra slot inside a Stack in its Buttons slot. */
   function wrapped() {
     const c = site();
-    const wrap = run(c.s, [{ ...CARD, name: 'Offer wrap', nodes: [{ kind: 'element', id: 'root', tag: 'div', children: [] }] } as EditOperation]);
+    const wrap = run(c.s, [
+      { ...CARD, name: 'Offer wrap', nodes: [{ kind: 'element', id: 'root', tag: 'div', children: [] }] } as EditOperation
+    ]);
     const wrapId = wrap.results[0].definitionId as string;
     const design: OwnerRef = { kind: 'component', id: wrapId };
     const inWrap = run(wrap.state, [{ type: 'node.insert', owner: design, parentId: 'root', definitionId: c.id }]);
@@ -197,40 +224,72 @@ describe('removing a slot with what placements hold in it (#663)', () => {
     expect(empty.problem).toBeUndefined();
     expect(empty.operations![0]).toEqual({ type: 'node.remove', owner: w.design, nodeId: w.boxId });
     expect(run(placedWrap.state, empty.operations!).state.components[w.id].slots).toBeUndefined();
-    const s = run(placedWrap.state, [{ type: 'node.insert', owner: w.home, parentId: wrapOnHome, slot: w.extra, primitive: 'paragraph', text: 'Extra words' }]).state;
+    const s = run(placedWrap.state, [
+      { type: 'node.insert', owner: w.home, parentId: wrapOnHome, slot: w.extra, primitive: 'paragraph', text: 'Extra words' }
+    ]).state;
     const plan = planSlotRemoval(s, w.id, w.slot)!;
     expect(plan.operations).toBeUndefined();
-    expect(plan.problem).toMatch(/^Inside Offer wrap, the “Buttons” slot holds the place where Offer wrap shows its own “Extra” slot, which holds content on Home\. Removed, that content would no longer show\./);
+    expect(plan.problem).toMatch(
+      /^Inside Offer wrap, the “Buttons” slot holds the place where Offer wrap shows its own “Extra” slot, which holds content on Home\. Removed, that content would no longer show\./
+    );
     // Another place in the design that shows Extra keeps that content showing.
     const copy = run(s, [{ type: 'node.duplicate', owner: w.design, nodeId: w.outlet }]);
-    const second = run(copy.state, [{ type: 'node.move', owner: w.design, nodeId: copy.results[0].nodeId as string, parentId: 'root', index: 0 }]).state;
+    const second = run(copy.state, [
+      { type: 'node.move', owner: w.design, nodeId: copy.results[0].nodeId as string, parentId: 'root', index: 0 }
+    ]).state;
     expect(planSlotRemoval(second, w.id, w.slot)!.problem).toBeUndefined();
     // One that shows only while another slot is empty does not, where that other slot is filled.
     const other = createSlotOps(s, s.components[w.wrapId], 'Other', slotInsertAt(s, w.wrapId, ref(w.design, 'root'))!)!;
     let hidden = run(s, other.operations).state;
     const otherOutlet = Object.values(hidden.components[w.wrapId].tree!.nodes).find((n) => n.kind === 'slot' && n.slot === other.slot)!.id;
     const inFallback = run(hidden, [{ type: 'node.duplicate', owner: w.design, nodeId: w.outlet }]);
-    hidden = run(inFallback.state, [{ type: 'node.move', owner: w.design, nodeId: inFallback.results[0].nodeId as string, parentId: otherOutlet, index: 0 }]).state;
-    hidden = run(hidden, [{ type: 'node.insert', owner: w.home, parentId: wrapOnHome, slot: other.slot, primitive: 'paragraph', text: 'Other words' }]).state;
+    hidden = run(inFallback.state, [
+      { type: 'node.move', owner: w.design, nodeId: inFallback.results[0].nodeId as string, parentId: otherOutlet, index: 0 }
+    ]).state;
+    hidden = run(hidden, [
+      { type: 'node.insert', owner: w.home, parentId: wrapOnHome, slot: other.slot, primitive: 'paragraph', text: 'Other words' }
+    ]).state;
     expect(planSlotRemoval(hidden, w.id, w.slot)!.problem).toMatch(/shows its own “Extra” slot, which holds content on Home/);
     // Nor does one inside a list Home leaves empty, which shows nothing.
     const listed = run(s, [
-      { type: 'component.setPropSchema', definitionId: w.wrapId, prop: 'items', schema: { type: 'list', label: 'Items', itemLabel: 'Item', fields: { text: { type: 'string', label: 'Text', default: '' } }, default: [] } }
+      {
+        type: 'component.setPropSchema',
+        definitionId: w.wrapId,
+        prop: 'items',
+        schema: {
+          type: 'list',
+          label: 'Items',
+          itemLabel: 'Item',
+          fields: { text: { type: 'string', label: 'Text', default: '' } },
+          default: []
+        }
+      }
     ]).state;
     const inList = run(listed, [{ type: 'node.insert', owner: w.design, parentId: 'root', primitive: 'repeat', bind: 'items' }]);
     const repeatId = inList.results[0].nodeId as string;
     const listCopy = run(inList.state, [{ type: 'node.duplicate', owner: w.design, nodeId: w.outlet }]);
-    const unlisted = run(listCopy.state, [{ type: 'node.move', owner: w.design, nodeId: listCopy.results[0].nodeId as string, parentId: repeatId, index: 0 }]).state;
+    const unlisted = run(listCopy.state, [
+      { type: 'node.move', owner: w.design, nodeId: listCopy.results[0].nodeId as string, parentId: repeatId, index: 0 }
+    ]).state;
     expect(planSlotRemoval(unlisted, w.id, w.slot)!.problem).toMatch(/shows its own “Extra” slot, which holds content on Home/);
   });
 
   it('leaves content that code placing a design fills in a slot the removal would stop it showing', () => {
     const w = wrapped();
     const s = structuredClone(w.s);
-    s.components.cd_banner = { id: 'cd_banner', name: 'Banner', kind: 'code', owner: 'project', dependencies: [w.wrapId], source: '<OfferWrap>{#snippet slot_extra()}<p>Hi</p>{/snippet}</OfferWrap>' } as unknown as ComponentDefinition;
+    s.components.cd_banner = {
+      id: 'cd_banner',
+      name: 'Banner',
+      kind: 'code',
+      owner: 'project',
+      dependencies: [w.wrapId],
+      source: '<OfferWrap>{#snippet slot_extra()}<p>Hi</p>{/snippet}</OfferWrap>'
+    } as unknown as ComponentDefinition;
     const plan = planSlotRemoval(s, w.id, w.slot)!;
     expect(plan.operations).toBeUndefined();
-    expect(plan.problem).toMatch(/^Inside Offer wrap, the “Buttons” slot holds the place where Offer wrap shows its own “Extra” slot, which holds content where the code of Banner places Offer wrap\./);
+    expect(plan.problem).toMatch(
+      /^Inside Offer wrap, the “Buttons” slot holds the place where Offer wrap shows its own “Extra” slot, which holds content where the code of Banner places Offer wrap\./
+    );
     // Code that fills another slot is no reason to keep it.
     (s.components.cd_banner as { source: string }).source = '<OfferWrap>{#snippet slot_other()}<p>Hi</p>{/snippet}</OfferWrap>';
     expect(planSlotRemoval(s, w.id, w.slot)!.problem).toBeUndefined();
@@ -241,7 +300,9 @@ describe('removing a slot with what placements hold in it (#663)', () => {
     // Offer wrap's only placement sits in the Home card's Buttons slot, filling Extra: both go with that content.
     const placedWrap = run(w.s, [{ type: 'node.insert', owner: w.home, parentId: w.card, slot: 'buttons', definitionId: w.wrapId }]);
     const wrapOnHome = placedWrap.results[0].nodeId as string;
-    const s = run(placedWrap.state, [{ type: 'node.insert', owner: w.home, parentId: wrapOnHome, slot: w.extra, primitive: 'paragraph', text: 'Extra words' }]).state;
+    const s = run(placedWrap.state, [
+      { type: 'node.insert', owner: w.home, parentId: wrapOnHome, slot: w.extra, primitive: 'paragraph', text: 'Extra words' }
+    ]).state;
     const plan = planSlotRemoval(s, w.id, w.slot)!;
     expect(plan.problem).toBeUndefined();
     const after = run(s, plan.operations!).state;
@@ -260,24 +321,37 @@ describe('removing a slot with what placements hold in it (#663)', () => {
     s = run(s, [{ type: 'node.move', owner: { kind: 'component', id: c.id }, nodeId: extraOutlet, parentId: buttons, index: 0 }]).state;
     // Nothing fills Extra: Buttons goes with its empty look.
     expect(planSlotRemoval(s, c.id, c.slot)!.problem).toBeUndefined();
-    s = run(s, [{ type: 'node.insert', owner: c.home, parentId: c.card, slot: extra.slot, primitive: 'paragraph', text: 'Only in Extra' }]).state;
+    s = run(s, [
+      { type: 'node.insert', owner: c.home, parentId: c.card, slot: extra.slot, primitive: 'paragraph', text: 'Only in Extra' }
+    ]).state;
     const plan = planSlotRemoval(s, c.id, c.slot)!;
     expect(plan.rows).toEqual([]);
     expect(plan.operations).toBeUndefined();
-    expect(plan.problem).toMatch(/^The “Buttons” slot shows Offer card’s “Extra” slot while it is empty, and “Extra” holds content on Home\. Removed, that content would no longer show\./);
+    expect(plan.problem).toMatch(
+      /^The “Buttons” slot shows Offer card’s “Extra” slot while it is empty, and “Extra” holds content on Home\. Removed, that content would no longer show\./
+    );
   });
 
   it('leaves a slot that code placing the component fills for the author to change that code first', () => {
     const c = site();
     const s = structuredClone(c.s);
-    const ticker = { id: 'cd_ticker', name: 'Ticker', kind: 'code', owner: 'project', dependencies: [c.id], source: '<p>No slot here</p>' } as unknown as ComponentDefinition;
+    const ticker = {
+      id: 'cd_ticker',
+      name: 'Ticker',
+      kind: 'code',
+      owner: 'project',
+      dependencies: [c.id],
+      source: '<p>No slot here</p>'
+    } as unknown as ComponentDefinition;
     s.components.cd_ticker = ticker;
     // Code that places the card without filling Buttons is no reason to keep it.
     expect(planSlotRemoval(s, c.id, c.slot)!.problem).toBeUndefined();
     ticker.source = '<OfferCard>{#snippet slot_buttons()}<p>Call us</p>{/snippet}</OfferCard>';
     const plan = planSlotRemoval(s, c.id, c.slot)!;
     expect(plan.operations).toBeUndefined();
-    expect(plan.problem).toBe('The code of Ticker places Offer card and fills its “Buttons” slot. Removed, what that code puts there would no longer show. Change that code first.');
+    expect(plan.problem).toBe(
+      'The code of Ticker places Offer card and fills its “Buttons” slot. Removed, what that code puts there would no longer show. Change that code first.'
+    );
   });
 
   it('leaves content a hand edit damaged for the author to look at', () => {
@@ -313,10 +387,18 @@ describe('removing a slot with what placements hold in it (#663)', () => {
 
   it('removes a slot no placement fills on its own, and plans nothing for a slot that is not there', () => {
     const c = site();
-    expect(planSlotRemoval(c.s, c.id, c.slot)).toEqual({ rows: [], items: 0, operations: [{ type: 'component.removeSlot', definitionId: c.id, slot: c.slot }] });
+    expect(planSlotRemoval(c.s, c.id, c.slot)).toEqual({
+      rows: [],
+      items: 0,
+      operations: [{ type: 'component.removeSlot', definitionId: c.id, slot: c.slot }]
+    });
     const cleared = structuredClone(c.s);
     (cleared.pages[c.home.id].nodes[c.card] as InstanceNode).slots = { buttons: [] };
-    expect(planSlotRemoval(cleared, c.id, c.slot)).toEqual({ rows: [], items: 0, operations: [{ type: 'component.removeSlot', definitionId: c.id, slot: c.slot }] });
+    expect(planSlotRemoval(cleared, c.id, c.slot)).toEqual({
+      rows: [],
+      items: 0,
+      operations: [{ type: 'component.removeSlot', definitionId: c.id, slot: c.slot }]
+    });
     expect(planSlotRemoval(c.s, c.id, 'nope')).toBeNull();
     expect(planSlotRemoval(c.s, 'cd_missing', c.slot)).toBeNull();
   });
@@ -341,7 +423,10 @@ describe('a removal saved by the project (#663)', () => {
 
   it('is one step that one Undo puts back, content and slot', async () => {
     const c = await session();
-    const filled = await c.session.apply({ operations: [{ type: 'node.insert', owner: c.home, parentId: c.card, slot: 'buttons', primitive: 'paragraph', text: 'Book' }] }, { label: 'Fill' });
+    const filled = await c.session.apply(
+      { operations: [{ type: 'node.insert', owner: c.home, parentId: c.card, slot: 'buttons', primitive: 'paragraph', text: 'Book' }] },
+      { label: 'Fill' }
+    );
     expect(filled.ok).toBe(true);
     const before = structuredClone(c.session.state);
     const plan = planSlotRemoval(c.session.state, c.id, c.slot)!;
@@ -361,7 +446,10 @@ describe('a removal saved by the project (#663)', () => {
     writeFileSync(path, readFileSync(path, 'utf8').replace('"Prices"', '"Prices (edited)"'));
     for (const op of [removeSlotOp(c.def(c.session.state), c.slot), { type: 'component.remove', definitionId: c.id } as EditOperation]) {
       // Removing the card from Home first, so only the unread page could be in the way.
-      const r = await c.session.apply({ operations: op.type === 'component.remove' ? [{ type: 'node.remove', owner: c.home, nodeId: c.card }, op] : [op] }, { label: 'Remove' });
+      const r = await c.session.apply(
+        { operations: op.type === 'component.remove' ? [{ type: 'node.remove', owner: c.home, nodeId: c.card }, op] : [op] },
+        { label: 'Remove' }
+      );
       expect(r.error).toMatchObject({ code: 'CONFLICT' });
       expect(r.error!.message).toMatch(new RegExp(`^${file} was changed outside SiteOrigin Builder`));
     }

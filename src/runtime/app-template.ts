@@ -31,7 +31,9 @@ const same = (path: string) => path.replace(/\\/g, '/');
  */
 export function templateBesidesLanguage(html: string): string {
   return html.replace(HTML_START, (_, before: string, tag: string, attrs: string, end: string) => {
-    const others = attrs.replace(new RegExp(HTML_ATTR.source, 'g'), (attr: string, _space: string, name: string) => (/^(?:lang|dir)$/i.test(name) ? '' : attr));
+    const others = attrs.replace(new RegExp(HTML_ATTR.source, 'g'), (attr: string, _space: string, name: string) =>
+      /^(?:lang|dir)$/i.test(name) ? '' : attr
+    );
     return `${before}<${tag}${others}${end}`;
   });
 }

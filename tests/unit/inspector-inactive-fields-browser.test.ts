@@ -46,13 +46,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-inactive-fields',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -72,7 +77,16 @@ function project() {
     { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, componentId: 'media.video' }
   ]);
   const s: ProjectState = r.state;
-  s.assets.assets.v_tour = { id: 'v_tour', name: 'tour.mp4', file: 'static/assets/tour.mp4', mime: 'video/mp4', bytes: 1, hash: 'h', kind: 'video', createdAt: '2026-01-01T00:00:00Z' };
+  s.assets.assets.v_tour = {
+    id: 'v_tour',
+    name: 'tour.mp4',
+    file: 'static/assets/tour.mp4',
+    mime: 'video/mp4',
+    bytes: 1,
+    hash: 'h',
+    kind: 'video',
+    createdAt: '2026-01-01T00:00:00Z'
+  };
   return { s, home, embed: r.results[0].nodeId as string, video: r.results[1].nodeId as string };
 }
 
@@ -100,7 +114,10 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -115,7 +132,10 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
     const state = structuredClone(s);
     Object.assign((state.pages[home].nodes[nodeId] as InstanceNode).props, props);
     const selection = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
-    await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel }), [state, selection] as const);
+    await page.evaluate(
+      ([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel }),
+      [state, selection] as const
+    );
     await page.getByLabel(ready, { exact: true }).first().waitFor();
     return page.locator('#dock-panel-inspect label').allInnerTexts();
   };
@@ -136,6 +156,7 @@ describe.skipIf(!browserInstalled)('inactive Embed and Video settings (#2176)', 
       expect(shown).toContain('Video title');
       expect(shown).not.toContain('File playback');
     }
-    for (const url of [{ assetId: 'v_tour' }, { url: 'https://media.example.com/tour.mp4' }]) expect(await labels(video, { url, playback: 'loop' }, 'Video title')).toContain('File playback');
+    for (const url of [{ assetId: 'v_tour' }, { url: 'https://media.example.com/tour.mp4' }])
+      expect(await labels(video, { url, playback: 'loop' }, 'Video title')).toContain('File playback');
   });
 });

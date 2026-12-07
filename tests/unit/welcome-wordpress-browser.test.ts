@@ -91,7 +91,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -102,7 +106,14 @@ async function bundle(): Promise<string> {
           if (importer && /editor-module$/.test(id)) return '\0editor';
           return id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null;
         },
-        load: (id) => (id === '\0entry' ? ENTRY : id === '\0editor' ? 'export const editorModule = () => null; export const loadEditor = () => new Promise(() => {});' : id === '\0empty' ? '' : null)
+        load: (id) =>
+          id === '\0entry'
+            ? ENTRY
+            : id === '\0editor'
+              ? 'export const editorModule = () => null; export const loadEditor = () => new Promise(() => {});'
+              : id === '\0empty'
+                ? ''
+                : null
       }
     ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
@@ -151,9 +162,12 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
   });
 
   const entry = () => page.getByRole('button', { name: /Start from a WordPress site/ });
-  const calls = (name: string) => page.evaluate((n) => (globalThis as unknown as Dom).calls.filter((c) => Array.isArray(c) && c[0] === n), name);
-  const answer = (name: string, r: unknown) => page.evaluate(([n, a]) => (globalThis as unknown as Dom).main.answer(n as string, a), [name, r] as const);
-  const so = <T>(fn: string, ...args: unknown[]) => page.evaluate(([f, a]) => (globalThis as unknown as Dom).so[f as string](...(a as unknown[])) as T, [fn, args] as const);
+  const calls = (name: string) =>
+    page.evaluate((n) => (globalThis as unknown as Dom).calls.filter((c) => Array.isArray(c) && c[0] === n), name);
+  const answer = (name: string, r: unknown) =>
+    page.evaluate(([n, a]) => (globalThis as unknown as Dom).main.answer(n as string, a), [name, r] as const);
+  const so = <T>(fn: string, ...args: unknown[]) =>
+    page.evaluate(([f, a]) => (globalThis as unknown as Dom).so[f as string](...(a as unknown[])) as T, [fn, args] as const);
   const newProject = () => page.getByRole('dialog', { name: 'New project from WordPress' });
 
   /** Drag `names` onto Welcome and drop them on the cue. */
@@ -182,7 +196,11 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await page.keyboard.press('Escape');
     await expect.poll(() => newProject().count()).toBe(0);
     // Focus is back on the entry that opened it.
-    await expect.poll(() => entry().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)).toBe(true);
+    await expect
+      .poll(() =>
+        entry().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
+      )
+      .toBe(true);
     await page.keyboard.press('Meta+n');
     await page.getByRole('dialog', { name: 'New project', exact: true }).waitFor();
     expect(await calls('open')).toEqual([]);
@@ -211,7 +229,15 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await so('packsReady');
     await drop(['cafe-source.zip']);
     await expect.poll(() => calls('open')).toEqual([['open', '/drops/cafe-source.zip', { dropped: true }]]);
-    await answer('open', { ok: false, needsTrust: { dir: '/sites/cafe', name: 'Cafe', reason: 'unpacked', summary: { pages: 3, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 } } });
+    await answer('open', {
+      ok: false,
+      needsTrust: {
+        dir: '/sites/cafe',
+        name: 'Cafe',
+        reason: 'unpacked',
+        summary: { pages: 3, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 }
+      }
+    });
     await page.getByRole('dialog', { name: 'Trust this project?' }).waitFor();
     expect(await newProject().count()).toBe(0);
   });
@@ -220,7 +246,8 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await so('packsReady');
     await drop(['photos.zip']);
     await expect.poll(() => calls('open')).toHaveLength(1);
-    const message = 'That ZIP file is neither a SiteOrigin Builder project nor a WordPress site. Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from a WordPress export.';
+    const message =
+      'That ZIP file is neither a SiteOrigin Builder project nor a WordPress site. Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from a WordPress export.';
     await answer('open', { ok: false, message });
     await expect.poll(() => page.getByText(message).count()).toBe(1);
     expect(await newProject().count()).toBe(0);
@@ -237,9 +264,13 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await page.waitForTimeout(100);
     expect(await calls('reviewContentImport')).toEqual([]);
     await so('mountEditor');
-    await expect.poll(() => calls('reviewContentImport')).toEqual([['reviewContentImport', '/sites/riverside#2', { collectionId: null, pages: true }, { path: EXPORT.path }]]);
+    await expect
+      .poll(() => calls('reviewContentImport'))
+      .toEqual([['reviewContentImport', '/sites/riverside#2', { collectionId: null, pages: true }, { path: EXPORT.path }]]);
     await answer('reviewContentImport', { ok: true, kind: 'posts', preview: PREVIEW });
-    await expect.poll(() => so('modal')).toEqual({ kind: 'post-import', opening: '/sites/riverside#2', target: { collectionId: null, pages: true }, preview: 'review-1' });
+    await expect
+      .poll(() => so('modal'))
+      .toEqual({ kind: 'post-import', opening: '/sites/riverside#2', target: { collectionId: null, pages: true }, preview: 'review-1' });
     expect(await so('pending')).toBeNull();
     expect(await calls('cancelPostImport')).toEqual([]);
   });
@@ -278,7 +309,9 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await so('set', { modal: null });
     await expect.poll(() => calls('reviewContentImport')).toHaveLength(2);
     await answer('reviewContentImport', { ok: true, kind: 'posts', preview: { id: 'review-2', kind: 'wordpress' } });
-    await expect.poll(() => so<{ kind: string; preview: string }>('modal').then((m) => m && `${m.kind}:${m.preview}`)).toBe('post-import:review-2');
+    await expect
+      .poll(() => so<{ kind: string; preview: string }>('modal').then((m) => m && `${m.kind}:${m.preview}`))
+      .toBe('post-import:review-2');
     expect(await so('pending')).toBeNull();
 
     // A file swapped for a folder of Markdown posts since it was chosen: its review is let go of.
@@ -286,7 +319,12 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await so('openSnapshot', '/sites/riverside#3');
     await expect.poll(() => calls('reviewContentImport')).toHaveLength(3);
     await answer('reviewContentImport', { ok: true, kind: 'posts', preview: { id: 'review-3', kind: 'markdown' } });
-    await expect.poll(() => calls('cancelPostImport')).toEqual([['cancelPostImport', 'review-1'], ['cancelPostImport', 'review-3']]);
+    await expect
+      .poll(() => calls('cancelPostImport'))
+      .toEqual([
+        ['cancelPostImport', 'review-1'],
+        ['cancelPostImport', 'review-3']
+      ]);
     expect(await so('modal')).toBeNull();
     expect(await so('pending')).toBeNull();
   });
@@ -309,7 +347,11 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await so('openSnapshot', '/sites/riverside#2');
     await expect.poll(() => calls('reviewContentImport')).toHaveLength(1);
     await answer('reviewContentImport', { ok: false, message: '“riverside.xml” is not a WordPress export.' });
-    await expect.poll(() => page.getByText('its WordPress site couldn’t be read. “riverside.xml” is not a WordPress export.', { exact: false }).count()).toBe(1);
+    await expect
+      .poll(() =>
+        page.getByText('its WordPress site couldn’t be read. “riverside.xml” is not a WordPress export.', { exact: false }).count()
+      )
+      .toBe(1);
     expect(await so('pending')).toBeNull();
     expect(await so('modal')).toBeNull();
   });

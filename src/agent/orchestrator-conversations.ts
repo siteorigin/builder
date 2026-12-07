@@ -114,7 +114,8 @@ export abstract class ConversationStore {
     const open = this.conversation;
     const resident = new Map<string, Conversation>();
     const running = this.run && this.run.transcript.opening === this.opening ? this.run.transcript.conv : null;
-    for (const c of [opening === this.opening ? asked : null, ...[...this.unsaved.values()].map((u) => u.conv), running]) if (c) resident.set(c.id, c);
+    for (const c of [opening === this.opening ? asked : null, ...[...this.unsaved.values()].map((u) => u.conv), running])
+      if (c) resident.set(c.id, c);
     for (const c of resident.values()) if (!kept.some((k) => k.id === c.id) && !this.gone(c.id)) kept.push(c);
     const live = (c: Conversation) => (open?.id === c.id ? open : (resident.get(c.id) ?? c));
     const summaries = kept.map((c) => summarize(live(c))).sort(byRecentActivity);
@@ -257,7 +258,14 @@ export abstract class ConversationStore {
     const run = this.run;
     // Ended once its turn has a result, whatever the status says until the run is let go.
     if (!run || run.transcript.opening !== this.opening || run.message.result) return null;
-    return { runId: run.id, status: run.status, mode: run.mode, conversationId: run.transcript.conv.id, ...(this.saveable(run) ? { saveable: true } : {}), ...(run.capturing ? { capturing: true } : {}) };
+    return {
+      runId: run.id,
+      status: run.status,
+      mode: run.mode,
+      conversationId: run.transcript.conv.id,
+      ...(this.saveable(run) ? { saveable: true } : {}),
+      ...(run.capturing ? { capturing: true } : {})
+    };
   }
 
   /**
@@ -294,7 +302,9 @@ export abstract class ConversationStore {
         names.set(id, title);
         try {
           // Written whole: it holds whatever a request's save left unsaved.
-          if (await this.transcriptWrite({ opening: this.opening, session, dir, conv: open, deleted: this.deleted, names: this.names })?.()) {
+          if (
+            await this.transcriptWrite({ opening: this.opening, session, dir, conv: open, deleted: this.deleted, names: this.names })?.()
+          ) {
             if (held && this.unsaved.get(id) === held) this.unsaved.delete(id);
           }
         } catch (e) {
@@ -356,7 +366,8 @@ export abstract class ConversationStore {
         const there = await fs.lstat(files).catch(() => null);
         // A link in its place goes itself; a folder reached through a link further up is left where it is.
         if (there?.isSymbolicLink()) await fs.rm(files, { force: true });
-        else if (there && (await privateFolder(session.local(), id, ['sessions', 'chat', id]))) await fs.rm(files, { recursive: true, force: true });
+        else if (there && (await privateFolder(session.local(), id, ['sessions', 'chat', id])))
+          await fs.rm(files, { recursive: true, force: true });
         await fs.rm(join(dir, `${id}.json`), { force: true });
         deleted.add(id);
       });
@@ -476,6 +487,12 @@ export abstract class ConversationStore {
   protected saveable(run: ActiveRun): boolean {
     // Never a live-session guest's request: what the host saves would reach a model working for the guest, the
     // project brief among it, which the guest is never shown.
-    return run.mode === 'edit' && !run.delegation && run.status === 'awaiting-input' && !run.abort.signal.aborted && !!run.pendingQuestion?.saveable;
+    return (
+      run.mode === 'edit' &&
+      !run.delegation &&
+      run.status === 'awaiting-input' &&
+      !run.abort.signal.aborted &&
+      !!run.pendingQuestion?.saveable
+    );
   }
 }

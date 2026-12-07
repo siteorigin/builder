@@ -79,14 +79,17 @@ function host(start: ProjectState, authority: Authority = { kind: 'site' }) {
 
 const tool = (h: ToolHost, name: string, args: unknown) => executeTool(name, JSON.stringify(args), h, `call_${name}`);
 /** The definitionIds an offered update tool takes, or null when it is not offered. */
-const enumOf = (t: { parameters: unknown } | undefined) => (t ? (t.parameters as { properties: { definitionId: { enum: string[] } } }).properties.definitionId.enum : null);
+const enumOf = (t: { parameters: unknown } | undefined) =>
+  t ? (t.parameters as { properties: { definitionId: { enum: string[] } } }).properties.definitionId.enum : null;
 const names = (tools: Array<{ name: string }>) => tools.map((t) => t.name);
 
 describe('what a newer theme version adds', () => {
   it('names the header’s Action style with its stored values and the labels the author sees', () => {
     const s = beforeActionStyle();
     const adds = themeUpdateChanges(s.components[HEADER], current(HEADER));
-    expect(adds).toEqual({ properties: { ctaStyle: { label: 'Action style', type: 'enum', options: { primary: 'Filled button', secondary: 'Outlined button' } } } });
+    expect(adds).toEqual({
+      properties: { ctaStyle: { label: 'Action style', type: 'enum', options: { primary: 'Filled button', secondary: 'Outlined button' } } }
+    });
     // Nothing new is nothing to add.
     expect(themeUpdateChanges(current(HEADER), current(HEADER))).toEqual({});
   });
@@ -94,11 +97,17 @@ describe('what a newer theme version adds', () => {
   it('lists new options, item fields, parts, style controls, variants and slots', () => {
     const was = structuredClone(current(HERO));
     const next = structuredClone(was);
-    const [prop, schema] = Object.entries(next.properties).find(([, p]) => p.type === 'enum')! as [string, Extract<(typeof next.properties)[string], { type: 'enum' }>];
+    const [prop, schema] = Object.entries(next.properties).find(([, p]) => p.type === 'enum')! as [
+      string,
+      Extract<(typeof next.properties)[string], { type: 'enum' }>
+    ];
     schema.options = [...schema.options, { value: 'extra', label: 'Extra choice' }];
     next.parts = { ...next.parts, badge: { nodeId: next.parts.root.nodeId, label: 'Badge' } };
     next.slots = { ...next.slots, aside: { label: 'Aside' } };
-    next.variantAxes = { ...next.variantAxes, density: { label: 'Density', default: 'roomy', options: { roomy: { label: 'Roomy' }, tight: { label: 'Tight' } } } } as never;
+    next.variantAxes = {
+      ...next.variantAxes,
+      density: { label: 'Density', default: 'roomy', options: { roomy: { label: 'Roomy' }, tight: { label: 'Tight' } } }
+    } as never;
     // A property whose type changed is offered as new, and so is a new field of a list's items, with its choices.
     const [text] = Object.entries(next.properties).find(([, p]) => p.type === 'string')!;
     next.properties[text] = { type: 'boolean', label: 'Now a switch', default: false } as never;
@@ -108,8 +117,18 @@ describe('what a newer theme version adds', () => {
     const grid = structuredClone(current('foundation.features.grid'));
     const newer = structuredClone(grid);
     const [list, listSchema] = Object.entries(newer.properties).find(([, p]) => p.type === 'list' && !p.feed)!;
-    (listSchema as { fields: Record<string, unknown> }).fields.tone = { type: 'enum', label: 'Tone', default: 'calm', options: [{ value: 'calm', label: 'Calm' }, { value: 'loud', label: 'Loud' }] };
-    expect(themeUpdateChanges(grid, newer).fields).toEqual({ [`${list}.tone`]: { type: 'enum', label: 'Tone', options: { calm: 'Calm', loud: 'Loud' } } });
+    (listSchema as { fields: Record<string, unknown> }).fields.tone = {
+      type: 'enum',
+      label: 'Tone',
+      default: 'calm',
+      options: [
+        { value: 'calm', label: 'Calm' },
+        { value: 'loud', label: 'Loud' }
+      ]
+    };
+    expect(themeUpdateChanges(grid, newer).fields).toEqual({
+      [`${list}.tone`]: { type: 'enum', label: 'Tone', options: { calm: 'Calm', loud: 'Loud' } }
+    });
     expect(adds.options).toEqual({ [prop]: { extra: 'Extra choice' } });
     expect(adds.parts).toEqual({ badge: 'Badge' });
     expect(adds.slots).toEqual({ aside: 'Aside' });
@@ -138,13 +157,19 @@ describe('where the assistant reads it', () => {
     expect(entry?.adds.join(' ')).toContain('Outlined button');
     const { h } = host(s);
     const read = await tool(h, 'read_component', { componentId: 'shell.header' });
-    const content = read.content as unknown as { properties: Record<string, unknown>; themeUpdate?: { status: string; newVersionAdds: { properties: Record<string, unknown> } } };
+    const content = read.content as unknown as {
+      properties: Record<string, unknown>;
+      themeUpdate?: { status: string; newVersionAdds: { properties: Record<string, unknown> } };
+    };
     // The installed contract stays the installed one: its Action style comes only with the update.
     expect(content.properties.ctaStyle).toBeUndefined();
     expect(content.themeUpdate?.status).toBe('available');
     expect(content.themeUpdate?.newVersionAdds.properties.ctaStyle).toMatchObject({ options: { secondary: 'Outlined button' } });
     const inspected = await tool(h, 'inspect_element', { owner: { kind: 'shell', id: 'header' }, nodeId: headerNode(s).id });
-    expect((inspected.content as { themeUpdate?: unknown }).themeUpdate).toMatchObject({ status: 'available', newVersionAdds: { properties: { ctaStyle: { options: { secondary: 'Outlined button' } } } } });
+    expect((inspected.content as { themeUpdate?: unknown }).themeUpdate).toMatchObject({
+      status: 'available',
+      newVersionAdds: { properties: { ctaStyle: { options: { secondary: 'Outlined button' } } } }
+    });
     for (const ref of [
       { owner: { kind: 'shell', id: 'header' }, nodeId: headerNode(s).id, instancePath: [] },
       { owner: { kind: 'shell', id: 'header' }, nodeId: 'root', instancePath: [headerNode(s).id], partId: 'root' }
@@ -156,7 +181,10 @@ describe('where the assistant reads it', () => {
     const s = beforeActionStyle({ hero: true });
     const summary = projectSummary(s, 1) as unknown as { themeUpdates: { available: Array<{ definitionId: string; adds?: string[] }> } };
     // The hero's newer version changes only its description: nothing a request could ask for.
-    expect(summary.themeUpdates.available.find((a) => a.definitionId === HERO)).toEqual({ definitionId: HERO, name: s.components[HERO].name });
+    expect(summary.themeUpdates.available.find((a) => a.definitionId === HERO)).toEqual({
+      definitionId: HERO,
+      name: s.components[HERO].name
+    });
     // Every theme component a version behind, as in a project made a while ago.
     const old = structuredClone(s);
     for (const d of Object.values(old.components)) {
@@ -176,13 +204,25 @@ describe('where the assistant reads it', () => {
     expect(projectSummary(s, 1)).not.toHaveProperty('themeUpdates');
     const read = await tool(host(s).h, 'read_component', { componentId: 'shell.header' });
     expect(read.content).not.toHaveProperty('themeUpdate');
-    expect(names(toolsForRun({ state: s, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: false }).tools)).not.toContain('update_theme_component');
+    expect(
+      names(
+        toolsForRun({
+          state: s,
+          selection: null,
+          capabilities: { toolCalling: 'native', contextWindowTokens: 200000 },
+          codeEnabled: false,
+          definitionOps: false
+        }).tools
+      )
+    ).not.toContain('update_theme_component');
   });
 
   it('describes a held update with its reason and what it would add, and offers no update of it', async () => {
     const s = beforeActionStyle({ held: true });
     expect(themeUpdates(s).kept.find((k) => k.id === HEADER)?.reason).toMatch(/changed outside the theme/);
-    const summary = projectSummary(s, 1) as unknown as { themeUpdates?: { held?: Array<{ definitionId: string; reason: string; adds: string[] }> } };
+    const summary = projectSummary(s, 1) as unknown as {
+      themeUpdates?: { held?: Array<{ definitionId: string; reason: string; adds: string[] }> };
+    };
     const held = summary.themeUpdates?.held?.find((k) => k.definitionId === HEADER);
     expect(held?.reason).toMatch(/changed outside the theme/);
     expect(held?.adds.join(' ')).toContain('Outlined button');
@@ -191,11 +231,23 @@ describe('where the assistant reads it', () => {
     expect(note?.status).toBe('held');
     expect(note?.heldBecause).toMatch(/changed outside the theme/);
     expect(note?.note).toMatch(/tell the user/);
-    const run = toolsForRun({ state: s, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: false });
+    const run = toolsForRun({
+      state: s,
+      selection: null,
+      capabilities: { toolCalling: 'native', contextWindowTokens: 200000 },
+      codeEnabled: false,
+      definitionOps: false
+    });
     expect(names(run.tools)).not.toContain('update_theme_component');
     // Beside an update that can be taken, the held one is still never offered.
     const both = beforeActionStyle({ held: true, hero: true });
-    const t = toolsForRun({ state: both, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: false }).tools.find((x) => x.name === 'update_theme_component');
+    const t = toolsForRun({
+      state: both,
+      selection: null,
+      capabilities: { toolCalling: 'native', contextWindowTokens: 200000 },
+      codeEnabled: false,
+      definitionOps: false
+    }).tools.find((x) => x.name === 'update_theme_component');
     expect(enumOf(t)).toEqual([HERO]);
   });
 
@@ -204,13 +256,23 @@ describe('where the assistant reads it', () => {
     const home = s.site.homePageId;
     const hero = s.pages[home].rootIds.find((id) => (s.pages[home].nodes[id] as InstanceNode).definitionId === HERO)!;
     // The hero moved into a container of its own: selecting the container says the hero inside it has an update.
-    const ins = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, primitive: 'container' } as EditOperation]);
+    const ins = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, primitive: 'container' } as EditOperation
+    ]);
     const box = (ins.results[0] as { nodeId: string }).nodeId;
-    const moved = applyOperations(ins.state, [{ type: 'node.move', owner: { kind: 'page', id: home }, nodeId: hero, parentId: box, index: 0 }]).state;
-    const sel = describeSelection(moved, { owner: { kind: 'page', id: home }, nodeId: box, instancePath: [] } as ElementRef) as { themeUpdatesInside?: { available?: Array<{ definitionId: string }> } };
+    const moved = applyOperations(ins.state, [
+      { type: 'node.move', owner: { kind: 'page', id: home }, nodeId: hero, parentId: box, index: 0 }
+    ]).state;
+    const sel = describeSelection(moved, { owner: { kind: 'page', id: home }, nodeId: box, instancePath: [] } as ElementRef) as {
+      themeUpdatesInside?: { available?: Array<{ definitionId: string }> };
+    };
     expect(sel.themeUpdatesInside?.available?.map((a) => a.definitionId)).toEqual([HERO]);
     // The header's own note is told apart, never twice.
-    const header = describeSelection(moved, { owner: { kind: 'shell', id: 'header' }, nodeId: headerNode(moved).id, instancePath: [] } as ElementRef);
+    const header = describeSelection(moved, {
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: headerNode(moved).id,
+      instancePath: []
+    } as ElementRef);
     expect(header).not.toHaveProperty('themeUpdatesInside');
   });
 });
@@ -235,16 +297,37 @@ describe('update_theme_component', () => {
     const { h, applied } = host(s);
     const out = await tool(h, 'update_theme_component', { definitionId: HEADER });
     expect(out.ok).toBe(false);
-    expect(out.content).toMatchObject({ ok: false, error: { code: 'UPDATE_HELD', recoverable: false, message: expect.stringMatching(/changed outside the theme.*tell the user/s), details: { newVersionAdds: { properties: { ctaStyle: expect.anything() } } } } });
+    expect(out.content).toMatchObject({
+      ok: false,
+      error: {
+        code: 'UPDATE_HELD',
+        recoverable: false,
+        message: expect.stringMatching(/changed outside the theme.*tell the user/s),
+        details: { newVersionAdds: { properties: { ctaStyle: expect.anything() } } }
+      }
+    });
     expect(applied).toEqual([]);
   });
 
   it('refuses a component with no newer version, and a raw or bulk theme.refresh', async () => {
     const s = createStarterState('business', 'Test', false);
     const { h, applied } = host(s);
-    expect((await tool(h, 'update_theme_component', { definitionId: HEADER })).content).toMatchObject({ error: { message: expect.stringMatching(/no newer theme version/) } });
-    const edit = { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerNode(s).id, prop: 'ctaLabel', value: 'Call us' };
-    for (const ops of [[{ type: 'theme.refresh' }], [{ type: 'theme.refresh', definitionIds: [HEADER] }], [{ type: 'theme.refresh', definitionIds: [HEADER, HERO] }], [edit, { type: 'theme.refresh', definitionIds: [HEADER] }]]) {
+    expect((await tool(h, 'update_theme_component', { definitionId: HEADER })).content).toMatchObject({
+      error: { message: expect.stringMatching(/no newer theme version/) }
+    });
+    const edit = {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: headerNode(s).id,
+      prop: 'ctaLabel',
+      value: 'Call us'
+    };
+    for (const ops of [
+      [{ type: 'theme.refresh' }],
+      [{ type: 'theme.refresh', definitionIds: [HEADER] }],
+      [{ type: 'theme.refresh', definitionIds: [HEADER, HERO] }],
+      [edit, { type: 'theme.refresh', definitionIds: [HEADER] }]
+    ]) {
       const raw = await tool(h, 'apply_operations', { expectedRevision: 1, operations: ops });
       expect(raw.content).toMatchObject({ error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/update_theme_component/) } });
     }
@@ -256,7 +339,11 @@ describe('update_theme_component', () => {
     const big = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
     const small = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
     const offered = (capabilities: typeof big | typeof small, extra: Partial<Parameters<typeof toolsForRun>[0]> = {}) =>
-      enumOf(toolsForRun({ state: s, selection: null, capabilities, codeEnabled: false, definitionOps: false, ...extra }).tools.find((x) => x.name === 'update_theme_component'))?.sort() ?? null;
+      enumOf(
+        toolsForRun({ state: s, selection: null, capabilities, codeEnabled: false, definitionOps: false, ...extra }).tools.find(
+          (x) => x.name === 'update_theme_component'
+        )
+      )?.sort() ?? null;
     const header = { owner: { kind: 'shell' as const, id: 'header' }, nodeId: headerNode(s).id };
     // A whole-site run can change any placement; a small one's page tool changes a page's top-level sections, not the header.
     expect(offered(big)).toEqual([HEADER, HERO].sort());
@@ -285,10 +372,21 @@ describe('update_theme_component', () => {
     const home = s.site.homePageId;
     const heroNode = s.pages[home].rootIds.find((id) => (s.pages[home].nodes[id] as InstanceNode).definitionId === HERO)!;
     const selection = { owner: { kind: 'page' as const, id: home }, nodeId: heroNode, ...(partId ? { partId } : {}) };
-    return enumOf(toolsForRun({ state: s, selection, capabilities: { toolCalling: 'native', contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: false }).tools.find((x) => x.name === 'update_theme_component')) ?? null;
+    return (
+      enumOf(
+        toolsForRun({
+          state: s,
+          selection,
+          capabilities: { toolCalling: 'native', contextWindowTokens: 200000 },
+          codeEnabled: false,
+          definitionOps: false
+        }).tools.find((x) => x.name === 'update_theme_component')
+      ) ?? null
+    );
   };
   /** A part of the hero that is not its root. */
-  const innerPart = (s: ProjectState) => Object.entries(s.components[HERO].parts).find(([, p]) => p.nodeId !== s.components[HERO].parts.root.nodeId)![0];
+  const innerPart = (s: ProjectState) =>
+    Object.entries(s.components[HERO].parts).find(([, p]) => p.nodeId !== s.components[HERO].parts.root.nodeId)![0];
 
   it('never updates the hero from a part of it, which a managed design draws inside the placement', () => {
     const s = beforeActionStyle();
@@ -302,7 +400,7 @@ describe('update_theme_component', () => {
   });
 
   // Release gap: wholeSelection (src/agent/theme-update.ts) takes every part of a code component for the whole placement, which selectedPart (src/agent/scope.ts) does not.
-  it.fails("never updates the release hero from a part of it other than its root", () => {
+  it.fails('never updates the release hero from a part of it other than its root', () => {
     const s = beforeActionStyle({ hero: true });
     expect(offeredForHero(s, innerPart(s))).toBeNull();
   });
@@ -311,11 +409,24 @@ describe('update_theme_component', () => {
     const s = beforeActionStyle({ hero: true });
     const home = s.site.homePageId;
     const heroNode = s.pages[home].rootIds.find((id) => (s.pages[home].nodes[id] as InstanceNode).definitionId === HERO)!;
-    const ins = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, primitive: 'container' } as EditOperation]);
+    const ins = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, primitive: 'container' } as EditOperation
+    ]);
     const box = (ins.results[0] as { nodeId: string }).nodeId;
-    const nested = applyOperations(ins.state, [{ type: 'node.move', owner: { kind: 'page', id: home }, nodeId: heroNode, parentId: box, index: 0 }]).state;
+    const nested = applyOperations(ins.state, [
+      { type: 'node.move', owner: { kind: 'page', id: home }, nodeId: heroNode, parentId: box, index: 0 }
+    ]).state;
     const offered = (capabilities: { toolCalling: 'native' | 'constrained-json'; contextWindowTokens: number }, page?: { route: string }) =>
-      enumOf(toolsForRun({ state: nested, selection: null, capabilities, codeEnabled: false, definitionOps: false, ...(page ? { page } : {}) }).tools.find((x) => x.name === 'update_theme_component')) ?? null;
+      enumOf(
+        toolsForRun({
+          state: nested,
+          selection: null,
+          capabilities,
+          codeEnabled: false,
+          definitionOps: false,
+          ...(page ? { page } : {})
+        }).tools.find((x) => x.name === 'update_theme_component')
+      ) ?? null;
     const big = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
     const small = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
     // The page tool changes top-level sections alone; the operations of a larger run reach the hero inside the container.
@@ -324,7 +435,14 @@ describe('update_theme_component', () => {
     expect(offered(big)).toContain(HERO);
     expect(offered(small)).toBeNull();
     // Widened from the nested hero, a small run keeps only its style tool for it: no tool of its sets what an update adds.
-    const widened = toolsForRun({ state: nested, selection: null, widened: { owner: { kind: 'page', id: home }, nodeId: heroNode }, capabilities: small, codeEnabled: false, definitionOps: false });
+    const widened = toolsForRun({
+      state: nested,
+      selection: null,
+      widened: { owner: { kind: 'page', id: home }, nodeId: heroNode },
+      capabilities: small,
+      codeEnabled: false,
+      definitionOps: false
+    });
     expect(enumOf(widened.tools.find((x) => x.name === 'update_theme_component'))).toBeNull();
   });
 
@@ -332,7 +450,16 @@ describe('update_theme_component', () => {
     const s = beforeActionStyle();
     const selection = { owner: { kind: 'shell' as const, id: 'header' }, nodeId: headerNode(s).id };
     const offered = (selectionPart?: boolean) =>
-      enumOf(toolsForRun({ state: s, selection, capabilities: { toolCalling: 'native', contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: false, ...(selectionPart === undefined ? {} : { selectionPart }) }).tools.find((x) => x.name === 'update_theme_component')) ?? null;
+      enumOf(
+        toolsForRun({
+          state: s,
+          selection,
+          capabilities: { toolCalling: 'native', contextWindowTokens: 200000 },
+          codeEnabled: false,
+          definitionOps: false,
+          ...(selectionPart === undefined ? {} : { selectionPart })
+        }).tools.find((x) => x.name === 'update_theme_component')
+      ) ?? null;
     expect(offered()).toEqual([HEADER]);
     expect(offered(false)).toEqual([HEADER]);
     expect(offered(true)).toBeNull();
@@ -343,7 +470,9 @@ describe('update_theme_component', () => {
     const selection = { owner: { kind: 'shell' as const, id: 'header' }, nodeId: headerNode(s).id };
     const small = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
     const props = (state: ProjectState) => {
-      const t = toolsForRun({ state, selection, capabilities: small, codeEnabled: false, definitionOps: false }).tools.find((x) => x.name === 'update_selected_props')!;
+      const t = toolsForRun({ state, selection, capabilities: small, codeEnabled: false, definitionOps: false }).tools.find(
+        (x) => x.name === 'update_selected_props'
+      )!;
       return JSON.stringify(t.parameters);
     };
     expect(props(s)).not.toContain('ctaStyle');
@@ -365,7 +494,9 @@ describe('scope of an update', () => {
     expect(checkAuthority(s, refresh(HEADER), sel, { themeRefresh: HERO })).toMatch(/more than the header/);
     expect(checkAuthority(s, [{ type: 'theme.refresh' }], sel, { themeRefresh: HEADER })).toMatch(/more than the header/);
     // Two at once is never one update the tool asked for, even with one of them granted.
-    expect(checkAuthority(s, [{ type: 'theme.refresh', definitionIds: [HEADER, HERO] }], sel, { themeRefresh: HEADER })).toMatch(/more than the header/);
+    expect(checkAuthority(s, [{ type: 'theme.refresh', definitionIds: [HEADER, HERO] }], sel, { themeRefresh: HEADER })).toMatch(
+      /more than the header/
+    );
     expect(checkAuthority(s, refresh(HERO), sel, { themeRefresh: HERO })).toMatch(/outside the header/);
     // A part of a placement never reaches its component's design.
     const part: Authority = { ...sel, part: { regionNodeId: 'root', partId: 'root' } };
@@ -381,7 +512,9 @@ describe('scope of an update', () => {
     expect(checkAuthority(s, refresh(HEADER), page, { themeRefresh: HEADER })).toMatch(/approve a wider change/);
     expect(checkAuthority(s, refresh(HERO), page)).toMatch(/more than the Home page/);
     const other = s.site.pageOrder.find((id) => id !== home)!;
-    const copy = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: other }, parentId: null, index: 0, componentId: 'hero.split' } as EditOperation]).state;
+    const copy = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: other }, parentId: null, index: 0, componentId: 'hero.split' } as EditOperation
+    ]).state;
     expect(checkAuthority(copy, refresh(HERO), page, { themeRefresh: HERO })).toMatch(/approve a wider change/);
     // A component placed nowhere is no page's to update.
     const heroNode = s.pages[home].rootIds.find((id) => (s.pages[home].nodes[id] as InstanceNode).definitionId === HERO)!;
@@ -395,10 +528,14 @@ describe('the turn report', () => {
     const s = beforeActionStyle({ hero: true });
     const ops: EditOperation[] = [{ type: 'theme.refresh', definitionIds: [HEADER] }];
     const { state, results } = applyOperations(s, ops);
-    expect(describeOps(ops, s, state, results).map((c) => c.label)).toEqual(["Updated the “Header” component to the theme's newer version"]);
+    expect(describeOps(ops, s, state, results).map((c) => c.label)).toEqual([
+      "Updated the “Header” component to the theme's newer version"
+    ]);
     const both: EditOperation[] = [{ type: 'theme.refresh', definitionIds: [HEADER, HERO] }];
     const two = applyOperations(s, both);
-    expect(describeOps(both, s, two.state, two.results).map((c) => c.label)).toEqual([`Updated the “Header” and “${s.components[HERO].name}” components to the theme's newer version`]);
+    expect(describeOps(both, s, two.state, two.results).map((c) => c.label)).toEqual([
+      `Updated the “Header” and “${s.components[HERO].name}” components to the theme's newer version`
+    ]);
   });
 });
 
@@ -415,7 +552,15 @@ class FakeAdapter implements AgentModelAdapter {
     private caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}
   ) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000, ...this.caps } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000,
+      ...this.caps
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -428,8 +573,16 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 const lastResult = (req: CanonicalModelRequest) => {
   const r = [...req.items].reverse().find((i) => i.kind === 'tool_result') as { content: string; isError?: boolean } | undefined;
   return r ? { ...r, parsed: JSON.parse(r.content) as Record<string, unknown> } : undefined;
@@ -453,7 +606,13 @@ async function setup(start: ProjectState, turns: Turn[], caps: Partial<ReturnTyp
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: (b) => (busy = b)
   });
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
     const r = await orch.send(text, { ...ctx, ...extra });
     expect(r.ok).toBe(true);
@@ -481,7 +640,20 @@ describe('asking for an outlined header button on a header that predates it', ()
         const r = lastResult(req)!;
         expect(r.isError).toBeFalsy();
         expect((r.parsed.component as { properties: Record<string, unknown> }).properties.ctaStyle).toBeTruthy();
-        return [call('a1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerNode(session.state).id, prop: 'ctaStyle', value: 'secondary' }] })];
+        return [
+          call('a1', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [
+              {
+                type: 'instance.setProp',
+                owner: { kind: 'shell', id: 'header' },
+                nodeId: headerNode(session.state).id,
+                prop: 'ctaStyle',
+                value: 'secondary'
+              }
+            ]
+          })
+        ];
       },
       (req) => {
         expect(lastResult(req)?.isError).toBeFalsy();
@@ -489,19 +661,35 @@ describe('asking for an outlined header button on a header that predates it', ()
       }
     ]);
     session = s.session;
-    const before = { header: structuredClone(session.state.components[HEADER]), lock: structuredClone(session.state.themeLock.components[HEADER]), props: structuredClone(headerNode(session.state).props) };
+    const before = {
+      header: structuredClone(session.state.components[HEADER]),
+      lock: structuredClone(session.state.themeLock.components[HEADER]),
+      props: structuredClone(headerNode(session.state).props)
+    };
     const { runId, result } = await s.run("Make the header's Book a call button outlined");
     expect(seen[0]).toContain('"themeUpdates"');
     expect(seen[0]).toContain('Outlined button');
     expect(result?.status).toBe('completed');
     // The header is the theme's current one, its button outlined, its label and link kept, and nothing else updated.
     expect(definitionHash(session.state.components[HEADER])).toBe(definitionHash(current(HEADER)));
-    expect(headerNode(session.state).props).toMatchObject({ ctaStyle: 'secondary', ctaLabel: 'Book a call', ctaLink: before.props.ctaLink, links: before.props.links });
+    expect(headerNode(session.state).props).toMatchObject({
+      ctaStyle: 'secondary',
+      ctaLabel: 'Book a call',
+      ctaLink: before.props.ctaLink,
+      links: before.props.links
+    });
     expect(themeUpdates(session.state).available.map((u) => u.id)).toContain(HERO);
-    expect(session.state.themeLock.components[HEADER]).toEqual({ componentId: 'shell.header', version: getTheme('foundation').version, hash: definitionHash(current(HEADER)) });
+    expect(session.state.themeLock.components[HEADER]).toEqual({
+      componentId: 'shell.header',
+      version: getTheme('foundation').version,
+      hash: definitionHash(current(HEADER))
+    });
     const labels = result!.changes.map((c) => c.label);
     expect(labels).toContain("Updated the “Header” component to the theme's newer version");
-    expect(labels.some((l) => /action style/i.test(l)), labels.join(" | ")).toBe(true);
+    expect(
+      labels.some((l) => /action style/i.test(l)),
+      labels.join(' | ')
+    ).toBe(true);
     // One undo takes back the edit and the update alike.
     expect((await session.undoGroup(runId)).ok).toBe(true);
     expect(session.state.components[HEADER]).toEqual(before.header);
@@ -549,7 +737,9 @@ describe('asking for an outlined header button on a header that predates it', ()
       },
       (req) => {
         note = lastResult(req)?.parsed.themeUpdate as typeof note;
-        return finish("The theme's newer header has an Outlined button style, but this project's header was changed outside the theme, so it cannot be updated here.");
+        return finish(
+          "The theme's newer header has an Outlined button style, but this project's header was changed outside the theme, so it cannot be updated here."
+        );
       }
     ]);
     session = s.session;
@@ -597,7 +787,9 @@ describe('a notice for every page on a header that predates it', () => {
     const { adapter, run } = await setup(beforeNotice(true), [() => finish('Done.')]);
     await run('Tell visitors on every page that the studio is closed on Friday');
     const system = adapter.requests[0].system;
-    expect(system).toContain("This project's header has no notice field. The theme's newer header has one, but this project cannot take it: Its stored definition was changed outside the theme.");
+    expect(system).toContain(
+      "This project's header has no notice field. The theme's newer header has one, but this project cannot take it: Its stored definition was changed outside the theme."
+    );
     expect(system).not.toContain('update_theme_component (definitionId');
   });
 });

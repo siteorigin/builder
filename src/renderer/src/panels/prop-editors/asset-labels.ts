@@ -7,7 +7,12 @@ import { perfTimed } from '../../lib/perf';
  *  which is then `carried` (flagged until it is checked), and whether it is decorative. A description that came with
  *  the old picture (its suggestion, or a sample photo's) describes that picture alone and is not kept, as asset.replace
  *  does (#2288). */
-export function chosen(state: ProjectState, from: ImageValue, assetId: string, suggestion?: string): { value: ImageValue; carried: boolean } {
+export function chosen(
+  state: ProjectState,
+  from: ImageValue,
+  assetId: string,
+  suggestion?: string
+): { value: ImageValue; carried: boolean } {
   const cur = from ?? { assetId: null, alt: '' };
   // A description kept with no image (after Remove) was still written for another picture.
   const kept = cur.alt && !suppliedDescription(state, cur.assetId, cur.alt) ? cur.alt : '';

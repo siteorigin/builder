@@ -25,7 +25,8 @@ const ORIGIN = 'http://dialogs.test';
 const SESSION = 'so-test';
 const NONE = { type: 'none' as const, target: '' };
 /** `$app/navigation` for these pages: what runs before leaving the page is kept, for a test to call. */
-const NAVIGATION = 'export const beforeNavigate = (fn) => (window.leaving ??= []).push(fn); export const afterNavigate = () => {}; export const onNavigate = () => {};';
+const NAVIGATION =
+  'export const beforeNavigate = (fn) => (window.leaving ??= []).push(fn); export const afterNavigate = () => {}; export const onNavigate = () => {};';
 
 /**
  * A project whose Home places, twice, a design with a Book button that opens a booking dialog (its heading, which each
@@ -65,7 +66,10 @@ function project(notice = false): ProjectState {
         description: '',
         properties: { title: P.str('Title', 'Book a consultation') },
         parts: {},
-        state: { booking: { type: 'boolean', label: 'Booking form', initial: false }, menu: { type: 'boolean', label: 'Menu', initial: false } },
+        state: {
+          booking: { type: 'boolean', label: 'Booking form', initial: false },
+          menu: { type: 'boolean', label: 'Menu', initial: false }
+        },
         build: (b) =>
           b.el('root', 'section', {}, [
             b.link('book', NONE, 'Book a consultation', 'primary', { stateAction: { state: 'booking', op: 'toggle' } }),
@@ -187,13 +191,17 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
 
   /** Switches the preview between Edit and Preview, as the editor does. */
   async function mode({ page, site }: Opened, to: 'edit' | 'preview') {
-    await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`);
+    await page.evaluate(
+      `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`
+    );
     await site.waitForFunction(`document.documentElement.getAttribute('data-so-bridge') === ${JSON.stringify(to)}`);
   }
 
   /** Sends the preview a message from the stand-in editor. */
   const post = ({ page }: Opened, type: string, payload: unknown) =>
-    page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type, payload })}, '*')`);
+    page.evaluate(
+      `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type, payload })}, '*')`
+    );
 
   /**
    * Each dialog and drawer in page order: whether it is open as a modal, whether it shows, and its accessible name's
@@ -213,7 +221,9 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
       };
     })()`) as Promise<{ modal: boolean[]; shown: boolean[]; focus: string; focusIn: number; scrolls: boolean }>;
   const expanded = (site: Frame, name: string) =>
-    site.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === ${JSON.stringify(name)}).map((b) => b.getAttribute('aria-expanded'))`) as Promise<string[]>;
+    site.evaluate(
+      `[...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === ${JSON.stringify(name)}).map((b) => b.getAttribute('aria-expanded'))`
+    ) as Promise<string[]>;
 
   it('ships each dialog closed in the exported page, named and controlled by its button in each placement', async () => {
     const tags = [...booking.ssr.matchAll(/<dialog\b[^>]*>/g)].map((m) => m[0]);
@@ -229,7 +239,8 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
     // Each booking dialog is named by its own placement's heading, each drawer by its own name.
     const headings = [tags[0], tags[2]].map((t) => /aria-labelledby="([^"]+)"/.exec(t)![1]);
     expect(new Set(headings).size).toBe(2);
-    for (const id of headings) expect(booking.ssr).toMatch(new RegExp(`<h2[^>]*id="${id.replace(/[.]/g, '\\.')}"[^>]*>Book a consultation</h2>`));
+    for (const id of headings)
+      expect(booking.ssr).toMatch(new RegExp(`<h2[^>]*id="${id.replace(/[.]/g, '\\.')}"[^>]*>Book a consultation</h2>`));
     for (const t of [tags[1], tags[3]]) expect(t).toContain('aria-label="Site menu"');
     // What is inside is in the page, and the close buttons inside are commands, not toggles that say they are pressed.
     expect(booking.ssr.match(/Tell us about your project\./g)).toHaveLength(2);
@@ -251,7 +262,11 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
       expect(await expanded(site, 'Book a consultation')).toEqual(['false', 'true']);
       expect(await site.getByRole('dialog', { name: 'Book a consultation' }).count()).toBe(1);
       // Each booking dialog is named by the heading inside it.
-      expect(await site.evaluate(`[...document.querySelectorAll('dialog')].filter((d, i) => i % 2 === 0).map((d) => d.contains(document.getElementById(d.getAttribute('aria-labelledby'))))`)).toEqual([true, true]);
+      expect(
+        await site.evaluate(
+          `[...document.querySelectorAll('dialog')].filter((d, i) => i % 2 === 0).map((d) => d.contains(document.getElementById(d.getAttribute('aria-labelledby'))))`
+        )
+      ).toEqual([true, true]);
       // Tab and Shift+Tab go round the dialog's own buttons; nothing behind it takes the focus, even when asked to.
       for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
         await page.keyboard.press(key);
@@ -267,7 +282,12 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
       // Escape closes it, and the focus is back on the button that opened it.
       await page.keyboard.press('Escape');
       await expect.poll(async () => (await look(site)).modal).toEqual([false, false, false, false]);
-      expect(await look(site)).toMatchObject({ shown: [false, false, false, false], focus: 'Book a consultation', focusIn: -1, scrolls: true });
+      expect(await look(site)).toMatchObject({
+        shown: [false, false, false, false],
+        focus: 'Book a consultation',
+        focusIn: -1,
+        scrolls: true
+      });
       expect(await site.evaluate(`document.activeElement === document.querySelectorAll('[aria-haspopup="dialog"]')[2]`)).toBe(true);
       await expect.poll(() => expanded(site, 'Book a consultation')).toEqual(['false', 'false']);
       // The first placement's, by pointer, closed by a click on its backdrop: the focus goes back to that button.
@@ -277,13 +297,17 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
       await expect.poll(async () => (await look(site)).modal).toEqual([false, false, false, false]);
       expect(await site.evaluate(`document.activeElement === document.querySelectorAll('[aria-haspopup="dialog"]')[0]`)).toBe(true);
       // A button a click does not focus (as in Safari) still gets the focus back: the dialog gives it back itself.
-      await site.evaluate(`document.querySelectorAll('[aria-haspopup="dialog"]')[0].addEventListener('mousedown', (e) => e.preventDefault())`);
+      await site.evaluate(
+        `document.querySelectorAll('[aria-haspopup="dialog"]')[0].addEventListener('mousedown', (e) => e.preventDefault())`
+      );
       await site.evaluate('document.activeElement.blur()');
       await book.first().click();
       await expect.poll(async () => (await look(site)).modal).toEqual([true, false, false, false]);
       await page.keyboard.press('Escape');
       await expect.poll(async () => (await look(site)).modal[0]).toBe(false);
-      await expect.poll(() => site.evaluate(`document.activeElement === document.querySelectorAll('[aria-haspopup="dialog"]')[0]`)).toBe(true);
+      await expect
+        .poll(() => site.evaluate(`document.activeElement === document.querySelectorAll('[aria-haspopup="dialog"]')[0]`))
+        .toBe(true);
       // Its own Close button, and Not now, which toggles the state, close it too.
       for (const name of ['Close', 'Not now']) {
         await book.first().click();
@@ -305,7 +329,10 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
       await site.waitForFunction('document.querySelectorAll("dialog").length === 4');
       const menu = site.getByRole('button', { name: 'Menu' }).first();
       // Where the page ends: beside the room kept for its scrollbar (scrollbar-gutter), which a classic scrollbar takes from the window.
-      const edges = () => site.evaluate(`(() => { const r = document.querySelectorAll('dialog')[1].getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.height), Math.round(document.documentElement.getBoundingClientRect().right), innerHeight]; })()`) as Promise<number[]>;
+      const edges = () =>
+        site.evaluate(
+          `(() => { const r = document.querySelectorAll('dialog')[1].getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.height), Math.round(document.documentElement.getBoundingClientRect().right), innerHeight]; })()`
+        ) as Promise<number[]>;
       await menu.click();
       await expect.poll(async () => (await look(site)).modal).toEqual([false, true, false, false]);
       let [left, right, height, width, tall] = await edges();
@@ -313,7 +340,11 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
       expect(left).toBeGreaterThan(0);
       // Printed: the page without it or its backdrop. Back on screen it is still open.
       await page.emulateMedia({ media: 'print' });
-      expect(await site.evaluate(`[...document.querySelectorAll('dialog')].map((d) => [getComputedStyle(d).display, getComputedStyle(d, '::backdrop').display])`)).toEqual([...Array(4)].map(() => ['none', 'none']));
+      expect(
+        await site.evaluate(
+          `[...document.querySelectorAll('dialog')].map((d) => [getComputedStyle(d).display, getComputedStyle(d, '::backdrop').display])`
+        )
+      ).toEqual([...Array(4)].map(() => ['none', 'none']));
       // Laid out for print, which the page's watchers see too, it is not taken for one its styles hide.
       await site.evaluate(`dispatchEvent(new Event('resize'))`);
       await page.waitForTimeout(100);
@@ -395,15 +426,22 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
       expect((await look(site)).scrolls).toBe(true);
       // Made fully transparent by its own styles, or hidden from sight, it cannot be seen either.
       await site.evaluate(`document.querySelector('dialog').style.removeProperty('display')`);
-      for (const [property, value] of [['opacity', '0'], ['visibility', 'hidden']]) {
-        await site.evaluate(`document.querySelector('dialog').style.setProperty(${JSON.stringify(property)}, ${JSON.stringify(value)}, 'important')`);
+      for (const [property, value] of [
+        ['opacity', '0'],
+        ['visibility', 'hidden']
+      ]) {
+        await site.evaluate(
+          `document.querySelector('dialog').style.setProperty(${JSON.stringify(property)}, ${JSON.stringify(value)}, 'important')`
+        );
         await book.click();
         await expect.poll(() => expanded(site, 'Book a consultation')).toEqual(['false', 'false']);
         expect((await look(site)).modal[0]).toBe(false);
         await site.evaluate(`document.querySelector('dialog').style.removeProperty(${JSON.stringify(property)})`);
       }
       // One that fades in from nothing (a theme's entrance for dialogs) stays open.
-      await site.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="fade">dialog.so-overlay:modal { transition: opacity 0.3s; } @starting-style { dialog.so-overlay:modal { opacity: 0; } }</style>')`);
+      await site.evaluate(
+        `document.head.insertAdjacentHTML('beforeend', '<style id="fade">dialog.so-overlay:modal { transition: opacity 0.3s; } @starting-style { dialog.so-overlay:modal { opacity: 0; } }</style>')`
+      );
       await book.click();
       await expect.poll(async () => (await look(site)).modal[0]).toBe(true);
       await page.waitForTimeout(400);
@@ -426,7 +464,11 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
 
   it('opens a notice whose placement is not on screen once it shows', async () => {
     // The placement hidden as the page starts (inside a tab panel not chosen, say).
-    const { page, site, problems } = await open(notice, 'clean', `document.querySelector('.so-foundation-test-notice__root').style.display = 'none'`);
+    const { page, site, problems } = await open(
+      notice,
+      'clean',
+      `document.querySelector('.so-foundation-test-notice__root').style.display = 'none'`
+    );
     try {
       await page.waitForTimeout(200);
       expect(await site.evaluate('window.modals')).toBe(0);
@@ -443,8 +485,10 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
     const opened = await open(booking, 'dev');
     const { page, site, problems } = opened;
     try {
-      const selects = () => page.evaluate(`window.sent.filter((m) => m.type === 'select').map((m) => m.payload.chain?.[0]?.node)`) as Promise<string[]>;
-      const hosts = () => site.evaluate(`[...document.querySelectorAll('[data-so-overlay]')].map((h) => h.checkVisibility())`) as Promise<boolean[]>;
+      const selects = () =>
+        page.evaluate(`window.sent.filter((m) => m.type === 'select').map((m) => m.payload.chain?.[0]?.node)`) as Promise<string[]>;
+      const hosts = () =>
+        site.evaluate(`[...document.querySelectorAll('[data-so-overlay]')].map((h) => h.checkVisibility())`) as Promise<boolean[]>;
       const toggles = site.locator('[data-so-overlay-peek]');
       // In Edit each dialog sits hidden in its place, beside the editor's button for it; nothing is a modal.
       await expect.poll(hosts).toEqual([false, false, false, false]);
@@ -472,7 +516,11 @@ describe.skipIf(!browserInstalled)('generated dialogs and drawers in a browser',
       await page.keyboard.type(' today');
       await post(opened, 'commitTextEdit', {});
       await expect
-        .poll(() => page.evaluate(`window.sent.filter((m) => m.type === 'textCommit').map((m) => [m.payload.desc.node, m.payload.desc.ctx, m.payload.text])`))
+        .poll(() =>
+          page.evaluate(
+            `window.sent.filter((m) => m.type === 'textCommit').map((m) => [m.payload.desc.node, m.payload.desc.ctx, m.payload.text])`
+          )
+        )
         .toEqual([['title', desc.ctx, 'Book a consultation today']]);
       // Rendered afresh (Preview and back, or the whole site taken down and started again, as a hot update renders a
       // changed file), the same placement's dialog shows again, and only it.

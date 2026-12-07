@@ -147,7 +147,9 @@ function named(compound: string): boolean {
     }
   }
   // A choice matches what its last compound names.
-  return groups.some((g) => splitTop(g, (c) => c === ',').every((choice) => named(splitTop(choice, (c) => /[\s>+~]/.test(c)).at(-1) ?? '')));
+  return groups.some((g) =>
+    splitTop(g, (c) => c === ',').every((choice) => named(splitTop(choice, (c) => /[\s>+~]/.test(c)).at(-1) ?? ''))
+  );
 }
 
 /** Whether a selector puts `:has()` on an element and styles something after it without naming it (`.row:has(.x) > *`). */
@@ -157,15 +159,37 @@ function unnamedAfterHas(selector: string): boolean {
 }
 
 function stylesheets(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? stylesheets(join(dir, e.name)) : e.name.endsWith('.css') ? [join(dir, e.name)] : []));
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? stylesheets(join(dir, e.name)) : e.name.endsWith('.css') ? [join(dir, e.name)] : []
+  );
 }
 
 describe('the editor’s stylesheets', () => {
   it('tell a :has() that restyles the whole window from one that costs only its own part', () => {
-    for (const whole of ['body:has(.preview-pill:not([inert] *)) .toasts', '.editor:has(.resizer.dragging) .frame-box iframe', ':root:has(.modal) > .editor', '.editor.defining:has(.x) .y', '.ready.editor:has(.x) .y', ':is(body, .editor):has(.x) .toasts', 'html:has([data-a="1, 2"]) .b', '.chat:has(> .question-card) .chat-body', '.chat-log:has(> .chat-empty) .x'])
+    for (const whole of [
+      'body:has(.preview-pill:not([inert] *)) .toasts',
+      '.editor:has(.resizer.dragging) .frame-box iframe',
+      ':root:has(.modal) > .editor',
+      '.editor.defining:has(.x) .y',
+      '.ready.editor:has(.x) .y',
+      ':is(body, .editor):has(.x) .toasts',
+      'html:has([data-a="1, 2"]) .b',
+      '.chat:has(> .question-card) .chat-body',
+      '.chat-log:has(> .chat-empty) .x'
+    ])
       expect(anchoredOnWhole(whole), whole).toBe(true);
     // On the element it styles, on a small part of the page, or with the window's elements only inside what it looks for.
-    for (const part of ['#root:has(> .fatal)', '.toolbar-group:has(.save-state:is(.ask, .wait)) .project-title .site', '.editor-panel:has(.x) .y', 'body.previewing .toasts', '.row:has(.editor) .name', 'body .row:has(.x) .y', '.chat-log:has(> .chat-empty)', '.chat.asking .chat-body', '.chat-head:has(.x) .y'])
+    for (const part of [
+      '#root:has(> .fatal)',
+      '.toolbar-group:has(.save-state:is(.ask, .wait)) .project-title .site',
+      '.editor-panel:has(.x) .y',
+      'body.previewing .toasts',
+      '.row:has(.editor) .name',
+      'body .row:has(.x) .y',
+      '.chat-log:has(> .chat-empty)',
+      '.chat.asking .chat-body',
+      '.chat-head:has(.x) .y'
+    ])
       expect(anchoredOnWhole(part), part).toBe(false);
   });
 
@@ -180,26 +204,67 @@ describe('the editor’s stylesheets', () => {
       '}'
     ].join('\n');
     const found = selectors(css);
-    expect(found).toEqual(['.a:has(.b, .c)', '[title="x, y"]', '.e', 'body', 'body:has(.pill) .toasts', 'body .row:has(.x) .y', ':where(:root[data-dark])', ':where(:root[data-dark]) .toasts']);
+    expect(found).toEqual([
+      '.a:has(.b, .c)',
+      '[title="x, y"]',
+      '.e',
+      'body',
+      'body:has(.pill) .toasts',
+      'body .row:has(.x) .y',
+      ':where(:root[data-dark])',
+      ':where(:root[data-dark]) .toasts'
+    ]);
     expect(found.filter(anchoredOnWhole)).toEqual(['body:has(.pill) .toasts']);
   });
 
   it('tell a :has() that styles what comes after it without naming it from one that names it', () => {
-    for (const unnamed of ['.seo-ov-row:has(.seo-ov-open:focus-visible) > *', '.a:has(.b) .c > *', '.a:has(.b) + *', '.a:has(.b) > :not(.c)', '.a:has(.b) > ::before', '.a:has(.b) > :hover', '.a:has(.b) > :is(.c, *)', '.a:has(.b) > *:nth-child(2)', '.a:has(.b) > :is(*, :is(.c))', '.a:has(.b) > :is(.c > *)'])
+    for (const unnamed of [
+      '.seo-ov-row:has(.seo-ov-open:focus-visible) > *',
+      '.a:has(.b) .c > *',
+      '.a:has(.b) + *',
+      '.a:has(.b) > :not(.c)',
+      '.a:has(.b) > ::before',
+      '.a:has(.b) > :hover',
+      '.a:has(.b) > :is(.c, *)',
+      '.a:has(.b) > *:nth-child(2)',
+      '.a:has(.b) > :is(*, :is(.c))',
+      '.a:has(.b) > :is(.c > *)'
+    ])
       expect(unnamedAfterHas(unnamed), unnamed).toBe(true);
-    for (const named of ['.seo-ov-row:has(.seo-ov-open:focus-visible) > :where(th, td)', '.a:has(.b) > .c', '.a:has(.b) td', '.a:has(.b) > [data-x]', '.a:has(.b) > #c', '.a:has(.b) > :where(.c, .d)', '.a:has(.b) > .c:not(.d)::before', '.a:has(> *)', '.seo-ov-row:hover > *', '.a > *:has(.b)', '.a:has(.b) > :is(:hover > .c, .d)', '.a:has(.b) > :is(.c, :where(.d, td))'])
+    for (const named of [
+      '.seo-ov-row:has(.seo-ov-open:focus-visible) > :where(th, td)',
+      '.a:has(.b) > .c',
+      '.a:has(.b) td',
+      '.a:has(.b) > [data-x]',
+      '.a:has(.b) > #c',
+      '.a:has(.b) > :where(.c, .d)',
+      '.a:has(.b) > .c:not(.d)::before',
+      '.a:has(> *)',
+      '.seo-ov-row:hover > *',
+      '.a > *:has(.b)',
+      '.a:has(.b) > :is(:hover > .c, .d)',
+      '.a:has(.b) > :is(.c, :where(.d, td))'
+    ])
       expect(unnamedAfterHas(named), named).toBe(false);
   });
 
   it('never put a :has() before something it styles without naming it', () => {
     const root = join(import.meta.dirname, '../../src/renderer');
-    const found = stylesheets(root).flatMap((file) => selectors(readFileSync(file, 'utf8')).filter(unnamedAfterHas).map((s) => `${relative(root, file)}: ${s}`));
+    const found = stylesheets(root).flatMap((file) =>
+      selectors(readFileSync(file, 'utf8'))
+        .filter(unnamedAfterHas)
+        .map((s) => `${relative(root, file)}: ${s}`)
+    );
     expect(found).toEqual([]);
   });
 
   it('never put a :has() on the window or the editor to style something inside it', () => {
     const root = join(import.meta.dirname, '../../src/renderer');
-    const found = stylesheets(root).flatMap((file) => selectors(readFileSync(file, 'utf8')).filter(anchoredOnWhole).map((s) => `${relative(root, file)}: ${s}`));
+    const found = stylesheets(root).flatMap((file) =>
+      selectors(readFileSync(file, 'utf8'))
+        .filter(anchoredOnWhole)
+        .map((s) => `${relative(root, file)}: ${s}`)
+    );
     expect(found).toEqual([]);
   });
 });

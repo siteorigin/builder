@@ -13,9 +13,22 @@ const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const png = (what: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(what)]);
 
 /** The whole sheet of an edition whose pictures are `images`, and whose pictures' text is `copies`, by file. */
-async function reviewSheetHtml({ manifest, images, copies = new Map() }: { manifest: ReviewEditionManifest; images: Map<string, Buffer>; copies?: Map<string, ReviewCopy> }): Promise<string> {
+async function reviewSheetHtml({
+  manifest,
+  images,
+  copies = new Map()
+}: {
+  manifest: ReviewEditionManifest;
+  images: Map<string, Buffer>;
+  copies?: Map<string, ReviewCopy>;
+}): Promise<string> {
   let html = '';
-  for await (const chunk of reviewSheet(manifest, async (c) => images.get(c.file)!, async (c) => (c.copy ? copies.get(c.copy.file)! : null))) html += chunk;
+  for await (const chunk of reviewSheet(
+    manifest,
+    async (c) => images.get(c.file)!,
+    async (c) => (c.copy ? copies.get(c.copy.file)! : null)
+  ))
+    html += chunk;
   return html;
 }
 
@@ -37,9 +50,31 @@ function edition(): { manifest: ReviewEditionManifest; images: Map<string, Buffe
       { label: 'Tablet', width: 768 }
     ],
     captures: [
-      { route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: sha(a), copy: { file: 'text/001-1440.json', sha256: 'c'.repeat(64) } },
-      { route: '/', width: 768, status: 'captured', file: 'images/001-768.png', height: 1400, sha256: sha(b), copy: { file: 'text/001-768.json', sha256: 'd'.repeat(64) } },
-      { route: '/a/<script>alert(1)</script>/', width: 1440, status: 'unavailable', reason: 'assets', detail: 'GET https://cdn.example/x.css 404' },
+      {
+        route: '/',
+        width: 1440,
+        status: 'captured',
+        file: 'images/001-1440.png',
+        height: 900,
+        sha256: sha(a),
+        copy: { file: 'text/001-1440.json', sha256: 'c'.repeat(64) }
+      },
+      {
+        route: '/',
+        width: 768,
+        status: 'captured',
+        file: 'images/001-768.png',
+        height: 1400,
+        sha256: sha(b),
+        copy: { file: 'text/001-768.json', sha256: 'd'.repeat(64) }
+      },
+      {
+        route: '/a/<script>alert(1)</script>/',
+        width: 1440,
+        status: 'unavailable',
+        reason: 'assets',
+        detail: 'GET https://cdn.example/x.css 404'
+      },
       { route: '/a/<script>alert(1)</script>/', width: 768, status: 'unavailable', reason: 'timeout', detail: 'The page took too long.' }
     ],
     siteDigest: 'a'.repeat(64),
@@ -77,7 +112,10 @@ function edition(): { manifest: ReviewEditionManifest; images: Map<string, Buffe
 describe('the offline review sheet', () => {
   it('puts the round and the note for reviewers near the top, as text, and the round in its title (#2138)', async () => {
     const e = edition();
-    const html = await reviewSheetHtml({ ...e, manifest: { ...e.manifest, round: 'Round 2: <script>alert(1)</script>', note: 'Check <b>pricing</b>.\nThen the menu.' } });
+    const html = await reviewSheetHtml({
+      ...e,
+      manifest: { ...e.manifest, round: 'Round 2: <script>alert(1)</script>', note: 'Check <b>pricing</b>.\nThen the menu.' }
+    });
     const round = html.indexOf('<p class="round" dir="auto">Round 2: &#60;script&#62;alert(1)&#60;/script&#62;</p>');
     const note = html.indexOf('<strong>Note for reviewers</strong><p dir="auto">Check &#60;b&#62;pricing&#60;/b&#62;.\nThen the menu.</p>');
     expect(round).toBeGreaterThan(html.indexOf('<h1>'));
@@ -94,7 +132,9 @@ describe('the offline review sheet', () => {
   it('offers a file name with the round in it, cut to fit a file system (#2138)', () => {
     const editionId = '2026-11-27T10-00-00Z-0badc0de';
     expect(reviewSheetName('Tom & Jerry', { editionId })).toBe(`tom-and-jerry-review-${editionId}.html`);
-    expect(reviewSheetName('Tom & Jerry', { editionId, round: 'Final sign-off / v2' })).toBe(`tom-and-jerry-review-final-sign-off-v2-${editionId}.html`);
+    expect(reviewSheetName('Tom & Jerry', { editionId, round: 'Final sign-off / v2' })).toBe(
+      `tom-and-jerry-review-final-sign-off-v2-${editionId}.html`
+    );
     // Nothing of it can be in a file name.
     expect(reviewSheetName('Tom & Jerry', { editionId, round: '!!! ../ ???' })).toBe(`tom-and-jerry-review-${editionId}.html`);
     const long = reviewSheetName('の'.repeat(60), { editionId, round: 'ね'.repeat(80) });
@@ -108,7 +148,9 @@ describe('the offline review sheet', () => {
     expect(html.startsWith('<!doctype html>\n<html lang="en">')).toBe(true);
     expect(html).toContain('<h1>Tom &#38; Jerry’s &#60;Books&#62;</h1>');
     expect(html).toContain('<title>Tom &#38; Jerry’s &#60;Books&#62; – review 2026-11-27T10-00-00Z-0badc0de</title>');
-    expect(html).toContain('Review edition <code>2026-11-27T10-00-00Z-0badc0de</code> · made November 27, 2026, 10:00 UTC · 2 pages, 2 pictures');
+    expect(html).toContain(
+      'Review edition <code>2026-11-27T10-00-00Z-0badc0de</code> · made November 27, 2026, 10:00 UTC · 2 pages, 2 pictures'
+    );
     expect(html).toContain(`revision 12 · content digest <code>${'b'.repeat(64)}</code>`);
     expect(html).toContain(REVIEW_SHEET_NOTE);
     expect(REVIEW_SHEET_NOTE).toMatch(/links, menus, forms .* live preview/i);
@@ -128,8 +170,12 @@ describe('the offline review sheet', () => {
     // A picture's description carries its page's title, escaped.
     expect(html).toContain('alt="Home &#34;first&#34;, Wide &#60;desk&#62;, 1440 pixels wide"');
     // Each picture's own bytes, at the size it was taken.
-    expect(html).toContain(`<img src="data:image/png;base64,${images.get('images/001-1440.png')!.toString('base64')}" width="1440" height="900"`);
-    expect(html).toContain(`<img src="data:image/png;base64,${images.get('images/001-768.png')!.toString('base64')}" width="768" height="1400"`);
+    expect(html).toContain(
+      `<img src="data:image/png;base64,${images.get('images/001-1440.png')!.toString('base64')}" width="1440" height="900"`
+    );
+    expect(html).toContain(
+      `<img src="data:image/png;base64,${images.get('images/001-768.png')!.toString('base64')}" width="768" height="1400"`
+    );
     // A picture that could not be taken is said in plain words, never with its diagnostic detail.
     expect(html).toContain('Not pictured. An image, stylesheet or other file did not load.');
     expect(html).toContain('Not pictured. The page took too long to load.');
@@ -139,8 +185,10 @@ describe('the offline review sheet', () => {
   it('shows what the edition says as text, runs no script, and loads nothing but the pictures it holds', async () => {
     const html = await reviewSheetHtml(edition());
     expect(html).not.toMatch(/<script|<img src=x|<desk>|<Books>/i);
-    expect(html).toContain("<h2>&#60;img src=x onerror=alert(1)&#62;</h2>");
-    expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`);
+    expect(html).toContain('<h2>&#60;img src=x onerror=alert(1)&#62;</h2>');
+    expect(html).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`
+    );
     // Every address in the file is one of its own pictures or a place on the sheet.
     const urls = [...html.matchAll(/\b(?:src|href)="([^"]*)"/g)].map((m) => m[1]);
     expect(urls.length).toBeGreaterThan(0);
@@ -163,7 +211,9 @@ describe('the offline review sheet', () => {
     expect(page1).not.toContain('Tablet words');
     // A page with no picture says its text was not recorded.
     const page2 = html.slice(html.indexOf('id="page-2"'));
-    expect(page2).toContain('Text of &#60;img src=x onerror=alert(1)&#62;</strong>: not recorded, as no picture of this page could be taken.');
+    expect(page2).toContain(
+      'Text of &#60;img src=x onerror=alert(1)&#62;</strong>: not recorded, as no picture of this page could be taken.'
+    );
   });
 
   it('takes the text from the next width when the first has none, and says when a page has none, it could not be read, or is cut short', async () => {
@@ -174,25 +224,55 @@ describe('the offline review sheet', () => {
     const cut = { file: 'text/cut.json', sha256: 'f'.repeat(64) };
     copies.set(empty.file, { blocks: [], complete: true });
     copies.set(cut.file, { blocks: [{ type: 'heading', level: 1, text: 'Follow the covered route' }], complete: false });
-    const sheet = (captures: ReviewEditionManifest['captures']) => reviewSheetHtml({ manifest: { ...manifest, routes: manifest.routes.slice(0, 1), captures }, images, copies });
+    const sheet = (captures: ReviewEditionManifest['captures']) =>
+      reviewSheetHtml({ manifest: { ...manifest, routes: manifest.routes.slice(0, 1), captures }, images, copies });
     // A group of the page's copy (its header, a tab's panel) is named in bold between the blocks around it.
     const grouped = { file: 'text/grouped.json', sha256: 'a'.repeat(64) };
-    copies.set(grouped.file, { blocks: [{ type: 'group', text: 'Header' }, { type: 'text', text: 'Site menu' }, { type: 'group', text: 'Tab: Pricing' }, { type: 'text', text: 'Plans' }], complete: true });
-    expect(await sheet([{ ...desk, copy: grouped }, tablet])).toContain('<p class="copy-group"><strong>Header</strong></p><p>Site menu</p><p class="copy-group"><strong>Tab: Pricing</strong></p><p>Plans</p>');
-    expect(await sheet([unavailable, tablet])).toContain('Text of Home &#34;first&#34;</strong>, as shown at Tablet · 768 px:</p><p>Tablet words</p>');
+    copies.set(grouped.file, {
+      blocks: [
+        { type: 'group', text: 'Header' },
+        { type: 'text', text: 'Site menu' },
+        { type: 'group', text: 'Tab: Pricing' },
+        { type: 'text', text: 'Plans' }
+      ],
+      complete: true
+    });
+    expect(await sheet([{ ...desk, copy: grouped }, tablet])).toContain(
+      '<p class="copy-group"><strong>Header</strong></p><p>Site menu</p><p class="copy-group"><strong>Tab: Pricing</strong></p><p>Plans</p>'
+    );
+    expect(await sheet([unavailable, tablet])).toContain(
+      'Text of Home &#34;first&#34;</strong>, as shown at Tablet · 768 px:</p><p>Tablet words</p>'
+    );
     // The first width with any text read, past one whose text could not be read, or that read none.
     expect(await sheet([{ ...desk, copy: null }, tablet])).toContain('as shown at Tablet · 768 px:</p><p>Tablet words</p>');
     expect(await sheet([{ ...desk, copy: empty }, tablet])).toContain('as shown at Tablet · 768 px:</p><p>Tablet words</p>');
-    expect(await sheet([{ ...desk, copy: empty }, { ...tablet, copy: empty }])).toContain('</strong>: no text was found in the page’s main content at Wide &#60;desk&#62; · 1440 px.</p>');
-    expect(await sheet([{ ...desk, copy: null }, { ...tablet, copy: null }])).toContain('</strong>: its text could not be read at Wide &#60;desk&#62; · 1440 px. The picture shows it.</p>');
-    expect(await sheet([{ ...desk, copy: cut }, tablet])).toContain('<h3>Follow the covered route</h3><p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p></div>');
+    expect(
+      await sheet([
+        { ...desk, copy: empty },
+        { ...tablet, copy: empty }
+      ])
+    ).toContain('</strong>: no text was found in the page’s main content at Wide &#60;desk&#62; · 1440 px.</p>');
+    expect(
+      await sheet([
+        { ...desk, copy: null },
+        { ...tablet, copy: null }
+      ])
+    ).toContain('</strong>: its text could not be read at Wide &#60;desk&#62; · 1440 px. The picture shows it.</p>');
+    expect(await sheet([{ ...desk, copy: cut }, tablet])).toContain(
+      '<h3>Follow the covered route</h3><p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p></div>'
+    );
   });
 
   it('reads each width’s text only until one has any', async () => {
     const { manifest, images, copies } = edition();
     const read: string[] = [];
     let html = '';
-    for await (const chunk of reviewSheet(manifest, async (c) => images.get(c.file)!, async (c) => (read.push(c.copy!.file), copies.get(c.copy!.file)!))) html += chunk;
+    for await (const chunk of reviewSheet(
+      manifest,
+      async (c) => images.get(c.file)!,
+      async (c) => (read.push(c.copy!.file), copies.get(c.copy!.file)!)
+    ))
+      html += chunk;
     expect(html).toContain('Follow the covered route');
     expect(read).toEqual(['text/001-1440.json']);
   });
@@ -220,7 +300,11 @@ describe('the offline review sheet', () => {
     );
     expect((await chunks.next()).value).toContain('<h1>');
     expect(read).toEqual([]);
-    await expect((async () => { for await (const _ of chunks) void _; })()).rejects.toThrow('changed');
+    await expect(
+      (async () => {
+        for await (const _ of chunks) void _;
+      })()
+    ).rejects.toThrow('changed');
     expect(read).toEqual(['images/001-1440.png', 'images/001-768.png']);
   });
 });

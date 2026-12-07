@@ -51,7 +51,7 @@ describe('the AI icon', () => {
   const tokens = readFileSync('src/renderer/src/styles/tokens.css', 'utf8');
 
   it('takes the accent on the right rail, and the column head names the AI in words alone', () => {
-    expect(layout).toMatch(/\.rail-ai svg \{ color: var\(--accent-text\); \}/);
+    expect(layout).toMatch(/\.rail-ai svg \{\s*color: var\(--accent-text\);\s*\}/);
     expect(layout).not.toContain('.ai-toggle');
     // The column's one head is the same for every view: no second sparkle beside the AI's name.
     expect(layout).not.toMatch(/\.ai-column-title svg/);

@@ -18,7 +18,18 @@
  * contact form's settings, submission keys and placeholders are never touched, nor a design's property that it hands
  * on to a form inside it.
  */
-import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, ProjectState, PropSchema, SiteDoc } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  InstanceNode,
+  LinkValue,
+  ListItem,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  PropSchema,
+  SiteDoc
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import { openingHoursText, sitePublisher } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
@@ -35,10 +46,20 @@ export type BusinessDetail = 'email' | 'telephone' | 'address' | 'openingHours';
 export const BUSINESS_DETAILS: readonly BusinessDetail[] = ['email', 'telephone', 'address', 'openingHours'];
 
 /** How each detail is named in what the editor says. */
-export const DETAIL_NAMES: Record<BusinessDetail, string> = { email: 'email address', telephone: 'telephone number', address: 'address', openingHours: 'opening hours' };
+export const DETAIL_NAMES: Record<BusinessDetail, string> = {
+  email: 'email address',
+  telephone: 'telephone number',
+  address: 'address',
+  openingHours: 'opening hours'
+};
 
 /** What the catalogue's sections show for each detail until the site has its own. */
-const SAMPLES: Record<BusinessDetail, string> = { email: SAMPLE_CONTACT.email, telephone: SAMPLE_CONTACT.phone, address: SAMPLE_CONTACT.address, openingHours: SAMPLE_CONTACT.hours };
+const SAMPLES: Record<BusinessDetail, string> = {
+  email: SAMPLE_CONTACT.email,
+  telephone: SAMPLE_CONTACT.phone,
+  address: SAMPLE_CONTACT.address,
+  openingHours: SAMPLE_CONTACT.hours
+};
 
 /** The site's details as its sections show them, and its map position (`latitude`, `longitude`) as a map stores it. */
 type Texts = Partial<Record<BusinessDetail | 'latitude' | 'longitude', string>>;
@@ -63,7 +84,9 @@ export function detailTexts(site: SiteDoc): Texts {
   if (p.email) out.email = p.email;
   if (p.telephone) out.telephone = p.telephone;
   if (p.address) out.address = p.address;
-  const hours = [p.openingHours.length ? openingHoursText(p.openingHours, siteLanguage(site)) : '', p.hoursNote ?? ''].filter(Boolean).join('; ');
+  const hours = [p.openingHours.length ? openingHoursText(p.openingHours, siteLanguage(site)) : '', p.hoursNote ?? '']
+    .filter(Boolean)
+    .join('; ');
   if (hours) out.openingHours = hours;
   if (p.geo) {
     out.latitude = coordinateText(p.geo.latitude);
@@ -109,7 +132,8 @@ function relinked(detail: BusinessDetail, link: LinkValue, value: string): LinkV
   return target ? { ...link, target } : null;
 }
 
-const isLink = (v: unknown): v is LinkValue => !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
+const isLink = (v: unknown): v is LinkValue =>
+  !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Whether `value`, a text or a link, shows `detail` as `as`. */
@@ -177,29 +201,48 @@ const keepKey = (detail: BusinessDetail, path: string) => `${KEEP}${detail}:${pa
 /** The field a kept value's name names. */
 const keptPath = (key: string) => key.slice(key.indexOf(':', KEEP.length) + 1);
 /** A list item's field, its ID written so no ID can be read as more of the path. */
-const itemPath = (prop: string, itemId: string, field: string) => `${prop}[${itemId.replace(/[%[\]]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}].${field}`;
+const itemPath = (prop: string, itemId: string, field: string) =>
+  `${prop}[${itemId.replace(/[%[\]]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}].${field}`;
 /** The property, item and field a path names. */
 function parsePath(path: string): { prop: string; itemId?: string; field?: string } {
   const item = /^([^.[]+)\[([^\]]*)\]\.(.+)$/.exec(path);
-  if (item) return { prop: item[1], itemId: item[2].replace(/%(25|5b|5d)/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))), field: item[3] };
+  if (item)
+    return {
+      prop: item[1],
+      itemId: item[2].replace(/%(25|5b|5d)/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))),
+      field: item[3]
+    };
   const dot = path.indexOf('.');
   return dot < 0 ? { prop: path } : { prop: path.slice(0, dot), field: path.slice(dot + 1) };
 }
 /** The property, and the list item and field, a kept value's name names; null for a name that is not a kept value's. */
-export const keptField = (key: string): { prop: string; itemId?: string; field?: string } | null => (key.startsWith(KEEP) ? parsePath(keptPath(key)) : null);
+export const keptField = (key: string): { prop: string; itemId?: string; field?: string } | null =>
+  key.startsWith(KEEP) ? parsePath(keptPath(key)) : null;
 /** What a property's value shows at a path (a field it leaves out, its design's), as text to compare. */
 function valueAt(value: unknown, path: string, schema: PropSchema | undefined): string {
   const { itemId, field } = parsePath(path);
   const fields = schema && (schema.type === 'list' || schema.type === 'object') ? schema.fields : {};
-  const shown = (holder: unknown, base: unknown) => (isRecord(holder) && Object.hasOwn(holder, field!) ? holder[field!] : isRecord(base) && Object.hasOwn(base, field!) ? base[field!] : fields[field!]?.default);
+  const shown = (holder: unknown, base: unknown) =>
+    isRecord(holder) && Object.hasOwn(holder, field!)
+      ? holder[field!]
+      : isRecord(base) && Object.hasOwn(base, field!)
+        ? base[field!]
+        : fields[field!]?.default;
   let v: unknown = value;
-  if (itemId !== undefined) v = Array.isArray(value) ? shown(value.find((it) => isRecord(it) && it.id === itemId), undefined) : undefined;
+  if (itemId !== undefined)
+    v = Array.isArray(value)
+      ? shown(
+          value.find((it) => isRecord(it) && it.id === itemId),
+          undefined
+        )
+      : undefined;
   else if (field !== undefined) v = shown(value, schema?.type === 'object' ? schema.default : undefined);
   return JSON.stringify(v ?? null);
 }
 
 /** The detail values a placement keeps through changes of the site's details. */
-const keptOf = (node: InstanceNode): Set<string> => new Set(Array.isArray(node.keepsText) ? node.keepsText.filter((k): k is string => typeof k === 'string' && k.startsWith(KEEP)) : []);
+const keptOf = (node: InstanceNode): Set<string> =>
+  new Set(Array.isArray(node.keepsText) ? node.keepsText.filter((k): k is string => typeof k === 'string' && k.startsWith(KEEP)) : []);
 
 /** Sets which detail values a placement keeps, leaving what it keeps through renames of the site (shared/site-name.ts). */
 function setKept(node: InstanceNode, keys: Set<string>) {
@@ -286,7 +329,8 @@ function formFed(state: ProjectState, def: ComponentDefinition, seen = new Map<s
     const inner = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
     if (!inner) continue;
     const fed = isForm(inner) ? null : formFed(state, inner, seen);
-    for (const [k, v] of Object.entries(n.props)) if (isBinding(v) && '$prop' in v && typeof v.$prop === 'string' && (fed === null || fed.has(k))) out.add(v.$prop);
+    for (const [k, v] of Object.entries(n.props))
+      if (isBinding(v) && '$prop' in v && typeof v.$prop === 'string' && (fed === null || fed.has(k))) out.add(v.$prop);
   }
   return out;
 }
@@ -297,7 +341,8 @@ const maxOf = (schema: PropSchema) => (schema.type === 'string' ? (schema.maxLen
 const kindOf = (schema: PropSchema): 'text' | 'link' => (schema.type === 'link' ? 'link' : 'text');
 
 /** A design whose settings are a form service's (an endpoint, an access key, a form name) and whose items are fields to fill in. */
-const isForm = (def: ComponentDefinition) => isFormContract(def.componentId) || isFormContract(def.provenance?.componentId) || sendsFormMessages(def);
+const isForm = (def: ComponentDefinition) =>
+  isFormContract(def.componentId) || isFormContract(def.provenance?.componentId) || sendsFormMessages(def);
 
 /** The theme's Map section or Compact map, or a design made from one. */
 const isMap = (def: ComponentDefinition) => isMapContract(def.componentId) || isMapContract(def.provenance?.componentId);
@@ -333,7 +378,8 @@ const keepsPlace = (kept: Set<string>) => MAP_KEEPS.every((k) => kept.has(k));
 const hasPlace = (t: Texts) => !!(t.address || t.latitude);
 
 /** Whether the site's place differs between `a` and `b`: its address or its map position. */
-const placeChanged = (a: Texts, b: Texts) => (a.address ?? '') !== (b.address ?? '') || (a.latitude ?? '') !== (b.latitude ?? '') || (a.longitude ?? '') !== (b.longitude ?? '');
+const placeChanged = (a: Texts, b: Texts) =>
+  (a.address ?? '') !== (b.address ?? '') || (a.latitude ?? '') !== (b.latitude ?? '') || (a.longitude ?? '') !== (b.longitude ?? '');
 
 /**
  * The site's place as maps take it: a position past the north or south edge of a web map, which no map can show,
@@ -356,10 +402,17 @@ const takes = (def: ComponentDefinition, prop: MapPlaceProp, value: string) => {
  * address on one line and its coordinates, each that the site has. One the site no longer has is left as the map
  * shows it. A design whose fields cannot take the whole place gets none of it, so it never shows half of two places.
  */
-function mapWrites(def: ComponentDefinition, owner: OwnerRef, node: InstanceNode, shown: Record<MapPlaceProp, unknown>, after: Texts): Write[] {
+function mapWrites(
+  def: ComponentDefinition,
+  owner: OwnerRef,
+  node: InstanceNode,
+  shown: Record<MapPlaceProp, unknown>,
+  after: Texts
+): Write[] {
   const out: Write[] = [];
   const address = after.address ? oneLine(after.address) : '';
-  if (address && !(typeof shown.address === 'string' && oneLine(shown.address) === address)) out.push({ owner, node, prop: 'address', value: address });
+  if (address && !(typeof shown.address === 'string' && oneLine(shown.address) === address))
+    out.push({ owner, node, prop: 'address', value: address });
   const { latitude, longitude } = after;
   if (latitude && longitude && (coordOf(shown.latitude) !== latitude || coordOf(shown.longitude) !== longitude)) {
     out.push({ owner, node, prop: 'latitude', value: latitude }, { owner, node, prop: 'longitude', value: longitude });
@@ -373,7 +426,13 @@ function mapWrites(def: ComponentDefinition, owner: OwnerRef, node: InstanceNode
  * `visit` returns the spot's new value, or undefined to leave it; the properties that change are returned with their
  * new values, each a copy, and nothing is written.
  */
-function visitNode(state: ProjectState, owner: OwnerRef, node: InstanceNode, visit: (spot: Spot) => unknown, routing: FormDestinationLookup = formDestinationLookup(state)): Write[] {
+function visitNode(
+  state: ProjectState,
+  owner: OwnerRef,
+  node: InstanceNode,
+  visit: (spot: Spot) => unknown,
+  routing: FormDestinationLookup = formDestinationLookup(state)
+): Write[] {
   const writes: Write[] = [];
   const put = (prop: string, value: unknown) => writes.push({ owner, node, prop, value });
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
@@ -387,7 +446,14 @@ function visitNode(state: ProjectState, owner: OwnerRef, node: InstanceNode, vis
     if (toForm(prop) || (map && (MAP_PLACE_PROPS as readonly string[]).includes(prop))) continue;
     const own = Object.hasOwn(node.props, prop) ? node.props[prop] : undefined;
     if (textOrLink(schema)) {
-      const next = visit({ key: prop, prop, kind: kindOf(schema), value: own === undefined ? schema.default : own, max: maxOf(schema), label: schema.label });
+      const next = visit({
+        key: prop,
+        prop,
+        kind: kindOf(schema),
+        value: own === undefined ? schema.default : own,
+        max: maxOf(schema),
+        label: schema.label
+      });
       if (next !== undefined) put(prop, next);
     } else if (schema.type === 'object') {
       // What the site build shows of each field: the placement's own, then the object's default, then the field's.
@@ -399,21 +465,42 @@ function visitNode(state: ProjectState, owner: OwnerRef, node: InstanceNode, vis
       for (const [field, f] of Object.entries(schema.fields)) {
         if (!textOrLink(f)) continue;
         const shown = Object.hasOwn(value, field) ? value[field] : Object.hasOwn(base, field) ? base[field] : f.default;
-        const next = visit({ key: `${prop}.${field}`, prop, field, kind: kindOf(f), value: shown, max: maxOf(f), label: `${schema.label} → ${f.label}` });
+        const next = visit({
+          key: `${prop}.${field}`,
+          prop,
+          field,
+          kind: kindOf(f),
+          value: shown,
+          max: maxOf(f),
+          label: `${schema.label} → ${f.label}`
+        });
         if (next !== undefined) (copy ??= clone(value))[field] = next;
       }
       if (copy) put(prop, copy);
     } else if (schema.type === 'list' && !schema.feed && !Object.hasOwn(node.listSources ?? {}, prop)) {
       // A list the placement leaves to its design is copied as an edit of one of its items copies it: the items keep
       // the IDs the design gives them (see placedItemIndex), and so do their single-item styles.
-      const items: ListItem[] | null = Array.isArray(own) ? (own as ListItem[]) : own === undefined && Array.isArray(schema.default) ? (schema.default as ListItem[]) : null;
+      const items: ListItem[] | null = Array.isArray(own)
+        ? (own as ListItem[])
+        : own === undefined && Array.isArray(schema.default)
+          ? (schema.default as ListItem[])
+          : null;
       if (!items) continue;
       let copy: ListItem[] | null = null;
       items.forEach((item, i) => {
         if (!isRecord(item)) return;
         for (const [field, f] of Object.entries(schema.fields)) {
           if (!textOrLink(f)) continue;
-          const next = visit({ key: itemPath(prop, item.id, field), prop, itemId: item.id, field, kind: kindOf(f), value: Object.hasOwn(item, field) ? item[field] : f.default, max: maxOf(f), label: `${schema.label} → ${f.label}` });
+          const next = visit({
+            key: itemPath(prop, item.id, field),
+            prop,
+            itemId: item.id,
+            field,
+            kind: kindOf(f),
+            value: Object.hasOwn(item, field) ? item[field] : f.default,
+            max: maxOf(f),
+            label: `${schema.label} → ${f.label}`
+          });
           if (next === undefined) continue;
           copy ??= clone(items);
           copy[i][field] = next;
@@ -434,10 +521,14 @@ function trees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree; la
 }
 
 /** The nodes of the trees that show content (only `only`'s, when it is given), with where they are. */
-function* nodesOf(state: ProjectState, only?: { owner: OwnerRef; node: GraphNode }): Generator<{ owner: OwnerRef; where: string; node: InstanceNode }> {
+function* nodesOf(
+  state: ProjectState,
+  only?: { owner: OwnerRef; node: GraphNode }
+): Generator<{ owner: OwnerRef; where: string; node: InstanceNode }> {
   for (const { owner, tree, label } of trees(state)) {
     if (only && (only.owner.kind !== owner.kind || only.owner.id !== owner.id)) continue;
-    for (const node of Object.values(tree.nodes)) if (node?.kind === 'instance' && (!only || node === only.node)) yield { owner, where: label, node };
+    for (const node of Object.values(tree.nodes))
+      if (node?.kind === 'instance' && (!only || node === only.node)) yield { owner, where: label, node };
   }
 }
 
@@ -461,7 +552,12 @@ function nextValue(s: DetailSwap, spot: Spot): unknown {
  * The writes that carry `swaps` into every node (or `only`), or why they cannot be made: a text that would grow past
  * what its field holds. Nothing is changed.
  */
-function planSwaps(state: ProjectState, swaps: readonly DetailSwap[], only?: { owner: OwnerRef; node: GraphNode }, place?: { before: Texts; after: Texts }): Plan | { problem: string } {
+function planSwaps(
+  state: ProjectState,
+  swaps: readonly DetailSwap[],
+  only?: { owner: OwnerRef; node: GraphNode },
+  place?: { before: Texts; after: Texts }
+): Plan | { problem: string } {
   const plan: Plan = { writes: [], keeps: [] };
   if (place) place = { before: mapPlaceOf(place.before), after: mapPlaceOf(place.after) };
   const moved = !!place && placeChanged(place.before, place.after);
@@ -497,42 +593,48 @@ function planSwaps(state: ProjectState, swaps: readonly DetailSwap[], only?: { o
       continue;
     }
     const refused: { problem?: string } = {};
-    const writes = visitNode(state, owner, node, (spot) => {
-      if (refused.problem) return undefined;
-      for (const s of swaps) {
-        if (spot.kind === 'link' && !linkable(s.detail)) continue;
-        const k = keepKey(s.detail, spot.key);
-        const follows = s.from.some((f) => shows(s.detail, spot.kind, spot.value, f));
-        const already = shows(s.detail, spot.kind, spot.value, s.to);
-        if (!follows && !already) continue;
-        if (kept.delete(k)) {
-          // Kept until now: it keeps its value, which differs from the site's from here on unless it still matches.
-          keepsChanged = true;
-          if (already) kept.add(k);
-          return undefined;
-        }
-        if (!follows) {
-          // A value of the author's own that the site's new one happens to match stays the author's.
-          if (s.keepOwn) {
-            kept.add(k);
+    const writes = visitNode(
+      state,
+      owner,
+      node,
+      (spot) => {
+        if (refused.problem) return undefined;
+        for (const s of swaps) {
+          if (spot.kind === 'link' && !linkable(s.detail)) continue;
+          const k = keepKey(s.detail, spot.key);
+          const follows = s.from.some((f) => shows(s.detail, spot.kind, spot.value, f));
+          const already = shows(s.detail, spot.kind, spot.value, s.to);
+          if (!follows && !already) continue;
+          if (kept.delete(k)) {
+            // Kept until now: it keeps its value, which differs from the site's from here on unless it still matches.
             keepsChanged = true;
+            if (already) kept.add(k);
+            return undefined;
           }
-          continue;
+          if (!follows) {
+            // A value of the author's own that the site's new one happens to match stays the author's.
+            if (s.keepOwn) {
+              kept.add(k);
+              keepsChanged = true;
+            }
+            continue;
+          }
+          const next = nextValue(s, spot);
+          // Already as this detail has it: another detail may still change it.
+          if (next === undefined) continue;
+          if (typeof next === 'string' && next.length > spot.max) {
+            const name = DETAIL_NAMES[s.detail];
+            const def = state.components[node.definitionId];
+            const placed = owner.kind === 'shell' ? `The ${where.toLowerCase()}` : `${displayName(state, node, def)} in “${where}”`;
+            refused.problem = `${placed} shows the site's ${name} in ${spot.label}, which holds at most ${spot.max} characters. Use a shorter ${name}, or give it its own text first.`;
+            return undefined;
+          }
+          return next;
         }
-        const next = nextValue(s, spot);
-        // Already as this detail has it: another detail may still change it.
-        if (next === undefined) continue;
-        if (typeof next === 'string' && next.length > spot.max) {
-          const name = DETAIL_NAMES[s.detail];
-          const def = state.components[node.definitionId];
-          const placed = owner.kind === 'shell' ? `The ${where.toLowerCase()}` : `${displayName(state, node, def)} in “${where}”`;
-          refused.problem = `${placed} shows the site's ${name} in ${spot.label}, which holds at most ${spot.max} characters. Use a shorter ${name}, or give it its own text first.`;
-          return undefined;
-        }
-        return next;
-      }
-      return undefined;
-    }, routing);
+        return undefined;
+      },
+      routing
+    );
     if (refused.problem) return { problem: refused.problem };
     plan.writes.push(...writes);
     if (keepsChanged) plan.keeps.push({ node, keys: kept });
@@ -586,8 +688,16 @@ export function carryBusinessDetails(state: ProjectState, before: Texts, samples
  */
 export function resetBusinessDetails(state: ProjectState): string | null {
   const before = detailTexts(state.site);
-  const swaps = BUSINESS_DETAILS.filter((d) => before[d] && before[d] !== SAMPLES[d]).map((d): DetailSwap => ({ detail: d, from: [before[d]!], to: SAMPLES[d], keepOwn: false }));
-  const plan = planSwaps(state, swaps.map((s) => ({ ...s, fresh: true })));
+  const swaps = BUSINESS_DETAILS.filter((d) => before[d] && before[d] !== SAMPLES[d]).map((d): DetailSwap => ({
+    detail: d,
+    from: [before[d]!],
+    to: SAMPLES[d],
+    keepOwn: false
+  }));
+  const plan = planSwaps(
+    state,
+    swaps.map((s) => ({ ...s, fresh: true }))
+  );
   if ('problem' in plan) return plan.problem;
   commit(plan);
   return null;
@@ -621,7 +731,12 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
     const shown = mapShown(def, node);
     if (mapFollows(shown, {})) commit({ writes: mapWrites(def, owner, node, shown, mapPlaceOf(site)), keeps: [] });
   }
-  const all = BUSINESS_DETAILS.filter((d) => site[d]).map((d): DetailSwap => ({ detail: d, from: [SAMPLES[d]], to: site[d]!, keepOwn: false }));
+  const all = BUSINESS_DETAILS.filter((d) => site[d]).map((d): DetailSwap => ({
+    detail: d,
+    from: [SAMPLES[d]],
+    to: site[d]!,
+    keepOwn: false
+  }));
   if (!all.length) return;
   const own = (spot: Spot) => {
     if (!Object.hasOwn(given, spot.prop)) return false;
@@ -665,19 +780,51 @@ export function detailPlaces(state: ProjectState, only?: { owner: OwnerRef; node
     const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     if (def && isMap(def) && site.address) {
       const shown = mapShown(def, node);
-      if (mapFollows(shown, mapPlaceOf(site)) && typeof shown.address === 'string' && says('address', shown.address, site.address)) out.push({ owner, where, node, prop: 'address', detail: 'address', kind: 'text', shows: 'site', ...(keepsPlace(kept) ? { kept: true } : {}) });
+      if (mapFollows(shown, mapPlaceOf(site)) && typeof shown.address === 'string' && says('address', shown.address, site.address))
+        out.push({
+          owner,
+          where,
+          node,
+          prop: 'address',
+          detail: 'address',
+          kind: 'text',
+          shows: 'site',
+          ...(keepsPlace(kept) ? { kept: true } : {})
+        });
     }
-    visitNode(state, owner, node, (spot) => {
-      for (const detail of BUSINESS_DETAILS) {
-        if (spot.kind === 'link' && !linkable(detail)) continue;
-        const as = site[detail] && shows(detail, spot.kind, spot.value, site[detail]!) ? 'site' : shows(detail, spot.kind, spot.value, SAMPLES[detail]) ? 'sample' : null;
-        if (!as) continue;
-        const own = as === 'site' && kept.has(keepKey(detail, spot.key));
-        out.push({ owner, where, node, prop: spot.prop, detail, kind: spot.kind, shows: as, ...(own ? { kept: true } : {}), ...(spot.itemId !== undefined ? { itemId: spot.itemId } : {}), ...(spot.field !== undefined ? { field: spot.field } : {}) });
-        break;
-      }
-      return undefined;
-    }, routing);
+    visitNode(
+      state,
+      owner,
+      node,
+      (spot) => {
+        for (const detail of BUSINESS_DETAILS) {
+          if (spot.kind === 'link' && !linkable(detail)) continue;
+          const as =
+            site[detail] && shows(detail, spot.kind, spot.value, site[detail]!)
+              ? 'site'
+              : shows(detail, spot.kind, spot.value, SAMPLES[detail])
+                ? 'sample'
+                : null;
+          if (!as) continue;
+          const own = as === 'site' && kept.has(keepKey(detail, spot.key));
+          out.push({
+            owner,
+            where,
+            node,
+            prop: spot.prop,
+            detail,
+            kind: spot.kind,
+            shows: as,
+            ...(own ? { kept: true } : {}),
+            ...(spot.itemId !== undefined ? { itemId: spot.itemId } : {}),
+            ...(spot.field !== undefined ? { field: spot.field } : {})
+          });
+          break;
+        }
+        return undefined;
+      },
+      routing
+    );
   }
   return out;
 }
@@ -710,7 +857,10 @@ export function publisherDetailNotes(state: ProjectState): Partial<Record<Busine
     if (following.length) lines.push(`Shown in ${whereList(following)}, which change with it.`);
     else if (samples.length) lines.push(`Replaces the sample ${DETAIL_NAMES[detail]} in ${whereList(samples)}.`);
     if (following.length && samples.length) lines.push(`The sample is still in ${whereList(samples)}.`);
-    if (kept.length) lines.push(`${capitalized(whereList(kept))} ${new Set(kept.map((p) => `${p.owner.kind}:${p.owner.id}`)).size === 1 ? 'keeps its' : 'keep their'} own, which stays when it changes.`);
+    if (kept.length)
+      lines.push(
+        `${capitalized(whereList(kept))} ${new Set(kept.map((p) => `${p.owner.kind}:${p.owner.id}`)).size === 1 ? 'keeps its' : 'keep their'} own, which stays when it changes.`
+      );
     if (lines.length) out[detail] = lines.join(' ');
   }
   return out;
@@ -722,5 +872,7 @@ export function placeNote(place: DetailPlace): string {
   const what = place.kind === 'link' ? 'Opens' : 'Shows';
   const one = place.detail === 'openingHours' ? name : `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
   if (place.kept) return `${what} ${one} of its own, the same as the site's for now. Changing the site's in Site details leaves it.`;
-  return place.shows === 'site' ? `${what} the site's ${name} from Site details, and changes with it.` : `${what} a sample ${name}. The site's ${name} in Site details replaces it.`;
+  return place.shows === 'site'
+    ? `${what} the site's ${name} from Site details, and changes with it.`
+    : `${what} a sample ${name}. The site's ${name} in Site details replaces it.`;
 }

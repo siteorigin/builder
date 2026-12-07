@@ -9,7 +9,15 @@
  */
 import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '@shared/types';
 import { formNoun } from '@shared/form-contract';
-import { isWebMcpForm, toolOverrides, uniqueToolNames, WEBMCP_NAME_MAX, WEBMCP_SEARCH_TOOL, webMcpText, webMcpToolName } from '@shared/webmcp';
+import {
+  isWebMcpForm,
+  toolOverrides,
+  uniqueToolNames,
+  WEBMCP_NAME_MAX,
+  WEBMCP_SEARCH_TOOL,
+  webMcpText,
+  webMcpToolName
+} from '@shared/webmcp';
 import { siteShowsCode } from './checks';
 import { searchesSite, usesSiteSearch } from './search';
 
@@ -20,7 +28,8 @@ export const DEFAULT_FORM_TOOL = 'contact';
 export const DEFAULT_SIGNUP_TOOL = 'signup';
 
 /** The name a form takes when its placement gives it none: a signup form's, else a contact form's. */
-export const defaultFormTool = (def: ComponentDefinition | undefined): string => (formNoun(def) === 'signup form' ? DEFAULT_SIGNUP_TOOL : DEFAULT_FORM_TOOL);
+export const defaultFormTool = (def: ComponentDefinition | undefined): string =>
+  formNoun(def) === 'signup form' ? DEFAULT_SIGNUP_TOOL : DEFAULT_FORM_TOOL;
 
 /** The registration of `search_site`, in the runtime folder beside the search code it runs. */
 export const WEBMCP_SEARCH_FILE = 'webmcp-search.js';
@@ -87,7 +96,8 @@ const TRAP = /name=\{honeypot\}/g;
 /** What makes a field read-only, or a question unanswerable, while a message sends. */
 const WHILE_SENDING = /(readonly|disabled)=\{status === (['"])sending\2\}/g;
 
-const count = (text: string, piece: string | RegExp) => (typeof piece === 'string' ? text.split(piece).length - 1 : (text.match(piece)?.length ?? 0));
+const count = (text: string, piece: string | RegExp) =>
+  typeof piece === 'string' ? text.split(piece).length - 1 : (text.match(piece)?.length ?? 0);
 const LABEL = "so_webmcp ? String(field.label ?? '').trim() || undefined : undefined";
 /**
  * An answer's words inside the choices group: a radio button reads as its question (the group is one answer), a box in a
@@ -164,15 +174,30 @@ function fieldRegions(markup: string): Array<[number, number]> | null {
  * which a path beside the form would lead nowhere).
  */
 export function adaptFormSource(source: string): string | null {
-  if (/\bso_(?:webmcp|send|reset|told|answering|sent|values|then|after)|\btool(?:name|description|autosubmit|param\w*)\b|\{\s*\.\.\./i.test(source) || /['"`]\.\//.test(source)) return null;
+  if (
+    /\bso_(?:webmcp|send|reset|told|answering|sent|values|then|after)|\btool(?:name|description|autosubmit|param\w*)\b|\{\s*\.\.\./i.test(
+      source
+    ) ||
+    /['"`]\.\//.test(source)
+  )
+    return null;
   // Module paths written with escapes could name a file beside the form however they are spelled.
-  if (/\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F{])/.test(source) || [...source.matchAll(SPECIFIERS)].some((m) => m[2].includes('\\') || m[2].startsWith('./') || m[2] === '.')) return null;
+  if (
+    /\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F{])/.test(source) ||
+    [...source.matchAll(SPECIFIERS)].some((m) => m[2].includes('\\') || m[2].startsWith('./') || m[2] === '.')
+  )
+    return null;
   // The code and the markup, each changed only where it is the form's: a script string that reads like markup is left alone.
   const cut = source.indexOf('\n</script>');
   if (cut < 0) return null;
   const script = source.slice(0, cut);
   const markup = source.slice(cut);
-  if ([PROPS_END, UID, STATUS, HONEYPOT, SUBMIT, UNREADY, INVALID, UNCHECKED, TRAPPED, READY].some((piece) => count(script, piece) !== 1) || !script.includes(RESET) || count(script, LEAVE) > 1) return null;
+  if (
+    [PROPS_END, UID, STATUS, HONEYPOT, SUBMIT, UNREADY, INVALID, UNCHECKED, TRAPPED, READY].some((piece) => count(script, piece) !== 1) ||
+    !script.includes(RESET) ||
+    count(script, LEAVE) > 1
+  )
+    return null;
   if (count(markup, FORM_OPEN) !== 1 || count(markup, TRAP) < 1) return null;
   const regions = fieldRegions(markup);
   if (!regions) return null;
@@ -190,11 +215,16 @@ export function adaptFormSource(source: string): string | null {
   // nothing that locks itself while sending.
   const outside = [markup.slice(0, regions[0][0]), markup.slice(regions[0][1], regions[1][0]), markup.slice(regions[1][1])].join('\n');
   if (OTHER_NAMES.some(([name, n]) => count(outside, name) !== n)) return null;
-  if (count(outside, NAME_ATTR) !== OTHER_NAMES.length + count(outside, TRAP) || count(outside, LOCK_ATTR) !== count(outside, SEND_LOCK)) return null;
+  if (count(outside, NAME_ATTR) !== OTHER_NAMES.length + count(outside, TRAP) || count(outside, LOCK_ATTR) !== count(outside, SEND_LOCK))
+    return null;
   const adaptFields = (text: string) => {
     const answer = text.includes(CHOICES_OPEN) ? answerAt(text) : null;
     return text
-      .replace(FIELD_NAME, (_m, tabs: string, name: string, at: number) => `\n${tabs}${name}\n${tabs}toolparamdescription={${at === answer ? CHOICE_LABEL : LABEL}}`)
+      .replace(
+        FIELD_NAME,
+        (_m, tabs: string, name: string, at: number) =>
+          `\n${tabs}${name}\n${tabs}toolparamdescription={${at === answer ? CHOICE_LABEL : LABEL}}`
+      )
       .replace(CHOICES_OPEN, `${CHOICES_OPEN} toolparamdescription={${LABEL}}`)
       .replace(WHILE_SENDING, (_m, attr: string, q: string) => `${attr}={status === ${q}sending${q} && !so_answering}`);
   };
@@ -210,7 +240,10 @@ export function adaptFormSource(source: string): string | null {
     .replace(UNREADY, "\n\t\tif (!ready || status === 'sending' || leaving) return 'unready';")
     .replace(INVALID, "\n\t\t\tcontrolOf(form, first)?.focus();\n\t\t\treturn 'invalid';")
     .replace(UNCHECKED, "\n\t\t\tcheck?.focus();\n\t\t\treturn 'unchecked';")
-    .replace(TRAPPED, `\n\t\tif (data.get(honeypot)) {\n\t\t\t${RESET}\n\t\t\tstatus = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn 'trapped';`)
+    .replace(
+      TRAPPED,
+      `\n\t\tif (data.get(honeypot)) {\n\t\t\t${RESET}\n\t\t\tstatus = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn 'trapped';`
+    )
     // The page after sending waits for the emptying, which waits for the agent's answer (see so_reset).
     .replace(LEAVE, '\n\t\tso_after(() => leave(form, from));')
     // Then, so the emptying the agent's answer waits for is not itself made to wait.
@@ -301,8 +334,16 @@ export function adaptFormSource(source: string): string | null {
   return (
     code +
     marked
-      .replace(FORM_OPEN, (open, _tabs: string, inner: string) => `${open}\n${inner}toolname={ready ? so_webmcpName : undefined}\n${inner}tooldescription={ready ? so_webmcp?.description : undefined}`)
-      .replace(TRAP, (name) => `${name} toolparamdescription={so_webmcp ? 'A spam trap: always leave it empty. Filling it in discards the message.' : undefined}`)
+      .replace(
+        FORM_OPEN,
+        (open, _tabs: string, inner: string) =>
+          `${open}\n${inner}toolname={ready ? so_webmcpName : undefined}\n${inner}tooldescription={ready ? so_webmcp?.description : undefined}`
+      )
+      .replace(
+        TRAP,
+        (name) =>
+          `${name} toolparamdescription={so_webmcp ? 'A spam trap: always leave it empty. Filling it in discards the message.' : undefined}`
+      )
   );
 }
 
@@ -342,7 +383,9 @@ export function declaresFormTool(def: ComponentDefinition | undefined): def is C
  * can never be one of theirs.
  */
 export function formToolBase(node: Pick<InstanceNode, 'webmcp'>, def: ComponentDefinition | undefined): string {
-  const own = webMcpToolName(toolOverrides(node).toolName).replace(/\./g, '_').replace(/^[_-]+|[_-]+$/g, '');
+  const own = webMcpToolName(toolOverrides(node).toolName)
+    .replace(/\./g, '_')
+    .replace(/^[_-]+|[_-]+$/g, '');
   return own || defaultFormTool(def);
 }
 
@@ -357,9 +400,14 @@ export function formToolDescription(state: ProjectState, node: Pick<InstanceNode
   const site = webMcpText(state.site.name, 120) || 'this website';
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   // A placement without a heading of its own shows its form's default heading (#2831).
-  const heading = webMcpText(node.props && Object.hasOwn(node.props, 'heading') ? node.props.heading : def?.properties.heading?.default, 120);
+  const heading = webMcpText(
+    node.props && Object.hasOwn(node.props, 'heading') ? node.props.heading : def?.properties.heading?.default,
+    120
+  );
   const does =
-    formNoun(def) === 'signup form' ? `Sign up with ${site}: fills in this form, which the visitor checks and sends.` : `Contact ${site}: fills in this form with a message, which the visitor checks and sends.`;
+    formNoun(def) === 'signup form'
+      ? `Sign up with ${site}: fills in this form, which the visitor checks and sends.`
+      : `Contact ${site}: fills in this form with a message, which the visitor checks and sends.`;
   return heading ? webMcpText(`${heading.replace(/[.:!?]+$/, '')}. ${does}`) : does;
 }
 
@@ -410,9 +458,19 @@ export function pageToolNames(state: ProjectState, tree: NodeTree, shell: readon
 }
 
 /** What a placement hands its form: the tool's name (or, inside a design, the start of it) and what it does. */
-export function formTool(state: ProjectState, node: InstanceNode, name: string | undefined): { name: string; description: string; unique?: true } {
+export function formTool(
+  state: ProjectState,
+  node: InstanceNode,
+  name: string | undefined
+): { name: string; description: string; unique?: true } {
   const description = formToolDescription(state, node);
-  return name ? { name, description } : { name: formToolBase(node, Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined), description, unique: true };
+  return name
+    ? { name, description }
+    : {
+        name: formToolBase(node, Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined),
+        description,
+        unique: true
+      };
 }
 
 /**

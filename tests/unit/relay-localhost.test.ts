@@ -26,7 +26,8 @@ function resolverKnowingNothing() {
       if (options === undefined) (target.lookup as (h: string, cb: typeof done) => void)(hostname, done);
       else (target.lookup as (h: string, o: unknown, cb: typeof done) => void)(hostname, options, done);
     });
-  const askPromise = (hostname: string, options?: object) => (target.promises.lookup as (h: string, o?: object) => Promise<unknown>)(hostname, options);
+  const askPromise = (hostname: string, options?: object) =>
+    (target.promises.lookup as (h: string, o?: object) => Promise<unknown>)(hostname, options);
   return { target, asked, ask, askPromise };
 }
 
@@ -37,8 +38,10 @@ const BOTH = [
 
 describe('names under localhost in the relay tests', () => {
   it('knows which names are under localhost', () => {
-    for (const name of ['localhost', 'relay.localhost', 'p-abc.relay.localhost', 'RELAY.LOCALHOST', 'relay.localhost.']) expect(isLocalhostName(name), name).toBe(true);
-    for (const name of ['example.com', 'localhost.example.com', 'notlocalhost', 'relay.localhost.test']) expect(isLocalhostName(name), name).toBe(false);
+    for (const name of ['localhost', 'relay.localhost', 'p-abc.relay.localhost', 'RELAY.LOCALHOST', 'relay.localhost.'])
+      expect(isLocalhostName(name), name).toBe(true);
+    for (const name of ['example.com', 'localhost.example.com', 'notlocalhost', 'relay.localhost.test'])
+      expect(isLocalhostName(name), name).toBe(false);
   });
 
   it('gives a room’s preview origin the loopback addresses on Windows, in every form a lookup is asked', async () => {

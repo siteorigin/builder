@@ -4,7 +4,17 @@
  * the token form (numbered steps: make an account when there is none yet, make a token, paste it into the field with
  * Test and connect beside it), or the sites to publish to, as rows with Use beside each.
  */
-import { cloneElement, createContext, isValidElement, useContext, useLayoutEffect, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
+import {
+  cloneElement,
+  createContext,
+  isValidElement,
+  useContext,
+  useLayoutEffect,
+  useState,
+  type FormEvent,
+  type ReactElement,
+  type ReactNode
+} from 'react';
 import { CircleAlert, CircleCheck, ExternalLink, TriangleAlert } from 'lucide-react';
 import type { HostingConnectionMethod, HostingProviderId } from '@shared/hosting';
 import { HostMark } from '../components/HostMark';
@@ -16,7 +26,8 @@ import { api } from '../store';
 export const TOKEN_KEPT = 'Kept on this computer, outside your website’s files, and never shown again.';
 
 /** How the account shown was connected, after its name in the head: only where the host offers two ways (#2866). */
-export const connectedHow = (method: HostingConnectionMethod | null | undefined): string => (method === 'oauth' ? 'signed in through your browser' : method === 'token' ? 'using a token' : '');
+export const connectedHow = (method: HostingConnectionMethod | null | undefined): string =>
+  method === 'oauth' ? 'signed in through your browser' : method === 'token' ? 'using a token' : '';
 
 /**
  * Why a saved token stopped working, said once under the head that says it was refused, with what fixes it beside it:
@@ -24,19 +35,24 @@ export const connectedHow = (method: HostingConnectionMethod | null | undefined)
  * out first.
  */
 export const refusedCause = (host: string, method: HostingConnectionMethod | null | undefined, again = false): string =>
-  method === 'oauth' ? `${host} no longer accepts this sign-in. ${again ? 'Sign in again' : 'Sign out, then sign in again,'} to keep publishing.` : `The token may have been deleted or have expired at ${host}. Replace it to keep publishing.`;
+  method === 'oauth'
+    ? `${host} no longer accepts this sign-in. ${again ? 'Sign in again' : 'Sign out, then sign in again,'} to keep publishing.`
+    : `The token may have been deleted or have expired at ${host}. Replace it to keep publishing.`;
 
 /**
  * Into token steps just opened (Paste a token instead, Replace token): the step that is to be done next, making the
  * token, so its instructions are read first; else the field.
  */
-export const focusTokenSteps = (root: HTMLElement | null, field: HTMLElement | null): void => (root?.querySelector<HTMLElement>('.host-panel-form .host-step-go.btn-primary') ?? field)?.focus();
+export const focusTokenSteps = (root: HTMLElement | null, field: HTMLElement | null): void =>
+  (root?.querySelector<HTMLElement>('.host-panel-form .host-step-go.btn-primary') ?? field)?.focus();
 
 /** Above the steps that replace a refused token: what to do, for whose account, in the host's own name for its token. */
-export const replaceIntro = (host: string, token: string, account?: string): string => `Make a new ${token}${account ? ` for ${account}` : ''}, then paste it to use in place of the one ${host} refused.`;
+export const replaceIntro = (host: string, token: string, account?: string): string =>
+  `Make a new ${token}${account ? ` for ${account}` : ''}, then paste it to use in place of the one ${host} refused.`;
 
 /** The head of a host whose saved token or sign-in it refuses (#3073), naming whose it was. */
-export const refusedStatus = (host: string, method: HostingConnectionMethod | null | undefined, account?: string): string => `${host} refused the saved ${method === 'oauth' ? 'sign-in' : 'token'}${account ? ` for ${account}` : ''}`;
+export const refusedStatus = (host: string, method: HostingConnectionMethod | null | undefined, account?: string): string =>
+  `${host} refused the saved ${method === 'oauth' ? 'sign-in' : 'token'}${account ? ` for ${account}` : ''}`;
 
 /**
  * The ID a connected head's line takes, given by what holds the destination (the Publish dialog): the destination select
@@ -50,7 +66,26 @@ export const HostStateId = createContext<string | undefined>(undefined);
  * before it is connected: the steps to connect it say that it isn't. This line is the one place a chosen destination's
  * connection is said: the select's button shows no state of its own (#4003).
  */
-export function HostHead({ title, titleId, status, statusTestId, detail, connected, refused, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** On its own line under the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** The host refuses the saved token (#3073): the status says so, never as connected. */ refused?: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
+export function HostHead({
+  title,
+  titleId,
+  status,
+  statusTestId,
+  detail,
+  connected,
+  refused,
+  children
+}: {
+  /** Unused: the select above draws the mark. */ mark?: ReactNode;
+  title: string;
+  titleId?: string;
+  status: string;
+  statusTestId?: string;
+  /** On its own line under the status: how the account was connected, say. */ detail?: ReactNode;
+  connected: boolean;
+  /** The host refuses the saved token (#3073): the status says so, never as connected. */ refused?: boolean;
+  /** Disconnect, when connected. */ children?: ReactNode;
+}) {
   const stateId = useContext(HostStateId);
   if (!connected)
     return (
@@ -78,13 +113,35 @@ export function HostHead({ title, titleId, status, statusTestId, detail, connect
 }
 
 /** A host's mark at the size every head draws it. */
-export const HeadMark = ({ provider }: { provider: HostingProviderId }) => <HostMark provider={provider} size={20} decorative className="host-panel-mark" />;
+export const HeadMark = ({ provider }: { provider: HostingProviderId }) => (
+  <HostMark provider={provider} size={20} decorative className="host-panel-mark" />
+);
 
 /** A link out to the host's own pages, opened in the browser: the same style and the same trailing glyph everywhere. */
-export function HostLink({ url, children, disabled, emphasis, onOpened, describedBy }: { url: string; children: ReactNode; disabled?: boolean; /** What to do at the host once it is open, read with the link. */ describedBy?: string; /** A step's action: true while it is what to do next (the primary button), false once it isn't (a plain button, the same size, so nothing under it moves). Left out, a link. */ emphasis?: boolean; /** Opened in the browser: where the author goes next here (the field to paste into, say). */ onOpened?: () => void }) {
+export function HostLink({
+  url,
+  children,
+  disabled,
+  emphasis,
+  onOpened,
+  describedBy
+}: {
+  url: string;
+  children: ReactNode;
+  disabled?: boolean;
+  /** What to do at the host once it is open, read with the link. */ describedBy?: string;
+  /** A step's action: true while it is what to do next (the primary button), false once it isn't (a plain button, the same size, so nothing under it moves). Left out, a link. */ emphasis?: boolean;
+  /** Opened in the browser: where the author goes next here (the field to paste into, say). */ onOpened?: () => void;
+}) {
   const className = emphasis === undefined ? 'link-btn host-plan-link' : emphasis ? 'btn btn-primary host-step-go' : 'btn host-step-go';
   return (
-    <button type="button" className={className} disabled={disabled} aria-describedby={describedBy} onClick={() => (void api.app.openExternal(url), onOpened?.())}>
+    <button
+      type="button"
+      className={className}
+      disabled={disabled}
+      aria-describedby={describedBy}
+      onClick={() => (void api.app.openExternal(url), onOpened?.())}
+    >
       {children} <ExternalLink size={12} aria-hidden />
     </button>
   );
@@ -103,7 +160,17 @@ export function HostProblem({ id, testId, children }: { id?: string; testId?: st
  * Connected, but something stops a publish that the author fixes at the host (a permission the token lacks, a saved
  * token the host refuses): the cause in a line with a warning mark, then `actions`, the fix first as the primary.
  */
-export function HostBlocked({ testId, tone = 'warning', children, actions }: { testId?: string; /** Refused outright (red), or held until something is allowed (amber). */ tone?: 'warning' | 'refused'; children: ReactNode; actions?: ReactNode }) {
+export function HostBlocked({
+  testId,
+  tone = 'warning',
+  children,
+  actions
+}: {
+  testId?: string;
+  /** Refused outright (red), or held until something is allowed (amber). */ tone?: 'warning' | 'refused';
+  children: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
     <div className={`host-panel-blocked is-${tone}`} data-testid={testId}>
       <p className="host-panel-blocked-text" role="alert">
@@ -127,7 +194,43 @@ export function HostBlocked({ testId, tone = 'warning', children, actions }: { t
  * the panel's own field (its value, refs and description are its to keep), and where it is kept, and what the test
  * found, are said under it.
  */
-export function HostTokenForm({ inputId, label, intro, more, input, testing, problem, account, token, tokenNote, onSubmit, submitDisabled, onCancel, cancelDisabled, secondary, labelledBy, hintId }: { inputId: string; label: string; /** Left out where a heading above the form, `labelledBy`, says what it is for. */ intro?: ReactNode; more?: ReactNode; input: ReactNode; testing: boolean; problem?: ReactNode; /** Step 1 of three: the link to make a free account. Left out, the steps are two: make the token, then paste it. */ account?: ReactNode; /** The step that makes the token: the link to the host's page for it. */ token: ReactNode; /** Under the token's link: what the link does. */ tokenNote?: ReactNode; onSubmit: (e: FormEvent) => void; submitDisabled?: boolean; /** Called off (another account no longer added): Cancel, beside Test and connect. */ onCancel?: () => void; /** Cancel is held while a change is under way. */ cancelDisabled?: boolean; /** Another way to connect comes first (a browser sign-in, #2636): Test and connect is not the primary action. */ secondary?: boolean; labelledBy?: string; hintId: string }) {
+export function HostTokenForm({
+  inputId,
+  label,
+  intro,
+  more,
+  input,
+  testing,
+  problem,
+  account,
+  token,
+  tokenNote,
+  onSubmit,
+  submitDisabled,
+  onCancel,
+  cancelDisabled,
+  secondary,
+  labelledBy,
+  hintId
+}: {
+  inputId: string;
+  label: string;
+  /** Left out where a heading above the form, `labelledBy`, says what it is for. */ intro?: ReactNode;
+  more?: ReactNode;
+  input: ReactNode;
+  testing: boolean;
+  problem?: ReactNode;
+  /** Step 1 of three: the link to make a free account. Left out, the steps are two: make the token, then paste it. */ account?: ReactNode;
+  /** The step that makes the token: the link to the host's page for it. */ token: ReactNode;
+  /** Under the token's link: what the link does. */ tokenNote?: ReactNode;
+  onSubmit: (e: FormEvent) => void;
+  submitDisabled?: boolean;
+  /** Called off (another account no longer added): Cancel, beside Test and connect. */ onCancel?: () => void;
+  /** Cancel is held while a change is under way. */ cancelDisabled?: boolean;
+  /** Another way to connect comes first (a browser sign-in, #2636): Test and connect is not the primary action. */ secondary?: boolean;
+  labelledBy?: string;
+  hintId: string;
+}) {
   // Test and connect is the step's action once there is a token to test: before that, the steps above it are what to do
   // next, and a filled button would ask for a token the author doesn't have yet.
   const [filled, setFilled] = useState(false);
@@ -150,14 +253,24 @@ export function HostTokenForm({ inputId, label, intro, more, input, testing, pro
         {/* Emptied as it is sent: while it is tested, it doesn't ask for a token again. */}
         {testing && isValidElement(input) ? cloneElement(input as ReactElement<{ placeholder?: string }>, { placeholder: '' }) : input}
         {/* Both labels are laid in the same place, so the button keeps its width as one replaces the other. */}
-        <button type="submit" className={primary || testing ? 'btn btn-primary host-panel-test' : 'btn host-panel-test'} aria-disabled={submitDisabled || undefined} aria-busy={testing || undefined}>
+        <button
+          type="submit"
+          className={primary || testing ? 'btn btn-primary host-panel-test' : 'btn host-panel-test'}
+          aria-disabled={submitDisabled || undefined}
+          aria-busy={testing || undefined}
+        >
           <span className={testing ? 'is-hidden' : undefined}>Test and connect</span>
           <span className={testing ? undefined : 'is-hidden'}>
             <Spinner decorative /> Testing…
           </span>
         </button>
         {onCancel && (
-          <button type="button" className="btn host-panel-cancel" aria-disabled={cancelDisabled || undefined} onClick={() => !cancelDisabled && onCancel()}>
+          <button
+            type="button"
+            className="btn host-panel-cancel"
+            aria-disabled={cancelDisabled || undefined}
+            onClick={() => !cancelDisabled && onCancel()}
+          >
             Cancel
           </button>
         )}
@@ -196,7 +309,17 @@ export function HostTokenForm({ inputId, label, intro, more, input, testing, pro
           account ? 2 : 1,
           <>
             {/* Making the token is what to do next until one is pasted: then Test and connect is. */}
-            {isValidElement(token) ? cloneElement(token as ReactElement<{ emphasis?: boolean; disabled?: boolean; describedBy?: string; onOpened?: () => void }>, { emphasis: !secondary && makeNext, disabled: testing || undefined, describedBy: tokenNote ? `${inputId}-made` : undefined, onOpened: () => (setOpened(true), document.getElementById(inputId)?.focus()) }) : token}
+            {isValidElement(token)
+              ? cloneElement(
+                  token as ReactElement<{ emphasis?: boolean; disabled?: boolean; describedBy?: string; onOpened?: () => void }>,
+                  {
+                    emphasis: !secondary && makeNext,
+                    disabled: testing || undefined,
+                    describedBy: tokenNote ? `${inputId}-made` : undefined,
+                    onOpened: () => (setOpened(true), document.getElementById(inputId)?.focus())
+                  }
+                )
+              : token}
             {tokenNote && (
               <span className="host-step-note" id={`${inputId}-made`}>
                 {tokenNote}
@@ -258,7 +381,34 @@ export function leadsWithHandedOver(rows: readonly HostSiteRow[], boundId: strin
  * live there, and that nothing changes until Publish) the destination asks before anything is chosen. "Don't see your
  * site? Check again" reads them again.
  */
-export function HostSiteList({ headId, host, hostName = host, rows, boundId, onUse, disabled, empty, onRefresh, refreshDisabled, testId, open }: { /** Opened, as well as when a site here is one this website published to before: the target was deleted (#3073). */ open?: boolean; headId: string; /** The host, as the fold names it ("Netlify in Harbour Lane"). */ host: string; /** The host alone, where a sentence names it ("Already made a site on Netlify?"). */ hostName?: string; /** Unused: the fold names the list. */ title?: string; rows: HostSiteRow[]; boundId: string; onUse: (id: string) => void; disabled: boolean; empty: ReactNode; onRefresh?: () => void; refreshDisabled?: boolean; testId?: string }) {
+export function HostSiteList({
+  headId,
+  host,
+  hostName = host,
+  rows,
+  boundId,
+  onUse,
+  disabled,
+  empty,
+  onRefresh,
+  refreshDisabled,
+  testId,
+  open
+}: {
+  /** Opened, as well as when a site here is one this website published to before: the target was deleted (#3073). */ open?: boolean;
+  headId: string;
+  /** The host, as the fold names it ("Netlify in Harbour Lane"). */ host: string;
+  /** The host alone, where a sentence names it ("Already made a site on Netlify?"). */ hostName?: string;
+  /** Unused: the fold names the list. */ title?: string;
+  rows: HostSiteRow[];
+  boundId: string;
+  onUse: (id: string) => void;
+  disabled: boolean;
+  empty: ReactNode;
+  onRefresh?: () => void;
+  refreshDisabled?: boolean;
+  testId?: string;
+}) {
   const groups = [...new Set(rows.map((r) => r.group ?? ''))];
   // Nothing listed: no empty fold, but what there is to say of it, and a site made at the host meanwhile (in the
   // browser) found from here.
@@ -270,7 +420,12 @@ export function HostSiteList({ headId, host, hostName = host, rows, boundId, onU
         {onRefresh && (
           <>
             Already made a site on {hostName}?{' '}
-            <button type="button" className="link-btn" aria-disabled={refreshDisabled || undefined} onClick={() => !refreshDisabled && onRefresh()}>
+            <button
+              type="button"
+              className="link-btn"
+              aria-disabled={refreshDisabled || undefined}
+              onClick={() => !refreshDisabled && onRefresh()}
+            >
               Check again
             </button>
           </>
@@ -302,7 +457,15 @@ export function HostSiteList({ headId, host, hostName = host, rows, boundId, onU
           </span>
         ) : (
           // Named with its site, so each row's button is told apart by name alone; the address describes it.
-          <button type="button" id={`${nameId}-act`} className={s.note ? 'btn btn-primary' : 'btn'} aria-disabled={disabled || undefined} aria-labelledby={`${nameId}-act ${nameId}`} aria-describedby={[s.note ? `${nameId}-note` : '', s.url ? `${nameId}-url` : ''].filter(Boolean).join(' ') || undefined} onClick={() => !disabled && onUse(s.id)}>
+          <button
+            type="button"
+            id={`${nameId}-act`}
+            className={s.note ? 'btn btn-primary' : 'btn'}
+            aria-disabled={disabled || undefined}
+            aria-labelledby={`${nameId}-act ${nameId}`}
+            aria-describedby={[s.note ? `${nameId}-note` : '', s.url ? `${nameId}-url` : ''].filter(Boolean).join(' ') || undefined}
+            onClick={() => !disabled && onUse(s.id)}
+          >
             {s.note ? 'Use this site' : 'Replace this site…'}
           </button>
         )}
@@ -310,8 +473,16 @@ export function HostSiteList({ headId, host, hostName = host, rows, boundId, onU
     );
   };
   return (
-    <Disclosure className="host-panel-list" open={startOpen || undefined} summaryId={headId} testId={testId ? `${testId}-fold` : undefined} summary={`Use a site already on ${host} (${rows.length})`}>
-      {rows.some((r) => r.id !== boundId && !r.note) && <p className="host-panel-text faint">When you publish, this website will replace the site you choose.</p>}
+    <Disclosure
+      className="host-panel-list"
+      open={startOpen || undefined}
+      summaryId={headId}
+      testId={testId ? `${testId}-fold` : undefined}
+      summary={`Use a site already on ${host} (${rows.length})`}
+    >
+      {rows.some((r) => r.id !== boundId && !r.note) && (
+        <p className="host-panel-text faint">When you publish, this website will replace the site you choose.</p>
+      )}
       {groups.length > 1 ? (
         <div className="host-panel-groups" data-testid={testId}>
           {groups.map((g, i) => (
@@ -333,7 +504,12 @@ export function HostSiteList({ headId, host, hostName = host, rows, boundId, onU
       {onRefresh && (
         <p className="host-panel-text faint">
           Don’t see your site?{' '}
-          <button type="button" className="link-btn" aria-disabled={refreshDisabled || undefined} onClick={() => !refreshDisabled && onRefresh()}>
+          <button
+            type="button"
+            className="link-btn"
+            aria-disabled={refreshDisabled || undefined}
+            onClick={() => !refreshDisabled && onRefresh()}
+          >
             Check again
           </button>
         </p>

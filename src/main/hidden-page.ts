@@ -35,7 +35,9 @@ export function guardedSession(partition: string): Session {
 /** `p`, or `fallback` once OPEN_MS have passed. */
 export function within<T>(p: Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([p, new Promise<T>((resolve) => (timer = setTimeout(() => resolve(fallback), OPEN_MS)))]).finally(() => clearTimeout(timer));
+  return Promise.race([p, new Promise<T>((resolve) => (timer = setTimeout(() => resolve(fallback), OPEN_MS)))]).finally(() =>
+    clearTimeout(timer)
+  );
 }
 
 export interface HiddenPageOptions {
@@ -56,7 +58,8 @@ export interface HiddenPageOptions {
  * session) while it ran; or that the window never opened its blank page (`ended` when it was lost or called off
  * meanwhile, rather than slow), or that the job threw.
  */
-export type HiddenPageOutcome<T> = { ok: true; value: T; lost: boolean } | { ok: false; why: 'not-opened'; ended: boolean } | { ok: false; why: 'threw'; error: unknown };
+export type HiddenPageOutcome<T> =
+  { ok: true; value: T; lost: boolean } | { ok: false; why: 'not-opened'; ended: boolean } | { ok: false; why: 'threw'; error: unknown };
 
 /** How long a window held between jobs (HiddenPageHolder) is kept after its last one. */
 export const HELD_IDLE_MS = 30_000;

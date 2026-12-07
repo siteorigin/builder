@@ -15,7 +15,15 @@ import { FontSelect, familyName } from './FontSelect';
 import { FontFaceHead } from './FontFaceHead';
 
 const WEIGHTS: Array<[string, string]> = [
-  ['100', 'Thin'], ['200', 'Extra light'], ['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']
+  ['100', 'Thin'],
+  ['200', 'Extra light'],
+  ['300', 'Light'],
+  ['400', 'Regular'],
+  ['500', 'Medium'],
+  ['600', 'Semibold'],
+  ['700', 'Bold'],
+  ['800', 'Extra bold'],
+  ['900', 'Black']
 ];
 /** "Bold italic", "Variable (100–900)". */
 function faceLabel(a: AssetRecord): string {
@@ -54,7 +62,12 @@ function FontSample({ a }: { a: AssetRecord }) {
   if (!f || f.status === 'loading') return <div className="font-face-sample muted">Loading preview…</div>;
   if (f.status === 'failed' || !f.coverage?.sample) return <div className="font-face-sample muted">Preview unavailable</div>;
   return (
-    <div className="font-face-sample" data-font-sample={a.id} aria-hidden="true" style={{ fontFamily: f.alias, fontWeight: sampleWeight(a.font!.weight), fontStyle: a.font!.style }}>
+    <div
+      className="font-face-sample"
+      data-font-sample={a.id}
+      aria-hidden="true"
+      style={{ fontFamily: f.alias, fontWeight: sampleWeight(a.font!.weight), fontStyle: a.font!.style }}
+    >
       {f.coverage.sample}
     </div>
   );
@@ -88,7 +101,11 @@ const familyKey = (faces: AssetRecord[]) => faces.reduce((min, a) => (a.id < min
 
 /** Where a family is used, as briefly as a family header can say it: the site styles by name, everything else counted. */
 function usedFor(state: ProjectState, family: string): string | null {
-  const fontTokens = new Set(getTheme(state.site.themeId).tokens.filter((t) => t.group === 'font').map((t) => t.id));
+  const fontTokens = new Set(
+    getTheme(state.site.themeId)
+      .tokens.filter((t) => t.group === 'font')
+      .map((t) => t.id)
+  );
   const uses = familyUses(state, family, fontTokens);
   if (!uses.length) return null;
   const tokens = new Map(effectiveTokens(state).map((t) => [t.id, t.label]));
@@ -134,25 +151,38 @@ export function FontList({
       for (const a of faces) next.set(a.id, open);
       return next;
     });
-  const faceOf = (a: AssetRecord) => ({ family: a.font?.family ?? a.name, weight: a.font?.weight ?? '400', style: a.font?.style ?? ('normal' as const), ...(a.font?.category ? { category: a.font.category } : {}) });
+  const faceOf = (a: AssetRecord) => ({
+    family: a.font?.family ?? a.name,
+    weight: a.font?.weight ?? '400',
+    style: a.font?.style ?? ('normal' as const),
+    ...(a.font?.category ? { category: a.font.category } : {})
+  });
   /** A face's correction can re-sort its row (italic after upright): the control that made it keeps focus. */
   const update = async (a: AssetRecord, patch: Partial<NonNullable<AssetRecord['font']>>, label: string) => {
-    const was = document.activeElement instanceof HTMLElement && document.activeElement.closest(`[data-font="${a.id}"]`) ? document.activeElement.id : null;
+    const was =
+      document.activeElement instanceof HTMLElement && document.activeElement.closest(`[data-font="${a.id}"]`)
+        ? document.activeElement.id
+        : null;
     await applyOps([{ type: 'asset.update', assetId: a.id, font: { ...faceOf(a), ...patch } }], label);
     if (was) requestAnimationFrame(() => document.getElementById(was)?.focus());
   };
   /** A family is renamed as a whole, so its files stay together and the styles using it follow; the new name can move the family in the list, and the field keeps focus. */
   const renameFamily = async (a: AssetRecord, family: string) => {
-    const was = document.activeElement instanceof HTMLElement && document.activeElement.closest('.font-family') ? document.activeElement.id : null;
+    const was =
+      document.activeElement instanceof HTMLElement && document.activeElement.closest('.font-family') ? document.activeElement.id : null;
     await applyOps(
-      fonts.filter((x) => sameFontFamily(x, a)).map((x) => ({ type: 'asset.update' as const, assetId: x.id, font: { ...faceOf(x), family } })),
+      fonts
+        .filter((x) => sameFontFamily(x, a))
+        .map((x) => ({ type: 'asset.update' as const, assetId: x.id, font: { ...faceOf(x), family } })),
       `Rename font family to ${family}`
     );
     // A rename that joins another family moves the field into that family's card: it is found there by the file.
     if (was)
       requestAnimationFrame(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
-        const field = document.getElementById(was) ?? document.querySelector(`[data-font="${a.id}"]`)?.closest('.font-family')?.querySelector<HTMLElement>('.font-family-name input');
+        const field =
+          document.getElementById(was) ??
+          document.querySelector(`[data-font="${a.id}"]`)?.closest('.font-family')?.querySelector<HTMLElement>('.font-family-name input');
         field?.focus();
       });
   };
@@ -165,13 +195,13 @@ export function FontList({
     const i = own.findIndex((x) => x.id === a.id);
     const next = own[i + 1] ?? own[i - 1];
     const sibling = families[families.indexOf(own) + 1] ?? families[families.indexOf(own) - 1];
-    requestAnimationFrame(
-      () =>
-        (
-          (next && document.querySelector<HTMLElement>(`.font-family-body:not([hidden]) [data-font="${next.id}"] .font-remove:not(:disabled)`)) ||
-          (sibling && document.querySelector<HTMLElement>(`[data-font-family-key="${familyKey(sibling)}"] .font-family-toggle`)) ||
-          document.querySelector<HTMLElement>('.asset-add')
-        )?.focus()
+    requestAnimationFrame(() =>
+      (
+        (next &&
+          document.querySelector<HTMLElement>(`.font-family-body:not([hidden]) [data-font="${next.id}"] .font-remove:not(:disabled)`)) ||
+        (sibling && document.querySelector<HTMLElement>(`[data-font-family-key="${familyKey(sibling)}"] .font-family-toggle`)) ||
+        document.querySelector<HTMLElement>('.asset-add')
+      )?.focus()
     );
   };
   /** A file of a family the site uses changes how some text is drawn: the author sees what first. */
@@ -201,7 +231,10 @@ export function FontList({
     // Still in the closed family (this runs in the commit that asked for it to open): the next one shows it.
     if (button?.closest('[hidden]')) return;
     focusing.current = null;
-    (button && !button.disabled ? button : document.querySelector<HTMLElement>(`[data-font-family-key="${want.family}"] .font-family-toggle`))?.focus();
+    (button && !button.disabled
+      ? button
+      : document.querySelector<HTMLElement>(`[data-font-family-key="${want.family}"] .font-family-toggle`)
+    )?.focus();
   }, [shown]);
   /** Locate file: the font's very file goes back where its record names it, and nothing else changes. */
   const locate = async (a: AssetRecord) => {
@@ -219,7 +252,10 @@ export function FontList({
       requestAnimationFrame(() => {
         if (!lostFocus()) return;
         const row = document.querySelector<HTMLElement>(`[data-font="${a.id}"]`);
-        (row?.querySelector<HTMLElement>('.font-locate') ?? row?.closest<HTMLElement>('.font-family')?.querySelector<HTMLElement>('.font-family-toggle'))?.focus();
+        (
+          row?.querySelector<HTMLElement>('.font-locate') ??
+          row?.closest<HTMLElement>('.font-family')?.querySelector<HTMLElement>('.font-family-toggle')
+        )?.focus();
       });
     }
   };
@@ -291,10 +327,23 @@ function FontFamily({
   const missing = faces.filter(lost).length;
   const shownStack = usePreviewStack();
   return (
-    <li className="font-family" data-font-family={family} data-font-family-key={familyKey(faces)} data-open={open || undefined} aria-labelledby={`${uid}-name`}>
+    <li
+      className="font-family"
+      data-font-family={family}
+      data-font-family-key={familyKey(faces)}
+      data-open={open || undefined}
+      aria-labelledby={`${uid}-name`}
+    >
       <div className="font-family-head">
         <h4>
-          <button type="button" className="font-family-toggle" aria-expanded={open} aria-controls={`${uid}-body`} aria-describedby={`${uid}-meta`} onClick={onToggle}>
+          <button
+            type="button"
+            className="font-family-toggle"
+            aria-expanded={open}
+            aria-controls={`${uid}-body`}
+            aria-describedby={`${uid}-meta`}
+            onClick={onToggle}
+          >
             <DisclosureMark />
             <span id={`${uid}-name`} style={{ fontFamily: shownStack(importedFontStack(family, familyCategory(faces))) }}>
               {family}
@@ -311,17 +360,27 @@ function FontFamily({
           </span>{' '}
           {missing > 0 && (
             <>
-              <span className="doc-state-alert">· {faces.length === 1 ? 'File missing' : `${missing} of ${faces.length} missing`}</span>{' '}
+              <span className="doc-state-alert">
+                · {faces.length === 1 ? 'File missing' : `${missing} of ${faces.length} missing`}
+              </span>{' '}
             </>
           )}
-          <span>· {formatBytes(bytes)}</span>{' '}
-          {where && <span className="font-family-where">{where}</span>}
+          <span>· {formatBytes(bytes)}</span> {where && <span className="font-family-where">{where}</span>}
         </p>
       </div>
       <div className="font-family-body" id={`${uid}-body`} hidden={!open}>
         <ul className="font-faces" aria-label={`Files of ${family}`}>
           {faces.map((a) => (
-            <FontRow key={a.id} a={a} used={used} lost={lost(a)} locating={locating} onUpdate={(patch, label) => onUpdate(a, patch, label)} onRemove={() => onRemove(a)} onLocate={() => onLocate(a)} />
+            <FontRow
+              key={a.id}
+              a={a}
+              used={used}
+              lost={lost(a)}
+              locating={locating}
+              onUpdate={(patch, label) => onUpdate(a, patch, label)}
+              onRemove={() => onRemove(a)}
+              onLocate={() => onLocate(a)}
+            />
           ))}
         </ul>
         <div className="field font-family-name">
@@ -332,13 +391,18 @@ function FontFamily({
             value={family}
             aria-describedby={`${uid}-scope`}
             onCommit={(v) => {
-              const next = v.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 60);
+              const next = v
+                .replace(/[^\p{L}\p{N} _-]/gu, '')
+                .trim()
+                .slice(0, 60);
               if (!next) return false;
               if (next !== family) onRename(next);
             }}
           />
           <span className="field-hint" id={`${uid}-scope`}>
-            {faces.length === 1 ? 'The styles that use it follow the new name.' : `Changes it for ${faces.length === 2 ? 'both' : `all ${faces.length}`} files, and the styles that use it follow.`}
+            {faces.length === 1
+              ? 'The styles that use it follow the new name.'
+              : `Changes it for ${faces.length === 2 ? 'both' : `all ${faces.length}`} files, and the styles that use it follow.`}
           </span>
         </div>
       </div>
@@ -400,7 +464,9 @@ function FontRow({
           <TriangleAlert aria-hidden="true" />
           <div>
             <span>
-              <b>File missing.</b> {fontFileName(a)} is no longer in the project folder, so {used ? 'text set in this font shows in another font, and the website can’t be exported' : 'this font can’t be shown'}. Locate the file it was added from to bring it back, or remove the font.
+              <b>File missing.</b> {fontFileName(a)} is no longer in the project folder, so{' '}
+              {used ? 'text set in this font shows in another font, and the website can’t be exported' : 'this font can’t be shown'}. Locate
+              the file it was added from to bring it back, or remove the font.
             </span>
             <div className="asset-missing-actions">
               <button className="btn btn-sm btn-primary font-locate" disabled={locating} onClick={onLocate}>
@@ -430,21 +496,33 @@ function FontRow({
       <div className={`font-face-edit${variable ? ' one' : ''}`}>
         {!variable && (
           <div className="field">
-              <label htmlFor={`${uid}-weight`}>Weight</label>
-              <select id={`${uid}-weight`} aria-describedby={`${uid}-title ${uid}-file`} className="select sm" value={a.font?.weight ?? '400'} onChange={(e) => onUpdate({ weight: e.target.value }, `Set ${a.name} weight`)}>
-                {/* A weight set by hand (450) is shown as itself, never as the nearest preset. */}
-                {!WEIGHTS.some(([v]) => v === a.font?.weight) && <option value={a.font?.weight}>{a.font?.weight}</option>}
-                {WEIGHTS.map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {v} {l}
-                  </option>
-                ))}
-              </select>
+            <label htmlFor={`${uid}-weight`}>Weight</label>
+            <select
+              id={`${uid}-weight`}
+              aria-describedby={`${uid}-title ${uid}-file`}
+              className="select sm"
+              value={a.font?.weight ?? '400'}
+              onChange={(e) => onUpdate({ weight: e.target.value }, `Set ${a.name} weight`)}
+            >
+              {/* A weight set by hand (450) is shown as itself, never as the nearest preset. */}
+              {!WEIGHTS.some(([v]) => v === a.font?.weight) && <option value={a.font?.weight}>{a.font?.weight}</option>}
+              {WEIGHTS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {v} {l}
+                </option>
+              ))}
+            </select>
           </div>
         )}
         <div className="field">
           <label htmlFor={`${uid}-style`}>Style</label>
-          <select id={`${uid}-style`} aria-describedby={`${uid}-title ${uid}-file`} className="select sm" value={a.font?.style ?? 'normal'} onChange={(e) => onUpdate({ style: e.target.value as 'normal' | 'italic' }, `Set ${a.name} style`)}>
+          <select
+            id={`${uid}-style`}
+            aria-describedby={`${uid}-title ${uid}-file`}
+            className="select sm"
+            value={a.font?.style ?? 'normal'}
+            onChange={(e) => onUpdate({ style: e.target.value as 'normal' | 'italic' }, `Set ${a.name} style`)}
+          >
             <option value="normal">Upright</option>
             <option value="italic">Italic</option>
           </select>
@@ -505,7 +583,10 @@ function keepEffects(a: AssetRecord, others: AssetRecord[], coverageOf: (id: str
   else {
     const [lo, hi] = weightRange(a.font!.weight);
     if (!same.some((o) => weightRange(o.font!.weight)[0] <= lo && weightRange(o.font!.weight)[1] >= hi))
-      out.push({ warn: true, text: `${italic ? 'Italic' : 'Upright'} ${family} at ${lo === hi ? `weight ${lo}` : `weights ${lo}–${hi}`} would be drawn with the nearest weight left, or made bolder or lighter by the browser.` });
+      out.push({
+        warn: true,
+        text: `${italic ? 'Italic' : 'Upright'} ${family} at ${lo === hi ? `weight ${lo}` : `weights ${lo}–${hi}`} would be drawn with the nearest weight left, or made bolder or lighter by the browser.`
+      });
   }
   const mine = coverageOf(a.id);
   const theirs = drawers.map((o) => coverageOf(o.id));
@@ -513,14 +594,31 @@ function keepEffects(a: AssetRecord, others: AssetRecord[], coverageOf: (id: str
   const lost = known ? mine!.filter((id) => !theirs.some((t) => t!.includes(id))) : [];
   // What the author would notice most comes first: whole alphabets drawn in another font.
   if (lost.length)
-    out.unshift({ warn: true, text: `${scriptLabels(lost).join(' and ')} text in ${kind} ${family} would use a fallback font: ${family}’s other ${kind} ${files} (${named}) ${drawers.length === 1 ? 'doesn’t' : 'don’t'} have those letters.` });
+    out.unshift({
+      warn: true,
+      text: `${scriptLabels(lost).join(' and ')} text in ${kind} ${family} would use a fallback font: ${family}’s other ${kind} ${files} (${named}) ${drawers.length === 1 ? 'doesn’t' : 'don’t'} have those letters.`
+    });
   // "Nothing changes" only when one file left draws every letter of this one at every one of its weights; otherwise
   // say which files take over, without a warning, since how much they differ can't be read from the files.
   const [lo, hi] = weightRange(a.font!.weight);
-  const twin = known && same.find((o) => weightRange(o.font!.weight)[0] <= lo && weightRange(o.font!.weight)[1] >= hi && mine!.every((id) => coverageOf(o.id)!.includes(id)));
+  const twin =
+    known &&
+    same.find(
+      (o) =>
+        weightRange(o.font!.weight)[0] <= lo && weightRange(o.font!.weight)[1] >= hi && mine!.every((id) => coverageOf(o.id)!.includes(id))
+    );
   if (same.length && !out.length)
-    out.push({ warn: false, text: twin ? `Nothing you see changes: ${importedName(twin)} draws the same letters at the same weights.` : `${italic ? 'Italic' : 'Upright'} text in ${family} would be drawn with its other ${kind} ${files} (${named}).` });
-  else if (lost.length && mine!.length > lost.length) out.push({ warn: false, text: `${scriptLabels(mine!.filter((id) => !lost.includes(id))).join(' and ')} text would be drawn with ${named} instead.` });
+    out.push({
+      warn: false,
+      text: twin
+        ? `Nothing you see changes: ${importedName(twin)} draws the same letters at the same weights.`
+        : `${italic ? 'Italic' : 'Upright'} text in ${family} would be drawn with its other ${kind} ${files} (${named}).`
+    });
+  else if (lost.length && mine!.length > lost.length)
+    out.push({
+      warn: false,
+      text: `${scriptLabels(mine!.filter((id) => !lost.includes(id))).join(' and ')} text would be drawn with ${named} instead.`
+    });
   else if (lost.length && drawers.length) out.push({ warn: false, text: `Other ${kind} text in ${family} doesn’t change.` });
   return out;
 }
@@ -547,7 +645,11 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
   const coverage = useFamilyCoverage([a, ...others]);
   if (!snap) return null;
   const family = a.font!.family;
-  const fontTokens = new Set(getTheme(snap.state.site.themeId).tokens.filter((t) => t.group === 'font').map((t) => t.id));
+  const fontTokens = new Set(
+    getTheme(snap.state.site.themeId)
+      .tokens.filter((t) => t.group === 'font')
+      .map((t) => t.id)
+  );
   const uses = familyUses(snap.state, family, fontTokens);
   const where = describeUses(snap.state, uses);
   const code = uses.filter((u) => u.kind === 'code').length;
@@ -565,7 +667,12 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
     setBusy(true);
     const fontUses = unused ? undefined : chosen === 'replace' ? { replaceWith: replacement } : chosen!;
     // Applies only to the project as it was shown: a change since (an Undo, the AI) asks again.
-    const r = await commitOps([{ type: 'asset.remove', assetId: a.id, ...(fontUses ? { fontUses } : {}) }], `Remove ${a.name}`, undefined, snap.revision);
+    const r = await commitOps(
+      [{ type: 'asset.remove', assetId: a.id, ...(fontUses ? { fontUses } : {}) }],
+      `Remove ${a.name}`,
+      undefined,
+      snap.revision
+    );
     setBusy(false);
     if (!r) return;
     toast(`Removed ${a.name}.`, 'info', undoAction(r));
@@ -574,13 +681,27 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
   };
   const name = importedName(a);
   const usesKeep = `${others.length === 1 ? 'file' : 'files'}`;
-  const missing = unused ? null : !chosen ? 'Choose an option above to remove this file.' : chosen === 'replace' && !replacement ? 'Choose a font to use instead.' : null;
+  const missing = unused
+    ? null
+    : !chosen
+      ? 'Choose an option above to remove this file.'
+      : chosen === 'replace' && !replacement
+        ? 'Choose a font to use instead.'
+        : null;
   /** A choice as the app's option card: the radio and its title, then what it does, in the card. */
   const option = (value: Choice, label: string, notes: ReactNode, extra?: ReactNode) => (
     <div className="page-dialog-option font-remove-option" data-chosen={chosen === value || undefined}>
       {/* The whole card above any field it holds is the radio's target: its title and what it does. */}
       <label>
-        <input type="radio" name={`${id}-choice`} value={value} checked={chosen === value} aria-labelledby={`${id}-${value}-name`} aria-describedby={`${id}-${value}-note`} onChange={() => setChoice(value)} />
+        <input
+          type="radio"
+          name={`${id}-choice`}
+          value={value}
+          checked={chosen === value}
+          aria-labelledby={`${id}-${value}-name`}
+          aria-describedby={`${id}-${value}-note`}
+          onChange={() => setChoice(value)}
+        />
         <span className="font-remove-option-text">
           <span id={`${id}-${value}-name`}>{label}</span>
           <span id={`${id}-${value}-note`} className="font-remove-option-notes">
@@ -618,7 +739,12 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
           <button className="btn" data-autofocus onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button className="btn btn-danger-fill" onClick={() => void confirm()} disabled={!ready || busy} aria-describedby={missing ? `${id}-missing` : undefined}>
+          <button
+            className="btn btn-danger-fill"
+            onClick={() => void confirm()}
+            disabled={!ready || busy}
+            aria-describedby={missing ? `${id}-missing` : undefined}
+          >
             Remove file
           </button>
         </>
@@ -627,9 +753,7 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
       <div className="confirm font-remove" data-testid="remove-font-dialog">
         <div className="confirm-subject">
           <span className="confirm-subject-text">
-            <span className="confirm-subject-name">
-              {[family, ...faceParts(a, covers)].join(' · ')}
-            </span>
+            <span className="confirm-subject-name">{[family, ...faceParts(a, covers)].join(' · ')}</span>
             <span className="confirm-subject-note">
               {name} · weight {weightText(a)}
             </span>
@@ -643,7 +767,8 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
           <>
             {where.length === 1 ? (
               <p className="confirm-lead" id={`${id}-lead`}>
-                Your site uses {family} in {uses.length === 1 ? 'one place' : plural(uses.length, 'place', 'places')}: {uses.length === 1 ? where[0] : where[0].charAt(0).toLowerCase() + where[0].slice(1)}.
+                Your site uses {family} in {uses.length === 1 ? 'one place' : plural(uses.length, 'place', 'places')}:{' '}
+                {uses.length === 1 ? where[0] : where[0].charAt(0).toLowerCase() + where[0].slice(1)}.
               </p>
             ) : (
               <>
@@ -660,12 +785,23 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
             <fieldset className="font-remove-choices">
               <legend>What should text in {family} use instead of this file?</legend>
               {last
-                ? option('fallback', 'A fallback font', note(`This is the last ${family} file, so ${family} is taken out of every style that names it. Each draws with its next font instead, usually the system font.`, true))
+                ? option(
+                    'fallback',
+                    'A fallback font',
+                    note(
+                      `This is the last ${family} file, so ${family} is taken out of every style that names it. Each draws with its next font instead, usually the system font.`,
+                      true
+                    )
+                  )
                 : option(
                     'keep',
                     `${family}’s other ${usesKeep}`,
                     <>
-                      {note(changes ? `Styles keep ${family}, with ${changes === 1 ? 'this change' : 'these changes'}:` : `Styles keep ${family}.`)}
+                      {note(
+                        changes
+                          ? `Styles keep ${family}, with ${changes === 1 ? 'this change' : 'these changes'}:`
+                          : `Styles keep ${family}.`
+                      )}
                       {effects.map((e, i) => note(e.text, e.warn, i))}
                     </>
                   )}
@@ -679,7 +815,14 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
                   <div className="font-remove-replacement">
                     <div className="field">
                       <label htmlFor={`${id}-replacement`}>Font to use instead</label>
-                      <FontSelect id={`${id}-replacement`} state={snap.state} stack={replacement} exclude={family} importable={`the font replacing ${family}`} onChoose={(next) => setReplacement(next)} />
+                      <FontSelect
+                        id={`${id}-replacement`}
+                        state={snap.state}
+                        stack={replacement}
+                        exclude={family}
+                        importable={`the font replacing ${family}`}
+                        onChoose={(next) => setReplacement(next)}
+                      />
                     </div>
                     {/* After the field, so choosing a font never moves the select that was just used. */}
                     {replacement && (
@@ -694,7 +837,9 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
             {code > 0 && (last || chosen === 'replace') && (
               <p className="muted">
                 Code that names {family} itself is not changed:{' '}
-                {last ? `${code === 1 ? 'it draws' : 'they draw'} with ${code === 1 ? 'its' : 'their'} own fallback font once this last file is gone.` : `${code === 1 ? 'it keeps' : 'they keep'} using ${family}’s other files.`}
+                {last
+                  ? `${code === 1 ? 'it draws' : 'they draw'} with ${code === 1 ? 'its' : 'their'} own fallback font once this last file is gone.`
+                  : `${code === 1 ? 'it keeps' : 'they keep'} using ${family}’s other files.`}
               </p>
             )}
           </>

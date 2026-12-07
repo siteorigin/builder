@@ -33,7 +33,8 @@ function placed(themeId = 'foundation') {
   return {
     owner,
     id: nodeId as string,
-    definitionId: (definitionId as string | undefined) ?? (state.pages[state.site.homePageId].nodes[nodeId as string] as InstanceNode).definitionId,
+    definitionId:
+      (definitionId as string | undefined) ?? (state.pages[state.site.homePageId].nodes[nodeId as string] as InstanceNode).definitionId,
     run,
     state: () => state,
     node: () => state.pages[state.site.homePageId].nodes[nodeId as string] as InstanceNode
@@ -74,8 +75,13 @@ describe('Split layout (#669)', () => {
       const def = theme.components.find((c) => c.componentId === 'layout.split')!;
       expect(def, theme.id).toBeDefined();
       expect([def.name, def.kind, def.category]).toEqual(['Split layout', 'code', 'layout']);
-      expect(Object.entries(def.slots!).map(([id, s]) => [id, s.label])).toEqual([['primary', 'Primary'], ['secondary', 'Secondary']]);
-      expect(Object.fromEntries(Object.entries(def.variantAxes!).map(([axis, a]) => [axis, Object.values(a.options).map((o) => o.label)]))).toEqual({
+      expect(Object.entries(def.slots!).map(([id, s]) => [id, s.label])).toEqual([
+        ['primary', 'Primary'],
+        ['secondary', 'Secondary']
+      ]);
+      expect(
+        Object.fromEntries(Object.entries(def.variantAxes!).map(([axis, a]) => [axis, Object.values(a.options).map((o) => o.label)]))
+      ).toEqual({
         ratio: ['Equal (1:1)', 'Wide left (2:1)', 'Wide right (1:2)', 'Wider left (3:2)', 'Wider right (2:3)'],
         tone: ['Default', 'Soft background', 'Dark'],
         divider: ['None', 'Hairline between'],
@@ -93,7 +99,11 @@ describe('Split layout (#669)', () => {
     ]);
     const content = fill(p);
     expect(p.node().slots).toEqual(content);
-    const placedIn = (slot: string) => p.node().slots![slot].map((id) => p.state().pages[p.state().site.homePageId].nodes[id]).map((n) => (n.kind === 'instance' ? n.definitionId : n.kind === 'text' ? `${n.tag} ${String(n.text)}` : n.kind));
+    const placedIn = (slot: string) =>
+      p
+        .node()
+        .slots![slot].map((id) => p.state().pages[p.state().site.homePageId].nodes[id])
+        .map((n) => (n.kind === 'instance' ? n.definitionId : n.kind === 'text' ? `${n.tag} ${String(n.text)}` : n.kind));
     expect(placedIn('primary')).toEqual(['h2 This season in the garden', 'foundation.stats.row']);
     expect(placedIn('secondary')).toEqual(['p Get the monthly newsletter', 'link', 'foundation.cta.banner']);
     expect(validateState(p.state()).filter((d) => d.severity === 'error')).toEqual([]);
@@ -104,7 +114,9 @@ describe('Split layout (#669)', () => {
     const selected: ElementRef = { owner: p.owner, instancePath: [], nodeId: p.id, slot: 'secondary' } as ElementRef;
     const at = insertAt(p.state(), p.owner, 'element', selected)!;
     p.run(insertOps(at, { primitive: 'paragraph', text: 'Aside' }, 'element'));
-    expect(p.node().slots?.secondary?.map((id) => p.state().pages[p.state().site.homePageId].nodes[id])).toMatchObject([{ kind: 'text', tag: 'p', text: 'Aside' }]);
+    expect(p.node().slots?.secondary?.map((id) => p.state().pages[p.state().site.homePageId].nodes[id])).toMatchObject([
+      { kind: 'text', tag: 'p', text: 'Aside' }
+    ]);
     expect(p.node().slots?.primary ?? []).toEqual([]);
   });
 
@@ -136,7 +148,9 @@ describe('Split layout (#669)', () => {
       expect(dev.match(/data-so-slot-empty=\{"(primary|secondary)"\}/g), themeId).toHaveLength(2);
 
       const empty = exported(p.state());
-      expect(empty.split).toMatch(/<section[\s\S]*split__primary[\s\S]*\{@render slot_primary\?\.\(\)\}[\s\S]*split__secondary[\s\S]*\{@render slot_secondary\?\.\(\)\}/);
+      expect(empty.split).toMatch(
+        /<section[\s\S]*split__primary[\s\S]*\{@render slot_primary\?\.\(\)\}[\s\S]*split__secondary[\s\S]*\{@render slot_secondary\?\.\(\)\}/
+      );
       // The static page's empty columns hold nothing but comments, so `:empty` finds them.
       const bare = await serverHtml(empty.files, 'split-layout-');
       expect([columnHtml(bare, 'primary'), columnHtml(bare, 'secondary')], themeId).toEqual(['', '']);
@@ -152,7 +166,9 @@ describe('Split layout (#669)', () => {
       expect(html.indexOf('Get the monthly newsletter')).toBeGreaterThan(html.indexOf('split__secondary'));
       for (const [path, src] of out.files) {
         if (!path.startsWith('src/')) continue;
-        expect(src, path).not.toMatch(/data-so-(slot|editor|node|ctx)|so-slot-empty|siteorigin\/bridge|bridge\.client|\.siteorigin\/|so_editing/);
+        expect(src, path).not.toMatch(
+          /data-so-(slot|editor|node|ctx)|so-slot-empty|siteorigin\/bridge|bridge\.client|\.siteorigin\/|so_editing/
+        );
         if (path.endsWith('.svelte')) expect(() => compile(src, { filename: path, generate: 'client', runes: true }), path).not.toThrow();
       }
     }
@@ -206,43 +222,60 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
     return measure(page);
   };
 
-  it.each(['foundation', 'foundation-alt'])('stacks on phones and keeps each ratio from tablet up in %s', async (themeId) => {
-    for (const [ratio, expected] of [['equal', 1], ['wide-left', 2], ['wide-right', 0.5]] as const) {
-      const p = placed(themeId);
-      fill(p);
-      p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'ratio', variant: ratio }]);
+  it.each(['foundation', 'foundation-alt'])(
+    'stacks on phones and keeps each ratio from tablet up in %s',
+    async (themeId) => {
+      for (const [ratio, expected] of [
+        ['equal', 1],
+        ['wide-left', 2],
+        ['wide-right', 0.5]
+      ] as const) {
+        const p = placed(themeId);
+        fill(p);
+        p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'ratio', variant: ratio }]);
+        const page = await open(p.state());
+        const phone = await at(page, 390);
+        expect(phone.secondary.y, ratio).toBeGreaterThan(phone.primary.bottom);
+        for (const c of [phone.primary, phone.secondary]) expect(Math.abs(c.width - phone.inner), ratio).toBeLessThan(1);
+        for (const width of [834, 1280]) {
+          const wide = await at(page, width);
+          expect(wide.secondary.x, `${ratio} at ${width}`).toBeGreaterThan(wide.primary.x + wide.primary.width);
+          expect(wide.primary.width / wide.secondary.width, `${ratio} at ${width}`).toBeCloseTo(expected, 1);
+        }
+        await page.close();
+      }
+    },
+    120_000
+  );
+
+  it.each(['primary', 'secondary'] as const)(
+    'drops an empty column on phones only, when %s is the one filled',
+    async (filled) => {
+      const p = placed();
+      p.run([
+        { type: 'node.insert', owner: p.owner, parentId: p.id, slot: filled, primitive: 'paragraph', text: 'Only this' } as EditOperation
+      ]);
+      const empty = filled === 'primary' ? 'secondary' : 'primary';
       const page = await open(p.state());
       const phone = await at(page, 390);
-      expect(phone.secondary.y, ratio).toBeGreaterThan(phone.primary.bottom);
-      for (const c of [phone.primary, phone.secondary]) expect(Math.abs(c.width - phone.inner), ratio).toBeLessThan(1);
+      expect([phone[filled].shown, phone[empty].shown]).toEqual([true, false]);
       for (const width of [834, 1280]) {
         const wide = await at(page, width);
-        expect(wide.secondary.x, `${ratio} at ${width}`).toBeGreaterThan(wide.primary.x + wide.primary.width);
-        expect(wide.primary.width / wide.secondary.width, `${ratio} at ${width}`).toBeCloseTo(expected, 1);
+        expect([wide.primary.shown, wide.secondary.shown]).toEqual([true, true]);
+        expect(wide.secondary.x).toBeGreaterThan(wide.primary.x + wide.primary.width);
       }
       await page.close();
-    }
-  }, 120_000);
-
-  it.each(['primary', 'secondary'] as const)('drops an empty column on phones only, when %s is the one filled', async (filled) => {
-    const p = placed();
-    p.run([{ type: 'node.insert', owner: p.owner, parentId: p.id, slot: filled, primitive: 'paragraph', text: 'Only this' } as EditOperation]);
-    const empty = filled === 'primary' ? 'secondary' : 'primary';
-    const page = await open(p.state());
-    const phone = await at(page, 390);
-    expect([phone[filled].shown, phone[empty].shown]).toEqual([true, false]);
-    for (const width of [834, 1280]) {
-      const wide = await at(page, width);
-      expect([wide.primary.shown, wide.secondary.shown]).toEqual([true, true]);
-      expect(wide.secondary.x).toBeGreaterThan(wide.primary.x + wide.primary.width);
-    }
-    await page.close();
-  }, 60_000);
+    },
+    60_000
+  );
 
   it('pins Secondary only when chosen, from tablet up, and prints it in its place', async () => {
     const p = placed();
     fill(p);
-    for (const [sticky, wide] of [['flow', 'static'], ['pin-secondary', 'sticky']] as const) {
+    for (const [sticky, wide] of [
+      ['flow', 'static'],
+      ['pin-secondary', 'sticky']
+    ] as const) {
       p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'sticky', variant: sticky }]);
       const page = await open(p.state());
       const positions = [];

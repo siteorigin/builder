@@ -7,8 +7,23 @@
  */
 import './EndpointsPanel.css';
 import { useEffect, useId, useRef, useState } from 'react';
-import { ENDPOINT_METHODS, exampleAddress, parseHeaderLines, shownBody, type EndpointMethod, type EndpointResponse } from '@shared/endpoints';
-import { envNameProblem, envValueProblem, isPublicEnvName, PUBLIC_ENV_PREFIX, type EndpointEnvironment, type EndpointVariableChange, type EnvVariable } from '@shared/endpoint-env';
+import {
+  ENDPOINT_METHODS,
+  exampleAddress,
+  parseHeaderLines,
+  shownBody,
+  type EndpointMethod,
+  type EndpointResponse
+} from '@shared/endpoints';
+import {
+  envNameProblem,
+  envValueProblem,
+  isPublicEnvName,
+  PUBLIC_ENV_PREFIX,
+  type EndpointEnvironment,
+  type EndpointVariableChange,
+  type EnvVariable
+} from '@shared/endpoint-env';
 import { secretEnvName } from '@shared/sources';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { api, confirmDialog, setState } from '../store';
@@ -45,7 +60,21 @@ interface TestDraft {
  * answer shown, go when it changes, as they do when the route does. What was typed is kept by route. `labelId`: its
  * heading's id, fixed in Site settings; its own otherwise.
  */
-export function EndpointTester({ opening, route, target, methods, previewReady, labelId: fixedId }: { opening: string; route: string; target?: string; methods: string[]; previewReady: boolean; labelId?: string }) {
+export function EndpointTester({
+  opening,
+  route,
+  target,
+  methods,
+  previewReady,
+  labelId: fixedId
+}: {
+  opening: string;
+  route: string;
+  target?: string;
+  methods: string[];
+  previewReady: boolean;
+  labelId?: string;
+}) {
   // Its heading's id: fixed in Site settings, its own in the code workspace, so both can be shown at once.
   const ownId = useId();
   const labelId = fixedId ?? ownId;
@@ -53,7 +82,15 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
   const handlers = methods.join(' ');
   /** An endpoint's draft for its handlers as they are now: new, or its method checked again once they changed. */
   const settle = (d: TestDraft | undefined): TestDraft =>
-    d && d.handlers === handlers ? d : { method: testMethod(d?.method ?? 'GET', methods), handlers, path: d?.path ?? testPath(route), headers: d?.headers ?? 'content-type: application/json', body: d?.body ?? '' };
+    d && d.handlers === handlers
+      ? d
+      : {
+          method: testMethod(d?.method ?? 'GET', methods),
+          handlers,
+          path: d?.path ?? testPath(route),
+          headers: d?.headers ?? 'content-type: application/json',
+          body: d?.body ?? ''
+        };
   const { method, path, headers, body } = settle(drafts[route]);
   // Kept as checked, so a method picked when the handlers changed stays when they change again.
   useEffect(() => {
@@ -106,7 +143,11 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
     const asked = ++sent.current;
     waiting.current = asked;
     const r = await api.project
-      .sendEndpointRequest({ method, path: path.trim(), headers: parseHeaderLines(headers), ...(hasBody && body ? { body } : {}) }, at, requestId(asked))
+      .sendEndpointRequest(
+        { method, path: path.trim(), headers: parseHeaderLines(headers), ...(hasBody && body ? { body } : {}) },
+        at,
+        requestId(asked)
+      )
       .catch((e: unknown): EndpointResponse => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
     if (waiting.current === asked) waiting.current = 0;
     if (current.current !== at || sent.current !== asked) return;
@@ -123,7 +164,12 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
         Test a request
       </div>
       <div className="ep-request">
-        <select className="select ep-method" aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value as EndpointMethod)}>
+        <select
+          className="select ep-method"
+          aria-label="Method"
+          value={method}
+          onChange={(e) => setMethod(e.target.value as EndpointMethod)}
+        >
           {ENDPOINT_METHODS.map((m) => (
             <option key={m} value={m}>
               {m}
@@ -131,7 +177,17 @@ export function EndpointTester({ opening, route, target, methods, previewReady, 
             </option>
           ))}
         </select>
-        <input className="input code ep-path" aria-label="Address and query" value={path} spellCheck={false} autoCorrect="off" autoCapitalize="off" placeholder="/api/search?q=chairs" aria-describedby={unfilled ? hintId : undefined} onChange={(e) => setPath(e.target.value)} />
+        <input
+          className="input code ep-path"
+          aria-label="Address and query"
+          value={path}
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="off"
+          placeholder="/api/search?q=chairs"
+          aria-describedby={unfilled ? hintId : undefined}
+          onChange={(e) => setPath(e.target.value)}
+        />
       </div>
       {unfilled && (
         <p className="faint ep-path-hint" id={hintId}>
@@ -208,7 +264,21 @@ const ENV_CHANGED = 'siteorigin:endpoint-env-changed';
  * unsaved work in it (the code workspace), where it is named only. `labelId`: its heading's id, fixed where a link
  * lands on it (Site settings, #3062); its own otherwise.
  */
-export function EndpointVariables({ opening, readOnly, onDeclared, publishLink = true, labelId: fixedId, readAgain = 0 }: { opening: string; readOnly: boolean; onDeclared?: (names: string[] | null) => void; publishLink?: boolean; labelId?: string; /** Read again each time it changes (the code workspace's tab chosen, #3056), as for Chat's way here. */ readAgain?: number }) {
+export function EndpointVariables({
+  opening,
+  readOnly,
+  onDeclared,
+  publishLink = true,
+  labelId: fixedId,
+  readAgain = 0
+}: {
+  opening: string;
+  readOnly: boolean;
+  onDeclared?: (names: string[] | null) => void;
+  publishLink?: boolean;
+  labelId?: string;
+  /** Read again each time it changes (the code workspace's tab chosen, #3056), as for Chat's way here. */ readAgain?: number;
+}) {
   const ownId = useId();
   const labelId = fixedId ?? ownId;
   const [env, setEnv] = useState<EndpointEnvironment | null>(null);
@@ -284,7 +354,9 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
   const names = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]);
   const stopsSigningIn = (name: string) => {
     const used = usedBy(name);
-    return used.length ? ` The source secret${used.length > 1 ? 's' : ''} ${names(used)} sign${used.length > 1 ? '' : 's'} in with its value: ${used.length > 1 ? 'their sources' : 'its source'} can’t sync until ${name} has a value again.` : '';
+    return used.length
+      ? ` The source secret${used.length > 1 ? 's' : ''} ${names(used)} sign${used.length > 1 ? '' : 's'} in with its value: ${used.length > 1 ? 'their sources' : 'its source'} can’t sync until ${name} has a value again.`
+      : '';
   };
   // Linked to a variable no longer here: the source cannot sign in until it is again.
   const gone = linked.filter((l) => !env?.variables.some((v) => v.name === l.env));
@@ -347,7 +419,10 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
     if (problem) return setError(problem);
     // Never a variable's value replaced by adding it again: that is its own Change value, which says what it replaces.
     const there = env?.variables.find((v) => v.name === n);
-    if (addFromOwn && there) return setError(`${n} is already a variable here: give it ${addFromOwn}’s value with its ${there.local ? 'Change value' : 'Set value'} instead.`);
+    if (addFromOwn && there)
+      return setError(
+        `${n} is already a variable here: give it ${addFromOwn}’s value with its ${there.local ? 'Change value' : 'Set value'} instead.`
+      );
     if (await change({ name: n, declare: true, ...(addFromOwn ? { fromSourceSecret: addFromOwn } : value ? { value } : {}) })) {
       setName('');
       setValue('');
@@ -360,8 +435,18 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
     env?.declarations === 'own'
       ? [{ kind: 'own', label: 'Variables', note: 'your project’s declarations say which are public', variables: env.variables }]
       : [
-          { kind: 'private', label: 'Private', note: 'endpoints only, never sent to the browser', variables: env?.variables.filter((v) => !isPublicEnvName(v.name)) ?? [] },
-          { kind: 'public', label: 'Public', note: 'sent to every visitor’s browser, never a secret', variables: env?.variables.filter((v) => isPublicEnvName(v.name)) ?? [] }
+          {
+            kind: 'private',
+            label: 'Private',
+            note: 'endpoints only, never sent to the browser',
+            variables: env?.variables.filter((v) => !isPublicEnvName(v.name)) ?? []
+          },
+          {
+            kind: 'public',
+            label: 'Public',
+            note: 'sent to every visitor’s browser, never a secret',
+            variables: env?.variables.filter((v) => isPublicEnvName(v.name)) ?? []
+          }
         ];
   const row = (v: EnvVariable) => {
     const used = usedBy(v.name);
@@ -369,8 +454,12 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
     return (
       <li key={v.name} className="ep-var">
         <code className="ep-var-name">{v.name}</code>
-        <span className="faint ep-var-state">{!v.declared ? 'In .env, not declared' : v.local ? 'Set on this computer' : 'Not set on this computer'}</span>
-        {used.length > 0 && <span className="faint ep-var-state ep-var-shared">{`Shared with source secret${used.length > 1 ? 's' : ''} ${names(used)}`}</span>}
+        <span className="faint ep-var-state">
+          {!v.declared ? 'In .env, not declared' : v.local ? 'Set on this computer' : 'Not set on this computer'}
+        </span>
+        {used.length > 0 && (
+          <span className="faint ep-var-state ep-var-shared">{`Shared with source secret${used.length > 1 ? 's' : ''} ${names(used)}`}</span>
+        )}
         {!readOnly && (
           <span className="ep-var-actions">
             {!v.declared && (
@@ -378,7 +467,13 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
                 Declare
               </button>
             )}
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => (setEditing(editing === v.name ? null : v.name), setEditValue(''), setEditFrom(''))} aria-expanded={editing === v.name}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={() => (setEditing(editing === v.name ? null : v.name), setEditValue(''), setEditFrom(''))}
+              aria-expanded={editing === v.name}
+            >
               {v.local ? 'Change value' : 'Set value'}
             </button>
             {v.local && (
@@ -387,9 +482,17 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
                 className="btn btn-sm"
                 disabled={busy}
                 onClick={() =>
-                  void (used.length ? confirmDialog({ title: `Clear ${v.name}’s value?`, body: `Its value on this computer goes.${stopsSigningIn(v.name)}`, subject: v.name, confirmLabel: 'Clear value', tone: 'caution' }) : Promise.resolve(true)).then(
-                    (ok) => ok === true && change({ name: v.name, value: null })
-                  )
+                  void (
+                    used.length
+                      ? confirmDialog({
+                          title: `Clear ${v.name}’s value?`,
+                          body: `Its value on this computer goes.${stopsSigningIn(v.name)}`,
+                          subject: v.name,
+                          confirmLabel: 'Clear value',
+                          tone: 'caution'
+                        })
+                      : Promise.resolve(true)
+                  ).then((ok) => ok === true && change({ name: v.name, value: null }))
                 }
               >
                 Clear value
@@ -401,9 +504,13 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
               disabled={busy}
               aria-label={`Remove ${v.name}`}
               onClick={() =>
-                void confirmDialog({ title: `Remove ${v.name}?`, body: `Its declaration goes, and so does its value on this computer. Code that reads it gets nothing.${stopsSigningIn(v.name)}`, subject: v.name, confirmLabel: 'Remove', tone: 'caution' }).then(
-                  (ok) => ok === true && change({ name: v.name, declare: false, value: null })
-                )
+                void confirmDialog({
+                  title: `Remove ${v.name}?`,
+                  body: `Its declaration goes, and so does its value on this computer. Code that reads it gets nothing.${stopsSigningIn(v.name)}`,
+                  subject: v.name,
+                  confirmLabel: 'Remove',
+                  tone: 'caution'
+                }).then((ok) => ok === true && change({ name: v.name, declare: false, value: null }))
               }
             >
               Remove
@@ -422,7 +529,12 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
             }}
           >
             {own.length > 0 && (
-              <select className="select" aria-label={`Where ${v.name}’s value comes from`} value={from} onChange={(e) => setEditFrom(e.target.value)}>
+              <select
+                className="select"
+                aria-label={`Where ${v.name}’s value comes from`}
+                value={from}
+                onChange={(e) => setEditFrom(e.target.value)}
+              >
                 <option value="">A value typed here</option>
                 {own.map((s) => (
                   <option key={s} value={s}>
@@ -431,14 +543,25 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
                 ))}
               </select>
             )}
-            {!from && <input className="input" type="password" autoComplete="off" aria-label={`Value of ${v.name}`} value={editValue} onChange={(e) => setEditValue(e.target.value)} />}
+            {!from && (
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                aria-label={`Value of ${v.name}`}
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+              />
+            )}
             <button type="submit" className="btn btn-primary" disabled={busy}>
               Save value
             </button>
             {from ? (
               <p className="faint ep-var-hint">{`${v.name} is given ${from}’s value, kept once, here: ${from} then signs in with ${v.name}’s value, and changing it changes both.`}</p>
             ) : (
-              used.length > 0 && <p className="faint ep-var-hint">{`${names(used)} sign${used.length > 1 ? '' : 's'} in with this value too: changing it here changes it for ${used.length > 1 ? 'their sources' : 'its source'}.`}</p>
+              used.length > 0 && (
+                <p className="faint ep-var-hint">{`${names(used)} sign${used.length > 1 ? '' : 's'} in with this value too: changing it here changes it for ${used.length > 1 ? 'their sources' : 'its source'}.`}</p>
+              )
             )}
           </form>
         )}
@@ -455,11 +578,19 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
         Environment variables
       </div>
       <p className="ep-intro">
-        A private variable is read only by endpoints, with <code>import {'{ NAME }'} from '$app/env/private'</code>, and never reaches the browser. A public one, named <code>{PUBLIC_ENV_PREFIX}…</code>, is read by any of the site’s code, components included, with{' '}
-        <code>import {'{ PUBLIC_NAME }'} from '$app/env/public'</code>: its value is sent to every visitor, so never make a secret public. Values typed here stay in <code>.env</code> on this computer, for the preview: they are never saved in versions. A static
-        website has its public ones built in when it is exported or published from here. A site with a server reads them where it runs: set them on its host in{' '}
+        A private variable is read only by endpoints, with <code>import {'{ NAME }'} from '$app/env/private'</code>, and never reaches the
+        browser. A public one, named <code>{PUBLIC_ENV_PREFIX}…</code>, is read by any of the site’s code, components included, with{' '}
+        <code>import {'{ PUBLIC_NAME }'} from '$app/env/public'</code>: its value is sent to every visitor, so never make a secret public.
+        Values typed here stay in <code>.env</code> on this computer, for the preview: they are never saved in versions. A static website
+        has its public ones built in when it is exported or published from here. A site with a server reads them where it runs: set them on
+        its host in{' '}
         {publishLink ? (
-          <button type="button" className="link-btn" data-testid="ep-env-publish" onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}>
+          <button
+            type="button"
+            className="link-btn"
+            data-testid="ep-env-publish"
+            onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}
+          >
             Publish to web
           </button>
         ) : (
@@ -469,7 +600,10 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
       </p>
       {env?.declarations === 'own' && (
         <p className="ep-note" role="note">
-          Your project declares its variables itself (<code>src/env.js</code> or <code>src/env.ts</code>), so SiteOrigin Builder leaves the declarations as they are: declare new variables there too. They decide which variables are public: a public one’s value is sent to browsers, in the preview too. A static website exported or published from here has the values of those named <code>{PUBLIC_ENV_PREFIX}…</code> built in from <code>.env</code>.
+          Your project declares its variables itself (<code>src/env.js</code> or <code>src/env.ts</code>), so SiteOrigin Builder leaves the
+          declarations as they are: declare new variables there too. They decide which variables are public: a public one’s value is sent to
+          browsers, in the preview too. A static website exported or published from here has the values of those named{' '}
+          <code>{PUBLIC_ENV_PREFIX}…</code> built in from <code>.env</code>.
         </p>
       )}
       {groups.map(
@@ -487,7 +621,8 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
       )}
       {gone.map((l) => (
         <p key={l.name} className="ep-note" role="note">
-          The source secret <code>{l.name}</code> shares the value of <code>{l.env}</code>, which this project no longer has: its source can’t sync until <code>{l.env}</code> is added again with a value, or it is given a value of its own in Connect external source.
+          The source secret <code>{l.name}</code> shares the value of <code>{l.env}</code>, which this project no longer has: its source
+          can’t sync until <code>{l.env}</code> is added again with a value, or it is given a value of its own in Connect external source.
         </p>
       ))}
       {!readOnly && (
@@ -507,7 +642,12 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
             onChange={(e) => (setError(null), setName(e.target.value))}
           />
           {own.length > 0 && (
-            <select className="select" aria-label="Where its value comes from" value={addFromOwn} onChange={(e) => (setError(null), setAddFrom(e.target.value))}>
+            <select
+              className="select"
+              aria-label="Where its value comes from"
+              value={addFromOwn}
+              onChange={(e) => (setError(null), setAddFrom(e.target.value))}
+            >
               <option value="">A value typed here</option>
               {own.map((s) => (
                 <option key={s} value={s}>
@@ -516,13 +656,25 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
               ))}
             </select>
           )}
-          {!addFromOwn && <input className="input" type="password" autoComplete="off" aria-label="Value on this computer (optional)" aria-describedby={addingPublic ? publicNoteId : undefined} placeholder="Value (optional)" value={value} onChange={(e) => setValue(e.target.value)} />}
+          {!addFromOwn && (
+            <input
+              className="input"
+              type="password"
+              autoComplete="off"
+              aria-label="Value on this computer (optional)"
+              aria-describedby={addingPublic ? publicNoteId : undefined}
+              placeholder="Value (optional)"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          )}
           <button type="submit" className="btn" disabled={busy || (!name.trim() && !addFromOwn)}>
             Add variable
           </button>
           {addingPublic && (
             <p id={publicNoteId} className="ep-note ep-var-public-note" role="note" data-testid="ep-var-public-note">
-              {name.trim()} is public: its value is sent to every visitor’s browser and built into a static website. Never put a secret in it.
+              {name.trim()} is public: its value is sent to every visitor’s browser and built into a static website. Never put a secret in
+              it.
             </p>
           )}
         </form>
@@ -533,7 +685,10 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
         </p>
       )}
       <div className="ep-foot-row">
-        <p className="faint ep-foot">Changing a variable here starts the preview again, so endpoints read the new value. Edited .env yourself? Start it again to read it.</p>
+        <p className="faint ep-foot">
+          Changing a variable here starts the preview again, so endpoints read the new value. Edited .env yourself? Start it again to read
+          it.
+        </p>
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void reload()}>
           Restart preview
         </button>

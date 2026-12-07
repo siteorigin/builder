@@ -79,7 +79,10 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   // excerpt and featured image, as the SEO audit reads them.
   // Open Graph names every published language of the entry; search engines are led to the versions they may list.
   const versions = translationGroup(entry) ? (collectionVersionsOf(state)[`entry:${entryId}`] ?? []) : [];
-  const head = seoHead(state, entryMetadata(state, collectionId, entryId, route)!, { article: true, alternates: versions.map((v) => v.language) });
+  const head = seoHead(state, entryMetadata(state, collectionId, entryId, route)!, {
+    article: true,
+    alternates: versions.map((v) => v.language)
+  });
   head.push(...collectionAlternateTags(state, `entry:${entryId}`));
   const hero = heroPreload(eager.hero);
   if (hero) head.splice(1, 0, hero);
@@ -116,7 +119,14 @@ export function collectionFeedTag(state: ProjectState, collectionId: string): st
  * the loops over the page's entries (`{ $archive: true }`) repeating once for each entry it lists, in order. Its
  * imports and script go in the page's script; its markup in place of the ready-made cards.
  */
-export function emitArchiveLayout(state: ProjectState, collectionId: string, entryIds: readonly string[], file: string, opts: GenerateOptions = {}, browse?: { matches: string }): { imports: string[]; script: string; markup: string } {
+export function emitArchiveLayout(
+  state: ProjectState,
+  collectionId: string,
+  entryIds: readonly string[],
+  file: string,
+  opts: GenerateOptions = {},
+  browse?: { matches: string }
+): { imports: string[]; script: string; markup: string } {
   const layout = state.collections[collectionId]?.settings.archiveTemplate;
   const rctx: ResolveContext = { state, archive: { collectionId, entryIds } };
   const { tree, loops } = prepareLoops(state, layout && typeof layout === 'object' ? layout : { rootIds: [], nodes: {} }, rctx);
@@ -149,7 +159,11 @@ export function emitArchiveLayout(state: ProjectState, collectionId: string, ent
     .filter(Boolean)
     .join('\n');
   const imports = renderImports(ctx.imports);
-  return { imports: imports ? imports.split('\n') : [], script: editingState(ctx).trimEnd(), markup: opts.instrument ? hotBoundary(markup, roots.length) : markup };
+  return {
+    imports: imports ? imports.split('\n') : [],
+    script: editingState(ctx).trimEnd(),
+    markup: opts.instrument ? hotBoundary(markup, roots.length) : markup
+  };
 }
 
 /** The rich texts of a collection's layout that show an entry's own text (`{ $entry: 'body' }`), by node ID. */
@@ -175,8 +189,13 @@ function entryNavIds(collection: { settings: { template?: unknown } }, neighbour
   const ids = new Set<string>();
   const bound = (v: unknown, fields: readonly string[]) => isEntryBinding(v) && fields.includes(v.$entry);
   // A card is a link only while the entry it names exists and no other action is set.
-  const linked = (n: GraphNode) => n.kind === 'link' || (n.kind === 'element' && (n.action === undefined || n.action === 'link') && !!neighbours[(n.link as { $entry: string }).$entry === 'prevEntry' ? 'prev' : 'next']);
-  for (const n of Object.values(nodes)) if ((n?.kind === 'link' || n?.kind === 'element') && bound(n.link, ['prevEntry', 'nextEntry']) && linked(n)) ids.add(n.id);
+  const linked = (n: GraphNode) =>
+    n.kind === 'link' ||
+    (n.kind === 'element' &&
+      (n.action === undefined || n.action === 'link') &&
+      !!neighbours[(n.link as { $entry: string }).$entry === 'prevEntry' ? 'prev' : 'next']);
+  for (const n of Object.values(nodes))
+    if ((n?.kind === 'link' || n?.kind === 'element') && bound(n.link, ['prevEntry', 'nextEntry']) && linked(n)) ids.add(n.id);
   // Only entry links, directly or in elements of nothing else (a layout's row); `seen` stops a malformed cycle.
   const only = (id: string, seen: Set<string>): boolean => {
     if (ids.has(id)) return true;
@@ -185,7 +204,8 @@ function entryNavIds(collection: { settings: { template?: unknown } }, neighbour
     seen.add(id);
     return n.children.every((c) => only(c, seen));
   };
-  for (const n of Object.values(nodes)) if (n?.kind === 'element' && bound(n.ariaLabel, ['entryNavLabel']) && only(n.id, new Set())) ids.add(n.id);
+  for (const n of Object.values(nodes))
+    if (n?.kind === 'element' && bound(n.ariaLabel, ['entryNavLabel']) && only(n.id, new Set())) ids.add(n.id);
   return ids;
 }
 

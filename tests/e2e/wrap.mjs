@@ -12,16 +12,21 @@ const nativeWindow = await app.browserWindow(win);
 const frame = await createProject(win, { name: 'Wrap Studio', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
-const history = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
+const history = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const menu = win.getByRole('menu');
 const row = (id) => win.locator(`.layers-tree [data-node="${id}"]`);
-const selected = () => win.locator('.layers-tree [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.node));
+const selected = () =>
+  win.locator('.layers-tree [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.node));
 /** Press a chord as native input, the way the keyboard delivers it, so it passes the main process's forwarding (see undo.mjs). */
 const chord = (key, shift = false) =>
   nativeWindow.evaluate(
@@ -75,7 +80,8 @@ await frame.getByText('Call us', { exact: true }).waitFor();
 const before = await page();
 
 step('Shift-click picks both buttons in Layers, and their menu wraps them in a Row as one change');
-if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Layers"]').click();
 // The heading picked on the page opens its section in Layers, showing the buttons beside it.
 await pickHeading();
 await row(book).waitFor();

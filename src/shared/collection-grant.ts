@@ -87,40 +87,68 @@ const NEVER_SENT = ['redirectFrom', 'entryId'] as const;
 const NEVER_SET = ['sourceId', 'archiveTemplate'] as const;
 
 /** How a synced collection's refusal is said, wherever it is met. */
-export const syncedRefusal = (name: string) => `The ${name} collection is synced from an external source, so its entries are read-only here and it can't be deleted until the author detaches it from its source in the editor. Its index settings, fields and groupings can still be changed with define_collection.`;
+export const syncedRefusal = (name: string) =>
+  `The ${name} collection is synced from an external source, so its entries are read-only here and it can't be deleted until the author detaches it from its source in the editor. Its index settings, fields and groupings can still be changed with define_collection.`;
 
 type Collections = Record<string, Collection> | undefined;
-const collectionIn = (collections: Collections, id: string) => (collections && Object.hasOwn(collections, id) ? collections[id] : undefined);
+const collectionIn = (collections: Collections, id: string) =>
+  collections && Object.hasOwn(collections, id) ? collections[id] : undefined;
 
 /** A deletion is that one entry removed, its links refused rather than pointed elsewhere (the engine says where they are). */
-function entryRemoveRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'entry' }>, collections: Collections): string | null {
+function entryRemoveRefusal(
+  ops: readonly EditOperation[],
+  grant: Extract<CollectionWriteGrant, { kind: 'entry' }>,
+  collections: Collections
+): string | null {
   const [op, ...rest] = ops;
-  if (!op || rest.length || op.type !== 'entry.remove' || grant.entryId === undefined || op.entryId !== grant.entryId || op.collectionId !== grant.collectionId) return 'The entry tool may delete only the one entry it was asked to.';
-  if (op.replacementEntryId !== undefined || op.replacementPageId !== undefined) return 'The entry tool never points links to a deleted entry elsewhere.';
+  if (
+    !op ||
+    rest.length ||
+    op.type !== 'entry.remove' ||
+    grant.entryId === undefined ||
+    op.entryId !== grant.entryId ||
+    op.collectionId !== grant.collectionId
+  )
+    return 'The entry tool may delete only the one entry it was asked to.';
+  if (op.replacementEntryId !== undefined || op.replacementPageId !== undefined)
+    return 'The entry tool never points links to a deleted entry elsewhere.';
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   return null;
 }
 
-function entryRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'entry' }>, collections: Collections): string | null {
+function entryRefusal(
+  ops: readonly EditOperation[],
+  grant: Extract<CollectionWriteGrant, { kind: 'entry' }>,
+  collections: Collections
+): string | null {
   if (grant.remove) return entryRemoveRefusal(ops, grant, collections);
   const write = ops.at(-1);
   const terms = ops.slice(0, -1);
   if (!write) return 'The entry tool sent nothing to change.';
   if (write.type !== 'entry.create' && write.type !== 'entry.update') return 'The entry tool may write only the one entry it was asked to.';
-  if (grant.entryId === undefined ? write.type !== 'entry.create' : write.type !== 'entry.update' || write.entryId !== grant.entryId) return 'The entry tool may write only the one entry it was asked to.';
+  if (grant.entryId === undefined ? write.type !== 'entry.create' : write.type !== 'entry.update' || write.entryId !== grant.entryId)
+    return 'The entry tool may write only the one entry it was asked to.';
   if (write.collectionId !== grant.collectionId) return 'The entry tool may write only an entry of the collection it named.';
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   // An update names its entry, which the check above holds to the grant; nothing else of these is the tool's.
-  if (NEVER_SENT.some((k) => k in write && (k !== 'entryId' || write.type === 'entry.create') && (write as Record<string, unknown>)[k] !== undefined)) return 'The entry tool never keeps an old address working, nor chooses a new entry’s ID.';
+  if (
+    NEVER_SENT.some(
+      (k) => k in write && (k !== 'entryId' || write.type === 'entry.create') && (write as Record<string, unknown>)[k] !== undefined
+    )
+  )
+    return 'The entry tool never keeps an old address working, nor chooses a new entry’s ID.';
   // A translation link writes the other version too: only the one the call was asked to link.
-  if (write.linkTranslationTo !== undefined && write.linkTranslationTo !== grant.translationOf) return 'The entry tool links only the translation it was asked to.';
+  if (write.linkTranslationTo !== undefined && write.linkTranslationTo !== grant.translationOf)
+    return 'The entry tool links only the translation it was asked to.';
   for (const op of terms) {
-    if (op.type !== 'collection.createTerm' || op.collectionId !== grant.collectionId) return 'The entry tool may add only terms of the entry’s own collection.';
+    if (op.type !== 'collection.createTerm' || op.collectionId !== grant.collectionId)
+      return 'The entry tool may add only terms of the entry’s own collection.';
     // A term the entry is not filed under would be one the tool was never asked for.
     const filed = write.terms && Object.hasOwn(write.terms, op.taxonomyId) ? write.terms[op.taxonomyId] : [];
-    if (op.termId === undefined || !Array.isArray(filed) || !filed.includes(op.termId)) return 'The entry tool adds a term only to file the entry under it.';
+    if (op.termId === undefined || !Array.isArray(filed) || !filed.includes(op.termId))
+      return 'The entry tool adds a term only to file the entry under it.';
   }
   return null;
 }
@@ -129,7 +157,14 @@ type SchemaOp = Extract<EditOperation, { type: 'collection.create' | 'collection
 
 /** A value as text whatever order its keys were written in, so two field definitions compare by what they say. */
 const canonical = (v: unknown): string =>
-  Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v);
+  Array.isArray(v)
+    ? `[${v.map(canonical).join(',')}]`
+    : v && typeof v === 'object'
+      ? `{${Object.keys(v)
+          .sort()
+          .map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`)
+          .join(',')}}`
+      : JSON.stringify(v);
 
 /**
  * What an update would change of a list field beyond what the call may: its label, what a row is called, its title cell
@@ -137,7 +172,8 @@ const canonical = (v: unknown): string =>
  * its label and the choices of an enum added after its own, and nothing else of the field changes.
  */
 function listLoss(field: string, now: Record<string, unknown>, was: Record<string, unknown>): string | null {
-  const own = (v: unknown): Record<string, Record<string, unknown>> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, Record<string, unknown>>) : {});
+  const own = (v: unknown): Record<string, Record<string, unknown>> =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, Record<string, unknown>>) : {};
   const cellsNow = own(now.fields);
   const cellsWas = own(was.fields);
   for (const [cell, c] of Object.entries(cellsWas)) {
@@ -146,14 +182,19 @@ function listLoss(field: string, now: Record<string, unknown>, was: Record<strin
     if (next.type !== c.type) return `The collection tool never changes a cell’s type: “${cell}” of “${field}” is ${String(c.type)}.`;
     const { label: _a, options: after, ...rest } = next;
     const { label: _b, options: before, ...kept } = c;
-    if (Array.isArray(before) && (!Array.isArray(after) || before.some((o, i) => canonical(o) !== canonical(after[i])))) return `The collection tool changes no choice of “${cell}” in “${field}”, only adding them after its own.`;
-    if (canonical(rest) !== canonical(kept)) return `The collection tool changes no more of “${cell}” in “${field}” than its label and its choices.`;
+    if (Array.isArray(before) && (!Array.isArray(after) || before.some((o, i) => canonical(o) !== canonical(after[i]))))
+      return `The collection tool changes no choice of “${cell}” in “${field}”, only adding them after its own.`;
+    if (canonical(rest) !== canonical(kept))
+      return `The collection tool changes no more of “${cell}” in “${field}” than its label and its choices.`;
   }
   // The cells it has keep their place, first and in their order: a new one goes after them.
-  if (canonical(Object.keys(cellsNow).slice(0, Object.keys(cellsWas).length)) !== canonical(Object.keys(cellsWas))) return `The collection tool adds cells to “${field}” only after those it has, which keep their order.`;
+  if (canonical(Object.keys(cellsNow).slice(0, Object.keys(cellsWas).length)) !== canonical(Object.keys(cellsWas)))
+    return `The collection tool adds cells to “${field}” only after those it has, which keep their order.`;
   const { label: _c, itemLabel: _d, titleField: _e, min: _f, max: _g, fields: _h, ...rest } = now;
   const { label: _i, itemLabel: _j, titleField: _k, min: _l, max: _m, fields: _n, ...kept } = was;
-  return canonical(rest) !== canonical(kept) ? `The collection tool changes no more of the list “${field}” than its label, what a row is called, its title cell, its limits and its cells.` : null;
+  return canonical(rest) !== canonical(kept)
+    ? `The collection tool changes no more of the list “${field}” than its label, what a row is called, its title cell, its limits and its cells.`
+    : null;
 }
 
 /**
@@ -187,10 +228,12 @@ function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteG
         const gone = dropped(field);
         const options = Array.isArray(now.options) ? now.options : [];
         const kept = was.options.filter((o) => !gone.has(o.value));
-        if (kept.some((o, i) => canonical(o) !== canonical(options[i]))) return `The collection tool removes no choice of “${field}” but those it was asked to, and changes none, only adding them after its own.`;
+        if (kept.some((o, i) => canonical(o) !== canonical(options[i])))
+          return `The collection tool removes no choice of “${field}” but those it was asked to, and changes none, only adding them after its own.`;
         // A choice removed never comes back in the same change, under another label or at all.
         const valueOf = (o: unknown) => (typeof o === 'string' ? o : (o as { value?: unknown } | null)?.value);
-        if (options.some((o) => gone.has(valueOf(o) as string))) return `The collection tool never adds back a choice of “${field}” it was asked to remove.`;
+        if (options.some((o) => gone.has(valueOf(o) as string)))
+          return `The collection tool never adds back a choice of “${field}” it was asked to remove.`;
         // A default removed with its choice moves to the first choice left, as a new choice field's is its first, and a
         // required field's to the first that is something.
         if (gone.has(was.default)) {
@@ -205,10 +248,12 @@ function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteG
     }
     const order = Object.keys(next);
     if (grant.fieldOrder) {
-      if (canonical(order) !== canonical(grant.fieldOrder)) return `The collection tool puts the fields of ${name} only in the order it was asked to.`;
+      if (canonical(order) !== canonical(grant.fieldOrder))
+        return `The collection tool puts the fields of ${name} only in the order it was asked to.`;
     } else {
       const kept = order.filter((f) => Object.hasOwn(have, f));
-      if (canonical(kept) !== canonical(Object.keys(have).filter((f) => kept.includes(f)))) return `The collection tool moves the fields of ${name} only when asked for their order.`;
+      if (canonical(kept) !== canonical(Object.keys(have).filter((f) => kept.includes(f))))
+        return `The collection tool moves the fields of ${name} only when asked for their order.`;
     }
   }
   if (op.taxonomies !== undefined) {
@@ -230,18 +275,25 @@ function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteG
   return null;
 }
 
-function schemaRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'schema' }>, collections: Collections): string | null {
+function schemaRefusal(
+  ops: readonly EditOperation[],
+  grant: Extract<CollectionWriteGrant, { kind: 'schema' }>,
+  collections: Collections
+): string | null {
   const [op, ...rest] = ops;
   const type = grant.action === 'create' ? 'collection.create' : grant.action === 'delete' ? 'collection.remove' : 'collection.update';
-  if (!op || rest.length || op.type !== type || op.collectionId !== grant.collectionId) return 'The collection tool may change only the one collection it was asked to.';
+  if (!op || rest.length || op.type !== type || op.collectionId !== grant.collectionId)
+    return 'The collection tool may change only the one collection it was asked to.';
   // Deleting it takes its entries with it, which the call was asked for; the engine refuses one anything outside it needs.
   if (op.type === 'collection.remove') {
     const c = collectionIn(collections, op.collectionId);
     return c && isSyncedCollection(c.settings) ? syncedRefusal(c.settings.name) : null;
   }
-  if (NEVER_SET.some((k) => k in op && (op as Record<string, unknown>)[k] !== undefined)) return 'The collection tool never detaches a collection from its source, nor sets its index layout.';
+  if (NEVER_SET.some((k) => k in op && (op as Record<string, unknown>)[k] !== undefined))
+    return 'The collection tool never detaches a collection from its source, nor sets its index layout.';
   // A translation link writes the other collection too: only the one the call was asked to link.
-  if (op.linkTranslationTo !== undefined && op.linkTranslationTo !== grant.translationOf) return 'The collection tool links only the translation it was asked to.';
+  if (op.linkTranslationTo !== undefined && op.linkTranslationTo !== grant.translationOf)
+    return 'The collection tool links only the translation it was asked to.';
   if (op.type === 'collection.create') return null;
   const c = collectionIn(collections, op.collectionId);
   if (!c) return null;
@@ -284,10 +336,12 @@ const LAYOUT_OPERATIONS = new Set<EditOperation['type']>([
 function layoutRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'layout' }>): string | null {
   const where = grant.owner.kind === 'archive' ? 'index layout' : 'layout';
   for (const op of ops) {
-    if (op.type.startsWith('collection.') || op.type.startsWith('entry.')) return `${op.type} changes the collection itself: this request may change only its ${where}.`;
+    if (op.type.startsWith('collection.') || op.type.startsWith('entry.'))
+      return `${op.type} changes the collection itself: this request may change only its ${where}.`;
     // Its own target, never anything else its payload happens to hold, decides whose node it changes.
     const owner = LAYOUT_OPERATIONS.has(op.type) ? (op as { owner?: { kind?: unknown; id?: unknown } }).owner : undefined;
-    if (!owner || owner.kind !== grant.owner.kind || owner.id !== grant.owner.id) return `${op.type} changes something outside the ${where} this request may change.`;
+    if (!owner || owner.kind !== grant.owner.kind || owner.id !== grant.owner.id)
+      return `${op.type} changes something outside the ${where} this request may change.`;
   }
   return null;
 }
@@ -297,10 +351,17 @@ function layoutRefusal(ops: readonly EditOperation[], grant: Extract<CollectionW
  * `archiveTemplate: "start"`, nothing more, while the collection has an index and still shows the ready-made cards.
  * A second start would replace the layout the run (or the author) has built since with a new one.
  */
-function indexLayoutRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'indexLayout' }>, collections: Collections): string | null {
+function indexLayoutRefusal(
+  ops: readonly EditOperation[],
+  grant: Extract<CollectionWriteGrant, { kind: 'indexLayout' }>,
+  collections: Collections
+): string | null {
   const [op, ...rest] = ops;
-  if (!op || rest.length || op.type !== 'collection.update' || op.collectionId !== grant.collectionId) return 'Starting an index layout changes only that collection’s index layout.';
-  const extra = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && k !== 'archiveTemplate' && (op as Record<string, unknown>)[k] !== undefined);
+  if (!op || rest.length || op.type !== 'collection.update' || op.collectionId !== grant.collectionId)
+    return 'Starting an index layout changes only that collection’s index layout.';
+  const extra = Object.keys(op).filter(
+    (k) => k !== 'type' && k !== 'collectionId' && k !== 'archiveTemplate' && (op as Record<string, unknown>)[k] !== undefined
+  );
   if (op.archiveTemplate !== 'start' || extra.length) return 'Starting an index layout changes nothing else of the collection.';
   const c = collectionIn(collections, grant.collectionId);
   if (!c) return `There is no collection "${grant.collectionId}".`;
@@ -314,7 +375,11 @@ function indexLayoutRefusal(ops: readonly EditOperation[], grant: Extract<Collec
  * description or name; for a term, one of what its archive tells search engines (termSearch, of that term alone), and
  * its rename, which keeps its ID and so its address. Nothing else of the collection, its other terms or its entries.
  */
-function archiveRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'archive' }>, collections: Collections): string | null {
+function archiveRefusal(
+  ops: readonly EditOperation[],
+  grant: Extract<CollectionWriteGrant, { kind: 'archive' }>,
+  collections: Collections
+): string | null {
   const c = collectionIn(collections, grant.collectionId);
   if (!c) return `There is no collection "${grant.collectionId}".`;
   if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
@@ -323,7 +388,12 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
   const refused = `The archive tool may change only the one index or archive it was asked to: ${term ? 'its description, whether search engines may list it, and its name' : 'its description and its name'}.`;
   const allowed = term ? ['termSearch'] : ['description', 'name'];
   // At most one of each, as the tool sends them.
-  if (ops.length > 2 || ops.filter((o) => o.type === 'collection.update').length > 1 || ops.filter((o) => o.type === 'collection.renameTerm').length > 1) return refused;
+  if (
+    ops.length > 2 ||
+    ops.filter((o) => o.type === 'collection.update').length > 1 ||
+    ops.filter((o) => o.type === 'collection.renameTerm').length > 1
+  )
+    return refused;
   for (const op of ops) {
     if ((op as { collectionId?: unknown }).collectionId !== grant.collectionId) return refused;
     if (op.type === 'collection.update') {
@@ -332,17 +402,28 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
       if (term && (op.termSearch?.taxonomyId !== term.taxonomy || op.termSearch.termId !== term.id)) return refused;
       continue;
     }
-    if (op.type === 'collection.renameTerm' && term && op.taxonomyId === term.taxonomy && op.termId === term.id && op.newTermId === term.id) continue;
+    if (op.type === 'collection.renameTerm' && term && op.taxonomyId === term.taxonomy && op.termId === term.id && op.newTermId === term.id)
+      continue;
     return refused;
   }
   return null;
 }
 
 /** The one `entry.reorder` of the collection the reorder tool was asked about, and nothing else. */
-function orderRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'order' }>, collections: Collections): string | null {
+function orderRefusal(
+  ops: readonly EditOperation[],
+  grant: Extract<CollectionWriteGrant, { kind: 'order' }>,
+  collections: Collections
+): string | null {
   const [op, ...rest] = ops;
-  if (!op || rest.length || op.type !== 'entry.reorder' || op.collectionId !== grant.collectionId) return 'The reorder tool may change only the order of the one collection it was asked about.';
-  if (op.entryIds === null ? grant.entryIds !== null : grant.entryIds === null || op.entryIds.length !== grant.entryIds.length || op.entryIds.some((id, i) => id !== grant.entryIds![i])) return 'The reorder tool may set only the order it planned.';
+  if (!op || rest.length || op.type !== 'entry.reorder' || op.collectionId !== grant.collectionId)
+    return 'The reorder tool may change only the order of the one collection it was asked about.';
+  if (
+    op.entryIds === null
+      ? grant.entryIds !== null
+      : grant.entryIds === null || op.entryIds.length !== grant.entryIds.length || op.entryIds.some((id, i) => id !== grant.entryIds![i])
+  )
+    return 'The reorder tool may set only the order it planned.';
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   return null;
@@ -353,13 +434,26 @@ function orderRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWr
  * address, a new one moves it), or removed.
  * Nothing else of the collection, its other terms or its entries.
  */
-function termRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'term' }>, collections: Collections): string | null {
+function termRefusal(
+  ops: readonly EditOperation[],
+  grant: Extract<CollectionWriteGrant, { kind: 'term' }>,
+  collections: Collections
+): string | null {
   const [op, ...rest] = ops;
   const refused = 'The term tool may change only the one term it was asked about, as it was asked to.';
   if (!op || rest.length || (op as { collectionId?: unknown }).collectionId !== grant.collectionId) return refused;
   if (op.type !== 'collection.renameTerm' && op.type !== 'collection.removeTerm') return refused;
-  if ((grant.action === 'rename') !== (op.type === 'collection.renameTerm') || op.taxonomyId !== grant.taxonomyId || op.termId !== grant.termId) return refused;
-  if (op.type === 'collection.renameTerm' && (grant.newTermId === undefined || op.newTermId !== grant.newTermId || op.label !== grant.label)) return refused;
+  if (
+    (grant.action === 'rename') !== (op.type === 'collection.renameTerm') ||
+    op.taxonomyId !== grant.taxonomyId ||
+    op.termId !== grant.termId
+  )
+    return refused;
+  if (
+    op.type === 'collection.renameTerm' &&
+    (grant.newTermId === undefined || op.newTermId !== grant.newTermId || op.label !== grant.label)
+  )
+    return refused;
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   return null;
@@ -371,13 +465,29 @@ function termRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWri
  * keeps every field, option and term it was not asked to remove).
  */
 /** What an entry edit of the replace tool may change: the words it shows, never its address, terms, order or state. */
-const REPLACED_ENTRY_KEYS = new Set(['type', 'collectionId', 'entryId', 'title', 'author', 'excerpt', 'body', 'seoTitle', 'description', 'values']);
+const REPLACED_ENTRY_KEYS = new Set([
+  'type',
+  'collectionId',
+  'entryId',
+  'title',
+  'author',
+  'excerpt',
+  'body',
+  'seoTitle',
+  'description',
+  'values'
+]);
 
 /** The replace tool's batch is the one it planned, and reaches a collection only to change its entries' words. */
-function textReplaceRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'textReplace' }>, collections: Collections): string | null {
+function textReplaceRefusal(
+  ops: readonly EditOperation[],
+  grant: Extract<CollectionWriteGrant, { kind: 'textReplace' }>,
+  collections: Collections
+): string | null {
   if (canonical(ops) !== canonical(grant.operations)) return 'The replace tool may make only the edits it planned.';
   for (const op of ops) {
-    if (op.type.startsWith('collection.') || (op.type.startsWith('entry.') && op.type !== 'entry.update')) return `${op.type} changes a collection itself, which the replace tool never does.`;
+    if (op.type.startsWith('collection.') || (op.type.startsWith('entry.') && op.type !== 'entry.update'))
+      return `${op.type} changes a collection itself, which the replace tool never does.`;
     if (op.type !== 'entry.update') continue;
     const extra = Object.keys(op).filter((k) => !REPLACED_ENTRY_KEYS.has(k) && (op as Record<string, unknown>)[k] !== undefined);
     if (extra.length) return `The replace tool changes only an entry's words, not its ${extra.join(' or ')}.`;
@@ -388,7 +498,11 @@ function textReplaceRefusal(ops: readonly EditOperation[], grant: Extract<Collec
   return null;
 }
 
-export function collectionGrantRefusal(ops: readonly EditOperation[], grant: CollectionWriteGrant, collections?: Collections): string | null {
+export function collectionGrantRefusal(
+  ops: readonly EditOperation[],
+  grant: CollectionWriteGrant,
+  collections?: Collections
+): string | null {
   switch (grant.kind) {
     case 'textReplace':
       return textReplaceRefusal(ops, grant, collections);

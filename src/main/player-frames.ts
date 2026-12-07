@@ -56,7 +56,13 @@ export function playerFrameAllowed(url: string, frame: FrameView | null | undefi
  * on its own, not at the editor's asking. Refused before any request is made, so a form a component's code submits
  * (`form.submit()` too, which no listener in the page sees) never reaches what it posts to.
  */
-export function leavesComponentPreview(url: string, frame: FrameView | null | undefined, initiator: FrameView | null | undefined, editor: FrameView, devUrl: string | null): boolean {
+export function leavesComponentPreview(
+  url: string,
+  frame: FrameView | null | undefined,
+  initiator: FrameView | null | undefined,
+  editor: FrameView,
+  devUrl: string | null
+): boolean {
   if (!devUrl || initiator === editor || !live(frame)) return false;
   try {
     if (frame.parent !== editor || !sameOrigin(frame.url, devUrl)) return false;
@@ -75,7 +81,10 @@ export function leavesComponentPreview(url: string, frame: FrameView | null | un
  * live session this app is a guest in, the host's preview as this computer's loopback server shows it (#766).
  * Null while there is neither.
  */
-export function canvasPreviewUrl(dev: { status: { state: string; url?: string } } | null | undefined, remote: { previewAccess: { url: string } | null }): string | null {
+export function canvasPreviewUrl(
+  dev: { status: { state: string; url?: string } } | null | undefined,
+  remote: { previewAccess: { url: string } | null }
+): string | null {
   if (dev?.status.state === 'ready' && typeof dev.status.url === 'string') return dev.status.url;
   return remote.previewAccess?.url ?? null;
 }

@@ -5,7 +5,18 @@
  * The drive is a stand-in (setCloudFiles): a file it holds reads as a placeholder until it is downloaded.
  */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -79,7 +90,10 @@ async function makeProject(name: string): Promise<string> {
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
   mkdirSync(join(dir, 'node_modules/.bin'));
   symlinkSync('../@sveltejs/kit/package.json', join(dir, 'node_modules/.bin/kit'));
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   return dir;
 }
 
@@ -147,7 +161,8 @@ function cloudDrive() {
     heldLook = n;
     lookGate = new Promise<void>((r) => (drive.answer = r));
   };
-  const stopped = (signal: AbortSignal) => new Promise<void>((r) => (signal.aborted ? r() : signal.addEventListener('abort', () => r(), { once: true })));
+  const stopped = (signal: AbortSignal) =>
+    new Promise<void>((r) => (signal.aborted ? r() : signal.addEventListener('abort', () => r(), { once: true })));
   setCloudFiles({
     cloudOnly: async () => false,
     keepLocal: async () => true,
@@ -224,7 +239,8 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     const evicted = drive.evict(dir);
     // More than are downloaded at once, the project's documents and its configuration among them.
     expect(evicted.length).toBeGreaterThan(16);
-    for (const rel of ['siteorigin.project.json', 'siteorigin/site.json', 'package.json', 'vite.config.js']) expect(evicted).toContain(join(dir, rel));
+    for (const rel of ['siteorigin.project.json', 'siteorigin/site.json', 'package.json', 'vite.config.js'])
+      expect(evicted).toContain(join(dir, rel));
     // When the session first reads the project, against the downloads.
     const real = ProjectSession.open.bind(ProjectSession);
     vi.spyOn(ProjectSession, 'open').mockImplementation((...args) => (drive.events.push('session'), real(...args)));
@@ -487,22 +503,25 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
 });
 
 describe('the macOS look and download', () => {
-  it.runIf(process.platform === 'darwin')('finds no file in the cloud only in a local project, and reads a file through to download it', async () => {
-    const dir = temp('local-files');
-    mkdirSync(join(dir, 'src', 'routes'), { recursive: true });
-    const page = join(dir, 'src', 'routes', '+page.svelte');
-    writeFileSync(page, '<h1>Hi</h1>');
-    mkdirSync(join(dir, 'node_modules', 'vite'), { recursive: true });
-    writeFileSync(join(dir, 'node_modules', 'vite', 'package.json'), '{}');
-    expect(await darwinCloudFiles.cloudOnlyFiles(dir)).toEqual([]);
-    expect(await darwinCloudFiles.cloudOnlyFiles(dir, { first: true })).toEqual([]);
-    expect(await darwinCloudFiles.download(page, new AbortController().signal)).toBe(true);
-    // One gone since it was found needs nothing; one that cannot be read through (a folder, here) was not downloaded.
-    expect(await darwinCloudFiles.download(join(dir, 'missing.svelte'), new AbortController().signal)).toBe(true);
-    expect(await darwinCloudFiles.download(join(dir, 'src', 'missing', 'x.svelte'), new AbortController().signal)).toBe(true);
-    expect(await darwinCloudFiles.download(join(dir, 'src'), new AbortController().signal)).toBe(false);
-    const stopped = new AbortController();
-    stopped.abort();
-    expect(await darwinCloudFiles.download(page, stopped.signal)).toBe(false);
-  });
+  it.runIf(process.platform === 'darwin')(
+    'finds no file in the cloud only in a local project, and reads a file through to download it',
+    async () => {
+      const dir = temp('local-files');
+      mkdirSync(join(dir, 'src', 'routes'), { recursive: true });
+      const page = join(dir, 'src', 'routes', '+page.svelte');
+      writeFileSync(page, '<h1>Hi</h1>');
+      mkdirSync(join(dir, 'node_modules', 'vite'), { recursive: true });
+      writeFileSync(join(dir, 'node_modules', 'vite', 'package.json'), '{}');
+      expect(await darwinCloudFiles.cloudOnlyFiles(dir)).toEqual([]);
+      expect(await darwinCloudFiles.cloudOnlyFiles(dir, { first: true })).toEqual([]);
+      expect(await darwinCloudFiles.download(page, new AbortController().signal)).toBe(true);
+      // One gone since it was found needs nothing; one that cannot be read through (a folder, here) was not downloaded.
+      expect(await darwinCloudFiles.download(join(dir, 'missing.svelte'), new AbortController().signal)).toBe(true);
+      expect(await darwinCloudFiles.download(join(dir, 'src', 'missing', 'x.svelte'), new AbortController().signal)).toBe(true);
+      expect(await darwinCloudFiles.download(join(dir, 'src'), new AbortController().signal)).toBe(false);
+      const stopped = new AbortController();
+      stopped.abort();
+      expect(await darwinCloudFiles.download(page, stopped.signal)).toBe(false);
+    }
+  );
 });

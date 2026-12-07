@@ -12,7 +12,18 @@ import { findTheme } from '@catalogue/index';
 import { buildPack, writeRelease } from '../../src/main/packs/build';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { bundledPackRoots } from '../../src/main/packs/installed';
-import { LOCKED_RELEASES, LOCK_FILE, STAGING, STATIC_HTML_CHECKS, committedReleaseProblems, lockedReleases, readLock, refreshReleases, removeUnshipped, type StagedRelease } from '../../scripts/packs/locked-releases';
+import {
+  LOCKED_RELEASES,
+  LOCK_FILE,
+  STAGING,
+  STATIC_HTML_CHECKS,
+  committedReleaseProblems,
+  lockedReleases,
+  readLock,
+  refreshReleases,
+  removeUnshipped,
+  type StagedRelease
+} from '../../scripts/packs/locked-releases';
 import { ROOT, metaOf } from './fixtures/packs';
 
 const dirs: string[] = [];
@@ -35,7 +46,13 @@ describe('the bundled pack declaration', () => {
   });
 
   it('puts each committed release in the folder of its kind: shipped themes packaged, fixtures never', () => {
-    expect(LOCKED_RELEASES).toEqual(BUNDLED_PACKS.map((p) => ({ ...p, dir: p.devOnly ? 'resources/packs-dev' : 'resources/packs', staticHtml: STATIC_HTML_CHECKS[p.id] ?? {} })));
+    expect(LOCKED_RELEASES).toEqual(
+      BUNDLED_PACKS.map((p) => ({
+        ...p,
+        dir: p.devOnly ? 'resources/packs-dev' : 'resources/packs',
+        staticHtml: STATIC_HTML_CHECKS[p.id] ?? {}
+      }))
+    );
     // The lock pins exactly the declared packs.
     expect(Object.keys(readLock(ROOT).packs).sort()).toEqual([...BUNDLED_PACK_IDS].sort());
   });
@@ -60,7 +77,16 @@ function authored(id: string): AuthoredPack {
   const foundation = findTheme('foundation')!;
   // Without Foundation's content, which places sample pictures this release does not carry.
   const author = createPack(
-    metaOf(foundation, { id, name: 'Aurora', fonts: foundation.fonts.map((f) => builtinFont(f.name)), pageLayouts: undefined, patterns: undefined, siteKits: undefined, collectionLayouts: undefined, defaults: undefined })
+    metaOf(foundation, {
+      id,
+      name: 'Aurora',
+      fonts: foundation.fonts.map((f) => builtinFont(f.name)),
+      pageLayouts: undefined,
+      patterns: undefined,
+      siteKits: undefined,
+      collectionLayouts: undefined,
+      defaults: undefined
+    })
   );
   return author.define(foundation.components.map((c) => author.adopt(c)));
 }
@@ -74,11 +100,19 @@ async function stage(theme: AuthoredPack, dir: string): Promise<StagedRelease> {
   const likeDir = join(ROOT, LOCKED_RELEASES.find((r) => r.id === like.id)!.dir, like.id);
   const { pack, files } = buildPack(theme);
   const own = like.id === theme.id;
-  const previewFiles = Object.values(like.previews ?? {}).flatMap((p) => [p.default, ...Object.values(p.variants ?? {}).flatMap((o) => Object.values(o))]);
+  const previewFiles = Object.values(like.previews ?? {}).flatMap((p) => [
+    p.default,
+    ...Object.values(p.variants ?? {}).flatMap((o) => Object.values(o))
+  ]);
   const mediaFiles = own ? (like.media ?? []).map((m) => m.file) : [];
   const bytes = new Map([...previewFiles, ...mediaFiles].map((f) => [f, readFileSync(join(likeDir, f))]));
   const staged = join(dir, STAGING, pack.id);
-  const digest = writeRelease(staged, { ...pack, previews: like.previews, ...(own && like.media ? { media: like.media } : {}) }, files, bytes);
+  const digest = writeRelease(
+    staged,
+    { ...pack, previews: like.previews, ...(own && like.media ? { media: like.media } : {}) },
+    files,
+    bytes
+  );
   const loaded = await loadPackDir(staged, { dir, source: 'bundled' });
   return { pack: loaded.pack, digest, line: pack.id };
 }
@@ -104,7 +138,9 @@ describe('a third bundled pack', () => {
     expect(Object.keys(lock.packs)).toEqual(IDS);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
     // Without the third declared, the same releases are not what the lock pins.
-    expect(await committedReleaseProblems(root, lockedReleases(BUNDLED_PACKS))).toEqual([`${LOCK_FILE} must pin exactly ${[...BUNDLED_PACK_IDS].sort().join(', ')} (it pins ${[...IDS].sort().join(', ')}).`]);
+    expect(await committedReleaseProblems(root, lockedReleases(BUNDLED_PACKS))).toEqual([
+      `${LOCK_FILE} must pin exactly ${[...BUNDLED_PACK_IDS].sort().join(', ')} (it pins ${[...IDS].sort().join(', ')}).`
+    ]);
 
     // The app loads them in the declared order, not by name, so Foundation stays the default theme.
     const { packs, refused } = await loadPacks(bundledPackRoots(root), IDS);
@@ -131,21 +167,33 @@ describe('a third bundled pack', () => {
     await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES, ACCEPT_ALL);
     const lockBefore = readFileSync(join(root, LOCK_FILE), 'utf8');
     const missing = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), authored('foundation-alt')], stage, RELEASES);
-    await expect(missing).rejects.toThrow(/builder-themes bundles foundation, foundation-alt; this repository locks foundation, aurora, foundation-alt\. Declare each bundled theme in BUNDLED_PACKS/);
-    const fixture = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), { ...authored(THIRD), devOnly: true }, authored('foundation-alt')], stage, RELEASES);
+    await expect(missing).rejects.toThrow(
+      /builder-themes bundles foundation, foundation-alt; this repository locks foundation, aurora, foundation-alt\. Declare each bundled theme in BUNDLED_PACKS/
+    );
+    const fixture = refreshReleases(
+      root,
+      'b'.repeat(40),
+      [authored('foundation'), { ...authored(THIRD), devOnly: true }, authored('foundation-alt')],
+      stage,
+      RELEASES
+    );
     await expect(fixture).rejects.toThrow(/builder-themes' aurora must not be a development fixture/);
     const foundationManifest = join(root, 'resources', 'packs', 'foundation', PACK_MANIFEST);
     const manifestBefore = readFileSync(foundationManifest, 'utf8');
     // A release that fails after another has staged a changed release leaves the committed ones and the lock as they were.
     let calls = 0;
-    const failing = (theme: AuthoredPack, dir: string) => (++calls === 2 ? Promise.reject(new Error('drawing failed')) : stage({ ...theme, description: 'Changed.' }, dir));
+    const failing = (theme: AuthoredPack, dir: string) =>
+      ++calls === 2 ? Promise.reject(new Error('drawing failed')) : stage({ ...theme, description: 'Changed.' }, dir);
     await expect(refreshReleases(root, 'b'.repeat(40), IDS.map(authored), failing, RELEASES)).rejects.toThrow('drawing failed');
     expect(readFileSync(foundationManifest, 'utf8')).toBe(manifestBefore);
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
     // Releases that load alone but not together (here a second copy of Foundation, as a fixture) replace nothing either.
     const doubled = async (theme: AuthoredPack, dir: string) => {
       const s = await stage({ ...theme, description: 'Changed.' }, dir);
-      if (theme.id === THIRD) cpSync(join(root, 'resources', 'packs', STAGING, 'foundation'), join(root, 'resources', 'packs-dev', STAGING, 'foundation'), { recursive: true });
+      if (theme.id === THIRD)
+        cpSync(join(root, 'resources', 'packs', STAGING, 'foundation'), join(root, 'resources', 'packs-dev', STAGING, 'foundation'), {
+          recursive: true
+        });
       return s;
     };
     await expect(refreshReleases(root, 'b'.repeat(40), IDS.map(authored), doubled, RELEASES)).rejects.toThrow(/do not load together/);
@@ -153,20 +201,51 @@ describe('a third bundled pack', () => {
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
     // Code checked for plain HTML that changed replaces nothing until each changed component is accepted by name.
     const edited = (theme: AuthoredPack, dir: string) =>
-      stage({ ...theme, components: theme.components.map((c) => (c.componentId === 'hero.split' && typeof c.source === 'string' ? { ...c, source: `${c.source}\n<!-- changed -->\n` } : c)) }, dir);
-    await expect(refreshReleases(root, 'b'.repeat(40), IDS.map(authored), edited, RELEASES, new Set(['foundation/hero.split']))).rejects.toThrow(
+      stage(
+        {
+          ...theme,
+          components: theme.components.map((c) =>
+            c.componentId === 'hero.split' && typeof c.source === 'string' ? { ...c, source: `${c.source}\n<!-- changed -->\n` } : c
+          )
+        },
+        dir
+      );
+    await expect(
+      refreshReleases(root, 'b'.repeat(40), IDS.map(authored), edited, RELEASES, new Set(['foundation/hero.split']))
+    ).rejects.toThrow(
       /changed: foundation-alt\/hero\.split\. .*--accept-static-html=foundation\/hero\.split,foundation-alt\/hero\.split.*Nothing was replaced\./
     );
     expect(readFileSync(foundationManifest, 'utf8')).toBe(manifestBefore);
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
-    await refreshReleases(root, 'b'.repeat(40), IDS.map(authored), edited, RELEASES, new Set(['foundation/hero.split', 'foundation-alt/hero.split']));
+    await refreshReleases(
+      root,
+      'b'.repeat(40),
+      IDS.map(authored),
+      edited,
+      RELEASES,
+      new Set(['foundation/hero.split', 'foundation-alt/hero.split'])
+    );
     const relocked = readLock(root, RELEASES);
-    expect(relocked.packs.foundation.staticHtml['hero.split']).not.toEqual(JSON.parse(lockBefore).packs.foundation.staticHtml['hero.split']);
-    expect(relocked.packs.foundation.staticHtml['hero.centered']).toEqual(JSON.parse(lockBefore).packs.foundation.staticHtml['hero.centered']);
+    expect(relocked.packs.foundation.staticHtml['hero.split']).not.toEqual(
+      JSON.parse(lockBefore).packs.foundation.staticHtml['hero.split']
+    );
+    expect(relocked.packs.foundation.staticHtml['hero.centered']).toEqual(
+      JSON.parse(lockBefore).packs.foundation.staticHtml['hero.centered']
+    );
     // The third declares no checks, so its copy of the same code is recorded as nothing.
     expect(relocked.packs[THIRD].staticHtml).toEqual({});
     // An ID that is no pack ID is refused before anything is staged under it.
-    const escaping = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), { ...authored(THIRD), id: '../aurora' }, authored('foundation-alt')], stage, lockedReleases([{ id: 'foundation', devOnly: false }, { id: '../aurora', devOnly: false }, { id: 'foundation-alt', devOnly: true }]));
+    const escaping = refreshReleases(
+      root,
+      'b'.repeat(40),
+      [authored('foundation'), { ...authored(THIRD), id: '../aurora' }, authored('foundation-alt')],
+      stage,
+      lockedReleases([
+        { id: 'foundation', devOnly: false },
+        { id: '../aurora', devOnly: false },
+        { id: 'foundation-alt', devOnly: true }
+      ])
+    );
     await expect(escaping).rejects.toThrow(/"\.\.\/aurora" are not valid pack IDs/);
     for (const folder of ['packs', 'packs-dev']) expect(existsSync(join(root, 'resources', folder, STAGING))).toBe(false);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);

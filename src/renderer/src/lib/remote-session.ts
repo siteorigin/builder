@@ -10,7 +10,19 @@ import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { refKey, type ProjectState } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
 import { isSyncedCollection } from '@shared/collections';
-import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
+import {
+  api,
+  confirmDialog,
+  getState,
+  keepUnsent,
+  memoryRelease,
+  SAID_ELSEWHERE,
+  setState,
+  toast,
+  transport,
+  useStore,
+  type State
+} from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
 import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from '@shared/remote-snapshot';
@@ -60,7 +72,8 @@ export const showsRemote = () => shown !== null;
 /** The join the store's remote state names, when it is admitted. */
 export const admittedRemote = (s: Pick<State, 'remote'>): AdmittedRemote | null => (s.remote.phase === 'admitted' ? s.remote : null);
 /** Whether the editor shows the host's project as a guest (any phase of an admitted join). */
-export const isRemoteShell = (s: Pick<State, 'remote' | 'snapshot'>) => s.remote.phase === 'admitted' && s.snapshot?.workspaceKey === remoteOpening(s.remote.joinId);
+export const isRemoteShell = (s: Pick<State, 'remote' | 'snapshot'>) =>
+  s.remote.phase === 'admitted' && s.snapshot?.workspaceKey === remoteOpening(s.remote.joinId);
 
 /**
  * The sidebar views a guest has: the host's pages, their layers, what can be inserted from the host's project, the
@@ -79,7 +92,8 @@ export const COLLABORATOR_LEFT_TABS: ReadonlySet<string> = new Set([...REMOTE_LE
  */
 export const COPY_EDITOR_LEFT_TABS: ReadonlySet<string> = new Set(['pages', 'posts', 'layers', 'seo']);
 /** The sidebar views a guest holding `role` has. */
-export const remoteLeftTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_LEFT_TABS : role === 'collaborator' ? COLLABORATOR_LEFT_TABS : REMOTE_LEFT_TABS);
+export const remoteLeftTabs = (role: GuestRole | null | undefined): ReadonlySet<string> =>
+  role === 'copy-editor' ? COPY_EDITOR_LEFT_TABS : role === 'collaborator' ? COLLABORATOR_LEFT_TABS : REMOTE_LEFT_TABS;
 /**
  * Whether the sidebar's list, or the workspace held in the centre (#2886), is one a guest holding `role` does not have:
  * a workspace held with its list hidden is the guest's only while its list is.
@@ -107,9 +121,11 @@ export function guestSeoScope(s: Pick<State, 'remote' | 'snapshot'>): GuestSeoSc
  * Whether a live session's guest can't write the host's project now: a viewer, or a collaborator or copy editor whose
  * editing is paused (the host's AI making changes, the project read-only). False over this computer's own project.
  */
-export const guestHeld = (s: Pick<State, 'remote' | 'snapshot'>): boolean => isRemoteShell(s) && !!s.snapshot?.readOnly && !copyEditing(s.snapshot);
+export const guestHeld = (s: Pick<State, 'remote' | 'snapshot'>): boolean =>
+  isRemoteShell(s) && !!s.snapshot?.readOnly && !copyEditing(s.snapshot);
 /** Whether the editor offers the SEO view: over this computer's own project, or to a guest whose role writes search text (#2187). */
-export const seoViewOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('seo');
+export const seoViewOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean =>
+  !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('seo');
 /** The right panel's views a guest has: the Inspector and Site styles. The project brief is the host's. */
 export const REMOTE_RIGHT_TABS: ReadonlySet<string> = new Set(['inspect', 'styles']);
 /**
@@ -155,38 +171,54 @@ export function guestAiWaits(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>)
 /** A copy editor (#1318) has the Inspector alone: the site's styles are the host's to change. */
 export const COPY_EDITOR_RIGHT_TABS: ReadonlySet<string> = new Set(['inspect']);
 /** The right panel's views a guest holding `role` has. */
-export const remoteRightTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'copy-editor' ? COPY_EDITOR_RIGHT_TABS : REMOTE_RIGHT_TABS);
+export const remoteRightTabs = (role: GuestRole | null | undefined): ReadonlySet<string> =>
+  role === 'copy-editor' ? COPY_EDITOR_RIGHT_TABS : REMOTE_RIGHT_TABS;
 /**
  * The dialogs a guest can open over the host's project: this computer's own Settings, those whose edits a
  * collaborator may make, the Command Menu, and Project health over the findings the host shares (#1797, #1853), each
  * offering only what the guest's role reaches (guestCommand, guestReaches). Every other dialog (export, code, history
  * and versions, components, imports) is the host's, and is never shown in the remote shell.
  */
-export const REMOTE_MODALS: ReadonlySet<string> = new Set(['settings', 'find', 'delete-page', 'set-home', 'swap-component', 'paste-style', 'cmdk', 'health']);
+export const REMOTE_MODALS: ReadonlySet<string> = new Set([
+  'settings',
+  'find',
+  'delete-page',
+  'set-home',
+  'swap-component',
+  'paste-style',
+  'cmdk',
+  'health'
+]);
 /** The guest's role while the editor shows the host's project; null over this computer's own project. */
-export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null => (isRemoteShell(s) && s.remote.phase === 'admitted' ? s.remote.role : null);
+export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null =>
+  isRemoteShell(s) && s.remote.phase === 'admitted' ? s.remote.role : null;
 /**
  * Whether the editor offers Edit with AI (#2778): over this computer's own project, or to a guest whose role has the
  * AI view (a collaborator, which says there when the host hasn't allowed it). A viewer and a copy editor have none.
  */
-export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'> & AiSwitch): boolean => aiFeaturesOn(s) && (!isRemoteShell(s) || remoteAiOffered(shellRole(s)));
+export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'> & AiSwitch): boolean =>
+  aiFeaturesOn(s) && (!isRemoteShell(s) || remoteAiOffered(shellRole(s)));
 /**
  * Whether the editor offers changes to the page's structure and styles (#2778): moving, dragging, duplicating,
  * wrapping, deleting, copying and pasting elements or styles. Over this computer's own project, or to a collaborator,
  * whether or not its editing is paused right now. A viewer changes nothing, and a copy editor only words and pictures.
  */
-export const structureOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !copyGrant(s.snapshot) && (!isRemoteShell(s) || shellRole(s) === 'collaborator');
+export const structureOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean =>
+  !copyGrant(s.snapshot) && (!isRemoteShell(s) || shellRole(s) === 'collaborator');
 /**
  * Whether Edit with AI is offered for what is selected (#2778): over this computer's own project, or to a collaborator
  * the host has allowed AI editing (aiHandoffOffered). The shortcut still opens a collaborator's AI view, which says
  * when the host hasn't allowed it.
  */
-export const editWithAiOffered = (s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'> & AiSwitch): boolean => aiFeaturesOn(s) && (!isRemoteShell(s) || aiHandoffOffered(s));
+export const editWithAiOffered = (s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'> & AiSwitch): boolean =>
+  aiFeaturesOn(s) && (!isRemoteShell(s) || aiHandoffOffered(s));
 /** Why Edit with AI isn't offered to the guest shown (aiChatOffered), or null when it is. */
 export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string | null {
   // A guest's role, only: AI features turned off on this computer hide every way here instead (#3385).
   if (!isRemoteShell(s) || remoteAiOffered(shellRole(s))) return null;
-  return shellRole(s) === 'copy-editor' ? 'AI isn’t part of a copy editor’s role in this live session. Change the words and pictures in the Inspector, or on the page.' : 'AI isn’t part of a viewer’s role in this live session. Ask the host to make you a collaborator.';
+  return shellRole(s) === 'copy-editor'
+    ? 'AI isn’t part of a copy editor’s role in this live session. Change the words and pictures in the Inspector, or on the page.'
+    : 'AI isn’t part of a viewer’s role in this live session. Ask the host to make you a collaborator.';
 }
 /**
  * The Command Menu's commands every guest has (#1853): going to a page, looking at it at another width or in Preview,
@@ -194,7 +226,22 @@ export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string
  * Paste are the host's project's own history and clipboard; exporting, versions, the brief, components and opening
  * another project are the host's, or this computer's once the guest has left.
  */
-const GUEST_COMMANDS: ReadonlySet<string> = new Set(['find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'settings-ai', 'keyboard-shortcuts', 'health', 'close']);
+const GUEST_COMMANDS: ReadonlySet<string> = new Set([
+  'find',
+  'preview',
+  'edit',
+  'desktop',
+  'tablet',
+  'phone',
+  'outline',
+  'sidebar',
+  'dock',
+  'settings',
+  'settings-ai',
+  'keyboard-shortcuts',
+  'health',
+  'close'
+]);
 /**
  * Whether the Command Menu offers the command `id` to a guest holding `role`, which can edit the host's project now
  * when `writable`: the sidebar's and the right panel's views it has, the AI view for a collaborator, and adding a page
@@ -204,7 +251,8 @@ export function guestCommand(id: string, role: GuestRole, writable: boolean): bo
   if (id.startsWith('page:')) return true;
   if (id.startsWith('panel:')) return remoteLeftTabs(role).has(id.slice('panel:'.length));
   // Site settings, its Site details fields (#2894) and its sections (#2896), for a role with the workspace.
-  if (id === 'settings:site' || id.startsWith('details:') || id === 'redirects' || id.startsWith('site-')) return remoteLeftTabs(role).has('site');
+  if (id === 'settings:site' || id.startsWith('details:') || id === 'redirects' || id.startsWith('site-'))
+    return remoteLeftTabs(role).has('site');
   if (id === 'styles') return remoteRightTabs(role).has('styles');
   if (id === 'ai') return remoteAiOffered(role);
   if (id === 'header-menu') return writable && remoteRightTabs(role).has('inspect');
@@ -247,7 +295,14 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
       return Object.hasOwn(state.pages, dest.pageId) && (role !== 'copy-editor' || dest.field === 'title' || dest.field === 'description');
     case 'entry': {
       const collection = Object.hasOwn(state.collections, dest.collectionId) ? state.collections[dest.collectionId] : undefined;
-      return remoteLeftTabs(role).has('posts') && !!collection && !isSyncedCollection(collection.settings) && Object.hasOwn(collection.entries, dest.entryId) && dest.field !== 'canonical' && dest.field !== 'structuredType';
+      return (
+        remoteLeftTabs(role).has('posts') &&
+        !!collection &&
+        !isSyncedCollection(collection.settings) &&
+        Object.hasOwn(collection.entries, dest.entryId) &&
+        dest.field !== 'canonical' &&
+        dest.field !== 'structuredType'
+      );
     }
     case 'element':
       return guestReachesOwner(state, dest.owner);
@@ -256,7 +311,17 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
   }
 }
 /** The File menu's commands that open or act on a project of this computer's: a guest leaves the session first. */
-export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set(['new-project', 'open-project', 'open-project-folder', 'duplicate-project', 'publish', 'publish-changes', 'export', 'import', 'join-live']);
+export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set([
+  'new-project',
+  'open-project',
+  'open-project-folder',
+  'duplicate-project',
+  'publish',
+  'publish-changes',
+  'export',
+  'import',
+  'join-live'
+]);
 
 /**
  * The project revision a page the canvas starts loading now will show. Locally the editor's own: its preview serves
@@ -328,25 +393,46 @@ export function followRemote(): Array<() => void> {
 /** Take a state the main process sent: open the host's project once admitted, follow its changes, and end with it. */
 export function applyRemoteState(next: RemoteState): void {
   const prev = getState().remote;
-  setState({ remote: next, ...(next.phase === 'idle' || (prev.phase !== 'idle' && prev.joinId !== next.joinId) ? { remotePresence: null } : {}) });
+  setState({
+    remote: next,
+    ...(next.phase === 'idle' || (prev.phase !== 'idle' && prev.joinId !== next.joinId) ? { remotePresence: null } : {})
+  });
   if (next.phase === 'admitted') {
     if (shown?.joinId !== next.joinId) void show(next);
     else refresh(shown);
     return;
   }
-  if (shown && (next.phase === 'idle' || next.joinId !== shown.joinId)) end(next.phase === 'idle' ? next.ended : null, prev.phase === 'admitted' && prev.joinId === shown.joinId ? prev.projectName : null);
+  if (shown && (next.phase === 'idle' || next.joinId !== shown.joinId))
+    end(next.phase === 'idle' ? next.ended : null, prev.phase === 'admitted' && prev.joinId === shown.joinId ? prev.projectName : null);
 }
 
 /** Show the host's project for an admitted join: as soon as the host's project has arrived, the editor opens it. */
 async function show(admitted: AdmittedRemote): Promise<void> {
   const joinId = admitted.joinId;
   if (shown) end(null);
-  const entry: Shown = { joinId, remote: remoteApi(joinId), live: null, snapshot: null, waiters: [], sending: new Set(), keptSending: new Set() };
+  const entry: Shown = {
+    joinId,
+    remote: remoteApi(joinId),
+    live: null,
+    snapshot: null,
+    waiters: [],
+    sending: new Set(),
+    keptSending: new Set()
+  };
   shown = entry;
   transport.use(entry.remote);
   // Nothing of this computer's own live session is shown over the host's project (none runs: no project is open),
   // and no dialog or mode of another opening is left open over it.
-  setState({ live: IDLE_LIVE, liveClock: null, remoteReload: { seq: 0, revision: null }, remoteAi: null, remoteAiDraft: null, modal: null, definitionMode: null, templateMode: null });
+  setState({
+    live: IDLE_LIVE,
+    liveClock: null,
+    remoteReload: { seq: 0, revision: null },
+    remoteAi: null,
+    remoteAiDraft: null,
+    modal: null,
+    definitionMode: null,
+    templateMode: null
+  });
   // This join's own AI requests, as the main process holds them (an editor page loaded part way through a join).
   void api.remote
     .ai(joinId)
@@ -374,7 +460,16 @@ function takeLive(entry: Shown, live: LiveProjectSnapshot): void {
  */
 function endedFirst(entry: Shown, sending: Sending | null): ApplyResult {
   const kept = !!sending && entry.keptSending.has(sending);
-  return { ok: false, revision: 0, error: { code: 'CANCELLED', message: 'The live session ended before the host answered. Your change may have been made there.', recoverable: false, ...(kept ? { details: SAID_ELSEWHERE } : {}) } };
+  return {
+    ok: false,
+    revision: 0,
+    error: {
+      code: 'CANCELLED',
+      message: 'The live session ended before the host answered. Your change may have been made there.',
+      recoverable: false,
+      ...(kept ? { details: SAID_ELSEWHERE } : {})
+    }
+  };
 }
 
 /** How long an edit the host made waits for its revision to reach the editor before it is answered anyway. */
@@ -418,7 +513,13 @@ function publish(entry: Shown, changed: boolean): void {
   if (!entry.live || !remote || remote.joinId !== entry.joinId) return;
   const snapshot = remoteSnapshot(remote, entry.live);
   const before = entry.snapshot;
-  if (!changed && before && JSON.stringify(before.readOnly) === JSON.stringify(snapshot.readOnly) && JSON.stringify(before.runtime) === JSON.stringify(snapshot.runtime)) return;
+  if (
+    !changed &&
+    before &&
+    JSON.stringify(before.readOnly) === JSON.stringify(snapshot.readOnly) &&
+    JSON.stringify(before.runtime) === JSON.stringify(snapshot.runtime)
+  )
+    return;
   entry.snapshot = snapshot;
   transport.emit(entry.remote, 'project:changed', snapshot);
 }
@@ -436,7 +537,9 @@ function unsentIn(entry: Shown): UnsentText[] {
     // On its way to the host as the session ended: unanswered, it may have arrived, so it is said to be uncertain.
     ...[...entry.sending].map(({ refused, ...t }) => ({ ...t, ...(refused ? {} : { uncertain: true }) })),
     // A held edit being written is the send above while the host has not answered; once it has, the host has it.
-    ...s.heldEdits.filter((h) => h.workspace === opening && h.text !== null && !(h.writing && ![...entry.sending].some((t) => t.key === h.key))).map((h) => ({ key: h.key, label: h.label, text: h.text! })),
+    ...s.heldEdits
+      .filter((h) => h.workspace === opening && h.text !== null && !(h.writing && ![...entry.sending].some((t) => t.key === h.key)))
+      .map((h) => ({ key: h.key, label: h.label, text: h.text! })),
     ...readUnsent(),
     // The request to the host's AI on its way, and the one being written, held for the join whether or not the guest's
     // role has the AI panel (#1841).
@@ -494,7 +597,11 @@ function end(ended: { reason: string; message: string } | null, projectName: str
  * usual close (it saves what is being typed, or asks); one the author keeps open keeps the join from starting, and so
  * does the author calling the join off meanwhile (`wanted` false once it is).
  */
-export async function joinLive(inviteLink: string, displayName: string, wanted: () => boolean = () => true): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function joinLive(
+  inviteLink: string,
+  displayName: string,
+  wanted: () => boolean = () => true
+): Promise<{ ok: true } | { ok: false; message: string }> {
   if (getState().snapshot && !showsRemote()) {
     const closed = await api.projects.close().catch(() => ({ ok: false }));
     if (!closed.ok) return { ok: false, message: 'The open project was kept open, so the live session was not joined.' };
@@ -537,7 +644,13 @@ export async function confirmLeaveLive(): Promise<boolean> {
     const ok = await confirmDialog({
       title: 'Leave the live session?',
       body: `You stop seeing ${remote.projectName}. To come back, you ask the host to let you in again.`,
-      details: [{ kind: 'keep', text: remote.role !== 'viewer' ? 'Changes already sent to the host’s project stay there.' : 'Nothing in the host’s project changes.' }],
+      details: [
+        {
+          kind: 'keep',
+          text:
+            remote.role !== 'viewer' ? 'Changes already sent to the host’s project stay there.' : 'Nothing in the host’s project changes.'
+        }
+      ],
       confirmLabel: 'Leave session',
       cancelLabel: 'Stay in session',
       tone: 'caution',
@@ -566,30 +679,60 @@ export function remoteApi(joinId: string): RemoteApi {
   const historyRefused = async (): Promise<ApplyResult> => ({
     ok: false,
     revision: revision(),
-    error: { code: 'CONFLICT', message: 'Undo and Redo are the host’s in a live session: ask the host to undo a change.', recoverable: false }
+    error: {
+      code: 'CONFLICT',
+      message: 'Undo and Redo are the host’s in a live session: ask the host to undo a change.',
+      recoverable: false
+    }
   });
   return {
     project: {
       snapshot: async () => mine()?.snapshot ?? null,
       apply: async (batch: EditBatch, opts?: { label?: string; opening?: string }): Promise<ApplyResult> => {
         const entry = mine();
-        if (!entry || (opts?.opening !== undefined && opts.opening !== opening)) return { ok: false, revision: revision(), error: { code: 'SCOPE_MISMATCH', message: 'That change was made in a live session that has ended.', recoverable: false } };
+        if (!entry || (opts?.opening !== undefined && opts.opening !== opening))
+          return {
+            ok: false,
+            revision: revision(),
+            error: { code: 'SCOPE_MISMATCH', message: 'That change was made in a live session that has ended.', recoverable: false }
+          };
         // Whatever reaches here (a shortcut, a drag) is held to what the editor shows: no edit while editing is paused,
         // and a copy editor's only to the words and pictures its editor offers (#1318), which the host checks again.
         // Nothing goes before the host's project has arrived: what may be changed is not known yet.
-        if (!entry.snapshot) return { ok: false, revision: revision(), error: { code: 'CANCELLED', message: 'The host’s project is still on its way. Try again in a moment.', recoverable: true } };
+        if (!entry.snapshot)
+          return {
+            ok: false,
+            revision: revision(),
+            error: { code: 'CANCELLED', message: 'The host’s project is still on its way. Try again in a moment.', recoverable: true }
+          };
         const readOnly = entry.snapshot.readOnly;
         const grant = copyEditing(entry.snapshot);
         const refused = grant ? copyBatchProblem(entry.snapshot.state, grant, batch.operations) : null;
-        if (readOnly && (!grant || refused)) return { ok: false, revision: revision(), error: { code: 'CANCELLED', message: refused?.message ?? readOnly.reason, recoverable: false, ...(refused && batch.operations.length > 1 ? { details: { operationIndex: refused.operationIndex } } : {}) } };
+        if (readOnly && (!grant || refused))
+          return {
+            ok: false,
+            revision: revision(),
+            error: {
+              code: 'CANCELLED',
+              message: refused?.message ?? readOnly.reason,
+              recoverable: false,
+              ...(refused && batch.operations.length > 1 ? { details: { operationIndex: refused.operationIndex } } : {})
+            }
+          };
         const label = opts?.label?.slice(0, LIVE_BATCH_LABEL_MAX);
         // Typed text on its way: kept until the edit is done with, so an ending meanwhile keeps it to copy. Unanswered,
         // it may have been made there; refused (and the project being read again), it was not.
         const typed = typedBeingSent();
-        const sending: Sending | null = typed?.trim() ? { key: fieldKey(batch.operations), label: opts?.label ?? 'Something you typed', text: typed } : null;
+        const sending: Sending | null = typed?.trim()
+          ? { key: fieldKey(batch.operations), label: opts?.label ?? 'Something you typed', text: typed }
+          : null;
         if (sending) entry.sending.add(sending);
         try {
-          const result = await api.remote.apply(joinId, { operations: batch.operations, ...(batch.expectedRevision !== undefined ? { expectedRevision: batch.expectedRevision } : {}), ...(label ? { label } : {}) });
+          const result = await api.remote.apply(joinId, {
+            operations: batch.operations,
+            ...(batch.expectedRevision !== undefined ? { expectedRevision: batch.expectedRevision } : {}),
+            ...(label ? { label } : {})
+          });
           // An answer for a join that has ended meanwhile is never acted on as this computer's project's.
           if (mine() !== entry) return endedFirst(entry, sending);
           // The host has it: nothing is left to keep.
@@ -598,7 +741,9 @@ export function remoteApi(joinId: string): RemoteApi {
           // As a local edit's answer comes with the project that has it, so the caller can select what it made. A
           // project that does not come in time, or an edit refused as out of date, is read from the host as it is now.
           // Tried a few times over: a change event lost and a read that failed should not leave the caller without it.
-          if (result.ok) for (let tries = 0; tries < 3 && mine() === entry && !(await arrival(entry, result.revision)); tries++) if (await refreshFrom(entry)) break;
+          if (result.ok)
+            for (let tries = 0; tries < 3 && mine() === entry && !(await arrival(entry, result.revision)); tries++)
+              if (await refreshFrom(entry)) break;
           if (!result.ok && result.error.code === 'STALE_REVISION') await refreshFrom(entry);
           if (mine() !== entry) return endedFirst(entry, sending);
           return remoteApplyResult(result, revision());
@@ -649,7 +794,10 @@ export function remoteApi(joinId: string): RemoteApi {
       photoMetadata: async () => null,
       webCopyPlan: async () => null,
       // The host's store is read by the host's computer, so its products are chosen there.
-      shopifyCatalogue: async () => ({ ok: false as const, message: 'In a live session, the host chooses the store’s products and collections.' }),
+      shopifyCatalogue: async () => ({
+        ok: false as const,
+        message: 'In a live session, the host chooses the store’s products and collections.'
+      }),
       stopShopifyCatalogue: async () => undefined,
       shopifyCatalogueCount: async () => ({ ok: false as const, message: 'In a live session, the host exports the website.' }),
       sourceSecretNames: async () => [],

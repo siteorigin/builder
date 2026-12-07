@@ -99,5 +99,11 @@ export function isSpotlightPath(path) {
  * @returns {path is string}
  */
 export function isFramePath(path) {
-  return typeof path === 'string' && path.length <= 2048 && path.startsWith('/') && !path.startsWith('//') && !/[\s\u0000-\u001f\u007f\\#]/.test(path);
+  return (
+    typeof path === 'string' &&
+    path.length <= 2048 &&
+    path.startsWith('/') &&
+    !path.startsWith('//') &&
+    !/[\s\u0000-\u001f\u007f\\#]/.test(path)
+  );
 }

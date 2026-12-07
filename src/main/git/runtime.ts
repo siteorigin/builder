@@ -13,7 +13,10 @@ export interface GitRuntimeStatus {
 }
 
 /** Both, looked at side by side; never rejects. The bundled one is asked through its worker, so a ready one has started. */
-export async function gitRuntimeStatus(client: Pick<GitClient, 'version'>, detect: () => Promise<SystemGit> = detectSystemGit): Promise<GitRuntimeStatus> {
+export async function gitRuntimeStatus(
+  client: Pick<GitClient, 'version'>,
+  detect: () => Promise<SystemGit> = detectSystemGit
+): Promise<GitRuntimeStatus> {
   const [bundled, system] = await Promise.all([
     client.version({ timeoutMs: 30_000 }).then(
       (version) => ({ engine: 'isomorphic-git' as const, ready: true as const, version }),

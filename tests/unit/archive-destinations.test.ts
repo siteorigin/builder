@@ -10,7 +10,12 @@ import type { EditorDestination, ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
-vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } }, platform: 'darwin', addEventListener: () => undefined, removeEventListener: () => undefined });
+vi.stubGlobal('window', {
+  builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } },
+  platform: 'darwin',
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined
+});
 vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 
 interface EditorState {
@@ -20,8 +25,13 @@ interface EditorState {
   toasts: Array<{ text: string }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState> & Record<string, unknown>) => void };
-const { openEditorDestination } = (await load('../../src/renderer/src/lib/open-destination')) as { openEditorDestination: (dest: EditorDestination) => void };
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
+};
+const { openEditorDestination } = (await load('../../src/renderer/src/lib/open-destination')) as {
+  openEditorDestination: (dest: EditorDestination) => void;
+};
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const ARCHIVE: OwnerRef = { kind: 'archive', id: 'notes' };
@@ -31,19 +41,29 @@ const FOOTER: OwnerRef = { kind: 'shell', id: 'footer' };
 function notes(): ProjectState {
   return run(
     createStarterState('business', 'Test Studio', false),
-    { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } },
+    {
+      type: 'collection.create',
+      collectionId: 'notes',
+      name: 'Notes',
+      kind: 'editorial',
+      route: '/notes/',
+      pages: { detail: true, archive: true }
+    },
     { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' },
     { type: 'node.insert', newNodeId: 'n_noteform', owner: ARCHIVE, parentId: null, componentId: 'contact.form' },
     { type: 'node.insert', newNodeId: 'n_footerform', owner: FOOTER, parentId: null, componentId: 'contact.form' }
   );
 }
 
-const open = (state: ProjectState) => store.setState({ snapshot: { state, revision: 1, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot });
+const open = (state: ProjectState) =>
+  store.setState({ snapshot: { state, revision: 1, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot });
 const form = (owner: OwnerRef, nodeId: string): EditorDestination => ({ kind: 'form', owner, nodeId, setting: 'connection' });
 const lastToast = () => store.getState().toasts.at(-1)?.text;
 
 describe('a form note about a collection’s archive layout', () => {
-  beforeEach(() => store.setState({ snapshot: null, selection: null, templateMode: null, definitionMode: null, mode: 'edit', toasts: [], modal: null }));
+  beforeEach(() =>
+    store.setState({ snapshot: null, selection: null, templateMode: null, definitionMode: null, mode: 'edit', toasts: [], modal: null })
+  );
 
   it('opens the index layout with the form selected', () => {
     open(notes());
@@ -66,7 +86,15 @@ describe('a form note about a collection’s archive layout', () => {
     const hidden = structuredClone(notes());
     for (const id of hidden.site.pageOrder) hidden.pages[id].showFooter = false;
     // A collection that sorts first and shows no pages at all is passed over.
-    const s = run(hidden, { type: 'collection.create', collectionId: 'a-records', name: 'Records', kind: 'structured', singularName: 'Record', hasBody: false, pages: { detail: false, archive: false } } as EditOperation);
+    const s = run(hidden, {
+      type: 'collection.create',
+      collectionId: 'a-records',
+      name: 'Records',
+      kind: 'structured',
+      singularName: 'Record',
+      hasBody: false,
+      pages: { detail: false, archive: false }
+    } as EditOperation);
     open(s);
     openEditorDestination(form(FOOTER, 'n_footerform'));
     expect(store.getState().templateMode).toEqual({ collectionId: 'notes', entryId: null, archive: true });

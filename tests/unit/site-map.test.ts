@@ -47,9 +47,15 @@ async function sites(routes: Record<string, Reply | ((path: string) => Reply)>) 
 }
 
 const xml = (body: string): Reply => ({ type: 'application/xml', body: `<?xml version="1.0" encoding="UTF-8"?>${body}` });
-const urlset = (...paths: string[]) => xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map((p) => `<url><loc>${p}</loc></url>`).join('')}</urlset>`);
-const index = (...maps: string[]) => xml(`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${maps.map((p) => `<sitemap><loc>${p}</loc></sitemap>`).join('')}</sitemapindex>`);
-const HOME: Reply = { body: '<title>Acme</title><nav><a href="/">Home</a><a href="/about">About us</a><a href="/blog/">Blog</a></nav><main><a href="/contact">Contact</a><a href="/brochure.pdf">Brochure</a><a href="https://elsewhere.com/">Partner</a></main>' };
+const urlset = (...paths: string[]) =>
+  xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map((p) => `<url><loc>${p}</loc></url>`).join('')}</urlset>`);
+const index = (...maps: string[]) =>
+  xml(
+    `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${maps.map((p) => `<sitemap><loc>${p}</loc></sitemap>`).join('')}</sitemapindex>`
+  );
+const HOME: Reply = {
+  body: '<title>Acme</title><nav><a href="/">Home</a><a href="/about">About us</a><a href="/blog/">Blog</a></nav><main><a href="/contact">Contact</a><a href="/brochure.pdf">Brochure</a><a href="https://elsewhere.com/">Partner</a></main>'
+};
 const mapped = (r: SiteMapRead) => {
   if (!r.ok) throw new Error(r.message);
   return r.site;
@@ -59,13 +65,36 @@ describe('mapping a site', () => {
   it('reads the sitemaps its robots.txt names, an index and those it lists, with the navigation first, each page once', async () => {
     const env = await sites({
       'acme.com/': HOME,
-      'acme.com/robots.txt': { type: 'text/plain', body: 'User-agent: *\nSitemap: http://acme.com/sitemap_index.xml\nSitemap: http://elsewhere.com/sitemap.xml\nSitemap: http://private.com/sitemap.xml' },
-      'acme.com/sitemap_index.xml': index('http://acme.com/pages.xml', 'http://acme.com/posts.xml.gz', 'http://acme.com/sitemap_index.xml', 'http://evil.com/more.xml'),
-      'acme.com/pages.xml': urlset('http://acme.com/', 'http://acme.com/about', 'http://acme.com/about/', 'http://acme.com/services#top', 'http://elsewhere.com/x', 'https://acme.com/secure'),
-      'acme.com/posts.xml.gz': { type: 'application/x-gzip', body: gzipSync(urlset('http://acme.com/blog/one', 'http://acme.com/blog/two').body as string) }
+      'acme.com/robots.txt': {
+        type: 'text/plain',
+        body: 'User-agent: *\nSitemap: http://acme.com/sitemap_index.xml\nSitemap: http://elsewhere.com/sitemap.xml\nSitemap: http://private.com/sitemap.xml'
+      },
+      'acme.com/sitemap_index.xml': index(
+        'http://acme.com/pages.xml',
+        'http://acme.com/posts.xml.gz',
+        'http://acme.com/sitemap_index.xml',
+        'http://evil.com/more.xml'
+      ),
+      'acme.com/pages.xml': urlset(
+        'http://acme.com/',
+        'http://acme.com/about',
+        'http://acme.com/about/',
+        'http://acme.com/services#top',
+        'http://elsewhere.com/x',
+        'https://acme.com/secure'
+      ),
+      'acme.com/posts.xml.gz': {
+        type: 'application/x-gzip',
+        body: gzipSync(urlset('http://acme.com/blog/one', 'http://acme.com/blog/two').body as string)
+      }
     });
     const site = mapped(await env.host('Rebuild http://acme.com/about').map('http://acme.com/about'));
-    expect(site).toMatchObject({ origin: 'http://acme.com', title: 'Acme', sitemaps: ['http://acme.com/sitemap_index.xml', 'http://acme.com/pages.xml', 'http://acme.com/posts.xml.gz'], partial: null });
+    expect(site).toMatchObject({
+      origin: 'http://acme.com',
+      title: 'Acme',
+      sitemaps: ['http://acme.com/sitemap_index.xml', 'http://acme.com/pages.xml', 'http://acme.com/posts.xml.gz'],
+      partial: null
+    });
     expect(site.pages.map((p) => [p.path, p.source, p.title ?? null])).toEqual([
       ['/', 'nav', 'Acme'],
       ['/about', 'nav', 'About us'],
@@ -77,13 +106,22 @@ describe('mapping a site', () => {
     ]);
     // Off the site, its other scheme included: counted, never asked, never looked up.
     expect(site.offSite).toBe(5);
-    expect(env.asked).toEqual(['acme.com/', 'acme.com/robots.txt', 'acme.com/sitemap_index.xml', 'acme.com/pages.xml', 'acme.com/posts.xml.gz']);
+    expect(env.asked).toEqual([
+      'acme.com/',
+      'acme.com/robots.txt',
+      'acme.com/sitemap_index.xml',
+      'acme.com/pages.xml',
+      'acme.com/posts.xml.gz'
+    ]);
     expect(env.lookup.mock.calls.map(([h]) => h)).not.toContain('elsewhere.com');
     expect(env.lookup.mock.calls.map(([h]) => h)).not.toContain('private.com');
   });
 
   it('falls back to the usual sitemap address, and to the home page’s links when there is no sitemap at all', async () => {
-    const env = await sites({ 'acme.com/': HOME, 'acme.com/sitemap.xml': { status: 200, body: '<html><body>Page not found</body></html>' } });
+    const env = await sites({
+      'acme.com/': HOME,
+      'acme.com/sitemap.xml': { status: 200, body: '<html><body>Page not found</body></html>' }
+    });
     const site = mapped(await env.host('Map http://acme.com').map('http://acme.com/'));
     expect(env.asked).toEqual(['acme.com/', 'acme.com/robots.txt', 'acme.com/sitemap.xml', 'acme.com/sitemap_index.xml']);
     expect(site.sitemaps).toEqual([]);
@@ -132,7 +170,11 @@ describe('mapping a site', () => {
     expect(await host.map('http://user:pw@acme.com/')).toMatchObject({ ok: false, kind: 'refused' });
     expect(await host.map('ftp://acme.com/')).toMatchObject({ ok: false, kind: 'refused' });
     expect(env.lookup).not.toHaveBeenCalled();
-    expect(await host.map('http://private.com/')).toMatchObject({ ok: false, kind: 'refused', message: expect.stringMatching(/private network/) });
+    expect(await host.map('http://private.com/')).toMatchObject({
+      ok: false,
+      kind: 'refused',
+      message: expect.stringMatching(/private network/)
+    });
     expect(await createWebPageHost(new AbortController().signal).map('http://localhost/')).toMatchObject({ ok: false, kind: 'refused' });
     expect(env.asked).toEqual([]);
   });
@@ -157,12 +199,20 @@ describe('mapping a site', () => {
     const huge = `<urlset>${'<url><loc>http://acme.com/x</loc></url>'.repeat(10)}${' '.repeat(5000)}</urlset>`;
     const env = await sites({
       'acme.com/': HOME,
-      'acme.com/robots.txt': { type: 'text/plain', body: 'Sitemap: http://acme.com/big.xml\nSitemap: http://acme.com/bomb.xml.gz\nSitemap: http://acme.com/ok.xml' },
+      'acme.com/robots.txt': {
+        type: 'text/plain',
+        body: 'Sitemap: http://acme.com/big.xml\nSitemap: http://acme.com/bomb.xml.gz\nSitemap: http://acme.com/ok.xml'
+      },
       'acme.com/big.xml': { type: 'text/xml', body: huge },
       'acme.com/bomb.xml.gz': { type: 'application/gzip', body: gzipSync(huge) },
       'acme.com/ok.xml': urlset('http://acme.com/fine')
     });
-    const host = createWebPageHost(new AbortController().signal, { port: Number(new URL(`http://x:${(servers[0].address() as AddressInfo).port}`).port), lookup: env.lookup, isPublic: () => true, maxBytes: 2000 });
+    const host = createWebPageHost(new AbortController().signal, {
+      port: Number(new URL(`http://x:${(servers[0].address() as AddressInfo).port}`).port),
+      lookup: env.lookup,
+      isPublic: () => true,
+      maxBytes: 2000
+    });
     host.name('http://acme.com');
     const site = mapped(await host.map('http://acme.com/'));
     expect(site.failed.map((f) => [f.url, f.reason])).toEqual([
@@ -173,7 +223,11 @@ describe('mapping a site', () => {
   });
 
   it('lets a page a map showed be read, and only once a result showed it', async () => {
-    const env = await sites({ 'acme.com/': HOME, 'acme.com/sitemap.xml': urlset('http://acme.com/hidden', 'http://acme.com/shown'), 'acme.com/shown': { body: '<h1>Shown</h1>' } });
+    const env = await sites({
+      'acme.com/': HOME,
+      'acme.com/sitemap.xml': urlset('http://acme.com/hidden', 'http://acme.com/shown'),
+      'acme.com/shown': { body: '<h1>Shown</h1>' }
+    });
     const host = env.host('Map http://acme.com');
     mapped(await host.map('http://acme.com/'));
     expect(await host.read('http://acme.com/shown')).toMatchObject({ ok: false, kind: 'refused' });
@@ -222,7 +276,12 @@ describe('a map that falls short', () => {
 
   it('gives the map’s own deadline on its home page as a failure, not a stop', async () => {
     const env = await sites({ 'acme.com/': () => ({ body: '' }) });
-    const slow = createWebPageHost(new AbortController().signal, { port: (servers[0].address() as AddressInfo).port, lookup: async () => new Promise(() => undefined), isPublic: () => true, mapMs: 50 });
+    const slow = createWebPageHost(new AbortController().signal, {
+      port: (servers[0].address() as AddressInfo).port,
+      lookup: async () => new Promise(() => undefined),
+      isPublic: () => true,
+      mapMs: 50
+    });
     slow.name('http://acme.com');
     expect(await slow.map('http://acme.com/')).toMatchObject({ ok: false, kind: 'failed', message: expect.stringMatching(/too long/) });
     expect(env.asked).toEqual([]);
@@ -231,7 +290,10 @@ describe('a map that falls short', () => {
 
 describe('reading a sitemap', () => {
   it('takes XML and gzip files only when asked for a sitemap', async () => {
-    const env = await sites({ 'acme.com/s.xml': urlset('http://acme.com/a'), 'acme.com/s.gz': { type: 'application/octet-stream', body: gzipSync('<urlset><url><loc>http://acme.com/b</loc></url></urlset>') } });
+    const env = await sites({
+      'acme.com/s.xml': urlset('http://acme.com/a'),
+      'acme.com/s.gz': { type: 'application/octet-stream', body: gzipSync('<urlset><url><loc>http://acme.com/b</loc></url></urlset>') }
+    });
     const opts = { port: Number((servers[0].address() as AddressInfo).port), lookup: env.lookup, isPublic: () => true };
     await expect(fetchPage('http://acme.com/s.xml', opts)).rejects.toThrow(/not a web page/);
     expect((await fetchPage('http://acme.com/s.xml', { ...opts, kind: 'sitemap' })).body).toMatch(/<loc>http:\/\/acme.com\/a<\/loc>/);

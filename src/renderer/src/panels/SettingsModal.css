@@ -6,178 +6,777 @@
      assistant's card leads with the connection status, whose action is the page's one primary when it is the
      next step; a hosted provider with no key leads with its key field instead (below). It keeps one height
      whichever section is open and whatever it says, as History does, so the title, the tabs and Close never move. */
-  .modal:has(.settings-body) { width: min(600px, calc(100vw - 48px)); height: min(640px, max(240px, calc(89vh - max(32px, var(--toast-band, 0px))))); }
-  .modal:has(.settings-body) .modal-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 0; overflow: hidden; }
-  .settings-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-  .settings-body > .tabs { flex: none; margin: 0; padding: 0 12px; }
-  .settings-body .tab:focus-visible { outline-offset: -7px; border-radius: var(--r-sm); }
-  .settings-body .tab[aria-selected='true'] svg { color: var(--accent-text); }
-  .settings-panel[hidden] { display: none; }
-  .settings-panel:not([hidden]) { display: flex; flex-direction: column; flex: 1 1 auto; gap: 12px; min-height: 0; padding: 18px 10px 20px 20px; overflow-y: auto; scrollbar-gutter: stable; scroll-padding-block: 16px; background: var(--panel); }
-  .settings-panel::-webkit-scrollbar { width: 10px; }
+  .modal:has(.settings-body) {
+    width: min(600px, calc(100vw - 48px));
+    height: min(640px, max(240px, calc(89vh - max(32px, var(--toast-band, 0px)))));
+  }
+  .modal:has(.settings-body) .modal-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .settings-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .settings-body > .tabs {
+    flex: none;
+    margin: 0;
+    padding: 0 12px;
+  }
+  .settings-body .tab:focus-visible {
+    outline-offset: -7px;
+    border-radius: var(--r-sm);
+  }
+  .settings-body .tab[aria-selected='true'] svg {
+    color: var(--accent-text);
+  }
+  .settings-panel[hidden] {
+    display: none;
+  }
+  .settings-panel:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    gap: 12px;
+    min-height: 0;
+    padding: 18px 10px 20px 20px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scroll-padding-block: 16px;
+    background: var(--panel);
+  }
+  .settings-panel::-webkit-scrollbar {
+    width: 10px;
+  }
   /* A slim thumb inset from the dialog's edge, at the control edge's 3:1 so it reliably says there is more below. */
-  .settings-panel::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 99px; background: var(--border-control) content-box; }
-  .settings-panel::-webkit-scrollbar-thumb:hover, .settings-panel::-webkit-scrollbar-thumb:active { background-color: var(--text-3); }
+  .settings-panel::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 99px;
+    background: var(--border-control) content-box;
+  }
+  .settings-panel::-webkit-scrollbar-thumb:hover,
+  .settings-panel::-webkit-scrollbar-thumb:active {
+    background-color: var(--text-3);
+  }
 
-  .settings-group, .settings-card { display: flex; flex-direction: column; flex: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-sm); }
-  :is(.settings-group, .settings-card) > * + *, .settings-advanced-body > * + * { border-top: 1px solid var(--border); }
-  .settings-group-title { margin: 8px 2px -4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .settings-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; min-width: 0; }
-  .settings-row-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
+  .settings-group,
+  .settings-card {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+  }
+  :is(.settings-group, .settings-card) > * + *,
+  .settings-advanced-body > * + * {
+    border-top: 1px solid var(--border);
+  }
+  .settings-group-title {
+    margin: 8px 2px -4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .settings-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    min-width: 0;
+  }
+  .settings-row-inline {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
   /* A recorded shortcut (Settings → General → Keyboard shortcuts): the key as a value in its well, then Change, with
      a quieter Reset once it differs from the default. Recording is drawn in the well, not around the button: a dashed
      edge with the prompt in it, so the focus outline stays the only ring. The note keeps two lines, so the row does
      not jump when the instructions or a refusal take its place. */
-  .settings-shortcut { display: flex; flex: none; align-items: center; gap: 8px; }
-  .settings-shortcut-value { display: inline-flex; align-items: center; justify-content: center; min-width: 52px; height: 26px; padding: 0 8px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); font-family: var(--font); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
-  .settings-shortcut-value.recording { min-width: 92px; background: transparent; box-shadow: none; border: 1px dashed var(--border-control); font-weight: 500; letter-spacing: 0; color: var(--text-2); }
-  .settings-row:has(.settings-shortcut) .settings-row-text > :is(.field-hint, .field-error) { min-height: 2lh; }
+  .settings-shortcut {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+  .settings-shortcut-value {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 52px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-family: var(--font);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .settings-shortcut-value.recording {
+    min-width: 92px;
+    background: transparent;
+    box-shadow: none;
+    border: 1px dashed var(--border-control);
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--text-2);
+  }
+  .settings-row:has(.settings-shortcut) .settings-row-text > :is(.field-hint, .field-error) {
+    min-height: 2lh;
+  }
   /* The read-only reference under the recorder: a quiet table per place the keys work, the action on the left and its
      keys right-aligned in small wells. The heading above takes focus when Settings opens for it, with no ring of its own. */
-  .settings-group-title[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
-  .settings-shortcut-reference { display: flex; flex-direction: column; gap: 12px; }
-  .settings-shortcut-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); font-size: 12px; }
-  .settings-shortcut-table caption { caption-side: top; text-align: left; padding: 0 2px 6px; font-weight: 600; color: var(--text-2); }
-  .settings-shortcut-table :is(th, td) { padding: 7px 14px; vertical-align: middle; }
-  .settings-shortcut-table tr + tr :is(th, td) { border-top: 1px solid var(--border); }
-  .settings-shortcut-table th[scope="row"] { text-align: left; font-weight: 400; color: var(--text); }
-  .settings-shortcut-table td { text-align: right; white-space: nowrap; color: var(--text-2); }
-  .settings-shortcut-key { display: inline-block; min-width: 22px; padding: 1px 6px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); font-family: var(--font); font-size: 11px; font-weight: 600; text-align: center; color: var(--text); }
-  .settings-row-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
-  .settings-row-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
-  .settings-row-head:has(> :nth-child(2)) { min-height: 26px; }
-  .settings-row-label, .settings-row .switch-row-title { font-size: 13px; font-weight: 500; color: var(--text); }
-  .settings-row :is(.field-hint, .field-error) { line-height: 1.45; text-wrap: pretty; }
-  .settings-git-status { display: flex; align-items: flex-start; gap: 6px; }
-  .settings-git-status > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
-  .settings-row-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; font-size: 12px; }
-  .settings-row-link > svg { width: 12px; height: 12px; flex: none; }
-  .settings-note-strong { color: var(--text); }
-  .settings-row .segmented { flex: none; }
-  .settings-inline-control { flex: none; width: 190px; }
-  .settings-aside, .settings-provider-note { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .settings-aside { padding: 0 4px; }
-  :is(.settings-aside, .settings-provider-note) > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--text-3); }
-  .settings-provider-note strong { font-weight: 600; color: var(--text); }
+  .settings-group-title[tabindex='-1']:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .settings-shortcut-reference {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .settings-shortcut-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    font-size: 12px;
+  }
+  .settings-shortcut-table caption {
+    caption-side: top;
+    text-align: left;
+    padding: 0 2px 6px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .settings-shortcut-table :is(th, td) {
+    padding: 7px 14px;
+    vertical-align: middle;
+  }
+  .settings-shortcut-table tr + tr :is(th, td) {
+    border-top: 1px solid var(--border);
+  }
+  .settings-shortcut-table th[scope='row'] {
+    text-align: left;
+    font-weight: 400;
+    color: var(--text);
+  }
+  .settings-shortcut-table td {
+    text-align: right;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .settings-shortcut-key {
+    display: inline-block;
+    min-width: 22px;
+    padding: 1px 6px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-family: var(--font);
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--text);
+  }
+  .settings-row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+  }
+  .settings-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .settings-row-head:has(> :nth-child(2)) {
+    min-height: 26px;
+  }
+  .settings-row-label,
+  .settings-row .switch-row-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .settings-row :is(.field-hint, .field-error) {
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .settings-git-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .settings-git-status > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+  }
+  .settings-row-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+    font-size: 12px;
+  }
+  .settings-row-link > svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
+  .settings-note-strong {
+    color: var(--text);
+  }
+  .settings-row .segmented {
+    flex: none;
+  }
+  .settings-inline-control {
+    flex: none;
+    width: 190px;
+  }
+  .settings-aside,
+  .settings-provider-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .settings-aside {
+    padding: 0 4px;
+  }
+  :is(.settings-aside, .settings-provider-note) > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--text-3);
+  }
+  .settings-provider-note strong {
+    font-weight: 600;
+    color: var(--text);
+  }
   /* The AI assistant tab (#3393): the default model new chats start with, as one row with its menu at the side, then the
      providers, one row each. A provider's row names it, says what is true now in a neutral badge (red, with its glyph,
      only for a problem; a check only once a request or test worked), and has the one button that opens its setup in
      place under it. The setup is the provider's own card, flattened into the row, so the list stays one card. */
-  .settings-default-model { flex: none; width: 250px; }
+  .settings-default-model {
+    flex: none;
+    width: 250px;
+  }
   /* A provider's head is one whole-row fold: the house mark first, then the provider, its state in a shared column,
      and while closed its next step as link ink at the end. The hover fill keeps the card's corners. */
-  .settings-provider-toggle { display: grid; grid-template-columns: 14px 16px 96px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 8px 14px 8px 12px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; outline-offset: -2px; cursor: default; }
-  .settings-provider-toggle:hover { background: var(--hover); }
-  .settings-provider-row:first-child > .settings-provider-toggle { border-top-left-radius: calc(var(--r-md) - 1px); border-top-right-radius: calc(var(--r-md) - 1px); }
-  .settings-provider-row:last-child:not(.open) > .settings-provider-toggle { border-bottom-left-radius: calc(var(--r-md) - 1px); border-bottom-right-radius: calc(var(--r-md) - 1px); }
-  .settings-provider-icon { display: grid; place-items: center; color: var(--text-2); }
-  .settings-provider-icon > svg { width: 16px; height: 16px; }
-  .settings-provider-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
-  .settings-provider-state { justify-self: start; }
-  .settings-provider-state > svg { width: 12px; height: 12px; }
-  .settings-provider-action { font-size: 12.5px; font-weight: 500; color: var(--accent-text); text-decoration: underline transparent; text-underline-offset: 2px; }
-  .settings-provider-toggle:hover .settings-provider-action { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
-  .settings-provider-body { border-top: 1px solid var(--border); }
-  .settings-provider-body > .settings-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-  .settings-provider-body .settings-status { border-radius: 0; }
-  .settings-provider-body > .settings-provider-note { padding: 12px 14px 14px; border-top: 1px solid var(--border); }
-  .settings-provider-body > .settings-provider-destination { padding: 10px 14px; border-top: 0; }
-  .settings-provider-destination + .settings-card { border-top: 1px solid var(--border); }
-
+  .settings-provider-toggle {
+    display: grid;
+    grid-template-columns: 14px 16px 96px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 46px;
+    padding: 8px 14px 8px 12px;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--text);
+    text-align: left;
+    outline-offset: -2px;
+    cursor: default;
+  }
+  .settings-provider-toggle:hover {
+    background: var(--hover);
+  }
+  .settings-provider-row:first-child > .settings-provider-toggle {
+    border-top-left-radius: calc(var(--r-md) - 1px);
+    border-top-right-radius: calc(var(--r-md) - 1px);
+  }
+  .settings-provider-row:last-child:not(.open) > .settings-provider-toggle {
+    border-bottom-left-radius: calc(var(--r-md) - 1px);
+    border-bottom-right-radius: calc(var(--r-md) - 1px);
+  }
+  .settings-provider-icon {
+    display: grid;
+    place-items: center;
+    color: var(--text-2);
+  }
+  .settings-provider-icon > svg {
+    width: 16px;
+    height: 16px;
+  }
+  .settings-provider-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .settings-provider-state {
+    justify-self: start;
+  }
+  .settings-provider-state > svg {
+    width: 12px;
+    height: 12px;
+  }
+  .settings-provider-action {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--accent-text);
+    text-decoration: underline transparent;
+    text-underline-offset: 2px;
+  }
+  .settings-provider-toggle:hover .settings-provider-action {
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+  .settings-provider-body {
+    border-top: 1px solid var(--border);
+  }
+  .settings-provider-body > .settings-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .settings-provider-body .settings-status {
+    border-radius: 0;
+  }
+  .settings-provider-body > .settings-provider-note {
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--border);
+  }
+  .settings-provider-body > .settings-provider-destination {
+    padding: 10px 14px;
+    border-top: 0;
+  }
+  .settings-provider-destination + .settings-card {
+    border-top: 1px solid var(--border);
+  }
 
   /* The connection status: an icon well, what is true now, and the next step. A pass is the only filled well. */
-  .settings-status { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0; background: var(--panel-2); }
-  .settings-status-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--raised); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border); }
-  .settings-status-icon > svg { width: 16px; height: 16px; }
-  .settings-status-icon > .spinner { width: 16px; height: 16px; }
-  .settings-status-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-  .settings-status-title { font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-  .settings-status-detail { font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; text-wrap: pretty; user-select: text; }
-  .settings-status-actions { display: flex; flex: none; align-self: center; gap: 8px; }
+  .settings-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px;
+    border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
+    background: var(--panel-2);
+  }
+  .settings-status-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--raised);
+    color: var(--text-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .settings-status-icon > svg {
+    width: 16px;
+    height: 16px;
+  }
+  .settings-status-icon > .spinner {
+    width: 16px;
+    height: 16px;
+  }
+  .settings-status-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+  .settings-status-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .settings-status-detail {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    user-select: text;
+  }
+  .settings-status-actions {
+    display: flex;
+    flex: none;
+    align-self: center;
+    gap: 8px;
+  }
   /* A question with two answers (switch to another machine, or keep the current one): the answers sit under the text,
      lined up with it, so neither squeezes the question into a narrow column. */
-  .settings-status.choice { flex-wrap: wrap; row-gap: 10px; }
-  .settings-status.choice .settings-status-text { flex: 1 1 calc(100% - 44px); }
-  .settings-status.choice .settings-status-actions { flex-wrap: wrap; margin-left: 44px; }
-  .settings-status.ready .settings-status-icon { background: var(--green-soft); color: var(--green); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 35%, transparent); }
-  .settings-status.problem { background: var(--red-soft); }
-  .settings-status.problem .settings-status-icon { background: var(--raised); color: var(--red); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 35%, transparent); }
-  .settings-status.problem .settings-status-detail { color: var(--text); }
+  .settings-status.choice {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .settings-status.choice .settings-status-text {
+    flex: 1 1 calc(100% - 44px);
+  }
+  .settings-status.choice .settings-status-actions {
+    flex-wrap: wrap;
+    margin-left: 44px;
+  }
+  .settings-status.ready .settings-status-icon {
+    background: var(--green-soft);
+    color: var(--green);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 35%, transparent);
+  }
+  .settings-status.problem {
+    background: var(--red-soft);
+  }
+  .settings-status.problem .settings-status-icon {
+    background: var(--raised);
+    color: var(--red);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 35%, transparent);
+  }
+  .settings-status.problem .settings-status-detail {
+    color: var(--text);
+  }
 
-  .settings-key-saved { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 6px 6px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
-  .settings-key-saved > svg { flex: none; width: 15px; height: 15px; color: var(--text-2); }
+  .settings-key-saved {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 6px 6px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
+  .settings-key-saved > svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--text-2);
+  }
   /* The key's last four characters: enough to tell keys apart, never enough to use one. */
-  .settings-key-hint { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+  .settings-key-hint {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
   /* A hosted provider's key (#3387): its label, then the field with Connect beside it at the field's height, then one
      place for what to know next (how to get a key, the check running, or why it failed), then where the key is kept.
      Connect holds the width of its longest label (Checking… with its spinner), so the row never shifts. */
-  .settings-key-field { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
-  .settings-key-connect { min-width: 96px; }
-  .settings-key-connect-faces { display: grid; }
-  .settings-key-connect-faces > span { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-  .settings-key-connect-faces > .is-hidden { visibility: hidden; }
-  .settings-key-connect-faces > .is-sizer { font-weight: 600; }
-  .settings-key-connect-faces .spinner { width: 12px; height: 12px; }
-  .settings-key-note:empty { display: none; }
-  .settings-key-problem { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 10px 10px; border-radius: var(--r-sm); background: var(--red-soft); font-size: 12px; line-height: 1.45; color: var(--text); }
-  .settings-key-problem > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--red); }
-  .settings-key-problem-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .settings-key-problem-text p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
-  .settings-key-problem-text strong { font-weight: 600; }
-  .settings-key-problem-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .settings-key-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+  }
+  .settings-key-connect {
+    min-width: 96px;
+  }
+  .settings-key-connect-faces {
+    display: grid;
+  }
+  .settings-key-connect-faces > span {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .settings-key-connect-faces > .is-hidden {
+    visibility: hidden;
+  }
+  .settings-key-connect-faces > .is-sizer {
+    font-weight: 600;
+  }
+  .settings-key-connect-faces .spinner {
+    width: 12px;
+    height: 12px;
+  }
+  .settings-key-note:empty {
+    display: none;
+  }
+  .settings-key-problem {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 12px 10px 10px;
+    border-radius: var(--r-sm);
+    background: var(--red-soft);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .settings-key-problem > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--red);
+  }
+  .settings-key-problem-text {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .settings-key-problem-text p {
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .settings-key-problem-text strong {
+    font-weight: 600;
+  }
+  .settings-key-problem-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   /* The model apps' usual addresses: a lead-in that says what the buttons do, then the apps in a segmented tray. The one
      whose address is in the field takes the raised face, as any selected option does; a typed address presses none. */
-  .settings-presets { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }
-  .settings-presets-lead { font-size: 12px; color: var(--text-2); }
-  .settings-presets-track { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--track); }
-  .settings-presets-track button { height: 22px; padding: 0 8px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; }
-  .settings-presets-track button:hover { color: var(--text); }
-  .settings-presets-track button[aria-pressed='true'] { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-sm); }
-  .settings-host { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+  .settings-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 8px;
+  }
+  .settings-presets-lead {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .settings-presets-track {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-sm);
+    background: var(--track);
+  }
+  .settings-presets-track button {
+    height: 22px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .settings-presets-track button:hover {
+    color: var(--text);
+  }
+  .settings-presets-track button[aria-pressed='true'] {
+    background: var(--raised);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow:
+      inset 0 0 0 1px var(--border-control),
+      var(--shadow-sm);
+  }
+  .settings-host {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
   /* A caution about where content goes, not a failure: a red ring and icon, without the problem fill. */
-  .settings-remote-warning.scope-note.danger { margin-top: 6px; font-size: 12px; background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent); }
+  .settings-remote-warning.scope-note.danger {
+    margin-top: 6px;
+    font-size: 12px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent);
+  }
 
   /* Advanced server options: the card's last row, the house row fold (ui.tsx Disclosure row) at the card's size. */
-  .settings-advanced > summary { min-height: 42px; padding: 0 14px; border-radius: 0 0 calc(var(--r-md) - 1px) calc(var(--r-md) - 1px); font-size: 13px; }
-  .settings-advanced[open] > summary { border-radius: 0; }
-  .settings-advanced-flag { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .settings-advanced-body { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+  .settings-advanced > summary {
+    min-height: 42px;
+    padding: 0 14px;
+    border-radius: 0 0 calc(var(--r-md) - 1px) calc(var(--r-md) - 1px);
+    font-size: 13px;
+  }
+  .settings-advanced[open] > summary {
+    border-radius: 0;
+  }
+  .settings-advanced-flag {
+    margin-left: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .settings-advanced-body {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+  }
 
-  .settings-foot-note { font-size: 12px; color: var(--text-3); }
+  .settings-foot-note {
+    font-size: 12px;
+    color: var(--text-3);
+  }
   /* A short window keeps more of the open section in view. */
   @media (max-height: 680px) {
-    .overlay-backdrop:has(> .modal .settings-body) { padding-block: 24px max(24px, var(--toast-band, 0px)); }
-    .modal:has(.settings-body) { height: max(240px, calc(100vh - 24px - max(24px, var(--toast-band, 0px)))); max-height: none; }
-    .modal:has(.settings-body) .modal-head { padding-block: 12px 8px; }
-    .modal:has(.settings-body) .modal-foot { padding-block: 8px; }
-    .settings-panel:not([hidden]) { gap: 10px; padding-block: 12px 14px; }
-    .settings-status { padding: 10px 14px; }
-    .settings-row { padding: 9px 14px; }
-    .settings-advanced > summary { min-height: 36px; }
+    .overlay-backdrop:has(> .modal .settings-body) {
+      padding-block: 24px max(24px, var(--toast-band, 0px));
+    }
+    .modal:has(.settings-body) {
+      height: max(240px, calc(100vh - 24px - max(24px, var(--toast-band, 0px))));
+      max-height: none;
+    }
+    .modal:has(.settings-body) .modal-head {
+      padding-block: 12px 8px;
+    }
+    .modal:has(.settings-body) .modal-foot {
+      padding-block: 8px;
+    }
+    .settings-panel:not([hidden]) {
+      gap: 10px;
+      padding-block: 12px 14px;
+    }
+    .settings-status {
+      padding: 10px 14px;
+    }
+    .settings-row {
+      padding: 9px 14px;
+    }
+    .settings-advanced > summary {
+      min-height: 36px;
+    }
   }
   /* The code editor the code workspace hands files to: its name, then Choose and the way back to the default. */
-  .settings-code-editor { display: flex; align-items: center; gap: 8px; flex: none; }
-  .settings-code-editor-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--text); }
+  .settings-code-editor {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+  .settings-code-editor-name {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
 }
 
 @layer components {
   /* Settings → Themes (MyThemes.tsx). */
-  .my-themes { display: grid; gap: 20px; }
-  .my-themes section { display: grid; gap: 10px; justify-items: start; }
-  .my-themes .settings-group-title { margin: 0; }
-  .my-themes section > .note { margin: 0; color: var(--text-2); }
-  .my-theme-list, .my-license-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
-  .my-theme { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-md); box-shadow: var(--card-ring); }
-  .my-theme-text { flex: 1; min-width: 0; }
-  .my-theme-shot { flex: none; width: 72px; aspect-ratio: 16 / 10; border-radius: calc(var(--r-md) - 2px); background: var(--surface-2); overflow: hidden; }
-  .my-theme-shot img { width: 100%; height: 100%; object-fit: cover; }
-  .my-theme-text { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-  .my-theme-text .note { flex-basis: 100%; font-size: 12px; color: var(--text-2); }
-  .my-theme .chip { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+  .my-themes {
+    display: grid;
+    gap: 20px;
+  }
+  .my-themes section {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+  }
+  .my-themes .settings-group-title {
+    margin: 0;
+  }
+  .my-themes section > .note {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .my-theme-list,
+  .my-license-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+    width: 100%;
+  }
+  .my-theme {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    box-shadow: var(--card-ring);
+  }
+  .my-theme-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .my-theme-shot {
+    flex: none;
+    width: 72px;
+    aspect-ratio: 16 / 10;
+    border-radius: calc(var(--r-md) - 2px);
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .my-theme-shot img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .my-theme-text {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    align-items: baseline;
+  }
+  .my-theme-text .note {
+    flex-basis: 100%;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .my-theme .chip {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
   /* Development themes (#3781): their folders, long paths breaking anywhere, and the releases that couldn't be loaded. */
-  .my-dev-themes code { overflow-wrap: anywhere; }
-  .my-dev-refused { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
-  .my-license-list li { display: flex; gap: 8px; align-items: center; }
-  .my-license-add { display: flex; gap: 8px; width: 100%; }
-  .my-license-add .input { flex: 1; }
+  .my-dev-themes code {
+    overflow-wrap: anywhere;
+  }
+  .my-dev-refused {
+    margin: 0;
+    padding-left: 18px;
+    display: grid;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .my-license-list li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .my-license-add {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+  }
+  .my-license-add .input {
+    flex: 1;
+  }
 }

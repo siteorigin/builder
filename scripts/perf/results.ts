@@ -55,10 +55,28 @@ export interface RunResult {
   schemaVersion: 1;
   createdAt: string;
   /** `counters`: what the app's counters count (PERF_COUNTERS_VERSION), as its trace said. */
-  build: { commit: string | null; builtAt: string | null; fingerprint: string; head: string | null; dirty: boolean | null; appDir: string; counters?: number | null };
+  build: {
+    commit: string | null;
+    builtAt: string | null;
+    fingerprint: string;
+    head: string | null;
+    dirty: boolean | null;
+    appDir: string;
+    counters?: number | null;
+  };
   machine: Record<string, string | number | null>;
   /** `memoryProtocol` and `memorySource`: how and from what memory was read (memory.ts), on a run of memory scenarios. */
-  config: { iterations: number; scenarios: string[]; fixtures: string[]; settleMs: number; cold?: boolean; second?: boolean; leadMs?: number; memoryProtocol?: number; memorySource?: string };
+  config: {
+    iterations: number;
+    scenarios: string[];
+    fixtures: string[];
+    settleMs: number;
+    cold?: boolean;
+    second?: boolean;
+    leadMs?: number;
+    memoryProtocol?: number;
+    memorySource?: string;
+  };
   cases: CaseResult[];
 }
 
@@ -81,7 +99,16 @@ export class Trace {
       try {
         const r = JSON.parse(line) as PerfRecord | null;
         // A line that is JSON but not a record is as unreadable as one cut short.
-        if (r && typeof r === 'object' && typeof r.name === 'string' && typeof r.kind === 'string' && typeof r.proc === 'string' && typeof r.t === 'number' && Number.isFinite(r.t)) records.push(r);
+        if (
+          r &&
+          typeof r === 'object' &&
+          typeof r.name === 'string' &&
+          typeof r.kind === 'string' &&
+          typeof r.proc === 'string' &&
+          typeof r.t === 'number' &&
+          Number.isFinite(r.t)
+        )
+          records.push(r);
         else incomplete = true;
       } catch {
         incomplete = true;
@@ -190,7 +217,15 @@ export function median(values: number[]): number {
 
 export function summarize(unit: Unit, values: number[]): Summary {
   const m = median(values);
-  return { unit, n: values.length, median: m, min: Math.min(...values), max: Math.max(...values), mad: median(values.map((v) => Math.abs(v - m))), values };
+  return {
+    unit,
+    n: values.length,
+    median: m,
+    min: Math.min(...values),
+    max: Math.max(...values),
+    mad: median(values.map((v) => Math.abs(v - m))),
+    values
+  };
 }
 
 /**
@@ -204,7 +239,10 @@ export function summarizeCase(iterations: Iteration[]): Record<string, Summary> 
   for (const name of names) {
     const got = iterations.map((i) => i.metrics![name]);
     if (got.some((g) => !g)) return null;
-    out[name] = summarize(got[0].unit, got.map((g) => g.value));
+    out[name] = summarize(
+      got[0].unit,
+      got.map((g) => g.value)
+    );
   }
   return out;
 }
@@ -218,7 +256,9 @@ export function summarizeCase(iterations: Iteration[]): Record<string, Summary> 
  * `memory.edits.growth`), and whether it is the reading's total, its process count, one role's resident bytes or
  * process count, a heap, or a count of the editor's DOM (`role` its name: `editor.elements`). Null for any other metric.
  */
-export function memoryMetric(name: string): { reading: string; field: 'total' | 'processes' | 'mem' | 'roleProcesses' | 'heap' | 'dom'; role?: string } | null {
+export function memoryMetric(
+  name: string
+): { reading: string; field: 'total' | 'processes' | 'mem' | 'roleProcesses' | 'heap' | 'dom'; role?: string } | null {
   const m = /^(memory\..+?)\.(?:(total)|(processes)|mem\.(.+)|processes\.(.+)|heap\.(.+)|dom\.(.+))$/.exec(name);
   if (!m) return null;
   if (m[2]) return { reading: m[1], field: 'total' };
@@ -231,7 +271,8 @@ export function memoryMetric(name: string): { reading: string; field: 'total' | 
 
 /** A difference of two readings: signed, so never read as a percentage of itself. A memory reading's growth, or a
  *  scenario's own figure's (`<scenario>.<label>.growth.<figure>`, as `welcomeReopens.step31.growth.editorWorkingSet`). */
-export const isGrowthMetric = (name: string) => !!memoryMetric(name)?.reading.endsWith('.growth') || /^[^.]+\.[^.]+\.growth\.[^.]+$/.test(name);
+export const isGrowthMetric = (name: string) =>
+  !!memoryMetric(name)?.reading.endsWith('.growth') || /^[^.]+\.[^.]+\.growth\.[^.]+$/.test(name);
 
 const isRoleMetric = (name: string) => {
   const m = memoryMetric(name);
@@ -310,8 +351,29 @@ export interface CaseChange {
 
 export function compareMetric(metric: string, a: Summary | undefined, b: Summary | undefined): MetricChange {
   const unit = (a ?? b)!.unit;
-  if (!a || !b) return { metric, unit, before: a?.median ?? null, after: b?.median ?? null, delta: null, changePct: null, noise: 0, verdict: a ? 'gone' : 'new' };
-  if (a.unit !== b.unit) return { metric, unit, afterUnit: b.unit, before: a.median, after: b.median, delta: null, changePct: null, noise: 0, verdict: 'incompatible' };
+  if (!a || !b)
+    return {
+      metric,
+      unit,
+      before: a?.median ?? null,
+      after: b?.median ?? null,
+      delta: null,
+      changePct: null,
+      noise: 0,
+      verdict: a ? 'gone' : 'new'
+    };
+  if (a.unit !== b.unit)
+    return {
+      metric,
+      unit,
+      afterUnit: b.unit,
+      before: a.median,
+      after: b.median,
+      delta: null,
+      changePct: null,
+      noise: 0,
+      verdict: 'incompatible'
+    };
   const d = b.median - a.median;
   const noise = noiseBand(a, b);
   // Against the baseline's size: a time measured from a later event can be negative (a preview started before the click),
@@ -324,15 +386,18 @@ export function compareMetric(metric: string, a: Summary | undefined, b: Summary
 /** Why two results cannot be compared at all (they were measured differently), or null. */
 export function protocolDifference(before: RunResult, after: RunResult): string | null {
   if (!!before.config.cold !== !!after.config.cold) return `one used a cold profile and the other a warm one`;
-  if (!!before.config.second !== !!after.config.second) return `one measured the second launch after its caches were cleared and the other did not`;
-  if (before.config.settleMs !== after.config.settleMs) return `they waited ${before.config.settleMs} and ${after.config.settleMs} ms after each scenario`;
+  if (!!before.config.second !== !!after.config.second)
+    return `one measured the second launch after its caches were cleared and the other did not`;
+  if (before.config.settleMs !== after.config.settleMs)
+    return `they waited ${before.config.settleMs} and ${after.config.settleMs} ms after each scenario`;
   const [lead, later] = [before.config.leadMs ?? 0, after.config.leadMs ?? 0];
   if (lead !== later) return `they rested on the card for ${lead} and ${later} ms before opening it`;
   const [a, b] = [before.build.counters ?? null, after.build.counters ?? null];
   if (a !== b) return `their counters count different things (counter versions ${a ?? 'unknown'} and ${b ?? 'unknown'})`;
   const [x, y] = [before.config.memoryProtocol ?? null, after.config.memoryProtocol ?? null];
   if (x !== y) return `their memory was read differently (memory protocols ${x ?? 'none'} and ${y ?? 'none'})`;
-  if (x !== null && x !== MEMORY_PROTOCOL) return `their memory was read by memory protocol ${x}, which this harness does not read (it reads ${MEMORY_PROTOCOL})`;
+  if (x !== null && x !== MEMORY_PROTOCOL)
+    return `their memory was read by memory protocol ${x}, which this harness does not read (it reads ${MEMORY_PROTOCOL})`;
   const [u, v] = [before.config.memorySource ?? null, after.config.memorySource ?? null];
   if (u !== v) return `their memory was read from different sources (${u ?? 'none'} and ${v ?? 'none'})`;
   return null;
@@ -355,7 +420,19 @@ export function compareResults(before: RunResult, after: RunResult): CaseChange[
     const x = a.get(k);
     const y = b.get(k);
     const [scenario, fixture] = k.split('\0');
-    const status: CaseChange['status'] = !x ? 'missing-before' : !y ? 'missing-after' : x.status === 'failed' ? 'failed-before' : y.status === 'failed' ? 'failed-after' : x.fixtureHash !== y.fixtureHash ? 'fixture-differs' : protocol ? 'protocol-differs' : 'compared';
+    const status: CaseChange['status'] = !x
+      ? 'missing-before'
+      : !y
+        ? 'missing-after'
+        : x.status === 'failed'
+          ? 'failed-before'
+          : y.status === 'failed'
+            ? 'failed-after'
+            : x.fixtureHash !== y.fixtureHash
+              ? 'fixture-differs'
+              : protocol
+                ? 'protocol-differs'
+                : 'compared';
     if (status !== 'compared') return { scenario, fixture, status, metrics: [] };
     const names = [...new Set([...Object.keys(x!.metrics ?? {}), ...Object.keys(y!.metrics ?? {})])].sort();
     // A role in a reading of one side only had no process in that reading on the other: none, not missing.
@@ -379,7 +456,8 @@ export function formatValue(value: number | null, unit: Unit): string {
   if (unit === 'share') return `${(value * 100).toFixed(1)}%`;
   if (unit === 'px') return `${value.toFixed(1)} px`;
   if (unit === 'memory') return `${(value / 2 ** 20).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MiB`;
-  if (unit === 'bytes') return value >= 10_240 ? `${(value / 1024).toLocaleString('en-US', { maximumFractionDigits: 1 })} KiB` : `${value} B`;
+  if (unit === 'bytes')
+    return value >= 10_240 ? `${(value / 1024).toLocaleString('en-US', { maximumFractionDigits: 1 })} KiB` : `${value} B`;
   return value.toLocaleString('en-US', { maximumFractionDigits: 1 });
 }
 
@@ -399,7 +477,13 @@ export function caseTable(c: CaseResult): string {
     const failed = c.iterations.filter((i) => !i.ok);
     return `${title}: FAILED (${failed.length} of ${c.iterations.length} iterations)\n${failed.map((i) => `  #${i.index} ${i.error?.stage ?? '?'}: ${i.error?.message ?? 'unknown'}`).join('\n')}`;
   }
-  const rows = Object.entries(c.metrics ?? {}).map(([name, s]) => [name, formatValue(s.median, s.unit), formatValue(s.min, s.unit), formatValue(s.max, s.unit), formatValue(s.mad, s.unit)]);
+  const rows = Object.entries(c.metrics ?? {}).map(([name, s]) => [
+    name,
+    formatValue(s.median, s.unit),
+    formatValue(s.min, s.unit),
+    formatValue(s.max, s.unit),
+    formatValue(s.mad, s.unit)
+  ]);
   return `${title} (${c.iterations.length} iterations, all passed)\n${table(['metric', 'median', 'min', 'max', 'MAD'], rows)}`;
 }
 
@@ -409,7 +493,15 @@ export function changeTables(changes: CaseChange[]): string {
     .map((c) => {
       const title = `${c.scenario} · ${c.fixture}`;
       if (c.status !== 'compared') return `${title}: not compared (${c.status})`;
-      const rows = c.metrics.map((m) => [m.metric, formatValue(m.before, m.unit), formatValue(m.after, m.afterUnit ?? m.unit), m.delta === null ? '–' : formatValue(m.delta, m.unit), pct(m.changePct), banded(m.unit) ? `±${formatValue(m.noise, m.unit)}` : 'exact', m.verdict]);
+      const rows = c.metrics.map((m) => [
+        m.metric,
+        formatValue(m.before, m.unit),
+        formatValue(m.after, m.afterUnit ?? m.unit),
+        m.delta === null ? '–' : formatValue(m.delta, m.unit),
+        pct(m.changePct),
+        banded(m.unit) ? `±${formatValue(m.noise, m.unit)}` : 'exact',
+        m.verdict
+      ]);
       return `${title}\n${table(['metric', 'before', 'after', 'delta', 'change', 'noise', 'verdict'], rows)}`;
     })
     .join('\n\n');
@@ -442,12 +534,22 @@ export function changeMarkdown(changes: CaseChange[], before: RunResult, after: 
       `Machine: ${m.cpu ?? '?'}, ${m.platform ?? '?'} ${m.osRelease ?? ''}`.trim() +
         ` · ${before.config.iterations} → ${after.config.iterations} iterations, 1 warm-up · ${profile(after)} · median · ${memory ? `noise band ${MEMORY_NOISE_RULE} for memory, process counts exact` : `noise band ${NOISE_RULE}${distances ? ', 1 px for distances' : ''}`}`,
       `Trees: ${before.build.commit ?? before.build.head ?? '?'} → ${after.build.commit ?? after.build.head ?? '?'}, both built with \`npm run build\``,
-      ...(machineDifference(before, after) ? [`${memory ? 'Memory figures' : 'Durations'} are not comparable: ${machineDifference(before, after)}.`] : [])
+      ...(machineDifference(before, after)
+        ? [`${memory ? 'Memory figures' : 'Durations'} are not comparable: ${machineDifference(before, after)}.`]
+        : [])
     ].join('  \n');
   const mib = (d: number | null) => (d === null ? '–' : `${d > 0 ? '+' : ''}${formatValue(d, 'memory')}`);
-  const counts = (c: MetricChange | undefined) => (!c ? '' : c.before === c.after ? formatValue(c.before, 'count') : `${formatValue(c.before, 'count')} → ${formatValue(c.after, 'count')}`);
+  const counts = (c: MetricChange | undefined) =>
+    !c
+      ? ''
+      : c.before === c.after
+        ? formatValue(c.before, 'count')
+        : `${formatValue(c.before, 'count')} → ${formatValue(c.after, 'count')}`;
   /** The readings in the order the before run took them (its first iteration that has them), then the growths. */
-  const order = (c: CaseChange) => (before.cases.find((x) => x.scenario === c.scenario && x.fixture === c.fixture)?.iterations.find((i) => i.memory?.length)?.memory ?? []).map(readingPrefix);
+  const order = (c: CaseChange) =>
+    (
+      before.cases.find((x) => x.scenario === c.scenario && x.fixture === c.fixture)?.iterations.find((i) => i.memory?.length)?.memory ?? []
+    ).map(readingPrefix);
   const memoryTables = (c: CaseChange, metrics: MetricChange[]) => {
     const groups = new Map<string, MetricChange[]>();
     for (const x of metrics) {
@@ -460,11 +562,20 @@ export function changeMarkdown(changes: CaseChange[], before: RunResult, after: 
       .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
       .map((reading) => {
         const ms = groups.get(reading)!;
-        const get = (field: string, role?: string) => ms.find((x) => memoryMetric(x.metric)!.field === field && memoryMetric(x.metric)!.role === role);
-        const roles = [...new Set(ms.flatMap((x) => (memoryMetric(x.metric)!.field === 'mem' ? [memoryMetric(x.metric)!.role!] : [])))].sort();
-        const row = (label: string, mem: MetricChange | undefined, n?: MetricChange) => `| ${label} | ${counts(n)} | ${formatValue(mem?.before ?? null, 'memory')} | ${formatValue(mem?.after ?? null, 'memory')} | ${mib(mem?.delta ?? null)} | ${mem ? improvement(mem) : '–'} |`;
+        const get = (field: string, role?: string) =>
+          ms.find((x) => memoryMetric(x.metric)!.field === field && memoryMetric(x.metric)!.role === role);
+        const roles = [
+          ...new Set(ms.flatMap((x) => (memoryMetric(x.metric)!.field === 'mem' ? [memoryMetric(x.metric)!.role!] : [])))
+        ].sort();
+        const row = (label: string, mem: MetricChange | undefined, n?: MetricChange) =>
+          `| ${label} | ${counts(n)} | ${formatValue(mem?.before ?? null, 'memory')} | ${formatValue(mem?.after ?? null, 'memory')} | ${mib(mem?.delta ?? null)} | ${mem ? improvement(mem) : '–'} |`;
         // The editor's DOM, as counts: their change is a count, and growth's is never a percentage.
-        const domRow = (label: string, d: MetricChange | undefined) => (d ? [`| ${label} | | ${formatValue(d.before, 'count')} | ${formatValue(d.after, 'count')} | ${d.delta === null ? '–' : `${d.delta > 0 ? '+' : ''}${formatValue(d.delta, 'count')}`} | ${improvement(d)} |`] : []);
+        const domRow = (label: string, d: MetricChange | undefined) =>
+          d
+            ? [
+                `| ${label} | | ${formatValue(d.before, 'count')} | ${formatValue(d.after, 'count')} | ${d.delta === null ? '–' : `${d.delta > 0 ? '+' : ''}${formatValue(d.delta, 'count')}`} | ${improvement(d)} |`
+              ]
+            : [];
         const rows = [
           ...roles.map((r) => row(r, get('mem', r), get('roleProcesses', r))),
           row('**All processes**', get('total'), get('processes')),
@@ -483,8 +594,14 @@ export function changeMarkdown(changes: CaseChange[], before: RunResult, after: 
       if (c.status !== 'compared') return `${head}\n\nNot compared: ${c.status}.`;
       const memory = c.metrics.filter((x) => memoryMetric(x.metric));
       const others = c.metrics.filter((x) => !memoryMetric(x.metric));
-      const rows = others.map((x) => `| ${x.metric} | ${formatValue(x.before, x.unit)} | ${formatValue(x.after, x.afterUnit ?? x.unit)} | ${improvement(x)} |`);
-      if (!memory.length) return `${head}\n\n| Metric | Before | After | Improvement |\n| --- | ---: | ---: | ---: |\n${rows.join('\n')}\n| Predicate | pass | pass | ok |\n\n${footer(false, others.some((x) => x.unit === 'px'))}`;
+      const rows = others.map(
+        (x) => `| ${x.metric} | ${formatValue(x.before, x.unit)} | ${formatValue(x.after, x.afterUnit ?? x.unit)} | ${improvement(x)} |`
+      );
+      if (!memory.length)
+        return `${head}\n\n| Metric | Before | After | Improvement |\n| --- | ---: | ---: | ---: |\n${rows.join('\n')}\n| Predicate | pass | pass | ok |\n\n${footer(
+          false,
+          others.some((x) => x.unit === 'px')
+        )}`;
       const table = others.length ? `| Metric | Before | After | Improvement |\n| --- | ---: | ---: | ---: |\n${rows.join('\n')}\n\n` : '';
       return `${head}\n\n${table}${memoryTables(c, memory)}\n\nPredicate: pass → pass.\n\n${footer(true)}`;
     })

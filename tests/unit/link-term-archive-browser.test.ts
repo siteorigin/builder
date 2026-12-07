@@ -17,7 +17,9 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://link-term-archive.test';
 const DEV = 'http://preview.link-term-archive.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/Inspector.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/Inspector.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
 
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
@@ -25,7 +27,9 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { LinkEditor } from ${src('renderer/src/panels/PropEditors')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  "const snapshot = (state) => ({ workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: " + JSON.stringify(DEV) + ' } });',
+  "const snapshot = (state) => ({ workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: " +
+    JSON.stringify(DEV) +
+    ' } });',
   'window.writes = [];',
   'function Host({ state: first, start }) {',
   '  const [value, setValue] = useState(start);',
@@ -36,7 +40,9 @@ const ENTRY = [
   '  return h(LinkEditor, { value, state, label: "Button link", onChange: (v) => { window.writes.push(v); setValue(v); } });',
   '}',
   'window.link = (state, start) => {',
-  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " + JSON.stringify(DEV) + ' } }));',
+  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
+    JSON.stringify(DEV) +
+    ' } }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Host, { state, start })));",
   '};'
 ].join('\n');
@@ -53,13 +59,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'link-term-archive',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -74,7 +85,14 @@ async function bundle(): Promise<string> {
 function project(): ProjectState {
   return applyOperations(createStarterState('business', 'Archives', false), [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2026-03-02', draft: false },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2026-03-02',
+      draft: false
+    },
     { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' },
     { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Clay' },
     { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Tools' },
@@ -105,10 +123,16 @@ describe.skipIf(!browserInstalled)('The link picker goes to a category’s or ta
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([s, v]) => (globalThis as unknown as { link(s: unknown, v: unknown): void }).link(s, v), [project() as unknown, start as unknown] as const);
+    await page.evaluate(([s, v]) => (globalThis as unknown as { link(s: unknown, v: unknown): void }).link(s, v), [
+      project() as unknown,
+      start as unknown
+    ] as const);
   };
   beforeEach(() => {
     errors = [];
@@ -125,7 +149,10 @@ describe.skipIf(!browserInstalled)('The link picker goes to a category’s or ta
     page.evaluate<string[]>(
       `[...document.querySelector('select[aria-label="Button archive"]').querySelectorAll('optgroup, select > option')].map((o) => o.tagName === 'OPTGROUP' ? '[' + o.label + '] ' + [...o.querySelectorAll('option')].map((x) => x.textContent).join(' | ') : o.textContent)`
     );
-  const note = () => page.evaluate<string>(`document.getElementById(document.querySelector('select[aria-label="Button archive"]').getAttribute('aria-describedby') || '')?.textContent ?? ''`);
+  const note = () =>
+    page.evaluate<string>(
+      `document.getElementById(document.querySelector('select[aria-label="Button archive"]').getAttribute('aria-describedby') || '')?.textContent ?? ''`
+    );
 
   it('offers the whole index and each live category and tag archive, and links to the one chosen', async () => {
     await open({ type: 'none', target: '' });
@@ -150,7 +177,11 @@ describe.skipIf(!browserInstalled)('The link picker goes to a category’s or ta
   it('keeps a linked term with no archive listed, and says the link shows its words alone', async () => {
     await open({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'clay' } });
     expect(await archive().inputValue()).toBe('categories/clay');
-    expect(await options()).toEqual(['Whole index', '[Categories] Soil (/blog/category/soil/) | Clay (no archive)', '[Tags] Tools (/blog/tag/tools/)']);
+    expect(await options()).toEqual([
+      'Whole index',
+      '[Categories] Soil (/blog/category/soil/) | Clay (no archive)',
+      '[Tags] Tools (/blog/tag/tools/)'
+    ]);
     await expect.poll(note).toMatch(/^Clay has no archive on the website right now .* so the link goes nowhere until it has one\.$/);
     expect(await writes()).toEqual([]);
   });
@@ -189,10 +220,16 @@ describe.skipIf(!browserInstalled)('The link picker goes to the site’s RSS fee
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([s, v]) => (globalThis as unknown as { link(s: unknown, v: unknown): void }).link(s, v), [state as unknown, start as unknown] as const);
+    await page.evaluate(([s, v]) => (globalThis as unknown as { link(s: unknown, v: unknown): void }).link(s, v), [
+      state as unknown,
+      start as unknown
+    ] as const);
   };
   afterEach(async () => {
     await context?.close();
@@ -200,9 +237,13 @@ describe.skipIf(!browserInstalled)('The link picker goes to the site’s RSS fee
   });
 
   const writes = () => page.evaluate<LinkValue[]>('window.writes');
-  const kinds = () => page.evaluate<string[]>(`[...document.querySelector('select[aria-label="Button link type"]').querySelectorAll('option')].map((o) => o.value)`);
+  const kinds = () =>
+    page.evaluate<string[]>(
+      `[...document.querySelector('select[aria-label="Button link type"]').querySelectorAll('option')].map((o) => o.value)`
+    );
   const gap = () => page.evaluate<string>(`document.querySelector('[data-feed-gap]')?.textContent ?? ''`);
-  const restate = (s: ProjectState) => page.evaluate((x) => (globalThis as unknown as { restate(s: unknown): void }).restate(x), s as unknown);
+  const restate = (s: ProjectState) =>
+    page.evaluate((x) => (globalThis as unknown as { restate(s: unknown): void }).restate(x), s as unknown);
 
   it('offers RSS feed while a collection is listed in it, links to /rss.xml, and says what the feed waits for', async () => {
     await open(project(), { type: 'none', target: '' });

@@ -17,7 +17,20 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { connectedAccount, ENV_VALUE_WARNING_TEXT, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvSetup, type HostingEnvValueWarning, type HostingEnvVariable, type HostingPermissionNeed, type HostingProviderId, type HostingPublishMode, type HostingRemoveEnvResult, type HostingSetEnvRequest } from '@shared/hosting';
+import {
+  connectedAccount,
+  ENV_VALUE_WARNING_TEXT,
+  HOSTING_PROVIDER_LABELS,
+  type HostingBinding,
+  type HostingEnvSetup,
+  type HostingEnvValueWarning,
+  type HostingEnvVariable,
+  type HostingPermissionNeed,
+  type HostingProviderId,
+  type HostingPublishMode,
+  type HostingRemoveEnvResult,
+  type HostingSetEnvRequest
+} from '@shared/hosting';
 import { isPublicEnvName } from '@shared/endpoint-env';
 import { api, confirmDialog, useStore, withdrawConfirm } from '../store';
 import { siteSectionShown } from '../lib/site-settings';
@@ -39,7 +52,8 @@ export function listNames(names: readonly string[]): string {
 }
 
 /** The publish warning for variables the host doesn't have: its title. */
-export const missingTitle = (names: readonly string[], host: string): string => (names.length === 1 ? `${names[0]} isn’t set on ${host}` : `${names.length} variables aren’t set on ${host}`);
+export const missingTitle = (names: readonly string[], host: string): string =>
+  names.length === 1 ? `${names[0]} isn’t set on ${host}` : `${names.length} variables aren’t set on ${host}`;
 
 const was = (names: readonly string[]) => (names.length === 1 ? 'was' : 'were');
 const stays = (names: readonly string[]) => (names.length === 1 ? 'stays' : 'stay');
@@ -50,7 +64,9 @@ const stays = (names: readonly string[]) => (names.length === 1 ? 'stays' : 'sta
  */
 export function changedText(names: readonly string[], host: string, removed: readonly string[] = []): string {
   const set = names.length ? `${listNames(names)} ${was(names)} set on ${host} from this dialog, and ${stays(names)} as set.` : '';
-  const gone = removed.length ? `${listNames(removed)} ${was(removed)} removed from ${host} from this dialog, and ${stays(removed)} removed.` : '';
+  const gone = removed.length
+    ? `${listNames(removed)} ${was(removed)} removed from ${host} from this dialog, and ${stays(removed)} removed.`
+    : '';
   return [set, gone].filter(Boolean).join(' ');
 }
 /** The same, after a publish that didn't go live: the variables aren't put back, and a host may already serve them. */
@@ -70,14 +86,16 @@ export const removedWhen = (provider: HostingProviderId | undefined, host: strin
       : `The live site stops getting it from ${host} the next time it is published.`;
 
 /** A host as the variables section names it: a web server by what it is to the author (#3342). */
-export const envHostName = (provider: HostingProviderId): string => (provider === 'web-server' ? 'your web server' : HOSTING_PROVIDER_LABELS[provider]);
+export const envHostName = (provider: HostingProviderId): string =>
+  provider === 'web-server' ? 'your web server' : HOSTING_PROVIDER_LABELS[provider];
 
 /** The same at the start of a sentence. */
 const startOf = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What the risk of each kind of development value is, as the question before sending one says it (#3203). */
 const ENV_VALUE_RISK: Record<HostingEnvValueWarning, string> = {
-  'test-key': 'Payments and other calls the live site makes with a test key aren’t real, so it may seem to work while nothing is charged or sent.',
+  'test-key':
+    'Payments and other calls the live site makes with a test key aren’t real, so it may seem to work while nothing is charged or sent.',
   sandbox: 'The live site would make its calls to the provider’s sandbox, not to your live account.',
   local: 'An address on this computer can’t be reached from the host, so an endpoint that uses it will fail on the live site.'
 };
@@ -95,7 +113,8 @@ export type EnvSetOutcome = 'sent' | 'failed' | 'enter-value' | 'stopped';
 export type EnvReview = 'host' | 'local';
 
 /** Whether a variable is one the target would go out without, as `review` reads them. */
-export const envMissing = (review: EnvReview, v: Pick<HostingEnvVariable, 'host' | 'local'>): boolean => (review === 'host' ? !v.host : !v.local);
+export const envMissing = (review: EnvReview, v: Pick<HostingEnvVariable, 'host' | 'local'>): boolean =>
+  review === 'host' ? !v.host : !v.local;
 
 export interface HostingEnvState {
   /** The target's variables can be reviewed from here: `review` says where. */
@@ -140,18 +159,27 @@ export interface HostingEnvState {
 }
 
 /** Where `binding`'s variables can be reviewed from here, the way the website goes out being `mode`, or null when nowhere. */
-function reviewable(hosting: Pick<HostingState, 'connections' | 'refused'>, binding: HostingBinding | null, mode: HostingPublishMode): EnvReview | null {
+function reviewable(
+  hosting: Pick<HostingState, 'connections' | 'refused'>,
+  binding: HostingBinding | null,
+  mode: HostingPublishMode
+): EnvReview | null {
   if (!binding || binding.mode !== mode) return null;
   // A static website's public variables are this computer's, whatever its host can do (#3041).
   if (mode === 'static') return 'local';
   const c = hosting.connections?.find((x) => x.provider === binding.provider);
   // A web server's app is signed in to with the password or key kept for its target, not an account (#3342).
   const connected = binding.provider === 'web-server' ? !!binding.server : !!connectedAccount(c, binding.connectionId);
-  return c?.available && connected && !hosting.refused.includes(binding.provider) && c.capabilities.targets[binding.kind]?.env ? 'host' : null;
+  return c?.available && connected && !hosting.refused.includes(binding.provider) && c.capabilities.targets[binding.kind]?.env
+    ? 'host'
+    : null;
 }
 
 /** What reading the variables comes to, the host's or this computer's, in one shape: the names alone where the host can't be asked. */
-type EnvRead = { ok: true; variables: HostingEnvVariable[] } | { ok: true; setup: HostingEnvSetup; names: string[] } | { ok: false; message?: string; code?: string; permission?: HostingPermissionNeed };
+type EnvRead =
+  | { ok: true; variables: HostingEnvVariable[] }
+  | { ok: true; setup: HostingEnvSetup; names: string[] }
+  | { ok: false; message?: string; code?: string; permission?: HostingPermissionNeed };
 
 /** The variables of the target `at` names (`opening` and binding), read where `review` says. */
 async function readEnv(review: EnvReview, at: string): Promise<EnvRead | null> {
@@ -255,7 +283,12 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       setProblem('');
       setNeed(null);
     } else {
-      setProblem((r && !r.ok && typeof r.message === 'string' && r.message) || (reviewNow.current === 'local' ? 'The site’s public variables could not be read.' : 'The variables on the host could not be read.'));
+      setProblem(
+        (r && !r.ok && typeof r.message === 'string' && r.message) ||
+          (reviewNow.current === 'local'
+            ? 'The site’s public variables could not be read.'
+            : 'The variables on the host could not be read.')
+      );
       setNeed(r && !r.ok && r.code === 'permission-required' && r.permission ? r.permission : null);
     }
     return true;
@@ -308,9 +341,14 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       // Still the dialog, target and moment it was asked in: nothing is asked or sent once any of them goes.
       const here = () => mounted.current && live.current === at && !busy.current && !stopping.current && !held.current;
       try {
-        let asked: HostingSetEnvRequest = request.source === 'entered' ? { bindingId, name, source: 'entered', value: request.value } : { bindingId, name, source: 'local' };
+        let asked: HostingSetEnvRequest =
+          request.source === 'entered'
+            ? { bindingId, name, source: 'entered', value: request.value }
+            : { bindingId, name, source: 'local' };
         for (;;) {
-          const r = await api.project.hostingSetEnv(asked).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be set on the host.` }));
+          const r = await api.project
+            .hostingSetEnv(asked)
+            .catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be set on the host.` }));
           // A value in .env that looks like one for development: nothing was sent, and the author says whether to send it.
           if (!r.ok && r.code === 'dev-value' && asked.source === 'local') {
             if (!here()) return 'stopped';
@@ -340,10 +378,15 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
           if (r.ok && mounted.current)
             setChanged((c) => {
               const names = c.key === within ? c.names : [];
-              return { key: within, names: names.includes(name) ? names : [...names, name], removed: c.key === within ? c.removed.filter((n) => n !== name) : [] };
+              return {
+                key: within,
+                names: names.includes(name) ? names : [...names, name],
+                removed: c.key === within ? c.removed.filter((n) => n !== name) : []
+              };
             });
           // One the host may or may not have set is no longer said to stay removed.
-          if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, removed: c.removed.filter((n) => n !== name) } : c));
+          if (!r.ok && r.code === 'outcome-unknown' && mounted.current)
+            setChanged((c) => (c.key === within ? { ...c, removed: c.removed.filter((n) => n !== name) } : c));
           if (live.current !== at) return 'stopped';
           if (r.ok) {
             setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
@@ -392,7 +435,16 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       if (askingRemove.current === ask) askingRemove.current = null;
       // Answered for this target, with nothing else under way since, and the host still having it as last read:
       // anything else asks nothing of the host.
-      if (answer !== true || !mounted.current || live.current !== at || reviewNow.current !== 'host' || savingNow.current || busy.current || stopping.current) return false;
+      if (
+        answer !== true ||
+        !mounted.current ||
+        live.current !== at ||
+        reviewNow.current !== 'host' ||
+        savingNow.current ||
+        busy.current ||
+        stopping.current
+      )
+        return false;
       if (!latest.current?.some((v) => v.name === name && v.host)) return false;
       const bindingId = at.slice(at.indexOf('\n') + 1);
       savingNow.current = name;
@@ -402,14 +454,21 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       // A read still on its way was asked before this: it would bring the variable as it was.
       reads.current++;
       try {
-        const r: HostingRemoveEnvResult = await api.project.hostingRemoveEnv({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed from the host.` }));
+        const r: HostingRemoveEnvResult = await api.project
+          .hostingRemoveEnv({ bindingId, name })
+          .catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed from the host.` }));
         if (r.ok && mounted.current)
           setChanged((c) => {
             const removed = c.key === within ? c.removed : [];
-            return { key: within, names: c.key === within ? c.names.filter((n) => n !== name) : [], removed: removed.includes(name) ? removed : [...removed, name] };
+            return {
+              key: within,
+              names: c.key === within ? c.names.filter((n) => n !== name) : [],
+              removed: removed.includes(name) ? removed : [...removed, name]
+            };
           });
         // One the host may or may not have removed is no longer said to stay as set.
-        if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, names: c.names.filter((n) => n !== name) } : c));
+        if (!r.ok && r.code === 'outcome-unknown' && mounted.current)
+          setChanged((c) => (c.key === within ? { ...c, names: c.names.filter((n) => n !== name) } : c));
         if (live.current !== at) return false;
         if (r.ok) {
           setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: false } : v)) ?? now);
@@ -471,7 +530,12 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         title: missingTitle(missing, host),
         body: `The site’s code reads ${missing.length === 1 ? 'it' : 'them'}, so code that uses ${missing.length === 1 ? 'it' : 'one'} may fail on the live site until ${missing.length === 1 ? 'it is' : 'they are'} set.`,
         subject: missing.join(', '),
-        details: [{ kind: 'note', text: `Set ${missing.length === 1 ? 'it' : 'them'} under Variables on ${host} in Publish to web, then publish. Or publish now and set ${missing.length === 1 ? 'it' : 'them'} later.` }],
+        details: [
+          {
+            kind: 'note',
+            text: `Set ${missing.length === 1 ? 'it' : 'them'} under Variables on ${host} in Publish to web, then publish. Or publish now and set ${missing.length === 1 ? 'it' : 'them'} later.`
+          }
+        ],
         confirmLabel: 'Publish anyway',
         cancelLabel: 'Review variables',
         tone: 'caution',
@@ -503,11 +567,30 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   );
 
   const ours = !!scope && changed.key === scope;
-  return { active, review, host, provider, variables: active ? variables : null, setup: active ? setup : null, problem: active ? problem : '', need: active && problem ? need : null, saving, removing: !!saving && removing, changed: ours ? changed.names : [], removed: ours ? changed.removed : [], failures: active ? failures : {}, refresh, set, remove, confirmMissing };
+  return {
+    active,
+    review,
+    host,
+    provider,
+    variables: active ? variables : null,
+    setup: active ? setup : null,
+    problem: active ? problem : '',
+    need: active && problem ? need : null,
+    saving,
+    removing: !!saving && removing,
+    changed: ours ? changed.names : [],
+    removed: ours ? changed.removed : [],
+    failures: active ? failures : {},
+    refresh,
+    set,
+    remove,
+    confirmMissing
+  };
 }
 
 /** Where a static website's public variables are set, said so it can be found: API endpoints shows with Developer mode on. */
-const endpointsPlace = (shown: boolean): string => (shown ? 'Site settings › API endpoints' : 'Site settings › API endpoints, with Developer mode on');
+const endpointsPlace = (shown: boolean): string =>
+  shown ? 'Site settings › API endpoints' : 'Site settings › API endpoints, with Developer mode on';
 
 /**
  * Before a static website is published (#3041): its public variables as just read (`r`), and if .env on this computer
@@ -524,7 +607,12 @@ async function confirmLocal(r: EnvRead | null, key: string, still: () => boolean
     title: localMissingTitle(missing),
     body: `The site’s code reads ${one ? 'it' : 'them'} in the browser, and a static website has ${one ? 'it' : 'them'} built in from .env on this computer, so the website would go out without ${one ? 'it' : 'them'}.`,
     subject: missing.join(', '),
-    details: [{ kind: 'note', text: `Set ${one ? 'it' : 'them'} in ${endpointsPlace(siteSectionShown('site-endpoints'))}, then publish. Or publish now, and publish again once ${one ? 'it is' : 'they are'} set.` }],
+    details: [
+      {
+        kind: 'note',
+        text: `Set ${one ? 'it' : 'them'} in ${endpointsPlace(siteSectionShown('site-endpoints'))}, then publish. Or publish now, and publish again once ${one ? 'it is' : 'they are'} set.`
+      }
+    ],
     confirmLabel: 'Publish anyway',
     cancelLabel: 'Review variables',
     tone: 'caution',
@@ -535,7 +623,8 @@ async function confirmLocal(r: EnvRead | null, key: string, still: () => boolean
 }
 
 /** The publish warning for a static website's public variables with no value on this computer: its title. */
-export const localMissingTitle = (names: readonly string[]): string => (names.length === 1 ? `${names[0]} has no value on this computer` : `${names.length} public variables have no value on this computer`);
+export const localMissingTitle = (names: readonly string[]): string =>
+  names.length === 1 ? `${names[0]} has no value on this computer` : `${names.length} public variables have no value on this computer`;
 
 /** One variable: where it is set, setting it on the host, and removing it from there. */
 function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env: HostingEnvState; disabled: boolean }) {
@@ -579,23 +668,49 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
     if ((await env.set({ name: variable.name, source: 'local' })) === 'enter-value') setEditing(true);
   };
   return (
-    <li ref={item} className="publish-env-row" data-testid="publish-env-row" data-name={variable.name} data-place={place} data-missing={envMissing('host', variable) || undefined}>
+    <li
+      ref={item}
+      className="publish-env-row"
+      data-testid="publish-env-row"
+      data-name={variable.name}
+      data-place={place}
+      data-missing={envMissing('host', variable) || undefined}
+    >
       <div className="publish-env-head">
         <code className="publish-env-name">{variable.name}</code>
         {isPublicEnvName(variable.name) && <PublicTag />}
         <span className={`publish-env-place is-${place}`} data-testid="publish-env-place">
-          {place === 'host' ? <CircleCheck size={13} aria-hidden /> : place === 'local' ? <Info size={13} aria-hidden /> : <CircleAlert size={13} aria-hidden />}
+          {place === 'host' ? (
+            <CircleCheck size={13} aria-hidden />
+          ) : place === 'local' ? (
+            <Info size={13} aria-hidden />
+          ) : (
+            <CircleAlert size={13} aria-hidden />
+          )}
           {envPlaceText(place, env.host)}
           {place === 'host' && variable.local && <span className="faint"> · also in .env on this computer</span>}
         </span>
         <span className="publish-env-actions">
           {variable.local && !editing && (
-            <button type="button" className="btn" aria-label={`${variable.host ? 'Replace' : 'Send'} ${variable.name} from this computer’s .env`} aria-disabled={off || undefined} onClick={() => void sendLocal()}>
+            <button
+              type="button"
+              className="btn"
+              aria-label={`${variable.host ? 'Replace' : 'Send'} ${variable.name} from this computer’s .env`}
+              aria-disabled={off || undefined}
+              onClick={() => void sendLocal()}
+            >
               {saving ? 'Sending…' : variable.host ? 'Replace with this computer’s' : 'Send from this computer'}
             </button>
           )}
           {!editing && (
-            <button ref={opener} type="button" className="btn" aria-label={`${variable.host ? 'Replace' : 'Set'} the value of ${variable.name}`} aria-disabled={off || undefined} onClick={() => !off && setEditing(true)}>
+            <button
+              ref={opener}
+              type="button"
+              className="btn"
+              aria-label={`${variable.host ? 'Replace' : 'Set'} the value of ${variable.name}`}
+              aria-disabled={off || undefined}
+              onClick={() => !off && setEditing(true)}
+            >
               {variable.host ? 'Replace value' : 'Set value'}
             </button>
           )}
@@ -632,7 +747,19 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
           <label className="sr-only" htmlFor={`${ids}-value`}>
             {`Value for ${variable.name} on ${env.host}`}
           </label>
-          <input ref={field} id={`${ids}-value`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder={`Value for ${variable.name}`} readOnly={off} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.stopPropagation(), close())} />
+          <input
+            ref={field}
+            id={`${ids}-value`}
+            className="input"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={`Value for ${variable.name}`}
+            readOnly={off}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && !saving && (e.stopPropagation(), close())}
+          />
           <span className="publish-env-form-actions">
             <button type="submit" className="btn btn-primary" aria-disabled={off || !value || undefined}>
               {saving ? 'Saving…' : `Save on ${env.host}`}
@@ -656,11 +783,13 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
 function SetupIntro({ at }: { at: HostingEnvSetup }) {
   return at === 'cpanel' ? (
     <p className="publish-env-intro" data-testid="publish-env-setup">
-      The site’s code reads these. SiteOrigin Builder can’t set them on this server: add each one under the app in cPanel’s <strong>Setup Node.js App</strong>, then restart the app there.
+      The site’s code reads these. SiteOrigin Builder can’t set them on this server: add each one under the app in cPanel’s{' '}
+      <strong>Setup Node.js App</strong>, then restart the app there.
     </p>
   ) : (
     <p className="publish-env-intro" data-testid="publish-env-setup">
-      The site’s code reads these. SiteOrigin Builder sets them on the app once it has published the site to it: publish the site, then set them here.
+      The site’s code reads these. SiteOrigin Builder sets them on the app once it has published the site to it: publish the site, then set
+      them here.
     </p>
   );
 }
@@ -679,7 +808,13 @@ function PublicTag() {
 function LocalEnvRow({ variable }: { variable: HostingEnvVariable }) {
   const missing = envMissing('local', variable);
   return (
-    <li className="publish-env-row" data-testid="publish-env-row" data-name={variable.name} data-place={missing ? 'none' : 'local'} data-missing={missing || undefined}>
+    <li
+      className="publish-env-row"
+      data-testid="publish-env-row"
+      data-name={variable.name}
+      data-place={missing ? 'none' : 'local'}
+      data-missing={missing || undefined}
+    >
       <div className="publish-env-head">
         <code className="publish-env-name">{variable.name}</code>
         <span className={`publish-env-place is-${missing ? 'none' : 'host'}`} data-testid="publish-env-place">
@@ -706,7 +841,10 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
     return (
       <section className="publish-env" aria-labelledby={titleId} data-testid="publish-env" data-review="local">
         <h4 id={titleId}>Public variables</h4>
-        <p className="publish-env-intro">The site’s code reads these in the browser. A static website has them built in from .env on this computer as it is published, so every visitor gets their values. Set them in {endpointsPlace(endpointsShown)}, then publish again to change them.</p>
+        <p className="publish-env-intro">
+          The site’s code reads these in the browser. A static website has them built in from .env on this computer as it is published, so
+          every visitor gets their values. Set them in {endpointsPlace(endpointsShown)}, then publish again to change them.
+        </p>
         {env.problem ? (
           <p className="publish-env-problem" role="alert">
             <CircleAlert size={13} aria-hidden /> <span>{env.problem}</span>{' '}
@@ -732,21 +870,22 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
   return (
     <section className="publish-env" aria-labelledby={titleId} data-testid="publish-env" data-setup={setup?.at}>
       <h4 id={titleId}>Variables on {host}</h4>
-      {setup ? (
-        setup.names.length > 0 && <SetupIntro at={setup.at} />
-      ) : (
-        // Not beside a problem: rows kept from an earlier read may be out of date.
-        !env.problem && !!variables?.length && (
-          <>
-            <p className="publish-env-intro">The site’s code reads these. Values stay hidden once entered.</p>
-            <Disclosure className="publish-env-how" summary="How variables work" testId="publish-env-how">
-              <p className="publish-env-intro">
-                SiteOrigin Builder only says where each one is set{env.provider === 'web-server' ? ', and restarts the app after each change so the live site uses it' : ''}. A value in .env on this computer goes to {host} only when you send it. A public one’s value is sent to every visitor’s browser.
-              </p>
-            </Disclosure>
-          </>
-        )
-      )}
+      {setup
+        ? setup.names.length > 0 && <SetupIntro at={setup.at} />
+        : // Not beside a problem: rows kept from an earlier read may be out of date.
+          !env.problem &&
+          !!variables?.length && (
+            <>
+              <p className="publish-env-intro">The site’s code reads these. Values stay hidden once entered.</p>
+              <Disclosure className="publish-env-how" summary="How variables work" testId="publish-env-how">
+                <p className="publish-env-intro">
+                  SiteOrigin Builder only says where each one is set
+                  {env.provider === 'web-server' ? ', and restarts the app after each change so the live site uses it' : ''}. A value in
+                  .env on this computer goes to {host} only when you send it. A public one’s value is sent to every visitor’s browser.
+                </p>
+              </Disclosure>
+            </>
+          )}
       {env.problem ? (
         <>
           <p className="publish-env-problem" role="alert">
@@ -755,7 +894,9 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
               Try again
             </button>
           </p>
-          {env.need && env.provider && <HostAllowMore key={env.problem} provider={env.provider} need={env.need} disabled={disabled} onAllowed={() => env.refresh()} />}
+          {env.need && env.provider && (
+            <HostAllowMore key={env.problem} provider={env.provider} need={env.need} disabled={disabled} onAllowed={() => env.refresh()} />
+          )}
         </>
       ) : setup ? (
         setup.names.length > 0 && (

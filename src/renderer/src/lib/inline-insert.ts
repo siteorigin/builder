@@ -68,7 +68,15 @@ export function addPoints(state: ProjectState, owner: OwnerRef, ref: ElementRef 
   if (!ref.instancePath.length) {
     const i = tree.rootIds.indexOf(ref.nodeId);
     if (i >= 0)
-      for (const side of ['before', 'after'] as const) points.push({ key: keyOf({ owner, parentId: null, index: side === 'before' ? i : i + 1 }), side, role: 'section', owner, nodeId: ref.nodeId, name });
+      for (const side of ['before', 'after'] as const)
+        points.push({
+          key: keyOf({ owner, parentId: null, index: side === 'before' ? i : i + 1 }),
+          side,
+          role: 'section',
+          owner,
+          nodeId: ref.nodeId,
+          name
+        });
   }
   const inside = insideOf(state, tree, ref);
   if (!inside) return hovered ? points : [...points, ...emptySlotPoints(state, tree, owner, ref)];
@@ -76,7 +84,15 @@ export function addPoints(state: ProjectState, owner: OwnerRef, ref: ElementRef 
   const list = node ? childLists(node).find((l) => (inside.slot ? l.slot === inside.slot : !l.slot)) : undefined;
   if (hovered && list?.ids.length) return points;
   const at: InsertAt = { owner, parentId: inside.nodeId, ...(inside.slot ? { slot: inside.slot } : {}) };
-  points.push({ key: keyOf(at), side: 'inside', role: 'element', owner, nodeId: inside.nodeId, ...(inside.slot ? { slot: inside.slot } : {}), name });
+  points.push({
+    key: keyOf(at),
+    side: 'inside',
+    role: 'element',
+    owner,
+    nodeId: inside.nodeId,
+    ...(inside.slot ? { slot: inside.slot } : {}),
+    name
+  });
   return points;
 }
 
@@ -94,7 +110,17 @@ function slotPoint(state: ProjectState, owner: OwnerRef, ref: ElementRef, hovere
   if (!placed || !shownOnceSlots(state, placed.def.id).includes(placed.slot)) return [];
   if (hovered && own(placed.instance.slots, placed.slot)?.length) return [];
   const at: InsertAt = { owner, parentId: placed.instance.id, slot: placed.slot };
-  return [{ key: keyOf(at), side: 'inside', role: 'element', owner, nodeId: placed.instance.id, slot: placed.slot, name: slotName(state, withoutSlot(ref), placed.def, placed.label) }];
+  return [
+    {
+      key: keyOf(at),
+      side: 'inside',
+      role: 'element',
+      owner,
+      nodeId: placed.instance.id,
+      slot: placed.slot,
+      name: slotName(state, withoutSlot(ref), placed.def, placed.label)
+    }
+  ];
 }
 
 /**
@@ -111,7 +137,18 @@ function emptySlotPoints(state: ProjectState, tree: NodeTree, owner: OwnerRef, r
     if (!decl || decl.max === 0 || own(node.slots, slot)?.length) return [];
     const label = typeof decl.label === 'string' && decl.label.trim() ? decl.label.trim() : slot;
     const at: InsertAt = { owner, parentId: node.id, slot };
-    return [{ key: keyOf(at), side: 'inside', role: 'element', owner, nodeId: node.id, slot, name: slotName(state, ref, def, label), onSlot: true }];
+    return [
+      {
+        key: keyOf(at),
+        side: 'inside',
+        role: 'element',
+        owner,
+        nodeId: node.id,
+        slot,
+        name: slotName(state, ref, def, label),
+        onSlot: true
+      }
+    ];
   });
 }
 
@@ -142,7 +179,10 @@ export function resolvePoint(state: ProjectState, p: AddPoint): InsertAt | null 
   const node = tree ? own(tree.nodes, p.nodeId) : undefined;
   if (!tree || !node) return null;
   if (p.side === 'inside') {
-    if (p.slot) return node.kind === 'instance' && Object.hasOwn(own(state.components, node.definitionId)?.slots ?? {}, p.slot) ? { owner: p.owner, parentId: node.id, slot: p.slot } : null;
+    if (p.slot)
+      return node.kind === 'instance' && Object.hasOwn(own(state.components, node.definitionId)?.slots ?? {}, p.slot)
+        ? { owner: p.owner, parentId: node.id, slot: p.slot }
+        : null;
     return node.kind === 'element' ? { owner: p.owner, parentId: node.id } : null;
   }
   const i = tree.rootIds.indexOf(p.nodeId);
@@ -188,12 +228,27 @@ export function quickItems(state: ProjectState, role: InsertRole, dev = false): 
 
 /** The basic elements as + items. */
 function basicItems(): QuickItem[] {
-  return BASICS.map((b): QuickItem => ({ key: `e:${b.id}`, kind: 'element', name: b.name, hay: basicHay(b), group: b.layout ? 'Column layouts' : 'Basic elements', spec: basicSpec(b), icon: b.icon }));
+  return BASICS.map((b): QuickItem => ({
+    key: `e:${b.id}`,
+    kind: 'element',
+    name: b.name,
+    hay: basicHay(b),
+    group: b.layout ? 'Column layouts' : 'Basic elements',
+    spec: basicSpec(b),
+    icon: b.icon
+  }));
 }
 
 /** A project component as a + item. */
 function componentItem(d: ComponentDefinition): QuickItem {
-  return { key: `c:${d.id}`, kind: 'component', name: d.name, hay: `${d.name} ${d.description ?? ''} ${d.kind === 'code' ? 'code ' : ''}component`.toLowerCase(), group: 'Your components', spec: { definitionId: d.id } };
+  return {
+    key: `c:${d.id}`,
+    kind: 'component',
+    name: d.name,
+    hay: `${d.name} ${d.description ?? ''} ${d.kind === 'code' ? 'code ' : ''}component`.toLowerCase(),
+    group: 'Your components',
+    spec: { definitionId: d.id }
+  };
 }
 
 /**
@@ -230,7 +285,9 @@ function keptDesignItems(state: ProjectState, at: InsertAt): QuickItem[] {
   const theme = getTheme(state.site.themeId).components;
   return namedIds(state, at).flatMap((id) => {
     const d = own(state.components, id);
-    return d && d.owner === 'theme' && d.category !== 'shell' && !theme.some((c) => c.id === id) ? [{ ...componentItem(d), group: 'From the theme' }] : [];
+    return d && d.owner === 'theme' && d.category !== 'shell' && !theme.some((c) => c.id === id)
+      ? [{ ...componentItem(d), group: 'From the theme' }]
+      : [];
   });
 }
 
@@ -248,7 +305,14 @@ function namedItems(state: ProjectState, at: InsertAt, dev: boolean): QuickItem[
     return d ? (d.owner === 'theme' ? d.componentId : undefined) : id;
   });
   const mine = projectInsertDefinitions(state, dev).filter((d) => ids.includes(d.id) || ids.includes(d.componentId));
-  return [...themeItems(state, null, contracts.filter((c): c is string => !!c)), ...mine.map(componentItem)];
+  return [
+    ...themeItems(
+      state,
+      null,
+      contracts.filter((c): c is string => !!c)
+    ),
+    ...mine.map(componentItem)
+  ];
 }
 
 /**
@@ -259,8 +323,17 @@ function namedItems(state: ProjectState, at: InsertAt, dev: boolean): QuickItem[
  */
 export function offeredAt(state: ProjectState, at: InsertAt, role: InsertRole, dev = false): QuickItem[] {
   const seen = new Set<string>();
-  const items = [...quickItems(state, role, dev), ...(role === 'element' ? namedItems(state, at, dev) : [])].filter((it) => !seen.has(it.key) && !!seen.add(it.key));
-  const tried = new Set(fitting(state, at, role, items.filter((it) => role === 'element' || it.kind === 'component')).map((it) => it.key));
+  const items = [...quickItems(state, role, dev), ...(role === 'element' ? namedItems(state, at, dev) : [])].filter(
+    (it) => !seen.has(it.key) && !!seen.add(it.key)
+  );
+  const tried = new Set(
+    fitting(
+      state,
+      at,
+      role,
+      items.filter((it) => role === 'element' || it.kind === 'component')
+    ).map((it) => it.key)
+  );
   return items.filter((it) => (role === 'section' && it.kind !== 'component') || tried.has(it.key));
 }
 
@@ -271,9 +344,19 @@ export function offeredAt(state: ProjectState, at: InsertAt, role: InsertRole, d
  * media sections, which a canvas + inside a container leaves among the page's sections.
  */
 export function slotItems(state: ProjectState, at: InsertAt, dev = false): QuickItem[] {
-  const all = [...basicItems(), ...projectInsertDefinitions(state, dev).map(componentItem), ...keptDesignItems(state, at), ...themeItems(state, null)];
+  const all = [
+    ...basicItems(),
+    ...projectInsertDefinitions(state, dev).map(componentItem),
+    ...keptDesignItems(state, at),
+    ...themeItems(state, null)
+  ];
   // The contract alone rules most out, before anything is tried on a copy of the project.
-  return fitting(state, at, 'element', all.filter((it) => !slotRefuses(state, at, it.spec)));
+  return fitting(
+    state,
+    at,
+    'element',
+    all.filter((it) => !slotRefuses(state, at, it.spec))
+  );
 }
 
 /**

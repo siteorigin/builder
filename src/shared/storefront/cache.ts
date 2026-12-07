@@ -37,7 +37,14 @@ function stable(value: unknown): unknown {
 
 /** The key an answer is kept under: (shop, API version, country, language, operation, variables). */
 export function cacheKey(scope: CacheScope): string {
-  return JSON.stringify([scope.shop, scope.apiVersion, scope.market?.country ?? null, scope.market?.language ?? null, scope.operation, stable(scope.variables)]);
+  return JSON.stringify([
+    scope.shop,
+    scope.apiVersion,
+    scope.market?.country ?? null,
+    scope.market?.language ?? null,
+    scope.operation,
+    stable(scope.variables)
+  ]);
 }
 
 export interface CatalogueCache {

@@ -11,15 +11,34 @@ const ICONS: Record<WrapKind, ReactNode> = { stack: <Rows3 />, row: <Columns3 />
  * Layers and the Inspector. `count` names layers selected together ("Wrap 2 layers in Row"), so the menu says what it
  * acts on, as Duplicate and Delete do there.
  */
-export function wrapItems(plan: LayersPlan | null, act: { wrap: (kind: WrapKind) => void; ungroup: () => void }, count?: string): MenuItem[] {
+export function wrapItems(
+  plan: LayersPlan | null,
+  act: { wrap: (kind: WrapKind) => void; ungroup: () => void },
+  count?: string
+): MenuItem[] {
   const offers = wrapOffers(plan);
   const what = count ? ` ${count}` : '';
   return [
     ...(offers.wrap
-      ? (['stack', 'row', 'grid'] as const).map((k): MenuItem => ({ label: `Wrap${what} in ${WRAP_NAMES[k]}`, icon: ICONS[k], ...(k === 'stack' ? { shortcut: '⌘G' } : {}), onSelect: () => act.wrap(k) }))
+      ? (['stack', 'row', 'grid'] as const).map((k): MenuItem => ({
+          label: `Wrap${what} in ${WRAP_NAMES[k]}`,
+          icon: ICONS[k],
+          ...(k === 'stack' ? { shortcut: '⌘G' } : {}),
+          onSelect: () => act.wrap(k)
+        }))
       : []),
     // A placement keeps only what was placed in it: its own design goes, which the menu says before it is chosen.
-    ...(offers.ungroup ? [{ label: count ? `Ungroup${what}` : 'Ungroup', icon: <Ungroup />, shortcut: '⇧⌘G', ...(offers.placement ? { description: 'Keeps what was placed in it' } : {}), onSelect: act.ungroup }] : [])
+    ...(offers.ungroup
+      ? [
+          {
+            label: count ? `Ungroup${what}` : 'Ungroup',
+            icon: <Ungroup />,
+            shortcut: '⇧⌘G',
+            ...(offers.placement ? { description: 'Keeps what was placed in it' } : {}),
+            onSelect: act.ungroup
+          }
+        ]
+      : [])
   ];
 }
 

@@ -27,7 +27,12 @@ let dialogs = 0;
  * dialog is open. Whoever opens it saves the entry being written first, so it captures `opener`, what focus goes back
  * to, as Import is asked for: by the time it opens, a menu it was chosen in has gone.
  */
-export function openImport(target: ContentImportTarget, opening: string, opener: HTMLElement | null = dialogOpener(), password?: BackupPasswordAsk): boolean {
+export function openImport(
+  target: ContentImportTarget,
+  opening: string,
+  opener: HTMLElement | null = dialogOpener(),
+  password?: BackupPasswordAsk
+): boolean {
   const s = getState();
   if (s.snapshot?.workspaceKey !== opening || s.snapshot.readOnly || s.leaving || s.modal) return false;
   setState({ modal: { kind: 'import', id: ++dialogs, opening, target, opener, ...(password ? { password } : {}) } });
@@ -43,7 +48,8 @@ export function openSiteChoice(opening: string, choice: ImportSiteChoice, target
 }
 
 /** What Posts is called in `state`: its own name once the project has it. */
-const postsName = (state: ProjectState) => (Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? state.collections[POSTS_COLLECTION_ID].settings.name : 'Posts');
+const postsName = (state: ProjectState) =>
+  Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? state.collections[POSTS_COLLECTION_ID].settings.name : 'Posts';
 
 /** Where what Import reads goes, as the dialog says under its title. */
 function destination(state: ProjectState, target: ContentImportTarget): string {
@@ -56,17 +62,42 @@ function destination(state: ProjectState, target: ContentImportTarget): string {
 /** Each format as the dialog lists it: its name and where to get it. */
 function formatLine(f: ImportFormat, target: ContentImportTarget, state: ProjectState): { name: string; how: string } {
   if (f === 'wordpress') {
-    const pages = target.pages || target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID ? ' Its pages come in as pages of the site.' : '';
-    return { name: 'A WordPress export, database dump or backup', how: `In WordPress: Tools → Export; or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin.${pages} For its pictures, put the site’s uploads folder beside it, or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip or .daf) or All-in-One WP Migration’s (.wpress).` };
+    const pages =
+      target.pages || target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID
+        ? ' Its pages come in as pages of the site.'
+        : '';
+    return {
+      name: 'A WordPress export, database dump or backup',
+      how: `In WordPress: Tools → Export; or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin.${pages} For its pictures, put the site’s uploads folder beside it, or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip or .daf) or All-in-One WP Migration’s (.wpress).`
+    };
   }
-  if (f === 'markdown') return { name: 'A folder of Markdown posts', how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${postsName(state)}.` : ''}` };
-  return { name: 'A spreadsheet (.csv) or JSON file', how: 'A row for each entry: new ones are added, and those already here skipped or updated.' };
+  if (f === 'markdown')
+    return {
+      name: 'A folder of Markdown posts',
+      how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${postsName(state)}.` : ''}`
+    };
+  return {
+    name: 'A spreadsheet (.csv) or JSON file',
+    how: 'A row for each entry: new ones are added, and those already here skipped or updated.'
+  };
 }
 
 /** Whether a drag carries files from the desktop, rather than text or a link. */
 const fileDrag = (e: DragEvent) => [...e.dataTransfer.types].includes('Files');
 
-export function ImportDialog({ id, opening, target, opener: asked, password: askedFirst }: { id: number; opening: string; target: ContentImportTarget; opener?: HTMLElement | null; password?: BackupPasswordAsk }) {
+export function ImportDialog({
+  id,
+  opening,
+  target,
+  opener: asked,
+  password: askedFirst
+}: {
+  id: number;
+  opening: string;
+  target: ContentImportTarget;
+  opener?: HTMLElement | null;
+  password?: BackupPasswordAsk;
+}) {
   const state = useStore((s) => (s.snapshot?.workspaceKey === opening ? s.snapshot.state : null));
   const [reading, setReading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -93,7 +124,9 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
   const [over, setOver] = useState(false);
   // The read under way, named for its progress and its Cancel (#3691), and how far it has got once it first reports.
   const request = useRef<string | null>(null);
-  const progress = useStore((s) => (s.postRead && s.postRead.opening === opening && s.postRead.requestId === request.current ? s.postRead : null));
+  const progress = useStore((s) =>
+    s.postRead && s.postRead.opening === opening && s.postRead.requestId === request.current ? s.postRead : null
+  );
   // Entered and left once for each element a drag crosses inside the drop area: the area is left at zero.
   const depth = useRef(0);
   // One file or folder read at a time, claimed before the read is asked for.
@@ -124,16 +157,22 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
     setReading(true);
     setMessage(null);
     // The chooser asked with, which loses focus while it is disabled: it has it back once the read is done.
-    const from = document.activeElement instanceof HTMLElement && document.activeElement.closest('.import-drop') ? document.activeElement : null;
+    const from =
+      document.activeElement instanceof HTMLElement && document.activeElement.closest('.import-drop') ? document.activeElement : null;
     let r: ContentImportResult;
     try {
       // How far a read of posts has got shows here and in the status bar, with a Cancel (#3691). Cancelled: nothing
       // more to say, and the dialog stays for another try.
-      r =
-        (await withPostRead(opening, source && 'choose' in source && source.choose === 'folder' ? 'markdown' : 'wordpress', (requestId) => {
+      r = (await withPostRead(
+        opening,
+        source && 'choose' in source && source.choose === 'folder' ? 'markdown' : 'wordpress',
+        (requestId) => {
           request.current = requestId;
-          return unlock ? api.project.unlockBackup(opening, unlock.id, unlock.password, requestId) : api.project.reviewContentImport(opening, target, source!, requestId);
-        })) ?? { ok: false };
+          return unlock
+            ? api.project.unlockBackup(opening, unlock.id, unlock.password, requestId)
+            : api.project.reviewContentImport(opening, target, source!, requestId);
+        }
+      )) ?? { ok: false };
     } catch (e) {
       r = { ok: false, message: `That could not be read: ${(e as Error).message}` };
     } finally {
@@ -145,7 +184,12 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
     if (!mine()) return void letGo();
     setReading(false);
     requestAnimationFrame(() => {
-      if (from?.isConnected && !(from as HTMLButtonElement).disabled && (document.activeElement === document.body || !document.activeElement)) from.focus();
+      if (
+        from?.isConnected &&
+        !(from as HTMLButtonElement).disabled &&
+        (document.activeElement === document.body || !document.activeElement)
+      )
+        from.focus();
     });
     // Read while the project was being left: nothing goes on from it, though the author may stay, and try again.
     if (getState().leaving) {
@@ -268,7 +312,14 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
           </div>
         </form>
       ) : (
-        <div className={`import-drop${over && !reading && !offer.refused ? ' over' : ''}${reading ? ' reading' : ''}`} data-testid="import-drop" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+        <div
+          className={`import-drop${over && !reading && !offer.refused ? ' over' : ''}${reading ? ' reading' : ''}`}
+          data-testid="import-drop"
+          onDragEnter={onDragEnter}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+        >
           {reading ? (
             <>
               <p className="import-drop-lead" role="status">
@@ -282,15 +333,27 @@ export function ImportDialog({ id, opening, target, opener: asked, password: ask
               )}
             </>
           ) : (
-            <p className="import-drop-lead">{offer.refused ? 'Nothing can be imported here now.' : 'Drop a file or folder here, or choose one.'}</p>
+            <p className="import-drop-lead">
+              {offer.refused ? 'Nothing can be imported here now.' : 'Drop a file or folder here, or choose one.'}
+            </p>
           )}
           <div className="import-drop-actions">
             {progress && (
-              <button className="btn btn-sm" data-testid="import-cancel-read" onClick={cancelPostRead} aria-label={`Cancel reading ${progress.name}`}>
+              <button
+                className="btn btn-sm"
+                data-testid="import-cancel-read"
+                onClick={cancelPostRead}
+                aria-label={`Cancel reading ${progress.name}`}
+              >
                 Cancel
               </button>
             )}
-            <button ref={chooseFile} className="btn btn-sm" disabled={reading || offer.refused} onClick={() => void read({ choose: 'file' })}>
+            <button
+              ref={chooseFile}
+              className="btn btn-sm"
+              disabled={reading || offer.refused}
+              onClick={() => void read({ choose: 'file' })}
+            >
               <FileText aria-hidden="true" /> Choose a file…
             </button>
             <button className="btn btn-sm" disabled={reading || offer.refused} onClick={() => void read({ choose: 'folder' })}>

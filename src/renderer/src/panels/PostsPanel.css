@@ -3,201 +3,780 @@
      Type: text is 12px or larger, row text on whole-pixel lines (secondary lines 12/16, names 13px); the one exception is a
      chip (a short semibold word or number in a filled chip), at the badge's 11px (primitives.css). The .source-*
      rules at the end of this file style no current markup (the source dialog has its own SourceDialog.css). */
-  .canvas-holder { display: contents; }
-  .post-writer-holder { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; min-width: 0; background: var(--bg); }
-  .post-writer-holder[hidden] { display: none; }
+  .canvas-holder {
+    display: contents;
+  }
+  .post-writer-holder {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 3;
+    display: flex;
+    min-width: 0;
+    background: var(--bg);
+  }
+  .post-writer-holder[hidden] {
+    display: none;
+  }
   /* Focusable for F6 (lib/pane-cycle), which lands on the view itself when it has no control: a click never rings it. */
-  :is(.post-writer-holder, .seo-view-holder):focus:not(:focus-visible) { outline: none; }
+  :is(.post-writer-holder, .seo-view-holder):focus:not(:focus-visible) {
+    outline: none;
+  }
   /* The writer's width decides its layout (the sidebar and the dock take what they take), so it is a size container. */
-  .post-writer { flex: 1; min-width: 0; display: flex; flex-direction: column; container: writer / inline-size; }
-  .post-writer[hidden] { display: none; }
+  .post-writer {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    container: writer / inline-size;
+  }
+  .post-writer[hidden] {
+    display: none;
+  }
   /* An entry the Content panel is making or copying, until it opens (#1394): the one shown meanwhile takes nothing typed.
      It dims a moment in, so a quick opening never flickers, and a card above it says what the writer is waiting for,
      with the field the new entry's text is typed into meanwhile (focused at once, seen only if the wait is long). */
-  .post-hold { display: contents; }
-  .post-hold[inert] > * { opacity: 0.55; transition: opacity 0.12s 0.2s; }
-  .post-opening { position: absolute; top: 56px; left: 50%; z-index: 4; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100% - 32px)); padding: 10px 12px; transform: translateX(-50%); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--shadow-md); animation: post-opening-in 0.12s 0.2s both; }
-  .post-opening-note { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; color: var(--text-2); font-size: 12px; line-height: 16px; }
-  .post-opening-text { width: 100%; resize: none; }
-  @keyframes post-opening-in { from { opacity: 0; } }
+  .post-hold {
+    display: contents;
+  }
+  .post-hold[inert] > * {
+    opacity: 0.55;
+    transition: opacity 0.12s 0.2s;
+  }
+  .post-opening {
+    position: absolute;
+    top: 56px;
+    left: 50%;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(420px, calc(100% - 32px));
+    padding: 10px 12px;
+    transform: translateX(-50%);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel);
+    box-shadow: var(--shadow-md);
+    animation: post-opening-in 0.12s 0.2s both;
+  }
+  .post-opening-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .post-opening-text {
+    width: 100%;
+    resize: none;
+  }
+  @keyframes post-opening-in {
+    from {
+      opacity: 0;
+    }
+  }
   /* The way back to the page or layout a jump from a section to its collection began on (#3018), above the writer. */
-  .post-back { flex: none; display: flex; align-items: center; min-height: 36px; padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--panel); }
-  .post-none { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-3); text-align: center; padding: 24px; }
-  .post-none svg { width: 28px; height: 28px; }
+  .post-back {
+    flex: none;
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .post-none {
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-3);
+    text-align: center;
+    padding: 24px;
+  }
+  .post-none svg {
+    width: 28px;
+    height: 28px;
+  }
   /* One row at every width the writer usually has: the open entry's crumb gives way first (it is the page's title too),
      then the actions wrap below only when the writer is very narrow. */
-  .post-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 7px 12px 7px 16px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
-  .post-bar > .badge { flex: none; }
+  .post-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-height: 44px;
+    padding: 7px 12px 7px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    flex: none;
+  }
+  .post-bar > .badge {
+    flex: none;
+  }
   /* The post's status against the website, in the toolbar's marks for the site's (#2649): live in green, going out
      with its spinner, and a draft the live site still shows in amber, since visitors can still read it. */
-  .post-bar .post-live .is-live { color: var(--green); }
-  .post-bar .post-live:is([data-live='still-live'], [data-live='draft-unknown']) { background: var(--amber-soft); color: var(--amber); }
-  .post-bar .post-live .spin { animation: spin 1s linear infinite; }
+  .post-bar .post-live .is-live {
+    color: var(--green);
+  }
+  .post-bar .post-live:is([data-live='still-live'], [data-live='draft-unknown']) {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+  .post-bar .post-live .spin {
+    animation: spin 1s linear infinite;
+  }
   /* Where the writer is in Content: Content › the collection › the open entry. The ways up are quiet links at the bar's
      text size; the place itself is the strongest of the three and gives way first when the bar is narrow. A rule
      sets the path apart from the entry's status after it. */
-  .post-crumbs { display: flex; min-width: 0; max-width: 100%; flex: 0 1 auto; }
-  .post-crumbs ol { display: flex; align-items: center; min-width: 0; margin: 0; padding: 0; list-style: none; }
+  .post-crumbs {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    flex: 0 1 auto;
+  }
+  .post-crumbs ol {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
   /* Every crumb gives way before the actions do, the open entry's first. */
-  .post-crumbs li { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
-  .post-crumbs li:last-child { flex-shrink: 1000; }
-  .post-crumbs li:first-child { flex-shrink: 0; }
-  .post-crumbs button.post-crumb { max-width: 18em; }
-  .post-crumbs button.post-crumb > .ellipsis { min-width: 0; }
-  .post-crumb { display: inline-flex; align-items: center; min-width: 0; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
-  button.post-crumb:hover { background: var(--hover); color: var(--text); }
+  .post-crumbs li {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .post-crumbs li:last-child {
+    flex-shrink: 1000;
+  }
+  .post-crumbs li:first-child {
+    flex-shrink: 0;
+  }
+  .post-crumbs button.post-crumb {
+    max-width: 18em;
+  }
+  .post-crumbs button.post-crumb > .ellipsis {
+    min-width: 0;
+  }
+  .post-crumb {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    height: 26px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  button.post-crumb:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
   /* The open entry's own crumb is read out, not shown: its title is the page's heading right below and the app header's
      item, so the bar keeps Content › collection, its status beside it at the same place for every entry. */
-  .post-crumbs .post-crumb-entry { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .post-crumb.current { display: block; height: auto; line-height: 26px; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-  .post-crumbs li:first-child .post-crumb { margin-left: -6px; }
-  .post-crumb-sep.lucide { flex: none; width: 14px; height: 14px; color: var(--text-3); }
-  .post-crumbs:has(+ .badge)::after { content: ''; flex: none; align-self: center; width: 1px; height: 16px; margin: 0 4px 0 8px; background: var(--border-strong); }
+  .post-crumbs .post-crumb-entry {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .post-crumb.current {
+    display: block;
+    height: auto;
+    line-height: 26px;
+    color: var(--text);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .post-crumbs li:first-child .post-crumb {
+    margin-left: -6px;
+  }
+  .post-crumb-sep.lucide {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .post-crumbs:has(+ .badge)::after {
+    content: '';
+    flex: none;
+    align-self: center;
+    width: 1px;
+    height: 16px;
+    margin: 0 4px 0 8px;
+    background: var(--border-strong);
+  }
   /* The actions give way only for a Publish label too long for the row (a noun a person typed): it wraps inside. */
-  .post-bar-actions { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100%; }
+  .post-bar-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-left: auto;
+    max-width: 100%;
+  }
   /* One height for every button in a line (#2986): they grow with a Publish label that wraps. */
-  .post-bar-actions .btn { height: auto; min-height: 26px; }
+  .post-bar-actions .btn {
+    height: auto;
+    min-height: 26px;
+  }
   /* The … button sits a little apart from the buttons it does not belong with. */
-  .post-bar-actions .icon-btn { width: 26px; height: auto; min-height: 26px; padding: 0; }
-  .post-bar-actions .post-bar-more { margin-left: -2px; }
+  .post-bar-actions .icon-btn {
+    width: 26px;
+    height: auto;
+    min-height: 26px;
+    padding: 0;
+  }
+  .post-bar-actions .post-bar-more {
+    margin-left: -2px;
+  }
   /* Publish names the entry's noun, which a person types: a long one wraps inside the bar. */
-  .post-bar-actions [data-testid='post-publish'] { max-width: 100%; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
-  .post-save-state { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); }
-  .post-save-state svg { width: 13px; height: 13px; flex: none; }
-  .post-save-state.busy { color: var(--text-2); font-weight: 500; }
-  .post-save-state.problem { color: var(--red-ink); font-weight: 600; }
+  .post-bar-actions [data-testid='post-publish'] {
+    max-width: 100%;
+    padding-block: 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .post-save-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .post-save-state svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  .post-save-state.busy {
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .post-save-state.problem {
+    color: var(--red-ink);
+    font-weight: 600;
+  }
   /* Text that is not saved: a band between the bar and the page, so it never scrolls away or hides under the toolbar. */
   /* Its icon stays on the message's first line however it wraps; the actions stay centred on it. */
-  .post-problem.scope-note { flex: none; flex-wrap: wrap; align-items: flex-start; gap: 8px 10px; padding: 10px 16px; border-radius: 0; border-bottom: 1px solid var(--border); }
-  .post-problem > p { flex: 1 1 260px; margin: 0; }
-  .post-problem-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; align-self: center; }
+  .post-problem.scope-note {
+    flex: none;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 10px;
+    padding: 10px 16px;
+    border-radius: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .post-problem > p {
+    flex: 1 1 260px;
+    margin: 0;
+  }
+  .post-problem-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+    align-self: center;
+  }
   /* Scrolling to a line or a field leaves room for the sticky toolbar above it (WCAG 2.4.11). */
-  .post-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; scroll-padding-top: 60px; }
+  .post-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scroll-padding-top: 60px;
+  }
   /* The paper keeps a gutter of the canvas on both sides, however narrow the writer, so it always reads as a page. */
-  .post-page { width: min(calc(68ch + 96px), calc(100% - 24px)); margin: 16px auto 80px; padding: 26px 48px 56px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: 0 1px 3px rgb(17 24 39 / 0.06); }
+  .post-page {
+    width: min(calc(68ch + 96px), calc(100% - 24px));
+    margin: 16px auto 80px;
+    padding: 26px 48px 56px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    box-shadow: 0 1px 3px rgb(17 24 39 / 0.06);
+  }
   /* The title is a text field like any other: it shows the house focus outline, with room around its words for it. */
-  .post-title-input.input { display: block; width: calc(100% + 16px); height: auto; min-height: 0; max-height: none; margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; font-size: 32px; line-height: 1.2; font-weight: 700; color: var(--text); field-sizing: content; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+  .post-title-input.input {
+    display: block;
+    width: calc(100% + 16px);
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    margin: 0 -8px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    box-shadow: none;
+    font-size: 32px;
+    line-height: 1.2;
+    font-weight: 700;
+    color: var(--text);
+    field-sizing: content;
+    resize: none;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
   /* Its count says something only while it is being typed in, or once it is over, under the title: a heading with no
      hint keeps its words the full width rather than leaving room at its end for a count. */
-  .post-title-input + .field-count { margin-top: 1px; }
-  .post-title-input + .field-count:not(.field-error) { position: static; display: block; height: auto; }
+  .post-title-input + .field-count {
+    margin-top: 1px;
+  }
+  .post-title-input + .field-count:not(.field-error) {
+    position: static;
+    display: block;
+    height: auto;
+  }
   /* Off (a synced or deleted entry): quieter, not boxed, still readable and selectable as the entry's name. */
-  .post-title-input.input:disabled { background: transparent; color: var(--text-2); }
+  .post-title-input.input:disabled {
+    background: transparent;
+    color: var(--text-2);
+  }
   /* At rest the ordinary count is out of the way altogether, so the settings sit right under the title. */
-  .post-title-input:not(:focus) + .field-count:not(.field-error) { position: absolute; visibility: hidden; }
+  .post-title-input:not(:focus) + .field-count:not(.field-error) {
+    position: absolute;
+    visibility: hidden;
+  }
   /* Too long: the red edge every field takes, drawn as a full ring since the title has no border of its own. */
-  .post-title-input.input[aria-invalid='true'] { box-shadow: inset 0 0 0 1px var(--red); }
-  .post-title-note { margin: 6px 0 0; color: var(--text-2); }
+  .post-title-input.input[aria-invalid='true'] {
+    box-shadow: inset 0 0 0 1px var(--red);
+  }
+  .post-title-note {
+    margin: 6px 0 0;
+    color: var(--text-2);
+  }
   /* The entry's settings: closed sections between the title and the text, each heading saying what it holds. */
-  .post-sections { margin: 12px 0 10px; border-top: 1px solid var(--border); }
+  .post-sections {
+    margin: 12px 0 10px;
+    border-top: 1px solid var(--border);
+  }
   /* A record with no text ends at its last section: the paper closes under it rather than leaving a gap for text. */
-  .post-page:not(:has(.post-body)) { padding-bottom: 36px; }
-  .post-page:not(:has(.post-body)) .post-sections { margin-bottom: 0; }
-  .post-sections .section > .row { padding-right: 0; }
-  .post-sections .section-head { height: 34px; padding: 0 2px; gap: 8px; white-space: nowrap; }
+  .post-page:not(:has(.post-body)) {
+    padding-bottom: 36px;
+  }
+  .post-page:not(:has(.post-body)) .post-sections {
+    margin-bottom: 0;
+  }
+  .post-sections .section > .row {
+    padding-right: 0;
+  }
+  .post-sections .section-head {
+    height: 34px;
+    padding: 0 2px;
+    gap: 8px;
+    white-space: nowrap;
+  }
   /* The column has room around its rows for the house ring, drawn outside as on every other control here. */
-  .post-sections .section-head:focus-visible { outline-offset: 2px; }
+  .post-sections .section-head:focus-visible {
+    outline-offset: 2px;
+  }
   /* Open, a section's fields say what its summary did: the heading keeps only its name. */
-  .post-sections .section-head[aria-expanded='true'] .scope { display: none; }
-  .post-sections .section-head .scope { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-weight: 400; }
-  .post-sections .section-body { padding: 2px 2px 20px; gap: 0; }
-  .post-custom { padding-bottom: 16px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
-  .post-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px 16px; padding: 8px 0 0; }
-  .post-field-wide { grid-column: 1 / -1; }
+  .post-sections .section-head[aria-expanded='true'] .scope {
+    display: none;
+  }
+  .post-sections .section-head .scope {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: right;
+    font-weight: 400;
+  }
+  .post-sections .section-body {
+    padding: 2px 2px 20px;
+    gap: 0;
+  }
+  .post-custom {
+    padding-bottom: 16px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .post-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 16px 16px;
+    padding: 8px 0 0;
+  }
+  .post-field-wide {
+    grid-column: 1 / -1;
+  }
   /* An image's picker (the featured image, an image field) sits flat on the page, not as a card in the paper card;
      in the details it takes the whole row, so its library grid has room. */
-  .post-page .insp-image { padding: 0; border: 0; background: none; }
-  .post-fields > :is(.insp-image, .post-image-field), .post-fields > .post-fields-lock > :is(.insp-image, .post-image-field) { grid-column: 1 / -1; }
-  .post-image-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .post-page .insp-image {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .post-fields > :is(.insp-image, .post-image-field),
+  .post-fields > .post-fields-lock > :is(.insp-image, .post-image-field) {
+    grid-column: 1 / -1;
+  }
+  .post-image-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
   /* On the page a switch sits against its words, not across the column from them: the track, then its label and
      hint (one focus stop, so the order is the same for the keyboard). The Inspector's narrow rows keep it at the end. */
-  .post-page .switch-row { justify-content: flex-start; gap: 10px; }
-  .post-page .switch-row > .switch { order: -1; }
+  .post-page .switch-row {
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  .post-page .switch-row > .switch {
+    order: -1;
+  }
   /* What belongs to a picture (its description, Decorative) hangs under it, aligned with its name and buttons. */
   .post-page .insp-image:not([class*='plain-']) > :is(.field, .switch-row, .insp-image-fits, .col),
-  .post-image-field > :is(.switch-row, .post-image-hint) { margin-left: 82px; }
-  .post-image-hint { margin-top: -4px; margin-bottom: 0; }
+  .post-image-field > :is(.switch-row, .post-image-hint) {
+    margin-left: 82px;
+  }
+  .post-image-hint {
+    margin-top: -4px;
+    margin-bottom: 0;
+  }
   /* A description is a line or two, not a paragraph: its box opens two lines tall and grows with its text. The
      excerpt opens at three. */
-  .post-page .insp-image .field-frame { min-height: calc(2lh + 31px); }
-  .post-page [data-entry-field='excerpt'] .field-frame { min-height: calc(3lh + 31px); }
+  .post-page .insp-image .field-frame {
+    min-height: calc(2lh + 31px);
+  }
+  .post-page [data-entry-field='excerpt'] .field-frame {
+    min-height: calc(3lh + 31px);
+  }
   /* A post's language and each linked version, a row each across the details. */
-  .post-translations .post-fields > .field-hint, .post-translation { grid-column: 1 / -1; margin: 0; }
-  .post-translation { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
-  .post-translation > span { min-width: 0; overflow-wrap: anywhere; }
+  .post-translations .post-fields > .field-hint,
+  .post-translation {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .post-translation {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+  }
+  .post-translation > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* Its name reads as a field's label, as its neighbours' do, not as a heading. */
-  .post-page .insp-image > .insp-group-title { font-weight: 500; color: var(--text-2); }
+  .post-page .insp-image > .insp-group-title {
+    font-weight: 500;
+    color: var(--text-2);
+  }
   /* Its background bleeds past the column (past the text's focus outline too, so none of that shows beside it) so text
      scrolls cleanly under it; its rule stays the column's width, as the sections' rules do. */
-  .post-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 14px 7px 10px; margin: 0 -18px 8px; background: linear-gradient(var(--border), var(--border)) 18px 100% / calc(100% - 36px) 1px no-repeat, var(--panel); }
-  .post-tools .icon-btn { width: 28px; height: 28px; }
+  .post-tools {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 14px 7px 10px;
+    margin: 0 -18px 8px;
+    background:
+      linear-gradient(var(--border), var(--border)) 18px 100% / calc(100% - 36px) 1px no-repeat,
+      var(--panel);
+  }
+  .post-tools .icon-btn {
+    width: 28px;
+    height: 28px;
+  }
   /* A group of tools (text style, inline, lists, links, inserts) wraps as one only when the writer is very narrow. */
-  .post-tools-group { position: relative; display: inline-flex; flex-wrap: nowrap; gap: 2px; }
+  .post-tools-group {
+    position: relative;
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 2px;
+  }
   /* A hairline between groups, in the space they already keep apart. */
-  .post-tools-group + .post-tools-group { margin-left: 6px; }
-  .post-tools-group + .post-tools-group::before { content: ''; position: absolute; left: -5px; top: 6px; bottom: 6px; width: 1px; background: var(--border); }
+  .post-tools-group + .post-tools-group {
+    margin-left: 6px;
+  }
+  .post-tools-group + .post-tools-group::before {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: 6px;
+    bottom: 6px;
+    width: 1px;
+    background: var(--border);
+  }
   /* The text style menu names the block at the caret, its chevron right after the name. Its group keeps one width, so the
      tools after it never move as the caret does. */
-  .post-tools-group:first-child { width: 124px; }
-  .post-tools .post-style-btn { max-width: 100%; height: 28px; gap: 4px; padding: 0 6px 0 8px; font-size: 13px; font-weight: 500; }
-  .post-tools .post-style-btn:not(:disabled, [aria-disabled='true']) { color: var(--text); }
-  .post-style-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .post-tools .post-style-btn svg { width: 14px; height: 14px; }
-  .post-tools .post-style-btn:not(:disabled, [aria-disabled='true']) svg { color: var(--text-3); }
+  .post-tools-group:first-child {
+    width: 124px;
+  }
+  .post-tools .post-style-btn {
+    max-width: 100%;
+    height: 28px;
+    gap: 4px;
+    padding: 0 6px 0 8px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .post-tools .post-style-btn:not(:disabled, [aria-disabled='true']) {
+    color: var(--text);
+  }
+  .post-style-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .post-tools .post-style-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .post-tools .post-style-btn:not(:disabled, [aria-disabled='true']) svg {
+    color: var(--text-3);
+  }
   /* The text's length, quiet at the foot of the paper. */
-  .post-word-count { margin: 20px 0 0; font-size: 12px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .post-word-count {
+    margin: 20px 0 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
   /* The text is a text field too: the house focus outline, drawn clear of its words. Lines never re-break above the caret. */
   /* Selectable even while it cannot be changed (a deleted entry's text, kept to copy): the app turns selection off. */
-  .post-body { user-select: text; min-height: 320px; margin: 0 -12px; padding: 4px 12px; border-radius: var(--r-sm); font-size: 18px; line-height: 1.7; color: var(--text); overflow-wrap: break-word; }
-  .post-body :is(p, li, blockquote, h2, h3, h4) { text-wrap: wrap; }
-  .post-body > * { margin: 0 0 0.9em; }
-  .post-body h2 { font-size: 1.6em; line-height: 1.25; font-weight: 700; margin-top: 1.4em; }
-  .post-body h3 { font-size: 1.3em; line-height: 1.3; font-weight: 650; margin-top: 1.2em; }
-  .post-body h4 { font-size: 1.1em; line-height: 1.35; font-weight: 650; margin-top: 1em; }
-  .post-body blockquote { padding-left: 1em; border-left: 3px solid var(--border-strong, rgb(28 39 66 / 0.25)); color: var(--text-2); font-style: italic; }
-  .post-body ul, .post-body ol { padding-left: 1.4em; }
-  .post-body ul.so-rich--check { list-style: none; padding-left: 1.6em; }
-  .post-body ul.so-rich--check > li { position: relative; }
-  .post-body ul.so-rich--check > li::before { content: '☐'; position: absolute; left: -1.4em; color: var(--text-3); }
-  .post-body a { color: var(--accent-text); text-decoration: underline; }
+  .post-body {
+    user-select: text;
+    min-height: 320px;
+    margin: 0 -12px;
+    padding: 4px 12px;
+    border-radius: var(--r-sm);
+    font-size: 18px;
+    line-height: 1.7;
+    color: var(--text);
+    overflow-wrap: break-word;
+  }
+  .post-body :is(p, li, blockquote, h2, h3, h4) {
+    text-wrap: wrap;
+  }
+  .post-body > * {
+    margin: 0 0 0.9em;
+  }
+  .post-body h2 {
+    font-size: 1.6em;
+    line-height: 1.25;
+    font-weight: 700;
+    margin-top: 1.4em;
+  }
+  .post-body h3 {
+    font-size: 1.3em;
+    line-height: 1.3;
+    font-weight: 650;
+    margin-top: 1.2em;
+  }
+  .post-body h4 {
+    font-size: 1.1em;
+    line-height: 1.35;
+    font-weight: 650;
+    margin-top: 1em;
+  }
+  .post-body blockquote {
+    padding-left: 1em;
+    border-left: 3px solid var(--border-strong, rgb(28 39 66 / 0.25));
+    color: var(--text-2);
+    font-style: italic;
+  }
+  .post-body ul,
+  .post-body ol {
+    padding-left: 1.4em;
+  }
+  .post-body ul.so-rich--check {
+    list-style: none;
+    padding-left: 1.6em;
+  }
+  .post-body ul.so-rich--check > li {
+    position: relative;
+  }
+  .post-body ul.so-rich--check > li::before {
+    content: '☐';
+    position: absolute;
+    left: -1.4em;
+    color: var(--text-3);
+  }
+  .post-body a {
+    color: var(--accent-text);
+    text-decoration: underline;
+  }
   /* Code within a line, and a block of code: each in the house mono on a quiet surface. A block keeps its long lines
      whole and scrolls sideways inside the column, never past it. */
-  .post-body code { padding: 0.1em 0.3em; border-radius: var(--r-xs); background: var(--panel-2); font-family: var(--mono); font-size: 0.85em; }
-  .post-body pre { box-sizing: border-box; max-width: 100%; overflow-x: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel-2); font-family: var(--mono); font-size: 0.8em; line-height: 1.6; white-space: pre; overflow-wrap: normal; tab-size: 2; }
-  .post-body pre code { padding: 0; background: none; font-size: inherit; }
-  .post-body .post-figure { margin: 1.2em 0; cursor: pointer; border-radius: var(--r-sm); outline-offset: 4px; }
-  .post-body .post-figure:hover { outline: 2px solid var(--accent-soft); }
-  .post-body .post-figure.flash { outline: 3px solid var(--accent); }
-  .post-body .post-figure img { display: block; max-width: 100%; height: auto; border-radius: var(--r-sm); }
-  .post-body .post-figure figcaption { margin-top: 6px; font-size: 0.82em; color: var(--text-3); text-align: center; }
-  .post-figure-missing { padding: 28px 16px; border: 1px dashed var(--border); border-radius: var(--r-sm); color: var(--text-3); font-size: 14px; text-align: center; }
-  .post-review-note { margin: 0 0 10px; font-size: 13px; color: var(--text-2); }
-  .post-body.post-review { min-height: 0; max-height: 50vh; margin: 0; overflow-y: auto; padding: 12px 16px; border: 1px solid var(--border-strong); font-size: 15px; }
+  .post-body code {
+    padding: 0.1em 0.3em;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    font-family: var(--mono);
+    font-size: 0.85em;
+  }
+  .post-body pre {
+    box-sizing: border-box;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-family: var(--mono);
+    font-size: 0.8em;
+    line-height: 1.6;
+    white-space: pre;
+    overflow-wrap: normal;
+    tab-size: 2;
+  }
+  .post-body pre code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+  }
+  .post-body .post-figure {
+    margin: 1.2em 0;
+    cursor: pointer;
+    border-radius: var(--r-sm);
+    outline-offset: 4px;
+  }
+  .post-body .post-figure:hover {
+    outline: 2px solid var(--accent-soft);
+  }
+  .post-body .post-figure.flash {
+    outline: 3px solid var(--accent);
+  }
+  .post-body .post-figure img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--r-sm);
+  }
+  .post-body .post-figure figcaption {
+    margin-top: 6px;
+    font-size: 0.82em;
+    color: var(--text-3);
+    text-align: center;
+  }
+  .post-figure-missing {
+    padding: 28px 16px;
+    border: 1px dashed var(--border);
+    border-radius: var(--r-sm);
+    color: var(--text-3);
+    font-size: 14px;
+    text-align: center;
+  }
+  .post-review-note {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .post-body.post-review {
+    min-height: 0;
+    max-height: 50vh;
+    margin: 0;
+    overflow-y: auto;
+    padding: 12px 16px;
+    border: 1px solid var(--border-strong);
+    font-size: 15px;
+  }
   /* The writer's Link dialog (PostWriter.tsx LinkDialog): one column of fields at the dialog's rhythm, the kind of
      destination a Segmented row with its label, and a kind with nothing to choose said where its list would be. */
-  .post-link-form { display: flex; flex-direction: column; gap: 14px; padding-top: 4px; }
-  .post-link-form > .field { margin: 0; }
-  .post-link-top { height: 20px; margin: -2px -6px -2px 0; padding: 0 6px; font-size: 12px; font-weight: 500; }
-  .post-dialog-stale { margin: 4px 0 12px; }
-  .post-link-none { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--panel-2); color: var(--text-2); font-size: 13px; line-height: 18px; }
+  .post-link-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 4px;
+  }
+  .post-link-form > .field {
+    margin: 0;
+  }
+  .post-link-top {
+    height: 20px;
+    margin: -2px -6px -2px 0;
+    padding: 0 6px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .post-dialog-stale {
+    margin: 4px 0 12px;
+  }
+  .post-link-none {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 18px;
+  }
   /* A medium writer (a 960px window): the paper gives up some of its own margin, so the text keeps its measure and the
      toolbar its one row. */
-  @container writer (max-width: 760px) { .post-page { padding-inline: 36px; } }
+  @container writer (max-width: 760px) {
+    .post-page {
+      padding-inline: 36px;
+    }
+  }
   /* Narrower still, the toolbar keeps its one row by taking more of the paper's margin. */
-  @container writer (max-width: 700px) { .post-page { padding-inline: 28px; } }
-  @container writer (max-width: 560px) { .post-preview-where { display: none; } }
+  @container writer (max-width: 700px) {
+    .post-page {
+      padding-inline: 28px;
+    }
+  }
+  @container writer (max-width: 560px) {
+    .post-preview-where {
+      display: none;
+    }
+  }
   /* A narrow writer (a small window, wide side panels): the paper keeps its text, not its margins. */
   @container writer (max-width: 620px) {
-    .post-page { width: calc(100% - 16px); margin: 12px auto 48px; padding: 20px 20px 40px; }
-    .post-title-input.input { font-size: 26px; }
-    .post-fields { grid-template-columns: 1fr; }
+    .post-page {
+      width: calc(100% - 16px);
+      margin: 12px auto 48px;
+      padding: 20px 20px 40px;
+    }
+    .post-title-input.input {
+      font-size: 26px;
+    }
+    .post-fields {
+      grid-template-columns: 1fr;
+    }
     .post-page .insp-image:not([class*='plain-']) > :is(.field, .switch-row, .insp-image-fits, .col),
-    .post-image-field > :is(.switch-row, .post-image-hint) { margin-left: 0; }
-    .post-bar { padding: 6px 12px; }
+    .post-image-field > :is(.switch-row, .post-image-hint) {
+      margin-left: 0;
+    }
+    .post-bar {
+      padding: 6px 12px;
+    }
     /* The toolbar may take two rows here: scrolling to a line leaves room for both. The bar's actions wrap below its
        crumbs. */
-    .post-scroll { scroll-padding-top: 96px; }
-    .post-bar { flex-wrap: wrap; }
+    .post-scroll {
+      scroll-padding-top: 96px;
+    }
+    .post-bar {
+      flex-wrap: wrap;
+    }
   }
 
   /* The Content tab (#675): the Posts panel (PostsPanel.tsx), the Pages panel's sibling, built the same way. The head
@@ -206,403 +785,1593 @@
      put; forms, notes and the list scroll in the body. Each row is the Pages row's family: a glyph, then the title in
      up to two lines over a quieter line with Draft (published is unmarked) and the date. Its … sits at the end of that
      line, so the title has the row's whole width (#1520); a row with no such line keeps the … in a slot of its own. */
-  .posts-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; container: posts / inline-size; }
+  .posts-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    container: posts / inline-size;
+  }
   /* A collection's head keeps the Content level's ruled 44px band, so the rule never moves between levels: the band
      holds ‹ Content (the way up, named, its word where the top level's title is), and under it the collection's name
      is the list's title, with New <entry> (named at every width the head has room for) and its options at the end. */
-  .posts-panel .panel-head.posts-head { flex-direction: column; align-items: stretch; gap: 0; height: auto; padding: 0; border-bottom: 0; margin-bottom: 0; }
-  .posts-head-nav { display: flex; align-items: center; height: 44px; padding: 0 10px 0 6px; border-bottom: 1px solid var(--border); }
+  .posts-panel .panel-head.posts-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    height: auto;
+    padding: 0;
+    border-bottom: 0;
+    margin-bottom: 0;
+  }
+  .posts-head-nav {
+    display: flex;
+    align-items: center;
+    height: 44px;
+    padding: 0 10px 0 6px;
+    border-bottom: 1px solid var(--border);
+  }
   /* The chevron's ink starts on the 14px inset the title and the rows' glyphs share. */
-  .posts-back.btn { gap: 2px; padding: 0 8px 0 2px; color: var(--text-2); font-size: 13px; font-weight: 500; }
-  .posts-back.btn svg { width: 15px; height: 15px; }
-  .posts-back.btn:hover { color: var(--text); }
+  .posts-back.btn {
+    gap: 2px;
+    padding: 0 8px 0 2px;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .posts-back.btn svg {
+    width: 15px;
+    height: 15px;
+  }
+  .posts-back.btn:hover {
+    color: var(--text);
+  }
   /* 40px with or without New beside the title, so making a collection's first entry never moves its name. */
-  .posts-head-main { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 8px 8px 6px 14px; }
-  .posts-head-main h3 { flex: 1; min-width: 0; margin-right: 4px; font-size: 15px; line-height: 20px; letter-spacing: -0.005em; }
+  .posts-head-main {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 40px;
+    padding: 8px 8px 6px 14px;
+  }
+  .posts-head-main h3 {
+    flex: 1;
+    min-width: 0;
+    margin-right: 4px;
+    font-size: 15px;
+    line-height: 20px;
+    letter-spacing: -0.005em;
+  }
   /* Beside New, the title gives way last: whole up to half the line, so New's label is what shortens. */
-  .posts-head-main:has(> .posts-head-add) h3 { flex: 0 0 auto; max-width: 50%; }
-  .posts-panel .panel-head .btn.posts-head-add { flex: 0 1 auto; min-width: 0; margin-left: auto; gap: 5px; padding: 0 7px 0 5px; font-size: 12px; }
-  .posts-panel .panel-head .btn.posts-head-add:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
-  .posts-head-add > .posts-head-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .posts-head-menu, .posts-head-options { flex: none; }
-  :is(.posts-head-menu, .posts-head-options):not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
+  .posts-head-main:has(> .posts-head-add) h3 {
+    flex: 0 0 auto;
+    max-width: 50%;
+  }
+  .posts-panel .panel-head .btn.posts-head-add {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: auto;
+    gap: 5px;
+    padding: 0 7px 0 5px;
+    font-size: 12px;
+  }
+  .posts-panel .panel-head .btn.posts-head-add:not(:disabled, [aria-disabled='true']) {
+    color: var(--text-2);
+  }
+  .posts-head-add > .posts-head-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .posts-head-menu,
+  .posts-head-options {
+    flex: none;
+  }
+  :is(.posts-head-menu, .posts-head-options):not(:disabled, [aria-disabled='true']) {
+    color: var(--text-2);
+  }
   /* Content's top level: the project's collections, a row each with its counts, opening its entries. The one the entries
      were last shown for is current: its glyph takes the accent and its name the weight, without the open-entry fill. */
-  .content-collections { list-style: none; margin: 0; }
-  .content-collections > li { display: flex; }
-  .content-collection.list-item { align-items: flex-start; gap: 8px; min-height: 42px; padding: 3px 6px 3px 8px; font-size: 13px; cursor: default; }
-  .content-collection .post-title { font-weight: 500; }
-  .content-collection.current .post-title { font-weight: 600; }
-  .content-collection.current .post-glyph { color: var(--accent-text); }
-  .content-collection .post-glyph svg { width: 15px; height: 15px; color: inherit; }
+  .content-collections {
+    list-style: none;
+    margin: 0;
+  }
+  .content-collections > li {
+    display: flex;
+  }
+  .content-collection.list-item {
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 42px;
+    padding: 3px 6px 3px 8px;
+    font-size: 13px;
+    cursor: default;
+  }
+  .content-collection .post-title {
+    font-weight: 500;
+  }
+  .content-collection.current .post-title {
+    font-weight: 600;
+  }
+  .content-collection.current .post-glyph {
+    color: var(--accent-text);
+  }
+  .content-collection .post-glyph svg {
+    width: 15px;
+    height: 15px;
+    color: inherit;
+  }
   /* A collection's counts wrap under its name rather than run into the chevron; no row menu needs their end. */
-  .content-collection .post-meta { padding-right: 0; white-space: normal; overflow-wrap: anywhere; }
+  .content-collection .post-meta {
+    padding-right: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   /* A collection's whole name, however long: two that share their opening words still differ. */
-  .content-collection .post-title { display: block; -webkit-line-clamp: none; }
-  .content-collection-go.lucide { align-self: center; width: 14px; height: 14px; color: var(--text-3); }
-  .content-collection:hover .content-collection-go { color: var(--text-2); }
-  .posts-head-add:hover:not(:disabled), .posts-head-menu:hover:not(:disabled) { color: var(--text); }
-  .posts-head-add[aria-expanded='true'] { color: var(--accent-text); }
+  .content-collection .post-title {
+    display: block;
+    -webkit-line-clamp: none;
+  }
+  .content-collection-go.lucide {
+    align-self: center;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .content-collection:hover .content-collection-go {
+    color: var(--text-2);
+  }
+  .posts-head-add:hover:not(:disabled),
+  .posts-head-menu:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .posts-head-add[aria-expanded='true'] {
+    color: var(--accent-text);
+  }
   /* The header's buttons sit against the panel edge, so their focus ring is drawn inside them. */
-  .posts-panel .panel-head :is(.btn, .icon-btn):focus-visible { outline-offset: -2px; }
-  .posts-source-note { display: flex; align-items: center; gap: 7px; margin: 0 10px 8px; padding: 6px 9px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .posts-source-note > svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
-  .posts-source-note > .posts-source-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .posts-source-note.is-failed { align-items: flex-start; background: var(--amber-soft); border-color: var(--amber); color: var(--text); }
-  .posts-source-note.is-failed > svg { margin-top: 1px; color: var(--amber); }
-  .posts-source-sync { flex: none; align-self: center; }
-  .posts-source-note.is-failed { flex-wrap: wrap; }
-  .posts-source-note.is-failed > .posts-source-text { flex: 1 1 calc(100% - 28px); }
-  .posts-source-note.is-failed > .posts-source-sync { margin-left: 21px; align-self: flex-start; }
+  .posts-panel .panel-head :is(.btn, .icon-btn):focus-visible {
+    outline-offset: -2px;
+  }
+  .posts-source-note {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 10px 8px;
+    padding: 6px 9px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .posts-source-note > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .posts-source-note > .posts-source-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .posts-source-note.is-failed {
+    align-items: flex-start;
+    background: var(--amber-soft);
+    border-color: var(--amber);
+    color: var(--text);
+  }
+  .posts-source-note.is-failed > svg {
+    margin-top: 1px;
+    color: var(--amber);
+  }
+  .posts-source-sync {
+    flex: none;
+    align-self: center;
+  }
+  .posts-source-note.is-failed {
+    flex-wrap: wrap;
+  }
+  .posts-source-note.is-failed > .posts-source-text {
+    flex: 1 1 calc(100% - 28px);
+  }
+  .posts-source-note.is-failed > .posts-source-sync {
+    margin-left: 21px;
+    align-self: flex-start;
+  }
   /* Add a collection (AddCollection), in the sidebar and, larger, in the centre. A starter is a card: identified by its
      glyph and words, so it takes .action-card's soft ring and lift, never a control's edge. The card is the list item;
      its button fills it, and the blog's option sits under the button as its sibling (never inside it), across a
      divider, so the option reads as part of the blog without being part of its button. The card draws the button's
      focus, hover and unavailable states, so they take in the option's footer too. */
-  .content-add { display: flex; flex-direction: column; gap: 8px; margin: 0 10px 10px; }
-  .content-starters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; width: 100%; }
-  .content-starter-card { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); transition: box-shadow 140ms; }
-  .content-starter-card:has(> .content-starter:hover:not(:disabled)) { box-shadow: var(--card-ring-hover); }
-  .content-starter-card:not(:has(> .content-starter-option)):has(> .content-starter:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .content-add {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 10px 10px;
+  }
+  .content-starters {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+  }
+  .content-starter-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--card-ring);
+    transition: box-shadow 140ms;
+  }
+  .content-starter-card:has(> .content-starter:hover:not(:disabled)) {
+    box-shadow: var(--card-ring-hover);
+  }
+  .content-starter-card:not(:has(> .content-starter-option)):has(> .content-starter:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
   /* A card with an option: focus outlines the button's own region (2px in), so it never seems to take in the option. */
-  .content-starter:has(+ .content-starter-option) { border-radius: var(--r-md) var(--r-md) 0 0; }
-  .content-starter:has(+ .content-starter-option):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .content-starter-card:has(> .content-starter:disabled) { background: var(--disabled-fill); box-shadow: 0 0 0 1px var(--border-strong); }
-  .content-starter, .content-starter-custom { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-md); color: var(--text); text-align: left; font-size: 13px; }
-  .content-starter { flex: 1; background: transparent; }
-  .content-starter:not(:has(+ .content-starter-option)):focus-visible { outline: none; }
-  .content-starter-ico { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); transition: background 140ms, color 140ms; }
+  .content-starter:has(+ .content-starter-option) {
+    border-radius: var(--r-md) var(--r-md) 0 0;
+  }
+  .content-starter:has(+ .content-starter-option):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .content-starter-card:has(> .content-starter:disabled) {
+    background: var(--disabled-fill);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .content-starter,
+  .content-starter-custom {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--r-md);
+    color: var(--text);
+    text-align: left;
+    font-size: 13px;
+  }
+  .content-starter {
+    flex: 1;
+    background: transparent;
+  }
+  .content-starter:not(:has(+ .content-starter-option)):focus-visible {
+    outline: none;
+  }
+  .content-starter-ico {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text-2);
+    transition:
+      background 140ms,
+      color 140ms;
+  }
   /* Under the pointer the glyph takes the accent, as an action card's chevron does, beside the card's lift. */
-  .content-starter:hover:not(:disabled) .content-starter-ico { background: var(--accent-soft); color: var(--accent-text); }
-  .content-starter-ico svg { width: 15px; height: 15px; }
-  .content-starter-text { flex: 1; align-self: stretch; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .content-starter strong, .content-starter-custom strong { font-size: 13px; font-weight: 600; line-height: 18px; }
-  .content-starter-about { display: flex; flex-direction: column; gap: 5px; flex: 1; }
-  .content-starter-desc { font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .content-starter-includes { font-size: 12px; line-height: 1.45; color: var(--text-3); text-wrap: pretty; }
-  :is(.content-starter, .content-starter-custom):disabled :is(strong, span, svg) { color: var(--disabled-ink); }
-  :is(.content-starter, .content-starter-custom):disabled .content-starter-ico { background: transparent; }
-  .content-starter-option { padding: 7px 10px 8px; border-top: 1px solid var(--border); border-radius: 0 0 var(--r-md) var(--r-md); transition: background 140ms; }
-  .content-starter-option:hover:not(:has(input:disabled)) { background: var(--hover); }
+  .content-starter:hover:not(:disabled) .content-starter-ico {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .content-starter-ico svg {
+    width: 15px;
+    height: 15px;
+  }
+  .content-starter-text {
+    flex: 1;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .content-starter strong,
+  .content-starter-custom strong {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+  }
+  .content-starter-about {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex: 1;
+  }
+  .content-starter-desc {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .content-starter-includes {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-3);
+    text-wrap: pretty;
+  }
+  :is(.content-starter, .content-starter-custom):disabled :is(strong, span, svg) {
+    color: var(--disabled-ink);
+  }
+  :is(.content-starter, .content-starter-custom):disabled .content-starter-ico {
+    background: transparent;
+  }
+  .content-starter-option {
+    padding: 7px 10px 8px;
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--r-md) var(--r-md);
+    transition: background 140ms;
+  }
+  .content-starter-option:hover:not(:has(input:disabled)) {
+    background: var(--hover);
+  }
   /* Make your own: after the starters, quieter than them, a row rather than a card. */
-  .content-starter-custom { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); transition: background 140ms; }
-  .content-starter-custom:hover:not(:disabled) { background: var(--hover); }
-  .content-starter-custom:disabled { background: var(--disabled-fill); }
-  .content-starter-custom .content-starter-ico { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .content-add-cancel { align-self: flex-start; }
-  .posts-add-collection .content-custom { margin: 0; padding: 0; background: none; box-shadow: none; }
+  .content-starter-custom {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    transition: background 140ms;
+  }
+  .content-starter-custom:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .content-starter-custom:disabled {
+    background: var(--disabled-fill);
+  }
+  .content-starter-custom .content-starter-ico {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .content-add-cancel {
+    align-self: flex-start;
+  }
+  .posts-add-collection .content-custom {
+    margin: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
   /* In the sidebar's width: the glyph beside the title, and what it is for under both, at the card's full width. */
-  .posts-add-collection :is(.content-starter, .content-starter-custom) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 8px; }
-  .posts-add-collection .content-starter-text { display: contents; }
-  .posts-add-collection :is(.content-starter-about, .content-starter-custom .content-starter-desc) { grid-column: 1 / -1; }
-  .posts-add-collection .content-starter-ico { width: 22px; height: 22px; }
-  .posts-add-collection .content-starter-ico svg { width: 14px; height: 14px; }
-  .content-custom { display: flex; flex-direction: column; gap: 12px; margin: 0 10px 10px; padding: 10px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
-  .content-custom-head { display: flex; flex-direction: column; gap: 2px; }
-  .content-custom-head > h3 { margin: 0; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--text); }
-  .content-custom-head > p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .content-custom-names { display: flex; flex-direction: column; gap: 12px 14px; }
-  .content-check { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-block: max(0px, calc((24px - 1lh) / 2)); font-size: 12px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
+  .posts-add-collection :is(.content-starter, .content-starter-custom) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .posts-add-collection .content-starter-text {
+    display: contents;
+  }
+  .posts-add-collection :is(.content-starter-about, .content-starter-custom .content-starter-desc) {
+    grid-column: 1 / -1;
+  }
+  .posts-add-collection .content-starter-ico {
+    width: 22px;
+    height: 22px;
+  }
+  .posts-add-collection .content-starter-ico svg {
+    width: 14px;
+    height: 14px;
+  }
+  .content-custom {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0 10px 10px;
+    padding: 10px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--card-ring);
+  }
+  .content-custom-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .content-custom-head > h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .content-custom-head > p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .content-custom-names {
+    display: flex;
+    flex-direction: column;
+    gap: 12px 14px;
+  }
+  .content-check {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    padding-block: max(0px, calc((24px - 1lh) / 2));
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* First collection chooser in the centre workspace (#2891): two columns of starters at the writer's width, falling
      back to one in narrow views and scrolling inside the writer in short windows. */
-  .content-start-scroll { display: flex; flex-direction: column; padding: 32px 28px 48px; }
-  .content-start { margin: auto; width: 100%; max-width: 46rem; display: flex; flex-direction: column; gap: 22px; }
-  .content-start-head { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 64ch; }
-  .content-start-head > h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -0.005em; color: var(--text); }
-  .content-start-head > p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-2); text-wrap: pretty; }
-  .content-start .content-add { margin: 0; gap: 12px; }
-  .content-start .content-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .content-start .content-starter { gap: 12px; padding: 14px; }
-  .content-start .content-starter-ico { width: 34px; height: 34px; }
-  .content-start .content-starter-ico svg { width: 18px; height: 18px; }
-  .content-start :is(.content-starter, .content-starter-custom) strong { font-size: 14px; line-height: 20px; }
-  .content-start .content-starter-about { gap: 6px; }
-  .content-start .content-starter-desc { font-size: 13px; }
-  .content-start .content-starter:has(+ .content-starter-option) { padding-bottom: 12px; }
-  .content-start .content-starter-option { padding: 7px 14px 8px; }
-  .content-start .content-starter-custom { align-items: center; gap: 12px; padding: 10px 14px; }
-  .content-start .content-starter-custom .content-starter-ico { width: 34px; height: 34px; }
-  .content-start .content-starter-custom .content-starter-ico svg { width: 18px; height: 18px; }
-  .content-start .content-custom { margin: 0; gap: 16px; padding: 18px; }
+  .content-start-scroll {
+    display: flex;
+    flex-direction: column;
+    padding: 32px 28px 48px;
+  }
+  .content-start {
+    margin: auto;
+    width: 100%;
+    max-width: 46rem;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .content-start-head {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: 64ch;
+  }
+  .content-start-head > h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.005em;
+    color: var(--text);
+  }
+  .content-start-head > p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .content-start .content-add {
+    margin: 0;
+    gap: 12px;
+  }
+  .content-start .content-starters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .content-start .content-starter {
+    gap: 12px;
+    padding: 14px;
+  }
+  .content-start .content-starter-ico {
+    width: 34px;
+    height: 34px;
+  }
+  .content-start .content-starter-ico svg {
+    width: 18px;
+    height: 18px;
+  }
+  .content-start :is(.content-starter, .content-starter-custom) strong {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .content-start .content-starter-about {
+    gap: 6px;
+  }
+  .content-start .content-starter-desc {
+    font-size: 13px;
+  }
+  .content-start .content-starter:has(+ .content-starter-option) {
+    padding-bottom: 12px;
+  }
+  .content-start .content-starter-option {
+    padding: 7px 14px 8px;
+  }
+  .content-start .content-starter-custom {
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+  }
+  .content-start .content-starter-custom .content-starter-ico {
+    width: 34px;
+    height: 34px;
+  }
+  .content-start .content-starter-custom .content-starter-ico svg {
+    width: 18px;
+    height: 18px;
+  }
+  .content-start .content-custom {
+    margin: 0;
+    gap: 16px;
+    padding: 18px;
+  }
   /* Making a collection of one's own: the column narrows to the form, and the starters' instruction goes with them. */
-  .content-start:has(.content-custom) { max-width: 34rem; }
-  .content-start:has(.content-custom) .content-start-head > p { display: none; }
-  .content-start .content-custom-head > h3 { font-size: 14px; line-height: 20px; }
-  .content-start :is(.content-custom-head > p, .content-custom > .content-check) { font-size: 13px; }
-  .content-start .content-custom-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .content-start:has(.content-custom) {
+    max-width: 34rem;
+  }
+  .content-start:has(.content-custom) .content-start-head > p {
+    display: none;
+  }
+  .content-start .content-custom-head > h3 {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .content-start :is(.content-custom-head > p, .content-custom > .content-check) {
+    font-size: 13px;
+  }
+  .content-start .content-custom-names {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   @container writer (max-width: 540px) {
-    .content-start-scroll { padding: 20px 16px 32px; }
-    .content-start .content-starters, .content-start .content-custom-names { grid-template-columns: 1fr; }
+    .content-start-scroll {
+      padding: 20px 16px 32px;
+    }
+    .content-start .content-starters,
+    .content-start .content-custom-names {
+      grid-template-columns: 1fr;
+    }
   }
 
   /* An entry's custom fields, in the writer: a form for records, beside the text for articles. */
-  .post-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .post-fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
   /* Where a picture dragged in from the desktop would go: a line between the blocks of the text, never part of it. */
-  .post-fieldset:has(> .post-drop-line) { position: relative; }
-  .post-drop-line { position: absolute; height: 3px; margin-top: -1px; border-radius: 2px; background: var(--accent); pointer-events: none; }
-  .entry-values { display: flex; flex-direction: column; gap: 16px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .entry-refs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-  .entry-refs label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-block: max(0px, calc((24px - 1lh) / 2)); }
+  .post-fieldset:has(> .post-drop-line) {
+    position: relative;
+  }
+  .post-drop-line {
+    position: absolute;
+    height: 3px;
+    margin-top: -1px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .entry-values {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .entry-refs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .entry-refs label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    padding-block: max(0px, calc((24px - 1lh) / 2));
+  }
   /* A record's form: named groups (the entry's own fields, then cards and lists), set apart by more space than the
      fields inside them and a straight rule, as Publishing is below them. */
-  .post-record { display: flex; flex-direction: column; margin: 20px 0 24px; }
-  .post-group { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .post-group + .post-group { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
-  .post-group-title { margin: 0 0 -2px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text); }
-  .post-group-hint { margin: -12px 0 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .post-group > .post-fields { padding: 0; }
+  .post-record {
+    display: flex;
+    flex-direction: column;
+    margin: 20px 0 24px;
+  }
+  .post-group {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .post-group + .post-group {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  .post-group-title {
+    margin: 0 0 -2px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .post-group-hint {
+    margin: -12px 0 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .post-group > .post-fields {
+    padding: 0;
+  }
   /* Short values (a word, a number, a date) two to a row, in the fields' own order; everything else the full width. */
-  .post-record .entry-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  .post-record .entry-value:not([data-short]) { grid-column: 1 / -1; }
-  @container writer (max-width: 620px) { .post-record .entry-values { grid-template-columns: 1fr; } }
-  .post-group-title.post-record-section { margin: 4px 0 10px; }
-  .post-readonly { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); color: var(--text-2); font-size: 13px; }
+  .post-record .entry-values {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .post-record .entry-value:not([data-short]) {
+    grid-column: 1 / -1;
+  }
+  @container writer (max-width: 620px) {
+    .post-record .entry-values {
+      grid-template-columns: 1fr;
+    }
+  }
+  .post-group-title.post-record-section {
+    margin: 4px 0 10px;
+  }
+  .post-readonly {
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    color: var(--text-2);
+    font-size: 13px;
+  }
 
   /* A reference to several entries (EntryValueFields): those it names as chips in their credited order (the Categories
      and tags chip), then its checkboxes in 28px rows; past twelve entries a find field and a box that scrolls, as
      Categories and tags have. What tells an entry apart (Draft, or the date of one sharing its title) is quiet text. */
-  .entry-ref-picker { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .entry-values .entry-refs { gap: 0; }
-  .entry-values .entry-refs label { min-height: 28px; gap: 8px; }
-  .entry-refs label:has(input:checked) .entry-ref-name { font-weight: 500; }
-  .entry-ref-name { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+  .entry-ref-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .entry-values .entry-refs {
+    gap: 0;
+  }
+  .entry-values .entry-refs label {
+    min-height: 28px;
+    gap: 8px;
+  }
+  .entry-refs label:has(input:checked) .entry-ref-name {
+    font-weight: 500;
+  }
+  .entry-ref-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--text);
+  }
   /* Full (the most a field names): a box that cannot be ticked reads as unavailable, its name quiet but still 4.5:1. */
-  .entry-refs label:has(input:disabled) .entry-ref-name { color: var(--text-3); }
+  .entry-refs label:has(input:disabled) .entry-ref-name {
+    color: var(--text-3);
+  }
   /* A chip's Remove sits against its edge and its name: its focus ring is drawn inside it. */
-  .entry-ref-chips .icon-btn:focus-visible { outline-offset: -2px; }
-  .entry-ref-more { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--text-3); }
-  .entry-ref-chips .entry-ref-more { margin-left: 0; }
-  .entry-refs.many { height: 222px; overflow-y: auto; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); }
-  .entry-refs .post-terms-none { padding: 6px 0; }
+  .entry-ref-chips .icon-btn:focus-visible {
+    outline-offset: -2px;
+  }
+  .entry-ref-more {
+    margin-left: 4px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-3);
+  }
+  .entry-ref-chips .entry-ref-more {
+    margin-left: 0;
+  }
+  .entry-refs.many {
+    height: 222px;
+    overflow-y: auto;
+    padding: 4px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+  }
+  .entry-refs .post-terms-none {
+    padding: 6px 0;
+  }
   /* An entry that has gone: named as deleted, in the error's ink, on a dashed edge. */
-  .post-term-chip.gone { border-style: dashed; box-shadow: none; color: var(--red-ink); }
+  .post-term-chip.gone {
+    border-style: dashed;
+    box-shadow: none;
+    color: var(--red-ink);
+  }
   /* Read-only: a chip with no Remove keeps the same space on both sides of its name. */
-  .entry-ref-chips .post-term-chip:not(:has(button)) { padding-right: 9px; }
+  .entry-ref-chips .post-term-chip:not(:has(button)) {
+    padding-right: 9px;
+  }
   /* Read-only: what it names, flat, with no face of a control. */
-  fieldset:disabled .entry-ref-chips .post-term-chip { box-shadow: none; }
-  .entry-ref-empty { font-size: 13px; line-height: 20px; color: var(--text-2); }
+  fieldset:disabled .entry-ref-chips .post-term-chip {
+    box-shadow: none;
+  }
+  .entry-ref-empty {
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-2);
+  }
   /* An empty date's yyyy/mm/dd reads as a placeholder, not a value. */
-  .entry-values .entry-date.empty { color: var(--text-3); }
+  .entry-values .entry-date.empty {
+    color: var(--text-3);
+  }
 
   /* A collection's settings. */
-  .schema-dialog { display: flex; flex-direction: column; gap: 18px; }
-  .schema-dialog section { display: flex; flex-direction: column; gap: 8px; }
-  .schema-dialog h4 { margin: 0; font-size: 13px; }
-  .collection-fields { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .collection-field { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-sm); }
-  .collection-field > .input { flex: 1; }
-  .schema-field-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-  .schema-field-head, .schema-field-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .schema-field-head > .input { flex: 1 1 160px; }
-  .schema-options { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-  .schema-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); }
-  .schema-add { display: inline-flex; align-items: center; gap: 6px; }
-  .schema-error { margin: 0; }
+  .schema-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .schema-dialog section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .schema-dialog h4 {
+    margin: 0;
+    font-size: 13px;
+  }
+  .collection-fields {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .collection-field {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+  }
+  .collection-field > .input {
+    flex: 1;
+  }
+  .schema-field-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .schema-field-head,
+  .schema-field-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .schema-field-head > .input {
+    flex: 1 1 160px;
+  }
+  .schema-options {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .schema-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .schema-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .schema-error {
+    margin: 0;
+  }
   /* The new-entry form opens at the top of the body, under the head's New button, as Pages' Add page form does. */
-  .posts-add-form { display: flex; flex-direction: column; gap: 7px; margin: 2px 6px 8px; padding: 8px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); scroll-margin: 8px; }
-  .posts-add-heading { padding: 0 2px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .posts-add-form .input.inline-edit { height: 30px; padding: 0 9px; }
-  .posts-add-collection .content-add { margin: 0; }
-  .posts-add-note { margin: -3px 2px 2px; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .posts-add-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .posts-note { margin: 4px 12px; font-size: 12px; color: var(--text-3); }
+  .posts-add-form {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 2px 6px 8px;
+    padding: 8px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    scroll-margin: 8px;
+  }
+  .posts-add-heading {
+    padding: 0 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .posts-add-form .input.inline-edit {
+    height: 30px;
+    padding: 0 9px;
+  }
+  .posts-add-collection .content-add {
+    margin: 0;
+  }
+  .posts-add-note {
+    margin: -3px 2px 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .posts-add-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .posts-note {
+    margin: 4px 12px;
+    font-size: 12px;
+    color: var(--text-3);
+  }
   /* What stays put above the list: the find, then the status filter, with a rule under them the list scrolls beneath. */
-  .posts-tools { flex: none; padding: 2px 0 6px; }
+  .posts-tools {
+    flex: none;
+    padding: 2px 0 6px;
+  }
   /* Find and the filters share the rows' 6px box edge on both sides. Find keeps 8px under it, so its focus ring clears
      the tray. */
-  .posts-panel .posts-find { margin: 0 6px 8px; }
+  .posts-panel .posts-find {
+    margin: 0 6px 8px;
+  }
   /* Once the list is scrolled under the collection's title (and its tools), a hairline says rows run on underneath (as
      Pages does under Find); its edge is always there, transparent at rest, so nothing shifts. */
-  .posts-panel:not(.posts-index) > .panel-body { border-top: 1px solid transparent; }
-  .posts-panel:not(.posts-index) > .panel-body.scrolled { border-top-color: var(--border); }
+  .posts-panel:not(.posts-index) > .panel-body {
+    border-top: 1px solid transparent;
+  }
+  .posts-panel:not(.posts-index) > .panel-body.scrolled {
+    border-top-color: var(--border);
+  }
   /* The list's scrollbar is a 6px thumb in a 6px gutter, and the list keeps no right padding of its own, so a row's box
      sits 6px in from both sides of the sidebar, scrolling or not, with Find and the filters on the same edges. */
-  .posts-panel > .panel-body { scrollbar-width: auto; scrollbar-color: auto; }
-  .posts-panel > .panel-body::-webkit-scrollbar { width: 6px; background: transparent; }
+  .posts-panel > .panel-body {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .posts-panel > .panel-body::-webkit-scrollbar {
+    width: 6px;
+    background: transparent;
+  }
   /* A 3px thumb, 2px clear of a row's ring beside it. */
-  .posts-panel > .panel-body::-webkit-scrollbar-thumb { border: solid transparent; border-width: 1px 1px 1px 2px; border-radius: 3px; background: var(--border-control) padding-box; }
-  .posts-panel :is(.posts-list, .content-collections).list { padding-right: 0; }
+  .posts-panel > .panel-body::-webkit-scrollbar-thumb {
+    border: solid transparent;
+    border-width: 1px 1px 1px 2px;
+    border-radius: 3px;
+    background: var(--border-control) padding-box;
+  }
+  .posts-panel :is(.posts-list, .content-collections).list {
+    padding-right: 0;
+  }
   /* A category filter takes its own line when the status filter leaves it too little room. */
-  .posts-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; padding: 0 6px; }
+  .posts-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 6px;
+    padding: 0 6px;
+  }
   /* The tray never runs past the sidebar: should its options not fit even with their counts under their labels (larger
      text spacing), whole options go to a second line of the same tray. */
-  .posts-filters .segmented { flex: 1 1 100%; max-width: 100%; flex-wrap: wrap; }
+  .posts-filters .segmented {
+    flex: 1 1 100%;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
   /* The status filter is the one place in Content a segment's face is the state: it gets an edge in the quiet
      colour, so the chosen status holds 3:1 against its tray in both themes, not only by weight. */
-  .posts-filters .segmented button[aria-checked='true'] { box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--text-3); }
-  .posts-filters .segmented button { flex: 1 0 auto; padding: 0 7px; white-space: nowrap; }
-  .posts-filter-option { display: inline-flex; align-items: baseline; gap: 0 5px; }
+  .posts-filters .segmented button[aria-checked='true'] {
+    box-shadow:
+      var(--shadow-sm),
+      inset 0 0 0 1px var(--text-3);
+  }
+  .posts-filters .segmented button {
+    flex: 1 0 auto;
+    padding: 0 7px;
+    white-space: nowrap;
+  }
+  .posts-filter-option {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0 5px;
+  }
   /* A row too narrow for each count beside its label (measured: PostsPanel.tsx countsNeedStacking) puts each count
      under its label, rather than dropping any (#1520). The options keep their side padding, so the measure holds. */
-  .posts-filters.stacked .segmented button { height: auto; min-height: 22px; padding: 3px 7px; }
-  .posts-filters.stacked .posts-filter-option { flex-direction: column; align-items: center; line-height: 14px; }
+  .posts-filters.stacked .segmented button {
+    height: auto;
+    min-height: 22px;
+    padding: 3px 7px;
+  }
+  .posts-filters.stacked .posts-filter-option {
+    flex-direction: column;
+    align-items: center;
+    line-height: 14px;
+  }
   /* --text-3 falls under 4.5:1 on the tray's ground, so a count takes its label's --text-2, and the regular weight keeps
      it apart from its label (the chosen option's included). */
-  .posts-filter-count { font-variant-numeric: tabular-nums; color: var(--text-2); }
-  .posts-filters .segmented button .posts-filter-count, .posts-filters .segmented .posts-filter-count::after { font-weight: 400; }
-  .posts-category { flex: 1 1 90px; min-width: 90px; }
-  .posts-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px 14px 12px; color: var(--text-2); font-size: 13px; }
-  .posts-empty p { margin: 0 0 2px; line-height: 18px; overflow-wrap: anywhere; text-wrap: pretty; }
+  .posts-filter-count {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .posts-filters .segmented button .posts-filter-count,
+  .posts-filters .segmented .posts-filter-count::after {
+    font-weight: 400;
+  }
+  .posts-category {
+    flex: 1 1 90px;
+    min-width: 90px;
+  }
+  .posts-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 14px 12px;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .posts-empty p {
+    margin: 0 0 2px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
   /* A long noun wraps inside its button at narrow widths rather than spilling past its edges. */
-  :is(.posts-empty, .posts-none) .btn { max-width: 100%; min-width: 0; height: auto; min-height: 26px; padding-block: 3px; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 18px; }
-  .posts-none { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 14px 12px; }
-  .posts-none p { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
-  .posts-count { margin: 8px 14px 0; font-size: 12px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .posts-list.list { gap: 2px; }
-  .posts-list.list[hidden] { display: none; }
+  :is(.posts-empty, .posts-none) .btn {
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 26px;
+    padding-block: 3px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    line-height: 18px;
+  }
+  .posts-none {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 14px 12px;
+  }
+  .posts-none p {
+    margin: 0;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .posts-count {
+    margin: 8px 14px 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .posts-list.list {
+    gap: 2px;
+  }
+  .posts-list.list[hidden] {
+    display: none;
+  }
   /* A row is as tall as what it says: a title of one or two lines, then Draft and the date. A one-line row (a record with
      no date) is the house's compact 30px row. */
-  .posts-list .post-row { align-items: flex-start; gap: 8px; min-height: 30px; padding: 5px 4px 5px 8px; cursor: default; }
+  .posts-list .post-row {
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 30px;
+    padding: 5px 4px 5px 8px;
+    cursor: default;
+  }
   /* 2px more under the Draft and date line than over the title: the badge fills its line, the title's leading doesn't,
      so the two insets read the same, and the … centred on that line clears the row's edge. */
-  .posts-list .post-row:has(.post-meta) { padding-block: 3px 5px; }
+  .posts-list .post-row:has(.post-meta) {
+    padding-block: 3px 5px;
+  }
   /* The open entry is the shared row's one shape, its tint and 1px ring, with the title in ink at its own weight (a
      heavier one would re-break a two-line title as it opens). The glyph only takes the accent's colour. */
-  .posts-list .post-row.selected { font-weight: 400; color: var(--text); }
+  .posts-list .post-row.selected {
+    font-weight: 400;
+    color: var(--text);
+  }
   /* A row with no Draft or date line keeps its … in a slot of its own, level with the title's first line; it overhangs
      that 18px line so a one-line row stays 30px. */
-  .posts-list .post-row > .actions { align-self: flex-start; margin-block: -2px; }
+  .posts-list .post-row > .actions {
+    align-self: flex-start;
+    margin-block: -2px;
+  }
   /* The glyph says what the entry is (a draft, an article, a record). Its 20px box is centred on the title's first 18px
      line. */
-  .post-glyph { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-xs); color: var(--text-3); }
+  .post-glyph {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--r-xs);
+    color: var(--text-3);
+  }
   /* A 15px glyph in its 20px box would start its ink 2.5px in from the 14px rail the head's title and pictures start on:
      the box sits 2px out, and gives the 2px back on the title's side. */
-  :is(.posts-list:not(.pictured), .content-collections) .post-glyph { margin-inline: -2px 2px; }
-  .posts-list .post-glyph svg { width: 15px; height: 15px; color: inherit; }
-  .posts-list .post-row.selected .post-glyph { color: var(--accent-text); }
+  :is(.posts-list:not(.pictured), .content-collections) .post-glyph {
+    margin-inline: -2px 2px;
+  }
+  .posts-list .post-glyph svg {
+    width: 15px;
+    height: 15px;
+    color: inherit;
+  }
+  .posts-list .post-row.selected .post-glyph {
+    color: var(--accent-text);
+  }
   /* A collection with pictures shows each entry by its own (its featured image, or its first image field): a 36px tile
      on the title's edge, and a quiet tile with the glyph for an entry without one, so every title starts on one edge.
      The open entry keeps its picture (the row's fill and ring say it is open); a picked one shows its check. */
-  .posts-list.pictured .post-row { gap: 10px; min-height: 44px; }
+  .posts-list.pictured .post-row {
+    gap: 10px;
+    min-height: 44px;
+  }
   /* A picture fills its tile to the edge, so the row keeps a few pixels clear of its ring above and below. */
-  .posts-list.pictured .post-row:has(.post-meta) { padding-block: 5px 6px; }
+  .posts-list.pictured .post-row:has(.post-meta) {
+    padding-block: 5px 6px;
+  }
   /* A row of one line (a name, nothing under it) sits centred on its picture, its … with it. */
-  .posts-list.pictured .post-row:not(:has(.post-meta)) { align-items: center; }
-  .posts-list.pictured .post-row:not(:has(.post-meta)) > .actions { align-self: center; margin-block: 0; }
-  .posts-list.pictured .post-glyph { width: 36px; height: 36px; border-radius: var(--r-sm); background: var(--active); overflow: hidden; }
+  .posts-list.pictured .post-row:not(:has(.post-meta)) {
+    align-items: center;
+  }
+  .posts-list.pictured .post-row:not(:has(.post-meta)) > .actions {
+    align-self: center;
+    margin-block: 0;
+  }
+  .posts-list.pictured .post-glyph {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    overflow: hidden;
+  }
   /* The tile's hairline is drawn over its picture, so a pale or a dark one still has its edge. */
-  .posts-list.pictured .post-glyph.pictured { position: relative; background: var(--seg-tray); }
-  .posts-list.pictured .post-row:not(.picked) .post-glyph.pictured::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
-  .posts-list.pictured .post-glyph img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .posts-list.pictured .post-glyph.pictured .asset-noimg { width: 15px; height: 15px; }
-  .posts-list.pictured .post-row.picked .post-glyph { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
-  .post-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .posts-list.pictured .post-glyph.pictured {
+    position: relative;
+    background: var(--seg-tray);
+  }
+  .posts-list.pictured .post-row:not(.picked) .post-glyph.pictured::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--border);
+    pointer-events: none;
+  }
+  .posts-list.pictured .post-glyph img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .posts-list.pictured .post-glyph.pictured .asset-noimg {
+    width: 15px;
+    height: 15px;
+  }
+  .posts-list.pictured .post-row.picked .post-glyph {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    box-shadow: none;
+  }
+  .post-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
   /* Two lines before a title is cut, so titles that share their opening words still differ on screen (#1520). The whole
      title is the row's name and tooltip, and keyboard focus on a row cut short shows it in the peek card. */
-  .post-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; line-height: 20px; padding-right: 4px; }
+  .post-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: break-word;
+    line-height: 20px;
+    padding-right: 4px;
+  }
   /* Draft and the date on one line, with room kept at its end for the row's …, which never takes the title's width. */
-  .post-meta { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; min-width: 0; padding-right: 26px; font-size: 12px; line-height: 16px; color: var(--text-3); white-space: nowrap; }
+  .post-meta {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 5px;
+    min-width: 0;
+    padding-right: 26px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
   /* Centred on the line, level with Draft and the date. */
-  .post-meta > .actions { position: absolute; top: 50%; right: -2px; transform: translateY(-50%); }
-  .post-meta time { font-variant-numeric: tabular-nums; }
+  .post-meta > .actions {
+    position: absolute;
+    top: 50%;
+    right: -2px;
+    transform: translateY(-50%);
+  }
+  .post-meta time {
+    font-variant-numeric: tabular-nums;
+  }
   /* A record's facts (#2869): one line beside its Draft badge, cut with an ellipsis; a zero basis keeps a long line
      from wrapping under the badge, and the whole of it is in the row's description. */
-  .post-summary { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .post-summary {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* Draft is the neutral badge (11px, 600) on the meta line's 16px: a status, not a warning, so it takes no hue, and its
      ground is the ink tint, so it sits on the open row's blue and a hovered row's grey alike. */
-  .post-status.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; }
-  .posts-list .post-row:is(.selected, .picked) :is(.post-meta, .post-found) { color: var(--text-2); }
+  .post-status.badge {
+    flex: none;
+    height: auto;
+    min-height: 16px;
+    padding: 0 5px;
+  }
+  .posts-list .post-row:is(.selected, .picked) :is(.post-meta, .post-found) {
+    color: var(--text-2);
+  }
   /* While finding, what matched when it is not in the title: the byline, the address or the excerpt around it. */
-  .post-found { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .posts-list.finding .post-title { display: block; -webkit-line-clamp: none; overflow-wrap: anywhere; }
+  .post-found {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .posts-list.finding .post-title {
+    display: block;
+    -webkit-line-clamp: none;
+    overflow-wrap: anywhere;
+  }
   /* Show full titles (the collection's options): every title whole. */
-  .posts-list.full-titles .post-title { display: block; -webkit-line-clamp: none; }
+  .posts-list.full-titles .post-title {
+    display: block;
+    -webkit-line-clamp: none;
+  }
   /* What matched is set semibold, as Pages and the command menu mark it: no underline, so a match never reads as a link.
      In the quieter lines it also takes the next text colour up; a title already set heavier drops to regular around it. */
-  .posts-list mark { background: none; color: inherit; font-weight: 600; }
-  .posts-list :is(.post-found, .post-meta) mark { color: var(--text-2); }
-  .posts-list .post-row:is(.selected, .picked) :is(.post-found, .post-meta) mark { color: var(--text); }
+  .posts-list mark {
+    background: none;
+    color: inherit;
+    font-weight: 600;
+  }
+  .posts-list :is(.post-found, .post-meta) mark {
+    color: var(--text-2);
+  }
+  .posts-list .post-row:is(.selected, .picked) :is(.post-found, .post-meta) mark {
+    color: var(--text);
+  }
   .posts-list .post-row.selected .actions .icon-btn.hover-only,
-  .posts-list .post-row.menu-open .actions .icon-btn.hover-only { opacity: 1; }
+  .posts-list .post-row.menu-open .actions .icon-btn.hover-only {
+    opacity: 1;
+  }
   /* A row focus came to by a click or a level change, with no ring showing, shows no … either: only the pointer, a
      visible focus, the open entry or its own menu bring it up. */
-  .posts-list .post-row:focus:not(:focus-visible, :hover, .selected, .menu-open) .actions .icon-btn.hover-only { opacity: 0; }
+  .posts-list .post-row:focus:not(:focus-visible, :hover, .selected, .menu-open) .actions .icon-btn.hover-only {
+    opacity: 0;
+  }
   /* Focus on the open entry's row: the 2px focus outline, a 1px gap of panel, then the fill (as in Pages). */
-  .posts-list .post-row.selected:focus-visible { box-shadow: inset 0 0 0 3px var(--panel); }
+  .posts-list .post-row.selected:focus-visible {
+    box-shadow: inset 0 0 0 3px var(--panel);
+  }
   /* Forced colours drop the fill, so the open and picked entries keep an outline in the system's selected colour. With
      focus on one, the outline is the focus colour and the selected colour moves to a 1px ring 2px inside it, as the
      panel's moat does in the normal themes. */
   @media (forced-colors: active) {
-    .posts-list .post-row:is(.selected, .picked), .content-collection.current { outline: 2px solid SelectedItem; outline-offset: -2px; }
-    .posts-list .post-row:is(.selected, .picked):focus-visible, .content-collection.current:focus-visible { outline-color: Highlight; }
-    .posts-filters .segmented button[aria-checked='true'] .posts-filter-count { color: inherit; }
-    .posts-list .post-row:is(.selected, .picked):focus-visible::after, .content-collection.current:focus-visible::after { content: ''; position: absolute; inset: 4px; border: 1px solid SelectedItem; border-radius: var(--r-xs); pointer-events: none; }
+    .posts-list .post-row:is(.selected, .picked),
+    .content-collection.current {
+      outline: 2px solid SelectedItem;
+      outline-offset: -2px;
+    }
+    .posts-list .post-row:is(.selected, .picked):focus-visible,
+    .content-collection.current:focus-visible {
+      outline-color: Highlight;
+    }
+    .posts-filters .segmented button[aria-checked='true'] .posts-filter-count {
+      color: inherit;
+    }
+    .posts-list .post-row:is(.selected, .picked):focus-visible::after,
+    .content-collection.current:focus-visible::after {
+      content: '';
+      position: absolute;
+      inset: 4px;
+      border: 1px solid SelectedItem;
+      border-radius: var(--r-xs);
+      pointer-events: none;
+    }
   }
-  .posts-list-wrap { position: relative; }
+  .posts-list-wrap {
+    position: relative;
+  }
   /* Picked to change together (#1507): a tint, and a check in the glyph's tile, apart from the open entry's fill. */
-  .posts-list .post-row.picked:not(.selected) { background: var(--accent-soft); color: var(--accent-text); }
-  .posts-list .post-row.picked .post-glyph { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); }
+  .posts-list .post-row.picked:not(.selected) {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .posts-list .post-row.picked .post-glyph {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+    color: var(--accent-text);
+  }
   /* What the picked posts can do, above the list: how many, their actions, and clearing them. */
-  .posts-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 10px 4px; padding: 4px 4px 4px 10px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .posts-picked-count { margin-right: auto; font-weight: 600; white-space: nowrap; }
-  .posts-picked .btn svg { width: 14px; height: 14px; }
-  .posts-bulk-terms { display: flex; flex-direction: column; gap: 12px; max-height: 50vh; overflow: auto; }
-  .posts-bulk-group { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; }
-  .posts-bulk-group legend { padding: 0; margin-bottom: 4px; font-weight: 600; font-size: 12px; color: var(--text-2); }
-  .posts-bulk-term { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-  .posts-bulk-count { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .posts-picked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 10px 4px;
+    padding: 4px 4px 4px 10px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .posts-picked-count {
+    margin-right: auto;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .posts-picked .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .posts-bulk-terms {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: 50vh;
+    overflow: auto;
+  }
+  .posts-bulk-group {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .posts-bulk-group legend {
+    padding: 0;
+    margin-bottom: 4px;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .posts-bulk-term {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .posts-bulk-count {
+    color: var(--text-3);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
   /* Narrow sidebars (below 232px): New <entry> is its icon (its name stays in the label and tooltip), and the rows
      tighten so titles keep their room. ‹ Content keeps its name. */
   @container posts (max-width: 232px) {
-    .posts-head-label { display: none; }
-    .posts-list.pictured .post-row { gap: 8px; min-height: 40px; }
-    .posts-list.pictured .post-glyph { width: 28px; height: 28px; }
-    .posts-panel .panel-head .btn.posts-head-add { width: 26px; padding: 0; justify-content: center; gap: 0; }
+    .posts-head-label {
+      display: none;
+    }
+    .posts-list.pictured .post-row {
+      gap: 8px;
+      min-height: 40px;
+    }
+    .posts-list.pictured .post-glyph {
+      width: 28px;
+      height: 28px;
+    }
+    .posts-panel .panel-head .btn.posts-head-add {
+      width: 26px;
+      padding: 0;
+      justify-content: center;
+      gap: 0;
+    }
     /* New is only its icon here, so the title has the rest of the line beside it and the options. */
-    .posts-head-main:has(> .posts-head-add) h3 { max-width: calc(100% - 56px); }
-    .posts-list .post-row { gap: 6px; }
+    .posts-head-main:has(> .posts-head-add) h3 {
+      max-width: calc(100% - 56px);
+    }
+    .posts-list .post-row {
+      gap: 6px;
+    }
     /* The options give up their side room first (the same in either layout, so the measure holds), which keeps two-digit
        counts beside their labels down to the narrowest sidebar; longer ones still stack (countsNeedStacking). */
-    .posts-filters .segmented button { padding: 0 2px; }
-    .posts-filters.stacked .segmented button { padding: 3px 2px; }
-    .posts-filter-option { gap: 0 3px; }
+    .posts-filters .segmented button {
+      padding: 0 2px;
+    }
+    .posts-filters.stacked .segmented button {
+      padding: 3px 2px;
+    }
+    .posts-filter-option {
+      gap: 0 3px;
+    }
   }
 
-  .posts-previewing { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 2px 6px 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--accent-soft); font-size: 12px; color: var(--text-2); }
+  .posts-previewing {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 2px 6px 8px;
+    padding: 8px 10px;
+    border-radius: var(--r-md);
+    background: var(--accent-soft);
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* The writer's Picture dialog (PostWriter.tsx PicturePicker). The tiles are the other pickers' (Inspector.css
      .insp-pick-*: the name under the picture, the chosen one raised, Missing, logos whole on the checker); here they sit
      four to a row in a framed, scrolling library with the search on top. */
-  .post-picker { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; padding-top: 4px; }
-  .post-picker > .field { margin: 0; }
-  .post-picker-library { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); overflow: hidden; }
-  .post-picker-find { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 8px 0; }
-  .post-picker-find .input { flex: 1; min-width: 0; }
-  .post-picker-import { flex: none; }
-  .post-picker-import svg { width: 13px; height: 13px; }
-  .post-picker-drop-hint { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
-  .post-picker-drop-hint svg { flex: none; width: 13px; height: 13px; color: var(--text-3); }
-  .post-picker.drop-over .post-picker-library, .post-picker-empty.drop-over { outline: 2px dashed var(--accent); outline-offset: -2px; }
-  .post-picker-find > svg { position: absolute; left: 17px; top: calc(50% + 4px); width: 14px; height: 14px; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
-  .post-picker-find .input.with-icon { padding-left: 30px; }
-  .post-picker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: 4px; height: min(318px, 38vh); overflow-y: auto; padding: 6px; scroll-padding: 6px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-  .post-picker-grid .insp-pick-tile { position: relative; padding: 5px 5px 6px; }
-  .post-picker-grid .insp-pick-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 16px; }
-  .post-picker-grid .insp-pick-tile[aria-disabled='true'] { cursor: not-allowed; color: var(--text-3); }
+  .post-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 14px;
+    padding-top: 4px;
+  }
+  .post-picker > .field {
+    margin: 0;
+  }
+  .post-picker-library {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .post-picker-find {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 8px 8px 0;
+  }
+  .post-picker-find .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .post-picker-import {
+    flex: none;
+  }
+  .post-picker-import svg {
+    width: 13px;
+    height: 13px;
+  }
+  .post-picker-drop-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 6px 12px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .post-picker-drop-hint svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--text-3);
+  }
+  .post-picker.drop-over .post-picker-library,
+  .post-picker-empty.drop-over {
+    outline: 2px dashed var(--accent);
+    outline-offset: -2px;
+  }
+  .post-picker-find > svg {
+    position: absolute;
+    left: 17px;
+    top: calc(50% + 4px);
+    width: 14px;
+    height: 14px;
+    transform: translateY(-50%);
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .post-picker-find .input.with-icon {
+    padding-left: 30px;
+  }
+  .post-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-content: start;
+    gap: 4px;
+    height: min(318px, 38vh);
+    overflow-y: auto;
+    padding: 6px;
+    scroll-padding: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .post-picker-grid .insp-pick-tile {
+    position: relative;
+    padding: 5px 5px 6px;
+  }
+  .post-picker-grid .insp-pick-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 16px;
+  }
+  .post-picker-grid .insp-pick-tile[aria-disabled='true'] {
+    cursor: not-allowed;
+    color: var(--text-3);
+  }
   /* Nothing found: said where the pictures were, at their height, so the fields under it do not jump. */
-  .post-picker-nomatch { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: min(318px, 38vh); padding: 16px; color: var(--text-2); font-size: 13px; text-align: center; }
-  .post-picker-nomatch p { margin: 0; }
-  .post-picker-chosen { margin: 0; min-width: 0; padding: 7px 12px; border-top: 1px solid var(--border); background: var(--panel-2); color: var(--text-2); font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .post-picker-chosen strong { color: var(--text); font-weight: 600; }
-  .post-picker-chosen.none { color: var(--text-3); }
-  .post-picker-lost { display: flex; align-items: flex-start; gap: 10px; margin-top: -6px; }
-  .post-picker-lost .field-error { flex: 1; margin: 0; }
-  .post-picker-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 4px 0 2px; padding: 28px 20px; border: 1px dashed var(--border-strong); border-radius: var(--r-md); color: var(--text-2); font-size: 13px; text-align: center; }
-  .post-picker-empty > svg { width: 22px; height: 22px; color: var(--text-3); }
-  .post-picker-empty p { margin: 0; max-width: 34ch; line-height: 18px; }
+  .post-picker-nomatch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: min(318px, 38vh);
+    padding: 16px;
+    color: var(--text-2);
+    font-size: 13px;
+    text-align: center;
+  }
+  .post-picker-nomatch p {
+    margin: 0;
+  }
+  .post-picker-chosen {
+    margin: 0;
+    min-width: 0;
+    padding: 7px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .post-picker-chosen strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .post-picker-chosen.none {
+    color: var(--text-3);
+  }
+  .post-picker-lost {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: -6px;
+  }
+  .post-picker-lost .field-error {
+    flex: 1;
+    margin: 0;
+  }
+  .post-picker-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 2px;
+    padding: 28px 20px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-size: 13px;
+    text-align: center;
+  }
+  .post-picker-empty > svg {
+    width: 22px;
+    height: 22px;
+    color: var(--text-3);
+  }
+  .post-picker-empty p {
+    margin: 0;
+    max-width: 34ch;
+    line-height: 18px;
+  }
   /* Several pictures dropped at once (PostPicturesDialog.tsx, #3033): one row each, its picture beside its fields, in a
      list that scrolls when it is long. */
-  .post-pictures-note { margin: 0 0 12px; color: var(--text-2); font-size: 13px; line-height: 18px; }
-  .post-pictures { display: flex; flex-direction: column; gap: 12px; max-height: min(460px, 56vh); margin: 0; padding: 0 2px 2px 0; overflow-y: auto; list-style: none; scrollbar-width: thin; }
-  .post-pictures-item { display: flex; align-items: flex-start; gap: 14px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); }
-  .post-pictures-thumb { flex: none; display: flex; width: 104px; height: 104px; border-radius: var(--r-sm); background: var(--panel-2); overflow: hidden; }
-  .post-pictures-thumb img { width: 100%; height: 100%; object-fit: cover; }
-  .post-pictures-thumb img.contain { object-fit: contain; }
-  .post-pictures-thumb .insp-pick-frame { flex: 1; }
-  .post-pictures-fields { display: flex; flex: 1; flex-direction: column; gap: 10px; min-width: 0; }
-  .post-pictures-fields > .field { margin: 0; }
-  .post-pictures-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .post-pictures-head strong { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
-  .post-pictures-head .btn svg { width: 13px; height: 13px; }
+  .post-pictures-note {
+    margin: 0 0 12px;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .post-pictures {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: min(460px, 56vh);
+    margin: 0;
+    padding: 0 2px 2px 0;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-width: thin;
+  }
+  .post-pictures-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel);
+  }
+  .post-pictures-thumb {
+    flex: none;
+    display: flex;
+    width: 104px;
+    height: 104px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    overflow: hidden;
+  }
+  .post-pictures-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .post-pictures-thumb img.contain {
+    object-fit: contain;
+  }
+  .post-pictures-thumb .insp-pick-frame {
+    flex: 1;
+  }
+  .post-pictures-fields {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .post-pictures-fields > .field {
+    margin: 0;
+  }
+  .post-pictures-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .post-pictures-head strong {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .post-pictures-head .btn svg {
+    width: 13px;
+    height: 13px;
+  }
 
   /* Connect external source (#678) */
   .source-dialog {
@@ -669,7 +2438,24 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .content-start-import { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); max-width: 64ch; }
-  .content-start-import > p { margin: 0; font-size: 13px; color: var(--text-2); }
-  .content-start-import-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .content-start-import {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    max-width: 64ch;
+  }
+  .content-start-import > p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .content-start-import-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }

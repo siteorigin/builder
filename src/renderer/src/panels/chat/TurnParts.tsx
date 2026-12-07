@@ -8,7 +8,19 @@ import { Tooltip } from '../../components/Tooltip';
 
 /** A turn's steps. A step that went wrong is marked in red only on a turn that failed: on any other it is a finding the
  *  turn worked past, said in the quiet ink its checks use. */
-export function Steps({ items, waiting, stopped, failed, recent }: { items: ChatActivity[]; waiting?: boolean; stopped?: boolean; failed?: boolean; recent?: number }) {
+export function Steps({
+  items,
+  waiting,
+  stopped,
+  failed,
+  recent
+}: {
+  items: ChatActivity[];
+  waiting?: boolean;
+  stopped?: boolean;
+  failed?: boolean;
+  recent?: number;
+}) {
   const [all, setAll] = useState(false);
   // Folding a single step saves nothing, so at least two fold or none do.
   const extra = recent && items.length > recent + 1 ? items.length - recent : 0;
@@ -26,7 +38,22 @@ export function Steps({ items, waiting, stopped, failed, recent }: { items: Chat
       {items.slice(hidden).map((a) => {
         // A step cut short by Stop is not an error, and a pause for your answer is not work in progress.
         const wasStopped = stopped && a.status === 'error' && !a.detail;
-        const icon = a.status === 'running' ? waiting ? <CircleHelp className="ask" /> : <Spinner decorative /> : a.status === 'done' ? <Check /> : wasStopped ? <CircleStop /> : failed ? <CircleAlert className="bad" /> : <TriangleAlert className="bad" />;
+        const icon =
+          a.status === 'running' ? (
+            waiting ? (
+              <CircleHelp className="ask" />
+            ) : (
+              <Spinner decorative />
+            )
+          ) : a.status === 'done' ? (
+            <Check />
+          ) : wasStopped ? (
+            <CircleStop />
+          ) : failed ? (
+            <CircleAlert className="bad" />
+          ) : (
+            <TriangleAlert className="bad" />
+          );
         return (
           <li key={a.id} className={`activity ${wasStopped ? 'stopped' : a.status}`}>
             <span className="activity-icon" aria-hidden="true">
@@ -76,7 +103,15 @@ const openDeveloperMode = () => setState({ modal: { kind: 'settings', tab: 'gene
  * request back in the message box to trim and send while there is one to write in (#2049). A request still waiting
  * started without it, so says no more.
  */
-export function DeveloperModeOffer({ question = false, waiting = false, onRetry }: { question?: boolean; waiting?: boolean; onRetry?: () => void }) {
+export function DeveloperModeOffer({
+  question = false,
+  waiting = false,
+  onRetry
+}: {
+  question?: boolean;
+  waiting?: boolean;
+  onRetry?: () => void;
+}) {
   const devMode = useStore((s) => !!s.settings?.developerMode);
   if (devMode && waiting) return null;
   return (
@@ -96,7 +131,8 @@ export function DeveloperModeOffer({ question = false, waiting = false, onRetry 
         </span>
       ) : (
         <span>
-          Custom code needs Developer mode, which is off. Turn it on in App settings › General, then ask again for what needs code{waiting ? ' once this request finishes' : ''}.{' '}
+          Custom code needs Developer mode, which is off. Turn it on in App settings › General, then ask again for what needs code
+          {waiting ? ' once this request finishes' : ''}.{' '}
           <button className="link" onClick={openDeveloperMode}>
             Open App settings
           </button>
@@ -130,7 +166,12 @@ export function SaveReviewSheet({ editionId }: { editionId: string }) {
   };
   // Held, not disabled, while the chooser is open: the button keeps focus for when it closes.
   return (
-    <button className="btn btn-sm btn-primary" onClick={() => void save()} aria-disabled={saving || undefined} aria-busy={saving || undefined}>
+    <button
+      className="btn btn-sm btn-primary"
+      onClick={() => void save()}
+      aria-disabled={saving || undefined}
+      aria-busy={saving || undefined}
+    >
       <FileText /> Save HTML review sheet…
     </button>
   );

@@ -21,7 +21,16 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 const headerId = (s: ProjectState) => s.site.shell.header.rootIds[0];
 const header = (s: ProjectState) => s.site.shell.header.nodes[headerId(s)] as InstanceNode;
 const setHeader = (s: ProjectState, props: Record<string, unknown>, nodeId = headerId(s)) =>
-  run(s, ...Object.entries(props).map(([prop, value]): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId, prop, value })));
+  run(
+    s,
+    ...Object.entries(props).map(([prop, value]): EditOperation => ({
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId,
+      prop,
+      value
+    }))
+  );
 const fresh = () => createStarterState('business', 'Harbour', false);
 const ended = (s: ProjectState, today = TODAY) => expiredHeaderNotices(s, today);
 
@@ -48,7 +57,8 @@ describe('the header notice’s end date (#2136)', () => {
       {
         severity: 'warning',
         code: HEADER_NOTICE_EXPIRED,
-        message: 'Header: the notice “Holiday closure: closed 24 Dec 2025 to 2 Jan 2026” ended on 2026-01-02, but the website still shows it. Update or clear the notice, or change its end date.',
+        message:
+          'Header: the notice “Holiday closure: closed 24 Dec 2025 to 2 Jan 2026” ended on 2026-01-02, but the website still shows it. Update or clear the notice, or change its end date.',
         owner: { kind: 'shell', id: 'header' },
         nodeId: headerId(s),
         at: { prop: HEADER_NOTICE_END }
@@ -91,7 +101,11 @@ describe('the header notice’s end date (#2136)', () => {
     const found = ended(s);
     expect(found.map((d) => [d.nodeId, d.message.split(':')[0]])).toEqual([[fr, 'Header (French)']]);
     // Both, once the shared one has ended too.
-    expect(ended(s, '2026-07-01').map((d) => d.nodeId).sort()).toEqual([fr, shared].sort());
+    expect(
+      ended(s, '2026-07-01')
+        .map((d) => d.nodeId)
+        .sort()
+    ).toEqual([fr, shared].sort());
     // A version only a draft page shows is not on the website.
     expect(ended(run(s, { type: 'page.update', pageId: 'pg_fr', draft: true } as EditOperation))).toEqual([]);
   });
@@ -127,7 +141,9 @@ describe('the header notice’s end date (#2136)', () => {
     expect(first).toHaveLength(1);
     // A page's words change: the very notice found before.
     const home = s.pages[s.site.homePageId];
-    const placed = Object.values(home.nodes).find((n): n is InstanceNode => n.kind === 'instance' && Object.values(n.props).some((v) => typeof v === 'string'))!;
+    const placed = Object.values(home.nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && Object.values(n.props).some((v) => typeof v === 'string')
+    )!;
     const prop = Object.entries(placed.props).find(([, v]) => typeof v === 'string')![0];
     s = run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: placed.id, prop, value: 'New words' });
     expect(notices(s)[0]).toBe(first[0]);
@@ -151,12 +167,26 @@ describe('a text property’s date format', () => {
   const state = fresh();
 
   it('is kept on a property schema, and nothing but date is accepted', () => {
-    expect(normalizePropSchema({ type: 'string', label: 'Ends', format: 'date' }, state, 'ends')).toMatchObject({ type: 'string', format: 'date', default: '' });
+    expect(normalizePropSchema({ type: 'string', label: 'Ends', format: 'date' }, state, 'ends')).toMatchObject({
+      type: 'string',
+      format: 'date',
+      default: ''
+    });
     expect(() => normalizePropSchema({ type: 'string', label: 'Ends', format: 'email' }, state, 'ends')).toThrow(/format must be date/);
   });
 
   it('is not a collection field’s: a date there is a field of type date', () => {
-    expect(() => run(state, { type: 'collection.create', collectionId: 'events', name: 'Events', kind: 'structured', pages: { detail: true, archive: false }, route: '/events/', fields: { ends: { type: 'string', label: 'Ends', format: 'date' } } } as EditOperation)).toThrow(/a field of type date, not a text format/);
+    expect(() =>
+      run(state, {
+        type: 'collection.create',
+        collectionId: 'events',
+        name: 'Events',
+        kind: 'structured',
+        pages: { detail: true, archive: false },
+        route: '/events/',
+        fields: { ends: { type: 'string', label: 'Ends', format: 'date' } }
+      } as EditOperation)
+    ).toThrow(/a field of type date, not a text format/);
   });
 
   it('tells the AI the date’s shape', () => {

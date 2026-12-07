@@ -16,7 +16,14 @@ export function readNumberDraft(text: string, bounds: { min?: number; max?: numb
   const t = text.trim();
   if (!t) return { empty: true };
   const { min, max } = bounds;
-  const range = min !== undefined && max !== undefined ? `from ${min} to ${max}` : min !== undefined ? `of at least ${min}` : max !== undefined ? `of at most ${max}` : '';
+  const range =
+    min !== undefined && max !== undefined
+      ? `from ${min} to ${max}`
+      : min !== undefined
+        ? `of at least ${min}`
+        : max !== undefined
+          ? `of at most ${max}`
+          : '';
   // A lone "e" is an exponent left unfinished ("1e"), not a unit.
   const unit = WITH_UNIT.exec(t)?.[1];
   if (unit && unit.toLowerCase() !== 'e') return { problem: `Type the number alone, without “${unit}”.` };

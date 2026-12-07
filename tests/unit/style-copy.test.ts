@@ -13,7 +13,14 @@ import { generateSiteCss } from '@generator/index';
 import { overrideClass } from '@shared/component-names';
 import { ProjectSession } from '../../src/main/project/session';
 import { treeFor } from '@shared/model';
-import { PLACEMENT_PROPS, captureStyle, pasteRowKey, planStylePaste, styleSelection, type StyleCopy } from '../../src/renderer/src/lib/style-copy';
+import {
+  PLACEMENT_PROPS,
+  captureStyle,
+  pasteRowKey,
+  planStylePaste,
+  styleSelection,
+  type StyleCopy
+} from '../../src/renderer/src/lib/style-copy';
 
 const fresh = () => createStarterState('business', 'Test Studio', true);
 const homeId = (s: ProjectState) => s.site.homePageId;
@@ -27,13 +34,27 @@ const placed = (s: ProjectState, componentId: string) => {
   const p = s.pages[homeId(s)];
   return p.rootIds.map((id) => p.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
 };
-const section = (s: ProjectState, componentId: string): ElementRef => ({ owner: owner(s), instancePath: [], nodeId: placed(s, componentId).id });
+const section = (s: ProjectState, componentId: string): ElementRef => ({
+  owner: owner(s),
+  instancePath: [],
+  nodeId: placed(s, componentId).id
+});
 const part = (s: ProjectState, componentId: string, partId: string): ElementRef => {
   const n = placed(s, componentId);
   return { owner: owner(s), instancePath: [n.id], nodeId: s.components[n.definitionId].parts[partId].nodeId, partId };
 };
 const style = (s: ProjectState, ref: ElementRef, scope: StyleScope, property: string, value: StyleValue | null) =>
-  applyOperations(s, [{ type: 'node.setStyle', owner: ref.owner, nodeId: ref.instancePath[0] ?? ref.nodeId, ...(ref.partId ? { partId: ref.partId } : {}), scope, property, value }]).state;
+  applyOperations(s, [
+    {
+      type: 'node.setStyle',
+      owner: ref.owner,
+      nodeId: ref.instancePath[0] ?? ref.nodeId,
+      ...(ref.partId ? { partId: ref.partId } : {}),
+      scope,
+      property,
+      value
+    }
+  ]).state;
 
 /**
  * A banner built in the editor, its own design in the project: a section box with a heading and a picture, the parts a
@@ -49,7 +70,11 @@ const pictureBand = (s: ProjectState) =>
       heading: { nodeId: 'heading', label: 'Heading', styleControls: ['textStyle', 'color'] },
       media: { nodeId: 'media', label: 'Image', styleControls: ['aspectRatio', 'radius', 'shadow'] }
     },
-    build: (b) => b.el('root', 'section', { name: 'Section' }, [b.text('heading', 'h2', prop('heading'), { name: 'Heading' }), b.image('media', prop('image'), { name: 'Image' })])
+    build: (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
+        b.image('media', prop('image'), { name: 'Image' })
+      ])
   });
 /** Places a design at the end of Home, and returns the placement. */
 const placeOwn = (s: ProjectState, def: ComponentDefinition) => {
@@ -67,7 +92,13 @@ function declsAt(css: string, scope: ResponsiveScope, selector: string): string[
   const block = css.slice(at, end < 0 ? undefined : end);
   const out: string[] = [];
   const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  for (const m of block.matchAll(new RegExp(`(?:^|\\n)\\s*${esc} \\{\\n([^}]*)\\}`, 'g'))) out.push(...m[1].split('\n').map((l) => l.trim().replace(/;$/, '')).filter(Boolean));
+  for (const m of block.matchAll(new RegExp(`(?:^|\\n)\\s*${esc} \\{\\n([^}]*)\\}`, 'g')))
+    out.push(
+      ...m[1]
+        .split('\n')
+        .map((l) => l.trim().replace(/;$/, ''))
+        .filter(Boolean)
+    );
   return out;
 }
 
@@ -90,14 +121,36 @@ describe('copy style', () => {
     // Foundation's hero is code: its parts offer the lists its manifest names, with Hidden on the ones it styles, and
     // Image focus on the picture it crops to an aspect ratio (#1777), and Parallax where its manifest lists it (#3504).
     expect(hero.targets.find((t) => t.part === 'root')!.offered).toEqual(['paddingBlock', 'background', 'color', 'minHeight', 'hidden']);
-    expect(hero.targets.find((t) => t.part === 'media')!.offered).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'parallax', 'radius', 'shadow', 'hidden']);
+    expect(hero.targets.find((t) => t.part === 'media')!.offered).toEqual([
+      'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'parallax',
+      'radius',
+      'shadow',
+      'hidden'
+    ]);
     // In a design built in the editor, a box that lets its background change also offers a background image, and an
     // image part that can be cropped also offers its focal point.
     const own = fresh();
     const banner = placeOwn(own, pictureBand(own));
     const band = styleSelection(own, { owner: owner(own), instancePath: [], nodeId: banner.id })!;
-    expect(band.targets.find((t) => t.part === 'root')!.offered).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax', 'color', 'minHeight', 'hidden']);
-    expect(band.targets.find((t) => t.part === 'media')!.offered).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', 'shadow']);
+    expect(band.targets.find((t) => t.part === 'root')!.offered).toEqual([
+      'paddingBlock',
+      'background',
+      'backgroundImage',
+      'parallax',
+      'color',
+      'minHeight',
+      'hidden'
+    ]);
+    expect(band.targets.find((t) => t.part === 'media')!.offered).toEqual([
+      'aspectRatio',
+      'objectPosition',
+      'parallax',
+      'radius',
+      'shadow'
+    ]);
     const heading = styleSelection(s, part(s, 'content.media', 'heading'))!;
     expect(heading).toMatchObject({ kind: 'single', label: 'Heading in Content with image' });
     expect(heading.targets).toHaveLength(1);
@@ -109,12 +162,21 @@ describe('copy style', () => {
       projectDesign(own, {
         componentId: 'test.cards',
         name: 'Cards',
-        properties: { items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [{ title: 'Planning' }, { title: 'Delivery' }]) },
+        properties: {
+          items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [{ title: 'Planning' }, { title: 'Delivery' }])
+        },
         parts: { root: { nodeId: 'root', label: 'Section' }, card: { nodeId: 'card', label: 'Card' } },
-        build: (b) => b.el('root', 'section', { name: 'Section' }, [b.repeat('cards', 'items', [b.el('card', 'div', { name: 'Card' }, [b.text('card-title', 'h3', item('title'), { name: 'Title' })])])])
+        build: (b) =>
+          b.el('root', 'section', { name: 'Section' }, [
+            b.repeat('cards', 'items', [
+              b.el('card', 'div', { name: 'Card' }, [b.text('card-title', 'h3', item('title'), { name: 'Title' })])
+            ])
+          ])
       })
     );
-    expect(styleSelection(own, { owner: owner(own), instancePath: [grid.id], nodeId: 'card', partId: 'card' })!.targets[0].reach).toBe('every card');
+    expect(styleSelection(own, { owner: owner(own), instancePath: [grid.id], nodeId: 'card', partId: 'card' })!.targets[0].reach).toBe(
+      'every card'
+    );
   });
 
   it('names a collection layout once, never as a "layout page" (#2306)', () => {
@@ -140,7 +202,15 @@ describe('copy style', () => {
     const s = fresh();
     // A section built in the editor: Hidden on its root beside its own list, a part's own list elsewhere.
     const band = pictureBand(s);
-    expect(placementStyleControls(band, 'root', false)).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax', 'color', 'minHeight', 'hidden']);
+    expect(placementStyleControls(band, 'root', false)).toEqual([
+      'paddingBlock',
+      'background',
+      'backgroundImage',
+      'parallax',
+      'color',
+      'minHeight',
+      'hidden'
+    ]);
     expect(placementStyleControls(band, 'heading', false)).toEqual(['textStyle', 'color']);
     expect(placementStyleControls(band, 'nope', false)).toBeNull();
     // Foundation's Content with image is code that places the classes it is given: Hidden on every part it names.
@@ -153,9 +223,22 @@ describe('copy style', () => {
     expect(placementStyleControls(header, 'root', false)).toBeNull();
     expect(placementStyleControls(header, 'root', true)).toContain('hidden');
     // A code component's parts: their own list with Hidden, or the fixed list when they name none.
-    const code = { kind: 'code' as const, parts: { root: { nodeId: 'r', label: 'Badge' }, label: { nodeId: 'l', label: 'Label', styleControls: ['color'] } } };
+    const code = {
+      kind: 'code' as const,
+      parts: { root: { nodeId: 'r', label: 'Badge' }, label: { nodeId: 'l', label: 'Label', styleControls: ['color'] } }
+    };
     expect(placementStyleControls(code, 'label', true)).toEqual(['color', 'hidden']);
-    expect(placementStyleControls(code, 'root', true)).toEqual(['paddingBlock', 'background', 'color', 'border', 'radius', 'shadow', 'opacity', 'backdropBlur', 'hidden']);
+    expect(placementStyleControls(code, 'root', true)).toEqual([
+      'paddingBlock',
+      'background',
+      'color',
+      'border',
+      'radius',
+      'shadow',
+      'opacity',
+      'backdropBlur',
+      'hidden'
+    ]);
     // A managed root with no list offers everything, as the inspector does.
     expect(placementStyleControls({ kind: 'managed', parts: { root: { nodeId: 'r', label: 'Section' } } }, 'root', false)).toBeUndefined();
   });
@@ -164,11 +247,17 @@ describe('copy style', () => {
     let s = blankWithSection();
     const page = s.pages[homeId(s)];
     const holder = page.nodes[page.rootIds[0]] as InstanceNode;
-    const ins = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: holder.id, slot: 'content', primitive: 'heading', text: 'Hello' }]);
+    const ins = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), parentId: holder.id, slot: 'content', primitive: 'heading', text: 'Hello' }
+    ]);
     s = ins.state;
-    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: ins.results[0].nodeId as string, name: 'Title' }]);
+    const made = applyOperations(s, [
+      { type: 'component.createFromNode', owner: owner(s), nodeId: ins.results[0].nodeId as string, name: 'Title' }
+    ]);
     s = made.state;
-    const inst = Object.values(s.pages[homeId(s)].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.name === 'Title') as InstanceNode;
+    const inst = Object.values(s.pages[homeId(s)].nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.name === 'Title'
+    ) as InstanceNode;
     const def = s.components[inst.definitionId];
     // A component made from one element before #185 also named its root element after its content.
     def.parts.heading = { nodeId: def.parts.root.nodeId, label: 'Heading' };
@@ -197,7 +286,9 @@ describe('copy style', () => {
     const copy = captureStyle(s, section(s, 'hero.split'))!;
     // Even an edit made in place, to the very objects copied from.
     (s.pages[homeId(s)].nodes[placed(s, 'hero.split').id] as InstanceNode).overrides!.root.phone!.paddingBlock = '40px';
-    expect(copy.sets).toEqual([{ part: 'root', label: 'Section', styles: { base: { paddingBlock: '72px' }, phone: { paddingBlock: '16px' } } }]);
+    expect(copy.sets).toEqual([
+      { part: 'root', label: 'Section', styles: { base: { paddingBlock: '72px' }, phone: { paddingBlock: '16px' } } }
+    ]);
     // A selection with no style changes of its own has nothing to paste.
     expect(captureStyle(s, section(s, 'content.media'))!.sets).toEqual([]);
   });
@@ -213,7 +304,9 @@ describe('paste style', () => {
       const items = g.props.items as Array<{ id: string; title: string }>;
       const card = (i: number): ElementRef => ({ ...part(s, 'features.grid', 'card'), itemPath: [items[i].id] });
       const own = (st: ProjectState, i: number, property: string, value: StyleValue, scope: StyleScope = 'base') =>
-        applyOperations(st, [{ type: 'node.setStyle', owner: owner(st), nodeId: g.id, partId: 'card', itemId: items[i].id, scope, property, value }]).state;
+        applyOperations(st, [
+          { type: 'node.setStyle', owner: owner(st), nodeId: g.id, partId: 'card', itemId: items[i].id, scope, property, value }
+        ]).state;
       return { s, g, items, card, own, copy: captureStyle(s, part(s, 'content.media', 'frame'))! };
     };
     const grid = (s: ProjectState) => s.pages[homeId(s)].nodes[placed(s, 'features.grid').id] as InstanceNode;
@@ -221,10 +314,31 @@ describe('paste style', () => {
     it('writes only the card’s own styles when Apply to is This card', () => {
       const { s, g, items, card, copy } = setup();
       const plan = planStylePaste(s, copy, card(0), 'every', () => 'item');
-      expect(plan.destination).toMatchObject({ label: `Card “${items[0].title}” in Services grid`, repeat: { kind: 'item', itemName: `“${items[0].title}”`, count: 3 } });
+      expect(plan.destination).toMatchObject({
+        label: `Card “${items[0].title}” in Services grid`,
+        repeat: { kind: 'item', itemName: `“${items[0].title}”`, count: 3 }
+      });
       expect(plan.operations).toEqual([
-        { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: items[0].id, scope: 'base', property: 'background', value: '#FDE68A' },
-        { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: items[0].id, scope: 'base', property: 'radius', value: '28px' }
+        {
+          type: 'node.setStyle',
+          owner: owner(s),
+          nodeId: g.id,
+          partId: 'card',
+          itemId: items[0].id,
+          scope: 'base',
+          property: 'background',
+          value: '#FDE68A'
+        },
+        {
+          type: 'node.setStyle',
+          owner: owner(s),
+          nodeId: g.id,
+          partId: 'card',
+          itemId: items[0].id,
+          scope: 'base',
+          property: 'radius',
+          value: '28px'
+        }
       ]);
       const after = grid(applyOperations(s, plan.operations).state);
       expect(after.overrides?.card).toBeUndefined();
@@ -234,7 +348,14 @@ describe('paste style', () => {
     it('leaves out the rows the caller names, keeping them listed', () => {
       const { s, card, copy } = setup();
       const full = planStylePaste(s, copy, card(0), 'every', () => 'item');
-      const left = planStylePaste(s, copy, card(0), 'every', () => 'item', new Set([pasteRowKey({ part: full.rows[0].part, property: 'radius' })]));
+      const left = planStylePaste(
+        s,
+        copy,
+        card(0),
+        'every',
+        () => 'item',
+        new Set([pasteRowKey({ part: full.rows[0].part, property: 'radius' })])
+      );
       expect(left.rows.map((r) => r.property)).toEqual(full.rows.map((r) => r.property));
       expect(left.rows.find((r) => r.property === 'radius')).toMatchObject({ status: 'change', left: true });
       expect(left.operations).toEqual(full.operations.filter((o) => o.type === 'node.setStyle' && o.property !== 'radius'));
@@ -247,9 +368,15 @@ describe('paste style', () => {
       const s = own(own(base, 1, 'background', { token: 'color.surface' }), 2, 'radius', '2px', 'phone');
       const plan = planStylePaste(s, copy, card(0), 'every', () => 'all');
       expect(plan.destination?.repeat).toMatchObject({ kind: 'every', count: 3, picked: true, keeping: 2 });
-      expect(plan.operations.every((o) => o.type === 'node.setStyle' && o.nodeId === g.id && o.partId === 'card' && !('itemId' in o))).toBe(true);
-      expect(plan.rows.find((r) => r.property === 'background')?.kept).toEqual([{ id: items[1].id, name: `“${items[1].title}”`, scope: 'base', value: { token: 'color.surface' } }]);
-      expect(plan.rows.find((r) => r.property === 'radius')?.kept).toEqual([{ id: items[2].id, name: `“${items[2].title}”`, scope: 'phone', value: '2px' }]);
+      expect(plan.operations.every((o) => o.type === 'node.setStyle' && o.nodeId === g.id && o.partId === 'card' && !('itemId' in o))).toBe(
+        true
+      );
+      expect(plan.rows.find((r) => r.property === 'background')?.kept).toEqual([
+        { id: items[1].id, name: `“${items[1].title}”`, scope: 'base', value: { token: 'color.surface' } }
+      ]);
+      expect(plan.rows.find((r) => r.property === 'radius')?.kept).toEqual([
+        { id: items[2].id, name: `“${items[2].title}”`, scope: 'phone', value: '2px' }
+      ]);
     });
 
     it('names a card’s own value only where it hides a change to the shared style', () => {
@@ -262,10 +389,20 @@ describe('paste style', () => {
     it('counts a container width as a size: a card’s own value there is kept, and a shared one there is not promised', () => {
       const { s: base, items, card, own, copy } = setup();
       const kept = own(base, 2, 'radius', '3px', 'cq-medium');
-      expect(planStylePaste(kept, copy, card(0), 'every', () => 'all').rows.find((r) => r.property === 'radius')?.kept).toEqual([{ id: items[2].id, name: `“${items[2].title}”`, scope: 'cq-medium', value: '3px' }]);
+      expect(planStylePaste(kept, copy, card(0), 'every', () => 'all').rows.find((r) => r.property === 'radius')?.kept).toEqual([
+        { id: items[2].id, name: `“${items[2].title}”`, scope: 'cq-medium', value: '3px' }
+      ]);
       // The shared 12px shows only where no container width's value wins, which depends on the box around the card.
-      const byWidth = style(style(base, part(base, 'features.grid', 'card'), 'base', 'radius', '12px'), part(base, 'features.grid', 'card'), 'cq-medium', 'radius', '20px');
-      expect(planStylePaste(byWidth, copy, card(0), 'every', () => 'item').rows.find((r) => r.property === 'radius')?.changes).toEqual([{ scope: 'base', to: '28px' }]);
+      const byWidth = style(
+        style(base, part(base, 'features.grid', 'card'), 'base', 'radius', '12px'),
+        part(base, 'features.grid', 'card'),
+        'cq-medium',
+        'radius',
+        '20px'
+      );
+      expect(planStylePaste(byWidth, copy, card(0), 'every', () => 'item').rows.find((r) => r.property === 'radius')?.changes).toEqual([
+        { scope: 'base', to: '28px' }
+      ]);
     });
 
     it('says what a cleared card value gives way to from the styles the paste leaves, not those it replaces', () => {
@@ -273,7 +410,12 @@ describe('paste style', () => {
       const s = own(style(base, part(base, 'features.grid', 'card'), 'base', 'radius', '12px'), 0, 'radius', '6px');
       // A copy with corners only for a medium container: matching it clears the card's own 6px, and the pasted
       // container width's 28px (not the shared 12px) is what shows wherever that width holds.
-      const widthOnly: StyleCopy = { kind: 'single', label: 'Frame', sets: [{ part: null, label: 'Frame', styles: { 'cq-medium': { radius: '28px' } } }], vars: [] };
+      const widthOnly: StyleCopy = {
+        kind: 'single',
+        label: 'Frame',
+        sets: [{ part: null, label: 'Frame', styles: { 'cq-medium': { radius: '28px' } } }],
+        vars: []
+      };
       expect(planStylePaste(s, widthOnly, card(0), 'every', () => 'item').rows.find((r) => r.property === 'radius')?.changes).toEqual([
         { scope: 'base', from: '6px' },
         { scope: 'cq-medium', to: '28px' }
@@ -342,7 +484,9 @@ describe('paste style', () => {
     const before = s.pages[homeId(s)].nodes[id] as InstanceNode;
     const after = applyOperations(s, plan.operations).state;
     const pasted = after.pages[homeId(s)].nodes[id] as InstanceNode;
-    expect(pasted.overrides).toEqual({ root: { base: { paddingBlock: '72px', background: { token: 'color.surface-alt' } }, phone: { paddingBlock: '16px' } } });
+    expect(pasted.overrides).toEqual({
+      root: { base: { paddingBlock: '72px', background: { token: 'color.surface-alt' } }, phone: { paddingBlock: '16px' } }
+    });
     // Its copy, photo, link and design choices are its own still; the hero is untouched.
     expect(pasted.props).toEqual(before.props);
     expect(pasted.variants).toEqual(before.variants);
@@ -387,15 +531,30 @@ describe('paste style', () => {
     s = style(s, section(s, 'hero.split'), 'tablet', 'background', { token: 'color.brand' });
     const tabletCopy = captureStyle(s, section(s, 'hero.split'))!;
     expect(planStylePaste(s, tabletCopy, dest, 'tablet').operations).toEqual([
-      { type: 'node.setStyle', owner: owner(s), nodeId: dest.nodeId, partId: 'root', scope: 'tablet', property: 'background', value: { token: 'color.brand' } }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: dest.nodeId,
+        partId: 'root',
+        scope: 'tablet',
+        property: 'background',
+        value: { token: 'color.brand' }
+      }
     ]);
-    const ops = (scope: 'base' | 'phone' | 'desktop') => planStylePaste(s, copy, dest, scope).operations.map((o) => (o.type === 'node.setStyle' ? [o.scope, o.value] : null));
+    const ops = (scope: 'base' | 'phone' | 'desktop') =>
+      planStylePaste(s, copy, dest, scope).operations.map((o) => (o.type === 'node.setStyle' ? [o.scope, o.value] : null));
     expect(ops('phone')).toEqual([['phone', '16px']]);
     expect(ops('base')).toEqual([['base', '72px']]);
     // The hero has no Desktop padding of its own: there is nothing to paste for Desktop, and the reason is given.
     const desktop = planStylePaste(s, copy, dest, 'desktop');
     expect(desktop.operations).toEqual([]);
-    expect(desktop.rows).toEqual([expect.objectContaining({ property: 'paddingBlock', status: 'skip', reason: 'The copy sets it for All sizes and Phone, not Desktop.' })]);
+    expect(desktop.rows).toEqual([
+      expect.objectContaining({
+        property: 'paddingBlock',
+        status: 'skip',
+        reason: 'The copy sets it for All sizes and Phone, not Desktop.'
+      })
+    ]);
     expect(planStylePaste(s, copy, dest, 'phone').operations).toHaveLength(1);
   });
 
@@ -416,10 +575,16 @@ describe('paste style', () => {
     expect(row('textStyle', 'Heading')).toMatchObject({ status: 'change', changes: [{ scope: 'base', to: { token: 'text.h2' } }] });
     expect(row('color', 'Supporting text')).toMatchObject({ status: 'skip', reason: 'Content with image has no supporting text part.' });
     // What is shown as not pasted is not pasted.
-    expect(plan.operations.map((o) => (o.type === 'node.setStyle' ? `${o.partId}.${o.scope}.${o.property}` : ''))).toEqual(['root.base.paddingBlock', 'root.phone.paddingBlock', 'heading.base.textStyle']);
+    expect(plan.operations.map((o) => (o.type === 'node.setStyle' ? `${o.partId}.${o.scope}.${o.property}` : ''))).toEqual([
+      'root.base.paddingBlock',
+      'root.phone.paddingBlock',
+      'heading.base.textStyle'
+    ]);
     const heading = s.pages[homeId(s)].nodes[placed(s, 'content.media').id] as InstanceNode;
     const after = applyOperations(s, plan.operations).state;
-    expect((after.pages[homeId(s)].nodes[heading.id] as InstanceNode).overrides?.heading).toEqual({ base: { textStyle: { token: 'text.h2' } } });
+    expect((after.pages[homeId(s)].nodes[heading.id] as InstanceNode).overrides?.heading).toEqual({
+      base: { textStyle: { token: 'text.h2' } }
+    });
   });
 
   it('pastes a part onto another part, and onto a section’s own style', () => {
@@ -431,8 +596,24 @@ describe('paste style', () => {
     const onBody = planStylePaste(s, copy, part(s, 'content.media', 'body'), 'every');
     const media = placed(s, 'content.media').id;
     expect(onBody.operations).toEqual([
-      { type: 'node.setStyle', owner: owner(s), nodeId: media, partId: 'body', scope: 'base', property: 'textStyle', value: { token: 'text.h3' } },
-      { type: 'node.setStyle', owner: owner(s), nodeId: media, partId: 'body', scope: 'phone', property: 'color', value: { token: 'color.brand' } }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: media,
+        partId: 'body',
+        scope: 'base',
+        property: 'textStyle',
+        value: { token: 'text.h3' }
+      },
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: media,
+        partId: 'body',
+        scope: 'phone',
+        property: 'color',
+        value: { token: 'color.brand' }
+      }
     ]);
     // A section's own style offers neither, so nothing lands, and each says so.
     const onSection = planStylePaste(s, copy, section(s, 'content.media'), 'every');
@@ -445,7 +626,15 @@ describe('paste style', () => {
     s = style(s, part(s, 'features.grid', 'card'), 'phone', 'paddingBlock', { token: 'space.md' });
     const card = captureStyle(s, part(s, 'features.grid', 'card'))!;
     expect(planStylePaste(s, card, section(s, 'content.media'), 'every').operations).toEqual([
-      { type: 'node.setStyle', owner: owner(s), nodeId: media, partId: 'root', scope: 'phone', property: 'paddingBlock', value: { token: 'space.md' } }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: media,
+        partId: 'root',
+        scope: 'phone',
+        property: 'paddingBlock',
+        value: { token: 'space.md' }
+      }
     ]);
   });
 
@@ -458,12 +647,38 @@ describe('paste style', () => {
     // A card takes vertical padding, so there the section's own style lands, and only that.
     const onCard = planStylePaste(s, copy, part(s, 'features.grid', 'card'), 'every');
     expect(onCard.operations).toEqual([
-      { type: 'node.setStyle', owner: owner(s), nodeId: placed(s, 'features.grid').id, partId: 'card', scope: 'base', property: 'paddingBlock', value: '72px' },
-      { type: 'node.setStyle', owner: owner(s), nodeId: placed(s, 'features.grid').id, partId: 'card', scope: 'phone', property: 'paddingBlock', value: '16px' }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: placed(s, 'features.grid').id,
+        partId: 'card',
+        scope: 'base',
+        property: 'paddingBlock',
+        value: '72px'
+      },
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: placed(s, 'features.grid').id,
+        partId: 'card',
+        scope: 'phone',
+        property: 'paddingBlock',
+        value: '16px'
+      }
     ]);
     expect(plan.rows).toEqual([
-      expect.objectContaining({ target: 'Heading', property: 'paddingBlock', status: 'skip', reason: 'Heading in Content with image doesn’t offer vertical padding.' }),
-      expect.objectContaining({ target: 'Heading', property: 'color', status: 'skip', reason: 'Only the section’s own style can go onto Heading in Content with image.' })
+      expect.objectContaining({
+        target: 'Heading',
+        property: 'paddingBlock',
+        status: 'skip',
+        reason: 'Heading in Content with image doesn’t offer vertical padding.'
+      }),
+      expect.objectContaining({
+        target: 'Heading',
+        property: 'color',
+        status: 'skip',
+        reason: 'Only the section’s own style can go onto Heading in Content with image.'
+      })
     ]);
   });
 
@@ -488,10 +703,18 @@ describe('paste style', () => {
     const plan = planStylePaste(s, captureStyle(s, stack)!, heading, 'every');
     expect(plan.rows.find((r) => r.property === 'gap')).toMatchObject({ status: 'skip' });
     // The heading offers Custom CSS, but it is never pasted.
-    expect(plan.rows.find((r) => r.property === 'customCss')).toMatchObject({ status: 'skip', reason: expect.stringContaining('Custom CSS') });
-    expect(plan.rows.find((r) => r.property === 'opacity')).toMatchObject({ status: 'skip', reason: 'The copied value isn’t one the builder can paste.' });
+    expect(plan.rows.find((r) => r.property === 'customCss')).toMatchObject({
+      status: 'skip',
+      reason: expect.stringContaining('Custom CSS')
+    });
+    expect(plan.rows.find((r) => r.property === 'opacity')).toMatchObject({
+      status: 'skip',
+      reason: 'The copied value isn’t one the builder can paste.'
+    });
     const font = plan.operations.find((o) => o.type === 'node.setStyle' && o.property === 'fontFamily');
-    expect(plan.operations.filter((o) => o !== font)).toEqual([{ type: 'node.setStyle', owner: owner(s), nodeId: heading.nodeId, scope: 'tablet', property: 'marginBlockEnd', value: '24px' }]);
+    expect(plan.operations.filter((o) => o !== font)).toEqual([
+      { type: 'node.setStyle', owner: owner(s), nodeId: heading.nodeId, scope: 'tablet', property: 'marginBlockEnd', value: '24px' }
+    ]);
     // A font named on its own is written as copied; the edit stores its full stack, and pasting again finds nothing to change.
     expect(font).toMatchObject({ scope: 'base', value: 'Plus Jakarta Sans' });
     const after = applyOperations(s, plan.operations).state;
@@ -528,7 +751,10 @@ describe('paste style', () => {
       ])
     );
     const after = applyOperations(s, plan.operations).state;
-    expect(after.pages[homeId(s)].nodes[to.nodeId].styles?.base).toMatchObject({ background: { token: 'color.surface', alpha: 0.7 }, backdropBlur: '12px' });
+    expect(after.pages[homeId(s)].nodes[to.nodeId].styles?.base).toMatchObject({
+      background: { token: 'color.surface', alpha: 0.7 },
+      backdropBlur: '12px'
+    });
     expect(planStylePaste(after, captureStyle(s, from)!, to, 'every').operations).toEqual([]);
     // A strength written the other way round in a hand-edited document is the same value, on either side, and so is
     // a full strength of 1 beside a plain link.
@@ -541,7 +767,9 @@ describe('paste style', () => {
     expect(planStylePaste(after, captureStyle(after, from)!, to, 'every').operations).toEqual([]);
     // A strength out of range is no match for a good link: the paste repairs it.
     (after.pages[homeId(s)].nodes[to.nodeId].styles!.base as Record<string, unknown>).background = { token: 'color.surface', alpha: 2 };
-    expect(planStylePaste(after, captureStyle(after, from)!, to, 'every').operations).toEqual([{ ...at, property: 'background', value: { token: 'color.surface' } }]);
+    expect(planStylePaste(after, captureStyle(after, from)!, to, 'every').operations).toEqual([
+      { ...at, property: 'background', value: { token: 'color.surface' } }
+    ]);
   });
 
   it('holds back a property whose site style was removed since copying, and only that property', () => {
@@ -554,9 +782,22 @@ describe('paste style', () => {
     const copy: StyleCopy = captureStyle(s, section(s, 'hero.split'))!;
     s = applyOperations(s, [{ type: 'token.remove', tokenId: token, detach: true }]).state;
     const plan = planStylePaste(s, copy, section(s, 'content.media'), 'every');
-    expect(plan.rows.find((r) => r.property === 'paddingBlock')).toMatchObject({ status: 'skip', reason: expect.stringContaining('has been removed') });
+    expect(plan.rows.find((r) => r.property === 'paddingBlock')).toMatchObject({
+      status: 'skip',
+      reason: expect.stringContaining('has been removed')
+    });
     const media = placed(s, 'content.media').id;
-    expect(plan.operations).toEqual([{ type: 'node.setStyle', owner: owner(s), nodeId: media, partId: 'root', scope: 'base', property: 'background', value: { token: 'color.surface-alt' } }]);
+    expect(plan.operations).toEqual([
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: media,
+        partId: 'root',
+        scope: 'base',
+        property: 'background',
+        value: { token: 'color.surface-alt' }
+      }
+    ]);
     // Phone alone does not reach the removed style, so it still pastes.
     expect(planStylePaste(s, copy, section(s, 'content.media'), 'phone').operations).toEqual([
       { type: 'node.setStyle', owner: owner(s), nodeId: media, partId: 'root', scope: 'phone', property: 'paddingBlock', value: '16px' }
@@ -571,7 +812,9 @@ describe('paste style', () => {
     const hero = section(s, 'hero.split');
     s = style(s, hero, 'base', 'background', `linear-gradient(var(--so-${token.replace('.', '-')}), #ffffff)`);
     const copy = captureStyle(s, hero)!;
-    expect(planStylePaste(s, copy, section(s, 'content.media'), 'every').rows.find((r) => r.property === 'background')).toMatchObject({ status: 'change' });
+    expect(planStylePaste(s, copy, section(s, 'content.media'), 'every').rows.find((r) => r.property === 'background')).toMatchObject({
+      status: 'change'
+    });
     // A variable that was never a site style is the author's own: it pastes.
     const own = style(s, hero, 'tablet', 'background', 'linear-gradient(var(--so-color-optional), #ffffff)');
     expect(planStylePaste(own, captureStyle(own, hero)!, section(own, 'content.media'), 'tablet').operations).toHaveLength(1);
@@ -579,14 +822,32 @@ describe('paste style', () => {
     s = style(s, hero, 'base', 'background', null);
     s = applyOperations(s, [{ type: 'token.remove', tokenId: token }]).state;
     const plan = planStylePaste(s, copy, section(s, 'content.media'), 'every');
-    expect(plan.rows.find((r) => r.property === 'background')).toMatchObject({ status: 'skip', reason: expect.stringContaining('has been removed') });
+    expect(plan.rows.find((r) => r.property === 'background')).toMatchObject({
+      status: 'skip',
+      reason: expect.stringContaining('has been removed')
+    });
     expect(plan.operations.map((o) => (o.type === 'node.setStyle' ? o.property : ''))).toEqual(['paddingBlock', 'paddingBlock']);
     // CSS reads var() in any case, and a text style through one variable per metric.
     const sea = `--so-${token.replace('.', '-')}`;
-    const upper: StyleCopy = { ...copy, sets: [{ ...copy.sets[0], styles: { base: { background: `linear-gradient(VAR(${sea}), #ffffff)` } } }] };
-    expect(planStylePaste(s, upper, section(s, 'content.media'), 'every').rows[0]).toMatchObject({ status: 'skip', reason: expect.stringContaining('has been removed') });
-    const metric: StyleCopy = { kind: 'single', label: 'Text', vars: [...copy.vars, '--so-text-custom-callout'], sets: [{ part: null, label: 'Text', styles: { base: { maxWidth: 'var(--so-text-custom-callout-size)' } } }] };
-    expect(planStylePaste(s, metric, part(s, 'hero.split', 'heading'), 'every').rows[0]).toMatchObject({ property: 'maxWidth', status: 'skip', reason: expect.stringContaining('text-custom-callout') });
+    const upper: StyleCopy = {
+      ...copy,
+      sets: [{ ...copy.sets[0], styles: { base: { background: `linear-gradient(VAR(${sea}), #ffffff)` } } }]
+    };
+    expect(planStylePaste(s, upper, section(s, 'content.media'), 'every').rows[0]).toMatchObject({
+      status: 'skip',
+      reason: expect.stringContaining('has been removed')
+    });
+    const metric: StyleCopy = {
+      kind: 'single',
+      label: 'Text',
+      vars: [...copy.vars, '--so-text-custom-callout'],
+      sets: [{ part: null, label: 'Text', styles: { base: { maxWidth: 'var(--so-text-custom-callout-size)' } } }]
+    };
+    expect(planStylePaste(s, metric, part(s, 'hero.split', 'heading'), 'every').rows[0]).toMatchObject({
+      property: 'maxWidth',
+      status: 'skip',
+      reason: expect.stringContaining('text-custom-callout')
+    });
   });
 });
 

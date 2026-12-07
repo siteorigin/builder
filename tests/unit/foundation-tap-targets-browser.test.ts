@@ -63,26 +63,52 @@ function project(): ProjectState {
   start.assets.assets[PHOTO.id] = PHOTO;
   const owner = { kind: 'page' as const, id: start.site.homePageId };
   const post = (entryId: string, title: string, publishedAt: string, extra: Record<string, unknown> = {}): EditOperation =>
-    ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt, draft: false, body: [`${title}.`], ...extra }) as EditOperation;
+    ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId,
+      title,
+      publishedAt,
+      draft: false,
+      body: [`${title}.`],
+      ...extra
+    }) as EditOperation;
   let s = applyOperations(start, [
     { type: 'collection.create', collectionId: 'posts' } as EditOperation,
     post('en_kiln', 'New kiln', '2026-04-01', { excerpt: 'A bigger kiln for bigger pots.', featuredImage: PHOTO.id }),
     post('en_glaze', 'Glaze night', '2026-03-10', { excerpt: 'Mix your own.' }),
     post('en_open', 'Open studio', '2026-02-20')
   ]).state;
-  s = applyOperations(s, s.pages[s.site.homePageId].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner, nodeId }))).state;
+  s = applyOperations(
+    s,
+    s.pages[s.site.homePageId].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner, nodeId }))
+  ).state;
   const others = Object.keys(s.pages).filter((id) => id !== s.site.homePageId);
-  const pages = others.slice(0, 2).map((id, i) => ({ id: `item-${i + 1}`, pageLink: { type: 'page', target: id }, title: s.pages[id].title, description: 'A short description.', image: { assetId: i === 0 ? PHOTO.id : null, alt: '' }, group: i === 0 ? 'Studio' : 'Kitchens' }));
+  const pages = others.slice(0, 2).map((id, i) => ({
+    id: `item-${i + 1}`,
+    pageLink: { type: 'page', target: id },
+    title: s.pages[id].title,
+    description: 'A short description.',
+    image: { assetId: i === 0 ? PHOTO.id : null, alt: '' },
+    group: i === 0 ? 'Studio' : 'Kitchens'
+  }));
   const contact = catalogueComponent('foundation', 'contact.details')!.properties.items.default as Array<Record<string, unknown>>;
-  const people = (catalogueComponent('foundation', 'team.grid')!.properties.people.default as Array<Record<string, unknown>>).map((person, i) => ({ ...person, ...(i === 0 ? { name: 'Jo' } : {}), link: { type: 'url', target: `https://a.test/${i}` } }));
+  const people = (catalogueComponent('foundation', 'team.grid')!.properties.people.default as Array<Record<string, unknown>>).map(
+    (person, i) => ({ ...person, ...(i === 0 ? { name: 'Jo' } : {}), link: { type: 'url', target: `https://a.test/${i}` } })
+  );
   const props: Record<string, Record<string, unknown>> = {
     'team.grid': { people },
     'content.pages': { items: pages },
-    'contact.details': { items: [...contact, { id: 'item-short', icon: 'mail', label: 'X', value: 'GP', link: { type: 'url', target: 'https://a.test/' } }] }
+    'contact.details': {
+      items: [...contact, { id: 'item-short', icon: 'mail', label: 'X', value: 'GP', link: { type: 'url', target: 'https://a.test/' } }]
+    }
   };
   return applyOperations(
     s,
-    Object.keys(SECTIONS).map((componentId, index): EditOperation => ({ type: 'node.insert', owner, componentId, index, ...(props[componentId] ? { props: props[componentId] } : {}) }) as EditOperation)
+    Object.keys(SECTIONS).map(
+      (componentId, index): EditOperation =>
+        ({ type: 'node.insert', owner, componentId, index, ...(props[componentId] ? { props: props[componentId] } : {}) }) as EditOperation
+    )
   ).state;
 }
 
@@ -99,18 +125,21 @@ async function serverHtml(files: Map<string, string>): Promise<string> {
     '$app/navigation': 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const goto = () => {};\n',
     '$app/state': 'export const page = { route: { id: "/" }, url: new URL("http://taps.test/"), params: {}, data: {} };\n'
   };
-  const stubPaths = Object.fromEntries(Object.entries(stubs).map(([id, code]) => {
-    const file = join(dir, `${id.replace(/\W/g, '-')}.js`);
-    writeFileSync(file, code);
-    return [id, file];
-  }));
+  const stubPaths = Object.fromEntries(
+    Object.entries(stubs).map(([id, code]) => {
+      const file = join(dir, `${id.replace(/\W/g, '-')}.js`);
+      writeFileSync(file, code);
+      return [id, file];
+    })
+  );
   for (const [path, source] of files) {
     if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
     let code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
     code = code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1');
-    for (const [id, file] of Object.entries(stubPaths)) code = code.replaceAll(`'${id}'`, JSON.stringify(file)).replaceAll(`"${id}"`, JSON.stringify(file));
+    for (const [id, file] of Object.entries(stubPaths))
+      code = code.replaceAll(`'${id}'`, JSON.stringify(file)).replaceAll(`"${id}"`, JSON.stringify(file));
     writeFileSync(out, code);
   }
   const Page = (await import(/* @vite-ignore */ join(dir, 'src/routes/+page.svelte.js'))).default as Component<Record<string, unknown>>;
@@ -128,8 +157,13 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
   beforeAll(async () => {
     const files = generateProject(project());
     const ssr = await serverHtml(files);
-    const scoped = [...files].filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-    const css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
+    const scoped = [...files]
+      .filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte'))
+      .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
+    const css = [
+      ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+      ...scoped
+    ].join('\n');
     // Pictures never load here: each keeps the box its width and height give it.
     html = `<!doctype html><html lang="en" class="so-js"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="app">${ssr}</div></body></html>`;
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
@@ -143,10 +177,18 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
     const page = await context.newPage();
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
-      if (url.origin === EDITOR) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><body style="margin:0"><iframe name="so-test" src="${ORIGIN}/edit" style="border:0;display:block;width:100vw;height:100vh"></iframe></body>` });
+      if (url.origin === EDITOR)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><body style="margin:0"><iframe name="so-test" src="${ORIGIN}/edit" style="border:0;display:block;width:100vw;height:100vh"></iframe></body>`
+        });
       if (url.origin !== ORIGIN) return route.abort();
       if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
-      if (url.pathname === '/edit') return route.fulfill({ contentType: 'text/html', body: html.replace('</body>', '<script type="module" src="/bridge.js"></script></body>') });
+      if (url.pathname === '/edit')
+        return route.fulfill({
+          contentType: 'text/html',
+          body: html.replace('</body>', '<script type="module" src="/bridge.js"></script></body>')
+        });
       if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       return route.fulfill({ status: 404, body: '' });
     });
@@ -167,12 +209,18 @@ describe.skipIf(!browserInstalled)('Foundation’s card and contact links at pho
       // Every section rendered its cards, each with its links.
       for (const m of measured) expect(m.links.length, `${m.section} renders links`).toBeGreaterThan(0);
       // The Page list's three pills (All and its two categories), and the short contact method.
-      expect(measured.find((m) => m.section === 'content.pages')!.links.map((l) => l.text)).toEqual(expect.arrayContaining(['All', 'Studio', 'Kitchens']));
+      expect(measured.find((m) => m.section === 'content.pages')!.links.map((l) => l.text)).toEqual(
+        expect.arrayContaining(['All', 'Studio', 'Kitchens'])
+      );
       expect(measured.find((m) => m.section === 'contact.details')!.links.map((l) => l.text)).toContain('GP');
       // Every member's name is a link, the two-letter one among them.
       expect(measured.find((m) => m.section === 'team.grid')!.links).toHaveLength(3);
       expect(measured.find((m) => m.section === 'team.grid')!.links.map((l) => l.text)).toContain('Jo');
-      const small = measured.flatMap((m) => m.links.filter((l) => l.width < TAP || l.height < TAP).map((l) => `${m.section} “${l.text}” ${Math.round(l.width)}×${Math.round(l.height)}`));
+      const small = measured.flatMap((m) =>
+        m.links
+          .filter((l) => l.width < TAP || l.height < TAP)
+          .map((l) => `${m.section} “${l.text}” ${Math.round(l.width)}×${Math.round(l.height)}`)
+      );
       expect(small).toEqual([]);
     } finally {
       await close();

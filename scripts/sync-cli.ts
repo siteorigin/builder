@@ -39,7 +39,14 @@ export function syncPacks(dir = resolve(root, 'resources', 'packs')): ThemePack[
   if (!ids.length) throw new Error(`The sync script needs the shipped theme releases, and ${dir} has none.`);
   return ids.map((id) => {
     const raw = readFileSync(join(dir, id, 'pack.json'));
-    const { format: _format, schemaVersion: _schema, files: _files, previews: _previews, fonts, ...pack } = JSON.parse(raw.toString('utf8')) as PackManifest;
+    const {
+      format: _format,
+      schemaVersion: _schema,
+      files: _files,
+      previews: _previews,
+      fonts,
+      ...pack
+    } = JSON.parse(raw.toString('utf8')) as PackManifest;
     // As the app's loader refuses one: a release is named after the pack it holds.
     if (pack.id !== id) throw new Error(`${join(dir, id)} holds the pack "${pack.id}"; a release folder is named after its pack.`);
     void [_format, _schema, _files, _previews];
@@ -66,10 +73,14 @@ export async function buildSyncCli(): Promise<string> {
     logLevel: 'silent'
   });
   // Only Node's own modules are imported: anything else would need an install the exported project does not have.
-  const foreign = Object.values(out.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external && !i.path.startsWith('node:')).map((i) => i.path));
+  const foreign = Object.values(out.metafile.outputs).flatMap((o) =>
+    o.imports.filter((i) => i.external && !i.path.startsWith('node:')).map((i) => i.path)
+  );
   if (foreign.length) throw new Error(`The sync script would import ${[...new Set(foreign)].join(', ')}.`);
   // Each bundled package's own licence travels with the copy of it here.
-  const packages = [...new Set(Object.keys(out.metafile.inputs).flatMap((p) => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(p)?.[1] ?? []))].sort();
+  const packages = [
+    ...new Set(Object.keys(out.metafile.inputs).flatMap((p) => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(p)?.[1] ?? []))
+  ].sort();
   const notices = packages.map((name) => {
     const dir = join(root, 'node_modules', name);
     const file = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license'].map((f) => join(dir, f)).find((f) => existsSync(f));

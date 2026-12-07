@@ -13,7 +13,16 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { entryConfig, frameworksHeaders, functionSettings, loadNetlifyBootstrap, moduleLoads, netlifyPayload, netlifyRoute, netlifyRuntime } from '../../src/main/hosting/netlify-build';
+import {
+  entryConfig,
+  frameworksHeaders,
+  functionSettings,
+  loadNetlifyBootstrap,
+  moduleLoads,
+  netlifyPayload,
+  netlifyRoute,
+  netlifyRuntime
+} from '../../src/main/hosting/netlify-build';
 import { HostingError } from '../../src/main/hosting/provider';
 import { readZipEntries } from '../../src/main/unzip';
 import { ADAPTER_SERVER, BOOT, ENTRY, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
@@ -61,7 +70,10 @@ describe('Netlify full site: routes', () => {
     expect(netlifyRoute('/.netlify/*')).toEqual({ pattern: '/.netlify/*', expression: '^\\/\\.netlify(?:\\/(.*))\\/?$' });
     expect(netlifyRoute('/a.b/c-d_e~f/*')).toEqual({ pattern: '/a.b/c-d_e~f/*', expression: '^\\/a\\.b\\/c-d_e~f(?:\\/(.*))\\/?$' });
     expect(netlifyRoute('/blog/:param1')).toEqual({ pattern: '/blog/:param1', expression: '^\\/blog(?:\\/([^\\/]+?))\\/?$' });
-    expect(netlifyRoute('/x/:param1?/__data.json')).toEqual({ pattern: '/x/:param1?/__data.json', expression: '^\\/x(?:\\/([^\\/]+?))?\\/__data\\.json\\/?$' });
+    expect(netlifyRoute('/x/:param1?/__data.json')).toEqual({
+      pattern: '/x/:param1?/__data.json',
+      expression: '^\\/x(?:\\/([^\\/]+?))?\\/__data\\.json\\/?$'
+    });
     expect(netlifyRoute('/')).toEqual({ pattern: '/', literal: '/' });
     expect(netlifyRoute('/__data.json')).toEqual({ pattern: '/__data.json', literal: '/__data.json' });
     // The expressions match what URLPattern matches.
@@ -80,7 +92,13 @@ describe('Netlify full site: routes', () => {
 
 describe('Netlify full site: a function’s settings', () => {
   it('reads the config SvelteKit’s adapter exports, also after an instrumented entry’s top-level await', () => {
-    expect(entryConfig('e.mjs', ENTRY)).toEqual({ name: 'SvelteKit server', generator: '@sveltejs/adapter-netlify@7.1.0', path: ['/*'], excludedPath: ['/.netlify/*'], preferStatic: true });
+    expect(entryConfig('e.mjs', ENTRY)).toEqual({
+      name: 'SvelteKit server',
+      generator: '@sveltejs/adapter-netlify@7.1.0',
+      path: ['/*'],
+      excludedPath: ['/.netlify/*'],
+      preferStatic: true
+    });
     const instrumented = `import "./init.js";\nimport "./instrumentation.server.js";\nconst { default: _0 } = await import("./start.mjs");\nexport { _0 as default };\n\nexport const config = ${JSON.stringify({ path: ['/*'], nodeVersion: '22' }, null, '\t')};\n`;
     expect(entryConfig('e.mjs', instrumented)).toEqual({ path: ['/*'], nodeVersion: '22' });
     // Its own config, not another export before it.
@@ -140,17 +158,35 @@ describe('Netlify full site: a function’s settings', () => {
 
 describe('Netlify full site: the Frameworks API’s headers', () => {
   it('writes them as _headers rules', () => {
-    const json = Buffer.from(JSON.stringify({ headers: [{ for: '/_app/immutable/*', values: { 'cache-control': 'public, immutable, max-age=31536000' } }, { for: '/a', values: { 'X-A': '1', 'X-B': '2' } }] }));
-    expect(frameworksHeaders(json)).toBe('/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n/a\n  X-A: 1\n  X-B: 2\n');
+    const json = Buffer.from(
+      JSON.stringify({
+        headers: [
+          { for: '/_app/immutable/*', values: { 'cache-control': 'public, immutable, max-age=31536000' } },
+          { for: '/a', values: { 'X-A': '1', 'X-B': '2' } }
+        ]
+      })
+    );
+    expect(frameworksHeaders(json)).toBe(
+      '/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n/a\n  X-A: 1\n  X-B: 2\n'
+    );
     expect(frameworksHeaders(Buffer.from('{}'))).toBe('');
   });
 
   it('refuses settings it would drop, and a header that would break a line', () => {
-    expect(() => frameworksHeaders(Buffer.from(JSON.stringify({ redirects: [{ from: '/a', to: '/b' }] })))).toThrow(/Netlify settings for redirects/);
-    expect(() => frameworksHeaders(Buffer.from(JSON.stringify({ headers: [{ for: '/a', values: { 'X-A': 'one\n/b' } }] })))).toThrow(/headers that could not be read/);
-    expect(() => frameworksHeaders(Buffer.from(JSON.stringify({ headers: [{ for: 'a', values: {} }] })))).toThrow(/headers that could not be read/);
+    expect(() => frameworksHeaders(Buffer.from(JSON.stringify({ redirects: [{ from: '/a', to: '/b' }] })))).toThrow(
+      /Netlify settings for redirects/
+    );
+    expect(() => frameworksHeaders(Buffer.from(JSON.stringify({ headers: [{ for: '/a', values: { 'X-A': 'one\n/b' } }] })))).toThrow(
+      /headers that could not be read/
+    );
+    expect(() => frameworksHeaders(Buffer.from(JSON.stringify({ headers: [{ for: 'a', values: {} }] })))).toThrow(
+      /headers that could not be read/
+    );
     // A name _headers would read as a comment, and one that is no header's.
-    for (const name of ['#Debug', 'X A', '']) expect(() => frameworksHeaders(Buffer.from(JSON.stringify({ headers: [{ for: '/a', values: { [name]: 'on' } }] }))), name).toThrow(/headers that could not be read/);
+    for (const name of ['#Debug', 'X A', ''])
+      expect(() => frameworksHeaders(Buffer.from(JSON.stringify({ headers: [{ for: '/a', values: { [name]: 'on' } }] }))), name).toThrow(
+        /headers that could not be read/
+      );
     expect(() => frameworksHeaders(Buffer.from('not json'))).toThrow(/config\.json that could not be read/);
   });
 });
@@ -159,17 +195,23 @@ describe('Netlify full site: packaging', () => {
   it('zips each function with Netlify’s entry point, runtime and metadata, and adds the headers to _headers', async () => {
     const { files, functions } = await netlifyPayload(netlifyArtifact(), { bootstrap: BOOT, stopped: () => undefined });
     expect(files.map((f) => f.path).sort()).toEqual(['_headers', 'index.html']);
-    expect((await files.find((f) => f.path === '_headers')!.read()).toString()).toBe('/*\n  X-Frame-Options: DENY\n/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n');
+    expect((await files.find((f) => f.path === '_headers')!.read()).toString()).toBe(
+      '/*\n  X-Frame-Options: DENY\n/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n'
+    );
     const own = files.find((f) => f.path === '_headers')!;
     expect(own.sha1).toBe(sha1(await own.read()));
     expect(functions).toHaveLength(1);
     const [fn] = functions;
     expect(fn).toMatchObject({ name: 'sveltekit-render', runtime: 'nodejs24.x', sha256: sha256(fn!.bytes) });
     const zip = await unzipped(fn!.bytes);
-    expect(Object.keys(zip).sort()).toEqual(['___netlify-bootstrap.mjs', '___netlify-entry-point.mjs', '___netlify-metadata.json', 'package.json', ...Object.keys(SERVER)].sort());
+    expect(Object.keys(zip).sort()).toEqual(
+      ['___netlify-bootstrap.mjs', '___netlify-entry-point.mjs', '___netlify-metadata.json', 'package.json', ...Object.keys(SERVER)].sort()
+    );
     // SvelteKit's .js files are ES modules, said where Lambda's Node.js looks.
     expect(JSON.parse(zip['package.json']!.toString())).toEqual({ type: 'module' });
-    expect(zip['___netlify-entry-point.mjs']!.toString()).toBe("import * as bootstrap from './___netlify-bootstrap.mjs';export const handler = bootstrap.getLambdaHandler('./functions/sveltekit-render.mjs')");
+    expect(zip['___netlify-entry-point.mjs']!.toString()).toBe(
+      "import * as bootstrap from './___netlify-bootstrap.mjs';export const handler = bootstrap.getLambdaHandler('./functions/sveltekit-render.mjs')"
+    );
     expect(zip['___netlify-bootstrap.mjs']).toEqual(BOOT.source);
     expect(zip['___netlify-metadata.json']!.toString()).toBe('{"bootstrap_version":"2.24.0","version":1}');
     for (const [path, content] of Object.entries(SERVER)) expect(zip[path]!.toString()).toBe(content);
@@ -181,27 +223,52 @@ describe('Netlify full site: packaging', () => {
     const b = await netlifyPayload(netlifyArtifact({ server: reversed }), { bootstrap: BOOT, stopped: () => undefined });
     expect(b.functions[0]!.bytes).toEqual(a.functions[0]!.bytes);
     // Two functions, each with its own entry point and settings.
-    const two = await netlifyPayload(netlifyArtifact({ server: { ...SERVER, 'fn/api.mjs': ENTRY.replace('"/*"', '"/api/*"') }, entries: [FUNCTION, 'fn/api.mjs'] }), { bootstrap: BOOT, stopped: () => undefined });
-    expect(two.functions.map((f) => [f.name, f.config.routes[0]!.pattern])).toEqual([['sveltekit-render', '/*'], ['api', '/api/*']]);
-    expect((await unzipped(two.functions[1]!.bytes))['___netlify-entry-point.mjs']!.toString()).toMatch(/getLambdaHandler\('\.\/fn\/api\.mjs'\)$/);
+    const two = await netlifyPayload(
+      netlifyArtifact({ server: { ...SERVER, 'fn/api.mjs': ENTRY.replace('"/*"', '"/api/*"') }, entries: [FUNCTION, 'fn/api.mjs'] }),
+      { bootstrap: BOOT, stopped: () => undefined }
+    );
+    expect(two.functions.map((f) => [f.name, f.config.routes[0]!.pattern])).toEqual([
+      ['sveltekit-render', '/*'],
+      ['api', '/api/*']
+    ]);
+    expect((await unzipped(two.functions[1]!.bytes))['___netlify-entry-point.mjs']!.toString()).toMatch(
+      /getLambdaHandler\('\.\/fn\/api\.mjs'\)$/
+    );
   });
 
   it('writes a new _headers when the site has none, and leaves the files alone when there are no headers', async () => {
     const plain = await netlifyPayload(netlifyArtifact({ assets: { 'index.html': 'x' } }), { bootstrap: BOOT, stopped: () => undefined });
-    expect((await plain.files.find((f) => f.path === '_headers')!.read()).toString()).toBe('/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n');
+    expect((await plain.files.find((f) => f.path === '_headers')!.read()).toString()).toBe(
+      '/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n'
+    );
     const none = netlifyArtifact({ config: {} });
     expect((await netlifyPayload(none, { bootstrap: BOOT, stopped: () => undefined })).files).toEqual(none.assets.files);
     const empty = netlifyArtifact({ config: { 'config.json': '{"headers":[]}' } });
     expect((await netlifyPayload(empty, { bootstrap: BOOT, stopped: () => undefined })).files).toEqual(empty.assets.files);
     // A _headers that ends its last line gets no blank line before the added rules.
-    const ended = await netlifyPayload(netlifyArtifact({ assets: { _headers: '/*\n  X-A: 1\n' } }), { bootstrap: BOOT, stopped: () => undefined });
-    expect((await ended.files[0]!.read()).toString()).toBe('/*\n  X-A: 1\n/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n');
+    const ended = await netlifyPayload(netlifyArtifact({ assets: { _headers: '/*\n  X-A: 1\n' } }), {
+      bootstrap: BOOT,
+      stopped: () => undefined
+    });
+    expect((await ended.files[0]!.read()).toString()).toBe(
+      '/*\n  X-A: 1\n/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n'
+    );
     // The build's own package.json is the bundle's.
-    const own = await netlifyPayload(netlifyArtifact({ server: { ...SERVER, 'package.json': '{"type":"module","name":"site"}' } }), { bootstrap: BOOT, stopped: () => undefined });
+    const own = await netlifyPayload(netlifyArtifact({ server: { ...SERVER, 'package.json': '{"type":"module","name":"site"}' } }), {
+      bootstrap: BOOT,
+      stopped: () => undefined
+    });
     expect((await unzipped(own.functions[0]!.bytes))['package.json']!.toString()).toBe('{"type":"module","name":"site"}');
     // One that leaves them CommonJS would load nothing on Lambda.
     for (const pkg of ['{"name":"site"}', '{"type":"commonjs"}', 'not json'])
-      expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, 'package.json': pkg } }), { bootstrap: BOOT, stopped: () => undefined }))).message, pkg).toMatch(/does not make its server code ES modules/);
+      expect(
+        (
+          await refused(
+            netlifyPayload(netlifyArtifact({ server: { ...SERVER, 'package.json': pkg } }), { bootstrap: BOOT, stopped: () => undefined })
+          )
+        ).message,
+        pkg
+      ).toMatch(/does not make its server code ES modules/);
   });
 
   it('runs from its own folder once extracted, with nothing outside it', async () => {
@@ -219,11 +286,29 @@ describe('Netlify full site: packaging', () => {
 
   it('refuses before reading on what it cannot publish', async () => {
     const opts = { bootstrap: BOOT, stopped: () => undefined };
-    expect((await refused(netlifyPayload(netlifyArtifact({ config: { 'config.json': '{}', 'routes.json': '{}' } }), opts))).message).toMatch(/routes\.json beside its config\.json/);
-    expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, '___netlify-entry-point.mjs': 'x' } }), opts))).message).toMatch(/a name Netlify keeps for itself/);
-    expect((await refused(netlifyPayload(netlifyArtifact({ entries: ['bundle/sveltekit-render.mjs'] }), opts))).message).toMatch(/bundle\/sveltekit-render\.mjs, with no routes/);
-    expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, 'fn/my fn.mjs': ENTRY }, entries: ['fn/my fn.mjs'] }), opts))).message).toMatch(/Netlify cannot name/);
-    expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, 'b/sveltekit-render.mjs': ENTRY }, entries: [FUNCTION, 'b/sveltekit-render.mjs'] }), opts))).message).toMatch(/two functions named sveltekit-render/);
+    expect(
+      (await refused(netlifyPayload(netlifyArtifact({ config: { 'config.json': '{}', 'routes.json': '{}' } }), opts))).message
+    ).toMatch(/routes\.json beside its config\.json/);
+    expect(
+      (await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, '___netlify-entry-point.mjs': 'x' } }), opts))).message
+    ).toMatch(/a name Netlify keeps for itself/);
+    expect((await refused(netlifyPayload(netlifyArtifact({ entries: ['bundle/sveltekit-render.mjs'] }), opts))).message).toMatch(
+      /bundle\/sveltekit-render\.mjs, with no routes/
+    );
+    expect(
+      (await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, 'fn/my fn.mjs': ENTRY }, entries: ['fn/my fn.mjs'] }), opts)))
+        .message
+    ).toMatch(/Netlify cannot name/);
+    expect(
+      (
+        await refused(
+          netlifyPayload(
+            netlifyArtifact({ server: { ...SERVER, 'b/sveltekit-render.mjs': ENTRY }, entries: [FUNCTION, 'b/sveltekit-render.mjs'] }),
+            opts
+          )
+        )
+      ).message
+    ).toMatch(/two functions named sveltekit-render/);
   });
 
   it('refuses the adapter’s own server code, which imports SvelteKit by name from no node_modules (#2992)', async () => {
@@ -237,35 +322,78 @@ describe('Netlify full site: packaging', () => {
     // A package held in the bundle's own node_modules is still no import Lambda's Node.js resolves by this check's
     // reading: the bundle is to have none left.
     const held = { ...ADAPTER_SERVER, 'node_modules/@sveltejs/kit/package.json': '{"name":"@sveltejs/kit"}' };
-    expect((await refused(netlifyPayload(netlifyArtifact({ server: held }), { bootstrap: BOOT, stopped: () => undefined }))).message).toMatch(/imports the package @sveltejs\/kit\/node \(in serverless\.js\)/);
+    expect(
+      (await refused(netlifyPayload(netlifyArtifact({ server: held }), { bootstrap: BOOT, stopped: () => undefined }))).message
+    ).toMatch(/imports the package @sveltejs\/kit\/node \(in serverless\.js\)/);
   });
 
   it('follows every import from each function, the lazy ones too, and refuses the first with nowhere to land', async () => {
     const opts = { bootstrap: BOOT, stopped: () => undefined };
     const chunk = 'bundle/chunks/answer-a1b2.js';
-    const withChunk = (code: string, more: Record<string, string> = {}) => netlifyArtifact({ server: { ...SERVER, [chunk]: `${code}\nexport const answer = () => 'x';\n`, ...more } });
+    const withChunk = (code: string, more: Record<string, string> = {}) =>
+      netlifyArtifact({ server: { ...SERVER, [chunk]: `${code}\nexport const answer = () => 'x';\n`, ...more } });
     // A package the module imports as it starts, directly or as a re-export, and through a module loaded lazily.
-    expect((await refused(netlifyPayload(withChunk("import { uneval } from 'devalue';"), opts))).message).toMatch(/imports the package devalue \(in bundle\/chunks\/answer-a1b2\.js\)/);
+    expect((await refused(netlifyPayload(withChunk("import { uneval } from 'devalue';"), opts))).message).toMatch(
+      /imports the package devalue \(in bundle\/chunks\/answer-a1b2\.js\)/
+    );
     expect((await refused(netlifyPayload(withChunk("export * from 'esm-env';"), opts))).message).toMatch(/imports the package esm-env /);
-    expect((await refused(netlifyPayload(withChunk('export const later = () => import(`./lazy.js`);', { 'bundle/chunks/lazy.js': "import 'svelte/server';\n" }), opts))).message).toMatch(/imports the package svelte\/server \(in bundle\/chunks\/lazy\.js\)/);
+    expect(
+      (
+        await refused(
+          netlifyPayload(
+            withChunk('export const later = () => import(`./lazy.js`);', { 'bundle/chunks/lazy.js': "import 'svelte/server';\n" }),
+            opts
+          )
+        )
+      ).message
+    ).toMatch(/imports the package svelte\/server \(in bundle\/chunks\/lazy\.js\)/);
     // No module of Node.js's by that name, and no file it names.
-    expect((await refused(netlifyPayload(withChunk("import 'node:nonesuch';"), opts))).message).toMatch(/imports node:nonesuch \(in bundle\/chunks\/answer-a1b2\.js\), which is nowhere in what is sent to Netlify/);
-    expect((await refused(netlifyPayload(withChunk("import '/var/task/x.js';"), opts))).message).toMatch(/imports \/var\/task\/x\.js \(in bundle\/chunks\/answer-a1b2\.js\), which is nowhere in what is sent to Netlify/);
+    expect((await refused(netlifyPayload(withChunk("import 'node:nonesuch';"), opts))).message).toMatch(
+      /imports node:nonesuch \(in bundle\/chunks\/answer-a1b2\.js\), which is nowhere in what is sent to Netlify/
+    );
+    expect((await refused(netlifyPayload(withChunk("import '/var/task/x.js';"), opts))).message).toMatch(
+      /imports \/var\/task\/x\.js \(in bundle\/chunks\/answer-a1b2\.js\), which is nowhere in what is sent to Netlify/
+    );
     // A file of the build it does not have, or one outside it however it is spelled.
-    expect((await refused(netlifyPayload(withChunk("import './gone.js';"), opts))).message).toMatch(/imports \.\/gone\.js \(in bundle\/chunks\/answer-a1b2\.js\), a file its build does not have/);
-    expect((await refused(netlifyPayload(withChunk("export const later = () => import('./gone.js');"), opts))).message).toMatch(/imports \.\/gone\.js /);
+    expect((await refused(netlifyPayload(withChunk("import './gone.js';"), opts))).message).toMatch(
+      /imports \.\/gone\.js \(in bundle\/chunks\/answer-a1b2\.js\), a file its build does not have/
+    );
+    expect((await refused(netlifyPayload(withChunk("export const later = () => import('./gone.js');"), opts))).message).toMatch(
+      /imports \.\/gone\.js /
+    );
     // Out by a folder's name and back in, or with a slash Node.js refuses encoded.
-    for (const out of ['../../../outside.js', './%2e%2e/%2e%2e/%2e%2e/x.js', '../../../bundle/x.js', '../../../other/root/x.js', './%2e%2e%2Fdata.json'])
-      expect((await refused(netlifyPayload(withChunk(`import '${out}';`, { 'x.js': '', 'bundle/x.js': '', 'bundle/chunks/data.json': '{}' }), opts))).message, out).toMatch(/a file its build does not have/);
+    for (const out of [
+      '../../../outside.js',
+      './%2e%2e/%2e%2e/%2e%2e/x.js',
+      '../../../bundle/x.js',
+      '../../../other/root/x.js',
+      './%2e%2e%2Fdata.json'
+    ])
+      expect(
+        (
+          await refused(
+            netlifyPayload(withChunk(`import '${out}';`, { 'x.js': '', 'bundle/x.js': '', 'bundle/chunks/data.json': '{}' }), opts)
+          )
+        ).message,
+        out
+      ).toMatch(/a file its build does not have/);
     // Nor a URL or a module of Node.js's that is not there, even later.
-    for (const later of ['node:nonesuch', 'file:///var/task/x.js']) expect((await refused(netlifyPayload(withChunk(`export const later = () => import('${later}');`), opts))).message, later).toMatch(/which is nowhere in what is sent to Netlify/);
+    for (const later of ['node:nonesuch', 'file:///var/task/x.js'])
+      expect((await refused(netlifyPayload(withChunk(`export const later = () => import('${later}');`), opts))).message, later).toMatch(
+        /which is nowhere in what is sent to Netlify/
+      );
     // Every function is followed, not only the first.
-    const second = { 'fn/api.mjs': "export { default } from '../bundle/api.mjs';\nexport const config = { \"path\": \"/api/*\" };\n", 'bundle/api.mjs': "import 'cookie';\nexport default () => new Response('');\n" };
+    const second = {
+      'fn/api.mjs': 'export { default } from \'../bundle/api.mjs\';\nexport const config = { "path": "/api/*" };\n',
+      'bundle/api.mjs': "import 'cookie';\nexport default () => new Response('');\n"
+    };
     for (const entries of [
       [FUNCTION, 'fn/api.mjs'],
       ['fn/api.mjs', FUNCTION]
     ])
-      expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, ...second }, entries }), opts))).message).toMatch(/imports the package cookie \(in bundle\/api\.mjs\)/);
+      expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, ...second }, entries }), opts))).message).toMatch(
+        /imports the package cookie \(in bundle\/api\.mjs\)/
+      );
     // Node.js's own modules, either spelling; a data: URL; a file named as a URL names it, with a query; the bundle's
     // package.json, as zipped; a file that is no module, which need only be there; a package loaded only later, which
     // fails or is done without as it is in the preview; a computed import, which cannot be followed; modules that load
@@ -283,18 +411,28 @@ describe('Netlify full site: packaging', () => {
         "import './answer-a1b2.js?next=%2Fhome#%5C';",
         "import './discard%2Fme/../answer-a1b2.js';",
         "import root from '../..//package.json' with { type: 'json' };",
-        "export const later = (name) => import(name);",
+        'export const later = (name) => import(name);',
         "export const optional = () => import('@opentelemetry/api').catch(() => null);",
         "export const c = () => import('node:crypto');"
       ].join('\n'),
-      { 'bundle/chunks/data.json': '{}', 'bundle/chunks/space name.js': '', 'bundle/chunks/cycle.js': "import { answer } from './answer-a1b2.js';\nexport const back = answer;\n", 'server/index.js': "import '@sveltejs/kit';\n" }
+      {
+        'bundle/chunks/data.json': '{}',
+        'bundle/chunks/space name.js': '',
+        'bundle/chunks/cycle.js': "import { answer } from './answer-a1b2.js';\nexport const back = answer;\n",
+        'server/index.js': "import '@sveltejs/kit';\n"
+      }
     );
     expect((await netlifyPayload(fine, opts)).functions).toHaveLength(1);
-    expect((await refused(netlifyPayload(withChunk("import './data.json' with { type: 'json' };"), opts))).message).toMatch(/imports \.\/data\.json /);
+    expect((await refused(netlifyPayload(withChunk("import './data.json' with { type: 'json' };"), opts))).message).toMatch(
+      /imports \.\/data\.json /
+    );
   });
 
   it('reads what each module loads by its syntax, never its comments or strings', () => {
-    const loads = moduleLoads('a.js', "/** @import { Span } from '@opentelemetry/api' */\nconst s = \"import('x')\";\nimport a from './a.js';\nexport { b } from './b.js';\nexport * as c from './c.js';\nawait import('./d.js');\nimport(`./e${s}.js`);\nimport(`./\\x66.js`);\n");
+    const loads = moduleLoads(
+      'a.js',
+      "/** @import { Span } from '@opentelemetry/api' */\nconst s = \"import('x')\";\nimport a from './a.js';\nexport { b } from './b.js';\nexport * as c from './c.js';\nawait import('./d.js');\nimport(`./e${s}.js`);\nimport(`./\\x66.js`);\n"
+    );
     expect(loads.sort((x, y) => (x.spec < y.spec ? -1 : 1))).toEqual([
       { spec: './a.js', dynamic: false },
       { spec: './b.js', dynamic: false },

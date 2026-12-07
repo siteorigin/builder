@@ -54,8 +54,17 @@ export function livePeers(s: Pick<State, 'live' | 'livePresence' | 'remote' | 'r
     const at = s.remotePresence && s.remotePresence.joinId === remote.joinId ? s.remotePresence : null;
     const others = remote.participants.filter((p) => p.guestId !== remote.guestId && p.connected && p.role === 'collaborator');
     return [
-      ...(remote.hostConnected ? [{ key: 'host', who: 'Host', color: 'host' as const, presence: at?.host ?? null, activity: null, spotlight: null }] : []),
-      ...others.map((p): Peer => ({ key: p.guestId, who: p.displayName, color: p.colorSlot, presence: own(at?.guests, p.guestId), activity: own(at?.activity, p.guestId), spotlight: null }))
+      ...(remote.hostConnected
+        ? [{ key: 'host', who: 'Host', color: 'host' as const, presence: at?.host ?? null, activity: null, spotlight: null }]
+        : []),
+      ...others.map((p): Peer => ({
+        key: p.guestId,
+        who: p.displayName,
+        color: p.colorSlot,
+        presence: own(at?.guests, p.guestId),
+        activity: own(at?.activity, p.guestId),
+        spotlight: null
+      }))
     ];
   }
   const at = hostPresence(s);
@@ -64,7 +73,16 @@ export function livePeers(s: Pick<State, 'live' | 'livePresence' | 'remote' | 'r
   return live.participants.flatMap((p): Peer[] => {
     if (p.status !== 'admitted' || !p.connected) return [];
     const collaborator = p.role === 'collaborator';
-    return [{ key: p.guestId, who: p.displayName, color: p.colorSlot, presence: collaborator ? own(at.guests, p.guestId) : null, activity: collaborator ? own(at.activity, p.guestId) : null, spotlight: own(at.spotlights, p.guestId) }];
+    return [
+      {
+        key: p.guestId,
+        who: p.displayName,
+        color: p.colorSlot,
+        presence: collaborator ? own(at.guests, p.guestId) : null,
+        activity: collaborator ? own(at.activity, p.guestId) : null,
+        spotlight: own(at.spotlights, p.guestId)
+      }
+    ];
   });
 }
 
@@ -157,23 +175,60 @@ export function canvasMarks(state: ProjectState, here: Here, peers: Peer[]): { m
   const away: SpotlightAway[] = [];
   for (const peer of peers) {
     const base = { peer: peer.key, who: peer.who, color: peer.color };
-    const selection = peer.presence?.pageId && peer.presence.pageId === here.pageId && outlinable(state, peer.presence.selection, here.pageId) ? peer.presence.selection : null;
+    const selection =
+      peer.presence?.pageId && peer.presence.pageId === here.pageId && outlinable(state, peer.presence.selection, here.pageId)
+        ? peer.presence.selection
+        : null;
     const activity = peer.activity;
     const edited = activity && outlinable(state, activity.target, here.pageId) ? activity.target : null;
     if (selection) {
       const editing = !!activity && (activity.target === null || (!!edited && refKey(edited) === refKey(selection)));
-      marks.push({ ...base, key: `sel:${peer.key}:${JSON.stringify(selection)}`, kind: 'selection', ref: selection, point: null, editing, seq: editing ? activity!.seq : 0, label: `${peer.who}: ${labelOf(state, selection)}${editing ? ', editing' : ''}` });
+      marks.push({
+        ...base,
+        key: `sel:${peer.key}:${JSON.stringify(selection)}`,
+        kind: 'selection',
+        ref: selection,
+        point: null,
+        editing,
+        seq: editing ? activity!.seq : 0,
+        label: `${peer.who}: ${labelOf(state, selection)}${editing ? ', editing' : ''}`
+      });
     }
-    if (edited && (!selection || refKey(edited) !== refKey(selection))) marks.push({ ...base, key: `edit:${peer.key}:${activity!.seq}`, kind: 'edit', ref: edited, point: null, editing: true, seq: activity!.seq, label: `${peer.who} edited ${labelOf(state, edited)}` });
+    if (edited && (!selection || refKey(edited) !== refKey(selection)))
+      marks.push({
+        ...base,
+        key: `edit:${peer.key}:${activity!.seq}`,
+        kind: 'edit',
+        ref: edited,
+        point: null,
+        editing: true,
+        seq: activity!.seq,
+        label: `${peer.who} edited ${labelOf(state, edited)}`
+      });
     const spot = peer.spotlight;
     if (!spot) continue;
     const { previewPath, target, x, y } = spot.spotlight;
     if (here.previewPath !== null && pathOf(previewPath) === pathOf(here.previewPath)) {
       const ref = outlinable(state, target, here.pageId) ? target : null;
-      marks.push({ ...base, key: `spot:${peer.key}:${spot.seq}`, kind: 'spotlight', ref, point: { x, y }, editing: false, seq: spot.seq, label: `${peer.who} pointed at ${ref ? labelOf(state, ref) : 'this spot'}` });
+      marks.push({
+        ...base,
+        key: `spot:${peer.key}:${spot.seq}`,
+        kind: 'spotlight',
+        ref,
+        point: { x, y },
+        editing: false,
+        seq: spot.seq,
+        label: `${peer.who} pointed at ${ref ? labelOf(state, ref) : 'this spot'}`
+      });
     } else {
       const pageId = pageAtPath(state, previewPath);
-      away.push({ ...base, key: `away:${peer.key}:${spot.seq}`, seq: spot.seq, pageId, place: pageId ? state.pages[pageId].title : previewPath });
+      away.push({
+        ...base,
+        key: `away:${peer.key}:${spot.seq}`,
+        seq: spot.seq,
+        pageId,
+        place: pageId ? state.pages[pageId].title : previewPath
+      });
     }
   }
   return { marks, away };

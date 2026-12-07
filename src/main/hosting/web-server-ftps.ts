@@ -16,7 +16,16 @@ import { Readable, Writable } from 'node:stream';
 import type { ConnectionOptions, PeerCertificate, TLSSocket } from 'node:tls';
 import type { Client, FileInfo } from 'basic-ftp';
 import { basicFtp } from '../lazy-packages';
-import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerTarget } from './web-server';
+import {
+  ConnectionLost,
+  credentialSecrets,
+  reasonOf,
+  WebServerError,
+  type RemoteEntry,
+  type RemoteFolder,
+  type WebServerConnector,
+  type WebServerTarget
+} from './web-server';
 import type { WebServerLog } from './web-server-log';
 
 const TIMEOUT_MS = 30_000;
@@ -32,17 +41,27 @@ const OUT_OF_DATE = new Set(['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID']);
 const NOT_TAKEN = new Set([500, 501, 502, 504]);
 
 /** A certificate's fingerprint, written as a host key's is: `SHA256:` and the unpadded base64 digest of its DER bytes. */
-export const certificateFingerprint = (der: Buffer): string => `SHA256:${createHash('sha256').update(der).digest('base64').replace(/=+$/, '')}`;
+export const certificateFingerprint = (der: Buffer): string =>
+  `SHA256:${createHash('sha256').update(der).digest('base64').replace(/=+$/, '')}`;
 
-const pemOf = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').replace(/(.{64})/g, '$1\n').replace(/\n$/, '')}\n-----END CERTIFICATE-----\n`;
+const pemOf = (der: Buffer) =>
+  `-----BEGIN CERTIFICATE-----\n${der
+    .toString('base64')
+    .replace(/(.{64})/g, '$1\n')
+    .replace(/\n$/, '')}\n-----END CERTIFICATE-----\n`;
 
 export const connectFtps: WebServerConnector = async (target, signal, log) => {
   const { client, verified, welcome } = await signIn(target, signal, null, log);
-  const folder = ftpsFolder(client, credentialSecrets(target), async (spare) => {
-    const another = await signIn(target, spare, verified, log);
-    log?.note('another connection: signed in');
-    return another.client;
-  }, log);
+  const folder = ftpsFolder(
+    client,
+    credentialSecrets(target),
+    async (spare) => {
+      const another = await signIn(target, spare, verified, log);
+      log?.note('another connection: signed in');
+      return another.client;
+    },
+    log
+  );
   // The server as its welcome names it (#3336), on the connection that signed in.
   return welcome ? Object.assign(folder, { software: welcome }) : folder;
 };
@@ -52,7 +71,12 @@ export const connectFtps: WebServerConnector = async (target, signal, log) => {
  * With `known`, those options of a connection already made: the server must show the same certificate, and nothing is
  * asked of the author.
  */
-async function signIn(target: WebServerTarget, signal: AbortSignal, known: ConnectionOptions | null, log?: WebServerLog): Promise<{ client: Client; verified: ConnectionOptions; welcome: string | null }> {
+async function signIn(
+  target: WebServerTarget,
+  signal: AbortSignal,
+  known: ConnectionOptions | null,
+  log?: WebServerLog
+): Promise<{ client: Client; verified: ConnectionOptions; welcome: string | null }> {
   /** Which connection it is, in the log: they open while requests run on the first. */
   const which = known ? 'another connection: ' : '';
   const port = target.port ?? 21;
@@ -126,14 +150,21 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
       const base: ConnectionOptions = { host: target.host, ...(isIP(target.host) ? {} : { servername: target.host }) };
       const socket = await encrypted({ ...base, rejectUnauthorized: false });
       const cert: PeerCertificate | undefined = socket.getPeerCertificate();
-      if (!cert?.raw) throw new WebServerError('failed', `The server at ${where} sent no certificate, so Builder did not sign in.`, 'connect');
+      if (!cert?.raw)
+        throw new WebServerError('failed', `The server at ${where} sent no certificate, so Builder did not sign in.`, 'connect');
       const fingerprint = certificateFingerprint(cert.raw);
-      log?.note(`certificate ${fingerprint} ${socket.authorized ? 'verifies' : `does not verify (${String(socket.authorizationError ?? 'UNABLE_TO_VERIFY')}), and is ${target.trustedFingerprint === fingerprint ? 'the one accepted' : target.trustedFingerprint ? 'not the one accepted' : 'not accepted yet'}`}`);
+      log?.note(
+        `certificate ${fingerprint} ${socket.authorized ? 'verifies' : `does not verify (${String(socket.authorizationError ?? 'UNABLE_TO_VERIFY')}), and is ${target.trustedFingerprint === fingerprint ? 'the one accepted' : target.trustedFingerprint ? 'not the one accepted' : 'not accepted yet'}`}`
+      );
       if (socket.authorized) verified = { ...base, rejectUnauthorized: true };
       else {
         const reason = String(socket.authorizationError ?? 'UNABLE_TO_VERIFY');
         if (OUT_OF_DATE.has(reason)) {
-          throw new WebServerError('failed', `The certificate of the server at ${where} is ${reason === 'CERT_HAS_EXPIRED' ? 'out of date' : 'not valid yet'}, so Builder did not sign in. Ask your host to renew it.`, 'connect');
+          throw new WebServerError(
+            'failed',
+            `The certificate of the server at ${where} is ${reason === 'CERT_HAS_EXPIRED' ? 'out of date' : 'not valid yet'}, so Builder did not sign in. Ask your host to renew it.`,
+            'connect'
+          );
         }
         if (target.trustedFingerprint !== fingerprint) {
           const changed = !!target.trustedFingerprint;
@@ -154,7 +185,8 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
           ca: [pemOf(cert.raw)],
           allowPartialTrustChain: true,
           rejectUnauthorized: true,
-          checkServerIdentity: (_host, c) => (c.raw && certificateFingerprint(c.raw) === fingerprint ? undefined : new Error('The server showed a different certificate.'))
+          checkServerIdentity: (_host, c) =>
+            c.raw && certificateFingerprint(c.raw) === fingerprint ? undefined : new Error('The server showed a different certificate.')
         };
         await encrypted(verified);
       }
@@ -168,7 +200,8 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
       await race(client.login(target.username, target.password ?? ''));
     } catch (e) {
       heard('sign in', e);
-      if (e instanceof basicFtp().FTPError && (e.code === 530 || e.code === 430)) throw new WebServerError('auth-rejected', `The server at ${where} refused the username or password.`, 'authenticate');
+      if (e instanceof basicFtp().FTPError && (e.code === 530 || e.code === 430))
+        throw new WebServerError('auth-rejected', `The server at ${where} refused the username or password.`, 'authenticate');
       throw new WebServerError('failed', `Signing in to ${where} failed: ${reasonOf(e, secrets)}.`, 'authenticate');
     }
     staged?.('signed in');
@@ -178,7 +211,12 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
       await race(client.send('PROT P'));
     } catch (e) {
       heard('PROT P', e);
-      if (e instanceof basicFtp().FTPError && !DROPPED.has(e.code)) throw new WebServerError('unsupported-target', `The server at ${where} won't encrypt the files sent to it, so nothing was sent.`, 'connect');
+      if (e instanceof basicFtp().FTPError && !DROPPED.has(e.code))
+        throw new WebServerError(
+          'unsupported-target',
+          `The server at ${where} won't encrypt the files sent to it, so nothing was sent.`,
+          'connect'
+        );
       throw e;
     }
     try {
@@ -208,7 +246,12 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
  * record: no request starts after it, and every one waiting is told, but those already under way on other connections
  * finish first, so none of their files is cut off part way by Builder itself. Closing the folder ends them all at once.
  */
-export function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], openSpare: (signal: AbortSignal) => Promise<Client>, log?: WebServerLog): RemoteFolder {
+export function ftpsFolder(
+  first: Client,
+  secrets: readonly (string | undefined)[],
+  openSpare: (signal: AbortSignal) => Promise<Client>,
+  log?: WebServerLog
+): RemoteFolder {
   let closed = false;
   /** A connection was found gone: no request starts any more, and each connection closes once its request is done. */
   let ending = false;
@@ -405,7 +448,10 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
         const out = new Map<string, RemoteEntry>();
         for (const e of entries) {
           if (e.name === '.' || e.name === '..') continue;
-          out.set(e.name, { type: e.type === basicFtp().FileType.Directory ? 'dir' : e.type === basicFtp().FileType.File ? 'file' : 'other', size: e.size });
+          out.set(e.name, {
+            type: e.type === basicFtp().FileType.Directory ? 'dir' : e.type === basicFtp().FileType.File ? 'file' : 'other',
+            size: e.size
+          });
         }
         return out;
       } catch (e) {

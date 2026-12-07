@@ -36,7 +36,12 @@ export interface CallContext {
  * reply or error once it arrives. A stream that ends with neither (stopped, cut off at a time limit, or broken)
  * records what had arrived before it ended.
  */
-export async function* recordedStream(learn: LearnSink, ctx: CallContext, request: CanonicalModelRequest, open: (note: (n: AdapterNote) => void) => AsyncIterable<ModelEvent>): AsyncIterable<ModelEvent> {
+export async function* recordedStream(
+  learn: LearnSink,
+  ctx: CallContext,
+  request: CanonicalModelRequest,
+  open: (note: (n: AdapterNote) => void) => AsyncIterable<ModelEvent>
+): AsyncIterable<ModelEvent> {
   learn({ type: 'request', ...ctx, model: request.model, request });
   const stream = open((n) => learn({ type: 'resend', ...ctx, ...n }));
   let answered = false;
@@ -64,7 +69,8 @@ export function recordedAdapter(adapter: AgentModelAdapter, learn: LearnSink, ct
   let attempt = 0;
   return {
     capabilities: () => adapter.capabilities(),
-    streamTurn: (request, signal) => recordedStream(learn, { ...ctx, attempt: attempt++ }, request, (note) => adapter.streamTurn(request, signal, note)),
+    streamTurn: (request, signal) =>
+      recordedStream(learn, { ...ctx, attempt: attempt++ }, request, (note) => adapter.streamTurn(request, signal, note)),
     ...(adapter.contextHelp ? { contextHelp: (tokens: number) => adapter.contextHelp!(tokens) } : {})
   };
 }
@@ -81,7 +87,9 @@ export function withoutPictures(record: ChatRecord): ChatRecord {
     return { ...item, image: { ...image, data: `(${item.image.bytes} bytes left out)` } };
   };
   const request = record.request as { items?: unknown[] } | undefined;
-  const hasPictures = (request?.items ?? []).some((i) => !!(i as { image?: unknown } | null)?.image) || !!(record.item as { image?: unknown } | undefined)?.image;
+  const hasPictures =
+    (request?.items ?? []).some((i) => !!(i as { image?: unknown } | null)?.image) ||
+    !!(record.item as { image?: unknown } | undefined)?.image;
   if (!hasPictures) return record;
   return {
     ...record,

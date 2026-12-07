@@ -32,20 +32,46 @@ export function createReviewShooter(): ReviewShooter {
     // One clear at a time, each after the last (chained before anything is awaited): an earlier one still running,
     // its picture called off, would wipe this one's page.
     const prior = lastClear;
-    const clear = within(prior.then(() => true), false).then((free) => (free ? ses.clearStorageData().then(() => true, () => false) : false));
+    const clear = within(
+      prior.then(() => true),
+      false
+    ).then((free) =>
+      free
+        ? ses.clearStorageData().then(
+            () => true,
+            () => false
+          )
+        : false
+    );
     // The next waits for this clear and for every earlier one still running, even one this picture gave up waiting for.
     lastClear = Promise.all([prior, clear]);
     const cleared = await within(clear, false);
     // Called off, or the windows disposed of, meanwhile: no window is made for it.
     if (signal?.aborted || generation !== disposals) return { ok: false, reason: 'failed', detail: 'The capture was stopped.' };
-    if (!cleared) return { ok: false, reason: 'failed', detail: 'What an earlier page stored could not be cleared, so the page would not be shown as a first visit.' };
-    const done = await inHiddenPage({ session: ses, width, signal, open }, (page, gone) => shootReviewPage(page, url, width, { signal: gone }));
+    if (!cleared)
+      return {
+        ok: false,
+        reason: 'failed',
+        detail: 'What an earlier page stored could not be cleared, so the page would not be shown as a first visit.'
+      };
+    const done = await inHiddenPage({ session: ses, width, signal, open }, (page, gone) =>
+      shootReviewPage(page, url, width, { signal: gone })
+    );
     if (done.ok) {
       if (!done.value.ok && done.lost && !signal?.aborted) return { ok: false, reason: 'failed', detail: 'The page stopped responding.' };
       return done.value;
     }
-    if (done.why === 'not-opened') return { ok: false, reason: done.ended ? 'failed' : 'timeout', detail: signal?.aborted ? 'The capture was stopped.' : 'The capture window did not open.' };
-    return { ok: false, reason: 'failed', detail: `The page could not be captured: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
+    if (done.why === 'not-opened')
+      return {
+        ok: false,
+        reason: done.ended ? 'failed' : 'timeout',
+        detail: signal?.aborted ? 'The capture was stopped.' : 'The capture window did not open.'
+      };
+    return {
+      ok: false,
+      reason: 'failed',
+      detail: `The page could not be captured: ${done.error instanceof Error ? done.error.message : String(done.error)}`
+    };
   };
 
   return {

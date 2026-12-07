@@ -3,13 +3,38 @@
  * file it read, as it read it, while the project still holds it as its own.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { pageFile } from '@generator/index';
 import { MAX_CODE_FILE_BYTES, codeLanguage, codePathProblem } from '@shared/code-workspace';
-import { codeFilePath, createCodeFile, deleteCodeFile, editorText, fileBytes, listCodeFiles, readCodeFile, renameCodeFile, saveCodeFile, starterText, type CodeChangeOptions, type SaveCodeFileOptions } from '../../src/main/project/code-files';
+import {
+  codeFilePath,
+  createCodeFile,
+  deleteCodeFile,
+  editorText,
+  fileBytes,
+  listCodeFiles,
+  readCodeFile,
+  renameCodeFile,
+  saveCodeFile,
+  starterText,
+  type CodeChangeOptions,
+  type SaveCodeFileOptions
+} from '../../src/main/project/code-files';
 import { shapesGeneration } from '../../src/main/project/page-module';
 import { sha } from '../../src/main/project/fsutil';
 import { ProjectSession } from '../../src/main/project/session';
@@ -28,15 +53,33 @@ function project(files: Record<string, string | Buffer>): string {
 }
 
 const none = () => false;
-const opts = (over: Partial<SaveCodeFileOptions> = {}): SaveCodeFileOptions => ({ appWrites: none, fence: async (write) => (await write(), true), open: () => true, ...over });
+const opts = (over: Partial<SaveCodeFileOptions> = {}): SaveCodeFileOptions => ({
+  appWrites: none,
+  fence: async (write) => (await write(), true),
+  open: () => true,
+  ...over
+});
 /** Change options whose Trash keeps what it takes in `trashed`, by path. */
-const changeOpts = (over: Partial<CodeChangeOptions> = {}, trashed: string[] = []): CodeChangeOptions => ({ ...opts(), trash: async (abs) => (trashed.push(abs), rmSync(abs)), ...over });
+const changeOpts = (over: Partial<CodeChangeOptions> = {}, trashed: string[] = []): CodeChangeOptions => ({
+  ...opts(),
+  trash: async (abs) => (trashed.push(abs), rmSync(abs)),
+  ...over
+});
 const hashOf = (dir: string, rel: string) => sha(readFileSync(join(dir, rel)));
 const caseInsensitive = (dir: string) => existsSync(join(dir, 'SRC'));
 
 describe('codePathProblem', () => {
   it('takes plain code paths under src/ outside the app’s folder', () => {
-    for (const p of ['src/lib/util.js', 'src/routes/api/+server.ts', 'src/hooks.server.js', 'src/params/slug.mts', 'src/lib/theme.css', 'src/lib/data.json', 'src/routes/(app)/[id]/+page.svelte']) expect(codePathProblem(p), p).toBeNull();
+    for (const p of [
+      'src/lib/util.js',
+      'src/routes/api/+server.ts',
+      'src/hooks.server.js',
+      'src/params/slug.mts',
+      'src/lib/theme.css',
+      'src/lib/data.json',
+      'src/routes/(app)/[id]/+page.svelte'
+    ])
+      expect(codePathProblem(p), p).toBeNull();
   });
 
   it('refuses anything else, however it is spelled', () => {
@@ -120,7 +163,12 @@ describe('listCodeFiles', () => {
     symlinkSync(join(dir, 'src/lib/format'), join(dir, 'src/lib/linked-dir'));
     const { files, truncated } = await listCodeFiles(dir, (p) => p === 'src/routes/+page.svelte');
     expect(truncated).toBe(false);
-    expect(files.map((f) => f.path)).toEqual(['src/hooks.server.ts', 'src/lib/format/date.ts', 'src/lib/util.js', 'src/routes/api/hello/+server.js']);
+    expect(files.map((f) => f.path)).toEqual([
+      'src/hooks.server.ts',
+      'src/lib/format/date.ts',
+      'src/lib/util.js',
+      'src/routes/api/hello/+server.js'
+    ]);
     expect(files.find((f) => f.path === 'src/lib/util.js')?.size).toBe(20);
   });
 });
@@ -144,9 +192,18 @@ describe('readCodeFile', () => {
   });
 
   it('refuses a file the app writes, a link, another spelling, a binary and a large file', async () => {
-    const dir = project({ 'src/lib/util.js': 'a\n', 'src/lib/blob.js': Buffer.from([0, 1, 2]), 'src/lib/big.js': 'x'.repeat(MAX_CODE_FILE_BYTES + 1), 'src/routes/+page.svelte': '<p/>\n', 'siteorigin/site.json': '{}' });
+    const dir = project({
+      'src/lib/util.js': 'a\n',
+      'src/lib/blob.js': Buffer.from([0, 1, 2]),
+      'src/lib/big.js': 'x'.repeat(MAX_CODE_FILE_BYTES + 1),
+      'src/routes/+page.svelte': '<p/>\n',
+      'siteorigin/site.json': '{}'
+    });
     symlinkSync(join(dir, 'siteorigin/site.json'), join(dir, 'src/lib/site.json'));
-    expect(await readCodeFile(dir, 'src/routes/+page.svelte', (p) => p === 'src/routes/+page.svelte')).toMatchObject({ ok: false, reason: 'claimed' });
+    expect(await readCodeFile(dir, 'src/routes/+page.svelte', (p) => p === 'src/routes/+page.svelte')).toMatchObject({
+      ok: false,
+      reason: 'claimed'
+    });
     expect(await readCodeFile(dir, 'src/lib/site.json', none)).toMatchObject({ ok: false, reason: 'refused' });
     expect(await readCodeFile(dir, 'src/lib/blob.js', none)).toMatchObject({ ok: false, reason: 'binary' });
     expect(await readCodeFile(dir, 'src/lib/big.js', none)).toMatchObject({ ok: false, reason: 'too-large' });
@@ -157,10 +214,23 @@ describe('readCodeFile', () => {
   });
 
   it('never reaches by name what the listing passes by: credentials, hidden folders, installed packages', async () => {
-    const dir = project({ 'src/lib/api-keys.json': '{"key":"x"}\n', 'src/.auth/session.json': '{}\n', 'src/lib/node_modules/dep/index.js': 'x\n', 'src/lib/keys/id_rsa/a.js': 'x\n' });
-    for (const path of ['src/lib/api-keys.json', 'src/.auth/session.json', 'src/lib/node_modules/dep/index.js', 'src/lib/keys/id_rsa/a.js']) {
+    const dir = project({
+      'src/lib/api-keys.json': '{"key":"x"}\n',
+      'src/.auth/session.json': '{}\n',
+      'src/lib/node_modules/dep/index.js': 'x\n',
+      'src/lib/keys/id_rsa/a.js': 'x\n'
+    });
+    for (const path of [
+      'src/lib/api-keys.json',
+      'src/.auth/session.json',
+      'src/lib/node_modules/dep/index.js',
+      'src/lib/keys/id_rsa/a.js'
+    ]) {
       expect(await readCodeFile(dir, path, none), path).toMatchObject({ ok: false, reason: 'refused' });
-      expect(await saveCodeFile(dir, path, 'mine', sha(readFileSync(join(dir, path))), opts()), path).toMatchObject({ ok: false, reason: 'refused' });
+      expect(await saveCodeFile(dir, path, 'mine', sha(readFileSync(join(dir, path))), opts()), path).toMatchObject({
+        ok: false,
+        reason: 'refused'
+      });
       expect(await codeFilePath(dir, path, none), path).toMatchObject({ ok: false });
     }
     expect(readFileSync(join(dir, 'src/lib/api-keys.json'), 'utf8')).toBe('{"key":"x"}\n');
@@ -168,7 +238,10 @@ describe('readCodeFile', () => {
 
   it('hands over no file the app writes', async () => {
     const dir = project({ 'src/routes/+page.svelte': '<p/>\n' });
-    expect(await codeFilePath(dir, 'src/routes/+page.svelte', (p) => p === 'src/routes/+page.svelte')).toMatchObject({ ok: false, reason: 'claimed' });
+    expect(await codeFilePath(dir, 'src/routes/+page.svelte', (p) => p === 'src/routes/+page.svelte')).toMatchObject({
+      ok: false,
+      reason: 'claimed'
+    });
     expect(await codeFilePath(dir, 'src/routes/+page.svelte', none)).toMatchObject({ ok: true, abs: join(dir, 'src/routes/+page.svelte') });
   });
 
@@ -204,7 +277,10 @@ describe('saveCodeFile', () => {
     expect(await saveCodeFile(dir, 'src/lib/util.js', 'mine\n', read, opts())).toMatchObject({ ok: false, reason: 'changed' });
     expect(readFileSync(join(dir, 'src/lib/util.js'), 'utf8')).toBe('changed outside\n');
     const base = sha(Buffer.from('changed outside\n'));
-    const [a, b] = await Promise.all([saveCodeFile(dir, 'src/lib/util.js', 'first\n', base, opts()), saveCodeFile(dir, 'src/lib/util.js', 'second\n', base, opts())]);
+    const [a, b] = await Promise.all([
+      saveCodeFile(dir, 'src/lib/util.js', 'first\n', base, opts()),
+      saveCodeFile(dir, 'src/lib/util.js', 'second\n', base, opts())
+    ]);
     expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
     expect(['first\n', 'second\n']).toContain(readFileSync(join(dir, 'src/lib/util.js'), 'utf8'));
   });
@@ -213,22 +289,53 @@ describe('saveCodeFile', () => {
     const dir = project({ 'src/lib/util.js': 'one\n' });
     const read = sha(Buffer.from('one\n'));
     // Changed outside after the first look, while the write is being made.
-    const r = await saveCodeFile(dir, 'src/lib/util.js', 'mine\n', read, opts({ fence: async (write) => (writeFileSync(join(dir, 'src/lib/util.js'), 'theirs\n'), await write(), true) }));
+    const r = await saveCodeFile(
+      dir,
+      'src/lib/util.js',
+      'mine\n',
+      read,
+      opts({ fence: async (write) => (writeFileSync(join(dir, 'src/lib/util.js'), 'theirs\n'), await write(), true) })
+    );
     expect(r).toMatchObject({ ok: false, reason: 'changed' });
     expect(readFileSync(join(dir, 'src/lib/util.js'), 'utf8')).toBe('theirs\n');
     // Another file put in its place meanwhile, holding the very same bytes: it is not the file that was read.
     const same = sha(Buffer.from('theirs\n'));
     // The one read is moved aside, not deleted, so the new file can never be given its number on the disk.
-    const swapped = await saveCodeFile(dir, 'src/lib/util.js', 'mine\n', same, opts({ fence: async (write) => (renameSync(join(dir, 'src/lib/util.js'), join(dir, 'src/lib/util.was.js')), writeFileSync(join(dir, 'src/lib/util.js'), 'theirs\n'), await write(), true) }));
+    const swapped = await saveCodeFile(
+      dir,
+      'src/lib/util.js',
+      'mine\n',
+      same,
+      opts({
+        fence: async (write) => (
+          renameSync(join(dir, 'src/lib/util.js'), join(dir, 'src/lib/util.was.js')),
+          writeFileSync(join(dir, 'src/lib/util.js'), 'theirs\n'),
+          await write(),
+          true
+        )
+      })
+    );
     expect(swapped).toMatchObject({ ok: false, reason: 'changed' });
     expect(readFileSync(join(dir, 'src/lib/util.js'), 'utf8')).toBe('theirs\n');
     // The app started writing the path meanwhile (a page took that route).
     let claimed = false;
-    const late = await saveCodeFile(dir, 'src/lib/util.js', 'mine\n', sha(Buffer.from('theirs\n')), opts({ appWrites: () => claimed, fence: async (write) => ((claimed = true), await write(), true) }));
+    const late = await saveCodeFile(
+      dir,
+      'src/lib/util.js',
+      'mine\n',
+      sha(Buffer.from('theirs\n')),
+      opts({ appWrites: () => claimed, fence: async (write) => ((claimed = true), await write(), true) })
+    );
     expect(late).toMatchObject({ ok: false, reason: 'claimed' });
     // The opening closed meanwhile.
     let open = true;
-    const closed = await saveCodeFile(dir, 'src/lib/util.js', 'mine\n', sha(Buffer.from('theirs\n')), opts({ open: () => open, fence: async (write) => ((open = false), await write(), true) }));
+    const closed = await saveCodeFile(
+      dir,
+      'src/lib/util.js',
+      'mine\n',
+      sha(Buffer.from('theirs\n')),
+      opts({ open: () => open, fence: async (write) => ((open = false), await write(), true) })
+    );
     expect(closed).toMatchObject({ ok: false, reason: 'closed' });
     expect(readFileSync(join(dir, 'src/lib/util.js'), 'utf8')).toBe('theirs\n');
   });
@@ -236,11 +343,25 @@ describe('saveCodeFile', () => {
   it('writes nothing when the project is no longer this app’s, never makes a file that is gone, and refuses the app’s', async () => {
     const dir = project({ 'src/lib/util.js': 'one\n', 'src/routes/+page.svelte': '<p/>\n' });
     const read = sha(Buffer.from('one\n'));
-    expect(await saveCodeFile(dir, 'src/lib/util.js', 'mine\n', read, opts({ fence: async () => false }))).toMatchObject({ ok: false, reason: 'closed' });
+    expect(await saveCodeFile(dir, 'src/lib/util.js', 'mine\n', read, opts({ fence: async () => false }))).toMatchObject({
+      ok: false,
+      reason: 'closed'
+    });
     expect(await saveCodeFile(dir, 'src/lib/new.js', 'mine\n', read, opts())).toMatchObject({ ok: false, reason: 'gone' });
     expect(existsSync(join(dir, 'src/lib/new.js'))).toBe(false);
-    expect(await saveCodeFile(dir, 'src/routes/+page.svelte', '<p>mine</p>\n', sha(Buffer.from('<p/>\n')), opts({ appWrites: (p) => p === 'src/routes/+page.svelte' }))).toMatchObject({ ok: false, reason: 'claimed' });
-    expect(await saveCodeFile(dir, 'src/lib/util.js', 'x'.repeat(MAX_CODE_FILE_BYTES + 1), read, opts())).toMatchObject({ ok: false, reason: 'too-large' });
+    expect(
+      await saveCodeFile(
+        dir,
+        'src/routes/+page.svelte',
+        '<p>mine</p>\n',
+        sha(Buffer.from('<p/>\n')),
+        opts({ appWrites: (p) => p === 'src/routes/+page.svelte' })
+      )
+    ).toMatchObject({ ok: false, reason: 'claimed' });
+    expect(await saveCodeFile(dir, 'src/lib/util.js', 'x'.repeat(MAX_CODE_FILE_BYTES + 1), read, opts())).toMatchObject({
+      ok: false,
+      reason: 'too-large'
+    });
     expect(readFileSync(join(dir, 'src/lib/util.js'), 'utf8')).toBe('one\n');
   });
 });
@@ -258,9 +379,14 @@ describe('createCodeFile (#1873)', () => {
     expect(hook).toContain('export const handle = sequence(siteoriginHandle, yourHandle);');
     expect(hook).toMatch(/const yourHandle: Handle = /);
     expect(await createCodeFile(dir, 'src/lib/format/date.test.ts', changeOpts())).toMatchObject({ ok: true });
-    expect(readFileSync(join(dir, 'src/lib/format/date.test.ts'), 'utf8')).toMatch(/^import \{ describe, expect, it \} from 'vitest';\n\ndescribe\('date', /);
+    expect(readFileSync(join(dir, 'src/lib/format/date.test.ts'), 'utf8')).toMatch(
+      /^import \{ describe, expect, it \} from 'vitest';\n\ndescribe\('date', /
+    );
     // A new file is read as any other is.
-    expect(await readCodeFile(dir, 'src/lib/format/date.test.ts', none)).toMatchObject({ ok: true, text: starterText('src/lib/format/date.test.ts') });
+    expect(await readCodeFile(dir, 'src/lib/format/date.test.ts', none)).toMatchObject({
+      ok: true,
+      text: starterText('src/lib/format/date.test.ts')
+    });
   });
 
   it('never makes a file over anything there, under any spelling, through a link, or where the app or a credential is', async () => {
@@ -279,7 +405,9 @@ describe('createCodeFile (#1873)', () => {
     expect(await createCodeFile(dir, 'src/lib/secrets/api-keys.json', changeOpts())).toMatchObject({ ok: false, reason: 'refused' });
     expect(await createCodeFile(dir, 'src/lib/notes.txt', changeOpts())).toMatchObject({ ok: false, reason: 'refused' });
     expect(await createCodeFile(dir, '../outside.js', changeOpts())).toMatchObject({ ok: false, reason: 'refused' });
-    expect(await createCodeFile(dir, 'src/routes/+page.svelte', changeOpts({ appWrites: (p) => p === 'src/routes/+page.svelte' }))).toMatchObject({ ok: false, reason: 'claimed' });
+    expect(
+      await createCodeFile(dir, 'src/routes/+page.svelte', changeOpts({ appWrites: (p) => p === 'src/routes/+page.svelte' }))
+    ).toMatchObject({ ok: false, reason: 'claimed' });
     expect(existsSync(join(dir, 'src/lib/secrets'))).toBe(false);
     if (process.platform !== 'win32') {
       const elsewhere = project({ 'keep.txt': '' });
@@ -296,10 +424,18 @@ describe('createCodeFile (#1873)', () => {
   it('makes nothing inside a path the app writes, and tells only of a file that landed', async () => {
     const dir = project({ 'src/lib/util.js': '' });
     const landed = vi.fn();
-    const r = await createCodeFile(dir, 'src/hooks.server.js/helper.ts', changeOpts({ appWrites: (p) => p === 'src/hooks.server.js', landed }));
+    const r = await createCodeFile(
+      dir,
+      'src/hooks.server.js/helper.ts',
+      changeOpts({ appWrites: (p) => p === 'src/hooks.server.js', landed })
+    );
     expect(r).toMatchObject({ ok: false, reason: 'claimed', target: true });
     expect(existsSync(join(dir, 'src/hooks.server.js'))).toBe(false);
-    expect(await createCodeFile(dir, 'src/lib/util.js', changeOpts({ landed }))).toMatchObject({ ok: false, reason: 'exists', target: true });
+    expect(await createCodeFile(dir, 'src/lib/util.js', changeOpts({ landed }))).toMatchObject({
+      ok: false,
+      reason: 'exists',
+      target: true
+    });
     expect(landed).not.toHaveBeenCalled();
     expect(await createCodeFile(dir, 'src/lib/fresh.ts', changeOpts({ landed }))).toMatchObject({ ok: true });
     expect(landed).toHaveBeenCalledTimes(1);
@@ -308,14 +444,40 @@ describe('createCodeFile (#1873)', () => {
   it('checks again inside the fence, and leaves no folder behind when nothing was made', async () => {
     const dir = project({ 'src/lib/util.js': '' });
     let claimed = false;
-    expect(await createCodeFile(dir, 'src/routes/about/+page.server.ts', changeOpts({ appWrites: () => claimed, fence: async (write) => ((claimed = true), await write(), true) }))).toMatchObject({ ok: false, reason: 'claimed' });
+    expect(
+      await createCodeFile(
+        dir,
+        'src/routes/about/+page.server.ts',
+        changeOpts({ appWrites: () => claimed, fence: async (write) => ((claimed = true), await write(), true) })
+      )
+    ).toMatchObject({ ok: false, reason: 'claimed' });
     let open = true;
-    expect(await createCodeFile(dir, 'src/lib/deep/er/a.ts', changeOpts({ open: () => open, fence: async (write) => ((open = false), await write(), true) }))).toMatchObject({ ok: false, reason: 'closed' });
-    expect(await createCodeFile(dir, 'src/lib/deep/b.ts', changeOpts({ fence: async () => false }))).toMatchObject({ ok: false, reason: 'closed' });
+    expect(
+      await createCodeFile(
+        dir,
+        'src/lib/deep/er/a.ts',
+        changeOpts({ open: () => open, fence: async (write) => ((open = false), await write(), true) })
+      )
+    ).toMatchObject({ ok: false, reason: 'closed' });
+    expect(await createCodeFile(dir, 'src/lib/deep/b.ts', changeOpts({ fence: async () => false }))).toMatchObject({
+      ok: false,
+      reason: 'closed'
+    });
     expect(existsSync(join(dir, 'src/routes'))).toBe(false);
     expect(existsSync(join(dir, 'src/lib/deep'))).toBe(false);
     // Made meanwhile by another editor: kept, and nothing is made over it.
-    const r = await createCodeFile(dir, 'src/lib/new/c.ts', changeOpts({ fence: async (write) => (mkdirSync(join(dir, 'src/lib/new')), writeFileSync(join(dir, 'src/lib/new/c.ts'), 'theirs'), await write(), true) }));
+    const r = await createCodeFile(
+      dir,
+      'src/lib/new/c.ts',
+      changeOpts({
+        fence: async (write) => (
+          mkdirSync(join(dir, 'src/lib/new')),
+          writeFileSync(join(dir, 'src/lib/new/c.ts'), 'theirs'),
+          await write(),
+          true
+        )
+      })
+    );
     expect(r).toMatchObject({ ok: false, reason: 'exists' });
     expect(readFileSync(join(dir, 'src/lib/new/c.ts'), 'utf8')).toBe('theirs');
   });
@@ -336,12 +498,27 @@ describe('renameCodeFile (#1873)', () => {
     const dir = project({ 'src/lib/a.ts': 'a\n', 'src/lib/b.ts': 'b\n' });
     const a = hashOf(dir, 'src/lib/a.ts');
     expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/b.ts', a, changeOpts())).toMatchObject({ ok: false, reason: 'exists' });
-    if (caseInsensitive(dir)) expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/B.ts', a, changeOpts())).toMatchObject({ ok: false, reason: 'exists' });
+    if (caseInsensitive(dir))
+      expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/B.ts', a, changeOpts())).toMatchObject({ ok: false, reason: 'exists' });
     expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/a.ts', a, changeOpts())).toMatchObject({ ok: false, reason: 'refused' });
-    expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/siteorigin/a.ts', a, changeOpts())).toMatchObject({ ok: false, reason: 'refused' });
+    expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/siteorigin/a.ts', a, changeOpts())).toMatchObject({
+      ok: false,
+      reason: 'refused'
+    });
     expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/id_rsa.ts', a, changeOpts())).toMatchObject({ ok: false, reason: 'refused' });
-    expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/routes/+page.svelte', a, changeOpts({ appWrites: (p) => p === 'src/routes/+page.svelte' }))).toMatchObject({ ok: false, reason: 'claimed' });
-    expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/c.ts', sha(Buffer.from('other')), changeOpts())).toMatchObject({ ok: false, reason: 'changed' });
+    expect(
+      await renameCodeFile(
+        dir,
+        'src/lib/a.ts',
+        'src/routes/+page.svelte',
+        a,
+        changeOpts({ appWrites: (p) => p === 'src/routes/+page.svelte' })
+      )
+    ).toMatchObject({ ok: false, reason: 'claimed' });
+    expect(await renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/c.ts', sha(Buffer.from('other')), changeOpts())).toMatchObject({
+      ok: false,
+      reason: 'changed'
+    });
     expect(await renameCodeFile(dir, 'src/lib/gone.ts', 'src/lib/c.ts', a, changeOpts())).toMatchObject({ ok: false, reason: 'gone' });
     expect(readFileSync(join(dir, 'src/lib/a.ts'), 'utf8')).toBe('a\n');
     expect(readFileSync(join(dir, 'src/lib/b.ts'), 'utf8')).toBe('b\n');
@@ -351,18 +528,43 @@ describe('renameCodeFile (#1873)', () => {
   it('leaves the file where it was when it changes, or another takes its place, while the move is made', async () => {
     const dir = project({ 'src/lib/draft.ts': 'one\n' });
     const read = hashOf(dir, 'src/lib/draft.ts');
-    const changed = await renameCodeFile(dir, 'src/lib/draft.ts', 'src/hooks.server.ts', read, changeOpts({ fence: async (write) => (writeFileSync(join(dir, 'src/lib/draft.ts'), 'theirs\n'), await write(), true) }));
+    const changed = await renameCodeFile(
+      dir,
+      'src/lib/draft.ts',
+      'src/hooks.server.ts',
+      read,
+      changeOpts({ fence: async (write) => (writeFileSync(join(dir, 'src/lib/draft.ts'), 'theirs\n'), await write(), true) })
+    );
     expect(changed).toMatchObject({ ok: false, reason: 'changed' });
     expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('theirs\n');
     expect(existsSync(join(dir, 'src/hooks.server.ts'))).toBe(false);
     // Another file with the very same bytes put at the old name: it is not the one read, and stays.
     const same = hashOf(dir, 'src/lib/draft.ts');
-    const swapped = await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/moved/final.ts', same, changeOpts({ fence: async (write) => (renameSync(join(dir, 'src/lib/draft.ts'), join(dir, 'src/lib/draft.was.ts')), writeFileSync(join(dir, 'src/lib/draft.ts'), 'theirs\n'), await write(), true) }));
+    const swapped = await renameCodeFile(
+      dir,
+      'src/lib/draft.ts',
+      'src/lib/moved/final.ts',
+      same,
+      changeOpts({
+        fence: async (write) => (
+          renameSync(join(dir, 'src/lib/draft.ts'), join(dir, 'src/lib/draft.was.ts')),
+          writeFileSync(join(dir, 'src/lib/draft.ts'), 'theirs\n'),
+          await write(),
+          true
+        )
+      })
+    );
     expect(swapped).toMatchObject({ ok: false, reason: 'changed' });
     expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('theirs\n');
     expect(existsSync(join(dir, 'src/lib/moved'))).toBe(false);
     // A hook made at the new name meanwhile is never replaced.
-    const raced = await renameCodeFile(dir, 'src/lib/draft.ts', 'src/hooks.server.ts', same, changeOpts({ fence: async (write) => (writeFileSync(join(dir, 'src/hooks.server.ts'), 'their hook\n'), await write(), true) }));
+    const raced = await renameCodeFile(
+      dir,
+      'src/lib/draft.ts',
+      'src/hooks.server.ts',
+      same,
+      changeOpts({ fence: async (write) => (writeFileSync(join(dir, 'src/hooks.server.ts'), 'their hook\n'), await write(), true) })
+    );
     expect(raced).toMatchObject({ ok: false, reason: 'exists' });
     expect(readFileSync(join(dir, 'src/hooks.server.ts'), 'utf8')).toBe('their hook\n');
     expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('theirs\n');
@@ -377,13 +579,25 @@ describe('renameCodeFile (#1873)', () => {
     const dir = project({ 'src/lib/draft.ts': 'one\n' });
     const read = hashOf(dir, 'src/lib/draft.ts');
     // Another editor puts its own file at the new name meanwhile: it stays, and so does the old name.
-    const replaced = await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/final.ts', read, changeOpts({ open: after(() => (rmSync(join(dir, 'src/lib/final.ts')), writeFileSync(join(dir, 'src/lib/final.ts'), 'theirs\n'))) }));
+    const replaced = await renameCodeFile(
+      dir,
+      'src/lib/draft.ts',
+      'src/lib/final.ts',
+      read,
+      changeOpts({ open: after(() => (rmSync(join(dir, 'src/lib/final.ts')), writeFileSync(join(dir, 'src/lib/final.ts'), 'theirs\n'))) })
+    );
     expect(replaced).toMatchObject({ ok: false, reason: 'changed' });
     expect(readFileSync(join(dir, 'src/lib/final.ts'), 'utf8')).toBe('theirs\n');
     expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('one\n');
     rmSync(join(dir, 'src/lib/final.ts'));
     // The old name saved over meanwhile: it stays with what was saved, and the new name goes.
-    const saved = await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/moved/final.ts', read, changeOpts({ open: after(() => writeFileSync(join(dir, 'src/lib/draft.ts'), 'saved\n')) }));
+    const saved = await renameCodeFile(
+      dir,
+      'src/lib/draft.ts',
+      'src/lib/moved/final.ts',
+      read,
+      changeOpts({ open: after(() => writeFileSync(join(dir, 'src/lib/draft.ts'), 'saved\n')) })
+    );
     expect(saved).toMatchObject({ ok: false, reason: 'changed' });
     expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('saved\n');
     expect(existsSync(join(dir, 'src/lib/moved'))).toBe(false);
@@ -392,9 +606,14 @@ describe('renameCodeFile (#1873)', () => {
   it('copies, with its exact mode, where the disk makes no link', async () => {
     const dir = project({ 'src/lib/draft.ts': 'one\n' });
     if (process.platform !== 'win32') chmodSync(join(dir, 'src/lib/draft.ts'), 0o664);
-    const link = vi.spyOn(fsp, 'link').mockRejectedValueOnce(Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' }));
+    const link = vi
+      .spyOn(fsp, 'link')
+      .mockRejectedValueOnce(Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' }));
     try {
-      expect(await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/final.ts', hashOf(dir, 'src/lib/draft.ts'), changeOpts())).toEqual({ ok: true, path: 'src/lib/final.ts' });
+      expect(await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/final.ts', hashOf(dir, 'src/lib/draft.ts'), changeOpts())).toEqual({
+        ok: true,
+        path: 'src/lib/final.ts'
+      });
       expect(link).toHaveBeenCalledTimes(1);
     } finally {
       link.mockRestore();
@@ -408,7 +627,9 @@ describe('renameCodeFile (#1873)', () => {
     const dir = project({ 'src/lib/draft.ts': 'one\n' });
     const link = vi.spyOn(fsp, 'link').mockRejectedValueOnce(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
     try {
-      expect(await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/locked/final.ts', hashOf(dir, 'src/lib/draft.ts'), changeOpts())).toMatchObject({ ok: false, reason: 'refused', target: true, message: expect.stringContaining('permission denied') });
+      expect(
+        await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/locked/final.ts', hashOf(dir, 'src/lib/draft.ts'), changeOpts())
+      ).toMatchObject({ ok: false, reason: 'refused', target: true, message: expect.stringContaining('permission denied') });
     } finally {
       link.mockRestore();
     }
@@ -420,7 +641,15 @@ describe('renameCodeFile (#1873)', () => {
     const dir = project({ 'src/hooks.server.js': 'export const handle = ({ event, resolve }) => resolve(event);\n' });
     const appWrites = (p: string) => p === 'src/hooks.server.js' && existsSync(join(dir, 'src/hooks.server.ts'));
     const landed = vi.fn();
-    expect(await renameCodeFile(dir, 'src/hooks.server.js', 'src/hooks.server.ts', hashOf(dir, 'src/hooks.server.js'), changeOpts({ appWrites, landed }))).toEqual({ ok: true, path: 'src/hooks.server.ts' });
+    expect(
+      await renameCodeFile(
+        dir,
+        'src/hooks.server.js',
+        'src/hooks.server.ts',
+        hashOf(dir, 'src/hooks.server.js'),
+        changeOpts({ appWrites, landed })
+      )
+    ).toEqual({ ok: true, path: 'src/hooks.server.ts' });
     expect(existsSync(join(dir, 'src/hooks.server.js'))).toBe(false);
     expect(landed).toHaveBeenCalledTimes(1);
   });
@@ -428,7 +657,10 @@ describe('renameCodeFile (#1873)', () => {
   it('takes turns with saves of either name', async () => {
     const dir = project({ 'src/lib/a.ts': 'a\n' });
     const read = hashOf(dir, 'src/lib/a.ts');
-    const [saved, moved] = await Promise.all([saveCodeFile(dir, 'src/lib/a.ts', 'saved\n', read, opts()), renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/b.ts', read, changeOpts())]);
+    const [saved, moved] = await Promise.all([
+      saveCodeFile(dir, 'src/lib/a.ts', 'saved\n', read, opts()),
+      renameCodeFile(dir, 'src/lib/a.ts', 'src/lib/b.ts', read, changeOpts())
+    ]);
     // The save, asked first, lands; the rename then finds the file no longer as it read it.
     expect(saved).toMatchObject({ ok: true });
     expect(moved).toMatchObject({ ok: false, reason: 'changed' });
@@ -449,14 +681,57 @@ describe('deleteCodeFile (#1873)', () => {
     const dir = project({ 'src/lib/old.ts': 'old\n', 'src/routes/+page.svelte': '<p/>\n' });
     const trashed: string[] = [];
     const read = hashOf(dir, 'src/lib/old.ts');
-    expect(await deleteCodeFile(dir, 'src/lib/old.ts', sha(Buffer.from('other')), changeOpts({}, trashed))).toMatchObject({ ok: false, reason: 'changed' });
-    expect(await deleteCodeFile(dir, 'src/lib/old.ts', read, changeOpts({ fence: async (write) => (writeFileSync(join(dir, 'src/lib/old.ts'), 'theirs\n'), await write(), true) }, trashed))).toMatchObject({ ok: false, reason: 'changed' });
+    expect(await deleteCodeFile(dir, 'src/lib/old.ts', sha(Buffer.from('other')), changeOpts({}, trashed))).toMatchObject({
+      ok: false,
+      reason: 'changed'
+    });
+    expect(
+      await deleteCodeFile(
+        dir,
+        'src/lib/old.ts',
+        read,
+        changeOpts({ fence: async (write) => (writeFileSync(join(dir, 'src/lib/old.ts'), 'theirs\n'), await write(), true) }, trashed)
+      )
+    ).toMatchObject({ ok: false, reason: 'changed' });
     const same = hashOf(dir, 'src/lib/old.ts');
-    expect(await deleteCodeFile(dir, 'src/lib/old.ts', same, changeOpts({ fence: async (write) => (renameSync(join(dir, 'src/lib/old.ts'), join(dir, 'src/lib/old.was.ts')), writeFileSync(join(dir, 'src/lib/old.ts'), 'theirs\n'), await write(), true) }, trashed))).toMatchObject({ ok: false, reason: 'changed' });
-    expect(await deleteCodeFile(dir, 'src/routes/+page.svelte', hashOf(dir, 'src/routes/+page.svelte'), changeOpts({ appWrites: (p) => p === 'src/routes/+page.svelte' }, trashed))).toMatchObject({ ok: false, reason: 'claimed' });
-    expect(await deleteCodeFile(dir, 'src/lib/old.ts', same, changeOpts({ trash: async () => Promise.reject(new Error('no Trash here')) }))).toMatchObject({ ok: false, reason: 'refused', message: expect.stringContaining('no Trash here') });
+    expect(
+      await deleteCodeFile(
+        dir,
+        'src/lib/old.ts',
+        same,
+        changeOpts(
+          {
+            fence: async (write) => (
+              renameSync(join(dir, 'src/lib/old.ts'), join(dir, 'src/lib/old.was.ts')),
+              writeFileSync(join(dir, 'src/lib/old.ts'), 'theirs\n'),
+              await write(),
+              true
+            )
+          },
+          trashed
+        )
+      )
+    ).toMatchObject({ ok: false, reason: 'changed' });
+    expect(
+      await deleteCodeFile(
+        dir,
+        'src/routes/+page.svelte',
+        hashOf(dir, 'src/routes/+page.svelte'),
+        changeOpts({ appWrites: (p) => p === 'src/routes/+page.svelte' }, trashed)
+      )
+    ).toMatchObject({ ok: false, reason: 'claimed' });
+    expect(
+      await deleteCodeFile(dir, 'src/lib/old.ts', same, changeOpts({ trash: async () => Promise.reject(new Error('no Trash here')) }))
+    ).toMatchObject({ ok: false, reason: 'refused', message: expect.stringContaining('no Trash here') });
     let open = true;
-    expect(await deleteCodeFile(dir, 'src/lib/old.ts', same, changeOpts({ open: () => open, fence: async (write) => ((open = false), await write(), true) }, trashed))).toMatchObject({ ok: false, reason: 'closed' });
+    expect(
+      await deleteCodeFile(
+        dir,
+        'src/lib/old.ts',
+        same,
+        changeOpts({ open: () => open, fence: async (write) => ((open = false), await write(), true) }, trashed)
+      )
+    ).toMatchObject({ ok: false, reason: 'closed' });
     expect(trashed).toEqual([]);
     expect(readFileSync(join(dir, 'src/lib/old.ts'), 'utf8')).toBe('theirs\n');
   });
@@ -464,8 +739,24 @@ describe('deleteCodeFile (#1873)', () => {
 
 describe('shapesGeneration', () => {
   it('names the hooks and route files whose being there changes what the app generates', () => {
-    for (const p of ['src/hooks.server.ts', 'src/hooks.server.js', 'src/hooks.server/index.ts', 'src/hooks.client.js', 'src/routes/+layout.ts', 'src/routes/about/+page.server.js', 'src/routes/(app)/+layout@.svelte']) expect(shapesGeneration(p), p).toBe(true);
-    for (const p of ['src/lib/util.ts', 'src/hooks.ts', 'src/routes/about/helper.ts', 'src/routes/+page.test.ts', 'src/lib/routes/+page.js']) expect(shapesGeneration(p), p).toBe(false);
+    for (const p of [
+      'src/hooks.server.ts',
+      'src/hooks.server.js',
+      'src/hooks.server/index.ts',
+      'src/hooks.client.js',
+      'src/routes/+layout.ts',
+      'src/routes/about/+page.server.js',
+      'src/routes/(app)/+layout@.svelte'
+    ])
+      expect(shapesGeneration(p), p).toBe(true);
+    for (const p of [
+      'src/lib/util.ts',
+      'src/hooks.ts',
+      'src/routes/about/helper.ts',
+      'src/routes/+page.test.ts',
+      'src/lib/routes/+page.js'
+    ])
+      expect(shapesGeneration(p), p).toBe(false);
   });
 });
 

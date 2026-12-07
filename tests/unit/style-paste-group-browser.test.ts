@@ -56,13 +56,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'style-paste-group',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -87,10 +92,23 @@ function fixture() {
   };
   const hero = find(s, 'hero.split').id;
   const media = find(s, 'content.media').id;
-  const set = (nodeId: string, scope: 'base' | 'desktop', value: string): EditOperation => ({ type: 'node.setStyle', owner, nodeId, partId: 'root', scope, property: 'paddingBlock', value });
+  const set = (nodeId: string, scope: 'base' | 'desktop', value: string): EditOperation => ({
+    type: 'node.setStyle',
+    owner,
+    nodeId,
+    partId: 'root',
+    scope,
+    property: 'paddingBlock',
+    value
+  });
   // Duplicated first, so only the original has the desktop padding of its own.
   // And an empty layout section at the end, for a layer to be moved into.
-  s = applyOperations(s, [set(hero, 'base', '72px'), { type: 'node.duplicate', owner, nodeId: media }, set(media, 'desktop', '96px'), { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]).state;
+  s = applyOperations(s, [
+    set(hero, 'base', '72px'),
+    { type: 'node.duplicate', owner, nodeId: media },
+    set(media, 'desktop', '96px'),
+    { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }
+  ]).state;
   const roots = s.pages[homeId].rootIds;
   const copy = roots[roots.indexOf(media) + 1];
   return { state: s, hero, media, copy, holder: roots[roots.length - 1] };
@@ -119,7 +137,10 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__packs = ${packs};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('.layers-tree [role="treeitem"][data-owner^="page:"]').first().waitFor();
@@ -131,8 +152,17 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
 
   const row = (node: string) => page.locator(`.layers-tree [role="treeitem"][data-node="${node}"]`);
   const item = (name: string | RegExp) => page.locator('[role="menu"] [role="menuitem"]', { hasText: name });
-  const menuLabels = () => page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent.replace(/\\s+/g, ' ').trim())`);
-  const applied = () => page.evaluate<Array<{ operations: Array<{ type: string; nodeId: string; scope: string; property: string; value: unknown }>; expectedRevision?: number }>>('window.applied');
+  const menuLabels = () =>
+    page.evaluate<string[]>(
+      `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent.replace(/\\s+/g, ' ').trim())`
+    );
+  const applied = () =>
+    page.evaluate<
+      Array<{
+        operations: Array<{ type: string; nodeId: string; scope: string; property: string; value: unknown }>;
+        expectedRevision?: number;
+      }>
+    >('window.applied');
 
   /** Copy the hero's style from its row's menu, then select the two sections named Content with image together. */
   async function copyThenPick() {
@@ -155,7 +185,10 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
     await dialog.waitFor();
     // The route names the layers as the menu did; each one's changes sit under its name, told apart by position.
     expect(await dialog.locator('.paste-route').innerText()).toMatch(/Split hero[\s\S]*2 sections/);
-    expect(await dialog.locator('.paste-dest-name').allInnerTexts()).toEqual(['Content with image (1 of 2)', 'Content with image (2 of 2)']);
+    expect(await dialog.locator('.paste-dest-name').allInnerTexts()).toEqual([
+      'Content with image (1 of 2)',
+      'Content with image (2 of 2)'
+    ]);
     const dests = dialog.locator('.paste-dest');
     // The first has 96px of its own on desktops, which Match the copy clears; its copy has nothing there to clear.
     expect(await dests.nth(0).innerText()).toMatch(/Desktop\s*96px\s*becomes\s*cleared/);
@@ -171,8 +204,16 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
     const boxes = (i: number) => dialog.locator('.paste-dest').nth(i).locator('input[type="checkbox"]');
     expect(await boxes(0).count()).toBeGreaterThan(0);
     // Leaving the vertical padding out on the first leaves the second's checked.
-    const first = dialog.locator('.paste-dest').nth(0).locator('.paste-row', { hasText: 'Vertical padding' }).locator('input[type="checkbox"]');
-    const second = dialog.locator('.paste-dest').nth(1).locator('.paste-row', { hasText: 'Vertical padding' }).locator('input[type="checkbox"]');
+    const first = dialog
+      .locator('.paste-dest')
+      .nth(0)
+      .locator('.paste-row', { hasText: 'Vertical padding' })
+      .locator('input[type="checkbox"]');
+    const second = dialog
+      .locator('.paste-dest')
+      .nth(1)
+      .locator('.paste-row', { hasText: 'Vertical padding' })
+      .locator('input[type="checkbox"]');
     await first.uncheck();
     expect(await first.isChecked()).toBe(false);
     expect(await second.isChecked()).toBe(true);
@@ -184,7 +225,9 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
     expect(padding.map((o) => [o.nodeId, o.scope, o.value])).toEqual([[copy, 'base', '72px']]);
     expect(edit.expectedRevision).toBe(1);
     // The notice names the one it changed as the review did, telling the two apart.
-    await expect.poll(() => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)')).toContain('Pasted the style of Split hero onto Content with image (2 of 2).');
+    await expect
+      .poll(() => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)'))
+      .toContain('Pasted the style of Split hero onto Content with image (2 of 2).');
   });
 
   it('ends the review when one of the layers moves out of their list while it is open', async () => {
@@ -193,7 +236,9 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
     await item(/^Paste style…/).click();
     const dialog = page.getByRole('dialog', { name: 'Paste style' });
     await dialog.getByRole('button', { name: /^Paste \d+ styles?$/ }).waitFor();
-    await page.evaluate(`window.change([{ type: 'node.move', owner: { kind: 'page', id: '${state.site.homePageId}' }, nodeId: '${copy}', parentId: '${holder}', slot: 'content', index: 0 }])`);
+    await page.evaluate(
+      `window.change([{ type: 'node.move', owner: { kind: 'page', id: '${state.site.homePageId}' }, nodeId: '${copy}', parentId: '${holder}', slot: 'content', index: 0 }])`
+    );
     await dialog.locator('.paste-gone', { hasText: 'The layers selected have changed place since this opened.' }).waitFor();
     expect(await dialog.getByRole('button', { name: /^Paste/ }).count()).toBe(0);
     expect(await applied()).toEqual([]);
@@ -223,7 +268,9 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
     await dialog.waitFor();
     await dialog.getByRole('button', { name: /^Paste \d+ styles?$/ }).click();
     await expect.poll(async () => (await applied()).length).toBe(1);
-    const padding = (await applied())[0].operations.filter((o) => o.property === 'paddingBlock').map((o) => [o.nodeId, o.scope, o.value ?? null]);
+    const padding = (await applied())[0].operations
+      .filter((o) => o.property === 'paddingBlock')
+      .map((o) => [o.nodeId, o.scope, o.value ?? null]);
     expect(padding).toEqual(
       expect.arrayContaining([
         [media, 'base', '72px'],

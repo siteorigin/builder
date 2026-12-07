@@ -4,7 +4,20 @@
  * only the dropped steps could bring back.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
@@ -36,7 +49,10 @@ async function reopen(dir: string) {
 
 const ASSETS = 'static/assets';
 const has = (dir: string, f: string) => existsSync(join(dir, ASSETS, f));
-const blobBytes = (dir: string) => readdirSync(join(dir, '.siteorigin/history/blobs')).filter((f) => f.endsWith('.json')).reduce((n, f) => n + statSync(join(dir, '.siteorigin/history/blobs', f)).size, 0);
+const blobBytes = (dir: string) =>
+  readdirSync(join(dir, '.siteorigin/history/blobs'))
+    .filter((f) => f.endsWith('.json'))
+    .reduce((n, f) => n + statSync(join(dir, '.siteorigin/history/blobs', f)).size, 0);
 
 /** An image as the importer leaves it: an original and two responsive copies, `bytes` each. */
 function image(dir: string, slug: string, hash: string, bytes = 1000): { asset: AssetRecord; files: string[] } {
@@ -64,13 +80,24 @@ function image(dir: string, slug: string, hash: string, bytes = 1000): { asset: 
  * A document, video or recording as the importer leaves it: one file named by the first eight characters of the
  * SHA-256 of its bytes. `named` gives it another name instead, as an author's own file has (`rates-20240131.pdf`).
  */
-function whole(dir: string, slug: string, ext: string, kind: 'document' | 'video' | 'audio', mime: string, bytes = 1000, named?: string): { asset: AssetRecord; file: string } {
+function whole(
+  dir: string,
+  slug: string,
+  ext: string,
+  kind: 'document' | 'video' | 'audio',
+  mime: string,
+  bytes = 1000,
+  named?: string
+): { asset: AssetRecord; file: string } {
   mkdirSync(join(dir, ASSETS), { recursive: true });
   const content = Buffer.alloc(bytes, slug);
   const hash = createHash('sha256').update(content).digest('hex');
   const file = named ?? `${slug}-${hash.slice(0, 8)}.${ext}`;
   writeFileSync(join(dir, ASSETS, file), content);
-  return { asset: { id: `a_${slug}`, name: slug, file: `${ASSETS}/${file}`, mime, bytes, hash, kind, createdAt: new Date().toISOString() }, file };
+  return {
+    asset: { id: `a_${slug}`, name: slug, file: `${ASSETS}/${file}`, mime, bytes, hash, kind, createdAt: new Date().toISOString() },
+    file
+  };
 }
 
 async function ok(p: Promise<{ ok: boolean; error?: { message: string } }>) {
@@ -79,9 +106,12 @@ async function ok(p: Promise<{ ok: boolean; error?: { message: string } }>) {
   expect(r.ok).toBe(true);
 }
 
-const site = (s: ProjectSession, patch: { name?: string; description?: string }, label: string) => ok(s.apply({ operations: [{ type: 'site.update', ...patch }] }, { label }));
-const add = (s: ProjectSession, assets: AssetRecord[], label: string) => ok(s.apply({ operations: assets.map((asset) => ({ type: 'asset.add' as const, asset })) }, { label }));
-const remove = (s: ProjectSession, assets: AssetRecord[], label: string) => ok(s.apply({ operations: assets.map((a) => ({ type: 'asset.remove' as const, assetId: a.id })) }, { label }));
+const site = (s: ProjectSession, patch: { name?: string; description?: string }, label: string) =>
+  ok(s.apply({ operations: [{ type: 'site.update', ...patch }] }, { label }));
+const add = (s: ProjectSession, assets: AssetRecord[], label: string) =>
+  ok(s.apply({ operations: assets.map((asset) => ({ type: 'asset.add' as const, asset })) }, { label }));
+const remove = (s: ProjectSession, assets: AssetRecord[], label: string) =>
+  ok(s.apply({ operations: assets.map((a) => ({ type: 'asset.remove' as const, assetId: a.id })) }, { label }));
 const labels = (s: ProjectSession) => s.historyInfo().entries.map((e) => e.label);
 const write = (dir: string, rel: string, content: string | Buffer) => {
   mkdirSync(join(dir, rel, '..'), { recursive: true });
@@ -104,7 +134,14 @@ describe('project storage', () => {
     expect(info.kept).toEqual({ files: 3, bytes: 3000 });
     // Each stored version counts once, however many steps share it.
     expect(info.history).toEqual({ steps: 2, bytes: blobBytes(dir) });
-    expect(info.reclaim).toMatchObject({ files: { files: 3, bytes: 3000 }, historyBytes: blobBytes(dir), undo: ['Import image', 'Remove image'], redo: [], keptUndo: 0, keptRedo: 0 });
+    expect(info.reclaim).toMatchObject({
+      files: { files: 3, bytes: 3000 },
+      historyBytes: blobBytes(dir),
+      undo: ['Import image', 'Remove image'],
+      redo: [],
+      keptUndo: 0,
+      keptRedo: 0
+    });
     expect(info.blocked).toBeUndefined();
 
     // The same after closing and reopening: history still holds them.
@@ -391,15 +428,36 @@ describe('project storage', () => {
     for (const f of unnamed.files) expect(has(dir, f)).toBe(false);
     for (const f of fresh.files) expect(has(dir, f)).toBe(true);
   });
-  it('keeps a cropped image\'s original, but not the copies of it the crop retired, in Assets, its frees and saved versions (issue 2280)', async () => {
+  it("keeps a cropped image's original, but not the copies of it the crop retired, in Assets, its frees and saved versions (issue 2280)", async () => {
     const { dir, s } = await make();
     const before = image(dir, 'photo', '1a2b3c4d');
     await add(s, [{ ...before.asset, width: 400, height: 200 }], 'Import image');
     write(dir, `${ASSETS}/photo-5e6f7a8b.png`, Buffer.alloc(500, 2));
-    await ok(s.apply({ operations: [{ type: 'asset.edit', assetId: before.asset.id, edit: { rotate: 90 }, file: `${ASSETS}/photo-5e6f7a8b.png`, mime: 'image/png', bytes: 500, hash: `5e6f7a8b${'0'.repeat(56)}`, width: 200, height: 400 }] }, { label: 'Turn photo' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            {
+              type: 'asset.edit',
+              assetId: before.asset.id,
+              edit: { rotate: 90 },
+              file: `${ASSETS}/photo-5e6f7a8b.png`,
+              mime: 'image/png',
+              bytes: 500,
+              hash: `5e6f7a8b${'0'.repeat(56)}`,
+              width: 200,
+              height: 400
+            }
+          ]
+        },
+        { label: 'Turn photo' }
+      )
+    );
     expect(s.state.assets.assets[before.asset.id].edit?.source.file).toBe(`${ASSETS}/${before.files[0]}`);
     // Every later version of the asset document still names the original as the picture's source.
-    await ok(s.apply({ operations: [{ type: 'asset.update', assetId: before.asset.id, name: 'Turned photo' }] }, { label: 'Rename photo' }));
+    await ok(
+      s.apply({ operations: [{ type: 'asset.update', assetId: before.asset.id, name: 'Turned photo' }] }, { label: 'Rename photo' })
+    );
     await site(s, { name: 'Later' }, 'Later edit');
 
     // The original stays the library's, for Restore original; its old copies only Undo can bring back.
@@ -435,7 +493,7 @@ describe('project storage', () => {
     expect(s.state.assets.assets[before.asset.id].edit?.source.file).toBe(`${ASSETS}/${before.files[0]}`);
   });
 
-  it('counts and frees removed documents, videos and recordings the importer wrote, never an author\'s own dated file (issue 2313)', async () => {
+  it("counts and frees removed documents, videos and recordings the importer wrote, never an author's own dated file (issue 2313)", async () => {
     const { dir, s } = await make();
     const pdf = whole(dir, 'brochure', 'pdf', 'document', 'application/pdf', 4000);
     const mp4 = whole(dir, 'tour', 'mp4', 'video', 'video/mp4', 5000);
@@ -515,20 +573,48 @@ describe('project storage', () => {
 });
 
 describe('the Free up space dialog wording', () => {
-  const plan = (undo: string[], redo: string[], keptUndo: number, keptRedo: number) => ({ key: 'k', files: { files: 1, bytes: 1 }, historyBytes: 0, undo, redo, keptUndo, keptRedo });
+  const plan = (undo: string[], redo: string[], keptUndo: number, keptRedo: number) => ({
+    key: 'k',
+    files: { files: 1, bytes: 1 },
+    historyBytes: 0,
+    undo,
+    redo,
+    keptUndo,
+    keptRedo
+  });
 
   it('names the newest lost undo steps first, counts the rest, and says what stays', () => {
     const t = describeTrim(plan(['Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5', 'Step 6'], [], 2, 0));
-    expect(t.undo).toEqual({ lead: 'Undo steps you’ll lose (6):', steps: ['Step 6', 'Step 5', 'Step 4', 'Step 3'], more: 'and 2 earlier steps', after: 'Your 2 latest steps can still be undone.' });
+    expect(t.undo).toEqual({
+      lead: 'Undo steps you’ll lose (6):',
+      steps: ['Step 6', 'Step 5', 'Step 4', 'Step 3'],
+      more: 'and 2 earlier steps',
+      after: 'Your 2 latest steps can still be undone.'
+    });
     expect(t.redo).toBeNull();
-    expect(describeTrim(plan(['Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5'], [], 1, 0)).undo).toMatchObject({ more: 'and 1 earlier step', after: 'Your latest step can still be undone.' });
+    expect(describeTrim(plan(['Step 1', 'Step 2', 'Step 3', 'Step 4', 'Step 5'], [], 1, 0)).undo).toMatchObject({
+      more: 'and 1 earlier step',
+      after: 'Your latest step can still be undone.'
+    });
   });
 
   it('says when nothing is left to undo, and which redo steps stay, nearest first', () => {
     const t = describeTrim(plan(['Remove 6 unused images'], ['Import image', 'Rename site'], 0, 1));
-    expect(t.undo).toMatchObject({ lead: 'The Undo step you’ll lose:', steps: ['Remove 6 unused images'], more: null, after: 'Nothing will be left to undo.' });
-    expect(t.redo).toMatchObject({ lead: 'Redo steps you’ll lose (2):', steps: ['Import image', 'Rename site'], after: '1 step before them can still be redone.' });
-    expect(describeTrim(plan([], ['Import image'], 0, 2)).redo).toMatchObject({ lead: 'The Redo step you’ll lose:', after: '2 steps before it can still be redone.' });
+    expect(t.undo).toMatchObject({
+      lead: 'The Undo step you’ll lose:',
+      steps: ['Remove 6 unused images'],
+      more: null,
+      after: 'Nothing will be left to undo.'
+    });
+    expect(t.redo).toMatchObject({
+      lead: 'Redo steps you’ll lose (2):',
+      steps: ['Import image', 'Rename site'],
+      after: '1 step before them can still be redone.'
+    });
+    expect(describeTrim(plan([], ['Import image'], 0, 2)).redo).toMatchObject({
+      lead: 'The Redo step you’ll lose:',
+      after: '2 steps before it can still be redone.'
+    });
   });
 
   it('formats sizes the way the panel shows them', () => {

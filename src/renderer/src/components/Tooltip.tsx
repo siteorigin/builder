@@ -1,6 +1,19 @@
 import * as Tip from '@radix-ui/react-tooltip';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
-import { cloneElement, createContext, Fragment, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref, type RefObject, type SyntheticEvent } from 'react';
+import {
+  cloneElement,
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  type SyntheticEvent
+} from 'react';
 import { ariaKeys, controlShortcut, type ControlShortcut, type ShortcutId } from '../lib/shortcut-reference';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { api, useStore } from '../store';
@@ -107,11 +120,14 @@ export function pointerInFrame(at?: number) {
  * only repeat it stays shut. Passed as a Tooltip's `skip`; the control or anything inside it may be the cut-short part.
  */
 export function untruncated(el: HTMLElement): boolean {
-  return ![el, ...el.querySelectorAll<HTMLElement>('*')].some((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1);
+  return ![el, ...el.querySelectorAll<HTMLElement>('*')].some(
+    (n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1
+  );
 }
 
 /** The control's own menu or popover is open: it has one to open (a menu, a list) and says so. A plain disclosure (a folded row) has none. */
-const popupOpen = (el: Element | null | undefined) => !!el && el.getAttribute('aria-expanded') === 'true' && !!el.getAttribute('aria-haspopup') && el.getAttribute('aria-haspopup') !== 'false';
+const popupOpen = (el: Element | null | undefined) =>
+  !!el && el.getAttribute('aria-expanded') === 'true' && !!el.getAttribute('aria-haspopup') && el.getAttribute('aria-haspopup') !== 'false';
 
 /** Whether a closed picker has to cut the option it shows: measured, since a select never reports its overflow. */
 const pickerCut = (el: HTMLSelectElement) => {
@@ -120,11 +136,21 @@ const pickerCut = (el: HTMLSelectElement) => {
   const css = getComputedStyle(el);
   ctx.font = css.font;
   // Its padding, which holds the arrow, takes the rest of the box.
-  return ctx.measureText(el.selectedOptions[0]?.text ?? '').width > el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+  return (
+    ctx.measureText(el.selectedOptions[0]?.text ?? '').width > el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+  );
 };
 
 /** Whether the control, or text inside it, is cut short (an ellipsis) or wraps out of its box. */
-const isClipped = (el: Element) => (el instanceof HTMLSelectElement ? pickerCut(el) : [el, ...el.querySelectorAll('*')].some((e) => e instanceof HTMLElement && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1) && getComputedStyle(e).overflow !== 'visible'));
+const isClipped = (el: Element) =>
+  el instanceof HTMLSelectElement
+    ? pickerCut(el)
+    : [el, ...el.querySelectorAll('*')].some(
+        (e) =>
+          e instanceof HTMLElement &&
+          (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1) &&
+          getComputedStyle(e).overflow !== 'visible'
+      );
 
 /** A pointer button is down somewhere: a press or a drag in progress, which no tooltip opens over. */
 let held = false;
@@ -228,7 +254,18 @@ export function Tooltip({
 }) {
   return (
     <TooltipProvider>
-      <Shown label={label} shortcut={shortcut} hint={hint} state={state} side={side} align={align} offset={offset} skip={skip} silent={silent} clipped={clipped}>
+      <Shown
+        label={label}
+        shortcut={shortcut}
+        hint={hint}
+        state={state}
+        side={side}
+        align={align}
+        offset={offset}
+        skip={skip}
+        silent={silent}
+        clipped={clipped}
+      >
         {children}
       </Shown>
     </TooltipProvider>
@@ -303,7 +340,11 @@ function Shown({
   };
   const me = entry.current;
   const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
-  const keys: ControlShortcut | undefined = shortcut ? controlShortcut(shortcut, api.platform, askAi) : hint ? { keys: [shortcutLabel(hint, api.platform)], join: 'or', aria: ariaKeys(hint, api.platform === 'darwin') } : undefined;
+  const keys: ControlShortcut | undefined = shortcut
+    ? controlShortcut(shortcut, api.platform, askAi)
+    : hint
+      ? { keys: [shortcutLabel(hint, api.platform)], join: 'or', aria: ariaKeys(hint, api.platform === 'darwin') }
+      : undefined;
   // A control with nothing to say right now (a reason that only sometimes applies) shows no bubble.
   const empty = !label && !keys && !state;
 
@@ -516,18 +557,30 @@ function Control({
   'aria-describedby': _radix,
   'data-state': _state,
   ...radix
-}: { control: ReactElement<ControlProps>; closer: RefObject<(() => void) | null>; silent?: boolean; ref?: Ref<HTMLElement>; 'aria-describedby'?: string; 'data-state'?: string } & Record<string, unknown>) {
+}: {
+  control: ReactElement<ControlProps>;
+  closer: RefObject<(() => void) | null>;
+  silent?: boolean;
+  ref?: Ref<HTMLElement>;
+  'aria-describedby'?: string;
+  'data-state'?: string;
+} & Record<string, unknown>) {
   const radixClick = radix.onClick as Handler | undefined;
   closer.current = radixClick ? () => radixClick({ defaultPrevented: false }) : null;
   const own = control.props as Record<string, unknown>;
   // Silent: the control is not Radix's to open, so it never starts a delay, an open or a handoff of its own.
-  const props: Record<string, unknown> = silent ? Object.fromEntries(Object.entries(radix).filter(([name]) => !/^on[A-Z]/.test(name))) : { ...radix };
+  const props: Record<string, unknown> = silent
+    ? Object.fromEntries(Object.entries(radix).filter(([name]) => !/^on[A-Z]/.test(name)))
+    : { ...radix };
   for (const [name, value] of Object.entries(own)) {
     const theirs = silent ? undefined : radix[name];
     // A prop the control leaves unset (an unavailable button's press handlers) leaves Radix's in place.
     if (value === undefined && theirs !== undefined) continue;
     // The control's own handler first, then Radix's, as Radix's Slot composes them; anything else is the control's.
-    props[name] = /^on[A-Z]/.test(name) && typeof value === 'function' && typeof theirs === 'function' ? (...args: unknown[]) => ((value as Handler)(...args), (theirs as Handler)(...args)) : value;
+    props[name] =
+      /^on[A-Z]/.test(name) && typeof value === 'function' && typeof theirs === 'function'
+        ? (...args: unknown[]) => ((value as Handler)(...args), (theirs as Handler)(...args))
+        : value;
   }
   props['aria-describedby'] = own['aria-describedby'];
   props.ref = composeRefs(ref, own.ref as Ref<HTMLElement> | undefined);

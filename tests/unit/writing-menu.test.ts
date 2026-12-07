@@ -2,9 +2,32 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EditFlags } from 'electron';
 import { writingMenuTemplate, type WritingActions, type WritingTarget } from '../../src/main/writing-menu';
 
-const flags = (over: Partial<EditFlags> = {}): EditFlags => ({ canUndo: false, canRedo: false, canCut: true, canCopy: true, canPaste: true, canDelete: true, canSelectAll: true, canEditRichly: false, ...over });
-const target = (over: Partial<WritingTarget> = {}): WritingTarget => ({ isEditable: true, misspelledWord: '', dictionarySuggestions: [], editFlags: flags(), ...over });
-const actions = () => ({ replaceMisspelling: vi.fn<(s: string) => void>(), cut: vi.fn<() => void>(), copy: vi.fn<() => void>(), paste: vi.fn<() => void>(), selectAll: vi.fn<() => void>() }) satisfies WritingActions;
+const flags = (over: Partial<EditFlags> = {}): EditFlags => ({
+  canUndo: false,
+  canRedo: false,
+  canCut: true,
+  canCopy: true,
+  canPaste: true,
+  canDelete: true,
+  canSelectAll: true,
+  canEditRichly: false,
+  ...over
+});
+const target = (over: Partial<WritingTarget> = {}): WritingTarget => ({
+  isEditable: true,
+  misspelledWord: '',
+  dictionarySuggestions: [],
+  editFlags: flags(),
+  ...over
+});
+const actions = () =>
+  ({
+    replaceMisspelling: vi.fn<(s: string) => void>(),
+    cut: vi.fn<() => void>(),
+    copy: vi.fn<() => void>(),
+    paste: vi.fn<() => void>(),
+    selectAll: vi.fn<() => void>()
+  }) satisfies WritingActions;
 const labels = (t: ReturnType<typeof writingMenuTemplate>) => t?.map((i) => (i.type === 'separator' ? '—' : i.label));
 const item = (t: ReturnType<typeof writingMenuTemplate>, label: string) => {
   const found = t?.find((i) => i.label === label);
@@ -54,6 +77,8 @@ describe('writing menu', () => {
   });
 
   it('shows nothing for text that does not take typing', () => {
-    expect(writingMenuTemplate(target({ isEditable: false, misspelledWord: 'recieve', dictionarySuggestions: ['receive'] }), actions())).toBeNull();
+    expect(
+      writingMenuTemplate(target({ isEditable: false, misspelledWord: 'recieve', dictionarySuggestions: ['receive'] }), actions())
+    ).toBeNull();
   });
 });

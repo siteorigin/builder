@@ -2,35 +2,148 @@
   /* ---------- A list shown from a collection, in the Inspector (CollectionListControls.tsx) ----------
      The Inspector's field rhythm. Filters are sentences in one box: the field on a line of its own, then its test, value
      and remove button, with "and" between filters. The entry fields each item shows are label-left, select-right rows. */
-  .cq-source { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .cq-source {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
   /* Visitor browsing of a list, and what the collection lets visitors use while it is on. */
-  .cq-browse { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--border); }
-  .cq { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .cq-connected > .cq { padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
+  .cq-browse {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .cq {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .cq-connected > .cq {
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
 
-  .cq-filters { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .cq-clause { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .cq-clause + .cq-clause { padding-top: 2px; }
-  .cq-and { font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-3); }
-  .cq-clause-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 26px; gap: 6px; align-items: center; }
-  .cq-caption { font-size: 11px; font-weight: 500; color: var(--text-3); margin-bottom: -3px; }
-  .cq-options { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 0; }
-  .cq-add { align-self: flex-start; margin-left: -9px; }
-  .cq-limit { max-width: 96px; }
-  .cq-check { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-block: max(0px, calc((24px - 1lh) / 2)); font-size: 12px; color: var(--text); }
-  .cq-found { margin: 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.5; color: var(--text-2); }
-  .cq-found strong { font-weight: 600; color: var(--text); }
+  .cq-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .cq-clause {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .cq-clause + .cq-clause {
+    padding-top: 2px;
+  }
+  .cq-and {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-3);
+  }
+  .cq-clause-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 26px;
+    gap: 6px;
+    align-items: center;
+  }
+  .cq-caption {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-3);
+    margin-bottom: -3px;
+  }
+  .cq-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 2px 0;
+  }
+  .cq-add {
+    align-self: flex-start;
+    margin-left: -9px;
+  }
+  .cq-limit {
+    max-width: 96px;
+  }
+  .cq-check {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    padding-block: max(0px, calc((24px - 1lh) / 2));
+    font-size: 12px;
+    color: var(--text);
+  }
+  .cq-found {
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .cq-found strong {
+    font-weight: 600;
+    color: var(--text);
+  }
   /* The empty state's sentence and its ways on, one paragraph each, inside the same rule. */
-  .cq-found > p { margin: 0; }
-  .cq-found > p + p { margin-top: 4px; }
-  .cq-found-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .cq-found > p {
+    margin: 0;
+  }
+  .cq-found > p + p {
+    margin-top: 4px;
+  }
+  .cq-found-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
   /* An entry's title, opening it in Content (#3018): read as the sentence's words, underlined to say it is a link. */
-  .cq-found .link-btn { font-size: inherit; line-height: inherit; vertical-align: baseline; }
+  .cq-found .link-btn {
+    font-size: inherit;
+    line-height: inherit;
+    vertical-align: baseline;
+  }
   /* The collection the list shows, in Content: under what it finds. */
-  .cq-jumps { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .cq-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
 
-  .cq-map { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .cq-map > .field-label { margin-bottom: 2px; }
-  .cq-map-row { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 8px; align-items: center; }
-  .cq-map-row label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-2); }
+  .cq-map {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .cq-map > .field-label {
+    margin-bottom: 2px;
+  }
+  .cq-map-row {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: 8px;
+    align-items: center;
+  }
+  .cq-map-row label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-2);
+  }
 }

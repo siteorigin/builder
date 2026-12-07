@@ -19,7 +19,14 @@ function MdLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     // Not draggable: a link dropped on a browser would open there without the confirmation.
     <Tooltip label={children === href ? undefined : href}>
-      <a className="md-link" href={href} draggable={false} onDragStart={(e) => e.preventDefault()} onClick={open} onAuxClick={(e) => e.button === 1 && open(e)}>
+      <a
+        className="md-link"
+        href={href}
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
+        onClick={open}
+        onAuxClick={(e) => e.button === 1 && open(e)}
+      >
         {children}
       </a>
     </Tooltip>
@@ -35,7 +42,12 @@ function Spans({ spans }: { spans: TextSpan[] }) {
         if (s.kind === 'br') return <br key={i} />;
         // A short name (a file, a class, a value) never breaks inside itself: it moves to the next line whole, with the
         // punctuation that touches it. Only a token too long for the column wraps.
-        if (s.kind === 'code') return <code key={i} className={s.text.length <= 28 ? 'whole' : undefined}>{s.text}</code>;
+        if (s.kind === 'code')
+          return (
+            <code key={i} className={s.text.length <= 28 ? 'whole' : undefined}>
+              {s.text}
+            </code>
+          );
         if (s.kind === 'link')
           return (
             <MdLink key={i} href={s.href}>

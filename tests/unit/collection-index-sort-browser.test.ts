@@ -61,15 +61,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'index-sort', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'index-sort',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the Sort control did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -79,7 +98,12 @@ const work = applyOperations(createStarterState('business', 'Harbour Lane Studio
     collectionId: 'work',
     kind: 'structured',
     route: '/work/',
-    fields: { displayOrder: { type: 'number', label: 'Display order' }, starts: { type: 'date', label: 'Starts' }, client: { type: 'string', label: 'Client' }, featured: { type: 'boolean', label: 'Featured' } }
+    fields: {
+      displayOrder: { type: 'number', label: 'Display order' },
+      starts: { type: 'date', label: 'Starts' },
+      client: { type: 'string', label: 'Client' },
+      featured: { type: 'boolean', label: 'Featured' }
+    }
   } as EditOperation
 ]).state;
 const calls = (page: Page) => page.evaluate<EditOperation[][]>('window.calls');
@@ -105,7 +129,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)};</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)};</script><script src="/app.js"></script>`
+      });
     });
     try {
       await page.goto(`${SITE}/`);
@@ -121,7 +148,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
 
   it('offers the collection order, the title, the publication date and its text, number and date fields', () =>
     withControl(work, async (page) => {
-      expect(await field(page).locator('option').allTextContents()).toEqual(['Collection order', 'Title', 'Publication date', 'Display order', 'Starts', 'Client']);
+      expect(await field(page).locator('option').allTextContents()).toEqual([
+        'Collection order',
+        'Title',
+        'Publication date',
+        'Display order',
+        'Starts',
+        'Client'
+      ]);
       expect(await field(page).inputValue()).toBe('');
       expect(await direction(page).count()).toBe(0);
     }));
@@ -139,7 +173,11 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
       await direction(page).selectOption('desc');
       await expect.poll(() => field(page).isDisabled()).toBe(true);
       expect(await direction(page).getAttribute('aria-disabled')).toBe('true');
-      expect(await direction(page).evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
+      expect(
+        await direction(page).evaluate(
+          (el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement
+        )
+      ).toBe(true);
       await page.evaluate('window.releaseApply()');
       await expect.poll(() => field(page).isDisabled()).toBe(false);
       expect(await direction(page).getAttribute('aria-disabled')).toBe(null);
@@ -177,7 +215,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
       await field(page).selectOption('');
       await expect.poll(() => calls(page)).toEqual([update(null)]);
       await expect.poll(() => field(page).inputValue()).toBe('');
-      expect(await field(page).locator('option').allTextContents()).toEqual(['Collection order', 'Title', 'Publication date', 'Display order', 'Starts', 'Client']);
+      expect(await field(page).locator('option').allTextContents()).toEqual([
+        'Collection order',
+        'Title',
+        'Publication date',
+        'Display order',
+        'Starts',
+        'Client'
+      ]);
     });
   });
 });

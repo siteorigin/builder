@@ -9,7 +9,11 @@ import type { ChoiceOption } from '@shared/types';
  * A rename says the labels it was typed over (`from`): the one the project had, and one still on its way from the same
  * field. If the choice has had another since (the AI renamed it), the rename is stale.
  */
-export type ChoiceAction = { kind: 'add'; label: string } | { kind: 'rename'; id: string; label: string; from?: readonly string[] } | { kind: 'move'; id: string; by: -1 | 1 } | { kind: 'remove'; id: string };
+export type ChoiceAction =
+  | { kind: 'add'; label: string }
+  | { kind: 'rename'; id: string; label: string; from?: readonly string[] }
+  | { kind: 'move'; id: string; by: -1 | 1 }
+  | { kind: 'remove'; id: string };
 
 /** A choice as the inspector sends it: a saved one whole, by id, or a new one by its label alone. */
 export type ChoiceRow = ChoiceOption | { label: string };
@@ -34,7 +38,9 @@ export function applyChoiceAction(saved: readonly ChoiceOption[], action: Choice
     }
     case 'rename': {
       const label = choiceText(action.label);
-      return at < 0 || !label || label === saved[at].label || staleRename(saved, action) ? null : saved.map((c, i) => (i === at ? { ...c, label } : c));
+      return at < 0 || !label || label === saved[at].label || staleRename(saved, action)
+        ? null
+        : saved.map((c, i) => (i === at ? { ...c, label } : c));
     }
     case 'move': {
       const to = at + action.by;

@@ -50,7 +50,10 @@ describe('the brief.update operation', () => {
     expect(validateOperation({ type: 'brief.update', notes: 'x'.repeat(TEXT_LIMITS.projectNotes) }).ok).toBe(true);
     expect(validateOperation({ type: 'brief.update', description: 'x'.repeat(TEXT_LIMITS.projectDescription) }).ok).toBe(true);
     const long = validateOperation({ type: 'brief.update', description: 'x'.repeat(TEXT_LIMITS.projectDescription + 1) });
-    expect(long).toEqual({ ok: false, message: `description: ${TEXT_LIMITS.projectDescription + 1} characters is longer than the ${TEXT_LIMITS.projectDescription} allowed.` });
+    expect(long).toEqual({
+      ok: false,
+      message: `description: ${TEXT_LIMITS.projectDescription + 1} characters is longer than the ${TEXT_LIMITS.projectDescription} allowed.`
+    });
     expect(validateOperation({ type: 'brief.update', notes: 'x'.repeat(TEXT_LIMITS.projectNotes + 1) }).ok).toBe(false);
     expect(validateOperation({ type: 'brief.update', notes: 42 }).ok).toBe(false);
   });
@@ -101,7 +104,6 @@ describe('the brief on disk', () => {
     writeFileSync(join(dir, BRIEF_FILE), '[]');
     await expect(readState(dir)).rejects.toThrow(/siteorigin\/brief\.json is not a project brief/);
   });
-
 });
 
 describe('the brief in a project session', () => {
@@ -115,10 +117,17 @@ describe('the brief in a project session', () => {
   it('saves each edit, survives reopening, and undoes and redoes back to no brief at all', async () => {
     const { dir, s } = await session();
     expect(onDisk(dir)).toBeNull();
-    expect((await s.apply({ operations: [{ type: 'brief.update', description: DESCRIPTION }] }, { label: 'Edit project description' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'brief.update', description: DESCRIPTION }] }, { label: 'Edit project description' })).ok
+    ).toBe(true);
     expect((await s.apply({ operations: [{ type: 'brief.update', notes: NOTES }] }, { label: 'Edit project notes' })).ok).toBe(true);
     expect(onDisk(dir)).toEqual({ schemaVersion: SCHEMA_VERSION, description: DESCRIPTION, notes: NOTES });
-    expect(s.historyInfo().entries.slice(-2).map((e) => e.label)).toEqual(['Edit project description', 'Edit project notes']);
+    expect(
+      s
+        .historyInfo()
+        .entries.slice(-2)
+        .map((e) => e.label)
+    ).toEqual(['Edit project description', 'Edit project notes']);
     await s.close();
 
     const again = await ProjectSession.open(dir, 'test');
@@ -142,7 +151,10 @@ describe('the brief in a project session', () => {
     writeFileSync(join(dir, BRIEF_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, notes: NOTES }, null, 2));
     const again = await ProjectSession.open(dir, 'test');
     expect((await again.saveVersion('With hand-written notes')).ok).toBe(true);
-    const r = await again.apply({ operations: [{ type: 'brief.update', description: DESCRIPTION }] }, { label: 'Edit project description' });
+    const r = await again.apply(
+      { operations: [{ type: 'brief.update', description: DESCRIPTION }] },
+      { label: 'Edit project description' }
+    );
     expect(r.error).toBeUndefined();
     expect(onDisk(dir)).toEqual({ schemaVersion: SCHEMA_VERSION, description: DESCRIPTION, notes: NOTES });
     await again.close();
@@ -150,16 +162,25 @@ describe('the brief in a project session', () => {
 
   it('is written by a run only as the brief tool composed it, with its grant (#1407)', async () => {
     const { dir, s } = await session();
-    expect((await s.apply({ operations: [{ type: 'brief.update', description: DESCRIPTION, notes: NOTES }] }, { label: 'Edit brief' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'brief.update', description: DESCRIPTION, notes: NOTES }] }, { label: 'Edit brief' })).ok
+    ).toBe(true);
     const next = `${NOTES}\n\nWe also fire raku on Sundays.`;
     const grant = { field: 'notes' as const, text: next, base: NOTES };
-    const ai = (ops: EditOperation[], briefWrite?: typeof grant) => s.apply({ operations: ops }, { label: 'AI', source: 'ai', ...(briefWrite ? { briefWrite } : {}) });
+    const ai = (ops: EditOperation[], briefWrite?: typeof grant) =>
+      s.apply({ operations: ops }, { label: 'AI', source: 'ai', ...(briefWrite ? { briefWrite } : {}) });
     // Another field, other text, a second operation beside it, or no grant at all: each refused, with nothing saved.
     for (const [ops, g] of [
       [[{ type: 'brief.update', notes: next }], undefined],
       [[{ type: 'brief.update', notes: `${next} And more.` }], grant],
       [[{ type: 'brief.update', description: 'Rewritten', notes: next }], grant],
-      [[{ type: 'brief.update', notes: next }, { type: 'site.update', name: 'Elsewhere' }], grant],
+      [
+        [
+          { type: 'brief.update', notes: next },
+          { type: 'site.update', name: 'Elsewhere' }
+        ],
+        grant
+      ],
       [[{ type: 'brief.update', notes: next }], { ...grant, field: 'description' as const }]
     ] as Array<[EditOperation[], typeof grant | undefined]>) {
       const r = await ai(ops, g);
@@ -178,7 +199,7 @@ describe('the brief in a project session', () => {
     await s.close();
   });
 
-  it('is never written by the AI without the brief tool\'s grant, however a run asks', async () => {
+  it("is never written by the AI without the brief tool's grant, however a run asks", async () => {
     const { dir, s } = await session();
     const r = await s.apply({ operations: [{ type: 'brief.update', notes: 'Written by a model' }] }, { label: 'AI', source: 'ai' });
     expect(r.ok).toBe(false);
@@ -210,10 +231,19 @@ describe('the brief in a project session', () => {
     const { dir, s } = await session();
     mkdirSync(join(dir, 'static', 'downloads'), { recursive: true });
     writeFileSync(join(dir, 'static', 'downloads', 'proposal.pdf'), '%PDF-1.4 draft');
-    expect((await s.apply({ operations: [{ type: 'brief.update', notes: 'Send the client /downloads/proposal.pdf by Friday.' }] }, { label: 'Edit project notes' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'brief.update', notes: 'Send the client /downloads/proposal.pdf by Friday.' }] },
+          { label: 'Edit project notes' }
+        )
+      ).ok
+    ).toBe(true);
     const saved = await s.saveVersion('With notes');
     expect(saved.ok).toBe(true);
-    const store = (s as unknown as { versions: { versions: Array<{ id: string; docs: Record<string, string>; media: Record<string, unknown> }> } }).versions;
+    const store = (
+      s as unknown as { versions: { versions: Array<{ id: string; docs: Record<string, string>; media: Record<string, unknown> }> } }
+    ).versions;
     const v = store.versions.find((x) => x.id === saved.id)!;
     expect(Object.keys(v.docs)).toContain('siteorigin/site.json');
     expect(Object.keys(v.docs)).not.toContain(BRIEF_FILE);
@@ -227,8 +257,12 @@ describe('History rows for the brief', () => {
     const before = JSON.stringify({ schemaVersion: SCHEMA_VERSION, description: DESCRIPTION, notes: '' });
     const after = JSON.stringify({ schemaVersion: SCHEMA_VERSION, description: DESCRIPTION, notes: NOTES });
     const s = fresh();
-    expect(docChanges({ path: BRIEF_FILE, before: JSON.parse(before), after: JSON.parse(after) }, s)).toEqual([{ owner: 'Project brief', property: 'Working notes', change: 'added' }]);
-    expect(docChanges({ path: BRIEF_FILE, before: null, after: JSON.parse(before) }, s)).toEqual([{ owner: 'Project brief', property: 'Description', change: 'added' }]);
+    expect(docChanges({ path: BRIEF_FILE, before: JSON.parse(before), after: JSON.parse(after) }, s)).toEqual([
+      { owner: 'Project brief', property: 'Working notes', change: 'added' }
+    ]);
+    expect(docChanges({ path: BRIEF_FILE, before: null, after: JSON.parse(before) }, s)).toEqual([
+      { owner: 'Project brief', property: 'Description', change: 'added' }
+    ]);
     expect(docChanges({ path: BRIEF_FILE, before: JSON.parse(after), after: null }, s)).toEqual([
       { owner: 'Project brief', property: 'Description', change: 'removed' },
       { owner: 'Project brief', property: 'Working notes', change: 'removed' }
@@ -259,7 +293,32 @@ describe('copies of the project', () => {
   });
 
   it('know the brief, and copies an editor left beside it, by its path whatever its case, and nothing else by it', () => {
-    for (const name of ['brief.json', 'brief.json~', '.brief.json.swp', '#brief.json#', 'brief.json.bak', 'Brief.JSON~', '.Brief.json.SWP', '.#brief.json', 'brief (1).json', 'brief(2).json', 'Copy of brief.json', 'brief - Copy.json', 'brief - Copy (2).json', 'brief copy.json', 'brief copy 2.json', 'brief (1).json~', 'brief (conflicted copy).json', '.brief (1).json.swp', 'brief.sync-conflict-20260101.json', 'Copy of Copy of brief.json', 'Copy (2) of brief.json', 'brief.json (backup)', 'brief-backup.json']) expect(isProjectBrief('/p', join('/p', 'siteorigin', name)), name).toBe(true);
+    for (const name of [
+      'brief.json',
+      'brief.json~',
+      '.brief.json.swp',
+      '#brief.json#',
+      'brief.json.bak',
+      'Brief.JSON~',
+      '.Brief.json.SWP',
+      '.#brief.json',
+      'brief (1).json',
+      'brief(2).json',
+      'Copy of brief.json',
+      'brief - Copy.json',
+      'brief - Copy (2).json',
+      'brief copy.json',
+      'brief copy 2.json',
+      'brief (1).json~',
+      'brief (conflicted copy).json',
+      '.brief (1).json.swp',
+      'brief.sync-conflict-20260101.json',
+      'Copy of Copy of brief.json',
+      'Copy (2) of brief.json',
+      'brief.json (backup)',
+      'brief-backup.json'
+    ])
+      expect(isProjectBrief('/p', join('/p', 'siteorigin', name)), name).toBe(true);
     expect(isProjectBrief('/p', join('/p', 'SiteOrigin', 'Brief.JSON'))).toBe(true);
     // A file of the author's own that only mentions a brief is not one.
     expect(isProjectBrief('/p', join('/p', 'siteorigin', 'client-brief.json'))).toBe(false);
@@ -306,12 +365,19 @@ describe('copies of the project', () => {
     } finally {
       await removePreviewStage(stage);
     }
-    expect(previewFsPolicy('/p').deny).toEqual(expect.arrayContaining(['**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#']));
+    expect(previewFsPolicy('/p').deny).toEqual(
+      expect.arrayContaining(['**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#'])
+    );
   });
 });
 
 describe('the brief on Welcome', () => {
-  const recent = (dir: string, name: string, description?: string) => ({ dir, name, openedAt: '2026-01-01T00:00:00.000Z', ...(description ? { description } : {}) });
+  const recent = (dir: string, name: string, description?: string) => ({
+    dir,
+    name,
+    openedAt: '2026-01-01T00:00:00.000Z',
+    ...(description ? { description } : {})
+  });
 
   it('reads each listed project’s description from its folder, never keeping it in the settings', async () => {
     const settings = await import('../../src/main/settings');
@@ -340,7 +406,10 @@ describe('the brief on Welcome', () => {
     expect(JSON.stringify([...byDir.values()])).not.toContain('first-time potters');
     expect(readFileSync(join(env.userData, 'settings.json'), 'utf8')).not.toContain('pottery studio');
     // A change to the brief shows the next time the list is asked for.
-    writeFileSync(join(described, BRIEF_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, description: 'Now a ceramics school.', notes: '' }));
+    writeFileSync(
+      join(described, BRIEF_FILE),
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, description: 'Now a ceramics school.', notes: '' })
+    );
     expect((await settings.recents()).find((r) => r.dir === described)?.description).toBe('Now a ceramics school.');
   });
 
@@ -354,7 +423,11 @@ describe('the brief on Welcome', () => {
 
   it('finds a project by its description, all of it, as well as by its name and folder', () => {
     const long = `${'A studio site. '.repeat(20)}Saturday wheel classes`;
-    const all = [recent('/Users/ana/Websites/client-a', 'Client A', long), recent('/Users/ana/Websites/client-b', 'Client B'), recent('/Users/ana/Websites/wheel', 'Wheel')];
+    const all = [
+      recent('/Users/ana/Websites/client-a', 'Client A', long),
+      recent('/Users/ana/Websites/client-b', 'Client B'),
+      recent('/Users/ana/Websites/wheel', 'Wheel')
+    ];
     expect(matchesFilter(all[0], 'saturday wheel')).toBe(true);
     expect(recentGroups(all, 'saturday wheel').recent.map((r) => r.name)).toEqual(['Client A']);
     expect(recentGroups(all, 'wheel').recent.map((r) => r.name)).toEqual(['Client A', 'Wheel']);

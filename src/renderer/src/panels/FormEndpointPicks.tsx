@@ -99,7 +99,13 @@ function Picks({ opening, value, onPick }: { opening: string; value: unknown; on
             <span key={route}>
               {i > 0 && ', '}
               <Tooltip state="Send this form to this endpoint">
-                <button type="button" className="link-btn" aria-pressed={route === current} disabled={refreshing} onClick={() => (onPick(route), close())}>
+                <button
+                  type="button"
+                  className="link-btn"
+                  aria-pressed={route === current}
+                  disabled={refreshing}
+                  onClick={() => (onPick(route), close())}
+                >
                   {route}
                 </button>
               </Tooltip>

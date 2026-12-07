@@ -31,7 +31,12 @@ export function sameNameLabels(images: AssetRecord[], usage: Record<string, numb
       return [formatBytes(a.bytes), addedOn(a), used ? `used in ${plural(used, 'place', 'places')}` : 'not used'];
     });
     const telling = facts[0].map((_, i) => i).filter((i) => new Set(facts.map((f) => f[i])).size > 1);
-    const labels = facts.map((f) => telling.map((i) => f[i]).filter(Boolean).join(' · '));
+    const labels = facts.map((f) =>
+      telling
+        .map((i) => f[i])
+        .filter(Boolean)
+        .join(' · ')
+    );
     const at = (a: AssetRecord) => (typeof a.createdAt === 'string' ? Date.parse(a.createdAt) : NaN);
     const order = [...group].sort((a, b) => (at(a) || 0) - (at(b) || 0) || a.id.localeCompare(b.id));
     group.forEach((a, i) => {

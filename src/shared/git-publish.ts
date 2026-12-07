@@ -23,7 +23,15 @@ export function publishBranchProblem(name: unknown): string | null {
   // Any space (a no-break space too, which a host's list of branches can lose), and any control, format or unpaired
   // surrogate character, which can reach a host as another name than the one checked here.
   if (/[\s~^:?*[\\]/u.test(name) || /\p{C}/u.test(name)) return 'A branch name has no spaces and none of ~ ^ : ? * [ or \\.';
-  if (name === 'HEAD' || name === '@' || name.startsWith('-') || name.endsWith('.') || name.includes('..') || name.includes('@{') || name.split('/').some((c) => !c || c.startsWith('.') || c.endsWith('.lock')))
+  if (
+    name === 'HEAD' ||
+    name === '@' ||
+    name.startsWith('-') ||
+    name.endsWith('.') ||
+    name.includes('..') ||
+    name.includes('@{') ||
+    name.split('/').some((c) => !c || c.startsWith('.') || c.endsWith('.lock'))
+  )
     return 'That is not a name Git takes for a branch.';
   return null;
 }
@@ -35,7 +43,8 @@ export const publishBranchOk = (name: unknown): name is string => publishBranchP
 export const publishBranchRef = (name: string): `refs/heads/${string}` => `refs/heads/${name}`;
 
 /** Whether `ref` is the full name of a branch a publication can be pushed to. */
-export const publishRefOk = (ref: unknown): ref is `refs/heads/${string}` => typeof ref === 'string' && ref.startsWith('refs/heads/') && publishBranchOk(ref.slice('refs/heads/'.length));
+export const publishRefOk = (ref: unknown): ref is `refs/heads/${string}` =>
+  typeof ref === 'string' && ref.startsWith('refs/heads/') && publishBranchOk(ref.slice('refs/heads/'.length));
 
 // ---------------------------------------------------------------------------
 // What the editor is told of publishing to a Git repository (BuilderApi.project.gitRemote*), never a credential
@@ -110,7 +119,8 @@ export function authorEmailProblem(email: unknown): string | null {
   if (typeof email !== 'string' || !email.trim()) return 'Give the email address to push as.';
   if (email.length > MAX_AUTHOR_EMAIL) return `An email address is at most ${MAX_AUTHOR_EMAIL} characters.`;
   // One address: no list separators, quotes or brackets, and a host that neither starts nor ends with a dot.
-  if (IDENTITY_BREAKERS.test(email) || !/^[^\s@,;"()[\]\\]+@(?!\.)[^\s@,;"()[\]\\]+(?<!\.)$/u.test(email.trim())) return 'Give one email address, such as name@example.com.';
+  if (IDENTITY_BREAKERS.test(email) || !/^[^\s@,;"()[\]\\]+@(?!\.)[^\s@,;"()[\]\\]+(?<!\.)$/u.test(email.trim()))
+    return 'Give one email address, such as name@example.com.';
   return null;
 }
 
@@ -125,7 +135,8 @@ export function checkedAuthor(author: unknown): GitPublicationAuthor | null {
  * Who the open project's publications are by: the author saved (null: not asked yet), and what to suggest in their
  * place, from the user's own Git settings (`user.name` and `user.email`), each left out when there is none.
  */
-export type GitPublicationAuthorResult = { ok: true; saved: GitPublicationAuthor | null; suggested: Partial<GitPublicationAuthor> } | GitRemoteFailure;
+export type GitPublicationAuthorResult =
+  { ok: true; saved: GitPublicationAuthor | null; suggested: Partial<GitPublicationAuthor> } | GitRemoteFailure;
 
 /** The author saved, or why it was not. */
 export type GitSetPublicationAuthorResult = { ok: true; author: GitPublicationAuthor } | GitRemoteFailure;
@@ -179,4 +190,5 @@ export type GitRemotePullResult = { ok: true; commit: string } | GitRemoteFailur
  * when the host already held it; `reconciled` when the reply was lost and the host's branch showed it had landed.
  * `warnings`: what the project could not keep of it, such as its version in Saved versions (#2649).
  */
-export type GitRemotePublishResult = { ok: true; commit: string; uploaded: boolean; reconciled: boolean; warnings?: string[] } | GitRemoteFailure;
+export type GitRemotePublishResult =
+  { ok: true; commit: string; uploaded: boolean; reconciled: boolean; warnings?: string[] } | GitRemoteFailure;

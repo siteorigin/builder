@@ -1,5 +1,30 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Braces, Check, ChevronDown, CircleAlert, Copy, CircleDot, Clapperboard, Hash, Image, Info, Link2, List, ListChecks, Pilcrow, Plus, Shapes, SlidersHorizontal, SwatchBook, Table, ToggleRight, Trash2, TriangleAlert, Type, Undo2 } from 'lucide-react';
+import {
+  Braces,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  Copy,
+  CircleDot,
+  Clapperboard,
+  Hash,
+  Image,
+  Info,
+  Link2,
+  List,
+  ListChecks,
+  Pilcrow,
+  Plus,
+  Shapes,
+  SlidersHorizontal,
+  SwatchBook,
+  Table,
+  ToggleRight,
+  Trash2,
+  TriangleAlert,
+  Type,
+  Undo2
+} from 'lucide-react';
 import { checkPropName } from '@engine/schema';
 import { declaredTokens } from '@engine/tokens';
 import { tokenVar } from '@shared/styles';
@@ -114,7 +139,9 @@ interface NameProblem {
 function nameProblem(name: string, taken: Set<string>, label: string): NameProblem | null {
   if (!name) {
     const fromLabel = toCodeName(label);
-    return fromLabel && !taken.has(fromLabel) ? { message: 'Enter a code name.', fix: fromLabel } : { message: 'Enter a code name, such as heroTitle.' };
+    return fromLabel && !taken.has(fromLabel)
+      ? { message: 'Enter a code name.', fix: fromLabel }
+      : { message: 'Enter a code name, such as heroTitle.' };
   }
   try {
     checkPropName(name);
@@ -145,8 +172,18 @@ function nameProblems(rows: SchemaRow[]): Map<string, NameProblem> {
     const edited = (x: SchemaRow) => x.orig === undefined || x.orig !== x.name.trim();
     const fromLabel = toCodeName(String(r.schema.label ?? ''));
     const offer = edited(r) || !others.some(edited);
-    const fix = !offer ? undefined : r.orig && r.orig !== n && !taken.has(r.orig) ? r.orig : fromLabel && fromLabel !== n && !taken.has(fromLabel) ? fromLabel : undefined;
-    out.set(r.key, { message: `Also used by ${others.map((x) => `“${String(x.schema.label || x.name)}”`).join(' and ')}. Choose a different code name.`, duplicate: true, fix });
+    const fix = !offer
+      ? undefined
+      : r.orig && r.orig !== n && !taken.has(r.orig)
+        ? r.orig
+        : fromLabel && fromLabel !== n && !taken.has(fromLabel)
+          ? fromLabel
+          : undefined;
+    out.set(r.key, {
+      message: `Also used by ${others.map((x) => `“${String(x.schema.label || x.name)}”`).join(' and ')}. Choose a different code name.`,
+      duplicate: true,
+      fix
+    });
   }
   return out;
 }
@@ -173,10 +210,12 @@ function listOwnProblems(row: SchemaRow): string[] {
 
 const KEPT_ON_RETYPE = new Set(['type', 'label', 'description', 'group']);
 /** Whether changing this property's type would throw away something the author set. */
-const holdsSettings = (s: Record<string, unknown>) => Object.entries(s).some(([k, v]) => !KEPT_ON_RETYPE.has(k) && v !== undefined && v !== '' && v !== false);
+const holdsSettings = (s: Record<string, unknown>) =>
+  Object.entries(s).some(([k, v]) => !KEPT_ON_RETYPE.has(k) && v !== undefined && v !== '' && v !== false);
 
 const numOrUndef = (s: string) => (s.trim() === '' || !Number.isFinite(Number(s)) ? undefined : Number(s));
-const richDefault = (s: Record<string, unknown>) => (typeof s.default === 'string' ? s.default : richTextToMarkdown(toRichText(s.default as never), {}));
+const richDefault = (s: Record<string, unknown>) =>
+  typeof s.default === 'string' ? s.default : richTextToMarkdown(toRichText(s.default as never), {});
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** One part of a row's summary: a value, with what it is ("Default") when that is not obvious from the value. */
@@ -203,7 +242,9 @@ function settingsSummary(s: Record<string, unknown>, tokens: TokenDef[], fieldCo
     case 'richtext':
       return [defaultPart(richDefault(s)), ...(s.codeForm === 'blocks' ? [{ value: 'As blocks' }] : [])];
     case 'number': {
-      const parts: SummaryPart[] = [s.default === undefined ? { value: 'No default', quiet: true } : { key: 'Default', value: String(s.default) }];
+      const parts: SummaryPart[] = [
+        s.default === undefined ? { value: 'No default', quiet: true } : { key: 'Default', value: String(s.default) }
+      ];
       if (s.min !== undefined && s.max !== undefined) parts.push({ key: 'Range', value: `${s.min}–${s.max}` });
       else if (s.min !== undefined) parts.push({ key: 'From', value: String(s.min) });
       else if (s.max !== undefined) parts.push({ key: 'Up to', value: String(s.max) });
@@ -237,7 +278,10 @@ function settingsSummary(s: Record<string, unknown>, tokens: TokenDef[], fieldCo
       ];
     case 'table': {
       const t = s.default as { columns?: unknown[]; rows?: unknown[] } | undefined;
-      if (t && Array.isArray(t.columns) && t.columns.length) return [{ key: 'Default', value: `${plural(t.columns.length, 'column')}, ${plural(Array.isArray(t.rows) ? t.rows.length : 0, 'row')}` }];
+      if (t && Array.isArray(t.columns) && t.columns.length)
+        return [
+          { key: 'Default', value: `${plural(t.columns.length, 'column')}, ${plural(Array.isArray(t.rows) ? t.rows.length : 0, 'row')}` }
+        ];
       return [{ value: 'Set on each placement', quiet: true }];
     }
     default:
@@ -249,7 +293,10 @@ function Summary({ parts }: { parts: SummaryPart[] }) {
   return (
     <span className="schema-summary">
       {parts.map((p, i) => (
-        <span key={i} className={`schema-sum-part${p.long || parts.length === 1 ? ' long' : ''}${p.error ? ' error' : p.quiet ? ' quiet' : ''}`}>
+        <span
+          key={i}
+          className={`schema-sum-part${p.long || parts.length === 1 ? ' long' : ''}${p.error ? ' error' : p.quiet ? ' quiet' : ''}`}
+        >
           {i > 0 && <span className="schema-sum-sep">·</span>}
           {p.key && <span className="schema-sum-key">{p.key}</span>}
           <span className="schema-sum-value">{p.value}</span>
@@ -300,7 +347,8 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
   };
   /** Text a setting cannot take stays in the field with its reason, so it can be corrected rather than retyped. */
   const refuse = (key: string, text: string, message: string) => onChange({ ...row, drafts: { ...drafts, [key]: { text, message } } });
-  const accept = (key: string, patch: Record<string, unknown>) => onChange({ ...row, schema: withSchema(patch), drafts: withoutDraft(key) });
+  const accept = (key: string, patch: Record<string, unknown>) =>
+    onChange({ ...row, schema: withSchema(patch), drafts: withoutDraft(key) });
   const shown = (key: string, value: string) => drafts[key]?.text ?? value;
   const commitNumber = (key: string, label: string) => (v: string) => {
     if (v.trim() !== '' && !Number.isFinite(Number(v))) return refuse(key, v, `${label} must be a number.`);
@@ -313,13 +361,16 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
   };
   const commitCount = (key: string, label: string) => (v: string) => {
     const n = Number(v.trim());
-    if (v.trim() !== '' && (!Number.isInteger(n) || n < 0 || n > 1000)) return refuse(key, v, `${label} must be a whole number from 0 to 1000.`);
+    if (v.trim() !== '' && (!Number.isInteger(n) || n < 0 || n > 1000))
+      return refuse(key, v, `${label} must be a whole number from 0 to 1000.`);
     accept(key, { [key]: numOrUndef(v) });
   };
   const rangeError = settingProblems({ ...row, drafts: undefined })[0] ?? null;
   // A list's item fields can hold problems of their own; a closed list says so, since none of them shows.
   const fieldProblemCount = listProblemCount(row);
-  const firstSettingProblem = settingProblems(row)[0] ?? (fieldProblemCount ? (listOwnProblems(row)[0] ?? `${plural(fieldProblemCount, 'item field problem')} to fix`) : undefined);
+  const firstSettingProblem =
+    settingProblems(row)[0] ??
+    (fieldProblemCount ? (listOwnProblems(row)[0] ?? `${plural(fieldProblemCount, 'item field problem')} to fix`) : undefined);
   const settingsError = !!firstSettingProblem;
   const expanded = open;
   const own = row.name || (list ? 'New field' : 'New property');
@@ -332,26 +383,65 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
   // values. Open, the problem shows on its field, so the summary stays.
   // Open, the problem shows on its field and the summary says only how many settings need fixing.
   const openProblems = settingProblems(row).length;
-  const summary: SummaryPart[] = !firstSettingProblem ? settingsSummary(s, tokens, row.fields?.length) : !expanded ? [{ value: firstSettingProblem, error: true }] : openProblems ? [{ value: `${plural(openProblems, 'setting')} to fix`, error: true }] : settingsSummary(s, tokens, row.fields?.length);
+  const summary: SummaryPart[] = !firstSettingProblem
+    ? settingsSummary(s, tokens, row.fields?.length)
+    : !expanded
+      ? [{ value: firstSettingProblem, error: true }]
+      : openProblems
+        ? [{ value: `${plural(openProblems, 'setting')} to fix`, error: true }]
+        : settingsSummary(s, tokens, row.fields?.length);
   const summaryAlert = settingsError && (!expanded || openProblems > 0);
   const note = list ? itemFieldNote(row) : renameNote(row);
-  const placementNote = type === 'link' || type === 'image' ? 'Set on each placement in the inspector.' : type === 'video' ? 'Set on each placement in the inspector. Your code receives the address to pass to <VideoPlayer url={…} />.' : type === 'audio' ? 'Set on each placement in the inspector. Your code receives { src, download }, or null for no recording.' : type === 'table' ? 'Each placement starts from this table and can change it in the inspector.' : type === 'choices' ? 'Its options are set in the component’s source.' : type === 'shopify' ? 'Set on each placement in the inspector. Your code receives { kind, connectionId, id, handle }, or null for none.' : type === 'token' ? `Set on each placement in the inspector. Your code receives var(${tokenVar(tokenId(s))}).` : null;
+  const placementNote =
+    type === 'link' || type === 'image'
+      ? 'Set on each placement in the inspector.'
+      : type === 'video'
+        ? 'Set on each placement in the inspector. Your code receives the address to pass to <VideoPlayer url={…} />.'
+        : type === 'audio'
+          ? 'Set on each placement in the inspector. Your code receives { src, download }, or null for no recording.'
+          : type === 'table'
+            ? 'Each placement starts from this table and can change it in the inspector.'
+            : type === 'choices'
+              ? 'Its options are set in the component’s source.'
+              : type === 'shopify'
+                ? 'Set on each placement in the inspector. Your code receives { kind, connectionId, id, handle }, or null for none.'
+                : type === 'token'
+                  ? `Set on each placement in the inspector. Your code receives var(${tokenVar(tokenId(s))}).`
+                  : null;
   const messageId = problem ? `${uid}-name-error` : note ? `${uid}-name-note` : undefined;
   return (
-    <fieldset className={`schema-row${list ? ' schema-field' : ''}${expanded ? ' open' : ''}${problem || settingsError ? ' invalid' : ''}`} disabled={readOnly} data-row-key={row.key}>
+    <fieldset
+      className={`schema-row${list ? ' schema-field' : ''}${expanded ? ' open' : ''}${problem || settingsError ? ' invalid' : ''}`}
+      disabled={readOnly}
+      data-row-key={row.key}
+    >
       {/* The label people know it by, then its code name: rows are told apart even when two share a code name. */}
       <legend className="sr-only">{`${list ? `${list} field ` : ''}${label && label !== own ? `${label} (${own})` : own}`}</legend>
       <div className="schema-grid">
-        <DraftInput className="input sm schema-label" value={String(s.label ?? '')} onLive={live(String(s.label ?? ''))} onCommit={(label) => {
+        <DraftInput
+          className="input sm schema-label"
+          value={String(s.label ?? '')}
+          onLive={live(String(s.label ?? ''))}
+          onCommit={(label) => {
             // A new row's made-up code name follows its label, so the author names a property once.
             const name = rows?.autoNamed.has(row.key) ? derivedName(row, label, siblings) : null;
             onChange({ ...row, ...(name ? { name } : {}), schema: withSchema({ label }) });
-          }} ariaLabel={named('label')} />
-        <DraftInput className="input sm mono schema-name" value={row.name} onLive={live(row.name)} onCommit={(name) => {
-          // Typing a code name takes it over from the label for good.
-          if (name.trim() !== row.name) rows?.autoNamed.delete(row.key);
-          onChange({ ...row, name: name.trim() });
-        }} ariaLabel={named('name')} aria-invalid={problem ? true : undefined} aria-describedby={messageId} />
+          }}
+          ariaLabel={named('label')}
+        />
+        <DraftInput
+          className="input sm mono schema-name"
+          value={row.name}
+          onLive={live(row.name)}
+          onCommit={(name) => {
+            // Typing a code name takes it over from the label for good.
+            if (name.trim() !== row.name) rows?.autoNamed.delete(row.key);
+            onChange({ ...row, name: name.trim() });
+          }}
+          ariaLabel={named('name')}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={messageId}
+        />
         <span className="schema-type">
           {TYPE_ICONS[type] ?? <Braces />}
           <select
@@ -369,7 +459,14 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
           </select>
         </span>
         <CutTip text={summaryText(summary)} within=".schema-summary">
-          <button type="button" className="schema-row-toggle" aria-expanded={expanded} aria-controls={`${uid}-settings`} aria-label={`${named('settings')}: ${summaryText(summary)}`} onClick={onToggle}>
+          <button
+            type="button"
+            className="schema-row-toggle"
+            aria-expanded={expanded}
+            aria-controls={`${uid}-settings`}
+            aria-label={`${named('settings')}: ${summaryText(summary)}`}
+            onClick={onToggle}
+          >
             {summaryAlert && <CircleAlert className="schema-toggle-alert" aria-hidden="true" />}
             <Summary parts={summary} />
             <ChevronDown className="schema-chevron" aria-hidden="true" />
@@ -418,20 +515,45 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
         {type === 'string' && (
           <>
             <Field label="Default">
-              <DraftInput className={s.multiline ? 'textarea' : 'input sm'} multiline={!!s.multiline} rows={2} value={String(s.default ?? '')} onLive={live(String(s.default ?? ''))} onCommit={(v) => set({ default: v })} ariaLabel={named('default')} />
+              <DraftInput
+                className={s.multiline ? 'textarea' : 'input sm'}
+                multiline={!!s.multiline}
+                rows={2}
+                value={String(s.default ?? '')}
+                onLive={live(String(s.default ?? ''))}
+                onCommit={(v) => set({ default: v })}
+                ariaLabel={named('default')}
+              />
             </Field>
             <label className="schema-check">
-              <input type="checkbox" checked={!!s.multiline} onChange={(e) => set({ multiline: e.target.checked || undefined })} /> Allow several lines
+              <input type="checkbox" checked={!!s.multiline} onChange={(e) => set({ multiline: e.target.checked || undefined })} /> Allow
+              several lines
             </label>
           </>
         )}
         {type === 'richtext' && (
           <>
             <Field label="Default" hint="One paragraph per line; end a line with \ to break it inside the paragraph.">
-              <DraftInput multiline rows={2} value={richDefault(s)} onLive={live(richDefault(s))} onCommit={(v) => set({ default: v as never })} ariaLabel={named('default')} />
+              <DraftInput
+                multiline
+                rows={2}
+                value={richDefault(s)}
+                onLive={live(richDefault(s))}
+                onCommit={(v) => set({ default: v as never })}
+                ariaLabel={named('default')}
+              />
             </Field>
-            <Field label="Your code receives" controlId={`${uid}-form`} hint="Blocks keep links, lists and headings: render them with RichText.svelte. Paragraph text is one string per paragraph, with **bold** and *italic*.">
-              <select id={`${uid}-form`} className="select sm schema-narrow" value={s.codeForm === 'blocks' ? 'blocks' : 'paragraphs'} onChange={(e) => set({ codeForm: e.target.value === 'blocks' ? 'blocks' : undefined })}>
+            <Field
+              label="Your code receives"
+              controlId={`${uid}-form`}
+              hint="Blocks keep links, lists and headings: render them with RichText.svelte. Paragraph text is one string per paragraph, with **bold** and *italic*."
+            >
+              <select
+                id={`${uid}-form`}
+                className="select sm schema-narrow"
+                value={s.codeForm === 'blocks' ? 'blocks' : 'paragraphs'}
+                onChange={(e) => set({ codeForm: e.target.value === 'blocks' ? 'blocks' : undefined })}
+              >
                 <option value="paragraphs">Paragraph text</option>
                 <option value="blocks">Blocks</option>
               </select>
@@ -441,16 +563,41 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
         {type === 'number' && (
           <div className="schema-grid-4 schema-numbers">
             <Field label="Default" error={drafts.default?.message}>
-              <DraftInput className="input sm" value={shown('default', s.default === undefined ? '' : String(s.default))} onLive={live(shown('default', s.default === undefined ? '' : String(s.default)))} onCommit={commitNumber('default', 'Default')} ariaLabel={named('default')} />
+              <DraftInput
+                className="input sm"
+                value={shown('default', s.default === undefined ? '' : String(s.default))}
+                onLive={live(shown('default', s.default === undefined ? '' : String(s.default)))}
+                onCommit={commitNumber('default', 'Default')}
+                ariaLabel={named('default')}
+              />
             </Field>
             <Field label="Minimum" error={drafts.min?.message}>
-              <DraftInput className="input sm" value={shown('min', s.min === undefined ? '' : String(s.min))} onLive={live(shown('min', s.min === undefined ? '' : String(s.min)))} onCommit={commitNumber('min', 'Minimum')} ariaLabel={named('minimum')} />
+              <DraftInput
+                className="input sm"
+                value={shown('min', s.min === undefined ? '' : String(s.min))}
+                onLive={live(shown('min', s.min === undefined ? '' : String(s.min)))}
+                onCommit={commitNumber('min', 'Minimum')}
+                ariaLabel={named('minimum')}
+              />
             </Field>
             <Field label="Maximum" error={drafts.max?.message ?? rangeError}>
-              <DraftInput className="input sm" value={shown('max', s.max === undefined ? '' : String(s.max))} onLive={live(shown('max', s.max === undefined ? '' : String(s.max)))} onCommit={commitNumber('max', 'Maximum')} ariaLabel={named('maximum')} />
+              <DraftInput
+                className="input sm"
+                value={shown('max', s.max === undefined ? '' : String(s.max))}
+                onLive={live(shown('max', s.max === undefined ? '' : String(s.max)))}
+                onCommit={commitNumber('max', 'Maximum')}
+                ariaLabel={named('maximum')}
+              />
             </Field>
             <Field label="Step" error={drafts.step?.message}>
-              <DraftInput className="input sm" value={shown('step', s.step === undefined ? '' : String(s.step))} onLive={live(shown('step', s.step === undefined ? '' : String(s.step)))} onCommit={commitStep} ariaLabel={named('step')} placeholder="Any" />
+              <DraftInput
+                className="input sm"
+                value={shown('step', s.step === undefined ? '' : String(s.step))}
+                onLive={live(shown('step', s.step === undefined ? '' : String(s.step)))}
+                onCommit={commitStep}
+                ariaLabel={named('step')}
+                placeholder="Any"
+              />
             </Field>
           </div>
         )}
@@ -462,14 +609,25 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
         {type === 'icon' && (
           <div className="schema-pair schema-pair-icon">
             <Field label="Default icon">
-              <DraftInput className="input sm mono" value={String(s.default ?? '')} onLive={live(String(s.default ?? ''))} onCommit={(v) => set({ default: v.trim() || undefined })} ariaLabel={named('default icon')} />
+              <DraftInput
+                className="input sm mono"
+                value={String(s.default ?? '')}
+                onLive={live(String(s.default ?? ''))}
+                onCommit={(v) => set({ default: v.trim() || undefined })}
+                ariaLabel={named('default icon')}
+              />
             </Field>
           </div>
         )}
         {type === 'token' && (
           <div className="schema-pair schema-pair-icon">
             <Field label="Default">
-              <select className="select sm" value={tokenId(s)} onChange={(e) => set({ default: { token: e.target.value } })} aria-label={named('default')}>
+              <select
+                className="select sm"
+                value={tokenId(s)}
+                onChange={(e) => set({ default: { token: e.target.value } })}
+                aria-label={named('default')}
+              >
                 {/* One a theme switch took away stays shown until changed, as the inspector shows it. */}
                 {!groupTokens.some((t) => t.id === tokenId(s)) && <option value={tokenId(s)}>Missing style: {tokenId(s)}</option>}
                 {groupTokens.map((t) => (
@@ -496,7 +654,8 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
                   if (options.length > 50) return refuse('options', v, 'A choice can have up to 50 options.');
                   if (options.some((o) => !o.value)) return refuse('options', v, 'Each option needs a value before its | Label.');
                   const long = options.find((o) => o.value.length > 60);
-                  if (long) return refuse('options', v, `“${long.value.slice(0, 24)}…” is too long. Option values can be up to 60 characters.`);
+                  if (long)
+                    return refuse('options', v, `“${long.value.slice(0, 24)}…” is too long. Option values can be up to 60 characters.`);
                   const repeated = options.find((o, i) => options.findIndex((x) => x.value === o.value) !== i);
                   if (repeated) return refuse('options', v, `“${repeated.value}” is listed twice. Each option needs its own value.`);
                   accept('options', { options, default: options.some((o) => o.value === s.default) ? s.default : options[0]?.value });
@@ -505,7 +664,12 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
               />
             </Field>
             <Field label="Default">
-              <select className="select sm" value={String(options.some((o) => o.value === s.default) ? s.default : (options[0]?.value ?? ''))} onChange={(e) => set({ default: e.target.value })} aria-label={named('default')}>
+              <select
+                className="select sm"
+                value={String(options.some((o) => o.value === s.default) ? s.default : (options[0]?.value ?? ''))}
+                onChange={(e) => set({ default: e.target.value })}
+                aria-label={named('default')}
+              >
                 {options.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -518,13 +682,20 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
         {type === 'table' && (
           <>
             <label className="schema-check">
-              <input type="checkbox" checked={s.published === true} onChange={(e) => set({ published: e.target.checked ? true : undefined })} aria-describedby={`${uid}-published`} /> Shown to visitors in full
+              <input
+                type="checkbox"
+                checked={s.published === true}
+                onChange={(e) => set({ published: e.target.checked ? true : undefined })}
+                aria-describedby={`${uid}-published`}
+              />{' '}
+              Shown to visitors in full
             </label>
             <span className="field-hint" id={`${uid}-published`}>
               On when your code shows every column and row, so the table counts as page content.
             </span>
             <label className="schema-check">
-              <input type="checkbox" checked={s.sampleDefault === true} onChange={(e) => set({ sampleDefault: e.target.checked })} /> Its starting rows are sample content
+              <input type="checkbox" checked={s.sampleDefault === true} onChange={(e) => set({ sampleDefault: e.target.checked })} /> Its
+              starting rows are sample content
             </label>
             <TableCodeNote name={row.name} />
           </>
@@ -533,10 +704,22 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
           <>
             <div className="schema-pair schema-pair-list">
               <Field label="Item name">
-                <DraftInput className="input sm" value={String(s.itemLabel ?? '')} onLive={live(String(s.itemLabel ?? ''))} onCommit={(v) => set({ itemLabel: v })} ariaLabel={named('item name')} />
+                <DraftInput
+                  className="input sm"
+                  value={String(s.itemLabel ?? '')}
+                  onLive={live(String(s.itemLabel ?? ''))}
+                  onCommit={(v) => set({ itemLabel: v })}
+                  ariaLabel={named('item name')}
+                />
               </Field>
               <Field label="Most items" error={drafts.max?.message}>
-                <DraftInput className="input sm" value={shown('max', s.max === undefined ? '' : String(s.max))} onLive={live(shown('max', s.max === undefined ? '' : String(s.max)))} onCommit={commitCount('max', 'Most items')} ariaLabel={named('most items')} />
+                <DraftInput
+                  className="input sm"
+                  value={shown('max', s.max === undefined ? '' : String(s.max))}
+                  onLive={live(shown('max', s.max === undefined ? '' : String(s.max)))}
+                  onCommit={commitCount('max', 'Most items')}
+                  ariaLabel={named('most items')}
+                />
               </Field>
             </div>
             <ItemFields row={row} onChange={onChange} readOnly={readOnly} />
@@ -545,7 +728,12 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
         <div className="schema-row-foot">
           <span className="field-hint grow">{placementNote}</span>
           {!readOnly && onRemove && (
-            <button type="button" className="btn btn-sm btn-ghost btn-danger schema-remove" onClick={(e) => onRemove(e.detail === 0)} aria-label={list ? `Remove the ${own} field from ${list}` : `Remove ${row.name || 'property'}`}>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost btn-danger schema-remove"
+              onClick={(e) => onRemove(e.detail === 0)}
+              aria-label={list ? `Remove the ${own} field from ${list}` : `Remove ${row.name || 'property'}`}
+            >
               <Trash2 /> {list ? 'Remove field' : 'Remove property'}
             </button>
           )}
@@ -569,7 +757,9 @@ function TableCodeNote({ name }: { name: string }) {
     );
   return (
     <div className="schema-code-note" data-table-code-note>
-      <span className="field-hint">Your code receives the table with its columns and rows, each cell’s links already resolved. Pass it to the site’s Table to show it:</span>
+      <span className="field-hint">
+        Your code receives the table with its columns and rows, each cell’s links already resolved. Pass it to the site’s Table to show it:
+      </span>
       <pre className="schema-snippet mono">{snippet}</pre>
       <span className="schema-copy">
         <button type="button" className="btn btn-sm" onClick={copy}>
@@ -604,8 +794,18 @@ function ItemFields({ row, onChange, readOnly }: { row: SchemaRow; onChange: (r:
   const removeField = (i: number, byKeyboard: boolean) => {
     const after = fields.filter((_, j) => j !== i);
     const neighbour = after[i] ?? after[i - 1];
-    rows.focus(byKeyboard ? '.schema-undo .btn' : neighbour ? `[data-row-key="${neighbour.key}"] .schema-row-toggle` : `[data-row-key="${row.key}"] .schema-row-toggle`);
-    rows.change(removeItemField(row, i), `Removed the field “${named(fields[i])}” from “${String(row.schema.label || own)}”.`, fields[i].key);
+    rows.focus(
+      byKeyboard
+        ? '.schema-undo .btn'
+        : neighbour
+          ? `[data-row-key="${neighbour.key}"] .schema-row-toggle`
+          : `[data-row-key="${row.key}"] .schema-row-toggle`
+    );
+    rows.change(
+      removeItemField(row, i),
+      `Removed the field “${named(fields[i])}” from “${String(row.schema.label || own)}”.`,
+      fields[i].key
+    );
   };
   const listProblems = listOwnProblems(row);
   return (
@@ -645,7 +845,15 @@ function ItemFields({ row, onChange, readOnly }: { row: SchemaRow; onChange: (r:
           readOnly={readOnly}
           onToggle={() => rows.toggle(f.key)}
           onChange={(next) => onChange(setItemField(row, i, next))}
-          onRetype={(next, lost) => rows.change(setItemField(row, i, next), lost ? `Changed the field “${named(next)}” of “${String(row.schema.label || own)}” to ${typeLabel(next.schema)}. Its earlier settings were cleared.` : undefined, f.key)}
+          onRetype={(next, lost) =>
+            rows.change(
+              setItemField(row, i, next),
+              lost
+                ? `Changed the field “${named(next)}” of “${String(row.schema.label || own)}” to ${typeLabel(next.schema)}. Its earlier settings were cleared.`
+                : undefined,
+              f.key
+            )
+          }
           onRemove={fields.length > 1 ? (byKeyboard) => removeField(i, byKeyboard) : undefined}
         />
       ))}
@@ -654,7 +862,8 @@ function ItemFields({ row, onChange, readOnly }: { row: SchemaRow; onChange: (r:
 }
 
 /** Whether a row holds a problem saving would refuse: in its name, its settings, or a list's item fields. */
-const rowHasProblem = (r: SchemaRow, names: Map<string, NameProblem>): boolean => names.has(r.key) || settingProblems(r).length > 0 || listProblemCount(r) > 0;
+const rowHasProblem = (r: SchemaRow, names: Map<string, NameProblem>): boolean =>
+  names.has(r.key) || settingProblems(r).length > 0 || listProblemCount(r) > 0;
 
 const ignore = () => {};
 
@@ -662,7 +871,17 @@ const ignore = () => {};
  * `onTyping` hears whether a text setting holds typed text that is not committed yet: the text commits when the
  * field is left, which pressing Save does first, so Save can be enabled while the author is still typing.
  */
-export function PropSchemaEditor({ rows, onChange, readOnly, onTyping }: { rows: SchemaRow[]; onChange: (rows: SchemaRow[]) => void; readOnly?: boolean; onTyping?: (typing: boolean) => void }) {
+export function PropSchemaEditor({
+  rows,
+  onChange,
+  readOnly,
+  onTyping
+}: {
+  rows: SchemaRow[];
+  onChange: (rows: SchemaRow[]) => void;
+  readOnly?: boolean;
+  onTyping?: (typing: boolean) => void;
+}) {
   const typing = onTyping ?? ignore;
   // Leaving the tab or closing the editor ends any typing it reported.
   useEffect(() => () => onTyping?.(false), [onTyping]);
@@ -691,11 +910,16 @@ export function PropSchemaEditor({ rows, onChange, readOnly, onTyping }: { rows:
     if (!selector) return;
     const fallback = fallbackFocus.current;
     pendingFocus.current = fallbackFocus.current = null;
-    const el = root.current?.querySelector<HTMLElement>(selector) ?? (fallback ? root.current?.querySelector<HTMLElement>(fallback) : null) ?? (fallback ? root.current?.querySelector<HTMLElement>(fallback.replace('.schema-list-problem', '.schema-row-toggle')) : null);
+    const el =
+      root.current?.querySelector<HTMLElement>(selector) ??
+      (fallback ? root.current?.querySelector<HTMLElement>(fallback) : null) ??
+      (fallback ? root.current?.querySelector<HTMLElement>(fallback.replace('.schema-list-problem', '.schema-row-toggle')) : null);
     if (!el) return;
     // A problem is brought into view itself, since an open row can be taller than the list.
     // A setting comes into view with its label and its message.
-    const target = el.matches('[aria-invalid="true"]') ? (el.closest<HTMLElement>('.field') ?? el) : (el.closest<HTMLElement>('.schema-row') ?? el);
+    const target = el.matches('[aria-invalid="true"]')
+      ? (el.closest<HTMLElement>('.field') ?? el)
+      : (el.closest<HTMLElement>('.schema-row') ?? el);
     target.scrollIntoView({ block: 'nearest' });
     el.focus({ preventScroll: true });
     clearOfHead(target);
@@ -708,12 +932,20 @@ export function PropSchemaEditor({ rows, onChange, readOnly, onTyping }: { rows:
   const showFirstProblem = () => {
     // Of two rows sharing a code name, the one whose name was just changed (or is new) is the one to fix.
     const edited = (r: SchemaRow) => r.orig === undefined || r.orig !== r.name.trim();
-    const first = rows.find((r) => rowHasProblem(r, problems) && (!problems.get(r.key)?.duplicate || edited(r))) ?? rows.find((r) => rowHasProblem(r, problems));
+    const first =
+      rows.find((r) => rowHasProblem(r, problems) && (!problems.get(r.key)?.duplicate || edited(r))) ??
+      rows.find((r) => rowHasProblem(r, problems));
     if (!first) return;
     // Inside a list, the field to go to follows the same rule: of two sharing a code name, the one just changed.
     const fieldNames = nameProblems(first.fields ?? []);
-    const nameField = problems.has(first.key) || settingProblems(first).length ? undefined : (first.fields?.find((f) => fieldNames.has(f.key) && (!fieldNames.get(f.key)?.duplicate || edited(f))) ?? first.fields?.find((f) => fieldNames.has(f.key)));
-    pendingFocus.current = nameField ? `[data-row-key="${nameField.key}"] [aria-invalid="true"]` : `[data-row-key="${first.key}"] [aria-invalid="true"]`;
+    const nameField =
+      problems.has(first.key) || settingProblems(first).length
+        ? undefined
+        : (first.fields?.find((f) => fieldNames.has(f.key) && (!fieldNames.get(f.key)?.duplicate || edited(f))) ??
+          first.fields?.find((f) => fieldNames.has(f.key)));
+    pendingFocus.current = nameField
+      ? `[data-row-key="${nameField.key}"] [aria-invalid="true"]`
+      : `[data-row-key="${first.key}"] [aria-invalid="true"]`;
     fallbackFocus.current = `[data-row-key="${first.key}"] .schema-list-problem`;
     // A problem in an item field's settings is inside that field too, so it opens as well.
     const field = nameField ? undefined : first.fields?.find((f) => !fieldNames.has(f.key) && settingProblems(f).length);
@@ -745,13 +977,23 @@ export function PropSchemaEditor({ rows, onChange, readOnly, onTyping }: { rows:
     const row = rows[i];
     const after = rows.filter((_, j) => j !== i);
     const neighbour = after[i] ?? after[i - 1];
-    pendingFocus.current = byKeyboard ? '.schema-undo .btn' : neighbour ? `[data-row-key="${neighbour.key}"] .schema-row-toggle` : '.schema-add';
+    pendingFocus.current = byKeyboard
+      ? '.schema-undo .btn'
+      : neighbour
+        ? `[data-row-key="${neighbour.key}"] .schema-row-toggle`
+        : '.schema-add';
     setUndo({ message: `Removed “${String(row.schema.label || row.name)}”.`, before: rows, after, key: row.key });
     onChange(after);
   };
   const retyped = (i: number, next: SchemaRow, lost: boolean) => {
     const after = rows.map((x, j) => (j === i ? next : x));
-    if (lost) setUndo({ message: `Changed “${String(next.schema.label || next.name)}” to ${typeLabel(next.schema)}. Its earlier settings were cleared.`, before: rows, after, key: next.key });
+    if (lost)
+      setUndo({
+        message: `Changed “${String(next.schema.label || next.name)}” to ${typeLabel(next.schema)}. Its earlier settings were cleared.`,
+        before: rows,
+        after,
+        key: next.key
+      });
     onChange(after);
   };
   const rowsApi: RowsApi = {
@@ -784,74 +1026,82 @@ export function PropSchemaEditor({ rows, onChange, readOnly, onTyping }: { rows:
   );
   return (
     <TypingContext.Provider value={typing}>
-    <RowsContext.Provider value={rowsApi}>
-    {/* Leaving a field commits it (or, after Escape, abandons it), so its typing is over either way. */}
-    <div className="schema-editor" ref={root} onFocus={(e) => (e.target as HTMLElement).closest('.schema-row') && clearOfHead(e.target as HTMLElement)} onBlur={() => typing(false)}>
-      <div className="schema-head">
-        {rows.length > 0 && (
-        <div className="schema-bar">
-          <p className="schema-intro">
-            <strong>Label</strong> is what the inspector shows. <strong>Code name</strong> is the prop your source reads: <code className="schema-code">{'let { name } = $props()'}</code>
-          </p>
-          {problemCount > 0 && (
-            <Tooltip label="Go to the first one" state="Saving waits until these are fixed">
-              <button type="button" className="btn btn-sm schema-problems" onClick={showFirstProblem}>
-                <CircleAlert /> {plural(problemCount, 'problem')} to fix
-              </button>
-            </Tooltip>
-          )}
-          {addButton}
-        </div>
-        )}
-        {/* The count is said aloud as it changes; the button itself is not a live region, so it is not read twice. */}
-        <span className="sr-only" role="status">
-          {problemCount > 0 ? `${plural(problemCount, 'problem')} to fix before saving.` : ''}
-        </span>
-        <div role="status">
-          {undoable && (
-            <div className="schema-undo">
-              <span className="grow">{undoable.message}</span>
-              <button type="button" className="btn btn-sm" onClick={restore}>
-                <Undo2 /> Undo
-              </button>
+      <RowsContext.Provider value={rowsApi}>
+        {/* Leaving a field commits it (or, after Escape, abandons it), so its typing is over either way. */}
+        <div
+          className="schema-editor"
+          ref={root}
+          onFocus={(e) => (e.target as HTMLElement).closest('.schema-row') && clearOfHead(e.target as HTMLElement)}
+          onBlur={() => typing(false)}
+        >
+          <div className="schema-head">
+            {rows.length > 0 && (
+              <div className="schema-bar">
+                <p className="schema-intro">
+                  <strong>Label</strong> is what the inspector shows. <strong>Code name</strong> is the prop your source reads:{' '}
+                  <code className="schema-code">{'let { name } = $props()'}</code>
+                </p>
+                {problemCount > 0 && (
+                  <Tooltip label="Go to the first one" state="Saving waits until these are fixed">
+                    <button type="button" className="btn btn-sm schema-problems" onClick={showFirstProblem}>
+                      <CircleAlert /> {plural(problemCount, 'problem')} to fix
+                    </button>
+                  </Tooltip>
+                )}
+                {addButton}
+              </div>
+            )}
+            {/* The count is said aloud as it changes; the button itself is not a live region, so it is not read twice. */}
+            <span className="sr-only" role="status">
+              {problemCount > 0 ? `${plural(problemCount, 'problem')} to fix before saving.` : ''}
+            </span>
+            <div role="status">
+              {undoable && (
+                <div className="schema-undo">
+                  <span className="grow">{undoable.message}</span>
+                  <button type="button" className="btn btn-sm" onClick={restore}>
+                    <Undo2 /> Undo
+                  </button>
+                </div>
+              )}
+            </div>
+            {rows.length > 0 && (
+              <div className="schema-grid schema-cols" aria-hidden="true">
+                <span>Label</span>
+                <span>Code name</span>
+                <span>Type</span>
+                <span>Settings</span>
+              </div>
+            )}
+          </div>
+          {rows.map((r, i) => (
+            <RowEditor
+              key={r.key}
+              row={r}
+              open={open.has(r.key)}
+              problem={problems.get(r.key)}
+              siblings={rows.filter((x) => x !== r).map((x) => x.name.trim())}
+              readOnly={readOnly}
+              onToggle={() => toggle(r.key)}
+              onChange={(next) => onChange(rows.map((x, j) => (j === i ? next : x)))}
+              onRetype={(next, lost) => retyped(i, next, lost)}
+              onRemove={(byKeyboard) => remove(i, byKeyboard)}
+            />
+          ))}
+          {!rows.length && (
+            <div className="schema-empty">
+              <span className="schema-empty-icon" aria-hidden="true">
+                <SlidersHorizontal />
+              </span>
+              <p className="schema-empty-title">No properties yet</p>
+              <p className="schema-empty-text">
+                Each property gives this component a control in the inspector, such as a heading to type or an image to choose.
+              </p>
+              {addButton}
             </div>
           )}
         </div>
-        {rows.length > 0 && (
-          <div className="schema-grid schema-cols" aria-hidden="true">
-            <span>Label</span>
-            <span>Code name</span>
-            <span>Type</span>
-            <span>Settings</span>
-          </div>
-        )}
-      </div>
-      {rows.map((r, i) => (
-        <RowEditor
-          key={r.key}
-          row={r}
-          open={open.has(r.key)}
-          problem={problems.get(r.key)}
-          siblings={rows.filter((x) => x !== r).map((x) => x.name.trim())}
-          readOnly={readOnly}
-          onToggle={() => toggle(r.key)}
-          onChange={(next) => onChange(rows.map((x, j) => (j === i ? next : x)))}
-          onRetype={(next, lost) => retyped(i, next, lost)}
-          onRemove={(byKeyboard) => remove(i, byKeyboard)}
-        />
-      ))}
-      {!rows.length && (
-        <div className="schema-empty">
-          <span className="schema-empty-icon" aria-hidden="true">
-            <SlidersHorizontal />
-          </span>
-          <p className="schema-empty-title">No properties yet</p>
-          <p className="schema-empty-text">Each property gives this component a control in the inspector, such as a heading to type or an image to choose.</p>
-          {addButton}
-        </div>
-      )}
-    </div>
-    </RowsContext.Provider>
+      </RowsContext.Provider>
     </TypingContext.Provider>
   );
 }

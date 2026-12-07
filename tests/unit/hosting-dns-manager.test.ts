@@ -16,35 +16,60 @@ function fakeDns(ns: Record<string, string[] | string>, cname: Record<string, st
   };
   return { ns: vi.fn(answer(ns)), cname: vi.fn(answer(cname)), cancel: vi.fn() } satisfies DnsQuestions;
 }
-const companies = async (nameservers: string[]) => (await dnsManagerOf(['example.com'], fakeDns({ 'example.com': nameservers })))?.companies.map((c) => c.name);
+const companies = async (nameservers: string[]) =>
+  (await dnsManagerOf(['example.com'], fakeDns({ 'example.com': nameservers })))?.companies.map((c) => c.name);
 
 describe('who runs a domain’s DNS', () => {
   it('names a known company with its DNS help, for a subdomain of the domain it runs', async () => {
     const dns = fakeDns({ 'www.example.com': 'ENOTFOUND', 'example.com': ['DNS1.registrar-servers.com.', 'dns2.registrar-servers.com'] });
-    expect(await dnsManagerOf(['www.example.com'], dns)).toEqual({ zone: 'example.com', companies: [{ name: 'Namecheap', help: expect.stringMatching(/^https:\/\/www\.namecheap\.com\//) }], nameservers: [] });
+    expect(await dnsManagerOf(['www.example.com'], dns)).toEqual({
+      zone: 'example.com',
+      companies: [{ name: 'Namecheap', help: expect.stringMatching(/^https:\/\/www\.namecheap\.com\//) }],
+      nameservers: []
+    });
   });
 
   it('knows each company by all of its nameservers, and never by a lookalike', async () => {
     expect(await companies(['kelly.ns.cloudflare.com', 'rob.ns.cloudflare.com'])).toEqual(['Cloudflare']);
     expect(await companies(['ns01.domaincontrol.com'])).toEqual(['GoDaddy']);
     expect(await companies(['ns01.squarespacedns.com'])).toEqual(['Squarespace']);
-    expect(await companies(['ns-1.awsdns-01.com', 'ns-600.awsdns-11.net', 'ns-1100.awsdns-09.org', 'ns-1700.awsdns-20.co.uk'])).toEqual(['Amazon Route 53']);
+    expect(await companies(['ns-1.awsdns-01.com', 'ns-600.awsdns-11.net', 'ns-1100.awsdns-09.org', 'ns-1700.awsdns-20.co.uk'])).toEqual([
+      'Amazon Route 53'
+    ]);
     // Domains that were at Google Domains, now Squarespace's, share Google Cloud DNS's nameservers.
-    expect(await companies(['ns-cloud-a1.googledomains.com', 'ns-cloud-a2.googledomains.com'])).toEqual(['Google Cloud DNS', 'Squarespace']);
+    expect(await companies(['ns-cloud-a1.googledomains.com', 'ns-cloud-a2.googledomains.com'])).toEqual([
+      'Google Cloud DNS',
+      'Squarespace'
+    ]);
     expect(await companies(['a.foundationdns.com', 'b.foundationdns.net', 'c.foundationdns.org'])).toEqual(['Cloudflare']);
-    expect(await companies(['ns1-01.azure-dns.com', 'ns2-01.azure-dns.net', 'ns3-01.azure-dns.org', 'ns4-01.azure-dns.info'])).toEqual(['Azure DNS']);
+    expect(await companies(['ns1-01.azure-dns.com', 'ns2-01.azure-dns.net', 'ns3-01.azure-dns.org', 'ns4-01.azure-dns.info'])).toEqual([
+      'Azure DNS'
+    ]);
     expect(await companies(['dns1.namecheaphosting.com'])).toEqual(['Namecheap']);
     expect(await companies(['ns1.notdomaincontrol.com'])).toEqual([]);
     expect(await companies(['domaincontrol.com.evil.example'])).toEqual([]);
   });
 
   it('gives the nameservers’ own domain when the company is unknown, as it is registered', async () => {
-    expect(await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.clusterdns.example', 'ns2.clusterdns.example'] }))).toEqual({ zone: 'example.com', companies: [], nameservers: ['clusterdns.example'] });
+    expect(await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.clusterdns.example', 'ns2.clusterdns.example'] }))).toEqual({
+      zone: 'example.com',
+      companies: [],
+      nameservers: ['clusterdns.example']
+    });
     expect((await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.dns.co.uk'] })))?.nameservers).toEqual(['dns.co.uk']);
-    expect((await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.provider.uk.com'] })))?.nameservers).toEqual(['provider.uk.com']);
-    expect((await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.clusterdns.com', 'ns2.clusterdns.net', 'ns3.clusterdns.org'] })))?.nameservers).toEqual(['clusterdns.com', 'clusterdns.net', 'clusterdns.org']);
+    expect((await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.provider.uk.com'] })))?.nameservers).toEqual([
+      'provider.uk.com'
+    ]);
+    expect(
+      (await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.clusterdns.com', 'ns2.clusterdns.net', 'ns3.clusterdns.org'] })))
+        ?.nameservers
+    ).toEqual(['clusterdns.com', 'clusterdns.net', 'clusterdns.org']);
     // Two companies' nameservers: both domains, and neither company picked.
-    expect(await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns01.domaincontrol.com', 'ns1.clusterdns.example'] }))).toEqual({ zone: 'example.com', companies: [], nameservers: ['clusterdns.example', 'domaincontrol.com'] });
+    expect(await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns01.domaincontrol.com', 'ns1.clusterdns.example'] }))).toEqual({
+      zone: 'example.com',
+      companies: [],
+      nameservers: ['clusterdns.example', 'domaincontrol.com']
+    });
   });
 
   it('says nothing when a lookup fails, rather than taking the parent’s company', async () => {
@@ -74,15 +99,28 @@ describe('who runs a domain’s DNS', () => {
   });
 
   it('never takes the nameservers of a CNAME’s target, and climbs past it', async () => {
-    const dns = fakeDns({ 'www.example.com': ['dns1.p01.nsone.net'], 'example.com': ['ns01.domaincontrol.com'] }, { 'www.example.com': ['site.netlify.app'] });
+    const dns = fakeDns(
+      { 'www.example.com': ['dns1.p01.nsone.net'], 'example.com': ['ns01.domaincontrol.com'] },
+      { 'www.example.com': ['site.netlify.app'] }
+    );
     expect(await dnsManagerOf(['www.example.com'], dns)).toMatchObject({ zone: 'example.com', companies: [{ name: 'GoDaddy' }] });
-    const shop = fakeDns({ 'shop.example.com': ['kelly.ns.cloudflare.com'], 'example.com': ['ns01.domaincontrol.com'] }, { 'shop.example.com': ['shops.example'] });
+    const shop = fakeDns(
+      { 'shop.example.com': ['kelly.ns.cloudflare.com'], 'example.com': ['ns01.domaincontrol.com'] },
+      { 'shop.example.com': ['shops.example'] }
+    );
     expect(await dnsManagerOf(['shop.example.com'], shop)).toMatchObject({ zone: 'example.com', companies: [{ name: 'GoDaddy' }] });
   });
 
   it('takes the nearest zone, and never asks above the domain as registered', async () => {
-    const dns = fakeDns({ 'shop.example.co.uk': ['kelly.ns.cloudflare.com'], 'example.co.uk': ['ns01.domaincontrol.com'], 'co.uk': ['ns1.nic.uk'] });
-    expect(await dnsManagerOf(['www.shop.example.co.uk'], dns)).toMatchObject({ zone: 'shop.example.co.uk', companies: [{ name: 'Cloudflare' }] });
+    const dns = fakeDns({
+      'shop.example.co.uk': ['kelly.ns.cloudflare.com'],
+      'example.co.uk': ['ns01.domaincontrol.com'],
+      'co.uk': ['ns1.nic.uk']
+    });
+    expect(await dnsManagerOf(['www.shop.example.co.uk'], dns)).toMatchObject({
+      zone: 'shop.example.co.uk',
+      companies: [{ name: 'Cloudflare' }]
+    });
     const bare = fakeDns({ 'co.uk': ['ns1.nic.uk'] });
     expect(await dnsManagerOf(['www.example.co.uk'], bare)).toBeNull();
     expect(bare.ns).not.toHaveBeenCalledWith('co.uk');

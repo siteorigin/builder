@@ -45,7 +45,12 @@ function site(): ProjectState {
     kind: 'structured',
     route: '/homes/',
     pageSize: 3,
-    fields: { price: { type: 'number', label: 'Price' }, garden: { type: 'boolean', label: 'Garden' }, agent: { type: 'string', label: 'Agent' }, rooms: { type: 'number', label: 'Rooms' } },
+    fields: {
+      price: { type: 'number', label: 'Price' },
+      garden: { type: 'boolean', label: 'Garden' },
+      agent: { type: 'string', label: 'Agent' },
+      rooms: { type: 'number', label: 'Rooms' }
+    },
     taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' } } } },
     browse: { search: true, filters: ['terms.region', 'field.garden', 'field.price', 'field.rooms'], sort: ['field.price', 'title'] }
   } as EditOperation);
@@ -58,16 +63,40 @@ function site(): ProjectState {
     ['en_cafe', 'Café Corner', 610000, false, 'north'],
     ['en_reef', 'Reef View', 990000, true, 'north']
   ];
-  homes.forEach(([entryId, title, price, garden, region], i) => apply({ type: 'entry.create', collectionId: 'homes', entryId, title, publishedAt: `2026-0${i + 1}-01`, draft: false, values: { price, garden, agent: `${title} agent`, rooms: i + 1 }, terms: { region: [region] } } as EditOperation));
+  homes.forEach(([entryId, title, price, garden, region], i) =>
+    apply({
+      type: 'entry.create',
+      collectionId: 'homes',
+      entryId,
+      title,
+      publishedAt: `2026-0${i + 1}-01`,
+      draft: false,
+      values: { price, garden, agent: `${title} agent`, rooms: i + 1 },
+      terms: { region: [region] }
+    } as EditOperation)
+  );
   apply({ type: 'collection.update', collectionId: 'homes', archiveTemplate: 'start' } as EditOperation);
   const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
   const grid = apply({ type: 'node.insert', owner: home, parentId: null, componentId: 'team.grid' });
-  apply({ type: 'instance.setListSource', owner: home, nodeId: grid, prop: 'people', source: { query: { collectionId: 'homes', sort: [{ field: 'title' }], limit: 3 }, fields: { name: 'title', role: 'field.agent' }, browse: true } });
+  apply({
+    type: 'instance.setListSource',
+    owner: home,
+    nodeId: grid,
+    prop: 'people',
+    source: {
+      query: { collectionId: 'homes', sort: [{ field: 'title' }], limit: 3 },
+      fields: { name: 'title', role: 'field.agent' },
+      browse: true
+    }
+  });
   const box = apply({ type: 'node.insert', owner: home, parentId: null, primitive: 'container' });
   const dearest = { collectionId: 'homes', sort: [{ field: 'field.price', direction: 'desc' }], offset: 1, limit: 3 };
   const loop = apply({ type: 'node.insert', owner: home, parentId: box, primitive: 'repeat', query: dearest });
   const heading = apply({ type: 'node.insert', owner: home, parentId: loop, primitive: 'heading', text: 'Title' });
-  apply({ type: 'node.setBinding', owner: home, nodeId: heading, field: 'text', binding: { $item: 'title' } }, { type: 'node.setRepeatSource', owner: home, nodeId: loop, source: { $query: dearest, browse: true } });
+  apply(
+    { type: 'node.setBinding', owner: home, nodeId: heading, field: 'text', binding: { $item: 'title' } },
+    { type: 'node.setRepeatSource', owner: home, nodeId: loop, source: { $query: dearest, browse: true } }
+  );
   return s;
 }
 
@@ -84,7 +113,10 @@ async function serverRender(files: Map<string, string>, route: string): Promise<
   const paths = join(dir, 'app-paths.js');
   writeFileSync(paths, 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";\n');
   const navigation = join(dir, 'app-navigation.js');
-  writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {};\n');
+  writeFileSync(
+    navigation,
+    'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {};\n'
+  );
   const appState = join(dir, 'app-state.js');
   writeFileSync(appState, APP_STATE);
   for (const [path, source] of files) {
@@ -111,7 +143,10 @@ async function bundle(files: Map<string, string>, route: string): Promise<Map<st
     ...files,
     ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";'],
     // Replacing the page's address changes it and counts itself (#1895).
-    ['app/navigation.js', 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async (url) => { history.replaceState(history.state, "", url); window.addressWrites = (window.addressWrites ?? 0) + 1; };'],
+    [
+      'app/navigation.js',
+      'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async (url) => { history.replaceState(history.state, "", url); window.addressWrites = (window.addressWrites ?? 0) + 1; };'
+    ],
     ['app/state.js', APP_STATE]
   ]);
   const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
@@ -142,7 +177,18 @@ async function bundle(files: Map<string, string>, route: string): Promise<Map<st
         }
       }
     ],
-    build: { write: false, minify: false, rolldownOptions: { input: { app: '\0entry' }, output: { format: 'esm', entryFileNames: '[name].js', chunkFileNames: (c) => (c.facadeModuleId?.endsWith('collections/homes.js') ? 'homes-index.js' : '[name].js') } } }
+    build: {
+      write: false,
+      minify: false,
+      rolldownOptions: {
+        input: { app: '\0entry' },
+        output: {
+          format: 'esm',
+          entryFileNames: '[name].js',
+          chunkFileNames: (c) => (c.facadeModuleId?.endsWith('collections/homes.js') ? 'homes-index.js' : '[name].js')
+        }
+      }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunks = new Map<string, string>();
   for (const o of (Array.isArray(out) ? out[0] : out).output) if (o.type === 'chunk') chunks.set(o.fileName, o.code);
@@ -159,10 +205,17 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
     const s = site();
     const files = generateProject(publishedState(s));
     homeRoute = pageFile(s.pages[s.site.homePageId]);
-    const scoped = [homeRoute, INDEX, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`, ...[...files.keys()].filter((f) => f.startsWith('src/lib/siteorigin/components/'))]
+    const scoped = [
+      homeRoute,
+      INDEX,
+      `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`,
+      ...[...files.keys()].filter((f) => f.startsWith('src/lib/siteorigin/components/'))
+    ]
       .filter((f) => f.endsWith('.svelte'))
       .map((f) => compile(files.get(f)!, { filename: f, generate: 'client', runes: true, css: 'external' }).css?.code ?? '');
-    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
+    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join(
+      '\n'
+    );
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
     for (const route of [homeRoute, INDEX]) built.set(route, { ssr: await serverRender(files, route), chunks: await bundle(files, route) });
   }, 120_000);
@@ -204,7 +257,10 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await expect(forms.count()).resolves.toBe(2);
       const [team, dearest] = [forms.nth(0), forms.nth(1)];
       // What each listing shows: the elements its controls are placed above.
-      const shown = (n: number, selector: string) => page.evaluate(`[...document.querySelectorAll('.so-browse')[${n}].parentElement.nextElementSibling.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent.trim())`);
+      const shown = (n: number, selector: string) =>
+        page.evaluate(
+          `[...document.querySelectorAll('.so-browse')[${n}].parentElement.nextElementSibling.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent.trim())`
+        );
       const people = () => shown(0, '.team__name');
       const loop = () => shown(1, 'h2');
       await expect(people()).resolves.toEqual(['Café Corner', 'Cliff Cottage', 'Dune House']);
@@ -260,11 +316,16 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
         // An ID the page holds twice would describe a field by another listing's message.
         if (id) expect(await page.locator(`[id="${id}"]`).count()).toBe(1);
         return Promise.all(
-          (await range(n, name).getByRole('spinbutton').all()).map(async (i) => !!id && (await i.getAttribute('aria-invalid')) === 'true' && (await i.getAttribute('aria-describedby')) === id)
+          (await range(n, name).getByRole('spinbutton').all()).map(
+            async (i) => !!id && (await i.getAttribute('aria-invalid')) === 'true' && (await i.getAttribute('aria-describedby')) === id
+          )
         );
       };
       // How many entries each listing shows: the team's names, and the loop's headings.
-      const rows = () => page.evaluate(`['.team__name', 'h2'].map((s, n) => document.querySelectorAll('.so-browse')[n].parentElement.nextElementSibling.querySelectorAll(s).length)`);
+      const rows = () =>
+        page.evaluate(
+          `['.team__name', 'h2'].map((s, n) => document.querySelectorAll('.so-browse')[n].parentElement.nextElementSibling.querySelectorAll(s).length)`
+        );
       const settled = { timeout: 5000 };
       await fill(0, 'Price', '2', '1');
       await expect.poll(() => said(0), settled).toBe(`Price: ${wrong}`);
@@ -277,7 +338,12 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await fill(1, 'Price', '2', '1');
       await expect.poll(() => said(0), settled).toBe(`Price: ${wrong} Rooms: ${wrong}`);
       await expect.poll(() => said(1), settled).toBe(`Price: ${wrong}`);
-      for (const [n, name] of [[0, 'Price'], [0, 'Rooms'], [1, 'Price']] as const) await expect(marked(n, name)).resolves.toEqual([true, true]);
+      for (const [n, name] of [
+        [0, 'Price'],
+        [0, 'Rooms'],
+        [1, 'Price']
+      ] as const)
+        await expect(marked(n, name)).resolves.toEqual([true, true]);
       await fill(0, 'Price', '1', '900000');
       await expect.poll(() => said(0)).toBe(`Rooms: ${wrong}`);
       await expect(marked(0, 'Price')).resolves.toEqual([false, false]);

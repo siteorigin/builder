@@ -20,7 +20,8 @@ let session: ProjectSession;
 const opening = 'opening#post-seo';
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) => session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
+      session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh),
     saveLocalState: async () => {}
   },
   ai: { stop: async () => {} },
@@ -32,14 +33,24 @@ vi.stubGlobal('window', { builder: bridge });
 // does not follow, with just the shapes this test uses.
 type PostRef = { collectionId: string; entryId: string };
 type Edit = { fields: Record<string, unknown>; label: string };
-type Change = { kind: 'title' | 'description'; text: string } | { kind: 'socialImage'; assetId: string | null } | { kind: 'canonical'; url: string } | { kind: 'noindex' | 'searchHidden'; on: boolean } | { kind: 'structuredType'; type: string | null };
+type Change =
+  | { kind: 'title' | 'description'; text: string }
+  | { kind: 'socialImage'; assetId: string | null }
+  | { kind: 'canonical'; url: string }
+  | { kind: 'noindex' | 'searchHidden'; on: boolean }
+  | { kind: 'structuredType'; type: string | null };
 const load = (path: string) => import(/* @vite-ignore */ path);
 const { postSeoEdit, savePostSeo } = (await load('../../src/renderer/src/lib/post-seo')) as {
   postSeoEdit: (entry: EntryDoc, change: Change) => Edit | null;
   savePostSeo: (post: PostRef, edit: Edit) => Promise<unknown[] | null>;
 };
 const { setOpenWriter } = (await load('../../src/renderer/src/lib/post-draft')) as {
-  setOpenWriter: (flush: () => Promise<boolean>, all?: () => Promise<boolean>, post?: PostRef, follow?: (change: Promise<unknown>) => void) => () => void;
+  setOpenWriter: (
+    flush: () => Promise<boolean>,
+    all?: () => Promise<boolean>,
+    post?: PostRef,
+    follow?: (change: Promise<unknown>) => void
+  ) => () => void;
 };
 const store = (await load('../../src/renderer/src/store')) as {
   setState: (p: Record<string, unknown>) => void;
@@ -50,7 +61,16 @@ const store = (await load('../../src/renderer/src/store')) as {
 const { setState } = store;
 
 function refresh<T>(r: T): T {
-  setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -58,7 +78,15 @@ const spring: PostRef = { collectionId: 'posts', entryId: 'en_spring' };
 const winter: PostRef = { collectionId: 'posts', entryId: 'en_winter' };
 const blog = applyOperations(createStarterState('business', 'Studio', false), [
   { type: 'collection.create', collectionId: 'posts' },
-  { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2027-03-02', draft: false, excerpt: 'Wheel classes.' },
+  {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_spring',
+    title: 'Spring classes',
+    publishedAt: '2027-03-02',
+    draft: false,
+    excerpt: 'Wheel classes.'
+  },
   { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14' }
 ]).state;
 blog.assets.assets.img_bowls = picture('img_bowls');
@@ -89,7 +117,14 @@ const change = async (c: Change, ref: PostRef = spring) => {
 /** A writer holding `post`, out of sight under the view, that records the changes it follows. */
 const writerOn = (post: PostRef | undefined) => {
   const followed: Array<Promise<unknown>> = [];
-  offs.push(setOpenWriter(async () => true, async () => true, post, (c) => void followed.push(c)));
+  offs.push(
+    setOpenWriter(
+      async () => true,
+      async () => true,
+      post,
+      (c) => void followed.push(c)
+    )
+  );
   return followed;
 };
 
@@ -97,35 +132,71 @@ describe('what a change to a post’s search settings writes', () => {
   const post = (seo: EntryDoc['seo']) => ({ ...blog.collections.posts.entries.en_spring, seo }) as EntryDoc;
 
   it('trims the title and description, and writes nothing when only spaces at their ends changed', () => {
-    expect(postSeoEdit(post({}), { kind: 'title', text: '  Spring at Riverside  ' })).toEqual({ fields: { seoTitle: 'Spring at Riverside' }, label: 'Change post browser title' });
+    expect(postSeoEdit(post({}), { kind: 'title', text: '  Spring at Riverside  ' })).toEqual({
+      fields: { seoTitle: 'Spring at Riverside' },
+      label: 'Change post browser title'
+    });
     expect(postSeoEdit(post({ title: 'Spring at Riverside' }), { kind: 'title', text: ' Spring at Riverside ' })).toBeNull();
-    expect(postSeoEdit(post({}), { kind: 'description', text: ' Wheel and glaze. ' })).toEqual({ fields: { description: 'Wheel and glaze.' }, label: 'Change post description' });
+    expect(postSeoEdit(post({}), { kind: 'description', text: ' Wheel and glaze. ' })).toEqual({
+      fields: { description: 'Wheel and glaze.' },
+      label: 'Change post description'
+    });
     expect(postSeoEdit(post({ description: 'Wheel and glaze.' }), { kind: 'description', text: 'Wheel and glaze.\n' })).toBeNull();
     // Emptied, it clears the setting, so the fallback shows; spaces alone are emptied too.
-    expect(postSeoEdit(post({ title: 'Spring at Riverside' }), { kind: 'title', text: '   ' })).toEqual({ fields: { seoTitle: '' }, label: 'Change post browser title' });
+    expect(postSeoEdit(post({ title: 'Spring at Riverside' }), { kind: 'title', text: '   ' })).toEqual({
+      fields: { seoTitle: '' },
+      label: 'Change post browser title'
+    });
     expect(postSeoEdit(post({}), { kind: 'title', text: '' })).toBeNull();
-    expect(postSeoEdit(post({ description: 'Wheel and glaze.' }), { kind: 'description', text: ' ' })).toEqual({ fields: { description: '' }, label: 'Change post description' });
+    expect(postSeoEdit(post({ description: 'Wheel and glaze.' }), { kind: 'description', text: ' ' })).toEqual({
+      fields: { description: '' },
+      label: 'Change post description'
+    });
     expect(postSeoEdit(post({}), { kind: 'description', text: '' })).toBeNull();
   });
 
   it('names each setting’s change as the writer does', () => {
     const p = post({});
-    expect(postSeoEdit(p, { kind: 'socialImage', assetId: 'as_1' })).toEqual({ fields: { socialImage: 'as_1' }, label: 'Change post sharing image' });
-    expect(postSeoEdit(p, { kind: 'socialImage', assetId: null })).toEqual({ fields: { socialImage: null }, label: 'Use the default sharing image' });
+    expect(postSeoEdit(p, { kind: 'socialImage', assetId: 'as_1' })).toEqual({
+      fields: { socialImage: 'as_1' },
+      label: 'Change post sharing image'
+    });
+    expect(postSeoEdit(p, { kind: 'socialImage', assetId: null })).toEqual({
+      fields: { socialImage: null },
+      label: 'Use the default sharing image'
+    });
     // The picker's empty choice is the default too.
-    expect(postSeoEdit(p, { kind: 'socialImage', assetId: '' })).toEqual({ fields: { socialImage: null }, label: 'Use the default sharing image' });
-    expect(postSeoEdit(p, { kind: 'canonical', url: 'https://elsewhere.example/spring/' })).toEqual({ fields: { canonical: 'https://elsewhere.example/spring/' }, label: 'Change post canonical URL' });
+    expect(postSeoEdit(p, { kind: 'socialImage', assetId: '' })).toEqual({
+      fields: { socialImage: null },
+      label: 'Use the default sharing image'
+    });
+    expect(postSeoEdit(p, { kind: 'canonical', url: 'https://elsewhere.example/spring/' })).toEqual({
+      fields: { canonical: 'https://elsewhere.example/spring/' },
+      label: 'Change post canonical URL'
+    });
     expect(postSeoEdit(p, { kind: 'canonical', url: '' })).toEqual({ fields: { canonical: '' }, label: 'Clear post canonical URL' });
     expect(postSeoEdit(p, { kind: 'noindex', on: true })).toEqual({ fields: { noindex: true }, label: 'Hide post from search engines' });
     expect(postSeoEdit(p, { kind: 'noindex', on: false })).toEqual({ fields: { noindex: false }, label: 'Show post to search engines' });
-    expect(postSeoEdit(p, { kind: 'searchHidden', on: true })).toEqual({ fields: { searchHidden: true }, label: 'Hide post from site search' });
-    expect(postSeoEdit(p, { kind: 'searchHidden', on: false })).toEqual({ fields: { searchHidden: false }, label: 'Show post in site search' });
+    expect(postSeoEdit(p, { kind: 'searchHidden', on: true })).toEqual({
+      fields: { searchHidden: true },
+      label: 'Hide post from site search'
+    });
+    expect(postSeoEdit(p, { kind: 'searchHidden', on: false })).toEqual({
+      fields: { searchHidden: false },
+      label: 'Show post in site search'
+    });
   });
 
   it('makes a post another type for search engines, or its collection’s again, and writes nothing when it already is (#1913)', () => {
-    expect(postSeoEdit(post({}), { kind: 'structuredType', type: 'Event' })).toEqual({ fields: { structuredType: 'Event' }, label: 'Make post an event for search engines' });
+    expect(postSeoEdit(post({}), { kind: 'structuredType', type: 'Event' })).toEqual({
+      fields: { structuredType: 'Event' },
+      label: 'Make post an event for search engines'
+    });
     expect(postSeoEdit(post({ structuredType: 'Event' }), { kind: 'structuredType', type: 'Event' })).toBeNull();
-    expect(postSeoEdit(post({ structuredType: 'Event' }), { kind: 'structuredType', type: null })).toEqual({ fields: { structuredType: null }, label: 'Use the collection’s type for search engines' });
+    expect(postSeoEdit(post({ structuredType: 'Event' }), { kind: 'structuredType', type: null })).toEqual({
+      fields: { structuredType: null },
+      label: 'Use the collection’s type for search engines'
+    });
     expect(postSeoEdit(post({}), { kind: 'structuredType', type: null })).toBeNull();
   });
 });
@@ -158,7 +229,12 @@ describe('saving a post’s search settings from the SEO view', () => {
     expect(entry().seo?.title).toBeUndefined();
     expect(entry().seo?.socialImage).toBeUndefined();
     expect(entry().seo?.canonical).toBeUndefined();
-    expect(session.historyInfo().entries.map((e) => e.label).slice(steps)).toEqual(['Change post browser title', 'Use the default sharing image', 'Clear post canonical URL']);
+    expect(
+      session
+        .historyInfo()
+        .entries.map((e) => e.label)
+        .slice(steps)
+    ).toEqual(['Change post browser title', 'Use the default sharing image', 'Clear post canonical URL']);
     // Only spaces changed: nothing is written.
     await change({ kind: 'description', text: '  Throw, glaze and fire at the spring open studio.' });
     expect(session.historyInfo().entries.length).toBe(steps + 3);
@@ -175,7 +251,8 @@ describe('saving a post’s search settings from the SEO view', () => {
     await savePostSeo(spring, edit);
     const fromView = entry();
     // The writer's own: the same edit, sent through its update (PostWriter's `update(edit.fields, edit.label)`).
-    const writer = applyOperations(blog, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', ...edit.fields } as never]).state.collections.posts.entries.en_spring;
+    const writer = applyOperations(blog, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', ...edit.fields } as never])
+      .state.collections.posts.entries.en_spring;
     expect(fromView.seo).toEqual(writer.seo);
     expect(fromView.body).toEqual(writer.body);
     expect(fromView.title).toBe(writer.title);
@@ -214,7 +291,10 @@ describe('saving a post’s search settings from the SEO view', () => {
     const followed = writerOn(spring);
     const edit = postSeoEdit(entry(), { kind: 'title', text: 'Spring at Riverside' })!;
     // The post is removed after the view showed it: its change is refused, and the writer hears so.
-    await session.apply({ operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }] }, { label: 'Delete post', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }] },
+      { label: 'Delete post', source: 'user' }
+    );
     refresh(null);
     expect(await savePostSeo(spring, edit)).toBeNull();
     expect(followed).toHaveLength(1);
@@ -223,7 +303,12 @@ describe('saving a post’s search settings from the SEO view', () => {
 
   it('stops handing changes over once the writer lets go of the post', async () => {
     const followed: Array<Promise<unknown>> = [];
-    const off = setOpenWriter(async () => true, undefined, spring, (c) => void followed.push(c));
+    const off = setOpenWriter(
+      async () => true,
+      undefined,
+      spring,
+      (c) => void followed.push(c)
+    );
     off();
     await change({ kind: 'title', text: 'Spring at Riverside' });
     expect(followed).toHaveLength(0);
@@ -232,7 +317,12 @@ describe('saving a post’s search settings from the SEO view', () => {
 
   it('hands changes to the writer open now, not to one it replaced that lets go late', async () => {
     const earlier: Array<Promise<unknown>> = [];
-    const offEarlier = setOpenWriter(async () => true, undefined, spring, (c) => void earlier.push(c));
+    const offEarlier = setOpenWriter(
+      async () => true,
+      undefined,
+      spring,
+      (c) => void earlier.push(c)
+    );
     const now = writerOn(spring);
     // The writer it replaced lets go after the new one registered: the new one still follows.
     offEarlier();
@@ -246,7 +336,16 @@ describe('the same search title typed in the writer and in the view', () => {
   /** Commit `text` as a typed edit of the post's browser title, typed in `control` from the project at `base`. */
   const typed = async (control: object, text: string, base: ProjectSnapshot | null) => {
     let done: Promise<unknown> = Promise.resolve();
-    store.commitDraft(base, () => (done = store.applyOps([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', seoTitle: text }], 'Change post browser title')), text, { control });
+    store.commitDraft(
+      base,
+      () =>
+        (done = store.applyOps(
+          [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', seoTitle: text }],
+          'Change post browser title'
+        )),
+      text,
+      { control }
+    );
     await done;
   };
 

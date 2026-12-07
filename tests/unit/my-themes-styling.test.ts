@@ -12,7 +12,7 @@ describe('Settings → Themes headings and intro copy', () => {
   });
 
   it('zeroes the margins and mutes the intro copy inside the grid', () => {
-    expect(css).toMatch(/\.my-themes \.settings-group-title \{ margin: 0; \}/);
-    expect(css).toMatch(/\.my-themes section > \.note \{ margin: 0; color: var\(--text-2\); \}/);
+    expect(css).toMatch(/\.my-themes \.settings-group-title \{\s*margin: 0;\s*\}/);
+    expect(css).toMatch(/\.my-themes section > \.note \{\s*margin: 0;\s*color: var\(--text-2\);\s*\}/);
   });
 });

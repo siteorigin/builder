@@ -6,7 +6,21 @@
 
 import { textPreview } from './dom.js';
 import { backgroundOf, colorReader, contrastOf, hexOf, luminance, NONE, onCanvas, over, pm } from './colors.js';
-import { boxChildren, boxed, boxOf, boxRect, CHILD_NODES, childrenOf, crossing, drawn, findingDesc, layerCache, parentOf, PHONE_MAX_WIDTH, visuallyHidden } from './readability.js';
+import {
+  boxChildren,
+  boxed,
+  boxOf,
+  boxRect,
+  CHILD_NODES,
+  childrenOf,
+  crossing,
+  drawn,
+  findingDesc,
+  layerCache,
+  parentOf,
+  PHONE_MAX_WIDTH,
+  visuallyHidden
+} from './readability.js';
 
 /** How many sections in a row make a run worth a note. */
 const RHYTHM_RUN = 3;
@@ -34,7 +48,9 @@ const CONTROLS = 'a[href], button, input[type="submit"], input[type="button"], [
 const MAX_LEVEL_BOXES = 60;
 const MAX_LAYOUT_VISITS = 40;
 /** offsetWidth, offsetHeight, clientLeft, clientTop, clientWidth and clientHeight, read as the element's own. */
-const METRICS = ['offsetWidth', 'offsetHeight', 'clientLeft', 'clientTop', 'clientWidth', 'clientHeight'].map((k) => Object.getOwnPropertyDescriptor(k.startsWith('offset') ? HTMLElement.prototype : Element.prototype, k).get);
+const METRICS = ['offsetWidth', 'offsetHeight', 'clientLeft', 'clientTop', 'clientWidth', 'clientHeight'].map(
+  (k) => Object.getOwnPropertyDescriptor(k.startsWith('offset') ? HTMLElement.prototype : Element.prototype, k).get
+);
 /** The longest report that keeps its rhythm notes, well inside the longest message the editor accepts (200,000). */
 export const MAX_REPORT_CHARS = 190_000;
 
@@ -89,7 +105,14 @@ function pageSections(own, rootIds, deadline) {
     let a = null;
     for (const b of boxes) {
       const r = boxRect(b);
-      a = a ? { left: Math.min(a.left, r.left), top: Math.min(a.top, r.top), right: Math.max(a.right, r.right), bottom: Math.max(a.bottom, r.bottom) } : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      a = a
+        ? {
+            left: Math.min(a.left, r.left),
+            top: Math.min(a.top, r.top),
+            right: Math.max(a.right, r.right),
+            bottom: Math.max(a.bottom, r.bottom)
+          }
+        : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     }
     return a && { ...a, width: a.right - a.left, height: a.bottom - a.top };
   };
@@ -171,7 +194,8 @@ function flowBoxes(el) {
 /** Whether `el` shows text a reader sees (text for screen readers only does not count), from its first text nodes. */
 function showsText(el) {
   const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let t = tw.nextNode(), n = 0; t && n < 100; t = tw.nextNode(), n++) if (t.textContent.trim() && parentOf(t) && drawn(parentOf(t)) && !visuallyHidden(boxed(parentOf(t)))) return true;
+  for (let t = tw.nextNode(), n = 0; t && n < 100; t = tw.nextNode(), n++)
+    if (t.textContent.trim() && parentOf(t) && drawn(parentOf(t)) && !visuallyHidden(boxed(parentOf(t)))) return true;
   return false;
 }
 
@@ -253,7 +277,11 @@ function layoutOf(section, layerOf, deadline) {
     }
     return found;
   };
-  const got = walk(section.boxes.map((el) => ({ el, r: boxOf(boxRect(el)) })), 0, true);
+  const got = walk(
+    section.boxes.map((el) => ({ el, r: boxOf(boxRect(el)) })),
+    0,
+    true
+  );
   if (got === UNKNOWN) return null;
   if (got) return { ...got, panels };
   const heading = section.boxes.map((b) => (b.matches(TEXT_BLOCKS) ? b : b.querySelector(TEXT_BLOCKS))).find(Boolean);
@@ -276,9 +304,14 @@ function describeColumns({ lanes, span, peers }) {
     const where = pictured ? ` with the picture on the ${side === 0 ? 'left' : 'right'}` : '';
     return { key: `split:${pictured ? (side === 0 ? 'start' : 'end') : 'none'}:${shares.join('/')}`, words: `two columns${where}` };
   }
-  const kind = peers.every(media) ? 'pictures' : peers.every((b) => b.r.height < 100 && !b.el.querySelector('p, h1, h2, h3, h4, h5, h6')) ? 'items' : 'cards';
+  const kind = peers.every(media)
+    ? 'pictures'
+    : peers.every((b) => b.r.height < 100 && !b.el.querySelector('p, h1, h2, h3, h4, h5, h6'))
+      ? 'items'
+      : 'cards';
   const even = Math.max(...shares) - Math.min(...shares) <= 5;
-  const words = kind === 'items' ? `a row of ${countWord(n)} small items` : `${countWord(n)} ${kind === 'pictures' ? 'picture' : 'card'} columns`;
+  const words =
+    kind === 'items' ? `a row of ${countWord(n)} small items` : `${countWord(n)} ${kind === 'pictures' ? 'picture' : 'card'} columns`;
   return { key: `grid:${kind}:${n}:${even ? 'even' : shares.join('/')}`, words };
 }
 
@@ -319,7 +352,8 @@ function filledButtons(section, layerOf, read, budget, vw) {
       if (budget.controls-- <= 0) return n;
       if (el.closest('nav, summary, [role="tablist"], [role="menu"], [role="menubar"], :disabled, [aria-disabled="true"]')) continue;
       // A button that opens a dialog (a booking form) is an action; one that opens a menu or a list is not.
-      if (el.matches('[aria-expanded], [aria-haspopup]:not([aria-haspopup="dialog"]), [aria-controls], [aria-pressed], [role="tab"]')) continue;
+      if (el.matches('[aria-expanded], [aria-haspopup]:not([aria-haspopup="dialog"]), [aria-controls], [aria-pressed], [role="tab"]'))
+        continue;
       if (el.tagName === 'A' && /^#?$/.test((el.getAttribute('href') || '').trim())) continue;
       if (el.querySelector(`${PICTURES}, p, li, h1, h2, h3, h4, h5, h6, figure`)) continue;
       const name = ((el.tagName === 'INPUT' ? el.value : el.textContent) || el.getAttribute('aria-label') || '').trim();
@@ -327,7 +361,11 @@ function filledButtons(section, layerOf, read, budget, vw) {
       const s = getComputedStyle(el);
       const r = boxRect(el);
       if (visuallyHidden(el, s) || s.display === 'inline' || r.height > BUTTON_MAX_HEIGHT || !inView(el, r, vw, b)) continue;
-      if ((parseFloat(s.paddingTop) + parseFloat(s.paddingBottom)) / 2 < 4 || (parseFloat(s.paddingLeft) + parseFloat(s.paddingRight)) / 2 < 8) continue;
+      if (
+        (parseFloat(s.paddingTop) + parseFloat(s.paddingBottom)) / 2 < 4 ||
+        (parseFloat(s.paddingLeft) + parseFloat(s.paddingRight)) / 2 < 8
+      )
+        continue;
       const fill = read(s.backgroundColor);
       const image = backgroundOf(s.backgroundImage, read);
       const around = surfaceOf(parentOf(el), layerOf);
@@ -360,7 +398,10 @@ export function rhythm(vw, page, deadline) {
       if (Date.now() > deadline) return null;
       if (!s.boxes.length) continue;
       // The surface behind the section: one band, or boxes that all sit on the same one.
-      const surfaces = s.boxes.length > MAX_LEVEL_BOXES ? [null] : s.boxes.map((b) => (pictureShare(b, boxOf(boxRect(b))) < 0.5 ? surfaceOf(b, layerOf) : null));
+      const surfaces =
+        s.boxes.length > MAX_LEVEL_BOXES
+          ? [null]
+          : s.boxes.map((b) => (pictureShare(b, boxOf(boxRect(b))) < 0.5 ? surfaceOf(b, layerOf) : null));
       s.surface = surfaces.every((c) => tone(c, surfaces[0])) ? surfaces[0] : null;
       // At phone width most sections stack into one column by design: only columns still side by side compare.
       s.layout = layoutOf(s, layerOf, deadline);
@@ -377,7 +418,8 @@ export function rhythm(vw, page, deadline) {
     // Runs of sections in a row: shown one after another and below each other (not side by side in one band), and
     // unbroken by one that rendered nothing (a page the preview has not caught up with). Below means starting past
     // the middle of the one before: a section pulled up over its neighbour still follows it.
-    const next = (prev, s) => !!prev.boxes.length && !!s.boxes.length && s.shown === prev.shown + 1 && s.area.top > prev.area.top + prev.area.height / 2;
+    const next = (prev, s) =>
+      !!prev.boxes.length && !!s.boxes.length && s.shown === prev.shown + 1 && s.area.top > prev.area.top + prev.area.height / 2;
     const longest = (same) => {
       let best = null;
       let start = 0;
@@ -389,9 +431,18 @@ export function rhythm(vw, page, deadline) {
       return best;
     };
     const samePanels = (a, b) => a.length === b.length && a.every((c, i) => tone(c, b[i]));
-    const sameLook = (first, s) => !!first.layout && !!s.layout && first.layout.key === s.layout.key && tone(first.surface, s.surface) && samePanels(first.layout.panels, s.layout.panels);
+    const sameLook = (first, s) =>
+      !!first.layout &&
+      !!s.layout &&
+      first.layout.key === s.layout.key &&
+      tone(first.surface, s.surface) &&
+      samePanels(first.layout.panels, s.layout.panels);
     const repeated = longest((first, s) => sameLook(first, s));
-    const ends = (run) => ({ sections: { first: run[0].n, last: run[run.length - 1].n }, desc: run[0].desc, with: { desc: run[run.length - 1].desc } });
+    const ends = (run) => ({
+      sections: { first: run[0].n, last: run[run.length - 1].n },
+      desc: run[0].desc,
+      with: { desc: run[run.length - 1].desc }
+    });
     if (repeated) {
       const bg = hexOf(repeated[0].surface);
       notes.push({
@@ -418,13 +469,18 @@ export function rhythm(vw, page, deadline) {
     const seen = (h) => h.textContent.trim() && drawn(h) && !visuallyHidden(h);
     const allH1 = [...document.querySelectorAll('h1')];
     const heads = [];
-    for (const s of sections) for (const b of s.boxes) for (const h of [b, ...b.querySelectorAll(HEADINGS)]) if (h.matches(HEADINGS) && heads.length <= MAX_RHYTHM_HEADINGS) heads.push(h);
+    for (const s of sections)
+      for (const b of s.boxes)
+        for (const h of [b, ...b.querySelectorAll(HEADINGS)]) if (h.matches(HEADINGS) && heads.length <= MAX_RHYTHM_HEADINGS) heads.push(h);
     const listed = heads.length <= MAX_RHYTHM_HEADINGS && allH1.length <= MAX_RHYTHM_HEADINGS;
     const shown = listed ? heads.filter(seen) : [];
     const h1s = listed && allH1.filter(seen).length === 1 ? shown.filter((h) => h.tagName === 'H1') : [];
     if (h1s.length === 1) {
       const top = parseFloat(getComputedStyle(h1s[0]).fontSize);
-      const big = shown.filter((h) => h.tagName !== 'H1').map((h) => ({ h, size: parseFloat(getComputedStyle(h).fontSize) })).filter((x) => x.size >= top - 0.01);
+      const big = shown
+        .filter((h) => h.tagName !== 'H1')
+        .map((h) => ({ h, size: parseFloat(getComputedStyle(h).fontSize) }))
+        .filter((x) => x.size >= top - 0.01);
       if (big.length) {
         const worst = big.reduce((a, b) => (b.size > a.size ? b : a));
         const level = worst.h.tagName.toLowerCase();

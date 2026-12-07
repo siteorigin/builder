@@ -24,13 +24,38 @@ const LATER = '2026-11-21T10:00:00.000Z';
 function project(removal?: SourceDoc['removal']): ProjectState {
   let s = createStarterState('business', 'Sources', false);
   s = applyOperations(s, [
-    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' }, photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } } } },
-    { type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: { credentials: { token: { $secret: 'people-token' } } }, ...(removal ? { removal } : {}) }
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      pages: { detail: true, archive: false },
+      route: '/team/',
+      fields: {
+        role: { type: 'string', label: 'Role', default: '' },
+        photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } }
+      }
+    },
+    {
+      type: 'source.upsert',
+      sourceId: 'people',
+      name: 'People API',
+      adapter: 'fixture',
+      collectionId: 'team',
+      config: { credentials: { token: { $secret: 'people-token' } } },
+      ...(removal ? { removal } : {})
+    }
   ] as EditOperation[]).state;
   return s;
 }
 
-const rec = (id: string, extra: Partial<NormalizedRecord> = {}): NormalizedRecord => ({ externalId: id, title: `Person ${id}`, publishedAt: '2026-01-01', values: { role: 'Maker' }, ...extra });
+const rec = (id: string, extra: Partial<NormalizedRecord> = {}): NormalizedRecord => ({
+  externalId: id,
+  title: `Person ${id}`,
+  publishedAt: '2026-01-01',
+  values: { role: 'Maker' },
+  ...extra
+});
 
 /** The project with a local news entry whose text links to entry `id`. */
 function linkTo(s: ProjectState, id: string): ProjectState {
@@ -45,7 +70,9 @@ function sync(s: ProjectState, records: NormalizedRecord[], at = AT, assets = ne
   const source = s.sources!.people;
   const plan = planSourceSync(s, source, records, at);
   const ops = syncOperations(plan, s, assets);
-  const next = applyOperations(s, ops, { sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance } }).state;
+  const next = applyOperations(s, ops, {
+    sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance }
+  }).state;
   return { plan, next };
 }
 
@@ -58,7 +85,12 @@ describe('planning a sync', () => {
     const team = next.collections.team;
     expect(team.settings.sourceId).toBe('people');
     const one = team.entries[syncedEntryId('people', '1', () => false)];
-    expect(one).toMatchObject({ title: 'Person 1', draft: false, values: { role: 'Maker' }, source: { sourceId: 'people', externalId: '1', syncedAt: AT, contentHash: recordHash(rec('1')) } });
+    expect(one).toMatchObject({
+      title: 'Person 1',
+      draft: false,
+      values: { role: 'Maker' },
+      source: { sourceId: 'people', externalId: '1', syncedAt: AT, contentHash: recordHash(rec('1')) }
+    });
     expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
     // The same records, planned again from the same project, plan the same, in whatever order they come: only the
     // collection's order follows the source's.
@@ -76,12 +108,19 @@ describe('planning a sync', () => {
     expect(Object.keys(next.collections.team.entries).sort()).toEqual(ids);
     const id1 = syncedEntryId('people', '1', () => false);
     const id2 = syncedEntryId('people', '2', () => false);
-    expect(next.collections.team.entries[id1]).toMatchObject({ title: 'Person One', slug: first.collections.team.entries[id1].slug, source: { syncedAt: LATER, contentHash: recordHash(rec('1', { title: 'Person One' })) } });
+    expect(next.collections.team.entries[id1]).toMatchObject({
+      title: 'Person One',
+      slug: first.collections.team.entries[id1].slug,
+      source: { syncedAt: LATER, contentHash: recordHash(rec('1', { title: 'Person One' })) }
+    });
     expect(next.collections.team.entries[id1].author).toBeUndefined();
     expect(next.collections.team.entries[id1].excerpt).toBeUndefined();
     // Not written at all: the very same entry, provenance and all.
     expect(next.collections.team.entries[id2]).toEqual(first.collections.team.entries[id2]);
-    expect(knownHashes(next, next.sources!.people)).toEqual({ '1': recordHash(rec('1', { title: 'Person One' })), '2': recordHash(rec('2')) });
+    expect(knownHashes(next, next.sources!.people)).toEqual({
+      '1': recordHash(rec('1', { title: 'Person One' })),
+      '2': recordHash(rec('2'))
+    });
     // Nothing changed since: nothing to do.
     expect(planIsEmpty(planSourceSync(next, next.sources!.people, [rec('1', { title: 'Person One' }), rec('2')], LATER))).toBe(true);
   });
@@ -154,9 +193,19 @@ describe('planning a sync', () => {
     twice.collections.team.entries.en_copy1 = { ...structuredClone(twice.collections.team.entries[id]), id: 'en_copy1', slug: 'copy' };
     expect(() => planSourceSync(twice, twice.sources!.people, [rec('1')], LATER)).toThrow(/same record/);
     // The source moved to another collection by hand while the first stays attached: no second collection is claimed.
-    const moved = applyOperations(synced, [{ type: 'collection.create', collectionId: 'directory', name: 'Directory', kind: 'structured', pages: { detail: false, archive: false } }] as EditOperation[]).state;
+    const moved = applyOperations(synced, [
+      {
+        type: 'collection.create',
+        collectionId: 'directory',
+        name: 'Directory',
+        kind: 'structured',
+        pages: { detail: false, archive: false }
+      }
+    ] as EditOperation[]).state;
     moved.sources!.people = { ...moved.sources!.people, collectionId: 'directory' };
-    expect(() => planSourceSync(moved, moved.sources!.people, [rec('1')], LATER)).toThrow(/Team collection is synced from “People API” too/);
+    expect(() => planSourceSync(moved, moved.sources!.people, [rec('1')], LATER)).toThrow(
+      /Team collection is synced from “People API” too/
+    );
     const rival = structuredClone(project());
     rival.sources!.more = { ...rival.sources!.people, id: 'more', name: 'More people' };
     expect(() => planSourceSync(rival, rival.sources!.people, [rec('1')], AT)).toThrow(/“More people” syncs into the Team collection too/);
@@ -165,7 +214,11 @@ describe('planning a sync', () => {
   it('frees a removed entry’s address for a new record in the same sync, and never takes an old address the author keeps', () => {
     const s = sync(project('remove'), [rec('1'), rec('2', { slug: 'ben' })]).next;
     const { next } = sync(s, [rec('1'), rec('3', { slug: 'ben' })], LATER);
-    expect(Object.values(next.collections.team.entries).map((e) => [e.source?.externalId, e.slug]).sort()).toEqual([
+    expect(
+      Object.values(next.collections.team.entries)
+        .map((e) => [e.source?.externalId, e.slug])
+        .sort()
+    ).toEqual([
       ['1', 'person-1'],
       ['3', 'ben']
     ]);
@@ -178,14 +231,22 @@ describe('planning a sync', () => {
 
 describe('a record’s terms and search settings (#2169)', () => {
   it('writes them with the record, and a record that stops giving them takes them away', () => {
-    const s = applyOperations(project(), [{ type: 'collection.update', collectionId: 'team', taxonomies: { office: { label: 'Office', terms: { cpt: { label: 'Cape Town' }, syd: { label: 'Sydney' } } } } }] as EditOperation[]).state;
+    const s = applyOperations(project(), [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        taxonomies: { office: { label: 'Office', terms: { cpt: { label: 'Cape Town' }, syd: { label: 'Sydney' } } } }
+      }
+    ] as EditOperation[]).state;
     const seo = { title: 'Meet Ana', description: 'Ana makes things.', canonical: 'https://old.example/ana', noindex: true };
     const id = syncedEntryId('people', '1', () => false);
     const { next } = sync(s, [rec('1', { terms: { office: ['syd', 'cpt'] }, seo })]);
     expect(next.collections.team.entries[id]).toMatchObject({ terms: { office: ['syd', 'cpt'] }, seo });
     expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
     // The same again changes nothing.
-    expect(planIsEmpty(planSourceSync(next, next.sources!.people, [rec('1', { terms: { office: ['syd', 'cpt'] }, seo })], LATER))).toBe(true);
+    expect(planIsEmpty(planSourceSync(next, next.sources!.people, [rec('1', { terms: { office: ['syd', 'cpt'] }, seo })], LATER))).toBe(
+      true
+    );
     const { next: after } = sync(next, [rec('1')], LATER);
     expect(after.collections.team.entries[id].terms.office ?? []).toEqual([]);
     expect(after.collections.team.entries[id].seo).toBeUndefined();
@@ -193,16 +254,32 @@ describe('a record’s terms and search settings (#2169)', () => {
     const { plan, next: hidden } = sync(after, [rec('1', { seo: { noindex: true } })], LATER);
     expect(plan.updates.map((u) => u.entryId)).toEqual([id]);
     expect(hidden.collections.team.entries[id].seo).toEqual({ noindex: true });
-    expect(sync(hidden, [rec('1', { seo: { title: 'New title' } })], LATER).next.collections.team.entries[id].seo).toEqual({ title: 'New title' });
+    expect(sync(hidden, [rec('1', { seo: { title: 'New title' } })], LATER).next.collections.team.entries[id].seo).toEqual({
+      title: 'New title'
+    });
   });
 
   it('refuses a record filed under a term or grouping the collection lacks, even one unchanged since it was written', () => {
-    const s = applyOperations(project(), [{ type: 'collection.update', collectionId: 'team', taxonomies: { office: { label: 'Office', terms: { cpt: { label: 'Cape Town' } } } } }] as EditOperation[]).state;
+    const s = applyOperations(project(), [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        taxonomies: { office: { label: 'Office', terms: { cpt: { label: 'Cape Town' } } } }
+      }
+    ] as EditOperation[]).state;
     const { next } = sync(s, [rec('1', { terms: { office: ['cpt'] } })]);
     // The term deleted in Content since: the same record again is said, never passed over as unchanged.
-    const gone = applyOperations(next, [{ type: 'collection.update', collectionId: 'team', taxonomies: { office: { label: 'Office', terms: {} } } }] as EditOperation[], { sourceSync: { sourceId: 'people', collectionId: 'team', provenance: {} } }).state;
-    expect(() => planSourceSync(gone, gone.sources!.people, [rec('1', { terms: { office: ['cpt'] } })], LATER)).toThrow(/files a record under a term Office does not have/);
-    expect(() => planSourceSync(next, next.sources!.people, [rec('1', { terms: { region: ['cpt'] } })], LATER)).toThrow(/a grouping the Team collection does not have \(region\)/);
+    const gone = applyOperations(
+      next,
+      [{ type: 'collection.update', collectionId: 'team', taxonomies: { office: { label: 'Office', terms: {} } } }] as EditOperation[],
+      { sourceSync: { sourceId: 'people', collectionId: 'team', provenance: {} } }
+    ).state;
+    expect(() => planSourceSync(gone, gone.sources!.people, [rec('1', { terms: { office: ['cpt'] } })], LATER)).toThrow(
+      /files a record under a term Office does not have/
+    );
+    expect(() => planSourceSync(next, next.sources!.people, [rec('1', { terms: { region: ['cpt'] } })], LATER)).toThrow(
+      /a grouping the Team collection does not have \(region\)/
+    );
   });
 });
 
@@ -211,14 +288,23 @@ describe('the order of a synced collection (#2245)', () => {
   const undated = (id: string, title: string) => rec(id, { title, publishedAt: '2026-01-01' });
 
   it('lists the entries in the order the source gave its records, whatever their IDs sort as', () => {
-    const records = [undated('skagerak', 'Skagerak'), undated('vatten', 'Vatten'), undated('tromso', 'Tromsø'), undated('kattegat', 'Kattegat')];
+    const records = [
+      undated('skagerak', 'Skagerak'),
+      undated('vatten', 'Vatten'),
+      undated('tromso', 'Tromsø'),
+      undated('kattegat', 'Kattegat')
+    ];
     const { next } = sync(project(), records);
     expect(titles(next)).toEqual(['Skagerak', 'Vatten', 'Tromsø', 'Kattegat']);
     expect(validateState(next).filter((d) => d.code === 'ENTRY_ORDER_INVALID')).toEqual([]);
     // Told to the assistant as the source's order, not one an author chose.
     expect(collectionsSummary(next).find((c) => c.id === 'team')).toMatchObject({ readOnly: true, order: 'source' });
     // Dated, the source's order still wins over newest first.
-    const dated = sync(project(), [rec('x', { title: 'Oldest', publishedAt: '2026-01-01' }), rec('y', { title: 'Newest', publishedAt: '2026-03-01' }), rec('z', { title: 'Middle', publishedAt: '2026-02-01' })]).next;
+    const dated = sync(project(), [
+      rec('x', { title: 'Oldest', publishedAt: '2026-01-01' }),
+      rec('y', { title: 'Newest', publishedAt: '2026-03-01' }),
+      rec('z', { title: 'Middle', publishedAt: '2026-02-01' })
+    ]).next;
     expect(titles(dated)).toEqual(['Oldest', 'Newest', 'Middle']);
   });
 
@@ -242,7 +328,10 @@ describe('the order of a synced collection (#2245)', () => {
     expect(titles(removed)).toEqual(['C', 'A']);
     expect(validateState(removed).filter((d) => d.code === 'ENTRY_ORDER_INVALID')).toEqual([]);
     // Several gone, in the order they had, whichever way their IDs sort.
-    for (const had of [['E', 'B'], ['B', 'E']]) {
+    for (const had of [
+      ['E', 'B'],
+      ['B', 'E']
+    ]) {
       const before = sync(project(), [...had.map((t) => undated(t.toLowerCase(), t)), undated('a', 'A')]).next;
       expect(titles(sync(before, [undated('a', 'A')], LATER).next)).toEqual(['A', ...had]);
     }
@@ -264,26 +353,54 @@ describe('the sync grant', () => {
   it('writes its own collection only, and leaves every manual edit of a synced collection refused', () => {
     const synced = sync(project(), [rec('1')]).next;
     const id = syncedEntryId('people', '1', () => false);
-    expect(() => applyOperations(synced, [{ type: 'entry.update', collectionId: 'team', entryId: id, title: 'Edited' }])).toThrow(/synced from an external source/);
+    expect(() => applyOperations(synced, [{ type: 'entry.update', collectionId: 'team', entryId: id, title: 'Edited' }])).toThrow(
+      /synced from an external source/
+    );
     // Nor put in another order, or none: the source's order is the collection's (#2245).
     expect(() => applyOperations(synced, [{ type: 'entry.reorder', collectionId: 'team', entryIds: [id] }])).toThrow(/cannot be reordered/);
     expect(() => applyOperations(synced, [{ type: 'entry.reorder', collectionId: 'team', entryIds: null }])).toThrow(/cannot be reordered/);
-    expect(sourceSyncRefusal([{ type: 'entry.reorder', collectionId: 'team', entryIds: null }], { sourceId: 'people', collectionId: 'team', provenance: {} })).toMatch(/orders its entries as its source does/);
-    expect(sourceSyncRefusal([{ type: 'entry.reorder', collectionId: 'other', entryIds: [] }], { sourceId: 'people', collectionId: 'team', provenance: {} })).toMatch(/only the collection/);
+    expect(
+      sourceSyncRefusal([{ type: 'entry.reorder', collectionId: 'team', entryIds: null }], {
+        sourceId: 'people',
+        collectionId: 'team',
+        provenance: {}
+      })
+    ).toMatch(/orders its entries as its source does/);
+    expect(
+      sourceSyncRefusal([{ type: 'entry.reorder', collectionId: 'other', entryIds: [] }], {
+        sourceId: 'people',
+        collectionId: 'team',
+        provenance: {}
+      })
+    ).toMatch(/only the collection/);
     // Detached, it is the author's to order.
     const detached = structuredClone(synced);
     delete detached.collections.team.settings.sourceId;
-    expect(applyOperations(detached, [{ type: 'entry.reorder', collectionId: 'team', entryIds: null }]).state.collections.team.settings.entryOrder).toBeUndefined();
+    expect(
+      applyOperations(detached, [{ type: 'entry.reorder', collectionId: 'team', entryIds: null }]).state.collections.team.settings
+        .entryOrder
+    ).toBeUndefined();
     // Another synced collection stays read-only, grant or not.
-    const two = applyOperations(synced, [{ type: 'collection.create', collectionId: 'more', name: 'More', kind: 'structured', pages: { detail: false, archive: false } }]).state;
+    const two = applyOperations(synced, [
+      { type: 'collection.create', collectionId: 'more', name: 'More', kind: 'structured', pages: { detail: false, archive: false } }
+    ]).state;
     two.collections.more.settings.sourceId = 'other';
-    two.collections.more.entries.en_other1 = { ...structuredClone(synced.collections.team.entries[id]), id: 'en_other1', slug: 'other-1', source: { sourceId: 'other', externalId: '9', syncedAt: AT, contentHash: 'x' } };
+    two.collections.more.entries.en_other1 = {
+      ...structuredClone(synced.collections.team.entries[id]),
+      id: 'en_other1',
+      slug: 'other-1',
+      source: { sourceId: 'other', externalId: '9', syncedAt: AT, contentHash: 'x' }
+    };
     const grant = { sourceId: 'people', collectionId: 'team', provenance: {} };
-    expect(() => applyOperations(two, [{ type: 'entry.update', collectionId: 'more', entryId: 'en_other1', title: 'Edited' }], { sourceSync: grant })).toThrow(/synced from an external source/);
+    expect(() =>
+      applyOperations(two, [{ type: 'entry.update', collectionId: 'more', entryId: 'en_other1', title: 'Edited' }], { sourceSync: grant })
+    ).toThrow(/synced from an external source/);
     // The grant of a source that no longer syncs into the collection writes nothing.
     const moved = structuredClone(synced);
     moved.sources!.people = { ...moved.sources!.people, collectionId: 'more' };
-    expect(() => applyOperations(moved, [{ type: 'entry.update', collectionId: 'team', entryId: id, title: 'Edited' }], { sourceSync: grant })).toThrow(/changed while it was being synced/);
+    expect(() =>
+      applyOperations(moved, [{ type: 'entry.update', collectionId: 'team', entryId: id, title: 'Edited' }], { sourceSync: grant })
+    ).toThrow(/changed while it was being synced/);
   });
 });
 
@@ -301,10 +418,29 @@ describe('what History may not undo around a sync', () => {
 
   it('reads what a synced entry needs from where its schema puts it, never from a plain value', () => {
     const base = applyOperations(project(), [
-      { type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role', default: '' }, assetId: { type: 'string', label: 'Code', default: '' }, photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } } } }
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role', default: '' },
+          assetId: { type: 'string', label: 'Code', default: '' },
+          photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } }
+        }
+      }
     ] as EditOperation[]).state;
     const asset = 'img_photo1';
-    base.assets.assets[asset] = { id: asset, name: 'Photo', file: 'static/assets/photo-1a2b3c4d.png', mime: 'image/png', bytes: 10, width: 8, height: 8, hash: 'x', kind: 'image', createdAt: AT };
+    base.assets.assets[asset] = {
+      id: asset,
+      name: 'Photo',
+      file: 'static/assets/photo-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: 10,
+      width: 8,
+      height: 8,
+      hash: 'x',
+      kind: 'image',
+      createdAt: AT
+    };
     const synced = sync(base, [rec('1', { values: { role: 'Maker', assetId: asset } })]).next;
     const without = structuredClone(synced);
     delete without.assets.assets[asset];

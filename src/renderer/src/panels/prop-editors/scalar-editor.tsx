@@ -20,7 +20,29 @@ import { ChoicesEditor } from './choices-editor';
  * the reason under it until it is corrected or put back with Escape. An emptied field sends nothing, and the saved
  * value comes back, unless it is `clearable`: then it sends null, for its default. The reason belongs to this field alone, so it goes with it.
  */
-function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLabel, placeholder, clearable, recover }: { schema: NumberProp; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string; placeholder?: string; clearable?: boolean; recover?: string }) {
+function NumberInput({
+  schema,
+  value,
+  onChange,
+  id,
+  describedBy,
+  invalid,
+  ariaLabel,
+  placeholder,
+  clearable,
+  recover
+}: {
+  schema: NumberProp;
+  value: unknown;
+  onChange: (v: unknown, edit?: PendingEdit) => unknown;
+  id?: string;
+  describedBy?: string;
+  invalid?: boolean;
+  ariaLabel?: string;
+  placeholder?: string;
+  clearable?: boolean;
+  recover?: string;
+}) {
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = `${useId()}-problem`;
   return (
@@ -60,17 +82,71 @@ function NumberInput({ schema, value, onChange, id, describedBy, invalid, ariaLa
  * part, which would read as clearing it: nothing is committed then, and the saved day stays until the date is
  * finished or cleared.
  */
-function DateProp({ wired, value, onChange, name }: { wired: { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: true }; value: string; onChange: (v: unknown) => unknown; name?: string }) {
+function DateProp({
+  wired,
+  value,
+  onChange,
+  name
+}: {
+  wired: { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: true };
+  value: string;
+  onChange: (v: unknown) => unknown;
+  name?: string;
+}) {
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const unfinished = () => !!(input.current as HTMLInputElement | null)?.validity?.badInput;
-  return <DraftInput {...wired} type="date" inputRef={input} className={value ? 'input' : 'input date-empty'} value={value} ariaLabel={name} onCommit={(v) => (unfinished() || v === value || !(v === '' || isCalendarDate(v)) ? undefined : onChange(v))} />;
+  return (
+    <DraftInput
+      {...wired}
+      type="date"
+      inputRef={input}
+      className={value ? 'input' : 'input date-empty'}
+      value={value}
+      ariaLabel={name}
+      onCommit={(v) => (unfinished() || v === value || !(v === '' || isCalendarDate(v)) ? undefined : onChange(v))}
+    />
+  );
 }
 
 /**
  * The control for one scalar value. With `id`, a visible <label htmlFor> names it and `describedBy` points at
  * its hint; without, it names itself with aria-label.
  */
-export function ScalarEditor({ schema, value, onChange, state, label, id, describedBy, invalid, onLive, onRevert, placeholder, everywhere, template, copyOnly, clearable, tooLong }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; id?: string; describedBy?: string; invalid?: boolean; onLive?: (text: string) => void; onRevert?: () => void; placeholder?: string; everywhere?: boolean; template?: CatalogueKind | null; copyOnly?: boolean; clearable?: boolean; tooLong?: (text: string) => string | undefined }) {
+export function ScalarEditor({
+  schema,
+  value,
+  onChange,
+  state,
+  label,
+  id,
+  describedBy,
+  invalid,
+  onLive,
+  onRevert,
+  placeholder,
+  everywhere,
+  template,
+  copyOnly,
+  clearable,
+  tooLong
+}: {
+  schema: ScalarPropSchema;
+  value: unknown;
+  onChange: (v: unknown, edit?: PendingEdit) => unknown;
+  state: ProjectState;
+  label?: string;
+  id?: string;
+  describedBy?: string;
+  invalid?: boolean;
+  onLive?: (text: string) => void;
+  onRevert?: () => void;
+  placeholder?: string;
+  everywhere?: boolean;
+  template?: CatalogueKind | null;
+  copyOnly?: boolean;
+  clearable?: boolean;
+  tooLong?: (text: string) => string | undefined;
+}) {
   const name = id ? undefined : (label ?? schema.label);
   const wired = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
   // The property's place (see FieldHome): what is typed and not saved yet is kept by it for a crash (lib/draft-copies.ts).
@@ -83,7 +159,25 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
       // Arabic) or an address, a key or a field's name, which stay left to right.
       // A one-line text wraps rather than hiding its end (a heading, a button's words), and Enter still saves it.
-      return <DraftInput {...wired} recover={home ? `${home.key}|text` : undefined} autosave multiline={schema.multiline} wrap={!schema.multiline} className={schema.multiline ? undefined : 'input input-wrap'} rows={schema.multiline ? 2 : undefined} value={String(value ?? '')} onCommit={onChange} onLive={onLive} onRevert={onRevert} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true, tooLong } : {})} />;
+      return (
+        <DraftInput
+          {...wired}
+          recover={home ? `${home.key}|text` : undefined}
+          autosave
+          multiline={schema.multiline}
+          wrap={!schema.multiline}
+          className={schema.multiline ? undefined : 'input input-wrap'}
+          rows={schema.multiline ? 2 : undefined}
+          value={String(value ?? '')}
+          onCommit={onChange}
+          onLive={onLive}
+          onRevert={onRevert}
+          ariaLabel={name}
+          placeholder={placeholder}
+          prose="auto"
+          {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true, tooLong } : {})}
+        />
+      );
     case 'richtext':
       return (
         <RichTextField
@@ -101,12 +195,31 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
         />
       );
     case 'number':
-      return <NumberInput schema={schema} value={value} onChange={onChange} id={id} describedBy={describedBy} invalid={invalid} ariaLabel={name} placeholder={placeholder} clearable={clearable} recover={home ? `${home.key}|number` : undefined} />;
+      return (
+        <NumberInput
+          schema={schema}
+          value={value}
+          onChange={onChange}
+          id={id}
+          describedBy={describedBy}
+          invalid={invalid}
+          ariaLabel={name}
+          placeholder={placeholder}
+          clearable={clearable}
+          recover={home ? `${home.key}|number` : undefined}
+        />
+      );
     case 'boolean':
       return <Switch id={id} describedBy={describedBy} checked={!!value} onChange={onChange} label={name ?? schema.label} />;
     case 'enum':
       return (
-        <select className="select" {...wired} value={String(value ?? schema.default)} onChange={(e) => onChange(e.target.value)} aria-label={name}>
+        <select
+          className="select"
+          {...wired}
+          value={String(value ?? schema.default)}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={name}
+        >
           {schema.options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -115,19 +228,63 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
         </select>
       );
     case 'link':
-      return <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={label ?? schema.label} everywhere={everywhere} />;
+      return (
+        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={label ?? schema.label} everywhere={everywhere} />
+      );
     case 'image':
       return <ImageEditor value={value as ImageValue} onChange={onChange} state={state} title={label ?? schema.label} />;
     case 'video':
-      return <VideoEditor value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} required={schema.required} />;
+      return (
+        <VideoEditor
+          value={value}
+          onChange={onChange}
+          state={state}
+          label={label ?? schema.label}
+          id={id}
+          describedBy={describedBy}
+          invalid={invalid}
+          required={schema.required}
+        />
+      );
     case 'audio':
-      return <AudioEditor value={value} onChange={onChange} state={state} title={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} />;
+      return (
+        <AudioEditor
+          value={value}
+          onChange={onChange}
+          state={state}
+          title={label ?? schema.label}
+          id={id}
+          describedBy={describedBy}
+          invalid={invalid}
+        />
+      );
     case 'icon':
-      return <IconPicker id={id} describedBy={describedBy} value={String(value ?? schema.default)} onChange={onChange} label={label ?? schema.label} />;
+      return (
+        <IconPicker
+          id={id}
+          describedBy={describedBy}
+          value={String(value ?? schema.default)}
+          onChange={onChange}
+          label={label ?? schema.label}
+        />
+      );
     case 'choices':
       return <ChoicesEditor schema={schema} value={value} onChange={onChange} label={label} />;
     case 'shopify':
-      return <ShopifyBindingField schema={schema} value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} everywhere={everywhere} template={template} />;
+      return (
+        <ShopifyBindingField
+          schema={schema}
+          value={value}
+          onChange={onChange}
+          state={state}
+          label={label ?? schema.label}
+          id={id}
+          describedBy={describedBy}
+          invalid={invalid}
+          everywhere={everywhere}
+          template={template}
+        />
+      );
     case 'token': {
       // The site's tokens of the property's group, by name. One a theme switch took away stays shown until changed.
       const ref = value && typeof value === 'object' ? (value as { token?: unknown }).token : undefined;

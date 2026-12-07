@@ -49,13 +49,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-carousel',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -74,14 +79,26 @@ function project() {
   const owner = { kind: 'page' as const, id: home };
   const r = applyOperations(s0, [
     { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' },
-    { type: 'node.insert', owner, index: 1, definitionId: design.id, props: { slides: [{ caption: 'A', image: { assetId: null, alt: '' }, link: { type: 'none', target: '' } }] } }
+    {
+      type: 'node.insert',
+      owner,
+      index: 1,
+      definitionId: design.id,
+      props: { slides: [{ caption: 'A', image: { assetId: null, alt: '' }, link: { type: 'none', target: '' } }] }
+    }
   ]);
   const placed = r.results[1].nodeId as string;
   const s: ProjectState = applyOperations(r.state, [{ type: 'component.detachInstance', owner, nodeId: placed }]).state;
   const nodes = s.pages[home].nodes;
   const track = Object.values(nodes).find((n) => n.kind === 'element' && n.carousel)!.id;
   nodes.n_plainlist = { id: 'n_plainlist', kind: 'element', tag: 'ul', children: [] } as ElementNode;
-  nodes.n_linklist = { id: 'n_linklist', kind: 'element', tag: 'ul', children: [], link: { type: 'url', target: 'https://example.com' } } as ElementNode;
+  nodes.n_linklist = {
+    id: 'n_linklist',
+    kind: 'element',
+    tag: 'ul',
+    children: [],
+    link: { type: 'url', target: 'https://example.com' }
+  } as ElementNode;
   nodes.n_box = { id: 'n_box', kind: 'element', tag: 'div', children: [] } as ElementNode;
   // Marks a hand edit can leave: on a container that is no list, and one that is not even `true`.
   nodes.n_stale = { id: 'n_stale', kind: 'element', tag: 'div', children: [], carousel: true } as ElementNode;
@@ -114,7 +131,10 @@ describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#233
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -125,14 +145,22 @@ describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#233
   });
 
   const show = async (patch: Record<string, unknown>) => {
-    await page.evaluate(([st, p]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, p), [s, { leftTab: null, ...patch }] as const);
+    await page.evaluate(([st, p]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, p), [
+      s,
+      { leftTab: null, ...patch }
+    ] as const);
     await page.locator('#dock-panel-inspect .panel-body.insp').waitFor();
     return page.getByRole('switch', { name: 'Carousel', exact: true });
   };
   const onPage = (nodeId: string) => show({ selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId } });
   /** The operations of each edit the Inspector has asked the app to make. */
-  const sent = () => page.evaluate(() => (globalThis as unknown as { sent: string[] }).sent.map((a) => (JSON.parse(a) as [{ operations: unknown[] }])[0].operations));
-  const toggled = (nodeId: string, value: boolean, owner: { kind: string; id: string } = { kind: 'page', id: home }) => [[{ type: 'node.setContent', owner, nodeId, field: 'carousel', value }]];
+  const sent = () =>
+    page.evaluate(() =>
+      (globalThis as unknown as { sent: string[] }).sent.map((a) => (JSON.parse(a) as [{ operations: unknown[] }])[0].operations)
+    );
+  const toggled = (nodeId: string, value: boolean, owner: { kind: string; id: string } = { kind: 'page', id: home }) => [
+    [{ type: 'node.setContent', owner, nodeId, field: 'carousel', value }]
+  ];
 
   it('shows a detached carousel as on, and turns it off', async () => {
     const control = await onPage(track);
@@ -165,7 +193,10 @@ describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#233
   });
 
   it('is on the list in the component’s own design too', async () => {
-    const control = await show({ definitionMode: { definitionId: design }, selection: { owner: { kind: 'component', id: design }, instancePath: [], nodeId: 'track' } });
+    const control = await show({
+      definitionMode: { definitionId: design },
+      selection: { owner: { kind: 'component', id: design }, instancePath: [], nodeId: 'track' }
+    });
     expect(await control.isChecked()).toBe(true);
     await control.click();
     await expect.poll(sent).toEqual(toggled('track', false, { kind: 'component', id: design }));

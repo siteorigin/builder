@@ -112,14 +112,42 @@ export interface FormRoutingReview {
 
 /** The review a refusal carries (session.apply's SCOPE_MISMATCH for a form's changes), or null for any other refusal. */
 export function formRoutingReview(error: { code?: string; details?: unknown } | undefined): FormRoutingReview | null {
-  const r = error?.code === 'SCOPE_MISMATCH' && error.details && typeof error.details === 'object' ? (error.details as { formRouting?: unknown }).formRouting : undefined;
+  const r =
+    error?.code === 'SCOPE_MISMATCH' && error.details && typeof error.details === 'object'
+      ? (error.details as { formRouting?: unknown }).formRouting
+      : undefined;
   if (!r || typeof r !== 'object') return null;
   const { id, operations, changes, headCode, search, consent } = r as Partial<FormRoutingReview>;
-  const head = headCode && typeof headCode === 'object' && typeof headCode.before === 'string' && typeof headCode.after === 'string' ? { before: headCode.before, after: headCode.after } : null;
-  const sent = search && typeof search === 'object' && (search.before === null || typeof search.before === 'string') && typeof search.after === 'string' && search.after ? { before: search.before, after: search.after } : null;
-  const loads = consent && typeof consent === 'object' && Array.isArray(consent.loads) && consent.loads.length && consent.loads.every((l) => typeof l === 'string' && l) ? { loads: [...consent.loads] } : null;
-  if (typeof id !== 'string' || typeof operations !== 'string' || !Array.isArray(changes) || (!changes.length && !head && !sent && !loads)) return null;
-  return { id, operations, changes, ...(head ? { headCode: head } : {}), ...(sent ? { search: sent } : {}), ...(loads ? { consent: loads } : {}) };
+  const head =
+    headCode && typeof headCode === 'object' && typeof headCode.before === 'string' && typeof headCode.after === 'string'
+      ? { before: headCode.before, after: headCode.after }
+      : null;
+  const sent =
+    search &&
+    typeof search === 'object' &&
+    (search.before === null || typeof search.before === 'string') &&
+    typeof search.after === 'string' &&
+    search.after
+      ? { before: search.before, after: search.after }
+      : null;
+  const loads =
+    consent &&
+    typeof consent === 'object' &&
+    Array.isArray(consent.loads) &&
+    consent.loads.length &&
+    consent.loads.every((l) => typeof l === 'string' && l)
+      ? { loads: [...consent.loads] }
+      : null;
+  if (typeof id !== 'string' || typeof operations !== 'string' || !Array.isArray(changes) || (!changes.length && !head && !sent && !loads))
+    return null;
+  return {
+    id,
+    operations,
+    changes,
+    ...(head ? { headCode: head } : {}),
+    ...(sent ? { search: sent } : {}),
+    ...(loads ? { consent: loads } : {})
+  };
 }
 
 /**
@@ -132,7 +160,17 @@ function shipped(def: ComponentDefinition): boolean {
   const props = JSON.stringify(def.properties);
   const tree = JSON.stringify(def.tree ?? null);
   return listThemes().some(
-    (t) => t.source !== 'user' && t.source !== 'dev' && t.components.some((c) => c.id === def.id && c.kind === def.kind && c.source === def.source && JSON.stringify(c.properties) === props && JSON.stringify(c.tree ?? null) === tree)
+    (t) =>
+      t.source !== 'user' &&
+      t.source !== 'dev' &&
+      t.components.some(
+        (c) =>
+          c.id === def.id &&
+          c.kind === def.kind &&
+          c.source === def.source &&
+          JSON.stringify(c.properties) === props &&
+          JSON.stringify(c.tree ?? null) === tree
+      )
   );
 }
 
@@ -168,7 +206,12 @@ function repeatAround(tree: NodeTree, nodeId: string): string {
 function propBinding(v: unknown): { $prop: string; field?: string } | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const b = v as { $prop?: unknown; field?: unknown };
-  if (typeof b.$prop !== 'string' || Object.keys(b).some((k) => k !== '$prop' && k !== 'field') || (b.field !== undefined && typeof b.field !== 'string')) return null;
+  if (
+    typeof b.$prop !== 'string' ||
+    Object.keys(b).some((k) => k !== '$prop' && k !== 'field') ||
+    (b.field !== undefined && typeof b.field !== 'string')
+  )
+    return null;
   return b as { $prop: string; field?: string };
 }
 
@@ -176,13 +219,16 @@ function propBinding(v: unknown): { $prop: string; field?: string } | null {
 function withList(value: unknown, tree: NodeTree | undefined, nodeId: string): unknown {
   if (!tree || !reads(value, '$item')) return value;
   const list = repeatAround(tree, nodeId);
-  return list && value && typeof value === 'object' && !Array.isArray(value) && typeof (value as { $item?: unknown }).$item === 'string' ? { ...value, $list: list } : value;
+  return list && value && typeof value === 'object' && !Array.isArray(value) && typeof (value as { $item?: unknown }).$item === 'string'
+    ? { ...value, $list: list }
+    : value;
 }
 
 /** A placement's variant choices, compared as one more setting of code that places a form: its code may route by them. */
 const VARIANTS = '\u0001variants';
 /** The option of each of a design's variants a placement is given: its own choice, or the design's default. */
-const variantsOf = (d: ComponentDefinition | undefined, own?: Record<string, string>) => Object.fromEntries(Object.entries(d?.variantAxes ?? {}).map(([axis, a]) => [axis, own?.[axis] ?? a.default]));
+const variantsOf = (d: ComponentDefinition | undefined, own?: Record<string, string>) =>
+  Object.fromEntries(Object.entries(d?.variantAxes ?? {}).map(([axis, a]) => [axis, own?.[axis] ?? a.default]));
 /** A design's default for a setting (its variant defaults, for VARIANTS), as what a fresh placement is given. */
 const defaultOf = (d: ComponentDefinition | undefined, prop: string): unknown => (prop === VARIANTS ? variantsOf(d) : propDefault(d, prop));
 
@@ -195,7 +241,13 @@ function reads(value: unknown, key: '$prop' | '$item'): boolean {
 
 /** A list's items without their IDs, which a copy makes anew: a copy of the same items in the same order is the same list. */
 const unlisted = (value: unknown): unknown =>
-  Array.isArray(value) ? value.map((item) => (item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).filter(([k]) => k !== 'id')) : item)) : value;
+  Array.isArray(value)
+    ? value.map((item) =>
+        item && typeof item === 'object' && !Array.isArray(item)
+          ? Object.fromEntries(Object.entries(item).filter(([k]) => k !== 'id'))
+          : item
+      )
+    : value;
 
 /**
  * A placement's setting as text to compare: its own value or its design's default; for a binding, the design (or
@@ -215,17 +267,23 @@ function valueOf(state: ProjectState, tree: NodeTree, scope: string, n: Instance
   return source === undefined ? read : `${read}\u0000${JSON.stringify(source)}`;
 }
 
-const resolved = (state: ProjectState, n: Instance, prop: string): unknown => (prop === VARIANTS ? variantsOf(state.components[n.definitionId], n.variants as Record<string, string> | undefined) : undefined) ?? (n.props && Object.hasOwn(n.props, prop) ? n.props[prop] : undefined) ?? propDefault(state.components[n.definitionId], prop);
+const resolved = (state: ProjectState, n: Instance, prop: string): unknown =>
+  (prop === VARIANTS ? variantsOf(state.components[n.definitionId], n.variants as Record<string, string> | undefined) : undefined) ??
+  (n.props && Object.hasOwn(n.props, prop) ? n.props[prop] : undefined) ??
+  propDefault(state.components[n.definitionId], prop);
 
 /** The designs that place a contact form, however deep: a form, a design with one in it, and code that imports one. */
 function formBearing(state: ProjectState, protectedProps: Map<string, Set<string>>): Set<string> {
   const out = new Set(protectedProps.keys());
   const defs = Object.values(state.components);
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const d of defs) {
       if (out.has(d.id)) continue;
-      const places = d.kind === 'code' ? [...out].some((id) => codeImports(state, d, id)) : Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && out.has(n.definitionId));
+      const places =
+        d.kind === 'code'
+          ? [...out].some((id) => codeImports(state, d, id))
+          : Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && out.has(n.definitionId));
       if (!places) continue;
       out.add(d.id);
       changed = true;
@@ -234,7 +292,8 @@ function formBearing(state: ProjectState, protectedProps: Map<string, Set<string
   return out;
 }
 
-const codeOf = (d: ComponentDefinition | undefined) => (d?.kind === 'code' ? `${d.source ?? ''}\u0000${JSON.stringify(d.dependencies ?? [])}` : null);
+const codeOf = (d: ComponentDefinition | undefined) =>
+  d?.kind === 'code' ? `${d.source ?? ''}\u0000${JSON.stringify(d.dependencies ?? [])}` : null;
 
 /**
  * Every way `after` changes where a contact form sends its messages, compared with `before`, for a batch the
@@ -281,7 +340,14 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
     const seen = new Set<string>();
     return walk(state, n, tree, (v) => v, 0, budget).filter((f) => !seen.has(JSON.stringify(f)) && !!seen.add(JSON.stringify(f)));
   };
-  const walk = (state: ProjectState, n: Instance, tree: NodeTree | undefined, read: (v: unknown) => unknown, depth: number, budget: { left: number }): FormSends[] => {
+  const walk = (
+    state: ProjectState,
+    n: Instance,
+    tree: NodeTree | undefined,
+    read: (v: unknown) => unknown,
+    depth: number,
+    budget: { left: number }
+  ): FormSends[] => {
     const d = def(state, n.definitionId);
     // Only a form, or a design that places one, is followed: the rest send nothing.
     if (!d || !(sendsFormMessages(d) || bears().before.has(d.id) || bears().after.has(d.id))) return [];
@@ -310,7 +376,9 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       if (propBinding(whole)) return { ...(whole as object), field: b.field };
       return whole && typeof whole === 'object' && !Array.isArray(whole) ? (whole as Record<string, unknown>)[b.field] : undefined;
     };
-    return Object.values(d.tree?.nodes ?? {}).flatMap((m) => (m.kind === 'instance' ? walk(state, m, d.tree, inner, depth + 1, budget) : []));
+    return Object.values(d.tree?.nodes ?? {}).flatMap((m) =>
+      m.kind === 'instance' ? walk(state, m, d.tree, inner, depth + 1, budget) : []
+    );
   };
   /**
    * The service a placement sends with, when it is one of the app's own forms, exactly as the app ships it, set to a
@@ -347,7 +415,8 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
     const known = listed.get(id);
     if (known) return known;
     const all = new Set([...(is.get(id) ?? []), ...(was.get(id) ?? [])]);
-    if (wraps(id)) for (const d of [def(before, id), def(after, id)]) for (const p of [...Object.keys(d?.properties ?? {}), VARIANTS]) all.add(p);
+    if (wraps(id))
+      for (const d of [def(before, id), def(after, id)]) for (const p of [...Object.keys(d?.properties ?? {}), VARIANTS]) all.add(p);
     const out = [...all].sort();
     listed.set(id, out);
     return out;
@@ -355,8 +424,11 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
 
   // Code decides in its source what it sends where: code that places a form, or is one, before or after, is never
   // written, apart from the code the app ships.
-  const rewritten = Object.values(after.components).filter((d) => codeOf(d) !== null && codeOf(d) !== codeOf(def(before, d.id)) && !isShipped(d));
-  for (const d of rewritten) if (bears().after.has(d.id) || bears().before.has(d.id)) add({ kind: 'code', definitionId: d.id, name: d.name }, codeOf(d)!);
+  const rewritten = Object.values(after.components).filter(
+    (d) => codeOf(d) !== null && codeOf(d) !== codeOf(def(before, d.id)) && !isShipped(d)
+  );
+  for (const d of rewritten)
+    if (bears().after.has(d.id) || bears().before.has(d.id)) add({ kind: 'code', definitionId: d.id, name: d.name }, codeOf(d)!);
 
   // What a new placement may start as, by design: a copy of one placement before, setting for setting, on the same
   // page or in the same design (or anywhere, for a page or design the batch makes: a duplicated page), or its design's
@@ -400,7 +472,14 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
     const nth = made ? (named.get(`${owner.kind}:${label}`) ?? 0) : 0;
     if (made) named.set(`${owner.kind}:${label}`, nth + 1);
     const scope = made ? `${owner.kind}:\u0001new\u0000${nth ? JSON.stringify([label, nth]) : label}` : `${owner.kind}:${owner.id}`;
-    const where = owner.kind === 'page' ? `on “${label}”` : owner.kind === 'shell' ? `in the ${label.toLowerCase()}` : owner.kind === 'component' ? `in the “${label}” design` : `in “${label}”`;
+    const where =
+      owner.kind === 'page'
+        ? `on “${label}”`
+        : owner.kind === 'shell'
+          ? `in the ${label.toLowerCase()}`
+          : owner.kind === 'component'
+            ? `in the “${label}” design`
+            : `in “${label}”`;
     // New placements are counted in the order the tree holds them, which the same batch made again keeps.
     let added = 0;
     for (const n of Object.values(tree.nodes)) {
@@ -431,18 +510,45 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
         const service = p === NETLIFY_NAME ? namesNothing(after, n) : undefined;
         if (service && (!prior || (prior.definitionId === n.definitionId && namesNothing(before, prior) === service))) return;
         // What it sent with before: the placement's value then, where it was there and its design had the setting.
-        const then = prior && (p === VARIANTS || Object.hasOwn(def(before, prior.definitionId)?.properties ?? {}, p)) ? { was: withList(resolved(before, prior, p), had!.tree, prior.id) } : {};
-        add({ kind: 'setting', definitionId: n.definitionId, name, where, prop: p, label: labelOf(n.definitionId, p), value: withList(resolved(after, n, p), tree, n.id), ...then, ...(prior ? {} : { added: true }), placement, ...sends() }, valueOf(after, tree, scope, n, p, true), placement);
+        const then =
+          prior && (p === VARIANTS || Object.hasOwn(def(before, prior.definitionId)?.properties ?? {}, p))
+            ? { was: withList(resolved(before, prior, p), had!.tree, prior.id) }
+            : {};
+        add(
+          {
+            kind: 'setting',
+            definitionId: n.definitionId,
+            name,
+            where,
+            prop: p,
+            label: labelOf(n.definitionId, p),
+            value: withList(resolved(after, n, p), tree, n.id),
+            ...then,
+            ...(prior ? {} : { added: true }),
+            placement,
+            ...sends()
+          },
+          valueOf(after, tree, scope, n, p, true),
+          placement
+        );
       };
       if (prior && prior.definitionId !== n.definitionId) {
         if (!bears().before.has(prior.definitionId) && !bears().after.has(n.definitionId)) continue;
         const had_ = (p: string) => valueOf(before, had!.tree, scope, prior, p);
         const settings = new Set([...(was.get(prior.definitionId) ?? []), ...(is.get(n.definitionId) ?? [])]);
-        const carried = isShipped(def(before, prior.definitionId)) && isShipped(def(after, n.definitionId)) && [...settings].every((p) => valueOf(after, tree, scope, n, p) === had_(p));
+        const carried =
+          isShipped(def(before, prior.definitionId)) &&
+          isShipped(def(after, n.definitionId)) &&
+          [...settings].every((p) => valueOf(after, tree, scope, n, p) === had_(p));
         if (carried) continue;
-        add({ kind: 'design', definitionId: n.definitionId, name, where, value: nameOf(before, prior.definitionId), placement, ...sends() }, prior.definitionId, placement);
+        add(
+          { kind: 'design', definitionId: n.definitionId, name, where, value: nameOf(before, prior.definitionId), placement, ...sends() },
+          prior.definitionId,
+          placement
+        );
         // And what it sends with, where that is not what the placement had: the user sees every address it would use.
-        for (const p of ps) if (!EMPTY_ROUTING.has(valueOf(after, tree, scope, n, p)) && valueOf(after, tree, scope, n, p) !== had_(p)) report(p);
+        for (const p of ps)
+          if (!EMPTY_ROUTING.has(valueOf(after, tree, scope, n, p)) && valueOf(after, tree, scope, n, p) !== had_(p)) report(p);
         continue;
       }
       if (!ps.length) continue;
@@ -473,13 +579,26 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       const placed = { kind: 'instance', id: '', definitionId: id, props: {} } as unknown as Instance;
       const then = prev ? sendsOf(before, placed) : [];
       const now_ = sendsOf(after, placed);
-      return (fresh = then.length || now_.length ? { sends: { ...(then.length ? { was: then } : {}), ...(now_.length ? { is: now_ } : {}) } } : {});
+      return (fresh =
+        then.length || now_.length ? { sends: { ...(then.length ? { was: then } : {}), ...(now_.length ? { is: now_ } : {}) } } : {});
     };
     for (const p of props(id)) {
       const value = defaultOf(now, p);
       const text = routingText(unlisted(value));
       if (prev ? text === routingText(unlisted(defaultOf(prev, p))) : EMPTY_ROUTING.has(text) || p === VARIANTS) continue;
-      add({ kind: 'default', definitionId: id, name: now.name, prop: p, label: labelOf(id, p), value, ...(prev ? { was: defaultOf(prev, p) } : { added: true }), ...freshSends() }, text);
+      add(
+        {
+          kind: 'default',
+          definitionId: id,
+          name: now.name,
+          prop: p,
+          label: labelOf(id, p),
+          value,
+          ...(prev ? { was: defaultOf(prev, p) } : { added: true }),
+          ...freshSends()
+        },
+        text
+      );
     }
   }
 
@@ -487,7 +606,8 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
 }
 
 /** A setting's new value, whole: what the user allows is what they read. */
-const shown = (value: unknown): string => (EMPTY_ROUTING.has(routingText(value)) ? 'is cleared' : `becomes ${typeof value === 'string' ? value : JSON.stringify(value)}`);
+const shown = (value: unknown): string =>
+  EMPTY_ROUTING.has(routingText(value)) ? 'is cleared' : `becomes ${typeof value === 'string' ? value : JSON.stringify(value)}`;
 
 /** One change, in the user's words. */
 function describe(c: FormRoutingChange): string {
@@ -505,7 +625,10 @@ const listed = (words: string[]): string => (words.length > 1 ? `${words.slice(0
  * Site search sends (#2269) (agent/orchestrator.ts): in the app's own words, naming every change, never the model's.
  * `allow` is the answer that allows it.
  */
-export function formRoutingQuestion(changes: readonly FormRoutingChange[], { headCode, search, consent }: SiteChanges = {}): { text: string; choices: [keep: string, allow: string]; allow: string } {
+export function formRoutingQuestion(
+  changes: readonly FormRoutingChange[],
+  { headCode, search, consent }: SiteChanges = {}
+): { text: string; choices: [keep: string, allow: string]; allow: string } {
   // Every change is named, each once, with how many forms it reaches: Allow allows exactly what the question says.
   const counts = new Map<string, number>();
   for (const c of changes) counts.set(describe(c), (counts.get(describe(c)) ?? 0) + 1);
@@ -514,7 +637,14 @@ export function formRoutingQuestion(changes: readonly FormRoutingChange[], { hea
   const many = manyForms || lines.length + (headCode ? 1 : 0) + (search ? 1 : 0) + (consent ? 1 : 0) > 1;
   const allow = many ? 'Allow these changes' : 'Allow this change';
   const forms = lines.length ? `where your contact ${manyForms ? 'forms send' : 'form sends'} visitors’ messages` : '';
-  const what = listed([forms, headCode ? 'your site’s head code' : '', search ? 'where your site search sends visitors’ searches' : '', consent ? 'whether your site asks visitors for consent' : ''].filter(Boolean));
+  const what = listed(
+    [
+      forms,
+      headCode ? 'your site’s head code' : '',
+      search ? 'where your site search sends visitors’ searches' : '',
+      consent ? 'whether your site asks visitors for consent' : ''
+    ].filter(Boolean)
+  );
   return {
     text: `Let the assistant change ${what}? ${[...lines, ...(headCode ? [HEAD_CODE_TEXT] : []), ...(search ? [searchServiceText(search)] : []), ...(consent ? [consentText(consent)] : [])].join(' ')}`,
     choices: ['Keep it as it is', allow],
@@ -524,9 +654,15 @@ export function formRoutingQuestion(changes: readonly FormRoutingChange[], { hea
 
 /** What a batch refused for its form changes, its head code change, or its Site search change tells the assistant. */
 export function formRoutingRefusal(changes: readonly FormRoutingChange[], { headCode, search, consent }: SiteChanges = {}): string {
-  const forms = changes.length ? `Only the user can allow a change to where a contact form sends visitors’ messages. ${describe(changes[0])}${changes.length > 1 ? ` And ${changes.length - 1} more.` : ''} ` : '';
-  const head = headCode ? `Only the user can allow a change to the site’s head code${forms ? ', which this batch makes too' : ''}: code in it runs on every page of the published website. ` : '';
-  const sent = search ? `Only the user can allow a change to where the website’s Site search sends visitors’ searches${forms || head ? ', which this batch makes too' : ''}: it would send every visitor’s search to ${search.after}. ` : '';
+  const forms = changes.length
+    ? `Only the user can allow a change to where a contact form sends visitors’ messages. ${describe(changes[0])}${changes.length > 1 ? ` And ${changes.length - 1} more.` : ''} `
+    : '';
+  const head = headCode
+    ? `Only the user can allow a change to the site’s head code${forms ? ', which this batch makes too' : ''}: code in it runs on every page of the published website. `
+    : '';
+  const sent = search
+    ? `Only the user can allow a change to where the website’s Site search sends visitors’ searches${forms || head ? ', which this batch makes too' : ''}: it would send every visitor’s search to ${search.after}. `
+    : '';
   const asks = consent
     ? `Only the user can allow the site to stop asking visitors for consent${forms || head || sent ? ', which this batch does too' : ''}: ${listed(consent.loads)} would load for every visitor without asking. `
     : '';
@@ -551,7 +687,8 @@ function display(value: unknown): string {
     const v = value as { $prop?: unknown; $item?: unknown; $list?: unknown };
     const b = propBinding(value);
     if (b) return `Its design’s “${b.$prop}” setting${b.field === undefined ? '' : `, its “${b.field}” field`}`;
-    if (typeof v.$item === 'string' && Object.keys(v).length <= 2) return `Each item’s “${v.$item}”${typeof v.$list === 'string' ? ` in the ${listName(v.$list)} list` : ''}`;
+    if (typeof v.$item === 'string' && Object.keys(v).length <= 2)
+      return `Each item’s “${v.$item}”${typeof v.$list === 'string' ? ` in the ${listName(v.$list)} list` : ''}`;
   }
   return JSON.stringify(value);
 }
@@ -563,20 +700,33 @@ function display(value: unknown): string {
  * code, which decides in its source where it sends. Only what the session's review found is shown, in the app's
  * words: nothing in it comes from the model.
  */
-export function formRoutingPrompt(changes: readonly FormRoutingChange[], { headCode, search, consent }: SiteChanges = {}): FormRoutingPrompt {
+export function formRoutingPrompt(
+  changes: readonly FormRoutingChange[],
+  { headCode, search, consent }: SiteChanges = {}
+): FormRoutingPrompt {
   const groups = new Map<string, FormRoutingChange[]>();
   for (const c of changes) {
-    const at = c.kind === 'setting' || c.kind === 'design' ? `p\u0000${c.placement ?? c.where ?? ''}\u0000${c.definitionId}` : `${c.kind}\u0000${c.definitionId}`;
+    const at =
+      c.kind === 'setting' || c.kind === 'design'
+        ? `p\u0000${c.placement ?? c.where ?? ''}\u0000${c.definitionId}`
+        : `${c.kind}\u0000${c.definitionId}`;
     groups.set(at, [...(groups.get(at) ?? []), c]);
   }
   type Row = FormRoutingPrompt['forms'][number]['rows'][number];
   const service = (s: FormSends[] | undefined) => (s?.length ? [...new Set(s.map((f) => f.service))].join('; ') : 'Not a contact form');
-  const to = (s: FormSends[] | undefined) => (s?.length ? s.map((f) => (f.setting ? `${display(f.value)} (${f.setting})` : (f.unknown ?? 'Depends on its service'))).join('; ') : 'Not a contact form');
+  const to = (s: FormSends[] | undefined) =>
+    s?.length
+      ? s.map((f) => (f.setting ? `${display(f.value)} (${f.setting})` : (f.unknown ?? 'Depends on its service'))).join('; ')
+      : 'Not a contact form';
   const forms: FormRoutingPrompt['forms'] = [];
   for (const cs of groups.values()) {
     const first = cs[0];
     if (first.kind === 'code') {
-      forms.push({ title: `The code of “${first.name}”`, rows: [], note: 'This design places a contact form, and its code decides where the form sends. The AI changes that code, so the app can’t show the address it will use.' });
+      forms.push({
+        title: `The code of “${first.name}”`,
+        rows: [],
+        note: 'This design places a contact form, and its code decides where the form sends. The AI changes that code, so the app can’t show the address it will use.'
+      });
       continue;
     }
     const isDefault = first.kind === 'default';
@@ -596,13 +746,25 @@ export function formRoutingPrompt(changes: readonly FormRoutingChange[], { headC
     const direct = sends?.is?.length === 1 ? sends.is[0].prop : undefined;
     for (const c of cs) {
       if (c.kind === 'design' || (direct && (c.prop === 'provider' || c.prop === direct))) continue;
-      const row = { label: direct ? `${c.label}, a setting this service doesn’t use` : (c.label ?? c.prop ?? ''), before: added ? fresh : Object.hasOwn(c, 'was') ? display(c.was) : 'Not set', after: display(c.value) };
+      const row = {
+        label: direct ? `${c.label}, a setting this service doesn’t use` : (c.label ?? c.prop ?? ''),
+        before: added ? fresh : Object.hasOwn(c, 'was') ? display(c.was) : 'Not set',
+        after: display(c.value)
+      };
       // A change is never shown as staying the same: what reads alike reads from somewhere else now.
       rows.push(row.before === row.after ? { ...row, after: `${row.after}, read from a different place` } : row);
     }
     const title = isDefault ? `The “${first.name}” design: what new placements start with` : `“${first.name}” ${first.where ?? ''}`.trim();
     // Another design's code now does the sending: what its settings say is all the app can show.
-    forms.push({ title, rows, ...(swap ? { note: `“${first.name}” takes the place of “${String(swap.value)}”, and its own code decides how the form sends. The addresses above are what its settings say.` } : {}) });
+    forms.push({
+      title,
+      rows,
+      ...(swap
+        ? {
+            note: `“${first.name}” takes the place of “${String(swap.value)}”, and its own code decides how the form sends. The addresses above are what its settings say.`
+          }
+        : {})
+    });
   }
   // Forms with the same name in the same place are told apart by their order there.
   const titles = new Map<string, number>();

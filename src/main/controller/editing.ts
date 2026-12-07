@@ -3,7 +3,17 @@
  * asks, undo and history, an AI turn's review, saved versions, storage, and copying and pasting components.
  */
 import { app } from 'electron';
-import type { AiTurnCaptures, AiTurnReview, SavedInsertPlace, SavedInsertResult, RestoreVersionResult, StorageInfo, VersionReview, ComponentCopy, ThemeOrigin } from '@shared/api';
+import type {
+  AiTurnCaptures,
+  AiTurnReview,
+  SavedInsertPlace,
+  SavedInsertResult,
+  RestoreVersionResult,
+  StorageInfo,
+  VersionReview,
+  ComponentCopy,
+  ThemeOrigin
+} from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { componentCopy, type ComponentCapture } from '../app-clipboard';
@@ -26,12 +36,21 @@ import type { ControllerContext, Coordinators } from './context';
 import { STALE_PASTE, type LandingFailure } from './support';
 
 /** An edit batch as the editor window sent it: anything without a list of operations is refused before it is read. */
-const editBatch = (batch: unknown): batch is EditBatch => !!batch && typeof batch === 'object' && Array.isArray((batch as { operations?: unknown }).operations);
+const editBatch = (batch: unknown): batch is EditBatch =>
+  !!batch && typeof batch === 'object' && Array.isArray((batch as { operations?: unknown }).operations);
 
-const badBatch = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false } });
+const badBatch = (session: ProjectSession | null): ApplyResult => ({
+  ok: false,
+  revision: session?.revision ?? 0,
+  error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false }
+});
 
 /** An edit made in an opening the request does not name as text: never applied to the open project. */
-const otherOpening = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } });
+const otherOpening = (session: ProjectSession | null): ApplyResult => ({
+  ok: false,
+  revision: session?.revision ?? 0,
+  error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false }
+});
 
 /**
  * An edit's options as the editor window sent them: a label or coalescing key that is not text is dropped. An opening
@@ -43,7 +62,12 @@ function editOptions(opts: unknown): { label?: string; coalesceKey?: string; ste
   if (o.opening !== undefined && typeof o.opening !== 'string') return null;
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
   // Keys that are not all text are no steps: the session refuses a batch whose steps do not match its operations.
-  const steps = o.steps === undefined ? undefined : Array.isArray(o.steps) && Array.from(o.steps as unknown[], (k) => typeof k === 'string').every(Boolean) ? (o.steps as string[]) : [];
+  const steps =
+    o.steps === undefined
+      ? undefined
+      : Array.isArray(o.steps) && Array.from(o.steps as unknown[], (k) => typeof k === 'string').every(Boolean)
+        ? (o.steps as string[])
+        : [];
   return { label: text(o.label), coalesceKey: text(o.coalesceKey), ...(steps ? { steps } : {}), opening: o.opening };
 }
 
@@ -67,28 +91,80 @@ export class EditingCoordinator {
     const checked = editOptions(opts);
     if (!checked) return Promise.resolve(otherOpening(this.context.session));
     // An edit's whole time in the main process, from the editor's request to its answer (src/shared/perf.ts).
-    return timed('controller.apply', () => this.applyNow(batch, checked), (r) => ({ operations: Array.isArray(batch?.operations) ? batch.operations.length : 0, ok: r?.ok ?? false, revision: r?.revision ?? null }))();
+    return timed(
+      'controller.apply',
+      () => this.applyNow(batch, checked),
+      (r) => ({
+        operations: Array.isArray(batch?.operations) ? batch.operations.length : 0,
+        ok: r?.ok ?? false,
+        revision: r?.revision ?? null
+      })
+    )();
   }
 
-  private async applyNow(batch: EditBatch, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }): Promise<ApplyResult> {
+  private async applyNow(
+    batch: EditBatch,
+    opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }
+  ): Promise<ApplyResult> {
     const session = this.context.session;
-    if (!session) return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
+    if (!session)
+      return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
     // Made in an opening of a project that has since started closing, closed or been switched away from (even
     // one reopened at the same folder): never applied to this one.
-    if (opts.opening !== undefined && opts.opening !== this.peers.lifecycle.workspaceKey) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } };
+    if (opts.opening !== undefined && opts.opening !== this.peers.lifecycle.workspaceKey)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false }
+      };
     // The AI owns the project from the moment it starts, before its run takes the session's write lock.
-    if (this.context.aiBusy()) return { ok: false, revision: session.revision, error: { code: 'BUSY', message: 'The AI is making changes. Stop it before editing.', recoverable: true } };
+    if (this.context.aiBusy())
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'BUSY', message: 'The AI is making changes. Stop it before editing.', recoverable: true }
+      };
     // Code, and copies that would make new code, need Developer mode: the session checks the batch as it applies it.
     const codeAllowed = (await loadSettings()).settings.developerMode;
     // A source's settings are saved only once they have been tested against what the source has (saveSource).
     if (batch.operations.some((o) => (o as { type?: unknown })?.type === 'source.upsert'))
-      return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'A source’s settings are saved from Connect external source, which tests them first.', recoverable: true } };
+      return {
+        ok: false,
+        revision: session.revision,
+        error: {
+          code: 'INVALID_ARGUMENT',
+          message: 'A source’s settings are saved from Connect external source, which tests them first.',
+          recoverable: true
+        }
+      };
     // So is the site's Shopify connection, and a product or collection chosen again from its store (#3218).
     if (batch.operations.some((o) => !!o && typeof o === 'object' && isShopifyOp(o as EditOperation)))
-      return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'The site’s Shopify connection is changed in Site settings > Shopify, which tests the store first.', recoverable: true } };
+      return {
+        ok: false,
+        revision: session.revision,
+        error: {
+          code: 'INVALID_ARGUMENT',
+          message: 'The site’s Shopify connection is changed in Site settings > Shopify, which tests the store first.',
+          recoverable: true
+        }
+      };
     // An edit belongs to the project it was made in: one closing, closed or switched meanwhile never receives it.
-    if (this.context.session !== session || this.peers.lifecycle.closing) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } };
-    return written(session, session.apply(batch, { label: opts.label ?? batchLabel(batch) ?? 'Edit', coalesceKey: opts.coalesceKey, ...(opts.steps ? { steps: opts.steps } : {}), source: 'user', codeAllowed }));
+    if (this.context.session !== session || this.peers.lifecycle.closing)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false }
+      };
+    return written(
+      session,
+      session.apply(batch, {
+        label: opts.label ?? batchLabel(batch) ?? 'Edit',
+        coalesceKey: opts.coalesceKey,
+        ...(opts.steps ? { steps: opts.steps } : {}),
+        source: 'user',
+        codeAllowed
+      })
+    );
   }
 
   /**
@@ -96,30 +172,55 @@ export class EditingCoordinator {
    * ProjectSession.apply's `asking`. Admitted before anything is awaited, so an answer given after this waits for the
    * save, and the request hears what it changed with the answer; one given before it refuses the save.
    */
-  async saveWhileAsking(batch: EditBatch, opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}): Promise<ApplyResult> {
+  async saveWhileAsking(
+    batch: EditBatch,
+    opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}
+  ): Promise<ApplyResult> {
     if (!editBatch(batch)) return badBatch(this.context.session);
     const checked = editOptions(opts);
     if (!checked) return otherOpening(this.context.session);
     opts = { ...checked, runId: (opts as { runId?: unknown } | null)?.runId, base: (opts as { base?: unknown } | null)?.base };
     const session = this.context.session;
-    if (!session) return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
-    const closed: ApplyResult = { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } };
+    if (!session)
+      return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
+    const closed: ApplyResult = {
+      ok: false,
+      revision: session.revision,
+      error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false }
+    };
     if (opts.opening !== undefined && opts.opening !== this.peers.lifecycle.workspaceKey) return closed;
     const { runId, base } = opts;
     if (typeof runId !== 'string' || !Array.isArray(base) || !Array.isArray(batch?.operations))
-      return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'A held edit is saved with the request it waits on and what its fields held.', recoverable: false } };
+      return {
+        ok: false,
+        revision: session.revision,
+        error: {
+          code: 'INVALID_ARGUMENT',
+          message: 'A held edit is saved with the request it waits on and what its fields held.',
+          recoverable: false
+        }
+      };
     const admitted = this.context.admitSave(runId);
-    if (!admitted) return { ok: false, revision: session.revision, error: { code: 'BUSY', message: 'The AI is no longer waiting for your answer.', recoverable: true } };
+    if (!admitted)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'BUSY', message: 'The AI is no longer waiting for your answer.', recoverable: true }
+      };
     let saved: AuthorSave | null = null;
     try {
       const codeAllowed = (await loadSettings()).settings.developerMode;
       if (this.context.session !== session || this.peers.lifecycle.closing) return closed;
       const label = opts.label || (batchLabel(batch) ?? 'Edit');
       const before = session.state;
-      const r = await written(session, session.apply({ operations: batch.operations }, { label, source: 'user', codeAllowed, asking: { runId, base } }));
+      const r = await written(
+        session,
+        session.apply({ operations: batch.operations }, { label, source: 'user', codeAllowed, asking: { runId, base } })
+      );
       // Saved, or its documents in place with only the rest of the save left: the request hears of the edit either way.
       const landed = r.ok || (r.error?.code === 'SAVE_FAILED' && (r.error.details as { save?: unknown } | undefined)?.save === 'landed');
-      if (landed) saved = { summary: heldSummary(before, batch.operations, label), operations: batch.operations, before, after: session.state };
+      if (landed)
+        saved = { summary: heldSummary(before, batch.operations, label), operations: batch.operations, before, after: session.state };
       return r;
     } finally {
       admitted.done(saved);
@@ -138,7 +239,11 @@ export class EditingCoordinator {
     const session = this.context.session;
     if (!session) return undefined;
     if (confirmed && this.peers.lifecycle.workspaceKey !== confirmed.workspaceKey)
-      return Promise.resolve({ ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false } });
+      return Promise.resolve({
+        ok: false,
+        revision: session.revision,
+        error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false }
+      });
     return session.undo(confirmed && { entryId: confirmed.entryId, revision: confirmed.revision }, (entry) => {
       // Named for the guest without the name History adds for the host: it is their own change.
       const suffix = ` (${entry.guestName})`;
@@ -149,9 +254,18 @@ export class EditingCoordinator {
 
   undoEntry(entryId: string, key: string): Promise<ApplyResult> {
     if (!this.context.session || !key || this.peers.lifecycle.workspaceKey !== key)
-      return Promise.resolve({ ok: false, revision: this.context.session?.revision ?? 0, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false } });
+      return Promise.resolve({
+        ok: false,
+        revision: this.context.session?.revision ?? 0,
+        error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false }
+      });
     // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
-    if (this.context.aiBusy()) return Promise.resolve({ ok: false, revision: this.context.session.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } });
+    if (this.context.aiBusy())
+      return Promise.resolve({
+        ok: false,
+        revision: this.context.session.revision,
+        error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true }
+      });
     return this.context.session.undoEntry(entryId);
   }
 
@@ -179,9 +293,18 @@ export class EditingCoordinator {
   /** Take an AI turn back on its own as reviewed (see ProjectSession.revertAiEntry), in the opening `key` only. */
   revertAiTurn(entryId: string, expected: { revision: number; history: string }, key: string): Promise<ApplyResult> {
     if (!this.context.session || !key || this.peers.lifecycle.workspaceKey !== key)
-      return Promise.resolve({ ok: false, revision: this.context.session?.revision ?? 0, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false } });
+      return Promise.resolve({
+        ok: false,
+        revision: this.context.session?.revision ?? 0,
+        error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false }
+      });
     // The AI owns the project from the moment it starts, before its run takes the session's write lock.
-    if (this.context.aiBusy()) return Promise.resolve({ ok: false, revision: this.context.session.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } });
+    if (this.context.aiBusy())
+      return Promise.resolve({
+        ok: false,
+        revision: this.context.session.revision,
+        error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true }
+      });
     return this.context.session.revertAiEntry(entryId, expected);
   }
 
@@ -190,11 +313,25 @@ export class EditingCoordinator {
    * opening of the project History was shown for: a choice left over from a project that has since closed never
    * reaches another one.
    */
-  stepHistory(entryId: string, direction: 'undo' | 'redo', expected: { revision?: number; count?: number }, key: string): Promise<ApplyResult> {
+  stepHistory(
+    entryId: string,
+    direction: 'undo' | 'redo',
+    expected: { revision?: number; count?: number },
+    key: string
+  ): Promise<ApplyResult> {
     if (!this.context.session || !key || this.peers.lifecycle.workspaceKey !== key)
-      return Promise.resolve({ ok: false, revision: this.context.session?.revision ?? 0, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false } });
+      return Promise.resolve({
+        ok: false,
+        revision: this.context.session?.revision ?? 0,
+        error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false }
+      });
     // The AI owns the project from the moment it starts, before its run takes the session's write lock.
-    if (this.context.aiBusy()) return Promise.resolve({ ok: false, revision: this.context.session.revision, error: { code: 'BUSY', message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true } });
+    if (this.context.aiBusy())
+      return Promise.resolve({
+        ok: false,
+        revision: this.context.session.revision,
+        error: { code: 'BUSY', message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true }
+      });
     return this.context.session.stepTo(entryId, direction, expected);
   }
 
@@ -213,7 +350,8 @@ export class EditingCoordinator {
    */
   async reclaimStorage(plan: string, key: string): Promise<{ ok: boolean; message?: string; freed?: number }> {
     const s = this.context.session;
-    if (!s || !key || this.peers.lifecycle.workspaceKey !== key || this.peers.lifecycle.closing) return { ok: false, message: 'That project is no longer open.' };
+    if (!s || !key || this.peers.lifecycle.workspaceKey !== key || this.peers.lifecycle.closing)
+      return { ok: false, message: 'That project is no longer open.' };
     if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     return s.reclaimStorage(plan);
   }
@@ -222,7 +360,12 @@ export class EditingCoordinator {
    * Copy page content for the editor's Paste, in the opening `key` only (#240): a Copy pressed in one project never
    * reads another that opened meanwhile, which may be a duplicate holding the same page and element IDs.
    */
-  copy(pageId: string, nodeId: string | readonly string[], expectedRevision: number, key: string): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
+  copy(
+    pageId: string,
+    nodeId: string | readonly string[],
+    expectedRevision: number,
+    key: string
+  ): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
     const s = this.peers.lifecycle.openedAs(key);
     if (!s) return Promise.resolve({ ok: false, message: 'That project is no longer open.' });
     return s.copy(pageId, nodeId, expectedRevision);
@@ -246,13 +389,17 @@ export class EditingCoordinator {
    * of the project's own is captured as it is now, for a Paste into another project once this one has closed (#3475):
    * what can't travel is no refusal of the copy, which still pastes here, and is said by a Paste elsewhere.
    */
-  async copyComponent(definitionId: string, key: string): Promise<{ ok: true; copy: ComponentCopy; capture?: ComponentCapture } | { ok: false; message: string }> {
+  async copyComponent(
+    definitionId: string,
+    key: string
+  ): Promise<{ ok: true; copy: ComponentCopy; capture?: ComponentCapture } | { ok: false; message: string }> {
     const s = this.peers.lifecycle.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     const state = s.state;
     const r = componentCopy(state, s.dir, definitionId);
     // A theme's component, installed or not (#3473), travels as the theme's: nothing of it is captured.
-    if (!r.ok || r.copy.theme || !Object.hasOwn(state.components, definitionId) || state.components[definitionId].owner !== 'project') return r;
+    if (!r.ok || r.copy.theme || !Object.hasOwn(state.components, definitionId) || state.components[definitionId].owner !== 'project')
+      return r;
     // Taken from the project as it was when Copy was pressed, which may close meanwhile: the copy is the author's still.
     const capture = await this.captureComponent(s.dir, state, definitionId);
     // One that can't travel still pastes in its own project; the editor is told why it goes no further.
@@ -280,7 +427,13 @@ export class EditingCoordinator {
    * `again.definitionId` this project has: another placement of the one selected goes beside it, as Insert puts it.
    * Code it brings asks first, as an import does.
    */
-  async pasteComponent(held: { copy: ComponentCopy; capture?: ComponentCapture }, place: SavedInsertPlace, opening: string, revision: number, again?: { definitionId: string; place: SavedInsertPlace }): Promise<SavedInsertResult & LandingFailure> {
+  async pasteComponent(
+    held: { copy: ComponentCopy; capture?: ComponentCapture },
+    place: SavedInsertPlace,
+    opening: string,
+    revision: number,
+    again?: { definitionId: string; place: SavedInsertPlace }
+  ): Promise<SavedInsertResult & LandingFailure> {
     const s = this.peers.lifecycle.openedAs(opening);
     const closed = { ok: false, message: 'The project was closed before the component could be pasted.' };
     if (!s) return closed;
@@ -288,10 +441,12 @@ export class EditingCoordinator {
     if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before pasting a component.' };
     const { copy, capture } = held;
     // Where it was copied, a paste places the component itself (the editor's own Paste), never a copy of it.
-    if (copy.dir === s.dir && copy.projectId === s.state.manifest.projectId) return { ok: false, message: `${copy.label} was copied in this project. Paste it again to add another.` };
+    if (copy.dir === s.dir && copy.projectId === s.state.manifest.projectId)
+      return { ok: false, message: `${copy.label} was copied in this project. Paste it again to add another.` };
     if (copy.stays) return { ok: false, message: `Nothing was pasted. ${copy.label} can’t go into another project: ${copy.stays}` };
     if (copy.theme) return this.pasteThemeComponent(s, copy, copy.theme, place, revision);
-    if (!capture) return { ok: false, message: `Nothing was pasted. ${copy.label} could not be copied for another project. Copy it again.` };
+    if (!capture)
+      return { ok: false, message: `Nothing was pasted. ${copy.label} could not be copied for another project. Copy it again.` };
     if (!capture.ok) return { ok: false, message: `Nothing was pasted. ${copy.label} can’t go into another project: ${capture.message}` };
     // A design that lists a collection's entries needs that collection where it goes, which this project's own checks
     // then hold its query to: one this project doesn't have is said by the name it had where it was copied.
@@ -299,15 +454,33 @@ export class EditingCoordinator {
     if (missing.length) {
       const names = missing.map((c) => `“${c.name}”`);
       const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-      return { ok: false, message: `Nothing was pasted. ${missing[0].by} shows the entries of ${list}, ${names.length === 1 ? 'a collection' : 'collections'} of the site it was copied from that this project doesn’t have.` };
+      return {
+        ok: false,
+        message: `Nothing was pasted. ${missing[0].by} shows the entries of ${list}, ${names.length === 1 ? 'a collection' : 'collections'} of the site it was copied from that this project doesn’t have.`
+      };
     }
     const pkg = capture.pkg;
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? copy.label;
-    const r = await this.peers.library.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: copy.role }, ...(again ? { again: { definitionId: again.definitionId, place: { ...again.place, role: copy.role } } } : {}), label: `Paste ${name}`, pasting: true });
+    const r = await this.peers.library.landPackage(s, pkg, {
+      ask: true,
+      closed,
+      opening,
+      revision,
+      place: { ...place, role: copy.role },
+      ...(again ? { again: { definitionId: again.definitionId, place: { ...again.place, role: copy.role } } } : {}),
+      label: `Paste ${name}`,
+      pasting: true
+    });
     if (!r.ok || !capture.links) return r;
     // Said where it lands: the links it had to its own site's pages went nowhere here.
     const n = capture.links;
-    return { ...r, notes: [`${n === 1 ? 'A link' : `${n} links`} to pages or documents of the site it was copied from ${n === 1 ? 'was' : 'were'} left out.`, ...(r.notes ?? [])] };
+    return {
+      ...r,
+      notes: [
+        `${n === 1 ? 'A link' : `${n} links`} to pages or documents of the site it was copied from ${n === 1 ? 'was' : 'were'} left out.`,
+        ...(r.notes ?? [])
+      ]
+    };
   }
 
   /**
@@ -318,14 +491,24 @@ export class EditingCoordinator {
    * a note says when that version differs from the one copied. One this project has changed outside the theme is no
    * longer the theme's original, and is not placed.
    */
-  private async pasteThemeComponent(s: ProjectSession, copy: ComponentCopy, theme: ThemeOrigin, place: SavedInsertPlace, revision: number): Promise<SavedInsertResult & LandingFailure> {
+  private async pasteThemeComponent(
+    s: ProjectSession,
+    copy: ComponentCopy,
+    theme: ThemeOrigin,
+    place: SavedInsertPlace,
+    revision: number
+  ): Promise<SavedInsertResult & LandingFailure> {
     const state = s.state;
     const refusal = themeCopyRefusal(state, copy);
     if (refusal) return { ok: false, message: refusal };
     // The one this project has is placed, whatever the theme in this app has now; the theme's only on first use.
     const here = Object.hasOwn(state.components, copy.definitionId) ? state.components[copy.definitionId] : undefined;
     const lock = here && Object.hasOwn(state.themeLock.components, here.id) ? state.themeLock.components[here.id] : undefined;
-    if (here && (!themeCopyHere(state, copy) || here.owner !== 'theme' || lock?.hash !== definitionHash(here))) return { ok: false, message: `Nothing was pasted. This project’s ${here.name} was changed outside the ${theme.packName} theme, so it is no longer the theme’s own ${copy.label}.` };
+    if (here && (!themeCopyHere(state, copy) || here.owner !== 'theme' || lock?.hash !== definitionHash(here)))
+      return {
+        ok: false,
+        message: `Nothing was pasted. This project’s ${here.name} was changed outside the ${theme.packName} theme, so it is no longer the theme’s own ${copy.label}.`
+      };
     const source = here ? undefined : findTheme(theme.packId)?.components.find((c) => c.componentId === theme.componentId);
     const def = here ?? source;
     if (!def) return { ok: false, message: `Nothing was pasted. The ${theme.packName} theme in this app has no ${copy.label}.` };
@@ -337,20 +520,51 @@ export class EditingCoordinator {
     const sectionId = newId('n');
     const operations: EditOperation[] = loose
       ? [
-          { type: 'node.insert', newNodeId: sectionId, owner: place.owner, parentId: null, index: place.index, componentId: 'layout.section' },
+          {
+            type: 'node.insert',
+            newNodeId: sectionId,
+            owner: place.owner,
+            parentId: null,
+            index: place.index,
+            componentId: 'layout.section'
+          },
           { type: 'node.insert', newNodeId: nodeId, owner: place.owner, parentId: sectionId, slot: 'content', ...what }
         ]
-      : [{ type: 'node.insert', newNodeId: nodeId, owner: place.owner, parentId: place.parentId, ...(place.slot !== undefined ? { slot: place.slot } : {}), ...(place.index !== undefined ? { index: place.index } : {}), ...what }];
+      : [
+          {
+            type: 'node.insert',
+            newNodeId: nodeId,
+            owner: place.owner,
+            parentId: place.parentId,
+            ...(place.slot !== undefined ? { slot: place.slot } : {}),
+            ...(place.index !== undefined ? { index: place.index } : {}),
+            ...what
+          }
+        ];
     const r = await s.apply({ operations, expectedRevision: revision }, { label: `Paste ${def.name}`, source: 'user' });
     if (!r.ok) {
       if (r.error?.code === 'STALE_REVISION') return { ok: false, stale: true, message: STALE_PASTE };
-      return { ok: false, message: `“${def.name}” was not pasted: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+      return {
+        ok: false,
+        message: `“${def.name}” was not pasted: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}`
+      };
     }
     // The version placed is this project's; what differs from the one copied is said, as it may look different.
     const version = lock?.version ?? def.provenance?.packVersion ?? '';
-    const versions = version && theme.version && version !== theme.version ? `, from ${theme.packName} ${version}. The copy was from ${theme.packName} ${theme.version}.` : ', which differs from the one copied.';
+    const versions =
+      version && theme.version && version !== theme.version
+        ? `, from ${theme.packName} ${version}. The copy was from ${theme.packName} ${theme.version}.`
+        : ', which differs from the one copied.';
     const notes = definitionHash(def) === theme.hash ? [] : [`Placed this project’s version of ${def.name}${versions}`];
-    return { ok: true, definitionId: def.id, name: def.name, nodeId, entryId: r.entryId, revision: r.revision, ...(notes.length ? { notes } : {}) };
+    return {
+      ok: true,
+      definitionId: def.id,
+      name: def.name,
+      nodeId,
+      entryId: r.entryId,
+      revision: r.revision,
+      ...(notes.length ? { notes } : {})
+    };
   }
 
   /** Save the site as it is now as a named version (issue 260), in the opening `key` only. */
@@ -369,7 +583,12 @@ export class EditingCoordinator {
   }
 
   /** Restore saved version `id` as reviewed at `revision` with the `reviewed` files to put back, in the opening `key` only. */
-  async restoreVersion(id: string, revision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, key: string): Promise<RestoreVersionResult> {
+  async restoreVersion(
+    id: string,
+    revision: number,
+    reviewed: { files: string[]; replaced: string[]; others?: string[] },
+    key: string
+  ): Promise<RestoreVersionResult> {
     const s = this.peers.lifecycle.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };

@@ -26,10 +26,12 @@ export function parsePricePath(path: string): PricePath | null {
   return { prop, ...(index !== undefined ? { index: Number(index) } : {}), ...(field !== undefined ? { field } : {}) };
 }
 
-const own = <T>(map: Record<string, T> | undefined | null, k: string | undefined): T | undefined => (map && typeof map === 'object' && k !== undefined && Object.hasOwn(map, k) ? map[k] : undefined);
+const own = <T>(map: Record<string, T> | undefined | null, k: string | undefined): T | undefined =>
+  map && typeof map === 'object' && k !== undefined && Object.hasOwn(map, k) ? map[k] : undefined;
 
 /** Two places are the same place. */
-export const samePlace = (a: Omit<SamplePrice, 'value'>, b: Omit<SamplePrice, 'value'>) => a.prop === b.prop && a.itemId === b.itemId && a.field === b.field;
+export const samePlace = (a: Omit<SamplePrice, 'value'>, b: Omit<SamplePrice, 'value'>) =>
+  a.prop === b.prop && a.itemId === b.itemId && a.field === b.field;
 
 /** The text field a place names, if it names one: a list item's field, an object's field, or a text property. */
 function textField(def: ComponentDefinition, at: Omit<SamplePrice, 'value'> | PricePath): { label: string } | string {
@@ -37,14 +39,16 @@ function textField(def: ComponentDefinition, at: Omit<SamplePrice, 'value'> | Pr
   if (!schema) return `"${def.name}" has no property "${at.prop}"`;
   const itemed = 'itemId' in at ? at.itemId !== undefined : (at as PricePath).index !== undefined;
   if (schema.type === 'list') {
-    if (!itemed || at.field === undefined) return `${schema.label} is a list: name one item's price, such as "${at.prop}[0].${Object.keys(schema.fields)[0] ?? 'price'}"`;
+    if (!itemed || at.field === undefined)
+      return `${schema.label} is a list: name one item's price, such as "${at.prop}[0].${Object.keys(schema.fields)[0] ?? 'price'}"`;
     const f = own(schema.fields, at.field);
     if (!f) return `${schema.itemLabel ?? 'An item'} of ${schema.label} has no field "${at.field}"`;
     return f.type === 'string' ? { label: `${schema.label} → ${f.label}` } : `${schema.label} → ${f.label} is not a text field`;
   }
   if (itemed) return `${schema.label} is not a list`;
   if (schema.type === 'object') {
-    if (at.field === undefined) return `${schema.label} has several fields: name the price's, such as "${at.prop}.${Object.keys(schema.fields)[0] ?? 'price'}"`;
+    if (at.field === undefined)
+      return `${schema.label} has several fields: name the price's, such as "${at.prop}.${Object.keys(schema.fields)[0] ?? 'price'}"`;
     const f = own(schema.fields, at.field);
     if (!f) return `${schema.label} has no field "${at.field}"`;
     return f.type === 'string' ? { label: `${schema.label} → ${f.label}` } : `${schema.label} → ${f.label} is not a text field`;
@@ -67,14 +71,23 @@ export function priceText(node: InstanceNode, def: ComponentDefinition, at: Omit
     const item = Array.isArray(v) ? v.find((it) => !!it && typeof it === 'object' && (it as { id?: unknown }).id === at.itemId) : undefined;
     return item ? own(item as Record<string, unknown>, at.field) : undefined;
   }
-  if (at.field !== undefined) return v && typeof v === 'object' && !Array.isArray(v) ? own(v as Record<string, unknown>, at.field) : undefined;
+  if (at.field !== undefined)
+    return v && typeof v === 'object' && !Array.isArray(v) ? own(v as Record<string, unknown>, at.field) : undefined;
   return v;
 }
 
 /** A placement's sample prices as it holds them, well formed. */
 export function samplePricesOf(node: InstanceNode): SamplePrice[] {
   return Array.isArray(node.samplePrices)
-    ? node.samplePrices.filter((m): m is SamplePrice => !!m && typeof m === 'object' && typeof m.prop === 'string' && typeof m.value === 'string' && (m.itemId === undefined || typeof m.itemId === 'string') && (m.field === undefined || typeof m.field === 'string'))
+    ? node.samplePrices.filter(
+        (m): m is SamplePrice =>
+          !!m &&
+          typeof m === 'object' &&
+          typeof m.prop === 'string' &&
+          typeof m.value === 'string' &&
+          (m.itemId === undefined || typeof m.itemId === 'string') &&
+          (m.field === undefined || typeof m.field === 'string')
+      )
     : [];
 }
 
@@ -82,7 +95,9 @@ export function samplePricesOf(node: InstanceNode): SamplePrice[] {
 export function liveSamplePrices(node: InstanceNode, def: ComponentDefinition | undefined): SamplePrice[] {
   if (!def) return [];
   // A list connected to a collection shows its entries, not the items it keeps.
-  return samplePricesOf(node).filter((m) => priceText(node, def, m) === m.value && !(node.listSources && Object.hasOwn(node.listSources, m.prop)));
+  return samplePricesOf(node).filter(
+    (m) => priceText(node, def, m) === m.value && !(node.listSources && Object.hasOwn(node.listSources, m.prop))
+  );
 }
 
 /**
@@ -97,7 +112,8 @@ export function samplePriceAt(node: InstanceNode, def: ComponentDefinition, path
     const list = stored(node, def, path.prop);
     const item = Array.isArray(list) ? list[path.index] : undefined;
     const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
-    if (typeof id !== 'string') return `${field.label}: the list has ${Array.isArray(list) && list.length ? `items 0 to ${list.length - 1}` : 'no items'}`;
+    if (typeof id !== 'string')
+      return `${field.label}: the list has ${Array.isArray(list) && list.length ? `items 0 to ${list.length - 1}` : 'no items'}`;
     itemId = id;
   }
   const at = { prop: path.prop, ...(itemId !== undefined ? { itemId } : {}), ...(path.field !== undefined ? { field: path.field } : {}) };
@@ -116,7 +132,9 @@ export function setSamplePrices(node: InstanceNode, marks: SamplePrice[]): void 
 export function pricePathOf(node: InstanceNode, def: ComponentDefinition, m: SamplePrice): string | null {
   if (m.itemId === undefined) return m.field === undefined ? m.prop : `${m.prop}.${m.field}`;
   const list = stored(node, def, m.prop);
-  const index = Array.isArray(list) ? list.findIndex((it) => !!it && typeof it === 'object' && (it as { id?: unknown }).id === m.itemId) : -1;
+  const index = Array.isArray(list)
+    ? list.findIndex((it) => !!it && typeof it === 'object' && (it as { id?: unknown }).id === m.itemId)
+    : -1;
   return index < 0 ? null : `${m.prop}[${index}].${m.field}`;
 }
 
@@ -141,7 +159,8 @@ export function pricePathProblem(def: ComponentDefinition, props: Record<string,
   if (typeof field === 'string') return field;
   if (!Object.hasOwn(props, at.prop)) return `${field.label}: the call sends no ${at.prop}`;
   const list = props[at.prop];
-  if (at.index !== undefined && (!Array.isArray(list) || at.index >= list.length)) return `${field.label}: the call sends ${Array.isArray(list) && list.length ? `items 0 to ${list.length - 1}` : 'no items'}`;
+  if (at.index !== undefined && (!Array.isArray(list) || at.index >= list.length))
+    return `${field.label}: the call sends ${Array.isArray(list) && list.length ? `items 0 to ${list.length - 1}` : 'no items'}`;
   const v = priceTextIn(props, path);
   return typeof v === 'string' && v.trim() ? null : `${field.label}: the call sends no price there`;
 }

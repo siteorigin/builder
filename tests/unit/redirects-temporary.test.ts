@@ -42,7 +42,11 @@ function answer(files: Map<string, string | Uint8Array>, from: string, asked = '
     throw { status, location };
   };
   try {
-    new Function('redirect', 'dev', 'browser', `${body}\nreturn load;`)(redirect, false, false)({ url: new URL(`http://x.invalid${from}${asked}`) });
+    new Function('redirect', 'dev', 'browser', `${body}\nreturn load;`)(
+      redirect,
+      false,
+      false
+    )({ url: new URL(`http://x.invalid${from}${asked}`) });
   } catch (thrown) {
     return thrown;
   }
@@ -50,20 +54,32 @@ function answer(files: Map<string, string | Uint8Array>, from: string, asked = '
 
 /** Runs the script an old address's page goes with, on a request with this query and section. */
 function visit(page: string, search: string, hash: string) {
-  const declared = page.slice(page.indexOf("import { resolve } from '$app/paths';"), page.indexOf('/** @type')).replace(/^.*import .*$/m, '');
+  const declared = page
+    .slice(page.indexOf("import { resolve } from '$app/paths';"), page.indexOf('/** @type'))
+    .replace(/^.*import .*$/m, '');
   const go = /const go = (.*);\n/.exec(page)![1];
   const script = new Function('resolve', `${declared}\nreturn ${go};`)((p: string) => p) as string;
   let went = '';
   const link = { href: '' };
-  new Function('location', 'document', script.slice('<script>'.length, -'</script>'.length))({ search, hash, replace: (u: string) => (went = u) }, { currentScript: { previousElementSibling: link } });
+  new Function('location', 'document', script.slice('<script>'.length, -'</script>'.length))(
+    { search, hash, replace: (u: string) => (went = u) },
+    { currentScript: { previousElementSibling: link } }
+  );
   expect(link.href).toBe(went);
   return went;
 }
 
 describe('a temporary redirect', () => {
   it('is permanent unless it says otherwise, and an update keeps or changes it', () => {
-    let s = run(site(), { type: 'redirect.add', from: '/latest/', to: '/pricing/', temporary: true }, { type: 'redirect.add', from: '/old/', to: '/docs/' });
-    expect(s.site.redirects).toEqual([{ from: '/latest/', custom: true, to: '/pricing/', temporary: true }, { from: '/old/', custom: true, to: '/docs/' }]);
+    let s = run(
+      site(),
+      { type: 'redirect.add', from: '/latest/', to: '/pricing/', temporary: true },
+      { type: 'redirect.add', from: '/old/', to: '/docs/' }
+    );
+    expect(s.site.redirects).toEqual([
+      { from: '/latest/', custom: true, to: '/pricing/', temporary: true },
+      { from: '/old/', custom: true, to: '/docs/' }
+    ]);
     s = run(s, { type: 'redirect.update', from: '/latest/', pageId: 'pg_docs00001' });
     expect(s.site.redirects![0]).toEqual({ from: '/latest/', custom: true, pageId: 'pg_docs00001', temporary: true });
     s = run(s, { type: 'redirect.update', from: '/latest/', pageId: 'pg_docs00001', temporary: false });
@@ -73,36 +89,67 @@ describe('a temporary redirect', () => {
   });
 
   it('is written as a 302 in each host’s rules, and makes a chain through it temporary', () => {
-    const s = run(site(), { type: 'redirect.add', from: '/latest/', to: '/pricing/', temporary: true }, { type: 'redirect.add', from: '/older/', to: '/latest/' }, { type: 'redirect.add', from: '/gone/', to: '/docs/' });
-    expect(liveRedirects(s).map((r) => [r.from, r.to, r.temporary])).toEqual([['/latest/', '/pricing/', true], ['/older/', '/pricing/', true], ['/gone/', '/docs/', false]]);
+    const s = run(
+      site(),
+      { type: 'redirect.add', from: '/latest/', to: '/pricing/', temporary: true },
+      { type: 'redirect.add', from: '/older/', to: '/latest/' },
+      { type: 'redirect.add', from: '/gone/', to: '/docs/' }
+    );
+    expect(liveRedirects(s).map((r) => [r.from, r.to, r.temporary])).toEqual([
+      ['/latest/', '/pricing/', true],
+      ['/older/', '/pricing/', true],
+      ['/gone/', '/docs/', false]
+    ]);
     const rules = generateHostRedirects(s)!;
     expect(rules).toContain('permanent (HTTP 301) or temporary (HTTP 302)');
-    expect(rules).toContain('\n/latest/ /pricing/ 302!\n/older/ /pricing/ 302!\n/gone/ /docs/ 301!\n/latest/ /pricing/ 302\n/latest /pricing/ 302\n/older/ /pricing/ 302\n/older /pricing/ 302\n/gone/ /docs/ 301\n');
+    expect(rules).toContain(
+      '\n/latest/ /pricing/ 302!\n/older/ /pricing/ 302!\n/gone/ /docs/ 301!\n/latest/ /pricing/ 302\n/latest /pricing/ 302\n/older/ /pricing/ 302\n/older /pricing/ 302\n/gone/ /docs/ 301\n'
+    );
     expect(generateHtaccess(s)).toContain('  RedirectMatch 302 "^/older/?$" "/pricing/"\n');
     const vercel = JSON.parse(generateVercelConfig(s)!);
     expect(vercel.redirects.map((r: { statusCode: number }) => r.statusCode)).toEqual([302, 302, 302, 302, 301, 301]);
   });
 
   it('stays temporary in Project health’s advice about a chain through it', () => {
-    const s = run(site(), { type: 'redirect.add', from: '/offer/', to: '/pricing/', temporary: true }, { type: 'redirect.add', from: '/old/', to: '/offer/' });
-    expect(validateState(s).find((d) => d.code === 'REDIRECT_CHAIN')!.message).toContain('send /old/ there, as a temporary redirect (302), in Site settings');
+    const s = run(
+      site(),
+      { type: 'redirect.add', from: '/offer/', to: '/pricing/', temporary: true },
+      { type: 'redirect.add', from: '/old/', to: '/offer/' }
+    );
+    expect(validateState(s).find((d) => d.code === 'REDIRECT_CHAIN')!.message).toContain(
+      'send /old/ there, as a temporary redirect (302), in Site settings'
+    );
   });
 
   it('names no canonical address on the old address’s page, which a permanent one does', () => {
-    const s = run(site(), { type: 'site.update', baseUrl: 'https://example.org' }, { type: 'redirect.add', from: '/latest/', to: '/pricing/', temporary: true }, { type: 'redirect.add', from: '/gone/', to: '/docs/' });
+    const s = run(
+      site(),
+      { type: 'site.update', baseUrl: 'https://example.org' },
+      { type: 'redirect.add', from: '/latest/', to: '/pricing/', temporary: true },
+      { type: 'redirect.add', from: '/gone/', to: '/docs/' }
+    );
     const files = generateProject(s);
     expect(files.get(redirectFile('/latest/'))).not.toContain('rel="canonical"');
     expect(files.get(redirectFile('/gone/'))).toContain('rel="canonical" href={"https://example.org/docs/"}');
   });
 
   it('is answered with HTTP 302 by a Node.js server', () => {
-    const s = run(site(), { type: 'site.update', deployTarget: 'node' }, { type: 'redirect.add', from: '/latest/', pageId: 'pg_pricing01', temporary: true });
+    const s = run(
+      site(),
+      { type: 'site.update', deployTarget: 'node' },
+      { type: 'redirect.add', from: '/latest/', pageId: 'pg_pricing01', temporary: true }
+    );
     expect(answer(generateProject(s), '/latest/', '?utm=1')).toEqual({ status: 302, location: '/pricing/?utm=1' });
   });
 });
 
 describe('a redirect to an address with a query or a section', () => {
-  const added = () => run(site(), { type: 'redirect.add', from: '/annual-gpu-plans/', to: '/pricing/?term=annual' }, { type: 'redirect.add', from: '/docs/auth/', to: '/Docs#Authentication' });
+  const added = () =>
+    run(
+      site(),
+      { type: 'redirect.add', from: '/annual-gpu-plans/', to: '/pricing/?term=annual' },
+      { type: 'redirect.add', from: '/docs/auth/', to: '/Docs#Authentication' }
+    );
 
   it('is saved, with its path spelled as routes are and the rest as typed', () => {
     const s = added();
@@ -129,11 +176,17 @@ describe('a redirect to an address with a query or a section', () => {
 
   it('finds a loop whatever the queries say', () => {
     const s = run(site(), { type: 'redirect.add', from: '/a/', to: '/b/' });
-    expect(refusal(run(s, { type: 'redirect.update', from: '/a/', to: '/b/?x=1' }), { type: 'redirect.add', from: '/b/', to: '/a/#intro' })).toContain('loop');
+    expect(
+      refusal(run(s, { type: 'redirect.update', from: '/a/', to: '/b/?x=1' }), { type: 'redirect.add', from: '/b/', to: '/a/#intro' })
+    ).toContain('loop');
   });
 
   it('writes them into the host’s rules under the site’s sub-path, escaped once', () => {
-    const s = run(added(), { type: 'site.update', baseUrl: 'https://example.org/studio' }, { type: 'redirect.add', from: '/x/', to: '/docs/?label=A%26B#über' });
+    const s = run(
+      added(),
+      { type: 'site.update', baseUrl: 'https://example.org/studio' },
+      { type: 'redirect.add', from: '/x/', to: '/docs/?label=A%26B#über' }
+    );
     const rules = generateHostRedirects(s)!;
     expect(rules).toContain('/studio/annual-gpu-plans/ /studio/pricing/?term=annual 301\n');
     expect(rules).toContain('/studio/docs/auth/ /studio/docs/#Authentication 301\n');
@@ -162,7 +215,12 @@ describe('a redirect to an address with a query or a section', () => {
   });
 
   it('keeps them on the website when a draft makes it work the redirects out again', () => {
-    const s = run(added(), { type: 'redirect.add', from: '/to-docs/', to: '/docs/auth/', temporary: true }, { type: 'page.create', pageId: 'pg_draft0001', title: 'Later', route: '/later/' }, { type: 'page.update', pageId: 'pg_draft0001', draft: true });
+    const s = run(
+      added(),
+      { type: 'redirect.add', from: '/to-docs/', to: '/docs/auth/', temporary: true },
+      { type: 'page.create', pageId: 'pg_draft0001', title: 'Later', route: '/later/' },
+      { type: 'page.update', pageId: 'pg_draft0001', draft: true }
+    );
     const live = publishedState(s);
     expect(live).not.toBe(s);
     expect(live.site.redirects).toContainEqual({ from: '/to-docs/', to: '/docs/#Authentication', temporary: true });
@@ -171,13 +229,23 @@ describe('a redirect to an address with a query or a section', () => {
 
   it('keeps a long query joined to a long section when a draft makes it work the redirects out again', () => {
     const long = 'x'.repeat(300);
-    const s = run(site(), { type: 'redirect.add', from: '/next/', to: `/docs/#${long}` }, { type: 'redirect.add', from: '/a/', to: `/next/?q=${long}` }, { type: 'page.create', pageId: 'pg_draft0001', title: 'Later', route: '/later/' }, { type: 'page.update', pageId: 'pg_draft0001', draft: true });
+    const s = run(
+      site(),
+      { type: 'redirect.add', from: '/next/', to: `/docs/#${long}` },
+      { type: 'redirect.add', from: '/a/', to: `/next/?q=${long}` },
+      { type: 'page.create', pageId: 'pg_draft0001', title: 'Later', route: '/later/' },
+      { type: 'page.update', pageId: 'pg_draft0001', draft: true }
+    );
     expect(liveRedirects(publishedState(s)).map((r) => r.from)).toEqual(['/next/', '/a/']);
     expect(generateHostRedirects(publishedState(s))).toBe(generateHostRedirects(s));
   });
 
   it('is used in place of the old link’s query or section by the old address’s page', () => {
-    const s = run(added(), { type: 'redirect.add', from: '/both/', to: '/docs/?v=2#top' }, { type: 'redirect.add', from: '/plain/', to: '/docs/' });
+    const s = run(
+      added(),
+      { type: 'redirect.add', from: '/both/', to: '/docs/?v=2#top' },
+      { type: 'redirect.add', from: '/plain/', to: '/docs/' }
+    );
     const files = generateProject(s);
     const page = (from: string) => files.get(redirectFile(from)) as string;
     expect(visit(page('/annual-gpu-plans/'), '?utm=1', '#faq')).toBe('/pricing/?term=annual#faq');
@@ -219,24 +287,41 @@ describe('a redirect to an address with a query or a section', () => {
   });
 
   it('answers an old file’s address from the server hook with the status, query and section', () => {
-    const s = run(site(), { type: 'site.update', deployTarget: 'node' }, { type: 'redirect.add', from: '/brochure.pdf', to: '/docs/?v=2#top', temporary: true }, { type: 'redirect.add', from: '/old.html', to: '/pricing/#plans' });
+    const s = run(
+      site(),
+      { type: 'site.update', deployTarget: 'node' },
+      { type: 'redirect.add', from: '/brochure.pdf', to: '/docs/?v=2#top', temporary: true },
+      { type: 'redirect.add', from: '/old.html', to: '/pricing/#plans' }
+    );
     const hook = generateSiteHandle(s);
     const body = hook.slice(hook.indexOf('const FILES'), hook.indexOf('\n}\n', hook.indexOf('function fileRedirect(')) + 3);
-    const fileRedirect = new Function('dev', 'building', 'Response', `${body}\nreturn fileRedirect;`)(false, false, Response) as (event: unknown) => Response;
+    const fileRedirect = new Function('dev', 'building', 'Response', `${body}\nreturn fileRedirect;`)(false, false, Response) as (
+      event: unknown
+    ) => Response;
     const ask = (path: string) => {
       const res = fileRedirect({ request: { method: 'GET' }, url: new URL(`http://x.invalid${path}`) });
       return [res.status, res.headers.get('location')];
     };
     expect(ask('/brochure.pdf?utm=1')).toEqual([302, '/docs/?v=2#top']);
     expect(ask('/old.html?utm=1')).toEqual([301, '/pricing/?utm=1#plans']);
-    expect(generateHostRedirects(run(s, { type: 'site.update', deployTarget: 'static' }))).toContain('\n/brochure.pdf /docs/?v=2#top 302\n/old.html /pricing/#plans 301\n');
+    expect(generateHostRedirects(run(s, { type: 'site.update', deployTarget: 'static' }))).toContain(
+      '\n/brochure.pdf /docs/?v=2#top 302\n/old.html /pricing/#plans 301\n'
+    );
   });
 
   it('warns about a rule too long for Cloudflare Pages', () => {
     const long = 'x'.repeat(440);
     const from = `/${'a'.repeat(60)}/${'b'.repeat(60)}/`;
-    const s = run(site(), { type: 'redirect.add', from: '/next/', to: `/docs/#${long}` }, { type: 'redirect.add', from, to: `/next/?q=${long}` });
-    expect(validateState(s).filter((d) => d.code === 'REDIRECT_TOO_LONG').map((d) => d.site)).toEqual([`redirect:${from}`]);
+    const s = run(
+      site(),
+      { type: 'redirect.add', from: '/next/', to: `/docs/#${long}` },
+      { type: 'redirect.add', from, to: `/next/?q=${long}` }
+    );
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'REDIRECT_TOO_LONG')
+        .map((d) => d.site)
+    ).toEqual([`redirect:${from}`]);
     // A Node.js server answers it itself, with no host's line to fit.
     expect(validateState(run(s, { type: 'site.update', deployTarget: 'node' })).filter((d) => d.code === 'REDIRECT_TOO_LONG')).toEqual([]);
   });
@@ -245,11 +330,35 @@ describe('a redirect to an address with a query or a section', () => {
     let s = run(
       site(),
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter workshop', publishedAt: '2026-01-12', draft: false, body: ['Bring an apron.'] },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring workshop', publishedAt: '2026-03-12', draft: false, body: ['Bring gloves.'] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_winter',
+        title: 'Winter workshop',
+        publishedAt: '2026-01-12',
+        draft: false,
+        body: ['Bring an apron.']
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_spring',
+        title: 'Spring workshop',
+        publishedAt: '2026-03-12',
+        draft: false,
+        body: ['Bring gloves.']
+      }
     );
-    s = run(s, { type: 'redirect.add', from: '/news/', to: '/blog/?sort=new', archiveOf: 'posts' }, { type: 'redirect.add', from: '/workshop/', entryId: 'en_winter', temporary: true });
-    s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' });
+    s = run(
+      s,
+      { type: 'redirect.add', from: '/news/', to: '/blog/?sort=new', archiveOf: 'posts' },
+      { type: 'redirect.add', from: '/workshop/', entryId: 'en_winter', temporary: true }
+    );
+    s = run(
+      s,
+      { type: 'collection.update', collectionId: 'posts', route: '/journal/' },
+      { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' }
+    );
     expect(s.site.redirects).toContainEqual({ from: '/news/', custom: true, to: '/journal/?sort=new', archiveOf: 'posts' });
     expect(s.site.redirects).toContainEqual({ from: '/workshop/', custom: true, entryId: 'en_spring', temporary: true });
   });

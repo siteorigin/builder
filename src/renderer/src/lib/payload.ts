@@ -29,13 +29,18 @@ export function isRect(v: unknown): v is FrameRect {
  * page reports them unmoved (it reports every frame while anything on it moves).
  */
 export function sameRects<T extends FrameRect>(next: T[], was: T[]): T[] {
-  return next.length === was.length && next.every((r, i) => r.x === was[i].x && r.y === was[i].y && r.width === was[i].width && r.height === was[i].height) ? was : next;
+  return next.length === was.length &&
+    next.every((r, i) => r.x === was[i].x && r.y === was[i].y && r.width === was[i].width && r.height === was[i].height)
+    ? was
+    : next;
 }
 
 /** A list of element boxes; anything that is not one is left out. */
 export function rectList(v: unknown): FrameRect[] {
   if (!Array.isArray(v)) return [];
-  return Array.from(v.slice(0, MAX_RECTS)).filter(isRect).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
+  return Array.from(v.slice(0, MAX_RECTS))
+    .filter(isRect)
+    .map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height }));
 }
 
 export interface FrameSides {
@@ -109,13 +114,19 @@ export function layoutOf(v: unknown): FrameLayout | null {
   const r = v as Record<string, unknown>;
   const rowGap = gapOf(r.rowGap);
   const columnGap = gapOf(r.columnGap);
-  if (!isRect(r.box) || (r.kind !== 'flex' && r.kind !== 'grid' && r.kind !== 'block') || rowGap === undefined || columnGap === undefined) return null;
+  if (!isRect(r.box) || (r.kind !== 'flex' && r.kind !== 'grid' && r.kind !== 'block') || rowGap === undefined || columnGap === undefined)
+    return null;
   const listed = list(r.items, MAX_LAYOUT_ITEMS);
-  const items = listed && listed.every(isRect) ? (listed as FrameRect[]).map((i) => ({ x: i.x, y: i.y, width: i.width, height: i.height })) : [];
+  const items =
+    listed && listed.every(isRect) ? (listed as FrameRect[]).map((i) => ({ x: i.x, y: i.y, width: i.width, height: i.height })) : [];
   const w = r.width && typeof r.width === 'object' ? (r.width as Record<string, unknown>) : null;
-  const width = w && size(w.basis) && (w.max === null || size(w.max)) ? { centered: w.centered === true, max: w.max as number | null, content: w.content === true, basis: w.basis } : null;
+  const width =
+    w && size(w.basis) && (w.max === null || size(w.max))
+      ? { centered: w.centered === true, max: w.max as number | null, content: w.content === true, basis: w.basis }
+      : null;
   const i = r.inner && typeof r.inner === 'object' ? (r.inner as Record<string, unknown>) : null;
-  const inner = i && finite(i.x) && finite(i.y) && size(i.width) && size(i.height) ? { x: i.x, y: i.y, width: i.width, height: i.height } : null;
+  const inner =
+    i && finite(i.x) && finite(i.y) && size(i.width) && size(i.height) ? { x: i.x, y: i.y, width: i.width, height: i.height } : null;
   return {
     box: { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height },
     inner,
@@ -175,7 +186,10 @@ export function spaceSizes(v: unknown, expected: number): Array<number | null> |
 
 /** Measured boxes in request order, where a missing (hidden) element is null; null for a malformed list. Each
  *  box has its element's CSS order (0 unless an Order style moves it among its siblings). */
-export function measuredRects(v: unknown, expected: number): Array<(FrameRect & { order: number; ordered?: true; many?: true; cssOrder?: number }) | null> | null {
+export function measuredRects(
+  v: unknown,
+  expected: number
+): Array<(FrameRect & { order: number; ordered?: true; many?: true; cssOrder?: number }) | null> | null {
   if (!Array.isArray(v) || v.length !== expected) return null;
   // Array.from visits holes too (map would skip them and leave them empty). `ordered`: its container lays its items out
   // by CSS order. `many`: more than one copy shows. `cssOrder`: its own Order, where that is not the one it is laid out
@@ -184,7 +198,16 @@ export function measuredRects(v: unknown, expected: number): Array<(FrameRect & 
     if (!isRect(r)) return null;
     const f = r as { order?: unknown; ordered?: unknown; many?: unknown; cssOrder?: unknown };
     const own = typeof f.cssOrder === 'number' && Number.isSafeInteger(f.cssOrder) ? { cssOrder: f.cssOrder } : {};
-    return { x: r.x, y: r.y, width: r.width, height: r.height, order: orderOf(f.order), ...(f.ordered === true ? { ordered: true as const } : {}), ...(f.many === true ? { many: true as const } : {}), ...own };
+    return {
+      x: r.x,
+      y: r.y,
+      width: r.width,
+      height: r.height,
+      order: orderOf(f.order),
+      ...(f.ordered === true ? { ordered: true as const } : {}),
+      ...(f.many === true ? { many: true as const } : {}),
+      ...own
+    };
   });
 }
 const orderOf = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) ? v : 0);
@@ -229,18 +252,35 @@ export function chainOf(v: unknown): BridgeDesc[] {
   if (!Array.isArray(v) || v.length > MAX_CHAIN || !Array.from(v).every(isDesc)) return [];
   // A code component's marked part keeps its ID (and the item of its list it was picked in), and a placement's empty
   // slot its name; every other entry is as it always was.
-  return v.map((d: BridgeDesc) => ({ ctx: d.ctx, node: d.node, items: d.items, tag: d.tag, text: d.text, code: d.code, ...(d.part !== undefined ? { part: d.part } : {}), ...(d.part !== undefined && d.partItem !== undefined ? { partItem: d.partItem } : {}), ...(d.slot !== undefined ? { slot: d.slot } : {}) }));
+  return v.map((d: BridgeDesc) => ({
+    ctx: d.ctx,
+    node: d.node,
+    items: d.items,
+    tag: d.tag,
+    text: d.text,
+    code: d.code,
+    ...(d.part !== undefined ? { part: d.part } : {}),
+    ...(d.part !== undefined && d.partItem !== undefined ? { partItem: d.partItem } : {}),
+    ...(d.slot !== undefined ? { slot: d.slot } : {})
+  }));
 }
 
 /** What the page says is at a point while something is dragged over it (see the bridge's pointAt), or null. */
-export function pointedAt(v: unknown): { chain: BridgeDesc[]; rect: FrameRect | null; picture: { rect: FrameRect | null; src: string; own: boolean; inside: boolean } | null; scroll: string } | null {
+export function pointedAt(v: unknown): {
+  chain: BridgeDesc[];
+  rect: FrameRect | null;
+  picture: { rect: FrameRect | null; src: string; own: boolean; inside: boolean } | null;
+  scroll: string;
+} | null {
   if (!v || typeof v !== 'object') return null;
   const p = v as Record<string, unknown>;
   const box = (r: unknown) => (isRect(r) ? { x: r.x, y: r.y, width: r.width, height: r.height } : null);
   // Where the page was scrolled to, as a key: boxes measured at another scroll no longer hold.
   const scroll = Array.isArray(p.scroll) && p.scroll.length === 2 && p.scroll.every(finite) ? p.scroll.join(',') : '';
   const pic = p.picture && typeof p.picture === 'object' ? (p.picture as Record<string, unknown>) : null;
-  const picture = pic ? { rect: box(pic.rect), src: str(pic.src) ? pic.src : '', own: pic.own === true, inside: pic.inside === true || pic.own === true } : null;
+  const picture = pic
+    ? { rect: box(pic.rect), src: str(pic.src) ? pic.src : '', own: pic.own === true, inside: pic.inside === true || pic.own === true }
+    : null;
   return { chain: chainOf(p.chain), rect: box(p.rect), picture, scroll };
 }
 

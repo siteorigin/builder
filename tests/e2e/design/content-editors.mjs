@@ -66,7 +66,10 @@ async function shot(state, verify, themes = BOTH, { moveMouse = true } = {}) {
 }
 
 // ---- Project ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -75,7 +78,10 @@ await showRightPanel(win, 'inspect');
 // ---- The data table ----
 await win.getByRole('button', { name: 'Insert', exact: true }).click();
 await win.getByLabel('Search items to add').fill('table');
-await until(async () => /^Data table/.test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()), 'the Data table result');
+await until(
+  async () => /^Data table/.test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()),
+  'the Data table result'
+);
 await win.getByLabel('Search items to add').press('Enter');
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Data table' }).waitFor({ timeout: 30000 });
 const tableEd = win.locator('#dock-panel-inspect [data-table="table"]');
@@ -90,9 +96,14 @@ async function setTable(columns, rows) {
   await win.evaluate(async (v) => {
     const s = await window.builder.project.snapshot();
     for (const page of Object.values(s.state.pages)) {
-      const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'data.table');
+      const node = Object.values(page.nodes).find(
+        (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'data.table'
+      );
       if (!node) continue;
-      const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop: 'table', value: v }] }, { label: 'Seed table' });
+      const r = await window.builder.project.apply(
+        { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop: 'table', value: v }] },
+        { label: 'Seed table' }
+      );
       if (!r.ok) throw new Error(JSON.stringify(r.error));
       return;
     }
@@ -126,7 +137,14 @@ await until(async () => (await rowHead(2).getAttribute('aria-expanded')) === 'tr
 await tableEd.getByRole('button', { name: /^Move row .* up$/ }).focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
-await shot('table-keyboard-focus', () => win.evaluate(() => /^Move row /.test(document.activeElement?.getAttribute('aria-label') ?? '') && document.activeElement.matches(':focus-visible')), LIGHT);
+await shot(
+  'table-keyboard-focus',
+  () =>
+    win.evaluate(
+      () => /^Move row /.test(document.activeElement?.getAttribute('aria-label') ?? '') && document.activeElement.matches(':focus-visible')
+    ),
+  LIGHT
+);
 await win.evaluate(() => document.activeElement?.blur());
 await rowHead(2).click();
 
@@ -148,13 +166,19 @@ await shot('table-one-column', tableShows('at least one column'), LIGHT);
 await setTable(['Day', 'Workshop', 'Start time'], []);
 await shot('table-no-rows', tableShows('0 rows'), BOTH);
 
-await setTable(Array.from({ length: 12 }, (_, i) => `Week ${i + 1}`), [Array.from({ length: 12 }, (_, i) => `Topic ${i + 1}`)]);
+await setTable(
+  Array.from({ length: 12 }, (_, i) => `Week ${i + 1}`),
+  [Array.from({ length: 12 }, (_, i) => `Topic ${i + 1}`)]
+);
 await shot('table-column-limit', tableShows('at most 12 columns'), LIGHT);
 // Scrolled sideways: the first column stays beside the disclosures, and both edges show there is more.
 await tableEd.locator('.table-grid-scroll').evaluate((el) => (el.scrollLeft = 200));
 await shot('table-scrolled', async () => (await tableEd.locator('.table-grid-frame.more-left.more-right').count()) === 1, LIGHT);
 
-await setTable(['Day', 'Workshop'], Array.from({ length: 60 }, (_, i) => [`Day ${i + 1}`, `Session ${i + 1}`]));
+await setTable(
+  ['Day', 'Workshop'],
+  Array.from({ length: 60 }, (_, i) => [`Day ${i + 1}`, `Session ${i + 1}`])
+);
 await tableEd.getByRole('button', { name: 'Add row' }).scrollIntoViewIfNeeded();
 await shot('table-row-limit', tableShows('at most 60 rows'), LIGHT);
 await setTable(PLANS, PLAN_ROWS);
@@ -170,7 +194,10 @@ const scopeRadio = (name) => win.getByRole('radiogroup', { name: 'Edit styles fo
 async function selectPart(img, section) {
   await img.scrollIntoViewIfNeeded();
   await img.click({ modifiers: ['Alt'] });
-  await until(async () => new RegExp(`Image[\\s\\S]*Part of ${section}`).test(await win.locator('.insp-head').first().innerText()), `the ${section} image to be selected`);
+  await until(
+    async () => new RegExp(`Image[\\s\\S]*Part of ${section}`).test(await win.locator('.insp-head').first().innerText()),
+    `the ${section} image to be selected`
+  );
   await styleRow('Aspect ratio').waitFor({ timeout: 15000 });
 }
 
@@ -232,7 +259,10 @@ await win.evaluate(() => document.activeElement?.blur());
 
 // A size that inherits: the phone shows the all-sizes point as placeholders.
 await scopeRadio('Phone').click();
-await until(async () => (await across.inputValue()) === '' && (await across.getAttribute('placeholder')) === '20', 'Phone to inherit the point');
+await until(
+  async () => (await across.inputValue()) === '' && (await across.getAttribute('placeholder')) === '20',
+  'Phone to inherit the point'
+);
 await win.locator('.focus-editor').scrollIntoViewIfNeeded();
 await shot('focus-phone-inherited', captionIs(/On phone|In the phone/), LIGHT);
 await scopeRadio('All sizes').click();
@@ -244,7 +274,22 @@ await win.evaluate(async () => {
   const s = await window.builder.project.snapshot();
   const page = s.state.pages[s.state.site.homePageId];
   const id = page.rootIds.find((n) => s.state.components[page.nodes[n].definitionId]?.componentId === 'content.media');
-  const r = await window.builder.project.apply({ operations: [{ type: 'node.setStyle', owner: { kind: 'page', id: page.id }, nodeId: id, partId: 'media', scope: 'base', property: 'objectFit', value: 'contain' }] }, { label: 'Fit image' });
+  const r = await window.builder.project.apply(
+    {
+      operations: [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'page', id: page.id },
+          nodeId: id,
+          partId: 'media',
+          scope: 'base',
+          property: 'objectFit',
+          value: 'contain'
+        }
+      ]
+    },
+    { label: 'Fit image' }
+  );
   if (!r.ok) throw new Error(JSON.stringify(r.error));
 });
 await until(captionIs(/shows the whole picture/), 'the contain caption');
@@ -258,7 +303,20 @@ await win.evaluate(async () => {
   const s = await window.builder.project.snapshot();
   const page = s.state.pages[s.state.site.homePageId];
   const hero = page.nodes[page.rootIds[0]];
-  const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: hero.id, prop: 'image', value: { assetId: 'a_person1', alt: 'Portrait of Hannah Wells' } }] }, { label: 'Change image' });
+  const r = await window.builder.project.apply(
+    {
+      operations: [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: page.id },
+          nodeId: hero.id,
+          prop: 'image',
+          value: { assetId: 'a_person1', alt: 'Portrait of Hannah Wells' }
+        }
+      ]
+    },
+    { label: 'Change image' }
+  );
   if (!r.ok) throw new Error(JSON.stringify(r.error));
 });
 const heroImg = frame.locator('img[src*="person-1"]').first();

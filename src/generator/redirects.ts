@@ -19,7 +19,6 @@ import { siteMount } from '@shared/crawler-policy';
 import { js, HEADER_NOTE, SEARCH_NOINDEX_META } from './primitives';
 import { liveRedirects } from '@shared/redirects';
 
-
 /**
  * The old addresses that have a page of their own to send visitors on: every one kept working but a file's
  * ("/s/brochure.pdf", see isFileAddress). A page there would be a folder named as the file, which some systems merge
@@ -30,7 +29,8 @@ export function redirectPages(state: ProjectState): LiveRedirect[] {
 }
 
 /** What a redirect says beyond where it leads, for its files' keys: "" for a permanent one with no query or section. */
-export const redirectSaid = (r: Pick<LiveRedirect, 'query' | 'hash' | 'temporary'>) => (r.temporary || r.query || r.hash ? `${r.temporary ? 302 : 301}${r.query}${r.hash}:` : '');
+export const redirectSaid = (r: Pick<LiveRedirect, 'query' | 'hash' | 'temporary'>) =>
+  r.temporary || r.query || r.hash ? `${r.temporary ? 302 : 301}${r.query}${r.hash}:` : '';
 
 export function redirectFile(from: string): string {
   return `src/routes/${routeDir(from)}/+page.svelte`;
@@ -49,7 +49,12 @@ export function redirectFile(from: string): string {
  * document once the navigation starts, so a script in the head could leave a page with no body at all while the new
  * page was slow to come. The link it leaves behind already carries the query and the section.
  */
-export function generateRedirect(state: ProjectState, from: string, page: Pick<PageDoc, 'route'> & Partial<Pick<PageDoc, 'language'>>, rule: Partial<Pick<LiveRedirect, 'query' | 'hash' | 'temporary'>> = {}): string {
+export function generateRedirect(
+  state: ProjectState,
+  from: string,
+  page: Pick<PageDoc, 'route'> & Partial<Pick<PageDoc, 'language'>>,
+  rule: Partial<Pick<LiveRedirect, 'query' | 'hash' | 'temporary'>> = {}
+): string {
   const base = publicUrl(state.site);
   const query = encodedSuffix(rule.query ?? '', '');
   const hash = encodedSuffix('', rule.hash ?? '');
@@ -68,7 +73,9 @@ export function generateRedirect(state: ProjectState, from: string, page: Pick<P
   const { words, english } = resolveVisitorText(state.site, language);
   const spoken = english.includes('redirect') ? 'en' : language;
   const dir = spoken === language ? pageDirection(state.site, page) : languageDirection(spoken);
-  const marked = (sameLanguage(spoken, siteLanguage(state.site)) ? '' : ` lang=${js(spoken)}`) + (dir === siteDirection(state.site) ? '' : ` dir=${js(dir)}`);
+  const marked =
+    (sameLanguage(spoken, siteLanguage(state.site)) ? '' : ` lang=${js(spoken)}`) +
+    (dir === siteDirection(state.site) ? '' : ` dir=${js(dir)}`);
   return (
     HEADER_NOTE('siteorigin/site.json') +
     `<script>
@@ -171,7 +178,11 @@ export function nodeRedirectAnswer(state: ProjectState, r: Pick<LiveRedirect, 't
  *
  * The editor's preview, and a link followed inside the running site, still show the page, which sends visitors on.
  */
-export function generateRedirectModule(state: ProjectState, from: string, r: Pick<LiveRedirect, 'to' | 'query' | 'hash' | 'temporary'>): string {
+export function generateRedirectModule(
+  state: ProjectState,
+  from: string,
+  r: Pick<LiveRedirect, 'to' | 'query' | 'hash' | 'temporary'>
+): string {
   const location = nodeRedirectLocation(state, r.to);
   const query = encodedSuffix(r.query, '');
   const hash = encodedSuffix('', r.hash);

@@ -1,5 +1,13 @@
 import type { ProjectState } from '@shared/types';
-import { archiveGroupings, archivePages, archiveTerms, groupingName, linkableIndexes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
+import {
+  archiveGroupings,
+  archivePages,
+  archiveTerms,
+  groupingName,
+  linkableIndexes,
+  termArchiveKey,
+  termArchiveRoutes
+} from '@shared/archives';
 
 type Indexes = ReturnType<typeof linkableIndexes>;
 

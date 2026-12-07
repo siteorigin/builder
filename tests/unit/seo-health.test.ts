@@ -8,16 +8,36 @@ import type { ProjectState } from '@shared/types';
 import type { SeoFinding } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
 import { runSeoAudit } from '@pipeline/seo-audit';
-import { auditForHealth, seoCheckBeforePublishText, seoCountsText, seoFilterCounts, seoPillarGroups, seoReadiness, seoSeverityChoices, SEO_PILLAR_NAMES } from '../../src/renderer/src/lib/seo-health';
+import {
+  auditForHealth,
+  seoCheckBeforePublishText,
+  seoCountsText,
+  seoFilterCounts,
+  seoPillarGroups,
+  seoReadiness,
+  seoSeverityChoices,
+  SEO_PILLAR_NAMES
+} from '../../src/renderer/src/lib/seo-health';
 import { copy, run, auditSite } from './fixtures/seo-site';
 
 /** A finding with only what these helpers read. */
-const f = (pillar: SeoFinding['pillar'], severity: SeoFinding['severity'], code = `X_${pillar}_${severity}`): SeoFinding => ({ pillar, severity, code, message: code, explanation: '', aiFixable: false });
+const f = (pillar: SeoFinding['pillar'], severity: SeoFinding['severity'], code = `X_${pillar}_${severity}`): SeoFinding => ({
+  pillar,
+  severity,
+  code,
+  message: code,
+  explanation: '',
+  aiFixable: false
+});
 
 /** The fixture site with a few things left undone: no public URL, Services without a description, no sharing image, a post picture undescribed. */
 function untidy(): ProjectState {
   const { state, services, entry } = auditSite();
-  const s = run(state, { type: 'site.update', baseUrl: '', socialImage: null, description: '' }, { type: 'page.update', pageId: services, description: '' });
+  const s = run(
+    state,
+    { type: 'site.update', baseUrl: '', socialImage: null, description: '' },
+    { type: 'page.update', pageId: services, description: '' }
+  );
   const body = s.collections.posts.entries[entry].body.map((b) => (b.type === 'image' && !b.decorative ? { ...b, alt: '' } : b));
   return run(s, { type: 'entry.update', collectionId: 'posts', entryId: entry, body });
 }
@@ -51,7 +71,13 @@ describe('the audit as Project health reads it', () => {
 describe('pillars', () => {
   it('are named in the order the audit lists them', () => {
     expect(Object.keys(SEO_PILLAR_NAMES)).toEqual([...SEO_PILLARS]);
-    expect(SEO_PILLARS.map((p) => SEO_PILLAR_NAMES[p])).toEqual(['Technical', 'Entity & structured data', 'Agentic readiness', 'Content & links', 'Social & performance']);
+    expect(SEO_PILLARS.map((p) => SEO_PILLAR_NAMES[p])).toEqual([
+      'Technical',
+      'Entity & structured data',
+      'Agentic readiness',
+      'Content & links',
+      'Social & performance'
+    ]);
   });
 
   it('group the findings in that order, leaving out empty pillars and keeping the audit’s order within each', () => {
@@ -90,7 +116,14 @@ describe('filter counts', () => {
     const { pillars, severities } = seoFilterCounts(findings, 'all', 'all');
     expect(pillars).toEqual({ all: 5, technical: 1, entity: 0, agentic: 0, content: 2, social: 2 });
     expect(severities).toEqual({ all: 5, error: 1, warning: 2, info: 2 });
-    expect(seoFilterCounts([f('entity', 'warning'), f('agentic', 'info')], 'all', 'all').pillars).toEqual({ all: 2, technical: 0, entity: 1, agentic: 1, content: 0, social: 0 });
+    expect(seoFilterCounts([f('entity', 'warning'), f('agentic', 'info')], 'all', 'all').pillars).toEqual({
+      all: 2,
+      technical: 0,
+      entity: 1,
+      agentic: 1,
+      content: 0,
+      social: 0
+    });
   });
 
   it('are what pressing each choice would list, with the other filter as it is', () => {
@@ -99,10 +132,19 @@ describe('filter counts', () => {
     expect(pillars).toEqual({ all: 2, technical: 0, entity: 0, agentic: 0, content: 1, social: 1 });
     // The severities, counted in Content & links.
     expect(severities).toEqual({ all: 2, error: 0, warning: 1, info: 1 });
-    for (const p of ['all', ...SEO_PILLARS] as const) expect(pillars[p]).toBe(seoPillarGroups(findings, p, 'info').flatMap((g) => g.findings).length);
-    for (const s of ['all', 'error', 'warning', 'info'] as const) expect(severities[s]).toBe(seoPillarGroups(findings, 'content', s).flatMap((g) => g.findings).length);
+    for (const p of ['all', ...SEO_PILLARS] as const)
+      expect(pillars[p]).toBe(seoPillarGroups(findings, p, 'info').flatMap((g) => g.findings).length);
+    for (const s of ['all', 'error', 'warning', 'info'] as const)
+      expect(severities[s]).toBe(seoPillarGroups(findings, 'content', s).flatMap((g) => g.findings).length);
     // Warnings chosen: the pillars count their warnings alone.
-    expect(seoFilterCounts(findings, 'all', 'warning').pillars).toEqual({ all: 2, technical: 1, entity: 0, agentic: 0, content: 1, social: 0 });
+    expect(seoFilterCounts(findings, 'all', 'warning').pillars).toEqual({
+      all: 2,
+      technical: 1,
+      entity: 0,
+      agentic: 0,
+      content: 1,
+      social: 0
+    });
     // Social chosen: the severities count Social's findings alone.
     expect(seoFilterCounts(findings, 'social', 'all').severities).toEqual({ all: 2, error: 1, warning: 0, info: 1 });
   });
@@ -118,7 +160,11 @@ describe('filter counts', () => {
 describe('the readiness summary', () => {
   it('says a site with no findings is ready', () => {
     expect(runSeoAudit(auditSite().state)).toEqual([]);
-    expect(seoReadiness([])).toEqual({ tone: 'ok', headline: 'Ready for search and AI', detail: 'Nothing keeps search engines, link previews or AI agents from finding and reading the website.' });
+    expect(seoReadiness([])).toEqual({
+      tone: 'ok',
+      headline: 'Ready for search and AI',
+      detail: 'Nothing keeps search engines, link previews or AI agents from finding and reading the website.'
+    });
   });
 
   it('counts what was found and names the pillars that need fixing', () => {
@@ -127,25 +173,39 @@ describe('the readiness summary', () => {
       headline: '4 warnings',
       detail: '4 of 5 areas need attention.'
     });
-    expect(seoReadiness([f('technical', 'warning'), f('content', 'info')])).toEqual({ tone: 'warn', headline: '1 warning and 1 note', detail: '1 of 5 areas needs attention.' });
+    expect(seoReadiness([f('technical', 'warning'), f('content', 'info')])).toEqual({
+      tone: 'warn',
+      headline: '1 warning and 1 note',
+      detail: '1 of 5 areas needs attention.'
+    });
     // A problem needs fixing as a warning does.
     expect(seoReadiness([f('social', 'error')])).toEqual({ tone: 'warn', headline: '1 problem', detail: '1 of 5 areas needs attention.' });
     expect(seoReadiness(SEO_PILLARS.map((p) => f(p, 'warning'))).detail).toBe('All 5 areas need attention.');
   });
 
   it('says notes alone are suggestions', () => {
-    expect(seoReadiness([f('content', 'info'), f('social', 'info')])).toEqual({ tone: 'quiet', headline: '2 notes', detail: 'Nothing needs fixing. The notes are suggestions that help the website be found and shared.' });
+    expect(seoReadiness([f('content', 'info'), f('social', 'info')])).toEqual({
+      tone: 'quiet',
+      headline: '2 notes',
+      detail: 'Nothing needs fixing. The notes are suggestions that help the website be found and shared.'
+    });
     expect(seoReadiness([f('content', 'info')])).toMatchObject({ tone: 'quiet', headline: '1 note' });
   });
 
   it('counts problems, warnings and notes as Project health names them', () => {
-    expect(seoCountsText([f('technical', 'error'), f('technical', 'warning'), f('content', 'warning'), f('content', 'info')])).toBe('1 problem, 2 warnings and 1 note');
+    expect(seoCountsText([f('technical', 'error'), f('technical', 'warning'), f('content', 'warning'), f('content', 'info')])).toBe(
+      '1 problem, 2 warnings and 1 note'
+    );
     expect(seoCountsText([])).toBe('');
     expect(seoCountsText([f('technical', 'error'), f('social', 'error')])).toBe('2 problems');
   });
 
   it('words the check-before-publish line with a verb that agrees with the count', () => {
-    expect(seoCheckBeforePublishText([f('content', 'warning')])).toBe('Worth checking before you publish, as is 1 warning in Search & AI readiness.');
-    expect(seoCheckBeforePublishText([f('content', 'warning'), f('social', 'warning')])).toBe('Worth checking before you publish, as are 2 warnings in Search & AI readiness.');
+    expect(seoCheckBeforePublishText([f('content', 'warning')])).toBe(
+      'Worth checking before you publish, as is 1 warning in Search & AI readiness.'
+    );
+    expect(seoCheckBeforePublishText([f('content', 'warning'), f('social', 'warning')])).toBe(
+      'Worth checking before you publish, as are 2 warnings in Search & AI readiness.'
+    );
   });
 });

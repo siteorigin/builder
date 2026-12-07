@@ -14,14 +14,20 @@ const frame = await createProject(win, { name: 'Gallery opening', parentDir: joi
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const undo = () => win.evaluate(() => window.builder.project.undo());
 /** The changes History holds that are applied, newest last. */
-const applied = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => ({ id: e.id, label: e.label })));
+const applied = () =>
+  win.evaluate(async () =>
+    (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => ({ id: e.id, label: e.label }))
+  );
 const addButton = (side, nodeId) => win.locator(`[data-testid="canvas-add"][data-side="${side}"][data-node="${nodeId}"]`);
 const allAdds = win.locator('[data-testid="canvas-add"]');
 const list = win.locator('[data-testid="quick-insert"]');
@@ -109,7 +115,7 @@ const historyBefore = await applied();
 await below.click();
 await list.waitFor();
 await eventually(async () => assert.equal(await search.evaluate((el) => el === document.activeElement), true, 'the cursor is in search'));
-assert.equal(await list.getByRole('option', { name: /^Gallery/ }).count() >= 1, true, 'Gallery is offered');
+assert.equal((await list.getByRole('option', { name: /^Gallery/ }).count()) >= 1, true, 'Gallery is offered');
 assert.equal(await list.getByRole('option', { name: /^Paragraph/ }).count(), 0, 'basic elements are not offered between sections');
 await search.fill('gallery');
 await eventually(async () => assert.match(await list.getByRole('option').first().innerText(), /^Gallery/));
@@ -124,7 +130,13 @@ assert.equal(gallery.kind, 'instance', 'the new section is a placed section');
 const historyAfter = await applied();
 assert.equal(historyAfter.length, historyBefore.length + 1, 'one change');
 assert.equal(historyAfter.at(-1).label, 'Insert Gallery on Home');
-await eventually(async () => assert.equal(JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId, roots[1], 'the new section is selected'));
+await eventually(async () =>
+  assert.equal(
+    JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId,
+    roots[1],
+    'the new section is selected'
+  )
+);
 await undo();
 await eventually(async () => assert.deepEqual((await home()).rootIds, rootsBefore, 'one Undo takes it away'));
 assert.deepEqual((await applied()).at(-1), historyBefore.at(-1), 'and History is as it was');
@@ -147,7 +159,9 @@ assert.equal(await list.getByRole('option').first().getAttribute('aria-selected'
 await win.screenshot({ path: join(SHOTS, 'canvas-insert-elements.png') });
 await win.keyboard.press('Enter');
 await list.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal((await home()).nodes[row].children.length, rowBefore.length + 1, 'an element is added to the Row'));
+await eventually(async () =>
+  assert.equal((await home()).nodes[row].children.length, rowBefore.length + 1, 'an element is added to the Row')
+);
 const rowAfter = (await home()).nodes[row].children;
 assert.deepEqual(rowAfter.slice(0, -1), rowBefore, 'at the end of the Row');
 const button = (await home()).nodes[rowAfter.at(-1)];
@@ -199,7 +213,9 @@ await inside.click();
 await list.waitFor();
 await search.fill('zzqx');
 await list.locator('.qi-empty strong', { hasText: 'No matches for “zzqx”' }).waitFor();
-await eventually(async () => assert.equal(await list.getByRole('status').innerText(), 'No matches for “zzqx”', 'and the status region says so'));
+await eventually(async () =>
+  assert.equal(await list.getByRole('status').innerText(), 'No matches for “zzqx”', 'and the status region says so')
+);
 assert.equal(await list.getByRole('option').count(), 0, 'no options');
 assert.equal(await search.getAttribute('aria-expanded'), 'false', 'and the search says its list is closed');
 await list.locator('.qi-empty').getByRole('button', { name: 'Clear search' }).click();
@@ -208,7 +224,13 @@ assert.ok((await list.getByRole('option').count()) > 0, 'and everything is liste
 await search.fill('zzqx');
 await list.locator('.qi-empty').getByRole('button', { name: 'Open Insert' }).click();
 await list.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal(await win.locator('.side-panel-view:not([hidden]) .insert-search input').inputValue(), 'zzqx', 'Insert opens searching for it'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator('.side-panel-view:not([hidden]) .insert-search input').inputValue(),
+    'zzqx',
+    'Insert opens searching for it'
+  )
+);
 await win.locator('.side-panel-view:not([hidden]) .insert-search input').fill('');
 assert.match(await chip(), /^Row/, 'the Row is still selected');
 await inside.waitFor();

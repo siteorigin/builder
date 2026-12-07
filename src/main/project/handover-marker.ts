@@ -25,7 +25,10 @@ export async function markHandover(dir: string): Promise<void> {
 
 /** Whether the project in `dir` is marked: by a plain file only, never a link or a folder of that name. */
 export async function handoverMarked(dir: string): Promise<boolean> {
-  return fs.lstat(join(dir, HANDOVER_MARKER)).then((st) => st.isFile(), () => false);
+  return fs.lstat(join(dir, HANDOVER_MARKER)).then(
+    (st) => st.isFile(),
+    () => false
+  );
 }
 
 export async function clearHandoverMark(dir: string): Promise<void> {

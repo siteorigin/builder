@@ -14,16 +14,23 @@ describe('blocked notes', () => {
   });
 
   it('says what waits for the AI, in one formula', () => {
-    expect(projectBlock({ aiBusy: true }, 'paste')).toEqual({ kind: 'ai', text: 'The AI is making changes. You can paste once it finishes.' });
+    expect(projectBlock({ aiBusy: true }, 'paste')).toEqual({
+      kind: 'ai',
+      text: 'The AI is making changes. You can paste once it finishes.'
+    });
     expect(aiChanging('export')).toBe('The AI is making changes. You can export once it finishes.');
     expect(projectBlock({ aiBusy: false }, 'paste')).toBeNull();
     expect(projectBlock(null, 'paste')).toBeNull();
   });
 
   it('says when the AI is waiting on the author, since it never finishes on its own then', () => {
-    expect(projectBlock({ aiBusy: true }, 'paste', 'awaiting-input')?.text).toBe('The AI is waiting for your answer in the AI panel. You can paste once you answer and it finishes.');
+    expect(projectBlock({ aiBusy: true }, 'paste', 'awaiting-input')?.text).toBe(
+      'The AI is waiting for your answer in the AI panel. You can paste once you answer and it finishes.'
+    );
     expect(projectBlock({ aiBusy: true }, 'paste', 'running')?.text).toBe('The AI is making changes. You can paste once it finishes.');
     expect(aiRunning('running', 'build with AI')).toBe('The AI is working. You can build with AI once it finishes.');
-    expect(aiRunning('awaiting-input', 'build with AI')).toBe('The AI is waiting for your answer in the AI panel. You can build with AI once you answer and it finishes.');
+    expect(aiRunning('awaiting-input', 'build with AI')).toBe(
+      'The AI is waiting for your answer in the AI panel. You can build with AI once you answer and it finishes.'
+    );
   });
 });

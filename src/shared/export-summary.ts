@@ -22,7 +22,8 @@ const MAX_NAMED_COLLECTIONS = 3;
 const MAX_NAME_CHARS = 110;
 
 /** "Posts", "Posts and Case studies", "Posts, News and Case studies". */
-const joinAnd = (parts: string[]): string => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+const joinAnd = (parts: string[]): string =>
+  parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 
 /** How many of the entries are in each collection, by the collection's name (and address, for two that share a name). */
 function countByCollection(entries: SiteEntry[]): Array<{ name: string; count: number }> {
@@ -30,7 +31,12 @@ function countByCollection(entries: SiteEntry[]): Array<{ name: string; count: n
   for (const { collection } of entries) {
     const found = groups.get(collection.settings.id);
     if (found) found.count++;
-    else groups.set(collection.settings.id, { name: (typeof collection.settings.name === 'string' ? collection.settings.name.trim() : '') || collection.settings.id, route: collection.settings.route ?? '', count: 1 });
+    else
+      groups.set(collection.settings.id, {
+        name: (typeof collection.settings.name === 'string' ? collection.settings.name.trim() : '') || collection.settings.id,
+        route: collection.settings.route ?? '',
+        count: 1
+      });
   }
   const all = [...groups.values()];
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -46,8 +52,11 @@ export function entryCounts(entries: SiteEntry[], kind: 'entry' | 'draft entry')
   if (!entries.length) return '';
   const noun = (n: number) => `${n} ${n === 1 ? kind : kind === 'entry' ? 'entries' : 'draft entries'}`;
   const counts = countByCollection(entries);
-  const named = counts.length === 1 || (counts.length <= MAX_NAMED_COLLECTIONS && counts.reduce((n, c) => n + c.name.length, 0) <= MAX_NAME_CHARS);
-  return named ? joinAnd(counts.map((c) => `${noun(c.count)} from ${c.name}`)) : `${noun(entries.length)} from ${counts.length} collections`;
+  const named =
+    counts.length === 1 || (counts.length <= MAX_NAMED_COLLECTIONS && counts.reduce((n, c) => n + c.name.length, 0) <= MAX_NAME_CHARS);
+  return named
+    ? joinAnd(counts.map((c) => `${noun(c.count)} from ${c.name}`))
+    : `${noun(entries.length)} from ${counts.length} collections`;
 }
 
 /** What the website publishes besides pages, in the sentence that follows the pages': empty when there are no entries. */
@@ -57,7 +66,9 @@ export function publishedEntriesSentence(entries: SiteEntry[]): string {
 
 /** The draft entries the website leaves out; `also` when draft pages are left out in the sentence before it. */
 export function draftEntriesSentence(entries: SiteEntry[], also: boolean): string {
-  return entries.length ? `${entryCounts(entries, 'draft entry')} ${entries.length === 1 ? 'is' : 'are'} ${also ? 'also ' : ''}left out.` : '';
+  return entries.length
+    ? `${entryCounts(entries, 'draft entry')} ${entries.length === 1 ? 'is' : 'are'} ${also ? 'also ' : ''}left out.`
+    : '';
 }
 
 /** How many of a kind of the store's pages a static website's build makes, and whether the store has more than it makes. */
@@ -72,7 +83,9 @@ export interface CatalogueCount {
  * when its build option is off; a Node.js server makes each from the store as visitors open it. `shop` is whether the
  * storefront makes the shop's own page, which a page of the author's at its address takes the place of.
  */
-export type StorePages = { shop: boolean } & ({ by: 'server' } | { by: 'browser' } | { by: 'build'; counts: { products: CatalogueCount; collections: CatalogueCount } | null });
+export type StorePages = { shop: boolean } & (
+  { by: 'server' } | { by: 'browser' } | { by: 'build'; counts: { products: CatalogueCount; collections: CatalogueCount } | null }
+);
 
 /**
  * The addresses the website `live` (the published site) holds with content of its own, where the store makes no page:
@@ -80,7 +93,10 @@ export type StorePages = { shop: boolean } & ({ by: 'server' } | { by: 'browser'
  * nowhere is never written, and holds none.
  */
 export function siteOwnRoutes(live: ProjectState): string[] {
-  return [...routeOwners(live).flatMap((o) => (o.kind === 'redirect' ? [] : [o.route])), ...resolveRedirects(live, 'website').live.map((r) => r.from)];
+  return [
+    ...routeOwners(live).flatMap((o) => (o.kind === 'redirect' ? [] : [o.route])),
+    ...resolveRedirects(live, 'website').live.map((r) => r.from)
+  ];
 }
 
 /** The addresses the website's own content holds (siteOwnRoutes), to compare as the build does. */
@@ -90,7 +106,11 @@ const ownRoutes = (routes: readonly string[]) => new Set(routes.map((r) => r.toL
  * How the website makes the store's pages, or null for a website without a store. `routes` are the addresses its own
  * content holds (routeOwners of the published site): one at /shop/ takes the place of the shop's own page.
  */
-export function storePagesOf(site: SiteDoc, routes: readonly string[], counts: { products: CatalogueCount; collections: CatalogueCount } | null): StorePages | null {
+export function storePagesOf(
+  site: SiteDoc,
+  routes: readonly string[],
+  counts: { products: CatalogueCount; collections: CatalogueCount } | null
+): StorePages | null {
   if (!hasStorefront(site)) return null;
   const shop = !ownRoutes(routes).has(STOREFRONT_PAGES.shop);
   if (runsOnNode(site)) return { shop, by: 'server' };
@@ -100,21 +120,34 @@ export function storePagesOf(site: SiteDoc, routes: readonly string[], counts: {
 
 /** "48 products and 7 collections", "the first 500 products", leaving out a kind the store has none of. */
 function catalogueCounts(counts: { products: CatalogueCount; collections: CatalogueCount }): string {
-  const kind = ({ count, more }: CatalogueCount, one: string, many: string) => (more ? [`the first ${count} ${many}`] : count ? [`${count} ${count === 1 ? one : many}`] : []);
+  const kind = ({ count, more }: CatalogueCount, one: string, many: string) =>
+    more ? [`the first ${count} ${many}`] : count ? [`${count} ${count === 1 ? one : many}`] : [];
   return joinAnd([...kind(counts.products, 'product', 'products'), ...kind(counts.collections, 'collection', 'collections')]);
 }
 
 /** What the website publishes of the store, after its pages and entries ("the shop, with pages for 48 products"), and what it says of the rest. */
 function storeParts(store: StorePages): { published: string; after: string } {
   const pagesFor = (what: string) => (store.shop ? `the shop, with pages for ${what}` : `pages for ${what} from the store`);
-  if (store.by === 'server') return { published: store.shop ? 'the shop' : '', after: 'The Node.js server makes the store’s product and collection pages as visitors open them.' };
-  if (store.by === 'browser') return { published: store.shop ? 'the shop' : '', after: 'The store’s product and collection pages load in visitors’ browsers.' };
+  if (store.by === 'server')
+    return {
+      published: store.shop ? 'the shop' : '',
+      after: 'The Node.js server makes the store’s product and collection pages as visitors open them.'
+    };
+  if (store.by === 'browser')
+    return { published: store.shop ? 'the shop' : '', after: 'The store’s product and collection pages load in visitors’ browsers.' };
   // Not counted yet, or the store didn't answer: the build makes what it finds.
-  if (!store.counts) return { published: `${store.shop ? 'the shop, with ' : ''}pages for the store’s products and collections, up to 500 of each`, after: '' };
+  if (!store.counts)
+    return {
+      published: `${store.shop ? 'the shop, with ' : ''}pages for the store’s products and collections, up to 500 of each`,
+      after: ''
+    };
   const { products, collections } = store.counts;
   const listed = catalogueCounts(store.counts);
   const rest = joinAnd([...(products.more ? ['products'] : []), ...(collections.more ? ['collections'] : [])]);
-  return { published: listed ? pagesFor(listed) : store.shop ? 'the shop' : '', after: rest ? `The store’s other ${rest} load in visitors’ browsers.` : '' };
+  return {
+    published: listed ? pagesFor(listed) : store.shop ? 'the shop' : '',
+    after: rest ? `The store’s other ${rest} load in visitors’ browsers.` : ''
+  };
 }
 
 /** "A and B", or "A, and B" when A already has an "and" in it (a collection's name may). */
@@ -156,7 +189,10 @@ export interface PagesSummaryText {
  * (blog posts, say) counted by their collection after them, so a published post is seen to go out and a draft post to
  * stay behind. A site without entries reads as its pages alone.
  */
-export function pagesSummaryText(plan: { published: PageDoc[]; drafts: PageDoc[]; publishedEntries: SiteEntry[]; draftEntries: SiteEntry[] }, store: StorePages | null = null): PagesSummaryText {
+export function pagesSummaryText(
+  plan: { published: PageDoc[]; drafts: PageDoc[]; publishedEntries: SiteEntry[]; draftEntries: SiteEntry[] },
+  store: StorePages | null = null
+): PagesSummaryText {
   const { published, drafts, publishedEntries, draftEntries } = plan;
   const all = [...published, ...drafts];
   // Counted, not named, when there are many pages or their names, as the summary would write them, would run long: the
@@ -179,7 +215,12 @@ export function pagesSummaryText(plan: { published: PageDoc[]; drafts: PageDoc[]
     };
   }
   // Only entries are left out: there is no page for the search-engine note to be about.
-  return { long, published: line, drafts: draftEntries.length > 0 ? { lead: draftEntriesSentence(draftEntries, false), rest: ' Drafts stay in the editable project.' } : null };
+  return {
+    long,
+    published: line,
+    drafts:
+      draftEntries.length > 0 ? { lead: draftEntriesSentence(draftEntries, false), rest: ' Drafts stay in the editable project.' } : null
+  };
 }
 
 /** Sample details named longer than this in all are counted instead, so their line stays one line. */
@@ -192,7 +233,8 @@ const MAX_SAMPLE_CHARS = 72;
  */
 export function sampleContactsLine(values: string[]): string {
   if (values.length === 1) return `${values[0]} is a sample detail from the starter.`;
-  if (values.length <= 3 && values.reduce((n, v) => n + v.length, 0) <= MAX_SAMPLE_CHARS) return `${joinAnd(values)} are sample details from the starter.`;
+  if (values.length <= 3 && values.reduce((n, v) => n + v.length, 0) <= MAX_SAMPLE_CHARS)
+    return `${joinAnd(values)} are sample details from the starter.`;
   return `${values.length} sample contact details from the starter are on the website.`;
 }
 
@@ -224,15 +266,31 @@ export interface HealthNotes {
  * is counted with the search findings, a form the dialog already names (`shown`) is not counted again, and conflicts
  * and links to drafts (which stop the export, and the dialog lists) are left out.
  */
-export function healthNotes({ seo, diagnostics, shown }: { seo: readonly SeoFinding[]; diagnostics: readonly Diagnostic[]; shown: readonly Diagnostic[] }): HealthNotes {
+export function healthNotes({
+  seo,
+  diagnostics,
+  shown
+}: {
+  seo: readonly SeoFinding[];
+  diagnostics: readonly Diagnostic[];
+  shown: readonly Diagnostic[];
+}): HealthNotes {
   const seoKeys = new Set(seo.map(diagnosticKey));
   const shownKeys = new Set(shown.map(formKey));
   // Links to drafts the dialog lists itself, above the export they stop.
-  const listed = diagnostics.filter((d) => d.code !== 'CONFLICT' && d.code !== 'LINK_TO_DRAFT' && !seoKeys.has(diagnosticKey(d)) && !shownKeys.has(formKey(d)));
+  const listed = diagnostics.filter(
+    (d) => d.code !== 'CONFLICT' && d.code !== 'LINK_TO_DRAFT' && !seoKeys.has(diagnosticKey(d)) && !shownKeys.has(formKey(d))
+  );
   const rest = listed.filter((d) => !isSampleFinding(d));
   const due = seo.filter((f) => f.severity !== 'info').length;
   const restDue = rest.filter((d) => d.severity !== 'info');
-  return { seo: due, other: seo.length - due + rest.length, otherDue: restDue.length, samples: listed.length - rest.length, atSeo: !restDue.length && (due > 0 || rest.length === 0) };
+  return {
+    seo: due,
+    other: seo.length - due + rest.length,
+    otherDue: restDue.length,
+    samples: listed.length - rest.length,
+    atSeo: !restDue.length && (due > 0 || rest.length === 0)
+  };
 }
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -270,7 +328,17 @@ export interface FixLine {
 }
 
 /** dialogFixes, each line with what it is about. */
-export function dialogFixLines({ samples, seo, other = 0, content = 0 }: { samples: string[]; seo: number; other?: number; content?: number }): FixLine[] {
+export function dialogFixLines({
+  samples,
+  seo,
+  other = 0,
+  content = 0
+}: {
+  samples: string[];
+  seo: number;
+  other?: number;
+  content?: number;
+}): FixLine[] {
   const inHealth = (n: number) => (n === 1 ? 'is' : 'are') + ' in Project health.';
   return [
     ...(samples.length ? [{ kind: 'contacts' as const, text: sampleContactsLine(samples) }] : []),
@@ -315,8 +383,14 @@ export function builtStore(site: SiteDoc, routes: readonly string[], built: Iter
 export function exportedCounts(pages: number, entries: SiteEntry[], store: BuiltStore | null = null): string {
   const counted = `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`;
   if (!store) return counted;
-  const made = catalogueCounts({ products: { count: store.products, more: false }, collections: { count: store.collections, more: false } });
-  return andAfter(counted, store.shop ? `the shop${made ? `, with pages for ${made}` : ''}` : made ? `pages for ${made} from the store` : '');
+  const made = catalogueCounts({
+    products: { count: store.products, more: false },
+    collections: { count: store.collections, more: false }
+  });
+  return andAfter(
+    counted,
+    store.shop ? `the shop${made ? `, with pages for ${made}` : ''}` : made ? `pages for ${made} from the store` : ''
+  );
 }
 
 /**
@@ -324,8 +398,16 @@ export function exportedCounts(pages: number, entries: SiteEntry[], store: Built
  * edit saved while it was built is missing from it (#1892), and its browser check left no page unchecked or showing an
  * error page (#1890).
  */
-export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesListed?: readonly unknown[]; laterEdits?: true; browserCheck?: ExportBrowserCheck }): boolean {
-  return result.ok && !result.warnings.length && !result.fixesListed?.length && !result.laterEdits && !browserCheckOpen(result.browserCheck);
+export function nothingToFix(result: {
+  ok: boolean;
+  warnings: string[];
+  fixesListed?: readonly unknown[];
+  laterEdits?: true;
+  browserCheck?: ExportBrowserCheck;
+}): boolean {
+  return (
+    result.ok && !result.warnings.length && !result.fixesListed?.length && !result.laterEdits && !browserCheckOpen(result.browserCheck)
+  );
 }
 
 /** Whether a delivered website's browser check still has pages to check or fix. */
@@ -344,9 +426,12 @@ export function browserCheckHeadline(check: ExportBrowserCheck): string {
   const { unchecked, failed, total } = check;
   if (failed.length) {
     const shows = `${failed.length === 1 ? '1 page shows' : `${failed.length} pages show`} an error page in a browser, so visitors would see it. Fix ${failed.length === 1 ? 'it' : 'them'}, then export again.`;
-    return unchecked.length ? `${shows} ${pagesCount(unchecked.length)} still ${unchecked.length === 1 ? 'hasn’t' : 'haven’t'} been checked.` : shows;
+    return unchecked.length
+      ? `${shows} ${pagesCount(unchecked.length)} still ${unchecked.length === 1 ? 'hasn’t' : 'haven’t'} been checked.`
+      : shows;
   }
-  if (!unchecked.length) return total === 1 ? 'The page has now been checked in a browser.' : `All ${total} pages have now been checked in a browser.`;
+  if (!unchecked.length)
+    return total === 1 ? 'The page has now been checked in a browser.' : `All ${total} pages have now been checked in a browser.`;
   if (total === 1) return 'Browser check incomplete: the page wasn’t confirmed to show its content in a browser. The files were delivered.';
   return `Browser check incomplete: ${unchecked.length} of ${pagesCount(total)} ${unchecked.length === 1 ? 'wasn’t' : 'weren’t'} confirmed to show ${unchecked.length === 1 ? 'its' : 'their'} content in a browser. The files were delivered.`;
 }
@@ -362,8 +447,16 @@ export function uncheckedAddresses(check: ExportBrowserCheck): string {
  */
 export function browserCheckByHand(check: ExportBrowserCheck, format: ExportFormat): string {
   const zip = format === 'zip';
-  const steps = [...(zip ? ['unzip the file'] : []), check.nodeServer ? 'start the server as its README.md says' : `serve the ${zip ? 'unzipped ' : ''}folder from a web server${check.basePath ? ` at ${check.basePath}/` : ''}`].join(', ');
-  const open = check.unchecked.length === 1 ? 'open the page’s path after the server’s address in a browser to check that it shows its content' : 'open each page’s path after the server’s address in a browser to check that it shows its content';
+  const steps = [
+    ...(zip ? ['unzip the file'] : []),
+    check.nodeServer
+      ? 'start the server as its README.md says'
+      : `serve the ${zip ? 'unzipped ' : ''}folder from a web server${check.basePath ? ` at ${check.basePath}/` : ''}`
+  ].join(', ');
+  const open =
+    check.unchecked.length === 1
+      ? 'open the page’s path after the server’s address in a browser to check that it shows its content'
+      : 'open each page’s path after the server’s address in a browser to check that it shows its content';
   return `${steps.charAt(0).toUpperCase()}${steps.slice(1)}, then ${open}.`;
 }
 
@@ -373,7 +466,10 @@ export function browserCheckByHand(check: ExportBrowserCheck, format: ExportForm
  * whose address the message names in brackets. The build names a page at its address on the website, under the site's public address path, so only the
  * id finds it there (#1851).
  */
-export function failedExportPage(result: { ok: boolean; message?: string; pageId?: string; layout?: ExportLayoutTarget }, pages: Record<string, PageDoc>): PageDoc | null {
+export function failedExportPage(
+  result: { ok: boolean; message?: string; pageId?: string; layout?: ExportLayoutTarget },
+  pages: Record<string, PageDoc>
+): PageDoc | null {
   // A failure in a collection's layout is never a page's, whatever page the message's address may name now.
   if (result.ok || result.layout) return null;
   // An id is the page itself: once it is deleted, another page at the address the message names is not the one.
@@ -388,12 +484,18 @@ export function failedExportPage(result: { ok: boolean; message?: string; pageId
  * open: an entry's layout shown on that very entry (never another in its place), or the index layout while the
  * collection has one and an index to show it on. Its label names it as the layout's own band does.
  */
-export function failedExportLayout(result: { ok: boolean; layout?: ExportLayoutTarget }, state: ProjectState): (ExportLayoutTarget & { label: string }) | null {
+export function failedExportLayout(
+  result: { ok: boolean; layout?: ExportLayoutTarget },
+  state: ProjectState
+): (ExportLayoutTarget & { label: string }) | null {
   const target = result.ok ? undefined : result.layout;
   if (!target || !Object.hasOwn(state.collections ?? {}, target.collectionId)) return null;
   const settings = state.collections[target.collectionId].settings;
-  if (target.archive) return settings.archiveTemplate && hasArchivePages(settings) ? { ...target, label: `${settings.name} index layout` } : null;
-  return sampleEntries(state, target.collectionId).some((e) => e.id === target.entryId) ? { ...target, label: `${settings.name} layout` } : null;
+  if (target.archive)
+    return settings.archiveTemplate && hasArchivePages(settings) ? { ...target, label: `${settings.name} index layout` } : null;
+  return sampleEntries(state, target.collectionId).some((e) => e.id === target.entryId)
+    ? { ...target, label: `${settings.name} layout` }
+    : null;
 }
 
 /**
@@ -404,13 +506,23 @@ export function failedExportLayout(result: { ok: boolean; layout?: ExportLayoutT
 export function editableExtrasText(state: ProjectState, assetUsage: Readonly<Record<string, number>> | undefined): string | null {
   const count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
   const draftPages = Object.values(state.pages).filter((p) => p.draft).length;
-  const draftEntries = Object.values(state.collections ?? {}).reduce((n, c) => n + Object.values(c.entries).filter((e) => isDraftEntry(e)).length, 0);
+  const draftEntries = Object.values(state.collections ?? {}).reduce(
+    (n, c) => n + Object.values(c.entries).filter((e) => isDraftEntry(e)).length,
+    0
+  );
   const assets = Object.values(state.assets.assets);
   // A font is used by the styles, by its family, which no count of uses sees.
   // Uses not counted yet are none known.
   const unused = assetUsage ? assets.filter((a) => a.kind !== 'font' && !(assetUsage[a.id] > 0)).length : 0;
   const originals = assets.filter((a) => !!a.edit).length;
-  const parts = [...count(draftPages, 'draft page', 'draft pages'), ...count(draftEntries, 'draft entry', 'draft entries'), ...count(unused, 'unused library file', 'unused library files'), ...(originals ? [`the original${originals === 1 ? '' : 's'} of ${originals} cropped or rotated image${originals === 1 ? '' : 's'}`] : [])];
+  const parts = [
+    ...count(draftPages, 'draft page', 'draft pages'),
+    ...count(draftEntries, 'draft entry', 'draft entries'),
+    ...count(unused, 'unused library file', 'unused library files'),
+    ...(originals
+      ? [`the original${originals === 1 ? '' : 's'} of ${originals} cropped or rotated image${originals === 1 ? '' : 's'}`]
+      : [])
+  ];
   if (!parts.length) return null;
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
   return `Also includes ${list}.`;
@@ -444,10 +556,30 @@ export interface PublishChecks {
  * kinds there are; `text` is both, for a reader that takes one line.
  */
 export function publishChecksText(c: PublishChecks): { kinds: number; lead: string; also: string[]; text: string; reach: boolean } {
-  const reach = [c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '', c.sampleContacts ? `${count(c.sampleContacts, 'contact detail')} ${c.sampleContacts === 1 ? 'is' : 'are'} still from the starter` : '', c.search ? 'site search doesn’t work yet' : '', c.localUrls ? `${c.localUrls === 1 ? '1 code component setting uses a local address' : `${c.localUrls} code component settings use local addresses`} visitors can’t reach` : ''].filter(Boolean);
-  const rest = [c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '', c.notices ? count(c.notices, 'expired header notice') : '', c.tasks ? count(c.tasks, 'open task') : '', c.seo ? count(c.seo, 'search suggestion') : '', c.other ? count(c.other, 'note') : '', c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : ''].filter(Boolean);
+  const reach = [
+    c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '',
+    c.sampleContacts ? `${count(c.sampleContacts, 'contact detail')} ${c.sampleContacts === 1 ? 'is' : 'are'} still from the starter` : '',
+    c.search ? 'site search doesn’t work yet' : '',
+    c.localUrls
+      ? `${c.localUrls === 1 ? '1 code component setting uses a local address' : `${c.localUrls} code component settings use local addresses`} visitors can’t reach`
+      : ''
+  ].filter(Boolean);
+  const rest = [
+    c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '',
+    c.notices ? count(c.notices, 'expired header notice') : '',
+    c.tasks ? count(c.tasks, 'open task') : '',
+    c.seo ? count(c.seo, 'search suggestion') : '',
+    c.other ? count(c.other, 'note') : '',
+    c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : ''
+  ].filter(Boolean);
   const head = reach.length ? joinAnd(reach) : (rest[0] ?? '');
   const also = reach.length ? rest : rest.slice(1);
   const lead = head ? `${head[0].toUpperCase()}${head.slice(1)}.` : '';
-  return { kinds: reach.length + rest.length, lead, also, text: [lead, also.length ? `Also ${joinAnd(also)}.` : ''].filter(Boolean).join(' '), reach: reach.length > 0 };
+  return {
+    kinds: reach.length + rest.length,
+    lead,
+    also,
+    text: [lead, also.length ? `Also ${joinAnd(also)}.` : ''].filter(Boolean).join(' '),
+    reach: reach.length > 0
+  };
 }

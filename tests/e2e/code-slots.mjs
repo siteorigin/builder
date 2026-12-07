@@ -33,11 +33,14 @@ const SOURCE = `<script>
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const chip = () => win.locator('.ov-chip:not(.editing)');
 const selected = async () => ((await chip().count()) ? await chip().first().getAttribute('aria-label') : null);
 const panel = win.locator('.side-panel-view:not([hidden])');
@@ -71,10 +74,23 @@ const files = (root, rel = '') =>
 try {
   step('a code component that marks a part and shows a slot declares both when it is created');
   await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
-  const [{ definitionId: defId }] = await apply([{ type: 'component.createCode', name: 'Price calculator', source: SOURCE, properties: { title: { type: 'string', label: 'Title', default: 'Total' } } }], 'Create code component');
+  const [{ definitionId: defId }] = await apply(
+    [
+      {
+        type: 'component.createCode',
+        name: 'Price calculator',
+        source: SOURCE,
+        properties: { title: { type: 'string', label: 'Title', default: 'Total' } }
+      }
+    ],
+    'Create code component'
+  );
   const homeId = (await snapshot()).site.homePageId;
   const owner = { kind: 'page', id: homeId };
-  const [{ nodeId: calc }] = await apply([{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId }], 'Insert Price calculator');
+  const [{ nodeId: calc }] = await apply(
+    [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId }],
+    'Insert Price calculator'
+  );
   const def = (await snapshot()).components[defId];
   assert.deepEqual(def.parts.total, { nodeId: 'total', label: 'Total' }, 'the marked part is declared');
   assert.deepEqual(def.slots, { content: { label: 'Content' } }, 'the slot it shows is declared');
@@ -115,7 +131,10 @@ try {
     return inner[0];
   }, 30000);
   const slotted = frame.locator(`.extras [data-so-node="${button}"]`);
-  await eventually(async () => assert.equal(await slotted.count(), 1, 'the Button shows inside the code component, where its code renders the slot'), 30000);
+  await eventually(
+    async () => assert.equal(await slotted.count(), 1, 'the Button shows inside the code component, where its code renders the slot'),
+    30000
+  );
   assert.equal(await placeholder.count(), 0, 'the placeholder goes once the slot has content');
   await win.screenshot({ path: join(OUT, 'code-slot-filled.png') });
 
@@ -134,12 +153,29 @@ try {
   const fill = () => total.evaluate((el) => getComputedStyle(el).backgroundColor);
   const before = await fill();
   await inspector.locator('.style-row', { hasText: 'Background' }).first().locator('select').selectOption('token:color.brand');
-  await eventually(async () => assert.equal((await snapshot()).pages[homeId].nodes[calc].overrides?.total?.base?.background?.token, 'color.brand', 'the placement holds the part’s style'), 15000);
+  await eventually(
+    async () =>
+      assert.equal(
+        (await snapshot()).pages[homeId].nodes[calc].overrides?.total?.base?.background?.token,
+        'color.brand',
+        'the placement holds the part’s style'
+      ),
+    15000
+  );
   await eventually(async () => assert.notEqual(await fill(), before, 'the part shows its new background'), 30000);
   // A hover style, as the assistant and pasted styles set it, is written for the same class.
-  await apply([{ type: 'node.setStyle', owner, nodeId: calc, partId: 'total', scope: 'base', state: 'hover', property: 'opacity', value: 0.5 }], 'Hover style');
+  await apply(
+    [{ type: 'node.setStyle', owner, nodeId: calc, partId: 'total', scope: 'base', state: 'hover', property: 'opacity', value: 0.5 }],
+    'Hover style'
+  );
   const siteCss = () => readFileSync(join(projectDir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
-  await eventually(() => assert.match(siteCss(), /@media \(hover: hover\)[\s\S]*-total[^{]*:where\(:hover\)[^{]*\{[^}]*opacity: 0\.5/, 'the hover rule is generated for the part'));
+  await eventually(() =>
+    assert.match(
+      siteCss(),
+      /@media \(hover: hover\)[\s\S]*-total[^{]*:where\(:hover\)[^{]*\{[^}]*opacity: 0\.5/,
+      'the hover rule is generated for the part'
+    )
+  );
   await win.screenshot({ path: join(OUT, 'code-part-styled.png') });
 
   step('content placed in the slot is still picked on its own');
@@ -151,17 +187,26 @@ try {
 
   step('neither export carries a marker; the editable project keeps them');
   const out = join(WORK, 'export-static');
-  const built = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), out), 300000, 'Static export');
+  const built = await withTimeout(
+    win.evaluate((dest) => window.builderTest.exportStatic(dest), out),
+    300000,
+    'Static export'
+  );
   assert.equal(built.ok, true, `static export succeeds: ${built.message}`);
   const html = readFileSync(join(out, 'index.html'), 'utf8');
   assert.match(html, /class="[^"]*amount/, 'the code component is in the website');
   assert.match(html, /Total: 10/, 'it renders its own content');
   assert.doesNotMatch(html, /data-so-/, 'the website’s page carries no editor attribute');
-  for (const f of files(out).filter((p) => /\.(js|html)$/.test(p))) assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /data-so-part/, `${f} carries no part marker`);
+  for (const f of files(out).filter((p) => /\.(js|html)$/.test(p)))
+    assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /data-so-part/, `${f} carries no part marker`);
   const sourcePath = (await snapshot()).components[defId].sourcePath;
   assert.match(readFileSync(join(projectDir, sourcePath), 'utf8'), /data-so-part="total"/, 'the project’s own code keeps its marker');
   const sourceOut = join(WORK, 'export-source');
-  const src = await withTimeout(win.evaluate((dest) => window.builderTest.exportSource(dest), sourceOut), 120000, 'Source export');
+  const src = await withTimeout(
+    win.evaluate((dest) => window.builderTest.exportSource(dest), sourceOut),
+    120000,
+    'Source export'
+  );
   assert.equal(src.ok, true, `source export succeeds: ${src.message}`);
   const exported = readFileSync(join(sourceOut, sourcePath), 'utf8');
   assert.ok(exported.includes("<output class={['amount', so_o?.total]}>"), 'the source export keeps the code itself');

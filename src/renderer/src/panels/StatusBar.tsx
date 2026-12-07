@@ -1,14 +1,77 @@
 import './StatusBar.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
-import { Archive, ArrowDown, Bot, Check, ChevronRight, CircleAlert, CircleCheck, Component, Copy, Ellipsis, FileDiff, FileText, FolderOpen, Image as ImageIcon, Info, Link2, Lock, Network, Newspaper, Package, PanelBottom, PanelTop, Pencil, RefreshCw, Settings, Share2, SquarePen, Stethoscope, TriangleAlert, Type, Wrench, X } from 'lucide-react';
-import type { CloudCopy, ConflictChoice, Diagnostic, EditorDestination, FileText as FileContent, PackageChange, ProjectPackages, ProjectSnapshot, RuntimeState, SavedCopy } from '@shared/api';
+import {
+  Archive,
+  ArrowDown,
+  Bot,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  Component,
+  Copy,
+  Ellipsis,
+  FileDiff,
+  FileText,
+  FolderOpen,
+  Image as ImageIcon,
+  Info,
+  Link2,
+  Lock,
+  Network,
+  Newspaper,
+  Package,
+  PanelBottom,
+  PanelTop,
+  Pencil,
+  RefreshCw,
+  Settings,
+  Share2,
+  SquarePen,
+  Stethoscope,
+  TriangleAlert,
+  Type,
+  Wrench,
+  X
+} from 'lucide-react';
+import type {
+  CloudCopy,
+  ConflictChoice,
+  Diagnostic,
+  EditorDestination,
+  FileText as FileContent,
+  PackageChange,
+  ProjectPackages,
+  ProjectSnapshot,
+  RuntimeState,
+  SavedCopy
+} from '@shared/api';
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
-import { BUDGETED_KINDS, KIND_NAMES, bytesText, type PagePerformance, type PerformanceFinding, type PerformanceStatus } from '@shared/performance';
+import {
+  BUDGETED_KINDS,
+  KIND_NAMES,
+  bytesText,
+  type PagePerformance,
+  type PerformanceFinding,
+  type PerformanceStatus
+} from '@shared/performance';
 import { diagnosticKey } from '@pipeline/validate';
 import { isSampleFinding, keptSampleKey } from '@pipeline/sample-content';
 import { Tooltip } from '../components/Tooltip';
-import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, retryUnfinishedSave, setState, toast, undoSampleKeep, useStore } from '../store';
+import {
+  api,
+  applyOps,
+  confirmDialog,
+  getState,
+  keepSampleContent,
+  keepSamples,
+  retryUnfinishedSave,
+  setState,
+  toast,
+  undoSampleKeep,
+  useStore
+} from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import type { GuestRole } from '@shared/live/limits';
@@ -24,22 +87,63 @@ import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOf
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import { PostReadStatus } from './PostReadStatus';
-import { healthDiagnostics, sampleGroups, statusTallies, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
+import {
+  healthDiagnostics,
+  sampleGroups,
+  statusTallies,
+  sampleInventory,
+  sampleKindOf,
+  type SampleArea,
+  type SampleItem
+} from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { diagnosticHandoff, findingHandoff, guestCanSend, type SeoHandoff } from '@shared/seoHandoff';
 import { cloudCopiesHeading, cloudCopySubject } from '../lib/cloud-copies';
-import { conflictPanes, diffCaption, lineDiff, sameVersions, savedCopyDay, savedCopyLabel, shownVersions, type ConflictVersions } from '../lib/conflict-versions';
+import {
+  conflictPanes,
+  diffCaption,
+  lineDiff,
+  sameVersions,
+  savedCopyDay,
+  savedCopyLabel,
+  shownVersions,
+  type ConflictVersions
+} from '../lib/conflict-versions';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { HeldStyle } from './StylePaste';
-import { Disclosure as Fold, DisclosureMark, Modal, Spinner, claimDialogFocus, dialogFocusClaimed, useMenu, type MenuItem } from '../components/ui';
+import {
+  Disclosure as Fold,
+  DisclosureMark,
+  Modal,
+  Spinner,
+  claimDialogFocus,
+  dialogFocusClaimed,
+  useMenu,
+  type MenuItem
+} from '../components/ui';
 import { useTransitionAnnouncement } from '../lib/announce';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
 import { instancesOf } from '@engine/tree';
-import { auditForHealth, matchesSeoFilter, needsFixing, seoCheckBeforePublishText, seoCountsText, seoFilterCounts, seoPillarGroups, seoReadiness, seoSeverityChoices, SEO_PILLAR_NAMES, type SeoAuditResult, type SeoPillarFilter, type SeoSeverityFilter } from '../lib/seo-health';
+import {
+  auditForHealth,
+  matchesSeoFilter,
+  needsFixing,
+  seoCheckBeforePublishText,
+  seoCountsText,
+  seoFilterCounts,
+  seoPillarGroups,
+  seoReadiness,
+  seoSeverityChoices,
+  SEO_PILLAR_NAMES,
+  type SeoAuditResult,
+  type SeoPillarFilter,
+  type SeoSeverityFilter
+} from '../lib/seo-health';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** "2 problems and 1 warning", or whichever of them there are. */
-const countsText = (problems: number, warnings: number) => [problems && plural(problems, 'problem'), warnings && plural(warnings, 'warning')].filter(Boolean).join(' and ');
+const countsText = (problems: number, warnings: number) =>
+  [problems && plural(problems, 'problem'), warnings && plural(warnings, 'warning')].filter(Boolean).join(' and ');
 
 /** Where the preview is: `broken` (it failed), `starting` (the website tools), `opening` (the page), `ready`, `unavailable` or `stopped`. */
 type PreviewPhase = 'broken' | 'starting' | 'opening' | 'ready' | 'unavailable' | 'stopped';
@@ -48,9 +152,39 @@ function runtimeInfo(runtime: RuntimeState, pageIssue: string | null, frameReady
   const broken = runtime.state === 'error' || (runtime.state === 'ready' && !!pageIssue);
   // "Ready" means the page itself has loaded, not only that the website tools are running.
   const opening = runtime.state === 'ready' && !frameReady && !broken;
-  const dot = broken ? 'error' : opening ? 'busy' : runtime.state === 'ready' ? 'ready' : runtime.state === 'preparing' || runtime.state === 'starting' ? 'busy' : 'stopped';
-  const label = broken ? 'Preview problem' : opening ? 'Opening page' : runtime.state === 'ready' ? 'Preview ready' : runtime.state === 'preparing' ? 'Setting up website tools' : runtime.state === 'starting' ? 'Starting preview' : runtime.state === 'unavailable' ? 'Preview unavailable' : 'Preview paused';
-  const phase: PreviewPhase = broken ? 'broken' : opening ? 'opening' : dot === 'busy' ? 'starting' : dot === 'ready' ? 'ready' : runtime.state === 'unavailable' ? 'unavailable' : 'stopped';
+  const dot = broken
+    ? 'error'
+    : opening
+      ? 'busy'
+      : runtime.state === 'ready'
+        ? 'ready'
+        : runtime.state === 'preparing' || runtime.state === 'starting'
+          ? 'busy'
+          : 'stopped';
+  const label = broken
+    ? 'Preview problem'
+    : opening
+      ? 'Opening page'
+      : runtime.state === 'ready'
+        ? 'Preview ready'
+        : runtime.state === 'preparing'
+          ? 'Setting up website tools'
+          : runtime.state === 'starting'
+            ? 'Starting preview'
+            : runtime.state === 'unavailable'
+              ? 'Preview unavailable'
+              : 'Preview paused';
+  const phase: PreviewPhase = broken
+    ? 'broken'
+    : opening
+      ? 'opening'
+      : dot === 'busy'
+        ? 'starting'
+        : dot === 'ready'
+          ? 'ready'
+          : runtime.state === 'unavailable'
+            ? 'unavailable'
+            : 'stopped';
   return { dot, label, broken, phase };
 }
 
@@ -80,7 +214,18 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
     // quiet until the page is ready, never "paused" for the moment before the preview begins.
     const phase = s.openingPage ? 'starting' : info.phase;
     // Sample content is counted apart from the warnings.
-    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), (tallies ? tallies.warnings : d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length) + (s.snapshot?.cloudCopies?.length ?? 0), conflicts, phase, d.filter(isSampleFinding).length, tallies?.review ? 1 : 0].join(',');
+    return [
+      d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length +
+        conflicts +
+        (broken ? 1 : 0) +
+        (s.snapshot?.saveFailure ? 1 : 0),
+      (tallies ? tallies.warnings : d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length) +
+        (s.snapshot?.cloudCopies?.length ?? 0),
+      conflicts,
+      phase,
+      d.filter(isSampleFinding).length,
+      tallies?.review ? 1 : 0
+    ].join(',');
   });
   const opened = health.split(',')[3];
   const recovering = useRef(opened === 'broken');
@@ -107,7 +252,8 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
       }
       // Recovering, the page is reloading: nothing is settled until it has loaded, so only a change in the project's
       // own counts (leaving out the preview's problem) is said meanwhile.
-      if (p === 'opening' && recovering.current && Number(e) === Number(pe) - (pp === 'broken' ? 1 : 0) && w === pw && c === pc) return null;
+      if (p === 'opening' && recovering.current && Number(e) === Number(pe) - (pp === 'broken' ? 1 : 0) && w === pw && c === pc)
+        return null;
       if (p === 'ready' && (recovering.current || starting.current)) {
         const again = recovering.current;
         recovering.current = starting.current = false;
@@ -127,7 +273,9 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
     if (c !== pc && Number(e) - Number(c) === Number(pe) - Number(pc) && w === pw && quietConflicts()) return null;
     // While a failed preview restarts, an all-clear waits for "Preview working again".
     if (!counts && recovering.current) return null;
-    return counts ? `${counts} in this project${sampleNews ? `. ${sampleNews}` : ''}` : `${review ? 'Review before publishing' : 'No problems'}${left && !quiet ? `. ${left}` : ''}`;
+    return counts
+      ? `${counts} in this project${sampleNews ? `. ${sampleNews}` : ''}`
+      : `${review ? 'Review before publishing' : 'No problems'}${left && !quiet ? `. ${left}` : ''}`;
   });
 }
 
@@ -155,7 +303,9 @@ export function StatusBar() {
   // The preview's button becomes text once it recovers: if it had focus, the Project health count takes it.
   const previewHadFocus = useRef(false);
   const problemsRef = useRef<HTMLButtonElement>(null);
-  const previewActionable = useStore((s) => !s.openingPage && ['broken', 'stopped', 'unavailable'].includes(runtimeInfo(s.runtime, s.previewIssue, s.frameReady).phase));
+  const previewActionable = useStore(
+    (s) => !s.openingPage && ['broken', 'stopped', 'unavailable'].includes(runtimeInfo(s.runtime, s.previewIssue, s.frameReady).phase)
+  );
   // While the canvas outlines the project's first page, the preview's line says it is starting, then its page opening.
   const openingPage = useStore((s) => s.openingPage);
   // The page as it last rendered stands in for it instead (#1766): it has no sign of its own, so the line says so.
@@ -175,8 +325,20 @@ export function StatusBar() {
   const info = runtimeInfo(runtime, pageIssue, frameReady);
   // With the page as it last rendered in its place, the preview is starting until the page takes over (#1766).
   // A new project's website tools being set up under its starter's page (#3832) say so.
-  const { dot, label, broken, phase } = openingPage ? { ...info, dot: 'busy', label: info.phase === 'opening' && !keptPageShown ? 'Opening page' : runtime.state === 'preparing' ? info.label : 'Starting preview', phase: 'starting' as const } : info;
-  const errors = diagnostics.filter((d) => d.severity === 'error' && d.code !== 'CONFLICT').length + snap.conflicts.length + (broken ? 1 : 0) + (snap.saveFailure ? 1 : 0);
+  const { dot, label, broken, phase } = openingPage
+    ? {
+        ...info,
+        dot: 'busy',
+        label:
+          info.phase === 'opening' && !keptPageShown ? 'Opening page' : runtime.state === 'preparing' ? info.label : 'Starting preview',
+        phase: 'starting' as const
+      }
+    : info;
+  const errors =
+    diagnostics.filter((d) => d.severity === 'error' && d.code !== 'CONFLICT').length +
+    snap.conflicts.length +
+    (broken ? 1 : 0) +
+    (snap.saveFailure ? 1 : 0);
   // The placeholders a starter came with are the author's to replace before the site goes out, not a fault (#3763):
   // one calm "Review before publishing" after the warnings, in neutral ink and with no count, so a brand-new site never
   // opens under warning triangles and a real warning keeps the colour to itself. Project health has the counts.
@@ -210,7 +372,13 @@ export function StatusBar() {
   };
   // The open parent-elements menu reads this each render, so it offers the path as it is now, never an element an
   // edit has since moved or removed; when the path no longer needs the menu, its button goes and the menu closes.
-  parentRows.current = hidden.map((h, i): MenuItem => ({ id: h.ref ? refKey(h.ref) : String(i), label: h.label, icon: h.component ? <Component /> : undefined, hint: h.component === 'custom' ? 'Custom' : undefined, onSelect: () => select(h.ref, parentsNav.current) }));
+  parentRows.current = hidden.map((h, i): MenuItem => ({
+    id: h.ref ? refKey(h.ref) : String(i),
+    label: h.label,
+    icon: h.component ? <Component /> : undefined,
+    hint: h.component === 'custom' ? 'Custom' : undefined,
+    onSelect: () => select(h.ref, parentsNav.current)
+  }));
   // Several layers selected together in Layers: the path is the selection's, and the count says the rest come too.
   const picked = crumbs.length ? liveGroup({ snapshot: snap, selection, layerSet, pageId, definitionMode }) : null;
   const openHealth = () => setState({ modal: { kind: 'health' } });
@@ -220,7 +388,12 @@ export function StatusBar() {
     <footer className="status-bar">
       {actionable ? (
         <Tooltip side="top" state="Open Project health">
-          <button className={`row preview-status${broken ? ' error' : ''}`} onClick={openHealth} onFocus={() => (previewHadFocus.current = true)} onBlur={() => (previewHadFocus.current = false)}>
+          <button
+            className={`row preview-status${broken ? ' error' : ''}`}
+            onClick={openHealth}
+            onFocus={() => (previewHadFocus.current = true)}
+            onBlur={() => (previewHadFocus.current = false)}
+          >
             {broken ? <CircleAlert aria-hidden="true" /> : <span className={`status-dot ${dot}`} aria-hidden="true" />}
             {label}
             <ChevronRight className="go" aria-hidden="true" />
@@ -268,7 +441,10 @@ export function StatusBar() {
       {devThemeDirs.length > 0 && (
         <>
           <span className="status-sep" aria-hidden="true" />
-          <Tooltip side="top" state={`Development themes are read from ${devThemeDirs.join(', ')}. A release there takes the place of the theme that comes with SiteOrigin Builder under its ID. Open App settings › Themes to reload them.`}>
+          <Tooltip
+            side="top"
+            state={`Development themes are read from ${devThemeDirs.join(', ')}. A release there takes the place of the theme that comes with SiteOrigin Builder under its ID. Open App settings › Themes to reload them.`}
+          >
             <button className="dev-themes" onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}>
               <Wrench aria-hidden="true" />
               Development themes
@@ -288,7 +464,10 @@ export function StatusBar() {
                 {c ? (
                   <Tooltip side="top" label={c.full}>
                     <button
-                      className={[c.def && 'def', c.component && 'component', c.component === 'custom' && 'custom'].filter(Boolean).join(' ') || undefined}
+                      className={
+                        [c.def && 'def', c.component && 'component', c.component === 'custom' && 'custom'].filter(Boolean).join(' ') ||
+                        undefined
+                      }
                       aria-current={i === shown.length - 1 ? 'location' : undefined}
                       aria-label={c.full !== c.label ? c.full : undefined}
                       onClick={(e) => select(c.ref, e.currentTarget.closest('nav'))}
@@ -380,21 +559,29 @@ const DOCUMENT_NAMES: Record<string, string> = {
 /** What a conflicted file holds, in the words the user knows it by. The path is shown beside it. */
 function conflictSubject(state: ProjectState, path: string): string {
   // A design's own generated file is named for its component.
-  const design = path.startsWith(`${GENERATED_DIR}/`) ? Object.values(state.components).find((d) => d.kind === 'managed' && !!d.tree && defFile(d) === path) : undefined;
+  const design = path.startsWith(`${GENERATED_DIR}/`)
+    ? Object.values(state.components).find((d) => d.kind === 'managed' && !!d.tree && defFile(d) === path)
+    : undefined;
   if (design) return `${design.name} component file`;
   // A project code component's own file is named for its component too.
-  const code = path.startsWith('src/lib/siteorigin/custom/') ? Object.values(state.components).find((d) => d.kind === 'code' && d.sourcePath === path) : undefined;
+  const code = path.startsWith('src/lib/siteorigin/custom/')
+    ? Object.values(state.components).find((d) => d.kind === 'code' && d.sourcePath === path)
+    : undefined;
   if (code) return `${code.name} code component file`;
   const page = /^siteorigin\/pages\/([^/]+)\.json$/.exec(path)?.[1];
   if (page) return Object.hasOwn(state.pages, page) ? `${state.pages[page].title} page` : 'Page file';
   const component = /^siteorigin\/components\/([^/]+)\//.exec(path)?.[1];
   // One no longer in the project (a saved copy from earlier, say) is named from its path.
-  if (component) return Object.hasOwn(state.components, component) ? `${state.components[component].name} component` : `${capitalise(component.replace(/^[a-z]+\./, '').replace(/[-_.]+/g, ' '))} component`;
+  if (component)
+    return Object.hasOwn(state.components, component)
+      ? `${state.components[component].name} component`
+      : `${capitalise(component.replace(/^[a-z]+\./, '').replace(/[-_.]+/g, ' '))} component`;
   if (Object.hasOwn(DOCUMENT_NAMES, path)) return DOCUMENT_NAMES[path];
   const route = /^src\/routes\/(.*)\+page\.svelte$/.exec(path)?.[1];
   const built = route === undefined ? undefined : Object.values(state.pages).find((p) => p.route === `/${route}`);
   if (built) return `${built.title} website file`;
-  if (route !== undefined) return `${route ? capitalise(route.replace(/\/$/, '').split('/').pop()!.replace(/[-_]+/g, ' ')) : 'Home'} website file`;
+  if (route !== undefined)
+    return `${route ? capitalise(route.replace(/\/$/, '').split('/').pop()!.replace(/[-_]+/g, ' ')) : 'Home'} website file`;
   return 'Project file';
 }
 
@@ -408,7 +595,8 @@ async function textDigest(text: string): Promise<string> {
 const conflictReason = (reason: string) =>
   reason === 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.'
     ? 'Edited outside SiteOrigin Builder, which can’t update this file until it is restored.'
-    : reason === 'Changed outside SiteOrigin Builder during an AI run.' || reason === 'Changed outside SiteOrigin Builder during an interrupted AI run.'
+    : reason === 'Changed outside SiteOrigin Builder during an AI run.' ||
+        reason === 'Changed outside SiteOrigin Builder during an interrupted AI run.'
       ? 'Changed outside SiteOrigin Builder while an AI request was working on it, so the request’s change to it was undone.'
       : reason;
 
@@ -422,7 +610,8 @@ function keptAs(sides: SavedCopy['side'][]): string {
 }
 
 /** Why a theme component stays as it is, in plain words where the engine's reason is about its stored data. */
-const keptReason = (reason: string) => (reason === 'Its stored definition was changed outside the theme.' ? 'It has its own edits, so this update leaves it as it is.' : reason);
+const keptReason = (reason: string) =>
+  reason === 'Its stored definition was changed outside the theme.' ? 'It has its own edits, so this update leaves it as it is.' : reason;
 
 const capitalise = (s: string) => s.replace(/^\p{Ll}/u, (ch) => ch.toUpperCase());
 
@@ -446,7 +635,14 @@ function diagnosticPlace(state: ProjectState, d: Diagnostic): { kind: PlaceKind;
     return left ? { kind, id, name: `${title} · ${collection}`, rest: left } : null;
   }
   if (kind !== 'page' && kind !== 'component') return null;
-  const name = kind === 'page' ? (Object.hasOwn(state.pages, id) ? state.pages[id].title : null) : Object.hasOwn(state.components, id) ? state.components[id].name : null;
+  const name =
+    kind === 'page'
+      ? Object.hasOwn(state.pages, id)
+        ? state.pages[id].title
+        : null
+      : Object.hasOwn(state.components, id)
+        ? state.components[id].name
+        : null;
   const left = name ? rest(name) : null;
   return name && left ? { kind, id, name, rest: left } : null;
 }
@@ -498,7 +694,11 @@ function showElement(ref: ElementRef) {
  * The heading outline a heading warning is reviewed in: its page's, or the collection entry or index layout's, where
  * the one asking can open it.
  */
-function headingOutlineOf(d: Diagnostic, role: GuestRole | null, state: ProjectState): string | { kind: 'template' | 'archive'; id: string } | null {
+function headingOutlineOf(
+  d: Diagnostic,
+  role: GuestRole | null,
+  state: ProjectState
+): string | { kind: 'template' | 'archive'; id: string } | null {
   if (!d.code.startsWith('HEADING_') || !d.owner) return null;
   const { kind, id } = d.owner;
   if (kind === 'page') return id;
@@ -516,7 +716,10 @@ function showHeadings(of: string | { kind: 'template' | 'archive'; id: string },
     const view = document.querySelector<HTMLElement>('.outline-view');
     if (!view) return false;
     const summary = view.querySelector<HTMLElement>('.outline-summary button');
-    const rows = d.nodeId && d.code !== 'HEADING_MISSING_H1' ? [...view.querySelectorAll<HTMLElement>(`.outline-row.warn[data-node="${CSS.escape(d.nodeId)}"]`)] : [];
+    const rows =
+      d.nodeId && d.code !== 'HEADING_MISSING_H1'
+        ? [...view.querySelectorAll<HTMLElement>(`.outline-row.warn[data-node="${CSS.escape(d.nodeId)}"]`)]
+        : [];
     const wanted = d.code === 'HEADING_MULTIPLE_H1' ? rows.filter((r) => r.dataset.level === '1') : rows;
     // One heading is the warning's: select it (the page and Inspector follow) and focus its row. When a placement shows
     // several, or the page has no Heading 1, the outline's summary leads on from there.
@@ -539,7 +742,17 @@ function showHeadings(of: string | { kind: 'template' | 'archive'; id: string },
  * on a page (Find and Replace), change it where Site settings names the publisher, or keep it on purpose, which this
  * project remembers and the Export dialog respects.
  */
-function SampleActions({ kind, state, readOnly, onKept }: { kind: SampleContactKind; state: ProjectState; readOnly: boolean; onKept: (value: string) => void }) {
+function SampleActions({
+  kind,
+  state,
+  readOnly,
+  onKept
+}: {
+  kind: SampleContactKind;
+  state: ProjectState;
+  readOnly: boolean;
+  onKept: (value: string) => void;
+}) {
   // Keeping a sample on purpose is the host's to decide: a guest's keep would hide it from the guest alone.
   const role = useStore(shellRole);
   const g = sampleGroups(state).find((x) => x.kind === kind);
@@ -570,13 +783,28 @@ function SampleActions({ kind, state, readOnly, onKept }: { kind: SampleContactK
 
 type Tone = 'danger' | 'warn' | 'quiet';
 
-function HealthGroup({ title, count, tone, anchor, note, focusOnOpen, children }: { title: string; count?: number; tone?: Tone; anchor?: string; note?: ReactNode; /** Its heading takes focus when the dialog opens at it. */ focusOnOpen?: boolean; children: ReactNode }) {
+function HealthGroup({
+  title,
+  count,
+  tone,
+  anchor,
+  note,
+  focusOnOpen,
+  children
+}: {
+  title: string;
+  count?: number;
+  tone?: Tone;
+  anchor?: string;
+  note?: ReactNode;
+  /** Its heading takes focus when the dialog opens at it. */ focusOnOpen?: boolean;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <section className={`health-group${tone ? ` ${tone}` : ''}`} aria-labelledby={id} data-group={anchor}>
       <h3 id={id} tabIndex={-1} data-autofocus={focusOnOpen || undefined}>
-        {title}{' '}
-        {count !== undefined && <span className="health-count">{count}</span>}
+        {title} {count !== undefined && <span className="health-count">{count}</span>}
       </h3>
       {note && <p className="health-note">{note}</p>}
       <ul className="health-list">{children}</ul>
@@ -585,7 +813,21 @@ function HealthGroup({ title, count, tone, anchor, note, focusOnOpen, children }
 }
 
 /** One item: what happened, its actions (named by that text, since rows repeat them), and anything below across the text's width. */
-function HealthRow({ tone, icon, actions, details, children, sample }: { tone: Tone; icon: ReactNode; actions?: ReactNode; details?: ReactNode; children: ReactNode; /** A sample item's key (keptSampleKey), to find its row again. */ sample?: string }) {
+function HealthRow({
+  tone,
+  icon,
+  actions,
+  details,
+  children,
+  sample
+}: {
+  tone: Tone;
+  icon: ReactNode;
+  actions?: ReactNode;
+  details?: ReactNode;
+  children: ReactNode;
+  /** A sample item's key (keptSampleKey), to find its row again. */ sample?: string;
+}) {
   const textId = useId();
   return (
     <li className={`health-row ${tone}`} data-sample={sample}>
@@ -630,7 +872,13 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         {copied === 'copied' ? 'Copied' : label}
       </button>
       <span className="health-copy-state" role="status">
-        {copied === 'failed' ? 'Couldn’t copy. Select the text instead.' : copied === 'copied' ? <span className="sr-only">Copied.</span> : ''}
+        {copied === 'failed' ? (
+          'Couldn’t copy. Select the text instead.'
+        ) : copied === 'copied' ? (
+          <span className="sr-only">Copied.</span>
+        ) : (
+          ''
+        )}
       </span>
     </div>
   );
@@ -705,7 +953,13 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
   const inArea = findings.filter((f) => matchesSeoFilter(f, pillar, 'all'));
   const split = severity === 'all' && inArea.some(needsFixing) && inArea.some((f) => !needsFixing(f));
   const groups = seoPillarGroups(split ? due : findings, pillar, severity);
-  const noteGroups = split ? seoPillarGroups(findings.filter((f) => !needsFixing(f)), pillar, 'all') : [];
+  const noteGroups = split
+    ? seoPillarGroups(
+        findings.filter((f) => !needsFixing(f)),
+        pillar,
+        'all'
+      )
+    : [];
   const noteCount = noteGroups.reduce((n, g) => n + g.findings.length, 0);
   const shown = groups.reduce((n, g) => n + g.findings.length, 0) + noteCount;
   const readiness = seoReadiness(findings);
@@ -718,7 +972,13 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
             {g.name}
           </h4>
           <ul>
-            {sharedRuns(g.findings).map((run) => (run.length > 1 ? <SeoSharedRow key={diagnosticKey(run[0])} findings={run} state={state} /> : <SeoRow key={diagnosticKey(run[0])} finding={run[0]} state={state} />))}
+            {sharedRuns(g.findings).map((run) =>
+              run.length > 1 ? (
+                <SeoSharedRow key={diagnosticKey(run[0])} findings={run} state={state} />
+              ) : (
+                <SeoRow key={diagnosticKey(run[0])} finding={run[0]} state={state} />
+              )
+            )}
           </ul>
         </li>
       ))}
@@ -731,7 +991,14 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
   };
   const tone = !audit.ok || readiness.tone === 'ok' ? 'quiet' : readiness.tone;
   return (
-    <section className={`health-group seo-readiness ${tone}`} aria-labelledby={headId} data-group="seo" data-testid="health-seo" onFocus={onFocus} onBlur={onBlur}>
+    <section
+      className={`health-group seo-readiness ${tone}`}
+      aria-labelledby={headId}
+      data-group="seo"
+      data-testid="health-seo"
+      onFocus={onFocus}
+      onBlur={onBlur}
+    >
       <h3 id={headId} ref={headingRef} tabIndex={-1} data-autofocus={focusOnOpen || undefined}>
         Search &amp; AI readiness {findings.length > 0 && <span className="health-count">{due.length || findings.length}</span>}
       </h3>
@@ -742,7 +1009,13 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
         </p>
       ) : (
         <p className={`health-note seo-readiness-summary ${readiness.tone}`}>
-          {readiness.tone === 'ok' ? <CircleCheck aria-hidden="true" /> : readiness.tone === 'warn' ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
+          {readiness.tone === 'ok' ? (
+            <CircleCheck aria-hidden="true" />
+          ) : readiness.tone === 'warn' ? (
+            <TriangleAlert aria-hidden="true" />
+          ) : (
+            <Info aria-hidden="true" />
+          )}
           <span>
             <strong>{readiness.headline}.</strong> {readiness.detail}
           </span>
@@ -751,7 +1024,13 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
       {filterable && (
         <div className="seo-filters">
           <label htmlFor={pillarId}>Area</label>
-          <select id={pillarId} ref={pillarRef} className="select sm" value={pillar} onChange={(e) => setPillar(e.target.value as SeoPillarFilter)}>
+          <select
+            id={pillarId}
+            ref={pillarRef}
+            className="select sm"
+            value={pillar}
+            onChange={(e) => setPillar(e.target.value as SeoPillarFilter)}
+          >
             <option value="all">All areas ({counts.pillars.all})</option>
             {SEO_PILLARS.map((p) => (
               <option key={p} value={p}>
@@ -768,7 +1047,11 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
             ))}
           </select>
           <span className="seo-showing" role="status">
-            {filtered ? `${shown} of ${findings.length} match${noteCount ? `, including ${noteCount === 1 ? '1 optional note' : `${noteCount} optional notes`}` : ''}` : <span className="sr-only">All {findings.length} findings shown</span>}
+            {filtered ? (
+              `${shown} of ${findings.length} match${noteCount ? `, including ${noteCount === 1 ? '1 optional note' : `${noteCount} optional notes`}` : ''}`
+            ) : (
+              <span className="sr-only">All {findings.length} findings shown</span>
+            )}
           </span>
         </div>
       )}
@@ -777,7 +1060,9 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
           {pillarList(groups)}
           {noteCount > 0 && (
             <Fold className="seo-notes" summary={`${noteCount === 1 ? '1 note' : `${noteCount} notes`}, optional`}>
-              <p className="health-note">Suggestions that help the website be found and shared. Nothing here needs fixing before you publish.</p>
+              <p className="health-note">
+                Suggestions that help the website be found and shared. Nothing here needs fixing before you publish.
+              </p>
               {pillarList(noteGroups)}
             </Fold>
           )}
@@ -938,7 +1223,12 @@ function PerformanceRow({ finding: f }: { finding: PerformanceFinding }) {
 function pageBytes(p: PagePerformance, budgets: PerformanceStatus['report']['budgets']): string {
   // Other files (a video, a document) only when the page downloads any.
   const kinds = [...BUDGETED_KINDS, 'html' as const, ...(p.totals.other ? (['other'] as const) : [])];
-  return kinds.map((k) => `${KIND_NAMES[k]} ${bytesText(p.totals[k])}${k !== 'html' && k !== 'other' && p.totals[k] > budgets[k] ? ` (over ${bytesText(budgets[k])})` : ''}`).join(' · ');
+  return kinds
+    .map(
+      (k) =>
+        `${KIND_NAMES[k]} ${bytesText(p.totals[k])}${k !== 'html' && k !== 'other' && p.totals[k] > budgets[k] ? ` (over ${bytesText(budgets[k])})` : ''}`
+    )
+    .join(' · ');
 }
 
 /** One page of the report: its download by kind, and below it, its findings, largest files and fonts. */
@@ -956,7 +1246,10 @@ function PerformancePage({ page: p, budgets }: { page: PagePerformance; budgets:
       tone={warnings.length ? 'warn' : 'quiet'}
       icon={warnings.length ? <TriangleAlert /> : p.complete ? <CircleCheck /> : <Info />}
       details={
-        <Disclosure label={p.findings.length ? `Findings and largest files (${p.findings.length})` : 'Largest files'} summaryLabel={`${p.findings.length ? `Findings (${p.findings.length}) and largest files` : 'Largest files'} of ${name}`}>
+        <Disclosure
+          label={p.findings.length ? `Findings and largest files (${p.findings.length})` : 'Largest files'}
+          summaryLabel={`${p.findings.length ? `Findings (${p.findings.length}) and largest files` : 'Largest files'} of ${name}`}
+        >
           {p.findings.length > 0 && (
             <ul className="health-list perf-findings">
               {p.findings.map((f, i) => (
@@ -968,9 +1261,17 @@ function PerformancePage({ page: p, budgets }: { page: PagePerformance; budgets:
             <dt>Largest files</dt>
             <dd>{p.largest.length ? p.largest.map((r) => `${r.url} (${bytesText(r.bytes)})`).join(', ') : 'None'}</dd>
             <dt>Fonts</dt>
-            <dd>{p.fonts.length ? p.fonts.map((r) => `${r.url} (${bytesText(r.bytes)}${r.preloaded ? ', preloaded' : ''})`).join(', ') : 'None loaded'}</dd>
+            <dd>
+              {p.fonts.length
+                ? p.fonts.map((r) => `${r.url} (${bytesText(r.bytes)}${r.preloaded ? ', preloaded' : ''})`).join(', ')
+                : 'None loaded'}
+            </dd>
             <dt>Largest picture on the first screen</dt>
-            <dd>{p.hero ? `${p.hero.url}, ${p.hero.preloaded ? 'preloaded' : 'not preloaded'}${p.hero.from === 'estimate' ? ' (judged by its size: the browser reported no largest paint)' : ''}` : 'None'}</dd>
+            <dd>
+              {p.hero
+                ? `${p.hero.url}, ${p.hero.preloaded ? 'preloaded' : 'not preloaded'}${p.hero.from === 'estimate' ? ' (judged by its size: the browser reported no largest paint)' : ''}`
+                : 'None'}
+            </dd>
           </dl>
         </Disclosure>
       }
@@ -997,12 +1298,21 @@ function PerformanceReadiness({ status }: { status: PerformanceStatus | null }) 
   const exportSite = () => setState({ modal: { kind: 'export', tab: 'files' } });
   if (!status)
     return (
-      <section className="health-group performance-readiness quiet" aria-labelledby={headId} data-group="performance" data-testid="health-performance">
+      <section
+        className="health-group performance-readiness quiet"
+        aria-labelledby={headId}
+        data-group="performance"
+        data-testid="health-performance"
+      >
         <h3 id={headId} tabIndex={-1}>
           Performance
         </h3>
         <p className="health-note">
-          <Info aria-hidden="true" /> <span>Not measured yet. Each page is measured as the website is exported: what a first visit downloads, whether its main picture is preloaded, and how its pictures fit.</span>
+          <Info aria-hidden="true" />{' '}
+          <span>
+            Not measured yet. Each page is measured as the website is exported: what a first visit downloads, whether its main picture is
+            preloaded, and how its pictures fit.
+          </span>
         </p>
         <button className="btn btn-sm" onClick={exportSite}>
           Export website…
@@ -1015,9 +1325,16 @@ function PerformanceReadiness({ status }: { status: PerformanceStatus | null }) 
   const flagged = report.pages.filter((p) => p.status === 'unmeasured' || !p.complete || p.findings.some((f) => f.severity === 'warning'));
   const fine = report.pages.filter((p) => !flagged.includes(p));
   const at = new Date(report.measuredAt);
-  const when = Number.isNaN(at.getTime()) ? 'at the last export' : `at the last export, ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  const when = Number.isNaN(at.getTime())
+    ? 'at the last export'
+    : `at the last export, ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   return (
-    <section className={`health-group performance-readiness ${warnings ? 'warn' : 'quiet'}`} aria-labelledby={headId} data-group="performance" data-testid="health-performance">
+    <section
+      className={`health-group performance-readiness ${warnings ? 'warn' : 'quiet'}`}
+      aria-labelledby={headId}
+      data-group="performance"
+      data-testid="health-performance"
+    >
       <h3 id={headId} tabIndex={-1}>
         Performance{' '}
         {warnings > 0 && (
@@ -1030,15 +1347,27 @@ function PerformanceReadiness({ status }: { status: PerformanceStatus | null }) 
       <p className="health-note">
         {stale ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}{' '}
         <span>
-          Measured {when}, as a first visit at a {report.viewport.width}px window with nothing cached. Sizes are before the host compresses them.
-          {stale && <strong> The project has changed since the version this export was built from: export again to measure the changes.</strong>}
+          Measured {when}, as a first visit at a {report.viewport.width}px window with nothing cached. Sizes are before the host compresses
+          them.
+          {stale && (
+            <strong> The project has changed since the version this export was built from: export again to measure the changes.</strong>
+          )}
         </span>
       </p>
       <div className="perf-actions" role="group" aria-labelledby={headId}>
         <button className="btn btn-sm" onClick={exportSite}>
           Export again…
         </button>
-        {warnings > 0 && <AiHandoffButton label="Improve with AI" request={() => ({ mode: 'edit', scope: 'site', text: 'Make the website load faster: work through the performance findings the last export measured' })} />}
+        {warnings > 0 && (
+          <AiHandoffButton
+            label="Improve with AI"
+            request={() => ({
+              mode: 'edit',
+              scope: 'site',
+              text: 'Make the website load faster: work through the performance findings the last export measured'
+            })}
+          />
+        )}
       </div>
       <ul className="health-list">
         {report.findings.map((f, i) => (
@@ -1064,13 +1393,33 @@ function PerformanceReadiness({ status }: { status: PerformanceStatus | null }) 
 /** Up to this many sample items, every place is listed open; past it, each is folded to its name and count. */
 const SAMPLES_OPEN_UP_TO = 12;
 
-const AREA_ICONS: Record<SampleArea['kind'], ReactNode> = { page: <FileText aria-hidden="true" />, header: <PanelTop aria-hidden="true" />, footer: <PanelBottom aria-hidden="true" />, other: <FileText aria-hidden="true" />, site: <Settings aria-hidden="true" /> };
+const AREA_ICONS: Record<SampleArea['kind'], ReactNode> = {
+  page: <FileText aria-hidden="true" />,
+  header: <PanelTop aria-hidden="true" />,
+  footer: <PanelBottom aria-hidden="true" />,
+  other: <FileText aria-hidden="true" />,
+  site: <Settings aria-hidden="true" />
+};
 
 /** Where a place's items are, in a sentence: "on the Home page", "in the shared footer", "in Site settings". */
-const AREA_PHRASE: Record<SampleArea['kind'], (name: string) => string> = { page: (n) => `on the ${n}`, header: () => 'in the shared header', footer: () => 'in the shared footer', other: (n) => `in ${n}`, site: () => 'in Site settings' };
+const AREA_PHRASE: Record<SampleArea['kind'], (name: string) => string> = {
+  page: (n) => `on the ${n}`,
+  header: () => 'in the shared header',
+  footer: () => 'in the shared footer',
+  other: (n) => `in ${n}`,
+  site: () => 'in Site settings'
+};
 
 /** Words quoted in a sentence, cut short at a word. */
-const quote = (words: string) => `“${words.length > 40 ? `${words.slice(0, 40).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '')}…` : words}”`;
+const quote = (words: string) =>
+  `“${
+    words.length > 40
+      ? `${words
+          .slice(0, 40)
+          .replace(/\s+\S*$/, '')
+          .replace(/[\s,;:.]+$/, '')}…`
+      : words
+  }”`;
 
 /**
  * The sample content the website still shows (pipeline/sample-content.ts): words and photos that came with the starter or
@@ -1079,7 +1428,21 @@ const quote = (words: string) => `“${words.length > 40 ? `${words.slice(0, 40)
  * count once there are many, then by section; each item named in short with what it still shows, the way to its field,
  * and Keep as is. A place's items, or all of them, are kept at once; the dialog's footer offers Undo for the last keep.
  */
-function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samples: Diagnostic[]; state: ProjectState; readOnly: boolean; focusOnOpen: boolean; /** Set here: lands on where the author left off, if anywhere; false when there is nowhere. */ resume: { current: (() => boolean) | null } }) {
+function SampleContent({
+  samples,
+  state,
+  readOnly,
+  focusOnOpen,
+  resume
+}: {
+  samples: Diagnostic[];
+  state: ProjectState;
+  readOnly: boolean;
+  focusOnOpen: boolean;
+  /** Set here: lands on where the author left off, if anywhere; false when there is nowhere. */ resume: {
+    current: (() => boolean) | null;
+  };
+}) {
   const headId = useId();
   const baseId = useId();
   // A guest (#1853) replaces what its role reaches; keeping any as it is stays the host's to decide.
@@ -1094,7 +1457,10 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
   // The places the author opened, kept for this opening of the project (store sampleReview): leaving to rewrite a
   // field and coming back finds them as they were. The first time, all open when there are few, folded when many.
   const review = useStore((s) => (s.sampleReview?.workspaceKey === workspaceKey ? s.sampleReview : null));
-  const open = useMemo<ReadonlySet<string>>(() => new Set(review ? review.open : total <= SAMPLES_OPEN_UP_TO || areas.length === 1 ? areas.map((a) => a.key) : []), [review, total, areas]);
+  const open = useMemo<ReadonlySet<string>>(
+    () => new Set(review ? review.open : total <= SAMPLES_OPEN_UP_TO || areas.length === 1 ? areas.map((a) => a.key) : []),
+    [review, total, areas]
+  );
   const remember = (next: { open?: string[]; at?: { area: string; key: string; index: number } | null }) => {
     const was = getState().sampleReview;
     const now = was?.workspaceKey === workspaceKey ? was : { workspaceKey, open: [...open], at: null };
@@ -1111,7 +1477,12 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
     refocus.current = null;
     const area = listRef.current?.querySelector<HTMLElement>(`[data-area="${CSS.escape(at.area)}"]`);
     const rows = area ? [...area.querySelectorAll<HTMLElement>('.sample-keep')] : [];
-    (rows[at.index] ?? rows[at.index - 1] ?? area?.querySelector<HTMLElement>('.sample-area-toggle') ?? document.getElementById(headId))?.focus();
+    (
+      rows[at.index] ??
+      rows[at.index - 1] ??
+      area?.querySelector<HTMLElement>('.sample-area-toggle') ??
+      document.getElementById(headId)
+    )?.focus();
   }, [keys, headId]);
   // Back where the author left off (from the summary's Sample content): that place open, and the item they went to, or
   // the one now in its place once it was replaced or kept, or the place itself once it has none left.
@@ -1147,7 +1518,12 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
     toUndo();
   };
   const keepArea = (a: SampleArea) => {
-    keepSampleContent(a.sections.flatMap((sec) => sec.items.map((it) => keptSampleKey(it.d))), a.count === 1 ? `Kept the sample item ${AREA_PHRASE[a.kind](a.name)} as it is.${left(1)}` : `Kept the ${plural(a.count, 'sample item')} ${AREA_PHRASE[a.kind](a.name)} as they are.${left(a.count)}`);
+    keepSampleContent(
+      a.sections.flatMap((sec) => sec.items.map((it) => keptSampleKey(it.d))),
+      a.count === 1
+        ? `Kept the sample item ${AREA_PHRASE[a.kind](a.name)} as it is.${left(1)}`
+        : `Kept the ${plural(a.count, 'sample item')} ${AREA_PHRASE[a.kind](a.name)} as they are.${left(a.count)}`
+    );
     toUndo();
   };
   const keepOne = (item: SampleItem, area: string, index: number) => {
@@ -1170,15 +1546,29 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
           <>
             {/* Leaving to rewrite it remembers it, so the review carries on from here. */}
             {dest ? (
-              <button className="btn btn-sm" onClick={() => (remember({ at: { area, key: keptSampleKey(d), index } }), openEditorDestination(dest))}>
+              <button
+                className="btn btn-sm"
+                onClick={() => (remember({ at: { area, key: keptSampleKey(d), index } }), openEditorDestination(dest))}
+              >
                 {destinationLabel(dest)}
               </button>
             ) : target ? (
-              <button className="btn btn-sm" onClick={() => (remember({ at: { area, key: keptSampleKey(d), index } }), showElement(target))}>
+              <button
+                className="btn btn-sm"
+                onClick={() => (remember({ at: { area, key: keptSampleKey(d), index } }), showElement(target))}
+              >
                 Show on page
               </button>
             ) : null}
-            {fix && <AiHandoffButton label="Fix with AI" request={() => (remember({ at: { area, key: keptSampleKey(d), index } }), diagnosticHandoff(getState().snapshot?.state ?? state, d))} />}
+            {fix && (
+              <AiHandoffButton
+                label="Fix with AI"
+                request={() => (
+                  remember({ at: { area, key: keptSampleKey(d), index } }),
+                  diagnosticHandoff(getState().snapshot?.state ?? state, d)
+                )}
+              />
+            )}
             {keeps && (
               <button className="btn btn-sm btn-ghost sample-keep" onClick={() => keepOne(item, area, index)}>
                 Keep as is
@@ -1233,7 +1623,13 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
             <li key={a.key} className="health-place sample-area" data-area={a.key}>
               <div className="sample-area-head">
                 <h4>
-                  <button type="button" className="sample-area-toggle" aria-expanded={shown} aria-controls={listId} onClick={() => toggle(a.key)}>
+                  <button
+                    type="button"
+                    className="sample-area-toggle"
+                    aria-expanded={shown}
+                    aria-controls={listId}
+                    onClick={() => toggle(a.key)}
+                  >
                     <DisclosureMark />
                     {AREA_ICONS[a.kind]}
                     <span className="sample-area-name">{a.name}</span>
@@ -1242,7 +1638,15 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
                 </h4>
                 {keeps && areas.length > 1 && (
                   // Named by its own words first, then what it keeps.
-                  <button className="btn btn-sm btn-ghost" aria-label={a.count === 1 ? `Keep it, the sample item ${AREA_PHRASE[a.kind](a.name)}` : `Keep these ${plural(a.count, 'sample item')} ${AREA_PHRASE[a.kind](a.name)}`} onClick={() => keepArea(a)}>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    aria-label={
+                      a.count === 1
+                        ? `Keep it, the sample item ${AREA_PHRASE[a.kind](a.name)}`
+                        : `Keep these ${plural(a.count, 'sample item')} ${AREA_PHRASE[a.kind](a.name)}`
+                    }
+                    onClick={() => keepArea(a)}
+                  >
                     {a.count === 1 ? 'Keep it' : 'Keep these'}
                   </button>
                 )}
@@ -1279,7 +1683,9 @@ export function HealthModal() {
   // Or at its sample content (from the export dialog's line about it).
   const atSamples = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'samples');
   // Or at the theme's updates (from the Components tab).
-  const atUpdates = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'updates' && !!s.snapshot?.themeUpdates?.available.length);
+  const atUpdates = useStore(
+    (s) => s.modal?.kind === 'health' && s.modal.section === 'updates' && !!s.snapshot?.themeUpdates?.available.length
+  );
   // The last keep of sample content, offered back in the footer until undone, in the project it was made in.
   const sampleKeep = useStore((s) => (s.sampleKeep && s.sampleKeep.workspaceKey === s.snapshot?.workspaceKey ? s.sampleKeep : null));
   // The project's findings with the starter's sample contact details not kept on purpose, as the status bar counts them.
@@ -1290,7 +1696,13 @@ export function HealthModal() {
   const projectState = snap?.state;
   const seoAudit = useMemo(() => (projectState ? auditForHealth(projectState) : null), [projectState]);
   // An audit finding that is also one of the project's own (an entry's picture without a description) leads to the same place.
-  const seoDestinations = useMemo(() => new Map<string, EditorDestination>(seoAudit?.ok ? seoAudit.findings.flatMap((f) => (f.destination ? [[diagnosticKey(f), f.destination] as const] : [])) : []), [seoAudit]);
+  const seoDestinations = useMemo(
+    () =>
+      new Map<string, EditorDestination>(
+        seoAudit?.ok ? seoAudit.findings.flatMap((f) => (f.destination ? [[diagnosticKey(f), f.destination] as const] : [])) : []
+      ),
+    [seoAudit]
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const recoveryNote = useId();
@@ -1315,21 +1727,25 @@ export function HealthModal() {
   // meanwhile) is said as the count it leaves.
   const sampleKeepNow = useStore((s) => s.sampleKeep);
   const sampleActed = useRef<{ last: typeof sampleKeepNow; expect: number | null }>({ last: sampleKeepNow, expect: null });
-  if (sampleActed.current.last !== sampleKeepNow) sampleActed.current = { last: sampleKeepNow, expect: sampleKeepNow ? samples.length - sampleKeepNow.keys.length : null };
-  const previewNews = useHealthAnnouncement(() => {
-    const was = settling.current;
-    if (!was) return false;
-    // Quiet only when exactly the settled file left the list and nothing else about it changed.
-    const now = (getState().snapshot?.conflicts ?? []).map((c) => c.path);
-    const left = was.before.filter((p) => p !== was.path);
-    settling.current = null;
-    return now.length === left.length && left.every((p) => now.includes(p));
-  }, (count) => {
-    // The first change after a keep settles it: when another change came with it, the count is said as it now is.
-    const hit = sampleActed.current.expect === count;
-    sampleActed.current.expect = null;
-    return hit;
-  });
+  if (sampleActed.current.last !== sampleKeepNow)
+    sampleActed.current = { last: sampleKeepNow, expect: sampleKeepNow ? samples.length - sampleKeepNow.keys.length : null };
+  const previewNews = useHealthAnnouncement(
+    () => {
+      const was = settling.current;
+      if (!was) return false;
+      // Quiet only when exactly the settled file left the list and nothing else about it changed.
+      const now = (getState().snapshot?.conflicts ?? []).map((c) => c.path);
+      const left = was.before.filter((p) => p !== was.path);
+      settling.current = null;
+      return now.length === left.length && left.every((p) => now.includes(p));
+    },
+    (count) => {
+      // The first change after a keep settles it: when another change came with it, the count is said as it now is.
+      const hit = sampleActed.current.expect === count;
+      sampleActed.current.expect = null;
+      return hit;
+    }
+  );
   // Opened from a status-bar item that is gone by the time the dialog closes (a preview that recovered): carry on from
   // the Project health count, which is always there.
   useEffect(
@@ -1337,7 +1753,8 @@ export function HealthModal() {
       // Not when it closed on the way to a fix, which takes focus there (claimDialogFocus): read as it closes.
       if (dialogFocusClaimed()) return;
       requestAnimationFrame(() => {
-        if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('.status-bar .problems')?.focus();
+        if (!document.activeElement || document.activeElement === document.body)
+          document.querySelector<HTMLElement>('.status-bar .problems')?.focus();
       });
     },
     []
@@ -1345,7 +1762,17 @@ export function HealthModal() {
   // Settling a problem (or removing a saved copy) removes the row holding the focused button, and one that failed may
   // have left focus nowhere: carry on from the summary, which says what is left.
   // The Search & AI readiness count too: the summary's jump to it goes once its last finding is fixed.
-  const listed = [diagnostics.length, snap?.conflicts.length ?? 0, snap?.cloudCopies?.length ?? 0, snap?.themeUpdates?.available.length ?? 0, snap?.savedCopies?.length ?? 0, !!snap?.saveFailure, runtime.state, !!pageIssue, seoAudit?.ok ? seoAudit.findings.length : -1].join();
+  const listed = [
+    diagnostics.length,
+    snap?.conflicts.length ?? 0,
+    snap?.cloudCopies?.length ?? 0,
+    snap?.themeUpdates?.available.length ?? 0,
+    snap?.savedCopies?.length ?? 0,
+    !!snap?.saveFailure,
+    runtime.state,
+    !!pageIssue,
+    seoAudit?.ok ? seoAudit.findings.length : -1
+  ].join();
   useEffect(() => {
     const active = document.activeElement;
     if (!active || active === document.body) summaryRef.current?.focus();
@@ -1365,7 +1792,12 @@ export function HealthModal() {
    * read again, giving what a conversion expects to find), so no other choice can start meanwhile. A conversion's
    * refusal is the row's to show, beside its choice (`onRefused`); Keep's and Restore's are said as before.
    */
-  const resolve = async (path: string, choice: ConflictChoice, check?: () => Promise<false | { expect?: string }>, onRefused?: (message: string) => void) => {
+  const resolve = async (
+    path: string,
+    choice: ConflictChoice,
+    check?: () => Promise<false | { expect?: string }>,
+    onRefused?: (message: string) => void
+  ) => {
     if (busy) return;
     setBusy(path);
     try {
@@ -1376,16 +1808,34 @@ export function HealthModal() {
       const held = snap.conflicts.find((c) => c.path === path);
       const deleted = held ? deletedCodeOf(st, held) : null;
       // A conversion or a removal names the opening it was chosen in; a conversion, the bytes it was compared as.
-      const r = await api.project.resolveConflict(path, choice, choice === 'convert' ? { opening: snap.workspaceKey, ...(checked.expect ? { expect: checked.expect } : {}) } : choice === 'remove' ? { opening: snap.workspaceKey } : undefined);
+      const r = await api.project.resolveConflict(
+        path,
+        choice,
+        choice === 'convert'
+          ? { opening: snap.workspaceKey, ...(checked.expect ? { expect: checked.expect } : {}) }
+          : choice === 'remove'
+            ? { opening: snap.workspaceKey }
+            : undefined
+      );
       if (!r.ok) {
         settling.current = null;
         const message = r.message ?? (choice === 'convert' ? 'The file could not be converted.' : undefined);
         if (message && choice === 'convert' && onRefused) onRefused(message);
         else if (message) toast(message, 'error');
-      } else if (choice === 'convert') setStatus(r.message ?? `${subject} is now a code component, which the component’s placements use. The edited file is also under Saved copies.`);
-      else if (choice === 'remove') setStatus(`${deleted?.name ?? 'The component'}${deleted?.placements ? ' and its placements were' : ' was'} removed. Undo puts ${deleted?.placements ? 'them' : 'it'} back.`);
+      } else if (choice === 'convert')
+        setStatus(
+          r.message ??
+            `${subject} is now a code component, which the component’s placements use. The edited file is also under Saved copies.`
+        );
+      else if (choice === 'remove')
+        setStatus(
+          `${deleted?.name ?? 'The component'}${deleted?.placements ? ' and its placements were' : ' was'} removed. Undo puts ${deleted?.placements ? 'them' : 'it'} back.`
+        );
       else if (deleted && choice === 'restore') setStatus(`${subject} is back, with the code SiteOrigin Builder last loaded.`);
-      else setStatus(`${subject} ${choice === 'keep' ? 'now uses the file on disk.' : 'uses SiteOrigin Builder’s version again.'}${keptAs(r.saved ?? [])}`);
+      else
+        setStatus(
+          `${subject} ${choice === 'keep' ? 'now uses the file on disk.' : 'uses SiteOrigin Builder’s version again.'}${keptAs(r.saved ?? [])}`
+        );
     } catch (e) {
       settling.current = null;
       if (choice === 'convert' && onRefused) onRefused(`The file could not be converted: ${(e as Error).message}`);
@@ -1424,7 +1874,9 @@ export function HealthModal() {
     if (ok !== true) return;
     // Unlocking reopens the project, which closes it first: what stops that is said once this dialog is gone.
     const sayDamaged = damagedReply(getState().snapshot?.workspaceKey);
-    const r: Awaited<ReturnType<typeof api.project.unlock>> = await api.project.unlock().catch((e: Error) => ({ ok: false, message: e.message }));
+    const r: Awaited<ReturnType<typeof api.project.unlock>> = await api.project
+      .unlock()
+      .catch((e: Error) => ({ ok: false, message: e.message }));
     if (r.damaged) {
       if (getState().modal?.kind === 'health') close();
       sayDamaged(r.damaged);
@@ -1466,7 +1918,12 @@ export function HealthModal() {
       <span className="sr-only" role="status" />
     );
   const reinstall = (text: string, kind: 'primary' | 'quiet') => (
-    <button className={`btn btn-sm${kind === 'primary' ? ' btn-primary' : ' btn-ghost'}`} disabled={runtime.state === 'preparing'} aria-disabled={repair === 'asking' || undefined} onClick={() => void repairTools()}>
+    <button
+      className={`btn btn-sm${kind === 'primary' ? ' btn-primary' : ' btn-ghost'}`}
+      disabled={runtime.state === 'preparing'}
+      aria-disabled={repair === 'asking' || undefined}
+      onClick={() => void repairTools()}
+    >
       {kind === 'quiet' && <RefreshCw aria-hidden="true" />}
       {text}
     </button>
@@ -1532,10 +1989,10 @@ export function HealthModal() {
             : seoLine || sampleLine
               ? `Every page, component and style in this project checks out.${seoLine}${sampleLine}`
               : updates.length || saved.length
-          ? `Nothing needs fixing. Everything below is optional${notes.length ? ', or for your information' : ''}.`
-          : notes.length
-            ? `Nothing needs fixing. ${notes.length === 1 ? 'A note below is' : 'The notes below are'} for your information.`
-            : 'Every page, component and style in this project checks out.';
+                ? `Nothing needs fixing. Everything below is optional${notes.length ? ', or for your information' : ''}.`
+                : notes.length
+                  ? `Nothing needs fixing. ${notes.length === 1 ? 'A note below is' : 'The notes below are'} for your information.`
+                  : 'Every page, component and style in this project checks out.';
   // With several kinds of item listed, the summary also leads to each list.
   const jumps = [
     { key: 'problems', label: 'Problems', count: problems, tone: 'danger' },
@@ -1544,7 +2001,15 @@ export function HealthModal() {
     // What needs fixing is counted while there is any; the notes are counted only when they are all there is.
     { key: 'seo', label: 'Search & AI', count: seoDue.length || seoFindings.length, tone: seoDue.length ? 'warn' : 'quiet' },
     // Once the author has gone from it to rewrite an item, it carries on from there, and says so.
-    { key: 'samples', label: sampleAt && samples.some((d) => (d.owner ? `${d.owner.kind}:${d.owner.id}` : 'site') === sampleAt.area) ? 'Resume sample content' : 'Sample content', count: samples.length, tone: 'quiet' },
+    {
+      key: 'samples',
+      label:
+        sampleAt && samples.some((d) => (d.owner ? `${d.owner.kind}:${d.owner.id}` : 'site') === sampleAt.area)
+          ? 'Resume sample content'
+          : 'Sample content',
+      count: samples.length,
+      tone: 'quiet'
+    },
     { key: 'updates', label: 'Updates', count: updates.length, tone: 'quiet' },
     { key: 'saved', label: 'Saved copies', count: saved.length, tone: 'quiet' }
   ].filter((j) => j.count > 0);
@@ -1564,7 +2029,9 @@ export function HealthModal() {
   };
   /** Fix with AI for a warning the AI can settle, about `places` elements of its page when they are listed as one. */
   const aiFix = (d: Diagnostic, places = 1) =>
-    offeredFix(offersAi, role, () => diagnosticHandoff(st, d, places)) ? <AiHandoffButton label="Fix with AI" request={() => diagnosticHandoff(getState().snapshot?.state ?? st, d, places)} /> : null;
+    offeredFix(offersAi, role, () => diagnosticHandoff(st, d, places)) ? (
+      <AiHandoffButton label="Fix with AI" request={() => diagnosticHandoff(getState().snapshot?.state ?? st, d, places)} />
+    ) : null;
   const diagnosticRow = (d: Diagnostic, i: number, rest?: string) => {
     // An image whose files are missing keeps its uses: say how many, and open it where it can be fixed. A file too
     // large for fast pages is opened there too, to be replaced.
@@ -1576,43 +2043,52 @@ export function HealthModal() {
     // A page with nothing on it has no element to show: the page itself is opened.
     const blankPage = d.code === 'PAGE_EMPTY' && d.owner?.kind === 'page' ? d.owner.id : null;
     // A code component that breaks prerendering (#2823): its code, for whoever may edit code here.
-    const code = d.code === 'CODE_BROWSER_GLOBAL' && d.owner?.kind === 'component' && !role && codeEnabled && !readOnly && Object.hasOwn(st.components, d.owner.id) ? d.owner.id : null;
+    const code =
+      d.code === 'CODE_BROWSER_GLOBAL' &&
+      d.owner?.kind === 'component' &&
+      !role &&
+      codeEnabled &&
+      !readOnly &&
+      Object.hasOwn(st.components, d.owner.id)
+        ? d.owner.id
+        : null;
     // A sample contact detail from the starter: replaced everywhere at once, changed in Site settings, or kept.
     const sample = sampleKindOf(d);
     // A form's settings or a site setting: opened where it is fixed, as an export's notes do.
-    const dest = asset || outlinePage || code ? null : reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st);
+    const dest =
+      asset || outlinePage || code ? null : reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st);
     const target = asset || outlinePage || dest ? null : reachableTarget(diagnosticTarget(st, d), role, st);
     const lead = rest === undefined ? assetLead(st, d) : null;
     const open = sample ? (
       <SampleActions kind={sample} state={st} readOnly={readOnly} onKept={(value) => setStatus(`${value} is kept as you chose.`)} />
     ) : asset ? (
-            // Assets is the host's in a live session.
-            role ? undefined : (
-              <button className="btn btn-sm" onClick={() => openAsset(asset)}>
-                Open in Assets
-              </button>
-            )
-          ) : outlinePage ? (
-            <button className="btn btn-sm" onClick={() => showHeadings(outlinePage, d)}>
-              Show headings
-            </button>
-          ) : blankPage ? (
-            <button className="btn btn-sm" onClick={() => showPage(blankPage)}>
-              Open page
-            </button>
-          ) : code ? (
-            <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'source', definitionId: code } })}>
-              Edit code
-            </button>
-          ) : dest ? (
-            <button className="btn btn-sm" onClick={() => openEditorDestination(dest)}>
-              {destinationLabel(dest)}
-            </button>
-          ) : target ? (
-            <button className="btn btn-sm" onClick={() => showElement(target)}>
-              Show on page
-            </button>
-          ) : undefined;
+      // Assets is the host's in a live session.
+      role ? undefined : (
+        <button className="btn btn-sm" onClick={() => openAsset(asset)}>
+          Open in Assets
+        </button>
+      )
+    ) : outlinePage ? (
+      <button className="btn btn-sm" onClick={() => showHeadings(outlinePage, d)}>
+        Show headings
+      </button>
+    ) : blankPage ? (
+      <button className="btn btn-sm" onClick={() => showPage(blankPage)}>
+        Open page
+      </button>
+    ) : code ? (
+      <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'source', definitionId: code } })}>
+        Edit code
+      </button>
+    ) : dest ? (
+      <button className="btn btn-sm" onClick={() => openEditorDestination(dest)}>
+        {destinationLabel(dest)}
+      </button>
+    ) : target ? (
+      <button className="btn btn-sm" onClick={() => showElement(target)}>
+        Show on page
+      </button>
+    ) : undefined;
     const fix = aiFix(d);
     return (
       <HealthRow
@@ -1640,7 +2116,14 @@ export function HealthModal() {
         ) : (
           d.message
         )}
-        {asset && missing && <> {uses ? `It is used ${uses === 1 ? 'once' : uses === 2 ? 'twice' : `${uses} times`}, and every use is kept.` : 'Nothing uses it.'}</>}
+        {asset && missing && (
+          <>
+            {' '}
+            {uses
+              ? `It is used ${uses === 1 ? 'once' : uses === 2 ? 'twice' : `${uses} times`}, and every use is kept.`
+              : 'Nothing uses it.'}
+          </>
+        )}
       </HealthRow>
     );
   };
@@ -1658,7 +2141,9 @@ export function HealthModal() {
       return (crumbs[1] ?? crumbs[crumbs.length - 1]).label;
     });
     // Sections with the same name are told apart by their order on the page.
-    const labels = names.map((n, k) => (names.filter((m) => m === n).length > 1 ? `${n} ${names.slice(0, k + 1).filter((m) => m === n).length}` : n));
+    const labels = names.map((n, k) =>
+      names.filter((m) => m === n).length > 1 ? `${n} ${names.slice(0, k + 1).filter((m) => m === n).length}` : n
+    );
     return (
       <HealthRow
         key={`${first.code}:${first.owner?.id ?? ''}:${items[0].i}:x${items.length}`}
@@ -1734,7 +2219,13 @@ export function HealthModal() {
       return (
         <li key={`${keyPrefix}:${item}`} className="health-place">
           <h4>
-            {p.kind === 'page' ? <FileText aria-hidden="true" /> : p.kind === 'entry' ? <Newspaper aria-hidden="true" /> : <Component aria-hidden="true" />}
+            {p.kind === 'page' ? (
+              <FileText aria-hidden="true" />
+            ) : p.kind === 'entry' ? (
+              <Newspaper aria-hidden="true" />
+            ) : (
+              <Component aria-hidden="true" />
+            )}
             {p.kind === 'page' ? `${p.name} page` : p.kind === 'entry' ? p.name : `${p.name} component`}
           </h4>
           <ul>{collected(p.entries)}</ul>
@@ -1763,7 +2254,9 @@ export function HealthModal() {
                     // What comes back depends on what was replaced since: the count says it once it arrives.
                     setStatus('Keeping undone.');
                     // What came back is listed under Sample content once the project says so; until then, the summary.
-                    requestAnimationFrame(() => (bodyRef.current?.querySelector<HTMLElement>('[data-group="samples"] h3') ?? summaryRef.current)?.focus());
+                    requestAnimationFrame(() =>
+                      (bodyRef.current?.querySelector<HTMLElement>('[data-group="samples"] h3') ?? summaryRef.current)?.focus()
+                    );
                   }}
                 >
                   Undo
@@ -1778,9 +2271,22 @@ export function HealthModal() {
       }
     >
       <div className="health-body" ref={bodyRef}>
-        <div ref={summaryRef} className={`health-summary ${tone}`} tabIndex={-1} data-autofocus={(!atSeo && !atSamples && !atUpdates) || undefined}>
+        <div
+          ref={summaryRef}
+          className={`health-summary ${tone}`}
+          tabIndex={-1}
+          data-autofocus={(!atSeo && !atSamples && !atUpdates) || undefined}
+        >
           <span className="health-badge" aria-hidden="true">
-            {tone === 'danger' ? <CircleAlert /> : tone === 'warn' ? <TriangleAlert /> : tone === 'busy' ? <Spinner decorative /> : <CircleCheck />}
+            {tone === 'danger' ? (
+              <CircleAlert />
+            ) : tone === 'warn' ? (
+              <TriangleAlert />
+            ) : tone === 'busy' ? (
+              <Spinner decorative />
+            ) : (
+              <CircleCheck />
+            )}
           </span>
           <div className="health-summary-text">
             <p>
@@ -1794,7 +2300,11 @@ export function HealthModal() {
               <div className="health-jumps" role="group" aria-label="Go to">
                 {jumps.map((j) => (
                   <button key={j.key} className={`health-jump ${j.tone}`} onClick={() => jumpTo(j.key)}>
-                    {j.tone === 'danger' ? <CircleAlert aria-hidden="true" /> : j.tone === 'warn' ? <TriangleAlert aria-hidden="true" /> : null}
+                    {j.tone === 'danger' ? (
+                      <CircleAlert aria-hidden="true" />
+                    ) : j.tone === 'warn' ? (
+                      <TriangleAlert aria-hidden="true" />
+                    ) : null}
                     {j.label}
                     <span className="health-jump-count">{j.count}</span>
                     <ArrowDown className="health-jump-go" aria-hidden="true" />
@@ -1863,12 +2373,18 @@ export function HealthModal() {
                   </>
                 }
               >
-                <strong>The preview couldn’t start.</strong> {!maintains ? 'The error details show what went wrong.' : 'Reinstalling the website tools may help. If it doesn’t, the error details show what went wrong.'}
+                <strong>The preview couldn’t start.</strong>{' '}
+                {!maintains
+                  ? 'The error details show what went wrong.'
+                  : 'Reinstalling the website tools may help. If it doesn’t, the error details show what went wrong.'}
               </HealthRow>
             )}
             {pageFailed && (
               <HealthRow tone="danger" icon={<CircleAlert />} details={<ErrorDetails text={pageIssue!} />}>
-                <strong>This page couldn’t be previewed.</strong> Something on it failed to show. {readOnly || role ? 'The error details show what went wrong.' : 'Undo your last change, or choose Try again on the preview.'}
+                <strong>This page couldn’t be previewed.</strong> Something on it failed to show.{' '}
+                {readOnly || role
+                  ? 'The error details show what went wrong.'
+                  : 'Undo your last change, or choose Try again on the preview.'}
               </HealthRow>
             )}
             {diagnosticRows(errors, 'e')}
@@ -1881,7 +2397,10 @@ export function HealthModal() {
                 </h4>
                 <p className="health-place-note" id={recoveryNote}>
                   <Archive aria-hidden="true" />
-                  {readOnly ? 'Once the project is editable, choose a version of each to carry on editing.' : 'Choose a version of each to carry on editing.'} The one not used is kept under Saved copies.
+                  {readOnly
+                    ? 'Once the project is editable, choose a version of each to carry on editing.'
+                    : 'Choose a version of each to carry on editing.'}{' '}
+                  The one not used is kept under Saved copies.
                 </p>
                 <ul>
                   {snap.conflicts.map((c) => (
@@ -1916,11 +2435,22 @@ export function HealthModal() {
                 </h4>
                 <p className="health-place-note" id={cloudCopiesNote}>
                   <Archive aria-hidden="true" />
-                  The file changed on two computers before it synced, so the drive kept both. The project opened with the originals. {readOnly ? 'Compare each copy now, and keep one once the project is editable.' : 'Compare each copy and keep one: the other version is kept, not deleted.'}
+                  The file changed on two computers before it synced, so the drive kept both. The project opened with the originals.{' '}
+                  {readOnly
+                    ? 'Compare each copy now, and keep one once the project is editable.'
+                    : 'Compare each copy and keep one: the other version is kept, not deleted.'}
                 </p>
                 <ul>
                   {copies.map((c) => (
-                    <CloudCopyRow key={c.path} copy={c} state={st} dir={snap.dir} readOnly={readOnly} canUnlock={!!snap.readOnly?.canUnlock} note={cloudCopiesNote} />
+                    <CloudCopyRow
+                      key={c.path}
+                      copy={c}
+                      state={st}
+                      dir={snap.dir}
+                      readOnly={readOnly}
+                      canUnlock={!!snap.readOnly?.canUnlock}
+                      note={cloudCopiesNote}
+                    />
                   ))}
                 </ul>
               </li>
@@ -1933,7 +2463,9 @@ export function HealthModal() {
           </HealthGroup>
         )}
         {seoAudit && projectState && <SeoReadiness audit={seoAudit} state={projectState} focusOnOpen={atSeo} />}
-        {samples.length > 0 && <SampleContent samples={samples} state={st} readOnly={readOnly} focusOnOpen={atSamples} resume={samplesResume} />}
+        {samples.length > 0 && (
+          <SampleContent samples={samples} state={st} readOnly={readOnly} focusOnOpen={atSamples} resume={samplesResume} />
+        )}
         {snap.performance !== undefined && <PerformanceReadiness status={snap.performance} />}
         {updates.length > 0 && (
           <HealthGroup title="Updates" count={updates.length} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>
@@ -1943,7 +2475,12 @@ export function HealthModal() {
               actions={
                 readOnly ? undefined : (
                   // Held, not disabled, while busy: focus stays on it.
-                  <button className="btn btn-sm" aria-disabled={!!busy || undefined} disabled={!!snap.conflicts.length} onClick={() => !busy && void updateTheme()}>
+                  <button
+                    className="btn btn-sm"
+                    aria-disabled={!!busy || undefined}
+                    disabled={!!snap.conflicts.length}
+                    onClick={() => !busy && void updateTheme()}
+                  >
                     Update {plural(updates.length, 'component')}
                   </button>
                 )
@@ -1970,7 +2507,9 @@ export function HealthModal() {
               <strong>
                 {updates.length} theme component{updates.length === 1 ? ' has' : 's have'} an update.
               </strong>{' '}
-              {readOnly ? `${updates.length === 1 ? 'It' : 'They'} can be updated once the project is editable.` : 'Your content and changes stay. Components you copied and edited are not touched, and you can undo this.'}
+              {readOnly
+                ? `${updates.length === 1 ? 'It' : 'They'} can be updated once the project is editable.`
+                : 'Your content and changes stay. Components you copied and edited are not touched, and you can undo this.'}
               {!!snap.conflicts.length && !readOnly && <span className="health-hint">Settle the file conflicts above to update.</span>}
             </HealthRow>
           </HealthGroup>
@@ -1986,7 +2525,15 @@ export function HealthModal() {
               details={maintains && repair && repair !== 'asking' ? repairFailed : undefined}
             >
               <strong>{runtime.state === 'ready' ? 'Ready' : label}.</strong>{' '}
-              {toolsBusy ? 'This can take a minute.' : runtime.state === 'unavailable' ? runtime.message : role ? 'The website tools run on the host’s computer.' : readOnly ? 'The website tools are set up inside this project folder.' : 'The website tools are set up inside this project folder. Reinstall them if the preview won’t start.'}
+              {toolsBusy
+                ? 'This can take a minute.'
+                : runtime.state === 'unavailable'
+                  ? runtime.message
+                  : role
+                    ? 'The website tools run on the host’s computer.'
+                    : readOnly
+                      ? 'The website tools are set up inside this project folder.'
+                      : 'The website tools are set up inside this project folder. Reinstall them if the preview won’t start.'}
             </HealthRow>
           </HealthGroup>
         )}
@@ -2058,7 +2605,12 @@ function PackagesGroup({ opening, readOnly }: { opening: string; readOnly: boole
   const changeable = !readOnly && !!list && !list.locked;
   const held = !!working || undefined;
   return (
-    <HealthGroup title="Packages" tone="quiet" anchor="packages" note="Code components can import these npm packages and their parts, such as searchsocket/svelte. Code the assistant writes can’t.">
+    <HealthGroup
+      title="Packages"
+      tone="quiet"
+      anchor="packages"
+      note="Code components can import these npm packages and their parts, such as searchsocket/svelte. Code the assistant writes can’t."
+    >
       {own.map((p) => (
         <HealthRow
           key={p.name}
@@ -2068,17 +2620,26 @@ function PackagesGroup({ opening, readOnly }: { opening: string; readOnly: boole
             changeable ? (
               // Held, not disabled, while a change runs: focus stays on it.
               <>
-                <button className="btn btn-sm btn-ghost" aria-disabled={held} onClick={() => void change({ add: `${p.name}@latest` }, `Updating “${p.name}”…`)}>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  aria-disabled={held}
+                  onClick={() => void change({ add: `${p.name}@latest` }, `Updating “${p.name}”…`)}
+                >
                   Update
                 </button>
-                <button className="btn btn-sm btn-ghost" aria-disabled={held} onClick={() => void change({ remove: p.name }, `Removing “${p.name}”…`)}>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  aria-disabled={held}
+                  onClick={() => void change({ remove: p.name }, `Removing “${p.name}”…`)}
+                >
                   Remove
                 </button>
               </>
             ) : undefined
           }
         >
-          <strong>{p.name}</strong> {p.installed ?? <span className="health-hint">{p.wanted ? `${p.wanted}, not set up yet` : 'Not set up yet'}</span>}
+          <strong>{p.name}</strong>{' '}
+          {p.installed ?? <span className="health-hint">{p.wanted ? `${p.wanted}, not set up yet` : 'Not set up yet'}</span>}
         </HealthRow>
       ))}
       {unread && (
@@ -2105,7 +2666,17 @@ function PackagesGroup({ opening, readOnly }: { opening: string; readOnly: boole
               Add a package
             </label>
             <span className="packages-add-row">
-              <input ref={inputRef} id={inputId} className="input sm mono" value={spec} placeholder="zod or zod@4.1.0" spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={(e) => setSpec(e.target.value)} />
+              <input
+                ref={inputRef}
+                id={inputId}
+                className="input sm mono"
+                value={spec}
+                placeholder="zod or zod@4.1.0"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                onChange={(e) => setSpec(e.target.value)}
+              />
               <button type="submit" className="btn btn-sm" aria-disabled={held || !spec.trim() || undefined}>
                 Add
               </button>
@@ -2117,7 +2688,10 @@ function PackagesGroup({ opening, readOnly }: { opening: string; readOnly: boole
         {working ? `${working} This can take a minute.` : (result?.message ?? unread)}
       </li>
       {(working || result) && (
-        <HealthRow tone={!working && result && !result.ok ? 'danger' : 'quiet'} icon={working ? <Spinner decorative /> : result?.ok ? <Check /> : <CircleAlert />}>
+        <HealthRow
+          tone={!working && result && !result.ok ? 'danger' : 'quiet'}
+          icon={working ? <Spinner decorative /> : result?.ok ? <Check /> : <CircleAlert />}
+        >
           {working ? `${working} The website tools are set up again for it, which can take a minute.` : result?.message}
         </HealthRow>
       )}
@@ -2128,7 +2702,8 @@ function PackagesGroup({ opening, readOnly }: { opening: string; readOnly: boole
       )}
       {tools.length > 0 && (
         <HealthRow tone="quiet" icon={<Wrench />}>
-          <strong>Website tools.</strong> {tools.map((t) => `${t.name} ${t.installed ?? t.wanted}`).join(', ')}. These stay at the versions the site was made with.
+          <strong>Website tools.</strong> {tools.map((t) => `${t.name} ${t.installed ?? t.wanted}`).join(', ')}. These stay at the versions
+          the site was made with.
         </HealthRow>
       )}
     </HealthGroup>
@@ -2151,7 +2726,17 @@ const indentOf = (line: string) => [...(/^[\t ]*/.exec(line)?.[0] ?? '')].reduce
  * that differ are marked (a bar and a tint), the places where the other has lines this one lacks get a rule, the
  * caption says which, and the first is scrolled into view. Alone (a saved copy), the caption counts its lines.
  */
-function VersionText({ label, version, against, versus }: { label: string; version: FileContent | undefined; against?: FileContent; versus?: string }) {
+function VersionText({
+  label,
+  version,
+  against,
+  versus
+}: {
+  label: string;
+  version: FileContent | undefined;
+  against?: FileContent;
+  versus?: string;
+}) {
   const preRef = useRef<HTMLPreElement>(null);
   const labelId = useId();
   const text = version?.state === 'text' ? version.text : null;
@@ -2159,9 +2744,21 @@ function VersionText({ label, version, against, versus }: { label: string; versi
   const diff = useMemo(() => (text !== null && other !== null ? lineDiff(text, other) : null), [text, other]);
   const lines = useMemo(() => (text === null ? [] : text.split('\n')), [text]);
   // Where each difference starts: a run of changed lines, or a place where the other version has lines this one lacks.
-  const starts = useMemo(() => (diff ? [...new Set([...[...diff.changed].filter((i) => !diff.changed.has(i - 1)), ...[...diff.gaps].map((i) => Math.min(i, lines.length - 1))])].sort((x, y) => x - y) : []), [diff, lines.length]);
+  const starts = useMemo(
+    () =>
+      diff
+        ? [
+            ...new Set([
+              ...[...diff.changed].filter((i) => !diff.changed.has(i - 1)),
+              ...[...diff.gaps].map((i) => Math.min(i, lines.length - 1))
+            ])
+          ].sort((x, y) => x - y)
+        : [],
+    [diff, lines.length]
+  );
   const marks = () => [...(preRef.current?.querySelectorAll<HTMLElement>('[data-diff-start]') ?? [])];
-  const scrollTo = (line: HTMLElement) => preRef.current && (preRef.current.scrollTop = Math.max(0, line.offsetTop - 2 * line.offsetHeight));
+  const scrollTo = (line: HTMLElement) =>
+    preRef.current && (preRef.current.scrollTop = Math.max(0, line.offsetTop - 2 * line.offsetHeight));
   useLayoutEffect(() => {
     const first = marks()[0];
     if (first) scrollTo(first);
@@ -2203,7 +2800,12 @@ function VersionText({ label, version, against, versus }: { label: string; versi
             const changed = diff?.changed.has(i);
             const gap = diff?.gaps.has(i) ? ' gap-before' : i === lines.length - 1 && diff?.gaps.has(lines.length) ? ' gap-after' : '';
             return (
-              <span key={i} className={`version-line${changed ? ' changed' : ''}${gap}`} data-diff-start={starts.includes(i) || undefined} style={{ '--indent': `${indentOf(line)}ch` } as CSSProperties}>
+              <span
+                key={i}
+                className={`version-line${changed ? ' changed' : ''}${gap}`}
+                data-diff-start={starts.includes(i) || undefined}
+                style={{ '--indent': `${indentOf(line)}ch` } as CSSProperties}
+              >
                 {gap === ' gap-before' && <span className="sr-only">Lines only in the other version go here. </span>}
                 {changed && <span className="sr-only">Changed: </span>}
                 {line || ' '}
@@ -2213,14 +2815,21 @@ function VersionText({ label, version, against, versus }: { label: string; versi
           })}
         </pre>
       ) : (
-        <p className="version-missing">{version ? NOT_SHOWN[version.state as Exclude<FileContent['state'], 'text'>] : 'This file can’t be read.'}</p>
+        <p className="version-missing">
+          {version ? NOT_SHOWN[version.state as Exclude<FileContent['state'], 'text'>] : 'This file can’t be read.'}
+        </p>
       )}
     </figure>
   );
 }
 
 /** What a choice is doing while it runs, said on its button. */
-const RUNNING: Record<ConflictChoice, string> = { keep: 'Keeping the file on disk…', restore: 'Putting back SiteOrigin Builder’s version…', convert: 'Converting…', remove: 'Removing…' };
+const RUNNING: Record<ConflictChoice, string> = {
+  keep: 'Keeping the file on disk…',
+  restore: 'Putting back SiteOrigin Builder’s version…',
+  convert: 'Converting…',
+  remove: 'Removing…'
+};
 
 /** A code component whose file was deleted outside the app, still in the project (#1540), with how many placements it has. */
 function deletedCodeOf(state: ProjectState, c: ProjectSnapshot['conflicts'][number]): { name: string; placements: number } | null {
@@ -2282,7 +2891,9 @@ function ConflictRow({
     const ask = ++asked.current;
     setRecheck(false);
     setVersions('loading');
-    const r = await api.project.compareConflict(c.path).catch((e: Error) => ({ ok: false as const, message: e.message, builder: undefined, disk: undefined, attempted: undefined }));
+    const r = await api.project
+      .compareConflict(c.path)
+      .catch((e: Error) => ({ ok: false as const, message: e.message, builder: undefined, disk: undefined, attempted: undefined }));
     if (ask !== asked.current) return;
     if (!r.ok) {
       setVersions(null);
@@ -2335,7 +2946,8 @@ function ConflictRow({
   const pane = (key: 'builder' | 'disk' | 'attempted') => {
     const p = panes.find((x) => x.key === key);
     if (!p) return null;
-    if (key === 'attempted') return <VersionText label={p.label} version={p.version} against={shown?.builder} versus="SiteOrigin Builder’s version" />;
+    if (key === 'attempted')
+      return <VersionText label={p.label} version={p.version} against={shown?.builder} versus="SiteOrigin Builder’s version" />;
     return <VersionText label={p.label} version={p.version} against={key === 'disk' ? shown?.builder : shown?.disk} />;
   };
   // Where the version not used goes, said only when there is one: a file deleted outside leaves nothing to keep.
@@ -2357,10 +2969,19 @@ function ConflictRow({
         : `${c.aiRun ? 'Uses the version from before the AI request.' : 'Puts back the version you had in SiteOrigin Builder.'}${diskGoes}`;
   // A code component's file deleted outside the app (#1540): put back, or the component removed with its placements.
   const deleted = deletedCodeOf(state, c);
-  const removeLabel = deleted ? (deleted.placements ? `Remove ${deleted.name} and its ${deleted.placements === 1 ? 'placement' : `${deleted.placements} placements`}` : `Remove ${deleted.name}`) : '';
+  const removeLabel = deleted
+    ? deleted.placements
+      ? `Remove ${deleted.name} and its ${deleted.placements === 1 ? 'placement' : `${deleted.placements} placements`}`
+      : `Remove ${deleted.name}`
+    : '';
   const button = (choice: ConflictChoice, label: string, unavailable = false) => (
     // Held, not disabled, while a choice is being made: focus stays where it was.
-    <button className="btn btn-sm" aria-disabled={held || unavailable || undefined} aria-describedby={`${ids}-${choice}`} onClick={() => !unavailable && choose(choice)}>
+    <button
+      className="btn btn-sm"
+      aria-disabled={held || unavailable || undefined}
+      aria-describedby={`${ids}-${choice}`}
+      onClick={() => !unavailable && choose(choice)}
+    >
       {settling && pending === choice ? (
         <>
           <Spinner decorative />
@@ -2377,12 +2998,21 @@ function ConflictRow({
       icon={<CircleAlert />}
       actions={
         <>
-          <button ref={compareRef} className="btn btn-sm btn-ghost" aria-expanded={!!shown} aria-disabled={settling || versions === 'loading' || undefined} onClick={() => void compare()}>
+          <button
+            ref={compareRef}
+            className="btn btn-sm btn-ghost"
+            aria-expanded={!!shown}
+            aria-disabled={settling || versions === 'loading' || undefined}
+            onClick={() => void compare()}
+          >
             {versions === 'loading' ? <Spinner decorative /> : <DisclosureMark />}
             {versions === 'loading' ? 'Reading versions…' : shown ? 'Hide versions' : 'Compare versions'}
           </button>
           {/* A file that is gone is shown by its folder. */}
-          <button className="btn btn-sm btn-ghost" onClick={() => void api.projects.reveal(`${dir}/${deleted ? c.path.slice(0, c.path.lastIndexOf('/')) : c.path}`)}>
+          <button
+            className="btn btn-sm btn-ghost"
+            onClick={() => void api.projects.reveal(`${dir}/${deleted ? c.path.slice(0, c.path.lastIndexOf('/')) : c.path}`)}
+          >
             <FolderOpen aria-hidden="true" />
             Show in folder
           </button>
@@ -2416,11 +3046,26 @@ function ConflictRow({
                   {pane('attempted')}
                 </div>
               )}
-              <p className="health-hint">{canUnlock ? 'Unlock the project to choose a version.' : 'A version can be chosen once the project is editable.'}</p>
+              <p className="health-hint">
+                {canUnlock ? 'Unlock the project to choose a version.' : 'A version can be chosen once the project is editable.'}
+              </p>
             </>
           ) : (
             <>
-              <div className={`health-choices${shown ? ' compared' : ''}`} role="group" aria-label={deleted ? `Put back the ${subject}, or remove ${deleted.name}` : kind === 'generated' ? (c.convert ? `Restore or convert the ${subject}` : `Restore the ${subject}`) : `Choose a version of the ${subject}`} aria-describedby={deleted ? undefined : recoveryNote}>
+              <div
+                className={`health-choices${shown ? ' compared' : ''}`}
+                role="group"
+                aria-label={
+                  deleted
+                    ? `Put back the ${subject}, or remove ${deleted.name}`
+                    : kind === 'generated'
+                      ? c.convert
+                        ? `Restore or convert the ${subject}`
+                        : `Restore the ${subject}`
+                      : `Choose a version of the ${subject}`
+                }
+                aria-describedby={deleted ? undefined : recoveryNote}
+              >
                 {deleted ? (
                   <>
                     <div className="health-choice">
@@ -2430,7 +3075,11 @@ function ConflictRow({
                     </div>
                     <div className="health-choice">
                       {button('remove', removeLabel)}
-                      <span id={`${ids}-remove`}>{deleted.placements ? `Removes ${deleted.name} from the project, with everything in its placements. Undo puts them back.` : `Removes ${deleted.name} from the project. Undo puts it back.`}</span>
+                      <span id={`${ids}-remove`}>
+                        {deleted.placements
+                          ? `Removes ${deleted.name} from the project, with everything in its placements. Undo puts them back.`
+                          : `Removes ${deleted.name} from the project. Undo puts it back.`}
+                      </span>
                     </div>
                   </>
                 ) : (
@@ -2444,7 +3093,10 @@ function ConflictRow({
                     )}
                     <div className="health-choice">
                       {pane('builder')}
-                      {button('restore', c.builderMissing ? 'Use SiteOrigin Builder’s version (remove the file)' : 'Use SiteOrigin Builder’s version')}
+                      {button(
+                        'restore',
+                        c.builderMissing ? 'Use SiteOrigin Builder’s version (remove the file)' : 'Use SiteOrigin Builder’s version'
+                      )}
                       <span id={`${ids}-restore`}>{restoreDoes}</span>
                     </div>
                   </>
@@ -2454,7 +3106,11 @@ function ConflictRow({
                     {pane('disk')}
                     {/* Shown without Developer mode too, held, with why: a choice left out would say nothing. */}
                     {button('convert', 'Convert to code component', !codeEnabled)}
-                    <span id={`${ids}-convert`}>{codeEnabled ? 'Makes the edited file a code component that this component’s placements use.' : 'Custom code needs Developer mode. Turn it on in App settings to make the edited file a code component.'}</span>
+                    <span id={`${ids}-convert`}>
+                      {codeEnabled
+                        ? 'Makes the edited file a code component that this component’s placements use.'
+                        : 'Custom code needs Developer mode. Turn it on in App settings to make the edited file a code component.'}
+                    </span>
                     {refused && (
                       <p className="health-hint health-refused" role="alert">
                         {refused}
@@ -2470,7 +3126,9 @@ function ConflictRow({
               {shown?.attempted !== undefined && (
                 <div className="versions attempted">
                   {pane('attempted')}
-                  {shown.attempted?.state !== 'unreadable' && <p className="health-hint">Whichever version you choose, this one is kept under Saved copies too.</p>}
+                  {shown.attempted?.state !== 'unreadable' && (
+                    <p className="health-hint">Whichever version you choose, this one is kept under Saved copies too.</p>
+                  )}
                 </div>
               )}
             </>
@@ -2490,7 +3148,21 @@ function ConflictRow({
  * refused. Whichever version is not kept stays in the project: the original under Saved copies, the copy in the
  * recovery folder.
  */
-function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy: CloudCopy; state: ProjectState; dir: string; readOnly: boolean; canUnlock: boolean; note: string }) {
+function CloudCopyRow({
+  copy: c,
+  state,
+  dir,
+  readOnly,
+  canUnlock,
+  note
+}: {
+  copy: CloudCopy;
+  state: ProjectState;
+  dir: string;
+  readOnly: boolean;
+  canUnlock: boolean;
+  note: string;
+}) {
   const [versions, setVersions] = useState<{ original: FileContent; copy: FileContent; token?: string } | 'loading' | null>(null);
   const [pending, setPending] = useState<'original' | 'copy' | null>(null);
   // Only the latest request's reply is shown; hiding the versions drops one still on its way.
@@ -2500,7 +3172,9 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
   const load = async () => {
     const ask = ++asked.current;
     setVersions('loading');
-    const r = await api.project.compareCloudCopy(c.path).catch((e: Error) => ({ ok: false as const, message: e.message, original: undefined, copy: undefined, token: undefined }));
+    const r = await api.project
+      .compareCloudCopy(c.path)
+      .catch((e: Error) => ({ ok: false as const, message: e.message, original: undefined, copy: undefined, token: undefined }));
     if (ask !== asked.current) return;
     if (!r.ok || !r.original || !r.copy) {
       setVersions(null);
@@ -2522,7 +3196,9 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
     const opening = getState().snapshot?.workspaceKey ?? '';
     // The versions compared are the ones chosen between: either changed since is refused, and compared again.
     const expect = shown?.token;
-    const r = await api.project.resolveCloudCopy(c.path, choice, { expect, opening }).catch((e: Error) => ({ ok: false as const, message: e.message, movedTo: undefined, saved: undefined }));
+    const r = await api.project
+      .resolveCloudCopy(c.path, choice, { expect, opening })
+      .catch((e: Error) => ({ ok: false as const, message: e.message, movedTo: undefined, saved: undefined }));
     setPending(null);
     if (!r.ok) {
       if (shown) void load();
@@ -2530,11 +3206,19 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
     }
     const where = r.movedTo ? ` The copy was moved to ${r.movedTo}.` : '';
     const kept = r.saved ? ' The version it replaced is under Saved copies.' : '';
-    toast(r.message ?? (choice === 'copy' ? `Kept the copy of the ${subject}.${where}${kept}` : `Kept the ${subject} as it was.${where}`), r.message ? 'info' : 'success');
+    toast(
+      r.message ?? (choice === 'copy' ? `Kept the copy of the ${subject}.${where}${kept}` : `Kept the ${subject} as it was.${where}`),
+      r.message ? 'info' : 'success'
+    );
   };
   const button = (choice: 'original' | 'copy', label: string) => (
     // Held, not disabled, while a choice is being made: focus stays where it was.
-    <button className="btn btn-sm" aria-disabled={held || undefined} aria-describedby={`${ids}-${choice}`} onClick={() => void choose(choice)}>
+    <button
+      className="btn btn-sm"
+      aria-disabled={held || undefined}
+      aria-describedby={`${ids}-${choice}`}
+      onClick={() => void choose(choice)}
+    >
       {pending === choice ? (
         <>
           <Spinner decorative />
@@ -2553,7 +3237,12 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
       icon={<Copy />}
       actions={
         <>
-          <button className="btn btn-sm btn-ghost" aria-expanded={!!shown} aria-disabled={!!pending || versions === 'loading' || undefined} onClick={compare}>
+          <button
+            className="btn btn-sm btn-ghost"
+            aria-expanded={!!shown}
+            aria-disabled={!!pending || versions === 'loading' || undefined}
+            onClick={compare}
+          >
             {versions === 'loading' ? <Spinner decorative /> : <DisclosureMark />}
             {versions === 'loading' ? 'Reading versions…' : shown ? 'Hide versions' : 'Compare versions'}
           </button>
@@ -2574,26 +3263,43 @@ function CloudCopyRow({ copy: c, state, dir, readOnly, canUnlock, note }: { copy
                   {copyPane}
                 </div>
               )}
-              <p className="health-hint">{canUnlock ? 'Unlock the project to choose a version.' : 'A version can be chosen once the project is editable.'}</p>
+              <p className="health-hint">
+                {canUnlock ? 'Unlock the project to choose a version.' : 'A version can be chosen once the project is editable.'}
+              </p>
             </>
           ) : (
-            <div className={`health-choices${shown ? ' compared' : ''}`} role="group" aria-label={`Keep the original or the copy of the ${subject}`} aria-describedby={note}>
+            <div
+              className={`health-choices${shown ? ' compared' : ''}`}
+              role="group"
+              aria-label={`Keep the original or the copy of the ${subject}`}
+              aria-describedby={note}
+            >
               <div className="health-choice">
                 {originalPane}
                 {button('original', c.originalMissing ? 'Leave it out' : 'Keep the original')}
-                <span id={`${ids}-original`}>{c.originalMissing ? 'Keeps the project without it, as it is now.' : 'Keeps the project as it is.'} The copy goes to the project’s recovery folder.</span>
+                <span id={`${ids}-original`}>
+                  {c.originalMissing ? 'Keeps the project without it, as it is now.' : 'Keeps the project as it is.'} The copy goes to the
+                  project’s recovery folder.
+                </span>
               </div>
               <div className="health-choice">
                 {copyPane}
                 {button('copy', c.originalMissing ? 'Put the copy back' : 'Keep the copy')}
-                <span id={`${ids}-copy`}>{c.originalMissing ? 'Adds the copy to the project, as a step Undo takes back. The copy file goes to the recovery folder.' : 'Uses the copy in place of the original, as a step Undo takes back. The original goes to Saved copies, and the copy file to the recovery folder.'}</span>
+                <span id={`${ids}-copy`}>
+                  {c.originalMissing
+                    ? 'Adds the copy to the project, as a step Undo takes back. The copy file goes to the recovery folder.'
+                    : 'Uses the copy in place of the original, as a step Undo takes back. The original goes to Saved copies, and the copy file to the recovery folder.'}
+                </span>
               </div>
             </div>
           )}
         </>
       }
     >
-      <strong>{subject}.</strong> {c.originalMissing ? 'A cloud drive kept this copy, and the original has been removed since.' : 'A cloud drive kept this copy beside it.'}
+      <strong>{subject}.</strong>{' '}
+      {c.originalMissing
+        ? 'A cloud drive kept this copy, and the original has been removed since.'
+        : 'A cloud drive kept this copy beside it.'}
     </HealthRow>
   );
 }
@@ -2685,7 +3391,19 @@ const whichInSentence = (c: SavedCopy) => savedCopyLabel(c).replace(/^The /, 'th
  * A copy just taken off the list, said in its place with Undo. Undo takes the focus when the row had it as it went,
  * and an Undo that fails stays, with why, to try again.
  */
-function TakenCopyRow({ copy: c, state, focus, readOnly, onUndone }: { copy: SavedCopy; state: ProjectState; focus: boolean; readOnly: boolean; onUndone: (hadFocus: boolean) => void }) {
+function TakenCopyRow({
+  copy: c,
+  state,
+  focus,
+  readOnly,
+  onUndone
+}: {
+  copy: SavedCopy;
+  state: ProjectState;
+  focus: boolean;
+  readOnly: boolean;
+  onUndone: (hadFocus: boolean) => void;
+}) {
   const [undoing, setUndoing] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
@@ -2702,7 +3420,10 @@ function TakenCopyRow({ copy: c, state, focus, readOnly, onUndone }: { copy: Sav
     const r = await api.project.restoreSavedCopy(c.id).catch((e: Error) => ({ ok: false, message: e.message }));
     setUndoing(false);
     const active = document.activeElement;
-    if (r.ok) onUndone(hadFocus && (!active || active === document.body || active === undoRef.current || active.classList.contains('health-summary')));
+    if (r.ok)
+      onUndone(
+        hadFocus && (!active || active === document.body || active === undoRef.current || active.classList.contains('health-summary'))
+      );
     else setFailed(r.message ?? 'That saved copy couldn’t be put back on the list.');
   };
   const time = new Date(c.savedAt).toLocaleTimeString(undefined, { timeStyle: 'short' });
@@ -2713,7 +3434,13 @@ function TakenCopyRow({ copy: c, state, focus, readOnly, onUndone }: { copy: Sav
       actions={
         // Read-only since (another copy of the app took the project): nothing can be written, so nothing is offered.
         readOnly ? undefined : (
-          <button ref={undoRef} className="btn btn-sm" aria-disabled={undoing || undefined} aria-describedby={textId} onClick={() => void undo()}>
+          <button
+            ref={undoRef}
+            className="btn btn-sm"
+            aria-disabled={undoing || undefined}
+            aria-describedby={textId}
+            onClick={() => void undo()}
+          >
             {undoing && <Spinner decorative />}
             {undoing ? 'Putting back…' : failed ? 'Try Undo again' : 'Undo'}
           </button>
@@ -2728,13 +3455,29 @@ function TakenCopyRow({ copy: c, state, focus, readOnly, onUndone }: { copy: Sav
       }
     >
       <span className="saved-taken" id={textId}>
-        <strong>{conflictSubject(state, c.path)}</strong>, {whichInSentence(c)} ({time}), is off the list.{!c.removed && ' Its file is still in the recovery folder.'}{readOnly && ' It can be put back once the project is editable.'}
+        <strong>{conflictSubject(state, c.path)}</strong>, {whichInSentence(c)} ({time}), is off the list.
+        {!c.removed && ' Its file is still in the recovery folder.'}
+        {readOnly && ' It can be put back once the project is editable.'}
       </span>
     </HealthRow>
   );
 }
 
-function SavedCopyRow({ copy: c, state, dir, readOnly, autoFocus, onTaken }: { copy: SavedCopy; state: ProjectState; dir: string; readOnly: boolean; autoFocus: boolean; onTaken: (focus: boolean) => void }) {
+function SavedCopyRow({
+  copy: c,
+  state,
+  dir,
+  readOnly,
+  autoFocus,
+  onTaken
+}: {
+  copy: SavedCopy;
+  state: ProjectState;
+  dir: string;
+  readOnly: boolean;
+  autoFocus: boolean;
+  onTaken: (focus: boolean) => void;
+}) {
   const [content, setContent] = useState<FileContent | 'loading' | null>(null);
   const [removing, setRemoving] = useState(false);
   const asked = useRef(0);
@@ -2773,7 +3516,9 @@ function SavedCopyRow({ copy: c, state, dir, readOnly, autoFocus, onTaken }: { c
     // The row may be gone already, its focus with it (to the summary, by the dialog): Undo carries it on, unless it
     // has moved somewhere else meanwhile.
     const active = document.activeElement;
-    onTaken(hadFocus && (!active || active === document.body || active === removeRef.current || active.classList.contains('health-summary')));
+    onTaken(
+      hadFocus && (!active || active === document.body || active === removeRef.current || active.classList.contains('health-summary'))
+    );
   };
   const shown = content && content !== 'loading' ? content : null;
   return (
@@ -2784,7 +3529,12 @@ function SavedCopyRow({ copy: c, state, dir, readOnly, autoFocus, onTaken }: { c
         <>
           <div ref={actionsRef} className="health-inline-actions" role="group" aria-label={`${subject}, ${which}, saved ${full}`}>
             {!c.removed && (
-              <button className="btn btn-sm" aria-expanded={!!shown} aria-disabled={content === 'loading' || undefined} onClick={() => void view()}>
+              <button
+                className="btn btn-sm"
+                aria-expanded={!!shown}
+                aria-disabled={content === 'loading' || undefined}
+                onClick={() => void view()}
+              >
                 {content === 'loading' ? <Spinner decorative /> : <DisclosureMark />}
                 {content === 'loading' ? 'Opening…' : shown ? 'Hide copy' : 'View copy'}
               </button>

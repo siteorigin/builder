@@ -89,9 +89,18 @@ export function dropListSpecs(state: ProjectState, owner: OwnerRef, how = BY_CLI
         // no one slot.
         for (const slot of slots) {
           const ids = filled(slot);
-          lists.push(ids.length ? { parentId: id, slot, childIds: ids, byChildren: true, depth: d + 0.5 } : { parentId: id, slot, childIds: [], byPlaceholder: true, depth: d + 0.5 });
+          lists.push(
+            ids.length
+              ? { parentId: id, slot, childIds: ids, byChildren: true, depth: d + 0.5 }
+              : { parentId: id, slot, childIds: [], byPlaceholder: true, depth: d + 0.5 }
+          );
         }
-        lists.push({ parentId: id, childIds: [], refused: `It has more than one place for content. Drop it onto one of them, or select one and ${how}.`, depth: d });
+        lists.push({
+          parentId: id,
+          childIds: [],
+          refused: `It has more than one place for content. Drop it onto one of them, or select one and ${how}.`,
+          depth: d
+        });
       }
     }
   }
@@ -118,7 +127,9 @@ export function slotOfKey(key: string): { parentId: string; slot: string } | nul
   if (!key.startsWith('[')) return null;
   try {
     const v: unknown = JSON.parse(key);
-    return Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'string' ? { parentId: v[0], slot: v[1] } : null;
+    return Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'string'
+      ? { parentId: v[0], slot: v[1] }
+      : null;
   } catch {
     return null;
   }
@@ -168,7 +179,7 @@ export function measuredLists(specs: ListSpec[], measured: Map<string, Measured 
     if (!l.byPlaceholder || !l.box || !l.parentId) return l;
     const others = placed.get(l.parentId) ?? [];
     let box = l.box;
-    for (let moved = true; moved; ) {
+    for (let moved = true; moved;) {
       moved = false;
       for (const p of others)
         if (overlaps(box, p)) {
@@ -198,7 +209,9 @@ function measuredBoxes(specs: ListSpec[], measured: Map<string, Measured | null>
     const shown = l.byChildren ? union(children.filter((c): c is Measured => !!c)) : null;
     // A slot whose content all hides here (a layout's entry it is not shown for) shows its placeholder instead.
     const byPlaceholder = !!placeholder && (l.byPlaceholder || (l.byChildren && !shown));
-    const mark = byPlaceholder ? { x: placeholder!.x, y: placeholder!.y, width: placeholder!.width, height: placeholder!.height } : undefined;
+    const mark = byPlaceholder
+      ? { x: placeholder!.x, y: placeholder!.y, width: placeholder!.width, height: placeholder!.height }
+      : undefined;
     const core = mark && clip(mark, holder);
     const box = !l.parentId ? null : mark ? slotSurface(mark, holder) : l.byChildren ? shown : l.byPlaceholder ? null : holder;
     if (l.parentId && !box) return [];
@@ -211,7 +224,9 @@ function measuredBoxes(specs: ListSpec[], measured: Map<string, Measured | null>
         box,
         children,
         ...(l.parentId && holder && besideSibling(l.parentId, holder) ? { sideways: true } : {}),
-        ...(many && !l.refused ? { refused: `This content shows more than once on the page. Select a place inside it and ${how} instead.` } : {})
+        ...(many && !l.refused
+          ? { refused: `This content shows more than once on the page. Select a place inside it and ${how} instead.` }
+          : {})
       }
     ];
   });
@@ -223,7 +238,13 @@ function measuredBoxes(specs: ListSpec[], measured: Map<string, Measured | null>
  * when it changes with the screen size). The page lays items out by order, then document order, so the gap is
  * reached only when the new node's order sits between its neighbours'. Null when no index reaches it.
  */
-export function insertIndex(shown: number[], to: number, order: (i: number) => number, own: number | null, length = shown.length ? Math.max(...shown) + 1 : 0): number | null {
+export function insertIndex(
+  shown: number[],
+  to: number,
+  order: (i: number) => number,
+  own: number | null,
+  length = shown.length ? Math.max(...shown) + 1 : 0
+): number | null {
   // Nothing else shows: it is the only one there, wherever it goes.
   if (!shown.length) return length;
   if (own === null) return null;
@@ -270,12 +291,17 @@ function listAt(lists: DropList[], role: InsertRole, x: number, y: number, edge:
   const top = lists.find((l) => l.parentId === null);
   if (!top) return null;
   // An empty slot's surface takes the pointer anywhere on it: it is a place of its own, with nothing to go beside.
-  const hit = role === 'element' ? lists.filter((l) => l.box && within(l.box, x, y, l.byPlaceholder ? 0 : edge, l.sideways, !l.children.some(Boolean))) : [];
+  const hit =
+    role === 'element'
+      ? lists.filter((l) => l.box && within(l.box, x, y, l.byPlaceholder ? 0 : edge, l.sideways, !l.children.some(Boolean)))
+      : [];
   // A slot's surface made bigger than what the page shows of its placeholder (see measuredLists) gives way, there, to
   // what the page shows beside it (a filled slot, a container, the next section): only what holds the placeholder
   // stays behind it.
-  const real = (l: DropList) => !l.core || (x >= l.core.x && x <= l.core.x + l.core.width && y >= l.core.y && y <= l.core.y + l.core.height);
-  const holds = (b: Box, c: Box) => b.x <= c.x + 0.5 && b.y <= c.y + 0.5 && b.x + b.width >= c.x + c.width - 0.5 && b.y + b.height >= c.y + c.height - 0.5;
+  const real = (l: DropList) =>
+    !l.core || (x >= l.core.x && x <= l.core.x + l.core.width && y >= l.core.y && y <= l.core.y + l.core.height);
+  const holds = (b: Box, c: Box) =>
+    b.x <= c.x + 0.5 && b.y <= c.y + 0.5 && b.x + b.width >= c.x + c.width - 0.5 && b.y + b.height >= c.y + c.height - 0.5;
   const onPage = hit.filter((l) => real(l) || !hit.some((o) => o !== l && real(o) && !holds(o.box!, l.core!)));
   // On one of a component's slots, the rest of the component (which names no slot) is not under the pointer.
   const onSlot = new Set(onPage.flatMap((l) => (l.slot !== undefined && l.parentId ? [l.parentId] : [])));
@@ -317,8 +343,13 @@ const ORDER = 'An Order style puts the elements here in another order than the p
  *  has it once installed) can set one on its root, and so can the variant options it is inserted with (null when it
  *  changes with the screen size). */
 export function incomingOrder(state: ProjectState, spec: InsertSpec): number | null {
-  const themed = !spec.definitionId && spec.componentId !== undefined ? themeCatalogueComponent(state, spec.componentId, spec.packId) : undefined;
-  const def = spec.definitionId ? own(state.components, spec.definitionId) : themed ? (own(state.components, themed.id) ?? themed) : undefined;
+  const themed =
+    !spec.definitionId && spec.componentId !== undefined ? themeCatalogueComponent(state, spec.componentId, spec.packId) : undefined;
+  const def = spec.definitionId
+    ? own(state.components, spec.definitionId)
+    : themed
+      ? (own(state.components, themed.id) ?? themed)
+      : undefined;
   if (!def) return 0;
   const rootId = def?.kind === 'managed' && def.tree ? def.tree.rootIds[0] : undefined;
   const root = rootId ? own(def.tree!.nodes, rootId) : undefined;
@@ -330,7 +361,8 @@ export function incomingOrder(state: ProjectState, spec: InsertSpec): number | n
   }
   // At each screen size, the last source that sets it there wins (a variant's over the design's own); a size that sets
   // none takes the base one, and no Order at all is 0.
-  const at = (scope: ResponsiveScope): unknown => sources.reduce<unknown>((v, styles) => (styles[scope] && Object.hasOwn(styles[scope]!, 'order') ? styles[scope]!.order : v), undefined);
+  const at = (scope: ResponsiveScope): unknown =>
+    sources.reduce<unknown>((v, styles) => (styles[scope] && Object.hasOwn(styles[scope]!, 'order') ? styles[scope]!.order : v), undefined);
   // An Order for a width of the container around it changes with where it lands: not known either.
   if (sources.some((styles) => CONTAINER_SCOPES.some((scope) => styles[scope] && Object.hasOwn(styles[scope]!, 'order')))) return null;
   const base = at('base') ?? 0;
@@ -350,7 +382,11 @@ export function dropRefusal(state: ProjectState, ops: EditOperation[], before: (
 }
 
 /** dropRefusal, with the project as `ops` leave it when it takes them. */
-function tryDrop(state: ProjectState, ops: EditOperation[], before: () => Diagnostic[]): { refused: string; next?: undefined } | { refused: null; next: ProjectState } {
+function tryDrop(
+  state: ProjectState,
+  ops: EditOperation[],
+  before: () => Diagnostic[]
+): { refused: string; next?: undefined } | { refused: null; next: ProjectState } {
   let next: ProjectState;
   try {
     next = applyOperations(state, ops).state;
@@ -391,20 +427,36 @@ export interface InsertAim {
  * `surfaces` are the empty slots of components that show several, as the drag draws them while it runs: each one's box
  * (at least SLOT_DROP_MIN each way, see measuredLists) and label, less those the project would refuse it in.
  */
-export function insertDestination(state: ProjectState, owner: OwnerRef, role: InsertRole, own: number | null, ops: (at: InsertAt) => EditOperation[], how = BY_CLICK) {
+export function insertDestination(
+  state: ProjectState,
+  owner: OwnerRef,
+  role: InsertRole,
+  own: number | null,
+  ops: (at: InsertAt) => EditOperation[],
+  how = BY_CLICK
+) {
   const specs = dropListSpecs(state, owner, how);
   const lists = (measured: Map<string, Measured | null>) => measuredLists(specs, measured, how);
   const checked = new Map<string, string | null>();
   let problems: Diagnostic[] | null = null;
   const refusal = (at: InsertAt) => {
     const key = JSON.stringify([at.parentId, at.slot ?? null]);
-    if (!checked.has(key)) checked.set(key, dropRefusal(state, ops(at), () => (problems ??= savingProblems(state))));
+    if (!checked.has(key))
+      checked.set(
+        key,
+        dropRefusal(state, ops(at), () => (problems ??= savingProblems(state)))
+      );
     return checked.get(key) ?? null;
   };
   const aim = (lists: DropList[], x: number, y: number, scale: number): InsertAim | null => {
     const t = dropTarget(lists, role, x, y, INSERT_EDGE / scale, own);
     if (!t) return null;
-    const at: InsertAt = { owner, parentId: t.list.parentId, ...(t.list.slot ? { slot: t.list.slot } : {}), ...(t.index !== null ? { index: t.index } : {}) };
+    const at: InsertAt = {
+      owner,
+      parentId: t.list.parentId,
+      ...(t.list.slot ? { slot: t.list.slot } : {}),
+      ...(t.index !== null ? { index: t.index } : {})
+    };
     const refused = t.refused ?? (t.index === null ? null : refusal(at));
     // An empty row measures as a line: its outline is drawn at least 4 screen pixels tall.
     const box = t.list.box;
@@ -520,7 +572,9 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
   const specs = role === 'section' ? all.filter((l) => l.parentId === null) : all;
   const inside = new Set(subtreeIds(tree, nodeId));
   // An Order for a width of the container around it changes with where it lands: not known.
-  const varies = rootStyles(state, own(tree.nodes, nodeId)).some((styles) => CONTAINER_SCOPES.some((scope) => styles[scope] && Object.hasOwn(styles[scope]!, 'order')));
+  const varies = rootStyles(state, own(tree.nodes, nodeId)).some((styles) =>
+    CONTAINER_SCOPES.some((scope) => styles[scope] && Object.hasOwn(styles[scope]!, 'order'))
+  );
   const lists = (measured: Map<string, Measured | null>) => measuredLists(specs, measured, IN_LAYERS);
   // Where the page shows it: once, or the drag refuses everywhere (see MOVE_UNSHOWN).
   const shownAt = (lists: DropList[]): Measured | null => {
@@ -528,7 +582,13 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
     const at = list?.children[info.index];
     return list && !list.refused && at && !at.many ? at : null;
   };
-  const source = (at: Measured): MoveSource => ({ nodeId, parentId: info.parentId, ...(info.slot !== undefined ? { slot: info.slot } : {}), inside, own: varies ? null : (at.cssOrder ?? at.order) });
+  const source = (at: Measured): MoveSource => ({
+    nodeId,
+    parentId: info.parentId,
+    ...(info.slot !== undefined ? { slot: info.slot } : {}),
+    inside,
+    own: varies ? null : (at.cssOrder ?? at.order)
+  });
   const checked = new Map<string, { refused: string | null; where: Where }>();
   let problems: Diagnostic[] | null = null;
   const check = (op: NonNullable<MoveAim['op']>) => {
@@ -537,12 +597,29 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
     if (!out) {
       const tried = tryDrop(state, [op], () => (problems ??= savingProblems(state)));
       // Named in the project as the move leaves it, so the node before the gap is never the one moved.
-      out = tried.refused !== null ? { refused: tried.refused, where: null } : { refused: null, where: whereFor(tried.next, { owner, parentId: op.parentId ?? null, ...(op.slot !== undefined ? { slot: op.slot } : {}), index: op.index }, role) };
+      out =
+        tried.refused !== null
+          ? { refused: tried.refused, where: null }
+          : {
+              refused: null,
+              where: whereFor(
+                tried.next,
+                { owner, parentId: op.parentId ?? null, ...(op.slot !== undefined ? { slot: op.slot } : {}), index: op.index },
+                role
+              )
+            };
       checked.set(key, out);
     }
     return out;
   };
-  const moveOp = (parentId: string | null, slot: string | undefined, index: number): NonNullable<MoveAim['op']> => ({ type: 'node.move', owner, nodeId, parentId, ...(slot !== undefined ? { slot } : {}), index });
+  const moveOp = (parentId: string | null, slot: string | undefined, index: number): NonNullable<MoveAim['op']> => ({
+    type: 'node.move',
+    owner,
+    nodeId,
+    parentId,
+    ...(slot !== undefined ? { slot } : {}),
+    index
+  });
   const aim = (lists: DropList[], x: number, y: number, scale: number): MoveAim | null => {
     const at = shownAt(lists);
     if (!at) return { op: null, refused: MOVE_UNSHOWN, line: null, outline: null, where: null };

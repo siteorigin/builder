@@ -6,7 +6,14 @@
  * page is opened at one window size, one device pixel to each CSS pixel, with nothing cached, so pages measure alike.
  * It never decides whether the page works: a measurement that does not finish only says so.
  */
-import { PERFORMANCE_VIEWPORT, type PageSample, type PerformanceKind, type SampledImage, type SampledLcp, type SampledResource } from '@shared/performance';
+import {
+  PERFORMANCE_VIEWPORT,
+  type PageSample,
+  type PerformanceKind,
+  type SampledImage,
+  type SampledLcp,
+  type SampledResource
+} from '@shared/performance';
 import type { CdpPage } from './review-shot';
 
 /** How long after the page works its files are waited for, at most: a picture from a host that never answers holds up nothing. */
@@ -226,7 +233,16 @@ export function createPageSampler(url: string, mainFrame: () => string): PageSam
           // A redirect keeps the request's ID, and its file is named as the page asked for it (as its picture's
           // currentSrc and its preload are), whatever address the bytes come from in the end.
           if (!requests.has(id))
-            requests.set(id, { url: at, type: String(p.type ?? ''), mime: '', preloaded: !!request?.isLinkPreload, length: null, received: 0, encoded: 0, done: false });
+            requests.set(id, {
+              url: at,
+              type: String(p.type ?? ''),
+              mime: '',
+              preloaded: !!request?.isLinkPreload,
+              length: null,
+              received: 0,
+              encoded: 0,
+              done: false
+            });
           if (p.type === 'Document' && !documentId) documentId = id;
           break;
         }
@@ -270,7 +286,12 @@ export function createPageSampler(url: string, mainFrame: () => string): PageSam
       const room = Math.min(READ_MS, until - Date.now());
       if (room <= 0) return false;
       const steps = (async () => {
-        await page.send('Emulation.setDeviceMetricsOverride', { width: PERFORMANCE_VIEWPORT.width, height: PERFORMANCE_VIEWPORT.height, deviceScaleFactor: PERFORMANCE_VIEWPORT.deviceScaleFactor, mobile: false });
+        await page.send('Emulation.setDeviceMetricsOverride', {
+          width: PERFORMANCE_VIEWPORT.width,
+          height: PERFORMANCE_VIEWPORT.height,
+          deviceScaleFactor: PERFORMANCE_VIEWPORT.deviceScaleFactor,
+          mobile: false
+        });
         await page.send('Network.setCacheDisabled', { cacheDisabled: true });
         await page.send('Page.addScriptToEvaluateOnNewDocument', { source: LCP_OBSERVER });
         return true;
@@ -291,7 +312,9 @@ export function createPageSampler(url: string, mainFrame: () => string): PageSam
       let used: string[] | undefined;
       const room = Math.min(deadline - Date.now(), READ_MS);
       if (!signal?.aborted && room > 0) {
-        const reading = page.send('Runtime.evaluate', { expression: MEASURE_PAGE, returnByValue: true }).catch(() => null) as Promise<{ result?: { value?: { images?: SampledImage[]; lcp?: SampledLcp; used?: string[] } } } | null>;
+        const reading = page.send('Runtime.evaluate', { expression: MEASURE_PAGE, returnByValue: true }).catch(() => null) as Promise<{
+          result?: { value?: { images?: SampledImage[]; lcp?: SampledLcp; used?: string[] } };
+        } | null>;
         // A page that cannot be read in time (it navigated away, or the window went) keeps what its files said.
         const value = (await within(reading, room, signal))?.result?.value;
         if (value && Array.isArray(value.images) && Array.isArray(value.used)) {

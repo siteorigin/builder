@@ -16,7 +16,21 @@ import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { useStore } from '../store';
 import { setStudioView, showStudioVariant } from '../lib/actions';
-import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioStates, studioVariants, type StudioPropSchema, type StudioPropValue } from '@shared/studio';
+import {
+  placementOption,
+  studioContent,
+  studioContentChoice,
+  studioContentValue,
+  studioPlacements,
+  studioPropBase,
+  studioPropFits,
+  studioProps,
+  studioPropSchemas,
+  studioStates,
+  studioVariants,
+  type StudioPropSchema,
+  type StudioPropValue
+} from '@shared/studio';
 import { itemStatePositions } from '@shared/ui-state';
 import { declaredState } from '@engine/schema';
 import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
@@ -31,7 +45,11 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   const editMode = useStore((s) => s.mode);
   // Every placement of the component, whose own content can be shown in place of a sample.
   const placements = useMemo(() => (project ? studioPlacements(project, def) : []), [project, def]);
-  const chosen = view?.placement ? placements.find((p) => p.owner.kind === view.placement!.owner.kind && p.owner.id === view.placement!.owner.id && p.nodeId === view.placement!.nodeId) : undefined;
+  const chosen = view?.placement
+    ? placements.find(
+        (p) => p.owner.kind === view.placement!.owner.kind && p.owner.id === view.placement!.owner.id && p.nodeId === view.placement!.nodeId
+      )
+    : undefined;
   // The placement shown was deleted (or is now another component's): the starting content shows, and the select says so.
   const gone = !!project && !!view?.placement && !chosen;
   useEffect(() => {
@@ -40,7 +58,9 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   if (!view) return null;
   const shown = studioVariants(def, view, styled);
   const states = studioStates(def, view);
-  const sample = chosen ? { hint: `The content of the placement on ${chosen.label}, as it is saved; what it takes from elsewhere shows its starting value` } : STUDIO_SAMPLES.find((o) => o.value === view.sample);
+  const sample = chosen
+    ? { hint: `The content of the placement on ${chosen.label}, as it is saved; what it takes from elsewhere shows its starting value` }
+    : STUDIO_SAMPLES.find((o) => o.value === view.sample);
   // An item state is previewed at a position among the items the content shows (Long copy has more than the design).
   const sampleProps = studioContent(project, def, view);
   const sampleItems = (list: string) => (Array.isArray(sampleProps?.[list]) ? (sampleProps[list] as unknown[]) : undefined);
@@ -60,9 +80,16 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
     const declared = declaredState(def, name)!;
     const options =
       declared.type === 'boolean'
-        ? [{ value: 'true', label: 'On', initial: declared.initial }, { value: 'false', label: 'Off', initial: !declared.initial }]
+        ? [
+            { value: 'true', label: 'On', initial: declared.initial },
+            { value: 'false', label: 'Off', initial: !declared.initial }
+          ]
         : declared.type === 'item'
-          ? itemStatePositions(def, declared, sampleItems(declared.list), Number(value)).map((o) => ({ value: String(o.value), label: o.label, initial: o.value === declared.initial }))
+          ? itemStatePositions(def, declared, sampleItems(declared.list), Number(value)).map((o) => ({
+              value: String(o.value),
+              label: o.label,
+              initial: o.value === declared.initial
+            }))
           : declared.options.map((o) => ({ ...o, initial: o.value === declared.initial }));
     return { name, value, declared, options };
   });
@@ -88,7 +115,14 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
    * Reset leaves focus on the select or, when the reset took the select away (the last sample that differed), on the
    * next preview choice or Done editing.
    */
-  const control = (key: string, name: string, changed: string | null, reset: () => void, select: (id: string) => ReactElement<{ disabled?: boolean }>, hint?: string) => {
+  const control = (
+    key: string,
+    name: string,
+    changed: string | null,
+    reset: () => void,
+    select: (id: string) => ReactElement<{ disabled?: boolean }>,
+    hint?: string
+  ) => {
     const id = `${uid}-${key}`;
     return (
       <div key={key} className={`studio-control${changed ? ' changed' : ''}`}>
@@ -106,7 +140,13 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
                 onClick={(e) => {
                   const band = e.currentTarget.closest('.mode-band');
                   reset();
-                  requestAnimationFrame(() => (document.getElementById(id) ?? band?.querySelector<HTMLElement>('.studio-controls select') ?? band?.querySelector<HTMLElement>('.mode-band-done'))?.focus());
+                  requestAnimationFrame(() =>
+                    (
+                      document.getElementById(id) ??
+                      band?.querySelector<HTMLElement>('.studio-controls select') ??
+                      band?.querySelector<HTMLElement>('.mode-band-done')
+                    )?.focus()
+                  );
                 }}
               >
                 <RotateCcw aria-hidden="true" />
@@ -162,7 +202,13 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
               shown[axis] !== a.default ? `Show ${name} at its default, ${a.options[a.default]?.label || a.default}` : null,
               () => showOption(axis, a.default),
               (id) => (
-                <select id={id} className="select sm" data-studio-axis={axis} value={shown[axis]} onChange={(e) => showOption(axis, e.target.value)}>
+                <select
+                  id={id}
+                  className="select sm"
+                  data-studio-axis={axis}
+                  value={shown[axis]}
+                  onChange={(e) => showOption(axis, e.target.value)}
+                >
                   {Object.entries(a.options).map(([oid, o]) => (
                     <option key={oid} value={oid}>
                       {o.label || oid}
@@ -174,8 +220,21 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
             );
           })}
           {compare && (
-            <Tooltip state={view.board ? 'The board is open on the canvas' : `See every ${compareName} option side by side, at this width and with this content`}>
-              <button type="button" className="btn btn-sm studio-board-open" data-studio-board-open aria-pressed={!!view.board} disabled={editMode !== 'edit'} onClick={() => openStudioBoard(view.board ?? compare[0])}>
+            <Tooltip
+              state={
+                view.board
+                  ? 'The board is open on the canvas'
+                  : `See every ${compareName} option side by side, at this width and with this content`
+              }
+            >
+              <button
+                type="button"
+                className="btn btn-sm studio-board-open"
+                data-studio-board-open
+                aria-pressed={!!view.board}
+                disabled={editMode !== 'edit'}
+                onClick={() => openStudioBoard(view.board ?? compare[0])}
+              >
                 <Columns3 aria-hidden="true" />
                 Compare
               </button>
@@ -197,7 +256,17 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
               () => tryProp(name, undefined),
               // A value tried under another sample that this one already shows is still held: committing lets it go.
               // Keyed by the component, so text typed for one is never applied to the next one opened.
-              (id) => <PropInput key={def.id} id={id} name={name} schema={schema} value={value} held={!changed && !!view.props && Object.hasOwn(view.props, name)} onChange={(v) => tryProp(name, v)} />,
+              (id) => (
+                <PropInput
+                  key={def.id}
+                  id={id}
+                  name={name}
+                  schema={schema}
+                  value={value}
+                  held={!changed && !!view.props && Object.hasOwn(view.props, name)}
+                  onChange={(v) => tryProp(name, v)}
+                />
+              ),
               schema.description
             );
           })}
@@ -215,7 +284,13 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
               value !== declared.initial ? `Show ${label} where visitors start${start ? `, ${start.label || start.value}` : ''}` : null,
               () => showState(name, declared.initial),
               (id) => (
-                <select id={id} className="select sm" data-studio-state={name} value={String(value)} onChange={(e) => showState(name, parse(e.target.value))}>
+                <select
+                  id={id}
+                  className="select sm"
+                  data-studio-state={name}
+                  value={String(value)}
+                  onChange={(e) => showState(name, parse(e.target.value))}
+                >
                   {options.map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label || o.value}
@@ -238,12 +313,38 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
  * Escape putting back what it shows. A value the property would refuse (past its limits, a required one left empty, a
  * date not written YYYY-MM-DD) is not applied and the field goes back to what the preview shows.
  */
-function PropInput({ id, name, schema, value, held, onChange }: { id: string; name: string; schema: StudioPropSchema; value: unknown; held: boolean; onChange: (v: StudioPropValue) => void }) {
+function PropInput({
+  id,
+  name,
+  schema,
+  value,
+  held,
+  onChange
+}: {
+  id: string;
+  name: string;
+  schema: StudioPropSchema;
+  value: unknown;
+  held: boolean;
+  onChange: (v: StudioPropValue) => void;
+}) {
   if (schema.type === 'boolean' || schema.type === 'enum') {
     // A required choice is never offered empty, which the preview would refuse.
-    const options = schema.type === 'boolean' ? [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }] : schema.options.filter((o) => studioPropFits(schema, o.value) || o.value === String(value));
+    const options =
+      schema.type === 'boolean'
+        ? [
+            { value: 'true', label: 'On' },
+            { value: 'false', label: 'Off' }
+          ]
+        : schema.options.filter((o) => studioPropFits(schema, o.value) || o.value === String(value));
     return (
-      <select id={id} className="select sm" data-studio-prop={name} value={String(value)} onChange={(e) => onChange(schema.type === 'boolean' ? e.target.value === 'true' : e.target.value)}>
+      <select
+        id={id}
+        className="select sm"
+        data-studio-prop={name}
+        value={String(value)}
+        onChange={(e) => onChange(schema.type === 'boolean' ? e.target.value === 'true' : e.target.value)}
+      >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label || o.value}
@@ -256,7 +357,21 @@ function PropInput({ id, name, schema, value, held, onChange }: { id: string; na
   return <PropField id={id} name={name} schema={schema} value={value == null ? '' : String(value)} held={held} onChange={onChange} />;
 }
 
-function PropField({ id, name, schema, value, held, onChange }: { id: string; name: string; schema: StudioPropSchema & { type: 'string' | 'number' }; value: string; held: boolean; onChange: (v: StudioPropValue) => void }) {
+function PropField({
+  id,
+  name,
+  schema,
+  value,
+  held,
+  onChange
+}: {
+  id: string;
+  name: string;
+  schema: StudioPropSchema & { type: 'string' | 'number' };
+  value: string;
+  held: boolean;
+  onChange: (v: StudioPropValue) => void;
+}) {
   const [draft, setDraft] = useState(value);
   // Whether the author has typed in the field since it last showed what the preview shows.
   const typed = useRef(false);

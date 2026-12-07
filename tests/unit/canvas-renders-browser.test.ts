@@ -81,13 +81,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'canvas-renders',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -125,11 +130,15 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     page = await context.newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    for (const at of [PREVIEW, PREVIEW_AGAIN]) await page.route(`${at}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }));
+    for (const at of [PREVIEW, PREVIEW_AGAIN])
+      await page.route(`${at}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root" style="height: 900px; display: flex"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root" style="height: 900px; display: flex"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     // A project as the editor has it open; made here, where the theme packs are loaded.
@@ -137,7 +146,10 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     const home = state.pages[state.site.homePageId];
     refs = home.rootIds.slice(0, 3).map((nodeId) => ({ owner: { kind: 'page', id: home.id }, instancePath: [], nodeId }));
     expect(refs.length).toBe(3);
-    await page.evaluate(([s, packs]) => (globalThis as unknown as { mount(s: unknown, p: unknown): void }).mount(s, packs), [state, listThemes()] as unknown[]);
+    await page.evaluate(([s, packs]) => (globalThis as unknown as { mount(s: unknown, p: unknown): void }).mount(s, packs), [
+      state,
+      listThemes()
+    ] as unknown[]);
     await page.locator('iframe[title="Website preview"]').waitFor({ state: 'attached' });
     await open(PREVIEW);
     // The canvas renders a few times more as the page's arrival settles (its outline fading, the strip measured): what
@@ -157,12 +169,16 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await send('ready', { path: state.pages[state.site.homePageId].route, title: 'Home' });
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
   };
-  const send = (type: string, payload: Record<string, unknown>) => frame.evaluate(([t, p]) => (globalThis as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [type, payload] as const);
+  const send = (type: string, payload: Record<string, unknown>) =>
+    frame.evaluate(([t, p]) => (globalThis as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [
+      type,
+      payload
+    ] as const);
   const got = () => frame.evaluate<Command[]>('window.got');
   const renders = () => page.evaluate<number>('so.renders()');
   /** Once the canvas has rendered nothing for two half-seconds running. */
   const settled = async () => {
-    for (let quiet = 0, last = await renders(); quiet < 2; ) {
+    for (let quiet = 0, last = await renders(); quiet < 2;) {
       await page.waitForTimeout(500);
       const now = await renders();
       quiet = now === last ? quiet + 1 : 0;
@@ -170,8 +186,10 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     }
   };
   const listens = () => page.evaluate<{ added: number; removed: number }>('({ ...window.listens })');
-  const hover = (ref: ElementRef | null) => page.evaluate((r) => (globalThis as unknown as { so: { hover(r: unknown): void } }).so.hover(r), ref as unknown);
-  const select = (ref: ElementRef | null) => page.evaluate((r) => (globalThis as unknown as { so: { select(r: unknown): void } }).so.select(r), ref as unknown);
+  const hover = (ref: ElementRef | null) =>
+    page.evaluate((r) => (globalThis as unknown as { so: { hover(r: unknown): void } }).so.hover(r), ref as unknown);
+  const select = (ref: ElementRef | null) =>
+    page.evaluate((r) => (globalThis as unknown as { so: { select(r: unknown): void } }).so.select(r), ref as unknown);
   const tracks = async () => (await got()).filter((m) => m.type === 'track');
   /** The element's description as the canvas tells the page to measure it, in the next `track` after the `seen` ones,
    *  for the page's reports. */
@@ -181,8 +199,14 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     expect(desc).not.toBeNull();
     return desc!;
   };
-  const rects = (report: { hovered?: Box[]; hoveredDesc?: Desc | null; selected?: Box[]; selectedDesc?: Desc | null; ghost?: string; spacing?: Record<string, unknown> }) =>
-    send('rects', { hovered: [], selected: [], revealed: [], headers: [], hoveredDesc: null, selectedDesc: null, ...report });
+  const rects = (report: {
+    hovered?: Box[];
+    hoveredDesc?: Desc | null;
+    selected?: Box[];
+    selectedDesc?: Desc | null;
+    ghost?: string;
+    spacing?: Record<string, unknown>;
+  }) => send('rects', { hovered: [], selected: [], revealed: [], headers: [], hoveredDesc: null, selectedDesc: null, ...report });
   const hoverBox = () => page.locator('.ov-hover').first();
   const topOf = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => (el as unknown as { style: { top: string } }).style.top);
 
@@ -225,7 +249,15 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     // The selection's padding, border and margin come with each report, its layout's box where it is now: it moves as the
     // page scrolls.
     const sides = { top: 8, right: 8, bottom: 8, left: 8 };
-    const spacing = (y: number) => ({ padding: sides, border: { top: 0, right: 0, bottom: 0, left: 0 }, margin: sides, ctx: desc.ctx, node: desc.node, items: desc.items ?? '', layout: { box: { x: 20, y, width: 500, height: 120 }, kind: 'block', rowGap: 0, columnGap: 0, items: [] } });
+    const spacing = (y: number) => ({
+      padding: sides,
+      border: { top: 0, right: 0, bottom: 0, left: 0 },
+      margin: sides,
+      ctx: desc.ctx,
+      node: desc.node,
+      items: desc.items ?? '',
+      layout: { box: { x: 20, y, width: 500, height: 120 }, kind: 'block', rowGap: 0, columnGap: 0, items: [] }
+    });
     await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc, spacing: spacing(200) });
     const box = page.locator('.ov-selected').first();
     await expect.poll(() => topOf(box)).toBe('200px');
@@ -233,11 +265,20 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await page.locator('.ov-space-group').waitFor({ state: 'attached' });
     // The page is asked to draw the selection's plain outline of its own as it scrolls.
     let ghost: string | null = null;
-    await expect.poll(async () => (ghost = ((await got()).filter((m) => m.type === 'outlineGhost').at(-1)?.payload.spec as { key?: string } | null)?.key ?? null)).not.toBeNull();
+    await expect
+      .poll(
+        async () =>
+          (ghost = ((await got()).filter((m) => m.type === 'outlineGhost').at(-1)?.payload.spec as { key?: string } | null)?.key ?? null)
+      )
+      .not.toBeNull();
     // The page says it draws it: the editor's own steps aside (a render of the canvas, once).
     await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost!, spacing: spacing(200) });
     await page.locator('.overlay-layer.paged').waitFor();
-    const before = { renders: await renders(), listens: await listens(), ghosts: (await got()).filter((m) => m.type === 'outlineGhost').length };
+    const before = {
+      renders: await renders(),
+      listens: await listens(),
+      ghosts: (await got()).filter((m) => m.type === 'outlineGhost').length
+    };
     for (let y = 180; y >= 0; y -= 20) {
       await rects({ selected: [{ x: 20, y, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost!, spacing: spacing(y) });
       await expect.poll(() => topOf(box)).toBe(`${y}px`);

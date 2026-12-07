@@ -11,7 +11,16 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join, relative } from 'node:path';
 import { startFtpsHost, FTPS_HOST_AVAILABLE } from '../unit/ftps-test-server.ts';
 import { startSftpHost } from '../unit/sftp-test-server.ts';
-import { createProject, eventually, launch, scratch, step, withTimeout, choosePublishDestination, openPublishDestinations } from './harness.mjs';
+import {
+  createProject,
+  eventually,
+  launch,
+  scratch,
+  step,
+  withTimeout,
+  choosePublishDestination,
+  openPublishDestinations
+} from './harness.mjs';
 
 const { WORK, cleanup } = scratch('publish-web-server');
 const PASSWORD = 'web-server-e2e-password';
@@ -23,7 +32,8 @@ const ftps = FTPS_HOST_AVAILABLE ? await startFtpsHost({ username: 'harbour', pa
 const { app, win, errors } = await launch(WORK);
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
-const apply = (operations) => win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Author edit' }), operations);
+const apply = (operations) =>
+  win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Author edit' }), operations);
 
 /** Every file under `dir`, by its path there, with a digest of its bytes. */
 function digests(dir) {
@@ -32,7 +42,12 @@ function digests(dir) {
   for (const e of readdirSync(dir, { recursive: true, withFileTypes: true })) {
     if (!e.isFile()) continue;
     const path = relative(dir, join(e.parentPath, e.name)).split('\\').join('/');
-    out.set(path, createHash('sha256').update(readFileSync(join(e.parentPath, e.name))).digest('hex'));
+    out.set(
+      path,
+      createHash('sha256')
+        .update(readFileSync(join(e.parentPath, e.name)))
+        .digest('hex')
+    );
   }
   return out;
 }
@@ -87,9 +102,22 @@ try {
   step('accepted, the account’s home is listed with public_html suggested, which is chosen');
   await browser.getByRole('button', { name: 'Trust this server' }).click();
   const folders = browser.getByTestId('web-server-folders');
-  await eventually(async () => assert.deepEqual((await folders.innerText()).split('\n').map((l) => l.trim()).filter(Boolean), ['mail', 'public_html', 'Suggested', 'tmp']), 30000);
+  await eventually(
+    async () =>
+      assert.deepEqual(
+        (await folders.innerText())
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean),
+        ['mail', 'public_html', 'Suggested', 'tmp']
+      ),
+    30000
+  );
   assert.equal(await browser.getByTestId('web-server-trail').innerText(), 'Home');
-  await browser.getByTestId('web-server-folders').getByRole('button', { name: /public_html/ }).click();
+  await browser
+    .getByTestId('web-server-folders')
+    .getByRole('button', { name: /public_html/ })
+    .click();
   await eventually(async () => assert.equal(await browser.getByTestId('web-server-trail').innerText(), 'Home / public_html'), 30000);
   await eventually(async () => assert.match(await browser.innerText(), /No folders here\./));
   await browser.getByRole('button', { name: 'Use public_html' }).click();
@@ -103,29 +131,53 @@ try {
   assert.equal(await panel.getByRole('button', { name: 'Use this server' }).count(), 0);
   await panel.locator('input[type="password"]').fill('not-the-password');
   await panel.getByRole('button', { name: 'Test and connect' }).click();
-  await eventually(async () => assert.match(await panel.getByTestId('web-server-refused').innerText(), /refused this user name or password/), 30000);
-  assert.equal(await panel.locator('input[type="password"]').evaluate((el) => el === document.activeElement), true, 'the password is focused to be corrected');
+  await eventually(
+    async () => assert.match(await panel.getByTestId('web-server-refused').innerText(), /refused this user name or password/),
+    30000
+  );
+  assert.equal(
+    await panel.locator('input[type="password"]').evaluate((el) => el === document.activeElement),
+    true,
+    'the password is focused to be corrected'
+  );
   assert.equal((await hosting('hostingBinding', 'static')).binding, null);
 
-  step('saved with the site’s address once it signs in and puts a file in the folder: the target keeps the host key accepted, and the password stays in the main process');
+  step(
+    'saved with the site’s address once it signs in and puts a file in the folder: the target keeps the host key accepted, and the password stays in the main process'
+  );
   await panel.locator('input[type="password"]').fill(PASSWORD);
   const testMark = sftp.requests.length;
   await panel.getByRole('button', { name: 'Test and connect' }).click();
   const target = dialog.getByTestId('publish-target');
   await eventually(async () => assert.match(await target.innerText(), /Publishes to harbour-lane\.studio on Web server/), 30000);
   const tested = sftp.requests.slice(testMark);
-  assert.equal(tested.filter((r) => r.startsWith(`OPEN w /public_html/${WRITE_TEST}`)).length, 1, 'Test and connect put one file in the folder');
+  assert.equal(
+    tested.filter((r) => r.startsWith(`OPEN w /public_html/${WRITE_TEST}`)).length,
+    1,
+    'Test and connect put one file in the folder'
+  );
   assert.equal(tested.filter((r) => r.startsWith(`REMOVE /public_html/${WRITE_TEST}`)).length, 1, 'and deleted it again');
   assert.match(await panel.getByTestId('web-server-note').innerText(), /already holds a website/);
   const bound = (await hosting('hostingBinding', 'static')).binding;
-  assert.deepEqual([bound.provider, bound.kind, bound.siteId, bound.server.protocol, bound.server.port, bound.server.trustedFingerprint], ['web-server', 'folder', 'public_html', 'sftp', sftp.port, sftp.fingerprint]);
-  assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl, ADDRESS, 'Site details › Public URL follows the address');
+  assert.deepEqual(
+    [bound.provider, bound.kind, bound.siteId, bound.server.protocol, bound.server.port, bound.server.trustedFingerprint],
+    ['web-server', 'folder', 'public_html', 'sftp', sftp.port, sftp.fingerprint]
+  );
+  assert.equal(
+    (await win.evaluate(() => window.builder.project.snapshot())).state.site.baseUrl,
+    ADDRESS,
+    'Site details › Public URL follows the address'
+  );
   assert.equal((await win.locator('body').innerHTML()).includes(PASSWORD), false, 'the password is not on screen');
 
   step('the first publish stops at the website already in public_html, before anything is written there');
   await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
   const outcome = dialog.getByTestId('publish-outcome');
-  await withTimeout(eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'existing-site'), BUILD, 500), BUILD + 10000, 'The first publish');
+  await withTimeout(
+    eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'existing-site'), BUILD, 500),
+    BUILD + 10000,
+    'The first publish'
+  );
   assert.match(await outcome.innerText(), /already holds a website \(index\.html, \.htaccess\)/);
   assert.equal(readFileSync(join(served, 'index.html'), 'utf8'), '<h1>The old site</h1>');
   assert.equal(existsSync(join(served, RECORD)), false);
@@ -133,7 +185,11 @@ try {
 
   step('replaced at the author’s word, the old files backed up first, and live at the address given');
   await outcome.getByRole('button', { name: 'Back up and replace the site' }).click();
-  await withTimeout(eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), BUILD, 500), BUILD + 10000, 'The publish replacing the site');
+  await withTimeout(
+    eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), BUILD, 500),
+    BUILD + 10000,
+    'The publish replacing the site'
+  );
   assert.match(await outcome.innerText(), /Your website is live on Web server\./);
   assert.equal(await outcome.getByTestId('publish-receipt-url').innerText(), `${ADDRESS}/`);
   assert.match(await outcome.getByTestId('publish-backup').innerText(), /The 2 files it replaced were backed up first/);
@@ -150,7 +206,8 @@ try {
   assert.equal(edited.ok, true, `the edit is made: ${JSON.stringify(edited)}`);
   await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
   // Live again only once this publish has put its record in place: the outcome still says the first one until then.
-  const recorded = () => sftp.requests.slice(mark).filter((r) => r.startsWith('RENAME ') && r.endsWith(` -> /public_html/${RECORD}`)).length;
+  const recorded = () =>
+    sftp.requests.slice(mark).filter((r) => r.startsWith('RENAME ') && r.endsWith(` -> /public_html/${RECORD}`)).length;
   await withTimeout(
     eventually(
       async () => {
@@ -173,7 +230,11 @@ try {
   if (first.has('sitemap.xml')) assert.match(readFileSync(join(served, 'sitemap.xml'), 'utf8'), /\/news\//);
   assert.deepEqual([...resent].sort(), changed.sort(), 'exactly the files whose bytes changed were sent');
   assert.ok(resent.length < firstSent.length, `fewer files than the whole website (${resent.length} of ${firstSent.length})`);
-  assert.equal(sftp.requests.slice(mark).some((r) => r.startsWith('OPEN w /public_html/') && r.includes('.htaccess.')), false, 'the unchanged .htaccess was not sent again');
+  assert.equal(
+    sftp.requests.slice(mark).some((r) => r.startsWith('OPEN w /public_html/') && r.includes('.htaccess.')),
+    false,
+    'the unchanged .htaccess was not sent again'
+  );
 
   if (ftps) {
     step('FTPS: browsing asks to accept the self-signed certificate, and the folder chosen is saved with it');
@@ -186,17 +247,30 @@ try {
     await panel.getByRole('button', { name: 'Browse…' }).click();
     await eventually(async () => assert.equal(await browser.getByTestId('web-server-fingerprint').innerText(), ftps.fingerprint), 30000);
     assert.match(await browser.innerText(), /Certificate fingerprint/);
-    assert.equal(ftps.commands.some((c) => c.startsWith('USER') || c.startsWith('PASS')), false, 'nothing was signed in with before the certificate was accepted');
+    assert.equal(
+      ftps.commands.some((c) => c.startsWith('USER') || c.startsWith('PASS')),
+      false,
+      'nothing was signed in with before the certificate was accepted'
+    );
     await browser.getByRole('button', { name: 'Trust this server' }).click();
-    await eventually(async () => assert.match(await browser.getByTestId('web-server-folders').innerText(), /public_html\s*Suggested/), 30000);
-    await browser.getByTestId('web-server-folders').getByRole('button', { name: /public_html/ }).click();
+    await eventually(
+      async () => assert.match(await browser.getByTestId('web-server-folders').innerText(), /public_html\s*Suggested/),
+      30000
+    );
+    await browser
+      .getByTestId('web-server-folders')
+      .getByRole('button', { name: /public_html/ })
+      .click();
     await eventually(async () => assert.equal(await browser.getByTestId('web-server-trail').innerText(), 'Home / public_html'), 30000);
     await browser.getByRole('button', { name: 'Use public_html' }).click();
     await panel.getByLabel('Folder', { exact: true }).and(win.locator(':focus')).waitFor();
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await eventually(async () => {
       const b = (await hosting('hostingBinding', 'static')).binding;
-      assert.deepEqual([b.server.protocol, b.server.port, b.siteId, b.server.trustedFingerprint], ['ftps', ftps.port, 'public_html', ftps.fingerprint]);
+      assert.deepEqual(
+        [b.server.protocol, b.server.port, b.siteId, b.server.trustedFingerprint],
+        ['ftps', ftps.port, 'public_html', ftps.fingerprint]
+      );
     });
 
     step('FTPS: a folder typed that isn’t there is offered to be made, and is made and saved at the author’s word');
@@ -219,7 +293,12 @@ try {
   console.log('\nYour own web server e2e passed');
 } catch (e) {
   // What the dialog said when it failed, to see why.
-  console.log(await win.getByRole('dialog').innerText().catch(() => '(no dialog)'));
+  console.log(
+    await win
+      .getByRole('dialog')
+      .innerText()
+      .catch(() => '(no dialog)')
+  );
   throw e;
 } finally {
   await app.close().catch(() => {});

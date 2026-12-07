@@ -10,7 +10,15 @@ import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import { applyOperations } from '@pipeline/apply';
 import { catalogueRole } from '@engine/insert-role';
-import { ALL_VIEW, foreignRootRefusal, insertThemes, settledView, SITE_VIEW, themeComponentItems, viewShows } from '../../src/renderer/src/lib/insert-themes';
+import {
+  ALL_VIEW,
+  foreignRootRefusal,
+  insertThemes,
+  settledView,
+  SITE_VIEW,
+  themeComponentItems,
+  viewShows
+} from '../../src/renderer/src/lib/insert-themes';
 import { searchItems } from '@shared/insert-search';
 import { insertOps, insertRole, slotRefusal, type InsertAt } from '@shared/insert-at';
 import { incomingOrder } from '../../src/renderer/src/lib/insert-drop';
@@ -26,7 +34,14 @@ function aurora(p: ThemePack): ThemePack {
   const components = p.components.map((c): ComponentDefinition => {
     if (c.componentId !== 'hero.split') return c;
     const site = findTheme('foundation')!.components.find((d) => d.componentId === 'hero.split')!;
-    return { ...c, name: site.name, category: 'content', insertAs: 'element', kind: 'managed', tree: { rootIds: ['r'], nodes: { r: { kind: 'element', id: 'r', tag: 'div', children: [], styles: { base: { order: 2 } } } } } };
+    return {
+      ...c,
+      name: site.name,
+      category: 'content',
+      insertAs: 'element',
+      kind: 'managed',
+      tree: { rootIds: ['r'], nodes: { r: { kind: 'element', id: 'r', tag: 'div', children: [], styles: { base: { order: 2 } } } } }
+    };
   });
   return { ...p, name: 'Aurora', devOnly: false, components };
 }
@@ -82,9 +97,19 @@ describe('another theme’s components in Insert', () => {
     const items = themeComponentItems(s, insertThemes(s), false);
     const [own, other] = [items.find((it) => it.key === 's:hero.split')!, items.find((it) => it.key === `s:${ALT}:hero.split`)!];
     expect(own.name).toBe(other.name);
-    expect(own).toMatchObject({ kind: 'section', group: 'Heroes & intros', spec: { componentId: 'hero.split' }, theme: { id: 'foundation', own: true } });
+    expect(own).toMatchObject({
+      kind: 'section',
+      group: 'Heroes & intros',
+      spec: { componentId: 'hero.split' },
+      theme: { id: 'foundation', own: true }
+    });
     expect(own.spec).not.toHaveProperty('packId');
-    expect(other).toMatchObject({ kind: 'block', group: 'Blocks from Aurora', spec: { componentId: 'hero.split', packId: ALT }, theme: { id: ALT, name: 'Aurora', own: false } });
+    expect(other).toMatchObject({
+      kind: 'block',
+      group: 'Blocks from Aurora',
+      spec: { componentId: 'hero.split', packId: ALT },
+      theme: { id: ALT, name: 'Aurora', own: false }
+    });
     expect(own.preview).toEqual({ pack: 'foundation', file: findTheme('foundation')!.previews!['hero.split'].default });
     expect(other.preview).toEqual({ pack: ALT, file: findTheme(ALT)!.previews!['hero.split'].default });
     // No shell from either theme, and every key once.
@@ -111,7 +136,11 @@ describe('another theme’s components in Insert', () => {
     const option = Object.keys(a.options).find((o) => o !== a.default)!;
     const tile = items.find((it) => it.key === `s:${ALT}:hero.centered~${axis}=${option}`)!;
     expect(tile.spec).toEqual({ componentId: 'hero.centered', packId: ALT, variants: { [axis]: option } });
-    expect(tile.preview).toEqual(alt.previews?.['hero.centered']?.variants?.[axis]?.[option] ? { pack: ALT, file: alt.previews['hero.centered'].variants![axis][option] } : undefined);
+    expect(tile.preview).toEqual(
+      alt.previews?.['hero.centered']?.variants?.[axis]?.[option]
+        ? { pack: ALT, file: alt.previews['hero.centered'].variants![axis][option] }
+        : undefined
+    );
     const r = applyOperations(s, insertOps({ owner: page(s), parentId: null }, tile.spec, insertRole(s, tile.spec)));
     const placed = r.state.pages[s.site.homePageId].nodes[r.results.at(-1)!.nodeId as string] as InstanceNode;
     expect(placed).toMatchObject({ definitionId: `${ALT}.hero.centered`, variants: { [axis]: option } });
@@ -155,12 +184,17 @@ describe('placing another theme’s component from Insert', () => {
     expect(r.state.components[`${ALT}.hero.split`]).toMatchObject({ provenance: { pack: ALT } });
     // Inside a section it goes in as it is, with no Section of its own.
     const inside = insertOps({ owner: page(s), parentId: home.rootIds.at(-1)!, slot: 'content' }, spec, 'element');
-    expect(inside).toEqual([expect.objectContaining({ type: 'node.insert', componentId: 'hero.split', packId: ALT, parentId: home.rootIds.at(-1) })]);
+    expect(inside).toEqual([
+      expect.objectContaining({ type: 'node.insert', componentId: 'hero.split', packId: ALT, parentId: home.rootIds.at(-1) })
+    ]);
   });
 
   it('is refused on its tile at the top level of a layout, the header or the footer, where nothing wraps it', () => {
     const spec = { componentId: 'hero.split', packId: ALT };
-    const root = (kind: 'page' | 'template' | 'shell' | 'component'): InsertAt => ({ owner: { kind, id: 'x' } as OwnerRef, parentId: null });
+    const root = (kind: 'page' | 'template' | 'shell' | 'component'): InsertAt => ({
+      owner: { kind, id: 'x' } as OwnerRef,
+      parentId: null
+    });
     expect(foreignRootRefusal(spec, { role: 'element', at: root('template') })).toMatch(/inside a section or a slot/);
     expect(foreignRootRefusal(spec, { role: 'element', at: root('shell') })).toMatch(/inside a section or a slot/);
     // A page wraps it in a Section; inside a section, or as a section, it goes in.
@@ -175,7 +209,17 @@ describe('placing another theme’s component from Insert', () => {
     const s = blank();
     // A component with a slot that takes heroes: the site's split hero goes in, Aurora's content block does not.
     const r = applyOperations(s, [
-      { type: 'component.upsert', name: 'Section holder', insertAs: 'section', properties: {}, slots: { body: { label: 'Body', categories: ['hero'] } }, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['s'] }, { kind: 'slot', id: 's', slot: 'body' }] }
+      {
+        type: 'component.upsert',
+        name: 'Section holder',
+        insertAs: 'section',
+        properties: {},
+        slots: { body: { label: 'Body', categories: ['hero'] } },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'section', children: ['s'] },
+          { kind: 'slot', id: 's', slot: 'body' }
+        ]
+      }
     ]);
     const holderId = r.results[0].definitionId as string;
     const placed = applyOperations(r.state, [{ type: 'node.insert', owner: page(s), parentId: null, definitionId: holderId }]);
@@ -188,9 +232,21 @@ describe('placing another theme’s component from Insert', () => {
   it('says a slot takes another theme’s block by that theme’s design, where it refuses the site theme’s', () => {
     const s = blank();
     const r = applyOperations(s, [
-      { type: 'component.upsert', name: 'Content holder', insertAs: 'section', properties: {}, slots: { body: { label: 'Body', categories: ['content'] } }, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['s'] }, { kind: 'slot', id: 's', slot: 'body' }] }
+      {
+        type: 'component.upsert',
+        name: 'Content holder',
+        insertAs: 'section',
+        properties: {},
+        slots: { body: { label: 'Body', categories: ['content'] } },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'section', children: ['s'] },
+          { kind: 'slot', id: 's', slot: 'body' }
+        ]
+      }
     ]);
-    const placed = applyOperations(r.state, [{ type: 'node.insert', owner: page(s), parentId: null, definitionId: r.results[0].definitionId as string }]);
+    const placed = applyOperations(r.state, [
+      { type: 'node.insert', owner: page(s), parentId: null, definitionId: r.results[0].definitionId as string }
+    ]);
     const at: InsertAt = { owner: page(s), parentId: placed.results[0].nodeId as string, slot: 'body' };
     expect(slotRefusal(placed.state, at, { componentId: 'hero.split', packId: ALT })).toBeNull();
     expect(slotRefusal(placed.state, at, { componentId: 'hero.split' })).toMatch(/slot of “Content holder” takes/);

@@ -1,10 +1,56 @@
-import type { AudioValue, ChoiceOption, Collection, ComponentDefinition, ImageValue, LinkCount, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
+import type {
+  AudioValue,
+  ChoiceOption,
+  Collection,
+  ComponentDefinition,
+  ImageValue,
+  LinkCount,
+  LinkRel,
+  LinkValue,
+  ListItem,
+  ProjectState,
+  PropSchema,
+  RichBlock,
+  RichListType,
+  RichSpan,
+  RichText,
+  ScalarPropSchema,
+  VideoValue
+} from '@shared/types';
 import { isLinkedFileKind } from '@shared/document-files';
 import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
 import { eventText, linkEventProblem, readCount, withCount } from '@shared/link-count';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
-import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns, type RichRoutes } from '@shared/richtext';
+import {
+  asPlainLine,
+  articleLines,
+  articleOnly,
+  cleanBlocks,
+  cleanSpans,
+  MAX_TABLE_CELLS,
+  MAX_TABLE_COLUMNS,
+  isTableBlock,
+  startsAfresh,
+  tableFits,
+  type ArticleLinesState,
+  COLLECTION_LINK_PREFIX,
+  DOCUMENT_LINK_PREFIX,
+  ENTRY_LINK_PREFIX,
+  STOREFRONT_LINK_PREFIX,
+  linkQuery,
+  entryTarget,
+  MAX_LINK_QUERY,
+  isImageBlock,
+  isListBlock,
+  isRichBlock,
+  isTelephone,
+  linkFromTarget,
+  mergeLists,
+  parseRichText,
+  spanRuns,
+  type RichRoutes
+} from '@shared/richtext';
 import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
 import { archivePages, collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
@@ -48,7 +94,9 @@ function archiveAt(state: ProjectState, path: string): LinkValue | undefined {
   const wanted = `/${readablePath(path).replace(/^\/+|\/+$/g, '')}/`.toLowerCase();
   const found = archivePages(state).find((p) => p.page === 1 && p.route.toLowerCase() === wanted);
   if (!found) return undefined;
-  return found.term ? { type: 'collection', target: found.collectionId, term: { taxonomy: found.term.taxonomy, id: found.term.id } } : { type: 'collection', target: found.collectionId };
+  return found.term
+    ? { type: 'collection', target: found.collectionId, term: { taxonomy: found.term.taxonomy, id: found.term.id } }
+    : { type: 'collection', target: found.collectionId };
 }
 
 /** A page link's section, written after its route or ID: empty or not an ID, there is no section to go to. */
@@ -65,8 +113,12 @@ function anchorOf(anchor: string, label: string): string {
 function collectionTerm(c: Collection, raw: unknown, label: string): { taxonomy: string; id: string } | undefined {
   if (raw === undefined || raw === null) return undefined;
   const { taxonomy, id } = (raw && typeof raw === 'object' ? raw : {}) as { taxonomy?: unknown; id?: unknown };
-  if (typeof taxonomy !== 'string' || typeof id !== 'string') fail(`${label}: a link to a term's archive names its grouping and term as { taxonomy, id }.`);
-  const t = isArchiveGrouping(taxonomy) && c.settings.taxonomies && Object.hasOwn(c.settings.taxonomies, taxonomy) ? c.settings.taxonomies[taxonomy] : undefined;
+  if (typeof taxonomy !== 'string' || typeof id !== 'string')
+    fail(`${label}: a link to a term's archive names its grouping and term as { taxonomy, id }.`);
+  const t =
+    isArchiveGrouping(taxonomy) && c.settings.taxonomies && Object.hasOwn(c.settings.taxonomies, taxonomy)
+      ? c.settings.taxonomies[taxonomy]
+      : undefined;
   return t?.terms && Object.hasOwn(t.terms, id as string) && isTermId(id) ? { taxonomy: taxonomy as string, id: id as string } : undefined;
 }
 
@@ -101,23 +153,32 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     if (v.startsWith('#')) return normalizeLink({ type: 'anchor', target: v.slice(1) }, state, label);
     // A collection's index, or one of its terms' archive written after it: `collection:posts/categories/soil` (#3140).
     if (v.startsWith(COLLECTION_LINK_PREFIX)) {
-      const [target, taxonomy, term, ...rest] = v.slice(COLLECTION_LINK_PREFIX.length).split('/').map((x) => x.trim());
+      const [target, taxonomy, term, ...rest] = v
+        .slice(COLLECTION_LINK_PREFIX.length)
+        .split('/')
+        .map((x) => x.trim());
       if (taxonomy === undefined) return normalizeLink({ type: 'collection', target }, state, label, scope);
-      if (!target || !taxonomy || !term || rest.length) fail(`${label}: "${v.slice(0, 60)}" is not collection:<ID> or collection:<ID>/<grouping>/<term>.`);
+      if (!target || !taxonomy || !term || rest.length)
+        fail(`${label}: "${v.slice(0, 60)}" is not collection:<ID> or collection:<ID>/<grouping>/<term>.`);
       return normalizeLink({ type: 'collection', target, term: { taxonomy, id: term } }, state, label, scope);
     }
-    if (v.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
+    if (v.startsWith(DOCUMENT_LINK_PREFIX))
+      return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
     // An entry's page by the entry's ID, with an optional ?query.
-    if (v.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
+    if (v.startsWith(ENTRY_LINK_PREFIX))
+      return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
     // A page of the store's storefront (#3219): storefront:shop, storefront:products/<handle>.
-    if (v.startsWith(STOREFRONT_LINK_PREFIX)) return normalizeLink({ type: 'storefront', target: v.slice(STOREFRONT_LINK_PREFIX.length) }, state, label);
+    if (v.startsWith(STOREFRONT_LINK_PREFIX))
+      return normalizeLink({ type: 'storefront', target: v.slice(STOREFRONT_LINK_PREFIX.length) }, state, label);
     // The site's RSS feed, at its address on this site (#3139).
     if (v.toLowerCase() === RSS_HREF) return { type: 'feed', target: RSS_HREF };
     // A page by its ID or route, with an optional #anchor for a section on it, as rich text links take one.
     const hash = v.indexOf('#');
     const path = hash < 0 ? v : v.slice(0, hash);
     const route = readablePath(path);
-    const page = Object.hasOwn(state.pages, path) ? path : Object.values(state.pages).find((p) => p.route === route || p.route === `/${route.replace(/^\/|\/$/g, '')}/`)?.id;
+    const page = Object.hasOwn(state.pages, path)
+      ? path
+      : Object.values(state.pages).find((p) => p.route === route || p.route === `/${route.replace(/^\/|\/$/g, '')}/`)?.id;
     if (page && hash < 0) return { type: 'page', target: page };
     if (page) return normalizeLink({ type: 'page', target: page, anchor: anchorOf(v.slice(hash + 1), label) }, state, label);
     // Or a collection's index, by its address (the list of posts at /blog/), or one of its terms' archive.
@@ -126,23 +187,36 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     // Or of the storefront, while the site is connected to a store.
     const store = hash < 0 && isShopifyConnection(state.site.shopify) && v.startsWith('/') ? storefrontTarget(route) : null;
     if (store) return { type: 'storefront', target: store };
-    fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, /rss.xml (the site's RSS feed), storefront:<page> (a connected Shopify store's), https URL, mailto:, tel: or #anchor.`);
+    fail(
+      `${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, /rss.xml (the site's RSS feed), storefront:<page> (a connected Shopify store's), https URL, mailto:, tel: or #anchor.`
+    );
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
   const old = scope.was && typeof scope.was === 'object' ? (scope.was as LinkValue).count : undefined;
   // The same as stored, or a plain { event? } whose name only had its spacing made tidy, as the link field sends it.
-  const plain = (c: unknown) => !!c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).every((k) => k === 'event') && ['string', 'undefined'].includes(typeof (c as LinkCount).event);
-  const kept = l.count !== undefined && old !== undefined && (JSON.stringify(l.count) === JSON.stringify(old) || (plain(l.count) && plain(old) && eventText((l.count as LinkCount).event) === eventText((old as LinkCount).event)));
+  const plain = (c: unknown) =>
+    !!c &&
+    typeof c === 'object' &&
+    !Array.isArray(c) &&
+    Object.keys(c).every((k) => k === 'event') &&
+    ['string', 'undefined'].includes(typeof (c as LinkCount).event);
+  const kept =
+    l.count !== undefined &&
+    old !== undefined &&
+    (JSON.stringify(l.count) === JSON.stringify(old) ||
+      (plain(l.count) && plain(old) && eventText((l.count as LinkCount).event) === eventText((old as LinkCount).event)));
   const count = kept ? readCount(l.count) : linkCountOf(l.count, label);
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
   // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
   // read as the string shorthand is, so the section lands in `anchor` and the link stays on this site.
   const internal =
-    type === 'page' ? target.includes('#') || (target.startsWith('/') && !Object.hasOwn(state.pages, target))
-    : type === 'url' ? (target.startsWith('/') && !target.startsWith('//')) || target.startsWith('#')
-    : false;
+    type === 'page'
+      ? target.includes('#') || (target.startsWith('/') && !Object.hasOwn(state.pages, target))
+      : type === 'url'
+        ? (target.startsWith('/') && !target.startsWith('//')) || target.startsWith('#')
+        : false;
   if (internal) {
     const r = normalizeLink(target, state, label, scope);
     // A page link points at a page: an address that turns out to be anything else is not one.
@@ -170,14 +244,16 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       if (!/^[A-Za-z][\w-]*$/.test(target.replace(/^#/, ''))) fail(`${label}: "${target}" is not a valid anchor.`);
       break;
     case 'document':
-      if (!isLinkedFileKind(own(state.assets.assets, target)?.kind)) fail(`${label}: document "${target.slice(0, 60)}" is not in the library.`);
+      if (!isLinkedFileKind(own(state.assets.assets, target)?.kind))
+        fail(`${label}: document "${target.slice(0, 60)}" is not in the library.`);
       // A download goes nowhere else: it has no section and opens no tab of its own.
       return withCount({ type, target }, count);
     case 'collection': {
       const c = own(state.collections ?? {}, target);
       if (!c) fail(`${label}: collection "${target.slice(0, 60)}" does not exist.`);
       // Only an index the website has is somewhere to go: not a collection of records alone, nor one with its index off.
-      if (!Object.hasOwn(scope.indexRoutes ? scope.indexRoutes() : collectionIndexRoutes(state), target)) fail(`${label}: the ${c!.settings.name} collection has no index on the website to link to.`);
+      if (!Object.hasOwn(scope.indexRoutes ? scope.indexRoutes() : collectionIndexRoutes(state), target))
+        fail(`${label}: the ${c!.settings.name} collection has no index on the website to link to.`);
       // Or to one of its terms' archive instead, in text or a link field (#2278, #3140), which shows the term's words
       // alone while it has no published entry: the term must be one of the collection's.
       const term = collectionTerm(c!, l.term, label);
@@ -192,14 +268,17 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       return { type, target: RSS_HREF, ...(l.newTab ? { newTab: true } : {}) };
     case 'storefront':
       // A page of the connected store's storefront: what it names is the store's to have, and only its form is checked.
-      if (!isShopifyConnection(state.site.shopify)) fail(`${label}: the site is not connected to a Shopify store, so it has no storefront to link to.`);
-      if (!storefrontPath(target)) fail(`${label}: a storefront link goes to shop, search, cart, products/<handle> or collections/<handle>.`);
+      if (!isShopifyConnection(state.site.shopify))
+        fail(`${label}: the site is not connected to a Shopify store, so it has no storefront to link to.`);
+      if (!storefrontPath(target))
+        fail(`${label}: a storefront link goes to shop, search, cart, products/<handle> or collections/<handle>.`);
       return { type, target, ...(l.newTab ? { newTab: true } : {}) };
     case 'entry': {
       if (!findEntry(state, target)) fail(`${label}: entry "${target.slice(0, 60)}" does not exist.`);
       // An entry has no sections to jump to yet.
       const raw: unknown = l.query ?? '';
-      if (typeof raw !== 'string' || (raw && !raw.startsWith('?')) || raw.includes('#')) fail(`${label}: an entry link's query starts with "?" and holds no "#".`);
+      if (typeof raw !== 'string' || (raw && !raw.startsWith('?')) || raw.includes('#'))
+        fail(`${label}: an entry link's query starts with "?" and holds no "#".`);
       const query = linkQuery(raw as string);
       if (query.length > MAX_LINK_QUERY) fail(`${label}: an entry link's query is at most ${MAX_LINK_QUERY} characters.`);
       return { type, target, ...(query ? { query } : {}), ...(l.newTab ? { newTab: true } : {}) };
@@ -244,7 +323,8 @@ export function normalizeImage(v: unknown, state: ProjectState, label: string, s
   }
   const i = v as Partial<ImageValue>;
   // An ID is text: anything else would look up a library image without being one (an array reads as its text).
-  if (i.assetId !== undefined && i.assetId !== null && typeof i.assetId !== 'string') fail(`${label}: an image's assetId must be an asset ID or null.`);
+  if (i.assetId !== undefined && i.assetId !== null && typeof i.assetId !== 'string')
+    fail(`${label}: an image's assetId must be an asset ID or null.`);
   if (i.assetId) notImage(i.assetId);
   const alt = String(i.alt ?? '');
   // No image is null, however it was sent.
@@ -274,18 +354,24 @@ export function normalizeVideo(v: unknown, state: ProjectState, label: string): 
     if (own(state.assets.assets, id)) return normalizeVideo({ assetId: id }, state, label);
     // Text shaped like a library ID (no dot, slash or colon, as every address has) is none the library has: a video's
     // ID on its host alone is no address either.
-    if (ASSET_ID.test(id)) fail(`${label}: "${id.slice(0, 60)}" is not a video in the library or a whole address. Use the assetId search_assets gives, or the video's whole address.`);
+    if (ASSET_ID.test(id))
+      fail(
+        `${label}: "${id.slice(0, 60)}" is not a video in the library or a whole address. Use the assetId search_assets gives, or the video's whole address.`
+      );
     return address(v);
   }
-  if (typeof v !== 'object' || Array.isArray(v)) fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }.`);
+  if (typeof v !== 'object' || Array.isArray(v))
+    fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }.`);
   const o = v as Record<string, unknown>;
   if (Object.keys(o).some((k) => k !== 'assetId' && k !== 'url')) fail(`${label}: a video takes only assetId or url.`);
-  if (!('assetId' in o) && !('url' in o)) fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }; { "url": "" } is no video.`);
+  if (!('assetId' in o) && !('url' in o))
+    fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }; { "url": "" } is no video.`);
   // A key sent empty (null, or "") says nothing, as a schema that sends every key does.
   const id = o.assetId === null || o.assetId === undefined || o.assetId === '' ? undefined : o.assetId;
   const url = o.url === null || o.url === undefined ? undefined : o.url;
   if (url !== undefined && typeof url !== 'string') fail(`${label}: a video's url must be text.`);
-  if (id !== undefined && typeof url === 'string' && url.trim()) fail(`${label}: a video is either a library video (assetId) or an address (url), not both.`);
+  if (id !== undefined && typeof url === 'string' && url.trim())
+    fail(`${label}: a video is either a library video (assetId) or an address (url), not both.`);
   if (id === undefined) return address((url as string | undefined) ?? '');
   if (typeof id !== 'string') fail(`${label}: a video's assetId must be the ID of a library video.`);
   const a = own(state.assets.assets, id as string);
@@ -310,14 +396,16 @@ export function normalizeAudio(v: unknown, state: ProjectState, label: string): 
   };
   if (v === null || v === undefined) return { url: '' };
   if (typeof v === 'string') return address(v);
-  if (typeof v !== 'object' || Array.isArray(v)) fail(`${label}: expected a recording, as { "assetId": "<id of a library recording>" } or { "url": "<https:// address>" }.`);
+  if (typeof v !== 'object' || Array.isArray(v))
+    fail(`${label}: expected a recording, as { "assetId": "<id of a library recording>" } or { "url": "<https:// address>" }.`);
   const o = v as Record<string, unknown>;
   if (Object.keys(o).some((k) => k !== 'assetId' && k !== 'url')) fail(`${label}: a recording takes only assetId or url.`);
   // A key sent empty (null, or "") says nothing, as a schema that sends every key does.
   const id = o.assetId === null || o.assetId === undefined || o.assetId === '' ? undefined : o.assetId;
   const url = o.url === null || o.url === undefined ? undefined : o.url;
   if (url !== undefined && typeof url !== 'string') fail(`${label}: a recording's url must be text.`);
-  if (id !== undefined && typeof url === 'string' && url.trim()) fail(`${label}: a recording is either a library recording (assetId) or an address (url), not both.`);
+  if (id !== undefined && typeof url === 'string' && url.trim())
+    fail(`${label}: a recording is either a library recording (assetId) or an address (url), not both.`);
   if (id === undefined) return address((url as string | undefined) ?? '');
   if (typeof id !== 'string') fail(`${label}: a recording's assetId must be the ID of a library recording.`);
   const a = own(state.assets.assets, id as string);
@@ -343,10 +431,25 @@ export const MAX_CAPTION = 300;
  */
 /** How long a text is, as its limit counts it: every character, the line breaks inside a block included; the gaps between blocks do not. */
 export function richTextChars(blocks: RichText): number {
-  return blocks.reduce((n, b) => n + (isImageBlock(b) ? String(b.alt ?? '').length + String(b.caption ?? '').length : spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0)), 0);
+  return blocks.reduce(
+    (n, b) =>
+      n +
+      (isImageBlock(b)
+        ? String(b.alt ?? '').length + String(b.caption ?? '').length
+        : spanRuns(b)
+            .flat()
+            .reduce((m, sp) => m + sp.text.length, 0)),
+    0
+  );
 }
 
-export function normalizeRichText(v: unknown, state: ProjectState, label: string, plainAs?: RichListType, textScope: LinkScope = {}): RichText {
+export function normalizeRichText(
+  v: unknown,
+  state: ProjectState,
+  label: string,
+  plainAs?: RichListType,
+  textScope: LinkScope = {}
+): RichText {
   // Any text can link to an entry's page or a term's archive (#2278); only an article has an article's forms.
   const isArticle = !!textScope.article;
   let indexes: Record<string, string> | undefined;
@@ -362,7 +465,8 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
     if (t.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink(t, state, label);
     // An entry by its ID, refused where entry links are not kept, so it never stays behind as plain text.
-    if (t.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);
+    if (t.startsWith(ENTRY_LINK_PREFIX))
+      return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);
     // Or by its address (a path of this site, never a //host one), while no page has it.
     if (/^\/(?!\/)/.test(t)) {
       const route = `/${readablePath(t).replace(/^\/+|\/+$/g, '')}/`;
@@ -371,9 +475,19 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     }
     // The indexes' addresses are worked out only for a link to an address of this site, once per text.
     const local = /^\/(?!\/)/.test(t);
-    const found = linkFromTarget(target, state.pages, newTab, rel, local ? (indexes ??= collectionIndexRoutes(state)) : {}, local ? (routes ??= linkRoutes(state)) : {});
+    const found = linkFromTarget(
+      target,
+      state.pages,
+      newTab,
+      rel,
+      local ? (indexes ??= collectionIndexRoutes(state)) : {},
+      local ? (routes ??= linkRoutes(state)) : {}
+    );
     // A collection or entry named by its ID is checked as any other link to one: it must be in the project.
-    const out = found?.type === 'collection' || found?.type === 'entry' || found?.type === 'storefront' ? normalizeLink(found, state, label, scope) : found;
+    const out =
+      found?.type === 'collection' || found?.type === 'entry' || found?.type === 'storefront'
+        ? normalizeLink(found, state, label, scope)
+        : found;
     if (!out && target.startsWith('/')) fail(`${label}: no page or entry has the route "${target.slice(0, 60)}".`);
     // A number that dials nothing (one saved before numbers needed three digits) is refused, never kept as its markup.
     if (!out && /^tel:/i.test(t)) fail(`${label}: "${t.slice(4, 44)}" is not a valid telephone number.`);
@@ -382,7 +496,8 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   const fromText = (s: string) => parseRichText(s, { markdown: true, link, plainAs, articles: isArticle });
   const span = (raw: unknown): RichSpan => {
     if (typeof raw === 'string') return { text: raw };
-    if (!raw || typeof raw !== 'object' || typeof (raw as RichSpan).text !== 'string') fail(`${label}: a span needs { text, strong?, em?, link? }.`);
+    if (!raw || typeof raw !== 'object' || typeof (raw as RichSpan).text !== 'string')
+      fail(`${label}: a span needs { text, strong?, em?, link? }.`);
     const s = raw as RichSpan;
     const out: RichSpan = { text: s.text };
     if (s.strong) out.strong = true;
@@ -399,7 +514,8 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   // Section headings and pictures between paragraphs belong to an article: an entry's text has them, and nothing else
   // shows them yet (a component's text sits under headings of its own).
   const article = (type: string) => {
-    if (!isArticle) fail(`${label}: ${type === 'h2' ? 'section headings (h2)' : 'pictures'} can only be placed in a collection entry's text.`);
+    if (!isArticle)
+      fail(`${label}: ${type === 'h2' ? 'section headings (h2)' : 'pictures'} can only be placed in a collection entry's text.`);
   };
   const figure = (raw: Record<string, unknown>): RichBlock => {
     article('image');
@@ -411,7 +527,13 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     const img = normalizeImage({ assetId, alt: alt ?? '' }, state, label);
     const text = String(caption ?? '').trim();
     if (text.length > MAX_CAPTION) fail(`${label}: a picture's caption: ${tooLongMessage(text.length, MAX_CAPTION)}`);
-    return { type: 'image', assetId: img.assetId!, alt: img.alt, ...(text ? { caption: text } : {}), ...(decorative ? { decorative: true as const } : {}) };
+    return {
+      type: 'image',
+      assetId: img.assetId!,
+      alt: img.alt,
+      ...(text ? { caption: text } : {}),
+      ...(decorative ? { decorative: true as const } : {})
+    };
   };
   const run = (it: unknown) => (Array.isArray(it) ? it : [it]).map(span);
   const block = (raw: RichBlock): RichBlock => {
@@ -425,7 +547,8 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     if (raw.type === 'pre') {
       // A block of code is its text alone: no marks and no links.
       const spans = raw.spans.map(span);
-      if (spans.some((s) => s.strong || s.em || s.code || s.link)) fail(`${label}: a block of code holds plain text only: no bold, italic or links.`);
+      if (spans.some((s) => s.strong || s.em || s.code || s.link))
+        fail(`${label}: a block of code holds plain text only: no bold, italic or links.`);
       // isRichBlock has already turned away a language no fence could name.
       return { type: 'pre', spans: [{ text: spans.map((s) => s.text).join('') }], ...(raw.lang ? { lang: raw.lang } : {}) };
     }
@@ -441,7 +564,8 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     let at: ArticleLinesState | null = null;
     for (const x of v) {
       const text = typeof x === 'string' || typeof x === 'number' ? String(x) : null;
-      if (isArticle && text !== null && at && typeof parts[parts.length - 1] === 'string') parts[parts.length - 1] += `${startsAfresh(at, text) ? '\n\n' : '\n'}${text}`;
+      if (isArticle && text !== null && at && typeof parts[parts.length - 1] === 'string')
+        parts[parts.length - 1] += `${startsAfresh(at, text) ? '\n\n' : '\n'}${text}`;
       else parts.push(text ?? x);
       // Only the lines just added are read: a long text is read once.
       at = isArticle && text !== null ? articleLines(text, at ?? undefined) : null;
@@ -451,11 +575,11 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
       if (isRichBlock(x)) return [block(x)];
       return fail(`${label}: expected text or blocks such as { type: "p", spans: [{ text }] } or { type: "ul", items: [[{ text }]] }.`);
     });
-  }
-  else fail(`${label}: expected text, paragraphs or rich text blocks.`);
+  } else fail(`${label}: expected text, paragraphs or rich text blocks.`);
   const out = mergeLists(cleanBlocks(blocks!));
   // A table's size is counted with every row as wide as the widest, as it is kept.
-  if (out.some((b) => isTableBlock(b) && !tableFits(b.rows))) fail(`${label}: a table has at most ${MAX_TABLE_COLUMNS} columns and ${MAX_TABLE_CELLS} cells.`);
+  if (out.some((b) => isTableBlock(b) && !tableFits(b.rows)))
+    fail(`${label}: a table has at most ${MAX_TABLE_COLUMNS} columns and ${MAX_TABLE_CELLS} cells.`);
   // Code, tables, rules and lists inside lists belong to an article, as its headings and pictures do.
   if (!isArticle)
     for (const b of out) {
@@ -482,7 +606,8 @@ export function tableCell(state: ProjectState): CellReader {
     if (raw === undefined || raw === null || raw === '') return [];
     let blocks: RichText;
     // A cell's link may download a library document ([Menu](document:<asset ID>)), as any text's may.
-    if (typeof raw === 'string' || typeof raw === 'number') blocks = normalizeRichText(asPlainLine(String(raw).replace(/\s*\n\s*/g, ' ')), state, what);
+    if (typeof raw === 'string' || typeof raw === 'number')
+      blocks = normalizeRichText(asPlainLine(String(raw).replace(/\s*\n\s*/g, ' ')), state, what);
     else if (Array.isArray(raw)) blocks = normalizeRichText([{ type: 'p', spans: raw }], state, what);
     else return fail(`${what}: expected text, or spans such as [{ text: "Book", link: "/visit/" }].`);
     const spans = cleanSpans(blocks.flatMap((b) => spanRuns(b).flat()).map((sp) => ({ ...sp, text: sp.text.replace(/\n/g, ' ') })));
@@ -502,7 +627,8 @@ function isChoice(o: unknown): o is ChoiceOption {
 }
 
 /** The first `length` UTF-16 units of `text`, never half of a character that takes two. */
-const cut = (text: string, length: number) => (/[\uD800-\uDBFF]/.test(text.charAt(length - 1)) ? text.slice(0, length - 1) : text.slice(0, length));
+const cut = (text: string, length: number) =>
+  /[\uD800-\uDBFF]/.test(text.charAt(length - 1)) ? text.slice(0, length - 1) : text.slice(0, length);
 
 /** Two labels or values a visitor (or whoever reads the answers) would take for the same one. */
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -526,8 +652,18 @@ export function normalizeChoices(v: unknown, label: string, stored?: unknown): C
     const text = typeof o.label === 'string' || typeof o.label === 'number' ? String(o.label).replace(/\s+/g, ' ').trim() : '';
     if (!text) fail(`${label}: choice ${i + 1} needs a label.`);
     if (text.length > MAX_CHOICE_TEXT) fail(`${label}: “${text.slice(0, 40)}…” is longer than ${MAX_CHOICE_TEXT} characters.`);
-    const value = o.value === undefined || o.value === null ? undefined : typeof o.value === 'string' || typeof o.value === 'number' ? String(o.value).replace(/\s+/g, ' ').trim() : fail(`${label}: “${text}” has a value that is not text.`);
-    return { id: typeof o.id === 'string' && o.id ? o.id : undefined, label: text, value: value || undefined, was: undefined as ChoiceOption | undefined };
+    const value =
+      o.value === undefined || o.value === null
+        ? undefined
+        : typeof o.value === 'string' || typeof o.value === 'number'
+          ? String(o.value).replace(/\s+/g, ' ').trim()
+          : fail(`${label}: “${text}” has a value that is not text.`);
+    return {
+      id: typeof o.id === 'string' && o.id ? o.id : undefined,
+      label: text,
+      value: value || undefined,
+      was: undefined as ChoiceOption | undefined
+    };
   });
   rows.forEach((r, i) => {
     const twin = rows.findIndex((x, j) => j < i && same(x.label, r.label));
@@ -538,7 +674,8 @@ export function normalizeChoices(v: unknown, label: string, stored?: unknown): C
   for (const r of rows) {
     const was = r.id ? byId.get(r.id) : undefined;
     if (!was) continue;
-    if (r.value !== undefined && r.value !== was.value) fail(`${label}: “${was.label}” is sent as “${was.value}”, which cannot change. Add a new choice to send something else.`);
+    if (r.value !== undefined && r.value !== was.value)
+      fail(`${label}: “${was.label}” is sent as “${was.value}”, which cannot change. Add a new choice to send something else.`);
     r.was = was;
   }
   const claimed = () => new Set(rows.flatMap((r) => (r.was ? [r.was.id] : [])));
@@ -547,19 +684,26 @@ export function normalizeChoices(v: unknown, label: string, stored?: unknown): C
     if (r.was) continue;
     const taken = claimed();
     r.was = saved.find((o) => !taken.has(o.id) && same(o.label, r.label));
-    if (r.was && r.value !== undefined && r.value !== r.was.value) fail(`${label}: “${r.was.label}” is sent as “${r.was.value}”, which cannot change. Add a new choice to send something else.`);
+    if (r.was && r.value !== undefined && r.value !== r.was.value)
+      fail(`${label}: “${r.was.label}” is sent as “${r.was.value}”, which cannot change. Add a new choice to send something else.`);
   }
   const gone = saved.filter((o) => !claimed().has(o.id));
   const added = rows.filter((r) => !r.was);
   // A new label where a saved one went missing may be a rename, which only the choice's id can say.
   if (gone.length && added.length)
-    fail(`${label}: “${added[0].label}” is new and “${gone[0].label}” is no longer offered. To rename a choice, send it with its id, so it keeps the value its answers are sent as. To replace it, remove it in one edit and add the new choice in another.`);
+    fail(
+      `${label}: “${added[0].label}” is new and “${gone[0].label}” is no longer offered. To rename a choice, send it with its id, so it keeps the value its answers are sent as. To replace it, remove it in one edit and add the new choice in another.`
+    );
   // So may a removal among choices known only by label: of "Starter" and "Basic", ["Basic"] may keep either one.
   const byLabel = rows.find((r) => r.was && r.id !== r.was.id);
   if (gone.length && byLabel)
-    fail(`${label}: “${gone[0].label}” is no longer offered and “${byLabel.label}” was sent without its id. To remove a choice, send the ones you keep with their ids, so each keeps the value its answers are sent as.`);
+    fail(
+      `${label}: “${gone[0].label}” is no longer offered and “${byLabel.label}” was sent without its id. To remove a choice, send the ones you keep with their ids, so each keeps the value its answers are sent as.`
+    );
   // A value given for a new choice is checked like a label; a saved one stays as it is.
-  for (const r of added) if (r.value !== undefined && r.value.length > MAX_CHOICE_TEXT) fail(`${label}: “${r.label}” has a value longer than ${MAX_CHOICE_TEXT} characters.`);
+  for (const r of added)
+    if (r.value !== undefined && r.value.length > MAX_CHOICE_TEXT)
+      fail(`${label}: “${r.label}” has a value longer than ${MAX_CHOICE_TEXT} characters.`);
   const used = rows.flatMap((r) => (r.was ? [r.was.value] : []));
   const ids = new Set([...rows.flatMap((r) => (r.was ? [r.was.id] : [])), ...saved.map((o) => o.id)]);
   return rows.map((r) => {
@@ -577,7 +721,8 @@ export function normalizeChoices(v: unknown, label: string, stored?: unknown): C
 }
 
 /** The description of an image value already saved, if it is one. */
-export const storedAlt = (stored: unknown): string | undefined => (stored && typeof stored === 'object' && typeof (stored as ImageValue).alt === 'string' ? (stored as ImageValue).alt : undefined);
+export const storedAlt = (stored: unknown): string | undefined =>
+  stored && typeof stored === 'object' && typeof (stored as ImageValue).alt === 'string' ? (stored as ImageValue).alt : undefined;
 
 /**
  * `stored` is the value already saved for this field, if any. A value that was valid under older rules is
@@ -585,7 +730,13 @@ export const storedAlt = (stored: unknown): string | undefined => (stored && typ
  */
 export function normalizeScalar(schema: ScalarPropSchema, v: unknown, state: ProjectState, label: string, stored?: unknown): unknown {
   // Number(null) and Number("") are 0: clearing a required number is refused, not read as zero.
-  if (schema.required && schema.type === 'number' && (v === null || v === undefined || (typeof v === 'string' && !v.trim())) && !wasEmpty(schema, stored)) fail(requiredMessage(schema, label), REQUIRED_REFUSAL);
+  if (
+    schema.required &&
+    schema.type === 'number' &&
+    (v === null || v === undefined || (typeof v === 'string' && !v.trim())) &&
+    !wasEmpty(schema, stored)
+  )
+    fail(requiredMessage(schema, label), REQUIRED_REFUSAL);
   // Checked on the value as it is kept, whichever way it was kept: a value saved under older rules stays only while it
   // is not empty.
   return requireValue(schema, scalarValue(schema, v, state, label, stored), label, stored);
@@ -595,7 +746,8 @@ export function normalizeScalar(schema: ScalarPropSchema, v: unknown, state: Pro
  * Whether `stored`, the value saved before an edit, was already empty: one the project reports, not one the edit
  * empties. An object's left-out fields show its defaults, so they count as what it held.
  */
-const wasEmpty = (schema: PropSchema, stored: unknown): boolean => stored !== undefined && isEmptyPropValue(schema, shownValue(schema, stored));
+const wasEmpty = (schema: PropSchema, stored: unknown): boolean =>
+  stored !== undefined && isEmptyPropValue(schema, shownValue(schema, stored));
 
 /**
  * `v` itself when `schema` is not required or `v` is not empty; otherwise the edit fails with the property's path. A
@@ -606,7 +758,12 @@ const wasEmpty = (schema: PropSchema, stored: unknown): boolean => stored !== un
  * Refuses a menu list (`after`) showing more top-level links than its `maxTopLevel` allows, when it shows more than it
  * did (`before`): a list over the limit can still be edited down to it (#1931).
  */
-export function refuseTopLevelGrowth(schema: Extract<PropSchema, { type: 'list' }>, before: unknown, after: ReadonlyArray<unknown>, label: string): void {
+export function refuseTopLevelGrowth(
+  schema: Extract<PropSchema, { type: 'list' }>,
+  before: unknown,
+  after: ReadonlyArray<unknown>,
+  label: string
+): void {
   const most = schema.maxTopLevel;
   if (most === undefined) return;
   const now = topLevelCount(schema, after);
@@ -711,11 +868,23 @@ export function normalizeShopifyBinding(kind: ShopifyBinding['kind'], v: unknown
  * A reference saved before its token was lost (a theme switch) stays while it is not being changed.
  */
 export function normalizeTokenRef(group: string, v: unknown, state: ProjectState, label: string, stored?: unknown): { token: string } {
-  const id = typeof v === 'string' ? v : v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string }).token : undefined;
-  if (id === undefined) fail(`${label}: expected a ${group} token, such as { "token": "${declaredTokens(state).find((t) => t.group === group)?.id ?? `${group}.name`}" }.`);
+  const id =
+    typeof v === 'string'
+      ? v
+      : v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { token?: unknown }).token === 'string'
+        ? (v as { token: string }).token
+        : undefined;
+  if (id === undefined)
+    fail(
+      `${label}: expected a ${group} token, such as { "token": "${declaredTokens(state).find((t) => t.group === group)?.id ?? `${group}.name`}" }.`
+    );
   if (stored && typeof stored === 'object' && (stored as { token?: unknown }).token === id) return { token: id };
   const t = declaredTokens(state).find((x) => x.id === id);
-  const choices = () => declaredTokens(state).filter((x) => x.group === group).map((x) => x.id).join(', ');
+  const choices = () =>
+    declaredTokens(state)
+      .filter((x) => x.group === group)
+      .map((x) => x.id)
+      .join(', ');
   if (!t) fail(`${label}: there is no token "${id.slice(0, 60)}". Use one of: ${choices()}.`);
   if (t.group !== group) fail(`${label}: "${t.label}" is a ${t.group} token; choose a ${group} token (${choices()}).`);
   return { token: id };
@@ -725,7 +894,13 @@ export function normalizeTokenRef(group: string, v: unknown, state: ProjectState
  * An object property's value: every field, each checked as its own type. Fields left out keep their stored value
  * (or their default), so one field can be changed alone; a field the object does not have is refused.
  */
-export function normalizeObject(schema: Extract<PropSchema, { type: 'object' }>, v: unknown, state: ProjectState, label: string, stored?: unknown): Record<string, unknown> {
+export function normalizeObject(
+  schema: Extract<PropSchema, { type: 'object' }>,
+  v: unknown,
+  state: ProjectState,
+  label: string,
+  stored?: unknown
+): Record<string, unknown> {
   const names = Object.keys(schema.fields);
   if (!v || typeof v !== 'object' || Array.isArray(v)) fail(`${label}: expected an object with the fields ${names.join(', ')}.`);
   const extra = Object.keys(v).find((k) => !Object.hasOwn(schema.fields, k));
@@ -734,20 +909,41 @@ export function normalizeObject(schema: Extract<PropSchema, { type: 'object' }>,
   const given = v as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const [k, f] of Object.entries(schema.fields)) {
-    const raw = Object.hasOwn(given, k) ? given[k] : before && Object.hasOwn(before, k) ? before[k] : Object.hasOwn(schema.default ?? {}, k) ? structuredClone(schema.default[k]) : structuredClone(f.default);
+    const raw = Object.hasOwn(given, k)
+      ? given[k]
+      : before && Object.hasOwn(before, k)
+        ? before[k]
+        : Object.hasOwn(schema.default ?? {}, k)
+          ? structuredClone(schema.default[k])
+          : structuredClone(f.default);
     out[k] = normalizeScalar(f, raw, state, `${label} → ${f.label}`, before && Object.hasOwn(before, k) ? before[k] : undefined);
   }
   return out;
 }
 
 /** Where one item of a list is, for messages: "Hero → Cards → Card 2". */
-export const itemPath = (schema: Extract<PropSchema, { type: 'list' }>, label: string, index: number) => `${label} → ${schema.itemLabel} ${index + 1}`;
+export const itemPath = (schema: Extract<PropSchema, { type: 'list' }>, label: string, index: number) =>
+  `${label} → ${schema.itemLabel} ${index + 1}`;
 
-export function normalizeItem(schema: Extract<PropSchema, { type: 'list' }>, item: Record<string, unknown> | undefined, state: ProjectState, label: string, base?: ListItem, stored?: Record<string, unknown>): ListItem {
+export function normalizeItem(
+  schema: Extract<PropSchema, { type: 'list' }>,
+  item: Record<string, unknown> | undefined,
+  state: ProjectState,
+  label: string,
+  base?: ListItem,
+  stored?: Record<string, unknown>
+): ListItem {
   const out: ListItem = { id: base?.id ?? newId('i') };
   for (const [k, f] of Object.entries(schema.fields)) {
     // Choices left out of an edited item stay as saved: their values cannot be made again from their labels.
-    const raw = item && k in item ? item[k] : base && k in base ? base[k] : f.type === 'choices' && stored && Object.hasOwn(stored, k) ? stored[k] : structuredClone(f.default);
+    const raw =
+      item && k in item
+        ? item[k]
+        : base && k in base
+          ? base[k]
+          : f.type === 'choices' && stored && Object.hasOwn(stored, k)
+            ? stored[k]
+            : structuredClone(f.default);
     out[k] = normalizeScalar(f, raw, state, `${label} → ${f.label}`, stored?.[k]);
   }
   return out;
@@ -761,16 +957,31 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
     if (!Array.isArray(v)) fail(`${label}: expected a list.`);
     if (schema.feed) {
       // Its items are a collection's entries, worked out where it is placed; there is nothing to store.
-      if (v.length) fail(`${label} fills itself from a collection's published entries; choose which with its collection, category, tag and count (or pin one entry with entry) instead of items.`);
+      if (v.length)
+        fail(
+          `${label} fills itself from a collection's published entries; choose which with its collection, category, tag and count (or pin one entry with entry) instead of items.`
+        );
       return [];
     }
     if (schema.max !== undefined && v.length > schema.max) fail(`${label}: at most ${schema.max} items.`);
     if (schema.min !== undefined && v.length < schema.min) fail(`${label}: at least ${schema.min} items.`);
     const seen = new Set<string>();
-    const before = new Map(Array.isArray(stored) ? (stored as ListItem[]).filter((x) => x && typeof x.id === 'string').map((x) => [x.id, x]) : []);
+    const before = new Map(
+      Array.isArray(stored) ? (stored as ListItem[]).filter((x) => x && typeof x.id === 'string').map((x) => [x.id, x]) : []
+    );
     const items = v.map((it, i) => {
-      const base = it && typeof it === 'object' && typeof (it as ListItem).id === 'string' && !seen.has((it as ListItem).id) ? (it as ListItem) : undefined;
-      const n = normalizeItem(schema, it as Record<string, unknown>, state, itemPath(schema, label, i), base ? { id: base.id } as ListItem : undefined, base ? before.get(base.id) : undefined);
+      const base =
+        it && typeof it === 'object' && typeof (it as ListItem).id === 'string' && !seen.has((it as ListItem).id)
+          ? (it as ListItem)
+          : undefined;
+      const n = normalizeItem(
+        schema,
+        it as Record<string, unknown>,
+        state,
+        itemPath(schema, label, i),
+        base ? ({ id: base.id } as ListItem) : undefined,
+        base ? before.get(base.id) : undefined
+      );
       seen.add(n.id);
       return n;
     });
@@ -784,7 +995,15 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
  * `normalizeProp` for property `prop` of a placed `def`: a Turnstile site key over its limit is refused with what it
  * most likely is, the secret key, rather than told to be shortened (#3683).
  */
-export function normalizePlacedProp(def: ComponentDefinition, prop: string, schema: PropSchema, v: unknown, state: ProjectState, label: string, stored?: unknown): unknown {
+export function normalizePlacedProp(
+  def: ComponentDefinition,
+  prop: string,
+  schema: PropSchema,
+  v: unknown,
+  state: ProjectState,
+  label: string,
+  stored?: unknown
+): unknown {
   const secret = siteKeyTooLong(def, prop, v);
   if (secret) fail(`${label}: ${secret}`);
   return normalizeProp(schema, v, state, label, stored);

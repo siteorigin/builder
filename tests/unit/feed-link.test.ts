@@ -25,7 +25,14 @@ const noPost = (s: ProjectState) => run(s, { type: 'entry.update', collectionId:
 describe('a link to the site’s RSS feed', () => {
   it('is what /rss.xml means, written as text, as a web address or as a feed link', () => {
     const { state } = seoSite();
-    for (const v of ['/rss.xml', '/RSS.xml', { type: 'url', target: '/rss.xml' }, FEED, { type: 'feed', target: '/RSS.xml', anchor: 'x', query: '?a' }]) expect(normalizeLink(v, state, 'Link'), JSON.stringify(v)).toEqual(FEED);
+    for (const v of [
+      '/rss.xml',
+      '/RSS.xml',
+      { type: 'url', target: '/rss.xml' },
+      FEED,
+      { type: 'feed', target: '/RSS.xml', anchor: 'x', query: '?a' }
+    ])
+      expect(normalizeLink(v, state, 'Link'), JSON.stringify(v)).toEqual(FEED);
     expect(normalizeLink({ ...FEED, newTab: true }, state, 'Link')).toEqual({ ...FEED, newTab: true });
     expect(normalizeLink({ type: 'url', target: '/rss.xml', newTab: true }, state, 'Link')).toEqual({ ...FEED, newTab: true });
     // Only the site's feed: anything else is refused, as an address nothing is at always was.
@@ -40,7 +47,9 @@ describe('a link to the site’s RSS feed', () => {
     expect(linkFromTarget('/rss.xml', state.pages)).toEqual(FEED);
     expect(linkFromTarget('/rss.xml', state.pages, true)).toEqual({ ...FEED, newTab: true });
     expect(linkToTarget(FEED, state.pages)).toBe('/rss.xml');
-    expect(normalizeRichText('Follow [the feed](/rss.xml).', state, 'Text')).toEqual([{ type: 'p', spans: [{ text: 'Follow ' }, { text: 'the feed', link: FEED }, { text: '.' }] }]);
+    expect(normalizeRichText('Follow [the feed](/rss.xml).', state, 'Text')).toEqual([
+      { type: 'p', spans: [{ text: 'Follow ' }, { text: 'the feed', link: FEED }, { text: '.' }] }
+    ]);
     const read = articleLinks(state);
     expect(read.link('/rss.xml', false, [])).toEqual(FEED);
     expect(read.link(`so-link:${JSON.stringify(FEED)}`, false, [])).toEqual(FEED);
@@ -56,7 +65,10 @@ describe('a link to the site’s RSS feed', () => {
     expect(linkShown(state, () => !siteFeedGap(state))(FEED)).toBe(true);
     // A stored target other than the feed's (a hand edit) goes nowhere.
     expect(resolveLink({ type: 'feed', target: '/other.xml' }, { state })).toBeNull();
-    for (const [s, gap] of [[noUrl(state), 'public-url'], [noPost(state), 'entries']] as const) {
+    for (const [s, gap] of [
+      [noUrl(state), 'public-url'],
+      [noPost(state), 'entries']
+    ] as const) {
       expect(siteFeedGap(s)).toBe(gap);
       expect(resolveLink(FEED, { state: s })).toBeNull();
       expect(resolveLink(FEED, { state: publishedState(s) })).toBeNull();
@@ -68,7 +80,15 @@ describe('a link to the site’s RSS feed', () => {
   it('is a link in the exported header to the feed the site builds, and words alone while there is none', () => {
     const { state } = seoSite();
     const header = headerOf(state);
-    const linked = applyOperations(state, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', value: [{ id: 'i_feed', label: 'Subscribe', link: '/rss.xml' }] }]).state;
+    const linked = applyOperations(state, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header.id,
+        prop: 'links',
+        value: [{ id: 'i_feed', label: 'Subscribe', link: '/rss.xml' }]
+      }
+    ]).state;
     expect((headerOf(linked).props.links as Array<{ link: unknown }>)[0].link).toEqual(FEED);
     const out = generateProject(publishedState(linked));
     expect(out.has('static/rss.xml')).toBe(true);
@@ -91,7 +111,9 @@ describe('Collection settings', () => {
     const { state } = seoSite();
     const draft = schemaDraftOf(state.collections.posts);
     expect(draftFeedNote(draft, state.site)).toBeNull();
-    expect(draftFeedNote(draft, noUrl(state).site)).toBe('The site has no RSS feed at /rss.xml yet: set a Public URL in Site details, and it is made with each published entry listed.');
+    expect(draftFeedNote(draft, noUrl(state).site)).toBe(
+      'The site has no RSS feed at /rss.xml yet: set a Public URL in Site details, and it is made with each published entry listed.'
+    );
     // Nothing to say of a collection the feed leaves out, or whose entries have no pages.
     expect(draftFeedNote({ ...draft, rss: false }, noUrl(state).site)).toBeNull();
     expect(draftFeedNote({ ...draft, detail: false }, noUrl(state).site)).toBeNull();

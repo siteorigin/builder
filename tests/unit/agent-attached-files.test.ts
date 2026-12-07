@@ -19,9 +19,20 @@ type Turn = (req: CanonicalModelRequest) => ModelEvent[];
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
-  constructor(private turns: Turn[], private caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}) {}
+  constructor(
+    private turns: Turn[],
+    private caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}
+  ) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000, ...this.caps } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000,
+      ...this.caps
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -30,10 +41,16 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent[] => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }];
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent[] => [
+  { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+];
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 const textOf = (i: CanonicalItem) => (i.kind === 'user' ? i.text : '');
-const editorContext = (req: CanonicalModelRequest) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(textOf(req.items.at(-1)!))![1]);
+const editorContext = (req: CanonicalModelRequest) =>
+  JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(textOf(req.items.at(-1)!))![1]);
 const resultOf = (req: CanonicalModelRequest, callId: string) => {
   const r = req.items.find((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result' && i.callId === callId);
   return r ? JSON.parse(r.content) : undefined;
@@ -57,7 +74,13 @@ async function setup(turns: Turn[], caps?: Partial<ReturnType<AgentModelAdapter[
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: (b) => (busy = b)
   });
-  const base: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const base: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
     const r = await orch.send(text, { ...base, ...extra });
     expect(r.ok, r.message).toBe(true);
@@ -68,7 +91,11 @@ async function setup(turns: Turn[], caps?: Partial<ReturnType<AgentModelAdapter[
 
 /** A pricing table longer than the room a request gives its files, whose last row is only in the part read later. */
 const rows = Array.from({ length: 1800 }, (_, i) => `Plan ${i},${10 + i},Monthly`);
-const prices: ChatTextFile = { id: 'tf_prices1', name: 'prices.csv', text: `Plan,Price,Billing\n${rows.join('\n')}\nEnterprise,999,Yearly\n` };
+const prices: ChatTextFile = {
+  id: 'tf_prices1',
+  name: 'prices.csv',
+  text: `Plan,Price,Billing\n${rows.join('\n')}\nEnterprise,999,Yearly\n`
+};
 const terms: ChatTextFile = { id: 'tf_terms01', name: 'terms.md', text: '# Terms of Service\n\nBe nice.' };
 
 describe('text files attached to a request (#1925)', () => {
@@ -116,7 +143,9 @@ describe('text files attached to a request (#1925)', () => {
     await env.run('Now put the terms on a page', { mode: 'ask' });
     const later = env.adapter.requests[1];
     const replayed = later.items.slice(0, -1).map(textOf).join('\n');
-    expect(replayed).toContain(`Keep these terms\n(Attached text file "terms.md" (fileId: ${terms.id}, ${terms.text.length} characters; read_attached_file reads it))`);
+    expect(replayed).toContain(
+      `Keep these terms\n(Attached text file "terms.md" (fileId: ${terms.id}, ${terms.text.length} characters; read_attached_file reads it))`
+    );
     expect(replayed).not.toContain('Be nice.');
     expect(editorContext(later).attachedFiles).toBeUndefined();
     // A question reads them too.
@@ -146,8 +175,14 @@ describe('text files attached to a request (#1925)', () => {
     await refused('x', /could not be read/);
     await refused([{ id: 'tf_x', name: 'x.png', text: 'x' }], /could not be read/);
     await refused([terms, terms], /attached twice/);
-    await refused([1, 2, 3, 4, 5].map((n) => ({ id: `tf_${n}`, name: `${n}.md`, text: 'x' })), /up to 4 text files/);
-    await refused([1, 2, 3].map((n) => ({ id: `tf_${n}`, name: `${n}.md`, text: 'x'.repeat(50 * 1024) })), /more than the 128 KB/);
+    await refused(
+      [1, 2, 3, 4, 5].map((n) => ({ id: `tf_${n}`, name: `${n}.md`, text: 'x' })),
+      /up to 4 text files/
+    );
+    await refused(
+      [1, 2, 3].map((n) => ({ id: `tf_${n}`, name: `${n}.md`, text: 'x'.repeat(50 * 1024) })),
+      /more than the 128 KB/
+    );
     expect(env.orch.conversation?.messages ?? []).toHaveLength(0);
     expect(env.adapter.requests).toHaveLength(0);
   });
@@ -157,18 +192,53 @@ describe('text files attached to a request (#1925)', () => {
     const items: CanonicalItem[] = [{ kind: 'user', text: 'Read the CSV' }];
     parts.forEach(({ offset, size }, i) => {
       const id = `r${i}`;
-      items.push({ kind: 'assistant', text: '', toolCalls: [{ id, name: 'read_attached_file', arguments: JSON.stringify({ fileId: prices.id, offset }) }] });
-      items.push({ kind: 'tool_result', callId: id, name: 'read_attached_file', content: JSON.stringify({ ok: true, revision: 1, fileId: prices.id, name: 'prices.csv', chars: 60000, offset, nextOffset: offset + size, text: 'x'.repeat(size) }) });
+      items.push({
+        kind: 'assistant',
+        text: '',
+        toolCalls: [{ id, name: 'read_attached_file', arguments: JSON.stringify({ fileId: prices.id, offset }) }]
+      });
+      items.push({
+        kind: 'tool_result',
+        callId: id,
+        name: 'read_attached_file',
+        content: JSON.stringify({
+          ok: true,
+          revision: 1,
+          fileId: prices.id,
+          name: 'prices.csv',
+          chars: 60000,
+          offset,
+          nextOffset: offset + size,
+          text: 'x'.repeat(size)
+        })
+      });
     });
-    const r = applyContextBudget(items, { system: 'You edit websites.', tools: [], capabilities: { contextWindowTokens: 16000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1, ...(evictAttached === undefined ? {} : { evictAttached }) });
-    return { items, r, bodies: items.filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result').map((i) => JSON.parse(i.content)) };
+    const r = applyContextBudget(items, {
+      system: 'You edit websites.',
+      tools: [],
+      capabilities: { contextWindowTokens: 16000, maxOutputTokens: 2000 },
+      isMutation: () => false,
+      revision: 1,
+      ...(evictAttached === undefined ? {} : { evictAttached })
+    });
+    return {
+      items,
+      r,
+      bodies: items
+        .filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result')
+        .map((i) => JSON.parse(i.content))
+    };
   };
 
   it('lets older parts of a file go only when the request would not fit otherwise, keeping where to read them again', () => {
     const { r, bodies } = budgeted([0, 1, 2, 3, 4, 5].map((i) => ({ offset: i * 10000, size: 10000 })));
     expect(r.overflow).toBe(false);
     // The oldest part went first, with the characters it held and how to read them again; the latest stay whole.
-    expect(bodies[0]).toEqual({ ok: true, revision: 1, superseded: `read_attached_file "prices.csv" (fileId ${prices.id}), characters 0–10000 of 60000. Read this part again (offset 0) before relying on its text.` });
+    expect(bodies[0]).toEqual({
+      ok: true,
+      revision: 1,
+      superseded: `read_attached_file "prices.csv" (fileId ${prices.id}), characters 0–10000 of 60000. Read this part again (offset 0) before relying on its text.`
+    });
     expect(bodies.filter((b) => b.superseded).length).toBeLessThan(6);
     expect(bodies.at(-1).text).toHaveLength(10000);
     expect(bodies.at(-2).text).toHaveLength(10000);
@@ -181,10 +251,22 @@ describe('text files attached to a request (#1925)', () => {
     expect(full.r.estimate).toBeGreaterThan(full.r.available * 0.8);
     expect(full.bodies.every((b) => typeof b.text === 'string')).toBe(true);
     // The start read again, shorter: the longer read still holds characters it did not return.
-    const shorter = budgeted([{ offset: 0, size: 10000 }, { offset: 10000, size: 10000 }, { offset: 0, size: 500 }, { offset: 20000, size: 9000 }, { offset: 29000, size: 9000 }]);
+    const shorter = budgeted([
+      { offset: 0, size: 10000 },
+      { offset: 10000, size: 10000 },
+      { offset: 0, size: 500 },
+      { offset: 20000, size: 9000 },
+      { offset: 29000, size: 9000 }
+    ]);
     expect(shorter.bodies[0].text).toHaveLength(10000);
     // And the same part read again whole does stand in for it.
-    const again = budgeted([{ offset: 0, size: 10000 }, { offset: 10000, size: 10000 }, { offset: 0, size: 10000 }, { offset: 20000, size: 9000 }, { offset: 29000, size: 9000 }]);
+    const again = budgeted([
+      { offset: 0, size: 10000 },
+      { offset: 10000, size: 10000 },
+      { offset: 0, size: 10000 },
+      { offset: 20000, size: 9000 },
+      { offset: 29000, size: 9000 }
+    ]);
     expect(again.bodies[0].superseded).toMatch(/characters 0–10000/);
   });
 
@@ -197,7 +279,9 @@ describe('text files attached to a request (#1925)', () => {
       ],
       2
     );
-    expect(summaryText(summary!)).toContain(`The author asked: "Keep these terms for later (attached text file "terms.md" (fileId: ${terms.id}))"`);
+    expect(summaryText(summary!)).toContain(
+      `The author asked: "Keep these terms for later (attached text file "terms.md" (fileId: ${terms.id}))"`
+    );
   });
 
   it('shows less of the files when the provider refuses the first request as too long, and asks again', async () => {
@@ -218,7 +302,9 @@ describe('text files attached to a request (#1925)', () => {
     expect(kept.bodies.every((b) => typeof b.text === 'string')).toBe(true);
     // Refused by the provider's own count: the oldest part outside the latest turns goes, one at a time.
     expect(collapseOldestAttached(kept.items, 1)).toBe(true);
-    const after = kept.items.filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result').map((i) => JSON.parse(i.content));
+    const after = kept.items
+      .filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result')
+      .map((i) => JSON.parse(i.content));
     expect(after[0].superseded).toMatch(/characters 0–10000 of 60000/);
     expect(after.slice(1).every((b) => typeof b.text === 'string')).toBe(true);
     for (let n = 1; n < 4; n++) expect(collapseOldestAttached(kept.items, 1)).toBe(true);

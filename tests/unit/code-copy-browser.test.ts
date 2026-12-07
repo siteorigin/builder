@@ -75,13 +75,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'draft-recovery',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -94,7 +99,7 @@ async function bundle(): Promise<string> {
 
 const VALUES = { file: 'export const a = 1;\n' };
 
-describe.skipIf(!browserInstalled)('a code editor\'s unsaved text survives the editor stopping', { timeout: 60_000 }, () => {
+describe.skipIf(!browserInstalled)("a code editor's unsaved text survives the editor stopping", { timeout: 60_000 }, () => {
   let browser: Browser;
   let script: string;
   let context: BrowserContext;
@@ -120,7 +125,10 @@ describe.skipIf(!browserInstalled)('a code editor\'s unsaved text survives the e
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${bridge(next.kept, next.values, next.revision)}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${bridge(next.kept, next.values, next.revision)}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -134,7 +142,12 @@ describe.skipIf(!browserInstalled)('a code editor\'s unsaved text survives the e
   const cards = () => page.evaluate<Array<{ key: string; text: string; state: string }>>('window.cards()');
   const offer = () => page.getByRole('group', { name: 'Changes kept from before the editor stopped' });
   const reload = async (over: Partial<typeof next> = {}) => {
-    next = { kept: (await lastWrite()) ?? [], values: await page.evaluate<Record<string, string>>('window.values'), revision: await page.evaluate<number>('window.revision'), ...over };
+    next = {
+      kept: (await lastWrite()) ?? [],
+      values: await page.evaluate<Record<string, string>>('window.values'),
+      revision: await page.evaluate<number>('window.revision'),
+      ...over
+    };
     await page.reload();
   };
   const edit = async () => {
@@ -182,7 +195,7 @@ describe.skipIf(!browserInstalled)('a code editor\'s unsaved text survives the e
     expect(await lastWrite()).toEqual([]);
   });
 
-  it('keeps a hidden editor\'s edit, and takes nothing back into it until it shows', async () => {
+  it("keeps a hidden editor's edit, and takes nothing back into it until it shows", async () => {
     await edit();
     await page.evaluate('window.hide()');
     await page.clock.runFor(2_000);

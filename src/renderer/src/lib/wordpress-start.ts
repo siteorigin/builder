@@ -39,7 +39,9 @@ async function read(start: Start): Promise<void> {
   // Cancelled by the author (the status bar's Cancel): nothing more comes of it.
   let cancelled = false;
   try {
-    const read = await withPostRead(start.opening, 'wordpress', (requestId) => api.project.reviewContentImport(start.opening, WORDPRESS_START_TARGET, { path: start.path }, requestId));
+    const read = await withPostRead(start.opening, 'wordpress', (requestId) =>
+      api.project.reviewContentImport(start.opening, WORDPRESS_START_TARGET, { path: start.path }, requestId)
+    );
     cancelled = read === null;
     r = read ?? { ok: false };
   } catch (e) {
@@ -59,7 +61,8 @@ async function read(start: Start): Promise<void> {
   }
   if (!r.ok) {
     // Taken over by another read (Import, asked for meanwhile) rather than refused: read again once the editor is free.
-    if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly) return void setState({ wordpressImport: { path: start.path, opening: start.opening } });
+    if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly)
+      return void setState({ wordpressImport: { path: start.path, opening: start.opening } });
     if (mine && r.message) toast(`The project was made, but its WordPress site couldn’t be read. ${r.message}`, 'error');
     return;
   }
@@ -73,7 +76,8 @@ async function read(start: Start): Promise<void> {
     return;
   }
   if (r.kind === 'sites') openSiteChoice(start.opening, r.choice, WORDPRESS_START_TARGET, null);
-  else if (r.kind === 'posts') setState({ modal: { kind: 'post-import', opening: start.opening, preview: r.preview, target: WORDPRESS_START_TARGET, opener: null } });
+  else if (r.kind === 'posts')
+    setState({ modal: { kind: 'post-import', opening: start.opening, preview: r.preview, target: WORDPRESS_START_TARGET, opener: null } });
 }
 
 /**

@@ -77,12 +77,15 @@ try {
   await win.screenshot({ path: join(OUT, 'empty-grid.png') });
 
   step('let go, then one plain click in its middle column selects the Grid, not the Section around it');
-  await win.locator('.canvas').hover({ position: { x: 4, y: 4 } }).catch(() => undefined);
+  await win
+    .locator('.canvas')
+    .hover({ position: { x: 4, y: 4 } })
+    .catch(() => undefined);
   await win.keyboard.press('Escape');
   await eventually(async () => assert.equal(await selected(), null, 'nothing is selected'));
   await clickMiddle(gridId);
   await eventually(async () => assert.equal(await selected(), 'Grid actions', 'the click selects the Grid'), 10000);
-  assert.equal(await win.locator('.ov-selected').count() >= 1, true, 'the Grid is outlined');
+  assert.equal((await win.locator('.ov-selected').count()) >= 1, true, 'the Grid is outlined');
 
   step('Preview shows the Grid as visitors get it: no height, no frame, and no placeholder anywhere');
   await win.locator('.toolbar').getByRole('radio', { name: 'Preview', exact: true }).click();
@@ -102,7 +105,14 @@ try {
   // With nothing selected, a section goes at the end of the page.
   await win.evaluate(async () => {
     const s = await window.builder.project.snapshot();
-    await window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: s.state.site.homePageId }, parentId: null, componentId: 'layout.section' }] }, { label: 'Add an empty section' });
+    await window.builder.project.apply(
+      {
+        operations: [
+          { type: 'node.insert', owner: { kind: 'page', id: s.state.site.homePageId }, parentId: null, componentId: 'layout.section' }
+        ]
+      },
+      { label: 'Add an empty section' }
+    );
   });
   await eventually(async () => assert.equal(await slotPlaceholders(), 1, 'the empty Section shows where its content goes'), 30000);
   await win.locator('.toolbar').getByRole('radio', { name: 'Preview', exact: true }).click();
@@ -119,22 +129,49 @@ try {
       return statSync(join(root, r)).isDirectory() ? files(root, r) : [r];
     });
   const sourceOut = join(WORK, 'export-source');
-  const src = await withTimeout(win.evaluate((dest) => window.builderTest.exportSource(dest), sourceOut), 120000, 'Source export');
+  const src = await withTimeout(
+    win.evaluate((dest) => window.builderTest.exportSource(dest), sourceOut),
+    120000,
+    'Source export'
+  );
   assert.equal(src.ok, true, `source export succeeds: ${src.message}`);
-  for (const [root, what] of [[projectDir, 'the project folder'], [sourceOut, 'the source export']]) {
+  for (const [root, what] of [
+    [projectDir, 'the project folder'],
+    [sourceOut, 'the source export']
+  ]) {
     const all = files(root).filter((f) => f.startsWith('src/'));
-    assert.ok(all.some((f) => f.endsWith('+page.svelte')), `${what} has the page`);
+    assert.ok(
+      all.some((f) => f.endsWith('+page.svelte')),
+      `${what} has the page`
+    );
     for (const f of all) assert.doesNotMatch(readFileSync(join(root, f), 'utf8'), EDITOR_ONLY, `${what}: ${f}`);
   }
 
   step('arranged as a Row, the frame names it a Row at once; back as a Grid, a Grid again');
   // Only the editor's variant of the page changes (the visitor's file is the same): the canvas still follows it.
   const arrange = (value) =>
-    win.evaluate(async ([id, value]) => {
-      const s = await window.builder.project.snapshot();
-      const r = await window.builder.project.apply({ operations: [{ type: 'node.setStyle', owner: { kind: 'page', id: s.state.site.homePageId }, nodeId: id, scope: 'base', property: 'layout', value }] }, { label: 'Arrange' });
-      if (!r.ok) throw new Error(r.error?.message);
-    }, [gridId, value]);
+    win.evaluate(
+      async ([id, value]) => {
+        const s = await window.builder.project.snapshot();
+        const r = await window.builder.project.apply(
+          {
+            operations: [
+              {
+                type: 'node.setStyle',
+                owner: { kind: 'page', id: s.state.site.homePageId },
+                nodeId: id,
+                scope: 'base',
+                property: 'layout',
+                value
+              }
+            ]
+          },
+          { label: 'Arrange' }
+        );
+        if (!r.ok) throw new Error(r.error?.message);
+      },
+      [gridId, value]
+    );
   await arrange('row');
   await eventually(async () => assert.equal((await boxOf(gridId)).framed, 'Row'), 30000);
   await arrange('grid');
@@ -160,7 +197,10 @@ try {
   }, 30000);
 
   step('undone, the Grid is empty and framed again');
-  await win.locator('.canvas').hover({ position: { x: 4, y: 4 } }).catch(() => undefined);
+  await win
+    .locator('.canvas')
+    .hover({ position: { x: 4, y: 4 } })
+    .catch(() => undefined);
   await win.keyboard.press(`${MOD}+z`);
   await eventually(async () => assert.equal((await home()).page.nodes[gridId].children.length, 0, 'the Paragraph is gone'), 15000);
   await eventually(async () => {

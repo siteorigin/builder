@@ -5,14 +5,24 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { instancesOf, placesOf } from '@engine/tree';
 import { withManaged } from './fixtures/component-contract-designs';
-import { componentReachText, editReach, emptyContentNote, emptyContentWays, reachOf, sharedReach } from '../../src/renderer/src/lib/component-reach';
+import {
+  componentReachText,
+  editReach,
+  emptyContentNote,
+  emptyContentWays,
+  reachOf,
+  sharedReach
+} from '../../src/renderer/src/lib/component-reach';
 import type { SlotOverview } from '../../src/renderer/src/lib/slot-overview';
 
 /** A Section holding a Callout made into a component on Home, with `titles` pages added. */
 function made(titles: string[]) {
   const s0 = createStarterState('blank', 'Expo', false);
   const home: OwnerRef = { kind: 'page', id: s0.site.homePageId };
-  const pages = applyOperations(s0, titles.map((title) => ({ type: 'page.create' as const, title })));
+  const pages = applyOperations(
+    s0,
+    titles.map((title) => ({ type: 'page.create' as const, title }))
+  );
   let r = applyOperations(pages.state, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
   const section = r.results[0].nodeId as string;
   r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: section, slot: 'content', componentId: 'block.callout' }]);
@@ -20,7 +30,8 @@ function made(titles: string[]) {
   return { s: r.state, home, defId: r.results[0].definitionId as string, pageIds: pages.results.map((p) => p.pageId as string) };
 }
 
-const place = (s: ProjectState, owner: OwnerRef, definitionId: string) => applyOperations(s, [{ type: 'node.insert', owner, parentId: null, definitionId }]).state;
+const place = (s: ProjectState, owner: OwnerRef, definitionId: string) =>
+  applyOperations(s, [{ type: 'node.insert', owner, parentId: null, definitionId }]).state;
 const page = (id: string): OwnerRef => ({ kind: 'page', id });
 
 const reach = (s: ProjectState, defId: string, owner: OwnerRef) => sharedReach(s, s.components[defId], owner);
@@ -29,7 +40,10 @@ describe('sharedReach (#2147)', () => {
   it('names each page a project component is used on', () => {
     const { s, home, defId, pageIds } = made(['About', 'Contact']);
     const placed = pageIds.reduce((st, id) => place(st, page(id), defId), s);
-    expect(reach(placed, defId, home)).toEqual({ title: 'Shared component.', text: 'Used on 3 pages: Home, About and Contact. Edit everywhere changes every one.' });
+    expect(reach(placed, defId, home)).toEqual({
+      title: 'Shared component.',
+      text: 'Used on 3 pages: Home, About and Contact. Edit everywhere changes every one.'
+    });
   });
 
   it('says nothing of a single placement', () => {
@@ -49,7 +63,9 @@ describe('sharedReach (#2147)', () => {
     expect(reach(placedFour, four.defId, four.home)?.text).toBe('Used on 4 pages: Home, A, B and C. Edit everywhere changes every one.');
     const five = made(['A', 'B', 'C', 'D']);
     const placedFive = five.pageIds.reduce((st, id) => place(st, page(id), five.defId), five.s);
-    expect(reach(placedFive, five.defId, five.home)?.text).toBe('Used on 5 pages: Home, A, B and 2 more. Edit everywhere changes every one.');
+    expect(reach(placedFive, five.defId, five.home)?.text).toBe(
+      'Used on 5 pages: Home, A, B and 2 more. Edit everywhere changes every one.'
+    );
   });
 
   it('names a placement inside another component, or in the shared footer, as such', () => {
@@ -86,8 +102,21 @@ describe('sharedReach (#2147)', () => {
   });
 });
 
-const slot = (over: Partial<SlotOverview>): SlotOverview => ({ slot: 'content', label: 'Content', description: '', contract: '', children: [], count: 0, max: undefined, closed: null, damaged: null, shared: null, ...over });
-const note = (over: Partial<Parameters<typeof emptyContentNote>[0]>) => emptyContentNote({ noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false, placements: 3, wide: true, ...over });
+const slot = (over: Partial<SlotOverview>): SlotOverview => ({
+  slot: 'content',
+  label: 'Content',
+  description: '',
+  contract: '',
+  children: [],
+  count: 0,
+  max: undefined,
+  closed: null,
+  damaged: null,
+  shared: null,
+  ...over
+});
+const note = (over: Partial<Parameters<typeof emptyContentNote>[0]>) =>
+  emptyContentNote({ noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false, placements: 3, wide: true, ...over });
 const FULL = 'Full. Take something out to add more.';
 
 describe('emptyContentWays (#3106)', () => {
@@ -108,24 +137,36 @@ describe('emptyContentWays (#3106)', () => {
 
 describe('emptyContentNote (#2147)', () => {
   it('points a component with no slots at Edit everywhere and Make unique, never Insert', () => {
-    expect(note({})).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears, or Make unique… to change a copy for this placement alone.');
+    expect(note({})).toBe(
+      'This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears, or Make unique… to change a copy for this placement alone.'
+    );
     expect(note({})).not.toMatch(/Insert/);
   });
 
   it('offers only what the component allows', () => {
-    expect(note({ noun: 'component', managed: false })).toBe('This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone.');
-    expect(note({ canMakeUnique: false })).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears.');
+    expect(note({ noun: 'component', managed: false })).toBe(
+      'This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone.'
+    );
+    expect(note({ canMakeUnique: false })).toBe(
+      'This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears.'
+    );
     expect(note({ noun: 'component', managed: false, canMakeUnique: false })).toBe('This component has no settings of its own.');
   });
 
   it('never offers to copy, or speaks of every page, for a design placed only here (#3166)', () => {
     const once = note({ placements: 1, wide: false });
-    expect(once).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change its design.');
+    expect(once).toBe(
+      'This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change its design.'
+    );
     expect(once).not.toMatch(/Make unique|every page/);
     // One placement in the shared footer still shows everywhere, but a copy of it would show everywhere too.
-    expect(note({ placements: 1, wide: true })).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears.');
+    expect(note({ placements: 1, wide: true })).toBe(
+      'This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears.'
+    );
     // A code component's copy is how its source becomes the project's own, so it is still offered there.
-    expect(note({ noun: 'component', managed: false, placements: 1, wide: false })).toBe('This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone.');
+    expect(note({ noun: 'component', managed: false, placements: 1, wide: false })).toBe(
+      'This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone.'
+    );
     // A second placement, even on the same page, is what a copy sets this one apart from.
     expect(note({ placements: 2, wide: true })).toMatch(/or Make unique… to change a copy for this placement alone/);
   });
@@ -136,19 +177,31 @@ describe('emptyContentNote (#2147)', () => {
   });
 
   it('sends a placement with a slot that has room to Slots', () => {
-    expect(note({ slots: [slot({ closed: FULL, children: ['n1'] }), slot({ slot: 'aside' })] })).toBe('This section has no settings of its own. Add elements inside it with Add in Slots.');
+    expect(note({ slots: [slot({ closed: FULL, children: ['n1'] }), slot({ slot: 'aside' })] })).toBe(
+      'This section has no settings of its own. Add elements inside it with Add in Slots.'
+    );
   });
 
   it('lists what full slots hold rather than offering to add to them', () => {
-    expect(note({ slots: [slot({ closed: FULL, children: ['n1'], count: 1, max: 1 }), slot({ damaged: 'What “Aside” holds is damaged.' })] })).toBe('This section has no settings of its own, and its slots are full. What they hold is listed in Slots.');
+    expect(
+      note({ slots: [slot({ closed: FULL, children: ['n1'], count: 1, max: 1 }), slot({ damaged: 'What “Aside” holds is damaged.' })] })
+    ).toBe('This section has no settings of its own, and its slots are full. What they hold is listed in Slots.');
   });
 
   it('does not call a slot the placement hides full', () => {
-    expect(note({ slots: [slot({ closed: 'This component doesn’t show this slot here, so nothing added to it would appear.', children: ['n1'], count: 1 })] })).toMatch(/its content is part of its design/);
+    expect(
+      note({
+        slots: [
+          slot({ closed: 'This component doesn’t show this slot here, so nothing added to it would appear.', children: ['n1'], count: 1 })
+        ]
+      })
+    ).toMatch(/its content is part of its design/);
   });
 
   it('treats slots that can never take content as no slots', () => {
-    expect(note({ slots: [slot({ closed: 'This slot takes no content.', max: 0 }), slot({ damaged: 'The slot “x” is damaged.' })] })).toMatch(/its content is part of its design\. Choose Edit everywhere…/);
+    expect(
+      note({ slots: [slot({ closed: 'This slot takes no content.', max: 0 }), slot({ damaged: 'The slot “x” is damaged.' })] })
+    ).toMatch(/its content is part of its design\. Choose Edit everywhere…/);
   });
 });
 
@@ -205,9 +258,30 @@ describe('reachOf through a collection’s layouts (#3460)', () => {
     const onHome = Object.values(s.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
     const ops: EditOperation[] = [
       { type: 'node.remove', owner: home, nodeId: onHome },
-      { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', route: '/posts/', pages: { detail: true, archive: true }, pageSize: 2, taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } } } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'posts',
+        name: 'Posts',
+        kind: 'editorial',
+        route: '/posts/',
+        pages: { detail: true, archive: true },
+        pageSize: 2,
+        taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } }
+      } as EditOperation,
       { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' },
-      ...Array.from({ length: entries }, (_, i): EditOperation => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post${i}`, title: `Post ${i}`, publishedAt: `2026-01-0${i + 1}`, draft: false, ...(i < 2 ? { terms: { categories: ['news'] } } : {}) }) as EditOperation)
+      ...Array.from(
+        { length: entries },
+        (_, i): EditOperation =>
+          ({
+            type: 'entry.create',
+            collectionId: 'posts',
+            entryId: `en_post${i}`,
+            title: `Post ${i}`,
+            publishedAt: `2026-01-0${i + 1}`,
+            draft: false,
+            ...(i < 2 ? { terms: { categories: ['news'] } } : {})
+          }) as EditOperation
+      )
     ];
     return { s: applyOperations(s, ops).state, home, defId };
   }
@@ -230,10 +304,19 @@ describe('reachOf through a collection’s layouts (#3460)', () => {
     // Wrapper only in the entry layout: one placement, on each of the three entries' pages.
     const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === wrapper)!.id;
     const nested = applyOperations(place(r.state, POSTS, wrapper), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
-    expect(editReach(nested, nested.components[defId])).toMatchObject({ count: 1, wide: true, reach: { pages: 3, appears: 3, titles: ['the Posts entries'] } });
+    expect(editReach(nested, nested.components[defId])).toMatchObject({
+      count: 1,
+      wide: true,
+      reach: { pages: 3, appears: 3, titles: ['the Posts entries'] }
+    });
     // Wrapper on Home as well, and Promo straight in the layout too: Home and the three entries, the layout named once.
     const both = place(place(nested, home, wrapper), POSTS, defId);
-    expect(reachAll(both, defId)).toMatchObject({ placements: 2, pages: 4, appears: 7, titles: [both.pages[home.id].title, 'the Posts entries'] });
+    expect(reachAll(both, defId)).toMatchObject({
+      placements: 2,
+      pages: 4,
+      appears: 7,
+      titles: [both.pages[home.id].title, 'the Posts entries']
+    });
   });
 
   it('reaches no page through an entry layout with no entries yet, or with entries but no pages of their own', () => {
@@ -282,11 +365,15 @@ describe('componentReachText (#3471)', () => {
   it('says a design in the shared header or footer reaches every page', () => {
     const { s, home, defId } = made([]);
     const onHome = Object.values(s.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
-    const moved = applyOperations(place(s, { kind: 'shell', id: 'footer' }, defId), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    const moved = applyOperations(place(s, { kind: 'shell', id: 'footer' }, defId), [
+      { type: 'node.remove', owner: home, nodeId: onHome }
+    ]).state;
     expect(componentReachText(moved, defId)).toBe('every page');
     // The shared header's own design, as a starter places it.
     const business = createStarterState('business', 'Harbour', false);
-    const header = Object.values(business.components).find((d) => d.category === 'shell' && placesOf(business, d.id).some((p) => p.owner.kind === 'shell' && p.owner.id === 'header'));
+    const header = Object.values(business.components).find(
+      (d) => d.category === 'shell' && placesOf(business, d.id).some((p) => p.owner.kind === 'shell' && p.owner.id === 'header')
+    );
     expect(header).toBeTruthy();
     expect(componentReachText(business, header!.id)).toBe('every page');
   });
@@ -306,7 +393,13 @@ describe('componentReachText (#3471)', () => {
     template.site.storefront = { ...template.site.storefront, collectionTemplate: defId } as never;
     expect(componentReachText(template, defId)).toBe('not placed anywhere yet');
     const connected = structuredClone(template);
-    connected.site.shopify = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10' } as never;
+    connected.site.shopify = {
+      connectionId: 'store',
+      provider: 'shopify',
+      mode: 'live',
+      shopDomain: 'harbour-lane.myshopify.com',
+      apiVersion: '2026-10'
+    } as never;
     expect(componentReachText(connected, defId)).toBe('every collection page');
   });
 

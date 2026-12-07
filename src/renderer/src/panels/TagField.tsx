@@ -19,11 +19,27 @@ function headingNote(tag: string): string | null {
  * The HTML tag of a container or plain text, as a select. Tags that don't fit where it sits (a list item outside a
  * list) are shown but can't be chosen; a fold under the select says why, since an open native menu shows no tooltips.
  */
-export function TagField({ state, owner, node, onChange, label = 'Tag', hint }: { state: ProjectState; owner: OwnerRef; node: ElementNode | TextNode; onChange: (tag: string) => void; label?: string; hint?: string }) {
+export function TagField({
+  state,
+  owner,
+  node,
+  onChange,
+  label = 'Tag',
+  hint
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  node: ElementNode | TextNode;
+  onChange: (tag: string) => void;
+  label?: string;
+  hint?: string;
+}) {
   const whyId = useId();
   const fits = useMemo(() => {
     try {
-      return new Map(tagOptions(state, owner, node.id).map((o) => [o.tag, o.problem && standingReason(o.tag, o.problem, o.self, node.kind)]));
+      return new Map(
+        tagOptions(state, owner, node.id).map((o) => [o.tag, o.problem && standingReason(o.tag, o.problem, o.self, node.kind)])
+      );
     } catch {
       return new Map<string, string | null>();
     }
@@ -33,13 +49,23 @@ export function TagField({ state, owner, node, onChange, label = 'Tag', hint }: 
   const blocked = groups.reduce((n, g) => n + g.options.filter((o) => o.problem).length, 0);
   // A tag from a hand-edited document is an error to put right; otherwise a heading says what its level does.
   const what = node.kind === 'text' ? 'this text' : 'this container';
-  const error = unknown === null ? undefined : unknown ? `“${unknown}” isn’t a tag ${what} can use. Choose one from the list to replace it.` : 'This has no tag. Choose one from the list.';
+  const error =
+    unknown === null
+      ? undefined
+      : unknown
+        ? `“${unknown}” isn’t a tag ${what} can use. Choose one from the list to replace it.`
+        : 'This has no tag. Choose one from the list.';
   const heading = headingNote(value);
   const note: ReactNode = hint && heading ? `${hint} ${heading}` : (hint ?? heading ?? undefined);
   return (
     <div className="tag-field">
       <Field label={label} hint={note} error={error}>
-        <select className="select" value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={reasons.length ? whyId : undefined}>
+        <select
+          className="select"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-describedby={reasons.length ? whyId : undefined}
+        >
           {unknown !== null && (
             <option value={unknown} disabled>
               {unknown ? `Unsupported: ${unknown}` : 'No tag'}

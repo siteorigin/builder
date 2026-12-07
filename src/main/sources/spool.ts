@@ -35,13 +35,16 @@ const same = (a: Stats, b: Stats) => a.ino === b.ino && a.dev === b.dev;
 export async function sweepSpools(root: string): Promise<void> {
   const st = await fs.lstat(root).catch(() => null);
   if (!st?.isDirectory()) return;
-  const names = (await fs.readdir(root).catch(() => [] as string[])).filter((name) => name.startsWith(PREFIX) && !inUse.has(join(root, name)));
+  const names = (await fs.readdir(root).catch(() => [] as string[])).filter(
+    (name) => name.startsWith(PREFIX) && !inUse.has(join(root, name))
+  );
   await Promise.all(
     names.map(async (name) => {
       const at = join(root, name);
       // Only a folder this module made: a link (to anywhere) is taken away itself, never what it leads to.
       const entry = await fs.lstat(at).catch(() => null);
-      if (entry?.isDirectory() || entry?.isSymbolicLink()) await fs.rm(at, { recursive: entry.isDirectory(), force: true, maxRetries: 3 }).catch(() => undefined);
+      if (entry?.isDirectory() || entry?.isSymbolicLink())
+        await fs.rm(at, { recursive: entry.isDirectory(), force: true, maxRetries: 3 }).catch(() => undefined);
     })
   );
 }

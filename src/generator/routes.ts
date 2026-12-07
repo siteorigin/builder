@@ -50,7 +50,16 @@ import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, shippedCod
 import { webMcpOn } from '@shared/webmcp';
 import { siteGlobalCss } from '@shared/site-code';
 import { linkEventsScript } from './link-events';
-import { CONSENT_BANNER, CONSENT_SETTINGS, CONSENT_TEMPLATE_ID, consentPolicy, consentScript, consentStorageKey, publishedHeadParts, showsConsent } from './privacy-consent';
+import {
+  CONSENT_BANNER,
+  CONSENT_SETTINGS,
+  CONSENT_TEMPLATE_ID,
+  consentPolicy,
+  consentScript,
+  consentStorageKey,
+  publishedHeadParts,
+  showsConsent
+} from './privacy-consent';
 import { consentDenials, integrationCookies } from '@shared/integrations';
 import { verificationHead } from '@shared/site-verification';
 import { pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE } from './webmcp';
@@ -58,14 +67,46 @@ import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, treeSh
 import type { TrailStep } from './seo-graph';
 import { feedLink } from './rss';
 import { siteTwitterHandle } from '@shared/site-identity';
-import { type GenerateOptions, js, RUNTIME_DIR, HEADER_NOTE, MARKDOWN_ALTERNATE, routeId, isShopifyDemo, SHOPIFY_DEMO_NOTE, SHOPIFY_DEMO_META, SEARCH_NOINDEX_META } from './primitives';
+import {
+  type GenerateOptions,
+  js,
+  RUNTIME_DIR,
+  HEADER_NOTE,
+  MARKDOWN_ALTERNATE,
+  routeId,
+  isShopifyDemo,
+  SHOPIFY_DEMO_NOTE,
+  SHOPIFY_DEMO_META,
+  SEARCH_NOINDEX_META
+} from './primitives';
 import { translationVersions, languageSelectorSets } from './translations';
 import { resolveImage, type ImageSource } from './resolve';
 import { preloadUploadedFontFiles } from './tokens';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { appearPlumbing, SCRIPTS_CLASS } from './style-rules';
-import { type EmitCtx, emitNodes, useImport, renderImports, editingState, hotBoundary, actionOwner, rendersAsCard, actionImages, imageSizes, takesEager, emitNode, pad } from './markup';
-import { archiveRouteIds, languageSections, languagesByRoute, pageAlternates, routeDirectionsJs, routeLanguagesJs } from './route-languages';
+import {
+  type EmitCtx,
+  emitNodes,
+  useImport,
+  renderImports,
+  editingState,
+  hotBoundary,
+  actionOwner,
+  rendersAsCard,
+  actionImages,
+  imageSizes,
+  takesEager,
+  emitNode,
+  pad
+} from './markup';
+import {
+  archiveRouteIds,
+  languageSections,
+  languagesByRoute,
+  pageAlternates,
+  routeDirectionsJs,
+  routeLanguagesJs
+} from './route-languages';
 import { redirectFile, redirectPages } from './redirects';
 
 export function pageFile(page: PageDoc): string {
@@ -80,7 +121,11 @@ export function pageFile(page: PageDoc): string {
  * page's other versions (its own among them). User text is emitted as Svelte string literals, never as template
  * text, so "{" cannot become code.
  */
-export function seoHead(state: ProjectState, meta: Omit<SeoMetadata, 'subject'>, opts: { article: boolean; alternates: readonly string[] }): string[] {
+export function seoHead(
+  state: ProjectState,
+  meta: Omit<SeoMetadata, 'subject'>,
+  opts: { article: boolean; alternates: readonly string[] }
+): string[] {
   const head: string[] = [`\t<title>{${js(meta.title)}}</title>`];
   if (meta.description) head.push(`\t<meta name="description" content={${js(meta.description)}} />`);
   head.push(`\t<meta property="og:type" content="${opts.article ? 'article' : 'website'}" />`);
@@ -165,40 +210,62 @@ function heroImage(ctx: EmitCtx, root: string): HeroPicture | null {
   const { state, tree } = ctx;
   let hero: HeroPicture | null = null;
   const sizingParents: EmitCtx['sizingParents'] = new Map();
-  firstSectionImages(state, tree, ctx.rctx.entry, (n, scope, def) => {
-    let value = evaluate(n.image, scope) as ImageValue | null | undefined;
-    // A placement's empty value shows the property's default, as the placement passes it (see resolveValue).
-    if (value == null && def && isBinding(n.image) && '$prop' in n.image) value = def.properties[n.image.$prop]?.default as ImageValue | undefined;
-    const id = value && typeof value === 'object' ? value.assetId : null;
-    if (typeof id !== 'string' || !Object.hasOwn(state.assets.assets, id) || state.assets.assets[id]?.kind !== 'image') return false;
-    let image = resolveImage(value, ctx.rctx);
-    if (!image?.src) return false;
-    // The image as its own design (or the page) emits it, so its sizes are the ones its markup carries.
-    const owner: EmitCtx = { state, file: '', imports: new Map(), instrument: false, def: def ?? null, tree: def?.tree ?? tree, ctxExpr: def ? `component:${def.id}` : ctx.ctxExpr, items: [], rctx: ctx.rctx, indent: 0, locals: new Map(), sizingParents };
-    const card = actionOwner(owner, n.id);
-    if (card && rendersAsCard(owner, card) && (isBinding(card.action) ? evaluate(card.action, scope) : card.action) === 'image') {
-      // Which of two images the card opens, and so which shows as a thumbnail, the page works out as it renders.
-      if (actionImages(owner, card).length > 1) return true;
-      image = thumbnailOf(image);
-    }
-    hero = { image, sizes: imageSizes(owner, n) ?? '100vw' };
-    return true;
-  }, (def, props) => {
-    // A code placement's picture is its one image property, when its markup shows it as the head can read it (see
-    // eagerCodeImage). Outside lists in the first section, it is handed `so_eager` whenever it takes the flag.
-    const source = def.source ?? '';
-    const prop = codeImageProp(def);
-    const value = (prop ? (props[prop] ?? def.properties[prop]?.default) : null) as ImageValue | null | undefined;
-    const id = value && typeof value === 'object' ? value.assetId : null;
-    const chosen = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id]?.kind === 'image';
-    const shown = prop && chosen ? eagerCodeImage(source, prop, takesEager(state, def)) : null;
-    const image = shown ? resolveImage(value!, ctx.rctx) : null;
-    // Code that may load a picture eagerly in a way the head cannot read (or a picture of its own, which browsers load
-    // eagerly) ends the walk with none, rather than asking for a later picture than the one the page loads first.
-    if (!shown || !image?.src) return ((chosen || !prop) && /\beager\b/.test(source)) || /<(?:img|picture)\b/i.test(source.replace(/<!--[\s\S]*?-->/g, ''));
-    hero = { image: shown.thumbnail ? thumbnailOf(image) : image, sizes: shown.sizes };
-    return true;
-  }, root);
+  firstSectionImages(
+    state,
+    tree,
+    ctx.rctx.entry,
+    (n, scope, def) => {
+      let value = evaluate(n.image, scope) as ImageValue | null | undefined;
+      // A placement's empty value shows the property's default, as the placement passes it (see resolveValue).
+      if (value == null && def && isBinding(n.image) && '$prop' in n.image)
+        value = def.properties[n.image.$prop]?.default as ImageValue | undefined;
+      const id = value && typeof value === 'object' ? value.assetId : null;
+      if (typeof id !== 'string' || !Object.hasOwn(state.assets.assets, id) || state.assets.assets[id]?.kind !== 'image') return false;
+      let image = resolveImage(value, ctx.rctx);
+      if (!image?.src) return false;
+      // The image as its own design (or the page) emits it, so its sizes are the ones its markup carries.
+      const owner: EmitCtx = {
+        state,
+        file: '',
+        imports: new Map(),
+        instrument: false,
+        def: def ?? null,
+        tree: def?.tree ?? tree,
+        ctxExpr: def ? `component:${def.id}` : ctx.ctxExpr,
+        items: [],
+        rctx: ctx.rctx,
+        indent: 0,
+        locals: new Map(),
+        sizingParents
+      };
+      const card = actionOwner(owner, n.id);
+      if (card && rendersAsCard(owner, card) && (isBinding(card.action) ? evaluate(card.action, scope) : card.action) === 'image') {
+        // Which of two images the card opens, and so which shows as a thumbnail, the page works out as it renders.
+        if (actionImages(owner, card).length > 1) return true;
+        image = thumbnailOf(image);
+      }
+      hero = { image, sizes: imageSizes(owner, n) ?? '100vw' };
+      return true;
+    },
+    (def, props) => {
+      // A code placement's picture is its one image property, when its markup shows it as the head can read it (see
+      // eagerCodeImage). Outside lists in the first section, it is handed `so_eager` whenever it takes the flag.
+      const source = def.source ?? '';
+      const prop = codeImageProp(def);
+      const value = (prop ? (props[prop] ?? def.properties[prop]?.default) : null) as ImageValue | null | undefined;
+      const id = value && typeof value === 'object' ? value.assetId : null;
+      const chosen = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id]?.kind === 'image';
+      const shown = prop && chosen ? eagerCodeImage(source, prop, takesEager(state, def)) : null;
+      const image = shown ? resolveImage(value!, ctx.rctx) : null;
+      // Code that may load a picture eagerly in a way the head cannot read (or a picture of its own, which browsers load
+      // eagerly) ends the walk with none, rather than asking for a later picture than the one the page loads first.
+      if (!shown || !image?.src)
+        return ((chosen || !prop) && /\beager\b/.test(source)) || /<(?:img|picture)\b/i.test(source.replace(/<!--[\s\S]*?-->/g, ''));
+      hero = { image: shown.thumbnail ? thumbnailOf(image) : image, sizes: shown.sizes };
+      return true;
+    },
+    root
+  );
   return hero;
 }
 
@@ -216,7 +283,14 @@ function thumbnailOf(image: Record<string, unknown>): Record<string, unknown> {
   const largest = own.reduce((a, b) => (parseInt(b[1], 10) > parseInt(a[1], 10) ? b : a));
   const { sources, ...rest } = image;
   const kept = Array.isArray(sources)
-    ? (sources as ImageSource[]).map((x) => ({ ...x, srcset: smaller(x.srcset).map((c) => c.join(' ')).join(', ') })).filter((x) => x.srcset)
+    ? (sources as ImageSource[])
+        .map((x) => ({
+          ...x,
+          srcset: smaller(x.srcset)
+            .map((c) => c.join(' '))
+            .join(', ')
+        }))
+        .filter((x) => x.srcset)
     : [];
   return { ...rest, src: largest[0], srcset: own.map((c) => c.join(' ')).join(', '), ...(kept.length ? { sources: kept } : {}) };
 }
@@ -242,7 +316,9 @@ export function heroPreload(hero: HeroPicture | null): string | null {
       .join(', ')}].join(', ')`;
   const sources = Array.isArray(image.sources) ? (image.sources as ImageSource[]) : [];
   const chosen = sources[0] ?? (typeof image.srcset === 'string' ? { srcset: image.srcset } : null);
-  const attrs = chosen ? `${'type' in chosen ? ` type=${js(chosen.type)}` : ''} imagesrcset={${set(chosen.srcset)}} imagesizes=${js(sizes)}` : ` href={${url(String(image.src))}}`;
+  const attrs = chosen
+    ? `${'type' in chosen ? ` type=${js(chosen.type)}` : ''} imagesrcset={${set(chosen.srcset)}} imagesizes=${js(sizes)}`
+    : ` href={${url(String(image.src))}}`;
   return `\t<link rel="preload" as="image" fetchpriority="high"${attrs} />`;
 }
 
@@ -251,11 +327,18 @@ export function heroPreload(hero: HeroPicture | null): string | null {
  * that show it, as the Svelte context BREADCRUMB_CONTEXT: only while `tree` shows a component that reads it, and the
  * document has somewhere above it to lead back to. Empty otherwise, so every other page is written as before.
  */
-export function breadcrumbContext(state: ProjectState, tree: NodeTree, steps: (state: ProjectState) => TrailStep[]): { imports: string; script: string } | null {
+export function breadcrumbContext(
+  state: ProjectState,
+  tree: NodeTree,
+  steps: (state: ProjectState) => TrailStep[]
+): { imports: string; script: string } | null {
   if (!treeShowsBreadcrumb(state, tree)) return null;
   const trail = steps(state);
   if (!trail.length) return null;
-  return { imports: `\timport { setContext as so_setContext } from 'svelte';`, script: `\tso_setContext(${js(BREADCRUMB_CONTEXT)}, ${js(trail)});` };
+  return {
+    imports: `\timport { setContext as so_setContext } from 'svelte';`,
+    script: `\tso_setContext(${js(BREADCRUMB_CONTEXT)}, ${js(trail)});`
+  };
 }
 
 export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
@@ -306,7 +389,9 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
   if (hasMarkdownMirror(state, { kind: 'page', pageId: page.id })) head.push(MARKDOWN_ALTERNATE);
   // The same page in other languages, and this one among them: each version lists the same set. Search engines read
   // only full addresses here, so without a public address there are none, as there are no canonical links.
-  if (base) for (const alt of alternates) head.push(`\t<link rel="alternate" hreflang=${js(alt.language)} href={${js(base + routeUrl(alt.route))}} />`);
+  if (base)
+    for (const alt of alternates)
+      head.push(`\t<link rel="alternate" hreflang=${js(alt.language)} href={${js(base + routeUrl(alt.route))}} />`);
   // Structured data: one connected graph of who publishes the site, the website, this page and its trail from Home,
   // its FAQ and contact sections. A page search engines are asked not to list, or one with no public URL, has none.
   const graph = graphScript(state, { kind: 'page', pageId: page.id });
@@ -388,11 +473,16 @@ function shellSets(state: ProjectState, part: ShellPart, multilingual: boolean):
     if (mark) byLanguage[code] = mark;
     else if (languageKey(code) !== languageKey(site) || directionIn(state.site, code) !== siteDirection(state.site)) foreign.push(code);
   }
-  const marked = (mark: string) => tree.rootIds.filter((id) => (shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined) ?? '') === mark);
+  const marked = (mark: string) =>
+    tree.rootIds.filter((id) => (shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined) ?? '') === mark);
   // A language's own nodes that no page shows (its pages all gone) are left out of the website.
   const used = [...new Set(Object.values(byLanguage))].sort();
   const unmarked = marked('');
-  return { sets: [...used.map((mark) => ({ mark, ids: marked(mark) })), { mark: '', ids: unmarked }], byLanguage, foreign: unmarked.length ? foreign : [] };
+  return {
+    sets: [...used.map((mark) => ({ mark, ids: marked(mark) })), { mark: '', ids: unmarked }],
+    byLanguage,
+    foreign: unmarked.length ? foreign : []
+  };
 }
 
 /** The component a shared part shown in another language than the page's goes in (ShellLanguage.svelte). */
@@ -446,7 +536,8 @@ function switcherJs({ routes, homes }: LanguageSwitch): string {
 /** Where the language switcher leads (./language-switcher), its links' IDs kept apart from every header menu's own. */
 function languageSwitchOf(state: ProjectState): LanguageSwitch | null {
   const taken = new Set<string>();
-  for (const menu of shellMenus(state, 'header')) for (const item of menuItems(menu) ?? []) if (typeof item?.id === 'string') taken.add(item.id);
+  for (const menu of shellMenus(state, 'header'))
+    for (const item of menuItems(menu) ?? []) if (typeof item?.id === 'string') taken.add(item.id);
   return languageSwitch(state, archiveRouteIds(state), taken);
 }
 
@@ -517,8 +608,15 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   };
   // A page in another language names the site as that language does (shared/site-text.ts): the layout looks the name up
   // by the language of the page it is on, or of the language section a missing address is in.
-  const siteNames = multilingual ? localizedSiteNames(state.site, [...languagesByRoute(state).map(([, language]) => language), ...languageSections(state).map((s) => s.language)]) : {};
-  const siteNameJs = Object.keys(siteNames).length ? `Object.hasOwn(SITE_NAMES, language) ? SITE_NAMES[language] : ${js(state.site.name)}` : js(state.site.name);
+  const siteNames = multilingual
+    ? localizedSiteNames(state.site, [
+        ...languagesByRoute(state).map(([, language]) => language),
+        ...languageSections(state).map((s) => s.language)
+      ])
+    : {};
+  const siteNameJs = Object.keys(siteNames).length
+    ? `Object.hasOwn(SITE_NAMES, language) ? SITE_NAMES[language] : ${js(state.site.name)}`
+    : js(state.site.name);
   const favicon = state.site.favicon && state.assets.assets[state.site.favicon];
   const iconHref = favicon ? favicon.file.replace(/^static\//, '') : DEFAULT_FAVICON;
   const iconType = favicon ? favicon.mime : 'image/svg+xml';
@@ -526,7 +624,13 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // the site says on its own in the language of the page they are on. The editor's preview of a site in one language
   // keeps them right as the author changes them: app.html names them only when the page first loads, and a hot update
   // never loads it again, so the canvas takes a new language or direction from this layout instead, in place.
-  const shellLanguagesJs = [shellSetsJs(headerSets, 'shellHeaderLanguage'), shellSetsJs(footerSets, 'shellFooterLanguage'), shellLanguageJs(state, headerSets, 'header'), shellLanguageJs(state, footerSets, 'footer'), switcher && hctx.menuSwitch ? switcherJs(switcher) : ''].join('');
+  const shellLanguagesJs = [
+    shellSetsJs(headerSets, 'shellHeaderLanguage'),
+    shellSetsJs(footerSets, 'shellFooterLanguage'),
+    shellLanguageJs(state, headerSets, 'header'),
+    shellLanguageJs(state, footerSets, 'footer'),
+    switcher && hctx.menuSwitch ? switcherJs(switcher) : ''
+  ].join('');
   const languages = multilingual
     ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);${Object.keys(siteNames).length ? `\n\t// The site's name in each language that names it otherwise than the site's own.\n\tconst SITE_NAMES = ${js(siteNames)};` : ''}${shellLanguagesJs}`
     : opts.instrument
@@ -554,15 +658,25 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   const crossFade = crossFadesPages(state, opts);
   const fadeImport = crossFade ? `\n\timport { crossFadePages } from '../lib/siteorigin/runtime/${PAGE_TRANSITION_FILE}';` : '';
   const fadeStart = crossFade ? `\n\t// One page cross-fades into the next as a visitor follows a link.\n\tcrossFadePages();` : '';
-  const appearImport = appear ? `${opts.instrument ? '' : `\n\timport { onMount } from 'svelte';`}\n\timport { observeAppear } from '../lib/siteorigin/runtime/${APPEAR_FILE}';` : '';
-  const appearStart = appear ? `\n\t// Sections and containers with an entrance fade or lift in as they first scroll into view.\n\tonMount(observeAppear);` : '';
-  const searchImport = offerSearch ? `${appear ? '' : `\n\timport { onMount } from 'svelte';`}\n\timport { offerSearch } from '../lib/siteorigin/runtime/${WEBMCP_SEARCH_FILE}';` : '';
-  const searchStart = offerSearch ? `\n\t// AI agents in the visitor's browser can search the site (WebMCP), in browsers that offer them tools.\n\tonMount(() => offerSearch(resolve));` : '';
+  const appearImport = appear
+    ? `${opts.instrument ? '' : `\n\timport { onMount } from 'svelte';`}\n\timport { observeAppear } from '../lib/siteorigin/runtime/${APPEAR_FILE}';`
+    : '';
+  const appearStart = appear
+    ? `\n\t// Sections and containers with an entrance fade or lift in as they first scroll into view.\n\tonMount(observeAppear);`
+    : '';
+  const searchImport = offerSearch
+    ? `${appear ? '' : `\n\timport { onMount } from 'svelte';`}\n\timport { offerSearch } from '../lib/siteorigin/runtime/${WEBMCP_SEARCH_FILE}';`
+    : '';
+  const searchStart = offerSearch
+    ? `\n\t// AI agents in the visitor's browser can search the site (WebMCP), in browsers that offer them tools.\n\tonMount(() => offerSearch(resolve));`
+    : '';
   // The visitor's Light/Dark switch goes in the shared header while the page shows it (see generator/color-scheme.ts).
   // The website also applies a remembered choice before anything is drawn; the editor's preview remembers none.
   const toggle = usesThemeToggle(state);
   const follow = toggle && !opts.instrument;
-  const toggleImport = toggle ? `\n\timport { ${follow ? 'followThemeChoice, ' : ''}startThemeToggle } from '../lib/siteorigin/runtime/${THEME_TOGGLE_FILE}';` : '';
+  const toggleImport = toggle
+    ? `\n\timport { ${follow ? 'followThemeChoice, ' : ''}startThemeToggle } from '../lib/siteorigin/runtime/${THEME_TOGGLE_FILE}';`
+    : '';
   // The browser's own colour (theme-color) follows the visitor's choice too, on every page, header or not.
   const toggleStart = toggle
     ? `${follow ? `\n\t// Every page, header or not, follows a choice made in another tab of the site.\n\t$effect(() => followThemeChoice());` : ''}${headerSets.foreign.length ? `\n\t// Its name, in the page's language, says so inside the site's own header on a page in another.\n\tconst toggleLang = visitorTextLang(() => shellHeaderLang);` : ''}\n\t// The visitor's Light/Dark switch, in the shared header while the page shows it.\n\t$effect(() => {\n\t\tif (!showHeader) return;\n\t\treturn startThemeToggle(() => text().themeToggle${headerSets.foreign.length ? `, () => toggleLang('themeToggle')` : ''});\n\t});\n\t// The colour the browser shows around the page follows the visitor's choice, not only the device's setting.\n\tlet chosenScheme = $state(null);\n\t$effect(() => {\n\t\tconst root = document.documentElement;\n\t\tconst read = () => (chosenScheme = root.dataset.soTheme ?? null);\n\t\tread();\n\t\tconst watch = new MutationObserver(read);\n\t\twatch.observe(root, { attributes: true, attributeFilter: ['data-so-theme'] });\n\t\treturn () => watch.disconnect();\n\t});`
@@ -589,8 +703,12 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // (see ./static-pages). Inserted by a hydrated page's client, as on arriving from one, the script never runs: the
   // header's own script is running there.
   const menuRoutes = opts.instrument ? [] : derived(state, 'staticHeaderRoutes', staticHeaderRouteIds);
-  const menuScript = menuRoutes.length ? `\n\t{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html ${js(HEADER_MENU_SCRIPT)}}{/if}` : '';
-  const menuRoutesDecl = menuRoutes.length ? `\n\t// The pages served as plain HTML that close the header's phone menu without its script.\n\tconst staticHeaderRoutes = new Set(${js(menuRoutes)});` : '';
+  const menuScript = menuRoutes.length
+    ? `\n\t{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html ${js(HEADER_MENU_SCRIPT)}}{/if}`
+    : '';
+  const menuRoutesDecl = menuRoutes.length
+    ? `\n\t// The pages served as plain HTML that close the header's phone menu without its script.\n\tconst staticHeaderRoutes = new Set(${js(menuRoutes)});`
+    : '';
   // The site's verification tags, its integrations' tags and its own head code (shared/site-verification.ts,
   // shared/integrations.ts, shared/site-code.ts), on the published website alone: never in the editor's preview, and
   // never under `vite dev`, which the editor's canvas runs, so the author's scripts never run while they edit and their
@@ -602,8 +720,13 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // An integration that counts only the first page a visitor opens hears of each page after it (shared/integrations.ts,
   // Integration.pageChanges), on the published website alone, like its tags.
   const pageChanges = !opts.instrument && tellsPageChanges(state.site);
-  const publishedImport = published || pageChanges ? `\n\timport { dev } from '$app/env';${pageChanges ? `\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/${PAGE_CHANGES_FILE}';` : ''}` : '';
-  const pageChangesStart = pageChanges ? `\n\t// The analytics services that count only the first page hear of each page after it.\n\tif (!dev) tellPageChanges();` : '';
+  const publishedImport =
+    published || pageChanges
+      ? `\n\timport { dev } from '$app/env';${pageChanges ? `\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/${PAGE_CHANGES_FILE}';` : ''}`
+      : '';
+  const pageChangesStart = pageChanges
+    ? `\n\t// The analytics services that count only the first page hear of each page after it.\n\tif (!dev) tellPageChanges();`
+    : '';
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
   const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';
   // A site selling from a Mock.shop demo store says so on every page of the website (#3218): its products are Shopify's
@@ -615,7 +738,9 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // What a visitor's browser kept of another store's (a demo the site was switched from: its catalogue and cart) is
   // let go as each page opens, in the editor's preview too, so nothing of it is shown or bought from this store.
   const forgetsStores = isShopifyConnection(state.site.shopify);
-  const storesImport = forgetsStores ? `\n\timport { SHOPIFY_CONNECTION } from '../lib/siteorigin/shopify-store';\n\timport { forgetOtherStores } from '../lib/siteorigin/shopify/storage';` : '';
+  const storesImport = forgetsStores
+    ? `\n\timport { SHOPIFY_CONNECTION } from '../lib/siteorigin/shopify-store';\n\timport { forgetOtherStores } from '../lib/siteorigin/shopify/storage';`
+    : '';
   const storesStart = forgetsStores
     ? `\n\t// What the browser kept of any other Shopify store's goes: this site sells from its own alone.\n\t$effect(() => {\n\t\ttry {\n\t\t\tforgetOtherStores(localStorage, SHOPIFY_CONNECTION);\n\t\t\tforgetOtherStores(sessionStorage, SHOPIFY_CONNECTION);\n\t\t} catch {\n\t\t\t// A browser that keeps nothing has nothing to forget.\n\t\t}\n\t});`
     : '';
@@ -705,7 +830,9 @@ export function globalCssFile(css: string): string {
  */
 export function publishedHead(state: ProjectState): string {
   const { now, waits } = publishedHeadParts(state.site);
-  const held = showsConsent(state) ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state)), integrationCookies(state.site), consentDenials(state.site))}` : '';
+  const held = showsConsent(state)
+    ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state)), integrationCookies(state.site), consentDenials(state.site))}`
+    : '';
   // Clicks on counted links, recorded only while the visitor accepts when the site asks (./link-events).
   return [verificationHead(state.site), now, held, linkEventsScript(state.site)].filter(Boolean).join('\n');
 }
@@ -736,7 +863,9 @@ export function generateAppHtml(state: ProjectState): string {
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-${preloadUploadedFontFiles(state).map((f) => `\t\t<link rel="preload" as="font" type="font/woff2" crossorigin href="%sveltekit.assets%/${f.slice('static/'.length)}" />\n`).join('')}		%sveltekit.head%
+${preloadUploadedFontFiles(state)
+  .map((f) => `\t\t<link rel="preload" as="font" type="font/woff2" crossorigin href="%sveltekit.assets%/${f.slice('static/'.length)}" />\n`)
+  .join('')}		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents">%sveltekit.body%</div>
@@ -784,7 +913,13 @@ export const storefrontImage = (state: ProjectState): string | null => {
  * (`deployTarget`, named only for a Node.js server; shared/deploy-target.ts).
  */
 export function generatePathsJson(state: ProjectState): string {
-  return JSON.stringify({ base: basePath(state), ...(runsOnNode(state.site) ? { deployTarget: 'node' } : {}), ...storefrontPaths(state) }, null, '\t') + '\n';
+  return (
+    JSON.stringify(
+      { base: basePath(state), ...(runsOnNode(state.site) ? { deployTarget: 'node' } : {}), ...storefrontPaths(state) },
+      null,
+      '\t'
+    ) + '\n'
+  );
 }
 
 /**
@@ -797,7 +932,11 @@ export function offersSearchTool(state: ProjectState): boolean {
 }
 
 /** The forms' tool names the shared header and footer take, while the site declares WebMCP tools: each part's, by node ID. */
-export function shellTools(state: ProjectState): { header: ReadonlyMap<string, string>; footer: ReadonlyMap<string, string>; names: string[] } {
+export function shellTools(state: ProjectState): {
+  header: ReadonlyMap<string, string>;
+  footer: ReadonlyMap<string, string>;
+  names: string[];
+} {
   const [header, footer] = derived(state, 'webmcpShellNames', shellToolNames);
   return { header: new Map(header), footer: new Map(footer), names: [...header, ...footer].map(([, name]) => name) };
 }

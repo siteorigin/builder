@@ -23,7 +23,11 @@ vi.mock('electron', () => ({
 }));
 /** Every file under `dir`, as forward-slash paths relative to it. */
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')) : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+    : [];
 // The website build, without SvelteKit: Home rendered on the server from the staged copy's own files, the components
 // it places with them, as the static site ships it.
 vi.mock('../../src/main/runtime/manager', async (original) => ({
@@ -40,7 +44,12 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     return { ok: true, logs: [] };
   }
 }));
-vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+vi.mock('../../src/main/runtime/stage', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/stage')>()),
+  KeptTools: class {
+    take = async () => ({ keep: async () => undefined });
+  }
+}));
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
@@ -139,7 +148,9 @@ describe('a theme code component’s editor markers', () => {
       if (webmcp) expect(readFileSync(join(out, files[1]), 'utf8')).toContain('toolname=');
       // The manifest lists the cleaned files as they are, so the copy reads as SiteOrigin Builder left it.
       expect(await editedGeneratedFile(out)).toBeNull();
-      const manifest = JSON.parse(readFileSync(join(out, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> };
+      const manifest = JSON.parse(readFileSync(join(out, 'siteorigin/generated-manifest.json'), 'utf8')) as {
+        files: Record<string, string>;
+      };
       for (const f of files) expect(manifest.files[f]).toBe(sha(readFileSync(join(out, f))));
       // The theme's canonical code keeps the marker, for the copy to write back when it is opened.
       expect(readFileSync(join(out, componentDocPath(form)), 'utf8')).toContain(`data-so-part=\\"${part}\\"`);
@@ -152,8 +163,16 @@ describe('a project code component’s editor markers', () => {
   it('are left out of its own source in both exports, while the project keeps them', async () => {
     let state = createStarterState('blank', 'Bookshop', false);
     state.site.baseUrl = 'https://books.example';
-    const created = applyOperations(state, [{ type: 'component.createCode', name: 'Total', source: '<output class="amount" data-so-part="total">Total: 10</output>\n' }]);
-    state = applyOperations(created.state, [{ type: 'node.insert', owner: { kind: 'page', id: created.state.site.homePageId }, definitionId: created.results[0].definitionId as string }]).state;
+    const created = applyOperations(state, [
+      { type: 'component.createCode', name: 'Total', source: '<output class="amount" data-so-part="total">Total: 10</output>\n' }
+    ]);
+    state = applyOperations(created.state, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: created.state.site.homePageId },
+        definitionId: created.results[0].definitionId as string
+      }
+    ]).state;
     const def = created.state.components[created.results[0].definitionId as string];
     const dir = temp('project');
     await (await ProjectSession.create(dir, state)).close();

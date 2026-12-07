@@ -16,7 +16,11 @@ const LINK = { type: 'url' as const, target: 'https://example.com/' };
 const LONG_CELLS: RichSpan[][] = [
   [{ text: 'PneumonoultramicroscopicsilicovolcanoconiosisSupercalifragilistic' }],
   [{ text: 'Read the ' }, { text: 'full booking terms, cancellation policy and accessibility notes', link: LINK }],
-  [{ text: 'A much longer answer than this column was designed for, written to see how the table copes when an author has a great deal to say' }]
+  [
+    {
+      text: 'A much longer answer than this column was designed for, written to see how the table copes when an author has a great deal to say'
+    }
+  ]
 ];
 
 /** Cells of the right-to-left fixture, taken in turn: Arabic words, Arabic with Latin and figures, and a link. */
@@ -44,7 +48,10 @@ function ids(has: string[], count: number, prefix: string): string[] {
 }
 
 function rowsOf(base: TableValue, columns: TableColumn[], count: number, cell: (row: number, column: number) => RichSpan[]): TableRow[] {
-  return ids(base.rows.map((r) => r.id).slice(0, count), count, 'row').map((id, r) => ({ id, cells: Object.fromEntries(columns.map((c, i) => [c.id, structuredClone(cell(r, i))])) }));
+  return ids(base.rows.map((r) => r.id).slice(0, count), count, 'row').map((id, r) => ({
+    id,
+    cells: Object.fromEntries(columns.map((c, i) => [c.id, structuredClone(cell(r, i))]))
+  }));
 }
 
 /** The fixture made from `base`, the table the component starts with. */
@@ -53,7 +60,11 @@ export function tableFixture(base: TableValue, fixture: TableFixture): TableValu
   if (fixture === 'empty') return { columns, rows: [] };
   if (fixture === 'long') return { columns, rows: rowsOf(base, columns, LONG_ROWS, (r, c) => LONG_CELLS[(r + c) % LONG_CELLS.length]) };
   if (fixture === 'rtl') return { columns, rows: rowsOf(base, columns, RTL_ROWS, (r, c) => RTL_CELLS[(r + c) % RTL_CELLS.length]) };
-  const all = ids(columns.map((c) => c.id), Math.max(columns.length, TABLE_LIMITS.columns), 'col').map((id, i) => columns[i] ?? { id, label: `Column ${i + 1}` });
+  const all = ids(
+    columns.map((c) => c.id),
+    Math.max(columns.length, TABLE_LIMITS.columns),
+    'col'
+  ).map((id, i) => columns[i] ?? { id, label: `Column ${i + 1}` });
   return { columns: all, rows: rowsOf(base, all, TABLE_LIMITS.rows, (r, c) => [{ text: `Row ${r + 1}, ${c + 1}` }]) };
 }
 
@@ -63,7 +74,9 @@ export function tableFixture(base: TableValue, fixture: TableFixture): TableValu
  * the largest: one table of that size tries the component's rendering of it.
  */
 export function tableSamples(def: ComponentDefinition, values: Record<string, unknown>, fixture: TableFixture): Record<string, TableValue> {
-  const tables = (Object.entries(def.properties).filter(([, s]) => s.type === 'table') as Array<[string, TableProp]>).filter(([, s]) => fixture !== 'empty' || !s.required);
+  const tables = (Object.entries(def.properties).filter(([, s]) => s.type === 'table') as Array<[string, TableProp]>).filter(
+    ([, s]) => fixture !== 'empty' || !s.required
+  );
   return Object.fromEntries(
     (fixture === 'largest' ? tables.slice(0, 1) : tables).flatMap(([name, schema]) => {
       const base = readTable(Object.hasOwn(values, name) ? values[name] : undefined, readTable(schema.default, { columns: [], rows: [] }));

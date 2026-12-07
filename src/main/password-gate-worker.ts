@@ -21,14 +21,25 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
 import { PASSWORD_ITERATIONS, type SitePassword } from '@shared/site-visibility';
-import { ERROR_MARK, LOCK_HEADERS, lockPageFiles, lockPageHtml, NEXT_MARK, PasswordBuildError, SESSION_COOKIE, SESSION_SECONDS, UNLOCK_PATH } from './password-gate';
+import {
+  ERROR_MARK,
+  LOCK_HEADERS,
+  lockPageFiles,
+  lockPageHtml,
+  NEXT_MARK,
+  PasswordBuildError,
+  SESSION_COOKIE,
+  SESSION_SECONDS,
+  UNLOCK_PATH
+} from './password-gate';
 
 /** The file at the root of a static website that Cloudflare Pages runs in front of it. */
 export const PAGES_GATE_FILE = '_worker.js';
 /** What a full site's own Worker entry is kept as, beside the check that takes its place. */
 export const WORKER_SITE_MODULE = 'siteorigin-site.js';
 /** The first line of every check this module writes: how a host's publish knows the gate from a file of the site's own. */
-export const WORKER_GATE_NOTE = '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';
+export const WORKER_GATE_NOTE =
+  '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';
 /** The files at the root of a static website that would take the gate's place, or route requests around it. */
 export const PAGES_SERVER_FILES = ['_worker.js', '_worker.bundle', '_routes.json'] as const;
 
@@ -48,7 +59,9 @@ export function rewriteRule(text: string): string | undefined {
   });
 }
 const rewriteStop = (rule: string, host: string) =>
-  new PasswordBuildError(`Password protected is on, but the website’s _redirects has a rule that shows one address’s content at another (${rule.trim()}), which could show a page or file without the password on ${host}, so nothing was delivered. Remove the rule from static/_redirects, then try again.`);
+  new PasswordBuildError(
+    `Password protected is on, but the website’s _redirects has a rule that shows one address’s content at another (${rule.trim()}), which could show a page or file without the password on ${host}, so nothing was delivered. Remove the rule from static/_redirects, then try again.`
+  );
 
 export interface WorkerGateOptions {
   /** The lock page, as lockPageHtml makes it. */
@@ -68,7 +81,10 @@ export interface WorkerGateOptions {
 
 /** The check a Cloudflare site runs in front of everything (see the top of this file). */
 export function workerPasswordModule(o: WorkerGateOptions): string {
-  if (o.password.iterations > PASSWORD_ITERATIONS) throw new PasswordBuildError('The site’s password was kept in a way Cloudflare can’t check. Set it again under Site visibility, then publish again.');
+  if (o.password.iterations > PASSWORD_ITERATIONS)
+    throw new PasswordBuildError(
+      'The site’s password was kept in a way Cloudflare can’t check. Set it again under Site visibility, then publish again.'
+    );
   return `${WORKER_GATE_NOTE}${o.site ? `import site from ${JSON.stringify(`./${o.site}`)};\n` : ''}
 const LOCK = ${JSON.stringify(o.lock)};
 const LOCK_HEADERS = ${JSON.stringify(LOCK_HEADERS)};
@@ -242,7 +258,10 @@ export default {
 `;
 }
 
-const unexpected = (what: string) => () => new PasswordBuildError(`Password protected is on, but the website’s ${what} is not built as SiteOrigin Builder expects, so the password check could not be added, and nothing was delivered. Try again.`);
+const unexpected = (what: string) => () =>
+  new PasswordBuildError(
+    `Password protected is on, but the website’s ${what} is not built as SiteOrigin Builder expects, so the password check could not be added, and nothing was delivered. Try again.`
+  );
 
 /** The built not-found page at the root of the pages in `pagesRoot`, or throws. */
 async function notFoundPage(pagesRoot: string, fail: () => Error): Promise<string> {
@@ -259,7 +278,9 @@ async function notFoundPage(pagesRoot: string, fail: () => Error): Promise<strin
 export async function protectPagesSite(out: string, base: string, state: ProjectState, password: SitePassword): Promise<{ key: string }> {
   for (const name of PAGES_SERVER_FILES)
     if (await fs.lstat(join(out, name)).catch(() => null))
-      throw new PasswordBuildError(`Password protected is on, but the website has its own ${name} (in static/), which Cloudflare Pages would run or route by in place of the password check, so nothing was delivered. Remove it from static/, then try again.`);
+      throw new PasswordBuildError(
+        `Password protected is on, but the website has its own ${name} (in static/), which Cloudflare Pages would run or route by in place of the password check, so nothing was delivered. Remove it from static/, then try again.`
+      );
   const proxied = rewriteRule(await fs.readFile(join(out, '_redirects'), 'utf8').catch(() => ''));
   if (proxied) throw rewriteStop(proxied, 'Cloudflare Pages');
   const fail = unexpected('static website');
@@ -276,7 +297,13 @@ export async function protectPagesSite(out: string, base: string, state: Project
  * kept as WORKER_SITE_MODULE and replaced, and its wrangler.json runs the Worker before its assets. Throws
  * PasswordBuildError when the build is not adapter-cloudflare's as expected. Returns the session key.
  */
-export async function protectWorkerSite(worker: string, assetsRoot: string, base: string, state: ProjectState, password: SitePassword): Promise<{ key: string }> {
+export async function protectWorkerSite(
+  worker: string,
+  assetsRoot: string,
+  base: string,
+  state: ProjectState,
+  password: SitePassword
+): Promise<{ key: string }> {
   const fail = unexpected('Cloudflare Worker');
   const entry = join(worker, 'index.js');
   const settingsFile = join(worker, 'wrangler.json');
@@ -289,11 +316,15 @@ export async function protectWorkerSite(worker: string, assetsRoot: string, base
     // Said below.
   }
   if (text === null || isWorkerGate(text) || !settings || settings.main !== 'index.js') throw fail();
-  for (const name of [WORKER_SITE_MODULE, `${WORKER_SITE_MODULE}.map`]) if (await fs.lstat(join(worker, name)).catch(() => null)) throw fail();
+  for (const name of [WORKER_SITE_MODULE, `${WORKER_SITE_MODULE}.map`])
+    if (await fs.lstat(join(worker, name)).catch(() => null)) throw fail();
   // Workers' static assets read the same rules as Pages, rewrites too.
   const proxied = rewriteRule(await fs.readFile(join(assetsRoot, '_redirects'), 'utf8').catch(() => ''));
   if (proxied) throw rewriteStop(proxied, 'Cloudflare Workers');
-  const assets = settings.assets && typeof settings.assets === 'object' && !Array.isArray(settings.assets) ? (settings.assets as Record<string, unknown>) : {};
+  const assets =
+    settings.assets && typeof settings.assets === 'object' && !Array.isArray(settings.assets)
+      ? (settings.assets as Record<string, unknown>)
+      : {};
   const binding = typeof assets.binding === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(assets.binding) ? assets.binding : 'ASSETS';
   const pages = join(assetsRoot, ...base.split('/').filter(Boolean));
   const lock = lockPageHtml(state, base, await notFoundPage(pages, fail));

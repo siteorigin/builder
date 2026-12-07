@@ -63,15 +63,31 @@ export function nativeMenu(): Surface[] {
       if (Array.isArray(item.submenu)) walk(item.submenu, [...path, item.label ?? '?'], p);
       else if (item.role) continue;
       else if (item.label) add(`menu:${[...path, item.label].join(' > ')}`, p);
-      else throw new Error(`An application menu item with no label or role under ${path.join(' > ') || 'the menu bar'}: read it in tests/coverage/surfaces.ts.`);
+      else
+        throw new Error(
+          `An application menu item with no label or role under ${path.join(' > ') || 'the menu bar'}: read it in tests/coverage/surfaces.ts.`
+        );
     }
   };
   // With a project open and without, for an author and a developer: an item offered only at Welcome, or only to
   // developers, is found too. Check for Updates… is offered only in a launch that updates itself (a packaged app a
   // person launched), so the menu is read without it, and with it as it first is and once an update is downloaded.
-  const actions = { command: () => undefined, history: () => () => undefined, view: () => () => undefined, pastePlain: () => undefined, openLink: () => undefined, about: () => undefined, copyBuildDetails: () => undefined, showLog: () => undefined, openNotices: () => undefined };
+  const actions = {
+    command: () => undefined,
+    history: () => () => undefined,
+    view: () => () => undefined,
+    pastePlain: () => undefined,
+    openLink: () => undefined,
+    about: () => undefined,
+    copyBuildDetails: () => undefined,
+    showLog: () => undefined,
+    openNotices: () => undefined
+  };
   for (const p of PLATFORMS)
-    for (const projectOpen of [true, false]) for (const developer of [true, false]) for (const updates of [null, { stage: 'idle' as const }, { stage: 'ready' as const, version: '2.0.0' }]) walk(appMenuTemplate(p, { projectOpen, developer, updates }, actions), [], p);
+    for (const projectOpen of [true, false])
+      for (const developer of [true, false])
+        for (const updates of [null, { stage: 'idle' as const }, { stage: 'ready' as const, version: '2.0.0' }])
+          walk(appMenuTemplate(p, { projectOpen, developer, updates }, actions), [], p);
   return [...found].map(([key, ps]) => ({ key, file: 'src/main/app-menu.ts', platforms: PLATFORMS.filter((p) => ps.has(p)) }));
 }
 
@@ -104,7 +120,13 @@ export function writingMenu(): Surface[] {
 // ---------------------------------------------------------------------------
 
 function parse(file: string): ts.SourceFile {
-  return ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  return ts.createSourceFile(
+    file,
+    readFileSync(file, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
 }
 
 function where(sf: ts.SourceFile, n: ts.Node): string {
@@ -139,7 +161,10 @@ export function texts(e: ts.Expression): string[] | null {
     const b = texts(e.whenFalse);
     return a || b ? [...(a ?? []), ...(b ?? [])] : null;
   }
-  if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.BarBarToken || e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) {
+  if (
+    ts.isBinaryExpression(e) &&
+    (e.operatorToken.kind === ts.SyntaxKind.BarBarToken || e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+  ) {
     const a = texts(e.left);
     const b = texts(e.right);
     return a || b ? [...(a ?? []), ...(b ?? [])] : null;
@@ -156,14 +181,19 @@ export function commands(): Surface[] {
     const p = props(n, sf);
     if (!p.has('run')) return;
     const id = p.get('id');
-    if (id === undefined) throw new Error(`A command with no id at ${where(sf, n)}: give it one, or read it in tests/coverage/surfaces.ts.`);
+    if (id === undefined)
+      throw new Error(`A command with no id at ${where(sf, n)}: give it one, or read it in tests/coverage/surfaces.ts.`);
     // An id made wholly from data (the Insert panel's choices) is keyed by the command's fixed group: `command:Insert:*`.
     const group = p.get('group');
     const ids = (id ? texts(id) : null) ?? (group && texts(group)?.length === 1 ? [`${texts(group)![0]}:*`] : null);
-    if (!ids) throw new Error(`A command whose id is made wholly from data, with no fixed group, at ${where(sf, n)}: give it a fixed prefix (\`page:\${id}\`).`);
+    if (!ids)
+      throw new Error(
+        `A command whose id is made wholly from data, with no fixed group, at ${where(sf, n)}: give it a fixed prefix (\`page:\${id}\`).`
+      );
     for (const t of ids) out.set(`command:${t}`, { key: `command:${t}`, file: where(sf, n) });
   });
-  if (out.size < 10) throw new Error(`Only ${out.size} command menu commands were found in CommandMenu.tsx: has the way commands are written changed?`);
+  if (out.size < 10)
+    throw new Error(`Only ${out.size} command menu commands were found in CommandMenu.tsx: has the way commands are written changed?`);
   return [...out.values()];
 }
 
@@ -203,7 +233,8 @@ export function shortcuts(): Surface[] {
       const left = c.left.getText(sf);
       if (left !== 'key' && left !== 'key.toLowerCase()') return;
       const k = texts(c.right);
-      if (!k || k.length !== 1 || k[0].includes('*')) throw new Error(`A shortcut compared with something other than a key name at ${where(sf, c)}.`);
+      if (!k || k.length !== 1 || k[0].includes('*'))
+        throw new Error(`A shortcut compared with something other than a key name at ${where(sf, c)}.`);
       out.set(`key:${k[0]}`, { key: `key:${k[0]}`, file: where(sf, c) });
     });
     // Keys listed together: ['c', 'v'].includes(key) (or key.toLowerCase()).
@@ -212,7 +243,8 @@ export function shortcuts(): Surface[] {
       const arg = c.arguments[0]?.getText(sf);
       if (arg !== 'key' && arg !== 'key.toLowerCase()') return;
       const list = c.expression.expression;
-      if (!ts.isArrayLiteralExpression(list)) throw new Error(`Shortcut keys listed in something other than a list of key names at ${where(sf, c)}.`);
+      if (!ts.isArrayLiteralExpression(list))
+        throw new Error(`Shortcut keys listed in something other than a list of key names at ${where(sf, c)}.`);
       for (const el of list.elements) {
         const k = ts.isExpression(el) ? texts(el) : null;
         if (!k || k.length !== 1) throw new Error(`A shortcut key that is not a key name at ${where(sf, el)}.`);
@@ -220,14 +252,16 @@ export function shortcuts(): Surface[] {
       }
     });
   });
-  if (!handler) throw new Error('handleShortcut was not found in Editor.tsx: has the editor\'s shortcut handler moved?');
+  if (!handler) throw new Error("handleShortcut was not found in Editor.tsx: has the editor's shortcut handler moved?");
   return [...out.values()];
 }
 
 /** The short name a menu's items are keyed by: the file that builds it, without its extension (every file of the Inspector's folder is the Inspector). */
 function menuOwner(file: string): string {
   if (relative(RENDERER, file).split(sep).slice(0, 2).join('/') === 'panels/inspector') return 'Inspector';
-  return basename(file).replace(/\.(tsx|ts)$/, '').replace(/Panel$/, '');
+  return basename(file)
+    .replace(/\.(tsx|ts)$/, '')
+    .replace(/Panel$/, '');
 }
 
 /**

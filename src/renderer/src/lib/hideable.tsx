@@ -23,7 +23,12 @@ const subscribe = () => unsubscribe;
 
 /** A view of the store that holds `state` (and the overlay's `drawn`) and never changes. */
 function heldView(state: State, drawn: OverlayState): StoreView {
-  return { getState: () => state, getInitialState: () => state, subscribe, overlay: { getState: () => drawn, getInitialState: () => drawn, subscribe } };
+  return {
+    getState: () => state,
+    getInitialState: () => state,
+    subscribe,
+    overlay: { getState: () => drawn, getInitialState: () => drawn, subscribe }
+  };
 }
 
 /**

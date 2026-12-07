@@ -15,7 +15,8 @@ const B64URL_RE = /^[A-Za-z0-9_-]*$/;
 const encodedLength = (bytes: number) => Math.ceil((bytes * 4) / 3);
 
 /** How many bytes part `seq` of a snapshot of `bytes` bytes in `count` parts holds: every part is full but the last. */
-const pieceLength = (seq: number, count: number, bytes: number) => (seq < count - 1 ? SNAPSHOT_CHUNK_BYTES : bytes - (count - 1) * SNAPSHOT_CHUNK_BYTES);
+const pieceLength = (seq: number, count: number, bytes: number) =>
+  seq < count - 1 ? SNAPSHOT_CHUNK_BYTES : bytes - (count - 1) * SNAPSHOT_CHUNK_BYTES;
 
 /**
  * `value`'s JSON in parts, with `revision` on each, or null when it is larger than `limit` (at most MAX_SNAPSHOT_BYTES)
@@ -49,7 +50,8 @@ export function snapshotChunks(value: unknown, revision: number, limit = MAX_SNA
 }
 
 /** Whether a payload or a result says it is a part of a snapshot, before it is checked: what it claims, not what it is. */
-export const isChunkPayload = (value: unknown): boolean => !!value && typeof value === 'object' && (value as { kind?: unknown }).kind === 'chunk';
+export const isChunkPayload = (value: unknown): boolean =>
+  !!value && typeof value === 'object' && (value as { kind?: unknown }).kind === 'chunk';
 
 /**
  * A part of a snapshot as it arrived, with its bytes, or null when it is not one: a revision, a count and a total that
@@ -115,7 +117,8 @@ export class SnapshotAssembly {
     };
     const chunk = readSnapshotChunk(value);
     if (!chunk) return refuse('A part of the snapshot could not be read.');
-    if (chunk.revision !== this.revision || chunk.count !== this.count || chunk.bytes !== this.bytes) return refuse('A part of another snapshot arrived.');
+    if (chunk.revision !== this.revision || chunk.count !== this.count || chunk.bytes !== this.bytes)
+      return refuse('A part of another snapshot arrived.');
     if (chunk.seq !== this.next) return refuse(`Part ${chunk.seq + 1} of the snapshot arrived when part ${this.next + 1} was due.`);
     chunk.piece.copy(buffer, chunk.seq * SNAPSHOT_CHUNK_BYTES);
     this.next++;

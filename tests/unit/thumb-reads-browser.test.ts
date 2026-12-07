@@ -67,12 +67,14 @@ async function render(previews: Array<Map<string, string>>): Promise<Array<{ bod
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
           if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           const file = at(id);
           if (!file) return null;
           if (file.path.endsWith('.css')) return { code: '', moduleType: 'js' };
           const source = previews[file.i].get(file.path)!;
-          if (file.path.endsWith('.svelte.js')) return { code: compileModule(source, { filename: file.path, generate: 'server' }).js.code, moduleType: 'js' };
+          if (file.path.endsWith('.svelte.js'))
+            return { code: compileModule(source, { filename: file.path, generate: 'server' }).js.code, moduleType: 'js' };
           if (!file.path.endsWith('.svelte')) return { code: source, moduleType: file.path.endsWith('.ts') ? 'ts' : 'js' };
           const compiled = compile(source, { filename: file.path, generate: 'server', runes: true, css: 'external' });
           if (compiled.css?.code) scoped[file.i].push(compiled.css.code);
@@ -80,7 +82,12 @@ async function render(previews: Array<Map<string, string>>): Promise<Array<{ bod
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The previews did not bundle');
@@ -88,22 +95,38 @@ async function render(previews: Array<Map<string, string>>): Promise<Array<{ bod
   try {
     const file = join(dir, 'previews.mjs');
     writeFileSync(file, chunk.code);
-    const mod = (await import(pathToFileURL(file).href)) as Record<string, unknown> & { render: (c: unknown, o: { props: Record<string, unknown> }) => { body: string } };
-    return previews.map((_, i) => ({ body: mod.render(mod[`P${i}`], { props: {} }).body.replace(/<!--[\s\S]*?-->/g, ''), scoped: scoped[i].join('\n') }));
+    const mod = (await import(pathToFileURL(file).href)) as Record<string, unknown> & {
+      render: (c: unknown, o: { props: Record<string, unknown> }) => { body: string };
+    };
+    return previews.map((_, i) => ({
+      body: mod.render(mod[`P${i}`], { props: {} }).body.replace(/<!--[\s\S]*?-->/g, ''),
+      scoped: scoped[i].join('\n')
+    }));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 /** Every preview of `specs` on `state`, as its page would show it. */
-async function shown(state: ProjectState, specs: Array<{ name: string; spec: Parameters<typeof generateComponentPreview>[1] }>): Promise<Shown[]> {
+async function shown(
+  state: ProjectState,
+  specs: Array<{ name: string; spec: Parameters<typeof generateComponentPreview>[1] }>
+): Promise<Shown[]> {
   const made = specs.flatMap(({ name, spec }) => {
     const out = generateComponentPreview(state, spec);
     return 'error' in out ? [] : [{ name, files: out.files }];
   });
   const parts = brandParts(state);
   const rendered = await render(made.map((m) => m.files));
-  return made.map((m, i) => ({ name: m.name, body: rendered[i].body, tokens: parts.tokens, css: [getTheme(state.site.themeId).baseCss, m.files.get(PREVIEW_COMPONENT_STYLES) ?? '', rendered[i].scoped, parts.globalCss].join('\n'), colours: parts.colours }));
+  return made.map((m, i) => ({
+    name: m.name,
+    body: rendered[i].body,
+    tokens: parts.tokens,
+    css: [getTheme(state.site.themeId).baseCss, m.files.get(PREVIEW_COMPONENT_STYLES) ?? '', rendered[i].scoped, parts.globalCss].join(
+      '\n'
+    ),
+    colours: parts.colours
+  }));
 }
 
 let browser: Browser | null = null;
@@ -121,14 +144,19 @@ afterAll(async () => {
 
 async function show(s: Pick<Shown, 'body' | 'tokens' | 'css'>, scheme: 'light' | 'dark' = 'light') {
   await page.emulateMedia({ colorScheme: scheme });
-  await page.setContent(`<!doctype html><html lang="en" dir="ltr" class="so-js"><head><style id="tokens"></style><style id="rest"></style><style id="still"></style></head><body>${s.body}</body></html>`);
-  await page.evaluate(([tokens, css, still]) => {
-    const g = globalThis as unknown as { document: { getElementById(id: string): { textContent: string } } };
-    g.document.getElementById('tokens').textContent = tokens;
-    g.document.getElementById('rest').textContent = css;
-    // As the hidden window shows it: every animation and transition at its end.
-    g.document.getElementById('still').textContent = still;
-  }, [s.tokens, s.css, STILL_CSS] as const);
+  await page.setContent(
+    `<!doctype html><html lang="en" dir="ltr" class="so-js"><head><style id="tokens"></style><style id="rest"></style><style id="still"></style></head><body>${s.body}</body></html>`
+  );
+  await page.evaluate(
+    ([tokens, css, still]) => {
+      const g = globalThis as unknown as { document: { getElementById(id: string): { textContent: string } } };
+      g.document.getElementById('tokens').textContent = tokens;
+      g.document.getElementById('rest').textContent = css;
+      // As the hidden window shows it: every animation and transition at its end.
+      g.document.getElementById('still').textContent = still;
+    },
+    [s.tokens, s.css, STILL_CSS] as const
+  );
   // And, as it does, once the fonts have arrived (or failed) and the page has drawn.
   await page.evaluate(`document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))`);
 }
@@ -175,12 +203,21 @@ async function holds(s: Shown, scheme: 'light' | 'dark'): Promise<string[] | nul
   const after = (await page.evaluate(LOOKS)) as string[];
   expect(after.length, s.name).toBe(before.length);
   const differs = after.findIndex((v, i) => v !== before[i]);
-  const what = differs < 0 ? '' : (() => {
-    const was = new Map(before[differs].split(';').map((d) => [d.slice(0, d.indexOf(':')), d]));
-    const now = after[differs].split(';').filter((d) => was.get(d.slice(0, d.indexOf(':'))) !== d);
-    return `element ${Math.floor(differs / 4)}${['', '::before', '::after', '::marker'][differs % 4]}: ${now.slice(0, 6).map((d) => `${was.get(d.slice(0, d.indexOf(':'))) ?? '(none)'} -> ${d}`).join(' | ')}`;
-  })();
-  expect(differs, `${s.name} (${scheme}): changing colours it does not read (${[...s.colours].filter((c) => !reads.includes(c)).join(', ')}) changed how it looks: ${what}`).toBe(-1);
+  const what =
+    differs < 0
+      ? ''
+      : (() => {
+          const was = new Map(before[differs].split(';').map((d) => [d.slice(0, d.indexOf(':')), d]));
+          const now = after[differs].split(';').filter((d) => was.get(d.slice(0, d.indexOf(':'))) !== d);
+          return `element ${Math.floor(differs / 4)}${['', '::before', '::after', '::marker'][differs % 4]}: ${now
+            .slice(0, 6)
+            .map((d) => `${was.get(d.slice(0, d.indexOf(':'))) ?? '(none)'} -> ${d}`)
+            .join(' | ')}`;
+        })();
+  expect(
+    differs,
+    `${s.name} (${scheme}): changing colours it does not read (${[...s.colours].filter((c) => !reads.includes(c)).join(', ')}) changed how it looks: ${what}`
+  ).toBe(-1);
   return reads;
 }
 
@@ -218,10 +255,28 @@ describe.skipIf(!engine)('what a thumbnail can show of the site’s colours', ()
 
   /** Two cards of the project's own, one painted on the brand colour, shown as their previews are. */
   async function cards(): Promise<[Shown, Shown]> {
-    const card = (name: string) => ({ type: 'component.upsert', name, properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'article', children: ['title', 'body'] }, { kind: 'text', id: 'title', tag: 'h3', text: name }, { kind: 'text', id: 'body', tag: 'p', text: 'A plain card.' }] });
+    const card = (name: string) => ({
+      type: 'component.upsert',
+      name,
+      properties: {},
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'article', children: ['title', 'body'] },
+        { kind: 'text', id: 'title', tag: 'h3', text: name },
+        { kind: 'text', id: 'body', tag: 'p', text: 'A plain card.' }
+      ]
+    });
     const made = applyOperations(createStarterState('business', 'Thumb Studio', false), [card('Plain card'), card('Brand card')] as never);
     const [plain, brand] = made.results.map((r) => r.definitionId as string);
-    const painted = applyOperations(made.state, [{ type: 'node.setStyle', owner: { kind: 'component', id: brand }, nodeId: made.state.components[brand].tree!.rootIds[0], scope: 'base', property: 'background', value: { token: 'color.brand' } }] as never).state;
+    const painted = applyOperations(made.state, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'component', id: brand },
+        nodeId: made.state.components[brand].tree!.rootIds[0],
+        scope: 'base',
+        property: 'background',
+        value: { token: 'color.brand' }
+      }
+    ] as never).state;
     const [p, b] = await shown(painted, [
       { name: 'plain', spec: { definitionId: plain } },
       { name: 'brand', spec: { definitionId: brand } }
@@ -242,10 +297,14 @@ describe.skipIf(!engine)('what a thumbnail can show of the site’s colours', ()
 });
 
 describe.skipIf(!engine)('what the script must not be fooled by', () => {
-  const page0 = (css: string, body: string, tokens = ':root { --a: red; --b: blue; --c: green; --d: black; }') => show({ tokens, css, body });
+  const page0 = (css: string, body: string, tokens = ':root { --a: red; --b: blue; --c: green; --d: black; }') =>
+    show({ tokens, css, body });
 
   it('reads a property a shorthand names, alone or beside a longhand, and through another property', async () => {
-    await page0('.x { background: var(--a); margin: var(--b) 0; } .y { --mine: var(--c); color: var(--mine); }', '<p class="x">x</p><p class="y">y</p>');
+    await page0(
+      '.x { background: var(--a); margin: var(--b) 0; } .y { --mine: var(--c); color: var(--mine); }',
+      '<p class="x">x</p><p class="y">y</p>'
+    );
     expect(await readsNow()).toEqual(['--a', '--b', '--c', '--mine']);
     // Written back part by part, with no values: every name its stylesheet holds counts, as far as the rule applies.
     await page0('.x { border: 1px solid var(--b); border-top-color: red; } .other { color: var(--d); }', '<p class="x">x</p>');
@@ -258,7 +317,10 @@ describe.skipIf(!engine)('what the script must not be fooled by', () => {
   });
 
   it('keeps a quoted pseudo-element name conservative while testing unrelated pseudo-element selectors', async () => {
-    await page0('[aria-label="::selection"] { background: var(--a); } [title="::before"] { color: var(--b); } [title=x]::before { color: var(--c); } .unused[role="tab"]::after { color: var(--d); }', '<p aria-label="::selection">p</p>');
+    await page0(
+      '[aria-label="::selection"] { background: var(--a); } [title="::before"] { color: var(--b); } [title=x]::before { color: var(--c); } .unused[role="tab"]::after { color: var(--d); }',
+      '<p aria-label="::selection">p</p>'
+    );
     expect(await readsNow()).toEqual(['--a', '--b']);
   });
 
@@ -275,7 +337,8 @@ describe.skipIf(!engine)('what the script must not be fooled by', () => {
 
   it('takes from a page’s answer only names as the script reads them, sorted and each once', () => {
     expect(parseReads({ reads: ['--a', '--b'] })).toEqual(['--a', '--b']);
-    for (const reads of [['--b', '--a'], ['--a', '--a'], ['--a --b'], ['-a'], ['--a\\61'], ['--'], 'x', [1]]) expect(parseReads({ reads }), JSON.stringify(reads)).toBeNull();
+    for (const reads of [['--b', '--a'], ['--a', '--a'], ['--a --b'], ['-a'], ['--a\\61'], ['--'], 'x', [1]])
+      expect(parseReads({ reads }), JSON.stringify(reads)).toBeNull();
     expect(parseReads(null)).toBeNull();
   });
 
@@ -290,11 +353,16 @@ describe.skipIf(!engine)('what the script must not be fooled by', () => {
   });
 
   it('counts the selection’s colours only while something is selected or focused', async () => {
-    await page0('::selection { background: var(--a); } :focus-visible { outline-color: var(--b); }', '<p id="t">text</p><input id="i"><button id="button">Go</button>');
+    await page0(
+      '::selection { background: var(--a); } :focus-visible { outline-color: var(--b); }',
+      '<p id="t">text</p><input id="i"><button id="button">Go</button>'
+    );
     expect(await readsNow()).toEqual([]);
     await page.evaluate(`document.getElementById('button').focus()`);
     expect(await readsNow()).toEqual(['--b']);
-    await page.evaluate(`(() => { document.getElementById('button').blur(); const r = document.createRange(); r.selectNodeContents(document.getElementById('t')); getSelection().addRange(r); })()`);
+    await page.evaluate(
+      `(() => { document.getElementById('button').blur(); const r = document.createRange(); r.selectNodeContents(document.getElementById('t')); getSelection().addRange(r); })()`
+    );
     expect(await readsNow()).toEqual(['--a']);
     await page.evaluate(`(() => { getSelection().removeAllRanges(); document.getElementById('i').focus(); })()`);
     expect(await readsNow()).toEqual(['--a', '--b']);
@@ -303,12 +371,17 @@ describe.skipIf(!engine)('what the script must not be fooled by', () => {
   it('counts a registered highlight’s colours', async () => {
     await page0('::highlight(hit) { background: var(--a); }', '<p id="t">text</p>');
     expect(await readsNow()).toEqual([]);
-    await page.evaluate(`(() => { const r = new Range(); r.selectNodeContents(document.getElementById('t')); CSS.highlights.set('hit', new Highlight(r)); })()`);
+    await page.evaluate(
+      `(() => { const r = new Range(); r.selectNodeContents(document.getElementById('t')); CSS.highlights.set('hit', new Highlight(r)); })()`
+    );
     expect(await readsNow()).toEqual(['--a']);
   });
 
   it('counts generated content and markers where their element is, and pseudo-elements of no element not at all', async () => {
-    await page0('p::before { content: ""; background: var(--a); } li::marker { color: var(--b); } .none::after { color: var(--c); }', '<p>p</p><ul><li>i</li></ul>');
+    await page0(
+      'p::before { content: ""; background: var(--a); } li::marker { color: var(--b); } .none::after { color: var(--c); }',
+      '<p>p</p><ul><li>i</li></ul>'
+    );
     expect(await readsNow()).toEqual(['--a', '--b']);
   });
 

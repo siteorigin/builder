@@ -196,7 +196,10 @@ describe('workspace state per project', () => {
     };
     /** What the opening sent the editor once attached in the background: its first snapshot, or why it was closed again. */
     const outcome = async () => {
-      const failed = () => sent.filter(([ch, p]) => ch === 'runtime:status' && (p as { state?: string })?.state === 'error').map(([, p]) => (p as { message?: string }).message);
+      const failed = () =>
+        sent
+          .filter(([ch, p]) => ch === 'runtime:status' && (p as { state?: string })?.state === 'error')
+          .map(([, p]) => (p as { message?: string }).message);
       const shown = () => sent.some(([ch]) => ch === 'project:changed');
       await vi.waitFor(() => expect(shown() || failed().length > 0).toBe(true));
       return { shown: shown(), failed: failed() };
@@ -293,7 +296,10 @@ describe('workspace state per project', () => {
     await c.close();
     expect(await c.open(a)).toEqual({ ok: true });
     // The same history entry is still the newest one, but the notification belonged to the earlier opening.
-    expect(await c.undoEntry(r.entryId!, first)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.' } });
+    expect(await c.undoEntry(r.entryId!, first)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.' }
+    });
     expect(c.session!.state.site.name).toBe('Renamed');
     expect((await c.undoEntry(r.entryId!, opening(c))).ok).toBe(true);
     expect(c.session!.state.site.name).toBe('Alpha');
@@ -306,11 +312,20 @@ describe('workspace state per project', () => {
     const r = await c.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site' });
     await c.close();
     expect(await c.open(a)).toEqual({ ok: true });
-    expect(await c.stepHistory(r.entryId!, 'undo', {}, first)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.' } });
+    expect(await c.stepHistory(r.entryId!, 'undo', {}, first)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.' }
+    });
     expect(c.session!.state.site.name).toBe('Renamed');
     // In this opening, but chosen from History as it was before the project moved on, or promising other than it would do.
-    expect(await c.stepHistory(r.entryId!, 'undo', { revision: c.session!.revision - 1, count: 1 }, opening(c))).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
-    expect(await c.stepHistory(r.entryId!, 'undo', { revision: c.session!.revision, count: 2 }, opening(c))).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(await c.stepHistory(r.entryId!, 'undo', { revision: c.session!.revision - 1, count: 1 }, opening(c))).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
+    expect(await c.stepHistory(r.entryId!, 'undo', { revision: c.session!.revision, count: 2 }, opening(c))).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
     expect(c.session!.state.site.name).toBe('Renamed');
     expect((await c.stepHistory(r.entryId!, 'undo', { revision: c.session!.revision, count: 1 }, opening(c))).ok).toBe(true);
     expect(c.session!.state.site.name).toBe('Alpha');
@@ -327,7 +342,10 @@ describe('workspace state per project', () => {
       expect(await c.open(a)).toEqual({ ok: true });
     };
     const r = await c.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site' });
-    expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.' } });
+    expect(r).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.' }
+    });
     expect(c.session!.state.site.name).toBe('Alpha');
     expect(c.session!.revision).toBe(revision);
   });
@@ -343,9 +361,14 @@ describe('workspace state per project', () => {
     expect(c.session!.state.site.name).toBe('Alpha');
     // The editor still showed the earlier opening when it sent this one.
     const stale = await c.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site', opening: first });
-    expect(stale).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.' } });
+    expect(stale).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.' }
+    });
     expect(c.session!.state.site.name).toBe('Alpha');
-    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site', opening: opening(c) })).ok).toBe(true);
+    expect(
+      (await c.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site', opening: opening(c) })).ok
+    ).toBe(true);
   });
 });
 
@@ -429,30 +452,65 @@ describe('a deleted conversation’s workspace state (#235)', () => {
     const { c, parent } = setup();
     const dir = await create(c, parent, 'Kiln and Clay');
     const key = opening(c);
-    c.saveLocalState({ chatDrafts: { c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' }, chatImages: { c_gone: ['a_1'], c_kept: ['a_2'] }, chatSiteGrants: { c_gone: true, c_kept: true }, chatConversation: 'c_gone', rightTab: 'styles' }, key);
+    c.saveLocalState(
+      {
+        chatDrafts: { c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' },
+        chatImages: { c_gone: ['a_1'], c_kept: ['a_2'] },
+        chatSiteGrants: { c_gone: true, c_kept: true },
+        chatConversation: 'c_gone',
+        rightTab: 'styles'
+      },
+      key
+    );
     // Another opening's delete changes nothing here.
     c.forgetConversation('c_gone', 'another-opening');
     expect(c.snapshot()!.localState.chatDrafts).toEqual({ c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' });
     c.forgetConversation('c_gone', key);
     // Closing straight after still writes the state without it.
     await c.close();
-    expect(own(onDisk(dir))).toEqual({ chatDrafts: { c_kept: 'Warmer hero' }, chatImages: { c_kept: ['a_2'] }, chatSiteGrants: { c_kept: true }, rightTab: 'styles' });
+    expect(own(onDisk(dir))).toEqual({
+      chatDrafts: { c_kept: 'Warmer hero' },
+      chatImages: { c_kept: ['a_2'] },
+      chatSiteGrants: { c_kept: true },
+      rightTab: 'styles'
+    });
   });
 
   it('puts everything back for a delete that failed, and drops a remembered place or images held alone', async () => {
     const { c, parent } = setup();
     await create(c, parent, 'Kiln and Clay');
     const key = opening(c);
-    c.saveLocalState({ chatDrafts: { c_gone: 'Ask about the contact form' }, chatImages: { c_gone: ['a_1'] }, chatSiteGrants: { c_gone: true }, chatConversation: 'c_gone' }, key);
+    c.saveLocalState(
+      {
+        chatDrafts: { c_gone: 'Ask about the contact form' },
+        chatImages: { c_gone: ['a_1'] },
+        chatSiteGrants: { c_gone: true },
+        chatConversation: 'c_gone'
+      },
+      key
+    );
     const restore = c.forgetConversation('c_gone', key);
     expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: {}, chatImages: {}, chatSiteGrants: {}, chatConversation: undefined });
     restore();
-    expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: { c_gone: 'Ask about the contact form' }, chatImages: { c_gone: ['a_1'] }, chatSiteGrants: { c_gone: true }, chatConversation: 'c_gone' });
+    expect(c.snapshot()!.localState).toMatchObject({
+      chatDrafts: { c_gone: 'Ask about the contact form' },
+      chatImages: { c_gone: ['a_1'] },
+      chatSiteGrants: { c_gone: true },
+      chatConversation: 'c_gone'
+    });
     // Put back beside whatever changed meanwhile, which stays: another thread's draft, and another one opened.
     const again = c.forgetConversation('c_gone', key);
-    c.saveLocalState({ chatDrafts: { c_new: 'Newer draft' }, chatImages: { c_new: ['a_9'] }, chatSiteGrants: { c_new: true }, chatConversation: 'c_new' }, key);
+    c.saveLocalState(
+      { chatDrafts: { c_new: 'Newer draft' }, chatImages: { c_new: ['a_9'] }, chatSiteGrants: { c_new: true }, chatConversation: 'c_new' },
+      key
+    );
     again();
-    expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: { c_new: 'Newer draft', c_gone: 'Ask about the contact form' }, chatImages: { c_new: ['a_9'], c_gone: ['a_1'] }, chatSiteGrants: { c_new: true, c_gone: true }, chatConversation: 'c_new' });
+    expect(c.snapshot()!.localState).toMatchObject({
+      chatDrafts: { c_new: 'Newer draft', c_gone: 'Ask about the contact form' },
+      chatImages: { c_new: ['a_9'], c_gone: ['a_1'] },
+      chatSiteGrants: { c_new: true, c_gone: true },
+      chatConversation: 'c_new'
+    });
     // Only the remembered place, or only images: each goes on its own.
     c.saveLocalState({ chatDrafts: {}, chatImages: {}, chatConversation: 'c_pointer' }, key);
     c.forgetConversation('c_pointer', key);
@@ -478,7 +536,10 @@ describe('sample content kept as it is (#1640)', () => {
 
   it('leaves the snapshot once kept, and stays kept when the project opens again', async () => {
     const { c, parent } = setup();
-    expect(await c.create({ name: 'Keep Studio', parentDir: parent, starter: 'business', sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    expect(await c.create({ name: 'Keep Studio', parentDir: parent, starter: 'business', sampleImages: false })).toEqual({
+      ok: true,
+      workspaceKey: expect.any(String)
+    });
     const dir = c.session!.dir;
     const [first, second] = samples(c);
     expect(first && second).toBeTruthy();
@@ -497,7 +558,10 @@ describe('sample content kept as it is (#1640)', () => {
 
   it('remembers what the Component showcase placed, so none of it is named', async () => {
     const { c, parent } = setup();
-    expect(await c.create({ name: 'Showcase', parentDir: parent, starter: 'showcase', sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    expect(await c.create({ name: 'Showcase', parentDir: parent, starter: 'showcase', sampleImages: false })).toEqual({
+      ok: true,
+      workspaceKey: expect.any(String)
+    });
     const fixtures = c.snapshot()!.localState.sampleFixtures ?? [];
     const home = c.session!.state.pages[c.session!.state.site.homePageId];
     expect(fixtures).toContain(`page:${home.id}:${home.rootIds[0]}`);
@@ -505,4 +569,3 @@ describe('sample content kept as it is (#1640)', () => {
     expect(onDisk(c.session!.dir).sampleFixtures).toEqual(fixtures);
   });
 });
-

@@ -61,18 +61,42 @@ describe('page operations', () => {
 });
 
 describe('computed lists', () => {
-  const fields = { pageLink: { type: 'link', label: 'Link' }, title: { type: 'string', label: 'Title' }, date: { type: 'string', label: 'Date' } };
+  const fields = {
+    pageLink: { type: 'link', label: 'Link' },
+    title: { type: 'string', label: 'Title' },
+    date: { type: 'string', label: 'Date' }
+  };
   const s = createStarterState('business', 'Riverside Market', false);
 
   it('fill themselves from a collection’s entries alone', () => {
-    const schema = normalizePropSchema({ type: 'list', label: 'News', fields, feed: 'entries', default: [{ title: 'x' }] }, s, 'news') as ListProp;
+    const schema = normalizePropSchema(
+      { type: 'list', label: 'News', fields, feed: 'entries', default: [{ title: 'x' }] },
+      s,
+      'news'
+    ) as ListProp;
     expect(schema).toMatchObject({ feed: 'entries', default: [] });
     for (const feed of ['articles', 'currentPage', 'everything'])
-      expect(() => normalizePropSchema({ type: 'list', label: 'News', fields, feed }, s, 'news')).toThrow(new RegExp(`feed must be "entries", not "${feed}"`));
-    expect(() => normalizePropSchema({ type: 'list', label: 'News', fields: { ...fields, date: { type: 'number', label: 'Date' } }, feed: 'entries' }, s, 'news')).toThrow(/must be a string field/);
-    expect(() => normalizePropSchema({ type: 'list', label: 'News', fields: { ...fields, title: { type: 'number', label: 'Title' } }, feed: 'entries' }, s, 'news')).toThrow(/must be a string field/);
+      expect(() => normalizePropSchema({ type: 'list', label: 'News', fields, feed }, s, 'news')).toThrow(
+        new RegExp(`feed must be "entries", not "${feed}"`)
+      );
+    expect(() =>
+      normalizePropSchema(
+        { type: 'list', label: 'News', fields: { ...fields, date: { type: 'number', label: 'Date' } }, feed: 'entries' },
+        s,
+        'news'
+      )
+    ).toThrow(/must be a string field/);
+    expect(() =>
+      normalizePropSchema(
+        { type: 'list', label: 'News', fields: { ...fields, title: { type: 'number', label: 'Title' } }, feed: 'entries' },
+        s,
+        'news'
+      )
+    ).toThrow(/must be a string field/);
     expect(() => normalizePropSchema({ type: 'list', label: 'News', fields, feed: 'entries', min: 1 }, s, 'news')).toThrow(/minimum/);
-    expect(() => normalizePropSchema({ type: 'list', label: 'News', fields: { note: { type: 'string', label: 'Note' } }, feed: 'entries' }, s, 'news')).toThrow(/at least one field it fills/);
+    expect(() =>
+      normalizePropSchema({ type: 'list', label: 'News', fields: { note: { type: 'string', label: 'Note' } }, feed: 'entries' }, s, 'news')
+    ).toThrow(/at least one field it fills/);
   });
 
   it('report a hand-edited definition whose list reads a feed this version does not have', () => {
@@ -85,7 +109,10 @@ describe('computed lists', () => {
       return validateState(st).filter((d) => d.code === 'FEED_INVALID');
     };
     for (const feed of ['articles', 'currentPage', 0])
-      expect(invalid((list) => (list.feed = feed as never)), String(feed)).toEqual([expect.objectContaining({ owner: { kind: 'component', id }, message: expect.stringMatching(/feed must be "entries"/) })]);
+      expect(
+        invalid((list) => (list.feed = feed as never)),
+        String(feed)
+      ).toEqual([expect.objectContaining({ owner: { kind: 'component', id }, message: expect.stringMatching(/feed must be "entries"/) })]);
     // Its limit too: a whole number, or none.
     expect(invalid((list) => (list.max = 'twelve' as never))).toEqual([expect.objectContaining({ owner: { kind: 'component', id } })]);
   });

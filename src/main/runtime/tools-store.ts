@@ -114,7 +114,8 @@ export class ToolsStore {
     this.entry(key);
     if (signal?.aborted) throw canceled();
     // One being stopped (every project waiting on it gave up) is let finish first, and this one starts anew.
-    for (let found = this.acquiring.get(key); found?.abort.signal.aborted; found = this.acquiring.get(key)) await found.done.catch(() => undefined);
+    for (let found = this.acquiring.get(key); found?.abort.signal.aborted; found = this.acquiring.get(key))
+      await found.done.catch(() => undefined);
     if (signal?.aborted) throw canceled();
     const acquisition = this.acquiring.get(key) ?? this.begin(key, files);
     acquisition.waiters++;
@@ -150,7 +151,12 @@ export class ToolsStore {
 
   /** Look for the entry for `key`, and install it from `files` when it is not there or not whole. */
   private begin(key: string, files: EntryFiles): Acquisition {
-    const acquisition: Acquisition = { abort: new AbortController(), waiters: 0, lines: new Set(), done: null as unknown as Promise<Acquired> };
+    const acquisition: Acquisition = {
+      abort: new AbortController(),
+      waiters: 0,
+      lines: new Set(),
+      done: null as unknown as Promise<Acquired>
+    };
     const { signal } = acquisition.abort;
     acquisition.done = (async () => {
       await this.retiring.get(key);
@@ -167,7 +173,8 @@ export class ToolsStore {
         for (const [name, text] of Object.entries(files)) await fs.writeFile(join(stage, name), text);
         const natives = await this.hooks.install(stage, (line) => acquisition.lines.forEach((to) => to(line)), signal, key);
         if (signal.aborted) throw canceled();
-        if (!(await this.hooks.serves(stage, key))) throw new Error('The website tools could not be set up: npm finished without installing every package the project’s lock names.');
+        if (!(await this.hooks.serves(stage, key)))
+          throw new Error('The website tools could not be set up: npm finished without installing every package the project’s lock names.');
         // No project waits on it any more (the last gave up during that check): nothing is published.
         if (signal.aborted) throw canceled();
         await fs.writeFile(join(stage, ENTRY_STAMP), JSON.stringify({ key }));
@@ -274,7 +281,8 @@ export class ToolsStore {
       const path = join(this.root, 'staging', name);
       if (!this.staging.has(path)) await fs.rm(path, { recursive: true, force: true }).catch(() => undefined);
     }
-    for (const name of await list('trash')) await fs.rm(join(this.root, 'trash', name), { recursive: true, force: true }).catch(() => undefined);
+    for (const name of await list('trash'))
+      await fs.rm(join(this.root, 'trash', name), { recursive: true, force: true }).catch(() => undefined);
     return removed;
   }
 }

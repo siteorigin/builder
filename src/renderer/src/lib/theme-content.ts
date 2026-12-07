@@ -51,7 +51,11 @@ type SampleApi = Pick<BuilderApi['project'], 'importThemeSamples'>;
  * Import the sample pictures `tree` shows into the project's library before it is placed. Answers with a reason when
  * they could not be imported; the content is then placed without them (its pictures left empty), never refused.
  */
-export async function prepareSamples(project: SampleApi, pack: ThemePack, tree: PackTree): Promise<{ problem: string | null; revision?: { from: number; to: number } }> {
+export async function prepareSamples(
+  project: SampleApi,
+  pack: ThemePack,
+  tree: PackTree
+): Promise<{ problem: string | null; revision?: { from: number; to: number } }> {
   const ids = contentMedia(tree);
   if (!ids.length) return { problem: null };
   try {

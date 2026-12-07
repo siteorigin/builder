@@ -32,9 +32,9 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { paddingTop: 80 } }, bar, field, region, other, plain)));",
   "const chrome = document.createElement('div');",
   "document.getElementById('root').after(chrome);",
-  "flushSync(() => createRoot(chrome).render(h(WindowChrome)));",
+  'flushSync(() => createRoot(chrome).render(h(WindowChrome)));',
   // A popover's way of closing on a press outside it, which a press of the button must never reach.
-  "window.outside = 0;",
+  'window.outside = 0;',
   "document.addEventListener('pointerdown', () => (window.outside += 1), true);",
   "document.addEventListener('mousedown', () => (window.outside += 1), true);",
   "document.addEventListener('click', () => (window.outside += 1));",
@@ -74,10 +74,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'window-menu', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'window-menu',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -125,12 +141,19 @@ describe.skipIf(!browserInstalled)('the application menu button (#1355)', { time
     const page = await open('win32');
     const box = await button(page).boundingBox();
     expect(box).toEqual({ x: 10, y: 12, width: 28, height: 28 });
-    const room = () => page.evaluate(`[document.documentElement.dataset.chrome, getComputedStyle(document.documentElement).getPropertyValue('--chrome-start'), getComputedStyle(document.documentElement).getPropertyValue('--chrome-end')]`);
+    const room = () =>
+      page.evaluate(
+        `[document.documentElement.dataset.chrome, getComputedStyle(document.documentElement).getPropertyValue('--chrome-start'), getComputedStyle(document.documentElement).getPropertyValue('--chrome-end')]`
+      );
     expect(await room()).toEqual(['overlay', '36px', '138px']);
     // The window reports new geometry (a zoom, a scale change): the room follows it. Full screen hides the buttons.
-    await page.evaluate("navigator.windowControlsOverlay.right = 111; navigator.windowControlsOverlay.dispatchEvent(new Event('geometrychange'))");
+    await page.evaluate(
+      "navigator.windowControlsOverlay.right = 111; navigator.windowControlsOverlay.dispatchEvent(new Event('geometrychange'))"
+    );
     expect(await room()).toEqual(['overlay', '36px', '111px']);
-    await page.evaluate("navigator.windowControlsOverlay.visible = false; navigator.windowControlsOverlay.dispatchEvent(new Event('geometrychange'))");
+    await page.evaluate(
+      "navigator.windowControlsOverlay.visible = false; navigator.windowControlsOverlay.dispatchEvent(new Event('geometrychange'))"
+    );
     expect(await room()).toEqual(['overlay', '36px', '0px']);
     await page.context().close();
   });
@@ -138,7 +161,11 @@ describe.skipIf(!browserInstalled)('the application menu button (#1355)', { time
   it('on Linux, has no caption buttons to make room for', async () => {
     const page = await open('linux');
     await expect(button(page).count()).resolves.toBe(1);
-    expect(await page.evaluate(`[document.documentElement.dataset.chrome, getComputedStyle(document.documentElement).getPropertyValue('--chrome-start'), getComputedStyle(document.documentElement).getPropertyValue('--chrome-end')]`)).toEqual(['system', '36px', '0px']);
+    expect(
+      await page.evaluate(
+        `[document.documentElement.dataset.chrome, getComputedStyle(document.documentElement).getPropertyValue('--chrome-start'), getComputedStyle(document.documentElement).getPropertyValue('--chrome-end')]`
+      )
+    ).toEqual(['system', '36px', '0px']);
     await page.context().close();
   });
 
@@ -150,7 +177,11 @@ describe.skipIf(!browserInstalled)('the application menu button (#1355)', { time
 
   it('comes after the screens, so its place is never part of their drag region', async () => {
     const page = await open('win32');
-    expect(await page.evaluate("[!!(document.getElementById('root').compareDocumentPosition(document.querySelector('.window-menu-button')) & Node.DOCUMENT_POSITION_FOLLOWING), getComputedStyle(document.querySelector('.window-menu-button')).getPropertyValue('app-region') || getComputedStyle(document.querySelector('.window-menu-button')).getPropertyValue('-webkit-app-region')]")).toEqual([true, 'no-drag']);
+    expect(
+      await page.evaluate(
+        "[!!(document.getElementById('root').compareDocumentPosition(document.querySelector('.window-menu-button')) & Node.DOCUMENT_POSITION_FOLLOWING), getComputedStyle(document.querySelector('.window-menu-button')).getPropertyValue('app-region') || getComputedStyle(document.querySelector('.window-menu-button')).getPropertyValue('-webkit-app-region')]"
+      )
+    ).toEqual([true, 'no-drag']);
     await page.context().close();
   });
 
@@ -229,7 +260,9 @@ describe.skipIf(!browserInstalled)('the application menu button (#1355)', { time
   it('gives an editable region its selection back, and opens on Arrow Down too', async () => {
     const page = await open('win32');
     await page.locator('#region').click();
-    await page.evaluate("(() => { const t = document.getElementById('region').firstChild; const r = document.createRange(); r.setStart(t, 6); r.setEnd(t, 11); getSelection().removeAllRanges(); getSelection().addRange(r); })()");
+    await page.evaluate(
+      "(() => { const t = document.getElementById('region').firstChild; const r = document.createRange(); r.setStart(t, 6); r.setEnd(t, 11); getSelection().removeAllRanges(); getSelection().addRange(r); })()"
+    );
     await button(page).focus();
     await page.keyboard.press('ArrowDown');
     expect(await calls(page)).toEqual([{ at: { x: 10, y: 40 }, active: 'region', selection: 'bread' }]);

@@ -12,13 +12,19 @@ const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined 
 /** Each node's parent within a definition's tree (children of elements and repeats, and a slot's fallback). */
 function parentsOf(def: ComponentDefinition): Map<string, string> {
   const out = new Map<string, string>();
-  for (const n of Object.values(def.tree?.nodes ?? {})) if (n.kind === 'element' || n.kind === 'repeat' || n.kind === 'slot') for (const c of n.kind === 'slot' ? slotFallback(n) : n.children) if (!out.has(c)) out.set(c, n.id);
+  for (const n of Object.values(def.tree?.nodes ?? {}))
+    if (n.kind === 'element' || n.kind === 'repeat' || n.kind === 'slot')
+      for (const c of n.kind === 'slot' ? slotFallback(n) : n.children) if (!out.has(c)) out.set(c, n.id);
   return out;
 }
 
 /** Content placed in a nested instance's slots: rendered wherever, and however often, that component renders it. */
 function slotted(def: ComponentDefinition): Set<string> {
-  return new Set(Object.values(def.tree?.nodes ?? {}).flatMap((n) => (n.kind === 'instance' ? Object.keys(n.slots ?? {}).flatMap((k) => slotChildren(n, k)) : [])));
+  return new Set(
+    Object.values(def.tree?.nodes ?? {}).flatMap((n) =>
+      n.kind === 'instance' ? Object.keys(n.slots ?? {}).flatMap((k) => slotChildren(n, k)) : []
+    )
+  );
 }
 
 /**
@@ -79,12 +85,18 @@ export function placementItems(def: ComponentDefinition, node: InstanceNode, lis
 /** A part's item styles that apply now: the part still repeats over the list they were set for. */
 export function liveItemStyles(def: ComponentDefinition | undefined, node: InstanceNode, partId: string): ItemStyles | undefined {
   const entry = own(node.itemOverrides, partId);
-  if (!def || !entry || typeof entry !== 'object' || typeof entry.list !== 'string' || !entry.items || typeof entry.items !== 'object') return undefined;
+  if (!def || !entry || typeof entry !== 'object' || typeof entry.list !== 'string' || !entry.items || typeof entry.items !== 'object')
+    return undefined;
   return repeatedPartList(def, partId) === entry.list ? entry : undefined;
 }
 
 /** One item's own styles for a part, when they apply now. */
-export function itemStylesOf(def: ComponentDefinition | undefined, node: InstanceNode, partId: string, itemId: string): ResponsiveStyles | undefined {
+export function itemStylesOf(
+  def: ComponentDefinition | undefined,
+  node: InstanceNode,
+  partId: string,
+  itemId: string
+): ResponsiveStyles | undefined {
   return own(liveItemStyles(def, node, partId)?.items, itemId);
 }
 
@@ -92,7 +104,9 @@ export function itemStylesOf(def: ComponentDefinition | undefined, node: Instanc
 export function itemStyleRecords(node: GraphNode): ResponsiveStyles[] {
   if (node.kind !== 'instance' || !node.itemOverrides) return [];
   return Object.values(node.itemOverrides).flatMap((e) =>
-    e && typeof e === 'object' && e.items && typeof e.items === 'object' ? Object.values(e.items).filter((rs): rs is ResponsiveStyles => !!rs && typeof rs === 'object') : []
+    e && typeof e === 'object' && e.items && typeof e.items === 'object'
+      ? Object.values(e.items).filter((rs): rs is ResponsiveStyles => !!rs && typeof rs === 'object')
+      : []
   );
 }
 

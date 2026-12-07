@@ -29,7 +29,9 @@ describe('the tests a renderer change reaches', () => {
 
   it('follows entries named under src, and the shared code a named panel imports, whatever else the test builds at run time', () => {
     // `src('renderer/src/panels/Chat')`: a path from the source folder.
-    expect(rendererTests(['src/renderer/src/panels/Chat.tsx'])).toEqual(expect.arrayContaining(['tests/unit/chat-model-menu-browser.test.ts']));
+    expect(rendererTests(['src/renderer/src/panels/Chat.tsx'])).toEqual(
+      expect.arrayContaining(['tests/unit/chat-model-menu-browser.test.ts'])
+    );
     // The focus editor's test also builds stylesheet paths at run time; the panel it names is still followed.
     expect(rendererTests(['src/shared/focus.ts'])).toContain('tests/unit/focus-editor-steps-browser.test.ts');
   });
@@ -37,7 +39,9 @@ describe('the tests a renderer change reaches', () => {
   it('lists every renderer test when a renderer file is deleted or renamed away, which no graph of the tree still has', () => {
     for (const gone of ['src/renderer/src/panels/Gone.css', 'src/renderer/src/panels/Gone.tsx']) {
       const selected: string[] = rendererTests([gone]);
-      expect(selected).toEqual(expect.arrayContaining(['tests/unit/chat-renders-browser.test.ts', 'tests/unit/pages-folding-browser.test.ts']));
+      expect(selected).toEqual(
+        expect.arrayContaining(['tests/unit/chat-renders-browser.test.ts', 'tests/unit/pages-folding-browser.test.ts'])
+      );
     }
   });
 

@@ -1,12 +1,34 @@
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 const realpathSyncNative = realpathSync;
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { createAppUpdates, RELAUNCH_SCRIPT, replaceAppImage, startAfterExit, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
+import {
+  createAppUpdates,
+  RELAUNCH_SCRIPT,
+  replaceAppImage,
+  startAfterExit,
+  startAppUpdates,
+  updateErrorText,
+  updatesEnabled,
+  type AppUpdatesOptions,
+  type UpdateCheck,
+  type UpdateState
+} from '../../src/main/app-updates';
 import { launchMode } from '../../src/main/headless-desktop';
 
 /** A promise to settle by hand. */
@@ -148,13 +170,29 @@ describe('whether a launch checks for updates (#3870)', () => {
       expect(mode, JSON.stringify(env)).toEqual({ automated: true, headless });
       const load = vi.fn(() => new FakeUpdater());
       const time = clock();
-      expect(startAppUpdates({ packaged: true, automated: mode.automated }, load, { currentVersion: '1.0.0', platform: 'darwin', prompts, quit: vi.fn(), setTimeout: time.setTimeout, clearTimeout: time.clearTimeout })).toBeNull();
+      expect(
+        startAppUpdates({ packaged: true, automated: mode.automated }, load, {
+          currentVersion: '1.0.0',
+          platform: 'darwin',
+          prompts,
+          quit: vi.fn(),
+          setTimeout: time.setTimeout,
+          clearTimeout: time.clearTimeout
+        })
+      ).toBeNull();
       expect(load, JSON.stringify(env)).not.toHaveBeenCalled();
       expect(time.pending()).toEqual([]);
     }
     // A person's launch of a build run from the source: no updater either.
     const load = vi.fn(() => new FakeUpdater());
-    expect(startAppUpdates({ packaged: false, ...launchMode({}, {}) }, load, { currentVersion: '1.0.0', platform: 'darwin', prompts, quit: vi.fn() })).toBeNull();
+    expect(
+      startAppUpdates({ packaged: false, ...launchMode({}, {}) }, load, {
+        currentVersion: '1.0.0',
+        platform: 'darwin',
+        prompts,
+        quit: vi.fn()
+      })
+    ).toBeNull();
     expect(load).not.toHaveBeenCalled();
     expect(Object.values(prompts).every((p) => p.mock.calls.length === 0)).toBe(true);
   });
@@ -162,7 +200,15 @@ describe('whether a launch checks for updates (#3870)', () => {
   it('loads the updater and starts checking in a packaged app a person launched, and runs on without it when it will not load', async () => {
     const updater = new FakeUpdater();
     const time = clock();
-    const options = { currentVersion: '1.0.0', platform: 'win32' as const, prompts: setup().prompts, quit: vi.fn(), setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, firstCheckMs: 1000 };
+    const options = {
+      currentVersion: '1.0.0',
+      platform: 'win32' as const,
+      prompts: setup().prompts,
+      quit: vi.fn(),
+      setTimeout: time.setTimeout,
+      clearTimeout: time.clearTimeout,
+      firstCheckMs: 1000
+    };
     const updates = startAppUpdates({ packaged: true, ...launchMode({}, {}) }, () => updater, options);
     expect(updates).not.toBeNull();
     await time.advance(1000);
@@ -251,8 +297,11 @@ describe('in-app updates (#3870)', () => {
     expect(updates.state()).toEqual({ stage: 'downloading', version: '1.1.0', percent: 0 });
     // A background check found it: nothing is said until it is ready.
     expect(prompts.downloading).not.toHaveBeenCalled();
-    for (const percent of [1.5, 4.9, 5.2, Number.NaN, 37, Number.POSITIVE_INFINITY, 99.9, 100]) updater.emit('download-progress', { percent });
-    expect(states.filter((s) => s.stage === 'downloading').map((s) => (s.stage === 'downloading' ? s.percent : -1))).toEqual([0, 5, 35, 95, 100]);
+    for (const percent of [1.5, 4.9, 5.2, Number.NaN, 37, Number.POSITIVE_INFINITY, 99.9, 100])
+      updater.emit('download-progress', { percent });
+    expect(states.filter((s) => s.stage === 'downloading').map((s) => (s.stage === 'downloading' ? s.percent : -1))).toEqual([
+      0, 5, 35, 95, 100
+    ]);
     expect(progress.map((f) => (f === null ? f : Math.round(f * 1000) / 1000))).toEqual([0, 0.015, 0.049, 0.052, 0.37, 0.999, 1]);
     updater.downloads[0]!.resolve([]);
     await flush();
@@ -549,7 +598,9 @@ describe('in-app updates (#3870)', () => {
     await first;
     expect(native.listenerCount('update-not-available')).toBe(0);
     expect(updates.state()).toEqual({ stage: 'idle' });
-    expect(prompts.failed).toHaveBeenLastCalledWith('Move SiteOrigin Builder to your Applications folder, open it from there, and check for updates again.');
+    expect(prompts.failed).toHaveBeenLastCalledWith(
+      'Move SiteOrigin Builder to your Applications folder, open it from there, and check for updates again.'
+    );
     // Nothing of that wait is left: no listener, and only the next background check's timer.
     expect(native.listenerCount('update-downloaded') + native.listenerCount('error')).toBe(0);
     expect(time.pending()).toEqual([60_000]);
@@ -564,7 +615,9 @@ describe('in-app updates (#3870)', () => {
     await second;
     expect(updates.state()).toEqual({ stage: 'idle' });
     expect(prompts.failed).toHaveBeenLastCalledWith('The downloaded update could not be prepared for installing.');
-    expect(native.listenerCount('update-downloaded') + native.listenerCount('update-not-available') + native.listenerCount('error')).toBe(0);
+    expect(native.listenerCount('update-downloaded') + native.listenerCount('update-not-available') + native.listenerCount('error')).toBe(
+      0
+    );
   });
 
   it('hands over to the installer on Windows and macOS, starting the new version after', async () => {
@@ -793,7 +846,10 @@ describe('starting the new version once this one has gone (#3870)', () => {
   });
 
   const fakeChild = () => {
-    const child = new EventEmitter() as EventEmitter & { unref: ReturnType<typeof vi.fn>; stdout: EventEmitter & { destroy: ReturnType<typeof vi.fn> } };
+    const child = new EventEmitter() as EventEmitter & {
+      unref: ReturnType<typeof vi.fn>;
+      stdout: EventEmitter & { destroy: ReturnType<typeof vi.fn> };
+    };
     child.unref = vi.fn();
     child.stdout = Object.assign(new EventEmitter(), { destroy: vi.fn() });
     return child;
@@ -803,12 +859,18 @@ describe('starting the new version once this one has gone (#3870)', () => {
     const child = fakeChild();
     const run = vi.fn(() => child);
     let started = false;
-    const starting = startAfterExit('/home/a/SiteOrigin.AppImage', ['--x'], 42, run as never, { HOME: '/home/a', PATH: '/usr/bin' }).then(() => (started = true));
-    expect(run).toHaveBeenCalledWith('/usr/bin/env', ['bash', '-p', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'], {
-      detached: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      env: { HOME: '/home/a', PATH: '/usr/bin', RELAUNCH_READY: 'siteorigin-relaunch-ready' }
-    });
+    const starting = startAfterExit('/home/a/SiteOrigin.AppImage', ['--x'], 42, run as never, { HOME: '/home/a', PATH: '/usr/bin' }).then(
+      () => (started = true)
+    );
+    expect(run).toHaveBeenCalledWith(
+      '/usr/bin/env',
+      ['bash', '-p', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'],
+      {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        env: { HOME: '/home/a', PATH: '/usr/bin', RELAUNCH_READY: 'siteorigin-relaunch-ready' }
+      }
+    );
     child.emit('spawn');
     await flush();
     // Running is not ready: it has yet to let go of the old descriptors. Nor is other output, in pieces or not.
@@ -835,9 +897,15 @@ describe('starting the new version once this one has gone (#3870)', () => {
     noBash.emit('exit', 127);
     await expect(stranded).rejects.toThrow('exit 127');
 
-    const thrown = startAfterExit('/x', [], 42, (() => {
-      throw new Error('EMFILE');
-    }) as never, {});
+    const thrown = startAfterExit(
+      '/x',
+      [],
+      42,
+      (() => {
+        throw new Error('EMFILE');
+      }) as never,
+      {}
+    );
     await expect(thrown).rejects.toThrow('EMFILE');
   });
 

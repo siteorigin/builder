@@ -6,7 +6,18 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { allows, cpusFor, fits, hasNativeFile, installArgs, installToolchain, mergeTree, nativesFor, treeProblems, treeSize } from '../../build/starter-toolchain.cjs';
+import {
+  allows,
+  cpusFor,
+  fits,
+  hasNativeFile,
+  installArgs,
+  installToolchain,
+  mergeTree,
+  nativesFor,
+  treeProblems,
+  treeSize
+} from '../../build/starter-toolchain.cjs';
 
 const STARTER = join(__dirname, '..', '..', 'templates', 'sveltekit-brochure', 'files');
 type Locked = { version?: string; os?: string[]; cpu?: string[]; libc?: string[]; optional?: boolean };
@@ -63,7 +74,8 @@ function fakeNpm(calls: Call[], skip: string[] = []) {
 }
 
 const tree = () => join(dir, 'tree');
-const install = (platform: string, arch: string, run: (args: string[], cwd: string) => void) => installToolchain({ npmCli: 'npm-cli.js', starter: STARTER, dest: tree(), platform, arch, run });
+const install = (platform: string, arch: string, run: (args: string[], cwd: string) => void) =>
+  installToolchain({ npmCli: 'npm-cli.js', starter: STARTER, dest: tree(), platform, arch, run });
 
 /** The `so-toolchain-` folders left in the temporary folder. */
 const workFolders = () => readdirSync(tmpdir()).filter((n) => n.startsWith('so-toolchain-') && !n.startsWith('so-toolchain-test-'));
@@ -76,7 +88,18 @@ describe('installArgs', () => {
     ]) {
       const args = installArgs({ platform, cpu, cache: '/c' });
       expect(args[0]).toBe('ci');
-      expect(args).toEqual(expect.arrayContaining(['--ignore-scripts', '--no-bin-links', '--include=dev', '--include=optional', '--include=peer', '--cache=/c', `--os=${platform}`, `--cpu=${cpu}`]));
+      expect(args).toEqual(
+        expect.arrayContaining([
+          '--ignore-scripts',
+          '--no-bin-links',
+          '--include=dev',
+          '--include=optional',
+          '--include=peer',
+          '--cache=/c',
+          `--os=${platform}`,
+          `--cpu=${cpu}`
+        ])
+      );
       expect(flag(args, 'libc')).toBeUndefined();
     }
   });
@@ -96,7 +119,13 @@ describe('which packages npm puts on a computer', () => {
     expect(names('darwin', 'x64')).toEqual(['@rolldown/binding-darwin-x64', 'fsevents', 'lightningcss-darwin-x64']);
     expect(names('win32', 'x64')).toEqual(['@rolldown/binding-win32-x64-msvc', 'lightningcss-win32-x64-msvc']);
     expect(names('linux', 'x64')).toEqual(['@rolldown/binding-linux-x64-gnu', 'lightningcss-linux-x64-gnu']);
-    expect(names('darwin', 'universal')).toEqual(['@rolldown/binding-darwin-arm64', '@rolldown/binding-darwin-x64', 'fsevents', 'lightningcss-darwin-arm64', 'lightningcss-darwin-x64']);
+    expect(names('darwin', 'universal')).toEqual([
+      '@rolldown/binding-darwin-arm64',
+      '@rolldown/binding-darwin-x64',
+      'fsevents',
+      'lightningcss-darwin-arm64',
+      'lightningcss-darwin-x64'
+    ]);
   });
 
   it("reads a package's os, cpu and libc lists as npm does", () => {
@@ -119,7 +148,9 @@ describe('which packages npm puts on a computer', () => {
     expect(fits({ libc: ['glibc'] }, 'darwin', 'arm64')).toBe(false);
     expect(fits({ os: ['linux'], cpu: ['arm64'] }, 'linux', 'x64')).toBe(false);
     // A libc-only binding counts as native wherever it fits.
-    expect(nativesFor({ packages: { '': {}, 'node_modules/gnu-only': { libc: ['glibc'] } } }, 'linux', ['x64'])).toEqual(['node_modules/gnu-only']);
+    expect(nativesFor({ packages: { '': {}, 'node_modules/gnu-only': { libc: ['glibc'] } } }, 'linux', ['x64'])).toEqual([
+      'node_modules/gnu-only'
+    ]);
   });
 });
 
@@ -136,7 +167,8 @@ describe('installToolchain', () => {
     expect(cache.startsWith(tree())).toBe(false);
     expect(existsSync(cache)).toBe(false);
     expect(existsSync(dirname(cache))).toBe(false);
-    for (const f of ['package.json', 'package-lock.json']) expect(readFileSync(join(tree(), f), 'utf8')).toBe(readFileSync(join(STARTER, f), 'utf8'));
+    for (const f of ['package.json', 'package-lock.json'])
+      expect(readFileSync(join(tree(), f), 'utf8')).toBe(readFileSync(join(STARTER, f), 'utf8'));
     expect(packages).toContain(join(tree(), 'node_modules', '@sveltejs', 'kit'));
     expect(packages).toContain(join(tree(), 'node_modules', 'lightningcss-win32-x64-msvc'));
     expect(size).toEqual(treeSize(tree()));
@@ -158,7 +190,9 @@ describe('installToolchain', () => {
   });
 
   it('fails when npm skipped a native binding, as it does with an optional package it could not fetch, and leaves no tree', () => {
-    expect(() => install('darwin', 'arm64', fakeNpm([], ['node_modules/@rolldown/binding-darwin-arm64']))).toThrow(/node_modules\/@rolldown\/binding-darwin-arm64 is missing/);
+    expect(() => install('darwin', 'arm64', fakeNpm([], ['node_modules/@rolldown/binding-darwin-arm64']))).toThrow(
+      /node_modules\/@rolldown\/binding-darwin-arm64 is missing/
+    );
     expect(existsSync(tree())).toBe(false);
   });
 
@@ -264,7 +298,12 @@ describe('the checks on a tree', () => {
     rmSync(join(tree(), 'node_modules', 'vite', 'package.json'));
     expect(treeProblems(tree(), lock, 'linux', ['x64'])).toEqual(['node_modules/vite is missing']);
     // Another processor's bindings are missing from this tree.
-    expect(treeProblems(tree(), lock, 'linux', ['arm64'])).toEqual(expect.arrayContaining(['node_modules/@rolldown/binding-linux-arm64-gnu is missing', 'node_modules/lightningcss-linux-arm64-gnu is missing']));
+    expect(treeProblems(tree(), lock, 'linux', ['arm64'])).toEqual(
+      expect.arrayContaining([
+        'node_modules/@rolldown/binding-linux-arm64-gnu is missing',
+        'node_modules/lightningcss-linux-arm64-gnu is missing'
+      ])
+    );
 
     write('pkg/package.json', '{}');
     write('pkg/node_modules/dep/dep.node', 'native of a nested package');

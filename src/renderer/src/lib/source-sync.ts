@@ -46,9 +46,13 @@ export function syncSavedAction(saved: SourceDoc, opening: string): Toast['actio
     opening,
     run: () => {
       const s = getState().snapshot;
-      const now = s?.workspaceKey === opening && !s.readOnly && s.state.sources && Object.hasOwn(s.state.sources, saved.id) ? s.state.sources[saved.id] : undefined;
+      const now =
+        s?.workspaceKey === opening && !s.readOnly && s.state.sources && Object.hasOwn(s.state.sources, saved.id)
+          ? s.state.sources[saved.id]
+          : undefined;
       if (!now || sourceFingerprint(now) !== print) return;
-      if (getState().sourceSyncing?.opening === opening) return toast(`Another collection is syncing: sync “${now.name}” from its note once that is done.`, 'info');
+      if (getState().sourceSyncing?.opening === opening)
+        return toast(`Another collection is syncing: sync “${now.name}” from its note once that is done.`, 'info');
       void syncSourceNow(now.collectionId, now.id, now.name);
     }
   };

@@ -28,11 +28,16 @@ async function echoPort(): Promise<number> {
 
 /** A proxy whose names resolve as `names` says, every dial recorded, and each dial sent to the echo server. */
 /** This computer's interfaces as the system lists them, one for each network ("81.2.69.142/24"). */
-const interfacesOn = (cidrs: string[]) => ({ en0: cidrs.map((cidr) => ({ address: cidr.split('/')[0], cidr })) }) as unknown as ReturnType<typeof networkInterfaces>;
+const interfacesOn = (cidrs: string[]) =>
+  ({ en0: cidrs.map((cidr) => ({ address: cidr.split('/')[0], cidr })) }) as unknown as ReturnType<typeof networkInterfaces>;
 /** This network's NAT64 translator, as it answers ipv4only.arpa at the well-known prefix. */
 const TRANSLATOR = { 'ipv4only.arpa': ['64:ff9b::c000:aa'] };
 
-async function start(names: Record<string, string[]>, port: number, opts: { networks?: string[]; unanswered?: string[]; silent?: string[] } = {}) {
+async function start(
+  names: Record<string, string[]>,
+  port: number,
+  opts: { networks?: string[]; unanswered?: string[]; silent?: string[] } = {}
+) {
   const dials: Array<[string, number]> = [];
   const lookups: string[] = [];
   const lookup: ProxyLookup = async (host) => {
@@ -85,7 +90,11 @@ function request(host: string, port: number, cmd = 0x01, asName = false): Buffer
 }
 
 /** Open a SOCKS5 session through the proxy and ask for `host`:`port`: the reply code, and the socket. */
-async function ask(host: string, port: number, opts: { cmd?: number; bytewise?: boolean; asName?: boolean } = {}): Promise<{ code: number; socket: Socket }> {
+async function ask(
+  host: string,
+  port: number,
+  opts: { cmd?: number; bytewise?: boolean; asName?: boolean } = {}
+): Promise<{ code: number; socket: Socket }> {
   const socket = connect({ host: '127.0.0.1', port: proxy!.port });
   await new Promise<void>((r) => socket.once('connect', r));
   socket.write(Buffer.from([0x05, 0x01, 0x00]));
@@ -110,7 +119,14 @@ describe('the public proxy', () => {
   });
 
   it('never connects to a name that resolves to a private address, nor one with any private answer', async () => {
-    const { dials } = await start({ 'rebind.example.org': ['10.0.0.8'], 'mixed.example.org': ['93.184.216.34', '127.0.0.1'], 'v6.example.org': ['2606:4700::1', 'fd00::5'] }, await echoPort());
+    const { dials } = await start(
+      {
+        'rebind.example.org': ['10.0.0.8'],
+        'mixed.example.org': ['93.184.216.34', '127.0.0.1'],
+        'v6.example.org': ['2606:4700::1', 'fd00::5']
+      },
+      await echoPort()
+    );
     for (const host of ['rebind.example.org', 'mixed.example.org', 'v6.example.org']) {
       const { code, socket } = await ask(host, 80);
       expect(code, host).toBe(0x02);
@@ -133,9 +149,19 @@ describe('the public proxy', () => {
   });
 
   it('never connects to a network this computer is on, public numbers or not, nor to an IPv4 address inside IPv6 on one', async () => {
-    const { dials } = await start({ ...TRANSLATOR, 'home.example.org': ['2a02:c7f:1234:5600::20'], 'office.example.org': ['81.2.69.200'], 'mapped.example.org': ['::ffff:81.2.69.9'], 'near.example.org': ['81.2.70.1'] }, await echoPort(), {
-      networks: ['2a02:c7f:1234:5600::7/64', '81.2.69.142/24']
-    });
+    const { dials } = await start(
+      {
+        ...TRANSLATOR,
+        'home.example.org': ['2a02:c7f:1234:5600::20'],
+        'office.example.org': ['81.2.69.200'],
+        'mapped.example.org': ['::ffff:81.2.69.9'],
+        'near.example.org': ['81.2.70.1']
+      },
+      await echoPort(),
+      {
+        networks: ['2a02:c7f:1234:5600::7/64', '81.2.69.142/24']
+      }
+    );
     for (const host of ['home.example.org', 'office.example.org', 'mapped.example.org']) {
       const { code, socket } = await ask(host, 443);
       expect(code, host).toBe(0x02);
@@ -149,7 +175,9 @@ describe('the public proxy', () => {
   });
 
   it('refuses an address written as no system would read it the same way, and tries each checked address in turn', async () => {
-    const { dials, lookups } = await start({ ...TRANSLATOR, 'dual.example.org': ['2606:4700::1', '93.184.216.34'] }, await echoPort(), { unanswered: ['2606:4700::1'] });
+    const { dials, lookups } = await start({ ...TRANSLATOR, 'dual.example.org': ['2606:4700::1', '93.184.216.34'] }, await echoPort(), {
+      unanswered: ['2606:4700::1']
+    });
     // Read as decimal it is public; a system resolver may read it as octal, 10.0.0.1.
     const octal = await ask('012.0.0.1', 80, { asName: true });
     expect(octal.code).toBe(0x02);
@@ -166,7 +194,9 @@ describe('the public proxy', () => {
   });
 
   it('gives way to the next address when one never answers', async () => {
-    const { dials } = await start({ ...TRANSLATOR, 'quiet.example.org': ['2606:4700::1', '93.184.216.34'] }, await echoPort(), { silent: ['2606:4700::1'] });
+    const { dials } = await start({ ...TRANSLATOR, 'quiet.example.org': ['2606:4700::1', '93.184.216.34'] }, await echoPort(), {
+      silent: ['2606:4700::1']
+    });
     const started = Date.now();
     const { code, socket } = await ask('quiet.example.org', 443);
     expect(code).toBe(0x00);
@@ -219,7 +249,12 @@ describe('the public proxy', () => {
     const port = await echoPort();
     let probes = 0;
     proxy = await startPublicProxy({
-      lookup: async (host) => (host !== 'ipv4only.arpa' ? [{ address: '2606:4700::1' }] : probes++ ? [{ address: '64:ff9b::c000:aa' }] : Promise.reject(new Error('SERVFAIL'))),
+      lookup: async (host) =>
+        host !== 'ipv4only.arpa'
+          ? [{ address: '2606:4700::1' }]
+          : probes++
+            ? [{ address: '64:ff9b::c000:aa' }]
+            : Promise.reject(new Error('SERVFAIL')),
       interfaces: interfacesOn([]),
       probeMs: 100,
       connect: () => connect({ host: '127.0.0.1', port })

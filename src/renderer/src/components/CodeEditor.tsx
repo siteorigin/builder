@@ -1,7 +1,20 @@
 import '../panels/SourceModal.css';
 import { useEffect, useId, useRef, useState, type MutableRefObject } from 'react';
 import { Annotation, Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, closeHoverTooltips, hasHoverTooltips, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  closeHoverTooltips,
+  hasHoverTooltips,
+  keymap,
+  lineNumbers,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  drawSelection,
+  type DecorationSet,
+  type ViewUpdate
+} from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, simplifySelection } from '@codemirror/commands';
 import { HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, type Diagnostic } from '@codemirror/lint';
@@ -29,14 +42,24 @@ const highlight = HighlightStyle.define([
 
 /** Severity glyphs for the gutter, drawn as masks so they take the theme's colour: a round mark for an error, a
  *  triangle for a warning, each with the exclamation knocked out. Shape, not hue, tells them apart. */
-const glyph = (path: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='${path}'/></svg>`)}")`;
-const ERROR_GLYPH = glyph('M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1Zm-.95 3.4h1.9l-.32 5.1H7.37l-.32-5.1ZM8 10.55a1.05 1.05 0 1 1 0 2.1 1.05 1.05 0 0 1 0-2.1Z');
-const WARNING_GLYPH = glyph('M8 1.3c.42 0 .8.22 1.01.58l6.3 11.1c.44.78-.12 1.72-1.01 1.72H1.7c-.9 0-1.45-.94-1.01-1.72l6.3-11.1C7.2 1.52 7.58 1.3 8 1.3Zm-.88 4.1h1.76l-.28 4.6H7.4l-.28-4.6ZM8 10.95a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z');
+const glyph = (path: string) =>
+  `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill-rule='evenodd' d='${path}'/></svg>`)}")`;
+const ERROR_GLYPH = glyph(
+  'M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1Zm-.95 3.4h1.9l-.32 5.1H7.37l-.32-5.1ZM8 10.55a1.05 1.05 0 1 1 0 2.1 1.05 1.05 0 0 1 0-2.1Z'
+);
+const WARNING_GLYPH = glyph(
+  'M8 1.3c.42 0 .8.22 1.01.58l6.3 11.1c.44.78-.12 1.72-1.01 1.72H1.7c-.9 0-1.45-.94-1.01-1.72l6.3-11.1C7.2 1.52 7.58 1.3 8 1.3Zm-.88 4.1h1.76l-.28 4.6H7.4l-.28-4.6ZM8 10.95a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z'
+);
 const mark = (image: string) => ({ maskImage: image, maskSize: 'contain', maskRepeat: 'no-repeat', maskPosition: 'center' });
 
 const theme = EditorView.theme({
   '&': { height: '100%', fontSize: '12.5px', backgroundColor: 'var(--code-bg)', color: 'var(--text)' },
-  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.65', scrollbarWidth: 'thin', scrollbarColor: 'var(--border-control) transparent' },
+  '.cm-scroller': {
+    fontFamily: 'var(--mono)',
+    lineHeight: '1.65',
+    scrollbarWidth: 'thin',
+    scrollbarColor: 'var(--border-control) transparent'
+  },
   '.cm-content': { padding: '8px 0' },
   // A wrapped line's continuation hangs past its own indent, so it never reads as a new, unnumbered line.
   '.cm-lineWrapping .cm-line': { paddingLeft: 'calc(6px + var(--wrap-indent, 4ch))', textIndent: 'calc(-1 * var(--wrap-indent, 4ch))' },
@@ -46,26 +69,69 @@ const theme = EditorView.theme({
   '.cm-activeLineGutter': { color: 'var(--text)' },
   '&.cm-focused': { outline: 'none' },
   '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
-  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--code-selection) !important', boxShadow: 'inset 0 0 0 1px var(--border-control)' },
-  '.cm-lintRange-error': { backgroundImage: 'none', textDecoration: 'underline wavy var(--red) 1.5px', textUnderlineOffset: '3px', textDecorationSkipInk: 'none' },
-  '.cm-lintRange-warning': { backgroundImage: 'none', textDecoration: 'underline wavy var(--amber) 1.5px', textUnderlineOffset: '3px', textDecorationSkipInk: 'none' },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
+    backgroundColor: 'var(--code-selection) !important',
+    boxShadow: 'inset 0 0 0 1px var(--border-control)'
+  },
+  '.cm-lintRange-error': {
+    backgroundImage: 'none',
+    textDecoration: 'underline wavy var(--red) 1.5px',
+    textUnderlineOffset: '3px',
+    textDecorationSkipInk: 'none'
+  },
+  '.cm-lintRange-warning': {
+    backgroundImage: 'none',
+    textDecoration: 'underline wavy var(--amber) 1.5px',
+    textUnderlineOffset: '3px',
+    textDecorationSkipInk: 'none'
+  },
   // The finding being inspected gets the neutral band, not the library's yellow, so its tokens keep their contrast.
   '.cm-lintRange-active': { backgroundColor: 'var(--active)' },
   '.cm-lintPoint::after': { borderBottomColor: 'var(--red)' },
   '.cm-lintPoint-warning::after': { borderBottomColor: 'var(--amber)' },
   // Matching brackets take a neutral ring; an unmatched one the danger hue.
-  '&.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--active)', boxShadow: 'inset 0 0 0 1px var(--border-control)', borderRadius: '2px' },
-  '&.cm-focused .cm-nonmatchingBracket': { backgroundColor: 'var(--red-soft)', boxShadow: 'inset 0 0 0 1px var(--red)', borderRadius: '2px' },
+  '&.cm-focused .cm-matchingBracket': {
+    backgroundColor: 'var(--active)',
+    boxShadow: 'inset 0 0 0 1px var(--border-control)',
+    borderRadius: '2px'
+  },
+  '&.cm-focused .cm-nonmatchingBracket': {
+    backgroundColor: 'var(--red-soft)',
+    boxShadow: 'inset 0 0 0 1px var(--red)',
+    borderRadius: '2px'
+  },
   '.cm-gutter-lint': { width: '18px' },
   '.cm-gutter-lint .cm-gutterElement': { padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center' },
   '.cm-lint-marker': { content: 'none', width: '12px', height: '12px' },
   '.cm-lint-marker-error': { content: 'none', backgroundColor: 'var(--red)', ...mark(ERROR_GLYPH) },
   '.cm-lint-marker-warning': { content: 'none', backgroundColor: 'var(--amber)', ...mark(WARNING_GLYPH) },
-  '.cm-tooltip': { backgroundColor: 'var(--raised)', color: 'var(--text)', border: '1px solid var(--border-strong)', borderRadius: 'var(--r-md)', boxShadow: 'var(--shadow-md)', overflow: 'hidden' },
+  '.cm-tooltip': {
+    backgroundColor: 'var(--raised)',
+    color: 'var(--text)',
+    border: '1px solid var(--border-strong)',
+    borderRadius: 'var(--r-md)',
+    boxShadow: 'var(--shadow-md)',
+    overflow: 'hidden'
+  },
   '.cm-tooltip.cm-tooltip-lint': { maxWidth: '440px' },
-  '.cm-diagnostic, .cm-diagnostic-error, .cm-diagnostic-warning': { borderLeft: 'none', marginLeft: 0, padding: '8px 12px', fontFamily: 'var(--font)', fontSize: '12px', lineHeight: '1.45' },
+  '.cm-diagnostic, .cm-diagnostic-error, .cm-diagnostic-warning': {
+    borderLeft: 'none',
+    marginLeft: 0,
+    padding: '8px 12px',
+    fontFamily: 'var(--font)',
+    fontSize: '12px',
+    lineHeight: '1.45'
+  },
   '.cm-diagnostic + .cm-diagnostic': { borderTop: '1px solid var(--border)' },
-  '.code-diag-kind::before': { content: '""', display: 'inline-block', width: '12px', height: '12px', marginRight: '6px', verticalAlign: '-2px', backgroundColor: 'currentColor' },
+  '.code-diag-kind::before': {
+    content: '""',
+    display: 'inline-block',
+    width: '12px',
+    height: '12px',
+    marginRight: '6px',
+    verticalAlign: '-2px',
+    backgroundColor: 'currentColor'
+  },
   '.code-diag-kind.error::before': mark(ERROR_GLYPH),
   '.code-diag-kind.warning::before': mark(WARNING_GLYPH)
 });
@@ -85,7 +151,7 @@ const hangingIndent = ViewPlugin.fromClass(
       const tab = view.state.tabSize;
       let last = -1;
       for (const { from, to } of view.visibleRanges) {
-        for (let at = from; at <= to; ) {
+        for (let at = from; at <= to;) {
           const line = view.state.doc.lineAt(at);
           if (line.number !== last) {
             let cols = 0;
@@ -121,7 +187,8 @@ function previousIndex(items: Problem[], pos: { line: number; column: number }, 
   if (!items.length) return -1;
   const atCaret = (p: Problem) => p.line === pos.line && p.column + 1 === pos.column;
   if (last >= 0 && last < items.length && atCaret(items[last])) return (last - 1 + items.length) % items.length;
-  for (let i = items.length - 1; i >= 0; i--) if (items[i].line < pos.line || (items[i].line === pos.line && items[i].column + 1 < pos.column)) return i;
+  for (let i = items.length - 1; i >= 0; i--)
+    if (items[i].line < pos.line || (items[i].line === pos.line && items[i].column + 1 < pos.column)) return i;
   return items.length - 1;
 }
 
@@ -199,7 +266,13 @@ function savedWrap(readOnly: boolean): boolean {
   }
 }
 
-const LANGUAGE_NAMES: Record<CodeLanguage, string> = { svelte: 'Svelte', javascript: 'JavaScript', typescript: 'TypeScript', css: 'CSS', json: 'JSON' };
+const LANGUAGE_NAMES: Record<CodeLanguage, string> = {
+  svelte: 'Svelte',
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  css: 'CSS',
+  json: 'JSON'
+};
 
 /** The highlighting for each language the editor shows. JSON reads as a JavaScript expression does. */
 function languageOf(language: CodeLanguage): Extension {
@@ -352,7 +425,8 @@ export function CodeEditor({
 
   useEffect(() => {
     /** What a run that reported late returns: the marks already found for this text as things stand, if any. */
-    const keep = (doc: DocText) => (marked.current.doc?.eq(doc) && marked.current.key === heldKey.current ? marked.current.diagnostics : []);
+    const keep = (doc: DocText) =>
+      marked.current.doc?.eq(doc) && marked.current.key === heldKey.current ? marked.current.diagnostics : [];
     const svelteLint = linter(
       async (v) => {
         const doc = v.state.doc;
@@ -387,10 +461,21 @@ export function CodeEditor({
           // Underline the whole word or token, so the mark can be seen and hovered.
           const token = /^[\w$-]+|^\S/.exec(doc.sliceString(from, line.to))?.[0].length ?? 1;
           const severity = d.severity === 'warning' ? 'warning' : 'error';
-          return { from, to: Math.min(line.to, from + token), severity, message: d.message, renderMessage: diagnosticMessage(severity, line.number, d.message) };
+          return {
+            from,
+            to: Math.min(line.to, from + token),
+            severity,
+            message: d.message,
+            renderMessage: diagnosticMessage(severity, line.number, d.message)
+          };
         });
         const items = found
-          .map((d): Problem => ({ line: d.line ?? 1, column: d.column ?? 0, message: d.message, severity: d.severity === 'warning' ? 'warning' : 'error' }))
+          .map((d): Problem => ({
+            line: d.line ?? 1,
+            column: d.column ?? 0,
+            message: d.message,
+            severity: d.severity === 'warning' ? 'warning' : 'error'
+          }))
           .sort((a, b) => a.line - b.line || a.column - b.column);
         const errors = items.filter((p) => p.severity === 'error');
         setLint({ errors: errors.length, warnings: items.length - errors.length, items });
@@ -477,7 +562,10 @@ export function CodeEditor({
         keymap.of([...editKeys, indentWithTab, ...defaultKeymap, ...historyKeymap]),
         // Read-only code stays focusable, so it can be scrolled, selected and copied from the keyboard.
         lockSlot.current.of(EditorState.readOnly.of(!!readOnly || !!locked)),
-        EditorView.contentAttributes.of({ 'aria-label': label, ...(readOnly ? { 'aria-readonly': 'true' } : { 'aria-describedby': hintId }) }),
+        EditorView.contentAttributes.of({
+          'aria-label': label,
+          ...(readOnly ? { 'aria-readonly': 'true' } : { 'aria-describedby': hintId })
+        }),
         // The gutter is there in read-only code too, so code starts at the same column in every view.
         lintGutter(),
         ...(live ? [svelteLint] : []),
@@ -507,7 +595,8 @@ export function CodeEditor({
       const v = view.current;
       if (v && height > 0 && height < lastHeight) {
         const top = v.lineBlockAt(v.state.selection.main.head).top - v.scrollDOM.scrollTop;
-        if (v.hasFocus || (top >= 0 && top < lastHeight)) v.dispatch({ effects: EditorView.scrollIntoView(v.state.selection.main.head, { y: 'nearest' }) });
+        if (v.hasFocus || (top >= 0 && top < lastHeight))
+          v.dispatch({ effects: EditorView.scrollIntoView(v.state.selection.main.head, { y: 'nearest' }) });
       }
       lastHeight = height;
     });
@@ -523,7 +612,11 @@ export function CodeEditor({
     const v = view.current;
     if (!v || v.state.doc.toString() === value) return;
     // Its own step of the history, however soon it follows typing, so Undo brings back exactly the text it replaced.
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, selection: { anchor: Math.min(v.state.selection.main.head, value.length) }, annotations: [external.of(true), isolateHistory.of('full')] });
+    v.dispatch({
+      changes: { from: 0, to: v.state.doc.length, insert: value },
+      selection: { anchor: Math.min(v.state.selection.main.head, value.length) },
+      annotations: [external.of(true), isolateHistory.of('full')]
+    });
   }, [value]);
 
   useEffect(() => {
@@ -552,10 +645,15 @@ export function CodeEditor({
     }
   };
 
-  const summary = lint.errors ? plural(lint.errors, 'error') + (lint.warnings ? `, ${plural(lint.warnings, 'warning')}` : '') : lint.warnings ? plural(lint.warnings, 'warning') : 'No problems';
+  const summary = lint.errors
+    ? plural(lint.errors, 'error') + (lint.warnings ? `, ${plural(lint.warnings, 'warning')}` : '')
+    : lint.warnings
+      ? plural(lint.warnings, 'warning')
+      : 'No problems';
   // Holds its last result while a check runs, so a pause in typing does not repeat it to a screen reader.
   const first = lint.items[0];
-  if (!checking) said.current = lint.failed ? 'This code could not be checked.' : first ? `${summary}. Line ${first.line}: ${first.message}` : summary;
+  if (!checking)
+    said.current = lint.failed ? 'This code could not be checked.' : first ? `${summary}. Line ${first.line}: ${first.message}` : summary;
   // The strip names the next finding from the caret, wrapping round, so pressing it again walks through them all.
   // Its icon is that finding's own severity; the count beside it covers the whole file.
   const nextAt = nextIndex(lint.items, pos, lastJump.current);
@@ -563,7 +661,11 @@ export function CodeEditor({
   const severity = problemsShown ? (lint.errors ? 'error' : 'warning') : (next?.severity ?? 'error');
   const Severity = severity === 'error' ? CircleAlert : TriangleAlert;
   return (
-    <div className={`code-frame${readOnly ? ' readonly' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}`} style={{ height }} aria-busy={locked || undefined}>
+    <div
+      className={`code-frame${readOnly ? ' readonly' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}`}
+      style={{ height }}
+      aria-busy={locked || undefined}
+    >
       <div ref={host} className="code-editor" />
       <div className="code-status">
         {readOnly ? (

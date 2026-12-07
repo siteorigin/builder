@@ -29,7 +29,11 @@ const live = { state: 'live', by: 'host', host: 'Netlify', site: 'example', addr
 function withAbout(blank: ProjectState, draft: boolean): ProjectState {
   const home = blank.pages[blank.site.homePageId];
   const about = { ...home, id: 'pg_about', title: 'About', route: '/about', rootIds: [], ...(draft ? { draft: true as const } : {}) };
-  return { ...blank, pages: { ...blank.pages, [about.id]: about }, site: { ...blank.site, pageOrder: [...blank.site.pageOrder, about.id] } };
+  return {
+    ...blank,
+    pages: { ...blank.pages, [about.id]: about },
+    site: { ...blank.site, pageOrder: [...blank.site.pageOrder, about.id] }
+  };
 }
 
 describe('review before publishing (#3763)', () => {
@@ -62,7 +66,15 @@ describe('review before publishing (#3763)', () => {
     const empty = { warnings: ['PAGE_EMPTY'], review: false };
     expect(bar(blank, { publishStatus: live })).toEqual(empty);
     expect(bar(blank, { publishStatus: { ...live, state: 'changes' } })).toEqual(empty);
-    expect(bar(blank, { publishStatus: { ...live, state: 'never', hostTarget: { bindingId: 'b', host: 'Netlify', site: 'example', provider: 'netlify', state: 'live' } } as PublishStatus })).toEqual(empty);
+    expect(
+      bar(blank, {
+        publishStatus: {
+          ...live,
+          state: 'never',
+          hostTarget: { bindingId: 'b', host: 'Netlify', site: 'example', provider: 'netlify', state: 'live' }
+        } as PublishStatus
+      })
+    ).toEqual(empty);
     // Exported with nothing changed since (a Coming soon export records no page addresses), or with changes since.
     expect(bar(blank, { unexported: null })).toEqual(empty);
     expect(bar(blank, { unexported: { at: '2026-12-01T00:00:00Z' } as unknown as ProjectSnapshot['unexported'] })).toEqual(empty);
@@ -72,14 +84,23 @@ describe('review before publishing (#3763)', () => {
   it('warns of an empty Home page beside another page visitors can open, but not beside a draft', () => {
     const blank = createStarterState('blank', 'Test Studio', false);
     const both = withAbout(blank, false);
-    expect(validateState(both).filter((d) => d.code === 'PAGE_EMPTY').map((d) => d.owner?.id)).toEqual([blank.site.homePageId, 'pg_about']);
+    expect(
+      validateState(both)
+        .filter((d) => d.code === 'PAGE_EMPTY')
+        .map((d) => d.owner?.id)
+    ).toEqual([blank.site.homePageId, 'pg_about']);
     expect(bar(both)).toEqual({ warnings: ['PAGE_EMPTY', 'PAGE_EMPTY'], review: false });
     expect(bar(withAbout(blank, true))).toEqual({ warnings: [], review: true });
   });
 
   it('keeps every other warning a warning, on the sole Home page too', () => {
     const blank = createStarterState('blank', 'Test Studio', false);
-    const other: Diagnostic = { severity: 'warning', code: 'IMAGE_UNFILLED', message: 'Home: an image with no picture chosen.', owner: { kind: 'page', id: blank.site.homePageId } };
+    const other: Diagnostic = {
+      severity: 'warning',
+      code: 'IMAGE_UNFILLED',
+      message: 'Home: an image with no picture chosen.',
+      owner: { kind: 'page', id: blank.site.homePageId }
+    };
     expect(reviewBeforePublishing(other, blank, true)).toBe(false);
     expect(reviewBeforePublishing({ ...other, code: 'PAGE_EMPTY', severity: 'info' }, blank, true)).toBe(false);
     expect(statusTallies([other], { state: blank })).toEqual({ warnings: 1, review: false });

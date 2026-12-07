@@ -8,7 +8,20 @@
  * iterations and, when all of them passed, the median and spread of every metric; and it exits 1 when any case failed.
  * A chain with a memory scenario (`--scenario memory`) gets a memory probe (memory.ts); no other launch reads memory.
  */
-import { constants, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  constants,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { arch, cpus, platform, release, totalmem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -46,16 +59,30 @@ function options() {
     }
   });
   const fixtures = values.fixture.split(',').map((f) => f.trim()) as FixtureName[];
-  for (const f of fixtures) if (!Object.hasOwn(FIXTURES, f)) throw new Error(`Unknown fixture "${f}". Fixtures: ${Object.keys(FIXTURES).join(', ')}.`);
+  for (const f of fixtures)
+    if (!Object.hasOwn(FIXTURES, f)) throw new Error(`Unknown fixture "${f}". Fixtures: ${Object.keys(FIXTURES).join(', ')}.`);
   const iterations = Number(values.iterations);
   if (!Number.isInteger(iterations) || iterations < 1) throw new Error('--iterations takes a whole number of at least 1.');
   const settleMs = Number(values.settle);
-  if (!Number.isInteger(settleMs) || settleMs < 0 || settleMs > 60_000) throw new Error('--settle takes a whole number of milliseconds from 0 to 60000.');
+  if (!Number.isInteger(settleMs) || settleMs < 0 || settleMs > 60_000)
+    throw new Error('--settle takes a whole number of milliseconds from 0 to 60000.');
   const leadMs = Number(values.lead);
-  if (!Number.isInteger(leadMs) || leadMs < 0 || leadMs > 10_000) throw new Error('--lead takes a whole number of milliseconds from 0 to 10000.');
+  if (!Number.isInteger(leadMs) || leadMs < 0 || leadMs > 10_000)
+    throw new Error('--lead takes a whole number of milliseconds from 0 to 10000.');
   if (values.cold && values.second) throw new Error('--cold and --second are different launches: take one or the other.');
   const scenarios = values.scenario.split(',').map((s) => s.trim());
-  return { scenarios, chain: chainFor(scenarios), fixtures, iterations, out: values.out ? resolve(values.out) : null, app: resolve(values.app), settleMs, leadMs, cold: values.cold, second: values.second };
+  return {
+    scenarios,
+    chain: chainFor(scenarios),
+    fixtures,
+    iterations,
+    out: values.out ? resolve(values.out) : null,
+    app: resolve(values.app),
+    settleMs,
+    leadMs,
+    cold: values.cold,
+    second: values.second
+  };
 }
 type Options = ReturnType<typeof options>;
 
@@ -99,7 +126,8 @@ function copyPresent(from: string, to: string) {
 function restoreChanged(from: string, to: string, keep: string[] = []) {
   mkdirSync(to, { recursive: true });
   const names = new Set(readdirSync(from).filter((n) => !keep.includes(n)));
-  for (const name of readdirSync(to)) if (!keep.includes(name) && !names.has(name)) rmSync(join(to, name), { recursive: true, force: true });
+  for (const name of readdirSync(to))
+    if (!keep.includes(name) && !names.has(name)) rmSync(join(to, name), { recursive: true, force: true });
   for (const name of names) {
     const [a, b] = [join(from, name), join(to, name)];
     const [sa, sb] = [lstatSync(a), lstatSync(b, { throwIfNoEntry: false })];
@@ -146,7 +174,17 @@ function toolCaches(project: string, saved: string, back: boolean) {
 
 /** A launch's own folders inside `dir`, for sessionEnv. */
 function paths(dir: string, profile: string) {
-  const p = { root: dir, profile, workspace: join(dir, 'documents'), projects: join(dir, 'documents', 'SiteOrigin'), imports: join(dir, 'imports'), exports: join(dir, 'exports'), home: join(dir, 'home'), tmp: join(dir, 'tmp'), artifacts: join(dir, 'artifacts') };
+  const p = {
+    root: dir,
+    profile,
+    workspace: join(dir, 'documents'),
+    projects: join(dir, 'documents', 'SiteOrigin'),
+    imports: join(dir, 'imports'),
+    exports: join(dir, 'exports'),
+    home: join(dir, 'home'),
+    tmp: join(dir, 'tmp'),
+    artifacts: join(dir, 'artifacts')
+  };
   for (const d of [p.workspace, p.home, p.tmp, p.artifacts]) mkdirSync(d, { recursive: true });
   return p;
 }
@@ -173,7 +211,9 @@ async function start(appDir: string, dir: string, profile: string, trace: string
   const root = (await processTable().catch(() => [])).filter((p) => p.pid === launched.pid);
   if (!root.length) {
     await launched.app.close().catch(() => undefined);
-    throw new StopRun(`Could not read the launched app's process (${launched.pid}), so its processes could not be told apart from others when it ends.`);
+    throw new StopRun(
+      `Could not read the launched app's process (${launched.pid}), so its processes could not be told apart from others when it ends.`
+    );
   }
   return { ...launched, root };
 }
@@ -200,14 +240,23 @@ async function stop(app: ElectronApplication, pid: number, root: ProcessEntry[])
   } catch (e) {
     throw new StopRun(`Could not check that the app's processes ended: ${(e as Error).message}`);
   }
-  if (survivors.length) throw new StopRun(`Processes the app started would not end (${survivors.map((s) => s.pid).join(', ')}): stopping before the next iteration shares the machine with them.`);
+  if (survivors.length)
+    throw new StopRun(
+      `Processes the app started would not end (${survivors.map((s) => s.pid).join(', ')}): stopping before the next iteration shares the machine with them.`
+    );
 }
 
 /**
  * Open `dir` in a launch with no marks, trusting it as the trust prompt would, and wait for its canvas. With `cache`,
  * stay a moment before quitting: Chromium keeps a script's compiled code once it has run, not as it starts.
  */
-async function openUntimed(appDir: string, scratch: string, profile: string, dir: string, { cache = false, keep = false }: { cache?: boolean; keep?: boolean } = {}) {
+async function openUntimed(
+  appDir: string,
+  scratch: string,
+  profile: string,
+  dir: string,
+  { cache = false, keep = false }: { cache?: boolean; keep?: boolean } = {}
+) {
   const { app, win, pid, root } = await start(appDir, scratch, profile, null);
   try {
     await withDeadline(
@@ -222,8 +271,10 @@ async function openUntimed(appDir: string, scratch: string, profile: string, dir
     // The page it shows is kept for the next opening once it has settled (#1766): a moment after the page arrives,
     // the app pictures it, or finds the picture it has still current, and says so by the time of its record.
     const shown = Date.now();
-    for (const end = shown + KEPT_WAIT_MS; keep && keptAt(profile, dir) <= shown + 500 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 250));
-    if (keep && keptAt(profile, dir) <= shown + 500) console.log(`perf: the app kept no page of ${relative(ROOT, dir)} in ${KEPT_WAIT_MS / 1000}s`);
+    for (const end = shown + KEPT_WAIT_MS; keep && keptAt(profile, dir) <= shown + 500 && Date.now() < end;)
+      await new Promise((r) => setTimeout(r, 250));
+    if (keep && keptAt(profile, dir) <= shown + 500)
+      console.log(`perf: the app kept no page of ${relative(ROOT, dir)} in ${KEPT_WAIT_MS / 1000}s`);
     if (cache) await new Promise((r) => setTimeout(r, CODE_CACHE_WAIT_MS));
   } finally {
     await stop(app, pid, root);
@@ -234,7 +285,10 @@ async function openUntimed(appDir: string, scratch: string, profile: string, dir
  * The fixture's project with its website tools installed, built once per machine, fixture and template under
  * .tmp/perf/fixtures: written by writeFixture, then opened once in the app, which installs the tools as for a new project.
  */
-async function preparedFixture(appDir: string, name: FixtureName): Promise<{ dir: string; hash: string; tools: string; facts: FixtureFacts }> {
+async function preparedFixture(
+  appDir: string,
+  name: FixtureName
+): Promise<{ dir: string; hash: string; tools: string; facts: FixtureFacts }> {
   const spec = FIXTURES[name];
   const { state, files } = fixtureState(spec);
   const hash = fixtureHash(state, files);
@@ -265,13 +319,23 @@ async function poll(file: string, done: (t: Trace) => boolean, timeoutMs: number
 }
 
 async function mark(app: ElectronApplication, win: Page, name: string, attrs?: PerfAttrs) {
-  await app.evaluate((_electron, a) => (globalThis as Record<symbol, { mark(n: string, at?: PerfAttrs): void } | undefined>)[Symbol.for(a.key)]?.mark(a.name, a.attrs), { key: PERF_GLOBAL, name, attrs });
+  await app.evaluate(
+    (_electron, a) =>
+      (globalThis as Record<symbol, { mark(n: string, at?: PerfAttrs): void } | undefined>)[Symbol.for(a.key)]?.mark(a.name, a.attrs),
+    { key: PERF_GLOBAL, name, attrs }
+  );
   // With the editor's window closed (`noWindow` closes it, the project still open), only the main process marks.
-  if (!win.isClosed()) await win.evaluate((a) => (globalThis as unknown as EditorPage).__siteoriginPerf?.mark(a.name, a.attrs), { name, attrs });
+  if (!win.isClosed())
+    await win.evaluate((a) => (globalThis as unknown as EditorPage).__siteoriginPerf?.mark(a.name, a.attrs), { name, attrs });
 }
 
 /** One iteration: a launch with marks on and the chain run in it. */
-async function iterate(opts: Options, c: { dir: string; profile: string; project: string; other: string | null; facts: FixtureFacts; restoredAt: number }, index: number, trace: string): Promise<ChainOutcome[]> {
+async function iterate(
+  opts: Options,
+  c: { dir: string; profile: string; project: string; other: string | null; facts: FixtureFacts; restoredAt: number },
+  index: number,
+  trace: string
+): Promise<ChainOutcome[]> {
   rmSync(trace, { force: true });
   const { app, win, pid, root } = await start(opts.app, join(c.dir, 'launch'), c.profile, trace);
   const ctx: ScenarioContext = {
@@ -317,13 +381,18 @@ async function main() {
   // measured on the wrong one.
   const ours = electronVersion(ROOT);
   const theirs = electronVersion(opts.app);
-  if (theirs !== ours) throw new Error(`${opts.app} uses Electron ${theirs ?? '(not installed: run npm ci there)'}, but this checkout launches ${ours}: measure it with its own harness, or install the same Electron.`);
+  if (theirs !== ours)
+    throw new Error(
+      `${opts.app} uses Electron ${theirs ?? '(not installed: run npm ci there)'}, but this checkout launches ${ours}: measure it with its own harness, or install the same Electron.`
+    );
   await loadBundledPacks(ROOT);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runDir = join(PERF_DIR, 'runs', stamp);
   mkdirSync(runDir, { recursive: true });
   const out = opts.out ?? join(PERF_DIR, 'results', `${stamp}.json`);
-  console.log(`perf: ${opts.chain.map((s) => s.name).join(' → ')} on ${opts.fixtures.join(', ')}, ${opts.iterations} iterations, ${opts.cold ? 'cold' : opts.second ? 'second-launch' : 'warm'} profile${opts.leadMs ? `, resting ${opts.leadMs} ms on the card before opening it` : ''}, app ${relative(ROOT, opts.app) || '.'} (${build.git?.head.slice(0, 10) ?? 'no git'}${build.git?.dirty ? ', dirty' : ''})`);
+  console.log(
+    `perf: ${opts.chain.map((s) => s.name).join(' → ')} on ${opts.fixtures.join(', ')}, ${opts.iterations} iterations, ${opts.cold ? 'cold' : opts.second ? 'second-launch' : 'warm'} profile${opts.leadMs ? `, resting ${opts.leadMs} ms on the card before opening it` : ''}, app ${relative(ROOT, opts.app) || '.'} (${build.git?.head.slice(0, 10) ?? 'no git'}${build.git?.dirty ? ', dirty' : ''})`
+  );
   const reported = opts.chain.filter((s) => opts.scenarios.includes(s.name));
   const cases: CaseResult[] = [];
   let stamped: { commit: string | null; builtAt: string | null } = { commit: null, builtAt: null };
@@ -331,7 +400,16 @@ async function main() {
   let counters: number | null = null;
   let stopped: string | null = null;
   const unmeasured = (fixture: string, message: string, hash = '', tools = '') => {
-    for (const s of reported) if (!cases.some((c) => c.scenario === s.name && c.fixture === fixture)) cases.push({ scenario: s.name, fixture, fixtureHash: hash, templateHash: tools, status: 'failed', iterations: [{ index: 0, ok: false, trace: '', error: { stage: 'run', message } }] });
+    for (const s of reported)
+      if (!cases.some((c) => c.scenario === s.name && c.fixture === fixture))
+        cases.push({
+          scenario: s.name,
+          fixture,
+          fixtureHash: hash,
+          templateHash: tools,
+          status: 'failed',
+          iterations: [{ index: 0, ok: false, trace: '', error: { stage: 'run', message } }]
+        });
   };
   for (const name of opts.fixtures) {
     if (stopped) {
@@ -359,7 +437,10 @@ async function main() {
       console.log(`perf: ${name}: warm-up`);
       if (creates) {
         const cache = join(PERF_DIR, 'fixtures', 'profile', 'npm-cache');
-        if (!existsSync(cache)) throw new Error(`There is no npm cache in ${relative(ROOT, dirname(cache))} to make projects from: remove .tmp/perf/fixtures and run again.`);
+        if (!existsSync(cache))
+          throw new Error(
+            `There is no npm cache in ${relative(ROOT, dirname(cache))} to make projects from: remove .tmp/perf/fixtures and run again.`
+          );
         mkdirSync(profile, { recursive: true });
         copy(cache, join(profile, 'npm-cache'));
       }
@@ -388,7 +469,15 @@ async function main() {
       // A fixture that cannot be set up fails its own cases; the other fixtures are still measured.
       const error = { stage: 'warm-up', message: (e as Error).message.split('\n')[0] };
       console.log(`perf: ${name}: FAILED to set up (${error.message})`);
-      for (const s of reported) cases.push({ scenario: s.name, fixture: name, fixtureHash: fx?.hash ?? '', templateHash: fx?.tools ?? '', status: 'failed', iterations: [{ index: 0, ok: false, trace: '', error }] });
+      for (const s of reported)
+        cases.push({
+          scenario: s.name,
+          fixture: name,
+          fixtureHash: fx?.hash ?? '',
+          templateHash: fx?.tools ?? '',
+          status: 'failed',
+          iterations: [{ index: 0, ok: false, trace: '', error }]
+        });
       continue;
     }
     for (let i = 1; i <= opts.iterations && !stopped; i++) {
@@ -432,22 +521,66 @@ async function main() {
       if (t.build().commit) stamped = t.build();
       electron = (t.first('perf.start')?.attrs?.electron as string | null) ?? electron;
       counters = (t.first('perf.start')?.attrs?.counters as number | null) ?? counters;
-      for (const o of outcomes) perScenario.get(o.scenario)!.push({ index: i, ok: o.ok, trace: rel, ...(o.metrics ? { metrics: o.metrics } : {}), ...(o.error ? { error: o.error } : {}), ...(o.memory ? { memory: o.memory } : {}) });
-      console.log(`perf: ${name} #${i}: ${outcomes.map((o) => `${o.scenario} ${o.ok ? 'ok' : `FAILED (${o.error?.stage}: ${o.error?.message})`}`).join(', ')}`);
+      for (const o of outcomes)
+        perScenario.get(o.scenario)!.push({
+          index: i,
+          ok: o.ok,
+          trace: rel,
+          ...(o.metrics ? { metrics: o.metrics } : {}),
+          ...(o.error ? { error: o.error } : {}),
+          ...(o.memory ? { memory: o.memory } : {})
+        });
+      console.log(
+        `perf: ${name} #${i}: ${outcomes.map((o) => `${o.scenario} ${o.ok ? 'ok' : `FAILED (${o.error?.stage}: ${o.error?.message})`}`).join(', ')}`
+      );
     }
     for (const s of reported) {
       const iterations = perScenario.get(s.name)!;
       // A process role some launches had and others did not counts as none where it was absent (memory.ts).
       const metrics = summarizeCase(withAbsentRoles(iterations));
-      cases.push({ scenario: s.name, fixture: name, fixtureHash: fx.hash, templateHash: fx.tools, status: metrics ? 'passed' : 'failed', iterations, ...(metrics ? { metrics } : {}) });
+      cases.push({
+        scenario: s.name,
+        fixture: name,
+        fixtureHash: fx.hash,
+        templateHash: fx.tools,
+        status: metrics ? 'passed' : 'failed',
+        iterations,
+        ...(metrics ? { metrics } : {})
+      });
     }
   }
   const result: RunResult = {
     schemaVersion: 1,
     createdAt: new Date().toISOString(),
-    build: { commit: stamped.commit, builtAt: stamped.builtAt, fingerprint: build.fingerprint, head: build.git?.head ?? null, dirty: build.git?.dirty ?? null, appDir: opts.app, counters },
-    machine: { platform: platform(), arch: arch(), osRelease: release(), cpu: cpus()[0]?.model ?? null, cores: cpus().length, memoryGiB: Math.round(totalmem() / 2 ** 30), node: process.versions.node, electron },
-    config: { iterations: opts.iterations, scenarios: reported.map((s) => s.name), fixtures: opts.fixtures, settleMs: opts.settleMs, cold: opts.cold, ...(opts.second ? { second: true } : {}), ...(opts.leadMs ? { leadMs: opts.leadMs } : {}), ...(opts.chain.some((s) => s.memory) ? { memoryProtocol: MEMORY_PROTOCOL, memorySource: memorySource() } : {}) },
+    build: {
+      commit: stamped.commit,
+      builtAt: stamped.builtAt,
+      fingerprint: build.fingerprint,
+      head: build.git?.head ?? null,
+      dirty: build.git?.dirty ?? null,
+      appDir: opts.app,
+      counters
+    },
+    machine: {
+      platform: platform(),
+      arch: arch(),
+      osRelease: release(),
+      cpu: cpus()[0]?.model ?? null,
+      cores: cpus().length,
+      memoryGiB: Math.round(totalmem() / 2 ** 30),
+      node: process.versions.node,
+      electron
+    },
+    config: {
+      iterations: opts.iterations,
+      scenarios: reported.map((s) => s.name),
+      fixtures: opts.fixtures,
+      settleMs: opts.settleMs,
+      cold: opts.cold,
+      ...(opts.second ? { second: true } : {}),
+      ...(opts.leadMs ? { leadMs: opts.leadMs } : {}),
+      ...(opts.chain.some((s) => s.memory) ? { memoryProtocol: MEMORY_PROTOCOL, memorySource: memorySource() } : {})
+    },
     cases
   };
   mkdirSync(dirname(out), { recursive: true });
@@ -455,7 +588,10 @@ async function main() {
   writeFileSync(`${out}.partial`, JSON.stringify(result, null, 2) + '\n');
   renameSync(`${out}.partial`, out);
   console.log('\n' + cases.map(caseTable).join('\n\n'));
-  if (stamped.commit && build.git && !build.git.head.startsWith(stamped.commit)) console.log(`\nperf: note: the build was made from ${stamped.commit}, but ${opts.app} is at ${build.git.head}: rebuild to measure this tree.`);
+  if (stamped.commit && build.git && !build.git.head.startsWith(stamped.commit))
+    console.log(
+      `\nperf: note: the build was made from ${stamped.commit}, but ${opts.app} is at ${build.git.head}: rebuild to measure this tree.`
+    );
   console.log(`\nperf: result in ${relative(ROOT, out)}; traces in ${relative(ROOT, runDir)}`);
   process.exitCode = cases.some((c) => c.status === 'failed') ? 1 : 0;
 }

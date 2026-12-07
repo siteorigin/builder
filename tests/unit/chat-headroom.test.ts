@@ -9,7 +9,14 @@ import { createStarterState } from '@catalogue/starters';
 import { selectionTarget, selectionTools } from '@agent/selection';
 import type { ElementRef, InstanceNode } from '@shared/types';
 import { LOCAL_MODEL_PROFILES } from '@shared/local-models';
-import { headroomWarning, LOCAL_OVERHEAD_TOKENS, messageRoom, replayedWords, SMALL_OVERHEAD_TOKENS, smallToolsCover } from '../../src/renderer/src/lib/chatHeadroom';
+import {
+  headroomWarning,
+  LOCAL_OVERHEAD_TOKENS,
+  messageRoom,
+  replayedWords,
+  SMALL_OVERHEAD_TOKENS,
+  smallToolsCover
+} from '../../src/renderer/src/lib/chatHeadroom';
 
 /**
  * What the first request of a page edit (or, with `selected`, an edit of Home's first section) really takes besides
@@ -17,8 +24,19 @@ import { headroomWarning, LOCAL_OVERHEAD_TOKENS, messageRoom, replayedWords, SMA
  */
 async function overhead(caps: Partial<ModelCapabilities>, route: string, selected = false): Promise<number> {
   let first: CanonicalModelRequest | undefined;
-  const select = (s: ProjectState) => ({ ref: { owner: { kind: 'page' as const, id: s.site.homePageId }, instancePath: [], nodeId: s.pages[s.site.homePageId].rootIds[0] }, label: 'Hero' });
-  const c: EvalCase = { id: 'measure', version: 1, category: 'page', prompt: 'x', ...(selected ? { selection: select } : { pageScope: route }), grade: () => [], script: () => [] };
+  const select = (s: ProjectState) => ({
+    ref: { owner: { kind: 'page' as const, id: s.site.homePageId }, instancePath: [], nodeId: s.pages[s.site.homePageId].rootIds[0] },
+    label: 'Hero'
+  });
+  const c: EvalCase = {
+    id: 'measure',
+    version: 1,
+    category: 'page',
+    prompt: 'x',
+    ...(selected ? { selection: select } : { pageScope: route }),
+    grade: () => [],
+    script: () => []
+  };
   const capture = new ScriptedAdapter(
     [
       (req) => {
@@ -33,7 +51,8 @@ async function overhead(caps: Partial<ModelCapabilities>, route: string, selecte
 }
 
 const a = (tokens: number) => 'a'.repeat(tokens * 4);
-const warn = (draft: string, o: Partial<Parameters<typeof headroomWarning>[0]> = {}) => headroomWarning({ draft, history: [], contextWindow: null, model: '', reportedWindow: null, toolMode: 'auto', pageTools: true, ...o });
+const warn = (draft: string, o: Partial<Parameters<typeof headroomWarning>[0]> = {}) =>
+  headroomWarning({ draft, history: [], contextWindow: null, model: '', reportedWindow: null, toolMode: 'auto', pageTools: true, ...o });
 
 describe('composer headroom for a local model', () => {
   const MODES: Array<[keyof typeof LOCAL_OVERHEAD_TOKENS, Partial<ModelCapabilities>]> = [
@@ -76,10 +95,14 @@ describe('composer headroom for a local model', () => {
   }, 60000);
 
   // Release gap: with the release's sections, the small native tools' page request (upsert_page_with_sections) takes about 12,340 tokens on Home and 12,140 on About, some 1,070 and 870 over LOCAL_OVERHEAD_TOKENS.focused (11,264), measured on the 39-section copy.
-  it.fails.each(ROUTES)('reserves at least what the small native tools of a page run take on %s', async (route) => {
-    const used = await overhead(MODES.find(([m]) => m === 'focused')![1], route);
-    expect(used, `focused on ${route}`).toBeLessThanOrEqual(LOCAL_OVERHEAD_TOKENS.focused);
-  }, 60000);
+  it.fails.each(ROUTES)(
+    'reserves at least what the small native tools of a page run take on %s',
+    async (route) => {
+      const used = await overhead(MODES.find(([m]) => m === 'focused')![1], route);
+      expect(used, `focused on ${route}`).toBeLessThanOrEqual(LOCAL_OVERHEAD_TOKENS.focused);
+    },
+    60000
+  );
 
   it('gives the messages half the window, or less where the instructions leave less', () => {
     // Constrained JSON is what "auto" runs for a model with no profile of its own.
@@ -134,7 +157,9 @@ describe('composer headroom for a local model', () => {
     const hero = home.rootIds[0];
     const heroDef = state.components[(home.nodes[hero] as InstanceNode).definitionId];
     const refs: Array<[string, ElementRef, boolean]> = [
-      ...home.rootIds.filter((r) => r !== 'el_box').map((r): [string, ElementRef, boolean] => [`section ${r}`, { owner: page, instancePath: [], nodeId: r }, true]),
+      ...home.rootIds
+        .filter((r) => r !== 'el_box')
+        .map((r): [string, ElementRef, boolean] => [`section ${r}`, { owner: page, instancePath: [], nodeId: r }, true]),
       ['a part of the hero', { owner: page, instancePath: [hero], nodeId: heroDef.parts.heading.nodeId, partId: 'heading' }, true],
       ['the shared header', { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: state.site.shell.header.rootIds[0] }, true],
       ['a text', { owner: page, instancePath: [], nodeId: 'tx_hi' }, true],
@@ -150,14 +175,34 @@ describe('composer headroom for a local model', () => {
   });
 
   it('replays what the assistant replays: the last messages, and the questions asked with their answers', () => {
-    const msg = (role: ChatMessage['role'], text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id: `m${Math.random()}`, role, text, time: '', ...extra });
+    const msg = (role: ChatMessage['role'], text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
+      id: `m${Math.random()}`,
+      role,
+      text,
+      time: '',
+      ...extra
+    });
     const answer = 'お'.repeat(5000);
     const words = replayedWords([
       msg('user', 'Build the services page'),
-      msg('assistant', 'Built it.', { questions: [{ id: 'q1', text: 'Which services?', choices: ['Repairs', 'Checks'], answered: answer } as never, { id: 'q2', text: 'And the order?', choices: [] } as never] })
+      msg('assistant', 'Built it.', {
+        questions: [
+          { id: 'q1', text: 'Which services?', choices: ['Repairs', 'Checks'], answered: answer } as never,
+          { id: 'q2', text: 'And the order?', choices: [] } as never
+        ]
+      })
     ]);
     // A long answer is replayed cut short; an unanswered question still says what it asked.
-    expect(words).toEqual(['Build the services page', 'Which services?', 'Repairs', 'Checks', answer.slice(0, 4000), 'And the order?', '', 'Built it.']);
+    expect(words).toEqual([
+      'Build the services page',
+      'Which services?',
+      'Repairs',
+      'Checks',
+      answer.slice(0, 4000),
+      'And the order?',
+      '',
+      'Built it.'
+    ]);
     // The messages a request replays count in full, and the older ones as the summary it sends before them.
     const many = Array.from({ length: 30 }, (_, i) => msg(i % 2 ? 'assistant' : 'user', `message ${i}`));
     const replayed = replayedWords(many);
@@ -174,11 +219,31 @@ describe('composer headroom for a local model', () => {
     expect(warn(draft, { contextWindow: 8192, history: replayed.slice(1), pageTools: false })).toBeNull();
     expect(warn(draft, { contextWindow: 8192, history: replayed, pageTools: false })?.kind).toBe('history');
     // A conversation saved before several questions existed asked its one question in `question`.
-    expect(replayedWords([msg('assistant', 'Done.', { question: { id: 'q', text: 'Which page?', choices: ['Home'], answered: 'Home' } as never })])).toEqual(['Which page?', 'Home', 'Home', 'Done.']);
+    expect(
+      replayedWords([
+        msg('assistant', 'Done.', { question: { id: 'q', text: 'Which page?', choices: ['Home'], answered: 'Home' } as never })
+      ])
+    ).toEqual(['Which page?', 'Home', 'Home', 'Done.']);
     // A choice's line on what it entails is replayed with it, so it is counted (#2537).
-    expect(replayedWords([msg('assistant', 'Done.', { questions: [{ id: 'q', text: 'How?', choices: ['A Collection', 'Pages'], choiceDescriptions: ['One shared template.', null], answered: 'Pages' } as never] })])).toEqual(['How?', 'A Collection (One shared template.)', 'Pages', 'Pages', 'Done.']);
+    expect(
+      replayedWords([
+        msg('assistant', 'Done.', {
+          questions: [
+            {
+              id: 'q',
+              text: 'How?',
+              choices: ['A Collection', 'Pages'],
+              choiceDescriptions: ['One shared template.', null],
+              answered: 'Pages'
+            } as never
+          ]
+        })
+      ])
+    ).toEqual(['How?', 'A Collection (One shared template.)', 'Pages', 'Pages', 'Done.']);
     // An answer long enough to tip a follow-up over is counted.
-    const history = replayedWords([msg('assistant', 'Done.', { questions: [{ id: 'q', text: 'Paste it?', choices: [], answered: answer } as never] })]);
+    const history = replayedWords([
+      msg('assistant', 'Done.', { questions: [{ id: 'q', text: 'Paste it?', choices: [], answered: answer } as never] })
+    ]);
     expect(warn(a(2500), { contextWindow: 8192 })).toBeNull();
     expect(warn(a(2500), { contextWindow: 8192, history })?.kind).toBe('history');
   });
@@ -190,7 +255,9 @@ describe('composer headroom for a local model', () => {
     expect(warn(a(16_384))).toBeNull();
     const over = warn(a(16_384) + 'a')!;
     expect(over).toMatchObject({ kind: 'draft', windowTokens: 32_768, roomTokens: 16_384, assumed: true, draftTokens: 16_385 });
-    expect(over.text).toBe("This message is longer than the local model's assumed 32,768-token context leaves room for (about 16,384 tokens). Send the copy a few sections at a time, or load the model with a larger context and set that size in AI settings.");
+    expect(over.text).toBe(
+      "This message is longer than the local model's assumed 32,768-token context leaves room for (about 16,384 tokens). Send the copy a few sections at a time, or load the model with a larger context and set that size in AI settings."
+    );
     // A size set in Settings is the one used; an unusable one is not.
     expect(warn(a(2560))).toBeNull();
     expect(warn(a(2561), { contextWindow: 8192 })).toMatchObject({ kind: 'draft', windowTokens: 8192, assumed: false });
@@ -209,13 +276,15 @@ describe('composer headroom for a local model', () => {
     expect(warn(draft, { model })).toBeNull();
     const long = warn(a(65_537), { model })!;
     expect(long).toMatchObject({ kind: 'draft', windowTokens: 131_072, roomTokens: 65_536, assumed: true });
-    expect(long.text).toContain("assumed 131,072-token context");
+    expect(long.text).toContain('assumed 131,072-token context');
     // The server's size replaces the profile's, in either direction, and is not an assumption.
     expect(warn(draft, { reportedWindow: 65_536 })).toBeNull();
     const small = warn(a(2561), { model, reportedWindow: 8192 })!;
     expect(small).toMatchObject({ kind: 'draft', windowTokens: 8192, assumed: false });
     // Nothing to change in AI settings when the size came from the server.
-    expect(small.text).toBe("This message is longer than the local model's 8,192-token context leaves room for (about 2,560 tokens). Send the copy a few sections at a time, or load the model with a larger context.");
+    expect(small.text).toBe(
+      "This message is longer than the local model's 8,192-token context leaves room for (about 2,560 tokens). Send the copy a few sections at a time, or load the model with a larger context."
+    );
     // With both, the smaller one.
     const held = warn(draft, { model, contextWindow: 8192, reportedWindow: 65_536 })!;
     expect(held).toMatchObject({ windowTokens: 8192, assumed: false });
@@ -232,7 +301,9 @@ describe('composer headroom for a local model', () => {
     LOCAL_MODEL_PROFILES.push(entry);
     try {
       // The small native tools take far more of a small window than constrained JSON does.
-      expect(warn(a(600), { model: 'native-by-profile', contextWindow: 12_288 })).toMatchObject({ roomTokens: messageRoom(12_288, 'native') });
+      expect(warn(a(600), { model: 'native-by-profile', contextWindow: 12_288 })).toMatchObject({
+        roomTokens: messageRoom(12_288, 'native')
+      });
       expect(warn(a(600), { model: 'native-by-profile', contextWindow: 12_288, toolMode: 'constrained-json' })).toBeNull();
     } finally {
       LOCAL_MODEL_PROFILES.splice(LOCAL_MODEL_PROFILES.indexOf(entry), 1);
@@ -244,7 +315,9 @@ describe('composer headroom for a local model', () => {
     expect(warn(a(384), { history })).toBeNull();
     const tipped = warn(a(385), { history })!;
     expect(tipped).toMatchObject({ kind: 'history', draftTokens: 385, historyTokens: 16_000 });
-    expect(tipped.text).toBe("With this conversation's earlier messages, this message may not fit the local model's assumed 32,768-token context, so the assistant will shorten more of them to a summary. To keep them in full, send the copy a few sections at a time or start a new conversation.");
+    expect(tipped.text).toBe(
+      "With this conversation's earlier messages, this message may not fit the local model's assumed 32,768-token context, so the assistant will shorten more of them to a summary. To keep them in full, send the copy a few sections at a time or start a new conversation."
+    );
     // A message too long on its own is said to be, whatever came before it.
     expect(warn(a(16_385), { history })?.kind).toBe('draft');
   });
@@ -252,6 +325,8 @@ describe('composer headroom for a local model', () => {
   it('says when the window is too small for the instructions, whatever the message', () => {
     const tiny = warn('Hello', { contextWindow: 8192, toolMode: 'native' })!;
     expect(tiny).toMatchObject({ kind: 'setup', roomTokens: 0 });
-    expect(tiny.text).toBe("The assistant's instructions fill most of the local model's 8,192-token context, so a request may not fit. To use it, load the model with a larger context and match that size in AI settings.");
+    expect(tiny.text).toBe(
+      "The assistant's instructions fill most of the local model's 8,192-token context, so a request may not fit. To use it, load the model with a larger context and match that size in AI settings."
+    );
   });
 });

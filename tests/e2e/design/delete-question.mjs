@@ -28,7 +28,12 @@ const { app, win, errors } = await launch(WORK);
 // Twice the pixels, as on a Retina display, so the dialog's type and icons are legible in the captures.
 const cdp = await win.context().newCDPSession(win);
 await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 2, mobile: false });
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'blank',
+  sampleImages: false
+});
 const pause = (ms) => win.waitForTimeout(ms);
 const written = [];
 
@@ -45,7 +50,13 @@ const apply = (operations, label) =>
 
 const pageId = (await snapshot()).site.homePageId;
 const owner = { kind: 'page', id: pageId };
-const [made, card] = await apply([{ type: 'component.create', name: 'Split' }, { type: 'component.create', name: 'Card' }], 'Create components');
+const [made, card] = await apply(
+  [
+    { type: 'component.create', name: 'Split' },
+    { type: 'component.create', name: 'Card' }
+  ],
+  'Create components'
+);
 const split = made.definitionId;
 await apply(
   [
@@ -53,14 +64,28 @@ await apply(
     { type: 'component.setSlot', definitionId: split, slot: 'right', label: 'Right' },
     { type: 'node.insert', owner: { kind: 'component', id: split }, parentId: made.rootNodeId, primitive: 'slot', bind: 'left' },
     { type: 'node.insert', owner: { kind: 'component', id: split }, parentId: made.rootNodeId, primitive: 'slot', bind: 'right' },
-    { type: 'node.insert', owner: { kind: 'component', id: card.definitionId }, parentId: card.rootNodeId, primitive: 'heading', text: 'Card title' }
+    {
+      type: 'node.insert',
+      owner: { kind: 'component', id: card.definitionId },
+      parentId: card.rootNodeId,
+      primitive: 'heading',
+      text: 'Card title'
+    }
   ],
   'Design the components'
 );
 await apply(
   [
     { type: 'node.insert', newNodeId: 'n_section', owner, componentId: 'layout.section' },
-    { type: 'node.insert', newNodeId: 'n_before', owner, parentId: 'n_section', slot: 'content', primitive: 'paragraph', text: 'Before the split' },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_before',
+      owner,
+      parentId: 'n_section',
+      slot: 'content',
+      primitive: 'paragraph',
+      text: 'Before the split'
+    },
     { type: 'node.insert', newNodeId: 'n_split', owner, parentId: 'n_section', slot: 'content', definitionId: split },
     { type: 'node.insert', newNodeId: 'n_heading', owner, parentId: 'n_split', slot: 'left', primitive: 'heading', text: 'Our story' },
     { type: 'node.insert', newNodeId: 'n_card', owner, parentId: 'n_split', slot: 'left', definitionId: card.definitionId },
@@ -75,9 +100,11 @@ await apply(
 );
 await frame.getByText('Inside the stack', { exact: true }).waitFor();
 
-if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Layers"]').click();
 const row = (id) => win.locator(`.layers-tree [data-node="${id}"]`);
-const selected = () => win.locator('.layers-tree [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.node));
+const selected = () =>
+  win.locator('.layers-tree [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.node));
 /** Open the branches down to `id` in Layers, select its row, and open its menu. */
 async function openMenu(id, path) {
   for (const p of path) {
@@ -94,7 +121,10 @@ async function openMenu(id, path) {
 /** Open `id`'s menu in Layers and choose Delete from it. */
 async function deleteFromMenu(id, path) {
   await openMenu(id, path);
-  await win.getByRole('menu').getByRole('menuitem', { name: /^Delete/ }).click();
+  await win
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Delete/ })
+    .click();
 }
 
 /** The union of the boxes of `sels` (a selector or a list) plus `pad`, inside the window; the whole window without. */
@@ -118,7 +148,11 @@ async function shot(state, check, { themes = ['light', 'dark'], around = '.modal
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });
     await pause(300);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await frameOf(around, pad) });
@@ -133,7 +167,10 @@ const dialog = win.getByRole('dialog');
 async function answer(state, id) {
   const asked = await Promise.race([
     dialog.waitFor().then(() => true),
-    win.locator('.toast', { hasText: 'Deleted' }).waitFor().then(() => false)
+    win
+      .locator('.toast', { hasText: 'Deleted' })
+      .waitFor()
+      .then(() => false)
   ]);
   if (asked) {
     await shot(state, '.modal');
@@ -149,7 +186,10 @@ async function answer(state, id) {
   await eventually(async () => {
     if (!(await snapshot()).pages[pageId].nodes[id]) throw new Error(`${id} is not back`);
   });
-  await win.locator('.toast', { hasText: 'Deleted' }).waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+  await win
+    .locator('.toast', { hasText: 'Deleted' })
+    .waitFor({ state: 'detached', timeout: 10000 })
+    .catch(() => {});
 }
 
 // The menu an author deletes from, open on the Split: what it offers for a layer that holds content.

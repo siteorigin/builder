@@ -68,7 +68,21 @@ export type SnapshotPlace =
   | { kind: 'excluded'; reason: SnapshotExclusion };
 
 /** The files at the project's top a snapshot holds: its manifest, the starter's configuration and lockfile, and the files the app writes there (a site with a server's `_headers`, #2956). */
-export const SNAPSHOT_ROOT_FILES: readonly string[] = [MANIFEST_FILE, 'package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', 'vercel.json', '_headers', '.gitignore', 'README.md', 'NOTICE.md', 'SAMPLE-PICTURES-NOTICE.md'];
+export const SNAPSHOT_ROOT_FILES: readonly string[] = [
+  MANIFEST_FILE,
+  'package.json',
+  'package-lock.json',
+  'jsconfig.json',
+  'vite.config.js',
+  'vite.config.ts',
+  'svelte.config.js',
+  'vercel.json',
+  '_headers',
+  '.gitignore',
+  'README.md',
+  'NOTICE.md',
+  'SAMPLE-PICTURES-NOTICE.md'
+];
 const ROOT_FILES = new Set(SNAPSHOT_ROOT_FILES);
 /**
  * The developer's own setup files at the project's top a snapshot holds too (#1484), as an editable export does:
@@ -116,7 +130,13 @@ const excluded = (reason: SnapshotExclusion): SnapshotPlace => ({ kind: 'exclude
 /** Whether `rel` is not a plain relative path: empty, absolute, a drive, a backslash or control character, or a `.`, `..` or empty part. */
 function unsafePath(rel: string): boolean {
   // eslint-disable-next-line no-control-regex
-  return !rel || rel.startsWith('/') || /^[a-z]:/i.test(rel) || /[\\\u0000-\u001f\u007f]/.test(rel) || rel.split('/').some((p) => p === '' || p === '.' || p === '..');
+  return (
+    !rel ||
+    rel.startsWith('/') ||
+    /^[a-z]:/i.test(rel) ||
+    /[\\\u0000-\u001f\u007f]/.test(rel) ||
+    rel.split('/').some((p) => p === '' || p === '.' || p === '..')
+  );
 }
 
 /** Why a part of a path (the `i`th) leaves everything under it out, or null. Folded: on a case-insensitive disk, `.GIT` is the same folder. */
@@ -184,7 +204,8 @@ export function snapshotPlace(rel: string): SnapshotPlace {
       return converter ? { kind: 'attachment', sourceId: converter, part: 'converter' } : excluded('source');
     }
   }
-  if (parts.length === 1) return ROOT_FILES.has(rel) || DEVELOPER_ROOT_FILES.has(rel) || DEVELOPER_ROOT_FILE.test(rel) ? TREE : excluded('outside');
+  if (parts.length === 1)
+    return ROOT_FILES.has(rel) || DEVELOPER_ROOT_FILES.has(rel) || DEVELOPER_ROOT_FILE.test(rel) ? TREE : excluded('outside');
   if (parts[0] === 'src' || parts[0] === 'static' || parts[0] === TESTS) return TREE;
   if (parts[0] === 'siteorigin') return rel === GENERATED_MANIFEST || isCanonicalPath(rel) ? TREE : excluded('outside');
   return rel === SNAPSHOT_SYNC_SCRIPT ? TREE : excluded('outside');
@@ -272,8 +293,14 @@ export class SnapshotCaptureError extends Error {
  */
 export const MAX_SNAPSHOT_FILE = 2 ** 31 - 1;
 
-const changed = (rel: string) => new SnapshotCaptureError(rel, 'changed', `${rel || 'The project folder'} changed while the project was being read. Try again once nothing is changing it.`);
-const unreadable = (rel: string, e: unknown) => new SnapshotCaptureError(rel, 'unreadable', `${rel || 'The project folder'} could not be read: ${(e as Error)?.message ?? e}`);
+const changed = (rel: string) =>
+  new SnapshotCaptureError(
+    rel,
+    'changed',
+    `${rel || 'The project folder'} changed while the project was being read. Try again once nothing is changing it.`
+  );
+const unreadable = (rel: string, e: unknown) =>
+  new SnapshotCaptureError(rel, 'unreadable', `${rel || 'The project folder'} could not be read: ${(e as Error)?.message ?? e}`);
 const badName = (rel: string, why: string) => new SnapshotCaptureError(rel, 'name', `${rel} ${why}. Rename it, then try again.`);
 /** A SnapshotCaptureError as it is; anything else thrown reading `rel`, as its being unreadable. */
 const asCaptureError = (rel: string, e: unknown) => (e instanceof SnapshotCaptureError ? e : unreadable(rel, e));
@@ -376,7 +403,12 @@ async function listProject(root: string, settleMs: number, capture = true): Prom
         record(r, a, st, place);
         await walk(r, a);
       } else if (st.isFile() && place.kind !== 'excluded') {
-        if (capture && st.size > BigInt(MAX_SNAPSHOT_FILE)) throw new SnapshotCaptureError(r, 'too-large', `${r} is larger than a saved version can hold (2 GB). Move it out of the project, then try again.`);
+        if (capture && st.size > BigInt(MAX_SNAPSHOT_FILE))
+          throw new SnapshotCaptureError(
+            r,
+            'too-large',
+            `${r} is larger than a saved version can hold (2 GB). Move it out of the project, then try again.`
+          );
         record(r, a, st, place);
       }
       // A link, or anything else that is not a plain file (a pipe, a socket, a device), is no file of a snapshot's.
@@ -473,7 +505,9 @@ export interface ListedSnapshotFile {
  */
 export async function listSnapshotFiles(root: string): Promise<ListedSnapshotFile[]> {
   const listed = await listProject(root, 0, false);
-  return [...listed.values()].filter((l) => !l.dir && l.place.kind === 'tree').map((l) => ({ path: l.rel, executable: l.executable, size: Number(l.size), blobOid: () => blobOidListed(l) }));
+  return [...listed.values()]
+    .filter((l) => !l.dir && l.place.kind === 'tree')
+    .map((l) => ({ path: l.rel, executable: l.executable, size: Number(l.size), blobOid: () => blobOidListed(l) }));
 }
 
 /** The listed file's bytes, read through a checked handle, as long as they are still the ones captured. */
@@ -483,12 +517,13 @@ async function readCaptured(l: Listed, captured: { sha256: string; stamp: string
     if (stamp !== captured.stamp) throw changed(l.rel);
     // A piece at a time into one buffer: readFile refuses a file past 2 GiB, which a video in the library can be.
     const bytes = Buffer.allocUnsafe(Number(l.size));
-    for (let n = 0; n < bytes.length; ) {
+    for (let n = 0; n < bytes.length;) {
       const { bytesRead } = await handle.read(bytes, n, Math.min(bytes.length - n, 1 << 24), n);
       if (!bytesRead) throw changed(l.rel);
       n += bytesRead;
     }
-    if (stampOf(await handle.stat({ bigint: true })) !== stamp || createHash('sha256').update(bytes).digest('hex') !== captured.sha256) throw changed(l.rel);
+    if (stampOf(await handle.stat({ bigint: true })) !== stamp || createHash('sha256').update(bytes).digest('hex') !== captured.sha256)
+      throw changed(l.rel);
     return bytes;
   } catch (e) {
     throw asCaptureError(l.rel, e);
@@ -556,7 +591,10 @@ async function settledBatches<T, R>(items: T[], fn: (item: T) => Promise<R>): Pr
  * asked before each file is hashed (or hashed again): true ends the capture with an error. `memo` keeps what files were
  * found to hold from one capture to the next, so a file left alone is not read again.
  */
-export async function captureSnapshotInventory(root: string, opts: { settleMs?: number; paused?: (at: 'listed' | 'hashed') => Promise<void> | void; stop?: () => boolean; memo?: HashMemo } = {}): Promise<SnapshotInventory> {
+export async function captureSnapshotInventory(
+  root: string,
+  opts: { settleMs?: number; paused?: (at: 'listed' | 'hashed') => Promise<void> | void; stop?: () => boolean; memo?: HashMemo } = {}
+): Promise<SnapshotInventory> {
   const settleMs = opts.settleMs ?? 3000;
   const before = await listProject(root, settleMs);
   const files = [...before.values()].filter((l) => !l.dir);
@@ -591,7 +629,13 @@ export async function captureSnapshotInventory(root: string, opts: { settleMs?: 
   const attachments: SnapshotAttachment[] = [];
   files.forEach((l, i) => {
     const captured = hashed[i];
-    const file: SnapshotFile = { path: l.rel, mode: l.executable ? '100755' : '100644', size: Number(l.size), sha256: captured.sha256, read: () => readCaptured(l, captured) };
+    const file: SnapshotFile = {
+      path: l.rel,
+      mode: l.executable ? '100755' : '100644',
+      size: Number(l.size),
+      sha256: captured.sha256,
+      read: () => readCaptured(l, captured)
+    };
     if (l.place.kind === 'attachment') {
       const { kind: _kind, ...where } = l.place;
       attachments.push({ ...file, ...where });

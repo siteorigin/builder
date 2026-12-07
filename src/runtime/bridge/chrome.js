@@ -82,7 +82,8 @@ const ICONS = {
   bold: '<path d="M6 12h9a4 4 0 010 8H7a1 1 0 01-1-1V5a1 1 0 011-1h7a4 4 0 010 8"/>',
   italic: '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-  unlink: '<path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/><line x1="8" x2="8" y1="2" y2="5"/><line x1="2" x2="5" y1="8" y2="8"/><line x1="16" x2="16" y1="19" y2="22"/><line x1="19" x2="22" y1="16" y2="16"/>',
+  unlink:
+    '<path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/><line x1="8" x2="8" y1="2" y2="5"/><line x1="2" x2="5" y1="8" y2="8"/><line x1="16" x2="16" y1="19" y2="22"/><line x1="19" x2="22" y1="16" y2="16"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
   ul: '<path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13"/>',
@@ -97,7 +98,8 @@ export const glyph = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC
 export function setChrome(p) {
   if (!p || typeof p !== 'object') return;
   if (typeof p.scale === 'number' && Number.isFinite(p.scale) && p.scale > 0.05 && p.scale < 8) bridge.chromeScale = p.scale;
-  if (Array.isArray(p.pages)) bridge.sitePages = p.pages.filter((x) => x && typeof x.title === 'string' && typeof x.route === 'string').slice(0, 1000);
+  if (Array.isArray(p.pages))
+    bridge.sitePages = p.pages.filter((x) => x && typeof x.title === 'string' && typeof x.route === 'string').slice(0, 1000);
   placeChrome();
 }
 /** Draw a control host at the editor's size, whatever the zoom, no wider than the frame. */
@@ -105,7 +107,10 @@ function scaleHost(host) {
   const k = 1 / bridge.chromeScale;
   host.style.transformOrigin = '0 0';
   host.style.transform = Math.abs(k - 1) < 1e-3 ? '' : `scale(${k})`;
-  host.style.setProperty('--room', `${Math.max(160, Math.floor(document.documentElement.clientWidth * bridge.chromeScale - 2 * CHROME_EDGE))}px`);
+  host.style.setProperty(
+    '--room',
+    `${Math.max(160, Math.floor(document.documentElement.clientWidth * bridge.chromeScale - 2 * CHROME_EDGE))}px`
+  );
 }
 /**
  * The toolbar, or the link field while it is open in the toolbar's place: under the text, lined up with where the text
@@ -141,7 +146,12 @@ export function placeChrome() {
   // leaves the caret's line and the text's top in sight; else at the frame's top, away from the chip over the text.
   const foot = floor - h;
   const caret = caretRect();
-  const top = below + h <= floor ? Math.max(roof, below) : foot >= r.top && (!caret || caret.bottom + CHROME_GAP * k <= foot) ? Math.max(roof, foot) : roof;
+  const top =
+    below + h <= floor
+      ? Math.max(roof, below)
+      : foot >= r.top && (!caret || caret.bottom + CHROME_GAP * k <= foot)
+        ? Math.max(roof, foot)
+        : roof;
   const x = getComputedStyle(bridge.editing.el).direction === 'rtl' ? r.right - w : r.left;
   host.style.top = `${Math.round(top)}px`;
   host.style.left = `${Math.round(Math.max(edge, Math.min(x, doc.clientWidth - w - edge)))}px`;

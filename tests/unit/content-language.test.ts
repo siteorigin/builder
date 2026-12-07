@@ -7,7 +7,12 @@ import { applyOperations } from '@pipeline/apply';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const CONTENT_LANGUAGE_PATH = '../../src/renderer/src/lib/content-language';
-type Of = (state: Pick<ProjectState, 'site' | 'pages'>, selection: ElementRef | null, pageId: string | null, everywhere?: boolean) => { lang: string; dir: string };
+type Of = (
+  state: Pick<ProjectState, 'site' | 'pages'>,
+  selection: ElementRef | null,
+  pageId: string | null,
+  everywhere?: boolean
+) => { lang: string; dir: string };
 let contentLanguageOf: Of;
 beforeAll(async () => {
   ({ contentLanguageOf } = (await import(/* @vite-ignore */ CONTENT_LANGUAGE_PATH)) as { contentLanguageOf: Of });
@@ -21,12 +26,21 @@ function project() {
     { type: 'shell.localize', part: 'header', language: 'ar' }
   ]);
   const arHeader = (r.results[2] as { nodeIds: string[] }).nodeIds[0];
-  return { state: r.state, home: r.state.site.homePageId, arHeader, sharedHeader: r.state.site.shell.header.rootIds.find((id) => id !== arHeader)! };
+  return {
+    state: r.state,
+    home: r.state.site.homePageId,
+    arHeader,
+    sharedHeader: r.state.site.shell.header.rootIds.find((id) => id !== arHeader)!
+  };
 }
 
 describe('the language of what the Inspector shows (#2215)', () => {
   const { state, home, arHeader, sharedHeader } = project();
-  const on = (kind: ElementRef['owner']['kind'], id: string, nodeId = 'n', instancePath: string[] = []): ElementRef => ({ owner: { kind, id }, instancePath, nodeId });
+  const on = (kind: ElementRef['owner']['kind'], id: string, nodeId = 'n', instancePath: string[] = []): ElementRef => ({
+    owner: { kind, id },
+    instancePath,
+    nodeId
+  });
   const ar = { lang: 'ar', dir: 'rtl' };
   const en = { lang: 'en', dir: 'ltr' };
 
@@ -36,7 +50,10 @@ describe('the language of what the Inspector shows (#2215)', () => {
     expect(contentLanguageOf(state, null, 'pg_ar')).toEqual(ar);
     expect(contentLanguageOf(state, null, null)).toEqual(en);
     // A page in the site's language runs the way the site chose.
-    expect(contentLanguageOf({ ...state, site: { ...state.site, direction: 'rtl' } }, on('page', home), home)).toEqual({ lang: 'en', dir: 'rtl' });
+    expect(contentLanguageOf({ ...state, site: { ...state.site, direction: 'rtl' } }, on('page', home), home)).toEqual({
+      lang: 'en',
+      dir: 'rtl'
+    });
   });
 
   it('is a header version’s own language, for its part and anything inside a placement in it', () => {

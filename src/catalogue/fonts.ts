@@ -27,13 +27,38 @@ export function installedFontFamilies(state: Pick<ProjectState, 'site'>): string
 }
 
 /** Generic families and fonts present on practically every system. */
-const SYSTEM_FONTS = new Set(
-  [
-    'system-ui', '-apple-system', 'blinkmacsystemfont', 'sans-serif', 'serif', 'monospace', 'cursive', 'fantasy', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded',
-    'segoe ui', 'helvetica neue', 'helvetica', 'arial', 'verdana', 'tahoma', 'trebuchet ms', 'georgia', 'times new roman', 'times', 'palatino', 'palatino linotype',
-    'courier new', 'courier', 'sf mono', 'menlo', 'monaco', 'consolas'
-  ]
-);
+const SYSTEM_FONTS = new Set([
+  'system-ui',
+  '-apple-system',
+  'blinkmacsystemfont',
+  'sans-serif',
+  'serif',
+  'monospace',
+  'cursive',
+  'fantasy',
+  'ui-sans-serif',
+  'ui-serif',
+  'ui-monospace',
+  'ui-rounded',
+  'segoe ui',
+  'helvetica neue',
+  'helvetica',
+  'arial',
+  'verdana',
+  'tahoma',
+  'trebuchet ms',
+  'georgia',
+  'times new roman',
+  'times',
+  'palatino',
+  'palatino linotype',
+  'courier new',
+  'courier',
+  'sf mono',
+  'menlo',
+  'monaco',
+  'consolas'
+]);
 
 /**
  * Whether every site on this theme has a family without a file of its own: a system font, a generic family, or one
@@ -41,7 +66,11 @@ const SYSTEM_FONTS = new Set(
  */
 export function siteHasFamily(state: Pick<ProjectState, 'site'>, family: string): boolean {
   const key = familyKey(family);
-  return SYSTEM_FONTS.has(key) || FAMILY_KEYWORDS.has(key) || installedFonts(state).some((f) => familyKey(f.family) === key || familyKey(f.name) === key);
+  return (
+    SYSTEM_FONTS.has(key) ||
+    FAMILY_KEYWORDS.has(key) ||
+    installedFonts(state).some((f) => familyKey(f.family) === key || familyKey(f.name) === key)
+  );
 }
 
 /** The entries of a font stack as written, split on commas outside quotes. */
@@ -85,7 +114,11 @@ export function fontFamilies(stack: string): string[] {
  * Returns the stack to store, or an error a person can act on. `carried` are families taken as the project's own though
  * it has no file for them yet: a component package's fonts, which stay with the project it came from (#1418).
  */
-export function resolveFontStack(state: ProjectState, value: string, carried: readonly string[] = []): { stack: string } | { error: string } {
+export function resolveFontStack(
+  state: ProjectState,
+  value: string,
+  carried: readonly string[] = []
+): { stack: string } | { error: string } {
   const entries = stackEntries(value);
   if (!entries.length) return { error: 'Choose a font.' };
   const keys = entries.map(familyKey);
@@ -96,14 +129,20 @@ export function resolveFontStack(state: ProjectState, value: string, carried: re
     const named = (f: BundledFont) => familyKey(f.family) === keys[0] || familyKey(f.name) === keys[0];
     if (!installed.some(named)) {
       const other = listThemes().find((t) => t.fonts.some(named));
-      if (other) return { error: `${other.fonts.find(named)!.name} comes with the ${other.name} theme, not this site's theme. Installed fonts: ${names}.` };
-      return { error: `"${unquoted(entries[0])}" is not installed, so visitors would see a fallback font instead. Installed fonts: ${names}. System fonts such as Georgia, Arial or system-ui also work, or import the font.` };
+      if (other)
+        return {
+          error: `${other.fonts.find(named)!.name} comes with the ${other.name} theme, not this site's theme. Installed fonts: ${names}.`
+        };
+      return {
+        error: `"${unquoted(entries[0])}" is not installed, so visitors would see a fallback font instead. Installed fonts: ${names}. System fonts such as Georgia, Arial or system-ui also work, or import the font.`
+      };
     }
   }
   // An unquoted entry that names a project font, spelled as the font's own files spell it.
   const bare = (i: number) => (/^['"]/.test(entries[i]) || FAMILY_KEYWORDS.has(keys[i]) ? undefined : own.get(keys[i]));
   if (entries.length === 1 && bare(0)) return { stack: projectFontStack(state, bare(0)!) };
-  const alias = (key: string) => (own.has(key) ? undefined : installed.find((f) => familyKey(f.name) === key && !keys.includes(familyKey(f.family))));
+  const alias = (key: string) =>
+    own.has(key) ? undefined : installed.find((f) => familyKey(f.name) === key && !keys.includes(familyKey(f.family)));
   if (entries.length === 1 && alias(keys[0])) return { stack: alias(keys[0])!.stack };
   // A name CSS would drop ("1984 Display") is quoted where it stands; a valid one is left as written.
   const fixed = entries.map((e, i) => (bare(i) && e.split(/\s+/).some((w) => !IDENT_WORD_RE.test(w)) ? `'${bare(i)}'` : e));
@@ -136,7 +175,9 @@ export function choosesFontAtRunTime(source: string): boolean {
  * family its source spells out.
  */
 export function declaresFonts(source: string, families: string[]): boolean {
-  const said = [...source.matchAll(/<!--\s*fonts?\s*:([\s\S]*?)-->|\/\*\s*fonts?\s*:([\s\S]*?)\*\/|\/\/\s*fonts?\s*:([^\n]*)/gi)].map((m) => (m[1] ?? m[2] ?? m[3] ?? '').replace(/\s+/g, ' ').toLowerCase());
+  const said = [...source.matchAll(/<!--\s*fonts?\s*:([\s\S]*?)-->|\/\*\s*fonts?\s*:([\s\S]*?)\*\/|\/\/\s*fonts?\s*:([^\n]*)/gi)].map((m) =>
+    (m[1] ?? m[2] ?? m[3] ?? '').replace(/\s+/g, ' ').toLowerCase()
+  );
   return said.some((text) => families.some((f) => text.includes(f.replace(/\s+/g, ' ').toLowerCase())));
 }
 

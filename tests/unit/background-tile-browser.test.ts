@@ -19,12 +19,17 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://tile.test';
 
 /** A dot grid drawn to a viewBox alone: a red 10 by 5 corner in each 20 by 10 tile, white elsewhere. */
-const DOTS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10" fill="#ffffff"/><rect width="10" height="5" fill="#ff0000"/></svg>';
+const DOTS_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10" fill="#ffffff"/><rect width="10" height="5" fill="#ff0000"/></svg>';
 
 /** An 8px grain: blue in its top left quarter, white elsewhere. */
 function grainPng(): Buffer {
   const side = 8;
-  const rows = Buffer.concat(Array.from({ length: side }, (_, y) => Buffer.from([0, ...Array.from({ length: side }, (_, x) => (x < 4 && y < 4 ? [0, 0, 255] : [255, 255, 255])).flat()])));
+  const rows = Buffer.concat(
+    Array.from({ length: side }, (_, y) =>
+      Buffer.from([0, ...Array.from({ length: side }, (_, x) => (x < 4 && y < 4 ? [0, 0, 255] : [255, 255, 255])).flat()])
+    )
+  );
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
     const out = Buffer.alloc(body.length + 8);
@@ -37,15 +42,34 @@ function grainPng(): Buffer {
   head.writeUInt32BE(side, 0);
   head.writeUInt32BE(side, 4);
   head.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', head),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
 }
 
-const asset = (id: string, file: string, mime: string, width: number, height: number): AssetRecord => ({ id, name: id, file: `static/assets/${file}`, mime, bytes: 200, width, height, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' });
+const asset = (id: string, file: string, mime: string, width: number, height: number): AssetRecord => ({
+  id,
+  name: id,
+  file: `static/assets/${file}`,
+  mime,
+  bytes: 200,
+  width,
+  height,
+  hash: id,
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z'
+});
 
 /** A project whose home page has an empty band, with the two patterns in its library. */
 function studio(): ProjectState {
   const s = createStarterState('blank', 'Tiles', false);
-  s.assets.assets = { a_dots: asset('a_dots', 'dots.svg', 'image/svg+xml', 20, 10), a_grain: asset('a_grain', 'grain.png', 'image/png', 8, 8) };
+  s.assets.assets = {
+    a_dots: asset('a_dots', 'dots.svg', 'image/svg+xml', 20, 10),
+    a_grain: asset('a_grain', 'grain.png', 'image/png', 8, 8)
+  };
   const page = s.pages[s.site.homePageId];
   page.nodes.n_band = { id: 'n_band', kind: 'element', tag: 'div', children: [] } as ElementNode;
   page.rootIds.push('n_band');
@@ -53,7 +77,16 @@ function studio(): ProjectState {
 }
 
 const setBg = (s: ProjectState, value: BackgroundImageValue) =>
-  applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: s.site.homePageId }, nodeId: 'n_band', scope: 'base', property: 'backgroundImage', value }]).state;
+  applyOperations(s, [
+    {
+      type: 'node.setStyle',
+      owner: { kind: 'page', id: s.site.homePageId },
+      nodeId: 'n_band',
+      scope: 'base',
+      property: 'backgroundImage',
+      value
+    }
+  ]).state;
 
 type Rgb = number[];
 
@@ -68,13 +101,20 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
 
   /** The colours the site paints at these points of a band 100 wide, 100 tall unless said, on a light device or a dark one. */
   async function paint(s: ProjectState, points: Array<[number, number]>, height = 100, dark = false): Promise<Rgb[]> {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: dark ? 'dark' : 'light' });
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+      colorScheme: dark ? 'dark' : 'light'
+    });
     try {
       await page.route(`${SITE}/**`, (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/assets/dots.svg') return route.fulfill({ contentType: 'image/svg+xml', body: DOTS_SVG });
         if (path === '/assets/grain.png') return route.fulfill({ contentType: 'image/png', body: grainPng() });
-        return route.fulfill({ contentType: 'text/html', body: `<!doctype html><style>${generateTokensCss(s)}</style><style>${generateSiteCss(s)}</style><style>body{margin:0}.${pageNodeClass('n_band')}{width:100px;height:${height}px}</style><div class="${pageNodeClass('n_band')}"></div>` });
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><style>${generateTokensCss(s)}</style><style>${generateSiteCss(s)}</style><style>body{margin:0}.${pageNodeClass('n_band')}{width:100px;height:${height}px}</style><div class="${pageNodeClass('n_band')}"></div>`
+        });
       });
       await page.goto(`${SITE}/`, { waitUntil: 'networkidle' });
       const shot = (await page.screenshot({ clip: { x: 0, y: 0, width: 100, height: 100 } })).toString('base64');
@@ -99,22 +139,68 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
   it('repeats a viewBox-only SVG at its own width, and at the width set', async () => {
     const own = setBg(studio(), { assetId: 'a_dots', size: 'tile' });
     // 20 across and 10 down.
-    expect(await paint(own, [[5, 2], [15, 2], [25, 2], [5, 7], [5, 12], [85, 92], [95, 97]])).toEqual([RED, WHITE, RED, WHITE, RED, RED, WHITE]);
+    expect(
+      await paint(own, [
+        [5, 2],
+        [15, 2],
+        [25, 2],
+        [5, 7],
+        [5, 12],
+        [85, 92],
+        [95, 97]
+      ])
+    ).toEqual([RED, WHITE, RED, WHITE, RED, RED, WHITE]);
     // 40 across, and 20 down in proportion.
     const wide = setBg(studio(), { assetId: 'a_dots', size: 'tile', tileSize: 40 });
-    expect(await paint(wide, [[15, 7], [25, 7], [55, 7], [15, 15], [15, 27], [95, 87]])).toEqual([RED, WHITE, RED, WHITE, RED, RED]);
+    expect(
+      await paint(wide, [
+        [15, 7],
+        [25, 7],
+        [55, 7],
+        [15, 15],
+        [15, 27],
+        [95, 87]
+      ])
+    ).toEqual([RED, WHITE, RED, WHITE, RED, RED]);
   });
 
   it('repeats a raster grain, takes its place on replacement, and stops repeating when it fills the box again', async () => {
     const dots = setBg(studio(), { assetId: 'a_dots', size: 'tile', tileSize: 16 });
     const grain = applyOperations(dots, [{ type: 'asset.replace', assetId: 'a_dots', withAssetId: 'a_grain' }]).state;
-    expect(await paint(grain, [[3, 3], [12, 3], [19, 3], [83, 83], [92, 92]])).toEqual([BLUE, WHITE, BLUE, BLUE, WHITE]);
+    expect(
+      await paint(grain, [
+        [3, 3],
+        [12, 3],
+        [19, 3],
+        [83, 83],
+        [92, 92]
+      ])
+    ).toEqual([BLUE, WHITE, BLUE, BLUE, WHITE]);
     // Without a width, the grain keeps its own 8px.
-    expect(await paint(setBg(studio(), { assetId: 'a_grain', size: 'tile' }), [[2, 2], [6, 2], [10, 2], [90, 90]])).toEqual([BLUE, WHITE, BLUE, BLUE]);
+    expect(
+      await paint(setBg(studio(), { assetId: 'a_grain', size: 'tile' }), [
+        [2, 2],
+        [6, 2],
+        [10, 2],
+        [90, 90]
+      ])
+    ).toEqual([BLUE, WHITE, BLUE, BLUE]);
     // Filling a 100 by 60 box: the square grain drawn once at 100px, cropped top and bottom around its centre, so one
     // blue corner 50 across and 30 deep, reaching the box's left edge (shown whole, it would start 20px in).
     const covered = setBg(grain, { assetId: 'a_grain', tileSize: 16 });
-    expect(await paint(covered, [[5, 10], [40, 20], [70, 10], [20, 45], [83, 53]], 60)).toEqual([BLUE, BLUE, WHITE, WHITE, WHITE]);
+    expect(
+      await paint(
+        covered,
+        [
+          [5, 10],
+          [40, 20],
+          [70, 10],
+          [20, 45],
+          [83, 53]
+        ],
+        60
+      )
+    ).toEqual([BLUE, BLUE, WHITE, WHITE, WHITE]);
   });
 
   it('paints a scrim that follows a site colour in each palette, and the picture under one a browser can’t paint (#2330)', async () => {
@@ -125,24 +211,74 @@ describe.skipIf(!browserInstalled)('a tiled background image in a browser (#1137
     const faded = setBg(s, { assetId: 'a_grain', size: 'tile', scrim: 'color-mix(in srgb, var(--so-color-background) 50%, transparent)' });
     const near = (got: Rgb[], want: Rgb[]) => got.every((c, i) => c.every((v, k) => Math.abs(v - want[i][k]) <= 2));
     // Half red over the grain's blue and white corners; in dark, half green.
-    const light = await paint(faded, [[2, 2], [6, 2]]);
-    expect(near(light, [[128, 0, 128], [255, 128, 128]]), JSON.stringify(light)).toBe(true);
-    const dark = await paint(faded, [[2, 2], [6, 2]], 100, true);
-    expect(near(dark, [[0, 128, 128], [128, 255, 128]]), JSON.stringify(dark)).toBe(true);
+    const light = await paint(faded, [
+      [2, 2],
+      [6, 2]
+    ]);
+    expect(
+      near(light, [
+        [128, 0, 128],
+        [255, 128, 128]
+      ]),
+      JSON.stringify(light)
+    ).toBe(true);
+    const dark = await paint(
+      faded,
+      [
+        [2, 2],
+        [6, 2]
+      ],
+      100,
+      true
+    );
+    expect(
+      near(dark, [
+        [0, 128, 128],
+        [128, 255, 128]
+      ]),
+      JSON.stringify(dark)
+    ).toBe(true);
     // A dark value the colour field lets through but no browser paints: the scrim is a clear layer, the picture stays.
     faded.tokens.darkOverrides = { ...faded.tokens.darkOverrides, 'color.background': 'rgb(0 0)' };
-    expect(await paint(faded, [[2, 2], [6, 2], [10, 2]], 100, true)).toEqual([BLUE, WHITE, BLUE]);
+    expect(
+      await paint(
+        faded,
+        [
+          [2, 2],
+          [6, 2],
+          [10, 2]
+        ],
+        100,
+        true
+      )
+    ).toEqual([BLUE, WHITE, BLUE]);
     // So does a scrim of colour syntax a browser refuses (comma channels of mixed kinds).
-    expect(await paint(setBg(studio(), { assetId: 'a_grain', size: 'tile', scrim: 'rgba(0%, 0, 0, 0.5)' }), [[2, 2], [6, 2]])).toEqual([BLUE, WHITE]);
+    expect(
+      await paint(setBg(studio(), { assetId: 'a_grain', size: 'tile', scrim: 'rgba(0%, 0, 0, 0.5)' }), [
+        [2, 2],
+        [6, 2]
+      ])
+    ).toEqual([BLUE, WHITE]);
   });
 
   it('draws the scrim once over the whole box while the tile repeats under it', async () => {
     const s = setBg(studio(), { assetId: 'a_dots', size: 'tile', scrim: 'linear-gradient(rgba(0, 0, 0, 0), #000000)' });
     // The same point of the white part of a tile, down the box: ever darker, never starting over.
-    const down = (await paint(s, [[15, 5], [15, 25], [15, 45], [15, 65], [15, 85]])).map(([r]) => r);
+    const down = (
+      await paint(s, [
+        [15, 5],
+        [15, 25],
+        [15, 45],
+        [15, 65],
+        [15, 85]
+      ])
+    ).map(([r]) => r);
     for (let i = 1; i < down.length; i++) expect(down[i]).toBeLessThan(down[i - 1] - 20);
     // And the pattern still repeats under it.
-    const [[r, g], [, white]] = await paint(s, [[5, 82], [15, 82]]);
+    const [[r, g], [, white]] = await paint(s, [
+      [5, 82],
+      [15, 82]
+    ]);
     expect(r).toBeGreaterThan(g);
     expect(white).toBeGreaterThan(0);
   });
@@ -181,10 +317,26 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'tile-panel', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'tile-panel',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the background image control did not bundle');
@@ -206,7 +358,10 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__tokens = ${tokens};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__tokens = ${tokens};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   }, 180_000);

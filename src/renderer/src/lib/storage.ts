@@ -33,10 +33,20 @@ export function describeTrim(plan: ReclaimPlan): { undo: TrimmedSide | null; red
       lead: n === 1 ? `The ${noun} step you’ll lose:` : `${noun} steps you’ll lose (${n}):`,
       steps: labels.slice(0, SHOWN_STEPS),
       more: rest > 0 ? `and ${plural(rest, `${earlier} step`, `${earlier} steps`)}` : null,
-      after: verb === 'undone'
-        ? kept > 1 ? `Your ${kept} latest steps can still be undone.` : kept ? 'Your latest step can still be undone.' : 'Nothing will be left to undo.'
-        : kept ? `${plural(kept, 'step', 'steps')} before ${n === 1 ? 'it' : 'them'} can still be redone.` : 'Nothing will be left to redo.'
+      after:
+        verb === 'undone'
+          ? kept > 1
+            ? `Your ${kept} latest steps can still be undone.`
+            : kept
+              ? 'Your latest step can still be undone.'
+              : 'Nothing will be left to undo.'
+          : kept
+            ? `${plural(kept, 'step', 'steps')} before ${n === 1 ? 'it' : 'them'} can still be redone.`
+            : 'Nothing will be left to redo.'
     };
   };
-  return { undo: side([...plan.undo].reverse(), 'undone', plan.keptUndo, 'earlier'), redo: side(plan.redo, 'redone', plan.keptRedo, 'later') };
+  return {
+    undo: side([...plan.undo].reverse(), 'undone', plan.keptUndo, 'earlier'),
+    redo: side(plan.redo, 'redone', plan.keptRedo, 'later')
+  };
 }

@@ -15,7 +15,13 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject, RUNTIME_DIR, SHOPIFY_DIR } from '@generator/index';
 import { CART_ENDPOINT_FILE, marketCookieName } from '@generator/shopify-cart';
-import { MARKET_DEPENDENCY, MARKET_ENDPOINT_FILE, MARKET_SELECTOR_FILE, MARKET_TEXT_KEYS, SHOPIFY_MARKET_FILE } from '@generator/shopify-market';
+import {
+  MARKET_DEPENDENCY,
+  MARKET_ENDPOINT_FILE,
+  MARKET_SELECTOR_FILE,
+  MARKET_TEXT_KEYS,
+  SHOPIFY_MARKET_FILE
+} from '@generator/shopify-market';
 import { STOREFRONT_DIR } from '@generator/storefront';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { operationName } from '@shared/shopify/operations';
@@ -25,7 +31,15 @@ import product from './fixtures/shopify/product.single-variant.json';
 import localization from './fixtures/shopify/localization.json';
 import cartCreate from './fixtures/shopify/cart.create.json';
 
-const LIVE: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef', market: { country: 'US', language: 'EN' } };
+const LIVE: ShopifyConnection = {
+  connectionId: 'store',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'harbour-lane.myshopify.com',
+  apiVersion: '2026-10',
+  publicToken: '0123456789abcdef0123456789abcdef',
+  market: { country: 'US', language: 'EN' }
+};
 const PRIVATE_TOKEN = 'shpat_privatefixture0001';
 
 const site = (more: Record<string, unknown> = {}): ProjectState => {
@@ -72,8 +86,13 @@ describe('the files of a site that sells', () => {
       for (const path of [...MARKET_FILES, 'src/routes/+layout.svelte', `${STOREFRONT_DIR}/StorefrontPage.svelte`]) {
         const source = files.get(path)!;
         for (const generate of ['client', 'server'] as const) {
-          const out = path.endsWith('.svelte.js') ? compileModule(source, { filename: path, generate }) : compile(source, { filename: path, generate, runes: true });
-          expect(out.warnings.map((w) => `${w.code}: ${w.message}`), `${path} (${generate}${instrument ? ', preview' : ''})`).toEqual([]);
+          const out = path.endsWith('.svelte.js')
+            ? compileModule(source, { filename: path, generate })
+            : compile(source, { filename: path, generate, runes: true });
+          expect(
+            out.warnings.map((w) => `${w.code}: ${w.message}`),
+            `${path} (${generate}${instrument ? ', preview' : ''})`
+          ).toEqual([]);
         }
       }
     }
@@ -81,7 +100,12 @@ describe('the files of a site that sells', () => {
 });
 
 /** One generated module, built with the generated library as SvelteKit would, the stand-ins in `stubs` for SvelteKit's own. */
-async function built<T>(state: ProjectState, entry: string, stubs: Record<string, string>, opts: { instrument?: boolean; prelude?: string } = {}): Promise<T> {
+async function built<T>(
+  state: ProjectState,
+  entry: string,
+  stubs: Record<string, string>,
+  opts: { instrument?: boolean; prelude?: string } = {}
+): Promise<T> {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const dir = mkdtempSync(join(resolve('.tmp'), 'shopify-market-'));
   roots.push(dir);
@@ -103,7 +127,12 @@ async function built<T>(state: ProjectState, entry: string, stubs: Record<string
     logLevel: 'silent',
     resolve: { alias },
     define: { 'import.meta.env.SSR': 'true' },
-    build: { write: false, minify: false, ssr: true, rolldownOptions: { input: join(dir, entry), preserveEntrySignatures: 'exports-only', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      minify: false,
+      ssr: true,
+      rolldownOptions: { input: join(dir, entry), preserveEntrySignatures: 'exports-only', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk')!;
   if (chunk.type !== 'chunk') throw new Error('no module');
@@ -112,28 +141,51 @@ async function built<T>(state: ProjectState, entry: string, stubs: Record<string
   return (await import(/* @vite-ignore */ pathToFileURL(file).href)) as T;
 }
 
-const KIT = 'export const json = (data, init = {}) => new Response(JSON.stringify(data), { status: init.status ?? 200, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });\nexport function error(status, message) { throw Object.assign(new Error(message), { status }); }\n';
+const KIT =
+  'export const json = (data, init = {}) => new Response(JSON.stringify(data), { status: init.status ?? 200, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });\nexport function error(status, message) { throw Object.assign(new Error(message), { status }); }\n';
 
 /**
  * Shopify's Storefront API answering each request in the market it asks in: a price in each country's currency. `down`
  * fails every request to it, as a browser that cannot reach it does. A request with no body is for a file the host
  * serves: one of `files` by its path, else its not-found page.
  */
-function storefront(opts: { missing?: Record<string, string[]>; empty?: boolean; down?: boolean; files?: Record<string, unknown>; meanwhile?: () => void } = {}) {
+function storefront(
+  opts: {
+    missing?: Record<string, string[]>;
+    empty?: boolean;
+    down?: boolean;
+    files?: Record<string, unknown>;
+    meanwhile?: () => void;
+  } = {}
+) {
   const sent: Array<{ op: string; variables: Record<string, unknown>; headers: Record<string, string>; query: string }> = [];
   const read: string[] = [];
-  const PRICES: Record<string, { amount: string; currencyCode: string }> = { US: { amount: '25.0', currencyCode: 'USD' }, CA: { amount: '34.0', currencyCode: 'CAD' }, GB: { amount: '20.0', currencyCode: 'GBP' }, ZA: { amount: '450.0', currencyCode: 'ZAR' } };
+  const PRICES: Record<string, { amount: string; currencyCode: string }> = {
+    US: { amount: '25.0', currencyCode: 'USD' },
+    CA: { amount: '34.0', currencyCode: 'CAD' },
+    GB: { amount: '20.0', currencyCode: 'GBP' },
+    ZA: { amount: '450.0', currencyCode: 'ZAR' }
+  };
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (!init?.body) {
       read.push(String(url));
       const file = opts.files?.[String(url)];
-      return file === undefined ? new Response('<!doctype html><title>Not found</title>', { status: 404, headers: { 'content-type': 'text/html' } }) : typeof file === 'string' ? new Response(file, { status: 200, headers: { 'content-type': 'text/html' } }) : Response.json(file);
+      return file === undefined
+        ? new Response('<!doctype html><title>Not found</title>', { status: 404, headers: { 'content-type': 'text/html' } })
+        : typeof file === 'string'
+          ? new Response(file, { status: 200, headers: { 'content-type': 'text/html' } })
+          : Response.json(file);
     }
     if (opts.down) throw new TypeError('Failed to fetch');
     opts.meanwhile?.();
     const body = JSON.parse(String(init.body)) as { query: string; variables: Record<string, any> };
     const op = operationName(body.query);
-    sent.push({ op, variables: body.variables, headers: Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)), query: body.query });
+    sent.push({
+      op,
+      variables: body.variables,
+      headers: Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)),
+      query: body.query
+    });
     const v = body.variables;
     let data: unknown;
     if (op === 'GetProduct' && opts.missing?.[v.country]?.includes(v.handle)) data = { data: { product: null } };
@@ -151,9 +203,15 @@ function storefront(opts: { missing?: Record<string, string[]>; empty?: boolean;
       answer.country = { ...answer.country, isoCode: v.country ?? 'US' };
       data = { data: opts.empty ? {} : { localization: answer } };
     } else if (op === 'ListProducts' || op === 'ListCollections') {
-      data = { data: { [op === 'ListProducts' ? 'products' : 'collections']: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ handle: `${String(v.country).toLowerCase()}-${op === 'ListProducts' ? 'candle' : 'candles'}` }] } } };
-    }
-    else if (op === 'CreateCart') data = cartCreate;
+      data = {
+        data: {
+          [op === 'ListProducts' ? 'products' : 'collections']: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [{ handle: `${String(v.country).toLowerCase()}-${op === 'ListProducts' ? 'candle' : 'candles'}` }]
+          }
+        }
+      };
+    } else if (op === 'CreateCart') data = cartCreate;
     else data = { errors: [{ message: `not here: ${op}` }] };
     return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
   });
@@ -174,10 +232,19 @@ function event(path: string, cookies: Record<string, string> = {}) {
 }
 
 describe('a website with a server', () => {
-  type Server = { page: (kind: string, e: unknown) => Promise<{ storefront: { product: { title: string; priceRange: { minVariantPrice: { amount: string; currencyCode: string } } } } }> };
+  type Server = {
+    page: (
+      kind: string,
+      e: unknown
+    ) => Promise<{ storefront: { product: { title: string; priceRange: { minVariantPrice: { amount: string; currencyCode: string } } } } }>;
+  };
   const s = site({ deployTarget: 'node' });
   const cookie = marketCookieName(s);
-  const server = (token = '') => built<Server>(s, `${STOREFRONT_DIR}/storefront.server.js`, { '$app/env/private': `export const SHOPIFY_STOREFRONT_PRIVATE_TOKEN = ${JSON.stringify(token)};`, '@sveltejs/kit': KIT });
+  const server = (token = '') =>
+    built<Server>(s, `${STOREFRONT_DIR}/storefront.server.js`, {
+      '$app/env/private': `export const SHOPIFY_STOREFRONT_PRIVATE_TOKEN = ${JSON.stringify(token)};`,
+      '@sveltejs/kit': KIT
+    });
 
   it('asks for one product in each buyer’s market and keeps each answer apart, so no country is shown another’s price', async () => {
     const { page } = await server();
@@ -232,19 +299,37 @@ describe('a website with a server', () => {
     const sent = storefront();
     const origin = 'https://harbour-lane.example';
     const url = new URL(`${origin}/api/siteorigin/cart`);
-    const request = new Request(url, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }) });
+    const request = new Request(url, {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] })
+    });
     const values = new Map([[cookie, 'CA-FR']]);
-    const res = await POST({ request, url, cookies: { get: (n: string) => values.get(n), set: (n: string, v: string) => values.set(n, v), delete: (n: string) => values.delete(n) } });
+    const res = await POST({
+      request,
+      url,
+      cookies: {
+        get: (n: string) => values.get(n),
+        set: (n: string, v: string) => values.set(n, v),
+        delete: (n: string) => values.delete(n)
+      }
+    });
     expect(res.status).toBe(200);
     expect(sent.map((x) => x.op)).toEqual(['CreateCart']);
     expect(sent[0].variables).toMatchObject({ country: 'CA', language: 'FR', input: { buyerIdentity: { countryCode: 'CA' } } });
   });
 
   it('answers the store’s countries and languages in the buyer’s market, keeping each a while', async () => {
-    const { GET } = await built<{ GET: (e: unknown) => Promise<Response> }>(s, MARKET_ENDPOINT_FILE, { '$app/env/private': `export const SHOPIFY_STOREFRONT_PRIVATE_TOKEN = ${JSON.stringify(PRIVATE_TOKEN)};`, '@sveltejs/kit': KIT });
+    const { GET } = await built<{ GET: (e: unknown) => Promise<Response> }>(s, MARKET_ENDPOINT_FILE, {
+      '$app/env/private': `export const SHOPIFY_STOREFRONT_PRIVATE_TOKEN = ${JSON.stringify(PRIVATE_TOKEN)};`,
+      '@sveltejs/kit': KIT
+    });
     const sent = storefront();
     const ask = async (market?: string) => {
-      const res = await GET({ cookies: { get: (n: string) => (n === cookie ? market : undefined) }, getClientAddress: () => '203.0.113.7' });
+      const res = await GET({
+        cookies: { get: (n: string) => (n === cookie ? market : undefined) },
+        getClientAddress: () => '203.0.113.7'
+      });
       expect(res.headers.get('cache-control')).toBe('private, no-cache');
       return ((await res.json()) as { localization: { country: { isoCode: string } } }).localization.country.isoCode;
     };
@@ -262,7 +347,10 @@ describe('a website with a server', () => {
   });
 
   it('keeps no answer without the store’s countries, and says the store did not answer', async () => {
-    const { GET } = await built<{ GET: (e: unknown) => Promise<Response> }>(s, MARKET_ENDPOINT_FILE, { '$app/env/private': 'export const SHOPIFY_STOREFRONT_PRIVATE_TOKEN = "";', '@sveltejs/kit': KIT });
+    const { GET } = await built<{ GET: (e: unknown) => Promise<Response> }>(s, MARKET_ENDPOINT_FILE, {
+      '$app/env/private': 'export const SHOPIFY_STOREFRONT_PRIVATE_TOKEN = "";',
+      '@sveltejs/kit': KIT
+    });
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     const get = () => GET({ cookies: { get: () => 'GB-EN' }, getClientAddress: () => '203.0.113.7' });
     storefront({ empty: true });
@@ -280,7 +368,12 @@ describe('a static website', () => {
   type Answer = { kind?: string; product: { title: string; priceRange: { minVariantPrice: { currencyCode: string } } } };
   type Data = { storefront: Answer | null; foreign?: boolean; failed?: boolean; held?: Answer | null };
   type Built = { kind: string; handle: string; market: { country: string; language: string } | null; storefront: Answer | null };
-  type Ask = { page: (kind: string, e: unknown) => Promise<Data>; ask: (kind: string, o: unknown) => Promise<Answer | null>; built: (kind: string, e: unknown) => Promise<Built>; refresh: (kind: string, o: unknown) => Promise<{ now: Answer | null; still: () => boolean }> };
+  type Ask = {
+    page: (kind: string, e: unknown) => Promise<Data>;
+    ask: (kind: string, o: unknown) => Promise<Answer | null>;
+    built: (kind: string, e: unknown) => Promise<Built>;
+    refresh: (kind: string, o: unknown) => Promise<{ now: Answer | null; still: () => boolean }>;
+  };
   const s = site();
   const own = site({ shopify: { ...LIVE, market: undefined } });
   const BUILT = '/products/candle/built.json';
@@ -288,12 +381,25 @@ describe('a static website', () => {
   /** ask.js in a visitor's browser that arrived at `arrived`, a page the build made, with the buyer's market in its cookie. */
   async function browser(arrived: string, market: string | null, state = s) {
     const prelude = `globalThis.document = { cookie: ${JSON.stringify(market ? `theme=dark; ${marketCookieName(state)}=${market}` : 'theme=dark')}, querySelector: () => ({}) };\nglobalThis.location = { pathname: ${JSON.stringify(arrived)} };\n`;
-    return built<Ask>(state, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = false;\nexport const dev = false;', '@sveltejs/kit': KIT }, { prelude });
+    return built<Ask>(
+      state,
+      `${STOREFRONT_DIR}/ask.js`,
+      { '$app/env': 'export const building = false;\nexport const dev = false;', '@sveltejs/kit': KIT },
+      { prelude }
+    );
   }
 
   /** ask.js while the build makes the pages of `catalog`'s handles, in the market `catalog` says the store answered in. */
-  const building = (state: ProjectState, catalog: { products: string[]; collections: string[]; market: { country: string; language: string } | null }) =>
-    built<Ask>(state, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = true;\nexport const dev = false;', '@sveltejs/kit': KIT }, { prelude: `globalThis.__SO_CATALOG__ = ${JSON.stringify(catalog)};\n` });
+  const building = (
+    state: ProjectState,
+    catalog: { products: string[]; collections: string[]; market: { country: string; language: string } | null }
+  ) =>
+    built<Ask>(
+      state,
+      `${STOREFRONT_DIR}/ask.js`,
+      { '$app/env': 'export const building = true;\nexport const dev = false;', '@sveltejs/kit': KIT },
+      { prelude: `globalThis.__SO_CATALOG__ = ${JSON.stringify(catalog)};\n` }
+    );
   /** A request for `path`, the page of `handle` or the file beside it. */
   const answer = (path: string, handle = 'candle') => ({ ...event(path), params: { handle }, fetch: globalThis.fetch });
   const load = (ask: Ask, path: string) => {
@@ -326,7 +432,11 @@ describe('a static website', () => {
     const first = await load(ask, '/products/candle/');
     expect(first.data).toEqual({ storefront: null });
     // StorefrontPage's \`again\`, once the page has started: asked in the buyer's market.
-    const again = (await ask.ask('product', { handle: 'candle', url: new URL('https://harbour-lane.example/products/candle/'), fetch: globalThis.fetch }))!;
+    const again = (await ask.ask('product', {
+      handle: 'candle',
+      url: new URL('https://harbour-lane.example/products/candle/'),
+      fetch: globalThis.fetch
+    }))!;
     expect(again.product.priceRange.minVariantPrice.currencyCode).toBe('CAD');
     expect(sent.map((x) => x.variables.country)).toEqual(['US', 'CA']);
     // A later page the store has no such product for is not found.
@@ -371,7 +481,8 @@ describe('a static website', () => {
   it('never shows an arrived page’s refresh asked in a market the buyer has since left (#3625)', async () => {
     const ask = await browser('/products/candle/', 'CA-FR', own);
     const about = { handle: 'candle', url: new URL('https://harbour-lane.example/products/candle/') };
-    const choose = (market: string) => ((globalThis as unknown as { document: { cookie: string } }).document.cookie = `${marketCookieName(own)}=${market}`);
+    const choose = (market: string) =>
+      ((globalThis as unknown as { document: { cookie: string } }).document.cookie = `${marketCookieName(own)}=${market}`);
     storefront();
     const kept = await ask.refresh('product', about);
     expect(kept.now?.product.title).toBe('Bougie');
@@ -398,7 +509,12 @@ describe('a static website', () => {
     const sent = storefront();
     // The file beside the page: the store asked with no market, as the site has none, and the market it answered in.
     const file = await make.built('product', answer(BUILT));
-    expect(file).toMatchObject({ kind: 'product', handle: 'candle', market: { country: 'ZA', language: 'EN' }, storefront: { product: { title: 'Candle' } } });
+    expect(file).toMatchObject({
+      kind: 'product',
+      handle: 'candle',
+      market: { country: 'ZA', language: 'EN' },
+      storefront: { product: { title: 'Candle' } }
+    });
     expect(sent.map((x) => [x.variables.country, x.variables.language])).toEqual([[undefined, undefined]]);
     // The page asks for the file, which is what its HTML holds: no question of its own to the store.
     const page = storefront({ files: { [BUILT]: file } });
@@ -414,7 +530,12 @@ describe('a static website', () => {
   });
 
   it('starts the page the visitor arrived at from the file the build wrote beside it, asking the store nothing, whatever the buyer’s cookie says (#3625)', async () => {
-    const file: Built = { kind: 'product', handle: 'candle', market: { country: 'ZA', language: 'EN' }, storefront: { kind: 'product', product: { title: 'Candle', priceRange: { minVariantPrice: { currencyCode: 'ZAR' } } } } };
+    const file: Built = {
+      kind: 'product',
+      handle: 'candle',
+      market: { country: 'ZA', language: 'EN' },
+      storefront: { kind: 'product', product: { title: 'Candle', priceRange: { minVariantPrice: { currencyCode: 'ZAR' } } } }
+    };
     // A buyer who chose the market the build was answered in: theirs, so it stays should asking again fail.
     const same = await browser('/products/candle/', 'ZA-EN', own);
     const sent = storefront({ files: { [BUILT]: file } });
@@ -435,7 +556,12 @@ describe('a static website', () => {
   });
 
   it('keeps showing a product the build made when a link to it finds the store down, in the buyer’s market alone, and keeps its title in any other (#3625)', async () => {
-    const file: Built = { kind: 'product', handle: 'candle', market: { country: 'US', language: 'EN' }, storefront: { kind: 'product', product: { title: 'Candle', priceRange: { minVariantPrice: { currencyCode: 'USD' } } } } };
+    const file: Built = {
+      kind: 'product',
+      handle: 'candle',
+      market: { country: 'US', language: 'EN' },
+      storefront: { kind: 'product', product: { title: 'Candle', priceRange: { minVariantPrice: { currencyCode: 'USD' } } } }
+    };
     // The visitor arrived at another page, then followed a link to this one: each browser holds its buyer's cookie.
     const visit = (market: string | null) => browser('/', market);
     const sent = storefront({ down: true, files: { [BUILT]: file } });

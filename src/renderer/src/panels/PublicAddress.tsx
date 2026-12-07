@@ -90,7 +90,12 @@ export interface PublicAddress {
  * The target's address for the dialog opened on `opening`, read while its host is connected (`readable`), and again
  * after each publish that goes live (`delivered`: the one just said, before the target's own receipt is read again).
  */
-export function usePublicAddress(opening: string | undefined, binding: HostingBinding | null, readable: boolean, delivered?: string): PublicAddress {
+export function usePublicAddress(
+  opening: string | undefined,
+  binding: HostingBinding | null,
+  readable: boolean,
+  delivered?: string
+): PublicAddress {
   const key = opening && binding && readable ? `${opening}\n${binding.id}` : null;
   const deployed = delivered ?? binding?.receipt?.deployId ?? '';
   const current = useRef(key);
@@ -158,7 +163,15 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
     [opening]
   );
 
-  const asked = useCallback((without: string | null, press?: PublishPress): PublishAsked => ({ key: current.current, seen: answered.current && answered.current === current.current ? (getState().snapshot?.state.site.baseUrl ?? '') : null, without, ...(press ? { press } : {}) }), []);
+  const asked = useCallback(
+    (without: string | null, press?: PublishPress): PublishAsked => ({
+      key: current.current,
+      seen: answered.current && answered.current === current.current ? (getState().snapshot?.state.site.baseUrl ?? '') : null,
+      without,
+      ...(press ? { press } : {})
+    }),
+    []
+  );
 
   const prepare = useCallback(
     async ({ key: asking, seen, without, press }: PublishAsked, stopped: () => boolean) => {
@@ -184,7 +197,9 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
         if (answer.url && folderOf(latest) !== folderOf(answer.url)) return null;
         // Another address, not yet said or kept: it is said first, and the next publish goes.
         const kept = getState().keptPublicUrl;
-        return answer.url && publicUrlStanding(latest, answer.url) === 'other' && !(kept?.url === latest && kept.live === answer.url) ? null : latest;
+        return answer.url && publicUrlStanding(latest, answer.url) === 'other' && !(kept?.url === latest && kept.live === answer.url)
+          ? null
+          : latest;
       }
       if (contentMode(now) || !answer.url) {
         setAsk({ key: at, ...answer, ...(press ? { press } : {}) });
@@ -213,7 +228,8 @@ export function usePublicAddress(opening: string | undefined, binding: HostingBi
 }
 
 /** The control pressed goes with its note: focus moves to the first one of the note that took its place. */
-const focusSoon = (testId: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="${testId}"] button:not(:disabled)`)?.focus());
+const focusSoon = (testId: string) =>
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="${testId}"] button:not(:disabled)`)?.focus());
 
 /** The path a public URL is served under ("/handbook" set alone included), "" at the root of its host. */
 const folderOf = (url: string) => siteMount({ baseUrl: url });
@@ -221,7 +237,21 @@ const folderOf = (url: string) => siteMount({ baseUrl: url });
 const folderAlone = (url: string) => !!folderOf(url) && !publicUrl({ baseUrl: url });
 
 /** The address asked for, when it can't be read or set: typed and saved, or the publish goes without it. */
-function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { address: PublicAddress; ask: Ask; saved: string; editable: boolean; disabled: boolean; onPublish: (resume: PublishResume) => void }) {
+function AskPublicUrl({
+  address,
+  ask,
+  saved,
+  editable,
+  disabled,
+  onPublish
+}: {
+  address: PublicAddress;
+  ask: Ask;
+  saved: string;
+  editable: boolean;
+  disabled: boolean;
+  onPublish: (resume: PublishResume) => void;
+}) {
   const ids = useId();
   const contentOn = useStore((s) => contentMode(s.snapshot));
   const [value, setValue] = useState(ask.url ?? '');
@@ -253,9 +283,21 @@ function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { 
     address.dismiss();
     onPublish({ key: ask.key, without: saved, ...(ask.press ? { press: ask.press } : {}) });
   };
-  const why = contentOn ? 'Content mode is on, so the Public URL can’t be set here.' : ask.url ? `${address.host} serves the website at ${ask.url}.` : ask.message ? `SiteOrigin Builder couldn’t read it from ${address.host}. ${ask.message}` : `${address.host} has no address for this site yet.`;
+  const why = contentOn
+    ? 'Content mode is on, so the Public URL can’t be set here.'
+    : ask.url
+      ? `${address.host} serves the website at ${ask.url}.`
+      : ask.message
+        ? `SiteOrigin Builder couldn’t read it from ${address.host}. ${ask.message}`
+        : `${address.host} has no address for this site yet.`;
   return (
-    <form className="scope-note info export-blocker" data-testid="publish-ask-url" aria-labelledby={`${ids}-title`} noValidate onSubmit={submit}>
+    <form
+      className="scope-note info export-blocker"
+      data-testid="publish-ask-url"
+      aria-labelledby={`${ids}-title`}
+      noValidate
+      onSubmit={submit}
+    >
       <TriangleAlert aria-hidden />
       <div className="export-note-body">
         <span className="export-blocker-text" id={`${ids}-why`}>
@@ -265,7 +307,19 @@ function AskPublicUrl({ address, ask, saved, editable, disabled, onPublish }: { 
         {!contentOn && (
           <div className="field">
             <label htmlFor={`${ids}-url`}>Public URL</label>
-            <input id={`${ids}-url`} className="input" type="url" autoComplete="off" spellCheck={false} placeholder="https://www.yourbusiness.com" value={value} readOnly={off || !settable} aria-invalid={!!problem || undefined} aria-describedby={problem ? `${ids}-problem` : `${ids}-why`} onChange={(e) => (setValue(e.target.value), setProblem(''))} />
+            <input
+              id={`${ids}-url`}
+              className="input"
+              type="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://www.yourbusiness.com"
+              value={value}
+              readOnly={off || !settable}
+              aria-invalid={!!problem || undefined}
+              aria-describedby={problem ? `${ids}-problem` : `${ids}-why`}
+              onChange={(e) => (setValue(e.target.value), setProblem(''))}
+            />
             {problem && (
               <span className="field-error" id={`${ids}-problem`} role="alert">
                 {problem}
@@ -296,7 +350,19 @@ const shortAddress = (url: string): string => url.replace(/^https?:\/\//, '').re
  * aside, which is said); `publishing` on Publish to web, where the address is asked for; `onPublish` publishes once it
  * is answered.
  */
-export function PublicUrlNotes({ address, editable, disabled, publishing, onPublish }: { address: PublicAddress; editable: boolean; disabled: boolean; publishing: boolean; onPublish: (resume: PublishResume) => void }) {
+export function PublicUrlNotes({
+  address,
+  editable,
+  disabled,
+  publishing,
+  onPublish
+}: {
+  address: PublicAddress;
+  editable: boolean;
+  disabled: boolean;
+  publishing: boolean;
+  onPublish: (resume: PublishResume) => void;
+}) {
   const saved = useStore((s) => s.snapshot?.state.site.baseUrl ?? '');
   const kept = useStore((s) => s.keptPublicUrl);
   const contentOn = useStore((s) => contentMode(s.snapshot));
@@ -316,13 +382,30 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
   const moves = other && !!live && folder !== folderOf(live);
   return (
     <>
-      {asking && publishing && <AskPublicUrl key={ask.key} address={address} ask={ask} saved={saved} editable={editable} disabled={disabled} onPublish={onPublish} />}
+      {asking && publishing && (
+        <AskPublicUrl
+          key={ask.key}
+          address={address}
+          ask={ask}
+          saved={saved}
+          editable={editable}
+          disabled={disabled}
+          onPublish={onPublish}
+        />
+      )}
       {isKept && (
         <p className="export-health" data-testid="publish-url-kept">
           <span id={`${ids}-kept`}>
-            Search and sharing links keep using <bdi dir="ltr">{shortAddress(saved)}</bdi>, as you chose. {host} serves the website at <bdi dir="ltr">{shortAddress(live)}</bdi>.
+            Search and sharing links keep using <bdi dir="ltr">{shortAddress(saved)}</bdi>, as you chose. {host} serves the website at{' '}
+            <bdi dir="ltr">{shortAddress(live)}</bdi>.
           </span>
-          <button type="button" className="link-btn export-health-go" disabled={disabled} aria-describedby={`${ids}-kept`} onClick={() => (keepPublicUrl(null), focusSoon('publish-url-mismatch'))}>
+          <button
+            type="button"
+            className="link-btn export-health-go"
+            disabled={disabled}
+            aria-describedby={`${ids}-kept`}
+            onClick={() => (keepPublicUrl(null), focusSoon('publish-url-mismatch'))}
+          >
             Review it again
           </button>
         </p>
@@ -338,27 +421,47 @@ export function PublicUrlNotes({ address, editable, disabled, publishing, onPubl
               <span>
                 {folderAlone(saved) ? (
                   <>
-                    {host} serves the website there, but its saved address, <bdi dir="ltr">{saved}</bdi>, names only a folder, so search results and shared links have no address to point to.
+                    {host} serves the website there, but its saved address, <bdi dir="ltr">{saved}</bdi>, names only a folder, so search
+                    results and shared links have no address to point to.
                   </>
                 ) : (
                   <>
-                    {host} serves the website there, but search results and shared links still point to <bdi dir="ltr">{shortAddress(saved)}</bdi>.
+                    {host} serves the website there, but search results and shared links still point to{' '}
+                    <bdi dir="ltr">{shortAddress(saved)}</bdi>.
                   </>
                 )}{' '}
                 A change applies when you next publish.
-                {moves && ` ${host} serves it from ${folderOf(live) ? `the ${folderOf(live)} folder` : 'the root of that address'}${folder ? `, not the ${folder} folder it is built for` : ''}, so it can’t be published until it uses this address${folder ? ', or is exported to be served from its folder' : ''}.`}
-                {fixed && ' This web server folder is published only at the address it is reached at: use it, or change the folder’s address under Web server.'}
+                {moves &&
+                  ` ${host} serves it from ${folderOf(live) ? `the ${folderOf(live)} folder` : 'the root of that address'}${folder ? `, not the ${folder} folder it is built for` : ''}, so it can’t be published until it uses this address${folder ? ', or is exported to be served from its folder' : ''}.`}
+                {fixed &&
+                  ' This web server folder is published only at the address it is reached at: use it, or change the folder’s address under Web server.'}
                 {contentOn && ' Content mode is on, so the address can’t be changed here.'}
               </span>
             </span>
             <span className="export-blocker-actions">
-              <button type="button" className="btn" disabled={disabled || !editable || contentOn} aria-describedby={`${ids}-mismatch`} onClick={() => void address.save(live).then((ok) => ok && document.querySelector<HTMLElement>('[data-testid="publish-target"] .publish-go')?.focus())}>
+              <button
+                type="button"
+                className="btn"
+                disabled={disabled || !editable || contentOn}
+                aria-describedby={`${ids}-mismatch`}
+                onClick={() =>
+                  void address
+                    .save(live)
+                    .then((ok) => ok && document.querySelector<HTMLElement>('[data-testid="publish-target"] .publish-go')?.focus())
+                }
+              >
                 <span>
                   Use <bdi dir="ltr">{shortAddress(live)}</bdi>
                 </span>
               </button>
               {!fixed && !moves && (
-                <button type="button" className="btn" disabled={disabled} aria-describedby={`${ids}-mismatch`} onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={disabled}
+                  aria-describedby={`${ids}-mismatch`}
+                  onClick={() => (keepPublicUrl({ url: saved, live }), focusSoon('publish-url-kept'))}
+                >
                   <span>
                     Keep <bdi dir="ltr">{shortAddress(saved)}</bdi>
                   </span>

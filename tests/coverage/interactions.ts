@@ -123,12 +123,28 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Start from nothing, make a site, change it, talk it through with the assistant, export it and come back to it',
     start: 'Welcome in a fresh profile, scripted assistant',
-    routes: ['welcome:New project', 'dialog:New project › Create project', 'tab:layers', 'inspector:Heading', 'chat:Message', 'toolbar:Undo', 'toolbar:Redo', 'menu:File > Export…', 'menu:File > Close Project', 'menu:File > Open Project…'],
-    outcome: 'The edit and the approved AI change are in the home page document and the preview; Undo and Redo move only the AI change; the exported index.html holds both; the reopened project still does; the whole run replays from its record in a fresh session',
+    routes: [
+      'welcome:New project',
+      'dialog:New project › Create project',
+      'tab:layers',
+      'inspector:Heading',
+      'chat:Message',
+      'toolbar:Undo',
+      'toolbar:Redo',
+      'menu:File > Export…',
+      'menu:File > Close Project',
+      'menu:File > Open Project…'
+    ],
+    outcome:
+      'The edit and the approved AI change are in the home page document and the preview; Undo and Redo move only the AI change; the exported index.html holds both; the reopened project still does; the whole run replays from its record in a fresh session',
     scenario: 'welcome · scripted',
     proof: [
       { test: J, kind: 'driver', step: 'principal journey: a new site from Welcome, through the New project dialog' },
-      { test: J, kind: 'driver', step: 'principal journey: Undo takes back the assistant’s change and Redo makes it again, leaving the heading' },
+      {
+        test: J,
+        kind: 'driver',
+        step: 'principal journey: Undo takes back the assistant’s change and Redo makes it again, leaving the heading'
+      },
       { test: J, kind: 'driver', step: 'the record proves the principal journey' },
       { test: J, kind: 'driver', step: 'the recorded journey replays in a fresh session' },
       { test: 'scripts/model-smoke.mjs', kind: 'driver' }
@@ -144,7 +160,11 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'welcome · scripted',
     proof: [
       { test: J, kind: 'driver', step: 'cancelled journey: an Open Project chooser cancelled from Welcome opens nothing' },
-      { test: J, kind: 'driver', step: 'cancelled journey: an edit that needs more than the selection is declined, and the site keeps its name' }
+      {
+        test: J,
+        kind: 'driver',
+        step: 'cancelled journey: an edit that needs more than the selection is declined, and the site keeps its name'
+      }
     ]
   },
   // ---- projects ----
@@ -153,23 +173,47 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Make a new site, choosing its theme and starter content',
     start: 'Welcome in a fresh profile, or a project already open',
-    routes: ['welcome:New project', 'dialog:New project › Theme', 'dialog:New project › Starter', 'dialog:New project › Create project', 'dialog:New project › Escape', 'menu:File > New Project…', 'command:newproject', 'item:Toolbar:New project…'],
-    outcome: 'The project is written to the folder the chooser gave and opens in the editor; a Blank site’s Home starts empty with a note only the editor shows; while its preview starts, the starter’s page stands in on the canvas and gives way to the live page without a blank frame (#3832); over an open project the focused field is saved first, and Escape makes nothing and leaves the project as it was',
+    routes: [
+      'welcome:New project',
+      'dialog:New project › Theme',
+      'dialog:New project › Starter',
+      'dialog:New project › Create project',
+      'dialog:New project › Escape',
+      'menu:File > New Project…',
+      'command:newproject',
+      'item:Toolbar:New project…'
+    ],
+    outcome:
+      'The project is written to the folder the chooser gave and opens in the editor; a Blank site’s Home starts empty with a note only the editor shows; while its preview starts, the starter’s page stands in on the canvas and gives way to the live page without a blank frame (#3832); over an open project the focused field is saved first, and Escape makes nothing and leaves the project as it was',
     scenario: 'welcome · none',
     proof: [
-      { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'Welcome: a dialog opens from its button, keeps the focus, and Escape closes it with nothing made' },
-      { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'the dialog again: name, starter and folder chosen through its controls, and the project created' },
+      {
+        test: 'tests/e2e/actions.mjs',
+        kind: 'driver',
+        step: 'Welcome: a dialog opens from its button, keeps the focus, and Escape closes it with nothing made'
+      },
+      {
+        test: 'tests/e2e/actions.mjs',
+        kind: 'driver',
+        step: 'the dialog again: name, starter and folder chosen through its controls, and the project created'
+      },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'a project is created from Welcome in a folder chosen in the native chooser' },
       { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'open New project, fill its name and read it back' },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'create a project' },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'Welcome: Export and Close Project are unavailable, New Project opens its dialog' },
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'Blank: Home starts empty, and only the editor says how to begin' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'name, starter and folder chosen through its controls' },
-      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'File > New Project opens over the project, saving the focused field, and Escape leaves the project as it was' },
+      {
+        test: 'tests/e2e/lifecycle.mjs',
+        kind: 'e2e',
+        step: 'File > New Project opens over the project, saving the focused field, and Escape leaves the project as it was'
+      },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'New Project asks over it and keeps it open (#80)' },
       { test: 'tests/e2e/starter-page.mjs', kind: 'e2e' }
     ],
-    gaps: [{ missing: 'New project… from the command menu and from the toolbar’s project menu is never chosen by a test', owner: 'projects' }]
+    gaps: [
+      { missing: 'New project… from the command menu and from the toolbar’s project menu is never chosen by a test', owner: 'projects' }
+    ]
   },
   {
     id: 'projects.packaged',
@@ -177,7 +221,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Make and preview a site in the installed app, on a computer with no Node',
     start: 'The packaged app at Welcome, with no system Node on PATH',
     routes: ['welcome:New project'],
-    outcome: 'Welcome is served from app://editor under its content security policy; a Business project is created and its preview shows the home page heading',
+    outcome:
+      'Welcome is served from app://editor under its content security policy; a Business project is created and its preview shows the home page heading',
     scenario: 'Business starter · none',
     builds: ['dev', 'packaged'],
     proof: [
@@ -187,7 +232,11 @@ export const INTERACTIONS: Interaction[] = [
     ],
     gaps: [
       { missing: 'The packaged runs create the project through the project API, not through the New project dialog', owner: 'projects' },
-      { missing: 'Packaged runs on Windows and Linux: linux-container.mjs needs a Linux container and local stabilization runs on macOS only', owner: 'desktop' }
+      {
+        missing:
+          'Packaged runs on Windows and Linux: linux-container.mjs needs a Linux container and local stabilization runs on macOS only',
+        owner: 'desktop'
+      }
     ]
   },
   {
@@ -196,16 +245,27 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Open a project I made before',
     start: 'Welcome, or another project open',
     routes: ['welcome:Open project', 'menu:File > Open Project…', 'command:openproject', 'item:Toolbar:Open project…'],
-    outcome: 'The chosen folder opens in the same window, replacing an open project only once it has opened; a cancelled chooser opens nothing and keeps what was open',
+    outcome:
+      'The chosen folder opens in the same window, replacing an open project only once it has opened; a cancelled chooser opens nothing and keeps what was open',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'Welcome: Open Project shows the folder picker over the window and opens the chosen project' },
+      {
+        test: 'tests/e2e/menu.mjs',
+        kind: 'e2e',
+        step: 'Welcome: Open Project shows the folder picker over the window and opens the chosen project'
+      },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'a project: Open Project switches to the chosen project' },
-      { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'cancel is an answer: Open project… on Welcome and in the File menu is closed without a choice' },
+      {
+        test: 'tests/e2e/desktop.mjs',
+        kind: 'driver',
+        step: 'cancel is an answer: Open project… on Welcome and in the File menu is closed without a choice'
+      },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'switching to another project saves the focused field first' },
       { test: 'tests/unit/open-project.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Open project… from the command menu and from the toolbar’s project menu is never chosen by a test', owner: 'projects' }]
+    gaps: [
+      { missing: 'Open project… from the command menu and from the toolbar’s project menu is never chosen by a test', owner: 'projects' }
+    ]
   },
   {
     id: 'projects.open-folder',
@@ -213,29 +273,61 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Open a project by its folder where the file picker cannot choose folders',
     start: 'Welcome or a project, on Windows or Linux',
     routes: ['menu:File > Open Project Folder…'],
-    outcome: 'Asked for a folder, the controller offers the chooser a folder (on Windows and Linux too); what opening a chosen folder does is not checked here',
+    outcome:
+      'Asked for a folder, the controller offers the chooser a folder (on Windows and Linux too); what opening a chosen folder does is not checked here',
     scenario: 'unit fixtures · none',
     platforms: ['win32', 'linux'],
     proof: [{ test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'chooses a folder when asked to, on Windows and Linux too' }],
-    gaps: [{ missing: 'No e2e script chooses File > Open Project Folder…; local runs are macOS only, where the item does not exist', owner: 'desktop' }]
+    gaps: [
+      {
+        missing: 'No e2e script chooses File > Open Project Folder…; local runs are macOS only, where the item does not exist',
+        owner: 'desktop'
+      }
+    ]
   },
   {
     id: 'projects.open-zip',
     area: 'projects',
     intent: 'Open a project someone sent me as a ZIP file',
     start: 'Welcome, with an editable project ZIP exported from another copy',
-    routes: ['welcome:Open project', 'welcome:Drop a project folder or ZIP file on the window', 'menu:File > Open Project…', 'dialog:Choose where the working copy goes'],
-    outcome: 'The ZIP unpacks into a new folder where the recipient chose, asks for trust and opens with its pages and media; a second open makes a second copy; cancelling while it unpacks leaves nothing; a website ZIP is explained instead',
+    routes: [
+      'welcome:Open project',
+      'welcome:Drop a project folder or ZIP file on the window',
+      'menu:File > Open Project…',
+      'dialog:Choose where the working copy goes'
+    ],
+    outcome:
+      'The ZIP unpacks into a new folder where the recipient chose, asks for trust and opens with its pages and media; a second open makes a second copy; cancelling while it unpacks leaves nothing; a website ZIP is explained instead',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/open-zip.mjs', kind: 'e2e', step: 'the recipient opens the ZIP file from Welcome, chooses where it goes, and trusts it' },
-      { test: 'tests/e2e/open-zip.mjs', kind: 'e2e', step: 'opening the same ZIP file again makes a second copy and leaves the first as it is' },
+      {
+        test: 'tests/e2e/open-zip.mjs',
+        kind: 'e2e',
+        step: 'the recipient opens the ZIP file from Welcome, chooses where it goes, and trusts it'
+      },
+      {
+        test: 'tests/e2e/open-zip.mjs',
+        kind: 'e2e',
+        step: 'opening the same ZIP file again makes a second copy and leaves the first as it is'
+      },
       { test: 'tests/e2e/open-zip.mjs', kind: 'e2e', step: 'cancelling while it unpacks leaves nothing behind' },
       { test: 'tests/e2e/open-zip.mjs', kind: 'e2e', step: 'a website ZIP is explained, with how to ask for the editable version' },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'File > Open Project… opens the ZIP file into a chosen folder' },
-      { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'unpacks an editable project ZIP into a new folder where the recipient chooses, then asks for trust' },
-      { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'answers a folder or file dropped on Welcome as one chosen in the picker' },
-      { test: 'tests/unit/open-outline-browser.test.ts', kind: 'unit', step: 'opens a project ZIP file dropped on Welcome as Open project… does' },
+      {
+        test: 'tests/unit/open-project.test.ts',
+        kind: 'unit',
+        step: 'unpacks an editable project ZIP into a new folder where the recipient chooses, then asks for trust'
+      },
+      {
+        test: 'tests/unit/open-project.test.ts',
+        kind: 'unit',
+        step: 'answers a folder or file dropped on Welcome as one chosen in the picker'
+      },
+      {
+        test: 'tests/unit/open-outline-browser.test.ts',
+        kind: 'unit',
+        step: 'opens a project ZIP file dropped on Welcome as Open project… does'
+      },
       { test: 'tests/unit/open-outline-browser.test.ts', kind: 'unit', step: 'opens nothing for several things dropped at once' },
       { test: 'tests/unit/unzip.test.ts', kind: 'unit' }
     ],
@@ -247,12 +339,17 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Decide whether to trust a project I was given',
     start: 'A project from elsewhere chosen in Open project, with or without another project open',
     routes: ['dialog:Trust this project? › Trust', 'dialog:Trust this project? › Cancel'],
-    outcome: 'Declined, the project is not opened and the open project or Welcome stays as it was; trusted, it opens. The prompt says how many pages the project has and what code of its own it brings, read before it is trusted',
+    outcome:
+      'Declined, the project is not opened and the open project or Welcome stays as it was; trusted, it opens. The prompt says how many pages the project has and what code of its own it brings, read before it is trusted',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'its trust is declined, and the project open stays' },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'opened again from its manifest, the copy is trusted and opens' },
-      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'a project that needs trust is asked about over the open project, and Cancel leaves it as it was' },
+      {
+        test: 'tests/e2e/lifecycle.mjs',
+        kind: 'e2e',
+        step: 'a project that needs trust is asked about over the open project, and Cancel leaves it as it was'
+      },
       { test: 'tests/e2e/find-moved-project.mjs', kind: 'e2e', step: 'the moved folder asks for trust; Cancel keeps the card' },
       { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'still asks for trust on a healthy manifest, naming the project' },
       { test: 'tests/unit/project-trust-summary.test.ts', kind: 'unit', step: 'finds each kind of code a project brings' },
@@ -264,16 +361,30 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Go back to a recent project, with the clients I work for every month kept at the top',
     start: 'Welcome with more than twenty recent projects',
-    routes: ['welcome:Recent projects › card', 'welcome:Recent projects › Filter', 'welcome:Recent projects › Pin', 'welcome:Recent projects › Unpin'],
-    outcome: 'Cards name each project by its site name and its own folder and follow a rename; the filter finds projects by name or folder; pinned projects stay above the twenty newest, never rotate off, keep their place when opened again, and go back among the rest when unpinned',
+    routes: [
+      'welcome:Recent projects › card',
+      'welcome:Recent projects › Filter',
+      'welcome:Recent projects › Pin',
+      'welcome:Recent projects › Unpin'
+    ],
+    outcome:
+      'Cards name each project by its site name and its own folder and follow a rename; the filter finds projects by name or folder; pinned projects stay above the twenty newest, never rotate off, keep their place when opened again, and go back among the rest when unpinned',
     scenario: 'Blank and Business starters · none',
     proof: [
-      { test: 'tests/e2e/site-rename.mjs', kind: 'e2e', step: 'Recent projects lists the new name after switching straight into another project, and after closing to Welcome' },
+      {
+        test: 'tests/e2e/site-rename.mjs',
+        kind: 'e2e',
+        step: 'Recent projects lists the new name after switching straight into another project, and after closing to Welcome'
+      },
       { test: 'tests/e2e/pinned-projects.mjs', kind: 'e2e', step: 'the two Mill Roads are told apart by their own folders' },
       { test: 'tests/e2e/pinned-projects.mjs', kind: 'e2e', step: 'the filter finds projects by name or folder in both groups' },
       { test: 'tests/unit/recent-places.test.ts', kind: 'unit' },
       { test: 'tests/e2e/pinned-projects.mjs', kind: 'e2e', step: 'Longstanding client is created, closed, and pinned from its card' },
-      { test: 'tests/e2e/pinned-projects.mjs', kind: 'e2e', step: 'one more client is created: the oldest unpinned project rotates off, the pinned ones stay' },
+      {
+        test: 'tests/e2e/pinned-projects.mjs',
+        kind: 'e2e',
+        step: 'one more client is created: the oldest unpinned project rotates off, the pinned ones stay'
+      },
       { test: 'tests/e2e/pinned-projects.mjs', kind: 'e2e', step: 'unpinned, Longstanding client goes back among the rest, newest first' },
       { test: 'tests/unit/pinned-recents.test.ts', kind: 'unit' }
     ]
@@ -284,10 +395,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Find a project whose folder I moved, or take a gone one off the list',
     start: 'Welcome with a card whose folder has moved',
     routes: ['welcome:Recent projects › Find folder…', 'welcome:Recent projects › Remove'],
-    outcome: 'The card says the folder is not found with its old path; Find folder… on the moved folder leaves the project listed once; a cancelled picker, another project of the same name or a cancelled trust keep the card; Remove takes a gone one off',
+    outcome:
+      'The card says the folder is not found with its old path; Find folder… on the moved folder leaves the project listed once; a cancelled picker, another project of the same name or a cancelled trust keep the card; Remove takes a gone one off',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/find-moved-project.mjs', kind: 'e2e', step: 'Find folder… on the missing card, choosing the moved folder, leaves Mill Road listed once' },
+      {
+        test: 'tests/e2e/find-moved-project.mjs',
+        kind: 'e2e',
+        step: 'Find folder… on the missing card, choosing the moved folder, leaves Mill Road listed once'
+      },
       { test: 'tests/e2e/find-moved-project.mjs', kind: 'e2e', step: 'cancelling the picker keeps the card' },
       { test: 'tests/e2e/find-moved-project.mjs', kind: 'e2e', step: 'after a restart the list is the same' },
       { test: 'tests/unit/find-moved-project.test.ts', kind: 'unit' }
@@ -299,16 +415,29 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Make a copy of a project to try something without touching the original',
     start: 'Blank site open',
     routes: ['item:Toolbar:Duplicate project…', 'menu:File > Duplicate Project…', 'dialog:Duplicate project › Open copy'],
-    outcome: 'A folder that cannot take the copy is explained and nothing is written; a change still being saved lands first, and one that cannot be saved stops the copy before any folder is made, saying which; the original stays open until Open copy; changes in the copy stay in the copy; Recent projects tells the two apart; A new site from this one names the site after the copy and leaves out its public URL, business details, analytics, verification, redirects, form destinations, brief and tasks',
+    outcome:
+      'A folder that cannot take the copy is explained and nothing is written; a change still being saved lands first, and one that cannot be saved stops the copy before any folder is made, saying which; the original stays open until Open copy; changes in the copy stay in the copy; Recent projects tells the two apart; A new site from this one names the site after the copy and leaves out its public URL, business details, analytics, verification, redirects, form destinations, brief and tasks',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/duplicate.mjs', kind: 'e2e', step: 'another folder takes the copy, and the original stays open until Open copy' },
       { test: 'tests/e2e/duplicate.mjs', kind: 'e2e', step: 'a change made in the copy lands in the copy' },
       { test: 'tests/e2e/duplicate.mjs', kind: 'e2e', step: 'Recent projects tells the two apart' },
       { test: 'tests/unit/duplicate-project.test.ts', kind: 'unit' },
-      { test: 'tests/unit/duplicate-project-pending-browser.test.ts', kind: 'unit', step: 'makes no copy while a field keeps an address it refused, and says which' },
-      { test: 'tests/unit/duplicate-project-pending-browser.test.ts', kind: 'unit', step: 'copies once a change still being saved has landed, never before' },
-      { test: 'tests/unit/duplicate-project-pending-browser.test.ts', kind: 'unit', step: 'offers a new site from the project for another client, and sends that choice once the change being saved lands (#2133)' },
+      {
+        test: 'tests/unit/duplicate-project-pending-browser.test.ts',
+        kind: 'unit',
+        step: 'makes no copy while a field keeps an address it refused, and says which'
+      },
+      {
+        test: 'tests/unit/duplicate-project-pending-browser.test.ts',
+        kind: 'unit',
+        step: 'copies once a change still being saved has landed, never before'
+      },
+      {
+        test: 'tests/unit/duplicate-project-pending-browser.test.ts',
+        kind: 'unit',
+        step: 'offers a new site from the project for another client, and sends that choice once the change being saved lands (#2133)'
+      },
       { test: 'tests/unit/fresh-site.test.ts', kind: 'unit' }
     ]
   },
@@ -318,29 +447,56 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Close the project and go back to Welcome',
     start: 'Business site open, an Inspector field focused',
     routes: ['menu:File > Close Project', 'command:close', 'item:Toolbar:Close project', 'toolbar:App menu', 'item:Toolbar:All projects'],
-    outcome: 'Welcome shows in the same window; the field being typed in is on disk first; Export and Close Project are withdrawn from the File menu',
+    outcome:
+      'Welcome shows in the same window; the field being typed in is on disk first; Export and Close Project are withdrawn from the File menu',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'File > Close Project returns to Welcome in the same window' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'File > Close Project saves the focused Inspector field' },
-      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'the App menu’s All projects, chosen from the keyboard or clicked, saves the focused field and lands on Welcome (#517, #2888)' },
+      {
+        test: 'tests/e2e/lifecycle.mjs',
+        kind: 'e2e',
+        step: 'the App menu’s All projects, chosen from the keyboard or clicked, saves the focused field and lands on Welcome (#517, #2888)'
+      },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'a project: Export and Close Project become available and act' },
-      { test: 'tests/e2e/project-footprint.mjs', kind: 'e2e', step: 'memory at Welcome stays near a fresh launch’s and does not grow with each close' }
+      {
+        test: 'tests/e2e/project-footprint.mjs',
+        kind: 'e2e',
+        step: 'memory at Welcome stays near a fresh launch’s and does not grow with each close'
+      }
     ],
-    gaps: [{ missing: 'Close project from the command menu and from the toolbar’s project menu is never chosen by a test', owner: 'projects' }]
+    gaps: [
+      { missing: 'Close project from the command menu and from the toolbar’s project menu is never chosen by a test', owner: 'projects' }
+    ]
   },
   {
     id: 'projects.save',
     area: 'projects',
     intent: 'Never lose what I was typing, whether I save or leave',
     start: 'Business site open, typing in an Inspector or Site details field',
-    routes: ['key:s', 'status:Saved', 'dialog:Keep editing', 'dialog:Leave without it', 'toolbar:All projects', 'menu:File > Close Project'],
-    outcome: 'Cmd/Ctrl+S commits the focused field to disk and the status says Saved only past the revision the edit started at; leaving with a value the field refuses asks first and names it; Keep editing returns focus to it with the project open; Leave without it closes with the saved value untouched',
+    routes: [
+      'key:s',
+      'status:Saved',
+      'dialog:Keep editing',
+      'dialog:Leave without it',
+      'toolbar:All projects',
+      'menu:File > Close Project'
+    ],
+    outcome:
+      'Cmd/Ctrl+S commits the focused field to disk and the status says Saved only past the revision the edit started at; leaving with a value the field refuses asks first and names it; Keep editing returns focus to it with the project open; Leave without it closes with the saved value untouched',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'Cmd+S in a focused Search title saves it (the explicit save the lifecycle actions now share)' },
+      {
+        test: 'tests/e2e/lifecycle.mjs',
+        kind: 'e2e',
+        step: 'Cmd+S in a focused Search title saves it (the explicit save the lifecycle actions now share)'
+      },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'the saved status is not announced over an unsaved change' },
-      { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'a visible edit is saved: the editor says Saved past the revision it started at, and the document on disk holds it' },
+      {
+        test: 'tests/e2e/outcomes.mjs',
+        kind: 'driver',
+        step: 'a visible edit is saved: the editor says Saved past the revision it started at, and the document on disk holds it'
+      },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'an invalid draft asks before leaving, and Keep editing returns to it' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'closing the window or quitting with an invalid draft asks too' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'Leave without it discards the invalid draft' },
@@ -357,10 +513,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Get a damaged or crashed project back',
     start: 'A project with a truncated document, or one being edited when the editor page or the app goes down',
     routes: ['welcome:Open project', 'menu:File > Open Project…', 'welcome:Recent projects › card'],
-    outcome: 'A damaged file is named and an open project stays as it was, and the project opens once repaired; a save that fails part way leaves the documents whole; a crashed editor page is loaded again for the File command chosen, which it then carries out',
+    outcome:
+      'A damaged file is named and an open project stays as it was, and the project opens once repaired; a save that fails part way leaves the documents whole; a crashed editor page is loaded again for the File command chosen, which it then carries out',
     scenario: 'Business starter · none; unit fixtures',
     proof: [
-      { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'a damaged project names its file and leaves the open project as it was; repaired, it opens' },
+      {
+        test: 'tests/e2e/lifecycle.mjs',
+        kind: 'e2e',
+        step: 'a damaged project names its file and leaves the open project as it was; repaired, it opens'
+      },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'from Welcome too: a damaged project names its file, and opens once repaired' },
       { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'reports a truncated manifest by file and folder' },
       { test: 'tests/unit/crash-durability.test.ts', kind: 'unit' },
@@ -374,16 +535,32 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Get back to the editor after it crashed or failed',
     start: 'A project open when the editor page crashes, a screen fails while rendering, or the main process meets an error nothing caught',
-    routes: ['dialog:The editor stopped working › Reload Editor', 'dialog:The editor stopped working › Reload editor', 'dialog:The editor stopped working › Close project'],
+    routes: [
+      'dialog:The editor stopped working › Reload Editor',
+      'dialog:The editor stopped working › Reload editor',
+      'dialog:The editor stopped working › Close project'
+    ],
     outcome:
       'A crashed editor asks over its window to be loaded again, and Reload Editor brings back the same opening of the project; a screen that fails while rendering says so and reloads, or closes the project; an uncaught main-process error is reported in the app’s own words and the app keeps running',
     scenario: 'Business starter · none; browser and unit fixtures',
     proof: [
-      { test: 'tests/e2e/crash-recovery.mjs', kind: 'e2e', step: 'a crashed editor asks to be loaded again, and Reload Editor brings back the same project' },
-      { test: 'tests/e2e/crash-recovery.mjs', kind: 'e2e', step: 'an error the main process did not catch is reported in the app’s own words, and the editor keeps working' },
+      {
+        test: 'tests/e2e/crash-recovery.mjs',
+        kind: 'e2e',
+        step: 'a crashed editor asks to be loaded again, and Reload Editor brings back the same project'
+      },
+      {
+        test: 'tests/e2e/crash-recovery.mjs',
+        kind: 'e2e',
+        step: 'an error the main process did not catch is reported in the app’s own words, and the editor keeps working'
+      },
       { test: 'tests/unit/editor-recovery.test.ts', kind: 'unit' },
       { test: 'tests/unit/main-errors.test.ts', kind: 'unit' },
-      { test: 'tests/unit/render-failure-browser.test.ts', kind: 'unit', step: 'shows what happened in place of the screen, and reloads the editor' }
+      {
+        test: 'tests/unit/render-failure-browser.test.ts',
+        kind: 'unit',
+        step: 'shows what happened in place of the screen, and reloads the editor'
+      }
     ],
     gaps: [{ missing: 'No e2e script makes a real editor screen throw while rendering', owner: 'projects' }]
   },
@@ -403,12 +580,27 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Keep private notes about the client, audience and goals with the project',
     start: 'A project open',
-    routes: ['command:brief', 'command:brief-notes', 'panel:Site settings › Project › Project summary', 'panel:Site settings › Project › AI working notes', 'panel:AI › Working notes'],
-    outcome: 'The brief is a canonical document written only while it holds something, kept across a reopen, and undone and redone back to no brief; every way to it (the command menu, the AI column, the AI’s open_in_editor and result cards) lands on its field in Site settings’ Project group, which no live-session guest has',
+    routes: [
+      'command:brief',
+      'command:brief-notes',
+      'panel:Site settings › Project › Project summary',
+      'panel:Site settings › Project › AI working notes',
+      'panel:AI › Working notes'
+    ],
+    outcome:
+      'The brief is a canonical document written only while it holds something, kept across a reopen, and undone and redone back to no brief; every way to it (the command menu, the AI column, the AI’s open_in_editor and result cards) lands on its field in Site settings’ Project group, which no live-session guest has',
     scenario: 'unit fixtures · none',
     proof: [
-      { test: 'tests/unit/project-brief.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no brief at all' },
-      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit', step: 'opens the AI’s open_in_editor project_brief, and its result cards for the brief and the handover note, at their field' },
+      {
+        test: 'tests/unit/project-brief.test.ts',
+        kind: 'unit',
+        step: 'saves each edit, survives reopening, and undoes and redoes back to no brief at all'
+      },
+      {
+        test: 'tests/unit/site-settings-destinations-browser.test.ts',
+        kind: 'unit',
+        step: 'opens the AI’s open_in_editor project_brief, and its result cards for the brief and the handover note, at their field'
+      },
       { test: 'tests/unit/ai-column-browser.test.ts', kind: 'unit', step: 'leads from the AI column to the working notes it reads' }
     ],
     gaps: [{ missing: 'No e2e script opens Site settings’ Project group or writes a brief', owner: 'projects' }]
@@ -418,14 +610,40 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Leave a welcome note for the client I hand the project to, and read it when a project is handed to me',
     start: 'A project open; or a project received from another computer opening for the first time',
-    routes: ['command:handover', 'panel:Site settings › Project › Handover note', 'panel:Site settings › Project › Show welcome card', 'panel:Site settings › Project › Restore original handover…', 'dialog:Welcome to the site › Show it there', 'dialog:Welcome to the site › Start editing', 'dialog:Welcome to the site › Connect an AI provider', 'dialog:Welcome to the site › Export the site'],
-    outcome: 'The note is kept in the project and its editable exports, never on the website or with live-session guests; it greets whoever opens the project on another computer once, never its author',
+    routes: [
+      'command:handover',
+      'panel:Site settings › Project › Handover note',
+      'panel:Site settings › Project › Show welcome card',
+      'panel:Site settings › Project › Restore original handover…',
+      'dialog:Welcome to the site › Show it there',
+      'dialog:Welcome to the site › Start editing',
+      'dialog:Welcome to the site › Connect an AI provider',
+      'dialog:Welcome to the site › Export the site'
+    ],
+    outcome:
+      'The note is kept in the project and its editable exports, never on the website or with live-session guests; it greets whoever opens the project on another computer once, never its author',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no note at all' },
-      { test: 'tests/unit/project-handover.test.ts', kind: 'unit', step: 'carry the handover note in an editable export and the project’s own copy' },
-      { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'is written in Site settings’ Project group and never greets its author' },
-      { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'leads from the card back to the note, in Site settings’ Project group' },
+      {
+        test: 'tests/unit/project-handover.test.ts',
+        kind: 'unit',
+        step: 'saves each edit, survives reopening, and undoes and redoes back to no note at all'
+      },
+      {
+        test: 'tests/unit/project-handover.test.ts',
+        kind: 'unit',
+        step: 'carry the handover note in an editable export and the project’s own copy'
+      },
+      {
+        test: 'tests/unit/handover-card-browser.test.ts',
+        kind: 'unit',
+        step: 'is written in Site settings’ Project group and never greets its author'
+      },
+      {
+        test: 'tests/unit/handover-card-browser.test.ts',
+        kind: 'unit',
+        step: 'leads from the card back to the note, in Site settings’ Project group'
+      },
       { test: 'tests/unit/handover-card-browser.test.ts', kind: 'unit', step: 'greets whoever opens a project with a note not seen here' }
     ],
     gaps: [{ missing: 'No e2e script hands a project with a note from one app profile to another', owner: 'projects' }]
@@ -435,12 +653,25 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Lock a project’s design before handing it to a client, so only its words, pictures, SEO and posts can change',
     start: 'A project open',
-    routes: ['item:Toolbar:Lock design (Content mode)', 'command:content-mode', 'panel:Site settings › Project › Lock design (Content mode)'],
-    outcome: 'The Project menu and Site settings’ Project group say what the lock means where it is chosen; locked, Site settings keeps only its Project group and the Content mode band offers Unlock design editing; a live-session guest never has the lock',
+    routes: [
+      'item:Toolbar:Lock design (Content mode)',
+      'command:content-mode',
+      'panel:Site settings › Project › Lock design (Content mode)'
+    ],
+    outcome:
+      'The Project menu and Site settings’ Project group say what the lock means where it is chosen; locked, Site settings keeps only its Project group and the Content mode band offers Unlock design editing; a live-session guest never has the lock',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'locks the design from the Project menu, saying what that means, and shows it locked' },
-      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit', step: 'keeps only the Project group in Content mode, open when the lock turns on' }
+      {
+        test: 'tests/unit/toolbar-place-browser.test.ts',
+        kind: 'unit',
+        step: 'locks the design from the Project menu, saying what that means, and shows it locked'
+      },
+      {
+        test: 'tests/unit/site-settings-destinations-browser.test.ts',
+        kind: 'unit',
+        step: 'keeps only the Project group in Content mode, open when the lock turns on'
+      }
     ],
     gaps: [{ missing: 'No e2e script locks and unlocks the design from the Project menu', owner: 'projects' }]
   },
@@ -450,11 +681,20 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Have the writer’s Publish post and site and Move to drafts publish the site at once, on a project bound to a host (#3069)',
     start: 'A project open, bound to a host it publishes to in one click',
     routes: ['command:publish-posts-live', 'panel:Site settings › Project › Publish the site with each post'],
-    outcome: 'Off by default; on, the writer’s Add to next publish becomes Publish post and site, and it and Move to drafts say they publish the bound site, save the post’s change, then publish the site as Publish changes does; a live-session guest never has the setting',
+    outcome:
+      'Off by default; on, the writer’s Add to next publish becomes Publish post and site, and it and Move to drafts say they publish the bound site, save the post’s change, then publish the site as Publish changes does; a live-session guest never has the setting',
     scenario: 'Blank starter · posts',
     proof: [
-      { test: 'tests/unit/publish-posts-live-browser.test.ts', kind: 'unit', step: 'says Publish post and site publishes the bound site, then publishes the site once the post is out of drafts' },
-      { test: 'tests/unit/site-settings-destinations-browser.test.ts', kind: 'unit', step: 'keeps only the Project group in Content mode, open when the lock turns on' }
+      {
+        test: 'tests/unit/publish-posts-live-browser.test.ts',
+        kind: 'unit',
+        step: 'says Publish post and site publishes the bound site, then publishes the site once the post is out of drafts'
+      },
+      {
+        test: 'tests/unit/site-settings-destinations-browser.test.ts',
+        kind: 'unit',
+        step: 'keeps only the Project group in Content mode, open when the lock turns on'
+      }
     ],
     gaps: [{ missing: 'No e2e script publishes a post to a fake host with the setting on', owner: 'projects' }]
   },
@@ -464,32 +704,104 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done, and line tasks up for the AI',
     start: 'A project open',
     routes: [
-      ...['command:tasks', 'command:add-task', 'key:t', 'toolbar:Notes & tasks', 'dialog:Publish › View tasks', 'panel:AI › result card › Project tasks'],
-      ...['item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+      ...[
+        'command:tasks',
+        'command:add-task',
+        'key:t',
+        'toolbar:Notes & tasks',
+        'dialog:Publish › View tasks',
+        'panel:AI › result card › Project tasks'
+      ],
+      ...[
+        'item:ProjectTasks:Move up',
+        'item:ProjectTasks:Move down',
+        'item:ProjectTasks:Add a note',
+        'item:ProjectTasks:Remove task',
+        'item:ProjectTasks:<data>',
+        'item:ProjectTasks:Remove link'
+      ],
       ...['item:ProjectTasks:Link to…', 'item:ProjectTasks:Change link…', 'item:ProjectTasks:Site settings…', 'item:ProjectTasks:Back'],
-      ...['item:ProjectTasks:Line up for AI', 'item:ProjectTasks:Take out of AI queue', 'item:ProjectTasks:Only tasks for *', 'item:ProjectTasks:Only tasks for this page', 'item:ProjectTasks:Copy list as text', 'item:ProjectTasks:Clear done'],
+      ...[
+        'item:ProjectTasks:Line up for AI',
+        'item:ProjectTasks:Take out of AI queue',
+        'item:ProjectTasks:Only tasks for *',
+        'item:ProjectTasks:Only tasks for this page',
+        'item:ProjectTasks:Copy list as text',
+        'item:ProjectTasks:Clear done'
+      ],
       ...['item:NotesPopover:Make a task', 'item:NotesPopover:Make a task for AI']
     ],
-    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing, linking, lining up for the AI and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
+    outcome:
+      'Enter adds a task and keeps the field ready; ticking, moving, clearing, linking, lining up for the AI and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out unless the editable project is asked to include it',
     scenario: 'Business starter · toolbar popover',
     proof: [
-      { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
-      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' },
-      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'commits an active task title edit on outside click, moves up via More menu, routes Undo/Redo from checkboxes, resets drafts on opening switch, and keeps popover open on refused post navigation (#2890)' },
-      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'combines open notes and open tasks in the host count, stays available before notes load, and opens via AI change view (#2890)' },
-      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)' },
-      { test: 'tests/unit/command-menu-enter-browser.test.ts', kind: 'unit', step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)' },
+      {
+        test: 'tests/unit/project-tasks.test.ts',
+        kind: 'unit',
+        step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all'
+      },
+      {
+        test: 'tests/unit/project-tasks-browser.test.ts',
+        kind: 'unit',
+        step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one'
+      },
+      {
+        test: 'tests/unit/project-tasks-browser.test.ts',
+        kind: 'unit',
+        step: 'commits an active task title edit on outside click, moves up via More menu, routes Undo/Redo from checkboxes, resets drafts on opening switch, and keeps popover open on refused post navigation (#2890)'
+      },
+      {
+        test: 'tests/unit/notes-popover-browser.test.ts',
+        kind: 'unit',
+        step: 'combines open notes and open tasks in the host count, stays available before notes load, and opens via AI change view (#2890)'
+      },
+      {
+        test: 'tests/unit/notes-popover-browser.test.ts',
+        kind: 'unit',
+        step: 'shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)'
+      },
+      {
+        test: 'tests/unit/command-menu-enter-browser.test.ts',
+        kind: 'unit',
+        step: 'opens Notes & tasks at the new-task field or task list from Cmd/Ctrl+K without switching the right panel (#2890)'
+      },
       { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'toolbar Notes & tasks opens and switches between Tasks and Notes' },
-      { test: 'tests/e2e/project-tasks.mjs', kind: 'e2e', step: 'Cmd/Ctrl+K and Publish open Tasks in the toolbar popover without switching the right panel' },
-      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'links a task to any page or entry and to the added site settings, with nothing open' },
-      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'ticks a task off into Done, clears the done ones, and moves a task among its lane with Alt+arrows' },
-      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'lines tasks up for the AI in a lane of their own, in the order it takes them, and takes one out again (#2890)' },
+      {
+        test: 'tests/e2e/project-tasks.mjs',
+        kind: 'e2e',
+        step: 'Cmd/Ctrl+K and Publish open Tasks in the toolbar popover without switching the right panel'
+      },
+      {
+        test: 'tests/unit/project-tasks-browser.test.ts',
+        kind: 'unit',
+        step: 'links a task to any page or entry and to the added site settings, with nothing open'
+      },
+      {
+        test: 'tests/unit/project-tasks-browser.test.ts',
+        kind: 'unit',
+        step: 'ticks a task off into Done, clears the done ones, and moves a task among its lane with Alt+arrows'
+      },
+      {
+        test: 'tests/unit/project-tasks-browser.test.ts',
+        kind: 'unit',
+        step: 'lines tasks up for the AI in a lane of their own, in the order it takes them, and takes one out again (#2890)'
+      },
       { test: 'tests/e2e/design/notes-tasks.mjs', kind: 'design' }
     ],
     gaps: [
-      { missing: 'Work on with AI handing the queue to the AI panel, and Cmd/Ctrl+Shift+T, are only captured on screen (tests/e2e/design/notes-tasks.mjs), never checked by a test', owner: 'projects' },
-      { missing: 'The page filter, Copy list as text, Change link… and Make a task (for AI) from a note are never chosen by a test', owner: 'projects' },
-      { missing: 'tests/e2e/project-tasks.mjs still looks for the popover in the status bar, where #2890 no longer puts it', owner: 'projects' }
+      {
+        missing:
+          'Work on with AI handing the queue to the AI panel, and Cmd/Ctrl+Shift+T, are only captured on screen (tests/e2e/design/notes-tasks.mjs), never checked by a test',
+        owner: 'projects'
+      },
+      {
+        missing: 'The page filter, Copy list as text, Change link… and Make a task (for AI) from a note are never chosen by a test',
+        owner: 'projects'
+      },
+      {
+        missing: 'tests/e2e/project-tasks.mjs still looks for the popover in the status bar, where #2890 no longer puts it',
+        owner: 'projects'
+      }
     ]
   },
   {
@@ -498,13 +810,30 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Pin notes about the site where the editor is, resolve them, and hand one to the AI',
     start: 'A project open, notes pinned by the host and by guests',
     routes: ['toolbar:Notes & tasks', 'item:NotesPopover:Fix with AI', 'item:NotesPopover:Delete note'],
-    outcome: 'Enter pins a note to the selection or the page shown; Resolve moves it under Resolved once the host keeps it; a note leads to its page and element, post or index at the width it was written at; Fix with AI puts a request about it in the AI message box, unsent; a guest sees Notes alone',
+    outcome:
+      'Enter pins a note to the selection or the page shown; Resolve moves it under Resolved once the host keeps it; a note leads to its page and element, post or index at the width it was written at; Fix with AI puts a request about it in the AI message box, unsent; a guest sees Notes alone',
     scenario: 'Business starter · toolbar popover',
     proof: [
-      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'shows how many notes are open, lists them, and pins a new one where the editor is' },
-      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'resolves a note, and takes the editor to a note’s page with its element selected' },
-      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'offers Fix with AI on an open note, which puts a request about it in the AI message box without sending it (#2000)' },
-      { test: 'tests/unit/notes-popover-browser.test.ts', kind: 'unit', step: 'hangs its window under the toolbar button, lined up with its right edge, inside the window (#2890)' }
+      {
+        test: 'tests/unit/notes-popover-browser.test.ts',
+        kind: 'unit',
+        step: 'shows how many notes are open, lists them, and pins a new one where the editor is'
+      },
+      {
+        test: 'tests/unit/notes-popover-browser.test.ts',
+        kind: 'unit',
+        step: 'resolves a note, and takes the editor to a note’s page with its element selected'
+      },
+      {
+        test: 'tests/unit/notes-popover-browser.test.ts',
+        kind: 'unit',
+        step: 'offers Fix with AI on an open note, which puts a request about it in the AI message box without sending it (#2000)'
+      },
+      {
+        test: 'tests/unit/notes-popover-browser.test.ts',
+        kind: 'unit',
+        step: 'hangs its window under the toolbar button, lined up with its right edge, inside the window (#2890)'
+      }
     ],
     gaps: [{ missing: 'No test deletes a note from its More menu', owner: 'projects' }]
   },
@@ -514,15 +843,35 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Add a page, from a blank page or a ready-made layout, with a link in the header menu',
     start: 'Business or Blank site open, Pages showing',
-    routes: ['tab:pages', 'panel:Pages › Add page', 'command:newpage', 'item:Toolbar:Add page…', 'dialog:Add page › Add to header menu', 'dialog:Add page › Starter'],
-    outcome: 'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason',
+    routes: [
+      'tab:pages',
+      'panel:Pages › Add page',
+      'command:newpage',
+      'item:Toolbar:Add page…',
+      'dialog:Add page › Add to header menu',
+      'dialog:Add page › Starter'
+    ],
+    outcome:
+      'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'add Lookbook from Pages with Add to header menu checked' },
-      { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Add page offers Blank and the theme’s page layouts, with the page introduction first chosen' },
-      { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'a new page title over the limit is kept whole in the Add page form, with the reason' },
+      {
+        test: 'tests/e2e/page-starters.mjs',
+        kind: 'e2e',
+        step: 'Add page offers Blank and the theme’s page layouts, with the page introduction first chosen'
+      },
+      {
+        test: 'tests/e2e/text-limits.mjs',
+        kind: 'e2e',
+        step: 'a new page title over the limit is kept whole in the Add page form, with the reason'
+      },
       { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Blank makes a page with no sections' },
-      { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'the page and its sections come in one step, and one Undo takes them all away' },
+      {
+        test: 'tests/e2e/page-starters.mjs',
+        kind: 'e2e',
+        step: 'the page and its sections come in one step, and one Undo takes them all away'
+      },
       { test: 'tests/unit/theme-content.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'Add page… from the command menu is never chosen by a test', owner: 'pages' }]
@@ -536,24 +885,52 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'The Get started list shows again in Pages, and the hidden flag is cleared in the saved first-steps record',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/unit/first-steps.test.ts', kind: 'unit', step: 'reads a record back from the workspace file, and nothing that is not one' },
+      {
+        test: 'tests/unit/first-steps.test.ts',
+        kind: 'unit',
+        step: 'reads a record back from the workspace file, and nothing that is not one'
+      },
       { test: 'tests/e2e/design/first-steps.mjs', kind: 'design' }
     ],
-    gaps: [{ missing: 'No e2e script chooses Show Get started from the command menu and checks the list is back; only the opt-in design capture shows the command', owner: 'pages' }]
+    gaps: [
+      {
+        missing:
+          'No e2e script chooses Show Get started from the command menu and checks the list is back; only the opt-in design capture shows the command',
+        owner: 'pages'
+      }
+    ]
   },
   {
     id: 'pages.child',
     area: 'pages',
     intent: 'Put a page inside another page',
     start: 'Business site open, Pages showing',
-    routes: ['item:Pages:Add page inside', 'inspector:Page settings › Parent page', 'item:Inspector:*, as it is', 'item:Inspector:Top level'],
-    outcome: 'Pages lists the child under its parent, its address nests under the parent’s, the header menu groups its link, a page moved in its settings is listed in its new section, and a reorder that lists a page apart from its section saves it in that section',
+    routes: [
+      'item:Pages:Add page inside',
+      'inspector:Page settings › Parent page',
+      'item:Inspector:*, as it is',
+      'item:Inspector:Top level'
+    ],
+    outcome:
+      'Pages lists the child under its parent, its address nests under the parent’s, the header menu groups its link, a page moved in its settings is listed in its new section, and a reorder that lists a page apart from its section saves it in that section',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'add Lookbook, then Kitchens inside it from Lookbook’s options' },
-      { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'Pages shows Kitchens inside Lookbook, and the header menu groups its link under Lookbook’s' },
-      { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'move Kitchens into Work from its page settings: it is listed in Work, the menu stays as it was' },
-      { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'a reorder that lists Kitchens apart from Work saves it in Work’s section all the same (#2716)' },
+      {
+        test: 'tests/e2e/child-pages.mjs',
+        kind: 'e2e',
+        step: 'Pages shows Kitchens inside Lookbook, and the header menu groups its link under Lookbook’s'
+      },
+      {
+        test: 'tests/e2e/child-pages.mjs',
+        kind: 'e2e',
+        step: 'move Kitchens into Work from its page settings: it is listed in Work, the menu stays as it was'
+      },
+      {
+        test: 'tests/e2e/child-pages.mjs',
+        kind: 'e2e',
+        step: 'a reorder that lists Kitchens apart from Work saves it in Work’s section all the same (#2716)'
+      },
       { test: 'tests/unit/child-pages.test.ts', kind: 'unit' }
     ]
   },
@@ -563,18 +940,44 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Fold a page’s subpages away in Pages, and open them again',
     start: 'A site with subpages, Pages showing',
     routes: ['item:Pages:Collapse subpages', 'item:Pages:Expand subpages', 'item:Pages:Expand all', 'item:Pages:Collapse all'],
-    outcome: 'The page’s toggle, its options and the Left and Right arrow keys fold and unfold its subpages, counting what is folded; folds are remembered per project, Find and going to a folded page open them, and a folded page moves with everything under it',
+    outcome:
+      'The page’s toggle, its options and the Left and Right arrow keys fold and unfold its subpages, counting what is folded; folds are remembered per project, Find and going to a folded page open them, and a folded page moves with everything under it',
     scenario: 'unit fixtures · none',
     proof: [
-      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'folds from the row’s options, and a click on the row just before still opens its page' },
-      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'folds and unfolds by pointer, without opening or renaming the page, and counts what is folded' },
-      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'folds, unfolds and moves between parent and subpage with the arrow keys' },
+      {
+        test: 'tests/unit/pages-folding-browser.test.ts',
+        kind: 'unit',
+        step: 'folds from the row’s options, and a click on the row just before still opens its page'
+      },
+      {
+        test: 'tests/unit/pages-folding-browser.test.ts',
+        kind: 'unit',
+        step: 'folds and unfolds by pointer, without opening or renaming the page, and counts what is folded'
+      },
+      {
+        test: 'tests/unit/pages-folding-browser.test.ts',
+        kind: 'unit',
+        step: 'folds, unfolds and moves between parent and subpage with the arrow keys'
+      },
       { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'remembers what is folded for each project, over a reload' },
-      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'expands and collapses every section from the Pages options, and remembers both over a reload' },
-      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'moves a folded page, by keys and by a drop beside another, with everything under it' },
+      {
+        test: 'tests/unit/pages-folding-browser.test.ts',
+        kind: 'unit',
+        step: 'expands and collapses every section from the Pages options, and remembers both over a reload'
+      },
+      {
+        test: 'tests/unit/pages-folding-browser.test.ts',
+        kind: 'unit',
+        step: 'moves a folded page, by keys and by a drop beside another, with everything under it'
+      },
       { test: 'tests/unit/page-outline.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'No test chooses Expand subpages from a folded page’s options; unfolding is proven by the toggle and the Right arrow key', owner: 'pages' }]
+    gaps: [
+      {
+        missing: 'No test chooses Expand subpages from a folded page’s options; unfolding is proven by the toggle and the Right arrow key',
+        owner: 'pages'
+      }
+    ]
   },
   {
     id: 'pages.rename',
@@ -582,15 +985,28 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Rename a page or change its address, and have its heading, menu link and old links follow',
     start: 'Business site with a page added under one name',
     routes: ['item:Pages:Rename', 'inspector:Page settings › Title', 'item:Pages:Page settings', 'inspector:Page settings › Page address'],
-    outcome: 'A rename offers the heading and header link that still say the old name and updates the chosen ones in one undo step while the address stays; a label the author changed is not offered; an inline rename over the limit keeps the old title; a typed address is kept, a Japanese title gets its natural address, and the static export sends the old address on to the new one',
+    outcome:
+      'A rename offers the heading and header link that still say the old name and updates the chosen ones in one undo step while the address stays; a label the author changed is not offered; an inline rename over the limit keeps the old title; a typed address is kept, a Japanese title gets its natural address, and the static export sends the old address on to the new one',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename it Portfolio from Pages: the heading and header link are offered' },
-      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'update all three: the heading and menu links follow, the address stays' },
+      {
+        test: 'tests/e2e/page-navigation.mjs',
+        kind: 'e2e',
+        step: 'rename it Portfolio from Pages: the heading and header link are offered'
+      },
+      {
+        test: 'tests/e2e/page-navigation.mjs',
+        kind: 'e2e',
+        step: 'update all three: the heading and menu links follow, the address stays'
+      },
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename from the inspector, choosing only the heading' },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'an inline rename over the limit keeps the old title' },
       { test: 'tests/unit/page-navigation.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'a page titled in Japanese gets its natural address, and another one typed in Page address' },
+      {
+        test: 'tests/e2e/child-pages.mjs',
+        kind: 'e2e',
+        step: 'a page titled in Japanese gets its natural address, and another one typed in Page address'
+      },
       { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'the old address sends visitors on to the new one' },
       { test: 'tests/unit/unicode-addresses.test.ts', kind: 'unit' },
       { test: 'tests/unit/routes.test.ts', kind: 'unit' }
@@ -601,19 +1017,44 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Change the order of pages, and edit the header and footer menus',
     start: 'Business site with child pages, an external menu link and a page outside the menu',
-    routes: ['item:Pages:Move up', 'item:Pages:Move down', 'item:Pages:Edit header menu…', 'command:header-menu', 'panel:Pages › Match the header menu', 'panel:Pages › Edit menu', 'inspector:Footer › Copy from header menu'],
-    outcome: 'Moving a page says the header menu kept its order; matching it makes page links follow Pages while the external link stays; Edit menu shows the grouping and ungrouping a link leaves the page where it is; Copy from header menu fills the footer’s links; each has its own Undo; the exported submenu works by keyboard and touch',
+    routes: [
+      'item:Pages:Move up',
+      'item:Pages:Move down',
+      'item:Pages:Edit header menu…',
+      'command:header-menu',
+      'panel:Pages › Match the header menu',
+      'panel:Pages › Edit menu',
+      'inspector:Footer › Copy from header menu'
+    ],
+    outcome:
+      'Moving a page says the header menu kept its order; matching it makes page links follow Pages while the external link stays; Edit menu shows the grouping and ungrouping a link leaves the page where it is; Copy from header menu fills the footer’s links; each has its own Undo; the exported submenu works by keyboard and touch',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'moving a page in the menu says the menu kept its order' },
-      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'match the header menu: page links follow Pages, the external link stays, Notes stays out' },
+      {
+        test: 'tests/e2e/page-navigation.mjs',
+        kind: 'e2e',
+        step: 'match the header menu: page links follow Pages, the external link stays, Notes stays out'
+      },
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'the Undo beside it takes the menu back, leaving Pages as moved' },
-      { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'Edit menu shows the grouping, and ungrouping the link leaves the page where it is' },
+      {
+        test: 'tests/e2e/child-pages.mjs',
+        kind: 'e2e',
+        step: 'Edit menu shows the grouping, and ungrouping the link leaves the page where it is'
+      },
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'Copy from header menu fills the footer’s links' },
       { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'desktop: Enter, Tab and Escape; Space; focus and pointer leaving close it' },
       { test: 'tests/e2e/pages-header.mjs', kind: 'e2e', step: 'the header fits at the default width and down to the minimum' },
-      { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit', step: 'offers Edit header menu… first, which selects the header’s menu and lands on its links' },
-      { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit', step: 'offers Edit header menu… in the Command menu, with the same result' },
+      {
+        test: 'tests/unit/pages-options-browser.test.ts',
+        kind: 'unit',
+        step: 'offers Edit header menu… first, which selects the header’s menu and lands on its links'
+      },
+      {
+        test: 'tests/unit/pages-options-browser.test.ts',
+        kind: 'unit',
+        step: 'offers Edit header menu… in the Command menu, with the same result'
+      },
       { test: 'tests/unit/header-menu.test.ts', kind: 'unit' }
     ]
   },
@@ -623,10 +1064,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Add a page to the header menu, or take it out, from the page’s options',
     start: 'Business site with a page in the header menu and one outside it',
     routes: ['item:Pages:Add to header menu', 'item:Pages:Remove from header menu'],
-    outcome: 'A page outside the menu offers Add to header menu and one in it Remove from header menu; either is one operation that puts the link where a new page’s goes or takes it out, keeping the links under it, the footer and other languages’ menus; a draft, a full, locked or minimum menu, or one filled from elsewhere is refused with the reason',
+    outcome:
+      'A page outside the menu offers Add to header menu and one in it Remove from header menu; either is one operation that puts the link where a new page’s goes or takes it out, keeping the links under it, the footer and other languages’ menus; a draft, a full, locked or minimum menu, or one filled from elsewhere is refused with the reason',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/unit/pages-folding-browser.test.ts', kind: 'unit', step: 'adds a page to the header menu from its options, and offers to take out one that is in it (#2720)' },
+      {
+        test: 'tests/unit/pages-folding-browser.test.ts',
+        kind: 'unit',
+        step: 'adds a page to the header menu from its options, and offers to take out one that is in it (#2720)'
+      },
       { test: 'tests/unit/page-header-menu.test.ts', kind: 'unit' }
     ]
   },
@@ -636,11 +1082,20 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Make another page the home page',
     start: 'Business site published under a sub-path, exported once',
     routes: ['item:Pages:Make home page…'],
-    outcome: 'The confirmation names both address changes and the header and footer links to review before anything changes; after the next export an old bookmark to the page still reaches it, with and without JavaScript, and custom menu labels survive',
+    outcome:
+      'The confirmation names both address changes and the header and footer links to review before anything changes; after the next export an old bookmark to the page still reaches it, with and without JavaScript, and custom menu labels survive',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/home-address.mjs', kind: 'e2e', step: 'Make home page… explains both moves and the links to review before changing anything' },
-      { test: 'tests/e2e/home-address.mjs', kind: 'e2e', step: 'second export: the old bookmark still reaches About, with and without JavaScript' },
+      {
+        test: 'tests/e2e/home-address.mjs',
+        kind: 'e2e',
+        step: 'Make home page… explains both moves and the links to review before changing anything'
+      },
+      {
+        test: 'tests/e2e/home-address.mjs',
+        kind: 'e2e',
+        step: 'second export: the old bookmark still reaches About, with and without JavaScript'
+      },
       { test: 'tests/e2e/home-address.mjs', kind: 'e2e', step: 'menu labels and unrelated links survive' }
     ]
   },
@@ -649,17 +1104,36 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Duplicate a page, keep one as a draft, or delete one',
     start: 'Business site, a page’s options open in Pages',
-    routes: ['item:Pages:Duplicate', 'item:Pages:Duplicate as draft', 'item:Pages:Make draft', 'item:Pages:Publish page', 'item:Pages:Delete page…'],
-    outcome: 'A duplicated draft stays a draft; a draft is previewed but left out of the export and sitemap, and Home can never be one; the export lists drafts left out and published links to them; links to a deleted page go to the replacement chosen, and removing Home hands Home to the first published page',
+    routes: [
+      'item:Pages:Duplicate',
+      'item:Pages:Duplicate as draft',
+      'item:Pages:Make draft',
+      'item:Pages:Publish page',
+      'item:Pages:Delete page…'
+    ],
+    outcome:
+      'A duplicated draft stays a draft; a draft is previewed but left out of the export and sitemap, and Home can never be one; the export lists drafts left out and published links to them; links to a deleted page go to the replacement chosen, and removing Home hands Home to the first published page',
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/draft-pages.test.ts', kind: 'unit', step: 'keeps a duplicated draft a draft' },
-      { test: 'tests/unit/no-page-articles.test.ts', kind: 'unit', step: 'makes a duplicate a draft on request, and otherwise keeps the original publication' },
+      {
+        test: 'tests/unit/no-page-articles.test.ts',
+        kind: 'unit',
+        step: 'makes a duplicate a draft on request, and otherwise keeps the original publication'
+      },
       { test: 'tests/unit/live-capabilities.test.ts', kind: 'unit', step: 'keeps a draft duplicate to the host' },
       { test: 'tests/unit/draft-pages.test.ts', kind: 'unit', step: 'never makes the Home page a draft' },
-      { test: 'tests/unit/draft-pages.test.ts', kind: 'unit', step: 'lists the pages to publish, the drafts left out, and published links that go to a draft' },
+      {
+        test: 'tests/unit/draft-pages.test.ts',
+        kind: 'unit',
+        step: 'lists the pages to publish, the drafts left out, and published links that go to a draft'
+      },
       { test: 'tests/unit/page-remove-links.test.ts', kind: 'unit' },
-      { test: 'tests/unit/draft-pages.test.ts', kind: 'unit', step: 'hands Home to the first published page when Home is removed, never to a draft' }
+      {
+        test: 'tests/unit/draft-pages.test.ts',
+        kind: 'unit',
+        step: 'hands Home to the first published page when Home is removed, never to a draft'
+      }
     ],
     gaps: [
       { missing: 'No e2e script chooses Duplicate in Pages (page-languages.mjs duplicates through the project API)', owner: 'pages' },
@@ -672,8 +1146,18 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Go to another page to edit it',
     start: 'Business site with two pages of the same title',
-    routes: ['panel:Pages › page row', 'toolbar:Page menu', 'command:page:*', 'command:page:more', 'item:Toolbar:<data>', 'item:Toolbar:Home', 'panel:Layers › head switcher', 'item:page-switch:<data>'],
-    outcome: 'The toolbar’s page menu and the command menu tell same-title pages apart by address, find a page by its address, follow a rename, and open the page shown when chosen by keyboard; the head of Layers names the page, layout or component it shows and opens another page from the same list; Home in the toolbar’s project menu opens the home page from anywhere in the editor',
+    routes: [
+      'panel:Pages › page row',
+      'toolbar:Page menu',
+      'command:page:*',
+      'command:page:more',
+      'item:Toolbar:<data>',
+      'item:Toolbar:Home',
+      'panel:Layers › head switcher',
+      'item:page-switch:<data>'
+    ],
+    outcome:
+      'The toolbar’s page menu and the command menu tell same-title pages apart by address, find a page by its address, follow a rename, and open the page shown when chosen by keyboard; the head of Layers names the page, layout or component it shows and opens another page from the same list; Home in the toolbar’s project menu opens the home page from anywhere in the editor',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-switchers.mjs', kind: 'e2e', step: 'toolbar page menu shows each address' },
@@ -681,9 +1165,21 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/page-switchers.mjs', kind: 'e2e', step: 'both menus follow a rename' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'another page: chosen in Pages, its heading edited' },
       { test: 'tests/unit/page-switch.test.ts', kind: 'unit' },
-      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'goes to the home page from Home in the Project menu, wherever the author is (#3313)' },
-      { test: 'tests/unit/layers-panel-browser.test.ts', kind: 'unit', step: 'names the page Layers shows in its head, and switches page from there (#953)' },
-      { test: 'tests/unit/layers-panel-browser.test.ts', kind: 'unit', step: 'labels a component or layout with its kind, and opens a page from it even when it is the page underneath (#953)' }
+      {
+        test: 'tests/unit/toolbar-place-browser.test.ts',
+        kind: 'unit',
+        step: 'goes to the home page from Home in the Project menu, wherever the author is (#3313)'
+      },
+      {
+        test: 'tests/unit/layers-panel-browser.test.ts',
+        kind: 'unit',
+        step: 'names the page Layers shows in its head, and switches page from there (#953)'
+      },
+      {
+        test: 'tests/unit/layers-panel-browser.test.ts',
+        kind: 'unit',
+        step: 'labels a component or layout with its kind, and opens a page from it even when it is the page underneath (#953)'
+      }
     ],
     gaps: [
       { missing: 'The command menu’s Show more pages row is never chosen by a test', owner: 'pages' },
@@ -696,7 +1192,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Go to a collection or one of its entries from anywhere',
     start: 'A site with two collections, one of them a large archive',
     routes: ['command:collection:*', 'command:entry:*:*', 'command:entry:more'],
-    outcome: 'The command menu finds a collection or entry by words of its title or collection name in any order, by slug or by address, lists a few of a large collection with the rest a row away, and opens the collection’s list or the entry in the writer once what the open entry holds is saved',
+    outcome:
+      'The command menu finds a collection or entry by words of its title or collection name in any order, by slug or by address, lists a few of a large collection with the rest a row away, and opens the collection’s list or the entry in the writer once what the open entry holds is saved',
     scenario: 'unit fixtures · none',
     proof: [{ test: 'tests/unit/command-menu-content-browser.test.ts', kind: 'unit' }],
     gaps: [{ missing: 'No e2e script goes to a collection or entry from the command menu', owner: 'pages' }]
@@ -707,7 +1204,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Leave the site’s header or footer off one landing page',
     start: 'Business site with a landing page',
     routes: ['item:Pages:Page settings', 'inspector:Page settings › Shared header', 'inspector:Page settings › Shared footer'],
-    outcome: 'The canvas shows all four combinations, pages around it keep both, an edit to the shared footer reaches the landing page, and the static export renders each page’s own choice',
+    outcome:
+      'The canvas shows all four combinations, pages around it keep both, an edit to the shared footer reaches the landing page, and the static export renders each page’s own choice',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-shell.mjs', kind: 'e2e', step: 'header off, footer on: the landing page' },
@@ -722,10 +1220,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Add a page in another language, linked to its original',
     start: 'Business site in English',
     routes: ['item:Pages:Page settings', 'inspector:Page settings › Language', 'inspector:Page settings › Translation of'],
-    outcome: 'The preview and the exported website declare each page’s own language and list both versions on both pages; the source export carries the server hook; a site in one language keeps lang="en" and no hook',
+    outcome:
+      'The preview and the exported website declare each page’s own language and list both versions on both pages; the source export carries the server hook; a site in one language keeps lang="en" and no hook',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/page-languages.mjs', kind: 'e2e', step: 'About duplicated as À propos, then given French and linked in Page settings' },
+      {
+        test: 'tests/e2e/page-languages.mjs',
+        kind: 'e2e',
+        step: 'About duplicated as À propos, then given French and linked in Page settings'
+      },
       { test: 'tests/e2e/page-languages.mjs', kind: 'e2e', step: 'the exported website declares the same' },
       { test: 'tests/unit/page-languages.test.ts', kind: 'unit' }
     ]
@@ -735,11 +1238,21 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'See which translated pages fell behind another version, check them and mark them up to date',
     start: 'Business site with a page linked to its translation',
-    routes: ['item:Pages:Review translation', 'inspector:Translation review › Mark up to date', 'panel:Project health › Translations needing review'],
-    outcome: 'Changing what one version says flags every other version for review in the saved project; marking a version up to date clears its flag; Project health lists each page needing review and leads to its Translation review; History takes a change back with its flags',
+    routes: [
+      'item:Pages:Review translation',
+      'inspector:Translation review › Mark up to date',
+      'panel:Project health › Translations needing review'
+    ],
+    outcome:
+      'Changing what one version says flags every other version for review in the saved project; marking a version up to date clears its flag; Project health lists each page needing review and leads to its Translation review; History takes a change back with its flags',
     scenario: 'Business starter · none',
     proof: [{ test: 'tests/unit/translation-review.test.ts', kind: 'unit' }],
-    gaps: [{ missing: 'No e2e script chooses Review translation from the Pages menu or marks a page up to date in the built app', owner: 'pages' }]
+    gaps: [
+      {
+        missing: 'No e2e script chooses Review translation from the Pages menu or marks a page up to date in the built app',
+        owner: 'pages'
+      }
+    ]
   },
   {
     id: 'pages.seo',
@@ -747,18 +1260,33 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Set how a page looks in search results and when its link is shared',
     start: 'Business site, a page’s settings open',
     routes: ['item:Pages:Page settings', 'inspector:Page settings › Search & sharing'],
-    outcome: 'The search result, title meter, link card and structured data follow what is typed before it is saved; a page’s own sharing photo or the site’s is shown and labelled; the exported pages carry the same og:image addresses after a reopen; over-long text is kept whole and refused',
+    outcome:
+      'The search result, title meter, link card and structured data follow what is typed before it is saved; a page’s own sharing photo or the site’s is shown and labelled; the exported pages carry the same og:image addresses after a reopen; over-long text is kept whole and refused',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the search result and the title meter follow the browser title as it is typed, before it is saved (#597)' },
+      {
+        test: 'tests/e2e/seo-view.mjs',
+        kind: 'e2e',
+        step: 'the search result and the title meter follow the browser title as it is typed, before it is saved (#597)'
+      },
       { test: 'tests/e2e/page-sharing.mjs', kind: 'e2e', step: 'two pages with different photos, chosen from the visual picker' },
       { test: 'tests/e2e/page-sharing.mjs', kind: 'e2e', step: 'the exported pages carry the same og:image addresses' },
-      { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'a pasted 342-character description stays whole, refused beside the field, and nothing is saved' },
+      {
+        test: 'tests/e2e/text-limits.mjs',
+        kind: 'e2e',
+        step: 'a pasted 342-character description stays whole, refused beside the field, and nothing is saved'
+      },
       { test: 'tests/unit/seo-preview.test.ts', kind: 'unit' },
       { test: 'tests/unit/sharing.test.ts', kind: 'unit' },
       { test: 'tests/unit/serp.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The search and sharing previews still live in each page’s settings; moving them into the SEO view is still to come', owner: 'pages', issue: 699 }]
+    gaps: [
+      {
+        missing: 'The search and sharing previews still live in each page’s settings; moving them into the SEO view is still to come',
+        owner: 'pages',
+        issue: 699
+      }
+    ]
   },
   {
     id: 'pages.seo-view',
@@ -766,16 +1294,39 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Look over every page and post for search in one place',
     start: 'Business site with a blog post and a draft, a section of Home selected',
     routes: ['tab:seo', 'command:panel:*', 'panel:SEO › document list'],
-    outcome: 'The view opens in the canvas’s place and lists the pages in the site’s page order, then the posts by collection, drafts included; choosing one shows it as the view’s document; no key or command acts on the covered canvas; leaving by the rail entry, another panel or a page chosen in the command menu brings the canvas back; the toolbar names the view in the Page menu’s place with the same preview and selection; a chosen post deleted meanwhile leaves nothing chosen',
+    outcome:
+      'The view opens in the canvas’s place and lists the pages in the site’s page order, then the posts by collection, drafts included; choosing one shows it as the view’s document; no key or command acts on the covered canvas; leaving by the rail entry, another panel or a page chosen in the command menu brings the canvas back; the toolbar names the view in the Page menu’s place with the same preview and selection; a chosen post deleted meanwhile leaves nothing chosen',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the rail entry opens the SEO view over the canvas, which stays loaded out of reach' },
-      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the list: pages in the site’s page order, then posts by collection, drafts included' },
+      {
+        test: 'tests/e2e/seo-view.mjs',
+        kind: 'e2e',
+        step: 'the rail entry opens the SEO view over the canvas, which stays loaded out of reach'
+      },
+      {
+        test: 'tests/e2e/seo-view.mjs',
+        kind: 'e2e',
+        step: 'the list: pages in the site’s page order, then posts by collection, drafts included'
+      },
       { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'no key acts on the section selected under the view' },
-      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the rail entry again leaves the view: the canvas is back as it was, the same preview and the same selection' },
-      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the chosen post deleted while the view is open: the view falls back to nothing chosen' }
+      {
+        test: 'tests/e2e/seo-view.mjs',
+        kind: 'e2e',
+        step: 'the rail entry again leaves the view: the canvas is back as it was, the same preview and the same selection'
+      },
+      {
+        test: 'tests/e2e/seo-view.mjs',
+        kind: 'e2e',
+        step: 'the chosen post deleted while the view is open: the view falls back to nothing chosen'
+      }
     ],
-    gaps: [{ missing: 'The view lists and chooses documents; their previews, search settings and a site-wide overview there are still to come', owner: 'pages', issue: 699 }]
+    gaps: [
+      {
+        missing: 'The view lists and chooses documents; their previews, search settings and a site-wide overview there are still to come',
+        owner: 'pages',
+        issue: 699
+      }
+    ]
   },
   {
     id: 'pages.seo-mode',
@@ -783,15 +1334,26 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Move between editing and previewing from the toolbar, with the canvas’s controls only while the canvas shows',
     start: 'Business site with a blog post, a section of Home selected, Layers showing',
     routes: ['toolbar:Edit', 'toolbar:Preview', 'command:preview', 'menu:View > Edit', 'menu:View > Preview'],
-    outcome: 'The Mode switch offers Edit and Preview only, in every window width and for every guest role; while the SEO view or the post writer covers the canvas, the Mode switch, the widths, the width field, preview colors and zoom leave the toolbar and its More menu, the command menu offers no mode switch, and View disables Edit and Preview; they come back with the canvas, an entry previewed in the site included',
+    outcome:
+      'The Mode switch offers Edit and Preview only, in every window width and for every guest role; while the SEO view or the post writer covers the canvas, the Mode switch, the widths, the width field, preview colors and zoom leave the toolbar and its More menu, the command menu offers no mode switch, and View disables Edit and Preview; they come back with the canvas, an entry previewed in the site included',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'the Mode switch offers Edit and Preview only, and neither it nor the command menu offers them while the view is open (#2887)' },
+      {
+        test: 'tests/e2e/seo-view.mjs',
+        kind: 'e2e',
+        step: 'the Mode switch offers Edit and Preview only, and neither it nor the command menu offers them while the view is open (#2887)'
+      },
       { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
       { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'View > Edit and View > Preview are covered by unit tests over the template and renderer dispatch, not yet chosen through the installed application menu in an e2e script', owner: 'pages' }]
+    gaps: [
+      {
+        missing:
+          'View > Edit and View > Preview are covered by unit tests over the template and renderer dispatch, not yet chosen through the installed application menu in an e2e script',
+        owner: 'pages'
+      }
+    ]
   },
   {
     id: 'pages.open-in-browser',
@@ -799,14 +1361,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Open the live local preview of the page being previewed in the default browser, without exporting first',
     start: 'Business site, Preview showing the Home page',
     routes: ['menu:View > Open in Browser'],
-    outcome: 'The Previewing bar offers Open in browser (not for a component on its own or a live-session guest), and View > Open in Browser does the same from either mode; the page opens in the browser as visitors see it, at the address the bar shows',
+    outcome:
+      'The Previewing bar offers Open in browser (not for a component on its own or a live-session guest), and View > Open in Browser does the same from either mode; the page opens in the browser as visitors see it, at the address the bar shows',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
       { test: 'tests/unit/open-in-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/engine.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The Previewing bar button and the installed menu item are not yet chosen in an e2e script that sees the browser link handed to the desktop', owner: 'pages' }]
+    gaps: [
+      {
+        missing:
+          'The Previewing bar button and the installed menu item are not yet chosen in an e2e script that sees the browser link handed to the desktop',
+        owner: 'pages'
+      }
+    ]
   },
   {
     id: 'pages.seo-health',
@@ -814,14 +1383,31 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Find what is holding the site back in search and AI answers, and fix it',
     start: 'Business site with no public URL, Home hidden from search, an undescribed page and post picture, a “Click here!” link',
     routes: ['command:health', 'dialog:Project health › Search & AI readiness'],
-    outcome: 'Project health counts the warnings to fix and lists every finding by area, the warnings first and the optional notes folded below them; its area and severity filters each count the findings they list; a finding with one place to fix it leads to that field or element, and an unlinked page says what to do instead; a row fixed while the dialog is open goes, leaving focus elsewhere where it is and moving focus on its own action to the section heading',
+    outcome:
+      'Project health counts the warnings to fix and lists every finding by area, the warnings first and the optional notes folded below them; its area and severity filters each count the findings they list; a finding with one place to fix it leads to that field or element, and an unlinked page says what to do instead; a row fixed while the dialog is open goes, leaving focus elsewhere where it is and moving focus on its own action to the section heading',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/seo-health.mjs', kind: 'e2e', step: 'Project health counts Search & AI readiness on its own, by area: what needs fixing first, the notes folded below it' },
-      { test: 'tests/e2e/seo-health.mjs', kind: 'e2e', step: 'the filters show one area, one severity, or both; every count is what the choice lists' },
-      { test: 'tests/e2e/seo-health.mjs', kind: 'e2e', step: 'a finding fixed while the dialog is open takes its row with it; focus elsewhere stays where it is' },
+      {
+        test: 'tests/e2e/seo-health.mjs',
+        kind: 'e2e',
+        step: 'Project health counts Search & AI readiness on its own, by area: what needs fixing first, the notes folded below it'
+      },
+      {
+        test: 'tests/e2e/seo-health.mjs',
+        kind: 'e2e',
+        step: 'the filters show one area, one severity, or both; every count is what the choice lists'
+      },
+      {
+        test: 'tests/e2e/seo-health.mjs',
+        kind: 'e2e',
+        step: 'a finding fixed while the dialog is open takes its row with it; focus elsewhere stays where it is'
+      },
       { test: 'tests/e2e/seo-health.mjs', kind: 'e2e', step: 'site: Go to Public URL opens Site details at the field' },
-      { test: 'tests/e2e/seo-health.mjs', kind: 'e2e', step: 'element: from the post, Show on page selects the link’s menu in the shared header' },
+      {
+        test: 'tests/e2e/seo-health.mjs',
+        kind: 'e2e',
+        step: 'element: from the post, Show on page selects the link’s menu in the shared header'
+      },
       { test: 'tests/unit/seo-audit.test.ts', kind: 'unit' },
       { test: 'tests/unit/seo-health.test.ts', kind: 'unit' }
     ]
@@ -832,9 +1418,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Check the page’s heading outline',
     start: 'A page open',
     routes: ['command:outline'],
-    outcome: 'The outline lists the page’s headings in order, with the shared header and footer around them, and leaves out a heading with no words; a skipped subheading inside rich text is made Heading 3 in one step, changing only its block',
+    outcome:
+      'The outline lists the page’s headings in order, with the shared header and footer around them, and leaves out a heading with no words; a skipped subheading inside rich text is made Heading 3 in one step, changing only its block',
     scenario: 'unit fixtures · none',
-    proof: [{ test: 'tests/unit/heading-outline.test.ts', kind: 'unit', step: 'changes a skipping subheading’s level in its rich text, leaving the rest of the text as it was' }],
+    proof: [
+      {
+        test: 'tests/unit/heading-outline.test.ts',
+        kind: 'unit',
+        step: 'changes a skipping subheading’s level in its rich text, leaving the rest of the text as it was'
+      }
+    ],
     gaps: [{ missing: 'No e2e script opens the page outline', owner: 'pages' }]
   },
   {
@@ -843,10 +1436,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Put a short notice across the top of every page',
     start: 'Business site, the shared header selected in Layers',
     routes: ['tab:layers', 'inspector:Header › Notice'],
-    outcome: 'The Inspector names the pages that inherit the header; the notice and its link show on Home and on a direct visit to Contact in the static export, wrap above the phone menu button, and go from both when cleared',
+    outcome:
+      'The Inspector names the pages that inherit the header; the notice and its link show on Home and on a direct visit to Contact in the static export, wrap above the phone menu button, and go from both when cleared',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/header-notice.mjs', kind: 'e2e', step: 'select the shared header in Layers: the Inspector names the three pages that inherit it' },
+      {
+        test: 'tests/e2e/header-notice.mjs',
+        kind: 'e2e',
+        step: 'select the shared header in Layers: the Inspector names the three pages that inherit it'
+      },
       { test: 'tests/e2e/header-notice.mjs', kind: 'e2e', step: 'static export: Home and a direct visit to Contact both show the notice' },
       { test: 'tests/e2e/header-notice.mjs', kind: 'e2e', step: 'remove the notice once: both pages update' }
     ]
@@ -857,23 +1455,55 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Pick an element on the page or in Layers, or the one around it',
     start: 'Business site open, nothing selected',
-    routes: ['canvas:click', 'canvas:double-click', 'item:context-menu:Select *', 'item:context-menu:Inspect', 'item:Layers:Inspect', 'item:Inspector:Select *', 'key:Escape', 'tab:layers', 'panel:Layers › row', 'item:Inspector:<data>', 'item:StatusBar:<data>'],
-    outcome: 'A first click picks the section and the next the card or heading inside it; the editor’s selection is the element clicked; a code component’s placement, then its marked part, are picked in turn; a section picked in Layers is selected and scrolled into view, and picking it again brings it back after the page has scrolled away',
+    routes: [
+      'canvas:click',
+      'canvas:double-click',
+      'item:context-menu:Select *',
+      'item:context-menu:Inspect',
+      'item:Layers:Inspect',
+      'item:Inspector:Select *',
+      'key:Escape',
+      'tab:layers',
+      'panel:Layers › row',
+      'item:Inspector:<data>',
+      'item:StatusBar:<data>'
+    ],
+    outcome:
+      'A first click picks the section and the next the card or heading inside it; the editor’s selection is the element clicked; a code component’s placement, then its marked part, are picked in turn; a section picked in Layers is selected and scrolled into view, and picking it again brings it back after the page has scrolled away',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'inline text: the code section selected, its heading edited after a double click, typed over and committed' },
-      { test: 'tests/e2e/snapshot.mjs', kind: 'driver', step: 'the preview’s heading is located, selected, and seen as the editor’s selection' },
+      {
+        test: 'tests/e2e/actions.mjs',
+        kind: 'driver',
+        step: 'inline text: the code section selected, its heading edited after a double click, typed over and committed'
+      },
+      {
+        test: 'tests/e2e/snapshot.mjs',
+        kind: 'driver',
+        step: 'the preview’s heading is located, selected, and seen as the editor’s selection'
+      },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'select the hero, then its heading' },
       { test: 'tests/e2e/code-slots.mjs', kind: 'e2e', step: 'a click on the marked element selects the placement, the next one its part' },
       { test: 'tests/unit/selection.test.ts', kind: 'unit', step: 'goes section, then card, then the card’s heading' },
       { test: 'tests/e2e/keep-selection.mjs', kind: 'e2e', step: 'Gallery picked in Layers shows at desktop width' },
-      { test: 'tests/e2e/keep-selection.mjs', kind: 'e2e', step: 'clicking the selected Gallery row again brings it back once the page has scrolled away' },
+      {
+        test: 'tests/e2e/keep-selection.mjs',
+        kind: 'e2e',
+        step: 'clicking the selected Gallery row again brings it back once the page has scrolled away'
+      },
       { test: 'tests/e2e/reveal.mjs', kind: 'e2e', step: 'open the FAQ on Contact from Layers' },
       { test: 'tests/unit/layers-panel-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/layers.test.ts', kind: 'unit' },
       { test: 'tests/unit/keep-selection.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Select <the element around it> in the canvas and Inspector menus, and Escape stepping out to it, are never chosen by an e2e script', owner: 'layers' }, { missing: 'Inspect in the canvas and Layers menus is never chosen by an e2e script', owner: 'layers' }]
+    gaps: [
+      {
+        missing:
+          'Select <the element around it> in the canvas and Inspector menus, and Escape stepping out to it, are never chosen by an e2e script',
+        owner: 'layers'
+      },
+      { missing: 'Inspect in the canvas and Layers menus is never chosen by an e2e script', owner: 'layers' }
+    ]
   },
   {
     id: 'layers.multi-select',
@@ -881,11 +1511,20 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Select several layers and act on them together',
     start: 'Business site open, Layers showing',
     routes: ['panel:Layers › Shift-click', 'panel:Layers › Cmd/Ctrl-click', 'panel:Layers › Shift+↑/↓', 'key:Escape'],
-    outcome: 'Shift picks a range of side-by-side rows and a plain click one row; layers that cannot go together are refused with a reason; Escape keeps only the selection; acting on the set is one change that keeps their order',
+    outcome:
+      'Shift picks a range of side-by-side rows and a plain click one row; layers that cannot go together are refused with a reason; Escape keeps only the selection; acting on the set is one change that keeps their order',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'modifiers are held for a click and let go after it: Shift selects a range of rows, a plain click one row' },
-      { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'select two sections by keyboard alone and move them to another page as one change (#167)' },
+      {
+        test: 'tests/e2e/actions.mjs',
+        kind: 'driver',
+        step: 'modifiers are held for a click and let go after it: Shift selects a range of rows, a plain click one row'
+      },
+      {
+        test: 'tests/e2e/flows.mjs',
+        kind: 'e2e',
+        step: 'select two sections by keyboard alone and move them to another page as one change (#167)'
+      },
       { test: 'tests/e2e/wrap.mjs', kind: 'e2e', step: 'Shift-click picks both buttons in Layers' },
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit' },
       { test: 'tests/unit/layer-group.test.ts', kind: 'unit' }
@@ -897,7 +1536,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Reorder sections by dragging them',
     start: 'Business site Home, a section selected',
     routes: ['canvas:drag section grip', 'panel:Layers › drag row'],
-    outcome: 'The section dragged by its canvas grip, or its Layers row dragged, lands in its new place as one change, saved in the page document; a grip drag held at the canvas edge scrolls the page and drops where the line shows',
+    outcome:
+      'The section dragged by its canvas grip, or its Layers row dragged, lands in its new place as one change, saved in the page document; a grip drag held at the canvas edge scrolls the page and drops where the line shows',
     scenario: 'welcome · none; Business starter · none',
     proof: [
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'reorder by the canvas grip' },
@@ -912,17 +1552,45 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Move elements up, down, into a container or to another page, without dragging',
     start: 'Business site, one element or several layers selected',
-    routes: ['key:ArrowUp', 'key:ArrowDown', 'item:Layers:Move up', 'item:Layers:Move down', 'item:context-menu:Move up', 'item:context-menu:Move down', 'item:Layers:Move into…', 'item:Layers:Move within…', 'item:Layers:Before *', 'item:Layers:To the end', 'item:Layers:Move to page…', 'item:Layers:<data>'],
-    outcome: 'Shift+Cmd/Ctrl+↓ on a Layers row moves it one place as one change named in History; several layers move as a block, into a container in their order, and two sections move to the end of another page as one change',
+    routes: [
+      'key:ArrowUp',
+      'key:ArrowDown',
+      'item:Layers:Move up',
+      'item:Layers:Move down',
+      'item:context-menu:Move up',
+      'item:context-menu:Move down',
+      'item:Layers:Move into…',
+      'item:Layers:Move within…',
+      'item:Layers:Before *',
+      'item:Layers:To the end',
+      'item:Layers:Move to page…',
+      'item:Layers:<data>'
+    ],
+    outcome:
+      'Shift+Cmd/Ctrl+↓ on a Layers row moves it one place as one change named in History; several layers move as a block, into a container in their order, and two sections move to the end of another page as one change',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/history-steps.mjs', kind: 'e2e', step: 'edits made with the editor’s own controls' },
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'moves a run up and down as a block' },
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'moves them into a container in their order' },
-      { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'select two sections by keyboard alone and move them to another page as one change (#167)' },
-      { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'moves two sections to the end of another page, in order, and off this one' }
+      {
+        test: 'tests/e2e/flows.mjs',
+        kind: 'e2e',
+        step: 'select two sections by keyboard alone and move them to another page as one change (#167)'
+      },
+      {
+        test: 'tests/unit/layer-set.test.ts',
+        kind: 'unit',
+        step: 'moves two sections to the end of another page, in order, and off this one'
+      }
     ],
-    gaps: [{ missing: 'Move up, Move down, Move into… and Move within… (Before…, To the end) in the Layers and canvas menus, and Shift+Cmd/Ctrl+↑, are never chosen by an e2e script', owner: 'layers' }]
+    gaps: [
+      {
+        missing:
+          'Move up, Move down, Move into… and Move within… (Before…, To the end) in the Layers and canvas menus, and Shift+Cmd/Ctrl+↑, are never chosen by an e2e script',
+        owner: 'layers'
+      }
+    ]
   },
   {
     id: 'layers.lock',
@@ -930,11 +1598,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Lock a section or element so nothing changes or deletes it by accident, and unlock it again',
     start: 'Business site, a section selected',
     routes: ['item:context-menu:<data>', 'item:Inspector:Lock', 'item:Layers:<data>'],
-    outcome: 'Lock and Unlock are each one change Undo takes back; a locked section or element, and what it holds, refuses deleting, duplicating, moving and typing on the page, saying why, and the assistant is told of it and refused a change to it; a read-only project offers neither',
+    outcome:
+      'Lock and Unlock are each one change Undo takes back; a locked section or element, and what it holds, refuses deleting, duplicating, moving and typing on the page, saying why, and the assistant is told of it and refused a change to it; a read-only project offers neither',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'offers Lock, then Unlock, and each is one change Undo takes back' },
-      { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'holds back delete, duplicate, move and typing on the page for locked content, saying why' },
+      {
+        test: 'tests/unit/lock-actions.test.ts',
+        kind: 'unit',
+        step: 'holds back delete, duplicate, move and typing on the page for locked content, saying why'
+      },
       { test: 'tests/unit/lock-actions.test.ts', kind: 'unit', step: 'offers neither Lock nor Unlock in a read-only project' },
       { test: 'tests/unit/locks.test.ts', kind: 'unit' }
     ],
@@ -945,29 +1618,61 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Duplicate or delete an element',
     start: 'Business site, a Layers row selected',
-    routes: ['key:d', 'item:Layers:Duplicate', 'item:context-menu:Duplicate', 'item:Inspector:Duplicate', 'item:Inspector:Duplicate *', 'key:Delete', 'key:Backspace', 'item:Layers:Delete', 'item:context-menu:Delete', 'item:Inspector:Delete', 'item:Inspector:Delete *'],
-    outcome: 'Cmd/Ctrl+D puts a copy right after the original and Delete removes it, each one change listed in History by what it did and where; several layers are copied or deleted together; a deleted section can be pasted back on another page',
+    routes: [
+      'key:d',
+      'item:Layers:Duplicate',
+      'item:context-menu:Duplicate',
+      'item:Inspector:Duplicate',
+      'item:Inspector:Duplicate *',
+      'key:Delete',
+      'key:Backspace',
+      'item:Layers:Delete',
+      'item:context-menu:Delete',
+      'item:Inspector:Delete',
+      'item:Inspector:Delete *'
+    ],
+    outcome:
+      'Cmd/Ctrl+D puts a copy right after the original and Delete removes it, each one change listed in History by what it did and where; several layers are copied or deleted together; a deleted section can be pasted back on another page',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/history-steps.mjs', kind: 'e2e', step: 'edits made with the editor’s own controls' },
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'duplicates Gallery and Testimonials together' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'copy a section, delete it, then paste it on another page' },
       { test: 'tests/unit/layer-set.test.ts', kind: 'unit', step: 'deletes them all' },
-      { test: 'tests/e2e/delete-nested-content.mjs', kind: 'e2e', step: 'the Delete key takes the Split and everything in it at once, asking nothing; the library keeps its components; one Undo puts it all back' },
-      { test: 'tests/e2e/delete-nested-content.mjs', kind: 'e2e', step: 'Ungroup, from the Layers menu, puts what was placed in the Split in its place, selected, as one change' },
-      { test: 'tests/e2e/delete-nested-content.mjs', kind: 'e2e', step: 'a page’s Section holding a Card offers no Ungroup, and its menu’s Delete takes it with the Card at once' },
+      {
+        test: 'tests/e2e/delete-nested-content.mjs',
+        kind: 'e2e',
+        step: 'the Delete key takes the Split and everything in it at once, asking nothing; the library keeps its components; one Undo puts it all back'
+      },
+      {
+        test: 'tests/e2e/delete-nested-content.mjs',
+        kind: 'e2e',
+        step: 'Ungroup, from the Layers menu, puts what was placed in the Split in its place, selected, as one change'
+      },
+      {
+        test: 'tests/e2e/delete-nested-content.mjs',
+        kind: 'e2e',
+        step: 'a page’s Section holding a Card offers no Ungroup, and its menu’s Delete takes it with the Card at once'
+      },
       { test: 'tests/e2e/delete-nested-content.mjs', kind: 'e2e', step: 'an empty Section is deleted at once, said as itself alone' },
       { test: 'tests/e2e/delete-part.mjs', kind: 'e2e', step: 'the eyebrow goes from its menu' },
       { test: 'tests/e2e/delete-part.mjs', kind: 'e2e', step: 'the heading goes with Backspace, and the section stays' },
       { test: 'tests/e2e/delete-part.mjs', kind: 'e2e', step: 'the Layers row’s menu deletes it, and focus goes on to the section' },
       { test: 'tests/e2e/delete-part.mjs', kind: 'e2e', step: 'a quote is required: no Delete, and Backspace says why' },
       { test: 'tests/unit/part-delete.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'an element just inserted from the Insert panel answers ⌘C and Backspace, with focus still on its tile (#898)' },
+      {
+        test: 'tests/e2e/copy-paste.mjs',
+        kind: 'e2e',
+        step: 'an element just inserted from the Insert panel answers ⌘C and Backspace, with focus still on its tile (#898)'
+      },
       { test: 'tests/unit/delete-nested.test.ts', kind: 'unit' }
     ],
     gaps: [
       { missing: 'Duplicate in the Layers, canvas and Inspector menus is never chosen by an e2e script', owner: 'layers' },
-      { missing: 'Delete in the Inspector menu is never chosen by an e2e script, nor in the canvas or Layers menu for a whole element', owner: 'layers' }
+      {
+        missing: 'Delete in the Inspector menu is never chosen by an e2e script, nor in the canvas or Layers menu for a whole element',
+        owner: 'layers'
+      }
     ]
   },
   {
@@ -989,10 +1694,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Copy a section to another page',
     start: 'Business site Home, Gallery selected',
     routes: ['key:c', 'key:v', 'item:CopyPaste:Copy', 'item:CopyPaste:<data>', 'command:copy', 'command:paste', 'canvas:Paste'],
-    outcome: 'Gallery copied on Home is pasted on Contact after the section named; Cmd/Ctrl+V works the moment a page switcher has picked the page; Paste is unavailable until something is copied; a text field keeps its own paste; an empty page offers Paste in place of its first section',
+    outcome:
+      'Gallery copied on Home is pasted on Contact after the section named; Cmd/Ctrl+V works the moment a page switcher has picked the page; Paste is unavailable until something is copied; a text field keeps its own paste; an empty page offers Paste in place of its first section',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'Copy and Paste are in the Layers menu, and Paste is unavailable until something is copied' },
+      {
+        test: 'tests/e2e/copy-paste.mjs',
+        kind: 'e2e',
+        step: 'Copy and Paste are in the Layers menu, and Paste is unavailable until something is copied'
+      },
       { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'with focus still on the switcher' },
       { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'the command menu copies and pastes too' },
       { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'an empty page offers Paste where its first section would go' },
@@ -1007,7 +1717,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Group elements in a Stack, Row or Grid, and ungroup them',
     start: 'Blank site, a section holding a heading, two buttons and a paragraph',
     routes: ['key:g', 'item:Layers:Wrap in…', 'item:WrapItems:Wrap* in *', 'item:WrapItems:Ungroup*', 'item:WrapItems:Ungroup'],
-    outcome: 'Two buttons are wrapped in a Row from their Layers menu as one change that one Undo takes back; the Row’s menu ungroups it as one change; Cmd/Ctrl+G and Shift+Cmd/Ctrl+G wrap and ungroup the heading once each',
+    outcome:
+      'Two buttons are wrapped in a Row from their Layers menu as one change that one Undo takes back; the Row’s menu ungroups it as one change; Cmd/Ctrl+G and Shift+Cmd/Ctrl+G wrap and ungroup the heading once each',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/wrap.mjs', kind: 'e2e', step: 'their menu wraps them in a Row as one change' },
@@ -1022,11 +1733,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Hide an element on phones only, and find what is hiding something',
     start: 'Business site, Layers showing at phone width',
     routes: ['panel:Layers › eye', 'item:Layers:Select *'],
-    outcome: 'The eye hides or shows the layer at the previewed size only, taking that size’s own exception first; a layer hidden by its container names the nearest one and can select it',
+    outcome:
+      'The eye hides or shows the layer at the previewed size only, taking that size’s own exception first; a layer hidden by its container names the nearest one and can select it',
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/layers.test.ts', kind: 'unit', step: 'hides a layer on one size only' },
-      { test: 'tests/unit/layers.test.ts', kind: 'unit', step: 'explains a hide inherited from a container, only at the size it applies to, naming the nearest' },
+      {
+        test: 'tests/unit/layers.test.ts',
+        kind: 'unit',
+        step: 'explains a hide inherited from a container, only at the size it applies to, naming the nearest'
+      },
       { test: 'tests/e2e/conditions.mjs', kind: 'e2e', step: 'a layer the preview shows nowhere stays selectable, with its rule' }
     ],
     gaps: [{ missing: 'No e2e script presses the eye in Layers or chooses Select <what hides it>', owner: 'layers' }]
@@ -1037,16 +1753,41 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Fill an empty slot of a placed component from Layers',
     start: 'Blank site: a Section holding a Split with an empty Main and a Sidebar that takes one text or button, and paragraphs beside it',
     routes: ['tab:layers', 'panel:Layers › slot row', 'panel:Layers › drag onto a slot row', 'panel:Insert › tile'],
-    outcome: 'Layers lists the slots in the order the component declares them, each marked empty; a picked slot is where an Insert tile goes, one Undo empties it, and Escape lets it go; a drop the slot’s contract refuses changes nothing, an allowed one moves in as one change, in order; the arrow keys reach the slot rows',
+    outcome:
+      'Layers lists the slots in the order the component declares them, each marked empty; a picked slot is where an Insert tile goes, one Undo empties it, and Escape lets it go; a drop the slot’s contract refuses changes nothing, an allowed one moves in as one change, in order; the arrow keys reach the slot rows',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/layers-slots.mjs', kind: 'e2e', step: 'expanding the Split lists both slots in the order it declares them, each marked empty' },
-      { test: 'tests/e2e/layers-slots.mjs', kind: 'e2e', step: 'clicking the empty Sidebar row picks it, and a Paragraph tile clicked in Insert goes into it' },
-      { test: 'tests/e2e/layers-slots.mjs', kind: 'e2e', step: 'two paragraphs dragged together onto the empty Sidebar, which takes one, are refused whole' },
-      { test: 'tests/e2e/layers-slots.mjs', kind: 'e2e', step: 'a paragraph dragged alone onto the empty Sidebar row moves into it, as one change' },
-      { test: 'tests/e2e/layers-slots.mjs', kind: 'e2e', step: 'the slot rows are tree items the keys reach: Up/Down pick them, Left goes back to the Split' },
+      {
+        test: 'tests/e2e/layers-slots.mjs',
+        kind: 'e2e',
+        step: 'expanding the Split lists both slots in the order it declares them, each marked empty'
+      },
+      {
+        test: 'tests/e2e/layers-slots.mjs',
+        kind: 'e2e',
+        step: 'clicking the empty Sidebar row picks it, and a Paragraph tile clicked in Insert goes into it'
+      },
+      {
+        test: 'tests/e2e/layers-slots.mjs',
+        kind: 'e2e',
+        step: 'two paragraphs dragged together onto the empty Sidebar, which takes one, are refused whole'
+      },
+      {
+        test: 'tests/e2e/layers-slots.mjs',
+        kind: 'e2e',
+        step: 'a paragraph dragged alone onto the empty Sidebar row moves into it, as one change'
+      },
+      {
+        test: 'tests/e2e/layers-slots.mjs',
+        kind: 'e2e',
+        step: 'the slot rows are tree items the keys reach: Up/Down pick them, Left goes back to the Split'
+      },
       { test: 'tests/e2e/split-layout.mjs', kind: 'e2e', step: 'Layers lists Primary then Secondary, both empty' },
-      { test: 'tests/e2e/split-layout.mjs', kind: 'e2e', step: 'with Primary picked in Layers, Insert puts a Statistics section and then a Heading in it' }
+      {
+        test: 'tests/e2e/split-layout.mjs',
+        kind: 'e2e',
+        step: 'with Primary picked in Layers, Insert puts a Statistics section and then a Heading in it'
+      }
     ]
   },
   {
@@ -1055,7 +1796,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Step to the same part in the next card',
     start: 'Business site, a Services card’s title picked on the page',
     routes: ['canvas:selection chip › Next item', 'canvas:selection chip › Previous item'],
-    outcome: 'Next and Previous select the same title in the next card and back, by pointer and keyboard, scrolling it into view, stepping over cards that hide the part, and never changing the cards',
+    outcome:
+      'Next and Previous select the same title in the next card and back, by pointer and keyboard, scrolling it into view, stepping over cards that hide the part, and never changing the cards',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/item-step.mjs', kind: 'e2e', step: 'Next selects the title in the next card' },
@@ -1069,20 +1811,39 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Change the words on the page, with bold, links, subheadings, quotes and lists',
     start: 'Business site Home, the hero heading or a paragraph selected',
-    routes: ['canvas:double-click text', 'item:context-menu:Edit text', 'inspector:Content › Heading', 'canvas:rich text toolbar', 'inspector:Content › rich text toolbar'],
-    outcome: 'Typed text is committed to the page document and shown in the Inspector; bold, italic, a page link, line breaks and lists are saved as the field’s rich text, from buttons alone too, and the Inspector’s buttons also make Heading 3, Heading 4 and Quote blocks where the text can show them; rich text the project refuses goes back to what was saved',
+    routes: [
+      'canvas:double-click text',
+      'item:context-menu:Edit text',
+      'inspector:Content › Heading',
+      'canvas:rich text toolbar',
+      'inspector:Content › rich text toolbar'
+    ],
+    outcome:
+      'Typed text is committed to the page document and shown in the Inspector; bold, italic, a page link, line breaks and lists are saved as the field’s rich text, from buttons alone too, and the Inspector’s buttons also make Heading 3, Heading 4 and Quote blocks where the text can show them; rich text the project refuses goes back to what was saved',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'edited after a double click, typed over and committed' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'the Inspector shows the committed text' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'inline text edit' },
-      { test: 'tests/e2e/inspector-canvas-pick.mjs', kind: 'e2e', step: 'click another section on the canvas: the hero keeps what was typed, the section clicked keeps its own' },
+      {
+        test: 'tests/e2e/inspector-canvas-pick.mjs',
+        kind: 'e2e',
+        step: 'click another section on the canvas: the hero keeps what was typed, the section clicked keeps its own'
+      },
       { test: 'tests/unit/inspector-leave.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'rich text the project refuses goes back to what was saved' },
       { test: 'tests/unit/canvas-writing.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'inline rich text: bold, italic and a page link' },
-      { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'inline rich text: the word double-clicked, and line breaks inside a paragraph (#175)' },
-      { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'lists and links from buttons alone, in Insert, the Inspector and on the canvas (issue #43)' },
+      {
+        test: 'tests/e2e/flows.mjs',
+        kind: 'e2e',
+        step: 'inline rich text: the word double-clicked, and line breaks inside a paragraph (#175)'
+      },
+      {
+        test: 'tests/e2e/flows.mjs',
+        kind: 'e2e',
+        step: 'lists and links from buttons alone, in Insert, the Inspector and on the canvas (issue #43)'
+      },
       { test: 'tests/unit/richtext.test.ts', kind: 'unit' },
       { test: 'tests/unit/richtext-commands.test.ts', kind: 'unit' },
       { test: 'tests/unit/rich-toolbar.test.ts', kind: 'unit' },
@@ -1094,15 +1855,29 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Change an element’s settings in the Inspector, including text longer than a field allows',
     start: 'Business site, an element or a page’s settings in the Inspector',
-    routes: ['inspector:Content › select', 'inspector:Content › text field', 'inspector:Page settings › Description', 'inspector:Image › Description'],
-    outcome: 'A select chosen by its label moves the project one step; pasted text over a field’s limit stays whole, marked Not saved, and nothing reaches the project; it is found again after leaving and coming back; shortened, it saves and the page renders it; Escape puts the saved text back',
+    routes: [
+      'inspector:Content › select',
+      'inspector:Content › text field',
+      'inspector:Page settings › Description',
+      'inspector:Image › Description'
+    ],
+    outcome:
+      'A select chosen by its label moves the project one step; pasted text over a field’s limit stays whole, marked Not saved, and nothing reaches the project; it is found again after leaving and coming back; shortened, it saves and the page renders it; Escape puts the saved text back',
     scenario: 'welcome · none; Business starter · none',
     proof: [
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a select in the Inspector, chosen by its label, moves the project one step' },
       { test: 'tests/unit/inspector-fields.test.ts', kind: 'unit' },
       { test: 'tests/unit/inspector-workflows.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'a pasted 328-character image description in the Home hero stays whole and refused' },
-      { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'shortened, the image description saves and the canvas renders it as the alt' },
+      {
+        test: 'tests/e2e/text-limits.mjs',
+        kind: 'e2e',
+        step: 'a pasted 328-character image description in the Home hero stays whole and refused'
+      },
+      {
+        test: 'tests/e2e/text-limits.mjs',
+        kind: 'e2e',
+        step: 'shortened, the image description saves and the canvas renders it as the alt'
+      },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'Escape puts the saved text back' },
       { test: 'tests/unit/text-limits.test.ts', kind: 'unit' }
     ]
@@ -1112,8 +1887,15 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Edit the cards or questions in a repeated list',
     start: 'Business site, a Services grid or the FAQ on Contact selected',
-    routes: ['inspector:Content › list › Add', 'inspector:Content › list › Move', 'inspector:Content › list › Remove', 'inspector:Content › list item', 'canvas:click the revealed answer'],
-    outcome: 'A list stops at its capacity and keeps focus on a moved item; History and Undo name the card and what was done to it; an FAQ question opened in the Inspector opens on the canvas and shows its answer as it is typed, with nothing of it saved',
+    routes: [
+      'inspector:Content › list › Add',
+      'inspector:Content › list › Move',
+      'inspector:Content › list › Remove',
+      'inspector:Content › list item',
+      'canvas:click the revealed answer'
+    ],
+    outcome:
+      'A list stops at its capacity and keeps focus on a moved item; History and Undo name the card and what was done to it; an FAQ question opened in the Inspector opens on the canvas and shows its answer as it is typed, with nothing of it saved',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'repeatable lists: capacity, and focus after a move to either end' },
@@ -1121,7 +1903,11 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/list-history.mjs', kind: 'e2e', step: 'Undo says what it will undo' },
       { test: 'tests/unit/list-editor.test.ts', kind: 'unit' },
       { test: 'tests/e2e/reveal.mjs', kind: 'e2e', step: 'opening a question in the inspector reveals it on the page' },
-      { test: 'tests/e2e/reveal.mjs', kind: 'e2e', step: 'the answer shows as it is typed, at phone and desktop widths, with the caret kept in the field' },
+      {
+        test: 'tests/e2e/reveal.mjs',
+        kind: 'e2e',
+        step: 'the answer shows as it is typed, at phone and desktop widths, with the caret kept in the field'
+      },
       { test: 'tests/unit/reveal-item.test.ts', kind: 'unit' }
     ]
   },
@@ -1131,11 +1917,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Style a section on phones only, or one card without the others',
     start: 'Business site, a section or a pricing plan selected',
     routes: ['inspector:Style › Phone', 'toolbar:Phone', 'inspector:Style'],
-    outcome: 'The phone-only padding override is saved on the section and leaves other sizes alone; an Alt drag while Phone is previewed writes exact pixels to the Phone override only; a style given to one pricing plan leaves its siblings as they were',
+    outcome:
+      'The phone-only padding override is saved on the section and leaves other sizes alone; an Alt drag while Phone is previewed writes exact pixels to the Phone override only; a style given to one pricing plan leaves its siblings as they were',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'phone-only padding override on selected section' },
-      { test: 'tests/e2e/spacing-handles.mjs', kind: 'e2e', step: 'previewing Phone: an Alt drag writes exact pixels to the Phone override only' },
+      {
+        test: 'tests/e2e/spacing-handles.mjs',
+        kind: 'e2e',
+        step: 'previewing Phone: an Alt drag writes exact pixels to the Phone override only'
+      },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a breakpoint chosen' },
       { test: 'tests/unit/styles.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'style one pricing plan without restyling the others (#81)' },
@@ -1148,7 +1939,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Style how a card looks on hover and focus',
     start: 'Business site, a Services card selected from the canvas',
     routes: ['inspector:State › Hover', 'inspector:State › Default', 'inspector:State › Reset'],
-    outcome: 'The hover background shows on the canvas while Hover is chosen and at rest in Default, in Preview and on another card; the site gets a plain hover rule with nothing of the forced state; reset takes one state or all back',
+    outcome:
+      'The hover background shows on the canvas while Hover is chosen and at rest in Default, in Preview and on another card; the site gets a plain hover rule with nothing of the forced state; reset takes one state or all back',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/style-states.mjs', kind: 'e2e', step: 'choose Hover and give the card a red hover background' },
@@ -1164,7 +1956,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Copy one section’s style onto another',
     start: 'Business site Home, the Split hero with its own padding',
     routes: ['item:StylePaste:Copy style', 'item:StylePaste:Paste style…'],
-    outcome: 'The hero’s padding, at all sizes and on phones, is pasted onto Content with image without its text, link or photo, as one change one Undo takes back; Phone only pastes the phone values alone',
+    outcome:
+      'The hero’s padding, at all sizes and on phones, is pasted onto Content with image without its text, link or photo, as one change one Undo takes back; Phone only pastes the phone values alone',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/style-paste.mjs', kind: 'e2e', step: 'copy the hero’s style from its actions menu' },
@@ -1179,12 +1972,17 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Drag spacing, gaps, widths and column sizes on the page',
     start: 'Business site Home, the Split hero or a two-column layout selected',
     routes: ['canvas:padding handle', 'canvas:gap handle', 'canvas:max width handle', 'canvas:column divider'],
-    outcome: 'Each drag snaps to a spacing style or Reading width as it moves, saves one edit on release that one Undo takes back, and Escape mid-drag saves nothing; a column divider saves 1fr 2fr that phones leave alone',
+    outcome:
+      'Each drag snaps to a spacing style or Reading width as it moves, saves one edit on release that one Undo takes back, and Escape mid-drag saves nothing; a column divider saves 1fr 2fr that phones leave alone',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/spacing-handles.mjs', kind: 'e2e', step: 'release: one edit saves the spacing style for all sizes' },
       { test: 'tests/e2e/spacing-handles.mjs', kind: 'e2e', step: 'Escape mid-drag puts the page back and saves nothing' },
-      { test: 'tests/e2e/layout-handles.mjs', kind: 'e2e', step: 'release: one edit saves the gap for all sizes, and one Undo takes it back' },
+      {
+        test: 'tests/e2e/layout-handles.mjs',
+        kind: 'e2e',
+        step: 'release: one edit saves the gap for all sizes, and one Undo takes it back'
+      },
       { test: 'tests/e2e/layout-handles.mjs', kind: 'e2e', step: 'drag the divider a third of the way across' },
       { test: 'tests/unit/spacing-drag.test.ts', kind: 'unit' },
       { test: 'tests/unit/layout-drag.test.ts', kind: 'unit' }
@@ -1196,7 +1994,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Choose what stays in view when a photo is cropped',
     start: 'Business site Home hero, cropped to 16:9 on phones',
     routes: ['inspector:Image › Focus point', 'inspector:Image › Center'],
-    outcome: 'Dragging on the picture or typing sets the focus for one size and one placement; the canvas, the stylesheet and the export follow; a drag released outside stops at the edge; Escape cancels; Undo takes back one change at a time',
+    outcome:
+      'Dragging on the picture or typing sets the focus for one size and one placement; the canvas, the stylesheet and the export follow; a drag released outside stops at the edge; Escape cancels; Undo takes back one change at a time',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/focus.mjs', kind: 'e2e', step: 'drag the focal point up toward her face' },
@@ -1211,11 +2010,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Set up a contact form that sends to me, and try it without sending real email',
     start: 'Business site with a Contact form',
     routes: ['inspector:Form › Service', 'inspector:Form › Fields', 'inspector:Form › Send a live test', 'preview:Send'],
-    outcome: 'Only the setting the chosen service needs is shown, the others kept; a single-choice question’s choices are named, ordered and removed; a send in Preview is practised and nothing goes out; one real message is sent only when the author confirms a live test',
+    outcome:
+      'Only the setting the chosen service needs is shown, the others kept; a single-choice question’s choices are named, ordered and removed; a send in Preview is practised and nothing goes out; one real message is sent only when the author confirms a live test',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'a contact form shows only the setting its service needs, and keeps the others' },
-      { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'a contact form asks a single-choice question whose choices the author names, orders and removes (issue #238)' },
+      {
+        test: 'tests/e2e/flows.mjs',
+        kind: 'e2e',
+        step: 'a contact form asks a single-choice question whose choices the author names, orders and removes (issue #238)'
+      },
       { test: 'tests/unit/contact-form.test.ts', kind: 'unit' },
       { test: 'tests/unit/form-service.test.ts', kind: 'unit' },
       { test: 'tests/unit/form-choices.test.ts', kind: 'unit' },
@@ -1233,7 +2037,11 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'The table is found and inserted, edited, undone, kept across a reopen, and fits a phone',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'a data table on About: find, insert, edit, undo, reopen and fit a phone (issue #179)' },
+      {
+        test: 'tests/e2e/flows.mjs',
+        kind: 'e2e',
+        step: 'a data table on About: find, insert, edit, undo, reopen and fit a phone (issue #179)'
+      },
       { test: 'tests/unit/table.test.ts', kind: 'unit' }
     ]
   },
@@ -1257,15 +2065,24 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Change the site’s colours, or make a palette from my brand colour',
     start: 'Business site, Site styles open',
     routes: ['command:styles', 'panel:Site styles › Colors', 'panel:Site styles › Colors › Palette from brand'],
-    outcome: 'Every saved colour shows on its swatch, starts the picker from itself, keeps its opacity, survives a reopen in its own format and undoes as one step; a white brand colour is flagged with a readable text colour on offer; a palette from the brand previews without saving, applies in one step and one Undo puts every colour back',
+    outcome:
+      'Every saved colour shows on its swatch, starts the picker from itself, keeps its opacity, survives a reopen in its own format and undoes as one step; a white brand colour is flagged with a readable text colour on offer; a palette from the brand previews without saving, applies in one step and one Undo puts every colour back',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/colors.mjs', kind: 'e2e', step: 'a run of steps in the picker is one undo step' },
       { test: 'tests/e2e/colors.mjs', kind: 'e2e', step: 'each format survives closing and reopening the project' },
-      { test: 'tests/e2e/colors.mjs', kind: 'e2e', step: 'a white brand color is flagged where it is set, with a readable text color on offer' },
+      {
+        test: 'tests/e2e/colors.mjs',
+        kind: 'e2e',
+        step: 'a white brand color is flagged where it is set, with a readable text color on offer'
+      },
       { test: 'tests/e2e/colors.mjs', kind: 'e2e', step: 'a color that follows another stays linked' },
       { test: 'tests/unit/color.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/colors.mjs', kind: 'e2e', step: 'a palette made from the brand previews without saving, applies in one step, and one undo puts every color back' },
+      {
+        test: 'tests/e2e/colors.mjs',
+        kind: 'e2e',
+        step: 'a palette made from the brand previews without saving, applies in one step, and one undo puts every color back'
+      },
       { test: 'tests/unit/palette.test.ts', kind: 'unit' },
       { test: 'tests/unit/theme-contrast.test.ts', kind: 'unit' }
     ]
@@ -1276,7 +2093,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Choose the fonts and text styles for headings and body text',
     start: 'A site with imported and bundled fonts, Site styles open',
     routes: ['panel:Site styles › Fonts', 'panel:Site styles › Text styles'],
-    outcome: 'Site styles draws its samples in the chosen files; another font moves body text to it in one step; the canvas and the exported site paint the same files; a bundled font chosen by name ships; a text style of the author’s own opens in the Text styles list',
+    outcome:
+      'Site styles draws its samples in the chosen files; another font moves body text to it in one step; the canvas and the exported site paint the same files; a bundled font chosen by name ships; a text style of the author’s own opens in the Text styles list',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/fonts.mjs', kind: 'e2e', step: 'Site styles draws its samples in the imported files' },
@@ -1295,11 +2113,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Switch the site to another theme, including one I installed, and back',
     start: 'Business site on Foundation, Site styles open, with a pack in userData/packs beside a malformed one',
     routes: ['panel:Site styles › Theme'],
-    outcome: 'Every section and what it says is kept; an installed pack loads while a malformed one is listed as refused with its reason, and switching copies its fonts into the project for the preview; switching back leaves the project exactly as it was',
+    outcome:
+      'Every section and what it says is kept; an installed pack loads while a malformed one is listed as refused with its reason, and switching copies its fonts into the project for the preview; switching back leaves the project exactly as it was',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/theme-packs.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/theme-packs.mjs', kind: 'e2e', step: 'Site styles offers the installed pack, lists the refused one, and switching copies the new font in' },
+      {
+        test: 'tests/e2e/theme-packs.mjs',
+        kind: 'e2e',
+        step: 'Site styles offers the installed pack, lists the refused one, and switching copies the new font in'
+      },
       { test: 'tests/e2e/theme-packs.mjs', kind: 'e2e', step: 'the preview loads the new font from the project' },
       { test: 'tests/unit/pack-loader.test.ts', kind: 'unit' }
     ]
@@ -1310,14 +2133,17 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Take the theme’s newer version of a section',
     start: 'A project whose installed hero is older than the theme’s',
     routes: ['status:Project health', 'command:health', 'dialog:Project health › Update'],
-    outcome: 'Project health offers the update on opening; Update replaces the definition and its lock entry with the theme’s; Undo puts the older ones back; the page is untouched both ways',
+    outcome:
+      'Project health offers the update on opening; Update replaces the definition and its lock entry with the theme’s; Undo puts the older ones back; the page is untouched both ways',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'reopen: Project health offers the update' },
       { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'Update replaces the definition and its lock entry with the theme’s' },
       { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'Undo puts the older definition back' }
     ],
-    gaps: [{ missing: 'The test opens Project health from the status bar; the command menu’s Project health… is not taken', owner: 'styles' }]
+    gaps: [
+      { missing: 'The test opens Project health from the status bar; the command menu’s Project health… is not taken', owner: 'styles' }
+    ]
   },
   // ---- insert ----
   {
@@ -1326,15 +2152,24 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Add a section from the Insert panel, in the variant I want',
     start: 'Business site Home, Insert showing',
     routes: ['tab:insert', 'panel:Insert › tile', 'panel:Insert › Search', 'panel:Insert › Variants'],
-    outcome: 'A pricing section is placed as one change; search finds elements by name and by the words they go by; Insert shows each section’s thumbnail and Variants inserts the option shown; a tile click names the page in History and its confirmation’s Undo takes back its own insert',
+    outcome:
+      'A pricing section is placed as one change; search finds elements by name and by the words they go by; Insert shows each section’s thumbnail and Variants inserts the option shown; a tile click names the page in History and its confirmation’s Undo takes back its own insert',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'insert pricing via Insert panel' },
       { test: 'tests/e2e/insert-destination.mjs', kind: 'e2e', step: 'a click on a tile names the page in History' },
-      { test: 'tests/e2e/insert-destination.mjs', kind: 'e2e', step: 'a Gallery inserted at the end of a tall page is scrolled to as the page mounts it' },
+      {
+        test: 'tests/e2e/insert-destination.mjs',
+        kind: 'e2e',
+        step: 'a Gallery inserted at the end of a tall page is scrolled to as the page mounts it'
+      },
       { test: 'tests/unit/insert-at.test.ts', kind: 'unit' },
       { test: 'tests/unit/insert-search.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/theme-packs.mjs', kind: 'e2e', step: 'Variants lists each option with its own thumbnail, and inserts the option shown' },
+      {
+        test: 'tests/e2e/theme-packs.mjs',
+        kind: 'e2e',
+        step: 'Variants lists each option with its own thumbnail, and inserts the option shown'
+      },
       { test: 'tests/unit/thumbs.test.ts', kind: 'unit' }
     ]
   },
@@ -1344,10 +2179,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Insert something by typing its name',
     start: 'Blank site with project components, an element selected',
     routes: ['key:k', 'command:Insert:*', 'command:ins:more'],
-    outcome: 'The project’s components lead, the rest wait behind Show more; each row says where it lands and Enter inserts it there; a component never goes inside itself; code components show only in Developer mode',
+    outcome:
+      'The project’s components lead, the rest wait behind Show more; each row says where it lands and Enter inserts it there; a component never goes inside itself; code components show only in Developer mode',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'with nothing typed, the project’s components lead Insert, and the rest open in place' },
+      {
+        test: 'tests/e2e/command-insert.mjs',
+        kind: 'e2e',
+        step: 'with nothing typed, the project’s components lead Insert, and the rest open in place'
+      },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'Enter inserts the highlighted one where it said' },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'a component edited everywhere cannot be inserted into itself' },
       { test: 'tests/unit/command-inserts.test.ts', kind: 'unit' }
@@ -1359,25 +2199,70 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Put a new element exactly where I want it: beside the selection, or dragged into place',
     start: 'Blank site with two sections, a card selected in a grid, Insert showing',
     routes: ['panel:Insert › tile', 'canvas:drag Insert tile'],
-    outcome: 'The tile names the grid before the click and the new card lands beside the selected one; a dragged tile shows a line and label before release, and each drop is one change with one Undo; a gap an Order style keeps it out of is refused with the reason; Escape cancels',
+    outcome:
+      'The tile names the grid before the click and the new card lands beside the selected one; a dragged tile shows a line and label before release, and each drop is one change with one Undo; a gap an Order style keeps it out of is refused with the reason; Escape cancels',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/insert-destination.mjs', kind: 'e2e', step: 'with the card selected, its tile names the grid before the click, and inserts a second card there' },
-      { test: 'tests/e2e/insert-destination.mjs', kind: 'e2e', step: 'a component made from a whole section still goes after the section holding the selection' },
+      {
+        test: 'tests/e2e/insert-destination.mjs',
+        kind: 'e2e',
+        step: 'with the card selected, its tile names the grid before the click, and inserts a second card there'
+      },
+      {
+        test: 'tests/e2e/insert-destination.mjs',
+        kind: 'e2e',
+        step: 'a component made from a whole section still goes after the section holding the selection'
+      },
       { test: 'tests/unit/insert-at.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/insert-destination.mjs', kind: 'e2e', step: 'Gallery drags before, between and after the two sections, each in one change' },
+      {
+        test: 'tests/e2e/insert-destination.mjs',
+        kind: 'e2e',
+        step: 'Gallery drags before, between and after the two sections, each in one change'
+      },
       { test: 'tests/e2e/insert-destination.mjs', kind: 'e2e', step: 'a gap an Order style keeps it out of is refused, and says why' },
-      { test: 'tests/e2e/insert-destination.mjs', kind: 'e2e', step: 'Escape cancels a drag; a tile still inserts from the keyboard afterwards' },
-      { test: 'tests/e2e/blocks.mjs', kind: 'e2e', step: 'with Column 1 selected, the Feature card’s tile names the column, and its click puts the card there in one change' },
+      {
+        test: 'tests/e2e/insert-destination.mjs',
+        kind: 'e2e',
+        step: 'Escape cancels a drag; a tile still inserts from the keyboard afterwards'
+      },
+      {
+        test: 'tests/e2e/blocks.mjs',
+        kind: 'e2e',
+        step: 'with Column 1 selected, the Feature card’s tile names the column, and its click puts the card there in one change'
+      },
       { test: 'tests/e2e/blocks.mjs', kind: 'e2e', step: 'the Stat card’s tile drags into Column 2, in one change' },
       { test: 'tests/e2e/blocks.mjs', kind: 'e2e', step: 'the Testimonial card’s tile drags into the Proof section’s slot, in one change' },
-      { test: 'tests/e2e/blocks.mjs', kind: 'e2e', step: 'the full slot takes no second block: a click on its tile with the slot’s card selected says so, and adds nothing' },
-      { test: 'tests/e2e/slot-targets.mjs', kind: 'e2e', step: 'a Paragraph dragged from Insert draws a surface for each empty slot, at least 72px tall, and drops into Main' },
-      { test: 'tests/e2e/slot-targets.mjs', kind: 'e2e', step: 'with Sidebar’s column collapsed to no height, a drop below where the column shows still goes into Sidebar' },
-      { test: 'tests/e2e/slot-targets.mjs', kind: 'e2e', step: 'an Image dragged over Sidebar, which takes only text, says so on Sidebar; Escape leaves everything as it was' },
-      { test: 'tests/e2e/slot-targets.mjs', kind: 'e2e', step: 'Preview shows no slot placeholder, and no slot address, anywhere on the page' },
+      {
+        test: 'tests/e2e/blocks.mjs',
+        kind: 'e2e',
+        step: 'the full slot takes no second block: a click on its tile with the slot’s card selected says so, and adds nothing'
+      },
+      {
+        test: 'tests/e2e/slot-targets.mjs',
+        kind: 'e2e',
+        step: 'a Paragraph dragged from Insert draws a surface for each empty slot, at least 72px tall, and drops into Main'
+      },
+      {
+        test: 'tests/e2e/slot-targets.mjs',
+        kind: 'e2e',
+        step: 'with Sidebar’s column collapsed to no height, a drop below where the column shows still goes into Sidebar'
+      },
+      {
+        test: 'tests/e2e/slot-targets.mjs',
+        kind: 'e2e',
+        step: 'an Image dragged over Sidebar, which takes only text, says so on Sidebar; Escape leaves everything as it was'
+      },
+      {
+        test: 'tests/e2e/slot-targets.mjs',
+        kind: 'e2e',
+        step: 'Preview shows no slot placeholder, and no slot address, anywhere on the page'
+      },
       { test: 'tests/e2e/split-layout.mjs', kind: 'e2e', step: 'both slots show an empty drop target on the canvas, side by side' },
-      { test: 'tests/e2e/split-layout.mjs', kind: 'e2e', step: 'a Paragraph dragged from Insert drops into Secondary, which stays on the right while Primary is empty' },
+      {
+        test: 'tests/e2e/split-layout.mjs',
+        kind: 'e2e',
+        step: 'a Paragraph dragged from Insert drops into Secondary, which stays on the right while Primary is empty'
+      },
       { test: 'tests/unit/split-layout.test.ts', kind: 'unit' },
       { test: 'tests/unit/insert-drop.test.ts', kind: 'unit' }
     ]
@@ -1388,10 +2273,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Add something right where I am on the page',
     start: 'Blank site Home with two sections, the first holding a Row',
     routes: ['canvas:+ below a section', 'canvas:+ inside a Row'],
-    outcome: 'The + below the first section adds a Gallery between the first two sections; the + inside a selected Row adds a Button in it, found from the keyboard; each is one change; Escape and a press outside put the list away; Preview shows no + buttons',
+    outcome:
+      'The + below the first section adds a Gallery between the first two sections; the + inside a selected Row adds a Button in it, found from the keyboard; each is one change; Escape and a press outside put the list away; Preview shows no + buttons',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/canvas-insert.mjs', kind: 'e2e', step: 'Gallery chosen from search lands between Home’s first two sections, in one change' },
+      {
+        test: 'tests/e2e/canvas-insert.mjs',
+        kind: 'e2e',
+        step: 'Gallery chosen from search lands between Home’s first two sections, in one change'
+      },
       { test: 'tests/e2e/canvas-insert.mjs', kind: 'e2e', step: 'a selected Row shows a + inside it' },
       { test: 'tests/e2e/canvas-insert.mjs', kind: 'e2e', step: 'Preview shows no Add buttons' },
       { test: 'tests/e2e/blocks.mjs', kind: 'e2e', step: 'the + inside an empty column offers every block, in its own group' },
@@ -1405,10 +2295,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Begin filling an empty page',
     start: 'A Blank site’s empty Home',
     routes: ['canvas:Add a section', 'canvas:Write with AI', 'canvas:Paste'],
-    outcome: 'The canvas says how to begin between the shared header and footer, in the editor only; Add a section opens Insert with its search focused and the first section takes the note’s place; Paste is offered where the first section would go',
+    outcome:
+      'The canvas says how to begin between the shared header and footer, in the editor only; Add a section opens Insert with its search focused and the first section takes the note’s place; Paste is offered where the first section would go',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'Add a section opens Insert, and the first section placed takes the note’s place' },
+      {
+        test: 'tests/e2e/starter-content.mjs',
+        kind: 'e2e',
+        step: 'Add a section opens Insert, and the first section placed takes the note’s place'
+      },
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'Preview shows the page as visitors get it, without the note' },
       { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'an empty page offers Paste where its first section would go' }
     ]
@@ -1418,16 +2313,35 @@ export const INTERACTIONS: Interaction[] = [
     area: 'insert',
     intent: 'Lay content out in columns or an empty grid, and fill it',
     start: 'Blank site, Insert showing',
-    routes: ['panel:Insert › 2 columns', 'panel:Insert › 3 columns', 'inspector:Column layout', 'panel:Insert › Grid', 'canvas:click an empty column'],
-    outcome: 'One click adds a Grid of empty framed columns as one change with the first selected, and Insert fills the selected column; the frames show only while editing and never reach the project’s files; columns stack on phones; a Section placement arranges its own columns from the Inspector',
+    routes: [
+      'panel:Insert › 2 columns',
+      'panel:Insert › 3 columns',
+      'inspector:Column layout',
+      'panel:Insert › Grid',
+      'canvas:click an empty column'
+    ],
+    outcome:
+      'One click adds a Grid of empty framed columns as one change with the first selected, and Insert fills the selected column; the frames show only while editing and never reach the project’s files; columns stack on phones; a Section placement arranges its own columns from the Inspector',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/columns.mjs', kind: 'e2e', step: '2 columns: one change adds a Grid with two empty, framed columns side by side, the first selected to fill' },
+      {
+        test: 'tests/e2e/columns.mjs',
+        kind: 'e2e',
+        step: '2 columns: one change adds a Grid with two empty, framed columns side by side, the first selected to fill'
+      },
       { test: 'tests/e2e/columns.mjs', kind: 'e2e', step: 'a Section placement arranges its columns from the Inspector, without Parts' },
       { test: 'tests/unit/insert-grid-css.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/empty-layout.mjs', kind: 'e2e', step: 'insert a Grid from the Insert panel: it goes into a new Section and shows as a framed, three-column box' },
+      {
+        test: 'tests/e2e/empty-layout.mjs',
+        kind: 'e2e',
+        step: 'insert a Grid from the Insert panel: it goes into a new Section and shows as a framed, three-column box'
+      },
       { test: 'tests/e2e/empty-layout.mjs', kind: 'e2e', step: 'the project’s own files and a source export hold none of it' },
-      { test: 'tests/e2e/empty-layout.mjs', kind: 'e2e', step: 'with the Grid clicked, a Paragraph inserted from the panel lands inside it' },
+      {
+        test: 'tests/e2e/empty-layout.mjs',
+        kind: 'e2e',
+        step: 'with the Grid clicked, a Paragraph inserted from the panel lands inside it'
+      },
       { test: 'tests/unit/empty-layout.test.ts', kind: 'unit' }
     ]
   },
@@ -1436,14 +2350,27 @@ export const INTERACTIONS: Interaction[] = [
     area: 'insert',
     intent: 'Add a carousel, tabs or a pricing switch that work for visitors',
     start: 'Business site Home, Insert showing',
-    routes: ['panel:Insert › Media › Carousel', 'panel:Insert › Content › Tabbed showcase', 'panel:Insert › Conversion › Pricing with billing switch'],
-    outcome: 'In the exported site at desktop and phone width the slides and tabs work by pointer, keyboard and touch, honour reduced motion, print as a stack and stay reachable without JavaScript',
+    routes: [
+      'panel:Insert › Media › Carousel',
+      'panel:Insert › Content › Tabbed showcase',
+      'panel:Insert › Conversion › Pricing with billing switch'
+    ],
+    outcome:
+      'In the exported site at desktop and phone width the slides and tabs work by pointer, keyboard and touch, honour reduced motion, print as a stack and stay reachable without JavaScript',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/carousel.mjs', kind: 'e2e', step: 'Insert > Media offers the Carousel, and it is placed on Home' },
       { test: 'tests/e2e/carousel.mjs', kind: 'e2e', step: 'without JavaScript every slide shows, wrapped into rows' },
-      { test: 'tests/e2e/showcase-pricing.mjs', kind: 'e2e', step: 'Insert offers the Tabbed showcase under Content and Pricing with billing switch under Conversion' },
-      { test: 'tests/e2e/showcase-pricing.mjs', kind: 'e2e', step: 'without JavaScript every tab’s panel shows under its label, and both periods’ prices, with no tab row or switch' },
+      {
+        test: 'tests/e2e/showcase-pricing.mjs',
+        kind: 'e2e',
+        step: 'Insert offers the Tabbed showcase under Content and Pricing with billing switch under Conversion'
+      },
+      {
+        test: 'tests/e2e/showcase-pricing.mjs',
+        kind: 'e2e',
+        step: 'without JavaScript every tab’s panel shows under its label, and both periods’ prices, with no tab row or switch'
+      },
       { test: 'tests/unit/carousel.test.ts', kind: 'unit' },
       { test: 'tests/unit/foundation-interactive.test.ts', kind: 'unit' }
     ]
@@ -1454,12 +2381,28 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Make a reusable component, blank or from a section on the page',
     start: 'Blank site, a section or heading selected in Layers',
-    routes: ['item:Layers:Create component…', 'item:context-menu:Create component…', 'item:Inspector:Create component…', 'command:newcomponent', 'panel:Insert › Create component', 'item:Insert:Create component'],
-    outcome: 'A blank component is made without Developer mode and opens its design, one Undo taking it back; a Section holding content becomes a component from its Layers row and a copy shows that content',
+    routes: [
+      'item:Layers:Create component…',
+      'item:context-menu:Create component…',
+      'item:Inspector:Create component…',
+      'command:newcomponent',
+      'panel:Insert › Create component',
+      'item:Insert:Create component'
+    ],
+    outcome:
+      'A blank component is made without Developer mode and opens its design, one Undo taking it back; a Section holding content becomes a component from its Layers row and a copy shows that content',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'Create component starts a blank one without Developer mode, opens its design, and one Undo takes it back (#172)' },
-      { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'a Section holding content becomes a component from its Layers row, and a copy shows that content (#173)' },
+      {
+        test: 'tests/e2e/component-library.mjs',
+        kind: 'e2e',
+        step: 'Create component starts a blank one without Developer mode, opens its design, and one Undo takes it back (#172)'
+      },
+      {
+        test: 'tests/e2e/component-library.mjs',
+        kind: 'e2e',
+        step: 'a Section holding content becomes a component from its Layers row, and a copy shows that content (#173)'
+      },
       { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'a single heading becomes a component from its Layers row' },
       { test: 'tests/unit/create-component.test.ts', kind: 'unit' },
       { test: 'tests/unit/new-component.test.ts', kind: 'unit' }
@@ -1486,13 +2429,18 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Work on a component on its own, with sample content and variants',
     start: 'Blank site with a project component no page places',
     routes: ['item:Insert:Open in Component Studio', 'command:studio:*', 'inspector:Done editing'],
-    outcome: 'The component opens alone in the isolated preview; variant options, sample content and width change only the preview; a click picks its own part, styled there with Undo and Redo; its placement role is chosen in one undoable step; Done goes back to the page',
+    outcome:
+      'The component opens alone in the isolated preview; variant options, sample content and width change only the preview; a click picks its own part, styled there with Undo and Redo; its placement role is chosen in one undoable step; Done goes back to the page',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/component-studio.mjs', kind: 'e2e', step: 'it opens in Component Studio from Insert' },
       { test: 'tests/e2e/component-studio.mjs', kind: 'e2e', step: 'variant options and sample content change only the preview' },
       { test: 'tests/e2e/component-studio.mjs', kind: 'e2e', step: 'the Command menu opens it again' },
-      { test: 'tests/e2e/component-studio.mjs', kind: 'e2e', step: 'its placement role is chosen in Component Studio, in one undoable step (#661)' },
+      {
+        test: 'tests/e2e/component-studio.mjs',
+        kind: 'e2e',
+        step: 'its placement role is chosen in Component Studio, in one undoable step (#661)'
+      },
       { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'an unplaced component is shown on its own, at any width (#347)' },
       { test: 'tests/unit/component-studio.test.ts', kind: 'unit' },
       { test: 'tests/unit/studio-samples.test.ts', kind: 'unit' }
@@ -1503,14 +2451,34 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'See where my components are used, rename them, and delete the unused ones',
     start: 'Blank site with project components, Insert › Your components',
-    routes: ['item:Insert:Rename', 'item:Insert:* · *', 'item:Insert:Delete component', 'item:Insert:Delete component…', 'panel:Insert › Your components', 'item:Insert:<data>'],
-    outcome: 'Each tile says how often it is used and shows a thumbnail redrawn when its style or the brand changes; its menu lists and shows each placement; deleting a used one reviews where it is used instead; an unused one is deleted and Undo brings it back',
+    routes: [
+      'item:Insert:Rename',
+      'item:Insert:* · *',
+      'item:Insert:Delete component',
+      'item:Insert:Delete component…',
+      'panel:Insert › Your components',
+      'item:Insert:<data>'
+    ],
+    outcome:
+      'Each tile says how often it is used and shows a thumbnail redrawn when its style or the brand changes; its menu lists and shows each placement; deleting a used one reviews where it is used instead; an unused one is deleted and Undo brings it back',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'usage locations show where a component is placed, and deleting a used one reviews where instead' },
+      {
+        test: 'tests/e2e/component-library.mjs',
+        kind: 'e2e',
+        step: 'usage locations show where a component is placed, and deleting a used one reviews where instead'
+      },
       { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'Rename gives a variant a descriptive name and a description' },
-      { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'deleting an unused variant keeps the others, and Undo brings it back' },
-      { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'each component in Your components shows a thumbnail, drawn again when its style changes (#370)' },
+      {
+        test: 'tests/e2e/component-library.mjs',
+        kind: 'e2e',
+        step: 'deleting an unused variant keeps the others, and Undo brings it back'
+      },
+      {
+        test: 'tests/e2e/component-library.mjs',
+        kind: 'e2e',
+        step: 'each component in Your components shows a thumbnail, drawn again when its style changes (#370)'
+      },
       { test: 'tests/e2e/thumbs-brand.mjs', kind: 'e2e', step: 'a brand colour change draws again only the card that shows it' },
       { test: 'tests/unit/component-library.test.ts', kind: 'unit' },
       { test: 'tests/unit/component-thumbs.test.ts', kind: 'unit' },
@@ -1523,15 +2491,32 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'See every component my site has or can use in one place, and find one',
     start: 'Business site Home, the Components tab showing',
     routes: ['tab:components'],
-    outcome: 'Your components (copies nested under their originals), the header and footer, the theme’s whole catalogue and the personal library, each card with its picture, one badge at most and its reach; search and the filters narrow them; opening a card (#3470) opens one of the author’s own in Component Studio with the list beside it and Done back on its card, selects the header or footer where a page shows it, and shows a theme component on its own over the canvas, read-only and live, with its variants, where it is used, Insert here and Make an editable copy, let go of as another card opens, the tab closes or the project changes; a saved card is only chosen; with none of its own the site is offered New component and Ask the AI',
+    outcome:
+      'Your components (copies nested under their originals), the header and footer, the theme’s whole catalogue and the personal library, each card with its picture, one badge at most and its reach; search and the filters narrow them; opening a card (#3470) opens one of the author’s own in Component Studio with the list beside it and Done back on its card, selects the header or footer where a page shows it, and shows a theme component on its own over the canvas, read-only and live, with its variants, where it is used, Insert here and Make an editable copy, let go of as another card opens, the tab closes or the project changes; a saved card is only chosen; with none of its own the site is offered New component and Ask the AI',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'the Components tab sits beside Insert and Assets, and lists the theme’s components the site uses' },
-      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'a component of the author’s own is listed under Your components, and opens in Component Studio beside the list' },
-      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'a theme component the site hasn’t placed opens on its own, read-only, and Insert here puts it on the page' },
+      {
+        test: 'tests/e2e/components-view.mjs',
+        kind: 'e2e',
+        step: 'the Components tab sits beside Insert and Assets, and lists the theme’s components the site uses'
+      },
+      {
+        test: 'tests/e2e/components-view.mjs',
+        kind: 'e2e',
+        step: 'a component of the author’s own is listed under Your components, and opens in Component Studio beside the list'
+      },
+      {
+        test: 'tests/e2e/components-view.mjs',
+        kind: 'e2e',
+        step: 'a theme component the site hasn’t placed opens on its own, read-only, and Insert here puts it on the page'
+      },
       { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'opening another card lets the preview go, and so does closing the tab' },
       { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'the command menu shows the Components panel' },
-      { test: 'tests/e2e/components-view.mjs', kind: 'e2e', step: 'locking the design with Components open goes back to Pages, and the rail leaves Components out' },
+      {
+        test: 'tests/e2e/components-view.mjs',
+        kind: 'e2e',
+        step: 'locking the design with Components open goes back to Pages, and the rail leaves Components out'
+      },
       { test: 'tests/unit/components-view.test.ts', kind: 'unit' },
       { test: 'tests/unit/components-panel-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/component-open.test.ts', kind: 'unit' },
@@ -1544,10 +2529,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Copy a component under a new name to make a variant, without moving any placement onto the copy',
     start: 'Blank site with a project component, Insert › Your components or the Inspector of a placed one',
     routes: ['item:Insert:Duplicate…', 'item:Inspector:Duplicate component…'],
-    outcome: 'The copy takes the chosen name (or the next free "copy" name), every placement stays on the original, the announcement opens the copy in Component Studio, and one Undo takes the copy back',
+    outcome:
+      'The copy takes the chosen name (or the next free "copy" name), every placement stays on the original, the announcement opens the copy in Component Studio, and one Undo takes the copy back',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'Duplicate copies a component under a new name, leaves every placement on it, and one Undo takes it back (#746)' },
+      {
+        test: 'tests/e2e/component-library.mjs',
+        kind: 'e2e',
+        step: 'Duplicate copies a component under a new name, leaves every placement on it, and one Undo takes it back (#746)'
+      },
       { test: 'tests/unit/duplicate-component.test.ts', kind: 'unit' }
     ]
   },
@@ -1557,11 +2547,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Copy a component itself and paste a fresh placement of it on another page',
     start: 'Business site with a project component, Insert › Your components or the Inspector of a placed one',
     routes: ['item:Insert:Copy component', 'inspector:Component › Copy component', 'key:v', 'item:CopyPaste:<data>'],
-    outcome: 'Paste adds one placement of the same definition where Insert would put it, the menus name it ("Paste Services grid"), the definition count stays the same, a theme component pastes as the installed original, and one Undo takes it back',
+    outcome:
+      'Paste adds one placement of the same definition where Insert would put it, the menus name it ("Paste Services grid"), the definition count stays the same, a theme component pastes as the installed original, and one Undo takes it back',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'Copy component in Insert’s Manage menu, then ⌘V on another page' },
-      { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'Copy component in the Inspector pastes a theme component as the installed original' },
+      {
+        test: 'tests/e2e/copy-paste.mjs',
+        kind: 'e2e',
+        step: 'Copy component in the Inspector pastes a theme component as the installed original'
+      },
       { test: 'tests/unit/component-clipboard.test.ts', kind: 'unit' },
       { test: 'tests/unit/app-clipboard.test.ts', kind: 'unit' }
     ]
@@ -1570,14 +2565,28 @@ export const INTERACTIONS: Interaction[] = [
     id: 'components.copy-paste-across',
     area: 'components',
     intent: 'Paste a component copied in one project into another project',
-    start: 'Blank project with a project component that places another, copied from Insert › Your components, then closed for a second project',
+    start:
+      'Blank project with a project component that places another, copied from Insert › Your components, then closed for a second project',
     routes: ['item:Insert:Copy component', 'key:v', 'item:CopyPaste:<data>'],
-    outcome: 'Paste lands the component with what it places, its styles and pictures, as one change the Inspector calls imported; an identical one already there is placed again, a changed one is kept beside it as "Pricing card 2", and one Undo takes each back',
+    outcome:
+      'Paste lands the component with what it places, its styles and pictures, as one change the Inspector calls imported; an identical one already there is placed again, a changed one is kept beside it as "Pricing card 2", and one Undo takes each back',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Absent: Paste lands Pricing card with its Plan title, placed, as one change the Inspector calls imported' },
-      { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Identical: ⌘V places the Pricing card B has now, and nothing else lands' },
-      { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Changed in B: ⌘V keeps the copy beside it as Pricing card 2, and leaves B’s own as it is' },
+      {
+        test: 'tests/e2e/component-copy-paste.mjs',
+        kind: 'e2e',
+        step: 'Absent: Paste lands Pricing card with its Plan title, placed, as one change the Inspector calls imported'
+      },
+      {
+        test: 'tests/e2e/component-copy-paste.mjs',
+        kind: 'e2e',
+        step: 'Identical: ⌘V places the Pricing card B has now, and nothing else lands'
+      },
+      {
+        test: 'tests/e2e/component-copy-paste.mjs',
+        kind: 'e2e',
+        step: 'Changed in B: ⌘V keeps the copy beside it as Pricing card 2, and leaves B’s own as it is'
+      },
       { test: 'tests/unit/component-cross-paste.test.ts', kind: 'unit' },
       { test: 'tests/unit/component-clipboard.test.ts', kind: 'unit' }
     ]
@@ -1587,12 +2596,28 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Copy a component from its card in the Components tab, open it, or edit one of the author’s own with AI from its menu (#3473)',
     start: 'A project with a component of its own, and a theme component the author has a version of, in the Components tab',
-    routes: ['item:Components:Copy', 'item:Components:Copy original', 'item:Components:Copy your version', 'item:Components:Copy your version: *', 'item:Components:<data>', 'item:Components:Edit with AI'],
-    outcome: 'The arrow keys choose a card and Enter or a click opens it (#3470); Copy on the card, its menu, ⌘C and the studio band copy its component and the tab’s foot says “Copied …” and how to paste it; a theme component with the author’s version offers Copy original or Copy your version, and the original pastes beside that version as the theme’s own, never another copy; the header and footer refuse with why; one Undo takes a paste back. The card’s menu names what opening does (Open in Component Studio, Preview, Show on the page) and offers Edit with AI where the card does',
+    routes: [
+      'item:Components:Copy',
+      'item:Components:Copy original',
+      'item:Components:Copy your version',
+      'item:Components:Copy your version: *',
+      'item:Components:<data>',
+      'item:Components:Edit with AI'
+    ],
+    outcome:
+      'The arrow keys choose a card and Enter or a click opens it (#3470); Copy on the card, its menu, ⌘C and the studio band copy its component and the tab’s foot says “Copied …” and how to paste it; a theme component with the author’s version offers Copy original or Copy your version, and the original pastes beside that version as the theme’s own, never another copy; the header and footer refuse with why; one Undo takes a paste back. The card’s menu names what opening does (Open in Component Studio, Preview, Show on the page) and offers Edit with AI where the card does',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
-      { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Components tab: Pricing card is copied from its card and pasted on another page, and one Undo takes it back' },
-      { test: 'tests/e2e/component-copy-paste.mjs', kind: 'e2e', step: 'Components tab: the theme’s original of a component with an editable copy is pasted beside that copy, never as another copy' },
+      {
+        test: 'tests/e2e/component-copy-paste.mjs',
+        kind: 'e2e',
+        step: 'Components tab: Pricing card is copied from its card and pasted on another page, and one Undo takes it back'
+      },
+      {
+        test: 'tests/e2e/component-copy-paste.mjs',
+        kind: 'e2e',
+        step: 'Components tab: the theme’s original of a component with an editable copy is pasted beside that copy, never as another copy'
+      },
       { test: 'tests/unit/components-panel-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/component-clipboard.test.ts', kind: 'unit' },
       { test: 'tests/unit/components-view.test.ts', kind: 'unit' }
@@ -1601,8 +2626,10 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'components.manage-from-tab',
     area: 'components',
-    intent: 'Manage a component from its card’s menu in the Components tab: rename, duplicate, save, delete, make an editable copy, review theme updates, or find and manage a personal library one',
-    start: 'A project with a component of its own, the theme’s components with an update available, and a personal library component, in the Components tab',
+    intent:
+      'Manage a component from its card’s menu in the Components tab: rename, duplicate, save, delete, make an editable copy, review theme updates, or find and manage a personal library one',
+    start:
+      'A project with a component of its own, the theme’s components with an update available, and a personal library component, in the Components tab',
     routes: [
       'item:Components:Rename…',
       'item:Components:Duplicate…',
@@ -1629,7 +2656,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Make an editable copy of a theme code component, from the library, one placement or every placement (#3463)',
     start: 'Business site, Insert › a theme section, or the Inspector of a placed theme code component',
     routes: ['item:Insert:Make an editable copy…', 'item:Inspector:Switch all * to a copy…'],
-    outcome: 'A project code component that records where it came from opens in the code workspace; from Insert no placement moves and an unplaced section is installed with it in one undo step, from a placement that one switches, and Switch all names how many switch; without Developer mode each says it needs it and offers Settings',
+    outcome:
+      'A project code component that records where it came from opens in the code workspace; from Insert no placement moves and an unplaced section is installed with it in one undo step, from a placement that one switches, and Switch all names how many switch; without Developer mode each says it needs it and offers Settings',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/theme-code-copy.test.ts', kind: 'unit' },
@@ -1640,7 +2668,8 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'components.make-it-my-own',
     area: 'components',
-    intent: 'Make a theme section my own: the AI rebuilds it as a design I can edit without Developer mode, with the change I ask for (#3478)',
+    intent:
+      'Make a theme section my own: the AI rebuilds it as a design I can edit without Developer mode, with the change I ask for (#3478)',
     start: 'Business site, Components › a theme section’s preview, or the Inspector of a placed theme section',
     routes: ['item:Inspector:Make it my own…'],
     outcome:
@@ -1658,7 +2687,8 @@ export const INTERACTIONS: Interaction[] = [
     id: 'components.switch-to-your-version',
     area: 'components',
     intent: 'Switch placements of a theme section to the design of my own made from it, here or everywhere (#3479)',
-    start: 'Business site with a design rebuilt from a theme section: its request’s card, the original’s preview in Components, or the Inspector of a placed theme section',
+    start:
+      'Business site with a design rebuilt from a theme section: its request’s card, the original’s preview in Components, or the Inspector of a placed theme section',
     routes: ['item:Inspector:Switch to your version…'],
     outcome:
       'Every placement of the original is listed with what its content keeps and what it can’t, or why it can’t switch; the placement Make it my own was asked from is chosen, and Switch everywhere chooses every one and says how many placements on how many pages; what can’t carry over is listed before the switch; the chosen placements switch in one change checked against the revision shown, so one Undo switches them all back, and the original stays installed; the original’s card still offers Copy your version',
@@ -1677,10 +2707,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Make one placement its own component, or swap it for another design',
     start: 'A placement of a shared component selected',
     routes: ['item:Inspector:Make unique…', 'item:Inspector:Change section design…', 'item:Inspector:Change design…'],
-    outcome: 'Make unique asks for a name, Cancel changes nothing and suggestions never stack “(unique)”; Change design swaps the placement’s design and keeps the content the two share',
+    outcome:
+      'Make unique asks for a name, Cancel changes nothing and suggestions never stack “(unique)”; Change design swaps the placement’s design and keeps the content the two share',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
-      { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'Make unique asks for a name: Cancel changes nothing, a chosen name is kept' },
+      {
+        test: 'tests/e2e/component-library.mjs',
+        kind: 'e2e',
+        step: 'Make unique asks for a name: Cancel changes nothing, a chosen name is kept'
+      },
       { test: 'tests/unit/component-reusability.test.ts', kind: 'unit' },
       { test: 'tests/unit/swap-component.test.ts', kind: 'unit' }
     ],
@@ -1692,10 +2727,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Turn a placed component into plain elements I can change freely',
     start: 'Blank site with Pricing and a dark call to action placed in a section',
     routes: ['item:Inspector:Detach component', 'item:context-menu:Detach component', 'item:Layers:Detach component'],
-    outcome: 'The elements that replace each placement look the same at phone, tablet and desktop widths, including its tone, repeated cards, button colours and slot content; the library gains nothing; one Undo brings the placement back',
+    outcome:
+      'The elements that replace each placement look the same at phone, tablet and desktop widths, including its tone, repeated cards, button colours and slot content; the library gains nothing; one Undo brings the placement back',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/detach.mjs', kind: 'e2e', step: 'Detach component is offered in the Inspector, Canvas and Layers menus for the placement' },
+      {
+        test: 'tests/e2e/detach.mjs',
+        kind: 'e2e',
+        step: 'Detach component is offered in the Inspector, Canvas and Layers menus for the placement'
+      },
       { test: 'tests/e2e/detach.mjs', kind: 'e2e', step: 'the detached elements look the same at every width' },
       { test: 'tests/e2e/detach.mjs', kind: 'e2e', step: 'Undo brings back each placement as it was' },
       { test: 'tests/unit/detach-instance.test.ts', kind: 'unit' }
@@ -1707,10 +2747,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Turn a static card into a list of cards',
     start: 'Blank site, a component’s grid holding one static card, edited everywhere',
     routes: ['item:Inspector:Repeat as list…', 'item:context-menu:Repeat as list…', 'item:Layers:Repeat as list…'],
-    outcome: 'Cancel changes nothing; from Layers the card becomes a list of three in every placement as one change that one Undo takes back and Redo makes again; one placement then edits its second card alone',
+    outcome:
+      'Cancel changes nothing; from Layers the card becomes a list of three in every placement as one change that one Undo takes back and Redo makes again; one placement then edits its second card alone',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/repeat-as-list.mjs', kind: 'e2e', step: 'the inspector’s menu offers Repeat as list…, and Cancel changes nothing' },
+      {
+        test: 'tests/e2e/repeat-as-list.mjs',
+        kind: 'e2e',
+        step: 'the inspector’s menu offers Repeat as list…, and Cancel changes nothing'
+      },
       { test: 'tests/e2e/repeat-as-list.mjs', kind: 'e2e', step: 'the canvas offers it too, from the card’s chip' },
       { test: 'tests/e2e/repeat-as-list.mjs', kind: 'e2e', step: 'Layers repeats the card as a list, as one change' },
       { test: 'tests/unit/repeat-as-list.test.ts', kind: 'unit' }
@@ -1721,18 +2766,50 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Use a component I made in another project, or send it as a file',
     start: 'Project A with a component, then project B',
-    routes: ['item:Insert:Save to personal library', 'item:Inspector:Save to personal library', 'item:context-menu:Save to personal library', 'item:Layers:Save to personal library', 'panel:Insert › Saved across projects', 'item:Insert:Insert here', 'item:Insert:Remove from library', 'item:Insert:Update in library', 'item:Insert:Export component…', 'item:Inspector:Export component…', 'item:context-menu:Export component…', 'item:Layers:Export component…', 'panel:Insert › Import component…', 'item:Insert:Import component…'],
-    outcome: 'Saved from project A, it shows under Saved across projects in B, where one click imports and places it as one change; saved code shows only in Developer mode and asks first; each saved row shows the picture taken when it was saved, can be renamed, exported as a file, or updated from the project it came from without inserting it; Remove from library leaves the copies; Export component… writes a file through the save chooser and Import component… brings one in without placing it',
+    routes: [
+      'item:Insert:Save to personal library',
+      'item:Inspector:Save to personal library',
+      'item:context-menu:Save to personal library',
+      'item:Layers:Save to personal library',
+      'panel:Insert › Saved across projects',
+      'item:Insert:Insert here',
+      'item:Insert:Remove from library',
+      'item:Insert:Update in library',
+      'item:Insert:Export component…',
+      'item:Inspector:Export component…',
+      'item:context-menu:Export component…',
+      'item:Layers:Export component…',
+      'panel:Insert › Import component…',
+      'item:Insert:Import component…'
+    ],
+    outcome:
+      'Saved from project A, it shows under Saved across projects in B, where one click imports and places it as one change; saved code shows only in Developer mode and asks first; each saved row shows the picture taken when it was saved, can be renamed, exported as a file, or updated from the project it came from without inserting it; Remove from library leaves the copies; Export component… writes a file through the save chooser and Import component… brings one in without placing it',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'Project A: a component saved to the personal library from Your components' },
-      { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'The placement’s menus in the Inspector, on the canvas and in Layers offer it too' },
+      {
+        test: 'tests/e2e/saved-components.mjs',
+        kind: 'e2e',
+        step: 'Project A: a component saved to the personal library from Your components'
+      },
+      {
+        test: 'tests/e2e/saved-components.mjs',
+        kind: 'e2e',
+        step: 'The placement’s menus in the Inspector, on the canvas and in Layers offer it too'
+      },
       { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'One click imports and places it' },
-      { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'Remove from library takes it out of every project’s Insert, leaving the copies' },
+      {
+        test: 'tests/e2e/saved-components.mjs',
+        kind: 'e2e',
+        step: 'Remove from library takes it out of every project’s Insert, leaving the copies'
+      },
       { test: 'tests/unit/saved-components.test.ts', kind: 'unit' },
       { test: 'tests/unit/component-thumb-browser.test.ts', kind: 'unit' },
       { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'Export component… writes a file through the native save chooser' },
-      { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'Import component… brings a file in through the native open chooser, without placing it' },
+      {
+        test: 'tests/e2e/saved-components.mjs',
+        kind: 'e2e',
+        step: 'Import component… brings a file in through the native open chooser, without placing it'
+      },
       { test: 'tests/unit/component-package.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'Insert here in a saved component’s own menu is never chosen by a test', owner: 'components' }]
@@ -1743,14 +2820,31 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Give a component a slot that takes only some content',
     start: 'Blank site, a project component with an empty Body in Component Studio',
     routes: ['inspector:Add slot', 'inspector:Slot › Takes'],
-    outcome: 'Add slot declares it and places it in one Undo; its name and what it takes save together; on a page it takes only what it allows; a tighter contract is refused with the engine’s reason; removing it while content is there reviews where, with a way to each placement, or takes the slot and its content in one change',
+    outcome:
+      'Add slot declares it and places it in one Undo; its name and what it takes save together; on a page it takes only what it allows; a tighter contract is refused with the engine’s reason; removing it while content is there reviews where, with a way to each placement, or takes the slot and its content in one change',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/slot-authoring.mjs', kind: 'e2e', step: 'Add slot declares Buttons and places it inside the selected Body, in one Undo' },
+      {
+        test: 'tests/e2e/slot-authoring.mjs',
+        kind: 'e2e',
+        step: 'Add slot declares Buttons and places it inside the selected Body, in one Undo'
+      },
       { test: 'tests/e2e/slot-authoring.mjs', kind: 'e2e', step: 'placed on a page, the slot takes one paragraph and nothing else' },
-      { test: 'tests/e2e/slot-authoring.mjs', kind: 'e2e', step: 'a tighter contract is refused with the engine’s reason, and the content stays' },
-      { test: 'tests/e2e/slot-authoring.mjs', kind: 'e2e', step: 'removing the slot while Home fills it reviews where, and Go to placement leaves the studio with the card selected' },
-      { test: 'tests/e2e/slot-authoring.mjs', kind: 'e2e', step: 'Remove slot and its content takes both in one change, and its Undo puts both back' },
+      {
+        test: 'tests/e2e/slot-authoring.mjs',
+        kind: 'e2e',
+        step: 'a tighter contract is refused with the engine’s reason, and the content stays'
+      },
+      {
+        test: 'tests/e2e/slot-authoring.mjs',
+        kind: 'e2e',
+        step: 'removing the slot while Home fills it reviews where, and Go to placement leaves the studio with the card selected'
+      },
+      {
+        test: 'tests/e2e/slot-authoring.mjs',
+        kind: 'e2e',
+        step: 'Remove slot and its content takes both in one change, and its Undo puts both back'
+      },
       { test: 'tests/unit/removal-review.test.ts', kind: 'unit' },
       { test: 'tests/unit/slot-authoring.test.ts', kind: 'unit' },
       { test: 'tests/unit/slot-contracts.test.ts', kind: 'unit' }
@@ -1761,14 +2855,36 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Turn a container in my component into a slot, keeping what each placement shows',
     start: 'Blank site, a Split component placed twice with different content in its Side column, open in Component Studio',
-    routes: ['item:turn-into-slot:<data>', 'inspector:More actions › Turn into slot…', 'panel:Layers › Turn into slot…', 'dialog:Turn into slot'],
-    outcome: 'The dialog names the slot after the container; moving the content leaves each placement its own in one change, or the slot is left empty; one Undo puts the design and the pages back; a container that holds a slot, or can’t safely hold one, is offered unavailable with the reason; on the page each placement shows the empty slot and takes a drop',
+    routes: [
+      'item:turn-into-slot:<data>',
+      'inspector:More actions › Turn into slot…',
+      'panel:Layers › Turn into slot…',
+      'dialog:Turn into slot'
+    ],
+    outcome:
+      'The dialog names the slot after the container; moving the content leaves each placement its own in one change, or the slot is left empty; one Undo puts the design and the pages back; a container that holds a slot, or can’t safely hold one, is offered unavailable with the reason; on the page each placement shows the empty slot and takes a drop',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/turn-into-slot.mjs', kind: 'e2e', step: 'the Inspector turns the Side column into a slot, each placement keeping its own hours, in one change' },
-      { test: 'tests/e2e/turn-into-slot.mjs', kind: 'e2e', step: 'one Undo puts the column’s content back in the design, and takes it off the page' },
-      { test: 'tests/e2e/turn-into-slot.mjs', kind: 'e2e', step: 'Layers turns it into an empty slot instead, and then offers it no more, saying why' },
-      { test: 'tests/e2e/turn-into-slot.mjs', kind: 'e2e', step: 'on the page, both Splits show the empty slot at once, and a Paragraph dragged onto one lands in it alone' },
+      {
+        test: 'tests/e2e/turn-into-slot.mjs',
+        kind: 'e2e',
+        step: 'the Inspector turns the Side column into a slot, each placement keeping its own hours, in one change'
+      },
+      {
+        test: 'tests/e2e/turn-into-slot.mjs',
+        kind: 'e2e',
+        step: 'one Undo puts the column’s content back in the design, and takes it off the page'
+      },
+      {
+        test: 'tests/e2e/turn-into-slot.mjs',
+        kind: 'e2e',
+        step: 'Layers turns it into an empty slot instead, and then offers it no more, saying why'
+      },
+      {
+        test: 'tests/e2e/turn-into-slot.mjs',
+        kind: 'e2e',
+        step: 'on the page, both Splits show the empty slot at once, and a Paragraph dragged onto one lands in it alone'
+      },
       { test: 'tests/unit/turn-into-slot.test.ts', kind: 'unit' }
     ]
   },
@@ -1777,12 +2893,27 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'See and fill the slots of a component I placed, from the Inspector',
     start: 'Blank site, a card with Media, Actions, Body and Quiet slots placed in a Section, and a component with none',
-    routes: ['inspector:Slots', 'inspector:Slots › Add', 'inspector:Slots › content', 'inspector:Slots › Move out', 'inspector:Slots › Clear'],
-    outcome: 'The Inspector lists a placement’s slots in the order it declares them, with what each takes and holds; Add offers only what the slot takes and inserts into it alone, and is off with the reason at its limit; what a slot holds is a click away; Move out and Clear are one Undo each; a component with no slots shows no section',
+    routes: [
+      'inspector:Slots',
+      'inspector:Slots › Add',
+      'inspector:Slots › content',
+      'inspector:Slots › Move out',
+      'inspector:Slots › Clear'
+    ],
+    outcome:
+      'The Inspector lists a placement’s slots in the order it declares them, with what each takes and holds; Add offers only what the slot takes and inserts into it alone, and is off with the reason at its limit; what a slot holds is a click away; Move out and Clear are one Undo each; a component with no slots shows no section',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/placed-slots.mjs', kind: 'e2e', step: 'the card lists its slots in the order it declares them, with what each takes and holds' },
-      { test: 'tests/e2e/placed-slots.mjs', kind: 'e2e', step: 'Add on Actions offers only what Actions takes, and inserts into it alone, in one change' },
+      {
+        test: 'tests/e2e/placed-slots.mjs',
+        kind: 'e2e',
+        step: 'the card lists its slots in the order it declares them, with what each takes and holds'
+      },
+      {
+        test: 'tests/e2e/placed-slots.mjs',
+        kind: 'e2e',
+        step: 'Add on Actions offers only what Actions takes, and inserts into it alone, in one change'
+      },
       { test: 'tests/e2e/placed-slots.mjs', kind: 'e2e', step: 'at its limit, Add is off and says why' },
       { test: 'tests/e2e/placed-slots.mjs', kind: 'e2e', step: 'what a slot holds is a click away, each named as Layers names it' },
       { test: 'tests/e2e/placed-slots.mjs', kind: 'e2e', step: 'Move out puts what Actions holds just after the card, in one Undo' },
@@ -1797,7 +2928,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Show or hide part of a component depending on its content',
     start: 'Business site, the Services grid edited everywhere',
     routes: ['inspector:Show when', 'inspector:Hide when', 'inspector:Hide when empty'],
-    outcome: 'Rules set in the Inspector are marked in Layers, followed by the preview as values change, and undone and redone; a layer the preview shows nowhere stays selectable',
+    outcome:
+      'Rules set in the Inspector are marked in Layers, followed by the preview as values change, and undone and redone; a layer the preview shows nowhere stays selectable',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/conditions.mjs', kind: 'e2e', step: 'show the icon only on one card' },
@@ -1812,12 +2944,17 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Require a value on every placement of a component, and fill in what one is missing',
     start: 'Blank site, a project component placed twice, one placement’s label cleared, edited everywhere',
     routes: ['inspector:Properties › Required', 'inspector:Content', 'dialog:Project health › Go to field'],
-    outcome: 'The switch makes the property required in one Undo and says how many placements are missing it, never refusing them; a field the component requires says so, and clearing a filled one is refused at the field with the engine’s message, keeping its value and showing no toast; Project health goes to the field of a placement still missing it',
+    outcome:
+      'The switch makes the property required in one Undo and says how many placements are missing it, never refusing them; a field the component requires says so, and clearing a filled one is refused at the field with the engine’s message, keeping its value and showing no toast; Project health goes to the field of a placement still missing it',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/required-properties.mjs', kind: 'e2e', step: 'Edit everywhere: turn Required on for Monthly label' },
       { test: 'tests/e2e/required-properties.mjs', kind: 'e2e', step: 'clearing a filled label is refused at the field, which keeps it' },
-      { test: 'tests/e2e/required-properties.mjs', kind: 'e2e', step: 'Project health lists the placement missing it and goes to its field' },
+      {
+        test: 'tests/e2e/required-properties.mjs',
+        kind: 'e2e',
+        step: 'Project health lists the placement missing it and goes to its field'
+      },
       { test: 'tests/e2e/required-properties.mjs', kind: 'e2e', step: 'one Undo takes the rule and the finding away' },
       { test: 'tests/unit/required-fields.test.ts', kind: 'unit' },
       { test: 'tests/unit/required-props.test.ts', kind: 'unit' },
@@ -1830,8 +2967,14 @@ export const INTERACTIONS: Interaction[] = [
     area: 'code',
     intent: 'Write a component in code',
     start: 'Blank site, Developer mode on, Insert showing',
-    routes: ['panel:Insert › New code component', 'item:Insert:New code component', 'dialog:Code component › Properties', 'dialog:Code component › Save'],
-    outcome: 'The properties tab edits the schema before creating; saved, the component is inserted and rendered; a keyboard author keeps the undo history; Undo removes the placement, then the component and its file',
+    routes: [
+      'panel:Insert › New code component',
+      'item:Insert:New code component',
+      'dialog:Code component › Properties',
+      'dialog:Code component › Save'
+    ],
+    outcome:
+      'The properties tab edits the schema before creating; saved, the component is inserted and rendered; a keyboard author keeps the undo history; Undo removes the placement, then the component and its file',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'the properties tab edits the schema before creating' },
@@ -1846,14 +2989,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'See what is wrong with my code and fix it',
     start: 'A code component with a syntax error being written',
     routes: ['dialog:Code component › Diagnostics'],
-    outcome: 'The syntax error shows as a diagnostic before saving; the code checks reject unknown packages, raw HTML and eval, and a fixed component is accepted only when it passes them',
+    outcome:
+      'The syntax error shows as a diagnostic before saving; the code checks reject unknown packages, raw HTML and eval, and a fixed component is accepted only when it passes them',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'a syntax error shows a diagnostic' },
       { test: 'tests/unit/code.test.ts', kind: 'unit', step: 'returns a fixed component only when it passes the checks' },
       { test: 'tests/unit/build-diagnostics.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The code-fixing agent runs only with LIVE_FIX=1 and a real key (code.mjs), so no routine run proves the AI fix', owner: 'code', issue: 130 }]
+    gaps: [
+      {
+        missing: 'The code-fixing agent runs only with LIVE_FIX=1 and a real key (code.mjs), so no routine run proves the AI fix',
+        owner: 'code',
+        issue: 130
+      }
+    ]
   },
   {
     id: 'code.edit',
@@ -1861,7 +3011,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Change the source of a code component, or turn a visual one into code',
     start: 'Blank site with a placed code component, Developer mode on',
     routes: ['item:Inspector:Edit code', 'item:Insert:Edit code', 'inspector:Component › Edit code', 'item:Inspector:Convert to code'],
-    outcome: 'The source editor saves an edited schema; a schema changed under unsaved rows is not overwritten; a rename is saved only onto the project it was made against; Convert to code makes a code component whose properties stay editable',
+    outcome:
+      'The source editor saves an edited schema; a schema changed under unsaved rows is not overwritten; a rename is saved only onto the project it was made against; Convert to code makes a code component whose properties stay editable',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'the source editor saves an edited schema' },
@@ -1870,7 +3021,11 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/engine.test.ts', kind: 'unit' }
     ],
     gaps: [
-      { missing: 'code.mjs opens the source from the component section’s Edit code button; Edit code in the Inspector’s actions menu and in Insert’s tile menu is never chosen', owner: 'code' },
+      {
+        missing:
+          'code.mjs opens the source from the component section’s Edit code button; Edit code in the Inspector’s actions menu and in Insert’s tile menu is never chosen',
+        owner: 'code'
+      },
       { missing: 'No e2e script chooses Convert to code', owner: 'code' }
     ]
   },
@@ -1880,7 +3035,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Edit the project’s own code beside a preview, run its checks and tests, and open it in a code editor',
     start: 'Blank site with a code component and hand-written files under src/, Developer mode on',
     routes: ['command:code-workspace'],
-    outcome: 'The workspace lists the code components and the project’s own files, saves a file only over what was read, previews a page or a component in a frame that never speaks for the canvas, runs the Svelte check and the declared npm test, and hands a file or the project to the chosen code editor',
+    outcome:
+      'The workspace lists the code components and the project’s own files, saves a file only over what was read, previews a page or a component in a frame that never speaks for the canvas, runs the Svelte check and the declared npm test, and hands a file or the project to the chosen code editor',
     scenario: 'Blank starter · unit fixtures',
     proof: [
       { test: 'tests/unit/code-workspace-browser.test.ts', kind: 'unit' },
@@ -1889,7 +3045,9 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/project-tests.test.ts', kind: 'unit' },
       { test: 'tests/unit/external-editor.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'No e2e script opens the code workspace from the command menu or runs a project’s tests in the built app', owner: 'code' }]
+    gaps: [
+      { missing: 'No e2e script opens the code workspace from the command menu or runs a project’s tests in the built app', owner: 'code' }
+    ]
   },
   {
     id: 'code.source',
@@ -1911,10 +3069,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Let a code component take content and expose parts to style',
     start: 'Blank site, a code component that marks a part and shows a slot',
     routes: ['canvas:click the marked part', 'canvas:+ inside the slot'],
-    outcome: 'Both are declared when it is created; content inserted on the canvas goes into the slot; a background set in the Inspector reaches the marked element; neither the website’s build nor the source export carries a marker while the editable project keeps them',
+    outcome:
+      'Both are declared when it is created; content inserted on the canvas goes into the slot; a background set in the Inspector reaches the marked element; neither the website’s build nor the source export carries a marker while the editable project keeps them',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/code-slots.mjs', kind: 'e2e', step: 'a Stack and a Button inserted on the canvas go into the code component’s slot' },
+      {
+        test: 'tests/e2e/code-slots.mjs',
+        kind: 'e2e',
+        step: 'a Stack and a Button inserted on the canvas go into the code component’s slot'
+      },
       { test: 'tests/e2e/code-slots.mjs', kind: 'e2e', step: 'a background set in the Inspector reaches the marked element' },
       { test: 'tests/e2e/code-slots.mjs', kind: 'e2e', step: 'neither export carries a marker; the editable project keeps them' },
       { test: 'tests/unit/code-parts.test.ts', kind: 'unit' }
@@ -1927,7 +3090,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Add my photos to the library, straight off my phone too',
     start: 'A project open, Assets showing',
     routes: ['tab:assets', 'panel:Assets › Add images', 'dialog:Import review', 'inspector:Image › Choose image › Import'],
-    outcome: 'The images are in the library and the media folder, and the window keeps answering while many large photos import; Add images offers HEIC and the review says what each file becomes; each becomes a web-sized copy, placed at once from the image picker, and ships the right way up',
+    outcome:
+      'The images are in the library and the media folder, and the window keeps answering while many large photos import; Add images offers HEIC and the review says what each file becomes; each becomes a web-sized copy, placed at once from the image picker, and ships the right way up',
     scenario: 'welcome · none; Blank starter · none',
     proof: [
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'an image staged in the session’s imports folder is added through Assets' },
@@ -1935,9 +3099,21 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/import.mjs', kind: 'e2e', step: 'import them while the window keeps asking the main process for something' },
       { test: 'tests/unit/photo-import.test.ts', kind: 'unit' },
       { test: 'tests/unit/media.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/import.mjs', kind: 'e2e', step: 'phone photos: Add images offers HEIC, and the review says what each file of a mixed batch becomes' },
-      { test: 'tests/e2e/import.mjs', kind: 'e2e', step: 'Assets: a large library image gets a web-sized copy without leaving the builder' },
-      { test: 'tests/e2e/import.mjs', kind: 'e2e', step: 'the static export ships the placed photo the right way up, with its responsive copies' },
+      {
+        test: 'tests/e2e/import.mjs',
+        kind: 'e2e',
+        step: 'phone photos: Add images offers HEIC, and the review says what each file of a mixed batch becomes'
+      },
+      {
+        test: 'tests/e2e/import.mjs',
+        kind: 'e2e',
+        step: 'Assets: a large library image gets a web-sized copy without leaving the builder'
+      },
+      {
+        test: 'tests/e2e/import.mjs',
+        kind: 'e2e',
+        step: 'the static export ships the placed photo the right way up, with its responsive copies'
+      },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'a rotated, geotagged phone photo placed on Home' },
       { test: 'tests/unit/photo-metadata.test.ts', kind: 'unit' }
     ]
@@ -1948,12 +3124,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Have my photos served at the right size on each screen',
     start: 'A project with imported or starter photos',
     routes: ['panel:Assets › Add images'],
-    outcome: 'Each picture has its responsive copies, made in the media worker (in the packaged app too) and served by the preview; the Assets grid and the image picker load the small copies',
+    outcome:
+      'Each picture has its responsive copies, made in the media worker (in the packaged app too) and served by the preview; the Assets grid and the image picker load the small copies',
     scenario: 'Blank and Business starters · none',
     builds: ['dev', 'packaged'],
     proof: [
-      { test: 'tests/e2e/import.mjs', kind: 'e2e', step: 'each picture has its responsive copies, served by the preview under the development frame policy' },
-      { test: 'tests/e2e/import.mjs', kind: 'e2e', step: '#223: the Assets grid and the image picker load the small copies, not the originals' },
+      {
+        test: 'tests/e2e/import.mjs',
+        kind: 'e2e',
+        step: 'each picture has its responsive copies, served by the preview under the development frame policy'
+      },
+      {
+        test: 'tests/e2e/import.mjs',
+        kind: 'e2e',
+        step: '#223: the Assets grid and the image picker load the small copies, not the originals'
+      },
       { test: 'tests/e2e/packaged.mjs', kind: 'packaged' },
       { test: 'tests/unit/image-variants.test.ts', kind: 'unit' }
     ]
@@ -1964,11 +3149,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Put a library image on the page',
     start: 'Business site, an image element selected',
     routes: ['inspector:Image › Choose image', 'panel:Assets › image › Use'],
-    outcome: 'A library image already used in the Gallery is placed again from Assets; the picker’s Import reviews a new photo and places it at once',
+    outcome:
+      'A library image already used in the Gallery is placed again from Assets; the picker’s Import reviews a new photo and places it at once',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'place a library image already used in the Gallery from Assets (#13)' },
-      { test: 'tests/e2e/import.mjs', kind: 'e2e', step: 'the inspector image picker: Choose image → Import reviews the photo and places it at once' },
+      {
+        test: 'tests/e2e/import.mjs',
+        kind: 'e2e',
+        step: 'the inspector image picker: Choose image → Import reviews the photo and places it at once'
+      },
       { test: 'tests/unit/image-placement.test.ts', kind: 'unit' }
     ]
   },
@@ -1978,12 +3168,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Drag an image from Assets onto the page',
     start: 'Business site Home with the Split hero’s image emptied',
     routes: ['canvas:drag Assets tile'],
-    outcome: 'Held over the hero, the empty image is outlined and the strip says what a drop does; released, it takes the picture with its suggested alt text as one change that one Undo empties; between sections a new Image goes in a Section of its own; Escape cancels',
+    outcome:
+      'Held over the hero, the empty image is outlined and the strip says what a drop does; released, it takes the picture with its suggested alt text as one change that one Undo empties; between sections a new Image goes in a Section of its own; Escape cancels',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/asset-drag.mjs', kind: 'e2e', step: 'held over the placeholder, the placeholder is outlined; released, it takes the picture as one change' },
+      {
+        test: 'tests/e2e/asset-drag.mjs',
+        kind: 'e2e',
+        step: 'held over the placeholder, the placeholder is outlined; released, it takes the picture as one change'
+      },
       { test: 'tests/e2e/asset-drag.mjs', kind: 'e2e', step: 'Escape cancels' },
-      { test: 'tests/e2e/asset-drag.mjs', kind: 'e2e', step: 'between two sections with no empty image, a line shows where a new Image goes' },
+      {
+        test: 'tests/e2e/asset-drag.mjs',
+        kind: 'e2e',
+        step: 'between two sections with no empty image, a line shows where a new Image goes'
+      },
       { test: 'tests/unit/image-drop.test.ts', kind: 'unit' }
     ]
   },
@@ -1993,10 +3192,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'See where an image is used, and remove the ones I no longer use',
     start: 'A site with images placed in a post and others no page uses',
     routes: ['panel:Assets › Remove', 'panel:Assets › Free up space', 'panel:Assets › image › Uses'],
-    outcome: 'Assets lists a post as a use of its picture and opens the post at it; removing unused images keeps the files for Undo and says so; Free up space shows what it deletes and which undo steps go, then frees it; a deleted image is never exported',
+    outcome:
+      'Assets lists a post as a use of its picture and opens the post at it; removing unused images keeps the files for Undo and says so; Free up space shows what it deletes and which undo steps go, then frees it; a deleted image is never exported',
     scenario: 'Blank and Business starters · none',
     proof: [
-      { test: 'tests/e2e/import.mjs', kind: 'e2e', step: 'remove every unused image: the files stay, and the Assets panel says they are kept for Undo' },
+      {
+        test: 'tests/e2e/import.mjs',
+        kind: 'e2e',
+        step: 'remove every unused image: the files stay, and the Assets panel says they are kept for Undo'
+      },
       { test: 'tests/e2e/import.mjs', kind: 'e2e', step: 'Free up space shows what it deletes and which steps go, then frees it' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'an image that was imported and then deleted' },
       { test: 'tests/unit/asset-cleanup.test.ts', kind: 'unit' },
@@ -2011,12 +3215,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Import my own font files, and remove one safely',
     start: 'Blank site, Assets showing',
     routes: ['panel:Assets › Add fonts', 'panel:Assets › font › Remove'],
-    outcome: 'Each file says its style, weight and alphabet and shows itself in its own face; removing a file the site uses says what changes first and does what the author chose; Undo brings it back; Chromium paints the imported files',
+    outcome:
+      'Each file says its style, weight and alphabet and shows itself in its own face; removing a file the site uses says what changes first and does what the author chose; Undo brings it back; Chromium paints the imported files',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/fonts.mjs', kind: 'e2e', step: 'import Latin upright and italic Lora' },
-      { test: 'tests/e2e/fonts.mjs', kind: 'e2e', step: 'Assets lists each family once, says where it is used, and names each file by style, alphabet and weights in its own face' },
-      { test: 'tests/e2e/fonts.mjs', kind: 'e2e', step: 'removing the upright body file says body text would turn italic, and Cancel keeps it' },
+      {
+        test: 'tests/e2e/fonts.mjs',
+        kind: 'e2e',
+        step: 'Assets lists each family once, says where it is used, and names each file by style, alphabet and weights in its own face'
+      },
+      {
+        test: 'tests/e2e/fonts.mjs',
+        kind: 'e2e',
+        step: 'removing the upright body file says body text would turn italic, and Cancel keeps it'
+      },
       { test: 'tests/unit/fonts.test.ts', kind: 'unit' }
     ]
   },
@@ -2027,14 +3240,25 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Replace an email address or phone number everywhere on the site',
     start: 'Business site with the starter’s sample contact details',
     routes: ['key:f', 'command:find', 'command:find:all', 'dialog:Find and replace › Replace'],
-    outcome: 'Every place the email appears is changed at once, and the number both as written and as dialled; the exported Contact page sends enquiries to the new details',
+    outcome:
+      'Every place the email appears is changed at once, and the number both as written and as dialled; the exported Contact page sends enquiries to the new details',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'Replace everywhere changes the email in all five places, and the number as written and as dialled' },
+      {
+        test: 'tests/e2e/starter-content.mjs',
+        kind: 'e2e',
+        step: 'Replace everywhere changes the email in all five places, and the number as written and as dialled'
+      },
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'the exported Contact page sends enquiries to the new details' },
       { test: 'tests/unit/find-content.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Find and replace is reached only from the Export dialog’s sample review; no e2e opens it with Shift+Cmd/Ctrl+F or from the command menu', owner: 'find' }]
+    gaps: [
+      {
+        missing:
+          'Find and replace is reached only from the Export dialog’s sample review; no e2e opens it with Shift+Cmd/Ctrl+F or from the command menu',
+        owner: 'find'
+      }
+    ]
   },
   {
     id: 'find.entries',
@@ -2042,12 +3266,25 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Rename a term across the pages and the collection entries’ titles and excerpts',
     start: 'Site with a blog and a collection synced from an external source',
     routes: ['key:f', 'command:find', 'dialog:Find and replace › Replace'],
-    outcome: 'Local entries’ titles and excerpts change with the pages in one step that undoes as one; a synced collection’s matches are listed as read-only and left as they are',
+    outcome:
+      'Local entries’ titles and excerpts change with the pages in one step that undoes as one; a synced collection’s matches are listed as read-only and left as they are',
     scenario: 'unit fixtures · none',
     proof: [
-      { test: 'tests/unit/find-content.test.ts', kind: 'unit', step: 'replaces in pages and entries in one batch, with one edit per entry, and finds none left' },
-      { test: 'tests/unit/find-content.test.ts', kind: 'unit', step: 'lists a synced collection’s entries as read-only results, and never changes them' },
-      { test: 'tests/unit/find-content.test.ts', kind: 'unit', step: 'changes a page and several entries in one step that undoes and redoes as one' }
+      {
+        test: 'tests/unit/find-content.test.ts',
+        kind: 'unit',
+        step: 'replaces in pages and entries in one batch, with one edit per entry, and finds none left'
+      },
+      {
+        test: 'tests/unit/find-content.test.ts',
+        kind: 'unit',
+        step: 'lists a synced collection’s entries as read-only results, and never changes them'
+      },
+      {
+        test: 'tests/unit/find-content.test.ts',
+        kind: 'unit',
+        step: 'changes a page and several entries in one step that undoes and redoes as one'
+      }
     ],
     gaps: [{ missing: 'No e2e script replaces in an entry from the dialog or opens an entry match in the writer', owner: 'find' }]
   },
@@ -2059,8 +3296,16 @@ export const INTERACTIONS: Interaction[] = [
     routes: ['key:k', 'command:find:*', 'command:sec:*:*', 'command:sec:more'],
     outcome: 'The command menu lists the sections already placed and the words and links that match, each with where it is',
     scenario: 'unit fixtures · none',
-    proof: [{ test: 'tests/unit/find-content.test.ts', kind: 'unit', step: 'lists the sections already placed, so a search reaches the existing one' }],
-    gaps: [{ missing: 'No e2e script chooses an On the site result, a word match or Show more sections in the command menu', owner: 'find' }]
+    proof: [
+      {
+        test: 'tests/unit/find-content.test.ts',
+        kind: 'unit',
+        step: 'lists the sections already placed, so a search reaches the existing one'
+      }
+    ],
+    gaps: [
+      { missing: 'No e2e script chooses an On the site result, a word match or Show more sections in the command menu', owner: 'find' }
+    ]
   },
   {
     id: 'find.site-search',
@@ -2068,11 +3313,20 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Give visitors a search box for the site',
     start: 'Business site with a nested page holding Site search',
     routes: ['panel:Insert › Site search'],
-    outcome: 'The exported proof searches its pages from a nested address and goes to the one found; a renamed page is found at its new address and a removed or hidden one is not',
+    outcome:
+      'The exported proof searches its pages from a nested address and goes to the one found; a renamed page is found at its new address and a removed or hidden one is not',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#246: the first proof searches its pages from a nested address and goes to the one found' },
-      { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#246: the second proof finds the renamed page at its new address, and neither the removed nor the hidden one' },
+      {
+        test: 'tests/e2e/export.mjs',
+        kind: 'e2e',
+        step: '#246: the first proof searches its pages from a nested address and goes to the one found'
+      },
+      {
+        test: 'tests/e2e/export.mjs',
+        kind: 'e2e',
+        step: '#246: the second proof finds the renamed page at its new address, and neither the removed nor the hidden one'
+      },
       { test: 'tests/unit/site-search.test.ts', kind: 'unit' },
       { test: 'tests/unit/site-search-visitor.test.ts', kind: 'unit' }
     ]
@@ -2084,7 +3338,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Undo the last change, and redo it',
     start: 'Business site after an edit',
     routes: ['key:z', 'key:y', 'menu:Edit > Undo', 'menu:Edit > Redo', 'command:undo', 'command:redo', 'toolbar:Undo', 'toolbar:Redo'],
-    outcome: 'Layers, the canvas and an Inspector select undo the project one step at a time from the keyboard and from Edit › Undo; the Edit menu carries the standard keys (Ctrl+Y for Redo on Windows)',
+    outcome:
+      'Layers, the canvas and an Inspector select undo the project one step at a time from the keyboard and from Edit › Undo; the Edit menu carries the standard keys (Ctrl+Y for Redo on Windows)',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/undo.mjs', kind: 'e2e', step: 'the Edit menu keeps Undo and Redo with the standard keys' },
@@ -2102,7 +3357,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Undo my typing in a field without undoing the site',
     start: 'Business site with a Contact form, typing in a field',
     routes: ['key:z', 'menu:Edit > Undo'],
-    outcome: 'A visitor’s field in Preview, a form field on the canvas, inline copy being edited, an Inspector field and a dialog’s text field keep their own text history and never move the project',
+    outcome:
+      'A visitor’s field in Preview, a form field on the canvas, inline copy being edited, an Inspector field and a dialog’s text field keep their own text history and never move the project',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/undo.mjs', kind: 'e2e', step: 'Undo in Preview never reaches the project, whatever on the page has focus' },
@@ -2117,11 +3373,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Go back several changes at once',
     start: 'Business site after edits made with the editor’s own controls',
     routes: ['command:history', 'item:Toolbar:Version history…'],
-    outcome: 'History lists each change by what it did, to which element, on which page; the keyboard moves between changes without changing anything, Enter steps back several in one change, a click redoes several, and what was undone can be redone until a new change',
+    outcome:
+      'History lists each change by what it did, to which element, on which page; the keyboard moves between changes without changing anything, Enter steps back several in one change, a click redoes several, and what was undone can be redone until a new change',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/history-steps.mjs', kind: 'e2e', step: 'History opens from the keyboard where History stands now' },
-      { test: 'tests/e2e/history-steps.mjs', kind: 'e2e', step: 'the keyboard moves between changes without changing anything, and Enter steps back several' },
+      {
+        test: 'tests/e2e/history-steps.mjs',
+        kind: 'e2e',
+        step: 'the keyboard moves between changes without changing anything, and Enter steps back several'
+      },
       { test: 'tests/e2e/history-steps.mjs', kind: 'e2e', step: 'a click redoes several forward in one step' },
       { test: 'tests/e2e/list-history.mjs', kind: 'e2e', step: 'the entries are told apart' },
       { test: 'tests/unit/history-steps.test.ts', kind: 'unit' },
@@ -2135,7 +3396,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Save a named version of the site and go back to it',
     start: 'Business site open',
     routes: ['item:Toolbar:Save version…', 'command:save-version', 'dialog:History › Versions'],
-    outcome: 'A named version is saved; restoring shows what it would change, keeps the replaced work as a version of its own, and the notification’s Undo takes the restore back; the list survives a reopen; a version is deleted only after confirming',
+    outcome:
+      'A named version is saved; restoring shows what it would change, keeps the replaced work as a version of its own, and the notification’s Undo takes the restore back; the list survives a reopen; a version is deleted only after confirming',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/versions.mjs', kind: 'e2e', step: 'save a version from the project menu' },
@@ -2153,7 +3415,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Look at a project another app is editing, or one from a newer Builder, without changing it',
     start: 'A Business project locked by another app, or saved by a newer version',
     routes: ['welcome:Open project', 'status:Read-only › Unlock'],
-    outcome: 'The locked project previews from a private copy that follows what the other app writes; exports and Duplicate are refused; closing or quitting removes the copy and leaves the folder byte-identical; a newer project shows no preview; Unlock is the only path that changes the folder',
+    outcome:
+      'The locked project previews from a private copy that follows what the other app writes; exports and Duplicate are refused; closing or quitting removes the copy and leaves the folder byte-identical; a newer project shows no preview; Unlock is the only path that changes the folder',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/read-only.mjs', kind: 'e2e', step: 'a project another app is editing renders from a private copy' },
@@ -2170,17 +3433,35 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Keep my work when a project file is changed outside Builder',
     start: 'A project open while another tool edits its documents',
     routes: ['status:File conflict notice'],
-    outcome: 'A newer on-disk edit is never overwritten and is reported as a conflict; an externally edited generated file is kept; a design’s own file edited outside the app converts into a code component only with Developer mode and code that passes the checks, keeping the edited file under Saved copies; the toolbar fits the conflict notice at the minimum window size',
+    outcome:
+      'A newer on-disk edit is never overwritten and is reported as a conflict; an externally edited generated file is kept; a design’s own file edited outside the app converts into a code component only with Developer mode and code that passes the checks, keeping the edited file under Saved copies; the toolbar fits the conflict notice at the minimum window size',
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/session.test.ts', kind: 'unit', step: 'refuses to overwrite a newer on-disk edit' },
       { test: 'tests/unit/session-recovery.test.ts', kind: 'unit', step: 'canonical conflicts (spec 18.5)' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the same with a file conflict notice, the widest save state' },
-      { test: 'tests/e2e/convert-edited.mjs', kind: 'e2e', step: 'only the design file’s row offers the conversion, and without Developer mode it says why' },
-      { test: 'tests/e2e/convert-edited.mjs', kind: 'e2e', step: 'with Developer mode on, an edited file that fails the code checks is refused on its row, and nothing changes' },
-      { test: 'tests/e2e/convert-edited.mjs', kind: 'e2e', step: 'put right, it converts: the row goes, the preview shows the edited hero, and the edited file is under Saved copies' }
+      {
+        test: 'tests/e2e/convert-edited.mjs',
+        kind: 'e2e',
+        step: 'only the design file’s row offers the conversion, and without Developer mode it says why'
+      },
+      {
+        test: 'tests/e2e/convert-edited.mjs',
+        kind: 'e2e',
+        step: 'with Developer mode on, an edited file that fails the code checks is refused on its row, and nothing changes'
+      },
+      {
+        test: 'tests/e2e/convert-edited.mjs',
+        kind: 'e2e',
+        step: 'put right, it converts: the row goes, the preview shows the edited hero, and the edited file is under Saved copies'
+      }
     ],
-    gaps: [{ missing: 'No e2e script edits a document outside the app while it is open and resolves the conflict the editor reports', owner: 'history' }]
+    gaps: [
+      {
+        missing: 'No e2e script edits a document outside the app while it is open and resolves the conflict the editor reports',
+        owner: 'history'
+      }
+    ]
   },
   // ---- preview ----
   {
@@ -2189,7 +3470,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'See the page as visitors will',
     start: 'Business site Home in Edit',
     routes: ['toolbar:Preview', 'command:preview', 'preview:Back to editing'],
-    outcome: 'Preview shows the page with no editor frames, placeholders or Add buttons; the snapshot tells visitor mode apart from a preview still loading; back in Edit the last selection is selected again',
+    outcome:
+      'Preview shows the page with no editor frames, placeholders or Add buttons; the snapshot tells visitor mode apart from a preview still loading; back in Edit the last selection is selected again',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/resume-place.mjs', kind: 'e2e', step: 'Preview and Edit from the toolbar do the same' },
@@ -2208,14 +3490,29 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Check the page at phone and tablet widths',
     start: 'Business site Home',
     routes: ['toolbar:Phone', 'toolbar:Width', 'canvas:frame edge', 'command:desktop', 'command:tablet', 'command:phone'],
-    outcome: 'The frame takes the chosen width from the toolbar, the command menu, a dragged edge or arrow keys, remembers it, and keeps the selected section in view; none of it changes the project',
+    outcome:
+      'The frame takes the chosen width from the toolbar, the command menu, a dragged edge or arrow keys, remembers it, and keeps the selected section in view; none of it changes the project',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' },
-      { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'the preview frame resized by dragging its edge, without touching the project' },
-      { test: 'tests/e2e/keep-selection.mjs', kind: 'e2e', step: 'switching to Phone keeps Gallery in view, and so does switching back to Desktop' }
+      {
+        test: 'tests/e2e/actions.mjs',
+        kind: 'driver',
+        step: 'the preview frame resized by dragging its edge, without touching the project'
+      },
+      {
+        test: 'tests/e2e/keep-selection.mjs',
+        kind: 'e2e',
+        step: 'switching to Phone keeps Gallery in view, and so does switching back to Desktop'
+      }
     ],
-    gaps: [{ missing: 'Preview at desktop width and Preview at phone width from the command menu are never chosen (layout.mjs chooses the tablet one)', owner: 'preview' }]
+    gaps: [
+      {
+        missing:
+          'Preview at desktop width and Preview at phone width from the command menu are never chosen (layout.mjs chooses the tablet one)',
+        owner: 'preview'
+      }
+    ]
   },
   {
     id: 'preview.zoom',
@@ -2223,10 +3520,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Zoom the canvas in or out',
     start: 'Business site open',
     routes: ['toolbar:Zoom', 'item:Toolbar:Fit to window', 'item:Toolbar:*%'],
-    outcome: 'The zoom menu offers Fit to window and fixed levels with the current one checked; a level draws the preview at that scale and is remembered; in a zoomed-in interface Zoom moves into a labelled More menu',
+    outcome:
+      'The zoom menu offers Fit to window and fixed levels with the current one checked; a level draws the preview at that scale and is remembered; in a zoomed-in interface Zoom moves into a labelled More menu',
     scenario: 'Blank and Business starters · none',
     proof: [
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu' },
+      {
+        test: 'tests/e2e/layout.mjs',
+        kind: 'e2e',
+        step: 'a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu'
+      },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' }
     ]
   },
@@ -2236,11 +3538,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'See the site as a visitor who asks for reduced motion sees it',
     start: 'Business site with a code component that checks the reduced-motion preference in its CSS and script',
     routes: ['toolbar:Zoom', 'item:Toolbar:Reduced motion'],
-    outcome: 'Off, the canvas follows this computer’s setting; Reduced motion turns the page’s media query and its matchMedia listener to reduce at once while the editor keeps this computer’s setting; a preview loaded afresh reads reduce from its first script; off again, the page goes back; nothing is saved, so the project opened again starts off',
+    outcome:
+      'Off, the canvas follows this computer’s setting; Reduced motion turns the page’s media query and its matchMedia listener to reduce at once while the editor keeps this computer’s setting; a preview loaded afresh reads reduce from its first script; off again, the page goes back; nothing is saved, so the project opened again starts off',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'off, the canvas follows this computer’s setting' },
-      { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'Reduced motion turns the page’s media query and its matchMedia listener to reduce at once, and only the page' },
+      {
+        test: 'tests/e2e/reduced-motion.mjs',
+        kind: 'e2e',
+        step: 'Reduced motion turns the page’s media query and its matchMedia listener to reduce at once, and only the page'
+      },
       { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'a preview loaded afresh reads reduce from its first script' },
       { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'off again, the page goes back to this computer’s setting' },
       { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'never saved: the project opened again starts off' },
@@ -2253,7 +3560,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Click through the site as a visitor, and back',
     start: 'Business site in Preview, starting on Home',
     routes: ['preview:link', 'preview:Back', 'preview:Forward', 'preview:Address'],
-    outcome: 'The pill shows the address with its #fragment; Back and Forward step through the visits, a section jump included, and bring each page back where the visitor left it; a new link after Back drops Forward; the browser’s Back key never touches the project’s Undo',
+    outcome:
+      'The pill shows the address with its #fragment; Back and Forward step through the visits, a section jump included, and bring each page back where the visitor left it; a new link after Back drops Forward; the browser’s Back key never touches the project’s Undo',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/preview-history.mjs', kind: 'e2e', step: 'Back to About, where the visitor left it, and Forward again' },
@@ -2270,11 +3578,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Come back to where I was editing',
     start: 'Business site Home, the last call to action selected',
     routes: ['preview:Back to editing', 'panel:Pages › page row', 'welcome:Recent projects › card'],
-    outcome: 'Back from Preview, the call to action is selected again and the page stays where the visitor scrolled it; returning to Home from the page list, and reopening the project, select it again and bring it into view; a visitor’s jump or link leaves nothing selected; none of it is a change to the site',
+    outcome:
+      'Back from Preview, the call to action is selected again and the page stays where the visitor scrolled it; returning to Home from the page list, and reopening the project, select it again and bring it into view; a visitor’s jump or link leaves nothing selected; none of it is a change to the site',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/resume-place.mjs', kind: 'e2e', step: 'Preview, scroll as a visitor, Back to editing' },
-      { test: 'tests/e2e/resume-place.mjs', kind: 'e2e', step: 'returning to Home from the page list selects the call to action again, in view' },
+      {
+        test: 'tests/e2e/resume-place.mjs',
+        kind: 'e2e',
+        step: 'returning to Home from the page list selects the call to action again, in view'
+      },
       { test: 'tests/e2e/resume-place.mjs', kind: 'e2e', step: 'reopening the project opens Home at the call to action, in view' },
       { test: 'tests/unit/workspace-state.test.ts', kind: 'unit' }
     ],
@@ -2286,7 +3599,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'See my change in the canvas straight away, the same as the published site',
     start: 'Business site Home, a server-rendered and hydrated page',
     routes: ['inspector:Content › field', 'item:Inspector:Edit everywhere…'],
-    outcome: 'After a change to a component alone and then to the page or component that places it, the canvas shows one copy of the page through hot updates, the same as a full reload and the static export',
+    outcome:
+      'After a change to a component alone and then to the page or component that places it, the canvas shows one copy of the page through hot updates, the same as a full reload and the static export',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/hot-update.mjs', kind: 'e2e', step: 'a change to the hero component alone' },
@@ -2300,13 +3614,30 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'When the page breaks after a change, undo that change or open the component that threw',
     start: 'Business site Home, the page reporting an error on the canvas',
     routes: ['canvas:Page problem › Revert', 'canvas:Page problem › Open source', 'canvas:Page problem › Try again'],
-    outcome: 'Revert is offered only for the one change made since the page last worked and, used, undoes it and brings the page back while keeping earlier edits; Open source opens the component the error names; neither is offered when the cause is unknown',
+    outcome:
+      'Revert is offered only for the one change made since the page last worked and, used, undoes it and brings the page back while keeping earlier edits; Open source opens the component the error names; neither is offered when the cause is unknown',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/preview-error.mjs', kind: 'e2e', step: 'the first edit after the page opens, followed by an error, offers to revert it' },
-      { test: 'tests/e2e/preview-error.mjs', kind: 'e2e', step: 'an error with no edit before it offers no Revert, and Open source opens the generated component read only' },
-      { test: 'tests/e2e/preview-error.mjs', kind: 'e2e', step: 'an error after an edit offers to revert it, and Revert brings the page back without it, keeping the edit before' },
-      { test: 'tests/e2e/render-error.mjs', kind: 'e2e', step: 'a code component that throws as it is inserted shows a note in its place, and the bar names it and its error' },
+      {
+        test: 'tests/e2e/preview-error.mjs',
+        kind: 'e2e',
+        step: 'the first edit after the page opens, followed by an error, offers to revert it'
+      },
+      {
+        test: 'tests/e2e/preview-error.mjs',
+        kind: 'e2e',
+        step: 'an error with no edit before it offers no Revert, and Open source opens the generated component read only'
+      },
+      {
+        test: 'tests/e2e/preview-error.mjs',
+        kind: 'e2e',
+        step: 'an error after an edit offers to revert it, and Revert brings the page back without it, keeping the edit before'
+      },
+      {
+        test: 'tests/e2e/render-error.mjs',
+        kind: 'e2e',
+        step: 'a code component that throws as it is inserted shows a note in its place, and the bar names it and its error'
+      },
       { test: 'tests/e2e/render-error.mjs', kind: 'e2e', step: 'Open source opens the component that threw' },
       { test: 'tests/e2e/render-error.mjs', kind: 'e2e', step: 'fixed in its source, the component comes back and the problem clears' },
       { test: 'tests/unit/preview-error.test.ts', kind: 'unit' },
@@ -2330,10 +3661,30 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'preview.live-session',
     area: 'preview',
-    intent: 'Share the project live: start a session, send the link, let people in as viewers or collaborators, and manage who is in it until it ends',
+    intent:
+      'Share the project live: start a session, send the link, let people in as viewers or collaborators, and manage who is in it until it ends',
     start: 'A project open, no live session, the relay in its local simulator',
-    routes: ['toolbar:Share', 'command:share', 'dialog:Share a live session › Session length', 'dialog:Share a live session › Start live session', 'dialog:Live session › Copy', 'status:Join requests › Admit as Viewer', 'status:Join requests › Admit as Collaborator', 'dialog:Live session › Decline', 'dialog:Live session › Role', 'dialog:Live session › Access', 'dialog:Live session › Remove', 'dialog:Live session › Lock room', 'dialog:Live session › Extend', 'dialog:Live session › Allow AI editing', 'item:SharePopover:<data>', 'dialog:Live session › End session', 'dialog:Live session › Escape'],
-    outcome: 'The invite link points at the configured relay and is copied on start and on Copy; a waiting guest is announced and is let in with the chosen role, or declined; role, a guest’s own end of access, the lock, an extension and a removal reach the guests; a removed guest’s socket closes and its preview cookie is refused at once; Allow AI editing lets a collaborator’s requests run on the host’s AI, and turning it off stops one running and refuses the next; a dropped relay connection is taken back with the session’s signed key, every admitted guest still in the room; guests follow the host’s page and width; ending the session, or closing the project, ends it for every guest and leaves Share as it was',
+    routes: [
+      'toolbar:Share',
+      'command:share',
+      'dialog:Share a live session › Session length',
+      'dialog:Share a live session › Start live session',
+      'dialog:Live session › Copy',
+      'status:Join requests › Admit as Viewer',
+      'status:Join requests › Admit as Collaborator',
+      'dialog:Live session › Decline',
+      'dialog:Live session › Role',
+      'dialog:Live session › Access',
+      'dialog:Live session › Remove',
+      'dialog:Live session › Lock room',
+      'dialog:Live session › Extend',
+      'dialog:Live session › Allow AI editing',
+      'item:SharePopover:<data>',
+      'dialog:Live session › End session',
+      'dialog:Live session › Escape'
+    ],
+    outcome:
+      'The invite link points at the configured relay and is copied on start and on Copy; a waiting guest is announced and is let in with the chosen role, or declined; role, a guest’s own end of access, the lock, an extension and a removal reach the guests; a removed guest’s socket closes and its preview cookie is refused at once; Allow AI editing lets a collaborator’s requests run on the host’s AI, and turning it off stops one running and refuses the next; a dropped relay connection is taken back with the session’s signed key, every admitted guest still in the room; guests follow the host’s page and width; ending the session, or closing the project, ends it for every guest and leaves Share as it was',
     scenario: 'business · none · relay simulator',
     proof: [
       { test: L_SHARE, kind: 'e2e', step: 'Share starts a live session and copies its invite link' },
@@ -2351,23 +3702,62 @@ export const INTERACTIONS: Interaction[] = [
       { test: L_VIEWER, kind: 'e2e', step: 'a heading the host edits updates in the browser without a reload' },
       { test: L_VIEWER, kind: 'e2e', step: 'a spotlight the viewer points shows on the host’s canvas' },
       { test: L_VIEWER, kind: 'e2e', step: 'a note the viewer pins shows to the host, on the page the viewer is on' },
-      { test: L_VIEWER, kind: 'e2e', step: 'one browser profile let in to two rooms cannot read either room’s preview from the other’s origin' },
-      { test: L_RECOVER, kind: 'e2e', step: 'with Allow AI editing on, the collaborator’s request runs on the host’s AI and lands as hers' },
+      {
+        test: L_VIEWER,
+        kind: 'e2e',
+        step: 'one browser profile let in to two rooms cannot read either room’s preview from the other’s origin'
+      },
+      {
+        test: L_RECOVER,
+        kind: 'e2e',
+        step: 'with Allow AI editing on, the collaborator’s request runs on the host’s AI and lands as hers'
+      },
       { test: L_RECOVER, kind: 'e2e', step: 'turning AI editing off stops the request the host is running, and the host refuses the next' },
-      { test: L_RECOVER, kind: 'e2e', step: 'the host’s connection drops, and it takes the room back with its signed key, every guest still in it' },
+      {
+        test: L_RECOVER,
+        kind: 'e2e',
+        step: 'the host’s connection drops, and it takes the room back with its signed key, every guest still in it'
+      },
       { test: L_RECOVER, kind: 'e2e', step: 'a removed guest’s socket closes and its preview origin refuses it straight away' },
       { test: 'tests/unit/live-share.test.ts', kind: 'unit' },
       { test: 'tests/unit/live-ai.test.ts', kind: 'unit' },
-      { test: 'tests/unit/live-host-relay.test.ts', kind: 'unit', step: 'reaches a guest let in later, and every admitted guest as the host moves' }
+      {
+        test: 'tests/unit/live-host-relay.test.ts',
+        kind: 'unit',
+        step: 'reaches a guest let in later, and every admitted guest as the host moves'
+      }
     ],
-    gaps: [{ missing: 'A relay connection that stays down past its budget, ending the session, is proven only below the editor, in tests/unit/live-host-relay.test.ts', owner: 'preview' }]
+    gaps: [
+      {
+        missing:
+          'A relay connection that stays down past its budget, ending the session, is proven only below the editor, in tests/unit/live-host-relay.test.ts',
+        owner: 'preview'
+      }
+    ]
   },
   {
     id: 'preview.remote-shell',
     area: 'preview',
-    intent: 'Join someone else’s live session from my own copy of Builder, and edit their site with them, or watch it, until I leave or the session ends',
+    intent:
+      'Join someone else’s live session from my own copy of Builder, and edit their site with them, or watch it, until I leave or the session ends',
     start: 'Welcome or a project of my own open, a host’s invite link, the relay in its local simulator',
-    routes: ['welcome:Join live session', 'menu:File > Join Live Session…', 'item:Toolbar:Join live session…', 'dialog:Join live session › Ask to join', 'dialog:Join live session › Stop asking', 'toolbar:Live session', 'item:RemoteSession:*: *', 'item:RemoteSession:Leave session…', 'item:Toolbar:Leave live session…', 'toolbar:Leave session', 'chat:Your request to the host’s AI', 'item:RemoteChat:<data>', 'item:RemoteChat:Edit', 'item:RemoteChat:Ask', 'chat:Send'],
+    routes: [
+      'welcome:Join live session',
+      'menu:File > Join Live Session…',
+      'item:Toolbar:Join live session…',
+      'dialog:Join live session › Ask to join',
+      'dialog:Join live session › Stop asking',
+      'toolbar:Live session',
+      'item:RemoteSession:*: *',
+      'item:RemoteSession:Leave session…',
+      'item:Toolbar:Leave live session…',
+      'toolbar:Leave session',
+      'chat:Your request to the host’s AI',
+      'item:RemoteChat:<data>',
+      'item:RemoteChat:Edit',
+      'item:RemoteChat:Ask',
+      'chat:Send'
+    ],
     outcome:
       'The host is asked under the name given, and once it admits the guest the editor shows the host’s project and its preview; a collaborator’s selection is outlined on the host’s canvas; its edits land on the host’s disk as the guest’s own History steps, come back to the guest and reach the room’s viewers; it resolves the room’s pinned notes; once the host allows it, its AI requests run on the host’s AI, about the selection, the page or the whole site as chosen from the scope chip’s menu, or as a question that changes nothing, and their changes are the guest’s History steps, and one the host stops says so; the host refuses a code edit from it, and the remote shell blocks Export; a viewer, or a guest made one, cannot edit; it stays in the room while the host’s connection drops and comes back; leaving, being removed, an expiry or the host ending the session puts the editor back on Welcome, saying why, with this computer’s projects as they were',
     scenario: 'blank · none · relay simulator; business · none · relay simulator, two apps',
@@ -2375,27 +3765,59 @@ export const INTERACTIONS: Interaction[] = [
       { test: L_COLLAB, kind: 'e2e', step: 'the second app joins through the invite link and waits for the host' },
       { test: L_COLLAB, kind: 'e2e', step: 'the host admits it and makes it a Collaborator' },
       { test: L_COLLAB, kind: 'e2e', step: 'the collaborator’s selection shows as an outline on the host’s canvas' },
-      { test: L_COLLAB, kind: 'e2e', step: 'the collaborator’s visual edit is written to the host’s disk, shows in its History and reaches the viewer' },
+      {
+        test: L_COLLAB,
+        kind: 'e2e',
+        step: 'the collaborator’s visual edit is written to the host’s disk, shows in its History and reaches the viewer'
+      },
       { test: L_COLLAB, kind: 'e2e', step: 'the collaborator resolves a note pinned in the room' },
       { test: L_COLLAB, kind: 'e2e', step: 'the host refuses the collaborator’s code edit, and the remote shell blocks Export' },
       { test: L_COLLAB, kind: 'e2e', step: 'made a Viewer, the collaborator’s next edit is refused at once' },
       { test: L_RECOVER, kind: 'e2e', step: 'the host starts a live session, and the second app joins as a Collaborator' },
-      { test: L_RECOVER, kind: 'e2e', step: 'with Allow AI editing on, the collaborator’s request runs on the host’s AI and lands as hers' },
+      {
+        test: L_RECOVER,
+        kind: 'e2e',
+        step: 'with Allow AI editing on, the collaborator’s request runs on the host’s AI and lands as hers'
+      },
       { test: L_RECOVER, kind: 'e2e', step: 'turning AI editing off stops the request the host is running, and the host refuses the next' },
-      { test: L_RECOVER, kind: 'e2e', step: 'the host’s connection drops, and it takes the room back with its signed key, every guest still in it' },
+      {
+        test: L_RECOVER,
+        kind: 'e2e',
+        step: 'the host’s connection drops, and it takes the room back with its signed key, every guest still in it'
+      },
       { test: L_RECOVER, kind: 'e2e', step: 'ending the session sends the second app back to Welcome, saying why' },
-      { test: 'tests/unit/live-remote-shell.test.ts', kind: 'unit', step: 'joins as a collaborator, shows the host’s project and preview, and edits it through the host' },
-      { test: 'tests/unit/live-remote-shell.test.ts', kind: 'unit', step: 'ends at once when the host removes the guest, and its preview goes with it' },
+      {
+        test: 'tests/unit/live-remote-shell.test.ts',
+        kind: 'unit',
+        step: 'joins as a collaborator, shows the host’s project and preview, and edits it through the host'
+      },
+      {
+        test: 'tests/unit/live-remote-shell.test.ts',
+        kind: 'unit',
+        step: 'ends at once when the host removes the guest, and its preview goes with it'
+      },
       { test: 'tests/unit/live-guest.test.ts', kind: 'unit' },
       { test: 'tests/unit/live-guest-preview.test.ts', kind: 'unit' },
       { test: 'tests/unit/remote-shell-editor.test.ts', kind: 'unit' },
       { test: 'tests/unit/remote-chat-browser.test.ts', kind: 'unit' },
-      { test: 'tests/unit/live-ai.test.ts', kind: 'unit', step: 'takes a question about the page, reading the project as guests are given it, and an edit of the whole site (#1806)' },
+      {
+        test: 'tests/unit/live-ai.test.ts',
+        kind: 'unit',
+        step: 'takes a question about the page, reading the project as guests are given it, and an edit of the whole site (#1806)'
+      },
       { test: 'tests/unit/canvas-navigation.test.ts', kind: 'unit' }
     ],
     gaps: [
-      { missing: 'The collaborator’s Edit and Ask choice in the composer’s mode menu is chosen only by the screen capture tests/e2e/design/remote-chat.mjs; tests/unit/live-ai.test.ts proves the host takes a question, but no test picks Ask in the panel and checks the request goes as one', owner: 'preview' },
-      { missing: 'The second app going back to Welcome when it leaves, is removed or its access expires is proven by unit tests only (leaving and removal in tests/unit/live-remote-shell.test.ts and tests/unit/remote-shell-editor.test.ts, expiry in tests/unit/live-guest.test.ts and tests/unit/relay-expiry.test.ts); the two-app scripts prove it only for the host ending the session', owner: 'preview' }
+      {
+        missing:
+          'The collaborator’s Edit and Ask choice in the composer’s mode menu is chosen only by the screen capture tests/e2e/design/remote-chat.mjs; tests/unit/live-ai.test.ts proves the host takes a question, but no test picks Ask in the panel and checks the request goes as one',
+        owner: 'preview'
+      },
+      {
+        missing:
+          'The second app going back to Welcome when it leaves, is removed or its access expires is proven by unit tests only (leaving and removal in tests/unit/live-remote-shell.test.ts and tests/unit/remote-shell-editor.test.ts, expiry in tests/unit/live-guest.test.ts and tests/unit/relay-expiry.test.ts); the two-app scripts prove it only for the host ending the session',
+        owner: 'preview'
+      }
     ]
   },
   // ---- export ----
@@ -2404,42 +3826,101 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent: 'Publish the website to a folder',
     start: 'Business site open',
-    routes: ['menu:File > Export…', 'command:export', 'key:e', 'toolbar:Publish', 'dialog:Publish › Export files', 'dialog:Export › Website'],
-    outcome: 'The exported folder holds the site’s pages with the edits made, the published posts and not the draft, the sitemap, and a branded not-found page; focus stays in the dialog while exporting and lands on the result',
+    routes: [
+      'menu:File > Export…',
+      'command:export',
+      'key:e',
+      'toolbar:Publish',
+      'dialog:Publish › Export files',
+      'dialog:Export › Website'
+    ],
+    outcome:
+      'The exported folder holds the site’s pages with the edits made, the published posts and not the draft, the sitemap, and a branded not-found page; focus stays in the dialog while exporting and lands on the result',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'export through the controller' },
-      { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'issue 55: keyboard focus stays in the dialog while exporting and lands on the result' },
+      {
+        test: 'tests/e2e/export.mjs',
+        kind: 'e2e',
+        step: 'issue 55: keyboard focus stays in the dialog while exporting and lands on the result'
+      },
       { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'the website exported to a folder holds the edit' },
-      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'the exported hero is the warm photo with its description, and the library note stays out' },
+      {
+        test: 'tests/e2e/ai-media-journey.mjs',
+        kind: 'e2e',
+        step: 'the exported hero is the warm photo with its description, and the library note stays out'
+      },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'export static' },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'a project: Export and Close Project become available and act' },
       { test: 'tests/unit/export.test.ts', kind: 'unit' },
       { test: 'tests/unit/generator.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Cmd/Ctrl+E pressed in the editor and Export from the command menu are never used by a test (menu.mjs checks the File menu item’s accelerator)', owner: 'export' }]
+    gaps: [
+      {
+        missing:
+          'Cmd/Ctrl+E pressed in the editor and Export from the command menu are never used by a test (menu.mjs checks the File menu item’s accelerator)',
+        owner: 'export'
+      }
+    ]
   },
   {
     id: 'export.publish',
     area: 'export',
     intent: 'Put the website online at its host, straight from the editor',
     start: 'Business site, a host connected and the site it publishes to chosen',
-    routes: ['toolbar:Publish', 'menu:File > Publish…', 'dialog:Publish › Publish to web', 'dialog:Publish › Publish', 'dialog:Publish › Cancel publish', 'dialog:Publish › Open live site', 'dialog:Publish › Copy URL'],
-    outcome: 'The dialog opens on Publish to web with the readiness checks above both tabs; a publish says its stages, keeps the tabs while it runs, is called off by Escape with nothing gone live, and once the host has it shows the live address to open in the browser or copy, kept for the next opening; Publish to web picks Static site or Site with server from the site’s own server code, said in one line and with no choice outside Developer mode; in Developer mode it chooses as Site settings › Deployment does (an edit, undone like any other), offers Site with server only at a host that takes one, makes Static site unavailable while an endpoint needs a server, and publishes a site with a server to a target chosen for one, to a receipt',
+    routes: [
+      'toolbar:Publish',
+      'menu:File > Publish…',
+      'dialog:Publish › Publish to web',
+      'dialog:Publish › Publish',
+      'dialog:Publish › Cancel publish',
+      'dialog:Publish › Open live site',
+      'dialog:Publish › Copy URL'
+    ],
+    outcome:
+      'The dialog opens on Publish to web with the readiness checks above both tabs; a publish says its stages, keeps the tabs while it runs, is called off by Escape with nothing gone live, and once the host has it shows the live address to open in the browser or copy, kept for the next opening; Publish to web picks Static site or Site with server from the site’s own server code, said in one line and with no choice outside Developer mode; in Developer mode it chooses as Site settings › Deployment does (an edit, undone like any other), offers Site with server only at a host that takes one, makes Static site unavailable while an endpoint needs a server, and publishes a site with a server to a target chosen for one, to a receipt',
     scenario: 'Business starter · fake Netlify (hosting test hook)',
     proof: [
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'the toolbar reads Publish, and opens the tabbed dialog on Publish to web with no hosting notice' },
+      {
+        test: 'tests/e2e/publish.mjs',
+        kind: 'e2e',
+        step: 'the toolbar reads Publish, and opens the tabbed dialog on Publish to web with no hosting notice'
+      },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a publish says its stages, locks the tabs, and Escape calls it off' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'published, it shows the live address, to open or copy' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'Publish to web picks Static site for a site with no server code, with no choice outside Developer mode (#2798)' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'in Developer mode, choosing Site with server moves the host selection off a destination that only takes static sites' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'choosing Site with server is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target' },
+      {
+        test: 'tests/e2e/publish.mjs',
+        kind: 'e2e',
+        step: 'Publish to web picks Static site for a site with no server code, with no choice outside Developer mode (#2798)'
+      },
+      {
+        test: 'tests/e2e/publish.mjs',
+        kind: 'e2e',
+        step: 'in Developer mode, choosing Site with server moves the host selection off a destination that only takes static sites'
+      },
+      {
+        test: 'tests/e2e/publish.mjs',
+        kind: 'e2e',
+        step: 'choosing Site with server is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target'
+      },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'an endpoint that needs a server makes Static site unavailable, naming it' },
-      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a site with a server goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt' },
+      {
+        test: 'tests/e2e/publish.mjs',
+        kind: 'e2e',
+        step: 'a site with a server goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt'
+      },
       { test: 'tests/e2e/publish-vercel.mjs', kind: 'e2e', step: 'publishing says its progress and ends at a live .vercel.app receipt' },
       { test: 'tests/e2e/publish-live.mjs', kind: 'e2e', step: 'publish a' },
-      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Netlify: its sign-in service out of reach, so the card says so and a token connects instead' },
-      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Netlify: signs out locally and explains how to revoke access at Netlify' },
+      {
+        test: 'tests/e2e/publish-signin.mjs',
+        kind: 'e2e',
+        step: 'Netlify: its sign-in service out of reach, so the card says so and a token connects instead'
+      },
+      {
+        test: 'tests/e2e/publish-signin.mjs',
+        kind: 'e2e',
+        step: 'Netlify: signs out locally and explains how to revoke access at Netlify'
+      },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
     ],
@@ -2450,15 +3931,36 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent: 'Put the website at my own domain',
     start: 'Business site, a host that takes domains connected and the site it publishes to chosen',
-    routes: ['dialog:Publish › Publish to web', 'dialog:Publish › Your own domain › Add domain', 'dialog:Publish › Your own domain › Check now', 'item:PublishDomains:Check now', 'item:PublishDomains:Remove…', 'item:PublishDomains:Use as website address and publish', 'dialog:Publish › Your own domain › Use as website address and publish'],
-    outcome: 'The host adds the domain typed, and the section shows the DNS records to add as DNS providers name them, and the company that runs the domain’s DNS (Type, Name/Host, Value/Points to) to copy, and where it is on its way (waiting for the host to see the record, securing HTTPS, live), checked again on its own and on demand, for every domain or one, with one line saying when it was last checked and what it found; a domain’s row is one line, opened only when the author has something to do, and any domain can be removed from its menu after confirmation; a bare domain the host serves only on its own DNS offers www with forwarding, or moving the DNS with the email records checked first, each opened to its steps once picked, and no nameserver is changed; a live domain is offered as the website’s address, asked first, then the website is published with it; a host the app can’t add domains at links to its own domain settings',
+    routes: [
+      'dialog:Publish › Publish to web',
+      'dialog:Publish › Your own domain › Add domain',
+      'dialog:Publish › Your own domain › Check now',
+      'item:PublishDomains:Check now',
+      'item:PublishDomains:Remove…',
+      'item:PublishDomains:Use as website address and publish',
+      'dialog:Publish › Your own domain › Use as website address and publish'
+    ],
+    outcome:
+      'The host adds the domain typed, and the section shows the DNS records to add as DNS providers name them, and the company that runs the domain’s DNS (Type, Name/Host, Value/Points to) to copy, and where it is on its way (waiting for the host to see the record, securing HTTPS, live), checked again on its own and on demand, for every domain or one, with one line saying when it was last checked and what it found; a domain’s row is one line, opened only when the author has something to do, and any domain can be removed from its menu after confirmation; a bare domain the host serves only on its own DNS offers www with forwarding, or moving the DNS with the email records checked first, each opened to its steps once picked, and no nameserver is changed; a live domain is offered as the website’s address, asked first, then the website is published with it; a host the app can’t add domains at links to its own domain settings',
     scenario: 'Business starter · fake Netlify that takes domains (hosting test hook)',
     proof: [
-      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a bare domain the host serves only on its own DNS offers www or moving the DNS, and changes no nameservers' },
+      {
+        test: 'tests/e2e/publish-domains.mjs',
+        kind: 'e2e',
+        step: 'a bare domain the host serves only on its own DNS offers www or moving the DNS, and changes no nameservers'
+      },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'www is added at the host, its CNAME record shown to copy' },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'Check now says when it checked and that nothing changed' },
-      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'waiting, the section checks again on its own, and Check now asks at once' },
-      { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'live, it is offered as the website address, asked first, then the website is published with it' },
+      {
+        test: 'tests/e2e/publish-domains.mjs',
+        kind: 'e2e',
+        step: 'waiting, the section checks again on its own, and Check now asks at once'
+      },
+      {
+        test: 'tests/e2e/publish-domains.mjs',
+        kind: 'e2e',
+        step: 'live, it is offered as the website address, asked first, then the website is published with it'
+      },
       { test: 'tests/e2e/publish-domains.mjs', kind: 'e2e', step: 'a domain can be removed from the dialog after confirmation' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
@@ -2470,38 +3972,102 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Publish the latest changes to the project’s host in one click, without the Publish dialog',
     start: 'Blank site, a host connected and the site it publishes to chosen',
     routes: ['menu:File > Publish Changes', 'command:publish-changes'],
-    outcome: 'Once the project publishes to a host the toolbar’s main action is Publish changes: one click (or ⇧⌘E, File › Publish Changes, the command menu) runs the dialog’s own checks and publishes to the bound site, its stages, Cancel publish and the live address with Open live site in a popover under the button; anything in the way opens the dialog at it instead and sends nothing; a failure says its message, with View details leading to the dialog at it; ⌘E still opens the dialog',
+    outcome:
+      'Once the project publishes to a host the toolbar’s main action is Publish changes: one click (or ⇧⌘E, File › Publish Changes, the command menu) runs the dialog’s own checks and publishes to the bound site, its stages, Cancel publish and the live address with Open live site in a popover under the button; anything in the way opens the dialog at it instead and sends nothing; a failure says its message, with View details leading to the dialog at it; ⌘E still opens the dialog',
     scenario: 'Blank starter · fake Netlify (hosting test hook)',
     proof: [
-      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'with a site chosen at Netlify, Publish can send directly, and the menu offers the shortcut' },
-      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'one click publishes, saying its stages in the popover, without the dialog' },
-      { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a link to a draft stops it: the dialog opens at the link, and nothing is built or sent' },
+      {
+        test: 'tests/e2e/publish-changes.mjs',
+        kind: 'e2e',
+        step: 'with a site chosen at Netlify, Publish can send directly, and the menu offers the shortcut'
+      },
+      {
+        test: 'tests/e2e/publish-changes.mjs',
+        kind: 'e2e',
+        step: 'one click publishes, saying its stages in the popover, without the dialog'
+      },
+      {
+        test: 'tests/e2e/publish-changes.mjs',
+        kind: 'e2e',
+        step: 'a link to a draft stops it: the dialog opens at the link, and nothing is built or sent'
+      },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: '⇧⌘E publishes changes, and Cancel publish calls it off' },
       { test: 'tests/e2e/publish-changes.mjs', kind: 'e2e', step: 'a failure says its message, and View details opens the dialog at it' },
       { test: 'tests/unit/publish-changes.test.ts', kind: 'unit' },
       { test: 'tests/unit/publish-changes-browser.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'File > Publish Changes and the command menu entry are never chosen by a test (publish-changes.mjs checks the menu item’s accelerator and presses ⇧⌘E)', owner: 'export' }]
+    gaps: [
+      {
+        missing:
+          'File > Publish Changes and the command menu entry are never chosen by a test (publish-changes.mjs checks the menu item’s accelerator and presses ⇧⌘E)',
+        owner: 'export'
+      }
+    ]
   },
   {
     id: 'export.publish-cloudflare',
     area: 'export',
     intent: 'Connect Cloudflare, choose or make the Pages project the website goes to, and publish it there',
     start: 'Business site publishing nowhere yet, Cloudflare not connected',
-    routes: ['dialog:Publish › Publish to web › Cloudflare', 'dialog:Publish › Cloudflare › Create an API token', 'dialog:Publish › Cloudflare › Connect', 'dialog:Publish › Cloudflare › Account', 'dialog:Publish › Cloudflare › Choose', 'dialog:Publish › Cloudflare › Make project', 'dialog:Publish › Cloudflare › Disconnect'],
-    outcome: 'Cloudflare shows its brand mark and the permission a token needs, opens Cloudflare’s token page in the browser, says when a token is refused and connects the one accepted without keeping it in the field; a token reaching several accounts picks one, whose Pages projects are listed, and a project is made there and chosen from the list (a name already taken is said; choosing a project of another account, and Publish held while it is chosen, are proved by the browser test); a publish goes through the shared banner to a live .pages.dev address; disconnecting forgets the token and the project keeps its target for later',
+    routes: [
+      'dialog:Publish › Publish to web › Cloudflare',
+      'dialog:Publish › Cloudflare › Create an API token',
+      'dialog:Publish › Cloudflare › Connect',
+      'dialog:Publish › Cloudflare › Account',
+      'dialog:Publish › Cloudflare › Choose',
+      'dialog:Publish › Cloudflare › Make project',
+      'dialog:Publish › Cloudflare › Disconnect'
+    ],
+    outcome:
+      'Cloudflare shows its brand mark and the permission a token needs, opens Cloudflare’s token page in the browser, says when a token is refused and connects the one accepted without keeping it in the field; a token reaching several accounts picks one, whose Pages projects are listed, and a project is made there and chosen from the list (a name already taken is said; choosing a project of another account, and Publish held while it is chosen, are proved by the browser test); a publish goes through the shared banner to a live .pages.dev address; disconnecting forgets the token and the project keeps its target for later',
     scenario: 'Business starter · fake Cloudflare with two accounts (hosting test hook)',
     proof: [
-      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'Cloudflare shows its brand mark, named, and asks for a token with the permission it needs' },
-      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'a token Cloudflare refuses says so, and the one it accepts connects' },
-      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'the second account is picked, and a new Pages project made and chosen there' },
-      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'a publish shows its upload in the shared banner, and goes live at its .pages.dev address' },
-      { test: 'tests/e2e/publish-cloudflare.mjs', kind: 'e2e', step: 'disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later' },
-      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: Sign in with Cloudflare is the main way in, with the token beside it' },
-      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: signing in waits for the browser, which comes back to the app, and the card says how it connected' },
-      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: signing out with Cloudflare out of reach forgets the sign-in here and says Cloudflare could not be told' },
+      {
+        test: 'tests/e2e/publish-cloudflare.mjs',
+        kind: 'e2e',
+        step: 'Cloudflare shows its brand mark, named, and asks for a token with the permission it needs'
+      },
+      {
+        test: 'tests/e2e/publish-cloudflare.mjs',
+        kind: 'e2e',
+        step: 'a token Cloudflare refuses says so, and the one it accepts connects'
+      },
+      {
+        test: 'tests/e2e/publish-cloudflare.mjs',
+        kind: 'e2e',
+        step: 'the second account is picked, and a new Pages project made and chosen there'
+      },
+      {
+        test: 'tests/e2e/publish-cloudflare.mjs',
+        kind: 'e2e',
+        step: 'a publish shows its upload in the shared banner, and goes live at its .pages.dev address'
+      },
+      {
+        test: 'tests/e2e/publish-cloudflare.mjs',
+        kind: 'e2e',
+        step: 'disconnecting forgets the token, keeps Cloudflare shown, and the project keeps its target for later'
+      },
+      {
+        test: 'tests/e2e/publish-signin.mjs',
+        kind: 'e2e',
+        step: 'Cloudflare: Sign in with Cloudflare is the main way in, with the token beside it'
+      },
+      {
+        test: 'tests/e2e/publish-signin.mjs',
+        kind: 'e2e',
+        step: 'Cloudflare: signing in waits for the browser, which comes back to the app, and the card says how it connected'
+      },
+      {
+        test: 'tests/e2e/publish-signin.mjs',
+        kind: 'e2e',
+        step: 'Cloudflare: signing out with Cloudflare out of reach forgets the sign-in here and says Cloudflare could not be told'
+      },
       { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: Cancel calls the sign-in off and leaves nothing listening' },
-      { test: 'tests/e2e/publish-signin.mjs', kind: 'e2e', step: 'Cloudflare: every loopback port busy, so the card says so and a token connects instead' },
+      {
+        test: 'tests/e2e/publish-signin.mjs',
+        kind: 'e2e',
+        step: 'Cloudflare: every loopback port busy, so the card says so and a token connects instead'
+      },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' }
     ],
     gaps: []
@@ -2510,21 +4076,65 @@ export const INTERACTIONS: Interaction[] = [
     id: 'export.publish-web-server',
     area: 'export',
     intent: 'Publish the website to a folder on hosting the author already has (cPanel and the like), reached over SFTP or FTPS',
-    start: 'Blank site publishing nowhere yet; an account on a local SFTP server whose public_html holds an old website, and a local FTPS server',
-    routes: ['dialog:Publish › Publish to web › Web server', 'dialog:Publish › Web server › Browse…', 'dialog:Publish › Web server › Trust this server', 'dialog:Publish › Web server › Test and connect', 'dialog:Publish › Back up and replace the site'],
-    outcome: 'The Your own web server card offers FTPS first, with the cPanel FTP account named; Browse… asks to accept the host key or certificate before any password is sent, then lists the account’s home with public_html suggested, which is chosen; Test and connect says a wrong password under the button, then signs in and puts a file in the folder and deletes it before the target is saved with the identity accepted, so the first publish asks only about the old website in the folder, which is backed up and replaced; a publish after one edit sends only the files whose bytes changed',
+    start:
+      'Blank site publishing nowhere yet; an account on a local SFTP server whose public_html holds an old website, and a local FTPS server',
+    routes: [
+      'dialog:Publish › Publish to web › Web server',
+      'dialog:Publish › Web server › Browse…',
+      'dialog:Publish › Web server › Trust this server',
+      'dialog:Publish › Web server › Test and connect',
+      'dialog:Publish › Back up and replace the site'
+    ],
+    outcome:
+      'The Your own web server card offers FTPS first, with the cPanel FTP account named; Browse… asks to accept the host key or certificate before any password is sent, then lists the account’s home with public_html suggested, which is chosen; Test and connect says a wrong password under the button, then signs in and puts a file in the folder and deletes it before the target is saved with the identity accepted, so the first publish asks only about the old website in the folder, which is backed up and replaced; a publish after one edit sends only the files whose bytes changed',
     scenario: 'Blank starter · local SFTP and FTPS servers (tests/unit/sftp-test-server.ts, ftps-test-server.ts)',
     proof: [
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'the card is Your own web server, offering FTPS first as cPanel hosting does' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'Browse connects over SFTP, and asks to accept the host key before the password is sent' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'accepted, the account’s home is listed with public_html suggested, which is chosen' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'Test and connect says a wrong password under the button, and saves nothing' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'saved with the site’s address once it signs in and puts a file in the folder: the target keeps the host key accepted, and the password stays in the main process' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'the first publish stops at the website already in public_html, before anything is written there' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'replaced at the author’s word, the old files backed up first, and live at the address given' },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'the card is Your own web server, offering FTPS first as cPanel hosting does'
+      },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'Browse connects over SFTP, and asks to accept the host key before the password is sent'
+      },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'accepted, the account’s home is listed with public_html suggested, which is chosen'
+      },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'Test and connect says a wrong password under the button, and saves nothing'
+      },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'saved with the site’s address once it signs in and puts a file in the folder: the target keeps the host key accepted, and the password stays in the main process'
+      },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'the first publish stops at the website already in public_html, before anything is written there'
+      },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'replaced at the author’s word, the old files backed up first, and live at the address given'
+      },
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'after one edit, publishing again sends only the files that changed' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'FTPS: browsing asks to accept the self-signed certificate, and the folder chosen is saved with it' },
-      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'FTPS: a folder typed that isn’t there is offered to be made, and is made and saved at the author’s word' },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'FTPS: browsing asks to accept the self-signed certificate, and the folder chosen is saved with it'
+      },
+      {
+        test: 'tests/e2e/publish-web-server.mjs',
+        kind: 'e2e',
+        step: 'FTPS: a folder typed that isn’t there is offered to be made, and is made and saved at the author’s word'
+      },
       { test: 'tests/unit/web-server-publish.test.ts', kind: 'unit' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' }
     ],
@@ -2535,40 +4145,96 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent: 'Hand the editable project to someone as a ZIP file, and find it on disk',
     start: 'Business site with sample images, an earlier ZIP at the chosen path',
-    routes: ['menu:File > Export…', 'dialog:Export › Editable project (ZIP)', 'dialog:Replace? › Cancel', 'dialog:Replace? › Replace', 'dialog:Export › Show in folder'],
-    outcome: 'The ZIP is written to the chosen place and a recipient who opens it finds the project with its pages and media; over an existing file the system’s Replace? question keeps it when declined and replaces it when accepted; Show in folder is handed to the desktop (recorded, never opened, in a test launch)',
+    routes: [
+      'menu:File > Export…',
+      'dialog:Export › Editable project (ZIP)',
+      'dialog:Replace? › Cancel',
+      'dialog:Replace? › Replace',
+      'dialog:Export › Show in folder'
+    ],
+    outcome:
+      'The ZIP is written to the chosen place and a recipient who opens it finds the project with its pages and media; over an existing file the system’s Replace? question keeps it when declined and replaces it when accepted; Show in folder is handed to the desktop (recorded, never opened, in a test launch)',
     scenario: 'welcome · none; Business starter · none',
     proof: [
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'File > Export… exports the editable project as a ZIP file' },
       { test: 'tests/e2e/open-zip.mjs', kind: 'e2e', step: 'the sender exports the editable project as a ZIP file' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'ZIP exports' },
-      { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'exporting over the ZIP file meets the system’s Replace? question: declined, the file is kept as it was' },
+      {
+        test: 'tests/e2e/desktop.mjs',
+        kind: 'driver',
+        step: 'exporting over the ZIP file meets the system’s Replace? question: declined, the file is kept as it was'
+      },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'accepted, it is replaced' },
-      { test: 'tests/unit/headless-desktop.test.ts', kind: 'unit', step: 'over a file that exists, the system’s Replace? question is answered as the answer says, and declined otherwise' },
-      { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'Show in folder is recorded as the reveal the app asked for, and Finder never opens' },
-      { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'issue 212: the export dialog still lists what was handed off after it is closed and reopened' }
+      {
+        test: 'tests/unit/headless-desktop.test.ts',
+        kind: 'unit',
+        step: 'over a file that exists, the system’s Replace? question is answered as the answer says, and declined otherwise'
+      },
+      {
+        test: 'tests/e2e/desktop.mjs',
+        kind: 'driver',
+        step: 'Show in folder is recorded as the reveal the app asked for, and Finder never opens'
+      },
+      {
+        test: 'tests/e2e/export.mjs',
+        kind: 'e2e',
+        step: 'issue 212: the export dialog still lists what was handed off after it is closed and reopened'
+      }
     ]
   },
   {
     id: 'export.review-sheet',
     area: 'export',
-    intent: 'Show a client chosen pages as pictures at desktop and phone widths, in one file they can open from Downloads without Builder, a server or the internet',
+    intent:
+      'Show a client chosen pages as pictures at desktop and phone widths, in one file they can open from Downloads without Builder, a server or the internet',
     start: 'Business site open, the Export dialog’s Client review pages opened',
-    routes: ['menu:File > Export…', 'command:client-review', 'dialog:Export › Client review pages', 'dialog:Export › Client review › Select all published', 'dialog:Export › Client review › Clear', 'dialog:Export › Capture page', 'dialog:Export › Save as one file', 'dialog:Export › Client review › Delete', 'dialog:Export › Client review › Show in folder'],
+    routes: [
+      'menu:File > Export…',
+      'command:client-review',
+      'dialog:Export › Client review pages',
+      'dialog:Export › Client review › Select all published',
+      'dialog:Export › Client review › Clear',
+      'dialog:Export › Capture page',
+      'dialog:Export › Save as one file',
+      'dialog:Export › Client review › Delete',
+      'dialog:Export › Client review › Show in folder'
+    ],
     outcome:
       'Every published page can be chosen or cleared at once; the widths are ticked (Desktop, Tablet, Phone) or typed, and a round name and note to the reviewer are kept with the edition, named in its row, on the sheet and in the file name offered; an edition is deleted only once confirmed; capturing pictures each chosen page at each width and lists the new edition; saving an edition writes one HTML file holding every picture, the pages’ titles, the widths’ names and the edition ID, with a note that links, menus and forms need a live preview, and the file opens from disk with no network and asks for nothing; a changed or missing picture, a link in the edition, or a place inside the project writes nothing',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit', step: 'captures chosen pages and saves an earlier edition as one file from a folded Client review section (#1134)' },
-      { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit', step: 'chooses every published page or none, and captures the widths, round and note chosen (#2138)' },
-      { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit', step: 'deletes a captured edition only once the author confirms it (#2138)' },
-      { test: 'tests/unit/review-edition.test.ts', kind: 'unit', step: 'writes one HTML file with every picture, title, width and the edition ID, where the chooser says, and can show it' },
+      {
+        test: 'tests/unit/export-modal-actions-browser.test.ts',
+        kind: 'unit',
+        step: 'captures chosen pages and saves an earlier edition as one file from a folded Client review section (#1134)'
+      },
+      {
+        test: 'tests/unit/export-modal-actions-browser.test.ts',
+        kind: 'unit',
+        step: 'chooses every published page or none, and captures the widths, round and note chosen (#2138)'
+      },
+      {
+        test: 'tests/unit/export-modal-actions-browser.test.ts',
+        kind: 'unit',
+        step: 'deletes a captured edition only once the author confirms it (#2138)'
+      },
+      {
+        test: 'tests/unit/review-edition.test.ts',
+        kind: 'unit',
+        step: 'writes one HTML file with every picture, title, width and the edition ID, where the chooser says, and can show it'
+      },
       { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/review-sheet-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/review-sheet.test.ts', kind: 'unit' },
       { test: 'tests/unit/review-ipc.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'No e2e script captures pages in the built app and saves the sheet through the real chooser; the dialog is proven with a stand-in bridge and the controller with a stand-in for the hidden capture window', owner: 'export' }]
+    gaps: [
+      {
+        missing:
+          'No e2e script captures pages in the built app and saves the sheet through the real chooser; the dialog is proven with a stand-in bridge and the controller with a stand-in for the hidden capture window',
+        owner: 'export'
+      }
+    ]
   },
   {
     id: 'export.proofs',
@@ -2576,11 +4242,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Send a client a website proof, then another, without breaking the first',
     start: 'Business site exported once as a proof',
     routes: ['dialog:Export › Website proof'],
-    outcome: 'A second proof keeps the first one serving its own files; a proof published in a sub-folder shows the custom not-found page at a nested missing address',
+    outcome:
+      'A second proof keeps the first one serving its own files; a proof published in a sub-folder shows the custom not-found page at a nested missing address',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'issue 212: a second website proof keeps the first one serving its own files' },
-      { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'issue 66: a proof published in a sub-folder shows the custom not-found page at a nested missing address' },
+      {
+        test: 'tests/e2e/export.mjs',
+        kind: 'e2e',
+        step: 'issue 66: a proof published in a sub-folder shows the custom not-found page at a nested missing address'
+      },
       { test: 'tests/unit/not-found.test.ts', kind: 'unit' }
     ]
   },
@@ -2590,7 +4261,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Understand why an export failed and try again',
     start: 'Business site with a code component that throws only while the site is built',
     routes: ['dialog:Export › Details', 'dialog:Export › Copy details', 'dialog:Export › Try again'],
-    outcome: 'The dialog says what went wrong and where, the technical details can be read and copied, nothing is published, and the export succeeds once the component is fixed; an export to a place it cannot write fails visibly and writes nothing',
+    outcome:
+      'The dialog says what went wrong and where, the technical details can be read and copied, nothing is published, and the export succeeds once the component is fixed; an export to a place it cannot write fails visibly and writes nothing',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/export-failure.mjs', kind: 'e2e', step: 'the export fails, and says why' },
@@ -2606,13 +4278,26 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Know what to fix before the website goes out',
     start: 'Business site with an unconnected contact form and no public URL',
     routes: ['command:health', 'dialog:Export › Go to form', 'dialog:Export › Go to Public URL'],
-    outcome: 'Project health and the export dialog name the form and the missing URL, each leading to the field that fixes it, without stopping the export; a real export’s notes say both; once the URL is saved the website is said to need exporting again',
+    outcome:
+      'Project health and the export dialog name the form and the missing URL, each leading to the field that fixes it, without stopping the export; a real export’s notes say both; once the URL is saved the website is said to need exporting again',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/export-readiness.mjs', kind: 'e2e', step: 'Project health: Go to form opens the form where it is, with its setting focused' },
-      { test: 'tests/e2e/export-readiness.mjs', kind: 'e2e', step: 'the export dialog names the form before the export, without stopping it' },
+      {
+        test: 'tests/e2e/export-readiness.mjs',
+        kind: 'e2e',
+        step: 'Project health: Go to form opens the form where it is, with its setting focused'
+      },
+      {
+        test: 'tests/e2e/export-readiness.mjs',
+        kind: 'e2e',
+        step: 'the export dialog names the form before the export, without stopping it'
+      },
       { test: 'tests/e2e/export-readiness.mjs', kind: 'e2e', step: 'a public URL saved since says the website needs exporting again' },
-      { test: 'tests/e2e/seo-health.mjs', kind: 'e2e', step: 'the export dialog counts what to fix before the website goes out, without stopping it, and leads to Project health (#1288)' },
+      {
+        test: 'tests/e2e/seo-health.mjs',
+        kind: 'e2e',
+        step: 'the export dialog counts what to fix before the website goes out, without stopping it, and leads to Project health (#1288)'
+      },
       { test: 'tests/unit/export-readiness.test.ts', kind: 'unit' }
     ]
   },
@@ -2622,11 +4307,20 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Make sure no sample text or contact details from the starter go live',
     start: 'Business site with the starter’s contact details, the Export dialog open',
     routes: ['dialog:Export › Show where', 'dialog:Export › Keep it', 'dialog:Export › Replace everywhere'],
-    outcome: 'The export dialog reviews the sample details without stopping the export; Show where opens each field; a kept detail is set aside and can be reviewed again; the exported Blank site has no editing directions or sample details',
+    outcome:
+      'The export dialog reviews the sample details without stopping the export; Show where opens each field; a kept detail is set aside and can be reviewed again; the exported Blank site has no editing directions or sample details',
     scenario: 'Business and Blank starters · none',
     proof: [
-      { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'Business: the Export dialog reviews the sample contact details, and the export stays available' },
-      { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'Show where lists each place, and Open goes to that field in the inspector' },
+      {
+        test: 'tests/e2e/starter-content.mjs',
+        kind: 'e2e',
+        step: 'Business: the Export dialog reviews the sample contact details, and the export stays available'
+      },
+      {
+        test: 'tests/e2e/starter-content.mjs',
+        kind: 'e2e',
+        step: 'Show where lists each place, and Open goes to that field in the inspector'
+      },
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'a kept detail can be reviewed again, and kept again' },
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'the exported Blank website has no editing directions or sample details' }
     ]
@@ -2637,7 +4331,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Ship a site with nothing of the editor or my credentials in it, that builds without Builder',
     start: 'Business site with a saved API key, private files and deleted images',
     routes: ['menu:File > Export…', 'dialog:Export › Source'],
-    outcome: 'The static and source exports are scanned and hold no editor state, credentials, editor markup or deleted images; one made after a live session holds none of its notes, spotlight, live-session or editor code; library images kept for later are only in the editable project; with --build, plain npm ci && npm run build succeeds in the exported source',
+    outcome:
+      'The static and source exports are scanned and hold no editor state, credentials, editor markup or deleted images; one made after a live session holds none of its notes, spotlight, live-session or editor code; library images kept for later are only in the editable project; with --build, plain npm ci && npm run build succeeds in the exported source',
     scenario: 'Business starter · none; business · none · relay simulator, two apps',
     proof: [
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'I09: scan the source export' },
@@ -2647,7 +4342,12 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/security.test.ts', kind: 'unit' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'I07: npm ci && npm run build in the exported source, outside the app' }
     ],
-    gaps: [{ missing: 'The clean build runs only with export.mjs --build and the npm registry, so a routine run does not prove it', owner: 'export' }]
+    gaps: [
+      {
+        missing: 'The clean build runs only with export.mjs --build and the npm registry, so a routine run does not prove it',
+        owner: 'export'
+      }
+    ]
   },
   {
     id: 'export.reopen',
@@ -2655,11 +4355,20 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Close the project, come back later and find it as I left it',
     start: 'Business site after visible edits',
     routes: ['menu:File > Close Project', 'menu:File > Open Project…', 'welcome:Recent projects › card'],
-    outcome: 'The edit is in the document on disk and survives Close and Open Project; the assistant’s transcript and preview, page sharing settings and colour formats are as they were left',
+    outcome:
+      'The edit is in the document on disk and survives Close and Open Project; the assistant’s transcript and preview, page sharing settings and colour formats are as they were left',
     scenario: 'business-v1 · none',
     proof: [
-      { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'the edit survives Close Project and Open Project, through a preview held back on the way' },
-      { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'the project closed and opened again: the transcript and the preview as they were left' },
+      {
+        test: 'tests/e2e/outcomes.mjs',
+        kind: 'driver',
+        step: 'the edit survives Close Project and Open Project, through a preview held back on the way'
+      },
+      {
+        test: 'tests/e2e/assistant.mjs',
+        kind: 'driver',
+        step: 'the project closed and opened again: the transcript and the preview as they were left'
+      },
       { test: 'tests/e2e/page-sharing.mjs', kind: 'e2e', step: 'the project closed and opened again: every page still says the same' },
       { test: 'tests/e2e/colors.mjs', kind: 'e2e', step: 'each format survives closing and reopening the project' }
     ]
@@ -2670,11 +4379,24 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask the assistant to change the element I have selected',
     start: 'Business site, the Split hero selected, a scripted model connected',
-    routes: ['chat:Message', 'command:ai', 'key:askAi', 'menu:View > AI Assistant', 'item:context-menu:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Layers:Edit * with AI…'],
-    outcome: 'The composer names the selection; the edit lands on the element that was selected when the message was sent, even if the selection changes mid-run, and is saved in the page document and shown in the preview',
+    routes: [
+      'chat:Message',
+      'command:ai',
+      'key:askAi',
+      'menu:View > AI Assistant',
+      'item:context-menu:Edit with AI…',
+      'item:Layers:Edit with AI…',
+      'item:Layers:Edit * with AI…'
+    ],
+    outcome:
+      'The composer names the selection; the edit lands on the element that was selected when the message was sent, even if the selection changes mid-run, and is saved in the page document and shown in the preview',
     scenario: 'business-v1 · scripted',
     proof: [
-      { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'a selected element is edited; the target stays the one sent when the selection changes mid-run' },
+      {
+        test: 'tests/e2e/assistant.mjs',
+        kind: 'driver',
+        step: 'a selected element is edited; the target stays the one sent when the selection changes mid-run'
+      },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
       { test: 'tests/unit/agent.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-target.test.ts', kind: 'unit' },
@@ -2682,7 +4404,13 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
       { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu, View > AI Assistant in the installed menu, and Edit with AI… in the canvas and Layers menus (for one layer or several) are never chosen by an e2e script', owner: 'assistant' }]
+    gaps: [
+      {
+        missing:
+          'The configurable Edit with AI shortcut, Open AI chat in the command menu, View > AI Assistant in the installed menu, and Edit with AI… in the canvas and Layers menus (for one layer or several) are never chosen by an e2e script',
+        owner: 'assistant'
+      }
+    ]
   },
   {
     id: 'assistant.commands',
@@ -2690,10 +4418,13 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Start, find or steer an AI conversation from the command menu, or hand it what I typed there',
     start: 'Business site, the command menu open',
     routes: ['command:ai:new', 'command:ai:manage', 'command:ai:ask', 'command:ai:site', 'command:handoff:edit', 'command:handoff:ask'],
-    outcome: 'New AI conversation opens the chat on a fresh conversation; Ask AI a question switches the chat to Ask and Edit whole site with AI to Edit on the whole site; typed text that matches nothing is offered to the AI as a change or a question and lands in its message box to send',
+    outcome:
+      'New AI conversation opens the chat on a fresh conversation; Ask AI a question switches the chat to Ask and Edit whole site with AI to Edit on the whole site; typed text that matches nothing is offered to the AI as a change or a question and lands in its message box to send',
     scenario: 'unit fixtures · none',
     proof: [{ test: 'tests/unit/command-menu-ai-browser.test.ts', kind: 'unit' }],
-    gaps: [{ missing: 'No e2e script chooses these commands, and no test chooses Find, rename or delete AI conversations…', owner: 'assistant' }]
+    gaps: [
+      { missing: 'No e2e script chooses these commands, and no test chooses Find, rename or delete AI conversations…', owner: 'assistant' }
+    ]
   },
   {
     id: 'assistant.edit-page',
@@ -2701,10 +4432,23 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Ask the assistant to change one page or post, from its menu in Pages or Posts',
     start: 'Business site with a published post, a model connected',
     routes: ['item:Pages:Edit with AI…', 'item:Posts:Edit with AI…'],
-    outcome: 'The page opens and the chat becomes an edit of that page alone, nothing selected and the message box ready; from Posts the entry opens in the writer (the one being written saved first) and the chat becomes an edit of that entry',
+    outcome:
+      'The page opens and the chat becomes an edit of that page alone, nothing selected and the message box ready; from Posts the entry opens in the writer (the one being written saved first) and the chat becomes an edit of that entry',
     scenario: 'unit fixtures · none',
-    proof: [{ test: 'tests/unit/edit-with-ai.test.ts', kind: 'unit', step: 'opens the page chosen from the pages list as an edit of that page, with nothing selected' }],
-    gaps: [{ missing: 'No test chooses Edit with AI… from the Pages or Posts menu, and nothing proves the Posts one hands the chat the entry it opened', owner: 'assistant' }]
+    proof: [
+      {
+        test: 'tests/unit/edit-with-ai.test.ts',
+        kind: 'unit',
+        step: 'opens the page chosen from the pages list as an edit of that page, with nothing selected'
+      }
+    ],
+    gaps: [
+      {
+        missing:
+          'No test chooses Edit with AI… from the Pages or Posts menu, and nothing proves the Posts one hands the chat the entry it opened',
+        owner: 'assistant'
+      }
+    ]
   },
   {
     id: 'assistant.ask',
@@ -2712,13 +4456,22 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Ask the assistant a question without it changing anything',
     start: 'Business site with its own studio hours, viewed on Home',
     routes: ['chat:Mode', 'item:Chat:Ask', 'item:Chat:Edit', 'chat:Open in inspector', 'item:Chat:<data>'],
-    outcome: 'The answer quotes the site and names the Inspector’s path while the site and its history stay unchanged; the editor says the AI is reading and editing goes on; Open in inspector opens the page, selects the element and focuses the field, and says so once the row is gone',
+    outcome:
+      'The answer quotes the site and names the Inspector’s path while the site and its history stay unchanged; the editor says the AI is reading and editing goes on; Open in inspector opens the page, selects the element and focuses the field, and says so once the row is gone',
     scenario: 'Business starter · scripted model server',
     proof: [
       { test: 'tests/e2e/ai-ask.mjs', kind: 'e2e', step: 'the composer asks a read-only question' },
       { test: 'tests/e2e/ai-ask.mjs', kind: 'e2e', step: 'the answer quotes the hours and names the Inspector path, with nothing changed' },
-      { test: 'tests/e2e/ai-ask.mjs', kind: 'e2e', step: 'Open in inspector opens Contact, selects Contact details, opens Content and Hours, and focuses Value' },
-      { test: 'tests/e2e/ai-open-page.mjs', kind: 'e2e', step: 'the canvas shows Sofia, and Pages unfolds Team and Staff with her row selected' },
+      {
+        test: 'tests/e2e/ai-ask.mjs',
+        kind: 'e2e',
+        step: 'Open in inspector opens Contact, selects Contact details, opens Content and Hours, and focuses Value'
+      },
+      {
+        test: 'tests/e2e/ai-open-page.mjs',
+        kind: 'e2e',
+        step: 'the canvas shows Sofia, and Pages unfolds Team and Staff with her row selected'
+      },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'thread A: a read-only question about the page' }
     ]
   },
@@ -2727,11 +4480,22 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Stay in control of a run: approve or decline a wider change, stop it, or undo it',
     start: 'Business site, a run asking to go beyond the selection, or one that made two changes',
-    routes: ['chat:Yes, allow changes across the whole site', 'chat:No, only change the selection', 'chat:Undo turn', 'chat:Stop and undo', 'chat:Stop'],
-    outcome: 'Declined, the run stays within the selection and still edits it; approved, the wider change lands; Undo turn reverts both changes and the card says so; Stop ends the run stopped and its change is gone',
+    routes: [
+      'chat:Yes, allow changes across the whole site',
+      'chat:No, only change the selection',
+      'chat:Undo turn',
+      'chat:Stop and undo',
+      'chat:Stop'
+    ],
+    outcome:
+      'Declined, the run stays within the selection and still edits it; approved, the wider change lands; Undo turn reverts both changes and the card says so; Stop ends the run stopped and its change is gone',
     scenario: 'business-v1 · scripted',
     proof: [
-      { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'a wider change, declined: the run stays within the selection, and still edits it' },
+      {
+        test: 'tests/e2e/assistant.mjs',
+        kind: 'driver',
+        step: 'a wider change, declined: the run stays within the selection, and still edits it'
+      },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'a wider change, approved: the same change lands' },
       { test: 'tests/unit/composer-scope.test.ts', kind: 'unit' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'Undo turn reverts both changes, and the card says so' },
@@ -2746,17 +4510,30 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Answer the assistant’s questions, and keep working while it runs',
     start: 'A project, the AI column open, an interview request sent',
     routes: ['chat:Question › choice', 'chat:Message', 'chat:Conversations', 'panel:right rail buttons'],
-    outcome: 'Each question waits above the composer, which becomes the answer box; an empty answer sends nothing; a choice or Enter answers and every exchange stays after reopening; while it reads or waits, the editor says who must act and editing goes on; another thread opens mid-run while the run goes on in its own',
+    outcome:
+      'Each question waits above the composer, which becomes the answer box; an empty answer sends nothing; a choice or Enter answers and every exchange stays after reopening; while it reads or waits, the editor says who must act and editing goes on; another thread opens mid-run while the run goes on in its own',
     scenario: 'Blank starter · scripted model server; business-v1 · scripted',
     proof: [
-      { test: 'tests/e2e/ai-questions.mjs', kind: 'e2e', step: 'the first question waits above the composer, which becomes the answer box' },
+      {
+        test: 'tests/e2e/ai-questions.mjs',
+        kind: 'e2e',
+        step: 'the first question waits above the composer, which becomes the answer box'
+      },
       { test: 'tests/e2e/ai-questions.mjs', kind: 'e2e', step: 'an empty answer sends nothing' },
       { test: 'tests/e2e/ai-questions.mjs', kind: 'e2e', step: 'reopening the thread shows every question and answer' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'thread B: an interview, answered with a choice and then a typed answer' },
       { test: 'tests/unit/chat-questions.test.ts', kind: 'unit' },
       { test: 'tests/e2e/ai-ask.mjs', kind: 'e2e', step: 'while the AI reads, the editor says so and the author keeps editing' },
-      { test: 'tests/e2e/ai-questions.mjs', kind: 'e2e', step: 'while it waits, the editor says who must act and nothing keeps moving (issue #267)' },
-      { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'mid-run: another thread opens while the run goes on in its own, the dock switches away and back, and the held run’s wait is its own' }
+      {
+        test: 'tests/e2e/ai-questions.mjs',
+        kind: 'e2e',
+        step: 'while it waits, the editor says who must act and nothing keeps moving (issue #267)'
+      },
+      {
+        test: 'tests/e2e/assistant.mjs',
+        kind: 'driver',
+        step: 'mid-run: another thread opens while the run goes on in its own, the dock switches away and back, and the held run’s wait is its own'
+      }
     ]
   },
   {
@@ -2765,17 +4542,38 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Show the assistant a particular photo from my library',
     start: 'Two different photos both named hero in the library',
     routes: ['chat:Images', 'item:Chat:Browse in Assets…', 'panel:Assets › Use in AI chat', 'item:Chat:<data>', 'item:Chat:* (*)'],
-    outcome: 'The photo goes to the chat from its details and stays across a page switch; removed before sending, nothing is sent; sent, the model gets its asset ID and name and never the picture; a question shows both photos told apart by ID and the choice answers with that exact one',
+    outcome:
+      'The photo goes to the chat from its details and stays across a page switch; removed before sending, nothing is sent; sent, the model gets its asset ID and name and never the picture; a question shows both photos told apart by ID and the choice answers with that exact one',
     scenario: 'Blank starter · scripted model server',
     proof: [
-      { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'the second photo, opened in Assets, says which one it is and goes to the AI chat' },
-      { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'attached again and sent: the model gets the asset ID and name, never the picture' },
+      {
+        test: 'tests/e2e/ai-images.mjs',
+        kind: 'e2e',
+        step: 'the second photo, opened in Assets, says which one it is and goes to the AI chat'
+      },
+      {
+        test: 'tests/e2e/ai-images.mjs',
+        kind: 'e2e',
+        step: 'attached again and sent: the model gets the asset ID and name, never the picture'
+      },
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'choosing the other photo from its preview answers with that exact photo' },
-      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'the blue photo goes to the AI chat from Assets, and the request may change the whole site' },
+      {
+        test: 'tests/e2e/ai-media-journey.mjs',
+        kind: 'e2e',
+        step: 'the blue photo goes to the AI chat from Assets, and the request may change the whole site'
+      },
       { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'the assistant looks up both photos and asks which one to use' },
-      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'the author compares them and chooses the warm photo; the edit uses exactly that one' },
+      {
+        test: 'tests/e2e/ai-media-journey.mjs',
+        kind: 'e2e',
+        step: 'the author compares them and chooses the warm photo; the edit uses exactly that one'
+      },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'with the image attached from the composer’s picker' },
-      { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'attaches an image once per message, up to four, and takes one out again' },
+      {
+        test: 'tests/unit/chat-drafts.test.ts',
+        kind: 'unit',
+        step: 'attaches an image once per message, up to four, and takes one out again'
+      },
       { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the attach button whatever Assets holds' }
     ],
     gaps: [{ missing: 'Browse in Assets… in the composer’s image menu is never chosen by a test', owner: 'assistant' }]
@@ -2786,15 +4584,38 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Answer the assistant’s question with a photo of my own, from my library or my computer',
     start: 'The AI waits on a question about which photo to use, and the photo is not among those it offered',
     routes: ['item:Chat:Add an image from your computer…'],
-    outcome: 'A library photo picked from the answer box’s image menu, or one image dropped, pasted or added from the computer, answers the question; a new one is imported into Assets beside the waiting request, kept when it is stopped, and never attached to the next message; the model gets its asset ID, size and alt suggestion; a question about scope or where forms send, or one already answered, takes no image (issue #1968)',
+    outcome:
+      'A library photo picked from the answer box’s image menu, or one image dropped, pasted or added from the computer, answers the question; a new one is imported into Assets beside the waiting request, kept when it is stopped, and never attached to the next message; the model gets its asset ID, size and alt suggestion; a question about scope or where forms send, or one already answered, takes no image (issue #1968)',
     scenario: 'Blank starter · scripted model',
     proof: [
-      { test: 'tests/unit/chat-renders-browser.test.ts', kind: 'unit', step: 'answers a waiting question with a library image, or with a picture pasted into the answer box (#1968)' },
-      { test: 'tests/unit/chat-drop-documents.test.ts', kind: 'unit', step: 'opens the chooser for one file, and adds none when more than one was chosen' },
-      { test: 'tests/unit/save-while-asking-run.test.ts', kind: 'unit', step: 'imports a new photo during an edit request, answers with it, and keeps it when the request is stopped' },
-      { test: 'tests/unit/agent.test.ts', kind: 'unit', step: 'takes the author’s own library image as the answer, one the question did not offer (#1968)' }
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'answers a waiting question with a library image, or with a picture pasted into the answer box (#1968)'
+      },
+      {
+        test: 'tests/unit/chat-drop-documents.test.ts',
+        kind: 'unit',
+        step: 'opens the chooser for one file, and adds none when more than one was chosen'
+      },
+      {
+        test: 'tests/unit/save-while-asking-run.test.ts',
+        kind: 'unit',
+        step: 'imports a new photo during an edit request, answers with it, and keeps it when the request is stopped'
+      },
+      {
+        test: 'tests/unit/agent.test.ts',
+        kind: 'unit',
+        step: 'takes the author’s own library image as the answer, one the question did not offer (#1968)'
+      }
     ],
-    gaps: [{ missing: 'Add an image from your computer… is never chosen in the built app by an e2e script; the chooser path is proved only with the review mocked', owner: 'assistant' }]
+    gaps: [
+      {
+        missing:
+          'Add an image from your computer… is never chosen in the built app by an e2e script; the chooser path is proved only with the review mocked',
+        owner: 'assistant'
+      }
+    ]
   },
   {
     id: 'assistant.web-page',
@@ -2802,12 +4623,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Have the assistant read my live website by its address, to rebuild it or draw on it',
     start: 'A public website, named by its address in a chat message or an answer',
     routes: ['chat:Message'],
-    outcome: 'The assistant reads the page named and the same-site links it gives, as untrusted reference material, a part at a time; the chat says Fetching a web page; an address the author did not name, a private or local one, a redirect to either, a file that is no page, and one too large or too slow are refused with a reason; a collaborator’s request never reads one',
+    outcome:
+      'The assistant reads the page named and the same-site links it gives, as untrusted reference material, a part at a time; the chat says Fetching a web page; an address the author did not name, a private or local one, a redirect to either, a file that is no page, and one too large or too slow are refused with a reason; a collaborator’s request never reads one',
     scenario: 'Business starter · fake model adapter · a site served by the test',
     proof: [
-      { test: 'tests/unit/web-page.test.ts', kind: 'unit', step: 'reads what the author named and the same-site links it gave, each once, and nothing made up before any lookup' },
+      {
+        test: 'tests/unit/web-page.test.ts',
+        kind: 'unit',
+        step: 'reads what the author named and the same-site links it gave, each once, and nothing made up before any lookup'
+      },
       { test: 'tests/unit/web-page.test.ts', kind: 'unit', step: 'refuses a redirect to a private address or another scheme' },
-      { test: 'tests/unit/agent-web-page.test.ts', kind: 'unit', step: 'gives the model a named page as bounded, untrusted reference material, and says so in the activity feed' }
+      {
+        test: 'tests/unit/agent-web-page.test.ts',
+        kind: 'unit',
+        step: 'gives the model a named page as bounded, untrusted reference material, and says so in the activity feed'
+      }
     ]
   },
   {
@@ -2816,13 +4646,30 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Have the assistant map the pages of my live website by its address, to plan rebuilding several of them',
     start: 'A public website, named by its address in a chat message or an answer',
     routes: ['chat:Message'],
-    outcome: 'The assistant maps the named site’s pages from its home page navigation, robots.txt and sitemaps (indexes and gzip files included), or its home page links without a sitemap, on that site’s origin alone; sections the request leaves out and pages past its limit are counted, not listed; the result shows sections by size, then pages a part at a time, within the model’s room; the pages it showed can then be read; the chat says Mapping a website; an unnamed, private or local site, and a redirect off the site, are refused; a collaborator’s request never maps one',
+    outcome:
+      'The assistant maps the named site’s pages from its home page navigation, robots.txt and sitemaps (indexes and gzip files included), or its home page links without a sitemap, on that site’s origin alone; sections the request leaves out and pages past its limit are counted, not listed; the result shows sections by size, then pages a part at a time, within the model’s room; the pages it showed can then be read; the chat says Mapping a website; an unnamed, private or local site, and a redirect off the site, are refused; a collaborator’s request never maps one',
     scenario: 'Business starter · fake model adapter · sites served by the test',
     proof: [
-      { test: 'tests/unit/site-map.test.ts', kind: 'unit', step: 'reads the sitemaps its robots.txt names, an index and those it lists, with the navigation first, each page once' },
-      { test: 'tests/unit/site-map.test.ts', kind: 'unit', step: 'maps only a site the author named, never a private one, and asks nothing before deciding' },
-      { test: 'tests/unit/site-map-tool.test.ts', kind: 'unit', step: 'keeps each result to its room, and reads on through every page kept, each once' },
-      { test: 'tests/unit/agent-web-page.test.ts', kind: 'unit', step: 'maps a site the author named, without the sections they leave out, and lets the pages it showed be read' }
+      {
+        test: 'tests/unit/site-map.test.ts',
+        kind: 'unit',
+        step: 'reads the sitemaps its robots.txt names, an index and those it lists, with the navigation first, each page once'
+      },
+      {
+        test: 'tests/unit/site-map.test.ts',
+        kind: 'unit',
+        step: 'maps only a site the author named, never a private one, and asks nothing before deciding'
+      },
+      {
+        test: 'tests/unit/site-map-tool.test.ts',
+        kind: 'unit',
+        step: 'keeps each result to its room, and reads on through every page kept, each once'
+      },
+      {
+        test: 'tests/unit/agent-web-page.test.ts',
+        kind: 'unit',
+        step: 'maps a site the author named, without the sections they leave out, and lets the pages it showed be read'
+      }
     ]
   },
   {
@@ -2831,7 +4678,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',
     start: 'terms.md and a pricing CSV on this computer',
     routes: ['item:Chat:Text files…'],
-    outcome: 'Each file joins the unsent message as a removable chip and stays with it as it moves, is sent and is tried again; binary, invalid, oversized and extra files are refused by name; the model gets each file whole or its start, reads the rest with read_attached_file, and nothing goes into Assets or an export',
+    outcome:
+      'Each file joins the unsent message as a removable chip and stays with it as it moves, is sent and is tried again; binary, invalid, oversized and extra files are refused by name; the model gets each file whole or its start, reads the rest with read_attached_file, and nothing goes into Assets or an export',
     scenario: 'Business starter · fake model adapter',
     proof: [
       { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'a chosen file read by main' },
@@ -2848,24 +4696,50 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Find, rename or delete a conversation, and come back to a message I had not sent',
     start: 'A project with several conversations and unsent text',
-    routes: ['chat:Conversations', 'chat:New conversation', 'item:Chat:Find, rename or delete…', 'item:Chat:Clear history…', 'chat:Message', 'item:Chat:Message with *', 'chat:Continue', 'item:Chat:<data>'],
-    outcome: 'A continued conversation moves to the top; it is renamed and found by a phrase from a later request; one is deleted after a cancelled attempt, its draft with it; each conversation keeps its own draft across switches, projects and a restart; an unfinished request offers Continue; after a reopen the kept threads and the site edit are there',
+    routes: [
+      'chat:Conversations',
+      'chat:New conversation',
+      'item:Chat:Find, rename or delete…',
+      'item:Chat:Clear history…',
+      'chat:Message',
+      'item:Chat:Message with *',
+      'chat:Continue',
+      'item:Chat:<data>'
+    ],
+    outcome:
+      'A continued conversation moves to the top; it is renamed and found by a phrase from a later request; one is deleted after a cancelled attempt, its draft with it; each conversation keeps its own draft across switches, projects and a restart; an unfinished request offers Continue; after a reopen the kept threads and the site edit are there',
     scenario: 'Blank starter · scripted model server',
     proof: [
       { test: 'tests/e2e/conversations.mjs', kind: 'e2e', step: 'the keeper reopened from the manager and continued: it moves to the top' },
       { test: 'tests/e2e/conversations.mjs', kind: 'e2e', step: 'found by a distinctive phrase from a later request' },
       { test: 'tests/e2e/conversations.mjs', kind: 'e2e', step: 'deleting it: cancelled once, then confirmed' },
-      { test: 'tests/e2e/conversations.mjs', kind: 'e2e', step: 'the project closed and opened again: the kept threads, their messages and the site edit are there' },
+      {
+        test: 'tests/e2e/conversations.mjs',
+        kind: 'e2e',
+        step: 'the project closed and opened again: the kept threads, their messages and the site edit are there'
+      },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'thread A reopened from the history: its own turns, and none of B’s' },
       { test: 'tests/unit/conversations.test.ts', kind: 'unit' },
-      { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'clearing history right after a request finishes does not bring its transcript back' },
+      {
+        test: 'tests/unit/chat-drafts.test.ts',
+        kind: 'unit',
+        step: 'clearing history right after a request finishes does not bring its transcript back'
+      },
       { test: 'tests/e2e/chat-drafts.mjs', kind: 'e2e', step: 'returning to a thread restores its own draft, across earlier threads' },
       { test: 'tests/e2e/chat-drafts.mjs', kind: 'e2e', step: 'a draft left in a new conversation can be picked up again' },
       { test: 'tests/e2e/chat-drafts.mjs', kind: 'e2e', step: 'a draft in a new conversation survives a restart' },
       { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'a new Kloof thread is left with an unsent draft and the blue photo' },
-      { test: 'tests/e2e/ai-media-journey.mjs', kind: 'e2e', step: 'Kloof again: its draft and photo are back, and the first conversation shows the question, the answer and the edit' },
+      {
+        test: 'tests/e2e/ai-media-journey.mjs',
+        kind: 'e2e',
+        step: 'Kloof again: its draft and photo are back, and the first conversation shows the question, the answer and the edit'
+      },
       { test: 'tests/e2e/chat-drafts.mjs', kind: 'e2e', step: 'an unfinished request offers Continue' },
-      { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'keeps a message that has only images as a draft: listed, restored and moved with its conversation' }
+      {
+        test: 'tests/unit/chat-drafts.test.ts',
+        kind: 'unit',
+        step: 'keeps a message that has only images as a draft: listed, restored and moved with its conversation'
+      }
     ],
     gaps: [{ missing: 'Clear history… is never chosen by an e2e script', owner: 'assistant' }]
   },
@@ -2875,11 +4749,20 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Try again when the AI provider failed',
     start: 'A request that the provider refuses or cannot answer',
     routes: ['chat:Edit and try again', 'chat:Try again'],
-    outcome: 'The failure shows on its turn saying nothing changed; Edit and try again sends the request again as a new run; Try again lands it once the model answers',
+    outcome:
+      'The failure shows on its turn saying nothing changed; Edit and try again sends the request again as a new run; Try again lands it once the model answers',
     scenario: 'business-v1 · scripted; Business starter · scripted model server',
     proof: [
-      { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'a provider failure shows on its turn; Edit and try again sends the request again as a new run' },
-      { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'no server: Chat says so instead of offering starters, and a request fails saying nothing changed' },
+      {
+        test: 'tests/e2e/assistant.mjs',
+        kind: 'driver',
+        step: 'a provider failure shows on its turn; Edit and try again sends the request again as a new run'
+      },
+      {
+        test: 'tests/e2e/local.mjs',
+        kind: 'e2e',
+        step: 'no server: Chat says so instead of offering starters, and a request fails saying nothing changed'
+      },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'once the model answers, Try again lands the same request' },
       { test: 'tests/unit/adapters.test.ts', kind: 'unit' }
     ]
@@ -2890,12 +4773,17 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Use an AI model running on my own computer',
     start: 'Business site, Settings › AI assistant',
     routes: ['toolbar:Settings', 'dialog:Settings › AI assistant › Local model', 'dialog:Settings › Test connection', 'chat:Model'],
-    outcome: 'A preset is picked, the server’s models discovered and one chosen, the connection tested; a cloud key in the Local field is refused and never sent; each turn names its model; switching servers or models moves the requests, and a message goes only to the model the composer named',
+    outcome:
+      'A preset is picked, the server’s models discovered and one chosen, the connection tested; a cloud key in the Local field is refused and never sent; each turn names its model; switching servers or models moves the requests, and a message goes only to the model the composer named',
     scenario: 'Business starter · scripted model server',
     proof: [
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'the server models are discovered and the second is chosen' },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a cloud key pasted into the Local key field is refused, and never sent' },
-      { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a message goes only to the model the composer named when the server changes its first model' },
+      {
+        test: 'tests/e2e/local.mjs',
+        kind: 'e2e',
+        step: 'a message goes only to the model the composer named when the server changes its first model'
+      },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a second server: the model menu and the requests follow it' },
       { test: 'tests/unit/local-adapter.test.ts', kind: 'unit' },
       { test: 'tests/unit/local-model-per-server.test.ts', kind: 'unit' },
@@ -2907,14 +4795,36 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Try another model in one chat, and make it the default if I like it',
     start: 'A project open, two providers set up',
-    routes: ['chat:Model', 'item:Chat:Make * the default', 'item:Chat:Make Automatic the default', 'dialog:App settings › AI assistant › Default model'],
-    outcome: 'A pick in the chat’s model menu sends that chat’s messages to it and leaves the default and every other chat alone; Make default saves it (or Automatic routing) as the model new chats start with',
+    routes: [
+      'chat:Model',
+      'item:Chat:Make * the default',
+      'item:Chat:Make Automatic the default',
+      'dialog:App settings › AI assistant › Default model'
+    ],
+    outcome:
+      'A pick in the chat’s model menu sends that chat’s messages to it and leaves the default and every other chat alone; Make default saves it (or Automatic routing) as the model new chats start with',
     scenario: 'Blank starter · fake bridge',
     proof: [
-      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)' },
-      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'routes this chat automatically from the menu, sending no one model, and makes that the default (#3866)' },
-      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'makes this chat’s model the default, and goes by what main holds when that could not be saved' },
-      { test: 'tests/unit/settings-provider-activation-browser.test.ts', kind: 'unit', step: 'leaves a default that is set up alone, and changes it only from the Default model menu' }
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
+        step: 'switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)'
+      },
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
+        step: 'routes this chat automatically from the menu, sending no one model, and makes that the default (#3866)'
+      },
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
+        step: 'makes this chat’s model the default, and goes by what main holds when that could not be saved'
+      },
+      {
+        test: 'tests/unit/settings-provider-activation-browser.test.ts',
+        kind: 'unit',
+        step: 'leaves a default that is set up alone, and changes it only from the Default model menu'
+      }
     ]
   },
   {
@@ -2923,12 +4833,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Ask the assistant to change a component’s design everywhere',
     start: 'Business site, the hero edited everywhere, Developer mode off',
     routes: ['item:Inspector:Edit everywhere…', 'chat:Message'],
-    outcome: 'The composer is about the component, not the page behind it; asking for an editable tagline adds a property and binds a new element to it, and nothing on the page changes; finishing takes the composer back to the page',
+    outcome:
+      'The composer is about the component, not the page behind it; asking for an editable tagline adds a property and binds a new element to it, and nothing on the page changes; finishing takes the composer back to the page',
     scenario: 'Business starter · scripted model server',
     proof: [
       { test: 'tests/e2e/ai-edit-everywhere.mjs', kind: 'e2e', step: 'the composer is about the component, not the page behind it' },
-      { test: 'tests/e2e/ai-edit-everywhere.mjs', kind: 'e2e', step: 'asking for an editable tagline adds a property and binds a new element to it, and nothing else' },
-      { test: 'tests/unit/agent.test.ts', kind: 'unit', step: 'adds an editable element to the whole component from its overview, and nothing outside it' }
+      {
+        test: 'tests/e2e/ai-edit-everywhere.mjs',
+        kind: 'e2e',
+        step: 'asking for an editable tagline adds a property and binds a new element to it, and nothing else'
+      },
+      {
+        test: 'tests/unit/agent.test.ts',
+        kind: 'unit',
+        step: 'adds an editable element to the whole component from its overview, and nothing outside it'
+      }
     ]
   },
   {
@@ -2940,8 +4859,16 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'Write with AI opens the AI panel about that page with the message box focused, before a provider is connected too',
     scenario: 'Blank starter · none',
     proof: [
-      { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'with no AI provider, Write with AI still opens a message box for the page’s copy' },
-      { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'with a provider connected, Write with AI focuses the message box about the empty page' },
+      {
+        test: 'tests/e2e/page-starters.mjs',
+        kind: 'e2e',
+        step: 'with no AI provider, Write with AI still opens a message box for the page’s copy'
+      },
+      {
+        test: 'tests/e2e/page-starters.mjs',
+        kind: 'e2e',
+        step: 'with a provider connected, Write with AI focuses the message box about the empty page'
+      },
       { test: 'tests/unit/write-with-ai.test.ts', kind: 'unit' }
     ]
   },
@@ -2951,10 +4878,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Have the assistant fix problems the checks found',
     start: 'A page with readability defects, or SEO findings in Project health or the Export dialog',
     routes: ['dialog:Project health › Fix with AI', 'dialog:Export › Fix with AI', 'chat:Message'],
-    outcome: 'The layout inspection the assistant runs reports each defect on the element to change, an operation given that reference fixes it, and the page then reports nothing; a finding or warning the AI can fix becomes a request about that element, page, entry or the whole site, and none is offered for what it cannot reach',
+    outcome:
+      'The layout inspection the assistant runs reports each defect on the element to change, an operation given that reference fixes it, and the page then reports nothing; a finding or warning the AI can fix becomes a request about that element, page, entry or the whole site, and none is offered for what it cannot reach',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
-      { test: 'tests/unit/seo-handoff.test.ts', kind: 'unit', step: 'offers none for what the AI can’t fix, what it can’t reach, or what has gone' },
+      {
+        test: 'tests/unit/seo-handoff.test.ts',
+        kind: 'unit',
+        step: 'offers none for what the AI can’t fix, what it can’t reach, or what has gone'
+      },
       { test: 'tests/e2e/inspect-layout.mjs', kind: 'e2e', step: 'each defect is reported on the element to change' },
       { test: 'tests/e2e/inspect-layout.mjs', kind: 'e2e', step: 'fixed through the references it gave, the page reports nothing again' },
       { test: 'tests/unit/inspect-layout.test.ts', kind: 'unit' }
@@ -2967,14 +4899,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Make changes with a real AI provider',
     start: 'Business site with a real OpenAI key',
     routes: ['chat:Message'],
-    outcome: 'A targeted edit changes only the element selected when it was sent; a multi-step request adds a page and updates shared navigation; a configured provider’s requests are capped and time-bounded by the app',
+    outcome:
+      'A targeted edit changes only the element selected when it was sent; a multi-step request adds a page and updates shared navigation; a configured provider’s requests are capped and time-bounded by the app',
     scenario: 'Business starter · live provider',
     proof: [
       { test: 'tests/e2e/ai.mjs', kind: 'e2e', step: 'A01: a targeted edit changes only the element selected when it was sent' },
       { test: 'tests/e2e/ai.mjs', kind: 'e2e', step: 'A02: a multi-step request adds a page and updates shared navigation' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'a configured provider, by explicit opt-in' }
     ],
-    gaps: [{ missing: 'ai.mjs costs money and runs only when asked, so routine runs prove the assistant against scripted models only', owner: 'assistant', issue: 130 }]
+    gaps: [
+      {
+        missing: 'ai.mjs costs money and runs only when asked, so routine runs prove the assistant against scripted models only',
+        owner: 'assistant',
+        issue: 130
+      }
+    ]
   },
   // ---- posts ----
   {
@@ -2993,7 +4932,8 @@ export const INTERACTIONS: Interaction[] = [
       'item:Posts:Duplicate as draft',
       'item:Posts:Delete *…'
     ],
-    outcome: 'A new post creates the blog and opens the centred writer; headings, lists, a page link and a library picture with its caption are saved; nothing typed is lost on switching panels; Undo and Redo are the project’s; the featured image is chosen, imported and removed in the visual picker, each an undo step',
+    outcome:
+      'A new post creates the blog and opens the centred writer; headings, lists, a page link and a library picture with its caption are saved; nothing typed is lost on switching panels; Undo and Redo are the project’s; the featured image is chosen, imported and removed in the visual picker, each an undo step',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'the Content tab starts the blog in one click, and a new post opens the writer' },
@@ -3002,7 +4942,11 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'Undo and Redo are the project’s, kept with it' },
       { test: 'tests/unit/post-workspace.test.ts', kind: 'unit' },
       { test: 'tests/unit/post-draft.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'the featured image is chosen, imported and removed in the visual picker, each an undo step (#563)' }
+      {
+        test: 'tests/e2e/posts.mjs',
+        kind: 'e2e',
+        step: 'the featured image is chosen, imported and removed in the visual picker, each an undo step (#563)'
+      }
     ],
     gaps: [{ missing: 'Duplicate as draft and Delete in a post’s menu are never chosen by a test', owner: 'posts' }]
   },
@@ -3012,11 +4956,20 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Copy an article as Markdown with its front matter (#3034)',
     start: 'A blog with a post open in the writer, a post’s options open in Content',
     routes: ['item:Posts:Copy as Markdown'],
-    outcome: 'The open post is saved first and copied as it is on screen, or nothing is copied and a notice says why; the copy has YAML front matter in the keys the Markdown folder import reads, links as site paths, pictures as their captions or descriptions, and the notice says image files are not included',
+    outcome:
+      'The open post is saved first and copied as it is on screen, or nothing is copied and a notice says why; the copy has YAML front matter in the keys the Markdown folder import reads, links as site paths, pictures as their captions or descriptions, and the notice says image files are not included',
     scenario: 'unit fixtures · none',
     proof: [
-      { test: 'tests/unit/post-create-typing-browser.test.ts', kind: 'unit', step: 'saves what is typed in the open post before copying it as Markdown (#3034)' },
-      { test: 'tests/unit/post-create-typing-browser.test.ts', kind: 'unit', step: 'copies nothing while the open post has a change it could not save (#3034)' },
+      {
+        test: 'tests/unit/post-create-typing-browser.test.ts',
+        kind: 'unit',
+        step: 'saves what is typed in the open post before copying it as Markdown (#3034)'
+      },
+      {
+        test: 'tests/unit/post-create-typing-browser.test.ts',
+        kind: 'unit',
+        step: 'copies nothing while the open post has a change it could not save (#3034)'
+      },
       { test: 'tests/unit/entry-markdown.test.ts', kind: 'unit' }
     ],
     gaps: []
@@ -3027,29 +4980,53 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Change an entry’s date from the list without opening it (#3031)',
     start: 'A blog with posts, a post’s options open in Content',
     routes: ['item:Posts:Change date…'],
-    outcome: 'The new date is saved as an entry.update of publishedAt alone, a published entry stays published and a draft a draft, the list re-sorts, the entry open in the writer keeps its text; a date that is no real day, a synced collection, an entry deleted meanwhile or a stored date changed since the dialog opened is refused, never overwriting the newer one',
+    outcome:
+      'The new date is saved as an entry.update of publishedAt alone, a published entry stays published and a draft a draft, the list re-sorts, the entry open in the writer keeps its text; a date that is no real day, a synced collection, an entry deleted meanwhile or a stored date changed since the dialog opened is refused, never overwriting the newer one',
     scenario: 'unit fixtures · none',
     proof: [{ test: 'tests/unit/post-change-date.test.ts', kind: 'unit' }],
-    gaps: [{ missing: 'Change date… in a post’s menu is never chosen by a browser test: its plan is proved, not the dialog', owner: 'posts' }]
+    gaps: [
+      { missing: 'Change date… in a post’s menu is never chosen by a browser test: its plan is proved, not the dialog', owner: 'posts' }
+    ]
   },
   {
     id: 'posts.publish',
     area: 'posts',
     intent: 'Publish a post, backdated if need be, and set how it shows in search and shared links',
     start: 'A post being written',
-    routes: ['item:PostWriter:Save draft', 'item:PostWriter:Go to * details', 'item:PostWriter:Move to drafts', 'panel:Posts › Date', 'panel:Posts › Add to next publish', 'panel:Posts › Preview in site', 'panel:Posts › Search & sharing'],
-    outcome: 'The draft previews in the site’s header and footer; backdated and published it shows in the site; Search & sharing previews it as results, a shared link and structured data as it is typed; the exported website has the published posts, keeps a renamed one’s old address, and leaves the draft out of pages and sitemap',
+    routes: [
+      'item:PostWriter:Save draft',
+      'item:PostWriter:Go to * details',
+      'item:PostWriter:Move to drafts',
+      'panel:Posts › Date',
+      'panel:Posts › Add to next publish',
+      'panel:Posts › Preview in site',
+      'panel:Posts › Search & sharing'
+    ],
+    outcome:
+      'The draft previews in the site’s header and footer; backdated and published it shows in the site; Search & sharing previews it as results, a shared link and structured data as it is typed; the exported website has the published posts, keeps a renamed one’s old address, and leaves the draft out of pages and sitemap',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'saved as a draft, previewed in the site' },
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'the queued post in the site preview' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: posts published, one renamed after publishing, and a draft' },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: the website has the published posts, keeps the renamed one' },
-      { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#393: the sitemap under /studio lists each published post with the day it last changed, and no draft' },
+      {
+        test: 'tests/e2e/export.mjs',
+        kind: 'e2e',
+        step: '#393: the sitemap under /studio lists each published post with the day it last changed, and no draft'
+      },
       { test: 'tests/unit/posts-articles.test.ts', kind: 'unit' },
       { test: 'tests/unit/collection-routes.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/seo-view.mjs', kind: 'e2e', step: 'a post’s search result, link preview and structured data follow what is typed before it is saved (#597)' },
-      { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'Search & sharing keeps its fields and meters, and opens the post in the SEO view with what is typed saved first (#708)' },
+      {
+        test: 'tests/e2e/seo-view.mjs',
+        kind: 'e2e',
+        step: 'a post’s search result, link preview and structured data follow what is typed before it is saved (#597)'
+      },
+      {
+        test: 'tests/e2e/posts.mjs',
+        kind: 'e2e',
+        step: 'Search & sharing keeps its fields and meters, and opens the post in the SEO view with what is typed saved first (#708)'
+      },
       { test: 'tests/e2e/seo-health.mjs', kind: 'e2e', step: 'entry: from a page, Open post opens the post with its excerpt focused' },
       { test: 'tests/unit/entry-seo.test.ts', kind: 'unit' }
     ]
@@ -3059,16 +5036,37 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'File posts under categories and tags, and manage them',
     start: 'Business site with three posts, two published',
-    routes: ['panel:Posts › Categories and tags', 'item:Posts:*…', 'panel:Posts › writer › Category', 'panel:Posts › Filter', 'panel:Posts › options › Sort', 'item:Posts:Show full titles', 'item:Posts:<data>'],
-    outcome: 'Categories and tags are added in the manager and as they are typed; the list narrows by category, status and words, and its options show every title whole; a rename moves the address, its posts and a list of posts choosing it in one undo step; a delete says how many posts it is on and is refused while a list chooses it',
+    routes: [
+      'panel:Posts › Categories and tags',
+      'item:Posts:*…',
+      'panel:Posts › writer › Category',
+      'panel:Posts › Filter',
+      'panel:Posts › options › Sort',
+      'item:Posts:Show full titles',
+      'item:Posts:<data>'
+    ],
+    outcome:
+      'Categories and tags are added in the manager and as they are typed; the list narrows by category, status and words, and its options show every title whole; a rename moves the address, its posts and a list of posts choosing it in one undo step; a delete says how many posts it is on and is refused while a list chooses it',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/post-taxonomy.mjs', kind: 'e2e', step: 'categories and tags added in the manager' },
       { test: 'tests/e2e/post-taxonomy.mjs', kind: 'e2e', step: 'the list narrowed by category, by Published or Drafts, and by its words' },
-      { test: 'tests/e2e/post-taxonomy.mjs', kind: 'e2e', step: 'the category renamed: its address, its posts and the list on Home follow it in one step' },
-      { test: 'tests/e2e/post-taxonomy.mjs', kind: 'e2e', step: 'deleting a category says how many posts it is on; one a list of posts chooses is refused' },
+      {
+        test: 'tests/e2e/post-taxonomy.mjs',
+        kind: 'e2e',
+        step: 'the category renamed: its address, its posts and the list on Home follow it in one step'
+      },
+      {
+        test: 'tests/e2e/post-taxonomy.mjs',
+        kind: 'e2e',
+        step: 'deleting a category says how many posts it is on; one a list of posts chooses is refused'
+      },
       { test: 'tests/unit/post-taxonomy.test.ts', kind: 'unit' },
-      { test: 'tests/unit/post-create-typing-browser.test.ts', kind: 'unit', step: 'shows every title whole from the list’s options, then two lines again' }
+      {
+        test: 'tests/unit/post-create-typing-browser.test.ts',
+        kind: 'unit',
+        step: 'shows every title whole from the list’s options, then two lines again'
+      }
     ],
     gaps: [{ missing: 'Sorting the list from its options menu is never chosen by a test', owner: 'posts' }]
   },
@@ -3089,21 +5087,55 @@ export const INTERACTIONS: Interaction[] = [
       'item:Posts:*…',
       'item:Posts:Delete *…'
     ],
-    outcome: 'Shift+click and Shift+Down pick a range, Cmd+click one more or one less, Cmd+Space one more, and Select all what the filter shows; a filter lets go of the picked posts it hides; the picked posts are added to the next publish, filed under a category or deleted as one change, and a picked row’s menu offers what is done to them all; adding several or moving them to drafts changes only those not already so',
+    outcome:
+      'Shift+click and Shift+Down pick a range, Cmd+click one more or one less, Cmd+Space one more, and Select all what the filter shows; a filter lets go of the picked posts it hides; the picked posts are added to the next publish, filed under a category or deleted as one change, and a picked row’s menu offers what is done to them all; adding several or moving them to drafts changes only those not already so',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'picks a range with Shift+click and one more or one less with Cmd+click, keeping the open post apart' },
-      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'picks from the keyboard: Shift+Down for a range, Cmd+Space for one more, Cmd+A for all shown' },
-      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'a filter that hides picked posts lets go of them, so nothing hidden is changed' },
-      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'selects all a filter shows, adds them to the next publish as one change, and leaves the posts it hides alone' },
-      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'files the picked posts under a category from the dialog, in one change' },
-      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'deletes the picked posts with one question and one change, and keeps the one that is linked to picked' },
-      { test: 'tests/unit/posts-bulk-browser.test.ts', kind: 'unit', step: 'a picked row’s menu offers what is done to them all, and its own commands' },
-      { test: 'tests/unit/posts-bulk.test.ts', kind: 'unit', step: 'changes only those not already so, as one change, and names the drafts dated after today' }
+      {
+        test: 'tests/unit/posts-bulk-browser.test.ts',
+        kind: 'unit',
+        step: 'picks a range with Shift+click and one more or one less with Cmd+click, keeping the open post apart'
+      },
+      {
+        test: 'tests/unit/posts-bulk-browser.test.ts',
+        kind: 'unit',
+        step: 'picks from the keyboard: Shift+Down for a range, Cmd+Space for one more, Cmd+A for all shown'
+      },
+      {
+        test: 'tests/unit/posts-bulk-browser.test.ts',
+        kind: 'unit',
+        step: 'a filter that hides picked posts lets go of them, so nothing hidden is changed'
+      },
+      {
+        test: 'tests/unit/posts-bulk-browser.test.ts',
+        kind: 'unit',
+        step: 'selects all a filter shows, adds them to the next publish as one change, and leaves the posts it hides alone'
+      },
+      {
+        test: 'tests/unit/posts-bulk-browser.test.ts',
+        kind: 'unit',
+        step: 'files the picked posts under a category from the dialog, in one change'
+      },
+      {
+        test: 'tests/unit/posts-bulk-browser.test.ts',
+        kind: 'unit',
+        step: 'deletes the picked posts with one question and one change, and keeps the one that is linked to picked'
+      },
+      {
+        test: 'tests/unit/posts-bulk-browser.test.ts',
+        kind: 'unit',
+        step: 'a picked row’s menu offers what is done to them all, and its own commands'
+      },
+      {
+        test: 'tests/unit/posts-bulk.test.ts',
+        kind: 'unit',
+        step: 'changes only those not already so, as one change, and names the drafts dated after today'
+      }
     ],
     gaps: [
       {
-        missing: 'From the picked posts’ Actions menu, Move to drafts (counted or not), Add to next publish when only some are drafts, Select all and Clear selection are never chosen by a test, nor a row menu’s Select post; Select all is chosen only from the list’s options',
+        missing:
+          'From the picked posts’ Actions menu, Move to drafts (counted or not), Add to next publish when only some are drafts, Select all and Clear selection are never chosen by a test, nor a row menu’s Select post; Select all is chosen only from the list’s options',
         owner: 'posts'
       }
     ]
@@ -3113,18 +5145,46 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Bring my blog over from WordPress or a folder of Markdown',
     start: 'Business site, a WordPress export with its uploads folder and a folder of Markdown posts',
-    routes: ['panel:Posts › Import…', 'panel:Pages › Pages options', 'item:Posts:Import…', 'item:Pages:Import…', 'dialog:Import › Choose a file…', 'dialog:Import › Choose a folder…', 'dialog:Import › Drop a file or folder', 'menu:File > Import…', 'command:import', 'item:Toolbar:Import…'],
-    outcome: 'One Import dialog, from Content, Pages, the File menu or the command menu, tells a WordPress export (whatever it is called) from a folder of Markdown posts by what it holds and names anything else, pointing a project’s ZIP file to Open Project; the review takes its place and says what would come, and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused in the dialog while the editor keeps answering',
+    routes: [
+      'panel:Posts › Import…',
+      'panel:Pages › Pages options',
+      'item:Posts:Import…',
+      'item:Pages:Import…',
+      'dialog:Import › Choose a file…',
+      'dialog:Import › Choose a folder…',
+      'dialog:Import › Drop a file or folder',
+      'menu:File > Import…',
+      'command:import',
+      'item:Toolbar:Import…'
+    ],
+    outcome:
+      'One Import dialog, from Content, Pages, the File menu or the command menu, tells a WordPress export (whatever it is called) from a folder of Markdown posts by what it holds and names anything else, pointing a project’s ZIP file to Open Project; the review takes its place and says what would come, and Cancel brings nothing; importing is one change Undo and Redo take whole; pictures become library images with responsive copies, old WordPress addresses keep working, nothing unsafe arrives, and a hostile export is refused in the dialog while the editor keeps answering',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'Pages’ options menu reviews the same export, and Cancel brings nothing' },
-      { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'the review says what the WordPress export would bring, and Cancel brings nothing' },
+      {
+        test: 'tests/e2e/posts-import.mjs',
+        kind: 'e2e',
+        step: 'the review says what the WordPress export would bring, and Cancel brings nothing'
+      },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'Undo takes the whole import back, and Redo brings it again' },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'a folder of Markdown posts joins them' },
-      { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'a hostile export is refused with a reason, and the editor keeps answering' },
-      { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'the static website has the imported blog, its old addresses and its sitemap' },
+      {
+        test: 'tests/e2e/posts-import.mjs',
+        kind: 'e2e',
+        step: 'a hostile export is refused with a reason, and the editor keeps answering'
+      },
+      {
+        test: 'tests/e2e/posts-import.mjs',
+        kind: 'e2e',
+        step: 'the static website has the imported blog, its old addresses and its sitemap'
+      },
       // Started from Welcome (#3698): a new project for the export opens on its review.
-      { test: 'tests/e2e/wordpress-start.mjs', kind: 'e2e', step: 'the new project opens on the export’s review, and Cancel leaves it as it was made' },
+      {
+        test: 'tests/e2e/wordpress-start.mjs',
+        kind: 'e2e',
+        step: 'the new project opens on the export’s review, and Cancel leaves it as it was made'
+      },
       { test: 'tests/e2e/wordpress-start.mjs', kind: 'e2e', step: 'a second project from the same export imports its posts and pages' },
       { test: 'tests/unit/posts-import.test.ts', kind: 'unit' },
       { test: 'tests/unit/posts-import-readers.test.ts', kind: 'unit' },
@@ -3140,7 +5200,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Fill a collection of records (team members, products) from a spreadsheet, and take its entries out to one',
     start: 'A collection of records, a .csv or .json file of rows',
     routes: ['item:Posts:Import…', 'dialog:Import › Choose a file…', 'item:Posts:Export as a spreadsheet (.csv)…'],
-    outcome: 'The review reads the file column by column, groupings, status, dates and author included, and imports it as one change of new entries (drafts, or published as their status or the author chooses), new terms and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, with its terms and publishing details, and reads back as the same records',
+    outcome:
+      'The review reads the file column by column, groupings, status, dates and author included, and imports it as one change of new entries (drafts, or published as their status or the author chooses), new terms and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, with its terms and publishing details, and reads back as the same records',
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' },
@@ -3155,15 +5216,27 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'List my latest posts on the home page and in a blog index',
     start: 'Business site with published posts',
     routes: ['panel:Insert › Posts list', 'inspector:Posts list › Category'],
-    outcome: 'The exported website lists the posts on Home and in the blog’s pages of two, with category archives, a backdated post in its place, and a visitor moving through them; the RSS feed lists every published post, newest first',
+    outcome:
+      'The exported website lists the posts on Home and in the blog’s pages of two, with category archives, a backdated post in its place, and a visitor moving through them; the RSS feed lists every published post, newest first',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#397: a post feed on Home, the blog index in pages of two, category archives, and a post backdated' },
+      {
+        test: 'tests/e2e/export.mjs',
+        kind: 'e2e',
+        step: '#397: a post feed on Home, the blog index in pages of two, category archives, and a post backdated'
+      },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#397: the website lists the posts on Home and in the blog' },
       { test: 'tests/unit/blog-feeds.test.ts', kind: 'unit' },
       { test: 'tests/unit/blog-syndication.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Loops are limited to the blog’s own feed; listing entries of any collection with chosen fields and filters is still to come', owner: 'posts', issue: 672 }]
+    gaps: [
+      {
+        missing:
+          'Loops are limited to the blog’s own feed; listing entries of any collection with chosen fields and filters is still to come',
+        owner: 'posts',
+        issue: 672
+      }
+    ]
   },
   {
     id: 'posts.layout',
@@ -3174,10 +5247,19 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'The posts layout opens on the canvas, shows any post, and an edit to it reaches every post',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/export.mjs', kind: 'e2e', step: '#394: the posts layout, opened on the canvas, shown on any post, and edited once for every post' },
+      {
+        test: 'tests/e2e/export.mjs',
+        kind: 'e2e',
+        step: '#394: the posts layout, opened on the canvas, shown on any post, and edited once for every post'
+      },
       { test: 'tests/unit/collection-templates.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Edit layout in the Content panel’s options menu is never chosen by a test; the proof opens it from Pages', owner: 'posts' }]
+    gaps: [
+      {
+        missing: 'Edit layout in the Content panel’s options menu is never chosen by a test; the proof opens it from Pages',
+        owner: 'posts'
+      }
+    ]
   },
   {
     id: 'posts.collections',
@@ -3185,15 +5267,29 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Keep a collection of my own (team members, projects, products) with its own fields',
     start: 'A project open',
     routes: ['tab:posts', 'item:Posts:<data>', 'item:Posts:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
-    outcome: 'The engine creates a custom collection beside the blog with readable settings, refuses clashing IDs and addresses, and keeps pages off entry addresses',
+    outcome:
+      'The engine creates a custom collection beside the blog with readable settings, refuses clashing IDs and addresses, and keeps pages off entry addresses',
     scenario: 'unit fixtures · none',
     proof: [
-      { test: 'tests/unit/collections.test.ts', kind: 'unit', step: 'creates the ready-made blog and a custom collection with readable settings' },
+      {
+        test: 'tests/unit/collections.test.ts',
+        kind: 'unit',
+        step: 'creates the ready-made blog and a custom collection with readable settings'
+      },
       { test: 'tests/unit/collection-session.test.ts', kind: 'unit' }
     ],
     gaps: [
-      { missing: 'The Content panel adds, switches to and edits collections (Add a collection…, Collection settings…, Add a field), but no test drives them through the app', owner: 'posts', issue: 672 },
-      { missing: 'Collections every site can use as visual components (team, testimonials, products) are still to come', owner: 'posts', issue: 346 }
+      {
+        missing:
+          'The Content panel adds, switches to and edits collections (Add a collection…, Collection settings…, Add a field), but no test drives them through the app',
+        owner: 'posts',
+        issue: 672
+      },
+      {
+        missing: 'Collections every site can use as visual components (team, testimonials, products) are still to come',
+        owner: 'posts',
+        issue: 346
+      }
     ]
   },
   {
@@ -3210,14 +5306,35 @@ export const INTERACTIONS: Interaction[] = [
       'item:Posts:Detach to local collection',
       'dialog:Connect external source › Test & Fetch Sample'
     ],
-    outcome: 'Test reads the source and shows its first records as sent and as entries, writing nothing; Save keeps the settings it tested; a sync brings read-only entries with library pictures, shown on their pages, in the archive and in collection queries; settings changed outside the app do not send a secret until saved here again; Detach makes the entries local in one undoable step',
+    outcome:
+      'Test reads the source and shows its first records as sent and as entries, writing nothing; Save keeps the settings it tested; a sync brings read-only entries with library pictures, shown on their pages, in the archive and in collection queries; settings changed outside the app do not send a secret until saved here again; Detach makes the entries local in one undoable step',
     scenario: 'unit fixtures · mock Contentful and REST servers',
     proof: [
-      { test: 'tests/unit/source-connect.test.ts', kind: 'unit', step: 'maps a Contentful space into read-only entries with their pictures, shown on their pages and in the archive' },
-      { test: 'tests/unit/source-connect.test.ts', kind: 'unit', step: 'converts a custom REST API with the project’s converter.mjs, kept beside the source’s settings' },
-      { test: 'tests/unit/source-connect.test.ts', kind: 'unit', step: 'never takes the user’s secret where settings changed outside the app say, until they are saved here again' },
-      { test: 'tests/unit/source-connect.test.ts', kind: 'unit', step: 'detaches into a local collection: no source on the collection or its entries, which are edited as any other' },
-      { test: 'tests/unit/source-controller.test.ts', kind: 'unit', step: 'is only done by Connect external source, which tests them first' },
+      {
+        test: 'tests/unit/source-connect.test.ts',
+        kind: 'unit',
+        step: 'maps a Contentful space into read-only entries with their pictures, shown on their pages and in the archive'
+      },
+      {
+        test: 'tests/unit/source-connect.test.ts',
+        kind: 'unit',
+        step: 'converts a custom REST API with the project’s converter.mjs, kept beside the source’s settings'
+      },
+      {
+        test: 'tests/unit/source-connect.test.ts',
+        kind: 'unit',
+        step: 'never takes the user’s secret where settings changed outside the app say, until they are saved here again'
+      },
+      {
+        test: 'tests/unit/source-connect.test.ts',
+        kind: 'unit',
+        step: 'detaches into a local collection: no source on the collection or its entries, which are edited as any other'
+      },
+      {
+        test: 'tests/unit/source-controller.test.ts',
+        kind: 'unit',
+        step: 'is only done by Connect external source, which tests them first'
+      },
       { test: 'tests/unit/source-form.test.ts', kind: 'unit' },
       { test: 'tests/unit/source-adapters.test.ts', kind: 'unit' },
       { test: 'tests/unit/source-converter.test.ts', kind: 'unit' }
@@ -3230,7 +5347,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Build tabs or a drawer into a component, with a state the visitor switches',
     start: 'Blank site, a project component with two buttons and two panels, in Component Studio',
     routes: ['item:Insert:Open in Component Studio', 'inspector:Component › UI state', 'toolbar:Preview state'],
-    outcome: 'The Inspector declares a Billing choice; each button switches it and each panel shows for its option; the studio toolbar previews a state so its hidden panel can be picked and styled without saving; every change undoes cleanly; a local model builds working tabs in one call, which work in the visitor preview and one Undo takes back',
+    outcome:
+      'The Inspector declares a Billing choice; each button switches it and each panel shows for its option; the studio toolbar previews a state so its hidden panel can be picked and styled without saving; every change undoes cleanly; a local model builds working tabs in one call, which work in the visitor preview and one Undo takes back',
     scenario: 'Blank starter · scripted model server',
     proof: [
       { test: 'tests/e2e/ui-state.mjs', kind: 'e2e', step: 'the Inspector declares a Billing choice on the whole component' },
@@ -3246,15 +5364,40 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Go from a section that shows a collection to that collection or one of its entries in Content, and back (#3018)',
     start: 'Business starter, a Team collection shown on Home by the Team grid',
-    routes: ['item:context-menu:* *', 'inspector:Content › Open ‹collection›', 'inspector:Content › Add ‹entry›', 'inspector:Content › an entry the list shows', 'inspector:Entry › Edit ‹entry›', 'canvas:double-click text', 'panel:Content › Back to ‹page›'],
-    outcome: 'The section offers its collection and each entry it shows; its card names its entry with Edit, which opens the writer; Back to Home saves the entry and selects the same card, updated and in view, or the section once the card no longer shows the entry; a double-click on a card’s words types nothing and offers Edit',
+    routes: [
+      'item:context-menu:* *',
+      'inspector:Content › Open ‹collection›',
+      'inspector:Content › Add ‹entry›',
+      'inspector:Content › an entry the list shows',
+      'inspector:Entry › Edit ‹entry›',
+      'canvas:double-click text',
+      'panel:Content › Back to ‹page›'
+    ],
+    outcome:
+      'The section offers its collection and each entry it shows; its card names its entry with Edit, which opens the writer; Back to Home saves the entry and selects the same card, updated and in view, or the section once the card no longer shows the entry; a double-click on a card’s words types nothing and offers Edit',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a click on her card selects the grid, which offers Team and each person it shows' },
-      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'pick the grid in the gap between cards, then her card, and open Hannah Wells in the writer' },
-      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'Back to Home saves her, and finds her card selected, updated and in view' },
+      {
+        test: 'tests/e2e/collection-jumps.mjs',
+        kind: 'e2e',
+        step: 'a click on her card selects the grid, which offers Team and each person it shows'
+      },
+      {
+        test: 'tests/e2e/collection-jumps.mjs',
+        kind: 'e2e',
+        step: 'pick the grid in the gap between cards, then her card, and open Hannah Wells in the writer'
+      },
+      {
+        test: 'tests/e2e/collection-jumps.mjs',
+        kind: 'e2e',
+        step: 'Back to Home saves her, and finds her card selected, updated and in view'
+      },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'an edit that takes her out of the list returns to the Team section' },
-      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a double-click on a card’s name types nothing there, and says where it is changed, with the way to it' },
+      {
+        test: 'tests/e2e/collection-jumps.mjs',
+        kind: 'e2e',
+        step: 'a double-click on a card’s name types nothing there, and says where it is changed, with the way to it'
+      },
       { test: 'tests/unit/collection-jumps.test.ts', kind: 'unit' },
       { test: 'tests/unit/collection-jumps-offer.test.ts', kind: 'unit' },
       { test: 'tests/unit/collection-jumps-browser.test.ts', kind: 'unit' }
@@ -3266,19 +5409,56 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Connect an AI provider with my API key',
     start: 'A project open, Settings closed',
-    routes: ['toolbar:App menu', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:App settings…', 'item:Chat:Default model and providers…', 'dialog:App settings › AI assistant › API key'],
-    outcome: 'The key is stored in a user-only local file, never in the OS keychain, which is not asked for anything unless encryption is turned on (settings.credential-protection); once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
+    routes: [
+      'toolbar:App menu',
+      'key:,',
+      'command:settings',
+      'command:settings-ai',
+      'item:Toolbar:App settings…',
+      'item:Chat:Default model and providers…',
+      'dialog:App settings › AI assistant › API key'
+    ],
+    outcome:
+      'The key is stored in a user-only local file, never in the OS keychain, which is not asked for anything unless encryption is turned on (settings.credential-protection); once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'an automated launch stores API keys in a user-only local file, never the OS keychain' },
-      { test: 'tests/e2e/snapshot.mjs', kind: 'driver', step: 'a dialog over the editor, focus in it, and a credential that never comes back' },
+      {
+        test: 'tests/e2e/smoke.mjs',
+        kind: 'e2e',
+        step: 'an automated launch stores API keys in a user-only local file, never the OS keychain'
+      },
+      {
+        test: 'tests/e2e/snapshot.mjs',
+        kind: 'driver',
+        step: 'a dialog over the editor, focus in it, and a credential that never comes back'
+      },
       { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'a credential typed into Settings is kept out of the record' },
-      { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a credential entered through the actions never comes back, nor does a screenshot while it is known' },
-      { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'once a credential is known, no screenshot comes back, not even one taken before' },
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu' },
-      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'opens App settings, Version history and Save version from their menus' },
+      {
+        test: 'tests/e2e/actions.mjs',
+        kind: 'driver',
+        step: 'a credential entered through the actions never comes back, nor does a screenshot while it is known'
+      },
+      {
+        test: 'tests/e2e/mcp.mjs',
+        kind: 'driver',
+        step: 'once a credential is known, no screenshot comes back, not even one taken before'
+      },
+      {
+        test: 'tests/e2e/layout.mjs',
+        kind: 'e2e',
+        step: 'a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu'
+      },
+      {
+        test: 'tests/unit/toolbar-place-browser.test.ts',
+        kind: 'unit',
+        step: 'opens App settings, Version history and Save version from their menus'
+      },
       { test: 'tests/unit/local-key-storage.test.ts', kind: 'unit' },
-      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'ends with Default model and providers, which opens the AI assistant settings' }
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
+        step: 'ends with Default model and providers, which opens the AI assistant settings'
+      }
     ],
     gaps: [{ missing: 'Settings… from the command menu is never chosen by a test', owner: 'settings' }]
   },
@@ -3288,14 +5468,17 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Encrypt my saved keys and passwords with a key the operating system keeps (#3200)',
     start: 'Settings › General, off',
     routes: ['dialog:Settings › General › Saved keys and passwords'],
-    outcome: 'All five credential files are encrypted in place, and plain 0600 files again when turned off, losing nothing; before that, and in an automated launch, the operating system is never asked for a key; locked credentials say so and are never saved over',
+    outcome:
+      'All five credential files are encrypted in place, and plain 0600 files again when turned off, losing nothing; before that, and in an automated launch, the operating system is never asked for a key; locked credentials say so and are never saved over',
     scenario: 'any project or none',
     proof: [
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'an automated launch never encrypts them, nor can it be made to' },
       { test: 'tests/unit/credential-protection.test.ts', kind: 'unit' },
       { test: 'tests/unit/settings-credential-protection-browser.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The real macOS Keychain, Windows data protection and Linux keyrings are never reached by a test', owner: 'settings' }]
+    gaps: [
+      { missing: 'The real macOS Keychain, Windows data protection and Linux keyrings are never reached by a test', owner: 'settings' }
+    ]
   },
   {
     id: 'settings.menu',
@@ -3323,7 +5506,11 @@ export const INTERACTIONS: Interaction[] = [
     proof: [
       { test: 'tests/e2e/code.mjs', kind: 'e2e', step: 'turn on Developer mode' },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'code components are offered only in Developer mode' },
-      { test: 'tests/e2e/saved-components.mjs', kind: 'e2e', step: 'In Developer mode the saved code shows, and asks before its code comes in' }
+      {
+        test: 'tests/e2e/saved-components.mjs',
+        kind: 'e2e',
+        step: 'In Developer mode the saved code shows, and asks before its code comes in'
+      }
     ]
   },
   {
@@ -3332,12 +5519,17 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Use the editor in light or dark',
     start: 'Welcome or a project, Settings › Appearance',
     routes: ['dialog:Settings › Appearance', 'welcome:Appearance toggle'],
-    outcome: 'Light and Dark change the editor only, while the preview keeps this computer’s scheme; System follows the computer as it changes; Welcome’s toggle switches in one click and is saved; the choice survives a restart and is drawn from the first paint',
+    outcome:
+      'Light and Dark change the editor only, while the preview keeps this computer’s scheme; System follows the computer as it changes; Welcome’s toggle switches in one click and is saved; the choice survives a restart and is drawn from the first paint',
     scenario: 'Blank starter · none',
     proof: [
       { test: 'tests/e2e/appearance.mjs', kind: 'e2e', step: 'Light and Dark change the editor only' },
       { test: 'tests/e2e/appearance.mjs', kind: 'e2e', step: 'a page loaded in the preview afterwards still sees this computer’s scheme' },
-      { test: 'tests/e2e/appearance.mjs', kind: 'e2e', step: 'switches the editor between light and dark in one click, saved as the Appearance (#554)' },
+      {
+        test: 'tests/e2e/appearance.mjs',
+        kind: 'e2e',
+        step: 'switches the editor between light and dark in one click, saved as the Appearance (#554)'
+      },
       { test: 'tests/e2e/appearance.mjs', kind: 'e2e', step: 'the toggle’s choice survives a restart' },
       { test: 'tests/unit/appearance.test.ts', kind: 'unit' },
       { test: 'tests/unit/color-scheme.test.ts', kind: 'unit' }
@@ -3349,7 +5541,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Open the website’s own settings in a workspace of their own, and be taken to the field anything names',
     start: 'Business site, a section of Home selected',
     routes: ['tab:site', 'command:settings:site', 'command:details:*', 'panel:Site settings › groups'],
-    outcome: 'Site settings takes the centre of the window over the page, which waits under it with its selection untouched; Escape, Close or another rail item leaves it for where it was opened from; every link to a Site details field (Project health, Publish, AI result cards, Get started, the command menu, the sharing previews) lands on that field, focused; its Project group (the brief, handover note and design lock) is this computer’s alone; a copy editor never has it, and Content mode keeps only the Project group',
+    outcome:
+      'Site settings takes the centre of the window over the page, which waits under it with its selection untouched; Escape, Close or another rail item leaves it for where it was opened from; every link to a Site details field (Project health, Publish, AI result cards, Get started, the command menu, the sharing previews) lands on that field, focused; its Project group (the brief, handover note and design lock) is this computer’s alone; a copy editor never has it, and Content mode keeps only the Project group',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/site-settings-workspace.test.ts', kind: 'unit' },
@@ -3362,12 +5555,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Set the site’s public address, language, favicon and sharing image',
     start: 'Business site, Site settings › Site details',
     routes: ['panel:Site settings › Site details'],
-    outcome: 'Text the project cannot take stays in the field as an unsaved draft with the reason and a fix beside the saved value; Add https:// saves; Escape discards for the saved value; the favicon and sharing image come from the library’s visual picker',
+    outcome:
+      'Text the project cannot take stays in the field as an unsaved draft with the reason and a fix beside the saved value; Add https:// saves; Escape discards for the saved value; the favicon and sharing image come from the library’s visual picker',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/site-details.mjs', kind: 'e2e', step: 'a host name typed without https:// stays in the field, unsaved, with the reason and a fix beside it' },
+      {
+        test: 'tests/e2e/site-details.mjs',
+        kind: 'e2e',
+        step: 'a host name typed without https:// stays in the field, unsaved, with the reason and a fix beside it'
+      },
       { test: 'tests/e2e/site-details.mjs', kind: 'e2e', step: 'Add https:// saves the address it offers and clears the reason' },
-      { test: 'tests/e2e/site-details.mjs', kind: 'e2e', step: 'a language name stays as typed with the reason, and Escape discards it for the saved code' },
+      {
+        test: 'tests/e2e/site-details.mjs',
+        kind: 'e2e',
+        step: 'a language name stays as typed with the reason, and Escape discards it for the saved code'
+      },
       { test: 'tests/e2e/site-details.mjs', kind: 'e2e', step: 'the favicon and social image are chosen from the visual picker' },
       { test: 'tests/unit/site-url.test.ts', kind: 'unit' },
       { test: 'tests/unit/site-icons.test.ts', kind: 'unit' }
@@ -3379,7 +5581,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Send visitors from old addresses to the pages that replaced them',
     start: 'Business site, Site settings › Redirects',
     routes: ['command:View:*', 'panel:Site settings › Redirects'],
-    outcome: 'Redirects opens Site settings at its Redirects group, the section expanded and Add redirect focused; a redirect is added, edited and removed there, and its problems are named on the row',
+    outcome:
+      'Redirects opens Site settings at its Redirects group, the section expanded and Add redirect focused; a redirect is added, edited and removed there, and its problems are named on the row',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
@@ -3393,7 +5596,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Jump straight to one of the site settings from the Command Menu',
     start: 'Business site, Command Menu open',
     routes: ['key:k', 'command:View:*'],
-    outcome: 'Searching for a setting (languages, analytics, head HTML, search, llms.txt, robots.txt, visitor text, 404, redirects) offers its section, and picking it opens Site settings at the group that holds it, with that section expanded and its control focused',
+    outcome:
+      'Searching for a setting (languages, analytics, head HTML, search, llms.txt, robots.txt, visitor text, 404, redirects) offers its section, and picking it opens Site settings at the group that holds it, with that section expanded and its control focused',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
@@ -3406,12 +5610,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Rename the site and have its name change everywhere',
     start: 'Business site, Site settings › Site details',
     routes: ['panel:Site settings › Site details › Site name', 'inspector:Footer › Use the site name'],
-    outcome: 'The header’s brand, the footer’s brand and copyright line change in the live and the exported website; a footer name of the author’s own is kept and said so, and can follow the site name again',
+    outcome:
+      'The header’s brand, the footer’s brand and copyright line change in the live and the exported website; a footer name of the author’s own is kept and said so, and can follow the site name again',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/site-rename.mjs', kind: 'e2e', step: 'renaming the site in Site details renames the header, the footer and its copyright line' },
+      {
+        test: 'tests/e2e/site-rename.mjs',
+        kind: 'e2e',
+        step: 'renaming the site in Site details renames the header, the footer and its copyright line'
+      },
       { test: 'tests/e2e/site-rename.mjs', kind: 'e2e', step: 'the exported website shows the same' },
-      { test: 'tests/e2e/site-rename.mjs', kind: 'e2e', step: 'the footer’s own field says it keeps its name, and Use the site name makes it follow again' },
+      {
+        test: 'tests/e2e/site-rename.mjs',
+        kind: 'e2e',
+        step: 'the footer’s own field says it keeps its name, and Use the site name makes it follow again'
+      },
       { test: 'tests/unit/site-rename.test.ts', kind: 'unit' }
     ]
   },
@@ -3420,30 +5633,66 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Show or hide the sidebar and the right panel, and switch their views',
     start: 'A project open',
-    routes: ['key:\\', 'key:|', 'command:sidebar', 'command:dock', 'command:panel:*', 'menu:View > Sidebar', 'menu:View > Right Panel', 'panel:rail buttons', 'panel:right rail buttons'],
-    outcome: 'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the Inspector with the AI in a column of its own beside it, the arrows move focus along the right rail and Enter opens the focused view, and the project reopens on the view chosen',
+    routes: [
+      'key:\\',
+      'key:|',
+      'command:sidebar',
+      'command:dock',
+      'command:panel:*',
+      'menu:View > Sidebar',
+      'menu:View > Right Panel',
+      'panel:rail buttons',
+      'panel:right rail buttons'
+    ],
+    outcome:
+      'Show the Insert panel leaves the cursor in Insert’s search; the open view is listed but cannot be chosen again; the sidebar hides from the command menu and shows again; Shift+Cmd/Ctrl+\\ hides and brings back the right panel; the right panel opens on the Inspector with the AI in a column of its own beside it, the arrows move focus along the right rail and Enter opens the focused view, and the project reopens on the view chosen',
     scenario: 'Blank and Business starters · none',
     proof: [
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'Show the Insert panel opens Insert with the cursor in its search' },
       { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'the open view is listed but cannot be chosen again; the others can' },
-      { test: 'tests/e2e/command-insert.mjs', kind: 'e2e', step: 'the sidebar hides from the menu, focus going to the view’s rail button, and shows again' },
+      {
+        test: 'tests/e2e/command-insert.mjs',
+        kind: 'e2e',
+        step: 'the sidebar hides from the menu, focus going to the view’s rail button, and shows again'
+      },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a drag ends when the layout changes under it, instead of jumping' },
-      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own' },
-      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'the arrow keys move through the right rail in that order, and Enter shows the focused view' },
+      {
+        test: 'tests/e2e/smoke.mjs',
+        kind: 'e2e',
+        step: 'the right panel opens on the Inspector, the first of its views, with the AI closed; the AI has a column of its own'
+      },
+      {
+        test: 'tests/e2e/smoke.mjs',
+        kind: 'e2e',
+        step: 'the arrow keys move through the right rail in that order, and Enter shows the focused view'
+      },
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'a view chosen in the project is the one it reopens on' },
       { test: 'tests/unit/right-tabs.test.ts', kind: 'unit' },
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
       { test: 'tests/unit/view-menu.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Cmd/Ctrl+\\ for the sidebar, Hide the right panel from the command menu, and View > Sidebar / Right Panel through the installed menu are never used by an e2e script', owner: 'settings' }]
+    gaps: [
+      {
+        missing:
+          'Cmd/Ctrl+\\ for the sidebar, Hide the right panel from the command menu, and View > Sidebar / Right Panel through the installed menu are never used by an e2e script',
+        owner: 'settings'
+      }
+    ]
   },
   {
     id: 'settings.keyboard',
     area: 'settings',
     intent: 'Move between the editor’s panes from the keyboard, and look up its keyboard shortcuts',
     start: 'A project open',
-    routes: ['key:F6', 'key:/', 'command:keyboard-shortcuts', 'item:Toolbar:Keyboard shortcuts', 'dialog:App settings › General › Keyboard shortcuts'],
-    outcome: 'F6 and Shift+F6 move focus through the toolbar, the rail and sidebar, the canvas (or the view over it) and the right panel, passing over closed or covered panes and out of the page frame; Cmd/Ctrl+/ and Keyboard shortcuts open Settings on a reference of every editor shortcut, written as the platform writes them',
+    routes: [
+      'key:F6',
+      'key:/',
+      'command:keyboard-shortcuts',
+      'item:Toolbar:Keyboard shortcuts',
+      'dialog:App settings › General › Keyboard shortcuts'
+    ],
+    outcome:
+      'F6 and Shift+F6 move focus through the toolbar, the rail and sidebar, the canvas (or the view over it) and the right panel, passing over closed or covered panes and out of the page frame; Cmd/Ctrl+/ and Keyboard shortcuts open Settings on a reference of every editor shortcut, written as the platform writes them',
     scenario: 'Editor landmarks · none',
     proof: [
       { test: 'tests/unit/pane-cycle-browser.test.ts', kind: 'unit' },
@@ -3458,16 +5707,33 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Work in a small window, and make panels wider or narrower',
     start: 'A project with long names and both panels open, at the 1100×700 minimum',
-    routes: ['panel:splitter drag', 'panel:splitter arrow keys', 'item:Editor:Narrower', 'item:Editor:Wider', 'item:Editor:Default width', 'toolbar:More', 'item:Editor:<data>'],
-    outcome: 'The window stops at its minimum and the toolbar fits there; splitters and their arrow keys stop before the canvas gets too narrow; a wider window gives the panels their room back; the project reopens with its widths fitted and then restored; a new project starts with the default widths',
+    routes: [
+      'panel:splitter drag',
+      'panel:splitter arrow keys',
+      'item:Editor:Narrower',
+      'item:Editor:Wider',
+      'item:Editor:Default width',
+      'toolbar:More',
+      'item:Editor:<data>'
+    ],
+    outcome:
+      'The window stops at its minimum and the toolbar fits there; splitters and their arrow keys stop before the canvas gets too narrow; a wider window gives the panels their room back; the project reopens with its widths fitted and then restored; a new project starts with the default widths',
     scenario: 'Blank and Business starters · none',
     proof: [
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'splitters stop before the canvas gets too narrow' },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'arrow keys stop at the same limits, and a step one way can be taken back' },
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the project opens again in a small window with its panels fitted, then restores them' },
+      {
+        test: 'tests/e2e/layout.mjs',
+        kind: 'e2e',
+        step: 'the project opens again in a small window with its panels fitted, then restores them'
+      },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a new project starts with the default widths, not the last project’s' },
       { test: 'tests/unit/layout.test.ts', kind: 'unit' },
-      { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the native window stops at its declared 1100×700 minimum, and the toolbar fits there' },
+      {
+        test: 'tests/e2e/layout.mjs',
+        kind: 'e2e',
+        step: 'the native window stops at its declared 1100×700 minimum, and the toolbar fits there'
+      },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the full toolbar comes back in a wider window' },
       { test: 'tests/e2e/pages-header.mjs', kind: 'e2e', step: 'the header fits at the default width and down to the minimum' }
     ],
@@ -3482,7 +5748,11 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'Cmd/Ctrl+K opens the command menu; a partial command name leads with the command, not a search of the content',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/page-switchers.mjs', kind: 'e2e', step: 'a partial command name leads with the command, not a search of the content' },
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'a partial command name leads with the command, not a search of the content'
+      },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' },
       { test: 'tests/e2e/tour.mjs', kind: 'design', step: 'settings, command menu and export' }
     ]
@@ -3494,13 +5764,22 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Use the File menu after closing the window, as Mac apps allow',
     start: 'macOS, the app running with no window, with or without a project open',
     routes: ['menu:File > New Project…', 'menu:File > Open Project…', 'menu:File > Export…', 'menu:File > Close Project'],
-    outcome: 'New Project, Open Project, Export and Close Project bring a window back and do what was asked once it is ready; a cancelled folder picker keeps Welcome or the project as it was',
+    outcome:
+      'New Project, Open Project, Export and Close Project bring a window back and do what was asked once it is ready; a cancelled folder picker keeps Welcome or the project as it was',
     scenario: 'Business starter · none',
     platforms: ['darwin'],
     proof: [
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'no window (macOS): New Project brings up a window with its dialog' },
-      { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'no window with a project open (macOS): Export brings the editor back with its dialog' },
-      { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'no window with a project open (macOS): Close Project brings up the window and closes the project' },
+      {
+        test: 'tests/e2e/menu.mjs',
+        kind: 'e2e',
+        step: 'no window with a project open (macOS): Export brings the editor back with its dialog'
+      },
+      {
+        test: 'tests/e2e/menu.mjs',
+        kind: 'e2e',
+        step: 'no window with a project open (macOS): Close Project brings up the window and closes the project'
+      },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'File > Open Project… brings a new window and opens the project in it' },
       { test: 'tests/unit/menu-commands.test.ts', kind: 'unit' }
     ]
@@ -3511,7 +5790,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Close the window',
     start: 'A project open in the only window',
     routes: ['role:close', 'toolbar:window close button'],
-    outcome: 'The focused field is saved first, or a refused one asks; on macOS the app keeps running with no window, elsewhere the last window closing quits the app',
+    outcome:
+      'The focused field is saved first, or a refused one asks; on macOS the app keeps running with no window, elsewhere the last window closing quits the app',
     scenario: 'welcome · none; Business starter · none',
     proof: [
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'macOS: the window closes and the app keeps running' },
@@ -3519,7 +5799,10 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'closing the window saves the focused field' }
     ],
     gaps: [
-      { missing: 'The window is closed through the driver and BrowserWindow.close, never through Close Window in the macOS menu', owner: 'desktop' },
+      {
+        missing: 'The window is closed through the driver and BrowserWindow.close, never through Close Window in the macOS menu',
+        owner: 'desktop'
+      },
       { missing: 'The last-window-quits path runs only on Windows and Linux, which local runs do not cover', owner: 'desktop' }
     ]
   },
@@ -3529,14 +5812,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Quit Builder without losing what I was typing',
     start: 'A project open with an Inspector field focused',
     routes: ['role:quit'],
-    outcome: 'Quitting saves the focused field; a refused draft asks first and Keep editing keeps the app open; quitting during a read-only preview removes the private copy',
+    outcome:
+      'Quitting saves the focused field; a refused draft asks first and Keep editing keeps the app open; quitting during a read-only preview removes the private copy',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'quitting saves the focused field' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'Keep editing keeps the app open' },
       { test: 'tests/e2e/read-only.mjs', kind: 'e2e', step: 'quitting during a read-only preview removes the copy' }
     ],
-    gaps: [{ missing: 'Tests quit through the app, not through Quit in the macOS app menu or the File menu on Windows and Linux; the rest of the macOS app menu (About, Hide, Services) is Electron’s own', owner: 'desktop' }]
+    gaps: [
+      {
+        missing:
+          'Tests quit through the app, not through Quit in the macOS app menu or the File menu on Windows and Linux; the rest of the macOS app menu (About, Hide, Services) is Electron’s own',
+        owner: 'desktop'
+      }
+    ]
   },
   {
     id: 'desktop.notices',
@@ -3544,7 +5834,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Read the licences of what the app is made of',
     start: 'The app at Welcome or with a project open',
     routes: ['menu:Help > Third-Party Notices'],
-    outcome: 'The installed app carries its own licence and a generated notices file with the full licence text of every bundled package and font; Help > Third-Party Notices opens that file',
+    outcome:
+      'The installed app carries its own licence and a generated notices file with the full licence text of every bundled package and font; Help > Third-Party Notices opens that file',
     scenario: 'welcome · none',
     builds: ['dev', 'packaged'],
     proof: [
@@ -3557,13 +5848,35 @@ export const INTERACTIONS: Interaction[] = [
     area: 'desktop',
     intent: 'Use the Edit, View and Window menu items the system supplies',
     start: 'A project open, typing in a field',
-    routes: ['role:cut', 'role:copy', 'role:paste', 'role:delete', 'role:selectAll', 'role:resetZoom', 'role:zoomIn', 'role:zoomOut', 'role:togglefullscreen', 'role:windowMenu', 'role:about', 'role:services', 'role:hide', 'role:hideOthers', 'role:unhide'],
+    routes: [
+      'role:cut',
+      'role:copy',
+      'role:paste',
+      'role:delete',
+      'role:selectAll',
+      'role:resetZoom',
+      'role:zoomIn',
+      'role:zoomOut',
+      'role:togglefullscreen',
+      'role:windowMenu',
+      'role:about',
+      'role:services',
+      'role:hide',
+      'role:hideOthers',
+      'role:unhide'
+    ],
     outcome: 'A text field keeps its own paste rather than the editor’s section paste',
     scenario: 'Business starter · none',
-    proof: [{ test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'stays out of a text field: the toolbar’s width field keeps its own paste' }],
+    proof: [
+      { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'stays out of a text field: the toolbar’s width field keeps its own paste' }
+    ],
     gaps: [
       { missing: 'Cut, Copy, Paste, Delete and Select All in the Edit menu are Electron roles no test chooses', owner: 'desktop' },
-      { missing: 'The View app-zoom/full-screen roles (Reset App Zoom, Increase App Zoom, Decrease App Zoom, Toggle Full Screen) and Window menu roles are Electron roles; no test chooses them', owner: 'desktop' }
+      {
+        missing:
+          'The View app-zoom/full-screen roles (Reset App Zoom, Increase App Zoom, Decrease App Zoom, Toggle Full Screen) and Window menu roles are Electron roles; no test chooses them',
+        owner: 'desktop'
+      }
     ]
   },
   {
@@ -3572,10 +5885,15 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Reload the editor or open the developer tools while working on Builder',
     start: 'Welcome or a project open, Developer mode on (or a development build)',
     routes: ['role:reload', 'role:forceReload', 'role:toggleDevTools'],
-    outcome: 'View offers Reload, Force Reload and Toggle Developer Tools only in Developer mode or a development build, and an author gets none of them',
+    outcome:
+      'View offers Reload, Force Reload and Toggle Developer Tools only in Developer mode or a development build, and an author gets none of them',
     scenario: 'welcome · none; Business starter · none',
     proof: [
-      { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'Settings… and Help are offered, and Reload and the developer tools only in Developer mode' },
+      {
+        test: 'tests/e2e/menu.mjs',
+        kind: 'e2e',
+        step: 'Settings… and Help are offered, and Reload and the developer tools only in Developer mode'
+      },
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'The items are Electron roles; no test chooses them', owner: 'desktop' }]
@@ -3585,7 +5903,12 @@ export const INTERACTIONS: Interaction[] = [
     area: 'desktop',
     intent: 'Get the newest version of Builder without downloading an installer myself',
     start: 'The installed app, with a newer version on the release feed',
-    routes: ['menu:SiteOrigin Builder > Check for Updates…', 'menu:Help > Check for Updates…', 'menu:SiteOrigin Builder > Restart to Install Update…', 'menu:Help > Restart to Install Update…'],
+    routes: [
+      'menu:SiteOrigin Builder > Check for Updates…',
+      'menu:Help > Check for Updates…',
+      'menu:SiteOrigin Builder > Restart to Install Update…',
+      'menu:Help > Restart to Install Update…'
+    ],
     outcome:
       'The installed app checks the release feed in the background and when asked; a newer version downloads, verified against the feed, with its progress in the menu item and on the Dock or taskbar icon, and once it is ready the app asks to restart to install it (Later leaves Restart to Install Update… in the menu, and macOS installs it at the next quit); Restart Now quits through the ordinary quit, which saves and closes the project first; a check the author asked for says when the app is up to date or what went wrong; a build run from the source and every automated launch never check and never ask',
     scenario: 'welcome · none',
@@ -3593,7 +5916,13 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/app-updates.test.ts', kind: 'unit' },
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'No test installs a real update: that needs a signed, installed app and a second version on a feed, so the check, download and restart are proven against a stand-in for electron-updater', owner: 'desktop' }]
+    gaps: [
+      {
+        missing:
+          'No test installs a real update: that needs a signed, installed app and a second version on a feed, so the check, download and restart are proven against a stand-in for electron-updater',
+        owner: 'desktop'
+      }
+    ]
   },
   {
     id: 'desktop.help',
@@ -3621,8 +5950,16 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/main-log.test.ts', kind: 'unit' }
     ],
     gaps: [
-      { missing: 'Help > About SiteOrigin Builder exists only on Windows and Linux, which local runs do not cover; the macOS About panel is Electron’s own and no test opens it', owner: 'desktop' },
-      { missing: 'Copy Build Details and About’s Copy write the system clipboard, which no test chooses so a run never replaces the person’s clipboard; the text they copy is unit-tested', owner: 'desktop' },
+      {
+        missing:
+          'Help > About SiteOrigin Builder exists only on Windows and Linux, which local runs do not cover; the macOS About panel is Electron’s own and no test opens it',
+        owner: 'desktop'
+      },
+      {
+        missing:
+          'Copy Build Details and About’s Copy write the system clipboard, which no test chooses so a run never replaces the person’s clipboard; the text they copy is unit-tested',
+        owner: 'desktop'
+      },
       { missing: 'The website link is chosen only from Welcome', owner: 'desktop' }
     ]
   },
@@ -3631,7 +5968,15 @@ export const INTERACTIONS: Interaction[] = [
     area: 'desktop',
     intent: 'Use macOS text services: smart quotes and dashes, text replacement, speech, paste and match style',
     start: 'macOS, typing in a field',
-    routes: ['menu:Edit > Paste and Match Style', 'role:showSubstitutions', 'role:toggleSmartQuotes', 'role:toggleSmartDashes', 'role:toggleTextReplacement', 'role:startSpeaking', 'role:stopSpeaking'],
+    routes: [
+      'menu:Edit > Paste and Match Style',
+      'role:showSubstitutions',
+      'role:toggleSmartQuotes',
+      'role:toggleSmartDashes',
+      'role:toggleTextReplacement',
+      'role:startSpeaking',
+      'role:stopSpeaking'
+    ],
     outcome: 'The system’s own text services act on the focused field',
     scenario: 'none',
     platforms: ['darwin'],
@@ -3643,18 +5988,36 @@ export const INTERACTIONS: Interaction[] = [
     area: 'desktop',
     intent: 'Correct a misspelled word from a right-click',
     start: 'Business site, a misspelling typed in an Inspector field or in copy being edited on the canvas',
-    routes: ['writing:<suggestion>', 'writing:No spelling suggestions', 'writing:Cut', 'writing:Copy', 'writing:Paste', 'writing:Select All'],
-    outcome: 'The right-click offers the suggestions before Cut, Copy, Paste and Select All; choosing one corrects the word, Edit › Undo and Redo move it like typing, the correction saves and undoing the project takes it back; formatting in bold rich text is kept; a right-click on a section still opens its element actions',
+    routes: [
+      'writing:<suggestion>',
+      'writing:No spelling suggestions',
+      'writing:Cut',
+      'writing:Copy',
+      'writing:Paste',
+      'writing:Select All'
+    ],
+    outcome:
+      'The right-click offers the suggestions before Cut, Copy, Paste and Select All; choosing one corrects the word, Edit › Undo and Redo move it like typing, the correction saves and undoing the project takes it back; formatting in bold rich text is kept; a right-click on a section still opens its element actions',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/spelling.mjs', kind: 'e2e', step: 'an inspector field offers the suggestions for a misspelled word' },
-      { test: 'tests/e2e/spelling.mjs', kind: 'e2e', step: 'choosing a suggestion corrects the field, and Edit → Undo and Redo move it like typing' },
+      {
+        test: 'tests/e2e/spelling.mjs',
+        kind: 'e2e',
+        step: 'choosing a suggestion corrects the field, and Edit → Undo and Redo move it like typing'
+      },
       { test: 'tests/e2e/spelling.mjs', kind: 'e2e', step: 'the correction saves, and undoing the project takes it back' },
       { test: 'tests/e2e/spelling.mjs', kind: 'e2e', step: 'a correction inside bold rich text keeps its formatting' },
       { test: 'tests/e2e/spelling.mjs', kind: 'e2e', step: 'a right-click on a section still opens its element actions' },
       { test: 'tests/unit/writing-menu.test.ts', kind: 'unit', step: 'says so when a misspelled word has no suggestions' }
     ],
-    gaps: [{ missing: 'The writing menu’s Cut, Copy, Paste and Select All are read but never chosen; No spelling suggestions is a disabled line, checked only in its unit test', owner: 'desktop' }]
+    gaps: [
+      {
+        missing:
+          'The writing menu’s Cut, Copy, Paste and Select All are read but never chosen; No spelling suggestions is a disabled line, checked only in its unit test',
+        owner: 'desktop'
+      }
+    ]
   },
   {
     id: 'desktop.choosers',
@@ -3662,11 +6025,16 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Choose folders and files with the system’s own chooser',
     start: 'Any action that asks for a folder or file',
     routes: ['dialog:System folder chooser', 'dialog:System save chooser'],
-    outcome: 'Each chooser takes the answer set for it and is on the record; one nobody answered is closed at once with a reason and changes nothing, in the packaged app too; links and reveals are recorded, never opened',
+    outcome:
+      'Each chooser takes the answer set for it and is on the record; one nobody answered is closed at once with a reason and changes nothing, in the packaged app too; links and reveals are recorded, never opened',
     scenario: 'welcome · none; Business starter · none',
     builds: ['dev', 'packaged'],
     proof: [
-      { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'a chooser nobody answered is closed at once, with a reason, and nothing changes' },
+      {
+        test: 'tests/e2e/desktop.mjs',
+        kind: 'driver',
+        step: 'a chooser nobody answered is closed at once, with a reason, and nothing changes'
+      },
       { test: 'tests/e2e/desktop.mjs', kind: 'driver', step: 'every chooser so far is on the record, each taken by the answer set for it' },
       { test: 'tests/e2e/packaged.mjs', kind: 'packaged' },
       { test: 'tests/unit/headless-desktop.test.ts', kind: 'unit' },
@@ -3679,12 +6047,21 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Drive and check Builder from another program, as an outside tester would',
     start: 'No app running; a client of the test driver or its MCP server',
     routes: ['welcome:New project', 'dialog:New project › Escape'],
-    outcome: 'A session starts headless with its own profile and shares nothing with the next; observations cover the editor and the preview by role and name with stale refs refused; refused input fails with a reason; a client that disappears takes the app and its preview with it; a recorded journey replays in a fresh session',
+    outcome:
+      'A session starts headless with its own profile and shares nothing with the next; observations cover the editor and the preview by role and name with stale refs refused; refused input fails with a reason; a client that disappears takes the app and its preview with it; a recorded journey replays in a fresh session',
     scenario: 'welcome · none; business-v1 · none',
     proof: [
       { test: 'tests/e2e/session.mjs', kind: 'driver', step: 'a client starts a session and reads who it is' },
-      { test: 'tests/e2e/session.mjs', kind: 'driver', step: 'session B starts clean: no recent project, default settings, no key, no chat, an empty workspace' },
-      { test: 'tests/e2e/session.mjs', kind: 'driver', step: 'a client that disappears takes its session, the app and its preview with it' },
+      {
+        test: 'tests/e2e/session.mjs',
+        kind: 'driver',
+        step: 'session B starts clean: no recent project, default settings, no key, no chat, an empty workspace'
+      },
+      {
+        test: 'tests/e2e/session.mjs',
+        kind: 'driver',
+        step: 'a client that disappears takes its session, the app and its preview with it'
+      },
       { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'initialize and discover the tools, with nothing launched yet' },
       { test: 'tests/e2e/mcp.mjs', kind: 'driver', step: 'a stale ref is refused with a reason, and a fresh observation recovers' },
       { test: 'tests/e2e/snapshot.mjs', kind: 'driver', step: 'one bounded observation covers the editor and the site in its preview' },
@@ -3693,7 +6070,13 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/driver-protocol.test.ts', kind: 'unit' },
       { test: 'tests/unit/driver-mcp.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'Most rows here are proven by Playwright scripts rather than through the driver an outside tester uses', owner: 'desktop', issue: 489 }]
+    gaps: [
+      {
+        missing: 'Most rows here are proven by Playwright scripts rather than through the driver an outside tester uses',
+        owner: 'desktop',
+        issue: 489
+      }
+    ]
   }
 ];
 
@@ -3709,16 +6092,24 @@ export function toMarkdown(rows: Interaction[] = INTERACTIONS): string {
   for (const [area, title] of Object.entries(AREAS) as [Area, string][]) {
     const inArea = rows.filter((r) => r.area === area);
     if (!inArea.length) continue;
-    out.push(`## ${title}`, '', '| Intent | Start | Routes | Outcome | Scenario | Applies | Proof | Gaps |', '| --- | --- | --- | --- | --- | --- | --- | --- |');
+    out.push(
+      `## ${title}`,
+      '',
+      '| Intent | Start | Routes | Outcome | Scenario | Applies | Proof | Gaps |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- |'
+    );
     for (const r of inArea) {
       const applies = `${(r.platforms ?? ['darwin', 'win32', 'linux']).join(', ')}; ${(r.builds ?? ['dev']).join(', ')}`;
       const proof = [...new Set(r.proof.map((p) => `${p.test.replace(/^tests\//, '')} (${p.kind})`))].join('<br>');
       const gaps = (r.gaps ?? []).map((g) => `${g.missing} (${g.issue ? `#${g.issue}` : g.owner})`).join('<br>');
-      out.push(`| ${[r.intent, r.start, r.routes.map((x) => `\`${x}\``).join(' '), r.outcome, r.scenario, applies, proof, gaps].map(cell).join(' | ')} |`);
+      out.push(
+        `| ${[r.intent, r.start, r.routes.map((x) => `\`${x}\``).join(' '), r.outcome, r.scenario, applies, proof, gaps].map(cell).join(' | ')} |`
+      );
     }
     out.push('');
   }
   return out.join('\n');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv.includes('--markdown')) process.stdout.write(`${toMarkdown()}\n`);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv.includes('--markdown'))
+  process.stdout.write(`${toMarkdown()}\n`);

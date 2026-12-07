@@ -10,9 +10,15 @@ import './ImportReview.css';
 
 const size = (w?: number, h?: number) => (w && h ? `${w.toLocaleString()} × ${h.toLocaleString()}` : '');
 /** "2.1 MB", "340 KB", "12 bytes"; an empty file is "0 bytes", never rounded up to look like it holds something. */
-const fileSize = (b: number) => (b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : `${b} ${b === 1 ? 'byte' : 'bytes'}`);
+const fileSize = (b: number) =>
+  b >= 1024 * 1024
+    ? `${(b / (1024 * 1024)).toFixed(1)} MB`
+    : b >= 1024
+      ? `${Math.round(b / 1024)} KB`
+      : `${b} ${b === 1 ? 'byte' : 'bytes'}`;
 /** "HEIC · 3,024 × 4,032 · 2.1 MB" */
-const describe = (r: ImportReviewRow) => [r.format, size(r.width, r.height), r.format || r.bytes ? fileSize(r.bytes) : ''].filter(Boolean).join(' · ');
+const describe = (r: ImportReviewRow) =>
+  [r.format, size(r.width, r.height), r.format || r.bytes ? fileSize(r.bytes) : ''].filter(Boolean).join(' · ');
 /** "JPEG · 1,920 × 2,560", or the most it can be when the photo's size could not be read. */
 const describeCopy = (c: NonNullable<ImportReviewRow['copy']>) => `${c.format} · ${c.width ? size(c.width, c.height) : 'up to 2,560 px'}`;
 const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -37,18 +43,28 @@ export function ReviewHeading({ id, children }: { id: string; children: ReactNod
  * The review's facts, before any list: one row per question the author asks (how many, changed how, where to),
  * label beside value, falling to label above value in a narrow dialog.
  */
-export function ReviewSummary({ rows, children, focusFirst }: { rows: Array<[string, ReactNode] | [string, ReactNode, 'gap'] | false | null | undefined>; children?: ReactNode; focusFirst?: boolean }) {
+export function ReviewSummary({
+  rows,
+  children,
+  focusFirst
+}: {
+  rows: Array<[string, ReactNode] | [string, ReactNode, 'gap'] | false | null | undefined>;
+  children?: ReactNode;
+  focusFirst?: boolean;
+}) {
   return (
     // `focusFirst`: the dialog opens on its facts, not on a control further down that would scroll them away.
     <div className="import-summary" {...(focusFirst ? { tabIndex: -1, 'data-autofocus': true } : {})}>
       <dl>
         {/* A row marked 'gap' opens a group of rows, with a little more space above it. */}
-        {rows.filter((r): r is [string, ReactNode] | [string, ReactNode, 'gap'] => !!r).map(([label, value, gap]) => (
-          <div key={label} className={gap ? 'import-summary-gap' : undefined}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
+        {rows
+          .filter((r): r is [string, ReactNode] | [string, ReactNode, 'gap'] => !!r)
+          .map(([label, value, gap]) => (
+            <div key={label} className={gap ? 'import-summary-gap' : undefined}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
       </dl>
       {children && <p className="import-summary-note">{children}</p>}
     </div>
@@ -56,7 +72,19 @@ export function ReviewSummary({ rows, children, focusFirst }: { rows: Array<[str
 }
 
 /** A list too long to show at once, behind a counted summary that says what it holds. */
-export function ReviewDisclosure({ summary, icon, className, children, testId }: { summary: ReactNode; icon?: ReactNode; className?: string; children: ReactNode; testId?: string }) {
+export function ReviewDisclosure({
+  summary,
+  icon,
+  className,
+  children,
+  testId
+}: {
+  summary: ReactNode;
+  icon?: ReactNode;
+  className?: string;
+  children: ReactNode;
+  testId?: string;
+}) {
   return (
     <Disclosure
       className={`import-disclosure${className ? ` ${className}` : ''}`}
@@ -98,14 +126,21 @@ function Row({ r, folder, copy, onCopy }: { r: ImportReviewRow; folder: string; 
         <p className="import-review-what">
           <ArrowRight aria-hidden="true" />
           <span>
-            Added as a web-sized copy: {describeCopy(r.copy)}. <span className="muted">The original is over 25 MB, too large to add as it is.</span>
+            Added as a web-sized copy: {describeCopy(r.copy)}.{' '}
+            <span className="muted">The original is over 25 MB, too large to add as it is.</span>
           </span>
         </p>
       )}
       {r.action === 'offer' && r.copy && !r.copyOnly && (
         <label className="import-review-what import-review-choice">
-          <input type="checkbox" checked={copy} onChange={(e) => onCopy(e.target.checked)} aria-labelledby={`${id}-choice ${id}-name${folder ? ` ${id}-from` : ''}`}
-            onKeyDown={(e) => enterToggles(e, () => onCopy(!copy))} aria-describedby={`${id}-else`} />
+          <input
+            type="checkbox"
+            checked={copy}
+            onChange={(e) => onCopy(e.target.checked)}
+            aria-labelledby={`${id}-choice ${id}-name${folder ? ` ${id}-from` : ''}`}
+            onKeyDown={(e) => enterToggles(e, () => onCopy(!copy))}
+            aria-describedby={`${id}-else`}
+          />
           <span>
             <span id={`${id}-choice`}>Add a web-sized copy instead: {describeCopy(r.copy)}.</span>{' '}
             <span className="muted" id={`${id}-else`}>
@@ -157,10 +192,19 @@ export function ImportReviewModal({ id, rows }: { id: number; rows: ImportReview
   const converted = changed.filter((r) => r.action === 'convert').length;
   const copied = changed.filter((r) => r.action === 'offer' && (r.copyOnly || copies.has(r.path))).length;
   const asIs = adding - converted - copied;
-  const title = !adding ? (rows.length === 1 ? 'This file can’t be added' : 'These files can’t be added') : rows.length === 1 ? 'Add this photo' : `Review ${rows.length} files`;
+  const title = !adding
+    ? rows.length === 1
+      ? 'This file can’t be added'
+      : 'These files can’t be added'
+    : rows.length === 1
+      ? 'Add this photo'
+      : `Review ${rows.length} files`;
   // "converted to JPEG" only when every converted photo's copy is known to be one (a see-through HEIC may be a PNG).
   const toJpeg = changed.every((r) => r.action !== 'convert' || r.copy?.format === 'JPEG');
-  const changes = [converted ? `${converted.toLocaleString()} converted${toJpeg ? ' to JPEG' : ''}` : '', copied ? count(copied, 'web-sized copy', 'web-sized copies') : ''].filter(Boolean);
+  const changes = [
+    converted ? `${converted.toLocaleString()} converted${toJpeg ? ' to JPEG' : ''}` : '',
+    copied ? count(copied, 'web-sized copy', 'web-sized copies') : ''
+  ].filter(Boolean);
   return (
     <Modal
       title={title}
@@ -198,7 +242,9 @@ export function ImportReviewModal({ id, rows }: { id: number; rows: ImportReview
       </ReviewSummary>
       {choices.length > 0 && (
         <section className="import-review-group" aria-labelledby="import-review-choices">
-          <ReviewHeading id="import-review-choices">{choices.length === 1 ? 'Choose a size for this photo' : `Choose a size for these ${choices.length} photos`}</ReviewHeading>
+          <ReviewHeading id="import-review-choices">
+            {choices.length === 1 ? 'Choose a size for this photo' : `Choose a size for these ${choices.length} photos`}
+          </ReviewHeading>
           <ul className="import-review">
             {choices.map((r) => (
               <Row key={r.path} r={r} folder={folderOf(r.path)} copy={copies.has(r.path)} onCopy={(on) => toggle(r.path, on)} />
@@ -208,7 +254,9 @@ export function ImportReviewModal({ id, rows }: { id: number; rows: ImportReview
       )}
       {fixed.length > 0 && (
         <section className="import-review-group" aria-labelledby="import-review-changed">
-          <ReviewHeading id="import-review-changed">{fixed.length === 1 ? '1 file changes automatically' : `${fixed.length} files change automatically`}</ReviewHeading>
+          <ReviewHeading id="import-review-changed">
+            {fixed.length === 1 ? '1 file changes automatically' : `${fixed.length} files change automatically`}
+          </ReviewHeading>
           <ul className="import-review">
             {fixed.map((r) => (
               <Row key={r.path} r={r} folder={folderOf(r.path)} copy={copies.has(r.path)} onCopy={(on) => toggle(r.path, on)} />
@@ -229,12 +277,21 @@ export function ImportReviewModal({ id, rows }: { id: number; rows: ImportReview
       {plain.length > 0 && plain.length <= 4 && (
         <p className="import-review-rest">
           {/* "Other" only follows photos listed above it. */}
-          {plain.length === 1 ? `${changed.length ? 'One other file' : 'One file'} is added as it is: ${plain[0].name}.` : `${plain.length} ${changed.length ? 'other files' : 'files'} are added as they are: ${plain.slice(0, -1).map((r) => r.name).join(', ')} and ${plain[plain.length - 1].name}.`}
+          {plain.length === 1
+            ? `${changed.length ? 'One other file' : 'One file'} is added as it is: ${plain[0].name}.`
+            : `${plain.length} ${changed.length ? 'other files' : 'files'} are added as they are: ${plain
+                .slice(0, -1)
+                .map((r) => r.name)
+                .join(', ')} and ${plain[plain.length - 1].name}.`}
         </p>
       )}
       {plain.length > 4 && (
         // Every name is there to check, for a batch too long to list in a sentence.
-        <ReviewDisclosure className="import-review-rest import-review-all" testId="import-review-all" summary={`${plain.length} ${changed.length ? 'other files are' : 'files are'} added as they are`}>
+        <ReviewDisclosure
+          className="import-review-rest import-review-all"
+          testId="import-review-all"
+          summary={`${plain.length} ${changed.length ? 'other files are' : 'files are'} added as they are`}
+        >
           <ul className="import-names">
             {plain.map((r) => (
               <li key={r.path}>{r.name}</li>

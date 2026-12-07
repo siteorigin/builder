@@ -15,20 +15,24 @@ await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 's
 const dir = join(WORK, 'sites', 'harbour-lane-studio');
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 const pageFile = (id) => JSON.parse(readFileSync(join(dir, 'siteorigin/pages', `${id}.json`), 'utf8'));
 const siteFile = () => JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8'));
 const pageBy = async (title) => Object.values((await snapshot()).state.pages).find((p) => p.title === title);
 
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const view = win.getByRole('region', { name: 'SEO view' });
 /** The page shown in the Inspector, its Search & sharing section open there. */
 const inspectPage = async (title) => {
   await openRail('Pages');
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
-  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`));
+  await eventually(async () =>
+    assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`)
+  );
   await showRightPanel(win, 'inspect');
   await inspectorSection().waitFor();
   // Search & sharing starts collapsed (#3764); the toggle keeps it open once opened.
@@ -46,12 +50,16 @@ const openPage = async (title) => {
   await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), title, `the SEO view opens on ${title}`));
   // Each page's previews open on its search result (#597); the link card is a tab away.
   const searchTab = view.getByRole('tab', { name: 'Search result', exact: true });
-  if (before !== title) await eventually(async () => assert.equal(await searchTab.getAttribute('aria-selected'), 'true', `${title} opens on its search result`));
+  if (before !== title)
+    await eventually(async () =>
+      assert.equal(await searchTab.getAttribute('aria-selected'), 'true', `${title} opens on its search result`)
+    );
   else await searchTab.waitFor();
   await view.getByRole('tab', { name: 'Link preview', exact: true }).click();
   await card().waitFor();
 };
-const inspectorSection = () => win.locator('#dock-panel-inspect .section', { has: win.locator('button.section-head', { hasText: 'Search & sharing' }) });
+const inspectorSection = () =>
+  win.locator('#dock-panel-inspect .section', { has: win.locator('button.section-head', { hasText: 'Search & sharing' }) });
 /** The page's Search & sharing settings in the SEO view. */
 const section = () => view.locator('.seo-settings-group', { has: win.locator('h3', { hasText: 'Search & sharing' }) });
 /** One platform's card in the view, which shows every platform's (#708); Facebook's unless another is named. */
@@ -62,7 +70,11 @@ const picker = () => section().locator('.insp-image');
 const chooser = () => picker().locator('.insp-image-top .btn', { hasText: /Choose image…|Change…/ });
 const back = () => picker().locator('.insp-image-top .btn:not([aria-expanded])', { hasText: /Use the site’s image|Remove image/ });
 const imageName = () => picker().locator('.insp-image-name');
-const cardText = async () => ({ host: await card().locator('.share-card-host').innerText(), title: await card().locator('.share-card-title').innerText(), description: await card().locator('.share-card-desc').innerText() });
+const cardText = async () => ({
+  host: await card().locator('.share-card-host').innerText(),
+  title: await card().locator('.share-card-title').innerText(),
+  description: await card().locator('.share-card-desc').innerText()
+});
 const focusedLabel = () => win.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
 /** A picture that has really loaded, and which asset's file it is. */
 const loaded = async (img, file) => {
@@ -78,7 +90,9 @@ const allSaved = () => eventually(async () => assert.equal(await win.locator('.t
 /** The site's own sharing image, in Site settings' Site details (#2894). */
 const siteSocial = () => win.locator('.site-settings-view .insp-image.plain-social');
 async function setSiteImage(name) {
-  await siteSocial().getByRole('button', { name: /Choose image…|Change…/ }).click();
+  await siteSocial()
+    .getByRole('button', { name: /Choose image…|Change…/ })
+    .click();
   await win.locator('.insp-image-pop .insp-pick-tile', { hasText: new RegExp(`^${name}$`) }).click();
 }
 
@@ -86,7 +100,9 @@ async function setSiteImage(name) {
 async function choose(name) {
   await chooser().click();
   await win.locator('.insp-image-pop .insp-pick-tile', { hasText: new RegExp(`^${name}$`) }).click();
-  await eventually(async () => assert.equal(await win.locator('.insp-image-pop').count(), 0, 'the library browser closes once an image is chosen'));
+  await eventually(async () =>
+    assert.equal(await win.locator('.insp-image-pop').count(), 0, 'the library browser closes once an image is chosen')
+  );
 }
 
 step('a page whose own photo was set outside the panel: the panel shows it');
@@ -96,21 +112,39 @@ const kitchens = (await pageBy('Kitchens')).id;
 const home = (await snapshot()).state.site.homePageId;
 const about = (await pageBy('About')).id;
 // The same edit the AI makes when asked to use the Kitchen photo for this page only.
-const set = await apply([{ type: 'page.update', pageId: kitchens, socialImage: sampleAsset('kitchen') }], 'Use the Kitchen photo for Kitchens');
+const set = await apply(
+  [{ type: 'page.update', pageId: kitchens, socialImage: sampleAsset('kitchen') }],
+  'Use the Kitchen photo for Kitchens'
+);
 assert.ok(set.ok, JSON.stringify(set));
 assert.equal(siteFile().socialImage ?? null, null, 'the site-wide image stays unset');
 await inspectPage('Kitchens');
-assert.match(await inspectorSection().locator('.scope').innerText(), /Own sharing image/, 'the section’s heading says the page has its own image');
+assert.match(
+  await inspectorSection().locator('.scope').innerText(),
+  /Own sharing image/,
+  'the section’s heading says the page has its own image'
+);
 await openPage('Kitchens');
 await eventually(async () => assert.equal(await imageName().innerText(), 'Kitchen', 'the picker names the page’s own photo'));
 await loaded(cardImage(), /kitchen/);
 await loaded(pickerThumb(), /kitchen/);
 // The view shows every platform's card, each shrunk as one piece to the room it has.
-const shape = (name) => card(name).evaluate((el) => {
-  const box = el.querySelector('.share-card-image').getBoundingClientRect();
-  return { platform: el.dataset.platform, ratio: box.width / box.height, fits: el.getBoundingClientRect().width <= el.parentElement.getBoundingClientRect().width + 0.5 };
-});
-for (const [name, platform, ratio] of [['X', 'x', 2], ['LinkedIn', 'linkedin', 1.91], ['WhatsApp', 'messages', 1.91], ['Slack', 'chat', null], ['Facebook', 'feed', 1.91]]) {
+const shape = (name) =>
+  card(name).evaluate((el) => {
+    const box = el.querySelector('.share-card-image').getBoundingClientRect();
+    return {
+      platform: el.dataset.platform,
+      ratio: box.width / box.height,
+      fits: el.getBoundingClientRect().width <= el.parentElement.getBoundingClientRect().width + 0.5
+    };
+  });
+for (const [name, platform, ratio] of [
+  ['X', 'x', 2],
+  ['LinkedIn', 'linkedin', 1.91],
+  ['WhatsApp', 'messages', 1.91],
+  ['Slack', 'chat', null],
+  ['Facebook', 'feed', 1.91]
+]) {
   await eventually(async () => assert.equal((await shape(name)).platform, platform));
   assert.equal(await card(name).count(), 1, `${name}’s card shows`);
   await loaded(card(name).locator('.share-card-image img'), /kitchen/);
@@ -122,13 +156,29 @@ for (const [name, platform, ratio] of [['X', 'x', 2], ['LinkedIn', 'linkedin', 1
 }
 const siteDescription = (await snapshot()).state.site.description;
 assert.ok(siteDescription, 'the starter site has a description');
-assert.deepEqual(await cardText(), { host: 'No public URL', title: 'Kitchens · Harbour Lane Studio', description: siteDescription }, 'the preview shows the page’s title and the site’s description');
+assert.deepEqual(
+  await cardText(),
+  { host: 'No public URL', title: 'Kitchens · Harbour Lane Studio', description: siteDescription },
+  'the preview shows the page’s title and the site’s description'
+);
 // The picker shows the page's own image itself: no line under it, and its explanation is behind the info button.
-assert.equal(await section().locator('.seo-image-status > span').count(), 0, 'nothing under the picker says whose image it is: it shows it');
-assert.match(await section().locator('[data-seo-field="socialImage"] [id$="-info"]').first().textContent(), /on this page’s card in page lists/, 'its explanation says where the image shows');
+assert.equal(
+  await section().locator('.seo-image-status > span').count(),
+  0,
+  'nothing under the picker says whose image it is: it shows it'
+);
+assert.match(
+  await section().locator('[data-seo-field="socialImage"] [id$="-info"]').first().textContent(),
+  /on this page’s card in page lists/,
+  'its explanation says where the image shows'
+);
 assert.equal(await picker().getByLabel('Image description').count(), 0, 'a sharing image has no description to write');
 assert.equal(await picker().getByRole('switch', { name: 'Decorative image' }).count(), 0, 'and is never decorative');
-assert.match(await sharePreview().innerText(), /Shared links can show this picture once the site has a public URL/, 'it says the image address needs a public URL');
+assert.match(
+  await sharePreview().innerText(),
+  /Shared links can show this picture once the site has a public URL/,
+  'it says the image address needs a public URL'
+);
 assert.equal(await back().innerText(), 'Remove image', 'with no site image there is nothing to return to, so it offers Remove');
 await section().scrollIntoViewIfNeeded();
 await win.screenshot({ path: join(SHOTS, 'page-sharing-own.png') });
@@ -138,30 +188,53 @@ await field('Search title').getByRole('textbox').fill('Our kitchens');
 await field('Search title').getByRole('textbox').press('Tab');
 await field('Description').getByRole('textbox').fill('Oak, steel and stone.');
 await field('Description').getByRole('textbox').press('Tab');
-await eventually(async () => assert.deepEqual(await cardText(), { host: 'No public URL', title: 'Our kitchens', description: 'Oak, steel and stone.' }));
+await eventually(async () =>
+  assert.deepEqual(await cardText(), { host: 'No public URL', title: 'Our kitchens', description: 'Oak, steel and stone.' })
+);
 // The card follows typed text before it is saved (#597), so the files say what was saved.
-await eventually(() => assert.deepEqual([pageFile(kitchens).seo.title, pageFile(kitchens).seo.description], ['Our kitchens', 'Oak, steel and stone.'], 'the title and description are saved'));
+await eventually(() =>
+  assert.deepEqual(
+    [pageFile(kitchens).seo.title, pageFile(kitchens).seo.description],
+    ['Our kitchens', 'Oak, steel and stone.'],
+    'the title and description are saved'
+  )
+);
 await allSaved();
 await field('Search title').getByRole('textbox').fill('');
 await field('Search title').getByRole('textbox').press('Tab');
 await field('Description').getByRole('textbox').fill('');
 await field('Description').getByRole('textbox').press('Tab');
-await eventually(async () => assert.deepEqual(await cardText(), { host: 'No public URL', title: 'Kitchens · Harbour Lane Studio', description: siteDescription }));
-await eventually(() => assert.deepEqual([pageFile(kitchens).seo.title, pageFile(kitchens).seo.description], [undefined, undefined], 'and cleared'));
+await eventually(async () =>
+  assert.deepEqual(await cardText(), { host: 'No public URL', title: 'Kitchens · Harbour Lane Studio', description: siteDescription })
+);
+await eventually(() =>
+  assert.deepEqual([pageFile(kitchens).seo.title, pageFile(kitchens).seo.description], [undefined, undefined], 'and cleared')
+);
 
 step('Set the public URL, over the previews, goes to the Public URL');
 await view.locator('.seo-findings').getByRole('button', { name: 'Set the public URL' }).click();
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.id), 'site-public-url', 'the Public URL field has the cursor'));
+await eventually(async () =>
+  assert.equal(await win.evaluate(() => document.activeElement?.id), 'site-public-url', 'the Public URL field has the cursor')
+);
 // Site details says under the site's own sharing image that a landscape card crops a tall one (#2166).
 const importPlain = async (name, width, height) => {
   const path = join(WORK, `${name}.png`);
-  writeFileSync(path, Buffer.from(await win.evaluate(([w, h]) => {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    c.getContext('2d').fillRect(0, 0, w, h);
-    return c.toDataURL('image/png').split(',')[1];
-  }, [width, height]), 'base64'));
+  writeFileSync(
+    path,
+    Buffer.from(
+      await win.evaluate(
+        ([w, h]) => {
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          c.getContext('2d').fillRect(0, 0, w, h);
+          return c.toDataURL('image/png').split(',')[1];
+        },
+        [width, height]
+      ),
+      'base64'
+    )
+  );
   const imported = await win.evaluate((p) => window.builder.project.importAssets([p]), path);
   assert.equal(imported.ok, true, `${name} imports: ${imported.message}`);
   return imported.assetIds[0];
@@ -177,7 +250,13 @@ await apply([{ type: 'site.update', socialImage: tallId }], 'A tall site image')
 await eventually(async () => assert.equal(await siteHint.textContent(), `Wide, about 1200 × 630 pixels. ${CROPPED}`));
 // A page that shows the site's picture says it under its own field too.
 await openPage('About');
-await eventually(async () => assert.equal(await section().locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(), 1, 'About inherits the tall site image'));
+await eventually(async () =>
+  assert.equal(
+    await section().locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(),
+    1,
+    'About inherits the tall site image'
+  )
+);
 await apply([{ type: 'site.update', socialImage: null }], 'No site image again');
 
 step('two pages with different photos, chosen from the visual picker');
@@ -207,10 +286,21 @@ assert.equal(await imageName().innerText(), 'Kitchen');
 step('the site’s image and public URL, set from the page panel, and a page that follows them');
 await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
 await siteSocial().waitFor({ state: 'visible' });
-await eventually(async () => assert.equal(await siteSocial().locator('.insp-image-top .btn').first().evaluate((el) => el === document.activeElement), true, 'Site details opens with the sharing image under the cursor'));
+await eventually(async () =>
+  assert.equal(
+    await siteSocial()
+      .locator('.insp-image-top .btn')
+      .first()
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'Site details opens with the sharing image under the cursor'
+  )
+);
 await setSiteImage('Studio table');
 await eventually(() => assert.equal(siteFile().socialImage, sampleAsset('studio')));
-const url = win.locator('.site-settings-view .field', { has: win.locator('label', { hasText: 'Public URL' }) }).getByRole('textbox', { name: 'Public URL', exact: true });
+const url = win
+  .locator('.site-settings-view .field', { has: win.locator('label', { hasText: 'Public URL' }) })
+  .getByRole('textbox', { name: 'Public URL', exact: true });
 await url.fill('https://studio.example/work/');
 await url.press('Tab');
 await eventually(() => assert.equal(siteFile().baseUrl, 'https://studio.example/work'));
@@ -218,7 +308,11 @@ await eventually(() => assert.equal(siteFile().baseUrl, 'https://studio.example/
 await openPage('Home');
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table', 'Home shows the site’s image'));
 assert.match(await picker().innerText(), /The site’s sharing image\./, 'it says whose image it is');
-assert.equal(await section().locator('.seo-image-status > span').innerText(), 'Using the site’s sharing image', 'one line says the page follows the site’s image');
+assert.equal(
+  await section().locator('.seo-image-status > span').innerText(),
+  'Using the site’s sharing image',
+  'one line says the page follows the site’s image'
+);
 assert.equal(pageFile(home).seo.socialImage, undefined, 'Home stores no image of its own');
 assert.equal(await back().count(), 0, 'there is nothing to clear on a page that follows the site');
 assert.equal(await chooser().innerText(), 'Choose image…');
@@ -232,8 +326,18 @@ await openPage('Kitchens');
 assert.equal(await imageName().innerText(), 'Kitchen');
 await loaded(cardImage(), /kitchen/);
 assert.equal(await back().innerText(), 'Use the site’s image', 'Kitchens can return to the site’s image');
-assert.equal(await section().locator('.seo-image-status .link-btn').innerText(), 'Change site image', 'the site’s image is a link away from a page with its own');
-assert.equal(await sharePreview().getByText(/Shared links can show this picture once the site has a public URL/).count(), 0, 'the address note goes once the site has a public URL');
+assert.equal(
+  await section().locator('.seo-image-status .link-btn').innerText(),
+  'Change site image',
+  'the site’s image is a link away from a page with its own'
+);
+assert.equal(
+  await sharePreview()
+    .getByText(/Shared links can show this picture once the site has a public URL/)
+    .count(),
+  0,
+  'the address note goes once the site has a public URL'
+);
 
 step('replacing a page’s own photo with another from the library');
 await choose('Dining room');
@@ -247,7 +351,9 @@ step('choosing the photo the page already shows from the site keeps it for this 
 const contact = (await pageBy('Contact')).id;
 await openPage('Home');
 await choose('Studio table');
-await eventually(() => assert.equal(pageFile(home).seo.socialImage, sampleAsset('studio'), 'Home now holds the choice itself, though the site already had it'));
+await eventually(() =>
+  assert.equal(pageFile(home).seo.socialImage, sampleAsset('studio'), 'Home now holds the choice itself, though the site already had it')
+);
 assert.equal(await back().innerText(), 'Use the site’s image', 'and can return to following the site');
 await win.getByRole('button', { name: 'Change the site’s sharing image' }).click();
 await setSiteImage('Dining room');
@@ -320,7 +426,11 @@ assert.equal((await cardText()).host, 'studio.example');
 
 step('the exported pages carry the same og:image addresses');
 const out = join(WORK, 'export');
-const r = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), out), 300000, 'Static export');
+const r = await withTimeout(
+  win.evaluate((dest) => window.builderTest.exportStatic(dest), out),
+  300000,
+  'Static export'
+);
 assert.equal(r.ok, true, `static export succeeds: ${r.message} ${r.warnings?.join(' ') ?? ''}`);
 const assets = (await snapshot()).state.assets.assets;
 const expected = (id) => `https://studio.example/work/${assets[id].file.replace(/^static\//, '')}`;

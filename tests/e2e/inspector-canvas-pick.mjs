@@ -8,7 +8,12 @@ import { createProject, eventually, launch, openInspector, scratch, step, clickP
 
 const { WORK, SHOTS, cleanup } = scratch('inspector-canvas-pick');
 const { app, win, errors } = await launch(WORK);
-const frame = await createProject(win, { name: 'Copper Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const frame = await createProject(win, {
+  name: 'Copper Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 const dir = join(WORK, 'sites', 'copper-lane-studio');
 
 const pageDoc = (id) => JSON.parse(readFileSync(join(dir, `siteorigin/pages/${id}.json`), 'utf8'));
@@ -23,7 +28,8 @@ const sectionOf = (ref) => (ref ? (ref.instancePath[0] ?? ref.nodeId) : null);
 const home = await win.evaluate(async () => {
   const s = await window.builder.project.snapshot();
   const page = s.state.pages[s.state.site.homePageId];
-  const named = (name) => page.rootIds.find((id) => page.nodes[id].kind === 'instance' && s.state.components[page.nodes[id].definitionId]?.name === name);
+  const named = (name) =>
+    page.rootIds.find((id) => page.nodes[id].kind === 'instance' && s.state.components[page.nodes[id].definitionId]?.name === name);
   const hero = named('Split hero');
   return { pageId: page.id, hero, other: named('Services grid') };
 });
@@ -45,11 +51,19 @@ assert.equal(await heading().evaluate((el) => el === document.activeElement), tr
 assert.equal(await heading().inputValue(), typed);
 assert.notEqual(props(home.hero).heading, typed, 'nothing is saved while typing');
 const heroHeading = frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"] [data-so-text="heading"]`).first();
-await eventually(async () => assert.equal(await heroHeading.innerText(), typed, 'the canvas shows what is typed before it is saved (#2146)'));
+await eventually(async () =>
+  assert.equal(await heroHeading.innerText(), typed, 'the canvas shows what is typed before it is saved (#2146)')
+);
 assert.notEqual(props(home.hero).heading, typed, 'still nothing is saved');
 
 step('click another section on the canvas: the hero keeps what was typed, the section clicked keeps its own');
-await clickPreview(win, frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.other}"]`).first().getByRole('heading', { name: savedOther, exact: true }));
+await clickPreview(
+  win,
+  frame
+    .locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.other}"]`)
+    .first()
+    .getByRole('heading', { name: savedOther, exact: true })
+);
 await eventually(async () => assert.equal(sectionOf(await selected()), home.other, 'the click selects in the Services grid'));
 await eventually(() => assert.equal(props(home.hero).heading, typed, 'the hero’s heading is saved'));
 await eventually(async () => assert.equal(await win.locator('.toolbar .save-state').innerText(), 'Saved'));
@@ -62,23 +76,42 @@ await win.screenshot({ path: join(SHOTS, 'inspector-canvas-pick.png') });
 /** Where focus rests once the Inspector has drawn the selection, and whether anything there shows a focus ring. */
 const focusAfterPick = async () => {
   await new Promise((r) => setTimeout(r, 400));
-  return win.evaluate(() => ({ body: document.activeElement === document.body, ring: !!document.querySelector('#dock-panel-inspect :focus-visible') }));
+  return win.evaluate(() => ({
+    body: document.activeElement === document.body,
+    ring: !!document.querySelector('#dock-panel-inspect :focus-visible')
+  }));
 };
 step('a click on the page with an Inspector field focused leaves no focus ring in the Inspector (#1476)');
-assert.deepEqual(await focusAfterPick(), { body: true, ring: false }, 'focus rests on the body, so the name of the selection is not ringed');
+assert.deepEqual(
+  await focusAfterPick(),
+  { body: true, ring: false },
+  'focus rests on the body, so the name of the selection is not ringed'
+);
 
 step('nor does one made after a click on the status bar took focus away from an Inspector field (#1476)');
 await heading().focus();
 await heading().press('End');
 await win.locator('.status-bar').click({ position: { x: 4, y: 4 } });
-await clickPreview(win, frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"]`).first().getByRole('heading', { name: typed, exact: true }));
+await clickPreview(
+  win,
+  frame
+    .locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"]`)
+    .first()
+    .getByRole('heading', { name: typed, exact: true })
+);
 await eventually(async () => assert.equal(sectionOf(await selected()), home.hero, 'the click selects in the Split hero'));
 assert.deepEqual(await focusAfterPick(), { body: true, ring: false }, 'focus rests on the body after the second pick too');
 
 step('the selection’s name, focused from the Inspector, gives focus up to a click on the page (#1476)');
 await win.keyboard.press('Shift');
 await win.evaluate(() => document.querySelector('#dock-panel-inspect .insp-name h3').focus());
-await clickPreview(win, frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"]`).first().getByRole('heading', { name: typed, exact: true }));
+await clickPreview(
+  win,
+  frame
+    .locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"]`)
+    .first()
+    .getByRole('heading', { name: typed, exact: true })
+);
 assert.deepEqual(await focusAfterPick(), { body: true, ring: false }, 'the name lets focus go, whatever the click selects');
 // The click went one level into the hero; Escape, which the body hands to the selection, comes back out of it.
 if (sectionOf(await selected()) === home.hero && (await selected()).partId) await win.keyboard.press('Escape');
@@ -87,7 +120,13 @@ await eventually(async () => assert.equal((await selected())?.nodeId, home.hero,
 step('selecting the hero and its heading with the Inspector open leaves the editor in its window (#897)');
 await openInspector(win);
 /** The editor document's own scroll position, and how far it reaches past the window. */
-const docScroll = () => win.evaluate(() => ({ x: scrollX, y: scrollY, top: document.scrollingElement.scrollTop, over: document.documentElement.scrollHeight - innerHeight }));
+const docScroll = () =>
+  win.evaluate(() => ({
+    x: scrollX,
+    y: scrollY,
+    top: document.scrollingElement.scrollTop,
+    over: document.documentElement.scrollHeight - innerHeight
+  }));
 const still = { x: 0, y: 0, top: 0, over: 0 };
 const pageHeading = frame.locator('h1').first();
 const chips = win.locator('.ov-chip .label');
@@ -113,7 +152,10 @@ await settled('Escape to nothing', (c) => assert.equal(c, null));
 const layers = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]');
 if (!(await layers.last().isVisible())) await win.locator('.rail [aria-label="Layers"]').click();
 await layers.last().click();
-await eventually(async () => assert.ok((await frame.locator('html').evaluate(() => scrollY)) > 0, 'the preview scrolled to the layer'), 10000);
+await eventually(
+  async () => assert.ok((await frame.locator('html').evaluate(() => scrollY)) > 0, 'the preview scrolled to the layer'),
+  10000
+);
 await settled('picking a layer far down the page', (c) => assert.ok(c, 'the layer is selected'));
 await win.keyboard.press('Escape');
 

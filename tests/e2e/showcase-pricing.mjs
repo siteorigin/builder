@@ -25,13 +25,16 @@ try {
   const s0 = await snapshot();
   const home = s0.site.homePageId;
   const owner = { kind: 'page', id: home };
-  const placed = (s, componentId) => Object.values(s.pages[home].nodes).filter((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId);
+  const placed = (s, componentId) =>
+    Object.values(s.pages[home].nodes).filter((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId);
 
   step('Insert offers the Tabbed showcase under Content and Pricing with billing switch under Conversion');
   await win.getByRole('button', { name: 'Insert', exact: true }).click();
   const tile = (group, name) =>
     win
-      .locator('.side-panel-view:not([hidden]) .insert-group[data-kind="section"]', { has: win.locator('.insert-head', { hasText: new RegExp(`^${group}$`) }) })
+      .locator('.side-panel-view:not([hidden]) .insert-group[data-kind="section"]', {
+        has: win.locator('.insert-head', { hasText: new RegExp(`^${group}$`) })
+      })
       .locator('.insert-tile.section', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
   await tile('Content', 'Tabbed showcase').click();
   await eventually(async () => assert.equal(placed(await snapshot(), 'tabs.showcase').length, 1, 'one Tabbed showcase is on Home'));
@@ -39,28 +42,65 @@ try {
   // second or more on Windows): the next tile is clicked once the panel says the first one was added.
   await win.getByRole('button', { name: 'Undo adding Tabbed showcase' }).waitFor();
   await tile('Conversion', 'Pricing with billing switch').click();
-  await eventually(async () => assert.equal(placed(await snapshot(), 'pricing.toggle').length, 1, 'one Pricing with billing switch is on Home'));
+  await eventually(async () =>
+    assert.equal(placed(await snapshot(), 'pricing.toggle').length, 1, 'one Pricing with billing switch is on Home')
+  );
   const showcase = placed(await snapshot(), 'tabs.showcase')[0];
-  await apply([{ type: 'instance.listInsert', owner, nodeId: showcase.id, prop: 'tabs', index: 3, item: {
-    label: 'Support and aftercare', heading: 'Help when you need it', copy: [{ type: 'p', spans: [{ text: 'Call us any weekday.' }] }],
-    icon: 'star', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' }
-  } }], 'A fourth tab');
+  await apply(
+    [
+      {
+        type: 'instance.listInsert',
+        owner,
+        nodeId: showcase.id,
+        prop: 'tabs',
+        index: 3,
+        item: {
+          label: 'Support and aftercare',
+          heading: 'Help when you need it',
+          copy: [{ type: 'p', spans: [{ text: 'Call us any weekday.' }] }],
+          icon: 'star',
+          actionLabel: '',
+          actionLink: { type: 'none', target: '' },
+          image: { assetId: null, alt: '' }
+        }
+      }
+    ],
+    'A fourth tab'
+  );
 
   step('the canvas shows the four tabs, the first one chosen and only its panel showing');
   const showcaseOnPage = frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${showcase.id}"]`);
   const canvasList = showcaseOnPage.getByRole('tablist');
   await canvasList.waitFor({ timeout: 30000 });
-  await eventually(async () => assert.deepEqual(await canvasList.getByRole('tab').allInnerTexts(), ['Design', 'Build', 'Care', 'Support and aftercare'], 'the canvas shows four tabs'));
-  assert.equal(await canvasList.getByRole('tab', { name: 'Design' }).getAttribute('aria-selected'), 'true', 'the first tab is chosen on the canvas');
+  await eventually(async () =>
+    assert.deepEqual(
+      await canvasList.getByRole('tab').allInnerTexts(),
+      ['Design', 'Build', 'Care', 'Support and aftercare'],
+      'the canvas shows four tabs'
+    )
+  );
+  assert.equal(
+    await canvasList.getByRole('tab', { name: 'Design' }).getAttribute('aria-selected'),
+    'true',
+    'the first tab is chosen on the canvas'
+  );
   const canvasPanels = showcaseOnPage.locator('[role="tabpanel"]');
   assert.equal(await canvasPanels.count(), 4, 'every tab’s panel is in the canvas page');
-  assert.deepEqual(await canvasPanels.evaluateAll((ps) => ps.map((p) => p.checkVisibility())), [true, false, false, false], 'only the first panel shows');
+  assert.deepEqual(
+    await canvasPanels.evaluateAll((ps) => ps.map((p) => p.checkVisibility())),
+    [true, false, false, false],
+    'only the first panel shows'
+  );
 
   step('export the website');
   const exportsDir = join(WORK, 'exports');
   mkdirSync(exportsDir, { recursive: true });
   await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
-  const stat = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Static export');
+  const stat = await withTimeout(
+    win.evaluate(() => window.builder.project.exportStatic()),
+    300000,
+    'Static export'
+  );
   assert.equal(stat.ok, true, `static export succeeds: ${stat.message} ${stat.warnings?.join(' ')}`);
   assert.ok(stat.previewUrl, 'the export starts a preview');
   const url = stat.previewUrl;
@@ -87,7 +127,9 @@ try {
     await eventually(async () => assert.equal(await list.getByRole('tab').count(), 4, 'four tabs'));
     assert.equal(await chosen(), 'Design');
     await list.getByRole('tab', { name: 'Build' }).click();
-    await eventually(async () => assert.equal(await shownHeading(), 'One team from demolition to handover', 'clicking Build shows its panel'));
+    await eventually(async () =>
+      assert.equal(await shownHeading(), 'One team from demolition to handover', 'clicking Build shows its panel')
+    );
     for (const [key, to, heading] of [
       ['ArrowRight', 'Care', 'Looked after long after we leave'],
       ['End', 'Support and aftercare', 'Help when you need it'],
@@ -127,11 +169,17 @@ try {
       await page.emulateMedia({ media: 'print' });
       const printed = await page.evaluate(() => ({
         list: getComputedStyle(document.querySelector('[role="tablist"]')).display,
-        labels: [...document.querySelectorAll('[role="tabpanel"]')].filter((p) => p.checkVisibility()).map((p) => getComputedStyle(p, '::before').content),
+        labels: [...document.querySelectorAll('[role="tabpanel"]')]
+          .filter((p) => p.checkVisibility())
+          .map((p) => getComputedStyle(p, '::before').content),
         group: getComputedStyle(document.querySelector('[role="group"]')).display
       }));
       assert.equal(printed.list, 'none', 'the tab row is left out of print');
-      assert.deepEqual(printed.labels, ['"Design"', '"Build"', '"Care"', '"Support and aftercare"'], 'every tab’s panel prints under its label');
+      assert.deepEqual(
+        printed.labels,
+        ['"Design"', '"Build"', '"Care"', '"Support and aftercare"'],
+        'every tab’s panel prints under its label'
+      );
       assert.equal(printed.group, 'none', 'the billing switch is left out of print');
       assert.deepEqual(await prices(), annual, 'the prices chosen print');
       await page.emulateMedia({ media: 'screen' });
@@ -147,7 +195,12 @@ try {
     await page.goto(url);
     const panels = page.locator('[role="tabpanel"]').filter({ visible: true });
     assert.equal(await panels.count(), 4, 'every panel shows');
-    assert.deepEqual(await panels.locator('h3').allInnerTexts(), ['Plans drawn around how you live', 'One team from demolition to handover', 'Looked after long after we leave', 'Help when you need it']);
+    assert.deepEqual(await panels.locator('h3').allInnerTexts(), [
+      'Plans drawn around how you live',
+      'One team from demolition to handover',
+      'Looked after long after we leave',
+      'Help when you need it'
+    ]);
     const seen = await page.evaluate(() => ({
       list: getComputedStyle(document.querySelector('[role="tablist"]')).display,
       labels: [...document.querySelectorAll('[role="tabpanel"]')].map((p) => getComputedStyle(p, '::before').content),
@@ -157,7 +210,11 @@ try {
     assert.deepEqual(seen.labels, ['"Design"', '"Build"', '"Care"', '"Support and aftercare"'], 'each panel shows under its tab’s label');
     assert.equal(seen.group, 'none', 'the billing switch, which would do nothing, is left out');
     const shown = await page.locator('li p').filter({ visible: true }).locator('span').filter({ hasText: /^\$/ }).allInnerTexts();
-    assert.deepEqual(shown, monthly.flatMap((m, i) => [m, annual[i]]), 'every plan shows both periods’ prices');
+    assert.deepEqual(
+      shown,
+      monthly.flatMap((m, i) => [m, annual[i]]),
+      'every plan shows both periods’ prices'
+    );
     await context.close();
   }
 

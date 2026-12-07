@@ -22,14 +22,25 @@ export interface NextRecipient {
  * chosen, `serverModel` is the one the server offers first now (what the main process sends to), when it is known.
  * `localServer` is the saved local server (`localServerKey`), kept on a local recipient.
  */
-export function nextRecipient(provider: Pick<ProviderStatus, 'id' | 'models'> | undefined, models: Partial<Record<ProviderId, string>> | undefined, serverModel?: string | null, localServer?: string | null): NextRecipient | null {
+export function nextRecipient(
+  provider: Pick<ProviderStatus, 'id' | 'models'> | undefined,
+  models: Partial<Record<ProviderId, string>> | undefined,
+  serverModel?: string | null,
+  localServer?: string | null
+): NextRecipient | null {
   if (!provider) return null;
   const chosen = models?.[provider.id];
   const id = typeof chosen === 'string' && chosen.trim() ? chosen : null;
   const server = provider.id === 'local' && localServer ? { localServer } : {};
-  if (!id && provider.id === 'local' && serverModel?.trim()) return { provider: 'local', id: serverModel, label: localModelName(serverModel), auto: true, ...server };
+  if (!id && provider.id === 'local' && serverModel?.trim())
+    return { provider: 'local', id: serverModel, label: localModelName(serverModel), auto: true, ...server };
   if (!id) return { provider: provider.id, id: null, label: provider.id === 'local' ? "server's model" : 'default model', ...server };
-  return { provider: provider.id, id, label: provider.models.find((m) => m.id === id)?.label ?? (provider.id === 'local' ? localModelName(id) : id), ...server };
+  return {
+    provider: provider.id,
+    id,
+    label: provider.models.find((m) => m.id === id)?.label ?? (provider.id === 'local' ? localModelName(id) : id),
+    ...server
+  };
 }
 
 /** "OpenAI · GPT-6.2 Sol", or "Local model · server's model" when the server picks. */
@@ -38,7 +49,10 @@ export function recipientText(r: Pick<NextRecipient, 'provider' | 'label' | 'loc
 }
 
 /** Whether two recipients are the same provider and, for a local provider, the same server. */
-function sameServer(a: { provider: ProviderId; localServer?: string | null }, b: { provider: ProviderId; localServer?: string | null }): boolean {
+function sameServer(
+  a: { provider: ProviderId; localServer?: string | null },
+  b: { provider: ProviderId; localServer?: string | null }
+): boolean {
   return a.provider === b.provider && (a.provider !== 'local' || (a.localServer ?? null) === (b.localServer ?? null));
 }
 
@@ -148,7 +162,8 @@ function names(list: string[]): string {
 /** The notice in plain words: who gets what, and which models the conversation was with until now. */
 export function switchNoticeText(n: SwitchNotice): string {
   const [to, ...from] = turnModelTexts([n.next, ...n.earlier]);
-  if (n.routed) return `Automatic routing may send your next message to a hosted model with recent messages from your conversation${n.earlier.length ? ` with ${names(from)}` : ''}. Those messages leave this computer.`;
+  if (n.routed)
+    return `Automatic routing may send your next message to a hosted model with recent messages from your conversation${n.earlier.length ? ` with ${names(from)}` : ''}. Those messages leave this computer.`;
   const withWhom = n.earlier.length ? ` with ${names(from)}` : '';
   const leaves = n.leavesComputer ? ' Those messages leave this computer.' : '';
   return `Your next message goes to ${to} with recent messages from your conversation${withWhom}.${leaves}`;

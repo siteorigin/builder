@@ -1,119 +1,441 @@
 @layer components {
   /* Site settings (#2894): its groups in the sidebar, and the chosen group's fields in the canvas's place. */
-  .site-settings-holder { position: absolute; top: 0; bottom: 0; z-index: 3; display: flex; min-width: 0; background: var(--bg); }
-  .site-settings-holder[hidden] { display: none; }
-  .site-settings-holder:focus:not(:focus-visible) { outline: none; }
-  .site-settings-view { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .site-settings-holder {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 3;
+    display: flex;
+    min-width: 0;
+    background: var(--bg);
+  }
+  .site-settings-holder[hidden] {
+    display: none;
+  }
+  .site-settings-holder:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .site-settings-view {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
   /* The bar names the group shown: the sidebar's head already says Site settings. */
-  .ssv-bar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; min-width: 0; }
-  .ssv-bar > svg { width: 16px; height: 16px; color: var(--text-3); flex: none; }
-  .ssv-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ssv-title[hidden] { display: none; }
-  .ssv-title:focus:not(:focus-visible) { outline: none; }
-  .ssv-leave { flex: none; }
-  .ssv-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+  .ssv-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    flex: none;
+    min-width: 0;
+  }
+  .ssv-bar > svg {
+    width: 16px;
+    height: 16px;
+    color: var(--text-3);
+    flex: none;
+  }
+  .ssv-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ssv-title[hidden] {
+    display: none;
+  }
+  .ssv-title:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .ssv-leave {
+    flex: none;
+  }
+  .ssv-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
   /* One readable column, wider than the right panel's, so long addresses and lists of profiles fit on a line. */
-  .ssv-group { max-width: 640px; margin: 20px auto 64px; padding: 0 24px; display: flex; flex-direction: column; gap: 12px; }
-  .ssv-group[hidden] { display: none; }
-  .ssv-group-description { margin: 0 0 4px; font-size: 13px; color: var(--text-2); line-height: 1.45; text-wrap: pretty; }
+  .ssv-group {
+    max-width: 640px;
+    margin: 20px auto 64px;
+    padding: 0 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ssv-group[hidden] {
+    display: none;
+  }
+  .ssv-group-description {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: var(--text-2);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
 
   /* Every group is a stack of cards, one per part: Site details' and Project's titled parts, and the other groups'
      sections, which fold from their title row and say what they are set to while closed. A group with one section
      shows its fields in one untitled card. */
   .ssv-card,
-  .ssv-scroll .ssv-group .section { border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border), var(--shadow-sm); }
-  .ssv-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0; padding: 14px 16px 16px; }
+  .ssv-scroll .ssv-group .section {
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow:
+      0 0 0 1px var(--border),
+      var(--shadow-sm);
+  }
+  .ssv-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    margin: 0;
+    padding: 14px 16px 16px;
+  }
   /* Titles step down by size as well as weight: the group's in the bar, each card's, then a part inside a card. */
-  .ssv-card[tabindex='-1']:focus:not(:focus-visible) { outline: none; }
-  .ssv-card-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); }
-  .ssv-scroll .ssv-group .section > .row { padding-right: 0; }
-  .ssv-scroll .ssv-group .section-head { height: 48px; padding: 0 16px; border-radius: var(--r-md); outline-offset: 2px; font-size: 14px; }
-  .ssv-scroll .ssv-group .section-head:hover { background: var(--hover); }
-  .ssv-scroll .ssv-group .section-head[aria-expanded='true'] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .ssv-card[tabindex='-1']:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .ssv-card-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .ssv-scroll .ssv-group .section > .row {
+    padding-right: 0;
+  }
+  .ssv-scroll .ssv-group .section-head {
+    height: 48px;
+    padding: 0 16px;
+    border-radius: var(--r-md);
+    outline-offset: 2px;
+    font-size: 14px;
+  }
+  .ssv-scroll .ssv-group .section-head:hover {
+    background: var(--hover);
+  }
+  .ssv-scroll .ssv-group .section-head[aria-expanded='true'] {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
   /* The fold's mark at the row's end, after what the section is set to, so every card's title starts on one edge. */
-  .ssv-scroll .ssv-group .section-head svg.chev { order: 2; width: 14px; height: 14px; margin-left: auto; }
+  .ssv-scroll .ssv-group .section-head svg.chev {
+    order: 2;
+    width: 14px;
+    height: 14px;
+    margin-left: auto;
+  }
   /* At the row's end it points down to open and up to close, as a fold does, not right as a row that leads elsewhere. */
-  .ssv-scroll .ssv-group .section-head[aria-expanded='false'] svg.chev { transform: none; }
-  .ssv-scroll .ssv-group .section-head[aria-expanded='true'] svg.chev { transform: rotate(180deg); }
-  .ssv-scroll .ssv-group .section-head .scope { order: 1; margin-left: auto; padding-left: 12px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .ssv-scroll .ssv-group .section-head[aria-expanded='false'] svg.chev {
+    transform: none;
+  }
+  .ssv-scroll .ssv-group .section-head[aria-expanded='true'] svg.chev {
+    transform: rotate(180deg);
+  }
+  .ssv-scroll .ssv-group .section-head .scope {
+    order: 1;
+    margin-left: auto;
+    padding-left: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
   .ssv-scroll .ssv-group .section-head .scope + svg.chev,
-  .ssv-scroll .ssv-group .section-head:has(.scope) svg.chev { margin-left: 10px; }
+  .ssv-scroll .ssv-group .section-head:has(.scope) svg.chev {
+    margin-left: 10px;
+  }
   /* What it is set to is for the closed card: open, the fields below say it. */
-  .ssv-scroll .ssv-group .section-head[aria-expanded='true'] .scope { visibility: hidden; }
-  .ssv-scroll .ssv-group .section-body { padding: 2px 16px 16px; gap: 14px; }
+  .ssv-scroll .ssv-group .section-head[aria-expanded='true'] .scope {
+    visibility: hidden;
+  }
+  .ssv-scroll .ssv-group .section-body {
+    padding: 2px 16px 16px;
+    gap: 14px;
+  }
   /* A sub-group inside a card (the holding page, a group of crawlers, of wordings): a quiet heading over a rule. */
-  .ssv-group :is(.section-body, .ssv-card) .ss-group-label { min-height: 20px; padding: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--text); }
-  .ssv-group :is(.section-body, .ssv-card) .ss-group + .ss-group { padding-top: 14px; }
+  .ssv-group :is(.section-body, .ssv-card) .ss-group-label {
+    min-height: 20px;
+    padding: 0 0 2px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ssv-group :is(.section-body, .ssv-card) .ss-group + .ss-group {
+    padding-top: 14px;
+  }
 
   /* A card's items are rows, not boxes: no fill, an even rule above each one, the actions on the row's own line. The
      list starts under a rule of its own, so a setting above it (Ask visitors for consent) is not read as its first
      item. Redirects' rows follow the same rule (SiteStyles.css). */
-  .ssv-group .site-integrations { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; }
-  .ssv-group .site-integration { padding: 12px 0; border-radius: 0; background: none; border-top: 1px solid var(--border); }
-  .ssv-group .site-integration:last-child { padding-bottom: 0; }
-  .ssv-group .site-integration-head { align-items: center; }
-  .ssv-group .site-integration-group { padding: 14px 0 8px; border-top: 1px solid var(--border); }
+  .ssv-group .site-integrations {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .ssv-group .site-integration {
+    padding: 12px 0;
+    border-radius: 0;
+    background: none;
+    border-top: 1px solid var(--border);
+  }
+  .ssv-group .site-integration:last-child {
+    padding-bottom: 0;
+  }
+  .ssv-group .site-integration-head {
+    align-items: center;
+  }
+  .ssv-group .site-integration-group {
+    padding: 14px 0 8px;
+    border-top: 1px solid var(--border);
+  }
 
   /* The not-found page's picture closes its card, after every field it shows (the search box and links among them), under
      a rule: read as the result of the fields, not as the heading of the ones after it. Not focusable, so the order the
      keyboard takes is unchanged. */
-  .ssv-group [data-section='site-not-found'] .nf-preview { order: 1; padding-top: 14px; border-top: 1px solid var(--border); }
+  .ssv-group [data-section='site-not-found'] .nf-preview {
+    order: 1;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
 
   /* A part of a long card (Publisher's contact details), under a rule. */
   /* Site details' links to the header logo and Site styles (#3777), under the Images card's pictures. */
-  .ssv-links { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; }
-  .ssv-links .link-btn { min-height: 24px; text-align: start; }
-  .ssv-card-part { margin: 0 0 -6px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; font-weight: 600; line-height: 20px; color: var(--text); }
+  .ssv-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .ssv-links .link-btn {
+    min-height: 24px;
+    text-align: start;
+  }
+  .ssv-card-part {
+    margin: 0 0 -6px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+  }
 
   /* A site picture is a field like the others in its card: its name, the picture and its button, the guidance under them. */
-  .ssv-group .ssv-card .insp-image { padding: 0; border: 0; background: none; }
-  .ssv-group .ssv-card .insp-image > :is(.insp-group-title, .field-head > .insp-group-title) { font-size: 13px; font-weight: 400; color: var(--text); }
+  .ssv-group .ssv-card .insp-image {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .ssv-group .ssv-card .insp-image > :is(.insp-group-title, .field-head > .insp-group-title) {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text);
+  }
 
   /* Who can see the site: the four choices fit one row in the workspace's column, in the order the arrow keys take. */
-  .ssv-group #site-visibility-mode .segmented { display: flex; width: 100%; }
-  .ssv-group #site-visibility-mode .segmented button { flex: 1 1 auto; }
+  .ssv-group #site-visibility-mode .segmented {
+    display: flex;
+    width: 100%;
+  }
+  .ssv-group #site-visibility-mode .segmented button {
+    flex: 1 1 auto;
+  }
 
   /* The sidebar's list of groups (#3630): rows of one line, a mark and a name, under a quiet heading per kind as the SEO
      view's list has them. The mark and the row's text start on the panel head's edge. */
-  .site-settings-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .ssg-list { display: flex; flex-direction: column; gap: 12px; padding: 0 8px 12px; overflow-y: auto; }
-  .ssg-kind-head { margin: 0 6px 4px; font-size: 11px; font-weight: 600; line-height: 16px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-3); }
-  .ssg-rows { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
-  .ssg-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 32px; padding: 7px 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: 13px; line-height: 18px; text-align: left; cursor: pointer; outline-offset: -2px; }
-  .ssg-row > svg { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--text-3); }
+  .site-settings-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .ssg-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 8px 12px;
+    overflow-y: auto;
+  }
+  .ssg-kind-head {
+    margin: 0 6px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .ssg-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ssg-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    min-height: 32px;
+    padding: 7px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    line-height: 18px;
+    text-align: left;
+    cursor: pointer;
+    outline-offset: -2px;
+  }
+  .ssg-row > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    color: var(--text-3);
+  }
   /* The name, and a live state at the row's end; the state wraps under the name, at its start, when it does not fit. */
-  .ssg-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 8px; row-gap: 3px; }
-  .ssg-label { min-width: 0; font-weight: 500; }
-  .ssg-whole { white-space: nowrap; }
+  .ssg-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: 8px;
+    row-gap: 3px;
+  }
+  .ssg-label {
+    min-width: 0;
+    font-weight: 500;
+  }
+  .ssg-whole {
+    white-space: nowrap;
+  }
   /* The address: on the name's baseline, on a line no taller than the name's, so the row keeps its height. */
-  .ssg-scope { min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; }
+  .ssg-scope {
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
   /* The state's badge: one line wherever it fits, its words wrapped inside the row in the narrowest sidebar. Centred on
      the name's line rather than on its baseline, so the row keeps its height. */
-  .ssg-state.badge { align-self: center; height: auto; min-height: 18px; max-width: 100%; padding-block: 1px; line-height: 16px; white-space: normal; }
-  .ssg-row:hover { background: var(--hover); }
+  .ssg-state.badge {
+    align-self: center;
+    height: auto;
+    min-height: 18px;
+    max-width: 100%;
+    padding-block: 1px;
+    line-height: 16px;
+    white-space: normal;
+  }
+  .ssg-row:hover {
+    background: var(--hover);
+  }
   /* The open group: the accent's tint and ring, its name heavier, as a selected row everywhere (layout.css .list-item). */
-  .ssg-row[aria-current] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
-  .ssg-row[aria-current] .ssg-label { font-weight: 600; }
-  .ssg-row[aria-current] > svg { color: inherit; }
+  .ssg-row[aria-current] {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .ssg-row[aria-current] .ssg-label {
+    font-weight: 600;
+  }
+  .ssg-row[aria-current] > svg {
+    color: inherit;
+  }
   /* Focus on the open row: the outline keeps the edge, and the row's ring steps inside it past a gap of the panel, so
      focus is a second line rather than a thicker one. */
-  .ssg-row[aria-current]:focus-visible { box-shadow: inset 0 0 0 3px var(--panel), inset 0 0 0 4px var(--accent); }
+  .ssg-row[aria-current]:focus-visible {
+    box-shadow:
+      inset 0 0 0 3px var(--panel),
+      inset 0 0 0 4px var(--accent);
+  }
   /* On the tint --text-3 falls under 4.5:1 in dark: the address steps up to --text-2. */
-  .ssg-row[aria-current] .ssg-scope { color: var(--text-2); }
+  .ssg-row[aria-current] .ssg-scope {
+    color: var(--text-2);
+  }
   /* Forced colours drop the tint and the ring: the open row keeps a ring of its own, apart from the outline focus draws. */
   @media (forced-colors: active) {
-    .ssg-row { position: relative; }
-    .ssg-row[aria-current]::after { content: ''; position: absolute; inset: 0; border: 1px solid SelectedItem; border-radius: inherit; pointer-events: none; }
-    .ssg-row[aria-current]:focus-visible::after { inset: 3px; border-radius: 3px; }
+    .ssg-row {
+      position: relative;
+    }
+    .ssg-row[aria-current]::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border: 1px solid SelectedItem;
+      border-radius: inherit;
+      pointer-events: none;
+    }
+    .ssg-row[aria-current]:focus-visible::after {
+      inset: 3px;
+      border-radius: 3px;
+    }
   }
   /* Content mode's line under Project: where the website's own groups went. */
-  .ssg-note { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 2px 6px; font-size: 12px; line-height: 17px; color: var(--text-3); text-wrap: pretty; }
-  .ssg-note svg { flex: none; width: 14px; height: 14px; margin: 1px 1px 0; }
+  .ssg-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0;
+    padding: 2px 6px;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-3);
+    text-wrap: pretty;
+  }
+  .ssg-note svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin: 1px 1px 0;
+  }
 
   /* The site's language: its code in a short field, with the language it names beside it. */
-  .ss-lang { max-width: 140px; }
-  .ssv-group .field:has(> .ss-lang) { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 5px; }
+  .ss-lang {
+    max-width: 140px;
+  }
+  .ssv-group .field:has(> .ss-lang) {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 5px;
+  }
   /* The rest of the field (its label row and an error) spans both columns, named so the :has() restyles only those. */
-  .ssv-group .field:has(> .ss-lang) > :where(.field-head, .field-label, label, .field-error) { grid-column: 1 / -1; }
-  .ssv-group .field:has(> .ss-lang) > .field-hint { grid-column: 2; grid-row: 2; font-size: 13px; color: var(--text-2); }
+  .ssv-group .field:has(> .ss-lang) > :where(.field-head, .field-label, label, .field-error) {
+    grid-column: 1 / -1;
+  }
+  .ssv-group .field:has(> .ss-lang) > .field-hint {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 13px;
+    color: var(--text-2);
+  }
 }

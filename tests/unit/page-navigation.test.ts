@@ -24,7 +24,9 @@ const THEME = 'page-navigation-theme';
 beforeAll(() => {
   const author = testPack(THEME);
   const designed = ['intro.page', 'hero.centered'];
-  const others = getTheme('foundation').components.filter((c) => !designed.includes(c.componentId)).map((c) => author.adopt(c));
+  const others = getTheme('foundation')
+    .components.filter((c) => !designed.includes(c.componentId))
+    .map((c) => author.adopt(c));
   registerBeside(author.define([...others, author.managed(pageIntro('intro.page')), author.managed(centeredHero('hero.centered'))]));
 });
 afterAll(() => restorePacks());
@@ -32,11 +34,18 @@ afterAll(() => restorePacks());
 const fresh = () => createStarterState('business', 'Test Studio', false, THEME);
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops);
 const menuOf = (s: ProjectState, part: 'header' | 'footer') => shellMenu(s, part)!.node;
-const links = (s: ProjectState, part: 'header' | 'footer') => menuOf(s, part).props.links as Array<{ id: string; label: string; link: { type: string; target: string; anchor?: string } }>;
+const links = (s: ProjectState, part: 'header' | 'footer') =>
+  menuOf(s, part).props.links as Array<{ id: string; label: string; link: { type: string; target: string; anchor?: string } }>;
 const labels = (s: ProjectState, part: 'header' | 'footer') => links(s, part).map((l) => l.label);
 const pageId = (s: ProjectState, title: string) => s.site.pageOrder.find((id) => s.pages[id].title === title)!;
-const intro = (s: ProjectState, id: string) => Object.values(s.pages[id].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'intro.page') as InstanceNode;
-const h1 = (s: ProjectState, id: string) => pageHeadings(s, id, { shell: false }).outline.filter((h) => h.level === 1).map((h) => h.text);
+const intro = (s: ProjectState, id: string) =>
+  Object.values(s.pages[id].nodes).find(
+    (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'intro.page'
+  ) as InstanceNode;
+const h1 = (s: ProjectState, id: string) =>
+  pageHeadings(s, id, { shell: false })
+    .outline.filter((h) => h.level === 1)
+    .map((h) => h.text);
 
 /** The issue's page: Lookbook, added with its introduction and Add to header menu checked, then renamed Portfolio. */
 function lookbook(edit: (s: ProjectState, id: string) => EditOperation[] = () => [], base = fresh) {
@@ -63,7 +72,10 @@ describe('labels a page rename leaves behind', () => {
       ['Header menu link', true],
       ['Footer link', true]
     ]);
-    const after = apply(s, found.map((l) => l.op)).state;
+    const after = apply(
+      s,
+      found.map((l) => l.op)
+    ).state;
     expect(h1(after, id)).toEqual(['Portfolio']);
     expect(labels(after, 'header')).toEqual(['Home', 'About', 'Contact', 'Portfolio']);
     expect(labels(after, 'footer')).toEqual(['Home', 'About', 'Contact', 'Portfolio']);
@@ -80,14 +92,21 @@ describe('labels a page rename leaves behind', () => {
     expect(labels(s, 'header')).toEqual(['Home', 'About', 'Contact', 'Lookbook']);
     const found = renameLabels(s, id, 'Lookbook').filter((l) => l.where === 'Header menu link');
     expect(found.map((l) => [l.where, l.preselect])).toEqual([['Header menu link', true]]);
-    const after = apply(s, found.map((l) => l.op)).state;
+    const after = apply(
+      s,
+      found.map((l) => l.op)
+    ).state;
     expect(labels(after, 'header')).toEqual(['Home', 'About', 'Contact', 'Portfolio']);
     expect(links(after, 'header')[3]).toMatchObject({ id: links(s, 'header')[3].id, link: { type: 'page', target: id } });
   });
 
   it('offers the release’s page introduction heading that still says the old name', () => {
     const { s, id } = lookbook(undefined, () => createStarterState('business', 'Test Studio', false));
-    expect(renameLabels(s, id, 'Lookbook').filter((l) => l.where !== 'Header menu link').map((l) => [l.where, l.preselect])).toEqual([
+    expect(
+      renameLabels(s, id, 'Lookbook')
+        .filter((l) => l.where !== 'Header menu link')
+        .map((l) => [l.where, l.preselect])
+    ).toEqual([
       ['Page introduction heading', true],
       ['Footer link', true]
     ]);
@@ -99,8 +118,24 @@ describe('labels a page rename leaves behind', () => {
       const footer = menuOf(s, 'footer');
       return [
         { type: 'instance.setProp', owner: { kind: 'page', id }, nodeId: intro(s, id).id, prop: 'heading', value: 'LOOKBOOK' },
-        { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId: links(s, 'header')[3].id, field: 'label', value: 'Lookbook ' },
-        { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: 'links', itemId: links(s, 'footer')[3].id, field: 'label', value: 'LookBook' }
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: header.id,
+          prop: 'links',
+          itemId: links(s, 'header')[3].id,
+          field: 'label',
+          value: 'Lookbook '
+        },
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'shell', id: 'footer' },
+          nodeId: footer.id,
+          prop: 'links',
+          itemId: links(s, 'footer')[3].id,
+          field: 'label',
+          value: 'LookBook'
+        }
       ];
     });
     expect(renameLabels(s, id, 'Lookbook')).toEqual([]);
@@ -112,9 +147,21 @@ describe('labels a page rename leaves behind', () => {
       const header = menuOf(s, 'header');
       // The footer's link to the page came with it, when it was added to the menus.
       return [
-        { type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', item: { label: 'Lookbook', link: { type: 'page', target: id, anchor: 'top' } } },
+        {
+          type: 'instance.listInsert',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: header.id,
+          prop: 'links',
+          item: { label: 'Lookbook', link: { type: 'page', target: id, anchor: 'top' } }
+        },
         // The same words on a link to another page name that page.
-        { type: 'instance.listInsert', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: 'links', item: { label: 'Lookbook', link: { type: 'page', target: pageId(s, 'About') } } }
+        {
+          type: 'instance.listInsert',
+          owner: { kind: 'shell', id: 'footer' },
+          nodeId: footer.id,
+          prop: 'links',
+          item: { label: 'Lookbook', link: { type: 'page', target: pageId(s, 'About') } }
+        }
       ];
     });
     const found = renameLabels(s, id, 'Lookbook');
@@ -123,7 +170,10 @@ describe('labels a page rename leaves behind', () => {
       ['Header menu link', true],
       ['Footer link', true]
     ]);
-    const after = apply(s, found.map((l) => l.op)).state;
+    const after = apply(
+      s,
+      found.map((l) => l.op)
+    ).state;
     expect(labels(after, 'footer')).toEqual(['Home', 'About', 'Contact', 'Portfolio', 'Lookbook']);
     expect(links(after, 'footer')[3].link).toEqual({ type: 'page', target: id });
     // The section link keeps its label.
@@ -147,13 +197,18 @@ describe('labels a page rename leaves behind', () => {
       ['Footer link', false],
       ['Menu label for new menu links', false]
     ]);
-    const after = apply(same.s, found.map((l) => l.op)).state;
+    const after = apply(
+      same.s,
+      found.map((l) => l.op)
+    ).state;
     expect(after.pages[same.id].navLabel).toBeUndefined();
     expect(labels(after, 'header')[3]).toBe('Portfolio');
   });
 
   it('offers only a heading that visitors read as the page title, on that page', () => {
-    const { s, id } = lookbook((s, id) => [{ type: 'instance.setProp', owner: { kind: 'page', id }, nodeId: intro(s, id).id, prop: 'headingLevel', value: 'h2' }]);
+    const { s, id } = lookbook((s, id) => [
+      { type: 'instance.setProp', owner: { kind: 'page', id }, nodeId: intro(s, id).id, prop: 'headingLevel', value: 'h2' }
+    ]);
     expect(renameLabels(s, id, 'Lookbook').map((l) => l.where)).toEqual(['Header menu link', 'Footer link']);
     // Another page's heading with the same words is that page's own.
     const other = apply(s, [{ type: 'page.create', title: 'Lookbook', route: '/lookbook-2/', layoutId: 'intro' }]).state;
@@ -162,7 +217,10 @@ describe('labels a page rename leaves behind', () => {
 
   it('offers nothing when the title did not change or the page is gone', () => {
     const { s, id } = lookbook();
-    const matched = apply(s, renameLabels(s, id, 'Lookbook').map((l) => l.op)).state;
+    const matched = apply(
+      s,
+      renameLabels(s, id, 'Lookbook').map((l) => l.op)
+    ).state;
     // Every label says the title: renaming it to itself has nothing to bring along.
     expect(renameLabels(matched, id, 'Portfolio')).toEqual([]);
     expect(renameLabels(s, 'pg_missing', 'Lookbook')).toEqual([]);
@@ -171,7 +229,18 @@ describe('labels a page rename leaves behind', () => {
   it('offers labels with any of the page’s old names, saying which each one holds', () => {
     // The title was changed elsewhere to Team (and the menu links with it) before the author's rename replaced it.
     const { s, id } = lookbook((s) =>
-      (['header', 'footer'] as const).map((part) => ({ type: 'instance.setProp', owner: { kind: 'shell', id: part }, nodeId: menuOf(s, part).id, prop: 'links', itemId: links(s, part)[3].id, field: 'label', value: 'Team' }) as EditOperation)
+      (['header', 'footer'] as const).map(
+        (part) =>
+          ({
+            type: 'instance.setProp',
+            owner: { kind: 'shell', id: part },
+            nodeId: menuOf(s, part).id,
+            prop: 'links',
+            itemId: links(s, part)[3].id,
+            field: 'label',
+            value: 'Team'
+          }) as EditOperation
+      )
     );
     expect(renameLabels(s, id, 'Lookbook').map((l) => [l.where, l.text])).toEqual([['Page introduction heading', 'Lookbook']]);
     const found = renameLabels(s, id, ['Lookbook', 'Team']);
@@ -180,7 +249,15 @@ describe('labels a page rename leaves behind', () => {
       ['Header menu link', 'Team'],
       ['Footer link', 'Team']
     ]);
-    expect(labels(apply(s, found.map((l) => l.op)).state, 'header')[3]).toBe('Portfolio');
+    expect(
+      labels(
+        apply(
+          s,
+          found.map((l) => l.op)
+        ).state,
+        'header'
+      )[3]
+    ).toBe('Portfolio');
     // The current title is never an old name.
     expect(renameLabels(s, id, ['Portfolio'])).toEqual([]);
     // A section whose Heading 1 says one old name while its heading field, shown smaller, holds the other: the field is
@@ -197,7 +274,9 @@ describe('labels a page rename leaves behind', () => {
   });
 
   it('finds a title written with doubled spaces, and a hero’s Heading 1 as well as an introduction’s', () => {
-    let s = apply(fresh(), [{ type: 'page.create', title: 'Case  Studies', route: '/case-studies/', layoutId: 'intro', pageId: 'pg_cases01' }]).state;
+    let s = apply(fresh(), [
+      { type: 'page.create', title: 'Case  Studies', route: '/case-studies/', layoutId: 'intro', pageId: 'pg_cases01' }
+    ]).state;
     s = apply(s, [{ type: 'page.update', pageId: 'pg_cases01', title: 'Projects' }]).state;
     expect(renameLabels(s, 'pg_cases01', 'Case  Studies').map((l) => l.where)).toEqual(['Page introduction heading']);
     // A page whose Heading 1 is a hero's, written the same as the title.
@@ -208,7 +287,15 @@ describe('labels a page rename leaves behind', () => {
     s = apply(s, [{ type: 'page.update', pageId: 'pg_looks01', title: 'Portfolio' }]).state;
     const found = renameLabels(s, 'pg_looks01', 'Lookbook');
     expect(found.map((l) => [l.where, l.preselect])).toEqual([['Centered hero heading', true]]);
-    expect(h1(apply(s, found.map((l) => l.op)).state, 'pg_looks01')).toEqual(['Portfolio']);
+    expect(
+      h1(
+        apply(
+          s,
+          found.map((l) => l.op)
+        ).state,
+        'pg_looks01'
+      )
+    ).toEqual(['Portfolio']);
   });
 });
 
@@ -251,9 +338,24 @@ describe('the header menu’s order beside the Pages order', () => {
       return [
         { type: 'page.create', title: 'Notes', pageId: 'pg_notes01' },
         { type: 'page.reorder', pageIds: [order[0], 'pg_notes01', ...order.slice(1)] },
-        { type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', index: 2, item: { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } } },
+        {
+          type: 'instance.listInsert',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: header.id,
+          prop: 'links',
+          index: 2,
+          item: { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } }
+        },
         // A custom label goes with its link.
-        { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId: links(s, 'header')[3].id, field: 'label', value: 'Our work' }
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: header.id,
+          prop: 'links',
+          itemId: links(s, 'header')[3].id,
+          field: 'label',
+          value: 'Our work'
+        }
       ];
     });
     expect(s.site.pageOrder.map((id) => s.pages[id].title)).toEqual(['Home', 'Notes', 'About', 'Gallery', 'Contact']);
@@ -272,7 +374,14 @@ describe('the header menu’s order beside the Pages order', () => {
     let s = apply(fresh(), [{ type: 'page.create', title: 'Gallery', layoutId: 'intro', addToNavigation: true }]).state;
     const header = menuOf(s, 'header');
     const [home, about, contact, gallery] = links(s, 'header');
-    const move = (itemId: string, index: number): EditOperation => ({ type: 'instance.listMove', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId, index });
+    const move = (itemId: string, index: number): EditOperation => ({
+      type: 'instance.listMove',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: header.id,
+      prop: 'links',
+      itemId,
+      index
+    });
     s = apply(s, [move(gallery.id, 0), move(home.id, 2)]).state;
     expect(labels(s, 'header')).toEqual(['Gallery', 'About', 'Home', 'Contact']);
     expect(labels(apply(s, headerOrderPlan(s)!.ops).state, 'header')).toEqual(['Home', 'About', 'Contact', 'Gallery']);
@@ -285,7 +394,14 @@ describe('the header menu’s order beside the Pages order', () => {
     const [home, about, contact] = links(s, 'header');
     s = apply(s, [
       { type: 'instance.listMove', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId: contact.id, index: 1 },
-      { type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', index: 2, item: { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } } }
+      {
+        type: 'instance.listInsert',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header.id,
+        prop: 'links',
+        index: 2,
+        item: { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } }
+      }
     ]).state;
     expect(labels(s, 'header')).toEqual(['Home', 'Contact', 'Shop', 'About']);
     const after = apply(s, headerOrderPlan(s)!.ops).state;
@@ -297,8 +413,21 @@ describe('the header menu’s order beside the Pages order', () => {
     const { s } = moved((s, ids) => {
       const header = menuOf(s, 'header');
       return [
-        { type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', index: 0, item: { label: 'Visit', link: { type: 'page', target: ids.contact, anchor: 'map' } } },
-        { type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', item: { label: 'Home again', link: { type: 'page', target: ids.home } } }
+        {
+          type: 'instance.listInsert',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: header.id,
+          prop: 'links',
+          index: 0,
+          item: { label: 'Visit', link: { type: 'page', target: ids.contact, anchor: 'map' } }
+        },
+        {
+          type: 'instance.listInsert',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: header.id,
+          prop: 'links',
+          item: { label: 'Home again', link: { type: 'page', target: ids.home } }
+        }
       ];
     });
     expect(labels(s, 'header')).toEqual(['Visit', 'Home', 'About', 'Contact', 'Gallery', 'Home again']);
@@ -309,7 +438,15 @@ describe('the header menu’s order beside the Pages order', () => {
   it('counts only a link straight to the page as the page being in the menu', () => {
     let s = apply(fresh(), [{ type: 'page.create', title: 'Notes', pageId: 'pg_notes01' }]).state;
     const header = menuOf(s, 'header');
-    s = apply(s, [{ type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', item: { label: 'Notes', link: { type: 'page', target: 'pg_notes01', anchor: 'latest' } } }]).state;
+    s = apply(s, [
+      {
+        type: 'instance.listInsert',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header.id,
+        prop: 'links',
+        item: { label: 'Notes', link: { type: 'page', target: 'pg_notes01', anchor: 'latest' } }
+      }
+    ]).state;
     expect(inHeaderMenu(s, 'pg_notes01')).toBe(false);
   });
 
@@ -319,7 +456,10 @@ describe('the header menu’s order beside the Pages order', () => {
     s = apply(s, [{ type: 'page.reorder', pageIds: [order[0], order[2], order[1]] }]).state;
     expect(headerOrderPlan(s)).not.toBeNull();
     // A document written by hand: a link with no ID cannot be named by an edit.
-    (menuOf(s, 'header').props.links as unknown[]).splice(1, 0, { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } });
+    (menuOf(s, 'header').props.links as unknown[]).splice(1, 0, {
+      label: 'Shop',
+      link: { type: 'url', target: 'https://shop.example.com' }
+    });
     expect(headerOrderPlan(s)).toBeNull();
   });
 
@@ -346,7 +486,8 @@ describe('the header menu’s order with child pages in submenus', () => {
       { type: 'page.create', pageId: 'pg_baths001', title: 'Baths', route: '/lookbook/baths/', addToNavigation: true }
     ]).state;
   }
-  const rows = (s: ProjectState) => (menuOf(s, 'header').props.links as Array<{ label: string; sub?: boolean }>).map((l) => `${l.sub ? '  ' : ''}${l.label}`);
+  const rows = (s: ProjectState) =>
+    (menuOf(s, 'header').props.links as Array<{ label: string; sub?: boolean }>).map((l) => `${l.sub ? '  ' : ''}${l.label}`);
   const titles = (s: ProjectState) => s.site.pageOrder.map((id) => s.pages[id].title);
   const reorder = (s: ProjectState, order: string[]) => apply(s, [{ type: 'page.reorder', pageIds: order.map((t) => pageId(s, t)) }]).state;
 
@@ -408,7 +549,15 @@ describe('the footer’s links copied from the header menu (#575)', () => {
       { type: 'page.create', pageId: 'pg_contact1', title: 'Contact', addToNavigation: true },
       ...more
     ]).state;
-    return apply(s, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: menuOf(s, 'footer').id, prop: 'links', value: links(s, 'footer').slice(0, 1) as never }]).state;
+    return apply(s, [
+      {
+        type: 'instance.setProp',
+        owner: shell('footer'),
+        nodeId: menuOf(s, 'footer').id,
+        prop: 'links',
+        value: links(s, 'footer').slice(0, 1) as never
+      }
+    ]).state;
   }
 
   it('replaces the footer’s links with the header’s, labels and destinations alike, in one edit', () => {
@@ -420,7 +569,9 @@ describe('the footer’s links copied from the header menu (#575)', () => {
     expect(plan).toMatchObject({ count: 3, replaces: 1, left: 0, matches: false });
     const after = apply(s, [plan.op]).state;
     expect(shown(after, 'footer')).toEqual(shown(s, 'header'));
-    expect(links(after, 'footer').map((l) => l.link)).toEqual([s.site.homePageId, 'pg_about001', 'pg_contact1'].map((target) => ({ type: 'page', target })));
+    expect(links(after, 'footer').map((l) => l.link)).toEqual(
+      [s.site.homePageId, 'pg_about001', 'pg_contact1'].map((target) => ({ type: 'page', target }))
+    );
     // Each is the footer's own row: editing one never edits the header's.
     const ids = links(after, 'footer').map((l) => l.id);
     expect(new Set(ids).size).toBe(3);
@@ -435,7 +586,15 @@ describe('the footer’s links copied from the header menu (#575)', () => {
       { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', addToNavigation: true },
       { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/lookbook/kitchens/', addToNavigation: true }
     ]);
-    s = apply(s, [{ type: 'instance.listInsert', owner: shell('footer'), nodeId: menuOf(s, 'footer').id, prop: 'links', item: { label: 'Press', link: { type: 'url', target: 'https://press.example.com' } } }]).state;
+    s = apply(s, [
+      {
+        type: 'instance.listInsert',
+        owner: shell('footer'),
+        nodeId: menuOf(s, 'footer').id,
+        prop: 'links',
+        item: { label: 'Press', link: { type: 'url', target: 'https://press.example.com' } }
+      }
+    ]).state;
     expect(links(s, 'header').map((l) => [l.label, !!(l as { sub?: boolean }).sub])).toEqual([
       ['Home', false],
       ['About', false],
@@ -452,7 +611,17 @@ describe('the footer’s links copied from the header menu (#575)', () => {
 
   it('copies a first link marked for a submenu, which the header shows at the top level', () => {
     let s = scratchSite();
-    s = apply(s, [{ type: 'instance.setProp', owner: shell('header'), nodeId: menuOf(s, 'header').id, prop: 'links', itemId: links(s, 'header')[0].id, field: 'sub', value: true }]).state;
+    s = apply(s, [
+      {
+        type: 'instance.setProp',
+        owner: shell('header'),
+        nodeId: menuOf(s, 'header').id,
+        prop: 'links',
+        itemId: links(s, 'header')[0].id,
+        field: 'sub',
+        value: true
+      }
+    ]).state;
     expect((links(s, 'header')[0] as { sub?: boolean }).sub).toBe(true);
     expect(labels(apply(s, [footerCopyPlan(s)!.op]).state, 'footer')).toEqual(['Home', 'About', 'Contact']);
   });
@@ -461,9 +630,29 @@ describe('the footer’s links copied from the header menu (#575)', () => {
     let s = scratchSite();
     const header = menuOf(s, 'header');
     s = apply(s, [
-      { type: 'instance.setProp', owner: shell('header'), nodeId: header.id, prop: 'links', itemId: links(s, 'header')[1].id, field: 'label', value: 'Our story' },
-      { type: 'instance.listInsert', owner: shell('header'), nodeId: header.id, prop: 'links', item: { label: 'Team', link: { type: 'page', target: 'pg_about001', anchor: 'team' } } },
-      { type: 'instance.listInsert', owner: shell('header'), nodeId: header.id, prop: 'links', item: { label: '', link: { type: 'url', target: 'https://shop.example.com', newTab: true } } }
+      {
+        type: 'instance.setProp',
+        owner: shell('header'),
+        nodeId: header.id,
+        prop: 'links',
+        itemId: links(s, 'header')[1].id,
+        field: 'label',
+        value: 'Our story'
+      },
+      {
+        type: 'instance.listInsert',
+        owner: shell('header'),
+        nodeId: header.id,
+        prop: 'links',
+        item: { label: 'Team', link: { type: 'page', target: 'pg_about001', anchor: 'team' } }
+      },
+      {
+        type: 'instance.listInsert',
+        owner: shell('header'),
+        nodeId: header.id,
+        prop: 'links',
+        item: { label: '', link: { type: 'url', target: 'https://shop.example.com', newTab: true } }
+      }
     ]).state;
     const after = apply(s, [footerCopyPlan(s)!.op]).state;
     expect(shown(after, 'footer')).toEqual([
@@ -481,25 +670,84 @@ describe('the footer’s links copied from the header menu (#575)', () => {
     const s = scratchSite();
     const copied = apply(s, [footerCopyPlan(s)!.op]).state;
     const footer = menuOf(copied, 'footer');
-    const moved = apply(copied, [{ type: 'instance.listMove', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(copied, 'footer')[2].id, index: 0 }]).state;
+    const moved = apply(copied, [
+      {
+        type: 'instance.listMove',
+        owner: shell('footer'),
+        nodeId: footer.id,
+        prop: 'links',
+        itemId: links(copied, 'footer')[2].id,
+        index: 0
+      }
+    ]).state;
     expect(footerCopyPlan(moved)!.matches).toBe(false);
-    const renamed = apply(copied, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(copied, 'footer')[1].id, field: 'label', value: 'Who we are' }]).state;
+    const renamed = apply(copied, [
+      {
+        type: 'instance.setProp',
+        owner: shell('footer'),
+        nodeId: footer.id,
+        prop: 'links',
+        itemId: links(copied, 'footer')[1].id,
+        field: 'label',
+        value: 'Who we are'
+      }
+    ]).state;
     expect(footerCopyPlan(renamed)!.matches).toBe(false);
     // The same labels in the same order, but one goes somewhere else.
-    const elsewhere = apply(copied, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(copied, 'footer')[1].id, field: 'link', value: { type: 'page', target: 'pg_contact1' } }]).state;
+    const elsewhere = apply(copied, [
+      {
+        type: 'instance.setProp',
+        owner: shell('footer'),
+        nodeId: footer.id,
+        prop: 'links',
+        itemId: links(copied, 'footer')[1].id,
+        field: 'link',
+        value: { type: 'page', target: 'pg_contact1' }
+      }
+    ]).state;
     expect(labels(elsewhere, 'footer')).toEqual(labels(s, 'header'));
     expect(footerCopyPlan(elsewhere)!.matches).toBe(false);
     // The same links, but one in another of the footer's columns, which copying would put back in the first (#3274).
-    const column = apply(copied, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(copied, 'footer')[1].id, field: 'column', value: '2' }]).state;
+    const column = apply(copied, [
+      {
+        type: 'instance.setProp',
+        owner: shell('footer'),
+        nodeId: footer.id,
+        prop: 'links',
+        itemId: links(copied, 'footer')[1].id,
+        field: 'column',
+        value: '2'
+      }
+    ]).state;
     expect(labels(column, 'footer')).toEqual(labels(s, 'header'));
     expect(footerCopyPlan(column)!.matches).toBe(false);
     // Or one goes to a category's archive where the header's goes to the collection's index, or another term's (#3140).
-    const blog = apply(copied, [{ type: 'collection.create', collectionId: 'posts' }, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' }, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Clay' }]).state;
+    const blog = apply(copied, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Clay' }
+    ]).state;
     const item = (side: 'header' | 'footer') => links(blog, side)[1].id;
     const both = (header: string, footer: string) =>
       apply(blog, [
-        { type: 'instance.setProp', owner: shell('header'), nodeId: menuOf(blog, 'header').id, prop: 'links', itemId: item('header'), field: 'link', value: header },
-        { type: 'instance.setProp', owner: shell('footer'), nodeId: menuOf(blog, 'footer').id, prop: 'links', itemId: item('footer'), field: 'link', value: footer }
+        {
+          type: 'instance.setProp',
+          owner: shell('header'),
+          nodeId: menuOf(blog, 'header').id,
+          prop: 'links',
+          itemId: item('header'),
+          field: 'link',
+          value: header
+        },
+        {
+          type: 'instance.setProp',
+          owner: shell('footer'),
+          nodeId: menuOf(blog, 'footer').id,
+          prop: 'links',
+          itemId: item('footer'),
+          field: 'link',
+          value: footer
+        }
       ]).state;
     expect(footerCopyPlan(both('collection:posts/categories/soil', 'collection:posts/categories/soil'))!.matches).toBe(true);
     expect(footerCopyPlan(both('collection:posts/categories/soil', 'collection:posts'))!.matches).toBe(false);
@@ -509,12 +757,30 @@ describe('the footer’s links copied from the header menu (#575)', () => {
   it('counts a footer link that says something else about the same site as different, and copies what the header says (#582)', () => {
     let s = scratchSite();
     const shop = { type: 'url', target: 'https://shop.example.com' };
-    s = apply(s, [{ type: 'instance.listInsert', owner: shell('header'), nodeId: menuOf(s, 'header').id, prop: 'links', item: { label: 'Shop', link: { ...shop, rel: ['ugc', 'sponsored'] } } }]).state;
+    s = apply(s, [
+      {
+        type: 'instance.listInsert',
+        owner: shell('header'),
+        nodeId: menuOf(s, 'header').id,
+        prop: 'links',
+        item: { label: 'Shop', link: { ...shop, rel: ['ugc', 'sponsored'] } }
+      }
+    ]).state;
     const copied = apply(s, [footerCopyPlan(s)!.op]).state;
     expect(links(copied, 'footer')[3].link).toEqual({ ...shop, rel: ['sponsored', 'ugc'] });
     expect(footerCopyPlan(copied)!.matches).toBe(true);
     const footer = menuOf(copied, 'footer');
-    const plain = apply(copied, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(copied, 'footer')[3].id, field: 'link', value: shop }]).state;
+    const plain = apply(copied, [
+      {
+        type: 'instance.setProp',
+        owner: shell('footer'),
+        nodeId: footer.id,
+        prop: 'links',
+        itemId: links(copied, 'footer')[3].id,
+        field: 'link',
+        value: shop
+      }
+    ]).state;
     expect(footerCopyPlan(plain)!.matches).toBe(false);
   });
 
@@ -530,7 +796,15 @@ describe('the footer’s links copied from the header menu (#575)', () => {
 
   it('counts a section link on the same page written with its # as the same once copied', () => {
     let s = scratchSite();
-    s = apply(s, [{ type: 'instance.listInsert', owner: shell('header'), nodeId: menuOf(s, 'header').id, prop: 'links', item: { label: 'Team', link: { type: 'anchor', target: 'team' } } }]).state;
+    s = apply(s, [
+      {
+        type: 'instance.listInsert',
+        owner: shell('header'),
+        nodeId: menuOf(s, 'header').id,
+        prop: 'links',
+        item: { label: 'Team', link: { type: 'anchor', target: 'team' } }
+      }
+    ]).state;
     s = structuredClone(s);
     (links(s, 'header')[3].link as Record<string, unknown>).target = '#team';
     const after = apply(s, [footerCopyPlan(s)!.op]).state;
@@ -553,7 +827,9 @@ describe('the footer’s links copied from the header menu (#575)', () => {
 
   it('counts a header link to nowhere, written with options it cannot use, as the same once copied', () => {
     let s = scratchSite();
-    s = apply(s, [{ type: 'instance.listInsert', owner: shell('header'), nodeId: menuOf(s, 'header').id, prop: 'links', item: { label: 'Soon' } }]).state;
+    s = apply(s, [
+      { type: 'instance.listInsert', owner: shell('header'), nodeId: menuOf(s, 'header').id, prop: 'links', item: { label: 'Soon' } }
+    ]).state;
     s = structuredClone(s);
     links(s, 'header')[3].link = { type: 'none', target: 'later', anchor: 'top', newTab: true } as never;
     const after = apply(s, [footerCopyPlan(s)!.op]).state;
@@ -564,7 +840,10 @@ describe('the footer’s links copied from the header menu (#575)', () => {
   it('reads a header without a list of its own, and a link without a label, as the header shows them', () => {
     const s = structuredClone(scratchSite());
     const header = menuOf(s, 'header');
-    const schema = s.components[header.definitionId].properties.links as { default: unknown; fields: Record<string, { default?: unknown }> };
+    const schema = s.components[header.definitionId].properties.links as {
+      default: unknown;
+      fields: Record<string, { default?: unknown }>;
+    };
     // The header's own list is unset: it shows its design's links.
     delete header.props.links;
     schema.default = [
@@ -591,7 +870,15 @@ describe('the footer’s links copied from the header menu (#575)', () => {
   it('replaces a footer that is already full', () => {
     let s = structuredClone(scratchSite());
     (s.components[menuOf(s, 'footer').definitionId].properties.links as { max?: number }).max = 2;
-    s = apply(s, [{ type: 'instance.listInsert', owner: shell('footer'), nodeId: menuOf(s, 'footer').id, prop: 'links', item: { label: 'Press', link: { type: 'url', target: 'https://press.example.com' } } }]).state;
+    s = apply(s, [
+      {
+        type: 'instance.listInsert',
+        owner: shell('footer'),
+        nodeId: menuOf(s, 'footer').id,
+        prop: 'links',
+        item: { label: 'Press', link: { type: 'url', target: 'https://press.example.com' } }
+      }
+    ]).state;
     expect(labels(s, 'footer')).toEqual(['Home', 'Press']);
     const plan = footerCopyPlan(s)!;
     expect(plan).toMatchObject({ count: 2, replaces: 2, left: 1, matches: false });
@@ -647,7 +934,26 @@ describe('the footer’s links copied from the header menu (#575)', () => {
       const plan = footerCopyPlan(s.state)!;
       const planned = s.revision;
       const footer = menuOf(s.state, 'footer');
-      expect((await s.apply({ operations: [{ type: 'instance.setProp', owner: shell('footer'), nodeId: footer.id, prop: 'links', itemId: links(s.state, 'footer')[0].id, field: 'label', value: 'Start' }] }, { label: 'Edit Footer link' })).ok).toBe(true);
+      expect(
+        (
+          await s.apply(
+            {
+              operations: [
+                {
+                  type: 'instance.setProp',
+                  owner: shell('footer'),
+                  nodeId: footer.id,
+                  prop: 'links',
+                  itemId: links(s.state, 'footer')[0].id,
+                  field: 'label',
+                  value: 'Start'
+                }
+              ]
+            },
+            { label: 'Edit Footer link' }
+          )
+        ).ok
+      ).toBe(true);
       const r = await s.apply({ operations: [plan.op], expectedRevision: planned }, { label: LABEL });
       expect(r.ok).toBe(false);
       expect(r.error?.code).toBe('STALE_REVISION');

@@ -101,9 +101,18 @@ function withTable(font: Buffer, tag: string, data: Buffer): Buffer {
 }
 
 /** `font` with its table records rewritten by `edit`, which may reorder, drop or change them (offsets stay absolute). */
-function withRecords(font: Buffer, edit: (records: Array<{ tag: string; offset: number; length: number }>) => Array<{ tag: string; offset: number; length: number }>): Buffer {
+function withRecords(
+  font: Buffer,
+  edit: (records: Array<{ tag: string; offset: number; length: number }>) => Array<{ tag: string; offset: number; length: number }>
+): Buffer {
   const n = font.readUInt16BE(4);
-  const records = edit(Array.from({ length: n }, (_, k) => ({ tag: font.toString('latin1', 12 + k * 16, 16 + k * 16), offset: font.readUInt32BE(20 + k * 16), length: font.readUInt32BE(24 + k * 16) })));
+  const records = edit(
+    Array.from({ length: n }, (_, k) => ({
+      tag: font.toString('latin1', 12 + k * 16, 16 + k * 16),
+      offset: font.readUInt32BE(20 + k * 16),
+      length: font.readUInt32BE(24 + k * 16)
+    }))
+  );
   // The directory keeps its size, so every offset still points where it did.
   const out = Buffer.from(font);
   out.writeUInt16BE(records.length, 4);
@@ -134,7 +143,11 @@ describe('sfntToWoff2', () => {
     const was = original.get('head')!;
     expect(head.readUInt16BE(16)).toBe(was.readUInt16BE(16) | 0x0800);
     expect(head.readUInt32BE(8)).toBe(0);
-    expect(Buffer.concat([head.subarray(0, 8), head.subarray(12, 16), head.subarray(18)]).equals(Buffer.concat([was.subarray(0, 8), was.subarray(12, 16), was.subarray(18)]))).toBe(true);
+    expect(
+      Buffer.concat([head.subarray(0, 8), head.subarray(12, 16), head.subarray(18)]).equals(
+        Buffer.concat([was.subarray(0, 8), was.subarray(12, 16), was.subarray(18)])
+      )
+    ).toBe(true);
     // Transform version 3 on glyf and loca (their null transform), 0 on the rest.
     tags.forEach((t, k) => expect(flags[k] >> 6, t).toBe(t === 'glyf' || t === 'loca' ? 3 : 0));
     expect(tags.indexOf('loca')).toBeGreaterThan(tags.indexOf('glyf'));
@@ -149,8 +162,18 @@ describe('sfntToWoff2', () => {
   });
 
   it('reads back as the face the desktop file declares', async () => {
-    await expect(fontInfo(await sfntToWoff2(TTF))).resolves.toEqual({ family: 'Fixture Sans', weight: '700', style: 'normal', category: 'sans-serif' });
-    await expect(fontInfo(await sfntToWoff2(OTF))).resolves.toEqual({ family: 'Fixture Sans', weight: '700', style: 'normal', category: 'sans-serif' });
+    await expect(fontInfo(await sfntToWoff2(TTF))).resolves.toEqual({
+      family: 'Fixture Sans',
+      weight: '700',
+      style: 'normal',
+      category: 'sans-serif'
+    });
+    await expect(fontInfo(await sfntToWoff2(OTF))).resolves.toEqual({
+      family: 'Fixture Sans',
+      weight: '700',
+      style: 'normal',
+      category: 'sans-serif'
+    });
   });
 
   it('leaves out a digital signature, which would no longer match', async () => {
@@ -169,36 +192,60 @@ describe('sfntToWoff2', () => {
   });
 
   it('refuses a font that unpacks to over 100 times its web font version, which browsers would not load', async () => {
-    await expect(sfntToWoff2(withTable(TTF, 'ZZZZ', Buffer.alloc(2 * 1024 * 1024)))).rejects.toThrow(/^it compresses so far that browsers would refuse its web font version/);
+    await expect(sfntToWoff2(withTable(TTF, 'ZZZZ', Buffer.alloc(2 * 1024 * 1024)))).rejects.toThrow(
+      /^it compresses so far that browsers would refuse its web font version/
+    );
     // Well under the limit, a large blank table is no reason to refuse it.
     await expect(sfntToWoff2(withTable(TTF, 'ZZZZ', Buffer.alloc(8 * 1024)))).resolves.toBeInstanceOf(Buffer);
   });
 
   it('refuses a collection, a file that is no font, and one whose tables run past its end, saying which', async () => {
-    const reason = (buf: Buffer) => sfntToWoff2(buf).then(() => '', (e: Error) => (expect(e).toBeInstanceOf(DesktopFontError), e.message));
+    const reason = (buf: Buffer) =>
+      sfntToWoff2(buf).then(
+        () => '',
+        (e: Error) => (expect(e).toBeInstanceOf(DesktopFontError), e.message)
+      );
     expect(await reason(Buffer.concat([Buffer.from('ttcf'), Buffer.alloc(40)]))).toMatch(/^it is a font collection/);
-    expect(await reason(Buffer.from('just some text, not a font at all'))).toMatch(/^it is not a TrueType or OpenType font, although its name says it is/);
+    expect(await reason(Buffer.from('just some text, not a font at all'))).toMatch(
+      /^it is not a TrueType or OpenType font, although its name says it is/
+    );
     expect(await reason(Buffer.alloc(0))).toMatch(/^the file is empty/);
     expect(await reason(TTF.subarray(0, 200))).toMatch(/^it is damaged/);
     const at = (tag: string) => sfntTables(TTF).get(tag)!;
     const offsetOf = (tag: string) => at(tag).byteOffset - TTF.byteOffset;
     // One table running past the end of the file, the rest whole.
-    expect(await reason(withRecords(TTF, (r) => r.map((x) => (x.tag === 'post' ? { ...x, length: TTF.length } : x))))).toMatch(/^it is damaged/);
+    expect(await reason(withRecords(TTF, (r) => r.map((x) => (x.tag === 'post' ? { ...x, length: TTF.length } : x))))).toMatch(
+      /^it is damaged/
+    );
     // Two tables claiming the same bytes: copied out, they would be more than the file.
-    expect(await reason(withRecords(TTF, (r) => r.map((x) => (x.tag === 'post' ? { ...x, offset: offsetOf('name') } : x))))).toMatch(/^it is damaged/);
+    expect(await reason(withRecords(TTF, (r) => r.map((x) => (x.tag === 'post' ? { ...x, offset: offsetOf('name') } : x))))).toMatch(
+      /^it is damaged/
+    );
     // A table inside the header and directory, an empty table, and the same table twice.
     expect(await reason(withRecords(TTF, (r) => r.map((x) => (x.tag === 'post' ? { ...x, offset: 4 } : x))))).toMatch(/^it is damaged/);
     expect(await reason(withRecords(TTF, (r) => r.map((x) => (x.tag === 'post' ? { ...x, length: 0 } : x))))).toMatch(/^it is damaged/);
-    expect(await reason(withRecords(TTF, (r) => r.map((x) => (x.tag === 'post' ? { ...r.find((y) => y.tag === 'name')! } : x))))).toMatch(/^it is damaged/);
+    expect(await reason(withRecords(TTF, (r) => r.map((x) => (x.tag === 'post' ? { ...r.find((y) => y.tag === 'name')! } : x))))).toMatch(
+      /^it is damaged/
+    );
     // Without the head table, or with only half of a TrueType font's outlines.
-    expect(await reason(withRecords(TTF, (r) => r.filter((x) => x.tag !== 'head')))).toMatch(/^it is missing font data browsers need \(head\)/);
+    expect(await reason(withRecords(TTF, (r) => r.filter((x) => x.tag !== 'head')))).toMatch(
+      /^it is missing font data browsers need \(head\)/
+    );
     expect(await reason(withRecords(TTF, (r) => r.filter((x) => x.tag !== 'loca')))).toMatch(/^it is damaged/);
   });
 
   it('refuses a font missing data browsers require, naming it', async () => {
-    const reason = (buf: Buffer) => sfntToWoff2(buf).then(() => '', (e: Error) => e.message);
-    expect(await reason(withRecords(TTF, (r) => r.filter((x) => x.tag !== 'maxp')))).toBe('it is missing font data browsers need (maxp). Use a WOFF2 or WOFF version of it from the font’s maker.');
-    expect(await reason(withRecords(OTF, (r) => r.filter((x) => x.tag !== 'CFF ' && x.tag !== 'cmap')))).toBe('it is missing font data browsers need (cmap, CFF). Use a WOFF2 or WOFF version of it from the font’s maker.');
+    const reason = (buf: Buffer) =>
+      sfntToWoff2(buf).then(
+        () => '',
+        (e: Error) => e.message
+      );
+    expect(await reason(withRecords(TTF, (r) => r.filter((x) => x.tag !== 'maxp')))).toBe(
+      'it is missing font data browsers need (maxp). Use a WOFF2 or WOFF version of it from the font’s maker.'
+    );
+    expect(await reason(withRecords(OTF, (r) => r.filter((x) => x.tag !== 'CFF ' && x.tag !== 'cmap')))).toBe(
+      'it is missing font data browsers need (cmap, CFF). Use a WOFF2 or WOFF version of it from the font’s maker.'
+    );
   });
 });
 
@@ -214,11 +261,19 @@ describe('adding a TTF or OTF font (#1460)', () => {
   });
 
   it('stores the WOFF2 web font made of the file, named for it, with the face it declares', async () => {
-    for (const [name, data] of [['Fixture Sans Bold.ttf', TTF], ['FixtureSans-Bold.otf', OTF]] as const) {
+    for (const [name, data] of [
+      ['Fixture Sans Bold.ttf', TTF],
+      ['FixtureSans-Bold.otf', OTF]
+    ] as const) {
       const project = temp();
       const { record, existing } = await importAsset(project, write(name, data), [], fence);
       expect(existing).toBe(false);
-      expect(record).toMatchObject({ kind: 'font', mime: 'font/woff2', originalName: name, font: { family: 'Fixture Sans', weight: '700', style: 'normal' } });
+      expect(record).toMatchObject({
+        kind: 'font',
+        mime: 'font/woff2',
+        originalName: name,
+        font: { family: 'Fixture Sans', weight: '700', style: 'normal' }
+      });
       expect(record.file).toMatch(/^static\/assets\/fixture-?sans-bold-[a-f0-9]{8}\.woff2$/);
       const stored = readFileSync(join(project, record.file));
       expect(stored.equals(await sfntToWoff2(data))).toBe(true);
@@ -235,21 +290,37 @@ describe('adding a TTF or OTF font (#1460)', () => {
     const { record } = await importAsset(project, source, [], fence);
     const first = readFileSync(join(project, record.file));
     // The same font under another name is the same font; another face under the same name is not.
-    expect(await importAsset(project, write('Copy of brand.ttf', TTF), [record], fence)).toMatchObject({ existing: true, record: { id: record.id } });
+    expect(await importAsset(project, write('Copy of brand.ttf', TTF), [record], fence)).toMatchObject({
+      existing: true,
+      record: { id: record.id }
+    });
     expect(await importAsset(project, write('Brand.ttf', OTF), [record], fence)).toMatchObject({ existing: false });
     rmSync(join(project, record.file));
     const located = await locateAssetFile(project, record, source, fence);
     expect(located).toEqual({ same: true, written: [record.file], failed: [] });
     expect(readFileSync(join(project, record.file)).equals(first)).toBe(true);
-    await expect(locateAssetFile(project, record, write('Other.otf', OTF), fence)).rejects.toThrow(/^Other\.otf can't be used because it is not the file of /);
+    await expect(locateAssetFile(project, record, write('Other.otf', OTF), fence)).rejects.toThrow(
+      /^Other\.otf can't be used because it is not the file of /
+    );
   });
 
   it('names what is wrong with a file it cannot take, never calling it not a font', async () => {
-    const refused = (name: string, data: Buffer) => importAsset(temp(), write(name, data), [], fence).then(() => '', (e: Error) => e.message);
-    expect(await refused('Brand.ttf', Buffer.from('not really a font'))).toBe('Brand.ttf was not imported because it is not a TrueType or OpenType font, although its name says it is. Choose the font file from the font’s download again.');
-    expect(await refused('Family.ttf', Buffer.concat([Buffer.from('ttcf'), Buffer.alloc(40)]))).toMatch(/^Family\.ttf was not imported because it is a font collection/);
+    const refused = (name: string, data: Buffer) =>
+      importAsset(temp(), write(name, data), [], fence).then(
+        () => '',
+        (e: Error) => e.message
+      );
+    expect(await refused('Brand.ttf', Buffer.from('not really a font'))).toBe(
+      'Brand.ttf was not imported because it is not a TrueType or OpenType font, although its name says it is. Choose the font file from the font’s download again.'
+    );
+    expect(await refused('Family.ttf', Buffer.concat([Buffer.from('ttcf'), Buffer.alloc(40)]))).toMatch(
+      /^Family\.ttf was not imported because it is a font collection/
+    );
     // A collection by its own name is a font too, and says what it is.
-    for (const name of ['Family.ttc', 'Family.otc']) expect(await refused(name, Buffer.concat([Buffer.from('ttcf'), Buffer.alloc(40)]))).toMatch(new RegExp(`^${name.replace('.', '\\.')} was not imported because it is a font collection`));
+    for (const name of ['Family.ttc', 'Family.otc'])
+      expect(await refused(name, Buffer.concat([Buffer.from('ttcf'), Buffer.alloc(40)]))).toMatch(
+        new RegExp(`^${name.replace('.', '\\.')} was not imported because it is a font collection`)
+      );
   });
 
   it('converts the very bytes a review held it to, and refuses a file that changed since', async () => {
@@ -258,7 +329,9 @@ describe('adding a TTF or OTF font (#1460)', () => {
     const { record } = await importAsset(temp(), source, [], fence, { fingerprint });
     expect(record).toMatchObject({ mime: 'font/woff2', font: { family: 'Fixture Sans' } });
     writeFileSync(source, TTF);
-    await expect(importAsset(temp(), source, [], fence, { fingerprint })).rejects.toThrow('Brand.otf was not imported because it changed while it was being reviewed. Add it again.');
+    await expect(importAsset(temp(), source, [], fence, { fingerprint })).rejects.toThrow(
+      'Brand.otf was not imported because it changed while it was being reviewed. Add it again.'
+    );
   });
 
   it('takes a web font that was given a desktop font’s name as the web font it is', async () => {

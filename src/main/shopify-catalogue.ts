@@ -26,7 +26,12 @@ function readRequest(raw: unknown): ShopifyCatalogueRequest | null {
 }
 
 /** The words searched for, without the characters and leading hyphens Shopify's search syntax reads as more than words. */
-const searchWords = (search: string): string[] => search.replace(/[^\p{L}\p{N}\p{M}_-]+/gu, ' ').split(' ').map((w) => w.replace(/^-+|-+$/g, '')).filter(Boolean);
+const searchWords = (search: string): string[] =>
+  search
+    .replace(/[^\p{L}\p{N}\p{M}_-]+/gu, ' ')
+    .split(' ')
+    .map((w) => w.replace(/^-+|-+$/g, ''))
+    .filter(Boolean);
 
 /** What the picker says of a failure. Shopify's own words are never shown: they are written for developers. */
 const FAILED: Partial<Record<StorefrontErrorKind, string>> = {
@@ -39,7 +44,11 @@ const FAILED: Partial<Record<StorefrontErrorKind, string>> = {
   'not-found': 'There is no store at the connection’s address.'
 };
 
-export async function listShopifyCatalogue(connection: ShopifyConnection, raw: unknown, opts: { signal?: AbortSignal; fetch?: typeof globalThis.fetch } = {}): Promise<ShopifyCatalogueResult> {
+export async function listShopifyCatalogue(
+  connection: ShopifyConnection,
+  raw: unknown,
+  opts: { signal?: AbortSignal; fetch?: typeof globalThis.fetch } = {}
+): Promise<ShopifyCatalogueResult> {
   const req = readRequest(raw);
   if (!req) return { ok: false, message: 'That cannot be looked for in the store.' };
   const words = searchWords(req.search ?? '');
@@ -58,7 +67,9 @@ export async function listShopifyCatalogue(connection: ShopifyConnection, raw: u
     const client = createStorefrontClient(connection, opts.fetch ? { fetch: opts.fetch } : {});
     const found = req.kind === 'product' ? await client.listProducts(page) : await client.listCollections(page);
     const wanted = words.map((w) => w.toLowerCase());
-    const items = found.nodes.map(({ id, handle, title }) => ({ id, handle, title })).filter((x) => !here || wanted.every((w) => `${x.title} ${x.handle}`.toLowerCase().includes(w)));
+    const items = found.nodes
+      .map(({ id, handle, title }) => ({ id, handle, title }))
+      .filter((x) => !here || wanted.every((w) => `${x.title} ${x.handle}`.toLowerCase().includes(w)));
     return { ok: true, connectionId: connection.connectionId, items, cursor: found.pageInfo.hasNextPage ? found.pageInfo.endCursor : null };
   } catch (e) {
     if (opts.signal?.aborted) return { ok: false, message: 'The search was stopped.', stopped: true };
@@ -80,7 +91,10 @@ const BUILT_HANDLE = /^[\p{L}\p{N}\p{M}_-]+$/u;
  * How many of the store's products and collections a static website's build would make pages of now, for the Export
  * dialog's summary (#3605): at most BUILT_CATALOGUE_LIMIT of each, and whether the store has more than that.
  */
-export async function countShopifyCatalogue(connection: ShopifyConnection, opts: { signal?: AbortSignal; fetch?: typeof globalThis.fetch } = {}): Promise<ShopifyCatalogueCount> {
+export async function countShopifyCatalogue(
+  connection: ShopifyConnection,
+  opts: { signal?: AbortSignal; fetch?: typeof globalThis.fetch } = {}
+): Promise<ShopifyCatalogueCount> {
   // One list that fails ends the other with it: nothing goes on asking the store once the count has its answer.
   const job = new AbortController();
   const stop = () => job.abort();
@@ -90,9 +104,10 @@ export async function countShopifyCatalogue(connection: ShopifyConnection, opts:
     const client = createStorefrontClient(connection, opts.fetch ? { fetch: opts.fetch } : {});
     const count = async (kind: 'products' | 'collections') => {
       const handles = new Set<string>();
-      for (let after: string | null = null; handles.size <= BUILT_CATALOGUE_LIMIT; ) {
+      for (let after: string | null = null; handles.size <= BUILT_CATALOGUE_LIMIT;) {
         const page = { first: FULL_PAGE, after, signal: job.signal };
-        const found: { nodes: ReadonlyArray<{ handle: string }>; pageInfo: { hasNextPage: boolean; endCursor?: string | null } } = kind === 'products' ? await client.listProducts(page) : await client.listCollections(page);
+        const found: { nodes: ReadonlyArray<{ handle: string }>; pageInfo: { hasNextPage: boolean; endCursor?: string | null } } =
+          kind === 'products' ? await client.listProducts(page) : await client.listCollections(page);
         for (const { handle } of found.nodes) if (typeof handle === 'string' && BUILT_HANDLE.test(handle)) handles.add(handle);
         if (!found.pageInfo.hasNextPage || !found.pageInfo.endCursor || found.pageInfo.endCursor === after) break;
         after = found.pageInfo.endCursor;

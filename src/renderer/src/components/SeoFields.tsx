@@ -54,12 +54,36 @@ export function CanonicalUrlField({
   const error = problem && (
     <span role="alert">
       {problem.message}{' '}
-      <span className="field-saved">Not saved. {value ? <>The saved value is still <bdi>{value}</bdi>.</> : 'Nothing is saved here yet.'}</span>
+      <span className="field-saved">
+        Not saved.{' '}
+        {value ? (
+          <>
+            The saved value is still <bdi>{value}</bdi>.
+          </>
+        ) : (
+          'Nothing is saved here yet.'
+        )}
+      </span>
     </span>
   );
   return (
-    <Field label="Canonical URL" hint={stored ? `${stored.message} The ${what}’s own address is used until it is corrected.` : undefined} info={info} error={error}>
-      <DraftInput id={id} keep={keep} keepWhile={keepWhile} value={value} placeholder={ownUrl ?? `This ${what}’s own address`} check={canonicalProblem} onProblem={setProblem} onDirty={dirtied} onCommit={(v) => (v.trim() !== value ? onCommit(v.trim()) : undefined)} />
+    <Field
+      label="Canonical URL"
+      hint={stored ? `${stored.message} The ${what}’s own address is used until it is corrected.` : undefined}
+      info={info}
+      error={error}
+    >
+      <DraftInput
+        id={id}
+        keep={keep}
+        keepWhile={keepWhile}
+        value={value}
+        placeholder={ownUrl ?? `This ${what}’s own address`}
+        check={canonicalProblem}
+        onProblem={setProblem}
+        onDirty={dirtied}
+        onCommit={(v) => (v.trim() !== value ? onCommit(v.trim()) : undefined)}
+      />
     </Field>
   );
 }
@@ -69,7 +93,25 @@ export function CanonicalUrlField({
  * one left empty or half typed reads the same to it, so either is refused and the saved date stays. Clearing it is the
  * button's alone, so no text the control holds when it goes (a held edit replayed later) can remove the date.
  */
-export function RevisionDateField({ id: explicitId, label, hint, info, value, onSet, onClear, refuse = () => false }: { id?: string; label: string; hint?: string; info?: string; value: string | undefined; onSet: (date: string) => unknown; onClear: () => unknown; refuse?: () => unknown }) {
+export function RevisionDateField({
+  id: explicitId,
+  label,
+  hint,
+  info,
+  value,
+  onSet,
+  onClear,
+  refuse = () => false
+}: {
+  id?: string;
+  label: string;
+  hint?: string;
+  info?: string;
+  value: string | undefined;
+  onSet: (date: string) => unknown;
+  onClear: () => unknown;
+  refuse?: () => unknown;
+}) {
   const generated = useId();
   const id = explicitId ?? generated;
   const locked = useLockedFields();
@@ -77,7 +119,14 @@ export function RevisionDateField({ id: explicitId, label, hint, info, value, on
     <Field label={label} hint={hint} info={info} controlId={id}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         {/* Empty, the browser draws its yyyy/mm/dd mask in the text's own ink: it takes a placeholder's, so it never reads as a date. */}
-        <DraftInput id={id} type="date" className={value ? 'input' : 'input date-empty'} aria-describedby={[hint ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined} value={value ?? ''} onCommit={(v) => (isCalendarDate(v) ? (v !== value ? onSet(v) : undefined) : v || value ? refuse() : undefined)} />
+        <DraftInput
+          id={id}
+          type="date"
+          className={value ? 'input' : 'input date-empty'}
+          aria-describedby={[hint ? `${id}-note` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined}
+          value={value ?? ''}
+          onCommit={(v) => (isCalendarDate(v) ? (v !== value ? onSet(v) : undefined) : v || value ? refuse() : undefined)}
+        />
         {value && !locked && (
           <button type="button" className="link-btn" aria-label={`Clear ${label.toLowerCase()}`} onClick={() => void onClear()}>
             Clear

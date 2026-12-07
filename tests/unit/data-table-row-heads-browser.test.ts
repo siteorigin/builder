@@ -19,7 +19,12 @@ const ORIGIN = 'https://timetable.test';
 
 const HEADERS = ['Station', 'First train', 'Second train', 'Third train', 'Last train', 'Platform', 'Boarding assistance', 'Cycle spaces'];
 /** One station name long enough to wrap, and one unbroken word longer than any narrow column. */
-const STATIONS = ['Abbotsford Junction', 'Kingsbridge Harbour and Ferry Terminal', 'Llanfairpwllgwyngyllgogerychwyrndrobwll', 'Marston Vale'];
+const STATIONS = [
+  'Abbotsford Junction',
+  'Kingsbridge Harbour and Ferry Terminal',
+  'Llanfairpwllgwyngyllgogerychwyrndrobwll',
+  'Marston Vale'
+];
 /** The last column's values: one an unbroken code wider than the room beside the headings at 320 pixels and 200% text. */
 const LAST = (r: number) => (r === 1 ? 'RESERVEBIKESPACE24H' : `${r + 2} spaces`);
 /** Boarding assistance: one long sentence, so the table is wider than a desktop region until its words wrap. */
@@ -43,15 +48,21 @@ function exportedSite({ rowHeaders, tone, heading, link }: Fixture) {
   const columns = HEADERS.map((label, c) => ({ id: `col_${c}`, label }));
   const rows = STATIONS.map((station, r) => ({
     id: `row_${r}`,
-    cells: Object.fromEntries(columns.map((col, c) => [col.id, c === 0 ? station : c === 6 ? ASSIST(r) : c === 7 ? LAST(r) : `0${r + 6}:${c}5`]))
+    cells: Object.fromEntries(
+      columns.map((col, c) => [col.id, c === 0 ? station : c === 6 ? ASSIST(r) : c === 7 ? LAST(r) : `0${r + 6}:${c}5`])
+    )
   }));
   if (link) rows[0].cells.col_1 = [{ text: 'Book 06:15', link: { type: 'url', target: 'https://example.com/book' } }] as never;
-  const node: InstanceNode = makeInstance(s.components[installComponent(s, 'data.table')], {
-    table: { columns, rows },
-    caption: 'Weekday departures',
-    rowHeaders,
-    ...(heading === undefined ? {} : { heading })
-  }, { tone });
+  const node: InstanceNode = makeInstance(
+    s.components[installComponent(s, 'data.table')],
+    {
+      table: { columns, rows },
+      caption: 'Weekday departures',
+      rowHeaders,
+      ...(heading === undefined ? {} : { heading })
+    },
+    { tone }
+  );
   home.nodes[node.id] = node;
   home.rootIds = [node.id];
   return generateProject(s);
@@ -101,7 +112,9 @@ async function scrolledToEnd(page: Page, keyboard: boolean): Promise<Reading> {
     await page.waitForFunction(`Math.abs(${REGION}.scrollLeft) > 0`, undefined, { timeout: 5_000 });
   }
   // Right to left, the region scrolls from 0 towards negative offsets.
-  await page.evaluate(`(() => { const el = ${REGION}; el.style.scrollBehavior = 'auto'; el.scrollLeft = ${rtl ? '-' : ''}el.scrollWidth; })()`);
+  await page.evaluate(
+    `(() => { const el = ${REGION}; el.style.scrollBehavior = 'auto'; el.scrollLeft = ${rtl ? '-' : ''}el.scrollWidth; })()`
+  );
   return (await page.evaluate(`(() => {
     const el = ${REGION};
     const rtl = ${rtl};
@@ -278,7 +291,11 @@ describe.each(ENGINES)('a wide Data table with row headings, scrolled to its las
           const a = el.querySelector('a');
           el.scrollLeft += a.getBoundingClientRect().left - el.getBoundingClientRect().left - 4;
         })()`);
-        expect(await page.evaluate(`${REGION}.querySelector('a').getBoundingClientRect().left < ${REGION}.querySelector('tbody th').getBoundingClientRect().right`)).toBe(true);
+        expect(
+          await page.evaluate(
+            `${REGION}.querySelector('a').getBoundingClientRect().left < ${REGION}.querySelector('tbody th').getBoundingClientRect().right`
+          )
+        ).toBe(true);
         await page.focus('[class*="so-table__scroll"]');
         await page.keyboard.press('Tab');
         const r = (await page.evaluate(`(() => {

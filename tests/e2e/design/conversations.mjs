@@ -35,7 +35,12 @@ async function clip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 24));
   const y = Math.max(0, Math.floor(box.y - 24));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 48)), height: Math.min(size.height - y, Math.ceil(box.height + 48)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 48)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 48))
+  };
 }
 
 /** Capture the manager in each theme; `check` must be visible inside it. `hover` keeps the pointer where it is. */
@@ -46,7 +51,8 @@ async function shot(state, check, { themes = BOTH, full = false, hover = false }
     if (!hover) await win.mouse.move(4, 4);
     await pause(280);
     const target = typeof check === 'string' ? manager.locator(check).first() : check;
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`"${state}" (${theme}): ${check} is not on screen; refusing to write`);
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`"${state}" (${theme}): ${check} is not on screen; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await clip() }) });
     written.push(path);
@@ -72,15 +78,45 @@ function conversation(id, requests, when, extra = {}) {
     const time = new Date(new Date(when).getTime() - (requests.length - 1 - i) * 6 * 60e3).toISOString();
     const runId = `r_cap${++n}`;
     messages.push({ id: `m_u${n}`, role: 'user', text, time, runId });
-    messages.push({ id: `m_a${n}`, role: 'assistant', text: 'Done.', time, runId, result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: false } });
+    messages.push({
+      id: `m_a${n}`,
+      role: 'assistant',
+      text: 'Done.',
+      time,
+      runId,
+      result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: false }
+    });
   });
-  return { id, title: extra.title ?? requests[0].slice(0, 60), createdAt: messages[0].time, messages, ...(extra.named ? { named: true } : {}) };
+  return {
+    id,
+    title: extra.title ?? requests[0].slice(0, 60),
+    createdAt: messages[0].time,
+    messages,
+    ...(extra.named ? { named: true } : {})
+  };
 }
 const SEED = [
-  conversation('c_hero', ['Rewrite the home page hero to sound warmer and more confident', 'Make the button say “Book a consultation” instead', 'Now tighten the intro to one sentence'], at(0, 14, 40), { title: 'Home page hero, warmer', named: true }),
-  conversation('c_faq', ['Add an FAQ section to the Services page with five questions about parking, bookings and cancellations'], at(0, 11, 5)),
+  conversation(
+    'c_hero',
+    [
+      'Rewrite the home page hero to sound warmer and more confident',
+      'Make the button say “Book a consultation” instead',
+      'Now tighten the intro to one sentence'
+    ],
+    at(0, 14, 40),
+    { title: 'Home page hero, warmer', named: true }
+  ),
+  conversation(
+    'c_faq',
+    ['Add an FAQ section to the Services page with five questions about parking, bookings and cancellations'],
+    at(0, 11, 5)
+  ),
   conversation('c_brand', ['Make the brand colour a deeper terracotta and check every button still reads'], at(0, 9, 12)),
-  conversation('c_pricing', ['Build out a Pricing page with three tiers, a comparison table and an FAQ about refunds', 'Continue'], at(1, 16, 30)),
+  conversation(
+    'c_pricing',
+    ['Build out a Pricing page with three tiers, a comparison table and an FAQ about refunds', 'Continue'],
+    at(1, 16, 30)
+  ),
   conversation('c_phone', ['Where do I change the phone number in the footer?'], at(1, 10, 2)),
   conversation(
     'c_long',
@@ -90,7 +126,11 @@ const SEED = [
     at(3, 15, 20),
     { title: 'Tidy the home page spacing so the testimonials, gallery and services grid breathe on a laptop', named: true }
   ),
-  conversation('c_about', ['Write an About page for the studio: founded in 2014 by Marama Tuhoe, two architects and a joiner'], at(5, 13, 45)),
+  conversation(
+    'c_about',
+    ['Write an About page for the studio: founded in 2014 by Marama Tuhoe, two architects and a joiner'],
+    at(5, 13, 45)
+  ),
   conversation('c_alt', ['Add alt text to the gallery images'], at(12, 9, 30)),
   conversation('c_contact', ['Interview me about the Contact page'], at(40, 17, 0)),
   conversation('c_launch', ['Plan the spring launch: a banner, a news post and a booking form for open days'], at(400, 10, 0))
@@ -105,7 +145,8 @@ await win.locator('.recent-card', { hasText: 'Harbour Lane Studio' }).click();
 await win.waitForSelector('.editor');
 await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1000);
-if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(400);
 
 const openManager = async () => {
@@ -128,7 +169,12 @@ const row = (id) => manager.locator(`li[data-conversation-id="${id}"]`);
 /** Push an agent event through the main process, exactly as a real run does. */
 const emit = (e) => app.evaluate(({ BrowserWindow }, ev) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', ev), e);
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const showSnapshot = (s) => app.evaluate(({ BrowserWindow }, next) => BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }), s);
+const showSnapshot = (s) =>
+  app.evaluate(
+    ({ BrowserWindow }, next) =>
+      BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }),
+    s
+  );
 
 // ---- Populated, the newest conversation open ----
 await openManager();
@@ -161,10 +207,14 @@ await shot('find-none', '.empty-insp');
 await find('');
 
 // ---- Renaming, then a name that is too long ----
-await row('c_faq').getByRole('button', { name: /^Rename/ }).click();
+await row('c_faq')
+  .getByRole('button', { name: /^Rename/ })
+  .click();
 await pause(200);
 await shot('renaming', '.conversation-rename');
-await row('c_faq').getByRole('textbox').fill('Services FAQ: parking, bookings, cancellations, deposits, accessibility, dogs, gift vouchers and the rest');
+await row('c_faq')
+  .getByRole('textbox')
+  .fill('Services FAQ: parking, bookings, cancellations, deposits, accessibility, dogs, gift vouchers and the rest');
 await pause(150);
 await shot('rename-too-long', '.conversation-error', { themes: ['light'] });
 await win.keyboard.press('Escape');
@@ -182,7 +232,13 @@ await close();
 // ---- Read-only ----
 const real = await snapshot();
 await openManager();
-await showSnapshot({ ...real, readOnly: { reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.', canUnlock: true } });
+await showSnapshot({
+  ...real,
+  readOnly: {
+    reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+    canUnlock: true
+  }
+});
 await pause(300);
 await shot('read-only', '[data-conversation-id="c_hero"]');
 await showSnapshot(real);

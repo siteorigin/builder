@@ -14,16 +14,23 @@ const frame = await createProject(win, { name: 'Lookbook Studio', parentDir: joi
 const dir = join(WORK, 'sites', 'lookbook-studio');
 const site = () => JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8'));
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const openPage = async (title, route) => {
   await openRail('Pages');
   await win.locator('.pages-list [data-page]', { hasText: title }).first().click();
-  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`));
-  await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`), 30000);
+  await eventually(async () =>
+    assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`)
+  );
+  await eventually(
+    async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), route, `the canvas shows ${route}`),
+    30000
+  );
 };
 const inspector = win.locator('#dock-panel-inspect');
 const contentHead = () => inspector.locator('button.section-head', { hasText: /^Content/ }).first();
@@ -37,8 +44,12 @@ const closeDialog = async () => {
 /** The form selected on Lookbook, with Content open and the endpoint field focused. */
 const expectAtForm = async (how) => {
   await modal.waitFor({ state: 'detached' });
-  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Lookbook/, `${how}: Lookbook is open`));
-  await eventually(async () => assert.equal(await inspector.locator('.insp-name h3', { hasText: 'Contact form' }).count(), 1, `${how}: the form is selected`));
+  await eventually(async () =>
+    assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Lookbook/, `${how}: Lookbook is open`)
+  );
+  await eventually(async () =>
+    assert.equal(await inspector.locator('.insp-name h3', { hasText: 'Contact form' }).count(), 1, `${how}: the form is selected`)
+  );
   await eventually(async () => assert.equal(await contentHead().getAttribute('aria-expanded'), 'true', `${how}: its Content is open`));
   await eventually(async () => assert.equal(await isFocused(endpoint()), true, `${how}: the endpoint field has focus`));
 };
@@ -140,21 +151,48 @@ step('a public URL saved since says the website needs exporting again');
 await urlField.fill('https://lookbook.example');
 await urlField.press('Tab');
 await eventually(() => assert.equal(site().baseUrl, 'https://lookbook.example'));
-const urlHint = win.locator('.site-settings-view .field').filter({ has: win.locator('label', { hasText: 'Public URL' }) }).locator('.field-hint');
+const urlHint = win
+  .locator('.site-settings-view .field')
+  .filter({ has: win.locator('label', { hasText: 'Public URL' }) })
+  .locator('.field-hint');
 await eventually(async () => assert.equal(await urlHint.innerText(), 'Export again to include it'));
-await win.locator('.site-settings-view .field').filter({ has: win.locator('label', { hasText: 'Public URL' }) }).getByRole('button', { name: 'About Public URL' }).click();
+await win
+  .locator('.site-settings-view .field')
+  .filter({ has: win.locator('label', { hasText: 'Public URL' }) })
+  .getByRole('button', { name: 'About Public URL' })
+  .click();
 assert.match(await win.getByRole('tooltip').innerText(), /The website you last exported was built without it\./);
 await win.getByRole('button', { name: 'About Public URL' }).click();
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
 const reopened = modal.getByRole('region', { name: 'Recent exports' }).getByRole('listitem').first();
-await eventually(async () => assert.match(await reopened.innerText(), /Public URL set since this export\. Export again to publish with the new address\./));
+await eventually(async () =>
+  assert.match(await reopened.innerText(), /Public URL set since this export\. Export again to publish with the new address\./)
+);
 // The form still cannot send: its note still leads to it.
-assert.equal(await reopened.locator('.export-note-line', { hasText: 'contact form' }).getByRole('button', { name: 'Go to form' }).count(), 1);
-const connected = await apply([{ type: 'instance.setProp', owner: { kind: 'page', id: lookbookId }, nodeId: formId, prop: 'endpoint', value: 'https://formspree.io/f/abcd1234' }], 'Connect the form');
+assert.equal(
+  await reopened.locator('.export-note-line', { hasText: 'contact form' }).getByRole('button', { name: 'Go to form' }).count(),
+  1
+);
+const connected = await apply(
+  [
+    {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: lookbookId },
+      nodeId: formId,
+      prop: 'endpoint',
+      value: 'https://formspree.io/f/abcd1234'
+    }
+  ],
+  'Connect the form'
+);
 assert.ok(connected.ok, JSON.stringify(connected));
-await eventually(async () => assert.match(await reopened.innerText(), /Connected since this export\. Export again so visitors can send it\./));
-await eventually(async () => assert.equal(await modal.getByTestId('export-form-note').count(), 0, 'nothing left to review before the next export'));
+await eventually(async () =>
+  assert.match(await reopened.innerText(), /Connected since this export\. Export again so visitors can send it\./)
+);
+await eventually(async () =>
+  assert.equal(await modal.getByTestId('export-form-note').count(), 0, 'nothing left to review before the next export')
+);
 await modal.screenshot({ path: join(SHOTS, 'export-readiness-since.png') });
 await closeDialog();
 

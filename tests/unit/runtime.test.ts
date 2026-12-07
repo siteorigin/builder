@@ -84,7 +84,10 @@ describe('production build worker', () => {
   it('forks the build alone with its allocator setting and V8 flags, and the dev server with neither', async () => {
     const p = buildProject('/project');
     expect(BUILD_V8_FLAGS).toEqual(['--heap-growing-percent=20', '--max-semi-space-size=4']);
-    expect(forked[0]).toMatchObject({ serviceName: 'SiteOrigin project build', execArgv: ['--js-flags=--heap-growing-percent=20 --max-semi-space-size=4'] });
+    expect(forked[0]).toMatchObject({
+      serviceName: 'SiteOrigin project build',
+      execArgv: ['--js-flags=--heap-growing-percent=20 --max-semi-space-size=4']
+    });
     expect([forked[0].env?.NODE_ENV, forked[0].env?.MIMALLOC_PURGE_DELAY]).toEqual(['production', '0']);
     workers[0].emit('message', { type: 'built', ok: true, logs: [] });
     await p;
@@ -101,7 +104,9 @@ describe('production build worker', () => {
     const builds = hosts.map((host) => buildProject('/project', undefined, { host }));
     // One that names none, started while they run: a Node.js server, or a static website, as the site's settings say.
     const plain = buildProject('/project');
-    hosts.forEach((host, i) => expect(forked[i].env).toMatchObject({ NODE_ENV: 'production', MIMALLOC_PURGE_DELAY: '0', SITEORIGIN_ADAPTER: host }));
+    hosts.forEach((host, i) =>
+      expect(forked[i].env).toMatchObject({ NODE_ENV: 'production', MIMALLOC_PURGE_DELAY: '0', SITEORIGIN_ADAPTER: host })
+    );
     expect(forked[3].env).not.toHaveProperty('SITEORIGIN_ADAPTER');
     for (const w of workers) w.emit('message', { type: 'built', ok: true, logs: [] });
     await Promise.all([...builds, plain]);
@@ -119,11 +124,24 @@ describe('production build worker', () => {
     workers[0].emit('message', { type: 'built', ok: false, error: failure.message, failure, logs: [] });
     workers[1].emit('message', { type: 'built', ok: true, logs: [] });
     expect(await Promise.all(builds)).toMatchObject([{ ok: false, failure }, { ok: true }]);
-    expect(workers.map((w) => w.posted)).toEqual([[{ type: 'build', dir: '/project', tools: toolsRun('/project'), bundlePackages: true }], [{ type: 'build', dir: '/project', tools: toolsRun('/project') }]]);
+    expect(workers.map((w) => w.posted)).toEqual([
+      [{ type: 'build', dir: '/project', tools: toolsRun('/project'), bundlePackages: true }],
+      [{ type: 'build', dir: '/project', tools: toolsRun('/project') }]
+    ]);
   });
 
   it('builds a static website with the public variables it is given, and nothing else of them (#3041)', async () => {
-    const p = buildProject('/project', undefined, { publicEnv: { PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '', CRM_KEY: 'sk_live', public_lower: 'x', PUBLIC_: 'y', NODE_ENV: 'development', PUBLIC_BAD: 5 as unknown as string } });
+    const p = buildProject('/project', undefined, {
+      publicEnv: {
+        PUBLIC_MAP_KEY: 'pk_123',
+        PUBLIC_EMPTY: '',
+        CRM_KEY: 'sk_live',
+        public_lower: 'x',
+        PUBLIC_: 'y',
+        NODE_ENV: 'development',
+        PUBLIC_BAD: 5 as unknown as string
+      }
+    });
     expect(forked[0].env).toMatchObject({ PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '', NODE_ENV: 'production' });
     for (const name of ['CRM_KEY', 'public_lower', 'PUBLIC_', 'PUBLIC_BAD']) expect(forked[0].env, name).not.toHaveProperty(name);
     workers[0].emit('message', { type: 'built', ok: true, logs: [] });
@@ -152,7 +170,12 @@ describe('production build worker', () => {
     const p = buildProject('/project');
     workers[0].stderr.emit('data', 'no element with id="gone" exists on /contact/\n');
     workers[0].emit('message', { type: 'built', ok: false, error: 'Prerendering failed', logs: ['vite warning'] });
-    expect(await p).toEqual({ ok: false, error: 'Prerendering failed', logs: ['vite warning', 'no element with id="gone" exists on /contact/'], exited: true });
+    expect(await p).toEqual({
+      ok: false,
+      error: 'Prerendering failed',
+      logs: ['vite warning', 'no element with id="gone" exists on /contact/'],
+      exited: true
+    });
   });
 
   it('keeps stderr that arrives after the worker reports a failure', async () => {
@@ -160,7 +183,9 @@ describe('production build worker', () => {
     workers[0].emit('message', { type: 'built', ok: false, error: 'Prerendering failed', logs: [] });
     workers[0].stderr.emit('data', 'The following pages contain links to /contact/#gone, ');
     workers[0].stderr.emit('data', 'but no element with id="gone" exists on /contact/');
-    expect((await p).logs).toEqual(['The following pages contain links to /contact/#gone, but no element with id="gone" exists on /contact/']);
+    expect((await p).logs).toEqual([
+      'The following pages contain links to /contact/#gone, but no element with id="gone" exists on /contact/'
+    ]);
   });
 
   it('keeps what a failed build wrote to stdout, where SvelteKit prints why prerendering failed', async () => {
@@ -269,7 +294,13 @@ describe('production build worker', () => {
     const root = { message: 'the root cause', stack: 'Error: the root cause\n    at x' };
     const p = buildProject('/project');
     workers[0].emit('message', { type: 'error', message: 'Error: the root cause', failure: root });
-    workers[0].emit('message', { type: 'built', ok: false, error: 'Prerendering failed', failure: { message: 'Prerendering failed' }, logs: [] });
+    workers[0].emit('message', {
+      type: 'built',
+      ok: false,
+      error: 'Prerendering failed',
+      failure: { message: 'Prerendering failed' },
+      logs: []
+    });
     expect((await p).failure).toEqual({ message: 'Prerendering failed', cause: root });
     // A build that goes on to succeed is not failed by it.
     const q = buildProject('/project');
@@ -583,7 +614,12 @@ describe('a preview start that takes its time (#3264)', () => {
     const w = workers[0];
     const begun = Date.now();
     // A cold first launch: each step slow, none past its limit, the start well past it in all, mostly printing nothing.
-    const plan: Array<[string, number]> = [['loading', 100_000], ['creating', 100_000], ['listening', 5_000], ['first-page', 100_000]];
+    const plan: Array<[string, number]> = [
+      ['loading', 100_000],
+      ['creating', 100_000],
+      ['listening', 5_000],
+      ['first-page', 100_000]
+    ];
     for (const [step, takes] of plan) {
       w.emit('message', { type: 'step', step });
       if (step === 'creating') w.emit('message', { type: 'log', level: 'warn', message: TIMINGS });
@@ -598,10 +634,28 @@ describe('a preview start that takes its time (#3264)', () => {
     const starts = seen.filter((s) => s.state === 'starting') as Array<{ attempt: number; steps: Array<{ step: string; at: number }> }>;
     expect(starts.map((s) => s.steps.map((m) => [m.step, m.at - begun]))).toEqual([
       [['process', 0]],
-      [['process', 0], ['loading', 0]],
-      [['process', 0], ['loading', 0], ['creating', 100_000]],
-      [['process', 0], ['loading', 0], ['creating', 100_000], ['listening', 200_000]],
-      [['process', 0], ['loading', 0], ['creating', 100_000], ['listening', 200_000], ['first-page', 205_000]]
+      [
+        ['process', 0],
+        ['loading', 0]
+      ],
+      [
+        ['process', 0],
+        ['loading', 0],
+        ['creating', 100_000]
+      ],
+      [
+        ['process', 0],
+        ['loading', 0],
+        ['creating', 100_000],
+        ['listening', 200_000]
+      ],
+      [
+        ['process', 0],
+        ['loading', 0],
+        ['creating', 100_000],
+        ['listening', 200_000],
+        ['first-page', 205_000]
+      ]
     ]);
     expect(new Set(starts.map((s) => s.attempt)).size).toBe(1);
     w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
@@ -703,13 +757,16 @@ describe('a preview start that takes its time (#3264)', () => {
     const w = workers[0];
     w.emit('message', { type: 'step', step: 'creating' });
     w.emit('message', { type: 'log', level: 'warn', message: TIMINGS });
-    w.emit('message', { type: 'start-failed', message: 'Error: Cannot find module \'@sveltejs/kit/vite\'\n    at loadConfig (vite.config.js:1:1)' });
+    w.emit('message', {
+      type: 'start-failed',
+      message: "Error: Cannot find module '@sveltejs/kit/vite'\n    at loadConfig (vite.config.js:1:1)"
+    });
     await started;
     const stopped = dev.status as Stopped;
     expect(stopped.state).toBe('error');
-    expect(stopped.message).toBe('The preview hit an error while creating the dev server: Cannot find module \'@sveltejs/kit/vite\'');
+    expect(stopped.message).toBe("The preview hit an error while creating the dev server: Cannot find module '@sveltejs/kit/vite'");
     const lines = stopped.detail!.split('\n');
-    expect(lines.slice(0, 2)).toEqual(['Error: Cannot find module \'@sveltejs/kit/vite\'', '    at loadConfig (vite.config.js:1:1)']);
+    expect(lines.slice(0, 2)).toEqual(["Error: Cannot find module '@sveltejs/kit/vite'", '    at loadConfig (vite.config.js:1:1)']);
     // Given once, as the cause: not again among the last lines.
     expect(stopped.detail!.split('Cannot find module').length).toBe(2);
     expect(stopped.detail).not.toContain('PLUGIN_TIMINGS');
@@ -762,7 +819,10 @@ describe('a preview start that takes its time (#3264)', () => {
     const w = workers[0];
     w.emit('message', { type: 'step', step: 'loading' });
     // One chunk of a pipe: the cause and a timing report, its rows under it.
-    w.stderr.emit('data', `FATAL ERROR: Reached heap limit Allocation failed\n${TIMINGS}\n  - vite:css (40%)\n  - vite:esbuild (30%)\nwhile loading the config\n`);
+    w.stderr.emit(
+      'data',
+      `FATAL ERROR: Reached heap limit Allocation failed\n${TIMINGS}\n  - vite:css (40%)\n  - vite:esbuild (30%)\nwhile loading the config\n`
+    );
     w.emit('exit', 134);
     await started;
     // Said at once, so nothing takes it for a start still under way.
@@ -829,7 +889,14 @@ describe('installing the website tools', () => {
   it('runs nothing in a project that is no longer this app’s to write', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-install-'));
     try {
-      await expect(prepareDependencies(dir, () => undefined, undefined, async () => false)).rejects.toThrow('Canceled');
+      await expect(
+        prepareDependencies(
+          dir,
+          () => undefined,
+          undefined,
+          async () => false
+        )
+      ).rejects.toThrow('Canceled');
       expect(readdirSync(dir)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -838,7 +905,15 @@ describe('installing the website tools', () => {
 });
 
 describe('projectEnv', () => {
-  const canonicalNetworkKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR'] as const;
+  const canonicalNetworkKeys = [
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'ALL_PROXY',
+    'NO_PROXY',
+    'NODE_EXTRA_CA_CERTS',
+    'SSL_CERT_FILE',
+    'SSL_CERT_DIR'
+  ] as const;
   const lowercaseProxyKeys = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const;
 
   it('passes proxy and CA variables through while stripping secrets (#2918)', () => {
@@ -1025,7 +1100,13 @@ describe('a start macOS’s security check holds up (#3439)', () => {
   let samples = 0;
   beforeEach(() => {
     samples = 0;
-    setCloudFiles({ cloudOnly: async () => false, keepLocal: async () => true, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
+    setCloudFiles({
+      cloudOnly: async () => false,
+      keepLocal: async () => true,
+      marked: async () => null,
+      cloudOnlyFiles: async () => [],
+      download: async () => true
+    });
     setCheckSampler(async () => (samples++, sample));
   });
   afterEach(() => {
@@ -1081,17 +1162,28 @@ describe('a start macOS’s security check holds up (#3439)', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(settled()).toBe(true);
       const now = dev.status as Stopped;
-      expect(now.message).toBe('macOS’s security check of the website tools appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.');
+      expect(now.message).toBe(
+        'macOS’s security check of the website tools appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.'
+      );
       expect(now.message).toBe(CHECK_STUCK);
       // Said at once: the binary, how long; syspolicyd's CPU use comes once it has been looked at.
       const lines = now.detail!.split('\n');
-      expect(lines.slice(0, 4)).toEqual([CHECK_STUCK, '', `Waited 2 min for macOS’s security check (syspolicyd) of ${FSEVENTS}.`, expect.stringMatching(/^A stuck check holds every native binary this Mac has not checked before\. Restarting the Mac clears it/)]);
+      expect(lines.slice(0, 4)).toEqual([
+        CHECK_STUCK,
+        '',
+        `Waited 2 min for macOS’s security check (syspolicyd) of ${FSEVENTS}.`,
+        expect.stringMatching(/^A stuck check holds every native binary this Mac has not checked before\. Restarting the Mac clears it/)
+      ]);
       expect(lines).toContain('  Loading native binaries: 2 min (stopped here)');
       look(99.6);
       await vi.advanceTimersByTimeAsync(0);
       const told = dev.status as Stopped;
       expect(told.message).toBe(CHECK_STUCK);
-      expect(told.detail!.split('\n').slice(2, 5)).toEqual([`Waited 2 min for macOS’s security check (syspolicyd) of ${FSEVENTS}.`, 'syspolicyd was busy, at 100% CPU.', expect.stringMatching(/^A stuck check/)]);
+      expect(told.detail!.split('\n').slice(2, 5)).toEqual([
+        `Waited 2 min for macOS’s security check (syspolicyd) of ${FSEVENTS}.`,
+        'syspolicyd was busy, at 100% CPU.',
+        expect.stringMatching(/^A stuck check/)
+      ]);
       await dev.diagnosed;
       expect(samples).toBe(1);
       // The stuck process is stopped as any stuck start's is: asked, terminated, then killed.
@@ -1129,7 +1221,9 @@ describe('a start macOS’s security check holds up (#3439)', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(again.settled()).toBe(true);
     const still = dev.status as Stopped;
-    expect(still.message).toBe('macOS’s security check of the website tools still appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.');
+    expect(still.message).toBe(
+      'macOS’s security check of the website tools still appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.'
+    );
     expect(still.message).toBe(CHECK_STILL_STUCK);
     await dev.diagnosed;
     expect((dev.status as Stopped).detail!.split('\n').slice(2, 5)).toEqual([
@@ -1236,7 +1330,9 @@ describe('a start macOS’s security check holds up (#3439)', () => {
     const none = new DevServer('/project');
     natives(none);
     await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs);
-    expect((none.status as Stopped).message).toBe('The preview timed out while loading native binaries: that step went 2 min without finishing.');
+    expect((none.status as Stopped).message).toBe(
+      'The preview timed out while loading native binaries: that step went 2 min without finishing.'
+    );
     // A second binary named while the first is still loading is no progress: the first is the one held up.
     const twice = new DevServer('/project');
     const run = natives(twice);
@@ -1320,7 +1416,10 @@ describe('looking at syspolicyd (#3439)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-ps-'));
     dirs.push(dir);
     /** A stand-in for ps that says its pid, then does `then`. */
-    const stuck = (name: string, then: string): [string, string[]] => [node, ['-e', `require('fs').writeFileSync(${JSON.stringify(join(dir, name))}, String(process.pid)); ${then}`]];
+    const stuck = (name: string, then: string): [string, string[]] => [
+      node,
+      ['-e', `require('fs').writeFileSync(${JSON.stringify(join(dir, name))}, String(process.pid)); ${then}`]
+    ];
     const gone = async (name: string) => {
       const pid = Number(readFileSync(join(dir, name), 'utf8'));
       await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
@@ -1330,7 +1429,9 @@ describe('looking at syspolicyd (#3439)', () => {
     expect(Date.now() - began).toBeLessThan(10_000);
     await gone('slow');
     began = Date.now();
-    expect(await sampleSyspolicyd(30_000, stuck('loud', "process.stdout.write('x'.repeat(5_000_000)); setTimeout(() => {}, 60_000)"))).toBeUndefined();
+    expect(
+      await sampleSyspolicyd(30_000, stuck('loud', "process.stdout.write('x'.repeat(5_000_000)); setTimeout(() => {}, 60_000)"))
+    ).toBeUndefined();
     expect(Date.now() - began).toBeLessThan(25_000);
     await gone('loud');
   });

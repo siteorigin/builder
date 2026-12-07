@@ -19,19 +19,53 @@ import { useStyleCopyItems, useGroupStyleItems } from '../StylePaste';
 import { layerRef } from '../../lib/layer-set';
 import { useCopyPasteItems } from '../CopyPaste';
 import { refLabel, createComponentTarget } from '@shared/model';
-import { liveGroup, planLayers, structuralTarget, groupCount, asPlanned, duplicateLayers, heldByLock, deleteLayers, deleteSelection } from '../../lib/actions';
+import {
+  liveGroup,
+  planLayers,
+  structuralTarget,
+  groupCount,
+  asPlanned,
+  duplicateLayers,
+  heldByLock,
+  deleteLayers,
+  deleteSelection
+} from '../../lib/actions';
 import { unlinkedAt } from '../../lib/unlinked';
 import { EntryFieldsSection, EntryBoundNote } from '../EntryFields';
 import { LoopSourceControls } from '../CollectionListControls';
 import { elementKind, Header, LEVEL, Problem, Problems, Section, type Tokens } from './chrome';
-import { changes, countStyles, focusImage, inGroupAt, presetsAt, resetWords, shownImage, styleAt, styleKey, styleResets, useDevUrl } from './styling';
+import {
+  changes,
+  countStyles,
+  focusImage,
+  inGroupAt,
+  presetsAt,
+  resetWords,
+  shownImage,
+  styleAt,
+  styleKey,
+  styleResets,
+  useDevUrl
+} from './styling';
 import { revealContentField, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
 import { GroupScope, OwnerScope } from './scopes';
 import { carouselOffered, CarouselSwitch, DividerShapeFields, EntryNoteSection, GroupSwitch, UnstyledStructure } from './element-controls';
 import { nodeAlive } from './edits';
 
-export function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: ProjectState; owner: OwnerRef; node: GraphNode; tokens: Tokens; selection: ElementRef }) {
+export function PrimitiveInspector({
+  state,
+  owner,
+  node,
+  tokens,
+  selection
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  node: GraphNode;
+  tokens: Tokens;
+  selection: ElementRef;
+}) {
   // Layers selected together with this one (the menu's Duplicate and Delete act on them all): followed so the menu
   // is rebuilt when they change, and planned with it, so what the menu says is what it does.
   useStore((s) => {
@@ -45,20 +79,34 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
   const devUrl = useDevUrl();
   // A way to its image, link or text from elsewhere (Project health): Content opens at the field.
   useFieldReveal(selection, 'prim-content');
-  const content = (field: Extract<EditOperation, { type: 'node.setContent' }>['field'], value: unknown, edit?: PendingEdit) => void applyWith(edit, [{ type: 'node.setContent', owner, nodeId: node.id, field, value }], contentLabel(state, field, refTo(owner, node.id)), `${node.id}:${field}`);
+  const content = (field: Extract<EditOperation, { type: 'node.setContent' }>['field'], value: unknown, edit?: PendingEdit) =>
+    void applyWith(
+      edit,
+      [{ type: 'node.setContent', owner, nodeId: node.id, field, value }],
+      contentLabel(state, field, refTo(owner, node.id)),
+      `${node.id}:${field}`
+    );
   const t = structuralTarget(selection);
   const title = refLabel(state, selection);
   const kind = elementKind(node);
   const iconId = useId();
   // A plain-text heading can reveal its words; one left with it after it stopped being a heading can still clear it.
-  const headingEntrance = node.kind === 'text' && (wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) || node.appear !== undefined || node.appearDelay !== undefined);
+  const headingEntrance =
+    node.kind === 'text' &&
+    (wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) ||
+      node.appear !== undefined ||
+      node.appearDelay !== undefined);
   // A button with no link is left out of the site: say so under its link, and offer to remove it.
   const unlinked = node.kind === 'link' && unlinkedAt(state, owner, node.id).some((b) => !b.defNodeId);
   // A button with an anchor may be where another link goes: removing it would take that target away.
   const removable = !!t && owner.kind !== 'shell' && !node.anchor;
   // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
   const styleItems = useStyleCopyItems(selection, !!plan?.several);
-  const groupStyle = useGroupStyleItems(plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null, plan?.several ? groupCount(plan.group) : '', (open) => asPlanned(plan, async () => open()));
+  const groupStyle = useGroupStyleItems(
+    plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null,
+    plan?.several ? groupCount(plan.group) : '',
+    (open) => asPlanned(plan, async () => open())
+  );
   const clipboard = useCopyPasteItems(clipboardActions(owner, plan));
   const structural = !!t && owner.kind !== 'shell';
   // Not while other layers are selected with this one: the menu's other commands act on them all.
@@ -66,22 +114,58 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
   const items = groupedItems(
     plan,
     title,
-    [...(create ? [{ label: 'Create component…', icon: <Component />, onSelect: () => setState({ modal: { kind: 'create-component', ref: create } }) }, { separator: true }] : []), ...styleItems, ...lockMenu(state, selection)],
+    [
+      ...(create
+        ? [
+            {
+              label: 'Create component…',
+              icon: <Component />,
+              onSelect: () => setState({ modal: { kind: 'create-component', ref: create } })
+            },
+            { separator: true }
+          ]
+        : []),
+      ...styleItems,
+      ...lockMenu(state, selection)
+    ],
     structural
       ? [
           ...(groupStyle.length ? [...groupStyle, { separator: true }] : []),
           ...wrapMenu(plan),
           ...clipboard,
           // With layers selected together in Layers, these act on all of them, as their shortcuts do, and say so.
-          { label: plan?.several ? `Duplicate ${groupCount(plan.group)}` : 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: asPlanned(plan, duplicateLayers) },
+          {
+            label: plan?.several ? `Duplicate ${groupCount(plan.group)}` : 'Duplicate',
+            icon: <Copy />,
+            shortcut: '⌘D',
+            onSelect: asPlanned(plan, duplicateLayers)
+          },
           // A group a lock holds (#2404) is not deleted together, so that is not offered.
-          ...(plan?.several && heldByLock(state, null, plan.group) ? [] : [{ label: plan?.several ? `Delete ${groupCount(plan.group)}` : 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: asPlanned(plan, deleteLayers) }])
+          ...(plan?.several && heldByLock(state, null, plan.group)
+            ? []
+            : [
+                {
+                  label: plan?.several ? `Delete ${groupCount(plan.group)}` : 'Delete',
+                  icon: <Trash2 />,
+                  shortcut: '⌫',
+                  danger: true,
+                  onSelect: asPlanned(plan, deleteLayers)
+                }
+              ])
         ]
       : groupStyle
   );
   return (
     <>
-      <Header title={title} kind={title.toLowerCase().startsWith(kind.name.toLowerCase()) ? 'Basic element' : `${kind.name} · basic element`} tone={owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : owner.kind === 'component' ? 'definition' : 'local'} icon={kind.icon} actions={<SelectionActions title={title} selection={selection} items={items} group={plan?.several ? groupCount(plan.group) : undefined} />}>
+      <Header
+        title={title}
+        kind={title.toLowerCase().startsWith(kind.name.toLowerCase()) ? 'Basic element' : `${kind.name} · basic element`}
+        tone={owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : owner.kind === 'component' ? 'definition' : 'local'}
+        icon={kind.icon}
+        actions={
+          <SelectionActions title={title} selection={selection} items={items} group={plan?.several ? groupCount(plan.group) : undefined} />
+        }
+      >
         <GroupScope plan={plan} title={title} />
         <OwnerScope owner={owner} state={state} />
       </Header>
@@ -93,9 +177,7 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
         )}
       </Problems>
       {/* One row of a collection loop, picked on the canvas: the entry it shows, changed in Content (#3018). */}
-      {selection.itemPath?.length ? (
-        <EntryNoteSection state={state} selection={selection} />
-      ) : null}
+      {selection.itemPath?.length ? <EntryNoteSection state={state} selection={selection} /> : null}
       {node.kind === 'repeat' && isRowLoop(node) && (
         <Section title={isEntryListLoop(node) ? 'Rows' : 'Entries'} id="loop-source" level={LEVEL}>
           <LoopSourceControls state={state} owner={owner} node={node} />
@@ -103,22 +185,49 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
       )}
       <EntryFieldsSection state={state} owner={owner} node={node} />
       <Section title="Content" id="prim-content" level={LEVEL}>
-        <EntryBoundNote state={state} owner={owner} node={node} value={node.kind === 'text' ? node.text : node.kind === 'image' ? node.image : undefined} label={node.kind === 'image' ? 'Image' : 'Text'} />
-        {node.kind === 'text' && !node.rich && !isBinding(node.tag) && <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />}
+        <EntryBoundNote
+          state={state}
+          owner={owner}
+          node={node}
+          value={node.kind === 'text' ? node.text : node.kind === 'image' ? node.image : undefined}
+          label={node.kind === 'image' ? 'Image' : 'Text'}
+        />
+        {node.kind === 'text' && !node.rich && !isBinding(node.tag) && (
+          <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />
+        )}
         {node.kind === 'text' && !isBinding(node.text) && (
           <>
             <div data-field="text">
               {/* The node's place, as its copy-text field has it: what is typed here is kept for a crash (#3838). */}
               <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
-              {node.rich && !isBinding(node.text) ? (
-                <Field label="Text" hint="Or double-click the text on the page to edit it there." controlId={`${node.id}-text`}>
-                  <RichTextField id={`${node.id}-text`} describedBy={`${node.id}-text-note`} value={richTextToMarkdown(toRichText(node.text), state.pages)} onCommit={(v, edit) => content('text', v, edit)} pages={state.pages} />
-                </Field>
-              ) : (
-                <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-                  <DraftInput prose multiline rows={2} recover={`${owner.kind}:${owner.id}:${node.id}|text`} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
-                </Field>
-              )}
+                {node.rich && !isBinding(node.text) ? (
+                  <Field label="Text" hint="Or double-click the text on the page to edit it there." controlId={`${node.id}-text`}>
+                    <RichTextField
+                      id={`${node.id}-text`}
+                      describedBy={`${node.id}-text-note`}
+                      value={richTextToMarkdown(toRichText(node.text), state.pages)}
+                      onCommit={(v, edit) => content('text', v, edit)}
+                      pages={state.pages}
+                    />
+                  </Field>
+                ) : (
+                  <Field label="Text" hint="Or double-click the text on the page to edit it there.">
+                    <DraftInput
+                      prose
+                      multiline
+                      rows={2}
+                      recover={`${owner.kind}:${owner.id}:${node.id}|text`}
+                      value={
+                        Array.isArray(node.text)
+                          ? richTextToMarkdown(toRichText(node.text), state.pages)
+                          : isBinding(node.text)
+                            ? ''
+                            : String(node.text)
+                      }
+                      onCommit={(v) => content('text', v)}
+                    />
+                  </Field>
+                )}
               </FieldHome>
             </div>
           </>
@@ -138,7 +247,14 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
               <div data-field="label">
                 <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
                   <Field label="Label">
-                    <DraftInput prose wrap className="input input-wrap" recover={`${owner.kind}:${owner.id}:${node.id}|label`} value={String(node.label)} onCommit={(v) => content('label', v)} />
+                    <DraftInput
+                      prose
+                      wrap
+                      className="input input-wrap"
+                      recover={`${owner.kind}:${owner.id}:${node.id}|label`}
+                      value={String(node.label)}
+                      onCommit={(v) => content('label', v)}
+                    />
                   </Field>
                 </FieldHome>
               </div>
@@ -149,7 +265,14 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
                 <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
                   Link
                 </label>
-                <LinkEditor value={node.link} onChange={(v, edit) => content('link', v, edit)} state={state} label={kind.name} kindId={`${node.id}-link-kind`} words={isBinding(node.label) ? undefined : String(node.label ?? '')} />
+                <LinkEditor
+                  value={node.link}
+                  onChange={(v, edit) => content('link', v, edit)}
+                  state={state}
+                  label={kind.name}
+                  kindId={`${node.id}-link-kind`}
+                  words={isBinding(node.label) ? undefined : String(node.label ?? '')}
+                />
               </div>
             )}
             <Field label="Appearance">
@@ -183,36 +306,79 @@ export function PrimitiveInspector({ state, owner, node, tokens, selection }: { 
             {carouselOffered(node) && <CarouselSwitch state={state} owner={owner} node={node} />}
             <GroupSwitch owner={owner} node={node} />
             <p className="faint insp-note">
-              A container with {node.children.length} item{node.children.length === 1 ? '' : 's'}. With it selected, add elements inside it from Insert.
+              A container with {node.children.length} item{node.children.length === 1 ? '' : 's'}. With it selected, add elements inside it
+              from Insert.
             </p>
           </>
         )}
       </Section>
       {node.kind === 'repeat' || node.kind === 'slot' ? (
-        <UnstyledStructure node={node} id="prim-style" stored={node.styles != null} onClear={() => void applyOps([{ type: 'node.resetStyles', owner, nodeId: node.id }], forLabel(state, 'Clear styles', refTo(owner, node.id)))} />
-      ) : (
-      <Section title="Style" id="prim-style" level={LEVEL} scope={countStyles(node.styles) ? changes(countStyles(node.styles)) : undefined}>
-        <StyleControls
-          styles={node.styles}
-          inherited={undefined}
-          allowed={styleSetFor(node)}
-          gridChild={isGridChild(state, selection, scope)}
-          grouped={inGroupAt(state, owner, node.id)}
-          tokens={tokens}
-          image={node.kind === 'image' ? focusImage(state, devUrl, shownImage(state, selection, node.image), [], 'This picture can’t be shown here.') : undefined}
-          hoverPresets={presetsAt(state, owner, node, node.styles)}
-          onSet={(property, value, expectedRevision, inState) =>
-            commitOps([{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value }], styleLabel(state, property, refTo(owner, node.id), undefined, value, inState), styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`), expectedRevision)
+        <UnstyledStructure
+          node={node}
+          id="prim-style"
+          stored={node.styles != null}
+          onClear={() =>
+            void applyOps([{ type: 'node.resetStyles', owner, nodeId: node.id }], forLabel(state, 'Clear styles', refTo(owner, node.id)))
           }
-          onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: node.id }, sc, states), forLabel(state, resetWords('Reset styles', states), refTo(owner, node.id)))}
         />
-      </Section>
+      ) : (
+        <Section
+          title="Style"
+          id="prim-style"
+          level={LEVEL}
+          scope={countStyles(node.styles) ? changes(countStyles(node.styles)) : undefined}
+        >
+          <StyleControls
+            styles={node.styles}
+            inherited={undefined}
+            allowed={styleSetFor(node)}
+            gridChild={isGridChild(state, selection, scope)}
+            grouped={inGroupAt(state, owner, node.id)}
+            tokens={tokens}
+            image={
+              node.kind === 'image'
+                ? focusImage(state, devUrl, shownImage(state, selection, node.image), [], 'This picture can’t be shown here.')
+                : undefined
+            }
+            hoverPresets={presetsAt(state, owner, node, node.styles)}
+            onSet={(property, value, expectedRevision, inState) =>
+              commitOps(
+                [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value }],
+                styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
+                styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`),
+                expectedRevision
+              )
+            }
+            onReset={(sc, states) =>
+              void applyOps(
+                styleResets({ type: 'node.resetStyles', owner, nodeId: node.id }, sc, states),
+                forLabel(state, resetWords('Reset styles', states), refTo(owner, node.id))
+              )
+            }
+          />
+        </Section>
       )}
-      <Section title="Advanced" id="prim-advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, (node.kind === 'element' || node.kind === 'image' || headingEntrance) && appearSummary(state, owner, node as ElementNode | ImageNode | TextNode)].filter(Boolean).join(' · ') || undefined}>
+      <Section
+        title="Advanced"
+        id="prim-advanced"
+        defaultOpen={false}
+        level={LEVEL}
+        scope={
+          [
+            node.anchor && `#${node.anchor}`,
+            (node.kind === 'element' || node.kind === 'image' || headingEntrance) &&
+              appearSummary(state, owner, node as ElementNode | ImageNode | TextNode)
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined
+        }
+      >
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>
-        {(node.kind === 'element' || headingEntrance) && <EntranceField state={state} owner={owner} node={node as ElementNode | TextNode} />}
+        {(node.kind === 'element' || headingEntrance) && (
+          <EntranceField state={state} owner={owner} node={node as ElementNode | TextNode} />
+        )}
         {node.kind === 'image' && <ImageEntranceField state={state} owner={owner} node={node} />}
       </Section>
     </>

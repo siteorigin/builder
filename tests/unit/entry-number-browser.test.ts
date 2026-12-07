@@ -34,13 +34,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'entry-number',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -73,7 +78,8 @@ describe.skipIf(!browserInstalled)('a number an entry never gave (#2227)', { tim
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const mount = (state: ProjectState) => page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state as unknown);
+  const mount = (state: ProjectState) =>
+    page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state as unknown);
   const sets = () => page.evaluate(() => (globalThis as unknown as { sets: unknown[] }).sets);
 
   beforeAll(async () => {
@@ -91,7 +97,10 @@ describe.skipIf(!browserInstalled)('a number an entry never gave (#2227)', { tim
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -127,7 +136,10 @@ describe.skipIf(!browserInstalled)('a number an entry never gave (#2227)', { tim
 
   it('takes a number the entry gave back to its default when it is emptied', async () => {
     await mount(site({ seats: 0, places: 8 }));
-    for (const [label, name] of [['Open seats', 'seats'], ['Places', 'places']]) {
+    for (const [label, name] of [
+      ['Open seats', 'seats'],
+      ['Places', 'places']
+    ]) {
       await page.getByLabel(label).fill('');
       await page.getByLabel(label).press('Enter');
       expect((await sets()).at(-1)).toEqual([name, null]);

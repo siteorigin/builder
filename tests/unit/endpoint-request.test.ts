@@ -33,22 +33,65 @@ describe('what a test request may be', () => {
     expect(ok('/')).toBeNull();
     // An endpoint of the developer's own may have any address a page could.
     for (const p of ['/build/status', '/static/x', '/tests/run', '/scripts/x']) expect(ok(p), p).toBeNull();
-    for (const p of ['api/search', '//evil.example/x', '/@fs/etc/passwd', '/@vite/client', '/node_modules/x', '/src/lib/x.js', '/%73rc/lib/x.js', '/SRC/lib/x.js', '/.svelte-kit/generated/x', '/.env', '/package.json', '/siteorigin/site.json', '/vite.config.js', '/__open-in-editor?file=x', '/a/../b', 'http://127.0.0.1/x', '/x#y', '/a b'])
+    for (const p of [
+      'api/search',
+      '//evil.example/x',
+      '/@fs/etc/passwd',
+      '/@vite/client',
+      '/node_modules/x',
+      '/src/lib/x.js',
+      '/%73rc/lib/x.js',
+      '/SRC/lib/x.js',
+      '/.svelte-kit/generated/x',
+      '/.env',
+      '/package.json',
+      '/siteorigin/site.json',
+      '/vite.config.js',
+      '/__open-in-editor?file=x',
+      '/a/../b',
+      'http://127.0.0.1/x',
+      '/x#y',
+      '/a b'
+    ])
       expect(ok(p), p).not.toBeNull();
   });
 
   it('carries the author’s headers, never the transport’s or the app’s own, and a body only with a method that takes one', () => {
-    expect(endpointRequestProblem({ method: 'POST', path: '/api/x', headers: [['content-type', 'application/json'], ['authorization', 'Bearer t']], body: '{}' })).toBeNull();
+    expect(
+      endpointRequestProblem({
+        method: 'POST',
+        path: '/api/x',
+        headers: [
+          ['content-type', 'application/json'],
+          ['authorization', 'Bearer t']
+        ],
+        body: '{}'
+      })
+    ).toBeNull();
     for (const h of ['host', 'Origin', 'content-length', 'connection', 'transfer-encoding', 'x-siteorigin-live-guest', 'proxy-anything'])
       expect(endpointRequestProblem({ method: 'GET', path: '/api/x', headers: [[h, 'x']] }), h).toContain('leave it out');
     expect(endpointRequestProblem({ method: 'GET', path: '/api/x', headers: [['x-a', 'one\r\ntwo']] })).toContain('line breaks');
     expect(endpointRequestProblem({ method: 'GET', path: '/api/x', headers: [['bad name', 'x']] })).toContain('cannot be a header');
     expect(endpointRequestProblem({ method: 'GET', path: '/api/x', body: 'x' })).toContain('has no body');
     expect(endpointRequestProblem({ method: 'TRACE' as never, path: '/api/x' })).toContain('method');
-    expect(endpointRequestProblem({ method: 'POST', path: '/api/x', body: 'x'.repeat(ENDPOINT_REQUEST_LIMITS.maxRequestBytes + 1) })).toContain('too large');
+    expect(
+      endpointRequestProblem({ method: 'POST', path: '/api/x', body: 'x'.repeat(ENDPOINT_REQUEST_LIMITS.maxRequestBytes + 1) })
+    ).toContain('too large');
     // Bytes, not characters: a body of three-byte characters a third as long is as large.
-    expect(endpointRequestProblem({ method: 'POST', path: '/api/x', body: '€'.repeat(Math.ceil((ENDPOINT_REQUEST_LIMITS.maxRequestBytes + 1) / 3)) })).toContain('too large');
-    expect(endpointRequestProblem({ method: 'GET', path: '/api/x', headers: Array.from({ length: 41 }, (_, i): [string, string] => [`x-h${i}`, 'v']) })).toContain('at most 40');
+    expect(
+      endpointRequestProblem({
+        method: 'POST',
+        path: '/api/x',
+        body: '€'.repeat(Math.ceil((ENDPOINT_REQUEST_LIMITS.maxRequestBytes + 1) / 3))
+      })
+    ).toContain('too large');
+    expect(
+      endpointRequestProblem({
+        method: 'GET',
+        path: '/api/x',
+        headers: Array.from({ length: 41 }, (_, i): [string, string] => [`x-h${i}`, 'v'])
+      })
+    ).toContain('at most 40');
     expect(endpointRequestProblem({ method: 'GET', path: '/api/x', headers: [['x-big', 'v'.repeat(9000)]] })).toContain('too long');
   });
 });
@@ -56,15 +99,28 @@ describe('what a test request may be', () => {
 describe('a test request', () => {
   it('reaches the preview with the site’s own Origin, and says the status, headers, body and time taken', async () => {
     const at = await preview((req, res, body) => {
-      res.writeHead(201, 'Created', { 'content-type': 'application/json', 'x-seen-origin': String(req.headers.origin), 'x-seen-auth': String(req.headers.authorization) });
+      res.writeHead(201, 'Created', {
+        'content-type': 'application/json',
+        'x-seen-origin': String(req.headers.origin),
+        'x-seen-auth': String(req.headers.authorization)
+      });
       res.end(JSON.stringify({ method: req.method, url: req.url, body }));
     });
     let t = 0;
-    const r = await sendEndpointRequest(at, { method: 'POST', path: '/api/echo?q=1', headers: [['authorization', 'Bearer t']], body: '{"a":1}' }, { now: () => (t += 25) });
+    const r = await sendEndpointRequest(
+      at,
+      { method: 'POST', path: '/api/echo?q=1', headers: [['authorization', 'Bearer t']], body: '{"a":1}' },
+      { now: () => (t += 25) }
+    );
     expect(r).toMatchObject({ ok: true, status: 201, statusText: 'Created', truncated: false, ms: 25 });
     if (!r.ok) return;
     expect(JSON.parse(r.body)).toEqual({ method: 'POST', url: '/api/echo?q=1', body: '{"a":1}' });
-    expect(r.headers).toEqual(expect.arrayContaining([['x-seen-origin', at], ['x-seen-auth', 'Bearer t']]));
+    expect(r.headers).toEqual(
+      expect.arrayContaining([
+        ['x-seen-origin', at],
+        ['x-seen-auth', 'Bearer t']
+      ])
+    );
   });
 
   it('shows a redirect as it came, without following it', async () => {
@@ -100,15 +156,27 @@ describe('a test request', () => {
     const limit = ENDPOINT_REQUEST_LIMITS.timeoutMs;
     ENDPOINT_REQUEST_LIMITS.timeoutMs = 100;
     try {
-      expect(await sendEndpointRequest(at, { method: 'GET', path: '/api/slow' })).toEqual({ ok: false, message: 'No answer came within 0.1 seconds, so the request was given up.' });
+      expect(await sendEndpointRequest(at, { method: 'GET', path: '/api/slow' })).toEqual({
+        ok: false,
+        message: 'No answer came within 0.1 seconds, so the request was given up.'
+      });
     } finally {
       ENDPOINT_REQUEST_LIMITS.timeoutMs = limit;
     }
   });
 
   it('is sent only to the preview’s loopback address, and says when nothing is there', async () => {
-    expect(await sendEndpointRequest('http://example.com', { method: 'GET', path: '/api/x' })).toMatchObject({ ok: false, message: expect.stringContaining('not running') });
-    expect(await sendEndpointRequest('http://127.0.0.1:1', { method: 'GET', path: '/api/x' })).toMatchObject({ ok: false, message: expect.stringContaining('could not be sent') });
-    expect(await sendEndpointRequest('http://127.0.0.1:1', { method: 'GET', path: '/@fs/etc/passwd' })).toMatchObject({ ok: false, message: expect.stringContaining('address in the site') });
+    expect(await sendEndpointRequest('http://example.com', { method: 'GET', path: '/api/x' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('not running')
+    });
+    expect(await sendEndpointRequest('http://127.0.0.1:1', { method: 'GET', path: '/api/x' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('could not be sent')
+    });
+    expect(await sendEndpointRequest('http://127.0.0.1:1', { method: 'GET', path: '/@fs/etc/passwd' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('address in the site')
+    });
   });
 });

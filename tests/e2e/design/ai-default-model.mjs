@@ -65,7 +65,15 @@ async function setTheme(theme) {
   await win.emulateMedia({ colorScheme: theme });
   await pause(250);
 }
-const settled = (sel) => win.locator(sel).first().waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
+const settled = (sel) =>
+  win
+    .locator(sel)
+    .first()
+    .waitFor({ state: 'visible', timeout: 15000 })
+    .then(
+      () => true,
+      () => false
+    );
 
 /** The top dialog with a margin, so its edge and shadow read. */
 async function dialogClip() {
@@ -73,7 +81,12 @@ async function dialogClip() {
   const view = await win.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   const x = Math.max(0, Math.floor(box.x - 20));
   const y = Math.max(0, Math.floor(box.y - 20));
-  return { x, y, width: Math.min(view.width - x, Math.ceil(box.width + 40)), height: Math.min(view.height - y, Math.ceil(box.height + 40)) };
+  return {
+    x,
+    y,
+    width: Math.min(view.width - x, Math.ceil(box.width + 40)),
+    height: Math.min(view.height - y, Math.ceil(box.height + 40))
+  };
 }
 
 /** The foot of the AI column: from just above the composer and anything over it (an open menu) to the window's edge. */
@@ -109,11 +122,13 @@ async function shot(state, check, { themes = BOTH, kind = 'dialog', end = true, 
     await write(state);
     if (kind === 'dialog' && end) {
       const panel = win.locator('.modal').last().locator('.settings-panel:not([hidden])');
-      const scrolls = (await panel.count()) && (await panel.first().evaluate((el) => {
-        if (el.scrollHeight <= el.clientHeight + 1) return false;
-        el.scrollTop = el.scrollHeight;
-        return true;
-      }));
+      const scrolls =
+        (await panel.count()) &&
+        (await panel.first().evaluate((el) => {
+          if (el.scrollHeight <= el.clientHeight + 1) return false;
+          el.scrollTop = el.scrollHeight;
+          return true;
+        }));
       if (scrolls) {
         await pause(150);
         await write(`${state}-end`);
@@ -133,7 +148,14 @@ async function arrange({ openai = false, anthropic = false, local = false, provi
     },
     { openai, anthropic, key: KEY }
   );
-  await win.evaluate((patch) => window.builder.app.setSettings(patch), { ai: { enabled: true, provider: provider ?? 'openai', ...(models ? { models } : {}), local: { baseURL: local ? FIXTURE_URL : 'http://127.0.0.1:9/v1' } } });
+  await win.evaluate((patch) => window.builder.app.setSettings(patch), {
+    ai: {
+      enabled: true,
+      provider: provider ?? 'openai',
+      ...(models ? { models } : {}),
+      local: { baseURL: local ? FIXTURE_URL : 'http://127.0.0.1:9/v1' }
+    }
+  });
   await win.reload();
   await win.waitForSelector('.welcome, .editor');
   await pause(500);
@@ -158,7 +180,12 @@ async function viewProvider(id, name) {
   const toggle = win.locator(`.modal [data-provider="${id}"] .settings-provider-toggle`);
   if (await toggle.count()) {
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  } else await win.locator('.modal [role="tab"], .modal [role="radio"]').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click();
+  } else
+    await win
+      .locator('.modal [role="tab"], .modal [role="radio"]')
+      .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) })
+      .first()
+      .click();
   await pause(600);
 }
 const SETUP = (id) => `.modal [data-provider="${id}"] .settings-provider-body, .modal #settings-provider-${id}:not([hidden])`;
@@ -211,11 +238,15 @@ await closeSettings();
 // ---- A project, two providers set up, OpenAI the default ----
 await arrange({ openai: true, anthropic: true, provider: 'openai', models: { openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5' } });
 const frame = win.frameLocator('.frame-box iframe');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
-if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
 await win.locator('.chat .composer').waitFor();
 await pause(600);
 const modelButton = win.locator('.composer .composer-model');
@@ -240,7 +271,10 @@ await win.keyboard.press('Escape');
 await pause(300);
 
 // Settings opened from the project after that pick: what the default is now.
-await win.locator('.menu').waitFor({ state: 'detached' }).catch(() => {});
+await win
+  .locator('.menu')
+  .waitFor({ state: 'detached' })
+  .catch(() => {});
 await openSettings();
 await shot('settings-after-chat-pick', '.modal .settings-panel:not([hidden])', { themes: LIGHT, end: false });
 await closeSettings();

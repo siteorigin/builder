@@ -6,7 +6,17 @@
  */
 import { useId, useState } from 'react';
 import { Info } from 'lucide-react';
-import { accountLabels, anotherAccountSignInNote, connectedAccount, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingConnectedAccount, type HostingConnection, type HostingConnectionMethod, type HostingProviderId } from '@shared/hosting';
+import {
+  accountLabels,
+  anotherAccountSignInNote,
+  connectedAccount,
+  HOSTING_PROVIDER_LABELS,
+  type HostingBinding,
+  type HostingConnectedAccount,
+  type HostingConnection,
+  type HostingConnectionMethod,
+  type HostingProviderId
+} from '@shared/hosting';
 import { api, confirmDialog } from '../store';
 import { disconnectLabel } from './HostSignIn';
 
@@ -33,7 +43,6 @@ export function useHostAccount(connection: HostingConnection, binding: Pick<Host
   const account = connectedAccount(shown, chosen || undefined) ?? connectedAccount(shown, binding?.connectionId) ?? accounts.at(-1);
   return { accounts, account, choose: setChosen, forget: (id) => setGone((g) => [...g, id]), adding: adding && !!account, setAdding };
 }
-
 
 interface Props {
   provider: HostingProviderId;
@@ -70,7 +79,20 @@ export function cancelAdding(host: HostAccount, from: Element | null | undefined
   requestAnimationFrame(() => panel?.querySelector<HTMLElement>('[data-testid="host-account-add"]')?.focus());
 }
 
-export function HostAccounts({ provider, host, boundId, disabled, onChoose, signIn = false, picker = true, add = true, headingId, replacing = false }: Props & { /** Add another account offered here: left out beside a picker at the top, as it waits at the foot (#3082). */ add?: boolean }) {
+export function HostAccounts({
+  provider,
+  host,
+  boundId,
+  disabled,
+  onChoose,
+  signIn = false,
+  picker = true,
+  add = true,
+  headingId,
+  replacing = false
+}: Props & {
+  /** Add another account offered here: left out beside a picker at the top, as it waits at the foot (#3082). */ add?: boolean;
+}) {
   const id = useId();
   const { accounts, account, adding } = host;
   if (!account) return null;
@@ -114,7 +136,13 @@ export function HostAccounts({ provider, host, boundId, disabled, onChoose, sign
             const panel = e.currentTarget.closest('.host-panel');
             host.setAdding(true);
             // Into what opened: the browser sign-in where there is one, else the token field.
-            requestAnimationFrame(() => (panel?.querySelector<HTMLElement>('.host-sign-in button') ?? panel?.querySelector<HTMLElement>('.host-panel-form .host-step-go.btn-primary') ?? panel?.querySelector<HTMLElement>('.host-panel-form input'))?.focus());
+            requestAnimationFrame(() =>
+              (
+                panel?.querySelector<HTMLElement>('.host-sign-in button') ??
+                panel?.querySelector<HTMLElement>('.host-panel-form .host-step-go.btn-primary') ??
+                panel?.querySelector<HTMLElement>('.host-panel-form input')
+              )?.focus()
+            );
           }}
         >
           Add another account
@@ -156,7 +184,12 @@ let asking = false;
  * publish with it where the app knows them. Whether the author said to go ahead: Cancel, Escape, or a question already
  * open (a second click) all say no.
  */
-export async function confirmDisconnect(provider: HostingProviderId, connectionId: string | undefined, name: string | undefined, method: HostingConnectionMethod | null | undefined): Promise<boolean> {
+export async function confirmDisconnect(
+  provider: HostingProviderId,
+  connectionId: string | undefined,
+  name: string | undefined,
+  method: HostingConnectionMethod | null | undefined
+): Promise<boolean> {
   if (asking) return false;
   asking = true;
   try {
@@ -178,7 +211,16 @@ export async function confirmDisconnect(provider: HostingProviderId, connectionI
       cancelLabel: 'Cancel',
       tone: 'caution',
       icon: 'key',
-      ...(users.length ? { details: [{ kind: 'risk' as const, text: `${users.length === 1 ? 'A recent project publishes' : 'Recent projects publish'} with it: ${users.join(', ')}.` }] } : {})
+      ...(users.length
+        ? {
+            details: [
+              {
+                kind: 'risk' as const,
+                text: `${users.length === 1 ? 'A recent project publishes' : 'Recent projects publish'} with it: ${users.join(', ')}.`
+              }
+            ]
+          }
+        : {})
     });
     return answer === true;
   } finally {

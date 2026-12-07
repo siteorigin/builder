@@ -120,7 +120,12 @@ describe('a damaged project document', () => {
     const { dir } = await project();
     rmSync(join(dir, 'siteorigin', 'tokens.json'));
     const r = await new Controller(() => null).trustAndOpen(dir);
-    expect(r.damaged).toEqual({ dir, reason: reasonFor('siteorigin/tokens.json', 'the file is missing'), reveal: join(dir, 'siteorigin.project.json'), versions: [] });
+    expect(r.damaged).toEqual({
+      dir,
+      reason: reasonFor('siteorigin/tokens.json', 'the file is missing'),
+      reveal: join(dir, 'siteorigin.project.json'),
+      versions: []
+    });
   });
 
   it.each([
@@ -156,7 +161,10 @@ describe('a damaged project document', () => {
     const { dir } = await project();
     writeFileSync(join(dir, 'siteorigin', 'site.json'), '{');
     mkdirSync(join(dir, '.siteorigin'), { recursive: true });
-    writeFileSync(join(dir, '.siteorigin', 'lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+    writeFileSync(
+      join(dir, '.siteorigin', 'lock.json'),
+      JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+    );
     const r = await new Controller(() => null).trustAndOpen(dir);
     expect(r.damaged?.reason).toBe(reasonFor('siteorigin/site.json', NOT_JSON));
   });
@@ -189,7 +197,9 @@ describe('a damaged project document', () => {
 
   it('says a file a saved version lacks is missing, whatever the folder holds', async () => {
     const { dir } = await project();
-    await expect(readProject(dir, { overlay: new Map([['siteorigin/site.json', null]]) })).rejects.toThrow(reasonFor('siteorigin/site.json', 'the file is missing'));
+    await expect(readProject(dir, { overlay: new Map([['siteorigin/site.json', null]]) })).rejects.toThrow(
+      reasonFor('siteorigin/site.json', 'the file is missing')
+    );
   });
 
   it('carries the file for a stored check of its own, a source whose settings cannot be used included', async () => {
@@ -204,7 +214,12 @@ describe('a damaged project document', () => {
 });
 
 describe('saying so in the window', () => {
-  const damaged = { dir: '/sites/cafe', reason: 'Could not read siteorigin/site.json: the file is missing.', reveal: '/sites/cafe', versions: [] };
+  const damaged = {
+    dir: '/sites/cafe',
+    reason: 'Could not read siteorigin/site.json: the file is missing.',
+    reveal: '/sites/cafe',
+    versions: []
+  };
   const shown = (now: string | undefined, askedIn: string | undefined) => {
     store.setState({ damagedProject: null, snapshot: now === undefined ? null : { workspaceKey: now } });
     const reply = damagedReply(askedIn);

@@ -8,7 +8,23 @@ import { SITE_ICON_FILES } from './site-icons';
  * generated favicon, web app manifest and home-screen icons (shared/site-icons.ts), and the hosts' redirect rules
  * (generator/host-redirects.ts).
  */
-const RESERVED = new Set(['_app', 'assets', 'api', '__data.json', 'sitemap.xml', 'robots.txt', 'favicon.svg', '_siteorigin', 'llms.txt', 'llms-full.txt', 'rss.xml', '_redirects', '_headers', 'vercel.json', ...SITE_ICON_FILES]);
+const RESERVED = new Set([
+  '_app',
+  'assets',
+  'api',
+  '__data.json',
+  'sitemap.xml',
+  'robots.txt',
+  'favicon.svg',
+  '_siteorigin',
+  'llms.txt',
+  'llms-full.txt',
+  'rss.xml',
+  '_redirects',
+  '_headers',
+  'vercel.json',
+  ...SITE_ICON_FILES
+]);
 
 /**
  * Files the website writes at its root that a file's old address (isFileAddress) can't take, beside RESERVED: the
@@ -96,7 +112,9 @@ function utf8Bytes(text: string): number {
  * addresses have always been; other scripts keep theirs, since "й", "ά" and "ガ" are letters of their own.
  */
 function dropLatinAccents(text: string): string {
-  return text.replace(/(\p{L})?(\p{M}+)/gu, (_, base: string | undefined, marks: string) => (base && !LATIN.test(base) ? base + marks : (base ?? '')));
+  return text.replace(/(\p{L})?(\p{M}+)/gu, (_, base: string | undefined, marks: string) =>
+    base && !LATIN.test(base) ? base + marks : (base ?? '')
+  );
 }
 
 /** A Greek sigma ending a word, as Unicode's lowercasing finds one (its Final_Sigma condition). */
@@ -171,12 +189,14 @@ export function addressSlug(text: string, opts: { wholeWords?: boolean } = {}): 
 /** `text` with each character an address cannot hold where it stands as a hyphen, and no hyphen leading or doubled. */
 function keepAddressChars(text: string): string {
   const fits = addressChars(text);
-  return Array.from(text, (ch, i) => (ch !== '-' && fits[i] ? ch : '-'))
-    .join('')
-    // A mark whose letter was not kept cannot start a word.
-    .replace(/(^|-)\p{M}+/gu, '$1')
-    .replace(/-+/g, '-')
-    .replace(/^-+/, '');
+  return (
+    Array.from(text, (ch, i) => (ch !== '-' && fits[i] ? ch : '-'))
+      .join('')
+      // A mark whose letter was not kept cannot start a word.
+      .replace(/(^|-)\p{M}+/gu, '$1')
+      .replace(/-+/g, '-')
+      .replace(/^-+/, '')
+  );
 }
 
 /** A segment as pasted from a browser's address bar ("%E3%81%8A..."), decoded; anything else stays as typed. */
@@ -229,12 +249,15 @@ export function validateSegment(seg: string): string | null {
   if (!seg) return 'An address cannot have an empty part between two slashes.';
   if (seg === '.' || seg === '..') return 'An address cannot have "." or ".." as a part.';
   // Each part is a folder the website is built in: on Windows, one of these stops the whole build.
-  if (isDeviceName(seg)) return `"${seg}" can’t be part of an address: Windows keeps the name for a device, so the website couldn’t be built there.`;
+  if (isDeviceName(seg))
+    return `"${seg}" can’t be part of an address: Windows keeps the name for a device, so the website couldn’t be built there.`;
   // Plain ASCII addresses, which every Latin title gets, need nothing more.
   if (/^[a-z0-9][a-z0-9-]*$/.test(seg)) return seg.length > 60 ? SEGMENT_TOO_LONG : null;
-  if (!/^[\p{L}\p{Nd}]/u.test(seg) || !addressChars(seg).every(Boolean)) return `"${seg}" can’t be part of an address: start it with a letter or number, and use only letters, numbers and hyphens.`;
+  if (!/^[\p{L}\p{Nd}]/u.test(seg) || !addressChars(seg).every(Boolean))
+    return `"${seg}" can’t be part of an address: start it with a letter or number, and use only letters, numbers and hyphens.`;
   if (pointCount(seg) > SEGMENT_CHARS) return SEGMENT_TOO_LONG;
-  if (utf8Bytes(seg) > SEGMENT_BYTES) return 'Each part of an address can be at most 60 characters, and fewer in scripts whose letters take more room (about 40 in Japanese, Chinese or Korean).';
+  if (utf8Bytes(seg) > SEGMENT_BYTES)
+    return 'Each part of an address can be at most 60 characters, and fewer in scripts whose letters take more room (about 40 in Japanese, Chinese or Korean).';
   // One spelling per address, so two that look the same, or share a folder on disk, are the same route.
   const folded = foldAddress(seg);
   return folded === seg ? null : `"${seg}" must be written "${folded}".`;
@@ -254,8 +277,10 @@ export function validateRoute(route: string): string | null {
     if (err) return err;
   }
   // Only the address itself: deeper ones ("/index/old/") are folders beside the two files.
-  if (segments.length === 1 && ROOT_FILES.has(segments[0])) return `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.`;
-  if (RESERVED.has(segments[0]) || segments[0].startsWith('_')) return `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.`;
+  if (segments.length === 1 && ROOT_FILES.has(segments[0]))
+    return `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.`;
+  if (RESERVED.has(segments[0]) || segments[0].startsWith('_'))
+    return `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.`;
   return null;
 }
 
@@ -278,11 +303,7 @@ export const isFileAddress = (address: string): boolean => address.startsWith('/
  * file's name included.
  */
 export function normalizeFileAddress(input: string): string | null {
-  const parts = input
-    .trim()
-    .split('/')
-    .filter(Boolean)
-    .map(decodeSegment);
+  const parts = input.trim().split('/').filter(Boolean).map(decodeSegment);
   const address = `/${parts.join('/')}`;
   return isFileAddress(address) ? address : null;
 }
@@ -309,7 +330,9 @@ export function fileAddressProblem(address: string): string | null {
     SVELTEKIT_REQUEST.test(address) ||
     (segments.length === 1 && (RESERVED.has(first) || RESERVED_ROOT_FILES.has(first)));
   if (own) return `The address "${address}" is kept for the website’s own files. Choose another.`;
-  return new TextEncoder().encode(routeUrl(address)).length > FILE_ADDRESS_BYTES ? 'An old address is too long. Choose a shorter one.' : null;
+  return new TextEncoder().encode(routeUrl(address)).length > FILE_ADDRESS_BYTES
+    ? 'An old address is too long. Choose a shorter one.'
+    : null;
 }
 
 /**
@@ -345,7 +368,12 @@ export function routeDir(route: string): string {
  * in use, kept within the 60-character segment limit. `base` is the address before any suffix and `reserved` the
  * reserved address it avoided. The Pages panel previews new addresses with it, so the preview is what the page gets.
  */
-export function suggestRoute(title: string, taken: (route: string) => boolean, fallback = 'page', folder = '/'): { route: string; base: string; reserved?: string } {
+export function suggestRoute(
+  title: string,
+  taken: (route: string) => boolean,
+  fallback = 'page',
+  folder = '/'
+): { route: string; base: string; reserved?: string } {
   let slug = addressSlug(title) || fallback;
   const first = `${folder}${slug}/`;
   // Only a top-level name can be kept for the website's own files; a device's name can't be a folder at any depth.

@@ -32,7 +32,10 @@ try {
 
   step('a Contact page with a component that fails while the site is built');
   await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
-  await apply([{ type: 'component.createCode', name: 'Opening hours', description: 'Shows when the studio is open.', source: BROKEN }], 'Create the component');
+  await apply(
+    [{ type: 'component.createCode', name: 'Opening hours', description: 'Shows when the studio is open.', source: BROKEN }],
+    'Create the component'
+  );
   const state = (await snapshot()).state;
   const definitionId = Object.entries(state.components).find(([, c]) => c.name === 'Opening hours')?.[0];
   assert.ok(definitionId, 'the component exists');
@@ -60,14 +63,21 @@ try {
   assert.ok(shown.includes(CAUSE), `the dialog shows the underlying error, not only "Prerendering failed": ${shown}`);
   assert.match(shown, /\/contact\//, 'the dialog names the page the build was working on');
   assert.match(shown, /“Opening hours” component/, 'the dialog names the component that failed, as the author knows it');
-  assert.ok(!/handleHttpError|prerender_http_error/.test(shown), 'the framework\'s pointer to its own configuration and its error code are left to the details');
+  assert.ok(
+    !/handleHttpError|prerender_http_error/.test(shown),
+    "the framework's pointer to its own configuration and its error code are left to the details"
+  );
   assert.equal(shown.split('\n').filter(Boolean).length, 4, `the dialog gives the failure, cause, location and next step: ${shown}`);
   assert.match(shown, /Check the page or component named above in the editor, then export again\./, 'the dialog gives a next step');
   assert.ok(!shown.includes(WORK) && !shown.includes(homedir()), 'the dialog shows no absolute path from this machine');
 
   step('the technical details can be read and copied');
   const details = dialog.getByTestId('export-build-details');
-  assert.equal(await details.evaluate((el) => !!el.closest('[role="alert"]')), false, 'the details sit outside the alert, so opening or copying them does not make it announce itself again');
+  assert.equal(
+    await details.evaluate((el) => !!el.closest('[role="alert"]')),
+    false,
+    'the details sit outside the alert, so opening or copying them does not make it announce itself again'
+  );
   const text = details.getByTestId('export-build-details-text');
   assert.equal(await text.isVisible(), false, 'the details start closed');
   await details.getByRole('button', { name: 'Technical details' }).click();
@@ -91,7 +101,10 @@ try {
   step('fixing the component and exporting again succeeds');
   await apply([{ type: 'component.updateSource', definitionId, source: FIXED }], 'Fix the component');
   await website.click();
-  await dialog.getByRole('status').filter({ hasText: /^Exported \d+ pages/ }).waitFor({ timeout: 300000 });
+  await dialog
+    .getByRole('status')
+    .filter({ hasText: /^Exported \d+ pages/ })
+    .waitFor({ timeout: 300000 });
   assert.equal(await dialog.getByRole('alert').count(), 0, 'the earlier failure is gone from the dialog');
   const [folder] = readdirSync(exportsDir);
   assert.ok(folder, 'the retry wrote the website');

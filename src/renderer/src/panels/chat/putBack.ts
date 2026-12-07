@@ -30,7 +30,12 @@ export const ATTACHING_COPY = 'The copied component is still being attached. Try
  * says what comes back). `asEdit` puts it back as an edit whatever it was sent as: a question whose answer said the
  * request needs Developer mode is asked again as an edit once it is on (#2049). True once it is back.
  */
-export async function putBackRequest(conversationId: string, request: Pick<ChatMessage, 'text' | 'context'> | undefined, confirmBody: string, asEdit = false): Promise<boolean> {
+export async function putBackRequest(
+  conversationId: string,
+  request: Pick<ChatMessage, 'text' | 'context'> | undefined,
+  confirmBody: string,
+  asEdit = false
+): Promise<boolean> {
   if (attachingCopy) return (toast(ATTACHING_COPY, 'info'), false);
   const conv = getState().conversation;
   if (!conv || conv.id !== conversationId) return false;
@@ -44,23 +49,39 @@ export async function putBackRequest(conversationId: string, request: Pick<ChatM
   const typed = draftFor(getState().chatDrafts, conv.id).trim();
   const original = request?.text;
   // The request's images come back with it, whether or not they are still in Assets: a missing one is shown so.
-  const originalImages = Array.isArray(request?.context?.assetIds) ? request.context.assetIds.filter((id): id is string => typeof id === 'string') : [];
+  const originalImages = Array.isArray(request?.context?.assetIds)
+    ? request.context.assetIds.filter((id): id is string => typeof id === 'string')
+    : [];
   const attached = imagesFor(getState().chatImages, conv.id);
   // Its text files come back too, as they were when it was sent (#1925).
   const originalFiles = Array.isArray(request?.context?.textFiles) ? request.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
   const attachedFiles = textFilesFor(getState().chatTextFiles, conv.id);
   const filesKey = (list: readonly { id: string }[]) => list.map((f) => f.id).join('\n');
   // And the copied component it was sent with (#3476).
-  const originalCopy = request?.context?.copiedComponent && typeof request.context.copiedComponent.definitionId === 'string' ? request.context.copiedComponent : null;
+  const originalCopy =
+    request?.context?.copiedComponent && typeof request.context.copiedComponent.definitionId === 'string'
+      ? request.context.copiedComponent
+      : null;
   const attachedCopyNow = attachedCopyFor(getState().chatCopiedComponent, conv.id);
-  const otherImages = (attached.length > 0 && attached.join('\n') !== originalImages.join('\n')) || (attachedFiles.length > 0 && filesKey(attachedFiles) !== filesKey(originalFiles)) || (!!attachedCopyNow && attachedCopyNow.definitionId !== originalCopy?.definitionId);
+  const otherImages =
+    (attached.length > 0 && attached.join('\n') !== originalImages.join('\n')) ||
+    (attachedFiles.length > 0 && filesKey(attachedFiles) !== filesKey(originalFiles)) ||
+    (!!attachedCopyNow && attachedCopyNow.definitionId !== originalCopy?.definitionId);
   // Never discard something the user is writing without asking.
   if ((typed && typed !== original?.trim()) || otherImages) {
     const ok = await confirmDialog({
       title: 'Replace your draft?',
       body: confirmBody,
       details: [
-        { kind: 'lose', text: typed && typed !== original?.trim() ? (otherImages ? 'The message you’re writing now, and what’s attached to it, are replaced.' : 'The message you’re writing now is replaced.') : 'What’s attached to your message now is replaced.' },
+        {
+          kind: 'lose',
+          text:
+            typed && typed !== original?.trim()
+              ? otherImages
+                ? 'The message you’re writing now, and what’s attached to it, are replaced.'
+                : 'The message you’re writing now is replaced.'
+              : 'What’s attached to your message now is replaced.'
+        },
         { kind: 'final', text: 'What’s replaced can’t be brought back.' }
       ],
       confirmLabel: 'Replace draft',
@@ -87,9 +108,18 @@ export async function putBackRequest(conversationId: string, request: Pick<ChatM
     // Nor while a copied component the author attached meanwhile is still being taken (#3476).
     if (attachingCopy) return (toast(ATTACHING_COPY, 'info'), false);
     // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
-    if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles) || attachedCopyFor(getState().chatCopiedComponent, conv.id)?.definitionId !== attachedCopyNow?.definitionId)) {
+    if (
+      view?.post &&
+      (draftFor(getState().chatDrafts, conv.id).trim() !== typed ||
+        imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') ||
+        filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles) ||
+        attachedCopyFor(getState().chatCopiedComponent, conv.id)?.definitionId !== attachedCopyNow?.definitionId)
+    ) {
       const nowState = getState().snapshot?.state;
-      const openCol = nowState && Object.hasOwn(nowState.collections ?? {}, view.post.collectionId) ? nowState.collections[view.post.collectionId] : undefined;
+      const openCol =
+        nowState && Object.hasOwn(nowState.collections ?? {}, view.post.collectionId)
+          ? nowState.collections[view.post.collectionId]
+          : undefined;
       const openNoun = openCol ? entryNounLower(openCol) : inSentence(postEntryNoun(ctx?.post, nowState));
       return (toast(`The ${openNoun} is open. What you wrote meanwhile is kept, so the earlier request was not put back.`, 'info'), false);
     }
@@ -104,11 +134,25 @@ export async function putBackRequest(conversationId: string, request: Pick<ChatM
     const seoSubjectBack = view?.seo?.subject && st && seoDocument(st, view.seo.subject) ? view.seo.subject : null;
     const seoGone = !!view?.seo?.subject && !seoSubjectBack ? `The ${seoViewName(ctx?.seo)} archive` : null;
     const onePanel = compactSidePanels(window.innerWidth) && !getState().leftTab;
-    const backToSeo = view?.seo ? { ...(onePanel ? { workspace: 'seo' as const } : { leftTab: 'seo' as const }), seoSubject: seoSubjectBack, ...(previewing ? { mode: 'edit' as const } : {}) } : null;
+    const backToSeo = view?.seo
+      ? {
+          ...(onePanel ? { workspace: 'seo' as const } : { leftTab: 'seo' as const }),
+          seoSubject: seoSubjectBack,
+          ...(previewing ? { mode: 'edit' as const } : {})
+        }
+      : null;
     // Leaving a workspace whose list is hidden in such a window keeps Chat too: the sidebar stays hidden.
     const leaveWorkspace = !getState().workspace ? {} : onePanel ? { workspace: null } : { leftTab: 'pages' as const };
-    const leavePosts = backToSeo ? backToSeo : ctx?.post === undefined && covering ? { ...leaveWorkspace, ...(previewing ? { mode: 'edit' as const } : {}) } : {};
-    const layout = view?.template ? { templateMode: view.template, mode: 'edit' as const } : getState().templateMode && ctx?.post === undefined && !view?.definitionMode ? { templateMode: null } : {};
+    const leavePosts = backToSeo
+      ? backToSeo
+      : ctx?.post === undefined && covering
+        ? { ...leaveWorkspace, ...(previewing ? { mode: 'edit' as const } : {}) }
+        : {};
+    const layout = view?.template
+      ? { templateMode: view.template, mode: 'edit' as const }
+      : getState().templateMode && ctx?.post === undefined && !view?.definitionMode
+        ? { templateMode: null }
+        : {};
     // Images still being added to the draft this replaces were for that draft, not this one.
     retargetDrops(conv.id, null);
     setState({
@@ -120,13 +164,25 @@ export async function putBackRequest(conversationId: string, request: Pick<ChatM
       // The copied component it was sent with (#3476), by the ID it named then.
       chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conv.id, originalCopy),
       // Editing a component everywhere happens in Edit, never in Preview.
-      ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
+      ...(view
+        ? {
+            ...(view.pageId ? { pageId: view.pageId } : {}),
+            definitionMode: view.definitionMode,
+            ...(view.definitionMode ? { mode: 'edit' as const } : {})
+          }
+        : {}),
       selection: view?.selection ?? null,
       // With the layers it was sent about together with it (#2064).
       layerSet: view?.layerSet ?? null,
       // As far as it reached when it was sent: its element, its page, or the whole site. A question says no scope, so one
       // put back as an edit keeps to its page rather than reaching the whole site unasked.
-      chatContextEnabled: { page: true, scope: asEdit && ctx?.mode === 'ask' && ctx.scope === undefined && view?.scope === 'site' && view.pageId ? 'page' : (view?.scope ?? 'selection') },
+      chatContextEnabled: {
+        page: true,
+        scope:
+          asEdit && ctx?.mode === 'ask' && ctx.scope === undefined && view?.scope === 'site' && view.pageId
+            ? 'page'
+            : (view?.scope ?? 'selection')
+      },
       // Whole site, as it was chosen with its post, layout or component design open (#1961).
       chatTargetSite: view?.targetSite ?? null,
       // Tried again as it was sent: a question stays a question, unless it goes back as an edit.

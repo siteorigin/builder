@@ -30,7 +30,8 @@ async function filesBelow(dir: string, base = ''): Promise<string[]> {
 /** `dir` and every folder below it, each before the folders in it. */
 async function allFolders(dir: string): Promise<string[]> {
   const out = [dir];
-  for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) out.push(...(await allFolders(join(dir, e.name))));
+  for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => []))
+    if (e.isDirectory()) out.push(...(await allFolders(join(dir, e.name))));
   return out;
 }
 
@@ -145,10 +146,18 @@ export async function holdDraftAssets(dir: string, files: readonly string[]): Pr
 export async function restoreDraftAssets(dir: string, assets: Readonly<Record<string, AssetRecord>>): Promise<string[]> {
   if (await linkOnTheWay(dir, DRAFT_ASSETS_DIR)) return [];
   const held = join(dir, DRAFT_ASSETS_DIR);
-  if (!(await fs.lstat(held).then((st) => st.isDirectory(), () => false))) return [];
+  if (
+    !(await fs.lstat(held).then(
+      (st) => st.isDirectory(),
+      () => false
+    ))
+  )
+    return [];
   const library = new Set<string>();
   // A cropped or turned picture's source (#1932) is one of its record's files too.
-  for (const a of Object.values(assets)) for (const f of [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file]) if (typeof f === 'string') library.add(f.toLowerCase());
+  for (const a of Object.values(assets))
+    for (const f of [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file])
+      if (typeof f === 'string') library.add(f.toLowerCase());
   const kept: string[] = [];
   const opened = new Map<string, number>();
   try {

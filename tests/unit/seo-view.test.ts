@@ -17,7 +17,8 @@ vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => unde
 
 const { activeWorkspace, canvasCovered } = await import('../../src/renderer/src/lib/workspace');
 const { waitingPreview } = await import('../../src/renderer/src/lib/posts');
-const { keepSeoSubject, sameSubject, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoMatches } = await import('../../src/renderer/src/lib/seo-view');
+const { keepSeoSubject, sameSubject, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoMatches } =
+  await import('../../src/renderer/src/lib/seo-view');
 
 /** The editor's state as these tests read and set it. The store and actions are loaded by path, as in page-place. */
 interface EditorState {
@@ -48,7 +49,10 @@ const { getState, setState, useStore } = (await load('../../src/renderer/src/sto
 const subscribe = (listener: (s: EditorState) => void) => useStore.subscribe(listener);
 const { openSeoView, openSeoViewFrom, openSiteStyles, pageOutOfSight, selectPage } = (await load('../../src/renderer/src/lib/actions')) as {
   openSeoView: (subject?: SeoSubject | null) => boolean;
-  openSeoViewFrom: (subject: SeoSubject, place: { leave: () => void; refused: () => { name: string; focus: () => void } | null }) => boolean;
+  openSeoViewFrom: (
+    subject: SeoSubject,
+    place: { leave: () => void; refused: () => { name: string; focus: () => void } | null }
+  ) => boolean;
   openSiteStyles: () => void;
   pageOutOfSight: (s: EditorState, pageId: string) => boolean;
   selectPage: (pageId: string, target?: ElementRef | null) => void;
@@ -63,16 +67,34 @@ function site(): ProjectState {
     { type: 'collection.create', collectionId: 'posts' },
     // The older post first, so the list's newest-first order is the collection's own, not the order they were made in.
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', draft: false },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2027-03-02',
+      draft: false
+    },
     { type: 'collection.create', collectionId: 'case-studies', name: 'Case studies', route: '/work/' },
-    { type: 'entry.create', collectionId: 'case-studies', entryId: 'en_mill', title: 'The old mill', publishedAt: '2026-01-05', draft: false },
+    {
+      type: 'entry.create',
+      collectionId: 'case-studies',
+      entryId: 'en_mill',
+      title: 'The old mill',
+      publishedAt: '2026-01-05',
+      draft: false
+    },
     { type: 'collection.create', collectionId: 'events', name: 'Events', route: '/events/' }
   );
 }
 
 const page = (pageId: string): SeoSubject => ({ kind: 'page', pageId });
 const entry = (collectionId: string, entryId: string): SeoSubject => ({ kind: 'entry', collectionId, entryId });
-const archive = (collectionId: string, term?: ArchiveTerm): ArchiveViewSubject => ({ kind: 'archive', collectionId, ...(term ? { term } : {}) });
+const archive = (collectionId: string, term?: ArchiveTerm): ArchiveViewSubject => ({
+  kind: 'archive',
+  collectionId,
+  ...(term ? { term } : {})
+});
 
 describe('what the editor puts in front of its page', () => {
   const base = { workspace: null, postView: 'write', mode: 'edit', post: null } as const;
@@ -172,19 +194,50 @@ describe('the documents the SEO view lists', () => {
     ]);
     expect(posts.documents[0].subject).toEqual(archive('posts'));
     expect(posts.documents[1].subject).toEqual(entry('posts', 'en_spring'));
-    expect(groups.find((g) => g.id === 'collection-case-studies')!.documents.map((d) => d.address)).toEqual(['/work/', '/work/the-old-mill/']);
+    expect(groups.find((g) => g.id === 'collection-case-studies')!.documents.map((d) => d.address)).toEqual([
+      '/work/',
+      '/work/the-old-mill/'
+    ]);
     // An editorial order chosen for the collection is the list's order.
     const reordered = run(site(), { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_winter', 'en_spring'] });
-    expect(seoDocuments(reordered).find((g) => g.id === 'collection-posts')!.documents.map((d) => d.title)).toEqual(['Posts', 'Winter hours', 'Spring open studio']);
+    expect(
+      seoDocuments(reordered)
+        .find((g) => g.id === 'collection-posts')!
+        .documents.map((d) => d.title)
+    ).toEqual(['Posts', 'Winter hours', 'Spring open studio']);
   });
 
   it('lists every index and category or tag archive the website publishes, once each, and nothing it leaves out (#1802)', () => {
     const s = run(
       site(),
-      { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' } } }, tags: { label: 'Tags', terms: { news: { label: 'Newsy' } } } } } as EditOperation,
-      { type: 'entry.create', collectionId: 'journal', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, terms: { categories: ['news'], tags: ['news'] } } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        route: '/journal/',
+        taxonomies: {
+          categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' } } },
+          tags: { label: 'Tags', terms: { news: { label: 'Newsy' } } }
+        }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'journal',
+        entryId: 'en_kiln',
+        title: 'New kiln',
+        publishedAt: '2026-04-01',
+        draft: false,
+        terms: { categories: ['news'], tags: ['news'] }
+      } as EditOperation,
       // A draft in a category gives it no archive: the website leaves the draft out.
-      { type: 'entry.create', collectionId: 'journal', entryId: 'en_glaze', title: 'Glaze night', publishedAt: '2026-03-10', terms: { categories: ['craft'] } } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'journal',
+        entryId: 'en_glaze',
+        title: 'Glaze night',
+        publishedAt: '2026-03-10',
+        terms: { categories: ['craft'] }
+      } as EditOperation
     );
     const journal = seoDocuments(s).find((g) => g.id === 'collection-journal')!;
     expect(journal.documents.map((d) => [d.key, d.title, d.address])).toEqual([
@@ -195,11 +248,21 @@ describe('the documents the SEO view lists', () => {
       ['entry:journal:en_kiln', 'New kiln', '/journal/new-kiln/'],
       ['entry:journal:en_glaze', 'Glaze night', '/journal/glaze-night/']
     ]);
-    expect(journal.documents.filter((d) => d.subject.kind === 'archive').every((d) => !d.draft && !d.home && d.archive?.page === 1)).toBe(true);
+    expect(journal.documents.filter((d) => d.subject.kind === 'archive').every((d) => !d.draft && !d.home && d.archive?.page === 1)).toBe(
+      true
+    );
     // Each is chosen again by what it is, and let go once the website no longer publishes it.
     const news = archive('journal', { taxonomy: 'categories', id: 'news' });
-    expect(seoDocument(s, news)).toMatchObject({ key: 'archive:journal:categories:news', address: '/journal/category/news/', title: 'News' });
-    expect(seoDocument(s, archive('journal', { taxonomy: 'tags', id: 'news' }))).toMatchObject({ key: 'archive:journal:tags:news', address: '/journal/tag/news/', title: 'Newsy' });
+    expect(seoDocument(s, news)).toMatchObject({
+      key: 'archive:journal:categories:news',
+      address: '/journal/category/news/',
+      title: 'News'
+    });
+    expect(seoDocument(s, archive('journal', { taxonomy: 'tags', id: 'news' }))).toMatchObject({
+      key: 'archive:journal:tags:news',
+      address: '/journal/tag/news/',
+      title: 'Newsy'
+    });
     expect(sameSubject(news, archive('journal', { taxonomy: 'tags', id: 'news' }))).toBe(false);
     expect(seoDocument(s, archive('journal', { taxonomy: 'categories', id: 'craft' }))).toBeUndefined();
     expect(keepSeoSubject(s, news)).toEqual({});
@@ -210,15 +273,33 @@ describe('the documents the SEO view lists', () => {
     const moved = run(s, { type: 'collection.update', collectionId: 'journal', route: '/notes/' });
     expect(seoDocument(moved, archive('journal'))).toMatchObject({ key: 'archive:journal', address: '/notes/' });
     const off = run(s, { type: 'collection.update', collectionId: 'journal', pages: { detail: true, archive: false } });
-    expect(seoDocuments(off).find((g) => g.id === 'collection-journal')!.documents.every((d) => d.subject.kind === 'entry')).toBe(true);
+    expect(
+      seoDocuments(off)
+        .find((g) => g.id === 'collection-journal')!
+        .documents.every((d) => d.subject.kind === 'entry')
+    ).toBe(true);
     expect(keepSeoSubject(off, archive('journal'))).toEqual({ seoSubject: null });
   });
 
   it('lists a category’s archive whose index a page holds the address of, and archives beside a damaged page', () => {
     const made = run(
       site(),
-      { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } } } as EditOperation,
-      { type: 'entry.create', collectionId: 'journal', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, terms: { categories: ['news'] } } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        route: '/journal/',
+        taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'journal',
+        entryId: 'en_kiln',
+        title: 'New kiln',
+        publishedAt: '2026-04-01',
+        draft: false,
+        terms: { categories: ['news'] }
+      } as EditOperation,
       { type: 'page.create', pageId: 'pg_journal', title: 'Journal page', route: '/journal-page/' },
       { type: 'page.create', pageId: 'pg_draft', title: 'Draft', route: '/draft/' },
       { type: 'page.update', pageId: 'pg_draft', draft: true }
@@ -226,7 +307,10 @@ describe('the documents the SEO view lists', () => {
     // Addresses the editor refuses, as a project made before archives or edited by hand may hold them.
     const s = structuredClone(made);
     s.pages.pg_journal.route = '/journal/';
-    const keys = (st: ProjectState) => seoDocuments(st).find((g) => g.id === 'collection-journal')!.documents.map((d) => d.key);
+    const keys = (st: ProjectState) =>
+      seoDocuments(st)
+        .find((g) => g.id === 'collection-journal')!
+        .documents.map((d) => d.key);
     // The page holds /journal/, so the website has no index there, yet the category's archive is still published.
     expect(keys(s)).toEqual(['archive:journal:categories:news', 'entry:journal:en_kiln']);
     expect(seoDocument(s, archive('journal'))).toBeUndefined();
@@ -242,7 +326,11 @@ describe('the documents the SEO view lists', () => {
   });
 
   it('keeps a collection called “pages” apart from the site’s pages', () => {
-    const s = run(site(), { type: 'collection.create', collectionId: 'pages', name: 'Journal', route: '/journal/' }, { type: 'entry.create', collectionId: 'pages', entryId: 'en_note', title: 'A note', publishedAt: '2026-05-01' });
+    const s = run(
+      site(),
+      { type: 'collection.create', collectionId: 'pages', name: 'Journal', route: '/journal/' },
+      { type: 'entry.create', collectionId: 'pages', entryId: 'en_note', title: 'A note', publishedAt: '2026-05-01' }
+    );
     const ids = seoDocuments(s).map((g) => g.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(seoDocuments(s).find((g) => g.label === 'Journal')?.id).toBe('collection-pages');
@@ -251,7 +339,14 @@ describe('the documents the SEO view lists', () => {
   it('leaves out a collection whose entries have no pages, and lets a chosen entry go once its pages are turned off', () => {
     const s = run(
       site(),
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: false, archive: false }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false }
     );
     // Nothing of a data-only entry reaches search results, so it has no address to show and is not listed.
@@ -265,7 +360,13 @@ describe('the documents the SEO view lists', () => {
   });
 
   it('tells documents with the same title apart by their key and address', () => {
-    const s = run(site(), { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring2', title: 'Spring open studio', publishedAt: '2027-03-01' });
+    const s = run(site(), {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring2',
+      title: 'Spring open studio',
+      publishedAt: '2027-03-01'
+    });
     const twins = seoDocuments(s)
       .find((g) => g.id === 'collection-posts')!
       .documents.filter((d) => d.title === 'Spring open studio');
@@ -286,7 +387,11 @@ describe('the document a subject names', () => {
     expect(seoDocument(s, page(home))?.title).toBe(s.pages[home].title);
     const about = s.site.pageOrder.find((id) => s.pages[id].title === 'About')!;
     expect(seoDocument(s, page(about))).toMatchObject({ subject: page(about), title: 'About', address: s.pages[about].route, home: false });
-    expect(seoDocument(s, entry('posts', 'en_winter'))).toMatchObject({ title: 'Winter hours', draft: true, address: '/blog/winter-hours/' });
+    expect(seoDocument(s, entry('posts', 'en_winter'))).toMatchObject({
+      title: 'Winter hours',
+      draft: true,
+      address: '/blog/winter-hours/'
+    });
     const renamed = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Winter opening hours' });
     expect(seoDocument(renamed, entry('posts', 'en_winter'))?.title).toBe('Winter opening hours');
   });
@@ -325,10 +430,27 @@ describe('the SEO view in the editor', () => {
   const s = site();
   const home = s.site.homePageId;
   const about = s.site.pageOrder.find((id) => s.pages[id].title === 'About')!;
-  const snapshot = (state: ProjectState) => ({ workspaceKey: 'w#1', revision: 1, state, history: { canUndo: false, canRedo: false } }) as unknown as ProjectSnapshot;
+  const snapshot = (state: ProjectState) =>
+    ({ workspaceKey: 'w#1', revision: 1, state, history: { canUndo: false, canRedo: false } }) as unknown as ProjectSnapshot;
   const cta = { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId: s.pages[home].rootIds.at(-1)! };
 
-  beforeEach(() => setState({ screen: 'editor', snapshot: snapshot(s), pageId: home, selection: cta, leftTab: 'pages', mode: 'edit', post: null, postView: 'write', seoSubject: null, modal: null, definitionMode: null, templateMode: null, pagePlaces: { [home]: cta } }));
+  beforeEach(() =>
+    setState({
+      screen: 'editor',
+      snapshot: snapshot(s),
+      pageId: home,
+      selection: cta,
+      leftTab: 'pages',
+      mode: 'edit',
+      post: null,
+      postView: 'write',
+      seoSubject: null,
+      modal: null,
+      definitionMode: null,
+      templateMode: null,
+      pagePlaces: { [home]: cta }
+    })
+  );
 
   it('opens from another panel on a given page or post, closing the dialog that asked', () => {
     const spring = { collectionId: 'posts', entryId: 'en_spring' };
@@ -443,12 +565,27 @@ describe('the SEO view in the editor', () => {
 
 describe('a page’s search settings in the SEO view (#702)', () => {
   it('save with the operation and history label the Inspector saves them with', async () => {
-    const { pageUpdate } = (await load('../../src/renderer/src/lib/page-settings')) as { pageUpdate: (page: { id: string; title: string }, patch: Record<string, unknown>, label?: string) => { operations: EditOperation[]; label: string } };
+    const { pageUpdate } = (await load('../../src/renderer/src/lib/page-settings')) as {
+      pageUpdate: (
+        page: { id: string; title: string },
+        patch: Record<string, unknown>,
+        label?: string
+      ) => { operations: EditOperation[]; label: string };
+    };
     const about = { id: 'pg_about', title: 'About' };
-    expect(pageUpdate(about, { seoTitle: 'About us' }, 'Change browser title')).toEqual({ operations: [{ type: 'page.update', pageId: 'pg_about', seoTitle: 'About us' }], label: 'Change browser title (About)' });
+    expect(pageUpdate(about, { seoTitle: 'About us' }, 'Change browser title')).toEqual({
+      operations: [{ type: 'page.update', pageId: 'pg_about', seoTitle: 'About us' }],
+      label: 'Change browser title (About)'
+    });
     // The visibility switches say only that the page's settings changed, as they always have.
-    expect(pageUpdate(about, { noindex: true })).toEqual({ operations: [{ type: 'page.update', pageId: 'pg_about', noindex: true }], label: 'Update page settings (About)' });
-    expect(pageUpdate(about, { structuredData: { price: '129' } }, 'Change price')).toEqual({ operations: [{ type: 'page.update', pageId: 'pg_about', structuredData: { price: '129' } }], label: 'Change price (About)' });
+    expect(pageUpdate(about, { noindex: true })).toEqual({
+      operations: [{ type: 'page.update', pageId: 'pg_about', noindex: true }],
+      label: 'Update page settings (About)'
+    });
+    expect(pageUpdate(about, { structuredData: { price: '129' } }, 'Change price')).toEqual({
+      operations: [{ type: 'page.update', pageId: 'pg_about', structuredData: { price: '129' } }],
+      label: 'Change price (About)'
+    });
   });
 });
 
@@ -456,7 +593,17 @@ describe('Site styles opened over a workspace (#1108)', () => {
   const spring = { collectionId: 'posts', entryId: 'en_spring' };
   const open = (p: Partial<EditorState>) => {
     const state = site();
-    setState({ screen: 'editor', snapshot: { state } as ProjectSnapshot, pageId: state.site.pageOrder[0], selection: null, leftTab: 'pages', mode: 'edit', post: null, postView: 'write', definitionMode: null });
+    setState({
+      screen: 'editor',
+      snapshot: { state } as ProjectSnapshot,
+      pageId: state.site.pageOrder[0],
+      selection: null,
+      leftTab: 'pages',
+      mode: 'edit',
+      post: null,
+      postView: 'write',
+      definitionMode: null
+    });
     setState(p);
   };
   const shown = () => ({ covered: canvasCovered(activeWorkspace(getState())), leftTab: getState().leftTab });
@@ -511,9 +658,17 @@ describe('Site styles opened over a workspace (#1108)', () => {
 });
 
 describe('the SEO view\u2019s search and filter (#2302)', () => {
-  const entry = { subject: { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_a' }, title: 'Café opening', address: '/blog/%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/' };
+  const entry = {
+    subject: { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_a' },
+    title: 'Café opening',
+    address: '/blog/%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/'
+  };
   const index = { subject: { kind: 'archive' as const, collectionId: 'posts' }, title: 'Posts', address: '/blog/' };
-  const term = { subject: { kind: 'archive' as const, collectionId: 'posts', term: { taxonomy: 'tags', id: 'clay' } }, title: 'Clay', address: '/blog/tag/clay/' };
+  const term = {
+    subject: { kind: 'archive' as const, collectionId: 'posts', term: { taxonomy: 'tags', id: 'clay' } },
+    title: 'Clay',
+    address: '/blog/tag/clay/'
+  };
   const page = { subject: { kind: 'page' as const, pageId: 'pg_a' }, title: 'About the café', address: '/about/' };
 
   it('matches every word in the title or address, whatever its accents or encoding', () => {

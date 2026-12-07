@@ -49,13 +49,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-prop-default',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -71,11 +76,22 @@ function project() {
   const s0 = createStarterState('blank', 'Test Studio', false);
   const home = s0.site.homePageId;
   const source = "<script>\n  let { label = 'CUSTOM_EXTENSION_V1' } = $props();\n</script>\n\n<p>{label}</p>\n";
-  const made = applyOperations(s0, [{ type: 'component.createCode', name: 'BuildStamp', source, properties: { label: { type: 'string', label: 'Label', default: 'CUSTOM_EXTENSION_V1' } } }]);
-  const placed = applyOperations(made.state, [{ type: 'node.insert', owner: { kind: 'page', id: home }, definitionId: made.results[0].definitionId as string }]);
+  const made = applyOperations(s0, [
+    {
+      type: 'component.createCode',
+      name: 'BuildStamp',
+      source,
+      properties: { label: { type: 'string', label: 'Label', default: 'CUSTOM_EXTENSION_V1' } }
+    }
+  ]);
+  const placed = applyOperations(made.state, [
+    { type: 'node.insert', owner: { kind: 'page', id: home }, definitionId: made.results[0].definitionId as string }
+  ]);
   const nodeId = placed.results[0].nodeId as string;
   const inheriting: ProjectState = placed.state;
-  const overridden: ProjectState = applyOperations(inheriting, [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId, prop: 'label', value: 'HOME_OVERRIDE_KEEP' }]).state;
+  const overridden: ProjectState = applyOperations(inheriting, [
+    { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId, prop: 'label', value: 'HOME_OVERRIDE_KEEP' }
+  ]).state;
   return { inheriting, overridden, home, nodeId };
 }
 
@@ -103,7 +119,10 @@ describe.skipIf(!browserInstalled)('a project component property’s default on 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -115,7 +134,10 @@ describe.skipIf(!browserInstalled)('a project component property’s default on 
 
   const show = async (state: ProjectState) => {
     const selection = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
-    await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel }), [state, selection] as const);
+    await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel }), [
+      state,
+      selection
+    ] as const);
     await page.getByLabel('Label', { exact: true }).waitFor();
   };
 
@@ -137,6 +159,8 @@ describe.skipIf(!browserInstalled)('a project component property’s default on 
     await page.getByRole('button', { name: 'Reset to default: Label' }).click();
     await page.waitForFunction(() => (globalThis as unknown as { sent: unknown[] }).sent.length > 0);
     const sent = await page.evaluate(() => (globalThis as unknown as { sent: Array<{ operations: unknown[] }> }).sent);
-    expect(sent.flatMap((b) => b.operations)).toEqual([{ type: 'instance.resetProp', owner: { kind: 'page', id: home }, nodeId, prop: 'label' }]);
+    expect(sent.flatMap((b) => b.operations)).toEqual([
+      { type: 'instance.resetProp', owner: { kind: 'page', id: home }, nodeId, prop: 'label' }
+    ]);
   });
 });

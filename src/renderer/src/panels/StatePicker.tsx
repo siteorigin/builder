@@ -5,7 +5,14 @@ import { setState } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { InfoTip } from '../components/ui';
 
-export const STATE_LABEL: Record<StyleState, string> = { groupHover: 'Group hover', groupFocus: 'Group focus', hover: 'Hover', selected: 'Selected', focus: 'Focus', active: 'Active' };
+export const STATE_LABEL: Record<StyleState, string> = {
+  groupHover: 'Group hover',
+  groupFocus: 'Group focus',
+  hover: 'Hover',
+  selected: 'Selected',
+  focus: 'Focus',
+  active: 'Active'
+};
 /** When a state's changes show, for the note under the picker and each option's tooltip. */
 const STATE_WHEN: Record<StyleState, string> = {
   groupHover: 'while the pointer is anywhere over its card',
@@ -35,7 +42,19 @@ const STATE_INFO =
  * take the second, so the rows never break by accident. While a state is chosen, the canvas shows the selected
  * element in it, and one line under the picker says when it applies.
  */
-export function StatePicker({ styles, state, scope = 'base', part, grouped = false }: { styles: ResponsiveStyles | undefined; state: StyleState | null; scope?: StyleScope; part?: string; grouped?: boolean }) {
+export function StatePicker({
+  styles,
+  state,
+  scope = 'base',
+  part,
+  grouped = false
+}: {
+  styles: ResponsiveStyles | undefined;
+  state: StyleState | null;
+  scope?: StyleScope;
+  part?: string;
+  grouped?: boolean;
+}) {
   const group = useRef<HTMLDivElement>(null);
   const labelId = useId();
   const noteId = useId();
@@ -82,32 +101,40 @@ export function StatePicker({ styles, state, scope = 'base', part, grouped = fal
         </span>
         <InfoTip label="State">{STATE_INFO}</InfoTip>
       </div>
-      <div ref={group} className={`style-scope-picker style-state-picker${state ? ' in-state' : ''}`} role="radiogroup" aria-labelledby={labelId} aria-describedby={state ? noteId : undefined} onKeyDown={onKeyDown}>
+      <div
+        ref={group}
+        className={`style-scope-picker style-state-picker${state ? ' in-state' : ''}`}
+        role="radiogroup"
+        aria-labelledby={labelId}
+        aria-describedby={state ? noteId : undefined}
+        onKeyDown={onKeyDown}
+      >
         {order.map((v) => {
           const name = v ? STATE_LABEL[v] : 'Default';
           const dot = v === null ? resting : marked.has(v);
           // The card's states start their own row.
-          const breakBefore = v !== null && isGroupStyleState(v) && order[order.indexOf(v) - 1] !== null && !isGroupStyleState(order[order.indexOf(v) - 1]!);
+          const breakBefore =
+            v !== null && isGroupStyleState(v) && order[order.indexOf(v) - 1] !== null && !isGroupStyleState(order[order.indexOf(v) - 1]!);
           return (
             <Fragment key={name}>
-            {breakBefore && <span className="style-state-break" aria-hidden="true" />}
-            <Tooltip state={`${v ? `Style it ${STATE_WHEN[v]}` : 'Style it at rest'}${dot ? '. Has its own changes' : ''}`}>
-              <button
-                type="button"
-                role="radio"
-                className={v && isGroupStyleState(v) ? 'style-state-group' : undefined}
-                data-state={v ?? 'default'}
-                aria-checked={state === v}
-                tabIndex={state === v ? 0 : -1}
-                onClick={() => choose(v)}
-              >
-                <span className="seg-label" data-label={name}>
-                  {name}
-                  {dot && <span className="style-scope-dot" aria-hidden="true" />}
-                </span>
-                {dot && <span className="sr-only">, has its own changes</span>}
-              </button>
-            </Tooltip>
+              {breakBefore && <span className="style-state-break" aria-hidden="true" />}
+              <Tooltip state={`${v ? `Style it ${STATE_WHEN[v]}` : 'Style it at rest'}${dot ? '. Has its own changes' : ''}`}>
+                <button
+                  type="button"
+                  role="radio"
+                  className={v && isGroupStyleState(v) ? 'style-state-group' : undefined}
+                  data-state={v ?? 'default'}
+                  aria-checked={state === v}
+                  tabIndex={state === v ? 0 : -1}
+                  onClick={() => choose(v)}
+                >
+                  <span className="seg-label" data-label={name}>
+                    {name}
+                    {dot && <span className="style-scope-dot" aria-hidden="true" />}
+                  </span>
+                  {dot && <span className="sr-only">, has its own changes</span>}
+                </button>
+              </Tooltip>
             </Fragment>
           );
         })}

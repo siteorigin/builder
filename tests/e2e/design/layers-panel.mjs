@@ -57,7 +57,11 @@ async function shot(state, check, { themes = THEMES, prepare, canvas = 300 } = {
       await pause(150);
     }
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const box = await win.locator('.side-panel').boundingBox();
     if (!box) throw new Error(`state "${state}": the sidebar is not on screen`);
@@ -71,7 +75,10 @@ async function shot(state, check, { themes = THEMES, prepare, canvas = 300 } = {
 
 // ---- Project, seeded through the edit seam ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 
@@ -98,7 +105,10 @@ const seeded = await win.evaluate(async () => {
   const stack = await one({ type: 'node.insert', parentId: grid, primitive: 'stack' }, 'Seed stack');
   await one({ type: 'node.rename', nodeId: stack, name: 'Kitchen and dining room before-and-after card' }, 'Name');
   await one({ type: 'node.insert', parentId: stack, primitive: 'image' }, 'Seed image');
-  const caption = await one({ type: 'node.insert', parentId: stack, primitive: 'paragraph', text: 'Timber cabinets, stone worktop.' }, 'Seed caption');
+  const caption = await one(
+    { type: 'node.insert', parentId: stack, primitive: 'paragraph', text: 'Timber cabinets, stone worktop.' },
+    'Seed caption'
+  );
   await one({ type: 'node.insert', parentId: stack, primitive: 'button', text: 'See the project' }, 'Seed button');
   await one({ type: 'node.setStyle', nodeId: caption, scope: 'base', property: 'hidden', value: true }, 'Hide caption').catch(() => null);
   const second = await one({ type: 'node.insert', parentId: grid, primitive: 'stack' }, 'Seed stack 2');
@@ -123,7 +133,8 @@ const seeded = await win.evaluate(async () => {
   const now = (await api.snapshot()).state.pages[home.id];
   return { home: home.id, section, wrap, row, grid, stack, caption, custom, roots: now.rootIds, wrapKids: now.nodes[wrap].children };
 });
-if (seeded.roots.length < 5 || seeded.wrapKids.length < 3) throw new Error(`seed is too small for the multi-select states: ${seeded.roots.length} sections, ${seeded.wrapKids.length} children`);
+if (seeded.roots.length < 5 || seeded.wrapKids.length < 3)
+  throw new Error(`seed is too small for the multi-select states: ${seeded.roots.length} sections, ${seeded.wrapKids.length} children`);
 console.log('seeded', JSON.stringify(seeded));
 await pause(2500);
 
@@ -136,7 +147,12 @@ const openRail = async (name) => {
 };
 const row = (text) => win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]', { hasText: text }).first();
 const nodeRow = (id) => win.locator(`[role="tree"][aria-label="Layers"] [role="treeitem"][data-node="${id}"]`);
-const toastGone = () => win.locator('.toast').first().waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
+const toastGone = () =>
+  win
+    .locator('.toast')
+    .first()
+    .waitFor({ state: 'hidden', timeout: 15000 })
+    .catch(() => {});
 const previewAt = async (size) => {
   await win.locator('.toolbar').getByRole('radio', { name: size, exact: true }).click();
   await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
@@ -161,11 +177,27 @@ const expand = async (text) => {
 };
 /** Close every open menu. A follow-on menu (Move into…) can need more than one Escape: a tooltip takes the first. */
 const closeMenus = async () => {
-  for (let i = 0; i < 4 && (await win.locator('.menu').first().isVisible().catch(() => false)); i++) {
+  for (
+    let i = 0;
+    i < 4 &&
+    (await win
+      .locator('.menu')
+      .first()
+      .isVisible()
+      .catch(() => false));
+    i++
+  ) {
     await win.keyboard.press('Escape');
     await pause(150);
   }
-  if (await win.locator('.menu').first().isVisible().catch(() => false)) throw new Error('a menu would not close');
+  if (
+    await win
+      .locator('.menu')
+      .first()
+      .isVisible()
+      .catch(() => false)
+  )
+    throw new Error('a menu would not close');
 };
 const clearSelection = async () => {
   await win.keyboard.press('Escape');
@@ -204,8 +236,14 @@ await expand('Project gallery wrapper');
 await expand('Row');
 await expand('Grid');
 await expand('Kitchen and dining');
-await row('Button').click().catch(() => {});
-await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]', { hasText: 'See the project' }).first().click().catch(() => {});
+await row('Button')
+  .click()
+  .catch(() => {});
+await win
+  .locator('[role="tree"][aria-label="Layers"] [role="treeitem"]', { hasText: 'See the project' })
+  .first()
+  .click()
+  .catch(() => {});
 await pause(600);
 await shot('layers-deep', '[role="tree"][aria-label="Layers"] [aria-selected="true"]');
 
@@ -231,9 +269,11 @@ await shot('layers-keyboard-focus', '[role="tree"][aria-label="Layers"] [role="t
 
 // 6. The shared header selected (green, shared across pages).
 await clearSelection();
-await row('Header').click().catch(async () => {
-  await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first().click();
-});
+await row('Header')
+  .click()
+  .catch(async () => {
+    await win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first().click();
+  });
 await pause(500);
 await shot('layers-shell-selected', '[role="tree"][aria-label="Layers"] [aria-selected="true"]');
 
@@ -283,12 +323,16 @@ async function dragEnd({ src, dst, dt }) {
     }
   });
   await dragEnd(d);
-  await shot('layers-drag-into', '[role="tree"][aria-label="Layers"] [role="treeitem"][data-drop="inside"], [role="tree"][aria-label="Layers"] .drop-inside, [role="tree"][aria-label="Layers"] [role="treeitem"][style*="solid"]', {
-    themes: ['light'],
-    prepare: async () => {
-      d = await dragOver('Logo strip', 'Spring 2026', 0.5);
+  await shot(
+    'layers-drag-into',
+    '[role="tree"][aria-label="Layers"] [role="treeitem"][data-drop="inside"], [role="tree"][aria-label="Layers"] .drop-inside, [role="tree"][aria-label="Layers"] [role="treeitem"][style*="solid"]',
+    {
+      themes: ['light'],
+      prepare: async () => {
+        d = await dragOver('Logo strip', 'Spring 2026', 0.5);
+      }
     }
-  });
+  );
   await dragEnd(d);
   // Into a component with two slots: the slot it goes into is named on the ring's edge, not in the row.
   await shot('layers-drag-into-slot', '[role="tree"][aria-label="Layers"] .drop-inside', {
@@ -326,7 +370,8 @@ const pickSections = async () => {
   await nodeRow(seeded.roots[2]).click();
   await nodeRow(seeded.roots[4]).click({ modifiers: ['Shift'] });
   await pause(400);
-  if ((await win.locator('[role="tree"][aria-label="Layers"] [aria-selected="true"]').count()) !== 3) throw new Error('three sections were not selected together');
+  if ((await win.locator('[role="tree"][aria-label="Layers"] [aria-selected="true"]').count()) !== 3)
+    throw new Error('three sections were not selected together');
 };
 await pickSections();
 await shot('layers-multi-sections', PICKED);
@@ -337,7 +382,14 @@ await shot('layers-multi-menu', '.menu', {
   canvas: 440,
   themes: ['light', 'dark'],
   prepare: async () => {
-    if (!(await win.locator('.menu').first().isVisible().catch(() => false))) await openGroupActions();
+    if (
+      !(await win
+        .locator('.menu')
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      await openGroupActions();
     await pause(300);
   }
 });
@@ -431,7 +483,9 @@ await nodeRow(seeded.grid).scrollIntoViewIfNeeded();
 await shot('layers-visibility-phone', `[role="tree"][aria-label="Layers"] [data-node="${seeded.grid}"].is-hidden`);
 // The same at the 200px minimum sidebar, where the size tags give up their words.
 await resizeSidebar(-60);
-await shot('layers-visibility-phone-narrow', `[role="tree"][aria-label="Layers"] [data-node="${seeded.grid}"].is-hidden`, { themes: ['light'] });
+await shot('layers-visibility-phone-narrow', `[role="tree"][aria-label="Layers"] [data-node="${seeded.grid}"].is-hidden`, {
+  themes: ['light']
+});
 await resizeSidebar(60);
 await shot('layers-visibility-menu', '.menu', {
   // Menus and the peek open beside the sidebar: a wider strip of canvas keeps them whole.
@@ -459,7 +513,10 @@ try {
   if ((await compSection.getAttribute('aria-expanded', { timeout: 8000 })) === 'false') await compSection.click();
   await win.getByRole('button', { name: /Edit everywhere/ }).click();
   await pause(300);
-  await win.getByRole('button', { name: /Make a copy and edit|Edit everywhere/ }).last().click();
+  await win
+    .getByRole('button', { name: /Make a copy and edit|Edit everywhere/ })
+    .last()
+    .click();
   await pause(1800);
   await openRail('Layers');
   {
@@ -491,12 +548,19 @@ const empty = await win.evaluate(async () => {
   const s = (await window.builder.project.snapshot()).state;
   const p = Object.values(s.pages).find((x) => x.title === 'Journal');
   if (!p) return null;
-  for (const id of [...p.rootIds]) await window.builder.project.apply({ operations: [{ type: 'node.remove', owner: { kind: 'page', id: p.id }, nodeId: id }] }, { label: 'Empty' });
+  for (const id of [...p.rootIds])
+    await window.builder.project.apply(
+      { operations: [{ type: 'node.remove', owner: { kind: 'page', id: p.id }, nodeId: id }] },
+      { label: 'Empty' }
+    );
   return p.id;
 });
 await pause(800);
 await openRail('Layers');
-if (empty) await shot('layers-empty-page', '[role="tree"][aria-label="Layers"] .faint, [role="tree"][aria-label="Layers"] .layers-empty', { themes: ['light'] });
+if (empty)
+  await shot('layers-empty-page', '[role="tree"][aria-label="Layers"] .faint, [role="tree"][aria-label="Layers"] .layers-empty', {
+    themes: ['light']
+  });
 else console.log('skipped layers-empty-page: no page was created');
 
 await app.close();

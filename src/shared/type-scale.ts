@@ -179,7 +179,9 @@ export function typeScale(id: TypeScaleId): TypeScale {
 /** A preset's metrics for each style, its sizes written as fluid clamp() lengths. */
 export function scaleMetrics(id: TypeScaleId): Record<TypeScaleRole, ScaleMetrics> {
   const roles = typeScale(id).roles;
-  return Object.fromEntries(TYPE_SCALE_ROLES.map((r) => [r, { size: fluidSize(roles[r][0], roles[r][1]), lineHeight: roles[r][2], tracking: roles[r][3] }])) as Record<TypeScaleRole, ScaleMetrics>;
+  return Object.fromEntries(
+    TYPE_SCALE_ROLES.map((r) => [r, { size: fluidSize(roles[r][0], roles[r][1]), lineHeight: roles[r][2], tracking: roles[r][3] }])
+  ) as Record<TypeScaleRole, ScaleMetrics>;
 }
 
 /**
@@ -209,7 +211,12 @@ const sameScale = (a: ScaleMetrics, b: ScaleMetrics) => SCALE_KEYS.every((k) => 
 /** Every metric equal, as the editor compares a text style with its theme value. */
 function sameText(a: TextStyleValue, b: TextStyleValue): boolean {
   const fam = (v: TextStyleValue['family']) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '').trim());
-  return fam(a.family) === fam(b.family) && SCALE_KEYS.every((k) => same(a[k], b[k])) && Number(a.weight) === Number(b.weight) && same(a.transform ?? 'none', b.transform ?? 'none');
+  return (
+    fam(a.family) === fam(b.family) &&
+    SCALE_KEYS.every((k) => same(a[k], b[k])) &&
+    Number(a.weight) === Number(b.weight) &&
+    same(a.transform ?? 'none', b.transform ?? 'none')
+  );
 }
 const asStyle = (role: string, value: unknown): TokenDef[] => [{ id: role, label: role, group: 'text', value: value as TextStyleValue }];
 
@@ -241,7 +248,7 @@ function repaired(role: string, saved: unknown, theme: TextStyleValue): { metric
   for (const k of TEXT_KEYS) {
     if (!Object.hasOwn(fields, k)) continue;
     const tried = { ...out, [k]: fields[k] };
-    if (textMetrics(asStyle(role, tried), role)) (out = tried), kept.add(k);
+    if (textMetrics(asStyle(role, tried), role)) ((out = tried), kept.add(k));
   }
   return { metrics: textMetrics(asStyle(role, out), role)!, kept };
 }
@@ -273,7 +280,12 @@ export interface TypeScaleEdits {
  *   one saved as a link that leads nowhere is sent whole, from the theme's metrics it shows.
  * `tokens` are the site's styles with its changes (effectiveTokens), `overrides` the changes themselves.
  */
-export function typeScaleOps(tokens: TokenDef[], themeTokens: TokenDef[], overrides: Record<string, unknown>, choice: TypeScaleChoice): TypeScaleEdits {
+export function typeScaleOps(
+  tokens: TokenDef[],
+  themeTokens: TokenDef[],
+  overrides: Record<string, unknown>,
+  choice: TypeScaleChoice
+): TypeScaleEdits {
   const ops: EditOperation[] = [];
   const unscalable = new Set<TypeScaleRole>();
   const want = targets(themeTokens, tokens, choice);
@@ -307,10 +319,20 @@ export function typeScaleOps(tokens: TokenDef[], themeTokens: TokenDef[], overri
     }
     // A saved link that leads nowhere (or round in a loop) shows the theme's own metrics, which another edit in the batch could change: sent whole.
     const broken = !!linkOf(value, 'text') && !textLinkLeadsToText(tokens, role);
-    const sent: Record<string, unknown> = broken ? { ...next } : fix ? Object.fromEntries(TEXT_KEYS.filter((k) => !fix.kept.has(k) || (SCALE_KEYS as readonly string[]).includes(k)).flatMap((k) => (next[k] === undefined ? [] : [[k, next[k]]]))) : { ...target };
+    const sent: Record<string, unknown> = broken
+      ? { ...next }
+      : fix
+        ? Object.fromEntries(
+            TEXT_KEYS.filter((k) => !fix.kept.has(k) || (SCALE_KEYS as readonly string[]).includes(k)).flatMap((k) =>
+              next[k] === undefined ? [] : [[k, next[k]]]
+            )
+          )
+        : { ...target };
     // A letter case saved as something other than text reads as none, but the engine refuses to keep it: none is sent in its place.
-    const saved = textStyleValue(tokens, role, declared) ?? (value && typeof value === 'object' ? (value as Record<string, unknown>) : null);
-    if (saved && saved.transform !== undefined && typeof saved.transform !== 'string' && sent.transform === undefined) sent.transform = 'none';
+    const saved =
+      textStyleValue(tokens, role, declared) ?? (value && typeof value === 'object' ? (value as Record<string, unknown>) : null);
+    if (saved && saved.transform !== undefined && typeof saved.transform !== 'string' && sent.transform === undefined)
+      sent.transform = 'none';
     ops.push({ type: 'token.set', tokenId: role, value: backToTheme ? null : sent });
   }
   return { ops, unscalable: TYPE_SCALE_ROLES.filter((r) => unscalable.has(r)) };
@@ -370,12 +392,7 @@ export interface ShippedFont {
 }
 
 /** The first family of a font stack as CSS reads it: no quotes, runs of spaces as one, any case. */
-const firstFamily = (stack: string) =>
-  (stack.split(',')[0] ?? '')
-    .replace(/['"]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+const firstFamily = (stack: string) => (stack.split(',')[0] ?? '').replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The pairings this site can use: both fonts are among those the theme ships. */
 export function availablePairings(fonts: ShippedFont[]): AvailablePairing[] {
@@ -392,7 +409,11 @@ export function availablePairings(fonts: ShippedFont[]): AvailablePairing[] {
  * stack starts with: the shipped font itself, not a project font of the same name. Null for fonts of their own.
  */
 export function activePairing(pairings: AvailablePairing[], displayStack: string, bodyStack: string): AvailablePairing | null {
-  return pairings.find((p) => firstFamily(p.displayStack) === firstFamily(displayStack) && firstFamily(p.bodyStack) === firstFamily(bodyStack)) ?? null;
+  return (
+    pairings.find(
+      (p) => firstFamily(p.displayStack) === firstFamily(displayStack) && firstFamily(p.bodyStack) === firstFamily(bodyStack)
+    ) ?? null
+  );
 }
 
 /**
@@ -401,15 +422,26 @@ export function activePairing(pairings: AvailablePairing[], displayStack: string
  */
 export function pairingOps(p: AvailablePairing, tokens: TokenDef[]): EditOperation[] {
   return (
-    [
-      ['font.display', p.displayStack],
-      ['font.body', p.bodyStack]
-    ] as const
-  )
-    .filter(([id, stack]) => {
-      const v = tokens.find((t) => t.id === id)?.value;
-      return typeof v !== 'string' || firstFamily(v) !== firstFamily(stack);
-    })
-    // A stack the engine would not take as written (too long, or with other characters) goes by the font's name, which it expands to the same stack.
-    .map(([tokenId, stack]) => ({ type: 'token.set' as const, tokenId, value: stack.length <= 200 && FONT_VALUE_RE.test(stack) && isSafeCssValue(stack) ? stack : tokenId === 'font.display' ? p.display : p.body }));
+    (
+      [
+        ['font.display', p.displayStack],
+        ['font.body', p.bodyStack]
+      ] as const
+    )
+      .filter(([id, stack]) => {
+        const v = tokens.find((t) => t.id === id)?.value;
+        return typeof v !== 'string' || firstFamily(v) !== firstFamily(stack);
+      })
+      // A stack the engine would not take as written (too long, or with other characters) goes by the font's name, which it expands to the same stack.
+      .map(([tokenId, stack]) => ({
+        type: 'token.set' as const,
+        tokenId,
+        value:
+          stack.length <= 200 && FONT_VALUE_RE.test(stack) && isSafeCssValue(stack)
+            ? stack
+            : tokenId === 'font.display'
+              ? p.display
+              : p.body
+      }))
+  );
 }

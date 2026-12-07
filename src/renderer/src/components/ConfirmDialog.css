@@ -3,50 +3,243 @@
      safe, and whether it can be taken back. The badge's hue carries the stakes (red when work is lost or at risk, amber
      for a warning, neutral ink otherwise: the accent is the dialog's one primary button, tokens.css) and its glyph names
      the action; every detail line has its own icon shape and its own words, so nothing rests on colour alone. */
-  .confirm-icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--panel-2); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .confirm-icon[data-tone='neutral'][data-icon='warning'] { background: var(--amber-soft); color: var(--amber); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); }
-  .confirm-icon[data-tone='danger'] { background: var(--red-soft); color: var(--red); }
+  .confirm-icon {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--panel-2);
+    color: var(--text-2);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .confirm-icon[data-tone='neutral'][data-icon='warning'] {
+    background: var(--amber-soft);
+    color: var(--amber);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent);
+  }
+  .confirm-icon[data-tone='danger'] {
+    background: var(--red-soft);
+    color: var(--red);
+  }
   /* Unsaved or recoverable loss: the red glyph without the tinted disc, a step down from danger. */
-  .confirm-icon[data-tone='caution'] { background: var(--panel-2); color: var(--red); box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .confirm-icon svg { width: 15px; height: 15px; }
-  .confirm { display: flex; flex-direction: column; gap: 12px; }
-  .confirm-lead { margin: 0; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
-  .confirm-subject { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--border-strong); }
-  .confirm-subject > svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--text-2); }
-  .confirm-subject-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .confirm-subject-name { font-weight: 600; overflow-wrap: anywhere; }
-  .confirm-subject-address { font-family: var(--mono); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; user-select: text; }
-  .confirm-subject-address strong { font-weight: 600; color: var(--text); }
-  .confirm-subject-quiet { color: var(--text-2); }
-  .confirm-subject-note { font-size: 12px; color: var(--text-2); }
-  .confirm-details { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
-  .confirm-details li { display: flex; align-items: flex-start; gap: 9px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .confirm-details svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
-  .confirm-details li:is([data-kind='lose'], [data-kind='risk'], [data-kind='final']) { color: var(--text); }
-  .confirm-details li:is([data-kind='lose'], [data-kind='risk'], [data-kind='final']) svg { color: var(--red); }
+  .confirm-icon[data-tone='caution'] {
+    background: var(--panel-2);
+    color: var(--red);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .confirm-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+  .confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .confirm-lead {
+    margin: 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .confirm-subject {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+  }
+  .confirm-subject > svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .confirm-subject-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .confirm-subject-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .confirm-subject-address {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .confirm-subject-address strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .confirm-subject-quiet {
+    color: var(--text-2);
+  }
+  .confirm-subject-note {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .confirm-details {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .confirm-details li {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .confirm-details svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    margin-top: 2px;
+  }
+  .confirm-details li:is([data-kind='lose'], [data-kind='risk'], [data-kind='final']) {
+    color: var(--text);
+  }
+  .confirm-details li:is([data-kind='lose'], [data-kind='risk'], [data-kind='final']) svg {
+    color: var(--red);
+  }
   /* A risk in a question that loses nothing (publish anyway) is a warning: amber, as its badge is. */
-  .confirm[data-tone='neutral'] .confirm-details li[data-kind='risk'] svg { color: var(--amber); }
-  .confirm-details li[data-kind='final'] { font-weight: 600; }
+  .confirm[data-tone='neutral'] .confirm-details li[data-kind='risk'] svg {
+    color: var(--amber);
+  }
+  .confirm-details li[data-kind='final'] {
+    font-weight: 600;
+  }
   /* Suggestions after risks are set apart from them, so an optional line never reads as one more thing to fix. */
-  .confirm-details li[data-kind='risk'] + li[data-kind='note'] { margin-top: 3px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .confirm-details li[data-kind='risk'] + li[data-kind='note'] {
+    margin-top: 3px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
   /* An AI change to where forms send (#1130): each form, then each setting that decides it, before over after, every
      value whole and selectable, so the address allowed is the address read. */
-  .confirm-routing { display: flex; flex-direction: column; gap: 10px; max-height: min(52vh, 460px); overflow-y: auto; }
-  .confirm-routing-form { padding: 10px 12px; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--border-strong); }
-  .confirm-routing-title { margin: 0 0 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-  .confirm-routing-rows { margin: 0; display: flex; flex-direction: column; gap: 8px; }
-  .confirm-routing-row dt { font-size: 12px; color: var(--text-2); margin-bottom: 2px; }
-  .confirm-routing-row dd { margin: 0; display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: baseline; }
-  .confirm-routing-side { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); }
-  .confirm-routing-value { font-family: var(--mono); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; user-select: text; }
-  .confirm-routing-row dd[data-side='before'] .confirm-routing-value { color: var(--text-2); }
-  .confirm-routing-row dd[data-side='after'] .confirm-routing-value { color: var(--text); font-weight: 600; }
-  .confirm-routing-note { margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .confirm-head-side { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
-  .confirm-head-markup { margin: 0; padding: 8px 10px; max-height: 220px; overflow: auto; border-radius: var(--r-sm); background: var(--panel); border: 1px solid var(--border); font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-  .confirm-head-side[data-side='before'] .confirm-head-markup { color: var(--text-2); }
-  .confirm-head-side[data-side='after'] .confirm-head-markup { color: var(--text); }
-  .confirm-head-empty { margin: 0; font-size: 12px; color: var(--text-2); }
-  .confirm-consent-loads { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.45; color: var(--text); }
-  @media (forced-colors: active) { .confirm-icon { box-shadow: none; border: 1px solid CanvasText; } }
+  .confirm-routing {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: min(52vh, 460px);
+    overflow-y: auto;
+  }
+  .confirm-routing-form {
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+  }
+  .confirm-routing-title {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .confirm-routing-rows {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .confirm-routing-row dt {
+    font-size: 12px;
+    color: var(--text-2);
+    margin-bottom: 2px;
+  }
+  .confirm-routing-row dd {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 52px 1fr;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .confirm-routing-side {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-2);
+  }
+  .confirm-routing-value {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .confirm-routing-row dd[data-side='before'] .confirm-routing-value {
+    color: var(--text-2);
+  }
+  .confirm-routing-row dd[data-side='after'] .confirm-routing-value {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .confirm-routing-note {
+    margin: 4px 0 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .confirm-head-side {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .confirm-head-markup {
+    margin: 0;
+    padding: 8px 10px;
+    max-height: 220px;
+    overflow: auto;
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .confirm-head-side[data-side='before'] .confirm-head-markup {
+    color: var(--text-2);
+  }
+  .confirm-head-side[data-side='after'] .confirm-head-markup {
+    color: var(--text);
+  }
+  .confirm-head-empty {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .confirm-consent-loads {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  @media (forced-colors: active) {
+    .confirm-icon {
+      box-shadow: none;
+      border: 1px solid CanvasText;
+    }
+  }
 }

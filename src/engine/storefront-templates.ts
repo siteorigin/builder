@@ -33,10 +33,12 @@ export function customTemplate(state: Pick<ProjectState, 'site' | 'components'>,
 }
 
 /** The design a kind's pages show: the project's, else the default. */
-export const storefrontTemplate = (state: Pick<ProjectState, 'site' | 'components'>, kind: CatalogueKind): ComponentDefinition => customTemplate(state, kind) ?? shownDefault(kind, buyControls(state, kind)?.def);
+export const storefrontTemplate = (state: Pick<ProjectState, 'site' | 'components'>, kind: CatalogueKind): ComponentDefinition =>
+  customTemplate(state, kind) ?? shownDefault(kind, buyControls(state, kind)?.def);
 
 /** The template a component is, or null when the site uses it as none. */
-export const templateKindOf = (state: Pick<ProjectState, 'site' | 'components'>, definitionId: string): CatalogueKind | null => TEMPLATE_KINDS.find((k) => customTemplate(state, k)?.id === definitionId) ?? null;
+export const templateKindOf = (state: Pick<ProjectState, 'site' | 'components'>, definitionId: string): CatalogueKind | null =>
+  TEMPLATE_KINDS.find((k) => customTemplate(state, k)?.id === definitionId) ?? null;
 
 /** Points a kind's pages at a component of the project, or back at the default design. */
 export function setTemplate(site: SiteDoc, kind: CatalogueKind, definitionId: string | null): void {
@@ -48,10 +50,17 @@ export function setTemplate(site: SiteDoc, kind: CatalogueKind, definitionId: st
 }
 
 const trail = (sample: string[]): PropSchema =>
-  P.list('Breadcrumb', 'Step', { label: P.str('Label', ''), link: P.link('Link') }, sample.map((label, i) => ({ id: `step-${i}`, label, link: { type: 'none', target: '' } })));
+  P.list(
+    'Breadcrumb',
+    'Step',
+    { label: P.str('Label', ''), link: P.link('Link') },
+    sample.map((label, i) => ({ id: `step-${i}`, label, link: { type: 'none', target: '' } }))
+  );
 
 const crumb = (b: TreeBuilder) =>
-  b.el('trail', 'nav', { name: 'Breadcrumb', ariaLabel: 'Breadcrumb', styles: { layout: 'row', wrap: true, gap: tok('space.xs') } }, [b.repeat('trail-steps', 'trail', [b.link('trail-link', item('link'), item('label'), 'link')])]);
+  b.el('trail', 'nav', { name: 'Breadcrumb', ariaLabel: 'Breadcrumb', styles: { layout: 'row', wrap: true, gap: tok('space.xs') } }, [
+    b.repeat('trail-steps', 'trail', [b.link('trail-link', item('link'), item('label'), 'link')])
+  ]);
 
 const productProperties: Record<string, PropSchema> = {
   trail: trail(['Home', 'Shop']),
@@ -73,8 +82,23 @@ const collectionProperties: Record<string, PropSchema> = {
   products: P.list(
     'Products',
     'Product',
-    { title: P.str('Title', ''), image: P.image('Picture'), price: P.str('Price', ''), availability: P.str('Availability', ''), soldOut: P.bool('Sold out', false), link: P.link('Link') },
-    ['First product', 'Second product', 'Third product'].map((title, i) => ({ id: `sample-${i}`, title, image: { assetId: null, alt: '' }, price: '$25.00', availability: 'In stock', soldOut: false, link: { type: 'none', target: '' } }))
+    {
+      title: P.str('Title', ''),
+      image: P.image('Picture'),
+      price: P.str('Price', ''),
+      availability: P.str('Availability', ''),
+      soldOut: P.bool('Sold out', false),
+      link: P.link('Link')
+    },
+    ['First product', 'Second product', 'Third product'].map((title, i) => ({
+      id: `sample-${i}`,
+      title,
+      image: { assetId: null, alt: '' },
+      price: '$25.00',
+      availability: 'In stock',
+      soldOut: false,
+      link: { type: 'none', target: '' }
+    }))
   ),
   emptyText: P.str('Text without products', ''),
   moreLabel: P.str('Next products label', 'Show more products'),
@@ -86,8 +110,26 @@ const collectionProperties: Record<string, PropSchema> = {
  * leaves its product unchosen so it shows the one the page's address names.
  */
 function productPage(b: TreeBuilder, details: ComponentDefinition): string {
-  const trailRow = b.el('trail-row', 'div', { styles: { paddingInline: tok('container.gutter'), paddingBlockStart: tok('space.lg'), maxWidth: tok('container.content'), marginInline: 'auto', width: '100%' } }, [crumb(b)]);
-  const node: InstanceNode = { id: 'product-details', kind: 'instance', definitionId: details.id, props: { product: null, ...(details.properties.showVendor?.type === 'boolean' ? { showVendor: true } : {}) } };
+  const trailRow = b.el(
+    'trail-row',
+    'div',
+    {
+      styles: {
+        paddingInline: tok('container.gutter'),
+        paddingBlockStart: tok('space.lg'),
+        maxWidth: tok('container.content'),
+        marginInline: 'auto',
+        width: '100%'
+      }
+    },
+    [crumb(b)]
+  );
+  const node: InstanceNode = {
+    id: 'product-details',
+    kind: 'instance',
+    definitionId: details.id,
+    props: { product: null, ...(details.properties.showVendor?.type === 'boolean' ? { showVendor: true } : {}) }
+  };
   b.nodes[node.id] = node;
   return b.el('root', 'div', { styles: { layout: 'stack' } }, [trailRow, node.id]);
 }
@@ -154,7 +196,11 @@ export function withStorefrontTemplates(state: ProjectState): ProjectState {
   if (!hasStorefront(state.site)) return state;
   const kinds = TEMPLATE_KINDS.filter((kind) => !customTemplate(state, kind));
   if (!kinds.length) return state;
-  const site: ProjectState = { ...state, components: { ...state.components }, themeLock: { ...state.themeLock, components: { ...state.themeLock.components } } };
+  const site: ProjectState = {
+    ...state,
+    components: { ...state.components },
+    themeLock: { ...state.themeLock, components: { ...state.themeLock.components } }
+  };
   for (const kind of kinds) {
     const def = shownDefault(kind, installBuyControls(site, kind));
     site.components[def.id] = def;
@@ -177,44 +223,55 @@ export function customizedDefault(state: ProjectState, kind: CatalogueKind): Com
  */
 export function defaultTemplate(kind: CatalogueKind, details?: ComponentDefinition): ComponentDefinition {
   const b = new TreeBuilder();
-  const container = { paddingInline: tok('container.gutter'), paddingBlock: tok('space.section'), maxWidth: tok('container.content'), marginInline: 'auto', width: '100%', layout: 'stack', gap: tok('space.lg') };
+  const container = {
+    paddingInline: tok('container.gutter'),
+    paddingBlock: tok('space.section'),
+    maxWidth: tok('container.content'),
+    marginInline: 'auto',
+    width: '100%',
+    layout: 'stack',
+    gap: tok('space.lg')
+  };
   const root =
     kind === 'product' && details
       ? productPage(b, details)
       : kind === 'product'
-      ? b.el('root', 'section', { styles: container }, [
-          crumb(b),
-          b.el('layout', 'div', { styles: { base: { layout: 'grid', columns: 2, gap: tok('space.xl') }, phone: { columns: 1 } } }, [
-            b.image('picture', prop('image'), { when: prop('image'), fallbackAlt: prop('title') }),
-            b.el('details', 'div', { styles: { layout: 'stack', gap: tok('space.md') } }, [
-              b.text('vendor', 'p', prop('vendor'), { when: prop('vendor'), styles: { textStyle: tok('text.small'), color: tok('color.muted') } }),
-              b.text('title', 'h1', prop('title'), { styles: { textStyle: tok('text.h1') } }),
-              b.el('price-row', 'div', { styles: { layout: 'row', wrap: true, gap: tok('space.sm') } }, [
-                b.text('price', 'p', prop('price'), { when: prop('price'), styles: { fontWeight: '600' } }),
-                b.text('compare', 'p', prop('compareAtPrice'), { when: prop('compareAtPrice'), styles: { color: tok('color.muted') } }),
-                b.text('availability', 'p', prop('availability'))
-              ]),
-              b.rich('description', prop('description'), { when: prop('description') })
-            ])
-          ])
-        ])
-      : b.el('root', 'section', { styles: container }, [
-          crumb(b),
-          b.text('title', 'h1', prop('title'), { styles: { textStyle: tok('text.h1') } }),
-          b.rich('description', prop('description'), { when: prop('description') }),
-          b.el('products', 'ul', { styles: { base: { layout: 'grid', columns: 3, gap: tok('space.lg') }, phone: { columns: 1 } } }, [
-            b.repeat('product-rows', 'products', [
-              b.el('product', 'li', { styles: { layout: 'stack', gap: tok('space.sm') } }, [
-                b.image('product-picture', item('image'), { when: item('image') }),
-                b.link('product-link', item('link'), item('title'), 'link'),
-                b.text('product-price', 'p', item('price'), { when: item('price') }),
-                b.text('product-sold-out', 'p', item('availability'), { when: item('soldOut'), styles: { color: tok('color.muted') } })
+        ? b.el('root', 'section', { styles: container }, [
+            crumb(b),
+            b.el('layout', 'div', { styles: { base: { layout: 'grid', columns: 2, gap: tok('space.xl') }, phone: { columns: 1 } } }, [
+              b.image('picture', prop('image'), { when: prop('image'), fallbackAlt: prop('title') }),
+              b.el('details', 'div', { styles: { layout: 'stack', gap: tok('space.md') } }, [
+                b.text('vendor', 'p', prop('vendor'), {
+                  when: prop('vendor'),
+                  styles: { textStyle: tok('text.small'), color: tok('color.muted') }
+                }),
+                b.text('title', 'h1', prop('title'), { styles: { textStyle: tok('text.h1') } }),
+                b.el('price-row', 'div', { styles: { layout: 'row', wrap: true, gap: tok('space.sm') } }, [
+                  b.text('price', 'p', prop('price'), { when: prop('price'), styles: { fontWeight: '600' } }),
+                  b.text('compare', 'p', prop('compareAtPrice'), { when: prop('compareAtPrice'), styles: { color: tok('color.muted') } }),
+                  b.text('availability', 'p', prop('availability'))
+                ]),
+                b.rich('description', prop('description'), { when: prop('description') })
               ])
             ])
-          ]),
-          b.text('empty', 'p', prop('emptyText'), { when: prop('emptyText') }),
-          b.link('more', prop('moreLink'), prop('moreLabel'), 'secondary', { when: prop('moreLink') })
-        ]);
+          ])
+        : b.el('root', 'section', { styles: container }, [
+            crumb(b),
+            b.text('title', 'h1', prop('title'), { styles: { textStyle: tok('text.h1') } }),
+            b.rich('description', prop('description'), { when: prop('description') }),
+            b.el('products', 'ul', { styles: { base: { layout: 'grid', columns: 3, gap: tok('space.lg') }, phone: { columns: 1 } } }, [
+              b.repeat('product-rows', 'products', [
+                b.el('product', 'li', { styles: { layout: 'stack', gap: tok('space.sm') } }, [
+                  b.image('product-picture', item('image'), { when: item('image') }),
+                  b.link('product-link', item('link'), item('title'), 'link'),
+                  b.text('product-price', 'p', item('price'), { when: item('price') }),
+                  b.text('product-sold-out', 'p', item('availability'), { when: item('soldOut'), styles: { color: tok('color.muted') } })
+                ])
+              ])
+            ]),
+            b.text('empty', 'p', prop('emptyText'), { when: prop('emptyText') }),
+            b.link('more', prop('moreLink'), prop('moreLabel'), 'secondary', { when: prop('moreLink') })
+          ]);
   const name = TEMPLATE_NAMES[kind];
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -224,12 +281,37 @@ export function defaultTemplate(kind: CatalogueKind, details?: ComponentDefiniti
     kind: 'managed',
     owner: 'project',
     name,
-    description: kind === 'product' ? 'The page of every product of the connected Shopify store.' : 'The page of every collection of the connected Shopify store.',
+    description:
+      kind === 'product'
+        ? 'The page of every product of the connected Shopify store.'
+        : 'The page of every collection of the connected Shopify store.',
     category: 'custom',
     tags: ['custom', 'project', 'shopify'],
     icon: 'component',
     properties: kind === 'product' ? productProperties : collectionProperties,
-    parts: Object.fromEntries((kind === 'product' && details ? [['root', 'Page'], ['trail', 'Breadcrumb']] : kind === 'product' ? [['root', 'Page'], ['picture', 'Picture'], ['title', 'Title'], ['price', 'Price'], ['description', 'Description']] : [['root', 'Page'], ['title', 'Title'], ['products', 'Products'], ['product', 'Product'], ['more', 'Next products']]).map(([id, label]) => [id, { nodeId: id, label }])),
+    parts: Object.fromEntries(
+      (kind === 'product' && details
+        ? [
+            ['root', 'Page'],
+            ['trail', 'Breadcrumb']
+          ]
+        : kind === 'product'
+          ? [
+              ['root', 'Page'],
+              ['picture', 'Picture'],
+              ['title', 'Title'],
+              ['price', 'Price'],
+              ['description', 'Description']
+            ]
+          : [
+              ['root', 'Page'],
+              ['title', 'Title'],
+              ['products', 'Products'],
+              ['product', 'Product'],
+              ['more', 'Next products']
+            ]
+      ).map(([id, label]) => [id, { nodeId: id, label }])
+    ),
     tree: { rootIds: [root], nodes: b.nodes },
     provenance: { createdBy: 'user' },
     license: 'Project'

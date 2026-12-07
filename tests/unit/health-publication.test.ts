@@ -32,8 +32,23 @@ function site(): ProjectState {
     { type: 'page.create', pageId: 'pg_soon', title: 'Soon', route: '/soon/' },
     { type: 'page.update', pageId: 'pg_soon', draft: true },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter workshop', publishedAt: '2026-01-12', draft: false, body: ['Bring an apron.'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_secret', title: 'Secret plans', publishedAt: '2026-04-01', body: ['Not yet.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      title: 'Winter workshop',
+      publishedAt: '2026-01-12',
+      draft: false,
+      body: ['Bring an apron.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_secret',
+      title: 'Secret plans',
+      publishedAt: '2026-04-01',
+      body: ['Not yet.']
+    }
   );
 }
 
@@ -53,13 +68,20 @@ describe('links on the published website to drafts', () => {
     const s = banner(start, { kind: 'page', id: home }, 'n_soon', { type: 'page', target: 'pg_soon' });
     const found = of(s, 'LINK_TO_DRAFT');
     expect(found).toEqual([expect.objectContaining({ severity: 'error', owner: { kind: 'page', id: home }, nodeId: 'n_soon' })]);
-    expect(found[0].message).toBe(`${describeDraftLink(s, publicationPlan(s).draftLinks[0])}, a draft the website leaves out. The website export stops until the link is changed or the page is published.`);
+    expect(found[0].message).toBe(
+      `${describeDraftLink(s, publicationPlan(s).draftLinks[0])}, a draft the website leaves out. The website export stops until the link is changed or the page is published.`
+    );
     expect(draftLinksStop(s)).not.toBeNull();
     // A content error: a save, an edit or an import that brings one in is never refused for it, nor an undo or the AI.
     expect(found.some(blocksSaving)).toBe(false);
     expect(found.every(stopsExportOnly)).toBe(true);
     // On a page, the row leads to the field holding the link (#2150).
-    expect(destinationForDiagnostic(s, found[0])).toEqual({ kind: 'prop', owner: { kind: 'page', id: home }, nodeId: 'n_soon', prop: 'primaryLink' });
+    expect(destinationForDiagnostic(s, found[0])).toEqual({
+      kind: 'prop',
+      owner: { kind: 'page', id: home },
+      nodeId: 'n_soon',
+      prop: 'primaryLink'
+    });
     // Publishing the page clears it, as it clears the export's stop.
     const published = run(s, { type: 'page.update', pageId: 'pg_soon', draft: false });
     expect(of(published, 'LINK_TO_DRAFT')).toEqual([]);
@@ -91,7 +113,12 @@ describe('links on the published website to drafts', () => {
     expect(found).toHaveLength(1);
     // The finding says which entry's page shows it, outside what tells it apart, and its row opens that entry's page.
     expect(found[0].entryId).toBe('en_winter');
-    expect(destinationForDiagnostic(s, found[0])).toEqual({ kind: 'element', owner: { kind: 'template', id: 'posts' }, nodeId: 'n_layout', entryId: 'en_winter' });
+    expect(destinationForDiagnostic(s, found[0])).toEqual({
+      kind: 'element',
+      owner: { kind: 'template', id: 'posts' },
+      nodeId: 'n_layout',
+      entryId: 'en_winter'
+    });
     expect(destinationForDiagnostic(s, { ...found[0], entryId: 'en_other' })).toMatchObject({ entryId: 'en_other' });
     expect(diagnosticKey({ ...found[0], entryId: 'en_other' })).toBe(diagnosticKey(found[0]));
   });
@@ -119,7 +146,9 @@ describe('images the published website shows as empty placeholder boxes', () => 
     const found = of(empty, 'IMAGE_UNFILLED');
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((d) => d.severity === 'warning')).toBe(true);
-    expect(found.map((d) => d.message)).toContain(`${empty.pages[empty.site.homePageId].title}: Split hero shows an image with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.`);
+    expect(found.map((d) => d.message)).toContain(
+      `${empty.pages[empty.site.homePageId].title}: Split hero shows an image with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.`
+    );
     // Each leads to its placement on the page.
     const hero = found.find((d) => d.message.includes('Split hero'))!;
     expect(empty.pages[empty.site.homePageId].nodes[hero.nodeId!]?.kind).toBe('instance');
@@ -129,7 +158,11 @@ describe('images the published website shows as empty placeholder boxes', () => 
   it('leave out a code section whose markup shows its image only once it has one', () => {
     const s = createStarterState('blank', 'Studio', true);
     const owner: OwnerRef = { kind: 'page', id: s.site.homePageId };
-    const placed = run(s, { type: 'node.insert', newNodeId: 'n_hero', owner, parentId: null, componentId: 'hero.split' }, { type: 'node.insert', newNodeId: 'n_feature', owner, parentId: null, componentId: 'block.feature' });
+    const placed = run(
+      s,
+      { type: 'node.insert', newNodeId: 'n_hero', owner, parentId: null, componentId: 'hero.split' },
+      { type: 'node.insert', newNodeId: 'n_feature', owner, parentId: null, componentId: 'block.feature' }
+    );
     // A Split hero shows its image whatever it is; a Feature shows its image only while it has one (`{#if has(image)}`).
     expect(of(placed, 'IMAGE_UNFILLED').map((d) => d.nodeId)).toEqual(['n_hero']);
   });
@@ -148,7 +181,11 @@ describe('images the published website shows as empty placeholder boxes', () => 
     // A name that holds whether the image has a picture hides it while it has none.
     expect(withSource(`${script}{@const showPicture = !!image?.src}{#if showPicture}<SoImage {image} />{/if}`)).toEqual([]);
     // One declared again in another block to hold something else does not: the placeholder shows.
-    expect(withSource(`${script}{#if true}{@const showPicture = !!image?.src}{/if}{#if true}{@const showPicture = true}{#if showPicture}<SoImage {image} />{/if}{/if}`)).toEqual(['n_feature']);
+    expect(
+      withSource(
+        `${script}{#if true}{@const showPicture = !!image?.src}{/if}{#if true}{@const showPicture = true}{#if showPicture}<SoImage {image} />{/if}{/if}`
+      )
+    ).toEqual(['n_feature']);
     // Nor does a declaration held in a comment.
     expect(withSource(`${script}<!-- {@const shown = !!image?.src} -->{#if shown}<SoImage {image} />{/if}`)).toEqual(['n_feature']);
     // With no guard at all, the placeholder shows.
@@ -174,9 +211,26 @@ describe('images the published website shows as empty placeholder boxes', () => 
     // Publishing the draft brings its image in.
     expect(of(run(t, { type: 'page.update', pageId: 'pg_soon', draft: false }), 'IMAGE_UNFILLED')).toHaveLength(2);
     // Marked decorative (as the issue asks: the runtime still draws its box), or with a picture: no warning.
-    const asset = { id: 'img_studio', name: 'Studio', file: 'static/assets/img_studio.png', mime: 'image/png', bytes: 1000, width: 1200, height: 800, hash: 'img_studio', kind: 'image' as const, createdAt: '2026-11-24T09:00:00.000Z' };
+    const asset = {
+      id: 'img_studio',
+      name: 'Studio',
+      file: 'static/assets/img_studio.png',
+      mime: 'image/png',
+      bytes: 1000,
+      width: 1200,
+      height: 800,
+      hash: 'img_studio',
+      kind: 'image' as const,
+      createdAt: '2026-11-24T09:00:00.000Z'
+    };
     t = run(t, { type: 'asset.add', asset });
-    t = run(t, { type: 'instance.setProp', owner: home, nodeId: 'n_hero', prop: 'image', value: { assetId: null, alt: '', decorative: true } });
+    t = run(t, {
+      type: 'instance.setProp',
+      owner: home,
+      nodeId: 'n_hero',
+      prop: 'image',
+      value: { assetId: null, alt: '', decorative: true }
+    });
     expect(of(t, 'IMAGE_UNFILLED')).toEqual([]);
     t = run(t, { type: 'instance.setProp', owner: home, nodeId: 'n_hero', prop: 'image', value: { assetId: asset.id, alt: 'A studio' } });
     expect(of(t, 'IMAGE_UNFILLED')).toEqual([]);
@@ -187,7 +241,13 @@ describe('images the published website shows as empty placeholder boxes', () => 
       ...TEAM,
       componentId: 'project.team-shown',
       name: 'Team shown',
-      build: (b) => b.el('root', 'section', { name: 'Section' }, [b.text('heading', 'h2', prop('heading'), { name: 'Heading' }), b.repeat('members', 'people', [b.el('member', 'div', { name: 'Person' }, [b.image('portrait', item('portrait'), { name: 'Portrait' })])])])
+      build: (b) =>
+        b.el('root', 'section', { name: 'Section' }, [
+          b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
+          b.repeat('members', 'people', [
+            b.el('member', 'div', { name: 'Person' }, [b.image('portrait', item('portrait'), { name: 'Portrait' })])
+          ])
+        ])
     };
     const s = createStarterState('blank', 'Studio', true);
     const shown = projectDesign(s, SHOWN).id;
@@ -195,7 +255,9 @@ describe('images the published website shows as empty placeholder boxes', () => 
     const t = run(s, { type: 'node.insert', newNodeId: 'n_team', owner: home, parentId: null, definitionId: shown });
     const found = of(t, 'IMAGE_UNFILLED');
     expect(found).toHaveLength(3);
-    expect(found[0].message).toBe('Home: Team shown shows “Portrait” for “Hannah Wells” with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.');
+    expect(found[0].message).toBe(
+      'Home: Team shown shows “Portrait” for “Hannah Wells” with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.'
+    );
     expect(new Set(found.map((d) => d.site)).size).toBe(3);
     void P;
   });
@@ -203,10 +265,17 @@ describe('images the published website shows as empty placeholder boxes', () => 
 
 describe('the starter’s sample contact details in Project health', () => {
   /** A business site whose publisher, in Site settings, is still given the sample details. */
-  const withIdentity = () => run(createStarterState('business', 'Riverside Studio', true), { type: 'site.update', identity: { kind: 'Organization', email: SAMPLE_CONTACT.email, telephone: '+1 (555) 0134', address: SAMPLE_CONTACT.address } } as EditOperation);
+  const withIdentity = () =>
+    run(createStarterState('business', 'Riverside Studio', true), {
+      type: 'site.update',
+      identity: { kind: 'Organization', email: SAMPLE_CONTACT.email, telephone: '+1 (555) 0134', address: SAMPLE_CONTACT.address }
+    } as EditOperation);
 
   it('finds a sample detail in Site settings as well as on the pages', () => {
-    const blank = run(createStarterState('blank', 'Studio', true), { type: 'site.update', identity: { kind: 'Organization', email: SAMPLE_CONTACT.email } } as EditOperation);
+    const blank = run(createStarterState('blank', 'Studio', true), {
+      type: 'site.update',
+      identity: { kind: 'Organization', email: SAMPLE_CONTACT.email }
+    } as EditOperation);
     const groups = sampleContactMatches(blank);
     expect(groups).toEqual([expect.objectContaining({ kind: 'email', value: SAMPLE_CONTACT.email, matches: [], identity: 'email' })]);
     const all = sampleContactMatches(withIdentity());
@@ -216,8 +285,21 @@ describe('the starter’s sample contact details in Project health', () => {
       ['address', 'address']
     ]);
     // Another address or number in Site settings is not the sample, even with the sample inside it.
-    for (const identity of [{ email: 'hello@example.com.au' }, { email: "o'hello@example.com" }, { telephone: '+27 1 555 0134' }, { address: '12 Harbor Lane, Millbrook East' }])
-      expect(sampleContactMatches(run(createStarterState('blank', 'Studio', true), { type: 'site.update', identity: { kind: 'Organization', ...identity } } as EditOperation)), JSON.stringify(identity)).toEqual([]);
+    for (const identity of [
+      { email: 'hello@example.com.au' },
+      { email: "o'hello@example.com" },
+      { telephone: '+27 1 555 0134' },
+      { address: '12 Harbor Lane, Millbrook East' }
+    ])
+      expect(
+        sampleContactMatches(
+          run(createStarterState('blank', 'Studio', true), {
+            type: 'site.update',
+            identity: { kind: 'Organization', ...identity }
+          } as EditOperation)
+        ),
+        JSON.stringify(identity)
+      ).toEqual([]);
     // The starter's footer holds the samples on its own; with Site settings giving them too, a group has both.
     const footer = sampleContactMatches(createStarterState('business', 'Riverside Studio', true));
     expect(footer.length).toBeGreaterThan(0);
@@ -234,7 +316,9 @@ describe('the starter’s sample contact details in Project health', () => {
       ['warning', 'SAMPLE_CONTACT', 'phone'],
       ['warning', 'SAMPLE_CONTACT', 'address']
     ]);
-    expect(warned[0].message).toMatch(/^Sample email address: hello@example\.com came with the starter and is still on the website \(.+, and in Site settings, under Published by\)/);
+    expect(warned[0].message).toMatch(
+      /^Sample email address: hello@example\.com came with the starter and is still on the website \(.+, and in Site settings, under Published by\)/
+    );
     expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.email]).map(sampleKindOf)).toEqual(['phone', 'address']);
     expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address]).map(sampleKindOf)).toEqual(['email']);
   });

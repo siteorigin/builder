@@ -25,13 +25,22 @@ export interface BundledPackagesPlugin {
   apply: 'build';
   configResolved(config: { root?: string }): void;
   buildStart(): void;
-  generateBundle(options: unknown, bundle: Record<string, { type: 'chunk' | 'asset'; moduleIds?: string[]; modules?: Record<string, unknown>; originalFileNames?: string[] }>): void;
+  generateBundle(
+    options: unknown,
+    bundle: Record<
+      string,
+      { type: 'chunk' | 'asset'; moduleIds?: string[]; modules?: Record<string, unknown>; originalFileNames?: string[] }
+    >
+  ): void;
   writeBundle(): void;
 }
 export declare const LICENCE_FILE: RegExp;
 export declare const CODE_FILE: RegExp;
 export declare function findInstalled(name: string, from: string): string | null;
-export declare function virtualProvider(id: string, root: string): { dir: string; notice?: undefined } | { notice: PackageNotice; dir?: undefined } | null;
+export declare function virtualProvider(
+  id: string,
+  root: string
+): { dir: string; notice?: undefined } | { notice: PackageNotice; dir?: undefined } | null;
 export declare const NOTICES_FILE: string;
 export declare const PARTS: Record<string, string>;
 export declare function packageRootOf(id: string): string | null;
@@ -45,6 +54,10 @@ export declare function bundledPackages(manifestDir: string, targets?: string[])
 export declare function packFonts(packsDirs: string[]): FontNotice[];
 export declare function renderNotices(input: { packages: { pkg: PackageNotice; parts: string[] }[]; fonts: FontNotice[] }): string;
 export declare function libraryFonts(libraryDir?: string): FontNotice[];
-export declare function buildNotices(input: { parts: Record<string, (string | PackageNotice)[]>; packsDirs?: string[]; libraryDir?: string }): { text: string; missing: string[] };
+export declare function buildNotices(input: {
+  parts: Record<string, (string | PackageNotice)[]>;
+  packsDirs?: string[];
+  libraryDir?: string;
+}): { text: string; missing: string[] };
 export declare function productionPackages(root: string): string[];
 export declare function warnMissing(missing: string[], log?: (message: string) => void): void;

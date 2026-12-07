@@ -70,22 +70,31 @@ describe('plain text pasted as Markdown', () => {
   });
 
   it('keeps HTML as its words in every block that holds words: an item, a quote, a cell and a link', () => {
-    const html = pastedMarkdownHtml('- <b>one</b>\n- two\n\n> <i>said</i>\n\n| <u>a</u> | b |\n| - | - |\n| c | d |\n\n[<em>x</em>](https://example.com)');
+    const html = pastedMarkdownHtml(
+      '- <b>one</b>\n- two\n\n> <i>said</i>\n\n| <u>a</u> | b |\n| - | - |\n| c | d |\n\n[<em>x</em>](https://example.com)'
+    );
     expect(html).not.toMatch(/<(?:b|i|u|em)>/);
     for (const tag of ['b', 'i', 'u', 'em']) expect(html).toContain(`&lt;${tag}&gt;`);
   });
 
   it('keeps an address in angle brackets a link', () => {
-    expect(pastedMarkdownHtml('**See** <https://example.com>')).toBe('<p><strong>See</strong> <a href="https://example.com">https://example.com</a></p>');
-    expect(pastedMarkdownHtml('**Mail** <me@example.com>')).toBe('<p><strong>Mail</strong> <a href="mailto:me@example.com">me@example.com</a></p>');
+    expect(pastedMarkdownHtml('**See** <https://example.com>')).toBe(
+      '<p><strong>See</strong> <a href="https://example.com">https://example.com</a></p>'
+    );
+    expect(pastedMarkdownHtml('**Mail** <me@example.com>')).toBe(
+      '<p><strong>Mail</strong> <a href="mailto:me@example.com">me@example.com</a></p>'
+    );
   });
 
   it('reads a list of tasks as one', () => {
-    expect(pastedMarkdownHtml('- [x] Shipped\n- [ ] Publish')).toBe('<ul class="so-task-list"><li class="so-task-done">Shipped</li><li>Publish</li></ul>');
+    expect(pastedMarkdownHtml('- [x] Shipped\n- [ ] Publish')).toBe(
+      '<ul class="so-task-list"><li class="so-task-done">Shipped</li><li>Publish</li></ul>'
+    );
   });
 
   it('reads a table’s line of dashes cell by cell, as the import always has', () => {
-    for (const rule of ['| - | - |', '|:-|-:|', '- | -', ' --- ', '|---|']) expect(markdownToHtml(`a | b\n${rule}`), rule).toMatch(/^<table>/);
+    for (const rule of ['| - | - |', '|:-|-:|', '- | -', ' --- ', '|---|'])
+      expect(markdownToHtml(`a | b\n${rule}`), rule).toMatch(/^<table>/);
     for (const rule of ['| - | x |', '|  |', '| -- | - | |']) expect(markdownToHtml(`a | b\n${rule}`), rule).not.toMatch(/<table>/);
   });
 

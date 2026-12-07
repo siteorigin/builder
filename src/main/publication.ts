@@ -34,7 +34,16 @@ import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
 import { withoutCodeMarkers } from './codecheck';
-import { BUILDS_ON, GIT_LIMITS, GitError, PUBLISH_BRANCH, PUBLISH_EMAIL, type GitRepository, type Identity, type Oid } from './git/protocol';
+import {
+  BUILDS_ON,
+  GIT_LIMITS,
+  GitError,
+  PUBLISH_BRANCH,
+  PUBLISH_EMAIL,
+  type GitRepository,
+  type Identity,
+  type Oid
+} from './git/protocol';
 import { developerOnly, snapshotPlace } from './project/snapshot-inventory';
 import { CUSTOM_SOURCE_RE, isCanonicalPath, isCloudCopyDocument, MANIFEST_FILE, stateToDocs } from './project/documents';
 import { readIfExists, sha } from './project/fsutil';
@@ -73,7 +82,8 @@ import {
  * Whether a text names library asset `id` as an icon (#2112): `asset:<id>` as a whole string, in any quotes (code writes
  * it in any), its closing quote escaped too where code sits inside a document's JSON.
  */
-const namesSvgIcon = (text: string, id: string) => ['"', "'", '`'].some((q) => text.includes(`${q}${assetIconValue(id)}${q}`) || text.includes(`${q}${assetIconValue(id)}\\${q}`));
+const namesSvgIcon = (text: string, id: string) =>
+  ['"', "'", '`'].some((q) => text.includes(`${q}${assetIconValue(id)}${q}`) || text.includes(`${q}${assetIconValue(id)}\\${q}`));
 
 /** The publication's history in the versions repository: a branch of its own, never one with a saved version in it. */
 export { PUBLISH_BRANCH };
@@ -85,7 +95,12 @@ const carried = (rel: string) => snapshotPlace(rel).kind === 'tree' && !develope
  * Who commits a publication: the app, at the time it was made, in UTC, so it carries nothing of the computer. Its
  * author is the person publishing when they said who they are (#2662), at the same time, and the app otherwise.
  */
-export const publicationIdentity = (now = Date.now()): Identity => ({ name: 'SiteOrigin Builder', email: PUBLISH_EMAIL, timestamp: Math.floor(now / 1000), timezoneOffset: 0 });
+export const publicationIdentity = (now = Date.now()): Identity => ({
+  name: 'SiteOrigin Builder',
+  email: PUBLISH_EMAIL,
+  timestamp: Math.floor(now / 1000),
+  timezoneOffset: 0
+});
 
 // ---------------------------------------------------------------------------
 // Git's names, worked out without writing anything
@@ -118,7 +133,11 @@ export function treeOid(files: ReadonlyArray<{ path: string; oid: Oid; executabl
   }
   const hash = (dir: Dir): Oid => {
     // Git sorts a folder's entries by their names' bytes, each folder's as if it ended in a slash.
-    const entries = [...dir].map(([name, v]) => (v instanceof Map ? { name, mode: '40000', oid: hash(v), key: Buffer.from(`${name}/`) } : { name, mode: v.mode, oid: v.oid, key: Buffer.from(name) }));
+    const entries = [...dir].map(([name, v]) =>
+      v instanceof Map
+        ? { name, mode: '40000', oid: hash(v), key: Buffer.from(`${name}/`) }
+        : { name, mode: v.mode, oid: v.oid, key: Buffer.from(name) }
+    );
     entries.sort((a, b) => Buffer.compare(a.key, b.key));
     const body = Buffer.concat(entries.flatMap((e) => [Buffer.from(`${e.mode} ${e.name}\0`), Buffer.from(e.oid, 'hex')]));
     return createHash('sha1').update(`tree ${body.length}\0`).update(body).digest('hex');
@@ -139,7 +158,12 @@ export function generatedWithSources(projected: ProjectState, live: ProjectState
   const collections = Object.fromEntries(
     Object.entries(projected.collections ?? {}).map(([id, c]) => {
       const was = Object.hasOwn(live.collections ?? {}, id) ? live.collections[id].entries : {};
-      const entries = Object.fromEntries(Object.entries(c.entries).map(([eid, e]) => [eid, Object.hasOwn(was, eid) && was[eid].source ? { ...e, source: was[eid].source } : e]));
+      const entries = Object.fromEntries(
+        Object.entries(c.entries).map(([eid, e]) => [
+          eid,
+          Object.hasOwn(was, eid) && was[eid].source ? { ...e, source: was[eid].source } : e
+        ])
+      );
       return [id, { ...c, entries }];
     })
   );
@@ -162,7 +186,9 @@ export function publicationState(state: ProjectState): ProjectState {
   const live = publishedState(state);
   // A reference field naming an entry kept back names none: the entry is not in the publication.
   const shown = new Set(Object.values(live.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
-  const withheld = new Set(Object.values(state.collections ?? {}).flatMap((c) => Object.keys(c.entries ?? {}).filter((id) => !shown.has(id))));
+  const withheld = new Set(
+    Object.values(state.collections ?? {}).flatMap((c) => Object.keys(c.entries ?? {}).filter((id) => !shown.has(id)))
+  );
   const named = (v: unknown) => (typeof v === 'string' ? withheld.has(v) : Array.isArray(v) && v.some((x) => withheld.has(x)));
   const unnamed = <T>(v: T): T => (typeof v === 'string' ? ('' as T) : ((v as unknown[]).filter((x) => !withheld.has(x as string)) as T));
   const collections = Object.fromEntries(
@@ -171,12 +197,22 @@ export function publicationState(state: ProjectState): ProjectState {
       void _sourceId;
       const refs = Object.entries(settings.fields ?? {}).flatMap(([k, f]) => (f?.type === 'reference' ? [k] : []));
       if (refs.some((k) => named((settings.fields[k] as { default: unknown }).default)))
-        settings.fields = Object.fromEntries(Object.entries(settings.fields).map(([k, f]) => [k, refs.includes(k) && named((f as { default: unknown }).default) ? { ...f, default: unnamed((f as { default: string | string[] }).default) } : f])) as typeof settings.fields;
+        settings.fields = Object.fromEntries(
+          Object.entries(settings.fields).map(([k, f]) => [
+            k,
+            refs.includes(k) && named((f as { default: unknown }).default)
+              ? { ...f, default: unnamed((f as { default: string | string[] }).default) }
+              : f
+          ])
+        ) as typeof settings.fields;
       const entries = Object.fromEntries(
         Object.entries(c.entries).map(([eid, e]) => {
           const { source: _source, ...entry } = e;
           void _source;
-          if (refs.some((k) => named(entry.values?.[k]))) entry.values = Object.fromEntries(Object.entries(entry.values).map(([k, v]) => [k, refs.includes(k) && named(v) ? unnamed(v) : v]));
+          if (refs.some((k) => named(entry.values?.[k])))
+            entry.values = Object.fromEntries(
+              Object.entries(entry.values).map(([k, v]) => [k, refs.includes(k) && named(v) ? unnamed(v) : v])
+            );
           return [eid, entry];
         })
       );
@@ -193,7 +229,10 @@ export function publicationState(state: ProjectState): ProjectState {
   const { droppedAddresses: _dropped, password: _password, ...shownSite } = live.site;
   void _dropped;
   void _password;
-  const redirects = [...(live.site.redirects ?? []).map((r) => (kept.has(r.from) && same(kept.get(r.from)!, r) ? kept.get(r.from)! : r)), ...keptPublishedAddresses(live)];
+  const redirects = [
+    ...(live.site.redirects ?? []).map((r) => (kept.has(r.from) && same(kept.get(r.from)!, r) ? kept.get(r.from)! : r)),
+    ...keptPublishedAddresses(live)
+  ];
   const site = redirects.length ? { ...shownSite, redirects } : shownSite;
   // Nor the handover note (#2406), which is for whoever edits the project, never for visitors.
   const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, published: _published, ...rest } = live;
@@ -206,7 +245,8 @@ export function publicationState(state: ProjectState): ProjectState {
 }
 
 /** The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. */
-const namingDocsText = (state: ProjectState) => [...stateToDocs({ ...state, assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
+const namingDocsText = (state: ProjectState) =>
+  [...stateToDocs({ ...state, assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
 
 /**
  * `state`'s library as the publication has it: the records its other canonical documents name (a page's picture, an
@@ -219,7 +259,10 @@ export async function libraryAsShipped(dir: string, state: ProjectState): Promis
   const text = namingDocsText(state);
   // Only a plain file of the publication's, of a size it can hold, is read: never a path that leads elsewhere.
   const files = new Set((await stagedFiles(dir)).filter((rel) => rel.startsWith('static/') && snapshotPlace(rel).kind === 'tree'));
-  const readShipped = async (rel: unknown) => (typeof rel === 'string' && files.has(rel) && (await fs.stat(join(dir, rel))).size <= GIT_LIMITS.maxBlobBytes ? fs.readFile(join(dir, rel)) : null);
+  const readShipped = async (rel: unknown) =>
+    typeof rel === 'string' && files.has(rel) && (await fs.stat(join(dir, rel))).size <= GIT_LIMITS.maxBlobBytes
+      ? fs.readFile(join(dir, rel))
+      : null;
   const assets: ProjectState['assets']['assets'] = {};
   for (const [id, record] of Object.entries(state.assets.assets)) {
     // A cropped picture's source (#1932) is no file of the website's: the publication has the picture its uses show.
@@ -228,7 +271,8 @@ export async function libraryAsShipped(dir: string, state: ProjectState): Promis
     const shipped = await readShipped(a.file);
     // An SVG shown as an icon (#2112) is named as `asset:<id>`.
     if (!text.includes(JSON.stringify(id)) && !namesSvgIcon(text, id) && !(a.kind === 'font' && shipped)) continue;
-    assets[id] = shipped && (shipped.length !== a.bytes || sha(shipped) !== a.hash) ? { ...a, bytes: shipped.length, hash: sha(shipped) } : a;
+    assets[id] =
+      shipped && (shipped.length !== a.bytes || sha(shipped) !== a.hash) ? { ...a, bytes: shipped.length, hash: sha(shipped) } : a;
   }
   return { ...state, assets: { ...state.assets, assets } };
 }
@@ -291,7 +335,8 @@ async function withoutEditorMarkers(state: ProjectState): Promise<{ state: Proje
 export async function writePublicationDocs(dir: string, projected: ProjectState): Promise<void> {
   const docs = stateToDocs(projected);
   // A source no component names stays: it is a module of the site's (a dropped component's went with it).
-  for (const rel of await stagedFiles(dir)) if (isCanonicalPath(rel) && !docs.has(rel) && !CUSTOM_SOURCE_RE.test(rel)) await fs.rm(join(dir, rel), { force: true });
+  for (const rel of await stagedFiles(dir))
+    if (isCanonicalPath(rel) && !docs.has(rel) && !CUSTOM_SOURCE_RE.test(rel)) await fs.rm(join(dir, rel), { force: true });
   for (const [rel, text] of docs) {
     await fs.mkdir(dirname(join(dir, rel)), { recursive: true });
     await fs.writeFile(join(dir, rel), text);
@@ -333,7 +378,10 @@ async function leaveOutSyncScript(dir: string): Promise<void> {
   void _sync;
   // Written as it was: its own indentation, its line ends, and a line end after.
   const indent = text!.match(/^\{\r?\n([ \t]+)"/)?.[1] ?? '\t';
-  await fs.writeFile(path, `${JSON.stringify({ ...pkg, scripts: rest }, null, indent)}\n`.replace(/\n/g, text!.includes('\r\n') ? '\r\n' : '\n'));
+  await fs.writeFile(
+    path,
+    `${JSON.stringify({ ...pkg, scripts: rest }, null, indent)}\n`.replace(/\n/g, text!.includes('\r\n') ? '\r\n' : '\n')
+  );
 }
 
 /** The words a top-level canonical document's name is made of (siteorigin/site.json, theme-lock.json, ...). */
@@ -349,7 +397,13 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
   const parts = rel.split('/');
   if (parts[0] !== 'siteorigin' || snapshotPlace(rel).kind === 'tree') return false;
   if (parts.length > 2) return ['pages', 'components', 'collections', 'sources'].includes(parts[1].toLowerCase());
-  if (!parts[1].toLowerCase().split(/[^a-z0-9]+/).some((w) => DOCUMENT_WORDS.has(w))) return false;
+  if (
+    !parts[1]
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .some((w) => DOCUMENT_WORDS.has(w))
+  )
+    return false;
   try {
     const doc: unknown = JSON.parse((await readIfExists(join(dir, rel))) ?? '');
     return !!doc && typeof doc === 'object' && Object.hasOwn(doc, 'schemaVersion');
@@ -359,7 +413,8 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
 }
 
 /** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
-export type PublishedOnlyProjection = { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] } | { ok: false; message: string; warnings: string[] };
+export type PublishedOnlyProjection =
+  { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] } | { ok: false; message: string; warnings: string[] };
 
 /**
  * Turn the staged editable project in `dir` (snapshotSource's, from `state`) into a published-only handoff (#2140):
@@ -384,15 +439,25 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
         : `${withheld.file} is served at ${withheld.route}, the address of the draft ${withheld.draft}, so the published content would still carry it. Remove or move the file, then export again.`
     );
   // A copy an editor left beside a file (a draft page's document saved as `.bak`, say) carries what it said.
-  for (const rel of await stagedFiles(dir)) if (EDITOR_COPY.test(rel.slice(rel.lastIndexOf('/') + 1))) await fs.rm(join(dir, rel), { force: true });
+  for (const rel of await stagedFiles(dir))
+    if (EDITOR_COPY.test(rel.slice(rel.lastIndexOf('/') + 1))) await fs.rm(join(dir, rel), { force: true });
   const live = publishedState(state);
   // An editable project still, so the handover note for whoever receives it (#2406) goes too, as the project holds it.
   const shown = { ...publicationState(state), ...(state.handover ? { handover: state.handover } : {}) };
   // How the project opens for editing, and whether its writer updates the live site, go with it to whoever receives it.
   const { editingMode, publishPostsLive } = state.manifest;
-  const handed = editingMode || publishPostsLive ? { ...shown, manifest: { ...shown.manifest, ...(editingMode ? { editingMode } : {}), ...(publishPostsLive ? { publishPostsLive } : {}) } } : shown;
+  const handed =
+    editingMode || publishPostsLive
+      ? {
+          ...shown,
+          manifest: { ...shown.manifest, ...(editingMode ? { editingMode } : {}), ...(publishPostsLive ? { publishPostsLive } : {}) }
+        }
+      : shown;
   const cleaned = await withoutEditorMarkers(handed);
-  if (cleaned.marked) return stop(`The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`);
+  if (cleaned.marked)
+    return stop(
+      `The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`
+    );
   let projected = cleaned.state;
   await leaveOutDrafts(dir, live, generatedWithSources(projected, live));
   await settleServerHook(dir);
@@ -401,7 +466,11 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   if (atDraft) return stop(atDraft);
   // The files of every record the documents still name stay, a cropped picture's source apart: it is no file of theirs.
   const text = namingDocsText(projected);
-  const keep = new Set(Object.values(projected.assets.assets).flatMap((a) => (text.includes(JSON.stringify(a.id)) ? [a.file, ...(a.variants ?? []).map((v) => v.file)] : [])));
+  const keep = new Set(
+    Object.values(projected.assets.assets).flatMap((a) =>
+      text.includes(JSON.stringify(a.id)) ? [a.file, ...(a.variants ?? []).map((v) => v.file)] : []
+    )
+  );
   const credits = await variantCredits(dir, projected);
   await pruneWebsiteAssets(dir, projected, keep);
   // A cropped or rotated picture's original the website itself uses by its path is not left out, and the handoff never
@@ -410,8 +479,18 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   const shownFiles = new Set([...keep].map((f) => f.toLowerCase()));
   for (const a of Object.values(projected.assets.assets)) {
     const source = a.edit?.source.file;
-    if (typeof source !== 'string' || shownFiles.has(source.toLowerCase()) || !(await fs.lstat(join(dir, source)).then((st) => st.isFile(), () => false))) continue;
-    return stop(`The website uses the original of ${a.name.trim() || basename(a.file)} from before it was cropped or rotated (${source}), so the published content would still carry it. Change what uses ${basename(source)} to the edited picture, then export again.`);
+    if (
+      typeof source !== 'string' ||
+      shownFiles.has(source.toLowerCase()) ||
+      !(await fs.lstat(join(dir, source)).then(
+        (st) => st.isFile(),
+        () => false
+      ))
+    )
+      continue;
+    return stop(
+      `The website uses the original of ${a.name.trim() || basename(a.file)} from before it was cropped or rotated (${source}), so the published content would still carry it. Change what uses ${basename(source)} to the edited picture, then export again.`
+    );
   }
   // Every photo, video and recording the handoff carries, wherever it is: one the author's own code imports from
   // outside src/ and static/ is handed over too (#2140).
@@ -425,7 +504,8 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   // Nothing else under siteorigin/ that a saved version would not hold: no stray copy of a document left out.
   // A document the handoff holds stays, whatever a saved version would make of its path.
   const docs = stateToDocs(projected);
-  for (const rel of await stagedFiles(dir)) if (!docs.has(rel) && (await strayDocumentCopy(dir, rel))) await fs.rm(join(dir, rel), { force: true });
+  for (const rel of await stagedFiles(dir))
+    if (!docs.has(rel) && (await strayDocumentCopy(dir, rel))) await fs.rm(join(dir, rel), { force: true });
   return { ok: true, state: projected, located: photos.located, mediaLocated: media.located };
 }
 
@@ -436,24 +516,44 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
  * (`(shop)`) is no part of the address. An archive's own page at such an address, or an old address's kept working
  * there, is the generator's; any other route file there is not. `consequence` and `again` finish the sentence.
  */
-async function draftAddressFileStop(dir: string, state: ProjectState, live: ProjectState, consequence: string, again: string): Promise<string | null> {
-  const owned = new Set(Object.keys((JSON.parse((await readIfExists(join(dir, 'siteorigin/generated-manifest.json'))) ?? '{}') as { files?: Record<string, string> }).files ?? {}));
+async function draftAddressFileStop(
+  dir: string,
+  state: ProjectState,
+  live: ProjectState,
+  consequence: string,
+  again: string
+): Promise<string | null> {
+  const owned = new Set(
+    Object.keys(
+      (JSON.parse((await readIfExists(join(dir, 'siteorigin/generated-manifest.json'))) ?? '{}') as { files?: Record<string, string> })
+        .files ?? {}
+    )
+  );
   const answering = new Map<string, string[]>();
   for (const f of await stagedFiles(dir)) {
     const m = /^src\/routes\/(?:(.*)\/)?\+(?:page|server)\b[^/]*$/.exec(f);
     if (!m) continue;
-    const url = `/${(m[1] ?? '').split('/').filter((seg) => seg && !/^\(.*\)$/.test(seg)).join('/')}/`.replace(/^\/\/$/, '/').toLowerCase();
+    const url = `/${(m[1] ?? '')
+      .split('/')
+      .filter((seg) => seg && !/^\(.*\)$/.test(seg))
+      .join('/')}/`
+      .replace(/^\/\/$/, '/')
+      .toLowerCase();
     answering.set(url, [...(answering.get(url) ?? []), f]);
   }
   for (const { route, draft, answered } of withheldRoutes(state, live)) {
     const file = (answering.get(redirectKey(route)) ?? []).find((f) => !answered || !owned.has(f));
-    if (file) return `${file} answers at ${route}, the address of the draft ${draft}, so ${consequence}. Remove or move the file, then ${again}.`;
+    if (file)
+      return `${file} answers at ${route}, the address of the draft ${draft}, so ${consequence}. Remove or move the file, then ${again}.`;
   }
   const around = await answeredAddressFile(dir, state, live);
-  return around ? `${around.file} is at ${around.route}, the address of the draft ${around.draft}, so ${consequence}. Remove or move the file, then ${again}.` : null;
+  return around
+    ? `${around.file} is at ${around.route}, the address of the draft ${around.draft}, so ${consequence}. Remove or move the file, then ${again}.`
+    : null;
 }
 
-export type Projection = { ok: true; state: ProjectState; files: PublicationFile[] } | { ok: false; message: string; warnings: string[]; assetId?: string };
+export type Projection =
+  { ok: true; state: ProjectState; files: PublicationFile[] } | { ok: false; message: string; warnings: string[]; assetId?: string };
 
 /** The settings files at the project's top that a build runs, and the modules they load. */
 const BUILD_CONFIGS = ['vite.config.js', 'vite.config.ts', 'svelte.config.js'];
@@ -470,9 +570,13 @@ async function buildInputProblem(dir: string, staged: readonly string[]): Promis
     if (!have.has(config)) continue;
     for (const spec of importSpecifiers((await readIfExists(join(dir, config))) ?? '', { runtime: true })) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
-      const base = spec.split('/').reduce<string[]>((parts, part) => (part === '..' ? parts.slice(0, -1) : part === '.' || !part ? parts : [...parts, part]), []).join('/');
+      const base = spec
+        .split('/')
+        .reduce<string[]>((parts, part) => (part === '..' ? parts.slice(0, -1) : part === '.' || !part ? parts : [...parts, part]), [])
+        .join('/');
       const found = MODULE_ENDINGS.map((end) => base + end).find((rel) => have.has(rel));
-      if (found && !carried(found)) return `${config} loads ${found}, which a publication does not carry. Move it into src/, then prepare the publication again.`;
+      if (found && !carried(found))
+        return `${config} loads ${found}, which a publication does not carry. Move it into src/, then prepare the publication again.`;
     }
   }
   return null;
@@ -488,7 +592,10 @@ async function documentsUnread(dir: string, state: ProjectState): Promise<boolea
   const { handover: _handover, ...built } = state;
   void _handover;
   const docs = stateToDocs(built);
-  const paths = new Set([...(await stagedFiles(dir)).filter(isCanonicalPath), ...[...docs.keys()].filter((p) => snapshotPlace(p).kind === 'tree')]);
+  const paths = new Set([
+    ...(await stagedFiles(dir)).filter(isCanonicalPath),
+    ...[...docs.keys()].filter((p) => snapshotPlace(p).kind === 'tree')
+  ]);
   for (const p of paths) {
     let mine = docs.get(p) ?? null;
     // A cloud drive's conflict copy (#3836) is no document the project reads either.
@@ -517,15 +624,20 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   // A publication carries the whole website's source for a host to build, which a holding page can't keep visitors out
   // of (#2616): it waits until the site is Public again.
   const held = holdingMode(state.site);
-  if (held) return stop(`${SITE_VISIBILITY_LABELS[held]} is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.`);
+  if (held)
+    return stop(
+      `${SITE_VISIBILITY_LABELS[held]} is on, and a publication carries the whole website for its host to build. Set Who can see the site back to Public in Site visibility, or export or publish the website instead, then prepare the publication again.`
+    );
   // Password protected (#2618): a host that builds the source would put the whole website live with no password.
   const locked = passwordDeliveryStop(state.site, 'git');
   if (locked) return stop(locked);
   const staged = await stagedFiles(dir);
   const input = await buildInputProblem(dir, staged);
   if (input) return stop(input);
-  for (const rel of staged) if (!carried(rel) || EDITOR_COPY.test(rel.slice(rel.lastIndexOf('/') + 1))) await fs.rm(join(dir, rel), { force: true });
-  if (await documentsUnread(dir, state)) return stop('The project changed on disk while the publication was being prepared. Prepare the publication again in a moment.');
+  for (const rel of staged)
+    if (!carried(rel) || EDITOR_COPY.test(rel.slice(rel.lastIndexOf('/') + 1))) await fs.rm(join(dir, rel), { force: true });
+  if (await documentsUnread(dir, state))
+    return stop('The project changed on disk while the publication was being prepared. Prepare the publication again in a moment.');
   const draftStop = draftLinksStop(state);
   if (draftStop) return { ok: false, ...draftStop };
   const withheld = withheldStaticFiles(dir, state)[0];
@@ -543,14 +655,25 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   const placed = placedComponents(projected);
   const dropped = new Set((await unusedComponents(dir, live)).filter((id) => !placed.has(id)));
   // Their files go before anything reads the copy for what the website uses: a picture only their code named goes too.
-  for (const id of dropped) for (const rel of new Set([defFile(live.components[id]), webMcpFormFile(live.components[id])])) await fs.rm(join(dir, rel), { force: true });
+  for (const id of dropped)
+    for (const rel of new Set([defFile(live.components[id]), webMcpFormFile(live.components[id])]))
+      await fs.rm(join(dir, rel), { force: true });
   const cleaned = await withoutEditorMarkers(withoutComponents(projected, dropped));
-  if (cleaned.marked) return stop(`The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`);
+  if (cleaned.marked)
+    return stop(
+      `The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`
+    );
   projected = cleaned.state;
   await leaveOutDrafts(dir, live, generatedWithSources(projected, live));
   await settleServerHook(dir);
   await settlePageModules(dir);
-  const atDraft = await draftAddressFileStop(dir, state, live, 'publishing the website would publish it there', 'prepare the publication again');
+  const atDraft = await draftAddressFileStop(
+    dir,
+    state,
+    live,
+    'publishing the website would publish it there',
+    'prepare the publication again'
+  );
   if (atDraft) return stop(atDraft);
   const missing = (await missingWebsiteAssets(dir, projected)).filter((m) => m.used);
   if (missing.length) return { ok: false, ...missingAssetsStop(missing), assetId: missing[0].asset.id };
@@ -567,7 +690,19 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);
   const readme = await readIfExists(join(dir, 'README.md'));
-  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId), noticeFilesIn(dir), componentThemesNotice(projected)), false, false, null, runsOnNode(projected.site)));
+  if (readme !== null && isGeneratedReadme(readme))
+    await fs.writeFile(
+      join(dir, 'README.md'),
+      projectReadme(
+        projected.site.name,
+        false,
+        themeNotice(getTheme(projected.site.themeId), noticeFilesIn(dir), componentThemesNotice(projected)),
+        false,
+        false,
+        null,
+        runsOnNode(projected.site)
+      )
+    );
   const listed = await publicationFiles(dir);
   if (!listed.ok) return stop(listed.message);
   return { ok: true, state: projected, files: listed.files };
@@ -601,9 +736,18 @@ export async function publicationFiles(dir: string): Promise<{ ok: true; files: 
     listed.push({ path, abs, size: st.size, executable: process.platform !== 'win32' && (st.mode & 0o111) !== 0 });
   }
   const big = listed.find((f) => f.size > GIT_LIMITS.maxBlobBytes);
-  if (big) return { ok: false, message: `${big.path} is larger than a publication can hold (${GIT_LIMITS.maxBlobBytes / 1024 / 1024} MB). Make it smaller or take it out of the website, then prepare the publication again.` };
-  if (listed.reduce((n, f) => n + f.size, 0) > GIT_LIMITS.maxTotalBytes) return { ok: false, message: `The website is larger than a publication can hold (${GIT_LIMITS.maxTotalBytes / 1024 / 1024 / 1024} GB). Take some files out of it, then prepare the publication again.` };
-  if (listed.length > GIT_LIMITS.maxEntries) return { ok: false, message: `The website has more files than a publication can hold (${GIT_LIMITS.maxEntries}).` };
+  if (big)
+    return {
+      ok: false,
+      message: `${big.path} is larger than a publication can hold (${GIT_LIMITS.maxBlobBytes / 1024 / 1024} MB). Make it smaller or take it out of the website, then prepare the publication again.`
+    };
+  if (listed.reduce((n, f) => n + f.size, 0) > GIT_LIMITS.maxTotalBytes)
+    return {
+      ok: false,
+      message: `The website is larger than a publication can hold (${GIT_LIMITS.maxTotalBytes / 1024 / 1024 / 1024} GB). Take some files out of it, then prepare the publication again.`
+    };
+  if (listed.length > GIT_LIMITS.maxEntries)
+    return { ok: false, message: `The website has more files than a publication can hold (${GIT_LIMITS.maxEntries}).` };
   const files: PublicationFile[] = [];
   for (const f of listed) {
     const read = () => fs.readFile(f.abs);
@@ -616,7 +760,10 @@ export async function publicationFiles(dir: string): Promise<{ ok: true; files: 
 function textOf(bytes: Uint8Array): string | null {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (b[0] === 0xff && b[1] === 0xfe) return b.subarray(2).toString('utf16le');
-  if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(2, 2 + ((b.length - 2) & ~1))).swap16().toString('utf16le');
+  if (b[0] === 0xfe && b[1] === 0xff)
+    return Buffer.from(b.subarray(2, 2 + ((b.length - 2) & ~1)))
+      .swap16()
+      .toString('utf16le');
   return b.subarray(0, 8000).includes(0) ? null : b.toString('utf8');
 }
 
@@ -625,12 +772,14 @@ function textOf(bytes: Uint8Array): string | null {
  * from a private registry, a database's connection string), and `https://token@host`, as a Git host takes an access
  * token. A username alone in another scheme (`git+ssh://git@github.com`) is no credential.
  */
-const CREDENTIAL_URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/?#@"'`<>\\]*:[^\s/?#@"'`<>\\]+@[^\s/?#@"'`<>\\]|\b(?:git\+)?https?:\/\/[^\s/?#@:"'`<>\\]+@[^\s/?#@"'`<>\\]/i;
+const CREDENTIAL_URL =
+  /\b[a-z][a-z0-9+.-]*:\/\/[^\s/?#@"'`<>\\]*:[^\s/?#@"'`<>\\]+@[^\s/?#@"'`<>\\]|\b(?:git\+)?https?:\/\/[^\s/?#@:"'`<>\\]+@[^\s/?#@"'`<>\\]/i;
 /**
  * npm's credential settings (`_authToken`, `_auth`, `_password`) given a value, as an `.npmrc` copied into a file holds
  * them; a setting left empty or filled from the environment (`${NPM_TOKEN}`) holds none.
  */
-const NPM_CREDENTIAL = /(?:^|[\s"'{,;])(?:\/\/[^\s"']*:)?_(?:authToken|auth|password)\s*["']?\s*[=:]\s*["']?(?![\s"'$]|\{|process\.env\.\w|import\.meta\.env\.\w)[^\s"']{4,}/m;
+const NPM_CREDENTIAL =
+  /(?:^|[\s"'{,;])(?:\/\/[^\s"']*:)?_(?:authToken|auth|password)\s*["']?\s*[=:]\s*["']?(?![\s"'$]|\{|process\.env\.\w|import\.meta\.env\.\w)[^\s"']{4,}/m;
 /** A lockfile, whose addresses name where packages were installed from and never need a token in their query. */
 const LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock)$/;
 /** An address, and each `name=value` of its query. */
@@ -640,18 +789,50 @@ const QUERY_PART = /[?&]([A-Za-z0-9_.%-]+)=([^&#]*)/g;
  * Whether a query's value is one set down as it is, not one filled in later or shown as an example: `${TOKEN}`,
  * `{token}`, `<token>`, `YOUR_PASSWORD`, or too short to be a credential.
  */
-const literalValue = (v: string) => v.length >= 8 && !/^(?:\$|\{|<|%7B|%24|%3C)/i.test(v) && !/^[A-Z]+(?:_[A-Z]+)*$/.test(v) && !/^(?:x+|\*+|your[-_].*|example.*)$/i.test(v);
+const literalValue = (v: string) =>
+  v.length >= 8 && !/^(?:\$|\{|<|%7B|%24|%3C)/i.test(v) && !/^[A-Z]+(?:_[A-Z]+)*$/.test(v) && !/^(?:x+|\*+|your[-_].*|example.*)$/i.test(v);
 /**
  * Query names that only ever carry a credential, wherever an address is: a signed cloud storage link's, a client's
  * secret, a password. A page's own `key=` or `access_token=` is often a public one (a map's), so only a lockfile
  * is held to every name that may carry one.
  */
-const CREDENTIAL_QUERY = new Set(['x-amz-credential', 'x-amz-signature', 'x-amz-security-token', 'x-goog-credential', 'x-goog-signature', 'client_secret', 'password', 'passwd', 'private_token']);
+const CREDENTIAL_QUERY = new Set([
+  'x-amz-credential',
+  'x-amz-signature',
+  'x-amz-security-token',
+  'x-goog-credential',
+  'x-goog-signature',
+  'client_secret',
+  'password',
+  'passwd',
+  'private_token'
+]);
 /** A lockfile query name that carries a credential (`access_token`, `apiKey`, `sig`), by its words: `cacheKey` is no key to anything. */
-const LOCKFILE_WORDS = new Set(['token', 'secret', 'password', 'passwd', 'pwd', 'auth', 'authorization', 'credential', 'credentials', 'bearer', 'jwt', 'signature', 'sig']);
+const LOCKFILE_WORDS = new Set([
+  'token',
+  'secret',
+  'password',
+  'passwd',
+  'pwd',
+  'auth',
+  'authorization',
+  'credential',
+  'credentials',
+  'bearer',
+  'jwt',
+  'signature',
+  'sig'
+]);
 const lockfileCredential = (name: string) => {
-  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return isSensitiveName(name) && (words.some((w) => LOCKFILE_WORDS.has(w)) || ['key', 'apikey', 'api key', 'access key', 'private key'].includes(words.join(' ')));
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return (
+    isSensitiveName(name) &&
+    (words.some((w) => LOCKFILE_WORDS.has(w)) || ['key', 'apikey', 'api key', 'access key', 'private key'].includes(words.join(' ')))
+  );
 };
 const decoded = (raw: string) => {
   try {
@@ -666,16 +847,22 @@ const decoded = (raw: string) => {
  * password or token in it (a lockfile's with a token in its query too), or its name holds a secret. Says which file
  * without ever saying what was found (a file named with a secret is not named). Null when nothing was found.
  */
-export async function credentialProblem(files: ReadonlyArray<{ path: string; oid?: Oid; read(): Promise<Uint8Array> }>, values: readonly string[]): Promise<string | null> {
+export async function credentialProblem(
+  files: ReadonlyArray<{ path: string; oid?: Oid; read(): Promise<Uint8Array> }>,
+  values: readonly string[]
+): Promise<string | null> {
   const secrets = [...new Set(values.filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
   for (const f of files) {
-    if (secrets.length && holdsSecret(f.path, secrets)) return 'A file of the website is named with one of your secrets. Rename it, then prepare the publication again.';
+    if (secrets.length && holdsSecret(f.path, secrets))
+      return 'A file of the website is named with one of your secrets. Rename it, then prepare the publication again.';
     const bytes = await f.read();
     // What is searched is what is committed: a file listed as other bytes is not passed as these.
-    if (f.oid !== undefined && blobOid(bytes) !== f.oid) return `${f.path} changed while the publication was being prepared. Prepare the publication again.`;
+    if (f.oid !== undefined && blobOid(bytes) !== f.oid)
+      return `${f.path} changed while the publication was being prepared. Prepare the publication again.`;
     const text = textOf(bytes);
     if (text === null) continue;
-    if (secrets.length && holdsSecretValue(text, secrets)) return `${f.path} holds one of your secrets. Take it out, then prepare the publication again.`;
+    if (secrets.length && holdsSecretValue(text, secrets))
+      return `${f.path} holds one of your secrets. Take it out, then prepare the publication again.`;
     // An address in JSON may have its slashes escaped (`https:\/\/`), and one in HTML its ampersands (`&amp;`), which
     // hides it, or the parts of its query, from a pattern for one.
     const plain = (text.includes('\\/') ? text.replace(/\\\//g, '/') : text).replace(/&(?:amp|#0*38|#x0*26);/gi, '&');
@@ -687,7 +874,8 @@ export async function credentialProblem(files: ReadonlyArray<{ path: string; oid
         return literalValue(decoded(m[2])) && (CREDENTIAL_QUERY.has(name.toLowerCase()) || (lockfile && lockfileCredential(name)));
       })
     );
-    if (queried || CREDENTIAL_URL.test(plain) || NPM_CREDENTIAL.test(plain)) return `${f.path} holds a web address or setting with a password or access token in it. Take the credential out, then prepare the publication again.`;
+    if (queried || CREDENTIAL_URL.test(plain) || NPM_CREDENTIAL.test(plain))
+      return `${f.path} holds a web address or setting with a password or access token in it. Take the credential out, then prepare the publication again.`;
   }
   return null;
 }
@@ -741,7 +929,18 @@ export type PublicationStatus = { ok: true; prepared: Oid | null; changed: boole
  * `author`, when given, is who the new commit names as its author (#2662): the person publishing. Its committer is the
  * app's publication marker all the same, which a push checks. An author changed alone makes no new commit.
  */
-export async function commitPublication(repo: GitRepository, files: readonly PublicationFile[], last: { commit: Oid; tree: Oid } | null, opts: { message?: string; now?: number; signal?: AbortSignal; after?: { commit: Oid; tree: Oid; adopted?: boolean } | null; author?: { name: string; email: string } } = {}): Promise<CommittedPublication> {
+export async function commitPublication(
+  repo: GitRepository,
+  files: readonly PublicationFile[],
+  last: { commit: Oid; tree: Oid } | null,
+  opts: {
+    message?: string;
+    now?: number;
+    signal?: AbortSignal;
+    after?: { commit: Oid; tree: Oid; adopted?: boolean } | null;
+    author?: { name: string; email: string };
+  } = {}
+): Promise<CommittedPublication> {
   const call = opts.signal ? { signal: opts.signal } : {};
   const base = opts.after === undefined ? last : opts.after;
   const adopted = !!opts.after?.adopted;
@@ -760,7 +959,8 @@ export async function commitPublication(repo: GitRepository, files: readonly Pub
     // Checked before it is written, so bytes other than those searched are never stored.
     const bytes = await f.read();
     if (blobOid(bytes) !== f.oid) throw new GitError('changed', `${f.path} changed while the publication was being prepared.`);
-    if ((await repo.writeBlob({ bytes }, call)) !== f.oid) throw new GitError('corrupt', `The versions repository stored ${f.path} as something else.`);
+    if ((await repo.writeBlob({ bytes }, call)) !== f.oid)
+      throw new GitError('corrupt', `The versions repository stored ${f.path} as something else.`);
   }
   const tree = await repo.writeFiles(
     files.map((f) => ({ path: f.path, oid: f.oid, ...(f.executable ? { mode: '100755' as const } : {}) })),
@@ -772,7 +972,16 @@ export async function commitPublication(repo: GitRepository, files: readonly Pub
   const who = publicationIdentity(opts.now);
   const author = opts.author ? { ...who, name: opts.author.name, email: opts.author.email } : who;
   const message = opts.message ?? 'Publish the website';
-  const commit = await repo.writeCommit({ tree, parents: base ? [base.commit] : [], author, committer: who, message: adopted ? `${message}\n\n${BUILDS_ON}: ${base!.commit}\n` : message }, call);
+  const commit = await repo.writeCommit(
+    {
+      tree,
+      parents: base ? [base.commit] : [],
+      author,
+      committer: who,
+      message: adopted ? `${message}\n\n${BUILDS_ON}: ${base!.commit}\n` : message
+    },
+    call
+  );
   try {
     await repo.advanceRef(PUBLISH_BRANCH, commit, last?.commit ?? null, call);
   } catch (e) {

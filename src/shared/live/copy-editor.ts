@@ -15,13 +15,23 @@ import type { CollectionFieldSchema } from '../types';
  * host's check against the project (engine/copy-editor.ts) holds every operation, and the project the batch would
  * leave, to the rest.
  */
-export const COPY_EDITOR_OPERATIONS = ['node.setContent', 'instance.setProp', 'instance.editTable', 'page.update', 'entry.create', 'entry.update'] as const satisfies readonly OperationType[];
+export const COPY_EDITOR_OPERATIONS = [
+  'node.setContent',
+  'instance.setProp',
+  'instance.editTable',
+  'page.update',
+  'entry.create',
+  'entry.update'
+] as const satisfies readonly OperationType[];
 
 /** The table steps a copy editor may take (#3457): one cell's words, and one column's name. */
 export const COPY_EDITOR_TABLE_ACTIONS = ['setCell', 'renameColumn'] as const;
 
 /** What a step of each kind names beyond the table it changes: setCell a cell and its words, renameColumn a column and its name. */
-const TABLE_STEP_FIELDS: Record<(typeof COPY_EDITOR_TABLE_ACTIONS)[number], readonly string[]> = { setCell: ['rowId', 'columnId', 'value'], renameColumn: ['columnId', 'value'] };
+const TABLE_STEP_FIELDS: Record<(typeof COPY_EDITOR_TABLE_ACTIONS)[number], readonly string[]> = {
+  setCell: ['rowId', 'columnId', 'value'],
+  renameColumn: ['columnId', 'value']
+};
 
 const TABLE_HOST = 'Only the host can change a table’s rows, columns, alignment or imports.';
 
@@ -41,10 +51,20 @@ export const COPY_EDITOR_PAGE_FIELDS = ['seoTitle', 'description'] as const;
  * its search title and description, and its custom fields of written words (copyEditableField). Never its address,
  * dates, whether it is published, its pictures, its groupings, or how search engines treat it.
  */
-export const COPY_EDITOR_ENTRY_FIELDS = ['title', 'author', 'excerpt', 'body', 'featuredImageAlt', 'values', 'seoTitle', 'description'] as const;
+export const COPY_EDITOR_ENTRY_FIELDS = [
+  'title',
+  'author',
+  'excerpt',
+  'body',
+  'featuredImageAlt',
+  'values',
+  'seoTitle',
+  'description'
+] as const;
 
 /** Whether a copy editor may write a custom field of this kind: words, plain or rich, never a date or anything else. */
-export const copyEditableField = (schema: CollectionFieldSchema | undefined): boolean => schema?.type === 'richtext' || (schema?.type === 'string' && schema.format === undefined);
+export const copyEditableField = (schema: CollectionFieldSchema | undefined): boolean =>
+  schema?.type === 'richtext' || (schema?.type === 'string' && schema.format === undefined);
 
 /** How deep a value is looked into for a binding: rich text is blocks of runs of spans, a link value one more. */
 const MAX_VALUE_DEPTH = 8;
@@ -58,7 +78,8 @@ export function carriesBinding(value: unknown, depth = 0): boolean {
 }
 
 /** The fields an operation sets, beyond what names its target. */
-const fieldsOf = (op: object, ...target: string[]) => Object.keys(op).filter((k) => k !== 'type' && !target.includes(k) && (op as Record<string, unknown>)[k] !== undefined);
+const fieldsOf = (op: object, ...target: string[]) =>
+  Object.keys(op).filter((k) => k !== 'type' && !target.includes(k) && (op as Record<string, unknown>)[k] !== undefined);
 
 /**
  * Why a Copy Editor may not make this edit, from the operation alone, or null when the project still has to decide
@@ -84,15 +105,22 @@ export function copyEditorOperationProblem(op: EditOperation): string | null {
     const other = fields.filter((k) => !(COPY_EDITOR_ENTRY_FIELDS as readonly string[]).includes(k));
     if (other.includes('draft')) return 'Only the host can publish or unpublish an entry.';
     if (other.length) return `Only the host can change an entry’s ${other.join(', ').slice(0, 120)}.`;
-    if (carriesBinding(op.body) || carriesBinding(op.values)) return 'A copy editor writes text and pictures, never a connection to other content.';
+    if (carriesBinding(op.body) || carriesBinding(op.values))
+      return 'A copy editor writes text and pictures, never a connection to other content.';
     return null;
   }
-  if (op.type !== 'node.setContent' && op.type !== 'instance.setProp' && op.type !== 'instance.editTable') return 'A copy editor changes only text and pictures.';
-  if (op.owner.kind !== 'page' && !(op.owner.kind === 'shell' && (op.owner.id === 'header' || op.owner.id === 'footer'))) return 'A copy editor changes only what is on the site’s pages, its header and its footer.';
+  if (op.type !== 'node.setContent' && op.type !== 'instance.setProp' && op.type !== 'instance.editTable')
+    return 'A copy editor changes only text and pictures.';
+  if (op.owner.kind !== 'page' && !(op.owner.kind === 'shell' && (op.owner.id === 'header' || op.owner.id === 'footer')))
+    return 'A copy editor changes only what is on the site’s pages, its header and its footer.';
   if (op.type === 'instance.editTable') return tableStepProblem(op);
   if (op.type === 'node.setContent' && op.field !== 'text') return 'A copy editor changes only the words of a text element.';
   // One field of one item of a list (#2191), named by both; never a whole item, or one field of an object.
-  if (op.type === 'instance.setProp' && (op.itemId !== undefined || op.field !== undefined) && !(typeof op.itemId === 'string' && op.itemId && typeof op.field === 'string' && op.field))
+  if (
+    op.type === 'instance.setProp' &&
+    (op.itemId !== undefined || op.field !== undefined) &&
+    !(typeof op.itemId === 'string' && op.itemId && typeof op.field === 'string' && op.field)
+  )
     return 'A copy editor changes a component’s own text and pictures, or one field of a list’s item, never a group’s whole.';
   if (carriesBinding(op.value)) return 'A copy editor writes text and pictures, never a connection to other content.';
   return null;
@@ -108,9 +136,12 @@ function tableStepProblem(op: Extract<EditOperation, { type: 'instance.editTable
   const action = op.action as (typeof COPY_EDITOR_TABLE_ACTIONS)[number];
   if (fieldsOf(op, 'owner', 'nodeId', 'prop', 'action').some((k) => !TABLE_STEP_FIELDS[action].includes(k))) return TABLE_HOST;
   const named = (id: unknown) => typeof id === 'string' && id.length > 0;
-  if (action === 'setCell' && (!named(op.rowId) || !named(op.columnId) || (typeof op.value !== 'string' && !Array.isArray(op.value)))) return 'A copy editor rewords one cell of a table, named by its row and column.';
-  if (action === 'renameColumn' && (!named(op.columnId) || typeof op.value !== 'string')) return 'A copy editor renames one column of a table, named by its ID.';
-  if (typeof op.value === 'string' ? op.value.length > COPY_EDITOR_CELL_SOURCE : JSON.stringify(op.value).length > COPY_EDITOR_CELL_SPANS) return 'A copy editor’s cell or column name is too long.';
+  if (action === 'setCell' && (!named(op.rowId) || !named(op.columnId) || (typeof op.value !== 'string' && !Array.isArray(op.value))))
+    return 'A copy editor rewords one cell of a table, named by its row and column.';
+  if (action === 'renameColumn' && (!named(op.columnId) || typeof op.value !== 'string'))
+    return 'A copy editor renames one column of a table, named by its ID.';
+  if (typeof op.value === 'string' ? op.value.length > COPY_EDITOR_CELL_SOURCE : JSON.stringify(op.value).length > COPY_EDITOR_CELL_SPANS)
+    return 'A copy editor’s cell or column name is too long.';
   if (carriesBinding(op.value)) return 'A copy editor writes text and pictures, never a connection to other content.';
   return null;
 }

@@ -46,7 +46,12 @@ let siteSectionShown: (section: string, s?: unknown) => boolean;
 let siteSettingsGroupShown: (group: string, s?: unknown) => boolean;
 let openSiteStyles: () => void;
 const frames: Array<() => void> = [];
-const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1600, addEventListener: () => {}, removeEventListener: () => {} };
+const win = {
+  builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } },
+  innerWidth: 1600,
+  addEventListener: () => {},
+  removeEventListener: () => {}
+};
 
 beforeAll(async () => {
   // The renderer modules read the preload bridge at import time.
@@ -56,7 +61,8 @@ beforeAll(async () => {
   ({ getState, setState, leaveSeoView, leaveSiteSettings } = await import(/* @vite-ignore */ STORE));
   ({ activeWorkspace, canvasCovered, railSelection } = await import(/* @vite-ignore */ WORKSPACE));
   ({ guestViewRefused, guestReaches, guestCommand } = await import(/* @vite-ignore */ SESSION));
-  ({ siteSettingsOffered, siteSettingsGroups, openSiteSettings, openProjectSettings, siteSectionShown, siteSettingsGroupShown } = await import(/* @vite-ignore */ SITE_SETTINGS));
+  ({ siteSettingsOffered, siteSettingsGroups, openSiteSettings, openProjectSettings, siteSectionShown, siteSettingsGroupShown } =
+    await import(/* @vite-ignore */ SITE_SETTINGS));
   ({ openSiteStyles } = await import(/* @vite-ignore */ ACTIONS));
 });
 
@@ -71,7 +77,24 @@ const project = (editingMode?: 'content') => {
 
 beforeEach(() => {
   frames.length = 0;
-  setState({ modal: null, leaving: false, mode: 'edit', post: null, postView: 'write', seoSubject: null, leftTab: 'pages', workspace: null, dockOpen: true, rightTab: 'inspect', definitionMode: null, templateMode: null, selection: null, snapshot: project(), remote: { phase: 'idle', ended: null }, toasts: [] });
+  setState({
+    modal: null,
+    leaving: false,
+    mode: 'edit',
+    post: null,
+    postView: 'write',
+    seoSubject: null,
+    leftTab: 'pages',
+    workspace: null,
+    dockOpen: true,
+    rightTab: 'inspect',
+    definitionMode: null,
+    templateMode: null,
+    selection: null,
+    snapshot: project(),
+    remote: { phase: 'idle', ended: null },
+    toasts: []
+  });
 });
 
 describe('entering and leaving Site settings', () => {
@@ -187,16 +210,51 @@ describe('who has Site settings', () => {
     expect(guestViewRefused({ leftTab: 'site', workspace: 'site' }, 'copy-editor')).toBe(true);
     // A workspace held with its list hidden is refused as well.
     expect(guestViewRefused({ leftTab: null, workspace: 'site' }, 'copy-editor')).toBe(true);
-    for (const field of ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'language', 'publisherUrl', 'logo', 'sameAs']) expect(guestReaches({ kind: 'site', field }, 'copy-editor', state)).toBe(false);
+    for (const field of [
+      'name',
+      'description',
+      'baseUrl',
+      'favicon',
+      'socialImage',
+      'identity',
+      'language',
+      'publisherUrl',
+      'logo',
+      'sameAs'
+    ])
+      expect(guestReaches({ kind: 'site', field }, 'copy-editor', state)).toBe(false);
     expect(guestCommand('settings:site', 'copy-editor', true)).toBe(false);
     expect(guestCommand('details:name', 'copy-editor', true)).toBe(false);
     // The other site settings (#2896) are in Site settings too, with the same reach.
-    for (const field of ['redirects', 'crawlerPolicy', 'noindex', 'visibility', 'llmsTxt', 'webmcp', 'search', 'headCode', 'verification', 'privacyConsent', 'notFound']) {
+    for (const field of [
+      'redirects',
+      'crawlerPolicy',
+      'noindex',
+      'visibility',
+      'llmsTxt',
+      'webmcp',
+      'search',
+      'headCode',
+      'verification',
+      'privacyConsent',
+      'notFound'
+    ]) {
       expect(guestReaches({ kind: 'site', field }, 'viewer', state)).toBe(true);
       expect(guestReaches({ kind: 'site', field }, 'collaborator', state)).toBe(true);
       expect(guestReaches({ kind: 'site', field }, 'copy-editor', state)).toBe(false);
     }
-    for (const id of ['redirects', 'site-visibility', 'site-verification', 'site-integrations', 'site-code', 'site-search', 'site-agents', 'site-crawlers', 'site-visitor-text', 'site-not-found']) {
+    for (const id of [
+      'redirects',
+      'site-visibility',
+      'site-verification',
+      'site-integrations',
+      'site-code',
+      'site-search',
+      'site-agents',
+      'site-crawlers',
+      'site-visitor-text',
+      'site-not-found'
+    ]) {
       expect(guestCommand(id, 'viewer', true)).toBe(true);
       expect(guestCommand(id, 'copy-editor', true)).toBe(false);
     }
@@ -244,14 +302,17 @@ describe('who has Site settings', () => {
     for (const role of ['viewer', 'collaborator', 'copy-editor'] as const) {
       const snapshot = { ...project(), workspaceKey: 'remote:j1' };
       setState({ snapshot, remote: { phase: 'admitted', joinId: 'j1', role }, leftTab: 'pages', toasts: [] });
-      expect(siteSettingsGroups(), role).toEqual(role === 'copy-editor' ? [] : ['details', 'visibility', 'search', 'redirects', 'text', 'code']);
+      expect(siteSettingsGroups(), role).toEqual(
+        role === 'copy-editor' ? [] : ['details', 'visibility', 'search', 'redirects', 'text', 'code']
+      );
       // The site's Shopify store is tested, and its tokens kept, on the host's computer (#3218).
       expect(siteSectionShown('site-shopify'), role).toBe(false);
       expect(openProjectSettings('notes'), role).toBe(false);
       expect(getState(), role).toMatchObject({ leftTab: 'pages', workspace: null });
       expect(getState().toasts.at(-1)?.text, role).toBe('The project’s brief and handover note are the host’s.');
       // Nor any way to it from the Command Menu.
-      for (const id of ['brief', 'brief-notes', 'handover', 'content-mode']) expect(guestCommand(id, role, true), `${role} ${id}`).toBe(false);
+      for (const id of ['brief', 'brief-notes', 'handover', 'content-mode'])
+        expect(guestCommand(id, role, true), `${role} ${id}`).toBe(false);
     }
     // A project of this computer's has both.
     setState({ snapshot: project(), remote: { phase: 'idle', ended: null } });
@@ -282,7 +343,19 @@ describe('the sections moved out of Site styles (#2896)', () => {
     expect([siteSectionShown('site-deployment'), siteSectionShown('site-endpoints')]).toEqual([false, false]);
     expect(siteSettingsGroupShown('deployment')).toBe(false);
     // Every other section, and so every other group, shows whatever the mode.
-    for (const section of ['site-visibility', 'site-crawlers', 'site-agents', 'site-verification', 'site-search', 'site-redirects', 'site-integrations', 'site-code', 'site-visitor-text', 'site-not-found']) expect(siteSectionShown(section)).toBe(true);
+    for (const section of [
+      'site-visibility',
+      'site-crawlers',
+      'site-agents',
+      'site-verification',
+      'site-search',
+      'site-redirects',
+      'site-integrations',
+      'site-code',
+      'site-visitor-text',
+      'site-not-found'
+    ])
+      expect(siteSectionShown(section)).toBe(true);
     for (const group of ['details', 'visibility', 'search', 'redirects', 'code', 'text']) expect(siteSettingsGroupShown(group)).toBe(true);
   });
 

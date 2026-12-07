@@ -25,7 +25,14 @@ let sent: Array<Batch & { label?: string }> = [];
 let refusing: string | null = null;
 /** Set: replies wait for it (a save still on its way). */
 let held: Promise<void> | null = null;
-const snapshotNow = () => ({ state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false }) as unknown as ProjectSnapshot;
+const snapshotNow = () =>
+  ({
+    state: session.state,
+    revision: session.revision,
+    history: session.historyInfo(),
+    workspaceKey: opening,
+    aiBusy: false
+  }) as unknown as ProjectSnapshot;
 const bridge = {
   project: {
     apply: (batch: Batch, opts: { label?: string; coalesceKey?: string; opening?: string } = {}) => {
@@ -35,8 +42,18 @@ const bridge = {
       return track(
         (async () => {
           if (held) await held;
-          if (!accepted) return { ok: false, revision: session.revision, error: { code: 'CONFLICT' as const, message: 'The project was closed before this change could be saved.', recoverable: false } };
-          if (refusing) return { ok: false, revision: session.revision, error: { code: 'SCOPE_MISMATCH' as const, message: refusing, recoverable: false } };
+          if (!accepted)
+            return {
+              ok: false,
+              revision: session.revision,
+              error: { code: 'CONFLICT' as const, message: 'The project was closed before this change could be saved.', recoverable: false }
+            };
+          if (refusing)
+            return {
+              ok: false,
+              revision: session.revision,
+              error: { code: 'SCOPE_MISMATCH' as const, message: refusing, recoverable: false }
+            };
           return session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' });
         })().then(refresh)
       );
@@ -45,7 +62,14 @@ const bridge = {
     undo: () => track(session.undo().then(refresh)),
     undoEntry: (entryId: string, workspaceKey: string) =>
       track(
-        (workspaceKey === opening ? session.undoEntry(entryId) : Promise.resolve({ ok: false, revision: session.revision, error: { code: 'CONFLICT' as const, message: 'That project is no longer open.', recoverable: false } })).then(refresh)
+        (workspaceKey === opening
+          ? session.undoEntry(entryId)
+          : Promise.resolve({
+              ok: false,
+              revision: session.revision,
+              error: { code: 'CONFLICT' as const, message: 'That project is no longer open.', recoverable: false }
+            })
+        ).then(refresh)
       )
   },
   ai: { stop: async () => {} }
@@ -75,7 +99,9 @@ interface Question {
 /** What a menu acts on (planLayers), as the actions take it. */
 type Plan = { group: { ids: string[] } } | null;
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { deleteSelection, deleteLayers, ungroupLayers, wrapOffers, planOne, planLayers } = (await load('../../src/renderer/src/lib/actions')) as {
+const { deleteSelection, deleteLayers, ungroupLayers, wrapOffers, planOne, planLayers } = (await load(
+  '../../src/renderer/src/lib/actions'
+)) as {
   deleteSelection: () => Promise<void>;
   deleteLayers: (plan?: Plan) => Promise<void>;
   ungroupLayers: (plan?: Plan, follow?: boolean) => Promise<boolean>;
@@ -134,7 +160,15 @@ function fixture(contract?: { max?: number }): ProjectState {
     { type: 'node.insert', newNodeId: 'd_badge', owner: cardOwn, parentId: 'd_stack', definitionId: badge },
     { type: 'node.insert', newNodeId: 'd_text', owner: cardOwn, parentId: 'd_stack', primitive: 'paragraph', text: 'Badge note' },
     { type: 'node.insert', newNodeId: 'n_section', owner: o, componentId: 'layout.section' },
-    { type: 'node.insert', newNodeId: 'n_before', owner: o, parentId: 'n_section', slot: 'content', primitive: 'paragraph', text: 'Before' },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_before',
+      owner: o,
+      parentId: 'n_section',
+      slot: 'content',
+      primitive: 'paragraph',
+      text: 'Before'
+    },
     { type: 'node.insert', newNodeId: 'n_split', owner: o, parentId: 'n_section', slot: 'content', definitionId: split },
     { type: 'node.insert', newNodeId: 'n_after', owner: o, parentId: 'n_section', slot: 'content', primitive: 'paragraph', text: 'After' },
     { type: 'node.insert', newNodeId: 'n_heading', owner: o, parentId: 'n_split', slot: 'left', primitive: 'heading', text: 'Our story' },
@@ -212,7 +246,8 @@ async function click(t: Toast | undefined) {
   await pending;
 }
 /** The changes sent since `from`: each one's operations, as type and node. */
-const sentSince = (from: number) => sent.slice(from).map((b) => b.operations.map((o) => `${o.type} ${(o as { nodeId?: string }).nodeId}`).join(', '));
+const sentSince = (from: number) =>
+  sent.slice(from).map((b) => b.operations.map((o) => `${o.type} ${(o as { nodeId?: string }).nodeId}`).join(', '));
 
 describe('what a layer holds', () => {
   it('lists what a container or a placement’s slots hold directly, and nothing for a leaf, an empty Section or a slotless placement', () => {
@@ -238,18 +273,51 @@ describe('what a deletion planned again compares', () => {
     const s0 = applyOperations(session.state, [{ type: 'component.setVariant', definitionId: card, variant: 'bold', label: 'Bold' }]).state;
     expect(key(structuredClone(s0))).toBe(key(s0));
     // What it holds goes with it; a style elsewhere in the design does not.
-    expect(key(applyOperations(s0, [{ type: 'node.setContent', owner, nodeId: 'd_text', field: 'text', value: 'Other' }]).state)).not.toBe(key(s0));
-    const elsewhere = applyOperations(s0, [{ type: 'node.setStyle', owner, nodeId: (s0.components[card].tree!.rootIds[0]), variant: 'bold', scope: 'base', property: 'gap', value: { token: 'space.lg' } }]).state;
+    expect(key(applyOperations(s0, [{ type: 'node.setContent', owner, nodeId: 'd_text', field: 'text', value: 'Other' }]).state)).not.toBe(
+      key(s0)
+    );
+    const elsewhere = applyOperations(s0, [
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: s0.components[card].tree!.rootIds[0],
+        variant: 'bold',
+        scope: 'base',
+        property: 'gap',
+        value: { token: 'space.lg' }
+      }
+    ]).state;
     expect(key(elsewhere)).toBe(key(s0));
-    const styled = applyOperations(s0, [{ type: 'node.setStyle', owner, nodeId: 'd_stack', variant: 'bold', scope: 'base', property: 'gap', value: { token: 'space.lg' } }]).state;
+    const styled = applyOperations(s0, [
+      { type: 'node.setStyle', owner, nodeId: 'd_stack', variant: 'bold', scope: 'base', property: 'gap', value: { token: 'space.lg' } }
+    ]).state;
     expect(key(styled)).not.toBe(key(s0));
-    const part = applyOperations(s0, [{ type: 'component.setPart', definitionId: card, partId: 'box', nodeId: 'd_stack', label: 'Box' }]).state;
+    const part = applyOperations(s0, [
+      { type: 'component.setPart', definitionId: card, partId: 'box', nodeId: 'd_stack', label: 'Box' }
+    ]).state;
     expect(key(part)).not.toBe(key(s0));
-    const overridden = applyOperations(part, [{ type: 'node.setStyle', owner: page(), nodeId: 'n_card', partId: 'box', scope: 'base', property: 'gap', value: { token: 'space.lg' } }]).state;
+    const overridden = applyOperations(part, [
+      {
+        type: 'node.setStyle',
+        owner: page(),
+        nodeId: 'n_card',
+        partId: 'box',
+        scope: 'base',
+        property: 'gap',
+        value: { token: 'space.lg' }
+      }
+    ]).state;
     expect(key(overridden)).not.toBe(key(part));
     // A new option, or a new placement, that sets nothing on what goes changes nothing it takes.
-    expect(key(applyOperations(overridden, [{ type: 'component.setVariant', definitionId: card, variant: 'quiet', label: 'Quiet' }]).state)).toBe(key(overridden));
-    expect(key(applyOperations(overridden, [{ type: 'node.insert', owner: page(), parentId: 'n_section', slot: 'content', definitionId: card }]).state)).toBe(key(overridden));
+    expect(
+      key(applyOperations(overridden, [{ type: 'component.setVariant', definitionId: card, variant: 'quiet', label: 'Quiet' }]).state)
+    ).toBe(key(overridden));
+    expect(
+      key(
+        applyOperations(overridden, [{ type: 'node.insert', owner: page(), parentId: 'n_section', slot: 'content', definitionId: card }])
+          .state
+      )
+    ).toBe(key(overridden));
   });
 });
 
@@ -332,7 +400,19 @@ describe('Ungroup keeps what was placed in a placement', () => {
     expect(offers('n_stack')).toEqual({ wrap: true, ungroup: true });
     expect(offers('n_section').ungroup).toBe(false);
     expect(offers('n_card').ungroup).toBe(false);
-    await open(applyOperations(session.state, ['n_heading', 'n_card', 'n_stack'].map((nodeId): EditOperation => ({ type: 'node.move', owner: page(), nodeId, parentId: 'n_section', slot: 'content', index: 0 }))).state);
+    await open(
+      applyOperations(
+        session.state,
+        ['n_heading', 'n_card', 'n_stack'].map((nodeId): EditOperation => ({
+          type: 'node.move',
+          owner: page(),
+          nodeId,
+          parentId: 'n_section',
+          slot: 'content',
+          index: 0
+        }))
+      ).state
+    );
     expect(offers('n_split').ungroup).toBe(false);
   });
 
@@ -368,10 +448,25 @@ describe('Ungroup keeps what was placed in a placement', () => {
     expect(await ungroup('n_section')).toBe(false);
     expect(JSON.stringify(session.state)).toBe(before);
     expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/^Sections at the top of a page can’t be ungrouped/) });
-    await open(applyOperations(session.state, ['n_heading', 'n_card', 'n_stack'].map((nodeId): EditOperation => ({ type: 'node.move', owner: page(), nodeId, parentId: 'n_section', slot: 'content', index: 0 }))).state);
+    await open(
+      applyOperations(
+        session.state,
+        ['n_heading', 'n_card', 'n_stack'].map((nodeId): EditOperation => ({
+          type: 'node.move',
+          owner: page(),
+          nodeId,
+          parentId: 'n_section',
+          slot: 'content',
+          index: 0
+        }))
+      ).state
+    );
     expect(await ungroup('n_split')).toBe(false);
     expect(sent).toEqual([]);
-    expect(lastToast()).toMatchObject({ kind: 'error', text: 'Split holds nothing of its own, so there is nothing to ungroup. Delete it instead.' });
+    expect(lastToast()).toMatchObject({
+      kind: 'error',
+      text: 'Split holds nothing of its own, so there is nothing to ungroup. Delete it instead.'
+    });
   });
 
   it('takes placements one at a time when several are selected together', async () => {
@@ -405,7 +500,10 @@ describe('a project that changes while deleting', () => {
 
   it('deletes nothing that came to hold a placement before this window heard of it, and says to look again', async () => {
     // The project has put the Card in the empty Section (an Undo, say) before this window has heard of it.
-    await session.apply({ operations: [{ type: 'node.move', owner: page(), nodeId: 'n_card', parentId: 'n_empty', slot: 'content', index: 0 }] }, { label: 'Elsewhere', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'node.move', owner: page(), nodeId: 'n_card', parentId: 'n_empty', slot: 'content', index: 0 }] },
+      { label: 'Elsewhere', source: 'user' }
+    );
     const after = JSON.stringify(session.state);
     const { done } = startDelete('n_empty');
     await done;
@@ -413,11 +511,16 @@ describe('a project that changes while deleting', () => {
     // The first try was refused as planned on an older copy, and nothing was deleted.
     expect(sentSince(0)).toEqual(['node.remove n_empty']);
     expect(JSON.stringify(session.state)).toBe(after);
-    expect(getState().toasts.map((x) => [x.kind, x.text])).toEqual([['error', 'Section changed before it could be deleted. Check it, then delete it again.']]);
+    expect(getState().toasts.map((x) => [x.kind, x.text])).toEqual([
+      ['error', 'Section changed before it could be deleted. Check it, then delete it again.']
+    ]);
   });
 
   it('deletes a leaf when this window’s copy is behind with an unrelated change, with no refusal shown', async () => {
-    await session.apply({ operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_heading', field: 'text', value: 'Typed' }] }, { label: 'Typed', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_heading', field: 'text', value: 'Typed' }] },
+      { label: 'Typed', source: 'user' }
+    );
     const { done } = startDelete('n_after');
     await done;
     await pending;
@@ -428,18 +531,26 @@ describe('a project that changes while deleting', () => {
 
   it('deletes nothing that changed before this window heard of it, and says to look again', async () => {
     // The AI rewrites the paragraph the author is deleting, before this window has heard of it.
-    await session.apply({ operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_para', field: 'text', value: 'Rewritten' }] }, { label: 'Elsewhere', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_para', field: 'text', value: 'Rewritten' }] },
+      { label: 'Elsewhere', source: 'user' }
+    );
     const after = JSON.stringify(session.state);
     const { done } = startDelete('n_para');
     await done;
     await pending;
     expect(sentSince(0)).toEqual(['node.remove n_para']);
     expect(JSON.stringify(session.state)).toBe(after);
-    expect(getState().toasts.map((x) => [x.kind, x.text])).toEqual([['error', 'Text changed before it could be deleted. Check it, then delete it again.']]);
+    expect(getState().toasts.map((x) => [x.kind, x.text])).toEqual([
+      ['error', 'Text changed before it could be deleted. Check it, then delete it again.']
+    ]);
   });
 
   it('keeps a save waiting while a deletion is planned again, until it lands', async () => {
-    await session.apply({ operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_heading', field: 'text', value: 'Typed' }] }, { label: 'Typed', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'node.setContent', owner: page(), nodeId: 'n_heading', field: 'text', value: 'Typed' }] },
+      { label: 'Typed', source: 'user' }
+    );
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const snapshot = bridge.project.snapshot;

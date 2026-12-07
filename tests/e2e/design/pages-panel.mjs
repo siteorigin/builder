@@ -40,7 +40,10 @@ const cdp = SCALE !== 1 ? await win.context().newCDPSession(win) : null;
 if (cdp) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: SCALE, mobile: false });
 async function screenshot(path, clip) {
   if (!cdp) return win.screenshot({ path, ...(clip ? { clip } : {}) });
-  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...(clip ?? { x: 0, y: 0, width: 1440, height: 900 }), scale: 1 } });
+  const { data } = await cdp.send('Page.captureScreenshot', {
+    format: 'png',
+    clip: { ...(clip ?? { x: 0, y: 0, width: 1440, height: 900 }), scale: 1 }
+  });
   writeFileSync(path, Buffer.from(data, 'base64'));
 }
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
@@ -62,7 +65,8 @@ async function panelClip() {
   // An open menu, or a focused row's peek card beside the sidebar, extends past it; widen the crop so it is captured whole.
   for (const sel of ['.menu', '.list-peek']) {
     const pop = win.locator(sel).first();
-    if (await pop.isVisible().catch(() => false)) right = Math.max(right, ((await pop.boundingBox())?.x ?? 0) + ((await pop.boundingBox())?.width ?? 0) + 12);
+    if (await pop.isVisible().catch(() => false))
+      right = Math.max(right, ((await pop.boundingBox())?.x ?? 0) + ((await pop.boundingBox())?.width ?? 0) + 12);
   }
   return { x: 0, y: 0, width: Math.ceil(right), height: 900 };
 }
@@ -77,7 +81,11 @@ async function shot(state, check, themes = BOTH, { full = false, keepPointer = f
     if (hover) await hover.hover();
     else if (!keepPointer) await win.mouse.move(900, 880);
     await pause(150);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await screenshot(path, full ? null : await panelClip());
@@ -86,15 +94,20 @@ async function shot(state, check, themes = BOTH, { full = false, keepPointer = f
   }
   await setTheme('light');
 }
-const apply = (operations, label) => win.evaluate(({ operations, label }) => window.builder.project.apply({ operations }, { label }), { operations, label });
+const apply = (operations, label) =>
+  win.evaluate(({ operations, label }) => window.builder.project.apply({ operations }, { label }), { operations, label });
 
 // ---- Project: the business starter, opened on Home with nothing selected ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
-if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
+if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Pages"]').click();
 await pause(300);
 
 // Rest: Home is the current page and the inspector shows the page itself.
@@ -153,7 +166,10 @@ await pause(300);
 if (await win.locator('.side-panel input.pages-rename').count()) throw new Error('rename field still open after Escape');
 
 // Adding a page inline, with a typed title.
-await panel.getByRole('button', { name: /Add page/ }).last().click();
+await panel
+  .getByRole('button', { name: /Add page/ })
+  .last()
+  .click();
 await pause(200);
 await win.keyboard.type('Our services & pricing');
 await pause(300);
@@ -220,7 +236,11 @@ await pause(300);
   await pause(800);
   await row('Kōwhai Street apartment').click();
   await pause(1200);
-  await frame.locator('h1').first().click().catch(() => {});
+  await frame
+    .locator('h1')
+    .first()
+    .click()
+    .catch(() => {});
   await pause(500);
   await row('Kōwhai Street apartment').scrollIntoViewIfNeeded();
   await shot('many', '[data-page]:has-text("Terms of service")', BOTH);
@@ -319,10 +339,14 @@ await pause(300);
 // The minimum: a blank site with a single page.
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Blank', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Blank', parentDir: dir, starter: 'blank', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await pause(2500);
-if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
+if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Pages"]').click();
 await pause(300);
 await shot('single', '[data-page]', LIGHT);
 
@@ -345,14 +369,22 @@ await shot('single', '[data-page]', LIGHT);
   await frame.locator('h1').first().waitFor({ timeout: 30000 });
   await pause(900);
   // Something on the canvas selected, so the page row shows as it usually does while editing.
-  await frame.locator('h1').first().click({ force: true, timeout: 5000 }).catch(() => {});
+  await frame
+    .locator('h1')
+    .first()
+    .click({ force: true, timeout: 5000 })
+    .catch(() => {});
   await pause(600);
   await shot('nested', '[data-page][aria-selected="true"]:has-text("About")', BOTH);
   await shot('nested-hover', '[data-page]:hover', LIGHT, { hover: row('Marcus Lee') });
   // A subpage open: the section's row is its parent, the open page sits under it.
   await row('Marcus Lee').click();
   await pause(900);
-  await frame.locator('h1').first().click({ force: true, timeout: 5000 }).catch(() => {});
+  await frame
+    .locator('h1')
+    .first()
+    .click({ force: true, timeout: 5000 })
+    .catch(() => {});
   await pause(500);
   await shot('nested-child', '[data-page][aria-selected="true"]:has-text("Marcus Lee")', BOTH);
   // The section folded away, with the open page inside it.

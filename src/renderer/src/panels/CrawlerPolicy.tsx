@@ -31,12 +31,19 @@ import { revealSiteSection } from '../lib/site-settings';
 
 const PRESET_HINTS: Record<CrawlerPreset, string> = {
   'allow-all': 'Every crawler may read every page: search engines, AI search engines and AI training crawlers alike.',
-  'block-ai-training': 'Search engines and AI search engines may read and cite the site. The AI training crawlers listed below are asked to stay away.',
-  'search-engines-only': 'Asks the listed AI crawlers and assistants to stay off this site, for search and training alike. Search engines and other crawlers can still visit.',
+  'block-ai-training':
+    'Search engines and AI search engines may read and cite the site. The AI training crawlers listed below are asked to stay away.',
+  'search-engines-only':
+    'Asks the listed AI crawlers and assistants to stay off this site, for search and training alike. Search engines and other crawlers can still visit.',
   custom: 'Start from a preset, then let crawlers in or keep them out by name, and close paths to every crawler.'
 };
 
-const KIND_LABELS: Record<CrawlerKind, string> = { search: 'Search engines', 'ai-search': 'AI search', 'ai-assistant': 'AI assistants', 'ai-training': 'AI training' };
+const KIND_LABELS: Record<CrawlerKind, string> = {
+  search: 'Search engines',
+  'ai-search': 'AI search',
+  'ai-assistant': 'AI assistants',
+  'ai-training': 'AI training'
+};
 const KINDS: readonly CrawlerKind[] = ['search', 'ai-search', 'ai-assistant', 'ai-training'];
 const ACTION_LABELS: Record<CrawlerAction, string> = { allow: 'Allowed', disallow: 'Blocked' };
 
@@ -57,7 +64,29 @@ const extraTokens = (rules: CrawlerRules) =>
  * A field of lines that saves as one part of the policy, checked as it is typed against the policy it would leave:
  * text it can't take stays in it with the reason, unsaved.
  */
-function CheckedLines({ id, label, hint, info, value, placeholder, toPatch, toLines, onLive, onSave }: { id: string; label: string; hint?: string; info?: string; value: string; placeholder: string; toPatch: (v: string) => Checked<CrawlerPolicyPatch>; toLines: (v: string) => Checked<CrawlerPolicyPatch>; onLive: (v: string | null) => void; onSave: (patch: CrawlerPolicyPatch) => unknown }) {
+function CheckedLines({
+  id,
+  label,
+  hint,
+  info,
+  value,
+  placeholder,
+  toPatch,
+  toLines,
+  onLive,
+  onSave
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  info?: string;
+  value: string;
+  placeholder: string;
+  toPatch: (v: string) => Checked<CrawlerPolicyPatch>;
+  toLines: (v: string) => Checked<CrawlerPolicyPatch>;
+  onLive: (v: string | null) => void;
+  onSave: (patch: CrawlerPolicyPatch) => unknown;
+}) {
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const settled = useCallback((dirty: boolean) => void (dirty || onLive(null)), [onLive]);
   const error = problem && (
@@ -127,7 +156,10 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
   };
   // The preview shows the lines being typed once they can be saved.
   const typed: CrawlerPolicyPatch = {};
-  for (const [part, text] of [['disallowPaths', typedPaths], ['alsoBlock', typedTokens]] as const) {
+  for (const [part, text] of [
+    ['disallowPaths', typedPaths],
+    ['alsoBlock', typedTokens]
+  ] as const) {
     const c = custom && text !== null ? linesPatch(part, text) : null;
     if (c?.ok) Object.assign(typed, c.value);
   }
@@ -138,7 +170,12 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
   return (
     <>
       <Field label="Crawler policy" info={PRESET_HINTS[rules.preset]}>
-        <select id="site-crawler-preset" className="select" value={rules.preset} onChange={(e) => isPreset(e.target.value) && save({ preset: e.target.value })}>
+        <select
+          id="site-crawler-preset"
+          className="select"
+          value={rules.preset}
+          onChange={(e) => isPreset(e.target.value) && save({ preset: e.target.value })}
+        >
           {CRAWLER_PRESETS.map((p) => (
             <option key={p} value={p}>
               {CRAWLER_PRESET_LABELS[p]}
@@ -148,8 +185,16 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
       </Field>
       {custom && (
         <>
-          <Field label="Starts from" info={`Custom starts from this preset. Crawlers left on Default follow it. ${PRESET_HINTS[rules.base]}`}>
-            <select id="site-crawler-base" className="select" value={rules.base} onChange={(e) => isFixed(e.target.value) && save({ base: e.target.value })}>
+          <Field
+            label="Starts from"
+            info={`Custom starts from this preset. Crawlers left on Default follow it. ${PRESET_HINTS[rules.base]}`}
+          >
+            <select
+              id="site-crawler-base"
+              className="select"
+              value={rules.base}
+              onChange={(e) => isFixed(e.target.value) && save({ base: e.target.value })}
+            >
               {FIXED_CRAWLER_PRESETS.map((p) => (
                 <option key={p} value={p}>
                   {CRAWLER_PRESET_LABELS[p]}
@@ -182,7 +227,17 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
                         {own ? ' here' : ' by the preset'}
                       </div>
                     </div>
-                    <select id={id} className="select" aria-describedby={`${id}-h ${id}-o`} value={own?.action ?? ''} onChange={(e) => save({ overrides: { [c.token]: e.target.value === 'allow' || e.target.value === 'disallow' ? e.target.value : null } })}>
+                    <select
+                      id={id}
+                      className="select"
+                      aria-describedby={`${id}-h ${id}-o`}
+                      value={own?.action ?? ''}
+                      onChange={(e) =>
+                        save({
+                          overrides: { [c.token]: e.target.value === 'allow' || e.target.value === 'disallow' ? e.target.value : null }
+                        })
+                      }
+                    >
                       <option value="">Default</option>
                       <option value="allow">Allow</option>
                       <option value="disallow">Block</option>
@@ -224,7 +279,11 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
         onChange={(v) => save({ noAiMeta: v })}
         label="Ask AI services not to train on pages"
         hint={rules.noAiMeta ? 'A request · keeps no crawler out' : undefined}
-        info={rules.noAiMeta ? `Adds ${NOAI_META} to every page. Some AI services honor it.` : `Adds ${NOAI_META} to every page. A request: some AI services honor it, and it keeps no crawler out.`}
+        info={
+          rules.noAiMeta
+            ? `Adds ${NOAI_META} to every page. Some AI services honor it.`
+            : `Adds ${NOAI_META} to every page. A request: some AI services honor it, and it keeps no crawler out.`
+        }
       />
       <Field
         label="robots.txt preview"
@@ -235,7 +294,12 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
             : undefined
         }
       >
-        <pre className="code-view crawler-preview" tabIndex={0} aria-label="robots.txt as the website writes it" data-testid="robots-txt-preview">
+        <pre
+          className="code-view crawler-preview"
+          tabIndex={0}
+          aria-label="robots.txt as the website writes it"
+          data-testid="robots-txt-preview"
+        >
           {preview}
         </pre>
       </Field>

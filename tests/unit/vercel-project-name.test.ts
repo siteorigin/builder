@@ -7,7 +7,8 @@ describe('the project name suggested to Vercel (#2501)', () => {
     expect(vercelProjectName('Harbour Lane Studio')).toBe('harbour-lane-studio');
     expect(vercelProjectName('Café — Zoë & Co.')).toBe('cafe-zoe-co.');
     expect(vercelProjectName('a --- b')).toBe('a-b');
-    for (const name of ['Harbour Lane Studio', 'Café — Zoë & Co.', 'a --- b']) expect(vercelProjectName(name)).toMatch(VERCEL_PROJECT_NAME_RE);
+    for (const name of ['Harbour Lane Studio', 'Café — Zoë & Co.', 'a --- b'])
+      expect(vercelProjectName(name)).toMatch(VERCEL_PROJECT_NAME_RE);
   });
 
   it('keeps to Vercel’s 100 characters, with no hyphen left at the end of the cut', () => {

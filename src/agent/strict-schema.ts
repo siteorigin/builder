@@ -24,7 +24,9 @@ const openObject = (): JsonSchema => ({
   additionalProperties: false
 });
 
-const openValue = (): JsonSchema => ({ anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'null' }, openObject()] });
+const openValue = (): JsonSchema => ({
+  anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'null' }, openObject()]
+});
 
 const isRecord = (v: unknown): v is JsonSchema => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -64,7 +66,9 @@ function intersect(parts: JsonSchema[], root: JsonSchema, refs: string[]): JsonS
   if (at >= 0) {
     const { anyOf: a, oneOf: o, ...rest } = parts[at];
     const others = [...parts.slice(0, at), rest, ...parts.slice(at + 1)];
-    return { anyOf: ((a ?? o) as unknown[]).map((b) => intersect([...others, (isRecord(b) && flatten(b, root, refs)?.schema) || {}], root, refs)) };
+    return {
+      anyOf: ((a ?? o) as unknown[]).map((b) => intersect([...others, (isRecord(b) && flatten(b, root, refs)?.schema) || {}], root, refs))
+    };
   }
   let out: JsonSchema = {};
   const properties = new Map<string, unknown>();
@@ -244,13 +248,18 @@ function sharedName(node: JsonSchema): string | null {
 
 /** The schemas directly inside a node of the strict subset. */
 function children(node: JsonSchema): JsonSchema[] {
-  return [...(isRecord(node.properties) ? Object.values(node.properties) : []), ...(Array.isArray(node.anyOf) ? node.anyOf : []), ...(node.items !== undefined ? [node.items] : [])].filter(isRecord);
+  return [
+    ...(isRecord(node.properties) ? Object.values(node.properties) : []),
+    ...(Array.isArray(node.anyOf) ? node.anyOf : []),
+    ...(node.items !== undefined ? [node.items] : [])
+  ].filter(isRecord);
 }
 
 /** A copy of `node` with every child passed through `map`. Property keys stay own data, `__proto__` included. */
 function mapChildren(node: JsonSchema, map: (child: JsonSchema) => JsonSchema): JsonSchema {
   const out: JsonSchema = { ...node };
-  if (isRecord(node.properties)) out.properties = Object.fromEntries(Object.entries(node.properties).map(([k, v]) => [k, isRecord(v) ? map(v) : v]));
+  if (isRecord(node.properties))
+    out.properties = Object.fromEntries(Object.entries(node.properties).map(([k, v]) => [k, isRecord(v) ? map(v) : v]));
   if (Array.isArray(node.anyOf)) out.anyOf = node.anyOf.map((v) => (isRecord(v) ? map(v) : v));
   if (isRecord(node.items)) out.items = map(node.items);
   return out;
@@ -278,7 +287,7 @@ export function shareDefinitions(schema: JsonSchema): JsonSchema {
   const rootKeys = new Set(isRecord(schema.properties) ? Object.keys(schema.properties).map((k) => k.replace(/[^A-Za-z0-9-]+/g, '-')) : []);
   let root = schema;
   const defs: Record<string, JsonSchema> = {};
-  for (let next = 0; ; ) {
+  for (let next = 0; ;) {
     while (rootKeys.has(`d${next}`)) next++;
     const name = `d${next++}`;
     const ref = JSON.stringify({ $ref: `${DEF_PREFIX}${name}` }).length;
@@ -300,7 +309,8 @@ export function shareDefinitions(schema: JsonSchema): JsonSchema {
     }
     if (!best) break;
     const key = best.key;
-    const replace = (node: JsonSchema): JsonSchema => (JSON.stringify(node) === key ? { $ref: `${DEF_PREFIX}${name}` } : mapChildren(node, replace));
+    const replace = (node: JsonSchema): JsonSchema =>
+      JSON.stringify(node) === key ? { $ref: `${DEF_PREFIX}${name}` } : mapChildren(node, replace);
     defs[name] = JSON.parse(key) as JsonSchema;
     for (const [k, def] of Object.entries(defs)) if (k !== name) defs[k] = mapChildren(def, replace);
     root = replace(root);
@@ -389,6 +399,7 @@ export function decodeStrictValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(decodeStrictValue);
   if (!isRecord(value)) return value;
   const keys = Object.keys(value);
-  if (keys.length === 1 && keys[0] === OPEN_VALUE_KEY && typeof value[OPEN_VALUE_KEY] === 'string') return JSON.parse(value[OPEN_VALUE_KEY] as string);
+  if (keys.length === 1 && keys[0] === OPEN_VALUE_KEY && typeof value[OPEN_VALUE_KEY] === 'string')
+    return JSON.parse(value[OPEN_VALUE_KEY] as string);
   return Object.fromEntries(keys.map((k) => [k, decodeStrictValue(value[k])]));
 }

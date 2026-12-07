@@ -122,7 +122,11 @@ function askStarterPicture(opening: string, frame: KeptFrame): StarterHeld {
  * The starter's page pictured for `opening` at `frame`, decoded, while `wanted`: its description (as a kept picture's)
  * and its bitmap, once the main process has taken it.
  */
-export function useStarterPicture(opening: string | undefined, frame: KeptFrame | null, wanted: boolean): { info: KeptPageInfo; bitmap: ImageBitmap } | null {
+export function useStarterPicture(
+  opening: string | undefined,
+  frame: KeptFrame | null,
+  wanted: boolean
+): { info: KeptPageInfo; bitmap: ImageBitmap } | null {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const key = frame ? JSON.stringify(frame) : '';
   const h = starterHeld && !starterHeld.released && starterHeld.opening === opening && starterHeld.frame === key ? starterHeld : null;

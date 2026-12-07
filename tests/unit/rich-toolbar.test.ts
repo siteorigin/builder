@@ -15,7 +15,8 @@ const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';
 const SITE = 'http://bridge.test';
-const RICH = '<p>Intro words here</p><ul class="so-rich--bullet"><li>Alpha</li><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Gamma</li></ul><p>Outro</p>';
+const RICH =
+  '<p>Intro words here</p><ul class="so-rich--bullet"><li>Alpha</li><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Gamma</li></ul><p>Outro</p>';
 const FRAME = `<!doctype html><html><head><style>body{margin:0;padding-top:60px;font:18px/1.4 sans-serif}li{color:#333;font-weight:400}strong{font-weight:700}</style></head><body>
 <main data-so-node="s" data-so-ctx="page:p">
   <div class="so-rich" data-so-node="r" data-so-ctx="page:p">${RICH}</div>
@@ -29,7 +30,10 @@ let frame: Frame;
 
 type Message = { type: string; payload: { rich?: unknown; editId?: string } };
 const messages = () => page.evaluate<Message[]>(`window.seen`);
-const post = (type: string, payload: unknown) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+const post = (type: string, payload: unknown) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 async function beginEdit(node: string) {
   await page.evaluate(`window.seen = []`);
   await post('beginTextEdit', { desc: { ctx: 'page:p', node, items: '' }, editId: `e-${node}` });
@@ -82,7 +86,11 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
     // The host stands in for the editor: it answers the link field's check of each destination, as Canvas does.
@@ -163,7 +171,14 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await expect.poll(rich).not.toContain('<li>Outro');
     expect(await committed()).toEqual([
       { type: 'p', spans: [{ text: 'Intro words here' }] },
-      { type: 'ol', items: [[{ text: 'Alpha' }], [{ text: 'Beta', strong: true }, { text: ' ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }], [{ text: 'Gamma' }]] },
+      {
+        type: 'ol',
+        items: [
+          [{ text: 'Alpha' }],
+          [{ text: 'Beta', strong: true }, { text: ' ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }],
+          [{ text: 'Gamma' }]
+        ]
+      },
       { type: 'p', spans: [{ text: 'Outro' }] }
     ]);
   });
@@ -172,15 +187,25 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await beginEdit('r');
     await select('Beta', 2);
     await button('Numbered list').click();
-    await expect.poll(rich).toBe('<p>Intro words here</p><ol class="so-rich--number"><li>Alpha</li><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Gamma</li></ol><p>Outro</p>');
+    await expect
+      .poll(rich)
+      .toBe(
+        '<p>Intro words here</p><ol class="so-rich--number"><li>Alpha</li><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Gamma</li></ol><p>Outro</p>'
+      );
     // The caret stays where it was, so the next command acts on the same item.
-    expect(await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().anchorOffset, getSelection().isCollapsed]`)).toEqual(['Beta', 2, true]);
+    expect(
+      await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().anchorOffset, getSelection().isCollapsed]`)
+    ).toEqual(['Beta', 2, true]);
     expect(await button('Numbered list').getAttribute('aria-pressed')).toBe('true');
     await undo();
     await expect.poll(rich).toBe(RICH);
     await redo();
     await button('Bulleted list').click();
-    await expect.poll(rich).toBe('<p>Intro words here</p><ul class="so-rich--bullet"><li>Alpha</li><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Gamma</li></ul><p>Outro</p>');
+    await expect
+      .poll(rich)
+      .toBe(
+        '<p>Intro words here</p><ul class="so-rich--bullet"><li>Alpha</li><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Gamma</li></ul><p>Outro</p>'
+      );
   });
 
   it('adds, moves and removes list items, keeping their marks and links, each one Undo step', async () => {
@@ -188,16 +213,22 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await select('Beta', 2);
     expect(await button('Move item up').getAttribute('aria-disabled')).toBeNull();
     await button('Move item up').click();
-    await expect.poll(rich).toContain('<ul class="so-rich--bullet"><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Alpha</li><li>Gamma</li></ul>');
+    await expect
+      .poll(rich)
+      .toContain('<ul class="so-rich--bullet"><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Alpha</li><li>Gamma</li></ul>');
     expect(await button('Move item up').getAttribute('aria-disabled')).toBe('true');
     // The caret stays in the moved item's words, where it was in them.
     expect(await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().anchorOffset]`)).toEqual(['Beta', 2]);
     await button('Move item down').click();
     await button('Move item down').click();
-    await expect.poll(rich).toContain('<ul class="so-rich--bullet"><li>Alpha</li><li>Gamma</li><li><strong>Beta</strong> <a href="/about/">link</a></li></ul>');
+    await expect
+      .poll(rich)
+      .toContain('<ul class="so-rich--bullet"><li>Alpha</li><li>Gamma</li><li><strong>Beta</strong> <a href="/about/">link</a></li></ul>');
     expect(await button('Move item down').getAttribute('aria-disabled')).toBe('true');
     await undo();
-    await expect.poll(rich).toContain('<ul class="so-rich--bullet"><li>Alpha</li><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Gamma</li></ul>');
+    await expect
+      .poll(rich)
+      .toContain('<ul class="so-rich--bullet"><li>Alpha</li><li><strong>Beta</strong> <a href="/about/">link</a></li><li>Gamma</li></ul>');
     await button('Add item').click();
     // The new item's words are selected, so typing replaces them.
     expect(await frame.evaluate(`getSelection().toString()`)).toBe('New item');
@@ -210,7 +241,15 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await expect.poll(rich).toContain('<ul class="so-rich--bullet"><li>Alpha</li>');
     expect(await committed()).toEqual([
       { type: 'p', spans: [{ text: 'Intro words here' }] },
-      { type: 'ul', items: [[{ text: 'Alpha' }], [{ text: 'Beta', strong: true }, { text: ' ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }], [{ text: 'Delta' }], [{ text: 'Gamma' }]] },
+      {
+        type: 'ul',
+        items: [
+          [{ text: 'Alpha' }],
+          [{ text: 'Beta', strong: true }, { text: ' ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }],
+          [{ text: 'Delta' }],
+          [{ text: 'Gamma' }]
+        ]
+      },
       { type: 'p', spans: [{ text: 'Outro' }] }
     ]);
   });
@@ -242,8 +281,14 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await expect.poll(rich).toBe('<p><ul class="so-rich--bullet"><li>One</li></ul></p><h3>Heading</h3><p>Two</p>');
     await select('Two', 1);
     await button('Numbered list').click();
-    await expect.poll(rich).toBe('<p><ul class="so-rich--bullet"><li>One</li></ul></p><h3>Heading</h3><p><ol class="so-rich--number"><li>Two</li></ol></p>');
-    expect(await committed()).toEqual([{ type: 'ul', items: [[{ text: 'One' }]] }, { type: 'h3', spans: [{ text: 'Heading' }] }, { type: 'ol', items: [[{ text: 'Two' }]] }]);
+    await expect
+      .poll(rich)
+      .toBe('<p><ul class="so-rich--bullet"><li>One</li></ul></p><h3>Heading</h3><p><ol class="so-rich--number"><li>Two</li></ol></p>');
+    expect(await committed()).toEqual([
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'h3', spans: [{ text: 'Heading' }] },
+      { type: 'ol', items: [[{ text: 'Two' }]] }
+    ]);
   });
 
   it('turns a whole check list into a bulleted one, keeping the paragraph after it, in one Undo step', async () => {
@@ -253,7 +298,9 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await select('B', 1);
     expect(await button('Bulleted list').getAttribute('aria-pressed')).toBe('false');
     await button('Bulleted list').click();
-    await expect.poll(rich).toBe('<p>Intro</p><ul class="so-rich--bullet"><li>A <a href="/about/">link</a></li><li>B</li></ul><p>Outro</p>');
+    await expect
+      .poll(rich)
+      .toBe('<p>Intro</p><ul class="so-rich--bullet"><li>A <a href="/about/">link</a></li><li>B</li></ul><p>Outro</p>');
     expect(await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().anchorOffset]`)).toEqual(['B', 1]);
     expect(await button('Bulleted list').getAttribute('aria-pressed')).toBe('true');
     await undo();
@@ -274,10 +321,12 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
       await beginEdit('r');
       await select('Outro', 2);
       const text = await frame.locator('[data-so-node="r"]').boundingBox();
-      await expect.poll(async () => {
-        const bar = await toolbar().boundingBox();
-        return bar ? bar.y + bar.height : Infinity;
-      }).toBeLessThan(text!.y);
+      await expect
+        .poll(async () => {
+          const bar = await toolbar().boundingBox();
+          return bar ? bar.y + bar.height : Infinity;
+        })
+        .toBeLessThan(text!.y);
       expect((await toolbar().boundingBox())!.y).toBeLessThan(20);
     } finally {
       await post('commitTextEdit', {});
@@ -295,10 +344,14 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await button('Remove item').click();
     await expect.poll(rich).toBe('<ol class="so-rich--number"><li>First</li><li>Last</li></ol>');
     // A selection made backwards (Shift+Left) still runs backwards after the switch.
-    await frame.evaluate(`(() => { const t = [...document.querySelectorAll('[data-so-node="r"] li')].find((li) => li.textContent === 'Last').firstChild; getSelection().setBaseAndExtent(t, 3, t, 1); })()`);
+    await frame.evaluate(
+      `(() => { const t = [...document.querySelectorAll('[data-so-node="r"] li')].find((li) => li.textContent === 'Last').firstChild; getSelection().setBaseAndExtent(t, 3, t, 1); })()`
+    );
     await button('Bulleted list').click();
     await expect.poll(rich).toContain('<ul');
-    expect(await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().anchorOffset, getSelection().focusOffset]`)).toEqual(['Last', 3, 1]);
+    expect(
+      await frame.evaluate(`[getSelection().anchorNode.textContent, getSelection().anchorOffset, getSelection().focusOffset]`)
+    ).toEqual(['Last', 3, 1]);
   });
 
   it('keeps two links to the same place apart when their words have the same marks', async () => {
@@ -389,7 +442,9 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
     await page.keyboard.press('ArrowLeft');
     await expect.poll(() => frame.evaluate(focusedButton)).toBe('Move item up');
     await page.keyboard.press('Enter');
-    await expect.poll(rich).toContain('<ul class="so-rich--bullet"><li>Alpha</li><li>Gamma</li><li><strong>Beta</strong> <a href="/about/">link</a></li></ul>');
+    await expect
+      .poll(rich)
+      .toContain('<ul class="so-rich--bullet"><li>Alpha</li><li>Gamma</li><li><strong>Beta</strong> <a href="/about/">link</a></li></ul>');
     expect(await frame.evaluate(`document.activeElement && document.activeElement.getAttribute('data-so-node')`)).toBe('r');
     // Shift+Tab and Escape in the toolbar go back to the text too, with the selection it had.
     await page.keyboard.press('Tab');

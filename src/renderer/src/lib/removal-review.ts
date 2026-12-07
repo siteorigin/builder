@@ -53,7 +53,11 @@ export function whereIn(st: ProjectState, owner: OwnerRef, tree: NodeTree, nodeI
  * footer, then pages in the site's order, collection layouts, and other components' designs. Several in one place
  * follow the order they appear there, each named by where it sits.
  */
-export function placementRows(state: ProjectState, definitionId: string, holds: (node: InstanceNode) => boolean = () => true): PlacementRow[] {
+export function placementRows(
+  state: ProjectState,
+  definitionId: string,
+  holds: (node: InstanceNode) => boolean = () => true
+): PlacementRow[] {
   const groups: Array<{ owner: OwnerRef; label: string; nodeIds: string[] }> = [];
   for (const u of instancesOf(state, definitionId)) {
     if (!holds(u.node)) continue;
@@ -66,7 +70,8 @@ export function placementRows(state: ProjectState, definitionId: string, holds: 
   const placeName = (g: (typeof groups)[number]) => {
     if (g.owner.kind === 'shell') return `Shared ${g.label.toLowerCase()}`;
     if (g.owner.kind === 'component') return `Inside ${g.label}`;
-    if (g.owner.kind === 'page' && titles.indexOf(g.label) !== titles.lastIndexOf(g.label)) return `${g.label} (${state.pages[g.owner.id]?.route ?? ''})`;
+    if (g.owner.kind === 'page' && titles.indexOf(g.label) !== titles.lastIndexOf(g.label))
+      return `${g.label} (${state.pages[g.owner.id]?.route ?? ''})`;
     return g.label;
   };
   return groups.flatMap((g): PlacementRow[] => {
@@ -75,12 +80,20 @@ export function placementRows(state: ProjectState, definitionId: string, holds: 
     const tree = treeFor(state, g.owner);
     const order = tree ? documentOrder(tree) : [];
     const ids = [...g.nodeIds].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    return ids.map((nodeId, i) => ({ owner: g.owner, nodeId, place, where: `${tree ? `${whereIn(state, g.owner, tree, nodeId)} · ` : ''}${i + 1} of ${ids.length}` }));
+    return ids.map((nodeId, i) => ({
+      owner: g.owner,
+      nodeId,
+      place,
+      where: `${tree ? `${whereIn(state, g.owner, tree, nodeId)} · ` : ''}${i + 1} of ${ids.length}`
+    }));
   });
 }
 
 /** What keeps a component from being deleted: each placement, and the code components whose source needs it. */
-export function componentRemovalReview(state: ProjectState, definitionId: string): { rows: PlacementRow[]; dependents: ComponentDefinition[] } {
+export function componentRemovalReview(
+  state: ProjectState,
+  definitionId: string
+): { rows: PlacementRow[]; dependents: ComponentDefinition[] } {
   return { rows: placementRows(state, definitionId), dependents: dependentsOf(state, definitionId) };
 }
 
@@ -99,14 +112,20 @@ export interface SlotRemovalPlan {
 const slotName = (label: unknown, slot: string) => (typeof label === 'string' && label.trim() ? label : slot);
 
 /** Code that places a component and fills one of its slots, which it reads by the slot's prop. */
-const codeCaller = (state: ProjectState, defId: string, slot: string) => Object.values(state.components).find((d) => codeImports(state, d, defId) && !!d.source?.includes(slotIdent(slot)));
+const codeCaller = (state: ProjectState, defId: string, slot: string) =>
+  Object.values(state.components).find((d) => codeImports(state, d, defId) && !!d.source?.includes(slotIdent(slot)));
 
 /**
  * Content a change to designs would stop showing while it stays in the project (`after` is the project with the change
  * made): a slot of a changed design, other than `removed`, that a placement which stays fills and the design showed it
  * before but not after, its last place having gone with the change; or such a slot that code placing the design fills.
  */
-function hiddenElsewhere(state: ProjectState, after: ProjectState, designs: Iterable<string>, removed: { defId: string; slot: string; label: string }): string | undefined {
+function hiddenElsewhere(
+  state: ProjectState,
+  after: ProjectState,
+  designs: Iterable<string>,
+  removed: { defId: string; slot: string; label: string }
+): string | undefined {
   for (const id of designs) {
     const was = own(state.components, id);
     const next = own(after.components, id);
@@ -152,7 +171,11 @@ export function planSlotRemoval(state: ProjectState, definitionId: string, slot:
   if (!def || !decl) return null;
   const label = slotName(decl.label, slot);
   const rows = placementRows(state, definitionId, (n) => fillsSlot(n, slot));
-  const damaged = (at: string) => ({ rows, items: 0, problem: `What the “${label}” slot holds on ${at} is damaged, so it can’t be removed from here. Go to that placement and remove what it holds, or undo the change that damaged it.` });
+  const damaged = (at: string) => ({
+    rows,
+    items: 0,
+    problem: `What the “${label}” slot holds on ${at} is damaged, so it can’t be removed from here. Go to that placement and remove what it holds, or undo the change that damaged it.`
+  });
   // The content each place holds in the slot, by place. A piece listed twice (in one slot or two) is a hand edit's.
   const byOwner = new Map<string, { owner: OwnerRef; tree: NodeTree; held: string[] }>();
   for (const r of rows) {
@@ -162,20 +185,36 @@ export function planSlotRemoval(state: ProjectState, definitionId: string, slot:
     const at = `${r.place}${r.where ? ` (${r.where})` : ''}`;
     const key = `${r.owner.kind}:${r.owner.id}`;
     const entry = byOwner.get(key) ?? (tree ? { owner: r.owner, tree, held: [] } : undefined);
-    if (!entry || !Array.isArray(held) || new Set(held).size !== held.length || held.some((id) => typeof id !== 'string' || !own(entry.tree.nodes, id) || entry.held.includes(id))) return damaged(at);
+    if (
+      !entry ||
+      !Array.isArray(held) ||
+      new Set(held).size !== held.length ||
+      held.some((id) => typeof id !== 'string' || !own(entry.tree.nodes, id) || entry.held.includes(id))
+    )
+      return damaged(at);
     entry.held.push(...held);
     byOwner.set(key, entry);
   }
   // Code that places the component and fills the slot reads it by its prop: removed, what it puts there would not show.
   const caller = codeCaller(state, def.id, slot);
-  if (caller) return { rows, items: 0, problem: `The code of ${caller.name} places ${def.name} and fills its “${label}” slot. Removed, what that code puts there would no longer show. Change that code first.` };
+  if (caller)
+    return {
+      rows,
+      items: 0,
+      problem: `The code of ${caller.name} places ${def.name} and fills its “${label}” slot. Removed, what that code puts there would no longer show. Change that code first.`
+    };
   const operations: EditOperation[] = [];
   for (const { owner, tree, held } of byOwner.values()) {
     // A piece inside another that goes (a placement held in the slot, holding more there itself) goes with it.
     const inside = new Set<string>();
     for (const id of held) for (const sub of subtreeIds(tree, id).slice(1)) inside.add(sub);
     const roots = held.filter((id) => !inside.has(id));
-    if (!roots.length) return { rows, items: 0, problem: `What the “${label}” slot holds is damaged (it holds itself), so it can’t be removed from here. Undo the change that damaged it.` };
+    if (!roots.length)
+      return {
+        rows,
+        items: 0,
+        problem: `What the “${label}” slot holds is damaged (it holds itself), so it can’t be removed from here. Undo the change that damaged it.`
+      };
     for (const nodeId of roots) operations.push({ type: 'node.remove', owner, nodeId });
   }
   operations.push({ type: 'component.removeSlot', definitionId, slot });
@@ -187,7 +226,12 @@ export function planSlotRemoval(state: ProjectState, definitionId: string, slot:
     after = applyOperations(state, operations).state;
   } catch (e) {
     // Said as the engine says it, without the step of the batch it came from.
-    return { rows, items: 0, problem: e instanceof Error ? e.message.replace(/^Operation \d+ \([\w.]+\): /, '') : `The “${label}” slot can’t be removed with its content.` };
+    return {
+      rows,
+      items: 0,
+      problem:
+        e instanceof Error ? e.message.replace(/^Operation \d+ \([\w.]+\): /, '') : `The “${label}” slot can’t be removed with its content.`
+    };
   }
   const designs = new Set([def.id, ...[...byOwner.values()].flatMap((o) => (o.owner.kind === 'component' ? [o.owner.id] : []))]);
   const hidden = hiddenElsewhere(state, after, designs, { defId: def.id, slot, label });

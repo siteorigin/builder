@@ -38,7 +38,7 @@ const ENTRY = [
   'registerPacks(window.__packs);',
   'let revision = 0;',
   "window.show = (state, workspaceKey = 'w1') => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey, conflicts: [], recentExports: [], diagnostics: [] } }));",
-  "window.developer = () => flushSync(() => useStore.setState({ settings: { ...(useStore.getState().settings ?? {}), developerMode: true } }));",
+  'window.developer = () => flushSync(() => useStore.setState({ settings: { ...(useStore.getState().settings ?? {}), developerMode: true } }));',
   'window.confirms = () => pendingConfirms().map((c) => ({ title: c.title, details: c.details ?? [] }));',
   'window.answerConfirm = (ok) => pendingConfirms()[0].resolve(ok);',
   "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body ss', style: { height: '860px', overflow: 'auto' } }, h(SiteSettingsSections, { group: 'commerce', say: () => {} })))); };"
@@ -68,10 +68,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'site-shopify', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'site-shopify',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -80,21 +96,100 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-const DEMO: ShopifyConnection = { connectionId: 'shop-demo1', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
-const LIVE: ShopifyConnection = { connectionId: 'shop-live1', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef' };
-const SHOP = { name: 'Candles', currency: 'USD', products: [{ id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle', title: 'Deep Orange Soy Candle', price: { amount: '25.0', currencyCode: 'USD' }, imageUrl: null }], collections: [{ id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels', title: 'Earthen Glow Vessels' }], moreProducts: true, moreCollections: false };
-const CONNECTED: ShopifyCheck = { state: 'connected-demo', message: 'Connected to the Candles demo store.', remedies: [], shop: SHOP, checkedAt: '2026-12-02T00:00:00.000Z' };
+const DEMO: ShopifyConnection = {
+  connectionId: 'shop-demo1',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
+const LIVE: ShopifyConnection = {
+  connectionId: 'shop-live1',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'harbour-lane.myshopify.com',
+  apiVersion: '2026-10',
+  publicToken: '0123456789abcdef0123456789abcdef'
+};
+const SHOP = {
+  name: 'Candles',
+  currency: 'USD',
+  products: [
+    {
+      id: 'gid://shopify/Product/4444',
+      handle: 'deep-orange-soy-candle',
+      title: 'Deep Orange Soy Candle',
+      price: { amount: '25.0', currencyCode: 'USD' },
+      imageUrl: null
+    }
+  ],
+  collections: [{ id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels', title: 'Earthen Glow Vessels' }],
+  moreProducts: true,
+  moreCollections: false
+};
+const CONNECTED: ShopifyCheck = {
+  state: 'connected-demo',
+  message: 'Connected to the Candles demo store.',
+  remedies: [],
+  shop: SHOP,
+  checkedAt: '2026-12-02T00:00:00.000Z'
+};
 const TOKENS_PATH = 'Shopify admin > Sales channels > Headless > your storefront > Storefront API > Manage > Credentials';
-const REFUSED: ShopifyCheck = { state: 'invalid-credentials', message: 'Shopify refused the token.', remedies: ['token', 'headless-channel'], checkedAt: '2026-12-02T00:00:00.000Z' };
-const LIVE_SHOP = { name: 'Harbour Lane', currency: 'NZD', products: [{ id: 'gid://shopify/Product/9001', handle: 'linen-apron', title: 'Linen Apron', price: { amount: '48.0', currencyCode: 'NZD' }, imageUrl: null }], collections: [], moreProducts: false, moreCollections: false };
-const LIVE_CHECK: ShopifyCheck = { state: 'connected-live', message: 'Connected to Harbour Lane.', remedies: [], shop: LIVE_SHOP, checkedAt: '2026-12-02T00:00:00.000Z' };
-const FILES = ['src/routes/api/shopify/products/+server.ts', 'src/routes/api/shopify/product/+server.ts', 'src/routes/api/shopify/cart/+server.ts'];
-const endpoints = (over: Record<string, unknown> = {}) => ({ ok: true, status: { endpoints: { installed: FILES, changed: [], missing: [], local: { SHOPIFY_STORE_DOMAIN: true, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: false }, domain: LIVE.shopDomain, declared: true, ...over }, demoAllowed: false } });
+const REFUSED: ShopifyCheck = {
+  state: 'invalid-credentials',
+  message: 'Shopify refused the token.',
+  remedies: ['token', 'headless-channel'],
+  checkedAt: '2026-12-02T00:00:00.000Z'
+};
+const LIVE_SHOP = {
+  name: 'Harbour Lane',
+  currency: 'NZD',
+  products: [
+    {
+      id: 'gid://shopify/Product/9001',
+      handle: 'linen-apron',
+      title: 'Linen Apron',
+      price: { amount: '48.0', currencyCode: 'NZD' },
+      imageUrl: null
+    }
+  ],
+  collections: [],
+  moreProducts: false,
+  moreCollections: false
+};
+const LIVE_CHECK: ShopifyCheck = {
+  state: 'connected-live',
+  message: 'Connected to Harbour Lane.',
+  remedies: [],
+  shop: LIVE_SHOP,
+  checkedAt: '2026-12-02T00:00:00.000Z'
+};
+const FILES = [
+  'src/routes/api/shopify/products/+server.ts',
+  'src/routes/api/shopify/product/+server.ts',
+  'src/routes/api/shopify/cart/+server.ts'
+];
+const endpoints = (over: Record<string, unknown> = {}) => ({
+  ok: true,
+  status: {
+    endpoints: {
+      installed: FILES,
+      changed: [],
+      missing: [],
+      local: { SHOPIFY_STORE_DOMAIN: true, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: false },
+      domain: LIVE.shopDomain,
+      declared: true,
+      ...over
+    },
+    demoAllowed: false
+  }
+});
 
 const blank = () => createStarterState('business', 'Harbour Lane', false);
 const connected = (connection: ShopifyConnection) => applyOperations(blank(), [{ type: 'shopify.connect', connection } as never]).state;
 /** `state` for a site with a server, where the endpoints are offered. */
-const onServer = (state: ReturnType<typeof blank>) => applyOperations(state, [{ type: 'site.update', deployTarget: 'node' } as never]).state;
+const onServer = (state: ReturnType<typeof blank>) =>
+  applyOperations(state, [{ type: 'site.update', deployTarget: 'node' } as never]).state;
 
 describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -121,7 +216,10 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
     await page.evaluate("window.answers['project.shopifyStatus'] = { ok: true, status: { endpoints: null, demoAllowed: false } }");
@@ -132,13 +230,17 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
   });
 
   const mount = (state: ProjectState) => page.evaluate(`window.mount(${JSON.stringify(state)})`);
-  const show = (state: ProjectState, workspaceKey = 'w1') => page.evaluate(`window.show(${JSON.stringify(state)}, ${JSON.stringify(workspaceKey)})`);
+  const show = (state: ProjectState, workspaceKey = 'w1') =>
+    page.evaluate(`window.show(${JSON.stringify(state)}, ${JSON.stringify(workspaceKey)})`);
   /** Answer `path` only once the test says so: release(value) does. */
-  const deferred = (path: string) => page.evaluate(`window.answers[${JSON.stringify(path)}] = () => new Promise((r) => (window.release = r))`);
+  const deferred = (path: string) =>
+    page.evaluate(`window.answers[${JSON.stringify(path)}] = () => new Promise((r) => (window.release = r))`);
   const release = (value: unknown) => page.evaluate(`window.release(${JSON.stringify(value)})`);
-  const confirms = () => page.evaluate('window.confirms()') as Promise<Array<{ title: string; details: Array<{ kind: string; text: string }> }>>;
+  const confirms = () =>
+    page.evaluate('window.confirms()') as Promise<Array<{ title: string; details: Array<{ kind: string; text: string }> }>>;
   const answer = (path: string, value: unknown) => page.evaluate(`window.answers[${JSON.stringify(path)}] = ${JSON.stringify(value)}`);
-  const calls = (path: string) => page.evaluate(`window.calls.filter((c) => c.path === ${JSON.stringify(path)}).map((c) => c.args)`) as Promise<unknown[][]>;
+  const calls = (path: string) =>
+    page.evaluate(`window.calls.filter((c) => c.path === ${JSON.stringify(path)}).map((c) => c.args)`) as Promise<unknown[][]>;
   const button = (name: string) => page.getByRole('button', { name, exact: true });
 
   it('tests a demo store before it can be connected, then connects it, showing what the test found', async () => {
@@ -174,7 +276,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     expect(await page.getByText(/Publish products and collections to the Headless sales channel/).count()).toBe(0);
     expect(await page.getByText(/Check the public token/).count()).toBe(1);
     expect(await button('Connect').isDisabled()).toBe(true);
-    expect(await calls('project.shopifyTest')).toEqual([[{ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: 'ffffffffffffffffffffffffffffffff' } }, 'w1']]);
+    expect(await calls('project.shopifyTest')).toEqual([
+      [{ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: 'ffffffffffffffffffffffffffffffff' } }, 'w1']
+    ]);
     // Changing what was tested asks for a test again.
     await answer('project.shopifyTest', { ok: true, check: { ...CONNECTED, state: 'connected-live' } });
     await button('Test connection').click();
@@ -185,13 +289,17 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await page.getByRole('textbox', { name: 'Public access token' }).fill('');
     await answer('project.shopifyTest', { ok: true, check: REFUSED });
     await button('Test connection').click();
-    await expect.poll(() => page.getByText(`Add the storefront’s token: copy the Storefront API public access token from ${TOKENS_PATH}.`).count()).toBe(1);
+    await expect
+      .poll(() => page.getByText(`Add the storefront’s token: copy the Storefront API public access token from ${TOKENS_PATH}.`).count())
+      .toBe(1);
     // So is a saved store's replacement token that Shopify refuses.
     await mount(connected(LIVE));
     await button('Replace token').click();
     await page.getByRole('textbox', { name: 'Public access token' }).fill('ffffffffffffffffffffffffffffffff');
     await button('Test connection').click();
-    await expect.poll(() => page.getByText(`Check the token: copy the Storefront API public access token from ${TOKENS_PATH}.`).count()).toBe(1);
+    await expect
+      .poll(() => page.getByText(`Check the token: copy the Storefront API public access token from ${TOKENS_PATH}.`).count())
+      .toBe(1);
   });
 
   it('sends a new store to Shopify, then on to connecting it', async () => {
@@ -226,7 +334,10 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await button('Open Shopify admin').click();
     await expect.poll(() => calls('app.openExternal')).toEqual([['https://admin.shopify.com/store/harbour-lane']]);
     expect(await page.getByRole('switch', { name: 'Allow publishing a demo website' }).count()).toBe(0);
-    await answer('project.shopifyTest', { ok: true, check: { ...CONNECTED, state: 'connected-live', message: 'Connected to Harbour Lane.' } });
+    await answer('project.shopifyTest', {
+      ok: true,
+      check: { ...CONNECTED, state: 'connected-live', message: 'Connected to Harbour Lane.' }
+    });
     await button('Test connection').click();
     await expect.poll(() => page.locator('.shopify-state').textContent()).toBe('Connected');
     // The site's own connection is tested: no draft is sent.
@@ -255,7 +366,14 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await answer('project.shopifySave', { ok: true, revision: 2, check: { ...LIVE_CHECK, checkoutNotice: NOTICE }, connection: LIVE });
     await button('Connect').click();
     await show(connected(LIVE));
-    await expect.poll(() => page.getByRole('status').filter({ hasText: `Connected: Harbour Lane. ${NOTICE}` }).count()).toBe(1);
+    await expect
+      .poll(() =>
+        page
+          .getByRole('status')
+          .filter({ hasText: `Connected: Harbour Lane. ${NOTICE}` })
+          .count()
+      )
+      .toBe(1);
     expect(await page.locator('.shopify-checkout-notice.is-saved').getByText(NOTICE, { exact: true }).count()).toBe(1);
   });
 
@@ -269,7 +387,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await mount(state);
     await expect.poll(() => page.getByText('Chosen from another store (1)').count()).toBe(1);
     // Two pages of the store's products: the second asked for with the first's cursor.
-    await page.evaluate(`window.answers['project.shopifyCatalogue'] = (req) => req.after === 'page-1' ? { ok: true, connectionId: 'shop-live1', items: [{ id: 'gid://shopify/Product/9001', handle: 'soy-candle', title: 'Soy Candle' }], cursor: null } : { ok: true, connectionId: 'shop-live1', items: [{ id: 'gid://shopify/Product/9000', handle: 'beeswax-candle', title: 'Beeswax Candle' }], cursor: 'page-1' }`);
+    await page.evaluate(
+      `window.answers['project.shopifyCatalogue'] = (req) => req.after === 'page-1' ? { ok: true, connectionId: 'shop-live1', items: [{ id: 'gid://shopify/Product/9001', handle: 'soy-candle', title: 'Soy Candle' }], cursor: null } : { ok: true, connectionId: 'shop-live1', items: [{ id: 'gid://shopify/Product/9000', handle: 'beeswax-candle', title: 'Beeswax Candle' }], cursor: 'page-1' }`
+    );
     await answer('project.shopifyRemap', { ok: true, revision: 3 });
     await button('Choose again').click();
     expect(await page.getByRole('textbox', { name: 'Search the store’s products' }).inputValue()).toBe('deep orange soy candle');
@@ -282,7 +402,19 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     expect(await button('Beeswax Candle').count()).toBe(1);
     expect(await button('More').count()).toBe(0);
     await button('Soy Candle').click();
-    await expect.poll(() => calls('project.shopifyRemap')).toEqual([[{ connectionId: 'shop-live1', place: { owner: at.owner, nodeId: node.id, path: ['props', 'featured'] }, from, id: 'gid://shopify/Product/9001' }, 'w1']]);
+    await expect
+      .poll(() => calls('project.shopifyRemap'))
+      .toEqual([
+        [
+          {
+            connectionId: 'shop-live1',
+            place: { owner: at.owner, nodeId: node.id, path: ['props', 'featured'] },
+            from,
+            id: 'gid://shopify/Product/9001'
+          },
+          'w1'
+        ]
+      ]);
     expect(await calls('project.shopifyCatalogue')).toEqual([
       [{ kind: 'product', search: 'deep orange soy candle' }, 'w1'],
       [{ kind: 'product', search: 'deep orange soy candle', after: 'page-1' }, 'w1']
@@ -291,7 +423,12 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await page.getByRole('textbox', { name: 'Search the store’s products' }).fill('apron');
     expect(await button('Soy Candle').count()).toBe(0);
     // A search answered from another store (the site switched meanwhile) offers nothing to choose.
-    await answer('project.shopifyCatalogue', { ok: true, connectionId: 'shop-other', items: [{ id: 'gid://shopify/Product/1', handle: 'apron', title: 'Apron' }], cursor: null });
+    await answer('project.shopifyCatalogue', {
+      ok: true,
+      connectionId: 'shop-other',
+      items: [{ id: 'gid://shopify/Product/1', handle: 'apron', title: 'Apron' }],
+      cursor: null
+    });
     await button('Search').click();
     await expect.poll(() => page.getByText('The site’s store changed meanwhile. Search again.').count()).toBe(1);
     expect(await button('Apron').count()).toBe(0);
@@ -310,7 +447,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await expect.poll(() => page.getByText('Linen Apron').count()).toBe(1);
     await answer('project.shopifySave', { ok: true, revision: 2, check: LIVE_CHECK, connection: LIVE });
     await button('Switch to this store').click();
-    await expect.poll(() => calls('project.shopifySave')).toEqual([[{ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: LIVE.publicToken } }, 'w1']]);
+    await expect
+      .poll(() => calls('project.shopifySave'))
+      .toEqual([[{ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: LIVE.publicToken } }, 'w1']]);
     // Until the editor shows the live store saved, neither store's report is beside the demo store.
     await expect.poll(() => button('Switch to my store').count()).toBe(1);
     expect(await page.getByText('Linen Apron').count()).toBe(0);
@@ -353,7 +492,11 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await answer('project.shopifyTest', { ok: true, check: CONNECTED });
     await button('Test connection').click();
     await expect.poll(() => page.getByText('Deep Orange Soy Candle').count()).toBe(1);
-    await answer('project.shopifySave', { ok: false, message: 'The project changed while the store was being tested, so it was not saved. Save it again.', check: CONNECTED });
+    await answer('project.shopifySave', {
+      ok: false,
+      message: 'The project changed while the store was being tested, so it was not saved. Save it again.',
+      check: CONNECTED
+    });
     await button('Connect').click();
     await expect.poll(() => page.getByRole('alert').filter({ hasText: 'so it was not saved' }).count()).toBe(1);
     expect(await page.getByText('Deep Orange Soy Candle').count()).toBe(1);
@@ -393,7 +536,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await expect.poll(async () => (await confirms()).length).toBe(1);
     expect((await confirms())[0].details.map((d) => d.kind)).toEqual(['undo']);
     await page.evaluate('window.answerConfirm(true)');
-    await expect.poll(async () => (await calls('project.shopifyDisconnect')).at(-1)).toEqual([{ connectionId: 'shop-live1', endpoints: false }, 'w1']);
+    await expect
+      .poll(async () => (await calls('project.shopifyDisconnect')).at(-1))
+      .toEqual([{ connectionId: 'shop-live1', endpoints: false }, 'w1']);
   });
 
   it('asks what goes with the store as it is on disk at Disconnect, and does not offer it over an endpoint changed', async () => {
@@ -424,7 +569,9 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await expect.poll(() => button('Install the missing endpoints').count()).toBe(1);
     expect(await button('Replace token').count()).toBe(1);
     // The list says which routes are not there.
-    expect((await page.locator('.shopify-endpoints').getByRole('listitem').allInnerTexts()).map((t) => /not there$/.test(t.trim()))).toEqual([false, true, true]);
+    expect(
+      (await page.locator('.shopify-endpoints').getByRole('listitem').allInnerTexts()).map((t) => /not there$/.test(t.trim()))
+    ).toEqual([false, true, true]);
     await answer('project.shopifyInstallEndpoints', { ok: true, files: FILES.slice(1) });
     await button('Install the missing endpoints').click();
     await expect.poll(() => calls('project.shopifyInstallEndpoints')).toEqual([[{ connectionId: 'shop-live1' }, 'w1']]);
@@ -435,17 +582,31 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     expect(await page.getByText('The endpoints name candles.mock.shop in .env, not this store, so they answer nothing.').count()).toBe(1);
     // Installed by the assistant (#3222): no store named and no private token, so they ask the site's store as a
     // browser would, and nothing needs repairing. A private token with no store named does.
-    await answer('project.shopifyStatus', endpoints({ domain: null, local: { SHOPIFY_STORE_DOMAIN: false, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: false } }));
+    await answer(
+      'project.shopifyStatus',
+      endpoints({ domain: null, local: { SHOPIFY_STORE_DOMAIN: false, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: false } })
+    );
     await show(onServer(connected({ ...LIVE, publicToken: 'd'.repeat(32) })));
-    await expect.poll(() => page.getByText('Signs in with the public token: give it a private token to sign in as a server.').count()).toBe(1);
+    await expect
+      .poll(() => page.getByText('Signs in with the public token: give it a private token to sign in as a server.').count())
+      .toBe(1);
     expect(await button('Point them at this store').count()).toBe(0);
     expect(await page.getByText(/answer nothing/).count()).toBe(0);
-    await answer('project.shopifyStatus', endpoints({ domain: null, local: { SHOPIFY_STORE_DOMAIN: false, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: true } }));
+    await answer(
+      'project.shopifyStatus',
+      endpoints({ domain: null, local: { SHOPIFY_STORE_DOMAIN: false, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: true } })
+    );
     await show(onServer(connected({ ...LIVE, publicToken: 'c'.repeat(32) })));
     await expect.poll(() => button('Point them at this store').count()).toBe(1);
     expect(await page.getByText('The private token in .env names no store, so the endpoints answer nothing.').count()).toBe(1);
     // The store they name in other case or with spaces around it is this one, as the endpoints read it.
-    await answer('project.shopifyStatus', endpoints({ domain: ` ${LIVE.shopDomain.toUpperCase()} `, local: { SHOPIFY_STORE_DOMAIN: true, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: true } }));
+    await answer(
+      'project.shopifyStatus',
+      endpoints({
+        domain: ` ${LIVE.shopDomain.toUpperCase()} `,
+        local: { SHOPIFY_STORE_DOMAIN: true, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: true }
+      })
+    );
     await show(onServer(connected({ ...LIVE, publicToken: 'f'.repeat(32) })));
     await expect.poll(() => page.getByText('Signs in with the private token saved in .env.').count()).toBe(1);
     expect(await page.getByText(/answer nothing/).count()).toBe(0);
@@ -478,7 +639,11 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await expect.poll(() => button('Install endpoints').count()).toBe(1);
     const section = page.locator('.shopify-endpoints');
     // Listed as the installed state lists them, with nothing said of files that were never installed.
-    expect((await section.getByRole('listitem').allInnerTexts()).map((t) => t.trim())).toEqual(['GET /api/shopify/products', 'GET /api/shopify/product', 'POST /api/shopify/cart']);
+    expect((await section.getByRole('listitem').allInnerTexts()).map((t) => t.trim())).toEqual([
+      'GET /api/shopify/products',
+      'GET /api/shopify/product',
+      'POST /api/shopify/cart'
+    ]);
     expect(await section.getByText(`Optional. Find it in ${TOKENS_PATH}.`, { exact: true }).count()).toBe(1);
     expect(await section.getByText(/\.env|never shown/).count()).toBe(0);
     // The list, the field and the button in that order, each set well apart from what is above it.
@@ -501,5 +666,4 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await show(onServer(connected({ ...DEMO, connectionId: 'shop-demo2' })));
     await expect.poll(() => button('Install the missing endpoints').count()).toBe(1);
   });
-
 });

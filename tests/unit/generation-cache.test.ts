@@ -26,8 +26,11 @@ const exported = (s: ProjectState): ProjectState => ({ ...s, published: withPubl
 const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const page = (id: string) => ({ kind: 'page' as const, id });
 const firstInstance = (s: ProjectState, pageId: string, propType = 'string') =>
-  Object.values(s.pages[pageId].nodes).find((n) => n.kind === 'instance' && Object.values(s.components[n.definitionId]?.properties ?? {}).some((p) => p.type === propType)) as InstanceNode;
-const propOf = (s: ProjectState, n: InstanceNode, propType = 'string') => Object.entries(s.components[n.definitionId].properties).find(([, p]) => p.type === propType)![0];
+  Object.values(s.pages[pageId].nodes).find(
+    (n) => n.kind === 'instance' && Object.values(s.components[n.definitionId]?.properties ?? {}).some((p) => p.type === propType)
+  ) as InstanceNode;
+const propOf = (s: ProjectState, n: InstanceNode, propType = 'string') =>
+  Object.entries(s.components[n.definitionId].properties).find(([, p]) => p.type === propType)![0];
 
 /**
  * A 21-page site: the business starter, fifteen more service pages, a projects index listing two project pages, a
@@ -42,7 +45,8 @@ function multiPageSite() {
     name: 'Note',
     properties: { heading: P.str('Heading', 'A note'), body: P.str('Body', 'Kept short.') },
     parts: { root: { nodeId: 'root', label: 'Note' } },
-    build: (b) => b.el('root', 'section', {}, [b.el('inner', 'div', {}, [b.text('heading', 'h2', prop('heading')), b.text('body', 'p', prop('body'))])])
+    build: (b) =>
+      b.el('root', 'section', {}, [b.el('inner', 'div', {}, [b.text('heading', 'h2', prop('heading')), b.text('body', 'p', prop('body'))])])
   });
   s = apply(s, { type: 'node.insert', owner: page(about), definitionId: note.id } as EditOperation);
   for (let i = 0; i < 15; i++) s = apply(s, { type: 'page.duplicate', pageId: i % 2 ? about : contact, title: `Service ${i}` });
@@ -58,11 +62,24 @@ function multiPageSite() {
       type: 'node.insert',
       owner: page('pg_projects'),
       componentId: 'content.pages',
-      props: { heading: 'Our projects', items: [{ pageLink: { type: 'page', target: 'pg_kitchens' } }, { pageLink: { type: 'page', target: 'pg_gardens' }, title: 'Garden rooms' }] }
+      props: {
+        heading: 'Our projects',
+        items: [
+          { pageLink: { type: 'page', target: 'pg_kitchens' } },
+          { pageLink: { type: 'page', target: 'pg_gardens' }, title: 'Garden rooms' }
+        ]
+      }
     }
   ]);
   s = listed.state;
-  const coded = applyOperations(s, [{ type: 'component.createCode', name: 'Opening hours', source: '<p class="hours">Open {days}</p>\n\n<script>\n\tlet { days = "Mon to Fri" } = $props();\n</script>\n', properties: { days: { type: 'string', label: 'Days', default: 'Mon to Fri' } } }]);
+  const coded = applyOperations(s, [
+    {
+      type: 'component.createCode',
+      name: 'Opening hours',
+      source: '<p class="hours">Open {days}</p>\n\n<script>\n\tlet { days = "Mon to Fri" } = $props();\n</script>\n',
+      properties: { days: { type: 'string', label: 'Days', default: 'Mon to Fri' } }
+    }
+  ]);
   s = coded.state;
   const codeId = coded.results[0].definitionId as string;
   s = apply(s, { type: 'node.insert', owner: page(contact), definitionId: codeId } as EditOperation);
@@ -72,7 +89,10 @@ function multiPageSite() {
 /** Runs both kinds of generation through `cache`, checks each against a full run, and says what each had to make. */
 function check(state: ProjectState, cache: GenerationCache) {
   const made: Record<'clean' | 'dev', string[]> = { clean: [], dev: [] };
-  for (const [mode, opts] of [['clean', {}], ['dev', { instrument: true }]] as const) {
+  for (const [mode, opts] of [
+    ['clean', {}],
+    ['dev', { instrument: true }]
+  ] as const) {
     const incremental = generateProject(state, opts, cache);
     made[mode] = cache.made.slice();
     expect([...incremental]).toEqual([...generateProject(state, opts)]);
@@ -120,9 +140,17 @@ describe('incremental generation (#183)', () => {
 
     // The shared header: the layout, never a page.
     const headerInst = Object.values(s.site.shell.header.nodes).find((n) => n.kind === 'instance') as InstanceNode;
-    const headerProp = Object.entries(s.components[headerInst.definitionId].properties).find(([, p]) => p.type === 'string' || p.type === 'list')![0];
+    const headerProp = Object.entries(s.components[headerInst.definitionId].properties).find(
+      ([, p]) => p.type === 'string' || p.type === 'list'
+    )![0];
     const headerValue = s.components[headerInst.definitionId].properties[headerProp].type === 'list' ? [] : 'Studio';
-    s = apply(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerInst.id, prop: headerProp, value: headerValue });
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: headerInst.id,
+      prop: headerProp,
+      value: headerValue
+    });
     made = check(s, cache);
     expect(made.clean).toContain('layout#clean');
     expect(made.clean.some((k) => k.startsWith('page:'))).toBe(false);
@@ -136,13 +164,24 @@ describe('incremental generation (#183)', () => {
     s = applyOperations(s, [{ type: 'component.fork', definitionId: inst.definitionId }]).state;
     check(s, cache);
     const def = s.components[noteId];
-    s = apply(s, { type: 'node.setStyle', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], scope: 'base', property: 'paddingBlock', value: '40px' });
+    s = apply(s, {
+      type: 'node.setStyle',
+      owner: { kind: 'component', id: def.id },
+      nodeId: def.tree!.rootIds[0],
+      scope: 'base',
+      property: 'paddingBlock',
+      value: '40px'
+    });
     made = check(s, cache);
     expect(made.clean).toEqual(expect.arrayContaining(['components.css']));
 
     // A code component's source, a new address for a page, a new Home page (its old address keeps working), then a
     // new and a removed page.
-    s = apply(s, { type: 'component.updateSource', definitionId: codeId, source: s.components[codeId].source!.replace('Open', 'Opening') } as EditOperation);
+    s = apply(s, {
+      type: 'component.updateSource',
+      definitionId: codeId,
+      source: s.components[codeId].source!.replace('Open', 'Opening')
+    } as EditOperation);
     check(s, cache);
     s = exported(apply(exported(s), { type: 'page.update', pageId: about, route: '/about-us/' }));
     check(s, cache);
@@ -195,7 +234,9 @@ describe('incremental generation (#183)', () => {
 
     // With no component that searches, there is no index; once one searches again, it is made from the pages as they are.
     s = apply(s, { type: 'page.update', pageId: about, draft: false });
-    const searchNode = Object.values(s.pages[home].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'site.search') as InstanceNode;
+    const searchNode = Object.values(s.pages[home].nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'site.search'
+    ) as InstanceNode;
     const without = structuredClone(apply(s, { type: 'node.remove', owner: page(home), nodeId: searchNode.id }));
     delete without.components[searchNode.definitionId];
     expect(check(without, cache).clean).not.toContain('search-index.js');
@@ -208,7 +249,13 @@ describe('incremental generation (#183)', () => {
     const { s: site, home, about } = multiPageSite();
     let s = apply(site, { type: 'node.insert', owner: page(home), componentId: 'site.search' });
     const inst = firstInstance(s, about);
-    s = apply(s, { type: 'instance.setProp', owner: page(about), nodeId: inst.id, prop: propOf(s, inst), value: 'Hand-built oak staircases' });
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: page(about),
+      nodeId: inst.id,
+      prop: propOf(s, inst),
+      value: 'Hand-built oak staircases'
+    });
     expect(generateProject(s).get(`${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`)).toContain('Hand-built oak staircases');
   });
 
@@ -248,7 +295,8 @@ describe('incremental generation (#183)', () => {
   it('follows a frozen state field by field, as an open one, so an edit makes again only what read what it changed', () => {
     const { s: site, about } = multiPageSite();
     const n = firstInstance(site, about);
-    const edit = (s: ProjectState) => apply(s, { type: 'instance.setProp', owner: page(about), nodeId: n.id, prop: propOf(site, n), value: 'Changed' });
+    const edit = (s: ProjectState) =>
+      apply(s, { type: 'instance.setProp', owner: page(about), nodeId: n.id, prop: propOf(site, n), value: 'Changed' });
     const made = (s: ProjectState, freeze: boolean) => {
       const cache = new GenerationCache();
       const first = freeze ? frozen(structuredClone(s)) : structuredClone(s);
@@ -277,7 +325,9 @@ describe('incremental generation (#183)', () => {
       const changed = hold(edit(start, 'Changed'));
       generateProject(changed, {}, cache);
       const counts = { looked: cache.looked, made: [...cache.made] };
-      expect([...generateProject(changed, { instrument: true }, cache)]).toEqual([...generateProject(structuredClone(changed), { instrument: true })]);
+      expect([...generateProject(changed, { instrument: true }, cache)]).toEqual([
+        ...generateProject(structuredClone(changed), { instrument: true })
+      ]);
       // Back to the very first state, then on to another: each as a full run makes it.
       expect(check(start, cache).clean).toEqual([`page:${about}#clean`]);
       expect(check(hold(edit(start, 'Again')), cache).clean).toEqual([`page:${about}#clean`]);
@@ -295,7 +345,9 @@ describe('incremental generation (#183)', () => {
     // The searches as they were, over the whole project at once.
     const wholeFonts = (s: ProjectState) => {
       const layouts = Object.values(s.collections ?? {}).flatMap((c) => [c?.settings?.template, c?.settings?.archiveTemplate]);
-      const haystack = JSON.stringify([effectiveTokens(s).map((t) => t.value), s.site.shell, s.pages, s.components, layouts]).replace(/(\\[nrt]|\s)+/g, ' ').toLowerCase();
+      const haystack = JSON.stringify([effectiveTokens(s).map((t) => t.value), s.site.shell, s.pages, s.components, layouts])
+        .replace(/(\\[nrt]|\s)+/g, ' ')
+        .toLowerCase();
       return fonts.installedFonts(s).filter((f) => haystack.includes(f.family.toLowerCase()));
     };
     const wholeIcons = (s: ProjectState) => {
@@ -311,7 +363,8 @@ describe('incremental generation (#183)', () => {
       for (const c of Object.values(s.collections ?? {})) visit(c?.settings?.template);
       for (const c of Object.values(s.collections ?? {})) visit(c?.settings?.archiveTemplate);
       for (const def of Object.values(s.components)) {
-        if (def.kind === 'code') for (const m of (def.source ?? '').matchAll(/['"`]([a-z0-9-]+)['"`]/g)) if (Object.hasOwn(ICONS, m[1])) found.add(m[1]);
+        if (def.kind === 'code')
+          for (const m of (def.source ?? '').matchAll(/['"`]([a-z0-9-]+)['"`]/g)) if (Object.hasOwn(ICONS, m[1])) found.add(m[1]);
         visit(def.properties);
         visit(def.tree);
       }
@@ -321,7 +374,8 @@ describe('incremental generation (#183)', () => {
     const prop = propOf(site, n);
     const lora = getTheme(site.site.themeId).fonts.find((f) => f.name === 'Lora')!;
     const icon = Object.keys(ICONS).find((k) => !wholeIcons(site).includes(k))!;
-    const setText = (s: ProjectState, value: string) => apply(s, { type: 'instance.setProp', owner: page(about), nodeId: n.id, prop, value });
+    const setText = (s: ProjectState, value: string) =>
+      apply(s, { type: 'instance.setProp', owner: page(about), nodeId: n.id, prop, value });
     let s = frozen(structuredClone(site));
     const states: ProjectState[] = [s];
     for (const step of [
@@ -329,14 +383,24 @@ describe('incremental generation (#183)', () => {
       (x: ProjectState) => setText(x, 'Plain words'),
       (x: ProjectState) => setText(x, icon),
       (x: ProjectState) => setText(x, 'Plain words again'),
-      (x: ProjectState) => apply(x, { type: 'component.updateSource', definitionId: codeId, source: `${x.components[codeId].source}\n<!-- ${lora.family} '${icon}' -->` } as EditOperation)
+      (x: ProjectState) =>
+        apply(x, {
+          type: 'component.updateSource',
+          definitionId: codeId,
+          source: `${x.components[codeId].source}\n<!-- ${lora.family} '${icon}' -->`
+        } as EditOperation)
     ]) {
       s = frozen(step(s));
       states.push(s);
     }
     // Every state, in order and then back to the first, frozen and open: the same answer as the whole search.
     for (const state of [...states, states[0], structuredClone(states[1])]) {
-      expect(fonts.usedPackFonts(state, effectiveTokens(state).map((t) => t.value))).toEqual(wholeFonts(state));
+      expect(
+        fonts.usedPackFonts(
+          state,
+          effectiveTokens(state).map((t) => t.value)
+        )
+      ).toEqual(wholeFonts(state));
       expect(usedIcons(state)).toEqual(wholeIcons(state));
     }
     expect(wholeFonts(states[1]).map((f) => f.family)).toContain(lora.family);
@@ -362,7 +426,11 @@ describe('incremental generation (#183)', () => {
     const { s: site, codeId } = multiPageSite();
     const cache = new GenerationCache();
     check(site, cache);
-    const s = apply(site, { type: 'component.updateSource', definitionId: codeId, source: site.components[codeId].source!.replace('<p', '<!-- Shown in the footer too. -->\n<p') } as EditOperation);
+    const s = apply(site, {
+      type: 'component.updateSource',
+      definitionId: codeId,
+      source: site.components[codeId].source!.replace('<p', '<!-- Shown in the footer too. -->\n<p')
+    } as EditOperation);
     const made = check(s, cache);
     expect(made.clean.filter((k) => k.startsWith('component:') || k === 'components.css')).toEqual([]);
   });
@@ -372,9 +440,19 @@ describe('incremental generation (#183)', () => {
     const cache = new GenerationCache();
     check(site, cache);
     // A placed definition whose root holds other elements becomes a card linking to About.
-    const placed = new Set(Object.values(site.pages).flatMap((p) => Object.values(p.nodes).flatMap((n) => (n.kind === 'instance' ? [n.definitionId] : []))));
-    const linkFree = (d: (typeof site.components)[string]) => Object.values(d.tree!.nodes).every((n) => n.kind !== 'link' && n.kind !== 'instance' && !('link' in n && n.link));
-    const def = Object.values(site.components).find((d) => placed.has(d.id) && d.kind === 'managed' && d.tree && linkFree(d) && Object.values(d.tree.nodes).filter((n) => n.kind === 'element').length > 1)!;
+    const placed = new Set(
+      Object.values(site.pages).flatMap((p) => Object.values(p.nodes).flatMap((n) => (n.kind === 'instance' ? [n.definitionId] : [])))
+    );
+    const linkFree = (d: (typeof site.components)[string]) =>
+      Object.values(d.tree!.nodes).every((n) => n.kind !== 'link' && n.kind !== 'instance' && !('link' in n && n.link));
+    const def = Object.values(site.components).find(
+      (d) =>
+        placed.has(d.id) &&
+        d.kind === 'managed' &&
+        d.tree &&
+        linkFree(d) &&
+        Object.values(d.tree.nodes).filter((n) => n.kind === 'element').length > 1
+    )!;
     const [rootId] = def.tree!.rootIds;
     const inner = Object.values(def.tree!.nodes).find((n) => n.kind === 'element' && n.id !== rootId)!;
     const card = structuredClone(site);
@@ -412,7 +490,10 @@ describe('incremental generation (#183)', () => {
     // A page read through its descriptor.
     const home = s.site.homePageId;
     const renamed = apply(s, { type: 'page.update', pageId: home, title: 'Welcome' });
-    expect(readsAcross([s, renamed], (st) => Object.getOwnPropertyDescriptor(st.pages, home)!.value.title)).toEqual([s.pages[home].title, 'Welcome']);
+    expect(readsAcross([s, renamed], (st) => Object.getOwnPropertyDescriptor(st.pages, home)!.value.title)).toEqual([
+      s.pages[home].title,
+      'Welcome'
+    ]);
     // The order of keys, read whole.
     const reordered = structuredClone(s);
     reordered.tokens.overrides = Object.fromEntries(Object.entries({ ...s.tokens.overrides, 'a.first': '1', 'b.second': '2' }).reverse());
@@ -425,7 +506,12 @@ describe('incremental generation (#183)', () => {
     const nodeId = page.rootIds[0];
     const hidden = structuredClone(s);
     Object.defineProperty(hidden.pages[home].nodes, nodeId, { enumerable: false });
-    expect(readsAcross([hidden, structuredClone(s)], (st) => Object.keys(st.pages[home].nodes).join(','))).toEqual([Object.keys(page.nodes).filter((k) => k !== nodeId).join(','), Object.keys(page.nodes).join(',')]);
+    expect(readsAcross([hidden, structuredClone(s)], (st) => Object.keys(st.pages[home].nodes).join(','))).toEqual([
+      Object.keys(page.nodes)
+        .filter((k) => k !== nodeId)
+        .join(','),
+      Object.keys(page.nodes).join(',')
+    ]);
   });
 
   it('hands out a field that can never change as it is', () => {
@@ -531,7 +617,15 @@ describe('incremental generation (#183)', () => {
     // A getter may read the view it was made with whenever it is called: from the plain state as well.
     const named = (st: ProjectState) => {
       const r = cache.run(st, false);
-      const content = r.file('b', (x) => derived(x, 'named', (y) => ({ get name() { return y.site.name; } })).name);
+      const content = r.file(
+        'b',
+        (x) =>
+          derived(x, 'named', (y) => ({
+            get name() {
+              return y.site.name;
+            }
+          })).name
+      );
       r.finish();
       return content;
     };
@@ -562,7 +656,7 @@ describe('incremental generation (#183)', () => {
     }
   });
 
-  it('works out the agents\' listing once for every document a run asks about, not once each (#965)', () => {
+  it("works out the agents' listing once for every document a run asks about, not once each (#965)", () => {
     const { s: site } = multiPageSite();
     const s = frozen(apply(site, { type: 'site.update', markdownMirrors: true } as EditOperation));
     const full = [...generateProject(structuredClone(s))];
@@ -583,7 +677,17 @@ describe('incremental generation (#183)', () => {
   it('follows the posts before and after each post, and its summary, as posts are published, dated and written (#965)', () => {
     let s = createStarterState('business', 'Posts', false);
     const ops: EditOperation[] = [{ type: 'collection.create', collectionId: 'posts' } as EditOperation];
-    for (let i = 1; i <= 6; i++) ops.push({ type: 'entry.create', collectionId: 'posts', entryId: `en_p${i}`, title: `Post ${i}`, publishedAt: `2024-01-0${i}`, draft: false, ...(i % 2 ? { excerpt: `Post ${i} in short.` } : {}), body: [`Post ${i} says this.`] } as EditOperation);
+    for (let i = 1; i <= 6; i++)
+      ops.push({
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: `en_p${i}`,
+        title: `Post ${i}`,
+        publishedAt: `2024-01-0${i}`,
+        draft: false,
+        ...(i % 2 ? { excerpt: `Post ${i} in short.` } : {}),
+        body: [`Post ${i} says this.`]
+      } as EditOperation);
     s = frozen(apply(s, ...ops));
     const cache = new GenerationCache();
     check(s, cache);
@@ -624,7 +728,11 @@ describe('incremental generation (#183)', () => {
     const cache = new GenerationCache();
     let run = cache.run(s, false);
     run.file('a', () => 'a');
-    expect(() => run.file('b', () => { throw new Error('broken'); })).toThrow('broken');
+    expect(() =>
+      run.file('b', () => {
+        throw new Error('broken');
+      })
+    ).toThrow('broken');
     run = cache.run(s, false);
     run.file('a', () => 'a');
     expect(cache.made).toEqual(['a']);
@@ -650,7 +758,9 @@ describe('incremental generation (#183)', () => {
     const cache = new GenerationCache();
     const run = cache.run(s, false);
     expect(() => run.file('x', (t) => ((t.pages[s.site.homePageId].title = 'Changed'), ''))).toThrow(/never change/);
-    expect(() => run.file('y', (t) => (delete (t.components as Record<string, unknown>)[Object.keys(s.components)[0]], ''))).toThrow(/never change/);
+    expect(() => run.file('y', (t) => (delete (t.components as Record<string, unknown>)[Object.keys(s.components)[0]], ''))).toThrow(
+      /never change/
+    );
     expect(s.pages[s.site.homePageId].title).not.toBe('Changed');
   });
 });

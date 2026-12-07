@@ -37,7 +37,30 @@ type Element = Exclude<DescriptionNode, string>;
 const REL = 'noopener nofollow';
 const HEADINGS: Readonly<Record<string, 'h3' | 'h4' | 'h5'>> = { h3: 'h3', h4: 'h4', h5: 'h5', h6: 'h5' };
 /** Elements that make a block of their own; everything else kept is part of a line. */
-const BLOCKS = new Set(['p', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'pre', 'blockquote', 'hr']);
+const BLOCKS = new Set([
+  'p',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'li',
+  'dl',
+  'dt',
+  'dd',
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'th',
+  'td',
+  'caption',
+  'pre',
+  'blockquote',
+  'hr'
+]);
 const LISTS = new Set(['ul', 'ol']);
 const ROW_GROUPS = new Set(['thead', 'tbody', 'tfoot']);
 
@@ -123,7 +146,12 @@ function tidyLine(spans: DescriptionSpan[]): DescriptionSpan[] {
 }
 
 /** Every word under `nodes` as one line, a line break between the blocks it holds: a heading, a cell, a list item's prose. */
-function line(nodes: DescriptionNode[], marks: Marks = {}, out: DescriptionSpan[] = [], skip: (el: Element) => boolean = () => false): DescriptionSpan[] {
+function line(
+  nodes: DescriptionNode[],
+  marks: Marks = {},
+  out: DescriptionSpan[] = [],
+  skip: (el: Element) => boolean = () => false
+): DescriptionSpan[] {
   for (const node of nodes) {
     if (typeof node === 'string') {
       out.push({ ...marks, text: collapse(node) });
@@ -154,7 +182,8 @@ function preText(nodes: DescriptionNode[]): string {
 }
 
 /** The lists under `nodes`, but none inside another of them, nor in a block of code, whose words are its own. */
-const listsIn = (nodes: DescriptionNode[]): Element[] => nodes.flatMap((n) => (typeof n === 'string' || n.tag === 'pre' ? [] : LISTS.has(n.tag) ? [n] : listsIn(n.children)));
+const listsIn = (nodes: DescriptionNode[]): Element[] =>
+  nodes.flatMap((n) => (typeof n === 'string' || n.tag === 'pre' ? [] : LISTS.has(n.tag) ? [n] : listsIn(n.children)));
 
 /**
  * A list and every list inside its items, each at its own depth, in the order they read. An item's words after a list
@@ -222,7 +251,8 @@ function table(el: Element, out: DescriptionBlock[], marks: Marks): void {
       if (ROW_GROUPS.has(n.tag)) read(n.children);
       else if (n.tag === 'tr') {
         const cells = n.children.filter((c): c is Element => typeof c !== 'string' && (c.tag === 'td' || c.tag === 'th'));
-        if (cells.length) rows.push({ cells: cells.map((c) => tidyLine(line(c.children, marks))), head: cells.every((c) => c.tag === 'th') });
+        if (cells.length)
+          rows.push({ cells: cells.map((c) => tidyLine(line(c.children, marks))), head: cells.every((c) => c.tag === 'th') });
       } else addBlock({ type: 'p', spans: tidyLine(line(n.children, marksIn(n, marks))) }, out);
     }
   };
@@ -268,7 +298,10 @@ function blocks(nodes: DescriptionNode[]): DescriptionBlock[] {
         if (text.trim()) out.push({ type: 'pre', spans: [{ text }] });
       } else if (node.tag === 'dl') {
         for (const part of node.children) {
-          const spans = typeof part === 'string' ? tidyLine(line([part], marks)) : tidyLine(line(part.children, part.tag === 'dt' ? { ...marks, strong: true } : marks));
+          const spans =
+            typeof part === 'string'
+              ? tidyLine(line([part], marks))
+              : tidyLine(line(part.children, part.tag === 'dt' ? { ...marks, strong: true } : marks));
           addBlock({ type: 'p', spans }, out);
         }
       } else if (Object.hasOwn(HEADINGS, node.tag)) addBlock({ type: HEADINGS[node.tag], spans: own() }, out);

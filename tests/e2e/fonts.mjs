@@ -63,7 +63,8 @@ async function paintedWith(target, selector, name, what) {
  * family and the instance's style (Plus-Jakarta-Sans, Plus-Jakarta-Sans-Italic, Lora, Lora-Medium). `upright` is any
  * instance that is not italic.
  */
-const face = (family, style) => new RegExp(`^${family}(?:${style === 'italic' ? '-.*Italic' : style === 'upright' ? '-(?!.*Italic)|$' : '-|$'})`);
+const face = (family, style) =>
+  new RegExp(`^${family}(?:${style === 'italic' ? '-.*Italic' : style === 'upright' ? '-(?!.*Italic)|$' : '-|$'})`);
 const IN_LORA = face('Lora');
 const IN_LORA_ITALIC = face('Lora', 'italic');
 const IN_SANS = face('Plus-?Jakarta-?Sans');
@@ -100,10 +101,30 @@ const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner, compone
 // Latin and Cyrillic in headings of their own: the two upright Lora files share a PostScript name, so only a node
 // with one alphabet shows which file (or fallback) drew it.
 await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'heading', text: 'Harbour' }], 'Insert heading');
-await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'heading', text: 'Гавань' }], 'Insert Cyrillic heading');
-const [{ nodeId: body }] = await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'richtext', text: 'Upright body text' }], 'Insert text');
+await apply(
+  [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'heading', text: 'Гавань' }],
+  'Insert Cyrillic heading'
+);
+const [{ nodeId: body }] = await apply(
+  [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'richtext', text: 'Upright body text' }],
+  'Insert text'
+);
 // Apart, since Chromium counts an inline child's glyphs among its paragraph's.
-await apply([{ type: 'node.setContent', owner, nodeId: body, field: 'text', value: [{ type: 'p', spans: [{ text: 'Upright body text' }] }, { type: 'p', spans: [{ text: 'italic words', em: true }] }] }], 'Write text');
+await apply(
+  [
+    {
+      type: 'node.setContent',
+      owner,
+      nodeId: body,
+      field: 'text',
+      value: [
+        { type: 'p', spans: [{ text: 'Upright body text' }] },
+        { type: 'p', spans: [{ text: 'italic words', em: true }] }
+      ]
+    }
+  ],
+  'Write text'
+);
 
 step('the canvas paints Latin and Cyrillic headings in Lora, and upright and italic body text in their own files');
 await frame.locator('h2, h1', { hasText: 'Harbour' }).first().waitFor();
@@ -126,18 +147,34 @@ await win.locator('[data-token-id="font.display"] .ss-font-sample').waitFor();
 await paintedWith(win, '[data-token-id="font.display"] .ss-font-sample', IN_LORA, 'the heading font’s “Aa”');
 await paintedWith(win, '[data-token-id="font.body"] .ss-font-sample', IN_SANS, 'the body font’s “Aa”');
 await paintedWith(win, '#dock-panel-styles .ss-look-type', IN_LORA, 'the overview’s “Aa”');
-await paintedWith(win, '#dock-panel-styles [data-token-id^="text."] .ss-specimen', face('(?:Lora|Plus-?Jakarta-?Sans)'), 'the first text style’s specimen');
+await paintedWith(
+  win,
+  '#dock-panel-styles [data-token-id^="text."] .ss-specimen',
+  face('(?:Lora|Plus-?Jakarta-?Sans)'),
+  'the first text style’s specimen'
+);
 // The editor's own text keeps its font: the imported families are loaded under names of the editor's own.
 const chrome = await painted(win, '#dock-panel-styles [data-token-id="font.display"] label');
 assert.ok(chrome.length > 0 && chrome.reduce((n, f) => n + f.glyphCount, 0) > 0, 'the label was painted');
-assert.ok(chrome.every((f) => !f.isCustomFont), `the editor's labels keep the system font: ${JSON.stringify(chrome)}`);
+assert.ok(
+  chrome.every((f) => !f.isCustomFont),
+  `the editor's labels keep the system font: ${JSON.stringify(chrome)}`
+);
 
 step('Assets lists each family once, says where it is used, and names each file by style, alphabet and weights in its own face');
 await win.getByRole('button', { name: 'Assets', exact: true }).click();
-await win.locator('aside.side-panel').getByRole('tab', { name: /^Fonts/ }).click();
+await win
+  .locator('aside.side-panel')
+  .getByRole('tab', { name: /^Fonts/ })
+  .click();
 const family = (name) => win.locator(`.font-family[data-font-family="${name}"]`);
 await eventually(async () => assert.equal(await win.locator('.font-family').count(), 2, 'one card a family'));
-await eventually(async () => assert.match(await family('Lora').locator('.font-family-head').innerText(), /In use\s+3 files\s+· \d+(?:\.\d+)? KB\s+Used for Display font/));
+await eventually(async () =>
+  assert.match(
+    await family('Lora').locator('.font-family-head').innerText(),
+    /In use\s+3 files\s+· \d+(?:\.\d+)? KB\s+Used for Display font/
+  )
+);
 assert.match(await family('Plus Jakarta Sans').locator('.font-family-head').innerText(), /In use[\s\S]*Used for Body font/);
 for (const name of ['Lora', 'Plus Jakarta Sans']) {
   const toggle = family(name).locator('.font-family-toggle');
@@ -152,7 +189,11 @@ await eventually(async () => assert.match(await row(ids.loraItalic).locator('.fo
 assert.match(await row(ids.loraItalic).locator('.font-face-meta').innerText(), /Weights 400–700\s+· [\d.]+ KB/);
 await eventually(async () => assert.match(await row(ids.sans).locator('.font-face-title').innerText(), /^Upright\s+· Latin$/));
 assert.match(await row(ids.sans).locator('.font-face-meta').innerText(), /Weights 200–800\s+· [\d.]+ KB/);
-assert.equal(await row(ids.loraCyrillic).locator('.font-face-file').innerText(), 'lora-cyrillic-wght-normal.woff2', 'the row names the file it was imported from');
+assert.equal(
+  await row(ids.loraCyrillic).locator('.font-face-file').innerText(),
+  'lora-cyrillic-wght-normal.woff2',
+  'the row names the file it was imported from'
+);
 assert.equal(await row(ids.loraCyrillic).locator('.font-face-sample').innerText(), 'Аа Бб Жж', 'the Cyrillic file shows Cyrillic letters');
 await paintedWith(win, `[data-font-sample="${ids.loraCyrillic}"]`, IN_LORA, 'the Cyrillic file’s sample');
 await paintedWith(win, `[data-font-sample="${ids.loraItalic}"]`, IN_LORA_ITALIC, 'the italic file’s sample');
@@ -165,9 +206,16 @@ await removeButton(ids.sans).click();
 await dialog.waitFor();
 const said = await dialog.innerText();
 assert.match(said, /Your site uses Plus Jakarta Sans in one place: Body/);
-assert.match(said, /Text in Plus Jakarta Sans would turn italic, ordinary paragraphs and headings included: only its italic file \(plus-jakarta-sans-latin-wght-italic\.woff2\) would be left\./);
+assert.match(
+  said,
+  /Text in Plus Jakarta Sans would turn italic, ordinary paragraphs and headings included: only its italic file \(plus-jakarta-sans-latin-wght-italic\.woff2\) would be left\./
+);
 assert.equal(await win.getByRole('button', { name: 'Remove file' }).isDisabled(), true, 'nothing is removed until the author chooses');
-assert.equal(await win.locator('.modal .page-dialog-status').innerText(), 'Choose an option above to remove this file.', 'and the dialog says why');
+assert.equal(
+  await win.locator('.modal .page-dialog-status').innerText(),
+  'Choose an option above to remove this file.',
+  'and the dialog says why'
+);
 await win.getByRole('button', { name: 'Cancel' }).click();
 await dialog.waitFor({ state: 'detached' });
 assert.ok((await snapshot()).state.assets.assets[ids.sans], 'Cancel keeps the file');
@@ -189,7 +237,9 @@ await dialog.getByRole('radio', { name: 'Another font' }).check();
 await dialog.getByLabel('Font to use instead').selectOption({ label: 'Lora' });
 await win.getByRole('button', { name: 'Remove file' }).click();
 await dialog.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal((await snapshot()).state.tokens.overrides['font.body'], "'Lora', system-ui, sans-serif", 'body text uses Lora'));
+await eventually(async () =>
+  assert.equal((await snapshot()).state.tokens.overrides['font.body'], "'Lora', system-ui, sans-serif", 'body text uses Lora')
+);
 const replaced = (await snapshot()).state.assets.assets;
 assert.equal(replaced[ids.sans], undefined, 'the chosen file is gone');
 assert.ok(replaced[ids.sansItalic], 'its sibling stays in Assets');
@@ -201,7 +251,12 @@ assert.equal((await snapshot()).state.tokens.overrides['font.body'], "'Plus Jaka
 step('removing the Cyrillic file says which letters would fall back, and they do');
 await row(ids.loraCyrillic).waitFor();
 await removeButton(ids.loraCyrillic).click();
-await eventually(async () => assert.match(await dialog.innerText(), /Cyrillic text in upright Lora would use a fallback font: Lora’s other upright file \(lora-latin-wght-normal\.woff2\) doesn’t have those letters\./));
+await eventually(async () =>
+  assert.match(
+    await dialog.innerText(),
+    /Cyrillic text in upright Lora would use a fallback font: Lora’s other upright file \(lora-latin-wght-normal\.woff2\) doesn’t have those letters\./
+  )
+);
 await dialog.getByRole('radio', { name: 'Lora’s other files' }).check();
 await win.getByRole('button', { name: 'Remove file' }).click();
 await dialog.waitFor({ state: 'detached' });
@@ -220,7 +275,12 @@ await dialog.getByRole('radio', { name: 'Plus Jakarta Sans’s other file' }).ch
 await win.getByRole('button', { name: 'Remove file' }).click();
 await dialog.waitFor({ state: 'detached' });
 await removeButton(ids.sans).click();
-await eventually(async () => assert.match(await dialog.innerText(), /This is the last Plus Jakarta Sans file, so Plus Jakarta Sans is taken out of every style that names it/));
+await eventually(async () =>
+  assert.match(
+    await dialog.innerText(),
+    /This is the last Plus Jakarta Sans file, so Plus Jakarta Sans is taken out of every style that names it/
+  )
+);
 assert.equal(await dialog.getByRole('radio', { name: /other files?$/ }).count(), 0, 'the last file cannot be kept');
 await dialog.getByRole('radio', { name: 'A fallback font' }).check();
 await win.getByRole('button', { name: 'Remove file' }).click();
@@ -245,9 +305,21 @@ await paintedWith(canvasFrame(), uprightSel, IN_SANS_UPRIGHT, 'body text after U
 
 step('the exported site paints the same files');
 const exportDir = join(WORK, 'export-site');
-const er = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), exportDir), 300000, 'Static export');
+const er = await withTimeout(
+  win.evaluate((dest) => window.builderTest.exportStatic(dest), exportDir),
+  300000,
+  'Static export'
+);
 assert.ok(er.ok, `export succeeded: ${er.message}`);
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const TYPES = {
+  '.html': 'text/html',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json'
+};
 const server = createServer(async (req, res) => {
   try {
     let path = normalize(join(exportDir, decodeURIComponent(new URL(req.url, 'http://x').pathname)));

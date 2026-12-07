@@ -3,7 +3,17 @@ import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge } from '../../src/shared/live/crypto';
 import { SESSION_DURATIONS } from '../../src/shared/live/expiry';
 import { ROOM_ID_RE } from '../../src/shared/live/limits';
-import { admittedGuest, joinGuest, openRoom, previewStatus, reconnectHost, startRelay, wait, type HostPeer, type Relay } from './relay-harness';
+import {
+  admittedGuest,
+  joinGuest,
+  openRoom,
+  previewStatus,
+  reconnectHost,
+  startRelay,
+  wait,
+  type HostPeer,
+  type Relay
+} from './relay-harness';
 
 /** Room lifecycle on the relay: opening a room, the host proving itself again, being replaced, and ending it. */
 
@@ -91,7 +101,12 @@ describe('the host proving itself again', () => {
       claimant.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
       const challenge = await claimant.next('host:challenge');
       const signature = await signHostChallenge(forge === 'wrong key' ? stranger.privateKey : room.keys.privateKey, challenge);
-      claimant.send('host-to-relay', { type: 'host:proof', roomId: room.roomId, nonce: challenge.nonce, signature: forge === 'tampered' ? `${signature[0] === 'A' ? 'Q' : 'A'}${signature.slice(1)}` : signature });
+      claimant.send('host-to-relay', {
+        type: 'host:proof',
+        roomId: room.roomId,
+        nonce: challenge.nonce,
+        signature: forge === 'tampered' ? `${signature[0] === 'A' ? 'Q' : 'A'}${signature.slice(1)}` : signature
+      });
       expect((await claimant.next('protocol:error')).code).toBe('AUTH_FAILED');
       expect((await claimant.closed()).code).toBe(LIVE_CLOSE_CODES.POLICY);
     }
@@ -115,7 +130,12 @@ describe('the host proving itself again', () => {
     const wrongKey = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${room.roomId}/ws`);
     wrongKey.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
     const challenge = await wrongKey.next('host:challenge');
-    wrongKey.send('host-to-relay', { type: 'host:proof', roomId: room.roomId, nonce: challenge.nonce, signature: await signHostChallenge(stranger.privateKey, challenge) });
+    wrongKey.send('host-to-relay', {
+      type: 'host:proof',
+      roomId: room.roomId,
+      nonce: challenge.nonce,
+      signature: await signHostChallenge(stranger.privateKey, challenge)
+    });
     expect((await wrongKey.next('protocol:error')).code).toBe('AUTH_FAILED');
     expect((await wrongKey.closed()).code).toBe(LIVE_CLOSE_CODES.POLICY);
 
@@ -136,7 +156,12 @@ describe('the host proving itself again', () => {
     const thief = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${room.roomId}/ws`);
     thief.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
     await thief.next('host:challenge');
-    thief.send('host-to-relay', { type: 'host:proof', roomId: room.roomId, nonce: third.nonce, signature: await signHostChallenge(room.keys.privateKey, third) });
+    thief.send('host-to-relay', {
+      type: 'host:proof',
+      roomId: room.roomId,
+      nonce: third.nonce,
+      signature: await signHostChallenge(room.keys.privateKey, third)
+    });
     expect((await thief.next('protocol:error')).code).toBe('AUTH_FAILED');
     asker.close();
 
@@ -156,7 +181,12 @@ describe('the host proving itself again', () => {
     host.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
     const challenge = await host.next('host:challenge');
     await relay.hibernate(room.roomId);
-    host.send('host-to-relay', { type: 'host:proof', roomId: room.roomId, nonce: challenge.nonce, signature: await signHostChallenge(room.keys.privateKey, challenge) });
+    host.send('host-to-relay', {
+      type: 'host:proof',
+      roomId: room.roomId,
+      nonce: challenge.nonce,
+      signature: await signHostChallenge(room.keys.privateKey, challenge)
+    });
     expect((await host.next('room:ready')).expiresAt).toBe(room.ready.expiresAt);
     expect((await host.next('room:roster')).participants.map((p) => p.guestId)).toEqual([guest.guestId]);
     host.close();
@@ -235,7 +265,13 @@ describe('eviction and restarts', () => {
     // Each guest takes its own place back with its token, the locked room notwithstanding, and keeps what it was granted.
     const annBack = await relay.socket(`/s/${room.roomId}/ws`);
     annBack.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
-    expect(await annBack.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId, role: 'collaborator', sessionExpiresAt: room.ready.expiresAt, previewTicket: expect.any(String) });
+    expect(await annBack.next('guest:status')).toMatchObject({
+      status: 'admitted',
+      guestId: ann.guestId,
+      role: 'collaborator',
+      sessionExpiresAt: room.ready.expiresAt,
+      previewTicket: expect.any(String)
+    });
     const beaBack = await relay.socket(`/s/${room.roomId}/ws`);
     beaBack.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Bea', resumeToken: bea.resumeToken });
     expect(await beaBack.next('guest:status')).toMatchObject({ status: 'pending', guestId: bea.guestId });

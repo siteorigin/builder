@@ -10,7 +10,8 @@ import { shippedOnceSlots } from './shipped-copy';
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
 /** Whether a slot limits what kinds of content it takes (beyond how many). */
-export const restrictsKinds = (d: SlotDef): boolean => d.categories !== undefined || d.primitives !== undefined || d.componentIds !== undefined;
+export const restrictsKinds = (d: SlotDef): boolean =>
+  d.categories !== undefined || d.primitives !== undefined || d.componentIds !== undefined;
 
 /** The most components a slot can name, and the longest name it can give one. */
 export const SLOT_COMPONENT_IDS_MAX = 50;
@@ -22,7 +23,10 @@ const COMPONENT_ID_MAX = 120;
  */
 export function takesComponent(d: SlotDef, def: Pick<ComponentDefinition, 'id' | 'componentId' | 'category' | 'generatedFrom'>): boolean {
   if (!restrictsKinds(d)) return true;
-  return (d.categories ?? []).includes(def.category) || (d.componentIds ?? []).some((id) => id === def.id || id === def.componentId || (!!def.generatedFrom && id === def.generatedFrom));
+  return (
+    (d.categories ?? []).includes(def.category) ||
+    (d.componentIds ?? []).some((id) => id === def.id || id === def.componentId || (!!def.generatedFrom && id === def.generatedFrom))
+  );
 }
 
 /** The project's definitions a slot's component ID names: the one with that definition ID, else those of that contract. */
@@ -42,7 +46,19 @@ const PRIMITIVE_NAMES: Record<SlotPrimitive, [one: string, many: string]> = {
 };
 
 /** A component category in words, before "components": "social proof components". */
-const CATEGORY_WORDS: Record<string, string> = { hero: 'hero', content: 'content', 'social-proof': 'social proof', conversion: 'conversion', commerce: 'shop', media: 'media', layout: 'layout', primitive: 'basic', custom: 'your own', header: 'header', footer: 'footer' };
+const CATEGORY_WORDS: Record<string, string> = {
+  hero: 'hero',
+  content: 'content',
+  'social-proof': 'social proof',
+  conversion: 'conversion',
+  commerce: 'shop',
+  media: 'media',
+  layout: 'layout',
+  primitive: 'basic',
+  custom: 'your own',
+  header: 'header',
+  footer: 'footer'
+};
 
 /**
  * "hero or media components, “Feature card”, text and images", or "anything", or "nothing". A component named by ID
@@ -51,7 +67,11 @@ const CATEGORY_WORDS: Record<string, string> = { hero: 'hero', content: 'content
 export function slotAccepts(d: SlotDef, state?: Pick<ProjectState, 'components'>): string {
   if (!restrictsKinds(d)) return 'anything';
   const named = [...new Set((d.componentIds ?? []).map((id) => `“${namedDefinitions(state, id)[0]?.name ?? id}”`))];
-  const parts = [...(d.categories?.length ? [`${d.categories.map((c) => CATEGORY_WORDS[c] ?? c).join(' or ')} components`] : []), ...named, ...(d.primitives ?? []).map((p) => PRIMITIVE_NAMES[p]?.[1] ?? p)];
+  const parts = [
+    ...(d.categories?.length ? [`${d.categories.map((c) => CATEGORY_WORDS[c] ?? c).join(' or ')} components`] : []),
+    ...named,
+    ...(d.primitives ?? []).map((p) => PRIMITIVE_NAMES[p]?.[1] ?? p)
+  ];
   if (!parts.length) return 'nothing';
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
 }
@@ -85,7 +105,14 @@ function namesTaken(state: Pick<ProjectState, 'components'>, outer: SlotDef, dec
  * the placement is part of a component's design: a slot passed on there brings whatever its own contract allows,
  * and a repeat shows its children once per item.
  */
-export function slotFill(state: ProjectState, tree: NodeTree, ids: readonly string[], decl: SlotDef, design?: ComponentDefinition, seen = new Set<string>()): SlotFill {
+export function slotFill(
+  state: ProjectState,
+  tree: NodeTree,
+  ids: readonly string[],
+  decl: SlotDef,
+  design?: ComponentDefinition,
+  seen = new Set<string>()
+): SlotFill {
   const kinds = restrictsKinds(decl);
   let count = 0;
   const refusedAll: SlotFill['refusedAll'] = [];
@@ -102,7 +129,9 @@ export function slotFill(state: ProjectState, tree: NodeTree, ids: readonly stri
       // Content passed on from the slot of the same name outside: it must be content this slot takes too. While the
       // placement outside leaves that slot empty, the design's own fallback for it shows here instead: that too.
       const fallback = slotFallback(n);
-      const shown = fallback.length ? slotFill(state, tree, fallback, { ...decl, max: undefined }, design, new Set(seen).add(id)) : undefined;
+      const shown = fallback.length
+        ? slotFill(state, tree, fallback, { ...decl, max: undefined }, design, new Set(seen).add(id))
+        : undefined;
       if (shown) refusedAll.push(...shown.refusedAll);
       // A contract damaged by hand decides nothing until it is fixed (validation reports it).
       const declared = design?.slots && Object.hasOwn(design.slots, n.slot) ? design.slots[n.slot] : undefined;
@@ -114,7 +143,14 @@ export function slotFill(state: ProjectState, tree: NodeTree, ids: readonly stri
       // Only one of the two shows at a time.
       count += Math.max(outer.max ?? Infinity, shown?.count ?? 0);
       // A slot closed to content never brings any.
-      if (kinds && outer.max !== 0 && (!restrictsKinds(outer) || !subset(outer.categories, decl.categories) || !subset(outer.primitives, decl.primitives) || !namesTaken(state, outer, decl)))
+      if (
+        kinds &&
+        outer.max !== 0 &&
+        (!restrictsKinds(outer) ||
+          !subset(outer.categories, decl.categories) ||
+          !subset(outer.primitives, decl.primitives) ||
+          !namesTaken(state, outer, decl))
+      )
         refuse(id, `the content of “${outer.label}”, which can be ${slotAccepts(outer, state)}`);
     } else if (n.kind === 'repeat') {
       // A repeat shows its children once per item, and the items come from wherever the list is filled (a placement,
@@ -143,7 +179,15 @@ export function slotDecl(state: ProjectState, inst: InstanceNode, slot: string):
  * checked, and the limit only when the slot now shows more than `before` (what it showed before the edit), so content
  * already over the limit can still be reordered or taken out.
  */
-export function slotLandingProblem(state: ProjectState, tree: NodeTree, inst: InstanceNode, slot: string, added: readonly string[], before: number, design?: ComponentDefinition): string | null {
+export function slotLandingProblem(
+  state: ProjectState,
+  tree: NodeTree,
+  inst: InstanceNode,
+  slot: string,
+  added: readonly string[],
+  before: number,
+  design?: ComponentDefinition
+): string | null {
   const decl = slotDecl(state, inst, slot);
   if (!decl) return null;
   const name = state.components[inst.definitionId]?.name ?? 'This component';
@@ -154,7 +198,10 @@ export function slotLandingProblem(state: ProjectState, tree: NodeTree, inst: In
   const placed = inst.slots?.[slot];
   const count = slotFill(state, tree, Array.isArray(placed) ? placed : [], decl, design).count;
   // Content that can show any number is too many however much it showed before.
-  if (count > decl.max && (count > before || count === Infinity)) return decl.max === 0 ? `${where} takes no content.` : `${where} holds at most ${decl.max === 1 ? 'one item' : `${decl.max} items`}${Number.isFinite(count) ? '' : ', and this can show any number'}.`;
+  if (count > decl.max && (count > before || count === Infinity))
+    return decl.max === 0
+      ? `${where} takes no content.`
+      : `${where} holds at most ${decl.max === 1 ? 'one item' : `${decl.max} items`}${Number.isFinite(count) ? '' : ', and this can show any number'}.`;
   return null;
 }
 
@@ -164,13 +211,25 @@ export function slotDeclProblem(d: unknown): string | null {
   const r = d as Record<string, unknown>;
   if (typeof r.label !== 'string' || !r.label.trim()) return 'has no label';
   if (r.description !== undefined && typeof r.description !== 'string') return 'has a description that is not text';
-  if (r.categories !== undefined && (!Array.isArray(r.categories) || r.categories.some((c) => !(COMPONENT_CATEGORIES as readonly unknown[]).includes(c))))
+  if (
+    r.categories !== undefined &&
+    (!Array.isArray(r.categories) || r.categories.some((c) => !(COMPONENT_CATEGORIES as readonly unknown[]).includes(c)))
+  )
     return `lists categories other than ${COMPONENT_CATEGORIES.join(', ')}`;
-  if (r.componentIds !== undefined && (!Array.isArray(r.componentIds) || r.componentIds.length > SLOT_COMPONENT_IDS_MAX || r.componentIds.some((c) => typeof c !== 'string' || !c.trim() || c.length > COMPONENT_ID_MAX)))
+  if (
+    r.componentIds !== undefined &&
+    (!Array.isArray(r.componentIds) ||
+      r.componentIds.length > SLOT_COMPONENT_IDS_MAX ||
+      r.componentIds.some((c) => typeof c !== 'string' || !c.trim() || c.length > COMPONENT_ID_MAX))
+  )
     return `names components by something other than up to ${SLOT_COMPONENT_IDS_MAX} component IDs`;
-  if (r.primitives !== undefined && (!Array.isArray(r.primitives) || r.primitives.some((p) => !(SLOT_PRIMITIVES as readonly unknown[]).includes(p))))
+  if (
+    r.primitives !== undefined &&
+    (!Array.isArray(r.primitives) || r.primitives.some((p) => !(SLOT_PRIMITIVES as readonly unknown[]).includes(p)))
+  )
     return `lists element kinds other than ${SLOT_PRIMITIVES.join(', ')}`;
-  if (r.max !== undefined && !(typeof r.max === 'number' && Number.isInteger(r.max) && r.max >= 0 && r.max <= 1000)) return 'has a limit that is not a whole number from 0 to 1000';
+  if (r.max !== undefined && !(typeof r.max === 'number' && Number.isInteger(r.max) && r.max >= 0 && r.max <= 1000))
+    return 'has a limit that is not a whole number from 0 to 1000';
   return null;
 }
 
@@ -200,7 +259,12 @@ export function shownSlots(state: ProjectState, definitionId: string): string[] 
  * question (`done`), so a design that places another twice, which places another twice, costs no more than its parts;
  * one placed inside itself (`path`) shows its slots MANY times.
  */
-function slotCounts(state: ProjectState, definitionId: string, done: Map<string, Map<string, number>>, path: ReadonlySet<string>): Map<string, number> {
+function slotCounts(
+  state: ProjectState,
+  definitionId: string,
+  done: Map<string, Map<string, number>>,
+  path: ReadonlySet<string>
+): Map<string, number> {
   const known = done.get(definitionId);
   if (known) return known;
   const def = own(state.components, definitionId);
@@ -224,8 +288,7 @@ function slotCounts(state: ProjectState, definitionId: string, done: Map<string,
       if (Object.hasOwn(def.slots ?? {}, n.slot)) counts.set(n.slot, Math.min(MANY, (counts.get(n.slot) ?? 0) + times));
       // Its fallback shows only while that slot is left empty, so an outlet in it shows a number no one can tell.
       slotFallback(n).forEach((c) => walk(c, MANY));
-    }
-    else if (n.kind === 'element') n.children.forEach((c) => walk(c, times));
+    } else if (n.kind === 'element') n.children.forEach((c) => walk(c, times));
     else if (n.kind === 'repeat') n.children.forEach((c) => walk(c, MANY));
     else if (n.kind === 'instance') {
       // What the design hands a component placed in it shows as often as that component shows the slot it fills.
@@ -246,7 +309,7 @@ function slotCounts(state: ProjectState, definitionId: string, done: Map<string,
  */
 export function shownOnceIn(state: ProjectState, tree: NodeTree, nodeId: string): boolean {
   const seen = new Set<string>();
-  for (let id = nodeId; ; ) {
+  for (let id = nodeId; ;) {
     const at = findParent(tree, id);
     // Nothing holds it: left over in the design, never shown.
     if (!at) return false;

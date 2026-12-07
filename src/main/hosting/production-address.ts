@@ -24,12 +24,21 @@ export function httpsProbe(get: typeof fetch = (input, init) => fetch(input, ini
     signal?.throwIfAborted();
     const timeout = AbortSignal.timeout(timeoutMs);
     try {
-      const res = await get(`https://${hostname}/`, { method: 'HEAD', redirect: 'manual', credentials: 'omit', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      const res = await get(`https://${hostname}/`, {
+        method: 'HEAD',
+        redirect: 'manual',
+        credentials: 'omit',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+      });
       await res.body?.cancel().catch(() => undefined);
       return true;
     } catch {
       signal?.throwIfAborted();
-      if (timeout.aborted) throw new HostingError('failed', `${hostname} did not answer in time, so the site’s address could not be confirmed. Try again in a few minutes.`);
+      if (timeout.aborted)
+        throw new HostingError(
+          'failed',
+          `${hostname} did not answer in time, so the site’s address could not be confirmed. Try again in a few minutes.`
+        );
       return false;
     }
   };

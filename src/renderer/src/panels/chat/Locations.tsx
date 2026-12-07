@@ -2,7 +2,15 @@ import { Fragment, type ReactNode } from 'react';
 import { ChevronRight, FileText, Palette, Settings2, SlidersHorizontal } from 'lucide-react';
 import { type ChatChange, type FieldLocation } from '@shared/api';
 import { getState, setState, toast, inspectorFocusRequest } from '../../store';
-import { contentChoiceCount, openCollectionList, openComponentStudio, openFromChat, openLayout, selectPage, showArchiveLayout } from '../../lib/actions';
+import {
+  contentChoiceCount,
+  openCollectionList,
+  openComponentStudio,
+  openFromChat,
+  openLayout,
+  selectPage,
+  showArchiveLayout
+} from '../../lib/actions';
 import { openChangeView, openEditorDestination } from '../../lib/open-destination';
 import { changeTarget, locationTarget } from '../../lib/result';
 
@@ -70,7 +78,14 @@ export function openLocation(l: FieldLocation) {
     mode: 'edit',
     rightTab: 'inspect',
     dockOpen: true,
-    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: d.nodeId, prop: d.prop, ...(d.itemId !== undefined ? { itemId: d.itemId, field: d.field } : d.field !== undefined ? { field: d.field } : {}), label: l.path.at(-1) ?? 'That field' })
+    inspectorFocus: inspectorFocusRequest({
+      opening: s.snapshot.workspaceKey,
+      owner: target.selection.owner,
+      nodeId: d.nodeId,
+      prop: d.prop,
+      ...(d.itemId !== undefined ? { itemId: d.itemId, field: d.field } : d.field !== undefined ? { field: d.field } : {}),
+      label: l.path.at(-1) ?? 'That field'
+    })
   });
 }
 
@@ -99,7 +114,13 @@ export function openChange(c: ChatChange) {
   const choices = contentChoiceCount();
   const still = () => {
     const now = getState();
-    return seq === changeOpening && choices === contentChoiceCount() && now.snapshot?.workspaceKey === snap.workspaceKey && now.post === post && now.contentCollection === contentCollection;
+    return (
+      seq === changeOpening &&
+      choices === contentChoiceCount() &&
+      now.snapshot?.workspaceKey === snap.workspaceKey &&
+      now.post === post &&
+      now.contentCollection === contentCollection
+    );
   };
   if ('entry' in target) return openFromChat({ kind: 'entry', ...target.entry }, still);
   if ('collectionId' in target) return void openCollectionList(target.collectionId, still);

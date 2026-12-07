@@ -75,11 +75,21 @@ ${handleError}`;
  * Each old file address kept working, as the server hook looks it up: its decoded path, then where it goes, with what
  * nodeRedirectAnswer adds there: the query asked for unless the redirect names its own, then its section.
  */
-function fileRedirects(state: ProjectState): Array<[path: string, answer: [location: string, keepsQuery: boolean, hash: string, status: 301 | 302]]> {
+function fileRedirects(
+  state: ProjectState
+): Array<[path: string, answer: [location: string, keepsQuery: boolean, hash: string, status: 301 | 302]]> {
   const mount = siteMount(state.site);
   return liveRedirects(state)
     .filter((r) => isFileAddress(r.from))
-    .map((r) => [decodeURI(mount + routeUrl(r.from)), [nodeRedirectLocation(state, r.to) + encodedSuffix(r.query, ''), !isExternalRedirect(r.to) && !r.query, encodedSuffix('', r.hash), r.temporary ? 302 : 301]]);
+    .map((r) => [
+      decodeURI(mount + routeUrl(r.from)),
+      [
+        nodeRedirectLocation(state, r.to) + encodedSuffix(r.query, ''),
+        !isExternalRedirect(r.to) && !r.query,
+        encodedSuffix('', r.hash),
+        r.temporary ? 302 : 301
+      ]
+    ]);
 }
 
 /**

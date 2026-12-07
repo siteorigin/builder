@@ -7,7 +7,16 @@ import type { ChatMessage, ProviderStatus } from '@shared/api';
 import type { TurnModel } from '@shared/turn-model';
 import { REPLAYED_MESSAGES } from '@shared/turn-model';
 import { SUMMARY_TURNS } from '@shared/earlier-summary';
-import { chatNotice, modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../../src/renderer/src/lib/chatRecipient';
+import {
+  chatNotice,
+  modelLines,
+  nextRecipient,
+  recipientText,
+  sameRecipient,
+  switchNotice,
+  switchNoticeText,
+  turnRecipient
+} from '../../src/renderer/src/lib/chatRecipient';
 
 const t = '2026-11-24T09:00:00.000Z';
 const A: TurnModel = { provider: 'local', id: 'studio-a', label: 'studio-a' };
@@ -21,14 +30,31 @@ const exchange = (model?: unknown, extra: Partial<ChatMessage> = {}): ChatMessag
   n++;
   return [
     { id: `u${n}`, role: 'user', text: `note ${n}`, time: t },
-    { id: `a${n}`, role: 'assistant', text: '', time: t, runId: `run_${n}`, ...(model !== undefined ? { model: model as TurnModel } : {}), result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], canUndo: false }, ...extra }
+    {
+      id: `a${n}`,
+      role: 'assistant',
+      text: '',
+      time: t,
+      runId: `run_${n}`,
+      ...(model !== undefined ? { model: model as TurnModel } : {}),
+      result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], canUndo: false },
+      ...extra
+    }
   ];
 };
 
 const openai: Pick<ProviderStatus, 'id' | 'models'> = { id: 'openai', models: [{ id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }] };
-const anthropic: Pick<ProviderStatus, 'id' | 'models'> = { id: 'anthropic', models: [{ id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }] };
+const anthropic: Pick<ProviderStatus, 'id' | 'models'> = {
+  id: 'anthropic',
+  models: [{ id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }]
+};
 const local: Pick<ProviderStatus, 'id' | 'models'> = { id: 'local', models: [] };
-const models = (m: Partial<Record<'openai' | 'anthropic' | 'local', string>>) => ({ openai: 'gpt-6.2-sol', anthropic: 'claude-sonnet-5-5', local: '', ...m });
+const models = (m: Partial<Record<'openai' | 'anthropic' | 'local', string>>) => ({
+  openai: 'gpt-6.2-sol',
+  anthropic: 'claude-sonnet-5-5',
+  local: '',
+  ...m
+});
 const toLocal = (id: string) => nextRecipient(local, models({ local: id }))!;
 
 describe('the next message recipient', () => {
@@ -49,7 +75,12 @@ describe('the next message recipient', () => {
 
   it('names the model a local server offers first when Settings leave the choice to it', () => {
     // `auto`: the server chose it, so a later turn is told apart from a pick of the same model (#3393).
-    expect(nextRecipient(local, models({ local: '' }), 'studio-b')).toEqual({ provider: 'local', id: 'studio-b', label: 'studio-b', auto: true });
+    expect(nextRecipient(local, models({ local: '' }), 'studio-b')).toEqual({
+      provider: 'local',
+      id: 'studio-b',
+      label: 'studio-b',
+      auto: true
+    });
     expect(recipientText(nextRecipient(local, models({ local: '' }), 'studio-b')!)).toBe('Local model · studio-b');
     // Unknown (the server did not answer) or blank: still the server's model.
     expect(nextRecipient(local, models({ local: '' }), null)?.id).toBeNull();
@@ -91,7 +122,9 @@ describe('the notice between two loopback servers', () => {
     const a8080: TurnModel = { ...A, localServer: 'http://127.0.0.1:8080/v1' };
     const next = { ...toLocal('studio-a'), localServer: 'http://127.0.0.1:11434/v1' };
     const notice = switchNotice([...exchange(a8080)], next);
-    expect(switchNoticeText(notice!)).toBe('Your next message goes to Local model (127.0.0.1:11434) · studio-a with recent messages from your conversation with Local model (127.0.0.1:8080) · studio-a.');
+    expect(switchNoticeText(notice!)).toBe(
+      'Your next message goes to Local model (127.0.0.1:11434) · studio-a with recent messages from your conversation with Local model (127.0.0.1:8080) · studio-a.'
+    );
   });
 });
 
@@ -99,7 +132,9 @@ describe('the notice between loopback servers sharing a host and port', () => {
   it('adds the scheme and path when the host and port alone would not tell them apart', () => {
     const a: TurnModel = { ...A, localServer: 'http://127.0.0.1/v1' };
     const next = { ...toLocal('studio-a'), localServer: 'https://127.0.0.1/v1' };
-    expect(switchNoticeText(switchNotice([...exchange(a)], next)!)).toBe('Your next message goes to Local model (https://127.0.0.1/v1) · studio-a with recent messages from your conversation with Local model (http://127.0.0.1/v1) · studio-a.');
+    expect(switchNoticeText(switchNotice([...exchange(a)], next)!)).toBe(
+      'Your next message goes to Local model (https://127.0.0.1/v1) · studio-a with recent messages from your conversation with Local model (http://127.0.0.1/v1) · studio-a.'
+    );
   });
 });
 
@@ -107,13 +142,17 @@ describe('the notice before a message goes to another model', () => {
   it('appears when the conversation so far went to a local model and the next message goes to a hosted one', () => {
     const notice = switchNotice([...exchange(A)], nextRecipient(openai, models({})));
     expect(notice).toMatchObject({ earlier: [A], unknown: false, leavesComputer: true });
-    expect(switchNoticeText(notice!)).toBe('Your next message goes to OpenAI · GPT-6.2 Sol with recent messages from your conversation with Local model · studio-a. Those messages leave this computer.');
+    expect(switchNoticeText(notice!)).toBe(
+      'Your next message goes to OpenAI · GPT-6.2 Sol with recent messages from your conversation with Local model · studio-a. Those messages leave this computer.'
+    );
   });
 
   it('appears from hosted to local, and between two local models, without the leaving-this-computer warning', () => {
     const toA = switchNotice([...exchange(SOL)], toLocal('studio-a'));
     expect(toA).toMatchObject({ earlier: [SOL], leavesComputer: false });
-    expect(switchNoticeText(toA!)).toBe('Your next message goes to Local model · studio-a with recent messages from your conversation with OpenAI · GPT-6.2 Sol.');
+    expect(switchNoticeText(toA!)).toBe(
+      'Your next message goes to Local model · studio-a with recent messages from your conversation with OpenAI · GPT-6.2 Sol.'
+    );
     expect(switchNotice([...exchange(A)], toLocal('studio-b'))).toMatchObject({ earlier: [A], leavesComputer: false });
     // Hosted to another hosted provider is a switch too.
     expect(switchNotice([...exchange(SOL)], nextRecipient(anthropic, models({})))).toMatchObject({ earlier: [SOL], leavesComputer: false });
@@ -146,11 +185,15 @@ describe('the notice before a message goes to another model', () => {
     const local = switchNotice([...exchange({ ...A, unanswered: true }, { result: stopped })], nextRecipient(openai, models({})));
     expect(local).toMatchObject({ earlier: [{ ...A, unanswered: true }], leavesComputer: true });
     // B was sent A's conversation, but stopped before answering: B may not have it, so the next message to B warns.
-    expect(switchNotice([...exchange(A), ...exchange({ ...B, unanswered: true }, { result: stopped })], toLocal('studio-b'))?.earlier).toEqual([A]);
+    expect(
+      switchNotice([...exchange(A), ...exchange({ ...B, unanswered: true }, { result: stopped })], toLocal('studio-b'))?.earlier
+    ).toEqual([A]);
     // An unanswered turn for the same model, with nothing else before it, is nothing new.
     expect(switchNotice([...exchange({ ...B, unanswered: true }, { result: stopped })], toLocal('studio-b'))).toBeNull();
     // Once B answers, it has everything before.
-    expect(switchNotice([...exchange(A), ...exchange({ ...B, unanswered: true }, { result: stopped }), ...exchange(B)], toLocal('studio-b'))).toBeNull();
+    expect(
+      switchNotice([...exchange(A), ...exchange({ ...B, unanswered: true }, { result: stopped }), ...exchange(B)], toLocal('studio-b'))
+    ).toBeNull();
   });
 
   it('warns about messages no model is named for: never sent to one, or stored before turns named one', () => {
@@ -158,18 +201,27 @@ describe('the notice before a message goes to another model', () => {
     // A note that never reached a model (the local server was down), now going to OpenAI.
     const down = switchNotice([...exchange(SOL), ...exchange(undefined, { result: failed })], nextRecipient(openai, models({})));
     expect(down).toMatchObject({ earlier: [], unknown: true, leavesComputer: true });
-    expect(switchNoticeText(down!)).toBe('Your next message goes to OpenAI · GPT-6.2 Sol with recent messages from your conversation. Those messages leave this computer.');
+    expect(switchNoticeText(down!)).toBe(
+      'Your next message goes to OpenAI · GPT-6.2 Sol with recent messages from your conversation. Those messages leave this computer.'
+    );
     // ...and a known earlier model is still named with it.
-    expect(switchNotice([...exchange(A), ...exchange(undefined, { result: failed })], nextRecipient(openai, models({})))).toMatchObject({ earlier: [A], unknown: true });
+    expect(switchNotice([...exchange(A), ...exchange(undefined, { result: failed })], nextRecipient(openai, models({})))).toMatchObject({
+      earlier: [A],
+      unknown: true
+    });
     // A conversation from before turns were stamped, reopened: whoever had it, the next model may not.
-    expect(switchNotice([...exchange(), ...exchange()], toLocal('studio-a'))).toMatchObject({ earlier: [], unknown: true, leavesComputer: false });
+    expect(switchNotice([...exchange(), ...exchange()], toLocal('studio-a'))).toMatchObject({
+      earlier: [],
+      unknown: true,
+      leavesComputer: false
+    });
     // A malformed stamp read back from disk is unknown too.
     expect(switchNotice([...exchange({ provider: 'gemini', id: 'x' })], nextRecipient(openai, models({})))?.unknown).toBe(true);
     // Unknown turns the next model has since answered after are nothing new.
     expect(switchNotice([...exchange(), ...exchange(SOL)], nextRecipient(openai, models({})))).toBeNull();
   });
 
-  it('follows an explicit local model changed to the server\'s own, but not the server picking again', () => {
+  it("follows an explicit local model changed to the server's own, but not the server picking again", () => {
     expect(switchNotice([...exchange(A)], toLocal(''))?.earlier).toEqual([A]);
     expect(switchNotice([...exchange({ ...A, auto: true })], toLocal(''))).toBeNull();
   });
@@ -228,8 +280,17 @@ describe('the notice before a message goes to another model', () => {
 });
 
 describe('the notice in a chat that routes automatically (#3866)', () => {
-  const free = nextRecipient({ id: 'siteorigin', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }] }, { ...models({}), siteorigin: 'siteorigin-qwen4-35b-a4b' } as never)!;
-  const onHere: TurnModel = { provider: 'local', id: 'builder-2b', label: 'builder-2b', localServer: 'http://127.0.0.1:8080/v1', tier: 'local' };
+  const free = nextRecipient({ id: 'siteorigin', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }] }, {
+    ...models({}),
+    siteorigin: 'siteorigin-qwen4-35b-a4b'
+  } as never)!;
+  const onHere: TurnModel = {
+    provider: 'local',
+    id: 'builder-2b',
+    label: 'builder-2b',
+    localServer: 'http://127.0.0.1:8080/v1',
+    tier: 'local'
+  };
 
   it('says nothing of a model it has not used lately, which routing may send any request to', () => {
     expect(chatNotice([...exchange({ ...SOL, tier: 'frontier' })], free, true)).toBeNull();
@@ -240,7 +301,9 @@ describe('the notice in a chat that routes automatically (#3866)', () => {
   it('still says when recent messages a model on this computer handled may leave it', () => {
     const n = chatNotice([...exchange(onHere)], free, true);
     expect(n).toMatchObject({ routed: true, leavesComputer: true });
-    expect(switchNoticeText(n!)).toBe('Automatic routing may send your next message to a hosted model with recent messages from your conversation with Local model · builder-2b. Those messages leave this computer.');
+    expect(switchNoticeText(n!)).toBe(
+      'Automatic routing may send your next message to a hosted model with recent messages from your conversation with Local model · builder-2b. Those messages leave this computer.'
+    );
   });
 });
 
@@ -270,7 +333,12 @@ describe('where a turn says its model under it', () => {
   });
 
   it('always says it on a turn automatic routing sent, since the next may go to another tier (#3866)', () => {
-    const msgs = [...exchange(SOL), ...exchange({ ...SOL, tier: 'frontier' }), ...exchange({ ...SOL, tier: 'hosted' }), ...exchange({ ...A, tier: 'local' })];
+    const msgs = [
+      ...exchange(SOL),
+      ...exchange({ ...SOL, tier: 'frontier' }),
+      ...exchange({ ...SOL, tier: 'hosted' }),
+      ...exchange({ ...A, tier: 'local' })
+    ];
     const ids = msgs.filter((m) => m.role === 'assistant').map((m) => m.id);
     // The first turn went to the composer's model unrouted, and says nothing.
     expect(modelLines(msgs, next)).toEqual(new Set(ids.slice(1)));
@@ -289,7 +357,9 @@ describe('a local provider whose server is on another machine (#2251)', () => {
     expect(to(REMOTE)).toEqual({ provider: 'local', id: 'qwen2.5-3b-local', label: 'qwen2.5-3b-local', localServer: REMOTE });
     expect(recipientText(to(REMOTE))).toBe('Remote server (10.0.0.5:8080) · qwen2.5-3b-local');
     expect(recipientText(to(LOOPBACK))).toBe('Local model · qwen2.5-3b-local');
-    expect(recipientText(nextRecipient(local, models({ local: '' }), null, REMOTE)!)).toBe("Remote server (10.0.0.5:8080) · server's model");
+    expect(recipientText(nextRecipient(local, models({ local: '' }), null, REMOTE)!)).toBe(
+      "Remote server (10.0.0.5:8080) · server's model"
+    );
     // A hosted provider never carries a server.
     expect(nextRecipient(openai, models({}), null, REMOTE)).toEqual({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' });
   });
@@ -304,9 +374,13 @@ describe('a local provider whose server is on another machine (#2251)', () => {
   it('warns that the messages leave this computer when the conversation was with a server on it', () => {
     const notice = switchNotice([...exchange(onHere)], to(REMOTE));
     expect(notice).toMatchObject({ earlier: [onHere], unknown: false, leavesComputer: true });
-    expect(switchNoticeText(notice!)).toBe('Your next message goes to Remote server (10.0.0.5:8080) · qwen2.5-3b-local with recent messages from your conversation with Local model · qwen2.5-3b-local. Those messages leave this computer.');
+    expect(switchNoticeText(notice!)).toBe(
+      'Your next message goes to Remote server (10.0.0.5:8080) · qwen2.5-3b-local with recent messages from your conversation with Local model · qwen2.5-3b-local. Those messages leave this computer.'
+    );
     // The server picking its own model on the remote machine warns the same.
-    expect(switchNotice([...exchange({ ...onHere, auto: true })], nextRecipient(local, models({ local: '' }), null, REMOTE))?.leavesComputer).toBe(true);
+    expect(
+      switchNotice([...exchange({ ...onHere, auto: true })], nextRecipient(local, models({ local: '' }), null, REMOTE))?.leavesComputer
+    ).toBe(true);
     // Turns that name no model may have stayed here.
     expect(switchNotice([...exchange()], to(REMOTE))).toMatchObject({ unknown: true, leavesComputer: true });
   });

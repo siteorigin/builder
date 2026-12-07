@@ -25,7 +25,12 @@ vi.mock('../../src/main/settings', () => ({
 // A preview server that is ready once started (or fails, when the test says so), and says whether it was stopped; its
 // stop can be held open by the test.
 const servers = vi.hoisted(() => [] as Array<{ stopped: boolean; started: boolean; dir: string }>);
-const behaviour = vi.hoisted(() => ({ fail: false, stopping: null as Promise<void> | null, finish: () => {}, starting: null as Promise<void> | null }));
+const behaviour = vi.hoisted(() => ({
+  fail: false,
+  stopping: null as Promise<void> | null,
+  finish: () => {},
+  starting: null as Promise<void> | null
+}));
 vi.mock('../../src/main/runtime/manager', () => ({
   nativeCheckStuck: () => false,
   dependenciesReady: async () => true,
@@ -65,7 +70,9 @@ vi.mock('../../src/main/runtime/manager', () => ({
         await Promise.race([behaviour.starting, new Promise<void>((r) => (this.settle = r))]);
         if (this.stopped) return;
       }
-      this.status = behaviour.fail ? { state: 'error', message: 'The preview could not start.' } as never : { state: 'ready', url: 'http://127.0.0.1:9' };
+      this.status = behaviour.fail
+        ? ({ state: 'error', message: 'The preview could not start.' } as never)
+        : { state: 'ready', url: 'http://127.0.0.1:9' };
       this.url = this.status.url ?? null;
       for (const fn of this.statusFns) fn(this.status);
     }
@@ -108,7 +115,10 @@ const queued = async () => {
 
 /** What the controller sent the editor's window, when the test gives it one. */
 const sent: Array<[string, unknown]> = [];
-const editor = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (channel: string, payload: unknown) => void sent.push([channel, payload]) } };
+const editor = {
+  isDestroyed: () => false,
+  webContents: { isDestroyed: () => false, send: (channel: string, payload: unknown) => void sent.push([channel, payload]) }
+};
 const lastStatus = () => sent.filter(([channel]) => channel === 'runtime:status').at(-1)?.[1];
 
 async function opened(state = 'ready', withWindow = false) {
@@ -117,7 +127,10 @@ async function opened(state = 'ready', withWindow = false) {
   sent.length = 0;
   const c = new Controller(() => (withWindow ? (editor as never) : null));
   controllers.push(c);
-  expect(await c.create({ name: 'Harbour Lights', parentDir: parent, starter: 'blank', sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
+  expect(await c.create({ name: 'Harbour Lights', parentDir: parent, starter: 'blank', sampleImages: false })).toEqual({
+    ok: true,
+    workspaceKey: expect.any(String)
+  });
   await until(() => servers.length === 1 && c.snapshot()?.runtime.state === state);
   return c;
 }
@@ -192,7 +205,10 @@ describe('an open project with no window', () => {
     expect(c.snapshot()?.runtime.state).toBe('ready');
     // The session ends: the host tells the editor (there is none), and nobody is left to see the preview.
     hosting = false;
-    (c.live as unknown as { ctx: { emit(channel: string, payload: unknown): void } }).ctx.emit('live:state', { phase: 'idle', lastError: null });
+    (c.live as unknown as { ctx: { emit(channel: string, payload: unknown): void } }).ctx.emit('live:state', {
+      phase: 'idle',
+      lastError: null
+    });
     await until(() => servers[0].stopped);
   });
 

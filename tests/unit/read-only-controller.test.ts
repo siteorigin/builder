@@ -5,7 +5,20 @@
  */
 import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,11 +52,19 @@ class FakeWorker extends EventEmitter {
 const env = vi.hoisted(() => ({ userData: '', saveTo: '', silent: false }));
 const workers: FakeWorker[] = [];
 vi.mock('electron', () => ({
-  app: { isPackaged: false, getPath: (name: string) => (name === 'userData' ? env.userData : env.userData), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  app: {
+    isPackaged: false,
+    getPath: (name: string) => (name === 'userData' ? env.userData : env.userData),
+    getVersion: () => '0.0.0',
+    getAppPath: () => process.cwd()
+  },
   BrowserWindow: class {},
   shell: { showItemInFolder: () => undefined },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  dialog: { showSaveDialog: async () => ({ canceled: false, filePath: env.saveTo }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+  dialog: {
+    showSaveDialog: async () => ({ canceled: false, filePath: env.saveTo }),
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] })
+  },
   utilityProcess: {
     fork: (_path: string, _args: string[], opts: { cwd: string }) => {
       const w = new FakeWorker(opts.cwd);
@@ -74,7 +95,8 @@ function snapshotTree(root: string): Tree {
       else if (st.isDirectory()) {
         out[rel] = { kind: 'dir', size: 0, mtimeMs: st.mtimeMs };
         walk(p);
-      } else out[rel] = { kind: 'file', size: st.size, mtimeMs: st.mtimeMs, hash: createHash('sha256').update(readFileSync(p)).digest('hex') };
+      } else
+        out[rel] = { kind: 'file', size: st.size, mtimeMs: st.mtimeMs, hash: createHash('sha256').update(readFileSync(p)).digest('hex') };
     }
   };
   walk(root);
@@ -107,7 +129,16 @@ async function makeProject(at?: string): Promise<string> {
   const blank = createStarterState('blank', 'Read Only Site', false);
   const home = { kind: 'page' as const, id: blank.site.homePageId };
   const placed = applyOperations(blank, [{ type: 'node.insert', owner: home, componentId: 'layout.section' }]);
-  const state = applyOperations(placed.state, [{ type: 'node.insert', owner: home, parentId: placed.results[0].nodeId as string, slot: 'content', primitive: 'heading', text: 'Read Only Site' }]).state;
+  const state = applyOperations(placed.state, [
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: placed.results[0].nodeId as string,
+      slot: 'content',
+      primitive: 'heading',
+      text: 'Read Only Site'
+    }
+  ]).state;
   const created = await ProjectSession.create(dir, state);
   await created.close();
   const pkg = '{"name":"site","type":"module"}';
@@ -117,12 +148,18 @@ async function makeProject(at?: string): Promise<string> {
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
   mkdirSync(join(dir, 'node_modules/.bin'));
   symlinkSync('../@sveltejs/kit/package.json', join(dir, 'node_modules/.bin/kit'));
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   return dir;
 }
 
 function lockByAnother(dir: string) {
-  writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+  writeFileSync(
+    join(dir, '.siteorigin/lock.json'),
+    JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+  );
 }
 
 /** Records a theme copy this app does not have, so the project opens for inspection only, with nothing to unlock. */
@@ -187,7 +224,11 @@ describe('a project another app is editing', () => {
     const before = snapshotTree(dir);
     const { c } = controller();
     await c.trustAndOpen(dir);
-    for (const r of [await c.exportSourceTo(join(out, 'source')), await c.buildStaticTo(join(out, 'site')), await c.exportSourceTo(join(out, 'source.zip'), 'zip')]) {
+    for (const r of [
+      await c.exportSourceTo(join(out, 'source')),
+      await c.buildStaticTo(join(out, 'site')),
+      await c.exportSourceTo(join(out, 'source.zip'), 'zip')
+    ]) {
       expect(r.ok).toBe(false);
       expect(r.message).toMatch(/read-only/);
     }
@@ -203,13 +244,25 @@ describe('a project another app is editing', () => {
     const { c } = controller();
     await c.trustAndOpen(dir);
     // The copy's folder is named after it, in the folder chosen for it: here, the project itself or a folder in it.
-    for (const [parentDir, name] of [[dir, 'copy'], [join(dir, '..draft'), 'copy'], [join(dir, 'missing'), 'copy']]) {
-      expect(await c.duplicate({ mode: 'copy', name, parentDir, opening: c.openingKey! })).toEqual({ ok: false, field: 'location', message: 'Choose a folder outside the project folder.' });
+    for (const [parentDir, name] of [
+      [dir, 'copy'],
+      [join(dir, '..draft'), 'copy'],
+      [join(dir, 'missing'), 'copy']
+    ]) {
+      expect(await c.duplicate({ mode: 'copy', name, parentDir, opening: c.openingKey! })).toEqual({
+        ok: false,
+        field: 'location',
+        message: 'Choose a folder outside the project folder.'
+      });
     }
     // Through a linked folder that leads back into the project, to a folder not made yet.
     const link = join(temp('links'), 'back');
     symlinkSync(dir, link);
-    expect(await c.duplicate({ mode: 'copy', name: 'copy', parentDir: join(link, 'new'), opening: c.openingKey! })).toEqual({ ok: false, field: 'location', message: 'Choose a folder outside the project folder.' });
+    expect(await c.duplicate({ mode: 'copy', name: 'copy', parentDir: join(link, 'new'), opening: c.openingKey! })).toEqual({
+      ok: false,
+      field: 'location',
+      message: 'Choose a folder outside the project folder.'
+    });
     await c.close();
     expect(snapshotTree(dir)).toEqual(before);
     // A new folder elsewhere is still fine.
@@ -229,7 +282,10 @@ describe('a project that cannot be generated or read', () => {
     const { c, sent } = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.readOnly?.canUnlock).toBe(false);
-    await until(() => sent.some(([ch, p]) => ch === 'runtime:status' && (p as { state: string }).state === 'unavailable'), 'the unavailable status');
+    await until(
+      () => sent.some(([ch, p]) => ch === 'runtime:status' && (p as { state: string }).state === 'unavailable'),
+      'the unavailable status'
+    );
     await c.startRuntime();
     c.broadcast();
     expect(c.snapshot()?.runtime).toMatchObject({ state: 'unavailable', message: expect.stringMatching(/The preview needs it too/) });
@@ -238,7 +294,8 @@ describe('a project that cannot be generated or read', () => {
     const changed = sent.filter(([ch]) => ch === 'project:changed').map(([, p]) => (p as { runtime: { state: string } }).runtime.state);
     expect(changed.length).toBeGreaterThan(0);
     expect(changed.every((s) => s === 'unavailable')).toBe(true);
-    for (const r of [await c.exportSourceTo(join(temp('out'), 'source')), await c.buildStaticTo(join(temp('out'), 'site'))]) expect(r.ok).toBe(false);
+    for (const r of [await c.exportSourceTo(join(temp('out'), 'source')), await c.buildStaticTo(join(temp('out'), 'site'))])
+      expect(r.ok).toBe(false);
     await c.close();
     expect(workers).toHaveLength(0);
     expect(stages()).toEqual([]);
@@ -252,7 +309,10 @@ describe('a project that cannot be generated or read', () => {
     rmSync(join(dir, '.siteorigin'), { recursive: true, force: true });
     const pages = join(dir, 'siteorigin/pages');
     const [first] = readdirSync(pages).sort();
-    writeFileSync(join(pages, first), JSON.stringify({ ...JSON.parse(readFileSync(join(pages, first), 'utf8')), schemaVersion: SCHEMA_VERSION + 1 }));
+    writeFileSync(
+      join(pages, first),
+      JSON.stringify({ ...JSON.parse(readFileSync(join(pages, first), 'utf8')), schemaVersion: SCHEMA_VERSION + 1 })
+    );
     writeFileSync(join(pages, 'aaa-broken.json'), '{ not json');
     const before = snapshotTree(dir);
     const { c } = controller();
@@ -288,23 +348,26 @@ describe('a project taken over while it is open', () => {
     expect(readFileSync(join(dir, '.siteorigin/lock.json'), 'utf8')).toBe(theirs);
   });
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says an unwritable destination cannot be written, for a folder and a ZIP file', async () => {
-    const dir = await makeProject();
-    const { c } = controller();
-    await c.trustAndOpen(dir);
-    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
-    const out = temp('out');
-    chmodSync(out, 0o555);
-    try {
-      for (const r of [await c.exportSourceTo(join(out, 'source')), await c.exportSourceTo(join(out, 'source.zip'), 'zip')]) {
-        expect(r.ok).toBe(false);
-        expect(r.message).toContain('cannot write to');
-        expect(r.message).toContain('Choose another location');
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'says an unwritable destination cannot be written, for a folder and a ZIP file',
+    async () => {
+      const dir = await makeProject();
+      const { c } = controller();
+      await c.trustAndOpen(dir);
+      await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+      const out = temp('out');
+      chmodSync(out, 0o555);
+      try {
+        for (const r of [await c.exportSourceTo(join(out, 'source')), await c.exportSourceTo(join(out, 'source.zip'), 'zip')]) {
+          expect(r.ok).toBe(false);
+          expect(r.message).toContain('cannot write to');
+          expect(r.message).toContain('Choose another location');
+        }
+      } finally {
+        chmodSync(out, 0o755);
       }
-    } finally {
-      chmodSync(out, 0o755);
     }
-  });
+  );
 
   it('calls off an export when the lock changed hands before the heartbeat saw it', async () => {
     const dir = await makeProject();
@@ -333,7 +396,10 @@ describe('a project another app is editing, as it changes', () => {
     const stage = workers[0].cwd;
     // The other app regenerates a page and its editor variant.
     writeFileSync(join(dir, 'src/routes/+page.svelte'), '<h1>Changed by the other app</h1>');
-    await until(() => readFileSync(join(stage, 'src/routes/+page.svelte'), 'utf8').includes('Changed by the other app'), 'the copy to follow');
+    await until(
+      () => readFileSync(join(stage, 'src/routes/+page.svelte'), 'utf8').includes('Changed by the other app'),
+      'the copy to follow'
+    );
     expect(workers).toHaveLength(1);
   });
 
@@ -493,12 +559,35 @@ describe('a cloud drive’s conflict copies of what the app generates (#3438)', 
       mkdirSync(join(dir, rel, '..'), { recursive: true });
       writeFileSync(join(dir, rel), rel);
     };
-    const generated = ['node_modules 2/vite/package.json', 'node_modules 3/x.js', '.svelte-kit 2/x.js', 'build 2/index.html', '.siteorigin/cache 2/deps.json', '.siteorigin/lock 2.json', '.siteorigin/lock 3.json'];
+    const generated = [
+      'node_modules 2/vite/package.json',
+      'node_modules 3/x.js',
+      '.svelte-kit 2/x.js',
+      'build 2/index.html',
+      '.siteorigin/cache 2/deps.json',
+      '.siteorigin/lock 2.json',
+      '.siteorigin/lock 3.json'
+    ];
     // The originals beside them that the project lacks so far: a drive copies only what is there.
     write('build/index.html');
-    const own = ['siteorigin 2/site.json', 'src 2/routes/+page.svelte', 'static 2/a.txt', 'package 2.json', '.git 2/HEAD', '.siteorigin/history 2/history.json'];
+    const own = [
+      'siteorigin 2/site.json',
+      'src 2/routes/+page.svelte',
+      'static 2/a.txt',
+      'package 2.json',
+      '.git 2/HEAD',
+      '.siteorigin/history 2/history.json'
+    ];
     for (const rel of [...generated, ...own]) write(rel);
-    return { generated: generated.map((rel) => rel.split('/').slice(0, rel.startsWith('.siteorigin/') ? 2 : 1).join('/')), own };
+    return {
+      generated: generated.map((rel) =>
+        rel
+          .split('/')
+          .slice(0, rel.startsWith('.siteorigin/') ? 2 : 1)
+          .join('/')
+      ),
+      own
+    };
   }
 
   it('removes them once the preview of a project open for editing has started, and keeps the author’s', async () => {
@@ -517,7 +606,13 @@ describe('a cloud drive’s conflict copies of what the app generates (#3438)', 
     await until(() => generated.every((rel) => !existsSync(join(dir, rel))), 'the copies to go');
     expect(c.snapshot()?.runtime.state).toBe('ready');
     for (const rel of own) expect(readFileSync(join(dir, rel), 'utf8'), rel).toBe(rel);
-    for (const rel of ['node_modules/@sveltejs/kit/package.json', 'build/index.html', '.siteorigin/cache/deps.json', '.siteorigin/lock.json']) expect(existsSync(join(dir, rel)), rel).toBe(true);
+    for (const rel of [
+      'node_modules/@sveltejs/kit/package.json',
+      'build/index.html',
+      '.siteorigin/cache/deps.json',
+      '.siteorigin/lock.json'
+    ])
+      expect(existsSync(join(dir, rel)), rel).toBe(true);
   }, 60_000);
 
   it('leaves every one of them in a project another app is editing', async () => {

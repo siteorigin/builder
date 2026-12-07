@@ -47,7 +47,11 @@ async function shot(state, check, { themes = ['light', 'dark'], before } = {}) {
     if (before) await before();
     await win.mouse.move(2, 600);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path });
@@ -57,23 +61,32 @@ async function shot(state, check, { themes = ['light', 'dark'], before } = {}) {
   await win.emulateMedia({ colorScheme: 'light' });
 }
 
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
   await pause(900);
 };
-const scrollTo = (fraction) => win.evaluate(([s, f]) => {
-  const el = document.querySelector(s);
-  el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
-}, [scroller, fraction]);
+const scrollTo = (fraction) =>
+  win.evaluate(
+    ([s, f]) => {
+      const el = document.querySelector(s);
+      el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
+    },
+    [scroller, fraction]
+  );
 /** Scroll the group so `sel` sits `offset` pixels below the scroller's top edge. */
-const scrollToEl = (sel, offset = 24) => win.evaluate(([s, scr, o]) => {
-  const el = document.querySelector(s);
-  if (!el) throw new Error(`nothing matches ${s}`);
-  const box = document.querySelector(scr);
-  box.scrollTop = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-}, [sel, scroller, offset]);
+const scrollToEl = (sel, offset = 24) =>
+  win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      box.scrollTop = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, scroller, offset]
+  );
 const choose = async (g) => {
   await win.locator(`.ssg-row[data-group="${g}"]`).click();
   await win.locator(groupSel(g)).waitFor();
@@ -125,7 +138,11 @@ await pause(600);
       else await win.mouse.move(700, 700);
       // Long enough for a row's tooltip to open under the pointer.
       await pause(pointer ? 700 : 250);
-      const visible = await win.locator(check).first().isVisible().catch(() => false);
+      const visible = await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
       const box = await win.locator(sidebar).boundingBox();
       if (!box || box.width < 100) throw new Error(`state "${state}" (${theme}): no sidebar to cut; refusing to write`);
@@ -214,7 +231,9 @@ await pause(600);
   await pause(800);
   if (!(await settled())) {
     if (process.env.DESIGN_DEBUG_DIR) await win.screenshot({ path: join(process.env.DESIGN_DEBUG_DIR, 'content-mode-unsettled.png') });
-    throw new Error(`Content mode: the Project row is not inside the window (${JSON.stringify(await win.locator('.ssg-row[data-group="project"]').boundingBox())}); refusing to write`);
+    throw new Error(
+      `Content mode: the Project row is not inside the window (${JSON.stringify(await win.locator('.ssg-row[data-group="project"]').boundingBox())}); refusing to write`
+    );
   }
   await shot('list-content-mode', '.ssg-row[data-group="project"]');
   if (!(await lock('full'))?.ok) throw new Error('could not turn Content mode off');
@@ -223,7 +242,10 @@ await pause(600);
   // The narrowest sidebar (Home on its splitter), every group and the longest live states: a long address, and a public
   // site hidden from search engines. What wraps, and how.
   await mustApply([{ type: 'site.update', visibility: 'public' }], 'Design capture: public');
-  await mustApply([{ type: 'site.update', baseUrl: 'https://www.harbourlanestudio-interiors.co.uk/journal', noindex: true }], 'Design capture: long address, unlisted');
+  await mustApply(
+    [{ type: 'site.update', baseUrl: 'https://www.harbourlanestudio-interiors.co.uk/journal', noindex: true }],
+    'Design capture: long address, unlisted'
+  );
   await developerMode(true);
   await expectListed(ALL);
   await win.getByRole('separator', { name: 'Resize sidebar' }).focus();
@@ -259,7 +281,8 @@ await pause(600);
 
 const groups = await win.locator('.ssg-row').evaluateAll((els) => els.map((e) => e.dataset.group));
 console.log('groups', groups.join(', '));
-for (const g of ['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']) if (!groups.includes(g)) throw new Error(`no "${g}" group in the list`);
+for (const g of ['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text'])
+  if (!groups.includes(g)) throw new Error(`no "${g}" group in the list`);
 
 // ---- Each group as it first opens, then with every section open, at 1440 ----
 for (const g of ['details', 'project', 'visibility', 'search', 'redirects', 'code', 'text']) {
@@ -270,8 +293,13 @@ for (const g of ['details', 'project', 'visibility', 'search', 'redirects', 'cod
 }
 // The long ones, further down.
 await choose('details');
-await shot('details-publisher', `${groupSel('details')} #site-identity-kind`, { before: () => scrollToEl(`${groupSel('details')} #site-identity-kind`, 120) });
-await shot('details-images', `${groupSel('details')} #site-favicon`, { themes: ['light'], before: () => scrollToEl(`${groupSel('details')} #site-favicon`, 120) });
+await shot('details-publisher', `${groupSel('details')} #site-identity-kind`, {
+  before: () => scrollToEl(`${groupSel('details')} #site-identity-kind`, 120)
+});
+await shot('details-images', `${groupSel('details')} #site-favicon`, {
+  themes: ['light'],
+  before: () => scrollToEl(`${groupSel('details')} #site-favicon`, 120)
+});
 await choose('visibility');
 await shot('visibility-open-mid', groupSel('visibility'), { before: () => scrollTo(0.5) });
 await choose('code');

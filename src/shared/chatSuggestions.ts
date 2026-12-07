@@ -95,7 +95,13 @@ function slotOf(state: ProjectState, v: unknown, traits?: ImageTraits): ImageSlo
   if (!v || typeof v !== 'object' || isBinding(v)) return null;
   const image = v as Partial<ImageValue>;
   const asset = typeof image.assetId === 'string' ? own(state.assets.assets, image.assetId) : undefined;
-  return { asset: asset?.kind === 'image' ? asset : null, alt: typeof image.alt === 'string' ? image.alt : '', decorative: image.decorative === true, fallback: !!traits?.fallback, optional: !!traits?.optional };
+  return {
+    asset: asset?.kind === 'image' ? asset : null,
+    alt: typeof image.alt === 'string' ? image.alt : '',
+    decorative: image.decorative === true,
+    fallback: !!traits?.fallback,
+    optional: !!traits?.optional
+  };
 }
 
 interface ImageTraits {
@@ -111,7 +117,10 @@ function imageTraits(def: ComponentDefinition | undefined): Map<string, ImageTra
     const key = '$prop' in n.image ? n.image.$prop : n.image.$item;
     const before = out.get(key);
     const optional = n.when !== undefined;
-    out.set(key, { fallback: (before?.fallback ?? false) || n.fallbackAlt !== undefined, optional: before ? before.optional && optional : optional });
+    out.set(key, {
+      fallback: (before?.fallback ?? false) || n.fallbackAlt !== undefined,
+      optional: before ? before.optional && optional : optional
+    });
   }
   return out;
 }
@@ -142,7 +151,9 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       const t = (v && typeof v === 'object' ? v : schema.default) as { columns?: unknown; rows?: unknown };
       const texts = [
         ...(Array.isArray(t.columns) ? t.columns : []).map((c) => (c && typeof c === 'object' ? (c as { label?: unknown }).label : '')),
-        ...(Array.isArray(t.rows) ? t.rows : []).flatMap((r) => Object.values((r && typeof r === 'object' && (r as { cells?: object }).cells) || {}).map(cellWords))
+        ...(Array.isArray(t.rows) ? t.rows : []).flatMap((r) =>
+          Object.values((r && typeof r === 'object' && (r as { cells?: object }).cells) || {}).map(cellWords)
+        )
       ];
       copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '));
     } else if (schema.type === 'image') {
@@ -152,7 +163,8 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       for (const item of v) {
         if (!item || typeof item !== 'object') continue;
         // A field a stored item leaves out is shown as the list's own default for it.
-        for (const [k, f] of Object.entries(schema.fields)) field(f, Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default, k, traits);
+        for (const [k, f] of Object.entries(schema.fields))
+          field(f, Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default, k, traits);
       }
     }
   };
@@ -172,7 +184,8 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       const def = own(state.components, n.definitionId);
       const traits = imageTraits(def);
       const props = n.props ?? {};
-      for (const [key, schema] of Object.entries(def?.properties ?? {})) field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, traits);
+      for (const [key, schema] of Object.entries(def?.properties ?? {}))
+        field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, traits);
       // Copy written into the component itself (a component made from a filled section) is on the page too.
       if (top && def?.tree) {
         const inner = contentOf(state, def.tree, def.tree.rootIds, false);
@@ -207,7 +220,9 @@ function imageStarter(state: ProjectState, usage: Record<string, number>, page: 
   if (content.images.some((s) => !s.asset && !s.optional)) {
     // Only an image nothing uses yet is named; one already in use (a logo, say) is for the AI to judge.
     if (unused[0]) return `Place the ${quoted(unused[0].name)} image in the empty image on the ${on} page`;
-    return library.length ? `Fill the empty image on the ${on} page with one of my images` : `Suggest what kind of photo suits the empty image on the ${on} page`;
+    return library.length
+      ? `Fill the empty image on the ${on} page with one of my images`
+      : `Suggest what kind of photo suits the empty image on the ${on} page`;
   }
   if (unused[0]) return `Place the ${quoted(unused[0].name)} image on the ${on} page, where it fits best`;
   const placed = content.images.flatMap((s) => (s.asset && !s.decorative ? [s.asset] : [])).sort(newestFirst)[0];
@@ -238,10 +253,77 @@ function otherPageStarter(state: ProjectState, page: PageDoc): string {
 
 /** The pages a small site usually wants, in the order they are offered, with the names such a page goes by. */
 const DESTINATIONS: Array<{ name: string; about: string; aliases: string[] }> = [
-  { name: 'Contact', about: 'a short note, how to get in touch and a simple way to send a message', aliases: ['contact', 'contact us', 'get in touch', 'reach us', 'enquiries', 'enquiry', 'inquiry', 'inquiries', 'お問い合わせ', 'お問合せ', 'お問合わせ', '問い合わせ', 'コンタクト', 'contacto', 'kontakt', 'contatto', 'contato', 'contactez nous', '联系我们', '문의'] },
-  { name: 'About', about: 'who is behind the site, what it stands for and a call to action', aliases: ['about', 'about us', 'our story', 'who we are', 'about me', '会社概要', '私たちについて', '会社情報', 'acerca de', 'sobre nosotros', 'uber uns', 'über uns', 'a propos', 'à propos', '关于我们', '소개'] },
-  { name: 'Services', about: 'three or four services as cards, each with a short description', aliases: ['services', 'service', 'what we do', 'our services', 'offerings', 'サービス', '事業内容', 'servicios', 'dienstleistungen', 'leistungen', '服务', '서비스'] },
-  { name: 'FAQ', about: 'the questions people ask most, with short answers', aliases: ['faq', 'faqs', 'frequently asked questions', 'よくある質問', 'preguntas frecuentes', 'häufige fragen', '常见问题'] }
+  {
+    name: 'Contact',
+    about: 'a short note, how to get in touch and a simple way to send a message',
+    aliases: [
+      'contact',
+      'contact us',
+      'get in touch',
+      'reach us',
+      'enquiries',
+      'enquiry',
+      'inquiry',
+      'inquiries',
+      'お問い合わせ',
+      'お問合せ',
+      'お問合わせ',
+      '問い合わせ',
+      'コンタクト',
+      'contacto',
+      'kontakt',
+      'contatto',
+      'contato',
+      'contactez nous',
+      '联系我们',
+      '문의'
+    ]
+  },
+  {
+    name: 'About',
+    about: 'who is behind the site, what it stands for and a call to action',
+    aliases: [
+      'about',
+      'about us',
+      'our story',
+      'who we are',
+      'about me',
+      '会社概要',
+      '私たちについて',
+      '会社情報',
+      'acerca de',
+      'sobre nosotros',
+      'uber uns',
+      'über uns',
+      'a propos',
+      'à propos',
+      '关于我们',
+      '소개'
+    ]
+  },
+  {
+    name: 'Services',
+    about: 'three or four services as cards, each with a short description',
+    aliases: [
+      'services',
+      'service',
+      'what we do',
+      'our services',
+      'offerings',
+      'サービス',
+      '事業内容',
+      'servicios',
+      'dienstleistungen',
+      'leistungen',
+      '服务',
+      '서비스'
+    ]
+  },
+  {
+    name: 'FAQ',
+    about: 'the questions people ask most, with short answers',
+    aliases: ['faq', 'faqs', 'frequently asked questions', 'よくある質問', 'preguntas frecuentes', 'häufige fragen', '常见问题']
+  }
 ];
 
 const isCjk = (s: string) => /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(s);
@@ -320,7 +402,8 @@ function createPageStarter(state: ProjectState): string | null {
 // ---------------------------------------------------------------------------
 
 type PageTextFinding = SeoFinding & { destination: { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' } };
-const isPageText = (f: SeoFinding): f is PageTextFinding => f.aiFixable && f.destination?.kind === 'pageSeo' && (f.destination.field === 'title' || f.destination.field === 'description');
+const isPageText = (f: SeoFinding): f is PageTextFinding =>
+  f.aiFixable && f.destination?.kind === 'pageSeo' && (f.destination.field === 'title' || f.destination.field === 'description');
 
 /** "search title", "meta description" or both, as a request names the fields these findings are about. */
 function fieldWords(found: PageTextFinding[], plural: boolean): string {
@@ -349,28 +432,37 @@ function seoStarter(state: ProjectState, findings: readonly SeoFinding[], page: 
   };
   const texts = findings.filter(isPageText);
   // Home kept out of search engines needs no copy to fix.
-  if (page && findings.some((f) => f.aiFixable && f.code === 'SEO_HOME_NOINDEX' && f.owner?.id === page.id)) return { kind: 'page', text: `Let search engines list the ${pageName(state, page)} page again` };
+  if (page && findings.some((f) => f.aiFixable && f.code === 'SEO_HOME_NOINDEX' && f.owner?.id === page.id))
+    return { kind: 'page', text: `Let search engines list the ${pageName(state, page)} page again` };
   if (hasCopy(page)) {
     const on = pageName(state, page);
     const mine = texts.filter((f) => f.destination.pageId === page.id);
     if (mine.length)
       return {
         kind: 'page',
-        text: mine.every((f) => f.code.endsWith('_MISSING')) ? `Write the missing ${fieldWords(mine, false)} for the ${on} page` : `Improve the ${fieldWords(mine, false)} of the ${on} page for search results and AI answers`
+        text: mine.every((f) => f.code.endsWith('_MISSING'))
+          ? `Write the missing ${fieldWords(mine, false)} for the ${on} page`
+          : `Improve the ${fieldWords(mine, false)} of the ${on} page for search results and AI answers`
       };
   }
   const others = texts.filter((f) => f.destination.pageId !== page?.id && hasCopy(own(state.pages, f.destination.pageId)));
   if (others.length)
     return {
       kind: 'site',
-      text: others.every((f) => f.code.endsWith('_MISSING')) ? `Write the missing ${fieldWords(others, true)} for the site’s pages` : `Improve the ${fieldWords(others, true)} the audit flags on the site’s pages`
+      text: others.every((f) => f.code.endsWith('_MISSING'))
+        ? `Write the missing ${fieldWords(others, true)} for the site’s pages`
+        : `Improve the ${fieldWords(others, true)} the audit flags on the site’s pages`
     };
   // Who runs the site is the author's to say, so the AI asks for it rather than making it up.
   const identity = findings.some((f) => IDENTITY_CODES.has(f.code));
   if (identity && state.site.pageOrder.some((id) => hasCopy(own(state.pages, id))))
-    return { kind: 'site', text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need' };
+    return {
+      kind: 'site',
+      text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need'
+    };
   // Titles and descriptions of pages with no copy yet wait for it.
-  if (findings.some((f) => f.aiFixable && !isPageText(f))) return { kind: 'site', text: 'Audit the site’s SEO and AI readiness and fix what you can' };
+  if (findings.some((f) => f.aiFixable && !isPageText(f)))
+    return { kind: 'site', text: 'Audit the site’s SEO and AI readiness and fix what you can' };
   return null;
 }
 
@@ -397,7 +489,9 @@ function resolved(r: ReturnType<typeof resolveRef>, ref: ElementRef, v: unknown)
     const itemId = ref.itemPath?.[ref.itemPath.length - 1];
     if (!listProp || schema?.type !== 'list' || !itemId) return { known: false };
     const items = Object.hasOwn(props, listProp) ? props[listProp] : schema.default;
-    const item = Array.isArray(items) ? (items.find((i) => i && typeof i === 'object' && (i as { id?: unknown }).id === itemId) as Record<string, unknown> | undefined) : undefined;
+    const item = Array.isArray(items)
+      ? (items.find((i) => i && typeof i === 'object' && (i as { id?: unknown }).id === itemId) as Record<string, unknown> | undefined)
+      : undefined;
     if (!item) return { known: false };
     value = Object.hasOwn(item, v.$item) ? item[v.$item] : schema.fields[v.$item]?.default;
   }
@@ -430,20 +524,29 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
   if (n.kind === 'text') {
     const t = resolved(r, ref, n.text);
     if (t.known && !plainOf(t.value).trim()) out.push(`Write the text for ${the}${where}`, `Suggest three ways to write ${the}${where}`);
-    else out.push(`Make ${the}${where} warmer and more confident`, `Make ${the}${where} shorter and easier to scan`, `Suggest three other ways to write ${the}${where}`);
+    else
+      out.push(
+        `Make ${the}${where} warmer and more confident`,
+        `Make ${the}${where} shorter and easier to scan`,
+        `Suggest three other ways to write ${the}${where}`
+      );
   } else if (n.kind === 'link') {
     const link = resolved(r, ref, n.link);
     const target = link.known && link.value && typeof link.value === 'object' ? (link.value as { type?: string; target?: string }) : null;
     const dest = target?.type === 'page' && target.target ? own(state.pages, target.target) : undefined;
-    const other = state.site.pageOrder.map((id) => own(state.pages, id)).find((p): p is PageDoc => !!p && p.id !== (ref.owner.kind === 'page' ? ref.owner.id : ''));
+    const other = state.site.pageOrder
+      .map((id) => own(state.pages, id))
+      .find((p): p is PageDoc => !!p && p.id !== (ref.owner.kind === 'page' ? ref.owner.id : ''));
     if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
-    else if (target && (target.type === 'none' || !target.target) && other) out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
+    else if (target && (target.type === 'none' || !target.target) && other)
+      out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
     out.push(`Make ${the}${where} warmer and more confident`, `Make ${the}${where} shorter and easier to scan`);
   } else if (n.kind === 'image') {
     const v = resolved(r, ref, n.image);
     const slot = v.known ? slotOf(state, v.value) : null;
     const others = imageAssets(state).filter((a) => a.id !== slot?.asset?.id);
-    if (v.known && !slot?.asset) out.push(others.length ? `Choose an image for ${the}${where} from my images` : `Suggest what kind of photo suits ${the}${where}`);
+    if (v.known && !slot?.asset)
+      out.push(others.length ? `Choose an image for ${the}${where} from my images` : `Suggest what kind of photo suits ${the}${where}`);
     else {
       if (!slot?.decorative) out.push(`Write better alt text for ${the}${where}`);
       if (others.length) out.push(`Find a better image for ${the}${where} from my images`);
@@ -453,7 +556,12 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
   } else if (n.kind === 'instance' || n.kind === 'element' || n.kind === 'repeat') {
     const holds = contentOf(state, r.tree ?? { rootIds: [], nodes: {} }, [n.id]);
     if (!holds.units) out.push(`Add a heading, some text and a button to ${the}${where}`, `Suggest a better layout for ${the}${where}`);
-    else out.push(`Make ${the}${where} more polished and easier to scan`, `Rewrite the text in ${the}${where} to sound warmer`, `Suggest a better layout for ${the}${where}`);
+    else
+      out.push(
+        `Make ${the}${where} more polished and easier to scan`,
+        `Rewrite the text in ${the}${where} to sound warmer`,
+        `Suggest a better layout for ${the}${where}`
+      );
   }
   // Something is always worth asking about a selected element.
   if (!out.length) out.push(`Suggest a better layout for ${the}${where}`);
@@ -583,10 +691,27 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
     const c = own(state.collections ?? {}, scope.post.collectionId);
     // An entry with no body of its own is only its fields: nothing opens it.
     const body = collectionHasBody(c?.settings);
-    if (ask) return workspaceList([`Summarize the ${noun} ${title} in a few sentences`, body ? `What would make the opening of the ${noun} ${title} clearer?` : `Which details of the ${noun} ${title} are missing or unclear?`], kind);
+    if (ask)
+      return workspaceList(
+        [
+          `Summarize the ${noun} ${title} in a few sentences`,
+          body
+            ? `What would make the opening of the ${noun} ${title} clearer?`
+            : `Which details of the ${noun} ${title} are missing or unclear?`
+        ],
+        kind
+      );
     // A synced collection's entries change at their source, never here.
     if (isSyncedCollection(c?.settings)) return [];
-    return workspaceList([`Proofread the ${noun} ${title} and fix spelling and grammar`, body ? `Tighten the opening paragraph of the ${noun} ${title}` : `Ask me for any details the ${noun} ${title} is missing, then fill them in`], kind);
+    return workspaceList(
+      [
+        `Proofread the ${noun} ${title} and fix spelling and grammar`,
+        body
+          ? `Tighten the opening paragraph of the ${noun} ${title}`
+          : `Ask me for any details the ${noun} ${title} is missing, then fill them in`
+      ],
+      kind
+    );
   }
   if (scope.template) {
     const layout = `${quoted(scope.template.name.trim() || 'Collection')} ${scope.template.archive ? 'index layout' : 'entry layout'}`;
@@ -602,35 +727,70 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
     const name = quoted(scope.component.name);
     const sel = scope.selectionLabel?.toLowerCase();
     const selected = input.toSelection && !!scope.selection && !!sel;
-    if (ask) return workspaceList([selected ? `What does the ${sel} in ${name} show, and where does it come from?` : `Which properties can I change on ${name}, and where?`, `What defaults and variants does ${name} define?`], kind);
+    if (ask)
+      return workspaceList(
+        [
+          selected
+            ? `What does the ${sel} in ${name} show, and where does it come from?`
+            : `Which properties can I change on ${name}, and where?`,
+          `What defaults and variants does ${name} define?`
+        ],
+        kind
+      );
     const code = own(state.components, scope.component.id)?.kind === 'code';
     // A code component's source changes only with Developer mode on: a starter it could not send is not offered.
-    if (code) return input.developerMode ? workspaceList([`Make the layout of ${name} work better on phones`, `Fix any accessibility issues in the markup of ${name}`], kind) : [];
+    if (code)
+      return input.developerMode
+        ? workspaceList([`Make the layout of ${name} work better on phones`, `Fix any accessibility issues in the markup of ${name}`], kind)
+        : [];
     // A selected element inside the component: its look alone, which an edit kept to it can always change. Its words
     // may come from the component's properties or a repeated item, which an edit of the element cannot rewrite.
     if (selected && emptyOutlet(state, scope.component.id, scope.selection!.nodeId)) return [];
     if (selected) return workspaceList([`Make the ${sel} stand out more`, `Improve the spacing around the ${sel} on phones`], kind);
-    return workspaceList([`Make the spacing in ${name} work better on phones`, `Improve the contrast and readability of the text in ${name}`], kind);
+    return workspaceList(
+      [`Make the spacing in ${name} work better on phones`, `Improve the contrast and readability of the text in ${name}`],
+      kind
+    );
   }
   if (scope.seo) {
     const findings = input.seoFindings ?? [];
     if (scope.seo.view === 'archive') {
       const isIndex = !scope.seo.term;
       const what = `${quoted(scope.seo.title.trim() || 'Untitled')} ${isIndex ? 'index' : 'archive'}`;
-      if (ask) return workspaceList([`What title and description does the site give the ${what} in search results?`, `How do search engines and AI agents find the entries in the ${what}?`], kind);
+      if (ask)
+        return workspaceList(
+          [
+            `What title and description does the site give the ${what} in search results?`,
+            `How do search engines and AI agents find the entries in the ${what}?`
+          ],
+          kind
+        );
       // A synced collection's index and archives change at its source: what can still change is the rest of the site.
       const c = own(state.collections ?? {}, scope.seo.collectionId);
       if (isSyncedCollection(c?.settings)) return workspaceList([AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
       // A tag's archive has no description of its own to change (agent/seo-tools' update_archive_seo): only its name.
       const tag = scope.seo.term?.taxonomy === 'tags';
       return workspaceList(
-        [tag ? `Suggest a clearer name for the ${what} in search results, and ask me before renaming it` : `Write a better search description for the ${what}`, tag ? null : `Improve how the ${what} reads in search results and link previews`, AUDIT_STARTER],
+        [
+          tag
+            ? `Suggest a clearer name for the ${what} in search results, and ask me before renaming it`
+            : `Write a better search description for the ${what}`,
+          tag ? null : `Improve how the ${what} reads in search results and link previews`,
+          AUDIT_STARTER
+        ],
         kind
       );
     }
     if (ask) {
       const pageTexts = findings.some(isPageText);
-      return workspaceList(['Which SEO findings should I fix first, and why?', pageTexts ? 'Which pages are missing a search title or meta description?' : null, 'How well can AI agents read and cite this site?'], kind);
+      return workspaceList(
+        [
+          'Which SEO findings should I fix first, and why?',
+          pageTexts ? 'Which pages are missing a search title or meta description?' : null,
+          'How well can AI agents read and cite this site?'
+        ],
+        kind
+      );
     }
     return workspaceList([seoStarter(state, findings, undefined)?.text, AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
   }

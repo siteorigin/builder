@@ -21,7 +21,12 @@ interface Shape {
 }
 /** A document: copied whole. */
 const DOC = null;
-const STATE: Shape = { pages: { '*': DOC }, components: { '*': DOC }, sources: { '*': DOC }, collections: { '*': { settings: DOC, entries: { '*': DOC } } } };
+const STATE: Shape = {
+  pages: { '*': DOC },
+  components: { '*': DOC },
+  sources: { '*': DOC },
+  collections: { '*': { settings: DOC, entries: { '*': DOC } } }
+};
 
 interface Lazy {
   /** The object of the state this stands for. */
@@ -31,13 +36,16 @@ interface Lazy {
 /** Every object of a draft that stands for one of the state's, with what it stands for. */
 const lazy = new WeakMap<object, Lazy>();
 
-const plainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
-const child = (shape: Shape, key: string): Shape | null | undefined => (Object.hasOwn(shape, key) ? shape[key] : Object.hasOwn(shape, '*') ? shape['*'] : undefined);
+const plainObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+const child = (shape: Shape, key: string): Shape | null | undefined =>
+  Object.hasOwn(shape, key) ? shape[key] : Object.hasOwn(shape, '*') ? shape['*'] : undefined;
 
 function draftObject(from: Record<string, unknown>, shape: Shape): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   lazy.set(out, { from, shape });
-  const settle = (key: string, value: unknown) => Object.defineProperty(out, key, { value, writable: true, enumerable: true, configurable: true });
+  const settle = (key: string, value: unknown) =>
+    Object.defineProperty(out, key, { value, writable: true, enumerable: true, configurable: true });
   for (const key of Object.keys(from)) {
     const sub = child(shape, key);
     Object.defineProperty(out, key, {
@@ -123,7 +131,8 @@ export function unread(container: Record<string, unknown>, key: string): boolean
   return lazy.has(container) && !!Object.getOwnPropertyDescriptor(container, key)?.get;
 }
 
-const put = (o: Record<string, unknown>, key: string, value: unknown) => Object.defineProperty(o, key, { value, writable: true, enumerable: true, configurable: true });
+const put = (o: Record<string, unknown>, key: string, value: unknown) =>
+  Object.defineProperty(o, key, { value, writable: true, enumerable: true, configurable: true });
 
 /**
  * What `value`, a draft's object or something put in one, leaves as plain objects: the state's own object `from` when
@@ -158,7 +167,8 @@ function finish(value: unknown, from: unknown, shape: Shape | null | undefined):
   if (!plainObject(value)) return value;
   const base = plainObject(from) ? from : {};
   const result: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) put(result, key, finish(value[key], Object.hasOwn(base, key) ? base[key] : undefined, child(shape, key)));
+  for (const key of Object.keys(value))
+    put(result, key, finish(value[key], Object.hasOwn(base, key) ? base[key] : undefined, child(shape, key)));
   return result;
 }
 
